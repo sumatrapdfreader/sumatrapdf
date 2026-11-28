@@ -435,6 +435,7 @@ import { testit as commandPaletteThumbnails } from "./command-palette-thumbnails
 import { testit as sidebarThumbnails } from "./sidebar-thumbnails.ts";
 import { testit as sidebarThumbnailsWheel } from "./sidebar-thumbnails-wheel.ts";
 import { testit as issue6070 } from "./issue-6070.ts";
+import { testit as issue6620 } from "./issue-6620.ts";
 import { testit as issue6372 } from "./issue-6372.ts";
 import { testit as issue5890 } from "./issue-5890.ts";
 import { testit as wheelWhileClosing } from "./wheel-while-closing.ts";
@@ -760,6 +761,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["read-aloud-lazy-chapters", readAloudLazyChapters],
   ["selection-toolbar-move", selectionToolbarMove],
   ["issue-6070", issue6070],
+  ["issue-6620", issue6620],
   ["issue-6372", issue6372],
   ["issue-5890", issue5890],
   ["issue-6429", issue6429],

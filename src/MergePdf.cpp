@@ -391,6 +391,8 @@ MergeGrid::MergeGrid(MergePdfWnd* wnd, MergeSources* sources, PlatformFont* font
     itemDy = thumbDy + DpiScaleByDpi(dpi, kLabelDy) + gap;
     int pad = gap * 3 / 4;
     padding = {pad, pad, pad, pad};
+    // Show the part of the next row that fits in the viewport.
+    wholeRows = false;
     showFocusRing = false;
     SetColor(kColListText, ThemeWindowTextColor());
     SetColor(kColListBg, ThemeWindowControlBackgroundColor());
