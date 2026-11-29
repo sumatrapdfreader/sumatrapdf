@@ -359,6 +359,25 @@ InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut 
     return InstallRegResult::Complete;
 }
 
+// Checks access without changing anything. A process can say it's elevated and
+// still not be an administrator (e.g. a standard user with UAC turned off).
+bool CanWriteInstallRegistry(HKEY root) {
+    TempStr key = GetRegPathUninstTemp(StrL(kAppName));
+    HKEY hkey;
+    LSTATUS status = RegOpenKeyExW(root, CWStrTemp(key), 0, KEY_SET_VALUE, &hkey);
+    if (status == ERROR_FILE_NOT_FOUND) {
+        // no previous install: will have to create the key
+        status = RegOpenKeyExW(root, CWStrTemp(path::GetDirTemp(key)), 0, KEY_CREATE_SUB_KEY, &hkey);
+    }
+    if (status == ERROR_SUCCESS) {
+        RegCloseKey(hkey);
+    }
+    logf("CanWriteInstallRegistry: %s => %d, elevated: %d, admin: %d\n", RegKeyNameTemp(root), (int)status,
+         (int)IsProcessRunningElevated(), (int)IsProcessAdmin());
+    // other errors are for InstallRegistryInfo() to report
+    return status != ERROR_ACCESS_DENIED;
+}
+
 Str InstallRegError(InstallRegResult result) {
     switch (result) {
         case InstallRegResult::UninstallInfoFailed:

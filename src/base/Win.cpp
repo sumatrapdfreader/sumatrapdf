@@ -1731,6 +1731,18 @@ bool IsProcessRunningElevated() {
     return elevation.TokenIsElevated != 0;
 }
 
+// Unlike IsProcessRunningElevated(), which can be true for a standard user
+// when UAC is turned off, checks for an enabled Administrators group.
+bool IsProcessAdmin() {
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+    DWORD size = sizeof(sid);
+    BOOL isMember = FALSE;
+    if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, sid, &size)) {
+        return false;
+    }
+    return CheckTokenMembership(nullptr, sid, &isMember) && isMember;
+}
+
 // We assume that if OpenProcess() works, we are at the same or greater
 // elevation level
 // I tried to run IsProcessRunningElevated() on 2 processes but this didn't

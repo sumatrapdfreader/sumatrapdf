@@ -594,6 +594,39 @@ static void InstallRegistryRollbackTest() {
     utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 1);
     utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
 
+    // the pre-install check must see a denied uninstall key, with and without
+    // a previous install, and must not create anything
+    {
+        TempStr uninstallParent = path::GetDirTemp(uninstallKey);
+        utassert(CanWriteInstallRegistry(root));
+        auto setDacl = [root](Str keyName, const WCHAR* sddl) {
+            HKEY hkey;
+            LSTATUS res = RegOpenKeyExW(root, CWStrTemp(keyName), 0, WRITE_DAC, &hkey);
+            utassert(res == ERROR_SUCCESS);
+            PSECURITY_DESCRIPTOR sd = nullptr;
+            if (res != ERROR_SUCCESS) {
+                return;
+            }
+            if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, nullptr)) {
+                utassert(RegSetKeySecurity(hkey, DACL_SECURITY_INFORMATION, sd) == ERROR_SUCCESS);
+                LocalFree(sd);
+            }
+            RegCloseKey(hkey);
+        };
+        setDacl(uninstallKey, L"D:P(A;;KR;;;WD)");
+        utassert(!CanWriteInstallRegistry(root));
+        setDacl(uninstallKey, L"D:P(A;;KA;;;WD)");
+        utassert(CanWriteInstallRegistry(root));
+
+        utassert(RegDeleteTreeW(root, CWStrTemp(uninstallKey)) == ERROR_SUCCESS);
+        utassert(CanWriteInstallRegistry(root));
+        setDacl(uninstallParent, L"D:P(A;;KR;;;WD)");
+        utassert(!CanWriteInstallRegistry(root));
+        setDacl(uninstallParent, L"D:P(A;;KA;;;WD)");
+        utassert(CanWriteInstallRegistry(root));
+        utassert(!RegKeyExists(root, uninstallKey));
+    }
+
     // OpenWithProgids of an extension is shared with other apps and can be
     // locked down: a failed write there must not fail the install
     HKEY avif;

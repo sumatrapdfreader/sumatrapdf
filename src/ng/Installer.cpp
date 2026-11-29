@@ -110,6 +110,12 @@ static void InstallerThread(Flags* cli) {
     logf("InstallerThread: cli->allUsers: %d, installerExePath: '%s'\n", (int)cli->allUsers, installedExePath);
     HKEY key = cli->allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
 
+    // Check before touching files, so that a failed update leaves a working install.
+    if (allUsers && !CanWriteInstallRegistry(key)) {
+        NotifyFailed(Tr("Administrator access is required."));
+        goto Exit;
+    }
+
     if (!ExtractInstallerFiles(cli->installDir)) {
         log(StrL("ExtractInstallerFiles() failed\n"));
         goto Exit;

@@ -113,6 +113,7 @@ enum class InstallRegResult {
 // for tests: transacted registry functions fail like Wine's stubs
 extern bool gTestNoRegTransactions;
 InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut shortcut);
+bool CanWriteInstallRegistry(HKEY root);
 Str InstallRegError(InstallRegResult result);
 void RemovePreviousInstallRegistry(HKEY installed, bool wasAllUsers);
 bool RemoveUninstallerRegistryInfo(HKEY hkey);

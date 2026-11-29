@@ -994,6 +994,12 @@ static void InstallerThread(Flags* cli) {
     // Prefer previous install's allUsers when restoring after a failed extract.
     bool freeAllUsers = gPrevInstall.allUsers || allUsers;
     ShellExtInstallState removedExts{};
+    // Check before touching files, so that a failed update leaves a working install.
+    if (allUsers && !CanWriteInstallRegistry(key)) {
+        NotifyFailed(Tr("Administrator access is required."));
+        goto Exit;
+    }
+
     FreeInstallationFilesInUse(cli->installDir, freeAllUsers, &removedExts);
     // SearchIndexer often keeps PdfFilter.dll mapped after unregister; stop it
     // before renames (started again in Exit).

@@ -17222,7 +17222,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
 
     LogCommandLine();
     LogOsInfo();
-    logf("elevated: %d\n", (int)IsProcessRunningElevated());
+    logf("elevated: %d, admin: %d\n", (int)IsProcessRunningElevated(), (int)IsProcessAdmin());
 
     if (gIsAsanBuild) {
         TempStr asanOpts = GetEnvVariableTemp(StrL("ASAN_OPTIONS"));
@@ -17346,7 +17346,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
             StartLogToFile(logFilePath, true);
             LogCommandLine();
             LogOsInfo();
-            logf("elevated: %d\n", (int)IsProcessRunningElevated());
+            logf("elevated: %d, admin: %d\n", (int)IsProcessRunningElevated(), (int)IsProcessAdmin());
         }
         // gRedrawLog = true;
     }
