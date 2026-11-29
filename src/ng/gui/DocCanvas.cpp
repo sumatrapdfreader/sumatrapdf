@@ -141,17 +141,9 @@ static gp::Bounds ToCanvas(Rect r) {
     return gp::Bounds{gFrame.x0 + (float)r.x * k, gFrame.y0 + (float)r.y * k, (float)r.dx * k, (float)r.dy * k};
 }
 
-// dips per document pixel: gpui lays out in dips, the document model in
-// pixels, and on a 100% display the two are the same
-float CanvasScale(MainWindow* win) {
-    if (!win || !win->gpuiWin) {
-        return 1;
-    }
-    gp::WinSize ws = gp::WindowSize(win->gpuiWin);
-    if (ws.dipW <= 0 || ws.pxW <= 0) {
-        return 1;
-    }
-    return ws.dipW / (float)ws.pxW;
+// GPUI and the document model both use DIPs. Tile bitmaps use renderScale.
+float CanvasScale(MainWindow*) {
+    return 1.f;
 }
 
 // --- page bitmaps -----------------------------------------------------------
@@ -3703,8 +3695,7 @@ void DocCanvasView::OnTextDrop(DocCanvasView* self, gp::Ctx*, const gp::DropEven
     CanvasOnTextDrop(self->win, FromGpui(ev->externalText), FromGpui(ev->externalUrl));
 }
 
-// window coordinates (dips) -> document coordinates (pixels), or false when
-// the point isn't on the canvas
+// Convert window DIPs to canvas-relative DIPs and test the canvas bounds.
 static bool ToDoc(MainWindow* win, float wx, float wy, Point* out) {
     Rect rc = win->canvasRc;
     float s = 1.f / CanvasScale(win);

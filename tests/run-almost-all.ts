@@ -237,6 +237,7 @@ import { testit as issue6221 } from "./issue-6221.ts";
 import { testit as issue6505 } from "./issue-6505.ts";
 import { testit as issue6506 } from "./issue-6506.ts";
 import { testit as issue6618 } from "./issue-6618.ts";
+import { testit as issue6619 } from "./issue-6619.ts";
 import { testit as startupPageAfterSession } from "./startup-page-after-session.ts";
 import { testit as copyJoinLines } from "./copy-join-lines.ts";
 import { testit as tabSwitchEndsModes } from "./tab-switch-ends-modes.ts";
@@ -658,6 +659,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6619", issue6619],
   ["issue-6355", issue6355],
   ["issue-3489", issue3489],
   ["issue-4839", issue4839],

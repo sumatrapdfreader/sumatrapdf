@@ -102,7 +102,7 @@ void RenderScale_UnitTests() {
     cache.maxTileSize = kTestMaxTileSize;
 
     int widthAt1 = 0;
-    float scales[] = {1, 2, 1};
+    float scales[] = {1, 1.25f, 2, 1};
     for (float scale : scales) {
         cache.AbortRendering(&dm);
         cache.FreeForDisplayModel(&dm);

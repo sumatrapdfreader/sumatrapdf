@@ -2790,6 +2790,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
             out.Append(OverlayScrollbarFindMarkersReportTemp(win->overlayScrollV));
             DisplayModel* dm = win->AsFixed();
             if (dm) {
+                out.Append(fmt("renderScale=%.3f\n", (double)dm->renderScale));
                 out.Append(
                     fmt("pages count=%d spacing=%d,%d\n", dm->PageCount(), dm->pageSpacing.dx, dm->pageSpacing.dy));
                 int n = dm->PageCount() < 8 ? dm->PageCount() : 8;

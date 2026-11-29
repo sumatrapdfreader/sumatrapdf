@@ -3410,9 +3410,7 @@ void ShellView::OnKeyUp(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) {
     }
 }
 
-#if OS_DARWIN || OS_WASM
-// The framebuffer is a scaled copy of the logical canvas. Tiles have to be
-// rendered at that scale or the page is stretched.
+// Document geometry is in DIPs. Rasterize tiles at the framebuffer scale.
 static void ApplyRenderScale(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     if (!dm) {
@@ -3424,7 +3422,6 @@ static void ApplyRenderScale(MainWindow* win) {
     }
     dm->renderScale = scale;
 }
-#endif
 
 // A page that is still painting, a wheel animation, a drag-scroll and a
 // running reading auto-scroll need a frame cadence. Everything else the
@@ -3572,9 +3569,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
         return;
     }
     MaybeRevealStartupWindow(win);
-#if OS_DARWIN || OS_WASM
     ApplyRenderScale(win);
-#endif
     // ng: gpui reports the interval asked for, not the time that passed; a
     // WM_TIMER comes about every 27 ms for a 16 ms interval and slower still
     // in a background window, so timeouts are counted in real time
@@ -3886,9 +3881,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     int border = AppShellFrameBorder(win);
     bool tbAtBottom = ToolbarAtBottom();
     win->canvasRc = CanvasRcForFrame(win, win->frameRc.dx, win->frameRc.dy, menuBarShown, TabsAreVisible(win));
-#if OS_DARWIN || OS_WASM
     ApplyRenderScale(win);
-#endif
     // only when it really changed: SetViewPortSize relayouts, which repaints,
     // which would come straight back here
     Size vps = win->GetViewPortSize();
