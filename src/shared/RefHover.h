@@ -231,6 +231,8 @@ void NormalizeGlyphLines(const Rect* coords, Rect* out, int glyphCount);
 
 int StripWatermarkGlyphs(WStr text, const Rect* coords, WCHAR* outText, Rect* outCoords);
 
+int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, WCHAR* outText, Rect* outCoords);
+
 RectF LandscapeBox(RectF mediabox, float destX, float destY, WStr text, const Rect* coords);
 RectF NoteBox(RectF mediabox, float destY, WStr text, const Rect* coords);
 

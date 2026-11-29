@@ -28,10 +28,15 @@ static TempWStr RegionTextTemp(EngineBase* engine, int pageNo, Rect** coordsOut)
     WCHAR* cleanText = AllocArrayTemp<WCHAR>(textLen);
     Rect* cleanCoords = AllocArrayTemp<Rect>(textLen);
     int cleanLen = StripWatermarkGlyphs(text, coords, cleanText, cleanCoords);
+    WCHAR* noLinenoText = AllocArrayTemp<WCHAR>(cleanLen);
+    Rect* noLinenoCoords = AllocArrayTemp<Rect>(cleanLen);
+    RectF mediabox = engine->PageMediabox(pageNo);
+    cleanLen =
+        StripMarginLineNumberGlyphs(WStr(cleanText, cleanLen), cleanCoords, mediabox, noLinenoText, noLinenoCoords);
     Rect* normCoords = AllocArrayTemp<Rect>(cleanLen);
-    NormalizeGlyphLines(cleanCoords, normCoords, cleanLen);
+    NormalizeGlyphLines(noLinenoCoords, normCoords, cleanLen);
     *coordsOut = normCoords;
-    return WStr(cleanText, cleanLen);
+    return WStr(noLinenoText, cleanLen);
 }
 
 static RectF DetectNoteRegion(EngineBase* engine, int pageNo, RectF mediabox, float destY) {

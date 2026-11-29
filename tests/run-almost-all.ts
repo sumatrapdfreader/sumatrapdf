@@ -247,6 +247,7 @@ import { testit as scrollbarCaptureLoss } from "./scrollbar-capture-loss.ts";
 import { testit as nextFileSavePrompt } from "./next-file-save-prompt.ts";
 import { testit as savePromptFails } from "./save-prompt-fails.ts";
 import { testit as backgroundTabReload } from "./background-tab-reload.ts";
+import { testit as refhoverLineno } from "./refhover-lineno.ts";
 import { testit as autoReloadBackground } from "./auto-reload-background.ts";
 import { testit as sessionRestoreBrokenFile } from "./session-restore-broken-file.ts";
 import { testit as tabSwitchPresentation } from "./tab-switch-presentation.ts";
@@ -1356,6 +1357,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ctx-menu-scroll", ctxMenuScroll],
   ["issue-6587", issue6587],
   ["issue-6588", issue6588],
+  ["refhover-lineno", refhoverLineno],
 ]);
 
 export async function testit(opts?: SuiteOptions): Promise<void> {

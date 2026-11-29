@@ -257,6 +257,159 @@ int StripWatermarkGlyphs(WStr text, const Rect* coords, WCHAR* outText, Rect* ou
     return outLen;
 }
 
+// Margin line numbers (a draft compiled with latex lineno or a court/review
+// layout): a narrow column of digit-only runs beside the text column. They
+// share the entry's baseline and win the nearest-line start pick, anchoring
+// DetectEntryBox on "1712" instead of "[10]". Strip them before detection;
+// the rendered popup is a page crop and still shows them. A column qualifies
+// when its runs are digit-only islands (a gap on both sides), aligned, many,
+// spanning much of the page, with values increasing top to bottom — which a
+// year in "(2008)" or a bracket label "[10]" never matches. Output arrays
+// need text.len slots; returns the number kept.
+int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, WCHAR* outText, Rect* outCoords) {
+    int n = text.len;
+    if (n <= 0 || !coords || !outText || !outCoords) {
+        return 0;
+    }
+    constexpr int kMaxRunWidthPt = 30;
+    constexpr int kSameLineTolPt = 4;
+    constexpr int kAdjacentGapPt = 3;
+    constexpr int kMinSideGapPt = 6;
+    constexpr int kEdgeTolPt = 10;
+    constexpr int kMinColRuns = 5;
+
+    auto isDigit = [](WCHAR c) { return c >= L'0' && c <= L'9'; };
+
+    struct Run {
+        int first, last; // inclusive glyph index range
+        int leftX, rightX, top, bottom;
+        i64 value;
+        int col;
+    };
+    Vec<Run> runs;
+
+    // maximal digit sequences that are horizontally adjacent on one line
+    for (int i = 0; i < n;) {
+        if (!isDigit(text.s[i])) {
+            i++;
+            continue;
+        }
+        Run r{i,
+              i,
+              coords[i].x,
+              coords[i].x + coords[i].dx,
+              coords[i].y,
+              coords[i].y + coords[i].dy,
+              (i64)(text.s[i] - L'0'),
+              -1};
+        int j = i + 1;
+        for (; j < n && isDigit(text.s[j]); j++) {
+            Rect g = coords[j];
+            if (abs(g.y - coords[r.first].y) > kSameLineTolPt || g.x > r.rightX + kAdjacentGapPt || g.x < r.leftX) {
+                break;
+            }
+            r.last = j;
+            r.rightX = std::max(g.x + g.dx, r.rightX);
+            r.top = std::min(g.y, r.top);
+            r.bottom = std::max(g.y + g.dy, r.bottom);
+            r.value = r.value * 10 + (text.s[j] - L'0');
+        }
+        if (r.rightX - r.leftX <= kMaxRunWidthPt) {
+            VecAppend(runs, r);
+        }
+        i = j;
+    }
+
+    // which runs are islands: no outside glyph closer than the gap on the
+    // run's line. A number beside an entry label ("1716" next to "[11]") can
+    // sit nearer, so islandness is a per-column majority vote, not a filter.
+    Vec<int> isolatedFlags;
+    for (Run& r : runs) {
+        bool isolated = true;
+        for (int g = 0; g < n && isolated; g++) {
+            if (IsGlyphSpace(text.s[g]) || (g >= r.first && g <= r.last)) {
+                continue;
+            }
+            Rect c = coords[g];
+            bool sameLine = c.y < r.bottom && c.y + c.dy > r.top;
+            if (sameLine && c.x + c.dx > r.leftX - kMinSideGapPt && c.x < r.rightX + kMinSideGapPt) {
+                isolated = false;
+            }
+        }
+        VecAppend(isolatedFlags, isolated ? 1 : 0);
+    }
+
+    // cluster by a shared left or right edge (line numbers are edge-aligned)
+    int nCols = 0;
+    for (int a = 0; a < len(runs); a++) {
+        Run& r = runs[a];
+        for (int b = 0; b < a && r.col < 0; b++) {
+            Run& p = runs[b];
+            if (abs(p.leftX - r.leftX) <= kEdgeTolPt || abs(p.rightX - r.rightX) <= kEdgeTolPt) {
+                r.col = p.col;
+            }
+        }
+        if (r.col < 0) {
+            r.col = nCols++;
+        }
+    }
+
+    bool* drop = AllocArrayTemp<bool>(n);
+    for (int col = 0; col < nCols; col++) {
+        Vec<int> members;
+        for (int a = 0; a < len(runs); a++) {
+            if (runs[a].col == col) {
+                VecAppend(members, a);
+            }
+        }
+        // sort members by top for the increasing-value check
+        for (int a = 0; a < len(members); a++) {
+            for (int b = a + 1; b < len(members); b++) {
+                if (runs[members[b]].top < runs[members[a]].top) {
+                    std::swap(members[a], members[b]);
+                }
+            }
+        }
+        int count = len(members);
+        int nIsolated = 0;
+        int topMin = INT_MAX, botMax = INT_MIN;
+        bool increasing = true;
+        i64 prevValue = -1;
+        int prevTop = INT_MIN;
+        for (int m : members) {
+            const Run& r = runs[m];
+            nIsolated += isolatedFlags[m];
+            topMin = std::min(r.top, topMin);
+            botMax = std::max(r.bottom, botMax);
+            if (r.top > prevTop && r.value <= prevValue) {
+                increasing = false;
+            }
+            prevValue = r.value;
+            prevTop = r.top;
+        }
+        bool spans = (float)(botMax - topMin) >= mediabox.dy / 4.f;
+        if (count < kMinColRuns || !spans || !increasing || nIsolated * 2 < count) {
+            continue;
+        }
+        for (int m : members) {
+            for (int g = runs[m].first; g <= runs[m].last; g++) {
+                drop[g] = true;
+            }
+        }
+    }
+
+    int outLen = 0;
+    for (int i = 0; i < n; i++) {
+        if (drop[i]) {
+            continue;
+        }
+        outText[outLen] = text.s[i];
+        outCoords[outLen] = coords[i];
+        outLen++;
+    }
+    return outLen;
+}
+
 // An EPUB footnote, from its anchor: the lines of text that follow it, up to
 // the first gap taller than most of a line (the next note) or the page end.
 RectF NoteBox(RectF mediabox, float destY, WStr text, const Rect* coords) {
