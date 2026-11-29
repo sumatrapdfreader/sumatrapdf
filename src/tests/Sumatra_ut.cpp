@@ -57,7 +57,9 @@
 #include "HomePageCommon.h"
 #include "UpdateCheck.h"
 #include "UpdateCheckCommon.h"
+#include "ExplorerQuickLook.h"
 #include "shared/PdfToolsCommon.h"
+#include "SumatraLog.h"
 
 // must be last to over-write assert()
 #include "base/tests/UtAssert.h"
@@ -521,6 +523,38 @@ static void AIChatReadUntilExitTest() {
     utassert(str::Contains(ToStr(out2), StrL("hi")));
 }
 
+static void QuickLookRunValueTest(HKEY root) {
+    Str key = StrL("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    Str value = StrL("SumatraPDF-QuickLook");
+    Str command = StrL("SumatraPDF.exe -quicklook-agent");
+    utassert(CreateRegKey(root, key));
+
+    bool previousLogging = gLogRegistryCalls;
+    gLogRegistryCalls = true;
+    defer {
+        gLogRegistryCalls = previousLogging;
+    };
+
+    SyncQuickLookRunValue(root, {});
+    utassert(!gLogBuf || !str::Contains(*gLogBuf, StrL("DeleteRegValue(RegKeyName: unknown key")));
+
+    utassert(WriteRegStr(root, key, value, command));
+    SyncQuickLookRunValue(root, command);
+    utassert(!gLogBuf || !str::Contains(*gLogBuf, StrL("WriteRegStr(RegKeyName: unknown key")));
+
+    utassert(WriteRegStr(root, key, value, StrL("old-path.exe -quicklook-agent")));
+    SyncQuickLookRunValue(root, command);
+    utassert(str::Eq(ReadRegStrTemp(root, key, value), command));
+
+    utassert(WriteRegDWORD(root, key, value, 1));
+    SyncQuickLookRunValue(root, {});
+    DWORD stale;
+    utassert(!ReadRegDWORD(root, key, value, stale));
+
+    SyncQuickLookRunValue(root, command);
+    utassert(str::Eq(ReadRegStrTemp(root, key, value), command));
+}
+
 static void InstallRegistryRollbackTest() {
     TempStr testPath = fmt("Software\\SumatraPDF-unit-test-%u-%llu", (uint)GetCurrentProcessId(), GetTickCount64());
     HKEY root;
@@ -540,6 +574,8 @@ static void InstallRegistryRollbackTest() {
     defer {
         RegDeleteTreeW(HKEY_CURRENT_USER, CWStrTemp(testPath));
     };
+
+    QuickLookRunValueTest(root);
 
     TempStr uninstallKey = GetRegPathUninstTemp(StrL(kAppName));
     TempStr pdfProgId = str::JoinTemp(StrL("Software\\Classes\\"), StrL(kAppName), StrL(".pdf"));

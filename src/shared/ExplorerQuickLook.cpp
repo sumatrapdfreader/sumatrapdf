@@ -567,12 +567,20 @@ static TempStr QuickLookRunCommandTemp() {
     return fmt("%s -quicklook-agent", QuoteCmdLineArgTemp(exe));
 }
 
-void ExplorerQuickLookRemoveRunKey() {
-    LoggedDeleteRegValue(HKEY_CURRENT_USER, kQuickLookRunKey, kQuickLookRunValue);
-}
+void SyncQuickLookRunValue(HKEY root, Str command) {
+    if (len(command) == 0) {
+        LSTATUS status = RegGetValueW(root, CWStrTemp(kQuickLookRunKey), CWStrTemp(kQuickLookRunValue),
+                                      RRF_RT_ANY | RRF_NOEXPAND, nullptr, nullptr, nullptr);
+        if (status == ERROR_SUCCESS) {
+            LoggedDeleteRegValue(root, kQuickLookRunKey, kQuickLookRunValue);
+        }
+        return;
+    }
 
-static void WriteQuickLookRunKey() {
-    LoggedWriteRegStr(HKEY_CURRENT_USER, kQuickLookRunKey, kQuickLookRunValue, QuickLookRunCommandTemp());
+    TempStr current = ReadRegStrTemp(root, kQuickLookRunKey, kQuickLookRunValue);
+    if (!str::Eq(current, command)) {
+        LoggedWriteRegStr(root, kQuickLookRunKey, kQuickLookRunValue, command);
+    }
 }
 
 static HWND FindQuickLookAgentHwnd() {
@@ -600,17 +608,16 @@ static void StopQuickLookAgentProcess() {
     StopAgentsUnder(HWND_MESSAGE);
 }
 
-static void EnsureQuickLookAgentProcess() {
+static void EnsureQuickLookAgentProcess(Str command) {
     if (FindQuickLookAgentHwnd()) {
         return;
     }
-    TempStr cmd = QuickLookRunCommandTemp();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
-    BOOL ok = CreateProcessW(nullptr, CWStrTemp(cmd), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+    BOOL ok = CreateProcessW(nullptr, CWStrTemp(command), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
     if (ok) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -629,11 +636,11 @@ void ExplorerQuickLookApplyFromSettings() {
     }
 #endif
     bool on = gSettings && gSettings->explorerQuickLook;
+    Str command = on ? QuickLookRunCommandTemp() : Str{};
+    SyncQuickLookRunValue(HKEY_CURRENT_USER, command);
     if (on) {
-        WriteQuickLookRunKey();
-        EnsureQuickLookAgentProcess();
+        EnsureQuickLookAgentProcess(command);
     } else {
-        ExplorerQuickLookRemoveRunKey();
         StopQuickLookAgentProcess();
     }
 }
@@ -701,8 +708,6 @@ void ApplyExplorerQuickLookChrome(MainWindow*) {}
 void ShowExplorerQuickLook(Str) {}
 
 void ExplorerQuickLookApplyFromSettings() {}
-
-void ExplorerQuickLookRemoveRunKey() {}
 
 bool RunExplorerQuickLookAgentLoop() {
     return false;

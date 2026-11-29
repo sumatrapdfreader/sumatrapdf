@@ -10,10 +10,10 @@ bool RunExplorerQuickLookAgentLoop();
 void ShowExplorerQuickLook(Str path);
 void ApplyExplorerQuickLookChrome(MainWindow* win);
 MainWindow* FindExplorerQuickLookWindow();
-void ExplorerQuickLookRemoveRunKey();
 bool ExplorerQuickLookOnKeyDown(MainWindow* win, int key, bool hasModifiers);
 
 #if OS_WIN
+void SyncQuickLookRunValue(HKEY root, Str command);
 bool HandleExplorerQuickLookCopyData(COPYDATASTRUCT* cds);
 bool SendExplorerQuickLookToExisting(HWND hwnd, Str path);
 #endif
