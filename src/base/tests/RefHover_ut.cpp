@@ -1310,7 +1310,46 @@ static void MarginLineNumbersEntryDetected() {
     utassert(box.y + box.dy <= 124.f + 6.f);
 }
 
+// A footnote marker whose link destination is broken: the note is found on
+// the marker's own page, flagged with the same digit, stopping at the next
+// note's marker. Punctuation poking into the link rectangle is ignored.
+static void FootnoteFoundFromMarker() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    AddText(text, coords, n, 2048, L"Body text referencing a repository", 72, 100);
+    // the superscript marker "1" right after the body word, with the period
+    // of the sentence overlapping the link rectangle
+    AddText(text, coords, n, 2048, L"1", 276, 100);
+    AddText(text, coords, n, 2048, L".", 282, 100);
+    // the footnotes at the page bottom
+    AddText(text, coords, n, 2048, L"1 https://example.org/some-repository", 72, 700);
+    AddText(text, coords, n, 2048, L"2 A second note that must stay out", 72, 714);
+
+    RectF srcRect{275.f, 100.f, 9.f, 12.f};
+    RectF box = FindFootnoteBox(WStr(text, n), coords, Mediabox(), srcRect);
+    utassert(!IsEmpty(box));
+    // the first note's line plus padding, ending above the second note's text
+    utassert(box.y >= 690.f);
+    utassert(box.y + box.dy < 714.f + kLineH);
+}
+
+// No digits under the link rectangle: not a footnote marker, no box.
+static void FootnoteNoMarkerNoBox() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    AddText(text, coords, n, 2048, L"Body text without any footnote here", 72, 100);
+    AddText(text, coords, n, 2048, L"1 https://example.org/some-repository", 72, 700);
+
+    RectF srcRect{100.f, 100.f, 30.f, 12.f};
+    RectF box = FindFootnoteBox(WStr(text, n), coords, Mediabox(), srcRect);
+    utassert(IsEmpty(box));
+}
+
 void RefHoverTest() {
+    FootnoteFoundFromMarker();
+    FootnoteNoMarkerNoBox();
     MarginLineNumbersStripped();
     BracketLabelColumnNotStripped();
     MarginLineNumbersEntryDetected();

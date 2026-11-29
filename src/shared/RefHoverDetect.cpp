@@ -1119,6 +1119,141 @@ static bool NoColumnTextBelow(WStr text, const Rect* coords, RectF box) {
     return true;
 }
 
+// A footnote marker's named destination can be broken (hyperref emits
+// "Hfootnote.n" as a page-1 /Fit in some LaTeX setups), but the note text
+// itself sits at the bottom of the marker's own page, flagged with the same
+// digits. Find it: the bottom-half line starting with the marker, extended
+// down to the next note marker, a gap, or the page end. srcRect is the
+// marker's link rectangle on this page. Empty when nothing matches.
+RectF FindFootnoteBox(WStr text, const Rect* coords, RectF mediabox, RectF srcRect) {
+    if (len(text) == 0 || !coords) {
+        return RectF{};
+    }
+    constexpr int kMaxMarkerLen = 3;
+    constexpr int kMaxTops = 256;
+    constexpr int kLeftAlignTolPt = 3;
+
+    auto isMarkerChar = [](WCHAR c) {
+        return (c >= L'0' && c <= L'9') || c == L'*' || c == 0x2020 || c == 0x2021; // * dagger double-dagger
+    };
+
+    // the marker string: the non-space glyphs whose horizontal center lies in
+    // the link rectangle on its line
+    WCHAR marker[kMaxMarkerLen];
+    int nMarker = 0;
+    int srcBottom = (int)(srcRect.y + srcRect.dy);
+    for (int i = 0; i < text.len; i++) {
+        if (IsGlyphSpace(text.s[i])) {
+            continue;
+        }
+        Rect r = coords[i];
+        float cx = (float)r.x + ((float)r.dx / 2.f);
+        if (cx < srcRect.x - 1.f || cx > srcRect.x + srcRect.dx + 1.f) {
+            continue;
+        }
+        if ((float)(r.y + r.dy) <= srcRect.y || (float)r.y >= srcRect.y + srcRect.dy) {
+            continue;
+        }
+        if (!isMarkerChar(text.s[i])) {
+            // neighboring punctuation can poke into the link rectangle; only
+            // a letter disqualifies the glyphs as a marker
+            WCHAR c = text.s[i];
+            bool letter = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+            if (letter) {
+                return RectF{};
+            }
+            continue;
+        }
+        if (nMarker >= kMaxMarkerLen) {
+            return RectF{};
+        }
+        marker[nMarker++] = text.s[i];
+    }
+    if (nMarker == 0) {
+        return RectF{};
+    }
+
+    // does the line at `top` start with `want` glyphs followed by a non-digit?
+    // Returns the leftmost glyph index, or -1.
+    auto lineStartsWith = [&](int top, const WCHAR* want, int nWant) {
+        int idx = LineLeftGlyph(text, coords, top, INT_MIN, INT_MAX);
+        if (idx < 0 || idx + nWant >= text.len) {
+            return -1;
+        }
+        for (int k = 0; k < nWant; k++) {
+            if (text.s[idx + k] != want[k] || abs(coords[idx + k].y - top) > kLineTolPt) {
+                return -1;
+            }
+        }
+        WCHAR next = text.s[idx + nWant];
+        if (next >= L'0' && next <= L'9') {
+            return -1;
+        }
+        return idx;
+    };
+
+    int tops[kMaxTops];
+    int nTops = CollectLineTops(text, coords, INT_MIN, INT_MAX, tops, kMaxTops);
+    int noteLine = -1;
+    int noteIdx = -1;
+    for (int t = 0; t < nTops; t++) {
+        if (tops[t] <= srcBottom || (float)tops[t] < mediabox.dy / 2.f) {
+            continue;
+        }
+        int idx = lineStartsWith(tops[t], marker, nMarker);
+        if (idx >= 0) {
+            noteLine = t;
+            noteIdx = idx;
+            break;
+        }
+    }
+    if (noteLine < 0) {
+        return RectF{};
+    }
+
+    // the note's lines: down to a gap, a line starting with another marker at
+    // the same left edge, or the page end
+    int noteLeftX = coords[noteIdx].x;
+    int lineH = coords[noteIdx].dy > 0 ? coords[noteIdx].dy : 12;
+    int minX = INT_MAX, maxX = INT_MIN, maxY = INT_MIN;
+    int prevBottom = -1;
+    for (int t = noteLine; t < nTops; t++) {
+        int top = tops[t];
+        if (prevBottom >= 0 && top > prevBottom + (lineH * 2)) {
+            break;
+        }
+        int idx = LineLeftGlyph(text, coords, top, noteLeftX - kLeftAlignTolPt, INT_MAX);
+        if (idx < 0) {
+            continue;
+        }
+        if (t > noteLine && abs(coords[idx].x - noteLeftX) <= kLeftAlignTolPt) {
+            // another note starts here?
+            WCHAR m2[kMaxMarkerLen];
+            int n2 = 0;
+            while (n2 < kMaxMarkerLen && idx + n2 < text.len && isMarkerChar(text.s[idx + n2]) &&
+                   abs(coords[idx + n2].y - top) <= kLineTolPt) {
+                m2[n2] = text.s[idx + n2];
+                n2++;
+            }
+            if (n2 > 0 && (n2 != nMarker || wstr::Cmp(WStr(m2, n2), WStr(marker, nMarker)) != 0)) {
+                break;
+            }
+        }
+        LineRun run = LineRunExtent(text, coords, idx);
+        minX = std::min(run.leftX, minX);
+        maxX = std::max(run.rightX, maxX);
+        maxY = std::max(top + coords[idx].dy, maxY);
+        prevBottom = top + coords[idx].dy;
+    }
+    if (minX == INT_MAX || maxX - minX < 20) {
+        return RectF{};
+    }
+    RectF box{(float)minX - kEntryPadPt, (float)tops[noteLine] - kEntryPadPt,
+              (float)(maxX - minX) + (2.f * kEntryPadPt), (float)(maxY - tops[noteLine]) + (2.f * kEntryPadPt)};
+    ClipToMediabox(box, mediabox);
+    return box;
+}
+
 // Fit a bibliography, glossary, or abbreviation entry; otherwise use LandscapeBox.
 // continuationOut optionally receives the entry's tail in the next column.
 // pageWrapOut optionally reports that the entry ends its column with no

@@ -235,6 +235,7 @@ int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, W
 
 RectF LandscapeBox(RectF mediabox, float destX, float destY, WStr text, const Rect* coords);
 RectF NoteBox(RectF mediabox, float destY, WStr text, const Rect* coords);
+RectF FindFootnoteBox(WStr text, const Rect* coords, RectF mediabox, RectF srcRect);
 
 RectF DetectEquationBox(WStr text, const Rect* coords, RectF mediabox, float destX, float destY);
 
