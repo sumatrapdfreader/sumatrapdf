@@ -127,6 +127,8 @@ enum class InstallRegResult {
     AssociationsFailed,
     CommitFailed
 };
+// for tests: transacted registry functions fail like Wine's stubs
+extern bool gTestNoRegTransactions;
 InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut shortcut);
 Str InstallRegError(InstallRegResult result);
 void RemovePreviousInstallRegistry(HKEY installed, bool wasAllUsers);

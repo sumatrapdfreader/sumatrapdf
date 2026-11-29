@@ -20,6 +20,16 @@
 
 // All registry manipulation needed for installer / uninstaller
 
+bool gTestNoRegTransactions = false;
+
+static LSTATUS CreateKeyTransacted(HKEY root, const WCHAR* path, HANDLE transaction, HKEY* hkey) {
+    if (gTestNoRegTransactions) {
+        return ERROR_CALL_NOT_IMPLEMENTED;
+    }
+    return RegCreateKeyTransactedW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, hkey, nullptr, transaction,
+                                   nullptr);
+}
+
 struct InstallRegWriter {
     HKEY root;
     HANDLE transaction = nullptr;
@@ -46,11 +56,20 @@ void InstallRegWriter::Set(Str key, Str name, DWORD type, const void* data, DWOR
     if (transaction && !ok) {
         return;
     }
-    HKEY hkey;
+    HKEY hkey = nullptr;
     WCHAR* path = CWStrTemp(key);
-    LSTATUS status = transaction ? RegCreateKeyTransactedW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkey,
-                                                           nullptr, transaction, nullptr)
-                                 : RegCreateKeyExW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkey, nullptr);
+    LSTATUS status = ERROR_CALL_NOT_IMPLEMENTED;
+    if (transaction) {
+        status = CreateKeyTransacted(root, path, transaction, &hkey);
+        if (status == ERROR_CALL_NOT_IMPLEMENTED) {
+            // Wine. Fails on the first write, so there is nothing to roll back.
+            log(StrL("Installer registry: no transactions, writing without one\n"));
+            transaction = nullptr;
+        }
+    }
+    if (!transaction) {
+        status = RegCreateKeyExW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkey, nullptr);
+    }
     if (status == ERROR_SUCCESS) {
         status = RegSetValueExW(hkey, CWStrTemp(name), 0, type, (const BYTE*)data, size);
         RegCloseKey(hkey);
@@ -332,7 +351,7 @@ InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut 
     if (!reg.ok) {
         return InstallRegResult::AssociationsFailed;
     }
-    if (!CommitTransaction(transaction)) {
+    if (reg.transaction && !CommitTransaction(reg.transaction)) {
         LogLastError();
         return InstallRegResult::CommitFailed;
     }

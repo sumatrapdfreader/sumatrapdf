@@ -583,6 +583,17 @@ static void InstallRegistryRollbackTest() {
     utassert(RegKeyExists(root, str::JoinTemp(pdfProgId, StrL("\\shell\\open\\command"))));
     utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
 
+    // Wine doesn't implement registry transactions: install without one
+    utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
+    utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
+    gTestNoRegTransactions = true;
+    auto noTxResult = InstallRegistryInfo(root, installDir, DesktopShortcut::Create);
+    gTestNoRegTransactions = false;
+    utassert(noTxResult == InstallRegResult::Complete);
+    utassert(str::Eq(ReadRegStrTemp(root, uninstallKey, valueName), installDir));
+    utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 1);
+    utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
+
     // OpenWithProgids of an extension is shared with other apps and can be
     // locked down: a failed write there must not fail the install
     HKEY avif;
