@@ -14,6 +14,11 @@
 #include "base/GdiPlusUtil.h"
 #include "base/GuessFileType.h"
 
+#pragma push_macro("NTDDI_VERSION")
+#undef NTDDI_VERSION
+#define NTDDI_VERSION NTDDI_WIN8
+#include <directmanipulation.h>
+#pragma pop_macro("NTDDI_VERSION")
 #include <mmsystem.h> // timeBeginPeriod / timeEndPeriod for smooth-scroll timer
 #include <shlobj.h>   // IDragSourceHelper for image drag thumbnails
 #pragma comment(lib, "winmm.lib")
@@ -4217,10 +4222,14 @@ constexpr UINT WM_POINTERDOWN = 0x0246;
 constexpr UINT WM_POINTERUP = 0x0247;
 constexpr UINT WM_POINTERUPDATE = 0x0245;
 #endif
+#ifndef DM_POINTERHITTEST
+constexpr UINT DM_POINTERHITTEST = 0x0250;
+#endif
 
 // POINTER_INPUT_TYPE values
 constexpr int kSumatraPtTouch = 2;
 constexpr int kSumatraPtPen = 3;
+constexpr int kSumatraPtTouchpad = 5;
 
 // pointer message flags (in HIWORD of wParam)
 constexpr int kSumatraPointerMessageFlagInContact = 0x0004;
@@ -4260,8 +4269,10 @@ constexpr UINT32 kSumatraPenFlagInverted = 0x0002;
 constexpr UINT32 kSumatraPenFlagEraser = 0x0004;
 
 typedef BOOL(WINAPI* Sig_GetPointerType)(UINT32 pointerId, DWORD* pointerType);
+typedef BOOL(WINAPI* Sig_GetPointerInfo)(UINT32 pointerId, SumatraPointerInfo* info);
 typedef BOOL(WINAPI* Sig_GetPointerPenInfo)(UINT32 pointerId, SumatraPointerPenInfo* penInfo);
 static Sig_GetPointerType DynGetPointerType = nullptr;
+static Sig_GetPointerInfo DynGetPointerInfo = nullptr;
 static Sig_GetPointerPenInfo DynGetPointerPenInfo = nullptr;
 static bool triedLoadPointerApi = false;
 
@@ -4273,6 +4284,7 @@ static void EnsurePointerApiLoaded() {
     HMODULE h = GetModuleHandleW(L"user32.dll");
     if (h) {
         DynGetPointerType = (Sig_GetPointerType)GetProcAddress(h, "GetPointerType");
+        DynGetPointerInfo = (Sig_GetPointerInfo)GetProcAddress(h, "GetPointerInfo");
         DynGetPointerPenInfo = (Sig_GetPointerPenInfo)GetProcAddress(h, "GetPointerPenInfo");
     }
 }
@@ -4392,6 +4404,199 @@ static bool OnPointerMessage(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LP
         return true;
     }
     return false;
+}
+
+static constexpr UINT_PTR kTouchpadTimerId = 20;
+static constexpr UINT kTouchpadFrameMs = 16;
+static constexpr WCHAR kTouchpadProp[] = L"SumatraPDF.CanvasTouchpad";
+
+static DisplayModel* TouchpadModel(MainWindow* win) {
+    DisplayModel* dm = win && !win->isBeingClosed ? win->AsFixed() : nullptr;
+    if (!dm || win->InPresentation() || gSettings->mouseWheelTurnsPage || !IsContinuous(dm->GetDisplayMode())) {
+        return nullptr;
+    }
+    return dm;
+}
+
+void ScrollCanvasFromTouchpad(MainWindow* win, Point delta) {
+    DisplayModel* dm = TouchpadModel(win);
+    if (!dm || (delta.x == 0 && delta.y == 0)) {
+        return;
+    }
+    StopSmoothScroll(win);
+    ReadingAutoScrollStop(win);
+    if (delta.x != 0 && dm->NeedHScroll()) {
+        dm->ScrollXBy(delta.x);
+    }
+    if (delta.y != 0) {
+        if (dm->NeedVScroll()) {
+            dm->ScrollYBy(delta.y, false);
+        }
+        OnDocumentVerticalScrollIntent(win, delta.y > 0);
+    }
+    win->scrollTargetY = dm->yOffset();
+    ReadAloudOnUserViewChanged(win);
+}
+
+struct CanvasTouchpad {
+    HWND hwnd;
+    AutoReleaseComPtr<IDirectManipulationManager> manager;
+    AutoReleaseComPtr<IDirectManipulationUpdateManager> updater;
+    AutoReleaseComPtr<IDirectManipulationViewport> viewport;
+    AutoReleaseComPtr<IDirectManipulationContent> content;
+    bool activated = false;
+    bool ticking = false;
+    RECT bounds{};
+    UINT32 contact = 0;
+    u64 tabId = 0;
+    DisplayModel* model = nullptr;
+    PointF appliedOffset;
+    float lastScale = 1.f;
+    bool pinching = false;
+
+    explicit CanvasTouchpad(HWND hwnd) : hwnd(hwnd) {}
+    ~CanvasTouchpad();
+    bool Open();
+    bool Begin(DisplayModel* dm, u64 currentTabId, UINT32 id);
+    void Tick(MainWindow* win);
+    void End();
+};
+
+CanvasTouchpad::~CanvasTouchpad() {
+    KillTimer(hwnd, kTouchpadTimerId);
+    if (viewport) {
+        viewport->Abandon();
+    }
+    if (activated) {
+        manager->Deactivate(hwnd);
+    }
+}
+
+bool CanvasTouchpad::Open() {
+    auto config = (DIRECTMANIPULATION_CONFIGURATION)(DIRECTMANIPULATION_CONFIGURATION_INTERACTION |
+                                                     DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_X |
+                                                     DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_Y |
+                                                     DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_INERTIA |
+                                                     DIRECTMANIPULATION_CONFIGURATION_RAILS_X |
+                                                     DIRECTMANIPULATION_CONFIGURATION_RAILS_Y |
+                                                     DIRECTMANIPULATION_CONFIGURATION_SCALING);
+    auto options = (DIRECTMANIPULATION_VIEWPORT_OPTIONS)(DIRECTMANIPULATION_VIEWPORT_OPTIONS_MANUALUPDATE |
+                                                         DIRECTMANIPULATION_VIEWPORT_OPTIONS_DISABLEPIXELSNAPPING);
+    if (!manager.Create(__uuidof(DirectManipulationManager)) ||
+        FAILED(manager->GetUpdateManager(IID_PPV_ARGS(&updater))) ||
+        FAILED(manager->CreateViewport(nullptr, hwnd, IID_PPV_ARGS(&viewport))) ||
+        FAILED(viewport->GetPrimaryContent(IID_PPV_ARGS(&content))) ||
+        FAILED(viewport->ActivateConfiguration(config)) || FAILED(viewport->SetViewportOptions(options)) ||
+        FAILED(manager->Activate(hwnd))) {
+        return false;
+    }
+    activated = true;
+    return true;
+}
+
+bool CanvasTouchpad::Begin(DisplayModel* dm, u64 currentTabId, UINT32 id) {
+    if (ticking && (model != dm || tabId != currentTabId)) {
+        End();
+    }
+    if (!ticking &&
+        (!GetClientRect(hwnd, &bounds) || IsRectEmpty(&bounds) || FAILED(viewport->SetViewportRect(&bounds)) ||
+         FAILED(viewport->Enable()) || FAILED(updater->Update(nullptr)) ||
+         !SetTimer(hwnd, kTouchpadTimerId, kTouchpadFrameMs, nullptr))) {
+        return false;
+    }
+    if (FAILED(viewport->SetContact(id))) {
+        if (!ticking) {
+            KillTimer(hwnd, kTouchpadTimerId);
+        }
+        return false;
+    }
+    ticking = true;
+    model = dm;
+    tabId = currentTabId;
+    contact = id;
+    return true;
+}
+
+void CanvasTouchpad::End() {
+    KillTimer(hwnd, kTouchpadTimerId);
+    ticking = false;
+    model = nullptr;
+    contact = 0;
+    viewport->ReleaseAllContacts();
+    viewport->Stop();
+    viewport->ZoomToRect(0.f, 0.f, (float)bounds.right, (float)bounds.bottom, FALSE);
+    appliedOffset = {};
+    lastScale = 1.f;
+    pinching = false;
+}
+
+void CanvasTouchpad::Tick(MainWindow* win) {
+    if (!ticking) {
+        return;
+    }
+    DisplayModel* dm = TouchpadModel(win);
+    DIRECTMANIPULATION_STATUS status;
+    float transform[6];
+    WindowTab* tab = dm ? win->CurrentTab() : nullptr;
+    if (!tab || dm != model || tab->lifetimeId != tabId || FAILED(updater->Update(nullptr)) ||
+        FAILED(viewport->GetStatus(&status)) || FAILED(content->GetContentTransform(transform, dimofi(transform)))) {
+        End();
+        return;
+    }
+
+    float scale = transform[0];
+    PointF offset = {transform[4], transform[5]};
+    Point delta{};
+    float zoom = 0.f;
+    if (scale > 0.f && fabsf(scale - lastScale) > 0.00001f) {
+        pinching = true;
+        zoom = limitValue(dm->GetZoomVirtual(true) * scale / lastScale, kZoomMin, kZoomMax);
+        lastScale = scale;
+    } else if (!pinching) {
+        // Keep fractional movement until enough has accumulated for a pixel.
+        delta = Point((int)(appliedOffset.x - offset.x), (int)(appliedOffset.y - offset.y));
+        appliedOffset.x -= (float)delta.x;
+        appliedOffset.y -= (float)delta.y;
+    }
+
+    constexpr UINT32 kPointerInContact = 0x00000004;
+    SumatraPointerInfo info{};
+    if (status != DIRECTMANIPULATION_RUNNING && status != DIRECTMANIPULATION_INERTIA &&
+        (!DynGetPointerInfo(contact, &info) || !(info.pointerFlags & kPointerInContact))) {
+        End();
+    }
+    if (zoom > 0.f && zoom != dm->GetZoomVirtual(true)) {
+        StopSmoothScroll(win);
+        Point anchor = HwndGetCursorPos(hwnd);
+        SmartZoom(win, zoom, &anchor, false);
+        return;
+    }
+    ScrollCanvasFromTouchpad(win, delta);
+}
+
+static bool HandleTouchpadContact(MainWindow* win, HWND hwnd, WPARAM wp) {
+    DisplayModel* dm = TouchpadModel(win);
+    WindowTab* tab = dm ? win->CurrentTab() : nullptr;
+    if (!tab) {
+        return false;
+    }
+    EnsurePointerApiLoaded();
+    UINT32 id = LOWORD(wp);
+    DWORD type = 0;
+    if (!DynGetPointerType || !DynGetPointerInfo || !DynGetPointerType(id, &type) || type != kSumatraPtTouchpad) {
+        return false;
+    }
+
+    u64 tabId = tab->lifetimeId;
+    auto* touchpad = (CanvasTouchpad*)GetPropW(hwnd, kTouchpadProp);
+    if (!touchpad) {
+        touchpad = new CanvasTouchpad(hwnd);
+        if (!touchpad->Open() || !SetPropW(hwnd, kTouchpadProp, touchpad)) {
+            delete touchpad;
+            return false;
+        }
+    }
+    return touchpad->Begin(dm, tabId, id);
 }
 
 static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -5153,6 +5358,10 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     DpiScope dpiScope(hwnd);
     // messages that don't require win
 
+    if (msg == WM_NCDESTROY) {
+        delete (CanvasTouchpad*)RemovePropW(hwnd, kTouchpadProp);
+    }
+
     if (msg == WM_NCCALCSIZE && wp == TRUE) {
         // When overlay/hidden scrollbars are active, SetScrollInfo still adds
         // WS_VSCROLL/WS_HSCROLL styles. Handle WM_NCCALCSIZE to prevent Windows
@@ -5248,7 +5457,20 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     // messages that require win
     switch (msg) {
+        case DM_POINTERHITTEST:
+            if (HandleTouchpadContact(win, hwnd, wp)) {
+                return 0;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
+
         case WM_TIMER:
+            if (wp == kTouchpadTimerId) {
+                auto* touchpad = (CanvasTouchpad*)GetPropW(hwnd, kTouchpadProp);
+                if (touchpad) {
+                    touchpad->Tick(win);
+                }
+                return 0;
+            }
             OnTimer(win, hwnd, wp);
             return 0;
 

@@ -2129,6 +2129,20 @@ static void ExecuteControlRequest(ControlRequest* req) {
         }
 
         case ControlCmd::TestScrollState: {
+            if (str::Eq(StringArg(req, 0), StrL("touchpad"))) {
+                i32 dx = 0, dy = 0;
+                MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+                DisplayModel* dm = win ? win->AsFixed() : nullptr;
+                if (!dm || !IntArg(req, 1, dx) || !IntArg(req, 2, dy)) {
+                    AppendError(req, StrL("touchpad expects a fixed-page document and two pixel deltas"));
+                    break;
+                }
+                Rect before = dm->GetViewPort();
+                ScrollCanvasFromTouchpad(win, Point(dx, dy));
+                Rect after = dm->GetViewPort();
+                AppendTestResult(req, 0, fmt("OK dx=%d dy=%d", after.x - before.x, after.y - before.y));
+                break;
+            }
             int exitCode = 0;
             Str res = ScrollStateResultTemp(&exitCode);
             AppendTestResult(req, exitCode, res);

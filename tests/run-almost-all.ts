@@ -140,6 +140,7 @@ import { testit as installerDesktopShortcut } from "./installer-desktop-shortcut
 import { testit as issue4291 } from "./issue-4291.ts";
 import { testit as issue6271 } from "./issue-6271.ts";
 import { testit as issue3755 } from "./issue-3755.ts";
+import { testit as precisionTouchpadScroll } from "./precision-touchpad-scroll.ts";
 import { testit as issue3862 } from "./issue-3862.ts";
 import { testit as issue6248 } from "./issue-6248.ts";
 import { testit as issue6256 } from "./issue-6256.ts";
@@ -795,6 +796,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["rtf", rtf],
   ["issue-6239", issue6239],
   ["issue-3755", issue3755],
+  ["precision-touchpad-scroll", precisionTouchpadScroll],
   parallelTest("pdf-save-dedup-stream"),
   parallelTest("issue-5446"),
   ["annot-color-dropdown", annotColorDropdown],

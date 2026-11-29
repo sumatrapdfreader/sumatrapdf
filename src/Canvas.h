@@ -12,6 +12,7 @@ bool IsDragDistance(int x1, int x2, int y1, int y2);
 bool NudgeSelectedAnnotation(MainWindow*, WPARAM key);
 void FinishAnnotationNudge(MainWindow*);
 void StartAutoScrollAtCursor(MainWindow*);
+void ScrollCanvasFromTouchpad(MainWindow*, Point delta);
 bool ShowImageOutlines();
 void ToggleShowImageOutlines();
 bool ShowTransparencyGrid();
