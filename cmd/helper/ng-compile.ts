@@ -812,6 +812,7 @@ const macFrameworks = [
   "CoreGraphics",
   "ImageIO",
   "IOKit",
+  "QuartzCore",
   "Security",
   "Speech",
   "WebKit",
