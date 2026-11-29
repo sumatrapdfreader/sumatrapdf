@@ -20,13 +20,14 @@
 #elif OS_DARWIN
 #include "base/MacTypesHide.h"
 #include <CoreGraphics/CoreGraphics.h>
+#include <CoreText/CoreText.h>
 #include "base/MacTypesShow.h"
 #endif
 
 extern TempStr TestDocPathTemp(Str relPath);
 
-static bool HasInk(Pixmap* pixmap) {
-    for (int y = 0; y < pixmap->height; y++) {
+static bool HasInk(Pixmap* pixmap, int top, int bottom) {
+    for (int y = top; y < bottom; y++) {
         const u8* row = pixmap->data + (size_t)y * pixmap->stride;
         for (int x = 0; x < pixmap->width; x++) {
             const u8* p = row + x * 4;
@@ -54,7 +55,7 @@ static void TestTextRender(PlatformFont* font) {
     cairo_surface_flush(surface);
     cairo_destroy(cairo);
     cairo_surface_destroy(surface);
-    utassert(HasInk(pixmap));
+    utassert(HasInk(pixmap, 0, pixmap->height));
     FreePixmap(pixmap);
 }
 #elif OS_DARWIN
@@ -69,15 +70,18 @@ static void TestTextRender(PlatformFont* font) {
     CGContextFillRect(context, CGRectMake(0, 0, pixmap->width, pixmap->height));
     CGContextTranslateCTM(context, 0, pixmap->height);
     CGContextScaleCTM(context, 1, -1);
-    CGContextSetTextMatrix(context, CGAffineTransformIdentity);
     PlatformTextRender* text = CreateCoreTextRender(context);
     text->SetFont(font);
     text->SetTextColor(kColBlack);
-    text->Draw(StrL("CoreText"), RectF(4, 4, 150, 40), false);
+    RectF box(4, 10, 150, 40);
+    int baseline = (int)(box.y + CTFontGetAscent((CTFontRef)font->nativeFont));
+    text->Draw(StrL("H"), box, false);
     delete text;
     CGContextFlush(context);
     CGContextRelease(context);
-    utassert(HasInk(pixmap));
+    // The capital H has no descender. Allow for antialiasing around the baseline.
+    utassert(HasInk(pixmap, 0, baseline - 2));
+    utassert(!HasInk(pixmap, baseline + 2, pixmap->height));
     FreePixmap(pixmap);
 }
 #endif
@@ -97,7 +101,7 @@ static void TestEbookRender() {
     Pixmap* pixmap = engine->RenderPage(args);
     utassert(pixmap && pixmap->data);
     if (pixmap && pixmap->data) {
-        utassert(HasInk(pixmap));
+        utassert(HasInk(pixmap, 0, pixmap->height));
     }
     FreePixmap(pixmap);
     engine->Release();

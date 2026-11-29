@@ -474,7 +474,6 @@ Pixmap* EngineEbook::RenderPage(RenderPageArgs& args) {
     CGContextFillRect(context, CGRectMake(0, 0, pixmap->width, pixmap->height));
     CGContextTranslateCTM(context, 0, pixmap->height);
     CGContextScaleCTM(context, 1, -1);
-    CGContextSetTextMatrix(context, CGAffineTransformIdentity);
 
     float w = pageRect.dx;
     float h = pageRect.dy;

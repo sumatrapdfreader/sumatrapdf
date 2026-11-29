@@ -247,6 +247,8 @@ struct CoreTextRender : PlatformTextRender {
         CTLineRef line = CTLineCreateWithAttributedString(attributed);
         CGFloat ascent = 0;
         CTLineGetTypographicBounds(line, &ascent, nullptr, nullptr);
+        // Keep glyphs upright in the top-down layout coordinates.
+        CGContextSetTextMatrix(context, CGAffineTransformMakeScale(1, -1));
         CGContextSetTextPosition(context, bb.x, bb.y + ascent);
         CTLineDraw(line, context);
         CFRelease(line);
