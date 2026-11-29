@@ -7244,21 +7244,21 @@ El* ProgressEl(Arena* a, float value01to100, float barW, float barH) {
     return e;
 }
 
-El* ChartEl(Arena* a, const float* ys, int n, Rgba stroke, Rgba fillTop,
-            Rgba fillBot, int tickMargin) {
-    El* e = NewEl(a, ElKind::Chart);
-    ChartSeries* chart = ArenaNew<ChartSeries>(a);
-    e->chart = ArenaPtrOf(a, chart);
-    chart->ys = ys;
-    chart->n = n;
-    chart->stroke = stroke;
-    chart->fillTop = fillTop;
-    chart->fillBot = fillBot;
-    chart->tickMargin = tickMargin > 0 ? tickMargin : 15;
-    e->style.flexGrow = 1;
-    e->style.height = kFill;
-    e->style.minH = 80;
+El* CanvasEl(Arena* a, CanvasPaintFn paint, void* data) {
+    El* e = NewEl(a, ElKind::Canvas);
+    ElCanvas* canvas = ArenaNew<ElCanvas>(a);
+    canvas->paint = paint;
+    canvas->data = data;
+    e->canvas = ArenaPtrOf(a, canvas);
     return e;
+}
+
+void* CanvasData(const El* e, CanvasPaintFn paint) {
+    if (!e || !paint || e->kind != ElKind::Canvas) {
+        return nullptr;
+    }
+    const ElCanvas* canvas = ArenaPtrGet(e->arena, e->canvas);
+    return canvas && canvas->paint == paint ? canvas->data : nullptr;
 }
 
 El* El::Flex() {
@@ -8591,12 +8591,6 @@ ElStyleStates* El::EnsureStyleStates() {
         styleStates = ArenaPtrOf(arena, states);
     }
     return states;
-}
-ChartSeries* El::Chart() {
-    return ArenaPtrGet(arena, chart);
-}
-const ChartSeries* El::Chart() const {
-    return ArenaPtrGet(arena, chart);
 }
 El* El::Hover(const StateStyle& s) {
     if (s.set) {
@@ -12693,248 +12687,6 @@ void DrawTextBaseline(PaintCtx* ctx, Str s, float x, float baselineY,
     TextLayoutRelease(layout);
 }
 
-void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
-    if (c.domainMin != 0 || c.domainMax != 0) {
-        *outMin = c.domainMin;
-        *outMax = c.domainMax;
-        return;
-    }
-    float lo = 0;
-    float hi = 0;
-    bool seen = false;
-    for (int i = 0; i < c.n; i++) {
-        const float* series[4] = {c.ys, c.opens, c.highs, c.lows};
-        for (int k = 0; k < 4 + c.nMore; k++) {
-            const float* ys = k < 4 ? series[k] : c.more[k - 4].ys;
-            if (!ys) {
-                continue;
-            }
-            float v = ys[i];
-            if (!seen || v < lo) {
-                lo = v;
-            }
-            if (!seen || v > hi) {
-                hi = v;
-            }
-            seen = true;
-        }
-    }
-    if (!seen || hi <= lo) {
-        *outMin = 0;
-        *outMax = hi > 0 ? hi : 1;
-        return;
-    }
-
-    if (c.kind == ChartKind::Candlestick) {
-        float pad = (hi - lo) * 0.1f;
-        *outMin = lo - pad;
-        *outMax = hi + pad;
-        return;
-    }
-    *outMin = lo > 0 ? 0 : lo;
-    *outMax = hi;
-}
-
-void ChartRadarDomain(const ChartSeries& c, float* outMin, float* outMax) {
-    float lo = 0;
-    float hi = 0;
-    ChartValueDomain(c, &lo, &hi);
-
-    *outMin = lo > 0 ? 0 : lo;
-    *outMax = hi < 0 ? 0 : hi;
-}
-
-float ChartRadarFraction(float lo, float hi, float v) {
-    float t = hi > lo ? (v - lo) / (hi - lo) : 0.f;
-    return t < 0 ? 0 : (t > 1 ? 1 : t);
-}
-
-template <typename FX, typename FY>
-static void ChartRun(Path* p, const ChartSeries& c, FX Xat, FY Yat,
-                     const float* ys, int n) {
-    if (n < 2) {
-        return;
-    }
-    if (c.strokeStyle == ChartStroke::Linear) {
-        for (int i = 1; i < n; i++) {
-            PathLineTo(p, Xat(i), Yat(ys[i]));
-        }
-        return;
-    }
-    if (c.strokeStyle == ChartStroke::StepAfter) {
-        for (int i = 0; i + 1 < n; i++) {
-            PathLineTo(p, Xat(i + 1), Yat(ys[i]));
-            if (i < n - 2) {
-                PathLineTo(p, Xat(i + 1), Yat(ys[i + 1]));
-            }
-        }
-        return;
-    }
-    for (int i = 0; i + 1 < n; i++) {
-        int i0 = i == 0 ? 0 : i - 1;
-        int i3 = i + 2 < n ? i + 2 : n - 1;
-        float x0 = Xat(i0), y0 = Yat(ys[i0]);
-        float x1 = Xat(i), y1 = Yat(ys[i]);
-        float x2 = Xat(i + 1), y2 = Yat(ys[i + 1]);
-        float x3 = Xat(i3), y3 = Yat(ys[i3]);
-        PathCubicTo(p, x1 + (x2 - x0) / 6.f, y1 + (y2 - y0) / 6.f,
-                    x2 - (x3 - x1) / 6.f, y2 - (y3 - y1) / 6.f, x2, y2);
-    }
-}
-
-const float kBarRowBandGap = 52.f;
-const float kBarRowValueGap = 36.f;
-
-static component::ScaleBand ChartBandScale(const ChartSeries& c, int n,
-                                           float w) {
-    const float range[2] = {0.f, w};
-    component::ScaleBand band = component::ScaleBand::New(n, range, 2)
-                                    .BandCount(c.bandCount)
-                                    .MaxBandWidth(c.maxBandWidth);
-    band.paddingInner = c.bandPadding;
-    band.paddingOuter = c.bandPaddingOuter;
-    return band;
-}
-
-static void DrawBar(PaintCtx* ctx, const ChartSeries& c, int i, float bx,
-                    float bw, float x, float y, float w, float plotH, float lo,
-                    float hi, const RuntimeStyle& th, float appear) {
-    float t = hi > lo ? (c.ys[i] - lo) / (hi - lo) : 0.f;
-    t = t < 0 ? 0 : (t > 1 ? 1 : t);
-
-    float zero = hi > lo ? (0.f - lo) / (hi - lo) : 0.f;
-    zero = zero < 0 ? 0 : (zero > 1 ? 1 : zero);
-
-    float t0 = zero;
-    if (c.bases) {
-        t0 = hi > lo ? (c.bases[i] - lo) / (hi - lo) : 0.f;
-        t0 = t0 < 0 ? 0 : (t0 > 1 ? 1 : t0);
-    }
-    bool horizontal =
-        c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
-
-    float farGap = c.barLabels ? 12.f : 10.f;
-
-    float valueSpan =
-        horizontal ? w - kBarRowBandGap - kBarRowValueGap : plotH - farGap;
-    if (c.barMinLength > 0 && valueSpan > 0) {
-        float base = c.bases ? c.bases[i] : 0.f;
-        t = component::BarExtendToMinLength(t * valueSpan, t0 * valueSpan,
-                                            c.ys[i] < base, BarAlign::Top,
-                                            c.barMinLength) /
-            valueSpan;
-    }
-
-    if (appear < 1.f) {
-        t = zero + (t - zero) * appear;
-        t0 = zero + (t0 - zero) * appear;
-    }
-
-    bool below = t < t0;
-    if (below) {
-        float swap = t;
-        t = t0;
-        t0 = swap;
-    }
-
-    float rx = 0, ry = 0, rw = 0, rh = 0;
-    if (horizontal) {
-        float bandY = y + (bx - x) * (plotH / (w > 0 ? w : 1));
-        float bandH = bw * (plotH / (w > 0 ? w : 1));
-
-        float ax = x + (c.barAlign == BarAlign::Left ? kBarRowBandGap
-                                                     : kBarRowValueGap);
-        float aw = w - kBarRowBandGap - kBarRowValueGap;
-        if (aw < 1) {
-            aw = 1;
-        }
-        float len = aw * (t - t0);
-        rx = c.barAlign == BarAlign::Left ? ax + aw * t0
-                                          : ax + aw - aw * t0 - len;
-        ry = bandY;
-        rw = len;
-        rh = bandH < 1 ? 1 : bandH;
-    } else {
-        float span = plotH - farGap;
-        float len = span * (t - t0);
-        rx = bx;
-        rw = bw;
-        rh = len;
-        ry = c.barAlign == BarAlign::Top ? y + farGap + span * t0
-                                         : y + plotH - span * t0 - len;
-    }
-    Rgba fill = c.barFills ? c.barFills[i] : c.stroke;
-    if (c.barGradient) {
-
-        Rgba from = c.barFillFrom;
-        Rgba to = c.barFillTo;
-        if (!c.barGradientPerBar && !c.barGradientDiagonal) {
-
-            Rgba hit = RgbaMix(from, to, t);
-            to = hit;
-        }
-
-        Path* box = PathNew(ctx, true);
-        if (box) {
-            PathMoveTo(box, rx, ry);
-            PathLineTo(box, rx + rw, ry);
-            PathLineTo(box, rx + rw, ry + rh);
-            PathLineTo(box, rx, ry + rh);
-            PathClose(box);
-            if (c.barGradientDiagonal) {
-
-                float pw = w > 1e-6f ? w : 1e-6f;
-                float ph = plotH > 1e-6f ? plotH : 1e-6f;
-                float denom = pw * pw + ph * ph;
-                auto project = [&](float px, float py) {
-                    return ((px - x) * pw + (ph - (py - y)) * ph) / denom;
-                };
-
-                auto sample = [&](float pos) { return RgbaMix(to, from, pos); };
-                PathFillGradient(ctx, box, rx, ry + rh, rx + rw, ry,
-                                 sample(project(rx, ry + rh)),
-                                 sample(project(rx + rw, ry)));
-            } else if (horizontal) {
-                PathFillGradient(ctx, box, rx, ry, rx + rw, ry,
-                                 c.barAlign == BarAlign::Left ? from : to,
-                                 c.barAlign == BarAlign::Left ? to : from);
-            } else {
-                PathFillGradientV(ctx, box, ry, ry + rh,
-                                  c.barAlign == BarAlign::Top ? to : from,
-                                  c.barAlign == BarAlign::Top ? from : to);
-            }
-            PathFree(box);
-        }
-    } else {
-        FillRound(ctx, rx, ry, rw, rh, c.barRadius, fill);
-    }
-    if (!c.barLabels) {
-        return;
-    }
-
-    Str text = c.exact ? ChartFormatValue(GetTempArena(), c.exact[i], true)
-                       : ChartFormatValue(GetTempArena(), c.ys[i]);
-    Rgba ink = c.barLabelColors ? c.barLabelColors[i] : th.foreground;
-
-    ink = RgbaOpacity(ink, appear);
-
-    Size ls = MeasureText(ctx, text, 10, 0, false, 0, 0);
-    float base = c.bases ? c.bases[i] : 0.f;
-    bool flipped = c.ys[i] < base;
-    if (horizontal) {
-        float ty = ry + rh * 0.5f - 5.f;
-        bool right = (c.barAlign == BarAlign::Left) != flipped;
-        float tx = right ? rx + rw + 2.f : rx - 2.f - ls.w;
-        DrawTextAt(ctx, text, tx, ty, ls.w, 12, 10, ink, false, false, -1.f, 0,
-                   1.f);
-    } else {
-        bool past = (c.barAlign == BarAlign::Top) != flipped;
-        float ty = past ? ry + rh + 2.f : ry - 12.f;
-        DrawTextAt(ctx, text, rx + rw * 0.5f - ls.w * 0.5f, ty, ls.w, 12, 10,
-                   ink, false, false, -1.f, 0, 1.f);
-    }
-}
-
 static Bounds* TextRangeRectsFull(TextLayout* layout, Str text, int lo, int hi,
                                   Bounds (&stack)[32], int* count) {
     Bounds* rects = stack;
@@ -13109,54 +12861,6 @@ static void PaintTextSpans(PaintCtx* ctx, El* e, float font, Rgba base) {
     TextLayoutRelease(layout);
 }
 
-Rgba ChartBarTooltipColor(const ChartSeries& c, int index) {
-    if (c.barGradient) {
-        return c.barGradientDiagonal ? c.stroke : c.barFillFrom;
-    }
-    return c.barFills ? c.barFills[index] : c.stroke;
-}
-
-static int ChartSeriesTooltipRows(const ChartSeries& c, int index,
-                                  component::ChartTooltipSeriesRow* rows,
-                                  int cap) {
-    int nRows = 0;
-    auto addRow = [&](Rgba swatch, Str name, double value) {
-        if (nRows < cap) {
-            rows[nRows++] = {swatch, name, value};
-        }
-    };
-
-    auto exactFirst = [&]() {
-        if (c.exact && nRows > 0) {
-            rows[0].value = c.exact[index];
-            rows[0].f64 = true;
-        }
-    };
-    if (c.kind == ChartKind::Candlestick) {
-        double open = c.opens ? c.opens[index] : c.ys[index];
-        double close = c.ys[index];
-        Rgba color = close > open ? c.up : c.down;
-        addRow(color, component::Tr("Chart.open"), open);
-        addRow(color, component::Tr("Chart.high"),
-               c.highs ? c.highs[index] : close);
-        addRow(color, component::Tr("Chart.low"),
-               c.lows ? c.lows[index] : close);
-        addRow(color, component::Tr("Chart.close"), close);
-    } else if (c.kind == ChartKind::Bar) {
-        addRow(ChartBarTooltipColor(c, index), c.name, c.ys[index]);
-        exactFirst();
-    } else {
-        addRow(c.stroke, c.name, c.ys[index]);
-        exactFirst();
-        for (int k = 0; k < c.nMore; k++) {
-            if (c.more[k].ys) {
-                addRow(c.more[k].stroke, c.more[k].name, c.more[k].ys[index]);
-            }
-        }
-    }
-    return nRows;
-}
-
 Str PaintIdChainDebug(Arena* a, const PaintIdLink* chain) {
     const PaintIdLink* ids[64];
     int n = 0;
@@ -13237,688 +12941,6 @@ static void PaintDebugInfo(PaintCtx* ctx, const El* e) {
     }
 }
 #endif
-
-static void DrawChart(PaintCtx* ctx, El* e) {
-    const RuntimeStyle& th = RuntimeStyleNow(ctx->app);
-    float x = e->x;
-    float y = e->y;
-    float w = e->w;
-    float h = e->h;
-    const ChartSeries* chart = e->Chart();
-    if (!chart) {
-        return;
-    }
-    const ChartSeries& c = *chart;
-
-    const float axisGap = c.xAxis ? 18.f : 0.f;
-    float plotH = h - axisGap;
-    if (plotH < 8 || w < 8) {
-        return;
-    }
-    Arena* scratch = GetTempArena();
-
-    Ctx idCx = {};
-    idCx.app = ctx->app;
-    idCx.win = ctx->window;
-    idCx.path = c.id;
-
-    plot::PlotAppear appear = plot::PlotAppear::Complete();
-    if (c.appear && ctx->window && ctx->app) {
-        appear = plot::TrackAppear(&idCx, c.appearGeneration);
-    }
-    float appearProgress = appear.Progress();
-
-    float revealBleed = component::kChartHoverDotSize / 2.f;
-    auto pushReveal = [&](float left) {
-        if (appearProgress >= 1.f) {
-            return false;
-        }
-        float start = e->x + left - revealBleed;
-        float end = start + (e->x + e->w + revealBleed - start) *
-                                (appearProgress > 0.f ? appearProgress : 0.f);
-        CanvasPushClip(ctx, e->x - revealBleed, e->y - revealBleed,
-                       end - (e->x - revealBleed), e->h + revealBleed * 2.f);
-        return true;
-    };
-
-    float boxX = x;
-    bool pointChart = c.kind == ChartKind::Area || c.kind == ChartKind::Line;
-
-    auto measuredGap = [&](const Str* labels, int count) {
-        float gap = component::kChartValueAxisGap;
-        for (int i = 0; i < count; i++) {
-            float lw = MeasureText(ctx, labels[i], 10, 0, false, 0, 0).w + 4.f;
-            gap = lw > gap ? lw : gap;
-        }
-        return gap;
-    };
-
-    component::ChartValueExtent pointExtent = {};
-    if (pointChart) {
-        component::ChartPointValueScale(c, plotH, &pointExtent);
-    }
-    float yTicks[64];
-    int nYTicks =
-        component::ChartTickPositions(c.yTickCount, plotH, yTicks, 64);
-    Str yLabels[64];
-    bool yLabelsOn = pointChart && c.yAxis;
-    for (int i = 0; yLabelsOn && i < nYTicks; i++) {
-        yLabels[i] = component::ChartTickLabel(scratch, c,
-                                               pointExtent.ValueAt(yTicks[i]));
-    }
-
-    float yLabelGap = 0;
-    if (yLabelsOn && c.axisLabelPlacement == AxisLabelPlacement::Outside) {
-        yLabelGap = measuredGap(yLabels, nYTicks);
-        x += yLabelGap;
-        w -= yLabelGap;
-        if (w < 8) {
-            return;
-        }
-    }
-    bool valueAxis = c.kind == ChartKind::Bar && c.valueAxis;
-    bool valueAxisSide = valueAxis && c.barAlign != BarAlign::Left &&
-                         c.barAlign != BarAlign::Right;
-    Str valueLabels[64];
-    int nValueLabels = 0;
-    if (valueAxis) {
-        nValueLabels =
-            component::ChartBarValueTickLabels(scratch, c, valueLabels, 64);
-    }
-    float valueGap = 0;
-    if (valueAxisSide) {
-        valueGap = component::ChartBarValueAxisGap(
-            c, measuredGap(valueLabels, nValueLabels));
-        x += valueGap;
-        w -= valueGap;
-        if (w < 8) {
-            return;
-        }
-    }
-    bool valueLabelsInside =
-        valueAxis && c.axisLabelPlacement == AxisLabelPlacement::Inside;
-    int n = c.n;
-    const float* ys = c.ys;
-
-    if (c.kind == ChartKind::Radar) {
-        if (!ys || n < 3) {
-            return;
-        }
-        float lo = 0;
-        float hi = 0;
-        ChartRadarDomain(c, &lo, &hi);
-        float cx = x + w * 0.5f;
-        float cy = y + h * 0.5f;
-
-        float radius = h * 0.4f;
-        if (c.radarRadius > 0) {
-            radius = c.radarRadius;
-        }
-        if (radius < 8) {
-            return;
-        }
-        int levels = c.gridLevels > 0 ? c.gridLevels : 4;
-
-        auto axisAngle = [n](int i) {
-            return -1.5707963f + 6.2831853f * (float)i / (float)n;
-        };
-
-        auto seriesPoint = [&](const float* vs, int i) {
-            float t = ChartRadarFraction(lo, hi, vs[i]) * appearProgress;
-            float a = axisAngle(i);
-            return Point{cx + radius * t * cosf(a), cy + radius * t * sinf(a)};
-        };
-
-        for (int ring = 1; ring <= (c.overlay || !c.grid ? 0 : levels);
-             ring++) {
-            float rr = radius * (float)ring / (float)levels;
-            Path* p = PathNew(ctx, false);
-            if (!p) {
-                break;
-            }
-            for (int i = 0; i <= n; i++) {
-                float a = axisAngle(i % n);
-                float px = cx + rr * cosf(a);
-                float py = cy + rr * sinf(a);
-                if (i == 0) {
-                    PathMoveTo(p, px, py);
-                } else {
-                    PathLineTo(p, px, py);
-                }
-            }
-            PathStroke(ctx, p, 1.f, th.chartGrid);
-            PathFree(p);
-        }
-        for (int i = 0; i < (c.overlay || !c.grid ? 0 : n); i++) {
-            float a = axisAngle(i);
-            DrawLine(ctx, cx, cy, cx + radius * cosf(a), cy + radius * sinf(a),
-                     1.f, th.chartGrid);
-        }
-
-        for (int k = 0; k <= c.nMore; k++) {
-            const float* vs = k == 0 ? ys : c.more[k - 1].ys;
-            if (!vs) {
-                continue;
-            }
-            Rgba stroke = k == 0 ? c.stroke : c.more[k - 1].stroke;
-            Rgba fill = k == 0 ? c.fillTop : c.more[k - 1].fillTop;
-            Path* shape = PathNew(ctx, true);
-            if (shape) {
-                for (int i = 0; i < n; i++) {
-                    Point pt = seriesPoint(vs, i);
-                    if (i == 0) {
-                        PathMoveTo(shape, pt.x, pt.y);
-                    } else {
-                        PathLineTo(shape, pt.x, pt.y);
-                    }
-                }
-                PathClose(shape);
-                PathFill(ctx, shape, fill);
-                PathStroke(ctx, shape, 2.f, stroke);
-                PathFree(shape);
-            }
-            if (c.dot) {
-                const float kDot = 8.f;
-                for (int i = 0; i < n; i++) {
-                    Point pt = seriesPoint(vs, i);
-                    FillRound(ctx, pt.x - kDot * 0.5f, pt.y - kDot * 0.5f, kDot,
-                              kDot, kDot * 0.5f, stroke);
-                }
-            }
-        }
-        if (c.labels && !c.overlay) {
-
-            const float kLabelGap = 10.f;
-            for (int i = 0; i < n; i++) {
-                float a = axisAngle(i);
-                float dx = cosf(a);
-                float px = cx + (radius + kLabelGap) * dx;
-                float py = cy + (radius + kLabelGap) * sinf(a);
-                Str label = Str(c.labels[i]);
-                float tw = MeasureText(ctx, label, 10, 0).w;
-                float tx = px;
-                if (dx < -1e-3f) {
-                    tx = px - tw;
-                } else if (dx <= 1e-3f) {
-                    tx = px - tw * 0.5f;
-                }
-                DrawTextAt(ctx, label, tx, py - 5.f, tw, 14, 10,
-                           th.mutedForeground, false);
-            }
-        }
-
-        return;
-    }
-
-    bool barRow = c.kind == ChartKind::Bar && (c.barAlign == BarAlign::Left ||
-                                               c.barAlign == BarAlign::Right);
-
-    const float kGridDash[2] = {4.f, 2.f};
-    const float* gridDash = c.gridDashed ? kGridDash : nullptr;
-    int intervals = (c.valueTickCount > 2 ? c.valueTickCount : 2) - 1;
-
-    float barFar =
-        c.kind == ChartKind::Bar && !barRow && c.barAlign == BarAlign::Bottom
-            ? (c.barLabels ? 12.f : 10.f)
-            : 0.f;
-    auto valueTickY = [&](float f) { return barFar + (plotH - barFar) * f; };
-    auto drawValueLabels = [&]() {
-        float fractions[64];
-        int ticks = component::ChartValueTickPositions(0.f, 1.f, intervals + 1,
-                                                       fractions, 64);
-        for (int i = 0; i < ticks && i < nValueLabels; i++) {
-            float f = fractions[i];
-            Str label = valueLabels[i];
-            float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
-            if (valueLabelsInside) {
-                if (barRow) {
-
-                    DrawTextAt(ctx, label, x + w * f - tw * 0.5f, y + h - 12.f,
-                               tw, 12, 10, th.mutedForeground, false);
-                } else {
-
-                    float tick = valueTickY(f);
-                    float top = tick < 12.f ? tick + 2.f : tick - 12.f;
-                    DrawTextAt(ctx, label, x + 2.f, y + top, tw, 12, 10,
-                               th.mutedForeground, false);
-                }
-            } else if (valueAxisSide) {
-                float ty = y + valueTickY(f) - 6.f;
-                DrawTextAt(ctx, label, x - 4.f - tw, ty, tw, 12, 10,
-                           th.mutedForeground, false);
-            } else {
-
-                float tx = x + w * f - tw * 0.5f;
-                DrawTextAt(ctx, label, tx, y + plotH + 2.f, tw, 12, 10,
-                           th.mutedForeground, false);
-            }
-        }
-    };
-
-    if (!c.overlay) {
-        if (c.grid && barRow) {
-
-            for (int i = 1; i <= intervals; i++) {
-                float gx = x + w * ((float)i / (float)intervals);
-                CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid,
-                           gridDash);
-            }
-        } else if (c.grid && pointChart) {
-
-            for (int i = 0; i + 1 < nYTicks; i++) {
-                float gy = y + yTicks[i];
-                CanvasLine(ctx, x, gy, x + w, gy, 1.f, th.chartGrid, gridDash);
-            }
-            for (int i = 0; i < c.gridColumns; i++) {
-                float gx = x + w * (float)i / (float)c.gridColumns;
-                CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid,
-                           gridDash);
-            }
-        } else if (c.grid) {
-
-            for (int i = 0; i < intervals; i++) {
-                float gy = y + valueTickY((float)i / (float)intervals);
-                CanvasLine(ctx, x, gy, x + w, gy, 1.f, th.chartGrid, gridDash);
-            }
-        }
-        if (c.xAxis && !barRow) {
-            DrawLine(ctx, x, y + plotH, x + w, y + plotH, 1.f, th.border);
-        }
-        if (valueAxis && !valueLabelsInside) {
-            drawValueLabels();
-        }
-    }
-
-    if (!ys || n <= 0) {
-        return;
-    }
-    float lo = 0;
-    float hi = 0;
-    ChartValueDomain(c, &lo, &hi);
-
-    int pointCount = component::ChartAxisPointCount(c.pointCount, n);
-    float pointRange[2] = {0.f, w};
-    component::ChartPointRange(0.f, w, n, pointCount, pointRange);
-    component::ScaleLinear pointY = component::ChartPointValueScale(c, plotH);
-
-    float probe = 0;
-    if (pointChart && !pointY.Tick(0.f, &probe)) {
-        return;
-    }
-    auto Xat = [&](int i) -> float {
-        if (n <= 1) {
-            return x + pointRange[1] * 0.5f;
-        }
-        return x + (pointRange[1] * (float)i / (float)(n - 1));
-    };
-    auto Yat = [&](float v) -> float {
-        if (pointChart) {
-            float at = 0;
-            pointY.Tick(v, &at);
-            return y + at;
-        }
-        float t = hi > lo ? (v - lo) / (hi - lo) : 0.f;
-        t = ClampF(t, 0, 1);
-        return y + 10.f + (1.f - t) * (plotH - 10.f);
-    };
-
-    if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
-        component::ScaleBand band = ChartBandScale(c, n, w);
-        float bw = band.BandWidth();
-        if (bw < 1) {
-            bw = 1;
-        }
-
-        bool revealCandles =
-            c.kind == ChartKind::Candlestick && pushReveal(0.f);
-        for (int i = 0; i < n; i++) {
-            float bx = 0;
-            if (!band.Tick(i, &bx)) {
-                continue;
-            }
-            bx += x;
-            if (c.kind == ChartKind::Bar) {
-                DrawBar(ctx, c, i, bx, bw, x, y, w, plotH, lo, hi, th,
-                        appearProgress);
-                continue;
-            }
-
-            float open = c.opens ? c.opens[i] : ys[i];
-            float close = ys[i];
-            float high = c.highs ? c.highs[i] : (open > close ? open : close);
-            float low = c.lows ? c.lows[i] : (open < close ? open : close);
-            Rgba color = close >= open ? c.up : c.down;
-            float mid = bx + bw * 0.5f;
-
-            float wickTop = Yat(high) < Yat(low) ? Yat(high) : Yat(low);
-            float wickBot = Yat(high) < Yat(low) ? Yat(low) : Yat(high);
-            CanvasFillRect(ctx, mid - 0.5f, wickTop, 1.f, wickBot - wickTop,
-                           color);
-            float top = Yat(open > close ? open : close);
-            float bot = Yat(open > close ? close : open);
-            float bh = bot - top;
-            if (bh < 1) {
-                bh = 1;
-            }
-
-            float ratio = c.bodyWidthRatio > 0 ? c.bodyWidthRatio : 0.8f;
-            float bodyW = bw * ratio;
-            if (bodyW < 1) {
-                bodyW = 1;
-            }
-            FillRound(ctx, mid - bodyW * 0.5f, top, bodyW, bh, 1.f, color);
-        }
-        if (revealCandles) {
-            CanvasPopClip(ctx);
-        }
-    } else {
-
-        auto Band = [&](const float* vs, Rgba stroke, Rgba fillTop,
-                        Rgba fillBot) {
-            if (!vs) {
-                return;
-            }
-            if (c.kind == ChartKind::Area) {
-                Path* area = PathNew(ctx, true);
-                if (area) {
-                    PathMoveTo(area, Xat(0), y + plotH);
-                    PathLineTo(area, Xat(0), Yat(vs[0]));
-                    ChartRun(area, c, Xat, Yat, vs, n);
-                    PathLineTo(area, Xat(n - 1), y + plotH);
-                    PathClose(area);
-                    PathFillGradientV(ctx, area, y, y + plotH, fillTop,
-                                      fillBot);
-                    PathFree(area);
-                }
-            }
-            if (n == 1) {
-                DrawLine(ctx, x, Yat(vs[0]), x + w, Yat(vs[0]), 2.f, stroke);
-            } else {
-                Path* line = PathNew(ctx, false);
-                if (line) {
-                    PathMoveTo(line, Xat(0), Yat(vs[0]));
-                    ChartRun(line, c, Xat, Yat, vs, n);
-                    PathStroke(ctx, line, 2.f, stroke);
-                    PathFree(line);
-                }
-            }
-
-            if (c.dot) {
-                for (int i = 0; i < n; i++) {
-                    FillRound(ctx, Xat(i) - 3.f, Yat(vs[i]) - 3.f, 6.f, 6.f,
-                              3.f, stroke);
-                }
-            }
-        };
-
-        if (c.pinnedDomain) {
-            float bleed = component::kChartHoverDotSize / 2.f;
-            CanvasPushClip(ctx, x - bleed, y - bleed, w + bleed * 2.f,
-                           plotH + bleed * 2.f);
-        }
-
-        bool revealed = pushReveal(x - e->x);
-        Band(ys, c.stroke, c.fillTop, c.fillBot);
-        for (int k = 0; k < c.nMore; k++) {
-            const ChartSeriesExtra& more = c.more[k];
-            Band(more.ys, more.stroke, more.fillTop, more.fillBot);
-        }
-        if (revealed) {
-            CanvasPopClip(ctx);
-        }
-        if (c.pinnedDomain) {
-            CanvasPopClip(ctx);
-        }
-        if (!c.overlay) {
-
-            for (int i = 0; i < c.nReferenceLines; i++) {
-                float ry = 0;
-                if (!pointExtent.PositionOf(c.referenceLines[i], &ry) ||
-                    ry < 0.f || ry > plotH) {
-                    continue;
-                }
-                CanvasLine(ctx, x, y + ry, x + w, y + ry, 1.f,
-                           th.mutedForeground, kGridDash);
-            }
-
-            for (int i = 0; yLabelsOn && i < nYTicks; i++) {
-                Str label = yLabels[i];
-                float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
-                float tick = yTicks[i];
-                if (c.axisLabelPlacement == AxisLabelPlacement::Inside) {
-
-                    float top = tick < 12.f ? tick + 2.f : tick - 12.f;
-                    DrawTextAt(ctx, label, x + 2.f, y + top, tw, 12, 10,
-                               th.mutedForeground, false);
-                } else {
-                    float most = plotH - 10.f > 0 ? plotH - 10.f : 0.f;
-                    float top = tick - 5.f;
-                    top = top < 0 ? 0 : (top > most ? most : top);
-                    DrawTextAt(ctx, label, boxX + yLabelGap - 4.f - tw, y + top,
-                               tw, 12, 10, th.mutedForeground, false);
-                }
-            }
-        }
-    }
-    if (valueAxis && valueLabelsInside && !c.overlay) {
-        drawValueLabels();
-    }
-
-    if (c.tooltip) {
-
-        bool overPlot = !appear.IsAppearing() && ctx->mouseX >= x &&
-                        ctx->mouseX <= x + w && ctx->mouseY >= y &&
-                        ctx->mouseY <= y + plotH;
-        int index = 0;
-        float lineX = ctx->mouseX;
-        if (overPlot) {
-            if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
-                component::ScaleBand band = ChartBandScale(c, n, w);
-                index = band.NearestIndex(ctx->mouseX - x);
-                float bx = 0;
-                if (index >= n) {
-
-                    overPlot = false;
-                    index = 0;
-                } else if (band.Tick(index, &bx)) {
-                    lineX = x + bx + band.BandWidth() * 0.5f;
-                }
-            } else {
-                float step = pointRange[1] / (float)(n - 1);
-                float t = n > 1 && step > 0 ? (ctx->mouseX - x) / step : 0.f;
-                index = (int)lroundf(t);
-                index = ClampI(index, 0, n - 1);
-                lineX = Xat(index);
-            }
-        }
-        Point dotsBuf[5] = {};
-        int nDots = 0;
-        if (overPlot && ys) {
-            dotsBuf[nDots++] = {lineX - x, Yat(ys[index]) - y};
-            for (int k = 0; k < c.nMore && nDots < 5; k++) {
-                if (c.more[k].ys) {
-                    dotsBuf[nDots++] = {lineX - x,
-                                        Yat(c.more[k].ys[index]) - y};
-                }
-            }
-        }
-        component::plot::TooltipState live = {};
-        const component::plot::TooltipState* livePtr = nullptr;
-        Point cursor = {ctx->mouseX - x, ctx->mouseY - y};
-        if (overPlot) {
-            live = component::plot::TooltipState::New(
-                index, {lineX - x, cursor.y}, dotsBuf, nDots);
-            livePtr = &live;
-        }
-        component::plot::PlotHover hover = {};
-        Point lingerCursor = cursor;
-        bool show = overPlot;
-        float focus = 1.f;
-        Ctx& hoverCx = idCx;
-        if (ctx->window && ctx->app) {
-            show = component::plot::TrackHover(&hoverCx, livePtr,
-                                               overPlot ? &cursor : nullptr,
-                                               &hover, &lingerCursor);
-            if (show) {
-                focus = hover.Progress();
-                index = hover.State().index;
-                index = ClampI(index, 0, n - 1);
-                lineX = x + hover.State().crossLine.x;
-                if (hover.State().dotCount > 0 && hover.State().dots) {
-                    lineX = x + hover.State().dots[0].x;
-                }
-            }
-        }
-        if (show && focus > 0.f && ys && index >= 0 && index < n) {
-            bool bandHover =
-                c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick;
-            const component::plot::TooltipState& held = hover.State();
-            float targetX = lineX;
-            if (held.dotCount > 0 && held.dots) {
-                targetX = x + held.dots[0].x;
-            }
-
-            Point dotAt[5] = {};
-            Rgba dotInk[5] = {};
-            int nDotAt = 0;
-            dotInk[nDotAt] = c.stroke;
-            dotAt[nDotAt++] = {targetX, Yat(ys[index])};
-            for (int k = 0; k < c.nMore && nDotAt < 5; k++) {
-                if (c.more[k].ys) {
-                    dotInk[nDotAt] = c.more[k].stroke;
-                    dotAt[nDotAt++] = {targetX, Yat(c.more[k].ys[index])};
-                }
-            }
-            for (int k = 0; held.dots && k < held.dotCount && k < nDotAt; k++) {
-                dotAt[k] = {x + held.dots[k].x, y + held.dots[k].y};
-            }
-            if (ctx->window && ctx->window->frameArena) {
-
-                Ctx buildCx = hoverCx;
-                buildCx.a = ctx->window->frameArena;
-                component::plot::Tooltip* overlay =
-                    component::plot::Tooltip::New(&buildCx, lingerCursor,
-                                                  {w, plotH})
-                        ->Gap(8)
-                        ->Progress(focus);
-                if (bandHover) {
-                    component::ScaleBand band = ChartBandScale(c, n, w);
-                    float bandX = targetX - x;
-                    if (c.kind == ChartKind::Bar) {
-
-                        Spring policy = plot::PointerSpring(ctx->app)
-                                            .WithTravel(!hover.IsEntering());
-                        bandX = motion::spring(
-                                    &hoverCx,
-                                    motion::TransitionId(StrL("__plot-hover"),
-                                                         StrL("band")),
-                                    targetX, policy) -
-                                x;
-                        overlay->Glide(false);
-                    }
-                    component::plot::CrossLine cross =
-                        component::plot::CrossLine::New({bandX, 0});
-                    cross.Span(0, plotH)->Band(band.BandWidth());
-                    overlay->Cross(cross);
-                } else {
-
-                    component::plot::CrossLine cross =
-                        component::plot::CrossLine::New(
-                            {targetX - x, held.crossLine.y});
-                    cross.Height(plotH);
-                    overlay->Cross(cross);
-                    component::plot::Dot dots[5];
-                    for (int k = 0; k < nDotAt; k++) {
-                        dots[k] = component::plot::Dot::New(
-                            {dotAt[k].x - x, dotAt[k].y - y});
-                        dots[k]
-                            .Size(component::kChartHoverDotSize)
-                            ->Halo(component::kChartHoverHaloSize)
-                            ->Stroke(th.background)
-                            ->Fill(dotInk[k]);
-                    }
-                    overlay->Dots(dots, nDotAt);
-                }
-                component::ChartTooltipSeriesRow rows[5] = {};
-                int nRows = ChartSeriesTooltipRows(c, index, rows, 5);
-                Str own = c.labels ? Str(c.labels[index])
-                                   : StrDup(buildCx.a, Str(fmt("%d", index)));
-                component::ChartTooltipApply(c.tooltipContent, overlay,
-                                             c.tooltipContent
-                                                 .Datum(index, c.ys),
-                                             own, true, rows, nRows);
-                component::plot::PlotOverlayAttach(ctx, e, {x, y, w, plotH},
-                                                   overlay->IntoEl());
-            }
-        }
-    }
-
-    int step = c.tickMargin;
-    if (step < 1) {
-        step = 15;
-    }
-    if (c.overlay || !c.xAxis) {
-        return;
-    }
-
-    int slots = pointChart                 ? pointCount
-                : c.kind == ChartKind::Bar ? (c.bandCount > n ? c.bandCount : n)
-                                           : n;
-    bool* labeled = (bool*)Alloc(scratch, slots > 0 ? slots : 1);
-    component::ChartLabeledItems(
-        slots, c.kind == ChartKind::Candlestick ? -1 : c.xTickCount, step,
-        labeled);
-    for (int i = 0; i < n; i++) {
-        if (!labeled[i]) {
-            continue;
-        }
-        float lx = Xat(i) - 16;
-
-        float ly = y + plotH + 1;
-        float lw = 60;
-        bool centered = false;
-        if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
-
-            component::ScaleBand band = ChartBandScale(c, n, w);
-            float bx = 0;
-            if (band.Tick(i, &bx)) {
-                if (barRow) {
-                    lw = kBarRowBandGap - 6.f;
-                    lx = c.barAlign == BarAlign::Left
-                             ? x
-                             : x + w - kBarRowBandGap + 6.f;
-                    ly = y +
-                         (bx + band.BandWidth() * 0.5f) *
-                             (plotH / (w > 0 ? w : 1)) -
-                         5.f;
-
-                    centered = c.barAlign == BarAlign::Left;
-                } else {
-
-                    Str name = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
-                    lw = MeasureText(ctx, name, 10, 0, false, 0, 0).w;
-                    lx = x + bx + band.BandWidth() * 0.5f - lw * 0.5f;
-                }
-            }
-        }
-        Str label = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
-        if (!centered && c.kind != ChartKind::Bar &&
-            c.kind != ChartKind::Candlestick) {
-
-            Size ls = MeasureText(ctx, label, 10, 0, false, 0, 0);
-            float tick = Xat(i);
-            component::plot::PlotTextAlign align =
-                component::ChartPointLabelAlign(i, pointCount);
-            lx = align == component::plot::PlotTextAlign::Left ? tick
-                 : align == component::plot::PlotTextAlign::Right
-                     ? tick - ls.w
-                     : tick - ls.w * 0.5f;
-            lw = ls.w;
-        }
-        DrawTextAt(ctx, label, lx, ly, lw, 16, 10, th.mutedForeground, centered,
-                   false, -1.f, 0, 1.f);
-    }
-}
 
 static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay);
 
@@ -15449,8 +14471,11 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
             FillBackground(ctx, e->x, e->y, fw, e->h, e->style.radius, nullptr,
                            th.progress);
         }
-    } else if (e->kind == ElKind::Chart) {
-        DrawChart(ctx, e);
+    } else if (e->kind == ElKind::Canvas) {
+        const ElCanvas* canvas = ArenaPtrGet(e->arena, e->canvas);
+        if (canvas && canvas->paint) {
+            canvas->paint(ctx, e, canvas->data);
+        }
     }
     if (e->kind != ElKind::Text) {
         PaintCaret(ctx, e, e->laidFont > 0 ? e->laidFont : 14.f);
@@ -30570,6 +29595,66 @@ bool WindowStartDragOut(Window* win, const DragOutData& data, Listener onEnd) {
     DragOutRequestFree(req);
     DragOutEnd(win->app, win, onEnd, DragOutResult::Unsupported);
     return false;
+}
+
+Edges WindowBorderInsets(float shadowSize, Tiling tiling) {
+    Edges e = {shadowSize, shadowSize, shadowSize, shadowSize};
+    if (tiling.top) {
+        e.top = 0;
+    }
+    if (tiling.bottom) {
+        e.bottom = 0;
+    }
+    if (tiling.left) {
+        e.left = 0;
+    }
+    if (tiling.right) {
+        e.right = 0;
+    }
+    return e;
+}
+
+WindowEdge WindowResizeEdge(float x, float y, float w, float h, Edges insets,
+                            Tiling tiling, float hitSize) {
+    float innerLeft = insets.left;
+    float innerRight = w - insets.right;
+    float innerTop = insets.top;
+    float innerBottom = h - insets.bottom;
+
+    bool onLeft = x >= innerLeft - hitSize && x <= innerLeft + hitSize &&
+                  y >= innerTop - hitSize && y <= innerBottom + hitSize;
+    bool onRight = x >= innerRight - hitSize && x <= innerRight + hitSize &&
+                   y >= innerTop - hitSize && y <= innerBottom + hitSize;
+    bool onTop = y >= innerTop - hitSize && y <= innerTop + hitSize &&
+                 x >= innerLeft - hitSize && x <= innerRight + hitSize;
+    bool onBottom = y >= innerBottom - hitSize && y <= innerBottom + hitSize &&
+                    x >= innerLeft - hitSize && x <= innerRight + hitSize;
+
+    if (!tiling.top && !tiling.left && onTop && onLeft) {
+        return WindowEdge::TopLeft;
+    }
+    if (!tiling.top && !tiling.right && onTop && onRight) {
+        return WindowEdge::TopRight;
+    }
+    if (!tiling.bottom && !tiling.left && onBottom && onLeft) {
+        return WindowEdge::BottomLeft;
+    }
+    if (!tiling.bottom && !tiling.right && onBottom && onRight) {
+        return WindowEdge::BottomRight;
+    }
+    if (!tiling.top && onTop) {
+        return WindowEdge::Top;
+    }
+    if (!tiling.bottom && onBottom) {
+        return WindowEdge::Bottom;
+    }
+    if (!tiling.left && onLeft) {
+        return WindowEdge::Left;
+    }
+    if (!tiling.right && onRight) {
+        return WindowEdge::Right;
+    }
+    return WindowEdge::None;
 }
 
 }
@@ -92847,9 +91932,1002 @@ El* CarouselPaginationItem::IntoEl() {
 }
 }
 
+#line 1 "src/ui/chart_paint.cpp"
+
+namespace gpui {
+
+namespace component {
+
+void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
+    if (c.domainMin != 0 || c.domainMax != 0) {
+        *outMin = c.domainMin;
+        *outMax = c.domainMax;
+        return;
+    }
+    float lo = 0;
+    float hi = 0;
+    bool seen = false;
+    for (int i = 0; i < c.n; i++) {
+        const float* series[4] = {c.ys, c.opens, c.highs, c.lows};
+        for (int k = 0; k < 4 + c.nMore; k++) {
+            const float* ys = k < 4 ? series[k] : c.more[k - 4].ys;
+            if (!ys) {
+                continue;
+            }
+            float v = ys[i];
+            if (!seen || v < lo) {
+                lo = v;
+            }
+            if (!seen || v > hi) {
+                hi = v;
+            }
+            seen = true;
+        }
+    }
+    if (!seen || hi <= lo) {
+        *outMin = 0;
+        *outMax = hi > 0 ? hi : 1;
+        return;
+    }
+
+    if (c.kind == ChartKind::Candlestick) {
+        float pad = (hi - lo) * 0.1f;
+        *outMin = lo - pad;
+        *outMax = hi + pad;
+        return;
+    }
+    *outMin = lo > 0 ? 0 : lo;
+    *outMax = hi;
+}
+
+void ChartRadarDomain(const ChartSeries& c, float* outMin, float* outMax) {
+    float lo = 0;
+    float hi = 0;
+    ChartValueDomain(c, &lo, &hi);
+
+    *outMin = lo > 0 ? 0 : lo;
+    *outMax = hi < 0 ? 0 : hi;
+}
+
+float ChartRadarFraction(float lo, float hi, float v) {
+    float t = hi > lo ? (v - lo) / (hi - lo) : 0.f;
+    return t < 0 ? 0 : (t > 1 ? 1 : t);
+}
+
+template <typename FX, typename FY>
+static void ChartRun(Path* p, const ChartSeries& c, FX Xat, FY Yat,
+                     const float* ys, int n) {
+    if (n < 2) {
+        return;
+    }
+    if (c.strokeStyle == ChartStroke::Linear) {
+        for (int i = 1; i < n; i++) {
+            PathLineTo(p, Xat(i), Yat(ys[i]));
+        }
+        return;
+    }
+    if (c.strokeStyle == ChartStroke::StepAfter) {
+        for (int i = 0; i + 1 < n; i++) {
+            PathLineTo(p, Xat(i + 1), Yat(ys[i]));
+            if (i < n - 2) {
+                PathLineTo(p, Xat(i + 1), Yat(ys[i + 1]));
+            }
+        }
+        return;
+    }
+    for (int i = 0; i + 1 < n; i++) {
+        int i0 = i == 0 ? 0 : i - 1;
+        int i3 = i + 2 < n ? i + 2 : n - 1;
+        float x0 = Xat(i0), y0 = Yat(ys[i0]);
+        float x1 = Xat(i), y1 = Yat(ys[i]);
+        float x2 = Xat(i + 1), y2 = Yat(ys[i + 1]);
+        float x3 = Xat(i3), y3 = Yat(ys[i3]);
+        PathCubicTo(p, x1 + (x2 - x0) / 6.f, y1 + (y2 - y0) / 6.f,
+                    x2 - (x3 - x1) / 6.f, y2 - (y3 - y1) / 6.f, x2, y2);
+    }
+}
+
+const float kBarRowBandGap = 52.f;
+const float kBarRowValueGap = 36.f;
+
+static ScaleBand ChartBandScale(const ChartSeries& c, int n, float w) {
+    const float range[2] = {0.f, w};
+    ScaleBand band = ScaleBand::New(n, range, 2)
+                         .BandCount(c.bandCount)
+                         .MaxBandWidth(c.maxBandWidth);
+    band.paddingInner = c.bandPadding;
+    band.paddingOuter = c.bandPaddingOuter;
+    return band;
+}
+
+static void DrawBar(PaintCtx* ctx, const ChartSeries& c, int i, float bx,
+                    float bw, float x, float y, float w, float plotH, float lo,
+                    float hi, const RuntimeStyle& th, float appear) {
+    float t = hi > lo ? (c.ys[i] - lo) / (hi - lo) : 0.f;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+
+    float zero = hi > lo ? (0.f - lo) / (hi - lo) : 0.f;
+    zero = zero < 0 ? 0 : (zero > 1 ? 1 : zero);
+
+    float t0 = zero;
+    if (c.bases) {
+        t0 = hi > lo ? (c.bases[i] - lo) / (hi - lo) : 0.f;
+        t0 = t0 < 0 ? 0 : (t0 > 1 ? 1 : t0);
+    }
+    bool horizontal =
+        c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
+
+    float farGap = c.barLabels ? 12.f : 10.f;
+
+    float valueSpan =
+        horizontal ? w - kBarRowBandGap - kBarRowValueGap : plotH - farGap;
+    if (c.barMinLength > 0 && valueSpan > 0) {
+        float base = c.bases ? c.bases[i] : 0.f;
+        t = BarExtendToMinLength(t * valueSpan, t0 * valueSpan, c.ys[i] < base,
+                                 BarAlign::Top, c.barMinLength) /
+            valueSpan;
+    }
+
+    if (appear < 1.f) {
+        t = zero + (t - zero) * appear;
+        t0 = zero + (t0 - zero) * appear;
+    }
+
+    bool below = t < t0;
+    if (below) {
+        float swap = t;
+        t = t0;
+        t0 = swap;
+    }
+
+    float rx = 0, ry = 0, rw = 0, rh = 0;
+    if (horizontal) {
+        float bandY = y + (bx - x) * (plotH / (w > 0 ? w : 1));
+        float bandH = bw * (plotH / (w > 0 ? w : 1));
+
+        float ax = x + (c.barAlign == BarAlign::Left ? kBarRowBandGap
+                                                     : kBarRowValueGap);
+        float aw = w - kBarRowBandGap - kBarRowValueGap;
+        if (aw < 1) {
+            aw = 1;
+        }
+        float len = aw * (t - t0);
+        rx = c.barAlign == BarAlign::Left ? ax + aw * t0
+                                          : ax + aw - aw * t0 - len;
+        ry = bandY;
+        rw = len;
+        rh = bandH < 1 ? 1 : bandH;
+    } else {
+        float span = plotH - farGap;
+        float len = span * (t - t0);
+        rx = bx;
+        rw = bw;
+        rh = len;
+        ry = c.barAlign == BarAlign::Top ? y + farGap + span * t0
+                                         : y + plotH - span * t0 - len;
+    }
+    Rgba fill = c.barFills ? c.barFills[i] : c.stroke;
+    if (c.barGradient) {
+
+        Rgba from = c.barFillFrom;
+        Rgba to = c.barFillTo;
+        if (!c.barGradientPerBar && !c.barGradientDiagonal) {
+
+            Rgba hit = RgbaMix(from, to, t);
+            to = hit;
+        }
+
+        Path* box = PathNew(ctx, true);
+        if (box) {
+            PathMoveTo(box, rx, ry);
+            PathLineTo(box, rx + rw, ry);
+            PathLineTo(box, rx + rw, ry + rh);
+            PathLineTo(box, rx, ry + rh);
+            PathClose(box);
+            if (c.barGradientDiagonal) {
+
+                float pw = w > 1e-6f ? w : 1e-6f;
+                float ph = plotH > 1e-6f ? plotH : 1e-6f;
+                float denom = pw * pw + ph * ph;
+                auto project = [&](float px, float py) {
+                    return ((px - x) * pw + (ph - (py - y)) * ph) / denom;
+                };
+
+                auto sample = [&](float pos) { return RgbaMix(to, from, pos); };
+                PathFillGradient(ctx, box, rx, ry + rh, rx + rw, ry,
+                                 sample(project(rx, ry + rh)),
+                                 sample(project(rx + rw, ry)));
+            } else if (horizontal) {
+                PathFillGradient(ctx, box, rx, ry, rx + rw, ry,
+                                 c.barAlign == BarAlign::Left ? from : to,
+                                 c.barAlign == BarAlign::Left ? to : from);
+            } else {
+                PathFillGradientV(ctx, box, ry, ry + rh,
+                                  c.barAlign == BarAlign::Top ? to : from,
+                                  c.barAlign == BarAlign::Top ? from : to);
+            }
+            PathFree(box);
+        }
+    } else {
+        FillRound(ctx, rx, ry, rw, rh, c.barRadius, fill);
+    }
+    if (!c.barLabels) {
+        return;
+    }
+
+    Str text = c.exact ? ChartFormatValue(GetTempArena(), c.exact[i], true)
+                       : ChartFormatValue(GetTempArena(), c.ys[i]);
+    Rgba ink = c.barLabelColors ? c.barLabelColors[i] : th.foreground;
+
+    ink = RgbaOpacity(ink, appear);
+
+    Size ls = MeasureText(ctx, text, 10, 0, false, 0, 0);
+    float base = c.bases ? c.bases[i] : 0.f;
+    bool flipped = c.ys[i] < base;
+    if (horizontal) {
+        float ty = ry + rh * 0.5f - 5.f;
+        bool right = (c.barAlign == BarAlign::Left) != flipped;
+        float tx = right ? rx + rw + 2.f : rx - 2.f - ls.w;
+        DrawTextAt(ctx, text, tx, ty, ls.w, 12, 10, ink, false, false, -1.f, 0,
+                   1.f);
+    } else {
+        bool past = (c.barAlign == BarAlign::Top) != flipped;
+        float ty = past ? ry + rh + 2.f : ry - 12.f;
+        DrawTextAt(ctx, text, rx + rw * 0.5f - ls.w * 0.5f, ty, ls.w, 12, 10,
+                   ink, false, false, -1.f, 0, 1.f);
+    }
+}
+
+Rgba ChartBarTooltipColor(const ChartSeries& c, int index) {
+    if (c.barGradient) {
+        return c.barGradientDiagonal ? c.stroke : c.barFillFrom;
+    }
+    return c.barFills ? c.barFills[index] : c.stroke;
+}
+
+static int ChartSeriesTooltipRows(const ChartSeries& c, int index,
+                                  ChartTooltipSeriesRow* rows, int cap) {
+    int nRows = 0;
+    auto addRow = [&](Rgba swatch, Str name, double value) {
+        if (nRows < cap) {
+            rows[nRows++] = {swatch, name, value};
+        }
+    };
+
+    auto exactFirst = [&]() {
+        if (c.exact && nRows > 0) {
+            rows[0].value = c.exact[index];
+            rows[0].f64 = true;
+        }
+    };
+    if (c.kind == ChartKind::Candlestick) {
+        double open = c.opens ? c.opens[index] : c.ys[index];
+        double close = c.ys[index];
+        Rgba color = close > open ? c.up : c.down;
+        addRow(color, Tr("Chart.open"), open);
+        addRow(color, Tr("Chart.high"), c.highs ? c.highs[index] : close);
+        addRow(color, Tr("Chart.low"), c.lows ? c.lows[index] : close);
+        addRow(color, Tr("Chart.close"), close);
+    } else if (c.kind == ChartKind::Bar) {
+        addRow(ChartBarTooltipColor(c, index), c.name, c.ys[index]);
+        exactFirst();
+    } else {
+        addRow(c.stroke, c.name, c.ys[index]);
+        exactFirst();
+        for (int k = 0; k < c.nMore; k++) {
+            if (c.more[k].ys) {
+                addRow(c.more[k].stroke, c.more[k].name, c.more[k].ys[index]);
+            }
+        }
+    }
+    return nRows;
+}
+
+static void DrawChart(PaintCtx* ctx, El* e, void* data) {
+    const RuntimeStyle& th = RuntimeStyleNow(ctx->app);
+    float x = e->x;
+    float y = e->y;
+    float w = e->w;
+    float h = e->h;
+    const ChartSeries* chart = (const ChartSeries*)data;
+    if (!chart) {
+        return;
+    }
+    const ChartSeries& c = *chart;
+
+    const float axisGap = c.xAxis ? 18.f : 0.f;
+    float plotH = h - axisGap;
+    if (plotH < 8 || w < 8) {
+        return;
+    }
+    Arena* scratch = GetTempArena();
+
+    Ctx idCx = {};
+    idCx.app = ctx->app;
+    idCx.win = ctx->window;
+    idCx.path = c.id;
+
+    plot::PlotAppear appear = plot::PlotAppear::Complete();
+    if (c.appear && ctx->window && ctx->app) {
+        appear = plot::TrackAppear(&idCx, c.appearGeneration);
+    }
+    float appearProgress = appear.Progress();
+
+    float revealBleed = kChartHoverDotSize / 2.f;
+    auto pushReveal = [&](float left) {
+        if (appearProgress >= 1.f) {
+            return false;
+        }
+        float start = e->x + left - revealBleed;
+        float end = start + (e->x + e->w + revealBleed - start) *
+                                (appearProgress > 0.f ? appearProgress : 0.f);
+        CanvasPushClip(ctx, e->x - revealBleed, e->y - revealBleed,
+                       end - (e->x - revealBleed), e->h + revealBleed * 2.f);
+        return true;
+    };
+
+    float boxX = x;
+    bool pointChart = c.kind == ChartKind::Area || c.kind == ChartKind::Line;
+
+    auto measuredGap = [&](const Str* labels, int count) {
+        float gap = kChartValueAxisGap;
+        for (int i = 0; i < count; i++) {
+            float lw = MeasureText(ctx, labels[i], 10, 0, false, 0, 0).w + 4.f;
+            gap = lw > gap ? lw : gap;
+        }
+        return gap;
+    };
+
+    ChartValueExtent pointExtent = {};
+    if (pointChart) {
+        ChartPointValueScale(c, plotH, &pointExtent);
+    }
+    float yTicks[64];
+    int nYTicks = ChartTickPositions(c.yTickCount, plotH, yTicks, 64);
+    Str yLabels[64];
+    bool yLabelsOn = pointChart && c.yAxis;
+    for (int i = 0; yLabelsOn && i < nYTicks; i++) {
+        yLabels[i] = ChartTickLabel(scratch, c, pointExtent.ValueAt(yTicks[i]));
+    }
+
+    float yLabelGap = 0;
+    if (yLabelsOn && c.axisLabelPlacement == AxisLabelPlacement::Outside) {
+        yLabelGap = measuredGap(yLabels, nYTicks);
+        x += yLabelGap;
+        w -= yLabelGap;
+        if (w < 8) {
+            return;
+        }
+    }
+    bool valueAxis = c.kind == ChartKind::Bar && c.valueAxis;
+    bool valueAxisSide = valueAxis && c.barAlign != BarAlign::Left &&
+                         c.barAlign != BarAlign::Right;
+    Str valueLabels[64];
+    int nValueLabels = 0;
+    if (valueAxis) {
+        nValueLabels = ChartBarValueTickLabels(scratch, c, valueLabels, 64);
+    }
+    float valueGap = 0;
+    if (valueAxisSide) {
+        valueGap =
+            ChartBarValueAxisGap(c, measuredGap(valueLabels, nValueLabels));
+        x += valueGap;
+        w -= valueGap;
+        if (w < 8) {
+            return;
+        }
+    }
+    bool valueLabelsInside =
+        valueAxis && c.axisLabelPlacement == AxisLabelPlacement::Inside;
+    int n = c.n;
+    const float* ys = c.ys;
+
+    if (c.kind == ChartKind::Radar) {
+        if (!ys || n < 3) {
+            return;
+        }
+        float lo = 0;
+        float hi = 0;
+        ChartRadarDomain(c, &lo, &hi);
+        float cx = x + w * 0.5f;
+        float cy = y + h * 0.5f;
+
+        float radius = h * 0.4f;
+        if (c.radarRadius > 0) {
+            radius = c.radarRadius;
+        }
+        if (radius < 8) {
+            return;
+        }
+        int levels = c.gridLevels > 0 ? c.gridLevels : 4;
+
+        auto axisAngle = [n](int i) {
+            return -1.5707963f + 6.2831853f * (float)i / (float)n;
+        };
+
+        auto seriesPoint = [&](const float* vs, int i) {
+            float t = ChartRadarFraction(lo, hi, vs[i]) * appearProgress;
+            float a = axisAngle(i);
+            return Point{cx + radius * t * cosf(a), cy + radius * t * sinf(a)};
+        };
+
+        for (int ring = 1; ring <= (c.overlay || !c.grid ? 0 : levels);
+             ring++) {
+            float rr = radius * (float)ring / (float)levels;
+            Path* p = PathNew(ctx, false);
+            if (!p) {
+                break;
+            }
+            for (int i = 0; i <= n; i++) {
+                float a = axisAngle(i % n);
+                float px = cx + rr * cosf(a);
+                float py = cy + rr * sinf(a);
+                if (i == 0) {
+                    PathMoveTo(p, px, py);
+                } else {
+                    PathLineTo(p, px, py);
+                }
+            }
+            PathStroke(ctx, p, 1.f, th.chartGrid);
+            PathFree(p);
+        }
+        for (int i = 0; i < (c.overlay || !c.grid ? 0 : n); i++) {
+            float a = axisAngle(i);
+            CanvasLine(ctx, cx, cy, cx + radius * cosf(a),
+                       cy + radius * sinf(a), 1.f, th.chartGrid);
+        }
+
+        for (int k = 0; k <= c.nMore; k++) {
+            const float* vs = k == 0 ? ys : c.more[k - 1].ys;
+            if (!vs) {
+                continue;
+            }
+            Rgba stroke = k == 0 ? c.stroke : c.more[k - 1].stroke;
+            Rgba fill = k == 0 ? c.fillTop : c.more[k - 1].fillTop;
+            Path* shape = PathNew(ctx, true);
+            if (shape) {
+                for (int i = 0; i < n; i++) {
+                    Point pt = seriesPoint(vs, i);
+                    if (i == 0) {
+                        PathMoveTo(shape, pt.x, pt.y);
+                    } else {
+                        PathLineTo(shape, pt.x, pt.y);
+                    }
+                }
+                PathClose(shape);
+                PathFill(ctx, shape, fill);
+                PathStroke(ctx, shape, 2.f, stroke);
+                PathFree(shape);
+            }
+            if (c.dot) {
+                const float kDot = 8.f;
+                for (int i = 0; i < n; i++) {
+                    Point pt = seriesPoint(vs, i);
+                    FillRound(ctx, pt.x - kDot * 0.5f, pt.y - kDot * 0.5f, kDot,
+                              kDot, kDot * 0.5f, stroke);
+                }
+            }
+        }
+        if (c.labels && !c.overlay) {
+
+            const float kLabelGap = 10.f;
+            for (int i = 0; i < n; i++) {
+                float a = axisAngle(i);
+                float dx = cosf(a);
+                float px = cx + (radius + kLabelGap) * dx;
+                float py = cy + (radius + kLabelGap) * sinf(a);
+                Str label = Str(c.labels[i]);
+                float tw = MeasureText(ctx, label, 10, 0).w;
+                float tx = px;
+                if (dx < -1e-3f) {
+                    tx = px - tw;
+                } else if (dx <= 1e-3f) {
+                    tx = px - tw * 0.5f;
+                }
+                DrawTextAt(ctx, label, tx, py - 5.f, tw, 14, 10,
+                           th.mutedForeground, false);
+            }
+        }
+
+        return;
+    }
+
+    bool barRow = c.kind == ChartKind::Bar && (c.barAlign == BarAlign::Left ||
+                                               c.barAlign == BarAlign::Right);
+
+    const float kGridDash[2] = {4.f, 2.f};
+    const float* gridDash = c.gridDashed ? kGridDash : nullptr;
+    int intervals = (c.valueTickCount > 2 ? c.valueTickCount : 2) - 1;
+
+    float barFar =
+        c.kind == ChartKind::Bar && !barRow && c.barAlign == BarAlign::Bottom
+            ? (c.barLabels ? 12.f : 10.f)
+            : 0.f;
+    auto valueTickY = [&](float f) { return barFar + (plotH - barFar) * f; };
+    auto drawValueLabels = [&]() {
+        float fractions[64];
+        int ticks =
+            ChartValueTickPositions(0.f, 1.f, intervals + 1, fractions, 64);
+        for (int i = 0; i < ticks && i < nValueLabels; i++) {
+            float f = fractions[i];
+            Str label = valueLabels[i];
+            float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
+            if (valueLabelsInside) {
+                if (barRow) {
+
+                    DrawTextAt(ctx, label, x + w * f - tw * 0.5f, y + h - 12.f,
+                               tw, 12, 10, th.mutedForeground, false);
+                } else {
+
+                    float tick = valueTickY(f);
+                    float top = tick < 12.f ? tick + 2.f : tick - 12.f;
+                    DrawTextAt(ctx, label, x + 2.f, y + top, tw, 12, 10,
+                               th.mutedForeground, false);
+                }
+            } else if (valueAxisSide) {
+                float ty = y + valueTickY(f) - 6.f;
+                DrawTextAt(ctx, label, x - 4.f - tw, ty, tw, 12, 10,
+                           th.mutedForeground, false);
+            } else {
+
+                float tx = x + w * f - tw * 0.5f;
+                DrawTextAt(ctx, label, tx, y + plotH + 2.f, tw, 12, 10,
+                           th.mutedForeground, false);
+            }
+        }
+    };
+
+    if (!c.overlay) {
+        if (c.grid && barRow) {
+
+            for (int i = 1; i <= intervals; i++) {
+                float gx = x + w * ((float)i / (float)intervals);
+                CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid,
+                           gridDash);
+            }
+        } else if (c.grid && pointChart) {
+
+            for (int i = 0; i + 1 < nYTicks; i++) {
+                float gy = y + yTicks[i];
+                CanvasLine(ctx, x, gy, x + w, gy, 1.f, th.chartGrid, gridDash);
+            }
+            for (int i = 0; i < c.gridColumns; i++) {
+                float gx = x + w * (float)i / (float)c.gridColumns;
+                CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid,
+                           gridDash);
+            }
+        } else if (c.grid) {
+
+            for (int i = 0; i < intervals; i++) {
+                float gy = y + valueTickY((float)i / (float)intervals);
+                CanvasLine(ctx, x, gy, x + w, gy, 1.f, th.chartGrid, gridDash);
+            }
+        }
+        if (c.xAxis && !barRow) {
+            CanvasLine(ctx, x, y + plotH, x + w, y + plotH, 1.f, th.border);
+        }
+        if (valueAxis && !valueLabelsInside) {
+            drawValueLabels();
+        }
+    }
+
+    if (!ys || n <= 0) {
+        return;
+    }
+    float lo = 0;
+    float hi = 0;
+    ChartValueDomain(c, &lo, &hi);
+
+    int pointCount = ChartAxisPointCount(c.pointCount, n);
+    float pointRange[2] = {0.f, w};
+    ChartPointRange(0.f, w, n, pointCount, pointRange);
+    ScaleLinear pointY = ChartPointValueScale(c, plotH);
+
+    float probe = 0;
+    if (pointChart && !pointY.Tick(0.f, &probe)) {
+        return;
+    }
+    auto Xat = [&](int i) -> float {
+        if (n <= 1) {
+            return x + pointRange[1] * 0.5f;
+        }
+        return x + (pointRange[1] * (float)i / (float)(n - 1));
+    };
+    auto Yat = [&](float v) -> float {
+        if (pointChart) {
+            float at = 0;
+            pointY.Tick(v, &at);
+            return y + at;
+        }
+        float t = hi > lo ? (v - lo) / (hi - lo) : 0.f;
+        t = ClampF(t, 0, 1);
+        return y + 10.f + (1.f - t) * (plotH - 10.f);
+    };
+
+    if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
+        ScaleBand band = ChartBandScale(c, n, w);
+        float bw = band.BandWidth();
+        if (bw < 1) {
+            bw = 1;
+        }
+
+        bool revealCandles =
+            c.kind == ChartKind::Candlestick && pushReveal(0.f);
+        for (int i = 0; i < n; i++) {
+            float bx = 0;
+            if (!band.Tick(i, &bx)) {
+                continue;
+            }
+            bx += x;
+            if (c.kind == ChartKind::Bar) {
+                DrawBar(ctx, c, i, bx, bw, x, y, w, plotH, lo, hi, th,
+                        appearProgress);
+                continue;
+            }
+
+            float open = c.opens ? c.opens[i] : ys[i];
+            float close = ys[i];
+            float high = c.highs ? c.highs[i] : (open > close ? open : close);
+            float low = c.lows ? c.lows[i] : (open < close ? open : close);
+            Rgba color = close >= open ? c.up : c.down;
+            float mid = bx + bw * 0.5f;
+
+            float wickTop = Yat(high) < Yat(low) ? Yat(high) : Yat(low);
+            float wickBot = Yat(high) < Yat(low) ? Yat(low) : Yat(high);
+            CanvasFillRect(ctx, mid - 0.5f, wickTop, 1.f, wickBot - wickTop,
+                           color);
+            float top = Yat(open > close ? open : close);
+            float bot = Yat(open > close ? close : open);
+            float bh = bot - top;
+            if (bh < 1) {
+                bh = 1;
+            }
+
+            float ratio = c.bodyWidthRatio > 0 ? c.bodyWidthRatio : 0.8f;
+            float bodyW = bw * ratio;
+            if (bodyW < 1) {
+                bodyW = 1;
+            }
+            FillRound(ctx, mid - bodyW * 0.5f, top, bodyW, bh, 1.f, color);
+        }
+        if (revealCandles) {
+            CanvasPopClip(ctx);
+        }
+    } else {
+
+        auto Band = [&](const float* vs, Rgba stroke, Rgba fillTop,
+                        Rgba fillBot) {
+            if (!vs) {
+                return;
+            }
+            if (c.kind == ChartKind::Area) {
+                Path* area = PathNew(ctx, true);
+                if (area) {
+                    PathMoveTo(area, Xat(0), y + plotH);
+                    PathLineTo(area, Xat(0), Yat(vs[0]));
+                    ChartRun(area, c, Xat, Yat, vs, n);
+                    PathLineTo(area, Xat(n - 1), y + plotH);
+                    PathClose(area);
+                    PathFillGradientV(ctx, area, y, y + plotH, fillTop,
+                                      fillBot);
+                    PathFree(area);
+                }
+            }
+            if (n == 1) {
+                CanvasLine(ctx, x, Yat(vs[0]), x + w, Yat(vs[0]), 2.f, stroke);
+            } else {
+                Path* line = PathNew(ctx, false);
+                if (line) {
+                    PathMoveTo(line, Xat(0), Yat(vs[0]));
+                    ChartRun(line, c, Xat, Yat, vs, n);
+                    PathStroke(ctx, line, 2.f, stroke);
+                    PathFree(line);
+                }
+            }
+
+            if (c.dot) {
+                for (int i = 0; i < n; i++) {
+                    FillRound(ctx, Xat(i) - 3.f, Yat(vs[i]) - 3.f, 6.f, 6.f,
+                              3.f, stroke);
+                }
+            }
+        };
+
+        if (c.pinnedDomain) {
+            float bleed = kChartHoverDotSize / 2.f;
+            CanvasPushClip(ctx, x - bleed, y - bleed, w + bleed * 2.f,
+                           plotH + bleed * 2.f);
+        }
+
+        bool revealed = pushReveal(x - e->x);
+        Band(ys, c.stroke, c.fillTop, c.fillBot);
+        for (int k = 0; k < c.nMore; k++) {
+            const ChartSeriesExtra& more = c.more[k];
+            Band(more.ys, more.stroke, more.fillTop, more.fillBot);
+        }
+        if (revealed) {
+            CanvasPopClip(ctx);
+        }
+        if (c.pinnedDomain) {
+            CanvasPopClip(ctx);
+        }
+        if (!c.overlay) {
+
+            for (int i = 0; i < c.nReferenceLines; i++) {
+                float ry = 0;
+                if (!pointExtent.PositionOf(c.referenceLines[i], &ry) ||
+                    ry < 0.f || ry > plotH) {
+                    continue;
+                }
+                CanvasLine(ctx, x, y + ry, x + w, y + ry, 1.f,
+                           th.mutedForeground, kGridDash);
+            }
+
+            for (int i = 0; yLabelsOn && i < nYTicks; i++) {
+                Str label = yLabels[i];
+                float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
+                float tick = yTicks[i];
+                if (c.axisLabelPlacement == AxisLabelPlacement::Inside) {
+
+                    float top = tick < 12.f ? tick + 2.f : tick - 12.f;
+                    DrawTextAt(ctx, label, x + 2.f, y + top, tw, 12, 10,
+                               th.mutedForeground, false);
+                } else {
+                    float most = plotH - 10.f > 0 ? plotH - 10.f : 0.f;
+                    float top = tick - 5.f;
+                    top = top < 0 ? 0 : (top > most ? most : top);
+                    DrawTextAt(ctx, label, boxX + yLabelGap - 4.f - tw, y + top,
+                               tw, 12, 10, th.mutedForeground, false);
+                }
+            }
+        }
+    }
+    if (valueAxis && valueLabelsInside && !c.overlay) {
+        drawValueLabels();
+    }
+
+    if (c.tooltip) {
+
+        bool overPlot = !appear.IsAppearing() && ctx->mouseX >= x &&
+                        ctx->mouseX <= x + w && ctx->mouseY >= y &&
+                        ctx->mouseY <= y + plotH;
+        int index = 0;
+        float lineX = ctx->mouseX;
+        if (overPlot) {
+            if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
+                ScaleBand band = ChartBandScale(c, n, w);
+                index = band.NearestIndex(ctx->mouseX - x);
+                float bx = 0;
+                if (index >= n) {
+
+                    overPlot = false;
+                    index = 0;
+                } else if (band.Tick(index, &bx)) {
+                    lineX = x + bx + band.BandWidth() * 0.5f;
+                }
+            } else {
+                float step = pointRange[1] / (float)(n - 1);
+                float t = n > 1 && step > 0 ? (ctx->mouseX - x) / step : 0.f;
+                index = (int)lroundf(t);
+                index = ClampI(index, 0, n - 1);
+                lineX = Xat(index);
+            }
+        }
+        Point dotsBuf[5] = {};
+        int nDots = 0;
+        if (overPlot && ys) {
+            dotsBuf[nDots++] = {lineX - x, Yat(ys[index]) - y};
+            for (int k = 0; k < c.nMore && nDots < 5; k++) {
+                if (c.more[k].ys) {
+                    dotsBuf[nDots++] = {lineX - x,
+                                        Yat(c.more[k].ys[index]) - y};
+                }
+            }
+        }
+        plot::TooltipState live = {};
+        const plot::TooltipState* livePtr = nullptr;
+        Point cursor = {ctx->mouseX - x, ctx->mouseY - y};
+        if (overPlot) {
+            live = plot::TooltipState::New(index, {lineX - x, cursor.y},
+                                           dotsBuf, nDots);
+            livePtr = &live;
+        }
+        plot::PlotHover hover = {};
+        Point lingerCursor = cursor;
+        bool show = overPlot;
+        float focus = 1.f;
+        Ctx& hoverCx = idCx;
+        if (ctx->window && ctx->app) {
+            show = plot::TrackHover(&hoverCx, livePtr,
+                                    overPlot ? &cursor : nullptr, &hover,
+                                    &lingerCursor);
+            if (show) {
+                focus = hover.Progress();
+                index = hover.State().index;
+                index = ClampI(index, 0, n - 1);
+                lineX = x + hover.State().crossLine.x;
+                if (hover.State().dotCount > 0 && hover.State().dots) {
+                    lineX = x + hover.State().dots[0].x;
+                }
+            }
+        }
+        if (show && focus > 0.f && ys && index >= 0 && index < n) {
+            bool bandHover =
+                c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick;
+            const plot::TooltipState& held = hover.State();
+            float targetX = lineX;
+            if (held.dotCount > 0 && held.dots) {
+                targetX = x + held.dots[0].x;
+            }
+
+            Point dotAt[5] = {};
+            Rgba dotInk[5] = {};
+            int nDotAt = 0;
+            dotInk[nDotAt] = c.stroke;
+            dotAt[nDotAt++] = {targetX, Yat(ys[index])};
+            for (int k = 0; k < c.nMore && nDotAt < 5; k++) {
+                if (c.more[k].ys) {
+                    dotInk[nDotAt] = c.more[k].stroke;
+                    dotAt[nDotAt++] = {targetX, Yat(c.more[k].ys[index])};
+                }
+            }
+            for (int k = 0; held.dots && k < held.dotCount && k < nDotAt; k++) {
+                dotAt[k] = {x + held.dots[k].x, y + held.dots[k].y};
+            }
+            if (ctx->window && ctx->window->frameArena) {
+
+                Ctx buildCx = hoverCx;
+                buildCx.a = ctx->window->frameArena;
+                plot::Tooltip* overlay =
+                    plot::Tooltip::New(&buildCx, lingerCursor, {w, plotH})
+                        ->Gap(8)
+                        ->Progress(focus);
+                if (bandHover) {
+                    ScaleBand band = ChartBandScale(c, n, w);
+                    float bandX = targetX - x;
+                    if (c.kind == ChartKind::Bar) {
+
+                        Spring policy = plot::PointerSpring(ctx->app)
+                                            .WithTravel(!hover.IsEntering());
+                        bandX = motion::spring(
+                                    &hoverCx,
+                                    motion::TransitionId(StrL("__plot-hover"),
+                                                         StrL("band")),
+                                    targetX, policy) -
+                                x;
+                        overlay->Glide(false);
+                    }
+                    plot::CrossLine cross = plot::CrossLine::New({bandX, 0});
+                    cross.Span(0, plotH)->Band(band.BandWidth());
+                    overlay->Cross(cross);
+                } else {
+
+                    plot::CrossLine cross =
+                        plot::CrossLine::New({targetX - x, held.crossLine.y});
+                    cross.Height(plotH);
+                    overlay->Cross(cross);
+                    plot::Dot dots[5];
+                    for (int k = 0; k < nDotAt; k++) {
+                        dots[k] =
+                            plot::Dot::New({dotAt[k].x - x, dotAt[k].y - y});
+                        dots[k]
+                            .Size(kChartHoverDotSize)
+                            ->Halo(kChartHoverHaloSize)
+                            ->Stroke(th.background)
+                            ->Fill(dotInk[k]);
+                    }
+                    overlay->Dots(dots, nDotAt);
+                }
+                ChartTooltipSeriesRow rows[5] = {};
+                int nRows = ChartSeriesTooltipRows(c, index, rows, 5);
+                Str own = c.labels ? Str(c.labels[index])
+                                   : StrDup(buildCx.a, Str(fmt("%d", index)));
+                ChartTooltipApply(c.tooltipContent, overlay,
+                                  c.tooltipContent.Datum(index, c.ys), own,
+                                  true, rows, nRows);
+                plot::PlotOverlayAttach(ctx, e, {x, y, w, plotH},
+                                        overlay->IntoEl());
+            }
+        }
+    }
+
+    int step = c.tickMargin;
+    if (step < 1) {
+        step = 15;
+    }
+    if (c.overlay || !c.xAxis) {
+        return;
+    }
+
+    int slots = pointChart                 ? pointCount
+                : c.kind == ChartKind::Bar ? (c.bandCount > n ? c.bandCount : n)
+                                           : n;
+    bool* labeled = (bool*)Alloc(scratch, slots > 0 ? slots : 1);
+    ChartLabeledItems(slots,
+                      c.kind == ChartKind::Candlestick ? -1 : c.xTickCount,
+                      step, labeled);
+    for (int i = 0; i < n; i++) {
+        if (!labeled[i]) {
+            continue;
+        }
+        float lx = Xat(i) - 16;
+
+        float ly = y + plotH + 1;
+        float lw = 60;
+        bool centered = false;
+        if (c.kind == ChartKind::Bar || c.kind == ChartKind::Candlestick) {
+
+            ScaleBand band = ChartBandScale(c, n, w);
+            float bx = 0;
+            if (band.Tick(i, &bx)) {
+                if (barRow) {
+                    lw = kBarRowBandGap - 6.f;
+                    lx = c.barAlign == BarAlign::Left
+                             ? x
+                             : x + w - kBarRowBandGap + 6.f;
+                    ly = y +
+                         (bx + band.BandWidth() * 0.5f) *
+                             (plotH / (w > 0 ? w : 1)) -
+                         5.f;
+
+                    centered = c.barAlign == BarAlign::Left;
+                } else {
+
+                    Str name = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
+                    lw = MeasureText(ctx, name, 10, 0, false, 0, 0).w;
+                    lx = x + bx + band.BandWidth() * 0.5f - lw * 0.5f;
+                }
+            }
+        }
+        Str label = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
+        if (!centered && c.kind != ChartKind::Bar &&
+            c.kind != ChartKind::Candlestick) {
+
+            Size ls = MeasureText(ctx, label, 10, 0, false, 0, 0);
+            float tick = Xat(i);
+            plot::PlotTextAlign align = ChartPointLabelAlign(i, pointCount);
+            lx = align == plot::PlotTextAlign::Left    ? tick
+                 : align == plot::PlotTextAlign::Right ? tick - ls.w
+                                                       : tick - ls.w * 0.5f;
+            lw = ls.w;
+        }
+        DrawTextAt(ctx, label, lx, ly, lw, 16, 10, th.mutedForeground, centered,
+                   false, -1.f, 0, 1.f);
+    }
+}
+
+El* ChartEl(Arena* a, const float* ys, int n, Rgba stroke, Rgba fillTop,
+            Rgba fillBot, int tickMargin) {
+    ChartSeries* chart = ArenaNew<ChartSeries>(a);
+    El* e = CanvasEl(a, &DrawChart, chart);
+    chart->ys = ys;
+    chart->n = n;
+    chart->stroke = stroke;
+    chart->fillTop = fillTop;
+    chart->fillBot = fillBot;
+    chart->tickMargin = tickMargin > 0 ? tickMargin : 15;
+    e->style.flexGrow = 1;
+    e->style.height = kFill;
+    e->style.minH = 80;
+    return e;
+}
+
+ChartSeries* ChartOf(El* e) {
+    return (ChartSeries*)CanvasData(e, &DrawChart);
+}
+const ChartSeries* ChartOf(const El* e) {
+    return (const ChartSeries*)CanvasData(e, &DrawChart);
+}
+
+}
+
+}
+
 #line 1 "src/ui/chart.cpp"
 
 namespace gpui {
+
+namespace component {
 
 const void* ChartTooltipContent::Datum(int index, const float* own) const {
     if (data) {
@@ -92898,8 +92976,6 @@ Str ChartFormatValue(Arena* a, double value, bool f64) {
     }
     return StrDup(a, Str(buf));
 }
-
-namespace component {
 
 plot::Tooltip* ChartTooltipApply(const ChartTooltipContent& content,
                                  plot::Tooltip* tooltip, const void* d,
@@ -93033,7 +93109,7 @@ AreaChart* AreaChart::Tooltip(Str name) {
 El* AreaChart::IntoEl() {
     El* e = ApplyPlotAccessibility(
         ChartEl(a, ys, n, stroke, fill, fillBottom, tickMargin));
-    ChartSeries* chart = e->Chart();
+    ChartSeries* chart = ChartOf(e);
     chart->exact = exact;
     chart->labels = labels;
     chart->strokeStyle = strokeStyle;
@@ -93081,7 +93157,7 @@ El* LineChart::IntoEl() {
     Rgba none = {0, 0, 0, 0};
     El* e = ApplyPlotAccessibility(
         ChartEl(a, ys, n, stroke, none, none, tickMargin));
-    ChartSeries* chart = e->Chart();
+    ChartSeries* chart = ChartOf(e);
     chart->exact = exact;
     chart->kind = ChartKind::Line;
     chart->labels = labels;
@@ -93181,7 +93257,7 @@ El* BarChart::IntoEl() {
     Rgba none = {0, 0, 0, 0};
     El* e =
         ApplyPlotAccessibility(ChartEl(a, ys, n, fill, none, none, tickMargin));
-    ChartSeries* chart = e->Chart();
+    ChartSeries* chart = ChartOf(e);
     chart->exact = exact;
     chart->kind = ChartKind::Bar;
     chart->labels = labels;
@@ -93304,7 +93380,7 @@ El* CandlestickChart::IntoEl() {
 
     El* e = ApplyPlotAccessibility(
         ChartEl(a, closes, n, up, none, none, tickMargin));
-    ChartSeries* chart = e->Chart();
+    ChartSeries* chart = ChartOf(e);
     chart->kind = ChartKind::Candlestick;
     chart->labels = labels;
     chart->opens = opens;
@@ -93431,7 +93507,7 @@ static void PaintRadarLabels(PaintCtx* ctx, El* e, RadarChart* c) {
 }
 
 static void PaintRadarHover(PaintCtx* ctx, El* e, RadarChart* c) {
-    const ChartSeries* chart = e->Chart();
+    const ChartSeries* chart = ChartOf(e);
     if (!c->interactive || !chart || !ctx->window || !ctx->app ||
         !ctx->window->frameArena || !c->values || c->n < 3) {
         return;
@@ -93652,7 +93728,7 @@ RadarChart* RadarChart::Tooltip(Str name) {
 El* RadarChart::IntoEl() {
     El* e =
         ApplyPlotAccessibility(ChartEl(a, values, n, stroke, fill, fill, 1));
-    ChartSeries* chart = e->Chart();
+    ChartSeries* chart = ChartOf(e);
     chart->kind = ChartKind::Radar;
     chart->dot = dot;
     chart->radarRadius = outerRadius;
@@ -110309,8 +110385,8 @@ static Str KindName(int kind) {
     switch ((ElKind)kind) {
         case ElKind::Text:
             return StrL("Text");
-        case ElKind::Chart:
-            return StrL("Chart");
+        case ElKind::Canvas:
+            return StrL("Canvas");
         case ElKind::Progress:
             return StrL("Progress");
         case ElKind::Icon:
@@ -111436,7 +111512,6 @@ El* Label::IntoEl() {
                    ->Id(id)
                    ->FlexRow()
                    ->ItemsCenter()
-                   ->W(kFill)
                    ->LineHeight(lineHeight)
                    ->Fg(th.foreground);
     if (!masked && len(full)) {
@@ -136659,23 +136734,6 @@ Corners WindowCornerRadii(Window* window, const App* app) {
     return WindowCornerRadii(ThemeNow(app).windowRadius, true, window->tiling);
 }
 
-Edges WindowBorderInsets(float shadowSize, WindowTiling tiling) {
-    Edges e = {shadowSize, shadowSize, shadowSize, shadowSize};
-    if (tiling.top) {
-        e.top = 0;
-    }
-    if (tiling.bottom) {
-        e.bottom = 0;
-    }
-    if (tiling.left) {
-        e.left = 0;
-    }
-    if (tiling.right) {
-        e.right = 0;
-    }
-    return e;
-}
-
 Edges WindowPaddings(Window* window) {
     if (!window || !WindowClientDecorated(window)) {
         return {};
@@ -136720,49 +136778,6 @@ Edges WindowSafeInsets(Window* window) {
     insets.right = view.dipW - visible.Right();
     insets.bottom = view.dipH - visible.Bottom();
     return insets;
-}
-
-WindowEdge WindowResizeEdge(float x, float y, float w, float h, Edges insets,
-                            WindowTiling tiling, float hitSize) {
-    float innerLeft = insets.left;
-    float innerRight = w - insets.right;
-    float innerTop = insets.top;
-    float innerBottom = h - insets.bottom;
-
-    bool onLeft = x >= innerLeft - hitSize && x <= innerLeft + hitSize &&
-                  y >= innerTop - hitSize && y <= innerBottom + hitSize;
-    bool onRight = x >= innerRight - hitSize && x <= innerRight + hitSize &&
-                   y >= innerTop - hitSize && y <= innerBottom + hitSize;
-    bool onTop = y >= innerTop - hitSize && y <= innerTop + hitSize &&
-                 x >= innerLeft - hitSize && x <= innerRight + hitSize;
-    bool onBottom = y >= innerBottom - hitSize && y <= innerBottom + hitSize &&
-                    x >= innerLeft - hitSize && x <= innerRight + hitSize;
-
-    if (!tiling.top && !tiling.left && onTop && onLeft) {
-        return WindowEdge::TopLeft;
-    }
-    if (!tiling.top && !tiling.right && onTop && onRight) {
-        return WindowEdge::TopRight;
-    }
-    if (!tiling.bottom && !tiling.left && onBottom && onLeft) {
-        return WindowEdge::BottomLeft;
-    }
-    if (!tiling.bottom && !tiling.right && onBottom && onRight) {
-        return WindowEdge::BottomRight;
-    }
-    if (!tiling.top && onTop) {
-        return WindowEdge::Top;
-    }
-    if (!tiling.bottom && onBottom) {
-        return WindowEdge::Bottom;
-    }
-    if (!tiling.left && onLeft) {
-        return WindowEdge::Left;
-    }
-    if (!tiling.right && onRight) {
-        return WindowEdge::Right;
-    }
-    return WindowEdge::None;
 }
 
 WindowBorder* WindowBorder::New(Ctx* cx) {
@@ -261342,17 +261357,17 @@ static int ResizeEdge(Window* win, int x, int y) {
     PlatWindow* pw = win->plat;
 
     if (!pw || win->maximized ||
-        !component::WindowBorderOffersResize(
-            ClientDecorated(win), win->opts.resizable, win->tiling)) {
+        !WindowBorderOffersResize(ClientDecorated(win), win->opts.resizable,
+                                  win->tiling)) {
         return -1;
     }
 
     Tiling tiling = win->tiling;
     float inset = win->clientInset >= 0 ? win->clientInset : 0;
-    Edges insets = component::WindowBorderInsets(inset, tiling);
-    return (int)component::WindowResizeEdge((float)x, (float)y, (float)pw->pxW,
-                                            (float)pw->pxH, insets, tiling,
-                                            win->resizeHitSize);
+    Edges insets = WindowBorderInsets(inset, tiling);
+    return (int)WindowResizeEdge((float)x, (float)y, (float)pw->pxW,
+                                 (float)pw->pxH, insets, tiling,
+                                 win->resizeHitSize);
 }
 
 static void SetEdgeCursor(Window* win, int dir) {
