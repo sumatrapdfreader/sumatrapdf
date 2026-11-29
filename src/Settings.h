@@ -322,6 +322,9 @@ struct FileState {
     // number of pages in the document when it was last open; 0 if unknown.
     // Used to show reading progress on the home page
     int pageCount;
+    // last whole-book page for a chapter bookmark, or 0 if pagination was
+    // incomplete
+    int flatPageNo;
     // how far pages have been rotated as a multiple of 90 degrees
     int rotation;
     // brightness of rendered pages, -100 to 100; 0 leaves them unchanged.
@@ -1326,8 +1329,9 @@ struct Settings {
     bool showTips;
     // if true, show the current page as n/N after the file name on tabs
     bool showPageNumberInTabs;
-    // if true, show reading progress (n/N, or chapter:page for ebooks) on
-    // home page thumbnails and list rows
+    // if true, show reading progress on home page thumbnails and list
+    // rows. Ebooks show chapter and page when ShowChaptersInEbooks is
+    // enabled or whole-book pagination is unavailable
     bool showHomePageReadingProgress;
     // if true, a document with chapters (EPUB, MOBI) shows the current
     // place as a chapter and a page within that chapter, in the toolbar,
@@ -1536,7 +1540,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[37];
+extern const FieldInfo gFileStateFields[38];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

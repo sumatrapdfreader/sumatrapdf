@@ -510,6 +510,7 @@ void BrowserDocController::GetDisplayState(FileState* fs) {
     ZoomToString(&fs->zoom, GetZoomVirtual(), fs);
     str::ReplaceWithCopy(&fs->pageNo, StoredPagePosFromCtrlTemp(this));
     fs->pageCount = PageCount();
+    fs->flatPageNo = 0;
     SaveHtmlScrollPos();
     fs->scrollPos = htmlScrollPos;
 }

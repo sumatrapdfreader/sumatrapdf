@@ -28,6 +28,7 @@ Location BookmarkLocationHint(Str bookmark);
 Location LocationFromFlatPageNo(DocController* ctrl, int flatPageNo);
 bool MigrateStoredPagePos(DocController* ctrl, Str* pageNoStr);
 bool MigrateFileStatePagePos(DocController* ctrl, FileState* fs);
+int FileStateProgressPage(const FileState* fs, StoredPagePos pos);
 TempStr FormatFileStateProgressTemp(const FileState* fs);
 
 // toolbar, Go to Page, page info: chapter and page, instead of one flat page number

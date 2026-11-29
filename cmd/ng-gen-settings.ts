@@ -1268,6 +1268,7 @@ const fileState: Field[] = [
     0,
     "number of pages in the document when it was last open; 0 if unknown. Used to show reading progress on the home page",
   ).ver("3.7"),
+  field("FlatPageNo", Int, 0, "last whole-book page for a chapter bookmark, or 0 if pagination was incomplete"),
   field("Zoom", Str, "fit page", "zoom (in %) or one of those values: fit page, fit width, fit height, fit content"),
   field("Rotation", Int, 0, "how far pages have been rotated as a multiple of 90 degrees"),
   field(
@@ -1399,6 +1400,7 @@ const fileStateLayout = [
   "OpenCount",
   "PageNo",
   "PageCount",
+  "FlatPageNo",
   "Rotation",
   "Brightness",
   "Contrast",
@@ -1685,7 +1687,8 @@ const globalPrefs: Field[] = [
     "ShowHomePageReadingProgress",
     Bool,
     true,
-    "if true, show reading progress (n/N, or chapter:page for ebooks) on home page thumbnails and list rows",
+    "if true, show reading progress on home page thumbnails and list rows. Ebooks show chapter and page " +
+      "when ShowChaptersInEbooks is enabled or whole-book pagination is unavailable",
   ).ver("3.7"),
   field(
     "ShowChaptersInEbooks",
