@@ -265,9 +265,12 @@ struct MergePdfWnd : WindowBase {
     MergeSource* AddSource(Str path, EngineBase* engine);
     bool AddPdf(Str path, int at);
     void UpdateUI();
-    PdfToolJob* NewSaveJob(Str destPath);
-    bool SaveTo(Str destPath);
-    void StartSave(Str destPath);
+    PdfToolJob* NewSaveJob(Str destPath, MergeSavePages mode);
+    bool SaveTo(Str destPath, MergeSavePages mode);
+    void StartSave(Str destPath, MergeSavePages mode);
+    void SaveAs(MergeSavePages mode);
+    void ShowRangeSelection();
+    bool SelectRange(Str range);
     void AfterSave(Str path);
     void Paste();
 
@@ -1187,12 +1190,17 @@ enum {
     kMenuRotateLeft,
     kMenuRotateRight,
     kMenuSelectAll,
+    kMenuSelectRange,
+    kMenuSaveSelected,
     kMenuCut,
     kMenuCopy,
     kMenuPaste,
 };
 
 void MergeGrid::ShowContextMenu() {
+    if (!wnd) {
+        return;
+    }
     int nSel = SelectedCount();
     int nRemoved = SelectedRemovedCount();
     HMENU menu = CreatePopupMenu();
@@ -1210,6 +1218,10 @@ void MergeGrid::ShowContextMenu() {
     AppendMenuW(menu, pasteFlags, kMenuPaste, CWStrTemp(fmt("%s\tCtrl+V", Tr("&Paste"))));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuSelectAll, CWStrTemp(Tr("Select &All\tCtrl+A")));
+    AppendMenuW(menu, MF_STRING | (len(items) > 0 ? 0 : MF_GRAYED), kMenuSelectRange,
+                CWStrTemp(Tr("Select by Range...")));
+    AppendMenuW(menu, MF_STRING | (nSel > nRemoved && !wnd->job ? 0 : MF_GRAYED), kMenuSaveSelected,
+                CWStrTemp(Tr("Save Selected As...")));
     POINT pt{};
     GetCursorPos(&pt);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, GetHwnd(), nullptr);
@@ -1220,6 +1232,10 @@ void MergeGrid::ShowContextMenu() {
         Rotate(cmd == kMenuRotateRight ? 90 : -90);
     } else if (cmd == kMenuSelectAll) {
         SelectAll();
+    } else if (cmd == kMenuSelectRange && wnd) {
+        wnd->ShowRangeSelection();
+    } else if (cmd == kMenuSaveSelected && wnd) {
+        wnd->SaveAs(MergeSavePages::Selected);
     } else if (cmd == kMenuCut) {
         CutSelected();
     } else if (cmd == kMenuCopy) {
@@ -1842,6 +1858,120 @@ static int AskInsertPosition(MergePdfWnd* w, const StrVec& paths) {
     return at;
 }
 
+struct MergeRangeWnd : WindowBase {
+    Edit* edit = nullptr;
+    VirtButton* select = nullptr;
+    Str* result = nullptr;
+    int count = 0;
+
+    bool Create(HWND owner);
+    void UpdateSelect();
+    void OnSelect(VirtMouseEvent*);
+    void OnCancel(VirtMouseEvent*) { ScheduleDelete(); }
+    void OnClose(CloseEvent*) { ScheduleDelete(); }
+};
+
+void MergeRangeWnd::UpdateSelect() {
+    Vec<int> pages;
+    bool valid = ParseDeletePages(edit->GetTextTemp(), count, pages);
+    SetDlgButtonEnabled(select, DlgButtonStyle::Filled, valid);
+}
+
+void MergeRangeWnd::OnSelect(VirtMouseEvent*) {
+    Vec<int> pages;
+    TempStr range = edit->GetTextTemp();
+    if (ParseDeletePages(range, count, pages)) {
+        *result = str::Dup(range);
+        ScheduleDelete();
+    }
+}
+
+bool MergeRangeWnd::Create(HWND owner) {
+    closeOnEsc = true;
+    onClose = MkMethod1<MergeRangeWnd, CloseEvent*, &MergeRangeWnd::OnClose>(this);
+    PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
+    Color bg = ThemeWindowControlBackgroundColor();
+    Color fg = ThemeWindowTextColor();
+    bool rtl = IsUIRtl();
+    CreateCustomArgs args;
+    args.owner = owner;
+    args.title = Tr("Select by Range");
+    args.font = fontText;
+    args.style = WS_POPUPWINDOW | WS_CAPTION;
+    args.visible = false;
+    args.isRtl = rtl;
+    args.bgColor = bg;
+    CreateCustom(args);
+    if (!hwnd) {
+        return false;
+    }
+    SetColors(fg, bg);
+
+    Edit::CreateArgs editArgs;
+    editArgs.parent = hwnd;
+    editArgs.font = fontText;
+    edit = new Edit();
+    edit->SetColors(fg, bg);
+    edit->Create(editArgs);
+    EditSetCueText(edit, PageRangeHint());
+
+    auto* content = new VBox();
+    content->alignCross = CrossAxisAlign::Stretch;
+    content->gap = DpiScale(kToolDlgGapDx);
+    content->AddChild(NewDlgCaption(fmt(Tr("Thumbnail positions (1-%d)").s, count), fontText, fg));
+    content->AddChild(edit);
+
+    auto* footer = new HBox();
+    footer->alignCross = CrossAxisAlign::CrossCenter;
+    footer->rtl = rtl;
+    footer->gap = DpiScale(kToolDlgGapDx);
+    footer->AddChild(new Spacer(0, 0), 1);
+    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    cancel->onClick = MkMethod1<MergeRangeWnd, VirtMouseEvent*, &MergeRangeWnd::OnCancel>(this);
+    footer->AddChild(cancel);
+    select = NewDlgButton(hwnd, Tr("Select"), fontText, DlgButtonStyle::Filled, true);
+    select->onClick = MkMethod1<MergeRangeWnd, VirtMouseEvent*, &MergeRangeWnd::OnSelect>(this);
+    footer->AddChild(select);
+    content->AddChild(footer);
+    layout = new Padding(content, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx));
+    edit->onTextChanged = MkMethod0<MergeRangeWnd, &MergeRangeWnd::UpdateSelect>(this);
+    UpdateSelect();
+    SizeToLayout(this, layout, DpiScale(kInsertDlgDx), 0, owner);
+    UpdateTheme();
+    SetIsVisible(true);
+    EditSetFocus(edit);
+    return true;
+}
+
+bool MergePdfWnd::SelectRange(Str range) {
+    int first = SelectMergeRange(grid->items, range);
+    if (first < 0) {
+        return false;
+    }
+    grid->anchorIdx = first;
+    grid->focusIdx = first;
+    grid->EnsureVisible(first / std::max(grid->cols, 1));
+    grid->Changed();
+    return true;
+}
+
+void MergePdfWnd::ShowRangeSelection() {
+    Str range;
+    auto* dlg = new MergeRangeWnd();
+    dlg->count = len(grid->items);
+    dlg->result = &range;
+    if (!dlg->Create(hwnd)) {
+        delete dlg;
+        return;
+    }
+    RunModalWindow(dlg->hwnd, hwnd);
+    if (gMergeWnd == this && !tornDown && len(range) > 0) {
+        SelectRange(range);
+        SetFocusTo(grid);
+    }
+    str::Free(range);
+}
+
 void MergePdfWnd::OnAdd(VirtMouseEvent*) {
     // a multi-select buffer: the folder, then the file names, then an empty string
     constexpr int kBufSize = 64 * 1024;
@@ -1906,10 +2036,10 @@ void MergePdfWnd::OnRestore(VirtMouseEvent*) {
 
 // The merge of the pages not removed into destPath, which may be one of the
 // sources; nullptr if there's nothing to save
-PdfToolJob* MergePdfWnd::NewSaveJob(Str destPath) {
+PdfToolJob* MergePdfWnd::NewSaveJob(Str destPath, MergeSavePages mode) {
     Vec<PdfMergePage> pages;
     for (MergeItem& it : grid->items) {
-        if (!it.removed) {
+        if (!it.removed && (mode == MergeSavePages::Included || it.selected)) {
             VecAppend(pages, PdfMergePage{VecFind(sources->all, it.src), it.pageNo, it.rotation});
         }
     }
@@ -1918,6 +2048,9 @@ PdfToolJob* MergePdfWnd::NewSaveJob(Str destPath) {
     }
     Vec<PdfMergeSource> srcs;
     for (MergeSource* src : sources->all) {
+        if (mode == MergeSavePages::Selected && path::IsSame(src->path, destPath)) {
+            return nullptr;
+        }
         VecAppend(srcs, PdfMergeSource{src->path, src->password});
     }
     // unsaved changes of the document (annotations) are merged from a copy
@@ -1929,12 +2062,14 @@ PdfToolJob* MergePdfWnd::NewSaveJob(Str destPath) {
             return nullptr;
         }
     }
-    WindowTab* tab = FindTabByFilePath(destPath);
-    if (tab) {
+    PdfToolJob* job = NewMergeJob(srcs, pages, srcCopy, destPath);
+    if (mode == MergeSavePages::Selected) {
+        job->done = PdfToolDone::KeepOpen;
+    } else if (WindowTab* tab = FindTabByFilePath(destPath)) {
         // it's reloaded after; the file watcher needn't
         tab->ignoreNextAutoReload = true;
     }
-    return NewMergeJob(srcs, pages, srcCopy, destPath);
+    return job;
 }
 
 // the write failed: the next change of the file is a real one
@@ -1946,17 +2081,17 @@ static void UnignoreReload(Str path) {
 }
 
 // saves now, for tests
-bool MergePdfWnd::SaveTo(Str destPath) {
-    PdfToolJob* j = NewSaveJob(destPath);
+bool MergePdfWnd::SaveTo(Str destPath, MergeSavePages mode) {
+    PdfToolJob* j = NewSaveJob(destPath, mode);
     bool ok = j && RunPdfToolJobNow(j) == 0;
-    if (!ok) {
+    if (!ok && mode == MergeSavePages::Included) {
         UnignoreReload(destPath);
     }
     return ok;
 }
 
 static void FinishMergeSave(PdfToolJob* j) {
-    if (j->res != 0) {
+    if (j->res != 0 && j->done == PdfToolDone::ReloadDest) {
         UnignoreReload(j->destPath);
     }
     auto* w = (MergePdfWnd*)j->owner;
@@ -1969,12 +2104,14 @@ static void FinishMergeSave(PdfToolJob* j) {
         MessageBoxWarning(w->hwnd, j->failMsg, j->failTitle);
         return;
     }
-    w->AfterSave(j->destPath);
+    if (j->done == PdfToolDone::ReloadDest) {
+        w->AfterSave(j->destPath);
+    }
 }
 
 // Save and Save As stay disabled until FinishMergeSave
-void MergePdfWnd::StartSave(Str destPath) {
-    PdfToolJob* j = NewSaveJob(destPath);
+void MergePdfWnd::StartSave(Str destPath, MergeSavePages mode) {
+    PdfToolJob* j = NewSaveJob(destPath, mode);
     if (!j) {
         MessageBoxWarning(hwnd, fmt(Tr("Couldn't save '%s'").s, destPath), Tr("Merge PDF"));
         return;
@@ -2008,11 +2145,15 @@ void MergePdfWnd::AfterSave(Str path) {
 
 void MergePdfWnd::OnSave(VirtMouseEvent*) {
     if (!job) {
-        StartSave(docPath);
+        StartSave(docPath, MergeSavePages::Included);
     }
 }
 
 void MergePdfWnd::OnSaveAs(VirtMouseEvent*) {
+    SaveAs(MergeSavePages::Included);
+}
+
+void MergePdfWnd::SaveAs(MergeSavePages mode) {
     if (job) {
         return;
     }
@@ -2025,11 +2166,14 @@ void MergePdfWnd::OnSaveAs(VirtMouseEvent*) {
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = L"PDF documents\0*.pdf\0";
     ofn.lpstrDefExt = L"pdf";
+    if (mode == MergeSavePages::Selected) {
+        ofn.lpstrTitle = CWStrTemp(Tr("Save Selected As..."));
+    }
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn)) || tornDown) {
         return;
     }
-    StartSave(ToUtf8Temp(dstFileName));
+    StartSave(ToUtf8Temp(dstFileName), mode);
 }
 
 void MergePdfWnd::OnCancel(VirtMouseEvent*) {
@@ -2261,6 +2405,10 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     } else if (str::Eq(action, StrL("move"))) {
         selectItems();
         grid->MoveSelected(n);
+    } else if (str::Eq(action, StrL("selectrange"))) {
+        out.Append(fmt("selected=%d ", (int)w->SelectRange(arg)));
+    } else if (str::Eq(action, StrL("saveselected"))) {
+        return finish(0, fmt("OK saved=%d", (int)w->SaveTo(arg, MergeSavePages::Selected)));
     } else if (str::Eq(action, StrL("remove")) || str::Eq(action, StrL("restore"))) {
         selectItems();
         grid->SetRemoved(str::Eq(action, StrL("remove")));
@@ -2278,7 +2426,7 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
         w->Paste();
     } else if (str::Eq(action, StrL("save")) || str::Eq(action, StrL("saveas"))) {
         Str path = str::Eq(action, StrL("save")) ? Str(w->docPath) : arg;
-        bool ok = w->SaveTo(path);
+        bool ok = w->SaveTo(path, MergeSavePages::Included);
         TempStr res = fmt("OK saved=%d", (int)ok);
         if (ok) {
             w->AfterSave(path);

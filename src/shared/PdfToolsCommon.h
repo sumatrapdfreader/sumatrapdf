@@ -11,6 +11,28 @@ TempStr PageRangeCountTemp(Str s, int pageCount, bool isExtract);
 TempStr PageCountTextTemp(int nPages, int pageCount);
 Str PageRangeHint();
 
+// Select by one-based grid position, including dimmed thumbnails. Return the
+// first selected index, or -1 and leave the selection alone on invalid input.
+template <typename T>
+int SelectMergeRange(Vec<T>& items, Str range) {
+    Vec<int> positions;
+    if (!ParseDeletePages(range, len(items), positions)) {
+        return -1;
+    }
+    int next = 0;
+    for (int i = 0; i < len(items); i++) {
+        bool selected = next < len(positions) && positions[next] == i + 1;
+        items[i].selected = selected;
+        next += selected ? 1 : 0;
+    }
+    return positions[0] - 1;
+}
+
+enum class MergeSavePages {
+    Included,
+    Selected
+};
+
 // the tool dialogs' layout, in dips: the lines the user types in, then the
 // files, then the footer, hairlines between them, as the palette draws
 constexpr int kToolDlgMinDx = 520;
@@ -146,6 +168,7 @@ int RunPdfToolMain(PdfToolMain toolMain, int argc, char** argv);
 enum class PdfToolDone {
     LoadDest,
     ShowDest,
+    KeepOpen,
     // reloads destPath where it's open, else loads it (Merge)
     ReloadDest,
 };

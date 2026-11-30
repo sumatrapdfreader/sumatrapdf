@@ -326,6 +326,7 @@ struct PdfToolDlg {
     StrVec mergeAskPaths;
     MergeInsertAt mergeAskAt = MergeInsertAt::End;
     gp::InputState* mergeAskEdit = nullptr;
+    bool mergeRangeOpen = false;
     bool mergeAskFocus = false;
     // the pages last copied or cut; pasted while the system clipboard still
     // has the text copying them put there (orig: its sequence number)
@@ -402,6 +403,9 @@ struct PdfToolView {
     static void OnMergeSetRemoved(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t removed);
     static void OnMergeMenu(PdfToolView* self, gp::Ctx* cx, const gp::ActionEvent* ev);
     static void OnMergeSaveAs(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
+    static void OnMergeRangeEdit(PdfToolView*, gp::Ctx*, const gp::InputEvent*);
+    static void OnMergeRangeSelect(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnMergeRangeCancel(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnMergeAskAt(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t at);
     static void OnMergeAskInput(PdfToolView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnMergeAskOk(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
@@ -638,6 +642,7 @@ static void FreeToolState(gp::Window* toolWin) {
     delete gTool.dpiEdit;
     gTool.dpiEdit = nullptr;
     gTool.mergeAskEdit = nullptr;
+    gTool.mergeRangeOpen = false;
     gTool.mergeAskPaths.Reset();
     gTool.destEdit = nullptr;
     gTool.pagesEdit = nullptr;
@@ -717,6 +722,7 @@ static void RunToolJob(PdfToolJob* job) {
     job->owner = gCurTool;
     AppShellInvalidate(gTool.win);
     ToolWindowInvalidate(gTool.dlgTw);
+    ToolWindowInvalidate(gTool.tw);
     StartPdfToolJob(job);
 }
 
@@ -743,6 +749,7 @@ void FinishPdfToolJob(PdfToolJob* job) {
     MainWindow* win = gTool.win;
     AppShellInvalidate(win);
     ToolWindowInvalidate(gTool.dlgTw);
+    ToolWindowInvalidate(gTool.tw);
     if (job->res != 0 && job->fail == PdfToolFail::Notification) {
         ShowWarningNotification(win, job->failMsg, kNotif5SecsTimeOut);
         return;
@@ -761,7 +768,14 @@ void FinishPdfToolJob(PdfToolJob* job) {
         MergeAfterSave(job->destPath);
         return;
     }
-    CloseAndLoad(job->destPath);
+    if (job->done == PdfToolDone::LoadDest) {
+        CloseAndLoad(job->destPath);
+    }
+#if OS_WASM
+    if (job->done == PdfToolDone::KeepOpen) {
+        WasmDownloadFile(job->destPath);
+    }
+#endif
 }
 
 // the footer's hint says which page is being converted
@@ -1582,6 +1596,17 @@ static void MergeSelectAll() {
     }
 }
 
+static bool MergeSelectByRange(Str range) {
+    int first = SelectMergeRange(gTool.mergePages, range);
+    if (first < 0) {
+        return false;
+    }
+    gTool.mergeAnchorIdx = first;
+    gTool.mergeFocusIdx = first;
+    MergeEnsureVisible(first / std::max(1, gTool.mergeCols));
+    return true;
+}
+
 // the selected pages go together in front of item `before` and stay selected
 static void MergeMoveSelected(int before) {
     Vec<MergePageDlg>& items = gTool.mergePages;
@@ -1823,8 +1848,20 @@ static void AddMergeSourcesAt(const StrVec& paths, int at) {
 //                     [OK] [Cancel]
 // ng: orig's AskInsertPosition runs a modal window and returns the answer;
 // here the question replaces the dialog until OK / Cancel
+static void InitMergeAskEdit(Str value) {
+    if (!gTool.mergeAskEdit) {
+        gTool.mergeAskEdit = new gp::InputState();
+        gTool.mergeAskEdit->focus = gp::FocusHandleNew(gTool.win->gpuiWin ? gTool.win->gpuiWin->app : nullptr);
+    }
+    gTool.mergeAskEdit->onChange = {};
+    gp::InputSetValue(gTool.mergeAskEdit, ToGpui(value));
+    gTool.mergeAskFocus = true;
+    AppShellInvalidate(gTool.win);
+    ToolWindowInvalidate(gTool.tw);
+}
+
 static void MergeAskInsertPosition(const StrVec& paths) {
-    if (len(paths) == 0 || !gTool.win) {
+    if (len(paths) == 0 || !gTool.win || gTool.mergeRangeOpen) {
         return;
     }
     int afterPage = MergeSelectedCount() > 0 ? MergeInsertPosition() : 0;
@@ -1834,13 +1871,24 @@ static void MergeAskInsertPosition(const StrVec& paths) {
         gTool.mergeAskPaths.Append(path);
     }
     gTool.mergeAskAt = hasPage ? MergeInsertAt::AfterPage : MergeInsertAt::End;
-    if (!gTool.mergeAskEdit) {
-        gTool.mergeAskEdit = new gp::InputState();
-        gTool.mergeAskEdit->focus = gp::FocusHandleNew(gTool.win->gpuiWin ? gTool.win->gpuiWin->app : nullptr);
+    InitMergeAskEdit(fmt("%d", hasPage ? afterPage : len(gTool.mergePages)));
+}
+
+static bool MergeRangeDone(bool apply) {
+    if (!gTool.mergeRangeOpen) {
+        return false;
     }
-    gp::InputSetValue(gTool.mergeAskEdit, ToGpui(fmt("%d", hasPage ? afterPage : len(gTool.mergePages))));
-    gTool.mergeAskFocus = true;
+    if (apply && !MergeSelectByRange(InputTextTemp(gTool.mergeAskEdit))) {
+        return false;
+    }
+    gp::Window* window = gTool.tw ? ToolWindowGpui(gTool.tw) : gTool.win->gpuiWin;
+    if (window) {
+        InputBlurWhereFocused(gTool.mergeAskEdit, window);
+    }
+    gTool.mergeRangeOpen = false;
     AppShellInvalidate(gTool.win);
+    ToolWindowInvalidate(gTool.tw);
+    return true;
 }
 
 static void MergeAskDone(bool ok) {
@@ -1888,7 +1936,7 @@ bool PdfToolDialogOnDragOver(MainWindow* win, const PointF* pt, bool hasPdf, boo
         return false;
     }
     int before = -1;
-    if (pt && hasPdf && len(gTool.mergeAskPaths) == 0) {
+    if (pt && hasPdf && !gTool.mergeRangeOpen && len(gTool.mergeAskPaths) == 0) {
         before = MergeDropPositionAt(pt->x - gTool.mergeView.x, pt->y - gTool.mergeView.y);
     }
     *accept = before >= 0;
@@ -1913,7 +1961,7 @@ bool PdfToolDialogOnDropFiles(MainWindow* win, const Str* paths, int n, const Po
             pdfs.Append(paths[i]);
         }
     }
-    if (len(pdfs) > 0 && len(gTool.mergeAskPaths) == 0) {
+    if (len(pdfs) > 0 && !gTool.mergeRangeOpen && len(gTool.mergeAskPaths) == 0) {
         int before = pt ? MergeDropPositionAt(pt->x - gTool.mergeView.x, pt->y - gTool.mergeView.y) : -1;
         if (before < 0) {
             before = MergeInsertPosition();
@@ -1927,11 +1975,11 @@ bool PdfToolDialogOnDropFiles(MainWindow* win, const Str* paths, int n, const Po
 
 // The merge of the pages not removed into destPath, which may be one of the
 // sources; nullptr if there's nothing to save
-static PdfToolJob* NewMergeSaveJob(Str destPath) {
+static PdfToolJob* NewMergeSaveJob(Str destPath, MergeSavePages mode) {
     Vec<PdfMergeSource> sources;
     Vec<PdfMergePage> pages;
     for (const MergePageDlg& page : gTool.mergePages) {
-        if (!page.removed) {
+        if (!page.removed && (mode == MergeSavePages::Included || page.selected)) {
             VecAppend(pages, PdfMergePage{page.sourceNo, page.pageNo, page.rotation});
         }
     }
@@ -1939,6 +1987,9 @@ static PdfToolJob* NewMergeSaveJob(Str destPath) {
         return nullptr;
     }
     for (const MergeSourceDlg& source : gTool.mergeSources) {
+        if (mode == MergeSavePages::Selected && path::IsSame(source.path, destPath)) {
+            return nullptr;
+        }
         VecAppend(sources, PdfMergeSource{source.path, source.password});
     }
 
@@ -1951,19 +2002,21 @@ static PdfToolJob* NewMergeSaveJob(Str destPath) {
             return nullptr;
         }
     }
-    WindowTab* tab = FindTabByFilePath(destPath);
-    if (tab) {
+    PdfToolJob* job = NewMergeJob(sources, pages, sourceCopy, destPath);
+    if (mode == MergeSavePages::Selected) {
+        job->done = PdfToolDone::KeepOpen;
+    } else if (WindowTab* tab = FindTabByFilePath(destPath)) {
         // it's reloaded after; the file watcher needn't
         tab->ignoreNextAutoReload = true;
     }
-    return NewMergeJob(sources, pages, sourceCopy, destPath);
+    return job;
 }
 
 // saves now, for tests
-static bool MergeSaveTo(Str destPath) {
-    PdfToolJob* job = NewMergeSaveJob(destPath);
+static bool MergeSaveTo(Str destPath, MergeSavePages mode) {
+    PdfToolJob* job = NewMergeSaveJob(destPath, mode);
     bool ok = job && RunPdfToolJobNow(job) == 0;
-    if (!ok) {
+    if (!ok && mode == MergeSavePages::Included) {
         UnignoreReload(destPath);
     }
     return ok;
@@ -1986,12 +2039,12 @@ static void MergeAfterSave(Str path) {
 }
 
 // closes the dialog once saved (FinishPdfToolJob)
-static void MergeSaveAndClose(Str destPath) {
+static void StartMergeSave(Str destPath, MergeSavePages mode) {
     if (gTool.job) {
         return;
     }
     TempStr path = str::DupTemp(destPath);
-    PdfToolJob* job = NewMergeSaveJob(path);
+    PdfToolJob* job = NewMergeSaveJob(path, mode);
     if (!job) {
         MessageBoxWarning(gTool.win, fmt(Tr("Couldn't save '%s'").s, path), Tr("Merge PDF"));
         return;
@@ -2001,16 +2054,21 @@ static void MergeSaveAndClose(Str destPath) {
 
 // Save: over the document itself
 static void MergePdfDoIt() {
-    MergeSaveAndClose(gTool.srcPath);
+    StartMergeSave(gTool.srcPath, MergeSavePages::Included);
 }
 
-static void OnMergeSaveAsPicked(SavePathArgs* args) {
+template <MergeSavePages mode>
+static void OnMergeSaveAsPicked(PdfToolDlg* tool, SavePathArgs* args) {
+    if (tool != &gMainTool && !IsWinTool(tool)) {
+        return;
+    }
+    ToolScope scope(tool);
     // the path is the dialog's (a temp string): copied, never freed
     TempStr picked = str::DupTemp(args->path);
     if (!gTool.visible || gTool.kind != PdfToolKind::Merge || len(picked) == 0) {
         return;
     }
-    MergeSaveAndClose(picked);
+    StartMergeSave(picked, mode);
 }
 
 // Drives the Merge PDF dialog and reports it. action: "open", "add" (arg: a
@@ -2118,6 +2176,10 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
         MergeMoveSelected(n);
     } else if (str::Eq(action, StrL("select"))) {
         selectItems();
+    } else if (str::Eq(action, StrL("selectrange"))) {
+        out.Append(fmt("selected=%d ", (int)MergeSelectByRange(arg)));
+    } else if (str::Eq(action, StrL("saveselected"))) {
+        return finish(0, fmt("OK saved=%d", (int)MergeSaveTo(arg, MergeSavePages::Selected)));
     } else if (str::Eq(action, StrL("remove")) || str::Eq(action, StrL("restore"))) {
         selectItems();
         MergeSetRemoved(str::Eq(action, StrL("remove")));
@@ -2135,7 +2197,7 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
         MergePaste();
     } else if (str::Eq(action, StrL("save")) || str::Eq(action, StrL("saveas"))) {
         TempStr path = str::DupTemp(str::Eq(action, StrL("save")) ? gTool.srcPath : arg);
-        bool ok = MergeSaveTo(path);
+        bool ok = MergeSaveTo(path, MergeSavePages::Included);
         TempStr res = fmt("OK saved=%d", (int)ok);
         if (ok) {
             MergeAfterSave(path);
@@ -2345,13 +2407,17 @@ static void PdfToolDoIt() {
     }
 }
 
-static void MergeSaveAsPrompt();
+static void MergeSaveAsPrompt(MergeSavePages mode);
 
 static void ToolOnEnter() {
     // orig's Merge PDF window: Save As... is the default button
     if (gTool.kind == PdfToolKind::Merge) {
+        if (gTool.mergeRangeOpen) {
+            MergeRangeDone(true);
+            return;
+        }
         if (ActionEnabled()) {
-            MergeSaveAsPrompt();
+            MergeSaveAsPrompt(MergeSavePages::Included);
         }
         return;
     }
@@ -2599,6 +2665,8 @@ enum {
     kMenuRotateLeft,
     kMenuRotateRight,
     kMenuSelectAll,
+    kMenuSelectRange,
+    kMenuSaveSelected,
     kMenuCut,
     kMenuCopy,
     kMenuPaste,
@@ -2617,6 +2685,11 @@ void PdfToolView::OnMergeMenu(PdfToolView*, gp::Ctx* cx, const gp::ActionEvent* 
         MergeRotate(cmd == kMenuRotateRight ? 90 : -90);
     } else if (cmd == kMenuSelectAll) {
         MergeSelectAll();
+    } else if (cmd == kMenuSelectRange) {
+        gTool.mergeRangeOpen = true;
+        InitMergeAskEdit({});
+    } else if (cmd == kMenuSaveSelected) {
+        MergeSaveAsPrompt(MergeSavePages::Selected);
     } else if (cmd == kMenuCut) {
         MergeCutSelected();
     } else if (cmd == kMenuCopy) {
@@ -2630,18 +2703,45 @@ void PdfToolView::OnMergeMenu(PdfToolView*, gp::Ctx* cx, const gp::ActionEvent* 
 
 void PdfToolView::OnMergeSaveAs(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
     gp::Notify(cx);
-    MergeSaveAsPrompt();
+    MergeSaveAsPrompt(MergeSavePages::Included);
 }
 
-static void MergeSaveAsPrompt() {
+static void MergeSaveAsPrompt(MergeSavePages mode) {
+    if (gTool.job) {
+        return;
+    }
     auto* args = new SavePathArgs();
     args->win = gTool.win;
-    args->title = str::Dup(Tr("Save As"));
     args->initialPath = str::Dup(MakeUniqueFilePathTemp(gTool.srcPath));
     args->defExt = str::Dup(StrL(".pdf"));
     args->filter = str::Dup(StrL("PDF documents\1*.pdf\1"));
-    args->onDone = MkFunc1Void<SavePathArgs*>(OnMergeSaveAsPicked);
+    if (mode == MergeSavePages::Selected) {
+        args->title = str::Dup(Tr("Save Selected As..."));
+        args->nativeTitle = true;
+        args->pickOnly = true;
+        args->onDone = MkFunc1(OnMergeSaveAsPicked<MergeSavePages::Selected>, gCurTool);
+    } else {
+        args->title = str::Dup(Tr("Save As"));
+        args->onDone = MkFunc1(OnMergeSaveAsPicked<MergeSavePages::Included>, gCurTool);
+    }
     ShowSavePathDialog(args);
+}
+
+void PdfToolView::OnMergeRangeEdit(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
+    if (ev->kind == gp::InputEventKind::PressEnter) {
+        MergeRangeDone(true);
+    }
+    gp::Notify(cx);
+}
+
+void PdfToolView::OnMergeRangeSelect(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    MergeRangeDone(true);
+    gp::Notify(cx);
+}
+
+void PdfToolView::OnMergeRangeCancel(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    MergeRangeDone(false);
+    gp::Notify(cx);
 }
 
 void PdfToolView::OnMergeAskAt(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t at) {
@@ -2683,7 +2783,7 @@ static bool MergeContextMenuFromKey(MainWindow* win, gp::Ctx* cx) {
     if (!gTool.visible || gTool.win != win || gTool.kind != PdfToolKind::Merge || !cx->win) {
         return false;
     }
-    if (len(gTool.mergeAskPaths) > 0 || len(gTool.mergePages) == 0) {
+    if (gTool.mergeRangeOpen || len(gTool.mergeAskPaths) > 0 || len(gTool.mergePages) == 0) {
         return false;
     }
     const gpui::Bounds& b = gTool.mergePagesBounds;
@@ -2718,6 +2818,9 @@ bool PdfToolDialogOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift) {
 static bool MergeOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift) {
     if (!gTool.visible || gTool.win != win || gTool.kind != PdfToolKind::Merge) {
         return false;
+    }
+    if (gTool.mergeRangeOpen) {
+        return vk == VK_ESCAPE && MergeRangeDone(false);
     }
     if (len(gTool.mergeAskPaths) > 0) {
         if (vk == VK_ESCAPE) {
@@ -3784,6 +3887,41 @@ static gp::El* MergeAskDialogBuild(gp::Ctx* cx) {
     return dlg;
 }
 
+static gp::El* MergeRangeDialogBuild(gp::Ctx* cx) {
+    gp::InputState* edit = gTool.mergeAskEdit;
+    edit->onChange = gp::ListenTo(gToolView, &PdfToolView::OnMergeRangeEdit);
+    Vec<int> pages;
+    bool valid = ParseDeletePages(InputTextTemp(edit), len(gTool.mergePages), pages);
+    auto cancel = gp::ListenTo(gToolView, &PdfToolView::OnMergeRangeCancel);
+    gp::El* body = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Gap(kToolDlgGapDx);
+    body->Child(gp::TextEl(cx->a, GpuiDup(cx->a, fmt(Tr("Thumbnail positions (1-%d)").s, len(gTool.mergePages)))));
+    body->Child(DlgUnderlineInput(cx, GStrL("merge-range-input"), edit, kToolDlgTextFontPx, ThemeEdgeColor()));
+    body->Child(gp::TextEl(cx->a, ToGpui(PageRangeHint()))->Fg(ToGpui(ThemeWindowTextDisabledColor())));
+    gp::El* footer = gp::Div(cx->a)->FlexRow()->ItemsCenter()->W(gp::kFill)->Gap(kToolDlgGapDx);
+    footer->Child(gp::Div(cx->a)->Flex1());
+    footer->Child(gpc::Button::New(cx, GStrL("merge-range-cancel"))
+                      ->Label(ToGpui(Tr("Cancel")))
+                      ->Outline()
+                      ->WithSize(gp::UiSize::Small)
+                      ->OnClick(cancel)
+                      ->IntoEl());
+    footer->Child(DlgFilledButton(cx, GStrL("merge-range-select"), Tr("Select"),
+                                  gp::ListenTo(gToolView, &PdfToolView::OnMergeRangeSelect), !valid));
+    gp::El* dlg = gpc::Dialog::New(cx)
+                      ->Open(true)
+                      ->Title(ToGpui(Tr("Select by Range")))
+                      ->Body(body)
+                      ->Footer(footer)
+                      ->W(kMergeAskDx)
+                      ->OnClose(cancel)
+                      ->IntoEl(gp::WindowSize(cx->win));
+    if (gTool.mergeAskFocus) {
+        gTool.mergeAskFocus = false;
+        gp::InputFocus(edit, cx->app, cx->win);
+    }
+    return dlg;
+}
+
 // the page grid with its context menu
 static gp::El* MergePagesEl(gp::Ctx* cx, float viewDx, float viewDy) {
     gp::El* pages = MergeGridEl(cx, viewDx, viewDy);
@@ -3822,6 +3960,10 @@ static gp::El* MergePagesEl(gp::Ctx* cx, float viewDx, float viewDy) {
     menu->MenuWithAction(GpuiDup(cx->a, ParseMenuAccelTextTemp(Tr("Select &All")).display), ActMergeMenu(),
                          (intptr_t)kMenuSelectAll);
     menu->Kbd(GStrL("Ctrl+A"));
+    menu->MenuWithAction(ToGpui(Tr("Select by Range...")), ActMergeMenu(), (intptr_t)kMenuSelectRange);
+    menu->Disabled(len(gTool.mergePages) == 0);
+    menu->MenuWithAction(ToGpui(Tr("Save Selected As...")), ActMergeMenu(), (intptr_t)kMenuSaveSelected);
+    menu->Disabled(nSel <= nSelRemoved || gTool.job);
     // ContextMenu::IntoEl() puts its own click path and mouse-down on the
     // child it is given, so the grid goes inside a wrapper
     gp::El* pagesWrap = gp::Div(cx->a)->W(gp::kFill)->BoundsOut(&gTool.mergePagesBounds)->Child(pages);
@@ -4009,6 +4151,9 @@ static gp::El* MergeToolBuild(MainWindow* win, gp::Ctx* cx) {
     gp::WinSize ws = gp::WindowSize(cx->win);
     float viewDy = std::max(100.f, ws.dipH - MergeFooterDy() - MergeLegendDy(cx, MergeLegendDx(ws.dipW)));
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Flex1()->MinH(0)->Child(MergeColumn(cx, ws.dipW, viewDy));
+    if (gTool.mergeRangeOpen) {
+        return col->Child(MergeRangeDialogBuild(cx));
+    }
     if (len(gTool.mergeAskPaths) == 0) {
         return col;
     }
@@ -4024,6 +4169,16 @@ static bool MergeToolOnKey(MainWindow* win, gp::Ctx* cx, const gp::KeyEvent* ev)
         return false;
     }
     bool editFocused = cx->win->input && cx->win->input->focused;
+    if (gTool.mergeRangeOpen) {
+        if (ev->vk == VK_ESCAPE) {
+            return MergeRangeDone(false);
+        }
+        if (ev->vk == VK_RETURN && !editFocused) {
+            MergeRangeDone(true);
+            return true;
+        }
+        return false;
+    }
     if (len(gTool.mergeAskPaths) > 0) {
         if (ev->vk == VK_ESCAPE) {
             MergeAskDone(false);
@@ -4382,6 +4537,9 @@ static gp::El* PdfToolBuildCurrent(MainWindow* win, gp::Ctx* cx) {
     }
     if (gTool.kind == PdfToolKind::Merge && len(gTool.mergeAskPaths) > 0) {
         return MergeAskDialogBuild(cx);
+    }
+    if (gTool.kind == PdfToolKind::Merge && gTool.mergeRangeOpen) {
+        return MergeRangeDialogBuild(cx);
     }
     if (HasFormatDropDown() && gTool.ddFormat.PollChanged(cx->app)) {
         SetDestExtFromFormat();
