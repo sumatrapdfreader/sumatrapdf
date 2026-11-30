@@ -624,9 +624,10 @@ static int may_add_space(int lastchar)
 	/* Basic latin, greek, cyrillic, hebrew, arabic,
 	 * general punctuation,
 	 * superscripts and subscripts,
-	 * and currency symbols.
+	 * currency symbols, and Hangul.
 	 */
-	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF)));
+	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF) ||
+		ucdn_get_script(lastchar) == UCDN_SCRIPT_HANGUL));
 }
 
 #define FAKEBOLD_THRESHOLD_RECIP (1.0f / FAKE_BOLD_MAX_DIST)

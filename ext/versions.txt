@@ -166,7 +166,7 @@ zopfli         1.0.3+     2024-04-11
   https://github.com/google/zopfli/commit/ccf9f0588d4a4509cb1040310ec122243e670ee6
   amalgamated as ext/a-zopfli (zopfli.cpp + public headers + COPYING)
 
-gpui-kit-cpp-dist main    2026-11-26
+gpui-kit-cpp-dist main    2026-11-29
   https://github.com/kjk/gpui-kit-cpp-dist
-  commit 6c1f537269ce569f27e1c40f490813b6329ff230
+  commit f8fbf11d2a36cc0e9e7d2556438108d114663500
   vendored into ext/gpui for ng; update with bun cmd/ng-update-gpui.ts

@@ -4730,7 +4730,8 @@ struct TimerSub {
 enum class ElKind : uint8_t {
     Div,
     Text,
-    Chart,
+
+    Canvas,
     Progress,
     Icon,
 
@@ -5123,190 +5124,6 @@ int WhitespaceMarksVisit(Str s, float spaceMarkW, WhitespaceRectsFn rects,
 
 int IndentGuideXs(float indentWidth, int indentCount, int tabSize, float* out,
                   int max);
-
-enum class ChartKind : uint8_t {
-    Area,
-    Line,
-    Bar,
-    Candlestick,
-    Radar
-};
-
-enum class ChartStroke : uint8_t {
-    Natural,
-    Linear,
-    StepAfter
-};
-
-enum class BarAlign : uint8_t {
-    Bottom,
-    Top,
-    Left,
-    Right
-};
-
-struct ChartSeriesExtra {
-    const float* ys = nullptr;
-    Rgba stroke = {};
-    Rgba fillTop = {};
-    Rgba fillBot = {};
-
-    Str name = {};
-};
-
-enum class AxisLabelPlacement : uint8_t {
-    Outside,
-    Inside
-};
-
-using ChartTickFormatFn = Str (*)(Arena* a, double value, void* user);
-
-using ChartTooltipTitleFn = Str (*)(Arena* a, const void* d, void* user);
-using ChartTooltipValueFn = Str (*)(Arena* a, const void* d, int row,
-                                    double value, void* user);
-using ChartTooltipValueColorFn = Rgba (*)(const void* d, int row, double value,
-                                          void* user);
-
-using ChartTooltipContentFn = El* (*)(Ctx * cx, const void* d, void* user);
-
-struct ChartTooltipContent {
-    ChartTooltipTitleFn title = nullptr;
-    void* titleUser = nullptr;
-    ChartTooltipValueFn value = nullptr;
-    void* valueUser = nullptr;
-    ChartTooltipValueColorFn valueColor = nullptr;
-    void* valueColorUser = nullptr;
-    ChartTooltipContentFn content = nullptr;
-    void* contentUser = nullptr;
-
-    const void* data = nullptr;
-    int dataStride = 0;
-
-    const void* Datum(int index, const float* own) const;
-
-    bool TitleText(Arena* a, const void* d, Str fallback, bool hasFallback,
-                   Str* out) const;
-
-    Str ValueText(Arena* a, const void* d, int row, double value,
-                  bool f64 = false) const;
-
-    bool ValueColor(const void* d, int row, double value, Rgba* out) const;
-};
-
-Str ChartFormatValue(Arena* a, double value, bool f64 = false);
-
-struct ChartSeries;
-
-Rgba ChartBarTooltipColor(const ChartSeries& c, int index);
-
-struct ChartAxisOptions {
-
-    bool yAxis = false;
-
-    AxisLabelPlacement axisLabelPlacement = AxisLabelPlacement::Outside;
-
-    int yTickCount = 5;
-
-    ChartTickFormatFn tickFormat = nullptr;
-    void* tickFormatUser = nullptr;
-
-    int xTickCount = -1;
-
-    int gridColumns = 0;
-
-    bool gridDashed = true;
-
-    float yPaddingTop = 10;
-    float yPaddingBottom = 0;
-};
-
-struct ChartSeries : ChartAxisOptions {
-    ChartKind kind = ChartKind::Area;
-    const float* ys = nullptr;
-
-    const double* exact = nullptr;
-    int n = 0;
-
-    const ChartSeriesExtra* more = nullptr;
-    int nMore = 0;
-    int tickMargin = 15;
-
-    const char* const* labels = nullptr;
-
-    bool overlay = false;
-    Rgba stroke = {};
-    Rgba fillTop = {};
-    Rgba fillBot = {};
-
-    float domainMin = 0;
-    float domainMax = 0;
-
-    bool pinnedDomain = false;
-
-    int pointCount = 0;
-
-    const double* referenceLines = nullptr;
-    int nReferenceLines = 0;
-
-    int bandCount = 0;
-
-    const float* opens = nullptr;
-    const float* highs = nullptr;
-    const float* lows = nullptr;
-    Rgba up = {};
-    Rgba down = {};
-
-    float bandPadding = 0.2f;
-    float bandPaddingOuter = 0.1f;
-
-    float maxBandWidth = 30.f;
-    float barRadius = 4;
-    BarAlign barAlign = BarAlign::Bottom;
-
-    const float* bases = nullptr;
-
-    bool barLabels = false;
-
-    const Rgba* barLabelColors = nullptr;
-
-    float barMinLength = 0;
-
-    bool valueAxis = false;
-
-    int valueTickCount = 5;
-
-    const Rgba* barFills = nullptr;
-
-    bool barGradient = false;
-    bool barGradientPerBar = false;
-
-    bool barGradientDiagonal = false;
-    Rgba barFillFrom = {};
-    Rgba barFillTo = {};
-
-    ChartStroke strokeStyle = ChartStroke::Natural;
-    bool dot = false;
-
-    float bodyWidthRatio = 0.8f;
-
-    float radarRadius = 0;
-    int gridLevels = 4;
-
-    bool grid = true;
-
-    bool xAxis = true;
-
-    bool tooltip = false;
-
-    uint32_t id = 0;
-
-    bool appear = false;
-    uint64_t appearGeneration = 0;
-
-    Str name = {};
-
-    ChartTooltipContent tooltipContent = {};
-};
 
 struct Corners {
     float tl = 0;
@@ -6126,6 +5943,11 @@ struct LinkTooltipTarget {
     const El* rendering = nullptr;
 };
 
+struct ElCanvas {
+    void (*paint)(PaintCtx* ctx, El* e, void* data) = nullptr;
+    void* data = nullptr;
+};
+
 struct El {
 
     Arena* arena = nullptr;
@@ -6234,7 +6056,7 @@ struct El {
 
     TextLayout* laidLayout = nullptr;
 
-    ArenaPtr<ChartSeries> chart = {};
+    ArenaPtr<ElCanvas> canvas = {};
     float progress = 0;
     int clickId = 0;
 
@@ -6584,8 +6406,6 @@ struct El {
     ElStyleStates* StyleStates();
     const ElStyleStates* StyleStates() const;
     ElStyleStates* EnsureStyleStates();
-    ChartSeries* Chart();
-    const ChartSeries* Chart() const;
     El* BoundsOut(gpui::Bounds* out);
     El* ReportLineSpan(float lineHeight);
     El* LineClamp(float cap, Listener onChange = {});
@@ -6790,14 +6610,10 @@ El* ImageEl(Arena* a, Str src, Str alt = {});
 El* ImageEl(Arena* a, ImageSource source, Str alt = {});
 El* ProgressEl(Arena* a, float value01to100, float barW, float barH);
 
-void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax);
+using CanvasPaintFn = void (*)(PaintCtx* ctx, El* e, void* data);
+El* CanvasEl(Arena* a, CanvasPaintFn paint, void* data);
 
-void ChartRadarDomain(const ChartSeries& c, float* outMin, float* outMax);
-
-float ChartRadarFraction(float lo, float hi, float v);
-
-El* ChartEl(Arena* a, const float* ys, int n, Rgba stroke, Rgba fillTop,
-            Rgba fillBot, int tickMargin);
+void* CanvasData(const El* e, CanvasPaintFn paint);
 
 struct PaintDismissScope {
     int focusId = 0;
@@ -9280,6 +9096,28 @@ struct Tiling {
     bool IsTiled() const { return top || bottom || left || right; }
     bool AllTiled() const { return top && bottom && left && right; }
 };
+
+Edges WindowBorderInsets(float shadowSize, Tiling tiling);
+
+enum class WindowEdge : int8_t {
+    None = -1,
+    TopLeft = 0,
+    Top = 1,
+    TopRight = 2,
+    Right = 3,
+    BottomRight = 4,
+    Bottom = 5,
+    BottomLeft = 6,
+    Left = 7
+};
+
+WindowEdge WindowResizeEdge(float x, float y, float w, float h, Edges insets,
+                            Tiling tiling, float hitSize);
+
+inline bool WindowBorderOffersResize(bool clientDecorated, bool resizable,
+                                     Tiling tiling) {
+    return clientDecorated && resizable && !tiling.AllTiled();
+}
 
 enum class WindowKind : uint8_t {
     Normal,
@@ -19557,8 +19395,16 @@ inline float AxisGutter(float fontSize) {
     return fontSize + kPlotTextGap * 4.f;
 }
 
-using Curve = ChartStroke;
-using ::gpui::AxisLabelPlacement;
+enum class Curve : uint8_t {
+    Natural,
+    Linear,
+    StepAfter
+};
+
+enum class AxisLabelPlacement : uint8_t {
+    Outside,
+    Inside
+};
 
 inline Point OriginPoint(float x, float y, Point origin) {
     return Point{x + origin.x, y + origin.y};
@@ -25567,6 +25413,195 @@ namespace component {
 namespace plot {
 struct Tooltip;
 }
+
+enum class ChartKind : uint8_t {
+    Area,
+    Line,
+    Bar,
+    Candlestick,
+    Radar
+};
+
+using ChartStroke = ::gpui::plot::Curve;
+
+enum class BarAlign : uint8_t {
+    Bottom,
+    Top,
+    Left,
+    Right
+};
+
+struct ChartSeriesExtra {
+    const float* ys = nullptr;
+    Rgba stroke = {};
+    Rgba fillTop = {};
+    Rgba fillBot = {};
+
+    Str name = {};
+};
+
+using ::gpui::plot::AxisLabelPlacement;
+
+using ChartTickFormatFn = Str (*)(Arena* a, double value, void* user);
+
+using ChartTooltipTitleFn = Str (*)(Arena* a, const void* d, void* user);
+using ChartTooltipValueFn = Str (*)(Arena* a, const void* d, int row,
+                                    double value, void* user);
+using ChartTooltipValueColorFn = Rgba (*)(const void* d, int row, double value,
+                                          void* user);
+
+using ChartTooltipContentFn = El* (*)(Ctx * cx, const void* d, void* user);
+
+struct ChartTooltipContent {
+    ChartTooltipTitleFn title = nullptr;
+    void* titleUser = nullptr;
+    ChartTooltipValueFn value = nullptr;
+    void* valueUser = nullptr;
+    ChartTooltipValueColorFn valueColor = nullptr;
+    void* valueColorUser = nullptr;
+    ChartTooltipContentFn content = nullptr;
+    void* contentUser = nullptr;
+
+    const void* data = nullptr;
+    int dataStride = 0;
+
+    const void* Datum(int index, const float* own) const;
+
+    bool TitleText(Arena* a, const void* d, Str fallback, bool hasFallback,
+                   Str* out) const;
+
+    Str ValueText(Arena* a, const void* d, int row, double value,
+                  bool f64 = false) const;
+
+    bool ValueColor(const void* d, int row, double value, Rgba* out) const;
+};
+
+Str ChartFormatValue(Arena* a, double value, bool f64 = false);
+
+struct ChartSeries;
+
+Rgba ChartBarTooltipColor(const ChartSeries& c, int index);
+
+struct ChartAxisOptions {
+
+    bool yAxis = false;
+
+    AxisLabelPlacement axisLabelPlacement = AxisLabelPlacement::Outside;
+
+    int yTickCount = 5;
+
+    ChartTickFormatFn tickFormat = nullptr;
+    void* tickFormatUser = nullptr;
+
+    int xTickCount = -1;
+
+    int gridColumns = 0;
+
+    bool gridDashed = true;
+
+    float yPaddingTop = 10;
+    float yPaddingBottom = 0;
+};
+
+struct ChartSeries : ChartAxisOptions {
+    ChartKind kind = ChartKind::Area;
+    const float* ys = nullptr;
+
+    const double* exact = nullptr;
+    int n = 0;
+
+    const ChartSeriesExtra* more = nullptr;
+    int nMore = 0;
+    int tickMargin = 15;
+
+    const char* const* labels = nullptr;
+
+    bool overlay = false;
+    Rgba stroke = {};
+    Rgba fillTop = {};
+    Rgba fillBot = {};
+
+    float domainMin = 0;
+    float domainMax = 0;
+
+    bool pinnedDomain = false;
+
+    int pointCount = 0;
+
+    const double* referenceLines = nullptr;
+    int nReferenceLines = 0;
+
+    int bandCount = 0;
+
+    const float* opens = nullptr;
+    const float* highs = nullptr;
+    const float* lows = nullptr;
+    Rgba up = {};
+    Rgba down = {};
+
+    float bandPadding = 0.2f;
+    float bandPaddingOuter = 0.1f;
+
+    float maxBandWidth = 30.f;
+    float barRadius = 4;
+    BarAlign barAlign = BarAlign::Bottom;
+
+    const float* bases = nullptr;
+
+    bool barLabels = false;
+
+    const Rgba* barLabelColors = nullptr;
+
+    float barMinLength = 0;
+
+    bool valueAxis = false;
+
+    int valueTickCount = 5;
+
+    const Rgba* barFills = nullptr;
+
+    bool barGradient = false;
+    bool barGradientPerBar = false;
+
+    bool barGradientDiagonal = false;
+    Rgba barFillFrom = {};
+    Rgba barFillTo = {};
+
+    ChartStroke strokeStyle = ChartStroke::Natural;
+    bool dot = false;
+
+    float bodyWidthRatio = 0.8f;
+
+    float radarRadius = 0;
+    int gridLevels = 4;
+
+    bool grid = true;
+
+    bool xAxis = true;
+
+    bool tooltip = false;
+
+    uint32_t id = 0;
+
+    bool appear = false;
+    uint64_t appearGeneration = 0;
+
+    Str name = {};
+
+    ChartTooltipContent tooltipContent = {};
+};
+
+void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax);
+
+void ChartRadarDomain(const ChartSeries& c, float* outMin, float* outMax);
+
+float ChartRadarFraction(float lo, float hi, float v);
+
+El* ChartEl(Arena* a, const float* ys, int n, Rgba stroke, Rgba fillTop,
+            Rgba fillBot, int tickMargin);
+
+ChartSeries* ChartOf(El* e);
+const ChartSeries* ChartOf(const El* e);
 
 struct ChartTooltipSeriesRow {
     Rgba swatch = {};
@@ -32253,33 +32288,16 @@ Corners WindowCornerRadii(float radius, bool clientDecorated,
                           WindowTiling tiling);
 Corners WindowCornerRadii(Window* window, const App* app);
 
-Edges WindowBorderInsets(float shadowSize, WindowTiling tiling);
-
 Edges WindowPaddings(Window* window);
 
 Edges WindowContentInsets(Window* window);
 
 Edges WindowSafeInsets(Window* window);
 
-enum class WindowEdge : int8_t {
-    None = -1,
-    TopLeft = 0,
-    Top = 1,
-    TopRight = 2,
-    Right = 3,
-    BottomRight = 4,
-    Bottom = 5,
-    BottomLeft = 6,
-    Left = 7
-};
-
-WindowEdge WindowResizeEdge(float x, float y, float w, float h, Edges insets,
-                            WindowTiling tiling, float hitSize);
-
-inline bool WindowBorderOffersResize(bool clientDecorated, bool resizable,
-                                     WindowTiling tiling) {
-    return clientDecorated && resizable && !tiling.AllTiled();
-}
+using ::gpui::WindowBorderInsets;
+using ::gpui::WindowBorderOffersResize;
+using ::gpui::WindowEdge;
+using ::gpui::WindowResizeEdge;
 
 struct WindowBorder {
     Arena* a = nullptr;

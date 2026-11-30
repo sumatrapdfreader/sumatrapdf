@@ -960,6 +960,14 @@ void DisplayModel::GetDisplayState(FileState* fs) {
     // scrollPos is relative to the first visible page in the scroll state.
     str::ReplaceWithCopy(&fs->pageNo, StoredPagePosForPageTemp(this, ss.page));
     fs->pageCount = PageCount();
+    fs->flatPageNo = 0;
+    if (HasChapters()) {
+        if (engine->ChaptersLaidOut() == engine->ChapterCount()) {
+            fs->flatPageNo = CurrentPageNo();
+        } else {
+            fs->pageCount = 0;
+        }
+    }
     fs->scrollPos = PointF();
     if (!inPresentation) {
         fs->scrollPos = PointF((float)ss.x, (float)ss.y);

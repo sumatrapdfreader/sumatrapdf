@@ -386,21 +386,21 @@ void LayoutHomeHeader(const HomeHeaderIn& in, HomeHeaderOut& out) {
     PlaceHomeHeader(in, in.pageX, in.pageDx, out, true);
 }
 
-// "Page 24 of 47" while a document is being read, otherwise its page count;
-// a chapter position ("3:12") is shown as stored
+// "Page 24 of 47" while a document is being read, otherwise its page count.
 TempStr HomeThumbnailMetaTemp(FileState* fs, float* progressOut) {
     *progressOut = 0;
     bool showProgress = gSettings && gSettings->showHomePageReadingProgress;
     StoredPagePos pos = ParseStoredPagePos(fs->pageNo);
-    if (showProgress && len(pos.bookmark) > 0) {
+    int pageNo = FileStateProgressPage(fs, pos);
+    if (showProgress && pageNo == 0) {
         return FormatFileStateProgressTemp(fs);
     }
     if (fs->pageCount <= 0) {
         return {};
     }
-    if (showProgress && pos.pageNo > 1 && pos.pageNo <= fs->pageCount) {
-        *progressOut = (float)pos.pageNo / (float)fs->pageCount;
-        return fmt(Tr("Page %d of %d").s, pos.pageNo, fs->pageCount);
+    if (showProgress && pageNo > 1 && pageNo <= fs->pageCount) {
+        *progressOut = (float)pageNo / (float)fs->pageCount;
+        return fmt(Tr("Page %d of %d").s, pageNo, fs->pageCount);
     }
     if (fs->pageCount == 1) {
         return str::DupTemp(Tr("1 page"));

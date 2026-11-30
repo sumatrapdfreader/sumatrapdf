@@ -240,6 +240,8 @@ import { testit as issue6506 } from "./issue-6506.ts";
 import { testit as issue6618 } from "./issue-6618.ts";
 import { testit as issue6619 } from "./issue-6619.ts";
 import { testit as issue6620 } from "./issue-6620.ts";
+import { testit as issue6623 } from "./issue-6623.ts";
+import { testit as issue6624 } from "./issue-6624.ts";
 import { testit as startupPageAfterSession } from "./startup-page-after-session.ts";
 import { testit as copyJoinLines } from "./copy-join-lines.ts";
 import { testit as tabSwitchEndsModes } from "./tab-switch-ends-modes.ts";
@@ -665,6 +667,9 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-5978", issue5978],
   ["refhover-lineno", refhoverLineno],
   ["refhover-footnote", refhoverFootnote],
+  ["issue-6624", issue6624],
+  parallelTest("issue-6625"),
+  ["issue-6623", issue6623],
   ["issue-6620", issue6620],
   ["issue-6619", issue6619],
   ["issue-6355", issue6355],

@@ -140,13 +140,28 @@ bool ShowChapterUi(DocController* ctrl) {
     return ctrl && ctrl->HasChapters() && gSettings && gSettings->showChaptersInEbooks;
 }
 
-// "12/62" or "3:5/20" for a chaptered bookmark; empty if pageCount is unknown
+// Returns 0 when the chapter bookmark should be used for display.
+int FileStateProgressPage(const FileState* fs, StoredPagePos pos) {
+    if (len(pos.bookmark) == 0) {
+        return pos.pageNo;
+    }
+    if (gSettings && gSettings->showChaptersInEbooks) {
+        return 0;
+    }
+    if (fs->flatPageNo < 1 || fs->flatPageNo > fs->pageCount) {
+        return 0;
+    }
+    return fs->flatPageNo;
+}
+
+// "12/62", with a chapter-relative fallback for bookmarks.
 TempStr FormatFileStateProgressTemp(const FileState* fs) {
     if (!fs) {
         return {};
     }
     StoredPagePos pos = ParseStoredPagePos(fs->pageNo);
-    if (len(pos.bookmark) > 0) {
+    int pageNo = FileStateProgressPage(fs, pos);
+    if (pageNo == 0) {
         int chapter = 0;
         int page = 0;
         int chapterPages = 0;
@@ -162,5 +177,5 @@ TempStr FormatFileStateProgressTemp(const FileState* fs) {
     if (fs->pageCount <= 0) {
         return {};
     }
-    return fmt("%d/%d", pos.pageNo, fs->pageCount);
+    return fmt("%d/%d", pageNo, fs->pageCount);
 }

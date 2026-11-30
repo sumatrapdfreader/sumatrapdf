@@ -1,0 +1,22 @@
+stext: infer word spaces after Hangul
+
+Some PDFs position Korean words with glyph gaps instead of storing a
+space. Let Hangul use the existing gap threshold. (SumatraPDF #6625)
+
+diff --git a/source/fitz/stext-device.c b/source/fitz/stext-device.c
+index 124676b..79db4fb 100644
+--- a/source/fitz/stext-device.c
++++ b/source/fitz/stext-device.c
+@@ -571,9 +571,10 @@ static int may_add_space(int lastchar)
+ 	/* Basic latin, greek, cyrillic, hebrew, arabic,
+ 	 * general punctuation,
+ 	 * superscripts and subscripts,
+-	 * and currency symbols.
++	 * currency symbols, and Hangul.
+ 	 */
+-	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF)));
++	return (lastchar != ' ' && (lastchar < 0x700 || (lastchar >= 0x2000 && lastchar <= 0x20CF) ||
++		ucdn_get_script(lastchar) == UCDN_SCRIPT_HANGUL));
+ }
+ 
+ #define FAKEBOLD_THRESHOLD_RECIP (1.0f / FAKE_BOLD_MAX_DIST)

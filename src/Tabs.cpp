@@ -674,6 +674,10 @@ void SaveCurrentWindowTab(MainWindow* win) {
     }
     VerifyWindowTab(win, tab);
 
+    if (tab->ctrl && tab->ctrl->HasChapters()) {
+        UpdateTabFileDisplayStateForTab(tab);
+    }
+
     // update the selection history
     VecRemove(*win->tabSelectionHistory, tab);
     VecAppend(*win->tabSelectionHistory, tab);
