@@ -4407,7 +4407,9 @@ static bool OnPointerMessage(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LP
 }
 
 static constexpr UINT_PTR kTouchpadTimerId = 20;
-static constexpr UINT kTouchpadFrameMs = 16;
+// SetTimer() rounds up to the system timer tick (15.6 ms), so 16 ms would fire every 31 ms;
+// USER_TIMER_MINIMUM fires on every tick
+static constexpr UINT kTouchpadFrameMs = USER_TIMER_MINIMUM;
 static constexpr WCHAR kTouchpadProp[] = L"SumatraPDF.CanvasTouchpad";
 
 static DisplayModel* TouchpadModel(MainWindow* win) {
@@ -4453,6 +4455,9 @@ struct CanvasTouchpad {
     PointF appliedOffset;
     float lastScale = 1.f;
     bool pinching = false;
+    // Direct Manipulation keeps the viewport READY until it recognizes a pan or a pinch
+    bool manipulating = false;
+    int ticksWithoutManipulation = 0;
 
     explicit CanvasTouchpad(HWND hwnd) : hwnd(hwnd) {}
     ~CanvasTouchpad();
@@ -4510,6 +4515,10 @@ bool CanvasTouchpad::Begin(DisplayModel* dm, u64 currentTabId, UINT32 id) {
         }
         return false;
     }
+    if (!ticking) {
+        manipulating = false;
+        ticksWithoutManipulation = 0;
+    }
     ticking = true;
     model = dm;
     tabId = currentTabId;
@@ -4559,10 +4568,12 @@ void CanvasTouchpad::Tick(MainWindow* win) {
         appliedOffset.y -= (float)delta.y;
     }
 
-    constexpr UINT32 kPointerInContact = 0x00000004;
-    SumatraPointerInfo info{};
-    if (status != DIRECTMANIPULATION_RUNNING && status != DIRECTMANIPULATION_INERTIA &&
-        (!DynGetPointerInfo(contact, &info) || !(info.pointerFlags & kPointerInContact))) {
+    // A touchpad contact can't be checked with GetPointerInfo(), and the viewport stays READY until
+    // a pan or pinch is recognized, so end once a manipulation that started is over (inertia
+    // included), or when none started within about half a second (e.g. a tap)
+    if (status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA) {
+        manipulating = true;
+    } else if (manipulating || ++ticksWithoutManipulation > 30) {
         End();
     }
     if (zoom > 0.f && zoom != dm->GetZoomVirtual(true)) {
@@ -4572,6 +4583,20 @@ void CanvasTouchpad::Tick(MainWindow* win) {
         return;
     }
     ScrollCanvasFromTouchpad(win, delta);
+}
+
+// Direct Manipulation only sends DM_POINTERHITTEST to a window it has been activated for, so it's
+// created and activated together with the canvas window (WM_CREATE), not on the first contact
+static CanvasTouchpad* GetOrCreateCanvasTouchpad(HWND hwnd) {
+    auto* touchpad = (CanvasTouchpad*)GetPropW(hwnd, kTouchpadProp);
+    if (!touchpad) {
+        touchpad = new CanvasTouchpad(hwnd);
+        if (!touchpad->Open() || !SetPropW(hwnd, kTouchpadProp, touchpad)) {
+            delete touchpad;
+            return nullptr;
+        }
+    }
+    return touchpad;
 }
 
 static bool HandleTouchpadContact(MainWindow* win, HWND hwnd, WPARAM wp) {
@@ -4588,13 +4613,9 @@ static bool HandleTouchpadContact(MainWindow* win, HWND hwnd, WPARAM wp) {
     }
 
     u64 tabId = tab->lifetimeId;
-    auto* touchpad = (CanvasTouchpad*)GetPropW(hwnd, kTouchpadProp);
+    auto* touchpad = GetOrCreateCanvasTouchpad(hwnd);
     if (!touchpad) {
-        touchpad = new CanvasTouchpad(hwnd);
-        if (!touchpad->Open() || !SetPropW(hwnd, kTouchpadProp, touchpad)) {
-            delete touchpad;
-            return false;
-        }
+        return false;
     }
     return touchpad->Begin(dm, tabId, id);
 }
@@ -5358,6 +5379,9 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     DpiScope dpiScope(hwnd);
     // messages that don't require win
 
+    if (msg == WM_CREATE) {
+        GetOrCreateCanvasTouchpad(hwnd);
+    }
     if (msg == WM_NCDESTROY) {
         delete (CanvasTouchpad*)RemovePropW(hwnd, kTouchpadProp);
     }
