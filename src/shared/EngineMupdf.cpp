@@ -696,6 +696,38 @@ static pdf_obj* FindLinkAnnot(fz_context* ctx, pdf_document* pdfdoc, int pageNo,
     return nullptr;
 }
 
+// MuPDF resolves named links to page coordinates, so inspect the annotation
+// before deciding whether a page-one link is a broken hyperref footnote.
+static bool IsPdfFootnoteLink(fz_context* ctx, pdf_document* doc, pdf_page* page, int pageNo, fz_rect rect) {
+    if (!doc || !page) {
+        return false;
+    }
+    bool footnote = false;
+    fz_var(footnote);
+    fz_try(ctx) {
+        fz_rect mediabox;
+        fz_matrix ctm;
+        pdf_page_transform(ctx, page, &mediabox, &ctm);
+        pdf_obj* annot = FindLinkAnnot(ctx, doc, pageNo, rect, ctm);
+        pdf_obj* dest = pdf_dict_get(ctx, annot, PDF_NAME(Dest));
+        if (!dest) {
+            pdf_obj* action = pdf_dict_get(ctx, annot, PDF_NAME(A));
+            if (pdf_name_eq(ctx, pdf_dict_get(ctx, action, PDF_NAME(S)), PDF_NAME(GoTo))) {
+                dest = pdf_dict_get(ctx, action, PDF_NAME(D));
+            }
+        }
+        if (pdf_is_name(ctx, dest)) {
+            footnote = str::StartsWith(Str(pdf_to_name(ctx, dest)), StrL("Hfootnote."));
+        } else if (pdf_is_string(ctx, dest)) {
+            footnote = str::StartsWith(Str(pdf_to_text_string(ctx, dest)), StrL("Hfootnote."));
+        }
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return footnote;
+}
+
 // A link annotation can carry a human-readable description of where it goes in
 // its /Contents, which is what a viewer has to show for a link that has no URL
 // to show instead.
@@ -7136,6 +7168,10 @@ static FzPageInfo* GetFzPageInfoLocked(const PageRenderScope& scope, Location lo
             auto* dest = (PageDestinationMupdf*)pel->AsLink();
             if (dest && (link->flags & FZ_LINK_FLAG_NOTEREF)) {
                 dest->isNoteRef = true;
+            }
+            if (dest && dest->pageNo == 1 && pageNo != 1 && dest->GetDestPoint().y <= 0.f &&
+                !IsExternalLink(FzGetURL(link, nullptr))) {
+                dest->isBrokenPdfFootnote = IsPdfFootnoteLink(ctx, e->pdfdoc, pdfpage, pageNo, link->rect);
             }
             if (dest && len(dest->GetValue()) == 0) {
                 dest->value = PdfLinkContents(ctx, e->pdfdoc, pdfpage, pageNo, link->rect);

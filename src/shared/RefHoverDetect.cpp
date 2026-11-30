@@ -257,145 +257,147 @@ int StripWatermarkGlyphs(WStr text, const Rect* coords, WCHAR* outText, Rect* ou
     return outLen;
 }
 
-// Margin line numbers (a draft compiled with latex lineno or a court/review
-// layout): a narrow column of digit-only runs beside the text column. They
-// share the entry's baseline and win the nearest-line start pick, anchoring
-// DetectEntryBox on "1712" instead of "[10]". Strip them before detection;
-// the rendered popup is a page crop and still shows them. A column qualifies
-// when its runs are digit-only islands (a gap on both sides), aligned, many,
-// spanning much of the page, with values increasing top to bottom — which a
-// year in "(2008)" or a bracket label "[10]" never matches. Output arrays
-// need text.len slots; returns the number kept.
+// Find digit runs on the outer edge of each visual line. Sorting the glyph
+// coordinates once avoids scanning the page again for each candidate.
 int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, WCHAR* outText, Rect* outCoords) {
-    int n = text.len;
+    int n = len(text);
     if (n <= 0 || !coords || !outText || !outCoords) {
         return 0;
     }
+    constexpr int kMaxDigits = 9;
     constexpr int kMaxRunWidthPt = 30;
     constexpr int kSameLineTolPt = 4;
     constexpr int kAdjacentGapPt = 3;
     constexpr int kMinSideGapPt = 6;
     constexpr int kEdgeTolPt = 10;
     constexpr int kMinColRuns = 5;
+    constexpr float kMarginFraction = 0.25f;
 
-    auto isDigit = [](WCHAR c) { return c >= L'0' && c <= L'9'; };
+    struct Glyph {
+        int idx, left, right, top, bottom;
+    };
+    Vec<Glyph> glyphs;
+    for (int i = 0; i < n; i++) {
+        if (!IsGlyphSpace(text.s[i])) {
+            Rect r = coords[i];
+            VecAppend(glyphs, Glyph{i, r.x, r.x + r.dx, r.y, r.y + r.dy});
+        }
+    }
+    VecSort(glyphs, [](const Glyph* a, const Glyph* b) { return (a->bottom > b->bottom) - (a->bottom < b->bottom); });
 
     struct Run {
-        int first, last; // inclusive glyph index range
-        int leftX, rightX, top, bottom;
-        i64 value;
-        int col;
+        int begin, end;
+        int edge, top, bottom, value;
+        bool left, isolated;
     };
     Vec<Run> runs;
-
-    // maximal digit sequences that are horizontally adjacent on one line
-    for (int i = 0; i < n;) {
-        if (!isDigit(text.s[i])) {
-            i++;
-            continue;
-        }
-        Run r{i,
-              i,
-              coords[i].x,
-              coords[i].x + coords[i].dx,
-              coords[i].y,
-              coords[i].y + coords[i].dy,
-              (i64)(text.s[i] - L'0'),
-              -1};
-        int j = i + 1;
-        for (; j < n && isDigit(text.s[j]); j++) {
-            Rect g = coords[j];
-            if (abs(g.y - coords[r.first].y) > kSameLineTolPt || g.x > r.rightX + kAdjacentGapPt || g.x < r.leftX) {
+    auto addCandidate = [&](int begin, int end, bool left) {
+        int i = left ? begin : end - 1;
+        int step = left ? 1 : -1;
+        int limit = left ? end : begin - 1;
+        for (; i != limit; i += step) {
+            WCHAR c = text.s[glyphs[i].idx];
+            if (c < L'0' || c > L'9') {
                 break;
             }
-            r.last = j;
-            r.rightX = std::max(g.x + g.dx, r.rightX);
-            r.top = std::min(g.y, r.top);
-            r.bottom = std::max(g.y + g.dy, r.bottom);
-            r.value = r.value * 10 + (text.s[j] - L'0');
-        }
-        if (r.rightX - r.leftX <= kMaxRunWidthPt) {
-            VecAppend(runs, r);
-        }
-        i = j;
-    }
-
-    // which runs are islands: no outside glyph closer than the gap on the
-    // run's line. A number beside an entry label ("1716" next to "[11]") can
-    // sit nearer, so islandness is a per-column majority vote, not a filter.
-    Vec<int> isolatedFlags;
-    for (Run& r : runs) {
-        bool isolated = true;
-        for (int g = 0; g < n && isolated; g++) {
-            if (IsGlyphSpace(text.s[g]) || (g >= r.first && g <= r.last)) {
-                continue;
+            int next = i + step;
+            if (next == limit) {
+                i = next;
+                break;
             }
-            Rect c = coords[g];
-            bool sameLine = c.y < r.bottom && c.y + c.dy > r.top;
-            if (sameLine && c.x + c.dx > r.leftX - kMinSideGapPt && c.x < r.rightX + kMinSideGapPt) {
-                isolated = false;
+            int gap = left ? glyphs[next].left - glyphs[i].right : glyphs[i].left - glyphs[next].right;
+            if (gap > kAdjacentGapPt || abs(glyphs[next].idx - glyphs[i].idx) != 1) {
+                i = next;
+                break;
             }
         }
-        VecAppend(isolatedFlags, isolated ? 1 : 0);
+        int lo = left ? begin : i + 1;
+        int hi = left ? i : end;
+        int count = hi - lo;
+        if (count < 1 || count > kMaxDigits) {
+            return;
+        }
+        const Glyph& first = glyphs[lo];
+        const Glyph& last = glyphs[hi - 1];
+        bool inMargin =
+            left ? last.right <= mediabox.dx * kMarginFraction : first.left >= mediabox.dx * (1.f - kMarginFraction);
+        if (!inMargin || last.right - first.left > kMaxRunWidthPt) {
+            return;
+        }
+        // With body text on the line, the number must sit outside it.
+        // Keep close runs for now so a nearby bibliography label cannot
+        // prevent stripping a consistently separated column.
+        int gap = INT_MAX;
+        if (left && hi < end) {
+            gap = glyphs[hi].left - last.right;
+        } else if (!left && lo > begin) {
+            gap = first.left - glyphs[lo - 1].right;
+        }
+        if (gap < 0) {
+            return;
+        }
+        int value = 0;
+        for (int g = lo; g < hi; g++) {
+            value = value * 10 + (text.s[glyphs[g].idx] - L'0');
+        }
+        VecAppend(runs, Run{lo, hi, left ? last.right : first.left, first.top, first.bottom, value, left,
+                            gap >= kMinSideGapPt});
+    };
+
+    for (int begin = 0; begin < len(glyphs);) {
+        int end = begin + 1;
+        while (end < len(glyphs) && glyphs[end].bottom - glyphs[begin].bottom <= kSameLineTolPt) {
+            end++;
+        }
+        qsort(glyphs.els + begin, (size_t)(end - begin), sizeof(Glyph), [](const void* ap, const void* bp) {
+            auto* a = (const Glyph*)ap;
+            auto* b = (const Glyph*)bp;
+            return (a->left > b->left) - (a->left < b->left);
+        });
+        addCandidate(begin, end, true);
+        addCandidate(begin, end, false);
+        begin = end;
     }
 
-    // cluster by a shared left or right edge (line numbers are edge-aligned)
-    int nCols = 0;
-    for (int a = 0; a < len(runs); a++) {
-        Run& r = runs[a];
-        for (int b = 0; b < a && r.col < 0; b++) {
-            Run& p = runs[b];
-            if (abs(p.leftX - r.leftX) <= kEdgeTolPt || abs(p.rightX - r.rightX) <= kEdgeTolPt) {
-                r.col = p.col;
-            }
+    // Thus a cluster stays within the edge tolerance across its full span.
+    VecSort(runs, [](const Run* a, const Run* b) {
+        if (a->left != b->left) {
+            return (int)a->left - (int)b->left;
         }
-        if (r.col < 0) {
-            r.col = nCols++;
-        }
-    }
-
+        return (a->edge > b->edge) - (a->edge < b->edge);
+    });
     bool* drop = AllocArrayTemp<bool>(n);
-    for (int col = 0; col < nCols; col++) {
-        Vec<int> members;
-        for (int a = 0; a < len(runs); a++) {
-            if (runs[a].col == col) {
-                VecAppend(members, a);
-            }
+    for (int begin = 0; begin < len(runs);) {
+        int end = begin + 1;
+        while (end < len(runs) && runs[end].left == runs[begin].left &&
+               runs[end].edge - runs[begin].edge <= kEdgeTolPt) {
+            end++;
         }
-        // sort members by top for the increasing-value check
-        for (int a = 0; a < len(members); a++) {
-            for (int b = a + 1; b < len(members); b++) {
-                if (runs[members[b]].top < runs[members[a]].top) {
-                    std::swap(members[a], members[b]);
+        int count = end - begin;
+        if (count >= kMinColRuns) {
+            qsort(runs.els + begin, (size_t)count, sizeof(Run), [](const void* ap, const void* bp) {
+                auto* a = (const Run*)ap;
+                auto* b = (const Run*)bp;
+                return (a->top > b->top) - (a->top < b->top);
+            });
+            int nIsolated = 0;
+            bool increasing = true;
+            int prev = -1;
+            for (int i = begin; i < end; i++) {
+                nIsolated += runs[i].isolated ? 1 : 0;
+                increasing = increasing && runs[i].value > prev;
+                prev = runs[i].value;
+            }
+            bool spans = (float)(runs[end - 1].bottom - runs[begin].top) >= mediabox.dy * kMarginFraction;
+            if (spans && increasing && nIsolated > count / 2) {
+                for (int i = begin; i < end; i++) {
+                    for (int g = runs[i].begin; g < runs[i].end; g++) {
+                        drop[glyphs[g].idx] = true;
+                    }
                 }
             }
         }
-        int count = len(members);
-        int nIsolated = 0;
-        int topMin = INT_MAX, botMax = INT_MIN;
-        bool increasing = true;
-        i64 prevValue = -1;
-        int prevTop = INT_MIN;
-        for (int m : members) {
-            const Run& r = runs[m];
-            nIsolated += isolatedFlags[m];
-            topMin = std::min(r.top, topMin);
-            botMax = std::max(r.bottom, botMax);
-            if (r.top > prevTop && r.value <= prevValue) {
-                increasing = false;
-            }
-            prevValue = r.value;
-            prevTop = r.top;
-        }
-        bool spans = (float)(botMax - topMin) >= mediabox.dy / 4.f;
-        if (count < kMinColRuns || !spans || !increasing || nIsolated * 2 < count) {
-            continue;
-        }
-        for (int m : members) {
-            for (int g = runs[m].first; g <= runs[m].last; g++) {
-                drop[g] = true;
-            }
-        }
+        begin = end;
     }
 
     int outLen = 0;

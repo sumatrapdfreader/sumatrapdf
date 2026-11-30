@@ -76,6 +76,7 @@ struct RefHoverState {
         float destZoom = 0.f;
         // an EPUB footnote link: the region is the note's text
         bool noteRef = false;
+        bool brokenPdfFootnote = false;
         // Source link location, used to recover a more specific destY when
         // the PDF link is page-level (destY < 0). We extract the source
         // link's text from srcPage at srcRect and search for that text on

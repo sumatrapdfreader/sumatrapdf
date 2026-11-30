@@ -92,6 +92,7 @@ void RefHoverSchedule(RefHoverState* s, int delayMs, Point screenPt, int destPag
     s->pending.destY = destY;
     s->pending.destZoom = destZoom;
     s->pending.noteRef = false;
+    s->pending.brokenPdfFootnote = false;
     s->pending.srcPage = srcPage;
     s->pending.srcRect = srcRect;
     s->pending.pageScreenRect = pageScreenRect;
@@ -209,13 +210,14 @@ void RefHoverTick(MainWindow* win, int elapsedMs) {
 
 // Citation hover popup state. "show" opens the popup for the link at the
 // frame point, because a test cursor cannot hold a hover. tests/issue-6252.ts.
-TempStr RefHoverResultTemp(Str action, int x, int y, int* exitCodeOut) {
+TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOut) {
     if (exitCodeOut) {
         *exitCodeOut = 0;
     }
     MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
-    if (str::Eq(action, StrL("show"))) {
+    bool byPage = str::Eq(action, StrL("showat"));
+    if (byPage || str::Eq(action, StrL("show"))) {
         if (!win || !dm) {
             if (exitCodeOut) {
                 *exitCodeOut = 2;
@@ -223,7 +225,15 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int* exitCodeOut) {
             return str::DupTemp(StrL("NOTREADY no-document"));
         }
         Point doc;
-        if (!FrameClientToDoc(win, x, y, &doc)) {
+        if (byPage) {
+            if (!dm->ValidPageNo(pageNo) || !dm->PageVisible(pageNo)) {
+                if (exitCodeOut) {
+                    *exitCodeOut = 1;
+                }
+                return fmt("ERROR page-not-visible page=%d", pageNo);
+            }
+            doc = dm->CvtToScreen(pageNo, PointF((float)x, (float)y));
+        } else if (!FrameClientToDoc(win, x, y, &doc)) {
             if (exitCodeOut) {
                 *exitCodeOut = 1;
             }
@@ -287,6 +297,6 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int* exitCodeOut) {
     }
     int popX = (int)((float)win->canvasRc.x / k + (float)s->popupRc.x + (float)s->popupRc.dx / 2.f);
     int popY = (int)((float)win->canvasRc.y / k + (float)s->popupRc.y + (float)s->popupRc.dy / 2.f);
-    return fmt("OK visible=1 page=%d y=%d zoom=%d pop=%d,%d scale=%.4f x=%d", d.destPage, (int)d.region.y,
-               (int)(d.userZoom * 100), popX, popY, (double)k, (int)d.region.x);
+    return fmt("OK visible=1 page=%d y=%d zoom=%d pop=%d,%d scale=%.4f x=%d w=%d h=%d", d.destPage, (int)d.region.y,
+               (int)(d.userZoom * 100), popX, popY, (double)k, (int)d.region.x, (int)d.region.dx, (int)d.region.dy);
 }

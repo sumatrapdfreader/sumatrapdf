@@ -1169,7 +1169,7 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
     // "showat" takes page coordinates on a visible page, so a test can point
     // at a link it found with TestPageLinks without screen-coordinate math
     if (str::Eq(action, StrL("showat")) && dm) {
-        if (!dm->PageVisible(pageNo)) {
+        if (!dm->ValidPageNo(pageNo) || !dm->PageVisible(pageNo)) {
             if (exitCodeOut) {
                 *exitCodeOut = 1;
             }

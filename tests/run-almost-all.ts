@@ -663,6 +663,8 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["refhover-lineno", refhoverLineno],
+  ["refhover-footnote", refhoverFootnote],
   ["issue-6620", issue6620],
   ["issue-6619", issue6619],
   ["issue-6355", issue6355],
@@ -1358,8 +1360,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["ctx-menu-scroll", ctxMenuScroll],
   ["issue-6587", issue6587],
   ["issue-6588", issue6588],
-  ["refhover-lineno", refhoverLineno],
-  ["refhover-footnote", refhoverFootnote],
 ]);
 
 export async function testit(opts?: SuiteOptions): Promise<void> {

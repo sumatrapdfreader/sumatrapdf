@@ -72,6 +72,7 @@ void RefHoverSchedule(RefHoverState* s, HWND hwndCanvas, int delayMs, Point scre
     s->pending.destY = destY;
     s->pending.destZoom = destZoom;
     s->pending.noteRef = false;
+    s->pending.brokenPdfFootnote = false;
     s->pending.srcPage = srcPage;
     s->pending.srcRect = srcRect;
     s->pending.pageScreenRect = pageScreenRect;

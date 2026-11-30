@@ -1275,6 +1275,37 @@ static void BracketLabelColumnNotStripped() {
     utassert(outLen == n);
 }
 
+static void InteriorNumbersNotStripped() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    for (int k = 0; k < 8; k++) {
+        int y = 100 + k * 30;
+        WCHAR digit = (WCHAR)(L'1' + k);
+        AddText(text, coords, n, 2048, L"Table row", 65, y);
+        AddText(text, coords, n, 2048, WStr(&digit, 1), 285, y);
+        AddText(text, coords, n, 2048, L"Description", 360, y);
+    }
+    WCHAR outText[2048];
+    Rect outCoords[2048];
+    utassert(StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords) == n);
+}
+
+static void LongNumericRunsNotStripped() {
+    WCHAR text[256];
+    Rect coords[256];
+    int n = 0;
+    for (int line = 0; line < 8; line++) {
+        for (int digit = 0; digit < 20; digit++) {
+            text[n] = digit == 19 ? (WCHAR)(L'0' + line) : L'9';
+            coords[n++] = Rect{35 + digit, 100 + line * 30, 1, kLineH};
+        }
+    }
+    WCHAR outText[256];
+    Rect outCoords[256];
+    utassert(StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords) == n);
+}
+
 // End to end: with the line numbers stripped, the entry box anchors on the
 // bracket label beside them and stops at the next entry.
 static void MarginLineNumbersEntryDetected() {
@@ -1352,6 +1383,8 @@ void RefHoverTest() {
     FootnoteNoMarkerNoBox();
     MarginLineNumbersStripped();
     BracketLabelColumnNotStripped();
+    InteriorNumbersNotStripped();
+    LongNumericRunsNotStripped();
     MarginLineNumbersEntryDetected();
     ManyLiveStatesTracked();
     TwoColumnNumericLeftEntryNotHijacked();

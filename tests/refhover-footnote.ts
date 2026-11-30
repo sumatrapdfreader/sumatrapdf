@@ -5,17 +5,14 @@
 //
 // A test's cursor can't hold a hover, so TestRefHover opens the popup.
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { ControlClient, ControlCommand } from "./control";
-import { assemblePdf, runStandalone, tmpPath } from "./util";
-import { sleep } from "./winapi";
-import { killAndWait, launchControlled } from "./win-automation";
+import { writeFileSync } from "node:fs";
+import { ControlCommand, withControlledSumatra } from "./control";
+import { assemblePdf, EXE, pollUntil, runStandalone, tmpPath } from "./util";
 
 // Page 1: the title page. Page 2: body text with a superscript footnote
 // marker linking to a broken page-1 /Fit destination, and the footnote text
 // at the page bottom.
-function makePdf(): string {
+function makePdf(namedFootnote: boolean): string {
   const content1 =
     "BT /F1 20 Tf 150 500 Td (A Grand Title On Page One) Tj ET\n" +
     "BT /F1 12 Tf 150 470 Td (With a subtitle line below it) Tj ET";
@@ -30,7 +27,7 @@ function makePdf(): string {
   ];
   const content2 = lines.join("\n");
   return assemblePdf([
-    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(Hfootnote.1) [3 0 R /Fit]] >> >> >>",
     "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> " +
@@ -38,59 +35,49 @@ function makePdf(): string {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${content1.length} >>\nstream\n${content1}\nendstream`,
     `<< /Length ${content2.length} >>\nstream\n${content2}\nendstream`,
-    // the marker's link: a broken destination, page 1 with /Fit (no coords)
-    "<< /Type /Annot /Subtype /Link /Rect [275 700 282 712] /Border [0 0 0] /Dest [3 0 R /Fit] >>",
+    "<< /Type /Annot /Subtype /Link /Rect [275 700 282 712] /Border [0 0 0] " +
+      (namedFootnote ? "/A << /S /GoTo /D (Hfootnote.1) >>" : "/Dest [3 0 R /Fit]") +
+      " >>",
   ]);
 }
 
-export async function testit(): Promise<void> {
-  const dir = tmpPath("refhover-footnote");
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const pdf = join(dir, "doc.pdf");
-  writeFileSync(pdf, makePdf(), "latin1");
-  writeFileSync(
-    join(dir, "SumatraPDF-settings.txt"),
-    ["UiLanguage = en", "CheckForUpdates = false", "RestoreSession = false", "CitationHoverDelay = 100", ""].join("\n"),
+async function checkHover(namedFootnote: boolean): Promise<void> {
+  const pdf = tmpPath(namedFootnote ? "refhover-footnote.pdf" : "refhover-ordinary-link.pdf");
+  writeFileSync(pdf, makePdf(namedFootnote), "latin1");
+  await withControlledSumatra(
+    EXE,
+    async (client) => {
+      await client.waitForRenderIdle();
+      await client.setNotificationsEnabled(false);
+
+      // hover the marker (page coords of the link rect's center on page 2)
+      const res = await client.request(ControlCommand.TestRefHover, ["showat", 278, 86, 2]);
+      if (res[0] !== 0) {
+        throw new Error(`refhover-footnote: could not show the popup: ${res[1]}`);
+      }
+      const raw = await pollUntil(
+        async () => String((await client.request(ControlCommand.TestRefHover, []))[1]),
+        (state) => state.includes("visible=1"),
+      );
+      const page = +(/ page=(-?\d+)/.exec(raw)?.[1] ?? -1);
+      const h = +(/ h=(-?\d+)/.exec(raw)?.[1] ?? -1);
+      const expectedPage = namedFootnote ? 2 : 1;
+      if (page !== expectedPage) {
+        throw new Error(
+          `Expected ${namedFootnote ? "footnote" : "ordinary link"} preview on page ${expectedPage}: ${raw}`,
+        );
+      }
+      if (namedFootnote && (h <= 0 || h > 40)) {
+        throw new Error(`refhover-footnote: popup region is not the footnote line: ${raw}`);
+      }
+    },
+    ["-page", "2", pdf],
   );
+}
 
-  const { proc, client } = await launchControlled(["-appdata", dir, "-page", "2", pdf], { saveSettings: true });
-  try {
-    await client.waitForRenderIdle();
-    await client.setNotificationsEnabled(false);
-
-    // hover the marker (page coords of the link rect's center on page 2)
-    const res = await client.request(ControlCommand.TestRefHover, ["showat", 278, 86, 2]);
-    if (res[0] !== 0) {
-      throw new Error(`refhover-footnote: could not show the popup: ${res[1]}`);
-    }
-    const deadline = Date.now() + 8000;
-    let raw = "";
-    for (;;) {
-      raw = String((await client.request(ControlCommand.TestRefHover, []))[1] ?? "");
-      if (/visible=1/.test(raw)) {
-        break;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`refhover-footnote: popup did not open: ${raw}`);
-      }
-      await sleep(50);
-    }
-    const page = +(/ page=(-?\d+)/.exec(raw)?.[1] ?? -1);
-    const h = +(/ h=(-?\d+)/.exec(raw)?.[1] ?? -1);
-    // broken build: popup shows page 1 (the title page); fixed: the footnote
-    // line on the marker's own page 2
-    if (page !== 2) {
-      throw new Error(`refhover-footnote: popup shows page ${page}, not the marker's page: ${raw}`);
-    }
-    if (h <= 0 || h > 40) {
-      throw new Error(`refhover-footnote: popup region is not the footnote line: ${raw}`);
-    }
-    console.log(`refhover-footnote: OK (${raw.trim()})`);
-  } finally {
-    client.close();
-    await killAndWait(proc);
-  }
+export async function testit(): Promise<void> {
+  await checkHover(true);
+  await checkHover(false);
 }
 
 if (import.meta.main) {

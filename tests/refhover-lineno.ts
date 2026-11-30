@@ -6,12 +6,9 @@
 //
 // A test's cursor can't hold a hover, so TestRefHover opens the popup.
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { ControlClient, ControlCommand } from "./control";
-import { assemblePdf, runStandalone, tmpPath } from "./util";
-import { sleep } from "./winapi";
-import { killAndWait, launchControlled } from "./win-automation";
+import { writeFileSync } from "node:fs";
+import { ControlCommand, withControlledSumatra } from "./control";
+import { assemblePdf, EXE, pollUntil, runStandalone, tmpPath } from "./util";
 
 // Page 1: a body line whose whole page links to entry [10] on page 2.
 // Page 2: a bibliography with a lineno-style margin number beside every line
@@ -56,54 +53,38 @@ function makePdf(): string {
 }
 
 export async function testit(): Promise<void> {
-  const dir = tmpPath("refhover-lineno");
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const pdf = join(dir, "doc.pdf");
+  const pdf = tmpPath("refhover-lineno.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
-  writeFileSync(
-    join(dir, "SumatraPDF-settings.txt"),
-    ["UiLanguage = en", "CheckForUpdates = false", "RestoreSession = false", "CitationHoverDelay = 100", ""].join("\n"),
+  await withControlledSumatra(
+    EXE,
+    async (client) => {
+      await client.waitForRenderIdle();
+      await client.setNotificationsEnabled(false);
+
+      // the whole page is the link; the popup region must cover entry [10] only
+      const res = await client.request(ControlCommand.TestRefHover, ["showat", 300, 400, 1]);
+      if (res[0] !== 0) {
+        throw new Error(`refhover-lineno: could not show the popup: ${res[1]}`);
+      }
+      const raw = await pollUntil(
+        async () => String((await client.request(ControlCommand.TestRefHover, []))[1]),
+        (state) => state.includes("visible=1"),
+      );
+      const w = +(/ w=(-?\d+)/.exec(raw)?.[1] ?? -1);
+      const h = +(/ h=(-?\d+)/.exec(raw)?.[1] ?? -1);
+      // entry [10] is two 14pt lines (plus padding); with the line numbers
+      // mistaken for the entry start the region grew to 5+ entries and full
+      // page width (w=612 h>100)
+      if (h <= 0 || h > 60) {
+        throw new Error(`refhover-lineno: popup region spans more than one entry: ${raw}`);
+      }
+      if (w <= 0 || w > 550) {
+        throw new Error(`refhover-lineno: popup region is full page width: ${raw}`);
+      }
+      console.log(`refhover-lineno: OK (${raw.trim()})`);
+    },
+    [pdf],
   );
-
-  const { proc, client } = await launchControlled(["-appdata", dir, pdf], { saveSettings: true });
-  try {
-    await client.waitForRenderIdle();
-    await client.setNotificationsEnabled(false);
-
-    // the whole page is the link; the popup region must cover entry [10] only
-    const res = await client.request(ControlCommand.TestRefHover, ["showat", 300, 400, 1]);
-    if (res[0] !== 0) {
-      throw new Error(`refhover-lineno: could not show the popup: ${res[1]}`);
-    }
-    const deadline = Date.now() + 8000;
-    let raw = "";
-    for (;;) {
-      raw = String((await client.request(ControlCommand.TestRefHover, []))[1] ?? "");
-      if (/visible=1/.test(raw)) {
-        break;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`refhover-lineno: popup did not open: ${raw}`);
-      }
-      await sleep(50);
-    }
-    const w = +(/ w=(-?\d+)/.exec(raw)?.[1] ?? -1);
-    const h = +(/ h=(-?\d+)/.exec(raw)?.[1] ?? -1);
-    // entry [10] is two 14pt lines (plus padding); with the line numbers
-    // mistaken for the entry start the region grew to 5+ entries and full
-    // page width (w=612 h>100)
-    if (h <= 0 || h > 60) {
-      throw new Error(`refhover-lineno: popup region spans more than one entry: ${raw}`);
-    }
-    if (w <= 0 || w > 550) {
-      throw new Error(`refhover-lineno: popup region is full page width: ${raw}`);
-    }
-    console.log(`refhover-lineno: OK (${raw.trim()})`);
-  } finally {
-    client.close();
-    await killAndWait(proc);
-  }
 }
 
 if (import.meta.main) {

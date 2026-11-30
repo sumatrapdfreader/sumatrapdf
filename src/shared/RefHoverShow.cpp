@@ -105,7 +105,7 @@ void RefHoverOnTimer(RefHoverState* s, EngineBase* engine, float pageZoom) {
         if (resolved >= 0.f) {
             destY = resolved;
             destX = std::max(destX, 0.f);
-        } else if (destPage != s->pending.srcPage) {
+        } else if (s->pending.brokenPdfFootnote && destPage != s->pending.srcPage) {
             srcNoteRegion = DetectFootnoteOnSourcePage(engine, s->pending.srcPage, s->pending.srcRect);
             if (srcNoteRegion.dx > 0.f && srcNoteRegion.dy > 0.f) {
                 destPage = s->pending.srcPage;

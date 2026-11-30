@@ -723,7 +723,7 @@ static Str MarkupTypeName(AnnotationType tp) {
     }
 }
 
-TempStr RefHoverResultTemp(Str action, int x, int y, int* exitCodeOut);
+TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOut);
 
 // the inverse: a visibility probe hands back the frame point CanvasToFramePx reported
 static Point FramePointToCanvas(MainWindow* win, Point pt) {
@@ -2896,10 +2896,12 @@ static void ExecuteControlRequest(ControlRequest* req) {
             Str action = StringArg(req, 0);
             i32 x = 0;
             i32 y = 0;
+            i32 pageNo = 0;
             IntArg(req, 1, x);
             IntArg(req, 2, y);
+            IntArg(req, 3, pageNo);
             int exitCode = 0;
-            Str res = RefHoverResultTemp(action, x, y, &exitCode);
+            Str res = RefHoverResultTemp(action, x, y, pageNo, &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }
