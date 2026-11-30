@@ -86,6 +86,7 @@ void SumatraPDFWebTest();
 void HttpTransferTest();
 void OpenDdeCmdTest();
 void UpdateCheckDecisionTest();
+bool TouchpadGesture_UnitTest();
 
 // in src/base/tests/
 void ArchiveTest();
@@ -771,6 +772,7 @@ static void SumatraPDF_UnitTests() {
     BlockComClassTest();
     utassert(PlatformTextCache_UnitTest());
     UpdateCheckDecisionTest();
+    utassert(TouchpadGesture_UnitTest());
     CachedObjects_UnitTests();
     CommandPaletteModel_UnitTests();
     PaletteRowColorTest();

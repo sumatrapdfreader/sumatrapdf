@@ -4269,10 +4269,8 @@ constexpr UINT32 kSumatraPenFlagInverted = 0x0002;
 constexpr UINT32 kSumatraPenFlagEraser = 0x0004;
 
 typedef BOOL(WINAPI* Sig_GetPointerType)(UINT32 pointerId, DWORD* pointerType);
-typedef BOOL(WINAPI* Sig_GetPointerInfo)(UINT32 pointerId, SumatraPointerInfo* info);
 typedef BOOL(WINAPI* Sig_GetPointerPenInfo)(UINT32 pointerId, SumatraPointerPenInfo* penInfo);
 static Sig_GetPointerType DynGetPointerType = nullptr;
-static Sig_GetPointerInfo DynGetPointerInfo = nullptr;
 static Sig_GetPointerPenInfo DynGetPointerPenInfo = nullptr;
 static bool triedLoadPointerApi = false;
 
@@ -4284,7 +4282,6 @@ static void EnsurePointerApiLoaded() {
     HMODULE h = GetModuleHandleW(L"user32.dll");
     if (h) {
         DynGetPointerType = (Sig_GetPointerType)GetProcAddress(h, "GetPointerType");
-        DynGetPointerInfo = (Sig_GetPointerInfo)GetProcAddress(h, "GetPointerInfo");
         DynGetPointerPenInfo = (Sig_GetPointerPenInfo)GetProcAddress(h, "GetPointerPenInfo");
     }
 }
@@ -4407,9 +4404,9 @@ static bool OnPointerMessage(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LP
 }
 
 static constexpr UINT_PTR kTouchpadTimerId = 20;
-// SetTimer() rounds up to the system timer tick (15.6 ms), so 16 ms would fire every 31 ms;
-// USER_TIMER_MINIMUM fires on every tick
+// Request the shortest interval rather than rounding past a system timer tick.
 static constexpr UINT kTouchpadFrameMs = USER_TIMER_MINIMUM;
+static constexpr u64 kTouchpadIdleTimeoutMs = 500;
 static constexpr WCHAR kTouchpadProp[] = L"SumatraPDF.CanvasTouchpad";
 
 static DisplayModel* TouchpadModel(MainWindow* win) {
@@ -4440,6 +4437,43 @@ void ScrollCanvasFromTouchpad(MainWindow* win, Point delta) {
     ReadAloudOnUserViewChanged(win);
 }
 
+struct TouchpadGesture {
+    bool manipulating = false;
+    u64 lastContactMs = 0;
+
+    bool ShouldEnd(DIRECTMANIPULATION_STATUS status, u64 now) {
+        if (status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA) {
+            manipulating = true;
+            return false;
+        }
+        if (status == DIRECTMANIPULATION_DISABLED) {
+            return true;
+        }
+        if (manipulating) {
+            return status == DIRECTMANIPULATION_READY;
+        }
+        // An unrecognized contact, such as a tap, may leave the viewport idle.
+        bool idle = status == DIRECTMANIPULATION_ENABLED || status == DIRECTMANIPULATION_READY;
+        return idle && now - lastContactMs >= kTouchpadIdleTimeoutMs;
+    }
+};
+
+#if IS_DEBUG
+bool TouchpadGesture_UnitTest() {
+    TouchpadGesture gesture;
+    if (gesture.ShouldEnd(DIRECTMANIPULATION_ENABLED, 490)) {
+        return false;
+    }
+    gesture.lastContactMs = 490;
+    if (gesture.ShouldEnd(DIRECTMANIPULATION_READY, 510) || !gesture.ShouldEnd(DIRECTMANIPULATION_READY, 990)) {
+        return false;
+    }
+    return !gesture.ShouldEnd(DIRECTMANIPULATION_RUNNING, 995) &&
+           !gesture.ShouldEnd(DIRECTMANIPULATION_SUSPENDED, 1000) &&
+           !gesture.ShouldEnd(DIRECTMANIPULATION_INERTIA, 1010) && gesture.ShouldEnd(DIRECTMANIPULATION_READY, 1020);
+}
+#endif
+
 struct CanvasTouchpad {
     HWND hwnd;
     AutoReleaseComPtr<IDirectManipulationManager> manager;
@@ -4449,15 +4483,12 @@ struct CanvasTouchpad {
     bool activated = false;
     bool ticking = false;
     RECT bounds{};
-    UINT32 contact = 0;
     u64 tabId = 0;
     DisplayModel* model = nullptr;
     PointF appliedOffset;
     float lastScale = 1.f;
     bool pinching = false;
-    // Direct Manipulation keeps the viewport READY until it recognizes a pan or a pinch
-    bool manipulating = false;
-    int ticksWithoutManipulation = 0;
+    TouchpadGesture gesture;
 
     explicit CanvasTouchpad(HWND hwnd) : hwnd(hwnd) {}
     ~CanvasTouchpad();
@@ -4515,14 +4546,10 @@ bool CanvasTouchpad::Begin(DisplayModel* dm, u64 currentTabId, UINT32 id) {
         }
         return false;
     }
-    if (!ticking) {
-        manipulating = false;
-        ticksWithoutManipulation = 0;
-    }
+    gesture.lastContactMs = GetTickCount64();
     ticking = true;
     model = dm;
     tabId = currentTabId;
-    contact = id;
     return true;
 }
 
@@ -4530,7 +4557,7 @@ void CanvasTouchpad::End() {
     KillTimer(hwnd, kTouchpadTimerId);
     ticking = false;
     model = nullptr;
-    contact = 0;
+    gesture = {};
     viewport->ReleaseAllContacts();
     viewport->Stop();
     viewport->ZoomToRect(0.f, 0.f, (float)bounds.right, (float)bounds.bottom, FALSE);
@@ -4568,12 +4595,8 @@ void CanvasTouchpad::Tick(MainWindow* win) {
         appliedOffset.y -= (float)delta.y;
     }
 
-    // A touchpad contact can't be checked with GetPointerInfo(), and the viewport stays READY until
-    // a pan or pinch is recognized, so end once a manipulation that started is over (inertia
-    // included), or when none started within about half a second (e.g. a tap)
-    if (status == DIRECTMANIPULATION_RUNNING || status == DIRECTMANIPULATION_INERTIA) {
-        manipulating = true;
-    } else if (manipulating || ++ticksWithoutManipulation > 30) {
+    // The viewport reports when a gesture and its inertia have finished.
+    if (gesture.ShouldEnd(status, GetTickCount64())) {
         End();
     }
     if (zoom > 0.f && zoom != dm->GetZoomVirtual(true)) {
@@ -4608,7 +4631,7 @@ static bool HandleTouchpadContact(MainWindow* win, HWND hwnd, WPARAM wp) {
     EnsurePointerApiLoaded();
     UINT32 id = LOWORD(wp);
     DWORD type = 0;
-    if (!DynGetPointerType || !DynGetPointerInfo || !DynGetPointerType(id, &type) || type != kSumatraPtTouchpad) {
+    if (!DynGetPointerType || !DynGetPointerType(id, &type) || type != kSumatraPtTouchpad) {
         return false;
     }
 
