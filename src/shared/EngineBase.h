@@ -123,6 +123,7 @@ struct IPageDestination : KindBase {
     Location loc;
     // an EPUB footnote reference: a click shows the note in a popup
     bool isNoteRef = false;
+    bool isBrokenPdfFootnote = false;
 
     virtual ~IPageDestination() = default;
 

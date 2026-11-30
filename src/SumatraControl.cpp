@@ -702,14 +702,17 @@ static void ExecuteControlRequest(ControlRequest* req) {
         }
 
         case ControlCmd::TestRefHover: {
-            // optional: "show", x, y (canvas point of a link)
+            // optional: "show", x, y (canvas point of a link), or
+            // "showat", x, y, pageNo (page point of a link on a visible page)
             Str action = StringArg(req, 0);
             i32 x = 0;
             i32 y = 0;
+            i32 pageNo = 0;
             IntArg(req, 1, x);
             IntArg(req, 2, y);
+            IntArg(req, 3, pageNo);
             int exitCode = 0;
-            Str res = RefHoverResultTemp(action, x, y, &exitCode);
+            Str res = RefHoverResultTemp(action, x, y, pageNo, &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

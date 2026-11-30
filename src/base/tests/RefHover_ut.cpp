@@ -1227,7 +1227,165 @@ static void ManyLiveStatesTracked() {
     }
 }
 
+// A margin line-number column (latex lineno draft) is stripped even when some
+// numbers sit within the side gap of an entry label on their line (#koppor).
+static void MarginLineNumbersStripped() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    // 10 right-aligned numbers, 24pt apart: spans 240pt of the 792pt page
+    WCHAR num[8];
+    for (int k = 0; k < 10; k++) {
+        int v = 1712 + k;
+        num[0] = (WCHAR)(L'0' + (v / 1000));
+        num[1] = (WCHAR)(L'0' + ((v / 100) % 10));
+        num[2] = (WCHAR)(L'0' + ((v / 10) % 10));
+        num[3] = (WCHAR)(L'0' + (v % 10));
+        AddText(text, coords, n, 2048, WStr((const WCHAR*)num, 4), 96, 100 + (k * 24));
+    }
+    int nNumbers = n;
+    // three lines have an entry label only 4pt right of the number column
+    AddText(text, coords, n, 2048, L"[10] Author, A.: A tool paper", 124, 100);
+    AddText(text, coords, n, 2048, L"[11] Writer, B.: Another entry", 124, 148);
+    AddText(text, coords, n, 2048, L"[12] Thinker, C.: A third entry", 124, 196);
+
+    WCHAR outText[2048];
+    Rect outCoords[2048];
+    int outLen = StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords);
+    utassert(outLen == n - nNumbers);
+    for (int i = 0; i < outLen; i++) {
+        utassert(outCoords[i].x >= 124);
+    }
+}
+
+// Bracket entry labels form an aligned, increasing digit column too, but their
+// digits touch the brackets, so the isolation majority keeps them.
+static void BracketLabelColumnNotStripped() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    for (int k = 0; k < 8; k++) {
+        WCHAR line[32] = L"[0] Author, A.: entry text";
+        line[1] = (WCHAR)(L'1' + k);
+        AddText(text, coords, n, 2048, WStr((const WCHAR*)line, (int)wcslen(line)), 72, 100 + (k * 30));
+    }
+    WCHAR outText[2048];
+    Rect outCoords[2048];
+    int outLen = StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords);
+    utassert(outLen == n);
+}
+
+static void InteriorNumbersNotStripped() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    for (int k = 0; k < 8; k++) {
+        int y = 100 + k * 30;
+        WCHAR digit = (WCHAR)(L'1' + k);
+        AddText(text, coords, n, 2048, L"Table row", 65, y);
+        AddText(text, coords, n, 2048, WStr(&digit, 1), 285, y);
+        AddText(text, coords, n, 2048, L"Description", 360, y);
+    }
+    WCHAR outText[2048];
+    Rect outCoords[2048];
+    utassert(StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords) == n);
+}
+
+static void LongNumericRunsNotStripped() {
+    WCHAR text[256];
+    Rect coords[256];
+    int n = 0;
+    for (int line = 0; line < 8; line++) {
+        for (int digit = 0; digit < 20; digit++) {
+            text[n] = digit == 19 ? (WCHAR)(L'0' + line) : L'9';
+            coords[n++] = Rect{35 + digit, 100 + line * 30, 1, kLineH};
+        }
+    }
+    WCHAR outText[256];
+    Rect outCoords[256];
+    utassert(StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), outText, outCoords) == n);
+}
+
+// End to end: with the line numbers stripped, the entry box anchors on the
+// bracket label beside them and stops at the next entry.
+static void MarginLineNumbersEntryDetected() {
+    WCHAR text[4096];
+    Rect coords[4096];
+    int n = 0;
+    WCHAR num[8];
+    // numbers continue below the entries so the column spans a quarter page
+    for (int k = 0; k < 20; k++) {
+        int v = 1712 + k;
+        num[0] = (WCHAR)(L'0' + (v / 1000));
+        num[1] = (WCHAR)(L'0' + ((v / 100) % 10));
+        num[2] = (WCHAR)(L'0' + ((v / 10) % 10));
+        num[3] = (WCHAR)(L'0' + (v % 10));
+        AddText(text, coords, n, 4096, WStr((const WCHAR*)num, 4), 96, 100 + (k * 12));
+    }
+    AddText(text, coords, n, 4096, L"[10] Jouault, F.: ATL: a model transformation", 124, 100);
+    AddText(text, coords, n, 4096, L"tool. Science of Computer Programming (2008)", 145, 112);
+    AddText(text, coords, n, 4096, L"[11] Rutkowski, M.: TOSCA simple profile in", 124, 124);
+    AddText(text, coords, n, 4096, L"YAML version 1.3. OASIS standard (2020)", 145, 136);
+    AddText(text, coords, n, 4096, L"[12] Wirth, N.: Program development by", 124, 148);
+    AddText(text, coords, n, 4096, L"stepwise refinement. CACM (1971)", 145, 160);
+
+    WCHAR cleanText[4096];
+    Rect cleanCoords[4096];
+    int cleanLen = StripMarginLineNumberGlyphs(WStr(text, n), coords, Mediabox(), cleanText, cleanCoords);
+    utassert(cleanLen < n);
+
+    // the link dest anchors a few points above the entry, as XYZ dests do
+    RectF box = DetectEntryBox(WStr(cleanText, cleanLen), cleanCoords, Mediabox(), 129.f, 96.f);
+    utassert(!IsEmpty(box));
+    utassert(box.x >= 100.f);
+    utassert(box.y + box.dy <= 124.f + 6.f);
+}
+
+// A footnote marker whose link destination is broken: the note is found on
+// the marker's own page, flagged with the same digit, stopping at the next
+// note's marker. Punctuation poking into the link rectangle is ignored.
+static void FootnoteFoundFromMarker() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    AddText(text, coords, n, 2048, L"Body text referencing a repository", 72, 100);
+    // the superscript marker "1" right after the body word, with the period
+    // of the sentence overlapping the link rectangle
+    AddText(text, coords, n, 2048, L"1", 276, 100);
+    AddText(text, coords, n, 2048, L".", 282, 100);
+    // the footnotes at the page bottom
+    AddText(text, coords, n, 2048, L"1 https://example.org/some-repository", 72, 700);
+    AddText(text, coords, n, 2048, L"2 A second note that must stay out", 72, 714);
+
+    RectF srcRect{275.f, 100.f, 9.f, 12.f};
+    RectF box = FindFootnoteBox(WStr(text, n), coords, Mediabox(), srcRect);
+    utassert(!IsEmpty(box));
+    // the first note's line plus padding, ending above the second note's text
+    utassert(box.y >= 690.f);
+    utassert(box.y + box.dy < 714.f + kLineH);
+}
+
+// No digits under the link rectangle: not a footnote marker, no box.
+static void FootnoteNoMarkerNoBox() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    AddText(text, coords, n, 2048, L"Body text without any footnote here", 72, 100);
+    AddText(text, coords, n, 2048, L"1 https://example.org/some-repository", 72, 700);
+
+    RectF srcRect{100.f, 100.f, 30.f, 12.f};
+    RectF box = FindFootnoteBox(WStr(text, n), coords, Mediabox(), srcRect);
+    utassert(IsEmpty(box));
+}
+
 void RefHoverTest() {
+    FootnoteFoundFromMarker();
+    FootnoteNoMarkerNoBox();
+    MarginLineNumbersStripped();
+    BracketLabelColumnNotStripped();
+    InteriorNumbersNotStripped();
+    LongNumericRunsNotStripped();
+    MarginLineNumbersEntryDetected();
     ManyLiveStatesTracked();
     TwoColumnNumericLeftEntryNotHijacked();
     TwoColumnNumericReferenceFound();

@@ -50,6 +50,7 @@ static bool ScheduleLink(RefHoverState* s, DisplayModel* dm, int x, int y, IPage
     Rect pageScreenRect = PageRectOnCanvas(dm, srcPage);
     RefHoverSchedule(s, delayMs, screenPt, destPage, destPt.x, destPt.y, destZoom, srcPage, srcRect, pageScreenRect);
     s->pending.noteRef = dest->isNoteRef;
+    s->pending.brokenPdfFootnote = dest->isBrokenPdfFootnote;
     return true;
 }
 

@@ -257,6 +257,161 @@ int StripWatermarkGlyphs(WStr text, const Rect* coords, WCHAR* outText, Rect* ou
     return outLen;
 }
 
+// Find digit runs on the outer edge of each visual line. Sorting the glyph
+// coordinates once avoids scanning the page again for each candidate.
+int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, WCHAR* outText, Rect* outCoords) {
+    int n = len(text);
+    if (n <= 0 || !coords || !outText || !outCoords) {
+        return 0;
+    }
+    constexpr int kMaxDigits = 9;
+    constexpr int kMaxRunWidthPt = 30;
+    constexpr int kSameLineTolPt = 4;
+    constexpr int kAdjacentGapPt = 3;
+    constexpr int kMinSideGapPt = 6;
+    constexpr int kEdgeTolPt = 10;
+    constexpr int kMinColRuns = 5;
+    constexpr float kMarginFraction = 0.25f;
+
+    struct Glyph {
+        int idx, left, right, top, bottom;
+    };
+    Vec<Glyph> glyphs;
+    for (int i = 0; i < n; i++) {
+        if (!IsGlyphSpace(text.s[i])) {
+            Rect r = coords[i];
+            VecAppend(glyphs, Glyph{i, r.x, r.x + r.dx, r.y, r.y + r.dy});
+        }
+    }
+    VecSort(glyphs, [](const Glyph* a, const Glyph* b) { return (a->bottom > b->bottom) - (a->bottom < b->bottom); });
+
+    struct Run {
+        int begin, end;
+        int edge, top, bottom, value;
+        bool left, isolated;
+    };
+    Vec<Run> runs;
+    auto addCandidate = [&](int begin, int end, bool left) {
+        int i = left ? begin : end - 1;
+        int step = left ? 1 : -1;
+        int limit = left ? end : begin - 1;
+        for (; i != limit; i += step) {
+            WCHAR c = text.s[glyphs[i].idx];
+            if (c < L'0' || c > L'9') {
+                break;
+            }
+            int next = i + step;
+            if (next == limit) {
+                i = next;
+                break;
+            }
+            int gap = left ? glyphs[next].left - glyphs[i].right : glyphs[i].left - glyphs[next].right;
+            if (gap > kAdjacentGapPt || abs(glyphs[next].idx - glyphs[i].idx) != 1) {
+                i = next;
+                break;
+            }
+        }
+        int lo = left ? begin : i + 1;
+        int hi = left ? i : end;
+        int count = hi - lo;
+        if (count < 1 || count > kMaxDigits) {
+            return;
+        }
+        const Glyph& first = glyphs[lo];
+        const Glyph& last = glyphs[hi - 1];
+        bool inMargin =
+            left ? last.right <= mediabox.dx * kMarginFraction : first.left >= mediabox.dx * (1.f - kMarginFraction);
+        if (!inMargin || last.right - first.left > kMaxRunWidthPt) {
+            return;
+        }
+        // With body text on the line, the number must sit outside it.
+        // Keep close runs for now so a nearby bibliography label cannot
+        // prevent stripping a consistently separated column.
+        int gap = INT_MAX;
+        if (left && hi < end) {
+            gap = glyphs[hi].left - last.right;
+        } else if (!left && lo > begin) {
+            gap = first.left - glyphs[lo - 1].right;
+        }
+        if (gap < 0) {
+            return;
+        }
+        int value = 0;
+        for (int g = lo; g < hi; g++) {
+            value = value * 10 + (text.s[glyphs[g].idx] - L'0');
+        }
+        VecAppend(runs, Run{lo, hi, left ? last.right : first.left, first.top, first.bottom, value, left,
+                            gap >= kMinSideGapPt});
+    };
+
+    for (int begin = 0; begin < len(glyphs);) {
+        int end = begin + 1;
+        while (end < len(glyphs) && glyphs[end].bottom - glyphs[begin].bottom <= kSameLineTolPt) {
+            end++;
+        }
+        qsort(glyphs.els + begin, (size_t)(end - begin), sizeof(Glyph), [](const void* ap, const void* bp) {
+            auto* a = (const Glyph*)ap;
+            auto* b = (const Glyph*)bp;
+            return (a->left > b->left) - (a->left < b->left);
+        });
+        addCandidate(begin, end, true);
+        addCandidate(begin, end, false);
+        begin = end;
+    }
+
+    // Thus a cluster stays within the edge tolerance across its full span.
+    VecSort(runs, [](const Run* a, const Run* b) {
+        if (a->left != b->left) {
+            return (int)a->left - (int)b->left;
+        }
+        return (a->edge > b->edge) - (a->edge < b->edge);
+    });
+    bool* drop = AllocArrayTemp<bool>(n);
+    for (int begin = 0; begin < len(runs);) {
+        int end = begin + 1;
+        while (end < len(runs) && runs[end].left == runs[begin].left &&
+               runs[end].edge - runs[begin].edge <= kEdgeTolPt) {
+            end++;
+        }
+        int count = end - begin;
+        if (count >= kMinColRuns) {
+            qsort(runs.els + begin, (size_t)count, sizeof(Run), [](const void* ap, const void* bp) {
+                auto* a = (const Run*)ap;
+                auto* b = (const Run*)bp;
+                return (a->top > b->top) - (a->top < b->top);
+            });
+            int nIsolated = 0;
+            bool increasing = true;
+            int prev = -1;
+            for (int i = begin; i < end; i++) {
+                nIsolated += runs[i].isolated ? 1 : 0;
+                increasing = increasing && runs[i].value > prev;
+                prev = runs[i].value;
+            }
+            bool spans = (float)(runs[end - 1].bottom - runs[begin].top) >= mediabox.dy * kMarginFraction;
+            if (spans && increasing && nIsolated > count / 2) {
+                for (int i = begin; i < end; i++) {
+                    for (int g = runs[i].begin; g < runs[i].end; g++) {
+                        drop[glyphs[g].idx] = true;
+                    }
+                }
+            }
+        }
+        begin = end;
+    }
+
+    int outLen = 0;
+    for (int i = 0; i < n; i++) {
+        if (drop[i]) {
+            continue;
+        }
+        outText[outLen] = text.s[i];
+        outCoords[outLen] = coords[i];
+        outLen++;
+    }
+    return outLen;
+}
+
 // An EPUB footnote, from its anchor: the lines of text that follow it, up to
 // the first gap taller than most of a line (the next note) or the page end.
 RectF NoteBox(RectF mediabox, float destY, WStr text, const Rect* coords) {
@@ -964,6 +1119,141 @@ static bool NoColumnTextBelow(WStr text, const Rect* coords, RectF box) {
         }
     }
     return true;
+}
+
+// A footnote marker's named destination can be broken (hyperref emits
+// "Hfootnote.n" as a page-1 /Fit in some LaTeX setups), but the note text
+// itself sits at the bottom of the marker's own page, flagged with the same
+// digits. Find it: the bottom-half line starting with the marker, extended
+// down to the next note marker, a gap, or the page end. srcRect is the
+// marker's link rectangle on this page. Empty when nothing matches.
+RectF FindFootnoteBox(WStr text, const Rect* coords, RectF mediabox, RectF srcRect) {
+    if (len(text) == 0 || !coords) {
+        return RectF{};
+    }
+    constexpr int kMaxMarkerLen = 3;
+    constexpr int kMaxTops = 256;
+    constexpr int kLeftAlignTolPt = 3;
+
+    auto isMarkerChar = [](WCHAR c) {
+        return (c >= L'0' && c <= L'9') || c == L'*' || c == 0x2020 || c == 0x2021; // * dagger double-dagger
+    };
+
+    // the marker string: the non-space glyphs whose horizontal center lies in
+    // the link rectangle on its line
+    WCHAR marker[kMaxMarkerLen];
+    int nMarker = 0;
+    int srcBottom = (int)(srcRect.y + srcRect.dy);
+    for (int i = 0; i < text.len; i++) {
+        if (IsGlyphSpace(text.s[i])) {
+            continue;
+        }
+        Rect r = coords[i];
+        float cx = (float)r.x + ((float)r.dx / 2.f);
+        if (cx < srcRect.x - 1.f || cx > srcRect.x + srcRect.dx + 1.f) {
+            continue;
+        }
+        if ((float)(r.y + r.dy) <= srcRect.y || (float)r.y >= srcRect.y + srcRect.dy) {
+            continue;
+        }
+        if (!isMarkerChar(text.s[i])) {
+            // neighboring punctuation can poke into the link rectangle; only
+            // a letter disqualifies the glyphs as a marker
+            WCHAR c = text.s[i];
+            bool letter = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+            if (letter) {
+                return RectF{};
+            }
+            continue;
+        }
+        if (nMarker >= kMaxMarkerLen) {
+            return RectF{};
+        }
+        marker[nMarker++] = text.s[i];
+    }
+    if (nMarker == 0) {
+        return RectF{};
+    }
+
+    // does the line at `top` start with `want` glyphs followed by a non-digit?
+    // Returns the leftmost glyph index, or -1.
+    auto lineStartsWith = [&](int top, const WCHAR* want, int nWant) {
+        int idx = LineLeftGlyph(text, coords, top, INT_MIN, INT_MAX);
+        if (idx < 0 || idx + nWant >= text.len) {
+            return -1;
+        }
+        for (int k = 0; k < nWant; k++) {
+            if (text.s[idx + k] != want[k] || abs(coords[idx + k].y - top) > kLineTolPt) {
+                return -1;
+            }
+        }
+        WCHAR next = text.s[idx + nWant];
+        if (next >= L'0' && next <= L'9') {
+            return -1;
+        }
+        return idx;
+    };
+
+    int tops[kMaxTops];
+    int nTops = CollectLineTops(text, coords, INT_MIN, INT_MAX, tops, kMaxTops);
+    int noteLine = -1;
+    int noteIdx = -1;
+    for (int t = 0; t < nTops; t++) {
+        if (tops[t] <= srcBottom || (float)tops[t] < mediabox.dy / 2.f) {
+            continue;
+        }
+        int idx = lineStartsWith(tops[t], marker, nMarker);
+        if (idx >= 0) {
+            noteLine = t;
+            noteIdx = idx;
+            break;
+        }
+    }
+    if (noteLine < 0) {
+        return RectF{};
+    }
+
+    // the note's lines: down to a gap, a line starting with another marker at
+    // the same left edge, or the page end
+    int noteLeftX = coords[noteIdx].x;
+    int lineH = coords[noteIdx].dy > 0 ? coords[noteIdx].dy : 12;
+    int minX = INT_MAX, maxX = INT_MIN, maxY = INT_MIN;
+    int prevBottom = -1;
+    for (int t = noteLine; t < nTops; t++) {
+        int top = tops[t];
+        if (prevBottom >= 0 && top > prevBottom + (lineH * 2)) {
+            break;
+        }
+        int idx = LineLeftGlyph(text, coords, top, noteLeftX - kLeftAlignTolPt, INT_MAX);
+        if (idx < 0) {
+            continue;
+        }
+        if (t > noteLine && abs(coords[idx].x - noteLeftX) <= kLeftAlignTolPt) {
+            // another note starts here?
+            WCHAR m2[kMaxMarkerLen];
+            int n2 = 0;
+            while (n2 < kMaxMarkerLen && idx + n2 < text.len && isMarkerChar(text.s[idx + n2]) &&
+                   abs(coords[idx + n2].y - top) <= kLineTolPt) {
+                m2[n2] = text.s[idx + n2];
+                n2++;
+            }
+            if (n2 > 0 && (n2 != nMarker || wstr::Cmp(WStr(m2, n2), WStr(marker, nMarker)) != 0)) {
+                break;
+            }
+        }
+        LineRun run = LineRunExtent(text, coords, idx);
+        minX = std::min(run.leftX, minX);
+        maxX = std::max(run.rightX, maxX);
+        maxY = std::max(top + coords[idx].dy, maxY);
+        prevBottom = top + coords[idx].dy;
+    }
+    if (minX == INT_MAX || maxX - minX < 20) {
+        return RectF{};
+    }
+    RectF box{(float)minX - kEntryPadPt, (float)tops[noteLine] - kEntryPadPt,
+              (float)(maxX - minX) + (2.f * kEntryPadPt), (float)(maxY - tops[noteLine]) + (2.f * kEntryPadPt)};
+    ClipToMediabox(box, mediabox);
+    return box;
 }
 
 // Fit a bibliography, glossary, or abbreviation entry; otherwise use LandscapeBox.

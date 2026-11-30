@@ -76,6 +76,7 @@ struct RefHoverState {
         float destZoom = 0.f;
         // an EPUB footnote link: the region is the note's text
         bool noteRef = false;
+        bool brokenPdfFootnote = false;
         // Source link location, used to recover a more specific destY when
         // the PDF link is page-level (destY < 0). We extract the source
         // link's text from srcPage at srcRect and search for that text on
@@ -231,8 +232,11 @@ void NormalizeGlyphLines(const Rect* coords, Rect* out, int glyphCount);
 
 int StripWatermarkGlyphs(WStr text, const Rect* coords, WCHAR* outText, Rect* outCoords);
 
+int StripMarginLineNumberGlyphs(WStr text, const Rect* coords, RectF mediabox, WCHAR* outText, Rect* outCoords);
+
 RectF LandscapeBox(RectF mediabox, float destX, float destY, WStr text, const Rect* coords);
 RectF NoteBox(RectF mediabox, float destY, WStr text, const Rect* coords);
+RectF FindFootnoteBox(WStr text, const Rect* coords, RectF mediabox, RectF srcRect);
 
 RectF DetectEquationBox(WStr text, const Rect* coords, RectF mediabox, float destX, float destY);
 

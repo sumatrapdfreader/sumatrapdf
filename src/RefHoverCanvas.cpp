@@ -54,6 +54,7 @@ bool RefHoverScheduleLink(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, i
     RefHoverSchedule(s, hwndCanvas, delayMs, screenPt, destPage, destPt.x, destPt.y, destZoom, srcPage, srcRect,
                      pageScreenRect);
     s->pending.noteRef = dest->isNoteRef;
+    s->pending.brokenPdfFootnote = dest->isBrokenPdfFootnote;
     return true;
 }
 
