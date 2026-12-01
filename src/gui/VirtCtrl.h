@@ -35,6 +35,7 @@ enum VirtFlags : u32 {
     // decorative: never a hit-test target (children still are)
     vwfNoHitTest = 1 << 8,
     vwfSkipTabStop = 1 << 9,
+    vwfPrimaryClickOnly = 1 << 10,
 };
 
 enum VirtHitFlags : u32 {

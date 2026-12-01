@@ -1125,6 +1125,9 @@ static bool HwndTakesFocus(HWND hwnd) {
 
 // press a virtual control (mouse down, or a DBLCLK that is really a second click)
 static bool BeginVirtPress(VirtRoot* root, VirtCtrl* target, Point ptWindow, Point ptLocal, int button, WPARAM wp = 0) {
+    if (button != 0 && target->HasFlag(vwfPrimaryClickOnly)) {
+        return false;
+    }
     root->ClearPressed();
     HWND hwnd = root->hwnd;
     if (target->HasFlag(vwfFocusable)) {
@@ -1289,6 +1292,10 @@ bool VirtRoot::OnMessage(UINT msg, WPARAM wp, LPARAM lp, LRESULT& res) {
         case WM_LBUTTONUP:
         case WM_RBUTTONUP:
         case WM_MBUTTONUP: {
+            VirtCtrl* activePress = captured ? captured : pressed;
+            if (msg != WM_LBUTTONUP && activePress && activePress->HasFlag(vwfPrimaryClickOnly)) {
+                return false;
+            }
             bool wasCaptured = captured != nullptr;
             VirtCtrl* target = captured;
             if (target) {
