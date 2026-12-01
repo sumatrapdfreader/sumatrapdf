@@ -1010,6 +1010,7 @@ static void position_absolute_inlines(fz_context *ctx, layout_data *ld, fz_html_
 static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_html_box *top)
 {
 	fz_html_flow *node, *line, *candidate, *desperate;
+	fz_html_flow *prev = NULL;
 	fz_html_flow *start_flow = NULL;
 	float line_w, candidate_w, desperate_w, indent, bounds_w;
 	int justify_align;
@@ -1198,7 +1199,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			/* Remember overflow-wrap word fragments, unless at the beginning of a line. */
 			if (node->overflow_wrap && node != line)
 			{
-				desperate = node;
+				desperate = prev;
 				desperate_w = line_w;
 			}
 			line_w += node->w;
@@ -1244,7 +1245,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 			}
 			else
 			{
-				break_at = desperate;
+				desperate->breaks_line = 1;
+				break_at = desperate->next;
 				break_w = desperate_w;
 			}
 
@@ -1257,6 +1259,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 
 			line = break_at;
 			node = break_at;
+			prev = NULL;
 			candidate = NULL;
 			candidate_w = 0;
 			desperate = NULL;
@@ -1277,6 +1280,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
 		}
 		else
 		{
+			prev = node;
 			node = node->next;
 		}
 	}
@@ -3540,6 +3544,27 @@ find_inline_background_color(fz_context *ctx, fz_html_box *box)
 	return (fz_css_color){ 0, 0, 0, 0 };
 }
 
+static void flush_flow_text(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_text **text,
+	int filling, fz_css_color fill_color, int stroking, fz_css_color stroke_color,
+	fz_stroke_state *ss, float line_width)
+{
+	if (!*text)
+		return;
+	if (filling)
+	{
+		unpacked_color color = unpack_color(fill_color);
+		fz_fill_text(ctx, dev, *text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+	}
+	if (stroking)
+	{
+		unpacked_color color = unpack_color(stroke_color);
+		ss->linewidth = line_width;
+		fz_stroke_text(ctx, dev, *text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+	}
+	fz_drop_text(ctx, *text);
+	*text = NULL;
+}
+
 static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
 {
 	fz_html_flow *node;
@@ -3600,20 +3625,15 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
 					continue;
 			}
 
-			if (node->type == FLOW_WORD || node->type == FLOW_SPACE || node->type == FLOW_SHYPHEN)
+			if (style->visibility == V_VISIBLE &&
+				(node->type == FLOW_WORD || (node->type == FLOW_SPACE && !node->breaks_line) ||
+					(node->type == FLOW_SHYPHEN && node->breaks_line)))
 			{
 				string_walker walker;
 				fz_css_color bg;
 				const char *s;
 				float x, y;
 				float em;
-
-				if (node->type == FLOW_SPACE && node->breaks_line)
-					continue;
-				if (node->type == FLOW_SHYPHEN && !node->breaks_line)
-					continue;
-				if (style->visibility != V_VISIBLE)
-					continue;
 
 				em = node->box->s.layout.em;
 
@@ -3645,22 +3665,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
 					/* Or we're stroking, and the color or linewidth has changed... */
 					(prev_stroking && (!color_eq(style->text_stroke_color, prev_stroke_color) || line_width != prev_line_width)))
 				{
-					if (text)
-					{
-						if (prev_filling)
-						{
-							unpacked_color color = unpack_color(prev_fill_color);
-							fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-						}
-						if (prev_stroking)
-						{
-							unpacked_color color = unpack_color(prev_stroke_color);
-							ss->linewidth = prev_line_width;
-							fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-						}
-						fz_drop_text(ctx, text);
-						text = NULL;
-					}
+					flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
+						prev_stroke_color, ss, prev_line_width);
 					prev_filling = filling;
 					prev_stroking = stroking;
 				}
@@ -3787,22 +3793,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
 			}
 			else if (node->type == FLOW_IMAGE)
 			{
-				if (text)
-				{
-					if (filling)
-					{
-						unpacked_color color = unpack_color(prev_fill_color);
-						fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-					}
-					if (stroking)
-					{
-						unpacked_color color = unpack_color(prev_stroke_color);
-						ss->linewidth = line_width;
-						fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-					}
-					fz_drop_text(ctx, text);
-					text = NULL;
-				}
+				flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
+					prev_stroke_color, ss, prev_line_width);
 				if (style->visibility == V_VISIBLE)
 				{
 					float alpha = style->color.a / 255.0f;
@@ -3811,24 +3803,18 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
 					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
 				}
 			}
+			if (text && (prev_filling || prev_stroking) && node->breaks_line && (dev->hints & FZ_WANT_REFLOW_BREAKS))
+			{
+				const char *sep = node->type == FLOW_BREAK ? "\n" : node->type == FLOW_SPACE ? " " : "";
+				flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
+					prev_stroke_color, ss, prev_line_width);
+				fz_begin_metatext(ctx, dev, FZ_METATEXT_REFLOW_BREAK, sep);
+				fz_end_metatext(ctx, dev);
+			}
 		}
 
-		if (text)
-		{
-			if (filling)
-			{
-				unpacked_color color = unpack_color(prev_fill_color);
-				fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-			}
-			if (stroking)
-			{
-				unpacked_color color = unpack_color(prev_stroke_color);
-				ss->linewidth = prev_line_width;
-				fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
-			}
-			fz_drop_text(ctx, text);
-			text = NULL;
-		}
+		flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
+			prev_stroke_color, ss, prev_line_width);
 
 		if (line)
 		{

@@ -1693,6 +1693,16 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
 	if (!tdev->metatext)
 		return; /* Mismatched pop. Live with it. */
 
+	if (tdev->metatext->type == FZ_METATEXT_REFLOW_BREAK)
+	{
+		const char *sep = tdev->metatext->text;
+		if (sep && tdev->lastline)
+			tdev->lastline->flags |= *sep == '\n' ? FZ_STEXT_LINE_FLAGS_REFLOW_HARD :
+				*sep == ' ' ? FZ_STEXT_LINE_FLAGS_REFLOW_SPACE : FZ_STEXT_LINE_FLAGS_REFLOW_JOIN;
+		pop_metatext(ctx, tdev);
+		return;
+	}
+
 	if (tdev->metatext->type != FZ_METATEXT_ACTUALTEXT || (tdev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
 	{
 		/* We only deal with ActualText here. Just pop anything else off,
@@ -3097,6 +3107,8 @@ fz_new_stext_device_for_page(fz_context *ctx, fz_stext_page *page, const fz_stex
 	dev->last_was_fake_bold = 1;
 	if (opts)
 		dev->opts = *opts;
+
+	dev->super.hints |= FZ_WANT_REFLOW_BREAKS;
 
 	/* If we are ignoring images, then it'd be nice to skip the decode costs. BUT we still need them to tell
 	 * us the bounds for ActualText, so we can only actually skip them if we are ignoring actualtext too. */

@@ -364,7 +364,7 @@ static int ReadAloudFindChunkEnd(Str text, int start, int maxLen) {
     if (bestSpace > start) {
         return bestSpace;
     }
-    return limit;
+    return Utf8CodepointStartByte(text, limit);
 }
 
 static void ReadAloudQueueNext(WindowTab* tab) {

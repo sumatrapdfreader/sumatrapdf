@@ -283,7 +283,8 @@ typedef enum
 	FZ_METATEXT_ACTUALTEXT,
 	FZ_METATEXT_ALT,
 	FZ_METATEXT_ABBREVIATION,
-	FZ_METATEXT_TITLE
+	FZ_METATEXT_TITLE,
+	FZ_METATEXT_REFLOW_BREAK /* "", " ", or "\n" after the preceding line */
 } fz_metatext;
 
 struct fz_device
@@ -449,7 +450,8 @@ enum
 	FZ_DONT_INTERPOLATE_IMAGES = 1,
 	FZ_NO_CACHE = 2,
 	FZ_DONT_DECODE_IMAGES = 4,
-	FZ_NO_TILING = 8
+	FZ_NO_TILING = 8,
+	FZ_WANT_REFLOW_BREAKS = 16
 };
 
 /**

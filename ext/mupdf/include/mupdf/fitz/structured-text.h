@@ -459,7 +459,10 @@ struct fz_stext_block
 
 typedef enum
 {
-	FZ_STEXT_LINE_FLAGS_JOINED = 1
+	FZ_STEXT_LINE_FLAGS_JOINED = 1,
+	FZ_STEXT_LINE_FLAGS_REFLOW_JOIN = 2,
+	FZ_STEXT_LINE_FLAGS_REFLOW_SPACE = 4,
+	FZ_STEXT_LINE_FLAGS_REFLOW_HARD = 8
 } fz_stext_line_flags;
 
 /**

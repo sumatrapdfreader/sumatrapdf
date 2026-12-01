@@ -1518,8 +1518,13 @@ static void AppendStextTextBlock(const fz_stext_block* block, str::Builder& cont
         // space.
         fz_stext_line* nextLine = line->next;
         bool dehyphen = nextLine && (line->flags & FZ_STEXT_LINE_FLAGS_JOINED) != 0;
-        bool soft = nextLine && IsSoftLineBreak(line, nextLine, block);
-        if (dehyphen || soft) {
+        int reflow = line->flags & (FZ_STEXT_LINE_FLAGS_REFLOW_JOIN | FZ_STEXT_LINE_FLAGS_REFLOW_SPACE |
+                                    FZ_STEXT_LINE_FLAGS_REFLOW_HARD);
+        if (reflow) {
+            if (reflow != FZ_STEXT_LINE_FLAGS_REFLOW_JOIN) {
+                AddLineSepUtf8(content, boxes, reflow == FZ_STEXT_LINE_FLAGS_REFLOW_SPACE ? softLineSep : hardLineSep);
+            }
+        } else if (dehyphen || (nextLine && IsSoftLineBreak(line, nextLine, block))) {
             bool hadHyphen = false;
             {
                 Str cur = ToStr(content);

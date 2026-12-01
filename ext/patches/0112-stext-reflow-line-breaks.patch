@@ -1,0 +1,261 @@
+stext: distinguish reflowed line separators
+
+Carry the layout break through extraction so a wrap without source space
+can join across lines or pages, and real spaces and explicit breaks stay.
+(SumatraPDF #6635)
+
+diff --git a/include/mupdf/fitz/device.h b/include/mupdf/fitz/device.h
+index 2f117be..ebb8ac2 100644
+--- a/include/mupdf/fitz/device.h
++++ b/include/mupdf/fitz/device.h
+@@ -283,7 +283,8 @@ typedef enum
+ 	FZ_METATEXT_ACTUALTEXT,
+ 	FZ_METATEXT_ALT,
+ 	FZ_METATEXT_ABBREVIATION,
+-	FZ_METATEXT_TITLE
++	FZ_METATEXT_TITLE,
++	FZ_METATEXT_REFLOW_BREAK /* "", " ", or "\n" after the preceding line */
+ } fz_metatext;
+ 
+ struct fz_device
+@@ -449,7 +450,8 @@ enum
+ 	FZ_DONT_INTERPOLATE_IMAGES = 1,
+ 	FZ_NO_CACHE = 2,
+ 	FZ_DONT_DECODE_IMAGES = 4,
+-	FZ_NO_TILING = 8
++	FZ_NO_TILING = 8,
++	FZ_WANT_REFLOW_BREAKS = 16
+ };
+ 
+ /**
+diff --git a/include/mupdf/fitz/structured-text.h b/include/mupdf/fitz/structured-text.h
+index 771ec3f..2799b9c 100644
+--- a/include/mupdf/fitz/structured-text.h
++++ b/include/mupdf/fitz/structured-text.h
+@@ -459,7 +459,10 @@ struct fz_stext_block
+ 
+ typedef enum
+ {
+-	FZ_STEXT_LINE_FLAGS_JOINED = 1
++	FZ_STEXT_LINE_FLAGS_JOINED = 1,
++	FZ_STEXT_LINE_FLAGS_REFLOW_JOIN = 2,
++	FZ_STEXT_LINE_FLAGS_REFLOW_SPACE = 4,
++	FZ_STEXT_LINE_FLAGS_REFLOW_HARD = 8
+ } fz_stext_line_flags;
+ 
+ /**
+diff --git a/source/fitz/stext-device.c b/source/fitz/stext-device.c
+index 124676b..5998ecb 100644
+--- a/source/fitz/stext-device.c
++++ b/source/fitz/stext-device.c
+@@ -1592,6 +1592,16 @@ fz_stext_end_metatext(fz_context *ctx, fz_device *dev)
+ 	if (!tdev->metatext)
+ 		return; /* Mismatched pop. Live with it. */
+ 
++	if (tdev->metatext->type == FZ_METATEXT_REFLOW_BREAK)
++	{
++		const char *sep = tdev->metatext->text;
++		if (sep && tdev->lastline)
++			tdev->lastline->flags |= *sep == '\n' ? FZ_STEXT_LINE_FLAGS_REFLOW_HARD :
++				*sep == ' ' ? FZ_STEXT_LINE_FLAGS_REFLOW_SPACE : FZ_STEXT_LINE_FLAGS_REFLOW_JOIN;
++		pop_metatext(ctx, tdev);
++		return;
++	}
++
+ 	if (tdev->metatext->type != FZ_METATEXT_ACTUALTEXT || (tdev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
+ 	{
+ 		/* We only deal with ActualText here. Just pop anything else off,
+@@ -2995,6 +3005,8 @@ fz_new_stext_device_for_page(fz_context *ctx, fz_stext_page *page, const fz_stex
+ 	if (opts)
+ 		dev->opts = *opts;
+ 
++	dev->super.hints |= FZ_WANT_REFLOW_BREAKS;
++
+ 	/* If we are ignoring images, then it'd be nice to skip the decode costs. BUT we still need them to tell
+ 	 * us the bounds for ActualText, so we can only actually skip them if we are ignoring actualtext too. */
+ 	if ((dev->flags & FZ_STEXT_PRESERVE_IMAGES) == 0 && (dev->opts.flags & FZ_STEXT_IGNORE_ACTUALTEXT) != 0)
+diff --git a/source/html/html-layout.c b/source/html/html-layout.c
+index 409e9b4..fa1370e 100644
+--- a/source/html/html-layout.c
++++ b/source/html/html-layout.c
+@@ -842,6 +842,7 @@ static void break_word_for_overflow_wrap(fz_context *ctx, fz_html_flow *node, la
+ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_html_box *top)
+ {
+ 	fz_html_flow *node, *line, *candidate, *desperate;
++	fz_html_flow *prev = NULL;
+ 	fz_html_flow *start_flow = NULL;
+ 	float line_w, candidate_w, desperate_w, indent, bounds_w;
+ 	int justify_align;
+@@ -1015,7 +1016,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+ 			/* Remember overflow-wrap word fragments, unless at the beginning of a line. */
+ 			if (node->overflow_wrap && node != line)
+ 			{
+-				desperate = node;
++				desperate = prev;
+ 				desperate_w = line_w;
+ 			}
+ 			line_w += node->w;
+@@ -1061,7 +1062,8 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+ 			}
+ 			else
+ 			{
+-				break_at = desperate;
++				desperate->breaks_line = 1;
++				break_at = desperate->next;
+ 				break_w = desperate_w;
+ 			}
+ 
+@@ -1074,6 +1076,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+ 
+ 			line = break_at;
+ 			node = break_at;
++			prev = NULL;
+ 			candidate = NULL;
+ 			candidate_w = 0;
+ 			desperate = NULL;
+@@ -1094,6 +1097,7 @@ static void layout_flow(fz_context *ctx, layout_data *ld, fz_html_box *box, fz_h
+ 		}
+ 		else
+ 		{
++			prev = node;
+ 			node = node->next;
+ 		}
+ 	}
+@@ -3320,6 +3324,27 @@ find_inline_background_color(fz_context *ctx, fz_html_box *box)
+ 	return (fz_css_color){ 0, 0, 0, 0 };
+ }
+ 
++static void flush_flow_text(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_text **text,
++	int filling, fz_css_color fill_color, int stroking, fz_css_color stroke_color,
++	fz_stroke_state *ss, float line_width)
++{
++	if (!*text)
++		return;
++	if (filling)
++	{
++		unpacked_color color = unpack_color(fill_color);
++		fz_fill_text(ctx, dev, *text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
++	}
++	if (stroking)
++	{
++		unpacked_color color = unpack_color(stroke_color);
++		ss->linewidth = line_width;
++		fz_stroke_text(ctx, dev, *text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
++	}
++	fz_drop_text(ctx, *text);
++	*text = NULL;
++}
++
+ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+ {
+ 	fz_html_flow *node;
+@@ -3380,7 +3405,9 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 					continue;
+ 			}
+ 
+-			if (node->type == FLOW_WORD || node->type == FLOW_SPACE || node->type == FLOW_SHYPHEN)
++			if (style->visibility == V_VISIBLE &&
++				(node->type == FLOW_WORD || (node->type == FLOW_SPACE && !node->breaks_line) ||
++					(node->type == FLOW_SHYPHEN && node->breaks_line)))
+ 			{
+ 				string_walker walker;
+ 				fz_css_color bg;
+@@ -3388,13 +3415,6 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 				float x, y;
+ 				float em;
+ 
+-				if (node->type == FLOW_SPACE && node->breaks_line)
+-					continue;
+-				if (node->type == FLOW_SHYPHEN && !node->breaks_line)
+-					continue;
+-				if (style->visibility != V_VISIBLE)
+-					continue;
+-
+ 				em = node->box->s.layout.em;
+ 
+ 				bg = find_inline_background_color(ctx, node->box);
+@@ -3425,22 +3445,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 					/* Or we're stroking, and the color or linewidth has changed... */
+ 					(prev_stroking && (!color_eq(style->text_stroke_color, prev_stroke_color) || line_width != prev_line_width)))
+ 				{
+-					if (text)
+-					{
+-						if (prev_filling)
+-						{
+-							unpacked_color color = unpack_color(prev_fill_color);
+-							fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-						}
+-						if (prev_stroking)
+-						{
+-							unpacked_color color = unpack_color(prev_stroke_color);
+-							ss->linewidth = prev_line_width;
+-							fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-						}
+-						fz_drop_text(ctx, text);
+-						text = NULL;
+-					}
++					flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
++						prev_stroke_color, ss, prev_line_width);
+ 					prev_filling = filling;
+ 					prev_stroking = stroking;
+ 				}
+@@ -3561,22 +3567,8 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 			}
+ 			else if (node->type == FLOW_IMAGE)
+ 			{
+-				if (text)
+-				{
+-					if (filling)
+-					{
+-						unpacked_color color = unpack_color(prev_fill_color);
+-						fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-					}
+-					if (stroking)
+-					{
+-						unpacked_color color = unpack_color(prev_stroke_color);
+-						ss->linewidth = line_width;
+-						fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-					}
+-					fz_drop_text(ctx, text);
+-					text = NULL;
+-				}
++				flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
++					prev_stroke_color, ss, prev_line_width);
+ 				if (style->visibility == V_VISIBLE)
+ 				{
+ 					float alpha = style->color.a / 255.0f;
+@@ -3585,24 +3577,18 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
+ 				}
+ 			}
++			if (text && (prev_filling || prev_stroking) && node->breaks_line && (dev->hints & FZ_WANT_REFLOW_BREAKS))
++			{
++				const char *sep = node->type == FLOW_BREAK ? "\n" : node->type == FLOW_SPACE ? " " : "";
++				flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
++					prev_stroke_color, ss, prev_line_width);
++				fz_begin_metatext(ctx, dev, FZ_METATEXT_REFLOW_BREAK, sep);
++				fz_end_metatext(ctx, dev);
++			}
+ 		}
+ 
+-		if (text)
+-		{
+-			if (filling)
+-			{
+-				unpacked_color color = unpack_color(prev_fill_color);
+-				fz_fill_text(ctx, dev, text, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-			}
+-			if (stroking)
+-			{
+-				unpacked_color color = unpack_color(prev_stroke_color);
+-				ss->linewidth = prev_line_width;
+-				fz_stroke_text(ctx, dev, text, ss, ctm, fz_device_rgb(ctx), color.rgb, color.a, fz_default_color_params);
+-			}
+-			fz_drop_text(ctx, text);
+-			text = NULL;
+-		}
++		flush_flow_text(ctx, dev, ctm, &text, prev_filling, prev_fill_color, prev_stroking,
++			prev_stroke_color, ss, prev_line_width);
+ 
+ 		if (line)
+ 		{
