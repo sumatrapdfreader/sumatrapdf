@@ -13087,11 +13087,11 @@ static void RepaintButton(HWND hwnd, int btnIdx, MainWindow* win) {
     HwndInvalidate(hwnd);
 }
 
-static void ClearAllHighlights(MainWindow* win) {
+static void ClearCaptionHover(MainWindow* win) {
+    // Keep the press until button-up or capture loss. The frame still owns capture when the overlay gets mouse-leave.
     for (int i = CB_BTN_FIRST; i < CB_BTN_COUNT; i++) {
-        if (win->captionBtn[i].highlighted || win->captionBtn[i].pressed) {
+        if (win->captionBtn[i].highlighted) {
             win->captionBtn[i].highlighted = false;
-            win->captionBtn[i].pressed = false;
             RepaintButton(win->hwndFrame, i, win);
         }
     }
@@ -13472,10 +13472,8 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
     bool isSysButton = (button == CB_MINIMIZE || button == CB_MAXIMIZE || button == CB_RESTORE || button == CB_CLOSE);
 
     int stateId;
-    if (bi->pressed) {
-        stateId = CBS_PUSHED;
-    } else if (bi->highlighted) {
-        stateId = CBS_HOT;
+    if (bi->highlighted) {
+        stateId = bi->pressed ? CBS_PUSHED : CBS_HOT;
     } else if (bi->inactive) {
         stateId = kCbsInactive;
     } else {
@@ -13934,7 +13932,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         } break;
 
         case WM_NCMOUSELEAVE:
-            ClearAllHighlights(win);
+            ClearCaptionHover(win);
             break;
 
         case WM_MOUSEMOVE: {
@@ -13968,7 +13966,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         } break;
 
         case WM_MOUSELEAVE:
-            ClearAllHighlights(win);
+            ClearCaptionHover(win);
             break;
 
         case WM_LBUTTONDOWN: {
@@ -13976,6 +13974,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             int btnIdx = CaptionButtonAt(win, ptd);
             if (btnIdx >= 0) {
                 win->captionBtn[btnIdx].pressed = true;
+                win->captionBtn[btnIdx].highlighted = true;
                 win->captionPressPt = ptd;
                 RepaintButton(hwnd, btnIdx, win);
                 SetCapture(hwnd);
@@ -14138,7 +14137,7 @@ static LRESULT CALLBACK CaptionOverlayProc(HWND hwnd, UINT msg, WPARAM wp, LPARA
         return 0;
     }
     if (msg == WM_MOUSELEAVE) {
-        ClearAllHighlights(win);
+        ClearCaptionHover(win);
         return 0;
     }
     if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {

@@ -655,22 +655,25 @@ export function getWindowThreadId(hwnd: number): number {
   return user32.symbols.GetWindowThreadProcessId(hwnd, null);
 }
 
-// Which window has keyboard focus in the thread that owns hwnd. GetFocus() only
-// answers for the calling thread, so a test in another process must go through
-// GUITHREADINFO { DWORD cbSize, flags; HWND active, focus, capture, menuOwner,
-// moveSize, caret; RECT rcCaret; } = 72 bytes on x64, focus at offset 16.
-export function getFocusedHwnd(hwndInSameThread: number): number {
-  if (IS_MAC) {
-    return hwndInSameThread;
-  }
-  const tid = user32.symbols.GetWindowThreadProcessId(hwndInSameThread, null);
+// GetFocus() and GetCapture() only report state for the calling thread.
+// GUITHREADINFO has focus at offset 16 and capture at offset 24 on x64.
+function guiThreadInfo(hwnd: number): DataView | null {
+  const tid = getWindowThreadId(hwnd);
   const buf = new ArrayBuffer(72);
   const dv = new DataView(buf);
   dv.setUint32(0, 72, true);
   if (!user32.symbols.GetGUIThreadInfo(tid, ptr(buf))) {
-    return 0;
+    return null;
   }
-  return Number(dv.getBigUint64(16, true));
+  return dv;
+}
+
+export function getFocusedHwnd(hwnd: number): number {
+  return IS_MAC ? hwnd : Number(guiThreadInfo(hwnd)?.getBigUint64(16, true) ?? 0n);
+}
+
+export function getCapturedHwnd(hwnd: number): number {
+  return IS_WIN ? Number(guiThreadInfo(hwnd)?.getBigUint64(24, true) ?? 0n) : 0;
 }
 
 // visit returns false to stop enumeration early
