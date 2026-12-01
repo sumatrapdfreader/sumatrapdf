@@ -701,6 +701,8 @@ function mupdf_files()
     "src/shared/mupdf/pkcs7-windows.h",
     "src/shared/mupdf/load-jxl.cpp",
     "src/shared/mupdf/load-jxl.h",
+    "src/shared/mupdf/pades-revisions.cpp",
+    "src/shared/mupdf/pades-revisions.h",
     "src/shared/mupdf/ofd.c",
     "src/shared/mupdf/ofd-crypto.c",
     "src/shared/mupdf/ofd-crypto.h",

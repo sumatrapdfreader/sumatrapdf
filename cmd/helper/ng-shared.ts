@@ -472,6 +472,8 @@ export const sharedFiles = [
   "src/shared/mupdf/mupdf_load_system_font.c",
   "src/shared/mupdf/noto_sumatra.c",
   "src/shared/mupdf/noto_sumatra.h",
+  "src/shared/mupdf/pades-revisions.cpp",
+  "src/shared/mupdf/pades-revisions.h",
   "src/shared/mupdf/ofd.c",
   "src/shared/mupdf/ofd.h",
   "src/shared/mupdf/ofd-seal.c",

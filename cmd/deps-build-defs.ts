@@ -544,6 +544,7 @@ export const mupdf: LibDef = {
         "noto_sumatra.c",
         "pkcs7-windows.c",
         "load-jxl.cpp",
+        "pades-revisions.cpp",
         "ofd.c",
         "ofd-seal.c",
         "ofd-crypto.c",

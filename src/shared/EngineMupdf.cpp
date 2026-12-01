@@ -25,6 +25,7 @@
 
 extern "C" {
 #include <mupdf/pdf.h>
+#include "mupdf/pades-revisions.h"
 #include "mupdf/ofd-seal.h"
 #include "mupdf/ofd.h"
 #if OS_WIN
@@ -9549,12 +9550,15 @@ static int LaterSignatures(fz_context* ctx, pdf_document* doc, const Vec<pdf_obj
 }
 
 static void AppendSigValidation(str::Builder& out, pdf_signature_error certErr, pdf_signature_error digestErr,
-                                int edits, int laterSigs) {
+                                bool edits, int laterSigs, bool validationOnly) {
     if (certErr != PDF_SIGNATURE_ERROR_OKAY) {
         out.Append(fmt("  Certificate: %s\n", Str(pdf_signature_error_description(certErr))));
     }
     if (digestErr != PDF_SIGNATURE_ERROR_OKAY) {
         out.Append(fmt("  Digest: %s\n", Str(pdf_signature_error_description(digestErr))));
+    } else if (validationOnly) {
+        out.Append(
+            StrL("  Only permitted signature validation data or document timestamps were added after signing.\n"));
     } else if (edits && laterSigs > 0) {
         out.Append(fmt("  %d later signature(s) were added; the bytes this signature covers are intact.\n", laterSigs));
     } else if (edits) {
@@ -9576,6 +9580,12 @@ static const char* SigSubFilter(fz_context* ctx, pdf_obj* vDict) {
 static bool SubFilterIsDocTimeStamp(const char* sf) {
     return sf && str::Eq(Str(sf), StrL("ETSI.RFC3161"));
 }
+
+#if OS_WIN || OS_DARWIN || defined(SUMATRA_HAVE_OPENSSL)
+static bool OnlyValidationUpdates(fz_context* ctx, pdf_document* doc, pdf_obj* field) {
+    return pdf_has_only_validation_updates(ctx, doc, SigCoveredEnd(ctx, doc, field));
+}
+#endif
 
 #if OS_WIN
 static const EutlLookup* gEutlLookup = nullptr;
@@ -9866,7 +9876,7 @@ static pkcs7_windows_rev_data* LoadDssRevocation(fz_context* ctx, pdf_document* 
 }
 
 static void AppendVerdict(str::Builder& s, PdfSigSummary* sum, PdfSigEntry* entry, bool isDocTs, SigLevel level,
-                          const pkcs7_windows_chain_info& chain, pdf_signature_error digErr, int edits, int laterSigs,
+                          const pkcs7_windows_chain_info& chain, pdf_signature_error digErr, bool unexpectedEdit,
                           i64 provenTime) {
     bool trusted = chain.os_trusted || chain.eu_chain_ok;
     Str status;
@@ -9889,7 +9899,7 @@ static void AppendVerdict(str::Builder& s, PdfSigSummary* sum, PdfSigEntry* entr
     } else if (!trusted) {
         status = StrL("Validity unknown: the signer's identity couldn't be verified.");
         unknown = true;
-    } else if (edits && laterSigs == 0) {
+    } else if (unexpectedEdit) {
         status = StrL("Validity unknown: the document was changed after this signature.");
         unknown = true;
     } else if (level == SigLevel::QualifiedESig) {
@@ -10068,7 +10078,7 @@ static void AppendSignatureFieldInfo(fz_context* ctx, str::Builder& s, pdf_pkcs7
     }
 
     pdf_signature_error digErr = PDF_SIGNATURE_ERROR_UNKNOWN;
-    int edits = 0;
+    bool edits = false;
     fz_try(ctx) {
         digErr = pdf_check_digest(ctx, verifier, pdfdoc, sigObj);
         edits = pdf_signature_incremental_change_since_signing(ctx, pdfdoc, sigObj);
@@ -10076,9 +10086,15 @@ static void AppendSignatureFieldInfo(fz_context* ctx, str::Builder& s, pdf_pkcs7
     fz_catch(ctx) {
         fz_report_error(ctx);
     }
+    bool validationOnly = edits && digErr == PDF_SIGNATURE_ERROR_OKAY && OnlyValidationUpdates(ctx, pdfdoc, sigObj);
+    // A timestamp's presence cannot account for changes to ordinary PDF data.
+    if (docHasDocTs && !validationOnly) {
+        laterSigs = 0;
+    }
     SigLevel level = QualifiedLevel(info, chain);
     PdfSigEntry* entry = res ? new PdfSigEntry() : nullptr;
-    AppendVerdict(s, res ? &res->sum : nullptr, entry, isDocTs, level, chain, digErr, edits, laterSigs, provenTime);
+    bool unexpectedEdit = edits && !validationOnly && laterSigs == 0;
+    AppendVerdict(s, res ? &res->sum : nullptr, entry, isDocTs, level, chain, digErr, unexpectedEdit, provenTime);
 
     s.Append(isDocTs ? StrL("  Timestamp certificate:\n") : StrL("  User certificate:\n"));
     AppendTrustSource(s, chain);
@@ -10136,7 +10152,7 @@ static void AppendSignatureFieldInfo(fz_context* ctx, str::Builder& s, pdf_pkcs7
 
     pdf_signature_error certErr = CertErrFromChain(chain);
     if (!isDocTs) {
-        AppendSigValidation(s, certErr, digErr, edits, laterSigs);
+        AppendSigValidation(s, certErr, digErr, edits, laterSigs, validationOnly);
     }
 
     AppendRevocationLine(s, chain);
@@ -10601,8 +10617,9 @@ static void AppendOpenSslSigText(fz_context* ctx, str::Builder& out, pdf_pkcs7_v
 
     pdf_signature_error certErr = pdf_check_certificate(ctx, verifier, pdfdoc, field);
     pdf_signature_error digestErr = pdf_check_digest(ctx, verifier, pdfdoc, field);
-    int edits = pdf_signature_incremental_change_since_signing(ctx, pdfdoc, field);
-    AppendSigValidation(out, certErr, digestErr, edits, laterSigs);
+    bool edits = pdf_signature_incremental_change_since_signing(ctx, pdfdoc, field);
+    bool validationOnly = edits && digestErr == PDF_SIGNATURE_ERROR_OKAY && OnlyValidationUpdates(ctx, pdfdoc, field);
+    AppendSigValidation(out, certErr, digestErr, edits, laterSigs, validationOnly);
 
     pdf_obj* value = pdf_dict_get(ctx, field, PDF_NAME(V));
     if (!value) {

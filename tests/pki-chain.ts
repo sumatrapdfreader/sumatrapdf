@@ -322,7 +322,7 @@ function readDer(buf: Buffer, pos: number): { body: Buffer; raw: Buffer } {
 }
 
 // RFC 3161 token over a signature value, as a TSA issues it
-function makeTimestampToken(tsa: Cert, chain: Cert[], imprintOf: Buffer, genTime: Date): Buffer {
+export function makeTimestampToken(tsa: Cert, chain: Cert[], imprintOf: Buffer, genTime: Date): Buffer {
   const tstInfo = seq(
     int(1),
     oid(OID_TSA_POLICY),

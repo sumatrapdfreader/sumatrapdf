@@ -1575,6 +1575,7 @@ EXPORTS
 	pdf_signature_error_description
 
 	pdf_signature_incremental_change_since_signing
+	pdf_has_only_validation_updates
 
 	pdf_drop_verifier
 

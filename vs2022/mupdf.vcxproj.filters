@@ -435,6 +435,9 @@
     <ClInclude Include="..\src\shared\mupdf\ofd.h">
       <Filter>src\shared\mupdf</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\mupdf\pades-revisions.h">
+      <Filter>src\shared\mupdf</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\mupdf\pkcs7-windows.h">
       <Filter>src\shared\mupdf</Filter>
     </ClInclude>
@@ -1236,6 +1239,9 @@
       <Filter>src\shared\mupdf</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\mupdf\ofd.c">
+      <Filter>src\shared\mupdf</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\mupdf\pades-revisions.cpp">
       <Filter>src\shared\mupdf</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\mupdf\pkcs7-windows.c">

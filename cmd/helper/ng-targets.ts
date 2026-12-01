@@ -952,6 +952,7 @@ export const targets: Target[] = [
       "src/ng/mupdf/*.c",
       // JPEG XL images and PDF /JXLDecode streams through jxldec
       "src/mupdf/load-jxl.cpp",
+      "src/mupdf/pades-revisions.cpp",
       "ext/mupdf/source/cbz/*.c",
       "ext/mupdf/source/fitz/*.c",
       "ext/mupdf/source/html/*.c",
