@@ -14462,7 +14462,7 @@ static void ApplyEmbeddedWindowChrome(MainWindow* win) {
 
 // Command a Shortcut binds to the mouse side button behind this WM_APPCOMMAND,
 // e.g. "Ctrl + XButton1"; 0 if none, so the button keeps going back / forward.
-static int MouseSideButtonCmd(LPARAM lp) {
+static int MouseSideButtonCmd(MainWindow* win, LPARAM lp) {
     if (GET_DEVICE_LPARAM(lp) != FAPPCOMMAND_MOUSE) {
         return 0;
     }
@@ -14481,7 +14481,8 @@ static int MouseSideButtonCmd(LPARAM lp) {
     bool ctrl = keys & MK_CONTROL;
     bool shift = keys & MK_SHIFT;
     bool alt = IsAltPressed();
-    return AcceleratorCmd(vk, ctrl, shift, alt);
+    int cmd = AcceleratorCmd(vk, ctrl, shift, alt);
+    return ResolveMarkupShortcut(cmd, GetMarkupSelection(win));
 }
 
 static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -14670,7 +14671,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             // both keyboard and mouse drivers should produce WM_APPCOMMAND
             // messages for their special keys, so handle these here and return
             // TRUE so as to not make them bubble up further
-            int cmd = MouseSideButtonCmd(lp);
+            int cmd = MouseSideButtonCmd(win, lp);
             if (cmd) {
                 HwndSendCommand(hwnd, cmd);
                 return TRUE;
@@ -15395,11 +15396,6 @@ static HACCEL FindAcceleratorsForHwnd(HWND hwnd, HWND* hwndAccel, bool* forwardS
     if (forwardSysKeys) {
         *forwardSysKeys = false;
     }
-    HACCEL* accTables = GetAcceleratorTables();
-
-    HACCEL accTable = accTables[0];
-    HACCEL editAccTable = accTables[1];
-    HACCEL treeViewAccTable = accTables[2];
     // Only the properties window and its children use the edit table.
     // FindPropertyWindowByHwnd() also matches the owner frame (so we can
     // find the dialog for that document); treating the frame as an edit
@@ -15407,7 +15403,7 @@ static HACCEL FindAcceleratorsForHwnd(HWND hwnd, HWND* hwndAccel, bool* forwardS
     // (issue #5971).
     if (IsHwndInPropertiesWindow(hwnd)) {
         *hwndAccel = hwnd;
-        return editAccTable;
+        return GetAcceleratorTables(MarkupSelection::None)[1];
     }
 
     if (IsHwndInMergePdfWindow(hwnd)) {
@@ -15417,13 +15413,17 @@ static HACCEL FindAcceleratorsForHwnd(HWND hwnd, HWND* hwndAccel, bool* forwardS
     HWND hwndCP = CommandPaletteHwndForAccelerator(hwnd);
     if (hwndCP) {
         *hwndAccel = hwndCP;
-        return editAccTable;
+        return GetAcceleratorTables(MarkupSelection::None)[1];
     }
 
     MainWindow* win = FindMainWindowByHwnd(hwnd);
     if (!win) {
         return nullptr;
     }
+    HACCEL* accTables = GetAcceleratorTables(GetMarkupSelection(win));
+    HACCEL accTable = accTables[0];
+    HACCEL editAccTable = accTables[1];
+    HACCEL treeViewAccTable = accTables[2];
     *hwndAccel = win->hwndFrame;
     // Find bar/window are owned popups, not children of the frame. Their chrome,
     // ComboBox and inner Edit must use the edit table: F on the main table is

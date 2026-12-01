@@ -98,13 +98,17 @@
 
 #include "SumatraLog.h"
 
-// every command goes through one gpui action, with the command id as its
-// argument. The bindings carry a key context so a menu row does not pick up
+// Command bindings carry a key context so a menu row does not pick up
 // another command's stroke through Kbd::ForAction
 static const char* kShellKeyContext = "SumatraWindow";
 
 static uint32_t ActSumatraCmd() {
     static uint32_t id = gp::ActionOf(GStrL("sumatra::Cmd"));
+    return id;
+}
+
+static uint32_t ActMarkupShortcut() {
+    static uint32_t id = gp::ActionOf(GStrL("sumatra::MarkupShortcut"));
     return id;
 }
 
@@ -1408,7 +1412,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sumatra_wasm_key_wanted(int vk, int ch, int 
     if (inTextField && ctrl && !alt && IsTextEditKey(vk)) {
         return 1;
     }
-    return WasmAcceleratorCmd((u16)vk, (u32)ch, ctrl != 0, shift != 0, alt != 0) != 0 ? 1 : 0;
+    return WasmAcceleratorCmd((u16)vk, (u32)ch, ctrl != 0, shift != 0, alt != 0, GetMarkupSelection(win)) != 0;
 }
 
 // the key the page took from the browser, delivered the way gpui delivers keys
@@ -1566,7 +1570,7 @@ static void BindKeys() {
         }
         gp::KeyBinding& b = bindings[nBind++];
         b.stroke = strokes[i].stroke.s;
-        b.action = ActSumatraCmd();
+        b.action = strokes[i].markup == MarkupSelection::None ? ActSumatraCmd() : ActMarkupShortcut();
         b.context = kShellKeyContext;
         b.arg = (intptr_t)strokes[i].cmd;
     }
@@ -2698,20 +2702,24 @@ static void OnCmdOutsideShell(gp::Window* gw, gp::ActionEvent* ev) {
 }
 
 void ShellView::OnCmd(ShellView* self, gp::Ctx* cx, const gp::ActionEvent* ev) {
-    if (gChordKey && !gCmdSuppressed) {
+    int cmd = (int)ev->arg;
+    if (ev->action == ActMarkupShortcut()) {
+        cmd = ResolveMarkupShortcut(cmd, GetMarkupSelection(self->win));
+    }
+    if (gChordKey && !gCmdSuppressed && cmd) {
         gIgnoreRepeatKey = gChordKey;
     }
     gChordKey = 0;
-    if (gCmdSuppressed) {
+    if (gCmdSuppressed || !cmd) {
         gCmdSuppressed = false;
         const_cast<gp::ActionEvent*>(ev)->propagate = true;
         return;
     }
-    if (SendEditToInput(cx->app, cx->win, (int)ev->arg)) {
+    if (SendEditToInput(cx->app, cx->win, cmd)) {
         gp::Notify(cx);
         return;
     }
-    ExecuteCmd(self->win, (int)ev->arg);
+    ExecuteCmd(self->win, cmd);
     gp::Notify(cx);
 }
 
@@ -2833,6 +2841,7 @@ void ShellView::OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEve
             bool isBack = ev->button == gp::MouseButton::NavigateBack;
             const gp::Modifiers& m = ev->modifiers;
             int cmd = AcceleratorCmd(isBack ? VK_XBUTTON1 : VK_XBUTTON2, m.control, m.shift, m.alt, m.platform);
+            cmd = ResolveMarkupShortcut(cmd, GetMarkupSelection(self->win));
             if (!cmd) {
                 cmd = isBack ? CmdNavigateBack : CmdNavigateForward;
             }
@@ -2905,7 +2914,8 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         self->menuKey = 0;
     }
     bool editFocused = IsTextFieldFocused(cx);
-    gCmdSuppressed = editFocused && SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform) == 0;
+    gCmdSuppressed = editFocused && SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform,
+                                                       GetMarkupSelection(win)) == 0;
     // orig's dialogs are windows of their own with no accelerator table, so
     // no shortcut reaches the document while one is up. Properties keeps the
     // edit table only in its own window: Home and End on the frame still
@@ -2995,7 +3005,8 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     if (navRes == NavKeyResult::Typed) {
         // its filter box has the focus now: the character goes there and the
         // key must not also run a command
-        gCmdSuppressed = SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform) == 0;
+        gCmdSuppressed =
+            SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) == 0;
         gp::Notify(cx);
         return;
     }
@@ -3133,7 +3144,7 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     // orig's FrameOnKeydown / FrameOnChar: a black or white presentation screen
     // swallows a key that is not an accelerator and goes back to the slide
     if (win->InBlankPresentation()) {
-        if (SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform) == 0) {
+        if (SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) == 0) {
             if (ev->vk == VK_ESCAPE || (ev->vk == 0 && ev->ch != 0)) {
                 win->ChangePresentationMode(WindowMode::Presentation);
             }
@@ -3144,8 +3155,9 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     }
     // orig translates accelerators before its Esc handling, so a Shift + Esc
     // shortcut (e.g. CmdMinimizeWindow, #6491) runs instead
-    bool escShortcut = (ev->shift || ev->ctrl || ev->alt) &&
-                       SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform) != 0;
+    bool escShortcut =
+        (ev->shift || ev->ctrl || ev->alt) &&
+        SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) != 0;
     if (ev->vk == VK_ESCAPE && !escShortcut) {
         if (IsFormFieldEditActive()) {
             CommitFormFieldEdit(false);
@@ -3330,7 +3342,7 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     // key event of its own, without a virtual key
     if (ev->vk == 0 && ev->ch != 0) {
         // orig's TranslateAccelerator on WM_CHAR: '.', the palette prefixes
-        int cmd = frameKeys && !IsTextFieldFocused(cx) ? AsciiAcceleratorCmd(ev->ch) : 0;
+        int cmd = frameKeys && !IsTextFieldFocused(cx) ? AsciiAcceleratorCmd(ev->ch, GetMarkupSelection(win)) : 0;
         if (cmd != 0) {
             ExecuteCmd(win, cmd);
             mut->propagate = false;
@@ -3907,6 +3919,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
                        ->OnKeyDown(gp::Listen(cx, &ShellView::OnKeyDown))
                        ->OnKeyUp(gp::Listen(cx, &ShellView::OnKeyUp))
                        ->OnAction(ActSumatraCmd(), gp::Listen(cx, &ShellView::OnCmd))
+                       ->OnAction(ActMarkupShortcut(), gp::Listen(cx, &ShellView::OnCmd))
                        ->OnDrop(GStrL("ExternalPaths"), gp::Listen(cx, &ShellView::OnExternalDrop));
     if (border > 0) {
         root->Pad((float)border)->Bg(ToGpui(ThemeControlBackgroundColor()));

@@ -3260,26 +3260,38 @@ static RectF SelectionRectsUnion(const Vec<RectF>& rects) {
     return covered;
 }
 
-Annotation* MakeAnnotationsFromSelection(WindowTab* tab, AnnotCreateArgs* args) {
-    DisplayModel* dm = tab->AsFixed();
-    if (!dm) {
-        return nullptr;
+static MarkupSelection MarkupSelectionForTab(WindowTab* tab) {
+    if (!tab || !tab->win->showSelection || !tab->selectionOnPage) {
+        return MarkupSelection::None;
     }
-    auto* engine = dm->GetEngine();
-    bool supportsAnnots = EngineSupportsAnnotations(engine);
-    MainWindow* win = tab->win;
-    bool ok = supportsAnnots && win->showSelection && tab->selectionOnPage;
-    if (!ok) {
-        return nullptr;
+
+    DisplayModel* dm = tab->AsFixed();
+    if (!dm || !EngineSupportsAnnotations(dm->GetEngine())) {
+        return MarkupSelection::None;
     }
     // underline / squiggly / strike out mark up runs of *text*. Highlight can also
     // fill a Ctrl+drag area (#6467), but not Select All's whole pages.
-    bool isTextSelection = dm->textSelection && dm->textSelection->result.len > 0;
-    bool isHighlightArea = args->annotType == AnnotationType::Highlight && IsDrawnRectSelection(win);
+    if (dm->textSelection && len(dm->textSelection->result) > 0) {
+        return MarkupSelection::Text;
+    }
+    return IsDrawnRectSelection(tab->win) ? MarkupSelection::Rectangle : MarkupSelection::None;
+}
+
+MarkupSelection GetMarkupSelection(MainWindow* win) {
+    return MarkupSelectionForTab(win ? win->CurrentTab() : nullptr);
+}
+
+Annotation* MakeAnnotationsFromSelection(WindowTab* tab, AnnotCreateArgs* args) {
+    MarkupSelection selection = MarkupSelectionForTab(tab);
+    bool isTextSelection = selection == MarkupSelection::Text;
+    bool isHighlightArea = args->annotType == AnnotationType::Highlight && selection == MarkupSelection::Rectangle;
     if (!isTextSelection && !isHighlightArea) {
         return nullptr;
     }
 
+    DisplayModel* dm = tab->AsFixed();
+    auto* engine = dm->GetEngine();
+    MainWindow* win = tab->win;
     Vec<SelectionOnPage>* s = tab->selectionOnPage;
     Vec<int> pageNos;
     for (auto& sel : *s) {
