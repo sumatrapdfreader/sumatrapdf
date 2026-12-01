@@ -730,7 +730,9 @@ static void ExecuteCurrentSelection() {
     }
 
     if (IsSettingRow(data)) {
-        Str itemText = wnd->items[idx];
+        // copies: applying the value can reload the document, which rebuilds
+        // the rows data and wnd->items[idx] live in
+        TempStr itemText = str::DupTemp(wnd->items[idx]);
         if (len(data->settingPath) > 0) {
             // a value picked for a setting: the row text is the value
             logf("CommandPalette: setting '%s' = '%s'\n", data->settingPath, itemText);

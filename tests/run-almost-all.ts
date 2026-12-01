@@ -626,6 +626,7 @@ import { testit as signPlacementTabSwitch } from "./sign-placement-tab-switch.ts
 import { testit as changeThemeClosedWindow } from "./change-theme-closed-window.ts";
 import { testit as annotAttachFileReload } from "./annot-attach-file-reload.ts";
 import { testit as commandPaletteHistoryReload } from "./command-palette-history-reload.ts";
+import { testit as commandPaletteSettingReload } from "./command-palette-setting-reload.ts";
 import { testit as commandPaletteTocReload } from "./command-palette-toc-reload.ts";
 import { testit as editFavoritesReload } from "./edit-favorites-reload.ts";
 import { testit as annotResizeEscape } from "./annot-resize-escape.ts";
@@ -1363,6 +1364,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["change-theme-closed-window", changeThemeClosedWindow],
   ["annot-attach-file-reload", annotAttachFileReload],
   ["command-palette-history-reload", commandPaletteHistoryReload],
+  ["command-palette-setting-reload", commandPaletteSettingReload],
   ["command-palette-toc-reload", commandPaletteTocReload],
   ["edit-favorites-reload", editFavoritesReload],
   ["annot-resize-escape", annotResizeEscape],

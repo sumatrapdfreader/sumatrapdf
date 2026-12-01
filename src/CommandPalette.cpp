@@ -764,16 +764,18 @@ void CommandPaletteWnd::ExecuteCurrentSelection() {
     }
 
     if (IsSettingRow(data)) {
-        // data and itemText live in the rows a settings reload would rebuild
         gApplyingSettingRow = true;
         defer {
             gApplyingSettingRow = false;
         };
-        Str itemText = m->strings[idx];
-        if (len(data->settingPath) > 0) {
+        // copies: applying the value can reload the document, which rebuilds
+        // the rows data and m->strings[idx] live in
+        TempStr itemText = str::DupTemp(m->strings[idx]);
+        TempStr path = str::DupTemp(data->settingPath);
+        if (len(path) > 0) {
             // a value picked for a setting: the row text is the value
-            SetSettingsValueFromStr(data->settingPath, itemText);
-            ReturnToSettings(data->settingPath);
+            SetSettingsValueFromStr(path, itemText);
+            ReturnToSettings(path);
             return;
         }
         if (data->settingType == SettingType::Bool) {
