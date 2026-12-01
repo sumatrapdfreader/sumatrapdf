@@ -232,6 +232,7 @@ import { testit as issue6631 } from "./issue-6631.ts";
 import { testit as issue6632 } from "./issue-6632.ts";
 import { testit as issue6633 } from "./issue-6633.ts";
 import { testit as issue6635 } from "./issue-6635.ts";
+import { testit as issue6636 } from "./issue-6636.ts";
 import { testit as issue6492 } from "./issue-6492.ts";
 import { testit as issue6493 } from "./issue-6493.ts";
 import { testit as issue6494 } from "./issue-6494.ts";
@@ -672,6 +673,8 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6636", issue6636],
+  ["issue-6144", issue6144],
   ["issue-6635", issue6635],
   ["issue-6633", issue6633],
   ["issue-6632", issue6632],
@@ -826,7 +829,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["free-text-edit-toolbar", freeTextEditToolbar],
   ["free-text-edit-zoom", freeTextEditZoom],
   ["pdf-edit-toolbar-interaction", pdfEditToolbarInteraction],
-  ["issue-6144", issue6144],
   ["sidebar-thumbnails-wheel", sidebarThumbnailsWheel],
   ["issue-6305", issue6305],
   ["issue-6312", issue6312],

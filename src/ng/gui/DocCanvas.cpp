@@ -1488,14 +1488,8 @@ static int WheelPageTurnDelta(MainWindow* win, int delta) {
     return std::max(kWheelDelta, lines * perLine);
 }
 
-static bool WheelMayTurnPage(MainWindow* win);
-
 static void WheelTurnPage(MainWindow* win, int dir) {
     if (dir == 0) {
-        return;
-    }
-    if (!WheelMayTurnPage(win)) {
-        win->wheelAccumDelta = 0;
         return;
     }
     if (dir > 0) {
@@ -1504,8 +1498,6 @@ static void WheelTurnPage(MainWindow* win, int dir) {
         win->ctrl->GoToNextPage();
     }
     win->wheelAccumDelta = 0;
-    Ui(win)->wheelPageTurnTime = TimeGet();
-    Ui(win)->wheelDidTurnPage = true;
 }
 
 // this does zooming via mouse wheel (with ctrl or the right mouse button)
@@ -1560,12 +1552,11 @@ static bool FitContentWheelFlipsPage(DisplayModel* dm) {
     return !IsContinuous(dm->GetDisplayMode());
 }
 
-// Comics decode slowly. Queued wheel notches after a page turn skip unread
-// pages (#6144). Allow another turn only after the current page is on screen
-// and a short gap has passed.
+// When scrolling off the edge of a zoomed-in comic, queued notches can skip
+// unread pages (#6144). Wait for the new page to render and for a short gap.
 constexpr double kWheelPageTurnGapMs = 250;
 
-static bool WheelMayTurnPage(MainWindow* win) {
+static bool WheelMayTurnAtEdge(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     if (!dm || !dm->GetEngine() || !dm->GetEngine()->isImageCollection) {
         return true;
@@ -1850,7 +1841,7 @@ static void CanvasOnMouseWheel(MainWindow* win, int delta, bool isCtrl, bool isS
         return;
     }
     ui->wheelEdgeAccumDelta = 0;
-    if (!WheelMayTurnPage(win)) {
+    if (!WheelMayTurnAtEdge(win)) {
         win->wheelAccumDelta = 0;
         return;
     }

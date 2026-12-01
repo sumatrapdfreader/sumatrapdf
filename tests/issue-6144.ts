@@ -6,7 +6,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
-import { runStandalone, tmpPath, crc32, makePng } from "./util.ts";
+import { runStandalone, tmpPath, makeStoredZip, makePng } from "./util.ts";
 import { findCanvas, launchControlled, killAndWait, ensureModifierKeysUp, ngInput } from "./win-automation.ts";
 import {
   clientToScreen,
@@ -21,44 +21,6 @@ import {
 const WM_MOUSEWHEEL = 0x020a;
 const WHEEL_DELTA = 120;
 const PAGE_COUNT = 12;
-
-function makeZip(entries: { name: string; data: Buffer }[]): Buffer {
-  const locals: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  for (const e of entries) {
-    const name = Buffer.from(e.name, "latin1");
-    const crc = crc32(e.data);
-    const lh = Buffer.alloc(30);
-    lh.writeUInt32LE(0x04034b50, 0);
-    lh.writeUInt16LE(20, 4);
-    lh.writeUInt32LE(crc, 14);
-    lh.writeUInt32LE(e.data.length, 18);
-    lh.writeUInt32LE(e.data.length, 22);
-    lh.writeUInt16LE(name.length, 26);
-    const local = Buffer.concat([lh, name, e.data]);
-    locals.push(local);
-    const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(20, 4);
-    ch.writeUInt16LE(20, 6);
-    ch.writeUInt32LE(crc, 16);
-    ch.writeUInt32LE(e.data.length, 20);
-    ch.writeUInt32LE(e.data.length, 24);
-    ch.writeUInt16LE(name.length, 28);
-    ch.writeUInt32LE(offset, 42);
-    centrals.push(Buffer.concat([ch, name]));
-    offset += local.length;
-  }
-  const central = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(central.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, central, end]);
-}
 
 async function currentPage(client: ControlClient): Promise<number> {
   const deadline = Date.now() + 10_000;
@@ -75,24 +37,32 @@ async function currentPage(client: ControlClient): Promise<number> {
   }
 }
 
-export async function testit(): Promise<void> {
-  const dir = tmpPath("issue-6144");
+export async function testComicWheelBurst(mode: "fit-page" | "edge"): Promise<void> {
+  const edge = mode === "edge";
+  const name = edge ? "issue-6144" : "issue-6636";
+  const dir = tmpPath(name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const pages = Array.from({ length: PAGE_COUNT }, (_, i) => ({
     name: `${String(i + 1).padStart(3, "0")}.png`,
     data: makePng(400, 900, [40 + i * 10, 40, 200 - i * 8]),
   }));
-  const cbz = join(dir, "issue-6144.cbz");
-  writeFileSync(cbz, makeZip(pages));
+  const archive = join(dir, edge ? "pages.cbz" : "pages.zip");
+  writeFileSync(archive, makeStoredZip(pages));
 
   const appdata = join(dir, "appdata");
   mkdirSync(appdata, { recursive: true });
   writeFileSync(
     join(appdata, "SumatraPDF-settings.txt"),
-    ["RestoreSession = false", "ShowStartPage = false", "SmoothScroll = true", "MouseWheelTurnsPage = false", ""].join(
-      "\n",
-    ),
+    [
+      "RestoreSession = false",
+      "ShowStartPage = false",
+      "SmoothScroll = true",
+      "MouseWheelTurnsPage = false",
+      "ScrollbarInSinglePage = false",
+      "ScrollEdgeTurnsPage = true",
+      "",
+    ].join("\n"),
   );
 
   const { proc, client, frame } = await launchControlled([
@@ -101,17 +71,24 @@ export async function testit(): Promise<void> {
     "-view",
     "single page",
     "-zoom",
-    "fit page",
-    cbz,
+    edge ? "100%" : "fit page",
+    ...(edge ? ["-scroll", "0,10000"] : []),
+    archive,
   ]);
   try {
     await client.waitForRenderIdle();
     const canvas = findCanvas(frame);
     if (!canvas) {
-      throw new Error("issue-6144: no canvas");
+      throw new Error(`${name}: no canvas`);
     }
     if ((await currentPage(client)) !== 1) {
-      throw new Error("issue-6144: expected to start on page 1");
+      throw new Error(`${name}: expected to start on page 1`);
+    }
+    if (edge) {
+      const [, state] = await client.request(ControlCommand.TestScrollState, []);
+      if (!(Number(/\by=([\d.]+)/.exec(String(state))?.[1]) > 0)) {
+        throw new Error(`${name}: expected to start scrolled to the bottom of page 1: ${state}`);
+      }
     }
 
     const cr = getClientRect(canvas);
@@ -131,19 +108,18 @@ export async function testit(): Promise<void> {
     }
     await client.waitForRenderIdle();
     const page = await currentPage(client);
-    if (page > 2) {
-      throw new Error(`issue-6144: wheel burst skipped to page ${page}, want page 2`);
+    const expectedPage = edge ? 2 : 11;
+    if (page !== expectedPage) {
+      throw new Error(`${name}: wheel burst landed on page ${page}, expected ${expectedPage}`);
     }
-    if (page < 2) {
-      throw new Error(`issue-6144: wheel at page bottom did not turn the page (still ${page})`);
-    }
-    console.log(`issue-6144: wheel burst stayed on page ${page}`);
   } finally {
     client.close();
     await killAndWait(proc);
   }
+}
 
-  console.log("issue-6144: OK");
+export async function testit(): Promise<void> {
+  await testComicWheelBurst("edge");
 }
 
 if (import.meta.main) {
