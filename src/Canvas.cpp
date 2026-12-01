@@ -5407,6 +5407,8 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_NCDESTROY) {
         delete (CanvasTouchpad*)RemovePropW(hwnd, kTouchpadProp);
+        // the child windows are gone already, and so may be the frame's WM_DESTROY
+        return DefWindowProc(hwnd, msg, wp, lp);
     }
 
     if (msg == WM_NCCALCSIZE && wp == TRUE) {

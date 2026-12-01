@@ -14849,6 +14849,14 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             }
         } break;
 
+        case WM_NCDESTROY:
+            // a host process that was killed (e.g. Total Commander) takes our
+            // embedded window with it, without WM_DESTROY
+            if (win) {
+                CloseWindow(win, true, true);
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
+
         case WM_QUERYENDSESSION: {
             // block logoff/shutdown while a print job runs. The reason shows
             // in the shutdown UI, where the user can wait or force it.
