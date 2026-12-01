@@ -1303,6 +1303,9 @@ struct Settings {
     // if true and SessionData isn't empty, that session will be restored
     // at startup
     bool restoreSession;
+    // number of minutes between automatic saves of the reading progress
+    // and open documents; 0 disables automatic saves
+    int saveSessionInterval;
     // if true, a document of the restored session that no longer exists
     // keeps its tab, which shows that the file is missing; if false, its
     // tab is dropped at startup. A file in a temporary folder (e.g. an

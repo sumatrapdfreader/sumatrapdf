@@ -85,6 +85,41 @@ bool gDontSaveSettings = false;
 // clears it so a pending post becomes a no-op
 static bool gSaveSettingsPending = false;
 
+#if !defined(SUMATRA_NG) && OS_WIN
+constexpr int kSaveSessionIntervalMax = 24 * 60;
+constexpr int kMinuteInMs = 60 * 1000;
+
+static UINT_PTR gSaveSessionTimerId = 0;
+static int gSaveSessionInterval = 0;
+
+extern bool gIsStartup; // SearchAndDDE.h
+
+static void CALLBACK SaveSessionTimerProc(HWND, UINT, UINT_PTR, DWORD) {
+    if (gIsStartup || len(gWindows) == 0) {
+        return;
+    }
+    SaveSettingsNow();
+}
+
+static void ConfigureSaveSessionTimer() {
+    int interval = gSettings ? gSettings->saveSessionInterval : 0;
+    setMinMax(interval, 0, kSaveSessionIntervalMax);
+    if (interval == gSaveSessionInterval && (interval == 0 || gSaveSessionTimerId != 0)) {
+        return;
+    }
+
+    if (gSaveSessionTimerId) {
+        KillTimer(nullptr, gSaveSessionTimerId);
+        gSaveSessionTimerId = 0;
+    }
+    gSaveSessionInterval = interval;
+    if (interval > 0) {
+        gSaveSessionTimerId = SetTimer(nullptr, 0, interval * kMinuteInMs, SaveSessionTimerProc);
+        ReportIf(!gSaveSessionTimerId);
+    }
+}
+#endif
+
 // last bytes we wrote (or loaded). Watcher reloads and SaveSettings() writes
 // are skipped when the file / serialized prefs still match this.
 static Str gLastSavedPrefs;
@@ -423,6 +458,9 @@ void ApplySettingsToOpenWindows() {
         setMinMax(gSettings->saveMemory, 0, 100);
         AtomicIntSet(&gSaveMemory, gSettings->saveMemory);
     }
+#if !defined(SUMATRA_NG) && OS_WIN
+    ConfigureSaveSessionTimer();
+#endif
 #if !defined(SUMATRA_NG)
     for (MainWindow* win : gWindows) {
         // WindowMargin / PageSpacing are copied into DisplayModel at SetUiDpi;
@@ -733,6 +771,9 @@ bool LoadSettings() {
     setMinMax(gprefs->toolbarSize, 8, 64);
     setMinMax(gprefs->annotations.freeTextOpacity, 0, 100);
     setMinMax(gprefs->saveMemory, 0, 100);
+#if !defined(SUMATRA_NG) && OS_WIN
+    setMinMax(gprefs->saveSessionInterval, 0, kSaveSessionIntervalMax);
+#endif
 
     if (SeqStrIndexIS(gScrollbarModeNames, gprefs->scrollbars) < 0) {
         str::ReplaceWithCopy(&gprefs->scrollbars, StrL("windows"));
@@ -927,6 +968,13 @@ static void ReloadSettings(bool force = false) {
 }
 
 void CleanUpSettings() {
+#if !defined(SUMATRA_NG) && OS_WIN
+    if (gSaveSessionTimerId) {
+        KillTimer(nullptr, gSaveSessionTimerId);
+        gSaveSessionTimerId = 0;
+    }
+    gSaveSessionInterval = 0;
+#endif
     DeleteSettings(gSettings);
     gSettings = nullptr;
 }

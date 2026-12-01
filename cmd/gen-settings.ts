@@ -1687,6 +1687,12 @@ const globalPrefs: Field[] = [
       "(SessionData) are reopened at startup",
   ),
   field(
+    "SaveSessionInterval",
+    Int,
+    0,
+    "number of minutes between automatic saves of the reading progress and open documents; 0 disables automatic saves",
+  ).ver("3.7"),
+  field(
     "KeepMissingSessionTabs",
     Bool,
     true,
@@ -2658,6 +2664,7 @@ const globalPrefsLayout = [
   "RememberOpenedFiles",
   "RememberStatePerDocument",
   "RestoreSession",
+  "SaveSessionInterval",
   "KeepMissingSessionTabs",
   "ReuseInstance",
   "OpenOnOtherDesktop",
