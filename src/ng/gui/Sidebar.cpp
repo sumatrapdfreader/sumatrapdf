@@ -356,6 +356,21 @@ TocItem* SidebarTocSelection(MainWindow* win) {
     return win->sidebar ? win->sidebar->tocSel : nullptr;
 }
 
+void SidebarClearTocItems(MainWindow* win) {
+    SidebarUI* ui = win->sidebar;
+    if (!ui) {
+        return;
+    }
+    ui->tocSel = nullptr;
+    ui->tocReveal = nullptr;
+    ui->tocRightClick = nullptr;
+    ui->tocMenuFor = nullptr;
+    ui->tocMenuValid = false;
+    VecReset(ui->tocRows);
+    VecReset(ui->tocRowsNext);
+    ui->tocListDy = 0;
+}
+
 void SidebarRevealTocItem(MainWindow* win, TocItem* item) {
     if (!item) {
         return;
@@ -572,7 +587,7 @@ static bool ContentAvailable(MainWindow* win, SidebarContent content) {
     if (content == SidebarContent::Favorites) {
         return CanAccessDisk();
     }
-    return win && win->IsDocLoaded() && win->ctrl && win->ctrl->HasToc();
+    return win && win->IsDocLoaded() && HasTocForTab(win->CurrentTab());
 }
 
 // what the panel shows; the top one's is the document's

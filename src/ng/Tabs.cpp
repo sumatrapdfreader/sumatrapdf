@@ -142,7 +142,7 @@ void SaveCurrentWindowTab(MainWindow* win) {
         return;
     }
     if (win->tocLoaded && tab->ctrl) {
-        TocTree* tocTree = tab->ctrl->GetToc();
+        TocTree* tocTree = tab->currToc;
         UpdateTocExpansionState(tab->tocState, win, tocTree);
     }
     VerifyWindowTab(win, tab);

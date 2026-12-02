@@ -801,7 +801,7 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
 
     MenuUpdatePrintItem(win, win->menu);
 
-    bool enabled = win->IsDocLoaded() && tab && tab->ctrl->HasToc();
+    bool enabled = win->IsDocLoaded() && HasTocForTab(tab);
     MenuSetEnabled(win->menu, CmdToggleBookmarks, enabled);
 
     bool documentSpecific = win->IsDocLoaded();
@@ -1292,7 +1292,7 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     SetMenuStateForSelection(tab, popup);
 
     MenuUpdatePrintItem(win, popup, true);
-    MenuSetEnabled(popup, CmdToggleBookmarks, win->ctrl->HasToc());
+    MenuSetEnabled(popup, CmdToggleBookmarks, HasTocForTab(win->CurrentTab()));
     MenuSetChecked(popup, CmdToggleBookmarks, IsSidebarViewShown(win, SidebarView::Bookmarks));
     MenuSetEnabled(popup, CmdToggleThumbnails, CanShowThumbnails(tab));
     MenuSetChecked(popup, CmdToggleThumbnails, IsSidebarViewShown(win, SidebarView::Thumbnails));

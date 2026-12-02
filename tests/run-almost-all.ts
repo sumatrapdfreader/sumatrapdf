@@ -591,6 +591,7 @@ import { testit as commandPaletteExternalReload } from "./command-palette-extern
 import { testit as tocShowOnOpen } from "./toc-show-on-open.ts";
 import { testit as tocSelectionVisible } from "./toc-selection-visible.ts";
 import { testit as tocTreeSentClick } from "./toc-tree-sent-click.ts";
+import { testit as tocFavorites } from "./toc-favorites.ts";
 import { testit as issue6132 } from "./issue-6132.ts";
 import { testit as issue6133 } from "./issue-6133.ts";
 import { testit as issue6135 } from "./issue-6135.ts";
@@ -913,6 +914,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["restore-session-close-reentry", restoreSessionCloseReentry],
   ["issue-4705", issue4705],
   ["toc-tree-sent-click", tocTreeSentClick],
+  ["toc-favorites", tocFavorites],
   ["issue-5956", issue5956],
   ["issue-6137", issue6137],
   ["issue-6387", issue6387],

@@ -828,8 +828,10 @@ static void UpdateSidebarDisplayState(WindowTab* tab, FileState* fs) {
     fs->showToc = tab->showToc;
     str::ReplaceWithCopy(&fs->sidebarView, SidebarViewToStr(tab->sidebarView));
     if (win->tocLoaded && IsCurrentTab(win, tab)) {
-        TocTree* tocTree = tab->ctrl->GetToc();
-        UpdateTocExpansionState(tab->tocState, win->tocTreeView, tocTree);
+        TocTree* tocTree = tab->currToc;
+        if (tocTree) {
+            UpdateTocExpansionState(tab->tocState, win->tocTreeView, tocTree);
+        }
     }
     *fs->tocState = tab->tocState;
 }

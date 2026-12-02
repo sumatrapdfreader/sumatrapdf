@@ -1039,7 +1039,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return onImage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if ((cmdId == CmdToggleBookmarks) || (cmdId == CmdToggleTableOfContents)) {
-        return ctx.hasToc ? CommandVisibility::Show : CommandVisibility::Hide;
+        return (ctx.hasToc || ctx.hasSidebarToc) ? CommandVisibility::Show : CommandVisibility::Hide;
     }
 
     if (cmdId == CmdToggleToolbarShowReadAloud && !ctx.ttsAvailable) {

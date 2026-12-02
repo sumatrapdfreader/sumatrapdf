@@ -510,6 +510,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.isSinglePage = IsSingle(win->ctrl->GetDisplayMode());
         ctx.pageCount = win->ctrl->PageCount();
         ctx.hasToc = win->ctrl->HasToc();
+        ctx.hasSidebarToc = ctx.hasToc || HasTocForTab(ctx.tab);
     }
 
     DisplayModel* dm = win->AsFixed();

@@ -4,6 +4,8 @@
 // --- shared by TableOfContentsCommon.cpp and each app's TableOfContents.cpp ---
 
 IPageDestination* SnapshotDestForDeferredNav(IPageDestination* dest, int tocPageNo);
+TocTree* LoadTocWithFavorites(WindowTab*);
+bool FollowTocFavorite(MainWindow*, IPageDestination*);
 TocItem* FindTocItemByTitlePage(TocItem* item, Str title, int pageNo);
 struct GoToTocLinkData {
     WindowTab* tab = nullptr;

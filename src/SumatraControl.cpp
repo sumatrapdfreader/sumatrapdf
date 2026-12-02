@@ -194,6 +194,7 @@ void AddFavoriteSilent(MainWindow* win, int pageNo) {
         fn->scrollPos = PointF((float)ss.x, (float)ss.y);
     }
     VecAppend(*fs->favorites, fn);
+    UpdateFavoritesTreeForAllWindows();
 }
 
 // Drive favorites on the already-open document for tests/issue-3744.ts.

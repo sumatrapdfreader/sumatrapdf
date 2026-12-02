@@ -119,7 +119,7 @@ static int ViewControls(MainWindow* win, SidebarView v, ControlBase* out[2]) {
 bool IsSidebarViewAvailable(MainWindow* win, SidebarView v) {
     switch (v) {
         case SidebarView::Bookmarks:
-            return win->IsDocLoaded() && win->ctrl && win->ctrl->HasToc();
+            return win->IsDocLoaded() && HasTocForTab(win->CurrentTab());
         case SidebarView::Thumbnails:
             return CanShowThumbnails(win->CurrentTab());
         case SidebarView::Signatures:

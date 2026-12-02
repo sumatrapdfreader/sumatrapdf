@@ -39,6 +39,7 @@ struct AppCommandCtx {
     bool isFixedPage = false;
     bool isSinglePage = false;
     bool hasToc = false;
+    bool hasSidebarToc = false;
 
     Point cursorPos;
     bool hasSelection = false;

@@ -38,6 +38,7 @@ TocItem* SidebarTocSelection(MainWindow*);
 // expand the item's ancestors and scroll it into view
 void SidebarRevealTocItem(MainWindow*, TocItem*);
 void SidebarSetTocFilterText(MainWindow*, Str);
+void SidebarClearTocItems(MainWindow*);
 TempStr SidebarTocFilterTextTemp(MainWindow*);
 void SidebarSetTocRtl(MainWindow*, bool);
 

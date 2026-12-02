@@ -4802,7 +4802,7 @@ static bool PanelContentAvailable(MainWindow* win, SidebarContent content) {
     if (content == SidebarContent::Thumbnails) {
         return win->AsFixed() != nullptr;
     }
-    return win->ctrl && win->ctrl->HasToc();
+    return HasTocForTab(win->CurrentTab());
 }
 
 void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites, SidebarResizeFrame resizeFrame) {

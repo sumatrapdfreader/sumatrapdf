@@ -9,6 +9,8 @@ void ToggleTocBox(MainWindow*);
 void LoadTocTree(MainWindow*);
 // rebuild the tree view after the controller replaced its TocTree
 void ReloadTocTree(WindowTab*);
+void RefreshTocFavorites(MainWindow*);
+bool HasTocForTab(WindowTab*);
 void UpdateTocSelection(MainWindow*, int currPageNo);
 void ExpandTocToCurrentPage(MainWindow*);
 void UpdateTocExpansionState(Vec<int>& tocState, MainWindow*, TocTree*);

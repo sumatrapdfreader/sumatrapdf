@@ -35,6 +35,7 @@
 #include "WindowTab.h"
 #include "Commands.h"
 #include "Favorites.h"
+#include "TableOfContents.h"
 #include "Translations.h"
 #include "ShortcutParse.h"
 #include "Accelerators.h"
@@ -1087,7 +1088,7 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
         MenuRemove(popup, CmdToggleFullscreen);
     }
 
-    MenuSetEnabled(popup, CmdToggleBookmarks, win->ctrl->HasToc());
+    MenuSetEnabled(popup, CmdToggleBookmarks, HasTocForTab(win->CurrentTab()));
     MenuSetChecked(popup, CmdToggleBookmarks, SidebarContentVisible(win, SidebarContent::Bookmarks));
     MenuSetChecked(popup, CmdToggleThumbnails, SidebarContentVisible(win, SidebarContent::Thumbnails));
 
