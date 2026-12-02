@@ -138,6 +138,9 @@ heicdec         dist       2026-11-24
   commit 8dc2760ba3a121388a4d774425f52beed75307a1
   amalgamated dist/heic.c + dist/heic.h only
   HEVC pure-C; AV1 via dav1d; unci via zlib/brotli when present.
+  local change: plane8_to_u16 (AV1) uses SSE4.1 only when g_simd says the
+  CPU has it (crashed on CPUs without SSE4.1); not fixed upstream yet
+  (src/av1_dav1d.c)
   Build flags: HEIC_HAVE_DAV1D, HEIC_HAVE_ZLIB, HEIC_HAVE_BROTLI.
   Replaces libheif.
 

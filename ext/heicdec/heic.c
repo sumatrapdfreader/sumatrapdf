@@ -19711,10 +19711,9 @@ int heic_hevc_decode_refs(heic_ctx *ctx, const heic_hvcc *cfg,
 #include <dav1d/dav1d.h>
 #include <string.h>
 
-#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+/* SumatraPDF: _mm_cvtepu8_epi16 is SSE4.1, so only where heic_simd_init found it */
+#if HEIC_X86
 #define HEIC_AV1_X86 1
-#include <emmintrin.h>
-#include <smmintrin.h>
 #else
 #define HEIC_AV1_X86 0
 #endif
@@ -19741,7 +19740,10 @@ static void plane8_to_u16(uint16_t *dst, const uint8_t *src, int w, int h,
         uint16_t *d = dst + (size_t)y * (size_t)dst_stride;
         x = 0;
 #if HEIC_AV1_X86
-
+        if (!g_simd) {
+            for (; x < w; x++) d[x] = s[x];
+            continue;
+        }
         for (; x + 16 <= w; x += 16) {
             __m128i b = _mm_loadu_si128((const __m128i *)(s + x));
             __m128i lo = _mm_cvtepu8_epi16(b);
