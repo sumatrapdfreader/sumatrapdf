@@ -1,0 +1,157 @@
+// The splitter above the Annotations window's note preview: dragging it
+// resizes the preview in whole text lines, persisted in
+// AnnotationsWindowNoteLines; the default is 6 lines.
+
+import { writeFileSync } from "node:fs";
+import { ControlClient, ControlCommand } from "./control";
+import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
+import {
+  clientToScreen,
+  findTopWindow,
+  getCursorPos,
+  packCoords,
+  sendMessage,
+  setCursorPos,
+  setProcessDpiAware,
+  sleep,
+  WM_LBUTTONDOWN,
+  WM_LBUTTONUP,
+  WM_MOUSEMOVE,
+} from "./winapi";
+import { killAndWait, launchControlled, sendCommandSync } from "./win-automation";
+
+const FLOAT_CLASS = "SUMATRA_ANNOT_FILTER_WND";
+
+function makePdf(): string {
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+    "<< /Type /Annot /Subtype /Text /P 3 0 R /Rect [72 400 92 420] /C [1 0 0] " +
+      "/T (Bob) /M (D:20240507121500Z) /Contents (a note to preview) >>",
+  ];
+  return assemblePdf(objs);
+}
+
+type State = {
+  floatVisible: boolean;
+  note: boolean;
+  expanded: boolean;
+  noteLines: number;
+  noteRect: { x: number; y: number; dx: number; dy: number };
+  raw: string;
+};
+
+async function state(client: ControlClient, action: (string | number)[] = []): Promise<State> {
+  const res = await client.request(ControlCommand.TestAnnotFilter, action);
+  const raw = String(res[1] ?? "");
+  if (res[0] !== 0) {
+    throw new Error(`annot-note-splitter: TestAnnotFilter ${action.join(" ")}: ${raw}`);
+  }
+  const nr = /noteRect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(raw);
+  return {
+    floatVisible: /floatVisible=1/.test(raw),
+    note: /note=1/.test(raw),
+    expanded: /expanded=1/.test(raw),
+    noteLines: +(/noteLines=(\d+)/.exec(raw)?.[1] ?? -1),
+    noteRect: { x: +(nr?.[1] ?? 0), y: +(nr?.[2] ?? 0), dx: +(nr?.[3] ?? 0), dy: +(nr?.[4] ?? 0) },
+    raw,
+  };
+}
+
+async function waitState(client: ControlClient, pred: (s: State) => boolean, what: string): Promise<State> {
+  const deadline = Date.now() + 4000 * SLOW_BUILD_FACTOR;
+  for (;;) {
+    const s = await state(client);
+    if (pred(s)) {
+      return s;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`annot-note-splitter: ${what}\n${s.raw}`);
+    }
+    await sleep(50);
+  }
+}
+
+export async function testit(): Promise<void> {
+  setProcessDpiAware();
+  const pdf = tmpPath("annot-note-splitter.pdf");
+  writeFileSync(pdf, makePdf(), "latin1");
+
+  const { proc, client } = await launchControlled([pdf], {});
+  try {
+    await client.waitForRenderIdle();
+    await client.setNotificationsEnabled(false);
+    const frame = findTopWindow(proc.pid!, "SUMATRA_PDF_FRAME");
+    if (!frame) {
+      throw new Error("annot-note-splitter: no frame window");
+    }
+    sendCommandSync(frame, cmdId("CmdFindAnnotation"));
+    let s = await waitState(client, (s2) => s2.floatVisible, "window did not open");
+    if (!s.note) {
+      await state(client, ["note"]);
+      s = await waitState(client, (s2) => s2.note, "note preview did not show");
+    }
+    if (s.noteLines !== 6) {
+      throw new Error(`annot-note-splitter: default is not 6 lines\n${s.raw}`);
+    }
+    const baseDy = s.noteRect.dy;
+
+    const floatWnd = findTopWindow(proc.pid!, FLOAT_CLASS);
+    if (!floatWnd) {
+      throw new Error("annot-note-splitter: float window not found");
+    }
+
+    // the splitter sits just above the preview; drag it up by ~3 lines
+    const perLine = Math.max(Math.floor((baseDy - 8 + 2) / 6), 1);
+    const x = s.noteRect.x + Math.floor(s.noteRect.dx / 2);
+    const downY = s.noteRect.y - 3;
+    const upY = downY - 3 * perLine;
+    const downScreen = clientToScreen(floatWnd, x, downY);
+    setCursorPos(downScreen.x, downScreen.y);
+    const cur = getCursorPos();
+    if (Math.abs(cur.x - downScreen.x) > 2 || Math.abs(cur.y - downScreen.y) > 2) {
+      console.log("annot-note-splitter: SetCursorPos has no effect on this session, skipping the drag check");
+      console.log("annot-note-splitter: OK (partial)");
+      return;
+    }
+    sendMessage(floatWnd, WM_LBUTTONDOWN, 1, packCoords(x, downY));
+    const upScreen = clientToScreen(floatWnd, x, upY);
+    setCursorPos(upScreen.x, upScreen.y);
+    sendMessage(floatWnd, WM_MOUSEMOVE, 1, packCoords(x, upY));
+    sendMessage(floatWnd, WM_LBUTTONUP, 0, packCoords(x, upY));
+    const grown = await waitState(client, (s2) => s2.noteLines > 6, "drag did not grow the note preview");
+    if (grown.noteRect.dy <= baseDy) {
+      throw new Error(`annot-note-splitter: lines grew but the preview did not\n${grown.raw}`);
+    }
+
+    // the new height survives closing and reopening the window
+    sendCommandSync(frame, cmdId("CmdFindAnnotation"));
+    await waitState(client, (s2) => !s2.floatVisible, "window did not close");
+    sendCommandSync(frame, cmdId("CmdFindAnnotation"));
+    const reopened = await waitState(client, (s2) => s2.floatVisible, "window did not reopen");
+    if (reopened.noteLines !== grown.noteLines) {
+      throw new Error(
+        `annot-note-splitter: height not kept on reopen (${reopened.noteLines} vs ${grown.noteLines})\n${reopened.raw}`,
+      );
+    }
+
+    // the expanded rows and the note preview exclude each other
+    const exp = await state(client, ["expand"]);
+    if (!exp.expanded || exp.note) {
+      throw new Error(`annot-note-splitter: expand did not turn the note preview off\n${exp.raw}`);
+    }
+    const notedAgain = await state(client, ["note"]);
+    if (notedAgain.expanded || !notedAgain.note) {
+      throw new Error(`annot-note-splitter: note did not turn the expanded view off\n${notedAgain.raw}`);
+    }
+    console.log("annot-note-splitter: OK");
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
+if (import.meta.main) {
+  await runStandalone(testit);
+}

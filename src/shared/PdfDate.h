@@ -3,3 +3,4 @@
 
 TempStr FormatPdfDateLocalTimeTemp(time_t secs);
 TempStr FormatPdfDateNowTemp();
+bool ParsePdfDateLocalTime(Str s, time_t* out);

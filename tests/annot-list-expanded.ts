@@ -17,6 +17,7 @@ import {
   sendText,
   sleep,
   VK_ESCAPE,
+  VK_RETURN,
   WM_KEYDOWN,
   WM_LBUTTONDBLCLK,
   WM_LBUTTONDOWN,
@@ -198,6 +199,27 @@ export async function testit(): Promise<void> {
     await state(client, ["set", "discarded"]);
     await waitState(client, (s) => s.nVisible === 0, "Esc still changed the comment");
     await state(client, ["set", ""]);
+
+    // the author and the date edit in place too ("editfield" places the
+    // editor like a double-click on the meta line; the commit path is shared)
+    await state(client, ["editfield", 1]);
+    await waitState(client, (s) => s.inlineEdit, "author editor did not open");
+    edit = inlineEditHwnd(floatWnd);
+    sendText(edit, "Carol Writer");
+    sendMessage(edit, WM_KEYDOWN, VK_RETURN, 0);
+    const authored = await waitState(client, (s) => !s.inlineEdit, "author editor did not close on Enter");
+    if (!/selAuthor=Carol Writer/.test(authored.raw)) {
+      throw new Error(`annot-list-expanded: author edit did not take\n${authored.raw}`);
+    }
+    await state(client, ["editfield", 2]);
+    await waitState(client, (s) => s.inlineEdit, "date editor did not open");
+    edit = inlineEditHwnd(floatWnd);
+    sendText(edit, "2030-01-02 03:04");
+    sendMessage(edit, WM_KEYDOWN, VK_RETURN, 0);
+    const dated = await waitState(client, (s) => !s.inlineEdit, "date editor did not close on Enter");
+    if (!/selDate=2030-01-02 03:04/.test(dated.raw)) {
+      throw new Error(`annot-list-expanded: date edit did not take\n${dated.raw}`);
+    }
 
     // back to collapsed: uniform rows again
     const back = await state(client, ["expand"]);

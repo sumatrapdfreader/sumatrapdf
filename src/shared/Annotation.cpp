@@ -878,6 +878,32 @@ time_t ModificationDate(Annotation* annot) {
                      [](fz_context* ctx, pdf_annot* a) { return (time_t)pdf_annot_modification_date(ctx, a); });
 }
 
+// the Annotations window edits the author in place; a type without /T support
+// stays unchanged
+bool SetAuthor(Annotation* annot, Str sv) {
+    ReportIf(!annot);
+    if (str::Eq(sv, Author(annot))) {
+        return false;
+    }
+    TempStr valueZ = str::DupTemp(sv);
+    return UpdateAnnotIf(annot, [valueZ](fz_context* ctx, pdf_annot* a) {
+        if (!pdf_annot_has_author(ctx, a)) {
+            return false;
+        }
+        pdf_set_annot_author(ctx, a, len(valueZ) == 0 ? "" : valueZ.s);
+        return true;
+    });
+}
+
+// the Annotations window edits the timestamp in place
+bool SetModificationDate(Annotation* annot, time_t secs) {
+    ReportIf(!annot);
+    if (secs == ModificationDate(annot)) {
+        return false;
+    }
+    return UpdateAnnot(annot, [secs](fz_context* ctx, pdf_annot* a) { pdf_set_annot_modification_date(ctx, a, secs); });
+}
+
 // mupdf never touches /M on its own, so whoever changes an annotation has to
 // stamp it. Used by paste, which is a brand new annotation whatever date the
 // one it was copied from carried.

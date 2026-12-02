@@ -1296,6 +1296,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, searchUIWindowPos), SettingType::Compact, (intptr_t)&gRect_1_Info, true},
     {offsetof(Settings, annotationsWindowShowNote), SettingType::Bool, false, true},
     {offsetof(Settings, annotationsWindowExpanded), SettingType::Bool, false, true},
+    {offsetof(Settings, annotationsWindowNoteLines), SettingType::Int, 6, true},
     {offsetof(Settings, helpWindowPos), SettingType::Compact, (intptr_t)&gRect_2_Info, true},
     {offsetof(Settings, fileStates), SettingType::Array, (intptr_t)&gFileStateInfo, true},
     {offsetof(Settings, sessionData), SettingType::Array, (intptr_t)&gSessionDataInfo, true},
@@ -1338,8 +1339,8 @@ const StructInfo gSettingsInfo = {
     "ranslateFromLang\0TranslateEngine\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscr"
     "een\0\0SelectionHandlers\0\0TextSnippets\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0\0DefaultPasswo"
     "rds\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsW"
-    "indowExpanded\0HelpWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPo"
-    "s\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "indowExpanded\0AnnotationsWindowNoteLines\0HelpWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateChe"
+    "ck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu or PostScript file uses page 1 — "
     "taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like "
@@ -1533,7 +1534,8 @@ const StructInfo gSettingsInfo = {
     "maximized, 3 is fullscreen, 4 is minimized\0default position (x, y) and size (width, height) of the "
     "window\0position/size of the floating find window (see SearchUIFloating)\0if true, the Annotations window shows "
     "the selected annotation's note under the list\0if true, the Annotations window shows every annotation expanded: "
-    "author, date and the full comment\0position/size of the in-app Help: Manual window\0history of opened files, most "
+    "author, date and the full comment\0height of the note preview under the Annotations window's list, in text lines; "
+    "drag its top edge to change it\0position/size of the in-app Help: Manual window\0history of opened files, most "
     "recently used first. A closed file stays here until it drops off the list or the history is cleared\0windows and "
     "tabs still open when SumatraPDF was last closed; reopened at startup if RestoreSession is true\0data required for "
     "reloading documents after an auto-update\0data required to determine when SumatraPDF last checked for "
@@ -1542,7 +1544,7 @@ const StructInfo gSettingsInfo = {
     "File / Link SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF Web site. "
     "The dialog does not edit it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 202);
+static_assert(dimof(gSettingsFields) == 203);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

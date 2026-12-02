@@ -2494,6 +2494,12 @@ const globalPrefs: Field[] = [
     false,
     "if true, the Annotations window shows every annotation expanded: author, date and the full comment",
   ).ver("3.7"),
+  field(
+    "AnnotationsWindowNoteLines",
+    Int,
+    6,
+    "height of the note preview under the Annotations window's list, in text lines; drag its top edge to change it",
+  ).ver("3.7"),
   compactStruct("HelpWindowPos", windowPos, "position/size of the in-app Help: Manual window")
     .structName("Rect")
     .ver("3.7")

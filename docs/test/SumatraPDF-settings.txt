@@ -285,6 +285,7 @@ WindowPos = 0 0 0 0
 SearchUIWindowPos = 0 0 0 0
 AnnotationsWindowShowNote = false
 AnnotationsWindowExpanded = false
+AnnotationsWindowNoteLines = 6
 HelpWindowPos = 0 0 0 0
 FileStates [
 ]

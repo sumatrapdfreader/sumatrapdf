@@ -108,6 +108,7 @@ struct AnnotFilterToolbar : AnnotFilterToolbarBase {
     int viewRows = kMaxListLines;
     gp::Bounds listBounds{};
     gp::Bounds cardBounds{};
+    gp::Bounds noteBounds{};
     gp::Bounds saveNewBounds{};
     Countdown selectPending;
     // the row context menu, and the row it is for
@@ -926,6 +927,7 @@ struct AnnotFilterView {
     static void OnListDown(AnnotFilterView* self, gp::Ctx* cx, const gp::MouseDownEvent*);
     static void OnListUp(AnnotFilterView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev);
     static void OnMenuAction(AnnotFilterView* self, gp::Ctx* cx, const gp::ActionEvent* ev);
+    static void OnNoteResize(AnnotFilterView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev);
 };
 
 static gp::Entity<AnnotFilterView> gAnnotFilterView;
@@ -1114,8 +1116,13 @@ static gp::El* NoteIconButton(gp::Ctx* cx, Str id, const char* svg, Str tooltip,
     return b->IntoEl()->Shrink0();
 }
 
+// the note preview's height in lines (AnnotationsWindowNoteLines), clamped
+static int NoteLines() {
+    return limitValue(gSettings->annotationsWindowNoteLines, 1, 40);
+}
+
 static float NotePreviewDy() {
-    return (float)kAnnotNotePreviewLines * kNoteLineDy + 8;
+    return (float)NoteLines() * kNoteLineDy + 8;
 }
 
 // orig's VirtFixedLinesText: the selected annotation's note, always
@@ -1123,18 +1130,55 @@ static float NotePreviewDy() {
 static gp::El* BuildNotePreview(AnnotFilterToolbar* f, gp::Ctx* cx, Color colText, float fontScale) {
     Annotation* annot = VisibleAnnotAt(f, f->sel);
     Str text = annot ? Contents(annot) : Str{};
-    return gp::Div(cx->a)
-        ->W(gp::kFill)
-        ->H(NotePreviewDy())
-        ->Shrink0()
-        ->Pad(4)
-        ->Border(1, ToGpui(ThemeEdgeColor()))
-        ->ClipY()
-        ->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))
-                    ->Font(kListFontSize * fontScale)
-                    ->Fg(ToGpui(colText))
-                    ->Wrap()
-                    ->W(gp::kFill));
+    float font = kListFontSize * fontScale;
+    gp::El* box = gp::Div(cx->a)
+                      ->FlexCol()
+                      ->W(gp::kFill)
+                      ->H(NotePreviewDy())
+                      ->Shrink0()
+                      ->Pad(4)
+                      ->Border(1, ToGpui(ThemeEdgeColor()))
+                      ->ClipY()
+                      ->BoundsOut(&f->noteBounds);
+    box->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))
+                   ->Font(font)
+                   ->Fg(ToGpui(colText))
+                   ->Wrap()
+                   ->W(gp::kFill)
+                   ->Flex1()
+                   ->MinH(0)
+                   ->ClipY());
+    // the author and the date, muted at the bottom of the box
+    Str author = annot ? Author(annot) : Str{};
+    TempStr date = annot ? FormatPdfDateLocalTimeTemp(ModificationDate(annot)) : TempStr{};
+    if (len(author) > 0 || len(date) > 0) {
+        Color muted = EnsureContrast(ThemeWindowTextDisabledColor(), ThemeWindowControlBackgroundColor());
+        gp::El* meta = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Shrink0()->Gap(8);
+        meta->Child(
+            gp::TextEl(cx->a, GpuiDup(cx->a, author))->Font(font)->Fg(ToGpui(muted))->Flex1()->MinW(0)->Truncate());
+        meta->Child(gp::TextEl(cx->a, GpuiDup(cx->a, date))->Font(font)->Fg(ToGpui(muted))->Shrink0());
+        box->Child(meta);
+    }
+    return box;
+}
+
+// orig's note splitter: dragging the bar above the note preview resizes it,
+// snapped to whole lines, persisted (AnnotationsWindowNoteLines)
+void AnnotFilterView::OnNoteResize(AnnotFilterView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev) {
+    AnnotFilterToolbar* f = self->win ? self->win->annotFilterToolbar : nullptr;
+    if (!f || f->noteBounds.h <= 0) {
+        return;
+    }
+    float bottom = f->noteBounds.y + f->noteBounds.h; // the bottom edge stays put
+    float wantDy = bottom - ev->event.y;
+    int lines = (int)((wantDy - 8) / kNoteLineDy + 0.5f);
+    lines = limitValue(lines, 1, 40);
+    if (lines == NoteLines()) {
+        return;
+    }
+    gSettings->annotationsWindowNoteLines = lines;
+    ScheduleSaveSettings();
+    AnnotFilterNotify(self, cx);
 }
 
 // orig's MeasureAnnotListRowExpanded: a header line, an author / date line
@@ -1479,8 +1523,9 @@ static gp::El* AnnotFilterContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow
     float rowDy = RowDy();
     int viewRows = limitValue((int)((ws.dipH - (float)kCardChromeDy) / rowDy), kMinListLines, kMaxListLines);
     if (ownWindow) {
-        // the list takes what the window has left, in whole rows
-        float noteDy = showNote ? NotePreviewDy() + gap : 0;
+        // the list takes what the window has left, in whole rows; the note
+        // brings its splitter bar and one more gap
+        float noteDy = showNote ? NotePreviewDy() + 4 + 2 * gap : 0;
         float chromeDy = 2 * pad + kEditDy + 4 * kBtnDy + 5 * gap + noteDy + 2 * kListBorderDx;
         viewRows = std::max((int)((ws.dipH - chromeDy) / rowDy), 1);
     }
@@ -1569,6 +1614,16 @@ static gp::El* AnnotFilterContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow
         card->Child(listEl);
     }
     if (showNote) {
+        // the splitter above the preview; the card's Gap pads it on both sides
+        card->Child(gp::Div(cx->a)
+                        ->W(gp::kFill)
+                        ->H(4)
+                        ->Shrink0()
+                        ->Bg(th.border)
+                        ->Cursor(gp::CursorKind::RowResize)
+                        ->PathClick(GStrL("annot-note-splitter"))
+                        ->OnDrag(GStrL("sumatra-annot-note-splitter"))
+                        ->OnDragMove(gp::ListenTo(gAnnotFilterView, &AnnotFilterView::OnNoteResize)));
         card->Child(BuildNotePreview(f, cx, colText, fontScale));
     }
 
@@ -1662,9 +1717,14 @@ void AnnotFilterTestAction(MainWindow* win, Str action, int arg, int mods) {
     AppShellInvalidate(win);
 }
 
-// what the eye button does; tests call it over -dbg-control
+// what the eye button does; tests call it over -dbg-control. The expanded
+// rows show the whole comment already, so the preview and they exclude each
+// other; the next build re-reads both settings
 void ToggleAnnotFilterNote(MainWindow* win) {
     gSettings->annotationsWindowShowNote = !gSettings->annotationsWindowShowNote;
+    if (gSettings->annotationsWindowShowNote && gSettings->annotationsWindowExpanded) {
+        gSettings->annotationsWindowExpanded = false;
+    }
     ScheduleSaveSettings();
     AppShellInvalidate(win);
 }
@@ -1673,6 +1733,9 @@ void ToggleAnnotFilterNote(MainWindow* win) {
 // comment (AnnotationsWindowExpanded); the rows are re-measured next build
 void ToggleAnnotFilterExpanded(MainWindow* win) {
     gSettings->annotationsWindowExpanded = !gSettings->annotationsWindowExpanded;
+    if (gSettings->annotationsWindowExpanded) {
+        gSettings->annotationsWindowShowNote = false;
+    }
     ScheduleSaveSettings();
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     if (f) {

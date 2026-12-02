@@ -61,6 +61,13 @@ static bool FilterHomeEndMovesList(AnnotFilterToolbar*, int vkey, bool isCtrl);
 static void KillSelectionTimer(AnnotFilterToolbar*);
 static void UpdateFloatButtons(AnnotFilterToolbar*);
 static void OnListContextMenu(AnnotFilterToolbar*, VirtMouseEvent*);
+// which field of an expanded row the in-place editor edits
+enum class AnnotRowField {
+    Contents,
+    Author,
+    Date,
+};
+
 static void StartInlineEdit(AnnotFilterToolbar*);
 static void EndInlineEdit(AnnotFilterToolbar*, bool accept);
 static void QueueEndInlineEdit(AnnotFilterToolbar*, bool accept);
@@ -78,13 +85,21 @@ struct AnnotFilterWindow : WindowBase {
     VirtIconButton* btnHelp = nullptr;
     // expands the rows to author, date and the full comment
     VirtIconButton* btnExpand = nullptr;
-    // the in-place comment editor over an expanded row (double-click)
+    // the in-place editor over an expanded row (double-click): the comment,
+    // or the author / date on their line
     Edit* inlineEdit = nullptr;
     Annotation* inlineAnnot = nullptr;
     bool inlineClosing = false;
-    // the selected annotation's note, under the list (AnnotationsWindowShowNote)
+    AnnotRowField inlineField = AnnotRowField::Contents;
+    // what the next StartInlineEdit edits (set at double-click time; the open
+    // editor's inlineField must survive until its queued end has run)
+    AnnotRowField pendingField = AnnotRowField::Contents;
+    // the selected annotation's note, under the list (AnnotationsWindowShowNote);
+    // the splitter above it resizes it (AnnotationsWindowNoteLines), the muted
+    // line under it shows the author and the date
     VirtFixedLinesText* notePreview = nullptr;
-    Spacer* noteGap = nullptr;
+    VirtSplitter* noteSplitter = nullptr;
+    VirtText* noteMeta = nullptr;
     Padding* rootPadding = nullptr;
     HBox* header = nullptr;
     Spacer* headerListGap = nullptr;
@@ -326,6 +341,16 @@ static void OnListSelectionChanged(AnnotFilterToolbar* f) {
     ScheduleSelection(f);
 }
 
+// "author — date" for the line under the note preview; empty parts drop out
+static TempStr AnnotAuthorDateLineTemp(Annotation* annot) {
+    Str author = Author(annot);
+    TempStr date = FormatPdfDateLocalTimeTemp(ModificationDate(annot));
+    if (len(author) > 0 && len(date) > 0) {
+        return fmt("%s — %s", author, Str(date));
+    }
+    return len(author) > 0 ? str::DupTemp(author) : date;
+}
+
 static void PostedStartInlineEdit(MainWindow* win) {
     if (!IsMainWindowValidAndNotClosing(win)) {
         return;
@@ -333,14 +358,36 @@ static void PostedStartInlineEdit(MainWindow* win) {
     StartInlineEdit(win->annotFilterToolbar);
 }
 
-// a double-click selects; on an expanded row it also opens the comment editor
-// in place (posted: creating a focused child mid mouse-handling misroutes the
-// click's remaining messages)
+// a double-click selects; on an expanded row it also opens the in-place
+// editor: on the author / date line that field, elsewhere the comment
+// (posted: creating a focused child mid mouse-handling misroutes the click's
+// remaining messages)
 static void OnListDoubleClick(AnnotFilterToolbar* f) {
     ApplySelectionNow(f);
-    if (f && f->win && gSettings->annotationsWindowExpanded) {
-        uitask::Post(MkFunc0(PostedStartInlineEdit, f->win), "StartAnnotInlineEdit");
+    if (!f || !f->win || !gSettings->annotationsWindowExpanded) {
+        return;
     }
+    AnnotFilterWindow* w = f->floatWnd;
+    VirtListBox* lb = ActiveList(f);
+    AnnotRowField field = AnnotRowField::Contents;
+    if (w && lb) {
+        Point pt = HwndGetCursorPos(w->hwnd);
+        int idx = lb->GetCurrentSelection();
+        Rect rc = lb->ItemRect(idx);
+        Annotation* annot = VisibleAnnotAt(f, idx);
+        if (annot && !rc.IsEmpty()) {
+            int lineDy = PlatformFontLineHeight(lb->font);
+            bool hasMeta = len(Author(annot)) > 0 || len(FormatPdfDateLocalTimeTemp(ModificationDate(annot))) > 0;
+            int metaTop = rc.y + DpiScale(kExpandedRowPadY) + lineDy;
+            if (hasMeta && pt.y >= metaTop && pt.y < metaTop + lineDy) {
+                field = pt.x < rc.x + rc.dx / 2 ? AnnotRowField::Author : AnnotRowField::Date;
+            }
+        }
+    }
+    if (w) {
+        w->pendingField = field;
+    }
+    uitask::Post(MkFunc0(PostedStartInlineEdit, f->win), "StartAnnotInlineEdit");
 }
 
 static void OnListDrawItem(AnnotFilterToolbar* f, VirtListBox::DrawItemEvent* ev) {
@@ -747,6 +794,7 @@ static void EndInlineEdit(AnnotFilterToolbar* f, bool accept) {
         return;
     }
     Annotation* annot = w->inlineAnnot;
+    AnnotRowField field = w->inlineField;
     TempStr newText{};
     if (accept && annot) {
         newText = w->inlineEdit->GetTextTemp();
@@ -757,7 +805,25 @@ static void EndInlineEdit(AnnotFilterToolbar* f, bool accept) {
     w->inlineAnnot = nullptr;
     w->inlineClosing = false;
     delete edit;
-    if (accept && annot && AnnotationIsLive(annot) && SetContents(annot, newText)) {
+    if (!accept || !annot || !AnnotationIsLive(annot)) {
+        return;
+    }
+    bool changed = false;
+    switch (field) {
+        case AnnotRowField::Contents:
+            changed = SetContents(annot, newText);
+            break;
+        case AnnotRowField::Author:
+            changed = SetAuthor(annot, newText);
+            break;
+        case AnnotRowField::Date: {
+            // text that is not a date leaves the timestamp as it was
+            time_t t = 0;
+            changed = ParsePdfDateLocalTime(newText, &t) && SetModificationDate(annot, t);
+            break;
+        }
+    }
+    if (changed) {
         AnnotChanged(FilterTab(f));
         // the comment is part of the row: its height may have changed
         RebuildList(f);
@@ -781,7 +847,9 @@ static void OnInlineEditWndProc(AnnotFilterToolbar* f, ControlBase::WndProcEvent
         QueueEndInlineEdit(f, false);
         return;
     }
-    if (ev->msg == WM_KEYDOWN && ev->wparam == VK_RETURN && IsCtrlPressed()) {
+    // the single-line author / date editors commit on plain Enter too
+    if (ev->msg == WM_KEYDOWN && ev->wparam == VK_RETURN &&
+        (IsCtrlPressed() || w->inlineField != AnnotRowField::Contents)) {
         ev->didHandle = true;
         ev->result = 0;
         QueueEndInlineEdit(f, true);
@@ -797,8 +865,9 @@ static void OnInlineEditWndProc(AnnotFilterToolbar* f, ControlBase::WndProcEvent
     }
 }
 
-// Opens a multi-line editor over the selected expanded row's comment area.
-// Esc cancels, Ctrl+Enter and clicking away commit.
+// Opens an editor in place over the selected expanded row: multi-line over
+// the comment area, single-line over the author or the date. Esc cancels,
+// (Ctrl+)Enter and clicking away commit.
 static void StartInlineEdit(AnnotFilterToolbar* f) {
     AnnotFilterWindow* w = f ? f->floatWnd : nullptr;
     VirtListBox* lb = ActiveList(f);
@@ -807,6 +876,7 @@ static void StartInlineEdit(AnnotFilterToolbar* f) {
         return;
     }
     EndInlineEdit(f, true);
+    AnnotRowField field = w->pendingField;
     int idx = lb->GetCurrentSelection();
     Annotation* annot = VisibleAnnotAt(f, idx);
     if (!annot || Type(annot) == AnnotationType::Widget) {
@@ -818,25 +888,42 @@ static void StartInlineEdit(AnnotFilterToolbar* f) {
         return;
     }
 
-    // over the comment area: below the type and author / date lines
     int lineDy = PlatformFontLineHeight(lb->font);
     int headerLines = 1;
     if (len(Author(annot)) > 0 || len(FormatPdfDateLocalTimeTemp(ModificationDate(annot))) > 0) {
         headerLines = 2;
     }
-    int top = rc.y + DpiScale(kExpandedRowPadY) + (headerLines * lineDy) + DpiScale(kExpandedTextGap);
-    int bottom = rc.Bottom() - DpiScale(kExpandedRowPadY);
-    int minDy = (3 * lineDy) + DpiScale(10);
-    int dy = std::max(bottom - top, minDy);
     Rect lbRc = lb->ContentRectInWindow();
-    dy = std::min(dy, lbRc.dy);
-    if (top + dy > lbRc.Bottom()) {
-        top = std::max(lbRc.y, lbRc.Bottom() - dy);
+    Rect editRc;
+    TempStr initial{};
+    if (field == AnnotRowField::Contents) {
+        // over the comment area: below the type and author / date lines
+        int top = rc.y + DpiScale(kExpandedRowPadY) + (headerLines * lineDy) + DpiScale(kExpandedTextGap);
+        int bottom = rc.Bottom() - DpiScale(kExpandedRowPadY);
+        int minDy = (3 * lineDy) + DpiScale(10);
+        int dy = std::max(bottom - top, minDy);
+        dy = std::min(dy, lbRc.dy);
+        if (top + dy > lbRc.Bottom()) {
+            top = std::max(lbRc.y, lbRc.Bottom() - dy);
+        }
+        editRc = {rc.x, top, rc.dx, dy};
+        initial = str::DupTemp(Contents(annot));
+        str::NormalizeNewlinesToLFInPlace(initial);
+        initial = str::LFToCRLFTemp(initial);
+    } else {
+        // over the author (left half) or the date (right half) of the meta line
+        int top = rc.y + DpiScale(kExpandedRowPadY) + lineDy - DpiScale(2);
+        int dy = lineDy + DpiScale(6);
+        int half = rc.dx / 2;
+        int x = field == AnnotRowField::Author ? rc.x : rc.x + half;
+        editRc = {x, top, half, dy};
+        initial = field == AnnotRowField::Author ? str::DupTemp(Author(annot))
+                                                 : FormatPdfDateLocalTimeTemp(ModificationDate(annot));
     }
 
     Edit::CreateArgs args;
     args.parent = w->hwnd;
-    args.isMultiLine = true;
+    args.isMultiLine = field == AnnotRowField::Contents;
     args.withFrame = true;
     args.textPadding = 3;
     args.font = GetAppFont();
@@ -847,15 +934,14 @@ static void StartInlineEdit(AnnotFilterToolbar* f) {
         delete edit;
         return;
     }
-    TempStr s = str::DupTemp(Contents(annot));
-    str::NormalizeNewlinesToLFInPlace(s);
-    edit->SetText(str::LFToCRLFTemp(s));
+    edit->SetText(initial);
     edit->onWndProc = MkFunc1(OnInlineEditWndProc, f);
 
     w->inlineEdit = edit;
     w->inlineAnnot = annot;
+    w->inlineField = field;
     w->inlineClosing = false;
-    edit->SetBounds({rc.x, top, rc.dx, dy});
+    edit->SetBounds(editRc);
     edit->SetFocus();
     EditSetCursorPosAtEnd(edit);
 }
@@ -907,6 +993,10 @@ static void UpdateFloatButtons(AnnotFilterToolbar* f) {
     if (w->notePreview && w->listBox) {
         Annotation* annot = VisibleAnnotAt(f, w->listBox->GetCurrentSelection());
         w->notePreview->SetText(annot ? Contents(annot) : Str{});
+        if (w->noteMeta) {
+            w->noteMeta->SetText(annot ? AnnotAuthorDateLineTemp(annot) : Str{});
+            w->noteMeta->RequestLayout();
+        }
     }
     if (w->btnDelete) {
         w->btnDelete->SetIsEnabled(nSel > 0);
@@ -934,23 +1024,13 @@ static void UpdateFloatButtons(AnnotFilterToolbar* f) {
     }
 }
 
-// the note preview and the "?" beside the filter box
-static void OnFloatToggleNote(AnnotFilterWindow* w, VirtMouseEvent*) {
-    gSettings->annotationsWindowShowNote = !gSettings->annotationsWindowShowNote;
-    ScheduleSaveSettings();
-    w->ApplyNoteVisibility();
-}
-
-// collapsed one-line rows vs. every annotation expanded to author, date and
-// the whole comment
-static void OnFloatToggleExpanded(AnnotFilterWindow* w, VirtMouseEvent*) {
+// re-reads AnnotationsWindowExpanded: the button, the row heights, the caret
+static void ApplyExpanded(AnnotFilterWindow* w) {
     AnnotFilterToolbar* f = (w && w->win) ? w->win->annotFilterToolbar : nullptr;
     if (!f) {
         return;
     }
     EndInlineEdit(f, true);
-    gSettings->annotationsWindowExpanded = !gSettings->annotationsWindowExpanded;
-    ScheduleSaveSettings();
     if (w->btnExpand) {
         w->btnExpand->isSelected = gSettings->annotationsWindowExpanded;
     }
@@ -966,8 +1046,74 @@ static void OnFloatToggleExpanded(AnnotFilterWindow* w, VirtMouseEvent*) {
     HwndInvalidate(w->hwnd, true);
 }
 
+// the note preview and the "?" beside the filter box. The expanded rows show
+// the whole comment already, so the preview and they exclude each other.
+static void OnFloatToggleNote(AnnotFilterWindow* w, VirtMouseEvent*) {
+    gSettings->annotationsWindowShowNote = !gSettings->annotationsWindowShowNote;
+    if (gSettings->annotationsWindowShowNote && gSettings->annotationsWindowExpanded) {
+        gSettings->annotationsWindowExpanded = false;
+        ApplyExpanded(w);
+    }
+    ScheduleSaveSettings();
+    w->ApplyNoteVisibility();
+}
+
+// collapsed one-line rows vs. every annotation expanded to author, date and
+// the whole comment
+static void OnFloatToggleExpanded(AnnotFilterWindow* w, VirtMouseEvent*) {
+    AnnotFilterToolbar* f = (w && w->win) ? w->win->annotFilterToolbar : nullptr;
+    if (!f) {
+        return;
+    }
+    gSettings->annotationsWindowExpanded = !gSettings->annotationsWindowExpanded;
+    if (gSettings->annotationsWindowExpanded && gSettings->annotationsWindowShowNote) {
+        gSettings->annotationsWindowShowNote = false;
+        w->ApplyNoteVisibility(); // also deselects the eye
+    }
+    ScheduleSaveSettings();
+    ApplyExpanded(w);
+}
+
 static void OnFloatSyntaxHelp(AnnotFilterWindow*, VirtMouseEvent*) {
     LaunchDocumentation(StrL(kAnnotSearchSyntaxDocUri));
+}
+
+// the note preview's height in lines (AnnotationsWindowNoteLines), clamped
+static int NoteLines() {
+    return limitValue(gSettings->annotationsWindowNoteLines, 1, 40);
+}
+
+// dragging the bar above the note preview resizes it; the list takes the
+// rest. The height snaps to whole text lines and persists.
+static void OnNoteSplitterMove(AnnotFilterWindow* w, VirtSplitter::MoveEvent* ev) {
+    VirtFixedLinesText* np = w->notePreview;
+    VirtListBox* lb = w->listBox;
+    if (!np || !lb || np->nLines <= 0) {
+        return;
+    }
+    Rect npb = np->BoundsInWindow();
+    Rect lbb = lb->BoundsInWindow();
+    Point cur = HwndGetCursorPos(w->hwnd);
+    int gap = DpiScaleByDpi(w->GetDpi(), kFloatWinGap);
+    int pad = np->padding.top + np->padding.bottom;
+    // FixedDy = n*(lineDy+2) - 2 + pad, so one line costs (FixedDy - pad + 2) / n
+    int perLine = std::max((np->FixedDy() - pad + 2) / np->nLines, 1);
+    int bottom = npb.y + npb.dy; // the preview's bottom edge stays put
+    int wantDy = bottom - cur.y - gap / 2;
+    int lines = (wantDy - pad + 2 + perLine / 2) / perLine;
+    // the list keeps at least three rows
+    int pool = bottom - lbb.y - gap - 3 * lb->GetItemHeight();
+    int maxLines = std::max((pool - pad + 2) / perLine, 1);
+    lines = limitValue(lines, 1, std::min(maxLines, 40));
+    if (ev->queryOnly || lines == np->nLines) {
+        return;
+    }
+    EndInlineEdit(w->win ? w->win->annotFilterToolbar : nullptr, true);
+    np->nLines = lines;
+    gSettings->annotationsWindowNoteLines = lines;
+    ScheduleSaveSettings();
+    w->DoLayout();
+    HwndInvalidate(w->hwnd, true);
 }
 
 static VirtIconButton* NewFloatIconButton(AnnotFilterWindow* w, Str tooltip,
@@ -1002,8 +1148,11 @@ void AnnotFilterWindow::ApplyNoteVisibility() {
     if (notePreview) {
         notePreview->SetVisibility(vis);
     }
-    if (noteGap) {
-        noteGap->SetVisibility(vis);
+    if (noteSplitter) {
+        noteSplitter->SetVisibility(vis);
+    }
+    if (noteMeta) {
+        noteMeta->SetVisibility(vis);
     }
     DoLayout();
     HwndInvalidate(hwnd, true);
@@ -1027,9 +1176,9 @@ void AnnotFilterWindow::BuildLayout() {
     headerListGap = new Spacer(0, gap);
     vbox->AddChild(headerListGap);
     vbox->AddChild(listBox, 1);
-    noteGap = new Spacer(0, gap);
-    vbox->AddChild(noteGap);
+    vbox->AddChild(noteSplitter);
     vbox->AddChild(notePreview);
+    vbox->AddChild(noteMeta);
     listButtonsGap = new Spacer(0, gap);
     vbox->AddChild(listButtonsGap);
     buttonsBox = new VBox();
@@ -1114,10 +1263,21 @@ bool AnnotFilterWindow::Create(MainWindow* mainWin) {
     {
         auto* c = new VirtFixedLinesText();
         c->font = GetAppFont();
-        c->nLines = kAnnotNotePreviewLines;
+        c->nLines = NoteLines();
         c->borderCol = ThemeEdgeColor();
         c->padding = DpiScaledInsets(4);
         notePreview = c;
+    }
+    {
+        noteSplitter = new VirtSplitter();
+        noteSplitter->type = SplitterType::Horiz;
+        noteSplitter->thickness = DpiScale(kFloatWinGap);
+        noteSplitter->onMove = MkFunc1(OnNoteSplitterMove, this);
+    }
+    {
+        noteMeta = new VirtText(Str{}, GetAppFont());
+        noteMeta->align = VirtTextAlign::Right;
+        noteMeta->SetColor(kColText, EnsureContrast(ThemeWindowTextDisabledColor(), colBg));
     }
 
     BuildLayout();
@@ -1149,6 +1309,9 @@ void AnnotFilterWindow::UpdateTheme() {
     if (notePreview) {
         notePreview->borderCol = ThemeEdgeColor();
     }
+    if (noteMeta) {
+        noteMeta->SetColor(kColText, EnsureContrast(ThemeWindowTextDisabledColor(), colBg));
+    }
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     UpdateFloatButtons(f);
 }
@@ -1171,6 +1334,9 @@ void AnnotFilterWindow::UpdateDpi(int dpi) {
         notePreview->font = appFont;
         notePreview->padding = DpiScaledInsets(4);
     }
+    if (noteMeta) {
+        noteMeta->font = appFont;
+    }
     int pad = DpiScaleByDpi(dpi, kFloatWinPadding);
     int gap = DpiScaleByDpi(dpi, kFloatWinGap);
     if (header) {
@@ -1178,6 +1344,9 @@ void AnnotFilterWindow::UpdateDpi(int dpi) {
     }
     if (headerListGap) {
         headerListGap->dy = gap;
+    }
+    if (noteSplitter) {
+        noteSplitter->thickness = gap;
     }
     if (rootPadding) {
         rootPadding->insets = Insets{pad, pad, pad, pad};
@@ -1341,6 +1510,17 @@ void ToggleAnnotFilterExpanded(MainWindow* win) {
     OnFloatToggleExpanded(f->floatWnd, nullptr);
 }
 
+// tests start an in-place field edit over -dbg-control: 0 comment, 1 author,
+// 2 date (a script cannot land a double-click on the meta line reliably)
+void AnnotFilterStartFieldEdit(MainWindow* win, int field) {
+    AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
+    if (!f || !f->floatWnd) {
+        return;
+    }
+    f->floatWnd->pendingField = (AnnotRowField)limitValue(field, 0, 2);
+    StartInlineEdit(f);
+}
+
 void HideAnnotFilterWindow(MainWindow* win) {
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     if (!f || !f->floatWnd || !f->floatWnd->hwnd) {
@@ -1489,8 +1669,17 @@ TempStr AnnotFilterToolbarStateTemp(MainWindow* win) {
     if (f && f->floatWnd && f->floatWnd->notePreview) {
         VirtFixedLinesText* np = f->floatWnd->notePreview;
         bool shown = np->GetVisibility() == Visibility::Visible;
-        out.Append(fmt("note=%d noteWrapDx=%d noteDx=%d noteText=%s\n", shown ? 1 : 0, np->layoutDx,
-                       np->ContentRectInWindow().dx, np->PlainTextTemp()));
+        Rect nr = np->BoundsInWindow();
+        out.Append(fmt("note=%d noteWrapDx=%d noteDx=%d noteLines=%d noteRect=%d,%d,%d,%d noteText=%s\n", shown ? 1 : 0,
+                       np->layoutDx, np->ContentRectInWindow().dx, np->nLines, nr.x, nr.y, nr.dx, nr.dy,
+                       np->PlainTextTemp()));
+        VirtText* nm = f->floatWnd->noteMeta;
+        out.Append(fmt("noteMeta=%s\n", nm ? nm->s : Str{}));
+    }
+    if (f) {
+        Annotation* caret = VisibleAnnotAt(f, sel);
+        out.Append(fmt("selAuthor=%s selDate=%s\n", caret ? Author(caret) : Str{},
+                       caret ? Str(FormatPdfDateLocalTimeTemp(ModificationDate(caret))) : Str{}));
     }
     int deleteOn = 0;
     int discardOn = 0;
