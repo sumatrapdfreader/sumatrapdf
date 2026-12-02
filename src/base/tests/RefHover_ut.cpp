@@ -324,6 +324,34 @@ static void TwoColumnLeftEntryStaysInColumn() {
     utassert(box.y + box.dy < 240.f);
 }
 
+static void OutdentedLeftEntryStaysInColumn() {
+    WCHAR text[512];
+    Rect coords[512];
+    int n = 0;
+    AddText(text, coords, n, 512, L"[2]", 70, 200);
+    AddText(text, coords, n, 512, L"Continuation of the left entry", 90, 215);
+    AddText(text, coords, n, 512, L"[3] Another left entry", 70, 250);
+    AddText(text, coords, n, 512, L"[7] Unrelated right column entry", 330, 206);
+    AddText(text, coords, n, 512, L"[8] Another right column entry", 330, 225);
+    RectF box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 90.f, 200.f);
+    utassert(!IsEmpty(box));
+    utassert(box.x <= 70.f);
+    utassert(box.Right() < 330.f);
+}
+
+static void MidLineDestKeepsEntryStart() {
+    WCHAR text[512];
+    Rect coords[512];
+    int n = 0;
+    AddText(text, coords, n, 512, L"Smith, 2020. Test reference in a single column", 60, 200);
+    AddText(text, coords, n, 512, L"more text in the same reference", 110, 215);
+    AddText(text, coords, n, 512, L"Jones, 2021. Next reference in this column", 60, 270);
+    RectF box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 150.f, 200.f);
+    utassert(!IsEmpty(box));
+    utassert(box.x <= 60.f);
+    utassert(box.Bottom() < 270.f);
+}
+
 // (3g) Bracket entry wraps across a 2-column page break ("[63]"-style): the
 // last entry in the left column ends near the page bottom with no sibling
 // "[" or blank-line gap to close it, and continues at the top of the next
@@ -1423,6 +1451,8 @@ void RefHoverTest() {
     SparseTextReturnsWholePage();
     TwoColumnLeftEntryStaysInColumn();
     TwoColumnRightEntryStaysInColumn();
+    OutdentedLeftEntryStaysInColumn();
+    MidLineDestKeepsEntryStart();
     ColumnWrapContinuationDetected();
     ColumnWrapContinuationRejectsUnrelatedBodyText();
     PlainTextCitationDetected();

@@ -67,10 +67,9 @@ export async function testit(): Promise<void> {
       if (page !== 2) {
         throw new Error(`refhover-column: preview is not on the dest page: ${raw}`);
       }
-      // the entry is in the right column (x ~ 297); the bug cropped the left
-      // column (x ~ 30)
-      if (x < 250) {
-        throw new Error(`refhover-column: popup crops the wrong column: ${raw}`);
+      // Include the label at x=303.6 and leave the left-column tail out.
+      if (x < 295 || x > 303) {
+        throw new Error(`refhover-column: popup misses the right column's start: ${raw}`);
       }
     },
     [pdf],
