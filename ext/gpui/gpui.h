@@ -9195,6 +9195,9 @@ struct WinOpts {
 
     Size minSize = {};
     Size maxSize = {};
+
+    Str appId;
+    Str iconPng;
 };
 
 struct FrameTiming {

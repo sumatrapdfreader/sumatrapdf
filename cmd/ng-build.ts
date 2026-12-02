@@ -276,6 +276,7 @@ async function main(): Promise<void> {
       manual: !web,
       compress: !web,
       fonts: embedFonts,
+      linuxWindowIcon: plat === "linux",
     });
   }
 

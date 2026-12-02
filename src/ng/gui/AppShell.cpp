@@ -26,6 +26,7 @@
 #include "EngineBase.h"
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
+#include "EmbeddedResources.h"
 #include "TextSelection.h"
 #include "ProgressUpdateUI.h"
 #include "TextSearch.h"
@@ -4071,6 +4072,13 @@ MainWindow* AppShellCreateWindow(gp::App* app, int dipW, int dipH, bool hiddenUn
     // orig sets tabsInTitlebar from UseTabs when it creates the frame
     gp::WinOpts opts;
     opts.clientTitleBar = CanHaveTabsInTitlebar() && (SettingsUseTabs() || !gSettings->showCaption);
+#if OS_LINUX
+    // Match sumatrapdf.desktop and supply an icon for portable builds.
+    opts.appId = GStrL("sumatrapdf");
+    int iconSize = 0;
+    AutoFree<u8> icon(GetEmbeddedFileData(StrL("sumatrapdf-64.png"), &iconSize));
+    opts.iconPng = ToGpui(Str((const char*)icon.Get(), iconSize));
+#endif
     // drawn while hidden; MaybeRevealStartupWindow shows it
     opts.show = !hiddenUntilReady;
     ui->hiddenUntilReady = hiddenUntilReady;

@@ -5,6 +5,7 @@ GenericName=Document Viewer
 Comment=View PDF, ePub, MOBI, CHM, XPS, DjVu, CBZ and CBR documents
 Exec=sumatrapdf %F
 Icon=sumatrapdf
+StartupWMClass=sumatrapdf
 Terminal=false
 Categories=Office;Viewer;
 Keywords=pdf;epub;mobi;chm;xps;djvu;comic;cbz;cbr;ebook;viewer;

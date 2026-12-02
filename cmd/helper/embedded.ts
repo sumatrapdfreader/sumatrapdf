@@ -53,6 +53,7 @@ export type PackOptions = {
   compress: boolean;
   /** false leaves the fonts out; the app downloads them (see cmd/upload-fonts.ts) */
   fonts: boolean;
+  linuxWindowIcon?: boolean;
 };
 
 const packDefaults: PackOptions = { manual: true, compress: true, fonts: true };
@@ -78,6 +79,10 @@ export async function packEmbedded(
   if (!existsSync(translations)) writeChanged(translations, "");
   inputs.set("translations.txt", translations);
   for (const name of extScripts) inputs.set(name, join(inputRoot, "ext", name));
+  if (opts.linuxWindowIcon) {
+    const icon = "sumatrapdf-64.png";
+    inputs.set(icon, join(inputRoot, "src/ng/linux/icons", icon));
+  }
   if (opts.fonts) {
     for (const [forge, patterns] of fontPatterns) {
       const fontDir = join(inputRoot, "ext/mupdf/resources/fonts", forge);

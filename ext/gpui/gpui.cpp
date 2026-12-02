@@ -28207,6 +28207,8 @@ Window* WindowAlloc(App* app, WinOpts opts) {
     Window* win = new Window();
     win->app = app;
     win->opts = opts;
+    win->opts.appId = {};
+    win->opts.iconPng = {};
     win->paint.transparent = opts.transparent && PlatWindowCanBeTransparent();
     win->anim = opts.anim;
 
@@ -260910,6 +260912,66 @@ static void SetUndecorated(XWindow xwin) {
                     PropModeReplace, (unsigned char*)&hints, 5);
 }
 
+static void SetWindowIcon(XWindow xwin, GdkPixbuf* icon) {
+    int width = gdk_pixbuf_get_width(icon);
+    int height = gdk_pixbuf_get_height(icon);
+    int64_t pixelCount = (int64_t)width * height;
+    constexpr int kDimensions = 2;
+    constexpr int kChangePropertyHeader = 6;
+    if (pixelCount + kDimensions + kChangePropertyHeader >
+        XMaxRequestSize(gDpy)) {
+        return;
+    }
+
+    Vec<unsigned long> argb;
+    if (!VecResize(argb, (int)pixelCount + kDimensions)) {
+        return;
+    }
+    argb[0] = width;
+    argb[1] = height;
+    const uint8_t* pixels = gdk_pixbuf_read_pixels(icon);
+    int stride = gdk_pixbuf_get_rowstride(icon);
+    int channels = gdk_pixbuf_get_n_channels(icon);
+    bool hasAlpha = gdk_pixbuf_get_has_alpha(icon);
+    int i = kDimensions;
+    for (int y = 0; y < height; y++) {
+        const uint8_t* p = pixels + (size_t)y * stride;
+        for (int x = 0; x < width; x++, p += channels) {
+            unsigned long alpha = hasAlpha ? p[3] : 255;
+            argb[i++] = (alpha << 24) | ((unsigned long)p[0] << 16) |
+                        ((unsigned long)p[1] << 8) | p[2];
+        }
+    }
+    Atom property = XInternAtom(gDpy, "_NET_WM_ICON", False);
+    XChangeProperty(gDpy, xwin, property, XA_CARDINAL, 32, PropModeReplace,
+                    (const unsigned char*)argb.els, len(argb));
+}
+
+static void SetWindowIdentity(XWindow xwin, const WinOpts& opts) {
+    if (len(opts.appId) > 0) {
+        TempStr id = StrDupTemp(opts.appId);
+        XClassHint hint{id.s, id.s};
+        XSetClassHint(gDpy, xwin, &hint);
+    }
+    if (len(opts.iconPng) == 0) {
+        return;
+    }
+    GdkPixbufLoader* loader = gdk_pixbuf_loader_new_with_type("png", nullptr);
+    if (!loader) {
+        return;
+    }
+    bool wrote = gdk_pixbuf_loader_write(loader, (const uint8_t*)opts.iconPng.s,
+                                         len(opts.iconPng), nullptr);
+    bool closed = gdk_pixbuf_loader_close(loader, nullptr);
+    if (wrote && closed) {
+        GdkPixbuf* icon = gdk_pixbuf_loader_get_pixbuf(loader);
+        if (icon) {
+            SetWindowIcon(xwin, icon);
+        }
+    }
+    g_object_unref(loader);
+}
+
 static void SetWindowType(XWindow xwin, const WinOpts& opts) {
     const char* type = nullptr;
     if (opts.kind == WindowKind::Dialog) {
@@ -264079,6 +264141,7 @@ Window* WindowOpen(App* app, Str title, int dipW, int dipH, WinOpts opts) {
     XiSelect(pw->xwin, nullptr, 0);
 
     XSetWMProtocols(gDpy, pw->xwin, &aWmDeleteWindow, 1);
+    SetWindowIdentity(pw->xwin, opts);
 
     Atom xdndVersion = 5;
     XChangeProperty(gDpy, pw->xwin, aXdndAware, XA_ATOM, 32, PropModeReplace,
