@@ -2450,6 +2450,12 @@ const globalPrefs: Field[] = [
     false,
     "if true, the Annotations window shows the selected annotation's note under the list",
   ).ver("3.7"),
+  field(
+    "AnnotationsWindowExpanded",
+    Bool,
+    false,
+    "if true, the Annotations window shows every annotation expanded: author, date and the full comment",
+  ).ver("3.7"),
   compactStruct("HelpWindowPos", windowPos, "position/size of the in-app Help: Manual window")
     .structName("Rect")
     .ver("3.7")

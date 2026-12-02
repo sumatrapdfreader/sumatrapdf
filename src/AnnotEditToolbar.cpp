@@ -2411,6 +2411,158 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
     gfx->DrawText(pageStr, rcPage, gfxTextEllipsis | gfxTextVCenter | gfxTextRight, font, colText);
 }
 
+// --- the expanded annotation list rows (AnnotationsWindowExpanded) ----------
+
+// greedy word wrap of LF-normalized `text` into lines at most `dx` wide; a
+// word wider than `dx` gets its own line (the painter elides it). Lines are
+// copies, so they outlive `text`. Explicit blank lines stay, except at the end
+static void WrapTextLines(PlatformFont* font, Str text, int dx, StrVec& out) {
+    int spaceDx = PlatformFontMeasureText(font, StrL(" ")).dx;
+    Str rest = text;
+    for (;;) {
+        int nl = str::IndexOfChar(rest, '\n');
+        Str para = nl < 0 ? rest : Str(rest.s, nl);
+        int i = 0;
+        int n = len(para);
+        int lineStart = -1;
+        int lineEnd = -1;
+        int lineDx = 0;
+        while (i < n) {
+            while (i < n && str::IsWs(para.s[i])) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int wordStart = i;
+            while (i < n && !str::IsWs(para.s[i])) {
+                i++;
+            }
+            int wordDx = PlatformFontMeasureText(font, Str(para.s + wordStart, i - wordStart)).dx;
+            if (lineStart < 0) {
+                lineStart = wordStart;
+                lineDx = wordDx;
+            } else if (lineDx + spaceDx + wordDx > dx) {
+                out.Append(Str(para.s + lineStart, lineEnd - lineStart));
+                lineStart = wordStart;
+                lineDx = wordDx;
+            } else {
+                lineDx += spaceDx + wordDx;
+            }
+            lineEnd = i;
+        }
+        if (lineStart >= 0) {
+            out.Append(Str(para.s + lineStart, lineEnd - lineStart));
+        } else {
+            out.Append(Str{});
+        }
+        if (nl < 0) {
+            break;
+        }
+        rest = Str(rest.s + nl + 1, len(rest) - nl - 1);
+    }
+    while (out.size > 0 && len(out.At(out.size - 1)) == 0) {
+        out.RemoveAt(out.size - 1);
+    }
+}
+
+static TempStr AnnotDateTemp(Annotation* annot) {
+    return FormatPdfDateLocalTimeTemp(ModificationDate(annot));
+}
+
+static void WrapAnnotContents(PlatformFont* font, Annotation* annot, int dx, StrVec& out) {
+    Str contents = Contents(annot);
+    if (len(contents) == 0 || dx <= 0) {
+        return;
+    }
+    TempStr s = str::DupTemp(contents);
+    str::NormalizeNewlinesToLFInPlace(s);
+    WrapTextLines(font, s, dx, out);
+}
+
+int MeasureAnnotListRowExpanded(PlatformFont* font, int dx, Annotation* annot) {
+    int lineDy = PlatformFontLineHeight(font);
+    int textDx = dx - (2 * DpiScale(kExpandedRowPadX));
+    // header (type + page), then author / date when either exists
+    int dy = lineDy;
+    if (len(Author(annot)) > 0 || len(AnnotDateTemp(annot)) > 0) {
+        dy += lineDy;
+    }
+    AutoArenaSavepoint tempScope;
+    StrVec lines;
+    WrapAnnotContents(font, annot, textDx, lines);
+    if (lines.size > 0) {
+        dy += DpiScale(kExpandedTextGap) + (lines.size * lineDy);
+    }
+    return dy + (2 * DpiScale(kExpandedRowPadY)) + DpiScale(1);
+}
+
+// Type + page on the first line, author + date on the second, then the whole
+// comment, wrapped; a rule under the row separates the entries
+void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* annot, const StrVec& filterWords,
+                              Vec<u8>& hlScratch, Color colBg, Color colText, bool selected) {
+    if (!gfx || !annot) {
+        return;
+    }
+    if (IsSpecialColor(colBg)) {
+        colBg = GetSysColor(COLOR_WINDOW);
+    }
+    if (IsSpecialColor(colText)) {
+        colText = GetSysColor(COLOR_WINDOWTEXT);
+    }
+    if (selected) {
+        colBg = AccentColor(colBg, 30);
+    }
+    gfx->FillRect(rc, colBg);
+
+    int lineDy = PlatformFontLineHeight(font);
+    Color colMuted = EnsureContrast(ThemeWindowDarkerTextColor(), colBg);
+    Rect r = rc;
+    r.SubLR(DpiScale(kExpandedRowPadX), DpiScale(kExpandedRowPadX));
+    r.SubTB(DpiScale(kExpandedRowPadY), DpiScale(kExpandedRowPadY));
+    if (r.dx <= 0 || r.dy <= 0) {
+        return;
+    }
+    gfx->PushClip(r);
+    int y = r.y;
+
+    TempStr pageStr = fmt("%d", annot->pageNo);
+    int pageDx = gfx->MeasureText(pageStr, font).dx;
+    Rect rcPage = {r.x + r.dx - pageDx, y, pageDx, lineDy};
+    gfx->DrawText(pageStr, rcPage, gfxTextRight | gfxTextVCenter, font, colMuted);
+    Str typeName = AnnotationReadableNameTemp(annot->type);
+    Rect rcType = {r.x, y, std::max(0, rcPage.x - DpiScale(10) - r.x), lineDy};
+    gfx->DrawText(typeName, rcType, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
+    y += lineDy;
+
+    Str author = Author(annot);
+    TempStr date = AnnotDateTemp(annot);
+    if (len(author) > 0 || len(date) > 0) {
+        int dateDx = gfx->MeasureText(date, font).dx;
+        Rect rcDate = {r.x + r.dx - dateDx, y, dateDx, lineDy};
+        gfx->DrawText(date, rcDate, gfxTextRight | gfxTextVCenter, font, colMuted);
+        Rect rcAuthor = {r.x, y, std::max(0, rcDate.x - DpiScale(10) - r.x), lineDy};
+        gfx->DrawText(author, rcAuthor, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colMuted);
+        y += lineDy;
+    }
+
+    AutoArenaSavepoint tempScope;
+    StrVec lines;
+    WrapAnnotContents(font, annot, r.dx, lines);
+    if (lines.size > 0) {
+        y += DpiScale(kExpandedTextGap);
+        for (Str line : lines) {
+            Rect rcLine = {r.x, y, r.dx, lineDy};
+            DrawMaybeHighlightedText(gfx, rcLine, line, filterWords, hlScratch, colBg, false, false,
+                                     gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
+            y += lineDy;
+        }
+    }
+    gfx->PopClip();
+
+    gfx->FillRect({rc.x, rc.y + rc.dy - DpiScale(1), rc.dx, DpiScale(1)}, ThemeEdgeColor());
+}
+
 constexpr const WCHAR* kAnnotationHoverOverlayClassName = L"SumatraAnnotationHoverOverlay";
 
 struct AnnotationHoverOverlay {

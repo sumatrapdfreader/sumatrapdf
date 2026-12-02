@@ -382,15 +382,28 @@ struct VirtListBox : VirtCtrl {
         bool selected = false;
     };
 
+    struct MeasureItemsEvent {
+        VirtListBox* listBox = nullptr;
+        // the width rows are drawn at
+        int itemsDx = 0;
+        // one height per item; left empty for uniform GetItemHeight() rows
+        Vec<int>* heights = nullptr;
+    };
+
     using SelectionChangedHandler = Func0;
     using DoubleClickHandler = Func0;
     using DrawItemHandler = Func1<DrawItemEvent*>;
+    using MeasureItemsHandler = Func1<MeasureItemsEvent*>;
 
     ListBoxModel* model = nullptr; // owned
     SelectionChangedHandler onSelectionChanged;
     DoubleClickHandler onDoubleClick;
     // when not set, rows are drawn as plain text
     DrawItemHandler onDrawItem;
+    // when set, rows can have per-item heights (the expanded annotations list)
+    MeasureItemsHandler onMeasureItems;
+    // after scrollY changed
+    Func0 onScrolled;
 
     PlatformFont* font = nullptr; // not owned, interned
     // colors: kColList* (kColListSel / kColListScrollbar are derived from
@@ -455,11 +468,22 @@ struct VirtListBox : VirtCtrl {
     int MaxScrollY();
     bool ScrollTo(int y);
     bool ScrollBy(int dy);
+    // re-asks onMeasureItems; call after the data or its rendering changed
+    void RemeasureItems();
 
   private:
     int selIdx = -1;
     int anchorIdx = -1;
     Vec<u8> selected;
+    // cumulative row offsets (ItemsCount()+1 entries) when onMeasureItems
+    // returned per-item heights; empty = uniform rows
+    Vec<int> rowYs;
+    int measuredDx = 0;
+    bool HasVarRows();
+    int ContentDy();
+    int RowTop(int idx);
+    int RowDy(int idx);
+    int RowFromY(int y);
     // EnsureVisible() called before the first layout; applied by SetBounds()
     int pendingVisibleIdx = -1;
     bool draggingThumb = false;

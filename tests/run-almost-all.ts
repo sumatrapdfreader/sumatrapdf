@@ -408,6 +408,7 @@ import { testit as issue6136 } from "./issue-6136.ts";
 import { testit as issueTrimMargins } from "./issue-trim-margins.ts";
 import { testit as trimEmptyMarginsRestore } from "./trim-empty-margins-restore.ts";
 import { testit as annotFilterSyntax } from "./annot-filter-syntax.ts";
+import { testit as annotListExpanded } from "./annot-list-expanded.ts";
 import { testit as annotCutPaste } from "./annot-cut-paste.ts";
 import { testit as ctxMenuReload } from "./ctx-menu-reload.ts";
 import { testit as tabCtxMenuClose } from "./tab-ctx-menu-close.ts";
@@ -1095,6 +1096,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6120", issue6120],
   ["issue-6123", issue6123],
   ["annot-filter-syntax", annotFilterSyntax],
+  ["annot-list-expanded", annotListExpanded],
   ["annot-filter-close-tab", annotFilterCloseTab],
   ["annot-filter-close-window", annotFilterCloseWindow],
   ["issue-6136", issue6136],

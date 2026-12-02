@@ -1964,6 +1964,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 PaintAnnotFilterWindow(win);
             } else if (str::EqI(action, StrL("note"))) {
                 ToggleAnnotFilterNote(win);
+            } else if (str::EqI(action, StrL("expand"))) {
+                ToggleAnnotFilterExpanded(win);
             }
             AppendTestResult(req, 0, AnnotFilterToolbarStateTemp(win));
             break;

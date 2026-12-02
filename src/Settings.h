@@ -973,6 +973,9 @@ struct Settings {
     // if true, the Annotations window shows the selected annotation's note
     // under the list
     bool annotationsWindowShowNote;
+    // if true, the Annotations window shows every annotation expanded:
+    // author, date and the full comment
+    bool annotationsWindowExpanded;
     // zoom levels which zooming steps through in addition to Fit Page and
     // Fit Width. The largest value is also the highest zoom that can be
     // set at all, so listing levels above 6400 (up to 1000000) is how you
