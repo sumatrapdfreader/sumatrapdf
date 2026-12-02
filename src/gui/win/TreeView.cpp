@@ -210,6 +210,17 @@ void TreeView::WndProc(ControlBase::WndProcEvent* ev) {
     LPARAM lparam = ev->lparam;
     TreeView* w = this;
 
+    if ((msg == WM_HSCROLL || msg == WM_MOUSEHWHEEL) && onCustomDraw.IsValid()) {
+        int oldPos = GetScrollPos(hwnd, SB_HORZ);
+        ev->result = FinalWindowProc(msg, wparam, lparam);
+        ev->didHandle = true;
+        if (GetScrollPos(hwnd, SB_HORZ) != oldPos) {
+            // Native scrolling moves existing pixels, including custom labels anchored to the client edge.
+            HwndInvalidate(hwnd);
+        }
+        return;
+    }
+
     if (WM_RBUTTONDOWN == msg) {
         // this is needed to make right click trigger context menu
         // otherwise it gets turned into NM_CLICK and it somehow
