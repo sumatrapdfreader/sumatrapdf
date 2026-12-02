@@ -260528,6 +260528,35 @@ static bool CreateNativeOverlay(PlatWindow* pw) {
     DestroyNativeOverlay(overlay);
     return false;
 }
+static void X11SetWindowIcon( ::Window xwin,
+                              const uint8_t* rgba,
+                              int width,
+                              int height) {
+    if (!rgba || width <= 0 || height <= 0) {
+        return;
+    }
+
+    std::vector<unsigned long> data;
+    data.reserve(2 + (size_t)width * height);
+    data.push_back((unsigned long)width);
+    data.push_back((unsigned long)height);
+
+    for (int i = 0; i < width * height; ++i) {
+        unsigned long r = rgba[i * 4 + 0];
+        unsigned long g = rgba[i * 4 + 1];
+        unsigned long b = rgba[i * 4 + 2];
+        unsigned long a = rgba[i * 4 + 3];
+
+        data.push_back((a << 24) | (r << 16) | (g << 8) | b);
+    }
+
+    Atom netWmIcon = XInternAtom(gDpy, "_NET_WM_ICON", False);
+    XChangeProperty(gDpy, xwin, netWmIcon, XA_CARDINAL, 32,
+                    PropModeReplace,
+                    reinterpret_cast<const unsigned char*>(data.data()),
+                    (int)data.size());
+}
+
 
 static XWindow RootSibling(XWindow window) {
     while (window && window != gRoot) {
@@ -264075,6 +264104,13 @@ Window* WindowOpen(App* app, Str title, int dipW, int dipH, WinOpts opts) {
         delete pw;
         return nullptr;
     }
+    X11SetWindowIcon(pw->xwin, rgbaPixels, iconWidth, iconHeight);
+
+    XClassHint classHint = {};
+    classHint.res_name = (char*)"sumatrapdf";
+    classHint.res_class = (char*)"SumatraPDF";
+    XSetClassHint(gDpy, pw->xwin, &classHint);
+
     win->plat = pw;
     XiSelect(pw->xwin, nullptr, 0);
 
