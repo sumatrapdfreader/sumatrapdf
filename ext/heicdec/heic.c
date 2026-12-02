@@ -1203,6 +1203,8 @@ int  heic_simd_sao_edge_h_row(const uint16_t *srow, uint16_t *drow, int x0, int 
 
 int  heic_simd_sao_edge_v_row(const uint16_t *src, uint16_t *dst, int stride, int y,
                               int x0, int x1, const int offset_table[5], int max_val);
+
+int  heic_simd_u8_to_u16_row(uint16_t *dst, const uint8_t *src, int n);
 #if HEIC_NEON
 void heic_neon_transform4(const int16_t *coeffs, int16_t *out, int bit_depth, int dst);
 int  heic_neon_intra_ang_horizontal(uint16_t *dst, int stride, const int32_t *ref,
@@ -12979,6 +12981,31 @@ int heic_simd_mc_weight_row_wide(const int32_t *a, const int32_t *b, int n,
 }
 #endif
 
+int heic_simd_u8_to_u16_row(uint16_t *dst, const uint8_t *src, int n)
+{
+#if HEIC_X86
+    int x = 0;
+    if (!g_simd) return 0;
+
+    for (; x + 16 <= n; x += 16) {
+        __m128i b = _mm_loadu_si128((const __m128i *)(src + x));
+        _mm_storeu_si128((__m128i *)(dst + x), _mm_cvtepu8_epi16(b));
+        _mm_storeu_si128((__m128i *)(dst + x + 8), _mm_cvtepu8_epi16(_mm_srli_si128(b, 8)));
+    }
+    for (; x + 8 <= n; x += 8) {
+        __m128i b = _mm_loadl_epi64((const __m128i *)(src + x));
+        _mm_storeu_si128((__m128i *)(dst + x), _mm_cvtepu8_epi16(b));
+    }
+    for (; x < n; x++) dst[x] = src[x];
+    return 1;
+#else
+    (void)dst;
+    (void)src;
+    (void)n;
+    return 0;
+#endif
+}
+
 #define HEIC_MAX_INTRA 32
 #define HEIC_BORDER_N  (4 * HEIC_MAX_INTRA + 1)
 
@@ -19711,13 +19738,6 @@ int heic_hevc_decode_refs(heic_ctx *ctx, const heic_hvcc *cfg,
 #include <dav1d/dav1d.h>
 #include <string.h>
 
-/* SumatraPDF: _mm_cvtepu8_epi16 is SSE4.1, so only where heic_simd_init found it */
-#if HEIC_X86
-#define HEIC_AV1_X86 1
-#else
-#define HEIC_AV1_X86 0
-#endif
-
 void heic_dav1d_ctx_close(heic_ctx *ctx)
 {
     if (!ctx || !ctx->dav1d_ctx) return;
@@ -19738,25 +19758,8 @@ static void plane8_to_u16(uint16_t *dst, const uint8_t *src, int w, int h,
     for (y = 0; y < h; y++) {
         const uint8_t *s = src + (size_t)y * (size_t)src_stride;
         uint16_t *d = dst + (size_t)y * (size_t)dst_stride;
-        x = 0;
-#if HEIC_AV1_X86
-        if (!g_simd) {
-            for (; x < w; x++) d[x] = s[x];
-            continue;
-        }
-        for (; x + 16 <= w; x += 16) {
-            __m128i b = _mm_loadu_si128((const __m128i *)(s + x));
-            __m128i lo = _mm_cvtepu8_epi16(b);
-            __m128i hi = _mm_cvtepu8_epi16(_mm_srli_si128(b, 8));
-            _mm_storeu_si128((__m128i *)(d + x), lo);
-            _mm_storeu_si128((__m128i *)(d + x + 8), hi);
-        }
-        for (; x + 8 <= w; x += 8) {
-            __m128i b = _mm_loadl_epi64((const __m128i *)(s + x));
-            _mm_storeu_si128((__m128i *)(d + x), _mm_cvtepu8_epi16(b));
-        }
-#endif
-        for (; x < w; x++) d[x] = s[x];
+        if (heic_simd_u8_to_u16_row(d, s, w)) continue;
+        for (x = 0; x < w; x++) d[x] = s[x];
     }
 }
 
