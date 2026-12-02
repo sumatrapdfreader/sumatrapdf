@@ -699,8 +699,10 @@ struct LineRun {
     int rightX;
 };
 
-// Expand a line run without crossing column gutters.
-static LineRun LineRunExtent(WStr text, const Rect* coords, int anchorIdx) {
+// Expand a line run without crossing column gutters. leftLimit keeps the
+// left expansion out of a neighboring column (a justified line there can end
+// within the bridged gap of the gutter).
+static LineRun LineRunExtent(WStr text, const Rect* coords, int anchorIdx, int leftLimit = INT_MIN) {
     constexpr int kMaxLineGapPt = 20;
     int sy = coords[anchorIdx].y;
     LineRun run{anchorIdx, coords[anchorIdx].x, coords[anchorIdx].x + coords[anchorIdx].dx};
@@ -713,6 +715,9 @@ static LineRun LineRunExtent(WStr text, const Rect* coords, int anchorIdx) {
             }
             Rect r = coords[i];
             if (r.y < sy - 3 || r.y > sy + 3) {
+                continue;
+            }
+            if (r.x < leftLimit) {
                 continue;
             }
             if (r.x < run.leftX && r.x + r.dx >= run.leftX - kMaxLineGapPt) {
@@ -1282,26 +1287,32 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
     // Allow labels slightly left of destX while excluding columns further left.
     int columnLeft = (destX >= 0.f) ? dX - 15 : INT_MIN;
 
-    // Pick the line nearest destY, then its leftmost glyph; a higher line may belong to another column.
+    // Pick the line nearest destY, then its leftmost glyph; a higher line may
+    // belong to another column. Glyphs at destX and beyond first: the slack
+    // left of destX is for out-dented labels, and a neighboring column's
+    // justified line can end inside it, nearer to destY than the label line.
     int startIdx = -1;
-    int bestDistY = INT_MAX;
-    int bestX = INT_MAX;
-    for (int i = 0; i < text.len; i++) {
-        if (IsGlyphSpace(text.s[i])) {
-            continue;
-        }
-        Rect r = coords[i];
-        if (r.y < dY - 5 || r.y > dY + 30) {
-            continue;
-        }
-        if (r.x < columnLeft) {
-            continue;
-        }
-        int distY = abs(r.y - dY);
-        if (distY < bestDistY || (distY == bestDistY && r.x < bestX)) {
-            bestDistY = distY;
-            bestX = r.x;
-            startIdx = i;
+    for (int pass = 0; pass < 2 && startIdx < 0; pass++) {
+        int passLeft = (pass == 0 && destX >= 0.f) ? dX - 2 : columnLeft;
+        int bestDistY = INT_MAX;
+        int bestX = INT_MAX;
+        for (int i = 0; i < text.len; i++) {
+            if (IsGlyphSpace(text.s[i])) {
+                continue;
+            }
+            Rect r = coords[i];
+            if (r.y < dY - 5 || r.y > dY + 30) {
+                continue;
+            }
+            if (r.x < passLeft) {
+                continue;
+            }
+            int distY = abs(r.y - dY);
+            if (distY < bestDistY || (distY == bestDistY && r.x < bestX)) {
+                bestDistY = distY;
+                bestX = r.x;
+                startIdx = i;
+            }
         }
     }
     if (startIdx < 0) {
@@ -1309,7 +1320,7 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
     }
 
     // Links can point mid-line. Recover its left edge without crossing a column gutter.
-    LineRun run = LineRunExtent(text, coords, startIdx);
+    LineRun run = LineRunExtent(text, coords, startIdx, columnLeft);
     int lineRunRightX = run.rightX;
     // Keep an existing bracket label; walking left could cross a narrow gutter.
     if (text.s[startIdx] != L'[') {
@@ -1346,7 +1357,7 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
             }
         }
         if (headIdx >= 0) {
-            run = LineRunExtent(text, coords, headIdx);
+            run = LineRunExtent(text, coords, headIdx, columnLeft);
             startIdx = run.leftIdx;
             lineRunRightX = run.rightX;
         }
@@ -1438,7 +1449,7 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
             }
         }
         if (bodyIdx >= 0) {
-            LineRun bodyRun = LineRunExtent(text, coords, bodyIdx);
+            LineRun bodyRun = LineRunExtent(text, coords, bodyIdx, columnLeft);
             entryBodyLeftX = bodyRun.leftX;
             columnRightX = std::max(bodyRun.rightX + 40, columnRightX);
         }
