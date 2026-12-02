@@ -404,6 +404,18 @@ function assemblePdf(sigDict: string, spec: PdfSignSpec): Buffer {
   return Buffer.from(body, "latin1");
 }
 
+export function appendPdfRevision(pdf: Buffer, objects: [number, string][], size: number): Buffer {
+  const prev = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(pdf.toString("latin1"))![1];
+  let body = "";
+  let xref = "xref\n";
+  for (const [num, obj] of objects) {
+    xref += `${num} 1\n${String(pdf.length + body.length).padStart(10, "0")} 00000 n \n`;
+    body += `${num} 0 obj\n${obj}\nendobj\n`;
+  }
+  const trailer = `trailer\n<< /Size ${size} /Root 1 0 R /Prev ${prev} >>\nstartxref\n${pdf.length + body.length}\n%%EOF\n`;
+  return Buffer.concat([pdf, Buffer.from(body + xref + trailer, "latin1")]);
+}
+
 // Writes a one-page PDF with a PAdES signature made directly with these keys.
 export function writeSignedPdf(path: string, spec: PdfSignSpec): void {
   const signingTime = spec.signingTime ?? new Date();

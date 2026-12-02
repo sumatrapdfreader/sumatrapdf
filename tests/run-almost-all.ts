@@ -229,6 +229,7 @@ import { testit as issue6578 } from "./issue-6578.ts";
 import { testit as issue6579 } from "./issue-6579.ts";
 import { testit as issue6630 } from "./issue-6630.ts";
 import { testit as issue6631 } from "./issue-6631.ts";
+import { testit as issue6639 } from "./issue-6639.ts";
 import { testit as issue6632 } from "./issue-6632.ts";
 import { testit as issue6633 } from "./issue-6633.ts";
 import { testit as issue6635 } from "./issue-6635.ts";
@@ -681,6 +682,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6633", issue6633],
   ["issue-6632", issue6632],
   ["issue-6631", issue6631],
+  ["issue-6639", issue6639],
   ["issue-6630", issue6630],
   ["refhover-lineno", refhoverLineno],
   ["refhover-footnote", refhoverFootnote],

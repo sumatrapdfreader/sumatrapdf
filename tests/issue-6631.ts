@@ -2,24 +2,20 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { IS_WIN } from "./host.ts";
-import { days, makeCert, makeCrl, makeTimestampToken, writeEutlCache, writeSignedPdf } from "./pki-chain.ts";
+import {
+  appendPdfRevision as appendRevision,
+  days,
+  makeCert,
+  makeCrl,
+  makeTimestampToken,
+  writeEutlCache,
+  writeSignedPdf,
+} from "./pki-chain.ts";
 import { EXE, pollUntil, runStandalone, tmpPath, writeAppdata } from "./util.ts";
 
 const catalog = "/Type /Catalog /Pages 2 0 R";
 const form = "/AcroForm << /SigFlags 3 /Fields [4 0 R] >>";
 const crlStore = "/DSS << /CRLs [7 0 R] >>";
-
-function appendRevision(pdf: Buffer, objects: [number, string][], size: number): Buffer {
-  const prev = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(pdf.toString("latin1"))![1];
-  let body = "";
-  let xref = "xref\n";
-  for (const [num, obj] of objects) {
-    xref += `${num} 1\n${String(pdf.length + body.length).padStart(10, "0")} 00000 n \n`;
-    body += `${num} 0 obj\n${obj}\nendobj\n`;
-  }
-  const trailer = `trailer\n<< /Size ${size} /Root 1 0 R /Prev ${prev} >>\nstartxref\n${pdf.length + body.length}\n%%EOF\n`;
-  return Buffer.concat([pdf, Buffer.from(body + xref + trailer, "latin1")]);
-}
 
 export async function testit(): Promise<void> {
   if (!IS_WIN) {
