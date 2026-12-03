@@ -1502,8 +1502,10 @@ static void ExecuteControlRequest(ControlRequest* req) {
         }
 
         case ControlCmd::TestSelectWordEdges: {
+            int pageNo = 1;
+            IntArg(req, 1, pageNo);
             int exitCode = 0;
-            Str res = SelectWordEdgesResultTemp(StringArg(req, 0), &exitCode);
+            Str res = SelectWordEdgesResultTemp(StringArg(req, 0), pageNo, &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

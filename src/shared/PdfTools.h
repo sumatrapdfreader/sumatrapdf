@@ -9,6 +9,7 @@ struct El;
 struct MainWindow;
 struct WindowTab;
 class EngineBase;
+struct DisplayModel;
 
 enum class OcrPageStatus : u8 {
     Unlisted,
@@ -60,6 +61,8 @@ TempStr OcrReportRangeTemp(const OcrBatchReport& report, OcrPageStatus status);
 TempStr OcrRetryRangeTemp(const OcrBatchReport& report);
 bool IsPageOcrRunning(MainWindow* win);
 void CancelPageOcr(MainWindow* win);
+void ToggleAutoOcr(MainWindow* win);
+void ScheduleAutoOcr(MainWindow* win, DisplayModel*);
 void RecognizeTextRange(MainWindow* win, Str range, Str language);
 void SelectOcrThumbnail(Vec<int>& pages, int& anchor, int page, bool extend, bool toggle);
 struct SearchOcr;

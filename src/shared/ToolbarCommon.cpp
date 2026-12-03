@@ -432,6 +432,7 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {gIconNavigateBack, CmdNavigateBack, TrN("Back")},
     {gIconNavigateForward, CmdNavigateForward, TrN("Forward")},
     {nullptr, 0, {}}, // separator
+    {gIconOcr, CmdToggleAutoOcr, TrN("Auto OCR")},
     {gIconSpeak, CmdToggleReadAloud, TrN("Read Aloud")},
     {nullptr, 0, {}}, // separator
     {gIconLayoutContinuous, CmdZoomFitWidthAndContinuous, TrN("Fit Width and Show Pages Continuously")},
@@ -639,6 +640,10 @@ ToolbarButtonInfo gPdfAnnotationButtons[] = {
 };
 
 const int kPdfAnnotationButtonsCount = dimofi(gPdfAnnotationButtons);
+
+bool ToolbarHasSplitMenu(int cmdId) {
+    return cmdId == CmdToggleReadAloud || cmdId == CmdToggleAutoOcr;
+}
 
 // some commands are only avialble in certain contexts
 // we remove toolbar buttons for un-availalbe commands

@@ -3,23 +3,39 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { assemblePdf, cmdId, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
-import { pressEnter, sendCommand, waitForFrame, waitToolWindow } from "./win-automation.ts";
+import {
+  clickAt,
+  findChildByClass,
+  ngKey,
+  pressEnter,
+  sendCommand,
+  waitForContextMenu,
+  waitForFrame,
+  waitToolWindow,
+} from "./win-automation.ts";
 import {
   enumChildWindows,
   enumWindows,
   getClassName,
   getClipboardText,
   getControlText,
+  getPopupMenuHandle,
   getWindowPid,
   getWindowText,
   isWindowVisible,
+  packCoords,
   postMessage,
+  readMenuTree,
   sendMessage,
   sendText,
   setClipboardText,
   VK_END,
+  VK_ESCAPE,
   VK_RETURN,
   WM_CLOSE,
+  WM_KEYDOWN,
+  WM_LBUTTONDOWN,
+  WM_LBUTTONUP,
 } from "./winapi.ts";
 
 const width = 480;
@@ -377,6 +393,64 @@ async function checkOcrSetup(client: ControlClient, pid: number, profile: string
     await request(client, ControlCommand.TestInvokeCommand, ["CmdOcrLanguageSetup"]);
   }
   await check("eng", `Tesseract model files found in ${searchDir}`);
+}
+
+async function checkAutoOcrToolbar(client: ControlClient, pid: number) {
+  const word = "SEARCHABLE";
+  const selectWord = (page: number) => client.request(ControlCommand.TestSelectWordEdges, [word, page]);
+  const recognized = async (page: number) => {
+    await pollUntil(
+      () => selectWord(page),
+      ([code, output]) => code === 0 && String(output).includes(`text=${word}`),
+      { error: ([, output]) => `Auto OCR did not recognize page ${page}: ${output}` },
+    );
+  };
+  await client.waitForRenderIdle();
+  const frame = await waitForFrame(pid);
+  const toolbar = USE_NG ? frame : findChildByClass(frame, "SUMATRA_VIRT_TOOLBAR");
+  if (!toolbar) throw new Error("Auto OCR toolbar not found");
+  const dump = await request(client, ControlCommand.TestToolbarButtons, []);
+  const id = cmdId("CmdToggleAutoOcr");
+  const row = dump.split("\n").find((line) => line.includes(`cmd=${id} hidden=0 rect=`)) ?? "";
+  const rect = /rect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(row);
+  if (!rect) throw new Error(`Auto OCR button not found in the default toolbar:\n${dump}`);
+  const [left, top, right, bottom] = rect.slice(1).map(Number) as [number, number, number, number];
+  const y = Math.floor((top + bottom) / 2);
+  if (USE_NG) {
+    await clickAt(toolbar, right - 4, y);
+    await pollUntil(
+      () => request(client, ControlCommand.TestUiState, []),
+      (state) => /\bpopup=1\b/.test(state),
+      { error: "The Auto OCR arrow did not open a popup" },
+    );
+    await ngKey(client, VK_ESCAPE);
+  } else {
+    const point = packCoords(right - 4, y);
+    postMessage(toolbar, WM_LBUTTONDOWN, 1, point);
+    postMessage(toolbar, WM_LBUTTONUP, 0, point);
+    const popup = await waitForContextMenu(5000, pid);
+    if (
+      !popup ||
+      !readMenuTree(getPopupMenuHandle(popup)).some((item) => item.text.includes("Recognize Text on This Page"))
+    ) {
+      throw new Error("The Auto OCR arrow did not open the OCR commands");
+    }
+    postMessage(popup, WM_KEYDOWN, VK_ESCAPE, 0);
+    await Bun.sleep(250);
+  }
+  if ((await selectWord(1))[0] === 0) throw new Error("Opening the OCR menu turned Auto OCR on");
+  await clickAt(toolbar, left + 10, y);
+  await recognized(1);
+  await client.goToLocation(0, 4);
+  await recognized(4);
+  await clickAt(toolbar, left + 10, y);
+  await client.goToLocation(0, 5);
+  await client.waitForRenderIdle();
+  await Bun.sleep(750);
+  const [code, output] = await selectWord(5);
+  if (code !== 1 || !String(output).includes("ERROR word-not-found")) {
+    throw new Error(`Auto OCR recognized a new page after being turned off: ${output}`);
+  }
 }
 
 async function checkRedoOcr(client: ControlClient, log: string) {
@@ -811,6 +885,15 @@ export async function testit(): Promise<void> {
     }
     const batch = Buffer.from(makeFixture(printed, png, 5), "latin1");
     writeFileSync(batchSrc, batch);
+    await withControlledSumatra(EXE, (client, proc) => checkAutoOcrToolbar(client, proc.pid), [
+      "-appdata",
+      tessAppdata,
+      "-view",
+      "single page",
+      "-zoom",
+      "fit page",
+      batchSrc,
+    ]);
     await withControlledSumatra(EXE, (client, proc) => checkBatchOcr(client, proc.pid), [
       "-search",
       phrase,

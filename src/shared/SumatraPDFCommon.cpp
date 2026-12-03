@@ -1796,6 +1796,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleReadAloud:
             on = ReadAloudIsPlaying();
             return true;
+        case CmdToggleAutoOcr:
+            on = tab && tab->autoOcr;
+            return dm != nullptr;
         case CmdFindToggleMatchCase:
             on = win->findMatchCase;
             return true;

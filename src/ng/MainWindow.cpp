@@ -30,6 +30,7 @@
 #include "CommandAvailability.h"
 #include "ExternalViewers.h"
 #include "Menu.h"
+#include "PdfTools.h"
 #include "Notifications.h"
 #include "Translations.h"
 #include "SumatraPDF.h"
@@ -115,6 +116,7 @@ struct ControllerCallbackHandler : DocControllerCallback {
         if (gRenderCache) {
             gRenderCache->RequestRendering(dm, pageNo);
         }
+        ScheduleAutoOcr(win, dm);
     }
     void RequestPredictiveRendering(DisplayModel* dm, int originPageNo, const int* pages, int nPages) override {
         if (gRenderCache) {

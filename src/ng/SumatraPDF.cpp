@@ -2055,6 +2055,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         reuseTab->SetFilePath(fullPath);
         delete reuseTab->ocrBatchReport;
         reuseTab->ocrBatchReport = nullptr;
+        VecReset(reuseTab->autoOcrAttempted);
         reuseTab->ctrl = ctrl;
         // a Discard answered for the previous document doesn't cover this one
         reuseTab->askedToSaveAnnotations = false;
@@ -7451,6 +7452,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdRecognizeTextRange:
             RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
                                GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
+        case CmdToggleAutoOcr:
+            ToggleAutoOcr(win);
             break;
         case CmdSearchScannedPages:
             SearchScannedPages(win);

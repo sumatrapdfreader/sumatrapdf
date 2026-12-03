@@ -655,6 +655,11 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = tab && tab->searchScannedPages;
             continue;
         }
+        if (it.cmdId == CmdToggleAutoOcr) {
+            auto* tab = win->CurrentTab();
+            it.checked = tab && tab->autoOcr;
+            continue;
+        }
         if (it.cmdId == gCurrSetThemeCmdId) {
             it.checked = true;
             continue;

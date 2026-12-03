@@ -1888,6 +1888,11 @@ static bool CanPersistPageOcr(EngineBase* engine) {
            !EngineMupdfIsEncrypted(engine);
 }
 
+enum class PageOcrRequest {
+    Manual,
+    Automatic,
+};
+
 struct PageOcrJob {
     MainWindow* win = nullptr;
     EngineBase* engine = nullptr;
@@ -1905,6 +1910,7 @@ struct PageOcrJob {
     bool languageUnavailable = false;
     OcrBackend backend = OcrBackend::Auto;
     OcrPageMode mode = OcrPageMode::Add;
+    PageOcrRequest request = PageOcrRequest::Manual;
     Str language;
     Str status;
 
@@ -1946,6 +1952,9 @@ static void ShowPageOcrProgress(PageOcrProgress* progress) {
     }
     if (!open) {
         AtomicIntSet(&job->cancelled, 1);
+        return;
+    }
+    if (job->request == PageOcrRequest::Automatic) {
         return;
     }
     if (auto* note = GetNotificationForGroup(win, kNotifPageOcr)) {
@@ -1995,17 +2004,32 @@ static void FinishPageOcr(PageOcrJob* job) {
     if (!win) {
         return;
     }
-    RemoveNotificationsForGroup(win, kNotifPageOcr);
+    bool automatic = job->request == PageOcrRequest::Automatic;
+    bool cancelled = AtomicIntGet(&job->cancelled) != 0;
+    if (!automatic) {
+        RemoveNotificationsForGroup(win, kNotifPageOcr);
+    }
     bool hasReport = false;
     for (auto* tab : win->Tabs()) {
         if (tab->lifetimeId == job->tabId && tab->GetEngine() == job->engine) {
-            hasReport = StoreOcrBatchReport(tab, job);
+            if (!automatic) {
+                hasReport = StoreOcrBatchReport(tab, job);
+            } else if (!cancelled && tab->autoOcr && tab->autoOcrRevision == job->textRevision) {
+                int idx = job->pages[0] - 1;
+                if (idx < len(tab->autoOcrAttempted)) {
+                    tab->autoOcrAttempted[idx] = true;
+                }
+                if (job->languageUnavailable) {
+                    tab->autoOcr = false;
+                }
+            }
             break;
         }
     }
     auto* current = win->CurrentTab();
     auto* dm = win->AsFixed();
     if (!current || current->lifetimeId != job->tabId || !dm || dm->GetEngine() != job->engine) {
+        ScheduleAutoOcr(win, dm);
         return;
     }
     if (job->added) {
@@ -2017,6 +2041,14 @@ static void FinishPageOcr(PageOcrJob* job) {
             ToolbarUpdateStateForWindow(win, true);
         }
         win->RedrawCanvas();
+    }
+    if (automatic) {
+        if (job->languageUnavailable && !cancelled) {
+            ToolbarUpdateStateForWindow(win, false);
+            ShowWarningNotification(win, OcrSetupErrorTemp(job->status, job->language), kNotif5SecsTimeOut);
+        }
+        ScheduleAutoOcr(win, dm);
+        return;
     }
     Str message;
     bool warn = false;
@@ -2043,6 +2075,7 @@ static void FinishPageOcr(PageOcrJob* job) {
     } else {
         ShowTemporaryNotification(win, message, kNotif5SecsTimeOut);
     }
+    ScheduleAutoOcr(win, dm);
 }
 
 static PointF OcrPixelOrigin(EngineBase* engine, RectF bounds) {
@@ -2527,7 +2560,16 @@ bool IsPageOcrRunning(MainWindow* win) {
 void CancelPageOcr(MainWindow* win) {
 #if !OS_WASM
     for (auto* job : gPageOcrJobs) {
-        if (win && PageOcrWindow(job) == win) {
+        if (win && PageOcrWindow(job) == win && !AtomicIntGet(&job->cancelled)) {
+            if (job->request == PageOcrRequest::Automatic) {
+                for (auto* tab : win->Tabs()) {
+                    if (tab->lifetimeId == job->tabId) {
+                        tab->autoOcr = false;
+                        break;
+                    }
+                }
+                ToolbarUpdateStateForWindow(win, false);
+            }
             AtomicIntSet(&job->cancelled, 1);
             RemoveNotificationsForGroup(win, kNotifPageOcr);
             return;
@@ -2542,8 +2584,9 @@ bool CanRecognizePages(WindowTab* tab) {
            HasPermission(Perm::CopySelection) && (gDisableDocumentRestrictions || engine->allowsCopyingText);
 }
 
-void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, OcrPageMode mode) {
 #if !OS_WASM
+static void StartPageOcr(MainWindow* win, const Vec<int>& pages, Str language, OcrPageMode mode,
+                         PageOcrRequest request) {
     auto* tab = win ? win->CurrentTab() : nullptr;
     auto* dm = tab ? tab->AsFixed() : nullptr;
     if (!dm || !CanRecognizePages(tab) || !len(pages)) {
@@ -2558,9 +2601,13 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
         return;
     }
     for (auto* running : gPageOcrJobs) {
-        if (running->win == win && running->windowId == win->lifetimeId) {
+        if (running->win != win || running->windowId != win->lifetimeId) {
+            continue;
+        }
+        if (request == PageOcrRequest::Automatic || running->request == PageOcrRequest::Manual) {
             return;
         }
+        AtomicIntSet(&running->cancelled, 1);
     }
     auto* job = new PageOcrJob();
     job->win = win;
@@ -2589,23 +2636,91 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
     job->textRevision = engine->TextCacheRevision();
     job->canPersist = CanPersistPageOcr(engine);
     job->mode = mode;
+    job->request = request;
     job->language = str::Dup(language);
     job->backend = PreferredOcr();
     VecAppend(gPageOcrJobs, job);
-    NotificationCreateArgs args;
-    args.win = win;
-    args.msg = Tr("Recognizing text...");
-    args.groupId = kNotifPageOcr;
-    args.tab = tab;
-    args.onClosed = MkFunc1(OnOcrNotifClosed, job);
-    ShowNotification(args);
+    if (request == PageOcrRequest::Manual) {
+        NotificationCreateArgs args;
+        args.win = win;
+        args.msg = Tr("Recognizing text...");
+        args.groupId = kNotifPageOcr;
+        args.tab = tab;
+        args.onClosed = MkFunc1(OnOcrNotifClosed, job);
+        ShowNotification(args);
+    }
     ThreadHandle thread = StartThread(MkFunc0(RunPageOcr, job), StrL("RecognizePageOcr"));
     if (thread) {
         SafeCloseThreadHandle(&thread);
         return;
     }
     job->status = str::Dup(Tr("Couldn't start OCR."));
+    job->languageUnavailable = request == PageOcrRequest::Automatic;
     FinishPageOcr(job);
+}
+#endif
+
+void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, OcrPageMode mode) {
+#if !OS_WASM
+    StartPageOcr(win, pages, language, mode, PageOcrRequest::Manual);
+#endif
+}
+
+void ScheduleAutoOcr(MainWindow* win, DisplayModel* dm) {
+#if !OS_WASM
+    if (!dm || !uitask::IsMainUIThread()) {
+        return;
+    }
+    auto* tab = win->CurrentTab();
+    if (!tab || !tab->autoOcr || tab->AsFixed() != dm || !CanRecognizePages(tab)) {
+        return;
+    }
+    for (auto* job : gPageOcrJobs) {
+        if (PageOcrWindow(job) == win) {
+            return;
+        }
+    }
+    auto* engine = dm->GetEngine();
+    u64 revision = engine->TextCacheRevision();
+    int count = dm->PageCount();
+    if (tab->autoOcrRevision != revision || len(tab->autoOcrAttempted) != count) {
+        tab->autoOcrRevision = revision;
+        VecReset(tab->autoOcrAttempted);
+        if (!VecResize(tab->autoOcrAttempted, count)) {
+            return;
+        }
+    }
+    int first = dm->FirstVisiblePageNo();
+    for (int page = first; dm->ValidPageNo(page) && dm->PageVisible(page); page++) {
+        if (tab->autoOcrAttempted[page - 1] || engine->HasOcrText(page)) {
+            continue;
+        }
+        Vec<int> pages;
+        VecAppend(pages, page);
+        StartPageOcr(win, pages, {}, OcrPageMode::Add, PageOcrRequest::Automatic);
+        return;
+    }
+#endif
+}
+
+void ToggleAutoOcr(MainWindow* win) {
+#if !OS_WASM
+    auto* tab = win->CurrentTab();
+    if (!CanRecognizePages(tab)) {
+        return;
+    }
+    tab->autoOcr = !tab->autoOcr;
+    VecReset(tab->autoOcrAttempted);
+    if (tab->autoOcr) {
+        ScheduleAutoOcr(win, win->AsFixed());
+    } else {
+        for (auto* job : gPageOcrJobs) {
+            if (job->tabId == tab->lifetimeId && job->request == PageOcrRequest::Automatic) {
+                AtomicIntSet(&job->cancelled, 1);
+            }
+        }
+    }
+    ToolbarUpdateStateForWindow(win, false);
 #endif
 }
 

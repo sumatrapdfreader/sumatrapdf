@@ -1123,6 +1123,7 @@ void ControllerCallbackHandler::RequestRendering(DisplayModel* dm, int pageNo) {
     if (dm->ShouldCacheRendering(pageNo)) {
         gRenderCache->RequestRendering(dm, pageNo);
     }
+    ScheduleAutoOcr(win, dm);
 }
 
 void ControllerCallbackHandler::RequestPredictiveRendering(DisplayModel* dm, int originPageNo, const int* pages,
@@ -2072,6 +2073,7 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     DocController* prevCtrl = win->ctrl;
     delete tab->ocrBatchReport;
     tab->ocrBatchReport = nullptr;
+    VecReset(tab->autoOcrAttempted);
     tab->ctrl = ctrl;
     win->ctrl = tab->ctrl;
     // a Discard answered for the previous document doesn't cover this one
@@ -12286,6 +12288,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdRecognizeTextRange:
             RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
                                GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
+        case CmdToggleAutoOcr:
+            ToggleAutoOcr(win);
             break;
         case CmdSearchScannedPages:
             SearchScannedPages(win);

@@ -155,10 +155,10 @@ void ControlToggleFullScreen(MainWindow* win) {
 void GoToTocItem(MainWindow*, TocItem*);
 
 // orig's TocNavigateResultTemp: follow one outline dest and report the page
-// Drag-selects `word` on page 1 from its first glyph's outer edge to its last
+// Drag-selects `word` from its first glyph's outer edge to its last
 // glyph's (issue #6488): in right-to-left text the first glyph's outer edge is
 // its right one. Reports the selected text and the glyph range.
-TempStr SelectWordEdgesResultTemp(Str word, int* exitCodeOut) {
+TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut) {
     str::Builder out;
     auto fail = [&](Str msg) -> Str {
         out.Append(msg);
@@ -176,7 +176,9 @@ TempStr SelectWordEdgesResultTemp(Str word, int* exitCodeOut) {
     if (!dm || !dm->textSelection) {
         return fail(StrL("NOTREADY no-doc"));
     }
-    const int pageNo = 1;
+    if (!dm->ValidPageNo(pageNo)) {
+        return fail(StrL("ERROR invalid page"));
+    }
     Rect* coords = nullptr;
     int textLen = 0;
     Str text = dm->GetEngine()->GetTextForPage(pageNo, &textLen, &coords);
@@ -1789,8 +1791,10 @@ static void ExecuteControlRequest(ControlRequest* req) {
         }
 
         case ControlCmd::TestSelectWordEdges: {
+            int pageNo = 1;
+            IntArg(req, 1, pageNo);
             int exitCode = 0;
-            Str res = SelectWordEdgesResultTemp(StringArg(req, 0), &exitCode);
+            Str res = SelectWordEdgesResultTemp(StringArg(req, 0), pageNo, &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

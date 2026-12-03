@@ -51,6 +51,7 @@ bool CanCreateAnnotFromSelection(MainWindow* win, int cmdId);
 bool SameColorAndAlpha(Color a, Color b);
 
 extern ToolbarButtonInfo gLayoutButtons[kMaxLayoutButtons];
+bool ToolbarHasSplitMenu(int cmdId);
 extern bool gLayoutParsed;
 void PopulateToolbarLayout();
 ToolbarButtonInfo& GetToolbarButtonInfoByIdx(int idx);

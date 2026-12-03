@@ -519,6 +519,10 @@ MenuDef menuDefGoTo[] = {
         CmdFindFirst,
     },
     {
+        TrN("Auto OCR"),
+        CmdToggleAutoOcr,
+    },
+    {
         TrN("Search Scanned Pages"),
         CmdSearchScannedPages,
     },
@@ -532,6 +536,24 @@ MenuDef menuDefGoTo[] = {
     },
 };
 //] ACCESSKEY_GROUP GoTo Menu
+
+MenuDef menuDefOcrToolbar[] = {
+    {TrN("Auto OCR"), CmdToggleAutoOcr},
+    {TrN("Search Scanned Pages"), CmdSearchScannedPages},
+    {StrL(kMenuSeparator), 0},
+    {TrN("Copy Text from Scanned Region"), CmdCopyTextFromScannedRegion},
+    {TrN("Recognize Text on This Page"), CmdRecognizeTextOnPage},
+    {TrN("Recognize Text on Pages..."), CmdRecognizeTextRange},
+    {TrN("Redo OCR on This Page"), CmdRedoPageOcr},
+    {TrN("Cancel Page OCR"), CmdCancelPageOcr},
+    {TrN("View OCR Results..."), CmdShowOcrResults},
+    {TrN("Save as Searchable PDF..."), CmdSaveSearchablePdf},
+    {StrL(kMenuSeparator), 0},
+    {TrN("Choose OCR Language..."), CmdChooseOcrLanguage},
+    {TrN("Choose OCR Engine..."), CmdChooseOcrEngine},
+    {TrN("OCR Language Setup..."), CmdOcrLanguageSetup},
+    {{}, 0},
+};
 
 //[ ACCESSKEY_GROUP Zoom Menu
 MenuDef menuDefZoom[] = {

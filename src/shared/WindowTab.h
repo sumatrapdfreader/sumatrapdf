@@ -157,6 +157,9 @@ struct WindowTab {
     Str loadErrorReason;
     Str pendingFindText;
     bool searchScannedPages = false;
+    bool autoOcr = false;
+    u64 autoOcrRevision = 0;
+    Vec<bool> autoOcrAttempted;
     OcrBatchReport* ocrBatchReport = nullptr;
     // text of win->hwndFrame when the tab is selected
     Str frameTitle;

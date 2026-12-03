@@ -267,6 +267,7 @@ static const i32 removeIfNoCopyPerms[] = {
     CmdCopyImage,
     CmdCopySelectionAsImage,
     CmdCopyTextFromScannedRegion,
+    CmdToggleAutoOcr,
     CmdRecognizeTextOnPage,
     CmdRedoPageOcr,
     CmdRecognizeTextRange,
@@ -1053,8 +1054,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return !OS_WASM && ctx.isFixedPage && ctx.hasDrawnRectSelection ? CommandVisibility::Show
                                                                         : CommandVisibility::Hide;
     }
-    if (cmdId == CmdRecognizeTextOnPage || cmdId == CmdRedoPageOcr || cmdId == CmdRecognizeTextRange ||
-        cmdId == CmdSearchScannedPages) {
+    if (cmdId == CmdToggleAutoOcr || cmdId == CmdRecognizeTextOnPage || cmdId == CmdRedoPageOcr ||
+        cmdId == CmdRecognizeTextRange || cmdId == CmdSearchScannedPages) {
         bool supported = ctx.isPdf || (cmdId != CmdSearchScannedPages && ctx.engineKind == kindEngineImage);
         return !OS_WASM && supported && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
