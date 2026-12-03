@@ -272,6 +272,7 @@ PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, const OcrEngi
                                AtomicInt* cancelled, const Func1<int>& onProgress);
 bool RecognizeScanText(const Pixmap*, const OcrEngine&, Str& text);
 bool RecognizePageBitmap(const Pixmap*, const OcrEngine&, PageText& text, AtomicInt* cancelled);
+RectF EngineMupdfScanArea(EngineBase*, int pageNo);
 enum class PdfBookmarkEdit {
     Add,
     AddChild,

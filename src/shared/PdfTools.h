@@ -40,7 +40,7 @@ void SelectOcrThumbnail(Vec<int>& pages, int& anchor, int page, bool extend, boo
 struct SearchOcr;
 class EngineBase;
 SearchOcr* NewSearchOcr(EngineBase* engine, int rotation);
-bool SearchOcrPage(SearchOcr*, int pageNo);
+bool SearchOcrPage(SearchOcr*, int pageNo, bool& changedExistingText);
 Str SearchOcrError(SearchOcr*);
 void DeleteSearchOcr(SearchOcr*);
 void SearchScannedPages(MainWindow* win);

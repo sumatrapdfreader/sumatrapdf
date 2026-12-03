@@ -14012,6 +14012,7 @@ bool RecognizePageBitmap(const Pixmap* px, const OcrEngine& ocr, PageText& text,
 
 struct PdfOcrTextInfo {
     Vec<fz_rect> visible;
+    RectF scan;
     bool invisible = false;
 };
 
@@ -14019,9 +14020,10 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page, PdfOcrTextInfo* info = n
     fz_stext_options opts{};
     opts.flags = FZ_STEXT_CLIP;
     if (info) {
-        opts.flags |= FZ_STEXT_IGNORE_ACTUALTEXT;
+        opts.flags |= FZ_STEXT_IGNORE_ACTUALTEXT | FZ_STEXT_PRESERVE_IMAGES;
     }
-    auto* text = fz_new_stext_page(ctx, pdf_bound_page(ctx, page, FZ_CROP_BOX));
+    auto pageBox = pdf_bound_page(ctx, page, FZ_CROP_BOX);
+    auto* text = fz_new_stext_page(ctx, pageBox);
     fz_device* device = nullptr;
     fz_var(device);
     fz_try(ctx) {
@@ -14037,7 +14039,16 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page, PdfOcrTextInfo* info = n
         fz_rethrow(ctx);
     }
     bool found = false;
+    float imageArea = 0;
+    RectF bounds = ToRectF(pageBox);
     for (auto* block = text->first_block; block && (info || !found); block = block->next) {
+        if (info && block->type == FZ_STEXT_BLOCK_IMAGE) {
+            RectF image = ToRectF(block->bbox).Intersect(bounds);
+            if (!image.IsEmpty()) {
+                info->scan = info->scan.Union(image);
+                imageArea += image.dx * image.dy;
+            }
+        }
         if (block->type != FZ_STEXT_BLOCK_TEXT) {
             continue;
         }
@@ -14061,8 +14072,36 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page, PdfOcrTextInfo* info = n
             }
         }
     }
+    constexpr float kMinScanFraction = 0.10f;
+    if (info && std::min(imageArea, info->scan.dx * info->scan.dy) < kMinScanFraction * bounds.dx * bounds.dy) {
+        info->scan = {};
+    }
     fz_drop_stext_page(ctx, text);
     return found;
+}
+
+RectF EngineMupdfScanArea(EngineBase* engine, int pageNo) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !EngineMupdfIsPdf(e)) {
+        return {};
+    }
+    PageRenderScope scope(e);
+    auto* info = GetFzPageInfoLocked(scope, e->LocationFromPageNo(pageNo), true, nullptr);
+    if (!info) {
+        return {};
+    }
+    ScopedRecursiveMutex docScope(&e->docLock);
+    auto* ctx = e->Ctx();
+    PdfOcrTextInfo text;
+    fz_var(text);
+    fz_try(ctx) {
+        HasPdfText(ctx, (pdf_page*)info->page, &text);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return {};
+    }
+    return text.invisible ? RectF{} : text.scan;
 }
 
 // Keep existing visible text out of the raster passed to OCR to avoid duplicate glyphs.
@@ -14081,7 +14120,7 @@ static void MaskVisibleOcrText(fz_pixmap* pix, float zoom, const Vec<fz_rect>& v
 }
 
 static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer, int maxSide, bool tessActive,
-                              const Vec<fz_rect>& visible) {
+                              const PdfOcrTextInfo& text) {
     constexpr int kOcrDpi = 300;
     constexpr float kPointsPerInch = 72.f;
     fz_rect box = pdf_bound_page(ctx, page, FZ_CROP_BOX);
@@ -14096,7 +14135,21 @@ static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* w
     fz_var(pix);
     fz_var(restore);
     fz_try(ctx) {
-        MaskVisibleOcrText(pix, zoom, visible);
+        if (!text.invisible && len(text.visible) && !text.scan.IsEmpty()) {
+            auto area = fz_round_rect(fz_transform_rect(ToFzRect(text.scan), fz_scale(zoom, zoom)));
+            int left = std::clamp(area.x0 - pix->x, 0, pix->w);
+            int right = std::clamp(area.x1 - pix->x, 0, pix->w);
+            for (int y = 0; y < pix->h; y++) {
+                auto* row = pix->samples + y * pix->stride;
+                if (y + pix->y < area.y0 || y + pix->y >= area.y1) {
+                    memset(row, 255, pix->w);
+                } else {
+                    memset(row, 255, left);
+                    memset(row + right, 255, pix->w - right);
+                }
+            }
+        }
+        MaskVisibleOcrText(pix, zoom, text.visible);
         restore = PrepOcrPixmap(ctx, &pix, dpi, maxSide, tessActive, tessActive);
         WriteOcrBitmap(ctx, pix, writer, dpi);
     }
@@ -14313,9 +14366,12 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
             onProgress.Call(i);
             page = pdf_load_page(ctx, copy, pages[i] - 1);
             VecReset(textInfo.visible);
+            textInfo.scan = {};
             textInfo.invisible = false;
-            bool hasText = HasPdfText(ctx, page, textMode == PdfOcrText::ReplaceInvisible ? &textInfo : nullptr);
-            if (textInfo.invisible || (!hasText && !len(textInfo.visible))) {
+            bool hasText = HasPdfText(ctx, page, &textInfo);
+            bool replace = textInfo.invisible && textMode == PdfOcrText::ReplaceInvisible;
+            bool scan = !textInfo.invisible && !textInfo.scan.IsEmpty();
+            if (replace || scan || (!hasText && !textInfo.invisible && !len(textInfo.visible))) {
                 if (!writer) {
                     buf = fz_new_buffer(ctx, 8192);
                     out = fz_new_output_with_buffer(ctx, buf);
@@ -14323,8 +14379,8 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
                         ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr, &nativePage);
                     fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
                 }
-                auto restore = WriteOcrPage(ctx, page, writer, ocr.MaxSide(), !ocr.native, textInfo.visible);
-                auto mode = textInfo.invisible ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+                auto restore = WriteOcrPage(ctx, page, writer, ocr.MaxSide(), !ocr.native, textInfo);
+                auto mode = replace ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
                 VecAppend(recognized, OcrLayer{pages[i] - 1, restore, mode});
             }
             fz_drop_page(ctx, (fz_page*)page);

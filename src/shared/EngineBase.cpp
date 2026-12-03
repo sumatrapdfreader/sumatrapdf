@@ -882,6 +882,7 @@ enum class TextExtractionState {
 
 struct TextCacheEntry {
     PageText data;
+    PageText ocrSource; // points into retired text while OCR is cached
     TextExtractionState state = TextExtractionState::NotExtracted;
     bool recognized = false;
 
@@ -1473,8 +1474,16 @@ bool EngineBase::HasOcrText(int pageNo) {
     return entry && entry->recognized;
 }
 
-// Replaces a successful earlier recognition only on an explicit redo.
-bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text, OcrPageMode mode) {
+PageText EngineBase::OcrSourceText(int pageNo) {
+    GetTextForPage(pageNo);
+    Location loc = TextLocation(pageNo);
+    ScopedMutex scope(&textCacheLock);
+    const auto* entry = pageTextCache->Peek(loc);
+    return entry ? (entry->recognized ? entry->ocrSource : entry->data) : PageText{};
+}
+
+// Store the combined text only while it still corresponds to the original page.
+bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, const PageText& source, PageText* text, OcrPageMode mode) {
     Location loc = TextLocation(pageNo);
     if (!loc.IsValid() || !text->nCodepoints) {
         return false;
@@ -1485,18 +1494,23 @@ bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text, OcrP
         return false;
     }
     auto* entry = pageTextCache->Ensure(loc, count);
-    if (len(entry->data.text) && (mode != OcrPageMode::Redo || !entry->recognized)) {
+    if (entry->recognized && mode != OcrPageMode::Redo) {
+        return false;
+    }
+    const auto& original = entry->recognized ? entry->ocrSource : entry->data;
+    if (source.text.s != original.text.s || source.coords != original.coords) {
         return false;
     }
     if (entry->data.text.s || entry->data.coords || entry->data.quads) {
         VecAppend(pageTextCache->retired, entry->data);
     }
-    entry->data = *text;
-    entry->state = TextExtractionState::Finished;
     if (!entry->recognized) {
+        entry->ocrSource = entry->data;
         entry->recognized = true;
         pageTextCache->recognizedPages++;
     }
+    entry->data = *text;
+    entry->state = TextExtractionState::Finished;
     *text = {};
     return true;
 }

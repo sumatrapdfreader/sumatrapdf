@@ -4997,7 +4997,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
             col->Child(
                 ToolLine(cx, Tr("OCR language"))->Child(ToolLineInput(cx, GStrL("pdftool-language"), gTool.textEdit)));
             nLines += 2;
-            hint = Tr("Pages with selectable text are skipped.");
+            hint = Tr("Scanned areas are recognized. Existing text is preserved.");
             if (gTool.kind == PdfToolKind::SearchablePdf) {
                 bool replace = gTool.ocrTextMode == PdfOcrText::ReplaceInvisible;
                 col->Child(ToolLine(cx, {})->Child(gpc::Checkbox::New(cx, GStrL("pdftool-replace-ocr"))
@@ -5007,7 +5007,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                                                        ->IntoEl()));
                 nLines++;
                 if (replace) {
-                    hint = Tr("Pages with only visible text are skipped.");
+                    hint = Tr("Existing invisible OCR text will be replaced.");
                 }
             }
             break;

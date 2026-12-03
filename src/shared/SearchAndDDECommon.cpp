@@ -1678,6 +1678,7 @@ struct CountThreadData {
     SearchOcr* pageOcr = nullptr;
     Str ocrError;
     bool addedOcrText = false;
+    bool changedExistingText = false;
     Vec<u64>* positions = nullptr;
     Vec<FindMatch>* matches = nullptr;
     int nSent = 0;        // positions already reported via a partial batch
@@ -1743,8 +1744,11 @@ static void CountEndTask(CountEndTaskData* d) {
         return;
     }
     if (win->findCountEpoch == ctd->epoch) {
-        if (ctd->addedOcrText && win->AsFixed()) {
-            win->AsFixed()->textSearch->Reset();
+        if (auto* dm = win->AsFixed(); dm && ctd->addedOcrText) {
+            dm->textSearch->Reset();
+            if (ctd->changedExistingText && len(dm->textSelection->result)) {
+                DeleteOldSelectionInfo(win, true);
+            }
         }
         // not canceled: install the freshly built cache (steal text from ctd)
         str::FreePtr(&win->findCountText);
@@ -1887,7 +1891,7 @@ static void CountPartialTask(CountPartialTaskData* d) {
 // next call carries on.
 static void CountOcrPage(CountThreadData* d, int pageNo) {
     if (AtomicIntGet(&d->win->findCountEpoch) == d->epoch) {
-        d->addedOcrText |= SearchOcrPage(d->pageOcr, pageNo);
+        d->addedOcrText |= SearchOcrPage(d->pageOcr, pageNo, d->changedExistingText);
     }
 }
 

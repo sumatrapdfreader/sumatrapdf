@@ -1528,8 +1528,8 @@ struct PdfOcrDialog : PdfPagesDialog {
 };
 
 Str PdfOcrDialog::Hint() {
-    return replace && replace->IsChecked() ? Tr("Pages with only visible text are skipped.")
-                                           : Tr("Pages with selectable text are skipped.");
+    return replace && replace->IsChecked() ? Tr("Existing invisible OCR text will be replaced.")
+                                           : Tr("Scanned areas are recognized. Existing text is preserved.");
 }
 
 void PdfOcrDialog::Refresh() {

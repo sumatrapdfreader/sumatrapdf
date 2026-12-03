@@ -146,7 +146,7 @@ function makeTiltedFixture(printed: string, png: string) {
   ]);
 }
 
-function makeReplaceFixture(printed: string, png: string) {
+function makeMixedFixture(printed: string, png: string, layer: "existing-ocr" | "scan-only") {
   const box = `[0 0 ${width} ${height}]`;
   const page = "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 5 0 R >> /XObject << /Mixed 9 0 R >> >>";
   const mixed = `${page} /Contents 4 0 R >>`;
@@ -161,7 +161,7 @@ function makeReplaceFixture(printed: string, png: string) {
     stream(label),
     mixed,
     stream(
-      `q ${width} 0 0 ${height} 0 0 cm /Scan Do Q BT /F 23 Tf 36 150 Td 3 Tr (Obsolete OCR layer) Tj ET`,
+      `q ${width} 0 0 ${height} 0 0 cm /Scan Do Q${layer === "existing-ocr" ? " BT /F 23 Tf 36 150 Td 3 Tr (Obsolete OCR layer) Tj ET" : ""}`,
       `/Type /XObject /Subtype /Form /BBox ${box} /Resources << /Font << /F 5 0 R >> /XObject << /Scan 10 0 R >> >>`,
     ),
     scanImage(printed, png),
@@ -395,6 +395,8 @@ export async function testit(): Promise<void> {
   const tiltedDst = tmpPath("pdf-searchable-tilted.1.pdf");
   const replaceSrc = tmpPath("pdf-searchable-replace.pdf");
   const replaceDst = tmpPath("pdf-searchable-replace.1.pdf");
+  const mixedSrc = tmpPath("pdf-searchable-mixed.pdf");
+  const mixedDst = tmpPath("pdf-searchable-mixed.1.pdf");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   const languageAppdata = writeAppdata("pdf-searchable-language", "OcrEngine = tesseract");
   try {
@@ -453,7 +455,30 @@ export async function testit(): Promise<void> {
     if (!before.equals(readFileSync(src))) {
       throw new Error("OCR modified the input file");
     }
-    writeFileSync(replaceSrc, makeReplaceFixture(printed, png), "latin1");
+    writeFileSync(mixedSrc, makeMixedFixture(printed, png, "scan-only"), "latin1");
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        await request(client, ControlCommand.TestSelectWordEdges, ["Original"]);
+        await checkPageOcr(client, "scan with a selectable footer");
+        await request(client, ControlCommand.TestSelectWordEdges, ["Original"]);
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+        await pollUntil(
+          () => client.request(ControlCommand.TestFindWindowContents),
+          ([, output]) => /\bn=2\b/.test(String(output)),
+          { timeoutMs: 30_000, error: ([, output]) => `Find skipped the mixed pages: ${output}` },
+        );
+        await runOcrDialog(client, proc.pid, "1", "pdf", 4);
+        await pollUntil(() => existsSync(mixedDst), Boolean, { timeoutMs: 30_000 });
+      },
+      ["-search", phrase, "-view", "single page", "-zoom", "fit page", mixedSrc],
+    );
+    const mixed = drawText(mixedDst, text, 1);
+    if (!mixed.includes(phrase) || mixed.match(/Original visible label/g)?.length !== 1) {
+      throw new Error(`OCR did not preserve the scanned and selectable text: ${mixed}`);
+    }
+    writeFileSync(replaceSrc, makeMixedFixture(printed, png, "existing-ocr"), "latin1");
     const replaceBefore = readFileSync(replaceSrc);
     await withControlledSumatra(
       EXE,
@@ -636,6 +661,8 @@ export async function testit(): Promise<void> {
       tiltedDst,
       replaceSrc,
       replaceDst,
+      mixedSrc,
+      mixedDst,
     ]) {
       rmSync(file, { force: true });
     }

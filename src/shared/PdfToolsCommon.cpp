@@ -31,6 +31,7 @@
 #include "Translations.h"
 #include "Flags.h"
 #include "DisplayModel.h"
+#include "TextSelection.h"
 #include "Selection.h"
 #include "SearchAndDDECommon.h"
 #include "Theme.h"
@@ -1613,6 +1614,7 @@ struct PageOcrJob {
     AtomicInt cancelled = 0;
     int added = 0;
     int failed = 0;
+    bool changedExistingText = false;
     OcrBackend backend = OcrBackend::Auto;
     OcrPageMode mode = OcrPageMode::Add;
     Str language;
@@ -1682,7 +1684,7 @@ static void FinishPageOcr(PageOcrJob* job) {
         return;
     }
     if (job->added) {
-        if (job->mode == OcrPageMode::Redo) {
+        if (job->changedExistingText && len(dm->textSelection->result)) {
             DeleteOldSelectionInfo(win, true);
         }
         RefreshFindAfterTextChange(win);
@@ -1707,17 +1709,21 @@ static void FinishPageOcr(PageOcrJob* job) {
     }
 }
 
-// The temporary OCR layer uses points relative to the rendered bitmap.
-static void AlignPageOcr(EngineBase* engine, int pageNo, int rotation, RectF page, float dpi, PageText& result) {
-    float zoom = SaveSelectionZoom(engine, dpi);
-    RectF bounds = engine->Transform(page, pageNo, zoom, rotation);
+static PointF OcrPixelOrigin(EngineBase* engine, RectF bounds) {
     // Match the pixel origin rounded by MuPDF's page renderer.
     constexpr float kPixelRoundTolerance = 0.001f;
     PointF origin(floorf(bounds.x + kPixelRoundTolerance), floorf(bounds.y + kPixelRoundTolerance));
     if (engine->isImageCollection) {
         Point pixel = ToRect(bounds).TL();
-        origin = {(float)pixel.x, (float)pixel.y};
+        return {(float)pixel.x, (float)pixel.y};
     }
+    return origin;
+}
+
+// The temporary OCR layer uses points relative to the rendered bitmap.
+static void AlignPageOcr(EngineBase* engine, int pageNo, int rotation, RectF page, float dpi, PageText& result) {
+    float zoom = SaveSelectionZoom(engine, dpi);
+    PointF origin = OcrPixelOrigin(engine, engine->Transform(page, pageNo, zoom, rotation));
     auto inverse = [&](PointF p) { return engine->Transform(p, pageNo, zoom, rotation, true); };
     PointF offset = inverse(origin);
     PointF xAxis = inverse({origin.x + dpi, origin.y});
@@ -1754,27 +1760,148 @@ static void AlignPageOcr(EngineBase* engine, int pageNo, int rotation, RectF pag
     }
 }
 
+struct OcrPageInput {
+    PageText source;
+    RectF area;
+};
+
+static OcrPageInput GetOcrPageInput(EngineBase* engine, int pageNo) {
+    PageText source = engine->OcrSourceText(pageNo);
+    RectF area = len(source.text) ? EngineMupdfScanArea(engine, pageNo) : engine->PageMediabox(pageNo);
+    return {source, area};
+}
+
+static void MaskOcrSourceText(Pixmap* px, EngineBase* engine, int pageNo, int rotation, const OcrPageInput& input) {
+    float zoom = SaveSelectionZoom(engine, px->xres);
+    PointF origin = OcrPixelOrigin(engine, engine->Transform(input.area, pageNo, zoom, rotation));
+    for (int i = 0; i < input.source.nCodepoints; ++i) {
+        Rect rect = input.source.coords[i];
+        if (rect.IsEmpty()) {
+            continue;
+        }
+        RectF pixels = engine->Transform(ToRectF(rect), pageNo, zoom, rotation);
+        // Account for rounded glyph boxes and antialiasing at their edges.
+        constexpr int kGlyphPadding = 2;
+        int left = std::clamp((int)floorf(pixels.x - origin.x) - kGlyphPadding, 0, px->width);
+        int right = std::clamp((int)ceilf(pixels.Right() - origin.x) + kGlyphPadding, 0, px->width);
+        int top = std::clamp((int)floorf(pixels.y - origin.y) - kGlyphPadding, 0, px->height);
+        int bottom = std::clamp((int)ceilf(pixels.Bottom() - origin.y) + kGlyphPadding, 0, px->height);
+        if (right <= left) {
+            continue;
+        }
+        for (int y = top; y < bottom; y++) {
+            memset(px->data + (size_t)y * px->stride + 4 * left, 255, 4 * (right - left));
+        }
+    }
+}
+
+struct OcrTextLine {
+    Str text;
+    int start;
+    int count;
+    RectF bounds;
+};
+
+static bool CollectOcrLines(EngineBase* engine, int pageNo, int rotation, const PageText& page,
+                            Vec<OcrTextLine>& lines) {
+    int byte = 0;
+    int firstByte = 0;
+    int firstGlyph = 0;
+    Rect bounds;
+    for (int glyph = 0; glyph < page.nCodepoints && byte < len(page.text); ++glyph) {
+        int end = byte;
+        int cp = Utf8CodepointNext(page.text, byte);
+        if (cp != '\n') {
+            bounds = bounds.Union(page.coords[glyph]);
+            end = byte;
+            if (glyph + 1 < page.nCodepoints) {
+                continue;
+            }
+        }
+        if (end > firstByte) {
+            int count = glyph - firstGlyph + (cp != '\n' ? 1 : 0);
+            auto display = engine->Transform(ToRectF(bounds), pageNo, 1, rotation);
+            if (!VecAppend(lines,
+                           OcrTextLine{Str(page.text.s + firstByte, end - firstByte), firstGlyph, count, display})) {
+                return false;
+            }
+        }
+        firstByte = byte;
+        firstGlyph = glyph + 1;
+        bounds = {};
+    }
+    return true;
+}
+
+// Interleave the two sets of lines while preserving their own reading order.
+static bool CombineOcrText(EngineBase* engine, int pageNo, int rotation, const PageText& source, PageText& scan) {
+    Vec<OcrTextLine> native;
+    Vec<OcrTextLine> ocr;
+    if (!CollectOcrLines(engine, pageNo, rotation, source, native) ||
+        !CollectOcrLines(engine, pageNo, rotation, scan, ocr)) {
+        return false;
+    }
+    str::Builder text;
+    Vec<Rect> coords;
+    Vec<QuadF> quads;
+    bool hasQuads = source.quads || scan.quads;
+    int i = 0;
+    int j = 0;
+    while (i < len(native) || j < len(ocr)) {
+        bool useNative = j == len(ocr);
+        if (!useNative && i < len(native)) {
+            RectF a = native[i].bounds;
+            RectF b = ocr[j].bounds;
+            float dy = (a.y + a.dy * 0.5f) - (b.y + b.dy * 0.5f);
+            useNative = fabsf(dy) < std::min(a.dy, b.dy) * 0.5f ? a.x <= b.x : dy <= 0;
+        }
+        const auto& line = useNative ? native[i++] : ocr[j++];
+        const auto& page = useNative ? source : scan;
+        if (!text.Append(line.text) || !text.AppendChar('\n') ||
+            !VecAppendN(coords, page.coords + line.start, line.count) || !VecAppend(coords, Rect{})) {
+            return false;
+        }
+        if (hasQuads) {
+            auto* dst = VecAppendBlanks(quads, line.count + 1);
+            if (!dst) {
+                return false;
+            }
+            memset(dst, 0, sizeof(QuadF) * (line.count + 1));
+            if (page.quads) {
+                memcpy(dst, page.quads + line.start, sizeof(QuadF) * line.count);
+            }
+        }
+    }
+    FreePageText(&scan);
+    scan.nCodepoints = len(coords);
+    scan.text = text.TakeStr();
+    scan.coords = VecTake(coords);
+    scan.quads = VecTake(quads);
+    return true;
+}
+
 enum class PageOcrResult {
     Unchanged,
     Cached,
     Failed
 };
 
-static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrEngine& ocr,
-                                  OcrPageMode mode, AtomicInt* cancelled) {
-    RectF page = engine->PageMediabox(pageNo);
-    if (page.IsEmpty()) {
+static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrPageInput& input,
+                                  const OcrEngine& ocr, OcrPageMode mode, AtomicInt* cancelled) {
+    float dpi = OcrRenderDpi(engine, input.area, ocr);
+    auto* px = RenderSelectionPixmap(engine, rotation, pageNo, input.area, dpi);
+    if (!px) {
         return PageOcrResult::Failed;
     }
-    float dpi = OcrRenderDpi(engine, page, ocr);
-    auto* px = RenderSelectionPixmap(engine, rotation, pageNo, page, dpi);
+    MaskOcrSourceText(px, engine, pageNo, rotation, input);
     PageText result;
     bool ok = RecognizePageBitmap(px, ocr, result, cancelled);
     FreePixmap(px);
     bool cached = false;
     if (ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled))) {
-        AlignPageOcr(engine, pageNo, rotation, page, dpi, result);
-        cached = engine->CacheOcrPageText(pageNo, revision, &result, mode);
+        AlignPageOcr(engine, pageNo, rotation, input.area, dpi, result);
+        ok = !len(input.source.text) || CombineOcrText(engine, pageNo, rotation, input.source, result);
+        cached = ok && engine->CacheOcrPageText(pageNo, revision, input.source, &result, mode);
     }
     FreePageText(&result);
     if (!ok) {
@@ -1819,14 +1946,18 @@ SearchOcr* NewSearchOcr(EngineBase* engine, int rotation) {
 #endif
 }
 
-bool SearchOcrPage(SearchOcr* session, int pageNo) {
+bool SearchOcrPage(SearchOcr* session, int pageNo, bool& changedExistingText) {
 #if !OS_WASM
     if (len(session->error) || pageNo < 1 || pageNo > len(session->visited) || session->visited[pageNo - 1]) {
         return false;
     }
     session->visited[pageNo - 1] = true;
     auto* engine = session->engine;
-    if (session->revision != engine->TextCacheRevision() || len(engine->GetTextForPage(pageNo))) {
+    if (session->revision != engine->TextCacheRevision() || engine->HasOcrText(pageNo)) {
+        return false;
+    }
+    auto input = GetOcrPageInput(engine, pageNo);
+    if (input.area.IsEmpty()) {
         return false;
     }
     if (!session->ready) {
@@ -1839,8 +1970,10 @@ bool SearchOcrPage(SearchOcr* session, int pageNo) {
         session->ocr.dataDir = session->dataDir;
         session->ready = true;
     }
-    return CachePageOcr(engine, pageNo, session->rotation, session->revision, session->ocr, OcrPageMode::Add,
-                        nullptr) == PageOcrResult::Cached;
+    bool added = CachePageOcr(engine, pageNo, session->rotation, session->revision, input, session->ocr,
+                              OcrPageMode::Add, nullptr) == PageOcrResult::Cached;
+    changedExistingText |= added && len(input.source.text) > 0;
+    return added;
 #else
     return false;
 #endif
@@ -1877,8 +2010,12 @@ static void RunPageOcr(PageOcrJob* job) {
             lastUpdate = now;
         }
         int pageNo = job->pages[i];
-        if (len(job->engine->GetTextForPage(pageNo)) &&
-            (job->mode != OcrPageMode::Redo || !job->engine->HasOcrText(pageNo))) {
+        bool alreadyRecognized = job->engine->HasOcrText(pageNo);
+        if (job->mode != OcrPageMode::Redo && alreadyRecognized) {
+            continue;
+        }
+        auto input = GetOcrPageInput(job->engine, pageNo);
+        if (input.area.IsEmpty()) {
             if (len(job->pages) == 1) {
                 job->status = str::Dup(Tr("This page already has selectable text."));
             }
@@ -1892,10 +2029,13 @@ static void RunPageOcr(PageOcrJob* job) {
             }
             ready = true;
         }
-        auto result =
-            CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, ocr, job->mode, &job->cancelled);
-        if (result == PageOcrResult::Cached && ++job->added == 1) {
-            logf("PageOcr: first page recognized in batch of %d\n", len(job->pages));
+        auto result = CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, input, ocr, job->mode,
+                                   &job->cancelled);
+        if (result == PageOcrResult::Cached) {
+            job->changedExistingText |= alreadyRecognized || len(input.source.text) > 0;
+            if (++job->added == 1) {
+                logf("PageOcr: first page recognized in batch of %d\n", len(job->pages));
+            }
         }
         job->failed += result == PageOcrResult::Failed;
     }
