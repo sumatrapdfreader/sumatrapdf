@@ -256,6 +256,14 @@ export async function testit(): Promise<void> {
           throw new Error(`The second source was not added: ${added}`);
         }
         await applyMergeAdjustment(client, proc.pid);
+        const undone = await merge("undo");
+        if (undone.includes("@15")) {
+          throw new Error(`Undo kept the staged adjustment: ${undone}`);
+        }
+        const redone = await merge("redo");
+        if (!redone.includes("0:1@15s") || !redone.includes("1:1@15s")) {
+          throw new Error(`Redo did not restore the staged adjustment: ${redone}`);
+        }
         await merge("rotate", "0,4", 90);
         await merge("rotate", "0,4", -90);
         await merge("move", "0,4", 8);

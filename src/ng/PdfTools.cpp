@@ -235,6 +235,12 @@ struct MergePageDlg {
     int adjustedThumb = -1;
     bool removed = false;
     bool selected = false;
+
+    int SourceIndex() const { return sourceNo; }
+    bool SamePage(const MergePageDlg& other) const {
+        return sourceNo == other.sourceNo && pageNo == other.pageNo && removed == other.removed &&
+               adjustment == other.adjustment;
+    }
 };
 
 // orig's InsertPosWnd: where Add PDF... puts the pages
@@ -293,6 +299,8 @@ struct PdfToolDlg {
     float winDx = 0;
     Vec<MergeSourceDlg> mergeSources;
     Vec<MergePageDlg> mergePages;
+    MergeEditHistory<MergePageDlg> mergeHistory;
+    Vec<int> mergeShownSources;
     MergeThumbCache* mergeThumbs = nullptr;
     // more pages than fit in the dialog
     float mergeScrollY = 0;
@@ -698,6 +706,8 @@ static void FreeToolState(gp::Window* toolWin) {
     }
     VecReset(gTool.mergeSources);
     VecReset(gTool.mergePages);
+    gTool.mergeHistory.Reset();
+    VecReset(gTool.mergeShownSources);
     VecReset(gTool.mergeClip);
     str::FreePtr(&gTool.mergeClipText);
     str::Free(gTool.srcPath);
@@ -1316,15 +1326,11 @@ static int MergeThumbIdx(const MergePageDlg& page) {
     return source.thumbStart + (page.pageNo - 1) * kMergeRotations + PdfAdjustmentQuarter(page.adjustment);
 }
 
-static void SetMergeAdjustment(MergePageDlg& page, PdfPageAdjustment adjustment) {
-    if (page.adjustment == adjustment) {
-        return;
-    }
+static void SetMergeThumbIndex(MergePageDlg& page) {
     auto* cache = gTool.mergeThumbs;
     cache->reclaimAdjusted |= page.adjustedThumb >= 0;
-    page.adjustment = adjustment;
     page.adjustedThumb = -1;
-    if (PdfAdjustmentQuarter(adjustment) >= 0) {
+    if (PdfAdjustmentQuarter(page.adjustment) >= 0) {
         return;
     }
     if (len(cache->reusable)) {
@@ -1334,6 +1340,13 @@ static void SetMergeAdjustment(MergePageDlg& page, PdfPageAdjustment adjustment)
     page.adjustedThumb = len(cache->thumbs);
     VecAppend(cache->thumbs, MergeThumb{});
     VecAppend(cache->adjusted, page.adjustedThumb);
+}
+
+static void SetMergeAdjustment(MergePageDlg& page, PdfPageAdjustment adjustment) {
+    if (page.adjustment != adjustment) {
+        page.adjustment = adjustment;
+        SetMergeThumbIndex(page);
+    }
 }
 
 static void ReclaimAdjustedThumbs(MergeThumbCache* cache) {
@@ -1700,6 +1713,32 @@ static bool MergeSelectByRange(Str range) {
 }
 
 // the selected pages go together in front of item `before` and stay selected
+static MergeEditState<MergePageDlg> CaptureMergeEdit() {
+    return {gTool.mergePages, gTool.mergeFocusIdx, gTool.mergeAnchorIdx};
+}
+
+static void RefreshMergeSources() {
+    VecClear(gTool.mergeShownSources);
+    MergeSourceIndices(gTool.mergePages, len(gTool.mergeSources), gTool.mergeShownSources);
+}
+
+static void StepMergeHistory(MergeHistoryStep step) {
+    if (!gTool.mergeHistory.Step(step, gTool.mergePages, gTool.mergeFocusIdx, gTool.mergeAnchorIdx)) {
+        return;
+    }
+    MergeEndPress();
+    gTool.mergeHoverIdx = -1;
+    gTool.mergeThumbs->reclaimAdjusted = true;
+    // History retains the adjustments. Cached slots may have been reused.
+    for (auto& page : gTool.mergePages) {
+        SetMergeThumbIndex(page);
+    }
+    RefreshMergeSources();
+    MergeEnsureVisible(gTool.mergeFocusIdx / std::max(1, gTool.mergeCols));
+    StartMergeThumbs();
+    AppShellInvalidate(gTool.win);
+}
+
 static void MergeMoveSelected(int before) {
     Vec<MergePageDlg>& items = gTool.mergePages;
     Vec<MergePageDlg> moved;
@@ -1718,6 +1757,7 @@ static void MergeMoveSelected(int before) {
     if (len(moved) == 0) {
         return;
     }
+    auto beforeEdit = CaptureMergeEdit();
     at = limitValue(at, 0, len(rest));
     VecReset(items);
     for (int i = 0; i < at; i++) {
@@ -1731,18 +1771,22 @@ static void MergeMoveSelected(int before) {
     }
     gTool.mergeFocusIdx = at;
     gTool.mergeAnchorIdx = at;
+    gTool.mergeHistory.Record(beforeEdit, items);
 }
 
 static void MergeSetRemoved(bool removed) {
+    auto before = CaptureMergeEdit();
     for (MergePageDlg& it : gTool.mergePages) {
         if (it.selected) {
             it.removed = removed;
         }
     }
+    gTool.mergeHistory.Record(before, gTool.mergePages);
 }
 
 // degrees: 90 turns the selected pages clockwise, -90 counterclockwise
 static void MergeRotate(int degrees) {
+    auto before = CaptureMergeEdit();
     for (MergePageDlg& it : gTool.mergePages) {
         if (it.selected) {
             auto adjustment = it.adjustment;
@@ -1750,15 +1794,18 @@ static void MergeRotate(int degrees) {
             SetMergeAdjustment(it, adjustment);
         }
     }
+    gTool.mergeHistory.Record(before, gTool.mergePages);
     StartMergeThumbs();
 }
 
 static void AdjustMergeSelection(PdfPageAdjustment adjustment) {
+    auto before = CaptureMergeEdit();
     for (MergePageDlg& page : gTool.mergePages) {
         if (page.selected) {
             SetMergeAdjustment(page, adjustment);
         }
     }
+    gTool.mergeHistory.Record(before, gTool.mergePages);
     StartMergeThumbs();
 }
 
@@ -1810,6 +1857,7 @@ static void MergeCutSelected() {
     if (len(gTool.mergeClip) == 0) {
         return;
     }
+    auto before = CaptureMergeEdit();
     Vec<MergePageDlg>& items = gTool.mergePages;
     Vec<MergePageDlg> rest;
     int first = -1;
@@ -1826,10 +1874,13 @@ static void MergeCutSelected() {
     }
     gTool.mergeFocusIdx = limitValue(first, 0, std::max(0, len(items) - 1));
     gTool.mergeAnchorIdx = gTool.mergeFocusIdx;
+    gTool.mergeHistory.Record(before, items);
+    RefreshMergeSources();
 }
 
 // copies of the pages last copied or cut, selected, in front of item `at`
 static void MergePastePages(int at) {
+    auto before = CaptureMergeEdit();
     Vec<MergePageDlg>& items = gTool.mergePages;
     for (MergePageDlg& it : items) {
         it.selected = false;
@@ -1842,6 +1893,8 @@ static void MergePastePages(int at) {
     }
     gTool.mergeFocusIdx = at;
     gTool.mergeAnchorIdx = at;
+    gTool.mergeHistory.Record(before, items);
+    RefreshMergeSources();
     MergeEnsureVisible(at / std::max(1, gTool.mergeCols));
     StartMergeThumbs();
 }
@@ -1867,7 +1920,7 @@ static void MergePdfPathsFromClipboard(const gp::ClipboardItem& item, StrVec& ou
     }
 }
 
-static void AddMergeSourcesAt(const StrVec& paths, int at);
+static int AddMergeSourcesAt(const StrVec& paths, int at);
 
 // orig's MergePdfWnd::Paste: the pages last copied or cut, else PDF files
 // copied in a file manager; after the last selected page
@@ -1934,7 +1987,12 @@ static bool AddMergeSource(Str filePath, int at) {
 }
 
 // adds the files one after another from `at` on, saying which could not be opened
-static void AddMergeSourcesAt(const StrVec& paths, int at) {
+static int AddMergeSourcesAt(const StrVec& paths, int at) {
+    if (!len(paths)) {
+        return 0;
+    }
+    auto before = CaptureMergeEdit();
+    int added = 0;
     for (Str path : paths) {
         int n = len(gTool.mergePages);
         if (!AddMergeSource(path, at)) {
@@ -1942,7 +2000,11 @@ static void AddMergeSourcesAt(const StrVec& paths, int at) {
             continue;
         }
         at += len(gTool.mergePages) - n;
+        added++;
     }
+    gTool.mergeHistory.Record(before, gTool.mergePages);
+    RefreshMergeSources();
+    return added;
 }
 
 //   Insert 'b.pdf':
@@ -2219,7 +2281,7 @@ static void OpenMergeAdjustment();
 
 // the legend's entries that fit in it, as of the last frame; reported to tests
 static int MergeLegendShownCount() {
-    if (len(gTool.mergeSources) < 2) {
+    if (len(gTool.mergeShownSources) < 2) {
         return 0;
     }
     const gp::Bounds& box = gTool.mergeLegendView;
@@ -2261,7 +2323,9 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     };
     str::Builder out;
     if (str::Eq(action, StrL("add"))) {
-        out.Append(fmt("added=%d ", (int)AddMergeSource(arg, n < 0 ? MergeInsertPosition() : n)));
+        StrVec paths;
+        paths.Append(arg);
+        out.Append(fmt("added=%d ", AddMergeSourcesAt(paths, n < 0 ? MergeInsertPosition() : n)));
     } else if (str::Eq(action, StrL("addprompt"))) {
         MergeAddPrompt();
     } else if (str::Eq(action, StrL("askpos"))) {
@@ -2291,6 +2355,8 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     } else if (str::Eq(action, StrL("rotate"))) {
         selectItems();
         MergeRotate(n);
+    } else if (str::Eq(action, StrL("undo")) || str::Eq(action, StrL("redo"))) {
+        StepMergeHistory(str::Eq(action, StrL("undo")) ? MergeHistoryStep::Undo : MergeHistoryStep::Redo);
     } else if (str::Eq(action, StrL("adjustdialog"))) {
         selectItems();
         OpenMergeAdjustment();
@@ -2400,8 +2466,8 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     }
     out.Append(fmt(" asking=%d ask=%s", (int)(len(gTool.mergeAskPaths) > 0), ask));
     out.Append(fmt(" info=\"%s\"", MergeInfoTemp()));
-    out.Append(
-        fmt(" legend=%d/%d", MergeLegendShownCount(), len(gTool.mergeSources) > 1 ? len(gTool.mergeSources) : 0));
+    out.Append(fmt(" legend=%d/%d", MergeLegendShownCount(),
+                   len(gTool.mergeShownSources) > 1 ? len(gTool.mergeShownSources) : 0));
     return finish(0, fmt("OK %s", ToStrTemp(out)));
 }
 
@@ -2861,7 +2927,9 @@ void PdfToolView::OnMergeGridUp(PdfToolView*, gp::Ctx* cx, const gp::MouseUpEven
     if (what == MergePress::CornerBtn) {
         // only if released over the button it went down on
         if (MergeItemAt(x, y) == idx && MergeCornerBtnRect(idx).Contains(PointF{x, y})) {
+            auto beforeEdit = CaptureMergeEdit();
             items[idx].removed = !items[idx].removed;
+            gTool.mergeHistory.Record(beforeEdit, items);
         }
     } else if (what == MergePress::Page) {
         if (wasDragging) {
@@ -2884,6 +2952,8 @@ void PdfToolView::OnMergeSetRemoved(PdfToolView*, gp::Ctx* cx, const gp::ClickEv
 
 enum {
     kMenuRemove = 1,
+    kMenuUndo,
+    kMenuRedo,
     kMenuRestore,
     kMenuRotateLeft,
     kMenuRotateRight,
@@ -2919,7 +2989,9 @@ static void OpenMergeAdjustment() {
 
 void PdfToolView::OnMergeMenu(PdfToolView*, gp::Ctx* cx, const gp::ActionEvent* ev) {
     int cmd = (int)ev->arg;
-    if (cmd == kMenuRemove || cmd == kMenuRestore) {
+    if (cmd == kMenuUndo || cmd == kMenuRedo) {
+        StepMergeHistory(cmd == kMenuUndo ? MergeHistoryStep::Undo : MergeHistoryStep::Redo);
+    } else if (cmd == kMenuRemove || cmd == kMenuRestore) {
         MergeSetRemoved(cmd == kMenuRemove);
     } else if (cmd == kMenuRotateLeft || cmd == kMenuRotateRight) {
         MergeRotate(cmd == kMenuRotateRight ? 90 : -90);
@@ -3074,6 +3146,10 @@ static bool MergeOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift) {
             return true;
         }
         return false;
+    }
+    if (ctrl && (vk == 'Z' || vk == 'Y')) {
+        StepMergeHistory(vk == 'Z' && !shift ? MergeHistoryStep::Undo : MergeHistoryStep::Redo);
+        return true;
     }
     // pasting works without pages too
     if (ctrl && vk == 'V') {
@@ -3564,6 +3640,7 @@ void ShowMergePdfDialog(MainWindow* win) {
     for (int pageNo = 1; pageNo <= source.pageCount; pageNo++) {
         VecAppend(gTool.mergePages, MergePageDlg{0, pageNo});
     }
+    RefreshMergeSources();
     // orig: the page the document is on is selected and in view
     DocController* ctrl = tab->ctrl;
     int currIdx = limitValue((ctrl ? ctrl->CurrentPageNo() : 1) - 1, 0, std::max(len(gTool.mergePages) - 1, 0));
@@ -3917,7 +3994,7 @@ static gp::El* MergeGridEl(gp::Ctx* cx, float viewDx, float viewDy) {
         res.a = a;
         return res;
     };
-    bool multipleSources = len(gTool.mergeSources) > 1;
+    bool multipleSources = len(gTool.mergeShownSources) > 1;
     int firstRow = std::max(0, (int)(scrollY / MergeItemDy()) - 1);
     int lastRow = (int)((scrollY + viewDy) / MergeItemDy()) + 1;
     int first = firstRow * cols;
@@ -4225,6 +4302,13 @@ static gp::El* MergePagesEl(gp::Ctx* cx, float viewDx, float viewDy) {
     int nSel = MergeSelectedCount();
     int nSelRemoved = MergeSelectedRemovedCount();
     gpc::PopupMenu* menu = gpc::PopupMenu::New(cx, GStrL("merge-ctx-menu"))->MinW(200);
+    menu->MenuWithAction(ToGpui(Tr("Undo")), ActMergeMenu(), (intptr_t)kMenuUndo);
+    menu->Disabled(!gTool.mergeHistory.CanStep(MergeHistoryStep::Undo));
+    menu->Kbd(OS_DARWIN ? GStrL("⌘Z") : GStrL("Ctrl+Z"));
+    menu->MenuWithAction(ToGpui(Tr("Redo")), ActMergeMenu(), (intptr_t)kMenuRedo);
+    menu->Disabled(!gTool.mergeHistory.CanStep(MergeHistoryStep::Redo));
+    menu->Kbd(OS_DARWIN ? GStrL("⇧⌘Z") : GStrL("Ctrl+Y"));
+    menu->Separator();
     menu->MenuWithAction(GpuiDup(cx->a, ParseMenuAccelTextTemp(Tr("&Remove")).display), ActMergeMenu(),
                          (intptr_t)kMenuRemove);
     menu->Disabled(nSel <= nSelRemoved);
@@ -4319,14 +4403,15 @@ static gp::El* MergeInfoEl(gp::Ctx* cx) {
 // at dx, so every file is named (issue #6397). Relative to the legend
 static void MergeLegendRects(gp::Ctx* cx, float dx, Vec<RectF>& out) {
     VecReset(out);
-    if (len(gTool.mergeSources) < 2) {
+    if (len(gTool.mergeShownSources) < 2) {
         return;
     }
     gp::PaintCtx* paint = cx->win ? &cx->win->paint : nullptr;
     float lineDy = ceilf(gp::MeasureText(paint, GStrL("M"), kToolDlgMetaFontPx, 0).h);
     float x = 0;
     float y = kToolDlgFootPadDy;
-    for (const MergeSourceDlg& source : gTool.mergeSources) {
+    for (int index : gTool.mergeShownSources) {
+        const auto& source = gTool.mergeSources[index];
         Str name = path::GetBaseNameTemp(source.path);
         float nameDx = ceilf(gp::MeasureText(paint, ToGpui(name), kToolDlgMetaFontPx, 0).w);
         RectF r{0, 0, (2 * kMergeDotDx) + nameDx, lineDy};
@@ -4366,7 +4451,7 @@ static gp::El* MergeLegendEl(gp::Ctx* cx, float dx) {
     float dy = len(rects) > 0 ? VecLast(rects).Bottom() : 0;
     gp::El* box = gp::Div(cx->a)->W(gp::kFill)->H(dy)->BoundsOut(&gTool.mergeLegendView);
     for (int i = 0; i < len(rects); i++) {
-        const MergeSourceDlg& source = gTool.mergeSources[i];
+        const MergeSourceDlg& source = gTool.mergeSources[gTool.mergeShownSources[i]];
         RectF r = rects[i];
         gp::El* file = gp::Div(cx->a)
                            ->Absolute()

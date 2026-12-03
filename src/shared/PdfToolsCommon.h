@@ -33,6 +33,99 @@ enum class MergeSavePages {
     Selected
 };
 
+enum class MergeHistoryStep {
+    Undo,
+    Redo
+};
+
+template <typename Page>
+struct MergeEditState {
+    Vec<Page> pages;
+    int focusIdx;
+    int anchorIdx;
+};
+
+// Keep page metadata, including selection, independently of the thumbnail cache.
+template <typename Page>
+struct MergeEditHistory {
+    using State = MergeEditState<Page>;
+    Vec<State*> undo;
+    Vec<State*> redo;
+
+    MergeEditHistory() = default;
+    MergeEditHistory(const MergeEditHistory&) = delete;
+    MergeEditHistory& operator=(const MergeEditHistory&) = delete;
+    ~MergeEditHistory() { Reset(); }
+
+    static void Clear(Vec<State*>& stack) {
+        for (auto* state : stack) {
+            delete state;
+        }
+        VecClear(stack);
+    }
+
+    void Reset() {
+        Clear(undo);
+        Clear(redo);
+    }
+
+    bool CanStep(MergeHistoryStep step) const { return len(step == MergeHistoryStep::Undo ? undo : redo) > 0; }
+
+    void Record(State& before, const Vec<Page>& after) {
+        if (len(before.pages) == len(after)) {
+            int i = 0;
+            while (i < len(after) && before.pages[i].SamePage(after[i])) {
+                i++;
+            }
+            if (i == len(after)) {
+                return;
+            }
+        }
+        Clear(redo);
+        Push(undo, before.pages, before.focusIdx, before.anchorIdx);
+    }
+
+    bool Step(MergeHistoryStep step, Vec<Page>& pages, int& focusIdx, int& anchorIdx) {
+        auto& from = step == MergeHistoryStep::Undo ? undo : redo;
+        auto& to = step == MergeHistoryStep::Undo ? redo : undo;
+        if (len(from) == 0) {
+            return false;
+        }
+        State* state = VecPop(from);
+        Push(to, pages, focusIdx, anchorIdx);
+        VecTransferAppend(pages, state->pages);
+        focusIdx = state->focusIdx;
+        anchorIdx = state->anchorIdx;
+        delete state;
+        return true;
+    }
+
+  private:
+    static void Push(Vec<State*>& stack, Vec<Page>& pages, int focusIdx, int anchorIdx) {
+        constexpr int kMaxMergeEdits = 64;
+        if (len(stack) == kMaxMergeEdits) {
+            delete VecPopAt(stack, 0);
+        }
+        auto* state = new State{Vec<Page>{}, focusIdx, anchorIdx};
+        VecTransferAppend(state->pages, pages);
+        VecAppend(stack, state);
+    }
+};
+
+template <typename Page>
+void MergeSourceIndices(const Vec<Page>& pages, int sourceCount, Vec<int>& indices) {
+    Vec<u8> used;
+    VecAppendBlanks(used, sourceCount);
+    for (const Page& page : pages) {
+        used[page.SourceIndex()] = 1;
+    }
+    for (int i = 0; i < sourceCount; i++) {
+        if (used[i]) {
+            VecAppend(indices, i);
+        }
+    }
+}
+
 // the tool dialogs' layout, in dips: the lines the user types in, then the
 // files, then the footer, hairlines between them, as the palette draws
 constexpr int kToolDlgMinDx = 520;

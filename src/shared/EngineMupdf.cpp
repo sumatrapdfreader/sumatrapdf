@@ -14042,6 +14042,14 @@ bool EngineMupdfMergePdfs(const Vec<PdfMergeSource>& srcs, const Vec<PdfMergePag
     if (len(srcs) == 0 || nPages == 0 || len(destPath) == 0) {
         return false;
     }
+    Vec<u8> usedSources;
+    VecAppendBlanks(usedSources, len(srcs));
+    for (const PdfMergePage& page : pages) {
+        if (page.src < 0 || page.src >= len(srcs)) {
+            return false;
+        }
+        usedSources[page.src] = 1;
+    }
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     if (!ctx) {
         return false;
@@ -14085,6 +14093,9 @@ bool EngineMupdfMergePdfs(const Vec<PdfMergeSource>& srcs, const Vec<PdfMergePag
         }
         // the grafted pages go to the end, then into place below
         for (int s = hasRepeated ? 0 : 1; s < len(srcs); s++) {
+            if (!usedSources[s]) {
+                continue;
+            }
             src = OpenPdfForMerge(ctx, srcs[s]);
             // in memory only: the file isn't changed
             pdf_bake_document(ctx, src, 1, 1);

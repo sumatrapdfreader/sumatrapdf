@@ -625,6 +625,7 @@ import { testit as issue6312 } from "./issue-6312.ts";
 import { testit as insertImageReload } from "./insert-image-reload.ts";
 import { testit as appdataInvalidDir } from "./appdata-invalid-dir.ts";
 import { testit as mergeClosePaint } from "./merge-close-paint.ts";
+import { testit as mergeHistory } from "./merge-history.ts";
 import { testit as mergeStructParents } from "./merge-struct-parents.ts";
 import { testit as reuseInstanceFullscreen } from "./reuse-instance-fullscreen.ts";
 import { testit as attachmentOpenExternal } from "./attachment-open-external.ts";
@@ -1269,6 +1270,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["insert-image-reload", insertImageReload],
   ["appdata-invalid-dir", appdataInvalidDir],
   ["merge-close-paint", mergeClosePaint],
+  ["merge-history", mergeHistory],
   ["merge-struct-parents", mergeStructParents],
   ["reuse-instance-fullscreen", reuseInstanceFullscreen],
   ["attachment-open-external", attachmentOpenExternal],
