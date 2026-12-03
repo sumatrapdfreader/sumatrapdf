@@ -232,6 +232,7 @@ import { testit as issue6630 } from "./issue-6630.ts";
 import { testit as issue6631 } from "./issue-6631.ts";
 import { testit as issue6639 } from "./issue-6639.ts";
 import { testit as issue6640 } from "./issue-6640.ts";
+import { testit as issue6645 } from "./issue-6645.ts";
 import { testit as issue6632 } from "./issue-6632.ts";
 import { testit as issue6633 } from "./issue-6633.ts";
 import { testit as issue6635 } from "./issue-6635.ts";
@@ -685,6 +686,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6645", issue6645],
   ["toc-expand-chapter", tocExpandChapter],
   ["issue-6431", issue6431],
   ["issue-6581", issue6581],

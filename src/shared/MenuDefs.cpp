@@ -1006,6 +1006,10 @@ MenuDef menuDefMainSelection[] = {
         CmdCopySelection,
     },
     {
+        TrN("Show Selected Te&xt"),
+        CmdShowSelectedText,
+    },
+    {
         TrN("&Translate With"),
         menuDefTranslateWith,
     },
