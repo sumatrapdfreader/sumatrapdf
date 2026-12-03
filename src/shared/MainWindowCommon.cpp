@@ -482,6 +482,8 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.isCbx = engine && engine->kind == kindEngineComicBooks;
         ctx.isImageCollection = engine && engine->isImageCollection;
         ctx.hasRecognizedImageText = ctx.isImageCollection && engine->CanSelectPageText();
+        ctx.canRecognizePages = CanRecognizePages(ctx.tab);
+        ctx.ocrSearchEnabled = ctx.canRecognizePages && ctx.tab->searchScannedPages;
         ctx.isEpub = IsEpubDoc(ctx.tab);
         ctx.isReflowable = engine && engine->isReflowable;
         ctx.engineKind = ctx.tab->GetEngineType();

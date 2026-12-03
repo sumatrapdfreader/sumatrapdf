@@ -128,6 +128,22 @@ void CommandAvailability_UnitTests() {
     doc.isPdf = true;
     utassert(MenuVis(CmdToggleHighlightFormFields, doc) == CommandVisibility::Show);
 
+    AppCommandCtx comic;
+    comic.isDocLoaded = true;
+    comic.isFixedPage = true;
+    comic.isImageCollection = true;
+    comic.engineKind = kindEngineComicBooks;
+    utassert(MenuVis(CmdDocumentExtractText, comic) == CommandVisibility::Hide);
+    utassert(MenuVis(CmdSaveSearchablePdf, comic) == CommandVisibility::Hide);
+    if (!OS_WASM) {
+        comic.canRecognizePages = true;
+        utassert(MenuVis(CmdDocumentExtractText, comic) == CommandVisibility::Show);
+        utassert(MenuVis(CmdSaveSearchablePdf, comic) == CommandVisibility::Show);
+        utassert(MenuVis(CmdFindFirst, comic) == CommandVisibility::Disable);
+        comic.ocrSearchEnabled = true;
+        utassert(MenuVis(CmdFindFirst, comic) == CommandVisibility::Show);
+    }
+
     // annotations need an engine that supports them
     utassert(MenuVis(CmdSaveAnnotations, doc) == CommandVisibility::Hide);
     utassert(PaletteVis(CmdSignWithImage, doc) == CommandVisibility::Hide);

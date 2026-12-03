@@ -17,14 +17,11 @@
 #include "Annotation.h"
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
-#include "AIChatTypes.h"
-#include "WindowTab.h"
 #include "Commands.h"
 #include "ExternalViewers.h"
 #include "FileHistory.h"
 #include "Favorites.h"
 #include "UpdateCheck.h"
-#include "PdfTools.h"
 #include "CommandAvailability.h"
 
 // clang-format off
@@ -713,8 +710,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
     // search has nothing to scan; the item stays, greyed, as in the Go To menu
-    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText &&
-        !(ctx.tab && ctx.tab->searchScannedPages && CanRecognizePages(ctx.tab))) {
+    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText && !ctx.ocrSearchEnabled) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 
@@ -837,7 +833,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 
     if (cmdId == CmdDocumentExtractText) {
         bool canExtract = ctx.engineKind == kindEngineMupdf || ctx.engineKind == kindEngineDjVu;
-        if (ctx.isImageCollection ? !CanRecognizePages(ctx.tab) : !canExtract) {
+        if (ctx.isImageCollection ? !ctx.canRecognizePages : !canExtract) {
             return CommandVisibility::Hide;
         }
     }
@@ -981,7 +977,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdSaveSearchablePdf) {
-        bool supported = ctx.isPdf || (ctx.isImageCollection && CanRecognizePages(ctx.tab));
+        bool supported = ctx.isPdf || (ctx.isImageCollection && ctx.canRecognizePages);
         bool available = supported && HasPermission(Perm::DiskAccess) && !OS_WASM;
         return available ? CommandVisibility::Show : CommandVisibility::Hide;
     }
