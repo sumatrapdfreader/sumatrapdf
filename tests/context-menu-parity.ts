@@ -54,16 +54,15 @@ async function contextMenuRows(client: ControlClient, frame: number): Promise<Ro
   return rowsFromNg(String((await client.request(ControlCommand.TestContextMenuAt, [x, y]))[1] ?? ""));
 }
 
-// the rows of the top-level submenu `title`
-function submenu(rows: Row[], title: string): string[] {
-  const i = rows.findIndex((r) => r.depth === 0 && r.title === title);
+function submenu(rows: Row[], title: string, depth = 0): Row[] {
+  const i = rows.findIndex((r) => r.depth === depth && r.title === title);
   if (i < 0) {
     return [];
   }
-  const out: string[] = [];
-  for (let j = i + 1; j < rows.length && rows[j]!.depth > 0; j++) {
-    if (rows[j]!.depth === 1) {
-      out.push(rows[j]!.title);
+  const out: Row[] = [];
+  for (let j = i + 1; j < rows.length && rows[j]!.depth > depth; j++) {
+    if (rows[j]!.depth === depth + 1) {
+      out.push(rows[j]!);
     }
   }
   return out;
@@ -79,7 +78,7 @@ export async function testit(): Promise<void> {
       throw new Error(`context-menu-parity: ${why}\n${dump}`);
     };
 
-    const sel = submenu(rows, "Selection");
+    const sel = submenu(rows, "Selection").map((r) => r.title);
     if (sel.filter((t) => t === "Select All").length !== 1) {
       fail("Selection should list Select All once");
     }
@@ -91,24 +90,49 @@ export async function testit(): Promise<void> {
         fail(`Selection shows '${t}' without a selection`);
       }
     }
-    if (!submenu(rows, "Show").includes("Thumbnails")) {
+    if (!submenu(rows, "Show").some((r) => r.title === "Thumbnails")) {
       fail("no Show > Thumbnails");
     }
-    if (submenu(rows, "Annotations").includes("Create from Selection")) {
+    if (submenu(rows, "Annotations").some((r) => r.title === "Create from Selection")) {
       fail("Annotations shows Create from Selection without a selection");
     }
 
-    // the settings toggles show their state: the caption is shown by default
-    // an item of the top-level Show submenu
-    const isChecked = (rs: Row[], title: string) => {
-      const i = rs.findIndex((r) => r.depth === 0 && r.title === "Show");
-      for (let j = i + 1; i >= 0 && j < rs.length && rs[j]!.depth > 0; j++) {
-        if (rs[j]!.depth === 1 && rs[j]!.title === title) {
-          return rs[j]!.checked;
-        }
+    const ocrTitle = "Recognize Text (OCR)";
+    const ocrItems = [
+      "Auto OCR",
+      "Search Scanned Pages",
+      "Recognize Text on This Page",
+      "Recognize Text on Pages...",
+      "Redo OCR on This Page",
+      "Save as Searchable PDF...",
+      "Choose OCR Language...",
+      "Choose OCR Engine...",
+      "OCR Language Setup...",
+    ];
+    const doc = submenu(rows, "Document").map((r) => r.title);
+    if (!doc.includes(ocrTitle) || doc.some((title) => ocrItems.includes(title))) {
+      fail("Document should group OCR commands in its Recognize Text (OCR) submenu");
+    }
+    const ocr = submenu(rows, ocrTitle, 1);
+    if (ocr.map((r) => r.title).join("\n") !== ocrItems.join("\n")) {
+      fail("Recognize Text (OCR) should list commands in the toolbar's order");
+    }
+    if (ocr[0]?.checked || ocr[1]?.checked) {
+      fail("Auto OCR and Search Scanned Pages should start unchecked");
+    }
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutoOcr"]);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+    try {
+      const activeOcr = submenu(await contextMenuRows(client, frame), ocrTitle, 1);
+      if (!activeOcr[0]?.checked || !activeOcr[1]?.checked) {
+        fail("The OCR submenu should show the current tab's OCR toggles");
       }
-      return undefined;
-    };
+    } finally {
+      await client.request(ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+      await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutoOcr"]);
+    }
+
+    const isChecked = (rs: Row[], title: string) => submenu(rs, "Show").find((r) => r.title === title)?.checked;
     // no client title bar off Windows, so CmdToggleCaption is not in the menu
     if (IS_WIN && isChecked(rows, "Caption") !== true) {
       fail("Show > Caption should be checked");

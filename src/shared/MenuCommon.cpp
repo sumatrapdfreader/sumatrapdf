@@ -67,6 +67,11 @@ bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCom
     return false;
 }
 
+bool IsOcrMenuChecked(WindowTab* tab, int cmdId) {
+    return tab &&
+           ((cmdId == CmdToggleAutoOcr && tab->autoOcr) || (cmdId == CmdSearchScannedPages && tab->searchScannedPages));
+}
+
 bool ShowDebugMenu() {
     return gIsDebugBuild || gIsPreReleaseBuild;
 }

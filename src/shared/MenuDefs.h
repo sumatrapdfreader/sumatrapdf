@@ -23,7 +23,7 @@ extern MenuDef menuDefFile[];
 extern MenuDef menuDefShow[];
 extern MenuDef menuDefView[];
 extern MenuDef menuDefGoTo[];
-extern MenuDef menuDefOcrToolbar[];
+extern MenuDef menuDefOcr[];
 extern MenuDef menuDefZoom[];
 extern MenuDef menuDefThemes[];
 extern MenuDef menuDefSettings[];

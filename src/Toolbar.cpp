@@ -1036,13 +1036,9 @@ static void ShowOcrToolbarMenu(MainWindow* win, Rect bounds) {
     if (!menu) {
         return;
     }
-    auto* tab = win->CurrentTab();
-    auto* ctx = NewBuildMenuCtx(tab, {});
-    BuildMenuFromDef(menuDefOcrToolbar, menu, ctx);
+    auto* ctx = NewBuildMenuCtx(win->CurrentTab(), {});
+    BuildMenuFromDef(menuDefOcr, menu, ctx);
     DeleteBuildMenuCtx(ctx);
-    MenuSetChecked(menu, CmdToggleAutoOcr, tab && tab->autoOcr);
-    MenuSetChecked(menu, CmdSearchScannedPages, tab && tab->searchScannedPages);
-    RemoveBadMenuSeparators(menu);
     int selected = TrackPopupMenu(menu, TPM_RETURNCMD, bounds.x, bounds.Bottom(), 0, win->hwndFrame, nullptr);
     ToolbarNoteDropdownClosed();
     DestroyMenu(menu);

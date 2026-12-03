@@ -548,6 +548,9 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
             }
             title = AppendAccelKeyToMenuStringTemp(title, accelCmdId);
             UINT flags = MF_STRING | (disableMenu ? MF_DISABLED : MF_ENABLED);
+            if (menuDef == menuDefOcr && ctx && IsOcrMenuChecked(ctx->tab, cmdId)) {
+                flags |= MF_CHECKED;
+            }
             WCHAR* ws = CWStrTemp(title);
             AppendMenuW(menu, flags, cmdId, ws);
         }

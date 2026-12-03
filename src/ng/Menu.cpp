@@ -550,6 +550,7 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
             item->title = title;
             item->cmdId = cmdId;
             item->disabled = disableMenu;
+            item->checked = menuDef == menuDefOcr && ctx && IsOcrMenuChecked(ctx->tab, cmdId);
             // Ctrl+C / Ctrl+V are bound to CmdCopySelection and
             // CmdPasteClipboardImage, which hand off to these.
             int accelCmd = cmdId;

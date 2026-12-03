@@ -537,7 +537,7 @@ MenuDef menuDefGoTo[] = {
 };
 //] ACCESSKEY_GROUP GoTo Menu
 
-MenuDef menuDefOcrToolbar[] = {
+MenuDef menuDefOcr[] = {
     {TrN("Auto OCR"), CmdToggleAutoOcr},
     {TrN("Search Scanned Pages"), CmdSearchScannedPages},
     {StrL(kMenuSeparator), 0},
@@ -1357,32 +1357,8 @@ MenuDef menuDefDocumentOperations[] = {
         CmdAdjustPdfPages,
     },
     {
-        TrN("Save as Searchable PDF..."),
-        CmdSaveSearchablePdf,
-    },
-    {
-        TrN("Recognize Text on This Page"),
-        CmdRecognizeTextOnPage,
-    },
-    {
-        TrN("Redo OCR on This Page"),
-        CmdRedoPageOcr,
-    },
-    {
-        TrN("Recognize Text on Pages..."),
-        CmdRecognizeTextRange,
-    },
-    {
-        TrN("View OCR Results..."),
-        CmdShowOcrResults,
-    },
-    {
-        TrN("Choose OCR Language..."),
-        CmdChooseOcrLanguage,
-    },
-    {
-        TrN("Cancel Page OCR"),
-        CmdCancelPageOcr,
+        TrN("Recognize Text (OCR)"),
+        menuDefOcr,
     },
     {
         TrN("Insert Image..."),

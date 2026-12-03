@@ -5,8 +5,10 @@
 
 struct MenuDef;
 struct AppCommandCtx;
+struct WindowTab;
 
 bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCommandCtx& ctx);
+bool IsOcrMenuChecked(WindowTab* tab, int cmdId);
 bool ShowDebugMenu();
 struct FileHistoryEntry {
     Str path;

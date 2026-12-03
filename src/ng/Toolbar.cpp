@@ -1124,13 +1124,9 @@ static gp::El* ToolbarSplitGroup(MainWindow* win, gp::Ctx* cx, int cmdId, gp::El
     MenuModel* menu = nullptr;
     if (state && state->open) {
         if (ocr) {
-            auto* tab = win->CurrentTab();
-            auto* ctx = NewBuildMenuCtx(tab, {});
-            menu = BuildMenuFromDef(menuDefOcrToolbar, ctx);
+            auto* ctx = NewBuildMenuCtx(win->CurrentTab(), {});
+            menu = BuildMenuFromDef(menuDefOcr, ctx);
             DeleteBuildMenuCtx(ctx);
-            MenuSetChecked(menu, CmdToggleAutoOcr, tab && tab->autoOcr);
-            MenuSetChecked(menu, CmdSearchScannedPages, tab && tab->searchScannedPages);
-            RemoveBadMenuSeparators(menu);
         } else {
             ReadAloudLoadVoices();
             menu = new MenuModel();
