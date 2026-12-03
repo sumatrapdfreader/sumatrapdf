@@ -1318,9 +1318,12 @@ void SetDefaultOcrLanguage(Str language) {
     }
 }
 
+constexpr Str kUserOcrDataDir = StrL("tessdata");
+constexpr Str kOcrDataExtension = StrL(".traineddata");
+
 static void OcrDataDirs(StrVec& dirs) {
     dirs.AppendNonEmpty(GetEnvVariableTemp(StrL("TESSDATA_PREFIX")));
-    dirs.AppendNonEmpty(GetPathInAppDataDirTemp(StrL("tessdata")));
+    dirs.AppendNonEmpty(GetPathInAppDataDirTemp(kUserOcrDataDir));
 #if OS_LINUX
     dirs.Append(StrL("/usr/share/tesseract-ocr/5/tessdata"));
     dirs.Append(StrL("/usr/share/tessdata"));
@@ -1329,8 +1332,6 @@ static void OcrDataDirs(StrVec& dirs) {
     dirs.Append(StrL("/usr/local/share/tessdata"));
 #endif
 }
-
-constexpr Str kOcrDataExtension = StrL(".traineddata");
 
 TempStr PdfOcrDataDirTemp(Str language) {
     if (!PdfOcrLanguageOk(language)) {
@@ -1356,11 +1357,6 @@ TempStr PdfOcrDataDirTemp(Str language) {
 }
 
 #if !OS_WASM
-static TempStr MissingOcrDataTemp(Str language) {
-    auto dir = GetPathInAppDataDirTemp(StrL("tessdata"));
-    return fmt(Tr("Install the OCR language files for %s in %s, or set TESSDATA_PREFIX.").s, language, dir);
-}
-
 static OcrBackend PreferredOcr() {
     Str pref = gSettings->ocrEngine;
     if (str::EqI(pref, StrL("tesseract"))) {
@@ -1418,6 +1414,132 @@ void ListOcrLanguages(StrVec& codes, StrVec& labels) {
 }
 
 #if !OS_WASM
+static Str OcrBackendLabel(OcrBackend backend) {
+    switch (backend) {
+        case OcrBackend::Windows:
+            return StrL("Windows OCR");
+        case OcrBackend::Mac:
+            return StrL("Apple Vision");
+        case OcrBackend::Tesseract:
+            return StrL("Tesseract");
+        case OcrBackend::Auto:
+            return Tr("Automatic");
+    }
+    return {};
+}
+
+static void AppendOcrSetupLine(str::Builder& text, Str line) {
+    text.Append(line);
+    text.AppendChar('\n');
+}
+
+static void AppendTessSetup(str::Builder& text, Str language, Str dataDir) {
+    text.AppendChar('\n');
+    AppendOcrSetupLine(text, len(dataDir) ? fmt(Tr("Tesseract model files found in %s").s, dataDir)
+                                          : Tr("Tesseract could not find all requested model files in one folder."));
+    AppendOcrSetupLine(text, Tr("Tesseract search folders, in order"));
+    StrVec dirs;
+    OcrDataDirs(dirs);
+    for (Str dir : dirs) {
+        AppendOcrSetupLine(text, fmt("  %s", dir));
+    }
+    if (!len(dataDir)) {
+        AppendOcrSetupLine(text, Tr("Requested Tesseract model files"));
+        StrVec codes;
+        Split(&codes, language, StrL("+"));
+        for (Str code : codes) {
+            AppendOcrSetupLine(text, fmt("  %s%s", code, kOcrDataExtension));
+        }
+    }
+    text.AppendChar('\n');
+    AppendOcrSetupLine(text, Tr("Download the .traineddata files for the languages you need."));
+    AppendOcrSetupLine(text, StrL("https://github.com/tesseract-ocr/tessdata_fast"));
+    TempStr userDir = GetPathInAppDataDirTemp(kUserOcrDataDir);
+    if (len(userDir)) {
+        AppendOcrSetupLine(text, Tr("Create this folder if needed and put the files in it."));
+        AppendOcrSetupLine(text, fmt("  %s", userDir));
+    }
+    AppendOcrSetupLine(text, Tr("Set TESSDATA_PREFIX to use another folder."));
+    AppendOcrSetupLine(text, Tr("Restart SumatraPDF after changing TESSDATA_PREFIX."));
+    AppendOcrSetupLine(text, Tr("Put all model files for a combined language in the same folder."));
+    AppendOcrSetupLine(text, Tr("Reopen Choose OCR Language to select an installed model."));
+}
+#endif
+
+TempStr OcrLanguageSetupTemp(Str language) {
+#if OS_WASM
+    return {};
+#else
+    if (!PdfOcrLanguageOk(language)) {
+        language = DefaultOcrLanguage();
+    }
+    auto backend = PreferredOcr();
+    str::Builder text;
+    AppendOcrSetupLine(text, fmt(Tr("Selected OCR engine: %s").s, OcrBackendLabel(backend)));
+    AppendOcrSetupLine(text, fmt(Tr("Requested OCR language: %s").s, language));
+    auto native = OcrBackend::Auto;
+    bool nativeHasLanguage = false;
+#if OS_WIN
+    native = OcrBackend::Windows;
+    if (backend == OcrBackend::Auto || backend == native) {
+        nativeHasLanguage = WindowsOcrHasLanguage(language);
+    }
+#elif OS_DARWIN
+    native = OcrBackend::Mac;
+    if (backend == OcrBackend::Auto || backend == native) {
+        AutoDelete probe(NewMacOcr(language));
+        nativeHasLanguage = probe.o != nullptr;
+    }
+#endif
+    bool useNative = native != OcrBackend::Auto && (backend == OcrBackend::Auto || backend == native);
+    bool useTess = backend == OcrBackend::Auto || backend == OcrBackend::Tesseract;
+    if (backend == OcrBackend::Auto) {
+        Str policy = useNative ? fmt(Tr("Automatic OCR tries %s first, then Tesseract.").s, OcrBackendLabel(native))
+                               : Tr("Automatic OCR uses Tesseract on this platform.");
+        AppendOcrSetupLine(text, policy);
+    }
+    if (nativeHasLanguage) {
+        AppendOcrSetupLine(text, fmt(Tr("%s is available for this language.").s, OcrBackendLabel(native)));
+    } else if (useNative) {
+        AppendOcrSetupLine(text, fmt(Tr("%s is unavailable for this language.").s, OcrBackendLabel(native)));
+    } else if (!useTess) {
+        AppendOcrSetupLine(text, Tr("The selected engine is unavailable on this platform."));
+    }
+
+    if (useNative) {
+        text.AppendChar('\n');
+#if OS_WIN
+        AppendOcrSetupLine(text, Tr("Windows OCR uses the OCR features installed with Windows languages."));
+        AppendOcrSetupLine(text, Tr("Open Time & language in Windows Settings to add a language."));
+        AppendOcrSetupLine(text, Tr("Install its optional OCR feature when available."));
+        AppendOcrSetupLine(text, StrL("https://learn.microsoft.com/windows-hardware/manufacture/desktop/"
+                                      "features-on-demand-language-fod#ocr"));
+#elif OS_DARWIN
+        AppendOcrSetupLine(text, Tr("Apple Vision uses the recognition languages included with macOS."));
+        AppendOcrSetupLine(text, Tr("Use Tesseract for additional languages."));
+#endif
+    }
+    if (useTess || !nativeHasLanguage) {
+        if (!useTess) {
+            AppendOcrSetupLine(text, Tr("To use Tesseract, set OcrEngine to tesseract or auto in Advanced Settings."));
+        }
+        AppendTessSetup(text, language, PdfOcrDataDirTemp(language));
+    }
+    return ToStrTemp(text);
+#endif
+}
+
+#if !OS_WASM
+
+static TempStr OcrSetupErrorTemp(Str message, Str language) {
+    auto link = fmt("[%s](CmdOcrLanguageSetup language: %s)", Tr("OCR language setup"), language);
+    return str::JoinTemp(message, StrL(" "), link);
+}
+
+static void SetOcrSetupFailure(PdfToolJob& job, Str message, Str language) {
+    str::ReplaceWithCopy(&job.failMsg, OcrSetupErrorTemp(message, language));
+    job.fail = PdfToolFail::Notification;
+}
 
 static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     ocr.language = language;
@@ -1446,7 +1568,7 @@ static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     }
     auto data = PdfOcrDataDirTemp(language);
     if (!len(data)) {
-        return MissingOcrDataTemp(language);
+        return fmt(Tr("Tesseract language data for %s was not found.").s, language);
     }
     ocr.dataDir = data;
     logf("OCR engine: tesseract\n");
@@ -1529,7 +1651,7 @@ static void RunScanRegion(ScanRegionJob* job) {
     OcrEngine ocr;
     auto error = ConfigureOcr(job->backend, job->language, ocr);
     if (len(error)) {
-        job->error = str::Dup(error);
+        job->error = str::Dup(OcrSetupErrorTemp(error, job->language));
         uitask::Post(MkFunc0(FinishScanRegion, job), "FinishScanRegion");
         return;
     }
@@ -1673,6 +1795,7 @@ struct PageOcrJob {
     int failed = 0;
     bool changedExistingText = false;
     bool canPersist = false;
+    bool languageUnavailable = false;
     OcrBackend backend = OcrBackend::Auto;
     OcrPageMode mode = OcrPageMode::Add;
     Str language;
@@ -1793,7 +1916,8 @@ static void FinishPageOcr(PageOcrJob* job) {
     if (AtomicIntGet(&job->cancelled)) {
         message = fmt(Tr("OCR stopped. Pages recognized: %d").s, job->added);
     } else if (len(job->status)) {
-        message = job->status;
+        message = job->languageUnavailable ? OcrSetupErrorTemp(job->status, job->language) : job->status;
+        warn = job->languageUnavailable;
     } else if (job->failed) {
         warn = true;
         message = len(job->pages) == 1 ? Tr("Couldn't recognize text on this page.")
@@ -2086,7 +2210,7 @@ bool SearchOcrPage(SearchOcr* session, int pageNo, bool& changedExistingText) {
     if (!session->ready) {
         auto error = ConfigureOcr(session->backend, session->language, session->ocr);
         if (len(error)) {
-            session->error = str::Dup(error);
+            session->error = str::Dup(OcrSetupErrorTemp(error, session->language));
             return false;
         }
         session->dataDir = str::Dup(session->ocr.dataDir);
@@ -2155,6 +2279,7 @@ static void RunPageOcr(PageOcrJob* job) {
             if (len(error)) {
                 job->outcomes[i] = OcrPageStatus::Failed;
                 job->status = str::Dup(error);
+                job->languageUnavailable = true;
                 break;
             }
             if (job->canPersist) {
@@ -2218,7 +2343,7 @@ int OcrTextJob::Run() {
                 if (!ready) {
                     auto error = ConfigureOcr(backend, language, ocr);
                     if (len(error)) {
-                        str::ReplaceWithCopy(&failMsg, error);
+                        SetOcrSetupFailure(*this, error, language);
                         return 1;
                     }
                     if (canPersist) {
@@ -2449,7 +2574,7 @@ struct PdfOcrJob : PdfToolJob {
         OcrEngine ocr;
         auto error = ConfigureOcr(backend, language, ocr);
         if (len(error)) {
-            str::ReplaceWithCopy(&failMsg, error);
+            SetOcrSetupFailure(*this, error, language);
             return 1;
         }
         auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);

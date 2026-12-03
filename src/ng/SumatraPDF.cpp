@@ -7457,6 +7457,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdChooseOcrLanguage:
             ShowOcrLanguageDialog(win);
             break;
+        case CmdOcrLanguageSetup:
+            ShowOcrLanguageSetup(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;

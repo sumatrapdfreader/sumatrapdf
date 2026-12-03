@@ -42,6 +42,7 @@ struct OcrEngine {
 
 #if OS_WIN
 NativeOcr* NewWindowsOcr(Str language);
+bool WindowsOcrHasLanguage(Str language);
 void ListWindowsOcrLanguages(StrVec& codes, StrVec& labels);
 #elif OS_DARWIN
 NativeOcr* NewMacOcr(Str language);

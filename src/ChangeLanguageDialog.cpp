@@ -20,7 +20,6 @@
 #include "SumatraPDF.h"
 #include "Translations.h"
 #include "DarkMode.h"
-#include "Notifications.h"
 #include "SumatraDialogs.h"
 #include "shared/PdfToolsCommon.h"
 
@@ -56,6 +55,7 @@ struct ChangeLanguageWnd : WindowBase {
     void FilterList();
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
+    void OnSetup(VirtMouseEvent* ev);
     void OnListDoubleClick();
 };
 
@@ -98,6 +98,12 @@ void ChangeLanguageWnd::FilterList() {
 
 void ChangeLanguageWnd::OnCancel(VirtMouseEvent*) {
     ScheduleDelete();
+}
+
+void ChangeLanguageWnd::OnSetup(VirtMouseEvent*) {
+    auto* owner = win;
+    ScheduleDelete();
+    ShowOcrLanguageSetup(owner, {});
 }
 
 void ChangeLanguageWnd::OnListDoubleClick() {
@@ -194,7 +200,12 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     btnCancel->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnCancel>(this);
     btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnOk>(this);
-    vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
+    VirtButton* setup = nullptr;
+    if (purpose == LanguagePurpose::Ocr) {
+        setup = NewDlgButton(hwnd, Tr("Language setup..."), fontText, DlgButtonStyle::Outline, false);
+        setup->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnSetup>(this);
+    }
+    vbox->AddChild(NewDlgFooter(btnCancel, btnOk, setup));
     layout = vbox;
 
     SizeToLayout(this, layout, DpiScale(kLangDlgDx), 0, win ? win->hwndFrame : nullptr);
@@ -215,9 +226,8 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     if (purpose == LanguagePurpose::Ocr) {
         ListOcrLanguages(wnd->ocrCodes, wnd->ocrLabels);
         if (wnd->ocrCodes.IsEmpty()) {
-            ShowWarningNotification(win, Tr("No OCR languages are installed for the selected engine."),
-                                    kNotif5SecsTimeOut);
             delete wnd;
+            ShowOcrLanguageSetup(win, {});
             return;
         }
     }
@@ -242,4 +252,8 @@ void ShowChangeLanguageDialog(MainWindow* win) {
 
 void ShowOcrLanguageDialog(MainWindow* win) {
     ShowLanguageDialog(win, LanguagePurpose::Ocr);
+}
+
+void ShowOcrLanguageSetup(MainWindow*, Str language) {
+    ShowTextInWindow(Tr("OCR Language Setup"), OcrLanguageSetupTemp(language));
 }

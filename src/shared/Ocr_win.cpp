@@ -147,6 +147,25 @@ static bool CreateWinEngine(const OcrWinRt& api, Str language, wo::IOcrEngine** 
     return false;
 }
 
+bool WindowsOcrHasLanguage(Str language) {
+    auto api = LoadOcrWinRt();
+    if (!api.init) {
+        return false;
+    }
+    HRESULT hr = api.init(RO_INIT_MULTITHREADED);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) {
+        return false;
+    }
+    defer {
+        if (SUCCEEDED(hr)) {
+            api.uninit();
+        }
+    };
+    AutoReleaseComPtr<wo::IOcrEngine> engine;
+    UINT32 maxSide = 0;
+    return CreateWinEngine(api, language, &engine, maxSide);
+}
+
 using WinOcrOperation = __FIAsyncOperation_1_Windows__CMedia__COcr__COcrResult;
 
 struct WindowsOcr final : NativeOcr {

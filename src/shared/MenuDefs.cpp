@@ -669,6 +669,10 @@ MenuDef menuDefSettings[] = {
         CmdChangeLanguage,
     },
     {
+        TrN("OCR Language Setup..."),
+        CmdOcrLanguageSetup,
+    },
+    {
         TrN("&Theme"),
         menuDefThemes,
     },

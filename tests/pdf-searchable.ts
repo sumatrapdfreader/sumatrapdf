@@ -6,9 +6,13 @@ import { assemblePdf, cmdId, EXE, loadPng, pollUntil, runStandalone, tmpPath, US
 import { pressEnter, sendCommand, waitForFrame, waitToolWindow } from "./win-automation.ts";
 import {
   enumChildWindows,
+  enumWindows,
   getClassName,
   getClipboardText,
   getControlText,
+  getWindowPid,
+  getWindowText,
+  isWindowVisible,
   postMessage,
   sendMessage,
   sendText,
@@ -315,6 +319,66 @@ async function checkOcrLanguage(client: ControlClient, pid: number, language: st
   }
 }
 
+async function checkOcrSetup(client: ControlClient, pid: number, profile: string, searchDir: string, model: string) {
+  const setupWindow = () => {
+    let found = 0;
+    enumWindows((hwnd) => {
+      if (getWindowPid(hwnd) === pid && isWindowVisible(hwnd) && getWindowText(hwnd) === "OCR Language Setup") {
+        found = hwnd;
+      }
+      return !found;
+    });
+    return found;
+  };
+  const check = async (requested: string, status: string, models: string[] = []) => {
+    const dialog = await pollUntil(setupWindow, Boolean, { error: "OCR Language Setup did not open" });
+    if (!USE_NG) {
+      let text = "";
+      enumChildWindows(dialog, (child) => {
+        if (getClassName(child) === "Edit") text = getControlText(child);
+        return !text;
+      });
+      for (const expected of [
+        "Selected OCR engine: Tesseract",
+        `Requested OCR language: ${requested}`,
+        status,
+        `  ${searchDir}\r\n  ${join(profile, "tessdata")}`,
+        "https://github.com/tesseract-ocr/tessdata_fast",
+        ...models,
+      ]) {
+        if (!text.includes(expected)) throw new Error(`OCR setup is missing ${expected}:\n${text}`);
+      }
+    }
+    postMessage(dialog, WM_CLOSE, 0, 0);
+    await pollUntil(setupWindow, (hwnd) => !hwnd, { error: "OCR Language Setup did not close" });
+  };
+  const missing = "Tesseract could not find all requested model files in one folder.";
+  sendCommand(await waitForFrame(pid), cmdId("CmdChooseOcrLanguage"));
+  await check("eng", missing, ["eng.traineddata"]);
+  if (USE_NG) {
+    await client.waitForRenderIdle();
+    await request(client, ControlCommand.TestInvokeCommand, ["CmdRecognizeTextOnPage language: eng+deu"]);
+    await pollUntil(
+      () => request(client, ControlCommand.TestUiState, []),
+      (state) => state.includes("[OCR language setup](CmdOcrLanguageSetup language: eng+deu)"),
+      { error: (state) => `Missing-language notification did not link to setup: ${state}` },
+    );
+  }
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdOcrLanguageSetup language: eng+deu"]);
+  await check("eng+deu", missing, ["eng.traineddata", "deu.traineddata"]);
+  mkdirSync(searchDir);
+  copyFileSync(model, join(searchDir, "eng.traineddata"));
+  if (USE_NG) {
+    sendCommand(await waitForFrame(pid), cmdId("CmdChooseOcrLanguage"));
+    const picker = await waitToolWindow(client, pid, "ocrlanguage", { title: "Choose OCR Language" });
+    if (!picker) throw new Error("The OCR language picker did not find the installed model");
+    await clickToolLabel(client, "ocrlanguage", "Language setup...");
+  } else {
+    await request(client, ControlCommand.TestInvokeCommand, ["CmdOcrLanguageSetup"]);
+  }
+  await check("eng", `Tesseract model files found in ${searchDir}`);
+}
+
 async function checkRedoOcr(client: ControlClient, log: string) {
   const completed = () => readFileSync(log, "utf8").match(/PageOcr: recognized=\d+ cancelled=\d+ failed=\d+/g) ?? [];
   for (const [command, count] of [
@@ -569,6 +633,7 @@ export async function testit(): Promise<void> {
   const cacheLog = tmpPath("pdf-searchable-cache.log");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   const languageAppdata = writeAppdata("pdf-searchable-language", "OcrEngine = tesseract");
+  const setupAppdata = writeAppdata("pdf-searchable-setup", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
     const before = readFileSync(src);
@@ -769,6 +834,13 @@ export async function testit(): Promise<void> {
       reportSrc,
     ]);
     const alias = "test_english";
+    const emptyModels = join(setupAppdata, "missing-models");
+    await withControlledSumatra(
+      EXE,
+      (client, proc) => checkOcrSetup(client, proc.pid, setupAppdata, emptyModels, join(tessdata, "eng.traineddata")),
+      ["-appdata", setupAppdata, batchSrc],
+      { env: { ...process.env, TESSDATA_PREFIX: emptyModels } },
+    );
     const aliasDir = join(languageAppdata, "tessdata");
     mkdirSync(aliasDir);
     copyFileSync(join(tessdata, "eng.traineddata"), join(aliasDir, `${alias}.traineddata`));
@@ -859,6 +931,7 @@ export async function testit(): Promise<void> {
   } finally {
     rmSync(tessAppdata, { recursive: true, force: true });
     rmSync(languageAppdata, { recursive: true, force: true });
+    rmSync(setupAppdata, { recursive: true, force: true });
     for (const file of [
       src,
       dst,

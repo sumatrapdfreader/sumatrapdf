@@ -16,13 +16,13 @@
 #include "EngineBase.h"
 #include "MainWindow.h"
 #include "Theme.h"
-#include "Notifications.h"
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
 #include "Translations.h"
 #include "gui/AppShell.h"
 #include "gui/DialogWidgets.h"
 #include "SumatraDialogs.h"
+#include "TextViewWnd.h"
 #include "shared/PdfToolsCommon.h"
 
 #include "SumatraLog.h"
@@ -52,6 +52,7 @@ static ChangeLanguageDlg gChangeLanguage;
 struct ChangeLanguageView {
     static void OnOk(ChangeLanguageView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnCancel(ChangeLanguageView* self, gp::Ctx* cx, const gp::ClickEvent*);
+    static void OnSetup(ChangeLanguageView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(ChangeLanguageView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnRowClick(ChangeLanguageView* self, gp::Ctx* cx, const gp::ClickEvent* ev, int64_t idx);
     static void OnScroll(ChangeLanguageView* self, gp::Ctx* cx, const gp::ScrollEvent* ev);
@@ -140,8 +141,7 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     if (purpose == LanguagePurpose::Ocr) {
         ListOcrLanguages(gChangeLanguage.ocrCodes, gChangeLanguage.ocrLabels);
         if (gChangeLanguage.ocrCodes.IsEmpty()) {
-            ShowWarningNotification(win, Tr("No OCR languages are installed for the selected engine."),
-                                    kNotif5SecsTimeOut);
+            ShowOcrLanguageSetup(win, {});
             return;
         }
     }
@@ -175,6 +175,12 @@ void ShowChangeLanguageDialog(MainWindow* win) {
 
 void ShowOcrLanguageDialog(MainWindow* win) {
     ShowLanguageDialog(win, LanguagePurpose::Ocr);
+}
+
+void ShowOcrLanguageSetup(MainWindow* win, Str language) {
+    if (!OS_WASM) {
+        ShowTextInWindow(win, Tr("OCR Language Setup"), OcrLanguageSetupTemp(language));
+    }
 }
 
 // orig's ChangeLanguageWnd::OnOk
@@ -226,6 +232,13 @@ void ChangeLanguageView::OnOk(ChangeLanguageView*, gp::Ctx* cx, const gp::ClickE
 
 void ChangeLanguageView::OnCancel(ChangeLanguageView*, gp::Ctx* cx, const gp::ClickEvent*) {
     CloseChangeLanguageDialog();
+    gp::Notify(cx);
+}
+
+void ChangeLanguageView::OnSetup(ChangeLanguageView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    auto* win = gChangeLanguage.win;
+    CloseChangeLanguageDialog();
+    ShowOcrLanguageSetup(win, {});
     gp::Notify(cx);
 }
 
@@ -296,7 +309,12 @@ gp::El* ChangeLanguageDialogBuild(MainWindow* win, gp::Ctx* cx) {
             row->Role(gp::AccessibilityRole::ListItem)->AriaLabel(GpuiDup(cx->a, name))->AriaSelected(selected));
     }
     col->Child(DlgListBox(cx, list));
-    col->Child(DlgFooter(cx, Tr("OK"), onOk, onCancel));
+    gp::El* setup = nullptr;
+    if (gChangeLanguage.purpose == LanguagePurpose::Ocr) {
+        setup = DlgGhostButton(cx, GStrL("ocr-language-setup"), Tr("Language setup..."),
+                               gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnSetup));
+    }
+    col->Child(DlgFooter(cx, Tr("OK"), onOk, onCancel, setup));
     gp::El* content = DlgToolContent(cx, col, ChangeLanguageDlgTitle(), kLangDlgDx, onCancel);
 
     if (gChangeLanguage.wantFocus) {

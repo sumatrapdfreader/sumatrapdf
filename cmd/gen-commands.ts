@@ -436,6 +436,7 @@ const commandsRaw = [
     "CmdChooseOcrLanguage", "Choose OCR Language...",
     "CmdRedoPageOcr", "Redo OCR on This Page",
     "CmdShowOcrResults", "View OCR Results...",
+    "CmdOcrLanguageSetup", "OCR Language Setup...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

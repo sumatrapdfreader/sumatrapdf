@@ -1060,6 +1060,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdChooseOcrLanguage) {
         return !OS_WASM && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
+    if (cmdId == CmdOcrLanguageSetup) {
+        return OS_WASM ? CommandVisibility::Hide : CommandVisibility::Show;
+    }
     if (cmdId == CmdCancelPageOcr) {
         return ctx.pageOcrRunning ? CommandVisibility::Show : CommandVisibility::Hide;
     }

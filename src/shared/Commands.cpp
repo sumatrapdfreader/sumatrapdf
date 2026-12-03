@@ -435,6 +435,7 @@ const CommandInfo gCommands[] = {
     {CmdChooseOcrLanguage, "CmdChooseOcrLanguage\0", StrL("Choose OCR Language...")},
     {CmdRedoPageOcr, "CmdRedoPageOcr\0", StrL("Redo OCR on This Page")},
     {CmdShowOcrResults, "CmdShowOcrResults\0", StrL("View OCR Results...")},
+    {CmdOcrLanguageSetup, "CmdOcrLanguageSetup\0", StrL("OCR Language Setup...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -586,6 +587,7 @@ static const ArgSpec argSpecs[] = {
     {CmdRecognizeTextRange, kCmdArgOcrLanguage, CommandArg::Type::String},
     {CmdRedoPageOcr, kCmdArgOcrPages, CommandArg::Type::String}, // default
     {CmdRedoPageOcr, kCmdArgOcrLanguage, CommandArg::Type::String},
+    {CmdOcrLanguageSetup, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
 
     {CmdNone, StrL(""), CommandArg::Type::None}, // sentinel
 };

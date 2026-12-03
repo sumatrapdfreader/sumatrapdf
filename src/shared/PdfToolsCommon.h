@@ -315,6 +315,7 @@ bool PdfOcrLanguageOk(Str language);
 Str DefaultOcrLanguage();
 void SetDefaultOcrLanguage(Str language);
 void ListOcrLanguages(StrVec& codes, StrVec& labels);
+TempStr OcrLanguageSetupTemp(Str requestedLanguage);
 TempStr PdfOcrDataDirTemp(Str language);
 enum class PdfOcrText;
 PdfToolJob* NewPdfOcrJob(EngineBase*, const Vec<int>& pages, Str language, PdfOcrText, Str destPath);

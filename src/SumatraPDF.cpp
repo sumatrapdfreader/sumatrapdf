@@ -12292,6 +12292,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdChooseOcrLanguage:
             ShowOcrLanguageDialog(win);
             break;
+        case CmdOcrLanguageSetup:
+            ShowOcrLanguageSetup(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;

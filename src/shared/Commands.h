@@ -429,8 +429,9 @@ enum {
     CmdChooseOcrLanguage = 623,
     CmdRedoPageOcr = 624,
     CmdShowOcrResults = 625,
+    CmdOcrLanguageSetup = 626,
 
-    CmdLast = 625,
+    CmdLast = 626,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
