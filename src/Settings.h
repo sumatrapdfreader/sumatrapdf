@@ -969,6 +969,11 @@ struct Settings {
     // language, and Tesseract otherwise. Windows and mac require their
     // respective platforms.
     Str ocrEngine;
+    // default language for OCR on pages, rectangular selections, Find and
+    // searchable PDF copies. Choose an installed language from the OCR
+    // language picker or enter a code. Join codes with + for engines that
+    // support multiple languages.
+    Str ocrLanguage;
     // on Windows, use an EPUB book's recorded narration when available.
     // Set to false to use text-to-speech for the whole book. Reading a
     // selection always uses text-to-speech.

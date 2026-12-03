@@ -1582,7 +1582,7 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
     pageCount = tab->GetEngine()->PageCount();
     AddPagesLine(fmt("1-%d", pageCount));
     AddLine(Tr("OCR language"));
-    language = AddLineEdit(StrL("eng"));
+    language = AddLineEdit(DefaultOcrLanguage());
     if (!recognizeOnly) {
         Checkbox::CreateArgs args;
         args.parent = hwnd;

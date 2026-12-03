@@ -1054,6 +1054,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         bool supported = ctx.isPdf || (cmdId != CmdSearchScannedPages && ctx.engineKind == kindEngineImage);
         return !OS_WASM && supported && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
+    if (cmdId == CmdChooseOcrLanguage) {
+        return !OS_WASM && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
     if (cmdId == CmdCancelPageOcr) {
         return ctx.pageOcrRunning ? CommandVisibility::Show : CommandVisibility::Hide;
     }

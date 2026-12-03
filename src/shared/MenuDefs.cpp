@@ -523,6 +523,10 @@ MenuDef menuDefGoTo[] = {
         CmdSearchScannedPages,
     },
     {
+        TrN("Choose OCR Language..."),
+        CmdChooseOcrLanguage,
+    },
+    {
         {},
         0,
     },
@@ -1333,6 +1337,10 @@ MenuDef menuDefDocumentOperations[] = {
     {
         TrN("Recognize Text on Pages..."),
         CmdRecognizeTextRange,
+    },
+    {
+        TrN("Choose OCR Language..."),
+        CmdChooseOcrLanguage,
     },
     {
         TrN("Cancel Page OCR"),

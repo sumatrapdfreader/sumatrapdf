@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
-import { assemblePdf, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
-import { pressEnter, waitToolWindow } from "./win-automation.ts";
+import { assemblePdf, cmdId, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import { pressEnter, sendCommand, waitForFrame, waitToolWindow } from "./win-automation.ts";
 import {
   enumChildWindows,
   getClassName,
@@ -190,11 +190,13 @@ async function clickToolLabel(client: ControlClient, window: string, label: stri
   await request(client, tool, ["input", window, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
 }
 
-async function checkRegionOcr(client: ControlClient) {
+async function checkRegionOcr(client: ControlClient, language = "eng") {
   const marker = "unchanged before OCR";
   await pollUntil(() => setClipboardText(marker), Boolean);
   await request(client, ControlCommand.TestDrawRectSelection, ["rect 18 51 441 69"]);
-  await request(client, ControlCommand.TestInvokeCommand, ["CmdCopyTextFromScannedRegion language: eng"]);
+  await request(client, ControlCommand.TestInvokeCommand, [
+    language ? `CmdCopyTextFromScannedRegion language: ${language}` : "CmdCopyTextFromScannedRegion",
+  ]);
   const copied = await pollUntil(
     () => getClipboardText(),
     (text) => text !== marker && text.includes(phrase),
@@ -205,13 +207,15 @@ async function checkRegionOcr(client: ControlClient) {
   }
 }
 
-async function checkPageOcr(client: ControlClient, label: string, scale = 1) {
+async function checkPageOcr(client: ControlClient, label: string, scale = 1, language = "eng") {
   const word = "SEARCHABLE";
   const [before] = await client.request(ControlCommand.TestSelectWordEdges, [word]);
   if (before === 0) {
     throw new Error("The scan already had selectable text");
   }
-  await request(client, ControlCommand.TestInvokeCommand, ["CmdRecognizeTextOnPage language: eng"]);
+  await request(client, ControlCommand.TestInvokeCommand, [
+    language ? `CmdRecognizeTextOnPage language: ${language}` : "CmdRecognizeTextOnPage",
+  ]);
   const [, selection] = await pollUntil(
     () => client.request(ControlCommand.TestSelectWordEdges, [word]),
     ([code, output]) => code === 0 && String(output).split(/\r?\n/).includes(`text=${word}`),
@@ -224,6 +228,32 @@ async function checkPageOcr(client: ControlClient, label: string, scale = 1) {
   const find = await request(client, ControlCommand.TestGoToFindMatch, [word, word.toLowerCase()]);
   if (!find.includes("OK match=")) {
     throw new Error(`Page OCR did not provide a highlightable find match: ${find}`);
+  }
+}
+
+async function checkOcrLanguage(client: ControlClient, pid: number, language: string) {
+  sendCommand(await waitForFrame(pid), cmdId("CmdChooseOcrLanguage"));
+  const name = "ocrlanguage";
+  const dialog = await waitToolWindow(client, pid, name, { title: "Choose OCR Language" });
+  if (!dialog) {
+    throw new Error("Choose OCR Language did not open");
+  }
+  if (USE_NG) {
+    await clickToolLabel(client, name, language);
+    await clickToolLabel(client, name, "OK");
+  } else {
+    let search = 0;
+    enumChildWindows(dialog, (child) => {
+      if (getClassName(child) === "Edit") {
+        search = child;
+      }
+      return !search;
+    });
+    if (!search) {
+      throw new Error("Choose OCR Language is missing its search field");
+    }
+    sendText(search, language);
+    await pressEnter(search);
   }
 }
 
@@ -350,6 +380,7 @@ export async function testit(): Promise<void> {
   const replaceSrc = tmpPath("pdf-searchable-replace.pdf");
   const replaceDst = tmpPath("pdf-searchable-replace.1.pdf");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
+  const languageAppdata = writeAppdata("pdf-searchable-language", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
     const before = readFileSync(src);
@@ -481,6 +512,27 @@ export async function testit(): Promise<void> {
     if (!batch.equals(readFileSync(batchSrc))) {
       throw new Error("In-place batch OCR or Find modified the input file");
     }
+    const alias = "test_english";
+    const aliasDir = join(languageAppdata, "tessdata");
+    mkdirSync(aliasDir);
+    copyFileSync(join(tessdata, "eng.traineddata"), join(aliasDir, `${alias}.traineddata`));
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        await checkOcrLanguage(client, proc.pid, alias);
+        await checkRegionOcr(client, "");
+        await checkPageOcr(client, "chosen language", 1, "");
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+        await pollUntil(
+          () => client.request(ControlCommand.TestFindWindowContents),
+          ([, output]) => /\bn=4\b/.test(String(output)),
+          { timeoutMs: 30_000, error: ([, output]) => `Find did not use the chosen OCR language: ${output}` },
+        );
+      },
+      ["-appdata", languageAppdata, "-search", phrase, "-view", "single page", "-zoom", "fit page", batchSrc],
+      { env: { TESSDATA_PREFIX: aliasDir } },
+    );
     draw(printed, image, "1");
     await withControlledSumatra(
       EXE,
@@ -549,6 +601,7 @@ export async function testit(): Promise<void> {
     );
   } finally {
     rmSync(tessAppdata, { recursive: true, force: true });
+    rmSync(languageAppdata, { recursive: true, force: true });
     for (const file of [
       src,
       dst,

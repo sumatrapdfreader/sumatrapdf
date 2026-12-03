@@ -5,6 +5,7 @@
 #include "base/UITask.h"
 #include "gui/Dpi.h"
 #include "base/File.h"
+#include "base/DirScan.h"
 #ifndef SUMATRA_NG
 #include "base/Win.h"
 #endif
@@ -1303,38 +1304,50 @@ bool PdfOcrLanguageOk(Str language) {
     return hasCode;
 }
 
+Str DefaultOcrLanguage() {
+    Str language = gSettings->ocrLanguage;
+    return PdfOcrLanguageOk(language) ? language : StrL("eng");
+}
+
+void SetDefaultOcrLanguage(Str language) {
+    if (PdfOcrLanguageOk(language) && !str::EqI(gSettings->ocrLanguage, language)) {
+        str::ReplaceWithCopy(&gSettings->ocrLanguage, language);
+        ScheduleSaveSettings();
+    }
+}
+
+static void OcrDataDirs(StrVec& dirs) {
+    dirs.AppendNonEmpty(GetEnvVariableTemp(StrL("TESSDATA_PREFIX")));
+    dirs.AppendNonEmpty(GetPathInAppDataDirTemp(StrL("tessdata")));
+#if OS_LINUX
+    dirs.Append(StrL("/usr/share/tesseract-ocr/5/tessdata"));
+    dirs.Append(StrL("/usr/share/tessdata"));
+#elif OS_DARWIN
+    dirs.Append(StrL("/opt/homebrew/share/tessdata"));
+    dirs.Append(StrL("/usr/local/share/tessdata"));
+#endif
+}
+
+constexpr Str kOcrDataExtension = StrL(".traineddata");
+
 TempStr PdfOcrDataDirTemp(Str language) {
     if (!PdfOcrLanguageOk(language)) {
         return {};
     }
     StrVec codes;
     Split(&codes, language, StrL("+"));
-    TempStr appdata = GetPathInAppDataDirTemp(StrL("tessdata"));
-    TempStr env = GetEnvVariableTemp(StrL("TESSDATA_PREFIX"));
-    Str dirs[] = {
-        env,
-        appdata,
-#if OS_LINUX
-        StrL("/usr/share/tesseract-ocr/5/tessdata"),
-        StrL("/usr/share/tessdata"),
-#elif OS_DARWIN
-        StrL("/opt/homebrew/share/tessdata"),
-        StrL("/usr/local/share/tessdata"),
-#endif
-    };
+    StrVec dirs;
+    OcrDataDirs(dirs);
     for (Str dir : dirs) {
-        if (!len(dir)) {
-            continue;
-        }
         bool found = true;
         for (Str code : codes) {
-            if (!file::Exists(path::JoinTemp(dir, str::JoinTemp(code, StrL(".traineddata"))))) {
+            if (!file::Exists(path::JoinTemp(dir, str::JoinTemp(code, kOcrDataExtension)))) {
                 found = false;
                 break;
             }
         }
         if (found) {
-            return dir;
+            return str::DupTemp(dir);
         }
     }
     return {};
@@ -1359,6 +1372,50 @@ static OcrBackend PreferredOcr() {
     }
     return OcrBackend::Auto;
 }
+
+#endif
+
+void ListOcrLanguages(StrVec& codes, StrVec& labels) {
+#if !OS_WASM
+    auto backend = PreferredOcr();
+#if OS_WIN
+    if (backend == OcrBackend::Auto || backend == OcrBackend::Windows) {
+        ListWindowsOcrLanguages(codes, labels);
+    }
+#elif OS_DARWIN
+    if (backend == OcrBackend::Auto || backend == OcrBackend::Mac) {
+        ListMacOcrLanguages(codes, labels);
+    }
+#endif
+    if (backend != OcrBackend::Auto && backend != OcrBackend::Tesseract) {
+        return;
+    }
+    StrVec dirs;
+    OcrDataDirs(dirs);
+    StrVec tessCodes;
+    for (Str path : dirs) {
+        for (auto* entry : DirIter(path)) {
+            bool trainedData =
+                OS_WIN ? str::EndsWithI(entry->name, kOcrDataExtension) : str::EndsWith(entry->name, kOcrDataExtension);
+            if (!trainedData) {
+                continue;
+            }
+            Str code(entry->name.s, len(entry->name) - len(kOcrDataExtension));
+            if (PdfOcrLanguageOk(code) && !str::Contains(code, StrL("+")) && !str::EqI(code, StrL("osd")) &&
+                file::Exists(entry->filePath) && tessCodes.FindI(code) < 0 && codes.FindI(code) < 0) {
+                tessCodes.Append(code);
+            }
+        }
+    }
+    Sort(&tessCodes);
+    for (Str code : tessCodes) {
+        codes.Append(code);
+        labels.Append(code);
+    }
+#endif
+}
+
+#if !OS_WASM
 
 static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
 #if OS_WIN
@@ -1510,7 +1567,7 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
         return;
     }
     if (!len(language)) {
-        language = StrL("eng");
+        language = DefaultOcrLanguage();
     }
     if (!PdfOcrLanguageOk(language)) {
         ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);
@@ -1729,11 +1786,13 @@ struct SearchOcr {
     OcrBackend backend = OcrBackend::Auto;
     OcrEngine ocr;
     Vec<bool> visited;
+    Str language;
     Str dataDir;
     Str error;
     bool ready = false;
 
     ~SearchOcr() {
+        str::Free(language);
         str::Free(dataDir);
         str::Free(error);
     }
@@ -1750,6 +1809,7 @@ SearchOcr* NewSearchOcr(EngineBase* engine, int rotation) {
     session->revision = engine->TextCacheRevision();
     session->rotation = rotation;
     session->backend = PreferredOcr();
+    session->language = str::Dup(DefaultOcrLanguage());
     VecResize(session->visited, engine->PageCount());
     return session;
 #endif
@@ -1766,7 +1826,7 @@ bool SearchOcrPage(SearchOcr* session, int pageNo) {
         return false;
     }
     if (!session->ready) {
-        auto error = ConfigureOcr(session->backend, StrL("eng"), session->ocr);
+        auto error = ConfigureOcr(session->backend, session->language, session->ocr);
         if (len(error)) {
             session->error = str::Dup(error);
             return false;
@@ -1875,7 +1935,7 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language) 
     }
     auto* engine = dm->GetEngine();
     if (!len(language)) {
-        language = StrL("eng");
+        language = DefaultOcrLanguage();
     }
     if (!PdfOcrLanguageOk(language)) {
         ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);

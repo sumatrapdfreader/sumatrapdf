@@ -16,6 +16,7 @@
 #include "EngineBase.h"
 #include "MainWindow.h"
 #include "Theme.h"
+#include "Notifications.h"
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
 #include "Translations.h"
@@ -28,12 +29,19 @@
 
 static constexpr float kLangDlgDx = 320;
 static constexpr int kLangListLines = 16;
+enum class LanguagePurpose {
+    Interface,
+    Ocr,
+};
 
 struct ChangeLanguageDlg {
     MainWindow* win = nullptr;
     bool visible = false;
     int sel = -1;
     Vec<int> langIdxByListIdx;
+    LanguagePurpose purpose = LanguagePurpose::Interface;
+    StrVec ocrCodes;
+    StrVec ocrLabels;
     gpui::InputState* editSearch = nullptr;
     bool wantFocus = false;
     float scrollY = 0;
@@ -73,6 +81,8 @@ void CloseChangeLanguageDialog() {
     delete gChangeLanguage.editSearch;
     gChangeLanguage.editSearch = nullptr;
     VecReset(gChangeLanguage.langIdxByListIdx);
+    gChangeLanguage.ocrCodes.Reset();
+    gChangeLanguage.ocrLabels.Reset();
     AppShellInvalidate(win);
 }
 
@@ -92,13 +102,17 @@ static void FilterList() {
     }
     VecReset(gChangeLanguage.langIdxByListIdx);
     int itemToSelect = 0;
-    Str currLangCode = trans::GetCurrentLangCode();
-    for (int i = 0; i < trans::GetLangsCount(); i++) {
-        Str name = trans::GetLangNameByIdx(i);
+    const auto& dlg = gChangeLanguage;
+    bool ocr = dlg.purpose == LanguagePurpose::Ocr;
+    Str current = ocr ? DefaultOcrLanguage() : trans::GetCurrentLangCode();
+    int count = ocr ? len(dlg.ocrCodes) : trans::GetLangsCount();
+    for (int i = 0; i < count; i++) {
+        Str name = ocr ? dlg.ocrLabels[i] : trans::GetLangNameByIdx(i);
         if (len(filter) > 0 && !str::ContainsI(name, filter)) {
             continue;
         }
-        if (str::Eq(trans::GetLangCodeByIdx(i), currLangCode)) {
+        Str code = ocr ? dlg.ocrCodes[i] : trans::GetLangCodeByIdx(i);
+        if (str::EqI(code, current)) {
             itemToSelect = len(gChangeLanguage.langIdxByListIdx);
         }
         VecAppend(gChangeLanguage.langIdxByListIdx, i);
@@ -109,7 +123,7 @@ static void FilterList() {
 }
 
 static Str ChangeLanguageDlgTitle() {
-    return Tr("Change Language");
+    return gChangeLanguage.purpose == LanguagePurpose::Ocr ? Tr("Choose OCR Language") : Tr("Change Language");
 }
 
 // Up / Down from the search box move the list
@@ -117,11 +131,20 @@ static bool ChangeLanguageDlgOnArrow(int dir, bool editFocused) {
     return editFocused && ChangeLanguageMoveSelection(dir);
 }
 
-void ShowChangeLanguageDialog(MainWindow* win) {
+static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     if (!IsMainWindowValidAndNotClosing(win)) {
         return;
     }
     CloseChangeLanguageDialog();
+    gChangeLanguage.purpose = purpose;
+    if (purpose == LanguagePurpose::Ocr) {
+        ListOcrLanguages(gChangeLanguage.ocrCodes, gChangeLanguage.ocrLabels);
+        if (gChangeLanguage.ocrCodes.IsEmpty()) {
+            ShowWarningNotification(win, Tr("No OCR languages are installed for the selected engine."),
+                                    kNotif5SecsTimeOut);
+            return;
+        }
+    }
     gChangeLanguage.win = win;
     auto* s = new gp::InputState();
     s->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
@@ -132,7 +155,7 @@ void ShowChangeLanguageDialog(MainWindow* win) {
     DialogsTrackFrameDialog(
         IsChangeLanguageDialogVisible, [] { return gChangeLanguage.win; }, CloseChangeLanguageDialog);
     DlgWindowSpec spec;
-    spec.name = "changelanguage";
+    spec.name = purpose == LanguagePurpose::Ocr ? "ocrlanguage" : "changelanguage";
     spec.title = ChangeLanguageDlgTitle;
     spec.modal = true;
     spec.build = ChangeLanguageDialogBuild;
@@ -146,15 +169,29 @@ void ShowChangeLanguageDialog(MainWindow* win) {
     AppShellInvalidate(win);
 }
 
+void ShowChangeLanguageDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::Interface);
+}
+
+void ShowOcrLanguageDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::Ocr);
+}
+
 // orig's ChangeLanguageWnd::OnOk
 void ChangeLanguageOk() {
     int idx = gChangeLanguage.sel;
+    bool ocr = gChangeLanguage.purpose == LanguagePurpose::Ocr;
     TempStr code;
     if (idx >= 0 && idx < len(gChangeLanguage.langIdxByListIdx)) {
-        code = trans::GetLangCodeByIdx(gChangeLanguage.langIdxByListIdx[idx]);
+        int langIdx = gChangeLanguage.langIdxByListIdx[idx];
+        code = ocr ? str::DupTemp(gChangeLanguage.ocrCodes[langIdx]) : trans::GetLangCodeByIdx(langIdx);
     }
     CloseChangeLanguageDialog();
     if (len(code) == 0) {
+        return;
+    }
+    if (ocr) {
+        SetDefaultOcrLanguage(code);
         return;
     }
     logf("ChangeLanguageDialog: language '%s'\n", code);
@@ -240,6 +277,7 @@ gp::El* ChangeLanguageDialogBuild(MainWindow* win, gp::Ctx* cx) {
     col->Child(DlgHairline(cx));
     gp::El* list = gp::Div(cx->a)
                        ->Id(GStrL("language-list"))
+                       ->Role(gp::AccessibilityRole::List)
                        ->FlexCol()
                        ->W(gp::kFill)
                        ->H(kLangListLines * kDlgListRowDy)
@@ -248,9 +286,14 @@ gp::El* ChangeLanguageDialogBuild(MainWindow* win, gp::Ctx* cx) {
                        ->ScrollFromPath()
                        ->OnScroll(gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnScroll));
     for (int i = 0; i < len(gChangeLanguage.langIdxByListIdx); i++) {
-        Str name = trans::GetLangNameByIdx(gChangeLanguage.langIdxByListIdx[i]);
-        list->Child(DlgListRow(cx, fmt("language-row-%d", i), name, i == gChangeLanguage.sel,
-                               gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnRowClick, (intptr_t)i)));
+        int index = gChangeLanguage.langIdxByListIdx[i];
+        Str name = gChangeLanguage.purpose == LanguagePurpose::Ocr ? gChangeLanguage.ocrLabels[index]
+                                                                   : trans::GetLangNameByIdx(index);
+        bool selected = i == gChangeLanguage.sel;
+        auto* row = DlgListRow(cx, fmt("language-row-%d", i), name, selected,
+                               gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnRowClick, (intptr_t)i));
+        list->Child(
+            row->Role(gp::AccessibilityRole::ListItem)->AriaLabel(GpuiDup(cx->a, name))->AriaSelected(selected));
     }
     col->Child(DlgListBox(cx, list));
     col->Child(DlgFooter(cx, Tr("OK"), onOk, onCancel));

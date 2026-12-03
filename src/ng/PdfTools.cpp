@@ -3776,7 +3776,7 @@ void ShowSearchablePdfDialog(MainWindow* win) {
         return;
     }
     gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
-    gTool.textEdit = NewInput(win, StrL("eng"));
+    gTool.textEdit = NewInput(win, DefaultOcrLanguage());
     gTool.ocrTextMode = PdfOcrText::Keep;
     AppShellInvalidate(win);
 }
@@ -3788,7 +3788,7 @@ void ShowRecognizeRangeDialog(MainWindow* win) {
         return;
     }
     gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
-    gTool.textEdit = NewInput(win, StrL("eng"));
+    gTool.textEdit = NewInput(win, DefaultOcrLanguage());
     gTool.focusPages = true;
     AppShellInvalidate(win);
 }

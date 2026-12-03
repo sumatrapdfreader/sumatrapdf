@@ -7448,6 +7448,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdSearchScannedPages:
             SearchScannedPages(win);
             break;
+        case CmdChooseOcrLanguage:
+            ShowOcrLanguageDialog(win);
+            break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;

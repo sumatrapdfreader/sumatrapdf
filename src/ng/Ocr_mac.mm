@@ -138,3 +138,22 @@ NativeOcr* NewMacOcr(Str language) {
     }
     return nullptr;
 }
+
+void ListMacOcrLanguages(StrVec& codes, StrVec& labels) {
+    if (@available(macOS 12.0, *)) {
+        @autoreleasepool {
+            auto* request = [[VNRecognizeTextRequest alloc] init];
+            request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            for (NSString* tag in [request supportedRecognitionLanguagesAndReturnError:nullptr]) {
+                Str code(tag.UTF8String);
+                if (!len(code) || codes.FindI(code) >= 0) {
+                    continue;
+                }
+                NSString* display = [[NSLocale currentLocale] localizedStringForLocaleIdentifier:tag];
+                Str name(display.UTF8String);
+                codes.Append(code);
+                labels.Append(len(name) ? fmt("%s (%s)", name, code) : code);
+            }
+        }
+    }
+}

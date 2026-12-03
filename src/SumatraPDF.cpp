@@ -12283,6 +12283,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdSearchScannedPages:
             SearchScannedPages(win);
             break;
+        case CmdChooseOcrLanguage:
+            ShowOcrLanguageDialog(win);
+            break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;

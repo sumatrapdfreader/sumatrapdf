@@ -432,6 +432,7 @@ const CommandInfo gCommands[] = {
     {CmdRecognizeTextRange, "CmdRecognizeTextRange\0", StrL("Recognize Text on Pages...")},
     {CmdSearchScannedPages, "CmdSearchScannedPages\0", StrL("Search Scanned Pages")},
     {CmdCancelPageOcr, "CmdCancelPageOcr\0", StrL("Cancel Page OCR")},
+    {CmdChooseOcrLanguage, "CmdChooseOcrLanguage\0", StrL("Choose OCR Language...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

@@ -43,6 +43,71 @@ struct OcrWinRt {
     }
 };
 
+static OcrWinRt LoadOcrWinRt() {
+    auto module = GetModuleHandleW(L"combase.dll");
+    if (!module) {
+        return {};
+    }
+    OcrWinRt api{
+        (decltype(OcrWinRt::init))GetProcAddress(module, "RoInitialize"),
+        (decltype(OcrWinRt::uninit))GetProcAddress(module, "RoUninitialize"),
+        (decltype(OcrWinRt::getFactory))GetProcAddress(module, "RoGetActivationFactory"),
+        (decltype(OcrWinRt::makeString))GetProcAddress(module, "WindowsCreateString"),
+        (decltype(OcrWinRt::dropString))GetProcAddress(module, "WindowsDeleteString"),
+        (decltype(OcrWinRt::getString))GetProcAddress(module, "WindowsGetStringRawBuffer"),
+    };
+    if (!api.init || !api.uninit || !api.getFactory || !api.makeString || !api.dropString || !api.getString) {
+        return {};
+    }
+    return api;
+}
+
+using WinOcrLanguages = ABI::Windows::Foundation::Collections::IVectorView<wg::Language*>;
+
+void ListWindowsOcrLanguages(StrVec& codes, StrVec& labels) {
+    auto api = LoadOcrWinRt();
+    if (!api.init) {
+        return;
+    }
+    HRESULT hr = api.init(RO_INIT_MULTITHREADED);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) {
+        return;
+    }
+    defer {
+        if (SUCCEEDED(hr)) {
+            api.uninit();
+        }
+    };
+    AutoReleaseComPtr<wo::IOcrEngineStatics> factory;
+    AutoReleaseComPtr<WinOcrLanguages> languages;
+    UINT32 count = 0;
+    if (FAILED(api.Factory(RuntimeClass_Windows_Media_Ocr_OcrEngine, &factory)) ||
+        FAILED(factory->get_AvailableRecognizerLanguages(&languages)) || !languages ||
+        FAILED(languages->get_Size(&count))) {
+        return;
+    }
+    for (UINT32 i = 0; i < count; i++) {
+        AutoReleaseComPtr<wg::ILanguage> language;
+        HSTRING tag = nullptr;
+        if (FAILED(languages->GetAt(i, &language)) || !language || FAILED(language->get_LanguageTag(&tag))) {
+            continue;
+        }
+        TempStr code = api.TextTemp(tag);
+        api.dropString(tag);
+        if (!len(code) || codes.FindI(code) >= 0) {
+            continue;
+        }
+        HSTRING displayName = nullptr;
+        TempStr name;
+        if (SUCCEEDED(language->get_DisplayName(&displayName))) {
+            name = api.TextTemp(displayName);
+            api.dropString(displayName);
+        }
+        codes.Append(code);
+        labels.Append(len(name) ? fmt("%s (%s)", name, code) : code);
+    }
+}
+
 static bool MatchesOcrLanguage(Str requested, const wchar_t* tag) {
     if (str::EqI(requested, ToUtf8Temp(WStr(tag)))) {
         return true;
@@ -61,7 +126,7 @@ static bool CreateWinEngine(const OcrWinRt& api, Str language, wo::IOcrEngine** 
         FAILED(factory->get_MaxImageDimension(&maxSide)) || !maxSide) {
         return false;
     }
-    AutoReleaseComPtr<ABI::Windows::Foundation::Collections::IVectorView<wg::Language*>> languages;
+    AutoReleaseComPtr<WinOcrLanguages> languages;
     UINT32 count = 0;
     if (FAILED(factory->get_AvailableRecognizerLanguages(&languages)) || !languages ||
         FAILED(languages->get_Size(&count))) {
@@ -188,20 +253,8 @@ bool WindowsOcr::Recognize(const OcrImage& image, OcrResult& result, AtomicInt* 
 }
 
 NativeOcr* NewWindowsOcr(Str language) {
-    auto module = GetModuleHandleW(L"combase.dll");
-    if (!module) {
-        return nullptr;
-    }
-    OcrWinRt api{
-        (decltype(OcrWinRt::init))GetProcAddress(module, "RoInitialize"),
-        (decltype(OcrWinRt::uninit))GetProcAddress(module, "RoUninitialize"),
-        (decltype(OcrWinRt::getFactory))GetProcAddress(module, "RoGetActivationFactory"),
-        (decltype(OcrWinRt::makeString))GetProcAddress(module, "WindowsCreateString"),
-        (decltype(OcrWinRt::dropString))GetProcAddress(module, "WindowsDeleteString"),
-        (decltype(OcrWinRt::getString))GetProcAddress(module, "WindowsGetStringRawBuffer"),
-    };
-    if (!api.init || !api.uninit || !api.getFactory || !api.makeString || !api.dropString || !api.getString ||
-        FAILED(api.init(RO_INIT_MULTITHREADED))) {
+    auto api = LoadOcrWinRt();
+    if (!api.init || FAILED(api.init(RO_INIT_MULTITHREADED))) {
         return nullptr;
     }
     auto* native = new WindowsOcr(api);

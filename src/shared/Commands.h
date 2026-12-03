@@ -426,8 +426,9 @@ enum {
     CmdRecognizeTextRange = 620,
     CmdSearchScannedPages = 621,
     CmdCancelPageOcr = 622,
+    CmdChooseOcrLanguage = 623,
 
-    CmdLast = 622,
+    CmdLast = 623,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

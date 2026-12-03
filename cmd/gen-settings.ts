@@ -2087,6 +2087,12 @@ const globalPrefs: Field[] = [
     .enum(["auto", "tesseract", "windows", "mac"])
     .ver("3.7"),
   field(
+    "OcrLanguage",
+    Str,
+    "eng",
+    "default language for OCR on pages, rectangular selections, Find and searchable PDF copies. Choose an installed language from the OCR language picker or enter a code. Join codes with + for engines that support multiple languages.",
+  ).ver("3.7"),
+  field(
     "ReadAloudVoiceId",
     Str,
     null,

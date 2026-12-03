@@ -20,6 +20,7 @@
 #include "SumatraPDF.h"
 #include "Translations.h"
 #include "DarkMode.h"
+#include "Notifications.h"
 #include "SumatraDialogs.h"
 #include "shared/PdfToolsCommon.h"
 
@@ -30,6 +31,11 @@
 //                                    [Cancel] [OK]
 constexpr int kLangDlgDx = 320;
 constexpr int kLangListLines = 16;
+enum class LanguagePurpose {
+    Interface,
+    Ocr,
+};
+
 struct ChangeLanguageWnd : WindowBase {
     ~ChangeLanguageWnd() override = default;
 
@@ -40,6 +46,9 @@ struct ChangeLanguageWnd : WindowBase {
     VirtButton* btnCancel = nullptr;
     VirtButton* btnOk = nullptr;
     Vec<int> langIdxByListIdx;
+    LanguagePurpose purpose = LanguagePurpose::Interface;
+    StrVec ocrCodes;
+    StrVec ocrLabels;
 
     bool Create(MainWindow* win);
     void OnKeyDown(KeyEvent* ev);
@@ -66,14 +75,17 @@ void ChangeLanguageWnd::FilterList() {
     model->strings.Reset();
     VecReset(langIdxByListIdx);
     int itemToSelect = 0;
-    Str currLangCode = trans::GetCurrentLangCode();
-    for (int i = 0; i < trans::GetLangsCount(); i++) {
-        Str name = trans::GetLangNameByIdx(i);
-        if (filter && !str::ContainsI(name, filter)) {
+    bool ocr = purpose == LanguagePurpose::Ocr;
+    Str current = ocr ? DefaultOcrLanguage() : trans::GetCurrentLangCode();
+    int count = ocr ? len(ocrCodes) : trans::GetLangsCount();
+    for (int i = 0; i < count; i++) {
+        Str name = ocr ? ocrLabels[i] : trans::GetLangNameByIdx(i);
+        if (len(filter) && !str::ContainsI(name, filter)) {
             continue;
         }
         model->strings.Append(name);
-        if (str::Eq(trans::GetLangCodeByIdx(i), currLangCode)) {
+        Str code = ocr ? ocrCodes[i] : trans::GetLangCodeByIdx(i);
+        if (str::EqI(code, current)) {
             itemToSelect = len(langIdxByListIdx);
         }
         VecAppend(langIdxByListIdx, i);
@@ -96,7 +108,11 @@ void ChangeLanguageWnd::OnOk(VirtMouseEvent*) {
     int idx = listBox ? listBox->GetCurrentSelection() : -1;
     if (idx >= 0 && idx < len(langIdxByListIdx)) {
         int langIdx = langIdxByListIdx[idx];
-        SetCurrentLanguageAndRefreshUI(trans::GetLangCodeByIdx(langIdx));
+        if (purpose == LanguagePurpose::Ocr) {
+            SetDefaultOcrLanguage(ocrCodes[langIdx]);
+        } else {
+            SetCurrentLanguageAndRefreshUI(trans::GetLangCodeByIdx(langIdx));
+        }
     }
     ScheduleDelete();
 }
@@ -139,7 +155,8 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Change Language"), fontText, colTxt, colBg)) {
+    Str title = purpose == LanguagePurpose::Ocr ? Tr("Choose OCR Language") : Tr("Change Language");
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, title, fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -188,12 +205,22 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     return true;
 }
 
-void ShowChangeLanguageDialog(MainWindow* win) {
+static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     if (gChangeLanguageWnd) {
         HwndSetFocus(gChangeLanguageWnd->hwnd);
         return;
     }
     auto* wnd = new ChangeLanguageWnd();
+    wnd->purpose = purpose;
+    if (purpose == LanguagePurpose::Ocr) {
+        ListOcrLanguages(wnd->ocrCodes, wnd->ocrLabels);
+        if (wnd->ocrCodes.IsEmpty()) {
+            ShowWarningNotification(win, Tr("No OCR languages are installed for the selected engine."),
+                                    kNotif5SecsTimeOut);
+            delete wnd;
+            return;
+        }
+    }
     wnd->closeOnEsc = true;
     wnd->onBeforeDelete = MkFunc0Void(ClearChangeLanguageWnd);
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnClose);
@@ -207,4 +234,12 @@ void ShowChangeLanguageDialog(MainWindow* win) {
     }
     gChangeLanguageWnd = wnd;
     RunModalWindow(wnd->hwnd, win ? win->hwndFrame : nullptr);
+}
+
+void ShowChangeLanguageDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::Interface);
+}
+
+void ShowOcrLanguageDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::Ocr);
 }
