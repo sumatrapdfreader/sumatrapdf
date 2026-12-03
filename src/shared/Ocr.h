@@ -5,8 +5,14 @@ enum class OcrBackend {
     Auto,
     Tesseract,
     Windows,
-    Mac
+    Mac,
+    RapidOcr,
+    PaddleOcr,
 };
+
+inline bool IsExternalOcr(OcrBackend backend) {
+    return backend == OcrBackend::RapidOcr || backend == OcrBackend::PaddleOcr;
+}
 
 struct OcrImage {
     const u8* pixels;
@@ -31,6 +37,7 @@ struct OcrEngine {
     NativeOcr* native = nullptr;
     Str language;
     Str dataDir;
+    OcrBackend backend = OcrBackend::Tesseract;
 
     OcrEngine() = default;
     OcrEngine(const OcrEngine&) = delete;
@@ -39,6 +46,15 @@ struct OcrEngine {
 
     int MaxSide() const { return native ? std::min(5000, native->MaxSide()) : 5000; }
 };
+
+#if !OS_WASM
+void DetectExternalOcr();
+void StopExternalOcrDetection();
+TempStr ExternalOcrPathTemp(OcrBackend);
+bool ExternalOcrSupports(OcrBackend, Str language);
+void ListExternalOcrLanguages(OcrBackend, StrVec& codes, StrVec& labels);
+NativeOcr* NewExternalOcr(OcrBackend, Str language);
+#endif
 
 #if OS_WIN
 NativeOcr* NewWindowsOcr(Str language);

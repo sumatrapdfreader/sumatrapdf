@@ -33,6 +33,7 @@ constexpr int kLangListLines = 16;
 enum class LanguagePurpose {
     Interface,
     Ocr,
+    OcrEngine,
 };
 
 struct ChangeLanguageWnd : WindowBase {
@@ -75,8 +76,11 @@ void ChangeLanguageWnd::FilterList() {
     model->strings.Reset();
     VecReset(langIdxByListIdx);
     int itemToSelect = 0;
-    bool ocr = purpose == LanguagePurpose::Ocr;
-    Str current = ocr ? DefaultOcrLanguage() : trans::GetCurrentLangCode();
+    bool ocr = purpose != LanguagePurpose::Interface;
+    Str current = trans::GetCurrentLangCode();
+    if (ocr) {
+        current = purpose == LanguagePurpose::OcrEngine ? SelectedOcrEngine() : DefaultOcrLanguage();
+    }
     int count = ocr ? len(ocrCodes) : trans::GetLangsCount();
     for (int i = 0; i < count; i++) {
         Str name = ocr ? ocrLabels[i] : trans::GetLangNameByIdx(i);
@@ -114,7 +118,9 @@ void ChangeLanguageWnd::OnOk(VirtMouseEvent*) {
     int idx = listBox ? listBox->GetCurrentSelection() : -1;
     if (idx >= 0 && idx < len(langIdxByListIdx)) {
         int langIdx = langIdxByListIdx[idx];
-        if (purpose == LanguagePurpose::Ocr) {
+        if (purpose == LanguagePurpose::OcrEngine) {
+            SetOcrEngine(ocrCodes[langIdx]);
+        } else if (purpose == LanguagePurpose::Ocr) {
             SetDefaultOcrLanguage(ocrCodes[langIdx]);
         } else {
             SetCurrentLanguageAndRefreshUI(trans::GetLangCodeByIdx(langIdx));
@@ -161,7 +167,12 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    Str title = purpose == LanguagePurpose::Ocr ? Tr("Choose OCR Language") : Tr("Change Language");
+    Str title = Tr("Change Language");
+    if (purpose == LanguagePurpose::OcrEngine) {
+        title = Tr("Choose OCR Engine");
+    } else if (purpose == LanguagePurpose::Ocr) {
+        title = Tr("Choose OCR Language");
+    }
     if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, title, fontText, colTxt, colBg)) {
         return false;
     }
@@ -223,7 +234,9 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     }
     auto* wnd = new ChangeLanguageWnd();
     wnd->purpose = purpose;
-    if (purpose == LanguagePurpose::Ocr) {
+    if (purpose == LanguagePurpose::OcrEngine) {
+        ListOcrEngines(wnd->ocrCodes, wnd->ocrLabels);
+    } else if (purpose == LanguagePurpose::Ocr) {
         ListOcrLanguages(wnd->ocrCodes, wnd->ocrLabels);
         if (wnd->ocrCodes.IsEmpty()) {
             delete wnd;
@@ -252,6 +265,10 @@ void ShowChangeLanguageDialog(MainWindow* win) {
 
 void ShowOcrLanguageDialog(MainWindow* win) {
     ShowLanguageDialog(win, LanguagePurpose::Ocr);
+}
+
+void ShowOcrEngineDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::OcrEngine);
 }
 
 void ShowOcrLanguageSetup(MainWindow*, Str language) {

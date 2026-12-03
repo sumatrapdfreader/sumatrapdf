@@ -967,7 +967,8 @@ struct Settings {
     // OCR engine for pages, rectangular selections and searchable PDF
     // copies. Auto uses the system engine when it supports the requested
     // language, and Tesseract otherwise. Windows and mac require their
-    // respective platforms.
+    // respective platforms. RapidOCR and PaddleOCR use an installed Python
+    // environment.
     Str ocrEngine;
     // default language for OCR on pages, rectangular selections, Find and
     // searchable PDF copies. Choose an installed language from the OCR

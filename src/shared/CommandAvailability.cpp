@@ -231,6 +231,7 @@ static const i32 removeIfNoFullscreenPerms[] = {
 
 static const i32 removeIfNoPrefsPerms[] = {
     CmdOptions,
+    CmdChooseOcrEngine,
     CmdSetInverseSearch,
     CmdAdvancedSettings,
     CmdOpenSettingsFile,
@@ -1060,7 +1061,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdChooseOcrLanguage) {
         return !OS_WASM && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
-    if (cmdId == CmdOcrLanguageSetup) {
+    if (cmdId == CmdOcrLanguageSetup || cmdId == CmdChooseOcrEngine) {
         return OS_WASM ? CommandVisibility::Hide : CommandVisibility::Show;
     }
     if (cmdId == CmdCancelPageOcr) {

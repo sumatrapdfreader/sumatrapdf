@@ -416,6 +416,7 @@ function sumatrapdf_files()
     "NotificationsCommon.*",
     "Ocr.h",
     "OcrCache.*",
+    "OcrExternal.cpp",
     "Ocr_win.cpp",
     "PdfSync.*",
     "PdfTools.*",

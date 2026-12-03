@@ -144,6 +144,7 @@
 #include "AIChatPanel.h"
 #include "SimpleBrowserWindow.h"
 #include "PdfTools.h"
+#include "shared/PdfToolsCommon.h"
 #include "Print.h"
 #include "PrintWin11.h"
 #include "TextViewWnd.h"
@@ -7457,6 +7458,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdChooseOcrLanguage:
             ShowOcrLanguageDialog(win);
             break;
+        case CmdChooseOcrEngine:
+            ShowOcrEngineDialog(win);
+            break;
         case CmdOcrLanguageSetup:
             ShowOcrLanguageSetup(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
@@ -8542,6 +8546,9 @@ int GpuiMain(int argc, char** argv) {
     // LoadSettings() already built the accelerator table (orig's WinMain does
     // not build it either); building it twice trips ReportIf(gAccels)
     DetectExternalViewers();
+    if (!gPluginMode && !gFlags->quickLook) {
+        StartOcrDiscovery();
+    }
     FileWatcherInit();
     RunAsync(MkFunc0Void(DeleteStaleDviCache), StrL("DeleteStaleDviCache"));
     RunAsync(MkFunc0Void(DeleteStaleCajCache), StrL("DeleteStaleCajCache"));
@@ -8626,6 +8633,7 @@ int GpuiMain(int argc, char** argv) {
     StopInstanceServer();
 #endif
     StopUiHangDetector();
+    StopOcrDiscovery();
     SavePerfLog();
     UnregisterSettingsForFileChanges();
     ShutdownWin11Printing();

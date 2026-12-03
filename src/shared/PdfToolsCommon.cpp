@@ -1357,25 +1357,116 @@ TempStr PdfOcrDataDirTemp(Str language) {
 }
 
 #if !OS_WASM
+struct OcrBackendInfo {
+    OcrBackend backend;
+    Str code;
+    Str label;
+};
+
+static constexpr OcrBackendInfo kOcrBackends[] = {
+    {OcrBackend::Auto, StrL("auto"), StrL("Automatic")},
+    {OcrBackend::Tesseract, StrL("tesseract"), StrL("Tesseract")},
+    {OcrBackend::Windows, StrL("windows"), StrL("Windows OCR")},
+    {OcrBackend::Mac, StrL("mac"), StrL("Apple Vision")},
+    {OcrBackend::RapidOcr, StrL("rapidocr"), StrL("RapidOCR")},
+    {OcrBackend::PaddleOcr, StrL("paddleocr"), StrL("PaddleOCR")},
+};
+
+static const OcrBackendInfo& OcrBackendFor(OcrBackend backend) {
+    for (auto& info : kOcrBackends) {
+        if (info.backend == backend) {
+            return info;
+        }
+    }
+    return kOcrBackends[0];
+}
+
+static Str OcrBackendLabel(OcrBackend backend) {
+    return backend == OcrBackend::Auto ? Tr("Automatic") : OcrBackendFor(backend).label;
+}
+
 static OcrBackend PreferredOcr() {
     Str pref = gSettings->ocrEngine;
-    if (str::EqI(pref, StrL("tesseract"))) {
-        return OcrBackend::Tesseract;
-    }
-    if (str::EqI(pref, StrL("windows"))) {
-        return OcrBackend::Windows;
-    }
-    if (str::EqI(pref, StrL("mac"))) {
-        return OcrBackend::Mac;
+    for (auto& info : kOcrBackends) {
+        if (str::EqI(pref, info.code)) {
+            return info.backend;
+        }
     }
     return OcrBackend::Auto;
 }
 
+static bool AllowExternalOcr() {
+    return HasPermission(Perm::DiskAccess | Perm::InternetAccess);
+}
+
+static bool ShowOcrBackend(OcrBackend backend) {
+    if (IsExternalOcr(backend)) {
+        return AllowExternalOcr() && len(ExternalOcrPathTemp(backend));
+    }
+    if (backend == OcrBackend::Windows) {
+        return OS_WIN;
+    }
+    if (backend == OcrBackend::Mac) {
+        return OS_DARWIN;
+    }
+    return true;
+}
 #endif
+
+void StartOcrDiscovery() {
+#if !OS_WASM
+    if (AllowExternalOcr()) {
+        DetectExternalOcr();
+    }
+#endif
+}
+
+void StopOcrDiscovery() {
+#if !OS_WASM
+    StopExternalOcrDetection();
+#endif
+}
+
+Str SelectedOcrEngine() {
+#if OS_WASM
+    return {};
+#else
+    return OcrBackendFor(PreferredOcr()).code;
+#endif
+}
+
+void SetOcrEngine(Str code) {
+#if !OS_WASM
+    for (auto& info : kOcrBackends) {
+        if (str::Eq(code, info.code) && ShowOcrBackend(info.backend) && !str::Eq(gSettings->ocrEngine, code)) {
+            str::ReplaceWithCopy(&gSettings->ocrEngine, code);
+            ScheduleSaveSettings();
+            return;
+        }
+    }
+#endif
+}
+
+void ListOcrEngines(StrVec& codes, StrVec& labels) {
+#if !OS_WASM
+    for (auto& info : kOcrBackends) {
+        if (ShowOcrBackend(info.backend)) {
+            codes.Append(info.code);
+            labels.Append(OcrBackendLabel(info.backend));
+        }
+    }
+#endif
+}
 
 void ListOcrLanguages(StrVec& codes, StrVec& labels) {
 #if !OS_WASM
     auto backend = PreferredOcr();
+    if (IsExternalOcr(backend)) {
+        if (ShowOcrBackend(backend)) {
+            ListExternalOcrLanguages(backend, codes, labels);
+        }
+        return;
+    }
 #if OS_WIN
     if (backend == OcrBackend::Auto || backend == OcrBackend::Windows) {
         ListWindowsOcrLanguages(codes, labels);
@@ -1414,20 +1505,6 @@ void ListOcrLanguages(StrVec& codes, StrVec& labels) {
 }
 
 #if !OS_WASM
-static Str OcrBackendLabel(OcrBackend backend) {
-    switch (backend) {
-        case OcrBackend::Windows:
-            return StrL("Windows OCR");
-        case OcrBackend::Mac:
-            return StrL("Apple Vision");
-        case OcrBackend::Tesseract:
-            return StrL("Tesseract");
-        case OcrBackend::Auto:
-            return Tr("Automatic");
-    }
-    return {};
-}
-
 static void AppendOcrSetupLine(str::Builder& text, Str line) {
     text.Append(line);
     text.AppendChar('\n');
@@ -1477,6 +1554,25 @@ TempStr OcrLanguageSetupTemp(Str language) {
     str::Builder text;
     AppendOcrSetupLine(text, fmt(Tr("Selected OCR engine: %s").s, OcrBackendLabel(backend)));
     AppendOcrSetupLine(text, fmt(Tr("Requested OCR language: %s").s, language));
+    if (IsExternalOcr(backend)) {
+        TempStr python = ExternalOcrPathTemp(backend);
+        if (len(python) && AllowExternalOcr()) {
+            AppendOcrSetupLine(text, fmt(Tr("Python installation: %s").s, python));
+            if (ExternalOcrSupports(backend, language)) {
+                AppendOcrSetupLine(text, Tr("The selected engine supports this language."));
+            } else {
+                AppendOcrSetupLine(text, Tr("Use Choose OCR Language to select a language for this engine."));
+            }
+        } else {
+            AppendOcrSetupLine(text, Tr("The selected OCR engine is unavailable."));
+        }
+        Str command = backend == OcrBackend::RapidOcr ? StrL("pip install rapidocr onnxruntime")
+                                                      : StrL("pip install paddleocr paddlepaddle");
+        AppendOcrSetupLine(text, Tr("Install the OCR packages in a Python environment on PATH."));
+        AppendOcrSetupLine(text, command);
+        AppendOcrSetupLine(text, Tr("Restart SumatraPDF after changing the Python installation."));
+        return ToStrTemp(text);
+    }
     auto native = OcrBackend::Auto;
     bool nativeHasLanguage = false;
 #if OS_WIN
@@ -1543,6 +1639,17 @@ static void SetOcrSetupFailure(PdfToolJob& job, Str message, Str language) {
 
 static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     ocr.language = language;
+    ocr.backend = backend;
+    if (IsExternalOcr(backend)) {
+        if (AllowExternalOcr()) {
+            ocr.native = NewExternalOcr(backend, language);
+        }
+        if (!ocr.native) {
+            return fmt(Tr("%s is unavailable for %s.").s, OcrBackendLabel(backend), language);
+        }
+        logf("OCR engine: %s\n", OcrBackendFor(backend).code);
+        return {};
+    }
 #if OS_WIN
     if (backend == OcrBackend::Auto || backend == OcrBackend::Windows) {
         ocr.native = NewWindowsOcr(language);

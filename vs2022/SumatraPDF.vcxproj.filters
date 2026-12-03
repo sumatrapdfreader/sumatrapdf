@@ -1478,6 +1478,9 @@
     <ClCompile Include="..\src\shared\OcrCache.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\shared\OcrExternal.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\shared\Ocr_win.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>

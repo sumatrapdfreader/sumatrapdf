@@ -191,6 +191,7 @@ export const sharedFiles = [
   "src/shared/Ocr.h",
   "src/shared/OcrCache.cpp",
   "src/shared/OcrCache.h",
+  "src/shared/OcrExternal.cpp",
   "src/shared/Ocr_win.cpp",
   "src/shared/OverlayScrollbarCommon.cpp",
   "src/shared/OverlayScrollbarCommon.h",

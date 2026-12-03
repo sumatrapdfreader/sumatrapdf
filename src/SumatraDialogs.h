@@ -22,6 +22,7 @@ TempStr AdvSettingsRowsResultTemp(Str action, int arg, int* exitCodeOut);
 void ShowChangeBackgroundColorDialog(MainWindow* win);
 void ShowChangeLanguageDialog(MainWindow* win);
 void ShowOcrLanguageDialog(MainWindow* win);
+void ShowOcrEngineDialog(MainWindow* win);
 void ShowOcrLanguageSetup(MainWindow* win, Str language);
 void ShowChangeScrollbarDialog(MainWindow* win);
 void ShowChangeThemeDialog(MainWindow* win);

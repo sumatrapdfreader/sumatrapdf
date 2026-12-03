@@ -55,6 +55,7 @@
 #include "Annotation.h"
 #include "FormFields.h"
 #include "PdfTools.h"
+#include "shared/PdfToolsCommon.h"
 #include "MergePdf.h"
 #include "ChmModel.h"
 #include "MarkdownModel.h"
@@ -12292,6 +12293,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdChooseOcrLanguage:
             ShowOcrLanguageDialog(win);
             break;
+        case CmdChooseOcrEngine:
+            ShowOcrEngineDialog(win);
+            break;
         case CmdOcrLanguageSetup:
             ShowOcrLanguageSetup(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
@@ -17780,6 +17784,9 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     }
 
 ContinueOpenWindow:
+    if (!gPluginMode && !flags.quickLook) {
+        StartOcrDiscovery();
+    }
     // keep this data alive until the end of program and ensure it's not
     // over-written by re-loading settings file while we're using it
     // and also to keep TabState forever for lazy loading of tabs
@@ -18121,6 +18128,7 @@ ContinueOpenWindow:
     CleanUpThumbnailCache();
 
 Exit:
+    StopOcrDiscovery();
     SavePerfLog();
     // logf("Exiting with exit code: %d\n", exitCode);
     UnregisterSettingsForFileChanges();

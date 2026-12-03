@@ -179,6 +179,7 @@ gpui::El* ChangeScrollbarDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
 void ShowChangeLanguageDialog(MainWindow* win);
 void ShowOcrLanguageDialog(MainWindow* win);
+void ShowOcrEngineDialog(MainWindow* win);
 void ShowOcrLanguageSetup(MainWindow* win, Str language);
 bool ChangeLanguageMoveSelection(int dir);
 void ChangeLanguageOk();

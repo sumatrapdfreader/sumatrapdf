@@ -32,6 +32,7 @@ static constexpr int kLangListLines = 16;
 enum class LanguagePurpose {
     Interface,
     Ocr,
+    OcrEngine,
 };
 
 struct ChangeLanguageDlg {
@@ -104,8 +105,11 @@ static void FilterList() {
     VecReset(gChangeLanguage.langIdxByListIdx);
     int itemToSelect = 0;
     const auto& dlg = gChangeLanguage;
-    bool ocr = dlg.purpose == LanguagePurpose::Ocr;
-    Str current = ocr ? DefaultOcrLanguage() : trans::GetCurrentLangCode();
+    bool ocr = dlg.purpose != LanguagePurpose::Interface;
+    Str current = trans::GetCurrentLangCode();
+    if (ocr) {
+        current = dlg.purpose == LanguagePurpose::OcrEngine ? SelectedOcrEngine() : DefaultOcrLanguage();
+    }
     int count = ocr ? len(dlg.ocrCodes) : trans::GetLangsCount();
     for (int i = 0; i < count; i++) {
         Str name = ocr ? dlg.ocrLabels[i] : trans::GetLangNameByIdx(i);
@@ -124,7 +128,13 @@ static void FilterList() {
 }
 
 static Str ChangeLanguageDlgTitle() {
-    return gChangeLanguage.purpose == LanguagePurpose::Ocr ? Tr("Choose OCR Language") : Tr("Change Language");
+    if (gChangeLanguage.purpose == LanguagePurpose::OcrEngine) {
+        return Tr("Choose OCR Engine");
+    }
+    if (gChangeLanguage.purpose == LanguagePurpose::Ocr) {
+        return Tr("Choose OCR Language");
+    }
+    return Tr("Change Language");
 }
 
 // Up / Down from the search box move the list
@@ -138,7 +148,9 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     }
     CloseChangeLanguageDialog();
     gChangeLanguage.purpose = purpose;
-    if (purpose == LanguagePurpose::Ocr) {
+    if (purpose == LanguagePurpose::OcrEngine) {
+        ListOcrEngines(gChangeLanguage.ocrCodes, gChangeLanguage.ocrLabels);
+    } else if (purpose == LanguagePurpose::Ocr) {
         ListOcrLanguages(gChangeLanguage.ocrCodes, gChangeLanguage.ocrLabels);
         if (gChangeLanguage.ocrCodes.IsEmpty()) {
             ShowOcrLanguageSetup(win, {});
@@ -155,7 +167,12 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     DialogsTrackFrameDialog(
         IsChangeLanguageDialogVisible, [] { return gChangeLanguage.win; }, CloseChangeLanguageDialog);
     DlgWindowSpec spec;
-    spec.name = purpose == LanguagePurpose::Ocr ? "ocrlanguage" : "changelanguage";
+    spec.name = "changelanguage";
+    if (purpose == LanguagePurpose::OcrEngine) {
+        spec.name = "ocrengine";
+    } else if (purpose == LanguagePurpose::Ocr) {
+        spec.name = "ocrlanguage";
+    }
     spec.title = ChangeLanguageDlgTitle;
     spec.modal = true;
     spec.build = ChangeLanguageDialogBuild;
@@ -177,6 +194,10 @@ void ShowOcrLanguageDialog(MainWindow* win) {
     ShowLanguageDialog(win, LanguagePurpose::Ocr);
 }
 
+void ShowOcrEngineDialog(MainWindow* win) {
+    ShowLanguageDialog(win, LanguagePurpose::OcrEngine);
+}
+
 void ShowOcrLanguageSetup(MainWindow* win, Str language) {
     if (!OS_WASM) {
         ShowTextInWindow(win, Tr("OCR Language Setup"), OcrLanguageSetupTemp(language));
@@ -186,7 +207,8 @@ void ShowOcrLanguageSetup(MainWindow* win, Str language) {
 // orig's ChangeLanguageWnd::OnOk
 void ChangeLanguageOk() {
     int idx = gChangeLanguage.sel;
-    bool ocr = gChangeLanguage.purpose == LanguagePurpose::Ocr;
+    auto purpose = gChangeLanguage.purpose;
+    bool ocr = purpose != LanguagePurpose::Interface;
     TempStr code;
     if (idx >= 0 && idx < len(gChangeLanguage.langIdxByListIdx)) {
         int langIdx = gChangeLanguage.langIdxByListIdx[idx];
@@ -194,6 +216,10 @@ void ChangeLanguageOk() {
     }
     CloseChangeLanguageDialog();
     if (len(code) == 0) {
+        return;
+    }
+    if (purpose == LanguagePurpose::OcrEngine) {
+        SetOcrEngine(code);
         return;
     }
     if (ocr) {
@@ -300,8 +326,8 @@ gp::El* ChangeLanguageDialogBuild(MainWindow* win, gp::Ctx* cx) {
                        ->OnScroll(gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnScroll));
     for (int i = 0; i < len(gChangeLanguage.langIdxByListIdx); i++) {
         int index = gChangeLanguage.langIdxByListIdx[i];
-        Str name = gChangeLanguage.purpose == LanguagePurpose::Ocr ? gChangeLanguage.ocrLabels[index]
-                                                                   : trans::GetLangNameByIdx(index);
+        Str name = gChangeLanguage.purpose == LanguagePurpose::Interface ? trans::GetLangNameByIdx(index)
+                                                                         : gChangeLanguage.ocrLabels[index];
         bool selected = i == gChangeLanguage.sel;
         auto* row = DlgListRow(cx, fmt("language-row-%d", i), name, selected,
                                gp::ListenTo(gChangeLanguageView, &ChangeLanguageView::OnRowClick, (intptr_t)i));

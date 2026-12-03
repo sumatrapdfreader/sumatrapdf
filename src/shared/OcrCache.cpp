@@ -21,6 +21,10 @@ constexpr i64 kMaxOcrAgeSec = 30LL * 24 * 60 * 60;
 constexpr u32 kOcrCacheVersion = 2;
 
 TempStr OcrCacheIdentityTemp(const OcrEngine& ocr) {
+    if (IsExternalOcr(ocr.backend)) {
+        // The Python installation can replace its models independently of the app.
+        return {};
+    }
     if (ocr.native) {
 #if OS_WIN
         return fmt("windows:%s", ocr.language);
