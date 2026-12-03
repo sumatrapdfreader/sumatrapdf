@@ -220,6 +220,14 @@ void fz_apply_pdfocr_options(fz_context *ctx, fz_pdfocr_options *opts, fz_option
 */
 fz_band_writer *fz_new_pdfocr_band_writer(fz_context *ctx, fz_output *out, const fz_pdfocr_options *options);
 
+/* Recognize the grayscale page and emit UTF-8 words with pixel boxes
+   (left, top, right, bottom). Return nonzero on success. */
+typedef void fz_pdfocr_word_fn(fz_context *ctx, void *arg, const char *word, const int box[4]);
+typedef int fz_pdfocr_recognize_fn(fz_context *ctx, void *arg, const fz_pixmap *pix, int width,
+	fz_pdfocr_word_fn *emit, void *emit_arg);
+fz_band_writer *fz_new_pdfocr_band_writer_with_recognizer(fz_context *ctx, fz_output *out,
+	const fz_pdfocr_options *options, fz_pdfocr_recognize_fn *recognize, void *arg);
+
 /**
 	Set the progress callback for a pdfocr bandwriter.
 */

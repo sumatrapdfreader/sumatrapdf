@@ -11,6 +11,7 @@
 #include "gui/UIModels.h"
 #include "gui/PlatformFont.h"
 #include "Settings.h"
+#include "AppSettings.h"
 #include "DocController.h"
 #include "EngineBase.h"
 #include "base/GuessFileType.h"
@@ -34,6 +35,7 @@
 #include "Notifications.h"
 #include "Commands.h"
 #include "AppTools.h"
+#include "Ocr.h"
 #include "PdfTools.h"
 #include "PdfToolsCommon.h"
 
@@ -1290,7 +1292,7 @@ bool PdfOcrLanguageOk(Str language) {
                 return false;
             }
             hasCode = false;
-        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
             hasCode = true;
         } else {
             return false;
@@ -1342,6 +1344,54 @@ static TempStr MissingOcrDataTemp(Str language) {
     return fmt(Tr("Install the OCR language files for %s in %s, or set TESSDATA_PREFIX.").s, language, dir);
 }
 
+static OcrBackend PreferredOcr() {
+    Str pref = gSettings->ocrEngine;
+    if (str::EqI(pref, StrL("tesseract"))) {
+        return OcrBackend::Tesseract;
+    }
+    if (str::EqI(pref, StrL("windows"))) {
+        return OcrBackend::Windows;
+    }
+    if (str::EqI(pref, StrL("mac"))) {
+        return OcrBackend::Mac;
+    }
+    return OcrBackend::Auto;
+}
+
+static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
+#if OS_WIN
+    if (backend == OcrBackend::Auto || backend == OcrBackend::Windows) {
+        ocr.native = NewWindowsOcr(language);
+        if (ocr.native) {
+            logf("OCR engine: windows\n");
+            return {};
+        }
+    }
+#elif OS_DARWIN
+    if (backend == OcrBackend::Auto || backend == OcrBackend::Mac) {
+        ocr.native = NewMacOcr(language);
+        if (ocr.native) {
+            logf("OCR engine: mac\n");
+            return {};
+        }
+    }
+#endif
+    if (backend == OcrBackend::Windows) {
+        return fmt(Tr("Windows OCR is unavailable for %s.").s, language);
+    }
+    if (backend == OcrBackend::Mac) {
+        return fmt(Tr("macOS OCR is unavailable for %s.").s, language);
+    }
+    auto data = PdfOcrDataDirTemp(language);
+    if (!len(data)) {
+        return MissingOcrDataTemp(language);
+    }
+    ocr.language = language;
+    ocr.dataDir = data;
+    logf("OCR engine: tesseract\n");
+    return {};
+}
+
 static Kind kNotifScanRegion = "scanSelectedRegion";
 static u64 gLatestScanRegion = 0;
 
@@ -1357,16 +1407,17 @@ struct ScanRegionJob {
     u64 requestId = 0;
     EngineBase* engine = nullptr;
     Vec<ScanRegion> regions;
+    OcrBackend backend = OcrBackend::Auto;
     Str language;
-    Str dataDir;
     Str text;
+    Str error;
     bool failed = false;
 
     ~ScanRegionJob() {
         SafeEngineRelease(&engine);
         str::Free(language);
-        str::Free(dataDir);
         str::Free(text);
+        str::Free(error);
     }
 };
 
@@ -1382,6 +1433,10 @@ static void FinishScanRegion(ScanRegionJob* job) {
         return;
     }
     RemoveNotificationsForGroup(win, kNotifScanRegion);
+    if (len(job->error)) {
+        ShowWarningNotification(win, job->error, kNotif5SecsTimeOut);
+        return;
+    }
     if (job->failed || !len(job->text)) {
         auto msg = job->failed ? Tr("Couldn't recognize text in the selection.") : Tr("No text was recognized.");
         ShowWarningNotification(win, msg, kNotif5SecsTimeOut);
@@ -1403,16 +1458,22 @@ static void FinishScanRegion(ScanRegionJob* job) {
 }
 
 static void RunScanRegion(ScanRegionJob* job) {
+    OcrEngine ocr;
+    auto error = ConfigureOcr(job->backend, job->language, ocr);
+    if (len(error)) {
+        job->error = str::Dup(error);
+        uitask::Post(MkFunc0(FinishScanRegion, job), "FinishScanRegion");
+        return;
+    }
     str::Builder result;
-    constexpr int kMaxOcrSide = 5000;
     for (const ScanRegion& region : job->regions) {
         float side = std::max(region.rect.dx, region.rect.dy);
         float zoom = SaveSelectionZoom(job->engine, kSaveSelectionDefaultDpi);
-        float scale = std::min(1.f, kMaxOcrSide / (side * zoom));
+        float scale = std::min(1.f, ocr.MaxSide() / (side * zoom));
         float dpi = std::max(1.f, floorf(kSaveSelectionDefaultDpi * scale));
         Pixmap* px = RenderSelectionPixmap(job->engine, region.rotation, region.pageNo, region.rect, dpi);
         Str text;
-        bool ok = RecognizeScanText(px, job->language, job->dataDir, text);
+        bool ok = RecognizeScanText(px, ocr, text);
         FreePixmap(px);
         if (!ok) {
             job->failed = true;
@@ -1449,18 +1510,13 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
         ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);
         return;
     }
-    TempStr data = PdfOcrDataDirTemp(language);
-    if (!len(data)) {
-        ShowWarningNotification(win, MissingOcrDataTemp(language), kNotif5SecsTimeOut);
-        return;
-    }
     auto* job = new ScanRegionJob();
     job->win = win;
     job->windowId = win->lifetimeId;
     job->engine = engine;
+    job->backend = PreferredOcr();
     engine->AddRef();
     job->language = str::Dup(language);
-    job->dataDir = str::Dup(data);
     for (const SelectionOnPage& sel : *tab->selectionOnPage) {
         if (!sel.rect.IsEmpty()) {
             VecAppend(job->regions, ScanRegion{sel.rect, sel.pageNo, dm->PageRotation(sel.pageNo)});
@@ -1485,6 +1541,7 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
 struct PdfOcrJob : PdfToolJob {
     EngineBase* engine = nullptr;
     Vec<int> pages;
+    OcrBackend backend = OcrBackend::Auto;
     Str language;
 
     ~PdfOcrJob() override {
@@ -1493,13 +1550,14 @@ struct PdfOcrJob : PdfToolJob {
     }
 
     int Run() override {
-        TempStr data = PdfOcrDataDirTemp(language);
-        if (!len(data)) {
-            str::ReplaceWithCopy(&failMsg, MissingOcrDataTemp(language));
+        OcrEngine ocr;
+        auto error = ConfigureOcr(backend, language, ocr);
+        if (len(error)) {
+            str::ReplaceWithCopy(&failMsg, error);
             return 1;
         }
         auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);
-        auto result = SaveSearchablePdf(engine, pages, language, data, destPath, &cancelled, progress);
+        auto result = SaveSearchablePdf(engine, pages, ocr, destPath, &cancelled, progress);
         if (result == PdfOcrResult::NoText) {
             str::ReplaceWithCopy(&failMsg, Tr("No new text was recognized on the selected pages."));
         }
@@ -1517,6 +1575,7 @@ PdfToolJob* NewPdfOcrJob(EngineBase* engine, const Vec<int>& pages, Str language
             Tr("Save as Searchable PDF"));
     engine->AddRef();
     job->engine = engine;
+    job->backend = PreferredOcr();
     job->pages = pages;
     job->language = str::Dup(language);
     job->nTotal = len(pages);

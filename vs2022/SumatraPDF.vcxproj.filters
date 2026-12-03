@@ -522,6 +522,9 @@
     <ClInclude Include="..\src\shared\NotificationsCommon.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\Ocr.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\OleDragDropCommon.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -1467,6 +1470,9 @@
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\NotificationsCommon.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\Ocr_win.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\OfficeConvert_win.cpp">

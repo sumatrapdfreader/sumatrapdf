@@ -188,6 +188,8 @@ export const sharedFiles = [
   "src/shared/WebViewCapture_win.cpp",
   "src/shared/OpenFileFilters.h",
   "src/shared/OpenFileFilters_win.cpp",
+  "src/shared/Ocr.h",
+  "src/shared/Ocr_win.cpp",
   "src/shared/OverlayScrollbarCommon.cpp",
   "src/shared/OverlayScrollbarCommon.h",
   "src/shared/PageGridDialogCommon.cpp",

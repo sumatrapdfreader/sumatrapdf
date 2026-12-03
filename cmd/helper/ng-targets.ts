@@ -1542,6 +1542,8 @@ export const targets: Target[] = [
       "src/ng/ReadAloud_win.cpp",
       "src/ng/ReadAloud_mac.mm",
       "src/ng/ReadAloud_wasm.cpp",
+      "src/ng/Ocr_win.cpp",
+      "src/ng/Ocr_mac.mm",
       "src/ng/ReadAloudHighlight.cpp",
       "src/ng/SvgIcons.cpp",
       "src/ng/AnnotEditToolbar.cpp",

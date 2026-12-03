@@ -1532,6 +1532,7 @@
     <ClInclude Include="..\src\shared\NavFilesInFolder.h" />
     <ClInclude Include="..\src\shared\NavFilesInFolderCommon.h" />
     <ClInclude Include="..\src\shared\NotificationsCommon.h" />
+    <ClInclude Include="..\src\shared\Ocr.h" />
     <ClInclude Include="..\src\shared\OleDragDropCommon.h" />
     <ClInclude Include="..\src\shared\OpenFromUrlCommon.h" />
     <ClInclude Include="..\src\shared\OverlayScrollbarCommon.h" />
@@ -2214,6 +2215,7 @@
     <ClCompile Include="..\src\shared\MobiDoc.cpp" />
     <ClCompile Include="..\src\shared\NavFilesInFolderCommon.cpp" />
     <ClCompile Include="..\src\shared\NotificationsCommon.cpp" />
+    <ClCompile Include="..\src\shared\Ocr_win.cpp" />
     <ClCompile Include="..\src\shared\OfficeConvert_win.cpp" />
     <ClCompile Include="..\src\shared\OleDragDropCommon_win.cpp" />
     <ClCompile Include="..\src\shared\OpenFileFilters_win.cpp" />

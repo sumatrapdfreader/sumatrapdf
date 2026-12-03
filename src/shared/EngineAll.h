@@ -263,9 +263,10 @@ enum class PdfOcrResult {
     Cancelled,
     Failed
 };
-PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, Str language, Str tessdata, Str destPath,
-                               AtomicInt* cancelled, const Func1<int>& onProgress);
-bool RecognizeScanText(const Pixmap*, Str language, Str tessdata, Str& text);
+struct OcrEngine;
+PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, const OcrEngine&, Str destPath, AtomicInt* cancelled,
+                               const Func1<int>& onProgress);
+bool RecognizeScanText(const Pixmap*, const OcrEngine&, Str& text);
 enum class PdfBookmarkEdit {
     Add,
     AddChild,

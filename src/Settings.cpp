@@ -1085,6 +1085,7 @@ static const char* gEnumSettingsPageInfoLocation[] = {"notification", "legacy", 
 static const char* gEnumSettingsSidebarBottomView[] = {"", "favorites", "bookmarks", "thumbnails", nullptr};
 static const char* gEnumSettingsSidebarWindowSize[] = {"", "keep", "grow", nullptr};
 static const char* gEnumSettingsScrollbars[] = {"windows", "smart", "overlay", "hidden", nullptr};
+static const char* gEnumSettingsOcrEngine[] = {"auto", "tesseract", "windows", "mac", nullptr};
 static const char* gEnumSettingsHelpTheme[] = {"app", "light", "dark", nullptr};
 static const char* gEnumSettingsDocumentColorsFollowTheme[] = {"off", "smart", "legacy", nullptr};
 static const char* gEnumSettingsEngineeringDrawingEnhance[] = {"off", "auto", "on", nullptr};
@@ -1191,6 +1192,8 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, flashFindMatch), SettingType::Int, 1},
     {offsetof(Settings, citationHoverDelay), SettingType::Int, -1},
     {offsetof(Settings, officeUseExternalConverter), SettingType::Bool, false},
+    {offsetof(Settings, ocrEngine), SettingType::String, (intptr_t)"auto", false, false, gEnumSettingsOcrEngine,
+     nullptr},
     {offsetof(Settings, readAloudVoiceId), SettingType::String, 0},
     {offsetof(Settings, readAloudSpeed), SettingType::Float, (intptr_t)"1"},
     {offsetof(Settings, readAloudUseEpubNarration), SettingType::Bool, true},
@@ -1330,20 +1333,20 @@ const StructInfo gSettingsInfo = {
     "ocusIndicator\0ShowAnnotationNotification\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNumbers"
     "\0TocWrapText\0AutoGenerateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSinglePage\0"
     "SmoothScroll\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDestinati"
-    "onZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0ReadAloudVoiceId"
-    "\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0R"
-    "eadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0"
-    "Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomL"
-    "ayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontSize\0DisableAntiAlias\0EngineeringDra"
-    "wingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolbar\0SelectionToo"
-    "lbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicB"
-    "ookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0Custo"
-    "mAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0\0Annotations\0\0External"
-    "Viewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Shortcuts\0\0The"
-    "mes\0\0TabGroups\0\0CustomScreenDPI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0Sear"
-    "chUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowNoteLines\0HelpWindowPos\0Fi"
-    "leStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey"
-    "\0OnlineServer\0\0",
+    "onZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0ReadA"
+    "loudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScr"
+    "ollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsE"
+    "qualWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0Too"
+    "lbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontSize\0DisableAntiAlias\0Eng"
+    "ineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolbar\0S"
+    "electionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookU"
+    "I\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravi"
+    "ty\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0\0Annotations"
+    "\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Shor"
+    "tcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0Win"
+    "dowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowNoteLines\0HelpW"
+    "indowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0"
+    "OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu or PostScript file uses page 1 — "
     "taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like "
@@ -1462,12 +1465,14 @@ const StructInfo gSettingsInfo = {
     "(citation entry, figure, footnote) appears. -1 (the default) disables the popup; set a positive value like 300 to "
     "enable it\0on Windows, allow Office automation to open DOC, WPS, PPT and DPS files and to preserve slide layout "
     "when opening PPTX files. Uses installed Microsoft Office or WPS Office. PPTX still opens with MuPDF if conversion "
-    "is unavailable.\0voice id for Read Aloud text-to-speech; empty or unset means system default. Voice ids match "
-    "those used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token id)\0playback speed multiplier "
-    "for Read Aloud (0.5 to 3.5), 1 is normal speed; can also be changed from the Read Aloud playback bar\0on Windows, "
-    "use an EPUB book's recorded narration when available. Set to false to use text-to-speech for the whole book. "
-    "Reading a selection always uses text-to-speech.\0color of the line Read Aloud draws under the sentence being read "
-    "(beside it in vertical text)\0color of the line Read Aloud draws under the word being read (beside it in vertical "
+    "is unavailable.\0OCR engine for rectangular selections and searchable PDF copies. Auto uses the system engine "
+    "when it supports the requested language, and Tesseract otherwise. Windows and mac require their respective "
+    "platforms.\0voice id for Read Aloud text-to-speech; empty or unset means system default. Voice ids match those "
+    "used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token id)\0playback speed multiplier for "
+    "Read Aloud (0.5 to 3.5), 1 is normal speed; can also be changed from the Read Aloud playback bar\0on Windows, use "
+    "an EPUB book's recorded narration when available. Set to false to use text-to-speech for the whole book. Reading "
+    "a selection always uses text-to-speech.\0color of the line Read Aloud draws under the sentence being read (beside "
+    "it in vertical text)\0color of the line Read Aloud draws under the word being read (beside it in vertical "
     "text)\0pixels per second for Automatically Scroll (View menu / Ctrl+Shift+H). 1 to 320; also changed from the "
     "auto-scroll bar and the arrow keys while scrolling\0Automatically Scroll pauses after scrolling this many "
     "minutes; 0 scrolls until the end of the document\0reading bar (View menu): a horizontal band on the page to keep "
@@ -1550,7 +1555,7 @@ const StructInfo gSettingsInfo = {
     "File / Link SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF Web site. "
     "The dialog does not edit it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 205);
+static_assert(dimof(gSettingsFields) == 206);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

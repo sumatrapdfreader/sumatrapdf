@@ -78,6 +78,7 @@ HighlightLinkDestination = false
 FlashFindMatch = 1
 CitationHoverDelay = -1
 OfficeUseExternalConverter = false
+OcrEngine = auto
 ReadAloudSpeed = 1
 ReadAloudUseEpubNarration = true
 ReadAloudSentenceColor = #3b82f6

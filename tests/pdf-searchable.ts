@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
-import { assemblePdf, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { assemblePdf, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import { pressEnter, waitToolWindow } from "./win-automation.ts";
 import {
   enumChildWindows,
@@ -197,6 +197,7 @@ export async function testit(): Promise<void> {
   const cancelSrc = tmpPath("pdf-searchable-cancel.pdf");
   const cancelledOut = tmpPath("pdf-searchable-cancel.1.pdf");
   const cancelLog = tmpPath("pdf-searchable-cancel.log");
+  const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
     const before = readFileSync(src);
@@ -211,6 +212,11 @@ export async function testit(): Promise<void> {
           error: () =>
             `OCR did not save its PDF copy\n${existsSync(log) ? readFileSync(log, "utf8").slice(-5000) : ""}`,
         });
+        const backend = /OCR engine: (windows|mac|tesseract)/.exec(readFileSync(log, "utf8"))?.[1];
+        if (!backend) {
+          throw new Error("Auto OCR did not log its backend");
+        }
+        console.log(`OCR auto selected ${backend}`);
         const toc = await request(client, ControlCommand.TestGetToc, [dst]);
         const links = await request(client, ControlCommand.TestPageLinks, [dst, 1]);
         const comments = await request(client, ControlCommand.TestPageComments, [dst, 1]);
@@ -251,8 +257,12 @@ export async function testit(): Promise<void> {
       EXE,
       async (client, proc) => {
         await client.waitForRenderIdle();
-        const cancel = await saveSearchable(client, proc.pid, `1-${pageCount}`);
+        await checkRegionOcr(client);
         const appLog = () => (existsSync(cancelLog) ? readFileSync(cancelLog, "utf8") : "");
+        await pollUntil(appLog, (text) => text.includes("OCR engine: tesseract"), {
+          error: "OcrEngine = tesseract did not select Tesseract",
+        });
+        const cancel = await saveSearchable(client, proc.pid, `1-${pageCount}`);
         await pollUntil(appLog, (text) => text.includes("PdfToolJobProgress"), { error: "OCR never started" });
         await cancel();
         await pollUntil(appLog, (text) => text.includes("SaveSearchablePdf: cancelled"), {
@@ -262,9 +272,10 @@ export async function testit(): Promise<void> {
           throw new Error("Cancelled OCR wrote its destination file");
         }
       },
-      ["-log-to-file", cancelLog, cancelSrc],
+      ["-appdata", tessAppdata, "-log-to-file", cancelLog, "-view", "single page", "-zoom", "fit page", cancelSrc],
     );
   } finally {
+    rmSync(tessAppdata, { recursive: true, force: true });
     for (const file of [src, dst, printed, png, text, geometry, log, cancelSrc, cancelledOut, cancelLog]) {
       rmSync(file, { force: true });
     }

@@ -233,6 +233,7 @@ EXPORTS
 	fz_new_pixmap_from_page_contents
 	fz_set_pixmap_resolution
 	fz_new_pdfocr_band_writer
+	fz_new_pdfocr_band_writer_with_recognizer
 	fz_pdfocr_band_writer_set_progress
 	fz_write_header
 	fz_write_band

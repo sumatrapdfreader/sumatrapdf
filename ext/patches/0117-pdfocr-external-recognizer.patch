@@ -1,0 +1,136 @@
+diff --git a/include/mupdf/fitz/write-pixmap.h b/include/mupdf/fitz/write-pixmap.h
+index b4d39d4217..5f46a99fbd 100644
+--- a/include/mupdf/fitz/write-pixmap.h
++++ b/include/mupdf/fitz/write-pixmap.h
+@@ -220,6 +220,14 @@ void fz_apply_pdfocr_options(fz_context *ctx, fz_pdfocr_options *opts, fz_option
+ */
+ fz_band_writer *fz_new_pdfocr_band_writer(fz_context *ctx, fz_output *out, const fz_pdfocr_options *options);
+ 
++/* Recognize the grayscale page and emit UTF-8 words with pixel boxes
++   (left, top, right, bottom). Return nonzero on success. */
++typedef void fz_pdfocr_word_fn(fz_context *ctx, void *arg, const char *word, const int box[4]);
++typedef int fz_pdfocr_recognize_fn(fz_context *ctx, void *arg, const fz_pixmap *pix, int width,
++	fz_pdfocr_word_fn *emit, void *emit_arg);
++fz_band_writer *fz_new_pdfocr_band_writer_with_recognizer(fz_context *ctx, fz_output *out,
++	const fz_pdfocr_options *options, fz_pdfocr_recognize_fn *recognize, void *arg);
++
+ /**
+ 	Set the progress callback for a pdfocr bandwriter.
+ */
+diff --git a/source/fitz/output-pdfocr.c b/source/fitz/output-pdfocr.c
+index 79ada72e87..eb433f1bc3 100644
+--- a/source/fitz/output-pdfocr.c
++++ b/source/fitz/output-pdfocr.c
+@@ -34,6 +34,7 @@ const char *fz_pdfocr_write_options_usage = "";
+ 
+ #else
+ 
++#include "mupdf/ucdn.h"
+ #include "tessocr.h"
+ 
+ const char *fz_pdfocr_write_options_usage =
+@@ -285,6 +286,8 @@ typedef struct pdfocr_band_writer_s
+ 
+ 	void *tessapi;
+ 	fz_pixmap *ocrbitmap;
++	fz_pdfocr_recognize_fn *recognize;
++	void *recognize_arg;
+ 
+ 	fz_pdfocr_progress_fn *progress;
+ 	void *progress_arg;
+@@ -848,6 +851,28 @@ char_callback(fz_context *ctx, void *arg, int unicode,
+ 	cb->word_chars[cb->word_len++] = unicode;
+ }
+ 
++static void
++external_ocr_word(fz_context *ctx, void *arg, const char *word, const int box[4])
++{
++	char_callback_data_t *cb = (char_callback_data_t *)arg;
++	int dir = 0;
++	while (*word)
++	{
++		int rune;
++		int bidi;
++		word += fz_chartorune(&rune, word);
++		bidi = ucdn_get_bidi_class(rune);
++		if (bidi == UCDN_BIDI_CLASS_R || bidi == UCDN_BIDI_CLASS_AL)
++			dir |= WORD_CONTAINS_R2L;
++		else if (bidi == UCDN_BIDI_CLASS_L || bidi == UCDN_BIDI_CLASS_EN)
++			dir |= WORD_CONTAINS_L2R;
++		/* GlyphLessFont uses two-byte character codes. */
++		char_callback(ctx, cb, rune <= 0xffff ? rune : 0xfffd, NULL, box, box, box, 0);
++	}
++	cb->word_dirn = dir ? dir : WORD_CONTAINS_L2R;
++	queue_word(ctx, cb);
++}
++
+ static int
+ pdfocr_progress(fz_context *ctx, void *arg, int prog)
+ {
+@@ -932,7 +957,13 @@ pdfocr_write_trailer(fz_context *ctx, fz_band_writer *writer_)
+ 
+ 		fz_append_printf(ctx, buf, "Q\nBT\n3 Tr\n");
+ 
+-		ocr_recognise(ctx, writer->tessapi, writer->ocrbitmap, char_callback, pdfocr_progress, &cb);
++		if (writer->recognize)
++		{
++			if (!writer->recognize(ctx, writer->recognize_arg, writer->ocrbitmap, w, external_ocr_word, &cb))
++				fz_throw(ctx, FZ_ERROR_GENERIC, "external OCR failed");
++		}
++		else
++			ocr_recognise(ctx, writer->tessapi, writer->ocrbitmap, char_callback, pdfocr_progress, &cb);
+ 		queue_word(ctx, &cb);
+ 		flush_words(ctx, &cb);
+ 		fz_append_printf(ctx, buf, "ET\n");
+@@ -946,6 +977,12 @@ pdfocr_write_trailer(fz_context *ctx, fz_band_writer *writer_)
+ 	}
+ 	fz_always(ctx)
+ 	{
++		while (cb.line)
++		{
++			word_t *word = cb.line;
++			cb.line = word->next;
++			fz_free(ctx, word);
++		}
+ 		fz_free(ctx, cb.word_chars);
+ 	}
+ 	fz_catch(ctx)
+@@ -1006,11 +1043,18 @@ pdfocr_drop_band_writer(fz_context *ctx, fz_band_writer *writer_)
+ 	fz_free(ctx, writer->xref);
+ 	fz_drop_pixmap(ctx, writer->skew_bitmap);
+ 	fz_drop_pixmap(ctx, writer->ocrbitmap);
+-	ocr_fin(ctx, writer->tessapi);
++	if (writer->tessapi)
++		ocr_fin(ctx, writer->tessapi);
+ }
+ #endif
+ 
+ fz_band_writer *fz_new_pdfocr_band_writer(fz_context *ctx, fz_output *out, const fz_pdfocr_options *options)
++{
++	return fz_new_pdfocr_band_writer_with_recognizer(ctx, out, options, NULL, NULL);
++}
++
++fz_band_writer *fz_new_pdfocr_band_writer_with_recognizer(fz_context *ctx, fz_output *out,
++	const fz_pdfocr_options *options, fz_pdfocr_recognize_fn *recognize, void *arg)
+ {
+ #ifdef OCR_DISABLED
+ 	fz_throw(ctx, FZ_ERROR_UNSUPPORTED, "No OCR support in this build");
+@@ -1022,6 +1066,8 @@ fz_band_writer *fz_new_pdfocr_band_writer(fz_context *ctx, fz_output *out, const
+ 	writer->super.trailer = pdfocr_write_trailer;
+ 	writer->super.close = pdfocr_close_band_writer;
+ 	writer->super.drop = pdfocr_drop_band_writer;
++	writer->recognize = recognize;
++	writer->recognize_arg = arg;
+ 
+ 	if (options)
+ 	{
+@@ -1047,7 +1093,8 @@ fz_band_writer *fz_new_pdfocr_band_writer(fz_context *ctx, fz_output *out, const
+ 	{
+ 		if (options && options->options)
+ 			writer->options.options = fz_keep_options(ctx, options->options);
+-		writer->tessapi = ocr_init(ctx, writer->options.language, writer->options.datadir, writer->options.options);
++		if (!recognize)
++			writer->tessapi = ocr_init(ctx, writer->options.language, writer->options.datadir, writer->options.options);
+ 	}
+ 	fz_catch(ctx)
+ 	{
