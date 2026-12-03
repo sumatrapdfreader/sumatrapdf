@@ -211,6 +211,9 @@ void PdfToolDialog::OnCancel(VirtMouseEvent*) {
 // the dialog goes away before its tool finishes; the output isn't opened
 void PdfToolDialog::DetachJob() {
     if (job) {
+        if (job->canCancel) {
+            AtomicIntSet(&job->cancelled, 1);
+        }
         job->owner = nullptr;
         job = nullptr;
     }
@@ -1508,6 +1511,76 @@ void ShowPdfAdjustDialog(MainWindow* win) {
     auto* dlg = new PdfAdjustDialog();
     if (!dlg->Create(win, tab)) {
         delete dlg;
+    }
+}
+
+struct PdfOcrDialog : PdfPagesDialog {
+    Edit* language = nullptr;
+
+    bool Create(MainWindow*, WindowTab*);
+    void Refresh();
+    void DoIt(VirtMouseEvent*) override;
+    void JobEnded() override;
+    void JobProgress(int nDone, int nTotal) override;
+};
+
+void PdfOcrDialog::Refresh() {
+    TempStr range = pagesEdit->GetTextTemp();
+    Vec<int> pages;
+    bool valid = ParseDeletePages(range, pageCount, pages);
+    auto dest = destEdit->GetTextTemp();
+    SetMeta(PageRangeCountTemp(range, pageCount, true), valid);
+    SetActionEnabled(valid && len(dest) && !str::EqI(srcPath, dest) && PdfOcrLanguageOk(language->GetTextTemp()));
+}
+
+void PdfOcrDialog::DoIt(VirtMouseEvent*) {
+    auto* tab = SrcTab();
+    TempStr dest = destEdit->GetTextTemp();
+    TempStr lang = language->GetTextTemp();
+    Vec<int> pages;
+    if (tab && len(dest) && !str::EqI(srcPath, dest) && PdfOcrLanguageOk(lang) &&
+        ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
+        RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, dest));
+    }
+}
+
+void PdfOcrDialog::JobEnded() {
+    hintText->SetText(Tr("Pages with selectable text are skipped."));
+    Refresh();
+}
+
+void PdfOcrDialog::JobProgress(int nDone, int nTotal) {
+    hintText->SetText(fmt(Tr("Page %d of %d").s, nDone + 1, nTotal));
+    HwndInvalidate(hwnd);
+}
+
+bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
+    if (!CreateToolDialog(win, tab, Tr("Save as Searchable PDF"))) {
+        return false;
+    }
+    pageCount = tab->GetEngine()->PageCount();
+    AddPagesLine(fmt("1-%d", pageCount));
+    AddLine(Tr("OCR language"));
+    language = AddLineEdit(StrL("eng"));
+    AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
+    AddFooter(Tr("Save PDF"), Tr("Pages with selectable text are skipped."));
+    auto refresh = MkMethod0<PdfOcrDialog, &PdfOcrDialog::Refresh>(this);
+    language->onTextChanged = refresh;
+    pagesEdit->onTextChanged = refresh;
+    destEdit->onTextChanged = refresh;
+    Refresh();
+    FinishDialog(pagesEdit);
+    return true;
+}
+
+void ShowSearchablePdfDialog(MainWindow* win) {
+    WindowTab* tab = win && win->IsDocLoaded() ? win->CurrentTab() : nullptr;
+    if (!tab || !len(tab->filePath) || !IsPdfDoc(tab)) {
+        return;
+    }
+    auto* dialog = new PdfOcrDialog();
+    if (!dialog->Create(win, tab)) {
+        delete dialog;
     }
 }
 

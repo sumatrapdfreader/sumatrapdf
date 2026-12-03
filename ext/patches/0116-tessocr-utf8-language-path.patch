@@ -1,0 +1,38 @@
+diff --git a/source/fitz/tessocr.cpp b/source/fitz/tessocr.cpp
+index b01742166b..9991065759 100644
+--- a/source/fitz/tessocr.cpp
++++ b/source/fitz/tessocr.cpp
+@@ -35,13 +35,23 @@ extern "C" {
+ #include "tessocr.h"
+ #include "leptonica-wrap.h"
+ 
++static FILE *
++open_training_file(const char *filename)
++{
++#ifdef _WIN32
++	return static_cast<FILE *>(fz_fopen_utf8(filename, "rb"));
++#else
++	return fopen(filename, "rb");
++#endif
++}
++
+ #if TESSERACT_MAJOR_VERSION >= 5
+ 
+ static bool
+ load_file(const char* filename, std::vector<char>* data)
+ {
+ 	bool result = false;
+-	FILE *fp = fopen(filename, "rb");
++	FILE *fp = open_training_file(filename);
+ 	if (fp == NULL)
+ 		return false;
+ 
+@@ -76,7 +86,7 @@ static bool
+ load_file(const char* filename, GenericVector<char>* data)
+ {
+ 	bool result = false;
+-	FILE *fp = fopen(filename, "rb");
++	FILE *fp = open_training_file(filename);
+ 	if (fp == NULL)
+ 		return false;
+ 

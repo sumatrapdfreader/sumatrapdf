@@ -30,6 +30,7 @@
 #include "Theme.h"
 #include "Notifications.h"
 #include "Commands.h"
+#include "AppTools.h"
 #include "PdfTools.h"
 #include "PdfToolsCommon.h"
 
@@ -1272,6 +1273,111 @@ PdfToolJob* NewPdfAdjustJob(EngineBase* engine, const Vec<int>& pages, PdfPageAd
     job->pages = pages;
     job->adjustment = adjustment;
     return job;
+}
+
+bool PdfOcrLanguageOk(Str language) {
+    if (!len(language) || len(language) > 120) {
+        return false;
+    }
+    bool hasCode = false;
+    for (int i = 0; i < len(language); i++) {
+        char c = language.s[i];
+        if (c == '+') {
+            if (!hasCode) {
+                return false;
+            }
+            hasCode = false;
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+            hasCode = true;
+        } else {
+            return false;
+        }
+    }
+    return hasCode;
+}
+
+TempStr PdfOcrDataDirTemp(Str language) {
+    if (!PdfOcrLanguageOk(language)) {
+        return {};
+    }
+    StrVec codes;
+    Split(&codes, language, StrL("+"));
+    TempStr appdata = GetPathInAppDataDirTemp(StrL("tessdata"));
+    TempStr env = GetEnvVariableTemp(StrL("TESSDATA_PREFIX"));
+    Str dirs[] = {
+        env,
+        appdata,
+#if OS_LINUX
+        StrL("/usr/share/tesseract-ocr/5/tessdata"),
+        StrL("/usr/share/tessdata"),
+#elif OS_DARWIN
+        StrL("/opt/homebrew/share/tessdata"),
+        StrL("/usr/local/share/tessdata"),
+#endif
+    };
+    for (Str dir : dirs) {
+        if (!len(dir)) {
+            continue;
+        }
+        bool found = true;
+        for (Str code : codes) {
+            if (!file::Exists(path::JoinTemp(dir, str::JoinTemp(code, StrL(".traineddata"))))) {
+                found = false;
+                break;
+            }
+        }
+        if (found) {
+            return dir;
+        }
+    }
+    return {};
+}
+
+#if !OS_WASM
+struct PdfOcrJob : PdfToolJob {
+    EngineBase* engine = nullptr;
+    Vec<int> pages;
+    Str language;
+
+    ~PdfOcrJob() override {
+        SafeEngineRelease(&engine);
+        str::Free(language);
+    }
+
+    int Run() override {
+        TempStr data = PdfOcrDataDirTemp(language);
+        if (!len(data)) {
+            TempStr path = GetPathInAppDataDirTemp(StrL("tessdata"));
+            str::ReplaceWithCopy(
+                &failMsg,
+                fmt(Tr("Install the OCR language files for %s in %s, or set TESSDATA_PREFIX.").s, language, path));
+            return 1;
+        }
+        auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);
+        auto result = SaveSearchablePdf(engine, pages, language, data, destPath, &cancelled, progress);
+        if (result == PdfOcrResult::NoText) {
+            str::ReplaceWithCopy(&failMsg, Tr("No new text was recognized on the selected pages."));
+        }
+        return result == PdfOcrResult::Saved ? 0 : 1;
+    }
+};
+#endif
+
+PdfToolJob* NewPdfOcrJob(EngineBase* engine, const Vec<int>& pages, Str language, Str destPath) {
+#if OS_WASM
+    return nullptr;
+#else
+    auto* job = new PdfOcrJob();
+    InitJob(job, StrL("SaveSearchablePdf"), destPath, Tr("Couldn't save the searchable PDF."),
+            Tr("Save as Searchable PDF"));
+    engine->AddRef();
+    job->engine = engine;
+    job->pages = pages;
+    job->language = str::Dup(language);
+    job->nTotal = len(pages);
+    job->canCancel = true;
+    return job;
+#endif
 }
 
 // render threads already render the document's pages concurrently, so one

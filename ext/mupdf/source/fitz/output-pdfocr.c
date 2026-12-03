@@ -323,14 +323,17 @@ post_skew_write_header(fz_context *ctx, pdfocr_band_writer *writer, int w, int h
 	if (sh == 0)
 		sh = h;
 	assert(sh != 0 && "pdfocr_write_header() should not be given zero height input.");
-	strips = (h + sh-1)/sh;
+	strips = writer->options.text_only ? 0 : (h + sh-1)/sh;
 
 	writer->deskewed_w = w;
 	writer->deskewed_h = h;
 
-	writer->stripbuf = Memento_label(fz_malloc(ctx, (size_t)w * sh * n), "pdfocr_stripbuf");
-	writer->complen = fz_deflate_bound(ctx, (size_t)w * sh * n);
-	writer->compbuf = Memento_label(fz_malloc(ctx, writer->complen), "pdfocr_compbuf");
+	if (strips)
+	{
+		writer->stripbuf = Memento_label(fz_malloc(ctx, (size_t)w * sh * n), "pdfocr_stripbuf");
+		writer->complen = fz_deflate_bound(ctx, (size_t)w * sh * n);
+		writer->compbuf = Memento_label(fz_malloc(ctx, writer->complen), "pdfocr_compbuf");
+	}
 
 	/* Always round the width of ocrbitmap up to a multiple of 4. */
 	writer->ocrbitmap = fz_new_pixmap(ctx, NULL, (w+3)&~3, h, NULL, 0);
@@ -454,17 +457,20 @@ post_skew_write_band(fz_context *ctx, pdfocr_band_writer *writer, int stride, in
 	if (sh == 0)
 		sh = h;
 
-	for (line = 0; line < band_height; line++)
+	if (!writer->options.text_only)
 	{
-		int dstline = (band_start+line) % sh;
-		memcpy(writer->stripbuf + (size_t)w*n*dstline,
-			sp + (size_t)line * w * n,
-			(size_t)w * n);
-		if (dstline+1 == sh)
-			flush_strip(ctx, writer, dstline+1);
+		for (line = 0; line < band_height; line++)
+		{
+			int dstline = (band_start+line) % sh;
+			memcpy(writer->stripbuf + (size_t)w*n*dstline,
+				sp + (size_t)line * w * n,
+				(size_t)w * n);
+			if (dstline+1 == sh)
+				flush_strip(ctx, writer, dstline+1);
+		}
+		if (band_start + band_height == h && h % sh != 0)
+			flush_strip(ctx, writer, h % sh);
 	}
-	if (band_start + band_height == h && h % sh != 0)
-		flush_strip(ctx, writer, h % sh);
 
 	/* Copy strip to ocrbitmap, converting if required. */
 	d = writer->ocrbitmap->samples;
@@ -477,6 +483,7 @@ post_skew_write_band(fz_context *ctx, pdfocr_band_writer *writer, int stride, in
 			if (writer->ocrbitmap->w - w)
 				memset(d + w, 0, writer->ocrbitmap->w - w);
 			d += writer->ocrbitmap->w;
+			sp += stride;
 		}
 	}
 	else
@@ -896,7 +903,7 @@ pdfocr_write_trailer(fz_context *ctx, fz_band_writer *writer_)
 	h = writer->deskewed_h;
 	if (sh == 0)
 		sh = h;
-	strips = (h + sh-1)/sh;
+	strips = writer->options.text_only ? 0 : (h + sh-1)/sh;
 
 	/* Send the Page contents */
 	/* We need the length to this, so write to a buffer first */

@@ -13765,6 +13765,274 @@ bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustmen
     return ok;
 }
 
+#if !OS_WASM
+static bool HasPdfText(fz_context* ctx, pdf_page* page) {
+    fz_stext_options opts{};
+    opts.flags = FZ_STEXT_CLIP;
+    auto* text = fz_new_stext_page(ctx, pdf_bound_page(ctx, page, FZ_CROP_BOX));
+    fz_device* device = nullptr;
+    fz_var(device);
+    fz_try(ctx) {
+        device = fz_new_stext_device(ctx, text, &opts);
+        pdf_run_page_contents(ctx, page, device, fz_identity, nullptr);
+        fz_close_device(ctx, device);
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, device);
+    }
+    fz_catch(ctx) {
+        fz_drop_stext_page(ctx, text);
+        fz_rethrow(ctx);
+    }
+    bool found = false;
+    for (auto* block = text->first_block; block && !found; block = block->next) {
+        if (block->type != FZ_STEXT_BLOCK_TEXT) {
+            continue;
+        }
+        for (auto* line = block->u.t.first_line; line && !found; line = line->next) {
+            for (auto* ch = line->first_char; ch; ch = ch->next) {
+                if (ch->c > ' ' && ch->c != 0xfffd) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+    }
+    fz_drop_stext_page(ctx, text);
+    return found;
+}
+
+static void WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer) {
+    constexpr int kOcrDpi = 300;
+    constexpr int kOcrMaxSide = 5000;
+    constexpr float kPointsPerInch = 72.f;
+    fz_rect box = pdf_bound_page(ctx, page, FZ_CROP_BOX);
+    float side = std::max(box.x1 - box.x0, box.y1 - box.y0);
+    if (!(side > 0) || !isfinite(side) || side > kOcrMaxSide * kPointsPerInch) {
+        fz_throw(ctx, FZ_ERROR_LIMIT, "OCR page dimensions are out of range");
+    }
+    int dpi = (int)std::min((float)kOcrDpi, kOcrMaxSide * kPointsPerInch / side);
+    float zoom = dpi / kPointsPerInch;
+    auto* pix = fz_new_pixmap_from_page_contents(ctx, (fz_page*)page, fz_scale(zoom, zoom), fz_device_gray(ctx), 0);
+    fz_try(ctx) {
+        fz_set_pixmap_resolution(ctx, pix, dpi, dpi);
+        fz_write_header(ctx, writer, pix->w, pix->h, pix->n, pix->alpha, dpi, dpi, 0, pix->colorspace, nullptr);
+        fz_write_band(ctx, writer, pix->stride, pix->h, pix->samples);
+    }
+    fz_always(ctx) {
+        fz_drop_pixmap(ctx, pix);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, pdf_obj* target, pdf_page* layer, pdf_graft_map* map) {
+    if (!HasPdfText(ctx, layer)) {
+        return false;
+    }
+    auto* source = layer->obj;
+    fz_rect box = pdf_to_rect(ctx, pdf_dict_get(ctx, source, PDF_NAME(MediaBox)));
+    fz_matrix targetCtm{};
+    pdf_page_obj_transform(ctx, target, nullptr, &targetCtm);
+    // The writer's layer uses PDF coordinates. Align its top left with the
+    // rotated CropBox that was rendered for recognition.
+    fz_matrix place = fz_concat({1, 0, 0, -1, 0, box.y1}, fz_invert_matrix(targetCtm));
+    pdf_obj* resources = nullptr;
+    pdf_obj* form = nullptr;
+    pdf_obj* content = nullptr;
+    fz_buffer* layerData = nullptr;
+    fz_buffer* call = nullptr;
+    fz_var(resources);
+    fz_var(form);
+    fz_var(content);
+    fz_var(layerData);
+    fz_var(call);
+    fz_try(ctx) {
+        resources = pdf_graft_mapped_object(ctx, map, pdf_dict_get(ctx, source, PDF_NAME(Resources)));
+        layerData = pdf_load_stream(ctx, pdf_dict_get(ctx, source, PDF_NAME(Contents)));
+        form = pdf_new_xobject(ctx, copy, box, place, resources, layerData);
+        // Resource dictionaries can be shared across pages.
+        auto* res = pdf_dict_get_inheritable(ctx, target, PDF_NAME(Resources));
+        auto* resCopy = res ? pdf_copy_dict(ctx, res) : pdf_new_dict(ctx, copy, 1);
+        pdf_dict_put_drop(ctx, target, PDF_NAME(Resources), resCopy);
+        auto* objects = pdf_dict_get(ctx, resCopy, PDF_NAME(XObject));
+        auto* objectsCopy = objects ? pdf_copy_dict(ctx, objects) : pdf_new_dict(ctx, copy, 1);
+        pdf_dict_put_drop(ctx, resCopy, PDF_NAME(XObject), objectsCopy);
+        TempStr name = StrL("SumatraOCR");
+        for (int i = 1; pdf_dict_gets(ctx, objectsCopy, CStrTemp(name)); i++) {
+            name = fmt("SumatraOCR%d", i);
+        }
+        pdf_dict_puts(ctx, objectsCopy, CStrTemp(name), form);
+        TempStr command = fmt("q /%s Do Q\n", name);
+        call = fz_new_buffer_from_copied_data(ctx, (const u8*)command.s, len(command));
+        auto* old = pdf_dict_get(ctx, target, PDF_NAME(Contents));
+        content = pdf_new_array(ctx, copy, 2);
+        pdf_array_push_drop(ctx, content, pdf_add_stream(ctx, copy, call, nullptr, 0));
+        if (pdf_is_array(ctx, old)) {
+            for (int i = 0, n = pdf_array_len(ctx, old); i < n; i++) {
+                pdf_array_push(ctx, content, pdf_array_get(ctx, old, i));
+            }
+        } else if (old) {
+            pdf_array_push(ctx, content, old);
+        }
+        pdf_dict_put(ctx, target, PDF_NAME(Contents), content);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, call);
+        fz_drop_buffer(ctx, layerData);
+        pdf_drop_obj(ctx, resources);
+        pdf_drop_obj(ctx, form);
+        pdf_drop_obj(ctx, content);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return true;
+}
+
+static int CancelPdfOcr(fz_context*, void* arg, int, int) {
+    return AtomicIntGet(*(AtomicInt**)arg) != 0;
+}
+
+static void CheckPdfOcrCancel(fz_context* ctx, AtomicInt* cancelled) {
+    if (AtomicIntGet(cancelled)) {
+        fz_throw(ctx, FZ_ERROR_ABORT, "OCR cancelled");
+    }
+}
+
+static pdf_document* SnapshotOcrPdf(fz_context* ctx, EngineMupdf* engine) {
+    pdf_document* copy = nullptr;
+    fz_var(copy);
+    engine->docLock.Lock();
+    fz_try(ctx) {
+        copy = CopyPdfForPageEdit(ctx, engine->pdfdoc);
+    }
+    fz_always(ctx) {
+        engine->docLock.Unlock();
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return copy;
+}
+
+PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, Str language, Str tessdata, Str destPath,
+                               AtomicInt* cancelled, const Func1<int>& onProgress) {
+    fz_pdfocr_options options{};
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !EngineMupdfIsPdf(engine) || !len(pages) || !len(destPath) || path::IsSame(destPath, e->FilePath()) ||
+        !len(language) || len(language) >= dimofi(options.language) || len(tessdata) >= dimofi(options.datadir)) {
+        return PdfOcrResult::Failed;
+    }
+    str::BufSet(Str(options.language, dimofi(options.language)), language);
+    str::BufSet(Str(options.datadir, dimofi(options.datadir)), tessdata);
+    options.text_only = 1;
+    static Mutex ocrLock; // Leptonica allows one recognition context at a time.
+    ScopedMutex scope(&ocrLock);
+    if (AtomicIntGet(cancelled)) {
+        return PdfOcrResult::Cancelled;
+    }
+    auto* ctx = fz_clone_context(e->Ctx());
+    if (!ctx) {
+        return PdfOcrResult::Failed;
+    }
+    static AtomicInt nextTempId = 0;
+    TempStr tmpPath =
+        MakeUniqueFilePathTemp(fmt("%s.ocr.%llu.%d.tmp", destPath, GetCurrProcessId(), AtomicIntAdd(&nextTempId, 1)));
+    pdf_document* copy = nullptr;
+    pdf_document* layerDoc = nullptr;
+    pdf_page* page = nullptr;
+    fz_band_writer* writer = nullptr;
+    fz_output* out = nullptr;
+    fz_buffer* buf = nullptr;
+    fz_stream* stream = nullptr;
+    pdf_graft_map* map = nullptr;
+    Vec<int> recognized;
+    PdfOcrResult result = PdfOcrResult::NoText;
+    fz_var(copy);
+    fz_var(layerDoc);
+    fz_var(page);
+    fz_var(writer);
+    fz_var(out);
+    fz_var(buf);
+    fz_var(stream);
+    fz_var(map);
+    fz_var(recognized);
+    fz_var(result);
+    fz_try(ctx) {
+        copy = SnapshotOcrPdf(ctx, e);
+        for (int i = 0; i < len(pages); i++) {
+            CheckPdfOcrCancel(ctx, cancelled);
+            onProgress.Call(i);
+            page = pdf_load_page(ctx, copy, pages[i] - 1);
+            if (!HasPdfText(ctx, page)) {
+                if (!writer) {
+                    buf = fz_new_buffer(ctx, 8192);
+                    out = fz_new_output_with_buffer(ctx, buf);
+                    writer = fz_new_pdfocr_band_writer(ctx, out, &options);
+                    fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
+                }
+                WriteOcrPage(ctx, page, writer);
+                VecAppend(recognized, pages[i] - 1);
+            }
+            fz_drop_page(ctx, (fz_page*)page);
+            page = nullptr;
+        }
+        CheckPdfOcrCancel(ctx, cancelled);
+        if (writer) {
+            fz_close_band_writer(ctx, writer);
+            fz_drop_band_writer(ctx, writer);
+            writer = nullptr;
+            fz_close_output(ctx, out);
+            stream = fz_open_buffer(ctx, buf);
+            layerDoc = pdf_open_document_with_stream(ctx, stream);
+            map = pdf_new_graft_map(ctx, copy);
+            int added = 0;
+            for (int i = 0; i < len(recognized); i++) {
+                CheckPdfOcrCancel(ctx, cancelled);
+                page = pdf_load_page(ctx, layerDoc, i);
+                auto* target = pdf_lookup_page_obj(ctx, copy, recognized[i]);
+                added += AddOcrLayer(ctx, copy, target, page, map) ? 1 : 0;
+                fz_drop_page(ctx, (fz_page*)page);
+                page = nullptr;
+            }
+            if (added) {
+                pdf_write_options opts = gPdfDefaultWriteOptions;
+                opts.do_compress = 1;
+                pdf_save_document(ctx, copy, CStrTemp(tmpPath), &opts);
+                CheckPdfOcrCancel(ctx, cancelled);
+                result = file::RenameReplace(destPath, tmpPath) ? PdfOcrResult::Saved : PdfOcrResult::Failed;
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_page(ctx, (fz_page*)page);
+        pdf_drop_graft_map(ctx, map);
+        pdf_drop_document(ctx, layerDoc);
+        pdf_drop_document(ctx, copy);
+        fz_drop_stream(ctx, stream);
+        fz_drop_band_writer(ctx, writer);
+        fz_drop_output(ctx, out);
+        fz_drop_buffer(ctx, buf);
+    }
+    fz_catch(ctx) {
+        result = AtomicIntGet(cancelled) ? PdfOcrResult::Cancelled : PdfOcrResult::Failed;
+        if (result == PdfOcrResult::Failed) {
+            logf("SaveSearchablePdf: '%s': %s\n", destPath, Str(fz_caught_message(ctx)));
+        }
+    }
+    fz_drop_context(ctx);
+    if (result != PdfOcrResult::Saved) {
+        file::Delete(tmpPath);
+    }
+    if (result == PdfOcrResult::Cancelled) {
+        logf("SaveSearchablePdf: cancelled\n");
+    }
+    return result;
+}
+#endif
+
 // Write the pages, in order, to destPath, which must not be one of the sources.
 // srcs[0] is the base: its pages keep annotations, links and bookmarks. Pages of
 // the others are grafted, with annotations and form fields flattened (grafting

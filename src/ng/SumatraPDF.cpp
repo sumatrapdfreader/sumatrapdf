@@ -7579,6 +7579,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowPdfAdjustDialog(win);
             break;
 
+        case CmdSaveSearchablePdf:
+            ShowSearchablePdfDialog(win);
+            break;
+
         case CmdPdfWatermark:
             ShowPdfWatermarkDialog(win);
             break;

@@ -420,8 +420,9 @@ enum {
     CmdMovePdfBookmarkDown = 614,
     CmdToggleCropPreview = 615,
     CmdAdjustPdfPages = 616,
+    CmdSaveSearchablePdf = 617,
 
-    CmdLast = 616,
+    CmdLast = 617,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

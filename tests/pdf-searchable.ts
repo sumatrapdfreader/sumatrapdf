@@ -1,0 +1,250 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
+import { assemblePdf, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { pressEnter, waitToolWindow } from "./win-automation.ts";
+import {
+  enumChildWindows,
+  getClassName,
+  getControlText,
+  postMessage,
+  sendText,
+  VK_RETURN,
+  WM_CLOSE,
+} from "./winapi.ts";
+import { IS_MAC } from "./host.ts";
+
+const width = 480;
+const height = 240;
+const phrase = "SEARCHABLE SCAN";
+const pageCount = 28;
+
+function stream(data: string, attrs = "") {
+  return `<< ${attrs} /Length ${data.length} >>\nstream\n${data}\nendstream`;
+}
+
+function draw(pdf: string, png: string, pages: string) {
+  const p = Bun.spawnSync([EXE, "draw", "-q", "-r", "144", "-c", "gray", "-o", png, pdf, pages]);
+  if (p.exitCode !== 0 || !existsSync(png)) {
+    throw new Error(`PDF render failed: ${p.stderr.toString()}`);
+  }
+  return loadPng(png);
+}
+
+function drawText(pdf: string, output: string, page: number) {
+  const p = Bun.spawnSync([EXE, "draw", "-q", "-F", "txt", "-o", output, pdf, String(page)]);
+  if (p.exitCode !== 0 || !existsSync(output)) {
+    throw new Error(`PDF text extraction failed: ${p.stderr.toString()}`);
+  }
+  return readFileSync(output, "utf8").trim();
+}
+
+function textPosition(pdf: string, output: string, page: number) {
+  const p = Bun.spawnSync([EXE, "draw", "-q", "-F", "stext.json", "-o", output, pdf, String(page)]);
+  if (p.exitCode !== 0 || !existsSync(output)) {
+    throw new Error(`PDF text geometry extraction failed: ${p.stderr.toString()}`);
+  }
+  type Line = { text: string; x: number; y: number };
+  const data = JSON.parse(readFileSync(output, "utf8")) as { pages: { blocks: { lines?: Line[] }[] }[] };
+  const line = data.pages[0]?.blocks
+    .flatMap((block) => block.lines ?? [])
+    .find((line) => line.text.includes("SEARCHABLE"));
+  if (!line) {
+    throw new Error(`No position for the OCR text on page ${page}`);
+  }
+  return line;
+}
+
+function makeFixture(printed: string, png: string) {
+  const text = `BT /F 36 Tf 36 145 Td (${phrase}) Tj /F 23 Tf 0 -48 Td (The quick brown fox) Tj ET`;
+  const media = `/MediaBox [0 0 ${width} ${height}]`;
+  const catalog = "<< /Type /Catalog /Pages 2 0 R >>";
+  const font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+  const fonts = "/Resources << /Font << /F 5 0 R >> >>";
+  writeFileSync(
+    printed,
+    assemblePdf([
+      catalog,
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+      `<< /Type /Page /Parent 2 0 R ${media} ${fonts} /Contents 4 0 R >>`,
+      stream(text),
+      font,
+    ]),
+  );
+  const scan = draw(printed, png, "1");
+  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
+  const image = stream(
+    deflateSync(gray).toString("latin1"),
+    `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
+  );
+  const extra = Array.from({ length: pageCount - 4 }, (_, i) => `${16 + i} 0 R`).join(" ");
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R /Outlines 11 0 R >>",
+    `<< /Type /Pages /Count ${pageCount} /Kids [3 0 R 6 0 R 8 0 R 10 0 R ${extra}] ${media} >>`,
+    "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R /Annots [13 0 R 14 0 R] >>",
+    stream(`q ${width} 0 0 ${height} 0 0 cm /Scan Do Q`),
+    font,
+    `<< /Type /Page /Parent 2 0 R ${fonts} /Contents 15 0 R >>`,
+    image,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${height} ${width}] /Rotate 90 /Resources << /XObject << /Scan 7 0 R >> >> /Contents 9 0 R >>`,
+    stream(`q 0 ${width} -${height} 0 ${height} 0 cm /Scan Do Q`),
+    "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R >>",
+    "<< /Type /Outlines /First 12 0 R /Last 12 0 R /Count 1 >>",
+    "<< /Title (Second page) /Parent 11 0 R /Dest [6 0 R /Fit] >>",
+    "<< /Type /Annot /Subtype /Link /Rect [20 20 100 40] /Border [0 0 0] /Dest [6 0 R /Fit] >>",
+    "<< /Type /Annot /Subtype /Square /Rect [380 20 430 44] /Contents (Keep this annotation) /C [1 0 0] /F 4 >>",
+    stream("BT /F 24 Tf 30 180 Td (Born digital page) Tj ET"),
+    ...Array<string>(pageCount - 4).fill(
+      "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R >>",
+    ),
+  ]);
+}
+
+async function request(client: ControlClient, cmd: ControlCommand, args: (string | number)[]) {
+  const [code, output] = await client.request(cmd, args);
+  if (code !== 0) {
+    throw new Error(`${ControlCommand[cmd]} failed: ${output}`);
+  }
+  return String(output ?? "");
+}
+
+async function saveSearchable(client: ControlClient, pid: number, range: string) {
+  const all = `1-${pageCount}`;
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdSaveSearchablePdf"]);
+  if (USE_NG) {
+    const tool = ControlCommand.TestToolWindow;
+    const window = "pdfsearchable";
+    const row = await pollUntil(async () => {
+      const [, layout] = await client.request(tool, ["layout", window]);
+      return String(layout ?? "")
+        .split("\n")
+        .find((node) => node.includes(`value='${all}'`));
+    }, Boolean);
+    const coords = /rect=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(row ?? "");
+    if (!coords) {
+      throw new Error(`The OCR dialog did not show a page range: ${row}`);
+    }
+    const [, x, y, w, h] = coords.map(Number);
+    await request(client, tool, ["input", window, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
+    if (range !== all) {
+      await request(client, tool, ["input", window, "key", "A".charCodeAt(0), IS_MAC ? 16 : 1]);
+      for (const char of range) {
+        await request(client, tool, ["input", window, "char", char.charCodeAt(0)]);
+      }
+    }
+    await request(client, tool, ["input", window, "key", VK_RETURN]);
+    return () => request(client, tool, ["close", window]);
+  }
+  const dialog = await waitToolWindow(client, pid, "pdftool", { title: "Save as Searchable PDF" });
+  let pages = 0;
+  enumChildWindows(dialog, (child) => {
+    if (getClassName(child) === "Edit" && getControlText(child) === all) {
+      pages = child;
+    }
+    return !pages;
+  });
+  if (!pages) {
+    throw new Error("The OCR dialog did not show a page range");
+  }
+  if (range !== all) {
+    sendText(pages, range);
+  }
+  await pressEnter(pages);
+  return () => postMessage(dialog, WM_CLOSE, 0, 0);
+}
+
+export async function testit(): Promise<void> {
+  const tessdata = process.env.TESSDATA_PREFIX;
+  if (!tessdata || !existsSync(join(tessdata, "eng.traineddata"))) {
+    console.log(
+      "Set TESSDATA_PREFIX to a directory containing eng.traineddata from tesseract-ocr/tessdata_fast to test OCR.",
+    );
+    return;
+  }
+  const src = tmpPath("pdf-searchable.pdf");
+  const dst = tmpPath("pdf-searchable.1.pdf");
+  const printed = tmpPath("pdf-searchable-print.pdf");
+  const png = tmpPath("pdf-searchable-render.png");
+  const text = tmpPath("pdf-searchable-text.txt");
+  const geometry = tmpPath("pdf-searchable-geometry.json");
+  const log = tmpPath("pdf-searchable.log");
+  const cancelSrc = tmpPath("pdf-searchable-cancel.pdf");
+  const cancelledOut = tmpPath("pdf-searchable-cancel.1.pdf");
+  const cancelLog = tmpPath("pdf-searchable-cancel.log");
+  try {
+    writeFileSync(src, makeFixture(printed, png), "latin1");
+    const before = readFileSync(src);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        await saveSearchable(client, proc.pid, "1-3");
+        await pollUntil(() => existsSync(dst), Boolean, {
+          timeoutMs: 30_000,
+          error: () =>
+            `OCR did not save its PDF copy\n${existsSync(log) ? readFileSync(log, "utf8").slice(-5000) : ""}`,
+        });
+        const toc = await request(client, ControlCommand.TestGetToc, [dst]);
+        const links = await request(client, ControlCommand.TestPageLinks, [dst, 1]);
+        const comments = await request(client, ControlCommand.TestPageComments, [dst, 1]);
+        if (
+          !toc.includes("Second page|page=2") ||
+          !links.includes("page=2") ||
+          !comments.includes("Keep this annotation")
+        ) {
+          throw new Error(`OCR dropped a bookmark, link, or annotation:\n${toc}\n${links}\n${comments}`);
+        }
+      },
+      ["-log-to-file", log, src],
+    );
+    const printedPosition = textPosition(printed, geometry, 1);
+    for (const page of [1, 3]) {
+      const actual = drawText(dst, text, page);
+      if (!actual.includes(phrase)) {
+        throw new Error(`Missing recognized text on page ${page}: ${actual}`);
+      }
+      const position = textPosition(dst, geometry, page);
+      if (Math.abs(position.x - printedPosition.x) > 12 || Math.abs(position.y - printedPosition.y) > 12) {
+        throw new Error(`OCR text on page ${page} is misaligned: ${JSON.stringify({ position, printedPosition })}`);
+      }
+      const prior = draw(src, png, String(page));
+      const after = draw(dst, png, String(page));
+      if (prior.w !== after.w || prior.h !== after.h || !Buffer.from(prior.data).equals(Buffer.from(after.data))) {
+        throw new Error(`OCR changed the rendered page ${page}`);
+      }
+    }
+    if (drawText(dst, text, 2) !== "Born digital page" || drawText(dst, text, 4)) {
+      throw new Error("OCR changed the existing text or a page outside the selected range");
+    }
+    if (!before.equals(readFileSync(src))) {
+      throw new Error("OCR modified the input file");
+    }
+    writeFileSync(cancelSrc, before);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        const cancel = await saveSearchable(client, proc.pid, `1-${pageCount}`);
+        const appLog = () => (existsSync(cancelLog) ? readFileSync(cancelLog, "utf8") : "");
+        await pollUntil(appLog, (text) => text.includes("PdfToolJobProgress"), { error: "OCR never started" });
+        await cancel();
+        await pollUntil(appLog, (text) => text.includes("SaveSearchablePdf: cancelled"), {
+          error: "The OCR job did not stop after cancellation",
+        });
+        if (existsSync(cancelledOut)) {
+          throw new Error("Cancelled OCR wrote its destination file");
+        }
+      },
+      ["-log-to-file", cancelLog, cancelSrc],
+    );
+  } finally {
+    for (const file of [src, dst, printed, png, text, geometry, log, cancelSrc, cancelledOut, cancelLog]) {
+      rmSync(file, { force: true });
+    }
+  }
+}
+
+if (import.meta.main) {
+  await runStandalone(testit);
+}

@@ -229,6 +229,15 @@ EXPORTS
 	fz_rectto
 	fz_clip_path
 	fz_pop_clip
+	fz_device_gray
+	fz_new_pixmap_from_page_contents
+	fz_set_pixmap_resolution
+	fz_new_pdfocr_band_writer
+	fz_pdfocr_band_writer_set_progress
+	fz_write_header
+	fz_write_band
+	fz_close_band_writer
+	fz_drop_band_writer
 	pdf_annot_push_local_xref
 	pdf_annot_pop_local_xref
 	pdf_signature_byte_range

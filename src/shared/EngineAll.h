@@ -257,6 +257,14 @@ bool EngineMupdfSaveCopy(EngineBase* engine, Str path);
 bool EngineMupdfSaveCropped(EngineBase* engine, Str path, const Vec<RectF>& cropBoxes);
 Pixmap* RenderPdfAdjustment(EngineBase*, int pageNo, PdfPageAdjustment, int maxSize);
 bool SaveAdjustedPdf(EngineBase*, const Vec<int>& pages, PdfPageAdjustment, Str destPath);
+enum class PdfOcrResult {
+    Saved,
+    NoText,
+    Cancelled,
+    Failed
+};
+PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, Str language, Str tessdata, Str destPath,
+                               AtomicInt* cancelled, const Func1<int>& onProgress);
 enum class PdfBookmarkEdit {
     Add,
     AddChild,

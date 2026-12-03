@@ -185,6 +185,8 @@ struct PdfToolJob {
     virtual int Run();
     // pages done and to do, for a dialog that shows progress
     AtomicInt nDone = 0;
+    AtomicInt cancelled = 0;
+    bool canCancel = false;
     int nTotal = 0;
     // called instead of FinishPdfToolJob, for an owner that isn't a tool dialog
     Func1<PdfToolJob*> onFinish;
@@ -216,6 +218,9 @@ void PdfAdjustFlipLabels(StrVec& items);
 void PdfAdjustCornerLabels(StrVec& items);
 float DetectPdfPageSkew(EngineBase* engine, int pageNo);
 PdfToolJob* NewPdfAdjustJob(EngineBase*, const Vec<int>& pages, PdfPageAdjustment, Str destPath);
+bool PdfOcrLanguageOk(Str language);
+TempStr PdfOcrDataDirTemp(Str language);
+PdfToolJob* NewPdfOcrJob(EngineBase*, const Vec<int>& pages, Str language, Str destPath);
 PdfToolJob* NewImagesJob(EngineBase* engine, int rotation, Str templatePath, const Vec<int>& pages, int dpi);
 PdfToolJob* NewEpubToPdfJob(Str srcPath, Str destPath, const EbookPdfPageSize& ps, int fontSize);
 PdfToolJob* NewCajToPdfJob(Str srcPath, Str destPath);

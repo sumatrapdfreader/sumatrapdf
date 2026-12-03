@@ -1315,6 +1315,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdAdjustPdfPages,
     },
     {
+        TrN("Save as Searchable PDF..."),
+        CmdSaveSearchablePdf,
+    },
+    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },

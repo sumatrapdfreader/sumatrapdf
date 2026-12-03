@@ -278,6 +278,7 @@ import { testit as issue3940 } from "./issue-3940.ts";
 import { testit as issue6520 } from "./issue-6520.ts";
 import { testit as pdfPageAndBookmarkEditing } from "./pdf-page-and-bookmark-editing.ts";
 import { testit as pdfPageAdjustment } from "./pdf-page-adjustment.ts";
+import { testit as pdfSearchable } from "./pdf-searchable.ts";
 import { testit as issue6522 } from "./issue-6522.ts";
 import { testit as issue6537 } from "./issue-6537.ts";
 import { testit as issue6539 } from "./issue-6539.ts";
@@ -1351,6 +1352,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6520", issue6520],
   ["pdf-page-and-bookmark-editing", pdfPageAndBookmarkEditing],
   ["pdf-page-adjustment", pdfPageAdjustment],
+  ["pdf-searchable", pdfSearchable],
   ["issue-6522", issue6522],
   ["issue-6537", issue6537],
   ["issue-6539", issue6539],

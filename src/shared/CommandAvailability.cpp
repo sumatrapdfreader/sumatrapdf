@@ -966,8 +966,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdSaveTrimmedPagesAs) {
         return ctx.hasTrimmedPages ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
     }
-    if (cmdId == CmdAdjustPdfPages) {
-        return ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show : CommandVisibility::Hide;
+    if (cmdId == CmdAdjustPdfPages || cmdId == CmdSaveSearchablePdf) {
+        bool available = ctx.isPdf && HasPermission(Perm::DiskAccess) && (!OS_WASM || cmdId != CmdSaveSearchablePdf);
+        return available ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdToggleCropPreview) {
         return ctx.isPdf && ctx.hasManualCrop ? CommandVisibility::Show

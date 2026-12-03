@@ -182,6 +182,7 @@ typedef struct
 	int compress;
 	int strip_height;
 	char language[256];
+	int text_only; /* Write only the invisible text layer. */
 	char datadir[1024];
 
 	int skew_correct; /* 0 = no skew correction. 1 = automatic. 2 = use specified angle. */

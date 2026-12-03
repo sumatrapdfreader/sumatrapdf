@@ -148,6 +148,7 @@ enum class PdfToolKind {
     Watermark,
     PageNumbers,
     AdjustPages,
+    SearchablePdf,
 };
 
 // orig's three "Pages:" radios of the Convert PDF to Images dialog
@@ -475,6 +476,8 @@ static Str ToolTitleFor(PdfToolKind kind) {
             return Tr("Add Page Numbers");
         case PdfToolKind::AdjustPages:
             return Tr("Adjust PDF Pages");
+        case PdfToolKind::SearchablePdf:
+            return Tr("Save as Searchable PDF");
     }
     return {};
 }
@@ -524,6 +527,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::PageNumbers>;
         case PdfToolKind::AdjustPages:
             return ToolTitleOf<PdfToolKind::AdjustPages>;
+        case PdfToolKind::SearchablePdf:
+            return ToolTitleOf<PdfToolKind::SearchablePdf>;
         case PdfToolKind::ConvertCajToPdf:
             return ToolTitleOf<PdfToolKind::ConvertCajToPdf>;
         case PdfToolKind::Merge:
@@ -549,6 +554,7 @@ static Str ToolActionText() {
         case PdfToolKind::SaveSelectionAsImage:
             return Tr("Save");
         case PdfToolKind::AdjustPages:
+        case PdfToolKind::SearchablePdf:
             return Tr("Save PDF");
         case PdfToolKind::Merge:
             return Tr("Save");
@@ -643,6 +649,9 @@ static void FreeToolState(gp::Window* toolWin) {
     MainWindow* win = gTool.win;
     // closed before its tool finished: the output isn't opened
     if (gTool.job) {
+        if (gTool.job->canCancel) {
+            AtomicIntSet(&gTool.job->cancelled, 1);
+        }
         gTool.job->owner = nullptr;
         gTool.job = nullptr;
     }
@@ -2437,6 +2446,17 @@ static void PdfAdjustDoIt() {
     }
 }
 
+static void PdfOcrDoIt() {
+    DisplayModel* dm = ToolSrcDm();
+    Vec<int> pages;
+    if (!dm || !ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, pages)) {
+        return;
+    }
+    if (auto* job = NewPdfOcrJob(dm->GetEngine(), pages, InputTextTemp(gTool.textEdit), DestPathTemp())) {
+        RunToolJob(job);
+    }
+}
+
 // orig's UpdateButton(): what makes the action button clickable
 static bool ActionEnabled() {
     if (gTool.job || len(DestPathTemp()) == 0) {
@@ -2461,6 +2481,12 @@ static bool ActionEnabled() {
         PdfPageAdjustment adjustment;
         return ToolSrcDm() && !str::Eq(gTool.srcPath, DestPathTemp()) && ReadPdfAdjustment(pages, adjustment) &&
                (adjustment.angle != 0 || adjustment.flip != PdfPageFlip::None);
+    }
+    if (gTool.kind == PdfToolKind::SearchablePdf) {
+        Vec<int> pages;
+        return ToolSrcDm() && !str::Eq(gTool.srcPath, DestPathTemp()) &&
+               PdfOcrLanguageOk(InputTextTemp(gTool.textEdit)) &&
+               ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, pages);
     }
     if (gTool.kind == PdfToolKind::ConvertEpubToPdf) {
         return EbookPdfFontSizeFromText(InputTextTemp(gTool.dpiEdit)) > 0;
@@ -2556,6 +2582,9 @@ static void PdfToolDoIt() {
         case PdfToolKind::AdjustPages:
             PdfAdjustDoIt();
             break;
+        case PdfToolKind::SearchablePdf:
+            PdfOcrDoIt();
+            break;
     }
 }
 
@@ -2611,7 +2640,7 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
         gp::Notify(cx);
         return;
     }
-    if (gTool.kind == PdfToolKind::AdjustPages) {
+    if (gTool.kind == PdfToolKind::AdjustPages || gTool.kind == PdfToolKind::SearchablePdf) {
         gp::Notify(cx);
     }
     if (ev->kind != gp::InputEventKind::PressEnter) {
@@ -3306,6 +3335,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfpagenumbers";
         case PdfToolKind::AdjustPages:
             return "pdfadjustpages";
+        case PdfToolKind::SearchablePdf:
+            return "pdfsearchable";
         case PdfToolKind::Merge:
             break;
     }
@@ -3622,6 +3653,20 @@ void ShowPdfAdjustDialog(MainWindow* win) {
     gTool.adjustCurrentPage = win->ctrl->CurrentPageNo();
     gTool.pagesEdit = NewInput(win, fmt("%d", gTool.adjustCurrentPage));
     InitAdjustControls(win, {});
+    AppShellInvalidate(win);
+}
+
+void ShowSearchablePdfDialog(MainWindow* win) {
+    ToolScope scope;
+    if (OS_WASM || !CanShowToolDialog(win, true)) {
+        return;
+    }
+    WindowTab* tab = win->CurrentTab();
+    if (!StartToolDialog(win, PdfToolKind::SearchablePdf, MakeUniqueFilePathTemp(tab->filePath), StrL(".pdf"))) {
+        return;
+    }
+    gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
+    gTool.textEdit = NewInput(win, StrL("eng"));
     AppShellInvalidate(win);
 }
 
@@ -4814,6 +4859,13 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 col->Child(line);
                 nLines++;
             }
+            break;
+        case PdfToolKind::SearchablePdf:
+            col->Child(ToolPagesLine(cx, true));
+            col->Child(
+                ToolLine(cx, Tr("OCR language"))->Child(ToolLineInput(cx, GStrL("pdftool-language"), gTool.textEdit)));
+            nLines += 2;
+            hint = Tr("Pages with selectable text are skipped.");
             break;
         case PdfToolKind::AdjustPages: {
             col->Child(ToolPagesLine(cx, true));

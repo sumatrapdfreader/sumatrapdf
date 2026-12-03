@@ -12156,6 +12156,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowPdfAdjustDialog(win);
             break;
 
+        case CmdSaveSearchablePdf:
+            ShowSearchablePdfDialog(win);
+            break;
+
         case CmdPdfWatermark:
             ShowPdfWatermarkDialog(win);
             break;

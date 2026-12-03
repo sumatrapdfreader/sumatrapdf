@@ -426,6 +426,7 @@ const CommandInfo gCommands[] = {
     {CmdMovePdfBookmarkDown, "CmdMovePdfBookmarkDown\0", StrL("Move Bookmark Down")},
     {CmdToggleCropPreview, "CmdToggleCropPreview\0", StrL("Preview Crops")},
     {CmdAdjustPdfPages, "CmdAdjustPdfPages\0", StrL("Adjust PDF Pages...")},
+    {CmdSaveSearchablePdf, "CmdSaveSearchablePdf\0", StrL("Save as Searchable PDF...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
