@@ -45,6 +45,9 @@ bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCom
         return !ctx.supportsAnnots || (!ctx.hasTextSelection && !ctx.hasDrawnRectSelection);
     }
     int cmdId = item.cmdId;
+    if (menu == menuDefShow && cmdId == CmdToggleHoverPreview) {
+        return !ctx.isPageContextMenu || !ctx.isPdf;
+    }
     if (menu == menuDefSelection) {
         if (item.submenu == menuDefTranslateWith || item.submenu == menuDefSearchWith) {
             return !ctx.hasTextSelection;

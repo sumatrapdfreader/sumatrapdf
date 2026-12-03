@@ -264,6 +264,10 @@ MenuDef menuDefShow[] = {
         CmdToggleHighlightFormFields,
     },
     {
+        TrN("Citation Hover"),
+        CmdToggleHoverPreview,
+    },
+    {
         TrN("Transparency Gri&d"),
         CmdToggleTransparencyGrid,
     },

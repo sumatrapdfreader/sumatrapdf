@@ -43,6 +43,7 @@ struct AppCommandCtx {
     bool hasSidebarToc = false;
 
     Point cursorPos;
+    bool isPageContextMenu = false;
     bool hasSelection = false;
     // selection is text (as opposed to rectangular block selection)
     bool hasTextSelection = false;

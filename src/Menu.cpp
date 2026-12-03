@@ -1201,7 +1201,9 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
 
     auto* ctx = NewBuildMenuCtx(tab, cursorPos);
     AutoDelete delCtx(ctx);
+    ctx->isPageContextMenu = true;
     HMENU popup = BuildMenuFromDef(menuDefContext, CreatePopupMenu(), ctx);
+    ctx->isPageContextMenu = false;
 
     // in fullscreen, add "Menu" as first item containing the full menu bar
     bool isFullScreen = win->IsFullScreenOrPresentation();

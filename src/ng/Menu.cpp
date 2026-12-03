@@ -1032,7 +1032,9 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
     win->contextMenuPtValid = engine && engine->CanSelectPageText() && ReadAloudCanReadFromCursor(dm, cursorPos);
 
     BuildMenuCtx* ctx = NewBuildMenuCtx(tab, cursorPos);
+    ctx->isPageContextMenu = true;
     MenuModel* popup = BuildMenuFromDef(menuDefContext, ctx);
+    ctx->isPageContextMenu = false;
     // before the fullscreen menu bar goes in front: MenuSetChecked sets the first match
     SetShowMenuChecks(popup, win);
 

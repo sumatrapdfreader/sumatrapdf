@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { IS_WIN } from "./host.ts";
-import { ROOT, runStandalone, USE_NG } from "./util.ts";
+import { ROOT, runStandalone, USE_NG, writeAppdata } from "./util.ts";
 import { findCanvas, killAndWait, launchControlled, readContextMenuTree } from "./win-automation.ts";
 import type { MenuItem } from "./winapi.ts";
 
@@ -69,7 +69,8 @@ function submenu(rows: Row[], title: string): Row[] {
 }
 
 export async function testit(): Promise<void> {
-  const { proc, client, frame } = await launchControlled([PDF]);
+  const appdata = writeAppdata("context-menu-parity", "CitationHoverDelay = -1");
+  const { proc, client, frame } = await launchControlled(["-appdata", appdata, PDF]);
   try {
     await client.request(ControlCommand.WaitRenderIdle, []);
     const rows = await contextMenuRows(client, frame);
@@ -144,6 +145,21 @@ export async function testit(): Promise<void> {
     if (isChecked(rows, "Auto-Hide Sidebar") !== false) {
       fail("Show > Auto-Hide Sidebar should start unchecked");
     }
+    if (isChecked(rows, "Citation Hover") !== false) {
+      fail("Show > Citation Hover should start unchecked");
+    }
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleHoverPreview"]);
+    try {
+      const citationOn = await contextMenuRows(client, frame);
+      if (isChecked(citationOn, "Citation Hover") !== true) {
+        fail("Show > Citation Hover should be checked when enabled");
+      }
+    } finally {
+      await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleHoverPreview"]);
+    }
+    if (isChecked(await contextMenuRows(client, frame), "Citation Hover") !== false) {
+      fail("Show > Citation Hover should be unchecked after toggling off");
+    }
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleSidebarAutoHide"]);
     try {
       const rows2 = await contextMenuRows(client, frame);
@@ -156,6 +172,18 @@ export async function testit(): Promise<void> {
   } finally {
     client.close();
     await killAndWait(proc);
+  }
+
+  const comic = await launchControlled(["-appdata", appdata, join(ROOT, "tests", "issue-1201.cbz")]);
+  try {
+    await comic.client.waitForRenderIdle();
+    const show = submenu(await contextMenuRows(comic.client, comic.frame), "Show");
+    if (show.some((r) => r.title === "Citation Hover")) {
+      throw new Error("context-menu-parity: Show > Citation Hover should be limited to PDFs");
+    }
+  } finally {
+    comic.client.close();
+    await killAndWait(comic.proc);
   }
 }
 
