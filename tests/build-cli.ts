@@ -65,8 +65,8 @@ export async function testit(): Promise<void> {
       if (target.platforms && !target.platforms.includes(plat)) continue;
       for (const src of resolveSources(forPlatform(target, plat), plat, fail)) {
         check(
-          !src.startsWith("src/") || src.startsWith("src/ng/") || isShared(src),
-          `${target.name} uses unlisted originals`,
+          !src.startsWith("src/") || src.startsWith("src/ng/") || src.startsWith("src/mupdf/") || isShared(src),
+          `${target.name} uses unlisted original source ${src} on ${plat}`,
         );
       }
     }

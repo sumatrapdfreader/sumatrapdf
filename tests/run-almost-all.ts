@@ -685,6 +685,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  parallelTest("build-cli"),
   ["issue-6640", issue6640],
   ["issue-6636", issue6636],
   ["issue-6144", issue6144],
@@ -957,7 +958,6 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("lint-command-ids"),
   parallelTest("lint-control-ids"),
   parallelTest("font-map-current"),
-  parallelTest("build-cli"),
   parallelTest("combining-mark-first"),
   ["issue-5844", issue5844],
   parallelTest("issue-3434"),
