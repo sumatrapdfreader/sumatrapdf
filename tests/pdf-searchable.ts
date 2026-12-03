@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
@@ -68,8 +68,8 @@ function textPosition(pdf: string, output: string, page: number) {
   return line;
 }
 
-function makeFixture(printed: string, png: string, count = pageCount) {
-  const text = `BT /F 36 Tf 36 145 Td (${phrase}) Tj /F 23 Tf 0 -48 Td (The quick brown fox) Tj ET`;
+function makeFixture(printed: string, png: string, count = pageCount, body = "The quick brown fox") {
+  const text = `BT /F 36 Tf 36 145 Td (${phrase}) Tj /F 23 Tf 0 -48 Td (${body}) Tj ET`;
   const media = `/MediaBox [0 0 ${width} ${height}]`;
   const catalog = "<< /Type /Catalog /Pages 2 0 R >>";
   const font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
@@ -273,6 +273,54 @@ async function checkRedoOcr(client: ControlClient, log: string) {
   }
 }
 
+async function checkDiskOcrCache(src: string, printed: string, png: string, log: string) {
+  const appdata = writeAppdata("pdf-searchable-cache", "OcrEngine = tesseract");
+  const cacheDir = join(appdata, "ocr-cache");
+  const run = async (label: string, expectHit: boolean, method: "page" | "find" = "page") => {
+    rmSync(log, { force: true });
+    const search = method === "find" ? ["-search", phrase] : [];
+    await withControlledSumatra(
+      EXE,
+      async (client) => {
+        await client.waitForRenderIdle();
+        if (method === "page") {
+          await checkPageOcr(client, label);
+          return;
+        }
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+        await pollUntil(
+          () => client.request(ControlCommand.TestFindWindowContents),
+          ([, output]) => /\bn=3\b/.test(String(output)),
+          { timeoutMs: 30_000, error: ([, output]) => `Find did not restore cached text: ${output}` },
+        );
+        await request(client, ControlCommand.TestSelectWordEdges, ["SEARCHABLE"]);
+      },
+      ["-appdata", appdata, "-log-to-file", log, "-view", "single page", "-zoom", "fit page", ...search, src],
+      { env: { ...process.env, SUMATRA_TEST_OCR_CACHE: "1" } },
+    );
+    const hit = readFileSync(log, "utf8").includes("PageOcr: disk cache hit for page 1");
+    if (hit !== expectHit) {
+      throw new Error(`Unexpected OCR disk cache result for ${label}: hit=${hit}`);
+    }
+  };
+  try {
+    writeFileSync(src, makeFixture(printed, png, 4), "latin1");
+    await run("first OCR", false);
+    const entries = existsSync(cacheDir) ? readdirSync(cacheDir).filter((name) => name.endsWith(".ocr")) : [];
+    if (entries.length !== 1) {
+      throw new Error(`Expected one OCR cache file, found ${entries.length}`);
+    }
+    await run("reopened PDF in Find", true, "find");
+    writeFileSync(join(cacheDir, entries[0]!), "corrupt OCR cache entry");
+    await run("corrupt cache", false);
+    await run("repaired cache", true);
+    writeFileSync(src, makeFixture(printed, png, 4, "A different line in the scan"), "latin1");
+    await run("changed scan content", false);
+  } finally {
+    rmSync(appdata, { recursive: true, force: true });
+  }
+}
+
 async function checkBatchOcr(client: ControlClient, pid: number) {
   const contents = async () => String((await client.request(ControlCommand.TestFindWindowContents))[1] ?? "");
   const matches = (n: number) =>
@@ -397,6 +445,8 @@ export async function testit(): Promise<void> {
   const replaceDst = tmpPath("pdf-searchable-replace.1.pdf");
   const mixedSrc = tmpPath("pdf-searchable-mixed.pdf");
   const mixedDst = tmpPath("pdf-searchable-mixed.1.pdf");
+  const cacheSrc = tmpPath("pdf-searchable-cache.pdf");
+  const cacheLog = tmpPath("pdf-searchable-cache.log");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   const languageAppdata = writeAppdata("pdf-searchable-language", "OcrEngine = tesseract");
   try {
@@ -641,6 +691,7 @@ export async function testit(): Promise<void> {
       },
       ["-appdata", tessAppdata, "-log-to-file", cancelLog, "-view", "single page", "-zoom", "fit page", cancelSrc],
     );
+    await checkDiskOcrCache(cacheSrc, printed, png, cacheLog);
   } finally {
     rmSync(tessAppdata, { recursive: true, force: true });
     rmSync(languageAppdata, { recursive: true, force: true });
@@ -663,6 +714,8 @@ export async function testit(): Promise<void> {
       replaceDst,
       mixedSrc,
       mixedDst,
+      cacheSrc,
+      cacheLog,
     ]) {
       rmSync(file, { force: true });
     }

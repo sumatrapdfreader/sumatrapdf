@@ -40,6 +40,7 @@
 #include "Commands.h"
 #include "AppTools.h"
 #include "Ocr.h"
+#include "OcrCache.h"
 #include "PdfTools.h"
 #include "PdfToolsCommon.h"
 
@@ -1419,6 +1420,7 @@ void ListOcrLanguages(StrVec& codes, StrVec& labels) {
 #if !OS_WASM
 
 static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
+    ocr.language = language;
 #if OS_WIN
     if (backend == OcrBackend::Auto || backend == OcrBackend::Windows) {
         ocr.native = NewWindowsOcr(language);
@@ -1446,7 +1448,6 @@ static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     if (!len(data)) {
         return MissingOcrDataTemp(language);
     }
-    ocr.language = language;
     ocr.dataDir = data;
     logf("OCR engine: tesseract\n");
     return {};
@@ -1604,6 +1605,13 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
 #if !OS_WASM
 static Kind kNotifPageOcr = "pageOcr";
 
+static bool CanPersistPageOcr(EngineBase* engine) {
+    bool testingAllowsCache = gForTesting && len(GetEnvVariableTemp(StrL("SUMATRA_TEST_OCR_CACHE")));
+    return (!gForTesting || testingAllowsCache) && CanAccessDisk() && HasPermission(Perm::SavePreferences) &&
+           gSettings->rememberOpenedFiles && gSettings->rememberStatePerDocument && len(engine->FilePath()) &&
+           !EngineMupdfIsEncrypted(engine);
+}
+
 struct PageOcrJob {
     MainWindow* win = nullptr;
     EngineBase* engine = nullptr;
@@ -1615,6 +1623,7 @@ struct PageOcrJob {
     int added = 0;
     int failed = 0;
     bool changedExistingText = false;
+    bool canPersist = false;
     OcrBackend backend = OcrBackend::Auto;
     OcrPageMode mode = OcrPageMode::Add;
     Str language;
@@ -1887,16 +1896,24 @@ enum class PageOcrResult {
 };
 
 static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrPageInput& input,
-                                  const OcrEngine& ocr, OcrPageMode mode, AtomicInt* cancelled) {
+                                  const OcrEngine& ocr, OcrPageMode mode, AtomicInt* cancelled, Str cacheIdentity) {
     float dpi = OcrRenderDpi(engine, input.area, ocr);
     auto* px = RenderSelectionPixmap(engine, rotation, pageNo, input.area, dpi);
     if (!px) {
         return PageOcrResult::Failed;
     }
     MaskOcrSourceText(px, engine, pageNo, rotation, input);
+    TempStr cachePath = OcrCachePathTemp(cacheIdentity, *px, pageNo);
     PageText result;
-    bool ok = RecognizePageBitmap(px, ocr, result, cancelled);
+    bool hit = mode != OcrPageMode::Redo && ReadOcrCache(cachePath, result);
+    if (hit) {
+        logf("PageOcr: disk cache hit for page %d\n", pageNo);
+    }
+    bool ok = hit || RecognizePageBitmap(px, ocr, result, cancelled);
     FreePixmap(px);
+    if (!hit && ok && (result.nCodepoints || mode != OcrPageMode::Redo) && !(cancelled && AtomicIntGet(cancelled))) {
+        WriteOcrCache(cachePath, result);
+    }
     bool cached = false;
     if (ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled))) {
         AlignPageOcr(engine, pageNo, rotation, input.area, dpi, result);
@@ -1919,12 +1936,15 @@ struct SearchOcr {
     Vec<bool> visited;
     Str language;
     Str dataDir;
+    Str cacheIdentity;
     Str error;
     bool ready = false;
+    bool canPersist = false;
 
     ~SearchOcr() {
         str::Free(language);
         str::Free(dataDir);
+        str::Free(cacheIdentity);
         str::Free(error);
     }
 };
@@ -1941,6 +1961,7 @@ SearchOcr* NewSearchOcr(EngineBase* engine, int rotation) {
     session->rotation = rotation;
     session->backend = PreferredOcr();
     session->language = str::Dup(DefaultOcrLanguage());
+    session->canPersist = CanPersistPageOcr(engine);
     VecResize(session->visited, engine->PageCount());
     return session;
 #endif
@@ -1968,10 +1989,13 @@ bool SearchOcrPage(SearchOcr* session, int pageNo, bool& changedExistingText) {
         }
         session->dataDir = str::Dup(session->ocr.dataDir);
         session->ocr.dataDir = session->dataDir;
+        if (session->canPersist) {
+            session->cacheIdentity = str::Dup(OcrCacheIdentityTemp(session->ocr));
+        }
         session->ready = true;
     }
     bool added = CachePageOcr(engine, pageNo, session->rotation, session->revision, input, session->ocr,
-                              OcrPageMode::Add, nullptr) == PageOcrResult::Cached;
+                              OcrPageMode::Add, nullptr, session->cacheIdentity) == PageOcrResult::Cached;
     changedExistingText |= added && len(input.source.text) > 0;
     return added;
 #else
@@ -1997,6 +2021,7 @@ void DeleteSearchOcr(SearchOcr* session) {
 static void RunPageOcr(PageOcrJob* job) {
     OcrEngine ocr;
     bool ready = false;
+    TempStr cacheIdentity;
     u64 lastUpdate = 0;
     for (int i = 0; i < len(job->pages) && !AtomicIntGet(&job->cancelled); i++) {
         if (job->engine->TextCacheRevision() != job->textRevision) {
@@ -2027,10 +2052,13 @@ static void RunPageOcr(PageOcrJob* job) {
                 job->status = str::Dup(error);
                 break;
             }
+            if (job->canPersist) {
+                cacheIdentity = OcrCacheIdentityTemp(ocr);
+            }
             ready = true;
         }
         auto result = CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, input, ocr, job->mode,
-                                   &job->cancelled);
+                                   &job->cancelled, cacheIdentity);
         if (result == PageOcrResult::Cached) {
             job->changedExistingText |= alreadyRecognized || len(input.source.text) > 0;
             if (++job->added == 1) {
@@ -2109,6 +2137,7 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
         return;
     }
     job->textRevision = engine->TextCacheRevision();
+    job->canPersist = CanPersistPageOcr(engine);
     job->mode = mode;
     job->language = str::Dup(language);
     job->backend = PreferredOcr();

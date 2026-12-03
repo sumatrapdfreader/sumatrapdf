@@ -189,6 +189,8 @@ export const sharedFiles = [
   "src/shared/OpenFileFilters.h",
   "src/shared/OpenFileFilters_win.cpp",
   "src/shared/Ocr.h",
+  "src/shared/OcrCache.cpp",
+  "src/shared/OcrCache.h",
   "src/shared/Ocr_win.cpp",
   "src/shared/OverlayScrollbarCommon.cpp",
   "src/shared/OverlayScrollbarCommon.h",

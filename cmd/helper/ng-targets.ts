@@ -1599,6 +1599,7 @@ export const targets: Target[] = [
       "src/ng/ScreenshotCommon.cpp",
       "src/ng/PdfTools.cpp",
       "src/ng/PdfToolsCommon.cpp",
+      "src/ng/OcrCache.cpp",
       "src/ng/Cli.cpp",
       "src/ng/AnnotationsExport.cpp",
       "src/ng/SelectionHandlers.cpp",
