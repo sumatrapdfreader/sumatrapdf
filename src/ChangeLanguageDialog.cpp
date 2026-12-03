@@ -57,7 +57,7 @@ struct ChangeLanguageWnd : WindowBase {
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
     void OnSetup(VirtMouseEvent* ev);
-    void OnListDoubleClick();
+    void OnListDoubleClick(Point);
 };
 
 static ChangeLanguageWnd* gChangeLanguageWnd = nullptr;
@@ -110,7 +110,7 @@ void ChangeLanguageWnd::OnSetup(VirtMouseEvent*) {
     ShowOcrLanguageSetup(owner, {});
 }
 
-void ChangeLanguageWnd::OnListDoubleClick() {
+void ChangeLanguageWnd::OnListDoubleClick(Point) {
     OnOk();
 }
 
@@ -203,7 +203,7 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     listBox = NewDlgList(GetDpi(), fontText);
     listBox->idealSizeLines = kLangListLines;
     model = new ListBoxModelStrings();
-    listBox->onDoubleClick = MkMethod0<ChangeLanguageWnd, &ChangeLanguageWnd::OnListDoubleClick>(this);
+    listBox->onDoubleClick = MkMethod1<ChangeLanguageWnd, Point, &ChangeLanguageWnd::OnListDoubleClick>(this);
     vbox->AddChild(NewDlgListBox(listBox));
     FilterList();
 

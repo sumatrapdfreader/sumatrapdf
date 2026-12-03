@@ -41,7 +41,7 @@ struct ChangeScrollbarWnd : WindowBase {
 
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
-    void OnListDoubleClick();
+    void OnListDoubleClick(Point);
 };
 
 static ChangeScrollbarWnd* gChangeScrollbarWnd = nullptr;
@@ -54,7 +54,7 @@ void ChangeScrollbarWnd::OnCancel(VirtMouseEvent*) {
     ScheduleDelete();
 }
 
-void ChangeScrollbarWnd::OnListDoubleClick() {
+void ChangeScrollbarWnd::OnListDoubleClick(Point) {
     OnOk();
 }
 
@@ -105,7 +105,7 @@ bool ChangeScrollbarWnd::Create(MainWindow* mainWin) {
     if (curr >= 0 && curr <= kScrollbarHidden) {
         listBox->SetCurrentSelection(curr);
     }
-    listBox->onDoubleClick = MkMethod0<ChangeScrollbarWnd, &ChangeScrollbarWnd::OnListDoubleClick>(this);
+    listBox->onDoubleClick = MkMethod1<ChangeScrollbarWnd, Point, &ChangeScrollbarWnd::OnListDoubleClick>(this);
     vbox->AddChild(NewDlgListBox(listBox));
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);

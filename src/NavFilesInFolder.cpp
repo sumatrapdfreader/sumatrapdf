@@ -128,7 +128,7 @@ struct NavFilesInFolderWnd : WindowBase {
     void RefreshList();
     void ExecuteCurrentSelection(bool inNewTab = false);
     void DeleteCurrentSelection();
-    void OnListDoubleClick();
+    void OnListDoubleClick(Point);
     void GoUp();
     void GoBack();
     void GoForward();
@@ -736,7 +736,7 @@ void NavFilesInFolderWnd::DeleteCurrentSelection() {
     SetFocusTo(listBox);
 }
 
-void NavFilesInFolderWnd::OnListDoubleClick() {
+void NavFilesInFolderWnd::OnListDoubleClick(Point) {
     ExecuteCurrentSelection(IsCtrlPressed());
 }
 
@@ -1155,7 +1155,7 @@ bool NavFilesInFolderWnd::Create(MainWindow* mainWin, Str filePath) {
         c->dpi = GetDpi();
         c->font = font;
         c->padding = DpiScaledInsets(4, 0);
-        c->onDoubleClick = MkMethod0<NavFilesInFolderWnd, &NavFilesInFolderWnd::OnListDoubleClick>(this);
+        c->onDoubleClick = MkMethod1<NavFilesInFolderWnd, Point, &NavFilesInFolderWnd::OnListDoubleClick>(this);
         c->onChar = MkMethod1<NavFilesInFolderWnd, VirtCharEvent*, &NavFilesInFolderWnd::OnListChar>(this);
         c->onDrawItem =
             MkMethod1<NavFilesInFolderWnd, VirtListBox::DrawItemEvent*, &NavFilesInFolderWnd::DrawListBoxItem>(this);

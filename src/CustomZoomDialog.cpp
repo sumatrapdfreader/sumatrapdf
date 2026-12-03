@@ -55,7 +55,7 @@ struct CustomZoomWnd : WindowBase {
     void SelectLevelFromEdit();
     bool MoveSelection(int vkey);
     void OnListSelectionChanged();
-    void OnListDoubleClick();
+    void OnListDoubleClick(Point);
     void OnKeyDown(KeyEvent* ev);
     void OnCancel(VirtMouseEvent* ev = nullptr);
     void OnOk(VirtMouseEvent* ev = nullptr);
@@ -148,7 +148,7 @@ void CustomZoomWnd::OnListSelectionChanged() {
     SetEditFromSelection();
 }
 
-void CustomZoomWnd::OnListDoubleClick() {
+void CustomZoomWnd::OnListDoubleClick(Point) {
     SetEditFromSelection();
     OnOk();
 }
@@ -258,7 +258,7 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
         listBox = c;
         model = new ListBoxModelStrings();
         c->onSelectionChanged = MkMethod0<CustomZoomWnd, &CustomZoomWnd::OnListSelectionChanged>(this);
-        c->onDoubleClick = MkMethod0<CustomZoomWnd, &CustomZoomWnd::OnListDoubleClick>(this);
+        c->onDoubleClick = MkMethod1<CustomZoomWnd, Point, &CustomZoomWnd::OnListDoubleClick>(this);
         vbox->AddChild(NewDlgListBox(c));
         FillZoom();
     }

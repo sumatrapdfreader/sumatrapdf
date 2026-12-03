@@ -362,7 +362,7 @@ static void PostedStartInlineEdit(MainWindow* win) {
 // editor: on the author / date line that field, elsewhere the comment
 // (posted: creating a focused child mid mouse-handling misroutes the click's
 // remaining messages)
-static void OnListDoubleClick(AnnotFilterToolbar* f) {
+static void OnListDoubleClick(AnnotFilterToolbar* f, Point pt) {
     ApplySelectionNow(f);
     if (!f || !f->win || !gSettings->annotationsWindowExpanded) {
         return;
@@ -371,7 +371,6 @@ static void OnListDoubleClick(AnnotFilterToolbar* f) {
     VirtListBox* lb = ActiveList(f);
     AnnotRowField field = AnnotRowField::Contents;
     if (w && lb) {
-        Point pt = HwndGetCursorPos(w->hwnd);
         int idx = lb->GetCurrentSelection();
         Rect rc = lb->ItemRect(idx);
         Annotation* annot = VisibleAnnotAt(f, idx);
@@ -435,7 +434,7 @@ static void WireListBox(AnnotFilterToolbar* f, VirtListBox* lb, int dpi) {
     lb->idealSizeLines = 1;
     lb->SetModel(new ListBoxModelStrings());
     lb->onSelectionChanged = MkFunc0(OnListSelectionChanged, f);
-    lb->onDoubleClick = MkFunc0(OnListDoubleClick, f);
+    lb->onDoubleClick = MkFunc1(OnListDoubleClick, f);
     lb->onDrawItem = MkFunc1(OnListDrawItem, f);
     lb->onMeasureItems = MkFunc1(OnListMeasureItems, f);
     lb->onScrolled = MkFunc0(OnListScrolled, f);

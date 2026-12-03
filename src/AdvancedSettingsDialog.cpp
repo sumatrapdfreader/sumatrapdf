@@ -168,7 +168,7 @@ struct AdvancedSettingsWnd : WindowBase {
     void NoteItemEdited(SettingItem* item);
     void DrawListBoxItem(VirtListBox::DrawItemEvent* ev);
     void ActivateItem(int lbIdx);
-    void OnItemDoubleClicked();
+    void OnItemDoubleClicked(Point);
     void OnSelectionChanged();
 
     Rect ValueRectForItem(int idx); // in listBox client coords
@@ -740,7 +740,7 @@ void AdvancedSettingsWnd::ActivateItem(int lbIdx) {
     BeginEditValue(idx);
 }
 
-void AdvancedSettingsWnd::OnItemDoubleClicked() {
+void AdvancedSettingsWnd::OnItemDoubleClicked(Point) {
     ActivateItem(listBox->GetCurrentSelection());
 }
 
@@ -1199,7 +1199,7 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         model->sections = &sections;
         CollectFilteredSettings(items, filterWords, model->rows);
         c->onSelectionChanged = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnSelectionChanged>(this);
-        c->onDoubleClick = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnItemDoubleClicked>(this);
+        c->onDoubleClick = MkMethod1<AdvancedSettingsWnd, Point, &AdvancedSettingsWnd::OnItemDoubleClicked>(this);
         c->SetModel(model);
         vbox->AddChild(c, 1);
     }

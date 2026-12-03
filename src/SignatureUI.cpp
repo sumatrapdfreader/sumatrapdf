@@ -73,7 +73,7 @@ struct SignaturesCtrl : VirtListBox {
 
     void DrawRow(DrawItemEvent* ev);
     void OnSelected();
-    void OnOpen();
+    void OnOpen(Point);
 };
 
 void SignaturesCtrl::DrawRow(DrawItemEvent* ev) {
@@ -109,7 +109,7 @@ void SignaturesCtrl::OnSelected() {
     }
 }
 
-void SignaturesCtrl::OnOpen() {
+void SignaturesCtrl::OnOpen(Point) {
     int i = GetCurrentSelection();
     if (i >= 0) {
         ShowSignatureDialog(win, i);
@@ -124,7 +124,7 @@ void CreateSignaturesCtrl(MainWindow* win) {
     c->SetModel(c->rows);
     c->onDrawItem = MkMethod1<SignaturesCtrl, VirtListBox::DrawItemEvent*, &SignaturesCtrl::DrawRow>(c);
     c->onSelectionChanged = MkMethod0<SignaturesCtrl, &SignaturesCtrl::OnSelected>(c);
-    c->onDoubleClick = MkMethod0<SignaturesCtrl, &SignaturesCtrl::OnOpen>(c);
+    c->onDoubleClick = MkMethod1<SignaturesCtrl, Point, &SignaturesCtrl::OnOpen>(c);
     c->SetIsVisible(false);
     win->signaturesCtrl = c;
     SignaturesCtrlColorsAndDpi(win, DpiGetForHwnd(win->hwndFrame));

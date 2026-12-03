@@ -143,7 +143,7 @@ struct CommandPaletteWnd : WindowBase, PaletteSources {
     void SelectSetting(Str path);
     void SetThumbnailMode(ThumbnailMode mode);
     void OnSelectionChange();
-    void OnListDoubleClick();
+    void OnListDoubleClick(Point);
     void DrawListBoxItem(VirtListBox::DrawItemEvent* ev);
 };
 
@@ -840,7 +840,7 @@ void CommandPaletteWnd::ExecuteCurrentSelection() {
     ScheduleDeleteAndExecCommand();
 }
 
-void CommandPaletteWnd::OnListDoubleClick() {
+void CommandPaletteWnd::OnListDoubleClick(Point) {
     ExecuteCurrentSelection();
 }
 
@@ -1090,7 +1090,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         c->SetColor(kColListText, colTxt);
         c->SetColor(kColListBg, colBg);
         c->padding = DpiScaledInsets(0, kPaletteInsetDx);
-        c->onDoubleClick = MkMethod0<CommandPaletteWnd, &CommandPaletteWnd::OnListDoubleClick>(this);
+        c->onDoubleClick = MkMethod1<CommandPaletteWnd, Point, &CommandPaletteWnd::OnListDoubleClick>(this);
         c->onDrawItem =
             MkMethod1<CommandPaletteWnd, VirtListBox::DrawItemEvent*, &CommandPaletteWnd::DrawListBoxItem>(this);
         c->onSelectionChanged = MkMethod0<CommandPaletteWnd, &CommandPaletteWnd::OnSelectionChange>(this);

@@ -1643,7 +1643,7 @@ VirtListBox::VirtListBox() {
     onMouseMove = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseMove>(this);
     onMouseWheel = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseWheel>(this);
     onPan = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnPan>(this);
-    // onDoubleClick is the public item-activated Func0; wire the mouse path on VirtCtrl
+    // Wire the mouse hook separately from the list's item-activation callback.
     VirtCtrl::onDoubleClick = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnDoubleClick>(this);
     onKeyDown = MkMethod1<VirtListBox, VirtKeyEvent*, &VirtListBox::OnKeyDown>(this);
     onCaptureLost = MkMethod0<VirtListBox, &VirtListBox::OnCaptureLost>(this);
@@ -2287,7 +2287,7 @@ void VirtListBox::OnDoubleClick(VirtMouseEvent* ev) {
         return;
     }
     SelectAndNotify(idx);
-    onDoubleClick.Call();
+    onDoubleClick.Call(ev->ptWindow);
     ev->didHandle = true;
     return;
 }

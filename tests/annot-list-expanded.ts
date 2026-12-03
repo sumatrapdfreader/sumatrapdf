@@ -10,6 +10,7 @@ import {
   enumChildWindows,
   findTopWindow,
   getClassName,
+  getControlText,
   getWindowRect,
   isWindowVisible,
   packCoords,
@@ -172,6 +173,9 @@ export async function testit(): Promise<void> {
     let edit = inlineEditHwnd(floatWnd);
     if (!edit) {
       throw new Error("annot-list-expanded: no editor hwnd");
+    }
+    if (getControlText(edit) !== LONG_COMMENT) {
+      throw new Error(`annot-list-expanded: double-click opened the wrong field: ${getControlText(edit)}`);
     }
 
     // type a replacement and commit by clicking away (onto the list below)

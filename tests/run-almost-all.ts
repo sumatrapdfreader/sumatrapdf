@@ -685,6 +685,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["annot-list-expanded", annotListExpanded],
   ["issue-6133", issue6133],
   parallelTest("build-cli"),
   ["issue-6640", issue6640],
@@ -1113,7 +1114,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6120", issue6120],
   ["issue-6123", issue6123],
   ["annot-filter-syntax", annotFilterSyntax],
-  ["annot-list-expanded", annotListExpanded],
   ["annot-note-splitter", annotNoteSplitter],
   ["annot-filter-close-tab", annotFilterCloseTab],
   ["annot-filter-close-window", annotFilterCloseWindow],

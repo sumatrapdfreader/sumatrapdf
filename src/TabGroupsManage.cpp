@@ -187,7 +187,7 @@ static void DrawTabGroupItem(TabGroupsWnd* w, VirtListBox::DrawItemEvent* ev) {
     DrawDlgListItem(ev->listBox, ev->gfx, ev->itemRect, ev->selected, w->model->Item(ev->itemIndex), info);
 }
 
-static void OnListDoubleClick(TabGroupsWnd* w) {
+static void OnListDoubleClick(TabGroupsWnd* w, Point) {
     if (w->mode == TabGroupDialogMode::Open) {
         w->OpenTabGroup();
     } else {
@@ -304,7 +304,7 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
     listBox = NewDlgList(GetDpi(), fontText);
     listBox->onDrawItem = MkFunc1(DrawTabGroupItem, this);
     listBox->onSelectionChanged = MkMethod0<TabGroupsWnd, &TabGroupsWnd::UpdateDeleteButton>(this);
-    listBox->onDoubleClick = MkFunc0(OnListDoubleClick, this);
+    listBox->onDoubleClick = MkFunc1(OnListDoubleClick, this);
     model = new TabGroupsListBoxModel();
     PopulateListBox(this);
     vbox->AddChild(NewDlgListBox(listBox), 1);

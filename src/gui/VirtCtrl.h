@@ -391,7 +391,7 @@ struct VirtListBox : VirtCtrl {
     };
 
     using SelectionChangedHandler = Func0;
-    using DoubleClickHandler = Func0;
+    using DoubleClickHandler = Func1<Point>;
     using DrawItemHandler = Func1<DrawItemEvent*>;
     using MeasureItemsHandler = Func1<MeasureItemsEvent*>;
 
