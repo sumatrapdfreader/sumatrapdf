@@ -136,6 +136,9 @@ void RefHoverOnCanvasMouseLeave(RefHoverState* s, int hoverDelayMs) {
     if (!s) {
         return;
     }
+    if (hoverDelayMs < 0 && s->pending.noteRef && s->pending.destPage > 0 && !s->visible) {
+        return;
+    }
     RefHoverScheduleHide(s, hoverDelayMs);
 }
 

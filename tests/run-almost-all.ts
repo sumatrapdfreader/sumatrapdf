@@ -685,6 +685,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6431", issue6431],
   ["issue-6581", issue6581],
   ["annot-list-expanded", annotListExpanded],
   ["issue-6133", issue6133],
@@ -794,7 +795,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-5819", issue5819],
   ["issue-6252", issue6252],
   ["ng-embedded", ngEmbedded],
-  ["issue-6431", issue6431],
   ["issue-5924", issue5924],
   ["issue-6388", issue6388],
   ["pdf-script", pdfScript],

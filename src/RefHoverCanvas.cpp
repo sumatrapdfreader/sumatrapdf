@@ -149,6 +149,10 @@ void RefHoverOnCanvasMouseLeave(RefHoverState* s, HWND hwndCanvas, int hoverDela
     if (!s) {
         return;
     }
+    // A leave during mouse-capture release can arrive before a clicked note is shown.
+    if (hoverDelayMs < 0 && s->pending.noteRef && s->pending.destPage > 0 && !HwndIsVisible(s->hwndPopup)) {
+        return;
+    }
     RefHoverScheduleHide(s, hwndCanvas, hoverDelayMs);
 }
 
