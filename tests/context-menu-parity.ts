@@ -54,14 +54,14 @@ async function contextMenuRows(client: ControlClient, frame: number): Promise<Ro
   return rowsFromNg(String((await client.request(ControlCommand.TestContextMenuAt, [x, y]))[1] ?? ""));
 }
 
-function submenu(rows: Row[], title: string, depth = 0): Row[] {
-  const i = rows.findIndex((r) => r.depth === depth && r.title === title);
+function submenu(rows: Row[], title: string): Row[] {
+  const i = rows.findIndex((r) => r.depth === 0 && r.title === title);
   if (i < 0) {
     return [];
   }
   const out: Row[] = [];
-  for (let j = i + 1; j < rows.length && rows[j]!.depth > depth; j++) {
-    if (rows[j]!.depth === depth + 1) {
+  for (let j = i + 1; j < rows.length && rows[j]!.depth > 0; j++) {
+    if (rows[j]!.depth === 1) {
       out.push(rows[j]!);
     }
   }
@@ -109,11 +109,15 @@ export async function testit(): Promise<void> {
       "Choose OCR Engine...",
       "OCR Language Setup...",
     ];
-    const doc = submenu(rows, "Document").map((r) => r.title);
-    if (!doc.includes(ocrTitle) || doc.some((title) => ocrItems.includes(title))) {
-      fail("Document should group OCR commands in its Recognize Text (OCR) submenu");
+    const top = rows.filter((r) => r.depth === 0).map((r) => r.title);
+    const docIdx = top.indexOf("Document");
+    if (docIdx < 0 || top[docIdx + 1] !== ocrTitle) {
+      fail("Recognize Text (OCR) should be immediately after Document");
     }
-    const ocr = submenu(rows, ocrTitle, 1);
+    if (submenu(rows, "Document").some((r) => r.title === ocrTitle || ocrItems.includes(r.title))) {
+      fail("Document still contains OCR commands");
+    }
+    const ocr = submenu(rows, ocrTitle);
     if (ocr.map((r) => r.title).join("\n") !== ocrItems.join("\n")) {
       fail("Recognize Text (OCR) should list commands in the toolbar's order");
     }
@@ -123,7 +127,7 @@ export async function testit(): Promise<void> {
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutoOcr"]);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
     try {
-      const activeOcr = submenu(await contextMenuRows(client, frame), ocrTitle, 1);
+      const activeOcr = submenu(await contextMenuRows(client, frame), ocrTitle);
       if (!activeOcr[0]?.checked || !activeOcr[1]?.checked) {
         fail("The OCR submenu should show the current tab's OCR toggles");
       }

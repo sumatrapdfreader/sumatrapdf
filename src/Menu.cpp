@@ -170,6 +170,10 @@ static MenuDef menuDefContext[] = {
         menuDefDocumentOperations,
     },
     {
+        TrN("Recognize Text (OCR)"),
+        menuDefOcr,
+    },
+    {
         TrN("Read Aloud"),
         menuDefContextReadAloud,
     },

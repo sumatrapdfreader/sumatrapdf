@@ -1357,10 +1357,6 @@ MenuDef menuDefDocumentOperations[] = {
         CmdAdjustPdfPages,
     },
     {
-        TrN("Recognize Text (OCR)"),
-        menuDefOcr,
-    },
-    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },
