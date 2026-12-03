@@ -3708,6 +3708,9 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
         file::DeleteZoneIdentifier(fullPath);
     }
 
+    if (!lazyLoad) {
+        StartAutoOpenAnnotList(currTab);
+    }
     return win;
 }
 
@@ -4911,6 +4914,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     }
     if (IsMainWindowValidAndNotClosing(win)) {
         ReadingAutoScrollSyncToTab(tab);
+        MaybeAutoOpenAnnotList(tab);
     }
 }
 

@@ -1976,6 +1976,7 @@ void CloseAnnotationUiForTab(WindowTab* tab) {
     if (!tab) {
         return;
     }
+    tab->pendingAutoOpenAnnotList = false;
     tab->selectedAnnotation = nullptr;
     MainWindow* win = tab->win;
     if (win) {

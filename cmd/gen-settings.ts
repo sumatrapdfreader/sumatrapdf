@@ -1961,6 +1961,12 @@ const globalPrefs: Field[] = [
     'if true, show a tip when hovering an annotation (e.g. "Highlight annotation. Ctrl+click to edit.")',
   ).ver("3.7"),
   field(
+    "ShowAnnotationWindowOnOpen",
+    Bool,
+    false,
+    "if true, open the Find Annotation window when opening a PDF that has annotations to list",
+  ).ver("3.7"),
+  field(
     "ShowFileNavigateHint",
     Bool,
     true,
@@ -2729,6 +2735,7 @@ const globalPrefsLayout = [
   "ScrollEdgeTurnsPage",
   "ShowDocumentFocusIndicator",
   "ShowAnnotationNotification",
+  "ShowAnnotationWindowOnOpen",
   "ShowFileNavigateHint",
   "ShowAnnotationAuthorInTooltip",
   "ShowTocPageNumbers",

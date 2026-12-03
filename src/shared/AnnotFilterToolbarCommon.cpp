@@ -102,9 +102,58 @@ void ToggleFloatingAnnotList(MainWindow* win) {
     if (!win) {
         return;
     }
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->pendingAutoOpenAnnotList = false;
+    }
     if (IsFloatingAnnotListVisible(win)) {
         HideAnnotFilterWindow(win);
         return;
     }
     ShowAnnotFilterWindow(win);
+}
+
+void StartAutoOpenAnnotList(WindowTab* tab) {
+    tab->pendingAutoOpenAnnotList = false;
+    if (!gSettings->showAnnotationWindowOnOpen) {
+        return;
+    }
+
+    MainWindow* win = tab->win;
+    if (IsFloatingAnnotListVisible(win)) {
+        HideAnnotFilterWindow(win);
+    }
+    if (!EngineSupportsAnnotations(tab->GetEngine())) {
+        return;
+    }
+
+    tab->pendingAutoOpenAnnotList = true;
+    StartLoadingAnnotationsForUi(tab);
+    // The priority pages may already contain an annotation, with no callback pending.
+    PostForTab(tab, MaybeAutoOpenAnnotList, "AutoOpenAnnotList");
+}
+
+void MaybeAutoOpenAnnotList(WindowTab* tab) {
+    MainWindow* win = tab->win;
+    if (!tab->pendingAutoOpenAnnotList || !IsMainWindowValidAndNotClosing(win) || !IsCurrentTab(win, tab)) {
+        return;
+    }
+
+    EngineBase* engine = tab->GetEngine();
+    if (!gSettings->showAnnotationWindowOnOpen || !EngineSupportsAnnotations(engine)) {
+        tab->pendingAutoOpenAnnotList = false;
+        return;
+    }
+
+    Vec<Annotation*> annots;
+    EngineMupdfGetLoadedAnnotations(engine, annots);
+    if (len(annots) == 0) {
+        tab->pendingAutoOpenAnnotList = !EngineMupdfAnnotsLoadDone(engine);
+        return;
+    }
+
+    tab->pendingAutoOpenAnnotList = false;
+    if (!IsFloatingAnnotListVisible(win)) {
+        EnablePdfAnnotationsToolbar(win);
+        ShowAnnotFilterWindow(win);
+    }
 }

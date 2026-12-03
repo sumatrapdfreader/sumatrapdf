@@ -615,6 +615,7 @@ void OnAnnotsProgress(WindowTab* tab) {
     }
     RefreshAnnotFilterAnnotations(tab->win);
     CommandPaletteOnAnnotationsChanged();
+    MaybeAutoOpenAnnotList(tab);
 }
 
 // Dump selected-annotation and loaded-annot count for tests (issue-5933, issue-6023).

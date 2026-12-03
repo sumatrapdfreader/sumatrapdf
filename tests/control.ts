@@ -126,6 +126,8 @@ export enum ControlCommand {
   TestQuitProcess = 130,
   // Rename File (F2) to a path, without its dialog
   TestRenameFile = 131,
+  // ng only: open a file through the drop handler.
+  TestOpenFiles = 132,
   // holds background chapter layout (1) or lets it run (0)
   TestChapterLayoutHold = 133,
   // the path the next Save As takes, without its dialog

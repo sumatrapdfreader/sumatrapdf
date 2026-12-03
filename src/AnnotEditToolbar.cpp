@@ -2334,6 +2334,7 @@ void CloseAnnotationUiForTab(WindowTab* tab) {
     if (!tab) {
         return;
     }
+    tab->pendingAutoOpenAnnotList = false;
     MainWindow* win = tab->win;
     AnnotEditToolbar* tb = win ? win->annotEditToolbar : nullptr;
     // a deleted tab is no longer current but the row can still be bound to it

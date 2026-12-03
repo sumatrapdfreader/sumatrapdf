@@ -7,12 +7,15 @@ struct El;
 } // namespace gpui
 
 struct MainWindow;
+struct WindowTab;
 
 void DeleteAnnotFilterToolbar(MainWindow*);
 void UpdateAnnotFilterToolbar(MainWindow*);
 void RefreshAnnotFilterAnnotations(MainWindow*);
 void ClearAnnotFilterAnnotations(MainWindow*);
 void ToggleFloatingAnnotList(MainWindow*);
+void StartAutoOpenAnnotList(WindowTab*);
+void MaybeAutoOpenAnnotList(WindowTab*);
 bool IsFloatingAnnotListVisible(MainWindow*);
 void ApplyAnnotFilterText(MainWindow* win, Str text);
 void PaintAnnotFilterWindow(MainWindow* win);

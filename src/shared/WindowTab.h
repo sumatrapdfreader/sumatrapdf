@@ -227,6 +227,7 @@ struct WindowTab {
     bool askedToSaveAnnotations = false;
     bool didScrollToSelectedAnnotation = false; // only automatically scroll once
     bool pendingShowSelectedAnnotation = false;
+    bool pendingAutoOpenAnnotList = false;
     bool hideAnnotations = false;
     // true if per-document background is explicitly set to checkered pattern
     bool bgColorCheckered = false;

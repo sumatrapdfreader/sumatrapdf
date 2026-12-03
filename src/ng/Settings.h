@@ -1447,6 +1447,9 @@ struct Settings {
     // if true, show a tip when hovering an annotation (e.g. "Highlight
     // annotation. Ctrl+click to edit.")
     bool showAnnotationNotification;
+    // if true, open the Find Annotation window when opening a PDF that has
+    // annotations to list
+    bool showAnnotationWindowOnOpen;
     // if true, going on at the end of a document (next page, Page Down,
     // Space) offers the next file in the folder, and going on again opens
     // it. Closing the hint sets it to false

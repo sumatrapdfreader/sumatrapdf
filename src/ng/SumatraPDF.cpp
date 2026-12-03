@@ -2034,6 +2034,8 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
     // controller is swapped
     WindowTab* reuseTab = win->CurrentTab();
     bool replaceDoc = reuse == LoadReuse::CurrentTab && reuseTab && !reuseTab->IsNonDocumentTab();
+    bool reloading = gSettings->showAnnotationWindowOnOpen && replaceDoc && reuseTab->IsDocLoaded() &&
+                     path::IsSame(reuseTab->filePath, fullPath);
     if (replaceDoc || HomeTabToReuse(win)) {
         HideFindBar(win);
         HideSelectionToolbar(win);
@@ -2315,6 +2317,9 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
     }
     StartPendingSearch(win);
     AppShellInvalidate(win);
+    if (!reloading) {
+        StartAutoOpenAnnotList(tab);
+    }
     return win;
 }
 

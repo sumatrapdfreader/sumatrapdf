@@ -58,6 +58,7 @@ InvertMouseWheel = false
 ScrollEdgeTurnsPage = true
 ShowDocumentFocusIndicator = false
 ShowAnnotationNotification = true
+ShowAnnotationWindowOnOpen = false
 ShowFileNavigateHint = true
 ShowAnnotationAuthorInTooltip = false
 ShowTocPageNumbers = true
