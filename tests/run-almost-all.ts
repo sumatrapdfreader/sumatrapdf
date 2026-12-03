@@ -685,6 +685,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["toc-expand-chapter", tocExpandChapter],
   ["issue-6431", issue6431],
   ["issue-6581", issue6581],
   ["annot-list-expanded", annotListExpanded],
@@ -1072,7 +1073,6 @@ export const tests: NamedTest[] = orderForReuse([
   // --- isolated session: -appdata, saveSettings, or own window placement -
   ["favorites-menu", favoritesMenu],
   ["edit-favorites", editFavorites],
-  ["toc-expand-chapter", tocExpandChapter],
   ["file-menu-send-by-email", fileMenuSendByEmail],
   ["favorites-tab-after-document-close", favoritesTabAfterDocumentClose],
   ["issue-3744", issue3744],

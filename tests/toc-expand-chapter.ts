@@ -1,21 +1,23 @@
 // Bookmarks context menu: Expand Chapter / Collapse Chapter act on the
 // right-clicked entry and everything under it, leaving other chapters alone.
 import { writeFileSync } from "node:fs";
-import { assemblePdf, cmdId, runStandalone, tmpPath, USE_NG } from "./util.ts";
-import { killAndWait, launchControlled, pressKey } from "./win-automation.ts";
+import { assemblePdf, cmdId, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { killAndWait, launchControlled, pressKey, sendCommandSync } from "./win-automation.ts";
 import {
   clientToScreen,
   countVisibleTreeRows,
   enumWindows,
-  findChildWindow,
+  findVisibleChildWindow,
   getClassName,
   getWindowPid,
   packCoords,
   getMenuItemCount,
   getMenuItemId,
   getPopupMenuHandle,
+  getWindowRect,
   isWindowVisible,
   postMessage,
+  readMenuTree,
   sendMessage,
   sleep,
   treeExpand,
@@ -107,8 +109,13 @@ async function runTocMenuCmd(pid: number, tree: number, cmd: string, how: MenuOp
     }
   }
   if (pos < 0) {
+    const details = JSON.stringify({
+      visible: isWindowVisible(tree),
+      rect: getWindowRect(tree),
+      items: readMenuTree(menu),
+    });
     await pressKey(popup, VK_ESCAPE);
-    throw new Error(`${cmd} not in the bookmarks context menu`);
+    throw new Error(`${cmd} not in the bookmarks context menu: ${details}`);
   }
   postMessage(popup, MN_SELECTITEM, pos, 0);
   await pressKey(popup, VK_RETURN);
@@ -136,10 +143,11 @@ export async function testit(): Promise<void> {
 
   const { proc, client, frame } = await launchControlled([pdf]);
   try {
-    const tree = findChildWindow(frame, "SysTreeView32");
-    if (!tree) {
-      throw new Error("no bookmarks tree");
+    const visibleTree = () => findVisibleChildWindow(frame, "SysTreeView32");
+    if (!visibleTree()) {
+      sendCommandSync(frame, cmdId("CmdToggleBookmarks"));
     }
+    const tree = await pollUntil(visibleTree, Boolean, { error: "no visible bookmarks tree" });
     const a = treeGetRoot(tree);
     const b = treeGetNextItem(tree, TVGN_NEXT, a);
     treeExpandRecursively(tree, TVE_COLLAPSE);
