@@ -7441,6 +7441,16 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdRecognizeTextOnPage:
             RecognizeTextOnPage(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
+        case CmdRecognizeTextRange:
+            RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
+                               GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
+        case CmdSearchScannedPages:
+            SearchScannedPages(win);
+            break;
+        case CmdCancelPageOcr:
+            CancelPageOcr(win);
+            break;
 
         case CmdTranslateSelection:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);

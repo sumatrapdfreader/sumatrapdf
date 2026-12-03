@@ -39,6 +39,7 @@
 #include "TableOfContents.h"
 #include "StressTesting.h"
 #include "ExternalViewers.h"
+#include "PdfTools.h"
 #include "CommandAvailability.h"
 #include "HomePage.h"
 #include "MainWindow.h"
@@ -498,6 +499,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
     }
 
     ctx.isSpeaking = ReadAloudIsPlaying();
+    ctx.pageOcrRunning = IsPageOcrRunning(win);
     ctx.aiChatAvailable = IsAIChatAvailable();
     ctx.aiChatSupported = IsAIChatSupportedForTab(ctx.tab);
     ctx.grokInstalled = IsBackendInstalled(AIChatBackend::Grok);

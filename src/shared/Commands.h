@@ -423,8 +423,11 @@ enum {
     CmdSaveSearchablePdf = 617,
     CmdCopyTextFromScannedRegion = 618,
     CmdRecognizeTextOnPage = 619,
+    CmdRecognizeTextRange = 620,
+    CmdSearchScannedPages = 621,
+    CmdCancelPageOcr = 622,
 
-    CmdLast = 619,
+    CmdLast = 622,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
@@ -571,6 +574,7 @@ void GetCommandsWithOrigId(Vec<CustomCommand*>& commands, int origId);
 #define kCmdArgState StrL("state")
 #define kCmdArgName StrL("name")
 #define kCmdArgOcrLanguage StrL("language")
+#define kCmdArgOcrPages StrL("pages")
 #define kCmdArgExt StrL("ext")
 // path of the file to open, e.g. [CmdFileHistory C:\dir\file.pdf]
 #define kCmdArgFilePath StrL("filepath")

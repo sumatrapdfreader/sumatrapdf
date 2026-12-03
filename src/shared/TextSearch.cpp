@@ -296,6 +296,9 @@ void TextSearch::SetPageText(int pageNo, Str text, int textLen) {
 
 // pageNo's text for searching, through SetPageText(); false if canceled
 bool TextSearch::LoadPageText(int pageNo) {
+    if (preparePage.IsValid() && PageAllowed(pageNo) && !WasCanceled(progressCb)) {
+        preparePage.Call(pageNo);
+    }
     bool abortSearch = false;
     int textLen = 0;
     Str text = GetSearchPageText(engine, pageNo, textLen, progressCb, abortSearch);

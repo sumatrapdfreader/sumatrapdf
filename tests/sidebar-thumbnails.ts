@@ -16,6 +16,7 @@ import {
   clientToScreen,
   getFocusedHwnd,
   MK_LBUTTON,
+  MK_SHIFT,
   ngInputTarget,
   packCoords,
   postMessage,
@@ -384,6 +385,16 @@ export async function testit(): Promise<void> {
         }
       }
     }
+
+    s = await sidebar(client);
+    click(s, 1, MK_SHIFT);
+    await waitFor("Shift-click didn't select the thumbnail range", async () =>
+      (await sidebar(client)).raw.includes("selectedPages=1,2,3,"),
+    );
+    click(await sidebar(client), 3);
+    await waitFor("Click didn't clear the range selection", async () =>
+      (await sidebar(client)).raw.trimEnd().endsWith("selectedPages="),
+    );
 
     // dragging a page doesn't move it, even in Edit PDF mode
     sendCommandSync(frame, cmdId("CmdToggleEditPDF"));

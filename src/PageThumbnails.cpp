@@ -27,6 +27,8 @@
 #include "WindowTab.h"
 #include "SumatraPDF.h"
 #include "PagePosition.h"
+#include "PdfTools.h"
+#include "Translations.h"
 #include "PageThumbnails.h"
 
 constexpr int kThumbnailDx = 120;
@@ -236,6 +238,7 @@ PageThumbnailsCtrl::PageThumbnailsCtrl(MainWindow* win, PlatformFont* font, int 
 
     onDrawItem = MkMethod1<PageThumbnailsCtrl, DrawItemEvent*, &PageThumbnailsCtrl::DrawRow>(this);
     VirtCtrl::onMouseDown = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseDown>(this);
+    VirtCtrl::onMouseUp = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseUp>(this);
     VirtCtrl::onMouseMove = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseMove>(this);
     VirtCtrl::onMouseWheel =
         MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseWheel>(this);
@@ -266,6 +269,8 @@ void PageThumbnailsCtrl::SetTab(WindowTab* newTab) {
     dm = tab ? tab->AsFixed() : nullptr;
     pageCount = dm ? dm->PageCount() : 0;
     selectedPage = dm ? ClampI(dm->CurrentPageNo(), 1, std::max(pageCount, 1)) : 1;
+    VecClear(ocrPages);
+    ocrAnchor = 0;
 
     rowsModel->rows = (pageCount + cols - 1) / cols;
     SetModel(rowsModel);
@@ -367,7 +372,7 @@ void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
         int col = pageNo - firstPage;
         int x = left + (col * (thumbDx + gap));
         Rect pageRect{x, ev->itemRect.y, thumbDx, thumbDy};
-        bool isCurrent = pageNo == selectedPage;
+        bool isCurrent = len(ocrPages) ? VecContains(ocrPages, pageNo) : pageNo == selectedPage;
         ev->gfx->FillRect(pageRect, kColWhite);
 
         Pixmap* thumbnail = ThumbnailToDraw(cache, pageNo - 1);
@@ -488,6 +493,19 @@ void PageThumbnailsCtrl::OnThumbMouseDown(VirtMouseEvent* ev) {
         return;
     }
     if (pageNo > 0 && ev->button == 0) {
+        if ((ev->isCtrl || ev->isShift) && CanRecognizePages(tab)) {
+            if (!len(ocrPages)) {
+                ocrAnchor = selectedPage;
+                VecAppend(ocrPages, selectedPage);
+            }
+            SelectOcrThumbnail(ocrPages, ocrAnchor, pageNo, ev->isShift, ev->isCtrl);
+            Invalidate();
+            ev->didHandle = true;
+            return;
+        }
+        VecClear(ocrPages);
+        ocrAnchor = pageNo;
+        Invalidate();
         SelectPage(pageNo);
         OpenSelectedPage();
         ev->didHandle = true;
@@ -501,6 +519,38 @@ void PageThumbnailsCtrl::OnThumbMouseDown(VirtMouseEvent* ev) {
     VirtListBox::OnMouseDown(ev);
     if (scrollY != oldScrollY) {
         StartRendering();
+    }
+}
+
+void PageThumbnailsCtrl::OnThumbMouseUp(VirtMouseEvent* ev) {
+    VirtListBox::OnMouseUp(ev);
+    if (host != ThumbnailsHost::Sidebar || ev->button != 1 || !CanRecognizePages(tab)) {
+        return;
+    }
+    int page = PageAtPoint(ev->pt);
+    if (page < 1) {
+        return;
+    }
+    Vec<int> pages;
+    if (VecContains(ocrPages, page)) {
+        pages = ocrPages;
+    } else {
+        VecAppend(pages, page);
+    }
+    HMENU menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
+    AppendMenuW(menu, MF_STRING, 1, CWStrTemp(Tr("Recognize Text on Selected Pages")));
+    POINT screen{ev->ptWindow.x, ev->ptWindow.y};
+    HWND hwnd = GetHwnd();
+    ClientToScreen(hwnd, &screen);
+    auto* owner = win;
+    auto* source = dm;
+    int action = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd, nullptr);
+    DestroyMenu(menu);
+    if (action == 1 && IsMainWindowValid(owner) && owner->AsFixed() == source) {
+        RecognizeTextOnPages(owner, pages, {});
     }
 }
 

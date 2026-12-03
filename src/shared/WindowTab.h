@@ -155,6 +155,7 @@ struct WindowTab {
     // couldn't tell). See FileLoadErrorReasonTemp()
     Str loadErrorReason;
     Str pendingFindText;
+    bool searchScannedPages = false;
     // text of win->hwndFrame when the tab is selected
     Str frameTitle;
     // an array of ids for ToC items that have been expanded/collapsed by user

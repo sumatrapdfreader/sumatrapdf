@@ -848,6 +848,7 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
 
     DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
     EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    MenuSetChecked(win->menu, CmdSearchScannedPages, tab && tab->searchScannedPages);
     if (engine) {
         MenuSetEnabled(win->menu, CmdFindFirst, engine->CanSelectPageText());
     }

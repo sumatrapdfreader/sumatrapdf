@@ -13819,8 +13819,10 @@ struct NativeOcrPage {
 
 static int RecognizeOcrPage(fz_context* ctx, void* arg, const fz_pixmap* pix, int width, fz_pdfocr_word_fn* emit,
                             void* emitArg);
+static int CancelPdfOcr(fz_context*, void* arg, int, int);
 
-static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* flat, PageText* positioned) {
+static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* flat, PageText* positioned,
+                                AtomicInt* cancelled) {
     if (!px || px->format != PixmapFormat::BGRA8) {
         return false;
     }
@@ -13853,7 +13855,7 @@ static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* fla
     pdf_document* doc = nullptr;
     pdf_page* page = nullptr;
     fz_stext_page* stext = nullptr;
-    NativeOcrPage nativePage{ocr.native, nullptr};
+    NativeOcrPage nativePage{ocr.native, cancelled};
     bool ok = false;
     fz_var(pix);
     fz_var(writer);
@@ -13872,6 +13874,9 @@ static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* fla
         out = fz_new_output_with_buffer(ctx, pdf);
         writer = fz_new_pdfocr_band_writer_with_recognizer(ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr,
                                                            &nativePage);
+        if (cancelled) {
+            fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
+        }
         WriteOcrBitmap(ctx, pix, writer, (int)px->xres);
         fz_close_band_writer(ctx, writer);
         fz_close_output(ctx, out);
@@ -13912,11 +13917,11 @@ static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* fla
 }
 
 bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
-    return RecognizeBitmapText(px, ocr, &text, nullptr);
+    return RecognizeBitmapText(px, ocr, &text, nullptr, nullptr);
 }
 
-bool RecognizePageBitmap(const Pixmap* px, const OcrEngine& ocr, PageText& text) {
-    return RecognizeBitmapText(px, ocr, nullptr, &text);
+bool RecognizePageBitmap(const Pixmap* px, const OcrEngine& ocr, PageText& text, AtomicInt* cancelled) {
+    return RecognizeBitmapText(px, ocr, nullptr, &text, cancelled);
 }
 
 static bool HasPdfText(fz_context* ctx, pdf_page* page) {

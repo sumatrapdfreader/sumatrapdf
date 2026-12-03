@@ -650,6 +650,11 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = gSettings && str::EqI(gSettings->filePicker, StrL("sumatrapdf"));
             continue;
         }
+        if (it.cmdId == CmdSearchScannedPages) {
+            auto* tab = win->CurrentTab();
+            it.checked = tab && tab->searchScannedPages;
+            continue;
+        }
         if (it.cmdId == gCurrSetThemeCmdId) {
             it.checked = true;
             continue;

@@ -12276,6 +12276,16 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdRecognizeTextOnPage:
             RecognizeTextOnPage(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
+        case CmdRecognizeTextRange:
+            RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
+                               GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
+        case CmdSearchScannedPages:
+            SearchScannedPages(win);
+            break;
+        case CmdCancelPageOcr:
+            CancelPageOcr(win);
+            break;
 
         case CmdNavigateThumbnail:
             RunCommandPalette(win, Str(kPalettePrefixThumbnails), 0);

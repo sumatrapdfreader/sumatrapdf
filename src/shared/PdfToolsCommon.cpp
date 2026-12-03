@@ -1551,31 +1551,71 @@ struct PageOcrJob {
     EngineBase* engine = nullptr;
     u64 windowId = 0;
     u64 textRevision = 0;
-    int pageNo = 0;
-    int rotation = 0;
+    Vec<int> pages;
+    Vec<int> rotations;
+    AtomicInt cancelled = 0;
+    int added = 0;
+    int failed = 0;
     OcrBackend backend = OcrBackend::Auto;
     Str language;
     Str status;
-    PageText result;
 
     ~PageOcrJob() {
         SafeEngineRelease(&engine);
         str::Free(language);
         str::Free(status);
-        FreePageText(&result);
     }
 };
 
 static Vec<PageOcrJob*> gPageOcrJobs;
+
+static MainWindow* PageOcrWindow(PageOcrJob* job) {
+    auto* win = job->win;
+    return IsMainWindowValidAndNotClosing(win) && win->lifetimeId == job->windowId ? win : nullptr;
+}
+
+static void OnOcrNotifClosed(PageOcrJob* job, NotificationClosedEvent* ev) {
+    AtomicIntSet(&job->cancelled, 1);
+    RemoveNotification(ev->wnd);
+}
+
+struct PageOcrProgress {
+    PageOcrJob* job;
+    int done;
+};
+
+static void ShowPageOcrProgress(PageOcrProgress* progress) {
+    AutoDelete cleanup(progress);
+    auto* job = progress->job;
+    auto* win = PageOcrWindow(job);
+    if (!win) {
+        AtomicIntSet(&job->cancelled, 1);
+        return;
+    }
+    bool open = false;
+    for (auto* tab : win->Tabs()) {
+        open |= tab->GetEngine() == job->engine;
+    }
+    if (!open) {
+        AtomicIntSet(&job->cancelled, 1);
+        return;
+    }
+    if (auto* note = GetNotificationForGroup(win, kNotifPageOcr)) {
+        int total = len(job->pages);
+        auto msg = fmt(Tr("Recognizing text on page %d of %d…").s, progress->done, total);
+        auto cancel = fmt("[%s](CmdCancelPageOcr)", Tr("Cancel"));
+        UpdateNotificationProgress(note, str::JoinTemp(msg, StrL(" "), cancel), (progress->done - 1) * 100 / total);
+    }
+}
 
 static void FinishPageOcr(PageOcrJob* job) {
     VecRemove(gPageOcrJobs, job);
     defer {
         delete job;
     };
-    bool cached = !len(job->status) && job->engine->CacheOcrPageText(job->pageNo, job->textRevision, &job->result);
-    auto* win = job->win;
-    if (!IsMainWindowValidAndNotClosing(win) || win->lifetimeId != job->windowId) {
+    logf("PageOcr: recognized=%d cancelled=%d failed=%d\n", job->added, AtomicIntGet(&job->cancelled), job->failed);
+    auto* win = PageOcrWindow(job);
+    if (!win) {
         return;
     }
     RemoveNotificationsForGroup(win, kNotifPageOcr);
@@ -1583,27 +1623,33 @@ static void FinishPageOcr(PageOcrJob* job) {
     if (!dm || dm->GetEngine() != job->engine) {
         return;
     }
-    if (cached) {
+    if (job->added) {
         RefreshFindAfterTextChange(win);
         if (job->engine->isImageCollection) {
             ToolbarUpdateStateForWindow(win, true);
         }
         win->RedrawCanvas();
-        ShowTemporaryNotification(win, Tr("Recognized text is ready to select or search."), kNotif5SecsTimeOut);
-        return;
     }
-    if (len(job->status)) {
+    if (AtomicIntGet(&job->cancelled)) {
+        ShowTemporaryNotification(win, fmt(Tr("OCR stopped. Pages recognized: %d").s, job->added), kNotif5SecsTimeOut);
+    } else if (len(job->status)) {
         ShowTemporaryNotification(win, job->status, kNotif5SecsTimeOut);
-    } else if (job->result.nCodepoints) {
-        ShowTemporaryNotification(win, Tr("The page changed before OCR finished."), kNotif5SecsTimeOut);
+    } else if (job->failed) {
+        Str message = len(job->pages) == 1 ? Tr("Couldn't recognize text on this page.")
+                                           : fmt(Tr("Pages recognized: %d. Pages that couldn't be recognized: %d.").s,
+                                                 job->added, job->failed);
+        ShowWarningNotification(win, message, kNotif5SecsTimeOut);
+    } else if (job->added) {
+        ShowTemporaryNotification(win, fmt(Tr("Pages recognized: %d").s, job->added), kNotif5SecsTimeOut);
+    } else {
+        ShowTemporaryNotification(win, Tr("No new text was recognized."), kNotif5SecsTimeOut);
     }
 }
 
 // The temporary OCR layer uses points relative to the rendered bitmap.
-static void AlignPageOcr(PageOcrJob* job, RectF page, float dpi) {
-    auto* engine = job->engine;
+static void AlignPageOcr(EngineBase* engine, int pageNo, int rotation, RectF page, float dpi, PageText& result) {
     float zoom = SaveSelectionZoom(engine, dpi);
-    RectF bounds = engine->Transform(page, job->pageNo, zoom, job->rotation);
+    RectF bounds = engine->Transform(page, pageNo, zoom, rotation);
     // Match the pixel origin rounded by MuPDF's page renderer.
     constexpr float kPixelRoundTolerance = 0.001f;
     PointF origin(floorf(bounds.x + kPixelRoundTolerance), floorf(bounds.y + kPixelRoundTolerance));
@@ -1611,7 +1657,7 @@ static void AlignPageOcr(PageOcrJob* job, RectF page, float dpi) {
         Point pixel = ToRect(bounds).TL();
         origin = {(float)pixel.x, (float)pixel.y};
     }
-    auto inverse = [&](PointF p) { return engine->Transform(p, job->pageNo, zoom, job->rotation, true); };
+    auto inverse = [&](PointF p) { return engine->Transform(p, pageNo, zoom, rotation, true); };
     PointF offset = inverse(origin);
     PointF xAxis = inverse({origin.x + dpi, origin.y});
     PointF yAxis = inverse({origin.x, origin.y + dpi});
@@ -1620,15 +1666,15 @@ static void AlignPageOcr(PageOcrJob* job, RectF page, float dpi) {
         return PointF(offset.x + ((xAxis.x - offset.x) * p.x + (yAxis.x - offset.x) * p.y) / kPtsPerInch,
                       offset.y + ((xAxis.y - offset.y) * p.x + (yAxis.y - offset.y) * p.y) / kPtsPerInch);
     };
-    bool hasQuads = job->result.quads != nullptr;
-    if (!hasQuads && job->rotation != 0) {
-        job->result.quads = AllocArray<QuadF>(job->result.nCodepoints);
+    bool hasQuads = result.quads != nullptr;
+    if (!hasQuads && rotation != 0) {
+        result.quads = AllocArray<QuadF>(result.nCodepoints);
     }
-    for (int i = 0; i < job->result.nCodepoints; i++) {
-        Rect& rect = job->result.coords[i];
+    for (int i = 0; i < result.nCodepoints; i++) {
+        Rect& rect = result.coords[i];
         QuadF quad{};
         if (hasQuads) {
-            quad = job->result.quads[i];
+            quad = result.quads[i];
         } else if (!rect.IsEmpty()) {
             auto r = ToRectF(rect);
             quad = {{r.x, r.y}, {r.Right(), r.y}, {r.x, r.Bottom()}, {r.Right(), r.Bottom()}};
@@ -1641,63 +1687,198 @@ static void AlignPageOcr(PageOcrJob* job, RectF page, float dpi) {
             float bottom = std::max({quad.ul.y, quad.ur.y, quad.ll.y, quad.lr.y});
             rect = Rect::FromXY((int)floorf(left), (int)floorf(top), (int)ceilf(right), (int)ceilf(bottom));
         }
-        if (job->result.quads) {
-            job->result.quads[i] = quad;
+        if (result.quads) {
+            result.quads[i] = quad;
         }
     }
 }
 
-static TempStr ExtractPageOcr(PageOcrJob* job) {
-    if (len(job->engine->GetTextForPage(job->pageNo))) {
-        return Tr("This page already has selectable text.");
-    }
-    OcrEngine ocr;
-    auto error = ConfigureOcr(job->backend, job->language, ocr);
-    if (len(error)) {
-        return error;
-    }
-    RectF page = job->engine->PageMediabox(job->pageNo);
+enum class PageOcrResult {
+    Unchanged,
+    Cached,
+    Failed
+};
+
+static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrEngine& ocr,
+                                  AtomicInt* cancelled) {
+    RectF page = engine->PageMediabox(pageNo);
     if (page.IsEmpty()) {
-        return Tr("Couldn't recognize text on this page.");
+        return PageOcrResult::Failed;
     }
-    float dpi = OcrRenderDpi(job->engine, page, ocr);
-    auto* px = RenderSelectionPixmap(job->engine, job->rotation, job->pageNo, page, dpi);
-    bool ok = RecognizePageBitmap(px, ocr, job->result);
+    float dpi = OcrRenderDpi(engine, page, ocr);
+    auto* px = RenderSelectionPixmap(engine, rotation, pageNo, page, dpi);
+    PageText result;
+    bool ok = RecognizePageBitmap(px, ocr, result, cancelled);
     FreePixmap(px);
+    bool cached = false;
+    if (ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled))) {
+        AlignPageOcr(engine, pageNo, rotation, page, dpi, result);
+        cached = engine->CacheOcrPageText(pageNo, revision, &result);
+    }
+    FreePageText(&result);
     if (!ok) {
-        return Tr("Couldn't recognize text on this page.");
+        return PageOcrResult::Failed;
     }
-    if (!job->result.nCodepoints) {
-        return Tr("No text was recognized.");
-    }
-    AlignPageOcr(job, page, dpi);
-    return {};
+    return cached ? PageOcrResult::Cached : PageOcrResult::Unchanged;
 }
 
+struct SearchOcr {
+    EngineBase* engine = nullptr;
+    u64 revision = 0;
+    int rotation = 0;
+    OcrBackend backend = OcrBackend::Auto;
+    OcrEngine ocr;
+    Vec<bool> visited;
+    Str dataDir;
+    Str error;
+    bool ready = false;
+
+    ~SearchOcr() {
+        str::Free(dataDir);
+        str::Free(error);
+    }
+};
+
+#endif
+
+SearchOcr* NewSearchOcr(EngineBase* engine, int rotation) {
+#if OS_WASM
+    return nullptr;
+#else
+    auto* session = new SearchOcr();
+    session->engine = engine;
+    session->revision = engine->TextCacheRevision();
+    session->rotation = rotation;
+    session->backend = PreferredOcr();
+    VecResize(session->visited, engine->PageCount());
+    return session;
+#endif
+}
+
+bool SearchOcrPage(SearchOcr* session, int pageNo) {
+#if !OS_WASM
+    if (len(session->error) || pageNo < 1 || pageNo > len(session->visited) || session->visited[pageNo - 1]) {
+        return false;
+    }
+    session->visited[pageNo - 1] = true;
+    auto* engine = session->engine;
+    if (session->revision != engine->TextCacheRevision() || len(engine->GetTextForPage(pageNo))) {
+        return false;
+    }
+    if (!session->ready) {
+        auto error = ConfigureOcr(session->backend, StrL("eng"), session->ocr);
+        if (len(error)) {
+            session->error = str::Dup(error);
+            return false;
+        }
+        session->dataDir = str::Dup(session->ocr.dataDir);
+        session->ocr.dataDir = session->dataDir;
+        session->ready = true;
+    }
+    return CachePageOcr(engine, pageNo, session->rotation, session->revision, session->ocr, nullptr) ==
+           PageOcrResult::Cached;
+#else
+    return false;
+#endif
+}
+
+Str SearchOcrError(SearchOcr* session) {
+#if !OS_WASM
+    return session ? session->error : Str{};
+#else
+    return {};
+#endif
+}
+
+void DeleteSearchOcr(SearchOcr* session) {
+#if !OS_WASM
+    delete session;
+#endif
+}
+
+#if !OS_WASM
 static void RunPageOcr(PageOcrJob* job) {
-    job->status = str::Dup(ExtractPageOcr(job));
+    OcrEngine ocr;
+    bool ready = false;
+    u64 lastUpdate = 0;
+    for (int i = 0; i < len(job->pages) && !AtomicIntGet(&job->cancelled); i++) {
+        if (job->engine->TextCacheRevision() != job->textRevision) {
+            job->status = str::Dup(Tr("The document changed before OCR finished."));
+            break;
+        }
+        u64 now = GetTickCount64();
+        if (now - lastUpdate >= 150) {
+            auto* progress = new PageOcrProgress{job, i + 1};
+            uitask::Post(MkFunc0(ShowPageOcrProgress, progress), "ShowPageOcrProgress");
+            lastUpdate = now;
+        }
+        int pageNo = job->pages[i];
+        if (len(job->engine->GetTextForPage(pageNo))) {
+            if (len(job->pages) == 1) {
+                job->status = str::Dup(Tr("This page already has selectable text."));
+            }
+            continue;
+        }
+        if (!ready) {
+            auto error = ConfigureOcr(job->backend, job->language, ocr);
+            if (len(error)) {
+                job->status = str::Dup(error);
+                break;
+            }
+            ready = true;
+        }
+        auto result = CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, ocr, &job->cancelled);
+        if (result == PageOcrResult::Cached && ++job->added == 1) {
+            logf("PageOcr: first page recognized in batch of %d\n", len(job->pages));
+        }
+        job->failed += result == PageOcrResult::Failed;
+    }
     uitask::Post(MkFunc0(FinishPageOcr, job), "FinishPageOcr");
 }
 #endif
 
-void RecognizeTextOnPage(MainWindow* win, Str language) {
+bool IsPageOcrRunning(MainWindow* win) {
+#if !OS_WASM
+    for (auto* job : gPageOcrJobs) {
+        if (PageOcrWindow(job) == win && win && !AtomicIntGet(&job->cancelled)) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+void CancelPageOcr(MainWindow* win) {
+#if !OS_WASM
+    for (auto* job : gPageOcrJobs) {
+        if (win && PageOcrWindow(job) == win) {
+            AtomicIntSet(&job->cancelled, 1);
+            RemoveNotificationsForGroup(win, kNotifPageOcr);
+            return;
+        }
+    }
+#endif
+}
+
+bool CanRecognizePages(WindowTab* tab) {
+    auto* engine = tab ? tab->GetEngine() : nullptr;
+    return !OS_WASM && engine && (IsPdfDoc(tab) || engine->kind == kindEngineImage) &&
+           HasPermission(Perm::CopySelection) && (gDisableDocumentRestrictions || engine->allowsCopyingText);
+}
+
+void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language) {
 #if !OS_WASM
     auto* tab = win ? win->CurrentTab() : nullptr;
     auto* dm = tab ? tab->AsFixed() : nullptr;
-    auto* engine = dm ? dm->GetEngine() : nullptr;
-    if (!engine || (!IsPdfDoc(tab) && engine->kind != kindEngineImage) || !HasPermission(Perm::CopySelection) ||
-        (!gDisableDocumentRestrictions && !engine->allowsCopyingText)) {
+    if (!dm || !CanRecognizePages(tab) || !len(pages)) {
         return;
     }
+    auto* engine = dm->GetEngine();
     if (!len(language)) {
         language = StrL("eng");
     }
     if (!PdfOcrLanguageOk(language)) {
         ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);
-        return;
-    }
-    int pageNo = dm->CurrentPageNo();
-    if (pageNo < 1 || pageNo > engine->PageCount()) {
         return;
     }
     for (auto* running : gPageOcrJobs) {
@@ -1710,8 +1891,17 @@ void RecognizeTextOnPage(MainWindow* win, Str language) {
     job->windowId = win->lifetimeId;
     job->engine = engine;
     engine->AddRef();
-    job->pageNo = pageNo;
-    job->rotation = dm->PageRotation(pageNo);
+    int pageCount = engine->PageCount();
+    for (int page : pages) {
+        if (page >= 1 && page <= pageCount) {
+            VecAppend(job->pages, page);
+            VecAppend(job->rotations, dm->PageRotation(page));
+        }
+    }
+    if (!len(job->pages)) {
+        delete job;
+        return;
+    }
     job->textRevision = engine->TextCacheRevision();
     job->language = str::Dup(language);
     job->backend = PreferredOcr();
@@ -1720,7 +1910,8 @@ void RecognizeTextOnPage(MainWindow* win, Str language) {
     args.win = win;
     args.msg = Tr("Recognizing text...");
     args.groupId = kNotifPageOcr;
-    args.timeoutMs = kNotif5SecsTimeOut;
+    args.tab = tab;
+    args.onClosed = MkFunc1(OnOcrNotifClosed, job);
     ShowNotification(args);
     ThreadHandle thread = StartThread(MkFunc0(RunPageOcr, job), StrL("RecognizePageOcr"));
     if (thread) {
@@ -1730,6 +1921,48 @@ void RecognizeTextOnPage(MainWindow* win, Str language) {
     job->status = str::Dup(Tr("Couldn't start OCR."));
     FinishPageOcr(job);
 #endif
+}
+
+void RecognizeTextOnPage(MainWindow* win, Str language) {
+    auto* dm = win ? win->AsFixed() : nullptr;
+    if (dm) {
+        Vec<int> pages;
+        VecAppend(pages, dm->CurrentPageNo());
+        RecognizeTextOnPages(win, pages, language);
+    }
+}
+
+void RecognizeTextRange(MainWindow* win, Str range, Str language) {
+    if (!len(range)) {
+        ShowRecognizeRangeDialog(win);
+        return;
+    }
+    auto* dm = win ? win->AsFixed() : nullptr;
+    Vec<int> pages;
+    if (dm && ParseDeletePages(range, dm->PageCount(), pages)) {
+        RecognizeTextOnPages(win, pages, language);
+    } else if (win) {
+        ShowWarningNotification(win, Tr("Enter a valid page range."), kNotif5SecsTimeOut);
+    }
+}
+
+void SelectOcrThumbnail(Vec<int>& pages, int& anchor, int page, bool extend, bool toggle) {
+    if (extend && anchor > 0) {
+        VecClear(pages);
+        for (int p = std::min(anchor, page); p <= std::max(anchor, page); p++) {
+            VecAppend(pages, p);
+        }
+        return;
+    }
+    anchor = page;
+    if (!toggle) {
+        VecClear(pages);
+    }
+    if (toggle && VecRemove(pages, page)) {
+        return;
+    }
+    VecAppend(pages, page);
+    VecSort(pages, [](const int* a, const int* b) { return (*a > *b) - (*a < *b); });
 }
 
 #if !OS_WASM

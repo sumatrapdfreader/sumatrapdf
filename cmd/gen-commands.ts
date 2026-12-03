@@ -430,6 +430,9 @@ const commandsRaw = [
     "CmdSaveSearchablePdf", "Save as Searchable PDF...",
     "CmdCopyTextFromScannedRegion", "Copy Text from Scanned Region",
     "CmdRecognizeTextOnPage", "Recognize Text on This Page",
+    "CmdRecognizeTextRange", "Recognize Text on Pages...",
+    "CmdSearchScannedPages", "Search Scanned Pages",
+    "CmdCancelPageOcr", "Cancel Page OCR",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

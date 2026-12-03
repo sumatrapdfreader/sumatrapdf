@@ -25,6 +25,7 @@ struct TextSearch : public TextSelection {
     int GetCurrentPageNo() const;
 
     ProgressUpdateCb progressCb;
+    Func1<int> preparePage;
 
     // For running in slices (see kUiSliceMs). With sliceMs set, a search that
     // is still looking sliceMs after sliceStart (GetTickCount64()) stops before

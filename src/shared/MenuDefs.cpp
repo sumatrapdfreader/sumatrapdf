@@ -519,6 +519,10 @@ MenuDef menuDefGoTo[] = {
         CmdFindFirst,
     },
     {
+        TrN("Search Scanned Pages"),
+        CmdSearchScannedPages,
+    },
+    {
         {},
         0,
     },
@@ -1325,6 +1329,14 @@ MenuDef menuDefDocumentOperations[] = {
     {
         TrN("Recognize Text on This Page"),
         CmdRecognizeTextOnPage,
+    },
+    {
+        TrN("Recognize Text on Pages..."),
+        CmdRecognizeTextRange,
+    },
+    {
+        TrN("Cancel Page OCR"),
+        CmdCancelPageOcr,
     },
     {
         TrN("Insert Image..."),

@@ -1336,6 +1336,10 @@ TempStr SidebarThumbnailsResultTemp(int* exitCodeOut) {
         Rect r = thumbs->PageRect(pageNo);
         sb.Append(fmt("%d:%d,%d,%d,%d;", pageNo, r.x, r.y, r.dx, r.dy));
     }
+    sb.Append(StrL(" selectedPages="));
+    for (int page : thumbs->ocrPages) {
+        sb.Append(fmt("%d,", page));
+    }
     if (exitCodeOut) {
         *exitCodeOut = 0;
     }

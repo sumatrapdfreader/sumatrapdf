@@ -7,6 +7,7 @@ struct El;
 } // namespace gpui
 
 struct MainWindow;
+struct WindowTab;
 
 void ShowPdfBakeDialog(MainWindow* win);
 void ShowPdfExtractTextDialog(MainWindow* win);
@@ -27,8 +28,21 @@ void ShowPdfAdjustDialog(MainWindow* win);
 void ShowSearchablePdfDialog(MainWindow* win);
 void CopyScannedRegionText(MainWindow* win, Str language);
 void RecognizeTextOnPage(MainWindow* win, Str language);
-#ifndef SUMATRA_NG
+bool CanRecognizePages(WindowTab* tab);
+void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language);
+void ShowRecognizeRangeDialog(MainWindow* win);
+bool IsPageOcrRunning(MainWindow* win);
+void CancelPageOcr(MainWindow* win);
+void RecognizeTextRange(MainWindow* win, Str range, Str language);
+void SelectOcrThumbnail(Vec<int>& pages, int& anchor, int page, bool extend, bool toggle);
+struct SearchOcr;
 class EngineBase;
+SearchOcr* NewSearchOcr(EngineBase* engine, int rotation);
+bool SearchOcrPage(SearchOcr*, int pageNo);
+Str SearchOcrError(SearchOcr*);
+void DeleteSearchOcr(SearchOcr*);
+void SearchScannedPages(MainWindow* win);
+#ifndef SUMATRA_NG
 struct PdfPageAdjustment;
 bool RunMergeAdjustDialog(HWND owner, EngineBase*, int pageNo, PdfPageAdjustment&);
 #endif

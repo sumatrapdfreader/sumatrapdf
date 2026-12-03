@@ -32,6 +32,7 @@
 #include "WindowTab.h"
 #include "Commands.h"
 #include "AppTools.h"
+#include "PdfTools.h"
 #include "ExplorerQuickLook.h"
 #include "Selection.h"
 #include "SelectTextKeyboard.h"
@@ -1602,6 +1603,19 @@ void RefreshFindAfterTextChange(MainWindow* win) {
     InvalidateFindForDocumentChange(win);
 }
 
+void SearchScannedPages(MainWindow* win) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    if (!CanRecognizePages(tab) || !IsPdfDoc(tab)) {
+        return;
+    }
+    tab->searchScannedPages = !tab->searchScannedPages;
+    ShowFindBar(win);
+    RefreshFindAfterTextChange(win);
+    Str message = tab->searchScannedPages ? Tr("Find will recognize text on scanned pages.")
+                                          : Tr("Find will search selectable text.");
+    ShowTemporaryNotification(win, message, kNotif5SecsTimeOut);
+}
+
 void InvalidateFindForDocumentChange(MainWindow* win) {
     if (!win) {
         return;
@@ -1661,6 +1675,9 @@ struct CountThreadData {
     };
     Next next = Next::Start;
     TextSearch* ts = nullptr;
+    SearchOcr* pageOcr = nullptr;
+    Str ocrError;
+    bool addedOcrText = false;
     Vec<u64>* positions = nullptr;
     Vec<FindMatch>* matches = nullptr;
     int nSent = 0;        // positions already reported via a partial batch
@@ -1686,6 +1703,8 @@ struct CountThreadData {
     ~CountThreadData() {
         str::Free(text);
         str::Free(rangeSpec);
+        str::Free(ocrError);
+        DeleteSearchOcr(pageOcr);
         SafeCloseThreadHandle(&thread);
         delete ts;
         delete positions;
@@ -1724,6 +1743,9 @@ static void CountEndTask(CountEndTaskData* d) {
         return;
     }
     if (win->findCountEpoch == ctd->epoch) {
+        if (ctd->addedOcrText && win->AsFixed()) {
+            win->AsFixed()->textSearch->Reset();
+        }
         // not canceled: install the freshly built cache (steal text from ctd)
         str::FreePtr(&win->findCountText);
         win->findCountText = ctd->text;
@@ -1751,6 +1773,9 @@ static void CountEndTask(CountEndTaskData* d) {
         FindResultsInstalled(win, d->matches && ctd->wantSnippets);
         ShowMatchCount(win);
         FindCountShown(win);
+        if (len(ctd->ocrError)) {
+            ShowWarningNotification(win, ctd->ocrError, kNotif5SecsTimeOut);
+        }
     }
     // a newer term arrived while we were scanning: run it now (no worker running)
     if (win->findCountPendingText) {
@@ -1811,6 +1836,7 @@ struct CountPartialTaskData {
     MainWindow* win = nullptr;
     int epoch = 0;
     bool firstBatch = false;
+    bool addedOcrText = false;
     int nFoundSoFar = 0;               // running match count (keeps growing past kMaxFindResults)
     Vec<FindMatch>* matches = nullptr; // owns the snippets until transferred
     ~CountPartialTaskData() {
@@ -1827,6 +1853,9 @@ static void CountPartialTask(CountPartialTaskData* d) {
     }
     if (win->findCountEpoch != d->epoch) {
         return; // canceled or superseded; drop stale partial results
+    }
+    if (d->addedOcrText && win->AsFixed()) {
+        win->AsFixed()->textSearch->Reset();
     }
     // running count while the scan is in flight; ShowMatchCount switches this
     // to "n / m" when the scan finishes. Pass 0 for the page: keep whatever the
@@ -1856,6 +1885,12 @@ static void CountPartialTask(CountPartialTaskData* d) {
 // One run of the scan. True when it's done: no more matches, canceled, or at
 // kMaxFindCount. False when the slice ran out of time (see kUiSliceMs); the
 // next call carries on.
+static void CountOcrPage(CountThreadData* d, int pageNo) {
+    if (AtomicIntGet(&d->win->findCountEpoch) == d->epoch) {
+        d->addedOcrText |= SearchOcrPage(d->pageOcr, pageNo);
+    }
+}
+
 static bool CountScan(CountThreadData* d) {
     using Next = CountThreadData::Next;
     MainWindow* win = d->win;
@@ -1874,6 +1909,9 @@ static bool CountScan(CountThreadData* d) {
         d->ts->SetAllowedPages(allowed);
         d->ts->SetDirection(TextSearch::Direction::Forward);
         d->ts->progressCb = MkFunc1<CountThreadData, ProgressUpdateData*>(CountProgress, d);
+        if (d->pageOcr) {
+            d->ts->preparePage = MkFunc1(CountOcrPage, d);
+        }
     }
     TextSearch& ts = *d->ts;
     Vec<u64>* positions = d->positions;
@@ -1939,15 +1977,17 @@ static bool CountScan(CountThreadData* d) {
             int n = len(*positions);
             bool send;
             if (d->nSent == 0) {
-                send = n >= kFindResultsFirstBatch;
+                send = n >= (d->pageOcr ? 1 : kFindResultsFirstBatch);
             } else {
-                send = (n - d->nSent >= kFindResultsBatch) && (TimeSinceInMs(d->lastSendAt) >= kFindResultsBatchMs);
+                int batch = d->pageOcr ? 1 : kFindResultsBatch;
+                send = (n - d->nSent >= batch) && (TimeSinceInMs(d->lastSendAt) >= kFindResultsBatchMs);
             }
             if (send) {
                 auto* pd = new CountPartialTaskData;
                 pd->win = win;
                 pd->epoch = d->epoch;
                 pd->firstBatch = (d->nSentMatches == 0);
+                pd->addedOcrText = d->addedOcrText;
                 pd->nFoundSoFar = n;
                 int nMatches = matches ? len(*matches) : 0;
                 pd->matches = CloneMatchesRange(matches, d->nSentMatches, nMatches);
@@ -1967,6 +2007,9 @@ static bool CountScan(CountThreadData* d) {
 }
 
 static void CountScanRelease(CountThreadData* d) {
+    d->ocrError = str::Dup(SearchOcrError(d->pageOcr));
+    DeleteSearchOcr(d->pageOcr);
+    d->pageOcr = nullptr;
     delete d->ts;
     d->ts = nullptr;
     // d->engine stays: CountEndTask remembers which engine was counted
@@ -2071,6 +2114,9 @@ void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWo
     int startPage = win->ctrl ? win->ctrl->CurrentPageNo() : 1;
     auto* d = new CountThreadData(win, engine, text, matchCase, matchWholeWord, wantMatchList, wantSnippets, startPage,
                                   win->findPageRangeText, epoch);
+    if (auto* tab = win->CurrentTab(); tab && tab->searchScannedPages && CanRecognizePages(tab)) {
+        d->pageOcr = NewSearchOcr(engine, dm->GetRotation());
+    }
     win->findCountThread = nullptr;
     auto fn = MkFunc0<CountThreadData>(CountThread, d);
 #if OS_WASM

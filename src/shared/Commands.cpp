@@ -429,6 +429,9 @@ const CommandInfo gCommands[] = {
     {CmdSaveSearchablePdf, "CmdSaveSearchablePdf\0", StrL("Save as Searchable PDF...")},
     {CmdCopyTextFromScannedRegion, "CmdCopyTextFromScannedRegion\0", StrL("Copy Text from Scanned Region")},
     {CmdRecognizeTextOnPage, "CmdRecognizeTextOnPage\0", StrL("Recognize Text on This Page")},
+    {CmdRecognizeTextRange, "CmdRecognizeTextRange\0", StrL("Recognize Text on Pages...")},
+    {CmdSearchScannedPages, "CmdSearchScannedPages\0", StrL("Search Scanned Pages")},
+    {CmdCancelPageOcr, "CmdCancelPageOcr\0", StrL("Cancel Page OCR")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -576,6 +579,8 @@ static const ArgSpec argSpecs[] = {
 
     {CmdCopyTextFromScannedRegion, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
     {CmdRecognizeTextOnPage, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
+    {CmdRecognizeTextRange, kCmdArgOcrPages, CommandArg::Type::String}, // default
+    {CmdRecognizeTextRange, kCmdArgOcrLanguage, CommandArg::Type::String},
 
     {CmdNone, StrL(""), CommandArg::Type::None}, // sentinel
 };

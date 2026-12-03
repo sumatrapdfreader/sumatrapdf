@@ -92,6 +92,7 @@ struct AppCommandCtx {
     bool isSpeaking = false;
     bool canContinueReadAloud = false;
     bool ttsAvailable = false;
+    bool pageOcrRunning = false;
     bool aiChatAvailable = false;
     bool aiChatSupported = false;
     bool grokInstalled = false;
