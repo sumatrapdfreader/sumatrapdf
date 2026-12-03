@@ -27,13 +27,27 @@ function stream(data: string, attrs = "") {
   return `<< ${attrs} /Length ${data.length} >>\nstream\n${data}\nendstream`;
 }
 
-function scanImage(printed: string, png: string) {
+function scanImage(printed: string, png: string, tone = (shade: number) => shade) {
   const scan = draw(printed, png, "1");
-  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
+  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => tone(scan.data[i * scan.nComp]!));
   return stream(
     deflateSync(gray).toString("latin1"),
     `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
   );
+}
+
+function makeToneFixture(printed: string, png: string) {
+  const image = `q ${width} 0 0 ${height} 0 0 cm /Scan Do Q`;
+  const page = "<< /Type /Page /Parent 2 0 R";
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] /MediaBox [0 0 ${width} ${height}] >>`,
+    `${page} /Resources << /XObject << /Scan 5 0 R >> >> /Contents 4 0 R >>`,
+    stream(image),
+    scanImage(printed, png, (shade) => 246 + Math.round((shade * 8) / 255)),
+    `${page} /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R >>`,
+    scanImage(printed, png, (shade) => 240 - Math.round((shade * 228) / 255)),
+  ]);
 }
 
 function draw(pdf: string, png: string, pages: string) {
@@ -483,6 +497,9 @@ export async function testit(): Promise<void> {
   const mixedDst = tmpPath("pdf-searchable-mixed.1.pdf");
   const mixedTxt = tmpPath("pdf-searchable-mixed.txt");
   const mixedOcrTxt = tmpPath("pdf-searchable-mixed.1.txt");
+  const toneSrc = tmpPath("pdf-searchable-tone.pdf");
+  const toneDst = tmpPath("pdf-searchable-tone.1.pdf");
+  const toneLog = tmpPath("pdf-searchable-tone.log");
   const cacheSrc = tmpPath("pdf-searchable-cache.pdf");
   const cacheLog = tmpPath("pdf-searchable-cache.log");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
@@ -542,6 +559,34 @@ export async function testit(): Promise<void> {
     }
     if (!before.equals(readFileSync(src))) {
       throw new Error("OCR modified the input file");
+    }
+    writeFileSync(toneSrc, makeToneFixture(printed, png), "latin1");
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        await checkPageOcr(client, "faint scan");
+        await runOcrDialog(client, proc.pid, "1-2", "pdf", 2);
+        await pollUntil(() => existsSync(toneDst), Boolean, { timeoutMs: 30_000 });
+      },
+      ["-log-to-file", toneLog, "-view", "single page", "-zoom", "fit page", toneSrc],
+    );
+    const toneOutput = readFileSync(toneLog, "utf8");
+    if (
+      !toneOutput.includes("OCR image: normalized contrast") ||
+      !toneOutput.includes("OCR image: inverted light text")
+    ) {
+      throw new Error("OCR skipped a required scan tone correction");
+    }
+    for (const page of [1, 2]) {
+      if (!drawText(toneDst, text, page).includes(phrase)) {
+        throw new Error(`OCR failed to recognize difficult scan page ${page}`);
+      }
+      const beforeRender = draw(toneSrc, png, String(page));
+      const afterRender = draw(toneDst, png, String(page));
+      if (!Buffer.from(beforeRender.data).equals(Buffer.from(afterRender.data))) {
+        throw new Error(`OCR changed the rendered difficult scan page ${page}`);
+      }
     }
     writeFileSync(mixedSrc, makeMixedFixture(printed, png, "scan-only"), "latin1");
     await withControlledSumatra(EXE, (client, proc) => checkTextExport(client, proc.pid, mixedTxt, "selectable"), [
@@ -760,6 +805,9 @@ export async function testit(): Promise<void> {
       mixedDst,
       mixedTxt,
       mixedOcrTxt,
+      toneSrc,
+      toneDst,
+      toneLog,
       cacheSrc,
       cacheLog,
     ]) {

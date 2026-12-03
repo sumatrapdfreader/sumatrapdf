@@ -18,7 +18,7 @@ constexpr i64 kMaxOcrEntryBytes = 8 * 1024 * 1024;
 constexpr i64 kMaxOcrCacheBytes = 128 * 1024 * 1024;
 constexpr int kMaxOcrCacheFiles = 4096;
 constexpr i64 kMaxOcrAgeSec = 30LL * 24 * 60 * 60;
-constexpr u32 kOcrCacheVersion = 1;
+constexpr u32 kOcrCacheVersion = 2;
 
 TempStr OcrCacheIdentityTemp(const OcrEngine& ocr) {
     if (ocr.native) {

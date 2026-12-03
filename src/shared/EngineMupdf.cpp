@@ -13881,9 +13881,75 @@ static float DetectOcrRotation(fz_context* ctx, fz_pixmap* pix, bool locked, boo
     return rotation;
 }
 
+static int OcrGrayPercentile(const int (&histogram)[256], int samples, int perThousand) {
+    int target = (int)(((i64)samples * perThousand + 999) / 1000);
+    for (int shade = 0; shade < dimofi(histogram); ++shade) {
+        target -= histogram[shade];
+        if (target <= 0) {
+            return shade;
+        }
+    }
+    return 255;
+}
+
+static void NormalizeOcrGray(fz_pixmap* pix) {
+    int shades[256]{};
+    int samples = 0;
+    constexpr int kSampleShortSide = 256;
+    int step = std::max(1, std::min(pix->w, pix->h) / kSampleShortSide);
+    for (int y = step / 2; y < pix->h; y += step) {
+        const u8* row = pix->samples + (size_t)y * pix->stride;
+        for (int x = step / 2; x < pix->w; x += step) {
+            shades[row[x]]++;
+            samples++;
+        }
+    }
+    if (samples < 64) {
+        return;
+    }
+
+    constexpr int kInkTail = 5; // Ignore the outer 0.5% of samples at each end.
+    int dark = OcrGrayPercentile(shades, samples, kInkTail);
+    int background = OcrGrayPercentile(shades, samples, 500);
+    int light = OcrGrayPercentile(shades, samples, 1000 - kInkTail);
+    int brightTail = light - background;
+    constexpr int kDarkPaper = 112;
+    constexpr int kMinInvertedInk = 8;
+    bool invert = background < kDarkPaper && brightTail >= kMinInvertedInk && brightTail > 2 * (background - dark);
+
+    int low = invert ? 255 - light : dark;
+    int high = invert ? 255 - dark : light;
+    int range = high - low;
+    constexpr int kMinContrast = 6;
+    constexpr int kGoodContrast = 160;
+    bool stretch = range >= kMinContrast && range < kGoodContrast;
+    if (!invert && !stretch) {
+        return;
+    }
+
+    u8 levels[256];
+    for (int shade = 0; shade < dimofi(levels); ++shade) {
+        int value = invert ? 255 - shade : shade;
+        levels[shade] = (u8)(stretch ? std::clamp((value - low) * 255 / range, 0, 255) : value);
+    }
+    for (int y = 0; y < pix->h; ++y) {
+        u8* row = pix->samples + (size_t)y * pix->stride;
+        for (int x = 0; x < pix->w; ++x) {
+            row[x] = levels[row[x]];
+        }
+    }
+    if (invert) {
+        logf("OCR image: inverted light text\n");
+    }
+    if (stretch) {
+        logf("OCR image: normalized contrast\n");
+    }
+}
+
 // Returns the mapping from OCR page points back to the original raster's page points.
 static fz_matrix PrepOcrPixmap(fz_context* ctx, fz_pixmap** pix, int dpi, int maxSide, bool locked,
                                bool allocatorActive) {
+    NormalizeOcrGray(*pix);
     fz_matrix transform = fz_identity;
     float rotation = DetectOcrRotation(ctx, *pix, locked, allocatorActive);
     logf("OCR correction %.2f on %d x %d at %d dpi\n", rotation, (*pix)->w, (*pix)->h, dpi);
