@@ -50,6 +50,7 @@
 ## Generated code and docs
 
 - Settings: edit `cmd/gen-settings.ts` and `cmd/ng-gen-settings.ts`. Use `.enum([...])` for fixed choices and `.emptyMeans("...")` when empty is valid. Run `bun cmd/gen-code.ts` or `bun cmd/gen-settings.ts` for original settings and docs, and the ng generator for ng.
+- When adding settings or changing their serialized defaults, update the golden fixture in `docs/test/SumatraPDF-settings.txt`. Preserve its UTF-8 BOM and CRLF line endings.
 - Commands: append to the end of `cmd/gen-commands.ts` to preserve IDs. Run `bun cmd/gen-code.ts` or `bun cmd/gen-commands.ts`. Document in `Commands.md` and add a **New commands** entry in the next `Version-history.md` section.
 - Flags: edit `cmd/gen-flags.ts`, run it or `bun cmd/gen-code.ts`, and implement handling in `src/Flags.cpp`. Update `Command-line-arguments.md` as appropriate and add a **New command-line arguments** entry in the next version section.
 - Edit the generator inputs in `cmd/gen-code.ts` for `docprop-*` and `virt-keys-num` maps. The generator handles zigzag-LEB128 encoding via `varIntCString`. Never hand-edit the generated blocks.
