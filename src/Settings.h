@@ -959,6 +959,11 @@ struct Settings {
     // from numbered headings in its text (Generate Table Of Contents
     // command does it on demand)
     bool autoGenerateTOC;
+    // on Windows, allow Office automation to open DOC, WPS, PPT and DPS
+    // files and to preserve slide layout when opening PPTX files. Uses
+    // installed Microsoft Office or WPS Office. PPTX still opens with
+    // MuPDF if conversion is unavailable.
+    bool officeUseExternalConverter;
     // on Windows, use an EPUB book's recorded narration when available.
     // Set to false to use text-to-speech for the whole book. Reading a
     // selection always uses text-to-speech.

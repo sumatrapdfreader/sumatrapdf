@@ -955,12 +955,14 @@ bool AppendFileFilterForDoc(DocController* ctrl, str::Builder& fileFilter) {
     auto ext = ctrl->GetDefaultFileExt();
     if (str::EqI(ext, StrL(".xps"))) {
         fileFilter.Append(Tr("XPS documents"));
-    } else if (str::EqI(ext, StrL(".docx"))) {
+    } else if (str::EqI(ext, StrL(".docx")) || str::EqI(ext, StrL(".doc")) || str::EqI(ext, StrL(".wps"))) {
         fileFilter.Append(Tr("Word documents"));
     } else if (str::EqI(ext, StrL(".xlsx"))) {
         fileFilter.Append(Tr("Excel workbooks"));
-    } else if (str::EqI(ext, StrL(".pptx"))) {
+    } else if (str::EqI(ext, StrL(".pptx")) || str::EqI(ext, StrL(".ppt")) || str::EqI(ext, StrL(".dps"))) {
         fileFilter.Append(Tr("PowerPoint presentations"));
+    } else if (str::EqI(ext, StrL(".hwpx"))) {
+        fileFilter.Append(Tr("Hancom Word documents"));
     } else if (str::EqI(ext, StrL(".epub"))) { // NOLINT(bugprone-branch-clone): see kindEngineEpub below
         // .epub can be handled by kindEngineMupdf
         fileFilter.Append(Tr("EPUB ebooks"));

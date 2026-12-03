@@ -130,6 +130,11 @@ class EngineCachedPdf : public EnginePdfProxy {
     bool OpenCachedPdf(Str pdfPath);
 };
 EngineBase* CreateEngineMupdfFromData(Str data, Str nameHint, PasswordUI* pwdUI);
+EngineBase* CreateOfficePreview(Str pdf, Str sourcePath);
+bool CanConvertOfficeDocuments();
+#if OS_WIN
+Str ConvertOfficeToPdf(Str path, FileType kind);
+#endif
 Str LoadEmbeddedPDFFile(Str path);
 TempStr ParseEmbeddedStreamNumber(Str path, int* streamNoOut);
 Annotation* EngineMupdfCreateAnnotation(EngineBase*, int pageNo, PointF pos, AnnotCreateArgs* args);

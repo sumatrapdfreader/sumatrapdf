@@ -52,6 +52,14 @@
     V(".ai", FileType::PDF)            \
     V(".xps", FileType::Xps)           \
     V(".ofd", FileType::Ofd)           \
+    V(".docx", FileType::Docx)         \
+    V(".xlsx", FileType::Xlsx)         \
+    V(".pptx", FileType::Pptx)         \
+    V(".hwpx", FileType::Hwpx)         \
+    V(".doc", FileType::Doc)           \
+    V(".wps", FileType::Wps)           \
+    V(".ppt", FileType::Ppt)           \
+    V(".dps", FileType::Dps)           \
     V(".oxps", FileType::Xps)          \
     V(".xod", FileType::Xps)           \
     V(".dwfx", FileType::Xps)          \
@@ -142,22 +150,15 @@ TempStr GetExtForFileTypeTemp(FileType ft) {
     if (idx >= 0) {
         return SeqStrByIndex(gFileExts, idx);
     }
-    // Office types aren't in the extension table: name-based lists (Browse
-    // Files in Folder, Explorer preview) shouldn't claim Office files
-    switch (ft) {
-        case FileType::Docx:
-            return StrL(".docx");
-        case FileType::Xlsx:
-            return StrL(".xlsx");
-        case FileType::Pptx:
-            return StrL(".pptx");
-        default:
-            return {};
-    }
+    return {};
 }
 
 bool IsOfficeFileType(FileType ft) {
-    return ft == FileType::Docx || ft == FileType::Xlsx || ft == FileType::Pptx;
+    return ft == FileType::Docx || ft == FileType::Xlsx || ft == FileType::Pptx || ft == FileType::Hwpx;
+}
+
+bool IsLegacyOfficeType(FileType ft) {
+    return ft == FileType::Doc || ft == FileType::Wps || ft == FileType::Ppt || ft == FileType::Dps;
 }
 
 int FileTypeIndexOf(const FileType* types, int nTypes, FileType ft) {
@@ -1355,15 +1356,19 @@ TempStr GfxFileExtFromDataTemp(Str d) {
     return GfxFileExtFromTypeTemp(ft);
 }
 
-static bool IsEpubArchive(Archive* archive) {
+static FileType EpubOrHwpxType(Archive* archive) {
     auto* container = archive->GetFileDataByName(StrL("META-INF/container.xml"));
     if (container && container->data) {
-        return true;
+        Str xml(container->data, container->fileSizeUncompressed);
+        if (str::Contains(xml, StrL("application/hwpml-package+xml"))) {
+            return FileType::Hwpx;
+        }
+        return FileType::Epub;
     }
 
     auto* mimeType = archive->GetFileDataByName(StrL("mimetype"));
     if (!mimeType || !mimeType->data) {
-        return false;
+        return FileType::Unknown;
     }
 
     char* mt = mimeType->data;
@@ -1380,10 +1385,10 @@ static bool IsEpubArchive(Archive* archive) {
     }
 
     Str mtStr = Str(mt, n);
-    if (str::Eq(mtStr, StrL("application/epub+zip"))) {
-        return true;
+    if (str::Eq(mtStr, StrL("application/epub+zip")) || str::Eq(mtStr, StrL("application/x-ibooks+zip"))) {
+        return FileType::Epub;
     }
-    return str::Eq(mtStr, StrL("application/x-ibooks+zip"));
+    return FileType::Unknown;
 }
 
 // Office Open XML has the XPS container (_rels/.rels) too; its main part
@@ -1471,8 +1476,9 @@ static FileType GuessArchiveType(Archive* archive) {
         FileType office = OfficeArchiveType(archive);
         return office != FileType::Unknown ? office : FileType::Xps;
     }
-    if (IsEpubArchive(archive)) {
-        return FileType::Epub;
+    FileType epubOrHwpx = EpubOrHwpxType(archive);
+    if (epubOrHwpx != FileType::Unknown) {
+        return epubOrHwpx;
     }
     if (IsFb2Archive(archive)) {
         return FileType::Fb2z;

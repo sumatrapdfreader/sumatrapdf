@@ -6,9 +6,8 @@
 
 import { rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { ControlCommand } from "./control.ts";
-import { runStandalone, tmpPath, writeStoredZip } from "./util.ts";
-import { killAndWait, launchControlled } from "./win-automation.ts";
+import { ControlCommand, withControlledSumatra } from "./control.ts";
+import { EXE, runStandalone, tmpPath, writeStoredZip } from "./util.ts";
 import { sleep } from "./winapi.ts";
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -55,32 +54,32 @@ export async function testit(): Promise<void> {
     { name: "word/document.xml", data: Buffer.from(DOCUMENT) },
   ]);
 
-  const { proc, client } = await launchControlled([docx]);
-  try {
-    const deadline = Date.now() + 10_000;
-    let props: Record<string, string> = {};
-    for (;;) {
-      const res = await client.request(ControlCommand.TestDocumentProperties, []);
-      const raw = String(res[1] ?? "");
-      if (res[0] === 0) {
-        props = parseProps(raw);
-        break;
+  await withControlledSumatra(
+    EXE,
+    async (client) => {
+      const deadline = Date.now() + 10_000;
+      let props: Record<string, string> = {};
+      for (;;) {
+        const res = await client.request(ControlCommand.TestDocumentProperties, []);
+        const raw = String(res[1] ?? "");
+        if (res[0] === 0) {
+          props = parseProps(raw);
+          break;
+        }
+        if (res[0] !== 2 || Date.now() > deadline) {
+          throw new Error(`issue-6248: the docx did not open: ${raw.trim()}`);
+        }
+        await sleep(150);
       }
-      if (res[0] !== 2 || Date.now() > deadline) {
-        throw new Error(`issue-6248: the docx did not open: ${raw.trim()}`);
+      for (const key of ["defaultExt", "fileTypeExt"]) {
+        if (props[key]?.toLowerCase() !== ".docx") {
+          throw new Error(`issue-6248: ${key} is '${props[key]}', expected .docx`);
+        }
       }
-      await sleep(150);
-    }
-    for (const key of ["defaultExt", "fileTypeExt"]) {
-      if (props[key]?.toLowerCase() !== ".docx") {
-        throw new Error(`issue-6248: ${key} is '${props[key]}', expected .docx`);
-      }
-    }
-    console.log("issue-6248: OK");
-  } finally {
-    client.close();
-    await killAndWait(proc);
-  }
+      console.log("issue-6248: OK");
+    },
+    [docx],
+  );
 }
 
 if (import.meta.main) {

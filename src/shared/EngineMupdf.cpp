@@ -4254,6 +4254,8 @@ static EngineMupdf* CloneUnsavedPdf(EngineMupdf* e) {
     return clone;
 }
 
+static Str ReadPdfStreamData(EngineMupdf* e);
+
 EngineBase* EngineMupdf::Clone() {
     // use this document's encryption key (if any) to load the clone
     u8 cryptKey[32]{};
@@ -4277,7 +4279,7 @@ EngineBase* EngineMupdf::Clone() {
     // prefer re-loading from the file: it streams large documents on demand
     // rather than copying them, and is the cheapest path when the file is present.
     EngineMupdf* clone = CloneUnsavedPdf(this);
-    if (!clone && FilePath()) {
+    if (!clone && FilePath() && !isOfficePreview) {
         clone = new EngineMupdf();
         if (!clone->Load(FilePath(), pwdUI, GuessFileTypeFromName(defaultExt, true))) {
             delete clone;
@@ -4290,8 +4292,10 @@ EngineBase* EngineMupdf::Clone() {
     // the missing file. This is what let e.g. printing a moved/deleted PDF keep
     // working before the port (issue #5790); GetFileData() is PDF-only.
     if (!clone) {
-        Str data = GetFileData();
-        if (data) {
+        Str data = isOfficePreview ? ReadPdfStreamData(this) : GetFileData();
+        if (isOfficePreview) {
+            clone = (EngineMupdf*)CreateOfficePreview(data, FilePath());
+        } else if (data) {
             clone = (EngineMupdf*)CreateEngineMupdfFromData(data, FilePath(), pwdUI);
         }
         str::Free(data);
@@ -10867,25 +10871,31 @@ void EngineMupdf::GetProperties(Props& propsOut) {
     }
 }
 
-Str EngineMupdf::GetFileData() {
-    auto* ctx = Ctx();
-
-    if (!pdfdoc) {
-        return {};
-    }
-
+static Str ReadPdfStreamData(EngineMupdf* e) {
+    auto* ctx = e->Ctx();
     Str res;
-    ScopedRecursiveMutex scope(&docLock);
+    ScopedRecursiveMutex scope(&e->docLock);
 
     fz_var(res);
     fz_try(ctx) {
-        res = FzExtractStreamData(ctx, pdfdoc->file);
+        res = FzExtractStreamData(ctx, e->pdfdoc->file);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
         res = {};
     }
 
+    return res;
+}
+
+Str EngineMupdf::GetFileData() {
+    if (isOfficePreview) {
+        return file::ReadFile(FilePath());
+    }
+    if (!pdfdoc) {
+        return {};
+    }
+    Str res = ReadPdfStreamData(this);
     if (len(res) > 0) {
         return res;
     }
@@ -11277,7 +11287,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& sho
         return false;
     }
     EngineMupdf* epdf = AsEngineMupdf(engine);
-    if (!epdf || !epdf->pdfdoc) {
+    if (!epdf || !epdf->pdfdoc || epdf->isOfficePreview) {
         return false;
     }
     if (!EngineHasUnsavedAnnotations(engine)) {
@@ -11353,6 +11363,9 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& sho
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path) {
     EngineMupdf* epdf = AsEngineMupdf(engine);
     if (!epdf || !epdf->pdfdoc || len(path) == 0) {
+        return false;
+    }
+    if (epdf->isOfficePreview && (!str::EndsWithI(path, StrL(".pdf")) || path::IsSame(path, epdf->FilePath()))) {
         return false;
     }
     auto* ctx = epdf->Ctx();
@@ -12036,6 +12049,23 @@ EngineBase* CreateEngineMupdfFromData(Str data, Str nameHint, PasswordUI* pwdUI)
     return engine;
 }
 
+EngineBase* CreateOfficePreview(Str pdf, Str sourcePath) {
+    if (len(pdf) == 0) {
+        return nullptr;
+    }
+    auto* engine = new EngineMupdf();
+    engine->SetFilePath(sourcePath);
+    engine->isOfficePreview = true;
+    fz_stream* stream = FzStreamFromData(engine->Ctx(), (const u8*)pdf.s, len(pdf));
+    if (!engine->LoadFromStream(stream, StrL("office-preview.pdf"), nullptr) || !engine->pdfdoc ||
+        !engine->FinishLoading()) {
+        SafeEngineRelease(&engine);
+        return nullptr;
+    }
+    str::ReplaceWithCopy(&engine->defaultExt, path::GetExtTemp(sourcePath));
+    return engine;
+}
+
 static void AppendLoadedAnnotations(EngineMupdf* e, Vec<Annotation*>& annotsOut) {
     VecClear(annotsOut);
     ForEachPageInfo(e, [&annotsOut](FzPageInfo* pi) {
@@ -12276,7 +12306,7 @@ void EngineMupdfStartLoadAllAnnotations(EngineBase* engine, const Vec<int>& firs
 
 bool EngineHasUnsavedAnnotations(EngineBase* engine) {
     EngineMupdf* epdf = AsEngineMupdf(engine);
-    return epdf && epdf->pdfdoc && epdf->modifiedAnnotations;
+    return epdf && epdf->pdfdoc && !epdf->isOfficePreview && epdf->modifiedAnnotations;
 }
 
 // redaction marks the user made in this session. Marks that came with the
@@ -13132,11 +13162,10 @@ bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out) {
     return true;
 }
 
-// the mupdf engine also renders epub, mobi, fb2, xps, svg and more; only a real
-// PDF has a pdf_document behind it
+// Office previews have a PDF backing document, but use the Office source identity.
 bool EngineMupdfIsPdf(EngineBase* engine) {
     EngineMupdf* epdf = AsEngineMupdf(engine);
-    return epdf && epdf->pdfdoc != nullptr;
+    return epdf && epdf->pdfdoc && !epdf->isOfficePreview;
 }
 
 bool EngineMupdfIsOfd(EngineBase* engine) {

@@ -646,6 +646,7 @@ function engines_files()
     "EngineBase.*",
     "CachedObjects.*",
     "EngineCreate.*",
+    "OfficeConvert_win.cpp",
     "EngineDjvuDec.*",
     "EngineEbook.*",
     "EngineImages.*",

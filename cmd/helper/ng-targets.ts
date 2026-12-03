@@ -579,6 +579,7 @@ const enginesSources = [
   "src/EbookFormatter.cpp",
   "src/ng/EngineBase.cpp",
   "src/ng/EngineCreate.cpp",
+  "src/ng/OfficeConvert_win.cpp",
   "src/ng/EngineDjvuDec.cpp",
   "src/ng/EngineCaj.cpp",
   "src/ng/EngineDvi.cpp",

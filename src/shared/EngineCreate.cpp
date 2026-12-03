@@ -23,6 +23,15 @@
 TempStr GetSumatraDataDirTemp();
 bool IsStressTesting();
 bool AnnotationsAreDisabled();
+bool CanAccessDisk();
+
+bool CanConvertOfficeDocuments() {
+#if OS_WIN
+    return gSettings && gSettings->officeUseExternalConverter && CanAccessDisk();
+#else
+    return false;
+#endif
+}
 
 // Deterministic cache path for a cbx file on a slow drive. Uses
 // md5(path + size) so it stays stable across opens of the same file, and
@@ -339,6 +348,9 @@ bool IsSupportedFileType(FileType kind, bool enableEngineEbooks) {
     if (kind == FileType::Unknown || kind == FileType::Directory) {
         return false;
     }
+    if (IsLegacyOfficeType(kind)) {
+        return CanConvertOfficeDocuments();
+    }
     if (IsEngineMupdfSupportedFileType(kind) || IsEngineDjVuSupportedFileType(kind) ||
         IsEngineImageSupportedFileType(kind) || IsEngineCbxSupportedFileType(kind) ||
         IsEnginePsSupportedFileType(kind) || IsEngineDviSupportedFileType(kind) || IsEngineCajSupportedFileType(kind) ||
@@ -479,6 +491,17 @@ EngineBase* CreateEngineFromFile(Str path, PasswordUI* pwdUI, bool enableChmEngi
     // guess the file type from content (one disk read inside
     // GuessFileTypeFromData) and retry.
     FileType kind = GuessFileTypeFromName(path);
+#if OS_WIN
+    if ((IsLegacyOfficeType(kind) || kind == FileType::Pptx) && CanConvertOfficeDocuments()) {
+        Str pdf = ConvertOfficeToPdf(path, kind);
+        EngineBase* preview = CreateOfficePreview(pdf, path);
+        str::Free(pdf);
+        if (preview) {
+            ApplyEngineSettings(preview);
+            return preview;
+        }
+    }
+#endif
 
     // For archive-backed engines (cbx), pre-sniff the content upfront so
     // Archive::Open can skip its own 2 KiB read. For all other

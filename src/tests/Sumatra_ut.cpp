@@ -900,6 +900,41 @@ static void PrintNoAntiAlias_UnitTest() {
     SafeEngineRelease(&engine);
 }
 
+static void OfficePreview_UnitTest() {
+    Str sourceData = StrL("original Office document");
+    TempStr reserved = GetTempFilePathTemp(StrL("office-preview"));
+    TempStr source = str::JoinTemp(reserved, StrL(".ppt"));
+    TempStr pdf = str::JoinTemp(reserved, StrL(".pdf"));
+    defer {
+        file::Delete(source);
+        file::Delete(pdf);
+        file::Delete(reserved);
+    };
+    bool wrote = file::WriteFile(source, sourceData);
+    utassert(wrote);
+    EngineBase* engine = CreateOfficePreview(Str(kTrianglePdf), source);
+    utassert(engine);
+    if (!engine) {
+        return;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    utassert(str::Eq(engine->FilePath(), source));
+    utassert(str::Eq(engine->defaultExt, StrL(".ppt")));
+    utassert(engine->PageCount() == 1);
+    utassert(!EngineSupportsAnnotations(engine));
+    utassert(!EngineMupdfSaveUpdated(engine, source, {}));
+    utassert(!EngineMupdfSaveCopy(engine, source));
+    utassert(EngineMupdfSaveCopy(engine, pdf));
+    Str data = engine->GetFileData();
+    utassert(str::Eq(data, sourceData));
+    str::Free(data);
+    EngineBase* clone = engine->Clone();
+    utassert(clone && str::Eq(clone->FilePath(), source) && clone->PageCount() == 1);
+    SafeEngineRelease(&clone);
+}
+
 static void ParseTip_UnitTests() {
     // issue #5752: brackets in filenames must not hang
     ParseTipExpectPlainContains(StrL("Loading Apocalypse Bringer Mynoghra_01 [CIW].pdf ..."), StrL("[CIW]"));
@@ -1161,6 +1196,7 @@ int RunAppUnitTests(bool forAi) {
     ParseTip_UnitTests();
     SvgTextIcon_UnitTests();
     PrintNoAntiAlias_UnitTest();
+    OfficePreview_UnitTest();
 #if IS_DEBUG
     TextSelection_UnitTests();
     EngineDjvuDec_UnitTests();

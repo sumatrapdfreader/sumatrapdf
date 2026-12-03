@@ -1466,6 +1466,9 @@
     <ClCompile Include="..\src\shared\NotificationsCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\shared\OfficeConvert_win.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\shared\OleDragDropCommon_win.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>

@@ -2073,6 +2073,12 @@ const globalPrefs: Field[] = [
       "default) disables the popup; set a positive value like 300 to enable it",
   ).ver("3.7"),
   field(
+    "OfficeUseExternalConverter",
+    Bool,
+    false,
+    "on Windows, allow Office automation to open DOC, WPS, PPT and DPS files and to preserve slide layout when opening PPTX files. Uses installed Microsoft Office or WPS Office. PPTX still opens with MuPDF if conversion is unavailable.",
+  ).ver("3.7"),
+  field(
     "ReadAloudVoiceId",
     Str,
     null,

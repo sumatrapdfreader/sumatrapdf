@@ -755,6 +755,14 @@ static void extMapTest() {
     utassert(IsOfficeFileType(FileType::Docx));
     utassert(IsOfficeFileType(FileType::Xlsx));
     utassert(IsOfficeFileType(FileType::Pptx));
+    utassert(IsOfficeFileType(FileType::Hwpx));
+    utassert(GuessFileTypeFromName(StrL("Report.DOCX")) == FileType::Docx);
+    utassert(GuessFileTypeFromName(StrL("Presentation.ppt")) == FileType::Ppt);
+    utassert(GuessFileTypeFromName(StrL("Document.wps")) == FileType::Wps);
+    utassert(GuessFileTypeFromName(StrL("Document.hwpx")) == FileType::Hwpx);
+    utassert(IsLegacyOfficeType(FileType::Doc));
+    utassert(IsLegacyOfficeType(FileType::Dps));
+    utassert(!IsOfficeFileType(FileType::Doc));
     utassert(!IsOfficeFileType(FileType::Xps));
     utassert(len(GetExtForFileTypeTemp(FileType::Unknown)) == 0);
 }

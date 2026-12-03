@@ -201,6 +201,7 @@ class EngineMupdf : public EngineBase {
     // HTML, FB2, MOBI, Markdown, text: mupdf's html-doc, which resolves its
     // outline at layout (not EPUB, which resolves an entry when asked)
     bool isHtmlDoc = false;
+    bool isOfficePreview = false;
     Vec<u8> chapterBoxMeasured; // 1 once that chapter's box came from fz_bound_page
     fz_outline* outline = nullptr;
     fz_outline* attachments = nullptr;

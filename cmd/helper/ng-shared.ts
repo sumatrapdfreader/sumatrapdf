@@ -308,6 +308,7 @@ export const sharedFiles = [
   "src/shared/EngineBase.cpp",
   "src/shared/EngineBase.h",
   "src/shared/EngineCreate.cpp",
+  "src/shared/OfficeConvert_win.cpp",
   "src/shared/EngineDjvuDec.cpp",
   "src/shared/EngineCaj.cpp",
   "src/shared/EngineDvi.cpp",

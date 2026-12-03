@@ -48,7 +48,7 @@ enum class FileType : u8 {
     Lit = 38,
     Ico = 39,
 
-    // Office Open XML, rendered by MuPDF. Only found by sniffing the content
+    // Office packages rendered by MuPDF
     Docx = 40,
     Xlsx = 41,
     Pptx = 42,
@@ -58,6 +58,11 @@ enum class FileType : u8 {
     // CNKI: CAJ, KDH, HN, C8, TEB
     Caj = 45,
     Ofd = 46,
+    Hwpx = 47,
+    Doc = 48,
+    Wps = 49,
+    Ppt = 50,
+    Dps = 51,
 };
 
 // embedded PDF files have paths like "c:/foo.pdf:${pdfStreamNo}"
@@ -95,5 +100,6 @@ TempStr GfxFileExtFromDataTemp(Str);
 TempStr GfxFileExtFromTypeTemp(FileType);
 TempStr GetExtForFileTypeTemp(FileType);
 bool IsOfficeFileType(FileType);
+bool IsLegacyOfficeType(FileType);
 
 int FileTypeIndexOf(const FileType* types, int nTypes, FileType ft);

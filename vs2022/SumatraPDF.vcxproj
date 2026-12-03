@@ -2230,6 +2230,7 @@
     <ClCompile Include="..\src\shared\MobiDoc.cpp" />
     <ClCompile Include="..\src\shared\NavFilesInFolderCommon.cpp" />
     <ClCompile Include="..\src\shared\NotificationsCommon.cpp" />
+    <ClCompile Include="..\src\shared\OfficeConvert_win.cpp" />
     <ClCompile Include="..\src\shared\OleDragDropCommon_win.cpp" />
     <ClCompile Include="..\src\shared\OpenFileFilters_win.cpp" />
     <ClCompile Include="..\src\shared\OpenFromUrlCommon.cpp" />
