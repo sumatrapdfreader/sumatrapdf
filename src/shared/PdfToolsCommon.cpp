@@ -1895,16 +1895,15 @@ enum class PageOcrResult {
     Failed
 };
 
-static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrPageInput& input,
-                                  const OcrEngine& ocr, OcrPageMode mode, AtomicInt* cancelled, Str cacheIdentity) {
+static bool ReadOcrPage(EngineBase* engine, int pageNo, int rotation, const OcrPageInput& input, const OcrEngine& ocr,
+                        OcrPageMode mode, AtomicInt* cancelled, Str cacheIdentity, PageText& result) {
     float dpi = OcrRenderDpi(engine, input.area, ocr);
     auto* px = RenderSelectionPixmap(engine, rotation, pageNo, input.area, dpi);
     if (!px) {
-        return PageOcrResult::Failed;
+        return false;
     }
     MaskOcrSourceText(px, engine, pageNo, rotation, input);
     TempStr cachePath = OcrCachePathTemp(cacheIdentity, *px, pageNo);
-    PageText result;
     bool hit = mode != OcrPageMode::Redo && ReadOcrCache(cachePath, result);
     if (hit) {
         logf("PageOcr: disk cache hit for page %d\n", pageNo);
@@ -1914,12 +1913,19 @@ static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, 
     if (!hit && ok && (result.nCodepoints || mode != OcrPageMode::Redo) && !(cancelled && AtomicIntGet(cancelled))) {
         WriteOcrCache(cachePath, result);
     }
-    bool cached = false;
     if (ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled))) {
         AlignPageOcr(engine, pageNo, rotation, input.area, dpi, result);
-        ok = !len(input.source.text) || CombineOcrText(engine, pageNo, rotation, input.source, result);
-        cached = ok && engine->CacheOcrPageText(pageNo, revision, input.source, &result, mode);
+        return !len(input.source.text) || CombineOcrText(engine, pageNo, rotation, input.source, result);
     }
+    return ok;
+}
+
+static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrPageInput& input,
+                                  const OcrEngine& ocr, OcrPageMode mode, AtomicInt* cancelled, Str cacheIdentity) {
+    PageText result;
+    bool ok = ReadOcrPage(engine, pageNo, rotation, input, ocr, mode, cancelled, cacheIdentity, result);
+    bool cached = ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled)) &&
+                  engine->CacheOcrPageText(pageNo, revision, input.source, &result, mode);
     FreePageText(&result);
     if (!ok) {
         return PageOcrResult::Failed;
@@ -2069,7 +2075,108 @@ static void RunPageOcr(PageOcrJob* job) {
     }
     uitask::Post(MkFunc0(FinishPageOcr, job), "FinishPageOcr");
 }
+
+struct OcrTextJob : PdfToolJob {
+    EngineBase* engine = nullptr;
+    Vec<int> pages;
+    Vec<int> rotations;
+    Str language;
+    OcrBackend backend = OcrBackend::Auto;
+    u64 revision = 0;
+    bool canPersist = false;
+
+    ~OcrTextJob() override {
+        SafeEngineRelease(&engine);
+        str::Free(language);
+    }
+
+    int Run() override;
+};
+
+int OcrTextJob::Run() {
+    OcrEngine ocr;
+    bool ready = false;
+    TempStr cacheIdentity;
+    str::Builder text;
+    for (int i = 0; i < len(pages); ++i) {
+        if (AtomicIntGet(&cancelled) || engine->TextCacheRevision() != revision) {
+            return 1;
+        }
+        PostPdfToolJobProgress(this, i);
+        int page = pages[i];
+        PageText result;
+        defer {
+            FreePageText(&result);
+        };
+        Str content = engine->GetTextForPage(page);
+        if (!engine->HasOcrText(page)) {
+            auto input = GetOcrPageInput(engine, page);
+            if (!input.area.IsEmpty()) {
+                if (!ready) {
+                    auto error = ConfigureOcr(backend, language, ocr);
+                    if (len(error)) {
+                        str::ReplaceWithCopy(&failMsg, error);
+                        return 1;
+                    }
+                    if (canPersist) {
+                        cacheIdentity = OcrCacheIdentityTemp(ocr);
+                    }
+                    ready = true;
+                }
+                if (!ReadOcrPage(engine, page, rotations[i], input, ocr, OcrPageMode::Add, &cancelled, cacheIdentity,
+                                 result)) {
+                    str::ReplaceWithCopy(&failMsg, fmt(Tr("Couldn't recognize text on page %d.").s, page));
+                    return 1;
+                }
+                if (result.nCodepoints) {
+                    content = result.text;
+                }
+            }
+        }
+        if (!text.Append(content) || !text.AppendChar('\n')) {
+            return 1;
+        }
+    }
+    if (AtomicIntGet(&cancelled) || engine->TextCacheRevision() != revision) {
+        return 1;
+    }
+    return file::WriteFileAtomic(destPath, ToStr(text)) ? 0 : 1;
+}
 #endif
+
+PdfToolJob* NewOcrTextJob(WindowTab* tab, Str range, Str destPath) {
+#if OS_WASM
+    return nullptr;
+#else
+    if (!CanRecognizePages(tab) || !len(destPath) || path::IsSame(tab->filePath, destPath)) {
+        return nullptr;
+    }
+    auto* dm = tab->AsFixed();
+    if (!dm) {
+        return nullptr;
+    }
+    Vec<int> pages;
+    if (!PageRangeOk(range, dm->PageCount(), true, pages)) {
+        return nullptr;
+    }
+    auto* job = new OcrTextJob();
+    InitJob(job, StrL("ExtractOcrText"), destPath, Tr("Failed to extract text."), Tr("Extract Text"));
+    job->engine = dm->GetEngine();
+    job->engine->AddRef();
+    job->pages = pages;
+    for (int page : pages) {
+        VecAppend(job->rotations, dm->PageRotation(page));
+    }
+    job->language = str::Dup(DefaultOcrLanguage());
+    job->backend = PreferredOcr();
+    job->revision = job->engine->TextCacheRevision();
+    job->canPersist = CanPersistPageOcr(job->engine);
+    job->canCancel = true;
+    job->nTotal = len(pages);
+    job->done = PdfToolDone::ShowDest;
+    return job;
+#endif
+}
 
 bool IsPageOcrRunning(MainWindow* win) {
 #if !OS_WASM

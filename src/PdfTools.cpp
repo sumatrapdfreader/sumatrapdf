@@ -670,8 +670,11 @@ void ShowPdfBakeDialog(MainWindow* win) {
 // --- Extract PDF Text dialog ---
 
 struct PdfExtractTextDialog : PdfPagesDialog {
+    Checkbox* recognizeScans = nullptr;
     bool Create(MainWindow* win, WindowTab* tab);
     void DoIt(VirtMouseEvent* ev = nullptr) override;
+    void JobEnded() override;
+    void JobProgress(int nDone, int nTotal) override;
 };
 
 void PdfExtractTextDialog::DoIt(VirtMouseEvent*) {
@@ -688,6 +691,14 @@ void PdfExtractTextDialog::DoIt(VirtMouseEvent*) {
     logf("PdfExtractTextDoIt: extracting text from '%s' to '%s', pages: %s\n", srcPath, destPath, pages);
 
     WindowTab* tab = SrcTab();
+    if (recognizeScans && recognizeScans->IsChecked()) {
+        if (auto* job = NewOcrTextJob(tab, pages, destPath)) {
+            RunJob(job);
+        } else {
+            MessageBoxWarning(hwnd, Tr("Failed to extract text."), Tr("Extract Text"));
+        }
+        return;
+    }
     bool isPdf = tab && IsPdfDoc(tab);
     if (isPdf) {
         // use muconvert for PDF
@@ -721,6 +732,17 @@ bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
     AddPagesLine(fmt("1-%d", pageCount));
+    if (CanRecognizePages(tab)) {
+        Checkbox::CreateArgs args;
+        args.parent = hwnd;
+        args.text = Tr("Recognize scanned text (OCR)");
+        args.font = fontText;
+        args.isRtl = IsUIRtl();
+        recognizeScans = new Checkbox();
+        recognizeScans->Create(args);
+        recognizeScans->SetColors(colTxt, colBg);
+        AddLine({})->AddChild(recognizeScans);
+    }
     TempStr noExt = path::GetPathNoExtTemp(srcPath);
     TempStr txtPath = str::JoinTemp(noExt, StrL(".txt"));
     AddFilesBlock(MakeUniqueFilePathTemp(txtPath), L"Text Files\0*.txt\0All Files\0*.*\0", L"txt");
@@ -729,6 +751,16 @@ bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
     pagesEdit->onTextChanged = MkMethod0<PdfPagesDialog, &PdfPagesDialog::UpdatePages>(this);
     UpdatePages();
     return true;
+}
+
+void PdfExtractTextDialog::JobEnded() {
+    hintText->SetText(PageRangeHint());
+    UpdatePages();
+}
+
+void PdfExtractTextDialog::JobProgress(int nDone, int nTotal) {
+    hintText->SetText(fmt(Tr("Page %d of %d").s, nDone + 1, nTotal));
+    HwndInvalidate(hwnd);
 }
 
 void ShowPdfExtractTextDialog(MainWindow* win) {

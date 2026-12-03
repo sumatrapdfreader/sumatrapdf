@@ -190,6 +190,42 @@ async function clickToolLabel(client: ControlClient, window: string, label: stri
   await request(client, tool, ["input", window, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
 }
 
+async function checkTextExport(client: ControlClient, pid: number, output: string, mode: "selectable" | "ocr") {
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdDocumentExtractText"]);
+  const tool = "pdfextracttext";
+  const dialog = await waitToolWindow(client, pid, tool, { title: "Extract Text From PDF" });
+  if (!dialog) {
+    throw new Error("Extract Text From PDF did not open");
+  }
+  const label = "Recognize scanned text (OCR)";
+  if (USE_NG) {
+    if (mode === "ocr") {
+      await clickToolLabel(client, tool, label);
+    }
+    await clickToolLabel(client, tool, "Extract Text");
+  } else {
+    let pages = 0;
+    let checkbox = 0;
+    enumChildWindows(dialog, (child) => {
+      if (getClassName(child) === "Edit" && getControlText(child) === "1-4") pages = child;
+      if (getClassName(child) === "Button" && getControlText(child) === label) checkbox = child;
+      return true;
+    });
+    if (mode === "ocr") {
+      if (!checkbox) throw new Error(`Missing ${label} checkbox`);
+      const BM_CLICK = 0x00f5;
+      sendMessage(checkbox, BM_CLICK, 0, 0);
+    }
+    if (!pages) throw new Error("Missing page range field");
+    await pressEnter(pages);
+  }
+  await pollUntil(() => existsSync(output), Boolean, { timeoutMs: 30_000 });
+  const text = readFileSync(output, "utf8");
+  if (!text.includes("Original visible label") || text.includes(phrase) !== (mode === "ocr")) {
+    throw new Error(`Unexpected plain text export (${mode}): ${text}`);
+  }
+}
+
 async function checkRegionOcr(client: ControlClient, language = "eng") {
   const marker = "unchanged before OCR";
   await pollUntil(() => setClipboardText(marker), Boolean);
@@ -445,6 +481,8 @@ export async function testit(): Promise<void> {
   const replaceDst = tmpPath("pdf-searchable-replace.1.pdf");
   const mixedSrc = tmpPath("pdf-searchable-mixed.pdf");
   const mixedDst = tmpPath("pdf-searchable-mixed.1.pdf");
+  const mixedTxt = tmpPath("pdf-searchable-mixed.txt");
+  const mixedOcrTxt = tmpPath("pdf-searchable-mixed.1.txt");
   const cacheSrc = tmpPath("pdf-searchable-cache.pdf");
   const cacheLog = tmpPath("pdf-searchable-cache.log");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
@@ -506,6 +544,12 @@ export async function testit(): Promise<void> {
       throw new Error("OCR modified the input file");
     }
     writeFileSync(mixedSrc, makeMixedFixture(printed, png, "scan-only"), "latin1");
+    await withControlledSumatra(EXE, (client, proc) => checkTextExport(client, proc.pid, mixedTxt, "selectable"), [
+      mixedSrc,
+    ]);
+    await withControlledSumatra(EXE, (client, proc) => checkTextExport(client, proc.pid, mixedOcrTxt, "ocr"), [
+      mixedSrc,
+    ]);
     await withControlledSumatra(
       EXE,
       async (client, proc) => {
@@ -714,6 +758,8 @@ export async function testit(): Promise<void> {
       replaceDst,
       mixedSrc,
       mixedDst,
+      mixedTxt,
+      mixedOcrTxt,
       cacheSrc,
       cacheLog,
     ]) {

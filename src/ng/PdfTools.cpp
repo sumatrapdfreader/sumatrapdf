@@ -277,6 +277,7 @@ struct PdfToolDlg {
     // Add Watermark's text, Add Page Numbers' format ({n}, {total})
     gpui::InputState* textEdit = nullptr;
     PdfOcrText ocrTextMode = PdfOcrText::Keep;
+    bool extractOcr = false;
     // Add Page Numbers: where on the page
     DialogSelect ddPosition;
     DialogSelect ddFlip;
@@ -435,6 +436,7 @@ struct PdfToolView {
     static void OnInput(PdfToolView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnDetectSkew(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnReplaceOcr(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnExtractOcr(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnMergeAdjustApply(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnMergeAdjustCancel(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
 };
@@ -911,6 +913,12 @@ static void PdfExtractTextDoIt() {
     logf("PdfExtractTextDoIt: extracting text from '%s' to '%s', pages: %s\n", gTool.srcPath, destPath, pages);
 
     WindowTab* tab = ToolSrcTab();
+    if (gTool.extractOcr) {
+        if (auto* job = NewOcrTextJob(tab, pages, destPath)) {
+            RunToolJob(job);
+        }
+        return;
+    }
     bool isPdf = tab && IsPdfDoc(tab);
     if (isPdf) {
         // use muconvert for PDF
@@ -2551,6 +2559,10 @@ static bool ActionEnabled() {
     if (gTool.job || len(DestPathTemp()) == 0) {
         return false;
     }
+    if (gTool.kind == PdfToolKind::ExtractText && gTool.extractOcr &&
+        (!CanRecognizePages(ToolSrcTab()) || path::IsSame(gTool.srcPath, DestPathTemp()))) {
+        return false;
+    }
     if (IsPageRangeTool() || gTool.kind == PdfToolKind::ExtractText || gTool.kind == PdfToolKind::ExportMarkdown) {
         Vec<int> parsed;
         bool isExtract = gTool.kind != PdfToolKind::DeletePages;
@@ -2744,6 +2756,12 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
 void PdfToolView::OnReplaceOcr(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
     ToolScope scope(ToolForCx(cx));
     gTool.ocrTextMode = gTool.ocrTextMode == PdfOcrText::Keep ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+    gp::Notify(cx);
+}
+
+void PdfToolView::OnExtractOcr(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    gTool.extractOcr = !gTool.extractOcr;
     gp::Notify(cx);
 }
 
@@ -3548,6 +3566,7 @@ void ShowPdfExtractTextDialog(MainWindow* win) {
     if (!StartToolDialog(win, PdfToolKind::ExtractText, MakeUniqueFilePathTemp(txtPath), StrL(".txt"))) {
         return;
     }
+    gTool.extractOcr = false;
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 1;
     gTool.pagesEdit = NewInput(win, fmt("1-%d", pageCount));
     gTool.focusPages = true;
@@ -4945,6 +4964,19 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
     int nLines = 0;
     switch (gTool.kind) {
         case PdfToolKind::ExtractText:
+            col->Child(ToolPagesLine(cx, true));
+            nLines++;
+            if (CanRecognizePages(ToolSrcTab())) {
+                col->Child(ToolLine(cx, {})->Child(gpc::Checkbox::New(cx, GStrL("pdftool-extract-ocr"))
+                                                       ->Label(ToGpui(Tr("Recognize scanned text (OCR)")))
+                                                       ->Checked(gTool.extractOcr)
+                                                       ->Disabled(gTool.job != nullptr)
+                                                       ->OnClick(gp::ListenTo(gToolView, &PdfToolView::OnExtractOcr))
+                                                       ->IntoEl()));
+                nLines++;
+            }
+            hint = PageRangeHint();
+            break;
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::DeletePages:
         case PdfToolKind::ExtractPages:

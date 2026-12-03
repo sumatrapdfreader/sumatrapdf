@@ -318,6 +318,7 @@ void ListOcrLanguages(StrVec& codes, StrVec& labels);
 TempStr PdfOcrDataDirTemp(Str language);
 enum class PdfOcrText;
 PdfToolJob* NewPdfOcrJob(EngineBase*, const Vec<int>& pages, Str language, PdfOcrText, Str destPath);
+PdfToolJob* NewOcrTextJob(WindowTab*, Str range, Str destPath);
 PdfToolJob* NewImagesJob(EngineBase* engine, int rotation, Str templatePath, const Vec<int>& pages, int dpi);
 PdfToolJob* NewEpubToPdfJob(Str srcPath, Str destPath, const EbookPdfPageSize& ps, int fontSize);
 PdfToolJob* NewCajToPdfJob(Str srcPath, Str destPath);
