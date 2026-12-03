@@ -433,6 +433,7 @@ const CommandInfo gCommands[] = {
     {CmdSearchScannedPages, "CmdSearchScannedPages\0", StrL("Search Scanned Pages")},
     {CmdCancelPageOcr, "CmdCancelPageOcr\0", StrL("Cancel Page OCR")},
     {CmdChooseOcrLanguage, "CmdChooseOcrLanguage\0", StrL("Choose OCR Language...")},
+    {CmdRedoPageOcr, "CmdRedoPageOcr\0", StrL("Redo OCR on This Page")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -579,9 +580,11 @@ static const ArgSpec argSpecs[] = {
     {CmdStripGroupColor, kCmdArgColor, CommandArg::Type::Color}, // default
 
     {CmdCopyTextFromScannedRegion, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
-    {CmdRecognizeTextOnPage, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
-    {CmdRecognizeTextRange, kCmdArgOcrPages, CommandArg::Type::String}, // default
+    {CmdRecognizeTextOnPage, kCmdArgOcrLanguage, CommandArg::Type::String},       // default
+    {CmdRecognizeTextRange, kCmdArgOcrPages, CommandArg::Type::String},           // default
     {CmdRecognizeTextRange, kCmdArgOcrLanguage, CommandArg::Type::String},
+    {CmdRedoPageOcr, kCmdArgOcrPages, CommandArg::Type::String}, // default
+    {CmdRedoPageOcr, kCmdArgOcrLanguage, CommandArg::Type::String},
 
     {CmdNone, StrL(""), CommandArg::Type::None}, // sentinel
 };

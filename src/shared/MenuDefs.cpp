@@ -1335,6 +1335,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdRecognizeTextOnPage,
     },
     {
+        TrN("Redo OCR on This Page"),
+        CmdRedoPageOcr,
+    },
+    {
         TrN("Recognize Text on Pages..."),
         CmdRecognizeTextRange,
     },

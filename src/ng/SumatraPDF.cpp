@@ -7441,6 +7441,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdRecognizeTextOnPage:
             RecognizeTextOnPage(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
+        case CmdRedoPageOcr:
+            RedoPageOcr(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
+                        GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
         case CmdRecognizeTextRange:
             RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
                                GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));

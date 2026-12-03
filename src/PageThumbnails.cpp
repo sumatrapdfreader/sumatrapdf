@@ -20,6 +20,7 @@
 #include "DisplayMode.h"
 #include "DocController.h"
 #include "EngineBase.h"
+#include "Commands.h"
 #include "DisplayModel.h"
 #include "MainWindow.h"
 #include "Theme.h"
@@ -541,7 +542,8 @@ void PageThumbnailsCtrl::OnThumbMouseUp(VirtMouseEvent* ev) {
     if (!menu) {
         return;
     }
-    AppendMenuW(menu, MF_STRING, 1, CWStrTemp(Tr("Recognize Text on Selected Pages")));
+    AppendMenuW(menu, MF_STRING, CmdRecognizeTextRange, CWStrTemp(Tr("Recognize Text on Selected Pages")));
+    AppendMenuW(menu, MF_STRING, CmdRedoPageOcr, CWStrTemp(Tr("Redo OCR on Selected Pages")));
     POINT screen{ev->ptWindow.x, ev->ptWindow.y};
     HWND hwnd = GetHwnd();
     ClientToScreen(hwnd, &screen);
@@ -549,8 +551,9 @@ void PageThumbnailsCtrl::OnThumbMouseUp(VirtMouseEvent* ev) {
     auto* source = dm;
     int action = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd, nullptr);
     DestroyMenu(menu);
-    if (action == 1 && IsMainWindowValid(owner) && owner->AsFixed() == source) {
-        RecognizeTextOnPages(owner, pages, {});
+    if (action && IsMainWindowValid(owner) && owner->AsFixed() == source) {
+        auto mode = action == CmdRedoPageOcr ? OcrPageMode::Redo : OcrPageMode::Add;
+        RecognizeTextOnPages(owner, pages, {}, mode);
     }
 }
 

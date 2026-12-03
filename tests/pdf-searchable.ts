@@ -257,6 +257,22 @@ async function checkOcrLanguage(client: ControlClient, pid: number, language: st
   }
 }
 
+async function checkRedoOcr(client: ControlClient, log: string) {
+  const completed = () => readFileSync(log, "utf8").match(/PageOcr: recognized=\d+ cancelled=\d+ failed=\d+/g) ?? [];
+  for (const [command, count] of [
+    ["CmdRedoPageOcr language: ocr_test_missing", 0],
+    ["CmdRedoPageOcr pages: 1-2 language: eng", 1],
+  ] as const) {
+    const previous = completed().length;
+    await request(client, ControlCommand.TestInvokeCommand, [command]);
+    const newer = await pollUntil(completed, (entries) => entries.length > previous);
+    if (newer.at(-1) !== `PageOcr: recognized=${count} cancelled=0 failed=0`) {
+      throw new Error(`Unexpected redo OCR result: ${newer.at(-1)}`);
+    }
+    await request(client, ControlCommand.TestSelectWordEdges, ["SEARCHABLE"]);
+  }
+}
+
 async function checkBatchOcr(client: ControlClient, pid: number) {
   const contents = async () => String((await client.request(ControlCommand.TestFindWindowContents))[1] ?? "");
   const matches = (n: number) =>
@@ -390,6 +406,7 @@ export async function testit(): Promise<void> {
         await client.waitForRenderIdle();
         await checkRegionOcr(client);
         await checkPageOcr(client, "automatic PDF OCR");
+        await checkRedoOcr(client, log);
         await runOcrDialog(client, proc.pid, "1-3");
         await pollUntil(() => existsSync(dst), Boolean, {
           timeoutMs: 30_000,

@@ -1614,6 +1614,7 @@ struct PageOcrJob {
     int added = 0;
     int failed = 0;
     OcrBackend backend = OcrBackend::Auto;
+    OcrPageMode mode = OcrPageMode::Add;
     Str language;
     Str status;
 
@@ -1681,6 +1682,9 @@ static void FinishPageOcr(PageOcrJob* job) {
         return;
     }
     if (job->added) {
+        if (job->mode == OcrPageMode::Redo) {
+            DeleteOldSelectionInfo(win, true);
+        }
         RefreshFindAfterTextChange(win);
         if (job->engine->isImageCollection) {
             ToolbarUpdateStateForWindow(win, true);
@@ -1757,7 +1761,7 @@ enum class PageOcrResult {
 };
 
 static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, u64 revision, const OcrEngine& ocr,
-                                  AtomicInt* cancelled) {
+                                  OcrPageMode mode, AtomicInt* cancelled) {
     RectF page = engine->PageMediabox(pageNo);
     if (page.IsEmpty()) {
         return PageOcrResult::Failed;
@@ -1770,7 +1774,7 @@ static PageOcrResult CachePageOcr(EngineBase* engine, int pageNo, int rotation, 
     bool cached = false;
     if (ok && result.nCodepoints && !(cancelled && AtomicIntGet(cancelled))) {
         AlignPageOcr(engine, pageNo, rotation, page, dpi, result);
-        cached = engine->CacheOcrPageText(pageNo, revision, &result);
+        cached = engine->CacheOcrPageText(pageNo, revision, &result, mode);
     }
     FreePageText(&result);
     if (!ok) {
@@ -1835,8 +1839,8 @@ bool SearchOcrPage(SearchOcr* session, int pageNo) {
         session->ocr.dataDir = session->dataDir;
         session->ready = true;
     }
-    return CachePageOcr(engine, pageNo, session->rotation, session->revision, session->ocr, nullptr) ==
-           PageOcrResult::Cached;
+    return CachePageOcr(engine, pageNo, session->rotation, session->revision, session->ocr, OcrPageMode::Add,
+                        nullptr) == PageOcrResult::Cached;
 #else
     return false;
 #endif
@@ -1873,7 +1877,8 @@ static void RunPageOcr(PageOcrJob* job) {
             lastUpdate = now;
         }
         int pageNo = job->pages[i];
-        if (len(job->engine->GetTextForPage(pageNo))) {
+        if (len(job->engine->GetTextForPage(pageNo)) &&
+            (job->mode != OcrPageMode::Redo || !job->engine->HasOcrText(pageNo))) {
             if (len(job->pages) == 1) {
                 job->status = str::Dup(Tr("This page already has selectable text."));
             }
@@ -1887,7 +1892,8 @@ static void RunPageOcr(PageOcrJob* job) {
             }
             ready = true;
         }
-        auto result = CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, ocr, &job->cancelled);
+        auto result =
+            CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, ocr, job->mode, &job->cancelled);
         if (result == PageOcrResult::Cached && ++job->added == 1) {
             logf("PageOcr: first page recognized in batch of %d\n", len(job->pages));
         }
@@ -1926,7 +1932,7 @@ bool CanRecognizePages(WindowTab* tab) {
            HasPermission(Perm::CopySelection) && (gDisableDocumentRestrictions || engine->allowsCopyingText);
 }
 
-void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language) {
+void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, OcrPageMode mode) {
 #if !OS_WASM
     auto* tab = win ? win->CurrentTab() : nullptr;
     auto* dm = tab ? tab->AsFixed() : nullptr;
@@ -1963,6 +1969,7 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language) 
         return;
     }
     job->textRevision = engine->TextCacheRevision();
+    job->mode = mode;
     job->language = str::Dup(language);
     job->backend = PreferredOcr();
     VecAppend(gPageOcrJobs, job);
@@ -1988,21 +1995,34 @@ void RecognizeTextOnPage(MainWindow* win, Str language) {
     if (dm) {
         Vec<int> pages;
         VecAppend(pages, dm->CurrentPageNo());
-        RecognizeTextOnPages(win, pages, language);
+        RecognizeTextOnPages(win, pages, language, OcrPageMode::Add);
+    }
+}
+
+static void RunOcrRange(MainWindow* win, Str range, Str language, OcrPageMode mode) {
+    auto* dm = win ? win->AsFixed() : nullptr;
+    Vec<int> pages;
+    if (dm && ParseDeletePages(range, dm->PageCount(), pages)) {
+        RecognizeTextOnPages(win, pages, language, mode);
+    } else if (win) {
+        ShowWarningNotification(win, Tr("Enter a valid page range."), kNotif5SecsTimeOut);
     }
 }
 
 void RecognizeTextRange(MainWindow* win, Str range, Str language) {
-    if (!len(range)) {
+    if (len(range)) {
+        RunOcrRange(win, range, language, OcrPageMode::Add);
+    } else {
         ShowRecognizeRangeDialog(win);
-        return;
     }
-    auto* dm = win ? win->AsFixed() : nullptr;
-    Vec<int> pages;
-    if (dm && ParseDeletePages(range, dm->PageCount(), pages)) {
-        RecognizeTextOnPages(win, pages, language);
-    } else if (win) {
-        ShowWarningNotification(win, Tr("Enter a valid page range."), kNotif5SecsTimeOut);
+}
+
+void RedoPageOcr(MainWindow* win, Str range, Str language) {
+    if (auto* dm = win ? win->AsFixed() : nullptr) {
+        if (!len(range)) {
+            range = fmt("%d", dm->CurrentPageNo());
+        }
+        RunOcrRange(win, range, language, OcrPageMode::Redo);
     }
 }
 

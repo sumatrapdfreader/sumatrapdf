@@ -12276,6 +12276,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdRecognizeTextOnPage:
             RecognizeTextOnPage(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
+        case CmdRedoPageOcr:
+            RedoPageOcr(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
+                        GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
         case CmdRecognizeTextRange:
             RecognizeTextRange(win, GetCommandStringArg(cmd, kCmdArgOcrPages, {}),
                                GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));

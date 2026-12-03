@@ -1466,8 +1466,15 @@ u64 EngineBase::TextCacheRevision() {
     return pageTextCache->revision;
 }
 
-// Takes ownership only when the page is still textless and its contents have not changed.
-bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text) {
+bool EngineBase::HasOcrText(int pageNo) {
+    Location loc = TextLocation(pageNo);
+    ScopedMutex scope(&textCacheLock);
+    auto* entry = pageTextCache->Peek(loc);
+    return entry && entry->recognized;
+}
+
+// Replaces a successful earlier recognition only on an explicit redo.
+bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text, OcrPageMode mode) {
     Location loc = TextLocation(pageNo);
     if (!loc.IsValid() || !text->nCodepoints) {
         return false;
@@ -1478,7 +1485,7 @@ bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text) {
         return false;
     }
     auto* entry = pageTextCache->Ensure(loc, count);
-    if (len(entry->data.text)) {
+    if (len(entry->data.text) && (mode != OcrPageMode::Redo || !entry->recognized)) {
         return false;
     }
     if (entry->data.text.s || entry->data.coords || entry->data.quads) {
@@ -1486,8 +1493,10 @@ bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text) {
     }
     entry->data = *text;
     entry->state = TextExtractionState::Finished;
-    entry->recognized = true;
-    pageTextCache->recognizedPages++;
+    if (!entry->recognized) {
+        entry->recognized = true;
+        pageTextCache->recognizedPages++;
+    }
     *text = {};
     return true;
 }

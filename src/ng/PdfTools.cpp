@@ -2529,7 +2529,7 @@ static void PdfOcrDoIt() {
     }
     if (gTool.kind == PdfToolKind::RecognizePages) {
         if (gTool.win->AsFixed() == dm) {
-            RecognizeTextOnPages(gTool.win, pages, InputTextTemp(gTool.textEdit));
+            RecognizeTextOnPages(gTool.win, pages, InputTextTemp(gTool.textEdit), OcrPageMode::Add);
             ClosePdfToolDialog();
         }
         return;

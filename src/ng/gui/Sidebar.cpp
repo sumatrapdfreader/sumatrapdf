@@ -1914,6 +1914,11 @@ static uint32_t ActThumbOcr() {
     return id;
 }
 
+static uint32_t ActThumbRedoOcr() {
+    static uint32_t id = gp::ActionOf(GStrL("sumatra::ThumbRedoOcr"));
+    return id;
+}
+
 void SidebarView::OnThumbOcr(SidebarView* self, gp::Ctx*, const gp::ActionEvent* ev) {
     auto* ui = Ui(self->win);
     if (self->win->AsFixed() != ui->thumbOcrDoc) {
@@ -1926,7 +1931,8 @@ void SidebarView::OnThumbOcr(SidebarView* self, gp::Ctx*, const gp::ActionEvent*
     } else {
         VecAppend(pages, page);
     }
-    RecognizeTextOnPages(self->win, pages, {});
+    auto mode = ev->action == ActThumbRedoOcr() ? OcrPageMode::Redo : OcrPageMode::Add;
+    RecognizeTextOnPages(self->win, pages, {}, mode);
 }
 
 void SidebarView::OnThumbScroll(SidebarView* self, gp::Ctx* cx, const gp::ScrollEvent* ev) {
@@ -2362,11 +2368,13 @@ static gp::El* BuildThumbPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
             if (canOcr) {
                 auto* menu = gpc::PopupMenu::New(cx, GpuiDup(cx->a, fmt("thumb-ocr-menu-%d", pageNo)))->MinW(240);
                 menu->MenuWithAction(ToGpui(Tr("Recognize Text on Selected Pages")), ActThumbOcr(), pageNo);
+                menu->MenuWithAction(ToGpui(Tr("Redo OCR on Selected Pages")), ActThumbRedoOcr(), pageNo);
                 auto* context = gpc::ContextMenu::New(cx, GpuiDup(cx->a, fmt("thumb-ocr-%d", pageNo)))
                                     ->Child(cell)
                                     ->Menu(TrackPopup(cx, menu))
                                     ->IntoEl();
                 context->OnAction(ActThumbOcr(), gp::ListenTo(ui->view, &SidebarView::OnThumbOcr));
+                context->OnAction(ActThumbRedoOcr(), gp::ListenTo(ui->view, &SidebarView::OnThumbOcr));
                 cell = context;
             }
             rowEl->Child(cell);

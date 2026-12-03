@@ -1552,7 +1552,7 @@ void PdfOcrDialog::DoIt(VirtMouseEvent*) {
     if (recognizeOnly) {
         if (tab && tab == win->CurrentTab() && PdfOcrLanguageOk(lang) &&
             ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
-            RecognizeTextOnPages(win, pages, lang);
+            RecognizeTextOnPages(win, pages, lang, OcrPageMode::Add);
             Close();
         }
         return;

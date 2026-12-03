@@ -434,6 +434,7 @@ const commandsRaw = [
     "CmdSearchScannedPages", "Search Scanned Pages",
     "CmdCancelPageOcr", "Cancel Page OCR",
     "CmdChooseOcrLanguage", "Choose OCR Language...",
+    "CmdRedoPageOcr", "Redo OCR on This Page",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
