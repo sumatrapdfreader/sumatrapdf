@@ -32,6 +32,7 @@ struct AppCommandCtx {
     bool isMarkdown = false;
     bool isCbx = false;
     bool isImageCollection = false;
+    bool hasRecognizedImageText = false;
     bool isEpub = false;
     bool isOfd = false;
     // reflowable document (epub, mobi, fb2, ...): the ebook settings apply

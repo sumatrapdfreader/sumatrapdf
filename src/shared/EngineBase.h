@@ -582,9 +582,12 @@ class EngineBase {
     virtual bool TryExtractPageText(int pageNo, PageText* out);
 
     bool HasTextForPage(int pageNo);
+    bool CanSelectPageText();
     void RequestTextExtraction(int pageNo);
     Str GetTextForPage(int pageNo, int* lenOut = nullptr, Rect** coordsOut = nullptr, QuadF** quadsOut = nullptr);
     bool TryGetTextForPage(int pageNo, int* lenOut = nullptr, Rect** coordsOut = nullptr, QuadF** quadsOut = nullptr);
+    u64 TextCacheRevision();
+    bool CacheOcrPageText(int pageNo, u64 revision, PageText* text);
     void InvalidateTextForPage(int pageNo);
     virtual void ReleaseTextExtractionThreadContext() {}
     // pages where clipping doesn't help are rendered in larger tiles

@@ -126,6 +126,28 @@ async function checkRegionOcr(client: ControlClient) {
   }
 }
 
+async function checkPageOcr(client: ControlClient, scale = 1) {
+  const word = "SEARCHABLE";
+  const [before] = await client.request(ControlCommand.TestSelectWordEdges, [word]);
+  if (before === 0) {
+    throw new Error("The scan already had selectable text");
+  }
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdRecognizeTextOnPage language: eng"]);
+  const [, selection] = await pollUntil(
+    () => client.request(ControlCommand.TestSelectWordEdges, [word]),
+    ([code, output]) => code === 0 && String(output).split(/\r?\n/).includes(`text=${word}`),
+    { error: ([, output]) => `Page OCR did not make the word selectable: ${output}` },
+  );
+  const start = /p0=([\d.]+),([\d.]+)/.exec(String(selection));
+  if (!start || Math.abs(Number(start[1]) / scale - 36) > 12 || Math.abs(Number(start[2]) / scale - 82) > 17) {
+    throw new Error(`The recognized word was misaligned with the scan: ${selection}`);
+  }
+  const find = await request(client, ControlCommand.TestGoToFindMatch, [word, word.toLowerCase()]);
+  if (!find.includes("OK match=")) {
+    throw new Error(`Page OCR did not provide a highlightable find match: ${find}`);
+  }
+}
+
 async function saveSearchable(client: ControlClient, pid: number, range: string) {
   const all = `1-${pageCount}`;
   await request(client, ControlCommand.TestInvokeCommand, ["CmdSaveSearchablePdf"]);
@@ -191,6 +213,7 @@ export async function testit(): Promise<void> {
   const dst = tmpPath("pdf-searchable.1.pdf");
   const printed = tmpPath("pdf-searchable-print.pdf");
   const png = tmpPath("pdf-searchable-render.png");
+  const image = tmpPath("ocr-page-image.png");
   const text = tmpPath("pdf-searchable-text.txt");
   const geometry = tmpPath("pdf-searchable-geometry.json");
   const log = tmpPath("pdf-searchable.log");
@@ -206,6 +229,7 @@ export async function testit(): Promise<void> {
       async (client, proc) => {
         await client.waitForRenderIdle();
         await checkRegionOcr(client);
+        await checkPageOcr(client);
         await saveSearchable(client, proc.pid, "1-3");
         await pollUntil(() => existsSync(dst), Boolean, {
           timeoutMs: 30_000,
@@ -252,12 +276,33 @@ export async function testit(): Promise<void> {
     if (!before.equals(readFileSync(src))) {
       throw new Error("OCR modified the input file");
     }
+    draw(printed, image, "1");
+    await withControlledSumatra(
+      EXE,
+      async (client) => {
+        await client.waitForRenderIdle();
+        await checkPageOcr(client, 2);
+        const marker = "unchanged before copying OCR text";
+        await pollUntil(() => setClipboardText(marker), Boolean);
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdSelectCurrentPage"]);
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdCopySelection"]);
+        await pollUntil(
+          () => getClipboardText(),
+          (text) => text.includes(phrase),
+          {
+            error: (text) => `Couldn't copy recognized text from the image: ${text}`,
+          },
+        );
+      },
+      ["-view", "single page", "-zoom", "fit page", image],
+    );
     writeFileSync(cancelSrc, before);
     await withControlledSumatra(
       EXE,
       async (client, proc) => {
         await client.waitForRenderIdle();
         await checkRegionOcr(client);
+        await checkPageOcr(client);
         const appLog = () => (existsSync(cancelLog) ? readFileSync(cancelLog, "utf8") : "");
         await pollUntil(appLog, (text) => text.includes("OCR engine: tesseract"), {
           error: "OcrEngine = tesseract did not select Tesseract",
@@ -276,7 +321,7 @@ export async function testit(): Promise<void> {
     );
   } finally {
     rmSync(tessAppdata, { recursive: true, force: true });
-    for (const file of [src, dst, printed, png, text, geometry, log, cancelSrc, cancelledOut, cancelLog]) {
+    for (const file of [src, dst, printed, png, image, text, geometry, log, cancelSrc, cancelledOut, cancelLog]) {
       rmSync(file, { force: true });
     }
   }

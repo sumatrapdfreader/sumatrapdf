@@ -170,8 +170,7 @@ uintptr_t disableIfNoSelection[] = {
     0,
 };
 
-// Needs extracted text. A comic, an image folder or a single image never has
-// any, so these stay out of the menu instead of sitting disabled.
+// Needs extracted text. Hide these for images whose text has not been recognized.
 static const i32 removeIfNoExtractedText[] = {
     CmdSelectCurrentPage,
     CmdShowSelectedText,
@@ -267,6 +266,7 @@ static const i32 removeIfNoCopyPerms[] = {
     CmdCopyImage,
     CmdCopySelectionAsImage,
     CmdCopyTextFromScannedRegion,
+    CmdRecognizeTextOnPage,
     CmdSaveSelectionAsImage,
     CmdSearchGoogleLens,
     CmdSearchGoogleLensPage,
@@ -641,11 +641,12 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
+    bool imageWithoutText = ctx.isImageCollection && !ctx.hasRecognizedImageText;
     if (cmdId == CmdStopReadAloud) {
         if (!ctx.ttsAvailable) {
             return CommandVisibility::Hide;
         }
-        if (ctx.isImageCollection) {
+        if (imageWithoutText) {
             return CommandVisibility::Hide;
         }
         // listed while a session is active (speaking or paused) so speech can be
@@ -694,8 +695,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdToggleHighlightFormFields && !ctx.isPdf) {
         return CommandVisibility::Hide;
     }
-    if (ctx.isImageCollection && (CmdIdInList(cmdId, removeIfNoExtractedText) || cmdId == CmdSelectionHandler ||
-                                  origCmdId == CmdSelectionHandler)) {
+    if (imageWithoutText && (CmdIdInList(cmdId, removeIfNoExtractedText) || cmdId == CmdSelectionHandler ||
+                             origCmdId == CmdSelectionHandler)) {
         return CommandVisibility::Hide;
     }
     // selects the page's text; CHM / markdown use their own select-all
@@ -703,7 +704,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
     // search has nothing to scan; the item stays, greyed, as in the Go To menu
-    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && ctx.isImageCollection) {
+    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 
@@ -852,9 +853,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
                            cmdId == CmdExtendSelectionCharLeft || cmdId == CmdExtendSelectionCharRight ||
                            cmdId == CmdExtendSelectionWordLeft || cmdId == CmdExtendSelectionWordRight;
     if (isTextSelectCmd) {
-        // needs a fixed-page engine with extractable text: image collections
-        // have none and CHM / markdown do their own selection (#4684, #4116)
-        if (ctx.isImageCollection || ctx.isChm || !ctx.engineKind) {
+        // CHM and Markdown do their own selection (#4684, #4116).
+        if (imageWithoutText || ctx.isChm || !ctx.engineKind) {
             return CommandVisibility::Hide;
         }
     }
@@ -1048,6 +1048,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return !OS_WASM && ctx.isFixedPage && ctx.hasDrawnRectSelection ? CommandVisibility::Show
                                                                         : CommandVisibility::Hide;
     }
+    if (cmdId == CmdRecognizeTextOnPage) {
+        bool supported = ctx.isPdf || ctx.engineKind == kindEngineImage;
+        return !OS_WASM && supported && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
     if (cmdId == CmdSearchGoogleLens) {
         bool can = ctx.isFixedPage && ctx.hasSelection;
         return can ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
@@ -1070,13 +1074,12 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
-    // No extractable text on comics, image folders, or single images.
     if (cmdId == CmdToggleReadAloud || cmdId == CmdReadAloudFromTopPage || cmdId == CmdReadAloudSelection ||
         cmdId == CmdReadAloudFromCursorPosition || cmdId == CmdPauseReadAloud || cmdId == CmdContinueReadAloud) {
         if (!ctx.ttsAvailable) {
             return CommandVisibility::Hide;
         }
-        if (ctx.isImageCollection) {
+        if (imageWithoutText) {
             return CommandVisibility::Hide;
         }
     }

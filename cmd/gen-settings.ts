@@ -2082,7 +2082,7 @@ const globalPrefs: Field[] = [
     "OcrEngine",
     Str,
     "auto",
-    "OCR engine for rectangular selections and searchable PDF copies. Auto uses the system engine when it supports the requested language, and Tesseract otherwise. Windows and mac require their respective platforms.",
+    "OCR engine for pages, rectangular selections and searchable PDF copies. Auto uses the system engine when it supports the requested language, and Tesseract otherwise. Windows and mac require their respective platforms.",
   )
     .enum(["auto", "tesseract", "windows", "mac"])
     .ver("3.7"),

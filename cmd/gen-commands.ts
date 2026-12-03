@@ -429,6 +429,7 @@ const commandsRaw = [
     "CmdAdjustPdfPages", "Adjust PDF Pages...",
     "CmdSaveSearchablePdf", "Save as Searchable PDF...",
     "CmdCopyTextFromScannedRegion", "Copy Text from Scanned Region",
+    "CmdRecognizeTextOnPage", "Recognize Text on This Page",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
@@ -440,6 +441,7 @@ export const commands: string[] = commandsRaw.filter((_, i) => commandsRaw[i - (
 export const commandAltDescs: [string, string][] = [
     ["CmdNavigateFilesInFolder", "Browse Files In Folder..."],
     ["CmdAdvancedSettings", "Advanced Options..."],
+    ["CmdRecognizeTextOnPage", "OCR This Page"],
 ];
 
 // Commands that switch something on and off. They take an optional bool

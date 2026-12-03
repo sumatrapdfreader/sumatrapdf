@@ -428,12 +428,14 @@ const CommandInfo gCommands[] = {
     {CmdAdjustPdfPages, "CmdAdjustPdfPages\0", StrL("Adjust PDF Pages...")},
     {CmdSaveSearchablePdf, "CmdSaveSearchablePdf\0", StrL("Save as Searchable PDF...")},
     {CmdCopyTextFromScannedRegion, "CmdCopyTextFromScannedRegion\0", StrL("Copy Text from Scanned Region")},
+    {CmdRecognizeTextOnPage, "CmdRecognizeTextOnPage\0", StrL("Recognize Text on This Page")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
 const CommandInfo gCommandAltDescs[] = {
     {CmdNavigateFilesInFolder, "CmdNavigateFilesInFolder\0", StrL("Browse Files In Folder...")},
     {CmdAdvancedSettings, "CmdAdvancedSettings\0", StrL("Advanced Options...")},
+    {CmdRecognizeTextOnPage, "CmdRecognizeTextOnPage\0", StrL("OCR This Page")},
 };
 const int gCommandAltDescsCount = dimofi(gCommandAltDescs);
 // clang-format on
@@ -573,6 +575,7 @@ static const ArgSpec argSpecs[] = {
     {CmdStripGroupColor, kCmdArgColor, CommandArg::Type::Color}, // default
 
     {CmdCopyTextFromScannedRegion, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
+    {CmdRecognizeTextOnPage, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
 
     {CmdNone, StrL(""), CommandArg::Type::None}, // sentinel
 };

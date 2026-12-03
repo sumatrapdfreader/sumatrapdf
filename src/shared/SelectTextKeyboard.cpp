@@ -104,7 +104,7 @@ bool CanSelectTextWithKeyboard(MainWindow* win) {
         return false;
     }
     EngineBase* engine = dm->GetEngine();
-    return engine && !engine->isImageCollection;
+    return engine && engine->CanSelectPageText();
 }
 
 bool SelectTextWithKeyboardActive(MainWindow* win) {

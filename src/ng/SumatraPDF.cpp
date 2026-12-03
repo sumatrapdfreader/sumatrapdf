@@ -7438,6 +7438,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdCopyTextFromScannedRegion:
             CopyScannedRegionText(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
             break;
+        case CmdRecognizeTextOnPage:
+            RecognizeTextOnPage(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
 
         case CmdTranslateSelection:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);

@@ -31,8 +31,10 @@
 #include "Flags.h"
 #include "DisplayModel.h"
 #include "Selection.h"
+#include "SearchAndDDECommon.h"
 #include "Theme.h"
 #include "Notifications.h"
+#include "Toolbar.h"
 #include "Commands.h"
 #include "AppTools.h"
 #include "Ocr.h"
@@ -1392,6 +1394,13 @@ static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     return {};
 }
 
+static float OcrRenderDpi(EngineBase* engine, RectF rect, const OcrEngine& ocr) {
+    float side = std::max(rect.dx, rect.dy);
+    float zoom = SaveSelectionZoom(engine, kSaveSelectionDefaultDpi);
+    float scale = std::min(1.f, ocr.MaxSide() / (side * zoom));
+    return std::max(1.f, floorf(kSaveSelectionDefaultDpi * scale));
+}
+
 static Kind kNotifScanRegion = "scanSelectedRegion";
 static u64 gLatestScanRegion = 0;
 
@@ -1467,10 +1476,7 @@ static void RunScanRegion(ScanRegionJob* job) {
     }
     str::Builder result;
     for (const ScanRegion& region : job->regions) {
-        float side = std::max(region.rect.dx, region.rect.dy);
-        float zoom = SaveSelectionZoom(job->engine, kSaveSelectionDefaultDpi);
-        float scale = std::min(1.f, ocr.MaxSide() / (side * zoom));
-        float dpi = std::max(1.f, floorf(kSaveSelectionDefaultDpi * scale));
+        float dpi = OcrRenderDpi(job->engine, region.rect, ocr);
         Pixmap* px = RenderSelectionPixmap(job->engine, region.rotation, region.pageNo, region.rect, dpi);
         Str text;
         bool ok = RecognizeScanText(px, ocr, text);
@@ -1534,6 +1540,195 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
     args.timeoutMs = kNotif5SecsTimeOut;
     ShowNotification(args);
     RunAsync(MkFunc0(RunScanRegion, job), StrL("RecognizeScanRegion"));
+#endif
+}
+
+#if !OS_WASM
+static Kind kNotifPageOcr = "pageOcr";
+
+struct PageOcrJob {
+    MainWindow* win = nullptr;
+    EngineBase* engine = nullptr;
+    u64 windowId = 0;
+    u64 textRevision = 0;
+    int pageNo = 0;
+    int rotation = 0;
+    OcrBackend backend = OcrBackend::Auto;
+    Str language;
+    Str status;
+    PageText result;
+
+    ~PageOcrJob() {
+        SafeEngineRelease(&engine);
+        str::Free(language);
+        str::Free(status);
+        FreePageText(&result);
+    }
+};
+
+static Vec<PageOcrJob*> gPageOcrJobs;
+
+static void FinishPageOcr(PageOcrJob* job) {
+    VecRemove(gPageOcrJobs, job);
+    defer {
+        delete job;
+    };
+    bool cached = !len(job->status) && job->engine->CacheOcrPageText(job->pageNo, job->textRevision, &job->result);
+    auto* win = job->win;
+    if (!IsMainWindowValidAndNotClosing(win) || win->lifetimeId != job->windowId) {
+        return;
+    }
+    RemoveNotificationsForGroup(win, kNotifPageOcr);
+    auto* dm = win->AsFixed();
+    if (!dm || dm->GetEngine() != job->engine) {
+        return;
+    }
+    if (cached) {
+        RefreshFindAfterTextChange(win);
+        if (job->engine->isImageCollection) {
+            ToolbarUpdateStateForWindow(win, true);
+        }
+        win->RedrawCanvas();
+        ShowTemporaryNotification(win, Tr("Recognized text is ready to select or search."), kNotif5SecsTimeOut);
+        return;
+    }
+    if (len(job->status)) {
+        ShowTemporaryNotification(win, job->status, kNotif5SecsTimeOut);
+    } else if (job->result.nCodepoints) {
+        ShowTemporaryNotification(win, Tr("The page changed before OCR finished."), kNotif5SecsTimeOut);
+    }
+}
+
+// The temporary OCR layer uses points relative to the rendered bitmap.
+static void AlignPageOcr(PageOcrJob* job, RectF page, float dpi) {
+    auto* engine = job->engine;
+    float zoom = SaveSelectionZoom(engine, dpi);
+    RectF bounds = engine->Transform(page, job->pageNo, zoom, job->rotation);
+    // Match the pixel origin rounded by MuPDF's page renderer.
+    constexpr float kPixelRoundTolerance = 0.001f;
+    PointF origin(floorf(bounds.x + kPixelRoundTolerance), floorf(bounds.y + kPixelRoundTolerance));
+    if (engine->isImageCollection) {
+        Point pixel = ToRect(bounds).TL();
+        origin = {(float)pixel.x, (float)pixel.y};
+    }
+    auto inverse = [&](PointF p) { return engine->Transform(p, job->pageNo, zoom, job->rotation, true); };
+    PointF offset = inverse(origin);
+    PointF xAxis = inverse({origin.x + dpi, origin.y});
+    PointF yAxis = inverse({origin.x, origin.y + dpi});
+    constexpr float kPtsPerInch = 72.f;
+    auto map = [&](PointF p) {
+        return PointF(offset.x + ((xAxis.x - offset.x) * p.x + (yAxis.x - offset.x) * p.y) / kPtsPerInch,
+                      offset.y + ((xAxis.y - offset.y) * p.x + (yAxis.y - offset.y) * p.y) / kPtsPerInch);
+    };
+    bool hasQuads = job->result.quads != nullptr;
+    if (!hasQuads && job->rotation != 0) {
+        job->result.quads = AllocArray<QuadF>(job->result.nCodepoints);
+    }
+    for (int i = 0; i < job->result.nCodepoints; i++) {
+        Rect& rect = job->result.coords[i];
+        QuadF quad{};
+        if (hasQuads) {
+            quad = job->result.quads[i];
+        } else if (!rect.IsEmpty()) {
+            auto r = ToRectF(rect);
+            quad = {{r.x, r.y}, {r.Right(), r.y}, {r.x, r.Bottom()}, {r.Right(), r.Bottom()}};
+        }
+        if (!quad.IsEmpty()) {
+            quad = {map(quad.ul), map(quad.ur), map(quad.ll), map(quad.lr)};
+            float left = std::min({quad.ul.x, quad.ur.x, quad.ll.x, quad.lr.x});
+            float top = std::min({quad.ul.y, quad.ur.y, quad.ll.y, quad.lr.y});
+            float right = std::max({quad.ul.x, quad.ur.x, quad.ll.x, quad.lr.x});
+            float bottom = std::max({quad.ul.y, quad.ur.y, quad.ll.y, quad.lr.y});
+            rect = Rect::FromXY((int)floorf(left), (int)floorf(top), (int)ceilf(right), (int)ceilf(bottom));
+        }
+        if (job->result.quads) {
+            job->result.quads[i] = quad;
+        }
+    }
+}
+
+static TempStr ExtractPageOcr(PageOcrJob* job) {
+    if (len(job->engine->GetTextForPage(job->pageNo))) {
+        return Tr("This page already has selectable text.");
+    }
+    OcrEngine ocr;
+    auto error = ConfigureOcr(job->backend, job->language, ocr);
+    if (len(error)) {
+        return error;
+    }
+    RectF page = job->engine->PageMediabox(job->pageNo);
+    if (page.IsEmpty()) {
+        return Tr("Couldn't recognize text on this page.");
+    }
+    float dpi = OcrRenderDpi(job->engine, page, ocr);
+    auto* px = RenderSelectionPixmap(job->engine, job->rotation, job->pageNo, page, dpi);
+    bool ok = RecognizePageBitmap(px, ocr, job->result);
+    FreePixmap(px);
+    if (!ok) {
+        return Tr("Couldn't recognize text on this page.");
+    }
+    if (!job->result.nCodepoints) {
+        return Tr("No text was recognized.");
+    }
+    AlignPageOcr(job, page, dpi);
+    return {};
+}
+
+static void RunPageOcr(PageOcrJob* job) {
+    job->status = str::Dup(ExtractPageOcr(job));
+    uitask::Post(MkFunc0(FinishPageOcr, job), "FinishPageOcr");
+}
+#endif
+
+void RecognizeTextOnPage(MainWindow* win, Str language) {
+#if !OS_WASM
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    auto* dm = tab ? tab->AsFixed() : nullptr;
+    auto* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || (!IsPdfDoc(tab) && engine->kind != kindEngineImage) || !HasPermission(Perm::CopySelection) ||
+        (!gDisableDocumentRestrictions && !engine->allowsCopyingText)) {
+        return;
+    }
+    if (!len(language)) {
+        language = StrL("eng");
+    }
+    if (!PdfOcrLanguageOk(language)) {
+        ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);
+        return;
+    }
+    int pageNo = dm->CurrentPageNo();
+    if (pageNo < 1 || pageNo > engine->PageCount()) {
+        return;
+    }
+    for (auto* running : gPageOcrJobs) {
+        if (running->win == win && running->windowId == win->lifetimeId) {
+            return;
+        }
+    }
+    auto* job = new PageOcrJob();
+    job->win = win;
+    job->windowId = win->lifetimeId;
+    job->engine = engine;
+    engine->AddRef();
+    job->pageNo = pageNo;
+    job->rotation = dm->PageRotation(pageNo);
+    job->textRevision = engine->TextCacheRevision();
+    job->language = str::Dup(language);
+    job->backend = PreferredOcr();
+    VecAppend(gPageOcrJobs, job);
+    NotificationCreateArgs args;
+    args.win = win;
+    args.msg = Tr("Recognizing text...");
+    args.groupId = kNotifPageOcr;
+    args.timeoutMs = kNotif5SecsTimeOut;
+    ShowNotification(args);
+    ThreadHandle thread = StartThread(MkFunc0(RunPageOcr, job), StrL("RecognizePageOcr"));
+    if (thread) {
+        SafeCloseThreadHandle(&thread);
+        return;
+    }
+    job->status = str::Dup(Tr("Couldn't start OCR."));
+    FinishPageOcr(job);
 #endif
 }
 

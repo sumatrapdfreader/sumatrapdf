@@ -464,8 +464,8 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
         }
         // custom selection handlers go before the built-in translate / search submenus
         if (md.submenu == menuDefTranslateWith) {
-            // handlers run on selected text; comics and images have none
-            bool canSelectText = !ctx || !ctx->isImageCollection;
+            // handlers run on selected text
+            bool canSelectText = !ctx || !ctx->isImageCollection || ctx->hasRecognizedImageText;
             if (canSelectText && menuDef == menuDefMainSelection) {
                 AppendSelectionHandlersToMenu(menu, true);
             } else if (canSelectText && menuDef == menuDefSelection) {

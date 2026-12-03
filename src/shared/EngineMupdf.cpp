@@ -13812,18 +13812,34 @@ static bool RecognizeNativeText(const Pixmap* px, NativeOcr* native, Str& text) 
     return true;
 }
 
-bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
+struct NativeOcrPage {
+    NativeOcr* engine;
+    AtomicInt* cancelled;
+};
+
+static int RecognizeOcrPage(fz_context* ctx, void* arg, const fz_pixmap* pix, int width, fz_pdfocr_word_fn* emit,
+                            void* emitArg);
+
+static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* flat, PageText* positioned) {
     if (!px || px->format != PixmapFormat::BGRA8) {
         return false;
     }
-    if (ocr.native) {
-        return RecognizeNativeText(px, ocr.native, text);
+    if (ocr.native && flat) {
+        return RecognizeNativeText(px, ocr.native, *flat);
     }
     fz_pdfocr_options options{};
-    if (!FillOcrOptions(options, ocr.language, ocr.dataDir)) {
+    if (!ocr.native && !FillOcrOptions(options, ocr.language, ocr.dataDir)) {
         return false;
     }
-    ScopedMutex scope(&gOcrLock);
+    options.text_only = 1;
+    if (!ocr.native) {
+        gOcrLock.Lock();
+    }
+    defer {
+        if (!ocr.native) {
+            gOcrLock.Unlock();
+        }
+    };
     auto* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     if (!ctx) {
         return false;
@@ -13836,6 +13852,8 @@ bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
     fz_stream* stream = nullptr;
     pdf_document* doc = nullptr;
     pdf_page* page = nullptr;
+    fz_stext_page* stext = nullptr;
+    NativeOcrPage nativePage{ocr.native, nullptr};
     bool ok = false;
     fz_var(pix);
     fz_var(writer);
@@ -13845,28 +13863,38 @@ bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
     fz_var(stream);
     fz_var(doc);
     fz_var(page);
+    fz_var(stext);
     fz_var(ok);
     fz_try(ctx) {
         pix = fz_new_pixmap(ctx, fz_device_gray(ctx), px->width, px->height, nullptr, 0);
         GrayOcrPixels(px, pix->samples, (int)pix->stride);
         pdf = fz_new_buffer(ctx, 8192);
         out = fz_new_output_with_buffer(ctx, pdf);
-        writer = fz_new_pdfocr_band_writer(ctx, out, &options);
+        writer = fz_new_pdfocr_band_writer_with_recognizer(ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr,
+                                                           &nativePage);
         WriteOcrBitmap(ctx, pix, writer, (int)px->xres);
         fz_close_band_writer(ctx, writer);
         fz_close_output(ctx, out);
         stream = fz_open_buffer(ctx, pdf);
         doc = pdf_open_document_with_stream(ctx, stream);
         page = pdf_load_page(ctx, doc, 0);
-        result = fz_new_buffer_from_page(ctx, (fz_page*)page, nullptr);
-        u8* data = nullptr;
-        size_t size = fz_buffer_storage(ctx, result, &data);
-        Str view((char*)data, (int)size);
-        str::TrimWs(view);
-        text = str::Dup(view);
+        if (positioned) {
+            fz_stext_options opts = NewTextPageOptions();
+            stext = fz_new_stext_page_from_page(ctx, (fz_page*)page, &opts);
+            positioned->text = FzTextPageToUtf8(stext, &positioned->coords, &positioned->quads);
+            positioned->nCodepoints = Utf8CodepointCount(positioned->text);
+        } else {
+            result = fz_new_buffer_from_page(ctx, (fz_page*)page, nullptr);
+            u8* data = nullptr;
+            size_t size = fz_buffer_storage(ctx, result, &data);
+            Str view((char*)data, (int)size);
+            str::TrimWs(view);
+            *flat = str::Dup(view);
+        }
         ok = true;
     }
     fz_always(ctx) {
+        fz_drop_stext_page(ctx, stext);
         fz_drop_buffer(ctx, result);
         fz_drop_page(ctx, (fz_page*)page);
         pdf_drop_document(ctx, doc);
@@ -13877,10 +13905,18 @@ bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
         fz_drop_pixmap(ctx, pix);
     }
     fz_catch(ctx) {
-        logf("RecognizeScanText: %s\n", Str(fz_caught_message(ctx)));
+        logf("RecognizeBitmapText: %s\n", Str(fz_caught_message(ctx)));
     }
     fz_drop_context(ctx);
     return ok;
+}
+
+bool RecognizeScanText(const Pixmap* px, const OcrEngine& ocr, Str& text) {
+    return RecognizeBitmapText(px, ocr, &text, nullptr);
+}
+
+bool RecognizePageBitmap(const Pixmap* px, const OcrEngine& ocr, PageText& text) {
+    return RecognizeBitmapText(px, ocr, nullptr, &text);
 }
 
 static bool HasPdfText(fz_context* ctx, pdf_page* page) {
@@ -14030,11 +14066,6 @@ static pdf_document* SnapshotOcrPdf(fz_context* ctx, EngineMupdf* engine) {
     }
     return copy;
 }
-
-struct NativeOcrPage {
-    NativeOcr* engine;
-    AtomicInt* cancelled;
-};
 
 static int RecognizeOcrPage(fz_context* ctx, void* arg, const fz_pixmap* pix, int width, fz_pdfocr_word_fn* emit,
                             void* emitArg) {

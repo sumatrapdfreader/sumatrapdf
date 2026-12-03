@@ -1323,6 +1323,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdSaveSearchablePdf,
     },
     {
+        TrN("Recognize Text on This Page"),
+        CmdRecognizeTextOnPage,
+    },
+    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },

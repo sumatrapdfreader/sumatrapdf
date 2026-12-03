@@ -26,6 +26,7 @@ void ShowPdfPageNumbersDialog(MainWindow* win);
 void ShowPdfAdjustDialog(MainWindow* win);
 void ShowSearchablePdfDialog(MainWindow* win);
 void CopyScannedRegionText(MainWindow* win, Str language);
+void RecognizeTextOnPage(MainWindow* win, Str language);
 #ifndef SUMATRA_NG
 class EngineBase;
 struct PdfPageAdjustment;

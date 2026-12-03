@@ -177,10 +177,7 @@ bool NeedsFindUI(MainWindow* win) {
     if (!win->AsFixed()) {
         return false;
     }
-    if (win->AsFixed()->GetEngine()->isImageCollection) {
-        return false;
-    }
-    return true;
+    return win->AsFixed()->GetEngine()->CanSelectPageText();
 }
 
 // run the actual incremental search; assumes there is non-empty find text
@@ -1597,6 +1594,14 @@ constexpr int kMaxFindResults = 5000;
 // Drop find-match / match-count state that only applies to the previous document
 // (tab switch, close-current, reload). Keeps find box text (#5308). If the find
 // UI is still open, starts a new count so all-match highlights rebuild.
+void RefreshFindAfterTextChange(MainWindow* win) {
+    AbortFinding(win, false);
+    if (auto* dm = win->AsFixed()) {
+        dm->textSearch->Reset();
+    }
+    InvalidateFindForDocumentChange(win);
+}
+
 void InvalidateFindForDocumentChange(MainWindow* win) {
     if (!win) {
         return;

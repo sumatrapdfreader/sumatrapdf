@@ -963,10 +963,10 @@ struct Settings {
     // installed Microsoft Office or WPS Office. PPTX still opens with
     // MuPDF if conversion is unavailable.
     bool officeUseExternalConverter;
-    // OCR engine for rectangular selections and searchable PDF copies.
-    // Auto uses the system engine when it supports the requested language,
-    // and Tesseract otherwise. Windows and mac require their respective
-    // platforms.
+    // OCR engine for pages, rectangular selections and searchable PDF
+    // copies. Auto uses the system engine when it supports the requested
+    // language, and Tesseract otherwise. Windows and mac require their
+    // respective platforms.
     Str ocrEngine;
     // on Windows, use an EPUB book's recorded narration when available.
     // Set to false to use text-to-speech for the whole book. Reading a

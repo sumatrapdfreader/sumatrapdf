@@ -883,6 +883,7 @@ enum class TextExtractionState {
 struct TextCacheEntry {
     PageText data;
     TextExtractionState state = TextExtractionState::NotExtracted;
+    bool recognized = false;
 
     // Consume text; a concurrent extraction may have filled this slot.
     void StoreText(PageText text) {
@@ -908,6 +909,8 @@ struct ChapterTextCache {
 };
 
 struct PageTextCache {
+    u64 revision = 0;
+    int recognizedPages = 0;
     Vec<ChapterTextCache*> chapters; // index = chapter - 1; entries lazily created
     // invalidated text: callers may still hold its pointers, so it lives as long as the engine
     Vec<PageText> retired;
@@ -1327,6 +1330,14 @@ bool EngineBase::HasTextForPage(int pageNo) {
     return page && (bool)page->data.text;
 }
 
+bool EngineBase::CanSelectPageText() {
+    if (!isImageCollection) {
+        return true;
+    }
+    ScopedMutex scope(&textCacheLock);
+    return pageTextCache->recognizedPages > 0;
+}
+
 void EngineBase::RequestTextExtraction(int pageNo) {
     Location loc = TextLocation(pageNo);
     if (!loc.IsValid()) {
@@ -1450,6 +1461,37 @@ Str EngineBase::GetTextForPage(int pageNo, int* lenOut, Rect** coordsOut, QuadF*
     return text;
 }
 
+u64 EngineBase::TextCacheRevision() {
+    ScopedMutex scope(&textCacheLock);
+    return pageTextCache->revision;
+}
+
+// Takes ownership only when the page is still textless and its contents have not changed.
+bool EngineBase::CacheOcrPageText(int pageNo, u64 revision, PageText* text) {
+    Location loc = TextLocation(pageNo);
+    if (!loc.IsValid() || !text->nCodepoints) {
+        return false;
+    }
+    int count = ChapterPageCount(loc.chapter);
+    ScopedMutex scope(&textCacheLock);
+    if (revision != pageTextCache->revision) {
+        return false;
+    }
+    auto* entry = pageTextCache->Ensure(loc, count);
+    if (len(entry->data.text)) {
+        return false;
+    }
+    if (entry->data.text.s || entry->data.coords || entry->data.quads) {
+        VecAppend(pageTextCache->retired, entry->data);
+    }
+    entry->data = *text;
+    entry->state = TextExtractionState::Finished;
+    entry->recognized = true;
+    pageTextCache->recognizedPages++;
+    *text = {};
+    return true;
+}
+
 void EngineBase::InvalidateTextForPage(int pageNo) {
     if (pageNo < 1 || pageNo > pageCount) {
         return;
@@ -1459,6 +1501,7 @@ void EngineBase::InvalidateTextForPage(int pageNo) {
         return;
     }
     ScopedMutex scope(&textCacheLock);
+    pageTextCache->revision++;
     TextCacheEntry* page = pageTextCache->Peek(loc);
     if (!page) {
         return;
@@ -1466,8 +1509,8 @@ void EngineBase::InvalidateTextForPage(int pageNo) {
     if (page->data.text || page->data.coords || page->data.quads) {
         VecAppend(pageTextCache->retired, page->data);
     }
-    page->data = {};
-    page->state = TextExtractionState::NotExtracted;
+    pageTextCache->recognizedPages -= page->recognized ? 1 : 0;
+    *page = {};
 }
 
 // number of pages the loaded document contains. Comes from the chapter table

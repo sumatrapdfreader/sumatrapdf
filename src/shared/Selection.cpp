@@ -890,7 +890,7 @@ TempStr GetSelectedTextTemp(WindowTab* tab, Str lineSep, bool& isTextOnlySelecti
     if (!dm) {
         return {};
     }
-    if (dm->GetEngine()->isImageCollection) {
+    if (!dm->GetEngine()->CanSelectPageText()) {
         return {};
     }
 

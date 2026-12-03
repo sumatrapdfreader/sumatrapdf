@@ -51,6 +51,7 @@ bool HasFindText(MainWindow* win);
 void FindEndTask(FindEndTaskData* d);
 
 void HighlightRestoredFindTerm(MainWindow* win);
+void RefreshFindAfterTextChange(MainWindow* win);
 
 // implemented by each app
 bool FindDebouncePending(MainWindow* win);

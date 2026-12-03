@@ -422,8 +422,9 @@ enum {
     CmdAdjustPdfPages = 616,
     CmdSaveSearchablePdf = 617,
     CmdCopyTextFromScannedRegion = 618,
+    CmdRecognizeTextOnPage = 619,
 
-    CmdLast = 618,
+    CmdLast = 619,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
