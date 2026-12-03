@@ -14010,9 +14010,17 @@ bool RecognizePageBitmap(const Pixmap* px, const OcrEngine& ocr, PageText& text,
     return RecognizeBitmapText(px, ocr, nullptr, &text, cancelled);
 }
 
-static bool HasPdfText(fz_context* ctx, pdf_page* page) {
+struct PdfOcrTextInfo {
+    Vec<fz_rect> visible;
+    bool invisible = false;
+};
+
+static bool HasPdfText(fz_context* ctx, pdf_page* page, PdfOcrTextInfo* info = nullptr) {
     fz_stext_options opts{};
     opts.flags = FZ_STEXT_CLIP;
+    if (info) {
+        opts.flags |= FZ_STEXT_IGNORE_ACTUALTEXT;
+    }
     auto* text = fz_new_stext_page(ctx, pdf_bound_page(ctx, page, FZ_CROP_BOX));
     fz_device* device = nullptr;
     fz_var(device);
@@ -14029,15 +14037,26 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page) {
         fz_rethrow(ctx);
     }
     bool found = false;
-    for (auto* block = text->first_block; block && !found; block = block->next) {
+    for (auto* block = text->first_block; block && (info || !found); block = block->next) {
         if (block->type != FZ_STEXT_BLOCK_TEXT) {
             continue;
         }
-        for (auto* line = block->u.t.first_line; line && !found; line = line->next) {
+        for (auto* line = block->u.t.first_line; line && (info || !found); line = line->next) {
             for (auto* ch = line->first_char; ch; ch = ch->next) {
-                if (ch->c > ' ' && ch->c != 0xfffd) {
-                    found = true;
+                if (ch->c <= ' ') {
+                    continue;
+                }
+                found |= ch->c != 0xfffd;
+                if (!info) {
+                    if (!found) {
+                        continue;
+                    }
                     break;
+                }
+                if (ch->flags & (FZ_STEXT_FILLED | FZ_STEXT_STROKED | FZ_STEXT_CLIPPED)) {
+                    VecAppend(info->visible, fz_rect_from_quad(ch->quad));
+                } else {
+                    info->invisible = true;
                 }
             }
         }
@@ -14046,7 +14065,23 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page) {
     return found;
 }
 
-static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer, int maxSide, bool tessActive) {
+// Keep existing visible text out of the raster passed to OCR to avoid duplicate glyphs.
+static void MaskVisibleOcrText(fz_pixmap* pix, float zoom, const Vec<fz_rect>& visible) {
+    auto scale = fz_scale(zoom, zoom);
+    for (auto rect : visible) {
+        auto box = fz_round_rect(fz_transform_rect(rect, scale));
+        int left = std::clamp(box.x0 - pix->x, 0, pix->w);
+        int right = std::clamp(box.x1 - pix->x, 0, pix->w);
+        int top = std::clamp(box.y0 - pix->y, 0, pix->h);
+        int bottom = std::clamp(box.y1 - pix->y, 0, pix->h);
+        for (int y = top; y < bottom && left < right; y++) {
+            memset(pix->samples + y * pix->stride + left, 255, right - left);
+        }
+    }
+}
+
+static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer, int maxSide, bool tessActive,
+                              const Vec<fz_rect>& visible) {
     constexpr int kOcrDpi = 300;
     constexpr float kPointsPerInch = 72.f;
     fz_rect box = pdf_bound_page(ctx, page, FZ_CROP_BOX);
@@ -14061,6 +14096,7 @@ static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* w
     fz_var(pix);
     fz_var(restore);
     fz_try(ctx) {
+        MaskVisibleOcrText(pix, zoom, visible);
         restore = PrepOcrPixmap(ctx, &pix, dpi, maxSide, tessActive, tessActive);
         WriteOcrBitmap(ctx, pix, writer, dpi);
     }
@@ -14073,11 +14109,39 @@ static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* w
     return restore;
 }
 
-static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, pdf_obj* target, pdf_page* layer, pdf_graft_map* map,
-                        fz_matrix restore) {
+static int RemoveInvisibleGlyph(fz_context*, void*, int*, int, fz_matrix, fz_matrix, fz_rect, int mode, float, float) {
+    constexpr int kInvisibleText = 3;
+    return mode == kInvisibleText;
+}
+
+static void RemoveInvisibleOcr(fz_context* ctx, pdf_document* copy, int index) {
+    pdf_sanitize_filter_options sanitize{};
+    sanitize.text_filter = RemoveInvisibleGlyph;
+    pdf_filter_factory filters[] = {{pdf_new_sanitize_filter, &sanitize}, {}};
+    pdf_filter_options filter{};
+    filter.filters = filters;
+    filter.instance_forms = 1;
+    auto* page = pdf_load_page(ctx, copy, index);
+    fz_try(ctx) {
+        pdf_filter_page_contents(ctx, copy, page, &filter);
+    }
+    fz_always(ctx) {
+        fz_drop_page(ctx, (fz_page*)page);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, int index, pdf_page* layer, pdf_graft_map* map,
+                        fz_matrix restore, PdfOcrText textMode) {
     if (!HasPdfText(ctx, layer)) {
         return false;
     }
+    if (textMode == PdfOcrText::ReplaceInvisible) {
+        RemoveInvisibleOcr(ctx, copy, index);
+    }
+    auto* target = pdf_lookup_page_obj(ctx, copy, index);
     auto* source = layer->obj;
     fz_rect box = pdf_to_rect(ctx, pdf_dict_get(ctx, source, PDF_NAME(MediaBox)));
     fz_matrix targetCtm{};
@@ -14187,8 +14251,8 @@ static int RecognizeOcrPage(fz_context* ctx, void* arg, const fz_pixmap* pix, in
     return ok;
 }
 
-PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const OcrEngine& ocr, Str destPath,
-                               AtomicInt* cancelled, const Func1<int>& onProgress) {
+PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const OcrEngine& ocr, PdfOcrText textMode,
+                               Str destPath, AtomicInt* cancelled, const Func1<int>& onProgress) {
     fz_pdfocr_options options{};
     auto* e = AsEngineMupdf(engine);
     if (!e || !EngineMupdfIsPdf(engine) || !len(pages) || !len(destPath) || path::IsSame(destPath, e->FilePath()) ||
@@ -14225,8 +14289,10 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
     struct OcrLayer {
         int page;
         fz_matrix restore;
+        PdfOcrText textMode;
     };
     Vec<OcrLayer> recognized;
+    PdfOcrTextInfo textInfo;
     NativeOcrPage nativePage{ocr.native, cancelled};
     PdfOcrResult result = PdfOcrResult::NoText;
     fz_var(copy);
@@ -14238,6 +14304,7 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
     fz_var(stream);
     fz_var(map);
     fz_var(recognized);
+    fz_var(textInfo);
     fz_var(result);
     fz_try(ctx) {
         copy = SnapshotOcrPdf(ctx, e);
@@ -14245,7 +14312,10 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
             CheckPdfOcrCancel(ctx, cancelled);
             onProgress.Call(i);
             page = pdf_load_page(ctx, copy, pages[i] - 1);
-            if (!HasPdfText(ctx, page)) {
+            VecReset(textInfo.visible);
+            textInfo.invisible = false;
+            bool hasText = HasPdfText(ctx, page, textMode == PdfOcrText::ReplaceInvisible ? &textInfo : nullptr);
+            if (textInfo.invisible || (!hasText && !len(textInfo.visible))) {
                 if (!writer) {
                     buf = fz_new_buffer(ctx, 8192);
                     out = fz_new_output_with_buffer(ctx, buf);
@@ -14253,8 +14323,9 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
                         ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr, &nativePage);
                     fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
                 }
-                auto restore = WriteOcrPage(ctx, page, writer, ocr.MaxSide(), !ocr.native);
-                VecAppend(recognized, OcrLayer{pages[i] - 1, restore});
+                auto restore = WriteOcrPage(ctx, page, writer, ocr.MaxSide(), !ocr.native, textInfo.visible);
+                auto mode = textInfo.invisible ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+                VecAppend(recognized, OcrLayer{pages[i] - 1, restore, mode});
             }
             fz_drop_page(ctx, (fz_page*)page);
             page = nullptr;
@@ -14272,8 +14343,8 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
             for (int i = 0; i < len(recognized); i++) {
                 CheckPdfOcrCancel(ctx, cancelled);
                 page = pdf_load_page(ctx, layerDoc, i);
-                auto* target = pdf_lookup_page_obj(ctx, copy, recognized[i].page);
-                added += AddOcrLayer(ctx, copy, target, page, map, recognized[i].restore) ? 1 : 0;
+                auto& item = recognized[i];
+                added += AddOcrLayer(ctx, copy, item.page, page, map, item.restore, item.textMode) ? 1 : 0;
                 fz_drop_page(ctx, (fz_page*)page);
                 page = nullptr;
             }

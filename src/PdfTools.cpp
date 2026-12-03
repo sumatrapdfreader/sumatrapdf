@@ -1516,14 +1516,21 @@ void ShowPdfAdjustDialog(MainWindow* win) {
 
 struct PdfOcrDialog : PdfPagesDialog {
     Edit* language = nullptr;
+    Checkbox* replace = nullptr;
     bool recognizeOnly = false;
 
     bool Create(MainWindow*, WindowTab*);
+    Str Hint();
     void Refresh();
     void DoIt(VirtMouseEvent*) override;
     void JobEnded() override;
     void JobProgress(int nDone, int nTotal) override;
 };
+
+Str PdfOcrDialog::Hint() {
+    return replace && replace->IsChecked() ? Tr("Pages with only visible text are skipped.")
+                                           : Tr("Pages with selectable text are skipped.");
+}
 
 void PdfOcrDialog::Refresh() {
     TempStr range = pagesEdit->GetTextTemp();
@@ -1553,12 +1560,13 @@ void PdfOcrDialog::DoIt(VirtMouseEvent*) {
     TempStr dest = destEdit->GetTextTemp();
     if (tab && len(dest) && !str::EqI(srcPath, dest) && PdfOcrLanguageOk(lang) &&
         ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
-        RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, dest));
+        auto mode = replace->IsChecked() ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+        RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, mode, dest));
     }
 }
 
 void PdfOcrDialog::JobEnded() {
-    hintText->SetText(Tr("Pages with selectable text are skipped."));
+    hintText->SetText(Hint());
     Refresh();
 }
 
@@ -1576,9 +1584,19 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
     AddLine(Tr("OCR language"));
     language = AddLineEdit(StrL("eng"));
     if (!recognizeOnly) {
+        Checkbox::CreateArgs args;
+        args.parent = hwnd;
+        args.text = Tr("Replace existing OCR text");
+        args.font = fontText;
+        args.isRtl = IsUIRtl();
+        replace = new Checkbox();
+        replace->Create(args);
+        replace->SetColors(colTxt, colBg);
+        AddLine({})->AddChild(replace);
+        replace->onStateChanged = MkMethod0<PdfOcrDialog, &PdfOcrDialog::JobEnded>(this);
         AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
     }
-    AddFooter(recognizeOnly ? Tr("Recognize Text") : Tr("Save PDF"), Tr("Pages with selectable text are skipped."));
+    AddFooter(recognizeOnly ? Tr("Recognize Text") : Tr("Save PDF"), Hint());
     auto refresh = MkMethod0<PdfOcrDialog, &PdfOcrDialog::Refresh>(this);
     language->onTextChanged = refresh;
     pagesEdit->onTextChanged = refresh;

@@ -1970,6 +1970,7 @@ struct PdfOcrJob : PdfToolJob {
     EngineBase* engine = nullptr;
     Vec<int> pages;
     OcrBackend backend = OcrBackend::Auto;
+    PdfOcrText textMode = PdfOcrText::Keep;
     Str language;
 
     ~PdfOcrJob() override {
@@ -1985,7 +1986,7 @@ struct PdfOcrJob : PdfToolJob {
             return 1;
         }
         auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);
-        auto result = SaveSearchablePdf(engine, pages, ocr, destPath, &cancelled, progress);
+        auto result = SaveSearchablePdf(engine, pages, ocr, textMode, destPath, &cancelled, progress);
         if (result == PdfOcrResult::NoText) {
             str::ReplaceWithCopy(&failMsg, Tr("No new text was recognized on the selected pages."));
         }
@@ -1994,7 +1995,7 @@ struct PdfOcrJob : PdfToolJob {
 };
 #endif
 
-PdfToolJob* NewPdfOcrJob(EngineBase* engine, const Vec<int>& pages, Str language, Str destPath) {
+PdfToolJob* NewPdfOcrJob(EngineBase* engine, const Vec<int>& pages, Str language, PdfOcrText textMode, Str destPath) {
 #if OS_WASM
     return nullptr;
 #else
@@ -2004,6 +2005,7 @@ PdfToolJob* NewPdfOcrJob(EngineBase* engine, const Vec<int>& pages, Str language
     engine->AddRef();
     job->engine = engine;
     job->backend = PreferredOcr();
+    job->textMode = textMode;
     job->pages = pages;
     job->language = str::Dup(language);
     job->nTotal = len(pages);

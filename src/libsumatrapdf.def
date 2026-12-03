@@ -1291,6 +1291,8 @@ EXPORTS
 
 
 	pdf_new_xobject
+	pdf_new_sanitize_filter
+	pdf_filter_page_contents
 
 
 

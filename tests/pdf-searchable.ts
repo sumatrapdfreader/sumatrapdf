@@ -10,6 +10,7 @@ import {
   getClipboardText,
   getControlText,
   postMessage,
+  sendMessage,
   sendText,
   setClipboardText,
   VK_END,
@@ -24,6 +25,15 @@ const pageCount = 28;
 
 function stream(data: string, attrs = "") {
   return `<< ${attrs} /Length ${data.length} >>\nstream\n${data}\nendstream`;
+}
+
+function scanImage(printed: string, png: string) {
+  const scan = draw(printed, png, "1");
+  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
+  return stream(
+    deflateSync(gray).toString("latin1"),
+    `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
+  );
 }
 
 function draw(pdf: string, png: string, pages: string) {
@@ -74,12 +84,7 @@ function makeFixture(printed: string, png: string, count = pageCount) {
       font,
     ]),
   );
-  const scan = draw(printed, png, "1");
-  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
-  const image = stream(
-    deflateSync(gray).toString("latin1"),
-    `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
-  );
+  const image = scanImage(printed, png);
   const extra = Array.from({ length: count - 4 }, (_, i) => `${16 + i} 0 R`).join(" ");
   return assemblePdf([
     "<< /Type /Catalog /Pages 2 0 R /Outlines 11 0 R >>",
@@ -125,12 +130,7 @@ function makeTiltedFixture(printed: string, png: string) {
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]),
   );
-  const scan = draw(printed, png, "1");
-  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
-  const image = stream(
-    deflateSync(gray).toString("latin1"),
-    `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
-  );
+  const image = scanImage(printed, png);
   const page = "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >>";
   const angle = (7 * Math.PI) / 180;
   return assemblePdf([
@@ -146,12 +146,48 @@ function makeTiltedFixture(printed: string, png: string) {
   ]);
 }
 
+function makeReplaceFixture(printed: string, png: string) {
+  const box = `[0 0 ${width} ${height}]`;
+  const page = "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 5 0 R >> /XObject << /Mixed 9 0 R >> >>";
+  const mixed = `${page} /Contents 4 0 R >>`;
+  const label = "BT /F 18 Tf 36 42 Td (Original visible label) Tj ET";
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count 4 /Kids [3 0 R 6 0 R 11 0 R 8 0 R] /MediaBox ${box} >>`,
+    mixed,
+    stream(`q /Mixed Do Q ${label}`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `${page} /Contents 7 0 R >>`,
+    stream(label),
+    mixed,
+    stream(
+      `q ${width} 0 0 ${height} 0 0 cm /Scan Do Q BT /F 23 Tf 36 150 Td 3 Tr (Obsolete OCR layer) Tj ET`,
+      `/Type /XObject /Subtype /Form /BBox ${box} /Resources << /Font << /F 5 0 R >> /XObject << /Scan 10 0 R >> >>`,
+    ),
+    scanImage(printed, png),
+    `${page} /Contents 12 0 R >>`,
+    stream("BT /F 23 Tf 36 150 Td 3 Tr (Keep unreadable OCR) Tj ET"),
+  ]);
+}
+
 async function request(client: ControlClient, cmd: ControlCommand, args: (string | number)[]) {
   const [code, output] = await client.request(cmd, args);
   if (code !== 0) {
     throw new Error(`${ControlCommand[cmd]} failed: ${output}`);
   }
   return String(output ?? "");
+}
+
+async function clickToolLabel(client: ControlClient, window: string, label: string) {
+  const tool = ControlCommand.TestToolWindow;
+  const layout = await request(client, tool, ["layout", window]);
+  const row = layout.split("\n").find((node) => node.includes(`label='${label}'`));
+  const coords = /rect=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(row ?? "");
+  if (!coords) {
+    throw new Error(`OCR dialog control '${label}' was not found:\n${layout}`);
+  }
+  const [, x, y, w, h] = coords.map(Number);
+  await request(client, tool, ["input", window, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
 }
 
 async function checkRegionOcr(client: ControlClient) {
@@ -211,6 +247,7 @@ async function runOcrDialog(
   range: string,
   destination: "pdf" | "memory" = "pdf",
   count = pageCount,
+  mode: "keep" | "replace" = "keep",
 ) {
   const all = `1-${count}`;
   const inMemory = destination === "memory";
@@ -246,7 +283,12 @@ async function runOcrDialog(
         throw new Error(`The OCR page range could not be set to ${range}: ${state}`);
       }
     }
-    await request(client, tool, ["input", window, "key", VK_RETURN]);
+    if (mode === "replace") {
+      await clickToolLabel(client, window, "Replace existing OCR text");
+      await clickToolLabel(client, window, "Save PDF");
+    } else {
+      await request(client, tool, ["input", window, "key", VK_RETURN]);
+    }
     return () => request(client, tool, ["close", window]);
   }
   const dialog = await waitToolWindow(client, pid, "pdftool", {
@@ -264,6 +306,20 @@ async function runOcrDialog(
   }
   if (range !== all) {
     sendText(pages, range);
+  }
+  if (mode === "replace") {
+    let checkbox = 0;
+    enumChildWindows(dialog, (child) => {
+      if (getClassName(child) === "Button" && getControlText(child) === "Replace existing OCR text") {
+        checkbox = child;
+      }
+      return !checkbox;
+    });
+    if (!checkbox) {
+      throw new Error("OCR layer replacement checkbox was not found");
+    }
+    const BM_CLICK = 0x00f5;
+    sendMessage(checkbox, BM_CLICK, 0, 0);
   }
   await pressEnter(pages);
   return () => postMessage(dialog, WM_CLOSE, 0, 0);
@@ -291,6 +347,8 @@ export async function testit(): Promise<void> {
   const cancelLog = tmpPath("pdf-searchable-cancel.log");
   const tiltedSrc = tmpPath("pdf-searchable-tilted.pdf");
   const tiltedDst = tmpPath("pdf-searchable-tilted.1.pdf");
+  const replaceSrc = tmpPath("pdf-searchable-replace.pdf");
+  const replaceDst = tmpPath("pdf-searchable-replace.1.pdf");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
@@ -346,6 +404,34 @@ export async function testit(): Promise<void> {
     }
     if (!before.equals(readFileSync(src))) {
       throw new Error("OCR modified the input file");
+    }
+    writeFileSync(replaceSrc, makeReplaceFixture(printed, png), "latin1");
+    const replaceBefore = readFileSync(replaceSrc);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await runOcrDialog(client, proc.pid, "1-3", "pdf", 4, "replace");
+        await pollUntil(() => existsSync(replaceDst), Boolean, { timeoutMs: 30_000 });
+      },
+      [replaceSrc],
+    );
+    const replaced = drawText(replaceDst, text, 1);
+    if (
+      !replaced.includes(phrase) ||
+      replaced.includes("Obsolete OCR layer") ||
+      replaced.match(/Original visible label/g)?.length !== 1
+    ) {
+      throw new Error(`OCR replacement lost, retained, or duplicated the wrong text: ${replaced}`);
+    }
+    for (const page of [2, 3, 4]) {
+      if (drawText(replaceSrc, text, page) !== drawText(replaceDst, text, page)) {
+        throw new Error(`OCR replacement changed the existing text on page ${page}`);
+      }
+    }
+    const prior = draw(replaceSrc, png, "1");
+    const after = draw(replaceDst, png, "1");
+    if (!Buffer.from(prior.data).equals(Buffer.from(after.data)) || !replaceBefore.equals(readFileSync(replaceSrc))) {
+      throw new Error("OCR replacement changed the appearance or the source PDF");
     }
     writeFileSync(tiltedSrc, makeTiltedFixture(printed, png), "latin1");
     const tiltedReference = textPosition(printed, geometry, 1);
@@ -478,6 +564,8 @@ export async function testit(): Promise<void> {
       cancelLog,
       tiltedSrc,
       tiltedDst,
+      replaceSrc,
+      replaceDst,
     ]) {
       rmSync(file, { force: true });
     }

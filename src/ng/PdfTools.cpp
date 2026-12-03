@@ -276,6 +276,7 @@ struct PdfToolDlg {
     gpui::InputState* passwordEdit = nullptr;
     // Add Watermark's text, Add Page Numbers' format ({n}, {total})
     gpui::InputState* textEdit = nullptr;
+    PdfOcrText ocrTextMode = PdfOcrText::Keep;
     // Add Page Numbers: where on the page
     DialogSelect ddPosition;
     DialogSelect ddFlip;
@@ -433,6 +434,7 @@ struct PdfToolView {
     static void OnMergeAskCancel(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(PdfToolView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnDetectSkew(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnReplaceOcr(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnMergeAdjustApply(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnMergeAdjustCancel(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
 };
@@ -2532,7 +2534,8 @@ static void PdfOcrDoIt() {
         }
         return;
     }
-    if (auto* job = NewPdfOcrJob(dm->GetEngine(), pages, InputTextTemp(gTool.textEdit), DestPathTemp())) {
+    if (auto* job =
+            NewPdfOcrJob(dm->GetEngine(), pages, InputTextTemp(gTool.textEdit), gTool.ocrTextMode, DestPathTemp())) {
         RunToolJob(job);
     }
 }
@@ -2736,6 +2739,12 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
     }
     gp::Notify(cx);
     PdfToolDoIt();
+}
+
+void PdfToolView::OnReplaceOcr(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    gTool.ocrTextMode = gTool.ocrTextMode == PdfOcrText::Keep ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+    gp::Notify(cx);
 }
 
 void PdfToolView::OnDetectSkew(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
@@ -3768,6 +3777,7 @@ void ShowSearchablePdfDialog(MainWindow* win) {
     }
     gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
     gTool.textEdit = NewInput(win, StrL("eng"));
+    gTool.ocrTextMode = PdfOcrText::Keep;
     AppShellInvalidate(win);
 }
 
@@ -4988,6 +4998,18 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 ToolLine(cx, Tr("OCR language"))->Child(ToolLineInput(cx, GStrL("pdftool-language"), gTool.textEdit)));
             nLines += 2;
             hint = Tr("Pages with selectable text are skipped.");
+            if (gTool.kind == PdfToolKind::SearchablePdf) {
+                bool replace = gTool.ocrTextMode == PdfOcrText::ReplaceInvisible;
+                col->Child(ToolLine(cx, {})->Child(gpc::Checkbox::New(cx, GStrL("pdftool-replace-ocr"))
+                                                       ->Label(ToGpui(Tr("Replace existing OCR text")))
+                                                       ->Checked(replace)
+                                                       ->OnClick(gp::ListenTo(gToolView, &PdfToolView::OnReplaceOcr))
+                                                       ->IntoEl()));
+                nLines++;
+                if (replace) {
+                    hint = Tr("Pages with only visible text are skipped.");
+                }
+            }
             break;
         case PdfToolKind::AdjustPages: {
             col->Child(ToolPagesLine(cx, true));

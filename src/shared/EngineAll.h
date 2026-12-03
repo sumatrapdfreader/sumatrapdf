@@ -263,9 +263,13 @@ enum class PdfOcrResult {
     Cancelled,
     Failed
 };
+enum class PdfOcrText {
+    Keep,
+    ReplaceInvisible,
+};
 struct OcrEngine;
-PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, const OcrEngine&, Str destPath, AtomicInt* cancelled,
-                               const Func1<int>& onProgress);
+PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, const OcrEngine&, PdfOcrText, Str destPath,
+                               AtomicInt* cancelled, const Func1<int>& onProgress);
 bool RecognizeScanText(const Pixmap*, const OcrEngine&, Str& text);
 bool RecognizePageBitmap(const Pixmap*, const OcrEngine&, PageText& text, AtomicInt* cancelled);
 enum class PdfBookmarkEdit {
