@@ -896,6 +896,10 @@ MenuDef menuDefSelection[] = {
         CmdCopySelectionAsImage,
     },
     {
+        TrN("Copy Text from Scanned Region"),
+        CmdCopyTextFromScannedRegion,
+    },
+    {
         TrN("&Save as Image..."),
         CmdSaveSelectionAsImage,
     },

@@ -7435,6 +7435,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             CopySelectionAsImage(win);
             break;
 
+        case CmdCopyTextFromScannedRegion:
+            CopyScannedRegionText(win, GetCommandStringArg(cmd, kCmdArgOcrLanguage, {}));
+            break;
+
         case CmdTranslateSelection:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);
             break;

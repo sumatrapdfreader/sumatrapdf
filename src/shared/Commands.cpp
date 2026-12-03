@@ -427,6 +427,7 @@ const CommandInfo gCommands[] = {
     {CmdToggleCropPreview, "CmdToggleCropPreview\0", StrL("Preview Crops")},
     {CmdAdjustPdfPages, "CmdAdjustPdfPages\0", StrL("Adjust PDF Pages...")},
     {CmdSaveSearchablePdf, "CmdSaveSearchablePdf\0", StrL("Save as Searchable PDF...")},
+    {CmdCopyTextFromScannedRegion, "CmdCopyTextFromScannedRegion\0", StrL("Copy Text from Scanned Region")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -570,6 +571,8 @@ static const ArgSpec argSpecs[] = {
     {CmdStripGroupAddTab, kCmdArgN, CommandArg::Type::Int}, // default
     // without a color it moves to the next one, e.g. [CmdStripGroupColor #1a73e8]
     {CmdStripGroupColor, kCmdArgColor, CommandArg::Type::Color}, // default
+
+    {CmdCopyTextFromScannedRegion, kCmdArgOcrLanguage, CommandArg::Type::String}, // default
 
     {CmdNone, StrL(""), CommandArg::Type::None}, // sentinel
 };

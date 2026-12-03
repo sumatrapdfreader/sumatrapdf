@@ -7,13 +7,15 @@ import { pressEnter, waitToolWindow } from "./win-automation.ts";
 import {
   enumChildWindows,
   getClassName,
+  getClipboardText,
   getControlText,
   postMessage,
   sendText,
+  setClipboardText,
+  VK_END,
   VK_RETURN,
   WM_CLOSE,
 } from "./winapi.ts";
-import { IS_MAC } from "./host.ts";
 
 const width = 480;
 const height = 240;
@@ -109,6 +111,21 @@ async function request(client: ControlClient, cmd: ControlCommand, args: (string
   return String(output ?? "");
 }
 
+async function checkRegionOcr(client: ControlClient) {
+  const marker = "unchanged before OCR";
+  await pollUntil(() => setClipboardText(marker), Boolean);
+  await request(client, ControlCommand.TestDrawRectSelection, ["rect 18 51 441 69"]);
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdCopyTextFromScannedRegion language: eng"]);
+  const copied = await pollUntil(
+    () => getClipboardText(),
+    (text) => text !== marker && text.includes(phrase),
+    { error: (text) => `Region OCR did not copy the selected text: ${text}` },
+  );
+  if (/quick brown fox|Born digital/i.test(copied)) {
+    throw new Error(`Region OCR copied text outside the selection: ${copied}`);
+  }
+}
+
 async function saveSearchable(client: ControlClient, pid: number, range: string) {
   const all = `1-${pageCount}`;
   await request(client, ControlCommand.TestInvokeCommand, ["CmdSaveSearchablePdf"]);
@@ -128,9 +145,17 @@ async function saveSearchable(client: ControlClient, pid: number, range: string)
     const [, x, y, w, h] = coords.map(Number);
     await request(client, tool, ["input", window, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
     if (range !== all) {
-      await request(client, tool, ["input", window, "key", "A".charCodeAt(0), IS_MAC ? 16 : 1]);
+      await request(client, tool, ["input", window, "key", VK_END]);
+      const backspace = 0x08;
+      for (let i = 0; i < all.length; i++) {
+        await request(client, tool, ["input", window, "key", backspace]);
+      }
       for (const char of range) {
         await request(client, tool, ["input", window, "char", char.charCodeAt(0)]);
+      }
+      const state = await request(client, tool, ["state", window]);
+      if (!state.includes(`editText='${range}'`)) {
+        throw new Error(`The OCR page range could not be set to ${range}: ${state}`);
       }
     }
     await request(client, tool, ["input", window, "key", VK_RETURN]);
@@ -179,6 +204,7 @@ export async function testit(): Promise<void> {
       EXE,
       async (client, proc) => {
         await client.waitForRenderIdle();
+        await checkRegionOcr(client);
         await saveSearchable(client, proc.pid, "1-3");
         await pollUntil(() => existsSync(dst), Boolean, {
           timeoutMs: 30_000,
@@ -196,7 +222,7 @@ export async function testit(): Promise<void> {
           throw new Error(`OCR dropped a bookmark, link, or annotation:\n${toc}\n${links}\n${comments}`);
         }
       },
-      ["-log-to-file", log, src],
+      ["-log-to-file", log, "-view", "single page", "-zoom", "fit page", src],
     );
     const printedPosition = textPosition(printed, geometry, 1);
     for (const page of [1, 3]) {

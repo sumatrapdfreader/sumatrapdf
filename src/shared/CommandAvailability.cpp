@@ -266,6 +266,7 @@ static const i32 removeIfNoCopyPerms[] = {
     CmdCopyComment,
     CmdCopyImage,
     CmdCopySelectionAsImage,
+    CmdCopyTextFromScannedRegion,
     CmdSaveSelectionAsImage,
     CmdSearchGoogleLens,
     CmdSearchGoogleLensPage,
@@ -1042,6 +1043,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdCopySelectionAsImage || cmdId == CmdSaveSelectionAsImage) {
         bool isRect = ctx.hasSelection && !ctx.hasTextSelection;
         return isRect ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+    if (cmdId == CmdCopyTextFromScannedRegion) {
+        return !OS_WASM && ctx.isFixedPage && ctx.hasDrawnRectSelection ? CommandVisibility::Show
+                                                                        : CommandVisibility::Hide;
     }
     if (cmdId == CmdSearchGoogleLens) {
         bool can = ctx.isFixedPage && ctx.hasSelection;

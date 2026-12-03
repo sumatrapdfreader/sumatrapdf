@@ -428,6 +428,7 @@ const commandsRaw = [
     "CmdToggleCropPreview", "Preview Crops",
     "CmdAdjustPdfPages", "Adjust PDF Pages...",
     "CmdSaveSearchablePdf", "Save as Searchable PDF...",
+    "CmdCopyTextFromScannedRegion", "Copy Text from Scanned Region",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

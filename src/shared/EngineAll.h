@@ -265,6 +265,7 @@ enum class PdfOcrResult {
 };
 PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>& pages, Str language, Str tessdata, Str destPath,
                                AtomicInt* cancelled, const Func1<int>& onProgress);
+bool RecognizeScanText(const Pixmap*, Str language, Str tessdata, Str& text);
 enum class PdfBookmarkEdit {
     Add,
     AddChild,

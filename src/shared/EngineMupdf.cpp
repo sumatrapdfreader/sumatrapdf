@@ -13766,6 +13766,96 @@ bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustmen
 }
 
 #if !OS_WASM
+// Leptonica allows one recognition context at a time.
+static Mutex gOcrLock;
+
+static bool FillOcrOptions(fz_pdfocr_options& options, Str language, Str tessdata) {
+    if (!len(language) || len(language) >= dimofi(options.language) || len(tessdata) >= dimofi(options.datadir)) {
+        return false;
+    }
+    str::BufSet(Str(options.language, dimofi(options.language)), language);
+    str::BufSet(Str(options.datadir, dimofi(options.datadir)), tessdata);
+    options.text_only = 1;
+    return true;
+}
+
+static void WriteOcrBitmap(fz_context* ctx, fz_pixmap* pix, fz_band_writer* writer, int dpi) {
+    fz_set_pixmap_resolution(ctx, pix, dpi, dpi);
+    fz_write_header(ctx, writer, pix->w, pix->h, pix->n, pix->alpha, dpi, dpi, 0, pix->colorspace, nullptr);
+    fz_write_band(ctx, writer, pix->stride, pix->h, pix->samples);
+}
+
+bool RecognizeScanText(const Pixmap* px, Str language, Str tessdata, Str& text) {
+    fz_pdfocr_options options{};
+    if (!px || px->format != PixmapFormat::BGRA8 || !FillOcrOptions(options, language, tessdata)) {
+        return false;
+    }
+    ScopedMutex scope(&gOcrLock);
+    auto* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    if (!ctx) {
+        return false;
+    }
+    fz_pixmap* pix = nullptr;
+    fz_band_writer* writer = nullptr;
+    fz_buffer* pdf = nullptr;
+    fz_buffer* result = nullptr;
+    fz_output* out = nullptr;
+    fz_stream* stream = nullptr;
+    pdf_document* doc = nullptr;
+    pdf_page* page = nullptr;
+    bool ok = false;
+    fz_var(pix);
+    fz_var(writer);
+    fz_var(pdf);
+    fz_var(result);
+    fz_var(out);
+    fz_var(stream);
+    fz_var(doc);
+    fz_var(page);
+    fz_var(ok);
+    fz_try(ctx) {
+        pix = fz_new_pixmap(ctx, fz_device_gray(ctx), px->width, px->height, nullptr, 0);
+        for (int y = 0; y < px->height; y++) {
+            const u8* src = px->data + y * px->stride;
+            u8* dst = pix->samples + y * pix->stride;
+            for (int x = 0; x < px->width; x++, src += 4) {
+                dst[x] = (u8)((29 * src[0] + 150 * src[1] + 77 * src[2] + 128) >> 8);
+            }
+        }
+        pdf = fz_new_buffer(ctx, 8192);
+        out = fz_new_output_with_buffer(ctx, pdf);
+        writer = fz_new_pdfocr_band_writer(ctx, out, &options);
+        WriteOcrBitmap(ctx, pix, writer, (int)px->xres);
+        fz_close_band_writer(ctx, writer);
+        fz_close_output(ctx, out);
+        stream = fz_open_buffer(ctx, pdf);
+        doc = pdf_open_document_with_stream(ctx, stream);
+        page = pdf_load_page(ctx, doc, 0);
+        result = fz_new_buffer_from_page(ctx, (fz_page*)page, nullptr);
+        u8* data = nullptr;
+        size_t size = fz_buffer_storage(ctx, result, &data);
+        Str view((char*)data, (int)size);
+        str::TrimWs(view);
+        text = str::Dup(view);
+        ok = true;
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, result);
+        fz_drop_page(ctx, (fz_page*)page);
+        pdf_drop_document(ctx, doc);
+        fz_drop_stream(ctx, stream);
+        fz_drop_band_writer(ctx, writer);
+        fz_drop_output(ctx, out);
+        fz_drop_buffer(ctx, pdf);
+        fz_drop_pixmap(ctx, pix);
+    }
+    fz_catch(ctx) {
+        logf("RecognizeScanText: %s\n", Str(fz_caught_message(ctx)));
+    }
+    fz_drop_context(ctx);
+    return ok;
+}
+
 static bool HasPdfText(fz_context* ctx, pdf_page* page) {
     fz_stext_options opts{};
     opts.flags = FZ_STEXT_CLIP;
@@ -13815,9 +13905,7 @@ static void WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer
     float zoom = dpi / kPointsPerInch;
     auto* pix = fz_new_pixmap_from_page_contents(ctx, (fz_page*)page, fz_scale(zoom, zoom), fz_device_gray(ctx), 0);
     fz_try(ctx) {
-        fz_set_pixmap_resolution(ctx, pix, dpi, dpi);
-        fz_write_header(ctx, writer, pix->w, pix->h, pix->n, pix->alpha, dpi, dpi, 0, pix->colorspace, nullptr);
-        fz_write_band(ctx, writer, pix->stride, pix->h, pix->samples);
+        WriteOcrBitmap(ctx, pix, writer, dpi);
     }
     fz_always(ctx) {
         fz_drop_pixmap(ctx, pix);
@@ -13922,14 +14010,10 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, Str la
     fz_pdfocr_options options{};
     auto* e = AsEngineMupdf(engine);
     if (!e || !EngineMupdfIsPdf(engine) || !len(pages) || !len(destPath) || path::IsSame(destPath, e->FilePath()) ||
-        !len(language) || len(language) >= dimofi(options.language) || len(tessdata) >= dimofi(options.datadir)) {
+        !FillOcrOptions(options, language, tessdata)) {
         return PdfOcrResult::Failed;
     }
-    str::BufSet(Str(options.language, dimofi(options.language)), language);
-    str::BufSet(Str(options.datadir, dimofi(options.datadir)), tessdata);
-    options.text_only = 1;
-    static Mutex ocrLock; // Leptonica allows one recognition context at a time.
-    ScopedMutex scope(&ocrLock);
+    ScopedMutex scope(&gOcrLock);
     if (AtomicIntGet(cancelled)) {
         return PdfOcrResult::Cancelled;
     }

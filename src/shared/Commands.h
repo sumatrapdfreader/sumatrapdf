@@ -421,8 +421,9 @@ enum {
     CmdToggleCropPreview = 615,
     CmdAdjustPdfPages = 616,
     CmdSaveSearchablePdf = 617,
+    CmdCopyTextFromScannedRegion = 618,
 
-    CmdLast = 617,
+    CmdLast = 618,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
@@ -568,6 +569,7 @@ void GetCommandsWithOrigId(Vec<CustomCommand*>& commands, int origId);
 // optional bool to force a state on a toggle command instead of flipping it (#5067)
 #define kCmdArgState StrL("state")
 #define kCmdArgName StrL("name")
+#define kCmdArgOcrLanguage StrL("language")
 #define kCmdArgExt StrL("ext")
 // path of the file to open, e.g. [CmdFileHistory C:\dir\file.pdf]
 #define kCmdArgFilePath StrL("filepath")

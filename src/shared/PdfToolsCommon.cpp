@@ -5,6 +5,9 @@
 #include "base/UITask.h"
 #include "gui/Dpi.h"
 #include "base/File.h"
+#ifndef SUMATRA_NG
+#include "base/Win.h"
+#endif
 #include "gui/UIModels.h"
 #include "gui/PlatformFont.h"
 #include "Settings.h"
@@ -1334,6 +1337,151 @@ TempStr PdfOcrDataDirTemp(Str language) {
 }
 
 #if !OS_WASM
+static TempStr MissingOcrDataTemp(Str language) {
+    auto dir = GetPathInAppDataDirTemp(StrL("tessdata"));
+    return fmt(Tr("Install the OCR language files for %s in %s, or set TESSDATA_PREFIX.").s, language, dir);
+}
+
+static Kind kNotifScanRegion = "scanSelectedRegion";
+static u64 gLatestScanRegion = 0;
+
+struct ScanRegion {
+    RectF rect;
+    int pageNo;
+    int rotation;
+};
+
+struct ScanRegionJob {
+    MainWindow* win = nullptr;
+    u64 windowId = 0;
+    u64 requestId = 0;
+    EngineBase* engine = nullptr;
+    Vec<ScanRegion> regions;
+    Str language;
+    Str dataDir;
+    Str text;
+    bool failed = false;
+
+    ~ScanRegionJob() {
+        SafeEngineRelease(&engine);
+        str::Free(language);
+        str::Free(dataDir);
+        str::Free(text);
+    }
+};
+
+static void FinishScanRegion(ScanRegionJob* job) {
+    defer {
+        delete job;
+    };
+    auto* win = job->win;
+    if (!IsMainWindowValidAndNotClosing(win) || win->lifetimeId != job->windowId) {
+        return;
+    }
+    if (job->requestId != gLatestScanRegion) {
+        return;
+    }
+    RemoveNotificationsForGroup(win, kNotifScanRegion);
+    if (job->failed || !len(job->text)) {
+        auto msg = job->failed ? Tr("Couldn't recognize text in the selection.") : Tr("No text was recognized.");
+        ShowWarningNotification(win, msg, kNotif5SecsTimeOut);
+        return;
+    }
+#ifdef SUMATRA_NG
+    CopyTextToClipboard(win, job->text);
+#else
+    if (!CopyTextToClipboard(job->text)) {
+        ShowWarningNotification(win, Tr("Couldn't copy the recognized text."), kNotif5SecsTimeOut);
+        return;
+    }
+#endif
+    NotificationCreateArgs args;
+    args.win = win;
+    args.msg = Tr("Recognized text copied to clipboard.");
+    args.timeoutMs = kNotif5SecsTimeOut;
+    ShowNotification(args);
+}
+
+static void RunScanRegion(ScanRegionJob* job) {
+    str::Builder result;
+    constexpr int kMaxOcrSide = 5000;
+    for (const ScanRegion& region : job->regions) {
+        float side = std::max(region.rect.dx, region.rect.dy);
+        float zoom = SaveSelectionZoom(job->engine, kSaveSelectionDefaultDpi);
+        float scale = std::min(1.f, kMaxOcrSide / (side * zoom));
+        float dpi = std::max(1.f, floorf(kSaveSelectionDefaultDpi * scale));
+        Pixmap* px = RenderSelectionPixmap(job->engine, region.rotation, region.pageNo, region.rect, dpi);
+        Str text;
+        bool ok = RecognizeScanText(px, job->language, job->dataDir, text);
+        FreePixmap(px);
+        if (!ok) {
+            job->failed = true;
+            break;
+        }
+        if (len(text)) {
+            if (len(ToStr(result))) {
+                result.Append(StrL("\n\n"));
+            }
+            result.Append(text);
+        }
+        str::Free(text);
+    }
+    job->text = str::Dup(ToStr(result));
+    uitask::Post(MkFunc0(FinishScanRegion, job), "FinishScanRegion");
+}
+#endif
+
+void CopyScannedRegionText(MainWindow* win, Str language) {
+#if !OS_WASM
+    if (!win || !HasPermission(Perm::CopySelection) || !IsDrawnRectSelection(win)) {
+        return;
+    }
+    auto* tab = win->CurrentTab();
+    auto* dm = tab ? tab->AsFixed() : nullptr;
+    auto* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || (!gDisableDocumentRestrictions && !engine->allowsCopyingText) || !tab->selectionOnPage) {
+        return;
+    }
+    if (!len(language)) {
+        language = StrL("eng");
+    }
+    if (!PdfOcrLanguageOk(language)) {
+        ShowWarningNotification(win, Tr("Enter an OCR language code such as eng or eng+deu."), kNotif5SecsTimeOut);
+        return;
+    }
+    TempStr data = PdfOcrDataDirTemp(language);
+    if (!len(data)) {
+        ShowWarningNotification(win, MissingOcrDataTemp(language), kNotif5SecsTimeOut);
+        return;
+    }
+    auto* job = new ScanRegionJob();
+    job->win = win;
+    job->windowId = win->lifetimeId;
+    job->engine = engine;
+    engine->AddRef();
+    job->language = str::Dup(language);
+    job->dataDir = str::Dup(data);
+    for (const SelectionOnPage& sel : *tab->selectionOnPage) {
+        if (!sel.rect.IsEmpty()) {
+            VecAppend(job->regions, ScanRegion{sel.rect, sel.pageNo, dm->PageRotation(sel.pageNo)});
+        }
+    }
+    if (len(job->regions) == 0) {
+        delete job;
+        return;
+    }
+    job->requestId = ++gLatestScanRegion;
+    NotificationCreateArgs args;
+    args.win = win;
+    args.msg = Tr("Recognizing text...");
+    args.groupId = kNotifScanRegion;
+    args.timeoutMs = kNotif5SecsTimeOut;
+    ShowNotification(args);
+    RunAsync(MkFunc0(RunScanRegion, job), StrL("RecognizeScanRegion"));
+#endif
+}
+
+#if !OS_WASM
 struct PdfOcrJob : PdfToolJob {
     EngineBase* engine = nullptr;
     Vec<int> pages;
@@ -1347,10 +1495,7 @@ struct PdfOcrJob : PdfToolJob {
     int Run() override {
         TempStr data = PdfOcrDataDirTemp(language);
         if (!len(data)) {
-            TempStr path = GetPathInAppDataDirTemp(StrL("tessdata"));
-            str::ReplaceWithCopy(
-                &failMsg,
-                fmt(Tr("Install the OCR language files for %s in %s, or set TESSDATA_PREFIX.").s, language, path));
+            str::ReplaceWithCopy(&failMsg, MissingOcrDataTemp(language));
             return 1;
         }
         auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);

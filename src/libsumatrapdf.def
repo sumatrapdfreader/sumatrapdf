@@ -238,6 +238,7 @@ EXPORTS
 	fz_write_band
 	fz_close_band_writer
 	fz_drop_band_writer
+	fz_new_buffer_from_page
 	pdf_annot_push_local_xref
 	pdf_annot_pop_local_xref
 	pdf_signature_byte_range

@@ -259,6 +259,7 @@ WindowTab* AddTabToWindow(MainWindow* win, WindowTab* tab, bool deferUpdate) {
     if (!deferUpdate) {
         win->currentTabTemp = tab;
         win->ctrl = tab->ctrl;
+        win->showSelection = tab->selectionOnPage != nullptr;
     }
     return tab;
 }

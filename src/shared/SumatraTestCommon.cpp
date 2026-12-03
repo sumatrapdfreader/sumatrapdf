@@ -555,8 +555,7 @@ TempStr GoToFindMatchResultTemp(Str word, Str typed, int* exitCodeOut) {
     return ToStrTemp(out);
 }
 
-// Draws a rectangle around `word` through the Ctrl+drag code path, for tests:
-// a real Ctrl key state can't be injected.
+// Simulates Ctrl+drag around a word or at explicit page coordinates.
 TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut) {
     auto finish = [&](Str msg, int code) -> TempStr {
         if (exitCodeOut) {
@@ -570,20 +569,24 @@ TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut) {
         return finish(StrL("NOTREADY no-doc"), 1);
     }
     const int pageNo = 1;
-    double wx = 0, wy = 0;
-    if (!FindWordCenter(dm->GetEngine(), pageNo, word, &wx, &wy)) {
-        return finish(StrL("ERROR word-not-found"), 1);
+    Rect bounds{};
+    if (!str::IsNull(str::Parse(word, "rect %d %d %d %d%$", &bounds.x, &bounds.y, &bounds.dx, &bounds.dy))) {
+        bounds = dm->CvtToScreen(pageNo, ToRectF(bounds));
+    } else {
+        double wx = 0, wy = 0;
+        if (!FindWordCenter(dm->GetEngine(), pageNo, word, &wx, &wy)) {
+            return finish(StrL("ERROR word-not-found"), 1);
+        }
+        Point center = dm->CvtToScreen(pageNo, PointF((float)wx, (float)wy));
+        const int half = 40;
+        bounds = {center.x - half, center.y - half / 2, 2 * half, half};
     }
-    Point center = dm->CvtToScreen(pageNo, PointF((float)wx, (float)wy));
-    const int half = 40;
-    int x = center.x - half;
-    int y = center.y - (half / 2);
 #if defined(SUMATRA_NG)
-    OnSelectionStart(win, x, y, true);
+    OnSelectionStart(win, bounds.x, bounds.y, true);
 #else
-    OnSelectionStart(win, x, y, 0, true);
+    OnSelectionStart(win, bounds.x, bounds.y, 0, true);
 #endif
-    OnSelectionStop(win, center.x + half, center.y + (half / 2), false);
+    OnSelectionStop(win, bounds.Right(), bounds.Bottom(), false);
     win->mouseAction = MouseAction::None;
     if (!IsDrawnRectSelection(win)) {
         return finish(StrL("ERROR not-drawn-rect"), 1);
