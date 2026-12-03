@@ -17,11 +17,14 @@
 #include "Annotation.h"
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
+#include "AIChatTypes.h"
+#include "WindowTab.h"
 #include "Commands.h"
 #include "ExternalViewers.h"
 #include "FileHistory.h"
 #include "Favorites.h"
 #include "UpdateCheck.h"
+#include "PdfTools.h"
 #include "CommandAvailability.h"
 
 // clang-format off
@@ -710,7 +713,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
     // search has nothing to scan; the item stays, greyed, as in the Go To menu
-    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText) {
+    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText &&
+        !(ctx.tab && ctx.tab->searchScannedPages && CanRecognizePages(ctx.tab))) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 
@@ -833,7 +837,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 
     if (cmdId == CmdDocumentExtractText) {
         bool canExtract = ctx.engineKind == kindEngineMupdf || ctx.engineKind == kindEngineDjVu;
-        if (!canExtract || ctx.isImageCollection) {
+        if (ctx.isImageCollection ? !CanRecognizePages(ctx.tab) : !canExtract) {
             return CommandVisibility::Hide;
         }
     }
@@ -973,8 +977,12 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdSaveTrimmedPagesAs) {
         return ctx.hasTrimmedPages ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
     }
-    if (cmdId == CmdAdjustPdfPages || cmdId == CmdSaveSearchablePdf) {
-        bool available = ctx.isPdf && HasPermission(Perm::DiskAccess) && (!OS_WASM || cmdId != CmdSaveSearchablePdf);
+    if (cmdId == CmdAdjustPdfPages) {
+        return ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+    if (cmdId == CmdSaveSearchablePdf) {
+        bool supported = ctx.isPdf || (ctx.isImageCollection && CanRecognizePages(ctx.tab));
+        bool available = supported && HasPermission(Perm::DiskAccess) && !OS_WASM;
         return available ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdToggleCropPreview) {
@@ -1056,7 +1064,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
     if (cmdId == CmdToggleAutoOcr || cmdId == CmdRecognizeTextOnPage || cmdId == CmdRedoPageOcr ||
         cmdId == CmdRecognizeTextRange || cmdId == CmdSearchScannedPages) {
-        bool supported = ctx.isPdf || (cmdId != CmdSearchScannedPages && ctx.engineKind == kindEngineImage);
+        bool supported = ctx.isPdf || ctx.isImageCollection;
         return !OS_WASM && supported && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdChooseOcrLanguage) {

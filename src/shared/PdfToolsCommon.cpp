@@ -997,7 +997,7 @@ TempStr SaveSelectionAsImageResultTemp(Str destPath, int dpi, int pageNo, int x,
 
 bool ExtractTextViaEngine(WindowTab* tab, Str destPath, Str pages) {
     DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
-    if (!dm) {
+    if (!dm || path::IsSame(tab->filePath, destPath)) {
         return false;
     }
     EngineBase* engine = dm->GetEngine();
@@ -1014,6 +1014,14 @@ bool ExtractTextViaEngine(WindowTab* tab, Str destPath, Str pages) {
         int start = std::max(range.start, 1);
         int end = std::min(range.end, pageCount);
         for (int pageNo = start; pageNo <= end; pageNo++) {
+            if (engine->isImageCollection) {
+                Str recognized = engine->GetTextForPage(pageNo);
+                if (len(recognized)) {
+                    text.Append(recognized);
+                    text.AppendChar('\n');
+                }
+                continue;
+            }
             PageText pt = engine->ExtractPageText(pageNo);
             if (pt.text) {
                 text.Append(Str(pt.text.s));
@@ -1885,7 +1893,7 @@ static bool CanPersistPageOcr(EngineBase* engine) {
     bool testingAllowsCache = gForTesting && len(GetEnvVariableTemp(StrL("SUMATRA_TEST_OCR_CACHE")));
     return (!gForTesting || testingAllowsCache) && CanAccessDisk() && HasPermission(Perm::SavePreferences) &&
            gSettings->rememberOpenedFiles && gSettings->rememberStatePerDocument && len(engine->FilePath()) &&
-           !EngineMupdfIsEncrypted(engine);
+           !engine->isPasswordProtected && !EngineMupdfIsEncrypted(engine);
 }
 
 enum class PageOcrRequest {
@@ -2580,8 +2588,8 @@ void CancelPageOcr(MainWindow* win) {
 
 bool CanRecognizePages(WindowTab* tab) {
     auto* engine = tab ? tab->GetEngine() : nullptr;
-    return !OS_WASM && engine && (IsPdfDoc(tab) || engine->kind == kindEngineImage) &&
-           HasPermission(Perm::CopySelection) && (gDisableDocumentRestrictions || engine->allowsCopyingText);
+    return !OS_WASM && engine && (IsPdfDoc(tab) || engine->isImageCollection) && HasPermission(Perm::CopySelection) &&
+           (gDisableDocumentRestrictions || engine->allowsCopyingText);
 }
 
 #if !OS_WASM
@@ -2799,8 +2807,31 @@ struct PdfOcrJob : PdfToolJob {
             SetOcrSetupFailure(*this, error, language);
             return 1;
         }
+        EngineBase* source = engine;
+        EngineBase* converted = nullptr;
+        TempStr tmpPath;
+        defer {
+            SafeEngineRelease(&converted);
+            if (len(tmpPath)) {
+                file::Delete(tmpPath);
+            }
+        };
+        if (engine->isImageCollection) {
+            if (path::IsSame(engine->FilePath(), destPath)) {
+                return 1;
+            }
+            tmpPath = GetTempFilePathTemp(StrL("image-ocr"));
+            if (!len(tmpPath) || !PdfCreator::SaveImageCollectionAsPdf(tmpPath, engine, &cancelled)) {
+                return 1;
+            }
+            converted = CreateEngineMupdfFromFile(tmpPath, FileType::PDF, (int)engine->fileDPI);
+            if (!converted || converted->PageCount() != engine->PageCount()) {
+                return 1;
+            }
+            source = converted;
+        }
         auto progress = MkFunc1(PostPdfToolJobProgress, (PdfToolJob*)this);
-        auto result = SaveSearchablePdf(engine, pages, ocr, textMode, destPath, &cancelled, progress);
+        auto result = SaveSearchablePdf(source, pages, ocr, textMode, destPath, &cancelled, progress);
         if (result == PdfOcrResult::NoText) {
             str::ReplaceWithCopy(&failMsg, Tr("No new text was recognized on the selected pages."));
         }

@@ -178,7 +178,9 @@ bool NeedsFindUI(MainWindow* win) {
     if (!win->AsFixed()) {
         return false;
     }
-    return win->AsFixed()->GetEngine()->CanSelectPageText();
+    auto* tab = win->CurrentTab();
+    return win->AsFixed()->GetEngine()->CanSelectPageText() ||
+           (tab && tab->searchScannedPages && CanRecognizePages(tab));
 }
 
 // run the actual incremental search; assumes there is non-empty find text
@@ -1605,11 +1607,18 @@ void RefreshFindAfterTextChange(MainWindow* win) {
 
 void SearchScannedPages(MainWindow* win) {
     auto* tab = win ? win->CurrentTab() : nullptr;
-    if (!CanRecognizePages(tab) || !IsPdfDoc(tab)) {
+    if (!CanRecognizePages(tab)) {
         return;
     }
     tab->searchScannedPages = !tab->searchScannedPages;
-    ShowFindBar(win);
+    if (tab->GetEngine()->isImageCollection) {
+        ToolbarUpdateStateForWindow(win, true);
+    }
+    if (NeedsFindUI(win)) {
+        ShowFindBar(win);
+    } else {
+        HideFindBar(win);
+    }
     RefreshFindAfterTextChange(win);
     Str message = tab->searchScannedPages ? Tr("Find will recognize text on scanned pages.")
                                           : Tr("Find will search selectable text.");
@@ -1748,6 +1757,9 @@ static void CountEndTask(CountEndTaskData* d) {
             dm->textSearch->Reset();
             if (ctd->changedExistingText && len(dm->textSelection->result)) {
                 DeleteOldSelectionInfo(win, true);
+            }
+            if (dm->GetEngine()->isImageCollection) {
+                ToolbarUpdateStateForWindow(win, true);
             }
         }
         // not canceled: install the freshly built cache (steal text from ctd)

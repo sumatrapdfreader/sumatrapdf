@@ -38,6 +38,6 @@ class PdfCreator {
 
     static void SetProducerName(Str name);
 
-    static bool SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine);
+    static bool SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine, AtomicInt* cancelled = nullptr);
     static ImagesPdfResult SaveImagesAsPdf(const StrVec& paths, Str dest, int* badIdxOut);
 };

@@ -2390,6 +2390,7 @@ class EngineCbx : public EngineImages {
 EngineCbx::EngineCbx(Archive* archive) {
     cbxArchive = archive;
     kind = kindEngineComicBooks;
+    isPasswordProtected = archive->isEncrypted;
 }
 
 EngineCbx::~EngineCbx() {

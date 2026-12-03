@@ -462,7 +462,7 @@ static Str ToolTitleFor(PdfToolKind kind) {
         case PdfToolKind::Bake:
             return Tr("Bake PDF");
         case PdfToolKind::ExtractText:
-            return Tr("Extract Text From PDF");
+            return Tr("Extract Text From Document");
         case PdfToolKind::ExportMarkdown:
             return Tr("Export as Markdown");
         case PdfToolKind::Compress:
@@ -3586,7 +3586,8 @@ void ShowPdfExtractTextDialog(MainWindow* win) {
     if (!StartToolDialog(win, PdfToolKind::ExtractText, MakeUniqueFilePathTemp(txtPath), StrL(".txt"))) {
         return;
     }
-    gTool.extractOcr = false;
+    auto* engine = win->CurrentTab()->GetEngine();
+    gTool.extractOcr = engine && engine->isImageCollection;
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 1;
     gTool.pagesEdit = NewInput(win, fmt("1-%d", pageCount));
     gTool.focusPages = true;
@@ -3807,11 +3808,16 @@ void ShowPdfAdjustDialog(MainWindow* win) {
 
 void ShowSearchablePdfDialog(MainWindow* win) {
     ToolScope scope;
-    if (OS_WASM || !CanShowToolDialog(win, true)) {
+    if (OS_WASM || !CanShowToolDialog(win, false)) {
         return;
     }
     WindowTab* tab = win->CurrentTab();
-    if (!StartToolDialog(win, PdfToolKind::SearchablePdf, MakeUniqueFilePathTemp(tab->filePath), StrL(".pdf"))) {
+    bool isPdf = IsPdfDoc(tab);
+    if (!isPdf && !CanRecognizePages(tab)) {
+        return;
+    }
+    TempStr dest = isPdf ? MakeUniqueFilePathTemp(tab->filePath) : ImagesToPdfDestTemp(tab->filePath);
+    if (!StartToolDialog(win, PdfToolKind::SearchablePdf, dest, StrL(".pdf"))) {
         return;
     }
     gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
@@ -5090,7 +5096,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 ToolLine(cx, Tr("OCR language"))->Child(ToolLineInput(cx, GStrL("pdftool-language"), gTool.textEdit)));
             nLines += 2;
             hint = Tr("Scanned areas are recognized. Existing text is preserved.");
-            if (gTool.kind == PdfToolKind::SearchablePdf) {
+            if (gTool.kind == PdfToolKind::SearchablePdf && IsPdfDoc(ToolSrcTab())) {
                 bool replace = gTool.ocrTextMode == PdfOcrText::ReplaceInvisible;
                 col->Child(ToolLine(cx, {})->Child(gpc::Checkbox::New(cx, GStrL("pdftool-replace-ocr"))
                                                        ->Label(ToGpui(Tr("Replace existing OCR text")))

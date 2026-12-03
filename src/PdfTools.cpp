@@ -727,7 +727,9 @@ void PdfExtractTextDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Extract Text From PDF"))) {
+    auto* engine = tab->GetEngine();
+    bool isImages = engine && engine->isImageCollection;
+    if (!CreateToolDialog(w, tab, Tr("Extract Text From Document"))) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
@@ -740,6 +742,7 @@ bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
         args.isRtl = IsUIRtl();
         recognizeScans = new Checkbox();
         recognizeScans->Create(args);
+        recognizeScans->SetIsChecked(isImages);
         recognizeScans->SetColors(colTxt, colBg);
         AddLine({})->AddChild(recognizeScans);
     }
@@ -1600,7 +1603,7 @@ void PdfOcrDialog::DoIt(VirtMouseEvent*) {
     TempStr dest = destEdit->GetTextTemp();
     if (tab && len(dest) && !str::EqI(srcPath, dest) && PdfOcrLanguageOk(lang) &&
         ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
-        auto textMode = replace->IsChecked() ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+        auto textMode = replace && replace->IsChecked() ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
         RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, textMode, dest));
     }
 }
@@ -1648,17 +1651,21 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
     AddLine(Tr("OCR language"));
     language = AddLineEdit(DefaultOcrLanguage());
     if (mode == PdfOcrDialogMode::Save) {
-        Checkbox::CreateArgs args;
-        args.parent = hwnd;
-        args.text = Tr("Replace existing OCR text");
-        args.font = fontText;
-        args.isRtl = IsUIRtl();
-        replace = new Checkbox();
-        replace->Create(args);
-        replace->SetColors(colTxt, colBg);
-        AddLine({})->AddChild(replace);
-        replace->onStateChanged = MkMethod0<PdfOcrDialog, &PdfOcrDialog::JobEnded>(this);
-        AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
+        bool isPdf = IsPdfDoc(tab);
+        if (isPdf) {
+            Checkbox::CreateArgs args;
+            args.parent = hwnd;
+            args.text = Tr("Replace existing OCR text");
+            args.font = fontText;
+            args.isRtl = IsUIRtl();
+            replace = new Checkbox();
+            replace->Create(args);
+            replace->SetColors(colTxt, colBg);
+            AddLine({})->AddChild(replace);
+            replace->onStateChanged = MkMethod0<PdfOcrDialog, &PdfOcrDialog::JobEnded>(this);
+        }
+        TempStr dest = isPdf ? MakeUniqueFilePathTemp(srcPath) : ImagesToPdfDestTemp(srcPath);
+        AddFilesBlock(dest, L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
     }
     Str hint = report ? report->message : Hint();
     AddFooter(action, hint);
@@ -1675,7 +1682,7 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
 
 void ShowSearchablePdfDialog(MainWindow* win) {
     WindowTab* tab = win && win->IsDocLoaded() ? win->CurrentTab() : nullptr;
-    if (!tab || !len(tab->filePath) || !IsPdfDoc(tab)) {
+    if (!tab || !len(tab->filePath) || (!IsPdfDoc(tab) && !CanRecognizePages(tab))) {
         return;
     }
     auto* dialog = new PdfOcrDialog();

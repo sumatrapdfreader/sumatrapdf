@@ -2,15 +2,29 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
-import { assemblePdf, cmdId, EXE, loadPng, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import {
+  assemblePdf,
+  cmdId,
+  EXE,
+  loadPng,
+  pollUntil,
+  runStandalone,
+  tmpPath,
+  USE_NG,
+  writeAppdata,
+  writeStoredZip,
+} from "./util.ts";
 import {
   clickAt,
   findChildByClass,
+  ngFind,
   ngKey,
   pressEnter,
   sendCommand,
   waitForContextMenu,
+  waitForFocusClass,
   waitForFrame,
+  waitFindOpen,
   waitToolWindow,
 } from "./win-automation.ts";
 import {
@@ -235,9 +249,9 @@ async function clickToolLabel(client: ControlClient, window: string, label: stri
 async function checkTextExport(client: ControlClient, pid: number, output: string, mode: "selectable" | "ocr") {
   await request(client, ControlCommand.TestInvokeCommand, ["CmdDocumentExtractText"]);
   const tool = "pdfextracttext";
-  const dialog = await waitToolWindow(client, pid, tool, { title: "Extract Text From PDF" });
+  const dialog = await waitToolWindow(client, pid, tool, { title: "Extract Text From Document" });
   if (!dialog) {
-    throw new Error("Extract Text From PDF did not open");
+    throw new Error("Extract Text From Document did not open");
   }
   const label = "Recognize scanned text (OCR)";
   if (USE_NG) {
@@ -450,6 +464,95 @@ async function checkAutoOcrToolbar(client: ControlClient, pid: number) {
   const [code, output] = await selectWord(5);
   if (code !== 1 || !String(output).includes("ERROR word-not-found")) {
     throw new Error(`Auto OCR recognized a new page after being turned off: ${output}`);
+  }
+}
+
+async function checkImageCollectionOcr(image: string, appdata: string, text: string) {
+  const dir = tmpPath("ocr-image-collections");
+  rmSync(dir, { recursive: true, force: true });
+  const images = join(dir, "pages");
+  mkdirSync(images, { recursive: true });
+  const comic = join(dir, "comic.cbz");
+  const pdf = join(dir, "comic.pdf");
+  const txt = join(dir, "comic.txt");
+  const scan = readFileSync(image);
+  for (const page of [1, 2]) {
+    writeFileSync(join(images, `${page}.png`), scan);
+  }
+  writeStoredZip(
+    comic,
+    Array.from({ length: 5 }, (_, i) => ({ name: `${i + 1}.png`, data: scan })),
+  );
+  const original = readFileSync(comic);
+  const args = ["-appdata", appdata, "-view", "single page", "-zoom", "fit page"];
+  try {
+    await withControlledSumatra(EXE, (client, proc) => checkAutoOcrToolbar(client, proc.pid), [...args, comic]);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await client.waitForRenderIdle();
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
+        if (USE_NG) {
+          await waitFindOpen(client);
+          await ngFind(client, "set", phrase);
+          await ngFind(client, "enter");
+        } else {
+          const edit = await waitForFocusClass(await waitForFrame(proc.pid), "Edit");
+          sendText(edit, phrase);
+          await pressEnter(edit);
+        }
+        await pollUntil(
+          () => client.request(ControlCommand.TestFindWindowContents),
+          ([, output]) => /\bn=2\b/.test(String(output)),
+          { timeoutMs: 30_000, error: ([, output]) => `Find did not OCR both images in the folder: ${output}` },
+        );
+        await request(client, ControlCommand.TestSelectWordEdges, ["SEARCHABLE", 2]);
+      },
+      [...args, images],
+    );
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await runOcrDialog(client, proc.pid, "2-3", "memory", 5);
+        await pollUntil(
+          () => client.request(ControlCommand.TestSelectWordEdges, ["SEARCHABLE", 3]),
+          ([code, output]) => code === 0 && String(output).includes("text=SEARCHABLE"),
+        );
+        await runOcrDialog(client, proc.pid, "3", "pdf", 5);
+        await pollUntil(() => existsSync(pdf), Boolean, { timeoutMs: 30_000 });
+      },
+      [...args, comic],
+    );
+    if (!drawText(pdf, text, 3).includes(phrase) || drawText(pdf, text, 1) || drawText(pdf, text, 5)) {
+      throw new Error("The searchable comic PDF did not apply OCR to the requested page only");
+    }
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await request(client, ControlCommand.TestInvokeCommand, ["CmdDocumentExtractText"]);
+        const tool = "pdfextracttext";
+        const dialog = await waitToolWindow(client, proc.pid, tool, { title: "Extract Text From Document" });
+        if (!dialog) throw new Error("Comic text export did not open");
+        if (USE_NG) {
+          await clickToolLabel(client, tool, "Extract Text");
+        } else {
+          let pages = 0;
+          enumChildWindows(dialog, (child) => {
+            if (getClassName(child) === "Edit" && getControlText(child) === "1-5") pages = child;
+            return !pages;
+          });
+          if (!pages) throw new Error("Comic text export is missing its page range");
+          await pressEnter(pages);
+        }
+        await pollUntil(() => existsSync(txt), Boolean, { timeoutMs: 30_000 });
+      },
+      [...args, comic],
+    );
+    if (readFileSync(txt, "utf8").split(phrase).length !== 6 || !original.equals(readFileSync(comic))) {
+      throw new Error("Text export should recognize all five comic pages and preserve the original file");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -710,6 +813,8 @@ export async function testit(): Promise<void> {
   const setupAppdata = writeAppdata("pdf-searchable-setup", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
+    draw(printed, image, "1");
+    await checkImageCollectionOcr(image, tessAppdata, text);
     const before = readFileSync(src);
     await withControlledSumatra(
       EXE,

@@ -44,6 +44,10 @@
 #include "HomePageCommon.h"
 #include "Translations.h"
 #include "Toolbar.h"
+#include "ProgressUpdateUI.h"
+#include "TextSelection.h"
+#include "TextSearch.h"
+#include "SearchAndDDE.h"
 #include "PagePosition.h"
 #include "resource.h"
 #include "DarkMode.h"
@@ -858,7 +862,7 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
     MenuSetChecked(win->menu, CmdSearchScannedPages, tab && tab->searchScannedPages);
     MenuSetChecked(win->menu, CmdToggleAutoOcr, tab && tab->autoOcr);
     if (engine) {
-        MenuSetEnabled(win->menu, CmdFindFirst, engine->CanSelectPageText());
+        MenuSetEnabled(win->menu, CmdFindFirst, NeedsFindUI(win));
     }
 
     if (win->IsDocLoaded() && !fileExists) {
@@ -1230,12 +1234,10 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     }
 
     win->contextMenuPt = cursorPos;
-    bool isImageDoc = engine && (engine->isImageCollection || engine->kind == kindEngineImage ||
-                                 engine->kind == kindEngineImageDir || engine->kind == kindEngineComicBooks);
-    win->contextMenuPtValid = !isImageDoc && ReadAloudCanReadFromCursor(dm, cursorPos);
+    bool canRead = engine && engine->CanSelectPageText();
+    win->contextMenuPtValid = canRead && ReadAloudCanReadFromCursor(dm, cursorPos);
     HMENU readAloudCtxMenu = GetReadAloudContextSubmenu();
-    // no text to speak on comics / image folders / single images
-    if (readAloudCtxMenu && !isImageDoc) {
+    if (readAloudCtxMenu && canRead) {
         RebuildReadAloudMenu(win, readAloudCtxMenu, true, win->contextMenuPtValid);
     }
 

@@ -378,15 +378,15 @@ bool PdfCreator::SaveToFile(Str filePath) const {
 // 1) Embed original bytes when MuPDF can re-wrap them (JPEG, PNG, …).
 // 2) Else (WebP, JXL, HEIC, …) render the page at native resolution.
 // Pages that fail every path are skipped.
-bool PdfCreator::SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine) {
+bool PdfCreator::SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine, AtomicInt* cancelled) {
     if (!engine || !engine->isImageCollection || engine->PageCount() <= 0) {
         return false;
     }
     EnsureFullLayout(engine);
 
     PdfCreator* c = new PdfCreator();
+    AutoDelete cleanup(c);
     if (!c->ctx || !c->doc) {
-        delete c;
         return false;
     }
 
@@ -398,6 +398,9 @@ bool PdfCreator::SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine) {
     int pagesAdded = 0;
     int nPages = engine->PageCount();
     for (int i = 1; i <= nPages; i++) {
+        if (cancelled && AtomicIntGet(cancelled)) {
+            return false;
+        }
         bool pageOk = false;
 
         Str data = EngineImagesGetImageData(engine, i);
@@ -434,15 +437,12 @@ bool PdfCreator::SaveImageCollectionAsPdf(Str pdfFileName, EngineBase* engine) {
         }
     }
 
-    if (pagesAdded == 0) {
-        delete c;
+    if (pagesAdded == 0 || (cancelled && AtomicIntGet(cancelled))) {
         return false;
     }
 
     c->CopyProperties(engine);
-    bool ok = c->SaveToFile(pdfFileName);
-    delete c;
-    return ok;
+    return c->SaveToFile(pdfFileName);
 }
 
 // A PDF with a page per image, in the order given; mupdf's decoders first

@@ -172,7 +172,7 @@ export async function testit(): Promise<void> {
   checkEncryptedOutput("merge", merged, both);
 
   // the text of a password-protected PDF is what the user asked for: not encrypted
-  const txt = await runDialog(withKey, "CmdDocumentExtractText", "Extract Text From PDF");
+  const txt = await runDialog(withKey, "CmdDocumentExtractText", "Extract Text From Document");
   if (!readFileSync(txt, "utf8").includes(kPage1)) {
     throw new Error("pdf-tools-encrypted: extract text: wrong text");
   }
