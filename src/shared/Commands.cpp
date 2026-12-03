@@ -414,6 +414,17 @@ const CommandInfo gCommands[] = {
     {CmdImagesToPdf, "CmdImagesToPdf\0", StrL("Make PDF From Images...")},
     {CmdExportAnnotations, "CmdExportAnnotations\0", StrL("Export Annotations...")},
     {CmdLocateFile, "CmdLocateFile\0", StrL("Locate File...")},
+    {CmdBatchCropPages, "CmdBatchCropPages\0", StrL("Crop Pages To Selection...")},
+    {CmdCropCurrentPage, "CmdCropCurrentPage\0", StrL("Crop This Page To Selection")},
+    {CmdLockSelectionRatio, "CmdLockSelectionRatio\0", StrL("Lock Selection Aspect Ratio")},
+    {CmdAddPdfBookmark, "CmdAddPdfBookmark\0", StrL("Add PDF Bookmark...")},
+    {CmdAddPdfBookmarkChild, "CmdAddPdfBookmarkChild\0", StrL("Add Child Bookmark...")},
+    {CmdRenamePdfBookmark, "CmdRenamePdfBookmark\0", StrL("Rename Bookmark...")},
+    {CmdDeletePdfBookmark, "CmdDeletePdfBookmark\0", StrL("Delete Bookmark")},
+    {CmdSetPdfBookmarkPage, "CmdSetPdfBookmarkPage\0", StrL("Set Bookmark To Current Page")},
+    {CmdMovePdfBookmarkUp, "CmdMovePdfBookmarkUp\0", StrL("Move Bookmark Up")},
+    {CmdMovePdfBookmarkDown, "CmdMovePdfBookmarkDown\0", StrL("Move Bookmark Down")},
+    {CmdToggleCropPreview, "CmdToggleCropPreview\0", StrL("Preview Crops")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -530,6 +541,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleColumnsWholePage, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleLineWeights, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleTextSelecting, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleCropPreview, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

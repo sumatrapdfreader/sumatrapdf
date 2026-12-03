@@ -1811,6 +1811,10 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestDocumentText:
+            SetTestDocumentText(StringArg(req, 0));
+            AppendTestResult(req, 0, StrL("OK"));
+            break;
         case ControlCmd::TestSaveFileName: {
             SetTestSaveFileName(StringArg(req, 0));
             AppendTestResult(req, 0, StrL("OK"));

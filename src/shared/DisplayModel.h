@@ -268,6 +268,12 @@ struct DisplayModel : DocController {
     bool GetTrimEmptyMargins() const;
     void SetUserCrop(RectF box);
     RectF GetUserCrop() const;
+    RectF GetPageCrop(int pageNo) const;
+    bool HasUserCrop() const;
+    bool GetCropPreview() const;
+    void SetCropPreview(bool enable);
+    bool SetBatchCrop(const Vec<int>& pages, RectF box);
+    void SetPageCrop(int pageNo, RectF box);
     void SetAutoScrollSpeed(float speed);
     void SetReadColumns(bool enable);
     bool GetReadColumns() const;
@@ -417,6 +423,8 @@ struct DisplayModel : DocController {
     bool inTrimMarginsUpdate = false;
     // part of every page shown, as fractions of its media box; empty: whole page
     RectF userCrop;
+    Vec<RectF> batchCrops;
+    bool cropPreview = true;
     // Automatically Scroll px/s for this document; 0: the global setting
     float autoScrollSpeed = 0;
     // Read Columns: scrolling goes down a page's left column, then its right one

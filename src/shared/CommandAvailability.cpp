@@ -966,6 +966,21 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdSaveTrimmedPagesAs) {
         return ctx.hasTrimmedPages ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
     }
+    if (cmdId == CmdToggleCropPreview) {
+        return ctx.isPdf && ctx.hasManualCrop ? CommandVisibility::Show
+                                              : MapForSurface(CommandVisibility::Disable, surface);
+    }
+    if (cmdId >= CmdAddPdfBookmark && cmdId <= CmdMovePdfBookmarkDown) {
+        return cmdId == CmdAddPdfBookmark && ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show
+                                                                                          : CommandVisibility::Hide;
+    }
+    if (cmdId == CmdBatchCropPages || cmdId == CmdCropCurrentPage || cmdId == CmdLockSelectionRatio) {
+        if (!ctx.isPdf) {
+            return CommandVisibility::Hide;
+        }
+        bool can = ctx.hasSelection && !ctx.hasTextSelection;
+        return can ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
+    }
 
     if ((cmdId == CmdSaveAnnotations) || (cmdId == CmdSaveAnnotationsNewFile) || (cmdId == CmdDiscardChanges)) {
         return ctx.hasUnsavedAnnotations ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);

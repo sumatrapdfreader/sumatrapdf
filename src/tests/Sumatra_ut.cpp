@@ -935,6 +935,65 @@ static void OfficePreview_UnitTest() {
     SafeEngineRelease(&clone);
 }
 
+static void PdfBookmark_UnitTest() {
+    auto* engine = CreateEngineMupdfFromData(Str(kTrianglePdf), StrL("bookmarks.pdf"), nullptr);
+    utassert(engine);
+    if (!engine) {
+        return;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    auto apply = [&](int id, PdfBookmarkEdit edit, Str title) {
+        bool ok = EngineEditPdfBookmark(engine, id, edit, title, 1);
+        utassert(ok);
+        EngineRefreshPdfBookmarks(engine, {});
+    };
+    apply(0, PdfBookmarkEdit::Add, StrL("First heading"));
+    apply(0, PdfBookmarkEdit::Add, StrL("Second heading"));
+    auto* tree = engine->GetToc();
+    utassert(tree && tree->root && tree->root->child);
+    if (!tree || !tree->root || !tree->root->child) {
+        return;
+    }
+    auto* first = tree->root->child;
+    utassert(str::Eq(first->title, StrL("First heading")));
+    utassert(first->next && str::Eq(first->next->title, StrL("Second heading")));
+    apply(first->id, PdfBookmarkEdit::AddChild, StrL("Child heading"));
+    first = engine->GetToc()->root->child;
+    utassert(first->child && str::Eq(first->child->title, StrL("Child heading")));
+    apply(first->id, PdfBookmarkEdit::MoveDown, {});
+    first = engine->GetToc()->root->child;
+    utassert(str::Eq(first->title, StrL("Second heading")));
+    apply(first->id, PdfBookmarkEdit::Rename, StrL("Renamed heading"));
+    first = engine->GetToc()->root->child;
+    utassert(str::Eq(first->title, StrL("Renamed heading")));
+    apply(first->id, PdfBookmarkEdit::Delete, {});
+    first = engine->GetToc()->root->child;
+    utassert(str::Eq(first->title, StrL("First heading")) && !first->next && first->child);
+    Vec<Annotation*> removed;
+    if (EngineUndoRedo(engine, UndoDir::Undo, removed)) {
+        EngineRefreshPdfBookmarks(engine, {});
+        first = engine->GetToc()->root->child;
+        utassert(str::Eq(first->title, StrL("Renamed heading")));
+    } else {
+        utassert(false);
+    }
+
+    TempStr path = GetTempFilePathTemp(StrL("bookmark"));
+    defer {
+        file::Delete(path);
+    };
+    utassert(EngineMupdfSaveCopy(engine, path));
+    auto* saved = CreateEngineMupdfFromFile(path, FileType::PDF, 96, nullptr);
+    utassert(saved);
+    if (saved) {
+        auto* toc = saved->GetToc();
+        utassert(toc && toc->root->child && str::Eq(toc->root->child->title, StrL("Renamed heading")));
+        SafeEngineRelease(&saved);
+    }
+}
+
 static void ParseTip_UnitTests() {
     // issue #5752: brackets in filenames must not hang
     ParseTipExpectPlainContains(StrL("Loading Apocalypse Bringer Mynoghra_01 [CIW].pdf ..."), StrL("[CIW]"));
@@ -1197,6 +1256,7 @@ int RunAppUnitTests(bool forAi) {
     SvgTextIcon_UnitTests();
     PrintNoAntiAlias_UnitTest();
     OfficePreview_UnitTest();
+    PdfBookmark_UnitTest();
 #if IS_DEBUG
     TextSelection_UnitTests();
     EngineDjvuDec_UnitTests();

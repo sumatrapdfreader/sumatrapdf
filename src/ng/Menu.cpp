@@ -567,7 +567,7 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
 
 // true if `it` is one of the page-layout toggles orig's MenuUpdateDisplayMode updates
 static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
-    bool hasCrop = !dm->GetUserCrop().IsEmpty();
+    bool hasCrop = dm->HasUserCrop();
     switch (it.cmdId) {
         case CmdToggleMangaMode:
             it.checked = dm->GetDisplayR2L();
@@ -580,6 +580,9 @@ static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
             return true;
         case CmdShowWholePages:
             it.disabled = !hasCrop;
+            return true;
+        case CmdToggleCropPreview:
+            it.checked = hasCrop && dm->GetCropPreview();
             return true;
         case CmdSaveTrimmedPagesAs:
             it.disabled = !hasCrop && !dm->GetTrimEmptyMargins();

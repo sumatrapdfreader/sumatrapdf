@@ -11404,6 +11404,21 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdTrimPagesToSelection:
             TrimPagesToSelection(win);
             break;
+        case CmdBatchCropPages:
+            CropPagesToSelection(win, CropSelectionScope::Batch);
+            break;
+        case CmdAddPdfBookmark:
+            RunPdfBookmarkCommand(win, nullptr, cmdId);
+            break;
+        case CmdCropCurrentPage:
+            CropPagesToSelection(win, CropSelectionScope::CurrentPage);
+            break;
+        case CmdLockSelectionRatio:
+            win->lockSelectionRatio = !win->lockSelectionRatio;
+            break;
+        case CmdToggleCropPreview:
+            ToggleCropPreview(win);
+            break;
 
         case CmdShowWholePages:
             ShowWholePages(win);

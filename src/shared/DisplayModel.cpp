@@ -390,15 +390,77 @@ void DisplayModel::SetUserCrop(RectF box) {
     if (box.dx <= 0 || box.dy <= 0) {
         box = {};
     }
-    if (box == userCrop) {
+    if (box == userCrop && len(batchCrops) == 0 && cropPreview) {
         return;
     }
+    VecReset(batchCrops);
     userCrop = box;
+    cropPreview = true;
     RelayoutForTrim();
 }
 
 RectF DisplayModel::GetUserCrop() const {
     return userCrop;
+}
+
+RectF DisplayModel::GetPageCrop(int pageNo) const {
+    if (len(batchCrops) == 0) {
+        return userCrop;
+    }
+    return pageNo > 0 && pageNo <= len(batchCrops) ? batchCrops[pageNo - 1] : RectF{};
+}
+
+bool DisplayModel::HasUserCrop() const {
+    return !userCrop.IsEmpty() || len(batchCrops) > 0;
+}
+
+bool DisplayModel::GetCropPreview() const {
+    return cropPreview;
+}
+
+void DisplayModel::SetCropPreview(bool enable) {
+    if (cropPreview != enable) {
+        cropPreview = enable;
+        RelayoutForTrim();
+    }
+}
+
+bool DisplayModel::SetBatchCrop(const Vec<int>& pages, RectF box) {
+    Vec<RectF> crops;
+    if (!VecResize(crops, PageCount())) {
+        return false;
+    }
+    for (int page : pages) {
+        RectF media = PageMediaBox(page);
+        if (media.IsEmpty() || box.x + box.dx > media.dx || box.y + box.dy > media.dy) {
+            return false;
+        }
+        crops[page - 1] = {box.x / media.dx, box.y / media.dy, box.dx / media.dx, box.dy / media.dy};
+    }
+    VecReset(batchCrops);
+    VecTransferAppend(batchCrops, crops);
+    userCrop = {};
+    cropPreview = true;
+    RelayoutForTrim();
+    return true;
+}
+
+void DisplayModel::SetPageCrop(int pageNo, RectF box) {
+    if (!ValidPageNo(pageNo)) {
+        return;
+    }
+    if (len(batchCrops) == 0) {
+        if (!VecResize(batchCrops, PageCount())) {
+            return;
+        }
+        for (auto& crop : batchCrops) {
+            crop = userCrop;
+        }
+        userCrop = {};
+    }
+    batchCrops[pageNo - 1] = box;
+    cropPreview = true;
+    RelayoutForTrim();
 }
 
 void DisplayModel::SetAutoScrollSpeed(float speed) {
@@ -1420,7 +1482,8 @@ RectF DisplayModel::PageMediaBoxForLayout(int pageNo) const {
     if (!pi) {
         return {};
     }
-    if (userCrop.IsEmpty() && trimEmptyMargins && !pi->contentBox.IsEmpty()) {
+    RectF crop = cropPreview ? GetPageCrop(pageNo) : RectF{};
+    if (crop.IsEmpty() && trimEmptyMargins && !pi->contentBox.IsEmpty()) {
         return pi->contentBox;
     }
     RectF box = estimatedMediaBox;
@@ -1430,10 +1493,10 @@ RectF DisplayModel::PageMediaBoxForLayout(int pageNo) const {
     } else if (!useLazyMediaBoxes) {
         box = PageMediaBox(pageNo);
     }
-    if (userCrop.IsEmpty()) {
+    if (crop.IsEmpty()) {
         return box;
     }
-    return {box.x + userCrop.x * box.dx, box.y + userCrop.y * box.dy, userCrop.dx * box.dx, userCrop.dy * box.dy};
+    return {box.x + crop.x * box.dx, box.y + crop.y * box.dy, crop.dx * box.dx, crop.dy * box.dy};
 }
 
 // Pick the most common size among all pages measured so far. Visible spreads

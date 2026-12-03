@@ -491,7 +491,29 @@ void UpdateRectangularSelectionEdit(MainWindow* win, int x, int y) {
     }
     int dx = x - win->dragStart.x;
     int dy = y - win->dragStart.y;
-    win->selectionRect = ApplySelectionEdgeDrag(win->selectionEditOrig, win->selectionDragEdge, dx, dy);
+    auto edge = win->selectionDragEdge;
+    Rect orig = win->selectionEditOrig;
+    bool left = edge == SelectionDragEdge::TopLeft || edge == SelectionDragEdge::BottomLeft;
+    bool right = edge == SelectionDragEdge::TopRight || edge == SelectionDragEdge::BottomRight;
+    left = left || edge == SelectionDragEdge::Left;
+    right = right || edge == SelectionDragEdge::Right;
+    bool top =
+        edge == SelectionDragEdge::TopLeft || edge == SelectionDragEdge::TopRight || edge == SelectionDragEdge::Top;
+    bool bottom = edge == SelectionDragEdge::BottomLeft || edge == SelectionDragEdge::BottomRight ||
+                  edge == SelectionDragEdge::Bottom;
+    Rect resized = ApplySelectionEdgeDrag(orig, edge, dx, dy);
+    if (win->lockSelectionRatio && edge != SelectionDragEdge::Move && !orig.IsEmpty()) {
+        double scaleX = resized.dx / (double)orig.dx;
+        double scaleY = resized.dy / (double)orig.dy;
+        double scale = fabs(scaleX - 1) > fabs(scaleY - 1) ? scaleX : scaleY;
+        scale = std::max(scale, 1.0 / std::min(orig.dx, orig.dy));
+        int width = (int)lround(orig.dx * scale);
+        int height = (int)lround(orig.dy * scale);
+        int x0 = left ? orig.x + orig.dx - width : right ? orig.x : orig.x + (orig.dx - width) / 2;
+        int y0 = top ? orig.y + orig.dy - height : bottom ? orig.y : orig.y + (orig.dy - height) / 2;
+        resized = {x0, y0, width, height};
+    }
+    win->selectionRect = resized;
     win->selectionMeasure = win->AsFixed() ? win->AsFixed()->CvtFromScreen(win->selectionRect).Size() : SizeF();
 }
 

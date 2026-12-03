@@ -6665,6 +6665,265 @@ TocTree* EngineMupdf::BuildToc() {
     return tocTree;
 }
 
+static bool FindPdfBookmarkPath(fz_outline* first, int id, int& ordinal, Vec<int>& path, int depth,
+                                fz_outline** found = nullptr) {
+    if (depth >= 64) {
+        return false;
+    }
+    int index = 0;
+    for (auto* item = first; item; item = item->next, index++) {
+        VecAppend(path, index);
+        if (++ordinal == id) {
+            if (found) {
+                *found = item;
+            }
+            return true;
+        }
+        if (FindPdfBookmarkPath(item->down, id, ordinal, path, depth + 1, found)) {
+            return true;
+        }
+        VecRemoveLast(path);
+    }
+    return false;
+}
+
+bool EngineCanEditBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit) {
+    if (!EngineMupdfIsPdf(engine)) {
+        return false;
+    }
+    if (edit == PdfBookmarkEdit::Add) {
+        return true;
+    }
+    if (id <= 0) {
+        return false;
+    }
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    int ordinal = 0;
+    Vec<int> path;
+    fz_outline* item = nullptr;
+    if (!FindPdfBookmarkPath(e->outline, id, ordinal, path, 0, &item)) {
+        return false;
+    }
+    if (edit == PdfBookmarkEdit::MoveUp) {
+        return VecLast(path) > 0;
+    }
+    if (edit == PdfBookmarkEdit::MoveDown) {
+        return item->next != nullptr;
+    }
+    return true;
+}
+
+static pdf_obj* PdfBookmarkAt(fz_context* ctx, pdf_document* doc, const Vec<int>& path) {
+    auto* node = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Outlines");
+    for (int index : path) {
+        node = pdf_dict_get(ctx, node, PDF_NAME(First));
+        for (int i = 0; i < index && node; i++) {
+            node = pdf_dict_get(ctx, node, PDF_NAME(Next));
+        }
+    }
+    return node;
+}
+
+static void SetBookmarkLink(fz_context* ctx, pdf_obj* obj, pdf_obj* key, pdf_obj* target) {
+    if (target) {
+        pdf_dict_put(ctx, obj, key, target);
+    } else {
+        pdf_dict_del(ctx, obj, key);
+    }
+}
+
+static bool SwapPdfBookmarks(fz_context* ctx, pdf_obj* first, pdf_obj* second) {
+    if (!first || !second) {
+        return false;
+    }
+    auto* parent = pdf_dict_get(ctx, first, PDF_NAME(Parent));
+    if (!parent || pdf_to_num(ctx, parent) != pdf_to_num(ctx, pdf_dict_get(ctx, second, PDF_NAME(Parent)))) {
+        return false;
+    }
+    auto* before = pdf_dict_get(ctx, first, PDF_NAME(Prev));
+    auto* after = pdf_dict_get(ctx, second, PDF_NAME(Next));
+    pdf_obj* keep[] = {first, second, before, after, parent};
+    for (auto* obj : keep) {
+        pdf_keep_obj(ctx, obj);
+    }
+    fz_try(ctx) {
+        pdf_dict_put(ctx, before ? before : parent, before ? PDF_NAME(Next) : PDF_NAME(First), second);
+        pdf_dict_put(ctx, after ? after : parent, after ? PDF_NAME(Prev) : PDF_NAME(Last), first);
+        SetBookmarkLink(ctx, second, PDF_NAME(Prev), before);
+        SetBookmarkLink(ctx, first, PDF_NAME(Next), after);
+        pdf_dict_put(ctx, second, PDF_NAME(Next), first);
+        pdf_dict_put(ctx, first, PDF_NAME(Prev), second);
+    }
+    fz_always(ctx) {
+        for (auto* obj : keep) {
+            pdf_drop_obj(ctx, obj);
+        }
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return true;
+}
+
+static void SelectPdfBookmark(fz_context* ctx, fz_outline_iterator* iter, const Vec<int>& path) {
+    for (int depth = 0; depth < len(path); depth++) {
+        if (depth > 0 && fz_outline_iterator_down(ctx, iter) != 0) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid bookmark path");
+        }
+        for (int i = 0; i < path[depth]; i++) {
+            if (fz_outline_iterator_next(ctx, iter) != 0) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid bookmark path");
+            }
+        }
+    }
+}
+
+static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_iterator* iter, const Vec<int>& path,
+                                 PdfBookmarkEdit edit, Str title, int pageNo) {
+    auto* doc = e->pdfdoc;
+    if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
+        SelectPdfBookmark(ctx, iter, path);
+        if (edit == PdfBookmarkEdit::Delete) {
+            return fz_outline_iterator_delete(ctx, iter) >= 0;
+        }
+        int state = 0;
+        if (edit == PdfBookmarkEdit::AddChild) {
+            state = fz_outline_iterator_down(ctx, iter);
+        }
+        if (state < 0) {
+            return false;
+        }
+        if (state == 0) {
+            while (fz_outline_iterator_item(ctx, iter) && fz_outline_iterator_next(ctx, iter) == 0) {
+            }
+        }
+        fz_outline_item item{};
+        item.title = CStrTemp(title);
+        item.uri = CStrTemp(fmt("#page=%d", pageNo));
+        return fz_outline_iterator_insert(ctx, iter, &item) >= 0;
+    }
+    auto* obj = PdfBookmarkAt(ctx, doc, path);
+    if (!obj) {
+        return false;
+    }
+    switch (edit) {
+        case PdfBookmarkEdit::Rename:
+            pdf_dict_put_drop(ctx, obj, PDF_NAME(Title), pdf_new_text_string(ctx, CStrTemp(title)));
+            return true;
+        case PdfBookmarkEdit::SetPage: {
+            auto* page = pdf_lookup_page_obj(ctx, doc, pageNo - 1);
+            auto* dest = pdf_dict_put_array(ctx, obj, PDF_NAME(Dest), 2);
+            pdf_array_push(ctx, dest, page);
+            pdf_array_push(ctx, dest, PDF_NAME(Fit));
+            pdf_dict_del(ctx, obj, PDF_NAME(A));
+            return true;
+        }
+        case PdfBookmarkEdit::MoveUp:
+            return SwapPdfBookmarks(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Prev)), obj);
+        case PdfBookmarkEdit::MoveDown:
+            return SwapPdfBookmarks(ctx, obj, pdf_dict_get(ctx, obj, PDF_NAME(Next)));
+        default:
+            return false;
+    }
+}
+
+bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo) {
+    if (!EngineMupdfIsPdf(engine)) {
+        return false;
+    }
+    if ((edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Rename) &&
+        str::IsEmptyOrWhiteSpace(title)) {
+        return false;
+    }
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    int ordinal = 0;
+    Vec<int> path;
+    if (edit != PdfBookmarkEdit::Add && (id <= 0 || !FindPdfBookmarkPath(e->outline, id, ordinal, path, 0))) {
+        return false;
+    }
+    if ((edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::SetPage) &&
+        (pageNo < 1 || pageNo > e->PageCount())) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    fz_outline_iterator* iter = nullptr;
+    bool ok = false;
+    bool begun = false;
+    fz_var(iter);
+    fz_var(ok);
+    fz_var(begun);
+    fz_try(ctx) {
+        pdf_begin_operation(ctx, e->pdfdoc, "Edit PDF bookmarks");
+        begun = true;
+        if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
+            iter = fz_new_outline_iterator(ctx, e->_doc);
+        }
+        ok = ApplyPdfBookmarkEdit(ctx, e, iter, path, edit, title, pageNo);
+        if (ok) {
+            pdf_end_operation(ctx, e->pdfdoc);
+        } else {
+            pdf_abandon_operation(ctx, e->pdfdoc);
+        }
+        begun = false;
+    }
+    fz_always(ctx) {
+        fz_drop_outline_iterator(ctx, iter);
+    }
+    fz_catch(ctx) {
+        if (begun) {
+            pdf_abandon_operation(ctx, e->pdfdoc);
+        }
+        fz_report_error(ctx);
+        ok = false;
+    }
+    if (ok) {
+        e->modifiedAnnotations = true;
+        e->pdfBookmarkRevision++;
+    }
+    return ok;
+}
+
+int EnginePdfBookmarkRevision(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    return e ? e->pdfBookmarkRevision : 0;
+}
+
+void EngineRefreshPdfBookmarks(EngineBase* engine, const Func0& onChanged) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfBookmarkRevision) {
+        return;
+    }
+    auto* ctx = e->Ctx();
+    fz_outline* oldOutline = nullptr;
+    TocTree* oldTree = nullptr;
+    {
+        ScopedRecursiveMutex scope(&e->docLock);
+        fz_outline* outline = nullptr;
+        fz_var(outline);
+        fz_try(ctx) {
+            outline = fz_load_outline(ctx, e->_doc);
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            return;
+        }
+        AtomicIntSet(&e->headingTocCancel, 1);
+        e->headingTocStarted = true;
+        oldOutline = e->outline;
+        oldTree = e->tocTree;
+        e->outline = outline;
+        e->tocTree = nullptr;
+        e->pdfBookmarkRevision++;
+    }
+    if (onChanged.IsValid()) {
+        onChanged.Call();
+    }
+    DestroyTocTree(oldTree);
+    fz_drop_outline(ctx, oldOutline);
+}
+
 // engine-owned; do not delete
 IPageDestination* EngineMupdf::GetNamedDest(Str name) {
     if (!pdfdoc) {

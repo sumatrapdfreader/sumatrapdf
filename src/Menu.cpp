@@ -768,8 +768,10 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
         MenuSetChecked(win->menu, CmdToggleTrimEmptyMargins, dm->GetTrimEmptyMargins());
         MenuSetEnabled(win->menu, CmdToggleTrimEmptyMargins, true);
         MenuSetChecked(win->menu, CmdToggleMirror, dm->GetMirror());
-        MenuSetEnabled(win->menu, CmdShowWholePages, !dm->GetUserCrop().IsEmpty());
-        MenuSetEnabled(win->menu, CmdSaveTrimmedPagesAs, !dm->GetUserCrop().IsEmpty() || dm->GetTrimEmptyMargins());
+        MenuSetEnabled(win->menu, CmdShowWholePages, dm->HasUserCrop());
+        MenuSetChecked(win->menu, CmdToggleCropPreview, dm->HasUserCrop() && dm->GetCropPreview());
+        MenuSetChecked(win->menu, CmdLockSelectionRatio, win->lockSelectionRatio);
+        MenuSetEnabled(win->menu, CmdSaveTrimmedPagesAs, dm->HasUserCrop() || dm->GetTrimEmptyMargins());
         MenuSetChecked(win->menu, CmdToggleReadColumns, dm->GetReadColumns());
         MenuSetEnabled(win->menu, CmdToggleColumnsWholePage, dm->GetReadColumns());
         MenuSetChecked(win->menu, CmdToggleColumnsWholePage, dm->ShowsColumnsWholePage());

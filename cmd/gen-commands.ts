@@ -415,6 +415,17 @@ const commandsRaw = [
     "CmdImagesToPdf", "Make PDF From Images...",
     "CmdExportAnnotations", "Export Annotations...",
     "CmdLocateFile", "Locate File...",
+    "CmdBatchCropPages", "Crop Pages To Selection...",
+    "CmdCropCurrentPage", "Crop This Page To Selection",
+    "CmdLockSelectionRatio", "Lock Selection Aspect Ratio",
+    "CmdAddPdfBookmark", "Add PDF Bookmark...",
+    "CmdAddPdfBookmarkChild", "Add Child Bookmark...",
+    "CmdRenamePdfBookmark", "Rename Bookmark...",
+    "CmdDeletePdfBookmark", "Delete Bookmark",
+    "CmdSetPdfBookmarkPage", "Set Bookmark To Current Page",
+    "CmdMovePdfBookmarkUp", "Move Bookmark Up",
+    "CmdMovePdfBookmarkDown", "Move Bookmark Down",
+    "CmdToggleCropPreview", "Preview Crops",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

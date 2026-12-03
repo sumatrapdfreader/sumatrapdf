@@ -32,12 +32,23 @@
 constexpr int kGoToDlgDx = 340;
 constexpr int kGoToEditChars = 6;
 struct GoToPageWnd : WindowBase {
-    ~GoToPageWnd() override = default;
+    ~GoToPageWnd() override {
+        if (onTextDone.IsValid()) {
+            onTextDone.Call({});
+        }
+        str::Free(promptTitle);
+        str::Free(promptLabel);
+        str::Free(promptInitial);
+    }
 
     MainWindow* win = nullptr;
     int pageCount = 0;
     bool onlyNumeric = true;
     bool hasChapters = false;
+    Func1<Str> onTextDone;
+    Str promptTitle;
+    Str promptLabel;
+    Str promptInitial;
     Edit* editPage = nullptr;
     VirtText* labelOf = nullptr;
     // chapter row; only built when hasChapters was true at Create() time
@@ -114,6 +125,14 @@ void GoToPageWnd::OnCancel(VirtMouseEvent*) {
 }
 
 void GoToPageWnd::OnOk(VirtMouseEvent*) {
+    if (onTextDone.IsValid()) {
+        auto done = onTextDone;
+        onTextDone = {};
+        TempStr text = editPage->GetTextTemp();
+        ScheduleDelete();
+        done.Call(text);
+        return;
+    }
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded() || !win->ctrl) {
         ScheduleDelete();
         return;
@@ -158,24 +177,28 @@ Edit* GoToPageWnd::AddLine(VBox* vbox, Str label, VirtText** ofOut) {
     args.parent = hwnd;
     args.font = fontQuery;
     args.withBorder = false;
-    args.numbersOnly = true;
     args.selectAllOnFocus = true;
     args.isRtl = IsUIRtl();
     args.idealWidthChars = kGoToEditChars;
+    args.numbersOnly = !onTextDone.IsValid();
     auto* e = new Edit();
     e->SetColors(colTxt, colBg);
     e->Create(args);
     row->AddChild(e, 1);
 
-    *ofOut = NewVirtText({.s = fmt(Tr("(of %d)").s, 0), .font = fontMeta, .textColor = colMuted, .isRtl = IsUIRtl()});
-    row->AddChild(*ofOut);
+    if (ofOut) {
+        *ofOut =
+            NewVirtText({.s = fmt(Tr("(of %d)").s, 0), .font = fontMeta, .textColor = colMuted, .isRtl = IsUIRtl()});
+        row->AddChild(*ofOut);
+    }
     vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
     return e;
 }
 
 bool GoToPageWnd::Create(MainWindow* mainWin) {
     win = mainWin;
-    if (IsMainWindowValidAndNotClosing(win) && win->IsDocLoaded() && win->ctrl) {
+    bool prompt = onTextDone.IsValid();
+    if (!prompt && IsMainWindowValidAndNotClosing(win) && win->IsDocLoaded() && win->ctrl) {
         hasChapters = ShowChapterUi(win->ctrl);
     }
 
@@ -186,7 +209,8 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     fontQuery = DlgUiFont(kToolDlgQueryFontPx);
     fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Go to page"), fontText, colTxt, colBg)) {
+    Str title = prompt ? promptTitle : Tr("Go to page");
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, title, fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -197,16 +221,20 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
         vbox->AddChild(new VirtLine());
     }
     Str label = hasChapters ? Tr("&Page:") : Tr("&Go to page:");
-    editPage = AddLine(vbox, label, &labelOf);
+    editPage = AddLine(vbox, prompt ? promptLabel : label, prompt ? nullptr : &labelOf);
     // before sizing: "(of N)" widths depend on the values
-    SetTarget(mainWin);
+    if (prompt) {
+        editPage->SetText(promptInitial);
+    } else {
+        SetTarget(mainWin);
+    }
 
     // the fields start in one column
     AlignDlgLabels(labels);
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnCancel>(this);
-    btnGo = NewDlgButton(hwnd, Tr("Go to page"), fontText, DlgButtonStyle::Filled, true);
+    btnGo = NewDlgButton(hwnd, prompt ? Tr("OK") : Tr("Go to page"), fontText, DlgButtonStyle::Filled, true);
     btnGo->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnGo));
     layout = vbox;
@@ -221,13 +249,27 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     return true;
 }
 
+static void OpenGoToPageWnd(MainWindow* win, GoToPageWnd* wnd) {
+    wnd->closeOnEsc = true;
+    wnd->onBeforeDelete = MkFunc0<GoToPageWnd>(ClearGoToPageWnd, wnd);
+    wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnClose);
+    wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnDestroy);
+    wnd->SetFont(GetAppFont());
+    if (!wnd->Create(win)) {
+        delete wnd;
+        return;
+    }
+    gGoToPageWnd = wnd;
+    RunModalWindow(wnd->hwnd, win ? win->hwndFrame : nullptr);
+}
+
 void ShowGoToPageDialog(MainWindow* win) {
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
         return;
     }
     // the chapter row is only built in Create(); rebuild if the doc kind changed
     bool hasChapters = ShowChapterUi(win->ctrl);
-    if (gGoToPageWnd && gGoToPageWnd->hasChapters != hasChapters) {
+    if (gGoToPageWnd && (gGoToPageWnd->onTextDone.IsValid() || gGoToPageWnd->hasChapters != hasChapters)) {
         gGoToPageWnd->ScheduleDelete();
         gGoToPageWnd = nullptr;
     }
@@ -243,17 +285,27 @@ void ShowGoToPageDialog(MainWindow* win) {
         EditSetFocus(focusTarget);
         return;
     }
-    auto* wnd = new GoToPageWnd();
-    wnd->closeOnEsc = true;
-    wnd->onBeforeDelete = MkFunc0<GoToPageWnd>(ClearGoToPageWnd, wnd);
-    wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnClose);
-    wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnDestroy);
-    wnd->SetFont(GetAppFont());
-    bool ok = wnd->Create(win);
-    if (!ok) {
-        delete wnd;
+    OpenGoToPageWnd(win, new GoToPageWnd());
+}
+
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone) {
+    Str test;
+    if (TakeTestDocumentText(test)) {
+        onDone.Call(test);
         return;
     }
-    gGoToPageWnd = wnd;
-    RunModalWindow(wnd->hwnd, win ? win->hwndFrame : nullptr);
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        onDone.Call({});
+        return;
+    }
+    if (gGoToPageWnd) {
+        gGoToPageWnd->ScheduleDelete();
+        gGoToPageWnd = nullptr;
+    }
+    auto* wnd = new GoToPageWnd();
+    wnd->onTextDone = onDone;
+    wnd->promptTitle = str::Dup(title);
+    wnd->promptLabel = str::Dup(label);
+    wnd->promptInitial = str::Dup(initial);
+    OpenGoToPageWnd(win, wnd);
 }

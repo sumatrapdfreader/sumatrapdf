@@ -505,6 +505,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     SelectionDragEdge selectionDragEdge = SelectionDragEdge::None;
     // screen rect when the move/resize started (normalized)
     Rect selectionEditOrig;
+    bool lockSelectionRatio = false;
 
     // virtual controls of the home page (header, view buttons, links, ...)
     struct VirtRoot* homeRoot = nullptr;

@@ -38,6 +38,9 @@ struct GoToPageDlg {
     int pageCount = 0;
     int chapterCount = 0;
     bool hasChapters = false;
+    Func1<Str> onTextDone;
+    Str promptTitle;
+    Str promptLabel;
     gpui::InputState* editPage = nullptr;
     gpui::InputState* editChapter = nullptr;
     bool wantFocus = false;
@@ -92,11 +95,28 @@ void CloseGoToPageDialog() {
         }
     }
     FreeInputs();
+    auto done = gGoToPage.onTextDone;
+    gGoToPage.onTextDone = {};
+    str::Free(gGoToPage.promptTitle);
+    str::Free(gGoToPage.promptLabel);
+    gGoToPage.promptTitle = {};
+    gGoToPage.promptLabel = {};
     AppShellInvalidate(win);
+    if (done.IsValid()) {
+        done.Call({});
+    }
 }
 
 // orig's GoToPageWnd::OnOk
 static void GoToPageOk(MainWindow* win) {
+    if (gGoToPage.onTextDone.IsValid()) {
+        TempStr text = InputTextTemp(gGoToPage.editPage);
+        auto done = gGoToPage.onTextDone;
+        gGoToPage.onTextDone = {};
+        CloseGoToPageDialog();
+        done.Call(text);
+        return;
+    }
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded() || !win->ctrl) {
         CloseGoToPageDialog();
         return;
@@ -137,7 +157,21 @@ void GoToPageView::OnInput(GoToPageView*, gp::Ctx* cx, const gp::InputEvent* ev)
 }
 
 static Str GoToPageTitle() {
-    return Tr("Go to page");
+    return gGoToPage.promptTitle ? gGoToPage.promptTitle : Tr("Go to page");
+}
+
+static void OpenGoToPageDialog(MainWindow* win) {
+    gGoToPage.visible = true;
+    DialogsTrackFrameDialog(IsGoToPageDialogVisible, [] { return gGoToPage.win; }, CloseGoToPageDialog);
+    gGoToPage.wantFocus = true;
+    DlgWindowSpec spec;
+    spec.name = "gotopage";
+    spec.title = GoToPageTitle;
+    spec.build = GoToPageDialogBuild;
+    spec.close = CloseGoToPageDialog;
+    spec.clientDx = kGoToDlgDx;
+    gGoToPage.tw = DlgWindowOpen(spec, win);
+    AppShellInvalidate(win);
 }
 
 void ShowGoToPageDialog(MainWindow* win) {
@@ -163,17 +197,27 @@ void ShowGoToPageDialog(MainWindow* win) {
         gGoToPage.pageCount = ctrl->PageCount();
         gGoToPage.editPage = NewNumberInput(app, ctrl->GetPageLabelTemp(ctrl->CurrentPageNo()));
     }
-    gGoToPage.visible = true;
-    DialogsTrackFrameDialog(IsGoToPageDialogVisible, [] { return gGoToPage.win; }, CloseGoToPageDialog);
-    gGoToPage.wantFocus = true;
-    DlgWindowSpec spec;
-    spec.name = "gotopage";
-    spec.title = GoToPageTitle;
-    spec.build = GoToPageDialogBuild;
-    spec.close = CloseGoToPageDialog;
-    spec.clientDx = kGoToDlgDx;
-    gGoToPage.tw = DlgWindowOpen(spec, win);
-    AppShellInvalidate(win);
+    OpenGoToPageDialog(win);
+}
+
+void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone) {
+    Str test;
+    if (TakeTestDocumentText(test)) {
+        onDone.Call(test);
+        return;
+    }
+    if (!IsMainWindowValidAndNotClosing(win) || !win->gpuiWin) {
+        onDone.Call({});
+        return;
+    }
+    CloseGoToPageDialog();
+    gGoToPage.win = win;
+    gGoToPage.hasChapters = false;
+    gGoToPage.onTextDone = onDone;
+    gGoToPage.promptTitle = str::Dup(title);
+    gGoToPage.promptLabel = str::Dup(label);
+    gGoToPage.editPage = NewNumberInput(win->gpuiWin->app, initial);
+    OpenGoToPageDialog(win);
 }
 
 // a line: the label, the field and "(of N)" muted at the end
@@ -201,7 +245,12 @@ gp::El* GoToPageDialogBuild(MainWindow* win, gp::Ctx* cx) {
     DlgSetDefault(cx, onOk);
 
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill);
-    if (gGoToPage.hasChapters) {
+    bool prompt = gGoToPage.onTextDone.IsValid();
+    if (prompt) {
+        auto* edit = gGoToPage.editPage;
+        edit->onChange = gp::ListenTo(gGoToPageView, &GoToPageView::OnInput);
+        col->Child(DlgLine(cx, gGoToPage.promptLabel, 0, StrL("document-text"), edit, DlgField::Plain));
+    } else if (gGoToPage.hasChapters) {
         // the fields start in one column; the labels are in the app font's
         // family, a size up
         float labelDx = std::max(DlgWinTextDx(cx, Tr("&Chapter:"), (float)kToolDlgTextFontPx),
@@ -213,7 +262,7 @@ gp::El* GoToPageDialogBuild(MainWindow* win, gp::Ctx* cx) {
     } else {
         col->Child(GoToLine(cx, Tr("&Go to page:"), 0, gGoToPage.editPage, StrL("goto-page"), gGoToPage.pageCount));
     }
-    col->Child(DlgFooter(cx, Tr("Go to page"), onOk, onCancel));
+    col->Child(DlgFooter(cx, prompt ? Tr("OK") : Tr("Go to page"), onOk, onCancel));
     gp::El* content = DlgToolContent(cx, col, GoToPageTitle(), kGoToDlgDx, onCancel);
 
     if (gGoToPage.wantFocus) {

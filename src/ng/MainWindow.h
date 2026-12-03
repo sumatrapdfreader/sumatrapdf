@@ -363,6 +363,7 @@ struct MainWindow {
     // moving / resizing an existing rectangular selection
     SelectionDragEdge selectionDragEdge = SelectionDragEdge::None;
     Rect selectionEditOrig;
+    bool lockSelectionRatio = false;
     // a drag after a double click extends the selection a word at a time
     bool selectingByWord = false;
     // a long press with a finger selected a word and put a drag handle under

@@ -502,6 +502,12 @@ static void TocContextMenu(ContextMenuEvent* ev) {
 
     WindowTab* tab = win->CurrentTab();
     HMENU popup = BuildMenuFromDef(menuDefContextToc, CreatePopupMenu(), nullptr);
+    int bookmarkRevision = tab ? EnginePdfBookmarkRevision(tab->GetEngine()) : 0;
+    for (int cmd = CmdAddPdfBookmark; cmd <= CmdMovePdfBookmarkDown; cmd++) {
+        if (!CanEditPdfBookmark(win, dti, cmd)) {
+            MenuRemove(popup, cmd);
+        }
+    }
     if (!dti || !dti->child) {
         MenuRemove(popup, CmdTocExpandChapter);
         MenuRemove(popup, CmdTocCollapseChapter);
@@ -582,6 +588,12 @@ static void TocContextMenu(ContextMenuEvent* ev) {
     // the menu runs a message loop: DDE or a reload can close or replace the
     // document meanwhile, freeing filePath, dti, dest and tab
     if (!IsMainWindowValidAndNotClosing(win) || win->ctrl != ctrl || win->CurrentTab() != tab) {
+        return;
+    }
+    if (IsPdfBookmarkCommand(cmd)) {
+        if (tab && bookmarkRevision == EnginePdfBookmarkRevision(tab->GetEngine())) {
+            RunPdfBookmarkCommand(win, dti, cmd);
+        }
         return;
     }
     switch (cmd) {

@@ -352,6 +352,7 @@ enum class ControlCmd : u16 {
     TestAIChatSessions = 179,
     // [action]: "force" paints Windows 10's top frame edge on any Windows; its rows and color
     TestFrameTopEdge = 180,
+    TestDocumentText = 181,
 };
 
 enum class ControlFrameAction : u8 {

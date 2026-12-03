@@ -405,6 +405,11 @@ MenuModel* BuildTocContextMenu(MainWindow* win, TocItem* dti) {
         pageNo = PageDestGetPageNo(dest);
     }
     MenuModel* popup = BuildMenuFromDef(menuDefContextToc, nullptr);
+    for (int cmd = CmdAddPdfBookmark; cmd <= CmdMovePdfBookmarkDown; cmd++) {
+        if (!CanEditPdfBookmark(win, dti, cmd)) {
+            MenuRemove(popup, cmd);
+        }
+    }
     if (!dti || !dti->child) {
         MenuRemove(popup, CmdTocExpandChapter);
         MenuRemove(popup, CmdTocCollapseChapter);
@@ -508,6 +513,10 @@ static void SaveEmbeddedFile(WindowTab* tab, IPageDestination* dest) {
 }
 
 void TocContextMenuCommand(MainWindow* win, TocItem* dti, int cmd) {
+    if (IsPdfBookmarkCommand(cmd)) {
+        RunPdfBookmarkCommand(win, dti, cmd);
+        return;
+    }
     logf("TocContextMenuCommand: %d (%s) on '%s'\n", cmd, GetCommandName(cmd), dti ? dti->title : Str{});
     Str filePath = win->ctrl ? win->ctrl->GetFilePath() : Str{};
     int pageNo = 0;

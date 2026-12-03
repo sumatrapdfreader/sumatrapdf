@@ -59,6 +59,7 @@ struct AppCommandCtx {
     bool hasUnsavedAnnotations = false;
     // Trim Pages To Selection or Trim Empty Margins is on
     bool hasTrimmedPages = false;
+    bool hasManualCrop = false;
     // any redaction mark in the loaded pages, including marks that came with
     // the file
     bool hasRedactMarks = false;

@@ -408,8 +408,19 @@ enum {
     CmdImagesToPdf = 602,
     CmdExportAnnotations = 603,
     CmdLocateFile = 604,
+    CmdBatchCropPages = 605,
+    CmdCropCurrentPage = 606,
+    CmdLockSelectionRatio = 607,
+    CmdAddPdfBookmark = 608,
+    CmdAddPdfBookmarkChild = 609,
+    CmdRenamePdfBookmark = 610,
+    CmdDeletePdfBookmark = 611,
+    CmdSetPdfBookmarkPage = 612,
+    CmdMovePdfBookmarkUp = 613,
+    CmdMovePdfBookmarkDown = 614,
+    CmdToggleCropPreview = 615,
 
-    CmdLast = 604,
+    CmdLast = 615,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

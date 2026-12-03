@@ -127,6 +127,12 @@ void ShowZoomNotification(MainWindow* win, float zoomLevel);
 void ShowViewModeNotification(MainWindow* win, int cmdId);
 void ZoomToSelection(MainWindow* win);
 void TrimPagesToSelection(MainWindow* win);
+enum class CropSelectionScope {
+    Batch,
+    CurrentPage
+};
+void CropPagesToSelection(MainWindow* win, CropSelectionScope);
+void ToggleCropPreview(MainWindow*);
 void ShowWholePages(MainWindow* win);
 bool CanSaveTrimmedPages(MainWindow* win);
 TempStr TrimmedPagesPathTemp(Str srcPath);

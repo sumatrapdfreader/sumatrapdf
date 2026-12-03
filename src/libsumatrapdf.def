@@ -193,6 +193,7 @@ EXPORTS
 	fz_outline_iterator_up
 	fz_outline_iterator_prev
 	fz_outline_iterator_insert
+	fz_outline_iterator_delete
 	fz_is_external_link
 
 	fz_load_page

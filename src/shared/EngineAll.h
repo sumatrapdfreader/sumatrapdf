@@ -242,6 +242,19 @@ TempStr EngineMupdfToolPasswordTemp(EngineBase* engine, Str srcPath);
 bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& showErrorFunc);
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path);
 bool EngineMupdfSaveCropped(EngineBase* engine, Str path, const Vec<RectF>& cropBoxes);
+enum class PdfBookmarkEdit {
+    Add,
+    AddChild,
+    Rename,
+    Delete,
+    SetPage,
+    MoveUp,
+    MoveDown
+};
+bool EngineCanEditBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit);
+bool EngineEditPdfBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit, Str title, int pageNo);
+int EnginePdfBookmarkRevision(EngineBase*);
+void EngineRefreshPdfBookmarks(EngineBase*, const Func0& onChanged);
 
 // digitally signing a PDF (SignDocumentDialog.cpp drives this)
 // appearance flag bits match mupdf's PDF_SIGNATURE_SHOW_* (logo is never used)
