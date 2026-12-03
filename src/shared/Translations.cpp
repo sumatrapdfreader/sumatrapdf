@@ -162,7 +162,7 @@ Str GetTranslation(Str s) {
     ReportDebugIf(len(*c) % 2 != 0);
     int idx = -1;
     if (!gTranslationIdx || !gTranslationIdx->Get(s, &idx)) {
-        ReportDebugIf(true);
+        // The downloaded catalog can predate strings added to this build.
         return s;
     }
     Str tr = c->At(idx + 1);
@@ -433,6 +433,7 @@ bool Translations_UnitTestLookup() {
 
     bool ok = str::Eq(GetTranslation(StrL("Open")), StrL("Offnen"));
     ok = ok && str::Eq(GetTranslation(StrL("Close")), StrL("Close"));
+    ok = ok && str::Eq(GetTranslation(StrL("New command")), StrL("New command"));
     ok = ok && str::Eq(GetTranslation(StrL("Change Language")), StrL("Sprache (Change Language)"));
     ok = ok && str::Eq(GetTranslation(StrL("Change Language...")), StrL("Sprache (Change Language)..."));
     // a substring of a key must not match
