@@ -234,6 +234,7 @@ EXPORTS
 	fz_set_pixmap_resolution
 	fz_new_pdfocr_band_writer
 	fz_new_pdfocr_band_writer_with_recognizer
+	sumatra_ocr_rotation
 	fz_pdfocr_band_writer_set_progress
 	fz_write_header
 	fz_write_band
@@ -688,6 +689,7 @@ EXPORTS
 
 
 	fz_transform_point
+	fz_transform_quad
 
 
 

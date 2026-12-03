@@ -17,7 +17,7 @@ tesseract       5.5.2      2026-10-14
 leptonica       1.87.0     2026-10-14
   https://github.com/DanBloomberg/leptonica
   mupdf thirdparty submodule (Artifex fork), commit 7fbe9ea76d1e0c48a02b2ed371d24f92c7bac40c
-  image processing for tesseract; the files mupdf's libleptonica.vcxproj compiles, no image codecs
+  image processing for tesseract; the files mupdf's libleptonica.vcxproj compiles and flipdetect.c, no image codecs
 
 zxing-cpp       2.3.0      2026-10-14
   https://github.com/zxing-cpp/zxing-cpp

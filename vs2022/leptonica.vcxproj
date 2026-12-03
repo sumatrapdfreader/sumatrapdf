@@ -1216,6 +1216,7 @@
     <ClCompile Include="..\ext\leptonica\src\enhance.c" />
     <ClCompile Include="..\ext\leptonica\src\fhmtauto.c" />
     <ClCompile Include="..\ext\leptonica\src\fhmtgenlow.1.c" />
+    <ClCompile Include="..\ext\leptonica\src\flipdetect.c" />
     <ClCompile Include="..\ext\leptonica\src\fmorphauto.c" />
     <ClCompile Include="..\ext\leptonica\src\fmorphgen.1.c" />
     <ClCompile Include="..\ext\leptonica\src\fmorphgenlow.1.c" />
@@ -1316,6 +1317,7 @@
     <ClCompile Include="..\ext\leptonica\src\zlibmem.c" />
     <ClCompile Include="..\ext\leptonica\src\zlibmemstub.c" />
     <ClCompile Include="..\ext\mupdf\source\fitz\leptonica-wrap.c" />
+    <ClCompile Include="..\src\mupdf\ocr-orientation.c" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

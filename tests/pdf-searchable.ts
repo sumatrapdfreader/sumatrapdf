@@ -103,6 +103,49 @@ function makeFixture(printed: string, png: string, count = pageCount) {
   ]);
 }
 
+function makeTiltedFixture(printed: string, png: string) {
+  const lines = [
+    phrase,
+    "The county archive received a shipment of maps and notes.",
+    "Conservators cleaned each sheet before placing it on the scanner.",
+    "A label in the lower margin identified the route and survey date.",
+    "The first report listed 72 bridges and 19 railway crossings.",
+    "Several pages were folded or marked with a small red pencil.",
+    "The original captions include names, dates, and measurements.",
+  ];
+  const text = lines.map((line, i) => `BT /F ${i ? 12 : 32} Tf 36 ${178 - i * 21} Td (${line}) Tj ET`).join("\n");
+  const book = "<< /Type /Catalog /Pages 2 0 R >>";
+  writeFileSync(
+    printed,
+    assemblePdf([
+      book,
+      "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F 5 0 R >> >> /Contents 4 0 R >>`,
+      stream(text),
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]),
+  );
+  const scan = draw(printed, png, "1");
+  const gray = Uint8Array.from({ length: scan.w * scan.h }, (_, i) => scan.data[i * scan.nComp]!);
+  const image = stream(
+    deflateSync(gray).toString("latin1"),
+    `/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Width ${scan.w} /Height ${scan.h}`,
+  );
+  const page = "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >>";
+  const angle = (7 * Math.PI) / 180;
+  return assemblePdf([
+    book,
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+    `${page} /MediaBox [0 0 ${height} ${width}] /Contents 4 0 R >>`,
+    stream(`q 0 ${width} -${height} 0 ${height} 0 cm /Scan Do Q`),
+    `${page} /MediaBox [0 0 530 320] /Contents 6 0 R >>`,
+    stream(
+      `q ${width * Math.cos(angle)} ${width * Math.sin(angle)} ${-height * Math.sin(angle)} ${height * Math.cos(angle)} 32 10 cm /Scan Do Q`,
+    ),
+    image,
+  ]);
+}
+
 async function request(client: ControlClient, cmd: ControlCommand, args: (string | number)[]) {
   const [code, output] = await client.request(cmd, args);
   if (code !== 0) {
@@ -126,7 +169,7 @@ async function checkRegionOcr(client: ControlClient) {
   }
 }
 
-async function checkPageOcr(client: ControlClient, scale = 1) {
+async function checkPageOcr(client: ControlClient, label: string, scale = 1) {
   const word = "SEARCHABLE";
   const [before] = await client.request(ControlCommand.TestSelectWordEdges, [word]);
   if (before === 0) {
@@ -136,7 +179,7 @@ async function checkPageOcr(client: ControlClient, scale = 1) {
   const [, selection] = await pollUntil(
     () => client.request(ControlCommand.TestSelectWordEdges, [word]),
     ([code, output]) => code === 0 && String(output).split(/\r?\n/).includes(`text=${word}`),
-    { error: ([, output]) => `Page OCR did not make the word selectable: ${output}` },
+    { error: ([, output]) => `Page OCR did not make the word selectable (${label}): ${output}` },
   );
   const start = /p0=([\d.]+),([\d.]+)/.exec(String(selection));
   if (!start || Math.abs(Number(start[1]) / scale - 36) > 12 || Math.abs(Number(start[2]) / scale - 82) > 17) {
@@ -246,6 +289,8 @@ export async function testit(): Promise<void> {
   const cancelSrc = tmpPath("pdf-searchable-cancel.pdf");
   const cancelledOut = tmpPath("pdf-searchable-cancel.1.pdf");
   const cancelLog = tmpPath("pdf-searchable-cancel.log");
+  const tiltedSrc = tmpPath("pdf-searchable-tilted.pdf");
+  const tiltedDst = tmpPath("pdf-searchable-tilted.1.pdf");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
   try {
     writeFileSync(src, makeFixture(printed, png), "latin1");
@@ -255,7 +300,7 @@ export async function testit(): Promise<void> {
       async (client, proc) => {
         await client.waitForRenderIdle();
         await checkRegionOcr(client);
-        await checkPageOcr(client);
+        await checkPageOcr(client, "automatic PDF OCR");
         await runOcrDialog(client, proc.pid, "1-3");
         await pollUntil(() => existsSync(dst), Boolean, {
           timeoutMs: 30_000,
@@ -302,6 +347,40 @@ export async function testit(): Promise<void> {
     if (!before.equals(readFileSync(src))) {
       throw new Error("OCR modified the input file");
     }
+    writeFileSync(tiltedSrc, makeTiltedFixture(printed, png), "latin1");
+    const tiltedReference = textPosition(printed, geometry, 1);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await runOcrDialog(client, proc.pid, "1-2", "pdf", 2);
+        await pollUntil(() => existsSync(tiltedDst), Boolean, { timeoutMs: 30_000 });
+      },
+      [tiltedSrc],
+    );
+    for (const page of [1, 2]) {
+      const actual = drawText(tiltedDst, text, page);
+      if (!actual.includes(phrase)) {
+        throw new Error(`Missing recognized text on tilted page ${page}: ${actual}`);
+      }
+      const position = textPosition(tiltedDst, geometry, page);
+      const angle = (7 * Math.PI) / 180;
+      const { x, y } = tiltedReference;
+      const expected =
+        page === 1
+          ? { x: y, y: width - x }
+          : {
+              x: 32 + x * Math.cos(angle) - (height - y) * Math.sin(angle),
+              y: 310 - x * Math.sin(angle) - (height - y) * Math.cos(angle),
+            };
+      if (Math.abs(position.x - expected.x) > 15 || Math.abs(position.y - expected.y) > 15) {
+        throw new Error(`OCR text on tilted page ${page} is misaligned: ${JSON.stringify({ position, expected })}`);
+      }
+      const beforeRender = draw(tiltedSrc, png, String(page));
+      const afterRender = draw(tiltedDst, png, String(page));
+      if (!Buffer.from(beforeRender.data).equals(Buffer.from(afterRender.data))) {
+        throw new Error(`OCR changed the rendered tilted page ${page}`);
+      }
+    }
     const batch = Buffer.from(makeFixture(printed, png, 5), "latin1");
     writeFileSync(batchSrc, batch);
     await withControlledSumatra(EXE, (client, proc) => checkBatchOcr(client, proc.pid), [
@@ -321,7 +400,17 @@ export async function testit(): Promise<void> {
       EXE,
       async (client) => {
         await client.waitForRenderIdle();
-        await checkPageOcr(client, 2);
+        try {
+          await checkPageOcr(client, "automatic PNG OCR", 2);
+        } catch (error) {
+          console.log(
+            readFileSync(log, "utf8")
+              .split(/\r?\n/)
+              .filter((line) => /OCR|PageOcr|RecognizeBitmapText/.test(line))
+              .join("\n"),
+          );
+          throw error;
+        }
         const marker = "unchanged before copying OCR text";
         await pollUntil(() => setClipboardText(marker), Boolean);
         await request(client, ControlCommand.TestInvokeCommand, ["CmdSelectCurrentPage"]);
@@ -334,7 +423,7 @@ export async function testit(): Promise<void> {
           },
         );
       },
-      ["-view", "single page", "-zoom", "fit page", image],
+      ["-log-to-file", log, "-view", "single page", "-zoom", "fit page", image],
     );
     writeFileSync(cancelSrc, before);
     await withControlledSumatra(
@@ -342,8 +431,13 @@ export async function testit(): Promise<void> {
       async (client, proc) => {
         await client.waitForRenderIdle();
         await checkRegionOcr(client);
-        await checkPageOcr(client);
         const appLog = () => (existsSync(cancelLog) ? readFileSync(cancelLog, "utf8") : "");
+        try {
+          await checkPageOcr(client, "Tesseract PDF OCR");
+        } catch (error) {
+          console.log(appLog().slice(-5000));
+          throw error;
+        }
         await pollUntil(appLog, (text) => text.includes("OCR engine: tesseract"), {
           error: "OcrEngine = tesseract did not select Tesseract",
         });
@@ -382,6 +476,8 @@ export async function testit(): Promise<void> {
       cancelSrc,
       cancelledOut,
       cancelLog,
+      tiltedSrc,
+      tiltedDst,
     ]) {
       rmSync(file, { force: true });
     }

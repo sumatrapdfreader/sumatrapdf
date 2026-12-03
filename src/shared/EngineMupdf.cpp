@@ -25,6 +25,7 @@
 
 extern "C" {
 #include <mupdf/pdf.h>
+float sumatra_ocr_rotation(fz_context*, const fz_pixmap*, int allocatorActive);
 #include "mupdf/pades-revisions.h"
 #include "mupdf/ofd-seal.h"
 #include "mupdf/ofd.h"
@@ -1564,7 +1565,8 @@ static void AppendStextBlocks(fz_stext_block* block, str::Builder& content, Vec<
     }
 }
 
-static Str FzTextPageToUtf8(fz_stext_page* text, Rect** coordsOut, QuadF** quadsOut = nullptr) {
+static Str FzTextPageToUtf8(fz_stext_page* text, Rect** coordsOut, QuadF** quadsOut = nullptr,
+                            const fz_matrix* geometry = nullptr) {
     Str hardLineSep = StrL("\n");
     Str softLineSep = StrL(" ");
     str::Builder content;
@@ -1584,6 +1586,18 @@ static Str FzTextPageToUtf8(fz_stext_page* text, Rect** coordsOut, QuadF** quads
     }
 
     int n = len(boxes);
+    if (geometry) {
+        for (auto& box : boxes) {
+            if (box.quad.IsEmpty()) {
+                continue;
+            }
+            const auto& q = box.quad;
+            fz_quad quad = {{q.ul.x, q.ul.y}, {q.ur.x, q.ur.y}, {q.ll.x, q.ll.y}, {q.lr.x, q.lr.y}};
+            quad = fz_transform_quad(quad, *geometry);
+            box.quad = QuadFromFz(quad);
+            box.rect = ToRectF(fz_rect_from_quad(quad)).Round();
+        }
+    }
     if (coordsOut) {
         if (n > 0) {
             Rect* rects = AllocArray<Rect>(n);
@@ -13796,20 +13810,89 @@ static void GrayOcrPixels(const Pixmap* px, u8* pixels, int stride) {
     }
 }
 
-static bool RecognizeNativeText(const Pixmap* px, NativeOcr* native, Str& text) {
-    Vec<u8> pixels;
-    if (!VecResize(pixels, px->width * px->height)) {
-        return false;
-    }
-    GrayOcrPixels(px, pixels.els, px->width);
+static bool RecognizeNativeText(const fz_pixmap* px, NativeOcr* native, Str& text) {
     OcrResult result;
-    if (!native->Recognize({pixels.els, px->width, px->height, px->width}, result, nullptr)) {
+    if (!native->Recognize({px->samples, px->w, px->h, (int)px->stride}, result, nullptr)) {
         return false;
     }
     Str parsed = ToStr(result.text);
     str::TrimWs(parsed);
     text = str::Dup(parsed);
     return true;
+}
+
+static fz_matrix RotateOcrImage(fz_context* ctx, fz_pixmap** pix, float angle, int maxSide) {
+    auto* src = *pix;
+    fz_matrix transform = fz_rotate(angle);
+    auto rect = fz_make_rect(0, 0, (float)src->w, (float)src->h);
+    fz_rect rotated = fz_transform_rect(rect, transform);
+    float side = std::max(rotated.x1 - rotated.x0, rotated.y1 - rotated.y0);
+    if (side > maxSide - 1) {
+        float scale = (maxSide - 1) / side;
+        transform = fz_concat(transform, fz_scale(scale, scale));
+    }
+    fz_irect box = fz_round_rect(fz_transform_rect(rect, transform));
+    transform = fz_concat(transform, fz_translate(-(float)box.x0, -(float)box.y0));
+    fz_matrix paint = fz_concat(fz_scale((float)src->w, (float)src->h), transform);
+    fz_pixmap* dst = nullptr;
+    fz_image* image = nullptr;
+    fz_device* device = nullptr;
+    fz_var(dst);
+    fz_var(image);
+    fz_var(device);
+    fz_try(ctx) {
+        dst = fz_new_pixmap(ctx, fz_device_gray(ctx), box.x1 - box.x0, box.y1 - box.y0, nullptr, 0);
+        fz_clear_pixmap_with_value(ctx, dst, 255);
+        image = fz_new_image_from_pixmap(ctx, src, nullptr);
+        device = fz_new_draw_device(ctx, fz_identity, dst);
+        fz_fill_image(ctx, device, image, paint, 1, fz_default_color_params);
+        fz_close_device(ctx, device);
+    }
+    fz_always(ctx) {
+        fz_drop_device(ctx, device);
+        fz_drop_image(ctx, image);
+    }
+    fz_catch(ctx) {
+        fz_drop_pixmap(ctx, dst);
+        fz_rethrow(ctx);
+    }
+    fz_drop_pixmap(ctx, src);
+    *pix = dst;
+    return transform;
+}
+
+static float DetectOcrRotation(fz_context* ctx, fz_pixmap* pix, bool locked, bool allocatorActive) {
+    if (!locked) {
+        gOcrLock.Lock();
+    }
+    float rotation = 0;
+    fz_var(rotation);
+    fz_try(ctx) {
+        rotation = sumatra_ocr_rotation(ctx, pix, allocatorActive ? 1 : 0);
+    }
+    fz_always(ctx) {
+        if (!locked) {
+            gOcrLock.Unlock();
+        }
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return rotation;
+}
+
+// Returns the mapping from OCR page points back to the original raster's page points.
+static fz_matrix PrepOcrPixmap(fz_context* ctx, fz_pixmap** pix, int dpi, int maxSide, bool locked,
+                               bool allocatorActive) {
+    fz_matrix transform = fz_identity;
+    float rotation = DetectOcrRotation(ctx, *pix, locked, allocatorActive);
+    logf("OCR correction %.2f on %d x %d at %d dpi\n", rotation, (*pix)->w, (*pix)->h, dpi);
+    if (rotation) {
+        transform = RotateOcrImage(ctx, pix, rotation, maxSide);
+    }
+    constexpr float kPtsPerInch = 72.f;
+    return fz_concat(fz_concat(fz_scale(dpi / kPtsPerInch, dpi / kPtsPerInch), fz_invert_matrix(transform)),
+                     fz_scale(kPtsPerInch / dpi, kPtsPerInch / dpi));
 }
 
 struct NativeOcrPage {
@@ -13825,9 +13908,6 @@ static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* fla
                                 AtomicInt* cancelled) {
     if (!px || px->format != PixmapFormat::BGRA8) {
         return false;
-    }
-    if (ocr.native && flat) {
-        return RecognizeNativeText(px, ocr.native, *flat);
     }
     fz_pdfocr_options options{};
     if (!ocr.native && !FillOcrOptions(options, ocr.language, ocr.dataDir)) {
@@ -13870,33 +13950,39 @@ static bool RecognizeBitmapText(const Pixmap* px, const OcrEngine& ocr, Str* fla
     fz_try(ctx) {
         pix = fz_new_pixmap(ctx, fz_device_gray(ctx), px->width, px->height, nullptr, 0);
         GrayOcrPixels(px, pix->samples, (int)pix->stride);
-        pdf = fz_new_buffer(ctx, 8192);
-        out = fz_new_output_with_buffer(ctx, pdf);
-        writer = fz_new_pdfocr_band_writer_with_recognizer(ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr,
-                                                           &nativePage);
-        if (cancelled) {
-            fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
-        }
-        WriteOcrBitmap(ctx, pix, writer, (int)px->xres);
-        fz_close_band_writer(ctx, writer);
-        fz_close_output(ctx, out);
-        stream = fz_open_buffer(ctx, pdf);
-        doc = pdf_open_document_with_stream(ctx, stream);
-        page = pdf_load_page(ctx, doc, 0);
-        if (positioned) {
-            fz_stext_options opts = NewTextPageOptions();
-            stext = fz_new_stext_page_from_page(ctx, (fz_page*)page, &opts);
-            positioned->text = FzTextPageToUtf8(stext, &positioned->coords, &positioned->quads);
-            positioned->nCodepoints = Utf8CodepointCount(positioned->text);
+        int dpi = (int)px->xres;
+        auto restore = PrepOcrPixmap(ctx, &pix, dpi, ocr.MaxSide(), !ocr.native, false);
+        if (ocr.native && flat) {
+            ok = RecognizeNativeText(pix, ocr.native, *flat);
         } else {
-            result = fz_new_buffer_from_page(ctx, (fz_page*)page, nullptr);
-            u8* data = nullptr;
-            size_t size = fz_buffer_storage(ctx, result, &data);
-            Str view((char*)data, (int)size);
-            str::TrimWs(view);
-            *flat = str::Dup(view);
+            pdf = fz_new_buffer(ctx, 8192);
+            out = fz_new_output_with_buffer(ctx, pdf);
+            writer = fz_new_pdfocr_band_writer_with_recognizer(ctx, out, &options,
+                                                               ocr.native ? RecognizeOcrPage : nullptr, &nativePage);
+            if (cancelled) {
+                fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
+            }
+            WriteOcrBitmap(ctx, pix, writer, dpi);
+            fz_close_band_writer(ctx, writer);
+            fz_close_output(ctx, out);
+            stream = fz_open_buffer(ctx, pdf);
+            doc = pdf_open_document_with_stream(ctx, stream);
+            page = pdf_load_page(ctx, doc, 0);
+            if (positioned) {
+                fz_stext_options opts = NewTextPageOptions();
+                stext = fz_new_stext_page_from_page(ctx, (fz_page*)page, &opts);
+                positioned->text = FzTextPageToUtf8(stext, &positioned->coords, &positioned->quads, &restore);
+                positioned->nCodepoints = Utf8CodepointCount(positioned->text);
+            } else {
+                result = fz_new_buffer_from_page(ctx, (fz_page*)page, nullptr);
+                u8* data = nullptr;
+                size_t size = fz_buffer_storage(ctx, result, &data);
+                Str view((char*)data, (int)size);
+                str::TrimWs(view);
+                *flat = str::Dup(view);
+            }
+            ok = true;
         }
-        ok = true;
     }
     fz_always(ctx) {
         fz_drop_stext_page(ctx, stext);
@@ -13960,7 +14046,7 @@ static bool HasPdfText(fz_context* ctx, pdf_page* page) {
     return found;
 }
 
-static void WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer, int maxSide) {
+static fz_matrix WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer, int maxSide, bool tessActive) {
     constexpr int kOcrDpi = 300;
     constexpr float kPointsPerInch = 72.f;
     fz_rect box = pdf_bound_page(ctx, page, FZ_CROP_BOX);
@@ -13971,7 +14057,11 @@ static void WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer
     int dpi = (int)std::min((float)kOcrDpi, maxSide * kPointsPerInch / side);
     float zoom = dpi / kPointsPerInch;
     auto* pix = fz_new_pixmap_from_page_contents(ctx, (fz_page*)page, fz_scale(zoom, zoom), fz_device_gray(ctx), 0);
+    fz_matrix restore = fz_identity;
+    fz_var(pix);
+    fz_var(restore);
     fz_try(ctx) {
+        restore = PrepOcrPixmap(ctx, &pix, dpi, maxSide, tessActive, tessActive);
         WriteOcrBitmap(ctx, pix, writer, dpi);
     }
     fz_always(ctx) {
@@ -13980,9 +14070,11 @@ static void WriteOcrPage(fz_context* ctx, pdf_page* page, fz_band_writer* writer
     fz_catch(ctx) {
         fz_rethrow(ctx);
     }
+    return restore;
 }
 
-static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, pdf_obj* target, pdf_page* layer, pdf_graft_map* map) {
+static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, pdf_obj* target, pdf_page* layer, pdf_graft_map* map,
+                        fz_matrix restore) {
     if (!HasPdfText(ctx, layer)) {
         return false;
     }
@@ -13992,7 +14084,7 @@ static bool AddOcrLayer(fz_context* ctx, pdf_document* copy, pdf_obj* target, pd
     pdf_page_obj_transform(ctx, target, nullptr, &targetCtm);
     // The writer's layer uses PDF coordinates. Align its top left with the
     // rotated CropBox that was rendered for recognition.
-    fz_matrix place = fz_concat({1, 0, 0, -1, 0, box.y1}, fz_invert_matrix(targetCtm));
+    fz_matrix place = fz_concat(fz_concat({1, 0, 0, -1, 0, box.y1}, restore), fz_invert_matrix(targetCtm));
     pdf_obj* resources = nullptr;
     pdf_obj* form = nullptr;
     pdf_obj* content = nullptr;
@@ -14130,7 +14222,11 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
     fz_buffer* buf = nullptr;
     fz_stream* stream = nullptr;
     pdf_graft_map* map = nullptr;
-    Vec<int> recognized;
+    struct OcrLayer {
+        int page;
+        fz_matrix restore;
+    };
+    Vec<OcrLayer> recognized;
     NativeOcrPage nativePage{ocr.native, cancelled};
     PdfOcrResult result = PdfOcrResult::NoText;
     fz_var(copy);
@@ -14157,8 +14253,8 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
                         ctx, out, &options, ocr.native ? RecognizeOcrPage : nullptr, &nativePage);
                     fz_pdfocr_band_writer_set_progress(ctx, writer, CancelPdfOcr, &cancelled);
                 }
-                WriteOcrPage(ctx, page, writer, ocr.MaxSide());
-                VecAppend(recognized, pages[i] - 1);
+                auto restore = WriteOcrPage(ctx, page, writer, ocr.MaxSide(), !ocr.native);
+                VecAppend(recognized, OcrLayer{pages[i] - 1, restore});
             }
             fz_drop_page(ctx, (fz_page*)page);
             page = nullptr;
@@ -14176,8 +14272,8 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
             for (int i = 0; i < len(recognized); i++) {
                 CheckPdfOcrCancel(ctx, cancelled);
                 page = pdf_load_page(ctx, layerDoc, i);
-                auto* target = pdf_lookup_page_obj(ctx, copy, recognized[i]);
-                added += AddOcrLayer(ctx, copy, target, page, map) ? 1 : 0;
+                auto* target = pdf_lookup_page_obj(ctx, copy, recognized[i].page);
+                added += AddOcrLayer(ctx, copy, target, page, map, recognized[i].restore) ? 1 : 0;
                 fz_drop_page(ctx, (fz_page*)page);
                 page = nullptr;
             }

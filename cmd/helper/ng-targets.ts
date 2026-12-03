@@ -395,7 +395,7 @@ export const ocrTargets: Target[] = [
     name: "leptonica",
     kind: "staticlib",
     platforms: ocrPlatforms,
-    sources: ["ext/leptonica/src/*.c", "ext/mupdf/source/fitz/leptonica-wrap.c"],
+    sources: ["ext/leptonica/src/*.c", "ext/mupdf/source/fitz/leptonica-wrap.c", "src/mupdf/ocr-orientation.c"],
     defines: [
       "HAVE_LEPTONICA",
       "LEPTONICA_INTERCEPT_ALLOC=1",
