@@ -496,7 +496,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.selectedAnnotation = ctx.tab->selectedAnnotation;
     }
 
-    ctx.isSpeaking = TtsIsSpeaking();
+    ctx.isSpeaking = ReadAloudIsPlaying();
     ctx.aiChatAvailable = IsAIChatAvailable();
     ctx.aiChatSupported = IsAIChatSupportedForTab(ctx.tab);
     ctx.grokInstalled = IsBackendInstalled(AIChatBackend::Grok);

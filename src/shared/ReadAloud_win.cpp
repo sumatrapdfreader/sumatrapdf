@@ -11,8 +11,28 @@
 // and this order compiles in both msvc and clang
 #include <sapi.h>
 
+#pragma push_macro("WINVER")
+#pragma push_macro("_WIN32_WINNT")
+#pragma push_macro("NTDDI_VERSION")
+#undef WINVER
+#undef _WIN32_WINNT
+#undef NTDDI_VERSION
+#define WINVER 0x0602
+#define _WIN32_WINNT 0x0602
+#define NTDDI_VERSION 0x06020000
+#pragma warning(push)
+#pragma warning(disable : 4668)
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfmediaengine.h>
+#pragma warning(pop)
+#pragma pop_macro("NTDDI_VERSION")
+#pragma pop_macro("_WIN32_WINNT")
+#pragma pop_macro("WINVER")
+
 #pragma comment(lib, "sapi.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "mfuuid.lib")
 
 #include "gui/UIModels.h"
 
@@ -24,6 +44,227 @@
 #include "ReadAloud.h"
 
 #include "SumatraLog.h"
+
+// Audio-only Media Foundation playback adapted from SumatraPDF Plus.
+class NarrationNotify : public IMFMediaEngineNotify {
+    LONG refs = 1;
+
+  public:
+    STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
+        *out = nullptr;
+        if (iid != __uuidof(IUnknown) && iid != __uuidof(IMFMediaEngineNotify)) {
+            return E_NOINTERFACE;
+        }
+        *out = static_cast<IMFMediaEngineNotify*>(this);
+        AddRef();
+        return S_OK;
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() override {
+        ULONG remaining = InterlockedDecrement(&refs);
+        if (!remaining) {
+            delete this;
+        }
+        return remaining;
+    }
+    // The UI thread polls IMFMediaEngine. No application state lives on its workers.
+    STDMETHODIMP EventNotify(DWORD, DWORD_PTR, DWORD) override { return S_OK; }
+};
+
+static IMFMediaEngine* gNarrationAudio = nullptr;
+static double gNarrationSeek = -1;
+static float gNarrationRate = 1;
+static bool gNarrationPlay = false;
+static u64 gNarrationLoadStarted = 0;
+static decltype(&MFShutdown) gNarrationMfShutdown = nullptr;
+
+static bool StartNarrationMf() {
+    static HMODULE mfplat = SafeLoadLibrary(StrL("mfplat.dll"));
+    if (!mfplat) {
+        return false;
+    }
+    auto startup = (decltype(&MFStartup))GetProcAddress(mfplat, "MFStartup");
+    gNarrationMfShutdown = (decltype(&MFShutdown))GetProcAddress(mfplat, "MFShutdown");
+    if (startup && gNarrationMfShutdown && SUCCEEDED(startup(MF_VERSION, MFSTARTUP_FULL))) {
+        return true;
+    }
+    gNarrationMfShutdown = nullptr;
+    return false;
+}
+
+void NarrationAudioClose() {
+    if (gNarrationAudio) {
+        gNarrationAudio->Shutdown();
+        gNarrationAudio->Release();
+        gNarrationAudio = nullptr;
+    }
+    if (gNarrationMfShutdown) {
+        gNarrationMfShutdown();
+        gNarrationMfShutdown = nullptr;
+    }
+    gNarrationSeek = -1;
+    gNarrationPlay = false;
+}
+
+// Use a synthetic format hint derived from the bytes. A playlist or publisher
+// URL must never reach the Media Foundation source resolver.
+static const WCHAR* NarrationFormatHint(Str data) {
+    const u8* d = (const u8*)data.s;
+    int n = len(data);
+    if (n >= 3 && memcmp(d, "ID3", 3) == 0) {
+        return L"narration.mp3";
+    }
+    if (n >= 2 && d[0] == 0xff && (d[1] & 0xe0) == 0xe0) {
+        return (d[1] & 0x06) == 0 ? L"narration.aac" : L"narration.mp3";
+    }
+    if (n >= 12 && memcmp(d + 4, "ftyp", 4) == 0) {
+        return L"narration.m4a";
+    }
+    if (n >= 4 && memcmp(d, "OggS", 4) == 0) {
+        return L"narration.ogg";
+    }
+    if (n >= 12 && memcmp(d, "RIFF", 4) == 0 && memcmp(d + 8, "WAVE", 4) == 0) {
+        return L"narration.wav";
+    }
+    return nullptr;
+}
+
+static bool OpenNarrationAudio(Str data, const WCHAR* hint) {
+    HMODULE mfplat = GetModuleHandleW(L"mfplat.dll");
+    auto createAttributes = (decltype(&MFCreateAttributes))GetProcAddress(mfplat, "MFCreateAttributes");
+    auto createByteStream =
+        (decltype(&MFCreateMFByteStreamOnStream))GetProcAddress(mfplat, "MFCreateMFByteStreamOnStream");
+    if (!createAttributes || !createByteStream) {
+        return false;
+    }
+    IMFMediaEngineClassFactory* factory = nullptr;
+    HRESULT hr =
+        CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+    if (FAILED(hr)) {
+        return false;
+    }
+    AutoRelease releaseFactory(factory);
+    IMFAttributes* attributes = nullptr;
+    if (FAILED(createAttributes(&attributes, 1))) {
+        return false;
+    }
+    AutoRelease releaseAttributes(attributes);
+    auto* notify = new NarrationNotify();
+    hr = attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify);
+    notify->Release();
+    if (FAILED(hr) || FAILED(factory->CreateInstance(MF_MEDIA_ENGINE_AUDIOONLY, attributes, &gNarrationAudio))) {
+        return false;
+    }
+    IMFMediaEngineEx* engine = nullptr;
+    if (FAILED(gNarrationAudio->QueryInterface(IID_PPV_ARGS(&engine)))) {
+        return false;
+    }
+    AutoRelease releaseEngine(engine);
+    IStream* stream = nullptr;
+    if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream))) {
+        return false;
+    }
+    AutoRelease releaseStream(stream);
+    LARGE_INTEGER start{};
+    if (FAILED(stream->Write(data.s, (ULONG)len(data), nullptr)) ||
+        FAILED(stream->Seek(start, STREAM_SEEK_SET, nullptr))) {
+        return false;
+    }
+    IMFByteStream* bytes = nullptr;
+    if (FAILED(createByteStream(stream, &bytes))) {
+        return false;
+    }
+    AutoRelease releaseBytes(bytes);
+    BSTR url = SysAllocString(hint);
+    if (!url) {
+        return false;
+    }
+    gNarrationAudio->SetPreload(MF_MEDIA_ENGINE_PRELOAD_AUTOMATIC);
+    hr = engine->SetSourceFromByteStream(bytes, url);
+    SysFreeString(url);
+    return SUCCEEDED(hr);
+}
+
+bool NarrationAudioOpen(Str data) {
+    NarrationAudioClose();
+    const WCHAR* hint = NarrationFormatHint(data);
+    if (!hint || !StartNarrationMf() || !OpenNarrationAudio(data, hint)) {
+        NarrationAudioClose();
+        return false;
+    }
+    gNarrationLoadStarted = GetTickCount64();
+    return true;
+}
+
+void NarrationAudioSeek(double seconds) {
+    gNarrationSeek = seconds;
+    gNarrationLoadStarted = GetTickCount64();
+    gNarrationAudio->Pause();
+}
+
+void NarrationAudioPause() {
+    gNarrationPlay = false;
+    if (gNarrationAudio) {
+        gNarrationAudio->Pause();
+    }
+}
+
+void NarrationAudioResume() {
+    gNarrationPlay = true;
+    gNarrationLoadStarted = GetTickCount64();
+}
+
+void NarrationAudioSetRate(float speed) {
+    gNarrationRate = speed;
+    if (gNarrationAudio) {
+        gNarrationAudio->SetDefaultPlaybackRate(speed);
+        gNarrationAudio->SetPlaybackRate(speed);
+    }
+}
+
+NarrationAudioState NarrationAudioTick(double& position) {
+    if (!gNarrationAudio) {
+        return NarrationAudioState::Failed;
+    }
+    IMFMediaError* error = nullptr;
+    gNarrationAudio->GetError(&error);
+    if (error) {
+        error->Release();
+        return NarrationAudioState::Failed;
+    }
+    if (gNarrationAudio->GetReadyState() < MF_MEDIA_ENGINE_READY_HAVE_METADATA || gNarrationAudio->IsSeeking()) {
+        constexpr u64 kNarrationTimeoutMs = 15000;
+        return GetTickCount64() - gNarrationLoadStarted >= kNarrationTimeoutMs ? NarrationAudioState::Failed
+                                                                               : NarrationAudioState::Loading;
+    }
+    if (gNarrationSeek >= 0) {
+        double target = gNarrationSeek;
+        gNarrationSeek = -1;
+        double duration = gNarrationAudio->GetDuration();
+        if (duration > 0 && target >= duration) {
+            return NarrationAudioState::Ended;
+        }
+        if (FAILED(gNarrationAudio->SetCurrentTime(target))) {
+            return NarrationAudioState::Failed;
+        }
+        return NarrationAudioState::Loading;
+    }
+    position = gNarrationAudio->GetCurrentTime();
+    if (!isfinite(position) || position < 0) {
+        return NarrationAudioState::Failed;
+    }
+    if (gNarrationAudio->IsEnded()) {
+        return NarrationAudioState::Ended;
+    }
+    if (gNarrationPlay && gNarrationAudio->IsPaused() && FAILED(gNarrationAudio->Play())) {
+        return NarrationAudioState::Failed;
+    }
+    if (fabs(gNarrationAudio->GetPlaybackRate() - gNarrationRate) > 0.01) {
+        NarrationAudioSetRate(gNarrationRate);
+    }
+    return NarrationAudioState::Playing;
+}
 
 /*
 The Windows text-to-speech backend of read aloud, shared by orig and ng.

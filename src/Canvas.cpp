@@ -5146,6 +5146,9 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
             break;
 
         case kReadAloudHighlightTimerID:
+            if (ReadAloudNarrationTick(win)) {
+                break;
+            }
             if (GetReadAloudSourceTab()) {
                 TtsProcessEvents();
                 ReadAloudAfterTtsEvents();

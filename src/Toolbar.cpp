@@ -313,7 +313,7 @@ void ToolbarUpdateStateForWindow(MainWindow* win, bool setButtonsVisibility) {
         SetToolbarButtonEnabledByIdx(win, i, isEnabled);
 
         if (cmdId == CmdToggleReadAloud || cmdId == CmdPauseReadAloud) {
-            bool speaking = TtsIsSpeaking();
+            bool speaking = ReadAloudIsPlaying();
             SetToolbarButtonImageByIdx(win, i, speaking ? gIconPauseSpeaking : gIconSpeak);
             // tooltip reflects what clicking the button will do
             Str tip = Tr("Read Aloud");

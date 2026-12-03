@@ -42,6 +42,26 @@ void TtsStop();
 void TtsRelease();
 
 bool TtsIsSpeaking();
+bool ReadAloudIsPlaying();
+bool ReadAloudNarrationTick(MainWindow*);
+bool ReadAloudNarrationRects(MainWindow*, Vec<Rect>&);
+void ReadAloudSetNarrationRate(float speed);
+
+#if OS_WIN
+enum class NarrationAudioState {
+    Loading,
+    Playing,
+    Ended,
+    Failed
+};
+bool NarrationAudioOpen(Str data);
+void NarrationAudioClose();
+void NarrationAudioSeek(double seconds);
+void NarrationAudioPause();
+void NarrationAudioResume();
+void NarrationAudioSetRate(float speed);
+NarrationAudioState NarrationAudioTick(double& position);
+#endif
 
 int TtsGetSpokenPosUtf8();
 
@@ -164,6 +184,7 @@ void ReadAloudPlaybackPauseOrResume();
 void ReadAloudPlaybackStop();
 void ReadAloudPlaybackBarDestroy(MainWindow* win);
 TempStr ReadAloudPlaybackBarStateTemp(int* exitCodeOut);
+TempStr ReadAloudNarrationStateTemp();
 #if defined(SUMATRA_NG)
 TempStr ReadAloudPlaybackBarTestTemp(Str action, int* exitCodeOut);
 gpui::El* ReadAloudPlaybackBarBuild(MainWindow* win, gpui::Ctx* cx);

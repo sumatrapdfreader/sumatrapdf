@@ -376,6 +376,7 @@ EXPORTS
 	fz_buffer_storage
 
 	fz_new_buffer
+	fz_append_data
 
 	fz_new_buffer_from_data
 
@@ -796,6 +797,7 @@ EXPORTS
 
 
 	fz_read_all
+	fz_read
 
 
 
@@ -831,6 +833,9 @@ EXPORTS
 
 
 	fz_open_archive_with_stream
+	fz_try_open_archive_entry
+	fz_epub_narration_archive
+	fz_epub_fragment_rects
 
 
 
@@ -843,6 +848,14 @@ EXPORTS
 
 
 	fz_parse_xml
+	fz_xml_root
+	fz_xml_find
+	fz_xml_find_down
+	fz_xml_find_next
+	fz_xml_find_down_match
+	fz_xml_find_dfs_top
+	fz_xml_find_next_dfs_top
+	fz_xml_att_eq
 
 
 	fz_xml_next

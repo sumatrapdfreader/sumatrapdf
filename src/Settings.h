@@ -959,6 +959,10 @@ struct Settings {
     // from numbered headings in its text (Generate Table Of Contents
     // command does it on demand)
     bool autoGenerateTOC;
+    // on Windows, use an EPUB book's recorded narration when available.
+    // Set to false to use text-to-speech for the whole book. Reading a
+    // selection always uses text-to-speech.
+    bool readAloudUseEpubNarration;
     // if false, lines in documents are drawn one pixel wide, whatever
     // their width, like Acrobat's Line Weights turned off. Only on screen.
     // Toggle with CmdToggleLineWeights
@@ -1171,9 +1175,8 @@ struct Settings {
     // (citation entry, figure, footnote) appears. -1 (the default)
     // disables the popup; set a positive value like 300 to enable it
     int citationHoverDelay;
-    // playback speed multiplier for Read Aloud text-to-speech (0.5 ..
-    // 3.0), 1 is normal speed; can also be changed from the Read Aloud
-    // playback bar
+    // playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal
+    // speed; can also be changed from the Read Aloud playback bar
     float readAloudSpeed;
     // color of the line Read Aloud draws under the sentence being read
     // (beside it in vertical text)

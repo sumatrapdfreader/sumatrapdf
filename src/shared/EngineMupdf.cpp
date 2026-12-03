@@ -13565,6 +13565,386 @@ static Str LoadArchiveEntry(EngineMupdf* e, Str name) {
     return res;
 }
 
+bool EngineMupdfIsEpub(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    return e && fz_epub_narration_archive(e->_doc);
+}
+
+static fz_buffer* ReadNarrationEntry(fz_context* ctx, fz_archive* zip, Str path, size_t limit) {
+    fz_stream* stream = nullptr;
+    fz_buffer* buf = nullptr;
+    fz_var(stream);
+    fz_var(buf);
+    fz_try(ctx) {
+        stream = fz_try_open_archive_entry(ctx, zip, CStrTemp(path));
+        if (stream) {
+            buf = fz_new_buffer(ctx, 4096);
+            u8 block[8192];
+            size_t total = 0;
+            while (size_t n = fz_read(ctx, stream, block, sizeof(block))) {
+                total += n;
+                if (total > limit) {
+                    fz_throw(ctx, FZ_ERROR_LIMIT, "EPUB narration resource too large");
+                }
+                fz_append_data(ctx, buf, block, n);
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_stream(ctx, stream);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        fz_drop_buffer(ctx, buf);
+        buf = nullptr;
+    }
+    return buf;
+}
+
+static fz_xml* ReadNarrationXml(fz_context* ctx, fz_archive* zip, Str path) {
+    constexpr size_t kMaxXmlBytes = 8 * 1024 * 1024;
+    fz_buffer* buf = ReadNarrationEntry(ctx, zip, path, kMaxXmlBytes);
+    if (!buf) {
+        return nullptr;
+    }
+    fz_xml* xml = nullptr;
+    fz_var(xml);
+    fz_try(ctx) {
+        xml = fz_parse_xml(ctx, buf, 0);
+    }
+    fz_always(ctx) {
+        fz_drop_buffer(ctx, buf);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return xml;
+}
+
+// Media Overlay parsing follows EPUB 3.3 and the SumatraPDF Plus implementation.
+static Str DecodeNarrationUri(Str value, bool fragment) {
+    str::Builder out;
+    for (int i = 0; i < len(value); i++) {
+        char c = value.s[i];
+        if (c == '%') {
+            if (i + 2 >= len(value)) {
+                return {};
+            }
+            int hi = str::HexDigitVal(value.s[i + 1]);
+            int lo = str::HexDigitVal(value.s[i + 2]);
+            if (hi < 0 || lo < 0) {
+                return {};
+            }
+            c = (char)((hi << 4) | lo);
+            i += 2;
+        }
+        if ((u8)c < 32 || (!fragment && (c == '\\' || c == ':' || c == '#'))) {
+            return {};
+        }
+        out.AppendChar(c);
+    }
+    return str::DupTemp(ToStr(out));
+}
+
+static Str NarrationPath(Str base, Str href, Str* fragment = nullptr) {
+    if (len(href) == 0 || href.s[0] == '/' || str::ContainsChar(href, '?')) {
+        return {};
+    }
+    int hash = 0;
+    while (hash < len(href) && href.s[hash] != '#') {
+        hash++;
+    }
+    if (hash < len(href) && fragment) {
+        *fragment = DecodeNarrationUri(Str(href.s + hash + 1, len(href) - hash - 1), true);
+        if (hash + 1 < len(href) && len(*fragment) == 0) {
+            return {};
+        }
+    }
+    if (hash == 0) {
+        return base;
+    }
+    Str decoded = DecodeNarrationUri(Str(href.s, hash), false);
+    if (len(decoded) == 0 || decoded.s[0] == '/') {
+        return {};
+    }
+
+    int slash = len(base);
+    while (slash > 0 && base.s[slash - 1] != '/') {
+        slash--;
+    }
+    Str joined = str::JoinTemp(Str(base.s, slash), decoded);
+    Vec<Str> parts;
+    for (int start = 0, end = 0; end <= len(joined); end++) {
+        if (end < len(joined) && joined.s[end] != '/') {
+            continue;
+        }
+        Str part(joined.s + start, end - start);
+        start = end + 1;
+        if (len(part) == 0 || str::Eq(part, StrL("."))) {
+            continue;
+        }
+        if (str::Eq(part, StrL(".."))) {
+            if (len(parts) == 0) {
+                return {};
+            }
+            VecRemoveLast(parts);
+            continue;
+        }
+        VecAppend(parts, part);
+    }
+    str::Builder path;
+    for (Str part : parts) {
+        if (len(path) > 0) {
+            path.AppendChar('/');
+        }
+        path.Append(part);
+    }
+    return str::DupTemp(ToStr(path));
+}
+
+static int NarrationDigits(const char*& p, double& number) {
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        number = number * 10 + (*p++ - '0');
+        digits++;
+    }
+    return digits;
+}
+
+// SMIL full/partial clocks and timecounts. A negative result means invalid.
+static double NarrationClock(const char* p, double missing) {
+    if (!p) {
+        return missing;
+    }
+    Str value(p);
+    str::TrimWsBoth(value);
+    p = CStrTemp(value);
+    double fields[3] = {};
+    int count = 0;
+    int firstDigits = 0;
+    for (;;) {
+        int digits = NarrationDigits(p, fields[count]);
+        if (!digits || (count > 0 && (digits != 2 || fields[count] >= 60))) {
+            return -1;
+        }
+        if (count == 0) {
+            firstDigits = digits;
+        }
+        count++;
+        if (*p != ':') {
+            break;
+        }
+        if (count == dimofi(fields)) {
+            return -1;
+        }
+        p++;
+    }
+    if (count == 2 && (firstDigits != 2 || fields[0] >= 60)) {
+        return -1;
+    }
+    double fraction = 0;
+    if (*p == '.') {
+        p++;
+        const char* start = p;
+        double scale = 0.1;
+        while (*p >= '0' && *p <= '9') {
+            fraction += (*p++ - '0') * scale;
+            scale *= 0.1;
+        }
+        if (p == start) {
+            return -1;
+        }
+    }
+    double seconds = 0;
+    for (int i = 0; i < count; i++) {
+        seconds = seconds * 60 + fields[i];
+    }
+    seconds += fraction;
+    if (count == 1 && str::Eq(Str(p), StrL("ms"))) {
+        seconds /= 1000;
+    } else if (count == 1 && str::Eq(Str(p), StrL("min"))) {
+        seconds *= 60;
+    } else if (count == 1 && str::Eq(Str(p), StrL("h"))) {
+        seconds *= 3600;
+    } else if (*p && (count != 1 || !str::Eq(Str(p), StrL("s")))) {
+        return -1;
+    }
+    return seconds <= 1e9 ? seconds : -1;
+}
+
+static void LoadNarrationSmil(fz_context* ctx, fz_archive* zip, Str path, Str chapterPath, int chapter, Arena* arena,
+                              Vec<EpubNarrationClip>& clips) {
+    fz_xml* xml = ReadNarrationXml(ctx, zip, path);
+    fz_xml* root = xml ? fz_xml_root(xml) : nullptr;
+    fz_xml* body = fz_xml_find_down(fz_xml_find(root, "smil"), "body");
+    constexpr int kMaxNarrationClips = 100000;
+    for (auto* par = fz_xml_find_dfs_top(fz_xml_down(body), "par", nullptr, nullptr, body);
+         par && len(clips) < kMaxNarrationClips; par = fz_xml_find_next_dfs_top(par, "par", nullptr, nullptr, body)) {
+        AutoArenaSavepoint scratch;
+        auto* text = fz_xml_find_down(par, "text");
+        auto* audio = fz_xml_find_down(par, "audio");
+        if (!text || !audio) {
+            continue;
+        }
+        Str fragment;
+        Str target = NarrationPath(path, Str(fz_xml_att(text, "src")), &fragment);
+        Str sound = NarrationPath(path, Str(fz_xml_att(audio, "src")));
+        const char* clipEnd = fz_xml_att(audio, "clipEnd");
+        double begin = NarrationClock(fz_xml_att(audio, "clipBegin"), 0);
+        double end = NarrationClock(clipEnd, -1);
+        if (!str::Eq(target, chapterPath) || len(sound) == 0 || begin < 0 || (clipEnd && end <= begin)) {
+            continue;
+        }
+        if (fragment) {
+            target = str::JoinTemp(target, StrL("#"), fragment);
+        }
+        VecAppend(clips, EpubNarrationClip{str::Dup(arena, target), str::Dup(arena, sound), begin, end, chapter});
+    }
+    fz_drop_xml(ctx, xml);
+}
+
+void EngineMupdfLoadNarration(EngineBase* engine, Arena* arena, Vec<EpubNarrationClip>& clips) {
+    if (!EngineMupdfIsEpub(engine)) {
+        return;
+    }
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_context* ctx = e->Ctx();
+    fz_archive* zip = fz_epub_narration_archive(e->_doc);
+    fz_xml* container = ReadNarrationXml(ctx, zip, StrL("META-INF/container.xml"));
+    auto* root = container ? fz_xml_root(container) : nullptr;
+    auto* files = fz_xml_find_down(fz_xml_find(root, "container"), "rootfiles");
+    auto* file = fz_xml_find_down(files, "rootfile");
+    Str packagePath = file ? NarrationPath({}, Str(fz_xml_att(file, "full-path"))) : Str{};
+    fz_drop_xml(ctx, container);
+    fz_xml* opf = packagePath ? ReadNarrationXml(ctx, zip, packagePath) : nullptr;
+    auto* package = fz_xml_find(opf ? fz_xml_root(opf) : nullptr, "package");
+    auto* manifest = fz_xml_find_down(package, "manifest");
+    auto* spine = fz_xml_find_down(package, "spine");
+    for (auto* ref = fz_xml_find_down(spine, "itemref"); ref; ref = fz_xml_find_next(ref, "itemref")) {
+        if (fz_xml_att_eq(ref, "linear", "no")) {
+            continue;
+        }
+        AutoArenaSavepoint scratch;
+        const char* id = fz_xml_att(ref, "idref");
+        auto* item = id ? fz_xml_find_down_match(manifest, "item", "id", id) : nullptr;
+        const char* overlayId = item ? fz_xml_att(item, "media-overlay") : nullptr;
+        auto* overlay = overlayId ? fz_xml_find_down_match(manifest, "item", "id", overlayId) : nullptr;
+        if (!overlay || !fz_xml_att_eq(overlay, "media-type", "application/smil+xml")) {
+            continue;
+        }
+        Str chapterPath = NarrationPath(packagePath, Str(fz_xml_att(item, "href")));
+        Str smil = NarrationPath(packagePath, Str(fz_xml_att(overlay, "href")));
+        int chapter = ResolveLinkChapterOnly(ctx, e->_doc, chapterPath);
+        if (chapter > 0 && smil) {
+            LoadNarrationSmil(ctx, zip, smil, chapterPath, chapter, arena, clips);
+        }
+    }
+    fz_drop_xml(ctx, opf);
+}
+
+static Location FindNarrationTarget(EngineMupdf* e, Str target, RectF& dest) {
+    auto* ctx = e->Ctx();
+    fz_link_dest link{};
+    link.loc = {-1, -1};
+    fz_var(link);
+    fz_try(ctx) {
+        link = fz_resolve_link_dest(ctx, e->_doc, CStrTemp(target));
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    float zoom = 0;
+    DestFromFzLinkDest(link, &dest, &zoom);
+    return {link.loc.chapter + 1, link.loc.page + 1};
+}
+
+int EngineMupdfFindNarration(EngineBase* engine, const Vec<EpubNarrationClip>& clips, Location current, float y) {
+    if (!current.IsValid()) {
+        return -1;
+    }
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    int previous = -1;
+    for (int i = 0; i < len(clips); i++) {
+        const auto& clip = clips[i];
+        if (clip.chapter < current.chapter) {
+            continue;
+        }
+        if (clip.chapter > current.chapter) {
+            return previous >= 0 ? previous : i;
+        }
+        RectF dest;
+        Location target = FindNarrationTarget(e, clip.target, dest);
+        if (!target.IsValid()) {
+            continue;
+        }
+        if (target.page > current.page || (target.page == current.page && dest.y > y)) {
+            return previous >= 0 ? previous : i;
+        }
+        previous = i;
+    }
+    return previous;
+}
+
+Location EngineMupdfNarrationPage(EngineBase* engine, Str target, RectF& dest, Vec<EpubNarrationRect>& rects) {
+    auto* e = AsEngineMupdf(engine);
+    auto* ctx = e->Ctx();
+    Location loc;
+    VecReset(rects);
+    {
+        ScopedRecursiveMutex scope(&e->docLock);
+        loc = FindNarrationTarget(e, target, dest);
+        Str fragment = str::SliceFromChar(target, '#');
+        if (loc.IsValid() && len(fragment) > 1) {
+            constexpr int kMaxFragmentRects = 128;
+            fz_rect boxes[kMaxFragmentRects];
+            int pages[kMaxFragmentRects];
+            int count = 0;
+            fz_var(count);
+            fz_try(ctx) {
+                Str id(fragment.s + 1, len(fragment) - 1);
+                count = fz_epub_fragment_rects(ctx, e->_doc, loc.chapter - 1, CStrTemp(id), pages, boxes,
+                                               kMaxFragmentRects);
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
+            for (int i = 0; i < count; i++) {
+                VecAppend(rects, EpubNarrationRect{{loc.chapter, pages[i] + 1}, ToRectF(boxes[i])});
+            }
+            if (len(rects) > 0) {
+                loc = rects[0].loc;
+            }
+        }
+    }
+    if (loc.IsValid()) {
+        e->LayOutChapter(loc.chapter);
+        loc = e->ClampLocation(loc);
+    }
+    return loc;
+}
+
+Str EngineMupdfNarrationAudio(EngineBase* engine, Str path) {
+    constexpr size_t kMaxAudioBytes = 128 * 1024 * 1024;
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    auto* ctx = e->Ctx();
+    fz_archive* zip = fz_epub_narration_archive(e->_doc);
+    if (!zip) {
+        return {};
+    }
+    fz_buffer* buf = ReadNarrationEntry(ctx, zip, path, kMaxAudioBytes);
+    Str data;
+    if (buf) {
+        u8* bytes = nullptr;
+        size_t size = fz_buffer_storage(ctx, buf, &bytes);
+        data = str::Dup(Str((char*)bytes, (int)size));
+        fz_drop_buffer(ctx, buf);
+    }
+    return data;
+}
+
 // caller must free. The file a kindDestinationLaunchEmbedded opens
 Str EngineMupdfLoadEmbedded(EngineBase* engine, PageDestination* pd) {
     if (pd->embedObjNum > 0) {

@@ -394,6 +394,22 @@ void EngineMupdfSetLayerStates(EngineBase*, Str states);
 Str EngineMupdfLoadAttachment(EngineBase*, int attachmentNo);
 Str EngineMupdfLoadAnnotAttachment(EngineBase*, int objNum);
 Str EngineMupdfLoadEmbedded(EngineBase*, PageDestination*);
+struct EpubNarrationClip {
+    Str target;
+    Str audio;
+    double begin = 0;
+    double end = -1;
+    int chapter = 0;
+};
+struct EpubNarrationRect {
+    Location loc;
+    RectF rect;
+};
+bool EngineMupdfIsEpub(EngineBase*);
+void EngineMupdfLoadNarration(EngineBase*, Arena*, Vec<EpubNarrationClip>&);
+int EngineMupdfFindNarration(EngineBase*, const Vec<EpubNarrationClip>&, Location, float y);
+Location EngineMupdfNarrationPage(EngineBase*, Str target, RectF&, Vec<EpubNarrationRect>&);
+Str EngineMupdfNarrationAudio(EngineBase*, Str path);
 TempStr EngineMupdfGetPdfInfo(Str path, Str password);
 TempStr EngineMupdfGetPdfOutline(Str path);
 int EngineMupdfEbookToPdf(Str srcPath, Str dstPath, float pageDx, float pageDy, float fontSize);

@@ -1,0 +1,113 @@
+Expose the EPUB archive and fragment rectangles for recorded narration.
+
+Adapt the line geometry from SumatraPDF Plus.
+
+diff --git a/include/mupdf/fitz/document.h b/include/mupdf/fitz/document.h
+index f78b70608b..ae44e970d5 100644
+--- a/include/mupdf/fitz/document.h
++++ b/include/mupdf/fitz/document.h
+@@ -1143,4 +1143,9 @@ struct fz_document_handler
+ 	fz_document_handler_fin_fn *fin;
+ };
+ 
++/* SumatraPDF: access an EPUB's own archive and its laid-out narration targets. */
++fz_archive *fz_epub_narration_archive(fz_document *doc);
++int fz_epub_fragment_rects(fz_context *ctx, fz_document *doc, int chapter, const char *id,
++	int *pages, fz_rect *rects, int max);
++
+ #endif
+diff --git a/source/html/epub-doc.c b/source/html/epub-doc.c
+index 97a4972dd2..7452017423 100644
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -1325,6 +1325,90 @@ epub_recognize_content(fz_context *ctx, const fz_document_handler *handler, fz_s
+ 	return ret;
+ }
+ 
++/* SumatraPDF: use the same archive the reader opened for media overlays. */
++fz_archive *
++fz_epub_narration_archive(fz_document *doc)
++{
++	return doc && doc->drop_document == epub_drop_document ? ((epub_document *)doc)->zip : NULL;
++}
++
++typedef struct
++{
++	fz_html *html;
++	const char *id;
++	int *pages;
++	fz_rect *rects;
++	int count, max;
++	int previous_page;
++	float baseline;
++} epub_fragment;
++
++/* Collect the fragment's rendered flow boxes, including nested inline elements.
++ * The line geometry follows the SumatraPDF Plus media overlay implementation. */
++static void
++collect_epub_fragment(epub_fragment *fragment, fz_html_box *box, int within)
++{
++	for (; box && fragment->count < fragment->max; box = box->next)
++	{
++		int matches = within || (box->id && !strcmp(box->id, fragment->id));
++		if (box->type != BOX_FLOW)
++		{
++			collect_epub_fragment(fragment, box->down, matches);
++			continue;
++		}
++
++		fragment->previous_page = -1;
++		for (fz_html_flow *flow = box->u.flow.head; flow; flow = flow->next)
++		{
++			int in_target = matches;
++			for (fz_html_box *parent = flow->box; !in_target && parent && parent != box; parent = parent->up)
++				in_target = parent->id && !strcmp(parent->id, fragment->id);
++			if (!in_target)
++			{
++				fragment->previous_page = -1;
++				continue;
++			}
++			int image = flow->type == FLOW_IMAGE;
++			if ((!image && flow->type != FLOW_WORD) || flow->w <= 0 || flow->h <= 0)
++				continue;
++
++			fz_html *html = fragment->html;
++			float top = image ? flow->y : flow->y - 0.8f * flow->h;
++			int page = (int)(fz_max(top, 0) / html->page_h);
++			float x = flow->x + html->page_margin[L];
++			float y = top - page * html->page_h + html->page_margin[T];
++			fz_rect rect = fz_make_rect(x, y, x + flow->w, y + flow->h);
++			if (page == fragment->previous_page && fragment->baseline == flow->y)
++				fragment->rects[fragment->count - 1] = fz_union_rect(fragment->rects[fragment->count - 1], rect);
++			else
++			{
++				if (fragment->count == fragment->max)
++					break;
++				fragment->pages[fragment->count] = page;
++				fragment->rects[fragment->count++] = rect;
++				fragment->previous_page = page;
++				fragment->baseline = flow->y;
++			}
++		}
++	}
++}
++
++int
++fz_epub_fragment_rects(fz_context *ctx, fz_document *doc_, int chapter, const char *id,
++	int *pages, fz_rect *rects, int max)
++{
++	epub_document *doc = (epub_document *)doc_;
++	if (!fz_epub_narration_archive(doc_) || chapter < 0 || chapter >= doc->spine_len || !id || !*id || max <= 0)
++		return 0;
++
++	fz_html *html = epub_get_laid_out_html(ctx, doc, doc->spine[chapter]);
++	epub_fragment fragment = { html, id, pages, rects, 0, max, -1, 0 };
++	if (html->page_h > 0)
++		collect_epub_fragment(&fragment, html->tree.root, 0);
++	fz_drop_html(ctx, html);
++	return fragment.count;
++}
++
+ static const char *epub_extensions[] =
+ {
+ 	"epub",

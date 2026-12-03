@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/GuessFileType.h"
 
 #include "gui/Dpi.h"
 #include "gui/UIModels.h"
@@ -14,6 +15,7 @@
 #include "DisplayMode.h"
 #include "DocController.h"
 #include "EngineBase.h"
+#include "EngineAll.h"
 #include "DisplayModel.h"
 #include "TextSelection.h"
 #include "AIChatTypes.h"
@@ -32,6 +34,82 @@
 // the menus and painting stay in each app's ReadAloud.cpp.
 
 int gReadAloudPaintLogState = 0;
+
+#if OS_WIN
+struct EpubNarrationSession {
+    Arena* arena = ArenaNew();
+    WindowTab* tab = nullptr;
+    Vec<EpubNarrationClip> clips;
+    Vec<EpubNarrationRect> highlight;
+    int clip = -1;
+    int shownClip = -1;
+    int layoutGen = -1;
+    Location page;
+    double position = 0;
+    Point cursor;
+    bool fromCursor = false;
+    bool played = false;
+
+    ~EpubNarrationSession() { ArenaDelete(arena); }
+};
+
+static EpubNarrationSession* gNarration = nullptr;
+#endif
+
+static bool HasNarration(WindowTab* tab) {
+#if OS_WIN
+    return gNarration && gNarration->tab == tab;
+#else
+    (void)tab;
+    return false;
+#endif
+}
+
+bool ReadAloudIsPlaying() {
+    WindowTab* tab = GetReadAloudSourceTab();
+    return (tab && HasNarration(tab)) || TtsIsSpeaking();
+}
+
+void ReadAloudSetNarrationRate(float speed) {
+#if OS_WIN
+    NarrationAudioSetRate(speed);
+    if (gNarration) {
+        ReadAloudPlaybackBarTick(gNarration->tab->win);
+    }
+#else
+    (void)speed;
+#endif
+}
+
+bool ReadAloudNarrationRects(MainWindow* win, Vec<Rect>& out) {
+#if OS_WIN
+    WindowTab* tab = GetReadAloudSourceTab();
+    if (!win || !tab || !HasNarration(tab) || win->CurrentTab() != tab) {
+        return false;
+    }
+    DisplayModel* dm = tab->AsFixed();
+    Rect canvas(0, 0, win->canvasRc.dx, win->canvasRc.dy);
+    for (const auto& entry : gNarration->highlight) {
+        int page = dm->FindPageNoByLoc(entry.loc);
+        if (page <= 0 || !dm->PageVisible(page)) {
+            continue;
+        }
+        Rect rect = dm->CvtToScreen(page, entry.rect);
+        int height = DpiScale(2);
+        rect.y += rect.dy - height;
+        rect.dy = height;
+        rect = rect.Intersect(canvas);
+        if (!rect.IsEmpty()) {
+            VecAppend(out, rect);
+        }
+    }
+    return true;
+#else
+    (void)win;
+    (void)out;
+    return false;
+#endif
+}
 
 void ReadAloudPaintLogOnce(int code, [[maybe_unused]] Str fmt) {
     if (gReadAloudPaintLogState == code) {
@@ -54,6 +132,12 @@ bool ReadAloudGetProgressPage(WindowTab* tab, int* pageOut, int* pageCountOut) {
         return false;
     }
     *pageCountOut = dm->PageCount();
+#if OS_WIN
+    if (HasNarration(tab)) {
+        *pageOut = dm->FindPageNoByLoc(gNarration->page);
+        return *pageOut > 0;
+    }
+#endif
 
     ReadAloudHighlightMap* map = tab->readAloudHighlight;
     if (!map || !map->locs || map->len <= 0) {
@@ -250,7 +334,7 @@ bool ReadAloudIsWordRectFullyVisibleInViewport(MainWindow* win, const Rect& word
 }
 
 void ReadAloudOnUserViewChanged(MainWindow* win) {
-    if (!win || win->readAloudScrollFromCode || !TtsIsSpeaking()) {
+    if (!win || win->readAloudScrollFromCode || !ReadAloudIsPlaying()) {
         return;
     }
 
@@ -259,6 +343,12 @@ void ReadAloudOnUserViewChanged(MainWindow* win) {
         return;
     }
 
+    if (HasNarration(tab)) {
+        Vec<Rect> rects;
+        ReadAloudNarrationRects(win, rects);
+        tab->readAloudAutoScroll = len(rects) > 0;
+        return;
+    }
     Rect wordRect;
     if (!ReadAloudGetCurrentWordScreenRect(win, &wordRect) || !ReadAloudIsWordRectVisibleInViewport(win, wordRect)) {
         tab->readAloudAutoScroll = false;
@@ -269,6 +359,9 @@ void ReadAloudOnUserViewChanged(MainWindow* win) {
 static Str ReadAloudScopeLabel(WindowTab* tab) {
     if (!tab) {
         return {};
+    }
+    if (HasNarration(tab)) {
+        return Tr("Recorded narration");
     }
     switch (tab->readAloudScope) {
         case WindowTab::ReadAloudScopeSelection:
@@ -298,7 +391,7 @@ TempStr ReadAloudPlaybackBarTextTemp(WindowTab* tab) {
     bool hasPage = ReadAloudGetProgressPage(tab, &pageNo, &pageCount);
     Str scope = ReadAloudScopeLabel(tab);
 
-    bool isPaused = CanContinueReadAloud(tab) && !TtsIsSpeaking();
+    bool isPaused = CanContinueReadAloud(tab) && !ReadAloudIsPlaying();
     if (hasPage && pageCount > 0) {
         const char* pattern = isPaused ? Tr("Paused \xC2\xB7 %s \xC2\xB7 page %d of %d \xC2\xB7 %s").s
                                        : Tr("Reading \xC2\xB7 %s \xC2\xB7 page %d of %d \xC2\xB7 %s").s;
@@ -311,6 +404,19 @@ TempStr ReadAloudPlaybackBarTextTemp(WindowTab* tab) {
 WindowTab* gReadAloudSourceTab = nullptr;
 
 static WindowTab* gReadAloudSessionTab = nullptr;
+
+static void ClearNarration(WindowTab* tab) {
+#if OS_WIN
+    if (HasNarration(tab)) {
+        auto* session = gNarration;
+        gNarration = nullptr;
+        NarrationAudioClose();
+        delete session;
+    }
+#else
+    (void)tab;
+#endif
+}
 
 void ReadAloudSaveVoicePref(Str voiceId) {
     if (!gSettings) {
@@ -409,13 +515,15 @@ static void ReadAloudOnEngineCrash() {
         return;
     }
     WindowTab* tab = GetReadAloudSourceTab();
-    ReadAloudPlaybackStop();
+    if (!HasNarration(gReadAloudSessionTab)) {
+        ReadAloudPlaybackStop();
+    }
     ReadAloudSaveVoicePref({});
 #if defined(SUMATRA_NG)
     ReadAloudFreeVoiceCache();
 #endif
     TtsSetVoiceById(StrL(""));
-    if (tab && tab->win) {
+    if (tab && tab->win && !HasNarration(tab)) {
         ReadAloudShowNotif(tab, Tr("Read aloud voice crashed and was turned off"));
     }
 }
@@ -446,6 +554,7 @@ bool ReadAloudHasMoreChunks(WindowTab* tab) {
 // the session tab. The one place that knows every per-tab read-aloud field,
 // so finishing and resetting can't drift apart.
 static void ClearTabReadAloudSession(WindowTab* tab) {
+    ClearNarration(tab);
     str::Free(tab->readAloudText);
     tab->readAloudText = {};
     tab->readAloudResumePos = -1;
@@ -548,6 +657,10 @@ static void StopReadAloudIfSourceTab(WindowTab* tab) {
         return;
     }
 
+    if (HasNarration(tab)) {
+        ReadAloudStopRememberPos();
+        return;
+    }
     if (TtsIsSpeaking()) {
         TtsStop();
     }
@@ -569,6 +682,7 @@ void ReadAloudForgetTab(WindowTab* tab) {
         TtsStop();
         gReadAloudSourceTab = nullptr;
     }
+    ClearNarration(tab);
     if (gReadAloudSessionTab == tab) {
         gReadAloudSessionTab = nullptr;
     }
@@ -604,6 +718,17 @@ void ResetReadAloudStateForTab(WindowTab* tab) {
 // stop reading and remember where we stopped so that "Continue reading"
 // can pick up from there
 void ReadAloudStopRememberPos() {
+#if OS_WIN
+    WindowTab* narrationTab = gReadAloudSourceTab;
+    if (narrationTab && HasNarration(narrationTab)) {
+        NarrationAudioPause();
+        ReadAloudClearSourceTab();
+        ReadAloudHighlightTimerStop(narrationTab->win);
+        ReadAloudPlaybackBarUpdateSession(narrationTab);
+        narrationTab->win->RedrawCanvas();
+        return;
+    }
+#endif
     // drain pending word-boundary events for an accurate position
     TtsProcessEvents();
     WindowTab* tab = gReadAloudSourceTab;
@@ -635,7 +760,7 @@ void ReadAloudPlaybackPauseOrResume() {
         return;
     }
 
-    if (TtsIsSpeaking() && GetReadAloudSourceTab() == tab) {
+    if (ReadAloudIsPlaying() && GetReadAloudSourceTab() == tab) {
         dbgtts("pause now\n");
         ReadAloudStopRememberPos();
         ToolbarUpdateStateForWindow(tab->win, true);
@@ -723,6 +848,14 @@ static void ReadAloudStartText(WindowTab* tab, Str cleaned, ReadAloudHighlightMa
     int mapLen = newMap ? newMap->len : -1;
     dbgtts("StartText: cleanedLen=%d mapLen=%d highlightBase=%d\n", cleanedLen, mapLen, highlightBase);
 
+#if OS_WIN
+    if (gNarration) {
+        int scope = tab->readAloudScope;
+        ReadAloudFinishSession(gNarration->tab, nullptr);
+        tab->readAloudScope = scope;
+    }
+#endif
+
     if (newMap) {
         if (!tab->readAloudHighlight) {
             tab->readAloudHighlight = new ReadAloudHighlightMap{};
@@ -764,6 +897,121 @@ static void ReadAloudStartText(WindowTab* tab, Str cleaned, ReadAloudHighlightMa
     }
     ReadAloudPlaybackBarUpdateSession(tab);
 }
+
+#if OS_WIN
+static bool OpenNarrationClip(EpubNarrationSession& session, int index, Str failedAudio = {}) {
+    Str oldAudio = session.clip >= 0 ? session.clips[session.clip].audio : Str{};
+    for (int i = index; i < len(session.clips); i++) {
+        const auto& clip = session.clips[i];
+        if (str::Eq(clip.audio, failedAudio)) {
+            continue;
+        }
+        if (!str::Eq(clip.audio, oldAudio)) {
+            Str data = EngineMupdfNarrationAudio(session.tab->GetEngine(), clip.audio);
+            bool opened = NarrationAudioOpen(data);
+            str::Free(data);
+            if (!opened) {
+                failedAudio = clip.audio;
+                oldAudio = {};
+                continue;
+            }
+        }
+        session.clip = i;
+        NarrationAudioSeek(clip.begin);
+        NarrationAudioResume();
+        return true;
+    }
+    return false;
+}
+
+static bool StartNarration(WindowTab* tab, const Point* cursor) {
+    if (!gSettings->readAloudUseEpubNarration || !EngineMupdfIsEpub(tab->GetEngine())) {
+        return false;
+    }
+    DisplayModel* dm = tab->AsFixed();
+    if (!dm) {
+        return false;
+    }
+    auto* session = new EpubNarrationSession;
+    session->tab = tab;
+    EngineMupdfLoadNarration(dm->GetEngine(), session->arena, session->clips);
+    if (len(session->clips) == 0) {
+        delete session;
+        return false;
+    }
+    ScrollState view = dm->GetScrollState();
+    int page = cursor ? dm->GetPageNoByPoint(*cursor) : view.page;
+    float y = cursor && page > 0 ? dm->CvtFromScreen(*cursor, page).y : (float)view.y;
+    int clip = EngineMupdfFindNarration(dm->GetEngine(), session->clips, dm->LocationFromPageNo(page), y);
+    if (clip < 0) {
+        delete session;
+        return false;
+    }
+    int scope = tab->readAloudScope;
+    if (gNarration) {
+        ReadAloudFinishSession(gNarration->tab, nullptr);
+    }
+    bool opened = OpenNarrationClip(*session, clip);
+    if (!IsWindowTabValid(tab)) {
+        NarrationAudioClose();
+        delete session;
+        return true;
+    }
+    if (!opened) {
+        delete session;
+        tab->readAloudScope = scope;
+        return false;
+    }
+    if (cursor) {
+        session->fromCursor = true;
+        session->cursor = *cursor;
+    }
+    if (GetReadAloudSourceTab()) {
+        ReadAloudStopRememberPos();
+    }
+    ClearTabReadAloudSession(tab);
+    tab->readAloudScope = scope;
+    tab->readAloudAutoScroll = true;
+    gNarration = session;
+    gReadAloudSessionTab = tab;
+    ReadAloudSetSourceTab(tab);
+    NarrationAudioSetRate(gSettings->readAloudSpeed > 0 ? gSettings->readAloudSpeed : 1);
+    ReadAloudHighlightTimerStart(tab->win);
+    ReadAloudPlaybackBarUpdateSession(tab);
+    ToolbarUpdateStateForWindow(tab->win, true);
+    return true;
+}
+
+static void ShowNarrationClip(EpubNarrationSession& session) {
+    WindowTab* tab = session.tab;
+    DisplayModel* dm = tab->AsFixed();
+    RectF target;
+    auto* engine = dm->GetEngine();
+    session.page = EngineMupdfNarrationPage(engine, session.clips[session.clip].target, target, session.highlight);
+    session.shownClip = session.clip;
+    session.layoutGen = engine->LayoutGeneration();
+    if (!session.page.IsValid()) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    int page = dm->PageNoFromLocation(session.page);
+    if (tab->readAloudAutoScroll && win->CurrentTab() == tab && page > 0) {
+        win->readAloudScrollFromCode = true;
+        if (!dm->PageVisible(page)) {
+            dm->GoToPage(page, false);
+        }
+        RectF anchor(target.x, target.y, 1, 1);
+        if (len(session.highlight) > 0 && session.highlight[0].loc == session.page) {
+            anchor = session.highlight[0].rect;
+        }
+        if (dm->GetPageInfo(page)) {
+            dm->ScrollScreenToRect(page, dm->CvtToScreen(page, anchor));
+        }
+        win->readAloudScrollFromCode = false;
+    }
+    win->RedrawCanvas();
+}
+#endif
 
 static void ReadAloudStartFromViewportTop(WindowTab* tab, Str errMsg) {
     dbgtts("StartFromViewportTop\n");
@@ -834,6 +1082,11 @@ void ReadAloudInTab(WindowTab* tab) {
         ReadAloudStartFromSelection(tab, Tr("No text available to read aloud"));
     } else {
         dbgtts("InTab: using viewport-top path (hasSelection=%d isTextOnly=%d)\n", len(text) > 0, isTextOnlySelection);
+#if OS_WIN
+        if (StartNarration(tab, nullptr)) {
+            return;
+        }
+#endif
         ReadAloudStartFromViewportTop(tab, Tr("No text available to read aloud"));
     }
 }
@@ -879,6 +1132,11 @@ void ReadAloudFromCursorInTab(WindowTab* tab, Point screenPt) {
     }
 
     tab->readAloudScope = WindowTab::ReadAloudScopeCursor;
+#if OS_WIN
+    if (StartNarration(tab, &screenPt)) {
+        return;
+    }
+#endif
     ReadAloudStartFromCursor(tab, screenPt, Tr("No text available to read aloud"));
 }
 
@@ -895,6 +1153,11 @@ void ReadAloudFromViewportTopInTab(WindowTab* tab) {
     }
 
     tab->readAloudScope = WindowTab::ReadAloudScopeViewport;
+#if OS_WIN
+    if (StartNarration(tab, nullptr)) {
+        return;
+    }
+#endif
     ReadAloudStartFromViewportTop(tab, Tr("No text available to read aloud"));
 }
 
@@ -915,6 +1178,9 @@ void ReadAloudSelectionInTab(WindowTab* tab) {
 
 // true if read aloud was paused and can be resumed in this tab
 bool CanContinueReadAloud(WindowTab* tab) {
+    if (HasNarration(tab)) {
+        return GetReadAloudSourceTab() != tab;
+    }
     if (!tab || len(tab->readAloudText) == 0) {
         return false;
     }
@@ -934,6 +1200,22 @@ void ReadAloudContinueInTab(WindowTab* tab) {
         return;
     }
 
+#if OS_WIN
+    if (HasNarration(tab)) {
+        gReadAloudSessionTab = tab;
+        tab->readAloudAutoScroll = true;
+        gNarration->shownClip = -1;
+        ReadAloudSetSourceTab(tab);
+        NarrationAudioResume();
+        ReadAloudHighlightTimerStart(tab->win);
+        ReadAloudPlaybackBarUpdateSession(tab);
+        ToolbarUpdateStateForWindow(tab->win, true);
+        return;
+    }
+    if (gNarration) {
+        ReadAloudFinishSession(gNarration->tab, nullptr);
+    }
+#endif
     int resumeInText = tab->readAloudResumePos - tab->readAloudHighlightBase;
     tab->readAloudChunkEnd = resumeInText;
     tab->readAloudChunkStart = resumeInText;
@@ -956,6 +1238,73 @@ void ReadAloudContinueInTab(WindowTab* tab) {
 
 WindowTab* GetReadAloudSourceTab() {
     return gReadAloudSourceTab;
+}
+
+bool ReadAloudNarrationTick(MainWindow* win) {
+#if OS_WIN
+    auto* session = gNarration;
+    WindowTab* tab = GetReadAloudSourceTab();
+    if (!tab || !HasNarration(tab) || tab->win != win) {
+        return false;
+    }
+    double position = 0;
+    NarrationAudioState state = NarrationAudioTick(position);
+    if (state == NarrationAudioState::Loading) {
+        return true;
+    }
+    const auto& clip = session->clips[session->clip];
+    if (state == NarrationAudioState::Playing && (clip.end < 0 || position < clip.end)) {
+        session->played = true;
+        session->position = position;
+        if (session->shownClip != session->clip || session->layoutGen != tab->GetEngine()->LayoutGeneration()) {
+            ShowNarrationClip(*session);
+            ReadAloudPlaybackBarTick(win);
+        }
+        return true;
+    }
+
+    int next = session->clip + 1;
+    if (state == NarrationAudioState::Playing && next < len(session->clips)) {
+        const auto& following = session->clips[next];
+        constexpr double kAdjacentClipTolerance = 0.02;
+        if (str::Eq(clip.audio, following.audio) && fabs(clip.end - following.begin) <= kAdjacentClipTolerance) {
+            session->clip = next;
+            return true;
+        }
+    }
+    Str failed = state == NarrationAudioState::Failed ? clip.audio : Str{};
+    if (OpenNarrationClip(*session, next, failed)) {
+        return true;
+    }
+    bool fallback = !session->played;
+    bool fromCursor = session->fromCursor;
+    Point cursor = session->cursor;
+    int scope = tab->readAloudScope;
+    ReadAloudFinishSession(tab, win);
+    if (fallback) {
+        tab->readAloudScope = scope;
+        if (fromCursor) {
+            ReadAloudStartFromCursor(tab, cursor, Tr("No text available to read aloud"));
+        } else {
+            ReadAloudStartFromViewportTop(tab, Tr("No text available to read aloud"));
+        }
+    }
+    return true;
+#else
+    (void)win;
+    return false;
+#endif
+}
+
+TempStr ReadAloudNarrationStateTemp() {
+#if OS_WIN
+    if (gNarration) {
+        const auto& session = *gNarration;
+        return fmt("narration=%d clip=%d positionMs=%d chapter=%d rects=%d\n", len(session.clips), session.shownClip,
+                   (int)(session.position * 1000), session.page.chapter, len(session.highlight));
+    }
+#endif
+    return StrL("narration=0\n");
 }
 
 float ReadAloudSpeedAt(int idx) {
@@ -1049,7 +1398,7 @@ void ReadAloudPlaybackBarUpdateSession(WindowTab* tab) {
         }
         return;
     }
-    if (!tab->win || len(tab->readAloudText) == 0) {
+    if (!tab->win || (!HasNarration(tab) && len(tab->readAloudText) == 0)) {
         ReadAloudPlaybackBarHide(tab->win);
         return;
     }
@@ -1169,6 +1518,9 @@ void ReadAloudOnTtsEvent(MainWindow* win) {
     ReadAloudAfterTtsEvents();
 
     WindowTab* tab = gReadAloudSourceTab;
+    if (HasNarration(tab)) {
+        return;
+    }
 
     if (TtsIsSpeaking() && tab && tab->win) {
         tab->win->RedrawCanvas();

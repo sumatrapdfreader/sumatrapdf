@@ -323,6 +323,7 @@ import { testit as readAloudCloseDuringSpeak } from "./read-aloud-close-during-s
 import { testit as readAloudRestyleStalePage } from "./read-aloud-restyle-stale-page.ts";
 import { testit as readAloudLazyChapters } from "./read-aloud-lazy-chapters.ts";
 import { testit as readAloudLazyVoices } from "./read-aloud-lazy-voices.ts";
+import { testit as readAloudEpubNarration } from "./read-aloud-epub-narration.ts";
 import { testit as lazyTabStateAfterSave } from "./lazy-tab-state-after-save.ts";
 import { testit as sessionRestoreEmptyWindow } from "./session-restore-empty-window.ts";
 import { testit as lazyTabSelectPaint } from "./lazy-tab-select-paint.ts";
@@ -796,6 +797,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["epub-restyle-fit-content", epubRestyleFitContent],
   ["annot-text-popup-reload", annotTextPopupReload],
   ["read-aloud-lazy-chapters", readAloudLazyChapters],
+  ["read-aloud-epub-narration", readAloudEpubNarration],
   ["selection-toolbar-move", selectionToolbarMove],
   ["issue-6070", issue6070],
   ["issue-6372", issue6372],

@@ -179,6 +179,14 @@ void ReadAloudHighlightTimerStop(MainWindow* win) {
 // ng: orig fills the underlines with Gfx::FillRects; CanvasFillRects is the
 // same thing on a gpui PaintCtx
 void PaintReadAloudHighlight(MainWindow* win, gp::PaintCtx* ctx) {
+    Vec<Rect> narrationRects;
+    if (ReadAloudNarrationRects(win, narrationRects)) {
+        if (len(narrationRects) > 0) {
+            Color color = GetPrefsColor(gSettings->readAloudSentenceColor)->col;
+            CanvasFillRects(ctx, narrationRects.els, len(narrationRects), color, 0xff, 0);
+        }
+        return;
+    }
     if (!TtsIsSpeaking()) {
         gReadAloudPaintLogState = 0;
         return;
@@ -260,6 +268,9 @@ void ReadAloudTick(MainWindow* win, int elapsedMs) {
 
     if (!GetReadAloudSourceTab()) {
         ReadAloudHighlightTimerStop(win);
+        return;
+    }
+    if (ReadAloudNarrationTick(win)) {
         return;
     }
 #if OS_DARWIN || OS_WASM
@@ -553,7 +564,7 @@ static gp::El* ReadAloudBarRowBuild(MainWindow* win, gp::Ctx* cx, bool ownWindow
         }
     }
 
-    bar->showResume = CanContinueReadAloud(tab) && !TtsIsSpeaking();
+    bar->showResume = CanContinueReadAloud(tab) && !ReadAloudIsPlaying();
     float margin = (float)DpiScale(kBarMargin);
     float gap = (float)DpiScale(kBtnGap);
     const gp::Theme& th = gp::ThemeNow(cx->app);
@@ -624,7 +635,8 @@ TempStr ReadAloudPlaybackBarStateTemp(int* exitCodeOut) {
         return ToStrTemp(out);
     };
 
-    out.Append(fmt("voices=%d speaking=%d\n", len(ReadAloudVoices()), (int)TtsIsSpeaking()));
+    out.Append(fmt("voices=%d speaking=%d\n", len(ReadAloudVoices()), (int)ReadAloudIsPlaying()));
+    out.Append(ReadAloudNarrationStateTemp());
 
     // the spoken word's page, and its chapter location in the view's numbering
     WindowTab* srcTab = GetReadAloudSourceTab();
@@ -721,6 +733,7 @@ TempStr ReadAloudPlaybackBarStateTemp(int* exitCodeOut) {
 void ReadAloudSetSpeed(float speed) {
     TtsSetSpeed(speed);
     gSettings->readAloudSpeed = TtsGetSpeed();
+    ReadAloudSetNarrationRate(gSettings->readAloudSpeed);
     dbgtts("SetSpeed: %s\n", ReadAloudSpeedLabelTemp(TtsGetSpeed()));
     ScheduleSaveSettings();
 }
@@ -773,7 +786,7 @@ static void BuildReadAloudVoiceMenuItems(MenuModel* voiceMenu) {
 
 static void BuildReadAloudMenuItems(MenuModel* menu, MainWindow* win, bool includeCursorItem, bool canReadFromCursor) {
     WindowTab* currTab = win ? win->CurrentTab() : nullptr;
-    bool isSpeaking = TtsIsSpeaking();
+    bool isSpeaking = ReadAloudIsPlaying();
     bool canContinue = CanContinueReadAloud(currTab);
     bool hasSelection = currTab && win->showSelection && currTab->selectionOnPage && len(*currTab->selectionOnPage) > 0;
 

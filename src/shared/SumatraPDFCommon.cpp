@@ -1791,7 +1791,7 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
             on = IsKeyboardHelpVisible();
             return true;
         case CmdToggleReadAloud:
-            on = TtsIsSpeaking();
+            on = ReadAloudIsPlaying();
             return true;
         case CmdFindToggleMatchCase:
             on = win->findMatchCase;

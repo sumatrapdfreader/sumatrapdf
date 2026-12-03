@@ -59,6 +59,14 @@ void ReadAloudHighlightTimerStop(MainWindow* win) {
 }
 
 void PaintReadAloudHighlight(MainWindow* win, Gfx* gfx) {
+    Vec<Rect> narrationRects;
+    if (ReadAloudNarrationRects(win, narrationRects)) {
+        if (len(narrationRects) > 0) {
+            gfx->FillRects(narrationRects.els, len(narrationRects),
+                           GetPrefsColor(gSettings->readAloudSentenceColor)->col);
+        }
+        return;
+    }
     if (!TtsIsSpeaking()) {
         gReadAloudPaintLogState = 0;
         return;
@@ -293,7 +301,7 @@ void ReadAloudPlaybackBar::BuildLayout() {
 }
 
 void ReadAloudPlaybackBar::SyncLabels() {
-    showResume = sessionTab && CanContinueReadAloud(sessionTab) && !TtsIsSpeaking();
+    showResume = sessionTab && CanContinueReadAloud(sessionTab) && !ReadAloudIsPlaying();
     btnPause->SetText(showResume ? Tr("Resume") : Tr("Pause"));
     if (!speedSlider->IsAdjusting()) {
         speedSlider->SetValue(ReadAloudClosestSpeedIdx(), false);
@@ -475,7 +483,8 @@ TempStr ReadAloudPlaybackBarStateTemp(int* exitCodeOut) {
     Vec<TtsVoiceInfo> voices = TtsGetVoices();
     int nVoices = len(voices);
     TtsFreeVoices(voices);
-    out.Append(fmt("voices=%d speaking=%d\n", nVoices, (int)TtsIsSpeaking()));
+    out.Append(fmt("voices=%d speaking=%d\n", nVoices, (int)ReadAloudIsPlaying()));
+    out.Append(ReadAloudNarrationStateTemp());
 
     // the spoken word's page, and its chapter location in the view's numbering
     WindowTab* srcTab = GetReadAloudSourceTab();
@@ -580,6 +589,7 @@ HMENU GetReadAloudContextSubmenu() {
 void ReadAloudSetSpeed(float speed) {
     TtsSetSpeed(speed);
     gSettings->readAloudSpeed = TtsGetSpeed();
+    ReadAloudSetNarrationRate(gSettings->readAloudSpeed);
     dbgtts("SetSpeed: %s\n", ReadAloudSpeedLabelTemp(TtsGetSpeed()));
     ScheduleSaveSettings();
     RelayoutVisiblePlaybackBars();
@@ -645,7 +655,7 @@ static void BuildReadAloudVoiceMenuItems(HMENU voiceMenu) {
 
 static void BuildReadAloudMenuItems(HMENU menu, MainWindow* win, bool includeCursorItem, bool canReadFromCursor) {
     WindowTab* currTab = win ? win->CurrentTab() : nullptr;
-    bool isSpeaking = TtsIsSpeaking();
+    bool isSpeaking = ReadAloudIsPlaying();
     bool canContinue = CanContinueReadAloud(currTab);
     bool hasSelection = currTab && win->showSelection && currTab->selectionOnPage && len(*currTab->selectionOnPage) > 0;
 

@@ -1185,7 +1185,7 @@ static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const Toolba
     }
     Str svg = bi.svgIcon ? bi.svgIcon : Str(bi.icon);
     // orig swaps the Read Aloud icon while a voice is speaking
-    if (bi.cmdId == CmdToggleReadAloud && TtsIsSpeaking()) {
+    if (bi.cmdId == CmdToggleReadAloud && ReadAloudIsPlaying()) {
         svg = Str(gIconPauseSpeaking);
     }
     if (hasDropdown) {
@@ -1668,7 +1668,7 @@ void ToolbarView::OnButtonHover(ToolbarView* self, gp::Ctx* cx, const gp::HoverE
         if (cmdId == CmdToggleReadAloud || cmdId == CmdPauseReadAloud) {
             // tooltip reflects what clicking the button will do
             Str label = Tr("Read Aloud");
-            if (TtsIsSpeaking()) {
+            if (ReadAloudIsPlaying()) {
                 label = Tr("Pause Reading");
             } else if (CanContinueReadAloud(win->CurrentTab())) {
                 label = Tr("Continue Reading");

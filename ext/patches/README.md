@@ -113,6 +113,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0110-svg-image-preserve-aspect-ratio` | an SVG `<image>` keeps its aspect ratio (`preserveAspectRatio`, default `xMidYMid meet`); it was stretched to its box; after `0044` / `0056` |
 | `0111-stext-hangul-word-spaces` | infer word spaces after Hangul using the existing glyph-gap threshold (#6625) |
 | `0112-stext-reflow-line-breaks` | keep the source separator at reflowed line and page breaks (#6635) |
+| `0113-epub-media-overlays` | expose the EPUB archive and lay out fragment rectangles for recorded narration |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

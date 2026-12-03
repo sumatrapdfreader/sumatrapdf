@@ -6100,7 +6100,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             if (!tab) {
                 break;
             }
-            if (TtsIsSpeaking()) {
+            if (ReadAloudIsPlaying()) {
                 ReadAloudStopRememberPos();
                 ToolbarUpdateStateForWindow(win, true);
             } else if (CanContinueReadAloud(tab)) {
@@ -6118,7 +6118,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         }
 
         case CmdContinueReadAloud: {
-            if (!TtsIsSpeaking()) {
+            if (!ReadAloudIsPlaying()) {
                 ReadAloudContinueInTab(tab);
             }
             break;

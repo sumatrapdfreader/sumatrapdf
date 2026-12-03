@@ -1143,4 +1143,9 @@ struct fz_document_handler
 	fz_document_handler_fin_fn *fin;
 };
 
+/* SumatraPDF: access an EPUB's own archive and its laid-out narration targets. */
+fz_archive *fz_epub_narration_archive(fz_document *doc);
+int fz_epub_fragment_rects(fz_context *ctx, fz_document *doc, int chapter, const char *id,
+	int *pages, fz_rect *rects, int max);
+
 #endif
