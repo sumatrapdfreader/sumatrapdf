@@ -434,6 +434,7 @@ const CommandInfo gCommands[] = {
     {CmdCancelPageOcr, "CmdCancelPageOcr\0", StrL("Cancel Page OCR")},
     {CmdChooseOcrLanguage, "CmdChooseOcrLanguage\0", StrL("Choose OCR Language...")},
     {CmdRedoPageOcr, "CmdRedoPageOcr\0", StrL("Redo OCR on This Page")},
+    {CmdShowOcrResults, "CmdShowOcrResults\0", StrL("View OCR Results...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

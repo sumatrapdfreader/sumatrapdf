@@ -21,6 +21,7 @@ struct LoadArgs;
 struct ReadAloudHighlightMap;
 
 struct PdfSigResult;
+struct OcrBatchReport;
 
 #if defined(SUMATRA_NG)
 enum class SidebarContent {
@@ -156,6 +157,7 @@ struct WindowTab {
     Str loadErrorReason;
     Str pendingFindText;
     bool searchScannedPages = false;
+    OcrBatchReport* ocrBatchReport = nullptr;
     // text of win->hwndFrame when the tab is selected
     Str frameTitle;
     // an array of ids for ToC items that have been expanded/collapsed by user

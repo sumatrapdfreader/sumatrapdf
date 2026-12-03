@@ -150,7 +150,12 @@ enum class PdfToolKind {
     AdjustPages,
     SearchablePdf,
     RecognizePages,
+    OcrReport,
 };
+
+static bool IsInPlaceOcr(PdfToolKind kind) {
+    return kind == PdfToolKind::RecognizePages || kind == PdfToolKind::OcrReport;
+}
 
 // orig's three "Pages:" radios of the Convert PDF to Images dialog
 enum class PagesMode {
@@ -276,6 +281,7 @@ struct PdfToolDlg {
     gpui::InputState* passwordEdit = nullptr;
     // Add Watermark's text, Add Page Numbers' format ({n}, {total})
     gpui::InputState* textEdit = nullptr;
+    Vec<gpui::InputState*> ocrReportEdits;
     PdfOcrText ocrTextMode = PdfOcrText::Keep;
     bool extractOcr = false;
     // Add Page Numbers: where on the page
@@ -493,6 +499,8 @@ static Str ToolTitleFor(PdfToolKind kind) {
             return Tr("Save as Searchable PDF");
         case PdfToolKind::RecognizePages:
             return Tr("Recognize Text on Pages");
+        case PdfToolKind::OcrReport:
+            return Tr("OCR Results");
     }
     return {};
 }
@@ -546,6 +554,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::SearchablePdf>;
         case PdfToolKind::RecognizePages:
             return ToolTitleOf<PdfToolKind::RecognizePages>;
+        case PdfToolKind::OcrReport:
+            return ToolTitleOf<PdfToolKind::OcrReport>;
         case PdfToolKind::ConvertCajToPdf:
             return ToolTitleOf<PdfToolKind::ConvertCajToPdf>;
         case PdfToolKind::Merge:
@@ -575,6 +585,8 @@ static Str ToolActionText() {
             return Tr("Save PDF");
         case PdfToolKind::RecognizePages:
             return Tr("Recognize Text");
+        case PdfToolKind::OcrReport:
+            return Tr("Retry OCR");
         case PdfToolKind::Merge:
             return Tr("Save");
         case PdfToolKind::ConvertEpubToPdf:
@@ -678,20 +690,22 @@ static void FreeToolState(gp::Window* toolWin) {
     // freed field (the page range of Delete Pages was left focused)
     gp::InputState* edits[] = {gTool.destEdit,     gTool.pagesEdit, gTool.passwordEdit,
                                gTool.mergeAskEdit, gTool.dpiEdit,   gTool.textEdit};
-    for (gp::InputState* e : edits) {
+    auto dropEdit = [&](gp::InputState* e) {
         if (e && win && win->gpuiWin && win->gpuiWin->input == e) {
             InputBlurWhereFocused(e, win->gpuiWin);
         }
         if (e && toolWin && toolWin->input == e) {
             gp::InputBlur(e, toolWin->app, toolWin);
         }
+        delete e;
+    };
+    for (auto* edit : edits) {
+        dropEdit(edit);
     }
-    delete gTool.destEdit;
-    delete gTool.pagesEdit;
-    delete gTool.passwordEdit;
-    delete gTool.textEdit;
-    delete gTool.mergeAskEdit;
-    delete gTool.dpiEdit;
+    for (auto* edit : gTool.ocrReportEdits) {
+        dropEdit(edit);
+    }
+    VecReset(gTool.ocrReportEdits);
     gTool.dpiEdit = nullptr;
     gTool.mergeAskEdit = nullptr;
     gTool.mergeRangeOpen = false;
@@ -2535,9 +2549,10 @@ static void PdfOcrDoIt() {
     if (!dm || !ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, pages)) {
         return;
     }
-    if (gTool.kind == PdfToolKind::RecognizePages) {
+    if (IsInPlaceOcr(gTool.kind)) {
         if (gTool.win->AsFixed() == dm) {
-            RecognizeTextOnPages(gTool.win, pages, InputTextTemp(gTool.textEdit), OcrPageMode::Add);
+            auto mode = gTool.kind == PdfToolKind::OcrReport ? OcrPageMode::Redo : OcrPageMode::Add;
+            RecognizeTextOnPages(gTool.win, pages, InputTextTemp(gTool.textEdit), mode);
             ClosePdfToolDialog();
         }
         return;
@@ -2550,9 +2565,11 @@ static void PdfOcrDoIt() {
 
 // orig's UpdateButton(): what makes the action button clickable
 static bool ActionEnabled() {
-    if (gTool.kind == PdfToolKind::RecognizePages) {
+    if (IsInPlaceOcr(gTool.kind)) {
         Vec<int> pages;
         return ToolSrcDm() == gTool.win->AsFixed() && CanRecognizePages(gTool.win->CurrentTab()) &&
+               !IsPageOcrRunning(gTool.win) &&
+               (gTool.kind != PdfToolKind::OcrReport || GetOcrBatchReport(gTool.win->CurrentTab())) &&
                PdfOcrLanguageOk(InputTextTemp(gTool.textEdit)) &&
                ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, pages);
     }
@@ -2685,6 +2702,7 @@ static void PdfToolDoIt() {
             break;
         case PdfToolKind::SearchablePdf:
         case PdfToolKind::RecognizePages:
+        case PdfToolKind::OcrReport:
             PdfOcrDoIt();
             break;
     }
@@ -2743,7 +2761,7 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
         return;
     }
     if (gTool.kind == PdfToolKind::AdjustPages || gTool.kind == PdfToolKind::SearchablePdf ||
-        gTool.kind == PdfToolKind::RecognizePages) {
+        IsInPlaceOcr(gTool.kind)) {
         gp::Notify(cx);
     }
     if (ev->kind != gp::InputEventKind::PressEnter) {
@@ -3464,6 +3482,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfsearchable";
         case PdfToolKind::RecognizePages:
             return "pdfrecognizepages";
+        case PdfToolKind::OcrReport:
+            return "pdfocrreport";
         case PdfToolKind::Merge:
             break;
     }
@@ -3807,6 +3827,25 @@ void ShowRecognizeRangeDialog(MainWindow* win) {
         return;
     }
     gTool.pagesEdit = NewInput(win, fmt("1-%d", gTool.pageCount));
+    gTool.textEdit = NewInput(win, DefaultOcrLanguage());
+    gTool.focusPages = true;
+    AppShellInvalidate(win);
+}
+
+void ShowOcrResultsDialog(MainWindow* win) {
+    ToolScope scope;
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    auto* report = GetOcrBatchReport(tab);
+    if (!report || !CanRecognizePages(tab) || !CanShowToolDialog(win, false) ||
+        !StartToolDialog(win, PdfToolKind::OcrReport, {}, {})) {
+        return;
+    }
+    for (int i = (int)OcrPageStatus::Recognized; i < (int)OcrPageStatus::Count; ++i) {
+        auto status = (OcrPageStatus)i;
+        Str range = OcrReportRangeTemp(*report, status);
+        VecAppend(gTool.ocrReportEdits, NewInput(win, len(range) ? range : Tr("None")));
+    }
+    gTool.pagesEdit = NewInput(win, OcrRetryRangeTemp(*report));
     gTool.textEdit = NewInput(win, DefaultOcrLanguage());
     gTool.focusPages = true;
     AppShellInvalidate(win);
@@ -4778,8 +4817,8 @@ static gp::El* ToolDpiCombo(gp::Ctx* cx) {
         ->Child(gTool.ddDpi.BuildCombo(cx, StrL("pdftool-dpi"), gTool.dpiEdit, kToolDlgComboDx));
 }
 
-static gp::El* ToolPagesLine(gp::Ctx* cx, bool isExtract) {
-    gp::El* line = ToolLine(cx, Tr("Pages"));
+static gp::El* ToolPagesLine(gp::Ctx* cx, bool isExtract, Str label = {}) {
+    gp::El* line = ToolLine(cx, len(label) ? label : Tr("Pages"));
     line->Child(ToolLineInput(cx, GStrL("pdftool-pages"), gTool.pagesEdit));
     TempStr pages = InputTextTemp(gTool.pagesEdit);
     Vec<int> parsed;
@@ -5023,6 +5062,27 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 nLines++;
             }
             break;
+        case PdfToolKind::OcrReport:
+            for (int i = 0; i < len(gTool.ocrReportEdits); ++i) {
+                auto status = (OcrPageStatus)(i + (int)OcrPageStatus::Recognized);
+                Str label = OcrPageStatusLabel(status);
+                auto id = GpuiDup(cx->a, fmt("pdftool-ocr-result-%d", i));
+                auto* field = gpc::Input::New(cx, id, gTool.ocrReportEdits[i])
+                                  ->Appearance(false)
+                                  ->Readonly()
+                                  ->AriaLabel(ToGpui(label))
+                                  ->W(gp::kFill)
+                                  ->IntoEl();
+                col->Child(ToolLine(cx, label)->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(field)));
+            }
+            col->Child(ToolPagesLine(cx, true, Tr("Retry pages")));
+            col->Child(
+                ToolLine(cx, Tr("OCR language"))->Child(ToolLineInput(cx, GStrL("pdftool-language"), gTool.textEdit)));
+            nLines += len(gTool.ocrReportEdits) + 2;
+            if (const auto* report = GetOcrBatchReport(ToolSrcTab())) {
+                hint = report->message;
+            }
+            break;
         case PdfToolKind::SearchablePdf:
         case PdfToolKind::RecognizePages:
             col->Child(ToolPagesLine(cx, true));
@@ -5086,7 +5146,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
     if (nLines > 0) {
         col->Child(DlgHairline(cx));
     }
-    if (gTool.kind != PdfToolKind::RecognizePages) {
+    if (!IsInPlaceOcr(gTool.kind)) {
         col->Child(ToolFilesBlock(cx));
     }
     col->Child(ToolDlgFooter(cx, hint));
@@ -5103,7 +5163,7 @@ static void PdfToolFocusFirst(gp::Ctx* cx) {
     if (gTool.kind == PdfToolKind::Encrypt) {
         focusOn = gTool.passwordEdit;
     }
-    if (gTool.textEdit && gTool.kind != PdfToolKind::RecognizePages) {
+    if (gTool.textEdit && !IsInPlaceOcr(gTool.kind)) {
         focusOn = gTool.textEdit;
     }
     gp::InputFocus(focusOn, cx->app, cx->win);

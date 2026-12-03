@@ -1343,6 +1343,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdRecognizeTextRange,
     },
     {
+        TrN("View OCR Results..."),
+        CmdShowOcrResults,
+    },
+    {
         TrN("Choose OCR Language..."),
         CmdChooseOcrLanguage,
     },

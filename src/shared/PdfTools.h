@@ -8,6 +8,26 @@ struct El;
 
 struct MainWindow;
 struct WindowTab;
+class EngineBase;
+
+enum class OcrPageStatus : u8 {
+    Unlisted,
+    Recognized,
+    Existing,
+    Empty,
+    Failed,
+    Pending,
+    Count,
+};
+
+struct OcrBatchReport {
+    EngineBase* engine = nullptr;
+    u64 revision = 0;
+    Vec<OcrPageStatus> pages;
+    Str message;
+
+    ~OcrBatchReport() { str::Free(message); }
+};
 
 void ShowPdfBakeDialog(MainWindow* win);
 void ShowPdfExtractTextDialog(MainWindow* win);
@@ -33,12 +53,16 @@ bool CanRecognizePages(WindowTab* tab);
 enum class OcrPageMode;
 void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, OcrPageMode mode);
 void ShowRecognizeRangeDialog(MainWindow* win);
+void ShowOcrResultsDialog(MainWindow* win);
+const OcrBatchReport* GetOcrBatchReport(WindowTab* tab);
+Str OcrPageStatusLabel(OcrPageStatus status);
+TempStr OcrReportRangeTemp(const OcrBatchReport& report, OcrPageStatus status);
+TempStr OcrRetryRangeTemp(const OcrBatchReport& report);
 bool IsPageOcrRunning(MainWindow* win);
 void CancelPageOcr(MainWindow* win);
 void RecognizeTextRange(MainWindow* win, Str range, Str language);
 void SelectOcrThumbnail(Vec<int>& pages, int& anchor, int page, bool extend, bool toggle);
 struct SearchOcr;
-class EngineBase;
 SearchOcr* NewSearchOcr(EngineBase* engine, int rotation);
 bool SearchOcrPage(SearchOcr*, int pageNo, bool& changedExistingText);
 Str SearchOcrError(SearchOcr*);

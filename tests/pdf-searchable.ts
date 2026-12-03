@@ -82,7 +82,13 @@ function textPosition(pdf: string, output: string, page: number) {
   return line;
 }
 
-function makeFixture(printed: string, png: string, count = pageCount, body = "The quick brown fox") {
+function makeFixture(
+  printed: string,
+  png: string,
+  count = pageCount,
+  body = "The quick brown fox",
+  lastPage: "scan" | "blank" = "scan",
+) {
   const text = `BT /F 36 Tf 36 145 Td (${phrase}) Tj /F 23 Tf 0 -48 Td (${body}) Tj ET`;
   const media = `/MediaBox [0 0 ${width} ${height}]`;
   const catalog = "<< /Type /Catalog /Pages 2 0 R >>";
@@ -116,8 +122,10 @@ function makeFixture(printed: string, png: string, count = pageCount, body = "Th
     "<< /Type /Annot /Subtype /Link /Rect [20 20 100 40] /Border [0 0 0] /Dest [6 0 R /Fit] >>",
     "<< /Type /Annot /Subtype /Square /Rect [380 20 430 44] /Contents (Keep this annotation) /C [1 0 0] /F 4 >>",
     stream("BT /F 24 Tf 30 180 Td (Born digital page) Tj ET"),
-    ...Array<string>(count - 4).fill(
-      "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R >>",
+    ...Array.from({ length: count - 4 }, (_, i) =>
+      lastPage === "blank" && i === count - 5
+        ? "<< /Type /Page /Parent 2 0 R >>"
+        : "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Scan 7 0 R >> >> /Contents 4 0 R >>",
     ),
   ]);
 }
@@ -385,6 +393,61 @@ async function checkBatchOcr(client: ControlClient, pid: number) {
   await matches(4);
 }
 
+async function checkBatchReport(client: ControlClient, pid: number, logPath: string) {
+  const tool = "pdfocrreport";
+  const statusLog = () => readFileSync(logPath, "utf8");
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdRecognizeTextRange pages: 1-5"]);
+  await pollUntil(statusLog, (log) => log.includes("PageOcr: recognized=3 cancelled=0 failed=0"));
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdRedoPageOcr pages: 1 language: ocr_test_missing"]);
+  await pollUntil(statusLog, (log) => log.includes("PageOcr: recognized=0 cancelled=0 failed=0"));
+  const suggested = "1,5";
+  const expected = [
+    ["Recognized", "3-4"],
+    ["Already selectable", "2"],
+    ["No text found", "5"],
+    ["Failed", "1"],
+    ["Not processed", "None"],
+  ];
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdShowOcrResults"]);
+  const dialog = await waitToolWindow(client, pid, tool, { title: "OCR Results" });
+  if (!dialog) throw new Error("OCR Results did not open");
+  if (USE_NG) {
+    const control = ControlCommand.TestToolWindow;
+    const layout = await request(client, control, ["layout", tool]);
+    for (const [label, value] of expected) {
+      if (!layout.includes(`label='${label}' value='${value}'`)) {
+        throw new Error(`OCR report is missing ${label} = ${value}:\n${layout}`);
+      }
+    }
+    const row = layout.split("\n").find((node) => node.includes(`label='' value='${suggested}'`));
+    const coords = /rect=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(row ?? "");
+    if (!coords) throw new Error(`OCR report did not suggest retrying failed and blank pages:\n${layout}`);
+    const [, x, y, w, h] = coords.map(Number);
+    await request(client, control, ["input", tool, "click", x! + Math.floor(w! / 2), y! + Math.floor(h! / 2)]);
+    await request(client, control, ["input", tool, "key", VK_END]);
+    for (let i = 0; i < suggested.length; ++i) {
+      await request(client, control, ["input", tool, "key", 0x08]);
+    }
+    await request(client, control, ["input", tool, "char", "1".charCodeAt(0)]);
+    await clickToolLabel(client, tool, "Retry OCR");
+  } else {
+    const edits: number[] = [];
+    enumChildWindows(dialog, (child) => {
+      if (getClassName(child) === "Edit") edits.push(child);
+      return true;
+    });
+    const values = edits.map((edit) => getControlText(edit));
+    if (values.slice(0, 6).join("|") !== [...expected.map((entry) => entry[1]), suggested].join("|")) {
+      throw new Error(`Wrong OCR report and retry ranges: ${values.join("|")}`);
+    }
+    const retry = edits[5]!;
+    sendText(retry, "1");
+    await pressEnter(retry);
+  }
+  await pollUntil(statusLog, (log) => log.includes("PageOcr: recognized=1 cancelled=0 failed=0"));
+  await request(client, ControlCommand.TestSelectWordEdges, ["SEARCHABLE"]);
+}
+
 async function runOcrDialog(
   client: ControlClient,
   pid: number,
@@ -500,6 +563,8 @@ export async function testit(): Promise<void> {
   const toneSrc = tmpPath("pdf-searchable-tone.pdf");
   const toneDst = tmpPath("pdf-searchable-tone.1.pdf");
   const toneLog = tmpPath("pdf-searchable-tone.log");
+  const reportSrc = tmpPath("pdf-searchable-report.pdf");
+  const reportLog = tmpPath("pdf-searchable-report.log");
   const cacheSrc = tmpPath("pdf-searchable-cache.pdf");
   const cacheLog = tmpPath("pdf-searchable-cache.log");
   const tessAppdata = writeAppdata("pdf-searchable-tesseract", "OcrEngine = tesseract");
@@ -693,6 +758,16 @@ export async function testit(): Promise<void> {
     if (!batch.equals(readFileSync(batchSrc))) {
       throw new Error("In-place batch OCR or Find modified the input file");
     }
+    writeFileSync(reportSrc, makeFixture(printed, png, 5, "The quick brown fox", "blank"), "latin1");
+    await withControlledSumatra(EXE, (client, proc) => checkBatchReport(client, proc.pid, reportLog), [
+      "-log-to-file",
+      reportLog,
+      "-view",
+      "single page",
+      "-zoom",
+      "fit page",
+      reportSrc,
+    ]);
     const alias = "test_english";
     const aliasDir = join(languageAppdata, "tessdata");
     mkdirSync(aliasDir);
@@ -808,6 +883,8 @@ export async function testit(): Promise<void> {
       toneSrc,
       toneDst,
       toneLog,
+      reportSrc,
+      reportLog,
       cacheSrc,
       cacheLog,
     ]) {

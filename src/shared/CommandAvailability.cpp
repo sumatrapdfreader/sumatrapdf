@@ -269,6 +269,7 @@ static const i32 removeIfNoCopyPerms[] = {
     CmdRecognizeTextOnPage,
     CmdRedoPageOcr,
     CmdRecognizeTextRange,
+    CmdShowOcrResults,
     CmdSearchScannedPages,
     CmdSaveSelectionAsImage,
     CmdSearchGoogleLens,
@@ -1061,6 +1062,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
     if (cmdId == CmdCancelPageOcr) {
         return ctx.pageOcrRunning ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+    if (cmdId == CmdShowOcrResults) {
+        return ctx.hasOcrReport ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdSearchGoogleLens) {
         bool can = ctx.isFixedPage && ctx.hasSelection;

@@ -2052,6 +2052,8 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         win->currentTabTemp = nullptr;
         DeleteControllerAsync(prev);
         reuseTab->SetFilePath(fullPath);
+        delete reuseTab->ocrBatchReport;
+        reuseTab->ocrBatchReport = nullptr;
         reuseTab->ctrl = ctrl;
         // a Discard answered for the previous document doesn't cover this one
         reuseTab->askedToSaveAnnotations = false;
@@ -7457,6 +7459,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
+            break;
+        case CmdShowOcrResults:
+            ShowOcrResultsDialog(win);
             break;
 
         case CmdTranslateSelection:

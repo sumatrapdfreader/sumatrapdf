@@ -500,6 +500,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
 
     ctx.isSpeaking = ReadAloudIsPlaying();
     ctx.pageOcrRunning = IsPageOcrRunning(win);
+    ctx.hasOcrReport = GetOcrBatchReport(ctx.tab) != nullptr;
     ctx.aiChatAvailable = IsAIChatAvailable();
     ctx.aiChatSupported = IsAIChatSupportedForTab(ctx.tab);
     ctx.grokInstalled = IsBackendInstalled(AIChatBackend::Grok);

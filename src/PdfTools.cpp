@@ -582,12 +582,12 @@ struct PdfPagesDialog : PdfToolDialog {
     int pageCount = 0;
     bool isExtract = true;
 
-    void AddPagesLine(Str pages);
+    void AddPagesLine(Str pages, Str label = {});
     void UpdatePages();
 };
 
-void PdfPagesDialog::AddPagesLine(Str pages) {
-    AddLine(Tr("Pages"));
+void PdfPagesDialog::AddPagesLine(Str pages, Str label) {
+    AddLine(len(label) ? label : Tr("Pages"));
     pagesEdit = AddLineEdit(pages);
     AddLineMeta();
 }
@@ -1546,10 +1546,16 @@ void ShowPdfAdjustDialog(MainWindow* win) {
     }
 }
 
+enum class PdfOcrDialogMode {
+    Save,
+    Recognize,
+    Report,
+};
+
 struct PdfOcrDialog : PdfPagesDialog {
     Edit* language = nullptr;
     Checkbox* replace = nullptr;
-    bool recognizeOnly = false;
+    PdfOcrDialogMode mode = PdfOcrDialogMode::Save;
 
     bool Create(MainWindow*, WindowTab*);
     Str Hint();
@@ -1569,8 +1575,8 @@ void PdfOcrDialog::Refresh() {
     Vec<int> pages;
     bool valid = ParseDeletePages(range, pageCount, pages);
     SetMeta(PageRangeCountTemp(range, pageCount, true), valid);
-    if (recognizeOnly) {
-        SetActionEnabled(valid && PdfOcrLanguageOk(language->GetTextTemp()));
+    if (mode != PdfOcrDialogMode::Save) {
+        SetActionEnabled(valid && PdfOcrLanguageOk(language->GetTextTemp()) && !IsPageOcrRunning(win));
         return;
     }
     auto dest = destEdit->GetTextTemp();
@@ -1581,10 +1587,12 @@ void PdfOcrDialog::DoIt(VirtMouseEvent*) {
     auto* tab = SrcTab();
     TempStr lang = language->GetTextTemp();
     Vec<int> pages;
-    if (recognizeOnly) {
-        if (tab && tab == win->CurrentTab() && PdfOcrLanguageOk(lang) &&
+    if (mode != PdfOcrDialogMode::Save) {
+        if (tab && tab == win->CurrentTab() && PdfOcrLanguageOk(lang) && !IsPageOcrRunning(win) &&
+            (mode != PdfOcrDialogMode::Report || GetOcrBatchReport(tab)) &&
             ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
-            RecognizeTextOnPages(win, pages, lang, OcrPageMode::Add);
+            RecognizeTextOnPages(win, pages, lang,
+                                 mode == PdfOcrDialogMode::Report ? OcrPageMode::Redo : OcrPageMode::Add);
             Close();
         }
         return;
@@ -1592,8 +1600,8 @@ void PdfOcrDialog::DoIt(VirtMouseEvent*) {
     TempStr dest = destEdit->GetTextTemp();
     if (tab && len(dest) && !str::EqI(srcPath, dest) && PdfOcrLanguageOk(lang) &&
         ParseDeletePages(pagesEdit->GetTextTemp(), pageCount, pages)) {
-        auto mode = replace->IsChecked() ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
-        RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, mode, dest));
+        auto textMode = replace->IsChecked() ? PdfOcrText::ReplaceInvisible : PdfOcrText::Keep;
+        RunJob(NewPdfOcrJob(tab->GetEngine(), pages, lang, textMode, dest));
     }
 }
 
@@ -1608,14 +1616,38 @@ void PdfOcrDialog::JobProgress(int nDone, int nTotal) {
 }
 
 bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
-    if (!CreateToolDialog(win, tab, recognizeOnly ? Tr("Recognize Text on Pages") : Tr("Save as Searchable PDF"))) {
+    const auto* report = mode == PdfOcrDialogMode::Report ? GetOcrBatchReport(tab) : nullptr;
+    if (mode == PdfOcrDialogMode::Report && !report) {
+        return false;
+    }
+    Str title = Tr("Save as Searchable PDF");
+    Str action = Tr("Save PDF");
+    if (mode == PdfOcrDialogMode::Recognize) {
+        title = Tr("Recognize Text on Pages");
+        action = Tr("Recognize Text");
+    } else if (report) {
+        title = Tr("OCR Results");
+        action = Tr("Retry OCR");
+    }
+    if (!CreateToolDialog(win, tab, title)) {
         return false;
     }
     pageCount = tab->GetEngine()->PageCount();
-    AddPagesLine(fmt("1-%d", pageCount));
+    if (report) {
+        for (int i = (int)OcrPageStatus::Recognized; i < (int)OcrPageStatus::Count; ++i) {
+            auto status = (OcrPageStatus)i;
+            Str range = OcrReportRangeTemp(*report, status);
+            AddLine(OcrPageStatusLabel(status));
+            auto* edit = AddLineEdit(len(range) ? range : Tr("None"));
+            SendMessageW(edit->hwnd, EM_SETREADONLY, TRUE, 0);
+        }
+        AddPagesLine(OcrRetryRangeTemp(*report), Tr("Retry pages"));
+    } else {
+        AddPagesLine(fmt("1-%d", pageCount));
+    }
     AddLine(Tr("OCR language"));
     language = AddLineEdit(DefaultOcrLanguage());
-    if (!recognizeOnly) {
+    if (mode == PdfOcrDialogMode::Save) {
         Checkbox::CreateArgs args;
         args.parent = hwnd;
         args.text = Tr("Replace existing OCR text");
@@ -1628,7 +1660,8 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
         replace->onStateChanged = MkMethod0<PdfOcrDialog, &PdfOcrDialog::JobEnded>(this);
         AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
     }
-    AddFooter(recognizeOnly ? Tr("Recognize Text") : Tr("Save PDF"), Hint());
+    Str hint = report ? report->message : Hint();
+    AddFooter(action, hint);
     auto refresh = MkMethod0<PdfOcrDialog, &PdfOcrDialog::Refresh>(this);
     language->onTextChanged = refresh;
     pagesEdit->onTextChanged = refresh;
@@ -1657,7 +1690,19 @@ void ShowRecognizeRangeDialog(MainWindow* win) {
         return;
     }
     auto* dialog = new PdfOcrDialog();
-    dialog->recognizeOnly = true;
+    dialog->mode = PdfOcrDialogMode::Recognize;
+    if (!dialog->Create(win, tab)) {
+        delete dialog;
+    }
+}
+
+void ShowOcrResultsDialog(MainWindow* win) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    if (!CanRecognizePages(tab) || !GetOcrBatchReport(tab)) {
+        return;
+    }
+    auto* dialog = new PdfOcrDialog();
+    dialog->mode = PdfOcrDialogMode::Report;
     if (!dialog->Create(win, tab)) {
         delete dialog;
     }

@@ -428,8 +428,9 @@ enum {
     CmdCancelPageOcr = 622,
     CmdChooseOcrLanguage = 623,
     CmdRedoPageOcr = 624,
+    CmdShowOcrResults = 625,
 
-    CmdLast = 624,
+    CmdLast = 625,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

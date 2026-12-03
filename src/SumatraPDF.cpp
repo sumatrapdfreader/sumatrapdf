@@ -2069,6 +2069,8 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     AbortFinding(args->win, true);
 
     DocController* prevCtrl = win->ctrl;
+    delete tab->ocrBatchReport;
+    tab->ocrBatchReport = nullptr;
     tab->ctrl = ctrl;
     win->ctrl = tab->ctrl;
     // a Discard answered for the previous document doesn't cover this one
@@ -12292,6 +12294,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
         case CmdCancelPageOcr:
             CancelPageOcr(win);
+            break;
+        case CmdShowOcrResults:
+            ShowOcrResultsDialog(win);
             break;
 
         case CmdNavigateThumbnail:

@@ -32,6 +32,7 @@
 #include "AIChatTypes.h"
 #include "AIChatCommon.h"
 #include "HexViewCommon.h"
+#include "PdfTools.h"
 #include "WindowTab.h"
 
 WindowTab::WindowTab(MainWindow* win) {
@@ -193,6 +194,7 @@ WindowTab::~WindowTab() {
     FileWatcherUnsubscribe(watcher);
     watcher = nullptr;
     delete selectionOnPage;
+    delete ocrBatchReport;
     delete tocWithFavorites;
     HexViewFree(hex);
     hex = nullptr;

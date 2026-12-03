@@ -1602,6 +1602,53 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
 #endif
 }
 
+const OcrBatchReport* GetOcrBatchReport(WindowTab* tab) {
+    if (!tab || !tab->ocrBatchReport) {
+        return nullptr;
+    }
+    auto* report = tab->ocrBatchReport;
+    auto* engine = tab->GetEngine();
+    return engine && engine == report->engine && engine->TextCacheRevision() == report->revision ? report : nullptr;
+}
+
+Str OcrPageStatusLabel(OcrPageStatus status) {
+    switch (status) {
+        case OcrPageStatus::Recognized:
+            return Tr("Recognized");
+        case OcrPageStatus::Existing:
+            return Tr("Already selectable");
+        case OcrPageStatus::Empty:
+            return Tr("No text found");
+        case OcrPageStatus::Failed:
+            return Tr("Failed");
+        case OcrPageStatus::Pending:
+            return Tr("Not processed");
+        default:
+            return {};
+    }
+}
+
+TempStr OcrReportRangeTemp(const OcrBatchReport& report, OcrPageStatus status) {
+    Vec<int> pages;
+    for (int i = 0; i < len(report.pages); ++i) {
+        if (report.pages[i] == status) {
+            VecAppend(pages, i + 1);
+        }
+    }
+    return FormatPageRangeTemp(pages);
+}
+
+TempStr OcrRetryRangeTemp(const OcrBatchReport& report) {
+    Vec<int> pages;
+    for (int i = 0; i < len(report.pages); ++i) {
+        auto status = report.pages[i];
+        if (status == OcrPageStatus::Empty || status == OcrPageStatus::Failed || status == OcrPageStatus::Pending) {
+            VecAppend(pages, i + 1);
+        }
+    }
+    return FormatPageRangeTemp(pages);
+}
+
 #if !OS_WASM
 static Kind kNotifPageOcr = "pageOcr";
 
@@ -1616,9 +1663,11 @@ struct PageOcrJob {
     MainWindow* win = nullptr;
     EngineBase* engine = nullptr;
     u64 windowId = 0;
+    u64 tabId = 0;
     u64 textRevision = 0;
     Vec<int> pages;
     Vec<int> rotations;
+    Vec<OcrPageStatus> outcomes;
     AtomicInt cancelled = 0;
     int added = 0;
     int failed = 0;
@@ -1677,6 +1726,35 @@ static void ShowPageOcrProgress(PageOcrProgress* progress) {
     }
 }
 
+static bool StoreOcrBatchReport(WindowTab* tab, PageOcrJob* job) {
+    if (job->engine->TextCacheRevision() != job->textRevision) {
+        return false;
+    }
+    auto* report = tab->ocrBatchReport;
+    bool update = job->mode == OcrPageMode::Redo && GetOcrBatchReport(tab);
+    if (!update) {
+        if (len(job->pages) < 2) {
+            return false;
+        }
+        auto* next = new OcrBatchReport();
+        if (!VecResize(next->pages, job->engine->PageCount())) {
+            delete next;
+            return false;
+        }
+        delete report;
+        report = next;
+        tab->ocrBatchReport = report;
+        report->engine = job->engine;
+        report->revision = job->textRevision;
+    }
+    for (int i = 0; i < len(job->pages); ++i) {
+        int page = job->pages[i];
+        report->pages[page - 1] = job->outcomes[i];
+    }
+    str::ReplaceWithCopy(&report->message, job->status);
+    return true;
+}
+
 static void FinishPageOcr(PageOcrJob* job) {
     VecRemove(gPageOcrJobs, job);
     defer {
@@ -1688,8 +1766,16 @@ static void FinishPageOcr(PageOcrJob* job) {
         return;
     }
     RemoveNotificationsForGroup(win, kNotifPageOcr);
+    bool hasReport = false;
+    for (auto* tab : win->Tabs()) {
+        if (tab->lifetimeId == job->tabId && tab->GetEngine() == job->engine) {
+            hasReport = StoreOcrBatchReport(tab, job);
+            break;
+        }
+    }
+    auto* current = win->CurrentTab();
     auto* dm = win->AsFixed();
-    if (!dm || dm->GetEngine() != job->engine) {
+    if (!current || current->lifetimeId != job->tabId || !dm || dm->GetEngine() != job->engine) {
         return;
     }
     if (job->added) {
@@ -1702,19 +1788,29 @@ static void FinishPageOcr(PageOcrJob* job) {
         }
         win->RedrawCanvas();
     }
+    Str message;
+    bool warn = false;
     if (AtomicIntGet(&job->cancelled)) {
-        ShowTemporaryNotification(win, fmt(Tr("OCR stopped. Pages recognized: %d").s, job->added), kNotif5SecsTimeOut);
+        message = fmt(Tr("OCR stopped. Pages recognized: %d").s, job->added);
     } else if (len(job->status)) {
-        ShowTemporaryNotification(win, job->status, kNotif5SecsTimeOut);
+        message = job->status;
     } else if (job->failed) {
-        Str message = len(job->pages) == 1 ? Tr("Couldn't recognize text on this page.")
-                                           : fmt(Tr("Pages recognized: %d. Pages that couldn't be recognized: %d.").s,
-                                                 job->added, job->failed);
-        ShowWarningNotification(win, message, kNotif5SecsTimeOut);
+        warn = true;
+        message = len(job->pages) == 1 ? Tr("Couldn't recognize text on this page.")
+                                       : fmt(Tr("Pages recognized: %d. Pages that couldn't be recognized: %d.").s,
+                                             job->added, job->failed);
     } else if (job->added) {
-        ShowTemporaryNotification(win, fmt(Tr("Pages recognized: %d").s, job->added), kNotif5SecsTimeOut);
+        message = fmt(Tr("Pages recognized: %d").s, job->added);
     } else {
-        ShowTemporaryNotification(win, Tr("No new text was recognized."), kNotif5SecsTimeOut);
+        message = Tr("No new text was recognized.");
+    }
+    if (hasReport) {
+        message = str::JoinTemp(message, StrL(" "), fmt("[%s](CmdShowOcrResults)", Tr("View results")));
+    }
+    if (warn) {
+        ShowWarningNotification(win, message, kNotif5SecsTimeOut);
+    } else {
+        ShowTemporaryNotification(win, message, kNotif5SecsTimeOut);
     }
 }
 
@@ -2043,10 +2139,12 @@ static void RunPageOcr(PageOcrJob* job) {
         int pageNo = job->pages[i];
         bool alreadyRecognized = job->engine->HasOcrText(pageNo);
         if (job->mode != OcrPageMode::Redo && alreadyRecognized) {
+            job->outcomes[i] = OcrPageStatus::Existing;
             continue;
         }
         auto input = GetOcrPageInput(job->engine, pageNo);
         if (input.area.IsEmpty()) {
+            job->outcomes[i] = len(input.source.text) ? OcrPageStatus::Existing : OcrPageStatus::Empty;
             if (len(job->pages) == 1) {
                 job->status = str::Dup(Tr("This page already has selectable text."));
             }
@@ -2055,6 +2153,7 @@ static void RunPageOcr(PageOcrJob* job) {
         if (!ready) {
             auto error = ConfigureOcr(job->backend, job->language, ocr);
             if (len(error)) {
+                job->outcomes[i] = OcrPageStatus::Failed;
                 job->status = str::Dup(error);
                 break;
             }
@@ -2066,10 +2165,14 @@ static void RunPageOcr(PageOcrJob* job) {
         auto result = CachePageOcr(job->engine, pageNo, job->rotations[i], job->textRevision, input, ocr, job->mode,
                                    &job->cancelled, cacheIdentity);
         if (result == PageOcrResult::Cached) {
+            job->outcomes[i] = OcrPageStatus::Recognized;
             job->changedExistingText |= alreadyRecognized || len(input.source.text) > 0;
             if (++job->added == 1) {
                 logf("PageOcr: first page recognized in batch of %d\n", len(job->pages));
             }
+        }
+        if (result != PageOcrResult::Cached && !AtomicIntGet(&job->cancelled)) {
+            job->outcomes[i] = result == PageOcrResult::Failed ? OcrPageStatus::Failed : OcrPageStatus::Empty;
         }
         job->failed += result == PageOcrResult::Failed;
     }
@@ -2230,6 +2333,7 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
     auto* job = new PageOcrJob();
     job->win = win;
     job->windowId = win->lifetimeId;
+    job->tabId = tab->lifetimeId;
     job->engine = engine;
     engine->AddRef();
     int pageCount = engine->PageCount();
@@ -2242,6 +2346,13 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
     if (!len(job->pages)) {
         delete job;
         return;
+    }
+    if (!VecResize(job->outcomes, len(job->pages))) {
+        delete job;
+        return;
+    }
+    for (auto& outcome : job->outcomes) {
+        outcome = OcrPageStatus::Pending;
     }
     job->textRevision = engine->TextCacheRevision();
     job->canPersist = CanPersistPageOcr(engine);

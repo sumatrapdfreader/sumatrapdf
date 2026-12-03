@@ -93,6 +93,7 @@ struct AppCommandCtx {
     bool canContinueReadAloud = false;
     bool ttsAvailable = false;
     bool pageOcrRunning = false;
+    bool hasOcrReport = false;
     bool aiChatAvailable = false;
     bool aiChatSupported = false;
     bool grokInstalled = false;
