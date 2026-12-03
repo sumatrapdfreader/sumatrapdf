@@ -220,6 +220,15 @@ EXPORTS
 	pdf_dict_put_array
 	pdf_dict_put_rect
 	pdf_array_get_real
+	pdf_array_push_real
+	pdf_to_rect
+	pdf_to_matrix
+	pdf_array_put_drop
+	pdf_to_real
+	fz_append_printf
+	fz_rectto
+	fz_clip_path
+	fz_pop_clip
 	pdf_annot_push_local_xref
 	pdf_annot_pop_local_xref
 	pdf_signature_byte_range

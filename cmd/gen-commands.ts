@@ -426,6 +426,7 @@ const commandsRaw = [
     "CmdMovePdfBookmarkUp", "Move Bookmark Up",
     "CmdMovePdfBookmarkDown", "Move Bookmark Down",
     "CmdToggleCropPreview", "Preview Crops",
+    "CmdAdjustPdfPages", "Adjust PDF Pages...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

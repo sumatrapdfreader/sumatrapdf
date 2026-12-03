@@ -23,6 +23,12 @@ void ShowPdfEncryptDialog(MainWindow* win);
 void ShowPdfDecryptDialog(MainWindow* win);
 void ShowPdfWatermarkDialog(MainWindow* win);
 void ShowPdfPageNumbersDialog(MainWindow* win);
+void ShowPdfAdjustDialog(MainWindow* win);
+#ifndef SUMATRA_NG
+class EngineBase;
+struct PdfPageAdjustment;
+bool RunMergeAdjustDialog(HWND owner, EngineBase*, int pageNo, PdfPageAdjustment&);
+#endif
 // comic books / image folders / single images → multi-page PDF (issue #4118)
 void ShowConvertToPdfDialog(MainWindow* win);
 TempStr ConvertImageCollectionToPdfResultTemp(Str srcPath, Str destPath, int* exitCodeOut);

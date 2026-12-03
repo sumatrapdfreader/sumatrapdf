@@ -7575,6 +7575,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowPdfCompressDialog(win);
             break;
 
+        case CmdAdjustPdfPages:
+            ShowPdfAdjustDialog(win);
+            break;
+
         case CmdPdfWatermark:
             ShowPdfWatermarkDialog(win);
             break;

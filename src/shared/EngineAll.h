@@ -159,6 +159,18 @@ bool EngineCanUndoRedo(EngineBase*, UndoDir, EngineWait);
 bool EngineUndoRedo(EngineBase*, UndoDir, Vec<Annotation*>& removedOut);
 void EngineMupdfRefreshModifiedState(EngineBase*);
 void EngineMupdfSetEditedAnnot(EngineBase*, Annotation*);
+enum class PdfPageFlip {
+    None,
+    Horizontal,
+    Vertical,
+    Both
+};
+struct PdfPageAdjustment {
+    float angle = 0;
+    PdfPageFlip flip = PdfPageFlip::None;
+    bool trimCorners = false;
+    bool operator==(const PdfPageAdjustment&) const = default;
+};
 // a PDF EngineMupdfMergePdfs() reads pages from
 struct PdfMergeSource {
     Str path;
@@ -170,6 +182,7 @@ struct PdfMergePage {
     int pageNo = 0;
     // degrees clockwise, on top of the page's own /Rotate
     int rotation = 0;
+    PdfPageAdjustment adjustment;
 };
 bool EngineMupdfMergePdfs(const Vec<PdfMergeSource>& srcs, const Vec<PdfMergePage>& pages, Str destPath);
 
@@ -242,6 +255,8 @@ TempStr EngineMupdfToolPasswordTemp(EngineBase* engine, Str srcPath);
 bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& showErrorFunc);
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path);
 bool EngineMupdfSaveCropped(EngineBase* engine, Str path, const Vec<RectF>& cropBoxes);
+Pixmap* RenderPdfAdjustment(EngineBase*, int pageNo, PdfPageAdjustment, int maxSize);
+bool SaveAdjustedPdf(EngineBase*, const Vec<int>& pages, PdfPageAdjustment, Str destPath);
 enum class PdfBookmarkEdit {
     Add,
     AddChild,

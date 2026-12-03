@@ -147,6 +147,7 @@ enum class PdfToolKind {
     ConvertCajToPdf,
     Watermark,
     PageNumbers,
+    AdjustPages,
 };
 
 // orig's three "Pages:" radios of the Convert PDF to Images dialog
@@ -210,6 +211,9 @@ struct MergeThumb {
 
 struct MergeThumbCache {
     Vec<MergeThumb> thumbs;
+    Vec<int> adjusted;
+    Vec<int> reusable;
+    bool reclaimAdjusted = false;
     MainWindow* win = nullptr;
     BgJob job;
 };
@@ -226,8 +230,8 @@ struct MergeSourceDlg {
 struct MergePageDlg {
     int sourceNo = 0;
     int pageNo = 0;
-    // degrees clockwise: 0, 90, 180 or 270
-    int rotation = 0;
+    PdfPageAdjustment adjustment;
+    int adjustedThumb = -1;
     bool removed = false;
     bool selected = false;
 };
@@ -266,6 +270,12 @@ struct PdfToolDlg {
     gpui::InputState* textEdit = nullptr;
     // Add Page Numbers: where on the page
     DialogSelect ddPosition;
+    DialogSelect ddFlip;
+    DialogSelect ddCorners;
+    int adjustCurrentPage = 1;
+    int adjustPreviewPage = 0;
+    PdfPageAdjustment previewAdjustment;
+    MergeThumb adjustPreview;
     // Compress PDF: what happens to the pictures (PdfCompressQuality)
     DialogSelect ddQuality;
     // Merge PDF as orig's window, where the platform can have one
@@ -327,6 +337,7 @@ struct PdfToolDlg {
     MergeInsertAt mergeAskAt = MergeInsertAt::End;
     gp::InputState* mergeAskEdit = nullptr;
     bool mergeRangeOpen = false;
+    int mergeAdjustPage = -1;
     bool mergeAskFocus = false;
     // the pages last copied or cut; pasted while the system clipboard still
     // has the text copying them put there (orig: its sequence number)
@@ -411,6 +422,9 @@ struct PdfToolView {
     static void OnMergeAskOk(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnMergeAskCancel(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(PdfToolView* self, gp::Ctx* cx, const gp::InputEvent* ev);
+    static void OnDetectSkew(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnMergeAdjustApply(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
+    static void OnMergeAdjustCancel(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
 };
 
 static gp::Entity<PdfToolView> gToolView;
@@ -459,6 +473,8 @@ static Str ToolTitleFor(PdfToolKind kind) {
             return Tr("Add Watermark");
         case PdfToolKind::PageNumbers:
             return Tr("Add Page Numbers");
+        case PdfToolKind::AdjustPages:
+            return Tr("Adjust PDF Pages");
     }
     return {};
 }
@@ -506,6 +522,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::Watermark>;
         case PdfToolKind::PageNumbers:
             return ToolTitleOf<PdfToolKind::PageNumbers>;
+        case PdfToolKind::AdjustPages:
+            return ToolTitleOf<PdfToolKind::AdjustPages>;
         case PdfToolKind::ConvertCajToPdf:
             return ToolTitleOf<PdfToolKind::ConvertCajToPdf>;
         case PdfToolKind::Merge:
@@ -530,6 +548,8 @@ static Str ToolActionText() {
             return ExistingImageCount() > 0 ? Tr("Overwrite") : Tr("Convert");
         case PdfToolKind::SaveSelectionAsImage:
             return Tr("Save");
+        case PdfToolKind::AdjustPages:
+            return Tr("Save PDF");
         case PdfToolKind::Merge:
             return Tr("Save");
         case PdfToolKind::ConvertEpubToPdf:
@@ -592,14 +612,18 @@ static void SyncFormatFromPath(gp::App* app, Str path) {
     gTool.ddFormat.SetSel(app, idx);
 }
 
+static void ClearMergeThumb(MergeThumb& thumb) {
+    FreePixmap(thumb.bitmap);
+    if (thumb.image) {
+        gp::RenderImageRelease(thumb.image);
+    }
+    thumb = {};
+}
+
 static void DeleteMergeThumbs(MergeThumbCache* cache) {
     for (MergeThumb& thumb : cache->thumbs) {
-        FreePixmap(thumb.bitmap);
-        if (thumb.image) {
-            gp::RenderImageRelease(thumb.image);
-        }
+        ClearMergeThumb(thumb);
     }
-    VecReset(cache->thumbs);
     delete cache;
 }
 
@@ -643,6 +667,7 @@ static void FreeToolState(gp::Window* toolWin) {
     gTool.dpiEdit = nullptr;
     gTool.mergeAskEdit = nullptr;
     gTool.mergeRangeOpen = false;
+    gTool.mergeAdjustPage = -1;
     gTool.mergeAskPaths.Reset();
     gTool.destEdit = nullptr;
     gTool.pagesEdit = nullptr;
@@ -650,6 +675,10 @@ static void FreeToolState(gp::Window* toolWin) {
     gTool.textEdit = nullptr;
     gTool.ddFormat.Free();
     gTool.ddPosition.Free();
+    gTool.ddFlip.Free();
+    gTool.ddCorners.Free();
+    ClearMergeThumb(gTool.adjustPreview);
+    gTool.adjustPreviewPage = 0;
     gTool.ddQuality.Free();
     gTool.ddDpi.Free();
     DetachMergeThumbs();
@@ -687,11 +716,11 @@ void ClosePdfToolDialog() {
         gTool.win = nullptr;
     }
     MainWindow* win = gTool.win;
+    gp::Window* toolWin = ToolWindowGpui(gTool.tw ? gTool.tw : gTool.dlgTw);
     if (gTool.tw) {
         ToolWindowClose(gTool.tw);
         gTool.tw = nullptr;
     }
-    gp::Window* toolWin = ToolWindowGpui(gTool.dlgTw);
     FreeToolState(toolWin);
     DlgWindowClose(&gTool.dlgTw);
     AppShellInvalidate(win);
@@ -1254,7 +1283,7 @@ static void SaveSelectionAsImageDoIt() {
 struct MergeThumbWorkItem {
     int sourceNo = 0;
     int pageNo = 0;
-    int rotation = 0;
+    PdfPageAdjustment adjustment;
     int thumbIdx = 0;
 };
 
@@ -1271,11 +1300,62 @@ struct MergeThumbResult {
 };
 
 static int MergeThumbIdx(const MergePageDlg& page) {
+    if (page.adjustedThumb >= 0) {
+        return page.adjustedThumb;
+    }
     const MergeSourceDlg& source = gTool.mergeSources[page.sourceNo];
-    return source.thumbStart + ((page.pageNo - 1) * kMergeRotations) + (page.rotation / 90);
+    return source.thumbStart + (page.pageNo - 1) * kMergeRotations + PdfAdjustmentQuarter(page.adjustment);
 }
 
-static Pixmap* RenderMergeThumb(EngineBase* engine, int pageNo, int rotation) {
+static void SetMergeAdjustment(MergePageDlg& page, PdfPageAdjustment adjustment) {
+    if (page.adjustment == adjustment) {
+        return;
+    }
+    auto* cache = gTool.mergeThumbs;
+    cache->reclaimAdjusted |= page.adjustedThumb >= 0;
+    page.adjustment = adjustment;
+    page.adjustedThumb = -1;
+    if (PdfAdjustmentQuarter(adjustment) >= 0) {
+        return;
+    }
+    if (len(cache->reusable)) {
+        page.adjustedThumb = VecPop(cache->reusable);
+        return;
+    }
+    page.adjustedThumb = len(cache->thumbs);
+    VecAppend(cache->thumbs, MergeThumb{});
+    VecAppend(cache->adjusted, page.adjustedThumb);
+}
+
+static void ReclaimAdjustedThumbs(MergeThumbCache* cache) {
+    if (!cache->reclaimAdjusted) {
+        return;
+    }
+    cache->reclaimAdjusted = false;
+    Vec<u8> used;
+    VecAppendBlanks(used, len(cache->thumbs));
+    for (const Vec<MergePageDlg>* pages : {&gTool.mergePages, &gTool.mergeClip}) {
+        for (const auto& page : *pages) {
+            if (page.adjustedThumb >= 0) {
+                used[page.adjustedThumb] = 1;
+            }
+        }
+    }
+    VecClear(cache->reusable);
+    for (int idx : cache->adjusted) {
+        if (!used[idx]) {
+            ClearMergeThumb(cache->thumbs[idx]);
+            VecAppend(cache->reusable, idx);
+        }
+    }
+}
+
+static Pixmap* RenderMergeThumb(EngineBase* engine, int pageNo, PdfPageAdjustment adjustment) {
+    int quarter = PdfAdjustmentQuarter(adjustment);
+    if (quarter < 0) {
+        return RenderPdfAdjustment(engine, pageNo, adjustment, kMergeThumbDy);
+    }
+    int rotation = quarter * 90;
     RectF pageRect = engine->PageMediabox(pageNo);
     if (pageRect.IsEmpty()) {
         return nullptr;
@@ -1291,9 +1371,11 @@ static void FinishMergeThumb(MergeThumbResult* result) {
     MergeThumbCache* cache = result->cache;
     if (!cache->job.IsDetached() && result->thumbIdx >= 0 && result->thumbIdx < len(cache->thumbs)) {
         MergeThumb& thumb = cache->thumbs[result->thumbIdx];
-        thumb.bitmap = result->bitmap;
-        result->bitmap = nullptr;
-        thumb.failed = !thumb.bitmap;
+        if (!thumb.bitmap) {
+            thumb.bitmap = result->bitmap;
+            result->bitmap = nullptr;
+            thumb.failed = !thumb.bitmap;
+        }
         AppShellInvalidate(cache->win);
     }
     FreePixmap(result->bitmap);
@@ -1326,7 +1408,7 @@ static void RenderMergeThumbs(MergeThumbWorker* worker) {
         result->cache = worker->cache;
         result->thumbIdx = item.thumbIdx;
         EngineBase* engine = engines[item.sourceNo];
-        result->bitmap = engine ? RenderMergeThumb(engine, item.pageNo, item.rotation) : nullptr;
+        result->bitmap = engine ? RenderMergeThumb(engine, item.pageNo, item.adjustment) : nullptr;
         uitask::Post(MkFunc0<MergeThumbResult>(FinishMergeThumb, result));
     }
     for (EngineBase* engine : engines) {
@@ -1341,6 +1423,7 @@ static void StartMergeThumbs() {
     if (!cache || cache->job.IsRunning()) {
         return;
     }
+    ReclaimAdjustedThumbs(cache);
     auto* worker = new MergeThumbWorker;
     worker->cache = cache;
     for (MergeSourceDlg& source : gTool.mergeSources) {
@@ -1352,7 +1435,7 @@ static void StartMergeThumbs() {
         int idx = MergeThumbIdx(page);
         const MergeThumb& thumb = cache->thumbs[idx];
         if (!thumb.bitmap && !thumb.failed) {
-            VecAppend(worker->items, MergeThumbWorkItem{page.sourceNo, page.pageNo, page.rotation, idx});
+            VecAppend(worker->items, MergeThumbWorkItem{page.sourceNo, page.pageNo, page.adjustment, idx});
         }
     }
     if (len(worker->items) == 0) {
@@ -1653,7 +1736,18 @@ static void MergeSetRemoved(bool removed) {
 static void MergeRotate(int degrees) {
     for (MergePageDlg& it : gTool.mergePages) {
         if (it.selected) {
-            it.rotation = (((it.rotation + degrees) % 360) + 360) % 360;
+            auto adjustment = it.adjustment;
+            adjustment.angle = RotatePdfAngle(adjustment.angle, degrees);
+            SetMergeAdjustment(it, adjustment);
+        }
+    }
+    StartMergeThumbs();
+}
+
+static void AdjustMergeSelection(PdfPageAdjustment adjustment) {
+    for (MergePageDlg& page : gTool.mergePages) {
+        if (page.selected) {
+            SetMergeAdjustment(page, adjustment);
         }
     }
     StartMergeThumbs();
@@ -1681,6 +1775,7 @@ static void MergeInsertPages(int sourceNo, int at) {
 // orig's MergeGrid::CopySelected: the selected pages to our clipboard, their
 // names to the system one
 static void MergeCopySelected() {
+    gTool.mergeThumbs->reclaimAdjusted |= len(gTool.mergeThumbs->adjusted) > 0;
     VecReset(gTool.mergeClip);
     str::Builder text;
     for (const MergePageDlg& it : gTool.mergePages) {
@@ -1861,7 +1956,7 @@ static void InitMergeAskEdit(Str value) {
 }
 
 static void MergeAskInsertPosition(const StrVec& paths) {
-    if (len(paths) == 0 || !gTool.win || gTool.mergeRangeOpen) {
+    if (len(paths) == 0 || !gTool.win || gTool.mergeRangeOpen || gTool.mergeAdjustPage >= 0) {
         return;
     }
     int afterPage = MergeSelectedCount() > 0 ? MergeInsertPosition() : 0;
@@ -1936,7 +2031,7 @@ bool PdfToolDialogOnDragOver(MainWindow* win, const PointF* pt, bool hasPdf, boo
         return false;
     }
     int before = -1;
-    if (pt && hasPdf && !gTool.mergeRangeOpen && len(gTool.mergeAskPaths) == 0) {
+    if (pt && hasPdf && !gTool.mergeRangeOpen && gTool.mergeAdjustPage < 0 && len(gTool.mergeAskPaths) == 0) {
         before = MergeDropPositionAt(pt->x - gTool.mergeView.x, pt->y - gTool.mergeView.y);
     }
     *accept = before >= 0;
@@ -1961,7 +2056,7 @@ bool PdfToolDialogOnDropFiles(MainWindow* win, const Str* paths, int n, const Po
             pdfs.Append(paths[i]);
         }
     }
-    if (len(pdfs) > 0 && !gTool.mergeRangeOpen && len(gTool.mergeAskPaths) == 0) {
+    if (len(pdfs) > 0 && !gTool.mergeRangeOpen && gTool.mergeAdjustPage < 0 && len(gTool.mergeAskPaths) == 0) {
         int before = pt ? MergeDropPositionAt(pt->x - gTool.mergeView.x, pt->y - gTool.mergeView.y) : -1;
         if (before < 0) {
             before = MergeInsertPosition();
@@ -1980,7 +2075,7 @@ static PdfToolJob* NewMergeSaveJob(Str destPath, MergeSavePages mode) {
     Vec<PdfMergePage> pages;
     for (const MergePageDlg& page : gTool.mergePages) {
         if (!page.removed && (mode == MergeSavePages::Included || page.selected)) {
-            VecAppend(pages, PdfMergePage{page.sourceNo, page.pageNo, page.rotation});
+            VecAppend(pages, PdfMergePage{page.sourceNo, page.pageNo, 0, page.adjustment});
         }
     }
     if (len(destPath) == 0 || len(pages) == 0) {
@@ -2111,6 +2206,7 @@ static void MergeAddPrompt() {
 }
 
 static TempStr MergeInfoTemp();
+static void OpenMergeAdjustment();
 
 // the legend's entries that fit in it, as of the last frame; reported to tests
 static int MergeLegendShownCount() {
@@ -2186,6 +2282,9 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     } else if (str::Eq(action, StrL("rotate"))) {
         selectItems();
         MergeRotate(n);
+    } else if (str::Eq(action, StrL("adjustdialog"))) {
+        selectItems();
+        OpenMergeAdjustment();
     } else if (str::Eq(action, StrL("copy"))) {
         selectItems();
         MergeCopySelected();
@@ -2258,8 +2357,11 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     for (int i = 0; i < len(items); i++) {
         const MergePageDlg& it = items[i];
         out.Append(fmt(i == 0 ? "%d:%d" : ",%d:%d", it.sourceNo, it.pageNo));
-        if (it.rotation != 0) {
-            out.Append(fmt("@%d", it.rotation));
+        int quarter = PdfAdjustmentQuarter(it.adjustment);
+        if (quarter > 0) {
+            out.Append(fmt("@%d", quarter * 90));
+        } else if (quarter < 0) {
+            out.Append(fmt("@%g", (double)it.adjustment.angle));
         }
         if (it.removed) {
             out.AppendChar('r');
@@ -2294,6 +2396,47 @@ TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut) {
     return finish(0, fmt("OK %s", ToStrTemp(out)));
 }
 
+static bool ReadPdfAdjustment(PdfPageAdjustment& adjustment) {
+    adjustment.flip = (PdfPageFlip)gTool.ddFlip.sel;
+    adjustment.trimCorners = gTool.ddCorners.sel == 1;
+    return ParsePdfAdjustAngle(InputTextTemp(gTool.textEdit), adjustment.angle);
+}
+
+static bool ReadPdfAdjustment(Vec<int>& pages, PdfPageAdjustment& adjustment) {
+    return ReadPdfAdjustment(adjustment) && ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, pages);
+}
+
+static bool MergeAdjustDone(bool apply) {
+    if (gTool.mergeAdjustPage < 0) {
+        return false;
+    }
+    PdfPageAdjustment adjustment;
+    if (apply && !ReadPdfAdjustment(adjustment)) {
+        return false;
+    }
+    gp::Window* window = gTool.tw ? ToolWindowGpui(gTool.tw) : gTool.win->gpuiWin;
+    if (window) {
+        InputBlurWhereFocused(gTool.textEdit, window);
+    }
+    gTool.mergeAdjustPage = -1;
+    gTool.adjustPreviewPage = 0;
+    if (apply) {
+        AdjustMergeSelection(adjustment);
+    }
+    AppShellInvalidate(gTool.win);
+    ToolWindowInvalidate(gTool.tw);
+    return true;
+}
+
+static void PdfAdjustDoIt() {
+    Vec<int> pages;
+    PdfPageAdjustment adjustment;
+    DisplayModel* dm = ToolSrcDm();
+    if (dm && ReadPdfAdjustment(pages, adjustment)) {
+        RunToolJob(NewPdfAdjustJob(dm->GetEngine(), pages, adjustment, DestPathTemp()));
+    }
+}
+
 // orig's UpdateButton(): what makes the action button clickable
 static bool ActionEnabled() {
     if (gTool.job || len(DestPathTemp()) == 0) {
@@ -2312,6 +2455,12 @@ static bool ActionEnabled() {
         Vec<int> parsed;
         return len(InputTextTemp(gTool.textEdit)) > 0 &&
                ParseDeletePages(InputTextTemp(gTool.pagesEdit), gTool.pageCount, parsed);
+    }
+    if (gTool.kind == PdfToolKind::AdjustPages) {
+        Vec<int> pages;
+        PdfPageAdjustment adjustment;
+        return ToolSrcDm() && !str::Eq(gTool.srcPath, DestPathTemp()) && ReadPdfAdjustment(pages, adjustment) &&
+               (adjustment.angle != 0 || adjustment.flip != PdfPageFlip::None);
     }
     if (gTool.kind == PdfToolKind::ConvertEpubToPdf) {
         return EbookPdfFontSizeFromText(InputTextTemp(gTool.dpiEdit)) > 0;
@@ -2404,6 +2553,9 @@ static void PdfToolDoIt() {
         case PdfToolKind::PageNumbers:
             PdfStampDoIt();
             break;
+        case PdfToolKind::AdjustPages:
+            PdfAdjustDoIt();
+            break;
     }
 }
 
@@ -2412,6 +2564,10 @@ static void MergeSaveAsPrompt(MergeSavePages mode);
 static void ToolOnEnter() {
     // orig's Merge PDF window: Save As... is the default button
     if (gTool.kind == PdfToolKind::Merge) {
+        if (gTool.mergeAdjustPage >= 0) {
+            MergeAdjustDone(true);
+            return;
+        }
         if (gTool.mergeRangeOpen) {
             MergeRangeDone(true);
             return;
@@ -2448,11 +2604,49 @@ void PdfToolView::OnCancel(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
 
 void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
     ToolScope scope(ToolForCx(cx));
+    if (gTool.mergeAdjustPage >= 0) {
+        if (ev->kind == gp::InputEventKind::PressEnter) {
+            MergeAdjustDone(true);
+        }
+        gp::Notify(cx);
+        return;
+    }
+    if (gTool.kind == PdfToolKind::AdjustPages) {
+        gp::Notify(cx);
+    }
     if (ev->kind != gp::InputEventKind::PressEnter) {
         return;
     }
     gp::Notify(cx);
     PdfToolDoIt();
+}
+
+void PdfToolView::OnDetectSkew(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    EngineBase* engine = nullptr;
+    if (gTool.mergeAdjustPage >= 0) {
+        const auto& page = gTool.mergePages[gTool.mergeAdjustPage];
+        engine = gTool.mergeSources[page.sourceNo].engine;
+    } else if (DisplayModel* dm = ToolSrcDm()) {
+        engine = dm->GetEngine();
+    }
+    if (engine && gTool.adjustPreviewPage > 0) {
+        float angle = DetectPdfPageSkew(engine, gTool.adjustPreviewPage);
+        gp::InputSetValue(gTool.textEdit, ToGpui(fmt("%.1f", (double)angle)));
+        gp::Notify(cx);
+    }
+}
+
+void PdfToolView::OnMergeAdjustApply(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    MergeAdjustDone(true);
+    gp::Notify(cx);
+}
+
+void PdfToolView::OnMergeAdjustCancel(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    MergeAdjustDone(false);
+    gp::Notify(cx);
 }
 
 void PdfToolView::OnPagesMode(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t mode) {
@@ -2664,6 +2858,7 @@ enum {
     kMenuRestore,
     kMenuRotateLeft,
     kMenuRotateRight,
+    kMenuAdjust,
     kMenuSelectAll,
     kMenuSelectRange,
     kMenuSaveSelected,
@@ -2677,12 +2872,30 @@ static uint32_t ActMergeMenu() {
     return act;
 }
 
+static void InitAdjustControls(MainWindow*, PdfPageAdjustment);
+
+static void OpenMergeAdjustment() {
+    for (int i = 0; i < len(gTool.mergePages); i++) {
+        const auto& page = gTool.mergePages[i];
+        if (page.selected) {
+            gTool.mergeAdjustPage = i;
+            gTool.adjustPreviewPage = 0;
+            gTool.wantFocus = true;
+            InitAdjustControls(gTool.win, page.adjustment);
+            ToolWindowInvalidate(gTool.tw);
+            return;
+        }
+    }
+}
+
 void PdfToolView::OnMergeMenu(PdfToolView*, gp::Ctx* cx, const gp::ActionEvent* ev) {
     int cmd = (int)ev->arg;
     if (cmd == kMenuRemove || cmd == kMenuRestore) {
         MergeSetRemoved(cmd == kMenuRemove);
     } else if (cmd == kMenuRotateLeft || cmd == kMenuRotateRight) {
         MergeRotate(cmd == kMenuRotateRight ? 90 : -90);
+    } else if (cmd == kMenuAdjust) {
+        OpenMergeAdjustment();
     } else if (cmd == kMenuSelectAll) {
         MergeSelectAll();
     } else if (cmd == kMenuSelectRange) {
@@ -2783,7 +2996,8 @@ static bool MergeContextMenuFromKey(MainWindow* win, gp::Ctx* cx) {
     if (!gTool.visible || gTool.win != win || gTool.kind != PdfToolKind::Merge || !cx->win) {
         return false;
     }
-    if (gTool.mergeRangeOpen || len(gTool.mergeAskPaths) > 0 || len(gTool.mergePages) == 0) {
+    if (gTool.mergeAdjustPage >= 0 || gTool.mergeRangeOpen || len(gTool.mergeAskPaths) > 0 ||
+        len(gTool.mergePages) == 0) {
         return false;
     }
     const gpui::Bounds& b = gTool.mergePagesBounds;
@@ -2818,6 +3032,9 @@ bool PdfToolDialogOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift) {
 static bool MergeOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift) {
     if (!gTool.visible || gTool.win != win || gTool.kind != PdfToolKind::Merge) {
         return false;
+    }
+    if (gTool.mergeAdjustPage >= 0) {
+        return vk == VK_ESCAPE && MergeAdjustDone(false);
     }
     if (gTool.mergeRangeOpen) {
         return vk == VK_ESCAPE && MergeRangeDone(false);
@@ -3087,6 +3304,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfwatermark";
         case PdfToolKind::PageNumbers:
             return "pdfpagenumbers";
+        case PdfToolKind::AdjustPages:
+            return "pdfadjustpages";
         case PdfToolKind::Merge:
             break;
     }
@@ -3371,6 +3590,39 @@ void ShowPdfWatermarkDialog(MainWindow* win) {
 
 void ShowPdfPageNumbersDialog(MainWindow* win) {
     ShowPdfStampDialog(win, PdfToolKind::PageNumbers);
+}
+
+static void InitAdjustControls(MainWindow* win, PdfPageAdjustment adjustment) {
+    TempStr angle = fmt("%g", (double)adjustment.angle);
+    auto* app = win->gpuiWin ? win->gpuiWin->app : nullptr;
+    if (gTool.textEdit) {
+        gp::InputSetValue(gTool.textEdit, ToGpui(angle));
+    } else {
+        gTool.textEdit = NewInput(win, angle);
+        gTool.ddFlip.Init(app);
+        gTool.ddCorners.Init(app);
+    }
+    StrVec flips;
+    PdfAdjustFlipLabels(flips);
+    gTool.ddFlip.SetItems(flips, (int)adjustment.flip);
+    StrVec corners;
+    PdfAdjustCornerLabels(corners);
+    gTool.ddCorners.SetItems(corners, adjustment.trimCorners ? 1 : 0);
+}
+
+void ShowPdfAdjustDialog(MainWindow* win) {
+    ToolScope scope;
+    if (!CanShowToolDialog(win, true)) {
+        return;
+    }
+    WindowTab* tab = win->CurrentTab();
+    if (!StartToolDialog(win, PdfToolKind::AdjustPages, MakeUniqueFilePathTemp(tab->filePath), StrL(".pdf"))) {
+        return;
+    }
+    gTool.adjustCurrentPage = win->ctrl->CurrentPageNo();
+    gTool.pagesEdit = NewInput(win, fmt("%d", gTool.adjustCurrentPage));
+    InitAdjustControls(win, {});
+    AppShellInvalidate(win);
 }
 
 void ShowPdfDecryptDialog(MainWindow* win) {
@@ -3943,6 +4195,8 @@ static gp::El* MergePagesEl(gp::Ctx* cx, float viewDx, float viewDy) {
                          (intptr_t)kMenuRotateRight);
     menu->Disabled(nSel == 0);
     menu->Kbd(GStrL("]"));
+    menu->MenuWithAction(ToGpui(Tr("Adjust Selected Pages...")), ActMergeMenu(), (intptr_t)kMenuAdjust);
+    menu->Disabled(nSel == 0);
     menu->Separator();
     menu->MenuWithAction(GpuiDup(cx->a, ParseMenuAccelTextTemp(Tr("Cu&t")).display), ActMergeMenu(),
                          (intptr_t)kMenuCut);
@@ -4141,6 +4395,8 @@ static float MergeFooterDy() {
     return 2 * kToolDlgFootPadDy + kDlgBtnDy;
 }
 
+static gp::El* MergeAdjustDialogBuild(gp::Ctx*);
+
 static gp::El* MergeToolBuild(MainWindow* win, gp::Ctx* cx) {
     if (!gTool.visible || !gTool.tw || gTool.win != win || gTool.kind != PdfToolKind::Merge) {
         return nullptr;
@@ -4151,6 +4407,9 @@ static gp::El* MergeToolBuild(MainWindow* win, gp::Ctx* cx) {
     gp::WinSize ws = gp::WindowSize(cx->win);
     float viewDy = std::max(100.f, ws.dipH - MergeFooterDy() - MergeLegendDy(cx, MergeLegendDx(ws.dipW)));
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Flex1()->MinH(0)->Child(MergeColumn(cx, ws.dipW, viewDy));
+    if (gTool.mergeAdjustPage >= 0) {
+        return col->Child(MergeAdjustDialogBuild(cx));
+    }
     if (gTool.mergeRangeOpen) {
         return col->Child(MergeRangeDialogBuild(cx));
     }
@@ -4169,6 +4428,16 @@ static bool MergeToolOnKey(MainWindow* win, gp::Ctx* cx, const gp::KeyEvent* ev)
         return false;
     }
     bool editFocused = cx->win->input && cx->win->input->focused;
+    if (gTool.mergeAdjustPage >= 0) {
+        if (ev->vk == VK_ESCAPE) {
+            return MergeAdjustDone(false);
+        }
+        if (ev->vk == VK_RETURN && !editFocused) {
+            MergeAdjustDone(true);
+            return true;
+        }
+        return false;
+    }
     if (gTool.mergeRangeOpen) {
         if (ev->vk == VK_ESCAPE) {
             return MergeRangeDone(false);
@@ -4422,6 +4691,78 @@ static gp::El* ToolDlgFooter(gp::Ctx* cx, Str hint) {
     return row;
 }
 
+static gp::El* PdfAdjustPreview(gp::Ctx* cx, EngineBase* engine, int page, PdfPageAdjustment adjustment,
+                                float height = kPdfAdjustPreviewSize) {
+    auto* preview = gp::Div(cx->a)->W(gp::kFill)->H(height);
+    if (engine && page > 0) {
+        if (page != gTool.adjustPreviewPage || adjustment != gTool.previewAdjustment) {
+            ClearMergeThumb(gTool.adjustPreview);
+            gTool.adjustPreview.bitmap = RenderPdfAdjustment(engine, page, adjustment, kPdfAdjustPreviewSize);
+            gTool.adjustPreviewPage = page;
+            gTool.previewAdjustment = adjustment;
+        }
+    }
+    if (gTool.adjustPreview.bitmap) {
+        auto source = gp::ImageSource::FromCustom(MergeThumbLoad, &gTool.adjustPreview);
+        preview->Child(gp::ImageEl(cx->a, source)->SizeFull()->ObjectFitMode(gp::ObjectFit::Contain));
+    }
+    return preview;
+}
+
+static void AddAdjustControls(gp::El* col, gp::Ctx* cx) {
+    auto* angle = ToolLine(cx, Tr("Angle (°)"));
+    angle->Child(ToolLineInput(cx, GStrL("pdftool-angle"), gTool.textEdit));
+    angle->Child(DlgGhostButton(cx, GStrL("pdftool-detect-skew"), Tr("Detect Skew"),
+                                gp::ListenTo(gToolView, &PdfToolView::OnDetectSkew)));
+    col->Child(angle);
+    constexpr int kAdjustmentComboWidth = 160;
+    col->Child(ToolLine(cx, Tr("Flip"))->Child(gTool.ddFlip.Build(cx, StrL("pdftool-flip"), kAdjustmentComboWidth)));
+    col->Child(
+        ToolLine(cx, Tr("Corners"))->Child(gTool.ddCorners.Build(cx, StrL("pdftool-corners"), kAdjustmentComboWidth)));
+}
+
+static gp::El* MergeAdjustDialogBuild(gp::Ctx* cx) {
+    gTool.textEdit->onChange = gp::ListenTo(gToolView, &PdfToolView::OnInput);
+    gTool.ddFlip.PollChanged(cx->app);
+    gTool.ddCorners.PollChanged(cx->app);
+    auto* body = gp::Div(cx->a)->FlexCol()->W(gp::kFill);
+    AddAdjustControls(body, cx);
+    const auto& page = gTool.mergePages[gTool.mergeAdjustPage];
+    auto* engine = gTool.mergeSources[page.sourceNo].engine;
+    PdfPageAdjustment adjustment;
+    bool valid = ReadPdfAdjustment(adjustment);
+    gp::WinSize size = gp::WindowSize(cx->win);
+    constexpr float kDialogChromeDy = 104;
+    float previewHeight =
+        std::clamp(size.dipH - 3 * kToolDlgLineDy - kDialogChromeDy, 48.f, (float)kPdfAdjustPreviewSize);
+    body->Child(PdfAdjustPreview(cx, engine, valid ? page.pageNo : 0, adjustment, previewHeight));
+    auto cancel = gp::ListenTo(gToolView, &PdfToolView::OnMergeAdjustCancel);
+    auto* footer = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Gap(kToolDlgGapDx);
+    footer->Child(gp::Div(cx->a)->Flex1());
+    footer->Child(gpc::Button::New(cx, GStrL("merge-adjust-cancel"))
+                      ->Label(ToGpui(Tr("Cancel")))
+                      ->Outline()
+                      ->WithSize(gp::UiSize::Small)
+                      ->OnClick(cancel)
+                      ->IntoEl());
+    footer->Child(DlgFilledButton(cx, GStrL("merge-adjust-apply"), Tr("Apply"),
+                                  gp::ListenTo(gToolView, &PdfToolView::OnMergeAdjustApply), !valid));
+    auto* dlg = gpc::Dialog::New(cx)
+                    ->Open(true)
+                    ->Title(ToGpui(Tr("Adjust Selected Pages")))
+                    ->Body(body)
+                    ->Footer(footer)
+                    ->W(std::min((float)kToolDlgMinDx, size.dipW - 2 * kToolDlgPadDx))
+                    ->OnClose(cancel)
+                    ->IntoEl(size);
+    if (gTool.wantFocus) {
+        gTool.wantFocus = false;
+        gp::InputFocus(gTool.textEdit, cx->app, cx->win);
+        gp::InputSelectAll(gTool.textEdit, cx->app, cx->win);
+    }
+    return dlg;
+}
+
 static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0();
     Str hint;
@@ -4474,6 +4815,21 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 nLines++;
             }
             break;
+        case PdfToolKind::AdjustPages: {
+            col->Child(ToolPagesLine(cx, true));
+            AddAdjustControls(col, cx);
+            DisplayModel* dm = ToolSrcDm();
+            Vec<int> pages;
+            PdfPageAdjustment adjustment;
+            int page = 0;
+            if (ReadPdfAdjustment(pages, adjustment)) {
+                int current = gTool.adjustCurrentPage;
+                page = VecContains(pages, current) ? current : pages[0];
+            }
+            col->Child(PdfAdjustPreview(cx, dm ? dm->GetEngine() : nullptr, page, adjustment));
+            nLines += 4;
+            break;
+        }
         case PdfToolKind::ConvertToImages:
             col->Child(ToolPagesModeLine(cx));
             col->Child(ToolLine(cx, Tr("Resolution (DPI)"))->Child(ToolDpiCombo(cx)));
@@ -4541,6 +4897,9 @@ static gp::El* PdfToolBuildCurrent(MainWindow* win, gp::Ctx* cx) {
     if (gTool.kind == PdfToolKind::Merge && gTool.mergeRangeOpen) {
         return MergeRangeDialogBuild(cx);
     }
+    if (gTool.kind == PdfToolKind::Merge && gTool.mergeAdjustPage >= 0) {
+        return MergeAdjustDialogBuild(cx);
+    }
     if (HasFormatDropDown() && gTool.ddFormat.PollChanged(cx->app)) {
         SetDestExtFromFormat();
     }
@@ -4549,6 +4908,10 @@ static gp::El* PdfToolBuildCurrent(MainWindow* win, gp::Ctx* cx) {
     }
     if (gTool.kind == PdfToolKind::PageNumbers) {
         gTool.ddPosition.PollChanged(cx->app);
+    }
+    if (gTool.kind == PdfToolKind::AdjustPages) {
+        gTool.ddFlip.PollChanged(cx->app);
+        gTool.ddCorners.PollChanged(cx->app);
     }
     if (gTool.kind == PdfToolKind::Compress) {
         gTool.ddQuality.PollChanged(cx->app);

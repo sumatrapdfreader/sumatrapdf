@@ -76,6 +76,7 @@ Str StringArg(ControlRequest* req, size_t idx);
 bool IntArg(ControlRequest* req, size_t idx, i32& valOut);
 void AppendError(ControlRequest* req, Str msg);
 void AppendTestResult(ControlRequest* req, int exitCode, Str result);
+void TestPdfAdjustment(ControlRequest*);
 
 struct PacketReader {
     const u8* data = nullptr;
@@ -353,6 +354,7 @@ enum class ControlCmd : u16 {
     // [action]: "force" paints Windows 10's top frame edge on any Windows; its rows and color
     TestFrameTopEdge = 180,
     TestDocumentText = 181,
+    TestPdfAdjustment = 182,
 };
 
 enum class ControlFrameAction : u8 {

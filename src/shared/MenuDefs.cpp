@@ -1311,6 +1311,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdPdfAddPageNumbers,
     },
     {
+        TrN("Adjust PDF Pages..."),
+        CmdAdjustPdfPages,
+    },
+    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },

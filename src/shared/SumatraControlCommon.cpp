@@ -56,6 +56,7 @@
 #include "ReadingBar.h"
 #include "NavFilesInFolder.h"
 #include "PerfLog.h"
+#include "PdfToolsCommon.h"
 #include "SumatraPDFCommon.h"
 #include "SumatraControl.h"
 #include "SumatraControlCommon.h"
@@ -73,6 +74,47 @@ void LayoutProbeNote(MainWindow* win) {
 // Parts of the -dbg-control channel that orig and ng have in common. ng has no
 // listener thread on wasm, so nothing calls them there.
 #if !OS_WASM
+
+void TestPdfAdjustment(ControlRequest* req) {
+    WindowTab* tab = len(gWindows) ? gWindows[0]->CurrentTab() : nullptr;
+    EngineBase* engine = tab ? tab->GetEngine() : nullptr;
+    Str action = StringArg(req, 0);
+    if (!EngineMupdfIsPdf(engine)) {
+        AppendError(req, StrL("Expected an open PDF"));
+        return;
+    }
+    if (str::Eq(action, StrL("detect"))) {
+        i32 page = 0;
+        if (!IntArg(req, 1, page) || page < 1 || page > engine->PageCount()) {
+            AppendError(req, StrL("Expected a PDF page number"));
+            return;
+        }
+        AppendTestResult(req, 0, fmt("%.1f", (double)DetectPdfPageSkew(engine, page)));
+        return;
+    }
+    Vec<int> pages;
+    PdfPageAdjustment adjustment;
+    i32 flip = 0;
+    i32 trim = 0;
+    Str path = StringArg(req, 5);
+    if (!ParseDeletePages(StringArg(req, 1), engine->PageCount(), pages) ||
+        !ParsePdfAdjustAngle(StringArg(req, 2), adjustment.angle) || !IntArg(req, 3, flip) || flip < 0 ||
+        flip > (int)PdfPageFlip::Both || !IntArg(req, 4, trim) || !len(path)) {
+        AppendError(req, StrL("Expected page range, angle, flip, trim and output path"));
+        return;
+    }
+    adjustment.flip = (PdfPageFlip)flip;
+    adjustment.trimCorners = trim != 0;
+    bool ok = false;
+    if (str::Eq(action, StrL("preview"))) {
+        Pixmap* px = RenderPdfAdjustment(engine, pages[0], adjustment, kPdfAdjustPreviewSize);
+        ok = px && SavePixmapAsImageFile(px, path);
+        FreePixmap(px);
+    } else if (str::Eq(action, StrL("save"))) {
+        ok = SaveAdjustedPdf(engine, pages, adjustment, path);
+    }
+    AppendTestResult(req, ok ? 0 : 1, ok ? StrL("OK") : StrL("PDF page adjustment failed"));
+}
 
 // Boxes the current page actually declares (issue #814). Optional int arg is pageNo.
 TempStr PageBoxesResultTemp(int pageNo, int* exitCodeOut) {

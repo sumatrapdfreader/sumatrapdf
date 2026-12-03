@@ -213,6 +213,7 @@ export enum ControlCommand {
   // orig: ["force"] paints Windows 10's top frame edge on any Windows; "edge=<rows> color=<rrggbb>"
   TestFrameTopEdge = 180,
   TestDocumentText = 181,
+  TestPdfAdjustment = 182,
 }
 
 export type ControlArg = number | string | Uint8Array | ControlArg[];

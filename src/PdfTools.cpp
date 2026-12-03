@@ -148,6 +148,7 @@ struct PdfToolDialog : WindowBase {
     ~PdfToolDialog() override;
 
     bool CreateToolDialog(MainWindow*, WindowTab*, Str title);
+    bool CreateToolDialog(HWND owner, Str title);
     WindowTab* SrcTab() const;
     HBox* NewRow();
     VirtText* NewLabel(Str s, PlatformFont* font, Color col, int dy = 0, int dx = 0);
@@ -288,6 +289,10 @@ void PdfToolDialog::OnBrowse(VirtMouseEvent*) {
 bool PdfToolDialog::CreateToolDialog(MainWindow* w, WindowTab* tab, Str title) {
     win = w;
     srcPath = str::Dup(tab->filePath);
+    return CreateToolDialog(w->hwndFrame, title);
+}
+
+bool PdfToolDialog::CreateToolDialog(HWND owner, Str title) {
     colTxt = ThemeWindowTextColor();
     colBg = ThemeWindowControlBackgroundColor();
     colMuted = ThemeWindowDarkerTextColor();
@@ -306,8 +311,7 @@ bool PdfToolDialog::CreateToolDialog(MainWindow* w, WindowTab* tab, Str title) {
     if (!hwnd) {
         return false;
     }
-    // make the dialog an owned (rather than child) window of the main frame
-    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)w->hwndFrame);
+    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)owner);
     SetColors(colTxt, colBg);
 
     fontText = DlgUiFont(kToolDlgTextFontPx);
@@ -507,7 +511,7 @@ void PdfToolDialog::FinishDialog(Edit* focusOn) {
     // positions everything and picks up the virtual controls to paint
     DoLayout(size);
 
-    HwndCenterDialog(hwnd, win->hwndFrame);
+    HwndCenterDialog(hwnd, GetWindow(hwnd, GW_OWNER));
     UpdateTheme();
     SetIsVisible(true);
     EditSetFocus(focusOn);
@@ -1293,6 +1297,218 @@ void ShowPdfWatermarkDialog(MainWindow* win) {
 
 void ShowPdfPageNumbersDialog(MainWindow* win) {
     ShowPdfStampDialog(win, false);
+}
+
+struct PdfAdjustPreview : VirtImage {
+    Size GetIdealSize() override { return {kPdfAdjustPreviewSize, kPdfAdjustPreviewSize}; }
+    ~PdfAdjustPreview() override { FreePixmap(pixmap); }
+    void Paint(VirtPaintCtx& ctx) override {
+        if (pixmap) {
+            ctx.gfx->DrawPixmap(pixmap, FitSizeInRect({pixmap->width, pixmap->height}, ctx.content));
+        }
+    }
+};
+
+struct MergeAdjustResult {
+    bool accepted = false;
+    PdfPageAdjustment adjustment;
+};
+
+struct PdfAdjustDialog : PdfPagesDialog {
+    Edit* angleEdit = nullptr;
+    DropDown* flip = nullptr;
+    DropDown* corners = nullptr;
+    PdfAdjustPreview* preview = nullptr;
+    int currentPage = 1;
+    int previewPage = 1;
+    PdfPageAdjustment previewAdjustment;
+    EngineBase* mergeEngine = nullptr;
+    MergeAdjustResult* mergeResult = nullptr;
+
+    bool Create(MainWindow*, WindowTab*);
+    bool Create(HWND owner, int pageNo, PdfPageAdjustment initial);
+    void AddAdjustControls(PdfPageAdjustment initial);
+    void BindAdjustControls();
+    EngineBase* PreviewEngine();
+    bool ReadInput(Vec<int>& pages, PdfPageAdjustment& adjustment);
+    bool CanSave(PdfPageAdjustment adjustment, Str dest);
+    DropDown* AddOptions(Str label, StrVec& items);
+    void Refresh();
+    void Detect(VirtMouseEvent*);
+    void DoIt(VirtMouseEvent*) override;
+    void JobEnded() override { Refresh(); }
+};
+
+bool PdfAdjustDialog::ReadInput(Vec<int>& pages, PdfPageAdjustment& adjustment) {
+    if (pagesEdit) {
+        TempStr range = pagesEdit->GetTextTemp();
+        bool ok = ParseDeletePages(range, pageCount, pages);
+        SetMeta(PageRangeCountTemp(range, pageCount, true), ok);
+        if (!ok) {
+            return false;
+        }
+    }
+    adjustment.flip = (PdfPageFlip)std::max(0, CbGetCurrentSelection(flip));
+    adjustment.trimCorners = CbGetCurrentSelection(corners) == 1;
+    return ParsePdfAdjustAngle(angleEdit->GetTextTemp(), adjustment.angle);
+}
+
+bool PdfAdjustDialog::CanSave(PdfPageAdjustment adjustment, Str dest) {
+    return len(dest) && !str::EqI(srcPath, dest) && (adjustment.angle != 0 || adjustment.flip != PdfPageFlip::None);
+}
+
+EngineBase* PdfAdjustDialog::PreviewEngine() {
+    if (mergeEngine) {
+        return mergeEngine;
+    }
+    WindowTab* tab = SrcTab();
+    return tab ? tab->GetEngine() : nullptr;
+}
+
+void PdfAdjustDialog::Refresh() {
+    Vec<int> pages;
+    PdfPageAdjustment adjustment;
+    bool valid = ReadInput(pages, adjustment);
+    auto* engine = PreviewEngine();
+    SetActionEnabled(engine && valid && (mergeResult || CanSave(adjustment, destEdit->GetTextTemp())));
+    if (engine && valid) {
+        int page = mergeResult || VecContains(pages, currentPage) ? currentPage : pages[0];
+        if (preview->pixmap && page == previewPage && adjustment == previewAdjustment) {
+            return;
+        }
+        previewPage = page;
+        previewAdjustment = adjustment;
+        FreePixmap(preview->pixmap);
+        preview->pixmap = RenderPdfAdjustment(engine, previewPage, adjustment, DpiScale(kPdfAdjustPreviewSize));
+        HwndInvalidate(hwnd);
+    }
+}
+
+void PdfAdjustDialog::Detect(VirtMouseEvent*) {
+    if (auto* engine = PreviewEngine()) {
+        float angle = DetectPdfPageSkew(engine, previewPage);
+        angleEdit->SetText(fmt("%.1f", (double)angle));
+        Refresh();
+    }
+}
+
+void PdfAdjustDialog::DoIt(VirtMouseEvent*) {
+    Vec<int> pages;
+    PdfPageAdjustment adjustment;
+    if (!ReadInput(pages, adjustment)) {
+        return;
+    }
+    if (mergeResult) {
+        mergeResult->adjustment = adjustment;
+        mergeResult->accepted = true;
+        ScheduleDelete();
+        return;
+    }
+    TempStr dest = destEdit->GetTextTemp();
+    if (auto* engine = PreviewEngine(); engine && CanSave(adjustment, dest)) {
+        RunJob(NewPdfAdjustJob(engine, pages, adjustment, dest));
+    }
+}
+
+DropDown* PdfAdjustDialog::AddOptions(Str label, StrVec& items) {
+    auto* row = AddLine(label);
+    auto* dd = new DropDown();
+    DropDown::CreateArgs args;
+    args.parent = hwnd;
+    args.font = fontText;
+    args.isRtl = IsUIRtl();
+    dd->Create(args);
+    dd->SetItems(items);
+    CbSetCurrentSelection(dd, 0);
+    dd->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
+    row->AddChild(dd);
+    return dd;
+}
+
+void PdfAdjustDialog::AddAdjustControls(PdfPageAdjustment initial) {
+    AddLine(Tr("Angle (°)"));
+    angleEdit = AddLineEdit(fmt("%g", (double)initial.angle));
+    StrVec flips;
+    PdfAdjustFlipLabels(flips);
+    flip = AddOptions(Tr("Flip"), flips);
+    StrVec cornerOptions;
+    PdfAdjustCornerLabels(cornerOptions);
+    corners = AddOptions(Tr("Corners"), cornerOptions);
+    CbSetCurrentSelection(flip, (int)initial.flip);
+    CbSetCurrentSelection(corners, initial.trimCorners ? 1 : 0);
+    preview = new PdfAdjustPreview();
+    mainBox->AddChild(preview);
+}
+
+void PdfAdjustDialog::BindAdjustControls() {
+    footerBtn->SetIsVisible(true);
+    footerBtn->onClick = MkMethod1<PdfAdjustDialog, VirtMouseEvent*, &PdfAdjustDialog::Detect>(this);
+    auto refresh = MkMethod0<PdfAdjustDialog, &PdfAdjustDialog::Refresh>(this);
+    angleEdit->onTextChanged = refresh;
+    flip->onSelectionChanged = refresh;
+    corners->onSelectionChanged = refresh;
+    Refresh();
+    FinishDialog(angleEdit);
+}
+
+bool PdfAdjustDialog::Create(MainWindow* w, WindowTab* tab) {
+    if (!CreateToolDialog(w, tab, Tr("Adjust PDF Pages"))) {
+        return false;
+    }
+    pageCount = tab->GetEngine()->PageCount();
+    currentPage = w->ctrl->CurrentPageNo();
+    previewPage = currentPage;
+    AddPagesLine(fmt("%d", currentPage));
+    AddAdjustControls({});
+    AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
+    AddFooter(Tr("Save PDF"), {}, Tr("Detect Skew"));
+    pagesEdit->onTextChanged = MkMethod0<PdfAdjustDialog, &PdfAdjustDialog::Refresh>(this);
+    destEdit->onTextChanged = pagesEdit->onTextChanged;
+    BindAdjustControls();
+    return true;
+}
+
+bool PdfAdjustDialog::Create(HWND owner, int pageNo, PdfPageAdjustment initial) {
+    if (!CreateToolDialog(owner, Tr("Adjust Selected Pages"))) {
+        return false;
+    }
+    currentPage = pageNo;
+    previewPage = pageNo;
+    AddAdjustControls(initial);
+    AddFooter(Tr("Apply"), {}, Tr("Detect Skew"));
+    BindAdjustControls();
+    return true;
+}
+
+bool RunMergeAdjustDialog(HWND owner, EngineBase* engine, int pageNo, PdfPageAdjustment& adjustment) {
+    auto* dlg = new PdfAdjustDialog();
+    MergeAdjustResult result;
+    dlg->mergeEngine = engine;
+    dlg->mergeResult = &result;
+    engine->AddRef();
+    defer {
+        engine->Release();
+    };
+    if (!dlg->Create(owner, pageNo, adjustment)) {
+        delete dlg;
+        return false;
+    }
+    RunModalWindow(dlg->hwnd, owner);
+    if (result.accepted) {
+        adjustment = result.adjustment;
+    }
+    return result.accepted;
+}
+
+void ShowPdfAdjustDialog(MainWindow* win) {
+    WindowTab* tab = win && win->IsDocLoaded() ? win->CurrentTab() : nullptr;
+    if (!tab || !len(tab->filePath) || !IsPdfDoc(tab)) {
+        return;
+    }
+    auto* dlg = new PdfAdjustDialog();
+    if (!dlg->Create(win, tab)) {
+        delete dlg;
+    }
 }
 
 // --- Decrypt PDF dialog ---

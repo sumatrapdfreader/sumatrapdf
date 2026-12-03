@@ -1151,6 +1151,129 @@ PdfToolJob* NewStampJob(EngineBase* engine, bool watermark, Str text, const Vec<
     return job;
 }
 
+bool ParsePdfAdjustAngle(Str text, float& angle) {
+    float value = 0;
+    str::TrimWs(text);
+    if (str::IsNull(str::Parse(text, "%f%$", &value)) || !isfinite(value) || fabsf(value) > 180.f) {
+        return false;
+    }
+    angle = value;
+    return true;
+}
+
+int PdfAdjustmentQuarter(PdfPageAdjustment adjustment) {
+    if (adjustment.flip != PdfPageFlip::None || fmodf(adjustment.angle, 90.f) != 0) {
+        return -1;
+    }
+    return ((int)adjustment.angle / 90 + 4) % 4;
+}
+
+float RotatePdfAngle(float angle, int degrees) {
+    return remainderf(angle + degrees, 360.f);
+}
+
+void PdfAdjustFlipLabels(StrVec& items) {
+    items.Append(Tr("None"));
+    items.Append(Tr("Horizontal"));
+    items.Append(Tr("Vertical"));
+    items.Append(Tr("Both"));
+}
+
+void PdfAdjustCornerLabels(StrVec& items) {
+    items.Append(Tr("Keep full page"));
+    items.Append(Tr("Trim corners"));
+}
+
+// Find the rotation that concentrates text and rules into horizontal rows.
+static double SkewScore(const Vec<Point>& ink, Vec<float>& rows, float angle, int midX) {
+    constexpr float kRadPerDegree = 0.01745329252f;
+    float slope = tanf(angle * kRadPerDegree);
+    int pad = midX / 2 + 2;
+    for (float& row : rows) {
+        row = 0;
+    }
+    for (Point pt : ink) {
+        float y = pt.y + pad + (pt.x - midX) * slope;
+        int row = (int)y;
+        float fraction = y - row;
+        rows[row] += 1.f - fraction;
+        rows[row + 1] += fraction;
+    }
+    double score = 0;
+    for (float row : rows) {
+        score += row * row;
+    }
+    return score;
+}
+
+float DetectPdfPageSkew(EngineBase* engine, int pageNo) {
+    constexpr int kDetectSize = 560;
+    constexpr int kMaxSkew = 12;
+    Pixmap* px = RenderPdfAdjustment(engine, pageNo, {}, kDetectSize);
+    if (!px) {
+        return 0;
+    }
+    Vec<Point> ink;
+    int midX = px->width / 2;
+    int height = px->height;
+    int marginX = px->width / 16;
+    int marginY = height / 16;
+    for (int y = marginY; y < height - marginY; y++) {
+        const u8* row = px->data + y * px->stride;
+        for (int x = marginX; x < px->width - marginX; x++) {
+            const u8* pixel = row + 4 * x;
+            if (pixel[0] + pixel[1] + pixel[2] < 3 * 150) {
+                VecAppend(ink, Point{x, y});
+            }
+        }
+    }
+    FreePixmap(px);
+    if (len(ink) < 80 || len(ink) > midX * height) {
+        return 0;
+    }
+    Vec<float> rows;
+    VecAppendBlanks(rows, height + midX + 8);
+    double baseline = SkewScore(ink, rows, 0, midX);
+    double best = baseline;
+    int bestStep = 0;
+    for (int step = -10 * kMaxSkew; step <= 10 * kMaxSkew; step += 10) {
+        double score = SkewScore(ink, rows, step / 10.f, midX);
+        if (score > best) {
+            best = score;
+            bestStep = step;
+        }
+    }
+    int low = std::max(-10 * kMaxSkew, bestStep - 9);
+    int high = std::min(10 * kMaxSkew, bestStep + 9);
+    for (int step = low; step <= high; step++) {
+        double score = SkewScore(ink, rows, step / 10.f, midX);
+        if (score > best) {
+            best = score;
+            bestStep = step;
+        }
+    }
+    return best > 1.04 * baseline ? bestStep / 10.f : 0;
+}
+
+struct PdfAdjustJob : PdfToolJob {
+    EngineBase* engine = nullptr;
+    Vec<int> pages;
+    PdfPageAdjustment adjustment;
+
+    ~PdfAdjustJob() override { SafeEngineRelease(&engine); }
+    int Run() override { return SaveAdjustedPdf(engine, pages, adjustment, destPath) ? 0 : 1; }
+};
+
+PdfToolJob* NewPdfAdjustJob(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustment adjustment, Str destPath) {
+    auto* job = new PdfAdjustJob();
+    InitJob(job, StrL("AdjustPdfPages"), destPath, Tr("Couldn't save the adjusted PDF."), Tr("Adjust PDF Pages"));
+    engine->AddRef();
+    job->engine = engine;
+    job->pages = pages;
+    job->adjustment = adjustment;
+    return job;
+}
+
 // render threads already render the document's pages concurrently, so one
 // more thread may too; the reference keeps the engine alive
 struct ImagesJob : PdfToolJob {

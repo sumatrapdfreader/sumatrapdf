@@ -39,13 +39,14 @@ function checkEncryptedOutput(name: string, out: string, want: string[], notWant
     throw new Error(`pdf-tools-encrypted: ${name}: the password doesn't open the output: ${p.stderr.toString()}`);
   }
   const text = extractPageText(plain);
+  const compact = text.replace(/\s+/g, "");
   for (const s of want) {
-    if (!text.includes(s)) {
+    if (!compact.includes(s.replace(/\s+/g, ""))) {
       throw new Error(`pdf-tools-encrypted: ${name}: no '${s}' in '${text}'`);
     }
   }
   for (const s of notWant) {
-    if (text.includes(s)) {
+    if (compact.includes(s.replace(/\s+/g, ""))) {
       throw new Error(`pdf-tools-encrypted: ${name}: unexpected '${s}' in '${text}'`);
     }
   }
@@ -57,8 +58,8 @@ async function stop(app: App): Promise<void> {
   await killAndWait(app.proc);
 }
 
-// runs a tool dialog and returns the file it wrote; pages goes in the dialog's page range edit
-async function runDialog(launch: Launch, cmd: string, title: string, pages = ""): Promise<string> {
+// Runs a tool dialog and returns the file it wrote.
+async function runDialog(launch: Launch, cmd: string, title: string, pages = "", angle = ""): Promise<string> {
   const app = await launch();
   try {
     await app.client.waitForRenderIdle();
@@ -82,6 +83,13 @@ async function runDialog(launch: Launch, cmd: string, title: string, pages = "")
     const pagesEdit = edits.find((h) => h !== destEdit);
     if (pages && pagesEdit) {
       sendText(pagesEdit, pages);
+    }
+    if (angle) {
+      const angleEdit = edits.find((h) => getControlText(h) === "0");
+      if (!angleEdit) {
+        throw new Error(`pdf-tools-encrypted: '${title}' has no angle edit`);
+      }
+      sendText(angleEdit, angle);
     }
     await pressEnter(destEdit);
     await pollUntil(
@@ -152,6 +160,8 @@ export async function testit(): Promise<void> {
   checkEncryptedOutput("bake", await runDialog(withKey, "CmdPdfBake", "Bake PDF"), both);
   const deleted = await runDialog(withKey, "CmdPdfDeletePages", "Delete Pages From PDF", "1");
   checkEncryptedOutput("delete pages", deleted, [kPage2], [kPage1]);
+  const adjusted = await runDialog(withKey, "CmdAdjustPdfPages", "Adjust PDF Pages", "1-2", "15");
+  checkEncryptedOutput("adjust pages", adjusted, both);
 
   const extracted = join(dir, "extracted.pdf");
   await runExtractPages(withKey, extracted);
@@ -171,6 +181,8 @@ export async function testit(): Promise<void> {
   const aes = encrypt(dir, "aes-256");
   const withPwd: Launch = () => launchControlled(["-pwd", kPassword, aes]);
   checkEncryptedOutput("aes compress", await runDialog(withPwd, "CmdPdfCompress", "Compress PDF"), both);
+  const rotated = await runDialog(withPwd, "CmdAdjustPdfPages", "Adjust PDF Pages", "1", "90");
+  checkEncryptedOutput("aes rotate pages", rotated, both);
 }
 
 if (import.meta.main) {
