@@ -8,6 +8,7 @@
 #include "Commands.h"
 #include "MainWindow.h"
 #include "SumatraPDF.h"
+#include "SumatraConfig.h"
 #include "AppSettings.h"
 #include "GlobalHotkeys.h"
 #include "GlobalHotkeysCommon.h"
@@ -41,7 +42,9 @@ void UnregisterGlobalHotkeys(HWND hwnd) {
         return;
     }
     for (auto& hk : gGlobalHotkeys) {
-        UnregisterHotKey(hwnd, hk.hotkeyId);
+        if (!gForTesting) {
+            UnregisterHotKey(hwnd, hk.hotkeyId);
+        }
         str::Free(hk.key);
         str::Free(hk.cmd);
     }

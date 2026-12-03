@@ -685,6 +685,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6133", issue6133],
   parallelTest("build-cli"),
   ["issue-6640", issue6640],
   ["issue-6636", issue6636],
@@ -896,7 +897,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["annot-nudge", annotNudge],
   ["sign-with-image", signWithImage],
   ["always-show-sidebar", alwaysShowSidebar],
-  ["issue-6133", issue6133],
   ["issue-6184", issue6184],
   ["image-only-palette-items", imageOnlyPaletteItems],
   ["issue-6151", issue6151],
