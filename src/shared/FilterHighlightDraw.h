@@ -21,8 +21,8 @@ void DrawMaybeHighlightedText(Gfx* gfx, Rect rc, Str text, const StrVec& filterW
                               Color colText = kColorUnset);
 void DrawTreeItemFilterHighlight(Gfx* gfx, Rect labelRect, Str text, const StrVec& filterWords, Color bgCol,
                                  Color txtCol, PlatformFont* font, int boldTextOffset = -1, int boldTextLen = 0);
-void ResolveTreeFilterItemColors(HDC hdc, Rect itemRc, Color treeBg, Color treeTxt, bool isSelected, bool hasFocus,
-                                 Color* bgOut, Color* txtOut);
+void ResolveTreeFilterItemColors(Color treeBg, Color treeTxt, bool isSelected, bool hasFocus, Color* bgOut,
+                                 Color* txtOut);
 
 void MarkFilterHighlights(Str text, const StrVec& filterWords, Vec<u8>& out, bool matchWholeWord = false);
 gpui::El* FilterHighlightText(gpui::Ctx* cx, Str text, const StrVec& filterWords, gpui::Rgba fg, float fontSize,

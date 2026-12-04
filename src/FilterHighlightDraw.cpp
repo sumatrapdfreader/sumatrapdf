@@ -140,32 +140,9 @@ void DrawMaybeHighlightedText(Gfx* gfx, Rect rc, Str text, const StrVec& filterW
     gfx->DrawText(text, rc, drawFlags, font, colText);
 }
 
-// Sample the row background the TreeView already painted (indent/icon strip).
-// Falls back to kColorUnset if GetPixel fails.
-static Color SamplePaintedRowBackground(HDC hdc, Rect itemRc) {
-    if (itemRc.IsEmpty()) {
-        return kColorUnset;
-    }
-    int x = itemRc.x + 2;
-    if (x >= itemRc.x + itemRc.dx) {
-        x = itemRc.x;
-    }
-    int y = itemRc.y + (itemRc.dy / 2);
-    Color c = GetPixel(hdc, x, y);
-    if (c == CLR_INVALID) {
-        return kColorUnset;
-    }
-    return c;
-}
-
-// Colors for clearing/redrawing a TreeView label after default paint.
-// Selected+focus: system highlight. Selected unfocused: themed accent of
-// treeBg (not COLOR_BTNFACE — unreadable with light text in dark mode).
-// Non-selected: sample the painted row / treeBg / theme control bg.
-// treeBg/treeTxt are TreeView::bgColor/textColor (may be unset).
-// itemRc is the full row rect (TreeView_GetItemRect with textOnly=FALSE).
-void ResolveTreeFilterItemColors(HDC hdc, Rect itemRc, Color treeBg, Color treeTxt, bool isSelected, bool hasFocus,
-                                 Color* bgOut, Color* txtOut) {
+// Horizontal scrolling can move text into the indent, so use the tree's configured background.
+void ResolveTreeFilterItemColors(Color treeBg, Color treeTxt, bool isSelected, bool hasFocus, Color* bgOut,
+                                 Color* txtOut) {
     if (!bgOut || !txtOut) {
         ReportIf(true);
         return;
@@ -175,29 +152,9 @@ void ResolveTreeFilterItemColors(HDC hdc, Rect itemRc, Color treeBg, Color treeT
         *txtOut = GetSysColor(COLOR_HIGHLIGHTTEXT);
         return;
     }
-    if (isSelected) {
-        // Selected but unfocused (or multi-match "current page" rows): use a
-        // subtle accent of the themed tree background. Explorer-themed TreeView
-        // inactive selection is often a light gray even in dark mode; combined
-        // with light theme text that made the initial bookmark highlight
-        // unreadable (issue #5848). COLOR_BTNFACE has the same problem when
-        // system colors are not fully remapped.
-        Color base = !IsSpecialColor(treeBg) ? treeBg : ThemeControlBackgroundColor();
-        *bgOut = AccentColor(base, 40);
-        *txtOut = IsSpecialColor(treeTxt) ? ThemeWindowTextColor() : treeTxt;
-        return;
-    }
-
-    // Non-selected: match the already-painted themed row, not COLOR_WINDOW
-    // (white), which washed out dark/blue-ish sidebar backgrounds.
-    Color sampled = SamplePaintedRowBackground(hdc, itemRc);
-    if (!IsSpecialColor(sampled)) {
-        *bgOut = sampled;
-    } else if (!IsSpecialColor(treeBg)) {
-        *bgOut = treeBg;
-    } else {
-        *bgOut = ThemeControlBackgroundColor();
-    }
+    Color base = IsSpecialColor(treeBg) ? ThemeControlBackgroundColor() : treeBg;
+    // Theme the unfocused selection to keep dark-mode text legible (#5848).
+    *bgOut = isSelected ? AccentColor(base, 40) : base;
     *txtOut = IsSpecialColor(treeTxt) ? ThemeWindowTextColor() : treeTxt;
 }
 

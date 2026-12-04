@@ -915,7 +915,7 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
     // Focus ring / highlight-text only for the real tree selection.
     bool hasFocus = isTreeSelected && (GetFocus() == tv->hwnd);
     Color bgCol, txtCol;
-    ResolveTreeFilterItemColors(hdc, itemRect, tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
+    ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
     // Per-bookmark color from the document (when not the focused selection).
     if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
         txtCol = tocItem->color;
@@ -1053,8 +1053,7 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
             // Theme-aware selection fill/text; strip CDIS_SELECTED so Explorer
             // theme does not paint a light inactive selection over dark text.
             Color bgCol, txtCol;
-            ResolveTreeFilterItemColors(cd->hdc, ToRect(cd->rc), tv->bgColor, tv->textColor, true, hasFocus, &bgCol,
-                                        &txtCol);
+            ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, true, hasFocus, &bgCol, &txtCol);
             if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
                 txtCol = tocItem->color;
             }
