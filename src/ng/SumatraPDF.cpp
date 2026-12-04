@@ -105,6 +105,7 @@
 #include "ReadAloud.h"
 #include "SelectTextKeyboard.h"
 #include "SumatraDialogs.h"
+#include "IssueReport.h"
 #include "TableOfContents.h"
 #include "TableOfContentsCommon.h"
 #include "Favorites.h"
@@ -7281,6 +7282,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdHelpVisitWebsite:
             SumatraLaunchBrowser(Str(kWebsiteURL));
+            break;
+        case CmdReportBug:
+        case CmdRequestFeature:
+            ShowIssueReportDialog(win, cmdId == CmdReportBug ? IssueReportKind::Bug : IssueReportKind::Feature);
             break;
 
         case CmdContributeTranslation:

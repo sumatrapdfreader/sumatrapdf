@@ -433,8 +433,10 @@ enum {
     CmdChooseOcrEngine = 627,
     CmdToggleAutoOcr = 628,
     CmdToggleSidebar = 629,
+    CmdReportBug = 630,
+    CmdRequestFeature = 631,
 
-    CmdLast = 629,
+    CmdLast = 631,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

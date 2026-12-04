@@ -355,6 +355,7 @@ enum class ControlCmd : u16 {
     TestFrameTopEdge = 180,
     TestDocumentText = 181,
     TestPdfAdjustment = 182,
+    TestIssueReport = 183,
 };
 
 enum class ControlFrameAction : u8 {

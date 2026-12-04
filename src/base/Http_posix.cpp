@@ -261,11 +261,11 @@ enum class HttpMethod {
 
 // Body into rspOut->data, capped. Ok: 200 for a GET, any 2xx for a POST.
 static bool InMemoryRequest(const char* what, HttpMethod method, Str url, Str contentType, Str extraHeaders, Str body,
-                            HttpRsp* rspOut) {
+                            HttpRsp* rspOut, HttpPostTarget target = HttpPostTarget::SumatraWeb) {
     rspOut->data.Reset();
     rspOut->error = kHttpErrorSuccess;
     rspOut->httpStatusCode = kHttpNoStatus;
-    if (!OnlineURLAllowed(url)) {
+    if (target == HttpPostTarget::SumatraWeb && !OnlineURLAllowed(url)) {
         rspOut->error = kHttpErrInvalidParam;
         logf("%s: url: '%s' status: %d\n", Str(what), url, -1);
         return false;
@@ -316,8 +316,10 @@ bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
 }
 
 // A 3xx is an error; redirects are not followed.
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
-    return InMemoryRequest("HttpPostUrlNoRedirect", HttpMethod::Post, url, contentType, extraHeaders, body, rspOut);
+bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
+                           HttpPostTarget target) {
+    return InMemoryRequest("HttpPostUrlNoRedirect", HttpMethod::Post, url, contentType, extraHeaders, body, rspOut,
+                           target);
 }
 
 // Does not follow redirects. A body over 50 MiB deletes the partial file.
@@ -495,7 +497,7 @@ bool HttpDeleteWithHeaders(Str url, Str, HttpRsp* rspOut) {
     return WasmRequest("HttpDeleteWithHeaders", StrL("DELETE"), url, Str(), Str(), rspOut);
 }
 
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str, Str body, HttpRsp* rspOut) {
+bool HttpPostUrlNoRedirect(Str url, Str contentType, Str, Str body, HttpRsp* rspOut, HttpPostTarget) {
     return WasmRequest("HttpPostUrlNoRedirect", StrL("POST"), url, contentType, body, rspOut);
 }
 
@@ -535,7 +537,7 @@ bool HttpDeleteWithHeaders(Str, Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 
-bool HttpPostUrlNoRedirect(Str, Str, Str, Str, HttpRsp* rspOut) {
+bool HttpPostUrlNoRedirect(Str, Str, Str, Str, HttpRsp* rspOut, HttpPostTarget) {
     return NotSupported(rspOut);
 }
 

@@ -1531,6 +1531,7 @@
     <ClInclude Include="..\src\shared\ImageReplace.h" />
     <ClInclude Include="..\src\shared\ImageSaveCropResizeCommon.h" />
     <ClInclude Include="..\src\shared\InstallerUtil.h" />
+    <ClInclude Include="..\src\shared\IssueReport.h" />
     <ClInclude Include="..\src\shared\JxlReader.h" />
     <ClInclude Include="..\src\shared\KeyboardHelp.h" />
     <ClInclude Include="..\src\shared\KeyboardHelpCommon.h" />
@@ -1706,6 +1707,7 @@
     <ClCompile Include="..\src\Installer.cpp" />
     <ClCompile Include="..\src\InstallerCommon.cpp" />
     <ClCompile Include="..\src\InverseSearchDialog.cpp" />
+    <ClCompile Include="..\src\IssueReportDialog.cpp" />
     <ClCompile Include="..\src\KeyboardHelp.cpp" />
     <ClCompile Include="..\src\LayersUI.cpp" />
     <ClCompile Include="..\src\MainWindow.cpp" />
@@ -2215,6 +2217,9 @@
     </ClCompile>
     <ClCompile Include="..\src\shared\ImageSaveCropResizeCommon.cpp" />
     <ClCompile Include="..\src\shared\InstallerUtil_win.cpp" />
+    <ClCompile Include="..\src\shared\IssueReport.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="..\src\shared\JxlReader.cpp" />
     <ClCompile Include="..\src\shared\KeyboardHelpCommon.cpp" />
     <ClCompile Include="..\src\shared\LaserPointerCursorCommon.cpp" />

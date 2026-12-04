@@ -440,6 +440,8 @@ const commandsRaw = [
     "CmdChooseOcrEngine", "Choose OCR Engine...",
     "CmdToggleAutoOcr", "Auto OCR",
     "CmdToggleSidebar", "Toggle Sidebar",
+    "CmdReportBug", "Report Bug",
+    "CmdRequestFeature", "Request Feature",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

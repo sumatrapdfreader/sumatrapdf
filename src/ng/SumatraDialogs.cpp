@@ -42,6 +42,8 @@
 #include "gui/DialogWidgets.h"
 #include "resource.h"
 #include "SumatraDialogs.h"
+
+gp::El* IssueReportDialogBuild(MainWindow*, gp::Ctx*);
 #include "shared/PdfToolsCommon.h"
 #include "SignatureUI.h"
 
@@ -787,6 +789,9 @@ gp::El* DialogsBuild(MainWindow* win, gp::Ctx* cx) {
         return e;
     }
     if (gp::El* e = PDFScriptDialogBuild(win, cx)) {
+        return e;
+    }
+    if (gp::El* e = IssueReportDialogBuild(win, cx)) {
         return e;
     }
     if (gp::El* e = InverseSearchDialogBuild(win, cx)) {

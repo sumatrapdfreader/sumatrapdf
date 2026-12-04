@@ -278,6 +278,8 @@ function sumatrapdf_files()
     "OpenFromUrlDialog.*",
     "AdvancedSettingsDialog.*",
     "PDFScriptDialog.*",
+    "IssueReport.*",
+    "IssueReportDialog.cpp",
     "PDFScript.*",
     "PDFScriptCommon.*",
     "AdvancedSettingsDialogCommon.*",

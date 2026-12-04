@@ -1580,6 +1580,8 @@ export const targets: Target[] = [
       "src/ng/SettingsDialog.cpp",
       "src/ng/AdvancedSettingsDialog.cpp",
       "src/ng/PDFScriptDialog.cpp",
+      "src/ng/IssueReportDialog.cpp",
+      "src/ng/IssueReport.cpp",
       "src/ng/PDFScriptCommon.cpp",
       "src/ng/AdvancedSettingsDialogCommon.cpp",
       "src/ng/PageGridDialog.cpp",

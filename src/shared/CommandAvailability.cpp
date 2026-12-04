@@ -51,6 +51,8 @@ static const i32 gNoDocWhitelist[] = {
     CmdToggleKeyboardHelp,
     CmdHelpVisitWebsite,
     CmdHelpAbout,
+    CmdReportBug,
+    CmdRequestFeature,
     CmdDebugShowNotif,
     CmdDebugStartStressTest,
     CmdDebugTogglePredictiveRender,
@@ -202,6 +204,8 @@ static const i32 createAnnotFromSelection[] = {
 
 static const i32 removeIfNoInternetPerms[] = {
     CmdCheckUpdate,
+    CmdReportBug,
+    CmdRequestFeature,
     CmdTranslateSelectionWithGoogle,
     CmdTranslateSelectionWithDeepL,
     CmdSearchSelectionWithGoogle,
@@ -474,6 +478,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
 #endif
     if (cmdId <= CmdFirst) {
+        return CommandVisibility::Hide;
+    }
+    if ((cmdId == CmdReportBug || cmdId == CmdRequestFeature) &&
+        (OS_WASM || !HasPermission(Perm::CrashReports | Perm::DiskAccess))) {
         return CommandVisibility::Hide;
     }
 

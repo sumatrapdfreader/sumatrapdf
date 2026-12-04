@@ -439,6 +439,8 @@ const CommandInfo gCommands[] = {
     {CmdChooseOcrEngine, "CmdChooseOcrEngine\0", StrL("Choose OCR Engine...")},
     {CmdToggleAutoOcr, "CmdToggleAutoOcr\0", StrL("Auto OCR")},
     {CmdToggleSidebar, "CmdToggleSidebar\0", StrL("Toggle Sidebar")},
+    {CmdReportBug, "CmdReportBug\0", StrL("Report Bug")},
+    {CmdRequestFeature, "CmdRequestFeature\0", StrL("Request Feature")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

@@ -247,18 +247,18 @@ void StartLogToFile(Str path, bool removeIfExists) {
     }
 }
 
+Str CopyCurrentLog(Arena* arena) {
+    ScopedMutex lock(&gLogMutex);
+    if (!gLogBuf || len(*gLogBuf) == 0) {
+        return {};
+    }
+    return str::Dup(arena, ToStr(*gLogBuf));
+}
+
 bool WriteCurrentLogToFile(Str path) {
-    Str slice;
-    {
-        ScopedMutex lock(&gLogMutex);
-        if (!gLogBuf) {
-            return false;
-        }
-        Str current = ToStr(*gLogBuf);
-        if (len(current) == 0) {
-            return false;
-        }
-        slice = str::Dup(current);
+    Str slice = CopyCurrentLog(nullptr);
+    if (len(slice) == 0) {
+        return false;
     }
     AutoCall freeSlice((void (*)(Str))str::Free, slice);
     bool ok = dir::CreateForFile(path);

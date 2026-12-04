@@ -23,6 +23,7 @@ extern Str gLogAppName;
 extern Str gLogFilePath;
 void StartLogToFile(Str path, bool removeIfExists);
 bool WriteCurrentLogToFile(Str path);
+Str CopyCurrentLog(Arena*);
 void DestroyLogging();
 Str CommandLineForLog(Str cmdLine);
 void LogParentProcessChain();

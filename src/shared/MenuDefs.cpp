@@ -795,6 +795,10 @@ MenuDef menuDefHelp[] = {
         TrN("Check for &Updates"),
         CmdCheckUpdate,
     },
+#if !OS_WASM
+    {TrN("Report Bug"), CmdReportBug},
+    {TrN("Request Feature"), CmdRequestFeature},
+#endif
     {
         TrN("Toggle Render Queue Info"),
         CmdDebugToggleRenderInfo,

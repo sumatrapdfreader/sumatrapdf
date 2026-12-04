@@ -254,14 +254,15 @@ Exit2:
 }
 
 // A 3xx is an error; redirects are not followed.
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
+bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
+                           HttpPostTarget target) {
     bool ok = false;
     DWORD sc = 0;
     HINTERNET hSession = nullptr, hConnect = nullptr, hRequest = nullptr;
     rspOut->error = ERROR_SUCCESS;
     rspOut->httpStatusCode = (DWORD)-1;
 
-    if (!OnlineURLAllowed(url)) {
+    if (target == HttpPostTarget::SumatraWeb && !OnlineURLAllowed(url)) {
         rspOut->error = ERROR_INVALID_PARAMETER;
         logf("HttpPostUrlNoRedirect: url: '%s' status: %d\n", url, -1);
         return false;

@@ -474,6 +474,9 @@
     <ClInclude Include="..\src\shared\InstallerUtil.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\IssueReport.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\JxlReader.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -909,6 +912,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\InverseSearchDialog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\IssueReportDialog.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\KeyboardHelp.cpp">
@@ -1425,6 +1431,9 @@
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\InstallerUtil_win.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\IssueReport.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\JxlReader.cpp">
