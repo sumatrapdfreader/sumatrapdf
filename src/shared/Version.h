@@ -5,6 +5,7 @@
 // build_defines() in premake5.lua):
 //   PRE_RELEASE_VER 10175
 //   GIT_COMMIT_ID 70cdc024f79167b607f59b77ea0b29dd155925cc
+//   SENDMEAFILE_UPLOAD_KEY_XOR bytes XORed with 0x5a and hex encoded (optional)
 
 // CURR_VERSION can be over-written externally
 #ifndef CURR_VERSION

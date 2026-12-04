@@ -56,6 +56,9 @@ Options:
   -v                echo every compiler and linker command
   -h | -help        this text
 
+Optional environment variable SENDMEAFILE_UPLOAD_KEY_XOR takes the key bytes
+XORed with 0x5a and hex encoded.
+
 Targets (default: ${defaultTarget}):`;
 
 class CliError extends Error {}

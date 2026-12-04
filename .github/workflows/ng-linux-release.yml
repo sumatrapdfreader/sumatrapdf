@@ -20,6 +20,9 @@ on:
         description: "run the unit tests (once, on Ubuntu 24.04 x86_64)"
         type: boolean
         default: true
+      sendmeafile_upload_key_xor:
+        description: "obfuscated SendMeAFile upload key"
+        type: string
 permissions:
   contents: read
 
@@ -57,8 +60,18 @@ jobs:
           SUMATRA_NG_VER: ${{ inputs.ver }}
           RUN_TESTS: ${{ inputs.tests && matrix.target.image == 'ubuntu:24.04' && matrix.runner == 'ubuntu-24.04' && '1' || '' }}
         run: |
+          SENDMEAFILE_UPLOAD_KEY_XOR=$(jq -r '.inputs.sendmeafile_upload_key_xor // empty' "$GITHUB_EVENT_PATH")
+          if [[ -n "$SENDMEAFILE_UPLOAD_KEY_XOR" ]]; then
+            if [[ ! "$SENDMEAFILE_UPLOAD_KEY_XOR" =~ ^([[:xdigit:]]{2})+$ ]]; then
+              echo 'SENDMEAFILE_UPLOAD_KEY_XOR must contain hex-encoded bytes' >&2
+              exit 1
+            fi
+            echo "::add-mask::$SENDMEAFILE_UPLOAD_KEY_XOR"
+          fi
+          export SENDMEAFILE_UPLOAD_KEY_XOR
           docker run --rm -v "$PWD:/src" -w /src \
             -e SUMATRA_NG_VER -e RUN_TESTS -e NG_LINUX_OUT=pkg \
+            -e SENDMEAFILE_UPLOAD_KEY_XOR \
             "$IMAGE" bash cmd/ng-linux-ci.sh "$FMT"
       - name: Artifact name
         id: name

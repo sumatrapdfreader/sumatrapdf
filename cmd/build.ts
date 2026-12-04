@@ -41,7 +41,10 @@ General options:
   -clean                  Clean the selected output directory first
   -ninja                  Use Ninja instead of MSBuild
   -msbuild                Use MSBuild (the default)
-  -32                     Select Win32 (valid only with Windows -rel)`;
+  -32                     Select Win32 (valid only with Windows -rel)
+
+MSBuild accepts the optional SENDMEAFILE_UPLOAD_KEY_XOR define in SumatraBuildDefines.
+Pass the key bytes XORed with 0x5a and hex encoded.`;
 
 class CliError extends Error {}
 

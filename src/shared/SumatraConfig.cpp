@@ -45,6 +45,28 @@ Str gitCommitId = Str(QM(GIT_COMMIT_ID));
 Str gitCommitId;
 #endif
 
+TempStr SendMeAFileUploadKeyTemp() {
+#ifdef SENDMEAFILE_UPLOAD_KEY_XOR
+    constexpr u8 kUploadKeyMask = 0x5a;
+    Str encoded = StrL(QM(SENDMEAFILE_UPLOAD_KEY_XOR));
+    int n = len(encoded) / 2;
+    if (n == 0 || len(encoded) % 2 != 0) {
+        return {};
+    }
+    char* key = AllocArrayTemp<char>(n + 1);
+    if (!str::HexToMem(encoded, Str(key, n))) {
+        return {};
+    }
+    for (int i = 0; i < n; i++) {
+        key[i] ^= kUploadKeyMask;
+    }
+    key[n] = '\0';
+    return Str(key, n);
+#else
+    return {};
+#endif
+}
+
 #ifdef DISABLE_DOCUMENT_RESTRICTIONS
 bool gDisableDocumentRestrictions = true;
 #else

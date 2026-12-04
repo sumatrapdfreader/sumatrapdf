@@ -3,6 +3,8 @@
 // The inner script is base64-encoded so neither wsl.exe's argument handling
 // nor bash can mangle quotes, `$` or newlines.
 
+import { uploadKeyEnv } from "./ng-version";
+
 const distro = "Ubuntu";
 
 const bunHint = [
@@ -28,6 +30,7 @@ export async function runBuildInWsl(root: string, args: string[]): Promise<numbe
     return 1;
   }
   const quoted = args.map(shellQuote).join(" ");
+  const key = process.env[uploadKeyEnv];
   const script = [
     "set -euo pipefail",
     `cd ${shellQuote(toWslPath(root))}`,
@@ -36,6 +39,7 @@ export async function runBuildInWsl(root: string, args: string[]): Promise<numbe
     `  printf '%b\\n' ${shellQuote(bunHint)} >&2`,
     "  exit 1",
     "fi",
+    ...(key ? [`export ${uploadKeyEnv}=${shellQuote(key)}`] : []),
     `exec bun cmd/ng-build.ts ${quoted}`,
     "",
   ].join("\n");

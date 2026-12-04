@@ -8,6 +8,7 @@ export const maxRev = 9;
 // set by the Linux release workflow: the version build-ng-linux.ts picked,
 // so a runner in another time zone doesn't build a different day
 export const ngVerEnv = "SUMATRA_NG_VER";
+export const uploadKeyEnv = "SENDMEAFILE_UPLOAD_KEY_XOR";
 const verRx = /^(\d\d)\.(\d\d)\.(\d\d)(?:\.(\d))?$/;
 
 export type NgVersion = {
@@ -55,9 +56,16 @@ export function ngVersion(rev = 0): NgVersion {
   return res;
 }
 
-/** defines for the one source file that turns the version into variables */
+/** defines for SumatraConfig.cpp */
 export function versionDefines(v: NgVersion): string[] {
   const res = [`SUMATRA_VER=${v.ver}`];
   if (v.gitSha1) res.push(`GIT_COMMIT_ID=${v.gitSha1}`);
+  const key = process.env[uploadKeyEnv];
+  if (key) {
+    if (key.length % 2 !== 0 || /[^0-9a-f]/i.test(key)) {
+      throw new Error(`${uploadKeyEnv} must contain hex-encoded bytes`);
+    }
+    res.push(`${uploadKeyEnv}=${key}`);
+  }
   return res;
 }
