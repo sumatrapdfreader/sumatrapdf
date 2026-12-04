@@ -42,6 +42,9 @@
     <ClInclude Include="..\src\base\CmdLineArgs.h">
       <Filter>src\base</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\base\DbgHelpDyn.h">
+      <Filter>src\base</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\base\DirScan.h">
       <Filter>src\base</Filter>
     </ClInclude>
@@ -58,6 +61,9 @@
       <Filter>src\base</Filter>
     </ClInclude>
     <ClInclude Include="..\src\base\StrQueue.h">
+      <Filter>src\base</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\base\UITask.h">
       <Filter>src\base</Filter>
     </ClInclude>
     <ClInclude Include="..\src\base\Win.h">
@@ -98,6 +104,9 @@
     <ClCompile Include="..\src\base\CmdLineArgs.cpp">
       <Filter>src\base</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\base\DbgHelpDyn.cpp">
+      <Filter>src\base</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\base\DirScan.cpp">
       <Filter>src\base</Filter>
     </ClCompile>
@@ -114,6 +123,9 @@
       <Filter>src\base</Filter>
     </ClCompile>
     <ClCompile Include="..\src\base\StrQueue.cpp">
+      <Filter>src\base</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\base\UITask.cpp">
       <Filter>src\base</Filter>
     </ClCompile>
     <ClCompile Include="..\src\base\Win.cpp">
