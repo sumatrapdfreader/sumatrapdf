@@ -13754,6 +13754,22 @@ void ForceFrameTopEdge(MainWindow* win) {
 
 static WCHAR gMenuAccelPressed = 0;
 
+static bool HasBottomAutoHideTaskbar(HMONITOR monitor, const RECT& bounds) {
+    // The SDK exposes ABM_GETAUTOHIDEBAREX for Windows 8 and later targets.
+    constexpr DWORD kGetAutoHideBarEx = 0x0b;
+    APPBARDATA appBar{};
+    appBar.cbSize = sizeof(appBar);
+    appBar.uEdge = ABE_BOTTOM;
+    appBar.rc = bounds;
+    if (SHAppBarMessage(kGetAutoHideBarEx, &appBar)) {
+        return true;
+    }
+
+    // The older query finds the bar on the primary taskbar's monitor.
+    HWND bar = (HWND)SHAppBarMessage(ABM_GETAUTOHIDEBAR, &appBar);
+    return bar && MonitorFromWindow(bar, MONITOR_DEFAULTTONULL) == monitor;
+}
+
 static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, bool* callDef, MainWindow* win) {
     switch (msg) {
         case WM_SETTINGCHANGE:
@@ -13881,14 +13897,16 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                 // system metrics can still describe the old monitor during a
                 // cross-DPI move, leaving an unpainted strip at the screen edge.
                 // The proposed rect identifies the destination monitor reliably.
-                // Client fills the full work area — do not shrink by kNonClientBand
-                // at the bottom (that left an unpainted 1px gap above the taskbar
-                // with tabs-in-titlebar; issue #5851).
                 HMONITOR monitor = MonitorFromRect(r, MONITOR_DEFAULTTONEAREST);
                 MONITORINFO mi{};
                 mi.cbSize = sizeof(mi);
                 if (monitor && GetMonitorInfoW(monitor, &mi)) {
                     *r = mi.rcWork;
+                    if (r->bottom == mi.rcMonitor.bottom && HasBottomAutoHideTaskbar(monitor, mi.rcMonitor)) {
+                        // Keep one physical pixel outside the client so the shell
+                        // can reveal the auto-hide taskbar (#6654).
+                        --r->bottom;
+                    }
                 } else {
                     int frameX = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
                     int frameY = GetSystemMetrics(SM_CYFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);

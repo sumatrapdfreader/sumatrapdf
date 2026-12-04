@@ -238,6 +238,7 @@ import { testit as issue6647 } from "./issue-6647.ts";
 import { testit as issue6650 } from "./issue-6650.ts";
 import { testit as issue6651 } from "./issue-6651.ts";
 import { testit as issue6653 } from "./issue-6653.ts";
+import { testit as issue6654 } from "./issue-6654.ts";
 import { testit as issue6632 } from "./issue-6632.ts";
 import { testit as issue6633 } from "./issue-6633.ts";
 import { testit as issue6635 } from "./issue-6635.ts";
@@ -727,6 +728,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6609", issue6609],
   ["issue-6608", issue6608],
   ["issue-6259", issue6259],
+  ["issue-6654", issue6654],
   ["background-tab-reload", backgroundTabReload],
   ["auto-reload-background", autoReloadBackground],
   ["open-slow-drive", openSlowDrive],

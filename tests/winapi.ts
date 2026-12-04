@@ -2035,8 +2035,10 @@ export function hasInteractiveDesktop(): boolean {
 // ExitFullScreen (issue #5866). Always restore the previous value in a finally.
 const ABM_GETSTATE = 0x4;
 const ABM_SETSTATE = 0xa;
+const ABM_GETAUTOHIDEBAREX = 0xb;
 const ABS_AUTOHIDE = 0x1;
 const ABS_ALWAYSONTOP = 0x2;
+const ABE_BOTTOM = 3;
 
 function appBarData(lParam: number): Uint8Array {
   const buf = new Uint8Array(48); // x64 APPBARDATA
@@ -2052,6 +2054,17 @@ function taskbarState(): number {
 
 export function getTaskbarAutoHide(): boolean {
   return (taskbarState() & ABS_AUTOHIDE) !== 0;
+}
+
+export function hasBottomAutoHideTaskbar(hwnd: number): boolean {
+  const { left, top, right, bottom } = monitorRectOfWindow(hwnd);
+  const buf = appBarData(0);
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(20, ABE_BOTTOM, true);
+  for (const [i, edge] of [left, top, right, bottom].entries()) {
+    dv.setInt32(24 + i * 4, edge, true);
+  }
+  return shell32.symbols.SHAppBarMessage(ABM_GETAUTOHIDEBAREX, ptr(buf)) !== 0n;
 }
 
 export function setTaskbarAutoHide(on: boolean): void {
