@@ -20,11 +20,11 @@
 
 // All registry manipulation needed for installer / uninstaller
 
-bool gTestNoRegTransactions = false;
+LSTATUS gTestRegTransactionError = ERROR_SUCCESS;
 
 static LSTATUS CreateKeyTransacted(HKEY root, const WCHAR* path, HANDLE transaction, HKEY* hkey) {
-    if (gTestNoRegTransactions) {
-        return ERROR_CALL_NOT_IMPLEMENTED;
+    if (gTestRegTransactionError != ERROR_SUCCESS) {
+        return gTestRegTransactionError;
     }
     return RegCreateKeyTransactedW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, hkey, nullptr, transaction,
                                    nullptr);
@@ -61,9 +61,11 @@ void InstallRegWriter::Set(Str key, Str name, DWORD type, const void* data, DWOR
     LSTATUS status = ERROR_CALL_NOT_IMPLEMENTED;
     if (transaction) {
         status = CreateKeyTransacted(root, path, transaction, &hkey);
-        if (status == ERROR_CALL_NOT_IMPLEMENTED) {
-            // Wine. Fails on the first write, so there is nothing to roll back.
-            log(StrL("Installer registry: no transactions, writing without one\n"));
+        // Wine, or a hive whose transaction resource manager is down (its
+        // transaction log is damaged). Fails on the first write, so there is
+        // nothing to roll back.
+        if (status == ERROR_CALL_NOT_IMPLEMENTED || status == ERROR_RM_NOT_ACTIVE) {
+            logf("Installer registry: no transactions (%d), writing without one\n", (int)status);
             transaction = nullptr;
         }
     }

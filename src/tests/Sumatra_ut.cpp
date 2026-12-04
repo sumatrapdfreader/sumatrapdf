@@ -621,16 +621,21 @@ static void InstallRegistryRollbackTest() {
     utassert(RegKeyExists(root, str::JoinTemp(pdfProgId, StrL("\\shell\\open\\command"))));
     utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
 
-    // Wine doesn't implement registry transactions: install without one
-    utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
-    utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
-    gTestNoRegTransactions = true;
-    auto noTxResult = InstallRegistryInfo(root, installDir, DesktopShortcut::Create);
-    gTestNoRegTransactions = false;
-    utassert(noTxResult == InstallRegResult::Complete);
-    utassert(str::Eq(ReadRegStrTemp(root, uninstallKey, valueName), installDir));
-    utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 1);
-    utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
+    // Wine doesn't implement registry transactions (ERROR_CALL_NOT_IMPLEMENTED)
+    // and a hive whose transaction resource manager is down fails them with
+    // ERROR_RM_NOT_ACTIVE: install without one
+    for (LSTATUS err : {(LSTATUS)ERROR_CALL_NOT_IMPLEMENTED, (LSTATUS)ERROR_RM_NOT_ACTIVE}) {
+        utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
+        utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
+        utassert(DeleteRegValue(root, uninstallKey, StrL(kRegDesktopShortcut)));
+        gTestRegTransactionError = err;
+        auto noTxResult = InstallRegistryInfo(root, installDir, DesktopShortcut::Create);
+        gTestRegTransactionError = ERROR_SUCCESS;
+        utassert(noTxResult == InstallRegResult::Complete);
+        utassert(str::Eq(ReadRegStrTemp(root, uninstallKey, valueName), installDir));
+        utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 1);
+        utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
+    }
 
     // the pre-install check must see a denied uninstall key, with and without
     // a previous install, and must not create anything
