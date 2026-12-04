@@ -18129,10 +18129,11 @@ ContinueOpenWindow:
         }
     }
 
-    // on by default in debug builds; release builds can opt in by calling
-    // StartUiHangDetector() themselves
-    if (gIsDebugBuild) {
-        StartUiHangDetector();
+    {
+        bool detectInPreview = gIsPreReleaseBuild && gSettings->debugDetectBlockedUI;
+        if (gIsDebugBuild || detectInPreview) {
+            StartUiHangDetector(detectInPreview ? GetLogFilePathTemp() : Str{});
+        }
     }
 
     exitCode = RunMessageLoop();

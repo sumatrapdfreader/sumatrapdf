@@ -1294,6 +1294,8 @@ static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, customScreenDPI), SettingType::Int, 0},
     {(size_t)-1, SettingType::Comment, 0},
+    {offsetof(Settings, debugDetectBlockedUI), SettingType::Bool, false},
+    {(size_t)-1, SettingType::Comment, 0},
     {(size_t)-1, SettingType::Comment, (intptr_t)"You're not expected to change those manually", true},
     {offsetof(Settings, defaultPasswords), SettingType::StringArray, 0, true, true},
     {offsetof(Settings, uiLanguage), SettingType::String, 0, true},
@@ -1345,10 +1347,10 @@ const StructInfo gSettingsInfo = {
     "\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCo"
     "de\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0Translat"
     "eFromLang\0TranslateEngine\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0"
-    "SelectionHandlers\0\0TextSnippets\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0\0DefaultPasswords\0Ui"
-    "Language\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowEx"
-    "panded\0AnnotationsWindowNoteLines\0HelpWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0Ope"
-    "nCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "SelectionHandlers\0\0TextSnippets\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0"
+    "\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowN"
+    "ote\0AnnotationsWindowExpanded\0AnnotationsWindowNoteLines\0HelpWindowPos\0FileStates\0SessionData\0ReopenOnce\0Ti"
+    "meOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu or PostScript file uses page 1 — "
     "taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like "
@@ -1544,24 +1546,25 @@ const StructInfo gSettingsInfo = {
     "information](https://www.sumatrapdfreader.org/docs/Customize-search-translation-services)\0\0predefined text "
     "inserted as a free text annotation from the context menu or the command palette\0\0custom keyboard "
     "shortcuts\0\0color themes\0\0saved groups of tabs\0\0actual resolution of the main screen in DPI, used to show "
-    "documents at their physical size; if 0 or negative, the resolution reported by Windows is used\0\0You're not "
-    "expected to change those manually\0a whitespace separated list of passwords to try when opening a password "
-    "protected document (passwords containing spaces must be quoted)\0[ISO code](langs.html) of the current UI "
-    "language\0SumatraPDF won't offer to update to this version again\0default state of the window. 1 is normal, 2 is "
-    "maximized, 3 is fullscreen, 4 is minimized\0default position (x, y) and size (width, height) of the "
-    "window\0position/size of the floating find window (see SearchUIFloating)\0if true, the Annotations window shows "
-    "the selected annotation's note under the list\0if true, the Annotations window shows every annotation expanded: "
-    "author, date and the full comment\0height of the note preview under the Annotations window's list, in text lines; "
-    "drag its top edge to change it\0position/size of the in-app Help: Manual window\0history of opened files, most "
-    "recently used first. A closed file stays here until it drops off the list or the history is cleared\0windows and "
-    "tabs still open when SumatraPDF was last closed; reopened at startup if RestoreSession is true\0data required for "
-    "reloading documents after an auto-update\0data required to determine when SumatraPDF last checked for "
-    "updates\0value required to determine recency for the OpenCount value in FileStates\0position of the document "
-    "properties window\0if true, check once a day whether an update is available\0API key for SumatraPDF Web. Set from "
-    "File / Link SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF Web site. "
-    "The dialog does not edit it.\0\0Settings below are not recognized by the current version",
+    "documents at their physical size; if 0 or negative, the resolution reported by Windows is used\0\0on Windows "
+    "pre-releases, log a stack trace when the interface stops responding. Restart to apply.\0\0You're not expected to "
+    "change those manually\0a whitespace separated list of passwords to try when opening a password protected document "
+    "(passwords containing spaces must be quoted)\0[ISO code](langs.html) of the current UI language\0SumatraPDF won't "
+    "offer to update to this version again\0default state of the window. 1 is normal, 2 is maximized, 3 is fullscreen, "
+    "4 is minimized\0default position (x, y) and size (width, height) of the window\0position/size of the floating "
+    "find window (see SearchUIFloating)\0if true, the Annotations window shows the selected annotation's note under "
+    "the list\0if true, the Annotations window shows every annotation expanded: author, date and the full "
+    "comment\0height of the note preview under the Annotations window's list, in text lines; drag its top edge to "
+    "change it\0position/size of the in-app Help: Manual window\0history of opened files, most recently used first. A "
+    "closed file stays here until it drops off the list or the history is cleared\0windows and tabs still open when "
+    "SumatraPDF was last closed; reopened at startup if RestoreSession is true\0data required for reloading documents "
+    "after an auto-update\0data required to determine when SumatraPDF last checked for updates\0value required to "
+    "determine recency for the OpenCount value in FileStates\0position of the document properties window\0if true, "
+    "check once a day whether an update is available\0API key for SumatraPDF Web. Set from File / Link SumatraPDF Web. "
+    "Do not share the settings file.\0an empty value means the public SumatraPDF Web site. The dialog does not edit "
+    "it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 208);
+static_assert(dimof(gSettingsFields) == 210);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

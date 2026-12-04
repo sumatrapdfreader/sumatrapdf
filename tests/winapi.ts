@@ -248,6 +248,9 @@ const kernel32 = loadDll("kernel32.dll", {
   Process32NextW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.bool },
   Module32FirstW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.bool },
   Module32NextW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.bool },
+  OpenThread: { args: [FFIType.u32, FFIType.bool, FFIType.u32], returns: FFIType.u64 },
+  SuspendThread: { args: [FFIType.u64], returns: FFIType.u32 },
+  ResumeThread: { args: [FFIType.u64], returns: FFIType.u32 },
   OpenProcess: { args: [FFIType.u32, FFIType.bool, FFIType.u32], returns: FFIType.u64 },
   TerminateProcess: { args: [FFIType.u64, FFIType.u32], returns: FFIType.bool },
   WaitForSingleObject: { args: [FFIType.u64, FFIType.u32], returns: FFIType.u32 },
@@ -653,6 +656,23 @@ export function getWindowThreadId(hwnd: number): number {
     return 0;
   }
   return user32.symbols.GetWindowThreadProcessId(hwnd, null);
+}
+
+export async function withWindowThreadSuspended<T>(hwnd: number, run: () => Promise<T>): Promise<T> {
+  const THREAD_SUSPEND_RESUME = 0x0002;
+  const invalidSuspendCount = 0xffffffff;
+  const handle = kernel32.symbols.OpenThread(THREAD_SUSPEND_RESUME, false, getWindowThreadId(hwnd));
+  if (!handle) throw new Error("OpenThread failed");
+  try {
+    if (kernel32.symbols.SuspendThread(handle) === invalidSuspendCount) throw new Error("SuspendThread failed");
+    try {
+      return await run();
+    } finally {
+      if (kernel32.symbols.ResumeThread(handle) === invalidSuspendCount) throw new Error("ResumeThread failed");
+    }
+  } finally {
+    kernel32.symbols.CloseHandle(handle);
+  }
 }
 
 // GetFocus() and GetCapture() only report state for the calling thread.

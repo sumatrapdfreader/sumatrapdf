@@ -2491,6 +2491,14 @@ const globalPrefs: Field[] = [
   ).ver("2.5"),
   emptyLine(),
 
+  field(
+    "DebugDetectBlockedUI",
+    Bool,
+    false,
+    "on Windows pre-releases, log a stack trace when the interface stops responding. Restart to apply.",
+  ).ver("3.7"),
+  emptyLine(),
+
   comment("You're not expected to change those manually"),
   compactArray("DefaultPasswords", Str, null, "passwords to try when opening a password protected document")
     .secret()

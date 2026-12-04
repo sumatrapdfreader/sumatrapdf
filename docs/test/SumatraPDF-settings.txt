@@ -284,6 +284,8 @@ TabGroups [
 
 CustomScreenDPI = 0
 
+DebugDetectBlockedUI = false
+
 # You're not expected to change those manually
 WindowState = 1
 WindowPos = 0 0 0 0

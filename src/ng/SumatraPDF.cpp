@@ -8645,11 +8645,17 @@ int GpuiMain(int argc, char** argv) {
     }
     StartSumatraControl(gFlags->controlPipeName);
 
-    // on by default in debug builds; release builds can opt in by calling
-    // StartUiHangDetector() themselves
+#if OS_WIN
+    bool detectInPreview = gIsPreReleaseBuild && gSettings->debugDetectBlockedUI;
+    if (gIsDebugBuild || detectInPreview) {
+        TempStr logPath = detectInPreview ? GetPathInAppDataDirTemp(StrL("sumatra-log.txt")) : Str{};
+        StartUiHangDetector(logPath);
+    }
+#else
     if (gIsDebugBuild) {
         StartUiHangDetector();
     }
+#endif
 
     int res = AppShellRun(app);
 #if !OS_WIN && !OS_WASM

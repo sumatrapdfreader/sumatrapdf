@@ -989,6 +989,9 @@ struct Settings {
     // predefined text inserted as a free text annotation from the context
     // menu or the command palette
     Vec<TextSnippet*>* textSnippets;
+    // on Windows pre-releases, log a stack trace when the interface stops
+    // responding. Restart to apply.
+    bool debugDetectBlockedUI;
     // if true, the Annotations window shows the selected annotation's note
     // under the list
     bool annotationsWindowShowNote;
