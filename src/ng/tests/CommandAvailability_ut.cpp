@@ -74,11 +74,18 @@ void CommandAvailability_UnitTests() {
     utassert(PaletteVis(CmdCommandPalette, doc) == CommandVisibility::Hide);
     utassert(PaletteVis(CmdInsertTextSnippet, doc) == CommandVisibility::Hide);
 
-    // a table of contents decides the two commands that show it
-    utassert(MenuVis(CmdToggleBookmarks, doc) == CommandVisibility::Hide);
-    doc.hasToc = true;
+    // Keep unavailable Bookmarks commands disabled in menus and out of the palette.
+    utassert(MenuVis(CmdToggleBookmarks, doc) == CommandVisibility::Disable);
+    utassert(MenuVis(CmdToggleTableOfContents, doc) == CommandVisibility::Disable);
+    utassert(PaletteVis(CmdToggleBookmarks, doc) == CommandVisibility::Hide);
+    utassert(MenuVis(CmdToggleSidebar, doc) == CommandVisibility::Disable);
+
+    // Favorites can supply a Bookmarks tree for a document without an outline.
+    doc.hasSidebarToc = true;
     utassert(MenuVis(CmdToggleBookmarks, doc) == CommandVisibility::Show);
     utassert(MenuVis(CmdToggleTableOfContents, doc) == CommandVisibility::Show);
+    utassert(MenuVis(CmdToggleSidebar, doc) == CommandVisibility::Show);
+    doc.hasSidebarToc = false;
 
     utassert(PaletteVis(CmdAutoGenerateTOC, doc) == CommandVisibility::Hide);
     doc.engineKind = kindEngineMupdf;
@@ -98,6 +105,8 @@ void CommandAvailability_UnitTests() {
     utassert(MenuVis(CmdToggleFreePan, doc) == CommandVisibility::Hide);
     doc.isFixedPage = true;
     utassert(MenuVis(CmdToggleFreePan, doc) == CommandVisibility::Show);
+    utassert(MenuVis(CmdToggleSidebar, doc) == CommandVisibility::Show);
+    utassert(MenuVis(CmdToggleBookmarks, doc) == CommandVisibility::Disable);
 
     utassert(PaletteVis(CmdMergePDF, doc) == CommandVisibility::Hide);
     doc.isPdf = true;
