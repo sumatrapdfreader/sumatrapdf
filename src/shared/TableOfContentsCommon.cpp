@@ -141,6 +141,14 @@ struct TocFavoriteDest : IPageDestination {
     ~TocFavoriteDest() override { str::Free(storedPage); }
 };
 
+IPageDestination* NewTocFavoriteDest(Str storedPage, PointF scrollPos, int page) {
+    return new TocFavoriteDest(storedPage, scrollPos, page);
+}
+
+bool IsTocFavoriteDest(IPageDestination* dest) {
+    return dest && dest->GetKind() == kindTocFavorite;
+}
+
 static FileState* TocFavoriteState(WindowTab* tab) {
     return tab && tab->ctrl ? GetFavByFilePath(tab->ctrl->GetFilePath()) : nullptr;
 }
@@ -198,7 +206,7 @@ TocTree* LoadTocWithFavorites(WindowTab* tab) {
         int page = ParseStoredPagePos(fav->pageNo).pageNo;
         TocItem* item = AllocTocItem(nullptr, FavReadableNameTemp(fav), page);
         item->parent = group;
-        item->dest = new TocFavoriteDest(fav->pageNo, fav->scrollPos, page);
+        item->dest = NewTocFavoriteDest(fav->pageNo, fav->scrollPos, page);
         *next = item;
         next = &item->next;
     }

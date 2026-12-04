@@ -137,6 +137,7 @@ void Layout_UnitTests();
 void VirtCtrl_UnitTests();
 bool PlatformTextCache_UnitTest();
 bool TableOfContents_UnitTestSnapshotNamedDest();
+bool TableOfContents_UnitTestFavoriteTooltip();
 bool Translations_UnitTestUnescape();
 bool Translations_UnitTestLocale();
 bool Translations_UnitTestLookup();
@@ -1264,6 +1265,7 @@ int RunAppUnitTests(bool forAi) {
     LayoutWin_UnitTests();
     VirtCtrl_UnitTests();
     utassert(TableOfContents_UnitTestSnapshotNamedDest());
+    utassert(TableOfContents_UnitTestFavoriteTooltip());
     utassert(Translations_UnitTestUnescape());
     utassert(Translations_UnitTestLocale());
     utassert(Translations_UnitTestLookup());

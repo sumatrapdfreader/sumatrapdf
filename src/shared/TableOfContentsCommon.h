@@ -6,6 +6,8 @@
 IPageDestination* SnapshotDestForDeferredNav(IPageDestination* dest, int tocPageNo);
 TocTree* LoadTocWithFavorites(WindowTab*);
 bool FollowTocFavorite(MainWindow*, IPageDestination*);
+IPageDestination* NewTocFavoriteDest(Str storedPage, PointF scrollPos, int page);
+bool IsTocFavoriteDest(IPageDestination*);
 TocItem* FindTocItemByTitlePage(TocItem* item, Str title, int pageNo);
 struct GoToTocLinkData {
     WindowTab* tab = nullptr;
