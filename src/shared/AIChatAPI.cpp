@@ -409,9 +409,13 @@ static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
     Str env = gSettings->customAI.apiKeyEnv;
     if (len(env) > 0) {
         TempStr value = GetEnvVariableTemp(env);
-        if (len(value) > 0) {
+        if (!str::IsEmptyOrWhiteSpace(value)) {
             key = value;
         }
+    }
+    if (str::IsEmptyOrWhiteSpace(key)) {
+        error = str::Dup(StrL("Set CustomAI.ApiKey or set the environment variable named by CustomAI.ApiKeyEnv."));
+        return false;
     }
     for (int i = 0; i < len(key); i++) {
         char c = key.s[i];

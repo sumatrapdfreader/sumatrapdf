@@ -15,7 +15,7 @@ export async function testit(): Promise<void> {
   const server = { port: (await started).port! };
   const appdata = writeAppdata(
     "custom-ai",
-    `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n ApiKeyEnv = SUMATRA_CUSTOM_AI_TEST_KEY\n Model = fixture-model\n]\n`,
+    `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n ApiKeyEnv = SUMATRA_CUSTOM_AI_TEST_KEY\n ApiKey = unused-file-key\n Model = fixture-model\n]\n`,
   );
   try {
     await withControlledSumatra(
@@ -69,6 +69,26 @@ export async function testit(): Promise<void> {
         if (result[0] !== 0) throw new Error(`Configured API key was not used: ${result[1]}`);
       },
       ["-appdata", directKey],
+      { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
+    );
+    const missingKey = writeAppdata(
+      "custom-ai-missing-key",
+      `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n ApiKeyEnv = SUMATRA_CUSTOM_AI_TEST_KEY\n Model = fixture-model\n]\n`,
+    );
+    await withControlledSumatra(
+      EXE,
+      async (client) => {
+        const result = await client.request(ControlCommand.TestAIChat, [
+          kCustomAPIBackend,
+          tmpPath("document.pdf"),
+          "missing key",
+        ]);
+        const error = String(result[1]);
+        if (result[0] === 0 || !error.includes("CustomAI.ApiKey") || !error.includes("CustomAI.ApiKeyEnv")) {
+          throw new Error(`Missing credentials did not produce a settings error: ${result}`);
+        }
+      },
+      ["-appdata", missingKey],
       { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
     );
   } finally {

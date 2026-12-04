@@ -97,14 +97,18 @@ void RestrictedUseConfigTest() {
 void CrashReportSettingsTest() {
     Settings* settings =
         NewSettings(StrL("OnlineApiKey = test-web-key\nDefaultPasswords = test-password\n"
+                         "CustomAI [\n  ApiKey = test-custom-ai-key\n  ApiKeyEnv = TEST_CUSTOM_AI_KEY\n]\n"
                          "SessionData [\n  [\n    TabStates [\n      [\n"
                          "        FilePath = C:/test/session.pdf\n      ]\n    ]\n  ]\n]\n"));
     Str all = SerializeSettings(settings, {}, SerializeOpt::All);
     Str report = SerializeSettings(settings, {}, SerializeOpt::NoSecrets);
     utassert(str::Contains(all, StrL("test-web-key")));
     utassert(str::Contains(all, StrL("test-password")));
+    utassert(str::Contains(all, StrL("test-custom-ai-key")));
     utassert(!str::Contains(report, StrL("test-web-key")));
     utassert(!str::Contains(report, StrL("test-password")));
+    utassert(!str::Contains(report, StrL("test-custom-ai-key")));
+    utassert(str::Contains(report, StrL("TEST_CUSTOM_AI_KEY")));
     utassert(str::Contains(report, StrL("session.pdf")));
     utassert(!settings->disableCrashReports);
     utassert(settings->checkForUpdates);

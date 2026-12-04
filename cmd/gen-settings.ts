@@ -782,9 +782,14 @@ const customAI: Field[] = [
     "ApiKeyEnv",
     Str,
     "CUSTOM_AI_API_KEY",
-    "environment variable holding the API key; takes precedence over ApiKey",
+    "name of the environment variable holding the API key. A non-empty value takes precedence over ApiKey",
   ),
-  field("ApiKey", Str, "", "API key; prefer ApiKeyEnv, which keeps it out of this file").secret(),
+  field(
+    "ApiKey",
+    Str,
+    "",
+    "API key stored in this file. Provide a key here or in the variable named by ApiKeyEnv. Crash report settings omit this field",
+  ).secret(),
   field("Model", Str, "", "model ID accepted by the provider"),
   field("Models", Str, "", "additional model IDs, comma-separated"),
   field(

@@ -601,10 +601,11 @@ struct CustomAI {
     Str name;
     // OpenAI-compatible API base URL, such as https://api.deepseek.com/v1
     Str baseURL;
-    // environment variable holding the API key; takes precedence over
-    // ApiKey
+    // name of the environment variable holding the API key. A non-empty
+    // value takes precedence over ApiKey
     Str apiKeyEnv;
-    // API key; prefer ApiKeyEnv, which keeps it out of this file
+    // API key stored in this file. Provide a key here or in the variable
+    // named by ApiKeyEnv. Crash report settings omit this field
     Str apiKey;
     // model ID accepted by the provider
     Str model;
