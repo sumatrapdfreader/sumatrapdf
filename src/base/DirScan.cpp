@@ -4,6 +4,7 @@
 #include "base/Base.h"
 #include "base/File.h"
 #include "base/StrQueue.h"
+#include "base/UITask.h"
 
 #if OS_WIN
 #include "base/Win.h"
@@ -207,6 +208,7 @@ void AdvanceDirIter(DirIter::iterator* it, int n) {
     if (it->didFinish) {
         return;
     }
+    LOG_UI_BLOCKING_OP("directory enumeration '%s'", it->di->dir);
 
     bool includeFiles = it->di->includeFiles;
     bool includeDirs = it->di->includeDirs;

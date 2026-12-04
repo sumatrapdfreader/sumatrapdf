@@ -31,6 +31,7 @@
 #endif
 #endif
 
+#include "base/UITask.h"
 #include "base/File.h"
 
 static bool StatPath(Str path, struct stat& st) {
@@ -594,6 +595,7 @@ bool WriteFileAtomic(Str path, Str data) {
     if (len(path) == 0) {
         return false;
     }
+    LOG_UI_BLOCKING_OP("file::WriteFileAtomic '%s'", path);
     TempStr dir = path::GetDirTemp(path);
     char* tempPath = CStrTemp(path::JoinTemp(len(dir) ? dir : StrL("."), StrL(".tmp.XXXXXX")));
     int fd = mkstemp(tempPath);

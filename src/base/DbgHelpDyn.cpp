@@ -299,6 +299,32 @@ static void AppendAddress(str::Builder& s, DWORD64 addr) {
     s.Append(fmt("%p", p));
 }
 
+// Module-relative addresses can be resolved offline with the matching image and PDB.
+void AppendRawFrame(str::Builder& s, u64 address) {
+    MEMORY_BASIC_INFORMATION memory{};
+    const void* pc = reinterpret_cast<const void*>(address);
+    if (VirtualQuery(pc, &memory, sizeof(memory)) && memory.Type == MEM_IMAGE) {
+        WCHAR path[MAX_PATH];
+        DWORD n = GetModuleFileNameW((HMODULE)memory.AllocationBase, path, dimof(path));
+        if (n > 0 && n < dimof(path)) {
+            Str name = path::GetBaseNameTemp(ToUtf8Temp(WStr(path, n)));
+            u64 rva = address - (uintptr_t)memory.AllocationBase;
+            s.Append(fmt("  %s+0x%llx (pc=0x%llx)\n", name, rva, address));
+            return;
+        }
+    }
+    s.Append(fmt("  unknown (pc=0x%llx)\n", address));
+}
+
+bool AppendRawCallstack(str::Builder& s) {
+    void* frames[32];
+    USHORT n = CaptureStackBackTrace(1, dimof(frames), frames, nullptr);
+    for (USHORT i = 0; i < n; i++) {
+        AppendRawFrame(s, (uintptr_t)frames[i]);
+    }
+    return n > 0;
+}
+
 void GetAddressInfo(str::Builder& s, DWORD64 addr, bool compact) {
     char buf[sizeof(SYMBOL_INFO) + (kMaxSymLen * sizeof(char))];
     SYMBOL_INFO* symInfo = (SYMBOL_INFO*)buf;

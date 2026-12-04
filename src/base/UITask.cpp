@@ -3,13 +3,15 @@
 
 #include "base/Base.h"
 #if OS_WIN
+#include "base/WinDynCalls.h"
 #include "base/Win.h"
 #endif
+#include "base/DbgHelpDyn.h"
 #include "base/Timer.h"
 #include "base/UITask.h"
 
 namespace uitask {
-static ThreadId gMainUIThreadId = 0;
+static AtomicPtr gMainUIThreadId = nullptr;
 static AtomicBool gInitialized = 0;
 static AtomicBool gWasDestroyed = 0;
 static bool gDestroying = false;
@@ -115,7 +117,7 @@ constexpr const WCHAR* kUiTaskClassName = L"UITask_Wnd_Class";
 #endif
 
 void Initialize(Dispatch dispatch) {
-    gMainUIThreadId = GetCurrentThreadId();
+    AtomicPtrSet(&gMainUIThreadId, (void*)(uintptr_t)GetCurrentThreadId());
     AtomicBoolSet(&gWasDestroyed, false);
 #if OS_WIN
     gDispatch = dispatch;
@@ -256,6 +258,21 @@ bool Post(const Func0& f, Kind kind) {
 }
 
 bool IsMainUIThread() {
-    return GetCurrentThreadId() == gMainUIThreadId;
+    return GetCurrentThreadId() == (uintptr_t)AtomicPtrGet(&gMainUIThreadId);
 }
 } // namespace uitask
+
+void logUIBlockingOp(Str msg, i64 duration, bool* alreadyLogged) {
+    if (duration <= kUIBlockingOpMs || !alreadyLogged || !uitask::IsMainUIThread() || *alreadyLogged) {
+        return;
+    }
+
+    *alreadyLogged = true;
+    str::Builder report;
+    report.Append(fmt("UI thread blocked for %lld ms in %s\n", duration, msg));
+    report.Append(StrL("Raw UI stack (module+RVA)\n"));
+    if (!dbghelp::AppendRawCallstack(report)) {
+        report.Append(StrL("UI stack unavailable\n"));
+    }
+    log(ToStr(report));
+}

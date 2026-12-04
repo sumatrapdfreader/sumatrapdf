@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/AutoWin.h"
+#include "base/UITask.h"
 #if OS_WIN
 #include <io.h>
 #else
@@ -669,6 +670,7 @@ bool GetCachedAttributesEx(Str path, WIN32_FILE_ATTRIBUTE_DATA* out) {
     if (len(path) == 0 || !out) {
         return false;
     }
+    LOG_UI_BLOCKING_OP("path::GetCachedAttributesEx '%s'", path);
 
     const bool network = IsOnNetworkDrive(path);
 
@@ -799,6 +801,7 @@ static TempWStr LongPathTemp(WStr path) {
 }
 
 static TempWStr NormalizeTemp(WStr path) {
+    LOG_UI_BLOCKING_OP("path::NormalizeTemp '%s'", path);
     WCHAR* pathZ = CWStrTemp(path);
     // GetFullPathNameW is path-string math only (relative→absolute, collapse
     // . / ..). It does not require the path to exist and does not hit the
@@ -885,6 +888,7 @@ bool IsSame(Str path1, Str path2) {
     if (str::EqI(path1, path2)) {
         return true;
     }
+    LOG_UI_BLOCKING_OP("path::IsSame '%s' and '%s'", path1, path2);
 
     WCHAR* path1W = CWStrTemp(path1);
     WCHAR* path2W = CWStrTemp(path2);
@@ -1027,6 +1031,7 @@ bool IsCloudPlaceholder(Str path) {
 // "fixed NTFS cloud-placeholder". Slow saves / opens are usually explained by
 // the drive, not by the document. Can be slow on a network drive: log only.
 TempStr StorageInfoTemp(Str path) {
+    LOG_UI_BLOCKING_OP("path::StorageInfoTemp '%s'", path);
     WCHAR fullPath[MAX_PATH]{};
     if (!GetFullPathNameW(CWStrTemp(path), dimof(fullPath), fullPath, nullptr)) {
         return str::DupTemp(StrL("unknown"));
@@ -1223,6 +1228,7 @@ bool IsAbsolute(Str path) {
 }
 
 TempStr GetNonVirtualTemp(Str virtualPath) {
+    LOG_UI_BLOCKING_OP("path::GetNonVirtualTemp '%s'", virtualPath);
     HANDLE hFile = CreateFileW(CWStrTemp(virtualPath), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hFile == INVALID_HANDLE_VALUE) {
@@ -1294,6 +1300,7 @@ int ReadN(Str path, u8* buf, size_t toRead) {
 }
 
 Str ReadFileWithArena(Str filePath, Arena* a) {
+    LOG_UI_BLOCKING_OP("file::ReadFileWithArena '%s'", filePath);
     char* d = nullptr;
     int res;
     int size = 0;
@@ -1459,6 +1466,7 @@ Str ReadFileWithArena(Str filePath, Arena* a) {
     if (len(filePath) == 0) {
         return {};
     }
+    LOG_UI_BLOCKING_OP("file::ReadFileWithArena '%s'", filePath);
     HANDLE h = OpenForSequentialRead(filePath);
     if (h == INVALID_HANDLE_VALUE) {
         return {};
@@ -1701,6 +1709,7 @@ bool SetZoneIdentifier(Str filePath, int zoneId) {
 }
 
 bool DeleteZoneIdentifier(Str filePath) {
+    LOG_UI_BLOCKING_OP("file::DeleteZoneIdentifier '%s'", filePath);
     TempStr path = str::JoinTemp(filePath, StrL(":Zone.Identifier"));
     if (DeleteFileW(CWStrTemp(path))) {
         return true;
@@ -1743,6 +1752,7 @@ bool WriteFileAtomic(Str path, Str data) {
     if (len(path) == 0) {
         return false;
     }
+    LOG_UI_BLOCKING_OP("file::WriteFileAtomic '%s'", path);
     TempStr dir = path::GetDirTemp(path);
     WCHAR tempPathW[MAX_PATH]{};
     if (!GetTempFileNameW(len(dir) ? CWStrTemp(dir) : L".", L"tmp", 0, tempPathW)) {

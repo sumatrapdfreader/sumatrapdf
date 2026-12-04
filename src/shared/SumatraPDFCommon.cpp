@@ -3862,6 +3862,7 @@ static bool IsThumbnailBatchStale(int gen) {
 // a network share that's away waits out a network timeout (#6474)
 static RegenerateThumbnailsData* NewRegenerateThumbnailsData(ThumbnailsToMake which) {
     Vec<FileState*> all;
+    LOG_UI_BLOCKING_OP("NewRegenerateThumbnailsData (%d history files)", len(all));
     if (gSettings->homePageSortByFrequentlyRead) {
         FileHistoryGetFrequencyOrder(all);
     } else {

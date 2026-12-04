@@ -555,6 +555,7 @@ static bool SaveSettings(bool force) {
     if (len(path) == 0) {
         return false;
     }
+    LOG_UI_BLOCKING_OP("SaveSettings '%s'", path);
     // startup save is skipped under -for-testing, so the file can be missing
     // while these bytes still match the last in-memory snapshot
     bool missing = !file::Exists(path);

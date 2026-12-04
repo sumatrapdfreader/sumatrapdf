@@ -6,6 +6,7 @@
 #if OS_WIN
 #include "base/AutoWin.h"
 #include "base/File.h"
+#include "base/UITask.h"
 #include "base/Win.h"
 #include "base/FileWatcher.h"
 
@@ -573,6 +574,7 @@ static void DeleteWatchedFile(WatchedFile* wf) {
 
 // Returns a token for FileWatcherUnsubscribe. Collected callbacks can still run after unsubscribe.
 WatchedFile* FileWatcherSubscribe(Str path, const FileWatchCallback& onFileChangedCb, bool enableManualCheck) {
+    LOG_UI_BLOCKING_OP("FileWatcherSubscribe '%s'", path);
     if (!file::Exists(path)) {
         logf("FileWatcherSubscribe: '%s' doesn't exist\n", path);
         return nullptr;
