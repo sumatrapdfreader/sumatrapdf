@@ -2006,6 +2006,44 @@ void LogLastError(DWORD err) {
     logf("LogLastError: 0x%x (%d) '%s'\n", (int)err, (int)err, msg);
 }
 
+// Handle exhaustion (USER / GDI objects, desktop heap) is the usual cause;
+// an unregistered class or a destroyed parent are the others.
+void LogCreateWindowFailed(Str what, DWORD err, HINSTANCE inst, const WCHAR* className, DWORD style, DWORD exStyle,
+                           HWND parent) {
+    TempStr cls = StrL("(null)");
+    int classOk = -1;
+    if (className) {
+        if (IS_INTRESOURCE(className)) {
+            cls = fmt("atom %d", (int)(uintptr_t)className);
+        } else {
+            cls = ToUtf8Temp(className);
+        }
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        classOk = GetClassInfoExW(inst, className, &wc) ? 1 : 0;
+    }
+    WCHAR desktop[128]{};
+    HDESK hdesk = GetThreadDesktop(GetCurrentThreadId());
+    if (!hdesk || !GetUserObjectInformationW(hdesk, UOI_NAME, desktop, sizeof(desktop) - sizeof(WCHAR), nullptr)) {
+        desktop[0] = 0;
+    }
+    DWORD errCopy = err;
+    TempStr errMsg = GetLastErrorStrTemp(errCopy);
+    if (str::IsNull(errMsg)) {
+        errMsg = StrL("");
+    }
+    str::TrimWSInPlace(errMsg, str::TrimOpt::Both);
+    logf(
+        "%s: CreateWindowExW failed, lastError: %d '%s', class: '%s' registered: %d, style: 0x%x, exStyle: 0x%x, "
+        "parent: 0x%p isWindow: %d\n",
+        what, (int)err, errMsg, cls, classOk, (int)style, (int)exStyle, parent, parent ? (int)IsWindow(parent) : -1);
+    HANDLE proc = GetCurrentProcess();
+    logf("%s: USER objects: %d (peak %d), GDI objects: %d (peak %d), desktop: '%s'\n", what,
+         (int)GetGuiResources(proc, GR_USEROBJECTS), (int)GetGuiResources(proc, GR_USEROBJECTS_PEAK),
+         (int)GetGuiResources(proc, GR_GDIOBJECTS), (int)GetGuiResources(proc, GR_GDIOBJECTS_PEAK),
+         ToUtf8Temp(desktop));
+}
+
 TempStr GetSpecialFolderTemp(int csidl, bool createIfMissing) {
     if (createIfMissing) {
         csidl = csidl | CSIDL_FLAG_CREATE;

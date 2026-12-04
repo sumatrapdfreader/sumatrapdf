@@ -336,6 +336,9 @@ TempStr CpuFeaturesTemp();
 
 TempStr GetLastErrorStrTemp(DWORD& err);
 void LogLastError(DWORD err = 0);
+// why a CreateWindowEx failed; pass GetLastError() taken right after the call
+void LogCreateWindowFailed(Str what, DWORD err, HINSTANCE inst, const WCHAR* className, DWORD style, DWORD exStyle,
+                           HWND parent);
 TempStr GetSpecialFolderTemp(int csidl, bool createIfMissing = false);
 // initialCch is only a starting guess; tests pass a tiny value to force the retry
 TempStr GetTempDirTemp(int initialCch = MAX_PATH);

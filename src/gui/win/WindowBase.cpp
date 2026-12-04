@@ -1896,6 +1896,11 @@ HWND ControlBase::CreateControl(const CreateControlArgs& args) {
     HINSTANCE inst = GetInstance();
     void* createParams = static_cast<HwndBase*>(this);
     hwnd = ::CreateWindowExW(exStyle, args.className.s, L"", style, x, y, dx, dy, parent, id, inst, createParams);
+    if (!hwnd) {
+        // log before ReportIf: the debug report uploads the log
+        LogCreateWindowFailed(StrL("ControlBase::CreateControl"), GetLastError(), inst, args.className.s, style,
+                              exStyle, parent);
+    }
     ReportIf(!hwnd);
     if (!hwnd) {
         return nullptr;
