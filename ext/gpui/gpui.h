@@ -4954,6 +4954,8 @@ float ScrollbarSlideOffset(float trackWidth, float position);
 void WindowScrollFadeSweep(Window* win);
 void WindowScrollFadeFree(Window* win);
 
+void WindowForgetPaintedInputs(Window* win);
+
 enum class IconName : uint8_t {
     None = 0,
     ALargeSmall,
@@ -8072,6 +8074,8 @@ struct InputState {
     bool focused = false;
 
     Window* focusWin = nullptr;
+
+    Window* paintWin = nullptr;
     bool disabled = false;
     bool readonly = false;
 
