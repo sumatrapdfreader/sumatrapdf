@@ -264,6 +264,10 @@ MenuDef menuDefShow[] = {
         0,
     },
     {
+        TrN("Find Annotation"),
+        CmdFindAnnotation,
+    },
+    {
         TrN("&Highlight Form Fields"),
         CmdToggleHighlightFormFields,
     },

@@ -91,8 +91,12 @@ export async function testit(): Promise<void> {
         fail(`Selection shows '${t}' without a selection`);
       }
     }
-    if (!submenu(rows, "Show").some((r) => r.title === "Thumbnails")) {
+    const show = submenu(rows, "Show").map((r) => r.title);
+    if (!show.includes("Thumbnails")) {
       fail("no Show > Thumbnails");
+    }
+    if (show.includes("Find Annotation")) {
+      fail("the context menu should only offer annotation search under Annotations");
     }
     const annotations = submenu(rows, "Annotations").map((r) => r.title);
     if (!annotations.includes("Find")) {
