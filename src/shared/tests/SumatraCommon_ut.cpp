@@ -32,11 +32,13 @@
 #include "gui/PlatformFont.h"
 #include "gui/PlatformText.h"
 #include "HtmlFormatter.h"
+#include "SumatraConfig.h"
 #if OS_WIN
 #include "base/ScopedWin.h"
 #include "SumatraDialogs.h"
 #include "Print.h"
 #endif
+#include "SumatraLog.h"
 
 struct OpenDdeArgs {
     bool parsed = false;
@@ -451,6 +453,31 @@ void ParseFileArgsTest() {
 
 #if OS_WIN
 void ParseCommandLineTest() {
+    {
+        Flags i;
+        WStr cmd =
+            WStrL(L"SumatraPDF.exe -sendmeafile-url http://localhost:8080 -sendmeafile-api-key test-key foo.pdf");
+        ParseFlags(GetPermArena(), cmd, i);
+        utassert(str::Eq(i.sendMeAFileUrl, StrL("http://localhost:8080")));
+        utassert(str::Eq(i.sendMeAFileApiKey, StrL("test-key")));
+        utassert(len(i.fileNames) == 1 && str::Eq(i.fileNames[0], StrL("foo.pdf")));
+        utassert(!str::Contains(CommandLineForLog(ToUtf8Temp(cmd)), StrL("test-key")));
+
+        SetSendMeAFileOverrides(i.sendMeAFileUrl, i.sendMeAFileApiKey);
+        utassert(str::Eq(SendMeAFileUrl(), i.sendMeAFileUrl));
+        utassert(str::Eq(SendMeAFileUploadKeyTemp(), i.sendMeAFileApiKey));
+        SetSendMeAFileOverrides({}, {});
+        utassert(str::Eq(SendMeAFileUrl(), StrL("https://sendmeafile.arslexis.io")));
+    }
+
+    {
+        Flags i;
+        ParseFlags(GetPermArena(), WStrL(L"SumatraPDF.exe -sendmeafile-api-key -for-testing -sendmeafile-url"), i);
+        utassert(i.forTesting);
+        utassert(len(i.sendMeAFileApiKey) == 0 && len(i.sendMeAFileUrl) == 0);
+        utassert(len(i.fileNames) == 0);
+    }
+
     {
         Flags i;
         ParseFlags(GetPermArena(), L"SumatraPDF.exe -install -no-desktop-shortcut", i);

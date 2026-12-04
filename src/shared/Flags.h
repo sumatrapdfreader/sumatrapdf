@@ -52,6 +52,8 @@ struct Flags {
     Str logFile;
     Str updateSelfTo;
     Str deleteFile;
+    Str sendMeAFileUrl;
+    Str sendMeAFileApiKey;
     StrVec fileNames;
     // pathsToBenchmark contain 2 strings per each file to benchmark:
     // - name of the file to benchmark

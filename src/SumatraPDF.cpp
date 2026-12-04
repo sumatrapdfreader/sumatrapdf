@@ -17044,7 +17044,7 @@ static void ApplyHtmlBackendFlag(Str name) {
 
 static void LogCommandLine() {
     TempStr s = ToUtf8Temp(AppCommandLine());
-    logf("'%s'\n  ver %s\n", Str(s), StrL(UPDATE_CHECK_VERA));
+    logf("'%s'\n  ver %s\n", CommandLineForLog(s), StrL(UPDATE_CHECK_VERA));
     LogParentProcessChain();
 }
 
@@ -17332,6 +17332,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
 
     ParseFlags(GetPermArena(), AppCommandLine(), flags, Str(gToolNames));
     gCli = &flags;
+    SetSendMeAFileOverrides(flags.sendMeAFileUrl, flags.sendMeAFileApiKey);
     gForTesting = flags.forTesting;
     if (gDrivenByTool) {
         gDontSaveSettings = true;

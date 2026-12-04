@@ -95,6 +95,8 @@ const args = [
     "LogPerfFile", "log-perf-file",
     "ConfigureRestrictedUse", "configure-restricted-use",
     "WithThumbnails", "with-thumbnails",
+    "SendMeAFileUrl", "sendmeafile-url",
+    "SendMeAFileApiKey", "sendmeafile-api-key",
 ];
 
 function generateCode(): string {

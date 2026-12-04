@@ -12,6 +12,13 @@
 #endif
 #include "SumatraLog.h"
 
+Str CommandLineForLog(Str cmdLine) {
+    if (str::ContainsI(cmdLine, StrL("sendmeafile-api-key"))) {
+        return StrL("(command line contains an upload key)");
+    }
+    return cmdLine;
+}
+
 #if OS_WIN
 constexpr const WCHAR* kPipeName = L"\\\\.\\pipe\\LOCAL\\ArsLexis-Logger";
 #endif
@@ -437,7 +444,7 @@ void LogParentProcessChain() {
         seen[nSeen++] = parentPid;
 
         TempStr path = GetProcessImagePathTemp(parentPid);
-        TempStr cmd = GetProcessCommandLineTemp(parentPid);
+        Str cmd = CommandLineForLog(GetProcessCommandLineTemp(parentPid));
         if (path && cmd) {
             logf("  [%d] pid=%u path='%s'\n      cmdline='%s'\n", depth, parentPid, path, cmd);
         } else if (path) {

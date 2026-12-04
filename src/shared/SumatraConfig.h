@@ -15,6 +15,8 @@ extern bool gDisableDocumentRestrictions;
 // doesn't save settings
 extern bool gForTesting;
 TempStr BuiltOnDate();
+void SetSendMeAFileOverrides(Str url, Str apiKey);
+Str SendMeAFileUrl();
 TempStr SendMeAFileUploadKeyTemp();
 extern Str currentVersion; // e.g. "3.2.1138"
 extern Str gitCommitId;

@@ -8335,6 +8335,7 @@ int GpuiMain(int argc, char** argv) {
 
     gFlags = new Flags();
     ParseCommandLine(*gFlags, argc, argv);
+    SetSendMeAFileOverrides(gFlags->sendMeAFileUrl, gFlags->sendMeAFileApiKey);
 #if OS_WASM
     // a page has no command line; `?file=` names a document in MEMFS
     if (TempStr path = WasmQueryFileTemp(); len(path) > 0) {

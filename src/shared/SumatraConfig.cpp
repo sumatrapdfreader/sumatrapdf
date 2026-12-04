@@ -45,7 +45,23 @@ Str gitCommitId = Str(QM(GIT_COMMIT_ID));
 Str gitCommitId;
 #endif
 
+static Str gSendMeAFileUrl;
+static Str gSendMeAFileApiKey;
+
+// Set at startup using strings from the command-line parser's permanent arena.
+void SetSendMeAFileOverrides(Str url, Str apiKey) {
+    gSendMeAFileUrl = url;
+    gSendMeAFileApiKey = apiKey;
+}
+
+Str SendMeAFileUrl() {
+    return gSendMeAFileUrl ? gSendMeAFileUrl : StrL("https://sendmeafile.arslexis.io");
+}
+
 TempStr SendMeAFileUploadKeyTemp() {
+    if (gSendMeAFileApiKey) {
+        return str::DupTemp(gSendMeAFileApiKey);
+    }
 #ifdef SENDMEAFILE_UPLOAD_KEY_XOR
     constexpr u8 kUploadKeyMask = 0x5a;
     Str encoded = StrL(QM(SENDMEAFILE_UPLOAD_KEY_XOR));
