@@ -7,6 +7,7 @@
 constexpr int kMaxValidationDepth = 32;
 constexpr uint8_t kAllowedObject = 1;
 constexpr uint8_t kTimestampWidget = 2;
+constexpr uint8_t kApprovalWidget = 3;
 
 static bool PdfTailWhitespace(char c) {
     return c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ';
@@ -138,18 +139,63 @@ static bool MarkValidationObjects(fz_context* ctx, pdf_obj* obj, int oldSize, in
     return true;
 }
 
-static bool AddedTimestampField(fz_context* ctx, pdf_obj* field, int oldSize) {
+static int AddedSigningField(fz_context* ctx, pdf_document* doc, pdf_obj* field, int oldSize, int rev,
+                             int64_t xrefOffset) {
     static const char* const keys[] = {"Type", "Subtype", "FT", "T", "Rect", "F", "P", "V", "AP", "DR", nullptr};
     pdf_obj* value = pdf_dict_get(ctx, field, PDF_NAME(V));
     if (pdf_to_num(ctx, field) < oldSize || !pdf_is_dict(ctx, value) ||
-        !HasName(ctx, pdf_dict_get(ctx, value, PDF_NAME(Type)), "DocTimeStamp") ||
-        !HasName(ctx, pdf_dict_get(ctx, value, PDF_NAME(SubFilter)), "ETSI.RFC3161") ||
-        !pdf_dict_get(ctx, value, PDF_NAME(Contents)) || pdf_dict_get(ctx, field, PDF_NAME(FT)) != PDF_NAME(Sig) ||
-        !SameDictExcept(ctx, field, nullptr, keys)) {
-        return false;
+        !pdf_is_string(ctx, pdf_dict_get(ctx, value, PDF_NAME(Contents))) ||
+        pdf_dict_get(ctx, field, PDF_NAME(FT)) != PDF_NAME(Sig) || !SameDictExcept(ctx, field, nullptr, keys)) {
+        return 0;
     }
+
     pdf_obj* rect = pdf_dict_get(ctx, field, PDF_NAME(Rect));
-    return pdf_array_len(ctx, rect) == 4 && fz_is_empty_rect(pdf_to_rect(ctx, rect));
+    if (pdf_array_len(ctx, rect) != 4) {
+        return 0;
+    }
+    pdf_obj* type = pdf_dict_get(ctx, value, PDF_NAME(Type));
+    pdf_obj* subFilter = pdf_dict_get(ctx, value, PDF_NAME(SubFilter));
+    if (HasName(ctx, type, "DocTimeStamp") && HasName(ctx, subFilter, "ETSI.RFC3161") &&
+        fz_is_empty_rect(pdf_to_rect(ctx, rect))) {
+        return PDF_SIGNING_UPDATE_VALIDATION;
+    }
+    if (type != PDF_NAME(Sig) || pdf_to_num(ctx, value) < oldSize ||
+        pdf_dict_get(ctx, field, PDF_NAME(Type)) != PDF_NAME(Annot) ||
+        pdf_dict_get(ctx, field, PDF_NAME(Subtype)) != PDF_NAME(Widget) ||
+        (!HasName(ctx, subFilter, "ETSI.CAdES.detached") && !HasName(ctx, subFilter, "adbe.pkcs7.detached"))) {
+        return 0;
+    }
+
+    // An approval signature must cover the revision that adds its field.
+    pdf_obj* range = pdf_dict_get(ctx, value, PDF_NAME(ByteRange));
+    if (pdf_array_len(ctx, range) != 4) {
+        return 0;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (!pdf_is_int(ctx, pdf_array_get(ctx, range, i))) {
+            return 0;
+        }
+    }
+    int64_t start = pdf_to_int64(ctx, pdf_array_get(ctx, range, 0));
+    int64_t gapStart = pdf_to_int64(ctx, pdf_array_get(ctx, range, 1));
+    int64_t gapEnd = pdf_to_int64(ctx, pdf_array_get(ctx, range, 2));
+    int64_t tailLen = pdf_to_int64(ctx, pdf_array_get(ctx, range, 3));
+    if (start != 0 || gapStart <= 0 || gapEnd <= gapStart || gapEnd > xrefOffset || tailLen <= 0 ||
+        tailLen > doc->file_size - gapEnd || SignedXrefOffset(ctx, doc, gapEnd + tailLen) != xrefOffset) {
+        return 0;
+    }
+
+    const char* name = pdf_dict_get_text_string(ctx, field, PDF_NAME(T));
+    if (!name || !*name || strchr(name, '.')) {
+        return 0;
+    }
+    pdf_locked_fields* locked = pdf_find_locked_fields(ctx, doc, rev + 1);
+    if (!locked) {
+        return 0;
+    }
+    bool canSign = !pdf_is_field_locked(ctx, locked, name);
+    pdf_drop_locked_fields(ctx, locked);
+    return canSign ? PDF_SIGNING_UPDATE_APPROVAL : 0;
 }
 
 static bool ValidationExtensions(fz_context* ctx, pdf_obj* oldExt, pdf_obj* ext) {
@@ -176,10 +222,9 @@ static bool ValidationExtensions(fz_context* ctx, pdf_obj* oldExt, pdf_obj* ext)
     return true;
 }
 
-// A timestamp widget can also be listed on its page. Only the direct Annots
-// array may change, and every appended entry must be a new timestamp field.
-static bool PageAddsTimestampWidgets(fz_context* ctx, pdf_document* doc, int num, int gen, pdf_obj* old,
-                                     pdf_obj* current, uint8_t* allowed) {
+// A page may append new signature widgets to its direct Annots array.
+static bool PageAddsSigningWidgets(fz_context* ctx, pdf_document* doc, int num, int gen, pdf_obj* old, pdf_obj* current,
+                                   uint8_t* allowed) {
     static const char* const pageKeys[] = {"Annots", nullptr};
     if (pdf_dict_get(ctx, old, PDF_NAME(Type)) != PDF_NAME(Page) || !SameDictExcept(ctx, old, current, pageKeys)) {
         return false;
@@ -206,7 +251,8 @@ static bool PageAddsTimestampWidgets(fz_context* ctx, pdf_document* doc, int num
     for (int i = oldCount; i < count; i++) {
         pdf_obj* annot = pdf_array_get(ctx, annots, i);
         int annotNum = pdf_to_num(ctx, annot);
-        if (annotNum <= 0 || annotNum >= size || allowed[annotNum] != kTimestampWidget) {
+        if (annotNum <= 0 || annotNum >= size ||
+            (allowed[annotNum] != kTimestampWidget && allowed[annotNum] != kApprovalWidget)) {
             return false;
         }
         pdf_xref_entry* entry = pdf_get_xref_entry_no_change(ctx, doc, annotNum);
@@ -221,7 +267,36 @@ static bool PageAddsTimestampWidgets(fz_context* ctx, pdf_document* doc, int num
     return true;
 }
 
-static bool IsPermittedRewrite(fz_context* ctx, pdf_document* doc, int num, int gen, int rev, uint8_t* allowed) {
+// Some writers re-emit existing validation streams with the same object number.
+static bool SameStreamBytes(fz_context* ctx, pdf_document* doc, pdf_obj* dict, int64_t oldPos, int64_t newPos,
+                            int64_t oldXref, int64_t newXref) {
+    pdf_obj* length = pdf_dict_get(ctx, dict, PDF_NAME(Length));
+    int64_t remaining = pdf_to_int64(ctx, length);
+    if (!pdf_is_int(ctx, length) || pdf_is_indirect(ctx, length) || remaining < 0 || oldPos <= 0 || oldPos >= oldXref ||
+        newPos <= 0 || newPos >= newXref || remaining > oldXref - oldPos || remaining > newXref - newPos) {
+        return false;
+    }
+    uint8_t oldBytes[4096];
+    uint8_t newBytes[4096];
+    while (remaining > 0) {
+        size_t count = remaining < (int64_t)sizeof(oldBytes) ? (size_t)remaining : sizeof(oldBytes);
+        fz_seek(ctx, doc->file, oldPos, 0);
+        if (fz_read(ctx, doc->file, oldBytes, count) != count) {
+            return false;
+        }
+        fz_seek(ctx, doc->file, newPos, 0);
+        if (fz_read(ctx, doc->file, newBytes, count) != count || memcmp(oldBytes, newBytes, count) != 0) {
+            return false;
+        }
+        oldPos += count;
+        newPos += count;
+        remaining -= count;
+    }
+    return true;
+}
+
+static bool IsPermittedRewrite(fz_context* ctx, pdf_document* doc, int num, int gen, int rev, int64_t xrefOffset,
+                               uint8_t* allowed) {
     pdf_obj* current = nullptr;
     pdf_obj* old = nullptr;
     bool permitted = false;
@@ -229,13 +304,19 @@ static bool IsPermittedRewrite(fz_context* ctx, pdf_document* doc, int num, int 
     fz_var(old);
     fz_try(ctx) {
         current = pdf_load_object(ctx, doc, num);
-        if (!pdf_obj_num_is_stream(ctx, doc, num)) {
-            doc->xref_base = rev + 1;
-            old = pdf_load_object(ctx, doc, num);
-            bool oldIsStream = pdf_obj_num_is_stream(ctx, doc, num);
-            doc->xref_base = rev;
-            permitted = !oldIsStream && (SamePdfValue(ctx, old, current) ||
-                                         PageAddsTimestampWidgets(ctx, doc, num, gen, old, current, allowed));
+        int64_t newPos = pdf_get_xref_entry_no_change(ctx, doc, num)->stm_ofs;
+        int64_t oldXref = pdf_to_int64(ctx, pdf_dict_gets(ctx, pdf_trailer(ctx, doc), "Prev"));
+        doc->xref_base = rev + 1;
+        old = pdf_load_object(ctx, doc, num);
+        int64_t oldPos = pdf_get_xref_entry_no_change(ctx, doc, num)->stm_ofs;
+        doc->xref_base = rev;
+        if (oldPos || newPos) {
+            static const char* const noExceptions[] = {nullptr};
+            permitted = SameDictExcept(ctx, old, current, noExceptions) &&
+                        SameStreamBytes(ctx, doc, current, oldPos, newPos, oldXref, xrefOffset);
+        } else {
+            permitted =
+                SamePdfValue(ctx, old, current) || PageAddsSigningWidgets(ctx, doc, num, gen, old, current, allowed);
         }
     }
     fz_always(ctx) {
@@ -250,7 +331,7 @@ static bool IsPermittedRewrite(fz_context* ctx, pdf_document* doc, int num, int 
 }
 
 static bool ValidationRevision(fz_context* ctx, pdf_document* doc, int rev, int64_t signedEnd, int64_t xrefOffset,
-                               uint8_t* allowed, bool& hasValidation) {
+                               uint8_t* allowed, int& updates) {
     static const char* const catalogKeys[] = {"DSS", "AcroForm", "Extensions", nullptr};
     static const char* const dssKeys[] = {"Type", "Certs", "CRLs", "OCSPs", "VRI", nullptr};
     static const char* const formKeys[] = {"Fields", nullptr};
@@ -302,7 +383,7 @@ static bool ValidationRevision(fz_context* ctx, pdf_document* doc, int rev, int6
         if (existing) {
             allowed[num] = kAllowedObject;
         }
-        hasValidation = true;
+        updates |= PDF_SIGNING_UPDATE_VALIDATION;
     }
 
     pdf_obj* form = pdf_dict_get(ctx, root, PDF_NAME(AcroForm));
@@ -319,17 +400,20 @@ static bool ValidationRevision(fz_context* ctx, pdf_document* doc, int rev, int6
                 return false;
             }
         } else {
-            if (!AddedTimestampField(ctx, field, oldSize) ||
+            int kind = AddedSigningField(ctx, doc, field, oldSize, rev, xrefOffset);
+            int num = pdf_to_num(ctx, field);
+            if (!kind || num >= size || allowed[num] ||
                 !MarkValidationObjects(ctx, field, oldSize, size, allowed, kMaxValidationDepth)) {
                 return false;
             }
-            int num = pdf_to_num(ctx, field);
             pdf_xref_entry* entry = pdf_get_xref_entry_no_change(ctx, doc, num);
             if (entry && entry->type == 'n' && entry->gen == pdf_to_gen(ctx, field) &&
                 pdf_dict_get(ctx, field, PDF_NAME(Subtype)) == PDF_NAME(Widget)) {
-                allowed[num] = kTimestampWidget;
+                allowed[num] = kind == PDF_SIGNING_UPDATE_APPROVAL ? kApprovalWidget : kTimestampWidget;
+            } else if (kind == PDF_SIGNING_UPDATE_APPROVAL) {
+                return false;
             }
-            hasValidation = true;
+            updates |= kind;
         }
     }
     pdf_obj* containers[] = {form, fields};
@@ -368,15 +452,21 @@ static bool ValidationRevision(fz_context* ctx, pdf_document* doc, int rev, int6
                     continue;
                 }
             }
-            if (!prior || !IsPermittedRewrite(ctx, doc, num, entry.gen, rev, allowed)) {
+            if (!prior || !IsPermittedRewrite(ctx, doc, num, entry.gen, rev, xrefOffset, allowed)) {
                 return false;
             }
+        }
+    }
+    for (int i = oldCount; i < count; i++) {
+        int num = pdf_to_num(ctx, pdf_array_get(ctx, fields, i));
+        if (allowed[num] == kApprovalWidget) {
+            return false;
         }
     }
     return true;
 }
 
-int pdf_has_only_validation_updates(fz_context* ctx, pdf_document* doc, int64_t end) {
+int pdf_classify_signing_updates(fz_context* ctx, pdf_document* doc, int64_t end) {
     if (pdf_was_repaired(ctx, doc) || pdf_count_unsaved_versions(ctx, doc) || doc->num_xref_sections < 2) {
         return false;
     }
@@ -385,23 +475,23 @@ int pdf_has_only_validation_updates(fz_context* ctx, pdf_document* doc, int64_t 
     }
 
     uint8_t* allowed = nullptr;
-    bool valid = false;
+    int result = 0;
     int originalBase = 0;
     pdf_start_throw_on_repair(ctx, doc, &originalBase);
     fz_var(allowed);
-    fz_var(valid);
+    fz_var(result);
     fz_try(ctx) {
         int64_t signedXref = SignedXrefOffset(ctx, doc, end);
         int64_t offset = doc->startxref;
         allowed = (uint8_t*)fz_calloc(ctx, doc->max_xref_len, 1);
-        bool hasValidation = false;
+        int updates = 0;
         for (int rev = 0; signedXref > 0 && rev + 1 < doc->num_xref_sections && offset >= end; rev++) {
-            if (!ValidationRevision(ctx, doc, rev, end, offset, allowed, hasValidation)) {
+            if (!ValidationRevision(ctx, doc, rev, end, offset, allowed, updates)) {
                 break;
             }
             int64_t prior = pdf_to_int64(ctx, pdf_dict_gets(ctx, pdf_trailer(ctx, doc), "Prev"));
             if (prior == signedXref) {
-                valid = hasValidation;
+                result = updates;
                 break;
             }
             if (prior < end || prior >= offset) {
@@ -417,5 +507,5 @@ int pdf_has_only_validation_updates(fz_context* ctx, pdf_document* doc, int64_t 
     fz_catch(ctx) {
         fz_report_error(ctx);
     }
-    return valid;
+    return result;
 }
