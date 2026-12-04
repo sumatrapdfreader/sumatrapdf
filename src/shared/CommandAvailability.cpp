@@ -1089,8 +1089,12 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         bool onImage = ctx.cursorOnImage || ctx.engineKind == kindEngineImage;
         return onImage ? CommandVisibility::Show : CommandVisibility::Hide;
     }
-    if ((cmdId == CmdToggleBookmarks) || (cmdId == CmdToggleTableOfContents)) {
-        return (ctx.hasToc || ctx.hasSidebarToc) ? CommandVisibility::Show : CommandVisibility::Hide;
+    if (groupCmdId == CmdToggleBookmarks || groupCmdId == CmdToggleTableOfContents) {
+        return ctx.hasSidebarToc ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
+    }
+    if (groupCmdId == CmdToggleSidebar) {
+        return (ctx.hasSidebarToc || ctx.isFixedPage) ? CommandVisibility::Show
+                                                      : MapForSurface(CommandVisibility::Disable, surface);
     }
 
     if (cmdId == CmdToggleToolbarShowReadAloud && !ctx.ttsAvailable) {

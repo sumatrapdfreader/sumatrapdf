@@ -703,6 +703,12 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = gSettings->sidebarAutoHide;
             continue;
         }
+        if (it.cmdId == CmdToggleSidebar) {
+            bool on = false;
+            ToggleCmdState(win, nullptr, it.cmdId, on);
+            it.checked = on;
+            continue;
+        }
         if (it.cmdId == CmdToggleBookmarks || it.cmdId == CmdToggleTableOfContents) {
             it.checked = SidebarContentVisible(win, SidebarContent::Bookmarks);
             continue;

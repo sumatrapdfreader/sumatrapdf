@@ -29,6 +29,7 @@
 #include "Favorites.h"
 #include "PageThumbnails.h"
 #include "TableOfContents.h"
+#include "TableOfContentsCommon.h"
 #include "SignatureUICommon.h"
 #include "SignatureUI.h"
 #include "LayersUI.h"
@@ -152,6 +153,22 @@ bool IsSidebarViewShown(MainWindow* win, SidebarView v) {
     return SidebarPanelShowing(win, v) != nullptr;
 }
 
+bool IsSidebarVisible(MainWindow* win) {
+    return win->uiState.sidebarTopVisible || win->uiState.sidebarBottomVisible;
+}
+
+void ShowSidebarForToggle(MainWindow* win) {
+    if (!IsSidebarVisible(win)) {
+        SidebarView view =
+            IsSidebarViewAvailable(win, SidebarView::Bookmarks) ? SidebarView::Bookmarks : SidebarView::Thumbnails;
+        ShowSidebarView(win, view);
+        return;
+    }
+    if (gSettings->sidebarAutoHide) {
+        FocusSidebarPanel(win->uiState.sidebarTopVisible ? win->sidebarTop : win->sidebarBottom);
+    }
+}
+
 static void SaveSidebarViews(MainWindow* win) {
     if (WindowTab* tab = win->CurrentTab()) {
         tab->sidebarView = win->sidebarTop->view;
@@ -223,6 +240,7 @@ void ShowSidebarView(MainWindow* win, SidebarView v) {
     if (!IsSidebarViewAvailable(win, v)) {
         return;
     }
+    RestoreHiddenSidebar(win);
     // about this document only, so only the panel that belongs to the document
     if (IsDocumentOnlyView(v)) {
         OnViewClick(win->sidebarTop, v);

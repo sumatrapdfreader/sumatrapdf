@@ -438,6 +438,7 @@ const CommandInfo gCommands[] = {
     {CmdOcrLanguageSetup, "CmdOcrLanguageSetup\0", StrL("OCR Language Setup...")},
     {CmdChooseOcrEngine, "CmdChooseOcrEngine\0", StrL("Choose OCR Engine...")},
     {CmdToggleAutoOcr, "CmdToggleAutoOcr\0", StrL("Auto OCR")},
+    {CmdToggleSidebar, "CmdToggleSidebar\0", StrL("Toggle Sidebar")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -557,6 +558,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleTextSelecting, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleCropPreview, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAutoOcr, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleSidebar, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

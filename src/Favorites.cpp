@@ -21,6 +21,7 @@
 #include "FileHistory.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "Toolbar.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "resource.h"
@@ -331,6 +332,7 @@ void ToggleFavoritesTab(MainWindow* win) {
 
 void UpdateFavoritesTree(MainWindow* win) {
     RefreshTocFavorites(win);
+    ToolbarUpdateStateForWindow(win, false);
     TreeView* treeView = win->favTreeView;
     // rebuild (honors current search filter if any)
     ApplyFavFilter(win);

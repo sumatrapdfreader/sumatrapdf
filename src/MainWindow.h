@@ -321,6 +321,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     int sidebarDx = 0;
     // extra frame width added so showing the sidebar does not shrink the canvas
     int sidebarGrewFrameDx = 0;
+    bool sidebarHidden = false;
 
     // the Favorites view: VBox(filter edit, tree), owns them
     ILayout* favViewLayout = nullptr;

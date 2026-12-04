@@ -115,6 +115,7 @@
 #include "PageThumbnails.h"
 #include "SidebarPanel.h"
 #include "TableOfContents.h"
+#include "TableOfContentsCommon.h"
 #include "Tabs.h"
 #include "StripGroups.h"
 #include "HexView.h"
@@ -1077,11 +1078,10 @@ void ControllerCallbackHandler::TocChanged(DocController* ctrl) {
     }
     if (win->tocLoaded) {
         ReloadTocTree(tab);
-        return;
-    }
-    if (tab->showToc) {
+    } else if (tab->showToc) {
         SetTocVisibility(win, true);
     }
+    ToolbarUpdateStateForWindow(win, false);
 }
 
 // a chapter shifted dm's flat page numbering; refresh everything keyed by
@@ -9486,6 +9486,10 @@ void SetSidebarVisibility(MainWindow* win, bool topVisible, bool bottomVisible, 
     // TODO: make this a per-window setting as well?
     gSettings->showFavorites = requestedBottom;
 
+    if (win->sidebarHidden) {
+        topVisible = middleVisible = bottomVisible = false;
+    }
+
     // a panel going away takes the focus with it
     bool topFocused = SidebarPanelHasFocus(top);
     bool middleFocused = SidebarPanelHasFocus(middle);
@@ -10706,6 +10710,9 @@ static void PasteImageFromClipboard(MainWindow* win) {
 // toggle command states that need this app's UI (see ToggleCmdState)
 bool AppToggleCmdState(MainWindow* win, int cmdId, bool& on) {
     switch (cmdId) {
+        case CmdToggleSidebar:
+            on = IsSidebarVisible(win);
+            return true;
         case CmdToggleBookmarks:
         case CmdToggleTableOfContents:
             on = IsSidebarViewShown(win, SidebarView::Bookmarks);
@@ -11679,6 +11686,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdChangeLanguage:
             ShowChangeLanguageDialog(win);
+            break;
+
+        case CmdToggleSidebar:
+            ToggleSidebar(win);
             break;
 
         case CmdToggleBookmarks:

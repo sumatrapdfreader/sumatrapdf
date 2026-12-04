@@ -24,6 +24,7 @@ const kFlipped = [
   "CmdToggleContinuousView",
   "CmdTogglePageBoxes",
   "CmdToggleToolbar",
+  "CmdToggleSidebar",
   "CmdToggleThumbnails",
   "CmdFindToggleMatchCase",
   "CmdInvertColors",

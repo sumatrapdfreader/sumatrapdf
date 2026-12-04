@@ -40,6 +40,11 @@ TocItem* FilterTocItemRec(TocItem* item, const StrVec& words);
 
 // implemented by each app
 void GoToTocLink(GoToTocLinkData* d);
+bool IsSidebarVisible(MainWindow* win);
+void ShowSidebarForToggle(MainWindow* win);
+
+void ToggleSidebar(MainWindow* win);
+bool RestoreHiddenSidebar(MainWindow* win);
 
 TocItem* TreeItemForPageNo(TreeModel* tm, int pageNo);
 TocItem* TreeItemForChapter(TreeModel* tm, int chapter, int pageNo);

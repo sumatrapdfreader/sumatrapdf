@@ -289,6 +289,12 @@ const char* gIconHomeList =
   <line x1="5" y1="18" x2="5" y2="18.01" />
 </svg>)";
 
+const char* gIconSidebar =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3" y="4" width="18" height="16" rx="2" />
+  <path d="M9 4v16m-4-12h2m-2 4h2m-2 4h2" />
+</svg>)";
+
 // https://github.com/tabler/tabler-icons/blob/main/icons/outline/bookmark.svg
 const char* gIconSidebarBookmarks =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">

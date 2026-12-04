@@ -35,6 +35,34 @@
 // (issue #4642). Easy to flip for comparison with single-selection behavior.
 bool gShowAllMatchingTOC = true;
 
+static void ApplySidebarVisibility(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    bool top = tab && (win->InPresentation() ? tab->showTocPresentation : tab->showToc);
+    SetTocVisibility(win, top, SidebarResizeFrame::Adjust);
+}
+
+bool RestoreHiddenSidebar(MainWindow* win) {
+    if (!win->sidebarHidden) {
+        return false;
+    }
+    win->sidebarHidden = false;
+    ApplySidebarVisibility(win);
+    return true;
+}
+
+void ToggleSidebar(MainWindow* win) {
+    if (!win->IsDocLoaded()) {
+        return;
+    }
+    if (IsSidebarVisible(win)) {
+        win->sidebarHidden = true;
+        ApplySidebarVisibility(win);
+        return;
+    }
+    RestoreHiddenSidebar(win);
+    ShowSidebarForToggle(win);
+}
+
 static Kind kindTocFavorite = "TocFavorite";
 constexpr int kTocFavoritesGroupId = INT32_MIN;
 

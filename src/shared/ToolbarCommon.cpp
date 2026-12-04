@@ -453,6 +453,7 @@ constexpr int kButtonsCount = dimof(gToolbarButtons);
 static ToolbarButtonInfo gOptionalToolbarButtons[] = {
     {gIconChapterPrev, CmdGoToPrevChapter, TrN("Previous Chapter")},
     {gIconChapterNext, CmdGoToNextChapter, TrN("Next Chapter")},
+    {gIconSidebar, CmdToggleSidebar, TrN("Toggle Sidebar")},
 };
 
 // The built-in buttons actually on the toolbar, which is gToolbarButtons unless

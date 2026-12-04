@@ -106,6 +106,7 @@
 #include "SelectTextKeyboard.h"
 #include "SumatraDialogs.h"
 #include "TableOfContents.h"
+#include "TableOfContentsCommon.h"
 #include "Favorites.h"
 #include "gui/Sidebar.h"
 #include "SignatureUICommon.h"
@@ -2655,6 +2656,9 @@ void OnDocumentVerticalScrollIntent(MainWindow* win, bool down) {
 // toggle command states that need this app's UI (see ToggleCmdState)
 bool AppToggleCmdState(MainWindow* win, int cmdId, bool& on) {
     switch (cmdId) {
+        case CmdToggleSidebar:
+            on = IsSidebarVisible(win);
+            return true;
         case CmdToggleBookmarks:
         case CmdToggleTableOfContents:
             on = SidebarContentVisible(win, SidebarContent::Bookmarks);
@@ -4886,6 +4890,13 @@ void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites, 
     // TODO: make this a per-window setting as well?
     gSettings->showFavorites = requestedFavorites;
 
+    if (win->sidebarHidden) {
+        if (SidebarHasFocus(win)) {
+            AppShellFocusFrame(win);
+        }
+        tocVisible = middleVisible = showFavorites = false;
+    }
+
     bool wasSidebar = win->uiState.tocVisible || win->uiState.favVisible;
     win->uiState.tocVisible = tocVisible;
     win->uiState.middleVisible = middleVisible;
@@ -7069,6 +7080,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             if (int fallback = RunCaretCmd(win, cmdId, CanvasShiftPressed())) {
                 ExecuteCmd(win, fallback);
             }
+            break;
+
+        case CmdToggleSidebar:
+            ToggleSidebar(win);
             break;
 
         case CmdToggleBookmarks:

@@ -228,6 +228,10 @@ MenuDef menuDefFile[] = {
 //[ ACCESSKEY_GROUP Show Menu
 MenuDef menuDefShow[] = {
     {
+        TrN("&Sidebar"),
+        CmdToggleSidebar,
+    },
+    {
         TrN("&Bookmarks"),
         CmdToggleBookmarks,
     },

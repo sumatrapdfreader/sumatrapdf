@@ -36,6 +36,7 @@
 #include "PdfTools.h"
 #include "Favorites.h"
 #include "TableOfContents.h"
+#include "TableOfContentsCommon.h"
 #include "gui/AppShell.h"
 #include "gui/DocCanvas.h"
 #include "FilterHighlightDraw.h"
@@ -703,8 +704,13 @@ static void ToggleContent(MainWindow* win, SidebarContent content) {
     if (!ContentAvailable(win, content)) {
         return;
     }
+    bool restored = RestoreHiddenSidebar(win);
     SidebarSlot shown;
     if (ShownSlot(win, content, &shown)) {
+        if (restored) {
+            SidebarFocusPanel(win, shown);
+            return;
+        }
         HidePanel(win, shown);
         ScheduleSaveSettings();
         return;
@@ -747,13 +753,34 @@ void SidebarToggleFavorites(MainWindow* win) {
     ToggleContent(win, SidebarContent::Favorites);
 }
 
+bool IsSidebarVisible(MainWindow* win) {
+    return win->uiState.tocVisible || win->uiState.favVisible;
+}
+
+void ShowSidebarForToggle(MainWindow* win) {
+    if (!IsSidebarVisible(win)) {
+        SidebarContent content =
+            ContentAvailable(win, SidebarContent::Bookmarks) ? SidebarContent::Bookmarks : SidebarContent::Thumbnails;
+        ToggleContent(win, content);
+        return;
+    }
+    if (gSettings->sidebarAutoHide) {
+        SidebarFocusTop(win);
+    }
+}
+
 // orig's Layers view is about the document, so it shows in the top panel only
 void SidebarToggleLayers(MainWindow* win) {
     if (!win || !win->CurrentTab() || !SidebarHasLayers(win)) {
         return;
     }
+    bool restored = RestoreHiddenSidebar(win);
     SidebarSlot shown;
     if (ShownSlot(win, SidebarContent::Layers, &shown)) {
+        if (restored) {
+            SidebarFocusPanel(win, shown);
+            return;
+        }
         HidePanel(win, shown);
         ScheduleSaveSettings();
         return;
@@ -770,6 +797,7 @@ void SidebarShowSignatures(MainWindow* win) {
     if (!win || !win->CurrentTab() || !TabHasSignatures(win->CurrentTab())) {
         return;
     }
+    RestoreHiddenSidebar(win);
     SetPanelContent(win, SidebarSlot::Top, SidebarContent::Signatures);
     SetSidebarVisibility(win, true, win->uiState.favVisible, SidebarResizeFrame::Adjust);
     SidebarFocusPanel(win, SidebarSlot::Top);
