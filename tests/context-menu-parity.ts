@@ -94,7 +94,11 @@ export async function testit(): Promise<void> {
     if (!submenu(rows, "Show").some((r) => r.title === "Thumbnails")) {
       fail("no Show > Thumbnails");
     }
-    if (submenu(rows, "Annotations").some((r) => r.title === "Create from Selection")) {
+    const annotations = submenu(rows, "Annotations").map((r) => r.title);
+    if (!annotations.includes("Find")) {
+      fail("no Annotations > Find");
+    }
+    if (annotations.includes("Create from Selection")) {
       fail("Annotations shows Create from Selection without a selection");
     }
 
@@ -177,9 +181,13 @@ export async function testit(): Promise<void> {
   const comic = await launchControlled(["-appdata", appdata, join(ROOT, "tests", "issue-1201.cbz")]);
   try {
     await comic.client.waitForRenderIdle();
-    const show = submenu(await contextMenuRows(comic.client, comic.frame), "Show");
+    const rows = await contextMenuRows(comic.client, comic.frame);
+    const show = submenu(rows, "Show");
     if (show.some((r) => r.title === "Citation Hover")) {
       throw new Error("context-menu-parity: Show > Citation Hover should be limited to PDFs");
+    }
+    if (submenu(rows, "Annotations").some((r) => r.title === "Find")) {
+      throw new Error("context-menu-parity: Annotations > Find should be hidden for comics");
     }
   } finally {
     comic.client.close();

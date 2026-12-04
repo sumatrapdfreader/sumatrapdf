@@ -1154,6 +1154,10 @@ MenuDef menuDefCreateAnnotFromSelection[] = {
 // menu itself stays short
 MenuDef menuDefContextAnnotations[] = {
     {
+        TrN("Find"),
+        CmdFindAnnotation,
+    },
+    {
         TrN("Create from Selection"),
         menuDefCreateAnnotFromSelection,
     },
