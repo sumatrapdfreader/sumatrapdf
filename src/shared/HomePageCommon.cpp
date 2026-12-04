@@ -616,21 +616,12 @@ TempStr GetAppVersionTemp() {
     return s;
 }
 
-// "3.7 64-bit, built Oct 14 2026 01:46"
+// "3.7 pre-release debug 64-bit, built Oct 14 2026 01:46"
 TempStr AboutVersionLineTemp() {
     Str built = StrL(__DATE__ " " __TIME__);
     // without the seconds
     built.len = std::max(0, len(built) - 3);
-    return fmt("%s %s, built %s", currentVersion, BitnessStr(), built);
-}
-
-// the line under the rows that says this isn't a release build
-Str AboutNoteText() {
-#if defined(PRE_RELEASE_VER)
-    return StrL("pre-release build");
-#elif IS_DEBUG
-    return StrL("debug build, for testing only");
-#else
-    return {};
-#endif
+    Str channel = gIsPreReleaseBuild ? StrL(" pre-release") : StrL("");
+    Str debug = gIsDebugBuild ? StrL(" debug") : StrL("");
+    return fmt("%s%s%s %s, built %s", currentVersion, channel, debug, BitnessStr(), built);
 }

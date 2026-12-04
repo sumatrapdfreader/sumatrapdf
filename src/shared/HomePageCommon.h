@@ -14,7 +14,6 @@ void EnsureTipsParsed();
 TempStr GetAppVersionTemp();
 TempStr AboutVersionLineTemp();
 void AboutSourceRow(Str* text, Str* url);
-Str AboutNoteText();
 int CountHomePageFiles();
 void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords);
 TempStr HomeThumbnailMetaTemp(FileState* fs, float* progressOut);

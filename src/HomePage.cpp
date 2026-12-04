@@ -38,6 +38,7 @@
 #include "DarkMode.h"
 #include "SvgIcons.h"
 #include "PagePosition.h"
+#include "IssueReport.h"
 #include "ServerFiles.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
@@ -90,8 +91,7 @@ static TipHookInstaller gTipHookInstaller;
 
 static void ClearHomeLayoutCache(MainWindow*);
 
-// the About box: the brand over the version, the link rows, a note, then a
-// hairline over the copy link and the other software
+// the About box: the brand over the version, the link rows, and the footer
 constexpr int kAboutBoxDx = 380;
 constexpr int kAboutPadTop = 28;
 constexpr int kAboutPadSide = 32;
@@ -102,12 +102,8 @@ constexpr int kAboutLinkUnderlineDy = -1;
 constexpr int kAboutGroupGap = 22;
 constexpr int kAboutRowGap = 7;
 constexpr int kAboutColGap = 20;
-constexpr int kAboutFootGap = 18;
 constexpr int kAboutFootRowGap = 10;
 constexpr int kAboutSoftwareGap = 4;
-constexpr int kAboutNoteMarkDx = 10;
-constexpr int kAboutNoteMarkDy = 3;
-constexpr int kAboutNoteGap = 8;
 constexpr int kAboutTextFontSize = 13;
 constexpr int kAboutMetaFontSize = 12;
 
@@ -153,8 +149,7 @@ constexpr int kAboutSoftwareRow = kAboutSoftwareEnd - 2;
 constexpr int kAboutSourceRow = kAboutSoftwareRow - 1;
 
 // The About box, the same in the About window, the home page's dropdown and
-// the About page: the brand over the version line, label / link rows, the
-// build note, then a hairline over the copy link and the other software.
+// the About page, including its issue-reporting and software links.
 // Rows with a url are VirtLink (hit-testing, hand cursor, tooltip)
 static Kind kindAboutCtrl = "aboutCtrl";
 
@@ -165,9 +160,7 @@ struct AboutCtrl : VirtCtrl {
     VirtText* version = nullptr;
     Vec<VirtText*> labels;
     Vec<VirtText*> values;
-    VirtText* note = nullptr;
-    // copies version / OS / machine info for bug reports
-    VirtLink* copyLink = nullptr;
+    VirtLink* reportLinks[2]{};
     VirtText* softwareHeader = nullptr;
     Vec<VirtLink*> softwareLinks;
     // "Show frequently read", bottom right of the About page (not the window)
@@ -177,8 +170,6 @@ struct AboutCtrl : VirtCtrl {
 
     // geometry, computed by UpdateLayout()
     Rect aboutRect;
-    int hairlineY = 0;
-    Rect noteMark;
 
     AboutCtrl();
     void Sync();
@@ -265,7 +256,18 @@ static AboutCtrl* EnsureAboutCtrl(VirtRoot** rootPtr, HWND hwnd, Rect clientRc) 
 }
 
 static PlatformFont* HomePageFont(int size);
-static void OnCopyProgramInfo(VirtMouseEvent*);
+
+static void OnAboutReport(VirtMouseEvent* ev) {
+    HWND hwnd = ev->target->GetHwnd();
+    MainWindow* win = FindMainWindowByHwnd(hwnd);
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    if (hwnd == gHwndAbout) {
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    HwndPostCommand(win->hwndFrame, ev->target->id);
+}
 
 AboutCtrl::AboutCtrl() {
     kind = kindAboutCtrl;
@@ -274,14 +276,18 @@ AboutCtrl::AboutCtrl() {
     AddChild(logo);
     version = new VirtText({});
     AddChild(version);
-    note = new VirtText({});
-    AddChild(note);
-    copyLink = new VirtLink(Tr("Copy program and machine info"));
-    copyLink->name = StrL("aboutCopy");
-    copyLink->withUnderline = true;
-    copyLink->underlineOffsetY = kAboutLinkUnderlineDy;
-    copyLink->onClick = MkFunc1Void(OnCopyProgramInfo);
-    AddChild(copyLink);
+    auto addReportLink = [&](int cmdId, Str name) {
+        auto* link = new VirtLink(Tr(GetCommandDescription(cmdId)));
+        link->id = cmdId;
+        link->name = name;
+        link->withUnderline = true;
+        link->underlineOffsetY = kAboutLinkUnderlineDy;
+        link->onClick = MkFunc1Void(OnAboutReport);
+        AddChild(link);
+        return link;
+    };
+    reportLinks[0] = addReportLink(CmdReportBug, StrL("aboutReportBug"));
+    reportLinks[1] = addReportLink(CmdRequestFeature, StrL("aboutRequestFeature"));
     AboutRow& software = gAboutRows[kAboutSoftwareRow];
     softwareHeader = new VirtText(software.leftTxt);
     AddChild(softwareHeader);
@@ -297,7 +303,7 @@ AboutCtrl::AboutCtrl() {
     }
 }
 
-// the hairline over the footer, the note's mark and the dropdown's frame
+// the dropdown's frame
 void AboutCtrl::Paint(VirtPaintCtx& ctx) {
     Rect r = aboutRect;
     if (r.IsEmpty()) {
@@ -306,11 +312,6 @@ void AboutCtrl::Paint(VirtPaintCtx& ctx) {
     ctx.gfx->FillRect(r, ThemeMainWindowBackgroundColor());
     if (withBorder) {
         ctx.gfx->DrawRect(r, ThemeEdgeColor());
-    }
-    int padSide = DpiScale(kAboutPadSide);
-    ctx.gfx->FillRect({r.x + padSide, hairlineY, r.dx - (2 * padSide), 1}, ThemeEdgeColor());
-    if (!noteMark.IsEmpty()) {
-        ctx.gfx->FillRect(noteMark, ThemeAccentColor());
     }
 }
 
@@ -362,15 +363,13 @@ void AboutCtrl::Sync() {
         syncLink(values[i]);
     }
 
-    Str noteTxt = AboutNoteText();
-    note->SetText(noteTxt);
-    note->font = fontMeta;
-    note->SetColor(kColText, colMuted);
-    note->SetVisibility(len(noteTxt) > 0 ? Visibility::Visible : Visibility::Collapse);
-
-    copyLink->font = fontText;
-    copyLink->SetColor(kColText, colText);
-    copyLink->underlineColor = colMuted;
+    Visibility reportVisibility = CanReportIssue() ? Visibility::Visible : Visibility::Collapse;
+    for (VirtLink* link : reportLinks) {
+        link->font = fontText;
+        link->SetColor(kColText, colText);
+        link->underlineColor = colMuted;
+        link->SetVisibility(reportVisibility);
+    }
     softwareHeader->font = fontMeta;
     softwareHeader->SetColor(kColText, colMuted);
     for (VirtLink* link : softwareLinks) {
@@ -404,12 +403,18 @@ void AboutCtrl::UpdateLayout(Rect clientRc) {
         valueDx = std::max(valueDx, v.dx);
         rowsDy += std::max(l.dy, v.dy) + (i > 0 ? rowGap : 0);
     }
-    bool showNote = note->GetVisibility() != Visibility::Collapse;
-    note->sz = {};
-    Size noteSz = showNote ? note->GetIdealSize(true) : Size{};
-    copyLink->sz = {};
     softwareHeader->sz = {};
-    Size copySz = copyLink->GetIdealSize(true);
+    Size reportsSz{};
+    bool showReports = reportLinks[0]->GetVisibility() == Visibility::Visible;
+    if (showReports) {
+        reportsSz.dx = colGap;
+        for (VirtLink* link : reportLinks) {
+            link->sz = {};
+            Size sz = link->GetIdealSize(true);
+            reportsSz.dx += sz.dx;
+            reportsSz.dy = std::max(reportsSz.dy, sz.dy);
+        }
+    }
     Size hdrSz = softwareHeader->GetIdealSize(true);
     int linksDy = 0;
     for (VirtLink* link : softwareLinks) {
@@ -418,13 +423,14 @@ void AboutCtrl::UpdateLayout(Rect clientRc) {
     }
 
     Rect r;
-    r.dx = std::max(DpiScale(kAboutBoxDx), labelDx + colGap + valueDx + (2 * padSide));
+    int contentDx = std::max(labelDx + colGap + valueDx, reportsSz.dx);
+    contentDx = std::max(contentDx, verSz.dx);
+    r.dx = std::max(DpiScale(kAboutBoxDx), contentDx + (2 * padSide));
     r.dy = padTop + logoSz.dy + DpiScale(kAboutVersionGap) + verSz.dy + groupGap + rowsDy;
-    if (showNote) {
-        r.dy += groupGap + noteSz.dy;
+    if (showReports) {
+        r.dy += reportsSz.dy + DpiScale(kAboutFootRowGap);
     }
-    r.dy += groupGap + 1 + DpiScale(kAboutFootGap) + copySz.dy + DpiScale(kAboutFootRowGap) + hdrSz.dy + linksDy +
-            padBottom;
+    r.dy += groupGap + hdrSz.dy + linksDy + padBottom;
     r.x = clientRc.x + ((clientRc.dx - r.dx) / 2);
     r.y = clientRc.y + ((clientRc.dy - r.dy) / 2);
     aboutRect = r;
@@ -448,22 +454,16 @@ void AboutCtrl::UpdateLayout(Rect clientRc) {
     }
     y -= rowGap;
 
-    noteMark = {};
-    if (showNote) {
-        y += groupGap;
-        int markDx = DpiScale(kAboutNoteMarkDx);
-        int lineDx = markDx + DpiScale(kAboutNoteGap) + noteSz.dx;
-        int lineX = x + ((innerDx - lineDx) / 2);
-        noteMark = {lineX, y + ((noteSz.dy - DpiScale(kAboutNoteMarkDy)) / 2), markDx, DpiScale(kAboutNoteMarkDy)};
-        note->SetBounds({lineX + markDx + DpiScale(kAboutNoteGap), y, noteSz.dx, noteSz.dy});
-        y += noteSz.dy;
-    }
-
     y += groupGap;
-    hairlineY = y;
-    y += 1 + DpiScale(kAboutFootGap);
-    copyLink->SetBounds({x + ((innerDx - copySz.dx) / 2), y, copySz.dx, copySz.dy});
-    y += copySz.dy + DpiScale(kAboutFootRowGap);
+    if (showReports) {
+        int linkX = x + ((innerDx - reportsSz.dx) / 2);
+        for (VirtLink* link : reportLinks) {
+            Size sz = link->GetIdealSize(true);
+            link->SetBounds({linkX, y + ((reportsSz.dy - sz.dy) / 2), sz.dx, sz.dy});
+            linkX += sz.dx + colGap;
+        }
+        y += reportsSz.dy + DpiScale(kAboutFootRowGap);
+    }
     softwareHeader->SetBounds({x + ((innerDx - hdrSz.dx) / 2), y, hdrSz.dx, hdrSz.dy});
     y += hdrSz.dy;
     for (VirtLink* link : softwareLinks) {
@@ -551,10 +551,6 @@ static void CopyAboutInfoToClipboard() {
     info.Reserve(1024);
     AppendBugReportInfo(info);
     CopyTextToClipboard(ToStr(info));
-}
-
-static void OnCopyProgramInfo(VirtMouseEvent*) {
-    CopyAboutInfoToClipboard();
 }
 
 // prepares the About tree for hwnd and computes its geometry
@@ -719,7 +715,7 @@ void ShowAboutWindow(MainWindow* win) {
     int dx = CW_USEDEFAULT;
     int dy = CW_USEDEFAULT;
     HINSTANCE h = GetModuleHandleW(nullptr);
-    gHwndAbout = CreateWindowExW(0, kAboutClassName, title, style, x, y, dx, dy, nullptr, nullptr, h, nullptr);
+    gHwndAbout = CreateWindowExW(0, kAboutClassName, title, style, x, y, dx, dy, win->hwndFrame, nullptr, h, nullptr);
     if (!gHwndAbout) {
         return;
     }
