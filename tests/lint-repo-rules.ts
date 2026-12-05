@@ -234,8 +234,41 @@ function checkAmalgams(out: string[]): void {
   }
 }
 
+// cmd/gen-flags.ts: [EnumName, cli-name, ...]
+function flagNames(): string[] {
+  const src = read("cmd/gen-flags.ts");
+  const start = src.indexOf("const args = [");
+  const body = src.slice(start, src.indexOf("];", start));
+  return [...body.matchAll(/"\w+",\s*"([^"]+)"/g)].map((m) => m[1]!);
+}
+
+// Ablation evals showed agents add flags without parse tests and log secret flag values.
+function checkFlags(out: string[]): void {
+  const names = flagNames();
+  const unitTests = gitFiles("*_ut.cpp").map(read).join("\n");
+  const allowed = new Set(
+    read("tests/lint-repo-rules-untested-flags.txt")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#")),
+  );
+  const logRedaction = read("src/shared/SumatraLog.cpp");
+  for (const name of names) {
+    const tested = [`"-${name}"`, `-${name} `, `-${name}"`].some((s) => unitTests.includes(s));
+    if (!tested && !allowed.has(name)) {
+      out.push(`cmd/gen-flags.ts: -${name} has no unit test - parse it in src/shared/tests/SumatraCommon_ut.cpp`);
+    }
+    if (/key|secret|token|password/i.test(name) && !logRedaction.includes(name)) {
+      out.push(
+        `cmd/gen-flags.ts: -${name} carries a secret - redact it in CommandLineForLog (src/shared/SumatraLog.cpp)`,
+      );
+    }
+  }
+}
+
 export async function testit(): Promise<void> {
   const out: string[] = [];
+  checkFlags(out);
   checkCpp(out);
   checkSharedRegistered(out);
   checkTests(out);
