@@ -61,6 +61,7 @@ void ShowWinScrollBar(HWND hwnd, int bar, BOOL show);
 void CancelDrag(MainWindow* win);
 void NotifySessionRestoreFinished();
 bool IsSessionRestoreFinished();
+void LogFirstPageBitmap();
 bool HasPendingDocumentLoads();
 bool AreLoadThreadsActive();
 // tells the frame's virtual tree which splitters exist (they are created

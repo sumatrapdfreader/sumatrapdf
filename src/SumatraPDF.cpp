@@ -225,6 +225,32 @@ bool gSupressNextAltMenuTrigger = false;
 static bool gCrashOnOpen = false;
 bool gRedrawLog = false;
 
+static TimeStamp gStartupTime;
+static double gTimeBeforeWinMainMs;
+
+static void InitStartupTiming() {
+    gStartupTime = TimeGet();
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    FILETIME created, exited, kernel, user;
+    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        u64 start = FileTimeToU64(created);
+        u64 sample = FileTimeToU64(now);
+        if (sample >= start) {
+            gTimeBeforeWinMainMs = (double)(sample - start) * 1000.0 / (double)kFileTimeTicksPerSec;
+        }
+    }
+}
+
+// Milliseconds since process creation. Checkpoint intervals use the monotonic clock.
+static void LogStartupTime(Str message) {
+    logf("pt: %.3f %s\n", gTimeBeforeWinMainMs + TimeSinceInMs(gStartupTime), message);
+}
+
+void LogFirstPageBitmap() {
+    LogStartupTime(StrL("first-page-bitmap-drawn"));
+}
+
 // Test/debug code can inspect every part of the completed layout through win.
 Func1<MainWindow*> gAfterLayout;
 Func0 gOnSessionRestored;
@@ -3127,6 +3153,11 @@ void ShowMainWindow(MainWindow* win, int windowState) {
             RedrawWindow(win->tabsCtrl->hwnd, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW);
         }
     }
+    static bool loggedFirstWindow = false;
+    if (!loggedFirstWindow) {
+        loggedFirstWindow = true;
+        LogStartupTime(StrL("first-window-shown"));
+    }
 }
 
 // On the home page: if we registered as Open With for extensions that no longer
@@ -3867,6 +3898,11 @@ static void StartLoadDocumentThread(LoadDocumentAsyncData* data) {
     StartLoadingMessageTimer(args->targetTab);
     gLoadThreadsActive++;
     data->fileEBookUI = CopyFileEBookUIForPath(args->FilePath());
+    static bool loggedFirstLoad = false;
+    if (!loggedFirstLoad) {
+        loggedFirstLoad = true;
+        LogStartupTime(StrL("first-async-document-load-start"));
+    }
     auto fn = MkFunc0<LoadDocumentAsyncData>(LoadDocumentAsync, data);
     RunAsync(fn, StrL("LoadDocumentThread"));
 }
@@ -16643,6 +16679,7 @@ static void DeleteStaleFilesAsync() {
 }
 
 static void LayoutAndFocusOnStartup(MainWindow* win) {
+    LogStartupTime(StrL("startup-ui-task-enter"));
     if (!win || !IsWindow(win->hwndFrame)) {
         NotifySessionRestoreFinished();
         return;
@@ -17288,6 +17325,7 @@ static void InstallSumatraCrashHandler(bool localOnly) {
 
 int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevInstance*/, _In_ LPSTR /*lpCmdLine*/,
                      _In_ int /*nCmdShow*/) {
+    InitStartupTiming();
     int exitCode = 1; // by default it's error
     int nWithDde = 0;
     MainWindow* win = nullptr;
@@ -17586,9 +17624,11 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     // if we let the delay-load helper do it and it fails, it raises a fatal
     // exception. this must remain after the installer / -x checks above because
     // during installation or extract libsumatrapdf.dll need not be loaded yet
+    LogStartupTime(StrL("dll-load-begin"));
     if (!LoadLibsumatrapdf(!flags.silent)) {
         ::ExitProcess(1);
     }
+    LogStartupTime(StrL("dll-load-end"));
 
 #if IS_DEBUG
     if (flags.testExtractPage) {
@@ -17634,8 +17674,10 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     // TODO: for reasons I don't understand, this must be called before LoadSettings()
     DarkModeInit();
 
+    LogStartupTime(StrL("settings-load-begin"));
     LoadSettings();
     UpdateSettings(flags);
+    LogStartupTime(StrL("settings-load-end"));
 
     // UpdateDocumentColors() keeps it in sync after this
     AtomicBoolSet(&gRenderCache->grayscalePageColors, gSettings->fixedPageUI.grayscale);
@@ -17850,12 +17892,15 @@ ContinueOpenWindow:
     }
 
     if (restoreSession) {
+        LogStartupTime(
+            fmt("session-restore-begin windows=%d lazy=%d", len(*gInitialSessionData), (int)gSettings->lazyLoading));
         // each window goes back to the virtual desktop it was on (#6271)
         ISumatraVirtualDesktopManager* vdm = CreateVirtualDesktopManager();
         // before any window shows: focus changes can switch the desktop
         TempStr startDesktopId = GetCurrentDesktopIdTemp(vdm);
         MainWindow* winOnCurrentDesktop = nullptr;
         int sessionGen = gInitialSessionDataGen;
+        bool firstWindow = true;
         for (SessionData* data : *gInitialSessionData) {
             // create window hidden to avoid flashing the about page
             win = CreateAndShowMainWindow(data, false);
@@ -17937,11 +17982,18 @@ ContinueOpenWindow:
             int windowState = data->windowState;
             TempStr desktopId = str::DupTemp(data->virtualDesktopId);
             HWND hwndFrame = win->hwndFrame;
+            if (firstWindow) {
+                LogStartupTime(fmt("first-window-tabs-restored attempted=%d", nRestore));
+            }
             ShowMainWindow(win, windowState);
             // COM calls to the shell dispatch incoming sent messages: a DDE
             // [CmdExit] can close win and re-save (free) the session data
             MoveWindowToVirtualDesktop(vdm, hwndFrame, desktopId);
             bool onCurrentDesktop = IsWindowOnCurrentDesktop(vdm, hwndFrame);
+            if (firstWindow) {
+                LogStartupTime(StrL("first-window-virtual-desktop-checked"));
+                firstWindow = false;
+            }
             if (!IsMainWindowValid(win) || sessionGen != gInitialSessionDataGen) {
                 logf("WinMain: window closed or session re-saved while restoring, stopping\n");
                 if (!IsMainWindowValid(win)) {
@@ -17982,6 +18034,7 @@ ContinueOpenWindow:
             win = winOnCurrentDesktop;
             SetForegroundWindow(win->hwndFrame);
         }
+        LogStartupTime(StrL("session-restore-end"));
     }
 
     for (Str path : flags.fileNames) {
@@ -18160,6 +18213,7 @@ ContinueOpenWindow:
         }
     }
 
+    LogStartupTime(StrL("message-loop-enter"));
     exitCode = RunMessageLoop();
     StopUiHangDetector();
     SafeCloseHandle(&hMutex);

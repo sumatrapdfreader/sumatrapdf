@@ -3035,6 +3035,12 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
         int renderDelay = PaintPageBitmap(hdc, bounds, dm, pageNo, pi, &renderOutOfDateCue);
         if (renderDelay == 0) {
             shouldPaint = true;
+            static bool loggedFirstPage = false;
+            if (!loggedFirstPage && !renderOutOfDateCue && !bounds.IsEmpty() && HwndIsVisible(win->hwndCanvas) &&
+                !IsIconic(win->hwndFrame)) {
+                loggedFirstPage = true;
+                LogFirstPageBitmap();
+            }
             if (curTab) {
                 curTab->everPaintedPage = true;
             }
