@@ -151,6 +151,11 @@ export async function testit(): Promise<void> {
     await expectVis(client, "CmdSaveAnnotations", "palette", "show");
     await expectVis(client, "CmdDiscardChanges", "palette", "show");
     await expectVis(client, "CmdCopyAnnotation", "palette", "hide");
+
+    sendCommandSync(frame, cmdId("CmdGoToHomePage"));
+    await expectVis(client, "CmdRecognizeTextOnPage", "palette", "hide");
+    await expectVis(client, "CmdChooseOcrEngine", "palette", "show");
+    await expectVis(client, "CmdOcrLanguageSetup", "palette", "show");
   } finally {
     client.close();
     await killAndWait(proc);

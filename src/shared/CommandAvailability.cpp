@@ -48,6 +48,8 @@ static const i32 gNoDocWhitelist[] = {
     CmdOpenSettingsFile,
     CmdConfigureRestrictedUse,
     CmdChangeLanguage,
+    CmdChooseOcrEngine,
+    CmdOcrLanguageSetup,
     CmdChangeTheme,
     CmdCheckUpdate,
     CmdHelpOpenManual,
@@ -134,6 +136,8 @@ static const i32 gHiddenOnWasm[] = {
     CmdFixDefaultApp,
     CmdCreateShortcutToFile,
     CmdOpenSettingsFile,
+    CmdChooseOcrEngine,
+    CmdOcrLanguageSetup,
     CmdDebugShowCrashMiniDumps,
     CmdConfigureRestrictedUse,
     // there's one file picker here, the browser's
@@ -1096,9 +1100,6 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
     if (cmdId == CmdChooseOcrLanguage) {
         return !OS_WASM && ctx.isFixedPage ? CommandVisibility::Show : CommandVisibility::Hide;
-    }
-    if (cmdId == CmdOcrLanguageSetup || cmdId == CmdChooseOcrEngine) {
-        return OS_WASM ? CommandVisibility::Hide : CommandVisibility::Show;
     }
     if (cmdId == CmdCancelPageOcr) {
         return ctx.pageOcrRunning ? CommandVisibility::Show : CommandVisibility::Hide;

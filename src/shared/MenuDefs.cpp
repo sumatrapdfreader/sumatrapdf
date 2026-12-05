@@ -703,14 +703,6 @@ MenuDef menuDefSettings[] = {
         CmdChangeLanguage,
     },
     {
-        TrN("Choose OCR Engine..."),
-        CmdChooseOcrEngine,
-    },
-    {
-        TrN("OCR Language Setup..."),
-        CmdOcrLanguageSetup,
-    },
-    {
         TrN("&Theme"),
         menuDefThemes,
     },
