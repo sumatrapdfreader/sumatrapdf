@@ -3984,7 +3984,7 @@ Str DisplayModel::GetTextInRegion(int pageNo, RectF region) const {
         int charStart = byteIdx;
         int c = Utf8CodepointNext(pageText, byteIdx);
         if (c == '\n') {
-            if (result.LastChar() != '\n') {
+            if (len(result) > 0 && result.LastChar() != '\n') {
                 result.Append(StrL("\r\n"));
             }
             continue;
