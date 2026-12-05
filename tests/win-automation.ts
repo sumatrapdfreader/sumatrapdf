@@ -847,7 +847,8 @@ export async function waitForContextMenu(timeoutMs = 1500, pid?: number): Promis
   while (Date.now() < deadline) {
     let menu = 0;
     enumWindows((h) => {
-      if (getClassName(h) === "#32768" && (pid === undefined || (getWindowPid(h) === pid && isWindowVisible(h)))) {
+      // Windows keeps hidden #32768 windows around; only a visible one is open
+      if (getClassName(h) === "#32768" && isWindowVisible(h) && (pid === undefined || getWindowPid(h) === pid)) {
         menu = h;
         return false;
       }
@@ -975,34 +976,39 @@ export async function readContextMenuTree(hwnd: number): Promise<MenuItem[]> {
 export async function readMenuBarTree(frame: number): Promise<MenuItem[][]> {
   const kMenuBarCmdFirst = 50000; // Menu.cpp: the bar posts this + top-level index
   const kMenuReopenMs = 550; // the bar ignores a re-open this soon after a close
+  const pid = getWindowPid(frame);
   sendMessage(frame, WM_COMMAND, cmdId("CmdToggleMenuBar"), 0);
   await sleep(300);
   const out: MenuItem[][] = [];
   for (let i = 0; i < 20; i++) {
     postMessage(frame, WM_COMMAND, kMenuBarCmdFirst + i, 0);
-    const popup = await waitForContextMenu(1500);
+    const popup = await waitForContextMenu(1500, pid);
     if (!popup) {
       break;
     }
     const hmenu = getPopupMenuHandle(popup);
     out.push(hmenu ? readMenuTree(hmenu) : []);
-    postMessage(popup, WM_KEYDOWN, VK_ESCAPE, 0);
-    await pollUntil(findVisiblePopupMenu, (h) => !h, { timeoutMs: 2000, error: "menu bar popup did not close" });
+    await closePopupMenu(popup, frame);
     await sleep(kMenuReopenMs);
   }
   return out;
 }
 
-function findVisiblePopupMenu(): number {
-  let menu = 0;
-  enumWindows((h) => {
-    if (getClassName(h) === "#32768" && isWindowVisible(h)) {
-      menu = h;
-      return false;
+// Escape closes the popup; under load it is occasionally ignored, so end menu
+// mode through the owner with WM_CANCELMODE after that.
+async function closePopupMenu(popup: number, frame: number): Promise<void> {
+  const kWmCancelMode = 0x001f;
+  postMessage(popup, WM_KEYDOWN, VK_ESCAPE, 0);
+  for (let i = 0; i < 100; i++) {
+    if (i === 30) {
+      sendMessage(frame, kWmCancelMode, 0, 0);
     }
-    return true;
-  });
-  return menu;
+    await sleep(30);
+    if (!isWindowVisible(popup)) {
+      return;
+    }
+  }
+  throw new Error("menu bar popup did not close");
 }
 
 // Depth-first search for a submenu by its label (exact, & already stripped).

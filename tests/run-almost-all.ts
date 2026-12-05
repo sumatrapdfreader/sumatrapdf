@@ -697,6 +697,7 @@ export const tests: NamedTest[] = orderForReuse([
   // first: it drives the home page, whose thumbnail selection follows the
   // mouse, so it is the one test that cares what the machine was doing before
   ["issue-5978", issue5978],
+  ["issue-6645", issue6645],
   ["issue-6663", issue6663],
   ["issue-6660", issue6660],
   ["issue-6656", issue6656],
@@ -704,7 +705,6 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6651", issue6651],
   ["issue-6650", issue6650],
   ["issue-6647", issue6647],
-  ["issue-6645", issue6645],
   ["issue-6644", issue6644],
   ["toc-expand-chapter", tocExpandChapter],
   ["issue-6431", issue6431],
