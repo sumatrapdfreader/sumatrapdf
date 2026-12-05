@@ -16,6 +16,7 @@
 #include "DisplayMode.h"
 #include "Translations.h"
 #include "EmbeddedResources.h"
+#include "Installer.h"
 #include "SumatraPDF.h"
 
 // EngineMupdf asks the app how the user configured ebook rendering
@@ -52,6 +53,12 @@ bool HasPermission(Perm) {
 bool CanAccessDisk() {
     return true;
 }
+
+#if OS_WIN
+bool CanInstallPortable() {
+    return false;
+}
+#endif
 
 bool AnnotationsAreDisabled() {
     return false;
