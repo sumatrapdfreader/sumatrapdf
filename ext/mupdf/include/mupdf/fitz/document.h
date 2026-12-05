@@ -1147,5 +1147,7 @@ struct fz_document_handler
 fz_archive *fz_epub_narration_archive(fz_document *doc);
 int fz_epub_fragment_rects(fz_context *ctx, fz_document *doc, int chapter, const char *id,
 	int *pages, fz_rect *rects, int max);
+/* SumatraPDF: return the target paragraph's bounds on the destination page. */
+int fz_epub_link_paragraph(fz_context *ctx, fz_document *doc, int chapter, int page, const char *id, fz_rect *rect);
 
 #endif

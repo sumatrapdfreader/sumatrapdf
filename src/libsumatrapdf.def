@@ -859,6 +859,7 @@ EXPORTS
 	fz_try_open_archive_entry
 	fz_epub_narration_archive
 	fz_epub_fragment_rects
+	fz_epub_link_paragraph
 
 
 

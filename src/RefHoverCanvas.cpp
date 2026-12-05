@@ -5,6 +5,7 @@
 // Canvas.cpp so the WM handler stays wiring-only.
 
 #include "base/Base.h"
+#include "base/GuessFileType.h"
 #include "base/Win.h"
 
 #include "gui/UIModels.h"
@@ -13,6 +14,7 @@
 #include "DocController.h"
 #include "DisplayMode.h"
 #include "EngineBase.h"
+#include "EngineAll.h"
 #include "DisplayModel.h"
 #include "RefHover.h"
 #include "RefHoverPopupCommon.h"
@@ -54,6 +56,7 @@ bool RefHoverScheduleLink(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, i
     RefHoverSchedule(s, hwndCanvas, delayMs, screenPt, destPage, destPt.x, destPt.y, destZoom, srcPage, srcRect,
                      pageScreenRect);
     s->pending.noteRef = dest->isNoteRef;
+    s->pending.destRegion = EngineMupdfEpubLinkPreview(dm->GetEngine(), dest);
     s->pending.brokenPdfFootnote = dest->isBrokenPdfFootnote;
     return true;
 }

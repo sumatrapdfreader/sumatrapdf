@@ -15258,6 +15258,32 @@ bool EngineMupdfIsEpub(EngineBase* engine) {
     return e && fz_epub_narration_archive(e->_doc);
 }
 
+RectF EngineMupdfEpubLinkPreview(EngineBase* engine, IPageDestination* dest) {
+    if (dest->GetKind() != kindDestinationMupdf || !dest->loc.IsValid() || !EngineMupdfIsEpub(engine)) {
+        return {};
+    }
+    auto* link = static_cast<PageDestinationMupdf*>(dest)->link;
+    Str fragment = str::SliceFromChar(FzGetURL(link, nullptr), '#');
+    if (len(fragment) <= 1) {
+        return {};
+    }
+    Str id(fragment.s + 1, len(fragment) - 1);
+
+    auto* e = AsEngineMupdf(engine);
+    auto* ctx = e->Ctx();
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_rect rect{};
+    bool found = false;
+    fz_var(found);
+    fz_try(ctx) {
+        found = fz_epub_link_paragraph(ctx, e->_doc, dest->loc.chapter - 1, dest->loc.page - 1, CStrTemp(id), &rect);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return found ? ToRectF(rect) : RectF{};
+}
+
 static fz_buffer* ReadNarrationEntry(fz_context* ctx, fz_archive* zip, Str path, size_t limit) {
     fz_stream* stream = nullptr;
     fz_buffer* buf = nullptr;

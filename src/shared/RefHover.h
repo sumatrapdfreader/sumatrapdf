@@ -68,6 +68,7 @@ struct RefHoverState {
         int destPage = -1;
         float destX = -1.f;
         float destY = -1.f;
+        RectF destRegion;
         // /XYZ zoom hint from the link (1.0 = 100%). 0 means "no zoom hint";
         // RefHover then falls back to its auto-fit DetectEntryBox heuristic.
         // When non-zero, the popup renders the destination region centred on

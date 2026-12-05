@@ -455,6 +455,7 @@ struct EpubNarrationRect {
     RectF rect;
 };
 bool EngineMupdfIsEpub(EngineBase*);
+RectF EngineMupdfEpubLinkPreview(EngineBase*, IPageDestination*);
 void EngineMupdfLoadNarration(EngineBase*, Arena*, Vec<EpubNarrationClip>&);
 int EngineMupdfFindNarration(EngineBase*, const Vec<EpubNarrationClip>&, Location, float y);
 Location EngineMupdfNarrationPage(EngineBase*, Str target, RectF&, Vec<EpubNarrationRect>&);

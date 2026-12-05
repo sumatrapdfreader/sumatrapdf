@@ -5,6 +5,7 @@
 // DocCanvas.cpp so the event handler stays wiring-only.
 
 #include "base/Base.h"
+#include "base/GuessFileType.h"
 
 #include "gui/UIModels.h"
 
@@ -12,6 +13,7 @@
 #include "DocController.h"
 #include "DisplayMode.h"
 #include "EngineBase.h"
+#include "EngineAll.h"
 #include "DisplayModel.h"
 #include "MainWindow.h"
 #include "RefHover.h"
@@ -50,6 +52,7 @@ static bool ScheduleLink(RefHoverState* s, DisplayModel* dm, int x, int y, IPage
     Rect pageScreenRect = PageRectOnCanvas(dm, srcPage);
     RefHoverSchedule(s, delayMs, screenPt, destPage, destPt.x, destPt.y, destZoom, srcPage, srcRect, pageScreenRect);
     s->pending.noteRef = dest->isNoteRef;
+    s->pending.destRegion = EngineMupdfEpubLinkPreview(dm->GetEngine(), dest);
     s->pending.brokenPdfFootnote = dest->isBrokenPdfFootnote;
     return true;
 }

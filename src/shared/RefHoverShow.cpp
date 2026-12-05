@@ -98,8 +98,10 @@ void RefHoverOnTimer(RefHoverState* s, EngineBase* engine, float pageZoom) {
     }
     // the footnote text on the marker's own page, when the link's destination
     // is unusable (e.g. hyperref's broken page-1 /Fit "Hfootnote.n" dests)
+    RectF region = s->pending.destRegion;
+    bool hasDestRegion = !region.IsEmpty();
     RectF srcNoteRegion{};
-    if (destY <= 0.f || destY >= mediabox.dy - 1.f) {
+    if (!hasDestRegion && (destY <= 0.f || destY >= mediabox.dy - 1.f)) {
         destY = 0.f;
         float resolved = RefHoverResolveDestYFromSourceText(engine, s->pending.srcPage, s->pending.srcRect, destPage);
         if (resolved >= 0.f) {
@@ -115,19 +117,21 @@ void RefHoverOnTimer(RefHoverState* s, EngineBase* engine, float pageZoom) {
     }
 
     float linkZoom = s->pending.destZoom;
-    bool useLinkZoom = (linkZoom > 0.f);
+    bool useLinkZoom = !hasDestRegion && (linkZoom > 0.f);
     if (useLinkZoom && pageZoom > linkZoom) {
         linkZoom = pageZoom;
     }
 
-    RectF region;
     // Set when a bracket-style entry wraps across a 2-column page break (e.g.
     // "[63]"): a second crop, stitched below `region` in the delivered
     // bitmap. Empty (dx/dy <= 0) otherwise.
     RectF continuation{};
     EntryPageWrap pageWrap;
-    RectF noteRegion = s->pending.noteRef ? DetectNoteRegion(engine, destPage, mediabox, destY) : RectF{};
-    if (noteRegion.dx > 0.f && noteRegion.dy > 0.f) {
+    RectF noteRegion =
+        !hasDestRegion && s->pending.noteRef ? DetectNoteRegion(engine, destPage, mediabox, destY) : RectF{};
+    if (hasDestRegion) {
+        region = region.Intersect(mediabox);
+    } else if (noteRegion.dx > 0.f && noteRegion.dy > 0.f) {
         region = noteRegion;
     } else if (srcNoteRegion.dx > 0.f && srcNoteRegion.dy > 0.f) {
         region = srcNoteRegion;
