@@ -33,6 +33,23 @@ TempStr StartIssueReport(const IssueReportForm&, Str subject, Str body, const Fu
 bool OpenIssueReportUrl(Str url);
 Str LastIssueReportUrlForTest();
 
+#if OS_WIN && !defined(SUMATRA_NG)
+struct CrashFileUpload {
+    Str dumpPath;
+    Str crashId;
+    StrVec files;
+    u8 seed[16]{};
+
+    ~CrashFileUpload();
+    bool Load(Str manifest);
+};
+
+bool CanUploadCrashFiles();
+TempStr StartCrashFileUpload(const CrashFileUpload&, const Vec<int>& selected,
+                             const Func1<const IssueReportResult*>& done);
+int RunCrashFileDialog(Str manifest);
+#endif
+
 // Implemented by each app.
 void ShowIssueReportDialog(MainWindow*, IssueReportKind);
 TempStr IssueReportDialogTestTemp(Str action, Str arg1, Str arg2, Str arg3);

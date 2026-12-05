@@ -22,6 +22,8 @@ struct CrashHandlerConfig {
     bool (*uploadsDisabled)();
     void (*onCrashBegin)();
     void (*showCrashMessage)();
+    // On a successful fatal-crash upload, returns true if a separate UI was launched.
+    bool (*onCrashUploaded)(Str dumpPath, Str receipt);
     // for a crash on a thread not started by our exe (or the thread pool): true if
     // the code at faultAddr is such that ending only that thread is safe
     bool (*canEndCrashedThread)(void* faultAddr);

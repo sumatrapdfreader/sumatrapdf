@@ -17318,13 +17318,15 @@ static void InstallSumatraCrashHandler(bool localOnly) {
         return;
     }
 
-    TempStr crashInfoDir = GetCrashInfoDirTemp();
+    bool testCrashUpload = gIsDebugBuild && gForTesting && gCli && gCli->sendMeAFileUrl && CanUploadCrashFiles();
+    TempStr crashInfoDir =
+        testCrashUpload ? path::JoinTemp(GetAppDataDirTemp(), StrL("crashinfo")) : GetCrashInfoDirTemp();
 
     CrashHandlerConfig cfg{};
     cfg.crashDumpPath = path::JoinTemp(crashInfoDir, StrL("sumatrapdfcrash.dmp"));
     cfg.submitUrl = BuildSubmitUrlTemp();
     cfg.fullDumpEnvVar = StrL("SUMATRAPDF_FULLDUMP");
-    cfg.localOnly = localOnly;
+    cfg.localOnly = localOnly && !testCrashUpload;
     cfg.forTesting = gForTesting;
     // a debug build submits to a local test server (see kMinidumpSubmitUrl), so
     // it uploads too, otherwise that path would never be exercised
@@ -17346,8 +17348,28 @@ static void InstallSumatraCrashHandler(bool localOnly) {
     }
     cfg.getCrashComment = GetCrashComment;
     cfg.onCrashBegin = OnCrashBegin;
-    cfg.showCrashMessage = ShowCrashHandlerMessage;
+    cfg.showCrashMessage = testCrashUpload ? nullptr : ShowCrashHandlerMessage;
     cfg.canEndCrashedThread = TtsOnEngineCrash;
+    if (gCli && !gCli->hwndPluginParent && !cfg.localOnly && cfg.uploadCrashes && CanUploadCrashFiles()) {
+        str::Builder args(GetTempArena());
+        if (gForTesting) {
+            args.Append(StrL("-for-testing"));
+        }
+        if (gCli->appdataDir) {
+            args.Append(fmt(" -appdata %s", QuoteCmdLineArgTemp(gCli->appdataDir)));
+        }
+        if (gCli->lang) {
+            args.Append(fmt(" -lang %s", QuoteCmdLineArgTemp(gCli->lang)));
+        }
+        if (gCli->sendMeAFileUrl) {
+            args.Append(fmt(" -sendmeafile-url %s", QuoteCmdLineArgTemp(gCli->sendMeAFileUrl)));
+        }
+        if (gCli->sendMeAFileApiKey) {
+            args.Append(fmt(" -sendmeafile-api-key %s", QuoteCmdLineArgTemp(gCli->sendMeAFileApiKey)));
+        }
+        SetupCrashFileLauncher(ToStr(args));
+        cfg.onCrashUploaded = LaunchCrashFileDialog;
+    }
 
     auto source = IsInstallerOrUninstallerExe() ? CrashSettingsSource::Defaults : CrashSettingsSource::File;
     InstallConfiguredCrashHandler(cfg, source);
@@ -17451,7 +17473,9 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     if (len(flags.applyShellOptions) > 0) {
         return ApplyShellOptions(flags.applyShellOptions) ? 0 : 1;
     }
-    InstallSumatraCrashHandler(flags.forTesting || flags.controlPipeName);
+    if (len(flags.crashFiles) == 0) {
+        InstallSumatraCrashHandler(flags.forTesting || flags.controlPipeName);
+    }
 
     AutoOleUninitialize ole;
     if (FAILED(ole.hr)) {
@@ -17463,6 +17487,15 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     BlockCrashingShellExtensions();
     InitAllCommonControls();
     AutoGdiPlusShutdown gdiPlus(true);
+    if (len(flags.crashFiles) > 0) {
+        if (flags.logFile) {
+            StartLogToFile(flags.logFile, true);
+        }
+        trans::SetCurrentLangByCode(flags.lang ? flags.lang : trans::DetectUserLang());
+        int res = RunCrashFileDialog(flags.crashFiles);
+        uitask::Destroy();
+        return res;
+    }
 
     // when running a command-line tool (e.g. `info file.pdf`), keep logging off
     // the console so it doesn't contaminate the tool's stdout (issue #5677)

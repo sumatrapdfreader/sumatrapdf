@@ -224,3 +224,183 @@ TempStr IssueReportDialogTestTemp(Str action, Str arg1, Str arg2, Str arg3) {
     }
     return {};
 }
+
+struct CrashFileList : ControlBase {
+    int rows = 0;
+
+    Size GetIdealSize() override {
+        constexpr int maxVisibleRows = 10;
+        int visibleRows = rows < maxVisibleRows ? rows : maxVisibleRows;
+        return {DpiScale(390), DpiScale(visibleRows * 24 + 8)};
+    }
+
+    void SetBounds(Rect bounds) override {
+        ControlBase::SetBounds(bounds);
+        ListView_SetColumnWidth(hwnd, 0, HwndClientRect(hwnd).dx - DpiScale(4));
+    }
+};
+
+struct CrashFileWnd : WindowBase {
+    CrashFileUpload request;
+    CrashFileList* files = nullptr;
+    VirtButton* cancel = nullptr;
+    VirtButton* upload = nullptr;
+    VirtText* status = nullptr;
+    bool uploading = false;
+
+    bool Create();
+    void UpdateButtons();
+    void OnFileChanged(ControlBase::NotifyReflectEvent*);
+    void OnClose(CloseEvent*);
+    void Cancel(VirtMouseEvent*);
+    void Upload(VirtMouseEvent*);
+    void UploadDone(const IssueReportResult*);
+};
+
+void CrashFileWnd::UpdateButtons() {
+    bool any = false;
+    for (int i = 0; i < len(request.files) && !any; i++) {
+        any = ListView_GetCheckState(files->hwnd, i) != 0;
+    }
+    files->SetIsEnabled(!uploading);
+    SetDlgButtonEnabled(cancel, DlgButtonStyle::Outline, !uploading);
+    SetDlgButtonEnabled(upload, DlgButtonStyle::Filled, !uploading && any);
+}
+
+void CrashFileWnd::OnFileChanged(ControlBase::NotifyReflectEvent* ev) {
+    auto* hdr = (NMHDR*)ev->lparam;
+    if (hdr->code == LVN_ITEMCHANGED) {
+        UpdateButtons();
+    }
+}
+
+void CrashFileWnd::OnClose(CloseEvent*) {
+    Cancel(nullptr);
+}
+
+void CrashFileWnd::Cancel(VirtMouseEvent*) {
+    if (!uploading) {
+        ScheduleDelete();
+    }
+}
+
+void CrashFileWnd::UploadDone(const IssueReportResult* result) {
+    uploading = false;
+    if (len(result->error) == 0) {
+        ScheduleDelete();
+        return;
+    }
+    status->SetText(result->error);
+    UpdateButtons();
+    DoLayout();
+    HwndInvalidate(hwnd);
+}
+
+void CrashFileWnd::Upload(VirtMouseEvent*) {
+    if (uploading) {
+        return;
+    }
+    Vec<int> selected;
+    for (int i = 0; i < len(request.files); i++) {
+        if (ListView_GetCheckState(files->hwnd, i)) {
+            VecAppend(selected, i);
+        }
+    }
+    if (len(selected) == 0) {
+        return;
+    }
+    TempStr error = StartCrashFileUpload(
+        request, selected, MkMethod1<CrashFileWnd, const IssueReportResult*, &CrashFileWnd::UploadDone>(this));
+    uploading = len(error) == 0;
+    status->SetText(uploading ? Tr("Uploading files...") : error);
+    UpdateButtons();
+    DoLayout();
+    HwndInvalidate(hwnd);
+}
+
+bool CrashFileWnd::Create() {
+    PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
+    SetFont(font);
+    Color textColor = ThemeWindowTextColor();
+    Color bg = ThemeWindowControlBackgroundColor();
+    if (!CreateToolDialog(this, nullptr, Tr("SumatraPDF crashed"), font, textColor, bg)) {
+        return false;
+    }
+    closeOnEsc = true;
+    onClose = MkMethod1<CrashFileWnd, WindowBase::CloseEvent*, &CrashFileWnd::OnClose>(this);
+    auto* col = new VBox();
+    col->alignCross = CrossAxisAlign::Stretch;
+    layout = col;
+
+    Edit::CreateArgs introArgs;
+    introArgs.parent = hwnd;
+    introArgs.font = font;
+    introArgs.isMultiLine = true;
+    introArgs.idealSizeLines = 4;
+    introArgs.text =
+        Tr("SumatraPDF may have crashed while processing one of these files. If you send the file to the "
+           "SumatraPDF developer, we might be able to fix the crash. Only the SumatraPDF developer can "
+           "access the files.");
+    auto* intro = new Edit();
+    col->AddChild(new Padding(intro, DpiScaledInsets(8, kToolDlgPadDx)));
+    intro->SetColors(textColor, bg);
+    if (!intro->Create(introArgs)) {
+        return false;
+    }
+    SendMessageW(intro->hwnd, EM_SETREADONLY, TRUE, 0);
+
+    files = new CrashFileList();
+    files->rows = len(request.files);
+    col->AddChild(new Padding(files, DpiScaledInsets(4, kToolDlgPadDx)));
+    CreateControlArgs listArgs;
+    listArgs.parent = hwnd;
+    listArgs.font = font;
+    listArgs.className = WStrL(WC_LISTVIEWW);
+    listArgs.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_NOCOLUMNHEADER;
+    if (!files->CreateControl(listArgs)) {
+        return false;
+    }
+    ListView_SetExtendedListViewStyle(files->hwnd, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
+    ListView_SetBkColor(files->hwnd, bg);
+    ListView_SetTextBkColor(files->hwnd, bg);
+    ListView_SetTextColor(files->hwnd, textColor);
+    LVCOLUMNW column{};
+    column.mask = LVCF_WIDTH;
+    column.cx = DpiScale(390);
+    ListView_InsertColumn(files->hwnd, 0, &column);
+    for (int i = 0; i < len(request.files); i++) {
+        LVITEMW row{};
+        row.mask = LVIF_TEXT;
+        row.iItem = i;
+        row.pszText = CWStrTemp(path::GetBaseNameTemp(request.files[i]));
+        ListView_InsertItem(files->hwnd, &row);
+    }
+
+    status = NewDlgCaption(StrL(" "), font, textColor);
+    col->AddChild(status);
+    cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    cancel->onClick = MkMethod1<CrashFileWnd, VirtMouseEvent*, &CrashFileWnd::Cancel>(this);
+    upload = NewDlgButton(hwnd, Tr("Upload"), font, DlgButtonStyle::Filled, true);
+    upload->onClick = MkMethod1<CrashFileWnd, VirtMouseEvent*, &CrashFileWnd::Upload>(this);
+    col->AddChild(NewDlgFooter(cancel, upload));
+    files->onNotifyReflect =
+        MkMethod1<CrashFileWnd, ControlBase::NotifyReflectEvent*, &CrashFileWnd::OnFileChanged>(this);
+    UpdateButtons();
+    SizeToLayout(this, layout, DpiScale(kIssueDialogWidth), 0, nullptr);
+    UpdateTheme();
+    return true;
+}
+
+int RunCrashFileDialog(Str manifest) {
+    auto* wnd = new CrashFileWnd();
+    if (!wnd->request.Load(manifest) || !CanUploadCrashFiles() || !wnd->Create()) {
+        log(StrL("RunCrashFileDialog: could not open attachment dialog\n"));
+        delete wnd;
+        return 1;
+    }
+    HWND hwnd = wnd->hwnd;
+    wnd->SetIsVisible(true);
+    HwndSetFocus(wnd->files->hwnd);
+    RunModalWindow(hwnd, nullptr);
+    return 0;
+}

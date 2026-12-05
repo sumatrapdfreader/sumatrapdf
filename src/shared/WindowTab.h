@@ -147,6 +147,9 @@ struct WindowTab {
 #endif
     ReadAloudHighlightMap* readAloudHighlight = nullptr;
     Str filePath;
+#if OS_WIN && !defined(SUMATRA_NG)
+    struct CrashOpenFile* crashOpenFile = nullptr;
+#endif
     // filePath's size for the tab tooltip, looked up once per SetFilePath and
     // unsaved-state change: -1 unreadable, kTabFileSizeUnknown not yet
     i64 tooltipFileSize = kTabFileSizeUnknown;

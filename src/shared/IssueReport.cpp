@@ -92,6 +92,7 @@ struct IssueAttachment {
     Str name;
     Str data;
     Str path;
+    int slot = -1;
 };
 
 struct IssueReportJob {
@@ -104,6 +105,8 @@ struct IssueReportJob {
     Vec<IssueAttachment> files;
     IssueReportResult result;
     Func1<const IssueReportResult*> done;
+    bool crashFiles = false;
+    u8 seed[16]{};
 
     ~IssueReportJob() { ArenaDelete(arena); }
 };
@@ -213,28 +216,32 @@ static TempStr UnescapeResultTemp(Str value) {
     return ToStr(result);
 }
 
+static bool NewUploadSeed(u8 (&seed)[16]) {
+#if defined(SUMATRA_NG)
+    return gpui::shell::SecureRandom(seed, sizeof(seed));
+#else
+    GUID guid;
+    if (FAILED(CoCreateGuid(&guid))) {
+        return false;
+    }
+    memcpy(seed, &guid, sizeof(seed));
+    return true;
+#endif
+}
+
 static TempStr UploadIssueFilesTemp(IssueReportJob* job, Str& link) {
     if (len(job->files) == 0) {
         return {};
     }
-    u8 random[16];
-#if defined(SUMATRA_NG)
-    if (!gpui::shell::SecureRandom(random, sizeof(random))) {
+    if (!job->crashFiles && !NewUploadSeed(job->seed)) {
         return Tr("Could not start the upload.");
     }
-#else
-    GUID guid;
-    if (FAILED(CoCreateGuid(&guid))) {
-        return Tr("Could not start the upload.");
-    }
-    memcpy(random, &guid, sizeof(random));
-#endif
     u32 seed;
-    memcpy(&seed, random, sizeof(seed));
+    memcpy(&seed, job->seed, sizeof(seed));
     constexpr u32 firstGroup = 10000000;
     constexpr u32 groupCount = 90000000;
     u32 group = firstGroup + seed % groupCount;
-    TempStr operation = str::MemToHexTemp(Str((char*)random, sizeofi(random)));
+    TempStr operation = str::MemToHexTemp(Str((char*)job->seed, sizeofi(job->seed)));
     Str receipt;
     for (int i = 0; i < len(job->files); i++) {
         AutoArenaSavepoint scratch;
@@ -250,8 +257,9 @@ static TempStr UploadIssueFilesTemp(IssueReportJob* job, Str& link) {
             }
             data = Str((char*)mapped.data, (int)mapped.size);
         }
-        TempStr headers =
-            fmt("Authorization: Bearer %s\r\nX-Group-Id: %u\r\nIdempotency-Key: %s-%d", job->key, group, operation, i);
+        int slot = f.slot >= 0 ? f.slot : i;
+        TempStr headers = fmt("Authorization: Bearer %s\r\nX-Group-Id: %u\r\nIdempotency-Key: %s-%d", job->key, group,
+                              operation, slot);
         TempStr url = fmt("%s/api/upload?name=%s", job->server, URLEncodeMayTruncateTemp(f.name));
         HttpRsp response;
         if (!HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), headers, data, &response,
@@ -282,7 +290,7 @@ static void RunIssueJob(IssueReportJob* job) {
     Str error = UploadIssueFilesTemp(job, link);
     if (error) {
         job->result.error = str::Dup(job->arena, error);
-    } else {
+    } else if (!job->crashFiles) {
         job->result.url = str::Dup(job->arena, IssueUrlTemp(job->subject, job->body, job->info, link));
         if (len(job->result.url) == 0) {
             job->result.error = Tr("The report is too long to open in GitHub.");
@@ -291,6 +299,16 @@ static void RunIssueJob(IssueReportJob* job) {
     if (!uitask::Post(MkFunc0(FinishIssueJob, job))) {
         delete job;
     }
+}
+
+static bool LaunchIssueUpload(IssueReportJob* job) {
+    ThreadHandle worker = StartThread(MkFunc0(RunIssueJob, job), StrL("IssueReport"));
+    if (!worker) {
+        delete job;
+        return false;
+    }
+    SafeCloseThreadHandle(&worker);
+    return true;
 }
 
 TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
@@ -343,14 +361,72 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
         Str path = str::Dup(job->arena, form.docs[i]);
         VecAppend(job->files, IssueAttachment{str::Dup(job->arena, path::GetBaseNameTemp(path)), {}, path});
     }
-    ThreadHandle worker = StartThread(MkFunc0(RunIssueJob, job), StrL("IssueReport"));
-    if (!worker) {
-        delete job;
-        return Tr("Could not start the report.");
-    }
-    SafeCloseThreadHandle(&worker);
-    return {};
+    return LaunchIssueUpload(job) ? Str{} : Tr("Could not start the report.");
 }
+
+#if OS_WIN && !defined(SUMATRA_NG)
+CrashFileUpload::~CrashFileUpload() {
+    str::Free(dumpPath);
+    str::Free(crashId);
+}
+
+bool CrashFileUpload::Load(Str manifest) {
+    constexpr Str suffix = StrL(".attachments");
+    if (!path::IsAbsolute(manifest) || !str::EndsWithI(manifest, StrL(".dmp.attachments"))) {
+        log(StrL("CrashFileUpload: invalid manifest path\n"));
+        return false;
+    }
+    Str data = file::ReadFile(manifest);
+    defer {
+        str::Free(data);
+    };
+    Str expectedDump(manifest.s, len(manifest) - len(suffix));
+    Str id, dump, paths;
+    if (!str::NextLine(data, id, paths) || !str::NextLine(paths, dump, paths) || !SafeToken(id) ||
+        !str::EqI(dump, expectedDump)) {
+        logf("CrashFileUpload: invalid manifest (%d bytes, id valid=%d, dump matches=%d)\n", len(data),
+             (int)SafeToken(id), (int)str::EqI(dump, expectedDump));
+        return false;
+    }
+    file::Delete(manifest);
+    Str path;
+    while (str::NextLine(paths, path, paths)) {
+        if (path::IsAbsolute(path) && files.FindI(path) < 0) {
+            files.Append(path);
+        }
+    }
+    dumpPath = str::Dup(dump);
+    crashId = str::Dup(id);
+    return len(files) > 0 && NewUploadSeed(seed);
+}
+
+bool CanUploadCrashFiles() {
+    return CanReportIssue() && len(ReportServerTemp()) > 0 && SafeToken(SendMeAFileUploadKeyTemp());
+}
+
+TempStr StartCrashFileUpload(const CrashFileUpload& request, const Vec<int>& selected,
+                             const Func1<const IssueReportResult*>& done) {
+    if (!CanUploadCrashFiles() || len(selected) == 0) {
+        return Tr("Attachment uploads are unavailable.");
+    }
+    auto* job = new IssueReportJob();
+    job->crashFiles = true;
+    memcpy(job->seed, request.seed, sizeof(job->seed));
+    job->server = str::Dup(job->arena, ReportServerTemp());
+    job->key = str::Dup(job->arena, SendMeAFileUploadKeyTemp());
+    job->done = done;
+    // Keep a copy of the already submitted dump with the selected documents.
+    // Its collector ID in the filename links the group back to the crash report.
+    Str dumpName = str::Format(job->arena, "crash-%s.dmp", request.crashId);
+    VecAppend(job->files, IssueAttachment{dumpName, {}, str::Dup(job->arena, request.dumpPath), 0});
+    for (int i : selected) {
+        Str path = str::Dup(job->arena, request.files[i]);
+        Str name = str::Dup(job->arena, path::GetBaseNameTemp(path));
+        VecAppend(job->files, IssueAttachment{name, {}, path, i + 1});
+    }
+    return LaunchIssueUpload(job) ? Str{} : Tr("Could not start the upload.");
+}
+#endif
 
 static Str gLastIssueReportUrl;
 

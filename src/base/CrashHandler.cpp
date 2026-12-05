@@ -81,6 +81,7 @@ static Str gSystemInfo;
 static HANDLE gDumpEvent = nullptr;
 static ThreadHandle gDumpThread = nullptr;
 static bool gCrashed = false;
+static bool gCrashUploadDialog = false;
 static AtomicBool gCrashHandlerStarted = 0;
 static ThreadId gCrashThreadId = 0;
 static ThreadId gDumpThreadId = 0;
@@ -161,11 +162,14 @@ static Str BuildCrashComment(Str condStr, Str fileLine, bool isCrash) {
     return gCfg.getCrashComment(gCrashHandlerArena, condStr, fileLine, isCrash);
 }
 
-// Writes the .dmp with logText attached as its comment stream, then uploads it
-// if shouldUpload. Writing it is unconditional: a local .dmp is useful even in
-// a build that must not send anything.
-// mei is null for a debug report (no exception to describe).
-static void WriteAndUploadMinidump(Str logText, MINIDUMP_EXCEPTION_INFORMATION* mei, bool shouldUpload) {
+enum class DumpKind {
+    Report,
+    FatalCrash
+};
+
+// Writes a local dump, then uploads it if enabled. A debug report has no exception.
+static void WriteAndUploadMinidump(Str logText, MINIDUMP_EXCEPTION_INFORMATION* mei, bool shouldUpload,
+                                   DumpKind kind = DumpKind::Report) {
     bool fullDump = false;
     if (len(gCfg.fullDumpEnvVar) > 0) {
         fullDump = GetEnvironmentVariableA(CStrTemp(gCfg.fullDumpEnvVar), nullptr, 0) != 0;
@@ -200,6 +204,9 @@ static void WriteAndUploadMinidump(Str logText, MINIDUMP_EXCEPTION_INFORMATION* 
     bool ok = HttpPostUrl(gCfg.submitUrl, StrL("application/octet-stream"), {}, dump, &rsp);
     logf("WriteAndUploadMinidump: upload ok=%d status=%u err=%u bytes=%d url=%s\n", (int)ok,
          (unsigned)rsp.httpStatusCode, (unsigned)rsp.error, dump.len, gCfg.submitUrl);
+    if (ok && kind == DumpKind::FatalCrash && gCfg.onCrashUploaded && !gCfg.UploadsDisabled()) {
+        gCrashUploadDialog = gCfg.onCrashUploaded(gDumpPath, ToStr(rsp.data));
+    }
 }
 
 static void HandleCrashWithMinidump() {
@@ -209,7 +216,7 @@ static void HandleCrashWithMinidump() {
     bool shouldUpload = gCfg.uploadCrashes && !gCfg.localOnly;
     Str logText = BuildCrashComment(Str(), StrL(""), true);
     WriteCrashInfoToStdErr(logText);
-    WriteAndUploadMinidump(logText, &gMei, shouldUpload);
+    WriteAndUploadMinidump(logText, &gMei, shouldUpload, DumpKind::FatalCrash);
 }
 
 /* A thread cannot dump itself usefully. MiniDumpWriteDump() records a context
@@ -427,7 +434,7 @@ static LONG HandleCrash(EXCEPTION_POINTERS* exceptionInfo, Str who) {
     SetEvent(gDumpEvent);
     WaitForSingleObject(gDumpThread, INFINITE);
 
-    if (!gCfg.localOnly) {
+    if (!gCfg.localOnly && !gCrashUploadDialog) {
         CallCb(gCfg.showCrashMessage);
     }
     TerminateProcess(GetCurrentProcess(), 1);
@@ -719,6 +726,7 @@ void InstallCrashHandler(const CrashHandlerConfig& cfg) {
     gCfg.fullDumpEnvVar = str::Dup(gCrashHandlerArena, cfg.fullDumpEnvVar);
     gCrashThreadId = 0;
     gDumpThreadId = 0;
+    gCrashUploadDialog = false;
     AtomicBoolSet(&gCrashHandlerStarted, false);
 
     BuildSystemInfo();

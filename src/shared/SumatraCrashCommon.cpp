@@ -5,6 +5,10 @@
 #include "base/File.h"
 #include "base/Crypto.h"
 #include "base/SettingsUtil.h"
+#if OS_WIN && !defined(SUMATRA_NG)
+#include "base/CmdLineArgs.h"
+#include "base/Win.h"
+#endif
 #include "Settings.h"
 #include "UpdateCheck.h"
 #include "AppSettings.h"
@@ -101,3 +105,80 @@ void AppendUncaughtMupdfError(Arena* a, str::Builder& b) {
     // (MuPDF throw with no fz_try).
     b.Append(str::Format(a, "Uncaught MuPDF error: %s\n\n", Str(msg)));
 }
+
+#if OS_WIN && !defined(SUMATRA_NG)
+struct CrashOpenFile {
+    Str path;
+    CrashOpenFile* next;
+    AtomicInt tabs;
+};
+
+static AtomicPtr gCrashOpenFiles = nullptr;
+static Str gCrashDialogExe;
+static Str gCrashDialogArgs;
+
+void SetupCrashFileLauncher(Str extraArgs) {
+    gCrashDialogExe = str::Dup(GetPermArena(), GetSelfExePathTemp());
+    gCrashDialogArgs = str::Dup(GetPermArena(), extraArgs);
+}
+
+// Only the UI thread writes the list. Keeping nodes for the app's lifetime lets
+// the crash thread read them without locking or following live tab pointers.
+CrashOpenFile* TrackCrashOpenFile(CrashOpenFile* previous, Str path) {
+    if (previous && str::EqI(previous->path, path)) {
+        return previous;
+    }
+    if (previous) {
+        AtomicIntDec(&previous->tabs);
+    }
+    if (len(gCrashDialogExe) == 0 || len(path) == 0 || !path::IsAbsolute(path)) {
+        return nullptr;
+    }
+    auto* head = (CrashOpenFile*)AtomicPtrGet(&gCrashOpenFiles);
+    for (auto* item = head; item; item = item->next) {
+        if (str::EqI(item->path, path)) {
+            AtomicIntInc(&item->tabs);
+            return item;
+        }
+    }
+    Arena* a = GetPermArena();
+    auto* item = New<CrashOpenFile>(a);
+    item->path = str::Dup(a, path);
+    item->next = head;
+    AtomicIntSet(&item->tabs, 1);
+    AtomicPtrSet(&gCrashOpenFiles, item);
+    return item;
+}
+
+bool LaunchCrashFileDialog(Str dumpPath, Str receipt) {
+    Arena* a = CrashHandlerArena();
+    str::Builder paths(a);
+    for (auto* item = (CrashOpenFile*)AtomicPtrGet(&gCrashOpenFiles); item; item = item->next) {
+        if (AtomicIntGet(&item->tabs) > 0) {
+            paths.Append(item->path);
+            paths.AppendChar('\n');
+        }
+    }
+    if (len(ToStr(paths)) == 0) {
+        return false;
+    }
+
+    str::TrimSuffixWhitespace(receipt);
+    if (len(receipt) == 0 || len(receipt) > 160 || str::ContainsCharAny(receipt, StrL("\r\n"))) {
+        return false;
+    }
+    Str manifest = str::Format(a, "%s.attachments", dumpPath);
+    Str data = str::Format(a, "%s\n%s\n%s", receipt, dumpPath, ToStr(paths));
+    if (!file::WriteFile(manifest, data)) {
+        return false;
+    }
+    TempStr args = fmt("-crash-files %s %s", QuoteCmdLineArgTemp(manifest), gCrashDialogArgs);
+    HANDLE process = LaunchProcessWithCmdLine(gCrashDialogExe, args);
+    if (!process) {
+        file::Delete(manifest);
+        return false;
+    }
+    CloseHandle(process);
+    return true;
+}
+#endif

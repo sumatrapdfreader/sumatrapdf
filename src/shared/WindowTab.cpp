@@ -33,6 +33,9 @@
 #include "AIChatCommon.h"
 #include "HexViewCommon.h"
 #include "PdfTools.h"
+#if OS_WIN && !defined(SUMATRA_NG)
+#include "SumatraCrashCommon.h"
+#endif
 #include "WindowTab.h"
 
 WindowTab::WindowTab(MainWindow* win) {
@@ -58,6 +61,9 @@ static void DeleteOpenCacheCopyOf(WindowTab* self, Str path) {
 }
 
 void WindowTab::SetFilePath(Str path) {
+#if OS_WIN && !defined(SUMATRA_NG)
+    crashOpenFile = TrackCrashOpenFile(crashOpenFile, path);
+#endif
     type = Type::Document;
     isExtraHome = false;
     bool changed = filePath && !path::IsSame(filePath, path);
@@ -155,6 +161,9 @@ void WindowTab::DropPendingLoad() {
 #endif
 
 WindowTab::~WindowTab() {
+#if OS_WIN && !defined(SUMATRA_NG)
+    TrackCrashOpenFile(crashOpenFile, {});
+#endif
     logf("~WindowTab: 0x%p, dm: 0x%p\n", this, AsFixed());
 #if OS_WIN
     delete signatures;
