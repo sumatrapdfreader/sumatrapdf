@@ -164,10 +164,23 @@ static bool HasOurOpenWithEntry(HKEY hkey, Str ext) {
     return HasRegistryValue(hkey, key, progID);
 }
 
-static bool HasAllOurOpenWithEntries(HKEY hkey) {
+constexpr Str kOpenCommandSuffix = StrL("\\shell\\open\\command");
+
+static TempStr OpenWithCommandTemp(Str exePath) {
+    return fmt("\"%s\" \"%%1\"", exePath);
+}
+
+static bool HasCompleteOpenWith(HKEY root, Str command) {
     for (const auto& type : gSupportedExts) {
         Str ext = type.ext;
-        if (IsExtUsable(ext) && !HasOurOpenWithEntry(hkey, ext)) {
+        if (!IsExtUsable(ext)) {
+            continue;
+        }
+        if (!HasOurOpenWithEntry(root, ext)) {
+            return false;
+        }
+        TempStr key = str::JoinTemp(StrL("Software\\Classes\\"), StrL(kAppName), ext, kOpenCommandSuffix);
+        if (!str::EqI(ReadRegStrTemp(root, key, {}), command)) {
             return false;
         }
     }
@@ -287,7 +300,7 @@ static void RegisterForDefaultPrograms(InstallRegWriter& reg, Str installedExePa
 // Use the same registry root for both so either per-user or all-users works.
 static void RegisterForOpenWith(InstallRegWriter& reg, Str installedExePath) {
     TempStr exePathQuoted = str::JoinTemp(StrL("\""), installedExePath, StrL("\""));
-    TempStr cmdOpen = str::JoinTemp(exePathQuoted, StrL(" \"%1\""));
+    TempStr cmdOpen = OpenWithCommandTemp(installedExePath);
     TempStr cmdPrint = str::JoinTemp(exePathQuoted, StrL(" -print-to-default \"%1\""));
     TempStr cmdPrintTo = str::JoinTemp(exePathQuoted, StrL(" -print-to \"%2\" \"%1\""));
     TempStr key;
@@ -319,7 +332,7 @@ static void RegisterForOpenWith(InstallRegWriter& reg, Str installedExePath) {
         reg.String(key, StrL("Icon"), iconPath);
         reg.String(key, StrL("MultiSelectModel"), StrL("Player"));
 
-        key = str::JoinTemp(progIDKey, StrL("\\shell\\open\\command"));
+        key = str::JoinTemp(progIDKey, kOpenCommandSuffix);
         reg.String(key, {}, cmdOpen);
 
         // for PDF also register for Print/PrintTo shell actions
@@ -551,7 +564,7 @@ void RemovePreviousInstallRegistry(HKEY installed, bool wasAllUsers) {
 }
 
 bool RepairFileAssociations(HKEY root, Str exePath) {
-    bool repairOpenWith = !HasAllOurOpenWithEntries(root);
+    bool repairOpenWith = !HasCompleteOpenWith(root, OpenWithCommandTemp(exePath));
     bool repairDefaultPrograms = IsWindows10OrGreater() && !HasDefaultPrograms(root);
     InstallRegWriter reg{root};
     if (repairOpenWith) {

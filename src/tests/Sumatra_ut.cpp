@@ -582,6 +582,18 @@ static void RepairFileAssociationsTest(HKEY root, Str exePath) {
     utassert(WriteRegStr(root, associations, pdf, other));
     utassert(RepairFileAssociations(root, exePath));
     utassert(str::EqI(ReadRegStrTemp(root, associations, pdf), progId));
+
+    TempStr commandKey = fmt("Software\\Classes\\%s\\shell\\open\\command", progId);
+    TempStr command = fmt("\"%s\" \"%%1\"", exePath);
+    utassert(DeleteRegValue(root, commandKey, {}));
+    utassert(RepairFileAssociations(root, exePath));
+    utassert(str::EqI(ReadRegStrTemp(root, commandKey, {}), command));
+
+    Str staleCommand = StrL(R"("C:\previous\SumatraPDF.exe" "%1")");
+    utassert(WriteRegStr(root, commandKey, {}, staleCommand));
+    utassert(RepairFileAssociations(root, exePath));
+    utassert(str::EqI(ReadRegStrTemp(root, commandKey, {}), command));
+
     utassert(str::Eq(ReadRegStrTemp(root, userChoice, StrL("ProgId")), other));
     utassert(!RepairFileAssociations(root, exePath));
 }
