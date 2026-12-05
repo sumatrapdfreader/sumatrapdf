@@ -12,4 +12,5 @@
 
 bool InstallSearchFilter(Str dllPath, bool allUsers);
 bool UninstallSearchFilter();
+bool UninstallSearchFilter(HKEY root);
 bool IsSearchFilterInstalled();

@@ -187,6 +187,22 @@ static void DeleteOrFail(Str key, HRESULT* hr) {
     }
 }
 
+bool UninstallThumbnails(HKEY root) {
+    bool ok = true;
+    for (const auto& prev : gPreviewers) {
+        for (Str ext : {prev.ext, prev.ext2}) {
+            if (len(ext) == 0) {
+                continue;
+            }
+            TempStr key = fmt("Software\\Classes\\%s\\shellex\\" kThumbnailProviderClsid, ext);
+            if (str::EqI(ReadRegStrTemp(root, key, {}), prev.clsid)) {
+                ok &= LoggedDeleteRegKey(root, key);
+            }
+        }
+    }
+    return ok;
+}
+
 // we delete from HKLM and HKCU for compat with pre-3.4
 bool UninstallPreviewDll() {
     HRESULT hr = S_OK;

@@ -646,8 +646,8 @@ static bool IsSumatraDefaultForExt(Str ext) {
         // RegisteredApplications name is StrL(kAppName) ("SumatraPDF")
         BOOL isDefault = FALSE;
         hr = aar->QueryAppIsDefault(extW, AT_FILEEXTENSION, AL_EFFECTIVE, appNameW, &isDefault);
-        if (SUCCEEDED(hr)) {
-            return isDefault != FALSE;
+        if (SUCCEEDED(hr) && isDefault) {
+            return true;
         }
 
         LPWSTR assoc = nullptr;
@@ -716,20 +716,23 @@ void LogNonDefaultRegisteredExtensions() {
     }
 }
 
-// Extensions we registered for Open With where something else is explicitly the
-// default (UserChoice points at another ProgId). Used by the home-page bottom bar.
-void CollectNonDefaultRegisteredExtensions(StrVec& out) {
+enum class AssociationScope {
+    ExplicitChoice,
+    AllRegistered
+};
+
+static void CollectOtherDefaults(StrVec& out, AssociationScope scope) {
     out.Reset();
     if (!IsOurExeInstalled()) {
         return;
     }
     for (const auto& type : gSupportedExts) {
         Str ext = type.ext;
-        // only list types with an explicit UserChoice that isn't us — otherwise
-        // every registered format (e.g. .tga) would show after a fresh install
-        TempStr userChoice = ReadUserChoiceProgIdTemp(ext);
-        if (len(userChoice) == 0 || IsOurProgId(userChoice, ext)) {
-            continue;
+        if (scope == AssociationScope::ExplicitChoice) {
+            TempStr userChoice = ReadUserChoiceProgIdTemp(ext);
+            if (len(userChoice) == 0 || IsOurProgId(userChoice, ext)) {
+                continue;
+            }
         }
         if (HaveRegisteredOpenWithForExt(ext) && !IsSumatraDefaultForExt(ext)) {
             out.Append(ext);
@@ -737,10 +740,45 @@ void CollectNonDefaultRegisteredExtensions(StrVec& out) {
     }
 }
 
+void CollectNonDefaultRegisteredExtensions(StrVec& out) {
+    CollectOtherDefaults(out, AssociationScope::ExplicitChoice);
+}
+
+void CollectAvailableFileTypes(StrVec& out) {
+    CollectOtherDefaults(out, AssociationScope::AllRegistered);
+}
+
+// Windows exposes the per-extension default app picker through this shell COM server.
+struct __declspec(uuid("6A283FE2-ECFA-4599-91C4-E80957137B26")) IOpenWithLauncher : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE Launch(HWND owner, const WCHAR* extension, int flags) = 0;
+};
+
+static bool OpenDefaultAppPicker(HWND owner, Str ext) {
+    TempStr value = ReadRegStrTemp(HKEY_LOCAL_MACHINE, StrL("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OpenWith"),
+                                   StrL("OpenWithLauncher"));
+    CLSID clsid{};
+    if (len(value) == 0 || FAILED(CLSIDFromString(CWStrTemp(value), &clsid))) {
+        return false;
+    }
+
+    AutoReleaseComPtr<IOpenWithLauncher> picker;
+    HRESULT hr = CoCreateInstance(clsid, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&picker));
+    if (FAILED(hr)) {
+        return false;
+    }
+    CoAllowSetForegroundWindow(picker, nullptr);
+    constexpr int kChooseDefaultForExtension = 0x2004;
+    hr = picker->Launch(owner, CWStrTemp(ext), kChooseDefaultForExtension);
+    return SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_CANCELLED);
+}
+
 // Open the OS UI to pick/set the default app for ext (".pdf" or "pdf").
 void LaunchDefaultAppDialogForExtension(HWND hwnd, Str extIn) {
     TempStr ext = NormalizeExtTemp(extIn);
     if (len(ext) == 0) {
+        return;
+    }
+    if (OpenDefaultAppPicker(hwnd, ext)) {
         return;
     }
 
@@ -752,7 +790,7 @@ void LaunchDefaultAppDialogForExtension(HWND hwnd, Str extIn) {
     info.pcszFile = CWStrTemp(sample);
     info.oaifInFlags = OAIF_FORCE_REGISTRATION | OAIF_REGISTER_EXT | OAIF_ALLOW_REGISTRATION;
     HRESULT hr = SHOpenWithDialog(hwnd, &info);
-    if (SUCCEEDED(hr)) {
+    if (SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
         return;
     }
 

@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/UITask.h"
 #include "base/Win.h"
 #include "gui/Dpi.h"
 
@@ -24,6 +25,9 @@
 #include "AppTools.h"
 #include "Translations.h"
 #include "DarkMode.h"
+#include "Installer.h"
+#include "RegistryPreview.h"
+#include "RegistrySearchFilter.h"
 #include "SumatraDialogs.h"
 #include "shared/PdfToolsCommon.h"
 
@@ -396,4 +400,210 @@ void ShowSettingsDialog(MainWindow* win) {
         return;
     }
     gSettingsWnd = wnd;
+}
+
+struct FileAssociationsWnd : WindowBase {
+    HWND owner = nullptr;
+    Checkbox* search = nullptr;
+    Checkbox* thumbnails = nullptr;
+    VirtButton* apply = nullptr;
+    VirtText* defaultsCaption = nullptr;
+    VirtText* status = nullptr;
+    Vec<VirtButton*> extensions;
+    bool searchInstalled = false;
+    bool thumbnailsInstalled = false;
+    bool refreshWhenActive = false;
+
+    bool Create(HWND parent);
+    void RefreshApply();
+    void RefreshDefaults();
+    void OnActivate(ActivateEvent*);
+    void OnChoose(VirtMouseEvent*);
+    void OnApply(VirtMouseEvent*);
+    void OnCancel(VirtMouseEvent*);
+};
+
+static Str FileAssociationCaption(bool any) {
+    return any ? Tr("Make SumatraPDF default app for:")
+               : Tr("SumatraPDF is already the default for its registered file types.");
+}
+
+struct ShellOptionsJob {
+    char changes[2];
+    bool success = false;
+};
+
+static FileAssociationsWnd* gFileAssociationsWnd;
+static ShellOptionsJob* gShellOptionsJob;
+
+void FileAssociationsWnd::RefreshApply() {
+    bool enabled = !gShellOptionsJob && IsProcessAndOsArchSame();
+    search->SetIsEnabled(enabled);
+    thumbnails->SetIsEnabled(enabled);
+    bool changed = search->IsChecked() != searchInstalled || thumbnails->IsChecked() != thumbnailsInstalled;
+    SetDlgButtonEnabled(apply, DlgButtonStyle::Filled, enabled && changed);
+}
+
+void FileAssociationsWnd::RefreshDefaults() {
+    StrVec missing;
+    CollectAvailableFileTypes(missing);
+    bool any = false;
+    for (auto* button : extensions) {
+        bool show = missing.Contains(button->s);
+        button->SetVisibility(show ? Visibility::Visible : Visibility::Collapse);
+        any |= show;
+    }
+    defaultsCaption->SetText(FileAssociationCaption(any));
+    SizeToLayout(this, layout, DpiScale(kSettingsDlgDx), 0, owner);
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
+void FileAssociationsWnd::OnActivate(ActivateEvent* ev) {
+    if (ev->state != WA_INACTIVE && refreshWhenActive) {
+        refreshWhenActive = false;
+        RefreshDefaults();
+    }
+}
+
+void FileAssociationsWnd::OnChoose(VirtMouseEvent* ev) {
+    auto* button = static_cast<VirtButton*>(ev->target);
+    refreshWhenActive = true;
+    LaunchDefaultAppDialogForExtension(hwnd, button->s);
+    if (gFileAssociationsWnd == this && !deleteScheduled && refreshWhenActive && GetForegroundWindow() == hwnd) {
+        RefreshDefaults();
+    }
+}
+
+static void FinishShellOptions(ShellOptionsJob* job) {
+    gShellOptionsJob = nullptr;
+    auto* wnd = gFileAssociationsWnd;
+    if (wnd && !wnd->deleteScheduled) {
+        wnd->searchInstalled = IsSearchFilterInstalled();
+        wnd->thumbnailsInstalled = GetOurPreviewHandlers().thumbnails != 0;
+        bool applied = job->success && (job->changes[0] == 'k' || (job->changes[0] == '1') == wnd->searchInstalled) &&
+                       (job->changes[1] == 'k' || (job->changes[1] == '1') == wnd->thumbnailsInstalled);
+        if (applied) {
+            wnd->search->SetIsChecked(wnd->searchInstalled);
+            wnd->thumbnails->SetIsChecked(wnd->thumbnailsInstalled);
+        }
+        wnd->status->SetText(applied ? StrL(" ") : Tr("Could not apply the Windows integration settings."));
+        wnd->RefreshApply();
+        wnd->DoLayout();
+        InvalidateRect(wnd->hwnd, nullptr, FALSE);
+    }
+    delete job;
+}
+
+static void RunShellOptions(ShellOptionsJob* job) {
+    job->success = ApplyShellOptions(Str(job->changes, dimofi(job->changes)));
+    if (!uitask::Post(MkFunc0(FinishShellOptions, job))) {
+        delete job;
+    }
+}
+
+void FileAssociationsWnd::OnApply(VirtMouseEvent*) {
+    if (gShellOptionsJob) {
+        return;
+    }
+    bool wantSearch = search->IsChecked();
+    bool wantThumbs = thumbnails->IsChecked();
+    auto* job = new ShellOptionsJob{{wantSearch == searchInstalled ? 'k' : (wantSearch ? '1' : '0'),
+                                     wantThumbs == thumbnailsInstalled ? 'k' : (wantThumbs ? '1' : '0')}};
+    gShellOptionsJob = job;
+    status->SetText(StrL(" "));
+    RefreshApply();
+    ThreadHandle worker = StartThread(MkFunc0(RunShellOptions, job), StrL("ApplyShellOptions"));
+    if (!worker) {
+        FinishShellOptions(job);
+        return;
+    }
+    SafeCloseThreadHandle(&worker);
+}
+
+void FileAssociationsWnd::OnCancel(VirtMouseEvent*) {
+    ScheduleDelete();
+}
+
+bool FileAssociationsWnd::Create(HWND parent) {
+    owner = parent;
+    PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
+    SetFont(font);
+    Color textColor = ThemeWindowTextColor();
+    if (!CreateToolDialog(this, parent, Tr("File Associations"), font, textColor,
+                          ThemeWindowControlBackgroundColor())) {
+        return false;
+    }
+
+    searchInstalled = IsSearchFilterInstalled();
+    thumbnailsInstalled = GetOurPreviewHandlers().thumbnails != 0;
+    auto* col = new VBox();
+    col->alignCross = CrossAxisAlign::Stretch;
+    search = NewDlgCheckbox(hwnd, Tr("Let Windows Desktop Search &search PDF documents"), font, searchInstalled);
+    thumbnails = NewDlgCheckbox(hwnd, Tr("Let Windows show &thumbnails of PDF documents"), font, thumbnailsInstalled);
+    search->onStateChanged = MkMethod0<FileAssociationsWnd, &FileAssociationsWnd::RefreshApply>(this);
+    thumbnails->onStateChanged = search->onStateChanged;
+    col->AddChild(new Padding(search, DpiScaledInsets(4, kToolDlgPadDx)));
+    col->AddChild(new Padding(thumbnails, DpiScaledInsets(4, kToolDlgPadDx)));
+
+    StrVec missing;
+    CollectAvailableFileTypes(missing);
+    defaultsCaption = NewDlgCaption(FileAssociationCaption(len(missing) > 0), font, textColor);
+    col->AddChild(defaultsCaption);
+    auto* buttons = new Wrap();
+    buttons->rtl = IsUIRtl();
+    buttons->colGap = DpiScale(6);
+    buttons->rowGap = DpiScale(6);
+    for (Str ext : missing) {
+        auto* button = NewDlgButton(hwnd, ext, font, DlgButtonStyle::Outline, false);
+        button->onClick = MkMethod1<FileAssociationsWnd, VirtMouseEvent*, &FileAssociationsWnd::OnChoose>(this);
+        buttons->AddChild(button);
+        VecAppend(extensions, button);
+    }
+    col->AddChild(new Padding(buttons, DpiScaledInsets(6, kToolDlgPadDx, 0, kToolDlgPadDx)));
+    status = NewDlgCaption(StrL(" "), font, textColor);
+    col->AddChild(status);
+
+    apply = NewDlgButton(hwnd, Tr("Apply"), font, DlgButtonStyle::Filled, true);
+    apply->onClick = MkMethod1<FileAssociationsWnd, VirtMouseEvent*, &FileAssociationsWnd::OnApply>(this);
+    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    cancel->onClick = MkMethod1<FileAssociationsWnd, VirtMouseEvent*, &FileAssociationsWnd::OnCancel>(this);
+    col->AddChild(NewDlgFooter(cancel, apply));
+    layout = col;
+    RefreshApply();
+    SizeToLayout(this, layout, DpiScale(kSettingsDlgDx), 0, parent);
+    UpdateTheme();
+    return true;
+}
+
+void ShowFileAssociations(MainWindow* win) {
+    if (!win || !CanConfigureFileAssociations()) {
+        return;
+    }
+    if (gFileAssociationsWnd) {
+        HwndSetFocus(gFileAssociationsWnd->hwnd);
+        return;
+    }
+    auto* wnd = new FileAssociationsWnd();
+    wnd->closeOnEsc = true;
+    wnd->onBeforeDelete = MkFunc0Void([] { gFileAssociationsWnd = nullptr; });
+    wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>([](WindowBase::CloseEvent*) {
+        if (gFileAssociationsWnd) {
+            gFileAssociationsWnd->ScheduleDelete();
+        }
+    });
+    wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>([](WindowBase::DestroyEvent*) {
+        if (gFileAssociationsWnd) {
+            gFileAssociationsWnd->ScheduleDelete();
+        }
+    });
+    if (!wnd->Create(win->hwndFrame)) {
+        delete wnd;
+        return;
+    }
+    gFileAssociationsWnd = wnd;
+    wnd->onActivate = MkMethod1<FileAssociationsWnd, WindowBase::ActivateEvent*, &FileAssociationsWnd::OnActivate>(wnd);
+    wnd->SetIsVisible(true);
+    if (!gForTesting) {
+        RunModalWindow(wnd->hwnd, win->hwndFrame);
+    }
 }

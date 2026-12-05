@@ -12120,6 +12120,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             }
             break;
 
+        case CmdFileAssociations:
+            ShowFileAssociations(win);
+            break;
+
         case CmdRunPDFScript:
             ShowPDFScriptDialog(win);
             break;
@@ -15926,6 +15930,14 @@ bool CanInstallPortable() {
     return CanConvertPortable() && HasEmbeddedLibsumatrapdf();
 }
 
+bool CanConfigureFileAssociations() {
+    if (gPluginMode || gIsStoreBuild || !HasPermission(Perm::DiskAccess | Perm::RegistryAccess)) {
+        return false;
+    }
+    TempStr dir = GetExistingInstallationDirTemp();
+    return len(dir) > 0 && path::IsSame(GetSelfExePathTemp(), path::JoinTemp(dir, Str(kExeName)));
+}
+
 static bool IsInstallerAndNamedAsSuch() {
     if (!HasEmbeddedLibsumatrapdf()) {
         return false;
@@ -17434,6 +17446,9 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     // must precede InstallSumatraCrashHandler(): it needs to know whether we're
     // allowed to send the report at all
     InitializePolicies(flags.restrictedUse);
+    if (len(flags.applyShellOptions) > 0) {
+        return ApplyShellOptions(flags.applyShellOptions) ? 0 : 1;
+    }
     InstallSumatraCrashHandler(flags.forTesting || flags.controlPipeName);
 
     AutoOleUninitialize ole;

@@ -67,6 +67,7 @@ bool TakeTestDocumentText(Str&);
 void ShowInverseSearchDialog(MainWindow* win);
 void ShowSumatraPDFWebDialog(MainWindow* win);
 void ShowSettingsDialog(MainWindow* win);
+void ShowFileAssociations(MainWindow* win);
 
 enum class PrintRangeAdv {
     All = 0,

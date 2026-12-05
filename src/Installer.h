@@ -81,6 +81,8 @@ void GetPreviousInstallInfo(PreviousInstallationInfo* info);
 bool IsOurExeInstalled();
 bool CanInstallPortable();
 bool LaunchPortableInstaller();
+bool CanConfigureFileAssociations();
+bool ApplyShellOptions(Str changes);
 
 bool IsPathUnderProgramFiles(Str path);
 bool InstallNeedsElevation(Str installDir, bool allUsers);
@@ -143,6 +145,7 @@ bool RepairFileAssociations(HKEY root, Str exePath);
 void ReRegisterFileAssociations();
 void LogNonDefaultRegisteredExtensions();
 void CollectNonDefaultRegisteredExtensions(StrVec& out);
+void CollectAvailableFileTypes(StrVec& out);
 void LaunchDefaultAppDialogForExtension(HWND hwnd, Str ext);
 bool InstallerWmCommand(WPARAM wp, void (*onExit)());
 int RunInstaller();

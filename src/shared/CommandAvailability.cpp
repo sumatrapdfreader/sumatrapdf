@@ -42,6 +42,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdContributeTranslation,
     CmdOptions,
     CmdInstallPortable,
+    CmdFileAssociations,
     CmdSetInverseSearch,
     CmdAdvancedSettings,
     CmdOpenSettingsFile,
@@ -487,6 +488,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdInstallPortable) {
 #if OS_WIN
         if (!CanInstallPortable()) {
+            return CommandVisibility::Hide;
+        }
+#else
+        return CommandVisibility::Hide;
+#endif
+    }
+    if (cmdId == CmdFileAssociations) {
+#if OS_WIN && !defined(SUMATRA_NG)
+        if (!CanConfigureFileAssociations()) {
             return CommandVisibility::Hide;
         }
 #else

@@ -35,6 +35,7 @@ constexpr u32 kAllPreviewExts = 0xffffffff;
 
 bool InstallPreviewDll(Str dllPath, bool allUsers, PreviewHandlers which);
 bool UninstallPreviewDll();
+bool UninstallThumbnails(HKEY root);
 PreviewHandlers GetOurPreviewHandlers();
 PreviewHandlers GetForeignPreviewHandlers();
 bool IsPreviewInstalled();

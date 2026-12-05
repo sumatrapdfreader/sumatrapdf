@@ -160,6 +160,47 @@ void UnRegisterPreviewer() {
     NotifyFailed(Tr("Couldn't uninstall PDF previewer"));
 }
 
+bool ApplyShellOptions(Str changes) {
+    constexpr Str kOptionValues = StrL("k01");
+    if (len(changes) != 2 || !str::ContainsChar(kOptionValues, changes.s[0]) ||
+        !str::ContainsChar(kOptionValues, changes.s[1]) || !CanConfigureFileAssociations() ||
+        !IsProcessAndOsArchSame()) {
+        return false;
+    }
+    char search = changes.s[0];
+    char thumbnails = changes.s[1];
+    PreviousInstallationInfo info;
+    GetPreviousInstallInfo(&info);
+    if (len(info.installationDir) == 0) {
+        return false;
+    }
+    if (info.allUsers && !IsProcessRunningElevated()) {
+        TempStr args = fmt("-apply-shell-options %s", changes);
+        AutoCoUninitialize com;
+        return RunElevatedAndWait(GetSelfExePathTemp(), args) == 0;
+    }
+
+    TempStr filter = path::JoinTemp(info.installationDir, Str(kSearchFilterDllName));
+    TempStr preview = path::JoinTemp(info.installationDir, Str(kPreviewDllName));
+    if ((search == '1' && !file::Exists(filter)) || (thumbnails == '1' && !file::Exists(preview))) {
+        return false;
+    }
+    HKEY root = info.allUsers ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    bool ok = true;
+    if (search == '1') {
+        ok = InstallSearchFilter(filter, info.allUsers);
+    } else if (search == '0') {
+        ok = UninstallSearchFilter(root);
+    }
+    if (thumbnails == '1') {
+        ok &= InstallPreviewDll(preview, info.allUsers, {0, kAllPreviewExts});
+    } else if (thumbnails == '0') {
+        ok &= UninstallThumbnails(root);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return ok;
+}
+
 // Kill processes that have any of our install-dir modules loaded:
 // libsumatrapdf.dll, PdfFilter.dll, PdfPreview.dll, SumatraPDF.exe.
 // dllhost/prevhost/SearchFilterHost load the shell-extension DLLs; they may

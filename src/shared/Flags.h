@@ -116,6 +116,7 @@ struct Flags {
     bool showHelp = false;
     bool install = false;
     bool installFromPortable = false;
+    Str applyShellOptions;
     bool uninstall = false;
     bool withFilter = false;
     bool withPreview = false;

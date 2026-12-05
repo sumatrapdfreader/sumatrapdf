@@ -442,6 +442,7 @@ const CommandInfo gCommands[] = {
     {CmdReportBug, "CmdReportBug\0", StrL("Report Bug")},
     {CmdRequestFeature, "CmdRequestFeature\0", StrL("Request Feature")},
     {CmdInstallPortable, "CmdInstallPortable\0", StrL("Install...")},
+    {CmdFileAssociations, "CmdFileAssociations\0", StrL("File Associations...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

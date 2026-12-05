@@ -443,6 +443,7 @@ const commandsRaw = [
     "CmdReportBug", "Report Bug",
     "CmdRequestFeature", "Request Feature",
     "CmdInstallPortable", "Install...",
+    "CmdFileAssociations", "File Associations...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

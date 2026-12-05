@@ -53,6 +53,7 @@
 #include "Theme.h"
 #include "PDFScript.h"
 #include "RegistryPreview.h"
+#include "RegistrySearchFilter.h"
 #include "MainWindow.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
@@ -598,6 +599,32 @@ static void RepairFileAssociationsTest(HKEY root, Str exePath) {
     utassert(!RepairFileAssociations(root, exePath));
 }
 
+static void UnregisterShellOptionsTest(HKEY root) {
+    constexpr Str kPdfPreview = StrL(R"(Software\Classes\.pdf\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f})");
+    constexpr Str kPdfThumbnail = StrL(R"(Software\Classes\.pdf\shellex\{e357fccd-a995-4576-b01f-234630154e96})");
+    constexpr Str kEpubThumbnail = StrL(R"(Software\Classes\.epub\shellex\{e357fccd-a995-4576-b01f-234630154e96})");
+    constexpr Str kPdfFilter = StrL(R"(Software\Classes\.pdf\PersistentHandler)");
+    constexpr Str kEpubFilter = StrL(R"(Software\Classes\.epub\PersistentHandler)");
+    constexpr Str kOtherHandler = StrL("{6C6C7066-6826-4242-9049-1DB2132FBA09}");
+
+    utassert(WriteRegStr(root, kPdfPreview, {}, StrL(kPdfPreviewClsid)));
+    utassert(WriteRegStr(root, kPdfThumbnail, {}, StrL(kPdfPreviewClsid)));
+    utassert(WriteRegStr(root, kEpubThumbnail, {}, kOtherHandler));
+    utassert(WriteRegStr(root, kPdfFilter, {}, StrL(kPdfFilterHandler)));
+    utassert(WriteRegStr(root, kEpubFilter, {}, kOtherHandler));
+
+    utassert(UninstallThumbnails(root) && UninstallThumbnails(root));
+    utassert(!RegKeyExists(root, kPdfThumbnail));
+    utassert(str::EqI(ReadRegStrTemp(root, kPdfPreview, {}), StrL(kPdfPreviewClsid)));
+    utassert(str::EqI(ReadRegStrTemp(root, kEpubThumbnail, {}), kOtherHandler));
+    utassert(str::EqI(ReadRegStrTemp(root, kPdfFilter, {}), StrL(kPdfFilterHandler)));
+
+    utassert(UninstallSearchFilter(root) && UninstallSearchFilter(root));
+    utassert(!RegKeyExists(root, kPdfFilter));
+    utassert(str::EqI(ReadRegStrTemp(root, kEpubFilter, {}), kOtherHandler));
+    utassert(str::EqI(ReadRegStrTemp(root, kPdfPreview, {}), StrL(kPdfPreviewClsid)));
+}
+
 static void InstallRegistryRollbackTest() {
     TempStr testPath = fmt("Software\\SumatraPDF-unit-test-%u-%llu", (uint)GetCurrentProcessId(), GetTickCount64());
     HKEY root;
@@ -619,6 +646,7 @@ static void InstallRegistryRollbackTest() {
     };
 
     QuickLookRunValueTest(root);
+    UnregisterShellOptionsTest(root);
 
     TempStr uninstallKey = GetRegPathUninstTemp(StrL(kAppName));
     TempStr pdfProgId = str::JoinTemp(StrL("Software\\Classes\\"), StrL(kAppName), StrL(".pdf"));

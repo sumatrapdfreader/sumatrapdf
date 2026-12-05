@@ -436,8 +436,9 @@ enum {
     CmdReportBug = 630,
     CmdRequestFeature = 631,
     CmdInstallPortable = 632,
+    CmdFileAssociations = 633,
 
-    CmdLast = 632,
+    CmdLast = 633,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

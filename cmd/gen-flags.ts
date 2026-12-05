@@ -98,6 +98,7 @@ const args = [
     "SendMeAFileUrl", "sendmeafile-url",
     "SendMeAFileApiKey", "sendmeafile-api-key",
     "InstallFromPortable", "install-from-portable",
+    "ApplyShellOptions", "apply-shell-options",
 ];
 
 function generateCode(): string {
