@@ -37,9 +37,11 @@ struct Toolbar {
     // the page / chapter boxes; gpui text fields, orig's win32 Edits
     gpui::InputState* pageEdit = nullptr;
     gpui::InputState* chapterEdit = nullptr;
-    // what UpdateToolbarPageText computed: the " / N" after the page box, the
-    // " / N" after the chapter box and whether the chapter box shows at all
+    // The label after the page box has a separate number field for labeled pages.
+    Str pageTotalPrefix;
+    Str pageTotalNumber;
     Str pageTotal;
+    int pageTotalDigits = 0;
     Str chapterTotal;
     bool hasChapters = false;
     // the page box should take the focus on the next frame (Ctrl+G), or select

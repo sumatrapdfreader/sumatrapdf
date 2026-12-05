@@ -82,6 +82,54 @@ static VirtCtrl* PdfAnnotationToolbarItemAt(MainWindow* win, int idx) {
     return tb->annotationItems[idx];
 }
 
+struct ToolbarPageTotal : VirtText {
+    using VirtText::VirtText;
+
+    int prefixLen = 0;
+    int prefixDx = 0;
+    int fixedTextDx = 0;
+    int digitDx = 0;
+
+    void SetPageText(const ToolbarPageText& text, Str label) {
+        SetText(label);
+        fixedTextDx = 0;
+        if (text.digits == 0) {
+            return;
+        }
+        auto measure = [this](Str s) { return PlatformFontMeasureText(font, s).dx; };
+        if (digitDx == 0) {
+            digitDx = MaxPageDigitWidth(measure);
+        }
+        prefixLen = len(text.prefix);
+        prefixDx = measure(text.prefix);
+        fixedTextDx = prefixDx + text.digits * digitDx + measure(text.suffix);
+    }
+
+    Size GetIdealSize() override {
+        Size size = VirtText::GetIdealSize();
+        if (fixedTextDx > 0) {
+            size.dx = fixedTextDx + padding.left + padding.right;
+        }
+        return size;
+    }
+
+    void Paint(VirtPaintCtx& ctx) override {
+        if (fixedTextDx == 0) {
+            VirtText::Paint(ctx);
+            return;
+        }
+        Rect r = ctx.content;
+        Color color = GetColor(kColText);
+        if (prefixLen > 0) {
+            ctx.gfx->DrawText(Str(s.s, prefixLen), {r.x, r.y, prefixDx, r.dy}, gfxTextLeft, font, color);
+        }
+        r.x += prefixDx;
+        r.dx -= prefixDx;
+        // Keep the suffix at the right edge so the current page is right-aligned.
+        ctx.gfx->DrawText(Str(s.s + prefixLen, len(s) - prefixLen), r, gfxTextRight, font, color);
+    }
+};
+
 // Includes disabled items (those are not hit-testable), so a click on a gray
 // button is not treated as empty toolbar and does not start a window drag.
 VirtCtrl* ToolbarItemFromPoint(MainWindow* win, Point pt) {
@@ -763,33 +811,15 @@ void UpdateToolbarPageText(MainWindow* win, int pageCount, bool updateOnly) {
         host->Relayout();
     }
 
-    TempStr txt;
-    if (-1 == pageCount || !pageCount) {
-        txt = StrL(" ");
-    } else if (hasChapters) {
-        int chapter = win->ctrl->CurrentLocation().chapter;
-        txt = fmt(" / %d", win->ctrl->ChapterPageCount(chapter));
-        if (tb->chapterTotal) {
-            tb->chapterTotal->SetText(fmt(" / %d", win->ctrl->ChapterCount()));
-        }
-    } else if (!win->ctrl || !win->ctrl->HasPageLabels()) {
-        txt = fmt(" / %d", pageCount);
-    } else {
-        int logical = pageCount;
-        DisplayModel* dm = win->ctrl->AsFixed();
-        if (dm) {
-            logical = dm->LogicalPageCount();
-        }
-        if (logical > 0 && logical != pageCount) {
-            txt = fmt(" / %d (%d / %d)", logical, win->ctrl->CurrentPageNo(), pageCount);
-        } else {
-            txt = fmt("%d / %d", win->ctrl->CurrentPageNo(), pageCount);
-        }
+    if (pageCount > 0 && hasChapters && tb->chapterTotal) {
+        tb->chapterTotal->SetText(fmt(" / %d", win->ctrl->ChapterCount()));
     }
+    ToolbarPageText pageText = GetToolbarPageText(win->ctrl, pageCount);
+    Str txt = pageText.digits ? fmt("%s%s%s", pageText.prefix, pageText.number, pageText.suffix) : pageText.suffix;
     if (updateOnly && tb->pageTotal->s && txt && str::Eq(tb->pageTotal->s, txt)) {
         return;
     }
-    tb->pageTotal->SetText(txt);
+    tb->pageTotal->SetPageText(pageText, txt);
     host->Relayout();
     host->Invalidate(true);
 }
@@ -2669,7 +2699,7 @@ static void BuildToolbarLayout(MainWindow* win) {
             win->pageEdit = pageEdit;
             box->AddChild(pageEdit);
 
-            auto* total = new VirtText(StrL(" "), tb->platformFont);
+            auto* total = new ToolbarPageTotal(StrL(" "), tb->platformFont);
             total->isRtl = box->rtl;
             total->SetColor(kColText, fg);
             total->padding = {0, DpiScale(4), 0, pageGap};

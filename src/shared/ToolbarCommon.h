@@ -19,6 +19,25 @@ constexpr int kMaxLayoutButtons = 64;
 constexpr int PageInfoId = (int)CmdLast + 16;
 constexpr int WarningMsgId = (int)CmdLast + 17;
 
+struct DocController;
+struct ToolbarPageText {
+    Str prefix;
+    Str number;
+    Str suffix;
+    int digits = 0;
+};
+
+ToolbarPageText GetToolbarPageText(DocController*, int pageCount);
+
+template <typename Measure>
+auto MaxPageDigitWidth(Measure measure) {
+    auto width = measure(StrL("0"));
+    for (char digit = '1'; digit <= '9'; digit++) {
+        width = std::max(width, measure(Str(&digit, 1)));
+    }
+    return width;
+}
+
 extern int gLayoutButtonsCount;
 extern ToolbarButtonInfo gCustomButtons[kMaxCustomButtons + 1];
 Color TbBgColor();

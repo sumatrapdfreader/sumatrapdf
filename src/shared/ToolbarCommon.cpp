@@ -52,6 +52,33 @@ ToolbarButtonInfo gCustomButtons[kMaxCustomButtons + 1];
 
 static int gCustomButtonsCount = 0;
 
+ToolbarPageText GetToolbarPageText(DocController* ctrl, int pageCount) {
+    ToolbarPageText text{};
+    if (pageCount <= 0) {
+        text.suffix = StrL(" ");
+        return text;
+    }
+    if (ShowChapterUi(ctrl)) {
+        text.suffix = fmt(" / %d", ctrl->ChapterPageCount(ctrl->CurrentLocation().chapter));
+        return text;
+    }
+    if (!ctrl || !ctrl->HasPageLabels()) {
+        text.suffix = fmt(" / %d", pageCount);
+        return text;
+    }
+
+    DisplayModel* dm = ctrl->AsFixed();
+    int logicalCount = dm ? dm->LogicalPageCount() : pageCount;
+    bool showLogicalCount = logicalCount > 0 && logicalCount != pageCount;
+    if (showLogicalCount) {
+        text.prefix = fmt(" / %d (", logicalCount);
+    }
+    text.number = fmt("%d", ctrl->CurrentPageNo());
+    text.suffix = showLogicalCount ? fmt(" / %d)", pageCount) : fmt(" / %d", pageCount);
+    text.digits = len(fmt("%d", pageCount));
+    return text;
+}
+
 // Light theme ControlBackgroundColor is white, which is what the old themed
 // rebar/toolbar painted. Other themes use their control background.
 Color TbBgColor() {

@@ -120,6 +120,7 @@ struct ToolbarSplitState {
 };
 
 struct ToolbarUI {
+    float pageDigitDx = 0;
     gp::Entity<ToolbarView> view;
     // laid-out rect of each built button, parallel to btnCmds
     Vec<gp::Bounds> btnBounds;
@@ -192,6 +193,8 @@ ToolbarUI::~ToolbarUI() {
 }
 
 Toolbar::~Toolbar() {
+    str::Free(pageTotalPrefix);
+    str::Free(pageTotalNumber);
     str::Free(pageTotal);
     str::Free(chapterTotal);
     delete pageEdit;
@@ -490,31 +493,18 @@ static bool ComputePageText(MainWindow* win, int pageCount) {
     Toolbar* tb = Tb(win);
     tb->hasChapters = ShowChapterUi(win->ctrl);
 
-    TempStr txt;
-    if (-1 == pageCount || !pageCount) {
-        txt = StrL(" ");
-    } else if (tb->hasChapters) {
-        int chapter = win->ctrl->CurrentLocation().chapter;
-        txt = fmt(" / %d", win->ctrl->ChapterPageCount(chapter));
+    if (pageCount > 0 && tb->hasChapters) {
         str::ReplaceWithCopy(&tb->chapterTotal, fmt(" / %d", win->ctrl->ChapterCount()));
-    } else if (!win->ctrl || !win->ctrl->HasPageLabels()) {
-        txt = fmt(" / %d", pageCount);
-    } else {
-        int logical = pageCount;
-        DisplayModel* dm = win->ctrl->AsFixed();
-        if (dm) {
-            logical = dm->LogicalPageCount();
-        }
-        if (logical > 0 && logical != pageCount) {
-            txt = fmt(" / %d (%d / %d)", logical, win->ctrl->CurrentPageNo(), pageCount);
-        } else {
-            txt = fmt("%d / %d", win->ctrl->CurrentPageNo(), pageCount);
-        }
     }
-    if (str::Eq(tb->pageTotal, txt)) {
+    ToolbarPageText text = GetToolbarPageText(win->ctrl, pageCount);
+    if (tb->pageTotalDigits == text.digits && str::Eq(tb->pageTotalPrefix, text.prefix) &&
+        str::Eq(tb->pageTotalNumber, text.number) && str::Eq(tb->pageTotal, text.suffix)) {
         return false;
     }
-    str::ReplaceWithCopy(&tb->pageTotal, txt);
+    tb->pageTotalDigits = text.digits;
+    str::ReplaceWithCopy(&tb->pageTotalPrefix, text.prefix);
+    str::ReplaceWithCopy(&tb->pageTotalNumber, text.number);
+    str::ReplaceWithCopy(&tb->pageTotal, text.suffix);
     return true;
 }
 
@@ -1273,6 +1263,7 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
     float pageGap = (float)(DpiScale(kTextPaddingRight) + DpiScale(kButtonSpacingX));
     float smallGap = (float)DpiScale(4);
     float editDx = (float)DpiScale(52);
+    constexpr float kPageFontSize = 13;
 
     // the group stands in for the page box when a rect is asked for
     int idx = len(ui->btnCmds);
@@ -1281,7 +1272,7 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
         gp::Div(cx->a)->FlexRow()->H((float)tb->rowDy)->Shrink0()->ItemsCenter()->BoundsOut(&ui->btnBounds[idx]);
 
     auto text = [&](Str s, float padL, float padR) {
-        return gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(13)->Fg(ToGpui(fg))->PadL(padL)->PadR(padR);
+        return gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(kPageFontSize)->Fg(ToGpui(fg))->PadL(padL)->PadR(padR);
     };
     auto edit = [&](gp::Str id, gp::InputState* st) {
         return EditStyle(cx,
@@ -1300,7 +1291,22 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
         group->Child(text(Tr("Page:"), smallGap, pageGap));
     }
     group->Child(edit(GStrL("tb-page"), tb->pageEdit));
-    group->Child(text(tb->pageTotal, pageGap, smallGap));
+    if (tb->pageTotalDigits == 0) {
+        group->Child(text(tb->pageTotal, pageGap, smallGap));
+    } else {
+        if (ui->pageDigitDx == 0) {
+            ui->pageDigitDx = MaxPageDigitWidth(
+                [&](Str s) { return gp::MeasureText(&cx->win->paint, ToGpui(s), kPageFontSize, 0).w; });
+        }
+        bool hasPrefix = len(tb->pageTotalPrefix) > 0;
+        if (hasPrefix) {
+            group->Child(text(tb->pageTotalPrefix, pageGap, 0));
+        }
+        float numberDx = tb->pageTotalDigits * ui->pageDigitDx;
+        float padL = hasPrefix ? 0 : pageGap;
+        group->Child(text(tb->pageTotalNumber, padL, 0)->W(numberDx + padL)->Shrink0()->TextRight());
+        group->Child(text(tb->pageTotal, 0, smallGap));
+    }
     row->Child(group);
 }
 

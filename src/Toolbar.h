@@ -15,6 +15,7 @@ struct MainWindow;
 struct PlatformFont;
 struct VirtCtrl;
 struct VirtText;
+struct ToolbarPageTotal;
 struct VirtHost;
 struct VirtIconButton;
 struct Edit;
@@ -143,7 +144,7 @@ struct ToolbarVirt {
     Wrap* buttonRow = nullptr;
     VirtText* pageLabel = nullptr;
     VirtText* pageLabel2 = nullptr; // "Page:" before pageEdit, only for HasChapters() docs
-    VirtText* pageTotal = nullptr;
+    ToolbarPageTotal* pageTotal = nullptr;
     VirtText* chapterTotal = nullptr; // only for HasChapters() docs
     PlatformFont* platformFont = nullptr;
     int iconSize = 0;
