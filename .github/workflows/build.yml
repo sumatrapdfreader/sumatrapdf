@@ -22,6 +22,13 @@ jobs:
       - name: Install bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
+      - name: Lint repo rules
+        run: |
+          bun tests/lint-repo-rules.ts
+          bun tests/lint-command-ids.ts
+          bun tests/lint-control-ids.ts
+          bun cmd/check-clean.ts -gen
+
       - name: Build
         env:
           R2_SECRET: ${{ secrets.R2_SECRET }}

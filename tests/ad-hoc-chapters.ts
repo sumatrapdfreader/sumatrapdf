@@ -1,5 +1,5 @@
-// Ad-hoc verification for the chapter-aware Location work (see
-// docs/location-chapters-plan.md). Opens the two big chaptered test files from
+// Ad-hoc verification for the chapter-aware Location work. Opens
+// the two big chaptered test files from
 // OneDrive and checks: fast open (only chapter 1 laid out), chapter/page
 // navigation across chapter edges, GoToLocation, and TOC navigation into a
 // chapter that was not laid out yet.

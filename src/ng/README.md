@@ -26,6 +26,18 @@ Compiler and sanitizer variants add suffixes, such as `dbg-clang` and
 base unit tests. `-run` launches SumatraPDF as a normal session, so it
 saves and restores settings. Pass `-- -for-testing` for a throwaway run.
 
+## Platforms
+
+- Linux builds use the native toolchain, including WSL Ubuntu (`bun cmd/ng-build.ts -linux -dbg`; WSLg needs `DISPLAY`). Packages:
+  `sudo apt install build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev`
+- macOS needs Bun and the Xcode command-line tools. Wasm needs Emscripten; Windows bootstraps `.work/emsdk` on first build. `-wasm -rel -run` serves `http://localhost:8085/`. Browser integration: `docs/wasm-host-api.md`.
+- `-clang` selects clang-cl on Windows. `cmd/ng-dbg.ts` runs an ASan debug build under a debugger; `cmd/ng-dbg-control.ts` sends one `-dbg-control` command.
+- Translations: `bun cmd/trans-dl.ts` (needs `TRANS_UPLOAD_SECRET`); without it builds are English-only.
+- Versions are `yy.mm.dd[.n]` from `cmd/helper/ng-version.ts` (`-rev <n>` sets the suffix); version defines go to `SumatraConfig.cpp` only.
+- Releases: `../hack/sumatrapdf/build/` (`build-ng-mac.ts`, `build-ng-linux.ts`); Linux packages via `.github/workflows/ng-linux-release.yml` and `cmd/ng-{deb,rpm,tar,arch}.ts`. Desktop assets: `src/ng/linux/` (`cmd/update-linux-icons.ts`).
+- macOS crash reports go to `crashinfo/sumatrapdfcrash.txt` in app data and upload on next launch (not under ASan or `-for-testing`). Symbolicate with `bun cmd/sumatra-mac-crashes.ts` from `../hack/daily`.
+- GPUI: include `gui/GpuiBridge.h` first; convert strings with `GStrL`, `ToGpui`, `FromGpui`, `GpuiDup`. Examples: `bun cmd/ng-update-gpui.ts -examples`. To update, publish gpui-kit-cpp main, run `bun cmd/update-dist.ts` there and vendor with `bun cmd/ng-update-gpui.ts` (`-commit <sha>` pins).
+
 ## Measuring
 
 `CmdMeasure` (View menu) opens the Measure window with orig's tools, rows and

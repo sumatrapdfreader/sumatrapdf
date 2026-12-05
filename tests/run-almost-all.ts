@@ -976,6 +976,7 @@ export const tests: NamedTest[] = orderForReuse([
   // --- no Sumatra process -------------------------------------------------
   parallelTest("lint-command-ids"),
   parallelTest("lint-control-ids"),
+  parallelTest("lint-repo-rules"),
   parallelTest("font-map-current"),
   parallelTest("combining-mark-first"),
   ["issue-5844", issue5844],

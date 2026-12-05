@@ -1,5 +1,5 @@
-// Ad-hoc regression test for the PagePosition settings round trip (see
-// docs/location-chapters-plan.md, Phase 5): FileState.PageNo is a plain
+// Ad-hoc regression test for the PagePosition settings round trip (chapter-aware
+// locations): FileState.PageNo is a plain
 // integer for single-chapter documents (PDF) and a "bm:..." chapter bookmark
 // for chaptered documents (MOBI), never the other way around.
 //

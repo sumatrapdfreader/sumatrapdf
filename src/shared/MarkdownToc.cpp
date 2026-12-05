@@ -107,7 +107,6 @@ static cmark_parser* CreateMarkdownParser(Str data) {
     return parser;
 }
 
-
 // Share GitHub-style slugs between TOC links and heading anchors.
 // The same function makes the ids of headings in mupdf's Markdown view
 // (autoheaderid.c), so a "#café" link works in both.

@@ -2,6 +2,7 @@
 // public headers under ext/a-<lib>/. One library per run, selected by a -<lib>
 // flag. Everything except the per-library recipe (source list, include rules,
 // cl.exe flags) is shared.
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, normalize, relative, resolve } from "node:path";
 import { detectVisualStudio2026, runLogged } from "./util";
@@ -1265,7 +1266,8 @@ function genLibarchive(ctx: Ctx): void {
 
   // config_windows.h is hand-written (not upstream) and lives in the output dir
   // already; archive_platform.h reaches it through `#include PLATFORM_CONFIG_H`,
-  // a macro the inliner leaves alone.
+  // a macro the inliner leaves alone. An upstream update that adds a HAVE_*
+  // probe may need a line there.
   // Under libarchive/ because mupdf and src/base/Archive.cpp include
   // "libarchive/archive.h"; both ext/a-libarchive and ext/a-libarchive/libarchive
   // are on the include path, as the vendored tree's two dirs were.
@@ -1944,6 +1946,7 @@ const libs: Lib[] = [
     name: "unrar",
     homepage: "https://www.rarlab.com/rar_add.htm",
     // rarlab ships tarballs, not git; this mirror commits each one verbatim
+    // and its tags don't match UnRAR versions: pick the commit by the tarball it names
     repo: "https://github.com/aawc/unrar",
     rev: "b82477a7d45b6998fbcfc504a0fa59aca6345e4c",
     writes: "dll.hpp, unrar.cpp, license.txt, acknow.txt",
@@ -2044,7 +2047,8 @@ function defines(...names: string[]): string[] {
 // ---------------------------------------------------------------------------
 
 type Args = {
-  lib: Lib;
+  lib?: Lib;
+  checksums: boolean;
   repo: string;
   rev: string;
   keep: boolean;
@@ -2066,7 +2070,11 @@ Libraries (and what each writes into ext/a-<library>/):
 ${list}
 
 Options:
-  -keep   reuse an existing .work/deps/<library> checkout instead of re-cloning
+  -keep        reuse an existing .work/deps/<library> checkout instead of re-cloning
+  -checksums   re-record ext/a-checksums.txt from the files on disk
+
+Afterwards it regenerates the Visual Studio projects. Then build with
+'bun cmd/build.ts -dbg' and check that version.txt names the revision you meant.
 
 Each library defaults to the repo and revision recorded in ext/versions.txt,
 so plain 'bun cmd/amalgam.ts -zlib' regenerates the current copy.
@@ -2083,6 +2091,7 @@ function parseArgs(): Args {
   let lib: Lib | undefined;
   const positional: string[] = [];
   let keep = false;
+  let checksums = false;
   for (const arg of argv) {
     if (!arg.startsWith("-")) {
       positional.push(arg);
@@ -2090,6 +2099,10 @@ function parseArgs(): Args {
     }
     if (arg === "-keep" || arg === "--keep") {
       keep = true;
+      continue;
+    }
+    if (arg === "-checksums") {
+      checksums = true;
       continue;
     }
     const found = libs.find((l) => l.name === arg.slice(1).replace(/^-/, ""));
@@ -2102,13 +2115,16 @@ function parseArgs(): Args {
     lib = found;
   }
 
+  if (checksums) {
+    return { lib, repo: "", rev: "", keep, checksums };
+  }
   if (!lib) {
     usage("no library selected");
   }
   if (positional.length > 2) {
     usage("too many arguments");
   }
-  return { lib, repo: positional[0] ?? lib.repo, rev: positional[1] ?? lib.rev, keep };
+  return { lib, repo: positional[0] ?? lib.repo, rev: positional[1] ?? lib.rev, keep, checksums };
 }
 
 async function checkout(lib: Lib, dir: string, repo: string, rev: string, keep: boolean): Promise<void> {
@@ -2217,10 +2233,80 @@ async function validateCompile(lib: Lib, tmpDir: string, files: Map<string, stri
 
   detectVisualStudio2026();
   const args = [...clCommonArgs, ...lib.compile.args, lib.compile.file];
-  console.log("compiling for x64");
-  await runLogged("cl.exe", args, tmpDir);
-  console.log("compiling for arm64");
-  await runLogged(findArm64Cl(), args, tmpDir);
+  try {
+    console.log("compiling for x64");
+    await runLogged("cl.exe", args, tmpDir);
+    console.log("compiling for arm64");
+    await runLogged(findArm64Cl(), args, tmpDir);
+  } catch (e) {
+    console.error(
+      "\nhint: a redefinition error after an update is usually a new file-local name collision;\n" +
+        "add it to the library's *Renames (or *Seals for leaking macros) in cmd/amalgam.ts",
+    );
+    throw e;
+  }
+}
+
+// ext/a-checksums.txt: sha1 of every generated file, so tests/lint-repo-rules.ts
+// can catch hand edits. Hand-maintained files in ext/a-*/ are left out.
+const checksumsPath = join("ext", "a-checksums.txt");
+
+function isHandMaintained(path: string): boolean {
+  const p = path.replace(/\\/g, "/");
+  return p.endsWith("/config_windows.h") || p.endsWith(".pdf") || p.includes("/patches/");
+}
+
+function sha1File(path: string): string {
+  return createHash("sha1").update(readFileSync(path)).digest("hex");
+}
+
+function writeChecksums(entries: Map<string, string>): void {
+  const lines = [...entries.keys()].sort().map((path) => `${entries.get(path)} ${path}`);
+  const header = "# generated by cmd/amalgam.ts - do not edit\n";
+  writeFileSync(checksumsPath, header + lines.join("\n") + "\n");
+}
+
+function readChecksums(): Map<string, string> {
+  const entries = new Map<string, string>();
+  if (!existsSync(checksumsPath)) {
+    return entries;
+  }
+  for (const line of readFileSync(checksumsPath, "utf-8").split("\n")) {
+    const [sha1, path] = line.trim().split(/\s+/);
+    if (!sha1 || !path || sha1.startsWith("#")) {
+      continue;
+    }
+    entries.set(path, sha1);
+  }
+  return entries;
+}
+
+function updateChecksums(outDir: string, written: string[]): void {
+  const prefix = outDir.replace(/\\/g, "/") + "/";
+  const entries = readChecksums();
+  for (const path of [...entries.keys()]) {
+    if (path.startsWith(prefix)) {
+      entries.delete(path);
+    }
+  }
+  for (const path of written) {
+    if (!isHandMaintained(path)) {
+      entries.set(path.replace(/\\/g, "/"), sha1File(path));
+    }
+  }
+  writeChecksums(entries);
+}
+
+function recordAllChecksums(): void {
+  const r = Bun.spawnSync(["git", "ls-files", "--", "ext/a-*/*"]);
+  const entries = new Map<string, string>();
+  for (const path of r.stdout.toString().split("\n").filter(Boolean)) {
+    if (!isHandMaintained(path)) {
+      entries.set(path, sha1File(path));
+    }
+  }
+  writeChecksums(entries);
+  console.log(`wrote ${checksumsPath} (${entries.size} files)`);
 }
 
 // Licenses and hand-picked headers copied straight from upstream. Several are
@@ -2253,7 +2339,11 @@ function toLf(data: Buffer): Buffer | string {
 
 async function main(): Promise<void> {
   const args = parseArgs();
-  const lib = args.lib;
+  if (args.checksums) {
+    recordAllChecksums();
+    return;
+  }
+  const lib = args.lib!;
   const checkoutDir = join(depsDir, lib.name);
   const outDir = join("ext", `a-${lib.name}`);
   const tmpDir = join("cmd", "tmp", `a-${lib.name}`);
@@ -2279,6 +2369,11 @@ async function main(): Promise<void> {
   for (const path of written) {
     console.log(`wrote ${path}`);
   }
+  updateChecksums(outDir, written);
+
+  // the file set may have changed
+  await runLogged("bun", [join("cmd", "premake.ts")], ".");
+  console.log(`\nnext: check ${join(outDir, "version.txt")}, then bun cmd/build.ts -dbg`);
 }
 
 await main();
