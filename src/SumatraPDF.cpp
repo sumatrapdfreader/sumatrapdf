@@ -4790,7 +4790,9 @@ void LoadModelIntoTab(WindowTab* tab) {
     if (prevDm && win->IsFullScreen()) {
         prevDm->ApplyFullscreenDisplayMode(false);
     }
-    CloseDocumentInCurrentTab(win, true, false);
+    // Keep the old page visible until the incoming fixed-page tab paints.
+    CanvasClear clear = prevDm && tab->AsFixed() ? CanvasClear::No : CanvasClear::Yes;
+    CloseDocumentInCurrentTab(win, true, false, clear);
 
     win->currentTabTemp = tab;
     win->ctrl = tab->ctrl;
