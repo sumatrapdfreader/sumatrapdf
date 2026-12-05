@@ -227,11 +227,35 @@ static void WriteUninstallerInfo(InstallRegWriter& reg, Str installDir, DesktopS
     reg.Dword(regPathUninst, StrL(kRegDesktopShortcut), shortcut == DesktopShortcut::Create ? 1 : 0);
 }
 
+constexpr Str kRegRegisteredApps = StrL("SOFTWARE\\RegisteredApplications");
+
+static TempStr CapabilitiesPathTemp() {
+    return fmt("SOFTWARE\\%s\\Capabilities", StrL(kAppName));
+}
+
+static bool HasDefaultPrograms(HKEY root) {
+    TempStr capabilities = CapabilitiesPathTemp();
+    Str app = StrL(kAppName);
+    if (!str::EqI(ReadRegStrTemp(root, kRegRegisteredApps, app), capabilities) ||
+        !str::EqI(ReadRegStrTemp(root, capabilities, StrL("ApplicationName")), app) ||
+        len(ReadRegStrTemp(root, capabilities, StrL("ApplicationDescription"))) == 0) {
+        return false;
+    }
+
+    TempStr associations = str::JoinTemp(capabilities, StrL("\\FileAssociations"));
+    for (const auto& type : gSupportedExts) {
+        Str ext = type.ext;
+        if (IsExtUsable(ext) && !str::EqI(ReadRegStrTemp(root, associations, ext), str::JoinTemp(app, ext))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // https://msdn.microsoft.com/en-us/library/windows/desktop/cc144154(v=vs.85).aspx
 // http://www.tenforums.com/software-apps/23509-how-add-my-own-program-list-default-programs.html#post407794
 static void RegisterForDefaultPrograms(InstallRegWriter& reg, Str installedExePath) {
-    // L"SOFTWARE\\SumatraPDF\\Capabilities"
-    TempStr appCapabilityPath = str::JoinTemp(StrL("SOFTWARE\\"), StrL(kAppName), StrL("\\Capabilities"));
+    TempStr appCapabilityPath = CapabilitiesPathTemp();
 
     Str desc = StrL("SumatraPDF is a PDF reader.");
     reg.String(appCapabilityPath, StrL("ApplicationDescription"), desc);
@@ -256,7 +280,7 @@ static void RegisterForDefaultPrograms(InstallRegWriter& reg, Str installedExePa
         reg.String(keyAssoc, ext, progIDName);
     }
 
-    reg.String(StrL("SOFTWARE\\RegisteredApplications"), StrL(kAppName), appCapabilityPath);
+    reg.String(kRegRegisteredApps, StrL(kAppName), appCapabilityPath);
 }
 
 // Register per-extension ProgIDs and their OpenWithProgids entries.
@@ -506,8 +530,8 @@ void RemoveInstallRegistryKeys(HKEY hkey) {
     }
 
     // delete keys written in ListAsDefaultProgramWin10()
-    LoggedDeleteRegValue(hkey, StrL("SOFTWARE\\RegisteredApplications"), StrL(kAppName));
-    TempStr keyName = fmt("SOFTWARE\\%s\\Capabilities", StrL(kAppName));
+    LoggedDeleteRegValue(hkey, kRegRegisteredApps, StrL(kAppName));
+    TempStr keyName = CapabilitiesPathTemp();
     LoggedDeleteRegKey(hkey, keyName);
 
     ShellNotifyAssociationsChanged();
@@ -526,7 +550,20 @@ void RemovePreviousInstallRegistry(HKEY installed, bool wasAllUsers) {
     ShellNotifyAssociationsChanged();
 }
 
-// Restore missing Open With entries that other apps may remove.
+bool RepairFileAssociations(HKEY root, Str exePath) {
+    bool repairOpenWith = !HasAllOurOpenWithEntries(root);
+    bool repairDefaultPrograms = IsWindows10OrGreater() && !HasDefaultPrograms(root);
+    InstallRegWriter reg{root};
+    if (repairOpenWith) {
+        RegisterForOpenWith(reg, exePath);
+    }
+    if (repairDefaultPrograms) {
+        RegisterForDefaultPrograms(reg, exePath);
+    }
+    return repairOpenWith || repairDefaultPrograms;
+}
+
+// Restore missing Open With and Default apps registration.
 // Only installed copies register; machine entries require an all-users install.
 void ReRegisterFileAssociations() {
     if (!IsOurExeInstalled()) {
@@ -544,15 +581,7 @@ void ReRegisterFileAssociations() {
             !HasRegistryValue(hkey, GetRegPathUninstTemp(StrL(kAppName)), StrL("InstallLocation"))) {
             continue;
         }
-        if (HasAllOurOpenWithEntries(hkey)) {
-            continue;
-        }
-        InstallRegWriter reg{hkey};
-        RegisterForOpenWith(reg, exePath);
-        if (IsWindows10OrGreater()) {
-            RegisterForDefaultPrograms(reg, exePath);
-        }
-        didRegister = true;
+        didRegister |= RepairFileAssociations(hkey, exePath);
     }
 
     if (didRegister) {
@@ -717,9 +746,9 @@ void LaunchDefaultAppDialogForExtension(HWND hwnd, Str extIn) {
     // Fall back to Settings > Default apps, preferably focused on our app entry
     // (Win11 registeredAppUser / registeredAppMachine deep link).
     TempStr uri;
-    if (HasRegistryValue(HKEY_CURRENT_USER, StrL("SOFTWARE\\RegisteredApplications"), StrL(kAppName))) {
+    if (HasRegistryValue(HKEY_CURRENT_USER, kRegRegisteredApps, StrL(kAppName))) {
         uri = fmt("ms-settings:defaultapps?registeredAppUser=%s", StrL(kAppName));
-    } else if (HasRegistryValue(HKEY_LOCAL_MACHINE, StrL("SOFTWARE\\RegisteredApplications"), StrL(kAppName))) {
+    } else if (HasRegistryValue(HKEY_LOCAL_MACHINE, kRegRegisteredApps, StrL(kAppName))) {
         uri = fmt("ms-settings:defaultapps?registeredAppMachine=%s", StrL(kAppName));
     } else {
         uri = StrL("ms-settings:defaultapps");

@@ -29,6 +29,7 @@
 #include "gui/VirtCtrl.h"
 
 #include "AppTools.h"
+#include "SumatraConfig.h"
 #include "Version.h"
 #include "Installer.h"
 #include "Settings.h"
@@ -557,6 +558,34 @@ static void QuickLookRunValueTest(HKEY root) {
     utassert(str::Eq(ReadRegStrTemp(root, key, value), command));
 }
 
+static void RepairFileAssociationsTest(HKEY root, Str exePath) {
+    if (!IsWindows10OrGreater()) {
+        return;
+    }
+
+    Str app = StrL(kAppName);
+    Str registered = StrL("Software\\RegisteredApplications");
+    TempStr capabilities = fmt("Software\\%s\\Capabilities", app);
+    TempStr associations = fmt("%s\\FileAssociations", capabilities);
+    Str userChoice = StrL("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf\\UserChoice");
+    Str pdf = StrL(".pdf");
+    TempStr progId = fmt("%s%s", app, pdf);
+    Str other = StrL("OtherPdfViewer");
+
+    utassert(WriteRegStr(root, userChoice, StrL("ProgId"), other));
+    utassert(!RepairFileAssociations(root, exePath));
+
+    utassert(DeleteRegValue(root, registered, app));
+    utassert(RepairFileAssociations(root, exePath));
+    utassert(str::EqI(ReadRegStrTemp(root, registered, app), capabilities));
+
+    utassert(WriteRegStr(root, associations, pdf, other));
+    utassert(RepairFileAssociations(root, exePath));
+    utassert(str::EqI(ReadRegStrTemp(root, associations, pdf), progId));
+    utassert(str::Eq(ReadRegStrTemp(root, userChoice, StrL("ProgId")), other));
+    utassert(!RepairFileAssociations(root, exePath));
+}
+
 static void InstallRegistryRollbackTest() {
     TempStr testPath = fmt("Software\\SumatraPDF-unit-test-%u-%llu", (uint)GetCurrentProcessId(), GetTickCount64());
     HKEY root;
@@ -620,6 +649,8 @@ static void InstallRegistryRollbackTest() {
     utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 0);
     utassert(RegKeyExists(root, str::JoinTemp(pdfProgId, StrL("\\shell\\open\\command"))));
     utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
+
+    RepairFileAssociationsTest(root, path::JoinTemp(installDir, Str(kExeName)));
 
     // Wine doesn't implement registry transactions (ERROR_CALL_NOT_IMPLEMENTED)
     // and a hive whose transaction resource manager is down fails them with

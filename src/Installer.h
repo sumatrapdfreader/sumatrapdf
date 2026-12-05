@@ -137,6 +137,7 @@ bool RemoveUninstallerRegistryInfo(HKEY hkey);
 void RemoveInstallRegistryKeys(HKEY hkey);
 int GetInstallerWinDx();
 
+bool RepairFileAssociations(HKEY root, Str exePath);
 void ReRegisterFileAssociations();
 void LogNonDefaultRegisteredExtensions();
 void CollectNonDefaultRegisteredExtensions(StrVec& out);
