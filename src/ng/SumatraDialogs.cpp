@@ -773,6 +773,11 @@ gp::El* DialogsBuild(MainWindow* win, gp::Ctx* cx) {
     if (gp::El* e = ChangeScrollbarDialogBuild(win, cx)) {
         return e;
     }
+#if OS_DARWIN
+    if (gp::El* e = FileAssociationsDialogBuild(win, cx)) {
+        return e;
+    }
+#endif
     if (gp::El* e = ChangeLanguageDialogBuild(win, cx)) {
         return e;
     }
@@ -943,6 +948,9 @@ DialogAccels DialogsAccelTable(MainWindow* win) {
                IsConfigureRestrictedUseDialogVisible() || IsPageGridDialogVisible() || IsKeyboardHelpVisible() ||
                IsUnsavedAnnotationsDialogVisible() || IsSavePathDialogVisible() || IsRenameStripGroupDialogVisible() ||
                IsCaj2pdfDownloadDialogVisible();
+#if OS_DARWIN
+        any = any || IsFileAssociationsDialogVisible();
+#endif
     return any ? DialogAccels::None : DialogAccels::All;
 }
 
@@ -1020,6 +1028,12 @@ bool DialogsOnEnter(MainWindow* win) {
         ChangeScrollbarOk();
         return true;
     }
+#if OS_DARWIN
+    if (IsFileAssociationsDialogVisible()) {
+        FileAssociationsOk();
+        return true;
+    }
+#endif
     if (IsChangeLanguageDialogVisible()) {
         ChangeLanguageOk();
         return true;
@@ -1357,6 +1371,12 @@ bool DialogsOnEscape(MainWindow* win) {
         CloseChangeScrollbarDialog();
         return true;
     }
+#if OS_DARWIN
+    if (IsFileAssociationsDialogVisible()) {
+        CloseFileAssociationsDialog();
+        return true;
+    }
+#endif
     if (IsChangeLanguageDialogVisible()) {
         CloseChangeLanguageDialog();
         return true;

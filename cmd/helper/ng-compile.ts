@@ -815,6 +815,7 @@ const macFrameworks = [
   "QuartzCore",
   "Security",
   "Speech",
+  "UniformTypeIdentifiers",
   "Vision",
   "WebKit",
 ];

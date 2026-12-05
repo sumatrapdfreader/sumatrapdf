@@ -26,6 +26,9 @@
 #include "Installer.h"
 #endif
 #include "CommandAvailability.h"
+#if OS_DARWIN && defined(SUMATRA_NG)
+#include "FileAssociations.h"
+#endif
 
 // clang-format off
 
@@ -499,7 +502,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 #endif
     }
     if (cmdId == CmdFileAssociations) {
-#if OS_WIN && !defined(SUMATRA_NG)
+#if (OS_WIN && !defined(SUMATRA_NG)) || (OS_DARWIN && defined(SUMATRA_NG))
         if (!CanConfigureFileAssociations()) {
             return CommandVisibility::Hide;
         }

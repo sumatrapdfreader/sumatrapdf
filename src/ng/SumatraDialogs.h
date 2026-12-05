@@ -177,6 +177,13 @@ void CloseChangeScrollbarDialog();
 bool IsChangeScrollbarDialogVisible();
 gpui::El* ChangeScrollbarDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
+// macOS only (FileAssociationsDialog_mac.cpp)
+void ShowFileAssociationsDialog(MainWindow* win);
+void FileAssociationsOk();
+void CloseFileAssociationsDialog();
+bool IsFileAssociationsDialogVisible();
+gpui::El* FileAssociationsDialogBuild(MainWindow* win, gpui::Ctx* cx);
+
 void ShowChangeLanguageDialog(MainWindow* win);
 void ShowOcrLanguageDialog(MainWindow* win);
 void ShowOcrEngineDialog(MainWindow* win);

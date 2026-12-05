@@ -7276,6 +7276,12 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 #endif
 
+#if OS_DARWIN
+        case CmdFileAssociations:
+            ShowFileAssociationsDialog(win);
+            break;
+#endif
+
         case CmdRunPDFScript:
             ShowPDFScriptDialog(win);
             break;
