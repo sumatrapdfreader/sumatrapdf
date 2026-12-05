@@ -120,6 +120,30 @@ bool IsOurExeInstalled() {
     return str::EqI(installedDir, exeDir);
 }
 
+static bool HasRegisteredInstall(HKEY root, Str key) {
+    TempStr location = ReadRegStrTemp(root, key, StrL("InstallLocation"));
+    if (len(location) == 0) {
+        return false;
+    }
+    if (!str::EndsWithI(location, StrL(".exe"))) {
+        location = path::JoinTemp(location, Str(kExeName));
+    }
+    return file::Exists(location);
+}
+
+bool CanConvertPortable() {
+    if (gPluginMode || !CanAccessDisk() || !HasPermission(Perm::RegistryAccess) || !IsRunningInPortableMode()) {
+        return false;
+    }
+    TempStr key = GetRegPathUninstTemp(StrL(kAppName));
+    return !HasRegisteredInstall(HKEY_LOCAL_MACHINE, key) && !HasRegisteredInstall(HKEY_CURRENT_USER, key);
+}
+
+bool LaunchPortableInstaller() {
+    Str args = gForTesting ? StrL("-install-from-portable -for-testing") : StrL("-install-from-portable");
+    return CreateProcessHelper(GetSelfExePathTemp(), args);
+}
+
 // Walk path and parents; true if any component equals dir (junction-aware via path::IsSame).
 static bool IsPathUnderOrEqualDir(Str path, Str dir) {
     if (len(path) == 0 || len(dir) == 0) {
@@ -381,12 +405,12 @@ bool IsDiskFullError(DWORD err) {
     return err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL;
 }
 
-void CopySettingsFile() {
+void CopySettingsFile(Flags* cli) {
     log(StrL("CopySettingsFile()\n"));
     // Settings moved from %APPDATA% to %LOCALAPPDATA% in 3.2; copy from the old location on upgrade.
 
     // seen a crash when running elevated
-    TempStr srcDir = GetSpecialFolderTemp(CSIDL_APPDATA, false);
+    TempStr srcDir = cli->installFromPortable ? GetSelfExeDirTemp() : GetSpecialFolderTemp(CSIDL_APPDATA, false);
     if (len(srcDir) == 0) {
         return;
     }
@@ -395,9 +419,16 @@ void CopySettingsFile() {
         return;
     }
 
+    if (!cli->installFromPortable) {
+        srcDir = path::JoinTemp(srcDir, StrL(kAppName));
+    }
+    dstDir = path::JoinTemp(dstDir, StrL(kAppName));
     TempStr prefsFileName = GetSettingsFileNameTemp();
-    TempStr srcPath = path::JoinTemp(srcDir, StrL(kAppName), prefsFileName);
-    TempStr dstPath = path::JoinTemp(dstDir, StrL(kAppName), prefsFileName);
+    TempStr srcPath = path::JoinTemp(srcDir, prefsFileName);
+    TempStr dstPath = path::JoinTemp(dstDir, prefsFileName);
+    if (cli->installFromPortable && (!file::Exists(srcPath) || !dir::CreateAll(dstDir))) {
+        return;
+    }
 
     // don't over-write
     bool failIfExists = true;
@@ -518,6 +549,47 @@ TempStr GetInstalledExePathTemp(Flags* cli) {
 void StartSumatra() {
     TempStr exePath = GetInstalledExePathTemp(&gCliNew);
     RunNonElevated(exePath);
+}
+
+static bool LaunchPortableCleanup(Str exe, Str args) {
+    TempStr cmd = fmt("%s %s", QuoteCmdLineArgTemp(exe), args);
+    if (!IsProcessRunningElevated()) {
+        AutoCloseHandle process(LaunchProcessInDir(cmd, {}, CREATE_NO_WINDOW));
+        return process.IsValid();
+    }
+
+    // Use the desktop shell's token for cleanup after an elevated install.
+    DWORD shellId = 0;
+    GetWindowThreadProcessId(GetShellWindow(), &shellId);
+    AutoCloseHandle shell(OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, shellId));
+    HANDLE rawToken = nullptr;
+    if (!shell.IsValid() || !OpenProcessToken(shell, TOKEN_QUERY, &rawToken)) {
+        return false;
+    }
+    AutoCloseHandle token(rawToken);
+    TOKEN_ELEVATION elevation{};
+    DWORD size = sizeof(elevation);
+    if (!GetTokenInformation(token, TokenElevation, &elevation, size, &size) || elevation.TokenIsElevated) {
+        return false;
+    }
+    AutoCloseHandle process(LaunchProcessInDir(cmd, {}, CREATE_NO_WINDOW, shell));
+    return process.IsValid();
+}
+
+void DeletePortableAfterInstall(Flags* cli) {
+    if (!cli->installFromPortable) {
+        return;
+    }
+    TempStr portableExe = GetSelfExePathTemp();
+    TempStr installedExe = GetInstalledExePathTemp(cli);
+    if (len(portableExe) == 0 || !file::Exists(installedExe) || path::IsSame(portableExe, installedExe)) {
+        return;
+    }
+    // The installed copy can delete the portable copy once this process exits.
+    TempStr args = fmt("-exit-when-done -sleep-ms 500 -delete-file %s", QuoteCmdLineArgTemp(portableExe));
+    if (!LaunchPortableCleanup(installedExe, args)) {
+        logf("DeletePortableAfterInstall: couldn't start cleanup for '%s'\n", portableExe);
+    }
 }
 
 TempStr GetDefaultInstallationDirTemp(bool forAllUsers, bool ignorePrev) {
@@ -1047,6 +1119,9 @@ int RestartElevatedForAllUsers(Flags* cli) {
     if (cli->fastInstall) {
         cmdLine = str::JoinTemp(cmdLine, StrL(" -fast-install"));
     }
+    if (cli->installFromPortable) {
+        cmdLine = str::JoinTemp(cmdLine, StrL(" -install-from-portable"));
+    }
     if (cli->log) {
         cmdLine = str::JoinTemp(cmdLine, StrL(" -log"));
     }
@@ -1065,7 +1140,7 @@ int RestartElevatedForAllUsers(Flags* cli) {
         return 1;
     }
     logf("LaunchElevated() ok!\n");
-    NoteTempInstallerRelaunch();
+    KeepTempInstaller();
     return 0;
 }
 

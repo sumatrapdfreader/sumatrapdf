@@ -69,6 +69,7 @@
 #include "GlobalHotkeys.h"
 #include "HangDetector.h"
 #include "UpdateCheck.h"
+#include "UpdateCheckCommon.h"
 #include "SumatraCrashHandler.h"
 #include "SumatraPDF.h"
 #include "SumatraLog.h"
@@ -4537,17 +4538,37 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
     }
 }
 
+enum class ExitAction : u8 {
+    Quit,
+    InstallPortable,
+};
+
 struct PendingExit {
     Vec<WindowTab*> tabs;
     int tabIdx = 0;
+    ExitAction action = ExitAction::Quit;
 };
 
-static void FinishExit() {
+static void FinishExit(PendingExit* p) {
+    defer {
+        delete p;
+    };
     // we want to preserve the session state of all windows, so we save it now:
     // since we are closing the windows one by one, CloseWindow() must not save
     // the session state every time (or we end up with just the last window)
     ScheduleSaveSettings();
     FlushScheduledSaveSettings();
+#if OS_WIN
+    if (p->action == ExitAction::InstallPortable && !LaunchPortableInstaller()) {
+        ResetSavePrompts(p->tabs);
+        gExitPending = false;
+        if (len(gWindows) > 0) {
+            MsgBox(gWindows[0], Tr("The installer could not be started."), Tr("Install SumatraPDF"),
+                   MB_OK | MB_ICONERROR);
+        }
+        return;
+    }
+#endif
     gDontSaveSettings = true;
 
     Vec<MainWindow*> toClose = gWindows;
@@ -4580,11 +4601,10 @@ static void ContinueExit(PendingExit* p) {
         MaybeSaveAnnotations(tab, MkFunc1(OnExitSavePromptDone, p));
         return;
     }
-    delete p;
-    FinishExit();
+    FinishExit(p);
 }
 
-void OnMenuExit() {
+static void StartAppExit(ExitAction action) {
     if (gExitPending) {
         return;
     }
@@ -4597,12 +4617,17 @@ void OnMenuExit() {
     }
     gExitPending = true;
     auto* p = new PendingExit();
+    p->action = action;
     for (MainWindow* win : gWindows) {
         for (WindowTab* tab : win->Tabs()) {
             VecAppend(p->tabs, tab);
         }
     }
     ContinueExit(p);
+}
+
+void OnMenuExit() {
+    StartAppExit(ExitAction::Quit);
 }
 
 // --- the sidebar ------------------------------------------------------------
@@ -7243,6 +7268,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowAdvancedSettingsDialog(win);
             break;
 
+#if OS_WIN
+        case CmdInstallPortable:
+            if (CanInstallPortable()) {
+                StartAppExit(ExitAction::InstallPortable);
+            }
+            break;
+#endif
+
         case CmdRunPDFScript:
             ShowPDFScriptDialog(win);
             break;
@@ -8426,18 +8459,7 @@ int GpuiMain(int argc, char** argv) {
 #if OS_WIN
         RedirectIOToExistingConsole();
 #endif
-        // sleeping for a bit to make sure that the program that launched us
-        // had time to exit so that we can overwrite it
-        if (gFlags->sleepMs > 0) {
-            SleepInMs(gFlags->sleepMs);
-        }
-        // TODO: retry if file busy?
-        bool ok = file::Delete(gFlags->deleteFile);
-        if (ok) {
-            logf("Deleted '%s'\n", gFlags->deleteFile);
-        } else {
-            logf("Failed to delete '%s'\n", gFlags->deleteFile);
-        }
+        DeleteFileAfterDelay(gFlags->deleteFile, gFlags->sleepMs);
         if (gFlags->exitWhenDone) {
 #if OS_WIN
             HandleRedirectedConsoleOnShutdown();

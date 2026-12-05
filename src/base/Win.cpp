@@ -2389,10 +2389,30 @@ HANDLE LaunchProcessWithCmdLine(Str exe, Str cmdLine) {
 }
 
 // cmdLine must contain quoted exe path as first argument
-HANDLE LaunchProcessInDir(Str cmdLine, Str currDir, DWORD flags) {
+HANDLE LaunchProcessInDir(Str cmdLine, Str currDir, DWORD flags, HANDLE parent) {
     PROCESS_INFORMATION pi = {nullptr};
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(STARTUPINFOW);
+    defer {
+        if (si.lpAttributeList) {
+            DeleteProcThreadAttributeList(si.lpAttributeList);
+        }
+    };
+    if (parent) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        auto* attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)AllocArrayTemp<u8>((int)size);
+        if (!InitializeProcThreadAttributeList(attrs, 1, 0, &size)) {
+            return nullptr;
+        }
+        si.lpAttributeList = attrs;
+        if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &parent, sizeof(parent), nullptr,
+                                       nullptr)) {
+            return nullptr;
+        }
+        si.StartupInfo.cb = sizeof(si);
+        flags |= EXTENDED_STARTUPINFO_PRESENT;
+    }
 
     // CreateProcess() might modify cmd line argument, so make a copy
     // in case caller provides a read-only string
@@ -2401,7 +2421,7 @@ HANDLE LaunchProcessInDir(Str cmdLine, Str currDir, DWORD flags) {
     // given. CWStrTemp() of an empty Str returns a non-null L"" which
     // CreateProcessW rejects (ERROR_DIRECTORY), so map empty -> nullptr.
     WCHAR* dirW = len(currDir) == 0 ? nullptr : CWStrTemp(currDir);
-    if (!CreateProcessW(nullptr, cmdLineW, nullptr, nullptr, FALSE, flags, nullptr, dirW, &si, &pi)) {
+    if (!CreateProcessW(nullptr, cmdLineW, nullptr, nullptr, FALSE, flags, nullptr, dirW, &si.StartupInfo, &pi)) {
         return nullptr;
     }
 

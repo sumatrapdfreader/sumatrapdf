@@ -115,6 +115,7 @@ struct Flags {
     // related to installer
     bool showHelp = false;
     bool install = false;
+    bool installFromPortable = false;
     bool uninstall = false;
     bool withFilter = false;
     bool withPreview = false;

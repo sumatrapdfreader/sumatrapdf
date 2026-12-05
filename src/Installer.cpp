@@ -1027,7 +1027,7 @@ static void InstallerThread(Flags* cli) {
     RemovePreviousInstallRegistry(key, gPrevInstall.allUsers);
     RemoveAppShortcuts();
 
-    CopySettingsFile();
+    CopySettingsFile(cli);
 
     // mark them as uninstalled
     gPrevInstall.searchFilterInstalled = false;
@@ -1309,7 +1309,7 @@ static void OnInstallationFinished(Flags* cli) {
     DeleteWnd(&gWnd->btnInstall);
     DeleteWnd(&gWnd->progressBar);
     auto isRtl = IsUIRtl();
-    if (!cli->fastInstall) {
+    if (!cli->fastInstall && !cli->installFromPortable) {
         gWnd->btnRunSumatra = CreateDefaultButton(gWnd->hwnd, Tr("Start SumatraPDF"), isRtl);
         gWnd->btnRunSumatra->onClick = MkFunc0Void(OnButtonStartSumatra);
     }
@@ -1317,9 +1317,10 @@ static void OnInstallationFinished(Flags* cli) {
     gMsgError = gFirstError;
     HwndRepaintNow(gWnd->hwnd);
 
-    if (cli->fastInstall) {
+    if (cli->fastInstall || cli->installFromPortable) {
         StartSumatra();
         ScheduleDeleteTempInstaller();
+        DeletePortableAfterInstall(cli);
         ::ExitProcess(0);
     }
 }
@@ -2030,7 +2031,7 @@ bool ExtractInstallerFiles(Str dir) {
     // extract. Dialog retries every 3s if a file stays locked; user can abort.
     // Legacy libmupdf.dll (through 3.6) is moved/deleted best-effort (different name).
     bool silent = gCliNew.silent || (gCli && gCli->silent);
-    bool skipSelfExe = gCli && gCli->justExtractFiles && IsExtractingOverSelf(dir);
+    bool skipSelfExe = gCli && (gCli->justExtractFiles || gCli->installFromPortable) && IsExtractingOverSelf(dir);
     if (!PrepareInstallDirByRenaming(dir, silent, skipSelfExe)) {
         log(StrL("ExtractInstallerFiles: PrepareInstallDirByRenaming failed\n"));
         // Some files may already be *.copy; put them back before aborting.
@@ -2110,6 +2111,13 @@ static bool ShouldInstallMismatchedArch(HWND hwndParent) {
 }
 
 int RunInstaller() {
+    if (gCli->installFromPortable) {
+        KeepTempInstaller();
+        if (!CanConvertPortable()) {
+            return 1;
+        }
+    }
+
     gLogRegistryCalls = true;
     trans::SetCurrentLangByCode(trans::DetectUserLang());
 
@@ -2124,6 +2132,7 @@ int RunInstaller() {
     gCliNew.silent = gCli->silent;
     gCliNew.runInstallNow = gCli->runInstallNow;
     gCliNew.fastInstall = gCli->fastInstall;
+    gCliNew.installFromPortable = gCli->installFromPortable;
     if (gCli->log) {
         installerLogPath = GetInstallerLogPath();
         bool removeLog = !gCli->runInstallNow;
@@ -2243,5 +2252,8 @@ Exit:
     str::Free(installerLogPath);
     str::Free(gFirstError);
 #endif
+    if (gCliNew.silent && gInstallStarted && !gInstallFailed) {
+        DeletePortableAfterInstall(&gCliNew);
+    }
     return ret;
 }

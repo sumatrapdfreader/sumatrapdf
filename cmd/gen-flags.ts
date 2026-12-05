@@ -97,6 +97,7 @@ const args = [
     "WithThumbnails", "with-thumbnails",
     "SendMeAFileUrl", "sendmeafile-url",
     "SendMeAFileApiKey", "sendmeafile-api-key",
+    "InstallFromPortable", "install-from-portable",
 ];
 
 function generateCode(): string {

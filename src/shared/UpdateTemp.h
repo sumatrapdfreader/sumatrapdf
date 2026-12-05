@@ -3,5 +3,5 @@
 
 bool IsUpdateTempFileName(Str name);
 void DeleteStaleUpdateTemps(Str dir, Str skip, int minAgeSec);
-void NoteTempInstallerRelaunch();
+void KeepTempInstaller();
 void ScheduleDeleteTempInstaller();

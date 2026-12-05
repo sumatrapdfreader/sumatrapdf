@@ -61,15 +61,15 @@ void DeleteStaleUpdateTemps(Str dir, Str skip, int minAgeSec) {
     }
 }
 
-static bool gTempInstallerRelaunched = false;
+static bool gKeepTempInstaller = false;
 
-void NoteTempInstallerRelaunch() {
-    gTempInstallerRelaunched = true;
+void KeepTempInstaller() {
+    gKeepTempInstaller = true;
 }
 
 // The exe is still mapped, so a helper deletes it a few seconds after we exit.
 void ScheduleDeleteTempInstaller() {
-    if (gTempInstallerRelaunched) {
+    if (gKeepTempInstaller) {
         return;
     }
     TempStr self = GetSelfExePathTemp();
@@ -90,6 +90,6 @@ void ScheduleDeleteTempInstaller() {
 }
 #else
 void DeleteStaleUpdateTemps(Str, Str, int) {}
-void NoteTempInstallerRelaunch() {}
+void KeepTempInstaller() {}
 void ScheduleDeleteTempInstaller() {}
 #endif

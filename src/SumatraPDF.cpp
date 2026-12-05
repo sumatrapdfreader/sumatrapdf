@@ -78,6 +78,7 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "UpdateCheck.h"
+#include "UpdateCheckCommon.h"
 #include "ImageReplace.h"
 #include "resource.h"
 #include "Commands.h"
@@ -137,6 +138,7 @@
 #include "BrightnessContrastDialog.h"
 #include "NavFilesInFolder.h"
 #include "Installer.h"
+#include "InstallerUtil.h"
 #include "RegistryPreview.h"
 #include "RegistrySearchFilter.h"
 #include "Theme.h"
@@ -12108,6 +12110,16 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowAdvancedSettingsDialog(win);
             break;
 
+        case CmdInstallPortable:
+            if (CanInstallPortable()) {
+                OnMenuExit();
+                if (len(gWindows) == 0 && !LaunchPortableInstaller()) {
+                    MsgBox(nullptr, Tr("The installer could not be started."), Tr("Install SumatraPDF"),
+                           MB_OK | MB_ICONERROR);
+                }
+            }
+            break;
+
         case CmdRunPDFScript:
             ShowPDFScriptDialog(win);
             break;
@@ -15910,6 +15922,10 @@ static bool HasEmbeddedLibsumatrapdf() {
     return GetEmbeddedLibsumatrapdfSize() >= 0;
 }
 
+bool CanInstallPortable() {
+    return CanConvertPortable() && HasEmbeddedLibsumatrapdf();
+}
+
 static bool IsInstallerAndNamedAsSuch() {
     if (!HasEmbeddedLibsumatrapdf()) {
         return false;
@@ -17520,18 +17536,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     if (flags.deleteFile) {
         logf(" flags.deleteFile: '%s'\n", flags.deleteFile);
         RedirectIOToExistingConsole();
-        // sleeping for a bit to make sure that the program that launched us
-        // had time to exit so that we can overwrite it
-        if (flags.sleepMs > 0) {
-            ::Sleep(flags.sleepMs);
-        }
-        // TODO: retry if file busy?
-        bool ok = file::Delete(flags.deleteFile);
-        if (ok) {
-            logf("Deleted '%s'\n", flags.deleteFile);
-        } else {
-            logf("Failed to delete '%s'\n", flags.deleteFile);
-        }
+        DeleteFileAfterDelay(flags.deleteFile, flags.sleepMs);
         if (flags.exitWhenDone) {
             HandleRedirectedConsoleOnShutdown();
             ::ExitProcess(0);

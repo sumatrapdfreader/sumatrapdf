@@ -34,6 +34,10 @@
 
 #if OS_WIN
 
+bool CanInstallPortable() {
+    return CanConvertPortable();
+}
+
 struct InstallerWnd;
 
 static InstallerWnd* gWnd = nullptr;
@@ -88,9 +92,9 @@ bool ExtractInstallerFiles(Str dir) {
         NotifyFailed(Tr("Couldn't create the installation directory"));
         return false;
     }
-    TempStr selfDir = GetSelfExeDirTemp();
-    if (path::IsSame(selfDir, dir)) {
-        log(StrL("ExtractInstallerFiles: dest is this exe's directory, not copying SumatraPDF.exe\n"));
+    TempStr installedExe = path::JoinTemp(dir, Str(kExeName));
+    if (path::IsSame(GetSelfExePathTemp(), installedExe)) {
+        log(StrL("ExtractInstallerFiles: executable is already at the destination\n"));
         ProgressStep();
         return true;
     }
@@ -133,7 +137,7 @@ static void InstallerThread(Flags* cli) {
     RemovePreviousInstallRegistry(key, gPrevInstall.allUsers);
     RemoveAppShortcuts();
 
-    CopySettingsFile();
+    CopySettingsFile(cli);
 
     CreateAppShortcuts(allUsers, !cli->noDesktopShortcut, installedExePath);
 
@@ -290,9 +294,10 @@ static void OnInstallationFinished(InstallerWnd* wnd, Flags* cli) {
     SetMsg(Tr("Thank you! SumatraPDF has been installed."), kColorMsgOk);
     gMsgError = gFirstError;
 
-    if (cli->fastInstall) {
+    if (cli->fastInstall || cli->installFromPortable) {
         StartSumatra();
         ScheduleDeleteTempInstaller();
+        DeletePortableAfterInstall(cli);
         ::ExitProcess(0);
     }
 }
@@ -681,6 +686,13 @@ static bool CreateInstallerWindow(Flags* cli) {
 }
 
 int RunInstaller(Flags* cli) {
+    if (cli->installFromPortable) {
+        KeepTempInstaller();
+        if (!CanConvertPortable()) {
+            return 1;
+        }
+    }
+
     gCli = cli;
     gLogRegistryCalls = true;
     trans::SetCurrentLangByCode(trans::DetectUserLang());
@@ -693,6 +705,7 @@ int RunInstaller(Flags* cli) {
     gCliNew.silent = gCli->silent;
     gCliNew.runInstallNow = gCli->runInstallNow;
     gCliNew.fastInstall = gCli->fastInstall;
+    gCliNew.installFromPortable = gCli->installFromPortable;
     if (gCli->log) {
         installerLogPath = GetInstallerLogPath();
         bool removeLog = !gCli->runInstallNow;
@@ -782,6 +795,9 @@ int RunInstaller(Flags* cli) {
         if (ok) {
             LaunchFileIfExists(installerLogPath);
         }
+    }
+    if (ret == 0 && gCliNew.silent && gInstallStarted) {
+        DeletePortableAfterInstall(&gCliNew);
     }
     return ret;
 }

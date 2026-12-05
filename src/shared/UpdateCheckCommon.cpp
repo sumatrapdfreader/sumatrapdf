@@ -32,6 +32,25 @@ bool HasPendingPreReleaseUpdate() {
     return gPendingUpdate != nullptr;
 }
 
+void DeleteFileAfterDelay(Str path, int sleepMs) {
+    if (sleepMs > 0) {
+        SleepInMs(sleepMs);
+    }
+    // The launching executable may still be mapped when the first attempt runs.
+    constexpr int kRetryDelayMs = 250;
+    int attempts = OS_WIN && sleepMs > 0 ? 20 : 1;
+    for (int attempt = 0; attempt < attempts; attempt++) {
+        if (attempt > 0) {
+            SleepInMs(kRetryDelayMs);
+        }
+        if (file::Delete(path)) {
+            logf("Deleted '%s'\n", path);
+            return;
+        }
+    }
+    logf("Failed to delete '%s'\n", path);
+}
+
 #if OS_WIN
 // Portable update: copy this process onto dstPath, relaunch it, and delete us.
 void UpdateSelfTo(Str dstPath, int sleepMs) {

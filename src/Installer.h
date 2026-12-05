@@ -79,6 +79,8 @@ bool ExtractLibsumatrapdfToDir(Str destDir);
 TempStr GetExistingInstallationDirTemp();
 void GetPreviousInstallInfo(PreviousInstallationInfo* info);
 bool IsOurExeInstalled();
+bool CanInstallPortable();
+bool LaunchPortableInstaller();
 
 bool IsPathUnderProgramFiles(Str path);
 bool InstallNeedsElevation(Str installDir, bool allUsers);

@@ -43,6 +43,7 @@ UpdateInfoFetch ClassifyUpdateInfoFetch(Str url, int error, int httpStatus, int 
                                         int nAllowed);
 
 TempStr InstallerUpgradeArgsTemp(bool installed, bool preRelease, Str selfPath);
+void DeleteFileAfterDelay(Str path, int sleepMs);
 
 #if !OS_WIN
 // implemented by ng: base/Win.h has them on Windows

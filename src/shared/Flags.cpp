@@ -48,7 +48,7 @@ enum class Arg {
     DumpExif = 80, DumpChm = 81, Control = 82, UnitTests = 83,
     ForAi = 84, NewWindowTabs = 85, HtmlBackend = 86, NoDesktopShortcut = 87,
     StartPerfLog = 88, LogPerfFile = 89, ConfigureRestrictedUse = 90, WithThumbnails = 91,
-    SendMeAFileUrl = 92, SendMeAFileApiKey = 93,
+    SendMeAFileUrl = 92, SendMeAFileApiKey = 93, InstallFromPortable = 94,
 };
 
 static SeqStrings gArgNames =
@@ -75,7 +75,7 @@ static SeqStrings gArgNames =
     "dump-exif\0" "dump-chm\0" "dbg-control\0" "unit-tests\0"
     "for-ai\0" "new-window-tabs\0" "html-backend\0" "no-desktop-shortcut\0"
     "start-perf-log\0" "log-perf-file\0" "configure-restricted-use\0" "with-thumbnails\0"
-    "sendmeafile-url\0" "sendmeafile-api-key\0";
+    "sendmeafile-url\0" "sendmeafile-api-key\0" "install-from-portable\0";
 // clang-format on
 // @gen-end flags
 
@@ -537,6 +537,11 @@ static void ParseFlagNodes(Arena* a, StrNode* firstArg, Flags& i, Str toolNames)
             continue;
         }
         if (arg == Arg::Install) {
+            i.install = true;
+            continue;
+        }
+        if (arg == Arg::InstallFromPortable) {
+            i.installFromPortable = true;
             i.install = true;
             continue;
         }

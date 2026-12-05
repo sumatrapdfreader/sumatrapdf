@@ -22,6 +22,9 @@
 #include "FileHistory.h"
 #include "Favorites.h"
 #include "UpdateCheck.h"
+#if OS_WIN
+#include "Installer.h"
+#endif
 #include "CommandAvailability.h"
 
 // clang-format off
@@ -38,6 +41,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdNewWindow,
     CmdContributeTranslation,
     CmdOptions,
+    CmdInstallPortable,
     CmdSetInverseSearch,
     CmdAdvancedSettings,
     CmdOpenSettingsFile,
@@ -479,6 +483,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 #endif
     if (cmdId <= CmdFirst) {
         return CommandVisibility::Hide;
+    }
+    if (cmdId == CmdInstallPortable) {
+#if OS_WIN
+        if (!CanInstallPortable()) {
+            return CommandVisibility::Hide;
+        }
+#else
+        return CommandVisibility::Hide;
+#endif
     }
     if ((cmdId == CmdReportBug || cmdId == CmdRequestFeature) &&
         (OS_WASM || !HasPermission(Perm::CrashReports | Perm::DiskAccess))) {

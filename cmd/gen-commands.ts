@@ -442,6 +442,7 @@ const commandsRaw = [
     "CmdToggleSidebar", "Toggle Sidebar",
     "CmdReportBug", "Report Bug",
     "CmdRequestFeature", "Request Feature",
+    "CmdInstallPortable", "Install...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

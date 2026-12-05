@@ -715,6 +715,10 @@ MenuDef menuDefSettings[] = {
         menuDefThemes,
     },
     {
+        TrN("&Install..."),
+        CmdInstallPortable,
+    },
+    {
         {},
         0,
     },

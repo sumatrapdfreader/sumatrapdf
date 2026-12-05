@@ -350,7 +350,7 @@ void AddPathToRecentDocs(Str path);
 //--- process launch / shell
 
 HANDLE LaunchProcessWithCmdLine(Str exe, Str cmdLine);
-HANDLE LaunchProcessInDir(Str cmdLine, Str currDir = Str(), DWORD flags = 0);
+HANDLE LaunchProcessInDir(Str cmdLine, Str currDir = Str(), DWORD flags = 0, HANDLE parent = nullptr);
 bool CreateProcessHelper(Str exe, Str args);
 // set in test mode (-for-testing): nothing is launched or handed to the
 // desktop, so tests don't open a browser or Finder in front of whoever uses
