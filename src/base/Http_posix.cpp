@@ -35,11 +35,16 @@ struct DownloadState {
     const Func1<HttpProgress*>* cbProgress = nullptr;
     i64 maxSize = -1;
     HttpProgress progress{};
+    AtomicBool* cancel = nullptr;
 };
 
 static size_t WriteDownload(char* data, size_t size, size_t count, void* userData) {
     size_t n = size * count;
     auto* state = (DownloadState*)userData;
+    // returning 0 aborts the transfer (CURLE_WRITE_ERROR)
+    if (state->cancel && AtomicBoolGet(state->cancel)) {
+        return 0;
+    }
     if (n > INT64_MAX || (state->maxSize >= 0 && state->progress.nDownloaded > state->maxSize - (i64)n)) {
         return 0;
     }
@@ -127,7 +132,8 @@ bool HttpGet(Str urlA, HttpRsp* rspOut) {
     return ok && IsHttpRspOk(rspOut);
 }
 
-bool HttpGetToFile(Str urlA, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize) {
+bool HttpGetToFile(Str urlA, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize,
+                   AtomicBool* cancel) {
     logf("HttpGetToFile: url: '%s', file: '%s'\n", urlA, destFilePath);
     TempStr partPath = str::JoinTemp(destFilePath, StrL(".part"));
     FILE* file = fopen(CStrTemp(partPath), "wb");
@@ -141,7 +147,7 @@ bool HttpGetToFile(Str urlA, Str destFilePath, const Func1<HttpProgress*>& cbPro
         return false;
     }
 
-    DownloadState state{file, &cbProgress, maxSize};
+    DownloadState state{file, &cbProgress, maxSize, {}, cancel};
     SetCurlDefaults(curl, urlA);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteDownload);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
@@ -550,7 +556,7 @@ bool HttpGet(Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 
-bool HttpGetToFile(Str, Str, const Func1<HttpProgress*>&, i64) {
+bool HttpGetToFile(Str, Str, const Func1<HttpProgress*>&, i64, AtomicBool*) {
     return false;
 }
 

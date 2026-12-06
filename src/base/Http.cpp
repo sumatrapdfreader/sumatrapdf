@@ -592,7 +592,8 @@ bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
 // Writes url's body to destPath through destPath.part, so a failed transfer
 // keeps the last good copy. A body over maxBytes deletes the partial file.
 static bool DownloadToFile(const char* what, Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut,
-                           HttpTarget target, i64 maxBytes, const Func1<HttpProgress*>* progressCb) {
+                           HttpTarget target, i64 maxBytes, const Func1<HttpProgress*>* progressCb,
+                           AtomicBool* cancel = nullptr) {
     bool ok = false;
     bool created = false;
     TempStr partPath;
@@ -706,6 +707,12 @@ static bool DownloadToFile(const char* what, Str url, Str extraHeaders, Str dest
         i64 got = 0;
         char buf[32 * 1024];
         for (;;) {
+            // set from another thread by the UI (e.g. a Cancel link); the
+            // request itself is synchronous, so this is checked per chunk
+            if (cancel && AtomicBoolGet(cancel)) {
+                rspOut->error = ERROR_CANCELLED;
+                goto ExitDl;
+            }
             DWORD avail = 0;
             if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
                 rspOut->error = GetLastError();
@@ -781,10 +788,12 @@ bool HttpGet(Str url, HttpRsp* rspOut) {
 }
 
 // Download content of a url to a file; maxSize < 0: no limit
-bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize) {
+bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize,
+                   AtomicBool* cancel) {
     HttpRsp rsp;
     i64 maxBytes = maxSize < 0 ? INT64_MAX : maxSize;
-    return DownloadToFile("HttpGetToFile", url, Str(), destFilePath, &rsp, HttpTarget::AnyUrl, maxBytes, &cbProgress);
+    return DownloadToFile("HttpGetToFile", url, Str(), destFilePath, &rsp, HttpTarget::AnyUrl, maxBytes, &cbProgress,
+                          cancel);
 }
 
 #endif
