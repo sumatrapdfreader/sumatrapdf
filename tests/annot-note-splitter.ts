@@ -7,7 +7,11 @@ import { ControlClient, ControlCommand } from "./control";
 import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
 import {
   clientToScreen,
+  getClassName,
   getCursorPos,
+  getForegroundWindow,
+  getWindowPid,
+  getWindowText,
   packCoords,
   sendMessage,
   setCursorPos,
@@ -16,6 +20,7 @@ import {
   WM_LBUTTONDOWN,
   WM_LBUTTONUP,
   WM_MOUSEMOVE,
+  windowFromPoint,
 } from "./winapi";
 import { findAnnotationsWindow, killAndWait, launchControlled, sendCommandSync } from "./win-automation";
 
@@ -126,7 +131,16 @@ export async function testit(): Promise<void> {
       await sleep(30);
     }
     sendMessage(floatWnd, WM_LBUTTONUP, 0, packCoords(x, upY));
-    const grown = await waitState(client, (s2) => s2.noteLines > 6, "drag did not grow the note preview");
+    const describe = (h: number) =>
+      `${h} pid=${h ? getWindowPid(h) : 0} class=${h ? getClassName(h) : ""} "${h ? getWindowText(h) : ""}"`;
+    // real mouse moves go to the window under the pointer: when the drag fails,
+    // say which one that was
+    const atDrag = windowFromPoint(downScreen.x, downScreen.y);
+    const grown = await waitState(
+      client,
+      (s2) => s2.noteLines > 6,
+      `drag did not grow the note preview; app pid=${proc.pid} float=${floatWnd} under the pointer: ${describe(atDrag)} foreground: ${describe(getForegroundWindow())}`,
+    );
     if (grown.noteRect.dy <= baseDy) {
       throw new Error(`annot-note-splitter: lines grew but the preview did not\n${grown.raw}`);
     }

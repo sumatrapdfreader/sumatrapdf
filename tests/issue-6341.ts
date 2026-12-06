@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { cmdId, makeBlankPdf, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
-import { findTopWindow, getControlText, packCoords, sendMessage, sendText, WM_COMMAND } from "./winapi.ts";
+import { findTopWindow, getControlText, packCoords, sendMessage, sendText, sleep, WM_COMMAND } from "./winapi.ts";
 import {
   clickAt,
   findCanvas,
@@ -89,7 +89,18 @@ async function editorWidth(client: ControlClient): Promise<number> {
       error: (s) => `issue-6341: contents editor did not open: ${s}`,
     },
   );
-  return parseRect(/ placed=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(dump)).dx;
+  // the first read after editing=1 can still be the chip's width, before the
+  // editor is laid out (114 vs 332): wait for two reads that agree
+  let dx = parseRect(/ placed=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(dump)).dx;
+  for (let i = 0; i < 40; i++) {
+    await sleep(50);
+    const next = parseRect(/ placed=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(await toolbarDump(client))).dx;
+    if (next === dx) {
+      return dx;
+    }
+    dx = next;
+  }
+  return dx;
 }
 
 async function setNote(client: ControlClient, pid: number): Promise<void> {
