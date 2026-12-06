@@ -444,6 +444,7 @@ const commandsRaw = [
     "CmdRequestFeature", "Request Feature",
     "CmdInstallPortable", "Install...",
     "CmdFileAssociations", "File Associations...",
+    "CmdCancelEutlUpdate", "Cancel EU Trusted List Update",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
