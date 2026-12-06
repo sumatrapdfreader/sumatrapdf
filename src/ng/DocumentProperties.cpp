@@ -227,6 +227,8 @@ void PropertiesView::OnViewCert(PropertiesView*, gp::Ctx* cx, const gp::ClickEve
 
 void OnEutlUpdateDone(EutlUpdateJob* job) {
     gProps.eutlUpdating = false;
+    EutlUpdateUnregisterJob(job);
+    EutlUpdateHideProgress(job->win);
     if (job->silent) {
         // reopening Properties shows what the new list says
         str::Free(job->msg);
@@ -234,7 +236,8 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
         return;
     }
     if (IsMainWindowValidAndNotClosing(job->win)) {
-        if (job->ok) {
+        // a cancelled update is not a failure: the list just stays as it was
+        if (job->ok || AtomicBoolGet(&job->cancel)) {
             ShowTemporaryNotification(job->win, job->msg, kNotif5SecsTimeOut);
         } else {
             ShowWarningNotification(job->win, job->msg, kNotif5SecsTimeOut);
@@ -252,6 +255,7 @@ void PropertiesView::OnUpdateEutl(PropertiesView*, gp::Ctx* cx, const gp::ClickE
     gProps.eutlUpdating = true;
     auto* job = new EutlUpdateJob;
     job->win = gProps.win;
+    EutlUpdateRegisterJob(job);
     RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, job), StrL("EutlUpdate"));
     gp::Notify(cx);
 }

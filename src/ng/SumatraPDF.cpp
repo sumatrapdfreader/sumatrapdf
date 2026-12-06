@@ -7535,6 +7535,11 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;
+#if OS_WIN
+        case CmdCancelEutlUpdate:
+            CancelEutlUpdate(win);
+            break;
+#endif
         case CmdShowOcrResults:
             ShowOcrResultsDialog(win);
             break;
