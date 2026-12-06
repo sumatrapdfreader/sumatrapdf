@@ -60,6 +60,13 @@ bool CanInstallPortable() {
 }
 #endif
 
+#if OS_DARWIN
+// FileAssociations_mac.mm, which the tools don't link
+bool CanConfigureFileAssociations() {
+    return false;
+}
+#endif
+
 bool AnnotationsAreDisabled() {
     return false;
 }
