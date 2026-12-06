@@ -491,6 +491,25 @@ export async function killAndWait(proc: Bun.Subprocess): Promise<void> {
 export let FRAME_CLASS = USE_NG ? "GpuiSystemMonitor" : "SUMATRA_PDF_FRAME";
 export const CANVAS_CLASS = "SUMATRA_PDF_CANVAS";
 
+// The Annotations window (Find Annotation) of process pid, 0 while it isn't
+// open. orig's has a class of its own; ng's tool windows share gpui's class,
+// so it is found by its title.
+export function findAnnotationsWindow(pid: number): number {
+  let found = 0;
+  enumWindows((hwnd) => {
+    if (getWindowPid(hwnd) !== pid || !isWindowVisible(hwnd)) {
+      return true;
+    }
+    const match = USE_NG ? getWindowText(hwnd) === "Annotations" : getClassName(hwnd) === "SUMATRA_ANNOT_FILTER_WND";
+    if (match) {
+      found = hwnd;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
 // -window-pos for the right half of the screen (see testWindowPos)
 export function windowPosArgs(): string[] {
   const p = testWindowPos();

@@ -109,6 +109,8 @@ struct AnnotFilterToolbar : AnnotFilterToolbarBase {
     gp::Bounds listBounds{};
     gp::Bounds cardBounds{};
     gp::Bounds noteBounds{};
+    // the splitter bar above the note preview
+    gp::Bounds splitterBounds{};
     gp::Bounds saveNewBounds{};
     Countdown selectPending;
     // the row context menu, and the row it is for
@@ -1622,6 +1624,7 @@ static gp::El* AnnotFilterContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow
                         ->Bg(th.border)
                         ->Cursor(gp::CursorKind::RowResize)
                         ->PathClick(GStrL("annot-note-splitter"))
+                        ->BoundsOut(&f->splitterBounds)
                         ->OnDrag(GStrL("sumatra-annot-note-splitter"))
                         ->OnDragMove(gp::ListenTo(gAnnotFilterView, &AnnotFilterView::OnNoteResize)));
         card->Child(BuildNotePreview(f, cx, colText, fontScale));
@@ -1767,6 +1770,17 @@ TempStr AnnotFilterToolbarStateTemp(MainWindow* win) {
         bool showNote = gSettings->annotationsWindowShowNote;
         Annotation* noteAnnot = showNote ? VisibleAnnotAt(f, f->sel) : nullptr;
         out.Append(fmt("note=%d noteText=%s\n", showNote ? 1 : 0, noteAnnot ? Contents(noteAnnot) : Str{}));
+        // orig's noteLines and noteRect: the preview in the window's client
+        // pixels, where a test presses the mouse to drag the splitter above it
+        if (showNote) {
+            gp::Window* gw = f->tw ? ToolWindowGpui(f->tw) : nullptr;
+            float k = gw ? gp::WindowScaleFactor(gw) : 1.0f;
+            gp::Bounds b = f->noteBounds;
+            gp::Bounds sb = f->splitterBounds;
+            out.Append(fmt("noteLines=%d noteRect=%d,%d,%d,%d splitterRect=%d,%d,%d,%d\n", NoteLines(), (int)(b.x * k),
+                           (int)(b.y * k), (int)(b.w * k), (int)(b.h * k), (int)(sb.x * k), (int)(sb.y * k),
+                           (int)(sb.w * k), (int)(sb.h * k)));
+        }
     }
     WindowTab* tab = FilterTab(f);
     int dirty = tab && tab->AsFixed() && EngineHasUnsavedAnnotations(tab->AsFixed()->GetEngine()) ? 1 : 0;

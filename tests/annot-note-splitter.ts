@@ -7,7 +7,6 @@ import { ControlClient, ControlCommand } from "./control";
 import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
 import {
   clientToScreen,
-  findTopWindow,
   getCursorPos,
   packCoords,
   sendMessage,
@@ -18,9 +17,7 @@ import {
   WM_LBUTTONUP,
   WM_MOUSEMOVE,
 } from "./winapi";
-import { killAndWait, launchControlled, sendCommandSync } from "./win-automation";
-
-const FLOAT_CLASS = "SUMATRA_ANNOT_FILTER_WND";
+import { findAnnotationsWindow, killAndWait, launchControlled, sendCommandSync } from "./win-automation";
 
 function makePdf(): string {
   const objs = [
@@ -39,6 +36,9 @@ type State = {
   expanded: boolean;
   noteLines: number;
   noteRect: { x: number; y: number; dx: number; dy: number };
+  // the y of the splitter's middle: ng reports the bar, orig's sits just
+  // above the preview
+  splitterY: number;
   raw: string;
 };
 
@@ -49,12 +49,15 @@ async function state(client: ControlClient, action: (string | number)[] = []): P
     throw new Error(`annot-note-splitter: TestAnnotFilter ${action.join(" ")}: ${raw}`);
   }
   const nr = /noteRect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(raw);
+  const sr = /splitterRect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(raw);
+  const noteY = +(nr?.[2] ?? 0);
   return {
     floatVisible: /floatVisible=1/.test(raw),
     note: /note=1/.test(raw),
     expanded: /expanded=1/.test(raw),
     noteLines: +(/noteLines=(\d+)/.exec(raw)?.[1] ?? -1),
-    noteRect: { x: +(nr?.[1] ?? 0), y: +(nr?.[2] ?? 0), dx: +(nr?.[3] ?? 0), dy: +(nr?.[4] ?? 0) },
+    noteRect: { x: +(nr?.[1] ?? 0), y: noteY, dx: +(nr?.[3] ?? 0), dy: +(nr?.[4] ?? 0) },
+    splitterY: sr ? +sr[2] + Math.floor(+sr[4] / 2) : noteY - 3,
     raw,
   };
 }
@@ -78,14 +81,10 @@ export async function testit(): Promise<void> {
   const pdf = tmpPath("annot-note-splitter.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
 
-  const { proc, client } = await launchControlled([pdf], {});
+  const { proc, client, frame } = await launchControlled([pdf], {});
   try {
     await client.waitForRenderIdle();
     await client.setNotificationsEnabled(false);
-    const frame = findTopWindow(proc.pid!, "SUMATRA_PDF_FRAME");
-    if (!frame) {
-      throw new Error("annot-note-splitter: no frame window");
-    }
     sendCommandSync(frame, cmdId("CmdFindAnnotation"));
     let s = await waitState(client, (s2) => s2.floatVisible, "window did not open");
     if (!s.note) {
@@ -97,7 +96,7 @@ export async function testit(): Promise<void> {
     }
     const baseDy = s.noteRect.dy;
 
-    const floatWnd = findTopWindow(proc.pid!, FLOAT_CLASS);
+    const floatWnd = findAnnotationsWindow(proc.pid!);
     if (!floatWnd) {
       throw new Error("annot-note-splitter: float window not found");
     }
@@ -105,7 +104,7 @@ export async function testit(): Promise<void> {
     // the splitter sits just above the preview; drag it up by ~3 lines
     const perLine = Math.max(Math.floor((baseDy - 8 + 2) / 6), 1);
     const x = s.noteRect.x + Math.floor(s.noteRect.dx / 2);
-    const downY = s.noteRect.y - 3;
+    const downY = s.splitterY;
     const upY = downY - 3 * perLine;
     const downScreen = clientToScreen(floatWnd, x, downY);
     setCursorPos(downScreen.x, downScreen.y);

@@ -1276,32 +1276,20 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
 // annotation bookkeeping (step 13) and the window placement (gpui cannot move
 // a window). The remembered state is carried over through FileState, as orig
 // does.
-void ReloadDocument(MainWindow* win, bool autoRefresh) {
-    WindowTab* tab = win->CurrentTab();
-    if (!tab || tab->IsNonDocumentTab()) {
-        return;
-    }
+static bool StartReloadDocumentAsync(MainWindow* win, WindowTab* tab);
+
+// the reload itself. readyCtrl is the new document when an auto-reload
+// already loaded it on a thread (ReloadDocumentAsyncFinish).
+static void ReloadTabDocument(MainWindow* win, WindowTab* tab, bool autoRefresh, DocController* readyCtrl) {
     Str path = tab->filePath;
-    if (len(path) == 0) {
-        logf("ReloadDocument: tab->filePath is empty, auto refresh: %d\n", (int)autoRefresh);
-        return;
-    }
-    // already loading (StartLoadDocument): that load finishes it
-    if (tab->loadState == WindowTab::LoadState::Loading) {
-        return;
-    }
-    if (!tab->IsDocLoaded() && !autoRefresh) {
-        LoadDocument(win, path, LoadPrefs::DontSave, LoadReuse::CurrentTab);
-        return;
-    }
     logf("ReloadDocument: %s, auto refresh: %d\n", path, (int)autoRefresh);
     auto timeStart = TimeGet();
 
     // orig: an auto-refresh can see a file that is still being written. Keep
     // the document and let the next change retry; no password prompt (#3493).
     TempStr fullPath = path::NormalizeTemp(path);
-    DocController* ctrl = nullptr;
-    if (autoRefresh) {
+    DocController* ctrl = readyCtrl;
+    if (autoRefresh && !ctrl) {
         SumatraPasswordUI pwdUI;
         float aspect = EbookLayoutAspectForLoad(win, fullPath);
         if (tab->ctrl && IsEbookFileType(GuessFileTypeFromName(fullPath, true))) {
@@ -1363,6 +1351,162 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
     // reopening reads the file again: slow on a network / cloud drive
     logf("ReloadDocument: reloaded in %.1f ms\n", TimeSinceInMs(timeStart));
 }
+
+void ReloadDocument(MainWindow* win, bool autoRefresh) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || tab->IsNonDocumentTab()) {
+        return;
+    }
+    Str path = tab->filePath;
+    if (len(path) == 0) {
+        logf("ReloadDocument: tab->filePath is empty, auto refresh: %d\n", (int)autoRefresh);
+        return;
+    }
+    // already loading (StartLoadDocument): that load finishes it
+    if (tab->loadState == WindowTab::LoadState::Loading) {
+        return;
+    }
+    if (!tab->IsDocLoaded() && !autoRefresh) {
+        LoadDocument(win, path, LoadPrefs::DontSave, LoadReuse::CurrentTab);
+        return;
+    }
+    if (autoRefresh && tab->autoReloadInFlight) {
+        // the file changed again while it loads: reload once that is done
+        tab->reloadOnFocus = true;
+        return;
+    }
+    if (autoRefresh && tab->IsDocLoaded() && StartReloadDocumentAsync(win, tab)) {
+        return;
+    }
+    ReloadTabDocument(win, tab, autoRefresh, nullptr);
+}
+
+#if OS_WASM
+// no threads: an auto-reload loads right away
+static bool StartReloadDocumentAsync(MainWindow*, WindowTab*) {
+    return false;
+}
+#else
+static void MaybeTestLoadDelay();
+
+// orig's async auto-reload: the engine loads on a thread while the old
+// document stays visible and usable, then it is swapped in on the UI thread
+struct ReloadAsyncData {
+    MainWindow* win = nullptr;
+    u64 winLifetimeId = 0;
+    WindowTab* tab = nullptr;
+    u64 tabLifetimeId = 0;
+    // a different controller at finish means the tab shows another document
+    // now (or the same file loaded again), so the result is stale
+    int oldCtrlLifetimeId = 0;
+    Str path;
+    float ebookAspect = 0;
+    // read on the UI thread: the load thread can't read gSettings
+    FileEBookUI* fileEBookUI = nullptr;
+    bool chmInFixedUI = false;
+    EngineBase* engine = nullptr;
+    TimeStamp timeStart;
+    ~ReloadAsyncData() {
+        str::Free(path);
+        DeleteFileEBookUI(fileEBookUI);
+        SafeEngineRelease(&engine);
+    }
+};
+
+static void ReloadDocumentAsyncFinish(ReloadAsyncData* d) {
+    AutoDelete delData(d);
+    MainWindow* win = d->win;
+    WindowTab* tab = d->tab;
+    bool tabAlive = IsMainWindowValidAndNotClosing(win) && win->lifetimeId == d->winLifetimeId &&
+                    IsWindowTabValid(tab) && tab->lifetimeId == d->tabLifetimeId;
+    if (!tabAlive) {
+        return;
+    }
+    tab->autoReloadInFlight = false;
+    bool sameDoc = tab->ctrl && tab->ctrl->lifetimeId == d->oldCtrlLifetimeId && tab->IsDocLoaded() &&
+                   path::IsSame(tab->filePath, d->path);
+    if (!sameDoc) {
+        return;
+    }
+    if (!IsCurrentTab(win, tab)) {
+        // only the visible tab swaps documents: again when it is selected
+        tab->reloadOnFocus = true;
+        return;
+    }
+    // StartReloadDocumentAsync cleared it: set again, the file changed while
+    // it loaded and what we have can be out of date
+    bool changedWhileLoading = tab->reloadOnFocus;
+    if (!d->engine) {
+        // a password, or a file still being written: the regular reload
+        // decides, quickly now that the drive is awake
+        ReloadTabDocument(win, tab, true, nullptr);
+    } else {
+        EngineBase* engine = d->engine;
+        d->engine = nullptr;
+        DocController* ctrl = DisplayModel::Create(engine, win->cbHandler);
+        if (ctrl) {
+            ReloadTabDocument(win, tab, true, ctrl);
+        }
+    }
+    WindowTab* cur = win->CurrentTab();
+    if (changedWhileLoading && cur) {
+        cur->reloadOnFocus = true;
+        cur->autoReload.Arm(kAutoReloadDelayInMs);
+    }
+    logf("ReloadDocumentAsyncFinish: %s reloaded in %.1f ms, changed while loading: %d\n", d->path,
+         TimeSinceInMs(d->timeStart), (int)changedWhileLoading);
+}
+
+static void ReloadDocumentAsyncLoad(ReloadAsyncData* d) {
+    MaybeTestLoadDelay();
+    // load threads are reused: cleared again before returning
+    SetLoadThreadFileEBookUI(d->fileEBookUI);
+    float prevAspect = EngineMupdfSetEbookLayoutAspect(d->ebookAspect);
+    // no password prompt off the UI thread: the finish falls back to the
+    // regular reload for that
+    d->engine = CreateEngineFromFile(d->path, nullptr, d->chmInFixedUI);
+    EngineMupdfSetEbookLayoutAspect(prevAspect);
+    SetLoadThreadFileEBookUI(nullptr);
+    if (d->engine && d->engine->pageCount <= 0) {
+        SafeEngineRelease(&d->engine);
+    }
+    uitask::Post(MkFunc0<ReloadAsyncData>(ReloadDocumentAsyncFinish, d), "ReloadDocumentAsyncFinish");
+}
+
+// false when the document doesn't load into a fixed-page engine (the browser
+// view): the caller reloads it right away
+static bool StartReloadDocumentAsync(MainWindow* win, WindowTab* tab) {
+    if (!tab->AsFixed()) {
+        return false;
+    }
+    TempStr fullPath = path::NormalizeTemp(tab->filePath);
+    FileType kind = GuessFileTypeFromName(fullPath);
+    if (ShouldUseBrowserView(kind) && BrowserViewAvailable()) {
+        return false;
+    }
+    auto* d = new ReloadAsyncData;
+    d->win = win;
+    d->winLifetimeId = win->lifetimeId;
+    d->tab = tab;
+    d->tabLifetimeId = tab->lifetimeId;
+    d->oldCtrlLifetimeId = tab->ctrl->lifetimeId;
+    d->path = str::Dup(fullPath);
+    // what ReloadTabDocument's synchronous load would use
+    d->ebookAspect = EbookLayoutAspectForLoad(win, fullPath);
+    if (IsEbookFileType(GuessFileTypeFromName(fullPath, true))) {
+        d->ebookAspect = EbookLayoutAspectForView(win, tab->ctrl->GetDisplayMode(), tab->ctrl->GetZoomVirtual());
+    }
+    d->fileEBookUI = CopyFileEBookUI(GetFileEBookUI(fullPath));
+    d->chmInFixedUI = gSettings->chmUI.useFixedPageUI || !BrowserViewAvailable();
+    d->timeStart = TimeGet();
+    tab->autoReloadInFlight = true;
+    // set again by a change while loading (ReloadTab)
+    tab->reloadOnFocus = false;
+    logf("StartReloadDocumentAsync: %s\n", fullPath);
+    RunAsync(MkFunc0<ReloadAsyncData>(ReloadDocumentAsyncLoad, d), StrL("ReloadDocumentAsync"));
+    return true;
+}
+#endif
 
 // SetView runs after loading, so crossing the Fit Width layout boundary needs
 // a new ebook pagination. Reuse the quiet reload path to preserve tab state.
