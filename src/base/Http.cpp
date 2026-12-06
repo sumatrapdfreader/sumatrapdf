@@ -422,10 +422,10 @@ bool OnlineURLAllowed(Str url) {
     return false;
 }
 
-// The list / key check. Blocks; call it off the UI thread. Keeps at most 1 MiB
-// of body and does not follow redirects. Logs the URL and the status only, so
+// The list / key check. Blocks; call it off the UI thread. Fails on a body over
+// 1 MiB and does not follow redirects. Logs the URL and the status only, so
 // the URL must not contain the key. A rejected URL never reaches WinHttpOpen.
-constexpr int kHttpMemBodyCap = 1024 * 1024;
+constexpr i64 kHttpMemBodyCap = 1024LL * 1024;
 
 // verb: "GET" or "DELETE"; what: the name logged
 // SumatraWeb: only the SumatraPDF Web server (OnlineURLAllowed), redirects not
@@ -435,8 +435,9 @@ enum class HttpTarget {
     AnyUrl,
 };
 
+// maxBytes < 0: no limit; a longer body is an error, not a truncated success
 static bool InMemoryRequest(const WCHAR* verb, const char* what, Str url, Str extraHeaders, HttpRsp* rspOut,
-                            HttpTarget target) {
+                            HttpTarget target, i64 maxBytes) {
     bool ok = false;
     HINTERNET hSession = nullptr;
     HINTERNET hConnect = nullptr;
@@ -522,10 +523,6 @@ static bool InMemoryRequest(const WCHAR* verb, const char* what, Str url, Str ex
 
         char buf[8192];
         for (;;) {
-            int room = kHttpMemBodyCap - len(rspOut->data);
-            if (room <= 0) {
-                break;
-            }
             DWORD avail = 0;
             if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
                 rspOut->error = GetLastError();
@@ -534,7 +531,7 @@ static bool InMemoryRequest(const WCHAR* verb, const char* what, Str url, Str ex
             if (avail == 0) {
                 break;
             }
-            DWORD toRead = std::min<DWORD>(avail, (DWORD)std::min<int>(room, sizeofi(buf)));
+            DWORD toRead = std::min<DWORD>(avail, (DWORD)sizeof(buf));
             DWORD read = 0;
             if (!WinHttpReadData(hRequest, buf, toRead, &read)) {
                 rspOut->error = GetLastError();
@@ -543,7 +540,14 @@ static bool InMemoryRequest(const WCHAR* verb, const char* what, Str url, Str ex
             if (read == 0) {
                 break;
             }
-            rspOut->data.Append(Str(buf, (int)read));
+            if (maxBytes >= 0 && (i64)len(rspOut->data) + (i64)read > maxBytes) {
+                rspOut->error = ERROR_FILE_TOO_LARGE;
+                break;
+            }
+            if (!rspOut->data.Append(Str(buf, (int)read))) {
+                rspOut->error = ERROR_NOT_ENOUGH_MEMORY;
+                break;
+            }
         }
         // a transfer cut short after the status line is a failure
         ok = rspOut->error == ERROR_SUCCESS && sc == 200;
@@ -581,12 +585,14 @@ static bool WriteAllBytes(HANDLE h, const void* data, DWORD n) {
 }
 
 bool HttpGetWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
-    return InMemoryRequest(L"GET", "HttpGetWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb);
+    return InMemoryRequest(L"GET", "HttpGetWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb,
+                           kHttpMemBodyCap);
 }
 
 // Ok: 200
 bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
-    return InMemoryRequest(L"DELETE", "HttpDeleteWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb);
+    return InMemoryRequest(L"DELETE", "HttpDeleteWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb,
+                           kHttpMemBodyCap);
 }
 
 // Writes url's body to destPath through destPath.part, so a failed transfer
@@ -781,8 +787,8 @@ bool HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath, HttpRsp* r
 }
 
 // returns false if failed to download or status code is not 200
-bool HttpGet(Str url, HttpRsp* rspOut) {
-    return InMemoryRequest(L"GET", "HttpGet", url, Str(), rspOut, HttpTarget::AnyUrl);
+bool HttpGet(Str url, HttpRsp* rspOut, i64 maxBytes) {
+    return InMemoryRequest(L"GET", "HttpGet", url, Str(), rspOut, HttpTarget::AnyUrl, maxBytes);
 }
 
 // Download content of a url to a file; maxSize < 0: no limit

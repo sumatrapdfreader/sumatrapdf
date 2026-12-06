@@ -83,11 +83,31 @@ static curl_slist* AppendHeaders(curl_slist* list, Str headers) {
     return list;
 }
 
-static bool PerformRequest(CURL* curl, HttpRsp* rspOut) {
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, AppendResponse);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &rspOut->data);
+struct LimitedBody {
+    str::Builder* out = nullptr;
+    i64 maxBytes = -1;
+    bool tooBig = false;
+};
+
+// returning less than n aborts the transfer (CURLE_WRITE_ERROR)
+static size_t AppendLimited(char* data, size_t size, size_t count, void* userData) {
+    size_t n = size * count;
+    auto* body = (LimitedBody*)userData;
+    if (body->maxBytes >= 0 && (i64)len(*body->out) + (i64)n > body->maxBytes) {
+        body->tooBig = true;
+        return 0;
+    }
+    return AppendResponse(data, size, count, body->out);
+}
+
+// maxBytes < 0: no limit; a longer body fails with ERROR_FILE_TOO_LARGE
+static bool PerformRequest(CURL* curl, HttpRsp* rspOut, i64 maxBytes = -1) {
+    LimitedBody body{&rspOut->data, maxBytes};
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, AppendLimited);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     CURLcode code = curl_easy_perform(curl);
-    rspOut->error = (DWORD)code;
+    // Win32 ERROR_FILE_TOO_LARGE, as Http.cpp reports it
+    rspOut->error = body.tooBig ? (DWORD)223 : (DWORD)code;
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     rspOut->httpStatusCode = (DWORD)status;
@@ -116,7 +136,7 @@ static bool PostUrl(Str url, Str headers, Str body, HttpRsp* rspOut) {
     return ok && IsHttpRspOk(rspOut);
 }
 
-bool HttpGet(Str urlA, HttpRsp* rspOut) {
+bool HttpGet(Str urlA, HttpRsp* rspOut, i64 maxBytes) {
     logf("HttpGet: url: '%s'\n", urlA);
     rspOut->data.Reset();
     rspOut->error = kHttpErrorSuccess;
@@ -127,7 +147,7 @@ bool HttpGet(Str urlA, HttpRsp* rspOut) {
         return false;
     }
     SetCurlDefaults(curl, urlA);
-    bool ok = PerformRequest(curl, rspOut);
+    bool ok = PerformRequest(curl, rspOut, maxBytes);
     curl_easy_cleanup(curl);
     return ok && IsHttpRspOk(rspOut);
 }
@@ -552,7 +572,7 @@ bool HttpDownloadWithHeaders(Str, Str, Str, HttpRsp* rspOut) {
 }
 #endif
 
-bool HttpGet(Str, HttpRsp* rspOut) {
+bool HttpGet(Str, HttpRsp* rspOut, i64) {
     return NotSupported(rspOut);
 }
 

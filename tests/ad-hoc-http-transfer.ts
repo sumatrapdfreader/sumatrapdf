@@ -58,6 +58,10 @@ function startServer() {
         // no auth: what HttpGet / HttpGetToFile fetch
         return new Response(new Uint8Array(kFileSize).fill(67));
       }
+      if (url.pathname === "/public-2mb") {
+        // over the 1 MiB HttpGet used to stop at, reporting success
+        return new Response(new Uint8Array(2 << 20).fill(68));
+      }
       if (url.pathname === "/public-redirect") {
         return new Response("moved", { status: 302, headers: { location: "/public" } });
       }

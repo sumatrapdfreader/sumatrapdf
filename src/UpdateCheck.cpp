@@ -397,6 +397,8 @@ static HRESULT CALLBACK TaskDialogHyperlinkCallback(HWND /*hwnd*/, UINT msg, WPA
 }
 
 constexpr int kUrlHexHead = 40;
+// the update info is under 2 KB, and gets logged whole
+constexpr i64 kUpdateInfoMaxBytes = 1024LL * 1024;
 
 static TempStr HexHeadTemp(Str s, int nMax) {
     if (!s.s || len(s) <= 0) {
@@ -657,7 +659,7 @@ static void UpdateCheckAsync(UpdateCheckAsyncData* data) {
         Str uri = ToStr(url);
         rsp = new HttpRsp;
         str::ReplaceWithCopy(&rsp->url, uri);
-        bool ok = HttpGet(uri, rsp);
+        bool ok = HttpGet(uri, rsp, kUpdateInfoMaxBytes);
         logf("UpdateCheckAsync: response from '%s': error=%d, status=%d, %d bytes\n%s\n", rsp->url, (int)rsp->error,
              (int)rsp->httpStatusCode, len(rsp->data), ToStr(rsp->data));
         if (ok) {

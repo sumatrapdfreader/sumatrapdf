@@ -673,9 +673,12 @@ struct UpdateCheckAsyncData {
 };
 
 // ng: base's Http is winhttp. Off Windows gpui's http client answers instead
+// the update info is under 2 KB, and gets logged whole
+constexpr i64 kUpdateInfoMaxBytes = 1024LL * 1024;
+
 static bool UpdateHttpGet(Str uri, HttpRsp* rsp) {
 #if OS_WIN
-    return HttpGet(uri, rsp);
+    return HttpGet(uri, rsp, kUpdateInfoMaxBytes);
 #else
     gp::HttpRsp gr;
     bool ok = gp::HttpGet(ToGpui(uri), &gr);

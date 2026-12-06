@@ -819,6 +819,17 @@ static void HttpGetTest(Str base) {
     HttpRsp missing;
     utassert(!HttpGet(fmt("%s/nope", base), &missing));
     utassert(missing.httpStatusCode != 200);
+    // no limit: all of a body over 1 MiB, not its first 1 MiB (#6670)
+    HttpRsp big;
+    utassert(HttpGet(fmt("%s/public-2mb", base), &big));
+    utassert(len(big.data) == (2 << 20));
+    // over the limit: an error, not a short body that says it worked
+    HttpRsp capped;
+    utassert(!HttpGet(fmt("%s/public-2mb", base), &capped, 1 << 20));
+    utassert(capped.error == ERROR_FILE_TOO_LARGE);
+    HttpRsp exact;
+    utassert(HttpGet(fmt("%s/public", base), &exact, 100000));
+    utassert(len(exact.data) == 100000);
 
     TempStr dest = GetTempFilePathTemp(StrL("sumatra-get-"));
     int calls = 0;

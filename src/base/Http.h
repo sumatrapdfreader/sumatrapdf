@@ -17,7 +17,9 @@ struct HttpProgress {
 
 bool IsHttpRspOk(const HttpRsp*);
 
-bool HttpGet(Str url, HttpRsp* rspOut);
+// maxBytes < 0: no limit. A longer body fails (ERROR_FILE_TOO_LARGE) rather
+// than arriving cut short.
+bool HttpGet(Str url, HttpRsp* rspOut, i64 maxBytes = -1);
 // cancel: set from another thread to stop the download between chunks
 bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize = -1,
                    AtomicBool* cancel = nullptr);
