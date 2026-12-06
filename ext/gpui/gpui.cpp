@@ -14205,6 +14205,8 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
             TextHit th = ElTextHit(ctx, e, docOff);
             th.text = e->text;
             th.font = font;
+            th.weight = ElTextWeight(e);
+            th.lineH = e->style.lineHeight;
             th.maxW = e->laidMaxW > 0 ? e->laidMaxW : e->w;
             th.wrap = e->style.wrap;
             th.align = ElTextAlign(e);
@@ -14951,7 +14953,7 @@ static int TextHitLocal(PaintCtx* ctx, const TextHit* h, Point rel) {
     }
     int local =
         TextIndexAt(ctx, h->text, h->font, h->maxW > 0 ? h->maxW : h->bounds.w,
-                    h->wrap, rel.x, rel.y, false, 0, h->align);
+                    h->wrap, rel.x, rel.y, h->weight, h->lineH, h->align);
     local = ClampI(local, 0, len(h->text));
     return local;
 }
@@ -14963,7 +14965,8 @@ Bounds TextHitCaretBounds(PaintCtx* ctx, const TextHit& hit, int offset,
             ? ElTextLayout(ctx, hit.highlightedElement)
             : TextMeasLayout(ctx, hit.text, hit.font,
                              hit.maxW > 0 ? hit.maxW : hit.bounds.w, hit.wrap,
-                             0, 0, nullptr, nullptr, hit.align);
+                             hit.weight, hit.lineH, nullptr, nullptr,
+                             hit.align);
     float x = 0, y = 0, height = 0;
     bool measured =
         layout && TextLayoutPointAt(layout, hit.text, hit.wrap, offset, &x, &y,
@@ -15068,8 +15071,8 @@ bool TextMultiClickRangeIn(PaintCtx* ctx, float x, float y, int clickCount,
         h->highlightedElement
             ? ElTextLayout(ctx, h->highlightedElement)
             : TextMeasLayout(ctx, h->text, h->font,
-                             h->maxW > 0 ? h->maxW : h->bounds.w, h->wrap, 0, 0,
-                             nullptr, nullptr, h->align);
+                             h->maxW > 0 ? h->maxW : h->bounds.w, h->wrap,
+                             h->weight, h->lineH, nullptr, nullptr, h->align);
     if (layout) {
 
         if (clickCount == 2) {
@@ -43116,6 +43119,11 @@ GPUI_INPUT_ACTION(Undo, "input::Undo")
 GPUI_INPUT_ACTION(Enter, "input::Enter")
 GPUI_INPUT_ACTION(ToggleCodeActions, "input::ToggleCodeActions")
 GPUI_INPUT_ACTION(ShowCompletions, "input::ShowCompletions")
+
+GPUI_INPUT_ACTION(CutOrDelete, "input::CutOrDelete")
+GPUI_INPUT_ACTION(ScrollLineDown, "input::ScrollLineDown")
+GPUI_INPUT_ACTION(ScrollLineUp, "input::ScrollLineUp")
+GPUI_INPUT_ACTION(ShowContextMenu, "input::ShowContextMenu")
 #undef GPUI_INPUT_ACTION
 
 }
@@ -43129,6 +43137,16 @@ void InputBindKeysNonMac(const char* ctx, const KeyBinding* extra, int nExtra) {
         KeymapBind(extra, nExtra);
     }
     KeyBinding bindings[] = {
+
+        {"ctrl-insert", input::Copy(), ctx},
+        {"shift-insert", input::Paste(), ctx},
+        {"shift-delete", input::CutOrDelete(), ctx},
+        {"ctrl-up", input::ScrollLineUp(), ctx},
+        {"ctrl-down", input::ScrollLineDown(), ctx},
+        {"ctrl-shift-backspace", input::DeleteToBeginningOfLine(), ctx},
+        {"ctrl-shift-delete", input::DeleteToEndOfLine(), ctx},
+        {"shift-f10", input::ShowContextMenu(), ctx},
+        {"menu", input::ShowContextMenu(), ctx},
         {"ctrl-backspace", input::DeleteToPreviousWordStart(), ctx},
         {"ctrl-delete", input::DeleteToNextWordEnd(), ctx},
         {"ctrl-]", input::Indent(), ctx},
@@ -43358,6 +43376,18 @@ InputAction InputActionOf(uint32_t id, int64_t arg) {
     }
     if (id == input::Enter()) {
         return InputAction::Enter;
+    }
+    if (id == input::CutOrDelete()) {
+        return InputAction::CutOrDelete;
+    }
+    if (id == input::ScrollLineDown()) {
+        return InputAction::ScrollLineDown;
+    }
+    if (id == input::ScrollLineUp()) {
+        return InputAction::ScrollLineUp;
+    }
+    if (id == input::ShowContextMenu()) {
+        return InputAction::ShowContextMenu;
     }
     return InputAction::None;
 }
@@ -55537,6 +55567,17 @@ bool InputPerform(InputState* s, App* app, Window* win, InputAction action,
             }
             MoveVertical(s, app, win, InputPageLines(s), false);
             return true;
+        case InputAction::ScrollLineUp:
+        case InputAction::ScrollLineDown: {
+            if (InputIsSingleLine(s)) {
+                return false;
+            }
+            double lineH = s->lastLineH > 0 ? s->lastLineH : kInputLineH;
+            InputScrollByYF64(
+                s, app, win,
+                action == InputAction::ScrollLineUp ? -lineH : lineH);
+            return true;
+        }
         case InputAction::MoveHome:
             PauseBlink(s, app, win);
             AllCursorsWith(s, app, win, false,
@@ -55826,6 +55867,28 @@ bool InputPerform(InputState* s, App* app, Window* win, InputAction action,
             s->undo.pendingIntent = EditIntent::Atomic;
             InputReplaceTextInRange(s, app, win, nullptr, Str{});
             return true;
+        case InputAction::CutOrDelete:
+            return InputPerform(
+                s, app, win,
+                InputHasSelection(s) ? InputAction::Cut : InputAction::Delete,
+                shift, secondary);
+        case InputAction::ShowContextMenu: {
+            if (!win || s->disabled || !s->enableContextMenu ||
+                !s->contextMenuHandler) {
+                return false;
+            }
+
+            int offset = s->selectedRange.IsEmpty() ? InputCursor(s)
+                                                    : s->selectedRange.start;
+            Point at = {};
+            if (InputLastCaretPoint(s, win, InputCursor(s), &at)) {
+                at.y += s->lastLineH > 0 ? s->lastLineH : kInputLineH;
+            } else {
+                at = {s->inputBounds.x, s->inputBounds.y};
+            }
+            InputHandleRightClickMenu(s, app, win, at, offset, nullptr);
+            return true;
+        }
         case InputAction::Paste: {
             if (!win || !InputIsEditable(s)) {
                 return true;
@@ -274921,6 +274984,9 @@ void InputBindPlatformKeys(const char* ctx) {
         {"shift-alt-right", input::SelectRight(), ctx},
         {"ctrl-alt-up", input::AddCursorAbove(), ctx},
         {"ctrl-alt-down", input::AddCursorBelow(), ctx},
+
+        {"alt-backspace", input::Undo(), ctx},
+        {"shift-alt-backspace", input::Redo(), ctx},
     };
     InputBindKeysNonMac(ctx, extra, (int)(sizeof(extra) / sizeof(extra[0])));
 }

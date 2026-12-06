@@ -1,5 +1,5 @@
 gpui-kit-cpp-dist
-commit 424b878b58d8f36b1efb246401ec8e1a756ab829
+commit 767cf6e34bd9964922fefd18530db9c80c9d7765
 date 2026-12-06
-https://github.com/kjk/gpui-kit-cpp-dist/commit/424b878b58d8f36b1efb246401ec8e1a756ab829
+https://github.com/kjk/gpui-kit-cpp-dist/commit/767cf6e34bd9964922fefd18530db9c80c9d7765
 vendored by cmd/ng-update-gpui.ts; do not edit files here by hand
