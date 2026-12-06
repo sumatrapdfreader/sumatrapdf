@@ -269,6 +269,7 @@ static const i32 removeIfNoPrefsPerms[] = {
 static const i32 removeIfNoCopyPerms[] = {
     CmdTranslateSelection,
     CmdShowSelectedText,
+    CmdShowScannedRegionText,
     CmdTranslateSelectionWithGoogle,
     CmdTranslateSelectionWithDeepL,
     CmdSearchSelectionWithGoogle,
@@ -1109,6 +1110,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
     if (cmdId == CmdShowOcrResults) {
         return ctx.hasOcrReport ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+    if (cmdId == CmdShowScannedRegionText) {
+        return ctx.hasScannedRegionText ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdSearchGoogleLens) {
         bool can = ctx.isFixedPage && ctx.hasSelection;

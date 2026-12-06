@@ -48,6 +48,8 @@ void ShowPdfPageNumbersDialog(MainWindow* win);
 void ShowPdfAdjustDialog(MainWindow* win);
 void ShowSearchablePdfDialog(MainWindow* win);
 void CopyScannedRegionText(MainWindow* win, Str language);
+bool HasScannedRegionText(MainWindow* win);
+void ShowScannedRegionText(MainWindow* win);
 void RecognizeTextOnPage(MainWindow* win, Str language);
 void RedoPageOcr(MainWindow* win, Str range, Str language);
 bool CanRecognizePages(WindowTab* tab);

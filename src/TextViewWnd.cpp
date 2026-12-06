@@ -160,6 +160,8 @@ struct MainWindow;
 
 void ShowSelectedTextWindow(MainWindow*, Str title, Str text) {
     if (gSelectedTextWnd) {
+        // the same window shows selected and recognized text
+        HwndSetText(gSelectedTextWnd->hwnd, title);
         gSelectedTextWnd->edit->SetText(TextViewWnd::FormatTextForEdit(text));
         SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SETSEL, 0, 0);
         SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SCROLLCARET, 0, 0);

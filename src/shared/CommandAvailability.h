@@ -97,6 +97,7 @@ struct AppCommandCtx {
     bool ocrSearchEnabled = false;
     bool pageOcrRunning = false;
     bool hasOcrReport = false;
+    bool hasScannedRegionText = false;
     bool aiChatAvailable = false;
     bool aiChatSupported = false;
     bool grokInstalled = false;

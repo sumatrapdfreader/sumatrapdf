@@ -297,6 +297,13 @@ async function checkRegionOcr(client: ControlClient, language = "eng") {
   if (/quick brown fox|Born digital/i.test(copied)) {
     throw new Error(`Region OCR copied text outside the selection: ${copied}`);
   }
+  // #6668: the notification's View link shows the text in the text window
+  await request(client, ControlCommand.TestInvokeCommand, ["CmdShowScannedRegionText"]);
+  await pollUntil(
+    async () => String((await client.request(ControlCommand.TestSelectedText, []))[1] ?? "").replace(/^OK ?/, ""),
+    (text) => text.includes(phrase),
+    { error: (text) => `View Recognized Region Text did not show the text: ${text}` },
+  );
 }
 
 async function checkPageOcr(client: ControlClient, label: string, scale = 1, language = "eng") {

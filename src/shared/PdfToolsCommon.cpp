@@ -43,6 +43,7 @@
 #include "OcrCache.h"
 #include "PdfTools.h"
 #include "PdfToolsCommon.h"
+#include "SumatraPDFCommon.h"
 
 Kind kNotifSaveSelectionAsImage = "notifSaveSelectionAsImage";
 
@@ -1699,6 +1700,10 @@ static float OcrRenderDpi(EngineBase* engine, RectF rect, const OcrEngine& ocr) 
 
 static Kind kNotifScanRegion = "scanSelectedRegion";
 static u64 gLatestScanRegion = 0;
+// the last recognized region text, for CmdShowScannedRegionText; it belongs to
+// the window it was recognized in
+static Str gScanRegionText;
+static u64 gScanRegionWindowId = 0;
 
 struct ScanRegion {
     RectF rect;
@@ -1747,17 +1752,23 @@ static void FinishScanRegion(ScanRegionJob* job) {
         ShowWarningNotification(win, msg, kNotif5SecsTimeOut);
         return;
     }
+    str::ReplaceWithCopy(&gScanRegionText, job->text);
+    gScanRegionWindowId = job->windowId;
+    // #6668: the text can be long; View shows it in a scrollable window to
+    // read, or to copy just a part of it
+    TempStr view = fmt("[%s](CmdShowScannedRegionText)", Tr("View"));
 #ifdef SUMATRA_NG
     CopyTextToClipboard(win, job->text);
 #else
     if (!CopyTextToClipboard(job->text)) {
-        ShowWarningNotification(win, Tr("Couldn't copy the recognized text."), kNotif5SecsTimeOut);
+        auto msg = str::JoinTemp(Tr("Couldn't copy the recognized text."), StrL(" "), view);
+        ShowWarningNotification(win, msg, kNotif5SecsTimeOut);
         return;
     }
 #endif
     NotificationCreateArgs args;
     args.win = win;
-    args.msg = Tr("Recognized text copied to clipboard.");
+    args.msg = str::JoinTemp(Tr("Recognized text copied to clipboard."), StrL(" "), view);
     args.timeoutMs = kNotif5SecsTimeOut;
     ShowNotification(args);
 }
@@ -1836,6 +1847,23 @@ void CopyScannedRegionText(MainWindow* win, Str language) {
     args.timeoutMs = kNotif5SecsTimeOut;
     ShowNotification(args);
     RunAsync(MkFunc0(RunScanRegion, job), StrL("RecognizeScanRegion"));
+#endif
+}
+
+bool HasScannedRegionText(MainWindow* win) {
+#if !OS_WASM
+    return win && len(gScanRegionText) > 0 && win->lifetimeId == gScanRegionWindowId;
+#else
+    return false;
+#endif
+}
+
+void ShowScannedRegionText(MainWindow* win) {
+#if !OS_WASM
+    if (!HasScannedRegionText(win) || !HasPermission(Perm::CopySelection)) {
+        return;
+    }
+    ShowSelectedTextWindow(win, Tr("Recognized Text"), gScanRegionText);
 #endif
 }
 

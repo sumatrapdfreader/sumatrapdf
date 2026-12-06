@@ -12377,6 +12377,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdShowOcrResults:
             ShowOcrResultsDialog(win);
             break;
+        case CmdShowScannedRegionText:
+            ShowScannedRegionText(win);
+            break;
 
         case CmdNavigateThumbnail:
             RunCommandPalette(win, Str(kPalettePrefixThumbnails), 0);

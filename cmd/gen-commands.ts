@@ -444,6 +444,7 @@ const commandsRaw = [
     "CmdRequestFeature", "Request Feature",
     "CmdInstallPortable", "Install...",
     "CmdFileAssociations", "File Associations...",
+    "CmdShowScannedRegionText", "View Recognized Region Text",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

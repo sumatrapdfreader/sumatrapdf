@@ -166,6 +166,9 @@ void ShowTextInWindowDialog(Str title, Str text) {
 void ShowSelectedTextWindow(MainWindow* win, Str title, Str text) {
     if (gTextViewIsSelectedText && IsTextViewWindowVisible()) {
         SetTextViewWindowText(text);
+        // the same window shows selected and recognized text
+        gp::AppSetTitle(gTextViewWin, ToGpui(title));
+        str::ReplaceWithCopy(&gTextViewTitle, title);
         gp::WindowActivateInApp(gTextViewWin);
         return;
     }

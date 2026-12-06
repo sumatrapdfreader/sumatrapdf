@@ -7696,6 +7696,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdShowOcrResults:
             ShowOcrResultsDialog(win);
             break;
+        case CmdShowScannedRegionText:
+            ShowScannedRegionText(win);
+            break;
 
         case CmdTranslateSelection:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);

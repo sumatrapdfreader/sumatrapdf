@@ -443,6 +443,7 @@ const CommandInfo gCommands[] = {
     {CmdRequestFeature, "CmdRequestFeature\0", StrL("Request Feature")},
     {CmdInstallPortable, "CmdInstallPortable\0", StrL("Install...")},
     {CmdFileAssociations, "CmdFileAssociations\0", StrL("File Associations...")},
+    {CmdShowScannedRegionText, "CmdShowScannedRegionText\0", StrL("View Recognized Region Text")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
