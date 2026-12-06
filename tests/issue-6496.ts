@@ -1,8 +1,9 @@
 // Test for issue #6496: CmdShowSelectedText shows the selection's text as the
-// document has it, cut at 1000 characters.
+// document has it. Since #6668 it's in a text window that scrolls, so a long
+// selection is shown whole, and the next Show Selected Text updates that window.
 //
 // Generates a 2-page PDF: page 1 has two short lines, page 2 more than 1000
-// characters. Selects each page (CmdSelectCurrentPage) and reads the notification.
+// characters. Selects each page (CmdSelectCurrentPage) and reads the window.
 
 import { writeFileSync } from "node:fs";
 import { ControlCommand, withControlledSumatra, type ControlClient } from "./control.ts";
@@ -79,7 +80,6 @@ export async function testit(): Promise<void> {
     EXE,
     async (client) => {
       await client.waitForRenderIdle();
-      await client.setNotificationsEnabled(true);
 
       // nothing selected: nothing to show
       await invoke(client, "CmdShowSelectedText");
@@ -94,14 +94,15 @@ export async function testit(): Promise<void> {
       const words = (s: string) => s.trim().split(/\s+/).join(" ");
       await waitText(client, "page 1", (s) => words(s) === kShortLines.join(" "));
 
-      // more than kSelectedTextMaxChars: cut, with a note
+      // more than a notification could hold: all of it, in the same window
       await invoke(client, "CmdGoToNextPage");
       await sleep(300);
       await invoke(client, "CmdSelectCurrentPage");
       await invoke(client, "CmdShowSelectedText");
-      const s = await waitText(client, "page 2", (s) => s.includes("the first 1000 of"));
-      if (!s.startsWith(kLongLine) || s.includes("first line")) {
-        throw new Error(`issue-6496: page 2: ${JSON.stringify(s.slice(0, 80))}`);
+      const s = await waitText(client, "page 2", (s) => s.startsWith(kLongLine));
+      const n = s.split(kLongLine).length - 1;
+      if (n !== kLongLineCount || s.includes("first line")) {
+        throw new Error(`issue-6496: page 2: ${n} of ${kLongLineCount} lines: ${JSON.stringify(s.slice(0, 80))}`);
       }
     },
     [pdfPath],

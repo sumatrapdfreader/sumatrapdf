@@ -833,14 +833,14 @@ TempStr WordCountResultTemp(int* exitCodeOut) {
     return fmt("OK %s\n", msg);
 }
 
-// the first window's Show Selected Text notification (#6496): "OK <text>"
+// the Show Selected Text window's text (#6496, #6668): "OK <text>"
 TempStr SelectedTextResultTemp(int* exitCodeOut) {
     *exitCodeOut = 2;
     if (len(gWindows) == 0 || !gWindows[0]->IsDocLoaded()) {
         return str::DupTemp(StrL("NOTREADY no-doc\n"));
     }
     *exitCodeOut = 0;
-    return fmt("OK %s", SelectedTextNotifMsgTemp(gWindows[0]));
+    return fmt("OK %s", SelectedTextWindowTextTemp());
 }
 
 // the first window's page info tip (#6492): "OK <text>", "OK" while it's not shown

@@ -31,6 +31,8 @@ struct TextViewView {
 static gp::Entity<TextViewView> gTextViewView;
 static gp::Window* gTextViewWin = nullptr;
 static Str gTextViewTitle;
+// it shows Show Selected Text's text
+static bool gTextViewIsSelectedText = false;
 
 enum class TextViewReset {
     KeepWindow,
@@ -41,6 +43,7 @@ static void ResetTextView(TextViewReset reset) {
     gp::Window* window = gTextViewWin;
     gp::App* app = window ? window->app : AppShellGetApp();
     gTextViewWin = nullptr;
+    gTextViewIsSelectedText = false;
     str::FreePtr(&gTextViewTitle);
     if (reset == TextViewReset::CloseWindow && window && window->running) {
         gp::AppQuit(window);
@@ -157,4 +160,22 @@ void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOpti
 
 void ShowTextInWindowDialog(Str title, Str text) {
     ShowTextInWindow(nullptr, title, text);
+}
+
+void ShowSelectedTextWindow(MainWindow* win, Str title, Str text) {
+    if (gTextViewIsSelectedText && IsTextViewWindowVisible()) {
+        SetTextViewWindowText(text);
+        gp::WindowActivateInApp(gTextViewWin);
+        return;
+    }
+    ShowTextInWindow(win, title, text);
+    gTextViewIsSelectedText = gTextViewWin != nullptr;
+}
+
+TempStr SelectedTextWindowTextTemp() {
+    if (!gTextViewIsSelectedText || !IsTextViewWindowVisible()) {
+        return {};
+    }
+    TextViewView* view = gTextViewView.Get(gTextViewWin->app);
+    return view ? str::DupTemp(FromGpui(gp::InputValue(&view->text))) : TempStr{};
 }

@@ -2423,15 +2423,18 @@ static float NotifMaxTextDx(MainWindow* win) {
 
 static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, Color colLink) {
     const gp::Theme& th = gp::ThemeNow(cx->app);
-    gp::El* row = gp::Div(cx->a)->FlexRow()->FlexWrap()->ItemsCenter()->MaxW(NotifMaxTextDx(n->win));
+    float maxDx = NotifMaxTextDx(n->win);
+    gp::El* row = gp::Div(cx->a)->FlexRow()->FlexWrap()->ItemsCenter()->MaxW(maxDx);
+    // a line longer than that wraps, as orig's DT_WORDBREAK does, rather than
+    // running off the canvas
     if (!n->spans) {
-        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, n->msg))->Font(14)->Fg(ToGpui(colText)));
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, n->msg))->Font(14)->Fg(ToGpui(colText))->Wrap()->MaxW(maxDx));
         return row;
     }
     const Vec<TipSpan>& spans = *n->spans;
     for (int i = 0; i < len(spans); i++) {
         const TipSpan& sp = spans[i];
-        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(14)->Fg(ToGpui(colText));
+        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(14)->Fg(ToGpui(colText))->Wrap()->MaxW(maxDx);
         switch (sp.kind) {
             case TipSpanKind::Text:
                 break;

@@ -119,9 +119,15 @@ bool TextViewWnd::Create(Str title, Str text, const TextWindowOption* option) {
     return true;
 }
 
+// the Show Selected Text window: one, updated by the next Show Selected Text
+static TextViewWnd* gSelectedTextWnd = nullptr;
+
 static void TeardownTextViewWnd(TextViewWnd* w) {
     if (!w) {
         return;
+    }
+    if (w == gSelectedTextWnd) {
+        gSelectedTextWnd = nullptr;
     }
     if (w->hwndPtr) {
         *w->hwndPtr = nullptr;
@@ -148,6 +154,29 @@ HWND ShowTextInWindow(Str title, Str text, HWND* hwndPtr, const TextWindowOption
         return nullptr;
     }
     return wnd->hwnd;
+}
+
+struct MainWindow;
+
+void ShowSelectedTextWindow(MainWindow*, Str title, Str text) {
+    if (gSelectedTextWnd) {
+        gSelectedTextWnd->edit->SetText(TextViewWnd::FormatTextForEdit(text));
+        SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SETSEL, 0, 0);
+        SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SCROLLCARET, 0, 0);
+        HwndToForeground(gSelectedTextWnd->hwnd);
+        return;
+    }
+    HWND hwnd = ShowTextInWindow(title, text);
+    gSelectedTextWnd = hwnd ? (TextViewWnd*)WindowBaseFromHwnd(hwnd) : nullptr;
+}
+
+TempStr SelectedTextWindowTextTemp() {
+    if (!gSelectedTextWnd) {
+        return {};
+    }
+    // the edit has \r\n line ends: give the text as it was shown
+    TempStr s = HwndGetTextTemp(gSelectedTextWnd->edit->hwnd);
+    return str::ReplaceTemp(s, StrL("\r\n"), StrL("\n"));
 }
 
 void ShowTextInWindowDialog(Str title, Str text) {
