@@ -3621,6 +3621,15 @@ void SnapshotRenderIdle(ControlRequest* req) {
     }
 #endif
     uitask::DrainQueue();
+    // a drained task can swap the document (a background reload's finish),
+    // which frees the DisplayModel taken above
+    win = FirstWindow();
+    dm = win && win->IsDocLoaded() ? win->AsFixed() : nullptr;
+    if (!dm) {
+        str::BufSet(Str(req->idleInfo, dimofi(req->idleInfo)), StrL("doc-changed"));
+        req->done.Set();
+        return;
+    }
 
     float zoomV = dm->GetZoomVirtual(true);
     int pageNo = dm->FirstVisiblePageNo();

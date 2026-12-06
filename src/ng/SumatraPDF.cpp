@@ -1252,6 +1252,8 @@ static void WatchTabFile(WindowTab* tab) {
     tab->watcher = WatchTabChanges(tab, tab->filePath);
 }
 
+static void ReloadChangedDocument(MainWindow* win);
+
 // ng: orig's kAutoReloadTimerID handler in Canvas.cpp. The shell's 16 ms tick
 // drives it instead of a WM_TIMER.
 void AutoReloadTick(MainWindow* win, int elapsedMs) {
@@ -1265,7 +1267,7 @@ void AutoReloadTick(MainWindow* win, int elapsedMs) {
     if (action == AutoReloadAction::Retry) {
         tab->autoReload.Arm(kAutoReloadDelayInMs);
     } else if (action == AutoReloadAction::Reload) {
-        ReloadDocument(win, true);
+        ReloadChangedDocument(win);
     }
 }
 
@@ -1370,15 +1372,27 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
         LoadDocument(win, path, LoadPrefs::DontSave, LoadReuse::CurrentTab);
         return;
     }
-    if (autoRefresh && tab->autoReloadInFlight) {
+    ReloadTabDocument(win, tab, autoRefresh, nullptr);
+}
+
+// orig's inBackground reload: only a file that changed on disk loads on a
+// thread. The other quiet reloads (DDE's forceRefresh, a new ebook pagination)
+// run right away: their caller goes on with the new document.
+static void ReloadChangedDocument(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || tab->IsNonDocumentTab() || len(tab->filePath) == 0) {
+        return;
+    }
+    if (tab->autoReloadInFlight) {
         // the file changed again while it loads: reload once that is done
         tab->reloadOnFocus = true;
         return;
     }
-    if (autoRefresh && tab->IsDocLoaded() && StartReloadDocumentAsync(win, tab)) {
+    bool loading = tab->loadState == WindowTab::LoadState::Loading;
+    if (!loading && tab->IsDocLoaded() && StartReloadDocumentAsync(win, tab)) {
         return;
     }
-    ReloadTabDocument(win, tab, autoRefresh, nullptr);
+    ReloadDocument(win, true);
 }
 
 #if OS_WASM

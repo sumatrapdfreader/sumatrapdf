@@ -2397,6 +2397,15 @@ void SnapshotRenderIdle(ControlRequest* req) {
         UpdateWindow(win->hwndCanvas);
     }
     uitask::DrainQueue();
+    // a drained task can swap the document (ReloadDocumentAsyncFinish) or
+    // close the window, which frees the DisplayModel taken above
+    win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    dm = win && win->IsDocLoaded() ? win->AsFixed() : nullptr;
+    if (!dm) {
+        str::BufSet(Str(req->idleInfo, dimof(req->idleInfo)), StrL("doc-changed"));
+        req->done.Set();
+        return;
+    }
     if (win->hwndCanvas) {
         InvalidateRect(win->hwndCanvas, nullptr, FALSE);
         UpdateWindow(win->hwndCanvas);
