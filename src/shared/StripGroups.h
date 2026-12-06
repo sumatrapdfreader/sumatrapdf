@@ -42,6 +42,7 @@ int StripGroupTabCount(MainWindow*, int id);
 WindowTab* StripGroupFirstTab(MainWindow*, int id);
 bool StripGroupCanHold(WindowTab*);
 bool StripGroupIsHidden(MainWindow*, WindowTab*);
+Str StripGroupIcon(Str name);
 TempStr StripGroupLabelTemp(MainWindow*, StripGroup*);
 void StripGroupsFix(MainWindow*);
 void StripGroupsDelete(MainWindow*);

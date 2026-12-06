@@ -29,6 +29,7 @@
 #undef DrawText
 #endif
 #include <d2d1.h>
+#include <d2d1_1.h>
 #include <dwrite.h>
 
 #include "gui/PlatformFont.h"
@@ -106,6 +107,22 @@ static D2D1_RENDER_TARGET_PROPERTIES D2DDcTargetProps() {
     return D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f,
                                         96.0f, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_FEATURE_LEVEL_DEFAULT);
+}
+
+// Emoji are drawn in their own colors (D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)
+// where the render target is a Direct2D 1.1 one (Windows 8.1+). Older ones
+// don't know the flag, so ask once.
+static bool D2DColorFonts(ID2D1RenderTarget* t) {
+    static int ok = -1;
+    if (ok < 0) {
+        ID2D1DeviceContext* dc = nullptr;
+        HRESULT hr = t->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
+        ok = SUCCEEDED(hr) && dc ? 1 : 0;
+        if (dc) {
+            dc->Release();
+        }
+    }
+    return ok == 1;
 }
 
 static ID2D1DCRenderTarget* D2DCreateDcTarget() {
@@ -801,6 +818,9 @@ void GfxDirect2D::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, 
     bool ellipsize = (fl & (gfxTextEllipsis | gfxTextPathEllipsis)) != 0;
     bool noClip = (!ellipsize && !wrap) || (fl & gfxTextNoClip);
     auto opts = noClip ? D2D1_DRAW_TEXT_OPTIONS_NONE : D2D1_DRAW_TEXT_OPTIONS_CLIP;
+    if (D2DColorFonts(target)) {
+        opts |= D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+    }
     target->DrawText(ws.s, (UINT32)ws.len, format, ToD2DRect(r), br, opts);
 }
 

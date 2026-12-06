@@ -481,6 +481,33 @@ static void StripGroupOrderTest() {
     utassert(OrderIs(order, {0, 2, 1, 3}));
 }
 
+// a leading emoji or symbol + space is the group's icon
+static void StripGroupIconTest() {
+    struct {
+        const char* name;
+        const char* icon;
+    } cases[] = {
+        {"\xF0\x9F\x93\x9A Books", "\xF0\x9F\x93\x9A"},               // 📚
+        {"\xE2\x98\x85 Todo", "\xE2\x98\x85"},                        // ★
+        {"\xE2\x9D\xA4\xEF\xB8\x8F Fav", "\xE2\x9D\xA4\xEF\xB8\x8F"}, // ❤️ (with variation selector)
+        // 👩‍💻: woman, zero width joiner, laptop
+        {"\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB Code", "\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB"},
+        {"\xF0\x9F\x87\xB5\xF0\x9F\x87\xB1 Poland", "\xF0\x9F\x87\xB5\xF0\x9F\x87\xB1"}, // 🇵🇱
+        {"# Notes", "#"},
+        {"Books", ""},
+        {"A Tale", ""},
+        {"2026 Taxes", ""},
+        {"\xF0\x9F\x93\x9A", ""},                       // the icon alone is the name
+        {"\xF0\x9F\x93\x9A ", ""},                      // nothing after the space
+        {"\xF0\x9F\x93\x9A\xF0\x9F\x93\x9A Books", ""}, // two icons
+        {"", ""},
+    };
+    for (auto& c : cases) {
+        Str icon = StripGroupIcon(Str(c.name));
+        utassert(str::Eq(icon, Str(c.icon)));
+    }
+}
+
 // a CJK UI language on a Windows whose UI font is Segoe UI gets that script's UI font
 static void GuiFontLangTest() {
     NONCLIENTMETRICS ncm{};
@@ -837,6 +864,7 @@ static void BlockComClassTest() {
 static void SumatraPDF_UnitTests() {
     GuiFontLangTest();
     StripGroupOrderTest();
+    StripGroupIconTest();
     OnlineURLAllowedTest();
     RestrictedUseConfigTest();
     CrashReportSettingsTest();

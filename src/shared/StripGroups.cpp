@@ -20,13 +20,16 @@
 #include "Tabs.h"
 #include "StripGroups.h"
 
-// Chrome's palette; a new group takes the first color no other group has
+// Chrome's palette and a few more (#6643); a new group takes the first color no
+// other group has. Any other color: CmdStripGroupColor #rrggbb
 const StripGroupColor gStripGroupColors[] = {
     {TrN("Blue"), MkRgb(0x1a, 0x73, 0xe8)},   {TrN("Red"), MkRgb(0xd9, 0x30, 0x25)},
     {TrN("Yellow"), MkRgb(0xf2, 0xa6, 0x00)}, {TrN("Green"), MkRgb(0x18, 0x80, 0x38)},
     {TrN("Pink"), MkRgb(0xd0, 0x18, 0x84)},   {TrN("Purple"), MkRgb(0x8e, 0x44, 0xd8)},
     {TrN("Cyan"), MkRgb(0x00, 0x8b, 0x9a)},   {TrN("Orange"), MkRgb(0xe8, 0x71, 0x0a)},
-    {TrN("Grey"), MkRgb(0x5f, 0x63, 0x68)},
+    {TrN("Grey"), MkRgb(0x5f, 0x63, 0x68)},   {TrN("Indigo"), MkRgb(0x3f, 0x51, 0xb5)},
+    {TrN("Lime"), MkRgb(0x7c, 0xb3, 0x42)},   {TrN("Brown"), MkRgb(0x79, 0x55, 0x48)},
+    {TrN("Black"), MkRgb(0x20, 0x21, 0x24)},
 };
 const int gStripGroupColorsCount = dimofi(gStripGroupColors);
 
@@ -115,7 +118,57 @@ bool StripGroupIsHidden(MainWindow* win, WindowTab* tab) {
     return g && g->collapsed;
 }
 
-// the chip's text: the name, plus how many tabs it hides when collapsed
+// joins the codepoint before it into one visible character: variation
+// selectors, skin tones, keycap, tag characters, combining marks
+static bool IsGraphemeExtend(int c) {
+    return (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0x1F3FB && c <= 0x1F3FF) || c == 0x20E3 ||
+           (c >= 0xE0020 && c <= 0xE007F) || (c >= 0x0300 && c <= 0x036F);
+}
+
+static bool IsRegionalIndicator(int c) {
+    return c >= 0x1F1E6 && c <= 0x1F1FF;
+}
+
+// The group's icon: an emoji or symbol at the start of the name, followed by a
+// space and more text. A collapsed group shows only the icon. Letters and
+// digits don't count, so "A Tale" or "2026 Taxes" keep their name.
+//   "📚 Books" -> "📚", "👩‍💻 Code" -> "👩‍💻", "★ Todo" -> "★", "Books" -> ""
+Str StripGroupIcon(Str name) {
+    int i = 0;
+    int c = Utf8CodepointNext(name, i);
+    bool symbol = (c >= 0x2000) || (c > 0x20 && c < 0x7f && !isalnum(c));
+    if (!symbol) {
+        return {};
+    }
+    if (IsRegionalIndicator(c)) {
+        // a flag is a pair
+        int j = i;
+        if (IsRegionalIndicator(Utf8CodepointNext(name, j))) {
+            i = j;
+        }
+    }
+    while (i < name.len) {
+        int j = i;
+        int next = Utf8CodepointNext(name, j);
+        if (IsGraphemeExtend(next)) {
+            i = j;
+        } else if (next == 0x200D && j < name.len) {
+            // zero width joiner: the next codepoint is part of the emoji
+            Utf8CodepointNext(name, j);
+            i = j;
+        } else {
+            break;
+        }
+    }
+    // the rest must be " " + a name
+    if (i + 1 >= name.len || name.s[i] != ' ' || name.s[i + 1] == ' ') {
+        return {};
+    }
+    return Str(name.s, i);
+}
+
+// the chip's text: the name, plus how many tabs it hides when collapsed. A
+// collapsed group with an icon shows only the icon
 TempStr StripGroupLabelTemp(MainWindow* win, StripGroup* g) {
     if (!g->collapsed) {
         return str::DupTemp(g->name);
@@ -123,6 +176,10 @@ TempStr StripGroupLabelTemp(MainWindow* win, StripGroup* g) {
     int n = StripGroupTabCount(win, g->id);
     if (len(g->name) == 0) {
         return fmt("%d", n);
+    }
+    Str icon = StripGroupIcon(g->name);
+    if (len(icon) > 0) {
+        return fmt("%s %d", icon, n);
     }
     return fmt("%s (%d)", g->name, n);
 }
