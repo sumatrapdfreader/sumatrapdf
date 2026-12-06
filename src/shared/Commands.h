@@ -437,8 +437,9 @@ enum {
     CmdRequestFeature = 631,
     CmdInstallPortable = 632,
     CmdFileAssociations = 633,
+    CmdCancelEutlUpdate = 634,
 
-    CmdLast = 633,
+    CmdLast = 634,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

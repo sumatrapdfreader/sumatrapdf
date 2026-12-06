@@ -37,10 +37,19 @@ struct EutlUpdateJob {
     // also ask the CAs about its signatures
     EngineBase* engine = nullptr;
     Str msg;
+    // set from the UI thread by CancelEutlUpdate(); the worker polls it
+    AtomicBool cancel = 0;
 };
 void EutlUpdateThread(EutlUpdateJob* job);
 // implemented by each app
 void OnEutlUpdateDone(EutlUpdateJob* job);
+
+// a user-started update registers here so the Cancel link in its progress
+// notification can find it; silent updates never register
+void EutlUpdateRegisterJob(EutlUpdateJob* job);
+void EutlUpdateUnregisterJob(EutlUpdateJob* job);
+// removes the progress notification, if one is showing
+void EutlUpdateHideProgress(MainWindow* win);
 
 // the properties window the fonts are for: an HWND in orig, the main window in ng
 struct GetFontsResult {

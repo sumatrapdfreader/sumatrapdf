@@ -269,18 +269,46 @@ static bool IsXmlTslUrl(Str url) {
     return str::EndsWithI(url, StrL("xml")) || str::EndsWithI(url, StrL("xtsl"));
 }
 
-static bool HttpGetBounded(Str url, str::Builder& out) {
-    HttpRsp rsp;
-    if (!HttpGet(url, &rsp) || !IsHttpRspOk(&rsp)) {
+struct EutlDownloadProgress {
+    EutlProgress* progress = nullptr;
+    const Func1<EutlProgress*>* cb = nullptr;
+};
+
+// forwards per-chunk byte counts as EutlProgress for the current file
+static void EutlOnHttpProgress(EutlDownloadProgress* st, HttpProgress* hp) {
+    if (!st->cb || !st->progress) {
+        return;
+    }
+    st->progress->bytes = hp->nDownloaded;
+    st->cb->Call(st->progress);
+}
+
+// HttpGet caps the body at 1 MiB, but national lists are up to ~7 MB, so a
+// big list used to arrive silently truncated at 1 MiB. Download to a temp
+// file instead, which also gives us per-chunk progress.
+static bool HttpGetBounded(Str url, str::Builder& out, EutlProgress* progress,
+                           const Func1<EutlProgress*>* cb, AtomicBool* cancel) {
+    TempStr tmpPath = GetTempFilePathTemp(StrL("eutl"));
+    if (len(tmpPath) == 0) {
         return false;
     }
-    Str d = ToStr(rsp.data);
-    if (len(d) == 0 || len(d) > kMaxXmlBytes) {
-        return false;
+    EutlDownloadProgress st;
+    st.progress = progress;
+    st.cb = cb;
+    auto httpCb = MkFunc1<EutlDownloadProgress, HttpProgress*>(EutlOnHttpProgress, &st);
+    bool ok = HttpGetToFile(url, tmpPath, httpCb, kMaxXmlBytes, cancel);
+    if (ok) {
+        Str d = file::ReadFile(tmpPath);
+        if (len(d) == 0) {
+            ok = false;
+        } else {
+            out.Reset();
+            out.Append(d);
+        }
+        str::Free(d);
     }
-    out.Reset();
-    out.Append(d);
-    return true;
+    file::Delete(tmpPath);
+    return ok;
 }
 
 // ---- the downloaded list ---------------------------------------------------
@@ -482,16 +510,32 @@ TempStr EutlCacheInfoTemp() {
 
 // TLS is what vouches for these downloads: we don't verify the lists' own XML
 // signatures, so a national list that isn't on https is left out.
-bool EutlUpdate(Str* errOut) {
+bool EutlUpdate(Str* errOut, const Func1<EutlProgress*>* cbProgress, AtomicBool* cancel) {
     auto fail = [errOut](Str msg) {
         if (errOut) {
             *errOut = str::Dup(msg);
         }
         return false;
     };
+    auto isCanceled = [&]() { return cancel && AtomicBoolGet(cancel); };
+    EutlProgress progress;
+    auto report = [&](int fileNo, int fileCount) {
+        if (!cbProgress) {
+            return;
+        }
+        progress.fileNo = fileNo;
+        progress.fileCount = fileCount;
+        progress.bytes = 0;
+        cbProgress->Call(&progress);
+    };
+    report(0, 0);
     str::Builder lotl;
-    if (!HttpGetBounded(Str(kLotlUrl), lotl)) {
-        return fail(StrL("failed to download the EU LOTL"));
+    if (!HttpGetBounded(Str(kLotlUrl), lotl, &progress, cbProgress, cancel)) {
+        if (isCanceled()) {
+            return fail(StrL("EU trusted list update cancelled."));
+        }
+        return fail(StrL("Could not download the EU trusted list. Check your internet connection or firewall and "
+                         "try again."));
     }
     Vec<EutlParsedPeriod> periods;
     StrVec tslUrls;
@@ -503,21 +547,33 @@ bool EutlUpdate(Str* errOut) {
             delete b;
         }
     };
-    int fetched = 0;
-    for (int i = 0; i < len(tslUrls) && fetched < kMaxTslLists; i++) {
-        Str url = tslUrls[i];
+    // only the lists we will actually fetch, so "n of N" counts real work
+    StrVec fetchUrls;
+    for (Str url : tslUrls) {
         if (!str::StartsWithI(url, StrL("https://")) || !IsXmlTslUrl(url)) {
             logf("EutlUpdate: skip TSL '%s'\n", url);
             continue;
         }
+        fetchUrls.Append(url);
+    }
+    int fetched = 0;
+    for (int i = 0; i < len(fetchUrls) && fetched < kMaxTslLists; i++) {
+        if (isCanceled()) {
+            return fail(StrL("EU trusted list update cancelled."));
+        }
+        Str url = fetchUrls[i];
+        report(i + 1, len(fetchUrls));
         auto* tsl = new str::Builder();
         VecAppend(lists, tsl);
-        if (!HttpGetBounded(url, *tsl)) {
+        if (!HttpGetBounded(url, *tsl, &progress, cbProgress, cancel)) {
             logf("EutlUpdate: failed to download TSL '%s'\n", url);
             continue;
         }
         EutlParseTsl(ToStr(*tsl), periods, nullptr);
         fetched++;
+    }
+    if (isCanceled()) {
+        return fail(StrL("EU trusted list update cancelled."));
     }
     if (len(periods) == 0) {
         return fail(StrL("the EU lists contained no qualified services"));

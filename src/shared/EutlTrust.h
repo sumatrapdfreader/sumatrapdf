@@ -23,7 +23,19 @@ struct EutlLookup {
 bool EutlCertIsListed(const u8* der, int derLen);
 bool EutlNeedsUpdate();
 TempStr EutlCacheInfoTemp();
-bool EutlUpdate(Str* errOut);
+
+// progress of an EutlUpdate(): fileNo 0 is the EU list itself, 1..fileCount
+// are the national lists; fileCount is 0 until the EU list is parsed, so the
+// total is only known once it has been downloaded
+struct EutlProgress {
+    int fileNo = 0;
+    int fileCount = 0;
+    i64 bytes = 0;
+};
+// cbProgress reports each file's download (throttling is the caller's job).
+// cancel is polled between files and during downloads; a cancelled update
+// leaves the previous cache untouched and fails with "update cancelled".
+bool EutlUpdate(Str* errOut, const Func1<EutlProgress*>* cbProgress = nullptr, AtomicBool* cancel = nullptr);
 void EutlRegisterLookup();
 
 // certB64 points into the xml given to EutlParseTsl()

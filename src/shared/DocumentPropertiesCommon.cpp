@@ -4,6 +4,7 @@
 #include "base/Base.h"
 #include <locale.h>
 #include "base/File.h"
+#include "base/Timer.h"
 #include "gui/Dpi.h"
 #include "base/UITask.h"
 #include "gui/UIModels.h"
@@ -19,6 +20,7 @@
 #include "AppTools.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "Notifications.h"
 #include "Commands.h"
 #include "Translations.h"
 #include "SumatraConfig.h"
@@ -742,10 +744,116 @@ void AppendCertsText(str::Builder& out, PdfSigCert* certs) {
 #endif // OS_WIN
 
 #if OS_WIN
+// bottom-left progress bar while the EU trusted list downloads, then the
+// result (same shape as the font-download notification)
+static Kind kNotifEutlUpdate = StrL("notifEutlUpdate").s;
+
+static Vec<EutlUpdateJob*> gEutlUpdateJobs;
+
+void EutlUpdateRegisterJob(EutlUpdateJob* job) {
+    gEutlUpdateJobs.Append(job);
+}
+
+void EutlUpdateUnregisterJob(EutlUpdateJob* job) {
+    VecRemove(gEutlUpdateJobs, job);
+}
+
+void EutlUpdateHideProgress(MainWindow* win) {
+    if (win) {
+        RemoveNotificationsForGroup(win, kNotifEutlUpdate);
+    }
+}
+
+void CancelEutlUpdate(MainWindow* win) {
+    for (EutlUpdateJob* job : gEutlUpdateJobs) {
+        if (win && job->win == win && !AtomicBoolGet(&job->cancel)) {
+            AtomicBoolSet(&job->cancel, true);
+            RemoveNotificationsForGroup(win, kNotifEutlUpdate);
+            return;
+        }
+    }
+}
+
+struct EutlProgressUiData {
+    MainWindow* win = nullptr;
+    int fileNo = 0;
+    int fileCount = 0;
+    i64 bytes = 0;
+};
+
+static void EutlProgressUi(EutlProgressUiData* d) {
+    MainWindow* win = d->win;
+    int fileNo = d->fileNo;
+    int fileCount = d->fileCount;
+    i64 bytes = d->bytes;
+    delete d;
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    TempStr size = FormatFileSizeShortTransTemp(bytes);
+    TempStr msg;
+    int perc = 0;
+    if (fileCount > 0) {
+        msg = fmt(Tr("Downloading trusted list %d of %d… %s").s, fileNo, fileCount, size);
+        perc = CalcPerc(fileNo - 1, fileCount);
+    } else {
+        msg = fmt(Tr("Downloading EU trusted list… %s").s, size);
+    }
+    TempStr cancel = fmt("[%s](CmdCancelEutlUpdate)", Tr("Cancel"));
+    msg = str::JoinTemp(msg, StrL(" "), cancel);
+    NotificationWnd* wnd = GetNotificationForGroup(win, kNotifEutlUpdate);
+    if (!wnd) {
+        NotificationCreateArgs args;
+        args.win = win;
+        args.groupId = kNotifEutlUpdate;
+        args.corner = NotifCorner::BottomLeft;
+        args.msg = msg;
+        args.timeoutMs = kNotifNoTimeout;
+        wnd = ShowNotification(args);
+    }
+    if (wnd) {
+        UpdateNotificationProgress(wnd, msg, perc);
+    }
+}
+
+constexpr int kEutlProgressMs = 200;
+
+struct EutlProgressState {
+    EutlUpdateJob* job = nullptr;
+    TimeStamp lastReport{};
+    int lastFileNo = -1;
+};
+
+// HttpGetToFile calls this per chunk; the UI hears about it at most every
+// kEutlProgressMs, and on every new file
+static void EutlProgressCb(EutlProgressState* st, EutlProgress* p) {
+    if (p->fileNo == st->lastFileNo && TimeSinceInMs(st->lastReport) < kEutlProgressMs) {
+        return;
+    }
+    st->lastReport = TimeGet();
+    st->lastFileNo = p->fileNo;
+    auto* d = new EutlProgressUiData;
+    d->win = st->job->win;
+    d->fileNo = p->fileNo;
+    d->fileCount = p->fileCount;
+    d->bytes = p->bytes;
+    auto fn = MkFunc0<EutlProgressUiData>(EutlProgressUi, d);
+    uitask::Post(fn, "EutlProgressUi");
+}
+
 void EutlUpdateThread(EutlUpdateJob* job) {
     Str err;
     if (job->update) {
-        job->ok = EutlUpdate(&err);
+        if (job->silent) {
+            job->ok = EutlUpdate(&err);
+        } else {
+            // progress is only shown for an update the user started
+            EutlProgressState st;
+            st.job = job;
+            st.lastReport = TimeGet();
+            auto cb = MkFunc1<EutlProgressState, EutlProgress*>(EutlProgressCb, &st);
+            job->ok = EutlUpdate(&err, &cb, &job->cancel);
+        }
     }
     if (job->engine) {
         EngineMupdfFetchRevocation(job->engine);
