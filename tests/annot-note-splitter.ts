@@ -115,9 +115,16 @@ export async function testit(): Promise<void> {
       return;
     }
     sendMessage(floatWnd, WM_LBUTTONDOWN, 1, packCoords(x, downY));
-    const upScreen = clientToScreen(floatWnd, x, upY);
-    setCursorPos(upScreen.x, upScreen.y);
-    sendMessage(floatWnd, WM_MOUSEMOVE, 1, packCoords(x, upY));
+    // like a hand would, with frames in between: ng starts a drag on a move
+    // after the press was seen, and one jump right after it was sometimes lost
+    await sleep(50);
+    for (let step = 1; step <= 3; step++) {
+      const y = downY + Math.round(((upY - downY) * step) / 3);
+      const screen = clientToScreen(floatWnd, x, y);
+      setCursorPos(screen.x, screen.y);
+      sendMessage(floatWnd, WM_MOUSEMOVE, 1, packCoords(x, y));
+      await sleep(30);
+    }
     sendMessage(floatWnd, WM_LBUTTONUP, 0, packCoords(x, upY));
     const grown = await waitState(client, (s2) => s2.noteLines > 6, "drag did not grow the note preview");
     if (grown.noteRect.dy <= baseDy) {

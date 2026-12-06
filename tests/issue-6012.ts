@@ -30,7 +30,8 @@ async function waitForDialog(pid: number, timeoutMs = 8000): Promise<number> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const dlg = findDialog(pid);
-    if (dlg) {
+    // ng's window can be found by its title before it's given its size
+    if (dlg && getClientRect(dlg).right > 0) {
       return dlg;
     }
     await sleep(30);
