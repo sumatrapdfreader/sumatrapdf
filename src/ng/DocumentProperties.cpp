@@ -151,7 +151,37 @@ TempStr PropertiesDialogButtonsTemp(int* exitCodeOut) {
     if (exitCodeOut) {
         *exitCodeOut = 0;
     }
-    return fmt("copy=1 viewCert=%d updateEutl=%d", viewCert, updateEutl);
+    str::Builder out;
+    out.Append(fmt("copy=1 viewCert=%d updateEutl=%d", viewCert, updateEutl));
+#if OS_WIN
+    if (updateEutl) {
+        // the label last: it has spaces
+        out.Append(fmt(" eutlEnabled=%d eutlLabel=%s", gProps.eutlUpdating ? 0 : 1,
+                       EutlUpdateButtonLabelTemp(gProps.eutlUpdating)));
+    }
+#endif
+    return ToStrTemp(out);
+}
+
+#if OS_WIN
+static void StartEutlUpdate();
+#endif
+
+TempStr PropertiesDialogClickUpdateEutlTemp(int* exitCodeOut) {
+#if OS_WIN
+    if (gProps.visible && gProps.certs) {
+        if (gProps.eutlUpdating) {
+            *exitCodeOut = 1;
+            return str::DupTemp(StrL("disabled"));
+        }
+        StartEutlUpdate();
+        AppShellInvalidate(gProps.win);
+        *exitCodeOut = 0;
+        return str::DupTemp(StrL("clicked"));
+    }
+#endif
+    *exitCodeOut = 2;
+    return str::DupTemp(StrL("NOTREADY no-update-eutl-button"));
 }
 
 // the text the dialog shows. tests/issue-2254.ts.
@@ -225,14 +255,22 @@ void PropertiesView::OnViewCert(PropertiesView*, gp::Ctx* cx, const gp::ClickEve
     }
 }
 
+void OnEutlUpdateProgress() {
+    if (gProps.visible && gProps.eutlUpdating) {
+        AppShellInvalidate(gProps.win);
+    }
+}
+
 void OnEutlUpdateDone(EutlUpdateJob* job) {
-    gProps.eutlUpdating = false;
     if (job->silent) {
         // reopening Properties shows what the new list says
         str::Free(job->msg);
         delete job;
         return;
     }
+    // only the one the button started: a silent one finishing first mustn't
+    // turn the button back on while that is still downloading
+    gProps.eutlUpdating = false;
     if (IsMainWindowValidAndNotClosing(job->win)) {
         if (job->ok) {
             ShowTemporaryNotification(job->win, job->msg, kNotif5SecsTimeOut);
@@ -245,7 +283,7 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
     delete job;
 }
 
-void PropertiesView::OnUpdateEutl(PropertiesView*, gp::Ctx* cx, const gp::ClickEvent*) {
+static void StartEutlUpdate() {
     if (gProps.eutlUpdating) {
         return;
     }
@@ -253,6 +291,10 @@ void PropertiesView::OnUpdateEutl(PropertiesView*, gp::Ctx* cx, const gp::ClickE
     auto* job = new EutlUpdateJob;
     job->win = gProps.win;
     RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, job), StrL("EutlUpdate"));
+}
+
+void PropertiesView::OnUpdateEutl(PropertiesView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    StartEutlUpdate();
     gp::Notify(cx);
 }
 #endif
@@ -590,7 +632,7 @@ static gp::El* PropsFooterEl(gp::Ctx* cx, float fontPx) {
         }
         row->Child(DlgGhostButton(cx, GStrL("props-view-certificate"), Tr("View Certificate..."),
                                   gp::ListenTo(gPropertiesView, &PropertiesView::OnViewCert), false, fontPx));
-        row->Child(DlgGhostButton(cx, GStrL("props-update-eutl"), Tr("Update EU Trusted List"),
+        row->Child(DlgGhostButton(cx, GStrL("props-update-eutl"), EutlUpdateButtonLabelTemp(gProps.eutlUpdating),
                                   gp::ListenTo(gPropertiesView, &PropertiesView::OnUpdateEutl), gProps.eutlUpdating,
                                   fontPx));
     }
@@ -717,7 +759,7 @@ gp::El* PropertiesDialogBuild(MainWindow* win, gp::Ctx* cx) {
         }
         footer->Child(DlgGhostButton(cx, GStrL("props-view-certificate"), Tr("View Certificate..."),
                                      gp::ListenTo(gPropertiesView, &PropertiesView::OnViewCert)));
-        footer->Child(DlgGhostButton(cx, GStrL("props-update-eutl"), Tr("Update EU Trusted List"),
+        footer->Child(DlgGhostButton(cx, GStrL("props-update-eutl"), EutlUpdateButtonLabelTemp(gProps.eutlUpdating),
                                      gp::ListenTo(gPropertiesView, &PropertiesView::OnUpdateEutl),
                                      gProps.eutlUpdating));
     }

@@ -742,7 +742,26 @@ void AppendCertsText(str::Builder& out, PdfSigCert* certs) {
 #endif // OS_WIN
 
 #if OS_WIN
+static void PostEutlProgress() {
+    uitask::Post(MkFunc0Void(OnEutlUpdateProgress), "EutlUpdateProgress");
+}
+
+// it takes about a minute: say it's on it, and how far it got (#6667)
+TempStr EutlUpdateButtonLabelTemp(bool updating) {
+    if (!updating) {
+        return str::DupTemp(Tr("Update EU Trusted List"));
+    }
+    int done = 0;
+    int total = 0;
+    EutlGetProgress(&done, &total);
+    if (total <= 0) {
+        return str::DupTemp(Tr("Updating..."));
+    }
+    return fmt("%s %d/%d", Tr("Updating..."), done, total);
+}
+
 void EutlUpdateThread(EutlUpdateJob* job) {
+    EutlSetOnProgress(PostEutlProgress);
     Str err;
     if (job->update) {
         job->ok = EutlUpdate(&err);

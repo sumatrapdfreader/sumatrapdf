@@ -51,6 +51,8 @@ struct PropertiesWnd : WindowBase {
     VirtButton* btnCopyToClipboard = nullptr;
     VirtButton* btnViewCert = nullptr;
     VirtButton* btnUpdateEutl = nullptr;
+    // the user clicked Update EU Trusted List and it hasn't finished
+    bool eutlUpdating = false;
     PlatformFont* propsFont = nullptr;
     HBox* footer = nullptr;
     Color colTxt = kColorUnset;
@@ -71,6 +73,7 @@ struct PropertiesWnd : WindowBase {
     void CopyToClipboard(VirtMouseEvent* ev = nullptr);
     void ViewCertificate(VirtMouseEvent* ev = nullptr);
     void UpdateEutl(VirtMouseEvent* ev = nullptr);
+    void SyncEutlButton();
     void OnCommand(WindowBase::CommandEvent* ev);
 };
 
@@ -102,9 +105,29 @@ TempStr PropertiesDialogButtonsTemp(int* exitCodeOut) {
         return finish(StrL("NOTREADY no-properties-window"), 2);
     }
     PropertiesWnd* w = gPropertiesWindows[0];
-    return finish(fmt("copy=%d viewCert=%d updateEutl=%d", w->btnCopyToClipboard ? 1 : 0, w->btnViewCert ? 1 : 0,
-                      w->btnUpdateEutl ? 1 : 0),
-                  0);
+    out.Append(fmt("copy=%d viewCert=%d updateEutl=%d", w->btnCopyToClipboard ? 1 : 0, w->btnViewCert ? 1 : 0,
+                   w->btnUpdateEutl ? 1 : 0));
+    if (w->btnUpdateEutl) {
+        // the label last: it has spaces
+        out.Append(
+            fmt(" eutlEnabled=%d eutlLabel=%s", w->btnUpdateEutl->IsEnabled() ? 1 : 0, Str(w->btnUpdateEutl->s)));
+    }
+    return finish(Str(), 0);
+}
+
+TempStr PropertiesDialogClickUpdateEutlTemp(int* exitCodeOut) {
+    PropertiesWnd* w = len(gPropertiesWindows) > 0 ? gPropertiesWindows[0] : nullptr;
+    if (!w || !w->btnUpdateEutl) {
+        *exitCodeOut = 2;
+        return str::DupTemp(StrL("NOTREADY no-update-eutl-button"));
+    }
+    if (!w->btnUpdateEutl->IsEnabled()) {
+        *exitCodeOut = 1;
+        return str::DupTemp(StrL("disabled"));
+    }
+    w->btnUpdateEutl->Click();
+    *exitCodeOut = 0;
+    return str::DupTemp(StrL("clicked"));
 }
 
 // True for the properties dialog and its children (the read-only edit),
@@ -222,11 +245,37 @@ static void RebuildPropsText(PropertiesWnd* w) {
     w->SetPropsText(ToStr(w->propsText));
 }
 
+void PropertiesWnd::SyncEutlButton() {
+    if (!btnUpdateEutl) {
+        return;
+    }
+    btnUpdateEutl->SetText(EutlUpdateButtonLabelTemp(eutlUpdating));
+    btnUpdateEutl->SetIsEnabled(!eutlUpdating);
+    DoLayout();
+    btnUpdateEutl->Invalidate();
+}
+
+void OnEutlUpdateProgress() {
+    for (PropertiesWnd* w : gPropertiesWindows) {
+        if (w->eutlUpdating) {
+            w->SyncEutlButton();
+        }
+    }
+}
+
 void OnEutlUpdateDone(EutlUpdateJob* job) {
     if (job->refreshed) {
         for (PropertiesWnd* w : gPropertiesWindows) {
             if (w->certs) {
                 RebuildPropsText(w);
+            }
+        }
+    }
+    if (!job->silent) {
+        for (PropertiesWnd* w : gPropertiesWindows) {
+            if (w->hwnd == job->hwnd && w->eutlUpdating) {
+                w->eutlUpdating = false;
+                w->SyncEutlButton();
             }
         }
     }
@@ -239,6 +288,11 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
 }
 
 void PropertiesWnd::UpdateEutl(VirtMouseEvent*) {
+    if (eutlUpdating) {
+        return;
+    }
+    eutlUpdating = true;
+    SyncEutlButton();
     auto* job = new EutlUpdateJob;
     job->hwnd = hwnd;
     auto fn = MkFunc0<EutlUpdateJob>(EutlUpdateThread, job);

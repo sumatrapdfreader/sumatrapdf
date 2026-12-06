@@ -41,6 +41,11 @@ struct EutlUpdateJob {
 void EutlUpdateThread(EutlUpdateJob* job);
 // implemented by each app
 void OnEutlUpdateDone(EutlUpdateJob* job);
+// on the ui thread, as an update fetches the national lists: refresh the label
+// of a button that is updating (implemented by each app)
+void OnEutlUpdateProgress();
+// what the button says: its action, or how far the update it started got
+TempStr EutlUpdateButtonLabelTemp(bool updating);
 
 // the properties window the fonts are for: an HWND in orig, the main window in ng
 struct GetFontsResult {

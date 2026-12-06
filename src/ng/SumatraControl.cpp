@@ -3091,6 +3091,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 res = PropertiesDialogButtonsTemp(&exitCode);
             } else if (str::Eq(action, StrL("text"))) {
                 res = PropertiesDialogTextTemp(&exitCode);
+            } else if (str::Eq(action, StrL("update-eutl"))) {
+                res = PropertiesDialogClickUpdateEutlTemp(&exitCode);
             }
             AppendTestResult(req, exitCode, res);
             break;

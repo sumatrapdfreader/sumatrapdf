@@ -24,6 +24,10 @@ bool EutlCertIsListed(const u8* der, int derLen);
 bool EutlNeedsUpdate();
 TempStr EutlCacheInfoTemp();
 bool EutlUpdate(Str* errOut);
+// called on the updating thread as each national list is fetched
+void EutlSetOnProgress(void (*fn)());
+// the running update's national lists: total is 0 before it knows, or when none runs
+void EutlGetProgress(int* done, int* total);
 void EutlRegisterLookup();
 
 // certB64 points into the xml given to EutlParseTsl()
