@@ -131,6 +131,16 @@ bool IsSame(Str path1, Str path2) {
     if (str::IsNull(path1) || str::IsNull(path2)) {
         return false;
     }
+    if (str::Eq(path1, path2)) {
+        return true;
+    }
+    // different file names are different files, without a stat of each:
+    // callers compare one path to every open tab (#6669). A symlinked folder
+    // still matches below; only a hard link under another name is missed.
+    // Ignoring case: macOS volumes usually do; on Linux stat decides.
+    if (!str::EqI(GetBaseNameTemp(path1), GetBaseNameTemp(path2))) {
+        return false;
+    }
 
     struct stat st1;
     struct stat st2;

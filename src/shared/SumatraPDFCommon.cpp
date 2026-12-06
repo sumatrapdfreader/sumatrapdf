@@ -17,6 +17,7 @@
 #include "base/Win.h"
 #include "base/Launch.h"
 #include "base/Http.h"
+#include "base/Dict.h"
 #include "base/Archive.h"
 #include "base/Timer.h"
 #include "base/CmdLineArgs.h"
@@ -3848,13 +3849,28 @@ static RegenerateThumbnailsData* NewRegenerateThumbnailsData(ThumbnailsToMake wh
     }
     auto* data = new RegenerateThumbnailsData();
     data->which = which;
+    // an open document's load makes its own thumbnail (CreateThumbnailForFile).
+    // The open paths are compared as strings: tabs and history keep a path as it
+    // was loaded. FindMainWindowByFile would call path::IsSame, which opens both
+    // files, for every history entry and tab: 30 s with 216 tabs and 682 history
+    // entries (#6669)
+    dict::StrToInt openPaths;
+    if (which == ThumbnailsToMake::Missing && gSettings->showStartPage) {
+        for (MainWindow* win : gWindows) {
+            for (WindowTab* tab : win->Tabs()) {
+                if (len(tab->filePath) > 0) {
+                    openPaths.Insert(str::ToLowerInPlace(str::DupTemp(tab->filePath)), 1);
+                }
+            }
+        }
+    }
     for (FileState* fs : all) {
         if (len(fs->filePath) == 0) {
             continue;
         }
-        // an open document's load makes its own thumbnail (CreateThumbnailForFile)
-        bool openElsewhere = which == ThumbnailsToMake::Missing && gSettings->showStartPage &&
-                             FindMainWindowByFile(fs->filePath, false) != nullptr;
+        int unused;
+        bool openElsewhere =
+            openPaths.Count() > 0 && openPaths.Get(str::ToLowerInPlace(str::DupTemp(fs->filePath)), &unused);
         if (openElsewhere) {
             continue;
         }

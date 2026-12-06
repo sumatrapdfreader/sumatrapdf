@@ -275,8 +275,9 @@ void FileUtilTest() {
 #if OS_WIN
     {
         // the short path's length must not count the NUL terminator, and
-        // path::IsSame must match long vs 8.3 short paths and hardlinks
-        // with different basenames
+        // path::IsSame must match long vs 8.3 short paths and a hardlink of
+        // the same name in another folder. A hardlink under another name is
+        // a different name, which IsSame rejects without opening files (#6669)
         TempStr path = path::JoinTemp(GetTempDirTemp(), StrL("short path test long name.txt"));
         utassert(file::WriteFile(path, StrL("x")));
         TempStr shortPath = path::ShortPathTemp(path);
@@ -285,12 +286,20 @@ void FileUtilTest() {
         utassert(file::Exists(shortPath));
         utassert(path::IsSame(path, shortPath));
 
-        TempStr linkPath = path::JoinTemp(GetTempDirTemp(), StrL("different-hardlink-name.txt"));
+        TempStr linkDir = path::JoinTemp(GetTempDirTemp(), StrL("is-same-hardlink-test"));
+        dir::Create(linkDir);
+        TempStr linkPath = path::JoinTemp(linkDir, StrL("short path test long name.txt"));
         file::Delete(linkPath);
         if (CreateHardLinkW(CWStrTemp(linkPath), CWStrTemp(path), nullptr)) {
             utassert(path::IsSame(path, linkPath));
             file::Delete(linkPath);
         }
+        dir::RemoveAll(linkDir);
+
+        TempStr otherPath = path::JoinTemp(GetTempDirTemp(), StrL("is-same-other-name.txt"));
+        utassert(file::WriteFile(otherPath, StrL("x")));
+        utassert(!path::IsSame(path, otherPath));
+        file::Delete(otherPath);
         file::Delete(path);
     }
 

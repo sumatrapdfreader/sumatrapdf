@@ -888,6 +888,17 @@ bool IsSame(Str path1, Str path2) {
     if (str::EqI(path1, path2)) {
         return true;
     }
+    // Different file names are different files, without opening them: callers
+    // compare one path to every open tab (#6669). Not when a name may be an 8.3
+    // short name (FOO~1.PDF), which only the file system can match. A junction
+    // changes the folder, not the name, so it still gets matched below; only a
+    // hard link under another name is missed.
+    TempStr base1 = GetBaseNameTemp(path1);
+    TempStr base2 = GetBaseNameTemp(path2);
+    bool mayBeShortName = str::Contains(base1, StrL("~")) || str::Contains(base2, StrL("~"));
+    if (!mayBeShortName && !str::EqI(base1, base2)) {
+        return false;
+    }
     LOG_UI_BLOCKING_OP("path::IsSame '%s' and '%s'", path1, path2);
 
     WCHAR* path1W = CWStrTemp(path1);
