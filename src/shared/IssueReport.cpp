@@ -102,6 +102,8 @@ struct IssueReportJob {
     Str info;
     Str server;
     Str key;
+    // Shown by the upload server for the whole group of files.
+    Str groupNote;
     Vec<IssueAttachment> files;
     IssueReportResult result;
     Func1<const IssueReportResult*> done;
@@ -216,6 +218,18 @@ static TempStr UnescapeResultTemp(Str value) {
     return ToStr(result);
 }
 
+// The server keeps 512 bytes of a group note; encoded, a byte takes up to 3 characters.
+constexpr int kMaxGroupNoteEncodedLen = 3 * 512;
+
+static Str IssueGroupNote(Arena* arena, IssueReportKind kind, Str description) {
+    Str label = kind == IssueReportKind::Bug ? StrL("Bug report") : StrL("Feature request");
+    str::TrimWsBoth(description);
+    if (len(description) == 0) {
+        return label;
+    }
+    return str::Format(arena, "%s: %s", label, description);
+}
+
 static bool NewUploadSeed(u8 (&seed)[16]) {
 #if defined(SUMATRA_NG)
     return gpui::shell::SecureRandom(seed, sizeof(seed));
@@ -260,7 +274,8 @@ static TempStr UploadIssueFilesTemp(IssueReportJob* job, Str& link) {
         int slot = f.slot >= 0 ? f.slot : i;
         TempStr headers = fmt("Authorization: Bearer %s\r\nX-Group-Id: %u\r\nIdempotency-Key: %s-%d", job->key, group,
                               operation, slot);
-        TempStr url = fmt("%s/api/upload?name=%s", job->server, URLEncodeMayTruncateTemp(f.name));
+        TempStr url = fmt("%s/api/upload?name=%s&groupNote=%s", job->server, URLEncodeMayTruncateTemp(f.name),
+                          URLEncodeMayTruncateTemp(job->groupNote, kMaxGroupNoteEncodedLen));
         HttpRsp* response = HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), headers, data,
                                                   HttpPostTarget::ConfiguredServer);
         defer {
@@ -349,6 +364,7 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
     job->info = str::Dup(job->arena, form.info);
     job->server = str::Dup(job->arena, server);
     job->key = str::Dup(job->arena, key);
+    job->groupNote = IssueGroupNote(job->arena, form.kind, body);
     if (form.attachLog) {
         VecAppend(job->files, IssueAttachment{StrL("SumatraPDF-log.txt"), CopyCurrentLog(job->arena), {}});
     }
@@ -417,6 +433,7 @@ TempStr StartCrashFileUpload(const CrashFileUpload& request, const Vec<int>& sel
     memcpy(job->seed, request.seed, sizeof(job->seed));
     job->server = str::Dup(job->arena, ReportServerTemp());
     job->key = str::Dup(job->arena, SendMeAFileUploadKeyTemp());
+    job->groupNote = StrL("crash");
     job->done = done;
     // Keep a copy of the already submitted dump with the selected documents.
     // Its collector ID in the filename links the group back to the crash report.
