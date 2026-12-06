@@ -2153,6 +2153,47 @@ static void PopupMenuRects(ShellView* self, gp::Ctx* cx, Vec<Rect>& out) {
     }
 }
 
+// orig's LoadErrorTextColor: a red that stays readable on both a light and a
+// dark canvas background
+static Color LoadErrorTextColor() {
+    if (IsLightColor(ThemeMainWindowBackgroundColor())) {
+        return MkRgb(0xc6, 0x28, 0x28);
+    }
+    return MkRgb(0xef, 0x9a, 0x9a);
+}
+
+// the load error's lines wrap inside the canvas rather than running off it
+static float LoadErrorMaxDx(MainWindow* win) {
+    int dx = win->canvasRc.dx - 2 * DpiScale(16);
+    return dx > 0 ? (float)dx : (float)(1 << 20);
+}
+
+// orig's DrawLoadErrorLine: "Error loading <name>" with the file's name, not
+// its path, in bold. The translation decides where the name sits, so split its
+// format string around the %s; RTL gets one plain run, as in orig.
+static gp::El* BuildLoadErrorLine(gp::Ctx* cx, MainWindow* win, Str path) {
+    Str name = path::GetBaseNameTemp(path);
+    gp::Rgba col = ToGpui(LoadErrorTextColor());
+    float maxDx = LoadErrorMaxDx(win);
+    Str tmpl = Tr("Error loading %s");
+    int at = str::IndexOf(tmpl, StrL("%s"));
+    if (at < 0 || IsUIRtl()) {
+        TempStr msg = fmt(tmpl.s, name);
+        return gp::TextEl(cx->a, GpuiDup(cx->a, msg))->Font(16)->Fg(col)->Wrap()->TextCenter()->MaxW(maxDx);
+    }
+    Str prefix = Str(tmpl.s, at);
+    Str suffix = Str(tmpl.s + at + 2, tmpl.len - at - 2);
+    gp::El* row = gp::Div(cx->a)->FlexRow()->FlexWrap()->JustifyCenter()->MaxW(maxDx);
+    if (len(prefix) > 0) {
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, prefix))->Font(16)->Fg(col)->Shrink0());
+    }
+    row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, name))->Font(16)->Bold()->Fg(col)->Wrap()->TextCenter()->MaxW(maxDx));
+    if (len(suffix) > 0) {
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, suffix))->Font(16)->Fg(col)->Shrink0());
+    }
+    return row;
+}
+
 static gp::El* BuildCanvas(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     MainWindow* win = self->win;
     const gp::Theme& th = gp::ThemeNow(cx->app);
@@ -2188,11 +2229,15 @@ static gp::El* BuildCanvas(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     DocController* ctrl = tab ? tab->ctrl : nullptr;
     if (!ctrl) {
         if (tab && tab->loadState == WindowTab::LoadState::Error && len(tab->filePath) > 0) {
-            TempStr msg = fmt(Tr("Error loading %s").s, tab->filePath);
-            canvas->Child(gp::TextEl(cx->a, GpuiDup(cx->a, msg))->Font(16)->Fg(th.foreground));
+            canvas->Child(BuildLoadErrorLine(cx, win, tab->filePath));
             TempStr reason = CajErrorReasonTemp(tab->filePath);
             if (len(reason) > 0) {
-                canvas->Child(gp::TextEl(cx->a, GpuiDup(cx->a, reason))->Font(16)->Fg(th.foreground));
+                canvas->Child(gp::TextEl(cx->a, GpuiDup(cx->a, reason))
+                                  ->Font(16)
+                                  ->Fg(ToGpui(LoadErrorTextColor()))
+                                  ->Wrap()
+                                  ->TextCenter()
+                                  ->MaxW(LoadErrorMaxDx(win)));
             }
             // looking at the bytes can tell why; not when the file is gone
             if (FailedTabFileExists(tab) && CanAccessDisk()) {
@@ -2434,7 +2479,7 @@ static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, C
     const Vec<TipSpan>& spans = *n->spans;
     for (int i = 0; i < len(spans); i++) {
         const TipSpan& sp = spans[i];
-        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(14)->Fg(ToGpui(colText))->Wrap()->MaxW(maxDx);
+        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(14)->Fg(ToGpui(colText));
         switch (sp.kind) {
             case TipSpanKind::Text:
                 break;
@@ -2455,6 +2500,13 @@ static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, C
             case TipSpanKind::Code:
                 el->Mono()->Font(13)->Bg(th.tokens.muted)->PadX(4)->Radius(3);
                 break;
+        }
+        // a key or code chip stays whole: the row moves it to the next line
+        bool isChip = sp.kind == TipSpanKind::Kbd || sp.kind == TipSpanKind::Code;
+        if (isChip) {
+            el->Shrink0();
+        } else {
+            el->Wrap()->MaxW(maxDx);
         }
         row->Child(el);
     }
