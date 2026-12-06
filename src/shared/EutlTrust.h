@@ -23,7 +23,8 @@ struct EutlLookup {
 bool EutlCertIsListed(const u8* der, int derLen);
 bool EutlNeedsUpdate();
 TempStr EutlCacheInfoTemp();
-bool EutlUpdate(Str* errOut);
+// cancel: set from another thread to stop it, leaving the cache as it was
+bool EutlUpdate(Str* errOut, AtomicBool* cancel = nullptr);
 // called on the updating thread as each national list is fetched
 void EutlSetOnProgress(void (*fn)());
 // the running update's national lists: total is 0 before it knows, or when none runs

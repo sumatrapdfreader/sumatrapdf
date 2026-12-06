@@ -18,7 +18,9 @@ struct HttpProgress {
 bool IsHttpRspOk(const HttpRsp*);
 
 bool HttpGet(Str url, HttpRsp* rspOut);
-bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize = -1);
+// cancel: set from another thread to stop the download between chunks
+bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize = -1,
+                   AtomicBool* cancel = nullptr);
 
 bool HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut);
 TempStr HttpNormalizeHeadersTemp(Str headers);

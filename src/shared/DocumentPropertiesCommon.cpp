@@ -747,9 +747,12 @@ static void PostEutlProgress() {
 }
 
 // it takes about a minute: say it's on it, and how far it got (#6667)
-TempStr EutlUpdateButtonLabelTemp(bool updating) {
-    if (!updating) {
+TempStr EutlUpdateButtonLabelTemp(EutlUpdateJob* job) {
+    if (!job) {
         return str::DupTemp(Tr("Update EU Trusted List"));
+    }
+    if (EutlUpdateIsCanceled(job)) {
+        return str::DupTemp(Tr("Canceling..."));
     }
     int done = 0;
     int total = 0;
@@ -760,11 +763,21 @@ TempStr EutlUpdateButtonLabelTemp(bool updating) {
     return fmt("%s %d/%d", Tr("Updating..."), done, total);
 }
 
+bool EutlUpdateIsCanceled(EutlUpdateJob* job) {
+    return job && AtomicBoolGet(&job->cancel);
+}
+
+void EutlUpdateCancel(EutlUpdateJob* job) {
+    if (job) {
+        AtomicBoolSet(&job->cancel, true);
+    }
+}
+
 void EutlUpdateThread(EutlUpdateJob* job) {
     EutlSetOnProgress(PostEutlProgress);
     Str err;
     if (job->update) {
-        job->ok = EutlUpdate(&err);
+        job->ok = EutlUpdate(&err, &job->cancel);
     }
     if (job->engine) {
         EngineMupdfFetchRevocation(job->engine);

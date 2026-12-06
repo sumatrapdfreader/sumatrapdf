@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { EXE, ROOT, runStandalone, writeAppdata } from "./util.ts";
 
-const MIN_CERTS = 500;
-const MIN_GRANTED_PERIODS = 500;
+// December 2026: 3504 and 5345. A national list cut short at 1 MB (DE's is
+// 6.5 MB) left 1886 and 2837 (#6670)
+const MIN_CERTS = 3000;
+const MIN_GRANTED_PERIODS = 4500;
 const UPDATE_TIMEOUT_MS = 300_000;
 const SAMPLES = ["test_sign_PAdES_B-T.pdf", "test_sign_PAdES_B-LTA.pdf"];
 

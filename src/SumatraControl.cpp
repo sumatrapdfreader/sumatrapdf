@@ -1438,6 +1438,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 res = PropertiesDialogButtonsTemp(&exitCode);
             } else if (str::Eq(action, StrL("update-eutl"))) {
                 res = PropertiesDialogClickUpdateEutlTemp(&exitCode);
+            } else if (str::Eq(action, StrL("cancel-eutl"))) {
+                res = PropertiesDialogClickCancelEutlTemp(&exitCode);
             } else {
                 res = DocumentPropertiesResultTemp(&exitCode);
             }

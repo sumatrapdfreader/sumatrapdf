@@ -51,8 +51,10 @@ struct PropertiesWnd : WindowBase {
     VirtButton* btnCopyToClipboard = nullptr;
     VirtButton* btnViewCert = nullptr;
     VirtButton* btnUpdateEutl = nullptr;
-    // the user clicked Update EU Trusted List and it hasn't finished
-    bool eutlUpdating = false;
+    // shown while the update the button started runs
+    VirtLink* linkCancelEutl = nullptr;
+    // the update the button started, until it's done
+    EutlUpdateJob* eutlJob = nullptr;
     PlatformFont* propsFont = nullptr;
     HBox* footer = nullptr;
     Color colTxt = kColorUnset;
@@ -73,6 +75,7 @@ struct PropertiesWnd : WindowBase {
     void CopyToClipboard(VirtMouseEvent* ev = nullptr);
     void ViewCertificate(VirtMouseEvent* ev = nullptr);
     void UpdateEutl(VirtMouseEvent* ev = nullptr);
+    void CancelEutl(VirtMouseEvent* ev = nullptr);
     void SyncEutlButton();
     void OnCommand(WindowBase::CommandEvent* ev);
 };
@@ -109,8 +112,9 @@ TempStr PropertiesDialogButtonsTemp(int* exitCodeOut) {
                    w->btnUpdateEutl ? 1 : 0));
     if (w->btnUpdateEutl) {
         // the label last: it has spaces
-        out.Append(
-            fmt(" eutlEnabled=%d eutlLabel=%s", w->btnUpdateEutl->IsEnabled() ? 1 : 0, Str(w->btnUpdateEutl->s)));
+        bool cancelShown = w->linkCancelEutl && w->linkCancelEutl->IsVisible();
+        out.Append(fmt(" eutlEnabled=%d eutlCancel=%d eutlLabel=%s", w->btnUpdateEutl->IsEnabled() ? 1 : 0,
+                       cancelShown ? 1 : 0, Str(w->btnUpdateEutl->s)));
     }
     return finish(Str(), 0);
 }
@@ -126,6 +130,17 @@ TempStr PropertiesDialogClickUpdateEutlTemp(int* exitCodeOut) {
         return str::DupTemp(StrL("disabled"));
     }
     w->btnUpdateEutl->Click();
+    *exitCodeOut = 0;
+    return str::DupTemp(StrL("clicked"));
+}
+
+TempStr PropertiesDialogClickCancelEutlTemp(int* exitCodeOut) {
+    PropertiesWnd* w = len(gPropertiesWindows) > 0 ? gPropertiesWindows[0] : nullptr;
+    if (!w || !w->linkCancelEutl || !w->linkCancelEutl->IsVisible()) {
+        *exitCodeOut = 1;
+        return str::DupTemp(StrL("no-cancel-link"));
+    }
+    w->CancelEutl();
     *exitCodeOut = 0;
     return str::DupTemp(StrL("clicked"));
 }
@@ -249,15 +264,20 @@ void PropertiesWnd::SyncEutlButton() {
     if (!btnUpdateEutl) {
         return;
     }
-    btnUpdateEutl->SetText(EutlUpdateButtonLabelTemp(eutlUpdating));
-    btnUpdateEutl->SetIsEnabled(!eutlUpdating);
+    btnUpdateEutl->SetText(EutlUpdateButtonLabelTemp(eutlJob));
+    SetDlgButtonEnabled(btnUpdateEutl, DlgButtonStyle::Ghost, !eutlJob);
+    if (linkCancelEutl) {
+        // Hidden keeps its room, so the row doesn't shift when it shows
+        bool show = eutlJob && !EutlUpdateIsCanceled(eutlJob);
+        linkCancelEutl->SetVisibility(show ? Visibility::Visible : Visibility::Hidden);
+    }
     DoLayout();
-    btnUpdateEutl->Invalidate();
+    HwndInvalidate(hwnd);
 }
 
 void OnEutlUpdateProgress() {
     for (PropertiesWnd* w : gPropertiesWindows) {
-        if (w->eutlUpdating) {
+        if (w->eutlJob) {
             w->SyncEutlButton();
         }
     }
@@ -271,15 +291,14 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
             }
         }
     }
-    if (!job->silent) {
-        for (PropertiesWnd* w : gPropertiesWindows) {
-            if (w->hwnd == job->hwnd && w->eutlUpdating) {
-                w->eutlUpdating = false;
-                w->SyncEutlButton();
-            }
+    for (PropertiesWnd* w : gPropertiesWindows) {
+        if (w->eutlJob == job) {
+            w->eutlJob = nullptr;
+            w->SyncEutlButton();
         }
     }
-    if (!job->silent && job->hwnd && IsWindow(job->hwnd)) {
+    // canceled: the user knows, and the list stays as it was
+    if (!job->silent && !EutlUpdateIsCanceled(job) && job->hwnd && IsWindow(job->hwnd)) {
         MessageBoxW(job->hwnd, CWStrTemp(job->msg), L"EU Trusted List",
                     MB_OK | (job->ok ? MB_ICONINFORMATION : MB_ICONWARNING));
     }
@@ -288,15 +307,24 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
 }
 
 void PropertiesWnd::UpdateEutl(VirtMouseEvent*) {
-    if (eutlUpdating) {
+    if (eutlJob) {
         return;
     }
-    eutlUpdating = true;
-    SyncEutlButton();
     auto* job = new EutlUpdateJob;
     job->hwnd = hwnd;
+    eutlJob = job;
+    SyncEutlButton();
     auto fn = MkFunc0<EutlUpdateJob>(EutlUpdateThread, job);
     RunAsync(fn, StrL("EutlUpdate"));
+}
+
+// the job finishes on its own: OnEutlUpdateDone() puts the button back
+void PropertiesWnd::CancelEutl(VirtMouseEvent*) {
+    if (!eutlJob || EutlUpdateIsCanceled(eutlJob)) {
+        return;
+    }
+    EutlUpdateCancel(eutlJob);
+    SyncEutlButton();
 }
 
 void PropertiesWnd::SetPropsText(Str text) {
@@ -483,6 +511,11 @@ bool PropertiesWnd::Create(HWND parent) {
             btnUpdateEutl = NewDlgButton(hwnd, Tr("Update EU Trusted List"), fontText, DlgButtonStyle::Ghost, false);
             btnUpdateEutl->onClick = MkMethod1<PropertiesWnd, VirtMouseEvent*, &PropertiesWnd::UpdateEutl>(this);
             footer->AddChild(btnUpdateEutl);
+            linkCancelEutl = new VirtLink(Tr("Cancel"), fontText);
+            linkCancelEutl->withUnderline = true;
+            linkCancelEutl->onClick = MkMethod1<PropertiesWnd, VirtMouseEvent*, &PropertiesWnd::CancelEutl>(this);
+            linkCancelEutl->SetVisibility(Visibility::Hidden);
+            footer->AddChild(linkCancelEutl);
         }
         footer->AddChild(new Spacer(0, 0), 1);
         btnCopyToClipboard = NewDlgButton(hwnd, Tr("Copy To Clipboard"), fontText, DlgButtonStyle::Filled, true);

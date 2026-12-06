@@ -37,6 +37,8 @@ struct EutlUpdateJob {
     // also ask the CAs about its signatures
     EngineBase* engine = nullptr;
     Str msg;
+    // set on the ui thread by the Cancel link, read by the downloads
+    AtomicBool cancel = 0;
 };
 void EutlUpdateThread(EutlUpdateJob* job);
 // implemented by each app
@@ -45,7 +47,11 @@ void OnEutlUpdateDone(EutlUpdateJob* job);
 // of a button that is updating (implemented by each app)
 void OnEutlUpdateProgress();
 // what the button says: its action, or how far the update it started got
-TempStr EutlUpdateButtonLabelTemp(bool updating);
+// (job: the one it started, null when none runs)
+TempStr EutlUpdateButtonLabelTemp(EutlUpdateJob* job);
+bool EutlUpdateIsCanceled(EutlUpdateJob* job);
+// the Cancel link next to the button
+void EutlUpdateCancel(EutlUpdateJob* job);
 
 // the properties window the fonts are for: an HWND in orig, the main window in ng
 struct GetFontsResult {
