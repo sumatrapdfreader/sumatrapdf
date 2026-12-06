@@ -352,14 +352,14 @@ static void VerifyThread(OnlineVerifyReq* req) {
         uitask::Post(MkFunc0(VerifyDone, res), "OnlineKeyVerified");
         return;
     }
-    HttpRsp rsp;
-    HttpGetWithHeaders(req->url, AuthHeaderTemp(req->token), &rsp);
-    res->status = rsp.httpStatusCode;
-    res->error = rsp.error;
+    HttpRsp* rsp = HttpGetWithHeaders(req->url, AuthHeaderTemp(req->token));
+    res->status = rsp->httpStatusCode;
+    res->error = rsp->error;
     // ERROR_INVALID_PARAMETER is also a WinHTTP failure after the session opens
-    if (!res->urlRejected && rsp.httpStatusCode == (DWORD)-1 && rsp.error != 0) {
-        NoteHttpError(&res->message, rsp.error);
+    if (!res->urlRejected && rsp->httpStatusCode == (DWORD)-1 && rsp->error != 0) {
+        NoteHttpError(&res->message, rsp->error);
     }
+    delete rsp;
     uitask::Post(MkFunc0(VerifyDone, res), "OnlineKeyVerified");
 }
 
@@ -378,14 +378,14 @@ bool StartOnlineVerify(Str token, u32* idOut, Func1<OnlineVerifyResult*> onDone,
     return true;
 }
 
-static void NoteHttp(OnlineJobResult* res, const HttpRsp& rsp) {
-    res->status = rsp.httpStatusCode;
-    res->error = rsp.error;
-    if (res->status != (DWORD)-1 || rsp.error == 0 || rsp.error == kErrInvalidParam || rsp.error == kErrFileTooLarge ||
-        rsp.error == kErrReadFault) {
+static void NoteHttp(OnlineJobResult* res, const HttpRsp* rsp) {
+    res->status = rsp->httpStatusCode;
+    res->error = rsp->error;
+    if (res->status != (DWORD)-1 || rsp->error == 0 || rsp->error == kErrInvalidParam ||
+        rsp->error == kErrFileTooLarge || rsp->error == kErrReadFault) {
         return;
     }
-    NoteHttpError(&res->message, rsp.error);
+    NoteHttpError(&res->message, rsp->error);
 }
 
 static void JobDone(OnlineJobResult* res) {
@@ -438,15 +438,17 @@ static void UploadJob(OnlineJobReq* req, OnlineJobResult* res, Str hdr) {
     res->hashedSize = stamp.size;
     res->hashedMtime = stamp.mtime;
     TempStr url = fmt("%s&sha1=%s", req->url, str::MemToHexTemp(Str((const char*)digest, dimofi(digest))));
-    HttpRsp linkRsp;
-    HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), hdr, Str{}, &linkRsp);
-    if (linkRsp.httpStatusCode == kHttpStatusOk || linkRsp.httpStatusCode == kHttpStatusUnauthorized) {
+    HttpRsp* linkRsp = HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), hdr, Str{});
+    defer {
+        delete linkRsp;
+    };
+    if (linkRsp->httpStatusCode == kHttpStatusOk || linkRsp->httpStatusCode == kHttpStatusUnauthorized) {
         NoteHttp(res, linkRsp);
         return;
     }
-    HttpRsp rsp;
-    HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), hdr, body, &rsp);
+    HttpRsp* rsp = HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), hdr, body);
     NoteHttp(res, rsp);
+    delete rsp;
 }
 
 // the downloaded file's hash, so it matches its server file by content
@@ -490,24 +492,24 @@ static void JobThread(OnlineJobReq* req) {
     if (req->job == OnlineJob::Upload) {
         UploadJob(req, res, hdr);
     } else if (req->job == OnlineJob::Delete) {
-        HttpRsp rsp;
-        HttpDeleteWithHeaders(req->url, hdr, &rsp);
+        HttpRsp* rsp = HttpDeleteWithHeaders(req->url, hdr);
         NoteHttp(res, rsp);
+        delete rsp;
     } else if (req->job == OnlineJob::Download) {
-        HttpRsp rsp;
-        HttpDownloadWithHeaders(req->url, hdr, req->destPath, &rsp);
+        HttpRsp* rsp = HttpDownloadWithHeaders(req->url, hdr, req->destPath);
         NoteHttp(res, rsp);
-        res->tooBig = rsp.error == kErrFileTooLarge;
-        if (rsp.httpStatusCode == kHttpStatusOk && rsp.error == 0) {
+        res->tooBig = rsp->error == kErrFileTooLarge;
+        if (rsp->httpStatusCode == kHttpStatusOk && rsp->error == 0) {
             HashDownload(req->destPath, res);
         }
+        delete rsp;
     } else {
-        HttpRsp rsp;
-        HttpGetWithHeaders(req->url, hdr, &rsp);
+        HttpRsp* rsp = HttpGetWithHeaders(req->url, hdr);
         NoteHttp(res, rsp);
-        if (rsp.httpStatusCode == kHttpStatusOk) {
-            res->body = str::Dup(ToStr(rsp.data));
+        if (rsp->httpStatusCode == kHttpStatusOk) {
+            res->body = str::Dup(ToStr(rsp->data));
         }
+        delete rsp;
     }
     uitask::Post(MkFunc0(JobDone, res), "OnlineJobDone");
 }

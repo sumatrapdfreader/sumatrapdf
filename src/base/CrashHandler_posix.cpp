@@ -477,9 +477,14 @@ static bool IsHttpClientError(int status) {
 
 static void UploadPending(Str path, Str url) {
     Str report = file::ReadFile(path);
-    HttpRsp rsp;
-    bool ok = len(report) > 0 && HttpPostUrl(url, StrL("text/plain"), {}, report, &rsp);
-    int status = (int)rsp.httpStatusCode;
+    bool ok = false;
+    int status = -1;
+    if (len(report) > 0) {
+        HttpRsp* rsp = HttpPostUrl(url, StrL("text/plain"), {}, report);
+        ok = rsp->ok;
+        status = (int)rsp->httpStatusCode;
+        delete rsp;
+    }
     logf("UploadPending: ok=%d status=%d bytes=%d url=%s\n", (int)ok, status, len(report), url);
     // a report the server refused stays refused; an unreachable server gets another try
     FILETIME now;

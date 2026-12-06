@@ -188,11 +188,11 @@ static void PostRequestFinished(PostRequest* req) {
 }
 
 static void PostRequestThread(PostRequest* req) {
-    HttpRsp rsp;
-    HttpPostUrl(req->url, req->contentType, req->headers, req->body, &rsp);
-    req->statusCode = (uint)rsp.httpStatusCode;
-    req->winErr = (uint)rsp.error;
-    req->response = str::Dup(ToStr(rsp.data));
+    HttpRsp* rsp = HttpPostUrl(req->url, req->contentType, req->headers, req->body);
+    req->statusCode = (uint)rsp->httpStatusCode;
+    req->winErr = (uint)rsp->error;
+    req->response = str::Dup(ToStr(rsp->data));
+    delete rsp;
     auto fn = MkFunc0<PostRequest>(PostRequestFinished, req);
     if (!uitask::Post(fn, "SelectionHandlerPostFinished")) {
         FreePostRequest(req);

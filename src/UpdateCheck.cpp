@@ -651,18 +651,13 @@ static void UpdateCheckAsync(UpdateCheckAsyncData* data) {
     auto updateCheckType = data->updateCheckType;
     HttpRsp* rsp = nullptr;
     for (auto updateInfoURL : updateInfoURLs) {
-        if (rsp) {
-            delete rsp;
-        }
+        delete rsp;
         str::Builder url;
         BuildUpdateURL(url, updateInfoURL, updateCheckType);
-        Str uri = ToStr(url);
-        rsp = new HttpRsp;
-        str::ReplaceWithCopy(&rsp->url, uri);
-        bool ok = HttpGet(uri, rsp, kUpdateInfoMaxBytes);
+        rsp = HttpGet(ToStr(url), kUpdateInfoMaxBytes);
         logf("UpdateCheckAsync: response from '%s': error=%d, status=%d, %d bytes\n%s\n", rsp->url, (int)rsp->error,
              (int)rsp->httpStatusCode, len(rsp->data), ToStr(rsp->data));
-        if (ok) {
+        if (rsp->ok) {
             break;
         }
     }

@@ -136,7 +136,7 @@ static bool PostUrl(Str url, Str headers, Str body, HttpRsp* rspOut) {
     return ok && IsHttpRspOk(rspOut);
 }
 
-bool HttpGet(Str urlA, HttpRsp* rspOut, i64 maxBytes) {
+bool HttpGetInto(Str urlA, HttpRsp* rspOut, i64 maxBytes) {
     logf("HttpGet: url: '%s'\n", urlA);
     rspOut->data.Reset();
     rspOut->error = kHttpErrorSuccess;
@@ -185,7 +185,7 @@ bool HttpGetToFile(Str urlA, Str destFilePath, const Func1<HttpProgress*>& cbPro
     return ok;
 }
 
-bool HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
+bool HttpPostUrlInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
     str::Builder headers;
     if (len(contentType) > 0) {
         headers.Append(fmt("Content-Type: %s", contentType));
@@ -333,24 +333,24 @@ static bool InMemoryRequest(const char* what, HttpMethod method, Str url, Str co
     return ok;
 }
 
-bool HttpGetWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
+bool HttpGetWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut) {
     return InMemoryRequest("HttpGetWithHeaders", HttpMethod::Get, url, Str(), extraHeaders, Str(), rspOut);
 }
 
-bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
+bool HttpDeleteWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut) {
     return InMemoryRequest("HttpDeleteWithHeaders", HttpMethod::Delete, url, Str(), extraHeaders, Str(), rspOut);
 }
 
 // A 3xx is an error; redirects are not followed.
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
-                           HttpPostTarget target) {
+bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
+                               HttpPostTarget target) {
     return InMemoryRequest("HttpPostUrlNoRedirect", HttpMethod::Post, url, contentType, extraHeaders, body, rspOut,
                            target);
 }
 
 // Does not follow redirects. A body over 50 MiB deletes the partial file.
 // Writes destPath.part and renames it, so a failure keeps the last good copy.
-bool HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut) {
+bool HttpDownloadWithHeadersInto(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut) {
     rspOut->data.Reset();
     rspOut->error = kHttpErrorSuccess;
     rspOut->httpStatusCode = kHttpNoStatus;
@@ -515,15 +515,15 @@ static bool WasmRequest(const char* what, Str method, Str url, Str contentType, 
     return isPost ? (sc >= 200 && sc < 300) : sc == 200;
 }
 
-bool HttpGetWithHeaders(Str url, Str, HttpRsp* rspOut) {
+bool HttpGetWithHeadersInto(Str url, Str, HttpRsp* rspOut) {
     return WasmRequest("HttpGetWithHeaders", StrL("GET"), url, Str(), Str(), rspOut);
 }
 
-bool HttpDeleteWithHeaders(Str url, Str, HttpRsp* rspOut) {
+bool HttpDeleteWithHeadersInto(Str url, Str, HttpRsp* rspOut) {
     return WasmRequest("HttpDeleteWithHeaders", StrL("DELETE"), url, Str(), Str(), rspOut);
 }
 
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str, Str body, HttpRsp* rspOut, HttpPostTarget) {
+bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str, Str body, HttpRsp* rspOut, HttpPostTarget) {
     return WasmRequest("HttpPostUrlNoRedirect", StrL("POST"), url, contentType, body, rspOut);
 }
 
@@ -531,7 +531,7 @@ bool HttpPostUrlNoRedirect(Str url, Str contentType, Str, Str body, HttpRsp* rsp
 constexpr DWORD kWasmErrFileTooLarge = 223;
 constexpr i64 kWasmDownloadMaxBytes = (i64)50 << 20;
 
-bool HttpDownloadWithHeaders(Str url, Str, Str destPath, HttpRsp* rspOut) {
+bool HttpDownloadWithHeadersInto(Str url, Str, Str destPath, HttpRsp* rspOut) {
     rspOut->data.Reset();
     rspOut->error = kHttpErrorSuccess;
     rspOut->httpStatusCode = (DWORD)-1;
@@ -555,24 +555,24 @@ bool HttpDownloadWithHeaders(Str url, Str, Str destPath, HttpRsp* rspOut) {
     return sc == 200;
 }
 #else
-bool HttpGetWithHeaders(Str, Str, HttpRsp* rspOut) {
+bool HttpGetWithHeadersInto(Str, Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 
-bool HttpDeleteWithHeaders(Str, Str, HttpRsp* rspOut) {
+bool HttpDeleteWithHeadersInto(Str, Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 
-bool HttpPostUrlNoRedirect(Str, Str, Str, Str, HttpRsp* rspOut, HttpPostTarget) {
+bool HttpPostUrlNoRedirectInto(Str, Str, Str, Str, HttpRsp* rspOut, HttpPostTarget) {
     return NotSupported(rspOut);
 }
 
-bool HttpDownloadWithHeaders(Str, Str, Str, HttpRsp* rspOut) {
+bool HttpDownloadWithHeadersInto(Str, Str, Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 #endif
 
-bool HttpGet(Str, HttpRsp* rspOut, i64) {
+bool HttpGetInto(Str, HttpRsp* rspOut, i64) {
     return NotSupported(rspOut);
 }
 
@@ -580,7 +580,7 @@ bool HttpGetToFile(Str, Str, const Func1<HttpProgress*>&, i64, AtomicBool*) {
     return false;
 }
 
-bool HttpPostUrl(Str, Str, Str, Str, HttpRsp* rspOut) {
+bool HttpPostUrlInto(Str, Str, Str, Str, HttpRsp* rspOut) {
     return NotSupported(rspOut);
 }
 

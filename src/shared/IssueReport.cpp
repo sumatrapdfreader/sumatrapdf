@@ -261,16 +261,19 @@ static TempStr UploadIssueFilesTemp(IssueReportJob* job, Str& link) {
         TempStr headers = fmt("Authorization: Bearer %s\r\nX-Group-Id: %u\r\nIdempotency-Key: %s-%d", job->key, group,
                               operation, slot);
         TempStr url = fmt("%s/api/upload?name=%s", job->server, URLEncodeMayTruncateTemp(f.name));
-        HttpRsp response;
-        if (!HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), headers, data, &response,
-                                   HttpPostTarget::ConfiguredServer)) {
-            Str error = ResultField(ToStr(response.data), StrL("error: "));
+        HttpRsp* response = HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), headers, data,
+                                                  HttpPostTarget::ConfiguredServer);
+        defer {
+            delete response;
+        };
+        if (!response->ok) {
+            Str error = ResultField(ToStr(response->data), StrL("error: "));
             if (error) {
                 return str::Dup(job->arena, fmt(Tr("Could not upload %s: %s").s, f.name, UnescapeResultTemp(error)));
             }
             return str::Dup(job->arena, fmt(Tr("Could not upload %s. Check your connection and try again.").s, f.name));
         }
-        Str id = ResultField(ToStr(response.data), StrL("uploadId: "));
+        Str id = ResultField(ToStr(response->data), StrL("uploadId: "));
         if (!SafeToken(id) || (receipt && !str::Eq(id, receipt))) {
             return Tr("The upload server returned an invalid response.");
         }

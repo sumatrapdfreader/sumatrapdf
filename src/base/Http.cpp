@@ -18,6 +18,57 @@ HttpRsp::~HttpRsp() {
     str::Free(url);
 }
 
+// each platform's request: fills rspOut, returns what goes in HttpRsp.ok
+bool HttpGetInto(Str url, HttpRsp* rspOut, i64 maxBytes);
+bool HttpPostUrlInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut);
+bool HttpGetWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut);
+bool HttpDeleteWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut);
+bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
+                               HttpPostTarget target);
+bool HttpDownloadWithHeadersInto(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut);
+
+static HttpRsp* NewHttpRsp(Str url) {
+    auto* rsp = new HttpRsp;
+    rsp->url = str::Dup(url);
+    return rsp;
+}
+
+HttpRsp* HttpGet(Str url, i64 maxBytes) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpGetInto(url, rsp, maxBytes);
+    return rsp;
+}
+
+HttpRsp* HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpPostUrlInto(url, contentType, extraHeaders, body, rsp);
+    return rsp;
+}
+
+HttpRsp* HttpGetWithHeaders(Str url, Str extraHeaders) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpGetWithHeadersInto(url, extraHeaders, rsp);
+    return rsp;
+}
+
+HttpRsp* HttpDeleteWithHeaders(Str url, Str extraHeaders) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpDeleteWithHeadersInto(url, extraHeaders, rsp);
+    return rsp;
+}
+
+HttpRsp* HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpPostTarget target) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpPostUrlNoRedirectInto(url, contentType, extraHeaders, body, rsp, target);
+    return rsp;
+}
+
+HttpRsp* HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath) {
+    HttpRsp* rsp = NewHttpRsp(url);
+    rsp->ok = HttpDownloadWithHeadersInto(url, extraHeaders, destPath, rsp);
+    return rsp;
+}
+
 bool IsHttpRspOk(const HttpRsp* rsp) {
     if (rsp->error != 0) {
         logf("HttpRspOk: rsp->error %d, should be 0\n", (int)rsp->error);
@@ -138,7 +189,7 @@ TempStr HttpNormalizeHeadersTemp(Str headers) {
 // Blocking, so call it off the ui thread. Returns true on a 2xx; rspOut always
 // carries the status code, the body and the win32 error.
 // extraHeaders is "Name: value" per line (\n or \r\n separated)
-bool HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
+bool HttpPostUrlInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut) {
     bool ok = false;
     DWORD sc = 0;
     HINTERNET hSession = nullptr, hConnect = nullptr, hRequest = nullptr;
@@ -254,8 +305,8 @@ Exit2:
 }
 
 // A 3xx is an error; redirects are not followed.
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
-                           HttpPostTarget target) {
+bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
+                               HttpPostTarget target) {
     bool ok = false;
     DWORD sc = 0;
     HINTERNET hSession = nullptr, hConnect = nullptr, hRequest = nullptr;
@@ -584,13 +635,13 @@ static bool WriteAllBytes(HANDLE h, const void* data, DWORD n) {
     return true;
 }
 
-bool HttpGetWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
+bool HttpGetWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut) {
     return InMemoryRequest(L"GET", "HttpGetWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb,
                            kHttpMemBodyCap);
 }
 
 // Ok: 200
-bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut) {
+bool HttpDeleteWithHeadersInto(Str url, Str extraHeaders, HttpRsp* rspOut) {
     return InMemoryRequest(L"DELETE", "HttpDeleteWithHeaders", url, extraHeaders, rspOut, HttpTarget::SumatraWeb,
                            kHttpMemBodyCap);
 }
@@ -781,13 +832,13 @@ ExitDl:
 }
 
 // Does not follow redirects. A body over 50 MiB deletes the partial file.
-bool HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut) {
+bool HttpDownloadWithHeadersInto(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut) {
     return DownloadToFile("HttpDownloadWithHeaders", url, extraHeaders, destPath, rspOut, HttpTarget::SumatraWeb,
                           kHttpDownloadMaxBytes, nullptr);
 }
 
 // returns false if failed to download or status code is not 200
-bool HttpGet(Str url, HttpRsp* rspOut, i64 maxBytes) {
+bool HttpGetInto(Str url, HttpRsp* rspOut, i64 maxBytes) {
     return InMemoryRequest(L"GET", "HttpGet", url, Str(), rspOut, HttpTarget::AnyUrl, maxBytes);
 }
 

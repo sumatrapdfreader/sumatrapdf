@@ -676,10 +676,13 @@ struct UpdateCheckAsyncData {
 // the update info is under 2 KB, and gets logged whole
 constexpr i64 kUpdateInfoMaxBytes = 1024LL * 1024;
 
-static bool UpdateHttpGet(Str uri, HttpRsp* rsp) {
+// new'd, never null: the caller deletes it
+static HttpRsp* UpdateHttpGet(Str uri) {
 #if OS_WIN
-    return HttpGet(uri, rsp, kUpdateInfoMaxBytes);
+    return HttpGet(uri, kUpdateInfoMaxBytes);
 #else
+    auto* rsp = new HttpRsp;
+    rsp->url = str::Dup(uri);
     gp::HttpRsp gr;
     bool ok = gp::HttpGet(ToGpui(uri), &gr);
     rsp->httpStatusCode = (DWORD)gr.status;
@@ -688,7 +691,8 @@ static bool UpdateHttpGet(Str uri, HttpRsp* rsp) {
         rsp->data.Append(Str((char*)gr.body.els, gr.body.len));
     }
     gp::HttpRspFree(&gr);
-    return ok && gr.status == 200;
+    rsp->ok = ok && gr.status == 200;
+    return rsp;
 #endif
 }
 
@@ -727,9 +731,10 @@ static void UpdateCheckWasmDone(UpdateCheckAsyncData* data, gp::HttpAsyncResult 
     if (gr && gr->body.len > 0) {
         rsp->data.Append(Str((char*)gr->body.els, gr->body.len));
     }
+    rsp->ok = result.ok && gr && gr->status == 200;
     logf("UpdateCheckAsync: response from '%s': error=%d, status=%d, %d bytes\n", rsp->url, (int)rsp->error,
          (int)rsp->httpStatusCode, (int)len(rsp->data));
-    if (result.ok && gr && gr->status == 200) {
+    if (rsp->ok) {
         UpdateCheckFinish(data);
         return;
     }
@@ -770,13 +775,10 @@ static void UpdateCheckAsync(UpdateCheckAsyncData* data) {
         url.Append(StrL("&id="));
         url.Append(MacMachineIdHashTemp());
 #endif
-        Str uri = ToStr(url);
-        rsp = new HttpRsp;
-        str::ReplaceWithCopy(&rsp->url, uri);
-        bool ok = UpdateHttpGet(uri, rsp);
+        rsp = UpdateHttpGet(ToStr(url));
         logf("UpdateCheckAsync: response from '%s': error=%d, status=%d, %d bytes\n", rsp->url, (int)rsp->error,
              (int)rsp->httpStatusCode, (int)len(rsp->data));
-        if (ok) {
+        if (rsp->ok) {
             break;
         }
     }

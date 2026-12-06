@@ -216,12 +216,15 @@ static bool UpdateCaj2pdfLocked() {
     }
 
     TempStr url = fmt("%s/latestver.json", Caj2pdfBaseUrlTemp());
-    HttpRsp rsp;
-    if (!HttpGet(url, &rsp, kMaxLatestVerSize) || !IsHttpRspOk(&rsp)) {
+    HttpRsp* rsp = HttpGet(url, kMaxLatestVerSize);
+    defer {
+        delete rsp;
+    };
+    if (!rsp->ok) {
         logf("caj2pdf: downloading '%s' failed\n", url);
         return false;
     }
-    Str json = ToStr(rsp.data);
+    Str json = ToStr(rsp->data);
     Caj2pdfVer v;
     if (!ParseLatestVer(json, &v)) {
         logf("caj2pdf: invalid '%s'\n", url);

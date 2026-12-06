@@ -1,11 +1,14 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: Simplified BSD (see COPYING.BSD) */
 
+// what the Http* calls return: new'd, never null, the caller deletes it
 struct HttpRsp {
     Str url;
     str::Builder data;
     DWORD error = (DWORD)-1;
     DWORD httpStatusCode = (DWORD)-1;
+    // the request worked: no error and a status the call accepts (see each)
+    bool ok = false;
 
     HttpRsp() = default;
     ~HttpRsp();
@@ -19,24 +22,24 @@ bool IsHttpRspOk(const HttpRsp*);
 
 // maxBytes < 0: no limit. A longer body fails (ERROR_FILE_TOO_LARGE) rather
 // than arriving cut short.
-bool HttpGet(Str url, HttpRsp* rspOut, i64 maxBytes = -1);
+HttpRsp* HttpGet(Str url, i64 maxBytes = -1);
 // cancel: set from another thread to stop the download between chunks
 bool HttpGetToFile(Str url, Str destFilePath, const Func1<HttpProgress*>& cbProgress, i64 maxSize = -1,
                    AtomicBool* cancel = nullptr);
 
-bool HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut);
+HttpRsp* HttpPostUrl(Str url, Str contentType, Str extraHeaders, Str body);
 TempStr HttpNormalizeHeadersTemp(Str headers);
 
 bool OnlineURLAllowed(Str url);
-bool HttpGetWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut);
-bool HttpDeleteWithHeaders(Str url, Str extraHeaders, HttpRsp* rspOut);
+HttpRsp* HttpGetWithHeaders(Str url, Str extraHeaders);
+HttpRsp* HttpDeleteWithHeaders(Str url, Str extraHeaders);
 enum class HttpPostTarget {
     SumatraWeb,
     ConfiguredServer
 };
-bool HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpRsp* rspOut,
-                           HttpPostTarget target = HttpPostTarget::SumatraWeb);
-bool HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath, HttpRsp* rspOut);
+HttpRsp* HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body,
+                               HttpPostTarget target = HttpPostTarget::SumatraWeb);
+HttpRsp* HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath);
 #if !OS_WIN
 TempStr HttpErrorMsgTemp(DWORD err);
 #endif

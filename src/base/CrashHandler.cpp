@@ -200,13 +200,13 @@ static void WriteAndUploadMinidump(Str logText, MINIDUMP_EXCEPTION_INFORMATION* 
         return;
     }
 
-    HttpRsp rsp;
-    bool ok = HttpPostUrl(gCfg.submitUrl, StrL("application/octet-stream"), {}, dump, &rsp);
-    logf("WriteAndUploadMinidump: upload ok=%d status=%u err=%u bytes=%d url=%s\n", (int)ok,
-         (unsigned)rsp.httpStatusCode, (unsigned)rsp.error, dump.len, gCfg.submitUrl);
-    if (ok && kind == DumpKind::FatalCrash && gCfg.onCrashUploaded && !gCfg.UploadsDisabled()) {
-        gCrashUploadDialog = gCfg.onCrashUploaded(gDumpPath, ToStr(rsp.data));
+    HttpRsp* rsp = HttpPostUrl(gCfg.submitUrl, StrL("application/octet-stream"), {}, dump);
+    logf("WriteAndUploadMinidump: upload ok=%d status=%u err=%u bytes=%d url=%s\n", (int)rsp->ok,
+         (unsigned)rsp->httpStatusCode, (unsigned)rsp->error, dump.len, gCfg.submitUrl);
+    if (rsp->ok && kind == DumpKind::FatalCrash && gCfg.onCrashUploaded && !gCfg.UploadsDisabled()) {
+        gCrashUploadDialog = gCfg.onCrashUploaded(gDumpPath, ToStr(rsp->data));
     }
+    delete rsp;
 }
 
 static void HandleCrashWithMinidump() {
