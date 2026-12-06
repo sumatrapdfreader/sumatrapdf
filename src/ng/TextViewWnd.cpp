@@ -92,7 +92,8 @@ gp::El* TextViewView::Render(TextViewView* self, gp::Ctx* cx) {
     gp::El* editor =
         EditStyle(
             cx,
-            gpc::Textarea::New(cx, GStrL("text-view"), &self->text)->H(editorDy)->SoftWrap(false)->Readonly()->IntoEl(),
+            // wrapped, as orig's edit does
+            gpc::Textarea::New(cx, GStrL("text-view"), &self->text)->H(editorDy)->SoftWrap(true)->Readonly()->IntoEl(),
             &self->text, EditLook::Frame)
             ->Mono();
     gp::El* root = gp::Div(cx->a)->SizeFull()->FlexCol()->Bg(theme.tokens.background)->Child(editor);
@@ -138,7 +139,7 @@ void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOpti
     view->text.kind = gp::InputKind::Textarea;
     view->text.mode.kind = gp::LayoutModeKind::PlainText;
     view->text.mode.tabSize = 4;
-    view->text.softWrap = false;
+    view->text.softWrap = true;
     view->text.readonly = true;
     gp::InputSetValue(&view->text, ToGpui(text));
     if (option) {
