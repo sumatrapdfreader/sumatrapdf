@@ -11,6 +11,7 @@ import {
   packCoords,
   sendMessage,
   VK_ESCAPE,
+  VK_LEFT,
   VK_RIGHT,
   WM_KEYDOWN,
   WM_LBUTTONDOWN,
@@ -93,6 +94,14 @@ export async function testit(): Promise<void> {
           return String(raw);
         };
 
+        // Home selects the thumbnail under the mouse pointer, which can sit over
+        // the window when it opens; step back to the first one
+        const opened = await waitForHome(
+          client,
+          (h) => h.entries === 3 && h.sel >= 0 && h.outline[2]! > 0,
+          "issue-6597: Home did not show three thumbnails",
+        );
+        for (let i = opened.sel; i > 0; i--) await key(VK_LEFT);
         const first = await outlineAt(0);
         await key(VK_RIGHT);
         const second = await outlineAt(1);
