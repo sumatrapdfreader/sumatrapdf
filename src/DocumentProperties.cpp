@@ -223,6 +223,8 @@ static void RebuildPropsText(PropertiesWnd* w) {
 }
 
 void OnEutlUpdateDone(EutlUpdateJob* job) {
+    EutlUpdateUnregisterJob(job);
+    EutlUpdateHideProgress(job->win);
     if (job->refreshed) {
         for (PropertiesWnd* w : gPropertiesWindows) {
             if (w->certs) {
@@ -230,9 +232,15 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
             }
         }
     }
+    PropertiesWnd* w = job->hwnd ? FindPropertyWindowByHwnd(job->hwnd) : nullptr;
+    if (w && w->btnUpdateEutl) {
+        w->btnUpdateEutl->SetIsEnabled(true);
+    }
     if (!job->silent && job->hwnd && IsWindow(job->hwnd)) {
+        // a cancelled update is not a failure: the list just stays as it was
+        bool canceled = AtomicBoolGet(&job->cancel);
         MessageBoxW(job->hwnd, CWStrTemp(job->msg), L"EU Trusted List",
-                    MB_OK | (job->ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+                    MB_OK | (job->ok || canceled ? MB_ICONINFORMATION : MB_ICONWARNING));
     }
     str::Free(job->msg);
     delete job;
@@ -241,6 +249,13 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
 void PropertiesWnd::UpdateEutl(VirtMouseEvent*) {
     auto* job = new EutlUpdateJob;
     job->hwnd = hwnd;
+    job->win = FindMainWindowByHwnd(parentHwnd);
+    EutlUpdateRegisterJob(job);
+    // disabled until the update finishes, so a second click can't start
+    // another one while the progress notification shows
+    if (btnUpdateEutl) {
+        btnUpdateEutl->SetIsEnabled(false);
+    }
     auto fn = MkFunc0<EutlUpdateJob>(EutlUpdateThread, job);
     RunAsync(fn, StrL("EutlUpdate"));
 }

@@ -12374,6 +12374,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdCancelPageOcr:
             CancelPageOcr(win);
             break;
+        case CmdCancelEutlUpdate:
+            CancelEutlUpdate(win);
+            break;
         case CmdShowOcrResults:
             ShowOcrResultsDialog(win);
             break;
