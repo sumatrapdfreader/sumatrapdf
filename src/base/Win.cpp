@@ -3250,6 +3250,10 @@ TempStr AtomToStrTemp(ATOM a) {
 //--- misc
 
 uint GuessTextCodepage(Str data, uint defVal) {
+    // MLang is COM: without COM on this thread (a load thread, ng's cli) it
+    // can't be created and every legacy encoding was read as the ANSI codepage.
+    // Declared first, so it's uninitialized after pMLang is released.
+    AutoCoUninitialize com;
     // try to guess the codepage
     AutoReleaseComPtr<IMultiLanguage2> pMLang;
     if (!pMLang.Create(CLSID_CMultiLanguage)) {

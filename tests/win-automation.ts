@@ -556,6 +556,9 @@ export async function launchControlled(
     if (!path || path.startsWith("-")) {
       throw new Error("shared controlled session needs a document path as its last argument");
     }
+    // Connecting first also points ng's input at this process: it goes to the
+    // last pipe connected, which may be a process a test started and quit.
+    const client = await ControlClient.connect(sharedSession.pipe);
     // Cancel a gesture left by the prior test, or the next click only resets it.
     sendMessage(sharedSession.frame, WM_KEYDOWN, VK_ESCAPE, 0);
     sendMessage(sharedSession.frame, WM_COMMAND, cmdId("CmdDiscardChanges"), 0);
@@ -564,7 +567,6 @@ export async function launchControlled(
     if (!sendCopyDataW(sharedSession.frame, kDdeExecute, command)) {
       throw new Error("could not open the next document in the shared SumatraPDF process");
     }
-    const client = await ControlClient.connect(sharedSession.pipe);
     await client.waitForRenderIdle();
     return { proc: sharedSession.proc, client, frame: sharedSession.frame };
   }
