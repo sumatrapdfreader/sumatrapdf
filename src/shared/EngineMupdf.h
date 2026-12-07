@@ -22,6 +22,8 @@ struct FzPageInfo {
     Location loc;   // chapter-aware address; stable across shifts
     // number of the PDF page object; tells pages apart after pages were inserted
     int objNum = 0;
+    // the page's /Rotate; -1 until read. Tells which pages an undo rotated
+    int pdfRotate = -1;
     fz_page* page = nullptr;
 
     // each containz fz_link for this page

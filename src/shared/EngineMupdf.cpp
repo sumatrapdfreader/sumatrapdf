@@ -5868,18 +5868,22 @@ static bool IsLinearizedFile(EngineMupdf* e) {
 
 // one vector, pageCount full entries: PDF, XPS and single-chapter reflow docs
 // Size of each page of a PDF, from its page object.
-static void LoadPdfPageMediaboxes(EngineMupdf* e, const ScopedRecursiveMutex& scope) {
+// rotatedOut, if given, gets the (1-based) pages whose /Rotate changed
+static void LoadPdfPageMediaboxes(EngineMupdf* e, const ScopedRecursiveMutex& scope, Vec<int>* rotatedOut = nullptr) {
     RequireLock(scope, &e->docLock);
     auto* ctx = e->Ctx();
     for (int pageNo = 0; pageNo < e->pageCount; pageNo++) {
         pdf_obj* pageref = nullptr;
         fz_rect mbox{};
         fz_matrix page_ctm{};
+        int rotate = 0;
         fz_var(pageref);
         fz_var(mbox);
+        fz_var(rotate);
         fz_try(ctx) {
             // note: don't pdf_drop_obj() this
             pageref = pdf_lookup_page_obj(ctx, e->pdfdoc, pageNo);
+            rotate = pdf_to_int(ctx, pdf_dict_get_inheritable(ctx, pageref, PDF_NAME(Rotate)));
             pdf_page_obj_transform(ctx, pageref, &mbox, &page_ctm);
             mbox = fz_transform_rect(mbox, page_ctm);
         }
@@ -5896,6 +5900,12 @@ static void LoadPdfPageMediaboxes(EngineMupdf* e, const ScopedRecursiveMutex& sc
         }
         FzPageInfo* pageInfo = (*e->chapterPages[0])[pageNo];
         pageInfo->mediabox = ToRectF(mbox);
+        if (pageInfo->pdfRotate != rotate) {
+            if (pageInfo->pdfRotate >= 0 && rotatedOut) {
+                VecAppend(*rotatedOut, pageNo + 1);
+            }
+            pageInfo->pdfRotate = rotate;
+        }
     }
 }
 
@@ -13553,8 +13563,9 @@ static void MoveOutlinePages(fz_outline* item, const Vec<int>& newPageNo, int nP
 }
 
 // Rebuilds the page table after pages were inserted or removed. Annotations of
-// removed pages go to removedOut. False if the pages are as they were
-static bool SyncPageTable(const PageRenderScope& scope, Vec<Annotation*>& removedOut) {
+// removed pages go to removedOut, the pages whose /Rotate changed to rotatedOut.
+// False if the pages are as they were (rotatedOut is then not filled in)
+static bool SyncPageTable(const PageRenderScope& scope, Vec<Annotation*>& removedOut, Vec<int>& rotatedOut) {
     EngineMupdf* e = scope.GetEngine();
     Vec<int> nums;
     if (!GetPageObjNums(e, nums) || len(nums) == 0) {
@@ -13632,7 +13643,7 @@ static bool SyncPageTable(const PageRenderScope& scope, Vec<Annotation*>& remove
     }
     {
         ScopedRecursiveMutex docScope(&e->docLock);
-        LoadPdfPageMediaboxes(e, docScope);
+        LoadPdfPageMediaboxes(e, docScope, &rotatedOut);
         LoadPdfPageLabels(e, docScope);
         MoveOutlinePages(e->outline, newPageNo, n);
         if (e->tocTree) {
@@ -13659,6 +13670,43 @@ static bool RecordPageObjNums(const PageRenderScope& scope) {
     }
     e->pageTreeEdited = true;
     return true;
+}
+
+// A rotated page is laid out anew: what was loaded for it (display list, text,
+// links, annotation bounds) is in its old orientation. Its annotations go to
+// removedOut and come back fresh when the page loads again
+static void ReleaseRotatedPage(EngineMupdf* e, int pageNo, Vec<Annotation*>& removedOut) {
+    Vec<FzPageInfo*>* pages = e->chapterPages[0];
+    if (pageNo < 1 || pageNo > len(*pages)) {
+        return;
+    }
+    FzPageInfo* pi = (*pages)[pageNo - 1];
+    for (Vec<Annotation*>* wrappers : {&pi->annotations, &pi->widgets}) {
+        for (Annotation* w : *wrappers) {
+            w->pdfannot = nullptr;
+            VecAppend(removedOut, w);
+        }
+        VecReset(*wrappers);
+    }
+    FreePageInfo(e->Ctx(), pi);
+    e->InvalidateTextForPage(pageNo);
+}
+
+// After the pages were inserted, removed or rotated (or an undo / redo of that):
+// bring the page table, sizes and loaded pages in line with the document
+static void SyncPageGeometry(const PageRenderScope& scope, Vec<Annotation*>& removedOut) {
+    EngineMupdf* e = scope.GetEngine();
+    Vec<int> rotated;
+    if (!SyncPageTable(scope, removedOut, rotated)) {
+        ScopedRecursiveMutex docScope(&e->docLock);
+        LoadPdfPageMediaboxes(e, docScope, &rotated);
+    }
+    for (int pageNo : rotated) {
+        ReleaseRotatedPage(e, pageNo, removedOut);
+    }
+    if (len(rotated) > 0) {
+        logf("SyncPageGeometry: %d pages rotated\n", len(rotated));
+    }
 }
 
 static void SyncPagesAfterUndoRedo(EngineMupdf* e, Vec<Annotation*>& removedOut);
@@ -13735,6 +13783,54 @@ bool EngineMupdfInsertBlankPage(EngineBase* engine, int afterPage) {
     return true;
 }
 
+// Turns page pageNo by degrees (a multiple of 90, positive is clockwise) in the
+// PDF, by its /Rotate. One undo step. The page's annotations go to removedOut:
+// they come back when it loads again. The caller must stop renders first
+bool EngineMupdfRotatePage(EngineBase* engine, int pageNo, int degrees, Vec<Annotation*>& removedOut) {
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->HasChapters() || pageNo < 1 || pageNo > e->pageCount || degrees % 90 != 0) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    {
+        PageRenderScope scope(e);
+        if (!RecordPageObjNums(scope)) {
+            return false;
+        }
+    }
+    bool ok = false;
+    {
+        ScopedRecursiveMutex docScope(&e->docLock);
+        fz_var(ok);
+        fz_try(ctx) {
+            pdf_obj* page = pdf_lookup_page_obj(ctx, e->pdfdoc, pageNo - 1);
+            int rotate = pdf_to_int(ctx, pdf_dict_get_inheritable(ctx, page, PDF_NAME(Rotate)));
+            rotate = (((rotate + degrees) % 360) + 360) % 360;
+            pdf_begin_operation(ctx, e->pdfdoc, "Rotate page");
+            fz_try(ctx) {
+                pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), rotate);
+                pdf_end_operation(ctx, e->pdfdoc);
+            }
+            fz_catch(ctx) {
+                pdf_abandon_operation(ctx, e->pdfdoc);
+                fz_rethrow(ctx);
+            }
+            ok = true;
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            logf("EngineMupdfRotatePage: failed for page %d\n", pageNo);
+        }
+    }
+    if (!ok) {
+        return false;
+    }
+    SyncPagesAfterUndoRedo(e, removedOut);
+    e->modifiedAnnotations = true;
+    StartLoadingFileBytes(e);
+    return true;
+}
+
 // Undo / redo restores objects under our feet: MuPDF re-syncs each open page,
 // which frees the pdf_annot of an annotation that went away and makes a fresh
 // one for an annotation that came back. Bring our wrappers in line and drop
@@ -13743,7 +13839,7 @@ static void SyncPagesAfterUndoRedo(EngineMupdf* e, Vec<Annotation*>& removedOut)
     auto* ctx = e->Ctx();
     PageRenderScope scope(e);
     if (e->pageTreeEdited) {
-        SyncPageTable(scope, removedOut);
+        SyncPageGeometry(scope, removedOut);
     }
     ForEachPageInfo(e, [&](FzPageInfo* pi) {
         if (!pi || !pi->page) {

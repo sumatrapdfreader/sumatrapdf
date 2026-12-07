@@ -475,6 +475,7 @@ import { testit as inkAnnotationPlacement } from "./ink-annotation-placement.ts"
 import { testit as inkEraser } from "./ink-eraser.ts";
 import { testit as penDrawGestures } from "./pen-draw-gestures.ts";
 import { testit as insertBlankPage } from "./insert-blank-page.ts";
+import { testit as rotatePdfPage } from "./rotate-pdf-page.ts";
 import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as pdfScriptEvents } from "./pdf-script-events.ts";
 import { testit as ctrlTabResize } from "./ctrl-tab-resize.ts";
@@ -919,6 +920,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ink-eraser", inkEraser],
   ["pen-draw-gestures", penDrawGestures],
   ["insert-blank-page", insertBlankPage],
+  ["rotate-pdf-page", rotatePdfPage],
   ["laser-trail", laserTrail],
   ["pdf-script-events", pdfScriptEvents],
   ["ctrl-tab-resize", ctrlTabResize],

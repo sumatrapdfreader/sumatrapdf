@@ -447,6 +447,8 @@ const CommandInfo gCommands[] = {
     {CmdShowScannedRegionText, "CmdShowScannedRegionText\0", StrL("View Recognized Region Text")},
     {CmdInkEraser, "CmdInkEraser\0", StrL("Ink Eraser")},
     {CmdInsertBlankPage, "CmdInsertBlankPage\0", StrL("Insert Blank Page")},
+    {CmdRotatePdfPageLeft, "CmdRotatePdfPageLeft\0", StrL("Rotate Page Left in PDF")},
+    {CmdRotatePdfPageRight, "CmdRotatePdfPageRight\0", StrL("Rotate Page Right in PDF")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

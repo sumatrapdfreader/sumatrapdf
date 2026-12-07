@@ -3283,6 +3283,34 @@ void InsertBlankPageInTab(WindowTab* tab) {
     MainWindowRerender(win, true);
 }
 
+// Turns the current page by degrees (positive: clockwise) in the PDF, not just
+// in the view. Undo turns it back
+void RotatePageInTab(WindowTab* tab, int degrees) {
+    DisplayModel* dm = tab && tab->win ? tab->AsFixed() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || !EngineMupdfIsPdf(engine) || !EngineSupportsAnnotations(engine)) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    int pageNo = dm->CurrentPageNo();
+    PreparePageCountChange(tab);
+    ScrollState ss = dm->GetScrollState();
+    Vec<Annotation*> removed;
+    bool ok = EngineMupdfRotatePage(engine, pageNo, degrees, removed);
+    for (Annotation* a : removed) {
+        DeleteAnnotationFromUI(a);
+    }
+    if (!ok) {
+        ShowWarningNotification(win, Tr("Failed to rotate the page"), kNotif5SecsTimeOut);
+        MainWindowRerender(win);
+        return;
+    }
+    FinishPageCountChange(tab, ss);
+    dm->GoToPage(pageNo, true);
+    ToolbarUpdateStateForWindow(win, true);
+    MainWindowRerender(win, true);
+}
+
 void UndoRedoInTab(WindowTab* tab, bool redo) {
     if (!tab) {
         return;
@@ -3323,7 +3351,8 @@ void UndoRedoInTab(WindowTab* tab, bool redo) {
     for (Annotation* a : removed) {
         DeleteAnnotationFromUI(a);
     }
-    if (pagesMayMove && engine->PageCount() != dm->PageCount()) {
+    if (pagesMayMove) {
+        // pages may also have turned, which changes their size
         FinishPageCountChange(tab, ss);
     }
     // the wrapper deletes above mark the document modified; the journal knows better

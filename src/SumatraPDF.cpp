@@ -12930,6 +12930,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             InsertBlankPageInTab(tab);
             return 0;
 
+        case CmdRotatePdfPageLeft:
+            RotatePageInTab(tab, -90);
+            return 0;
+
+        case CmdRotatePdfPageRight:
+            RotatePageInTab(tab, 90);
+            return 0;
+
         case CmdAnnotationHighlightBrush: {
             // The highlighter is a mode: every text selection finished while
             // it's on is highlighted (the placement commit), until Esc. Text

@@ -6538,6 +6538,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             InsertBlankPageInTab(tab);
             break;
 
+        case CmdRotatePdfPageLeft:
+            RotatePageInTab(tab, -90);
+            break;
+
+        case CmdRotatePdfPageRight:
+            RotatePageInTab(tab, 90);
+            break;
+
         case CmdInsertTextSnippet:
             InsertTextSnippet(win, cmd, Point{});
             break;

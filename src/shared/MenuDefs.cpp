@@ -1385,6 +1385,14 @@ MenuDef menuDefDocumentOperations[] = {
         CmdInsertBlankPage,
     },
     {
+        TrN("Rotate Page Left in PDF"),
+        CmdRotatePdfPageLeft,
+    },
+    {
+        TrN("Rotate Page Right in PDF"),
+        CmdRotatePdfPageRight,
+    },
+    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },

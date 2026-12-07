@@ -447,6 +447,8 @@ const commandsRaw = [
     "CmdShowScannedRegionText", "View Recognized Region Text",
     "CmdInkEraser", "Ink Eraser",
     "CmdInsertBlankPage", "Insert Blank Page",
+    "CmdRotatePdfPageLeft", "Rotate Page Left in PDF",
+    "CmdRotatePdfPageRight", "Rotate Page Right in PDF",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

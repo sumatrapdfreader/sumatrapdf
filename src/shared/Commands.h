@@ -440,8 +440,10 @@ enum {
     CmdShowScannedRegionText = 634,
     CmdInkEraser = 635,
     CmdInsertBlankPage = 636,
+    CmdRotatePdfPageLeft = 637,
+    CmdRotatePdfPageRight = 638,
 
-    CmdLast = 636,
+    CmdLast = 638,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
