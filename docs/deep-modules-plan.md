@@ -10,8 +10,8 @@ function. No behavior change unless noted.
   `bun cmd/build.ts -dbg` and `bun cmd/ng-build.ts -dbg`. Update `src/ng/`
   callers too.
 - App-only phases: `bun cmd/build.ts -dbg`.
-- clang-format every touched `.cpp`/`.h` under `src/` (`bun cmd/ng-format.ts`
-  formats ng).
+- clang-format every touched `.cpp`/`.h` under `src/` (`bun cmd/format.ts`,
+  or `bun cmd/format.ts <files>` for just those).
 - Follow AGENTS.md: enums instead of bool params, `len(x)`, no prose in
   headers, minimal diff, no unrelated edits.
 - Re-verify each claim (line numbers drift); skip a site when it differs

@@ -16,7 +16,9 @@ async function globFiles(patterns: string[]): Promise<string[]> {
 
 const whitelisted = ["resource.h", "version.h", "translationlangs.cpp"];
 
+// src/ng formats its resource.h and Version.h like everything else
 function isWhitelisted(path: string): boolean {
+  if (path.replaceAll("\\", "/").startsWith("src/ng/")) return false;
   const name = basename(path).toLowerCase();
   return whitelisted.includes(name);
 }
@@ -44,24 +46,33 @@ async function formatTsFiles(): Promise<void> {
 }
 
 function usage(): string {
-  return `Usage: bun cmd/format.ts [-ts]
+  return `Usage: bun cmd/format.ts [-ts] [files...]
 
   (no options)  format C/C++ sources with clang-format and .ts sources with prettier
   -ts           only run prettier on the .ts sources
+  files...      only clang-format these files
 `;
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const tsOnly = args.includes("-ts");
-  const unknown = args.filter((a) => a !== "-ts");
+  const unknown = args.filter((a) => a.startsWith("-") && a !== "-ts");
   if (unknown.length > 0) {
     console.error(`unknown option: ${unknown[0]}\n`);
     console.error(usage());
     process.exit(1);
   }
+  const fileArgs = args.filter((a) => !a.startsWith("-"));
+  if (tsOnly && fileArgs.length > 0) {
+    console.error("-ts doesn't take files\n");
+    console.error(usage());
+    process.exit(1);
+  }
 
-  await formatTsFiles();
+  if (fileArgs.length === 0) {
+    await formatTsFiles();
+  }
   if (tsOnly) {
     return;
   }
@@ -92,10 +103,11 @@ async function main() {
     "src/previewer/*.h",
     "src/mupdf/*.c",
     "src/mupdf/*.h",
+    "src/ng/**/*.{cpp,c,h}",
   ];
 
-  const files = await globFiles(patterns);
-  const toFormat = files.filter((f) => !isWhitelisted(f));
+  const files = fileArgs.length > 0 ? fileArgs : await globFiles(patterns);
+  const toFormat = fileArgs.length > 0 ? files : files.filter((f) => !isWhitelisted(f));
 
   const concurrency = cpus().length;
   let i = 0;

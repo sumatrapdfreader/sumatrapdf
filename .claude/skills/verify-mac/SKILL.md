@@ -72,8 +72,8 @@ pkill -f "SumatraPDF.app/Contents/MacOS/SumatraPDF -for-testing"
   window into a PNG at backing scale (tabs, toolbar, canvas, overlays, gpui
   popups); `all` adds its other windows (tool windows, with title bars) where
   they are on screen. A WKWebView (AI chat) comes from its own snapshot.
-- `clang-format` is not installed, so `bun cmd/ng-format.ts` does nothing; say
-  so instead of claiming the C/C++ edits are formatted.
+- Without `clang-format` on PATH, `bun cmd/format.ts` fails; say so instead of
+  claiming the C/C++ edits are formatted.
 - Quit what you launch. `pkill -f` with the `-for-testing` argument in the
   pattern leaves the user's own instance alone.
 - Unit tests: `bun cmd/ng-build.ts -dbg test_util -run -- -for-ai` (but

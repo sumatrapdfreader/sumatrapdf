@@ -104,7 +104,7 @@ Settings.
 Ng scripts use the `cmd/ng-` prefix, with build helpers under `cmd/helper/ng-`.
 Use `ng-gen-commands.ts` and `ng-gen-settings.ts` for ng generated headers;
 the original generators still write the original app's files. Format ng
-C/C++ with `bun cmd/ng-format.ts`. Embedded byte arrays are generated and
+C/C++ with `bun cmd/format.ts`, which formats the original app too. Embedded byte arrays are generated and
 ignored; shared sources and headers are staged under each build's
 `generated/shared/` so their includes use ng headers. To diverge a shared file,
 copy it into `src/ng` and remove it from `ng-shared.ts`, then update its target.
