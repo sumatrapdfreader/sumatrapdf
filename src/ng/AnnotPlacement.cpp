@@ -426,6 +426,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
             StrL("inkPlacement active=0 notification=0 cursor=0 mouseDown=0 strokes=0 points=0 cmd=0 page=-1 "
                  "message=\n"));
         out.Append(StrL("highlighterPlacement active=0 notification=0 cmd=0 message=\n"));
+        out.Append(EraserPlacementDumpLineTemp(nullptr));
         return ToStrTemp(out);
     }
 
@@ -514,6 +515,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
         out.Append(fmt("highlighterPlacement active=%d notification=%d cmd=%d message=%s\n", on ? 1 : 0, notif ? 1 : 0,
                        on ? p.cmdId : 0, message));
     }
+    out.Append(EraserPlacementDumpLineTemp(win));
     out.Append(LaserTrailStateTemp(win->laserTrail, IsLaserPointerActive()));
     out.Append(PdfScriptEventsStateTemp());
     return ToStrTemp(out);

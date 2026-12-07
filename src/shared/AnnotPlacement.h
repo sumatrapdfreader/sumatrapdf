@@ -43,6 +43,10 @@ bool AnnotationPlacementOnSetCursor(MainWindow*);
 bool AnnotationPlacementOnKeyDown(MainWindow*, WPARAM);
 bool AnnotationPlacementOnKeyDown(MainWindow*, int vkey);
 bool AnnotationPlacementEraseAt(MainWindow*, Point);
+bool IsPlacingEraser(MainWindow*);
+void AnnotationPlacementEraseDown(MainWindow*, Point);
+void AnnotationPlacementEraseMove(MainWindow*, Point);
+void AnnotationPlacementEraseEnd(MainWindow*);
 void AnnotationPlacementOnSelectionStop(MainWindow*);
 
 void PaintAnnotationPlacement(MainWindow*, HDC, DisplayModel*);

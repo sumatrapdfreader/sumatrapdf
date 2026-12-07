@@ -445,6 +445,7 @@ const commandsRaw = [
     "CmdInstallPortable", "Install...",
     "CmdFileAssociations", "File Associations...",
     "CmdShowScannedRegionText", "View Recognized Region Text",
+    "CmdInkEraser", "Ink Eraser",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

@@ -118,6 +118,34 @@ static void SetInkAnnotationPlacementCursor() {
     }
 }
 
+// a circle as big as what the eraser reaches: dark with a light ring, so it
+// shows on any page
+static const char* kEraserCursorSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <circle cx="12" cy="12" r="11" stroke="#ffffff" stroke-width="2" />
+  <circle cx="12" cy="12" r="10" stroke="#000000" stroke-width="1.5" />
+</svg>)";
+
+static HCURSOR gCursorEraser = nullptr;
+
+static void SetEraserCursor() {
+    static int cursorDx = 0;
+    int dx = (2 * DpiScale(kInkEraserRadiusPx)) + 1;
+    // the dpi of the window's screen can change
+    if (!gCursorEraser || dx != cursorDx) {
+        if (gCursorEraser) {
+            DestroyCursor(gCursorEraser);
+        }
+        gCursorEraser = CreateSvgPlacementCursor(kEraserCursorSvg, dx, dx, ThemeWindowTextColor(), dx / 2, dx / 2);
+        cursorDx = dx;
+    }
+    if (gCursorEraser) {
+        SetCursor(gCursorEraser);
+    } else {
+        SetCursorCached(IDC_CROSS);
+    }
+}
+
 void SetPlacementCursor(MainWindow* win) {
     switch (KindOf(win)) {
         case AnnotPlacementKind::Text:
@@ -125,6 +153,9 @@ void SetPlacementCursor(MainWindow* win) {
             break;
         case AnnotPlacementKind::Ink:
             SetInkAnnotationPlacementCursor();
+            break;
+        case AnnotPlacementKind::Eraser:
+            SetEraserCursor();
             break;
         case AnnotPlacementKind::FreeText:
         case AnnotPlacementKind::Stamp:
@@ -567,6 +598,9 @@ static bool PointDumpCursor(AnnotPlacementKind kind, bool active) {
 }
 
 bool PlacementDumpCursor(MainWindow*, AnnotPlacementKind kind, bool active) {
+    if (active && kind == AnnotPlacementKind::Eraser) {
+        return gCursorEraser && GetCursor() == gCursorEraser;
+    }
     return PointDumpCursor(kind, active);
 }
 
@@ -594,6 +628,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
             StrL("inkPlacement active=0 notification=0 cursor=0 mouseDown=0 strokes=0 points=0 cmd=0 page=-1 "
                  "message=\n"));
         out.Append(StrL("highlighterPlacement active=0 notification=0 cmd=0 message=\n"));
+        out.Append(EraserPlacementDumpLineTemp(nullptr));
         return ToStrTemp(out);
     }
 
@@ -666,6 +701,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
         out.Append(fmt("highlighterPlacement active=%d notification=%d cmd=%d message=%s\n", on ? 1 : 0, notif ? 1 : 0,
                        on ? p.cmdId : 0, message));
     }
+    out.Append(EraserPlacementDumpLineTemp(win));
     out.Append(LaserTrailStateTemp(win->laserTrail, IsLaserPointerActive()));
     out.Append(PdfScriptEventsStateTemp());
     return ToStrTemp(out);

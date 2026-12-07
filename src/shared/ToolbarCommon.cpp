@@ -637,6 +637,7 @@ void EnsureAnnotPresetColor(int cmdId, Color col) {
 ToolbarButtonInfo gPdfAnnotationButtons[] = {
     {gIconAnnotHighlightBrush, CmdAnnotationHighlightBrush, TrN("Highlighter: select text to highlight it")},
     {gIconAnnotInk, CmdCreateAnnotInk, TrN("Ink")},
+    {gIconInkEraser, CmdInkEraser, TrN("Ink Eraser")},
     {gIconAnnotHighlight, CmdCreateAnnotHighlight, TrN("Highlight Selection")},
     {gIconAnnotUnderline, CmdCreateAnnotUnderline, TrN("Underline")},
     {gIconAnnotSquiggly, CmdCreateAnnotSquiggly, TrN("Squiggly")},

@@ -366,6 +366,7 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdInsertImage,
     CmdSignWithImage,
     CmdAnnotationHighlightBrush,
+    CmdInkEraser,
     CmdFindAnnotation,
     CmdCutAnnotation,
     CmdCopyAnnotation,

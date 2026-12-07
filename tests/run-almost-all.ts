@@ -472,6 +472,7 @@ import { testit as polylineAnnotationPlacement } from "./polyline-annotation-pla
 import { testit as shapeAnnotationPlacement } from "./shape-annotation-placement.ts";
 import { testit as redactAnnotations } from "./redact-annotations.ts";
 import { testit as inkAnnotationPlacement } from "./ink-annotation-placement.ts";
+import { testit as inkEraser } from "./ink-eraser.ts";
 import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as pdfScriptEvents } from "./pdf-script-events.ts";
 import { testit as ctrlTabResize } from "./ctrl-tab-resize.ts";
@@ -913,6 +914,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-2799", issue2799],
   ["ink-thickness", inkThickness],
   ["ink-annotation-placement", inkAnnotationPlacement],
+  ["ink-eraser", inkEraser],
   ["laser-trail", laserTrail],
   ["pdf-script-events", pdfScriptEvents],
   ["ctrl-tab-resize", ctrlTabResize],

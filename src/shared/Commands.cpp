@@ -445,6 +445,7 @@ const CommandInfo gCommands[] = {
     {CmdInstallPortable, "CmdInstallPortable\0", StrL("Install...")},
     {CmdFileAssociations, "CmdFileAssociations\0", StrL("File Associations...")},
     {CmdShowScannedRegionText, "CmdShowScannedRegionText\0", StrL("View Recognized Region Text")},
+    {CmdInkEraser, "CmdInkEraser\0", StrL("Ink Eraser")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

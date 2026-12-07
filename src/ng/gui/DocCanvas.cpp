@@ -4325,7 +4325,8 @@ void DocCanvasView::OnTouchHold(DocCanvasView* self, gp::Ctx* cx, const gp::Tick
 
 // orig's OnPointerMessage: a pen contact is a left-button press, barrel or
 // not, without Windows' mouse promotion (no press-and-hold right click). The
-// eraser end erases ink while the ink tool is on. Hover still comes as mouse.
+// eraser end erases ink while the ink tool or the eraser is on, a stroke of it
+// one undo step. Hover still comes as mouse.
 static void OnPenTouch(DocCanvasView* self, gp::Ctx* cx, const gp::TouchEvent* ev) {
     MainWindow* win = self->win;
     Point pt;
@@ -4338,10 +4339,12 @@ static void OnPenTouch(DocCanvasView* self, gp::Ctx* cx, const gp::TouchEvent* e
     }
     SetCanvasModifiers(ev->modifiers);
 
-    if (ev->eraser && IsPlacingInkAnnotation(win)) {
+    if (ev->eraser && (IsPlacingInkAnnotation(win) || IsPlacingEraser(win))) {
         bool ended = ev->phase == gp::TouchPhase::Ended || ev->phase == gp::TouchPhase::Cancelled;
-        if (!ended) {
-            AnnotationPlacementEraseAt(win, pt);
+        if (ended) {
+            AnnotationPlacementEraseEnd(win);
+        } else {
+            AnnotationPlacementEraseDown(win, pt);
         }
         return;
     }

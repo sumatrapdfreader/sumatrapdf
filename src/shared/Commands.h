@@ -438,8 +438,9 @@ enum {
     CmdInstallPortable = 632,
     CmdFileAssociations = 633,
     CmdShowScannedRegionText = 634,
+    CmdInkEraser = 635,
 
-    CmdLast = 634,
+    CmdLast = 635,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -9,6 +9,9 @@ extern Kind kNotifPolyLineAnnotationPlacement;
 extern Kind kNotifShapeAnnotationPlacement;
 extern Kind kNotifInkAnnotationPlacement;
 extern Kind kNotifHighlighterPlacement;
+extern Kind kNotifEraserPlacement;
+// how far from the cursor the eraser reaches, in screen pixels at 96 dpi
+constexpr int kInkEraserRadiusPx = 10;
 void FreeTextPlacementArgs(int cmdId, AnnotCreateArgs& args);
 int FreeTextFontSize(const AnnotCreateArgs& args);
 float FreeTextPadding(const AnnotCreateArgs& args);
@@ -62,6 +65,7 @@ void PlacementRunCreateCmd(MainWindow* win, int cmdId, Point pt);
 bool IsDragDistance(int x1, int x2, int y1, int y2);
 
 TempStr PointPlacementDumpLineTemp(MainWindow* win, AnnotPlacementKind kind, Str key, bool svgCursor);
+TempStr EraserPlacementDumpLineTemp(MainWindow* win);
 
 constexpr float kStampAnnotDefaultDy = 50.f;
 

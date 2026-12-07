@@ -4580,11 +4580,13 @@ static bool OnPointerMessage(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LP
     SumatraPointerPenInfo penInfo{};
     bool eraser = DynGetPointerPenInfo && DynGetPointerPenInfo(pointerId, &penInfo) &&
                   (penInfo.penFlags & (kSumatraPenFlagInverted | kSumatraPenFlagEraser)) != 0;
-    if (eraser && IsPlacingInkAnnotation(win)) {
+    if (eraser && (IsPlacingInkAnnotation(win) || IsPlacingEraser(win))) {
         WORD flags = HIWORD(wp);
         bool inContact = (flags & kSumatraPointerMessageFlagInContact) != 0;
         if (msg == WM_POINTERDOWN || (msg == WM_POINTERUPDATE && inContact)) {
-            AnnotationPlacementEraseAt(win, pt);
+            AnnotationPlacementEraseDown(win, pt);
+        } else {
+            AnnotationPlacementEraseEnd(win);
         }
         return true;
     }
@@ -4900,6 +4902,7 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
         case WM_CAPTURECHANGED:
             ReadingBarCancelDrag(win);
             LaserTrailOnCaptureChanged(win, (HWND)lp);
+            AnnotationPlacementEraseEnd(win);
             return 0;
 
         case WM_LBUTTONDBLCLK:

@@ -40,6 +40,8 @@ Kind kNotifInkAnnotationPlacement = "notifInkAnnotationPlacement";
 
 Kind kNotifHighlighterPlacement = "notifHighlighterPlacement";
 
+Kind kNotifEraserPlacement = "notifEraserPlacement";
+
 // The same values the create path will use, so the preview shows what the
 // click creates.
 void FreeTextPlacementArgs(int cmdId, AnnotCreateArgs& args) {
@@ -84,6 +86,7 @@ void AnnotPlacement::Reset() {
     mouseDown = false;
     didDrag = false;
     constrain = false;
+    erasing = false;
 }
 
 AnnotPlacementKind KindOf(MainWindow* win) {
@@ -108,6 +111,8 @@ Kind NotifGroupForKind(AnnotPlacementKind kind) {
             return kNotifInkAnnotationPlacement;
         case AnnotPlacementKind::Highlighter:
             return kNotifHighlighterPlacement;
+        case AnnotPlacementKind::Eraser:
+            return kNotifEraserPlacement;
         default:
             return nullptr;
     }
@@ -142,6 +147,8 @@ AnnotPlacementKind PlacementKindFromCommand(int cmdId) {
             return AnnotPlacementKind::Ink;
         case CmdAnnotationHighlightBrush:
             return AnnotPlacementKind::Highlighter;
+        case CmdInkEraser:
+            return AnnotPlacementKind::Eraser;
         default:
             return AnnotPlacementKind::None;
     }
@@ -185,6 +192,10 @@ bool IsPlacingHighlighterAnnotation(MainWindow* win) {
     return KindOf(win) == AnnotPlacementKind::Highlighter;
 }
 
+bool IsPlacingEraser(MainWindow* win) {
+    return KindOf(win) == AnnotPlacementKind::Eraser;
+}
+
 bool HasPreview(AnnotPlacementKind kind) {
     return kind == AnnotPlacementKind::FreeText || kind == AnnotPlacementKind::Stamp ||
            kind == AnnotPlacementKind::Caret || kind == AnnotPlacementKind::FileAttachment ||
@@ -222,6 +233,8 @@ Str PlacementNotification(AnnotPlacementKind kind, bool circle, int cmdId) {
             return Tr("Draw ink annotation. Release to finish. **Esc** to cancel.");
         case AnnotPlacementKind::Highlighter:
             return Tr("Select text to highlight it. **Esc** or **Enter** to finish.");
+        case AnnotPlacementKind::Eraser:
+            return Tr("Drag over ink strokes to erase them. **Esc** to finish.");
         default:
             return {};
     }
@@ -480,8 +493,6 @@ bool AnnotationPlacementOnSetCursor(MainWindow* win) {
     return true;
 }
 
-constexpr int kInkEraserRadiusPx = 10;
-
 bool AppendInkPoint(MainWindow* win, DisplayModel* dm, Point pt) {
     AnnotPlacement& p = win->annotPlacement;
     int pageNo = p.pageNo;
@@ -500,8 +511,11 @@ bool AppendInkPoint(MainWindow* win, DisplayModel* dm, Point pt) {
     return true;
 }
 
+// Removes the ink under pt: strokes not yet committed and those of saved ink
+// annotations. Works with the eraser tool and with a pen's eraser end while
+// the ink tool is on.
 bool AnnotationPlacementEraseAt(MainWindow* win, Point pt) {
-    if (!IsPlacingInkAnnotation(win)) {
+    if (!IsPlacingInkAnnotation(win) && !IsPlacingEraser(win)) {
         return false;
     }
     DisplayModel* dm = win->AsFixed();
@@ -530,9 +544,16 @@ bool AnnotationPlacementEraseAt(MainWindow* win, Point pt) {
         if (Type(annot) != AnnotationType::Ink || PageNo(annot) != pageNo) {
             continue;
         }
+        // a drag erases at many points: skip strokes that are far away without
+        // asking the document, which a render may be holding
+        RectF area = GetRect(annot);
+        area.Inflate(radius, radius);
+        if (!area.Contains(pagePt)) {
+            continue;
+        }
         InkEraseResult result = EraseAnnotationInk(annot, pagePt, radius);
         if (result == InkEraseResult::Empty) {
-            DeleteAnnotationAndUpdateUI(tab, annot);
+            DeleteAnnotationFromUI(annot);
             savedChanged = true;
         } else if (result == InkEraseResult::Changed) {
             savedChanged = true;
@@ -540,11 +561,59 @@ bool AnnotationPlacementEraseAt(MainWindow* win, Point pt) {
     }
     if (savedChanged) {
         RefreshAnnotationLists(tab);
-        MainWindowRerender(win);
+        RerenderTabPage(tab, pageNo);
+        if (!p.erasing) {
+            ToolbarUpdateStateForWindow(win, true);
+        }
     } else if (pendingChanged) {
         win->RedrawCanvas();
     }
     return true;
+}
+
+// A drag of the eraser (or of a pen's eraser end) is one undo step
+void AnnotationPlacementEraseDown(MainWindow* win, Point pt) {
+    AnnotPlacement& p = win->annotPlacement;
+    if (p.erasing) {
+        AnnotationPlacementEraseMove(win, pt);
+        return;
+    }
+    p.erasing = true;
+    p.pos = pt;
+    BeginPdfEditOperation(win, "Erase ink");
+    AnnotationPlacementEraseAt(win, pt);
+}
+
+// Erases along the way from the last point: a fast drag moves further between
+// two mouse moves than the eraser is wide
+void AnnotationPlacementEraseMove(MainWindow* win, Point pt) {
+    AnnotPlacement& p = win->annotPlacement;
+    if (!p.erasing) {
+        return;
+    }
+    Point from = p.pos;
+    if (from == pt) {
+        return;
+    }
+    p.pos = pt;
+    int dx = pt.x - from.x;
+    int dy = pt.y - from.y;
+    int step = std::max(DpiScale(kInkEraserRadiusPx), 1);
+    int n = std::max((std::max(abs(dx), abs(dy)) + step - 1) / step, 1);
+    for (int i = 1; i <= n && p.erasing; i++) {
+        AnnotationPlacementEraseAt(win, {from.x + (dx * i / n), from.y + (dy * i / n)});
+    }
+}
+
+// Ends the undo step of an erase drag. Safe to call when none is under way: a
+// drag can end in many ways (button up, lost capture, Esc, another tool)
+void AnnotationPlacementEraseEnd(MainWindow* win) {
+    if (!win || !win->annotPlacement.erasing) {
+        return;
+    }
+    win->annotPlacement.erasing = false;
+    EndPdfEditOperation(win);
+    ToolbarUpdateStateForWindow(win, true);
 }
 
 bool CancelAnnotationPlacement(MainWindow* win) {
@@ -552,6 +621,7 @@ bool CancelAnnotationPlacement(MainWindow* win) {
         return false;
     }
     AnnotPlacement& p = win->annotPlacement;
+    AnnotationPlacementEraseEnd(win);
     ReleasePlacementCapture(win);
     Kind group = NotifGroupForKind(p.kind);
     p.Reset();
@@ -731,10 +801,40 @@ static bool HandleInkUp(MainWindow* win, Point pt) {
     return true;
 }
 
+// A press beside the pages erases nothing but keeps the eraser on
+static bool HandleEraserDown(MainWindow* win, Point pt) {
+    if (!IsPlacingEraser(win)) {
+        return false;
+    }
+    PlacementFocusFrame(win);
+    AnnotPlacement& p = win->annotPlacement;
+    if (p.mouseDown) {
+        return true;
+    }
+    p.mouseDown = true;
+    PlacementCaptureMouse(win);
+    AnnotationPlacementEraseDown(win, pt);
+    return true;
+}
+
+static bool HandleEraserUp(MainWindow* win, Point pt) {
+    if (!IsPlacingEraser(win) || !win->annotPlacement.mouseDown) {
+        return false;
+    }
+    AnnotationPlacementEraseMove(win, pt);
+    PlacementReleaseMouse(win);
+    win->annotPlacement.mouseDown = false;
+    AnnotationPlacementEraseEnd(win);
+    return true;
+}
+
 bool AnnotationPlacementOnLeftDown(MainWindow* win, Point pt, bool isShift, bool isCtrl) {
     switch (KindOf(win)) {
         case AnnotPlacementKind::Ink:
             HandleInkDown(win, pt);
+            return true;
+        case AnnotPlacementKind::Eraser:
+            HandleEraserDown(win, pt);
             return true;
         case AnnotPlacementKind::Shape:
             HandleShapeDown(win, pt, isShift);
@@ -761,7 +861,7 @@ bool AnnotationPlacementOnLeftDown(MainWindow* win, Point pt, bool isShift, bool
 }
 
 bool AnnotationPlacementOnLeftUp(MainWindow* win, Point pt, bool isShift) {
-    if (HandleInkUp(win, pt)) {
+    if (HandleInkUp(win, pt) || HandleEraserUp(win, pt)) {
         return true;
     }
     return HandleShapeUp(win, pt, isShift);
@@ -770,6 +870,10 @@ bool AnnotationPlacementOnLeftUp(MainWindow* win, Point pt, bool isShift) {
 bool AnnotationPlacementOnLeftDblClk(MainWindow* win, Point pt) {
     if (IsPlacingInkAnnotation(win)) {
         HandleInkDown(win, pt);
+        return true;
+    }
+    // a quick second press comes as a double click
+    if (HandleEraserDown(win, pt)) {
         return true;
     }
     if (IsPlacingPolyLineAnnotation(win)) {
@@ -864,6 +968,16 @@ TempStr PointPlacementDumpLineTemp(MainWindow* win, AnnotPlacementKind kind, Str
                notif ? 1 : 0, cursor ? 1 : 0, preview ? 1 : 0, cmdOut, message);
 }
 
+TempStr EraserPlacementDumpLineTemp(MainWindow* win) {
+    bool active = IsPlacingEraser(win);
+    NotificationWnd* notif = active ? GetNotificationForGroup(win, kNotifEraserPlacement) : nullptr;
+    Str message = NotificationGetMessageTemp(notif);
+    bool cursor = PlacementDumpCursor(win, AnnotPlacementKind::Eraser, active);
+    bool erasing = win && win->annotPlacement.erasing;
+    return fmt("eraserPlacement active=%d notification=%d cursor=%d erasing=%d cmd=%d message=%s\n", active ? 1 : 0,
+               notif ? 1 : 0, cursor ? 1 : 0, erasing ? 1 : 0, active ? win->annotPlacement.cmdId : 0, message);
+}
+
 bool AnnotationPlacementOnMouseMove(MainWindow* win, Point pt, bool isShift, bool lButtonDown) {
     if (!IsPlacingAnnotation(win) || KindOf(win) == AnnotPlacementKind::Highlighter) {
         return false;
@@ -890,6 +1004,11 @@ bool AnnotationPlacementOnMouseMove(MainWindow* win, Point pt, bool isShift, boo
         case AnnotPlacementKind::Ink:
             if (p.mouseDown && lButtonDown) {
                 AppendInkPoint(win, dm, pt);
+            }
+            break;
+        case AnnotPlacementKind::Eraser:
+            if (p.mouseDown && lButtonDown) {
+                AnnotationPlacementEraseMove(win, pt);
             }
             break;
         case AnnotPlacementKind::Shape:

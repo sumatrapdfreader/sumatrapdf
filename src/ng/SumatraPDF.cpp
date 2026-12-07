@@ -6530,6 +6530,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ExecuteAnnotCreateCmd(win, invokedCmdId, false, Point{});
             break;
 
+        case CmdInkEraser:
+            StartAnnotationPlacement(win, invokedCmdId);
+            break;
+
         case CmdInsertTextSnippet:
             InsertTextSnippet(win, cmd, Point{});
             break;
