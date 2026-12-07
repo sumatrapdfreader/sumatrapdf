@@ -33,12 +33,11 @@ struct FileAssocType {
 
 // keep in sync with docTypes in cmd/helper/ng-mac-bundle.ts
 static const FileAssocType kFileAssocTypes[] = {
-    {"pdf", true},   {"epub", true},  {"mobi", true}, {"azw", true},  {"azw3", true}, {"fb2", true},
-    {"fb2z", true},  {"pdb", true},   {"prc", true},  {"cbz", true},  {"cbr", true},  {"cb7", true},
-    {"cbt", true},   {"djvu", true},  {"djv", true},  {"xps", true},  {"oxps", true}, {"chm", true},
-    {"ps", true},    {"eps", true},   {"rtf", false}, {"png", false}, {"jpg", false}, {"jpeg", false},
-    {"tif", false},  {"tiff", false}, {"gif", false}, {"bmp", false}, {"webp", false}, {"avif", false},
-    {"heic", false}, {"heif", false}, {"jxl", false},
+    {"pdf", true},   {"epub", true},  {"mobi", true},  {"azw", true},   {"azw3", true},  {"fb2", true},  {"fb2z", true},
+    {"pdb", true},   {"prc", true},   {"cbz", true},   {"cbr", true},   {"cb7", true},   {"cbt", true},  {"djvu", true},
+    {"djv", true},   {"xps", true},   {"oxps", true},  {"chm", true},   {"ps", true},    {"eps", true},  {"rtf", false},
+    {"png", false},  {"jpg", false},  {"jpeg", false}, {"tif", false},  {"tiff", false}, {"gif", false}, {"bmp", false},
+    {"webp", false}, {"avif", false}, {"heic", false}, {"heif", false}, {"jxl", false},
 };
 constexpr int kFileAssocCount = (int)dimof(kFileAssocTypes);
 

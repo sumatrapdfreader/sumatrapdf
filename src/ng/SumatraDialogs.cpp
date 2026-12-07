@@ -949,7 +949,7 @@ DialogAccels DialogsAccelTable(MainWindow* win) {
                IsUnsavedAnnotationsDialogVisible() || IsSavePathDialogVisible() || IsRenameStripGroupDialogVisible() ||
                IsCaj2pdfDownloadDialogVisible();
 #if OS_DARWIN
-        any = any || IsFileAssociationsDialogVisible();
+    any = any || IsFileAssociationsDialogVisible();
 #endif
     return any ? DialogAccels::None : DialogAccels::All;
 }

@@ -8,4 +8,3 @@ bool CanConfigureFileAssociations();
 bool IsDefaultAppForExt(Str ext);
 // onDone runs on the ui thread once Launch Services answered for all of them
 void SetDefaultAppForExts(const StrVec& exts, const Func0& onDone);
-

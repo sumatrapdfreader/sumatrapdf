@@ -611,8 +611,8 @@ static Size PropsToolWindowSize(MainWindow* win) {
 #if OS_WIN
     if (gProps.certs) {
         // and room for the Cancel link that shows while it updates
-        footerDx += btnDx(Tr("View Certificate...")) + btnDx(Tr("Update EU Trusted List")) + btnDx(Tr("Cancel")) +
-                    (3 * gap);
+        footerDx +=
+            btnDx(Tr("View Certificate...")) + btnDx(Tr("Update EU Trusted List")) + btnDx(Tr("Cancel")) + (3 * gap);
     }
 #endif
 
