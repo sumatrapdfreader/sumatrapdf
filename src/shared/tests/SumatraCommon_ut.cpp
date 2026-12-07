@@ -255,6 +255,31 @@ void UpdateCheckDecisionTest() {
     TempStr portable = InstallerUpgradeArgsTemp(false, true, StrL("C:/SumatraPDF.exe"));
     utassert(str::Eq(portable, StrL(" -sleep-ms 2000 -exit-when-done -update-self-to \"C:/SumatraPDF.exe\"")));
     utassert(str::Eq(portable, InstallerUpgradeArgsTemp(false, false, StrL("C:/SumatraPDF.exe"))));
+
+    // ng on Linux: package.txt and the update info's Package-<key> lines
+    TempStr key;
+    utassert(ParseLinuxPackageInfo(StrL("Kind: deb\nKey: ubuntu24.04-x86_64\n"), &key) == LinuxPkgKind::Deb);
+    utassert(str::Eq(key, StrL("ubuntu24.04-x86_64")));
+    utassert(ParseLinuxPackageInfo(StrL("Key: appimage-x86_64\r\nKind: appimage\r\n"), &key) == LinuxPkgKind::AppImage);
+    utassert(str::Eq(key, StrL("appimage-x86_64")));
+    utassert(ParseLinuxPackageInfo(StrL("Kind: snap\nKey: x\n"), &key) == LinuxPkgKind::None);
+    utassert(ParseLinuxPackageInfo(StrL("Kind: deb\n"), &key) == LinuxPkgKind::None);
+    // the key goes into a lookup and a log: nothing but [a-z0-9._-]
+    utassert(ParseLinuxPackageInfo(StrL("Kind: deb\nKey: ../x y\n"), &key) == LinuxPkgKind::None);
+    utassert(LinuxPkgInstallsItself(LinuxPkgKind::Rpm) && !LinuxPkgInstallsItself(LinuxPkgKind::Tar));
+
+    Str info = StrL(
+        "[SumatraPDF]\nLatest: 26.12.08\n"
+        "Package-ubuntu24.04-x86_64: https://www.sumatrapdfreader.org/dlng/linux/26.12.08/a.deb\n"
+        "Package-ubuntu24.04-x86_64-Sha256: abcd\n"
+        "Package-tar-x86_64: https://www.sumatrapdfreader.org/dlng/linux/26.12.08/a.tar.xz\n");
+    TempStr pkgUrl;
+    TempStr pkgSha;
+    utassert(FindLinuxPackage(info, StrL("ubuntu24.04-x86_64"), &pkgUrl, &pkgSha));
+    utassert(str::Eq(pkgUrl, StrL("https://www.sumatrapdfreader.org/dlng/linux/26.12.08/a.deb")));
+    utassert(str::Eq(pkgSha, StrL("abcd")));
+    utassert(FindLinuxPackage(info, StrL("tar-x86_64"), &pkgUrl, &pkgSha) && len(pkgSha) == 0);
+    utassert(!FindLinuxPackage(info, StrL("fedora45-x86_64"), &pkgUrl, &pkgSha));
 }
 
 void ControlFrameActionTest() {

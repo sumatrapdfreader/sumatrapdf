@@ -192,9 +192,28 @@ function stageExe(exe: string, staged: string, debug: string): void {
   chmodSync(debug, 0o644);
 }
 
+// how a build was packaged; the app's update picks how to install the next
+// one by it (src/ng/UpdateSelf_linux.cpp)
+export type PkgKind = "deb" | "rpm" | "arch" | "appimage" | "tar";
+
+// the build's name in the update info, Package-<key>: "ubuntu24.04-x86_64",
+// "fedora45-x86_64", "arch-x86_64", "appimage-x86_64", "tar-x86_64"
+export function pkgKey(kind: PkgKind): string {
+  const arch = run(["uname", "-m"]).trim();
+  const distro = kind === "deb" || kind === "rpm" ? distroTag() : kind;
+  return `${distro}-${arch}`;
+}
+
+// usr/share/sumatrapdf/package.txt
+export const packageInfoPath = "usr/share/sumatrapdf/package.txt";
+
+export function packageInfo(kind: PkgKind | "aur", key: string): string {
+  return `Kind: ${kind}\nKey: ${key}\n`;
+}
+
 // fills <stage>/usr with the install tree and writes the symbols to debug.
 // Stage on the local disk: a mounted checkout may not keep modes or symlinks
-export function stageUsr(exe: string, stage: string, debug: string): string[] {
+export function stageUsr(exe: string, stage: string, debug: string, kind: PkgKind): string[] {
   // mkdtemp makes it 0700; the package root must be world-readable
   chmodSync(stage, 0o755);
   const usr = join(stage, "usr");
@@ -216,6 +235,10 @@ export function stageUsr(exe: string, stage: string, debug: string): string[] {
   mkdirSync(docDir, { recursive: true });
   writeFileSync(join(docDir, "copyright"), copyright());
   files.push(`usr/share/doc/${pkgName}/copyright`);
+  mkdirSync(join(stage, packageInfoPath, ".."), { recursive: true });
+  writeFileSync(join(stage, packageInfoPath), packageInfo(kind, pkgKey(kind)));
+  chmodSync(join(stage, packageInfoPath), 0o644);
+  files.push(packageInfoPath);
   return files;
 }
 

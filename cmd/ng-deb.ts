@@ -78,7 +78,7 @@ async function main(opts: PkgOptions): Promise<void> {
 
   const stage = mkdtempSync(join(tmpdir(), "sumatrapdf-deb-"));
   try {
-    stageUsr(exe, stage, debug);
+    stageUsr(exe, stage, debug, "deb");
     const usr = join(stage, "usr");
     const depends = shlibDepends(join(usr, "bin", binName));
     console.log(`Depends: ${depends}`);

@@ -66,7 +66,7 @@ async function main(opts: PkgOptions): Promise<void> {
     const stage = join(tmp, "stage");
     mkdirSync(stage);
     const debugTmp = join(tmp, "sumatrapdf.debug");
-    const files = stageUsr(exe, stage, debugTmp);
+    const files = stageUsr(exe, stage, debugTmp, "rpm");
     const top = join(tmp, "rpmbuild");
     const specPath = join(tmp, `${pkgName}.spec`);
     writeFileSync(specPath, spec(ver, stage, files));

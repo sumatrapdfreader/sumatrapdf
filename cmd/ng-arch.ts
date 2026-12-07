@@ -79,7 +79,7 @@ async function main(opts: PkgOptions): Promise<void> {
     const stage = join(tmp, "stage");
     mkdirSync(stage);
     const debugTmp = join(tmp, "sumatrapdf.debug");
-    stageUsr(exe, stage, debugTmp);
+    stageUsr(exe, stage, debugTmp, "arch");
     const build = join(tmp, "build");
     mkdirSync(build);
     writeFileSync(join(build, "PKGBUILD"), pkgbuild(ver, arch, depends, stage));

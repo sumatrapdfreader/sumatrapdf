@@ -18,6 +18,8 @@
 #endif
 #if OS_DARWIN
 #include <sys/sysctl.h>
+#endif
+#if OS_DARWIN || OS_LINUX
 #include <unistd.h>
 #endif
 
@@ -85,7 +87,13 @@ static const Str updateInfoURLs[] = {
 #endif
 
 #ifndef kWebisteDownloadPageURL
+#if OS_LINUX
+#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/linux/download-free-pdf-viewer"
+#elif OS_DARWIN
+#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/mac/download-free-pdf-viewer"
+#else
 #define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/download-free-pdf-viewer"
+#endif
 #endif
 // clang-format on
 
@@ -166,9 +174,26 @@ static void ExitAfterStartingUpdater() {
     _exit(0);
 }
 
+#elif OS_LINUX
+
+// an AppImage: installerPath is the new one, next to $APPIMAGE. Packages
+// install through InstallPackageUpdateAsync
+bool StartInstallerAutoUpgrade(Str installerPath) {
+    if (!LinuxReplaceAppImage(installerPath)) {
+        file::Delete(installerPath);
+        return false;
+    }
+    return LinuxStartRelauncher(LinuxRelaunchPathTemp(LinuxPkgKind::AppImage));
+}
+
+static void ExitAfterStartingUpdater() {
+    // as on mac; the relauncher waits for us to be gone
+    _exit(0);
+}
+
 #else
 
-// no installer off Windows: the user is sent to the download page instead
+// no installer: the user is sent to the download page instead
 bool StartInstallerAutoUpgrade(Str) {
     return false;
 }
@@ -177,6 +202,15 @@ static void ExitAfterStartingUpdater() {}
 
 #endif
 
+// the downloaded installer / package, and on Linux its private directory
+static void DeleteUpdateDownload(Str path) {
+#if OS_LINUX
+    LinuxDeleteUpdateDownload(path);
+#else
+    file::Delete(path);
+#endif
+}
+
 // The build's own download when the update info names a trusted one.
 static void OpenDownloadPage(UpdateInfo* updateInfo) {
     Str page = updateInfo->downloadPage;
@@ -184,6 +218,102 @@ static void OpenDownloadPage(UpdateInfo* updateInfo) {
         page = StrL(kWebisteDownloadPageURL);
     }
     OpenWebPage(page);
+}
+
+#if OS_LINUX
+struct PackageInstallData {
+    MainWindow* win = nullptr;
+    LinuxPkgKind kind = LinuxPkgKind::None;
+    Str pkgPath;
+    Str downloadPage;
+    int res = -1;
+    ~PackageInstallData() {
+        str::Free(pkgPath);
+        str::Free(downloadPage);
+    }
+};
+
+static void PackageInstallFinish(PackageInstallData* d) {
+    AutoDelete delData(d);
+    gUpdateCheckInProgress = false;
+    LinuxDeleteUpdateDownload(d->pkgPath);
+    MainWindow* win = IsMainWindowValidAndNotClosing(d->win) ? d->win : (len(gWindows) > 0 ? gWindows[0] : nullptr);
+    if (win) {
+        RemoveNotificationsForGroup(win, kNotifUpdateCheckInProgress);
+    }
+    if (d->res == 0) {
+        if (LinuxStartRelauncher(LinuxRelaunchPathTemp(d->kind))) {
+            ExitAfterStartingUpdater();
+        }
+        // installed, but we couldn't restart: the next start is the new version
+        if (win) {
+            ShowTemporaryNotification(win, Tr("The update is installed. Restart SumatraPDF to use it."),
+                                      kNotifNoTimeout);
+        }
+        return;
+    }
+    // 126: the password prompt was dismissed. Nothing to say
+    if (d->res == 126) {
+        return;
+    }
+    if (win) {
+        ShowWarningNotification(win, Tr("Couldn't install the update. Opening the download in the browser."),
+                                kNotif5SecsTimeOut);
+    }
+    Str page = d->downloadPage;
+    OpenWebPage(len(page) > 0 && IsTrustedUpdateDlUrl(page) ? page : StrL(kWebisteDownloadPageURL));
+}
+
+static void PackageInstallAsync(PackageInstallData* d) {
+    d->res = LinuxRunPackageInstall(d->kind, d->pkgPath);
+    uitask::Post(MkFunc0<PackageInstallData>(PackageInstallFinish, d), "PackageInstallFinish");
+}
+
+// a .deb / .rpm / Arch package: the package manager installs it through
+// pkexec on a worker thread, while we keep running (the password prompt is
+// the desktop's). True when it started
+static bool InstallPackageUpdateAsync(UpdateInfo* updateInfo) {
+    LinuxPkgKind kind = updateInfo->linuxPkgKind;
+    if (kind == LinuxPkgKind::AppImage || !LinuxPkgInstallsItself(kind)) {
+        return false;
+    }
+    MainWindow* win = IsMainWindowValidAndNotClosing(updateInfo->win) ? updateInfo->win : nullptr;
+    if (win) {
+        NotificationCreateArgs args;
+        args.win = win;
+        args.msg = Tr("Installing update...");
+        args.warning = true;
+        args.groupId = kNotifUpdateCheckInProgress;
+        args.timeoutMs = kNotifNoTimeout;
+        args.corner = NotifCorner::BottomLeft;
+        args.xMargin = 2;
+        args.yMargin = 2;
+        ShowNotification(args);
+    }
+    auto* d = new PackageInstallData;
+    d->win = win;
+    d->kind = kind;
+    d->pkgPath = str::Dup(updateInfo->installerPath);
+    d->downloadPage = str::Dup(updateInfo->downloadPage);
+    gUpdateCheckInProgress = true;
+    RunAsync(MkFunc0<PackageInstallData>(PackageInstallAsync, d), StrL("PackageInstallAsync"));
+    return true;
+}
+#endif
+
+// installs the downloaded update: exits for an installer / relauncher, or
+// (Linux packages) installs it in the background. False when it couldn't
+static bool InstallDownloadedUpdate(UpdateInfo* updateInfo) {
+#if OS_LINUX
+    if (InstallPackageUpdateAsync(updateInfo)) {
+        return true;
+    }
+#endif
+    if (StartInstallerAutoUpgrade(updateInfo->installerPath)) {
+        ExitAfterStartingUpdater();
+        return true;
+    }
+    return false;
 }
 
 static void OnInstallAnswer(UpdateInfo* updateInfo, int res) {
@@ -196,7 +326,7 @@ static void OnInstallAnswer(UpdateInfo* updateInfo, int res) {
     ScheduleSaveSettings();
     FlushScheduledSaveSettings();
     if (res != MbRetYes) {
-        file::Delete(installerPath);
+        DeleteUpdateDownload(installerPath);
         return;
     }
     // if installer not downloaded tell user to download from website
@@ -204,9 +334,7 @@ static void OnInstallAnswer(UpdateInfo* updateInfo, int res) {
         OpenDownloadPage(updateInfo);
         return;
     }
-    if (StartInstallerAutoUpgrade(installerPath)) {
-        ExitAfterStartingUpdater();
-    } else {
+    if (!InstallDownloadedUpdate(updateInfo)) {
         OpenDownloadPage(updateInfo);
     }
 }
@@ -222,9 +350,7 @@ static void NotifyUserOfUpdate(UpdateInfo* updateInfo) {
         ScheduleSaveSettings();
         FlushScheduledSaveSettings();
         if (installerPathAuto && file::Exists(installerPathAuto)) {
-            if (StartInstallerAutoUpgrade(installerPathAuto)) {
-                ExitAfterStartingUpdater();
-            } else {
+            if (!InstallDownloadedUpdate(updateInfo)) {
                 OpenDownloadPage(updateInfo);
             }
         } else {
@@ -345,6 +471,33 @@ static void DownloadUpdateAsync(DownloadUpdateAsyncData* data) {
         updateInfo->installerPath = str::Dup(zipPath);
     } else if (len(zipPath) > 0) {
         file::Delete(zipPath);
+    }
+#elif OS_LINUX
+    // what gets installed is checked against the sha256 the update info gave
+    // (PickSelfPackage only sets dlURL with one); there's no signature yet
+    UpdateInfo* updateInfo = data->updateInfo;
+    TempStr dlPath = LinuxUpdateDownloadPathTemp(updateInfo->linuxPkgKind, updateInfo->dlURL);
+    constexpr int kMaxUpdateDownloadSize = 512 * 1024 * 1024;
+    gp::HttpRsp gr;
+    bool ok = len(dlPath) > 0 && len(updateInfo->dlSha256) > 0 && gp::HttpGet(ToGpui(updateInfo->dlURL), &gr) &&
+              gr.status == 200 && gr.body.len > 0 && gr.body.len < kMaxUpdateDownloadSize;
+    Str body = ok ? Str((char*)gr.body.els, gr.body.len) : Str();
+    if (ok) {
+        u8 digest[32];
+        CalcSHA2Digest(body, digest);
+        TempStr got = str::MemToHexTemp(Str((char*)digest, 32));
+        ok = str::EqI(got, updateInfo->dlSha256);
+        if (!ok) {
+            logf("DownloadUpdateAsync: sha256 is %s, expected %s\n", got, updateInfo->dlSha256);
+        }
+    }
+    ok = ok && file::WriteFile(dlPath, body);
+    gp::HttpRspFree(&gr);
+    logf("DownloadUpdateAsync: ok=%d, downloaded '%s' to '%s'\n", (int)ok, updateInfo->dlURL, dlPath);
+    if (ok) {
+        updateInfo->installerPath = str::Dup(dlPath);
+    } else {
+        LinuxDeleteUpdateDownload(dlPath);
     }
 #endif
 
@@ -603,10 +756,45 @@ static TempStr OsNameTemp() {
     return len(id) > 0 ? id : StrL("linux");
 }
 
+// The package this build was installed from names its own update:
+// Package-<key> and its sha256 (UpdateSelf_linux.cpp). An AppImage, .deb,
+// .rpm or Arch package installs it; the rest open it in the browser. True
+// when it says which build it is.
+static bool PickSelfPackage(UpdateInfo* updateInfo, Str data) {
+    TempStr key;
+    LinuxPkgKind kind = LinuxSelfPackageKind(&key);
+    if (kind == LinuxPkgKind::None) {
+        return false;
+    }
+    if (kind == LinuxPkgKind::Aur) {
+        str::ReplaceWithCopy(&updateInfo->downloadPage, StrL("https://aur.archlinux.org/packages/sumatrapdf-bin"));
+        return true;
+    }
+    TempStr url;
+    TempStr sha256;
+    if (!FindLinuxPackage(data, key, &url, &sha256) || !IsTrustedUpdateDlUrl(url)) {
+        logf("PickSelfPackage: no package for '%s'\n", key);
+        return true;
+    }
+    str::ReplaceWithCopy(&updateInfo->downloadPage, url);
+    // installing needs the sha256 to check the download against
+    if (LinuxPkgInstallsItself(kind) && len(sha256) == 64 && LinuxCanInstallUpdate(kind)) {
+        str::ReplaceWithCopy(&updateInfo->dlURL, url);
+        str::ReplaceWithCopy(&updateInfo->dlSha256, sha256);
+        updateInfo->linuxPkgKind = kind;
+    }
+    logf("PickSelfPackage: '%s' kind %d: '%s', installs: %d\n", key, (int)kind, url, len(updateInfo->dlURL) > 0);
+    return true;
+}
+
 // Opens this distro's package instead of DownloadPage (the list of all) when
 // the update info has one, e.g. "Package-ubuntu24.04-x86_64: <.deb url>".
 // A rolling release has no VERSION_ID: "Package-arch-x86_64".
 static void PickLinuxPackage(UpdateInfo* updateInfo, Str data) {
+    if (PickSelfPackage(updateInfo, data)) {
+        return;
+    }
+    // a build from source, or one from before package.txt: guess from os-release
     TempStr id = OsReleaseValueTemp(StrL("ID"));
     TempStr ver = OsReleaseValueTemp(StrL("VERSION_ID"));
     if (len(id) == 0) {

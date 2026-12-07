@@ -37,7 +37,7 @@ async function main(opts: PkgOptions): Promise<void> {
     const top = `${pkgName}-${ver}`;
     const stage = join(tmp, top);
     mkdirSync(stage);
-    stageUsr(exe, stage, debug);
+    stageUsr(exe, stage, debug, "tar");
     rmSync(tar, { force: true });
     run(["tar", "-cJf", tar, "--owner=0", "--group=0", "-C", tmp, top]);
   } finally {

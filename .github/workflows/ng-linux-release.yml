@@ -2,9 +2,10 @@ name: ng-linux-release
 # build-ng-linux.ts finds its run by this name
 run-name: ng-linux-release ${{ inputs.ver }}
 
-# Builds the ng Linux packages: a .deb per Ubuntu / Debian release, an .rpm
-# per Fedora release and a portable .tar.xz, each for x86_64 and arm64, and
-# an Arch Linux package for x86_64.
+# Builds the ng Linux packages, for x86_64: a .deb per Ubuntu / Debian
+# release, an .rpm per Fedora release, an Arch Linux package, an AppImage and
+# a portable .tar.xz. arm64 is left out for now; its runner is
+# ubuntu-24.04-arm and the packaging scripts handle it.
 # build-ng-linux.ts (in ../hack) starts it, downloads the artifacts and
 # uploads them to R2 with the update-check file.
 on:
@@ -28,11 +29,10 @@ permissions:
 
 jobs:
   package:
-    name: ${{ matrix.target.image }} ${{ matrix.target.fmt }} ${{ matrix.runner }}
+    name: ${{ matrix.target.image }} ${{ matrix.target.fmt }}
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
         target:
           - { image: "ubuntu:22.04", fmt: deb }
           - { image: "ubuntu:24.04", fmt: deb }
@@ -41,13 +41,11 @@ jobs:
           - { image: "debian:13", fmt: deb }
           - { image: "fedora:44", fmt: rpm }
           - { image: "fedora:45", fmt: rpm }
-          # oldest glibc, so it runs on newer distros
+          - { image: "archlinux:latest", fmt: arch }
+          # oldest glibc, so they run on newer distros
           - { image: "ubuntu:22.04", fmt: tar }
-        include:
-          # archlinux images are x86_64 only
-          - runner: ubuntu-24.04
-            target: { image: "archlinux:latest", fmt: arch }
-    runs-on: ${{ matrix.runner }}
+          - { image: "ubuntu:22.04", fmt: appimage }
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -58,7 +56,7 @@ jobs:
           IMAGE: ${{ matrix.target.image }}
           FMT: ${{ matrix.target.fmt }}
           SUMATRA_NG_VER: ${{ inputs.ver }}
-          RUN_TESTS: ${{ inputs.tests && matrix.target.image == 'ubuntu:24.04' && matrix.runner == 'ubuntu-24.04' && '1' || '' }}
+          RUN_TESTS: ${{ inputs.tests && matrix.target.image == 'ubuntu:24.04' && '1' || '' }}
         run: |
           SENDMEAFILE_UPLOAD_KEY_XOR=$(jq -r '.inputs.sendmeafile_upload_key_xor // empty' "$GITHUB_EVENT_PATH")
           if [[ -n "$SENDMEAFILE_UPLOAD_KEY_XOR" ]]; then
@@ -87,6 +85,7 @@ jobs:
             out/pkg/rel/*.rpm
             out/pkg/rel/*.pkg.tar.zst
             out/pkg/rel/*.tar.xz
+            out/pkg/rel/*.AppImage
             out/pkg/rel/*.debug
           if-no-files-found: error
           retention-days: 7

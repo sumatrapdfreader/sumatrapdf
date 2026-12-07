@@ -1673,6 +1673,7 @@ export const targets: Target[] = [
       "src/ng/UpdateCheck.cpp",
       "src/ng/UpdateCheckCommon.cpp",
       "src/ng/UpdateSelf_mac.mm",
+      "src/ng/UpdateSelf_linux.cpp",
       "src/ng/FileAssociations_mac.mm",
       "src/ng/FileAssociationsDialog_mac.cpp",
       "src/ng/ReuseInstance_posix.cpp",
