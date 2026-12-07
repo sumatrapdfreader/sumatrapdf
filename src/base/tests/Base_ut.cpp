@@ -4,6 +4,10 @@
 #include "base/Base.h"
 #include "base/Pixmap.h"
 
+#if !OS_WIN
+#include <locale.h>
+#endif
+
 // must be last due to assert() over-write
 #include "base/tests/UtAssert.h"
 
@@ -558,12 +562,19 @@ static void LocalTimeTest() {
 }
 
 static void IsAlNumWTest() {
+#if !OS_WIN
+    // the "C" locale a process starts in: posix iswalnum says no to all of
+    // the non-ASCII letters below
+    TempStr saved = str::DupTemp(Str(setlocale(LC_CTYPE, nullptr)));
+    setlocale(LC_CTYPE, "C");
+#endif
     utassert(IsAlNumW('a') && IsAlNumW('Z') && IsAlNumW('5'));
     utassert(!IsAlNumW(' ') && !IsAlNumW('_') && !IsAlNumW('-') && !IsAlNumW('.'));
-#if OS_WIN
-    // posix iswalnum depends on the locale for non-ASCII
-    utassert(IsAlNumW(0x00E9) && IsAlNumW(0x0410));
-    utassert(!IsAlNumW(0x2014));
+    // e acute, Cyrillic A, Han (an outline title like 导言 keeps its text)
+    utassert(IsAlNumW(0x00E9) && IsAlNumW(0x0410) && IsAlNumW(0x5BFC));
+    utassert(!IsAlNumW(0x2014) && !IsAlNumW(0x00AB));
+#if !OS_WIN
+    setlocale(LC_CTYPE, CStrTemp(saved));
 #endif
 }
 

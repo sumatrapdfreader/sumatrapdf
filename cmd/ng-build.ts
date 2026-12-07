@@ -27,7 +27,7 @@ import {
 } from "./helper/ng-compile";
 import { defaultTarget, findTarget, targetsFor } from "./helper/ng-targets";
 import { runBuildInWsl } from "./helper/ng-wsl";
-import { makeMacBundle } from "./helper/ng-mac-bundle";
+import { makeMacBundle, registerMacApp } from "./helper/ng-mac-bundle";
 import { maxRev, ngVersion } from "./helper/ng-version";
 import { genDocsForBuild } from "./gen-docs";
 import { packEmbedded } from "./helper/embedded";
@@ -288,7 +288,13 @@ async function main(): Promise<void> {
   for (const t of targets) {
     last = await buildTarget(tc, t, flags, fail);
     if (plat === "mac" && t.name === defaultTarget) {
-      console.log(`bundle ${relative(root, makeMacBundle(root, last, ngVersion(flags.rev).ver))}`);
+      const app = makeMacBundle(root, last, ngVersion(flags.rev).ver, flags.debug);
+      console.log(`bundle ${relative(root, app)}`);
+      // the release build owns the file associations, so a file the user
+      // opens lands in it and not in the debug build
+      if (!flags.debug) {
+        registerMacApp(root, app);
+      }
     }
   }
   console.log(`done in ${((performance.now() - started) / 1000).toFixed(1)} s`);

@@ -1799,7 +1799,7 @@ static int IndexOfRune(Utf8PageText pageText, int startOff, int endOff, int c) {
 }
 
 static bool IsAlphaNumRune(int c) {
-    return c >= 0 && c <= 0xffff && iswalnum((wint_t)c);
+    return c >= 0 && c <= 0xffff && IsAlNumW(c);
 }
 
 static bool IsWhitespaceRune(int c) {

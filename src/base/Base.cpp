@@ -6,6 +6,11 @@
 #if !OS_WIN
 #include <errno.h>
 #include <iconv.h>
+#include <locale.h>
+#include <wctype.h>
+#if OS_DARWIN
+#include <xlocale.h>
+#endif
 #endif
 
 // if > 1 we won't crash when memory allocation fails
@@ -1678,11 +1683,35 @@ wchar_t WCharToLower(wchar_t c) {
 #endif
 }
 
-// a Unicode letter or digit: IsCharAlphaNumericW on Windows, iswalnum elsewhere
+#if !OS_WIN
+// iswalnum() follows the process locale, and under "C" (what a process starts
+// in, until something calls setlocale) nothing outside ASCII is a letter: é,
+// Cyrillic and Han text was not alphanumeric until e.g. opening an archive
+// switched the locale. Classify with a fixed UTF-8 locale instead.
+static locale_t Utf8CtypeLocale() {
+    static locale_t loc = [] {
+        const char* names[] = {"C.UTF-8", "C.utf8", "en_US.UTF-8", "UTF-8"};
+        for (const char* name : names) {
+            locale_t l = newlocale(LC_CTYPE_MASK, name, (locale_t)0);
+            if (l) {
+                return l;
+            }
+        }
+        return (locale_t)0;
+    }();
+    return loc;
+}
+#endif
+
+// a Unicode letter or digit, whatever the process locale
 bool IsAlNumW(int c) {
 #if OS_WIN
     return IsCharAlphaNumericW((WCHAR)c) != 0;
 #else
+    locale_t loc = Utf8CtypeLocale();
+    if (loc) {
+        return iswalnum_l((wint_t)c, loc) != 0;
+    }
     return iswalnum((wint_t)c) != 0;
 #endif
 }
