@@ -811,6 +811,77 @@ static int SynctexDisplayQueryWithVariants(synctex_scanner_p scanner, Str srcPat
     return ret;
 }
 
+struct SyncTexHit {
+    int page;
+    RectF box;
+    float baseline;
+};
+
+// Blank lines and comments may have no SyncTeX record. Keep the search local
+// to the disputed line, and stop at the first mapped line in each direction.
+static int NearbySyncTexPage(synctex_scanner_p scanner, int tag, int line, int step) {
+    constexpr int kMaxNeighborDistance = 5;
+    const char* name = synctex_scanner_get_name(scanner, tag);
+    if (!name) {
+        return 0;
+    }
+    for (int i = 0; i < kMaxNeighborDistance; i++) {
+        if ((step < 0 && line <= 1) || (step > 0 && line == INT_MAX)) {
+            break;
+        }
+        line += step;
+        if (synctex_display_query(scanner, name, line, 0, 0) <= 0) {
+            continue;
+        }
+        int page = 0;
+        while (auto node = synctex_scanner_next_result(scanner)) {
+            // The parser can substitute a different line, even on the opposite side.
+            if (synctex_node_tag(node) != tag || synctex_node_line(node) != line) {
+                continue;
+            }
+            int found = synctex_node_page(node);
+            if (page && found != page) {
+                return 0;
+            }
+            page = found;
+        }
+        if (page) {
+            return page;
+        }
+    }
+    return 0;
+}
+
+static int SelectSyncTexPage(synctex_scanner_p scanner, const Vec<SyncTexHit>& hits, int tag, int line) {
+    Vec<int> matches;
+    for (const SyncTexHit& hit : hits) {
+        if (hit.box.IsEmpty() || VecContains(matches, hit.page)) {
+            continue;
+        }
+        // At the edge of a text box, a glue node can point to the next paragraph.
+        float x = hit.box.x + hit.box.dx / 2;
+        if (synctex_edit_query(scanner, hit.page, x, hit.baseline) <= 0) {
+            continue;
+        }
+        auto node = synctex_scanner_next_result(scanner);
+        if (node && synctex_node_tag(node) == tag && synctex_node_line(node) == line) {
+            VecAppend(matches, hit.page);
+        }
+    }
+    if (len(matches) == 1) {
+        return matches[0];
+    }
+    // A running header can also round-trip. Prefer the page shared by
+    // the nearest mapped lines on both sides if it independently matched above.
+    if (len(matches) > 1) {
+        int before = NearbySyncTexPage(scanner, tag, line, -1);
+        if (VecContains(matches, before) && before == NearbySyncTexPage(scanner, tag, line, 1)) {
+            return before;
+        }
+    }
+    return hits[0].page;
+}
+
 int SyncTex::SourceToDoc(Str srcfilename, int line, int col, int* page, Vec<Rect>& rects) {
     logf("SyncTex::SourceToDoc: '%s', line: %d, col: %d\n", srcfilename, line, col);
     int res = RebuildIndexIfNeeded();
@@ -840,34 +911,40 @@ int SyncTex::SourceToDoc(Str srcfilename, int line, int col, int* page, Vec<Rect
         return PDFSYNCERR_NOSYNCPOINT_FOR_LINERECORD;
     }
 
-    synctex_node_p node;
-    int firstpage = -1;
+    // An inverse query invalidates the forward iterator. Keep the geometry
+    // and the input-file tag independently of the scanner's result nodes.
+    Vec<SyncTexHit> hits;
+    bool multiplePages = false;
+    int tag = 0;
+    int mappedLine = 0;
     VecReset(rects);
-
-    while ((node = synctex_scanner_next_result(this->scanner)) != nullptr) {
-        int nodePage = synctex_node_page(node);
-        if (firstpage == -1) {
-            // skip results on pages the document doesn't have
-            if (nodePage <= 0 || nodePage > engine->PageCount()) {
-                continue;
-            }
-            firstpage = nodePage;
-            *page = firstpage;
-        }
-        if (nodePage != firstpage) {
+    while (auto node = synctex_scanner_next_result(scanner)) {
+        int pageNo = synctex_node_page(node);
+        if (pageNo < 1 || pageNo > engine->PageCount()) {
             continue;
         }
-
+        if (len(hits) == 0) {
+            tag = synctex_node_tag(node);
+            // A display query can substitute a nearby recorded line for the requested one.
+            mappedLine = synctex_node_line(node);
+        } else if (pageNo != hits[0].page) {
+            multiplePages = true;
+        }
         RectF rc;
         rc.x = synctex_node_box_visible_h(node);
         rc.y = (float)((double)synctex_node_box_visible_v(node) - (double)synctex_node_box_visible_height(node));
-        rc.dx = synctex_node_box_visible_width(node),
+        rc.dx = synctex_node_box_visible_width(node);
         rc.dy = (float)((double)synctex_node_box_visible_height(node) + (double)synctex_node_box_visible_depth(node));
-        VecAppend(rects, rc.Round());
+        VecAppend(hits, {pageNo, rc, synctex_node_visible_v(node)});
     }
-
-    if (firstpage <= 0) {
+    if (len(hits) == 0) {
         return PDFSYNCERR_NOSYNCPOINT_FOR_LINERECORD;
+    }
+    *page = multiplePages ? SelectSyncTexPage(scanner, hits, tag, mappedLine) : hits[0].page;
+    for (const SyncTexHit& hit : hits) {
+        if (hit.page == *page) {
+            VecAppend(rects, hit.box.Round());
+        }
     }
     return PDFSYNCERR_SUCCESS;
 }
