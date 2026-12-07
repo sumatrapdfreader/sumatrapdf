@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/SquareTreeParser.h"
 #include "Translations.h"
 #include "PdfSync.h"
 
@@ -179,4 +180,75 @@ TempStr InstallerUpgradeArgsTemp(bool installed, bool preRelease, Str selfPath) 
         return preRelease ? StrL(" -fast-install") : StrL(" -install");
     }
     return fmt(R"( -sleep-ms 2000 -exit-when-done -update-self-to "%s")", selfPath);
+}
+
+// package.txt and the update info's Package-<key> lines. The key is a lookup
+// and a log name, so only [a-z0-9._-].
+static bool IsLinuxPkgKeyChar(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+}
+
+LinuxPkgKind ParseLinuxPackageInfo(Str d, TempStr* keyOut) {
+    *keyOut = {};
+    Str kindStr;
+    Str key;
+    StrVec lines;
+    Split(&lines, d, StrL("\n"));
+    for (Str line : lines) {
+        if (str::TrimPrefix(line, StrL("Kind:")) > 0) {
+            str::TrimWsBoth(line);
+            kindStr = line;
+        } else if (str::TrimPrefix(line, StrL("Key:")) > 0) {
+            str::TrimWsBoth(line);
+            key = line;
+        }
+    }
+    if (len(key) == 0 || len(key) > 64) {
+        return LinuxPkgKind::None;
+    }
+    for (int i = 0; i < len(key); i++) {
+        if (!IsLinuxPkgKeyChar(key.s[i])) {
+            return LinuxPkgKind::None;
+        }
+    }
+    static const struct {
+        const char* name;
+        LinuxPkgKind kind;
+    } kinds[] = {
+        {"deb", LinuxPkgKind::Deb},           {"rpm", LinuxPkgKind::Rpm}, {"arch", LinuxPkgKind::Arch},
+        {"appimage", LinuxPkgKind::AppImage}, {"tar", LinuxPkgKind::Tar}, {"aur", LinuxPkgKind::Aur},
+    };
+    for (auto& k : kinds) {
+        if (str::Eq(kindStr, Str(k.name))) {
+            *keyOut = str::DupTemp(key);
+            return k.kind;
+        }
+    }
+    return LinuxPkgKind::None;
+}
+
+bool FindLinuxPackage(Str updateInfo, Str key, TempStr* urlOut, TempStr* sha256Out) {
+    *urlOut = {};
+    *sha256Out = {};
+    SquareTreeNode* root = ParseSquareTree(updateInfo);
+    if (!root) {
+        return false;
+    }
+    AutoDelete delRoot(root);
+    SquareTreeNode* node = root->GetChild(StrL("SumatraPDF"));
+    if (!node) {
+        return false;
+    }
+    Str url = node->GetValue(fmt("Package-%s", key));
+    if (len(url) == 0) {
+        return false;
+    }
+    *urlOut = str::DupTemp(url);
+    *sha256Out = str::DupTemp(node->GetValue(fmt("Package-%s-Sha256", key)));
+    return true;
+}
+
+bool LinuxPkgInstallsItself(LinuxPkgKind kind) {
+    return kind == LinuxPkgKind::Deb || kind == LinuxPkgKind::Rpm || kind == LinuxPkgKind::Arch ||
+           kind == LinuxPkgKind::AppImage;
 }
