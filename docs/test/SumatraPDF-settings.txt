@@ -12,6 +12,7 @@ MainWindowBackground = #80fff200
 NoHomeTab = false
 NoCaj2pdfConverterDownload = false
 HomePageSortByFrequentlyRead = false
+HomePageSortBy = opened
 HomePageViewMode = thumbnails
 ThumbnailsType = full
 ReloadModifiedDocuments = true
