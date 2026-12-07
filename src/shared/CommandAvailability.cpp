@@ -367,6 +367,7 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdSignWithImage,
     CmdAnnotationHighlightBrush,
     CmdInkEraser,
+    CmdInsertBlankPage,
     CmdFindAnnotation,
     CmdCutAnnotation,
     CmdCopyAnnotation,
@@ -834,7 +835,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             cmdId == CmdPdfEncrypt || cmdId == CmdPdfDecrypt || cmdId == CmdPdfDeletePages ||
             cmdId == CmdTogglePageBoxes || cmdId == CmdToggleEditPDF || cmdId == CmdMergePDF ||
             cmdId == CmdRunPDFScript || cmdId == CmdSaveTrimmedPagesAs || cmdId == CmdPdfWatermark ||
-            cmdId == CmdPdfAddPageNumbers) {
+            cmdId == CmdPdfAddPageNumbers || cmdId == CmdInsertBlankPage) {
             return CommandVisibility::Hide;
         }
         // XPS, EPUB, ... (anything MuPDF opened) extract to a new PDF (#6509)

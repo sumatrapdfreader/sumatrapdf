@@ -446,6 +446,7 @@ const CommandInfo gCommands[] = {
     {CmdFileAssociations, "CmdFileAssociations\0", StrL("File Associations...")},
     {CmdShowScannedRegionText, "CmdShowScannedRegionText\0", StrL("View Recognized Region Text")},
     {CmdInkEraser, "CmdInkEraser\0", StrL("Ink Eraser")},
+    {CmdInsertBlankPage, "CmdInsertBlankPage\0", StrL("Insert Blank Page")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

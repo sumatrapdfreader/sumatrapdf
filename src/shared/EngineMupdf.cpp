@@ -4372,6 +4372,10 @@ EngineMupdf::~EngineMupdf() {
         }
         v->~Vec<FzPageInfo*>();
     }
+    // their pages were moved to the current table or destroyed
+    for (Vec<FzPageInfo*>* v : retiredPages) {
+        v->~Vec<FzPageInfo*>();
+    }
 
     fz_drop_outline(ctx, outline);
     fz_drop_outline(ctx, attachments);
@@ -13470,6 +13474,267 @@ static void ResyncWrapperList(EngineMupdf* e, int pageNo, Vec<Annotation*>& wrap
     wrappers = res;
 }
 
+//--- inserting pages
+//
+// MuPDF renumbers its open pages when the page tree changes (pdf_insert_page,
+// undo, redo). Our page table, indexed by page number, is rebuilt to match:
+// each entry follows its PDF page object, keeping what was loaded for it.
+
+// the PDF object number of every page, in order. False if the page tree can't
+// be read
+static bool GetPageObjNums(EngineMupdf* e, Vec<int>& out) {
+    VecReset(out);
+    auto* ctx = e->Ctx();
+    ScopedRecursiveMutex docScope(&e->docLock);
+    bool ok = false;
+    fz_var(ok);
+    fz_try(ctx) {
+        int n = pdf_count_pages(ctx, e->pdfdoc);
+        for (int i = 0; i < n; i++) {
+            VecAppend(out, pdf_to_num(ctx, pdf_lookup_page_obj(ctx, e->pdfdoc, i)));
+        }
+        ok = true;
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return ok;
+}
+
+// the entry of v for page object num, the one nearest to at; -1 if none
+static int FindPageEntry(const Vec<FzPageInfo*>& v, const Vec<u8>& taken, int num, int at) {
+    int n = len(v);
+    for (int d = 0; d < n + at; d++) {
+        int below = at - d;
+        if (below >= 0 && below < n && !taken[below] && v[below]->objNum == num) {
+            return below;
+        }
+        int above = at + d;
+        if (d > 0 && above < n && !taken[above] && v[above]->objNum == num) {
+            return above;
+        }
+    }
+    return -1;
+}
+
+// newPageNo[old page number] is its new number, 0 for a page that is gone
+static int MovedPageNo(const Vec<int>& newPageNo, int pageNo) {
+    if (pageNo < 1 || pageNo >= len(newPageNo)) {
+        return pageNo;
+    }
+    int moved = newPageNo[pageNo];
+    // pointing at a removed page: the one that took its place, or the last
+    return moved > 0 ? moved : std::min(pageNo, len(newPageNo) - 1);
+}
+
+static void MoveTocPages(TocItem* item, const Vec<int>& newPageNo, int nPages) {
+    for (; item; item = item->next) {
+        if (item->pageNo > 0) {
+            item->pageNo = std::min(MovedPageNo(newPageNo, item->pageNo), nPages);
+            item->loc = {};
+        }
+        IPageDestination* dest = item->dest;
+        if (dest && dest->pageNo > 0) {
+            dest->pageNo = std::min(MovedPageNo(newPageNo, dest->pageNo), nPages);
+            dest->loc = {};
+        }
+        MoveTocPages(item->child, newPageNo, nPages);
+    }
+}
+
+// fz_location pages are 0-based
+static void MoveOutlinePages(fz_outline* item, const Vec<int>& newPageNo, int nPages) {
+    for (; item; item = item->next) {
+        if (item->page.page >= 0) {
+            item->page.page = std::min(MovedPageNo(newPageNo, item->page.page + 1), nPages) - 1;
+        }
+        MoveOutlinePages(item->down, newPageNo, nPages);
+    }
+}
+
+// Rebuilds the page table after pages were inserted or removed. Annotations of
+// removed pages go to removedOut. False if the pages are as they were
+static bool SyncPageTable(const PageRenderScope& scope, Vec<Annotation*>& removedOut) {
+    EngineMupdf* e = scope.GetEngine();
+    Vec<int> nums;
+    if (!GetPageObjNums(e, nums) || len(nums) == 0) {
+        return false;
+    }
+    Vec<FzPageInfo*>* old = e->chapterPages[0];
+    int n = len(nums);
+    int nOld = len(*old);
+    bool same = n == nOld;
+    for (int i = 0; same && i < n; i++) {
+        same = nums[i] == (*old)[i]->objNum;
+    }
+    if (same) {
+        return false;
+    }
+
+    auto* pages = New<Vec<FzPageInfo*>>(e->arena);
+    Vec<u8> taken;
+    VecAppendBlanks(taken, nOld);
+    Vec<int> newPageNo;
+    VecAppendBlanks(newPageNo, nOld + 1);
+    for (int i = 0; i < n; i++) {
+        int j = FindPageEntry(*old, taken, nums[i], i);
+        FzPageInfo* pi = j >= 0 ? (*old)[j] : New<FzPageInfo>(e->arena);
+        if (j >= 0) {
+            taken[j] = 1;
+            newPageNo[j + 1] = i + 1;
+        }
+        pi->objNum = nums[i];
+        VecAppend(*pages, pi);
+    }
+
+    // text is cached by page number
+    for (int pageNo = 1; pageNo <= nOld; pageNo++) {
+        e->InvalidateTextForPage(pageNo);
+    }
+    auto* ctx = e->Ctx();
+    for (int j = 0; j < nOld; j++) {
+        if (taken[j]) {
+            continue;
+        }
+        FzPageInfo* pi = (*old)[j];
+        for (Vec<Annotation*>* wrappers : {&pi->annotations, &pi->widgets}) {
+            for (Annotation* w : *wrappers) {
+                // its page is gone: the wrapper must not reach MuPDF again
+                w->pdfannot = nullptr;
+                VecAppend(removedOut, w);
+            }
+            VecReset(*wrappers);
+        }
+        FreePageInfo(ctx, pi);
+        pi->~FzPageInfo();
+    }
+    for (int i = 0; i < n; i++) {
+        FzPageInfo* pi = (*pages)[i];
+        pi->pageNo = i + 1;
+        pi->loc = {1, i + 1};
+        for (Annotation* w : pi->annotations) {
+            w->pageNo = i + 1;
+        }
+        for (Annotation* w : pi->widgets) {
+            w->pageNo = i + 1;
+        }
+    }
+
+    // PageMediabox() takes no lock: never let the count exceed the table it reads
+    e->pageCount = std::min(e->pageCount, n);
+    e->chapterPages[0] = pages;
+    e->pageCount = n;
+    VecAppend(e->retiredPages, old);
+    // brings the chapter table, which PageCount() answers from, in line
+    e->PageCount();
+    for (int pageNo = 1; pageNo <= n; pageNo++) {
+        e->InvalidateTextForPage(pageNo);
+    }
+    {
+        ScopedRecursiveMutex docScope(&e->docLock);
+        LoadPdfPageMediaboxes(e, docScope);
+        LoadPdfPageLabels(e, docScope);
+        MoveOutlinePages(e->outline, newPageNo, n);
+        if (e->tocTree) {
+            MoveTocPages(e->tocTree->root, newPageNo, n);
+        }
+    }
+    logf("SyncPageTable: %d pages, was %d\n", n, nOld);
+    return true;
+}
+
+// Before the first change to the page tree: which object each page is
+static bool RecordPageObjNums(const PageRenderScope& scope) {
+    EngineMupdf* e = scope.GetEngine();
+    if (e->pageTreeEdited) {
+        return true;
+    }
+    Vec<int> nums;
+    Vec<FzPageInfo*>* pages = e->chapterPages[0];
+    if (!GetPageObjNums(e, nums) || len(nums) != len(*pages)) {
+        return false;
+    }
+    for (int i = 0; i < len(nums); i++) {
+        (*pages)[i]->objNum = nums[i];
+    }
+    e->pageTreeEdited = true;
+    return true;
+}
+
+static void SyncPagesAfterUndoRedo(EngineMupdf* e, Vec<Annotation*>& removedOut);
+
+bool EngineMupdfPageTreeEdited(EngineBase* engine) {
+    EngineMupdf* e = AsEngineMupdf(engine);
+    return e && e->pageTreeEdited;
+}
+
+// Puts a blank page after page afterPage (0: before the first), as big as that
+// page shows. One undo step. The caller must stop renders and searches first:
+// page numbers move
+bool EngineMupdfInsertBlankPage(EngineBase* engine, int afterPage) {
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->HasChapters() || afterPage < 0 || afterPage > e->pageCount) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    {
+        PageRenderScope scope(e);
+        if (!RecordPageObjNums(scope)) {
+            return false;
+        }
+    }
+    bool ok = false;
+    {
+        ScopedRecursiveMutex docScope(&e->docLock);
+        pdf_obj* resources = nullptr;
+        pdf_obj* page = nullptr;
+        fz_buffer* contents = nullptr;
+        fz_var(resources);
+        fz_var(page);
+        fz_var(contents);
+        fz_var(ok);
+        fz_try(ctx) {
+            int sizeOf = std::max(afterPage, 1) - 1;
+            fz_rect view{};
+            fz_matrix ctm{};
+            pdf_page_obj_transform(ctx, pdf_lookup_page_obj(ctx, e->pdfdoc, sizeOf), &view, &ctm);
+            fz_rect shown = fz_transform_rect(view, ctm);
+            fz_rect box = fz_make_rect(0, 0, shown.x1 - shown.x0, shown.y1 - shown.y0);
+            resources = pdf_new_dict(ctx, e->pdfdoc, 1);
+            contents = fz_new_buffer(ctx, 1);
+            pdf_begin_operation(ctx, e->pdfdoc, "Insert blank page");
+            fz_try(ctx) {
+                page = pdf_add_page(ctx, e->pdfdoc, box, 0, resources, contents);
+                pdf_insert_page(ctx, e->pdfdoc, afterPage, page);
+                pdf_end_operation(ctx, e->pdfdoc);
+            }
+            fz_catch(ctx) {
+                pdf_abandon_operation(ctx, e->pdfdoc);
+                fz_rethrow(ctx);
+            }
+            ok = true;
+        }
+        fz_always(ctx) {
+            pdf_drop_obj(ctx, page);
+            pdf_drop_obj(ctx, resources);
+            fz_drop_buffer(ctx, contents);
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            logf("EngineMupdfInsertBlankPage: failed after page %d\n", afterPage);
+        }
+    }
+    if (!ok) {
+        return false;
+    }
+    // no annotation goes away
+    Vec<Annotation*> removed;
+    SyncPagesAfterUndoRedo(e, removed);
+    e->modifiedAnnotations = true;
+    StartLoadingFileBytes(e);
+    return true;
+}
+
 // Undo / redo restores objects under our feet: MuPDF re-syncs each open page,
 // which frees the pdf_annot of an annotation that went away and makes a fresh
 // one for an annotation that came back. Bring our wrappers in line and drop
@@ -13477,6 +13742,9 @@ static void ResyncWrapperList(EngineMupdf* e, int pageNo, Vec<Annotation*>& wrap
 static void SyncPagesAfterUndoRedo(EngineMupdf* e, Vec<Annotation*>& removedOut) {
     auto* ctx = e->Ctx();
     PageRenderScope scope(e);
+    if (e->pageTreeEdited) {
+        SyncPageTable(scope, removedOut);
+    }
     ForEachPageInfo(e, [&](FzPageInfo* pi) {
         if (!pi || !pi->page) {
             return;

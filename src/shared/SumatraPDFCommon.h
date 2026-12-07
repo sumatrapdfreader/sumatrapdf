@@ -209,6 +209,7 @@ void DeleteCurrentFileAndOpenNext(MainWindow* win);
 void OnMenuViewShowHideToolbar(MainWindow* win);
 void DeleteCachedFiles(MainWindow* win);
 void UndoRedoInTab(WindowTab* tab, bool redo);
+void InsertBlankPageInTab(WindowTab* tab);
 void UpdateSettings(const Flags& i);
 // FileStates' LastClosedTime, for HomePageSortBy = closed
 void MarkTabDocumentClosed(WindowTab* tab);

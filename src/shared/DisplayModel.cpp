@@ -826,6 +826,20 @@ void DisplayModel::SyncWithEngineLayout() {
     cb->PagesRenumbered(this);
 }
 
+// Pages of a PDF were inserted or removed in place. Unlike a chapter layout,
+// pages have no Location that survives it: the caller has dropped whatever held
+// page numbers (selection, renders) and says where to scroll to
+void DisplayModel::ReloadPages(const ScrollState& ss) {
+    VecReset(remapOldLocs);
+    BuildPagesInfo();
+    Relayout(zoomVirtual, rotation);
+    ScrollState state = ss;
+    state.loc = {};
+    state.page = ClampI(state.page, 1, std::max(pageCount, 1));
+    SetScrollState(state);
+    cb->PagesRenumbered(this);
+}
+
 void EnsureFullLayout(DisplayModel* dm) {
     if (!dm || !dm->GetEngine()) {
         return;

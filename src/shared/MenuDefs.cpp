@@ -1381,6 +1381,10 @@ MenuDef menuDefDocumentOperations[] = {
         CmdAdjustPdfPages,
     },
     {
+        TrN("Insert Blank Page"),
+        CmdInsertBlankPage,
+    },
+    {
         TrN("Insert Image..."),
         CmdInsertImage,
     },

@@ -145,6 +145,9 @@ void EngineMupdfStartLoadAllAnnotations(EngineBase*, const Vec<int>& firstPages,
 void EngineMupdfLoadAnnotsForPage(EngineBase*, int pageNo);
 void EngineMupdfCancelLoadAllAnnotations(EngineBase*);
 bool EngineMupdfApplyRedactions(EngineBase*, Vec<Annotation*>& deletedOut);
+bool EngineMupdfInsertBlankPage(EngineBase*, int afterPage);
+// pages were inserted, so an undo or redo may change the number of pages
+bool EngineMupdfPageTreeEdited(EngineBase*);
 void EngineMupdfBeginOperation(EngineBase*, const char* name);
 void EngineMupdfEndOperation(EngineBase*);
 enum class UndoDir {

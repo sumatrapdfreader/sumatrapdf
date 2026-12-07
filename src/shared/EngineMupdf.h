@@ -20,6 +20,8 @@ struct FitzPageImageInfo {
 struct FzPageInfo {
     int pageNo = 0; // 1-based, may shift when an earlier chapter is laid out
     Location loc;   // chapter-aware address; stable across shifts
+    // number of the PDF page object; tells pages apart after pages were inserted
+    int objNum = 0;
     fz_page* page = nullptr;
 
     // each containz fz_link for this page
@@ -252,6 +254,11 @@ class EngineMupdf : public EngineBase {
     int journalNesting = 0;
     // position in the undo history the file was last saved at
     int savedUndoPos = 0;
+    // pages were inserted, so undo / redo must rebuild the page table
+    bool pageTreeEdited = false;
+    // page tables replaced by a rebuild: PageMediabox() reads the table without
+    // a lock, so the old one lives as long as the engine
+    Vec<Vec<FzPageInfo*>*> retiredPages;
 
     // The whole file, once the document reads from memory (a small file at
     // load, a big one after its first change). Saving then never re-reads the

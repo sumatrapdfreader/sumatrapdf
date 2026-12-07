@@ -439,8 +439,9 @@ enum {
     CmdFileAssociations = 633,
     CmdShowScannedRegionText = 634,
     CmdInkEraser = 635,
+    CmdInsertBlankPage = 636,
 
-    CmdLast = 635,
+    CmdLast = 636,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -3224,6 +3224,65 @@ void DeleteCachedFiles(MainWindow* win) {
     ShowTemporaryNotification(win, msg, kNotif5SecsTimeOut);
 }
 
+// Before pages are inserted or removed in place: drop the selection and stop
+// renders and searches, which hold page numbers
+static void StopPageNumberUsers(WindowTab* tab) {
+    MainWindow* win = tab->win;
+    DeleteOldSelectionInfo(win, true);
+    AbortFinding(win, true);
+    if (gRenderCache) {
+        gRenderCache->CancelRenderingBlocking(tab->AsFixed());
+    }
+}
+
+// also finish the edits under way: they write to the pages
+static void PreparePageCountChange(WindowTab* tab) {
+    MainWindow* win = tab->win;
+    EndFreeTextInPlaceEdit(true);
+    CommitFormFieldEdit(true);
+    CancelAnnotationPlacement(win);
+    CancelDrag(win);
+    SetSelectedAnnotation(tab, nullptr);
+    StopPageNumberUsers(tab);
+}
+
+// After: lay out the pages again, scrolled to ss (taken before the change), and
+// show the new numbering everywhere
+static void FinishPageCountChange(WindowTab* tab, const ScrollState& ss) {
+    DisplayModel* dm = tab->AsFixed();
+    if (gRenderCache) {
+        gRenderCache->CancelRenderingBlocking(dm);
+        gRenderCache->FreeForDisplayModel(dm);
+    }
+    dm->ReloadPages(ss);
+    // bookmarks moved with their pages
+    dm->cb->TocChanged(dm);
+    RefreshAnnotationLists(tab);
+    NotifyAnnotationsChanged(tab);
+}
+
+// A blank page after the current one, as big as it. Undo takes it out
+void InsertBlankPageInTab(WindowTab* tab) {
+    DisplayModel* dm = tab && tab->win ? tab->AsFixed() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || !EngineMupdfIsPdf(engine) || !EngineSupportsAnnotations(engine)) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    int pageNo = dm->CurrentPageNo();
+    PreparePageCountChange(tab);
+    ScrollState ss = dm->GetScrollState();
+    if (!EngineMupdfInsertBlankPage(engine, pageNo)) {
+        ShowWarningNotification(win, Tr("Failed to insert a page"), kNotif5SecsTimeOut);
+        MainWindowRerender(win);
+        return;
+    }
+    FinishPageCountChange(tab, ss);
+    dm->GoToPage(pageNo + 1, true);
+    ToolbarUpdateStateForWindow(win, true);
+    MainWindowRerender(win, true);
+}
+
 void UndoRedoInTab(WindowTab* tab, bool redo) {
     if (!tab) {
         return;
@@ -3251,11 +3310,21 @@ void UndoRedoInTab(WindowTab* tab, bool redo) {
     if (gRenderCache) {
         gRenderCache->AbortRendering(dm);
     }
+    // the step may insert or remove pages
+    bool pagesMayMove = EngineMupdfPageTreeEdited(engine);
+    ScrollState ss = dm->GetScrollState();
+    if (pagesMayMove) {
+        // not PreparePageCountChange(): finishing an edit would add a step to undo
+        StopPageNumberUsers(tab);
+    }
 
     Vec<Annotation*> removed;
     bool ok = EngineUndoRedo(engine, dir, removed);
     for (Annotation* a : removed) {
         DeleteAnnotationFromUI(a);
+    }
+    if (pagesMayMove && engine->PageCount() != dm->PageCount()) {
+        FinishPageCountChange(tab, ss);
     }
     // the wrapper deletes above mark the document modified; the journal knows better
     EngineMupdfRefreshModifiedState(engine);

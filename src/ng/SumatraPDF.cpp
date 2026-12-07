@@ -6534,6 +6534,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             StartAnnotationPlacement(win, invokedCmdId);
             break;
 
+        case CmdInsertBlankPage:
+            InsertBlankPageInTab(tab);
+            break;
+
         case CmdInsertTextSnippet:
             InsertTextSnippet(win, cmd, Point{});
             break;

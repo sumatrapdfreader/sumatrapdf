@@ -299,6 +299,7 @@ struct DisplayModel : DocController {
     bool ShouldCacheRendering(int pageNo) const;
     void RepaintDisplay();
     void SyncWithEngineLayout();
+    void ReloadPages(const ScrollState& ss);
     // valid only during the PagesRenumbered callback
     int RemapPageNo(int oldPageNo);
     int FindPageNoByLoc(Location loc) const;

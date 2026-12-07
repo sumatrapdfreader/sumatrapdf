@@ -12926,6 +12926,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             }
             return 0;
 
+        case CmdInsertBlankPage:
+            InsertBlankPageInTab(tab);
+            return 0;
+
         case CmdAnnotationHighlightBrush: {
             // The highlighter is a mode: every text selection finished while
             // it's on is highlighted (the placement commit), until Esc. Text
