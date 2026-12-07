@@ -309,22 +309,6 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
                                       CanvasClear clear = CanvasClear::Yes);
 static void SetFrameTitleForTab(WindowTab* tab, bool needRefresh);
 
-// the tab's document is going away (tab or window closed, another document
-// loaded into the tab, exit): remember when, for HomePageSortBy = closed
-static void MarkTabDocumentClosed(WindowTab* tab) {
-    if (!tab || tab->IsNonDocumentTab() || len(tab->filePath) == 0) {
-        return;
-    }
-    FileHistoryMarkFileClosed(tab->filePath);
-}
-
-static void MarkAllDocumentsClosed() {
-    for (MainWindow* win : gWindows) {
-        for (WindowTab* tab : win->Tabs()) {
-            MarkTabDocumentClosed(tab);
-        }
-    }
-}
 static void OnSidebarSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
 static void OnPanelsSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
 static void OnMiddleSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
@@ -8421,31 +8405,6 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         UpdateWindowRtlLayout(win);
     }
 
-    ScheduleSaveSettings();
-}
-
-static bool HasSettingsFlags(const Flags& flags) {
-    return len(flags.inverseSearchCmdLine) > 0 || flags.invertColors || len(flags.globalPrefArgs) > 0 ||
-           len(flags.lang) > 0;
-}
-
-// a launch that hands off to the running instance (reuseInstance, -reuse-instance)
-// sends its command line here, so -inverse-search etc. aren't lost with it
-void ApplySettingsFlagsFromCmdLine(WStr cmdLine) {
-    Flags flags;
-    ParseFlags(GetTempArena(), cmdLine, flags);
-    // -pos is for the window the launch would have created, not ours
-    flags.windowPos = {};
-    if (!HasSettingsFlags(flags)) {
-        return;
-    }
-    logf("ApplySettingsFlagsFromCmdLine: '%s'\n", ToUtf8Temp(cmdLine));
-    UpdateSettings(flags);
-    SetCurrentLanguageAndRefreshUI(flags.lang);
-    UpdateDocumentColors();
-    for (MainWindow* win : gWindows) {
-        MainWindowRerender(win, true);
-    }
     ScheduleSaveSettings();
 }
 

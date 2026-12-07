@@ -1525,6 +1525,18 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestSynctex: {
+            i32 line = 0;
+            Str pdf = StringArg(req, 0);
+            Str src = StringArg(req, 1);
+            if (len(pdf) == 0 || len(src) == 0 || !IntArg(req, 2, line)) {
+                AppendError(req, StrL("TestSynctex expects string pdf, string source, int line"));
+                break;
+            }
+            AppendTestResult(req, 0, SynctexResultTemp(pdf, src, line));
+            break;
+        }
+
         case ControlCmd::TestInverseSearch: {
             i32 page = 0, x = 0, y = 0;
             Str pdf = StringArg(req, 0);

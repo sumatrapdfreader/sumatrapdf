@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { EXE, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
-import { killAndWait, launchControlled } from "./win-automation.ts";
+import { FRAME_CLASS, killAndWait, launchControlled } from "./win-automation.ts";
 import { enumWindows, getClassName, getWindowPid, isWindowVisible, sendCopyDataW, sleep } from "./winapi.ts";
 
 const kCopyDataDdeW = 0x44646557;
@@ -22,7 +22,7 @@ const INVERSE = `myeditor.exe -g "%f:%l"`;
 function visibleFrames(pid: number): number {
   let n = 0;
   enumWindows((hwnd) => {
-    if (getWindowPid(hwnd) === pid && getClassName(hwnd) === "SUMATRA_PDF_FRAME" && isWindowVisible(hwnd)) {
+    if (getWindowPid(hwnd) === pid && getClassName(hwnd) === FRAME_CLASS && isWindowVisible(hwnd)) {
       n++;
     }
     return true;

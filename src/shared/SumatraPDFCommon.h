@@ -210,6 +210,13 @@ void OnMenuViewShowHideToolbar(MainWindow* win);
 void DeleteCachedFiles(MainWindow* win);
 void UndoRedoInTab(WindowTab* tab, bool redo);
 void UpdateSettings(const Flags& i);
+// FileStates' LastClosedTime, for HomePageSortBy = closed
+void MarkTabDocumentClosed(WindowTab* tab);
+void MarkAllDocumentsClosed();
+// -inverse-search, -bg-color, -lang, ...: options a reused instance must apply
+bool HasSettingsFlags(const Flags& flags);
+void SettingsFlagsToArgs(const Flags& flags, StrVec& args);
+void ApplySettingsFlagsFromArgs(const StrVec& args);
 void CancelDrag(MainWindow* win);
 
 Annotation* MakeAnnotationsFromSelection(WindowTab* tab, AnnotCreateArgs* args);

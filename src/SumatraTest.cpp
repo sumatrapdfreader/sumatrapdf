@@ -66,37 +66,6 @@ void EnsureTestSettings() {
     EngineMupdfSetDisableJavaScript(true);
 }
 
-// Headless synctex forward-search test for issue #5633. Loads the pdf, builds
-// the synctex index (decompressing .synctex/.synctex.gz as needed) and runs a
-// SourceToDoc query, returning a machine-readable result line.
-TempStr SynctexResultTemp(Str pdfPath, Str srcPath, int line) {
-    str::Builder out;
-    EngineBase* engine = CreateEngineFromFile(pdfPath, nullptr, false);
-    if (!engine) {
-        out.Append(fmt("ERROR engine-create-failed pdf=%s\n", pdfPath));
-    } else {
-        Synchronizer* sync = nullptr;
-        int err = Synchronizer::Create(pdfPath, engine, &sync);
-        if (err != PDFSYNCERR_SUCCESS || !sync) {
-            out.Append(fmt("ERROR sync-create-failed err=%d\n", err));
-        } else {
-            int page = 0;
-            Vec<Rect> rects;
-            int ret = sync->SourceToDoc(srcPath, line, 0, &page, rects);
-            out.Append(fmt("ret=%d page=%d nrects=%d src=%s line=%d", ret, page, len(rects), srcPath, line));
-            if (len(rects) > 0) {
-                Rect r = rects[0];
-                out.Append(fmt(" rect_x=%d rect_y=%d rect_dx=%d rect_dy=%d", r.x, r.y, r.dx, r.dy));
-            }
-            out.Append(StrL("\n"));
-            delete sync;
-        }
-        SafeEngineRelease(&engine);
-    }
-
-    return ToStrTemp(out);
-}
-
 // Headless CHM exercise test. Opens the chm via chm_open, reads every entry
 // (ASan catches an lzx overflow), and optionally loads ChmFile / EngineChm.
 // Used by tests/issue-chm-lzx.ts; not meant for end users.

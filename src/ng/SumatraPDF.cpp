@@ -1846,6 +1846,9 @@ static WindowTab* ShowDocumentlessTab(MainWindow* win, Str fullPath, LoadReuse r
         ReadingAutoScrollHideBar(win);
         ReadingBarCancelDrag(win);
         DeleteOldSelectionInfo(win, true);
+        if (!str::EqI(tab->filePath, fullPath)) {
+            MarkTabDocumentClosed(tab);
+        }
         DocController* prev = tab->ctrl;
         tab->ctrl = nullptr;
         win->ctrl = nullptr;
@@ -2210,6 +2213,9 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         ReadingAutoScrollHideBar(win);
         ReadingBarCancelDrag(win);
         DeleteOldSelectionInfo(win, true);
+        if (!str::EqI(reuseTab->filePath, fullPath)) {
+            MarkTabDocumentClosed(reuseTab);
+        }
         DocController* prev = reuseTab->ctrl;
         reuseTab->ctrl = nullptr;
         win->ctrl = nullptr;
@@ -4410,6 +4416,7 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
     RemoveNotificationsForGroup(win, kNotifZoomOrView);
     RemoveNotificationsForTab(tab);
     RememberRecentlyClosedDocument(tab->filePath);
+    MarkTabDocumentClosed(tab);
 
     int tabCount = win->TabCount();
     if (tabCount == 1 || (tabCount == 0 && quitIfLast)) {
@@ -4645,6 +4652,9 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
     win->isClosePending = false;
     win->isBeingClosed = true;
     logf("CloseWindow: 0x%p, %d windows open\n", win, len(gWindows));
+    for (WindowTab* tab : win->Tabs()) {
+        MarkTabDocumentClosed(tab);
+    }
     RememberClosedWindow(win);
     SyncTabGroup(win);
     // Stop eventual TTS reading
@@ -4714,6 +4724,7 @@ static void FinishExit(PendingExit* p) {
     // we want to preserve the session state of all windows, so we save it now:
     // since we are closing the windows one by one, CloseWindow() must not save
     // the session state every time (or we end up with just the last window)
+    MarkAllDocumentsClosed();
     ScheduleSaveSettings();
     FlushScheduledSaveSettings();
 #if OS_WIN
@@ -8208,6 +8219,13 @@ static bool ForwardToExistingInstance(Flags& flags, HANDLE* hMutex) {
     }
 
     int nFiles = len(flags.fileNames);
+    // the running instance keeps its settings: hand it ours first
+    bool sentSettings = false;
+    if (HasSettingsFlags(flags)) {
+        WCHAR* cmdLine = GetCommandLineW();
+        COPYDATASTRUCT cds = {kCopyDataSettings, (DWORD)((wcslen(cmdLine) + 1) * sizeof(WCHAR)), cmdLine};
+        sentSettings = SendMessageW(existingHwnd, WM_COPYDATA, 0, (LPARAM)&cds) != 0;
+    }
     // reusing an instance whose windows are all on other virtual desktops:
     // open the first file in a new window so it lands on the current desktop
     // (#5630). Subsequent files then open into that (now current) window.
@@ -8247,6 +8265,11 @@ static bool ForwardToExistingInstance(Flags& flags, HANDLE* hMutex) {
         // even if there are no files to open
         if (flags.inNewWindow || flags.inNewWindowTabs) {
             return false;
+        }
+        // e.g. an editor's setup running SumatraPDF -inverse-search "..."
+        // to configure it: applying the options is all that was asked
+        if (sentSettings) {
+            return true;
         }
         // https://github.com/sumatrapdfreader/sumatrapdf/issues/3386
         // e.g. when shift-click in taskbar, open a new window

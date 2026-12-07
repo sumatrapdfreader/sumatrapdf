@@ -46,6 +46,9 @@
 
 #include <commctrl.h>
 
+// SumatraPDFCommon.cpp (its header needs most of the app)
+void MarkAllDocumentsClosed();
+
 // gpui's win32 window class (ext/gpui/gpui.cpp)
 static const WCHAR* kGpuiWndClass = L"GpuiSystemMonitor";
 
@@ -813,6 +816,9 @@ static LRESULT CALLBACK ShellSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             ShutdownBlockReasonCreate(hwnd, ToWStrTemp(Tr("Printing in progress.")).s);
             return FALSE;
         case WM_ENDSESSION:
+            if (wp == TRUE) {
+                MarkAllDocumentsClosed();
+            }
             // CloseWindow below aborts any print job still running
             ScheduleSaveSettings();
             FlushScheduledSaveSettings();

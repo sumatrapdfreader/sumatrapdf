@@ -3273,6 +3273,87 @@ void UndoRedoInTab(WindowTab* tab, bool redo) {
     }
 }
 
+// the tab's document is going away (tab or window closed, another document
+// loaded into the tab, exit): remember when, for HomePageSortBy = closed
+void MarkTabDocumentClosed(WindowTab* tab) {
+    if (!tab || tab->IsNonDocumentTab() || len(tab->filePath) == 0) {
+        return;
+    }
+    FileHistoryMarkFileClosed(tab->filePath);
+}
+
+void MarkAllDocumentsClosed() {
+    for (MainWindow* win : gWindows) {
+        for (WindowTab* tab : win->Tabs()) {
+            MarkTabDocumentClosed(tab);
+        }
+    }
+}
+
+bool HasSettingsFlags(const Flags& flags) {
+    return len(flags.inverseSearchCmdLine) > 0 || flags.invertColors || len(flags.globalPrefArgs) > 0 ||
+           len(flags.lang) > 0;
+}
+
+// the settings options of flags as command-line arguments, for a running
+// instance to parse: ng off Windows hands it these instead of a command line
+void SettingsFlagsToArgs(const Flags& flags, StrVec& args) {
+    if (len(flags.inverseSearchCmdLine) > 0) {
+        args.Append(StrL("-inverse-search"));
+        args.Append(flags.inverseSearchCmdLine);
+    }
+    if (flags.invertColors) {
+        args.Append(StrL("-invert-colors"));
+    }
+    if (len(flags.lang) > 0) {
+        args.Append(StrL("-lang"));
+        args.Append(flags.lang);
+    }
+    // the option names with their values, as given
+    for (Str arg : flags.globalPrefArgs) {
+        args.Append(arg);
+    }
+}
+
+// a launch that handed off to us (ReuseInstance, -reuse-instance) sends its
+// settings options here, so -inverse-search etc. aren't lost with it
+static void ApplySettingsFlags(Flags& flags) {
+    // -pos is for the window the launch would have created, not ours
+    flags.windowPos = {};
+    if (!HasSettingsFlags(flags)) {
+        return;
+    }
+    UpdateSettings(flags);
+    SetCurrentLanguageAndRefreshUI(flags.lang);
+    UpdateDocumentColors();
+    for (MainWindow* win : gWindows) {
+        MainWindowRerender(win, true);
+    }
+    ScheduleSaveSettings();
+}
+
+#if OS_WIN
+void ApplySettingsFlagsFromCmdLine(WStr cmdLine) {
+    logf("ApplySettingsFlagsFromCmdLine: '%s'\n", ToUtf8Temp(cmdLine));
+    Flags flags;
+    ParseFlags(GetTempArena(), cmdLine, flags);
+    ApplySettingsFlags(flags);
+}
+#endif
+
+// args as made by SettingsFlagsToArgs()
+void ApplySettingsFlagsFromArgs(const StrVec& args) {
+    Vec<char*> argv;
+    // argv[0], the executable, is skipped
+    VecAppend(argv, (char*)"SumatraPDF");
+    for (Str arg : args) {
+        VecAppend(argv, (char*)CStrTemp(arg));
+    }
+    Flags flags;
+    ParseFlagsArgv(GetTempArena(), len(argv), argv.els, flags);
+    ApplySettingsFlags(flags);
+}
+
 void UpdateSettings(const Flags& i) {
     ApplyWindowPosFlag(i);
     if (len(i.inverseSearchCmdLine) > 0) {

@@ -3615,7 +3615,13 @@ void AppShellNoteActivation(MainWindow* win, bool active) {
     }
 }
 
-static void OnWindowActivation(void* data, gp::Window*, bool active) {
+static void OnWindowActivation(void* data, gp::Window* gw, bool active) {
+    // orig's WM_ACTIVATEAPP: no pointer-leave comes when another app takes
+    // over, so the toolbar / tab tip under the mouse would stay up
+    if (!active) {
+        HoverTooltipHideIn(gw);
+        gp::TooltipHide(gw);
+    }
     AppShellNoteActivation((MainWindow*)data, active);
 }
 
