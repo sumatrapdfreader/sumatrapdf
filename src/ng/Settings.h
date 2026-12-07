@@ -1047,6 +1047,11 @@ struct Settings {
     // re-creates the thumbnails of the files that still exist in a
     // background process
     Str thumbnailsType;
+    // directory for the home page thumbnails. Empty uses sumatrapdfcache
+    // in the directory of the settings file. A relative path is relative
+    // to that directory. Clearing the cache deletes only thumbnail files
+    // from it
+    Str thumbnailCacheDir;
     // if true, show reading progress on home page thumbnails and list
     // rows. Ebooks show chapter and page when ShowChaptersInEbooks is
     // enabled or whole-book pagination is unavailable

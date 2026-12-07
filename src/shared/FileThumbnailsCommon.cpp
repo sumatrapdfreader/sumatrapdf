@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/Crypto.h"
+#include "base/DirScan.h"
 #include "base/File.h"
 #include "base/Pixmap.h"
 #include "Settings.h"
@@ -40,17 +41,64 @@ TempStr GetThumbnailPathTemp(Str filePath) {
     return res;
 }
 
+// ThumbnailCacheDir, resolved: a relative path is relative to the settings
+// file's directory. Empty when not set.
+static TempStr CustomThumbnailCacheDirTemp() {
+    Str dir = gSettings ? gSettings->thumbnailCacheDir : Str{};
+    if (str::IsEmptyOrWhiteSpace(dir)) {
+        return {};
+    }
+    if (path::IsAbsolute(dir)) {
+        return str::DupTemp(dir);
+    }
+    return GetPathInAppDataDirTemp(dir);
+}
+
 TempStr GetThumbnailCacheDirTemp() {
+    TempStr custom = CustomThumbnailCacheDirTemp();
+    if (len(custom) > 0) {
+        return custom;
+    }
     TempStr thumbsDir = GetPathInAppDataDirTemp(StrL("sumatrapdfcache"));
     return thumbsDir;
+}
+
+// what GetThumbnailPathTemp names a thumbnail: 32 hex digits (MD5) + ".png"
+static bool IsThumbnailFileName(Str name) {
+    if (len(name) != 32 + 4 || !str::EndsWithI(name, StrL(".png"))) {
+        return false;
+    }
+    for (int i = 0; i < 32; i++) {
+        char c = name.s[i];
+        bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Empty rather than remove: SaveThumbnail runs on the UI thread and re-creates
 // this directory, so deleting it out from under a save in flight made
 // dir::CreateAll fail (crash 2026-08-05/8c3bf9e1f000001).
+// ThumbnailCacheDir can be a directory the user keeps other files in, so
+// there only the thumbnails go.
 void EmptyThumbnailCacheDirectory() {
-    TempStr thumbsDir = GetThumbnailCacheDirTemp();
-    dir::Empty(thumbsDir);
+    TempStr custom = CustomThumbnailCacheDirTemp();
+    if (len(custom) == 0) {
+        dir::Empty(GetThumbnailCacheDirTemp());
+        return;
+    }
+    StrVec toDelete;
+    DirIter di{custom};
+    for (DirIterEntry* de : di) {
+        if (de->isFile && IsThumbnailFileName(de->name)) {
+            toDelete.Append(de->filePath);
+        }
+    }
+    for (Str path : toDelete) {
+        file::Delete(path);
+    }
 }
 
 void DeleteThumbnailForFile(Str filePath) {

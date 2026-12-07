@@ -1050,6 +1050,11 @@ struct Settings {
     // re-creates the thumbnails of the files that still exist in a
     // background process
     Str thumbnailsType;
+    // directory for the home page thumbnails. Empty uses sumatrapdfcache
+    // in the directory of the settings file. A relative path is relative
+    // to that directory. Clearing the cache deletes only thumbnail files
+    // from it
+    Str thumbnailCacheDir;
     // file open dialog used by Open File: empty or os (standard Windows
     // file picker), or sumatrapdf (Navigate Files in Folder). Toggled by
     // Settings / SumatraPDF File Picker

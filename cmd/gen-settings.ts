@@ -1595,6 +1595,14 @@ const globalPrefs: Field[] = [
     .enum(["legacy", "full"])
     .ver("3.7"),
   field(
+    "ThumbnailCacheDir",
+    Str,
+    null,
+    "directory for the home page thumbnails. Empty uses sumatrapdfcache in the directory of the " +
+      "settings file. A relative path is relative to that directory. Clearing the cache deletes " +
+      "only thumbnail files from it",
+  ).ver("3.7"),
+  field(
     "FilePicker",
     Str,
     "",
@@ -2631,6 +2639,7 @@ const globalPrefsLayout = [
   "InverseSearchCmdLine",
   "HomePageViewMode",
   "ThumbnailsType",
+  "ThumbnailCacheDir",
   "FilePicker",
   "CustomColors",
   "Toolbar",
