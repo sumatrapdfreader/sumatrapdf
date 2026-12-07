@@ -144,6 +144,11 @@ void StartAutoScrollAtCursor(MainWindow* win);
 // CmdToggleLaserPointer
 void ToggleLaserPointer(MainWindow* win);
 bool IsLaserPointerActive();
+// the laser's fading trail: the shell's tick fades it, and keeps ticking fast
+// while there is one
+void LaserTrailTick(MainWindow* win, int elapsedMs);
+bool LaserTrailWantsTick(MainWindow* win);
+bool LaserTrailPressed(MainWindow* win);
 
 // the canvas overlays (orig's Canvas.cpp): CmdToggleImages,
 // CmdToggleTransparencyGrid and CmdDebugShowFitContentArea. Session-only, the

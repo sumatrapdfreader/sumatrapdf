@@ -69,6 +69,7 @@
 #include "HomePage.h"
 #include "ImageSaveCropResize.h"
 #include "MainWindowCommon.h"
+#include "LaserPointerCursor.h"
 
 #include "SumatraLog.h"
 
@@ -332,6 +333,7 @@ MainWindow::MainWindow(gpui::Window* w) {
 }
 
 MainWindow::~MainWindow() {
+    delete laserTrail;
     isBeingClosed = true;
     StripGroupsDelete(this);
     FinishStressTest(this);

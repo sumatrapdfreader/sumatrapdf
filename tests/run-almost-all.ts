@@ -472,6 +472,7 @@ import { testit as polylineAnnotationPlacement } from "./polyline-annotation-pla
 import { testit as shapeAnnotationPlacement } from "./shape-annotation-placement.ts";
 import { testit as redactAnnotations } from "./redact-annotations.ts";
 import { testit as inkAnnotationPlacement } from "./ink-annotation-placement.ts";
+import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as issue5956 } from "./issue-5956.ts";
 import { testit as issue6113 } from "./issue-6113.ts";
 import { testit as imageOnlyPaletteItems } from "./image-only-palette-items.ts";
@@ -909,6 +910,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-2799", issue2799],
   ["ink-thickness", inkThickness],
   ["ink-annotation-placement", inkAnnotationPlacement],
+  ["laser-trail", laserTrail],
   ["annot-moveable-types", annotMoveableTypes],
   ["move-polygon-polyline-ink", movePolygonPolylineInk],
   ["issue-5918", issue5918],

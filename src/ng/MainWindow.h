@@ -194,6 +194,7 @@ struct CanvasScrollInfo {
 };
 
 struct StressTest;
+struct LaserTrail;
 
 /* Describes information related to one window with (optional) a document
    on the screen */
@@ -571,6 +572,8 @@ struct MainWindow {
     // undo step
     bool pdfEditOperationActive = false;
     AnnotPlacement annotPlacement;
+    // the laser pointer's fading strokes (LaserPointerCursor.h); made on first use
+    LaserTrail* laserTrail = nullptr;
 
     // the page element the open context menu was opened on, highlighted while
     // it is up, and the canvas point every context-menu command works from

@@ -3522,7 +3522,7 @@ static bool ShellTickIsHot(MainWindow* win) {
     if (ma == MouseAction::Scrolling || ma == MouseAction::Selecting || ma == MouseAction::SelectingText) {
         return true;
     }
-    if (win->scrollAnimActive || win->repaintPending) {
+    if (win->scrollAnimActive || win->repaintPending || LaserTrailWantsTick(win)) {
         return true;
     }
     WindowTab* tab = win->CurrentTab();
@@ -3708,6 +3708,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
     AutoReloadTick(win, ms);
     DocCanvasAutoScrollTick(win, ms);
     CanvasTickPresentation(win, ms);
+    LaserTrailTick(win, ms);
     DocCanvasSmoothScrollTick(win, ms);
     ReadingAutoScrollTick(win, ms);
     ReadAloudTick(win, ms);

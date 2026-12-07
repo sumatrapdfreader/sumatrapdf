@@ -135,10 +135,212 @@ static void SetCanvasCursor(MainWindow* win, LPWSTR cursorId) {
     SetCursorCached(cursorId);
 }
 
+static void ClearLaserTrail(MainWindow* win);
+
 void ToggleLaserPointer(MainWindow* win) {
     gLaserPointer = !gLaserPointer;
+    if (!gLaserPointer) {
+        ClearLaserTrail(win);
+    }
     // change the cursor now rather than on the next mouse move
     SendMessageW(win->hwndCanvas, WM_SETCURSOR, 0, 0);
+}
+
+//--- laser trail (LaserPointerCursor.h): with the laser pointer on, a drag
+// draws a fading line instead of selecting or panning. A press that doesn't
+// move is still a click: it follows a link or turns a presentation's page.
+
+constexpr UINT kLaserTrailTickMs = 30;
+
+// set while a still press is replayed as a normal click
+static bool gLaserReplayingClick = false;
+
+static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key);
+static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key);
+
+static int LaserTrailCoreWidth() {
+    return std::max(DpiScale(4), 2);
+}
+
+static void InvalidateLaserTrail(MainWindow* win) {
+    if (!win->laserTrail) {
+        return;
+    }
+    Rect r = LaserTrailBounds(*win->laserTrail, LaserTrailCoreWidth() * 2);
+    if (!r.IsEmpty()) {
+        RECT rc = ToRECT(r);
+        InvalidateRect(win->hwndCanvas, &rc, FALSE);
+    }
+}
+
+static void ClearLaserTrail(MainWindow* win) {
+    LaserTrail* t = win->laserTrail;
+    if (!t) {
+        return;
+    }
+    InvalidateLaserTrail(win);
+    LaserTrailClear(*t);
+    if (t->pressed) {
+        t->pressed = false;
+        ReleaseCapture();
+    }
+    KillTimer(win->hwndCanvas, kLaserTrailTimerID);
+}
+
+// true if it cleared a trail the page moved under
+static bool SyncLaserTrailView(MainWindow* win, LaserTrail* t) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        bool had = !LaserTrailIsEmpty(*t);
+        LaserTrailClear(*t);
+        return had;
+    }
+    return LaserTrailSyncView(*t, win->CurrentTab(), dm->CurrentPageNo(), dm->GetViewPort(), dm->GetZoomVirtual(),
+                              dm->GetRotation());
+}
+
+static bool LaserTrailOnLeftDown(MainWindow* win, int x, int y) {
+    if (gLaserReplayingClick || !gLaserPointer || win->InBlankPresentation() || !win->AsFixed()) {
+        return false;
+    }
+    if (!win->laserTrail) {
+        win->laserTrail = new LaserTrail();
+    }
+    LaserTrail* t = win->laserTrail;
+    t->pressed = true;
+    t->drawing = false;
+    t->downPt = Point{x, y};
+    SetCapture(win->hwndCanvas);
+    return true;
+}
+
+static void EndLaserStroke(MainWindow* win, LaserTrail* t) {
+    LaserTrailEndStroke(*t, GetTickCount64());
+    InvalidateLaserTrail(win);
+    SetTimer(win->hwndCanvas, kLaserTrailTimerID, kLaserTrailTickMs, nullptr);
+}
+
+// another window took the mouse mid-press: we won't see the button go up
+static void LaserTrailOnCaptureChanged(MainWindow* win, HWND newCapture) {
+    LaserTrail* t = win->laserTrail;
+    if (!t || !t->pressed || newCapture == win->hwndCanvas) {
+        return;
+    }
+    t->pressed = false;
+    if (t->drawing) {
+        EndLaserStroke(win, t);
+    }
+}
+
+static bool LaserTrailOnMouseMove(MainWindow* win, int x, int y) {
+    LaserTrail* t = win->laserTrail;
+    if (!t || !t->pressed) {
+        return false;
+    }
+    Point pt{x, y};
+    if (!t->drawing) {
+        if (!IsDragDistance(t->downPt.x, x, t->downPt.y, y)) {
+            return true;
+        }
+        SyncLaserTrailView(win, t);
+        LaserTrailBeginStroke(*t, pt);
+    } else if (!LaserTrailAddPoint(*t, pt)) {
+        return true;
+    }
+    InvalidateLaserTrail(win);
+    return true;
+}
+
+static bool LaserTrailOnLeftUp(MainWindow* win, int x, int y, WPARAM key) {
+    LaserTrail* t = win->laserTrail;
+    if (!t || !t->pressed) {
+        return false;
+    }
+    t->pressed = false;
+    ReleaseCapture();
+    if (t->drawing) {
+        LaserTrailAddPoint(*t, Point{x, y});
+        EndLaserStroke(win, t);
+        return true;
+    }
+    // a press that didn't move: do what the click does without the laser
+    gLaserReplayingClick = true;
+    OnMouseLeftButtonDown(win, x, y, key | MK_LBUTTON);
+    OnMouseLeftButtonUp(win, x, y, key);
+    gLaserReplayingClick = false;
+    return true;
+}
+
+static void LaserTrailOnTimer(MainWindow* win) {
+    LaserTrail* t = win->laserTrail;
+    if (!t) {
+        KillTimer(win->hwndCanvas, kLaserTrailTimerID);
+        return;
+    }
+    u64 now = GetTickCount64();
+    // repaint only while a stroke fades; a held one looks the same each tick
+    bool fading = false;
+    for (int i = 0; i < len(t->strokeCounts); i++) {
+        if (LaserTrailStrokeAlpha(*t, i, now) < 255) {
+            fading = true;
+            break;
+        }
+    }
+    if (fading) {
+        // before Expire, so the strokes that go are repainted away too
+        InvalidateLaserTrail(win);
+    }
+    if (!LaserTrailExpire(*t, now)) {
+        KillTimer(win->hwndCanvas, kLaserTrailTimerID);
+    }
+}
+
+// a glow, a red core and a white-hot center, like the laser dot
+static void PaintLaserTrail(MainWindow* win, HDC hdc) {
+    LaserTrail* t = win->laserTrail;
+    if (!t || SyncLaserTrailView(win, t) || LaserTrailIsEmpty(*t) || win->InBlankPresentation()) {
+        return;
+    }
+    Gdiplus::Graphics gs(hdc);
+    gs.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float core = (float)LaserTrailCoreWidth();
+    struct Layer {
+        Color col;
+        float width;
+        float opacity;
+    };
+    const Layer layers[] = {
+        {kLaserTrailGlowColor, core * 3.f, 0.3f},
+        {kLaserTrailCoreColor, core, 1.f},
+        {kLaserTrailHotColor, core * 0.4f, 1.f},
+    };
+    u64 now = GetTickCount64();
+    // a temp array, not a Vec: Gdiplus::Point isn't trivially copyable
+    Gdiplus::Point* pts = AllocArrayTemp<Gdiplus::Point>(len(t->points));
+    int idx = 0;
+    for (int s = 0; s < len(t->strokeCounts); s++) {
+        int n = t->strokeCounts[s];
+        for (int i = 0; i < n; i++) {
+            Point p = t->points[idx + i];
+            pts[i] = Gdiplus::Point(p.x, p.y);
+        }
+        idx += n;
+        u8 alpha = LaserTrailStrokeAlpha(*t, s, now);
+        if (alpha == 0 || n < 2) {
+            continue;
+        }
+        for (const Layer& l : layers) {
+            u8 r, g, b;
+            UnpackColor(l.col, r, g, b);
+            Gdiplus::Pen pen(Gdiplus::Color((BYTE)((float)alpha * l.opacity), r, g, b), l.width);
+            pen.SetStartCap(Gdiplus::LineCapRound);
+            pen.SetEndCap(Gdiplus::LineCapRound);
+            // one polyline per stroke: a translucent glow drawn segment by
+            // segment would darken at every vertex
+            pen.SetLineJoin(Gdiplus::LineJoinRound);
+            gs.DrawLines(&pen, pts, n);
+        }
+    }
 }
 
 static void StartTextDragDrop(MainWindow* win) {
@@ -1037,6 +1239,9 @@ static void UpdateDraggedLineOrVertex(MainWindow* win, DisplayModel* dm, int x, 
 }
 
 static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
+    if (LaserTrailOnMouseMove(win, x, y)) {
+        return;
+    }
     if (!(key & (MK_RBUTTON | MK_MBUTTON)) && MeasurementOnMove(win, Point{x, y})) {
         return;
     }
@@ -1444,6 +1649,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     if (AnnotationPlacementOnLeftDown(win, Point{x, y}, key)) {
         return;
     }
+    if (LaserTrailOnLeftDown(win, x, y)) {
+        return;
+    }
 
     RefHoverOnCanvasLeftButtonDown(win->refHover, win->hwndCanvas);
 
@@ -1725,6 +1933,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
 }
 
 static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
+    if (LaserTrailOnLeftUp(win, x, y, key)) {
+        return;
+    }
     if (win->measurementToolbar) {
         return;
     }
@@ -3170,6 +3381,8 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
         gfx.DrawText(msg, label, flags, font, ThemeWindowTextColor());
         shouldPaint = true;
     }
+    // on top of everything: the presenter is pointing at it
+    PaintLaserTrail(win, hdc);
     // Empty viewport (narrow page on a canvas sized by a wider one): the last
     // frame is stale after a reload or jump. Flush the background. Issue #6136.
     if (!anyPageVisible) {
@@ -4686,6 +4899,7 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
 
         case WM_CAPTURECHANGED:
             ReadingBarCancelDrag(win);
+            LaserTrailOnCaptureChanged(win, (HWND)lp);
             return 0;
 
         case WM_LBUTTONDBLCLK:
@@ -5099,6 +5313,10 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
                 win->xScrollAccum = 0;
                 win->yScrollAccum = 0;
             }
+            break;
+
+        case kLaserTrailTimerID:
+            LaserTrailOnTimer(win);
             break;
 
         case kHideCursorTimerID:

@@ -41,6 +41,7 @@
 #include "AnnotPlacement.h"
 #include "AnnotPlacementCommon.h"
 #include "AnnotPlacementCursors.h"
+#include "LaserPointerCursor.h"
 
 // measure at a big size and scale down: GDI+ rounds a lot at 12 px
 constexpr float kFreeTextMeasureSize = 96.f;
@@ -664,6 +665,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
         out.Append(fmt("highlighterPlacement active=%d notification=%d cmd=%d message=%s\n", on ? 1 : 0, notif ? 1 : 0,
                        on ? p.cmdId : 0, message));
     }
+    out.Append(LaserTrailStateTemp(win->laserTrail, IsLaserPointerActive()));
     return ToStrTemp(out);
 }
 

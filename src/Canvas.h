@@ -58,5 +58,7 @@ constexpr uint kAnnotationResizeRerenderDelayMs = 125;
 // Debounce re-rendering the page while arrow keys move an annotation
 constexpr UINT_PTR kAnnotationNudgeTimerID = 17;
 constexpr uint kAnnotationNudgeDelayMs = 150;
+// Fades out the laser pointer's trail
+constexpr UINT_PTR kLaserTrailTimerID = 21; // 20 is Canvas.cpp's kTouchpadTimerId
 
 void CancelAnnotationResizeRerender(MainWindow* win);

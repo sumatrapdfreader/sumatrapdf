@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 struct DoubleBuffer;
+struct LaserTrail;
 struct TabGroup;
 struct StripGroup;
 struct Edit;
@@ -572,6 +573,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     bool isToolbarVisible = false;
     bool pdfAnnotationsToolbarEnabled = false;
     AnnotPlacement annotPlacement;
+    // the laser pointer's fading strokes (LaserPointerCursor.h); made on first use
+    LaserTrail* laserTrail = nullptr;
     // overlay toolbar mode: the toolbar floats over the page (doesn't reserve
     // space) and is only revealed when the mouse is near the top
     bool isToolbarOverlay = false;
