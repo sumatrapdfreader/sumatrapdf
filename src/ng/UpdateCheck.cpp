@@ -411,12 +411,86 @@ static void UpdateDownloadProgressNotif(UpdateProgressData* data) {
     delete data;
 }
 
+// a notification update per 256 KB: the clients call this for every few KB
 static void UpdateProgressCb(UpdateProgressData* data, HttpProgress* progress) {
+    constexpr i64 kProgressStep = 256 * 1024;
+    if (progress->nDownloaded < data->nDownloaded + kProgressStep) {
+        return;
+    }
+    data->nDownloaded = progress->nDownloaded;
     auto* fnData = new UpdateProgressData;
     fnData->win = data->win;
     fnData->nDownloaded = progress->nDownloaded;
     uitask::Post(MkFunc0<UpdateProgressData>(UpdateDownloadProgressNotif, fnData), nullptr);
 }
+
+#if OS_DARWIN || OS_LINUX
+struct UpdateFileDownload {
+    FILE* f = nullptr;
+    i64 maxSize = 0;
+    i64 nDownloaded = 0;
+    const Func1<HttpProgress*>* cbProgress = nullptr;
+};
+
+// on macOS this runs on the session's queue while DownloadUpdateToFile waits
+static bool OnUpdateBody(void* ctx, const uint8_t* data, int n) {
+    auto* d = (UpdateFileDownload*)ctx;
+    if (n < 0 || d->nDownloaded + n > d->maxSize) {
+        logf("OnUpdateBody: the download is over %d MB\n", (int)(d->maxSize / (1024 * 1024)));
+        return false;
+    }
+    if (fwrite(data, 1, (size_t)n, d->f) != (size_t)n) {
+        return false;
+    }
+    d->nDownloaded += n;
+    HttpProgress progress{d->nDownloaded};
+    d->cbProgress->Call(&progress);
+    return true;
+}
+
+// Streams url to path with gpui's client, which gives up on a transfer that
+// stalls, not on one that is slow. sha256 (hex), when given, must match.
+static bool DownloadUpdateToFile(Str url, Str path, i64 maxSize, Str sha256, const Func1<HttpProgress*>& cb) {
+    FILE* f = fopen(CStrTemp(path), "wb");
+    if (!f) {
+        logf("DownloadUpdateToFile: can't create '%s'\n", path);
+        return false;
+    }
+    UpdateFileDownload d;
+    d.f = f;
+    d.maxSize = maxSize;
+    d.cbProgress = &cb;
+    gp::HttpReq req;
+    req.url = ToGpui(url);
+    req.onBody = OnUpdateBody;
+    req.onBodyCtx = &d;
+    gp::HttpRsp gr;
+    bool ok = gp::HttpSend(req, &gr);
+    if (!ok || gr.status != 200) {
+        logf("DownloadUpdateToFile: '%s' failed, status %d\n", url, gr.status);
+        ok = false;
+    }
+    gp::HttpRspFree(&gr);
+    ok = fclose(f) == 0 && ok && d.nDownloaded > 0;
+    if (!ok || len(sha256) == 0) {
+        return ok;
+    }
+    Str body = file::ReadFile(path);
+    if (len(body) != d.nDownloaded) {
+        str::Free(body);
+        return false;
+    }
+    u8 digest[32];
+    CalcSHA2Digest(body, digest);
+    str::Free(body);
+    TempStr got = str::MemToHexTemp(Str((char*)digest, 32));
+    if (!str::EqI(got, sha256)) {
+        logf("DownloadUpdateToFile: sha256 is %s, expected %s\n", got, sha256);
+        return false;
+    }
+    return true;
+}
+#endif
 
 static void DownloadUpdateAsync(DownloadUpdateAsyncData* data) {
 #if OS_WIN
@@ -450,22 +524,12 @@ static void DownloadUpdateAsync(DownloadUpdateAsyncData* data) {
 #elif OS_DARWIN
     UpdateInfo* updateInfo = data->updateInfo;
     TempStr zipPath = MacUpdateZipPathTemp();
-    constexpr int kMaxUpdateDownloadSize = 256 * 1024 * 1024;
-    gp::HttpRsp gr;
-    bool ok = len(zipPath) > 0 && gp::HttpGet(ToGpui(updateInfo->dlURL), &gr) && gr.status == 200 && gr.body.len > 0 &&
-              gr.body.len < kMaxUpdateDownloadSize;
-    Str body = ok ? Str((char*)gr.body.els, gr.body.len) : Str();
-    if (ok && len(updateInfo->dlSha256) > 0) {
-        u8 digest[32];
-        CalcSHA2Digest(body, digest);
-        TempStr got = str::MemToHexTemp(Str((char*)digest, 32));
-        ok = str::EqI(got, updateInfo->dlSha256);
-        if (!ok) {
-            logf("DownloadUpdateAsync: sha256 is %s, expected %s\n", got, updateInfo->dlSha256);
-        }
-    }
-    ok = ok && file::WriteFile(zipPath, body);
-    gp::HttpRspFree(&gr);
+    UpdateProgressData pd;
+    pd.win = data->win;
+    auto cb = MkFunc1<UpdateProgressData, HttpProgress*>(UpdateProgressCb, &pd);
+    constexpr i64 kMaxUpdateDownloadSize = 256LL * 1024 * 1024;
+    bool ok = len(zipPath) > 0 &&
+              DownloadUpdateToFile(updateInfo->dlURL, zipPath, kMaxUpdateDownloadSize, updateInfo->dlSha256, cb);
     logf("DownloadUpdateAsync: ok=%d, downloaded '%s' to '%s'\n", (int)ok, updateInfo->dlURL, zipPath);
     if (ok) {
         updateInfo->installerPath = str::Dup(zipPath);
@@ -477,22 +541,12 @@ static void DownloadUpdateAsync(DownloadUpdateAsyncData* data) {
     // (PickSelfPackage only sets dlURL with one); there's no signature yet
     UpdateInfo* updateInfo = data->updateInfo;
     TempStr dlPath = LinuxUpdateDownloadPathTemp(updateInfo->linuxPkgKind, updateInfo->dlURL);
-    constexpr int kMaxUpdateDownloadSize = 512 * 1024 * 1024;
-    gp::HttpRsp gr;
-    bool ok = len(dlPath) > 0 && len(updateInfo->dlSha256) > 0 && gp::HttpGet(ToGpui(updateInfo->dlURL), &gr) &&
-              gr.status == 200 && gr.body.len > 0 && gr.body.len < kMaxUpdateDownloadSize;
-    Str body = ok ? Str((char*)gr.body.els, gr.body.len) : Str();
-    if (ok) {
-        u8 digest[32];
-        CalcSHA2Digest(body, digest);
-        TempStr got = str::MemToHexTemp(Str((char*)digest, 32));
-        ok = str::EqI(got, updateInfo->dlSha256);
-        if (!ok) {
-            logf("DownloadUpdateAsync: sha256 is %s, expected %s\n", got, updateInfo->dlSha256);
-        }
-    }
-    ok = ok && file::WriteFile(dlPath, body);
-    gp::HttpRspFree(&gr);
+    UpdateProgressData pd;
+    pd.win = data->win;
+    auto cb = MkFunc1<UpdateProgressData, HttpProgress*>(UpdateProgressCb, &pd);
+    constexpr i64 kMaxUpdateDownloadSize = 512LL * 1024 * 1024;
+    bool ok = len(dlPath) > 0 && len(updateInfo->dlSha256) > 0 &&
+              DownloadUpdateToFile(updateInfo->dlURL, dlPath, kMaxUpdateDownloadSize, updateInfo->dlSha256, cb);
     logf("DownloadUpdateAsync: ok=%d, downloaded '%s' to '%s'\n", (int)ok, updateInfo->dlURL, dlPath);
     if (ok) {
         updateInfo->installerPath = str::Dup(dlPath);
