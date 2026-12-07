@@ -84,8 +84,11 @@ void AppShellRaiseAbove(MainWindow* win) {
     NSWindowCollectionBehavior behavior = w.collectionBehavior;
     behavior &= ~NSWindowCollectionBehaviorFullScreenPrimary;
     behavior &= ~NSWindowCollectionBehaviorFullScreenNone;
-    behavior &= ~NSWindowCollectionBehaviorPrimary;
-    behavior &= ~NSWindowCollectionBehaviorAuxiliary;
+    if (@available(macOS 13.0, *)) {
+        behavior &= ~NSWindowCollectionBehaviorPrimary;
+        behavior &= ~NSWindowCollectionBehaviorAuxiliary;
+        behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
+    }
     behavior &= ~NSWindowCollectionBehaviorMoveToActiveSpace;
     behavior &= ~NSWindowCollectionBehaviorManaged;
     behavior &= ~NSWindowCollectionBehaviorTransient;
@@ -93,7 +96,6 @@ void AppShellRaiseAbove(MainWindow* win) {
     behavior |= NSWindowCollectionBehaviorStationary;
     behavior |= NSWindowCollectionBehaviorIgnoresCycle;
     behavior |= NSWindowCollectionBehaviorFullScreenAuxiliary;
-    behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
     w.collectionBehavior = behavior;
     w.level = NSFloatingWindowLevel;
     [w orderFrontRegardless];

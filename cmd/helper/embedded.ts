@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import type { Toolchain } from "./ng-toolchain";
+import { macMinVersion, type Toolchain } from "./ng-toolchain";
 import { genPDFScripts } from "../gen-pdf-scripts";
 
 const root = resolve(import.meta.dir, "../..");
@@ -126,6 +126,7 @@ export async function embedLzsa(tc: Toolchain, archive: string, dir: string): Pr
       "-x",
       "assembler-with-cpp",
       `-DEMBEDDED_LZSA="${archive.replaceAll("\\", "/")}"`,
+      ...(tc.plat === "mac" ? [`-mmacosx-version-min=${macMinVersion}`] : []),
       "-c",
       wrapper,
       "-o",

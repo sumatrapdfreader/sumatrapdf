@@ -53,7 +53,8 @@ static TempStr CFStringTemp(CFStringRef s) {
 
 // Hardware UUID, as in System Information
 static TempStr PlatformUuidTemp() {
-    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"));
+    // MACH_PORT_NULL is what kIOMainPortDefault (macOS 12+) is defined as
+    io_service_t svc = IOServiceGetMatchingService(MACH_PORT_NULL, IOServiceMatching("IOPlatformExpertDevice"));
     if (!svc) {
         return {};
     }

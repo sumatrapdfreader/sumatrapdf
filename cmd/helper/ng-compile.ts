@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, wr
 import { cpus } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Glob } from "bun";
-import type { Platform, Toolchain } from "./ng-toolchain";
+import { macMinVersion, type Platform, type Toolchain } from "./ng-toolchain";
 import { findTarget, forPlatform, sourceBuildsOn, type Target, type TargetKind } from "./ng-targets";
 import { isShared, sharedFiles, sharedPath, sharedSource } from "./ng-shared";
 import { embedLzsa } from "./embedded";
@@ -348,7 +348,11 @@ function gccCflags(tc: Toolchain, t: Target, f: BuildFlags, cpp: boolean): strin
       ? [t.alwaysOptimize ? "-O1" : "-O0", "-g", t.alwaysOptimize ? "-DNDEBUG" : "-DDEBUG"]
       : ["-O2", "-DNDEBUG"]),
   );
-  if (tc.plat === "mac") flags.push("-Wno-deprecated-declarations", "-g");
+  if (tc.plat === "mac") {
+    // a newer API without an @available() check would crash on old macOS
+    flags.push(`-mmacosx-version-min=${macMinVersion}`, "-Werror=unguarded-availability");
+    flags.push("-Wno-deprecated-declarations", "-g");
+  }
   if (tc.plat === "linux") flags.push("-g");
   if (tc.plat === "wasm" && f.debug) flags.push("-g");
   if (f.asan) flags.push("-fsanitize=address", "-fno-omit-frame-pointer");
@@ -931,6 +935,7 @@ function linkCmd(
   {
     const ld: string[] = [];
     if (tc.plat === "mac") {
+      ld.push(`-mmacosx-version-min=${macMinVersion}`);
       if (t.systemDeps === "archive") {
         ld.push("-liconv");
       } else {

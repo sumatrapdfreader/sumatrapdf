@@ -13,6 +13,11 @@ import { dirname, join } from "node:path";
 
 export type Platform = "win" | "linux" | "mac" | "wasm";
 
+// oldest macOS the mac build runs on: 11 is the first with Apple Silicon.
+// Without it clang stamps the build host's version into the binary and
+// older macOS refuses to launch it (discussion #6674)
+export const macMinVersion = "11.0";
+
 export type Toolchain = {
   plat: Platform;
   /** C++ compiler executable. */
