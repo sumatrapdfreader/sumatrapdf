@@ -3249,6 +3249,14 @@ static void ExecuteControlRequest(ControlRequest* req) {
                     AppendTestResult(req, 0, StrL("ok"));
                     break;
                 }
+#if OS_DARWIN
+                // arg: FullScreenTest (0 state, 1 toggle, 2 show / 3 hide the title bar)
+                if (str::Eq(op, StrL("macfullscreen"))) {
+                    AppShellTestFullScreen(FirstWindow(), (FullScreenTest)arg);
+                    AppendTestResult(req, 0, AppShellFullScreenStateTemp(FirstWindow()));
+                    break;
+                }
+#endif
                 // mac has no HWND to MoveWindow. x,y,dx,dy then the window index.
                 if (str::Eq(op, StrL("place"))) {
                     i32 y = 0, dx = 0, dy = 0, winIdx = 0;

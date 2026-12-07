@@ -72,6 +72,95 @@ void AppShellOpenDocsReady() {
     OpenQueuedDocs();
 }
 
+static NSWindow* NSWindowOf(MainWindow* win) {
+    NSView* view = win && win->gpuiWin ? (__bridge NSView*)gp::PlatWindowHandle(win->gpuiWin) : nil;
+    return view.window;
+}
+
+static bool IsOurWindow(NSWindow* w) {
+    for (MainWindow* win : gWindows) {
+        if (w && NSWindowOf(win) == w) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ng's own full screen covers the monitor (AppShellSetFullScreen), but the
+// green button still enters AppKit's. There AppKit moves the title bar into
+// a window of its own and slides it over the top of ours when the pointer
+// reaches the top edge.
+static NSWindow* FullScreenTitleBarWindow(NSWindow* w) {
+    if (!w || !(w.styleMask & NSWindowStyleMaskFullScreen)) {
+        return nil;
+    }
+    NSWindow* barWin = [w standardWindowButton:NSWindowCloseButton].window;
+    return barWin != w ? barWin : nil;
+}
+
+// That title bar lands on the tabs, which then cannot be clicked. Hide it for
+// as long as full screen lasts; the menu bar still comes down.
+static void ShowFullScreenTitleBar(NSWindow* w, bool show) {
+    NSWindow* barWin = FullScreenTitleBarWindow(w);
+    if (!barWin) {
+        return;
+    }
+    barWin.contentView.superview.hidden = !show;
+    barWin.ignoresMouseEvents = !show;
+}
+
+static void OnFullScreenChange(NSNotification* note, bool showTitleBar) {
+    NSWindow* w = (NSWindow*)note.object;
+    if (IsOurWindow(w)) {
+        ShowFullScreenTitleBar(w, showTitleBar);
+    }
+}
+
+void AppShellHandleFullScreen() {
+    NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+    NSOperationQueue* mainQueue = [NSOperationQueue mainQueue];
+    [nc addObserverForName:NSWindowDidEnterFullScreenNotification
+                    object:nil
+                     queue:mainQueue
+                usingBlock:^(NSNotification* note) {
+                    OnFullScreenChange(note, false);
+                }];
+    // the title bar goes back into the window: hand it over as it was
+    [nc addObserverForName:NSWindowWillExitFullScreenNotification
+                    object:nil
+                     queue:mainQueue
+                usingBlock:^(NSNotification* note) {
+                    OnFullScreenChange(note, true);
+                }];
+}
+
+void AppShellTestFullScreen(MainWindow* win, FullScreenTest op) {
+    NSWindow* w = NSWindowOf(win);
+    if (op == FullScreenTest::Toggle) {
+        [w toggleFullScreen:nil];
+    } else if (op != FullScreenTest::State) {
+        ShowFullScreenTitleBar(w, op == FullScreenTest::ShowTitleBar);
+    }
+}
+
+// where the first tab is, from the window's top left
+constexpr CGFloat kTabProbeX = 28;
+constexpr CGFloat kTabProbeY = 12;
+
+// TestUiState macfullscreen: the full screen title bar's window, and whether
+// a mouse down on the first tab would reach our window
+TempStr AppShellFullScreenStateTemp(MainWindow* win) {
+    NSWindow* w = NSWindowOf(win);
+    NSWindow* barWin = FullScreenTitleBarWindow(w);
+    if (!barWin) {
+        return str::DupTemp(StrL("fullscreen=0"));
+    }
+    NSPoint tab = NSMakePoint(NSMinX(w.frame) + kTabProbeX, NSMaxY(w.frame) - kTabProbeY);
+    bool tabHit = [NSWindow windowNumberAtPoint:tab belowWindowWithWindowNumber:0] == w.windowNumber;
+    return fmt("fullscreen=1 titleBarHidden=%d titleBarAlpha=%d tabHit=%d", barWin.contentView.superview.hidden ? 1 : 0,
+               (int)lround(barWin.alphaValue * 100), tabHit ? 1 : 0);
+}
+
 // Tests pass HWND_TOPMOST. Floating level stays above ordinary windows.
 // FullScreenPrimary excludes FullScreenAuxiliary, so clear it or the frame
 // stays off the space a drop is tested against.
