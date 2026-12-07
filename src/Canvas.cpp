@@ -5008,6 +5008,12 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
             }
             return DefWindowProc(hwnd, msg, wp, lp);
 
+        case kWmTabletQuerySystemGestureStatus:
+            if (PlacementPenDraws(win)) {
+                return kTabletDrawingGestureStatus;
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
+
         case WM_NCPAINT:
             // Do not call ShowScrollBar here. Visibility is owned by
             // UpdateScrollbars; ShowScrollBar mid-NCPAINT re-enters uxtheme /

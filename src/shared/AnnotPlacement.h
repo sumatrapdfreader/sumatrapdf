@@ -47,6 +47,15 @@ bool IsPlacingEraser(MainWindow*);
 void AnnotationPlacementEraseDown(MainWindow*, Point);
 void AnnotationPlacementEraseMove(MainWindow*, Point);
 void AnnotationPlacementEraseEnd(MainWindow*);
+
+// WM_TABLET_QUERYSYSTEMGESTURESTATUS: Windows asks the window under a pen which
+// of its pen gestures to make. While the pen draws (Ink, Ink Eraser) holding it
+// still or flicking it must keep drawing, not open the context menu or scroll
+constexpr unsigned kWmTabletQuerySystemGestureStatus = 0x02CC;
+// TABLET_DISABLE_PRESSANDHOLD | TABLET_DISABLE_PENTAPFEEDBACK |
+// TABLET_DISABLE_PENBARRELFEEDBACK | TABLET_DISABLE_FLICKS
+constexpr int kTabletDrawingGestureStatus = 0x00000001 | 0x00000008 | 0x00000010 | 0x00010000;
+bool PlacementPenDraws(MainWindow*);
 void AnnotationPlacementOnSelectionStop(MainWindow*);
 
 void PaintAnnotationPlacement(MainWindow*, HDC, DisplayModel*);

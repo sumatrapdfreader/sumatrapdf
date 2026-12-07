@@ -196,6 +196,10 @@ bool IsPlacingEraser(MainWindow* win) {
     return KindOf(win) == AnnotPlacementKind::Eraser;
 }
 
+bool PlacementPenDraws(MainWindow* win) {
+    return IsPlacingInkAnnotation(win) || IsPlacingEraser(win);
+}
+
 bool HasPreview(AnnotPlacementKind kind) {
     return kind == AnnotPlacementKind::FreeText || kind == AnnotPlacementKind::Stamp ||
            kind == AnnotPlacementKind::Caret || kind == AnnotPlacementKind::FileAttachment ||
