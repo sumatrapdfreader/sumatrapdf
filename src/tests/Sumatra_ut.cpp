@@ -156,6 +156,7 @@ bool RenderCache_UnitTestStandIn();
 bool MarkdownToc_UnitTestHighlightWikilinks();
 bool MarkdownToc_TestLineBreaks();
 bool EbookDoc_UnitTestNormalizeURL();
+bool EbookDoc_UnitTestTocFallback();
 bool EbookDoc_UnitTestLoading();
 bool EbookDoc_UnitTestLinearNo();
 bool EbookDoc_UnitTestUtf16BeTwice();
@@ -1398,6 +1399,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(MarkdownToc_UnitTestHighlightWikilinks());
     utassert(MarkdownToc_TestLineBreaks());
     utassert(EbookDoc_UnitTestNormalizeURL());
+    utassert(EbookDoc_UnitTestTocFallback());
     utassert(EbookDoc_UnitTestLoading());
     utassert(EbookDoc_UnitTestLinearNo());
     utassert(EbookDoc_UnitTestUtf16BeTwice());

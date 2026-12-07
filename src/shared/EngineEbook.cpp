@@ -1091,7 +1091,7 @@ bool EngineEpub::HasToc() {
     if (tocBuilt) {
         return tocTree != nullptr;
     }
-    return doc && len(doc->tocPath) > 0;
+    return doc && (len(doc->tocPath) > 0 || len(doc->ncxPath) > 0);
 }
 
 TocTree* EngineEpub::GetToc() {

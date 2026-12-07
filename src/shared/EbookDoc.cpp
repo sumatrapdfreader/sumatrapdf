@@ -267,6 +267,7 @@ EpubDoc::~EpubDoc() {
     delete archive;
     FreeProps(props);
     str::Free(tocPath);
+    str::Free(ncxPath);
     str::Free(fileName);
 }
 
@@ -415,13 +416,12 @@ bool EpubDoc::Load() {
         return false;
     }
 
-    // EPUB 2 ToC
+    // EPUB 2 ToC, kept next to a nav document as its fallback
     TempStr tocId = GumboAttributeValueTemp(node, "toc");
     int tocIdx;
-    if (len(tocPath) == 0 && pageById.Get(tocId, &tocIdx)) {
-        str::Free(tocPath);
-        tocPath = str::Join(contentPath, pages[tocIdx].path);
-        isNcxToc = true;
+    if (pageById.Get(tocId, &tocIdx)) {
+        str::Free(ncxPath);
+        ncxPath = str::Join(contentPath, pages[tocIdx].path);
     }
     EpubReadingDirection readingDir = EpubSpineDirection(node);
     if (readingDir.declared) {
@@ -726,27 +726,33 @@ static bool ParseNcxToc(Str data, Str pagePath, EbookToc& toc) {
     return true;
 }
 
-bool EpubDoc::ParseToc(EbookToc& toc) {
-    if (len(tocPath) == 0) {
-        return false;
+// a ToC file's contents, empty if the archive doesn't have it
+static Str EpubTocData(EpubDoc* doc, Str path) {
+    if (len(path) == 0) {
+        return {};
     }
-    Str tocDataStr;
-    {
-        ScopedMutex scope(&zipAccess);
-        auto* fi = archive->GetFileDataByName(tocPath);
-        if (fi && fi->data) {
-            tocDataStr = Str(fi->data, fi->fileSizeUncompressed);
-        }
+    ScopedMutex scope(&doc->zipAccess);
+    auto* fi = doc->archive->GetFileDataByName(path);
+    if (!fi || !fi->data) {
+        return {};
     }
-    if (len(tocDataStr) == 0) {
-        return false;
-    }
+    return Str(fi->data, fi->fileSizeUncompressed);
+}
 
-    Str pagePath = tocPath;
-    if (isNcxToc) {
-        return ParseNcxToc(tocDataStr, pagePath, toc);
+// The nav document (EPUB 3) wins. The NCX (EPUB 2) is the fallback for a book
+// without one, or whose nav document yields nothing: a broken nav document is
+// common enough that ignoring the NCX next to it would leave the book without
+// a table of contents.
+bool EpubDoc::ParseToc(EbookToc& toc) {
+    Str nav = EpubTocData(this, tocPath);
+    if (len(nav) > 0 && ParseNavToc(nav, tocPath, toc) && len(toc.items) > 0) {
+        return true;
     }
-    return ParseNavToc(tocDataStr, pagePath, toc);
+    Str ncx = EpubTocData(this, ncxPath);
+    if (len(ncx) == 0) {
+        return false;
+    }
+    return ParseNcxToc(ncx, ncxPath, toc) && len(toc.items) > 0;
 }
 
 // Only the spine's page-progression-direction. Loading the whole book to read
@@ -764,6 +770,107 @@ EpubReadingDirection EpubGetReadingDirection(Str path) {
     GumboDoc doc(Str(contentFi->data, contentFi->fileSizeUncompressed), GumboMode::XmlFragment);
     const GumboNode* spine = GumboFindDescendantByTag(doc.Document(), StrL("spine"), HtmlNameMatch::Local);
     return EpubSpineDirection(spine);
+}
+
+// The headings (<h1> to <h6>) of one chapter, in document order. The text is
+// everything inside the heading, so "<h1><span>1</span> Intro</h1>" is "1 Intro".
+static void ParseChapterHeadings(Str html, Str chapterPath, EbookToc& toc, int maxItems) {
+    GumboHtmlParser parser(html);
+    HtmlToken* tok;
+    while ((tok = parser.Next()) != nullptr && len(toc.items) < maxItems) {
+        if (!tok->IsStartTag() || tok->tag < Tag_H1 || tok->tag > Tag_H6) {
+            continue;
+        }
+        HtmlTag headingTag = tok->tag;
+        int level = (int)(headingTag - Tag_H1) + 1;
+        // the heading's id, so the entry goes to the heading, not just to its chapter
+        TempStr id = str::DupTemp(tok->GetAttrByName(StrL("id")).val);
+        str::Builder text;
+        while ((tok = parser.Next()) != nullptr && !(tok->IsEndTag() && tok->tag == headingTag)) {
+            if (tok->IsText()) {
+                text.Append(tok->s);
+                text.AppendChar(' ');
+            }
+        }
+        TempStr itemText = ToStrTemp(text);
+        itemText.len -= str::NormalizeWSInPlace(itemText);
+        if (len(itemText) > 0) {
+            TempStr url = len(id) > 0 ? str::JoinTemp(chapterPath, StrL("#"), id) : str::DupTemp(chapterPath);
+            toc.Add(itemText, url, level);
+        }
+        if (!tok) {
+            break;
+        }
+    }
+}
+
+// A table of contents from the headings of an EPUB's chapters, for a book that
+// has none of its own. The chapter files are parsed, not laid out, so this is
+// cheap enough for a background thread. Each item's url is the chapter's path
+// in the archive (plus "#id" for a heading with an id), its level the
+// heading's (1 for <h1>). cancel, if set, stops it between chapters.
+bool EpubParseHeadingToc(Str path, EbookToc& toc, int maxItems, AtomicInt* cancel) {
+    AutoDelete archive(OpenArchiveFromFile(path, false));
+    if (!archive) {
+        return false;
+    }
+    TempStr opfPath;
+    auto* opfFi = GetEpubPackage(archive, opfPath);
+    if (!opfFi) {
+        return false;
+    }
+    GumboDoc opf(Str(opfFi->data, opfFi->fileSizeUncompressed), GumboMode::XmlFragment);
+    const GumboNode* manifest = GumboFindDescendantByTag(opf.Document(), StrL("manifest"), HtmlNameMatch::Local);
+    const GumboNode* spine = GumboFindDescendantByTag(opf.Document(), StrL("spine"), HtmlNameMatch::Local);
+    if (!manifest || !spine) {
+        return false;
+    }
+    // the manifest's HTML items, as id -> path in the archive
+    dict::StrToInt pathById;
+    StrVec paths;
+    const GumboVector* items = GumboChildrenOf(manifest);
+    for (unsigned int i = 0; items && i < items->length; i++) {
+        auto* node = (const GumboNode*)items->data[i];
+        if (!GumboTagNameIs(node, StrL("item"), HtmlNameMatch::Local) ||
+            !isHtmlMediaType(GumboAttributeValueTemp(node, "media-type"))) {
+            continue;
+        }
+        TempStr id = GumboAttributeValueTemp(node, "id");
+        TempStr href = GumboAttributeValueTemp(node, "href");
+        if (len(id) == 0 || len(href) == 0) {
+            continue;
+        }
+        // the path mupdf knows the chapter by: resolved and %-decoded
+        TempStr chapterPath = url::DecodeTemp(NormalizeURLTemp(href, opfPath));
+        int idx = -1;
+        if (pathById.Insert(id, len(paths), &idx)) {
+            paths.Append(chapterPath);
+        }
+    }
+    const GumboVector* refs = GumboChildrenOf(spine);
+    for (unsigned int i = 0; refs && i < refs->length && len(toc.items) < maxItems; i++) {
+        if (cancel && AtomicIntGet(cancel)) {
+            return false;
+        }
+        auto* node = (const GumboNode*)refs->data[i];
+        if (!GumboTagNameIs(node, StrL("itemref"), HtmlNameMatch::Local)) {
+            continue;
+        }
+        int idx = -1;
+        if (!pathById.Get(GumboAttributeValueTemp(node, "idref"), &idx)) {
+            continue;
+        }
+        Str chapterPath = paths[idx];
+        auto* fi = archive->GetFileDataByName(chapterPath);
+        if (!fi || !fi->data) {
+            continue;
+        }
+        TempStr html = DecodeTextToUtf8Temp(Str(fi->data, fi->fileSizeUncompressed), true);
+        if (len(html) > 0) {
+            ParseChapterHeadings(html, chapterPath, toc, maxItems);
+        }
+    }
+    return len(toc.items) > 0;
 }
 
 // Metadata from foo.opf next to foo.epub. Free with FreeProps.
@@ -1575,5 +1682,43 @@ bool EbookDoc_UnitTestNormalizeURL() {
         }
     }
     return true;
+}
+
+// the first item of the ToC of a book with this nav document and NCX
+static TempStr FirstTocItemTemp(Str nav, Str ncx) {
+    Str opf = StrL(
+        "<package version='3.0'><manifest>"
+        "<item id='c1' href='c1.xhtml' media-type='application/xhtml+xml'/>"
+        "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+        "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+        "</manifest><spine toc='ncx'><itemref idref='c1'/></spine></package>");
+    str::Builder zip;
+    ZipCreator creator(zip);
+    Str container = StrL("<container><rootfiles><rootfile full-path='OEBPS/content.opf'/></rootfiles></container>");
+    bool ok = creator.AddFileData(StrL("META-INF/container.xml"), container) &&
+              creator.AddFileData(StrL("OEBPS/content.opf"), opf) &&
+              creator.AddFileData(StrL("OEBPS/c1.xhtml"), StrL("<html><body><h1>Heading</h1></body></html>")) &&
+              creator.AddFileData(StrL("OEBPS/nav.xhtml"), nav) && creator.AddFileData(StrL("OEBPS/toc.ncx"), ncx);
+    if (!ok || !creator.Finish()) {
+        return {};
+    }
+    AutoDelete doc(EpubDoc::CreateFromData(ToStr(zip)));
+    EbookToc toc;
+    if (!doc || !doc->ParseToc(toc) || len(toc.items) == 0) {
+        return {};
+    }
+    return str::DupTemp(toc.items[0].name);
+}
+
+// the nav document wins; a nav document without a ToC falls back to the NCX
+bool EbookDoc_UnitTestTocFallback() {
+    Str nav =
+        StrL("<html><body><nav epub:type='toc'><ol><li><a href='c1.xhtml'>FromNav</a></li></ol></nav></body></html>");
+    Str brokenNav = StrL("<html><body><p>no nav here</p></body></html>");
+    Str ncx = StrL(
+        "<ncx><navMap><navPoint><navLabel><text>FromNcx</text></navLabel>"
+        "<content src='c1.xhtml'/></navPoint></navMap></ncx>");
+    return str::Eq(FirstTocItemTemp(nav, ncx), StrL("FromNav")) &&
+           str::Eq(FirstTocItemTemp(brokenNav, ncx), StrL("FromNcx"));
 }
 #endif

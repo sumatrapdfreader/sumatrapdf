@@ -1084,13 +1084,27 @@ epub_parse_header(fz_context *ctx, epub_document *doc)
 		manifest = fz_xml_find_down(package, "manifest");
 		spine = fz_xml_find_down(package, "spine");
 
+		/* SumatraPDF: a missing, broken or empty NCX falls back to the nav
+		document, and neither one failing fails the whole book. */
 		if (path_from_idref(ncx, manifest, base_uri, fz_xml_att(spine, "toc"), sizeof ncx))
 		{
-			epub_parse_ncx(ctx, doc, ncx);
+			fz_try(ctx)
+				epub_parse_ncx(ctx, doc, ncx);
+			fz_catch(ctx)
+			{
+				fz_report_error(ctx);
+				fz_warn(ctx, "ignoring epub ncx %s", ncx);
+			}
 		}
-		else if (path_from_prop(ncx, manifest, base_uri, "nav", sizeof(ncx)))
+		if (!doc->outline && path_from_prop(ncx, manifest, base_uri, "nav", sizeof(ncx)))
 		{
-			epub_parse_nav(ctx, doc, ncx);
+			fz_try(ctx)
+				epub_parse_nav(ctx, doc, ncx);
+			fz_catch(ctx)
+			{
+				fz_report_error(ctx);
+				fz_warn(ctx, "ignoring epub nav %s", ncx);
+			}
 		}
 
 		// count number of chapters

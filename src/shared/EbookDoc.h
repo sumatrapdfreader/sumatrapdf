@@ -20,6 +20,7 @@ TempStr NormalizeURLTemp(Str url, Str base);
 TempStr DecodeTextToUtf8Temp(Str s, bool isXML = false);
 #if IS_DEBUG
 bool EbookDoc_UnitTestNormalizeURL();
+bool EbookDoc_UnitTestTocFallback();
 bool EbookDoc_UnitTestLoading();
 #endif
 
@@ -33,10 +34,12 @@ struct EpubDoc {
 
     str::Builder htmlData;
     Vec<ImageData> images;
+    // the nav document (EPUB 3) and the NCX (EPUB 2); ParseToc() falls back
+    // from the first to the second
     Str tocPath;
+    Str ncxPath;
     Str fileName;
     Vec<PropValue> props;
-    bool isNcxToc = false;
     bool isRtlDoc = false;
     // the spine carried page-progression-direction, whatever its value. A
     // document that says "ltr" has still said something
@@ -134,5 +137,6 @@ struct EpubReadingDirection {
     bool rtl = false;
 };
 EpubReadingDirection EpubGetReadingDirection(Str path);
+bool EpubParseHeadingToc(Str path, EbookToc& toc, int maxItems, AtomicInt* cancel = nullptr);
 void EpubGetMetadata(Str path, Props& props);
 void EpubGetSidecarMetadata(Str epubPath, Props& props);

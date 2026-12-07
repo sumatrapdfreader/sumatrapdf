@@ -6856,9 +6856,80 @@ static void HeadingTocBuildFinished(EngineMupdf* e) {
     e->Release();
 }
 
+static bool IsEpubFile(EngineMupdf* e) {
+    return GuessFileTypeFromName(e->FilePath()) == FileType::Epub;
+}
+
+// The headings of an EPUB's chapters as an outline: an <h3> after an <h1> nests
+// under it, even with no <h2> between them
+static fz_outline* EpubHeadingsToOutline(fz_context* ctx, EbookToc& toc) {
+    struct Open {
+        fz_outline* node;
+        int level;
+    };
+    Vec<Open> stack;
+    fz_outline* root = nullptr;
+    fz_outline* lastTop = nullptr;
+    fz_try(ctx) {
+        for (EbookTocItem& item : toc.items) {
+            while (len(stack) > 0 && VecLast(stack).level >= item.level) {
+                VecRemoveLast(stack);
+            }
+            fz_outline* node = fz_new_outline(ctx);
+            if (len(stack) == 0) {
+                if (lastTop) {
+                    lastTop->next = node;
+                } else {
+                    root = node;
+                }
+                lastTop = node;
+            } else {
+                fz_outline** tail = &VecLast(stack).node->down;
+                while (*tail) {
+                    tail = &(*tail)->next;
+                }
+                *tail = node;
+            }
+            node->title = fz_strdup(ctx, CStrTemp(item.name));
+            node->uri = fz_strdup(ctx, CStrTemp(item.url));
+            node->is_open = 1;
+            node->page = fz_make_location(-1, -1);
+            VecAppend(stack, Open{node, item.level});
+        }
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return root;
+}
+
+// An EPUB without a table of contents gets one from its chapters' headings.
+// It becomes the document's outline, so its items resolve like a nav
+// document's. nullptr if the book has no headings or it was cancelled.
+static TocItem* GenerateEpubTocFromHeadings(EngineMupdf* e, int& idCounter) {
+    auto t0 = TimeGet();
+    EbookToc toc;
+    if (!EpubParseHeadingToc(e->FilePath(), toc, kMaxGeneratedTocEntries, &e->headingTocCancel)) {
+        return nullptr;
+    }
+    fz_context* ctx = e->Ctx();
+    ScopedRecursiveMutex cs(&e->docLock);
+    if (e->outline || AtomicIntGet(&e->headingTocCancel)) {
+        return nullptr;
+    }
+    e->outline = EpubHeadingsToOutline(ctx, toc);
+    if (!e->outline) {
+        return nullptr;
+    }
+    TocItem* headings = e->BuildTocTree(nullptr, e->outline, idCounter, false, 0);
+    logf("GenerateEpubTocFromHeadings: %d entries, %.1f ms\n", len(toc.items), TimeSinceInMs(t0));
+    return headings;
+}
+
 static void HeadingTocBuildThread(EngineMupdf* e) {
     int idCounter = 0;
-    TocItem* headings = GenerateTocFromHeadings(e, idCounter);
+    TocItem* headings =
+        IsEpubFile(e) ? GenerateEpubTocFromHeadings(e, idCounter) : GenerateTocFromHeadings(e, idCounter);
     e->ReleaseTextExtractionThreadContext();
     if (AtomicIntGet(&e->headingTocCancel)) {
         FreeTocItemRec(e->arena, headings);
@@ -6887,11 +6958,13 @@ bool EngineMupdf::HeadingTocPending() const {
 // after load so HasToc()/GetToc() on the UI thread stay cheap (issue #5724
 // still fills the sidebar when the scan finishes). Skipped for a chaptered doc:
 // it walks every page with fz_load_page(), which would lay out every chapter.
+// An EPUB is the exception: its headings come from its chapter files, which are
+// parsed, not laid out.
 void EngineMupdf::StartHeadingTocIfNeeded() {
     if (outline) {
         return;
     }
-    if (HasChapters()) {
+    if (HasChapters() && !IsEpubFile(this)) {
         headingTocDone = true;
         return;
     }
@@ -6922,10 +6995,12 @@ TocTree* EngineMupdf::GetToc() {
     // No DisplayModel (tests, -dump): generate headings now. The UI path starts
     // StartHeadingTocIfNeeded() instead so opening a long document does not
     // freeze the message loop. Skipped for a chaptered doc (see StartHeadingTocIfNeeded).
-    if (AtomicBoolGet(&gAutoHeadingToc) && !outline && !headingTocStarted && !HasChapters()) {
+    bool epub = IsEpubFile(this);
+    if (AtomicBoolGet(&gAutoHeadingToc) && !outline && !headingTocStarted && (!HasChapters() || epub)) {
         headingTocStarted = true;
         int idCounter = 0;
-        TocItem* headings = GenerateTocFromHeadings(this, idCounter);
+        TocItem* headings =
+            epub ? GenerateEpubTocFromHeadings(this, idCounter) : GenerateTocFromHeadings(this, idCounter);
         ReplaceTocWithHeadings(this, headings, idCounter);
         headingTocDone = true;
     }

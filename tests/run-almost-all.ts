@@ -475,6 +475,7 @@ import { testit as inkAnnotationPlacement } from "./ink-annotation-placement.ts"
 import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as pdfScriptEvents } from "./pdf-script-events.ts";
 import { testit as ctrlTabResize } from "./ctrl-tab-resize.ts";
+import { testit as epubHeadingToc } from "./epub-heading-toc.ts";
 import { testit as issue5956 } from "./issue-5956.ts";
 import { testit as issue6113 } from "./issue-6113.ts";
 import { testit as imageOnlyPaletteItems } from "./image-only-palette-items.ts";
@@ -915,6 +916,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["laser-trail", laserTrail],
   ["pdf-script-events", pdfScriptEvents],
   ["ctrl-tab-resize", ctrlTabResize],
+  ["epub-heading-toc", epubHeadingToc],
   ["annot-moveable-types", annotMoveableTypes],
   ["move-polygon-polyline-ink", movePolygonPolylineInk],
   ["issue-5918", issue5918],

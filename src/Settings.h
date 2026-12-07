@@ -959,8 +959,9 @@ struct Settings {
     // document notification. Show Errors stays in the context menu
     bool showDocumentErrors;
     // if true, a PDF without an outline gets a table of contents built
-    // from numbered headings in its text (Generate Table Of Contents
-    // command does it on demand)
+    // from numbered headings in its text, and an EPUB without one from the
+    // headings of its chapters (Generate Table Of Contents command does it
+    // on demand)
     bool autoGenerateTOC;
     // on Windows, allow Office automation to open DOC, WPS, PPT and DPS
     // files and to preserve slide layout when opening PPTX files. Uses
