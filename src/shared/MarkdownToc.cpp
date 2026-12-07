@@ -94,7 +94,8 @@ static cmark_parser* CreateMarkdownParser(Str data) {
     // makes don't match the "#anchor" links such documents carry.
     // AddHeadingAnchors() emits them instead (#5883).
     // "highlight" is ==marked== (Obsidian), not a GFM extension.
-    // "math" is $TeX$ and $$TeX$$, as GitHub writes it (#6614).
+    // "math" is $TeX$ and $$TeX$$, as GitHub writes it (#6614), and LaTeX's
+    // \(TeX\), \[TeX\] and \begin{align} etc.
     const char* exts[] = {"table", "strikethrough", "autolink", "tagfilter", "tasklist", "highlight", "math"};
     for (const char* ext : exts) {
         cmark_syntax_extension* syntax = cmark_find_syntax_extension(ext);
@@ -1228,6 +1229,25 @@ bool MarkdownToc_UnitTestMath() {
         {StrL("Empty $$ $$ and $``$\n"), StrL("<p>Empty $$ $$ and $``$</p>\n")},
         {StrL("`$x$` code\n"), StrL("<p><code>$x$</code> code</p>\n")},
         {StrL("Unclosed $x\n"), StrL("<p>Unclosed $x</p>\n")},
+        // LaTeX's own delimiters and display environments
+        {StrL("With \\(f(x) + \\frac{1}{2}\\) in text.\n"),
+         StrL("<p>With <span class=\"math math-inline\">f(x) + \\frac{1}{2}</span> in text.</p>\n")},
+        {StrL("Inline \\( a_b \\) after an escape.\n"),
+         StrL("<p>Inline <span class=\"math math-inline\"> a_b </span> after an escape.</p>\n")},
+        {StrL("\\[\na &= b \\\\[2pt]\nc &< d\n\\]\n"),
+         StrL("<p><span class=\"math math-display\">\na &amp;= b \\\\[2pt]\nc &amp;&lt; d\n</span></p>\n")},
+        {StrL("\\begin{equation}\n\\begin{aligned}\nx &= 1 \\\\\ny &= 2\n\\end{aligned}\n\\end{equation}\n"),
+         StrL("<p><span class=\"math math-display\">\\begin{equation}\n\\begin{aligned}\nx &amp;= 1 \\\\\ny &amp;= 2\n"
+              "\\end{aligned}\n\\end{equation}</span></p>\n")},
+        {StrL("\\begin{align*}a&=b\\end{align*}\n"),
+         StrL("<p><span class=\"math math-display\">\\begin{align*}a&amp;=b\\end{align*}</span></p>\n")},
+        {StrL("> Use \\(x_1\\) here.\n"),
+         StrL("<blockquote>\n<p>Use <span class=\"math math-inline\">x_1</span> here.</p>\n</blockquote>\n")},
+        {StrL("\\\\(x\\\\) stays literal.\n"), StrL("<p>\\(x\\) stays literal.</p>\n")},
+        {StrL("Code `\\(x_1\\)` and escaped \\[ bracket.\n"),
+         StrL("<p>Code <code>\\(x_1\\)</code> and escaped [ bracket.</p>\n")},
+        {StrL("Empty \\( \\) and unmatched \\begin{equation}\n"),
+         StrL("<p>Empty ( ) and unmatched \\begin{equation}</p>\n")},
     };
     for (auto& c : cases) {
         char* body = MarkdownToHtmlBody(c.md, CMARK_OPT_UNSAFE);

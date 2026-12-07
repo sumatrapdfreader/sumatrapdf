@@ -1,12 +1,15 @@
 #include "texmath.h"
 
+#include <string.h>
+
 #include <houdini.h>
 #include <parser.h>
 #include <render.h>
 
 cmark_node_type CMARK_NODE_MATH;
 
-/* TeX math, as GitHub writes it: $inline$, $$display$$ and $`inline`$.
+/* TeX math, as GitHub writes it: $inline$, $$display$$ and $`inline`$, and
+ * as LaTeX does: \(inline\), \[display\], \begin{align} etc. (scan_latex).
  * The TeX is taken verbatim, so markdown never sees it: "\," and "\\" keep
  * their backslashes and "a_k b_k" doesn't become emphasis. The renderer
  * emits it HTML-escaped in <span class="math math-inline|math-display">,
@@ -93,6 +96,70 @@ static int scan_math(const unsigned char *s, int len, int pos, int *tex_start,
   return -1;
 }
 
+/* LaTeX's own delimiters: \(inline\), \[display\] and the display
+ * environments \begin{equation|align|alignat|gather|CD}(*) ... \end{...}.
+ * Markdown would read "\(" and "\[" as escapes, so inlines.c asks the
+ * extensions about a backslash first. An environment keeps its \begin and
+ * \end: the renderer needs them for the alignment and equation numbers. */
+static int scan_latex(const unsigned char *s, int len, int pos, int *tex_start,
+                      int *tex_len, int *display) {
+  static const struct {
+    const char *open;
+    const char *close;
+  } environments[] = {
+#define ENV(name) {"\\begin{" name "}", "\\end{" name "}"}
+      ENV("equation"), ENV("equation*"), ENV("align"),  ENV("align*"),
+      ENV("alignat"),  ENV("alignat*"),  ENV("gather"), ENV("gather*"),
+      ENV("CD"),
+#undef ENV
+  };
+  const char *close = NULL;
+  int start = pos + 2;
+  int keep_delimiters = 0;
+  if (pos + 1 >= len)
+    return -1;
+
+  switch (s[pos + 1]) {
+  case '(':
+    close = "\\)";
+    *display = 0;
+    break;
+  case '[':
+    close = "\\]";
+    *display = 1;
+    break;
+  case 'b':
+    for (size_t i = 0; i < sizeof(environments) / sizeof(environments[0]); i++) {
+      int n = (int)strlen(environments[i].open);
+      if (n <= len - pos && memcmp(s + pos, environments[i].open, n) == 0) {
+        start = pos + n;
+        close = environments[i].close;
+        break;
+      }
+    }
+    *display = keep_delimiters = 1;
+    break;
+  }
+  if (!close)
+    return -1;
+
+  int close_len = (int)strlen(close);
+  for (int i = start; i <= len - close_len; i++) {
+    if (s[i] != '\\')
+      continue;
+    if (memcmp(s + i, close, close_len) == 0) {
+      if (!has_non_space(s, start, i))
+        return -1;
+      *tex_start = keep_delimiters ? pos : start;
+      *tex_len = (keep_delimiters ? i + close_len : i) - *tex_start;
+      return i + close_len;
+    }
+    /* a backslash pair ("\\" line break, "\{") can't start the closer */
+    i++;
+  }
+  return -1;
+}
+
 static cmark_node *match(cmark_syntax_extension *self, cmark_parser *parser,
                          cmark_node *parent, unsigned char character,
                          cmark_inline_parser *inline_parser) {
@@ -102,12 +169,15 @@ static cmark_node *match(cmark_syntax_extension *self, cmark_parser *parser,
 
   (void)parent;
 
-  if (character != '$')
+  if (character != '$' && character != '\\')
     return NULL;
 
   chunk = cmark_inline_parser_get_chunk(inline_parser);
   pos = cmark_inline_parser_get_offset(inline_parser);
-  end = scan_math(chunk->data, chunk->len, pos, &tex_start, &tex_len, &display);
+  if (character == '$')
+    end = scan_math(chunk->data, chunk->len, pos, &tex_start, &tex_len, &display);
+  else
+    end = scan_latex(chunk->data, chunk->len, pos, &tex_start, &tex_len, &display);
   if (end < 0)
     return NULL;
 

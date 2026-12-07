@@ -1,4 +1,5 @@
-// #6614: TeX math in markdown ($...$, $$...$$, ```math) is typeset with Temml.
+// #6614: TeX math in markdown ($...$, $$...$$, ```math, and LaTeX's own
+// delimiters) is typeset with Temml.
 // The page's resource requests show temml.min.js, temml.css and math-run.js
 // loaded, which also means the CSP allowed them. A page without math loads
 // none of them. The markdown parsing is covered by MarkdownToc_UnitTestMath.
@@ -18,6 +19,17 @@ $$\\left( \\sum_{k=1}^n a_k b_k \\right)^2 \\leq \\left( \\sum_{k=1}^n a_k^2 \\r
 \`\`\`math
 V_{sphere} = \\frac{4}{3}\\pi r^3
 \`\`\`
+`;
+
+// only LaTeX's own delimiters: the page must still load the typesetter
+const LATEX_MD = `# LaTeX math
+
+Inline \\(f(x) = \\frac{1}{2}\\) here.
+
+\\begin{align}
+a &= b \\\\
+c &= d
+\\end{align}
 `;
 
 const NO_MATH_MD = `# No math
@@ -57,6 +69,8 @@ export async function testit(): Promise<void> {
   writeFileSync(mdPath, MD);
   const noMathPath = join(dir, "no-math.md");
   writeFileSync(noMathPath, NO_MATH_MD);
+  const latexPath = join(dir, "latex-math.md");
+  writeFileSync(latexPath, LATEX_MD);
 
   await withControlledSumatra(
     EXE,
@@ -64,6 +78,14 @@ export async function testit(): Promise<void> {
       await waitServed(client, MATH_URLS);
     },
     [mdPath],
+  );
+
+  await withControlledSumatra(
+    EXE,
+    async (client) => {
+      await waitServed(client, MATH_URLS);
+    },
+    [latexPath],
   );
 
   await withControlledSumatra(
