@@ -75,6 +75,9 @@ async function fetchTool(dir: string, name: string, t: { url: string; sha256: st
 async function main(opts: PkgOptions): Promise<void> {
   const arch = run(["uname", "-m"]).trim();
   if (arch !== "x86_64") throw new Error(`AppImages are built for x86_64 only, this is ${arch}`);
+  // appimagetool runs `file` on the AppDir and quits without it; say so before
+  // the build, not after it
+  if (!Bun.which("file")) throw new Error("appimagetool needs the `file` command: install the file package");
   const { out, exe } = await buildRelease(opts, true);
   const ver = ngVersion(opts.rev).ver;
   const stem = `SumatraPDF-${ver}-${arch}`;

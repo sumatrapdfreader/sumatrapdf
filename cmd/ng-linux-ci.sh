@@ -21,7 +21,7 @@ if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   run apt-get update
   run apt-get install -y --no-install-recommends \
-    build-essential pkg-config git unzip curl ca-certificates xz-utils binutils dpkg-dev \
+    build-essential pkg-config git unzip curl ca-certificates xz-utils binutils dpkg-dev file \
     libx11-dev libxi-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev \
     libfontconfig1-dev libssl-dev libcurl4-openssl-dev
 elif command -v dnf >/dev/null; then
