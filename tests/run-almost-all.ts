@@ -447,6 +447,7 @@ import { testit as createAnnotEntersEditMode } from "./create-annot-enters-edit-
 import { testit as issue6111 } from "./issue-6111.ts";
 import { testit as annotListPlacement } from "./annot-list-placement.ts";
 import { testit as issue6675 } from "./issue-6675.ts";
+import { testit as duplicateTabView } from "./duplicate-tab-view.ts";
 import { testit as exitEditPdfDeselects } from "./exit-edit-pdf-deselects.ts";
 import { testit as freeTextInPlaceEdit } from "./free-text-in-place-edit.ts";
 import { testit as issue6387 } from "./issue-6387.ts";
@@ -1008,6 +1009,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6111", issue6111],
   ["annot-list-placement", annotListPlacement],
   ["issue-6675", issue6675],
+  ["duplicate-tab-view", duplicateTabView],
   ["stamp-caret-annotation-placement", stampCaretAnnotationPlacement],
   ["issue-6112", issue6112],
   ["redact-annotations", redactAnnotations],

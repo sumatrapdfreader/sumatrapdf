@@ -6701,6 +6701,29 @@ static void CreateLnkShortcut(MainWindow* win) {
     CreateShortcut(fileName, exePath, args, desc, 1);
 }
 
+// Copies the view of a duplicated tab onto the tab its load created. A failed
+// load leaves some other tab current (the error tab, or one already open), so
+// only the tab showing this load's controller gets the state. Right-to-left
+// isn't in TabState: the load takes it from file history, which may be stale.
+static void ApplyDuplicatedTabState(MainWindow* loadedWin, const LoadArgs& args, TabState* state, bool r2l) {
+    if (!state || !args.ctrl || !IsMainWindowValidAndNotClosing(loadedWin)) {
+        return;
+    }
+    WindowTab* newTab = loadedWin->CurrentTab();
+    if (!newTab || newTab->ctrl != args.ctrl) {
+        return;
+    }
+    if (DisplayModel* dm = newTab->AsFixed()) {
+        dm->SetDisplayR2L(r2l);
+    }
+    SetTabState(newTab, state);
+}
+
+static bool TabDisplayR2L(WindowTab* tab) {
+    DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
+    return dm && dm->GetDisplayR2L();
+}
+
 void DuplicateTabInNewWindow(WindowTab* tab) {
     if (!tab || tab->IsAboutTab()) {
         return;
@@ -6719,15 +6742,13 @@ void DuplicateTabInNewWindow(WindowTab* tab) {
         return;
     }
 
+    bool r2l = TabDisplayR2L(tab);
     LoadArgs args(path, newWin);
     args.showWin = true;
     args.noPlaceWindow = true;
-    LoadDocument(&args);
-
-    if (state) {
-        SetTabState(newWin->CurrentTab(), state);
-        DeleteTabState(state);
-    }
+    MainWindow* loadedWin = LoadDocument(&args);
+    ApplyDuplicatedTabState(loadedWin, args, state, r2l);
+    DeleteTabState(state);
 }
 
 // create a new window and load currently shown document into it
@@ -6751,17 +6772,15 @@ void DuplicateTabInNewTab(WindowTab* tab) {
     MainWindow* win = tab->win;
     Str path = tab->filePath;
     TabState* state = NewTabStateFromTab(tab);
+    bool r2l = TabDisplayR2L(tab);
 
     LoadArgs args(path, win);
     args.showWin = true;
     args.noPlaceWindow = true;
     args.forceReuse = false; // Force creation of new tab instead of reusing current
-    LoadDocument(&args);
-
-    if (state) {
-        SetTabState(win->CurrentTab(), state);
-        DeleteTabState(state);
-    }
+    MainWindow* loadedWin = LoadDocument(&args);
+    ApplyDuplicatedTabState(loadedWin, args, state, r2l);
+    DeleteTabState(state);
 }
 
 // Standard Windows IFileOpenDialog multi-select open.
