@@ -1203,7 +1203,9 @@ void DoubleBuffer::Flush(HDC hdc) const {
     if (mirrored) {
         SetLayout(hdc, 0);
     }
-    BitBlt(hdc, rect.x, rect.y, rect.dx, rect.dy, hdcBuffer, 0, 0, SRCCOPY);
+    // the source is in the buffer's logical coordinates: with an offset rect
+    // its world transform maps (rect.x, rect.y) to the bitmap's origin
+    BitBlt(hdc, rect.x, rect.y, rect.dx, rect.dy, hdcBuffer, rect.x, rect.y, SRCCOPY);
     if (mirrored) {
         SetLayout(hdc, layout);
     }

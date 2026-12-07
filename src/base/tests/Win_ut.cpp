@@ -480,8 +480,46 @@ static void HGLOBALToStrTest() {
     GlobalFree(h);
 }
 
+// A DoubleBuffer whose rect doesn't start at 0,0 draws in the target's
+// coordinates (its DC has an offsetting world transform); Flush must copy
+// what was drawn, not the area left of / above it.
+static void DoubleBufferOffsetFlushTest() {
+    const COLORREF red = RGB(255, 0, 0);
+    const COLORREF white = RGB(255, 255, 255);
+    Rect rc(10, 20, 30, 40);
+    DoubleBuffer buf(GetDesktopWindow(), rc);
+    HDC hdcBuf = buf.GetDC();
+    utassert(hdcBuf != nullptr);
+    RECT drawRc = ToRECT(rc);
+    HBRUSH redBrush = CreateSolidBrush(red);
+    FillRect(hdcBuf, &drawRc, redBrush);
+
+    HDC hdcScreen = GetDC(nullptr);
+    HDC hdcTarget = CreateCompatibleDC(hdcScreen);
+    HBITMAP bmp = CreateCompatibleBitmap(hdcScreen, 64, 64);
+    ReleaseDC(nullptr, hdcScreen);
+    HGDIOBJ prevBmp = SelectObject(hdcTarget, bmp);
+    RECT all = {0, 0, 64, 64};
+    HBRUSH whiteBrush = CreateSolidBrush(white);
+    FillRect(hdcTarget, &all, whiteBrush);
+
+    buf.Flush(hdcTarget);
+    utassert(GetPixel(hdcTarget, 10, 20) == red);
+    utassert(GetPixel(hdcTarget, 39, 59) == red);
+    utassert(GetPixel(hdcTarget, 9, 20) == white);
+    utassert(GetPixel(hdcTarget, 40, 59) == white);
+
+    SelectObject(hdcTarget, prevBmp);
+    DeleteObject(bmp);
+    DeleteDC(hdcTarget);
+    DeleteObject(whiteBrush);
+    DeleteObject(redBrush);
+}
+
 void WinUtilTest() {
     ScopedCom comScope;
+
+    DoubleBufferOffsetFlushTest();
 
     HGLOBALToStrTest();
 
