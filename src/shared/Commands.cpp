@@ -449,6 +449,7 @@ const CommandInfo gCommands[] = {
     {CmdInsertBlankPage, "CmdInsertBlankPage\0", StrL("Insert Blank Page")},
     {CmdRotatePdfPageLeft, "CmdRotatePdfPageLeft\0", StrL("Rotate Page Left in PDF")},
     {CmdRotatePdfPageRight, "CmdRotatePdfPageRight\0", StrL("Rotate Page Right in PDF")},
+    {CmdInsertPdfPages, "CmdInsertPdfPages\0", StrL("Insert Pages From PDF...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -590,6 +591,10 @@ static const ArgSpec argSpecs[] = {
     // a favorite in the Favorites menu, e.g. [CmdFavorite C:\dir\file.pdf page=3]
     {CmdFavorite, kCmdArgFilePath, CommandArg::Type::String}, // default
     {CmdFavorite, kCmdArgPage, CommandArg::Type::String},
+
+    // the PDF whose pages go after the current page; without it, asks for one,
+    // e.g. [CmdInsertPdfPages C:\dir\cover.pdf]
+    {CmdInsertPdfPages, kCmdArgFilePath, CommandArg::Type::String}, // default
 
     // 1-based position of the group in the tab strip, e.g. [CmdStripGroupAddTab 2]
     {CmdStripGroupAddTab, kCmdArgN, CommandArg::Type::Int}, // default

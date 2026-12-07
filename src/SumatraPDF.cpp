@@ -10742,6 +10742,42 @@ static TempStr PickImageFilePathTemp(HWND hwnd) {
     return ToUtf8Temp(pathW);
 }
 
+static TempStr PickPdfFilePathTemp(HWND hwnd) {
+    WCHAR pathW[MAX_PATH + 1]{};
+    TempStr filter = fmt("%s\1*.pdf\1%s\1*.*\1", Tr("PDF documents"), Tr("All files"));
+    str::TransCharsInPlace(filter, StrL("\1"), StrL("\0"));
+    OPENFILENAME ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd;
+    ofn.lpstrFile = pathW;
+    ofn.nMaxFile = dimofi(pathW);
+    ofn.lpstrFilter = CWStrTemp(filter);
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY;
+    if (!GetOpenFileNameW(&ofn)) {
+        return {};
+    }
+    return ToUtf8Temp(pathW);
+}
+
+// Insert Pages From PDF...: the PDF comes from the command's argument or a
+// file dialog
+static void InsertPdfPagesCmd(MainWindow* win, CustomCommand* cmd) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || !tab->AsFixed() || !CanAccessDisk()) {
+        return;
+    }
+    Str path = GetCommandStringArg(cmd, kCmdArgFilePath, {});
+    if (len(path) == 0) {
+        path = PickPdfFilePathTemp(win->hwndFrame);
+        // the dialog's message loop can reload or close the document
+        if (!IsMainWindowValidAndNotClosing(win) || win->CurrentTab() != tab) {
+            return;
+        }
+    }
+    InsertPdfPagesInTab(tab, path);
+}
+
 //--- replacing an image embedded in a PDF (the image's context menu)
 
 // Replace Image...: asks for the image file to draw in place of the image
@@ -10927,6 +10963,11 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         if (len(filePath) > 0) {
             LoadDocument(win, filePath);
         }
+        return 0;
+    }
+
+    if (cmdId == CmdInsertPdfPages) {
+        InsertPdfPagesCmd(win, cmd);
         return 0;
     }
 

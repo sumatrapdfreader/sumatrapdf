@@ -449,6 +449,7 @@ const commandsRaw = [
     "CmdInsertBlankPage", "Insert Blank Page",
     "CmdRotatePdfPageLeft", "Rotate Page Left in PDF",
     "CmdRotatePdfPageRight", "Rotate Page Right in PDF",
+    "CmdInsertPdfPages", "Insert Pages From PDF...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

@@ -370,6 +370,7 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdInsertBlankPage,
     CmdRotatePdfPageLeft,
     CmdRotatePdfPageRight,
+    CmdInsertPdfPages,
     CmdFindAnnotation,
     CmdCutAnnotation,
     CmdCopyAnnotation,
@@ -838,7 +839,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             cmdId == CmdTogglePageBoxes || cmdId == CmdToggleEditPDF || cmdId == CmdMergePDF ||
             cmdId == CmdRunPDFScript || cmdId == CmdSaveTrimmedPagesAs || cmdId == CmdPdfWatermark ||
             cmdId == CmdPdfAddPageNumbers || cmdId == CmdInsertBlankPage || cmdId == CmdRotatePdfPageLeft ||
-            cmdId == CmdRotatePdfPageRight) {
+            cmdId == CmdRotatePdfPageRight || cmdId == CmdInsertPdfPages) {
             return CommandVisibility::Hide;
         }
         // XPS, EPUB, ... (anything MuPDF opened) extract to a new PDF (#6509)
@@ -1016,6 +1017,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 
     if (cmdId == CmdSaveTrimmedPagesAs) {
         return ctx.hasTrimmedPages ? CommandVisibility::Show : MapForSurface(CommandVisibility::Disable, surface);
+    }
+    if (cmdId == CmdInsertPdfPages && !HasPermission(Perm::DiskAccess)) {
+        return CommandVisibility::Hide;
     }
     if (cmdId == CmdAdjustPdfPages) {
         return ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show : CommandVisibility::Hide;

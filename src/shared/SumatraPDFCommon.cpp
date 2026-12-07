@@ -3283,6 +3283,33 @@ void InsertBlankPageInTab(WindowTab* tab) {
     MainWindowRerender(win, true);
 }
 
+// The pages of the PDF at path, after the current page. Undo takes them out
+void InsertPdfPagesInTab(WindowTab* tab, Str path) {
+    DisplayModel* dm = tab && tab->win ? tab->AsFixed() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || !EngineMupdfIsPdf(engine) || !EngineSupportsAnnotations(engine) || len(path) == 0) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    int pageNo = dm->CurrentPageNo();
+    PreparePageCountChange(tab);
+    ScrollState ss = dm->GetScrollState();
+    bool needsPassword = false;
+    int n = EngineMupdfInsertPdfPages(engine, pageNo, path, &needsPassword);
+    if (n == 0) {
+        Str fileName = path::GetBaseNameTemp(path);
+        TempStr msg = needsPassword ? fmt(Tr("Can't insert pages from '%s': it is password protected").s, fileName)
+                                    : fmt(Tr("Can't insert pages from '%s'").s, fileName);
+        ShowWarningNotification(win, msg, kNotif5SecsTimeOut);
+        MainWindowRerender(win);
+        return;
+    }
+    FinishPageCountChange(tab, ss);
+    dm->GoToPage(pageNo + 1, true);
+    ToolbarUpdateStateForWindow(win, true);
+    MainWindowRerender(win, true);
+}
+
 // Turns the current page by degrees (positive: clockwise) in the PDF, not just
 // in the view. Undo turns it back
 void RotatePageInTab(WindowTab* tab, int degrees) {

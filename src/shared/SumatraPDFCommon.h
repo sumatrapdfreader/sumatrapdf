@@ -211,6 +211,7 @@ void DeleteCachedFiles(MainWindow* win);
 void UndoRedoInTab(WindowTab* tab, bool redo);
 void InsertBlankPageInTab(WindowTab* tab);
 void RotatePageInTab(WindowTab* tab, int degrees);
+void InsertPdfPagesInTab(WindowTab* tab, Str path);
 void UpdateSettings(const Flags& i);
 // FileStates' LastClosedTime, for HomePageSortBy = closed
 void MarkTabDocumentClosed(WindowTab* tab);

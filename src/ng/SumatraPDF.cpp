@@ -5477,6 +5477,40 @@ void ReplaceImageFromFile(MainWindow* win, IPageElement* imageEl) {
     ReplaceImageFromPath(win, tab, pageNo, imageIdx, path);
 }
 
+// the tab Insert Pages From PDF... was picked for
+struct PdfPagesPick {
+    MainWindow* win = nullptr;
+    WindowTab* tab = nullptr;
+};
+
+static PdfPagesPick gPdfPagesPick;
+
+static void OnPdfPagesPicked(PdfPagesPick* p, Str path) {
+    if (!IsMainWindowValidAndNotClosing(p->win) || !IsCurrentTab(p->win, p->tab)) {
+        return;
+    }
+    InsertPdfPagesInTab(p->tab, path);
+}
+
+// Insert Pages From PDF...: the PDF comes from the command's argument or a
+// file dialog
+static void InsertPdfPagesCmd(MainWindow* win, CustomCommand* cmd) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || !tab->AsFixed() || !CanAccessDisk()) {
+        return;
+    }
+    Str path = GetCommandStringArg(cmd, kCmdArgFilePath, {});
+    if (len(path) == 0) {
+        TempStr filter = fmt("%s\1*.pdf\1%s\1*.*\1", Tr("PDF documents"), Tr("All files"));
+        gPdfPagesPick = {win, tab};
+        if (AppShellPickFileAsync(win, Tr("PDF documents"), filter, MkFunc1(OnPdfPagesPicked, &gPdfPagesPick))) {
+            return;
+        }
+        path = AppShellPromptForPathTemp(win, Tr("PDF documents"), filter);
+    }
+    InsertPdfPagesInTab(tab, path);
+}
+
 static void InsertImageFromFile(MainWindow* win, Point pt, ImageStampSource source) {
     WindowTab* tab = win->CurrentTab();
     DisplayModel* dm = win->AsFixed();
@@ -6104,6 +6138,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         if (len(filePath) > 0) {
             StartLoadDocument(win, filePath);
         }
+        return;
+    }
+    if (cmdId == CmdInsertPdfPages) {
+        InsertPdfPagesCmd(win, cmd);
         return;
     }
     if (StripGroupCmd(win, tab, invokedCmdId)) {

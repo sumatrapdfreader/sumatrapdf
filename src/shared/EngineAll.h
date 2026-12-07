@@ -146,6 +146,7 @@ void EngineMupdfLoadAnnotsForPage(EngineBase*, int pageNo);
 void EngineMupdfCancelLoadAllAnnotations(EngineBase*);
 bool EngineMupdfApplyRedactions(EngineBase*, Vec<Annotation*>& deletedOut);
 bool EngineMupdfInsertBlankPage(EngineBase*, int afterPage);
+int EngineMupdfInsertPdfPages(EngineBase*, int afterPage, Str path, bool* needsPassword);
 bool EngineMupdfRotatePage(EngineBase*, int pageNo, int degrees, Vec<Annotation*>& removedOut);
 // pages were inserted or rotated, so an undo or redo may change the number or
 // size of pages

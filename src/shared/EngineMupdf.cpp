@@ -13783,6 +13783,80 @@ bool EngineMupdfInsertBlankPage(EngineBase* engine, int afterPage) {
     return true;
 }
 
+// Puts every page of the PDF at path after page afterPage (0: before the
+// first). One undo step. Returns how many pages went in, 0 if none did; a
+// password-protected PDF sets *needsPassword. The caller must stop renders and
+// searches first: page numbers move
+int EngineMupdfInsertPdfPages(EngineBase* engine, int afterPage, Str path, bool* needsPassword) {
+    if (needsPassword) {
+        *needsPassword = false;
+    }
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->HasChapters() || afterPage < 0 || afterPage > e->pageCount || len(path) == 0) {
+        return 0;
+    }
+    auto* ctx = e->Ctx();
+    {
+        PageRenderScope scope(e);
+        if (!RecordPageObjNums(scope)) {
+            return 0;
+        }
+    }
+    int inserted = 0;
+    bool locked = false;
+    {
+        ScopedRecursiveMutex docScope(&e->docLock);
+        TempStr pathZ = str::DupTemp(path);
+        pdf_document* src = nullptr;
+        pdf_graft_map* map = nullptr;
+        fz_var(src);
+        fz_var(map);
+        fz_var(inserted);
+        fz_var(locked);
+        fz_try(ctx) {
+            src = pdf_open_document(ctx, pathZ.s);
+            if (pdf_needs_password(ctx, src) && !pdf_authenticate_password(ctx, src, "")) {
+                locked = true;
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "password needed");
+            }
+            int n = pdf_count_pages(ctx, src);
+            map = pdf_new_graft_map(ctx, e->pdfdoc);
+            pdf_begin_operation(ctx, e->pdfdoc, "Insert pages");
+            fz_try(ctx) {
+                for (int i = 0; i < n; i++) {
+                    pdf_graft_mapped_page(ctx, map, afterPage + i, src, i);
+                }
+                pdf_end_operation(ctx, e->pdfdoc);
+            }
+            fz_catch(ctx) {
+                pdf_abandon_operation(ctx, e->pdfdoc);
+                fz_rethrow(ctx);
+            }
+            inserted = n;
+        }
+        fz_always(ctx) {
+            pdf_drop_graft_map(ctx, map);
+            pdf_drop_document(ctx, src);
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            logf("EngineMupdfInsertPdfPages: failed to insert '%s' after page %d\n", path, afterPage);
+            inserted = 0;
+        }
+    }
+    if (needsPassword) {
+        *needsPassword = locked;
+    }
+    if (inserted == 0) {
+        return 0;
+    }
+    Vec<Annotation*> removed;
+    SyncPagesAfterUndoRedo(e, removed);
+    e->modifiedAnnotations = true;
+    StartLoadingFileBytes(e);
+    return inserted;
+}
+
 // Turns page pageNo by degrees (a multiple of 90, positive is clockwise) in the
 // PDF, by its /Rotate. One undo step. The page's annotations go to removedOut:
 // they come back when it loads again. The caller must stop renders first
