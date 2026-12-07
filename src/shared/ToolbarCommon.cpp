@@ -299,6 +299,17 @@ void ZoomHoverLevels(Vec<ZoomHoverLevel>& out) {
     }
 }
 
+// the zoom the toolbar shows between Zoom Out and Zoom In, e.g. "125%"; the
+// actual zoom in a fit mode. Empty without a document
+TempStr ToolbarZoomTextTemp(MainWindow* win) {
+    DocController* ctrl = win && !win->IsCurrentTabAbout() ? win->ctrl : nullptr;
+    float zoom = ctrl ? ctrl->GetZoomVirtual(true) : 0;
+    if (zoom <= 0) {
+        return str::DupTemp(StrL(""));
+    }
+    return fmt("%d%%", (int)(zoom + 0.5f));
+}
+
 // which of the levels the document is at, exact match only, -1 when it is at
 // none of them (a zoom typed into Custom Zoom, or a fit mode not listed)
 int ZoomHoverCurrentIdx(MainWindow* win, const Vec<ZoomHoverLevel>& levels) {
@@ -467,6 +478,8 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {gIconRotateLeft, CmdRotateLeft, TrN("Rotate &Left")},
     {gIconRotateRight, CmdRotateRight, TrN("Rotate &Right")},
     {gIconZoomOut, CmdZoomOut, TrN("Zoom Out")},
+    // the current zoom as text, e.g. "125%"; a click opens Custom Zoom
+    {nullptr, CmdZoomCustom, TrN("Custom Zoom"), {}, true},
     {gIconZoomIn, CmdZoomIn, TrN("Zoom In")},
     {nullptr, 0, {}}, // separator
     {gIconSearch, CmdFindFirst, TrN("Find")},

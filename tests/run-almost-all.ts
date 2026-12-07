@@ -477,6 +477,7 @@ import { testit as penDrawGestures } from "./pen-draw-gestures.ts";
 import { testit as insertBlankPage } from "./insert-blank-page.ts";
 import { testit as insertPdfPages } from "./insert-pdf-pages.ts";
 import { testit as rotatePdfPage } from "./rotate-pdf-page.ts";
+import { testit as toolbarZoomText } from "./toolbar-zoom-text.ts";
 import { testit as laserTrail } from "./laser-trail.ts";
 import { testit as pdfScriptEvents } from "./pdf-script-events.ts";
 import { testit as ctrlTabResize } from "./ctrl-tab-resize.ts";
@@ -923,6 +924,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["insert-blank-page", insertBlankPage],
   ["rotate-pdf-page", rotatePdfPage],
   ["insert-pdf-pages", insertPdfPages],
+  ["toolbar-zoom-text", toolbarZoomText],
   ["laser-trail", laserTrail],
   ["pdf-script-events", pdfScriptEvents],
   ["ctrl-tab-resize", ctrlTabResize],

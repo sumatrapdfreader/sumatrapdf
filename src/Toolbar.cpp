@@ -379,6 +379,8 @@ void ToolbarUpdateStateForWindow(MainWindow* win, bool setButtonsVisibility) {
         }
     }
 
+    UpdateToolbarZoomText(win);
+
     bool showPdfAnnotationsToolbar = win->pdfAnnotationsToolbarEnabled && ctx->isPdf && ctx->supportsAnnots;
     SetPdfAnnotationsToolbarVisible(win, showPdfAnnotationsToolbar);
     // a placement mode (ink, shape, highlighter...) owns the page until it ends
@@ -824,6 +826,43 @@ void UpdateToolbarPageText(MainWindow* win, int pageCount, bool updateOnly) {
     host->Invalidate(true);
 }
 
+// The zoom between Zoom Out and Zoom In. As wide as the widest zoom, with the
+// text centered, so the buttons after it don't move as the zoom changes
+struct ToolbarZoomButton : VirtButton {
+    int pad = 0;
+    int minTextDx = 0;
+
+    ToolbarZoomButton(PlatformFont* font, int cyPad, int iconPad) : VirtButton(StrL("8888%"), font) {
+        pad = iconPad;
+        textPadding = {cyPad, iconPad, cyPad, iconPad};
+        minTextDx = VirtText::GetIdealSize().dx;
+    }
+
+    Size GetIdealSize() override {
+        int extra = std::max(0, minTextDx - VirtText::GetIdealSize().dx);
+        textPadding.left = pad + (extra / 2);
+        textPadding.right = pad + extra - (extra / 2);
+        return VirtButton::GetIdealSize();
+    }
+};
+
+// shows the current zoom; on zoom, page and window size changes, since a fit
+// mode's zoom follows the page and the window
+void UpdateToolbarZoomText(MainWindow* win) {
+    VirtHost* host = ToolbarHost(win);
+    ToolbarVirt* tb = host ? win->toolbarVirt : nullptr;
+    if (!tb || !tb->zoomText) {
+        return;
+    }
+    TempStr s = ToolbarZoomTextTemp(win);
+    if (str::Eq(tb->zoomText->s, s)) {
+        return;
+    }
+    tb->zoomText->SetText(s);
+    host->Relayout();
+    host->Invalidate(true);
+}
+
 static void ApplyToolbarItemColors(VirtCtrl* w) {
     Color hover = TbHoverColor();
     Color sel = TbSelectedColor();
@@ -995,6 +1034,9 @@ TempStr ToolbarButtonsResultTemp(int* exitCodeOut) {
         }
     }
     out.Append(fmt("buttons=%d tooltipTools=%d\n", n, nTools));
+    // the zoom text as painted
+    VirtButton* zoomText = win->toolbarVirt ? win->toolbarVirt->zoomText : nullptr;
+    out.Append(fmt("zoomText=%s\n", zoomText ? zoomText->s : StrL("")));
     int toolIdx = 0;
     for (int i = 0; i < n; i++) {
         VirtCtrl* w = tb->items[i];
@@ -2638,6 +2680,7 @@ static void BuildToolbarLayout(MainWindow* win) {
     tb->pageLabel = nullptr;
     tb->pageLabel2 = nullptr;
     tb->pageTotal = nullptr;
+    tb->zoomText = nullptr;
     tb->chapterTotal = nullptr;
     win->pageEdit = nullptr;
     win->chapterEdit = nullptr;
@@ -2711,6 +2754,12 @@ static void BuildToolbarLayout(MainWindow* win) {
         }
         if (bi.cmdId == 0 || !HasToolbarButtonContent(bi)) {
             w = MakeToolbarSeparator(tb->rowDy);
+        } else if (bi.isText && bi.cmdId == CmdZoomCustom && !noTranslate) {
+            auto* b = new ToolbarZoomButton(tb->platformFont, cyPad, iconPad);
+            b->isRtl = box->rtl;
+            b->SetText(ToolbarZoomTextTemp(win));
+            tb->zoomText = b;
+            w = b;
         } else if (bi.isText) {
             auto* b = new VirtButton(noTranslate ? bi.toolTip : trans::GetTranslation(bi.toolTip), tb->platformFont);
             b->isRtl = box->rtl;

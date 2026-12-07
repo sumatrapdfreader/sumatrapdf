@@ -62,6 +62,7 @@ struct ZoomHoverLevel {
 };
 void ZoomHoverLevels(Vec<ZoomHoverLevel>& out);
 int ZoomHoverCurrentIdx(MainWindow* win, const Vec<ZoomHoverLevel>& levels);
+TempStr ToolbarZoomTextTemp(MainWindow* win);
 ParsedColor* AnnotPresetColorSetting(int cmdId);
 Str* AnnotPresetColorList(int cmdId);
 Color AnnotColorForCmd(int cmdId);

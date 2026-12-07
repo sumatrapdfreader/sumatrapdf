@@ -25,7 +25,7 @@ const DEFAULT_LAYOUT =
   "CmdOpenFile CmdPrint | PageInfo CmdGoToPrevPage CmdGoToNextPage | " +
   "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr CmdToggleReadAloud | " +
   "CmdZoomFitWidthAndContinuous CmdZoomFitPageAndSinglePage CmdRotateLeft CmdRotateRight " +
-  "CmdZoomOut CmdZoomIn | CmdFindFirst | CmdToggleEditPDF";
+  "CmdZoomOut CmdZoomCustom CmdZoomIn | CmdFindFirst | CmdToggleEditPDF";
 
 function makePdf(): string {
   // a bookmark, so the chapter buttons have something to go to

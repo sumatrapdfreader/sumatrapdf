@@ -29,6 +29,7 @@ void ToolbarUpdateStateForWindow(MainWindow*, bool setButtonsVisibility);
 void UpdateToolbarButtonsToolTipsForWindow(MainWindow*);
 void UpdateToolbarFindText(MainWindow*);
 void UpdateToolbarPageText(MainWindow*, int pageCount, bool updateOnly = false);
+void UpdateToolbarZoomText(MainWindow*);
 void UpdateFindbox(MainWindow*);
 void SetToolbarButtonEnableState(MainWindow*, int cmdId, bool isEnabled);
 bool ShouldShowToolbar(MainWindow*);
@@ -145,6 +146,8 @@ struct ToolbarVirt {
     VirtText* pageLabel = nullptr;
     VirtText* pageLabel2 = nullptr; // "Page:" before pageEdit, only for HasChapters() docs
     ToolbarPageTotal* pageTotal = nullptr;
+    // the zoom between Zoom Out and Zoom In, e.g. "125%"
+    VirtButton* zoomText = nullptr;
     VirtText* chapterTotal = nullptr; // only for HasChapters() docs
     PlatformFont* platformFont = nullptr;
     int iconSize = 0;

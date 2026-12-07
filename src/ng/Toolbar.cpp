@@ -413,6 +413,7 @@ TempStr ToolbarButtonsResultTemp(int* exitCodeOut) {
         }
     }
     out.Append(fmt("buttons=%d tooltipTools=%d\n", n, nTools));
+    out.Append(fmt("zoomText=%s\n", ToolbarZoomTextTemp(win)));
 
     int toolIdx = 0;
     for (int i = 0; i < n; i++) {
@@ -1185,6 +1186,15 @@ static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const Toolba
             ->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnButtonUp, (intptr_t)idx));
     }
     bool noTranslate = idx >= gLayoutButtonsCount;
+    if (bi.isText && bi.cmdId == CmdZoomCustom && !noTranslate) {
+        // orig's ToolbarZoomButton: as wide as the widest zoom, so the buttons
+        // after it don't move as the zoom changes
+        float widest = gp::MeasureText(&cx->win->paint, ToGpui(StrL("8888%")), 13, 0).w;
+        b->W(widest + (float)(2 * iconPad));
+        TempStr label = ToolbarZoomTextTemp(win);
+        b->Child(gp::TextEl(cx->a, GpuiDup(cx->a, label))->Font(13)->Fg(ToGpui(fg)));
+        return b;
+    }
     if (bi.isText) {
         Str label = noTranslate ? bi.toolTip : trans::GetTranslation(bi.toolTip);
         b->Child(gp::TextEl(cx->a, GpuiDup(cx->a, label))->Font(13)->Fg(ToGpui(fg)));
