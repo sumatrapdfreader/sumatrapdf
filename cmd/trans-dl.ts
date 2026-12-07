@@ -515,9 +515,10 @@ const kHistoryRecordFields = 6; // t, time, user, lang, english, translation
 
 // GET /api/dltranshist returns the whole edits log, oldest first, so the
 // last edit of a (lang, english) pair wins
-async function downloadHistory(server: string): Promise<ServerHistory> {
+async function downloadHistory(server: string, secret: string): Promise<ServerHistory> {
   const timeStart = performance.now();
-  const uri = `${server}/api/dltranshist?app=${encodeURIComponent(APP_NAME)}&size=0`;
+  const app = encodeURIComponent(APP_NAME);
+  const uri = `${server}/api/dltranshist?app=${app}&size=0&secret=${encodeURIComponent(secret)}`;
   const resp = await fetch(uri);
   if (!resp.ok) {
     const body = await resp.text();
@@ -1532,7 +1533,7 @@ async function main() {
   let pt = parseTranslations(fullText);
   let hist: ServerHistory | null = null;
   try {
-    hist = await downloadHistory(args.server);
+    hist = await downloadHistory(args.server, secret);
   } catch (e) {
     console.log(`history download failed (${e}); reusing only from the current download`);
   }
