@@ -581,6 +581,14 @@ static bool FindToolOnKey(MainWindow* win, gp::Ctx*, const gp::KeyEvent* ev) {
         AppShellInvalidate(win);
         return true;
     }
+    // This window is not the frame, so the keymap doesn't run shortcuts here.
+    // orig gives it the edit table (FindAcceleratorsForHwnd): a shortcut on a
+    // key that doesn't type or edit text, e.g. F13, runs its command.
+    int cmd = SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win));
+    if (cmd != 0) {
+        ExecuteCmd(win, cmd);
+        return true;
+    }
     return false;
 }
 

@@ -457,6 +457,7 @@ import { testit as discussion3446Fitr } from "./discussion-3446-fitr.ts";
 import { testit as discussion3446Eplan } from "./discussion-3446-eplan.ts";
 import { testit as shortcutsReload } from "./shortcuts-reload.ts";
 import { testit as shortcutTab } from "./shortcut-tab.ts";
+import { testit as shortcutInFindBox } from "./shortcut-in-find-box.ts";
 import { testit as exitEditPdfDeselects } from "./exit-edit-pdf-deselects.ts";
 import { testit as freeTextInPlaceEdit } from "./free-text-in-place-edit.ts";
 import { testit as issue6387 } from "./issue-6387.ts";
@@ -1028,6 +1029,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["discussion-3446-eplan", discussion3446Eplan],
   ["shortcuts-reload", shortcutsReload],
   ["shortcut-tab", shortcutTab],
+  ["shortcut-in-find-box", shortcutInFindBox],
   ["stamp-caret-annotation-placement", stampCaretAnnotationPlacement],
   ["issue-6112", issue6112],
   ["redact-annotations", redactAnnotations],
