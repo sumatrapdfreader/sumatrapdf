@@ -294,6 +294,7 @@ AnnotationsWindowShowNote = false
 AnnotationsWindowExpanded = false
 AnnotationsWindowNoteLines = 6
 HelpWindowPos = 0 0 0 0
+AnnotationsWindowPos = 0 0 0 0
 FileStates [
 ]
 SessionData [
