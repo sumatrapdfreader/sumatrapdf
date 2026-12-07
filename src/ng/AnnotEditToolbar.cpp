@@ -2118,6 +2118,11 @@ void UpdateAnnotationHoverOverlay(MainWindow* win, Point mousePos) {
         HideAnnotationHoverOverlay(win);
         return;
     }
+    // commented text markup gets its comment's card instead (CommentHoverTick)
+    if (IsCommentHoverTarget(win, annot)) {
+        HideAnnotationHoverOverlay(win);
+        return;
+    }
     AnnotationHoverOverlay* overlay = GetOrCreateAnnotationHoverOverlay(win);
     RectF bounds = GetRect(annot);
     bool appearing = overlay->annot != annot || !IsCurrentTab(win, overlay->tab) || !overlay->visible;

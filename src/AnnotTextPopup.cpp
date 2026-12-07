@@ -32,6 +32,13 @@
 #include "AnnotTextPopup.h"
 #include "AppHelpersCommon.h"
 #include "AnnotTextPopupCommon.h"
+#include "Canvas.h"
+#include "Commands.h"
+#include "Toolbar.h"
+
+// from AnnotEditToolbarCommon.h, whose kMargin / kCornerRadius clash with this
+// card's (AnnotTextPopupCommon.h)
+Color PdfToWinColor(PdfColor c);
 
 // A floating card with the annotation's whole text, opened by clicking the
 // annotation. The text sits in a read-only multi-line edit, which wraps,
@@ -45,6 +52,11 @@ constexpr int kGap = 5;
 constexpr int kHeaderGap = 12;
 // a card shorter than this looks like a glitch, however short the comment
 constexpr int kMinLines = 3;
+// a recolor swatch on a text markup's card
+constexpr int kSwatchSize = 16;
+constexpr int kSwatchGap = 4;
+// how often the hover of a commented highlight is looked at
+constexpr int kCommentHoverTickMs = 100;
 
 // Native read-only edit hosted in the VirtHost; the layout slot positions its
 // HWND, the way the contents editor's does
@@ -74,6 +86,11 @@ struct AnnotTextPopup {
     Size size;
     Rect lastPlaced;
     bool closing = false;
+    // shown by hovering (hides when the pointer leaves), not by a click
+    bool fromHover = false;
+    // the markup's color, read when shown, for the ringed swatch
+    PdfColor color = 0;
+    Vec<VirtCustom*> swatches; // owned by the layout
     Func1List<MainWindow*> onWindowMoved;
 };
 
@@ -126,7 +143,9 @@ static void PostedHidePopup(MainWindow* win) {
     if (!popup || !popup->closing) {
         return;
     }
+    Annotation* annot = popup->annot;
     HideAnnotationTextPopup(win);
+    CommentHoverDismissed(win, annot);
 }
 
 static void QueueHide(AnnotTextPopup* popup) {
@@ -152,6 +171,10 @@ static void OnPopupEditWndProc(AnnotTextPopup* popup, ControlBase::WndProcEvent*
         ev->result = 0;
         QueueHide(popup);
         return;
+    }
+    if (ev->msg == WM_SETFOCUS) {
+        // clicked into to select text: the card stays like a clicked one
+        popup->fromHover = false;
     }
     if (ev->msg == WM_KILLFOCUS) {
         // clicking anywhere else dismisses the card
@@ -243,6 +266,71 @@ static TempStr PopupAuthorTemp(Annotation* annot) {
     return str::DupTemp(author);
 }
 
+static void PaintPopupSwatch(VirtCustom* sw, VirtPaintCtx* ctx) {
+    auto* popup = (AnnotTextPopup*)sw->userData;
+    Color c = (Color)sw->id;
+    PdfColor pc = popup->color;
+    bool on = pc != 0 && pc != (PdfColor)kColorUnset && (PdfToWinColor(pc) & 0xffffff) == (c & 0xffffff);
+    Rect r = ctx->bounds;
+    int d = std::min(r.dx, r.dy);
+    Rect circle{r.x + (r.dx - d) / 2, r.y + (r.dy - d) / 2, d, d};
+    // the markup's own color is ringed in the text color, the others in the
+    // edge color: Gfx fills ellipses but doesn't outline them
+    int t = DpiScale(on ? 2 : 1);
+    ctx->gfx->FillEllipse(circle, on ? PopupText() : ThemeEdgeColor());
+    circle.Inflate(-t, -t);
+    ctx->gfx->FillEllipse(circle, c & 0xffffff);
+}
+
+static void OnPopupSwatchClick(AnnotTextPopup* popup, VirtMouseEvent* ev) {
+    VirtCtrl* sw = ev->target;
+    int idx = VecFind(popup->swatches, (VirtCustom*)sw);
+    ev->didHandle = true;
+    AnnotTextPopupSetColor(popup->win, idx);
+}
+
+static void OnPopupEditClick(AnnotTextPopup* popup, VirtMouseEvent* ev) {
+    ev->didHandle = true;
+    AnnotTextPopupEdit(popup->win);
+}
+
+// the preset colors for text markup, its own ringed, and Edit on the right
+static ILayout* MakeActionRow(AnnotTextPopup* popup, Annotation* annot) {
+    auto* row = new HBox();
+    row->alignCross = CrossAxisAlign::CrossCenter;
+    row->gap = DpiScale(kSwatchGap);
+    row->rtl = IsUIRtl();
+    VecReset(popup->swatches);
+    popup->color = 0;
+    if (AnnotationIsTextMarkup(annot->type)) {
+        popup->color = GetColor(annot);
+        Vec<Color> colors;
+        AnnotPresetColors(CmdCreateAnnotHighlight, colors);
+        int d = DpiScale(kSwatchSize);
+        for (Color c : colors) {
+            auto* sw = new VirtCustom();
+            sw->idealSize = {d, d};
+            sw->id = (int)(c & 0xffffff);
+            sw->userData = (uintptr_t)popup;
+            sw->cursor = CursorId::Hand;
+            sw->onPaint = MkFunc1(PaintPopupSwatch, sw);
+            sw->onClick = MkFunc1(OnPopupSwatchClick, popup);
+            VecAppend(popup->swatches, sw);
+            row->AddChild(sw);
+        }
+    }
+    row->AddChild(new Spacer(0, 0), 1);
+    auto* edit = new VirtButton(Tr("Edit"), popup->font);
+    SetVirtButtonStyle(edit, VirtButtonStyle::Ghost);
+    edit->textPadding = Insets{DpiScale(2), DpiScale(8), DpiScale(2), DpiScale(8)};
+    edit->flags &= ~vwfFocusable;
+    edit->flags |= vwfCapturesMouse;
+    edit->SetTooltip(Tr("Edit the comment"));
+    edit->onClick = MkFunc1(OnPopupEditClick, popup);
+    row->AddChild(edit);
+    return row;
+}
+
 // the header's ideal width fits author and date without eliding
 static AnnotPopupHeader* MakePopupHeader(AnnotTextPopup* popup, Annotation* annot) {
     auto* h = new AnnotPopupHeader();
@@ -312,6 +400,7 @@ static void BuildPopup(AnnotTextPopup* popup, Annotation* annot) {
     column->gap = DpiScale(kGap);
     column->AddChild(header);
     column->AddChild(slot);
+    column->AddChild(MakeActionRow(popup, annot));
 
     auto* content = new Padding(column, Insets{margin, margin, margin, margin});
     popup->size = popup->host->SetLayoutSizedToContent(content);
@@ -364,7 +453,7 @@ static bool PositionPopup(AnnotTextPopup* popup) {
     return true;
 }
 
-bool ShowAnnotationTextPopup(MainWindow* win, Annotation* annot) {
+static bool ShowPopup(MainWindow* win, Annotation* annot, bool fromHover) {
     if (!win || !win->hwndCanvas || !win->AsFixed() || !AnnotationHasText(annot)) {
         return false;
     }
@@ -407,13 +496,67 @@ bool ShowAnnotationTextPopup(MainWindow* win, Annotation* annot) {
     }
     // the card has the whole text; the one-line tooltip would cover it
     win->DeleteToolTip();
+    popup->fromHover = fromHover;
     popup->host->Show(true);
     popup->host->Invalidate(false);
+    if (fromHover) {
+        // a hover card leaves the focus where it is, and goes away on leaving
+        CommentHoverArmTimer(win);
+        return true;
+    }
     SetActiveWindow(popup->host->native);
     edit->SetFocus();
     // the caret belongs at the start: this is text to read, not to replace
     SendMessageW(edit->hwnd, EM_SETSEL, 0, 0);
     return true;
+}
+
+bool ShowAnnotationTextPopup(MainWindow* win, Annotation* annot) {
+    return ShowPopup(win, annot, false);
+}
+
+bool ShowAnnotationTextPopupFromHover(MainWindow* win, Annotation* annot) {
+    return ShowPopup(win, annot, true);
+}
+
+bool IsAnnotationTextPopupFromHover(MainWindow* win) {
+    return IsAnnotationTextPopupShown(win) && win->annotTextPopup->fromHover;
+}
+
+bool IsMouseOverAnnotationTextPopup(MainWindow* win) {
+    if (!IsAnnotationTextPopupShown(win)) {
+        return false;
+    }
+    POINT pt;
+    RECT rc;
+    HWND hwnd = win->annotTextPopup->host->native;
+    return GetCursorPos(&pt) && GetWindowRect(hwnd, &rc) && PtInRect(&rc, pt);
+}
+
+Annotation* AnnotationTextPopupAnnot(MainWindow* win) {
+    return IsAnnotationTextPopupShown(win) ? win->annotTextPopup->annot : nullptr;
+}
+
+void AnnotTextPopupColorChanged(MainWindow* win) {
+    Annotation* annot = AnnotationTextPopupAnnot(win);
+    if (annot) {
+        win->annotTextPopup->color = GetColor(annot);
+        win->annotTextPopup->host->Invalidate(false);
+    }
+}
+
+// orig: a canvas timer ticks the hover while it has something to do
+void CommentHoverArmTimer(MainWindow* win) {
+    if (win && win->hwndCanvas) {
+        SetTimer(win->hwndCanvas, kCommentHoverTimerID, kCommentHoverTickMs, nullptr);
+    }
+}
+
+void CommentHoverOnTimer(MainWindow* win) {
+    CommentHoverTick(win, kCommentHoverTickMs);
+    if (!CommentHoverNeedsTick(win)) {
+        KillTimer(win->hwndCanvas, kCommentHoverTimerID);
+    }
 }
 
 void HideAnnotationTextPopup(MainWindow* win) {
@@ -431,6 +574,8 @@ void HideAnnotationTextPopup(MainWindow* win) {
     popup->annotBounds = {};
     popup->lastPlaced = {};
     popup->closing = false;
+    popup->fromHover = false;
+    VecReset(popup->swatches);
 }
 
 bool IsAnnotationTextPopupShown(MainWindow* win) {
@@ -464,4 +609,5 @@ void DeleteAnnotationTextPopup(MainWindow* win) {
     delete popup->edit;
     delete popup->host;
     delete popup;
+    DeleteCommentHover(win);
 }

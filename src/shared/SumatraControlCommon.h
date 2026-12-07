@@ -362,6 +362,9 @@ enum class ControlCmd : u16 {
     TestManageStamps = 195,
     // ["state"] / ["accept", text] / ["cancel"]: the comment editor (Add Comment)
     TestCommentEdit = 196,
+    // [action, arg]: hover / leave / edit / color idx / close on a commented
+    // highlight's card, then its state (CommentHoverTestTemp)
+    TestCommentHover = 197,
     // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
     TestTocEditBookmark = 189,
 };

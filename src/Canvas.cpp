@@ -1397,6 +1397,9 @@ static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
             }
             RemoveNotificationsForGroup(win, kNotifAnnotation);
             win->annotationUnderCursor = annot;
+            if (IsCommentHoverTarget(win, annot)) {
+                CommentHoverArmTimer(win);
+            }
             if (editPdf) {
                 UpdateAnnotationHoverOverlay(win);
             } else {
@@ -3537,7 +3540,8 @@ static LRESULT OnSetCursorMouseNone(MainWindow* win, HWND hwnd) {
     }
     // The Edit PDF hover card and the text popup have the annotation's contents.
     // Do not put the old one-line comment tooltip on top of them.
-    bool annotCardShown = win->pdfAnnotationsToolbarEnabled || IsAnnotationTextPopupShownFor(win, annot);
+    bool annotCardShown = win->pdfAnnotationsToolbarEnabled || IsAnnotationTextPopupShownFor(win, annot) ||
+                          IsCommentHoverTarget(win, annot);
     if (annotCardShown && annot && pageEl->Is(kindPageElementComment)) {
         win->DeleteToolTip();
         SetCursorCached(IDC_HAND);
@@ -5259,6 +5263,10 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
 
         case kSidebarOverlayTimerID:
             UpdateSidebarOverlay(win, SidebarOverlayUpdate::Mouse);
+            break;
+
+        case kCommentHoverTimerID:
+            CommentHoverOnTimer(win);
             break;
 
         case kTouchLongPressTimerID: {

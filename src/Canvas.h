@@ -60,5 +60,8 @@ constexpr UINT_PTR kAnnotationNudgeTimerID = 17;
 constexpr uint kAnnotationNudgeDelayMs = 150;
 // Fades out the laser pointer's trail
 constexpr UINT_PTR kLaserTrailTimerID = 21; // 20 is Canvas.cpp's kTouchpadTimerId
+// ticks the card of a hovered comment (AnnotTextPopup.cpp)
+constexpr UINT_PTR kCommentHoverTimerID = 22;
+void CommentHoverOnTimer(MainWindow*);
 
 void CancelAnnotationResizeRerender(MainWindow* win);

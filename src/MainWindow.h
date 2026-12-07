@@ -28,6 +28,7 @@ struct Splitter;
 struct Tooltip;
 struct AnnotationHoverOverlay;
 struct AnnotTextPopup;
+struct CommentHover;
 struct TreeView;
 struct SelectionToolbar;
 struct AnnotEditToolbar;
@@ -830,6 +831,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // read-only card with a clicked annotation's whole text
     AnnotTextPopup* annotTextPopup = nullptr;
+    // hovering a commented highlight shows its card (AnnotTextPopup.h)
+    CommentHover* commentHover = nullptr;
 
     // set at the beginning of CloseWindow() to prevent
     // processing commands while closing (e.g. reentrancy

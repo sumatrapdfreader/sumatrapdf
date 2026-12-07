@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control";
 import { IS_MAC } from "./host";
-import { assemblePdf, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
+import { assemblePdf, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
 import {
   captureWindowToPng,
   clientToScreen,
@@ -51,7 +51,7 @@ function makePdf(): string {
   const objs = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R 6 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R 6 0 R 7 0 R] >>",
     "<< /Type /Annot /Subtype /Highlight /P 3 0 R /Rect [72 680 220 710] " +
       "/QuadPoints [72 710 220 710 72 680 220 680] /C [1 1 0] /CA 0.5 " +
       "/T (Ada) /M (D:20260824123400Z) " +
@@ -59,6 +59,11 @@ function makePdf(): string {
     "<< /Type /Annot /Subtype /Highlight /P 3 0 R /Rect [72 50 220 80] " +
       "/QuadPoints [72 80 220 80 72 50 220 50] /C [1 1 0] >>",
     "<< /Type /Annot /Subtype /Stamp /P 3 0 R /Rect [350 380 470 500] /Name /Approved >>",
+    // commented text markup gets its comment's card instead, so the metadata
+    // card's rows are checked on this one
+    "<< /Type /Annot /Subtype /Square /P 3 0 R /Rect [350 150 470 250] /C [0 0 1] " +
+      "/T (Ada) /M (D:20260824123400Z) " +
+      "/Contents (A deliberately long annotation comment that must be shortened before it is shown in the hover card) >>",
   ];
   return assemblePdf(objs);
 }
@@ -238,7 +243,27 @@ export async function testit(): Promise<void> {
     }
     const editCenterX = state.screen.x + Math.floor(state.screen.dx / 2);
     const editCenterY = state.screen.y + Math.floor(state.screen.dy / 2);
-    state = await moveAndWaitForCard(client, canvas, editCenterX, editCenterY);
+    // the commented highlight: its comment's card, not the metadata card
+    state = await moveAndWaitForHover(client, canvas, editCenterX, editCenterY, true);
+    const commentCard = await pollUntil(
+      async () => String((await client.request(ControlCommand.TestCommentHover, ["state", ""]))[1] ?? ""),
+      (s) => /shown=1 hover=1/.test(s),
+      { timeoutMs: 3_000 * SLOW_BUILD_FACTOR, error: (s) => `pdf-edit-toolbar-interaction: no comment card: ${s}` },
+    );
+    state = await annotState(client);
+    if (state.overlay.visible) {
+      throw new Error(`pdf-edit-toolbar-interaction: the commented highlight got the metadata card\n${commentCard}`);
+    }
+    const sq = /type=Square[^\n]*screen=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(state.raw);
+    if (!sq) {
+      throw new Error(`pdf-edit-toolbar-interaction: square screen rect missing\n${state.raw}`);
+    }
+    state = await moveAndWaitForCard(
+      client,
+      canvas,
+      +sq[1]! + Math.floor(+sq[3]! / 2),
+      +sq[2]! + Math.floor(+sq[4]! / 2),
+    );
     if (!state.hover || state.notification || !state.overlay.visible || !state.overlay.rect || !state.overlay.anchor) {
       throw new Error(`pdf-edit-toolbar-interaction: edit-mode hover state is wrong (${JSON.stringify(state)})`);
     }
@@ -259,24 +284,6 @@ export async function testit(): Promise<void> {
     }
 
     const canvasOrigin = clientToScreen(canvas, 0, 0);
-    const topOverlay = state.overlay.rect;
-    const topAnnot = state.overlay.anchor;
-    // a highlight's card is centered on the mouse x, kept inside the canvas
-    const canvasRight = canvasOrigin.x + getClientRect(canvas).right;
-    const centeredX = Math.min(
-      Math.max(canvasOrigin.x + editCenterX - Math.floor(topOverlay.dx / 2), canvasOrigin.x),
-      canvasRight - topOverlay.dx,
-    );
-    if (
-      state.overlay.above ||
-      Math.abs(topOverlay.x - centeredX) > 1 ||
-      topOverlay.y < canvasOrigin.y + topAnnot.y + topAnnot.dy
-    ) {
-      throw new Error(
-        `pdf-edit-toolbar-interaction: top annotation card is not centered on the mouse below it ` +
-          `(x=${topOverlay.x} want ${centeredX})\n${state.raw}`,
-      );
-    }
 
     const bottomAnnot = state.screens[1];
     if (!bottomAnnot) {
@@ -291,6 +298,20 @@ export async function testit(): Promise<void> {
     const bottomOverlay = state.overlay.rect;
     const bottomAnchor = state.overlay.anchor;
     const canvasRect = getClientRect(canvas);
+    // a highlight's card is centered on the mouse x, kept inside the canvas
+    if (bottomOverlay) {
+      const mouseX = bottomAnnot.x + Math.floor(bottomAnnot.dx / 2);
+      const centeredX = Math.min(
+        Math.max(canvasOrigin.x + mouseX - Math.floor(bottomOverlay.dx / 2), canvasOrigin.x),
+        canvasOrigin.x + canvasRect.right - bottomOverlay.dx,
+      );
+      if (Math.abs(bottomOverlay.x - centeredX) > 1) {
+        throw new Error(
+          `pdf-edit-toolbar-interaction: highlight card is not centered on the mouse ` +
+            `(x=${bottomOverlay.x} want ${centeredX})\n${state.raw}`,
+        );
+      }
+    }
     if (
       !state.overlay.visible ||
       !state.overlay.above ||

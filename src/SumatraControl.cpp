@@ -64,6 +64,7 @@
 #include "TabGroupsManage.h"
 #include "PageGridDialogCommon.h"
 #include "AnnotEditToolbar.h"
+#include "AnnotTextPopup.h"
 #include "AnnotFilterToolbar.h"
 #include "Annotation.h"
 #include "Menu.h"
@@ -1296,6 +1297,12 @@ static void ExecuteControlRequest(ControlRequest* req) {
         case ControlCmd::TestCommentEdit: {
             MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
             AppendTestResult(req, 0, CommentEditTestTemp(win, StringArg(req, 0), StringArg(req, 1)));
+            break;
+        }
+
+        case ControlCmd::TestCommentHover: {
+            MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+            AppendTestResult(req, 0, CommentHoverTestTemp(win, StringArg(req, 0), StringArg(req, 1)));
             break;
         }
 

@@ -3241,7 +3241,9 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         } else if (IsEditingAnnotContents(win)) {
             EndAnnotContentsEdit(false);
         } else if (IsAnnotationTextPopupShown(win)) {
+            Annotation* annot = AnnotationTextPopupAnnot(win);
             HideAnnotationTextPopup(win);
+            CommentHoverDismissed(win, annot);
         } else if (AnnotFilterOnEscape(win)) {
             // the annotation list is closed now
         } else if (ToolbarOnEscape(win)) {
@@ -3674,6 +3676,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
 
     BrowserViewCreatePending(win, cx);
     AIChatTick(win, ms);
+    CommentHoverTick(win, ms);
     ChangeThemePreviewTick(ms);
     PdfToolDialogTick(win, ms);
     // what moved inside the frame (a sidebar, a toolbar row) moves the canvas

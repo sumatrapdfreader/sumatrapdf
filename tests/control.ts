@@ -220,6 +220,7 @@ export enum ControlCommand {
   TestCustomizeToolbar = 184,
   TestManageStamps = 195,
   TestCommentEdit = 196,
+  TestCommentHover = 197,
   TestTocEditBookmark = 189,
 }
 

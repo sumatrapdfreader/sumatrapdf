@@ -103,6 +103,7 @@
 #include "KeyboardHelp.h"
 #include "SelectionToolbar.h"
 #include "AnnotEditToolbar.h"
+#include "AnnotTextPopup.h"
 #include "AnnotFilterToolbar.h"
 #include "ScreenshotCapture.h"
 #include "Screenshot.h"
@@ -9046,6 +9047,13 @@ static bool FrameOnKeydown(MainWindow* win, WPARAM key, LPARAM lp) {
     }
 
     if (VK_ESCAPE == key) {
+        // a hovered comment's card doesn't take the focus, so its Esc is here
+        if (IsAnnotationTextPopupFromHover(win)) {
+            Annotation* annot = AnnotationTextPopupAnnot(win);
+            HideAnnotationTextPopup(win);
+            CommentHoverDismissed(win, annot);
+            return true;
+        }
         CancelDrag(win);
         // and leave a selected annotation's edit mode (issue #5933)
         WindowTab* tabEsc = win->CurrentTab();

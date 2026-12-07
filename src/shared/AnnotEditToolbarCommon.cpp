@@ -385,6 +385,8 @@ void AnnotChanged(WindowTab* tab) {
         return;
     }
     NotifyAnnotationsChanged(tab);
+    // a comment may have been added or removed under the pointer
+    CommentHoverForget(tab->win);
     ToolbarUpdateStateForWindow(tab->win, false);
     MainWindowRerender(tab->win);
     UpdateAnnotEditToolbar(tab->win);
@@ -1332,11 +1334,274 @@ void AddCommentToAnnotation(MainWindow* win, Annotation* annot) {
 }
 
 void AnnotContentsEditEnded(MainWindow* win) {
+    // the comment under the pointer may be new or gone
+    CommentHoverForget(win);
     if (!win || !win->leaveEditPdfAfterContentsEdit) {
         return;
     }
     win->leaveEditPdfAfterContentsEdit = false;
     PostForWindow(win, PostedLeaveEditPdf, "LeaveEditPdf");
+}
+
+// --- the card of a hovered comment ----------------------------------------
+
+// a pause before the card shows, so sweeping across a page shows none, and a
+// grace after leaving, so the pointer can reach the card's buttons
+constexpr int kCommentHoverShowMs = 400;
+constexpr int kCommentHoverHideMs = 300;
+
+struct CommentHover {
+    // the hovered annotation waiting out kCommentHoverShowMs
+    Annotation* pending = nullptr;
+    int showMs = 0;
+    int hideMs = kCommentHoverHideMs;
+    // closed while hovered: not shown again until the pointer leaves it
+    Annotation* dismissed = nullptr;
+    // whether `checked` has a comment; reading it takes the document lock, so
+    // it is read once per hover rather than on every move or tick
+    Annotation* checked = nullptr;
+    bool checkedHasText = false;
+};
+
+// tests: the annotation the pointer pretends to rest on. Real (and synthetic)
+// mouse moves would overwrite annotationUnderCursor while a test waits.
+static bool gTestHoverPinned = false;
+static Annotation* gTestHoverAnnot = nullptr;
+
+static Annotation* HoveredAnnot(MainWindow* win) {
+    return gTestHoverPinned ? gTestHoverAnnot : win->annotationUnderCursor;
+}
+
+// the pointer is on the card: it stays. Not while a test pins the hover, as
+// the real cursor may be anywhere.
+static bool IsPointerOnCard(MainWindow* win) {
+    return !gTestHoverPinned && IsMouseOverAnnotationTextPopup(win);
+}
+
+static CommentHover* GetCommentHover(MainWindow* win) {
+    if (!win->commentHover) {
+        win->commentHover = new CommentHover();
+    }
+    return win->commentHover;
+}
+
+// Edit PDF: the selected annotation has its property row and comment editor,
+// so no card goes on top of them
+static bool IsCommentCardBlocked(MainWindow* win, Annotation* annot) {
+    if (win->mouseAction != MouseAction::None || win->InPresentation() || IsEditingAnnotContents(win)) {
+        return true;
+    }
+    WindowTab* tab = win->CurrentTab();
+    return win->pdfAnnotationsToolbarEnabled && tab && annot == tab->selectedAnnotation;
+}
+
+// text markup with a comment, in or out of Edit PDF (where it then gets this
+// card instead of the metadata card)
+bool IsCommentHoverTarget(MainWindow* win, Annotation* annot) {
+    if (!win || !annot || !win->AsFixed() || !AnnotationIsTextMarkup(annot->type) || !AnnotationIsLive(annot)) {
+        return false;
+    }
+    if (IsCommentCardBlocked(win, annot)) {
+        return false;
+    }
+    CommentHover* h = GetCommentHover(win);
+    if (h->checked != annot) {
+        h->checked = annot;
+        h->checkedHasText = AnnotationHasText(annot);
+    }
+    return h->checkedHasText;
+}
+
+bool CommentHoverNeedsTick(MainWindow* win) {
+    if (!win) {
+        return false;
+    }
+    CommentHover* h = win->commentHover;
+    if (h && h->pending) {
+        return true;
+    }
+    return IsAnnotationTextPopupFromHover(win) || IsCommentHoverTarget(win, HoveredAnnot(win));
+}
+
+void CommentHoverTick(MainWindow* win, int elapsedMs) {
+    if (!win) {
+        return;
+    }
+    Annotation* hovered = HoveredAnnot(win);
+    Annotation* target = hovered;
+    CommentHover* h = win->commentHover;
+    if (!h && !target) {
+        return;
+    }
+    if (!IsCommentHoverTarget(win, target)) {
+        target = nullptr;
+    }
+    h = GetCommentHover(win);
+    if (h->checked != hovered) {
+        // left the markup: its comment is read again next time
+        h->checked = nullptr;
+    }
+    if (h->dismissed != target) {
+        h->dismissed = nullptr;
+    }
+    bool fromHover = IsAnnotationTextPopupFromHover(win);
+    if (target) {
+        h->hideMs = kCommentHoverHideMs;
+        if (IsAnnotationTextPopupShownFor(win, target) || h->dismissed == target) {
+            h->pending = nullptr;
+            return;
+        }
+        // a card opened by a click stays until it is dismissed
+        if (IsAnnotationTextPopupShown(win) && !fromHover) {
+            return;
+        }
+        if (h->pending != target) {
+            // from one hovered comment to the next: no second pause
+            h->pending = target;
+            h->showMs = fromHover ? 0 : kCommentHoverShowMs;
+        } else {
+            h->showMs -= elapsedMs;
+        }
+        if (h->showMs > 0) {
+            return;
+        }
+        h->pending = nullptr;
+        ShowAnnotationTextPopupFromHover(win, target);
+        return;
+    }
+    h->pending = nullptr;
+    if (!fromHover) {
+        return;
+    }
+    // a drag, a presentation or the selection's editing UI hides it at once
+    bool blocked = IsCommentCardBlocked(win, AnnotationTextPopupAnnot(win));
+    if (!blocked && IsPointerOnCard(win)) {
+        h->hideMs = kCommentHoverHideMs;
+        return;
+    }
+    h->hideMs -= elapsedMs;
+    if (!blocked && h->hideMs > 0) {
+        return;
+    }
+    HideAnnotationTextPopup(win);
+    // hidden by leaving, not by the user
+    h->dismissed = nullptr;
+}
+
+void CommentHoverDismissed(MainWindow* win, Annotation* annot) {
+    if (win && annot) {
+        GetCommentHover(win)->dismissed = annot;
+    }
+}
+
+void CommentHoverForget(MainWindow* win) {
+    CommentHover* h = win ? win->commentHover : nullptr;
+    if (h) {
+        h->checked = nullptr;
+        h->dismissed = nullptr;
+    }
+}
+
+void DeleteCommentHover(MainWindow* win) {
+    if (win) {
+        delete win->commentHover;
+        win->commentHover = nullptr;
+    }
+}
+
+bool AnnotTextPopupHasSwatches(MainWindow* win) {
+    Annotation* annot = AnnotationTextPopupAnnot(win);
+    return annot && AnnotationIsTextMarkup(annot->type);
+}
+
+// the card's Edit: the comment editor of Edit PDF on the card's annotation
+void AnnotTextPopupEdit(MainWindow* win) {
+    Annotation* annot = AnnotationTextPopupAnnot(win);
+    if (!AnnotationIsLive(annot)) {
+        return;
+    }
+    HideAnnotationTextPopup(win);
+    CommentHoverDismissed(win, annot);
+    AddCommentToAnnotation(win, annot);
+}
+
+// recolor the card's markup with a preset as one undo step; its opacity stays
+bool AnnotTextPopupSetColor(MainWindow* win, int presetIdx) {
+    Annotation* annot = AnnotationTextPopupAnnot(win);
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (!tab || !AnnotTextPopupHasSwatches(win) || !AnnotationIsLive(annot)) {
+        return false;
+    }
+    Vec<Color> colors;
+    AnnotPresetColors(CmdCreateAnnotHighlight, colors);
+    if (presetIdx < 0 || presetIdx >= len(colors)) {
+        return false;
+    }
+    PdfColor prev = GetColor(annot);
+    u8 alpha = (prev == (PdfColor)kColorUnset || prev == 0) ? 0xff : PdfColorAlpha(prev);
+    Color c = colors[presetIdx];
+    PdfColor col = MkPdfColor(GetRed(c), GetGreen(c), GetBlue(c), alpha);
+    EngineBase* engine = tab->GetEngine();
+    EngineMupdfBeginOperation(engine, "Set color");
+    bool changed = SetColor(annot, col);
+    EngineMupdfEndOperation(engine);
+    if (changed) {
+        AnnotChanged(tab);
+        AnnotTextPopupColorChanged(win);
+    }
+    return true;
+}
+
+// -dbg-control TestCommentHover: ["hover"] pretends the pointer rests on the
+// document's first commented text markup, ["leave"] that it left,
+// ["edit"], ["color", idx] and ["close"] use the card, ["unpin"] hands the
+// hover back to the real pointer; then the card's state
+TempStr CommentHoverTestTemp(MainWindow* win, Str action, Str arg) {
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (!dm || !tab) {
+        return str::DupTemp(StrL("no-document\n"));
+    }
+    if (str::Eq(action, StrL("hover"))) {
+        Annotation* found = nullptr;
+        Vec<Annotation*> annots;
+        EngineGetAnnotations(tab->GetEngine(), annots);
+        for (Annotation* a : annots) {
+            if (AnnotationIsTextMarkup(a->type) && AnnotationHasText(a)) {
+                found = a;
+                break;
+            }
+        }
+        gTestHoverPinned = true;
+        gTestHoverAnnot = found;
+        CommentHoverArmTimer(win);
+    } else if (str::Eq(action, StrL("leave"))) {
+        gTestHoverPinned = true;
+        gTestHoverAnnot = nullptr;
+        CommentHoverArmTimer(win);
+    } else if (str::Eq(action, StrL("unpin"))) {
+        // the real pointer drives it again
+        gTestHoverPinned = false;
+        gTestHoverAnnot = nullptr;
+    } else if (str::Eq(action, StrL("edit"))) {
+        AnnotTextPopupEdit(win);
+    } else if (str::Eq(action, StrL("color"))) {
+        int idx = -1;
+        str::Parse(arg, "%d", &idx);
+        AnnotTextPopupSetColor(win, idx);
+    } else if (str::Eq(action, StrL("close"))) {
+        Annotation* annot = AnnotationTextPopupAnnot(win);
+        HideAnnotationTextPopup(win);
+        CommentHoverDismissed(win, annot);
+    }
+    Annotation* annot = AnnotationTextPopupAnnot(win);
+    bool live = AnnotationIsLive(annot);
+    Color col = live ? PdfToWinColor(GetColor(annot)) : 0;
+    return fmt("shown=%d hover=%d swatches=%d color=%02x%02x%02x editPdf=%d editing=%d overlay=%d contents=%s\n",
+               IsAnnotationTextPopupShown(win) ? 1 : 0, IsAnnotationTextPopupFromHover(win) ? 1 : 0,
+               AnnotTextPopupHasSwatches(win) ? 1 : 0, GetRed(col), GetGreen(col), GetBlue(col),
+               win->pdfAnnotationsToolbarEnabled ? 1 : 0, IsEditingAnnotContents(win) ? 1 : 0,
+               IsAnnotationHoverOverlayVisible(win) ? 1 : 0, live ? Contents(annot) : Str{});
 }
 
 // -dbg-control TestCommentEdit: ["state"], ["accept", text] (types it and

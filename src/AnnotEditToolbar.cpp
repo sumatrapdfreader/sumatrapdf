@@ -2757,6 +2757,11 @@ void UpdateAnnotationHoverOverlay(MainWindow* win) {
         HideAnnotationHoverOverlay(win);
         return;
     }
+    // commented text markup gets its comment's card instead (CommentHoverTick)
+    if (IsCommentHoverTarget(win, annot)) {
+        HideAnnotationHoverOverlay(win);
+        return;
+    }
     AnnotationHoverOverlay* overlay = GetOrCreateAnnotationHoverOverlay(win);
     if (!overlay) {
         return;
@@ -2785,6 +2790,11 @@ void UpdateAnnotationHoverOverlay(MainWindow* win) {
     if (rebuild) {
         overlay->host->Invalidate(false);
     }
+}
+
+bool IsAnnotationHoverOverlayVisible(MainWindow* win) {
+    AnnotationHoverOverlay* overlay = win ? win->annotationHoverOverlay : nullptr;
+    return overlay && overlay->host->IsVisible();
 }
 
 void RepositionAnnotationHoverOverlay(MainWindow* win) {
