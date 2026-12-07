@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 export const maxRev = 9;
 
-// set by the Linux release workflow: the version build-ng-linux.ts picked,
+// set by the Linux release workflow: the version release-sumatra-linux.ts picked,
 // so a runner in another time zone doesn't build a different day
 export const ngVerEnv = "SUMATRA_NG_VER";
 export const uploadKeyEnv = "SENDMEAFILE_UPLOAD_KEY_XOR";

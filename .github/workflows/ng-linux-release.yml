@@ -1,12 +1,12 @@
 name: ng-linux-release
-# build-ng-linux.ts finds its run by this name
+# release-sumatra-linux.ts finds its run by this name
 run-name: ng-linux-release ${{ inputs.ver }}
 
 # Builds the ng Linux packages, for x86_64: a .deb per Ubuntu / Debian
 # release, an .rpm per Fedora release, an Arch Linux package, an AppImage and
 # a portable .tar.xz. arm64 is left out for now; its runner is
 # ubuntu-24.04-arm and the packaging scripts handle it.
-# build-ng-linux.ts (in ../hack) starts it, downloads the artifacts and
+# release-sumatra-linux.ts (in ../hack) starts it, downloads the artifacts and
 # uploads them to R2 with the update-check file.
 on:
   workflow_dispatch:

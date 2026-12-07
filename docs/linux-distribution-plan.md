@@ -12,7 +12,7 @@ repositories, defer Flathub.
   .tar.xz (built on Ubuntu 22.04, libstdc++ static), with .debug symbols.
   Packaging: `cmd/ng-deb.ts`, `ng-rpm.ts`, `ng-arch.ts`, `ng-tar.ts`, shared
   install tree in `cmd/helper/ng-linux-pkg.ts`.
-- `../hack/daily/cmd/sumatrapdf/build-ng-linux.ts` starts the workflow,
+- `../hack/daily/release-sumatra-linux.ts` starts the workflow,
   downloads the artifacts and uploads them to R2:
   `software/sumatrapdfng/linux/<ver>/...`, an `index.html` listing them, a
   manifest (sizes, sha256) and `update-check.txt`.
@@ -59,7 +59,7 @@ Mint has `ID=linuxmint` but runs the Ubuntu .deb).
 
 ### 3. Update info: a url and a sha256 per package
 
-`build-ng-linux.ts` writes, for every package:
+`release-sumatra-linux.ts` writes, for every package:
 
 ```
 [SumatraPDF]
@@ -104,7 +104,7 @@ When an update is offered, the app reads `package.txt` and the update info:
 
 ### 6. AUR
 
-`build-ng-linux.ts -aur` writes `PKGBUILD` and `.SRCINFO` of a
+`release-sumatra-linux.ts -aur` writes `PKGBUILD` and `.SRCINFO` of a
 `sumatrapdf-bin` package that installs the .tar.xz (with
 `package.txt` saying `Kind: aur`) and pushes them to
 `ssh://aur@aur.archlinux.org/sumatrapdf-bin.git`. Needs an AUR account with

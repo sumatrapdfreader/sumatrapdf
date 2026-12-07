@@ -34,7 +34,7 @@ saves and restores settings. Pass `-- -for-testing` for a throwaway run.
 - `-clang` selects clang-cl on Windows. `cmd/ng-dbg.ts` runs an ASan debug build under a debugger; `cmd/ng-dbg-control.ts` sends one `-dbg-control` command.
 - Translations: `bun cmd/trans-dl.ts` (needs `TRANS_UPLOAD_SECRET`); without it builds are English-only.
 - Versions are `yy.mm.dd[.n]` from `cmd/helper/ng-version.ts` (`-rev <n>` sets the suffix); version defines go to `SumatraConfig.cpp` only.
-- Releases: `../hack/sumatrapdf/build/` (`build-ng-mac.ts`, `build-ng-linux.ts`); Linux packages via `.github/workflows/ng-linux-release.yml` and `cmd/ng-{deb,rpm,tar,arch}.ts`. Desktop assets: `src/ng/linux/` (`cmd/update-linux-icons.ts`).
+- Releases: `../hack/daily/` (`release-sumatra-mac.ts`, `release-sumatra-linux.ts`); Linux packages via `.github/workflows/ng-linux-release.yml` and `cmd/ng-{deb,rpm,tar,arch,appimage}.ts`. Desktop assets: `src/ng/linux/` (`cmd/update-linux-icons.ts`).
 - macOS crash reports go to `crashinfo/sumatrapdfcrash.txt` in app data and upload on next launch (not under ASan or `-for-testing`). Symbolicate with `bun cmd/sumatra-mac-crashes.ts` from `../hack/daily`.
 - GPUI: include `gui/GpuiBridge.h` first; convert strings with `GStrL`, `ToGpui`, `FromGpui`, `GpuiDup`. Examples: `bun cmd/ng-update-gpui.ts -examples`. To update, publish gpui-kit-cpp main, run `bun cmd/update-dist.ts` there and vendor with `bun cmd/ng-update-gpui.ts` (`-commit <sha>` pins).
 
