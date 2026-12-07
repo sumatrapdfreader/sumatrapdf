@@ -31,6 +31,7 @@
 #include <d2d1.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
+#include <dwrite_2.h>
 
 #include "gui/PlatformFont.h"
 #include "gui/Gfx.h"
@@ -110,17 +111,21 @@ static D2D1_RENDER_TARGET_PROPERTIES D2DDcTargetProps() {
 }
 
 // Emoji are drawn in their own colors (D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)
-// where the render target is a Direct2D 1.1 one (Windows 8.1+). Older ones
-// don't know the flag, so ask once.
-static bool D2DColorFonts(ID2D1RenderTarget* t) {
+// on Windows 8.1+. Older ones reject the flag, which fails the whole EndDraw and
+// leaves the window unpainted (#6676). Direct2D 1.1 (ID2D1DeviceContext) is not
+// enough: Windows 8.0 and Windows 7 with the Platform Update have it too. Color
+// fonts came with DirectWrite 2 (IDWriteFactory2), so ask for that, once.
+static bool D2DColorFonts() {
     static int ok = -1;
     if (ok < 0) {
-        ID2D1DeviceContext* dc = nullptr;
-        HRESULT hr = t->QueryInterface(__uuidof(ID2D1DeviceContext), (void**)&dc);
-        ok = SUCCEEDED(hr) && dc ? 1 : 0;
-        if (dc) {
-            dc->Release();
+        IDWriteFactory2* f2 = nullptr;
+        HRESULT hr =
+            gDWriteFactory ? gDWriteFactory->QueryInterface(__uuidof(IDWriteFactory2), (void**)&f2) : E_NOINTERFACE;
+        ok = SUCCEEDED(hr) && f2 ? 1 : 0;
+        if (f2) {
+            f2->Release();
         }
+        logf("D2DColorFonts: %d\n", ok);
     }
     return ok == 1;
 }
@@ -818,7 +823,7 @@ void GfxDirect2D::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, 
     bool ellipsize = (fl & (gfxTextEllipsis | gfxTextPathEllipsis)) != 0;
     bool noClip = (!ellipsize && !wrap) || (fl & gfxTextNoClip);
     auto opts = noClip ? D2D1_DRAW_TEXT_OPTIONS_NONE : D2D1_DRAW_TEXT_OPTIONS_CLIP;
-    if (D2DColorFonts(target)) {
+    if (D2DColorFonts()) {
         opts |= D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
     }
     target->DrawText(ws.s, (UINT32)ws.len, format, ToD2DRect(r), br, opts);
