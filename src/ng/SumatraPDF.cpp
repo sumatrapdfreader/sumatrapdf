@@ -7894,6 +7894,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             OnAIChatToggle(win, (int)AIChatBackend::CustomAPI);
             break;
 
+        case CmdToggleAIChat:
+            OnAIChatToggleCurrent(win);
+            break;
+
         case CmdAIChatWithAntiGravity:
             OnAIChatToggle(win, (int)AIChatBackend::AntiGravity);
             break;

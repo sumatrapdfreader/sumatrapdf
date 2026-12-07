@@ -449,8 +449,9 @@ enum {
     CmdInsertTextStamp = 643,
     CmdManageStamps = 644,
     CmdAddComment = 645,
+    CmdToggleAIChat = 646,
 
-    CmdLast = 645,
+    CmdLast = 646,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

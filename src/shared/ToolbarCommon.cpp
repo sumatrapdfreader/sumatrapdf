@@ -494,6 +494,7 @@ static ToolbarButtonInfo gOptionalToolbarButtons[] = {
     {gIconChapterPrev, CmdGoToPrevChapter, TrN("Previous Chapter")},
     {gIconChapterNext, CmdGoToNextChapter, TrN("Next Chapter")},
     {gIconSidebar, CmdToggleSidebar, TrN("Toggle Sidebar")},
+    {gIconAIChat, CmdToggleAIChat, TrN("AI Chat")},
 };
 
 // The built-in buttons actually on the toolbar, which is gToolbarButtons unless

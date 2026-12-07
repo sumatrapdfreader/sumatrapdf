@@ -28,6 +28,8 @@ void DeleteAIChatWebViewDataDirs();
 void ShutdownAIChatForMainWindow(MainWindow* win);
 
 void OnAIChatToggle(MainWindow* win, int providerId);
+// CmdToggleAIChat: closes the current tab's chat or opens one
+void OnAIChatToggleCurrent(MainWindow* win);
 void AIChatPanelHideView(MainWindow* win);
 void OnAIChatTabChanged(MainWindow* win);
 void UpdateAIChatTheme(MainWindow* win);

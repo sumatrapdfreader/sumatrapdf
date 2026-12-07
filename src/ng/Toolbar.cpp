@@ -35,6 +35,7 @@
 #include "SumatraPDF.h"
 #include "MainWindow.h"
 #include "AIChatTypes.h"
+#include "AIChatCommon.h"
 #include "WindowTab.h"
 #include "gui/AppShell.h"
 #include "gui/DocCanvas.h"
@@ -81,6 +82,8 @@ static bool IsCmdChecked(MainWindow* win, int cmdId) {
             auto* tab = win->CurrentTab();
             return tab && tab->autoOcr;
         }
+        case CmdToggleAIChat:
+            return AIChatGetTabPanelOpen(win->CurrentTab()) != AIChatBackend::None;
         default:
             return false;
     }

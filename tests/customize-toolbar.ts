@@ -186,7 +186,7 @@ export async function testit(): Promise<void> {
     let st = await openDialog(client);
     expectEq(st.toolbar.join(" "), DEFAULT_LAYOUT, "the dialog's toolbar list");
     expectEq(st.layout, "", "the default layout's value");
-    for (const name of ["|", "CmdGoToPrevChapter", "CmdGoToNextChapter", "CmdToggleSidebar"]) {
+    for (const name of ["|", "CmdGoToPrevChapter", "CmdGoToNextChapter", "CmdToggleSidebar", "CmdToggleAIChat"]) {
       if (!st.available.includes(name)) {
         throw new Error(`customize-toolbar: '${name}' is not among the available buttons: ${st.available.join(" ")}`);
       }

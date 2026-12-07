@@ -456,6 +456,7 @@ const CommandInfo gCommands[] = {
     {CmdInsertTextStamp, "CmdInsertTextStamp\0", StrL("Insert Text Stamp")},
     {CmdManageStamps, "CmdManageStamps\0", StrL("Manage Stamps...")},
     {CmdAddComment, "CmdAddComment\0", StrL("Add Comment...")},
+    {CmdToggleAIChat, "CmdToggleAIChat\0", StrL("Toggle AI Chat")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -576,6 +577,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleCropPreview, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAutoOcr, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleSidebar, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleAIChat, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

@@ -605,6 +605,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             return CommandVisibility::Hide;
         }
     }
+    // the toolbar button: greyed out, not removed, where chat is not supported
+    if (cmdId == CmdToggleAIChat) {
+        if (!ctx.aiChatAvailable) {
+            return CommandVisibility::Hide;
+        }
+        if (!ctx.aiChatSupported) {
+            return MapForSurface(CommandVisibility::Disable, surface);
+        }
+    }
     if (cmdId == CmdTranslateSelectionWithGrokBuild && !ctx.grokInstalled) {
         return CommandVisibility::Hide;
     }

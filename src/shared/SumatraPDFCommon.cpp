@@ -1751,6 +1751,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleCaption:
             on = gSettings->showCaption;
             return true;
+        case CmdToggleAIChat:
+            on = AIChatGetTabPanelOpen(tab) != AIChatBackend::None;
+            return true;
         case CmdToggleSidebarAutoHide:
             on = gSettings->sidebarAutoHide;
             return true;

@@ -55,6 +55,7 @@ extern const char* gIconAnnotSquiggly;
 extern const char* gIconAnnotStrikeOut;
 extern const char* gIconAnnotText;
 extern const char* gIconAnnotComment;
+extern const char* gIconAIChat;
 extern const char* gIconAnnotFreeText;
 extern const char* gIconAnnotLine;
 extern const char* gIconAnnotSquare;

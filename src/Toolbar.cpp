@@ -28,6 +28,7 @@
 #include "Notifications.h"
 #include "Canvas.h"
 #include "AIChatTypes.h"
+#include "AIChatCommon.h"
 #include "WindowTab.h"
 #include "resource.h"
 #include "Commands.h"
@@ -364,6 +365,10 @@ void ToolbarUpdateStateForWindow(MainWindow* win, bool setButtonsVisibility) {
         if (cmdId == CmdToggleAutoOcr) {
             auto* tab = win->CurrentTab();
             SetToolbarButtonCheckedByIdx(win, i, tab && tab->autoOcr);
+        }
+        if (cmdId == CmdToggleAIChat) {
+            bool open = AIChatGetTabPanelOpen(win->CurrentTab()) != AIChatBackend::None;
+            SetToolbarButtonCheckedByIdx(win, i, open);
         }
         if (cmdId == CmdToggleReadAloud || cmdId == CmdPauseReadAloud) {
             bool speaking = ReadAloudIsPlaying();
