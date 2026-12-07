@@ -10992,6 +10992,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     Annotation* lastCreatedAnnot = nullptr;
 
     AnnotationType annotType = CmdIdToAnnotationType(cmdId);
+    // Add Comment on a text selection: a highlight with its comment editor,
+    // in Edit PDF only while the editor is open
+    bool addComment = cmdId == CmdAddComment;
+    bool editPdfWasOn = win && win->pdfAnnotationsToolbarEnabled;
 
     // most of them require a win, the few exceptions are no-ops
     switch (cmdId) {
@@ -13016,6 +13020,19 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             return 0;
         }
 
+        case CmdAddComment: {
+            if (!win || !tab) {
+                return 0;
+            }
+            if (!tab->selectionOnPage) {
+                AddCommentToAnnotation(win, tab->selectedAnnotation);
+                return 0;
+            }
+            AnnotCreateArgs args{AnnotationType::Highlight};
+            SetCommentHighlightArgs(args, cmd);
+            lastCreatedAnnot = MakeAnnotationsFromSelection(tab, &args);
+        } break;
+
         case CmdCreateAnnotHighlight:
             [[fallthrough]];
         case CmdCreateAnnotSquiggly:
@@ -13223,7 +13240,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     if (!lastCreatedAnnot) {
         return 0;
     }
-    bool openEdit = GetCommandBoolArg(cmd, kCmdArgOpenEdit, false);
+    bool openEdit = addComment || GetCommandBoolArg(cmd, kCmdArgOpenEdit, false);
     // CmdCreateAnnot* turns on Edit PDF only when the command has `openedit`
     // (Shift+A / Shift+U). Paste and insert-image still enter the mode.
     bool enterEditPdf = true;
@@ -13258,6 +13275,8 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     // brings the text it was copied from.
     if (cmdId == CmdCreateAnnotFreeText && lastCreatedAnnot->type == AnnotationType::FreeText) {
         StartFreeTextInPlaceEdit(win, lastCreatedAnnot);
+    } else if (addComment) {
+        PostCommentEdit(win, !editPdfWasOn);
     } else if (openEdit) {
         // in fullscreen too: Contents used to never open there (issue #6111)
         PostForWindow(win, StartSelectedAnnotContentsEdit, "StartAnnotContentsEdit");

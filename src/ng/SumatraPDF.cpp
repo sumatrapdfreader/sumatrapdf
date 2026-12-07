@@ -3301,6 +3301,13 @@ void ExecuteAnnotCreateCmd(MainWindow* win, int invokedCmdId, bool isPlacementCo
     }
     CustomCommand* cmd = FindCustomCommand(invokedCmdId);
     int cmdId = cmd ? cmd->origId : invokedCmdId;
+    // Add Comment on a text selection: a highlight with its comment editor,
+    // in Edit PDF only while the editor is open
+    bool addComment = cmdId == CmdAddComment;
+    bool editPdfWasOn = win->pdfAnnotationsToolbarEnabled;
+    if (addComment) {
+        cmdId = CmdCreateAnnotHighlight;
+    }
     WindowTab* tab = win->CurrentTab();
     DisplayModel* dm = win->AsFixed();
     AnnotationType annotType = CmdIdToAnnotationType(cmdId);
@@ -3344,7 +3351,11 @@ void ExecuteAnnotCreateCmd(MainWindow* win, int invokedCmdId, bool isPlacementCo
             return;
         }
         AnnotCreateArgs args{annotType};
-        SetAnnotCreateArgs(args, cmd);
+        if (addComment) {
+            SetCommentHighlightArgs(args, cmd);
+        } else {
+            SetAnnotCreateArgs(args, cmd);
+        }
         lastCreatedAnnot = MakeAnnotationsFromSelection(tab, &args);
     } else {
         if (cmdId == CmdCreateAnnotRedact && !isPlacementCommit && tab) {
@@ -3391,7 +3402,7 @@ void ExecuteAnnotCreateCmd(MainWindow* win, int invokedCmdId, bool isPlacementCo
     if (!lastCreatedAnnot) {
         return;
     }
-    bool openEdit = GetCommandBoolArg(cmd, kCmdArgOpenEdit, false);
+    bool openEdit = addComment || GetCommandBoolArg(cmd, kCmdArgOpenEdit, false);
     // CmdCreateAnnot* turns on Edit PDF only when the command has `openedit`
     if (openEdit) {
         EnablePdfAnnotationsToolbar(win);
@@ -3417,6 +3428,8 @@ void ExecuteAnnotCreateCmd(MainWindow* win, int invokedCmdId, bool isPlacementCo
     // in it rather than make the user find it again
     if (cmdId == CmdCreateAnnotFreeText && lastCreatedAnnot->type == AnnotationType::FreeText) {
         StartFreeTextInPlaceEdit(win, lastCreatedAnnot);
+    } else if (addComment) {
+        PostCommentEdit(win, !editPdfWasOn);
     } else if (openEdit) {
         PostForWindow(win, StartSelectedAnnotContentsEdit, "StartAnnotContentsEdit");
     }
@@ -6567,6 +6580,16 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             // the id the user invoked, not the one it maps to: a custom command
             // carries the color / openedit arguments
             ExecuteAnnotCreateCmd(win, invokedCmdId, false, Point{});
+            break;
+
+        case CmdAddComment:
+            // the text selection becomes a commented highlight, else the
+            // selected annotation's comment is edited
+            if (tab && tab->selectionOnPage) {
+                ExecuteAnnotCreateCmd(win, invokedCmdId, false, Point{});
+            } else if (tab) {
+                AddCommentToAnnotation(win, tab->selectedAnnotation);
+            }
             break;
 
         case CmdInkEraser:

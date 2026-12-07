@@ -29,6 +29,7 @@
 #include "Theme.h"
 #include "Annotation.h"
 #include "AnnotTextPopup.h"
+#include "AnnotEditToolbar.h"
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
 #include "Canvas.h"
@@ -139,6 +140,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Sho&w Comment"),
         CmdShowAnnotationText,
+    },
+    {
+        TrN("Add Comme&nt..."),
+        CmdAddComment,
     },
     {
         TrN("Save Attachment..."),
@@ -1250,6 +1255,11 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
         MenuSetText(popup, CmdSearchGoogleLensPage, pageItem);
     }
 
+    // on an annotation that has a comment, the item edits it
+    if (!ctx->hasSelection && ctx->annotationUnderCursor && AnnotationHasText(ctx->annotationUnderCursor)) {
+        MenuSetText(popup, CmdAddComment, Tr("Edit Comme&nt..."));
+    }
+
     win->contextMenuPt = cursorPos;
     bool canRead = engine && engine->CanSelectPageText();
     win->contextMenuPtValid = canRead && ReadAloudCanReadFromCursor(dm, cursorPos);
@@ -1478,6 +1488,15 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
             }
             return;
         };
+        case CmdAddComment:
+            // the text selection becomes a highlight; else the annotation the
+            // menu was opened on gets its comment edited
+            if (ctx->hasSelection) {
+                HwndSendCommand(win->hwndFrame, CmdAddComment);
+            } else {
+                AddCommentToAnnotation(win, ctx->annotationUnderCursor);
+            }
+            return;
         case CmdShowAnnotationText: {
             Annotation* annot = ctx->annotationUnderCursor;
             if (annot) {

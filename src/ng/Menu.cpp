@@ -44,6 +44,7 @@
 #include "SumatraDialogs.h"
 #include "Annotation.h"
 #include "AnnotTextPopup.h"
+#include "AnnotEditToolbar.h"
 #include "ImageSaveCropResize.h"
 #include "ReadAloud.h"
 #include "GoogleLens.h"
@@ -81,6 +82,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Sho&w Comment"),
         CmdShowAnnotationText,
+    },
+    {
+        TrN("Add Comme&nt..."),
+        CmdAddComment,
     },
     {
         TrN("Save Attachment..."),
@@ -1089,6 +1094,11 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
         MenuSetText(popup, CmdSearchGoogleLensPage, pageItem);
     }
 
+    // on an annotation that has a comment, the item edits it
+    if (!ctx->hasSelection && ctx->annotationUnderCursor && AnnotationHasText(ctx->annotationUnderCursor)) {
+        MenuSetText(popup, CmdAddComment, Tr("Edit Comme&nt..."));
+    }
+
     // show "Save Attachment" only for file attachment annotations
     {
         bool isFileAttachment = false;
@@ -1323,6 +1333,15 @@ void WindowContextMenuCommand(MainWindow* win, int cmdId) {
             }
             return;
         }
+        case CmdAddComment:
+            // the text selection becomes a highlight; else the annotation the
+            // menu was opened on gets its comment edited
+            if (ctx->hasSelection) {
+                ExecuteCmd(win, CmdAddComment);
+            } else {
+                AddCommentToAnnotation(win, ctx->annotationUnderCursor);
+            }
+            return;
         case CmdShowAnnotationText: {
             Annotation* annot = ctx->annotationUnderCursor;
             if (annot) {

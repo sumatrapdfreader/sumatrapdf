@@ -455,6 +455,7 @@ const CommandInfo gCommands[] = {
     {CmdCustomizeToolbar, "CmdCustomizeToolbar\0", StrL("Customize Toolbar...")},
     {CmdInsertTextStamp, "CmdInsertTextStamp\0", StrL("Insert Text Stamp")},
     {CmdManageStamps, "CmdManageStamps\0", StrL("Manage Stamps...")},
+    {CmdAddComment, "CmdAddComment\0", StrL("Add Comment...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -1086,6 +1087,9 @@ CustomCommand* CreateCommandFromDefinition(Str definition) {
     // Annotation and navigation commands share argument specifications.
     int argCmdId = cmdId;
     if (cmdId >= CmdCreateAnnotFirst && cmdId <= CmdCreateAnnotLast) {
+        argCmdId = CmdCreateAnnotText;
+    } else if (cmdId == CmdAddComment) {
+        // its highlight takes the CmdCreateAnnot* arguments: [CmdAddComment #00ff00]
         argCmdId = CmdCreateAnnotText;
     } else if (cmdId == CmdScrollUp || cmdId == CmdScrollDown || cmdId == CmdScrollLeft || cmdId == CmdScrollRight ||
                cmdId == CmdGoToNextPage || cmdId == CmdGoToPrevPage) {

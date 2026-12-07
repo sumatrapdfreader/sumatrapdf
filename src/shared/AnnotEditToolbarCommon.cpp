@@ -1282,3 +1282,79 @@ void PostedStartContentsEdit(MainWindow* win) {
     }
     StartSelectedAnnotContentsEdit(win);
 }
+
+// --- Add Comment ------------------------------------------------------------
+
+// the window whose posted comment edit should leave Edit PDF when it ends
+static MainWindow* gCommentLeavesEditPdf = nullptr;
+
+static void PostedLeaveEditPdf(MainWindow* win) {
+    if (!IsMainWindowValidAndNotClosing(win) || IsEditingAnnotContents(win)) {
+        return;
+    }
+    if (win->pdfAnnotationsToolbarEnabled) {
+        TogglePdfAnnotationsToolbar(win);
+    }
+}
+
+static void PostedStartCommentEdit(MainWindow* win) {
+    bool leave = gCommentLeavesEditPdf == win;
+    gCommentLeavesEditPdf = nullptr;
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    StartSelectedAnnotContentsEdit(win);
+    // free text is edited on the page, not in the comment editor: it stays
+    // in Edit PDF
+    win->leaveEditPdfAfterContentsEdit = leave && IsEditingAnnotContents(win);
+}
+
+// posted: the property row with the editor shows up once Edit PDF has laid out
+void PostCommentEdit(MainWindow* win, bool leaveEditPdf) {
+    if (!win) {
+        return;
+    }
+    gCommentLeavesEditPdf = leaveEditPdf ? win : nullptr;
+    PostForWindow(win, PostedStartCommentEdit, "StartCommentEdit");
+}
+
+// CmdAddComment on an annotation: its comment editor. Edit PDF comes up for it
+// and goes away again if it wasn't on.
+void AddCommentToAnnotation(MainWindow* win, Annotation* annot) {
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (!tab || !AnnotationIsLive(annot) || annot->type == AnnotationType::Widget) {
+        return;
+    }
+    bool wasOn = win->pdfAnnotationsToolbarEnabled;
+    EnablePdfAnnotationsToolbar(win);
+    SetSelectedAnnotation(tab, annot);
+    PostCommentEdit(win, !wasOn);
+}
+
+void AnnotContentsEditEnded(MainWindow* win) {
+    if (!win || !win->leaveEditPdfAfterContentsEdit) {
+        return;
+    }
+    win->leaveEditPdfAfterContentsEdit = false;
+    PostForWindow(win, PostedLeaveEditPdf, "LeaveEditPdf");
+}
+
+// -dbg-control TestCommentEdit: ["state"], ["accept", text] (types it and
+// accepts) or ["cancel"], then the comment editor's state
+TempStr CommentEditTestTemp(MainWindow* win, Str action, Str text) {
+    if (!win) {
+        return str::DupTemp(StrL("no-window\n"));
+    }
+    if (str::Eq(action, StrL("accept")) && IsEditingAnnotContents(win)) {
+        SetAnnotContentsEditTextForTest(win, text);
+        EndAnnotContentsEdit(true);
+    } else if (str::Eq(action, StrL("cancel"))) {
+        EndAnnotContentsEdit(false);
+    }
+    WindowTab* tab = win->CurrentTab();
+    Annotation* sel = tab ? tab->selectedAnnotation : nullptr;
+    bool live = AnnotationIsLive(sel);
+    return fmt("editing=%d editPdf=%d leave=%d selected=%d contents=%s\n", IsEditingAnnotContents(win) ? 1 : 0,
+               win->pdfAnnotationsToolbarEnabled ? 1 : 0, win->leaveEditPdfAfterContentsEdit ? 1 : 0, live ? 1 : 0,
+               live ? Contents(sel) : Str{});
+}

@@ -28,6 +28,15 @@ bool IsEditingAnnotContents(MainWindow*);
 void EndAnnotContentsEdit(bool accept);
 void AnnotContentsKeepOnKillFocus(MainWindow*);
 bool AnnotContentsEditJustEnded();
+// Add Comment (CmdAddComment): the selected annotation's comment editor,
+// leaving Edit PDF again when it closes if leaveEditPdf
+void PostCommentEdit(MainWindow*, bool leaveEditPdf);
+void AddCommentToAnnotation(MainWindow*, Annotation*);
+// each app's contents editor calls this when an edit ends
+void AnnotContentsEditEnded(MainWindow*);
+// tests: types into the open contents editor
+void SetAnnotContentsEditTextForTest(MainWindow*, Str);
+TempStr CommentEditTestTemp(MainWindow*, Str action, Str text);
 // free text is edited on the page, in a text box over the annotation
 bool StartFreeTextInPlaceEdit(MainWindow*, Annotation*);
 bool StartFreeTextInPlaceEditAt(MainWindow*, Point pt);

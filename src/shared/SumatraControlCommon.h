@@ -360,6 +360,8 @@ enum class ControlCmd : u16 {
     TestCustomizeToolbar = 184,
     // ["select", idx] / ["add"|"update", text, color] / remove / up / down / ok / cancel
     TestManageStamps = 195,
+    // ["state"] / ["accept", text] / ["cancel"]: the comment editor (Add Comment)
+    TestCommentEdit = 196,
     // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
     TestTocEditBookmark = 189,
 };

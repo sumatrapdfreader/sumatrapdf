@@ -455,6 +455,7 @@ const commandsRaw = [
     "CmdCustomizeToolbar", "Customize Toolbar...",
     "CmdInsertTextStamp", "Insert Text Stamp",
     "CmdManageStamps", "Manage Stamps...",
+    "CmdAddComment", "Add Comment...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

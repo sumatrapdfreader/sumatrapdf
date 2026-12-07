@@ -825,6 +825,9 @@ struct Annotations {
     // to set default opacity (00 = transparent, FF = opaque); #rrggbb is
     // fully opaque
     ParsedColor highlightColor;
+    // color of the highlight Add Comment makes. #aarrggbb sets its opacity
+    // as in HighlightColor. If not set, HighlightColor is used
+    ParsedColor commentColor;
     // color of newly created underline annotations. #aarrggbb sets default
     // opacity the same way as HighlightColor
     ParsedColor underlineColor;

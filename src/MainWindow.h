@@ -576,6 +576,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
     bool isToolbarVisible = false;
     bool pdfAnnotationsToolbarEnabled = false;
+    // Add Comment turned Edit PDF on for the comment editor: off when it closes
+    bool leaveEditPdfAfterContentsEdit = false;
     AnnotPlacement annotPlacement;
     // the laser pointer's fading strokes (LaserPointerCursor.h); made on first use
     LaserTrail* laserTrail = nullptr;

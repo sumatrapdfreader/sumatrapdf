@@ -381,6 +381,7 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdPasteAnnotation,
     CmdUndo,
     CmdRedo,
+    CmdAddComment,
     0,
 };
 
@@ -1092,6 +1093,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
     if (!ctx.cursorOnComment && (cmdId == CmdCopyComment || cmdId == CmdShowAnnotationText)) {
         return CommandVisibility::Hide;
+    }
+    // highlights the text selection and comments it, or comments the
+    // annotation under the cursor (the selected one from the palette)
+    if (cmdId == CmdAddComment) {
+        Annotation* annot = ctx.annotationUnderCursor ? ctx.annotationUnderCursor : ctx.selectedAnnotation;
+        bool canComment = AnnotationIsLive(annot) && annot->type != AnnotationType::Widget;
+        if (!ctx.hasTextSelection && !canComment) {
+            return CommandVisibility::Hide;
+        }
     }
     if (!ctx.cursorOnImage && cmdId == CmdCopyImage) {
         return CommandVisibility::Hide;

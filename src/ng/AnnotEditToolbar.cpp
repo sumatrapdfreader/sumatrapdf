@@ -319,6 +319,13 @@ static void OnAttachPicked(MainWindow* win, Str path) {
 
 // --- the contents editor ----------------------------------------------------
 
+void SetAnnotContentsEditTextForTest(MainWindow* win, Str text) {
+    AnnotEditToolbar* tb = win ? win->annotEditToolbar : nullptr;
+    if (tb && tb->editingContents && tb->contentsEdit) {
+        gp::InputSetValue(tb->contentsEdit, ToGpui(text));
+    }
+}
+
 bool IsEditingAnnotContents(MainWindow* win) {
     AnnotEditToolbar* tb = win ? win->annotEditToolbar : nullptr;
     return tb && tb->editingContents;
@@ -348,6 +355,7 @@ void EndAnnotContentsEdit(bool accept) {
     tb->editingContents = false;
     gEditingTb = nullptr;
     gContentsEditJustEnded = true;
+    AnnotContentsEditEnded(tb->win);
     Annotation* annot = LiveToolbarAnnot(tb);
     if (accept && annot && tb->contentsEdit) {
         Str now = FromGpui(gp::InputValue(tb->contentsEdit));

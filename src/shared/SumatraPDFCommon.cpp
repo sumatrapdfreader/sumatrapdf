@@ -1681,6 +1681,17 @@ void SetAnnotCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
     }
 }
 
+// Add Comment's highlight: in CommentColor (unset: HighlightColor), unless the
+// command gives a color
+void SetCommentHighlightArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
+    args.annotType = AnnotationType::Highlight;
+    SetAnnotCreateArgs(args, cmd);
+    ParsedColor* col = GetParsedColor(gSettings->annotations.commentColor);
+    if (col && col->parsedOk && !GetCommandArg(cmd, kCmdArgColor)) {
+        args.col = *col;
+    }
+}
+
 // CmdInsertTextSnippet makes a free text box, CmdInsertTextStamp a custom
 // text stamp (Settings > Stamps) in the stamp's color
 void SetInsertTextCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {

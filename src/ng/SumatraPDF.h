@@ -87,6 +87,7 @@ struct AnnotCreateArgs;
 struct CustomCommand;
 void SetAnnotCreateArgs(AnnotCreateArgs&, CustomCommand*);
 void SetInsertTextCreateArgs(AnnotCreateArgs&, CustomCommand*);
+void SetCommentHighlightArgs(AnnotCreateArgs&, CustomCommand*);
 struct Annotation;
 void DeleteSelectedAnnotation(MainWindow* win);
 void SaveEmbeddedFileAs(MainWindow* win, Annotation* annot, Str fileName);

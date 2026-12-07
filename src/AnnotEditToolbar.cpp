@@ -1286,6 +1286,7 @@ static void EndContentsEdit(AnnotEditToolbar* tb, bool accept) {
     if (!tb || !tb->editingContents) {
         return;
     }
+    AnnotContentsEditEnded(tb->win);
     WindowTab* tab = tb->tab;
     Annotation* annot = LiveToolbarAnnot(tb);
     TempStr newText{};
@@ -1549,6 +1550,13 @@ static void LayoutContentsEditor(AnnotEditToolbar* tb) {
 }
 
 // Contents editor on the property row (openedit after create, Contents chip).
+void SetAnnotContentsEditTextForTest(MainWindow* win, Str text) {
+    AnnotEditToolbar* tb = win ? win->annotEditToolbar : nullptr;
+    if (tb && tb->editingContents && tb->contentsEdit) {
+        tb->contentsEdit->SetText(text);
+    }
+}
+
 void StartSelectedAnnotContentsEdit(MainWindow* win) {
     AnnotEditToolbar* tb = win ? win->annotEditToolbar : nullptr;
     if (!tb) {
