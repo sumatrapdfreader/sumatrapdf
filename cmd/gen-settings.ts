@@ -1224,6 +1224,9 @@ const fileState: Field[] = [
     "how often the document was opened, halved every week so that the Frequently Read " +
       "list reflects what's relevant now instead of what used to be opened a lot",
   ).doc("number of times this document has been opened recently"),
+  compactStruct("LastClosedTime", fileTime, "when this document was last closed; zero if never")
+    .structName("FILETIME")
+    .ver("3.7"),
   field(
     "DecryptionKey",
     Str,
@@ -1413,6 +1416,7 @@ const fileStateLayout = [
   "ContentSha1",
   "MeasurementScale",
   "OpenCount",
+  "LastClosedTime",
   "PageNo",
   "PageCount",
   "FlatPageNo",
@@ -1576,6 +1580,15 @@ const globalPrefs: Field[] = [
     "if true, the home page lists documents by how often they've been opened (the pre-3.6 " +
       "behavior); if false, the most recently opened come first",
   ),
+  field(
+    "HomePageSortBy",
+    Str,
+    "opened",
+    "the order of the home page's documents: opened (the most recently opened first) or closed " +
+      "(the most recently closed first). HomePageSortByFrequentlyRead takes precedence",
+  )
+    .enum(["opened", "closed"])
+    .ver("3.7"),
   field(
     "HomePageViewMode",
     Str,
@@ -2719,6 +2732,7 @@ const globalPrefsLayout = [
   "NoHomeTab",
   "NoCaj2pdfConverterDownload",
   "HomePageSortByFrequentlyRead",
+  "HomePageSortBy",
   "ReloadModifiedDocuments",
   "ShowSignatureStatus",
   "OfdTrustedCertificates",

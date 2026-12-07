@@ -308,6 +308,23 @@ enum class CanvasClear {
 static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool deleteModel,
                                       CanvasClear clear = CanvasClear::Yes);
 static void SetFrameTitleForTab(WindowTab* tab, bool needRefresh);
+
+// the tab's document is going away (tab or window closed, another document
+// loaded into the tab, exit): remember when, for HomePageSortBy = closed
+static void MarkTabDocumentClosed(WindowTab* tab) {
+    if (!tab || tab->IsNonDocumentTab() || len(tab->filePath) == 0) {
+        return;
+    }
+    FileHistoryMarkFileClosed(tab->filePath);
+}
+
+static void MarkAllDocumentsClosed() {
+    for (MainWindow* win : gWindows) {
+        for (WindowTab* tab : win->Tabs()) {
+            MarkTabDocumentClosed(tab);
+        }
+    }
+}
 static void OnSidebarSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
 static void OnPanelsSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
 static void OnMiddleSplitterMove(VirtSplitter::MoveEvent* /*ev*/);
@@ -3630,6 +3647,8 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
         }
         if (openNewTab) {
             SaveCurrentWindowTab(args->win);
+        } else if (win->CurrentTab() && !str::EqI(win->CurrentTab()->filePath, fullPath)) {
+            MarkTabDocumentClosed(win->CurrentTab());
         }
         CloseDocumentInCurrentTab(win, true, args->forceReuse);
     }
@@ -4452,6 +4471,9 @@ void StartLoadDocument(LoadArgs* argsIn) {
         WindowTab* tab = win->CurrentTab();
         tab->ClearPendingFolderLoad();
         DeleteOldSelectionInfo(win, true);
+        if (!str::EqI(tab->filePath, path)) {
+            MarkTabDocumentClosed(tab);
+        }
         if (tab->ctrl || win->ctrl) {
             CloseDocumentInCurrentTab(win, true, true);
         }
@@ -5176,6 +5198,7 @@ static void OnMenuExit() {
     // since we are closing the windows one by one,
     // CloseWindow() must not save the session state every time
     // (or we will end up with just the last window)
+    MarkAllDocumentsClosed();
     ScheduleSaveSettings();
     FlushScheduledSaveSettings();
     gDontSaveSettings = true;
@@ -5814,6 +5837,7 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
     if (!canClose) {
         return;
     }
+    MarkTabDocumentClosed(tab);
     // MaybeSaveAnnotations() can show a dialog that pumps messages.
     // During message pumping, the window might be destroyed
     // (e.g., WM_DESTROY from a plugin host). If so, everything
@@ -6004,6 +6028,9 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
         return;
     }
 
+    for (WindowTab* tab : win->Tabs()) {
+        MarkTabDocumentClosed(tab);
+    }
     RememberClosedWindow(win);
     SyncTabGroup(win);
     // Stop eventual TTS reading
@@ -15085,6 +15112,9 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
         }
 
         case WM_ENDSESSION:
+            if (wp == TRUE) {
+                MarkAllDocumentsClosed();
+            }
             // the forced CloseWindow below aborts any print job still running
             ScheduleSaveSettings();
             FlushScheduledSaveSettings();

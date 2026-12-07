@@ -1258,7 +1258,7 @@ struct HomePageLayoutCache {
     int scrollY = 0;
     int nFiles = 0;
     bool listView = false;
-    bool sortByFreq = false;
+    HomePageSort sort = HomePageSort::Opened;
     bool showTips = false;
     bool isRtl = false;
     int tipIdx = -1;
@@ -1371,7 +1371,7 @@ static bool HomeLayoutCacheMatches(MainWindow* win, const Rect& rc, Str filterTe
     if (c.listView != HomePageIsListView()) {
         return false;
     }
-    if (c.sortByFreq != (gSettings && gSettings->homePageSortByFrequentlyRead)) {
+    if (c.sort != GetHomePageSort()) {
         return false;
     }
     if (c.showTips != (gSettings && gSettings->showTips)) {
@@ -1413,7 +1413,7 @@ static void SaveHomeLayoutCache(const HomePageLayout& l, Str filterText, int scr
     c.scrollY = scrollY;
     c.nFiles = len(l.thumbnails);
     c.listView = HomePageIsListView();
-    c.sortByFreq = gSettings && gSettings->homePageSortByFrequentlyRead;
+    c.sort = GetHomePageSort();
     c.showTips = gSettings && gSettings->showTips;
     c.isRtl = IsUIRtl();
     c.tipIdx = gSelectedTipIdx;
@@ -1477,8 +1477,10 @@ static void ApplyHomeLayoutCache(HomePageLayout& l, int scrollY) {
     PlatformFont* fontText = HomePageFont(14);
 
     Str txt = Tr("Recently Opened");
-    if (gSettings->homePageSortByFrequentlyRead) {
+    if (GetHomePageSort() == HomePageSort::Frequency) {
         txt = Tr("Frequently Read");
+    } else if (GetHomePageSort() == HomePageSort::Closed) {
+        txt = Tr("Recently Closed");
     }
     HomeChromeCtrl* chrome = EnsureHomeChrome(win);
     VirtText* hdr = chrome->hdr;
@@ -1501,11 +1503,7 @@ static void LayoutHomePage(HomePageLayout& l) {
     EnsureTipsParsed();
 
     Vec<FileState*> allFileStates;
-    if (gSettings->homePageSortByFrequentlyRead) {
-        FileHistoryGetFrequencyOrder(allFileStates);
-    } else {
-        FileHistoryGetRecentlyOpenedOrder(allFileStates);
-    }
+    FileHistoryGetHomePageOrder(allFileStates);
     auto rc = l.rc;
     auto* win = l.win;
 

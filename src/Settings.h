@@ -316,6 +316,8 @@ struct FileState {
     // Frequently Read list reflects what's relevant now instead of what
     // used to be opened a lot
     int openCount;
+    // when this document was last closed; zero if never
+    FILETIME lastClosedTime;
     // number of the last read page, or `bm:<bookmark>` for documents with
     // chapters (folds in ReparseIdx; see PagePosition.cpp)
     Str pageNo;
@@ -1308,6 +1310,10 @@ struct Settings {
     // opened (the pre-3.6 behavior); if false, the most recently opened
     // come first
     bool homePageSortByFrequentlyRead;
+    // the order of the home page's documents: opened (the most recently
+    // opened first) or closed (the most recently closed first).
+    // HomePageSortByFrequentlyRead takes precedence
+    Str homePageSortBy;
     // if true, a document will be reloaded automatically whenever it's
     // changed (currently doesn't work for documents shown in the ebook UI)
     bool reloadModifiedDocuments;
@@ -1579,7 +1585,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[38];
+extern const FieldInfo gFileStateFields[39];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

@@ -54,6 +54,7 @@ void FileHistoryClear(bool keepFavorites) {
     for (FileState* fs : *gStates) {
         if (keepFavorites && len(*fs->favorites) > 0) {
             fs->openCount = 0;
+            fs->lastClosedTime = {};
             (*gStates)[kept++] = fs;
             continue;
         }
@@ -98,6 +99,25 @@ FileState* FileHistoryMarkFileLoaded(Str filePath) {
         fs->openCount++;
     }
     return fs;
+}
+
+// for HomePageSortBy = closed
+void FileHistoryMarkFileClosed(Str filePath) {
+    if (!gStates || len(filePath) == 0) {
+        return;
+    }
+    FileState* fs = FileHistoryFindByPath(filePath);
+    if (!fs) {
+        return;
+    }
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    // closing a window closes its tabs within one clock tick: keep their order
+    static u64 lastStamp = 0;
+    u64 t = std::max(FileTimeToU64(now), lastStamp + 1);
+    lastStamp = t;
+    fs->lastClosedTime = FileTimeFromU64(t);
+    HomePageInvalidateLayoutCache();
 }
 
 void FileHistoryDemote(Str filePath, bool hide) {
@@ -149,6 +169,21 @@ static int cmpOpenCount(FileState* const* a, FileState* const* b) {
     return cmpRecentlyOpened(a, b);
 }
 
+// the most recently closed first, then the never closed (e.g. still open, or
+// from before 3.7) in recently opened order
+static int cmpRecentlyClosed(FileState* const* a, FileState* const* b) {
+    FileState* dsA = *a;
+    FileState* dsB = *b;
+    if (!dsA->isPinned && !dsB->isPinned) {
+        u64 tA = FileTimeToU64(dsA->lastClosedTime);
+        u64 tB = FileTimeToU64(dsB->lastClosedTime);
+        if (tA != tB) {
+            return tB < tA ? -1 : 1;
+        }
+    }
+    return cmpRecentlyOpened(a, b);
+}
+
 // fills `list` with a shallow copy of the file history list (the states stay
 // owned by the history), with all missing states filtered out, sorted by `cmp`
 static void GetSortedStates(Vec<FileState*>& list, VecSortCmp<FileState*>::Fn cmp) {
@@ -170,6 +205,33 @@ void FileHistoryGetFrequencyOrder(Vec<FileState*>& list) {
 
 void FileHistoryGetRecentlyOpenedOrder(Vec<FileState*>& list) {
     GetSortedStates(list, cmpRecentlyOpened);
+}
+
+HomePageSort GetHomePageSort() {
+    if (!gSettings) {
+        return HomePageSort::Opened;
+    }
+    if (gSettings->homePageSortByFrequentlyRead) {
+        return HomePageSort::Frequency;
+    }
+    if (str::EqI(gSettings->homePageSortBy, StrL("closed"))) {
+        return HomePageSort::Closed;
+    }
+    return HomePageSort::Opened;
+}
+
+void FileHistoryGetHomePageOrder(Vec<FileState*>& list) {
+    switch (GetHomePageSort()) {
+        case HomePageSort::Frequency:
+            GetSortedStates(list, cmpOpenCount);
+            break;
+        case HomePageSort::Closed:
+            GetSortedStates(list, cmpRecentlyClosed);
+            break;
+        default:
+            GetSortedStates(list, cmpRecentlyOpened);
+            break;
+    }
 }
 
 // removes file history entries which shouldn't be saved anymore

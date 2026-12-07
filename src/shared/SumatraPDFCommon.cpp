@@ -308,11 +308,7 @@ bool ShouldSaveThumbnail(FileState* ds) {
 
     // don't create thumbnails for files that won't need them anytime soon
     Vec<FileState*> list;
-    if (gSettings->homePageSortByFrequentlyRead) {
-        FileHistoryGetFrequencyOrder(list);
-    } else {
-        FileHistoryGetRecentlyOpenedOrder(list);
-    }
+    FileHistoryGetHomePageOrder(list);
     int idx = VecFind(list, ds);
     if (idx < 0) {
         return false;
@@ -3842,11 +3838,7 @@ static bool IsThumbnailBatchStale(int gen) {
 static RegenerateThumbnailsData* NewRegenerateThumbnailsData(ThumbnailsToMake which) {
     Vec<FileState*> all;
     LOG_UI_BLOCKING_OP("NewRegenerateThumbnailsData (%d history files)", len(all));
-    if (gSettings->homePageSortByFrequentlyRead) {
-        FileHistoryGetFrequencyOrder(all);
-    } else {
-        FileHistoryGetRecentlyOpenedOrder(all);
-    }
+    FileHistoryGetHomePageOrder(all);
     auto* data = new RegenerateThumbnailsData();
     data->which = which;
     // an open document's load makes its own thumbnail (CreateThumbnailForFile).

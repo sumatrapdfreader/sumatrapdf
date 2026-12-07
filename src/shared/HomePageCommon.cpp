@@ -286,11 +286,7 @@ void AboutSourceRow(Str* text, Str* url) {
 // the history files the home page shows, in its sort order, matching searchQuery
 void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& filterWords) {
     Vec<FileState*> allFileStates;
-    if (gSettings->homePageSortByFrequentlyRead) {
-        FileHistoryGetFrequencyOrder(allFileStates);
-    } else {
-        FileHistoryGetRecentlyOpenedOrder(allFileStates);
-    }
+    FileHistoryGetHomePageOrder(allFileStates);
 
     bool hasFilter = len(searchQuery) > 0;
     if (hasFilter) {
@@ -314,11 +310,7 @@ void CollectHomePageFiles(Str searchQuery, Vec<FileState*>& fileStates, StrVec& 
 
 int CountHomePageFiles() {
     Vec<FileState*> all;
-    if (gSettings && gSettings->homePageSortByFrequentlyRead) {
-        FileHistoryGetFrequencyOrder(all);
-    } else {
-        FileHistoryGetRecentlyOpenedOrder(all);
-    }
+    FileHistoryGetHomePageOrder(all);
     int n = 0;
     for (FileState* fs : all) {
         if (fs && len(fs->filePath) > 0) {
