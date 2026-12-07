@@ -216,7 +216,7 @@ bool CmdIdInList(uintptr_t cmdId, uintptr_t* idsList, int n) {
 // cursor's position after the context menu has closed.
 bool CommandUsesContextMenuPoint(int cmdId) {
     CustomCommand* cmd = FindCustomCommand(cmdId);
-    if (cmd && cmd->origId == CmdInsertTextSnippet) {
+    if (cmd && (cmd->origId == CmdInsertTextSnippet || cmd->origId == CmdInsertTextStamp)) {
         return true;
     }
     if (cmdId == CmdAnnotationHighlightBrush) {

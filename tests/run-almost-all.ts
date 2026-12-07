@@ -89,6 +89,7 @@ import { testit as ghsaJf4vRw66J4w2 } from "./security-ghsa-jf4v-rw66-j4w2.ts";
 import { testit as issue3731 } from "./issue-3731.ts";
 import { testit as issue5095 } from "./issue-5095.ts";
 import { testit as customizeToolbar } from "./customize-toolbar.ts";
+import { testit as customStamps } from "./custom-stamps.ts";
 import { testit as issue5751 } from "./issue-5751.ts";
 import { testit as issue5780 } from "./issue-5780.ts";
 import { testit as issue2254 } from "./issue-2254.ts";
@@ -1151,6 +1152,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-4986", issue4986],
   ["issue-5095", issue5095],
   ["customize-toolbar", customizeToolbar],
+  ["custom-stamps", customStamps],
   ["issue-3731", issue3731],
   ["issue-5751", issue5751],
   ["issue-4753", issue4753],

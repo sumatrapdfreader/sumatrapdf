@@ -96,6 +96,18 @@ struct TextSnippet {
     Str key;
 };
 
+// custom text stamps, placed from the context menu or the command
+// palette. Edit them with Manage Stamps
+struct Stamp {
+    // text of the stamp; \n starts a new line. ${date}, ${time} and
+    // ${user} are replaced when the stamp is placed
+    Str text;
+    // color of the stamp's text and frame. If not set, red
+    ParsedColor color;
+    // keyboard shortcut
+    Str key;
+};
+
 // list of additional external viewers for various file types. See [docs
 // for more
 // information](https://www.sumatrapdfreader.org/docs/Customize-external-viewers)
@@ -994,6 +1006,9 @@ struct Settings {
     // predefined text inserted as a free text annotation from the context
     // menu or the command palette
     Vec<TextSnippet*>* textSnippets;
+    // custom text stamps, placed from the context menu or the command
+    // palette. Edit them with Manage Stamps
+    Vec<Stamp*>* stamps;
     // on Windows pre-releases, log a stack trace when the interface stops
     // responding. Restart to apply.
     bool debugDetectBlockedUI;

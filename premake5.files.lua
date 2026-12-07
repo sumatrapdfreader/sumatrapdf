@@ -279,6 +279,7 @@ function sumatrapdf_files()
     "DarkMode.*",
     "AddFavoriteDialog.*",
     "CustomizeToolbarDialog.cpp",
+    "ManageStampsDialog.cpp",
     "OpenFromUrlDialog.*",
     "AdvancedSettingsDialog.*",
     "PDFScriptDialog.*",

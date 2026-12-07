@@ -907,6 +907,17 @@ const textSnippet: Field[] = [
   field("Key", Str, null, "keyboard shortcut"),
 ];
 
+const stamp: Field[] = [
+  field(
+    "Text",
+    Str,
+    null,
+    "text of the stamp; \\n starts a new line. ${date}, ${time} and ${user} are replaced when the stamp is placed",
+  ),
+  field("Color", Color, "", "color of the stamp's text and frame. If not set, red"),
+  field("Key", Str, null, "keyboard shortcut"),
+];
+
 const selectionHandler: Field[] = [
   field(
     "URL",
@@ -2499,6 +2510,12 @@ const globalPrefs: Field[] = [
     "TextSnippets",
     textSnippet,
     "predefined text inserted as a free text annotation from the context menu or the command palette",
+  ).ver("3.7"),
+  emptyLine(),
+  array(
+    "Stamps",
+    stamp,
+    "custom text stamps, placed from the context menu or the command palette. Edit them with Manage Stamps",
   ).ver("3.7"),
   emptyLine(),
   array("Shortcuts", keyboardShortcut, "custom keyboard shortcuts"),

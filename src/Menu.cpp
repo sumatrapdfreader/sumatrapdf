@@ -321,6 +321,20 @@ static void AppendTextSnippetsToMenu(HMENU m) {
     AppendMenuW(m, MF_POPUP | MF_ENABLED, (UINT_PTR)sub, ToWStrTemp(Tr("Insert Te&xt")).s);
 }
 
+// custom text stamps and Manage Stamps..., in a Stamps submenu
+static void AppendStampsToMenu(HMENU m) {
+    Vec<CustomCommand*> cmds;
+    GetCommandsWithOrigId(cmds, CmdInsertTextStamp);
+    HMENU sub = CreatePopupMenu();
+    AppendCommandsToMenu(sub, cmds, true);
+    if (len(cmds) > 0) {
+        AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
+    }
+    TempStr manage = AppendAccelKeyToMenuStringTemp(Tr("&Manage Stamps..."), CmdManageStamps);
+    AppendMenuW(sub, MF_STRING | MF_ENABLED, (UINT_PTR)CmdManageStamps, CWStrTemp(manage));
+    AppendMenuW(m, MF_POPUP | MF_ENABLED, (UINT_PTR)sub, ToWStrTemp(Tr("Sta&mps")).s);
+}
+
 static void AppendExternalViewersToMenu(HMENU menuFile, Str filePath) {
     if (!CanAccessDisk() || (filePath && !file::Exists(filePath))) {
         return;
@@ -470,6 +484,7 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
         bool snippetsHere = menuDef == menuDefCreateAnnotUnderCursor && cmdId == CmdAnnotationHighlightBrush;
         if (snippetsHere && ctx && ctx->supportsAnnots) {
             AppendTextSnippetsToMenu(menu);
+            AppendStampsToMenu(menu);
         }
 
         // custom selection handlers go before the built-in translate / search submenus
@@ -1385,7 +1400,7 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
         return;
     }
     // a text snippet goes where the menu was opened
-    if (cmd && cmd->origId == CmdInsertTextSnippet) {
+    if (cmd && (cmd->origId == CmdInsertTextSnippet || cmd->origId == CmdInsertTextStamp)) {
         HwndSendCommand(win->hwndFrame, cmd->id, MAKELPARAM(x, y));
         return;
     }

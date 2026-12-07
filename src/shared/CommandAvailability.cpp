@@ -52,6 +52,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdConfigureRestrictedUse,
     CmdChangeLanguage,
     CmdCustomizeToolbar,
+    CmdManageStamps,
     CmdChooseOcrEngine,
     CmdOcrLanguageSetup,
     CmdChangeTheme,
@@ -249,6 +250,7 @@ static const i32 removeIfNoFullscreenPerms[] = {
 static const i32 removeIfNoPrefsPerms[] = {
     CmdOptions,
     CmdCustomizeToolbar,
+    CmdManageStamps,
     CmdChooseOcrEngine,
     CmdSetInverseSearch,
     CmdAdvancedSettings,
@@ -568,7 +570,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Show;
     }
 
-    if (cmdId == CmdInsertTextSnippet) {
+    if (cmdId == CmdInsertTextSnippet || cmdId == CmdInsertTextStamp) {
         return CommandVisibility::Hide;
     }
     if (cmdId == CmdToggleLayers && !ctx.hasLayers) {
@@ -587,7 +589,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         }
 #endif
     }
-    if (origCmdId == CmdInsertTextSnippet && !ctx.supportsAnnots) {
+    if ((origCmdId == CmdInsertTextSnippet || origCmdId == CmdInsertTextStamp) && !ctx.supportsAnnots) {
         return CommandVisibility::Hide;
     }
 

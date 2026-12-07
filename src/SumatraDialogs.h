@@ -23,6 +23,8 @@ void ShowChangeBackgroundColorDialog(MainWindow* win);
 void ShowChangeLanguageDialog(MainWindow* win);
 void ShowCustomizeToolbarDialog(MainWindow* win);
 TempStr CustomizeToolbarDialogTestTemp(Str action, int arg);
+void ShowManageStampsDialog(MainWindow* win);
+TempStr ManageStampsDialogTestTemp(Str action, Str arg1, Str arg2);
 void ShowOcrLanguageDialog(MainWindow* win);
 void ShowOcrEngineDialog(MainWindow* win);
 void ShowOcrLanguageSetup(MainWindow* win, Str language);

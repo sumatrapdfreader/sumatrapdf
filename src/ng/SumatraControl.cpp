@@ -1980,6 +1980,12 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestManageStamps: {
+            AppendTestResult(req, 0,
+                             ManageStampsDialogTestTemp(StringArg(req, 0), StringArg(req, 1), StringArg(req, 2)));
+            break;
+        }
+
         case ControlCmd::TestContentHash: {
             if (str::Eq(StringArg(req, 0), StrL("hooks"))) {
                 i32 stallMs = 0;

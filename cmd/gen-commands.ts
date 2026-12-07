@@ -453,6 +453,8 @@ const commandsRaw = [
     "CmdIndentPdfBookmark", "Indent Bookmark",
     "CmdOutdentPdfBookmark", "Outdent Bookmark",
     "CmdCustomizeToolbar", "Customize Toolbar...",
+    "CmdInsertTextStamp", "Insert Text Stamp",
+    "CmdManageStamps", "Manage Stamps...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

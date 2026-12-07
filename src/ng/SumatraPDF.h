@@ -86,6 +86,7 @@ void RerenderTabPage(WindowTab*, int pageNo);
 struct AnnotCreateArgs;
 struct CustomCommand;
 void SetAnnotCreateArgs(AnnotCreateArgs&, CustomCommand*);
+void SetInsertTextCreateArgs(AnnotCreateArgs&, CustomCommand*);
 struct Annotation;
 void DeleteSelectedAnnotation(MainWindow* win);
 void SaveEmbeddedFileAs(MainWindow* win, Annotation* annot, Str fileName);

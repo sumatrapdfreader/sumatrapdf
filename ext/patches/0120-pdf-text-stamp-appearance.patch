@@ -1,0 +1,176 @@
+A stamp with /Name /SumatraText draws its /Contents as the stamp: bold,
+centered text in the annotation color inside a frame of that color,
+sized to fill the rect. SumatraPDF uses it for custom text stamps
+(Settings > Manage Stamps), with ${date} / ${user} already expanded.
+
+The text goes through the same rich-text layout as free text, so any
+script and right-to-left text work; the rubber stamp appearance only
+draws WinAnsi. pdf_sumatra_text_stamp_size() measures the rect the text
+needs at a font size, so the app can size a new stamp to fit.
+
+Unlike other stamps with a non-standard /Name, a text stamp is redrawn
+when its color, text or rect changes. Other viewers show the saved
+appearance stream, so the stamp looks the same everywhere.
+
+diff --git a/source/pdf/pdf-appearance.c b/source/pdf/pdf-appearance.c
+index 831023b9e1..32a8237cc3 100644
+--- a/source/pdf/pdf-appearance.c
++++ b/source/pdf/pdf-appearance.c
+@@ -1616,12 +1616,25 @@ pdf_write_stamp_appearance_image(fz_context *ctx, pdf_annot *annot, fz_buffer *b
+ 	*matrix = fz_identity;
+ }
+ 
++/* SumatraPDF: a text stamp, see below */
++static int
++is_sumatra_text_stamp(fz_context *ctx, pdf_annot *annot)
++{
++	pdf_obj *name = pdf_dict_get(ctx, annot->obj, PDF_NAME(Name));
++	return pdf_is_name(ctx, name) && !strcmp(pdf_to_name(ctx, name), "SumatraText");
++}
++
++static int
++pdf_write_stamp_appearance_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res);
++
+ static void
+ pdf_write_stamp_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
+ {
+ 	pdf_obj *img = pdf_annot_stamp_image_obj(ctx, annot);
+ 	if (img)
+ 		pdf_write_stamp_appearance_image(ctx, annot, buf, rect, bbox, matrix, res, img);
++	else if (pdf_write_stamp_appearance_text(ctx, annot, buf, rect, bbox, matrix, res))
++		;
+ 	else
+ 		pdf_write_stamp_appearance_rubber(ctx, annot, buf, rect, bbox, matrix, res);
+ }
+@@ -2637,6 +2650,120 @@ static unsigned int hex_from_color(fz_context *ctx, int n, float color[4])
+ 	return (r<<16) | (g<<8) | b;
+ }
+ 
++/* SumatraPDF: a text stamp is a stamp with /Name /SumatraText. It draws its
++ * /Contents (lines split by \n) in bold, centered, in the annotation color, in a
++ * frame of that color, laid out like free text so any script and right-to-left
++ * text work. The text is sized to fill the rect. */
++#define SUMATRA_STAMP_FRAME 2.0f
++#define SUMATRA_STAMP_PAD 4.0f
++#define SUMATRA_STAMP_LINE_HEIGHT 1.2f
++
++static void
++sumatra_stamp_ds(char *ds, size_t n, float size, unsigned int rgb)
++{
++	fz_snprintf(ds, n, "font-family:Helvetica;font-weight:bold;font-size:%gpt;color:#%06x;text-align:center;vertical-align:middle", size, rgb);
++}
++
++/* the size a text stamp's rect needs to show text at font size `size` */
++fz_rect
++pdf_sumatra_text_stamp_size(fz_context *ctx, const char *text, float size)
++{
++	char ds[256];
++	char *rc = escape_text(ctx, text ? text : "");
++	float tw = 0;
++	int lines = 1;
++	const char *s;
++	float b = SUMATRA_STAMP_FRAME + SUMATRA_STAMP_PAD;
++	for (s = text ? text : ""; *s; s++)
++		if (*s == '\n')
++			lines++;
++	sumatra_stamp_ds(ds, sizeof ds, size, 0);
++	fz_try(ctx)
++		tw = measure_rich_line(ctx, rc, ds, size);
++	fz_always(ctx)
++		fz_free(ctx, rc);
++	fz_catch(ctx)
++		fz_rethrow(ctx);
++	/* a little to spare: the layout's own sums can wrap a line that just fits */
++	return fz_make_rect(0, 0, tw * 1.02f + 2 * b + size / 2, lines * size * SUMATRA_STAMP_LINE_HEIGHT + 2 * b);
++}
++
++static int
++pdf_write_stamp_appearance_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
++{
++	const char *text;
++	char ds[256];
++	char *rc;
++	float color[4];
++	int n = 0;
++	unsigned int rgb = 0xd40000;
++	float w, h, b, size, room, tw;
++	int lines = 1;
++	const char *s;
++
++	if (!is_sumatra_text_stamp(ctx, annot))
++		return 0;
++	text = pdf_annot_contents(ctx, annot);
++	if (!text || !text[0])
++		return 0;
++
++	pdf_annot_color(ctx, annot, &n, color);
++	if (n > 0)
++		rgb = hex_from_color(ctx, n, color);
++
++	w = rect->x1 - rect->x0;
++	h = rect->y1 - rect->y0;
++	b = SUMATRA_STAMP_FRAME + SUMATRA_STAMP_PAD;
++	for (s = text; *s; s++)
++		if (*s == '\n')
++			lines++;
++
++	/* as big as the rect's height allows, then smaller if a line is too wide */
++	size = (h - 2 * b) / (lines * SUMATRA_STAMP_LINE_HEIGHT);
++	if (size < 1)
++		size = 1;
++	rc = escape_text(ctx, text);
++	fz_try(ctx)
++	{
++		sumatra_stamp_ds(ds, sizeof ds, size, rgb);
++		room = (w - 2 * b) * 0.98f;
++		tw = measure_rich_line(ctx, rc, ds, size);
++		if (tw > room && room > 0)
++		{
++			size = size * room / tw;
++			sumatra_stamp_ds(ds, sizeof ds, size, rgb);
++		}
++
++		pdf_write_opacity(ctx, annot, buf, res);
++		fz_append_printf(ctx, buf, "%g %g %g RG\n", ((rgb >> 16) & 0xff) / 255.0f, ((rgb >> 8) & 0xff) / 255.0f, (rgb & 0xff) / 255.0f);
++		fz_append_printf(ctx, buf, "%g w\n%g %g %g %g re\nS\n", SUMATRA_STAMP_FRAME,
++			SUMATRA_STAMP_FRAME / 2, SUMATRA_STAMP_FRAME / 2, w - SUMATRA_STAMP_FRAME, h - SUMATRA_STAMP_FRAME);
++		write_rich_content(ctx, annot, buf, res, rc, ds, size, w, h, b, 1);
++	}
++	fz_always(ctx)
++		fz_free(ctx, rc);
++	fz_catch(ctx)
++		fz_rethrow(ctx);
++
++	*bbox = fz_make_rect(0, 0, w, h);
++	*matrix = fz_identity;
++	return 1;
++}
++
++#else
++
++static int
++pdf_write_stamp_appearance_text(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_rect *rect, fz_rect *bbox, fz_matrix *matrix, pdf_obj **res)
++{
++	return 0;
++}
++
++fz_rect
++pdf_sumatra_text_stamp_size(fz_context *ctx, const char *text, float size)
++{
++	return fz_make_rect(0, 0, 190, 50);
++}
++
+ #endif
+ 
+ static float
+@@ -4117,7 +4244,9 @@ retry_after_repair:
+ 				 * they already have an appearance. These usually have
+ 				 * custom images already set for their appearance.
+ 				 */
+-				if (!pdf_annot_is_standard_stamp(ctx, annot) && ap_n)
++				/* SumatraPDF: a text stamp is drawn from its
++				 * /Contents, so it follows a new color, text or Rect */
++				if (!pdf_annot_is_standard_stamp(ctx, annot) && !is_sumatra_text_stamp(ctx, annot) && ap_n)
+ 				{
+ 					/* However, we allow changing the Rect even if we don't
+ 					 * resynthesize the appearance. This should also count

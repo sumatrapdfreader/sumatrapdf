@@ -1681,6 +1681,26 @@ void SetAnnotCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
     }
 }
 
+// CmdInsertTextSnippet makes a free text box, CmdInsertTextStamp a custom
+// text stamp (Settings > Stamps) in the stamp's color
+void SetInsertTextCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
+    bool isStamp = cmd && cmd->origId == CmdInsertTextStamp;
+    args.annotType = isStamp ? AnnotationType::Stamp : AnnotationType::FreeText;
+    SetAnnotCreateArgs(args, isStamp ? nullptr : cmd);
+    args.content = GetCommandStringArg(cmd, kCmdArgText, {});
+    if (!isStamp) {
+        return;
+    }
+    Str col = GetCommandStringArg(cmd, kCmdArgColor, {});
+    if (!str::IsEmptyOrWhiteSpace(col)) {
+        ParsedColor pc;
+        ParseColor(pc, col);
+        if (pc.parsedOk) {
+            args.col = pc;
+        }
+    }
+}
+
 void TocItemToText(str::Builder& s, TocItem* item, int level) {
     while (item) {
         if (item->title) {

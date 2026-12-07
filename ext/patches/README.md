@@ -120,6 +120,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0117-pdfocr-external-recognizer` | build invisible PDF text from an external OCR engine's positioned words |
 | `0118-epub-link-paragraph` | expose the laid-out paragraph at a link fragment for precise citation previews (#6655) |
 | `0119-epub-toc-nav-fallback` | an EPUB whose NCX is missing, broken or empty uses its nav document for the table of contents; a bad NCX or nav no longer fails the whole book |
+| `0120-pdf-text-stamp-appearance` | a stamp with `/Name /SumatraText` draws its `/Contents` as framed bold text in any script; `pdf_sumatra_text_stamp_size()` measures it (custom stamps) |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

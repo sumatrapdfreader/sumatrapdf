@@ -5305,12 +5305,13 @@ static void InsertTextSnippet(MainWindow* win, CustomCommand* cmd, Point pt) {
         return;
     }
     PointF ptOnPage = dm->CvtFromScreen(pt, pageNo);
-    AnnotCreateArgs args{AnnotationType::FreeText};
-    SetAnnotCreateArgs(args, cmd);
-    args.content = GetCommandStringArg(cmd, kCmdArgText, {});
-    SizeF size = FreeTextPlacementPageSize(args);
-    args.hasRect = true;
-    args.rect = {ptOnPage.x, ptOnPage.y, size.dx, size.dy};
+    AnnotCreateArgs args;
+    SetInsertTextCreateArgs(args, cmd);
+    if (args.annotType == AnnotationType::FreeText) {
+        SizeF size = FreeTextPlacementPageSize(args);
+        args.hasRect = true;
+        args.rect = {ptOnPage.x, ptOnPage.y, size.dx, size.dy};
+    }
     Annotation* annot = EngineMupdfCreateAnnotation(engine, pageNo, ptOnPage, &args);
     if (!annot) {
         return;
@@ -6585,6 +6586,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdInsertTextSnippet:
+        case CmdInsertTextStamp:
             InsertTextSnippet(win, cmd, Point{});
             break;
 
@@ -7469,6 +7471,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowCustomizeToolbarDialog(win);
             break;
 
+        case CmdManageStamps:
+            ShowManageStampsDialog(win);
+            break;
+
         case CmdChangeTheme:
             ShowChangeThemeDialog(win);
             break;
@@ -8131,7 +8137,7 @@ void ExecuteCmdAtPoint(MainWindow* win, int cmdId, Point pt) {
         InsertImageFromFile(win, pt, ImageStampSource::Signature);
         return;
     }
-    if (origId == CmdInsertTextSnippet) {
+    if (origId == CmdInsertTextSnippet || origId == CmdInsertTextStamp) {
         InsertTextSnippet(win, cmd, pt);
         return;
     }

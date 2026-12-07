@@ -340,6 +340,22 @@ static void CreateTextSnippetCommands() {
     }
 }
 
+// Create one command per custom text stamp.
+static void CreateStampCommands() {
+    for (Stamp* st : *gSettings->stamps) {
+        if (!st || str::IsEmptyOrWhiteSpace(st->text)) {
+            continue;
+        }
+        // Settings values are single-line: \n in Text is a line break.
+        TempStr text = str::ReplaceTemp(st->text, StrL("\\n"), StrL("\n"));
+        CommandArg* args = NewStringArg(kCmdArgText, text);
+        AddStringArgIfSet(&args, kCmdArgColor, st->color.s);
+        // the name is what menus and the palette show: one line
+        TempStr name = str::ReplaceTemp(st->text, StrL("\\n"), StrL(" "));
+        CreateCustomCommand(StrL(""), CmdInsertTextStamp, args, name, st->key);
+    }
+}
+
 static void CreateExternalViewersCommands() {
     for (ExternalViewer* ev : *gSettings->externalViewers) {
         if (!ev || str::IsEmptyOrWhiteSpace(ev->commandLine)) {
@@ -806,6 +822,7 @@ bool LoadSettings() {
     CreateExternalViewersCommands();
     CreateSelectionHandlerCommands();
     CreateTextSnippetCommands();
+    CreateStampCommands();
     CreateCustomShortcuts();
 
     // re-create accelerators
@@ -1753,4 +1770,125 @@ ParsedColor& CanvasBgColSetting(EngineBase* engine) {
         return gSettings->eBookUI.windowBgCol;
     }
     return gSettings->fixedPageUI.windowBgCol;
+}
+
+static void FreeManageStampsItem(ManageStampsItem& it) {
+    str::Free(it.text);
+    str::Free(it.color);
+    str::Free(it.key);
+    it = {};
+}
+
+ManageStampsModel::~ManageStampsModel() {
+    for (ManageStampsItem& it : items) {
+        FreeManageStampsItem(it);
+    }
+}
+
+void ManageStampsInit(ManageStampsModel* m) {
+    for (ManageStampsItem& it : m->items) {
+        FreeManageStampsItem(it);
+    }
+    VecClear(m->items);
+    for (Stamp* st : *gSettings->stamps) {
+        if (!st || str::IsEmptyOrWhiteSpace(st->text)) {
+            continue;
+        }
+        ManageStampsItem it;
+        it.text = str::Dup(st->text);
+        it.color = str::Dup(st->color.s);
+        it.key = str::Dup(st->key);
+        VecAppend(m->items, it);
+    }
+    m->sel = len(m->items) > 0 ? 0 : -1;
+}
+
+// a new stamp after the selected one (or at the end), selected
+bool ManageStampsAdd(ManageStampsModel* m, Str text, Str color) {
+    if (str::IsEmptyOrWhiteSpace(text)) {
+        return false;
+    }
+    ManageStampsItem it;
+    it.text = str::Dup(text);
+    it.color = str::Dup(color);
+    int idx = (m->sel >= 0 && m->sel < len(m->items)) ? m->sel + 1 : len(m->items);
+    VecInsertAt(m->items, idx, it);
+    m->sel = idx;
+    return true;
+}
+
+bool ManageStampsUpdate(ManageStampsModel* m, Str text, Str color) {
+    if (m->sel < 0 || m->sel >= len(m->items) || str::IsEmptyOrWhiteSpace(text)) {
+        return false;
+    }
+    ManageStampsItem& it = m->items[m->sel];
+    str::ReplaceWithCopy(&it.text, text);
+    str::ReplaceWithCopy(&it.color, color);
+    return true;
+}
+
+void ManageStampsRemove(ManageStampsModel* m) {
+    if (m->sel < 0 || m->sel >= len(m->items)) {
+        return;
+    }
+    FreeManageStampsItem(m->items[m->sel]);
+    VecRemoveAt(m->items, m->sel);
+    if (m->sel >= len(m->items)) {
+        m->sel = len(m->items) - 1;
+    }
+}
+
+bool ManageStampsCanMove(ManageStampsModel* m, int dir) {
+    int to = m->sel + dir;
+    return m->sel >= 0 && m->sel < len(m->items) && to >= 0 && to < len(m->items);
+}
+
+void ManageStampsMove(ManageStampsModel* m, int dir) {
+    if (!ManageStampsCanMove(m, dir)) {
+        return;
+    }
+    int to = m->sel + dir;
+    std::swap(m->items[m->sel], m->items[to]);
+    m->sel = to;
+}
+
+static void FreeStamp(Stamp* st) {
+    str::Free(st->text);
+    str::Free(st->color.s);
+    str::Free(st->key);
+    free(st);
+}
+
+// writes the stamps to the settings, which re-creates their commands
+void ManageStampsApply(ManageStampsModel* m) {
+    for (Stamp* st : *gSettings->stamps) {
+        if (st) {
+            FreeStamp(st);
+        }
+    }
+    VecClear(*gSettings->stamps);
+    for (ManageStampsItem& it : m->items) {
+        Stamp* st = AllocStruct<Stamp>();
+        str::ReplaceWithCopy(&st->text, it.text);
+        if (!str::IsEmptyOrWhiteSpace(it.color)) {
+            SetColorText(st->color, it.color);
+        }
+        if (len(it.key) > 0) {
+            str::ReplaceWithCopy(&st->key, it.key);
+        }
+        VecAppend(*gSettings->stamps, st);
+    }
+    logf("ManageStampsApply: %d stamps\n", len(m->items));
+    ScheduleSaveSettings();
+    ForceReloadSettings();
+}
+
+// for -dbg-control TestManageStamps: one stamp per line, '*' marks the selected one
+TempStr ManageStampsStateTemp(ManageStampsModel* m) {
+    str::Builder out;
+    for (int i = 0; i < len(m->items); i++) {
+        ManageStampsItem& it = m->items[i];
+        out.Append(fmt("%s%s|%s\n", i == m->sel ? StrL("*") : StrL(""), it.text, it.color));
+    }
+    return ToStrTemp(out);
 }

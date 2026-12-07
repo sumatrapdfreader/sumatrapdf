@@ -707,6 +707,10 @@ MenuDef menuDefSettings[] = {
         CmdCustomizeToolbar,
     },
     {
+        TrN("Manage Sta&mps..."),
+        CmdManageStamps,
+    },
+    {
         TrN("&Theme"),
         menuDefThemes,
     },

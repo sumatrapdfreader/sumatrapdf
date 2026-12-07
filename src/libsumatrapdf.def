@@ -948,6 +948,8 @@ EXPORTS
 
 	pdf_set_annot_stamp_image
 
+	pdf_sumatra_text_stamp_size
+
 	pdf_annot_stamp_image_obj
 
 	pdf_annot_flags

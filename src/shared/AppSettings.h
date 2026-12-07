@@ -131,3 +131,26 @@ void FreeParsedThemes(Themes*);
 
 #define GetPrefsColor(name) GetParsedColor(name)
 ParsedColor& CanvasBgColSetting(EngineBase* engine);
+
+// the Manage Stamps dialog edits a copy of Settings > Stamps; both apps
+// draw it, these are its lists and edits
+struct ManageStampsItem {
+    Str text;  // as in the settings: \n (backslash n) starts a new line
+    Str color; // e.g. "#d40000", empty for the default
+    Str key;   // keyboard shortcut, kept as is
+};
+
+struct ManageStampsModel {
+    Vec<ManageStampsItem> items;
+    int sel = -1;
+    ~ManageStampsModel();
+};
+
+void ManageStampsInit(ManageStampsModel*);
+bool ManageStampsAdd(ManageStampsModel*, Str text, Str color);
+bool ManageStampsUpdate(ManageStampsModel*, Str text, Str color);
+void ManageStampsRemove(ManageStampsModel*);
+bool ManageStampsCanMove(ManageStampsModel*, int dir);
+void ManageStampsMove(ManageStampsModel*, int dir);
+void ManageStampsApply(ManageStampsModel*);
+TempStr ManageStampsStateTemp(ManageStampsModel*);

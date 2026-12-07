@@ -453,6 +453,8 @@ const CommandInfo gCommands[] = {
     {CmdIndentPdfBookmark, "CmdIndentPdfBookmark\0", StrL("Indent Bookmark")},
     {CmdOutdentPdfBookmark, "CmdOutdentPdfBookmark\0", StrL("Outdent Bookmark")},
     {CmdCustomizeToolbar, "CmdCustomizeToolbar\0", StrL("Customize Toolbar...")},
+    {CmdInsertTextStamp, "CmdInsertTextStamp\0", StrL("Insert Text Stamp")},
+    {CmdManageStamps, "CmdManageStamps\0", StrL("Manage Stamps...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

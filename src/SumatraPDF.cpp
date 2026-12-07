@@ -11822,6 +11822,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowCustomizeToolbarDialog(win);
             break;
 
+        case CmdManageStamps:
+            ShowManageStampsDialog(win);
+            break;
+
         case CmdToggleSidebar:
             ToggleSidebar(win);
             break;
@@ -13104,9 +13108,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             lastCreatedAnnot = EngineMupdfCreateAnnotation(engine, pageNoUnderCursor, ptOnPage, &args);
         } break;
 
-        case CmdInsertTextSnippet: {
-            // a free text box with the snippet's text, at the context menu
-            // point (lp) or else the cursor
+        case CmdInsertTextSnippet:
+        case CmdInsertTextStamp: {
+            // a free text box with the snippet's text, or a custom text stamp,
+            // at the context menu point (lp) or else the cursor
             if (!win || !tab || !dm || !cmd) {
                 return 0;
             }
@@ -13123,12 +13128,13 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 return 0;
             }
             PointF ptOnPage = dm->CvtFromScreen(pt, pageNo);
-            AnnotCreateArgs args{AnnotationType::FreeText};
-            SetAnnotCreateArgs(args, cmd);
-            args.content = GetCommandStringArg(cmd, kCmdArgText, {});
-            SizeF sz = FreeTextPlacementPageSize(args);
-            args.hasRect = true;
-            args.rect = {ptOnPage.x, ptOnPage.y, sz.dx, sz.dy};
+            AnnotCreateArgs args;
+            SetInsertTextCreateArgs(args, cmd);
+            if (args.annotType == AnnotationType::FreeText) {
+                SizeF sz = FreeTextPlacementPageSize(args);
+                args.hasRect = true;
+                args.rect = {ptOnPage.x, ptOnPage.y, sz.dx, sz.dy};
+            }
             lastCreatedAnnot = EngineMupdfCreateAnnotation(engine, pageNo, ptOnPage, &args);
         } break;
 

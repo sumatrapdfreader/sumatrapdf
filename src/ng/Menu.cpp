@@ -391,6 +391,21 @@ static void AppendSelectionHandlersToMenu(MenuModel* menu, bool isEnabled) {
     AppendCommandsToMenu(menu, cmds, isEnabled);
 }
 
+// custom text stamps and Manage Stamps..., in a Stamps submenu
+static void AppendStampsToMenu(MenuModel* menu) {
+    Vec<CustomCommand*> cmds;
+    GetCommandsWithOrigId(cmds, CmdInsertTextStamp);
+    MenuModel* sub = MenuAppendSubmenu(menu, Tr("Sta&mps"));
+    AppendCommandsToMenu(sub, cmds, true);
+    if (len(cmds) > 0) {
+        MenuAppendSeparator(sub);
+    }
+    MenuItemModel* item = MenuAppend(sub);
+    item->title = Tr("&Manage Stamps...");
+    item->cmdId = CmdManageStamps;
+    item->accel = str::Dup(ShortcutsForCmdTemp(CmdManageStamps, 1));
+}
+
 // one snippet is a row of its own; several share an Insert Text submenu
 static void AppendTextSnippetsToMenu(MenuModel* menu) {
     Vec<CustomCommand*> cmds;
@@ -479,6 +494,7 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
         if (menuDef == menuDefCreateAnnotUnderCursor && cmdId == CmdAnnotationHighlightBrush && ctx &&
             ctx->supportsAnnots) {
             AppendTextSnippetsToMenu(menu);
+            AppendStampsToMenu(menu);
         }
 
         if (menuDef == menuDefFile && cmdId == CmdExit) {

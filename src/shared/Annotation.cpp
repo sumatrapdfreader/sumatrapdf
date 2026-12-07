@@ -10,6 +10,8 @@
 
 extern "C" {
 #include <mupdf/pdf.h>
+// ext/patches/0120-pdf-text-stamp-appearance
+fz_rect pdf_sumatra_text_stamp_size(fz_context* ctx, const char* text, float size);
 }
 
 #include "gui/UIModels.h"
@@ -1849,6 +1851,27 @@ bool AnnotationSupportsOpacity(AnnotationType tp) {
     return HasAnnotationCapability(tp, AnnotOpacity);
 }
 
+// a custom stamp's text with ${date}, ${time} and ${user} filled in
+static TempStr ExpandStampTextTemp(Str text) {
+    if (!str::Contains(text, StrL("${"))) {
+        return str::DupTemp(text);
+    }
+    char date[32]{};
+    char tim[32]{};
+    struct tm tm;
+    if (LocalTime(time(nullptr), &tm)) {
+        strftime(date, sizeof date, "%Y-%m-%d", &tm);
+        strftime(tim, sizeof tim, "%H:%M", &tm);
+    }
+    Str user = gSettings->annotations.defaultAuthor;
+    if (str::IsEmptyOrWhiteSpace(user) || str::Eq(user, StrL("(none)"))) {
+        user = GetUserTemp();
+    }
+    TempStr res = str::ReplaceTemp(text, StrL("${date}"), Str(date));
+    res = str::ReplaceTemp(res, StrL("${time}"), Str(tim));
+    return str::ReplaceTemp(res, StrL("${user}"), user);
+}
+
 Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF pos, AnnotCreateArgs* args) {
     static const float black[3] = {0, 0, 0};
 
@@ -2077,6 +2100,17 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
                 fz_catch(ctx) {
                     fz_rethrow(ctx);
                 }
+            }
+            if (typ == AnnotationType::Stamp && !args->stampImage && !str::IsEmptyOrWhiteSpace(args->content)) {
+                // custom text stamp: MuPDF draws /Contents for /Name /SumatraText
+                // (ext/patches/0120); size the rect to the text at kTextStampFontSize
+                constexpr float kTextStampFontSize = 18.f;
+                const char* text = CStrTemp(ExpandStampTextTemp(args->content));
+                pdf_set_annot_icon_name(ctx, annot, "SumatraText");
+                pdf_set_annot_contents(ctx, annot, text);
+                fz_rect sz = pdf_sumatra_text_stamp_size(ctx, text, kTextStampFontSize);
+                fz_rect r = {pos.x, pos.y, pos.x + sz.x1, pos.y + sz.y1};
+                pdf_set_annot_rect(ctx, annot, r);
             }
             // e.g. [CmdCreateAnnotPolyLine borderwidth=2] (#6208)
             if (args->borderWidth >= 0 && AnnotationSupportsBorder(typ)) {
