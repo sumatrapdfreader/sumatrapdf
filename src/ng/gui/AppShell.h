@@ -29,6 +29,8 @@ gpui::App* AppShellGetApp();
 void AppShellSetApp(gpui::App*);
 // a system setting changed (orig's WM_SETTINGCHANGE)
 void AppShellSettingChanged();
+// bind the keymap again from the accelerators, after a settings reload
+void AppShellRebindKeys();
 gpui::component::PopupMenu* AppShellMenuPopup(gpui::Ctx* cx, MenuModel* model, Str id, bool cues);
 // runs the event loop until the last window closes
 int AppShellRun(gpui::App* app);

@@ -1553,6 +1553,10 @@ bool AppShellPromptForFiles(MainWindow* win, Str filter, StrVec* pathsOut) {
 
 static void OnCmdOutsideShell(gp::Window* gw, gp::ActionEvent* ev);
 
+// set once the first window bound the keys; a settings reload before that
+// has nothing to rebind
+static bool gKeysBound = false;
+
 static void BindKeys() {
     static bool cmdFallbackSet = false;
     if (!cmdFallbackSet) {
@@ -1576,7 +1580,19 @@ static void BindKeys() {
         b.arg = (intptr_t)strokes[i].cmd;
     }
     gp::KeymapBind(bindings, nBind);
+    gKeysBound = true;
     logf("BindKeys: %d shortcuts bound\n", nBind);
+}
+
+// LoadSettings() rebuilt the accelerators (Shortcuts, custom commands with
+// new ids). Clearing the keymap is safe: gpui's own default bindings notice
+// the new KeymapGeneration() and bind themselves again.
+void AppShellRebindKeys() {
+    if (!gKeysBound) {
+        return;
+    }
+    gp::KeymapClear();
+    BindKeys();
 }
 
 // --- menu bar ---------------------------------------------------------------

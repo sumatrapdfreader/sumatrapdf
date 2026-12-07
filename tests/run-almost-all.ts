@@ -455,6 +455,7 @@ import { testit as homeSortByClosed } from "./home-sort-by-closed.ts";
 import { testit as synctexPageBreak } from "./synctex-page-break.ts";
 import { testit as discussion3446Fitr } from "./discussion-3446-fitr.ts";
 import { testit as discussion3446Eplan } from "./discussion-3446-eplan.ts";
+import { testit as shortcutsReload } from "./shortcuts-reload.ts";
 import { testit as exitEditPdfDeselects } from "./exit-edit-pdf-deselects.ts";
 import { testit as freeTextInPlaceEdit } from "./free-text-in-place-edit.ts";
 import { testit as issue6387 } from "./issue-6387.ts";
@@ -1024,6 +1025,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["synctex-page-break", synctexPageBreak],
   ["discussion-3446-fitr", discussion3446Fitr],
   ["discussion-3446-eplan", discussion3446Eplan],
+  ["shortcuts-reload", shortcutsReload],
   ["stamp-caret-annotation-placement", stampCaretAnnotationPlacement],
   ["issue-6112", issue6112],
   ["redact-annotations", redactAnnotations],

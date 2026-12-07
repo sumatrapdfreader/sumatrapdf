@@ -331,6 +331,9 @@ void UpdateFixedPageScrollbarsVisibility() {
 // ng: AppSettings.cpp is built without MainWindow (its NG_HAS_UI blocks), so
 // the window half of orig's ApplySettingsToOpenWindows() is here
 void ApplySettingsToWindowsUi() {
+    // keys are bound once at startup; Shortcuts may have changed. Before the
+    // menus are rebuilt, so they show the new shortcuts
+    AppShellRebindKeys();
     for (MainWindow* win : gWindows) {
         // WindowMargin / PageSpacing are copied into DisplayModel at SetUiDpi;
         // pick up the reloaded prefs before the relayout below (issue #6018)
