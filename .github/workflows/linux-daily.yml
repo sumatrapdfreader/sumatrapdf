@@ -13,9 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: dev packages
+        # The runner installs the amd64v3 builds of packages (apt's
+        # Architecture-Variants). Their crt objects and static libs end up in
+        # our binary, which then needs x86-64-v3 and won't start on a CPU
+        # without AVX2. Switch to the baseline builds of what gets linked in.
         run: |
+          sudo grep -rl 'Architecture-Variants' /etc/apt/apt.conf.d/ | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev
+          v=$(gcc -dumpversion)
+          sudo apt-get install -y --reinstall libc6-dev "libgcc-$v-dev" "libstdc++-$v-dev"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # on a Linux host -linux is implied
       - name: test_util
@@ -85,6 +92,18 @@ jobs:
 
       - name: Release build
         run: bun cmd/ng-build.ts -rel SumatraPDF
+      # glibc refuses to load a binary whose ELF note asks for a newer x86-64
+      # level than the CPU has
+      - name: binaries run on any x86-64 CPU
+        run: |
+          for f in out/linux/dbg/SumatraPDF out/linux/rel/SumatraPDF; do
+            isa=$(readelf -n "$f" | grep 'ISA needed' || true)
+            echo "$f: $isa"
+            if echo "$isa" | grep -q 'x86-64-v[234]'; then
+              echo "::error::$f needs more than x86-64 baseline: $isa"
+              exit 1
+            fi
+          done
       - name: Upload ng binaries
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
