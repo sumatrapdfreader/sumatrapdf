@@ -274,6 +274,9 @@ SelectionHandlers [
 TextSnippets [
 ]
 
+Stamps [
+]
+
 Shortcuts [
 ]
 
