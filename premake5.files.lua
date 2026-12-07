@@ -399,6 +399,7 @@ function sumatrapdf_files()
     "Cli.*",
     "AnnotationsExport.*",
     "AppHelpersCommon.*",
+    "PdfScriptEvents.*",
     "SessionStateCommon.*",
     "BrowserViewCommon.*",
     "Installer.*",

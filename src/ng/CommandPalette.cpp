@@ -161,6 +161,7 @@ struct PaletteView {
 static gp::Entity<PaletteView> gPaletteView;
 
 static void CollectStrings(MainWindow* mainWin);
+static void FitSmartTabWindow(CommandPaletteWnd* wnd);
 static void QueryChanged();
 static bool ShowsSettingHelp(CommandPaletteWnd* wnd);
 static void ExecuteCurrentSelection();
@@ -844,6 +845,7 @@ static bool RemoveSelectedItem() {
     }
     CollectStrings(host);
     FilterPaletteStrings(*wnd, CommandPaletteSkipWS(QueryTemp()), wnd->items);
+    FitSmartTabWindow(wnd);
     int n = len(wnd->items);
     SetCurrentSelection(n == 0 ? -1 : std::min(currSel, n - 1));
     return true;
@@ -1385,6 +1387,7 @@ static void QueryChanged() {
         currSelIdx = wnd->sel;
     }
     FilterPaletteStrings(*wnd, filter, wnd->items);
+    FitSmartTabWindow(wnd);
     int nItems = len(wnd->items);
     if (nItems == 0) {
         SetCurrentSelection(-1);
@@ -1886,6 +1889,33 @@ static Size PaletteWindowSize(MainWindow* win, CommandPaletteWnd* wnd) {
     return Size(dx, dy);
 }
 
+static ToolWindowDesc PaletteToolDesc();
+
+// orig's WS_BORDER: the card's own border is drawn in its place
+constexpr int kPaletteBorder = 1;
+
+static Size PaletteWindowOuterSize(MainWindow* win, CommandPaletteWnd* wnd) {
+    Size outer = ToolWindowOuterSize(PaletteToolDesc(), win, PaletteWindowSize(win, wnd));
+    outer.dx += 2 * kPaletteBorder;
+    outer.dy += 2 * kPaletteBorder;
+    return outer;
+}
+
+// Ctrl+Tab's window is sized to the tabs: keep it so when typing filters them
+// or Delete closes one, instead of leaving an empty area below the last row.
+// The palette drawn inside the frame sizes itself on every build.
+static void FitSmartTabWindow(CommandPaletteWnd* wnd) {
+    if (!wnd->smartTabMode || !wnd->tw || !ToolWindowIsLive(wnd->tw)) {
+        return;
+    }
+    Size outer = PaletteWindowOuterSize(wnd->win, wnd);
+    Rect r = ToolWindowRect(wnd->tw);
+    if (r.dy == outer.dy) {
+        return;
+    }
+    ToolWindowMove(wnd->tw, Rect(r.x, r.y, r.dx, outer.dy));
+}
+
 static gp::El* PaletteToolBuild(MainWindow* win, gp::Ctx* cx) {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
     if (!wnd || !wnd->visible || wnd->win != win || !wnd->tw || ToolWindowGpui(wnd->tw) != cx->win) {
@@ -1928,13 +1958,7 @@ static Str PaletteToolTitle() {
     return Tr("Command Palette");
 }
 
-// orig's window: WS_POPUPWINDOW, WS_EX_TOOLWINDOW, owned by the frame;
-// centered on the frame's width and shifted into the work area, 42 under the
-// frame's top (PositionCommandPalette)
-static void PaletteOpenToolWindow(MainWindow* win, CommandPaletteWnd* wnd) {
-    if (!ToolWindowsAvailable()) {
-        return;
-    }
+static ToolWindowDesc PaletteToolDesc() {
     ToolWindowDesc desc;
     desc.name = "palette";
     desc.title = PaletteToolTitle;
@@ -1946,18 +1970,22 @@ static void PaletteOpenToolWindow(MainWindow* win, CommandPaletteWnd* wnd) {
     desc.onCaptureKey = PaletteToolOnKey;
     desc.onKeyUp = PaletteToolOnKeyUp;
     desc.onClosed = PaletteToolOnClosed;
-    Size client = PaletteWindowSize(win, wnd);
-    Size outer = ToolWindowOuterSize(desc, win, client);
-    // orig's WS_BORDER: the card's own border is drawn in its place
-    constexpr int kPaletteBorder = 1;
-    outer.dx += 2 * kPaletteBorder;
-    outer.dy += 2 * kPaletteBorder;
-    Rect r = ToolWindowCenteredOuter(win, outer);
+    return desc;
+}
+
+// orig's window: WS_POPUPWINDOW, WS_EX_TOOLWINDOW, owned by the frame;
+// centered on the frame's width and shifted into the work area, 42 under the
+// frame's top (PositionCommandPalette)
+static void PaletteOpenToolWindow(MainWindow* win, CommandPaletteWnd* wnd) {
+    if (!ToolWindowsAvailable()) {
+        return;
+    }
+    Rect r = ToolWindowCenteredOuter(win, PaletteWindowOuterSize(win, wnd));
     Rect frame = AppShellWindowScreenRect(win);
     if (!frame.IsEmpty()) {
         r.y = frame.y + (int)kPaletteTopMargin;
     }
-    wnd->tw = ToolWindowOpen(desc, win, r);
+    wnd->tw = ToolWindowOpen(PaletteToolDesc(), win, r);
 }
 
 gpui::Window* CommandPaletteInputWindow(MainWindow* win) {

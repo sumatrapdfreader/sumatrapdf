@@ -41,6 +41,7 @@
 #include "AnnotPlacement.h"
 #include "AnnotPlacementCommon.h"
 #include "LaserPointerCursor.h"
+#include "PdfScriptEvents.h"
 
 #include "SumatraLog.h"
 
@@ -514,5 +515,6 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
                        on ? p.cmdId : 0, message));
     }
     out.Append(LaserTrailStateTemp(win->laserTrail, IsLaserPointerActive()));
+    out.Append(PdfScriptEventsStateTemp());
     return ToStrTemp(out);
 }

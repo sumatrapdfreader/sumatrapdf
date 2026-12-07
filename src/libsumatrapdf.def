@@ -1113,6 +1113,11 @@ EXPORTS
 
 
 	pdf_enable_js
+	pdf_set_doc_event_callback
+	pdf_access_alert_event
+	pdf_access_exec_menu_item_event
+	pdf_access_launch_url_event
+	pdf_access_mail_doc_event
 
 
 

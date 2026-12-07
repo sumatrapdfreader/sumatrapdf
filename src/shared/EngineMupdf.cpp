@@ -137,6 +137,84 @@ void EngineMupdfSetDisableJavaScript(bool disable) {
     AtomicBoolSet(&gDisableFormJavaScript, disable);
 }
 
+// set once at startup, before any document loads
+static PdfScriptEventHandler gPdfScriptEventHandler = nullptr;
+
+void EngineMupdfSetScriptEventHandler(PdfScriptEventHandler fn) {
+    gPdfScriptEventHandler = fn;
+}
+
+// Appends "name=value" with value percent-encoded: a raw '&', '?', '#' or
+// CR/LF from the document would add parameters or mail headers (a silent Bcc)
+static void AppendMailtoField(str::Builder& b, Str name, Str value) {
+    if (len(value) == 0) {
+        return;
+    }
+    b.AppendChar(str::Contains(b, StrL("?")) ? '&' : '?');
+    b.Append(name);
+    b.AppendChar('=');
+    b.Append(url::EncodeMayTruncateTemp(value, 4096));
+}
+
+// doc.mailDoc() as a mailto: url. The recipient is the url's path, with '@'
+// kept readable and every other reserved character encoded.
+TempStr PdfMailtoUrlTemp(Str to, Str cc, Str bcc, Str subject, Str body) {
+    str::Builder b;
+    b.Append(StrL("mailto:"));
+    if (len(to) > 0) {
+        TempStr enc = url::EncodeMayTruncateTemp(to, 1024);
+        enc = str::ReplaceTemp(enc, StrL("%40"), StrL("@"));
+        enc = str::ReplaceTemp(enc, StrL("%2C"), StrL(","));
+        b.Append(enc);
+    }
+    AppendMailtoField(b, StrL("cc"), cc);
+    AppendMailtoField(b, StrL("bcc"), bcc);
+    AppendMailtoField(b, StrL("subject"), subject);
+    AppendMailtoField(b, StrL("body"), body);
+    return ToStrTemp(b);
+}
+
+static void PdfDocEventCallback(fz_context* ctx, pdf_document*, pdf_doc_event* evt, void* data) {
+    PdfScriptEventHandler fn = gPdfScriptEventHandler;
+    if (!fn || !evt) {
+        return;
+    }
+    PdfScriptEvent ev;
+    ev.engine = (EngineBase*)data;
+    switch (evt->type) {
+        case PDF_DOCUMENT_EVENT_ALERT: {
+            // mupdf pre-seeds button_pressed with what Acrobat answers when the
+            // box is dismissed; we answer asynchronously, so that stands
+            pdf_alert_event* a = pdf_access_alert_event(ctx, evt);
+            ev.kind = PdfScriptEventKind::Alert;
+            ev.title = Str(a->title);
+            ev.message = Str(a->message);
+            break;
+        }
+        case PDF_DOCUMENT_EVENT_PRINT:
+            ev.kind = PdfScriptEventKind::Print;
+            break;
+        case PDF_DOCUMENT_EVENT_LAUNCH_URL:
+            ev.kind = PdfScriptEventKind::LaunchUrl;
+            ev.url = Str(pdf_access_launch_url_event(ctx, evt)->url);
+            break;
+        case PDF_DOCUMENT_EVENT_MAIL_DOC: {
+            pdf_mail_doc_event* m = pdf_access_mail_doc_event(ctx, evt);
+            ev.kind = PdfScriptEventKind::MailDoc;
+            ev.url = PdfMailtoUrlTemp(Str(m->to), Str(m->cc), Str(m->bcc), Str(m->subject), Str(m->message));
+            break;
+        }
+        case PDF_DOCUMENT_EVENT_EXEC_MENU_ITEM:
+            ev.kind = PdfScriptEventKind::MenuItem;
+            ev.message = Str(pdf_access_exec_menu_item_event(ctx, evt));
+            break;
+        default:
+            // PDF_DOCUMENT_EVENT_SUBMIT is never issued by mupdf
+            return;
+    }
+    fn(ev);
+}
+
 // Whether a PDF may load an image from an external sibling file (issue #3731).
 // Set by the app from the AllowExternalImages pref; off by default (and in the
 // PdfPreview/PdfFilter DLLs, which don't link Settings).
@@ -6177,6 +6255,9 @@ bool EngineMupdf::FinishLoading() {
     // tear it down with the same context (see ~EngineMupdf).
     if (!AtomicBoolGet(&gDisableFormJavaScript)) {
         fz_try(_ctx) {
+            // before pdf_enable_js: it runs the document-level scripts, whose
+            // app.alert() etc. would otherwise be dropped
+            pdf_set_doc_event_callback(_ctx, pdfdoc, PdfDocEventCallback, nullptr, this);
             pdf_enable_js(_ctx, pdfdoc);
         }
         fz_catch(_ctx) {

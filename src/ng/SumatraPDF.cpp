@@ -72,6 +72,7 @@
 #include "UpdateCheckCommon.h"
 #include "SumatraCrashHandler.h"
 #include "SumatraPDF.h"
+#include "PdfScriptEvents.h"
 #include "SumatraLog.h"
 #include "MainWindow.h"
 #include "ImageReplace.h"
@@ -172,6 +173,25 @@ Str CliPassword() {
 constexpr int kDefaultCitationHoverDelay = 300;
 // -crash-on-open: crash while opening a document, to test the crash handler
 static bool gCrashOnOpen = false;
+
+struct PdfScriptBox {
+    Func1<bool> onAnswer;
+};
+
+static void OnPdfScriptBoxAnswer(PdfScriptBox* b, int res) {
+    b->onAnswer.Call(res == MbRetYes || res == MbRetOk);
+    delete b;
+}
+
+void PdfScriptMsgBox(MainWindow* win, Str msg, Str caption, bool askYesNo, const Func1<bool>& onAnswer) {
+    auto* b = new PdfScriptBox{onAnswer};
+    uint flags = askYesNo ? MbYesNo | MbIconQuestion : MbOk | MbIconInformation;
+    MsgBox(win, msg, caption, flags, MkFunc1<PdfScriptBox, int>(OnPdfScriptBoxAnswer, b));
+}
+
+void PdfScriptRunCommand(MainWindow* win, int cmdId) {
+    ExecuteCmd(win, cmdId);
+}
 
 // lets the shell open a URI for any supported scheme in
 // the appropriate application (web browser, mail client, etc.)
@@ -2245,6 +2265,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         win->currentTabTemp = tab;
         win->ctrl = ctrl;
     }
+    PdfScriptEventsDocShown(win);
     WindowTab* tab = win->CurrentTab();
     // the previous document's bookmarks and find state; both must run after
     // win->ctrl points at the new one
@@ -8106,6 +8127,9 @@ static void ParseCommandLine(Flags& flags, int argc, char** argv) {
 // talk to the previous instance (e.g. it runs elevated and we don't), so the
 // caller opens files in this process instead of sending DDE messages that the
 // elevated process would never receive.
+// a previous instance older than this without a window is not starting up
+constexpr i64 kMaxStartingProcessAgeMs = 10 * 1000;
+
 static HWND FindExistingSumatraProcessHwnd(HANDLE* hMutex, bool* openInNewWindow) {
     *openInNewWindow = false;
     // create a unique identifier for this executable and appdata combination
@@ -8115,7 +8139,9 @@ static HWND FindExistingSumatraProcessHwnd(HANDLE* hMutex, bool* openInNewWindow
     u32 hash = MurmurHash2(combinedPath);
     TempStr mapId = fmt("SumatraPDF-%08x", hash);
 
-    int retriesLeft = 3;
+    // ~6s, see the retry below
+    int retriesLeft = 60;
+    DWORD prevProcId = 0;
 Retry:
     // use a memory mapping containing a process id as mutex
     HANDLE hMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(DWORD), CWStrTemp(mapId));
@@ -8131,7 +8157,7 @@ Retry:
             return nullptr;
         } else {
             // if the mapping already exists, find one window belonging to the original process
-            DWORD prevProcId = *procId;
+            prevProcId = *procId;
             UnmapViewOfFile(procId);
             CloseHandle(hMap);
             // a non-admin process can't send DDE messages to an admin process, so
@@ -8171,7 +8197,15 @@ Retry:
         }
     }
 
-    // process is alive but its window isn't ready yet (startup race): retry
+    // process is alive but its window isn't ready yet (startup race): retry.
+    // Opening several files from Explorer in quick succession starts a process
+    // for each; the first can take seconds (session restore) to show its
+    // window, and giving up early leaves each file in a process of its own.
+    // An owner that has been running a while without a window (-print-to,
+    // closing down) won't get one, so don't wait for it.
+    if (ProcessAgeMs(prevProcId) > kMaxStartingProcessAgeMs) {
+        retriesLeft = std::min(retriesLeft, 3);
+    }
     if (--retriesLeft < 0) {
         return nullptr;
     }
@@ -8563,6 +8597,7 @@ int GpuiMain(int argc, char** argv) {
 #endif
     InitPerfLog();
     uitask::Initialize(uitask::Dispatch::Queue);
+    PdfScriptEventsInit();
 
     gFlags = new Flags();
     ParseCommandLine(*gFlags, argc, argv);

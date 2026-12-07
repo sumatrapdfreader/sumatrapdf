@@ -162,6 +162,7 @@
 #include "Version.h"
 #include "CachedObjects.h"
 #include "SumatraPDF.h"
+#include "PdfScriptEvents.h"
 #include "PerfLog.h"
 #include "CanvasCommon.h"
 #include "SumatraPDFCommon.h"
@@ -443,6 +444,16 @@ bool SumatraLaunchBrowser(Str url) {
     }
 
     return LaunchFileShell(url, {}, StrL("open"));
+}
+
+void PdfScriptMsgBox(MainWindow* win, Str msg, Str caption, bool askYesNo, const Func1<bool>& onAnswer) {
+    uint flags = askYesNo ? MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 : MB_OK | MB_ICONINFORMATION;
+    int res = MessageBoxW(win->hwndFrame, ToWStrTemp(msg).s, ToWStrTemp(caption).s, flags | MB_SETFOREGROUND);
+    onAnswer.Call(res == IDYES || res == IDOK);
+}
+
+void PdfScriptRunCommand(MainWindow* win, int cmdId) {
+    HwndPostCommand(win->hwndFrame, cmdId);
 }
 
 void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepContinuous) {
@@ -2106,6 +2117,7 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     VecReset(tab->autoOcrAttempted);
     tab->ctrl = ctrl;
     win->ctrl = tab->ctrl;
+    PdfScriptEventsDocShown(win);
     // a Discard answered for the previous document doesn't cover this one
     tab->askedToSaveAnnotations = false;
     // the new document paints its theme background until its first page renders
@@ -15514,6 +15526,9 @@ static void RestoreTabOnStartup(MainWindow* win, TabState* state, bool lazyLoad,
 // talk to the previous instance (e.g. it runs elevated and we don't), so the
 // caller opens files in this process instead of sending DDE messages that the
 // elevated process would never receive.
+// a previous instance older than this without a window is not starting up
+constexpr i64 kMaxStartingProcessAgeMs = 10 * 1000;
+
 static HWND FindExistingSumatraProcessHwnd(HANDLE* hMutex, bool* openInNewWindow) {
     *openInNewWindow = false;
     // create a unique identifier for this executable and appdata combination
@@ -15523,7 +15538,8 @@ static HWND FindExistingSumatraProcessHwnd(HANDLE* hMutex, bool* openInNewWindow
     u32 hash = MurmurHash2(combinedPath);
     TempStr mapId = fmt("SumatraPDF-%08x", hash);
 
-    int retriesLeft = 3;
+    // ~6s, see the retry below
+    int retriesLeft = 60;
     HANDLE hMap = nullptr;
     HWND hwnd = nullptr;
     DWORD prevProcId = 0;
@@ -15593,7 +15609,15 @@ Retry:
         }
     }
 
-    // process is alive but its window isn't ready yet (startup race): retry
+    // process is alive but its window isn't ready yet (startup race): retry.
+    // Opening several files from Explorer in quick succession starts a process
+    // for each; the first can take seconds (session restore) to show its
+    // window, and giving up early leaves each file in a process of its own.
+    // An owner that has been running a while without a window (-print-to,
+    // closing down) won't get one, so don't wait for it.
+    if (ProcessAgeMs(prevProcId) > kMaxStartingProcessAgeMs) {
+        retriesLeft = std::min(retriesLeft, 3);
+    }
 Error:
     if (--retriesLeft < 0) {
         return nullptr;
@@ -17482,6 +17506,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     // task (see the guard in uitask::Post). Only needs a message queue, so it can
     // run this early - ahead of Ole/common controls/GDI+/mui.
     uitask::Initialize();
+    PdfScriptEventsInit();
 
     Flags flags;
     if (ExeHasNameOfStoreInstaller()) {

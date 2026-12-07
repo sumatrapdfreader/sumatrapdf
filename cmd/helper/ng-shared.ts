@@ -199,6 +199,8 @@ export const sharedFiles = [
   "src/shared/OverlayScrollbarCommon.h",
   "src/shared/PageGridDialogCommon.cpp",
   "src/shared/PageGridDialogCommon.h",
+  "src/shared/PdfScriptEvents.cpp",
+  "src/shared/PdfScriptEvents.h",
   "src/shared/PdfToolsCommon.cpp",
   "src/shared/PdfToolsCommon.h",
   "src/shared/Permissions.h",

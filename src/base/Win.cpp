@@ -1759,6 +1759,24 @@ bool CanTalkToProcess(DWORD procId) {
     return false;
 }
 
+i64 ProcessAgeMs(DWORD procId) {
+    HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, procId);
+    if (!hProc) {
+        return -1;
+    }
+    FILETIME created, exited, kernel, user;
+    BOOL ok = GetProcessTimes(hProc, &created, &exited, &kernel, &user);
+    CloseHandle(hProc);
+    if (!ok) {
+        return -1;
+    }
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    i64 diff = (i64)(((u64)now.dwHighDateTime << 32 | now.dwLowDateTime) -
+                     ((u64)created.dwHighDateTime << 32 | created.dwLowDateTime));
+    return diff / 10000; // 100ns units
+}
+
 /* Ensure that the rectangle is at least partially in the work area on a
    monitor. The rectangle is shifted into the work area if necessary. */
 

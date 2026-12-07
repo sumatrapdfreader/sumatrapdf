@@ -405,6 +405,32 @@ void EngineMupdfGetPageWidgets(EngineBase*, int pageNo, Vec<Annotation*>& out);
 Annotation* EngineMupdfGetAdjacentWidget(EngineBase*, Annotation* cur, bool forward);
 void EngineMupdfGetFormFieldHighlightRects(EngineBase*, int pageNo, Annotation* skip, Vec<RectF>& out);
 void EngineMupdfSetDisableJavaScript(bool disable);
+
+// What a PDF's JavaScript asked the app to do: app.alert(), doc.print(),
+// app.launchURL(), doc.mailDoc() (as a mailto: url), app.execMenuItem().
+enum class PdfScriptEventKind {
+    Alert,
+    Print,
+    LaunchUrl,
+    MailDoc,
+    MenuItem,
+};
+struct PdfScriptEvent {
+    PdfScriptEventKind kind = PdfScriptEventKind::Alert;
+    // the document's engine, only to find its tab: an event can outlive it
+    EngineBase* engine = nullptr;
+    Str title;   // Alert
+    Str message; // Alert; menu item name for MenuItem
+    Str url;     // LaunchUrl, MailDoc
+};
+// Called on whichever thread ran the script (document loading, rendering, a
+// form edit), with engine locks held: copy what you need and return. The
+// event's strings are only valid during the call.
+using PdfScriptEventHandler = void (*)(const PdfScriptEvent&);
+// install before loading documents; PdfPreview/PdfFilter install none
+void EngineMupdfSetScriptEventHandler(PdfScriptEventHandler);
+TempStr PdfMailtoUrlTemp(Str to, Str cc, Str bcc, Str subject, Str body);
+
 float EngineMupdfSetEbookLayoutAspect(float dyOverDx);
 void EngineMupdfSetAllowExternalImages(bool allow);
 void EngineMupdfSetAutoHeadingToc(bool enable);

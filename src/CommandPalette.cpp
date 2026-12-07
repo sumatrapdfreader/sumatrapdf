@@ -125,6 +125,8 @@ struct CommandPaletteWnd : WindowBase, PaletteSources {
 
     bool Create(MainWindow* win, Str prefix, int smartTabAdvance);
     void QueryChanged();
+    int SmartTabListLines();
+    void ResizeToFitList();
     void UpdateHelpRow();
     void UpdateCount();
     void UpdateSettingHelp();
@@ -387,6 +389,7 @@ static void ApplyRemoveItem(RemoveItemOp* op) {
     Str filter = CommandPaletteSkipWS(Str(wnd->editQuery->GetTextTemp()));
     FilterPaletteStrings(*wnd, filter, m->strings);
     wnd->listBox->SetModel(m);
+    wnd->ResizeToFitList();
 
     int n = m->ItemsCount();
     if (n == 0) {
@@ -1142,12 +1145,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
     dx = limitValue(dx, 640, 1024);
     if (smartTabMode) {
         // size the window to the number of tabs instead of using a fixed height
-        int itemDy = listBox->GetItemHeight();
-        int maxLines = 16;
-        if (itemDy > 0) {
-            maxLines = std::max((rc.dy - DpiScale(160)) / itemDy, 3);
-        }
-        listBox->idealSizeLines = std::min(listBox->model->ItemsCount(), maxLines);
+        listBox->idealSizeLines = SmartTabListLines();
         dy = 0;
     }
     LayoutAndSizeToContent(layout, dx, dy, hwnd);
@@ -1853,6 +1851,33 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     }
 }
 
+// Ctrl+Tab's list is as tall as its rows, up to what fits in the frame
+int CommandPaletteWnd::SmartTabListLines() {
+    int itemDy = listBox->GetItemHeight();
+    int maxLines = 16;
+    if (itemDy > 0) {
+        Rect rc = HwndClientRect(win->hwndFrame);
+        maxLines = std::max((rc.dy - DpiScale(160)) / itemDy, 3);
+    }
+    // an empty list keeps a row, so no match doesn't collapse the window
+    return limitValue(listBox->model->ItemsCount(), 1, maxLines);
+}
+
+// Ctrl+Tab's window is sized to the tabs: keep it so when typing filters them
+// or Delete closes one, instead of leaving an empty area below the last row
+void CommandPaletteWnd::ResizeToFitList() {
+    if (!smartTabMode || thumbnailMode) {
+        return;
+    }
+    int lines = SmartTabListLines();
+    if (lines == listBox->idealSizeLines) {
+        return;
+    }
+    listBox->idealSizeLines = lines;
+    LayoutAndSizeToContent(layout, HwndClientRect(hwnd).dx, 0, hwnd);
+    DoLayout();
+}
+
 void CommandPaletteWnd::QueryChanged() {
     Str filter = CommandPaletteSkipWS(Str(editQuery->GetTextTemp()));
     if (win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
@@ -1874,6 +1899,7 @@ void CommandPaletteWnd::QueryChanged() {
     }
     FilterPaletteStrings(*this, filter, m->strings);
     listBox->SetModel(m);
+    ResizeToFitList();
     UpdateHelpRow();
     UpdateCount();
     int nItems = m->ItemsCount();

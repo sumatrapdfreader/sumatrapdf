@@ -311,6 +311,8 @@ TempStr GetWindowsVerTemp();
 bool IsProcessRunningElevated();
 bool IsProcessAdmin();
 bool CanTalkToProcess(DWORD procId);
+// how long ago the process started, -1 if unknown (e.g. it exited)
+i64 ProcessAgeMs(DWORD procId);
 void DisableDataExecution();
 void MaskFpExceptions();
 

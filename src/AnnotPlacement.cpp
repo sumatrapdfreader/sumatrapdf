@@ -42,6 +42,7 @@
 #include "AnnotPlacementCommon.h"
 #include "AnnotPlacementCursors.h"
 #include "LaserPointerCursor.h"
+#include "PdfScriptEvents.h"
 
 // measure at a big size and scale down: GDI+ rounds a lot at 12 px
 constexpr float kFreeTextMeasureSize = 96.f;
@@ -666,6 +667,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
                        on ? p.cmdId : 0, message));
     }
     out.Append(LaserTrailStateTemp(win->laserTrail, IsLaserPointerActive()));
+    out.Append(PdfScriptEventsStateTemp());
     return ToStrTemp(out);
 }
 
