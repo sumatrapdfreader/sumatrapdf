@@ -9,6 +9,7 @@
 #include "Accelerators.h"
 #include "AppSettings.h"
 #include "Commands.h"
+#include "Translations.h"
 
 void MaybeDelayedWarningNotification(Str msg);
 
@@ -640,6 +641,24 @@ static int FindCommandIndex(int commandId) {
 Str GetCommandName(int commandId) {
     int idx = FindCommandIndex(commandId);
     return idx < 0 ? Str{} : Str(gCommands[idx].name);
+}
+
+// the tooltip of a link in a notification or a tip: a command link
+// ("CmdInstallPreReleaseUpdate", "CmdFixDefaultApp .pdf") says what the command
+// does, as the command palette does, not its name; a url shows the url.
+// Empty when a command has no description.
+TempStr LinkTooltipTemp(Str target) {
+    if (!str::StartsWith(target, StrL("Cmd"))) {
+        return str::DupTemp(target);
+    }
+    int n = str::IndexOfChar(target, ' ');
+    Str name = n < 0 ? target : Str(target.s, n);
+    int cmdId = GetCommandIdByName(name);
+    Str desc = cmdId > 0 ? GetCommandDescription(cmdId) : Str{};
+    if (len(desc) == 0) {
+        return {};
+    }
+    return str::DupTemp(trans::GetTranslation(desc));
 }
 
 Str GetCommandDescription(int commandId) {

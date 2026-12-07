@@ -3757,6 +3757,7 @@ bool VirtTreeOnMessage(HWND hwnd, VirtRoot* root, UINT msg, WPARAM wp, LPARAM lp
 // VirtRichText: a virtual control that wraps, paints and hit-tests itself.
 void (*gTipOpenUrl)(Str url) = nullptr;
 TempStr (*gTipCommandShortcutTemp)(Str cmdName) = nullptr;
+TempStr (*gTipLinkTooltipTemp)(Str target) = nullptr;
 void (*gTipRunCommand)(HWND hwnd, Str cmd) = nullptr;
 
 static Kind kindVirtRichText = "virtRichText";
@@ -4526,7 +4527,7 @@ void VirtRichText::OnGetTooltip(VirtTooltipEvent* ev) {
     if (!link) {
         return;
     }
-    ev->tip = str::DupTemp(link->cmd);
+    ev->tip = gTipLinkTooltipTemp ? gTipLinkTooltipTemp(link->cmd) : str::DupTemp(link->cmd);
 }
 
 // runs a link target: "Cmd..." sends the command to hwnd, a url goes to gTipOpenUrl.

@@ -203,6 +203,17 @@ static void ServerPromoTest() {
     FreeHomePageTips();
 }
 
+// a command link's tooltip is what the command does, not its name
+static void LinkTooltipTest() {
+    utassert(str::Eq(LinkTooltipTemp(StrL("CmdInstallPrereleaseUpdate")), StrL("Install Pre-release Update")));
+    // arguments after the command name
+    Str desc = GetCommandDescription(CmdFixDefaultApp);
+    utassert(len(desc) > 0 && str::Eq(LinkTooltipTemp(StrL("CmdFixDefaultApp .pdf")), desc));
+    // a url shows itself, an unknown command nothing
+    utassert(str::Eq(LinkTooltipTemp(StrL("https://example.com")), StrL("https://example.com")));
+    utassert(len(LinkTooltipTemp(StrL("CmdNoSuchCommand"))) == 0);
+}
+
 static void FileUriTest() {
     struct {
         Str uri;
@@ -883,6 +894,7 @@ static void SumatraPDF_UnitTests() {
     PaletteRowColorTest();
     SidebarViewSettingTest();
     FileUriTest();
+    LinkTooltipTest();
     ServerPromoTest();
     AIChatReadUntilExitTest();
     GhostButtonDisabledTest();

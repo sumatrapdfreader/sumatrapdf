@@ -1529,8 +1529,8 @@ static gp::El* HomeTipBandEl(MainWindow* win, gp::Ctx* cx, float padL, float pad
                 el->Fg(ToGpui(ThemeWindowLinkColor()))
                     ->Underline()
                     ->Cursor(gp::CursorKind::Pointer)
-                    // orig's VirtRichText::OnGetTooltip: the link's target
-                    ->Tip(GpuiDup(cx->a, sp.target))
+                    // orig's VirtRichText::OnGetTooltip: what the link does
+                    ->Tip(GpuiDup(cx->a, LinkTooltipTemp(sp.target)))
                     ->PathClick(GpuiDup(cx->a, fmt("home-tip-%d", i)))
                     ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnTipLink, i));
                 break;

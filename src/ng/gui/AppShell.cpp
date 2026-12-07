@@ -2490,8 +2490,8 @@ static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, C
                 el->Fg(ToGpui(colLink))
                     ->Underline()
                     ->Cursor(gp::CursorKind::Pointer)
-                    // orig's VirtRichText::OnGetTooltip: the link's target
-                    ->Tip(GpuiDup(cx->a, sp.target))
+                    // orig's VirtRichText::OnGetTooltip: what the link does
+                    ->Tip(GpuiDup(cx->a, LinkTooltipTemp(sp.target)))
                     ->PathClick(GpuiDup(cx->a, fmt("notif-%d-link-%d", (int)n->key, i)))
                     ->OnClick(gp::ListenTo(ShellViewOf(n->win), &ShellView::OnNotifLink,
                                            (intptr_t)(((u64)n->key << 16) | (u32)i)));

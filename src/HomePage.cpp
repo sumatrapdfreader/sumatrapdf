@@ -85,6 +85,7 @@ struct TipHookInstaller {
         gTipOpenUrl = OpenTipUrl;
         gTipCommandShortcutTemp = TipCommandShortcutTemp;
         gTipRunCommand = RunTipCommand;
+        gTipLinkTooltipTemp = LinkTooltipTemp;
     }
 };
 static TipHookInstaller gTipHookInstaller;

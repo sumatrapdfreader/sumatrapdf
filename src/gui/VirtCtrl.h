@@ -837,6 +837,9 @@ extern TempStr (*gTipCommandShortcutTemp)(Str cmdName);
 // Runs a command link, which can include arguments such as "CmdFixDefaultApp .pdf".
 extern void (*gTipRunCommand)(HWND hwnd, Str cmd);
 
+// a link's tooltip, from its target; without it, the target itself
+extern TempStr (*gTipLinkTooltipTemp)(Str target);
+
 // how the app opens a url link; without it, url links do nothing
 extern void (*gTipOpenUrl)(Str url);
 
