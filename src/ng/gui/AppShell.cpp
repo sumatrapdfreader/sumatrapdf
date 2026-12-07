@@ -3141,7 +3141,10 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     // orig's AdvanceFocus, from FrameOnChar, TocTreeKeyDown2 and
     // OnLocationEditChar: Tab in the frame, a sidebar tree or the page / chapter
     // box cycles between them. Elsewhere (a dialog, the find bar) Tab is gpui's
-    if (ev->vk == VK_TAB && !ev->ctrl && !ev->alt && !self->overlayUp) {
+    // A Tab in Shortcuts wins, as in orig, where accelerators come before
+    // FrameOnChar: the key goes on to the keymap.
+    if (ev->vk == VK_TAB && !ev->ctrl && !ev->alt && !self->overlayUp &&
+        AcceleratorCmd(VK_TAB, false, ev->shift, false) == 0) {
         bool inTabOrder = AppShellIsFrameFocused(win) || IsToolbarPageBoxFocused(win) ||
                           SidebarPanelHasFocus(win, SidebarSlot::Top) ||
                           SidebarPanelHasFocus(win, SidebarSlot::Middle) ||
