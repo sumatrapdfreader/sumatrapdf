@@ -1,5 +1,6 @@
 // The Annotations list opens on the roomier side of the main window, or on the
-// right edge of the screen when maximized / fullscreen. Position is session-only.
+// right edge of the screen when maximized / fullscreen. Where the user moves it
+// is kept for the session here; issue-6675.ts checks it survives a restart.
 // A long file name (in the Save button) must not widen it off screen (#6582).
 //
 // Run: bun tests/annot-list-placement.ts [--no-build]

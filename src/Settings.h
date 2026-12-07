@@ -1273,6 +1273,8 @@ struct Settings {
     Rect searchUIWindowPos;
     // position/size of the in-app Help: Manual window
     Rect helpWindowPos;
+    // position/size of the floating Annotations window
+    Rect annotationsWindowPos;
     // if true, JavaScript in PDF documents is disabled (e.g. form-field
     // calculations won't run)
     bool disableJavaScript;

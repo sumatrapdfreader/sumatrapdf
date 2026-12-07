@@ -2549,6 +2549,10 @@ const globalPrefs: Field[] = [
     .structName("Rect")
     .ver("3.7")
     .internal(),
+  compactStruct("AnnotationsWindowPos", windowPos, "position/size of the floating Annotations window")
+    .structName("Rect")
+    .ver("3.7")
+    .internal(),
 
   array(
     "FileStates",
@@ -2696,6 +2700,7 @@ const globalPrefsLayout = [
   "WindowPos",
   "SearchUIWindowPos",
   "HelpWindowPos",
+  "AnnotationsWindowPos",
   "DisableJavaScript",
   "AllowExternalImages",
   "EnableTeXEnhancements",

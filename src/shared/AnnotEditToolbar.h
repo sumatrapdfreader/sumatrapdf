@@ -46,7 +46,8 @@ TempStr AnnotationHoverOverlayStateTemp(MainWindow*);
 gpui::El* AnnotationHoverOverlayBuild(MainWindow*, gpui::Ctx*);
 
 void DeleteAnnotationAndUpdateUI(WindowTab*, Annotation*);
-void SetSelectedAnnotation(WindowTab*, Annotation*);
+// fromList: picked in the Annotations list, so don't show the property row
+void SetSelectedAnnotation(WindowTab*, Annotation*, bool fromList = false);
 void RefreshAnnotationLists(WindowTab*);
 void NotifyAnnotationsChanged(WindowTab*);
 void StartLoadingAnnotationsForUi(WindowTab*);

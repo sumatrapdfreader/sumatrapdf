@@ -284,7 +284,7 @@ static void ApplySelectionNow(AnnotFilterToolbar* f) {
     if (!annot || annot == tab->selectedAnnotation) {
         return;
     }
-    SetSelectedAnnotation(tab, annot);
+    SetSelectedAnnotation(tab, annot, true);
 }
 
 static void PostedApplySelection(MainWindow* win) {
@@ -623,6 +623,14 @@ static Rect AnnotFilterWindowPlacementRect(MainWindow* win, Size minSize) {
     int dpi = DpiGetForHwnd(win->hwndFrame);
     int dx = DpiScaleByDpi(dpi, 360);
     int dy = DpiScaleByDpi(dpi, 540);
+    // where the user last moved / resized it, in this window or, for a new
+    // window or session, in any window (AnnotationsWindowPos, #6675)
+    Rect userPos = win->annotListFloatPosUserSet ? win->annotListFloatPos : gSettings->annotationsWindowPos;
+    if (!userPos.IsEmpty()) {
+        userPos.dx = std::max(userPos.dx, minSize.dx);
+        userPos.dy = std::max(userPos.dy, minSize.dy);
+        return ShiftRectToWorkArea(userPos, nullptr, true);
+    }
     Rect saved = win->annotListFloatPos;
     if (saved.dx > 0) {
         dx = saved.dx;
@@ -636,9 +644,6 @@ static Rect AnnotFilterWindowPlacementRect(MainWindow* win, Size minSize) {
     if (!saved.IsEmpty()) {
         saved.dx = std::max(saved.dx, minSize.dx);
         saved.dy = std::max(saved.dy, minSize.dy);
-    }
-    if (win->annotListFloatPosUserSet && !saved.IsEmpty()) {
-        return ShiftRectToWorkArea(saved, nullptr, true);
     }
     if (FrameIsMaxOrFullscreen(win) || saved.IsEmpty()) {
         return AnnotFilterDefaultRect(win, dx, dy);
@@ -700,7 +705,7 @@ static void DeleteFloatSelected(AnnotFilterWindow* w) {
         DeleteAnnotationFromUI(annot);
     }
     RefreshAnnotationLists(tab);
-    SetSelectedAnnotation(tab, keepSelected);
+    SetSelectedAnnotation(tab, keepSelected, tab->selectedFromList);
     if (IsMainWindowValidAndNotClosing(w->win)) {
         MainWindowRerender(w->win);
     }
@@ -1378,8 +1383,10 @@ void AnnotFilterWindow::OnSize(WindowBase::SizeEvent* ev) {
     if (ev->msg == WM_EXITSIZEMOVE) {
         HwndInvalidate(hwnd, true);
         SavePos();
-        if (win) {
+        if (win && !win->annotListFloatPos.IsEmpty()) {
             win->annotListFloatPosUserSet = true;
+            // remembered across sessions; SaveSettings() writes it out
+            gSettings->annotationsWindowPos = win->annotListFloatPos;
         }
     }
 }

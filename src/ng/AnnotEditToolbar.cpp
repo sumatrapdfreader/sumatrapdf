@@ -257,7 +257,7 @@ void UpdateAnnotEditToolbar(MainWindow* win) {
         (!win->pdfAnnotationsToolbarEnabled || !AnnotationIsLive(annot) || annot != tb->annot)) {
         EndAnnotContentsEdit(true);
     }
-    if (!win->pdfAnnotationsToolbarEnabled || !AnnotationIsLive(annot)) {
+    if (!win->pdfAnnotationsToolbarEnabled || !AnnotationIsLive(annot) || tab->selectedFromList) {
         HideAnnotEditToolbar(win);
         return;
     }
@@ -1998,11 +1998,12 @@ void CloseAnnotationUiForTab(WindowTab* tab) {
     ClearAnnotFilterAnnotations(win);
 }
 
-void SetSelectedAnnotation(WindowTab* tab, Annotation* annot) {
+void SetSelectedAnnotation(WindowTab* tab, Annotation* annot, bool fromList) {
     if (!tab) {
         return;
     }
     MainWindow* win = tab->win;
+    tab->selectedFromList = fromList && annot;
     if (annot == tab->selectedAnnotation) {
         if (IsMainWindowValidAndNotClosing(win)) {
             MainWindowRerender(win);

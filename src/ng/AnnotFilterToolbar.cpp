@@ -534,7 +534,7 @@ static void ApplySelectionNow(AnnotFilterToolbar* f) {
     if (!annot || annot == tab->selectedAnnotation) {
         return;
     }
-    SetSelectedAnnotation(tab, annot);
+    SetSelectedAnnotation(tab, annot, true);
 }
 
 static void ScheduleSelection(AnnotFilterToolbar* f) {
@@ -889,7 +889,7 @@ static void DeleteListSelection(AnnotFilterToolbar* f) {
         DeleteAnnotationFromUI(annot);
     }
     RefreshAnnotationLists(tab);
-    SetSelectedAnnotation(tab, keepSelected);
+    SetSelectedAnnotation(tab, keepSelected, tab->selectedFromList);
     if (IsMainWindowValidAndNotClosing(win)) {
         MainWindowRerender(win);
         ToolbarUpdateStateForWindow(win, true);
@@ -1363,6 +1363,8 @@ static void AnnotFilterToolOnExitSizeMove(MainWindow* win, Rect outer) {
     if (f && f->visible && f->tw) {
         win->annotListFloatPos = outer;
         win->annotListFloatPosUserSet = true;
+        // remembered across sessions; SaveSettings() writes it out
+        gSettings->annotationsWindowPos = outer;
     }
 }
 
@@ -1419,15 +1421,18 @@ static Rect AnnotFilterToolRect(MainWindow* win) {
     int dpi = std::max(AppShellWindowDpi(win), 96);
     int dx = MulDiv(kFloatWinDx, dpi, 96);
     int dy = MulDiv(kFloatWinDy, dpi, 96);
+    // where the user last moved / resized it, in this window or, for a new
+    // window or session, in any window (AnnotationsWindowPos, #6675)
+    Rect userPos = win->annotListFloatPosUserSet ? win->annotListFloatPos : gSettings->annotationsWindowPos;
+    if (!userPos.IsEmpty()) {
+        return AppShellShiftToWorkArea(userPos, nullptr, true);
+    }
     Rect saved = win->annotListFloatPos;
     if (saved.dx > 0) {
         dx = saved.dx;
     }
     if (saved.dy > 0) {
         dy = saved.dy;
-    }
-    if (win->annotListFloatPosUserSet && !saved.IsEmpty()) {
-        return AppShellShiftToWorkArea(saved, nullptr, true);
     }
     if (FrameIsMaxOrFullscreen(win) || saved.IsEmpty()) {
         return AnnotFilterDefaultRect(win, dx, dy);

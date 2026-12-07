@@ -772,6 +772,22 @@ static const StructInfo gRect_2_Info = {
     false};
 static_assert(dimof(gRect_2_Fields) == 4);
 
+static const FieldInfo gRect_3_Fields[] = {
+    {offsetof(Rect, x), SettingType::Int, 0},
+    {offsetof(Rect, y), SettingType::Int, 0},
+    {offsetof(Rect, dx), SettingType::Int, 0},
+    {offsetof(Rect, dy), SettingType::Int, 0},
+};
+static const StructInfo gRect_3_Info = {
+    sizeof(Rect),
+    (u16)dimof(gRect_3_Fields),
+    gRect_3_Fields,
+    "X\0Y\0Dx\0Dy",
+    "x coordinate of the top-left corner, in screen pixels\0y coordinate of the top-left corner, in screen "
+    "pixels\0width, in screen pixels\0height, in screen pixels",
+    false};
+static_assert(dimof(gRect_3_Fields) == 4);
+
 static const FieldInfo gPointFFields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"-1"},
     {offsetof(PointF, y), SettingType::Float, (intptr_t)"-1"},
@@ -842,21 +858,21 @@ static const StructInfo gPointF_1_Info = {
     false};
 static_assert(dimof(gPointF_1_Fields) == 2);
 
-static const FieldInfo gRect_3_Fields[] = {
+static const FieldInfo gRect_4_Fields[] = {
     {offsetof(Rect, x), SettingType::Int, 0},
     {offsetof(Rect, y), SettingType::Int, 0},
     {offsetof(Rect, dx), SettingType::Int, 0},
     {offsetof(Rect, dy), SettingType::Int, 0},
 };
-static const StructInfo gRect_3_Info = {
+static const StructInfo gRect_4_Info = {
     sizeof(Rect),
-    (u16)dimof(gRect_3_Fields),
-    gRect_3_Fields,
+    (u16)dimof(gRect_4_Fields),
+    gRect_4_Fields,
     "X\0Y\0Dx\0Dy",
     "x coordinate of the top-left corner, in screen pixels\0y coordinate of the top-left corner, in screen "
     "pixels\0width, in screen pixels\0height, in screen pixels",
     false};
-static_assert(dimof(gRect_3_Fields) == 4);
+static_assert(dimof(gRect_4_Fields) == 4);
 
 static const FieldInfo gRectFFields[] = {
     {offsetof(RectF, x), SettingType::Float, (intptr_t)"0"},
@@ -904,7 +920,7 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, windowState), SettingType::Int, 0},
     {offsetof(FileState, sidebarDx), SettingType::Int, 0},
     {offsetof(FileState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_1_Info},
-    {offsetof(FileState, windowPos), SettingType::Compact, (intptr_t)&gRect_3_Info},
+    {offsetof(FileState, windowPos), SettingType::Compact, (intptr_t)&gRect_4_Info},
     {offsetof(FileState, isPinned), SettingType::Bool, false},
     {offsetof(FileState, isMissing), SettingType::Bool, false},
     {offsetof(FileState, useDefaultState), SettingType::Bool, false},
@@ -1010,27 +1026,27 @@ const StructInfo gTabStateInfo = {
     false};
 static_assert(dimof(gTabStateFields) == 13);
 
-static const FieldInfo gRect_4_Fields[] = {
+static const FieldInfo gRect_5_Fields[] = {
     {offsetof(Rect, x), SettingType::Int, 0},
     {offsetof(Rect, y), SettingType::Int, 0},
     {offsetof(Rect, dx), SettingType::Int, 0},
     {offsetof(Rect, dy), SettingType::Int, 0},
 };
-static const StructInfo gRect_4_Info = {
+static const StructInfo gRect_5_Info = {
     sizeof(Rect),
-    (u16)dimof(gRect_4_Fields),
-    gRect_4_Fields,
+    (u16)dimof(gRect_5_Fields),
+    gRect_5_Fields,
     "X\0Y\0Dx\0Dy",
     "x coordinate of the top-left corner, in screen pixels\0y coordinate of the top-left corner, in screen "
     "pixels\0width, in screen pixels\0height, in screen pixels",
     false};
-static_assert(dimof(gRect_4_Fields) == 4);
+static_assert(dimof(gRect_5_Fields) == 4);
 
 static const FieldInfo gSessionDataFields[] = {
     {offsetof(SessionData, tabStates), SettingType::Array, (intptr_t)&gTabStateInfo},
     {offsetof(SessionData, tabIndex), SettingType::Int, 1},
     {offsetof(SessionData, windowState), SettingType::Int, 0},
-    {offsetof(SessionData, windowPos), SettingType::Compact, (intptr_t)&gRect_4_Info},
+    {offsetof(SessionData, windowPos), SettingType::Compact, (intptr_t)&gRect_5_Info},
     {offsetof(SessionData, sidebarDx), SettingType::Int, 0},
     {offsetof(SessionData, virtualDesktopId), SettingType::String, 0},
 };
@@ -1308,6 +1324,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, annotationsWindowExpanded), SettingType::Bool, false, true},
     {offsetof(Settings, annotationsWindowNoteLines), SettingType::Int, 6, true},
     {offsetof(Settings, helpWindowPos), SettingType::Compact, (intptr_t)&gRect_2_Info, true},
+    {offsetof(Settings, annotationsWindowPos), SettingType::Compact, (intptr_t)&gRect_3_Info, true},
     {offsetof(Settings, fileStates), SettingType::Array, (intptr_t)&gFileStateInfo, true},
     {offsetof(Settings, sessionData), SettingType::Array, (intptr_t)&gSessionDataInfo, true},
     {offsetof(Settings, reopenOnce), SettingType::StringArray, 0, true},
@@ -1350,8 +1367,9 @@ const StructInfo gSettingsInfo = {
     "eFromLang\0TranslateEngine\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0"
     "SelectionHandlers\0\0TextSnippets\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0"
     "\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowN"
-    "ote\0AnnotationsWindowExpanded\0AnnotationsWindowNoteLines\0HelpWindowPos\0FileStates\0SessionData\0ReopenOnce\0Ti"
-    "meOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "ote\0AnnotationsWindowExpanded\0AnnotationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0Sessi"
+    "onData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer"
+    "\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu, PostScript or DVI file uses page "
     "1 — taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content or percent like 100%\0if "
@@ -1554,15 +1572,16 @@ const StructInfo gSettingsInfo = {
     "find window (see SearchUIFloating)\0if true, the Annotations window shows the selected annotation's note under "
     "the list\0if true, the Annotations window shows every annotation expanded: author, date and the full "
     "comment\0height of the note preview under the Annotations window's list, in text lines; drag its top edge to "
-    "change it\0position/size of the in-app Help: Manual window\0information about opened files (in most recently used "
-    "order)\0state of the last session, usage depends on RestoreSession\0data required for reloading documents after "
-    "an auto-update\0data required to determine when SumatraPDF last checked for updates\0value required to determine "
-    "recency for the OpenCount value in FileStates\0position of the document properties window\0if true, check once a "
-    "day whether an update is available\0API key for SumatraPDF Web. Set from File / Link SumatraPDF Web. Do not share "
-    "the settings file.\0an empty value means the public SumatraPDF Web site. The dialog does not edit it.\0\0Settings "
-    "below are not recognized by the current version",
+    "change it\0position/size of the in-app Help: Manual window\0position/size of the floating Annotations "
+    "window\0information about opened files (in most recently used order)\0state of the last session, usage depends on "
+    "RestoreSession\0data required for reloading documents after an auto-update\0data required to determine when "
+    "SumatraPDF last checked for updates\0value required to determine recency for the OpenCount value in "
+    "FileStates\0position of the document properties window\0if true, check once a day whether an update is "
+    "available\0API key for SumatraPDF Web. Set from File / Link SumatraPDF Web. Do not share the settings file.\0an "
+    "empty value means the public SumatraPDF Web site. The dialog does not edit it.\0\0Settings below are not "
+    "recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 210);
+static_assert(dimof(gSettingsFields) == 211);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},
