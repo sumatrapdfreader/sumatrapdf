@@ -144,6 +144,7 @@ void SetTocVisibility(MainWindow* win, bool tocVisible, SidebarResizeFrame = Sid
 void RememberFavTreeExpansionState(MainWindow* win);
 void AdvanceFocus(MainWindow* win);
 void SetCurrentLanguageAndRefreshUI(Str langCode);
+void ApplySettingsFlagsFromCmdLine(WStr cmdLine);
 void UpdateDocumentColors();
 void MaybeRedrawHomePage();
 Str NextCursorPositionUnitName(MainWindow*);

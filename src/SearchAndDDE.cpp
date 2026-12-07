@@ -778,6 +778,16 @@ LRESULT OnCopyData(HWND hwnd, WPARAM wp, LPARAM lp) {
         return TRUE;
     }
 
+    if (cds->dwData == kCopyDataSettings) {
+        int cmdCch = (int)(cds->cbData / sizeof(WCHAR));
+        if (cmdCch == 0 || ((wchar_t*)cds->lpData)[cmdCch - 1] != 0) {
+            return FALSE;
+        }
+        // synchronous: the sender opens its files only after this returns
+        ApplySettingsFlagsFromCmdLine(WStr((const wchar_t*)cds->lpData, cmdCch - 1));
+        return TRUE;
+    }
+
     if (cds->dwData == kCopyDataDdeW) {
         int cmdCch = (int)(cds->cbData / sizeof(WCHAR));
         if (cmdCch == 0 || ((wchar_t*)cds->lpData)[cmdCch - 1] != 0) {

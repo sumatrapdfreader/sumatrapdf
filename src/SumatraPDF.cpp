@@ -8397,6 +8397,31 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
     ScheduleSaveSettings();
 }
 
+static bool HasSettingsFlags(const Flags& flags) {
+    return len(flags.inverseSearchCmdLine) > 0 || flags.invertColors || len(flags.globalPrefArgs) > 0 ||
+           len(flags.lang) > 0;
+}
+
+// a launch that hands off to the running instance (reuseInstance, -reuse-instance)
+// sends its command line here, so -inverse-search etc. aren't lost with it
+void ApplySettingsFlagsFromCmdLine(WStr cmdLine) {
+    Flags flags;
+    ParseFlags(GetTempArena(), cmdLine, flags);
+    // -pos is for the window the launch would have created, not ours
+    flags.windowPos = {};
+    if (!HasSettingsFlags(flags)) {
+        return;
+    }
+    logf("ApplySettingsFlagsFromCmdLine: '%s'\n", ToUtf8Temp(cmdLine));
+    UpdateSettings(flags);
+    SetCurrentLanguageAndRefreshUI(flags.lang);
+    UpdateDocumentColors();
+    for (MainWindow* win : gWindows) {
+        MainWindowRerender(win, true);
+    }
+    ScheduleSaveSettings();
+}
+
 // cycle the toolbar mode show -> overlay -> hide -> show
 // (fullscreen uses Fullscreen.Toolbar; home page overlay has no effect, so only
 // toggle show <-> hide there)
@@ -17905,6 +17930,13 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
 
     if (existingHwnd) {
         int nFiles = len(flags.fileNames);
+        // the running instance keeps its settings: hand it ours first
+        bool sentSettings = false;
+        if (HasSettingsFlags(flags)) {
+            WCHAR* cmdLine = AppCommandLine();
+            COPYDATASTRUCT cds = {kCopyDataSettings, (DWORD)((wcslen(cmdLine) + 1) * sizeof(WCHAR)), cmdLine};
+            sentSettings = SendMessageW(existingHwnd, WM_COPYDATA, 0, (LPARAM)&cds) != 0;
+        }
         // reusing an instance whose windows are all on other virtual desktops:
         // open the first file in a new window so it lands on the current desktop
         // (#5630). Subsequent files then open into that (now current) window.
@@ -17943,6 +17975,10 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
             // even if there are no files to open
             if (flags.inNewWindow || flags.inNewWindowTabs) {
                 goto ContinueOpenWindow;
+            } else if (sentSettings) {
+                // e.g. an editor's setup running SumatraPDF -inverse-search "..."
+                // to configure it: applying the options is all that was asked
+                goto Exit;
             } else {
                 // https://github.com/sumatrapdfreader/sumatrapdf/issues/3386
                 // e.g. when shift-click in taskbar, open a new window
