@@ -151,7 +151,7 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
                                 ThemeWindowDarkerTextColor()));
     status = NewDlgCaption(StrL(" "), font, ThemeWindowDarkerTextColor());
     col->AddChild(status);
-    submit = NewDlgButton(hwnd, Tr("Upload and create issue"), font, DlgButtonStyle::Filled, false);
+    submit = NewDlgButton(hwnd, Tr("Create issue on GitHub"), font, DlgButtonStyle::Filled, false);
     submit->onClick = MkMethod1<IssueReportWnd, VirtMouseEvent*, &IssueReportWnd::Submit>(this);
     auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<IssueReportWnd, VirtMouseEvent*, &IssueReportWnd::Cancel>(this);

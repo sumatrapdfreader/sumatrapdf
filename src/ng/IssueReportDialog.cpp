@@ -158,7 +158,7 @@ gp::El* IssueReportDialogBuild(MainWindow* win, gp::Ctx* cx) {
     }
     col->Child(DlgCaption(cx, Tr("The files are not public, only visible by SumatraPDF developer")));
     col->Child(DlgCaption(cx, dlg->status ? dlg->status : StrL(" ")));
-    col->Child(DlgFooter(cx, Tr("Upload and create issue"), onSubmit, onClose, nullptr, dlg->uploading));
+    col->Child(DlgFooter(cx, Tr("Create issue on GitHub"), onSubmit, onClose, nullptr, dlg->uploading));
     if (dlg->wantFocus) {
         gp::InputFocus(&dlg->subject, cx->app, cx->win);
         dlg->wantFocus = cx->win->input != &dlg->subject;
