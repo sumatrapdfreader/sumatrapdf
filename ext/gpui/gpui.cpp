@@ -48321,7 +48321,9 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     bool showPreview = state->focused && InputHasInlineCompletion(state);
     bool layoutSpacers = state->spacers && (state->spacers->provider.query ||
                                             state->spacers->total > 0);
-    if (len(text) == 0 && !layoutSpacers && !showPreview) {
+
+    if (state->mode.kind != LayoutModeKind::CodeEditor && len(text) == 0 &&
+        !layoutSpacers && !showPreview) {
         state->inlineCompletion.layoutRows = 0;
         if (UpdateAutoGrowRows(state) && cx->win && !LayoutInScratchPass()) {
             AppInvalidate(cx->win);
@@ -82723,7 +82725,7 @@ static void SurfaceCustomPainted(PaintCtx* ctx, El* element, void* data) {
     Bounds bounds = element->Bounds();
     WinSize size = ctx->window ? WindowSize(ctx->window) : WinSize{};
     Bounds visible = managed->reveal.hasMask ? managed->reveal.mask
-                     : ctx->hasHitMask ? ctx->hitMask
+                     : ctx->hasHitMask       ? ctx->hitMask
                                        : Bounds{0, 0, size.dipW, size.dipH};
     float slack = 0.5f;
     bool inside = bounds.y >= visible.y - slack &&
@@ -130605,7 +130607,7 @@ El* DataTable::BuildEl() {
         scrollPane->Child(
             delegateEmpty ? delegateEmpty
             : empty       ? empty
-                    : Div(a)
+                          : Div(a)
                           ->FlexCol()
                           ->W(kFill)
                           ->H(viewH > 0 ? viewH : 160)
@@ -160225,7 +160227,7 @@ static bool component_shell_settings_mod_ConstructText(PayloadBuild* build, cons
         len(StrTrim(args[0].string)) == 0) {
         return build
             ->Fail(Which == 0   ? StrL("SettingItem expects non-empty "
-                                       "title")
+                                         "title")
                    : Which == 1 ? StrL("SettingPage expects non-empty "
                                        "title")
                                 : StrL("Settings expects non-empty id"));
@@ -255982,8 +255984,16 @@ TextLayout* TextLayoutShape(PaintCtx* ctx, Str s, float fontSize, float maxW,
                     count = fits;
                 }
             }
-            CTLineRef line =
-                CTTypesetterCreateLine(ts, CFRangeMake(lineStart, count));
+
+            CTLineRef line = nullptr;
+            if (count > 0) {
+                line =
+                    CTTypesetterCreateLine(ts, CFRangeMake(lineStart, count));
+            } else if (CFAttributedStringRef empty = CFAttributedStringCreate(
+                           nullptr, CFSTR(""), nullptr)) {
+                line = CTLineCreateWithAttributedString(empty);
+                CFRelease(empty);
+            }
             if (line) {
                 CGFloat asc = 0, desc = 0, lead = 0;
                 double w = CTLineGetTypographicBounds(line, &asc, &desc, &lead);
@@ -256103,6 +256113,10 @@ int TextLayoutHitPoint(TextLayout* tl, Str s, float relX, float relY) {
         row = tl->nLines - 1;
     }
     const MacLine& ml = tl->lines[row];
+
+    if (ml.len == 0) {
+        return Utf16OffsetToUtf8(s, ml.start);
+    }
     CFIndex idx =
         CTLineGetStringIndexForPosition(ml.line, CGPointMake(relX - ml.dx, 0));
     if (idx == kCFNotFound) {
