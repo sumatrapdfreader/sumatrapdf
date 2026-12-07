@@ -17,6 +17,10 @@ import {
 
 const WM_HSCROLL = 0x0114;
 const SB_LINERIGHT = 1;
+const TVM_GETNEXTITEM = 0x110a;
+const TVM_ENSUREVISIBLE = 0x1114;
+const TVGN_ROOT = 0;
+const TVGN_NEXT = 1;
 const kSampleWidth = 56;
 
 function makePdf(): string {
@@ -48,6 +52,23 @@ function pageNumberPixels(tree: number): Uint8Array {
   return pixels;
 }
 
+// Compares the page number column as scrolling left it with a full repaint.
+function checkNoStalePixels(tree: number, how: string): void {
+  const scrolled = pageNumberPixels(tree);
+  repaintWindow(tree);
+  const repainted = pageNumberPixels(tree);
+  let ink = 0;
+  let changed = 0;
+  for (let i = 0; i < repainted.length; i += 4) {
+    if (repainted[i] < 180 && repainted[i + 1] < 180 && repainted[i + 2] < 180) ink++;
+    if (scrolled[i] !== repainted[i] || scrolled[i + 1] !== repainted[i + 1] || scrolled[i + 2] !== repainted[i + 2]) {
+      changed++;
+    }
+  }
+  if (ink === 0) throw new Error(`page numbers are missing after a full repaint (${how})`);
+  if (changed !== 0) throw new Error(`${how} left stale pixels in the page number column (${changed})`);
+}
+
 export async function testit(): Promise<void> {
   if (!IS_WIN || USE_NG) return;
 
@@ -73,23 +94,18 @@ export async function testit(): Promise<void> {
     }
     if (getScrollInfo(tree, SB_HORZ).pos <= before) throw new Error("Bookmarks did not scroll horizontally");
 
-    const scrolled = pageNumberPixels(tree);
-    repaintWindow(tree);
-    const repainted = pageNumberPixels(tree);
-    let ink = 0;
-    let changed = 0;
-    for (let i = 0; i < repainted.length; i += 4) {
-      if (repainted[i] < 180 && repainted[i + 1] < 180 && repainted[i + 2] < 180) ink++;
-      if (
-        scrolled[i] !== repainted[i] ||
-        scrolled[i + 1] !== repainted[i + 1] ||
-        scrolled[i + 2] !== repainted[i + 2]
-      ) {
-        changed++;
-      }
-    }
-    if (ink === 0) throw new Error("page numbers are missing after a full repaint");
-    if (changed !== 0) throw new Error(`horizontal scrolling left stale pixels in the page number column (${changed})`);
+    checkNoStalePixels(tree, "horizontal scrolling");
+
+    // Bookmarks following the page select and reveal an item with
+    // TVM_ENSUREVISIBLE, which scrolls back left without a WM_HSCROLL and
+    // copies the old pixels too, page numbers included
+    const right = getScrollInfo(tree, SB_HORZ).pos;
+    const root = sendMessage(tree, TVM_GETNEXTITEM, TVGN_ROOT, 0);
+    const short = sendMessage(tree, TVM_GETNEXTITEM, TVGN_NEXT, root);
+    sendMessage(tree, TVM_ENSUREVISIBLE, 0, short);
+    await Bun.sleep(150);
+    if (getScrollInfo(tree, SB_HORZ).pos >= right) throw new Error("TVM_ENSUREVISIBLE did not scroll Bookmarks back");
+    checkNoStalePixels(tree, "TVM_ENSUREVISIBLE");
   } finally {
     client.close();
     await killAndWait(proc);

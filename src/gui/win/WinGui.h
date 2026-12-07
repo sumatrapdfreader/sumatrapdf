@@ -989,6 +989,8 @@ struct TreeView : ControlBase {
 
     // for WM_NOTIFY wiht NM_CUSTOMDRAW
     CustomDrawHandler onCustomDraw;
+    // horizontal scroll position at the last custom-drawn paint
+    int customDrawScrollX = 0;
 
     // for WM_NOTIFY with TVN_SELCHANGED
     SelectionChangedHandler onSelectionChanged;

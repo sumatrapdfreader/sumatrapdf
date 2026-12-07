@@ -221,6 +221,17 @@ void TreeView::WndProc(ControlBase::WndProcEvent* ev) {
         return;
     }
 
+    // The tree also scrolls sideways without WM_HSCROLL: Left / Right keys, and
+    // TVM_ENSUREVISIBLE when the selection follows the page. It copies the old
+    // pixels over either way, so catch the move at the next paint.
+    if (msg == WM_PAINT && onCustomDraw.IsValid()) {
+        int scrollX = GetScrollPos(hwnd, SB_HORZ);
+        if (scrollX != customDrawScrollX) {
+            customDrawScrollX = scrollX;
+            HwndInvalidate(hwnd);
+        }
+    }
+
     if (WM_RBUTTONDOWN == msg) {
         // this is needed to make right click trigger context menu
         // otherwise it gets turned into NM_CLICK and it somehow
