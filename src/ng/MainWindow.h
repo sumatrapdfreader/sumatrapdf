@@ -588,6 +588,8 @@ struct MainWindow {
     // it is up, and the canvas point every context-menu command works from
     RectF contextMenuHighlightRect;
     int contextMenuHighlightPageNo = 0;
+    // the element is text markup's comment: the marker hugs its lines
+    Annotation* contextMenuHighlightAnnot = nullptr;
     Point contextMenuPt;
     bool contextMenuPtValid = false;
     // contextMenuPt on its page: the view can scroll while the menu is up

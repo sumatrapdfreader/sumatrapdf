@@ -2868,6 +2868,21 @@ static void GetGradientColor(Color a, Color b, float perc, TRIVERTEX* tv) {
 // Draw a border around selected annotation
 static bool gDrawOldStyleAnnotationRect = false;
 
+// a box per rect, or for several (a highlight's lines) the outline of their
+// union (AnnotMarkOutline)
+static void DrawMarkRects(Gdiplus::Graphics& gs, Gdiplus::Pen& pen, const Vec<Rect>& rects) {
+    Vec<Rect> segs;
+    if (!AnnotMarkOutline(rects, segs)) {
+        for (Rect r : rects) {
+            gs.DrawRectangle(&pen, r.x, r.y, r.dx, r.dy);
+        }
+        return;
+    }
+    for (Rect sg : segs) {
+        gs.DrawLine(&pen, sg.x, sg.y, sg.x + sg.dx, sg.y + sg.dy);
+    }
+}
+
 static void PaintHoveredAnnotationMark(MainWindow* win, HDC hdc, DisplayModel* dm) {
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     Annotation* annot = win ? win->annotationUnderCursor : nullptr;
@@ -2878,13 +2893,14 @@ static void PaintHoveredAnnotationMark(MainWindow* win, HDC hdc, DisplayModel* d
     if (!dm->PageVisible(pageNo)) {
         return;
     }
-    Rect rect = dm->CvtToScreen(pageNo, GetRect(annot));
-    rect.Inflate(DisplayModel::kAnnotMarkPadding, DisplayModel::kAnnotMarkPadding);
+    // text markup: its lines, else its rect
+    Vec<Rect> rects;
+    AnnotMarkRects(dm, annot, rects);
     Gdiplus::Graphics gs(hdc);
     Gdiplus::Color blue(200, 0, 80, 200);
     Gdiplus::Pen pen(blue, 2);
     pen.SetDashStyle(Gdiplus::DashStyleDot);
-    gs.DrawRectangle(&pen, rect.x, rect.y, rect.dx, rect.dy);
+    DrawMarkRects(gs, pen, rects);
 }
 
 NO_INLINE static void PaintCurrentEditAnnotationMark(WindowTab* tab, HDC hdc, DisplayModel* dm) {
@@ -2974,6 +2990,16 @@ NO_INLINE static void PaintCurrentEditAnnotationMark(WindowTab* tab, HDC hdc, Di
         bool closed = annot->type == AnnotationType::Polygon;
         drawVertexPath(win->annotationVertexPreview, closed);
         drawVertexHandles(win->annotationVertexPreview);
+        return;
+    }
+
+    // a highlight (underline, ...) has no handles; its marker hugs its lines
+    if (AnnotationIsTextMarkup(annot->type) && !draggingOutline && !gDrawOldStyleAnnotationRect) {
+        Vec<Rect> lines;
+        AnnotMarkRects(dm, annot, lines);
+        Gdiplus::Pen pen(Gdiplus::Color(255, 0, 80, 200), 2);
+        pen.SetDashStyle(Gdiplus::DashStyleDot);
+        DrawMarkRects(gs, pen, lines);
         return;
     }
 
@@ -3329,11 +3355,16 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
 
     // draw highlight rectangle around element under cursor during context menu
     if (win->contextMenuHighlightPageNo > 0 && dm->PageVisible(win->contextMenuHighlightPageNo)) {
-        Rect rc = dm->CvtToScreen(win->contextMenuHighlightPageNo, win->contextMenuHighlightRect);
+        Vec<Rect> rects;
+        // a highlight's comment: its lines, padded like its hover marker
+        AnnotMarkRects(dm, win->contextMenuHighlightAnnot, rects);
+        if (len(rects) == 0) {
+            VecAppend(rects, dm->CvtToScreen(win->contextMenuHighlightPageNo, win->contextMenuHighlightRect));
+        }
         Gdiplus::Graphics gs(hdc);
         Gdiplus::Color col(128, 0, 100, 255);
         Gdiplus::Pen pen(col, 2);
-        gs.DrawRectangle(&pen, rc.x, rc.y, rc.dx, rc.dy);
+        DrawMarkRects(gs, pen, rects);
     }
 
     // find-match highlighting and text selection are independent: paint both.

@@ -12,6 +12,19 @@ struct Annotation;
 struct Gfx;
 struct PlatformFont;
 struct StrVec;
+struct DisplayModel;
+
+// A text markup annotation's (highlight's, underline's, ...) marker hugs its
+// text lines, the outline of their union, instead of boxing its bounding rect.
+// AnnotMarkRects: the marker's padded screen rects, one per line for text
+// markup, else the bounding rect. AnnotMarkOutline: the outline of several as
+// horizontal / vertical segments (dx or dy 0); false when each rect is drawn
+// as a box instead (one rect, or too many).
+void AnnotMarkRects(DisplayModel*, Annotation*, Vec<Rect>& out);
+bool AnnotMarkOutline(const Vec<Rect>& rects, Vec<Rect>& segs);
+// the annotation the context menu's element is, when its marker hugs lines
+Annotation* ContextMenuMarkAnnot(Annotation* underCursor, RectF elRect, int elPageNo);
+TempStr AnnotMarkTestTemp(MainWindow*, Str kind);
 
 // the compact property row under the selected annotation ("Edit PDF" mode)
 void UpdateAnnotEditToolbar(MainWindow*);

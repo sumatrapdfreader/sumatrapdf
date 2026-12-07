@@ -2551,6 +2551,25 @@ static void UpdateAnnotationResize(MainWindow* win, int x, int y, bool isShift) 
 constexpr Color kAnnotMarkBlue = MkRgb(0, 80, 200);
 constexpr int kAnnotHandleSize = 6;
 
+// a box per rect, or for several (a highlight's lines) the outline of their
+// union (AnnotMarkOutline)
+static void PaintMarkRects(gp::PaintCtx* ctx, const Vec<Rect>& rects, Color col) {
+    Vec<Rect> segs;
+    if (!AnnotMarkOutline(rects, segs)) {
+        for (Rect r : rects) {
+            CanvasDrawRect(ctx, r, col, 2);
+        }
+        return;
+    }
+    // each end grows by half the stroke, so corners close as a box's do
+    constexpr int kHalfStroke = 1;
+    for (Rect sg : segs) {
+        int ex = sg.dx > 0 ? kHalfStroke : 0;
+        int ey = sg.dy > 0 ? kHalfStroke : 0;
+        CanvasDrawLine(ctx, Point{sg.x - ex, sg.y - ey}, Point{sg.Right() + ex, sg.Bottom() + ey}, col, 2);
+    }
+}
+
 static void PaintHoveredAnnotationMark(MainWindow* win, gp::PaintCtx* ctx, DisplayModel* dm) {
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     Annotation* annot = win ? win->annotationUnderCursor : nullptr;
@@ -2560,9 +2579,10 @@ static void PaintHoveredAnnotationMark(MainWindow* win, gp::PaintCtx* ctx, Displ
     if (!AnnotationIsLive(annot) || !dm->PageVisible(annot->pageNo)) {
         return;
     }
-    Rect rect = dm->CvtToScreen(annot->pageNo, GetRect(annot));
-    rect.Inflate(DisplayModel::kAnnotMarkPadding, DisplayModel::kAnnotMarkPadding);
-    CanvasDrawRect(ctx, rect, kAnnotMarkBlue, 2);
+    // text markup: its lines, else its rect
+    Vec<Rect> rects;
+    AnnotMarkRects(dm, annot, rects);
+    PaintMarkRects(ctx, rects, kAnnotMarkBlue);
 }
 
 static void PaintAnnotHandle(gp::PaintCtx* ctx, Point p) {
@@ -2633,6 +2653,13 @@ static void PaintCurrentEditAnnotationMark(WindowTab* tab, gp::PaintCtx* ctx, Di
         return;
     }
 
+    // a highlight (underline, ...) has no handles; its marker hugs its lines
+    if (AnnotationIsTextMarkup(annot->type) && !draggingOutline) {
+        Vec<Rect> lines;
+        AnnotMarkRects(dm, annot, lines);
+        PaintMarkRects(ctx, lines, kAnnotMarkBlue);
+        return;
+    }
     CanvasDrawRect(ctx, rect, kAnnotMarkBlue, 2);
     if (!canResize) {
         return;
@@ -3946,8 +3973,13 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
     // draw a highlight rectangle around the element the context menu is on
     DisplayModel* dmHl = win->AsFixed();
     if (win->contextMenuHighlightPageNo > 0 && dmHl->PageVisible(win->contextMenuHighlightPageNo)) {
-        Rect rc = dmHl->CvtToScreen(win->contextMenuHighlightPageNo, win->contextMenuHighlightRect);
-        CanvasDrawRect(ctx, rc, MkRgb(0, 100, 255), 2);
+        Vec<Rect> rects;
+        // a highlight's comment: its lines, padded like its hover marker
+        AnnotMarkRects(dmHl, win->contextMenuHighlightAnnot, rects);
+        if (len(rects) == 0) {
+            VecAppend(rects, dmHl->CvtToScreen(win->contextMenuHighlightPageNo, win->contextMenuHighlightRect));
+        }
+        PaintMarkRects(ctx, rects, MkRgb(0, 100, 255));
     }
     if (win->showSelection) {
         PaintSelection(win, ctx);

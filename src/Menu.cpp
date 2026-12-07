@@ -1382,6 +1382,11 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     if (pageEl && pageNoUnderEl > 0) {
         win->contextMenuHighlightRect = pageEl->GetRect();
         win->contextMenuHighlightPageNo = pageNoUnderEl;
+        win->contextMenuHighlightAnnot = nullptr;
+        if (pageEl->Is(kindPageElementComment)) {
+            win->contextMenuHighlightAnnot =
+                ContextMenuMarkAnnot(ctx->annotationUnderCursor, pageEl->GetRect(), pageNoUnderEl);
+        }
         HwndRepaintNow(win->hwndCanvas);
     }
 
@@ -1401,6 +1406,7 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     // clear the highlight after context menu closes
     if (win->contextMenuHighlightPageNo > 0) {
         win->contextMenuHighlightPageNo = 0;
+        win->contextMenuHighlightAnnot = nullptr;
         HwndRepaintNow(win->hwndCanvas);
     }
 

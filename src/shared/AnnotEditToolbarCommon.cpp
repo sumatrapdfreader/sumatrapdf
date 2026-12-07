@@ -1285,6 +1285,275 @@ void PostedStartContentsEdit(MainWindow* win) {
     StartSelectedAnnotContentsEdit(win);
 }
 
+// --- the marker of text markup ----------------------------------------------
+
+// A highlight (underline, ...) marks runs of text. Its marker hugs them, the
+// outline of its per-line rects, instead of boxing its bounding rect:
+//
+//          +-------------+
+//   +------+ ... line 1  |      quads: [    ####]
+//   | line 2             |             [########]
+//   | line 3   +---------+             [####    ]
+//   +----------+
+
+// above this many lines the marker is a box per line, not one outline
+constexpr int kMaxMarkOutlineRects = 64;
+
+// the gap between two lines (their leading) closes, so the lines' outline is
+// one shape at any zoom
+static void CloseMarkLineGaps(Vec<RectF>& lines) {
+    int n = len(lines);
+    for (int i = 0; i < n; i++) {
+        RectF& r = lines[i];
+        float next = 0;
+        for (int j = 0; j < n; j++) {
+            RectF o = lines[j];
+            float gap = o.y - r.Bottom();
+            bool overlapsX = o.x < r.Right() && r.x < o.Right();
+            if (j == i || !overlapsX || gap <= 0 || gap > std::min(r.dy, o.dy) / 2) {
+                continue;
+            }
+            if (next == 0 || o.y < next) {
+                next = o.y;
+            }
+        }
+        if (next > 0) {
+            r.dy = next - r.y;
+        }
+    }
+}
+
+// Reading the quads takes the document lock, so the lines of the few
+// annotations being marked (hover, selection, context menu) are kept until
+// the annotation moves.
+struct MarkLinesCacheEntry {
+    Annotation* annot = nullptr;
+    int pageNo = 0;
+    RectF bounds;
+    Vec<RectF> lines;
+};
+static MarkLinesCacheEntry gMarkLinesCache[4];
+static int gMarkLinesCacheNext = 0;
+
+static const Vec<RectF>& MarkLinesOf(Annotation* annot) {
+    for (MarkLinesCacheEntry& e : gMarkLinesCache) {
+        if (e.annot == annot && e.pageNo == annot->pageNo && e.bounds == annot->bounds) {
+            return e.lines;
+        }
+    }
+    MarkLinesCacheEntry& e = gMarkLinesCache[gMarkLinesCacheNext];
+    gMarkLinesCacheNext = (gMarkLinesCacheNext + 1) % (int)dimof(gMarkLinesCache);
+    e.annot = annot;
+    e.pageNo = annot->pageNo;
+    e.bounds = annot->bounds;
+    e.lines = GetQuadPointsAsRect(annot);
+    CloseMarkLineGaps(e.lines);
+    return e.lines;
+}
+
+static bool MarkOverlapX(Rect a, Rect b) {
+    return a.x < b.Right() && b.x < a.Right();
+}
+
+static bool MarkOverlapY(Rect a, Rect b) {
+    return a.y < b.Bottom() && b.y < a.Bottom();
+}
+
+// Lines that meet (CloseMarkLineGaps closed the leading between them) stay
+// flush; only the outer sides are padded. Padding every line would push each
+// one's edge into the text of its neighbor. Rotated pages turn lines into
+// columns, so both axes are looked at.
+static void PadMarkLines(Vec<Rect>& rects, int pad) {
+    int n = len(rects);
+    // rounding to pixels can leave a 1 px seam or overlap: close it
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            Rect& a = rects[i];
+            Rect b = rects[j];
+            if (i == j) {
+                continue;
+            }
+            if (MarkOverlapX(a, b) && std::abs(a.Bottom() - b.y) <= 1) {
+                a.dy = b.y - a.y;
+            }
+            if (MarkOverlapY(a, b) && std::abs(a.Right() - b.x) <= 1) {
+                a.dx = b.x - a.x;
+            }
+        }
+    }
+    Vec<Rect> src = rects;
+    for (int i = 0; i < n; i++) {
+        Rect r = src[i];
+        bool top = false;
+        bool bottom = false;
+        bool left = false;
+        bool right = false;
+        for (int j = 0; j < n; j++) {
+            Rect o = src[j];
+            if (j == i) {
+                continue;
+            }
+            top = top || (MarkOverlapX(r, o) && o.Bottom() == r.y);
+            bottom = bottom || (MarkOverlapX(r, o) && o.y == r.Bottom());
+            left = left || (MarkOverlapY(r, o) && o.Right() == r.x);
+            right = right || (MarkOverlapY(r, o) && o.x == r.Right());
+        }
+        int padTop = top ? 0 : pad;
+        int padBottom = bottom ? 0 : pad;
+        int padLeft = left ? 0 : pad;
+        int padRight = right ? 0 : pad;
+        rects[i] = Rect(r.x - padLeft, r.y - padTop, r.dx + padLeft + padRight, r.dy + padTop + padBottom);
+    }
+}
+
+void AnnotMarkRects(DisplayModel* dm, Annotation* annot, Vec<Rect>& out) {
+    if (!dm || !AnnotationIsLive(annot)) {
+        return;
+    }
+    int pad = DisplayModel::kAnnotMarkPadding;
+    if (AnnotationIsTextMarkup(annot->type)) {
+        Vec<Rect> lines;
+        for (RectF line : MarkLinesOf(annot)) {
+            VecAppend(lines, dm->CvtToScreen(annot->pageNo, line));
+        }
+        PadMarkLines(lines, pad);
+        for (Rect r : lines) {
+            VecAppend(out, r);
+        }
+        if (len(out) > 0) {
+            return;
+        }
+    }
+    Rect r = dm->CvtToScreen(annot->pageNo, GetRect(annot));
+    r.Inflate(pad, pad);
+    VecAppend(out, r);
+}
+
+// sorted, without duplicates
+static void AddMarkCoord(Vec<int>& v, int c) {
+    int i = 0;
+    while (i < len(v) && v[i] < c) {
+        i++;
+    }
+    if (i < len(v) && v[i] == c) {
+        return;
+    }
+    VecInsertAt(v, i, c);
+}
+
+// The rects' edges cut the plane into a grid; an outline segment is where a
+// covered cell meets an uncovered one.
+bool AnnotMarkOutline(const Vec<Rect>& rects, Vec<Rect>& segs) {
+    int n = len(rects);
+    if (n <= 1 || n > kMaxMarkOutlineRects) {
+        return false;
+    }
+    Vec<int> xs;
+    Vec<int> ys;
+    for (Rect r : rects) {
+        AddMarkCoord(xs, r.x);
+        AddMarkCoord(xs, r.Right());
+        AddMarkCoord(ys, r.y);
+        AddMarkCoord(ys, r.Bottom());
+    }
+    int nx = len(xs) - 1;
+    int ny = len(ys) - 1;
+    if (nx <= 0 || ny <= 0) {
+        return false;
+    }
+    Vec<u8> covered;
+    u8* cells = VecAppendBlanks(covered, nx * ny);
+    if (!cells) {
+        return false;
+    }
+    memset(cells, 0, (size_t)nx * (size_t)ny);
+    for (Rect r : rects) {
+        int x0 = VecFind(xs, r.x);
+        int x1 = VecFind(xs, r.Right());
+        int y0 = VecFind(ys, r.y);
+        int y1 = VecFind(ys, r.Bottom());
+        for (int j = y0; j < y1; j++) {
+            for (int i = x0; i < x1; i++) {
+                covered[j * nx + i] = 1;
+            }
+        }
+    }
+    auto cov = [&](int i, int j) -> bool { return i >= 0 && j >= 0 && i < nx && j < ny && covered[j * nx + i]; };
+
+    // horizontal: between cell rows j - 1 and j, runs of differing cells
+    for (int j = 0; j <= ny; j++) {
+        int start = -1;
+        for (int i = 0; i <= nx; i++) {
+            bool edge = i < nx && cov(i, j - 1) != cov(i, j);
+            if (edge && start < 0) {
+                start = i;
+            }
+            if (!edge && start >= 0) {
+                VecAppend(segs, Rect(xs[start], ys[j], xs[i] - xs[start], 0));
+                start = -1;
+            }
+        }
+    }
+    // vertical: between cell columns i - 1 and i
+    for (int i = 0; i <= nx; i++) {
+        int start = -1;
+        for (int j = 0; j <= ny; j++) {
+            bool edge = j < ny && cov(i - 1, j) != cov(i, j);
+            if (edge && start < 0) {
+                start = j;
+            }
+            if (!edge && start >= 0) {
+                VecAppend(segs, Rect(xs[i], ys[start], 0, ys[j] - ys[start]));
+                start = -1;
+            }
+        }
+    }
+    return true;
+}
+
+// the right-clicked element is text markup's comment: its marker hugs the lines
+Annotation* ContextMenuMarkAnnot(Annotation* annot, RectF elRect, int elPageNo) {
+    if (!AnnotationIsLive(annot) || !AnnotationIsTextMarkup(annot->type) || annot->pageNo != elPageNo) {
+        return nullptr;
+    }
+    // the element is the annotation's own (a comment), not a link inside it
+    RectF ar = GetRect(annot);
+    bool same = elRect.Contains(PointF(ar.x + ar.dx / 2, ar.y + ar.dy / 2)) &&
+                ar.Contains(PointF(elRect.x + elRect.dx / 2, elRect.y + elRect.dy / 2));
+    return same ? annot : nullptr;
+}
+
+// -dbg-control TestAnnotMark: ["selected"] the selected annotation's marker
+// as painted: its rects and the outline segments
+TempStr AnnotMarkTestTemp(MainWindow* win, Str kind) {
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (!dm || !tab) {
+        return str::DupTemp(StrL("no-document\n"));
+    }
+    Annotation* annot = nullptr;
+    if (str::Eq(kind, StrL("selected"))) {
+        annot = tab->selectedAnnotation;
+    } else if (str::Eq(kind, StrL("menu"))) {
+        annot = win->contextMenuHighlightAnnot;
+    }
+    Vec<Rect> rects;
+    Vec<Rect> segs;
+    if (annot && dm->PageVisible(annot->pageNo)) {
+        AnnotMarkRects(dm, annot, rects);
+    }
+    bool outline = AnnotMarkOutline(rects, segs);
+    str::Builder out;
+    out.Append(fmt("rects=%d outline=%d segs=%d\n", len(rects), outline ? 1 : 0, len(segs)));
+    for (Rect r : rects) {
+        out.Append(fmt("rect=%d,%d,%d,%d\n", r.x, r.y, r.dx, r.dy));
+    }
+    for (Rect r : segs) {
+        out.Append(fmt("seg=%d,%d,%d,%d\n", r.x, r.y, r.dx, r.dy));
+    }
+    return ToStrTemp(out);
+}
+
 // --- Add Comment ------------------------------------------------------------
 
 // the window whose posted comment edit should leave Edit PDF when it ends

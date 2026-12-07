@@ -221,6 +221,7 @@ export enum ControlCommand {
   TestManageStamps = 195,
   TestCommentEdit = 196,
   TestCommentHover = 197,
+  TestAnnotMark = 198,
   TestTocEditBookmark = 189,
 }
 

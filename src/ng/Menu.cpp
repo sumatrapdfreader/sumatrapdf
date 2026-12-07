@@ -1179,6 +1179,7 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
 
     MenuRemoveEmptySubmenus(popup);
     RemoveBadMenuSeparators(popup);
+    Annotation* annotUnderEl = ctx->annotationUnderCursor;
     DeleteBuildMenuCtx(ctx);
 
     logf("BuildWindowContextMenu: at %d,%d: %s\n", cursorPos.x, cursorPos.y, MenuRowsTemp(popup));
@@ -1187,6 +1188,10 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
     if (pageEl && pageNoUnderEl > 0) {
         win->contextMenuHighlightRect = pageEl->GetRect();
         win->contextMenuHighlightPageNo = pageNoUnderEl;
+        win->contextMenuHighlightAnnot = nullptr;
+        if (pageEl->Is(kindPageElementComment)) {
+            win->contextMenuHighlightAnnot = ContextMenuMarkAnnot(annotUnderEl, pageEl->GetRect(), pageNoUnderEl);
+        }
     }
     return popup;
 }
@@ -1259,6 +1264,7 @@ void WindowContextMenuCommand(MainWindow* win, int cmdId) {
         return;
     }
     win->contextMenuHighlightPageNo = 0;
+    win->contextMenuHighlightAnnot = nullptr;
     DisplayModel* dm = win->AsFixed();
     // the popup isn't modal: move the point to where its page is now. If the
     // page scrolled out of view, nothing is under the point the menu was for.

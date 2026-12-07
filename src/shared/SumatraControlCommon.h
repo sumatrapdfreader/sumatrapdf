@@ -365,6 +365,8 @@ enum class ControlCmd : u16 {
     // [action, arg]: hover / leave / edit / color idx / close on a commented
     // highlight's card, then its state (CommentHoverTestTemp)
     TestCommentHover = 197,
+    // ["selected" | "menu"]: that annotation marker's rects and outline (AnnotMarkTestTemp)
+    TestAnnotMark = 198,
     // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
     TestTocEditBookmark = 189,
 };
