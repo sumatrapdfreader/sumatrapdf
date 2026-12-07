@@ -703,6 +703,10 @@ MenuDef menuDefSettings[] = {
         CmdChangeLanguage,
     },
     {
+        TrN("&Customize Toolbar..."),
+        CmdCustomizeToolbar,
+    },
+    {
         TrN("&Theme"),
         menuDefThemes,
     },

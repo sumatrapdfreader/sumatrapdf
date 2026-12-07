@@ -188,6 +188,11 @@ bool IsFileAssociationsDialogVisible();
 gpui::El* FileAssociationsDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
 void ShowChangeLanguageDialog(MainWindow* win);
+void ShowCustomizeToolbarDialog(MainWindow* win);
+TempStr CustomizeToolbarDialogTestTemp(Str action, int arg);
+void CloseCustomizeToolbarDialog();
+bool IsCustomizeToolbarDialogVisible();
+gpui::El* CustomizeToolbarDialogBuild(MainWindow* win, gpui::Ctx* cx);
 void ShowOcrLanguageDialog(MainWindow* win);
 void ShowOcrEngineDialog(MainWindow* win);
 void ShowOcrLanguageSetup(MainWindow* win, Str language);

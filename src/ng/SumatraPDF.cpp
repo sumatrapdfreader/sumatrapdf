@@ -7465,6 +7465,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowChangeLanguageDialog(win);
             break;
 
+        case CmdCustomizeToolbar:
+            ShowCustomizeToolbarDialog(win);
+            break;
+
         case CmdChangeTheme:
             ShowChangeThemeDialog(win);
             break;

@@ -278,6 +278,7 @@ function sumatrapdf_files()
     "AvifReader.*",
     "DarkMode.*",
     "AddFavoriteDialog.*",
+    "CustomizeToolbarDialog.cpp",
     "OpenFromUrlDialog.*",
     "AdvancedSettingsDialog.*",
     "PDFScriptDialog.*",

@@ -445,8 +445,9 @@ enum {
     CmdInsertPdfPages = 639,
     CmdIndentPdfBookmark = 640,
     CmdOutdentPdfBookmark = 641,
+    CmdCustomizeToolbar = 642,
 
-    CmdLast = 641,
+    CmdLast = 642,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -237,6 +237,18 @@ void ReCreateToolbar(MainWindow* win) {
     AppShellInvalidate(win);
 }
 
+// ToolbarCustomLayout changed (the Customize Toolbar dialog)
+void RebuildToolbarsForLayout() {
+    for (MainWindow* win : gWindows) {
+        ReCreateToolbar(win);
+        ToolbarUpdateStateForWindow(win, true);
+        UpdateFindbox(win);
+        // force the relayout
+        win->lastViewPortSize = Size{};
+        win->RedrawAll(true);
+    }
+}
+
 void DestroyToolbar(MainWindow* win) {
     delete win->toolbar;
     win->toolbar = nullptr;

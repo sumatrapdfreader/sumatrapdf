@@ -452,6 +452,7 @@ const commandsRaw = [
     "CmdInsertPdfPages", "Insert Pages From PDF...",
     "CmdIndentPdfBookmark", "Indent Bookmark",
     "CmdOutdentPdfBookmark", "Outdent Bookmark",
+    "CmdCustomizeToolbar", "Customize Toolbar...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

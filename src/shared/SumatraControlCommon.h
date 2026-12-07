@@ -356,6 +356,8 @@ enum class ControlCmd : u16 {
     TestDocumentText = 181,
     TestPdfAdjustment = 182,
     TestIssueReport = 183,
+    // [action, idx]: drives the open Customize Toolbar dialog, then its two lists
+    TestCustomizeToolbar = 184,
     // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
     TestTocEditBookmark = 189,
 };

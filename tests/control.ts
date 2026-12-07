@@ -217,6 +217,7 @@ export enum ControlCommand {
   TestDocumentText = 181,
   TestPdfAdjustment = 182,
   TestIssueReport = 183,
+  TestCustomizeToolbar = 184,
   TestTocEditBookmark = 189,
 }
 

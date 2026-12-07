@@ -1,0 +1,264 @@
+// The Customize Toolbar dialog (CmdCustomizeToolbar) edits ToolbarCustomLayout
+// as two lists: the built-in buttons that can be added, and the toolbar's.
+// Removing a button and moving another must change the toolbar right away and
+// write the new layout to the settings file; Reset to Default writes "" back,
+// so the default layout keeps following later versions. Cancel changes nothing.
+//
+// The dialog is driven through -dbg-control TestCustomizeToolbar, which does
+// what its buttons and lists do; the toolbar is read with TestToolbarButtons.
+//
+// Run: bun tests/customize-toolbar.ts [-ng] [--no-build]
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ControlCommand, type ControlClient } from "./control.ts";
+import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
+import { killAndWait, launchControlled } from "./win-automation.ts";
+import { sleep } from "./winapi.ts";
+
+const kWaitMs = 10_000 * SLOW_BUILD_FACTOR;
+
+// the standard toolbar as the dialog lists it (tests/issue-5095.ts has the same)
+const DEFAULT_LAYOUT =
+  "CmdOpenFile CmdPrint | PageInfo CmdGoToPrevPage CmdGoToNextPage | " +
+  "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr CmdToggleReadAloud | " +
+  "CmdZoomFitWidthAndContinuous CmdZoomFitPageAndSinglePage CmdRotateLeft CmdRotateRight " +
+  "CmdZoomOut CmdZoomCustom CmdZoomIn | CmdFindFirst | CmdToggleEditPDF";
+
+type DlgState = { available: string[]; toolbar: string[]; availSel: number; toolbarSel: number; layout: string };
+
+function parseList(line: string | undefined): { items: string[]; sel: number } {
+  const items: string[] = [];
+  let sel = -1;
+  const words = (line ?? "").split(" ").slice(1);
+  for (let w of words) {
+    if (w === "") {
+      continue;
+    }
+    if (w.startsWith("*")) {
+      sel = items.length;
+      w = w.slice(1);
+    }
+    items.push(w);
+  }
+  return { items, sel };
+}
+
+async function dlg(client: ControlClient, action: string, arg = -1): Promise<DlgState | null> {
+  const res = await client.request(ControlCommand.TestCustomizeToolbar, [action, arg]);
+  const out = String(res[1] ?? "");
+  if (out.startsWith("closed")) {
+    return null;
+  }
+  const lines = out.split("\n");
+  const avail = parseList(lines.find((l) => l.startsWith("available:")));
+  const tb = parseList(lines.find((l) => l.startsWith("toolbar:")));
+  const layout = (lines.find((l) => l.startsWith("layout:")) ?? "layout:").slice("layout:".length).trim();
+  return { available: avail.items, toolbar: tb.items, availSel: avail.sel, toolbarSel: tb.sel, layout };
+}
+
+async function mustDlg(client: ControlClient, action: string, arg = -1): Promise<DlgState> {
+  const st = await dlg(client, action, arg);
+  if (!st) {
+    throw new Error(`customize-toolbar: the dialog is not open for '${action}'`);
+  }
+  return st;
+}
+
+async function openDialog(client: ControlClient): Promise<DlgState> {
+  await client.request(ControlCommand.TestInvokeCommand, ["CmdCustomizeToolbar"]);
+  const deadline = Date.now() + kWaitMs;
+  for (;;) {
+    const st = await dlg(client, "state");
+    if (st) {
+      return st;
+    }
+    if (Date.now() > deadline) {
+      throw new Error("customize-toolbar: CmdCustomizeToolbar did not open the dialog");
+    }
+    await sleep(50);
+  }
+}
+
+// visible toolbar buttons, in order, by command name
+async function toolbarCmds(client: ControlClient): Promise<string[]> {
+  const byId = new Map<number, string>();
+  for (const name of DEFAULT_LAYOUT.split(" ").concat(["CmdToggleSidebar"])) {
+    if (name.startsWith("Cmd")) {
+      byId.set(cmdId(name), name);
+    }
+  }
+  const deadline = Date.now() + kWaitMs;
+  for (;;) {
+    const res = await client.request(ControlCommand.TestToolbarButtons, []);
+    const dump = String(res[1] ?? "");
+    const cmds: string[] = [];
+    for (const line of dump.split("\n")) {
+      const m = /^idx=(\d+) cmd=(-?\d+) hidden=(\d)/.exec(line);
+      if (m && m[3] === "0" && byId.has(+m[2]!)) {
+        cmds.push(byId.get(+m[2]!)!);
+      }
+    }
+    if (res[0] === 0 && cmds.length > 0) {
+      return cmds;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`customize-toolbar: could not read the toolbar: ${dump.trim() || "empty"}`);
+    }
+    await sleep(100);
+  }
+}
+
+async function waitToolbar(client: ControlClient, what: string, ok: (cmds: string[]) => boolean): Promise<string[]> {
+  const deadline = Date.now() + kWaitMs;
+  for (;;) {
+    const cmds = await toolbarCmds(client);
+    if (ok(cmds)) {
+      return cmds;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`customize-toolbar: ${what}; the toolbar is: ${cmds.join(" ")}`);
+    }
+    await sleep(100);
+  }
+}
+
+// undefined when the settings file has no such line
+function savedLayout(appdata: string): string | undefined {
+  let s = "";
+  try {
+    s = readFileSync(join(appdata, "SumatraPDF-settings.txt"), "utf8");
+  } catch {
+    return undefined;
+  }
+  const m = /^[ \t]*ToolbarCustomLayout[ \t]*=[ \t]*(.*?)[ \t]*\r?$/m.exec(s);
+  return m ? m[1]! : undefined;
+}
+
+async function waitSaved(appdata: string, want: string, what: string): Promise<void> {
+  const deadline = Date.now() + kWaitMs;
+  let got: string | undefined;
+  for (;;) {
+    got = savedLayout(appdata);
+    if ((got ?? "") === want) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `customize-toolbar: ${what}: the settings file has ToolbarCustomLayout = '${got}', want '${want}'`,
+      );
+    }
+    await sleep(100);
+  }
+}
+
+function expectEq(got: string, want: string, what: string): void {
+  if (got !== want) {
+    throw new Error(`customize-toolbar: ${what}:\n  got:  '${got}'\n  want: '${want}'`);
+  }
+}
+
+export async function testit(): Promise<void> {
+  const pdf = tmpPath("customize-toolbar.pdf");
+  writeFileSync(
+    pdf,
+    assemblePdf([
+      `<< /Type /Catalog /Pages 2 0 R >>`,
+      `<< /Type /Pages /Count 1 /Kids [3 0 R] >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>`,
+    ]),
+    "latin1",
+  );
+  const appdata = writeAppdata(
+    "customize-toolbar-appdata",
+    ["UiLanguage = en", "RestoreSession = false", "ShowStartPage = false", "CheckForUpdates = false"].join("\n"),
+  );
+
+  const { proc, client } = await launchControlled(["-appdata", appdata, pdf], { saveSettings: true });
+  try {
+    await client.waitForRenderIdle();
+    const before = await toolbarCmds(client);
+    if (!before.includes("CmdPrint") || before.indexOf("CmdFindFirst") < before.indexOf("CmdZoomIn")) {
+      throw new Error(`customize-toolbar: unexpected standard toolbar: ${before.join(" ")}`);
+    }
+
+    // the dialog starts on the toolbar as it is; what is not on it can be added
+    let st = await openDialog(client);
+    expectEq(st.toolbar.join(" "), DEFAULT_LAYOUT, "the dialog's toolbar list");
+    expectEq(st.layout, "", "the default layout's value");
+    for (const name of ["|", "CmdGoToPrevChapter", "CmdGoToNextChapter", "CmdToggleSidebar"]) {
+      if (!st.available.includes(name)) {
+        throw new Error(`customize-toolbar: '${name}' is not among the available buttons: ${st.available.join(" ")}`);
+      }
+    }
+    if (st.available.includes("CmdPrint")) {
+      throw new Error("customize-toolbar: Print is available although it is on the toolbar");
+    }
+
+    // Cancel throws the changes away
+    await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdOpenFile"));
+    await mustDlg(client, "remove");
+    if (await dlg(client, "cancel")) {
+      throw new Error("customize-toolbar: Cancel did not close the dialog");
+    }
+    await waitToolbar(client, "Cancel changed the toolbar", (c) => c.join() === before.join());
+
+    // remove Print, move Find before Zoom In, add Toggle Sidebar after Open
+    st = await openDialog(client);
+    st = await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdPrint"));
+    st = await mustDlg(client, "remove");
+    if (st.toolbar.includes("CmdPrint") || !st.available.includes("CmdPrint")) {
+      throw new Error("customize-toolbar: Remove did not move Print to the available buttons");
+    }
+    st = await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdFindFirst"));
+    await mustDlg(client, "up");
+    st = await mustDlg(client, "up");
+    st = await mustDlg(client, "seltoolbar", st.toolbar.indexOf("CmdOpenFile"));
+    st = await mustDlg(client, "selavail", st.available.indexOf("CmdToggleSidebar"));
+    st = await mustDlg(client, "add");
+    const want =
+      "CmdOpenFile CmdToggleSidebar | PageInfo CmdGoToPrevPage CmdGoToNextPage | " +
+      "CmdNavigateBack CmdNavigateForward | CmdToggleAutoOcr CmdToggleReadAloud | " +
+      "CmdZoomFitWidthAndContinuous CmdZoomFitPageAndSinglePage CmdRotateLeft CmdRotateRight " +
+      "CmdZoomOut CmdZoomCustom CmdFindFirst CmdZoomIn | | CmdToggleEditPDF";
+    expectEq(st.layout, want, "the layout after Remove / Move Up / Add");
+
+    // OK: the toolbar changes right away and the layout is saved
+    if (await dlg(client, "ok")) {
+      throw new Error("customize-toolbar: OK did not close the dialog");
+    }
+    const after = await waitToolbar(
+      client,
+      "OK did not rebuild the toolbar",
+      (c) => !c.includes("CmdPrint") && c.includes("CmdToggleSidebar"),
+    );
+    if (after.indexOf("CmdFindFirst") > after.indexOf("CmdZoomIn")) {
+      throw new Error(`customize-toolbar: Find did not move before Zoom In: ${after.join(" ")}`);
+    }
+    if (after.indexOf("CmdToggleSidebar") !== after.indexOf("CmdOpenFile") + 1) {
+      throw new Error(`customize-toolbar: Toggle Sidebar is not after Open: ${after.join(" ")}`);
+    }
+    await waitSaved(appdata, want, "after OK");
+
+    // reopened, it shows the saved layout; Reset to Default and Apply write "" back
+    st = await openDialog(client);
+    expectEq(st.toolbar.join(" "), want, "the reopened dialog's toolbar list");
+    st = await mustDlg(client, "reset");
+    expectEq(st.toolbar.join(" "), DEFAULT_LAYOUT, "the toolbar list after Reset to Default");
+    await mustDlg(client, "apply");
+    await waitToolbar(client, "Apply after Reset did not restore the toolbar", (c) => c.join() === before.join());
+    await waitSaved(appdata, "", "after Reset to Default");
+    if (await dlg(client, "ok")) {
+      throw new Error("customize-toolbar: OK did not close the dialog");
+    }
+    console.log(`  Remove / Move Up / Add + OK: toolbar and ToolbarCustomLayout updated ✓`);
+    console.log(`  Reset to Default writes "" back; Cancel changes nothing ✓`);
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
+if (import.meta.main) {
+  await runStandalone(testit);
+}

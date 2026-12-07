@@ -51,6 +51,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdOpenSettingsFile,
     CmdConfigureRestrictedUse,
     CmdChangeLanguage,
+    CmdCustomizeToolbar,
     CmdChooseOcrEngine,
     CmdOcrLanguageSetup,
     CmdChangeTheme,
@@ -247,6 +248,7 @@ static const i32 removeIfNoFullscreenPerms[] = {
 
 static const i32 removeIfNoPrefsPerms[] = {
     CmdOptions,
+    CmdCustomizeToolbar,
     CmdChooseOcrEngine,
     CmdSetInverseSearch,
     CmdAdvancedSettings,

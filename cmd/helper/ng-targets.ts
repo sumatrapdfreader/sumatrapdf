@@ -1636,6 +1636,7 @@ export const targets: Target[] = [
       "src/ng/PdfScriptEvents.cpp",
       "src/ng/SessionStateCommon.cpp",
       "src/ng/AddFavoriteDialog.cpp",
+      "src/ng/CustomizeToolbarDialog.cpp",
       "src/ng/Favorites.cpp",
       "src/ng/FavoritesCommon.cpp",
       "src/ng/TableOfContents.cpp",

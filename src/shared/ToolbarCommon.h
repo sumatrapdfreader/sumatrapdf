@@ -77,6 +77,33 @@ void PopulateToolbarLayout();
 ToolbarButtonInfo& GetToolbarButtonInfoByIdx(int idx);
 void EnsureAnnotPresetColor(int cmdId, Color col);
 
+// the Customize Toolbar dialog's lists. An entry is a command id, PageInfoId
+// or kToolbarSeparatorId.
+constexpr int kToolbarSeparatorId = 0;
+struct CustomizeToolbarModel {
+    Vec<int> available;
+    Vec<int> toolbar;
+    int availSel = -1;
+    int toolbarSel = -1;
+};
+TempStr ToolbarItemTitleTemp(int id);
+const char* ToolbarItemIcon(int id);
+void CustomizeToolbarInit(CustomizeToolbarModel* m);
+bool CustomizeToolbarCanAdd(CustomizeToolbarModel* m);
+bool CustomizeToolbarCanRemove(CustomizeToolbarModel* m);
+bool CustomizeToolbarCanMove(CustomizeToolbarModel* m, int dir);
+void CustomizeToolbarAdd(CustomizeToolbarModel* m);
+void CustomizeToolbarAddSeparator(CustomizeToolbarModel* m);
+void CustomizeToolbarRemove(CustomizeToolbarModel* m);
+void CustomizeToolbarMove(CustomizeToolbarModel* m, int dir);
+void CustomizeToolbarReset(CustomizeToolbarModel* m);
+TempStr CustomizeToolbarLayoutTemp(CustomizeToolbarModel* m);
+// writes ToolbarCustomLayout, saves the settings, rebuilds the toolbars
+void CustomizeToolbarApply(CustomizeToolbarModel* m);
+TempStr CustomizeToolbarStateTemp(CustomizeToolbarModel* m);
+// implemented by each app: every window's toolbar after ToolbarCustomLayout changed
+void RebuildToolbarsForLayout();
+
 // implemented by each app
 void SetPdfAnnotationsToolbarEnabled(MainWindow* win, bool enabled);
 

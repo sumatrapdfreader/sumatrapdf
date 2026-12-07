@@ -588,6 +588,222 @@ ToolbarButtonInfo& GetToolbarButtonInfoByIdx(int idx) {
     return gCustomButtons[idx - gLayoutButtonsCount];
 }
 
+//--- the Customize Toolbar dialog (CmdCustomizeToolbar)
+
+static const ToolbarButtonInfo* FindBuiltInToolbarButton(int id) {
+    for (const ToolbarButtonInfo& tbi : gToolbarButtons) {
+        if (tbi.cmdId == id) {
+            return &tbi;
+        }
+    }
+    for (const ToolbarButtonInfo& tbi : gOptionalToolbarButtons) {
+        if (tbi.cmdId == id) {
+            return &tbi;
+        }
+    }
+    return nullptr;
+}
+
+// what the dialog's rows say: the button's tooltip, translated
+TempStr ToolbarItemTitleTemp(int id) {
+    if (id == kToolbarSeparatorId) {
+        return str::JoinTemp(StrL("\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80 "), Tr("Separator"),
+                             StrL(" \xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80"));
+    }
+    if (id == PageInfoId) {
+        return str::DupTemp(Tr("Page Number"));
+    }
+    const ToolbarButtonInfo* tbi = FindBuiltInToolbarButton(id);
+    if (!tbi) {
+        return str::DupTemp(GetCommandName(id));
+    }
+    TempStr s = trans::GetTranslation(tbi->toolTip);
+    // "Rotate &Left" shows as "Rotate Left"
+    return ParseMenuAccelTextTemp(s).display;
+}
+
+const char* ToolbarItemIcon(int id) {
+    const ToolbarButtonInfo* tbi = FindBuiltInToolbarButton(id);
+    return tbi ? tbi->icon : nullptr;
+}
+
+// the name ToolbarCustomLayout uses for it
+static Str ToolbarItemLayoutName(int id) {
+    if (id == kToolbarSeparatorId) {
+        return StrL("|");
+    }
+    if (id == PageInfoId) {
+        return StrL("PageInfo");
+    }
+    return GetCommandName(id);
+}
+
+static void DefaultToolbarItems(Vec<int>& out) {
+    VecReset(out);
+    for (const ToolbarButtonInfo& tbi : gToolbarButtons) {
+        VecAppend(out, tbi.cmdId);
+    }
+}
+
+// built-in buttons not on the toolbar; a separator can always be added
+static void CustomizeToolbarRebuildAvailable(CustomizeToolbarModel* m) {
+    VecReset(m->available);
+    VecAppend(m->available, kToolbarSeparatorId);
+    for (const ToolbarButtonInfo& tbi : gToolbarButtons) {
+        if (tbi.cmdId != kToolbarSeparatorId && !VecContains(m->toolbar, tbi.cmdId)) {
+            VecAppend(m->available, tbi.cmdId);
+        }
+    }
+    for (const ToolbarButtonInfo& tbi : gOptionalToolbarButtons) {
+        if (!VecContains(m->toolbar, tbi.cmdId)) {
+            VecAppend(m->available, tbi.cmdId);
+        }
+    }
+    int n = len(m->available);
+    if (m->availSel >= n) {
+        m->availSel = n - 1;
+    }
+}
+
+void CustomizeToolbarInit(CustomizeToolbarModel* m) {
+    PopulateToolbarLayout();
+    VecReset(m->toolbar);
+    for (int i = 0; i < gLayoutButtonsCount; i++) {
+        VecAppend(m->toolbar, gLayoutButtons[i].cmdId);
+    }
+    m->toolbarSel = len(m->toolbar) > 0 ? 0 : -1;
+    m->availSel = 0;
+    CustomizeToolbarRebuildAvailable(m);
+}
+
+static bool IsValidSel(const Vec<int>& v, int sel) {
+    return sel >= 0 && sel < len(v);
+}
+
+bool CustomizeToolbarCanAdd(CustomizeToolbarModel* m) {
+    return IsValidSel(m->available, m->availSel) && len(m->toolbar) < kMaxLayoutButtons;
+}
+
+bool CustomizeToolbarCanRemove(CustomizeToolbarModel* m) {
+    return IsValidSel(m->toolbar, m->toolbarSel);
+}
+
+bool CustomizeToolbarCanMove(CustomizeToolbarModel* m, int dir) {
+    return IsValidSel(m->toolbar, m->toolbarSel) && IsValidSel(m->toolbar, m->toolbarSel + dir);
+}
+
+// below the selected toolbar entry, else at the end
+static void CustomizeToolbarInsert(CustomizeToolbarModel* m, int id) {
+    if (len(m->toolbar) >= kMaxLayoutButtons) {
+        return;
+    }
+    int pos = IsValidSel(m->toolbar, m->toolbarSel) ? m->toolbarSel + 1 : len(m->toolbar);
+    VecInsertAt(m->toolbar, pos, id);
+    m->toolbarSel = pos;
+}
+
+void CustomizeToolbarAdd(CustomizeToolbarModel* m) {
+    if (!CustomizeToolbarCanAdd(m)) {
+        return;
+    }
+    CustomizeToolbarInsert(m, m->available[m->availSel]);
+    // the next one moves up into the selection, so Add can be pressed again
+    CustomizeToolbarRebuildAvailable(m);
+}
+
+void CustomizeToolbarAddSeparator(CustomizeToolbarModel* m) {
+    CustomizeToolbarInsert(m, kToolbarSeparatorId);
+}
+
+void CustomizeToolbarRemove(CustomizeToolbarModel* m) {
+    if (!CustomizeToolbarCanRemove(m)) {
+        return;
+    }
+    int id = m->toolbar[m->toolbarSel];
+    VecRemoveAt(m->toolbar, m->toolbarSel);
+    int n = len(m->toolbar);
+    if (m->toolbarSel >= n) {
+        m->toolbarSel = n - 1;
+    }
+    CustomizeToolbarRebuildAvailable(m);
+    // the removed button is selected where it went back to
+    int idx = VecFind(m->available, id);
+    if (id != kToolbarSeparatorId && idx >= 0) {
+        m->availSel = idx;
+    }
+}
+
+void CustomizeToolbarMove(CustomizeToolbarModel* m, int dir) {
+    if (!CustomizeToolbarCanMove(m, dir)) {
+        return;
+    }
+    int a = m->toolbarSel;
+    int b = a + dir;
+    int tmp = m->toolbar[a];
+    m->toolbar[a] = m->toolbar[b];
+    m->toolbar[b] = tmp;
+    m->toolbarSel = b;
+}
+
+void CustomizeToolbarReset(CustomizeToolbarModel* m) {
+    DefaultToolbarItems(m->toolbar);
+    m->toolbarSel = 0;
+    m->availSel = 0;
+    CustomizeToolbarRebuildAvailable(m);
+}
+
+// the ToolbarCustomLayout value; empty for the default layout, so that it
+// keeps following what later versions make the default
+TempStr CustomizeToolbarLayoutTemp(CustomizeToolbarModel* m) {
+    Vec<int> def;
+    DefaultToolbarItems(def);
+    bool isDefault = len(def) == len(m->toolbar);
+    for (int i = 0; isDefault && i < len(def); i++) {
+        isDefault = def[i] == m->toolbar[i];
+    }
+    VecReset(def);
+    if (isDefault) {
+        return {};
+    }
+    if (len(m->toolbar) == 0) {
+        // nothing at all would mean the default layout
+        return str::DupTemp(StrL("|"));
+    }
+    str::Builder out;
+    for (int i = 0; i < len(m->toolbar); i++) {
+        if (i > 0) {
+            out.Append(StrL(" "));
+        }
+        out.Append(ToolbarItemLayoutName(m->toolbar[i]));
+    }
+    return ToStrTemp(out);
+}
+
+void CustomizeToolbarApply(CustomizeToolbarModel* m) {
+    TempStr layout = CustomizeToolbarLayoutTemp(m);
+    logf("CustomizeToolbarApply: '%s'\n", layout);
+    if (!str::Eq(gSettings->toolbarCustomLayout, layout)) {
+        str::ReplaceWithCopy(&gSettings->toolbarCustomLayout, layout);
+    }
+    ScheduleSaveSettings();
+    RebuildToolbarsForLayout();
+}
+
+// for -dbg-control TestCustomizeToolbar: both lists, '*' marks the selected row
+TempStr CustomizeToolbarStateTemp(CustomizeToolbarModel* m) {
+    str::Builder out;
+    out.Append(StrL("available:"));
+    for (int i = 0; i < len(m->available); i++) {
+        out.Append(fmt(" %s%s", i == m->availSel ? StrL("*") : StrL(""), ToolbarItemLayoutName(m->available[i])));
+    }
+    out.Append(StrL("\ntoolbar:"));
+    for (int i = 0; i < len(m->toolbar); i++) {
+        out.Append(fmt(" %s%s", i == m->toolbarSel ? StrL("*") : StrL(""), ToolbarItemLayoutName(m->toolbar[i])));
+    }
+    out.Append(fmt("\nlayout: %s\n", CustomizeToolbarLayoutTemp(m)));
+    return ToStrTemp(out);
+}
+
 void TogglePdfAnnotationsToolbar(MainWindow* win) {
     if (!win) {
         return;

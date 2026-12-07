@@ -11818,6 +11818,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowChangeLanguageDialog(win);
             break;
 
+        case CmdCustomizeToolbar:
+            ShowCustomizeToolbarDialog(win);
+            break;
+
         case CmdToggleSidebar:
             ToggleSidebar(win);
             break;

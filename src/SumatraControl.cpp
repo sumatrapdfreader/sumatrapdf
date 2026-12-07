@@ -1286,6 +1286,13 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestCustomizeToolbar: {
+            i32 arg = -1;
+            IntArg(req, 1, arg);
+            AppendTestResult(req, 0, CustomizeToolbarDialogTestTemp(StringArg(req, 0), arg));
+            break;
+        }
+
         case ControlCmd::TestContentHash: {
             if (str::Eq(StringArg(req, 0), StrL("hooks"))) {
                 i32 stallMs = 0;
