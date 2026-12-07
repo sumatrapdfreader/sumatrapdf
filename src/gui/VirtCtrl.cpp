@@ -821,6 +821,12 @@ static bool VirtRootMatches(VirtRoot* root, Str classFilter, Str& clsOut) {
     return len(classFilter) == 0 || str::Eq(clsOut, classFilter);
 }
 
+void HideAllVirtTooltips() {
+    for (VirtRoot* root : gLiveVirtRoots) {
+        root->HideTooltip();
+    }
+}
+
 void AppendVirtTreeDump(str::Builder& out, Str classFilter) {
     for (VirtRoot* root : gLiveVirtRoots) {
         Str cls;

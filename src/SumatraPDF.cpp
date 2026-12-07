@@ -14876,6 +14876,10 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             if (!wp && win) {
                 HideToolbarHoverDropdown(win);
             }
+            // the toolbar / tab tip under the mouse would stay on top of the other app
+            if (!wp) {
+                HideAllVirtTooltips();
+            }
             break;
 
         case WM_APPCOMMAND: {
