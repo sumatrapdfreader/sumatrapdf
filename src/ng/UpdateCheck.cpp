@@ -88,11 +88,12 @@ static const Str updateInfoURLs[] = {
 
 #ifndef kWebisteDownloadPageURL
 #if OS_LINUX
-#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/linux/download-free-pdf-viewer"
+// there's no Linux page; /download is the Windows one, which lists the rest
+#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/download"
 #elif OS_DARWIN
 #define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/mac/download-free-pdf-viewer"
 #else
-#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/download-free-pdf-viewer"
+#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/download"
 #endif
 #endif
 // clang-format on
@@ -144,7 +145,7 @@ bool StartInstallerAutoUpgrade(Str installerPath) {
     TempStr installerSigner = GetExecutableSignerTemp(installerPath);
     if (len(expectedSigner) == 0 || len(installerSigner) == 0 || !str::Eq(expectedSigner, installerSigner) ||
         !IsPEFileSigned(installerPath)) {
-        logf("StartInstallerAutoUpgrade: refusing an update with an untrusted signature\n");
+        UpdateErrorSet(StrL("The downloaded installer isn't signed by the same publisher as this SumatraPDF."));
         return false;
     }
     // orig asks the installer (IsOurExeInstalled()). Here "not portable" means installed.
@@ -152,7 +153,7 @@ bool StartInstallerAutoUpgrade(Str installerPath) {
     logf("StartInstallerAutoUpgrade: installer cmd: '%s'\n", cmd);
     bool ok = CreateProcessHelper(installerPath, cmd);
     if (!ok) {
-        logf("StartInstallerAutoUpgrade: starting the installer failed\n");
+        UpdateErrorSet(fmt("Couldn't start the installer '%s' (error %d).", installerPath, (int)GetLastError()));
     }
     return ok;
 }
@@ -220,6 +221,48 @@ static void OpenDownloadPage(UpdateInfo* updateInfo) {
     OpenWebPage(page);
 }
 
+// Why the update in progress failed, set by the step that failed (on the
+// download's thread or the ui thread, never both at once) and shown by
+// ShowUpdateFailed on the ui thread. The first reason wins: a later step
+// failing because an earlier one did says less.
+static Str gUpdateError;
+
+void UpdateErrorSet(Str msg) {
+    logf("UpdateError: %s\n", msg);
+    if (len(gUpdateError) == 0) {
+        gUpdateError = str::Dup(msg);
+    }
+}
+
+static void UpdateErrorClear() {
+    str::FreePtr(&gUpdateError);
+}
+
+static void OnUpdateFailedAnswer(int res) {
+    if (res == MbRetOk) {
+        OpenWebPage(StrL(kWebisteDownloadPageURL));
+    }
+}
+
+// The update couldn't be installed: say why and offer the website's download
+// page.
+static void ShowUpdateFailed(MainWindow* win, UpdateInfo* updateInfo) {
+    if (len(gUpdateError) == 0) {
+        UpdateErrorSet(StrL("The update couldn't be installed."));
+    }
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    }
+    TempStr ver = updateInfo ? fmt(" %s", updateInfo->latestVer) : TempStr{};
+    TempStr msg =
+        fmt("Couldn't update SumatraPDF to version%s.\n\n%s\n\nYou can download it from the website and "
+            "install it yourself.",
+            ver, gUpdateError);
+    UpdateErrorClear();
+    MsgBoxLabeled(win, msg, Tr("SumatraPDF Update"), MbOkCancel | MbIconWarning, Tr("Download from website"),
+                  Tr("Close"), MkFunc1Void(OnUpdateFailedAnswer));
+}
+
 #if OS_LINUX
 struct PackageInstallData {
     MainWindow* win = nullptr;
@@ -256,12 +299,12 @@ static void PackageInstallFinish(PackageInstallData* d) {
     if (d->res == 126) {
         return;
     }
-    if (win) {
-        ShowWarningNotification(win, Tr("Couldn't install the update. Opening the download in the browser."),
-                                kNotif5SecsTimeOut);
+    if (d->res < 0) {
+        UpdateErrorSet(StrL("Couldn't start the package manager."));
+    } else {
+        UpdateErrorSet(fmt("The package manager failed to install the update (exit code %d).", d->res));
     }
-    Str page = d->downloadPage;
-    OpenWebPage(len(page) > 0 && IsTrustedUpdateDlUrl(page) ? page : StrL(kWebisteDownloadPageURL));
+    ShowUpdateFailed(win, nullptr);
 }
 
 static void PackageInstallAsync(PackageInstallData* d) {
@@ -329,13 +372,19 @@ static void OnInstallAnswer(UpdateInfo* updateInfo, int res) {
         DeleteUpdateDownload(installerPath);
         return;
     }
-    // if installer not downloaded tell user to download from website
+    // nothing this build can install itself (no error), or the download
+    // failed (an error that says why)
     if (!didDownloadInstaller) {
-        OpenDownloadPage(updateInfo);
+        if (len(gUpdateError) > 0) {
+            ShowUpdateFailed(updateInfo->win, updateInfo);
+        } else {
+            OpenDownloadPage(updateInfo);
+        }
         return;
     }
     if (!InstallDownloadedUpdate(updateInfo)) {
-        OpenDownloadPage(updateInfo);
+        DeleteUpdateDownload(installerPath);
+        ShowUpdateFailed(updateInfo->win, updateInfo);
     }
 }
 
@@ -351,11 +400,12 @@ static void NotifyUserOfUpdate(UpdateInfo* updateInfo) {
         FlushScheduledSaveSettings();
         if (installerPathAuto && file::Exists(installerPathAuto)) {
             if (!InstallDownloadedUpdate(updateInfo)) {
-                OpenDownloadPage(updateInfo);
+                DeleteUpdateDownload(installerPathAuto);
+                ShowUpdateFailed(updateInfo->win, updateInfo);
             }
         } else {
             logf("NotifyUserOfUpdate: auto-install requested but installer not downloaded\n");
-            OpenDownloadPage(updateInfo);
+            ShowUpdateFailed(updateInfo->win, updateInfo);
         }
         delete updateInfo;
         return;
@@ -436,10 +486,11 @@ struct UpdateFileDownload {
 static bool OnUpdateBody(void* ctx, const uint8_t* data, int n) {
     auto* d = (UpdateFileDownload*)ctx;
     if (n < 0 || d->nDownloaded + n > d->maxSize) {
-        logf("OnUpdateBody: the download is over %d MB\n", (int)(d->maxSize / (1024 * 1024)));
+        UpdateErrorSet(fmt("The download is bigger than %d MB.", (int)(d->maxSize / (1024 * 1024))));
         return false;
     }
     if (fwrite(data, 1, (size_t)n, d->f) != (size_t)n) {
+        UpdateErrorSet(fmt("Couldn't save the download: %s.", Str(strerror(errno))));
         return false;
     }
     d->nDownloaded += n;
@@ -453,7 +504,7 @@ static bool OnUpdateBody(void* ctx, const uint8_t* data, int n) {
 static bool DownloadUpdateToFile(Str url, Str path, i64 maxSize, Str sha256, const Func1<HttpProgress*>& cb) {
     FILE* f = fopen(CStrTemp(path), "wb");
     if (!f) {
-        logf("DownloadUpdateToFile: can't create '%s'\n", path);
+        UpdateErrorSet(fmt("Couldn't create '%s': %s.", path, Str(strerror(errno))));
         return false;
     }
     UpdateFileDownload d;
@@ -466,8 +517,11 @@ static bool DownloadUpdateToFile(Str url, Str path, i64 maxSize, Str sha256, con
     req.onBodyCtx = &d;
     gp::HttpRsp gr;
     bool ok = gp::HttpSend(req, &gr);
-    if (!ok || gr.status != 200) {
-        logf("DownloadUpdateToFile: '%s' failed, status %d\n", url, gr.status);
+    if (!ok) {
+        Str why = len(gr.error) > 0 ? FromGpui(gr.error) : StrL("no response");
+        UpdateErrorSet(fmt("Couldn't download %s: %s.", url, why));
+    } else if (gr.status != 200) {
+        UpdateErrorSet(fmt("Couldn't download %s: the server answered with HTTP status %d.", url, gr.status));
         ok = false;
     }
     gp::HttpRspFree(&gr);
@@ -478,6 +532,7 @@ static bool DownloadUpdateToFile(Str url, Str path, i64 maxSize, Str sha256, con
     Str body = file::ReadFile(path);
     if (len(body) != d.nDownloaded) {
         str::Free(body);
+        UpdateErrorSet(fmt("Couldn't read back the download '%s'.", path));
         return false;
     }
     u8 digest[32];
@@ -485,7 +540,7 @@ static bool DownloadUpdateToFile(Str url, Str path, i64 maxSize, Str sha256, con
     str::Free(body);
     TempStr got = str::MemToHexTemp(Str((char*)digest, 32));
     if (!str::EqI(got, sha256)) {
-        logf("DownloadUpdateToFile: sha256 is %s, expected %s\n", got, sha256);
+        UpdateErrorSet(fmt("The download is damaged: its SHA-256 is %s, expected %s.", got, sha256));
         return false;
     }
     return true;
@@ -512,10 +567,18 @@ static void DownloadUpdateAsync(DownloadUpdateAsyncData* data) {
     constexpr i64 kMaxUpdateDownloadSize = 256LL * 1024 * 1024;
     bool ok = len(installerPath) > 0 && HttpGetToFile(updateInfo->dlURL, installerPath, cb, kMaxUpdateDownloadSize);
     logf("DownloadUpdateAsync: HttpGetToFile(): ok=%d, downloaded to '%s'\n", (int)ok, installerPath);
+    if (!ok) {
+        UpdateErrorSet(fmt("Couldn't download %s.", updateInfo->dlURL));
+    }
     TempStr expectedSigner = GetExecutableSignerTemp(GetSelfExePathTemp());
     TempStr installerSigner = ok ? GetExecutableSignerTemp(installerPath) : TempStr{};
-    ok = ok && expectedSigner && installerSigner && str::Eq(expectedSigner, installerSigner) &&
-         IsPEFileSigned(installerPath);
+    bool signedOk =
+        expectedSigner && installerSigner && str::Eq(expectedSigner, installerSigner) && IsPEFileSigned(installerPath);
+    if (ok && !signedOk) {
+        UpdateErrorSet(fmt("The downloaded installer isn't signed by '%s' (it's signed by '%s').", expectedSigner,
+                           len(installerSigner) > 0 ? installerSigner : StrL("nobody")));
+    }
+    ok = ok && signedOk;
     if (ok) {
         updateInfo->installerPath = str::Dup(installerPath);
     } else {
@@ -600,12 +663,19 @@ void DownloadAndInstallPendingUpdate(MainWindow* win) {
     gPendingUpdate = nullptr;
     RemoveNotificationsForGroup(win, kNotifUpdateAvailable);
 
-    // nothing this build can install (e.g. run from the disk image)
+    // nothing this build can install: why, when it can't update itself (e.g.
+    // run from the disk image), or the build's own download (a Linux distro's
+    // package)
     if (len(updateInfo->dlURL) == 0) {
-        OpenDownloadPage(updateInfo);
+        if (len(gUpdateError) > 0) {
+            ShowUpdateFailed(win, updateInfo);
+        } else {
+            OpenDownloadPage(updateInfo);
+        }
         delete updateInfo;
         return;
     }
+    UpdateErrorClear();
     gUpdateAutoInstall = true;
     updateInfo->win = win;
 
@@ -1047,6 +1117,7 @@ void StartAsyncUpdateCheck(MainWindow* win, UpdateCheck updateCheckType) {
     }
     GetSystemTimeAsFileTime(&gSettings->timeOfLastUpdateCheck);
     gUpdateCheckInProgress = true;
+    UpdateErrorClear();
 
     // data freed in UpdateCheckFinish()
     auto* data = new UpdateCheckAsyncData();

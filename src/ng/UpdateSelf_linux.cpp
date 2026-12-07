@@ -21,6 +21,7 @@
 #include <limits.h>
 #include <spawn.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -152,14 +153,15 @@ void LinuxDeleteUpdateDownload(Str path) {
 bool LinuxReplaceAppImage(Str newPath) {
     Str appImage(getenv("APPIMAGE"));
     if (len(appImage) == 0 || len(newPath) == 0) {
+        UpdateErrorSet(StrL("Not running from an AppImage."));
         return false;
     }
     if (chmod(newPath.s, 0755) != 0) {
-        logf("LinuxReplaceAppImage: chmod('%s') failed\n", newPath);
+        UpdateErrorSet(fmt("Couldn't make '%s' executable: %s.", newPath, Str(strerror(errno))));
         return false;
     }
     if (rename(newPath.s, appImage.s) != 0) {
-        logf("LinuxReplaceAppImage: rename('%s', '%s') failed\n", newPath, appImage);
+        UpdateErrorSet(fmt("Couldn't replace '%s': %s.", appImage, Str(strerror(errno))));
         return false;
     }
     logf("LinuxReplaceAppImage: replaced '%s'\n", appImage);
@@ -247,7 +249,7 @@ bool LinuxStartRelauncher(Str exePath) {
     posix_spawn_file_actions_destroy(&fa);
     posix_spawnattr_destroy(&attr);
     if (err != 0) {
-        logf("LinuxStartRelauncher: posix_spawn failed: %d\n", err);
+        UpdateErrorSet(fmt("Couldn't start the helper that restarts SumatraPDF: %s.", Str(strerror(err))));
         return false;
     }
     logf("LinuxStartRelauncher: will start '%s' after exit\n", exePath);

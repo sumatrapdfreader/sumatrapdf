@@ -72,6 +72,10 @@ bool FindLinuxPackage(Str updateInfo, Str key, TempStr* urlOut, TempStr* sha256O
 // AppImage, .deb, .rpm and Arch packages install the next version themselves
 bool LinuxPkgInstallsItself(LinuxPkgKind kind);
 
+// ng: why the update couldn't be installed, in words for the dialog that
+// offers the website instead (ng's UpdateCheck.cpp). Also logged.
+void UpdateErrorSet(Str msg);
+
 #if OS_LINUX
 // ng: UpdateSelf_linux.cpp
 LinuxPkgKind LinuxSelfPackageKind(TempStr* keyOut);

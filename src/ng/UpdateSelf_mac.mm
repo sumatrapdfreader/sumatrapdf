@@ -21,7 +21,9 @@
 #undef BOOL
 #include "base/MacTypesShow.h"
 
+#include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -154,6 +156,7 @@ static bool IsSignedByTeam(Str appPath, Str teamId) {
     }
     if (st != errSecSuccess) {
         logf("IsSignedByTeam: '%s' failed the check '%s': %d\n", appPath, reqStr, (int)st);
+        UpdateErrorSet(fmt("The downloaded app isn't signed by the same developer as this one (error %d).", (int)st));
     }
     return st == errSecSuccess;
 }
@@ -196,20 +199,23 @@ static TempStr BundleShortVersionTemp(Str appPath) {
 bool MacCanUpdateSelf() {
     TempStr app = SelfAppBundleTemp();
     if (len(app) == 0) {
-        logf("MacCanUpdateSelf: not in an .app bundle\n");
+        UpdateErrorSet(StrL("SumatraPDF isn't running from an .app bundle."));
         return false;
     }
     if (str::Contains(app, StrL("/AppTranslocation/"))) {
-        logf("MacCanUpdateSelf: '%s' is translocated\n", app);
+        UpdateErrorSet(fmt("macOS runs SumatraPDF from a temporary read-only copy (%s). Move SumatraPDF.app to the "
+                           "Applications folder, start it from there and update again.",
+                           app));
         return false;
     }
     TempStr parent = path::GetDirTemp(app);
     if (access(parent.s, W_OK) != 0 || access(app.s, W_OK) != 0) {
-        logf("MacCanUpdateSelf: can't write '%s'\n", app);
+        UpdateErrorSet(fmt("Can't write to '%s'. It may be on a disk image or need an administrator to replace it.",
+                           app));
         return false;
     }
     if (len(SelfTeamIdTemp()) == 0) {
-        logf("MacCanUpdateSelf: not signed by a team\n");
+        UpdateErrorSet(StrL("This build of SumatraPDF isn't signed, so it can't check the update's signature."));
         return false;
     }
     return true;
@@ -227,7 +233,7 @@ bool MacInstallUpdateZip(Str zipPath) {
     char stage[PATH_MAX];
     snprintf(stage, sizeof(stage), "%s/.SumatraPDF-update-XXXXXX", parent.s);
     if (!mkdtemp(stage)) {
-        logf("MacInstallUpdateZip: mkdtemp('%s') failed\n", Str(stage));
+        UpdateErrorSet(fmt("Couldn't create a folder next to the app ('%s'): %s.", Str(stage), Str(strerror(errno))));
         return false;
     }
     Str stageDir(stage);
@@ -235,7 +241,7 @@ bool MacInstallUpdateZip(Str zipPath) {
     TempStr newApp = path::JoinTemp(stageDir, kZippedAppName);
     TempStr oldApp = path::JoinTemp(stageDir, StrL("old.app"));
     if (!RunAndWait(dittoArgv) || !dir::Exists(newApp)) {
-        logf("MacInstallUpdateZip: unpacking '%s' failed\n", zipPath);
+        UpdateErrorSet(fmt("Couldn't unpack the downloaded update '%s'.", zipPath));
         RemoveDir(stageDir);
         return false;
     }
@@ -246,7 +252,7 @@ bool MacInstallUpdateZip(Str zipPath) {
     // Sparkle refuses a bundle older than the one that is running.
     TempStr newVer = BundleShortVersionTemp(newApp);
     if (len(newVer) == 0 || CompareProgramVersion(newVer, currentVersion) < 0) {
-        logf("MacInstallUpdateZip: version '%s' is not installable over '%s'\n", newVer, currentVersion);
+        UpdateErrorSet(fmt("The downloaded version '%s' is older than this one ('%s').", newVer, currentVersion));
         RemoveDir(stageDir);
         return false;
     }
@@ -299,7 +305,7 @@ bool MacInstallUpdateZip(Str zipPath) {
     posix_spawn_file_actions_destroy(&fa);
     posix_spawnattr_destroy(&attr);
     if (err != 0) {
-        logf("MacInstallUpdateZip: starting the relauncher failed: %d\n", err);
+        UpdateErrorSet(fmt("Couldn't start the helper that replaces the app: %s.", Str(strerror(err))));
         RemoveDir(stageDir);
         return false;
     }

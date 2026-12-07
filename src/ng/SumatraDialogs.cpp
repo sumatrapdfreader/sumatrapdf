@@ -57,6 +57,9 @@ struct MsgBoxDlg {
     bool visible = false;
     Str text;
     Str caption;
+    // MsgBoxLabeled's buttons; empty: the flags' own
+    Str okText;
+    Str cancelText;
     uint flags = 0;
     Func1<int> onResult;
 };
@@ -75,6 +78,8 @@ static void FreeMsgBox() {
     gMsgBox.text = {};
     str::Free(gMsgBox.caption);
     gMsgBox.caption = {};
+    str::FreePtr(&gMsgBox.okText);
+    str::FreePtr(&gMsgBox.cancelText);
     gMsgBox.onResult = {};
 }
 
@@ -215,7 +220,8 @@ static Str PromptMnemonic(Str label) {
 
 // MessageBoxW(owner, text, caption, flags); onResult gets its return value.
 // The text is the content, not the bigger main instruction, as in a message box.
-static void NativeMsgBox(MainWindow* win, Str text, Str caption, uint flags, Func1<int> onResult) {
+static void NativeMsgBox(MainWindow* win, Str text, Str caption, uint flags, Str okText, Str cancelText,
+                         Func1<int> onResult) {
     auto* p = new NativePrompt();
     p->win = win;
     p->onResult = onResult;
@@ -228,8 +234,10 @@ static void NativeMsgBox(MainWindow* win, Str text, Str caption, uint flags, Fun
             NativePromptAdd(p, gp::PromptButton::Cancel(ToGpui(Tr("Cancel"))), MbRetCancel);
         }
     } else if (kind == MbOkCancel) {
-        NativePromptAdd(p, gp::PromptButton::Ok(ToGpui(Tr("OK"))), MbRetOk);
-        NativePromptAdd(p, gp::PromptButton::Cancel(ToGpui(Tr("Cancel"))), MbRetCancel);
+        Str ok = len(okText) > 0 ? okText : Tr("OK");
+        Str cancel = len(cancelText) > 0 ? cancelText : Tr("Cancel");
+        NativePromptAdd(p, gp::PromptButton::Ok(ToGpui(ok)), MbRetOk);
+        NativePromptAdd(p, gp::PromptButton::Cancel(ToGpui(cancel)), MbRetCancel);
     } else {
         // MB_OK: Esc closes the box, which a prompt allows for Cancel only
         NativePromptAdd(p, gp::PromptButton::Cancel(ToGpui(Tr("OK"))), MbRetOk);
@@ -260,7 +268,8 @@ static void NativeUnsavedDialog(MainWindow* win, Str fileName, Func1<int> onChoi
     NativePromptShow(p, gp::PromptLevel::Info, instr, Tr("Save changes?"), Tr("Unsaved changes"), p->n - 1);
 }
 
-void MsgBox(MainWindow* win, Str text, Str caption, uint flags, Func1<int> onResult) {
+static void ShowMsgBox(MainWindow* win, Str text, Str caption, uint flags, Str okText, Str cancelText,
+                       Func1<int> onResult) {
     // a second message box would drop the first one's answer on the floor
     if (gMsgBox.visible) {
         FinishMsgBox(MbRetCancel);
@@ -276,19 +285,30 @@ void MsgBox(MainWindow* win, Str text, Str caption, uint flags, Func1<int> onRes
     // orig's MessageBoxW, where the system's box can be shown
     if (NativeMsgBoxEnabled()) {
         logf("MsgBox (system): '%s' / '%s' flags 0x%x\n", caption, text, flags);
-        NativeMsgBox(win, text, len(caption) > 0 ? caption : Str(kAppName), flags, onResult);
+        NativeMsgBox(win, text, len(caption) > 0 ? caption : Str(kAppName), flags, okText, cancelText, onResult);
         return;
     }
     gMsgBox.win = win;
     gMsgBox.host = ToolWindowActiveOf(win);
     gMsgBox.text = str::Dup(text);
     gMsgBox.caption = str::Dup(len(caption) > 0 ? caption : Str(kAppName));
+    gMsgBox.okText = str::Dup(okText);
+    gMsgBox.cancelText = str::Dup(cancelText);
     gMsgBox.flags = flags;
     gMsgBox.onResult = onResult;
     gMsgBox.visible = true;
     DialogsTrackFrameDialog(IsMsgBoxVisible, [] { return gMsgBox.win; }, CancelMsgBox);
     logf("MsgBox: '%s' / '%s' flags 0x%x\n", caption, text, flags);
     AppShellInvalidate(win);
+}
+
+void MsgBox(MainWindow* win, Str text, Str caption, uint flags, Func1<int> onResult) {
+    ShowMsgBox(win, text, caption, flags, {}, {}, onResult);
+}
+
+void MsgBoxLabeled(MainWindow* win, Str text, Str caption, uint flags, Str okText, Str cancelText,
+                   Func1<int> onResult) {
+    ShowMsgBox(win, text, caption, flags, okText, cancelText, onResult);
 }
 
 // orig's MessageBoxWarning (SumatraPDF.cpp): a warning box with just OK
@@ -342,6 +362,12 @@ static gp::El* MsgBoxEl(gp::Ctx* cx) {
     bool showCancel = kind != (int)MbOk;
     Str okText = isYesNo ? Tr("Yes") : Tr("OK");
     Str cancelText = isYesNo ? Tr("No") : Tr("Cancel");
+    if (len(gMsgBox.okText) > 0) {
+        okText = gMsgBox.okText;
+    }
+    if (len(gMsgBox.cancelText) > 0) {
+        cancelText = gMsgBox.cancelText;
+    }
 
     gpc::AlertDialog* dlg = gpc::AlertDialog::New(cx)
                                 ->Open(true)
