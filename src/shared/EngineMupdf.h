@@ -190,6 +190,8 @@ class EngineMupdf : public EngineBase {
     AtomicInt renderPalettized = 0;
     fz_document* _doc = nullptr;
     pdf_document* pdfdoc = nullptr;
+    // EPLAN link highlights: 0 not checked yet, 1 the document defines highlight(), -1 not
+    int eplanHighlightChecked = 0;
     // chapter-major page info; index [chapter - 1] is that chapter's pages
     // (index [page - 1] within). An unlaid chapter has a single placeholder
     // entry; LayOutChapter() appends the rest once the real count is known.

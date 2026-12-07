@@ -58,7 +58,8 @@ constexpr int kFindFlashIntervalMs = 200;
 void ForwardSearchMarkTick(MainWindow* win, int elapsedMs);
 void FindFlashTick(MainWindow* win, int elapsedMs);
 void ShowForwardSearchResult(MainWindow* win, Str fileName, int line, int col, int ret, int page, Vec<Rect>& rects);
-void ShowLinkDestHighlight(MainWindow* win, int pageNo, RectF dest);
+// always: show it even with HighlightLinkDestination off
+void ShowLinkDestHighlight(MainWindow* win, int pageNo, RectF dest, bool always = false);
 TempStr LinkDestHighlightResultTemp(int* exitCodeOut);
 // double-click on the canvas: ask the .synctex / .pdfsync file where this came
 // from and open it in the configured editor. true if it handled the click.

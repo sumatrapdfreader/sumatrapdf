@@ -19,6 +19,7 @@ struct LinkHandler : ILinkHandler {
     bool GoToPrevPage(bool toBottom = false) override;
     void ScrollTo(IPageDestination* dest) override;
     void ScrollTo(int pageNo, RectF rect, float zoom) override;
+    void MarkDestination(int pageNo, RectF rect) override;
     void LaunchURL(Str uri) override;
     void LaunchFile(Str path, IPageDestination* remoteLink) override;
     TocItem* FindTocItem(TocItem* item, Str name, bool partially) override;

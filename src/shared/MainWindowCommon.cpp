@@ -289,6 +289,14 @@ void LinkHandler::ScrollTo(int pageNo, RectF rect, float zoom) {
     ShowLinkDestHighlight(win, pageNo, rect);
 }
 
+void LinkHandler::MarkDestination(int pageNo, RectF rect) {
+    if (!win || !win->ctrl || !win->IsDocLoaded()) {
+        return;
+    }
+    // the document asks for it, as Acrobat shows it: not up to HighlightLinkDestination
+    ShowLinkDestHighlight(win, pageNo, rect, true);
+}
+
 void LinkHandler::LaunchURL(Str uri) {
     if (len(uri) == 0) {
         /* ignore missing URLs */;

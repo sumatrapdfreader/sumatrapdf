@@ -259,6 +259,10 @@ struct PageDestinationMupdf : IPageDestination {
     // /XYZ zoom level requested by the link (1.0 = 100%). 0 means
     // "not specified" — caller should use document default.
     float destZoom = 0.f;
+    // a box to mark after the jump, from the link's own script (EPLAN's
+    // highlight(), see ApplyEplanHighlights); 0 if none
+    int markPageNo = 0;
+    RectF markRect;
 
     PageDestinationMupdf(fz_link* l, fz_outline* o) {
         // exactly one must be provided
@@ -3088,6 +3092,126 @@ static void ResolveXpNamedDests(fz_context* ctx, pdf_document* doc, PageDestinat
     menu->returns = resolved;
 }
 
+// EPLAN schematics (discussion #3446): a cross-reference link is a /GoTo to the
+// page with /Fit, and a /Next JavaScript action "highlight(page, [x0, y0, x1, y1]);"
+// whose document-level function blinks a red box at the target in Acrobat (it adds
+// a button field and toggles it with app.setInterval). Parse the call without
+// running JS; page is 0-based, the rect in that page's PDF user space.
+static bool ParseEplanHighlightCall(Str js, int* pageIdx, fz_rect* rect) {
+    int start = str::IndexOf(js, StrL("highlight("));
+    if (start < 0) {
+        return false;
+    }
+    // a whole identifier, not e.g. "myhighlight("
+    if (start > 0) {
+        char prev = js.s[start - 1];
+        if (str::IsAlNum(prev) || prev == '_' || prev == '$' || prev == '.') {
+            return false;
+        }
+    }
+    TempStr call = str::DupTemp(Str(js.s + start + 10, js.len - start - 10));
+    char* s = call.s;
+    char* end = nullptr;
+    long page = strtol(s, &end, 10);
+    if (end == s || page < 0) {
+        return false;
+    }
+    s = end;
+    auto expect = [&s](char c) {
+        while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') {
+            s++;
+        }
+        if (*s != c) {
+            return false;
+        }
+        s++;
+        return true;
+    };
+    if (!expect(',') || !expect('[')) {
+        return false;
+    }
+    float v[4];
+    for (int i = 0; i < 4; i++) {
+        if (i > 0 && !expect(',')) {
+            return false;
+        }
+        v[i] = strtof(s, &end);
+        if (end == s) {
+            return false;
+        }
+        s = end;
+    }
+    if (!expect(']') || !expect(')')) {
+        return false;
+    }
+    *pageIdx = (int)page;
+    *rect = fz_make_rect(std::min(v[0], v[2]), std::min(v[1], v[3]), std::max(v[0], v[2]), std::max(v[1], v[3]));
+    return !fz_is_empty_rect(*rect);
+}
+
+// the document-level script defines EPLAN's highlight() (it draws with addField),
+// so a highlight() call in a link isn't some other script's function
+static bool DocJsDefinesEplanHighlight(fz_context* ctx, pdf_document* doc) {
+    pdf_obj* tree = nullptr;
+    bool found = false;
+    fz_var(tree);
+    fz_var(found);
+    fz_try(ctx) {
+        tree = pdf_load_name_tree(ctx, doc, PDF_NAME(JavaScript));
+        int n = pdf_dict_len(ctx, tree);
+        for (int i = 0; i < n && !found; i++) {
+            pdf_obj* jsObj = pdf_dict_get_val(ctx, tree, i);
+            if (pdf_is_dict(ctx, jsObj)) {
+                jsObj = pdf_dict_get(ctx, jsObj, PDF_NAME(JS));
+            }
+            if (!jsObj) {
+                continue;
+            }
+            char* js = pdf_load_stream_or_string_as_utf8(ctx, jsObj);
+            Str s(js);
+            found = str::Contains(s, StrL("function highlight")) && str::Contains(s, StrL("addField"));
+            fz_free(ctx, js);
+        }
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, tree);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        found = false;
+    }
+    return found;
+}
+
+// the first highlight() call in an action's /Next chain (a dict or an array)
+static bool FindEplanHighlightInChain(fz_context* ctx, pdf_obj* action, int depth, int* pageIdx, fz_rect* rect) {
+    // a malformed file can loop its /Next chain
+    if (!action || depth > 8) {
+        return false;
+    }
+    if (pdf_is_array(ctx, action)) {
+        int n = pdf_array_len(ctx, action);
+        for (int i = 0; i < n; i++) {
+            if (FindEplanHighlightInChain(ctx, pdf_array_get(ctx, action, i), depth + 1, pageIdx, rect)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (pdf_name_eq(ctx, pdf_dict_get(ctx, action, PDF_NAME(S)), PDF_NAME(JavaScript))) {
+        pdf_obj* jsObj = pdf_dict_get(ctx, action, PDF_NAME(JS));
+        if (jsObj) {
+            char* js = pdf_load_stream_or_string_as_utf8(ctx, jsObj);
+            bool ok = ParseEplanHighlightCall(Str(js), pageIdx, rect);
+            fz_free(ctx, js);
+            if (ok) {
+                return true;
+            }
+        }
+    }
+    return FindEplanHighlightInChain(ctx, pdf_dict_get(ctx, action, PDF_NAME(Next)), depth + 1, pageIdx, rect);
+}
+
 // Altium schematic PDFs (and similar) put component metadata on /Link annots
 // whose action is Acrobat JavaScript: either app.popUpMenu("...") inline, or a
 // call to a named ShowCompProps_* function in catalog /Names /JavaScript.
@@ -3202,6 +3326,84 @@ static void AppendJsMenuLinks(fz_context* ctx, pdf_document* doc, pdf_page* pdfp
         VecAppend(links, pel);
     }
     str::Free(menuFnChecked);
+}
+
+// EPLAN: give each cross-reference link on the page the box its highlight() call
+// would blink, so following the link marks it (see ParseEplanHighlightCall).
+// *docChecked caches DocJsDefinesEplanHighlight per document (0: not yet, 1: yes, -1: no).
+static void ApplyEplanHighlights(fz_context* ctx, pdf_document* doc, pdf_page* pdfpage, int pageNo,
+                                 Vec<PageElementDestination*>& links, int* docChecked) {
+    pdf_obj* annots = nullptr;
+    int n = 0;
+    fz_matrix ctm{};
+    fz_try(ctx) {
+        fz_rect mediabox;
+        pdf_page_transform(ctx, pdfpage, &mediabox, &ctm);
+        pdf_obj* pageObj = pdf_lookup_page_obj(ctx, doc, pageNo - 1);
+        annots = pdf_dict_get(ctx, pageObj, PDF_NAME(Annots));
+        n = pdf_array_len(ctx, annots);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return;
+    }
+    int nPages = pdf_count_pages(ctx, doc);
+    for (int i = 0; i < n; i++) {
+        int pageIdx = -1;
+        fz_rect target{};
+        fz_rect src{};
+        bool found = false;
+        fz_try(ctx) {
+            pdf_obj* annot = pdf_array_get(ctx, annots, i);
+            if (pdf_name_eq(ctx, pdf_dict_get(ctx, annot, PDF_NAME(Subtype)), PDF_NAME(Link))) {
+                pdf_obj* action = pdf_dict_get(ctx, annot, PDF_NAME(A));
+                // only a jump with the highlight chained after it, as EPLAN writes them
+                bool isGoTo = pdf_name_eq(ctx, pdf_dict_get(ctx, action, PDF_NAME(S)), PDF_NAME(GoTo));
+                if (isGoTo &&
+                    FindEplanHighlightInChain(ctx, pdf_dict_get(ctx, action, PDF_NAME(Next)), 0, &pageIdx, &target)) {
+                    src = fz_transform_rect(pdf_dict_get_rect(ctx, annot, PDF_NAME(Rect)), ctm);
+                    found = pageIdx < nPages;
+                }
+            }
+            if (found) {
+                // the rect is in the target page's space, not this page's
+                fz_rect mediabox;
+                fz_matrix targetCtm;
+                pdf_obj* targetObj = pdf_lookup_page_obj(ctx, doc, pageIdx);
+                pdf_page_obj_transform(ctx, targetObj, &mediabox, &targetCtm);
+                target = fz_transform_rect(target, targetCtm);
+            }
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+            found = false;
+        }
+        if (!found) {
+            continue;
+        }
+        if (*docChecked == 0) {
+            *docChecked = DocJsDefinesEplanHighlight(ctx, doc) ? 1 : -1;
+        }
+        if (*docChecked < 0) {
+            return;
+        }
+        RectF srcRc = ToRectF(src);
+        for (PageElementDestination* pel : links) {
+            IPageDestination* d = pel->AsLink();
+            if (!d || d->GetKind() != kindDestinationMupdf) {
+                continue;
+            }
+            // the link's own box on this page; d->GetRect() is the destination
+            RectF r = pel->rect;
+            if (fabsf(r.x - srcRc.x) > 1.f || fabsf(r.y - srcRc.y) > 1.f || fabsf(r.dx - srcRc.dx) > 1.f ||
+                fabsf(r.dy - srcRc.dy) > 1.f) {
+                continue;
+            }
+            auto* md = (PageDestinationMupdf*)d;
+            md->markPageNo = pageIdx + 1;
+            md->markRect = ToRectF(target);
+        }
+    }
 }
 
 // Acrobat keeps /Info from an earlier trailer when an incremental update omits it (issue #1846).
@@ -7469,6 +7671,7 @@ static FzPageInfo* GetFzPageInfoLocked(const PageRenderScope& scope, Location lo
     if (e->pdfdoc && pdfpage) {
         fz_try(ctx) {
             AppendJsMenuLinks(ctx, e->pdfdoc, pdfpage, pageNo, pageInfo->links);
+            ApplyEplanHighlights(ctx, e->pdfdoc, pdfpage, pageNo, pageInfo->links, &e->eplanHighlightChecked);
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
@@ -8889,6 +9092,9 @@ static void HandleLinkMupdf(EngineMupdf* e, IPageDestination* dest, ILinkHandler
     int pageNo = e->PageNoFromLocation(loc);
     RectF r{link->destX, link->destY, link->destW, link->destH};
     linkHandler->ScrollTo(pageNo, r, link->destZoom);
+    if (link->markPageNo > 0) {
+        linkHandler->MarkDestination(link->markPageNo, link->markRect);
+    }
 }
 
 bool EngineMupdf::HandleLink(IPageDestination* dest, ILinkHandler* linkHandler) {

@@ -616,8 +616,14 @@ TempStr LinkDestHighlightResultTemp(int* exitCodeOut) {
         return finish(2, str::DupTemp(StrL("NOTREADY no-window")));
     }
     int n = len(win->fwdSearchMark.rects);
-    return finish(0, fmt("OK show=%d page=%d nrects=%d enabled=%d", win->fwdSearchMark.show ? 1 : 0,
-                         win->fwdSearchMark.page, n, gSettings && gSettings->highlightLinkDestination ? 1 : 0));
+    // the first mark, in page coordinates
+    TempStr rc = TempStr{};
+    if (n > 0) {
+        Rect r = win->fwdSearchMark.rects[0];
+        rc = fmt(" rect=%d,%d,%d,%d", r.x, r.y, r.dx, r.dy);
+    }
+    return finish(0, fmt("OK show=%d page=%d nrects=%d enabled=%d%s", win->fwdSearchMark.show ? 1 : 0,
+                         win->fwdSearchMark.page, n, gSettings && gSettings->highlightLinkDestination ? 1 : 0, rc));
 }
 
 // Parse a DDE quoted string starting at off (content after the opening ").
@@ -2547,13 +2553,13 @@ bool OnInverseSearch(MainWindow* win, int x, int y) {
 // (issues #1085, #5945). Always fades; ForwardSearch.HighlightPermanent stays
 // a SyncTeX-only option. Held longer than SyncTeX (kHideLinkDestMarkDelayInMs)
 // so the mark is still visible after the page jump.
-void ShowLinkDestHighlight(MainWindow* win, int pageNo, RectF dest) {
+void ShowLinkDestHighlight(MainWindow* win, int pageNo, RectF dest, bool always) {
     if (!win || !win->AsFixed()) {
         return;
     }
     VecReset(win->fwdSearchMark.rects);
     win->fwdSearchMark.show = false;
-    if (!gSettings || !gSettings->highlightLinkDestination) {
+    if (!gSettings || (!gSettings->highlightLinkDestination && !always)) {
         return;
     }
     DisplayModel* dm = win->AsFixed();

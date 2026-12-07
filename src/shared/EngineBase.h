@@ -23,6 +23,8 @@ struct ILinkHandler {
     virtual bool GoToPrevPage(bool toBottom = false) = 0;
     virtual void ScrollTo(IPageDestination*) = 0;
     virtual void ScrollTo(int pageNo, RectF rect, float zoom) = 0;
+    // flash a box the document asks to point out after a jump (EPLAN links)
+    virtual void MarkDestination(int pageNo, RectF rect) = 0;
     virtual void LaunchURL(Str) = 0;
     virtual void LaunchFile(Str path, IPageDestination*) = 0;
     // first ToC entry whose title (partially) matches name; nullptr if none
