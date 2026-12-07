@@ -22,7 +22,8 @@ TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut);
 TempStr GoToFindMatchResultTemp(Str word, Str typed, int* exitCodeOut = nullptr);
-TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut = nullptr);
+// zoom: percent, or a virtual zoom such as kZoomFitPage
+TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut = nullptr, float zoom = 200);
 TempStr GetTocResultTemp(Str path, int* exitCodeOut = nullptr);
 TempStr MigrateTabResultTemp(int srcWin, int tabIdx, int dstWin, int* exitCodeOut);
 TempStr PageLinksResultTemp(Str path, int pageNo, int* exitCodeOut = nullptr, const PointF* hit = nullptr);

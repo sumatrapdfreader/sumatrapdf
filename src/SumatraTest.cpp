@@ -760,7 +760,7 @@ TempStr RenumberSelResultTemp(int layoutChapter, int* exitCodeOut) {
 
 // Follow the first internal link on page 1 after pinning the viewport to the
 // left; used by tests/issue-5064.ts (issue #5064).
-TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut) {
+TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut, float zoom) {
     str::Builder out;
     auto fail = [&](Str msg) -> Str {
         out.Append(msg);
@@ -780,8 +780,8 @@ TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut) {
         return fail(StrL("NOTREADY no-doc"));
     }
 
-    dm->SetZoomVirtual(200, nullptr);
-    dm->Relayout(200, dm->rotation);
+    dm->SetZoomVirtual(zoom, nullptr);
+    dm->Relayout(zoom, dm->rotation);
     dm->viewPort.x = 0;
     dm->RecalcVisibleParts();
     dm->RenderVisibleParts();
@@ -797,11 +797,20 @@ TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut) {
     int after = dm->viewPort.x;
     int delta = after - before;
     bool ok = delta >= minViewportDelta;
+    // where the destination's top-left ended up in the canvas, for vertical checks
+    TempStr where = TempStr{};
+    RectF destRc = dest->GetRect();
+    int destPage = dest->pageNo;
+    if (destPage > 0 && destRc.x != kDestUseDefault && destRc.y != kDestUseDefault) {
+        Point pt = dm->CvtToScreen(destPage, destRc.TL());
+        where = fmt(" dest_rect=%g,%g,%g,%g dest_screen=%d,%d viewport=%d,%d,%d,%d", destRc.x, destRc.y, destRc.dx,
+                    destRc.dy, pt.x, pt.y, dm->viewPort.x, dm->viewPort.y, dm->viewPort.dx, dm->viewPort.dy);
+    }
     if (ok) {
-        out.Append(fmt("OK viewport_before=%d viewport_after=%d delta=%d\n", before, after, delta));
+        out.Append(fmt("OK viewport_before=%d viewport_after=%d delta=%d%s\n", before, after, delta, where));
     } else {
-        out.Append(
-            fmt("FAIL viewport_before=%d viewport_after=%d delta=%d min=%d\n", before, after, delta, minViewportDelta));
+        out.Append(fmt("FAIL viewport_before=%d viewport_after=%d delta=%d min=%d%s\n", before, after, delta,
+                       minViewportDelta, where));
     }
     if (exitCodeOut) {
         *exitCodeOut = ok ? 0 : 1;
