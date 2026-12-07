@@ -7,6 +7,11 @@
 // rest arrives with the step that needs it.
 
 #include "gui/GpuiBridge.h"
+
+#if !OS_WIN
+#include <unistd.h>
+#endif
+
 #include "base/File.h"
 #include "base/SquareTreeParser.h"
 #include "base/Http.h"
@@ -7593,7 +7598,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             WriteCurrentLogToFile(path);
             WasmDownloadFile(path);
 #else
-            WriteCurrentLogToFile(path);
+            // the log file has earlier runs too: open it as it is
+            if (len(gLogFilePath) == 0 || !file::Exists(path)) {
+                WriteCurrentLogToFile(path);
+            }
             LaunchFileIfExists(path);
 #endif
             break;
@@ -8576,6 +8584,36 @@ static void RunStartupActions(MainWindow* win, bool restoredSession) {
 #endif
 }
 
+// orig's GetLogFilePathTemp(). ng: the application data directory stands in
+// for orig's build-specific one, as for the crash info.
+// Unlike orig (only with -log), ng always logs to it, so a failure such as a
+// self-update that fell back to the browser can be looked into afterwards.
+// That log is appended to: another instance (one handing its files to the
+// running one, or the relaunch after an update) may be writing it too. A big
+// one is moved to sumatra-log-prev.txt first. -log starts it afresh.
+static void StartDefaultLogFile(bool fresh) {
+#if !OS_WASM
+    TempStr logPath = GetPathInAppDataDirTemp(StrL("sumatra-log.txt"));
+    if (len(logPath) == 0) {
+        return;
+    }
+    dir::CreateForFile(logPath);
+    constexpr i64 kMaxLogFileSize = 4 * 1024 * 1024;
+    if (!fresh && file::GetSize(logPath) > kMaxLogFileSize) {
+        file::RenameReplace(GetPathInAppDataDirTemp(StrL("sumatra-log-prev.txt")), logPath);
+    }
+    StartLogToFile(logPath, fresh);
+#if OS_WIN
+    int pid = (int)GetCurrentProcessId();
+#else
+    int pid = (int)getpid();
+#endif
+    logf("------------- SumatraPDF %s started, pid %d\n", currentVersion, pid);
+#else
+    (void)fresh;
+#endif
+}
+
 int GpuiMain(int argc, char** argv) {
     int toolRes = MaybeRunCliTool(argc, argv);
     if (toolRes != kNoCliTool) {
@@ -8633,15 +8671,15 @@ int GpuiMain(int argc, char** argv) {
     if (gFlags->startPerfLog) {
         StartPerfLog();
     }
-    if (len(gFlags->logFile) > 0) {
+    // the installer and uninstaller start their own log
+    bool noLogHere = gFlags->uninstall || gFlags->install || gFlags->fastInstall || gFlags->runInstallNow ||
+                     gFlags->justExtractFiles || gFlags->quickLookAgent;
+    if (noLogHere) {
+        // nothing
+    } else if (len(gFlags->logFile) > 0) {
         StartLogToFile(gFlags->logFile, true);
-    } else if (gFlags->log) {
-        // orig's GetLogFilePathTemp(). ng: the application data directory
-        // stands in for orig's build-specific one, as for the crash info
-        TempStr logPath = GetPathInAppDataDirTemp(StrL("sumatra-log.txt"));
-        if (len(logPath) > 0) {
-            StartLogToFile(logPath, true);
-        }
+    } else {
+        StartDefaultLogFile(gFlags->log);
     }
     if (len(gFlags->updateSelfTo) > 0) {
         UpdateSelfTo(gFlags->updateSelfTo, gFlags->sleepMs);
