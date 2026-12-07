@@ -7098,6 +7098,13 @@ bool EngineCanEditBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit) {
     if (edit == PdfBookmarkEdit::MoveDown) {
         return item->next != nullptr;
     }
+    if (edit == PdfBookmarkEdit::Indent) {
+        // under the bookmark before it
+        return VecLast(path) > 0;
+    }
+    if (edit == PdfBookmarkEdit::Outdent) {
+        return len(path) > 1;
+    }
     return true;
 }
 
@@ -7146,6 +7153,97 @@ static bool SwapPdfBookmarks(fz_context* ctx, pdf_obj* first, pdf_obj* second) {
         for (auto* obj : keep) {
             pdf_drop_obj(ctx, obj);
         }
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return true;
+}
+
+// takes obj out of its parent's list of children; it keeps its own children
+static void UnlinkPdfBookmark(fz_context* ctx, pdf_obj* obj) {
+    pdf_obj* parent = pdf_dict_get(ctx, obj, PDF_NAME(Parent));
+    pdf_obj* prev = pdf_dict_get(ctx, obj, PDF_NAME(Prev));
+    pdf_obj* next = pdf_dict_get(ctx, obj, PDF_NAME(Next));
+    SetBookmarkLink(ctx, prev ? prev : parent, prev ? PDF_NAME(Next) : PDF_NAME(First), next);
+    SetBookmarkLink(ctx, next ? next : parent, next ? PDF_NAME(Prev) : PDF_NAME(Last), prev);
+    pdf_dict_del(ctx, obj, PDF_NAME(Prev));
+    pdf_dict_del(ctx, obj, PDF_NAME(Next));
+}
+
+static void AppendPdfBookmarkChild(fz_context* ctx, pdf_obj* parent, pdf_obj* obj) {
+    pdf_obj* last = pdf_dict_get(ctx, parent, PDF_NAME(Last));
+    pdf_dict_put(ctx, obj, PDF_NAME(Parent), parent);
+    if (last) {
+        pdf_dict_put(ctx, last, PDF_NAME(Next), obj);
+        pdf_dict_put(ctx, obj, PDF_NAME(Prev), last);
+    } else {
+        pdf_dict_put(ctx, parent, PDF_NAME(First), obj);
+    }
+    pdf_dict_put(ctx, parent, PDF_NAME(Last), obj);
+}
+
+static void InsertPdfBookmarkAfter(fz_context* ctx, pdf_obj* sibling, pdf_obj* obj) {
+    pdf_obj* parent = pdf_dict_get(ctx, sibling, PDF_NAME(Parent));
+    pdf_obj* next = pdf_dict_get(ctx, sibling, PDF_NAME(Next));
+    pdf_dict_put(ctx, obj, PDF_NAME(Parent), parent);
+    pdf_dict_put(ctx, obj, PDF_NAME(Prev), sibling);
+    SetBookmarkLink(ctx, obj, PDF_NAME(Next), next);
+    pdf_dict_put(ctx, sibling, PDF_NAME(Next), obj);
+    pdf_dict_put(ctx, next ? next : parent, next ? PDF_NAME(Prev) : PDF_NAME(Last), obj);
+}
+
+// Sets /Count of node and its descendants after bookmarks moved: an open item
+// counts its visible descendants, a closed one (negative /Count) them negated.
+// Returns how many descendants show when node is open
+static int FixPdfBookmarkCounts(fz_context* ctx, pdf_obj* node, bool isRoot, int depth) {
+    int visible = 0;
+    int n = 0;
+    for (pdf_obj* c = pdf_dict_get(ctx, node, PDF_NAME(First)); c && depth < 64 && n < 100000;
+         c = pdf_dict_get(ctx, c, PDF_NAME(Next)), n++) {
+        int below = FixPdfBookmarkCounts(ctx, c, false, depth + 1);
+        bool open = pdf_dict_get_int(ctx, c, PDF_NAME(Count)) >= 0;
+        visible += 1 + (open ? below : 0);
+    }
+    if (isRoot) {
+        pdf_dict_put_int(ctx, node, PDF_NAME(Count), visible);
+    } else if (visible == 0) {
+        pdf_dict_del(ctx, node, PDF_NAME(Count));
+    } else {
+        bool closed = pdf_dict_get_int(ctx, node, PDF_NAME(Count)) < 0;
+        pdf_dict_put_int(ctx, node, PDF_NAME(Count), closed ? -visible : visible);
+    }
+    return visible;
+}
+
+// Indent: obj becomes the last child of the bookmark before it. Outdent: it
+// goes after its parent, one level up; the bookmarks after it stay where they are
+static bool ShiftPdfBookmark(fz_context* ctx, pdf_document* doc, pdf_obj* obj, bool indent) {
+    pdf_obj* root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Outlines");
+    pdf_obj* parent = pdf_dict_get(ctx, obj, PDF_NAME(Parent));
+    pdf_obj* target = indent ? pdf_dict_get(ctx, obj, PDF_NAME(Prev)) : parent;
+    if (!root || !parent || !target || (!indent && pdf_to_num(ctx, parent) == pdf_to_num(ctx, root))) {
+        return false;
+    }
+    pdf_keep_obj(ctx, obj);
+    pdf_keep_obj(ctx, target);
+    fz_try(ctx) {
+        UnlinkPdfBookmark(ctx, obj);
+        if (indent) {
+            AppendPdfBookmarkChild(ctx, target, obj);
+            // open the new parent, so the moved bookmark stays in view
+            int count = pdf_dict_get_int(ctx, target, PDF_NAME(Count));
+            if (count < 0) {
+                pdf_dict_put_int(ctx, target, PDF_NAME(Count), -count);
+            }
+        } else {
+            InsertPdfBookmarkAfter(ctx, target, obj);
+        }
+        FixPdfBookmarkCounts(ctx, root, true, 0);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, target);
+        pdf_drop_obj(ctx, obj);
     }
     fz_catch(ctx) {
         fz_rethrow(ctx);
@@ -7210,6 +7308,9 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
             return SwapPdfBookmarks(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Prev)), obj);
         case PdfBookmarkEdit::MoveDown:
             return SwapPdfBookmarks(ctx, obj, pdf_dict_get(ctx, obj, PDF_NAME(Next)));
+        case PdfBookmarkEdit::Indent:
+        case PdfBookmarkEdit::Outdent:
+            return ShiftPdfBookmark(ctx, doc, obj, edit == PdfBookmarkEdit::Indent);
         default:
             return false;
     }

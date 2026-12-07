@@ -84,13 +84,28 @@ static PdfBookmarkEdit BookmarkEditForCommand(int cmd) {
             return PdfBookmarkEdit::MoveUp;
         case CmdMovePdfBookmarkDown:
             return PdfBookmarkEdit::MoveDown;
+        case CmdIndentPdfBookmark:
+            return PdfBookmarkEdit::Indent;
+        case CmdOutdentPdfBookmark:
+            return PdfBookmarkEdit::Outdent;
         default:
             return PdfBookmarkEdit::Add;
     }
 }
 
+const int gPdfBookmarkCmds[] = {
+    CmdAddPdfBookmark,    CmdAddPdfBookmarkChild, CmdRenamePdfBookmark, CmdDeletePdfBookmark,  CmdSetPdfBookmarkPage,
+    CmdMovePdfBookmarkUp, CmdMovePdfBookmarkDown, CmdIndentPdfBookmark, CmdOutdentPdfBookmark,
+};
+const int gPdfBookmarkCmdsCount = dimofi(gPdfBookmarkCmds);
+
 bool IsPdfBookmarkCommand(int cmd) {
-    return cmd >= CmdAddPdfBookmark && cmd <= CmdMovePdfBookmarkDown;
+    for (int c : gPdfBookmarkCmds) {
+        if (c == cmd) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool CanEditPdfBookmark(MainWindow* win, TocItem* item, int cmd) {

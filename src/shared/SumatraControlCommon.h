@@ -356,6 +356,8 @@ enum class ControlCmd : u16 {
     TestDocumentText = 181,
     TestPdfAdjustment = 182,
     TestIssueReport = 183,
+    // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
+    TestTocEditBookmark = 189,
 };
 
 enum class ControlFrameAction : u8 {
@@ -394,5 +396,6 @@ TempStr WordCountResultTemp(int* exitCodeOut);
 TempStr PageInfoTextResultTemp(int* exitCodeOut);
 TempStr PageInfoBarResultTemp(int* exitCodeOut);
 TempStr SelectedTextResultTemp(int* exitCodeOut);
+TempStr TocEditBookmarkResultTemp(Str title, Str cmdName, int* exitCodeOut);
 // implemented by each app
 TempStr TocRowsResultTemp(int* exitCodeOut);

@@ -1033,7 +1033,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return ctx.isPdf && ctx.hasManualCrop ? CommandVisibility::Show
                                               : MapForSurface(CommandVisibility::Disable, surface);
     }
-    if (cmdId >= CmdAddPdfBookmark && cmdId <= CmdMovePdfBookmarkDown) {
+    if ((cmdId >= CmdAddPdfBookmark && cmdId <= CmdMovePdfBookmarkDown) || cmdId == CmdIndentPdfBookmark ||
+        cmdId == CmdOutdentPdfBookmark) {
         return cmdId == CmdAddPdfBookmark && ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show
                                                                                           : CommandVisibility::Hide;
     }

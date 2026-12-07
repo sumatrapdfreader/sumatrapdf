@@ -42,6 +42,7 @@ extern "C" {
 #include "Translations.h"
 #include "MarkdownModel.h"
 #include "TableOfContents.h"
+#include "Commands.h"
 #include "Tabs.h"
 #include "SumatraTest.h"
 
@@ -894,6 +895,50 @@ static void AppendTocItems(str::Builder& out, TocItem* item, int depth = 0) {
         }
         AppendTocItems(out, item->child, depth + 1);
     }
+}
+
+static TocItem* FindTocItemByTitle(TocItem* item, Str title) {
+    for (; item; item = item->next) {
+        if (item->title && str::Eq(item->title, title)) {
+            return item;
+        }
+        if (TocItem* found = FindTocItemByTitle(item->child, title)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// Runs the bookmarks pane's command cmdName (CmdIndentPdfBookmark, ...) on the
+// bookmark titled title in the open PDF, as its context menu does. Returns the
+// bookmarks after it, in GetTocResultTemp's format. Used by
+// tests/pdf-bookmark-indent.ts
+TempStr TocEditBookmarkResultTemp(Str title, Str cmdName, int* exitCodeOut) {
+    *exitCodeOut = 1;
+    MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    EngineBase* engine = tab ? tab->GetEngine() : nullptr;
+    TocTree* toc = engine ? engine->GetToc() : nullptr;
+    if (!toc || !toc->root) {
+        return str::DupTemp(StrL("ERROR no-toc"));
+    }
+    int cmd = GetCommandIdByName(cmdName);
+    TocItem* item = FindTocItemByTitle(toc->root->child, title);
+    if (!item || !IsPdfBookmarkCommand(cmd)) {
+        return fmt("ERROR no bookmark '%s' or command '%s'", title, cmdName);
+    }
+    str::Builder out;
+    if (CanEditPdfBookmark(win, item, cmd)) {
+        RunPdfBookmarkCommand(win, item, cmd);
+    } else {
+        out.Append(StrL("not-applicable\n"));
+    }
+    toc = engine->GetToc();
+    if (toc && toc->root) {
+        AppendTocItems(out, toc->root->child);
+    }
+    *exitCodeOut = 0;
+    return ToStrTemp(out);
 }
 
 // Headless test for document TOC (e.g. ComicInfo.xml bookmarks in CBZ). Returns

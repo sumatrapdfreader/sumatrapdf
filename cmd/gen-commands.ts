@@ -450,6 +450,8 @@ const commandsRaw = [
     "CmdRotatePdfPageLeft", "Rotate Page Left in PDF",
     "CmdRotatePdfPageRight", "Rotate Page Right in PDF",
     "CmdInsertPdfPages", "Insert Pages From PDF...",
+    "CmdIndentPdfBookmark", "Indent Bookmark",
+    "CmdOutdentPdfBookmark", "Outdent Bookmark",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

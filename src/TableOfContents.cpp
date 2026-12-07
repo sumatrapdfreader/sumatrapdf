@@ -522,7 +522,8 @@ static void TocContextMenu(ContextMenuEvent* ev) {
     WindowTab* tab = win->CurrentTab();
     HMENU popup = BuildMenuFromDef(menuDefContextToc, CreatePopupMenu(), nullptr);
     int bookmarkRevision = tab ? EnginePdfBookmarkRevision(tab->GetEngine()) : 0;
-    for (int cmd = CmdAddPdfBookmark; cmd <= CmdMovePdfBookmarkDown; cmd++) {
+    for (int i = 0; i < gPdfBookmarkCmdsCount; i++) {
+        int cmd = gPdfBookmarkCmds[i];
         if (!CanEditPdfBookmark(win, dti, cmd)) {
             MenuRemove(popup, cmd);
         }

@@ -33,6 +33,9 @@ void TocTreeItemSelectedByKey(MainWindow*, TocItem*);
 // the bookmarks pane's context menu, built and executed from the pane
 MenuModel* BuildTocContextMenu(MainWindow*, TocItem*);
 void TocContextMenuCommand(MainWindow*, TocItem*, int cmdId);
+// the commands that edit PDF bookmarks, for the bookmarks pane's context menu
+extern const int gPdfBookmarkCmds[];
+extern const int gPdfBookmarkCmdsCount;
 bool IsPdfBookmarkCommand(int cmdId);
 bool CanEditPdfBookmark(MainWindow*, TocItem*, int cmdId);
 void RunPdfBookmarkCommand(MainWindow*, TocItem*, int cmdId);

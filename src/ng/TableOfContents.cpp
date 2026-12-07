@@ -405,7 +405,8 @@ MenuModel* BuildTocContextMenu(MainWindow* win, TocItem* dti) {
         pageNo = PageDestGetPageNo(dest);
     }
     MenuModel* popup = BuildMenuFromDef(menuDefContextToc, nullptr);
-    for (int cmd = CmdAddPdfBookmark; cmd <= CmdMovePdfBookmarkDown; cmd++) {
+    for (int i = 0; i < gPdfBookmarkCmdsCount; i++) {
+        int cmd = gPdfBookmarkCmds[i];
         if (!CanEditPdfBookmark(win, dti, cmd)) {
             MenuRemove(popup, cmd);
         }

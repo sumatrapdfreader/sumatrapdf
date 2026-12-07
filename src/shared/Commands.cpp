@@ -450,6 +450,8 @@ const CommandInfo gCommands[] = {
     {CmdRotatePdfPageLeft, "CmdRotatePdfPageLeft\0", StrL("Rotate Page Left in PDF")},
     {CmdRotatePdfPageRight, "CmdRotatePdfPageRight\0", StrL("Rotate Page Right in PDF")},
     {CmdInsertPdfPages, "CmdInsertPdfPages\0", StrL("Insert Pages From PDF...")},
+    {CmdIndentPdfBookmark, "CmdIndentPdfBookmark\0", StrL("Indent Bookmark")},
+    {CmdOutdentPdfBookmark, "CmdOutdentPdfBookmark\0", StrL("Outdent Bookmark")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

@@ -1680,6 +1680,8 @@ MenuDef menuDefContextToc[] = {
     {TrN("Set Bookmark To Current Page"), CmdSetPdfBookmarkPage},
     {TrN("Move Bookmark Up"), CmdMovePdfBookmarkUp},
     {TrN("Move Bookmark Down"), CmdMovePdfBookmarkDown},
+    {TrN("Indent Bookmark"), CmdIndentPdfBookmark},
+    {TrN("Outdent Bookmark"), CmdOutdentPdfBookmark},
     {TrN("Delete Bookmark"), CmdDeletePdfBookmark},
     {
         {},

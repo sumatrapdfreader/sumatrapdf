@@ -286,7 +286,9 @@ enum class PdfBookmarkEdit {
     Delete,
     SetPage,
     MoveUp,
-    MoveDown
+    MoveDown,
+    Indent,
+    Outdent
 };
 bool EngineCanEditBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit);
 bool EngineEditPdfBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit, Str title, int pageNo);

@@ -217,6 +217,7 @@ export enum ControlCommand {
   TestDocumentText = 181,
   TestPdfAdjustment = 182,
   TestIssueReport = 183,
+  TestTocEditBookmark = 189,
 }
 
 export type ControlArg = number | string | Uint8Array | ControlArg[];

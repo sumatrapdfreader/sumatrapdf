@@ -443,8 +443,10 @@ enum {
     CmdRotatePdfPageLeft = 637,
     CmdRotatePdfPageRight = 638,
     CmdInsertPdfPages = 639,
+    CmdIndentPdfBookmark = 640,
+    CmdOutdentPdfBookmark = 641,
 
-    CmdLast = 639,
+    CmdLast = 641,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
