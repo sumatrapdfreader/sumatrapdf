@@ -22,6 +22,7 @@
 #include "EngineBase.h"
 #include "Commands.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
 #include "MainWindow.h"
 #include "Theme.h"
 #include "AIChatTypes.h"
@@ -58,6 +59,9 @@ struct PageThumbnailsCache {
     // render with the document's own engine, so unsaved page edits show;
     // else with a copy loaded from the file, which doesn't compete with the view
     bool liveEngine = false;
+    // bumped by Refresh / RefreshPage: a thumbnail rendered before that (in
+    // the old colors, of the old page) stays stale and is rendered again
+    u32 generation = 0;
 };
 
 struct ThumbnailRowsModel : ListBoxModel {
@@ -72,6 +76,7 @@ struct ThumbnailRenderTask {
     int pageNo = 0;
     Location loc;
     Pixmap* bitmap = nullptr;
+    u32 generation = 0;
 };
 
 struct ThumbnailRenderWorker {
@@ -82,6 +87,7 @@ struct ThumbnailRenderWorker {
     int rotation = 0;
     int thumbDx = 0;
     int thumbDy = 0;
+    u32 generation = 0;
 };
 
 static void FreeThumbnail(Pixmap* thumbnail) {
@@ -123,7 +129,10 @@ static void DetachThumbnailCache(PageThumbnailsCache* cache) {
     }
 }
 
-Pixmap* RenderPageThumbnail(EngineBase* engine, int pageNo, Location loc, int rotation, int thumbDx, int thumbDy) {
+// inViewColors: recolored like the view (page colors, Invert Colors, grayscale;
+// #6681), else in the document's own colors
+Pixmap* RenderPageThumbnail(EngineBase* engine, int pageNo, Location loc, int rotation, int thumbDx, int thumbDy,
+                            bool inViewColors) {
     // reflow docs share one mediabox; don't use a flat pageNo that a clone's
     // chapter layout may have already shifted
     int boxPage = loc.IsValid() && engine->isReflowable ? 1 : pageNo;
@@ -141,7 +150,13 @@ Pixmap* RenderPageThumbnail(EngineBase* engine, int pageNo, Location loc, int ro
     pageRect = engine->Transform(pageRect, boxPage, 1.0f, rotation, true);
     RenderPageArgs args(pageNo, zoom, rotation, &pageRect, RenderTarget::View);
     args.loc = loc;
-    return PixmapToBgr(engine->RenderPage(args));
+    Pixmap* bmp = nullptr;
+    if (inViewColors && gRenderCache) {
+        bmp = gRenderCache->RenderInViewColors(engine, args);
+    } else {
+        bmp = engine->RenderPage(args);
+    }
+    return PixmapToBgr(bmp);
 }
 
 static void FinishThumbnailRender(ThumbnailRenderTask* task) {
@@ -149,7 +164,7 @@ static void FinishThumbnailRender(ThumbnailRenderTask* task) {
     int idx = task->pageNo - 1;
     bool isValid = !cache->job.IsDetached() && idx >= 0 && idx < len(cache->thumbnails);
     if (isValid) {
-        cache->stale[idx] = 0;
+        cache->stale[idx] = task->generation == cache->generation ? 0 : 1;
         if (task->bitmap) {
             FreeThumbnail(cache->thumbnails[idx]);
             cache->thumbnails[idx] = task->bitmap;
@@ -182,7 +197,8 @@ static void RenderAndPostThumbnail(ThumbnailRenderWorker* worker, EngineBase* en
     task->cache = worker->cache;
     task->pageNo = pageNo;
     task->loc = loc;
-    task->bitmap = RenderPageThumbnail(engine, pageNo, loc, worker->rotation, worker->thumbDx, worker->thumbDy);
+    task->generation = worker->generation;
+    task->bitmap = RenderPageThumbnail(engine, pageNo, loc, worker->rotation, worker->thumbDx, worker->thumbDy, true);
     uitask::Post(MkFunc0<ThumbnailRenderTask>(FinishThumbnailRender, task));
 }
 
@@ -300,6 +316,7 @@ void PageThumbnailsCtrl::ResetCache() {
 
 // the document was re-rendered: so are the thumbnails, the old ones shown meanwhile
 void PageThumbnailsCtrl::Refresh() {
+    cache->generation++;
     for (int i = 0; i < len(cache->thumbnails); i++) {
         cache->stale[i] = cache->thumbnails[i] ? 1 : 0;
     }
@@ -312,6 +329,7 @@ void PageThumbnailsCtrl::RefreshPage(int pageNo) {
     if (idx < 0 || idx >= len(cache->thumbnails)) {
         return;
     }
+    cache->generation++;
     cache->stale[idx] = cache->thumbnails[idx] ? 1 : 0;
     StartRendering();
 }
@@ -759,6 +777,7 @@ void PageThumbnailsCtrl::StartRendering() {
     worker->rotation = cache->rotation;
     worker->thumbDx = cache->thumbDx;
     worker->thumbDy = cache->thumbDy;
+    worker->generation = cache->generation;
     if (!cache->renderEngine) {
         worker->sourceEngine = engine;
         engine->AddRef();

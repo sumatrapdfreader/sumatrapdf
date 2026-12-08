@@ -25,6 +25,7 @@
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
 #include "FileHistory.h"
 #include "Commands.h"
 #include "Translations.h"
@@ -2147,6 +2148,8 @@ struct SidebarThumbWorker {
     int next = 0; // pages[next] is rendered next
 };
 
+// in the colors the view shows the page in: page colors, Invert Colors,
+// grayscale (#6681)
 Pixmap* RenderPageThumb(EngineBase* engine, int pageNo, Location loc, int rotation) {
     int boxPage = loc.IsValid() && engine->isReflowable ? 1 : pageNo;
     RectF pageRect = engine->PageMediabox(boxPage);
@@ -2162,7 +2165,8 @@ Pixmap* RenderPageThumb(EngineBase* engine, int pageNo, Location loc, int rotati
     pageRect = engine->Transform(pageRect, boxPage, 1.0f, rotation, true);
     RenderPageArgs args(pageNo, zoom, rotation, &pageRect, RenderTarget::View);
     args.loc = loc;
-    return PixmapToBgr(engine->RenderPage(args));
+    Pixmap* bmp = gRenderCache ? gRenderCache->RenderInViewColors(engine, args) : engine->RenderPage(args);
+    return PixmapToBgr(bmp);
 }
 
 static void FinishSidebarThumb(SidebarThumbTask* task) {
@@ -2277,6 +2281,13 @@ static void StartSidebarThumbs(MainWindow* win, int firstPage, int lastPage) {
         RunAsync(fn, StrL("SidebarThumbnailRender"));
     } else {
         uitask::Post(fn, "SidebarThumbnailRender");
+    }
+}
+
+// the page colors changed: drop the thumbnails, painting renders them again
+void SidebarRefreshThumbnails(MainWindow* win) {
+    if (win && win->sidebar) {
+        DetachThumbCache(win->sidebar);
     }
 }
 

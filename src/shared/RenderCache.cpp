@@ -157,6 +157,58 @@ static Pixmap* AdjustPagePixmap(Pixmap* bmp, int brightness, int contrast) {
     return bmp;
 }
 
+// The recolor pass for the page colors (theme / DocumentColorsFollowTheme,
+// Invert Colors) over bmp, which engine rendered with args. Done in place
+static void RecolorPagePixmap(RenderCache* cache, EngineBase* engine, const RenderPageArgs& args, Pixmap* bmp) {
+    const DarkModeProfile* profile = args.darkProfile;
+    bool recolor;
+    if (profile) {
+        // object-level smart dark renders themed output directly
+        recolor = DarkModeProfileUsesLegacyPostProcess(profile);
+    } else {
+        recolor = ShouldUpdateBitmapColorsLegacy(engine, cache);
+    }
+    if (!recolor || bmp->hasAlpha) {
+        return;
+    }
+    bool preserve = profile && profile->mode == PageColorMode::PreserveImages && profile->preservePdfImages;
+    Vec<Rect> skipRects;
+    Vec<Rect>* skipRectsPtr = nullptr;
+    if (preserve && args.pageRect) {
+        Size bmpSize(bmp->width, bmp->height);
+        engine->GetBitmapRecolorSkipRects(args.pageNo, args.zoom, args.rotation, *args.pageRect, bmpSize, skipRects);
+        PdfDarkModeKeepLargestRect(skipRects);
+        if (len(skipRects) > 0) {
+            skipRectsPtr = &skipRects;
+        }
+    }
+    Color textCol = profile ? profile->foreground : cache->textColor;
+    Color bgCol = profile ? profile->pageBackground : cache->backgroundColor;
+    Color linkCol = profile ? profile->linkColor : cache->linkColor;
+    RecolorPixmap(bmp, textCol, bgCol, linkCol, skipRectsPtr);
+}
+
+// Renders a page, uncached, in the colors the view shows it in: the page colors,
+// Invert Colors and grayscale. Not brightness / contrast, which are a
+// DisplayModel's. For thumbnails (#6681)
+Pixmap* RenderCache::RenderInViewColors(EngineBase* engine, RenderPageArgs& args) {
+    DarkModeProfile darkProfile;
+    BuildViewDarkModeProfile(engine, &darkProfile);
+    if (darkProfile.mode != PageColorMode::Normal) {
+        args.darkProfile = &darkProfile;
+    }
+    Pixmap* bmp = engine->RenderPage(args);
+    if (bmp) {
+        if (AtomicBoolGet(&grayscalePageColors)) {
+            bmp = GrayscalePagePixmap(bmp);
+        }
+        RecolorPagePixmap(this, engine, args, bmp);
+    }
+    // only valid during this call
+    args.darkProfile = nullptr;
+    return bmp;
+}
+
 // RenderCache's verbose per-operation logging (FreePage / Paint / DropCacheEntry
 // / ...) is noisy, so it's disabled by default. Set gLogRenderCache = true to
 // re-enable it when debugging the cache.
@@ -1494,31 +1546,7 @@ static bool RenderCacheRunOne(RenderCache* cache, int threadIdx, PageRenderReque
             bmp = AdjustPagePixmap(bmp, req.brightness, req.contrast);
             req.bmp = bmp;
         }
-        const DarkModeProfile* profile = args.darkProfile;
-        bool recolor;
-        if (profile) {
-            // object-level smart dark renders themed output directly
-            recolor = DarkModeProfileUsesLegacyPostProcess(profile);
-        } else {
-            recolor = ShouldUpdateBitmapColorsLegacy(engine, cache);
-        }
-        if (recolor && !bmp->hasAlpha) {
-            bool preserve = profile && profile->mode == PageColorMode::PreserveImages && profile->preservePdfImages;
-            Vec<Rect> skipRects;
-            Vec<Rect>* skipRectsPtr = nullptr;
-            if (preserve) {
-                Size bmpSize(bmp->width, bmp->height);
-                engine->GetBitmapRecolorSkipRects(req.pageNo, req.zoom, req.rotation, req.pageRect, bmpSize, skipRects);
-                PdfDarkModeKeepLargestRect(skipRects);
-                if (len(skipRects) > 0) {
-                    skipRectsPtr = &skipRects;
-                }
-            }
-            Color textCol = profile ? profile->foreground : cache->textColor;
-            Color bgCol = profile ? profile->pageBackground : cache->backgroundColor;
-            Color linkCol = profile ? profile->linkColor : cache->linkColor;
-            RecolorPixmap(bmp, textCol, bgCol, linkCol, skipRectsPtr);
-        }
+        RecolorPagePixmap(cache, engine, args, bmp);
         if (RenderWasDropped(cache, req)) {
             // colors changed while recoloring - discard result
             FreePixmap(bmp);

@@ -67,4 +67,5 @@ struct PageThumbnailsCtrl : VirtListBox {
     void ResetCache();
 };
 
-Pixmap* RenderPageThumbnail(EngineBase*, int pageNo, Location, int rotation, int thumbDx, int thumbDy);
+Pixmap* RenderPageThumbnail(EngineBase*, int pageNo, Location, int rotation, int thumbDx, int thumbDy,
+                            bool inViewColors);

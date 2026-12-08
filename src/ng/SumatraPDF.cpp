@@ -330,6 +330,7 @@ void UpdateDocumentColors() {
             dm->SyncWithEngineLayout();
             dm->GetEngine()->StartBackgroundChapterLayout();
         }
+        SidebarRefreshThumbnails(win);
         win->RedrawAll(true);
     }
 }

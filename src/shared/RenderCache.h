@@ -22,6 +22,8 @@ constexpr int kRenderCacheAllPages = -1;
 
 struct PageInfo;
 struct Pixmap;
+struct RenderPageArgs;
+class EngineBase;
 
 namespace gpui {
 struct PaintCtx;
@@ -242,6 +244,8 @@ struct RenderCache {
     // no-op when there are threads; see the pump comment above
     void SchedulePump();
     void Add(PageRenderRequest& req, Pixmap* bmp);
+    // a page, uncached, in the colors the view shows it in (e.g. a thumbnail)
+    Pixmap* RenderInViewColors(EngineBase* engine, RenderPageArgs& args);
 
     u16 GetTileRes(DisplayModel* dm, int pageNo) const;
     u16 GetMaxTileRes(DisplayModel* dm, int pageNo, int rotation);

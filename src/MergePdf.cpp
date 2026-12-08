@@ -404,8 +404,9 @@ static void RenderBatchAsync(MergeRenderBatch* batch) {
             task->bitmap = RenderPdfAdjustment(task->src->engine, task->pageNo, adjustment,
                                                std::max(batch->thumbDx, batch->thumbDy));
         } else {
+            // the pages as they will be merged, not as the view recolors them
             task->bitmap = RenderPageThumbnail(task->src->engine, task->pageNo, kInvalidLocation, quarter * 90,
-                                               batch->thumbDx, batch->thumbDy);
+                                               batch->thumbDx, batch->thumbDy, false);
         }
         uitask::Post(MkFunc0<MergeThumbTask>(FinishThumb, task));
     }
