@@ -15,8 +15,18 @@
 #include "base/MacTypesShow.h"
 
 #include <dlfcn.h>
+#include <execinfo.h>
 #include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
 #include <mach-o/loader.h>
+// base/Base.h has its own BOOL (int); objc.h's is bool
+#define BOOL ObjcBOOL
+#include <objc/message.h>
+#include <objc/objc-exception.h>
+#include <objc/runtime.h>
+#undef BOOL
+#include <time.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/sysctl.h>
@@ -275,6 +285,249 @@ static void AppendModules(str::Builder& b) {
     }
 }
 
+// AppKit catches an Objective-C exception thrown while it draws or handles an
+// event, and traps in +[NSApplication _crashOnException:]. By then the stack
+// that threw is unwound and NSSetUncaughtExceptionHandler is never called, so
+// the report would have neither the exception nor where it came from. An
+// exception preprocessor runs at every @throw, before unwinding: remember the
+// last one. It may have been caught and handled since, so the report says how
+// long before the crash it was thrown.
+
+constexpr int kMaxExcFrames = 64;
+
+struct ObjcException {
+    char name[128];
+    char reason[1024];
+    char thread[kMaxThreadName];
+    uintptr_t frames[kMaxExcFrames];
+    int nFrames;
+    u64 count; // thrown since the start
+    timespec when;
+};
+
+static ObjcException gLastObjcException;
+// 1 while gLastObjcException is being written or read
+static int gObjcExceptionBusy = 0;
+static objc_exception_preprocessor gPrevExceptionPreprocessor = nullptr;
+
+using MsgSendId = id (*)(id, SEL);
+using MsgSendBoolId = ObjcBOOL (*)(id, SEL, id);
+
+static bool IsKindOf(id obj, const char* className) {
+    Class cls = objc_getClass(className);
+    if (!obj || !cls) {
+        return false;
+    }
+    return ((MsgSendBoolId)objc_msgSend)(obj, sel_registerName("isKindOfClass:"), (id)cls);
+}
+
+static void CopyCStr(char* dst, int cap, const char* src) {
+    int n = 0;
+    while (src && src[n] && n < cap - 1) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = 0;
+}
+
+static void CopyNSString(char* dst, int cap, id s) {
+    dst[0] = 0;
+    if (!IsKindOf(s, "NSString")) {
+        return;
+    }
+    auto cf = (CFStringRef)s;
+    CFIndex used = 0;
+    CFStringGetBytes(cf, CFRangeMake(0, CFStringGetLength(cf)), kCFStringEncodingUTF8, '?', false, (UInt8*)dst, cap - 1,
+                     &used);
+    dst[used] = 0;
+}
+
+NO_INLINE static void RecordObjcException(id exc) {
+    ObjcException& e = gLastObjcException;
+    e.count++;
+    clock_gettime(CLOCK_MONOTONIC, &e.when);
+    if (IsKindOf(exc, "NSException")) {
+        CopyNSString(e.name, sizeof(e.name), ((MsgSendId)objc_msgSend)(exc, sel_registerName("name")));
+        CopyNSString(e.reason, sizeof(e.reason), ((MsgSendId)objc_msgSend)(exc, sel_registerName("reason")));
+    } else {
+        // @throw takes any object
+        CopyCStr(e.name, sizeof(e.name), exc ? object_getClassName(exc) : "nil");
+        e.reason[0] = 0;
+    }
+    e.thread[0] = 0;
+    if (pthread_main_np()) {
+        CopyCStr(e.thread, sizeof(e.thread), "main");
+    } else {
+        pthread_getname_np(pthread_self(), e.thread, sizeof(e.thread));
+    }
+    // drop this function and ObjcExceptionPreprocessor: the stack starts at objc_exception_throw
+    constexpr int kOwnFrames = 2;
+    void* frames[kMaxExcFrames + kOwnFrames];
+    int n = backtrace(frames, kMaxExcFrames + kOwnFrames);
+    e.nFrames = 0;
+    for (int i = kOwnFrames; i < n; i++) {
+        e.frames[e.nFrames++] = (uintptr_t)frames[i];
+    }
+}
+
+NO_INLINE static id ObjcExceptionPreprocessor(id exc) {
+    // an exception thrown on another thread at the same moment is not recorded
+    if (__sync_bool_compare_and_swap(&gObjcExceptionBusy, 0, 1)) {
+        RecordObjcException(exc);
+        __sync_lock_release(&gObjcExceptionBusy);
+    }
+    // CoreFoundation's preprocessor fills in -callStackReturnAddresses
+    return gPrevExceptionPreprocessor ? gPrevExceptionPreprocessor(exc) : exc;
+}
+
+void MacInstallExceptionHooks() {
+    static bool installed = false;
+    if (installed) {
+        return;
+    }
+    installed = true;
+    gPrevExceptionPreprocessor = objc_setExceptionPreprocessor(ObjcExceptionPreprocessor);
+}
+
+// a thread in the middle of RecordObjcException gets a moment to finish; after
+// that the record is read anyway, a torn one beats none
+static bool LockObjcException() {
+    timespec wait{0, 1000 * 1000};
+    for (int i = 0; i < 50; i++) {
+        if (__sync_bool_compare_and_swap(&gObjcExceptionBusy, 0, 1)) {
+            return true;
+        }
+        nanosleep(&wait, nullptr);
+    }
+    return false;
+}
+
+static i64 MsSince(const timespec& t) {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (i64)(now.tv_sec - t.tv_sec) * 1000 + (now.tv_nsec - t.tv_nsec) / (1000 * 1000);
+}
+
+// "ObjcException: NSInternalInconsistencyException: <reason>"
+static void AppendObjcExceptionSummary(str::Builder& b) {
+    ObjcException& e = gLastObjcException;
+    if (e.count == 0) {
+        return;
+    }
+    b.Append(StrL("ObjcException: "));
+    b.Append(Str(e.name));
+    if (e.reason[0]) {
+        b.Append(StrL(": "));
+        b.Append(Str(e.reason));
+    }
+    b.Append(StrL(" ("));
+    AppendDec(b, MsSince(e.when));
+    b.Append(StrL(" ms before the report, "));
+    AppendDec(b, (i64)e.count);
+    b.Append(StrL(" thrown in all)\n"));
+}
+
+static void AppendObjcExceptionStack(str::Builder& b) {
+    ObjcException& e = gLastObjcException;
+    if (e.count == 0) {
+        return;
+    }
+    b.Append(StrL("\n--- last Objective-C exception, thrown on thread"));
+    if (e.thread[0]) {
+        b.Append(StrL(" '"));
+        b.Append(Str(e.thread));
+        b.AppendChar('\'');
+    }
+    b.Append(StrL(" ---\n"));
+    for (int i = 0; i < e.nFrames; i++) {
+        AppendFrame(b, i, e.frames[i]);
+    }
+}
+
+// Libraries leave a message for Apple's crash reporter in their __crash_info
+// section before they abort: libc++abi the uncaught C++ exception, libobjc
+// its fatal errors, libmalloc heap corruption, AppKit the exception it is
+// crashing on. Apple's .ips calls it "Application Specific Information".
+struct CrashInfoAnnotations {
+    u64 version;
+    u64 message;
+    u64 signatureString;
+    u64 backtrace;
+    u64 message2;
+};
+
+constexpr int kMaxCrashInfoMsg = 4096;
+constexpr uintptr_t kPageSize = 4096;
+
+// a C string in memory that may be gone, read without faulting
+static void AppendCStrAt(str::Builder& b, uintptr_t addr) {
+    char buf[256];
+    int total = 0;
+    while (total < kMaxCrashInfoMsg) {
+        size_t n = sizeof(buf);
+        size_t toPageEnd = kPageSize - (addr % kPageSize);
+        if (n > toPageEnd) {
+            n = toPageEnd;
+        }
+        if (!ReadMem(addr, buf, n)) {
+            return;
+        }
+        for (size_t i = 0; i < n; i++) {
+            if (buf[i] == 0) {
+                b.Append(Str(buf, (int)i));
+                return;
+            }
+        }
+        b.Append(Str(buf, (int)n));
+        addr += n;
+        total += (int)n;
+    }
+}
+
+static bool AppendCrashInfoField(str::Builder& b, const char* image, Str field, u64 addr, bool any) {
+    if (addr == 0) {
+        return any;
+    }
+    if (!any) {
+        b.Append(StrL("\n--- application specific information ---\n"));
+    }
+    b.Append(BaseName(image));
+    b.AppendChar(' ');
+    b.Append(field);
+    b.Append(StrL(": "));
+    AppendCStrAt(b, (uintptr_t)addr);
+    b.AppendChar('\n');
+    return true;
+}
+
+static void AppendCrashInfo(str::Builder& b) {
+    bool any = false;
+    u32 n = _dyld_image_count();
+    for (u32 i = 0; i < n; i++) {
+        auto hdr = (const mach_header_64*)_dyld_get_image_header(i);
+        if (!hdr) {
+            continue;
+        }
+        unsigned long size = 0;
+        u8* p = getsectiondata(hdr, "__DATA", "__crash_info", &size);
+        if (!p) {
+            p = getsectiondata(hdr, "__DATA_DIRTY", "__crash_info", &size);
+        }
+        if (!p || size < sizeof(CrashInfoAnnotations)) {
+            continue;
+        }
+        CrashInfoAnnotations a{};
+        if (!ReadMem((uintptr_t)p, &a, sizeof(a))) {
+            continue;
+        }
+        const char* image = _dyld_get_image_name(i);
+        any = AppendCrashInfoField(b, image, StrL("message"), a.message, any);
+        any = AppendCrashInfoField(b, image, StrL("message2"), a.message2, any);
+        any = AppendCrashInfoField(b, image, StrL("signature"), a.signatureString, any);
+        any = AppendCrashInfoField(b, image, StrL("backtrace"), a.backtrace, any);
+    }
+}
+
 static Str SignalName(int sig) {
     switch (sig) {
         case SIGSEGV:
@@ -308,6 +561,11 @@ void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo) {
         AppendHex(b, (uintptr_t)si->si_addr);
     }
     b.AppendChar('\n');
+    bool locked = LockObjcException();
+    AppendObjcExceptionSummary(b);
+    if (locked) {
+        __sync_lock_release(&gObjcExceptionBusy);
+    }
 }
 
 // Stacks of all threads, the calling one first. uctx is the signal handler's
@@ -326,6 +584,14 @@ NO_INLINE void MacAppendStacks(str::Builder& b, void* uctx) {
     thread_t self = mach_thread_self();
     AppendThreadHeader(b, self, uctx != nullptr);
     AppendStack(b, regs);
+    if (uctx) {
+        bool locked = LockObjcException();
+        AppendObjcExceptionStack(b);
+        if (locked) {
+            __sync_lock_release(&gObjcExceptionBusy);
+        }
+        AppendCrashInfo(b);
+    }
     AppendOtherThreads(b, self);
     mach_port_deallocate(mach_task_self(), self);
     AppendModules(b);

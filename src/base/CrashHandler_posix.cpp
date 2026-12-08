@@ -74,6 +74,7 @@ constexpr int kHttpClientErrorMax = 499;
 #if OS_DARWIN
 void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo);
 void MacAppendStacks(str::Builder& b, void* uctx);
+void MacInstallExceptionHooks();
 TempStr MacSysInfoTemp();
 #endif
 
@@ -563,6 +564,9 @@ void InstallCrashHandler(const CrashHandlerConfig& cfg) {
 #endif
 
     SetSignalHandlers();
+#if OS_DARWIN
+    MacInstallExceptionHooks();
+#endif
 #if !OS_WASM
     UploadPendingReports();
 #endif

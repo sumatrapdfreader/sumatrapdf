@@ -60,6 +60,11 @@ TempStr GetCrashInfoDirTemp() {
     return path::JoinTemp(dir, StrL("crashinfo"));
 }
 
+#if !OS_WIN
+// mupdf is linked statically into the ng app: no dll to look the function up in
+extern "C" const char* fz_last_uncaught_error(void);
+#endif
+
 // Message from MuPDF's uncaught-throw abort (error.c). Looked up at crash time
 // so we do not need a hard link for every tool that builds CrashHandlerNoOp.
 const char* LookupUncaughtMupdfError() {
@@ -75,8 +80,10 @@ const char* LookupUncaughtMupdfError() {
             }
         }
     }
-#endif
     return nullptr;
+#else
+    return fz_last_uncaught_error();
+#endif
 }
 
 static void GetProgramInfo(str::Builder& b) {
