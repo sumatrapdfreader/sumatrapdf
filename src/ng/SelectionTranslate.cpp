@@ -232,18 +232,13 @@ static TranslateEngine DlgEngine() {
 // SelectionTranslateTaskData / SelectionTranslateDoneData)
 struct TranslateTaskData {
     int generation = 0;
-    AIChatBackend backend = AIChatBackend::Grok;
-    Str srcLang;
-    Str dstLang;
-    Str text;
+    // prepared on the UI thread, which reads gSettings
+    TranslationJob job;
     bool ok = false;
     Str msg;
 };
 
 static void FreeTranslateTask(TranslateTaskData* d) {
-    str::Free(d->srcLang);
-    str::Free(d->dstLang);
-    str::Free(d->text);
     str::Free(d->msg);
     delete d;
 }
@@ -281,7 +276,7 @@ static bool TranslateDlgTestResult(bool ok, Str text) {
 
 static void SelectionTranslateThread(TranslateTaskData* data) {
     Str result;
-    bool ok = RunTranslation(data->backend, data->srcLang, data->dstLang, data->text, result);
+    bool ok = RunTranslationJob(data->job, result);
     if (!ok && len(result) == 0) {
         result = str::Dup(Tr("Translation failed."));
     }
@@ -322,10 +317,12 @@ static void StartTranslation() {
 
     auto* task = new TranslateTaskData();
     task->generation = gTranslate.generation;
-    task->backend = gTranslate.backend;
-    task->srcLang = str::Dup(srcLang);
-    task->dstLang = str::Dup(dstLang);
-    task->text = str::Dup(text);
+    Str error;
+    if (!PrepareTranslation(gTranslate.backend, srcLang, dstLang, text, task->job, error)) {
+        task->msg = error;
+        OnTranslateDone(task);
+        return;
+    }
     RunAsync(MkFunc0(SelectionTranslateThread, task), StrL("SelectionTranslate"));
 }
 

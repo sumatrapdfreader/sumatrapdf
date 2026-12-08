@@ -373,9 +373,10 @@ static TempStr BuildGrokTranslateCmdLineTemp(Str exePath, Str prompt, Str cwd) {
 }
 
 static TempStr BuildClaudeTranslateCmdLineTemp(Str exePath, Str prompt) {
-    Str model = gSettings->claudeCode.model;
+    // translation has its own model: a word does not need the chat panel's model
+    Str model = gSettings->translateClaudeModel;
     if (str::IsEmptyOrWhiteSpace(model)) {
-        model = StrL("claude-sonnet-4-20250514");
+        model = StrL("haiku");
     }
     Str permsFlag = gSettings->claudeCode.skipPermissions ? StrL("--dangerously-skip-permissions") : Str{};
     TempStr sessionId = AIChatGenerateSessionIdTemp();
@@ -474,11 +475,18 @@ static void LogTranslation(AIChatBackend backend, Str direction, Str text) {
     logf("selection-translate %s %s: %s\n", BackendLogName(backend), direction, text);
 }
 
-// Runs the backend's CLI on `text` and returns the translation, or an error message, in msgOut.
-bool RunTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, Str& msgOut) {
+TranslationJob::~TranslationJob() {
+    str::Free(cmdLine);
+    str::Free(cwd);
+}
+
+// Builds the backend's command line for translating `text`. Reads gSettings, so
+// call it on the UI thread; RunTranslationJob can then run on any thread.
+bool PrepareTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, TranslationJob& job, Str& errorOut) {
+    job.backend = backend;
     TempStr exePath = FindBackendExecutableTemp(backend);
     if (len(exePath) == 0) {
-        msgOut = str::Dup(Tr("The selected AI CLI is not installed."));
+        errorOut = str::Dup(Tr("The selected AI CLI is not installed."));
         return false;
     }
 
@@ -500,10 +508,18 @@ bool RunTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, S
     LogTranslation(backend, StrL(">>> dstLang"), dstLang);
     LogTranslation(backend, StrL(">>> prompt"), prompt);
     LogTranslation(backend, StrL(">>> cmd"), cmdLine);
+    job.cmdLine = str::Dup(cmdLine);
+    job.cwd = str::Dup(cwd);
+    return true;
+}
 
+// Runs a job from PrepareTranslation and returns the translation, or an error
+// message, in msgOut. Doesn't read gSettings, so it can run on a worker thread.
+bool RunTranslationJob(TranslationJob& job, Str& msgOut) {
+    AIChatBackend backend = job.backend;
     str::Builder output;
     str::BuilderReserve(output, 4096);
-    TranslateRun run = RunTranslateCli(cmdLine, cwd, output);
+    TranslateRun run = RunTranslateCli(job.cmdLine, job.cwd, output);
     if (run == TranslateRun::LaunchFailed) {
         msgOut = str::Dup(Tr("Failed to launch the AI CLI."));
         LogTranslation(backend, StrL("<<< error"), msgOut);
@@ -533,6 +549,15 @@ bool RunTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, S
     }
     msgOut = translation.TakeStr();
     return true;
+}
+
+// Prepares and runs a translation on the calling thread, which must be the UI thread.
+bool RunTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, Str& msgOut) {
+    TranslationJob job;
+    if (!PrepareTranslation(backend, srcLang, dstLang, text, job, msgOut)) {
+        return false;
+    }
+    return RunTranslationJob(job, msgOut);
 }
 
 bool EngineIsAI(TranslateEngine engine) {

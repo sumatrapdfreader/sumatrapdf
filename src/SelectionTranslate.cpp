@@ -101,15 +101,8 @@ struct SelectionTranslateTaskData {
     // translation thread runs, so remember only its HWND, never the object.
     // OnTranslateDone re-validates the HWND against gSelectionTranslateWnd.
     HWND hwndDlg = nullptr;
-    AIChatBackend backend = AIChatBackend::Grok;
-    Str srcLang;
-    Str dstLang;
-    Str text;
-    ~SelectionTranslateTaskData() {
-        str::Free(srcLang);
-        str::Free(dstLang);
-        str::Free(text);
-    }
+    // prepared on the UI thread, which reads gSettings
+    TranslationJob job;
 };
 
 struct SelectionTranslateDoneData {
@@ -385,10 +378,13 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
 
     auto* task = new SelectionTranslateTaskData();
     task->hwndDlg = hwnd;
-    task->backend = backend;
-    task->srcLang = str::Dup(srcLang);
-    task->dstLang = str::Dup(dstLang);
-    task->text = str::Dup(text);
+    Str error;
+    if (!PrepareTranslation(backend, srcLang, dstLang, text, task->job, error)) {
+        delete task;
+        OnTranslationFinished(false, error);
+        str::Free(error);
+        return;
+    }
     RunAsync(MkFunc0(SelectionTranslateThread, task), StrL("SelectionTranslate"));
 }
 
@@ -427,7 +423,7 @@ static void OnTranslateDone(SelectionTranslateDoneData* data) {
 static void SelectionTranslateThread(SelectionTranslateTaskData* data) {
     AutoDelete del(data);
     Str result;
-    bool ok = RunTranslation(data->backend, data->srcLang, data->dstLang, data->text, result);
+    bool ok = RunTranslationJob(data->job, result);
     if (!ok && len(result) == 0) {
         result = str::Dup(Tr("Translation failed."));
     }

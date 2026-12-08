@@ -1165,6 +1165,9 @@ struct Settings {
     // remembered engine for Translate Selection: Google, DeepL, Grok
     // Build, Claude Code, OpenAI Codex or Antigravity
     Str translateEngine;
+    // model that Claude Code uses for Translate Selection. The AI chat
+    // panel uses ClaudeCode.Model
+    Str translateClaudeModel;
     // ISO code of the current UI language
     Str uiLanguage;
     // SumatraPDF won't offer to update to this version again
