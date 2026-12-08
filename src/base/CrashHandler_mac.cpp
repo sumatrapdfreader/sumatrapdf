@@ -214,7 +214,9 @@ static void AppendThreadHeader(str::Builder& b, thread_t thread, bool isCrashed)
     b.Append(isCrashed ? StrL(" (crashed) ---\n") : StrL(" ---\n"));
 }
 
-static void AppendOtherThreads(str::Builder& b, thread_t self) {
+// self and crashed (the same thread unless the Mach exception thread reports)
+// are already in the report
+static void AppendOtherThreads(str::Builder& b, thread_t self, thread_t crashed) {
     thread_act_array_t threads = nullptr;
     mach_msg_type_number_t nThreads = 0;
     if (task_threads(mach_task_self(), &threads, &nThreads) != KERN_SUCCESS) {
@@ -222,7 +224,7 @@ static void AppendOtherThreads(str::Builder& b, thread_t self) {
     }
     for (mach_msg_type_number_t i = 0; i < nThreads; i++) {
         thread_t t = threads[i];
-        if (t != self && thread_suspend(t) == KERN_SUCCESS) {
+        if (t != self && t != crashed && thread_suspend(t) == KERN_SUCCESS) {
             ThreadState state{};
             mach_msg_type_number_t count = kThreadStateCount;
             bool ok = thread_get_state(t, kThreadFlavor, (thread_state_t)&state, &count) == KERN_SUCCESS;
@@ -528,6 +530,47 @@ static void AppendCrashInfo(str::Builder& b) {
     }
 }
 
+// A crash the Mach exception thread is reporting (see MachExceptionThread).
+// thread is 0 otherwise.
+struct MachCrash {
+    thread_t thread;
+    ThreadState state;
+    exception_type_t exception;
+    i64 code[2];
+};
+
+static MachCrash gMachCrash;
+
+static Str MachExceptionName(exception_type_t exc) {
+    switch (exc) {
+        case EXC_BAD_ACCESS:
+            return StrL("EXC_BAD_ACCESS");
+        case EXC_BAD_INSTRUCTION:
+            return StrL("EXC_BAD_INSTRUCTION");
+        case EXC_ARITHMETIC:
+            return StrL("EXC_ARITHMETIC");
+        case EXC_BREAKPOINT:
+            return StrL("EXC_BREAKPOINT");
+    }
+    return StrL("EXC_?");
+}
+
+// "MachException: EXC_BAD_ACCESS (1) code 0x1 addr 0x0"
+static void AppendMachException(str::Builder& b) {
+    if (!gMachCrash.thread) {
+        return;
+    }
+    b.Append(StrL("MachException: "));
+    b.Append(MachExceptionName(gMachCrash.exception));
+    b.Append(StrL(" ("));
+    AppendDec(b, gMachCrash.exception);
+    b.Append(StrL(") code "));
+    AppendHex(b, (u64)gMachCrash.code[0]);
+    b.Append(gMachCrash.exception == EXC_BAD_ACCESS ? StrL(" addr ") : StrL(" subcode "));
+    AppendHex(b, (u64)gMachCrash.code[1]);
+    b.AppendChar('\n');
+}
+
 static Str SignalName(int sig) {
     switch (sig) {
         case SIGSEGV:
@@ -561,6 +604,7 @@ void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo) {
         AppendHex(b, (uintptr_t)si->si_addr);
     }
     b.AppendChar('\n');
+    AppendMachException(b);
     bool locked = LockObjcException();
     AppendObjcExceptionSummary(b);
     if (locked) {
@@ -574,17 +618,23 @@ void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo) {
 NO_INLINE void MacAppendStacks(str::Builder& b, void* uctx) {
     gModuleCount = 0;
     Regs regs{};
-    if (uctx) {
+    thread_t self = mach_thread_self();
+    thread_t crashed = self;
+    bool isCrash = uctx != nullptr;
+    if (gMachCrash.thread) {
+        crashed = gMachCrash.thread;
+        regs = RegsFromState(gMachCrash.state);
+        isCrash = true;
+    } else if (uctx) {
         regs = RegsFromState(((ucontext_t*)uctx)->uc_mcontext->__ss);
     } else {
         regs.pc = (uintptr_t)__builtin_return_address(0);
         // our frame record holds the caller's fp, which pairs with that pc
         regs.fp = *(uintptr_t*)__builtin_frame_address(0);
     }
-    thread_t self = mach_thread_self();
-    AppendThreadHeader(b, self, uctx != nullptr);
+    AppendThreadHeader(b, crashed, isCrash);
     AppendStack(b, regs);
-    if (uctx) {
+    if (isCrash) {
         bool locked = LockObjcException();
         AppendObjcExceptionStack(b);
         if (locked) {
@@ -592,9 +642,174 @@ NO_INLINE void MacAppendStacks(str::Builder& b, void* uctx) {
         }
         AppendCrashInfo(b);
     }
-    AppendOtherThreads(b, self);
+    AppendOtherThreads(b, self, crashed);
     mach_port_deallocate(mach_task_self(), self);
     AppendModules(b);
+}
+
+// Signals run the handler on the thread that crashed. A thread that overflowed
+// its stack has no room for it (sigaltstack covers only the thread that set
+// it), so the process died without a report. Like Breakpad, take the crash as
+// a Mach exception instead, on a thread of our own with a healthy stack, while
+// the crashed thread waits for the reply. The reply is "not handled", so the
+// kernel goes on to raise the signal; SignalHandler sees the crash was
+// reported and only ends the process. abort() is a signal, not a Mach
+// exception: it still goes through SignalHandler.
+
+constexpr exception_mask_t kMachExceptionMask =
+    EXC_MASK_BAD_ACCESS | EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT;
+
+// the ports in place before ours, restored before reporting so that a crash
+// while reporting goes to the signal handler instead of to this, busy, thread
+struct PrevExceptionPorts {
+    mach_msg_type_number_t count;
+    exception_mask_t masks[EXC_TYPES_COUNT];
+    mach_port_t ports[EXC_TYPES_COUNT];
+    exception_behavior_t behaviors[EXC_TYPES_COUNT];
+    thread_state_flavor_t flavors[EXC_TYPES_COUNT];
+};
+
+static PrevExceptionPorts gPrevPorts;
+static mach_port_t gExceptionPort = MACH_PORT_NULL;
+// the thread whose crash was reported from the exception thread
+static thread_t gMachReportedThread = 0;
+
+// mach_exception_raise (EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES), as MIG lays it out
+#pragma pack(push, 4)
+struct MachExceptionRequest {
+    mach_msg_header_t header;
+    mach_msg_body_t body;
+    mach_msg_port_descriptor_t thread;
+    mach_msg_port_descriptor_t task;
+    NDR_record_t ndr;
+    exception_type_t exception;
+    mach_msg_type_number_t codeCount;
+    i64 code[2];
+    // room for the trailer the kernel appends
+    mach_msg_trailer_t trailer;
+    char pad[512];
+};
+
+struct MachExceptionReply {
+    mach_msg_header_t header;
+    NDR_record_t ndr;
+    kern_return_t retCode;
+};
+#pragma pack(pop)
+
+constexpr mach_msg_id_t kMachExceptionRaiseId = 2405;
+
+static void RestorePrevExceptionPorts() {
+    for (mach_msg_type_number_t i = 0; i < gPrevPorts.count; i++) {
+        task_set_exception_ports(mach_task_self(), gPrevPorts.masks[i], gPrevPorts.ports[i], gPrevPorts.behaviors[i],
+                                 gPrevPorts.flavors[i]);
+    }
+    if (gPrevPorts.count == 0) {
+        task_set_exception_ports(mach_task_self(), kMachExceptionMask, MACH_PORT_NULL, EXCEPTION_DEFAULT,
+                                 THREAD_STATE_NONE);
+    }
+}
+
+void PosixReportCrashOfOtherThread(int sig);
+
+static int SignalForMachException(exception_type_t exc, i64 code) {
+    switch (exc) {
+        case EXC_BAD_ACCESS:
+            return code == KERN_INVALID_ADDRESS ? SIGSEGV : SIGBUS;
+        case EXC_BAD_INSTRUCTION:
+            return SIGILL;
+        case EXC_ARITHMETIC:
+            return SIGFPE;
+    }
+    return SIGTRAP;
+}
+
+static void ReplyToException(const MachExceptionRequest& req) {
+    MachExceptionReply rep{};
+    rep.header.msgh_bits = MACH_MSGH_BITS(MACH_MSGH_BITS_REMOTE(req.header.msgh_bits), 0);
+    rep.header.msgh_remote_port = req.header.msgh_remote_port;
+    rep.header.msgh_local_port = MACH_PORT_NULL;
+    rep.header.msgh_size = sizeof(rep);
+    rep.header.msgh_id = req.header.msgh_id + 100;
+    rep.ndr = NDR_record;
+    // not handled: the kernel goes on to the host port and the signal
+    rep.retCode = KERN_FAILURE;
+    mach_msg(&rep.header, MACH_SEND_MSG, sizeof(rep), 0, MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+}
+
+static void* MachExceptionThread(void*) {
+    pthread_setname_np("CrashHandler");
+    for (;;) {
+        MachExceptionRequest req{};
+        kern_return_t kr = mach_msg(&req.header, MACH_RCV_MSG | MACH_RCV_LARGE, 0, sizeof(req), gExceptionPort,
+                                    MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+        if (kr != KERN_SUCCESS || req.header.msgh_id != kMachExceptionRaiseId) {
+            continue;
+        }
+        RestorePrevExceptionPorts();
+        thread_t crashed = req.thread.name;
+        ThreadState state{};
+        mach_msg_type_number_t count = kThreadStateCount;
+        if (thread_get_state(crashed, kThreadFlavor, (thread_state_t)&state, &count) == KERN_SUCCESS) {
+            gMachCrash.state = state;
+            gMachCrash.exception = req.exception;
+            gMachCrash.code[0] = req.codeCount > 0 ? req.code[0] : 0;
+            gMachCrash.code[1] = req.codeCount > 1 ? req.code[1] : 0;
+            gMachCrash.thread = crashed;
+            PosixReportCrashOfOtherThread(SignalForMachException(req.exception, gMachCrash.code[0]));
+            __atomic_store_n(&gMachReportedThread, crashed, __ATOMIC_SEQ_CST);
+        }
+        ReplyToException(req);
+        // our ports are gone: the next exception, if any, is someone else's
+        return nullptr;
+    }
+}
+
+// true on the thread whose crash the exception thread already reported
+bool MacCrashAlreadyReported() {
+    thread_t reported = __atomic_load_n(&gMachReportedThread, __ATOMIC_SEQ_CST);
+    if (!reported) {
+        return false;
+    }
+    thread_t self = mach_thread_self();
+    mach_port_deallocate(mach_task_self(), self);
+    return self == reported;
+}
+
+void MacInstallMachExceptionHandler() {
+    if (gExceptionPort != MACH_PORT_NULL) {
+        return;
+    }
+    mach_port_t task = mach_task_self();
+    if (mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &gExceptionPort) != KERN_SUCCESS) {
+        gExceptionPort = MACH_PORT_NULL;
+        return;
+    }
+    if (mach_port_insert_right(task, gExceptionPort, gExceptionPort, MACH_MSG_TYPE_MAKE_SEND) != KERN_SUCCESS) {
+        return;
+    }
+    gPrevPorts.count = EXC_TYPES_COUNT;
+    if (task_get_exception_ports(task, kMachExceptionMask, gPrevPorts.masks, &gPrevPorts.count, gPrevPorts.ports,
+                                 gPrevPorts.behaviors, gPrevPorts.flavors) != KERN_SUCCESS) {
+        gPrevPorts.count = 0;
+    }
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    int err = pthread_create(&thread, &attr, MachExceptionThread, nullptr);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        return;
+    }
+    task_set_exception_ports(task, kMachExceptionMask, gExceptionPort,
+                             (exception_behavior_t)(EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES), THREAD_STATE_NONE);
+}
+
+void MacUninstallMachExceptionHandler() {
+    if (gExceptionPort != MACH_PORT_NULL) {
+        RestorePrevExceptionPorts();
+    }
 }
 
 static TempStr SysctlStrTemp(const char* name) {

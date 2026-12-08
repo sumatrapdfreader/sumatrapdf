@@ -75,6 +75,9 @@ constexpr int kHttpClientErrorMax = 499;
 void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo);
 void MacAppendStacks(str::Builder& b, void* uctx);
 void MacInstallExceptionHooks();
+void MacInstallMachExceptionHandler();
+void MacUninstallMachExceptionHandler();
+bool MacCrashAlreadyReported();
 TempStr MacSysInfoTemp();
 #endif
 
@@ -352,6 +355,14 @@ static void UnblockAndRaise(int sig) {
 }
 
 static void SignalHandler(int sig, siginfo_t* info, void* uctx) {
+#if OS_DARWIN
+    // the Mach exception thread reported this crash and still holds the slot
+    if (MacCrashAlreadyReported()) {
+        RestoreDefaultSignals();
+        UnblockAndRaise(sig);
+        return;
+    }
+#endif
     if (TakeReportSlot() == ReportSlot::Nested) {
         RestoreDefaultSignals();
         UnblockAndRaise(sig);
@@ -374,6 +385,31 @@ static void SignalHandler(int sig, siginfo_t* info, void* uctx) {
     }
     UnblockAndRaise(sig);
 }
+
+#if OS_DARWIN
+// Called on the Mach exception thread for a crash on another thread, which
+// waits until this returns. Same as SignalHandler, except that the process
+// ends when the crashed thread gets its signal.
+void PosixReportCrashOfOtherThread(int sig) {
+    if (TakeReportSlot() == ReportSlot::Nested) {
+        return;
+    }
+    alarm(kHandlerTimeoutSecs);
+    if (gCfg.onCrashBegin) {
+        gCfg.onCrashBegin();
+    }
+    char condBuf[32];
+    memcpy(condBuf, "signal ", 7);
+    int n = 7 + FormatDecBuf(condBuf + 7, sizeofi(condBuf) - 8, sig);
+    condBuf[n] = 0;
+    WriteCrashReport(Str(condBuf, n), {}, true, sig, nullptr, nullptr);
+    if (gCfg.showCrashMessage && !gCfg.localOnly) {
+        alarm(kCrashMessageTimeoutSecs);
+        gCfg.showCrashMessage();
+    }
+    alarm(kHandlerTimeoutSecs);
+}
+#endif
 
 NO_INLINE void _uploadDebugReport(Str condStr, Str fileLine, bool isCrash) {
     if (!gCrashHandlerArena) {
@@ -566,6 +602,7 @@ void InstallCrashHandler(const CrashHandlerConfig& cfg) {
     SetSignalHandlers();
 #if OS_DARWIN
     MacInstallExceptionHooks();
+    MacInstallMachExceptionHandler();
 #endif
 #if !OS_WASM
     UploadPendingReports();
@@ -577,6 +614,9 @@ void UninstallCrashHandler() {
         return;
     }
     RestoreDefaultSignals();
+#if OS_DARWIN
+    MacUninstallMachExceptionHandler();
+#endif
     gCfg = {};
     gSysInfo = {};
     gReportBasePath = {};
