@@ -3667,6 +3667,18 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestScrollToLink: {
+            i32 minDelta = 50;
+            IntArg(req, 0, minDelta);
+            // optional zoom in percent; -1 for Fit Page
+            i32 zoom = 200;
+            IntArg(req, 1, zoom);
+            int exitCode = 0;
+            Str res = ScrollToLinkResultTemp(minDelta, &exitCode, zoom == -1 ? kZoomFitPage : (float)zoom);
+            AppendTestResult(req, exitCode, res);
+            break;
+        }
+
         default:
             // ng: orig answers the rest through SumatraTest.cpp and the win32
             // layout probes; neither is in this port (step 18)

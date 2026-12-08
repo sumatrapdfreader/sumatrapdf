@@ -2276,3 +2276,80 @@ TempStr TranslateTipTestResultTemp(Str action, int* exitCodeOut) {
     bool dialog = IsSelectionTranslateDialogOpen();
     return fmt("tip=%d dialog=%d text=%s", len(text) > 0 ? 1 : 0, dialog ? 1 : 0, text);
 }
+
+static IPageDestination* FirstLinkDestOnPage(EngineBase* engine, int pageNo) {
+    if (!engine) {
+        return nullptr;
+    }
+    Vec<IPageElement*> els = engine->GetElements(pageNo);
+    for (IPageElement* el : els) {
+        if (!el || !el->Is(kindPageElementDest)) {
+            continue;
+        }
+        IPageDestination* dest = el->AsLink();
+        if (dest) {
+            return dest;
+        }
+    }
+    return nullptr;
+}
+
+// Follow the first internal link on page 1 after pinning the viewport to the
+// left; used by tests/issue-5064.ts (issue #5064).
+TempStr ScrollToLinkResultTemp(int minViewportDelta, int* exitCodeOut, float zoom) {
+    str::Builder out;
+    auto fail = [&](Str msg) -> Str {
+        out.Append(msg);
+        out.AppendChar('\n');
+        if (exitCodeOut) {
+            *exitCodeOut = 1;
+        }
+        return ToStrTemp(out);
+    };
+
+    if (len(gWindows) == 0) {
+        return fail(StrL("NOTREADY no-window"));
+    }
+    MainWindow* win = gWindows[0];
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    if (!dm) {
+        return fail(StrL("NOTREADY no-doc"));
+    }
+
+    dm->SetZoomVirtual(zoom, nullptr);
+    dm->Relayout(zoom, dm->rotation);
+    dm->viewPort.x = 0;
+    dm->RecalcVisibleParts();
+    dm->RenderVisibleParts();
+
+    int before = dm->viewPort.x;
+    IPageDestination* dest = FirstLinkDestOnPage(dm->GetEngine(), 1);
+    if (!dest) {
+        return fail(StrL("ERROR no-link"));
+    }
+
+    win->ctrl->HandleLink(dest, win->linkHandler);
+
+    int after = dm->viewPort.x;
+    int delta = after - before;
+    bool ok = delta >= minViewportDelta;
+    // where the destination's top-left ended up in the canvas, for vertical checks
+    TempStr where = TempStr{};
+    RectF destRc = dest->GetRect();
+    int destPage = dest->pageNo;
+    if (destPage > 0 && destRc.x != kDestUseDefault && destRc.y != kDestUseDefault) {
+        Point pt = dm->CvtToScreen(destPage, destRc.TL());
+        where = fmt(" dest_rect=%g,%g,%g,%g dest_screen=%d,%d viewport=%d,%d,%d,%d", destRc.x, destRc.y, destRc.dx,
+                    destRc.dy, pt.x, pt.y, dm->viewPort.x, dm->viewPort.y, dm->viewPort.dx, dm->viewPort.dy);
+    }
+    if (ok) {
+        out.Append(fmt("OK viewport_before=%d viewport_after=%d delta=%d%s\n", before, after, delta, where));
+    } else {
+        out.Append(fmt("FAIL viewport_before=%d viewport_after=%d delta=%d min=%d%s\n", before, after, delta,
+                       minViewportDelta, where));
+    }
+    if (exitCodeOut) {
+        *exitCodeOut = ok ? 0 : 1;
+    }
+    return ToStrTemp(out);
+}
