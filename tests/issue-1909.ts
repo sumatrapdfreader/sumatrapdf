@@ -678,6 +678,45 @@ async function testPackage(client: ControlClient): Promise<void> {
   if (toc !== want) throw new Error(`OFD package ToC: expected ${JSON.stringify(want)}, got ${JSON.stringify(toc)}`);
 }
 
+// --- a Page entry, link or outline Dest without an ID doesn't crash (crash 2026-12-08-08-28-0e01)
+
+function missingIdFixture(): Buffer {
+  const goto = `<Actions><Action Event="CLICK"><Goto><Dest Type="XYZ"/></Goto></Action></Actions>`;
+  const files: [string, string][] = [
+    ["OFD.xml", `<OFD ${ns}><DocBody><DocRoot>Doc/main.xml</DocRoot></DocBody></OFD>`],
+    [
+      "Doc/main.xml",
+      `<Document ${ns}><CommonData><PageArea><PhysicalBox>0 0 50 50</PhysicalBox></PageArea></CommonData>` +
+        `<Pages><Page BaseLoc="p1.xml"/><Page ID="2" BaseLoc="p2.xml"/></Pages>` +
+        `<Outlines><OutlineElem Title="NoPage">${goto}</OutlineElem></Outlines>` +
+        `<Annotations>annots.xml</Annotations></Document>`,
+    ],
+    [
+      "Doc/p1.xml",
+      `<Page ${ns}><Content><Layer><PathObject ID="10" Boundary="5 5 30 8" Fill="true" Stroke="false">${goto}` +
+        `<FillColor Value="255 0 0"/><AbbreviatedData>M 0 0 L 30 0 L 30 8 L 0 8 C</AbbreviatedData></PathObject>` +
+        `</Layer></Content></Page>`,
+    ],
+    ["Doc/p2.xml", `<Page ${ns}><Content/></Page>`],
+    ["Doc/annots.xml", `<Annotations ${ns}><Page PageID="2"><FileLoc>a2.xml</FileLoc></Page></Annotations>`],
+    ["Doc/a2.xml", `<PageAnnot ${ns}/>`],
+  ];
+  return makeZip(files.map(([name, xml]) => ({ name, data: Buffer.from(xml) })));
+}
+
+export async function testMissingIds(client: ControlClient): Promise<void> {
+  const file = tmpPath("ofd-missing-ids.ofd");
+  writeFileSync(file, missingIdFixture());
+  const render = await client.request(ControlCommand.TestRenderPageColors, [file, 1, 100]);
+  if (render[0] !== 0 || !/red=[1-9]/.test(String(render[1]))) {
+    throw new Error(`OFD page without ID: render failed: ${render[1]}`);
+  }
+  await client.request(ControlCommand.TestPageLinks, [file, 1]);
+  const toc = String((await client.request(ControlCommand.TestGetToc, [file]))[1] ?? "");
+  if (!toc.includes("NoPage")) throw new Error(`OFD outline without PageID: missing from ToC:\n${toc}`);
+  console.log("OFD missing IDs: ok");
+}
+
 // --- an OFD attachment named .zip opens from memory as OFD, not as a comic book of its images
 
 async function testMemory(): Promise<void> {
@@ -937,6 +976,7 @@ export async function testit(): Promise<void> {
       await testBasic(client);
       await testFeatures(client);
       await testPackage(client);
+      await testMissingIds(client);
       const encrypted = join(dataDir, "encrypted.ofd");
       const res = await client.request(ControlCommand.TestRenderPageColors, [encrypted, 1, 100]);
       if (res[0] === 0) throw new Error(`OFD encrypted: opened without a password: ${res[1]}`);

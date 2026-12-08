@@ -1355,7 +1355,7 @@ static void ofd_run_page(fz_context* ctx, fz_page* page, fz_device* dev, fz_matr
 
 static void ofd_annots(fz_context* ctx, ofd_document* doc, const char* page_id, fz_device* dev, fz_matrix ctm) {
     fz_xml* node = ofd_child(fz_xml_root(doc->xml), "Annotations");
-    if (!node) return;
+    if (!node || !page_id) return;
     char path[OFD_PATH_SIZE];
     ofd_resolve(ctx, path, doc->path, ofd_text(node));
     fz_xml* index = NULL;
@@ -1482,7 +1482,7 @@ static void ofd_signature(fz_context* ctx, ofd_document* doc, const char* signat
 }
 
 static void ofd_signatures(fz_context* ctx, ofd_document* doc, const char* page_id, fz_device* dev, fz_matrix ctm) {
-    if (!doc->signatures[0]) return;
+    if (!doc->signatures[0] || !page_id) return;
     fz_xml* index = ofd_read_xml(ctx, doc, doc->signatures);
     fz_try(ctx) {
         for (fz_xml* node = fz_xml_down(fz_xml_root(index)); node; node = fz_xml_next(node)) {
@@ -1619,6 +1619,7 @@ static int ofd_metadata(fz_context* ctx, fz_document* doc_, const char* key, cha
 
 // 0-based index of the document's page with this ID, -1 if none
 static int ofd_page_by_id(ofd_document* doc, const char* id) {
+    if (!id) return -1;
     int i = 0;
     for (fz_xml* entry = fz_xml_down(ofd_child(fz_xml_root(doc->xml), "Pages")); entry; entry = fz_xml_next(entry)) {
         if (!ofd_is(entry, "Page")) continue;
