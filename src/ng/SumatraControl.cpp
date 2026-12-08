@@ -1378,6 +1378,17 @@ static TempStr DpiResultTemp(Str action, int* exitCodeOut) {
 
 // Mouse-drag text selection of rotated glyphs (issue #4839). Finds `word`,
 // presses the first glyph and drags to the last.
+// what gpui does for a double-click: a press, and a second press counted
+// as a double-click
+void TestDoubleClickAt(MainWindow* win, Point pt, bool ctrl) {
+    CanvasSetKeyModifiers(false, ctrl, false);
+    DocCanvasMouseDown(win, pt.x, pt.y);
+    DocCanvasMouseUp(win, pt.x, pt.y);
+    DocCanvasDoubleClick(win, pt.x, pt.y);
+    DocCanvasMouseUp(win, pt.x, pt.y);
+    CanvasSetKeyModifiers(false, false, false);
+}
+
 TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut, bool anyText) {
     str::Builder out;
     auto fail = [&](Str msg) -> TempStr {
@@ -3472,6 +3483,13 @@ static void ExecuteControlRequest(ControlRequest* req) {
             Str pattern = StringArg(req, 0);
             int exitCode = 0;
             Str res = SelectionVarsResultTemp(pattern, &exitCode);
+            AppendTestResult(req, exitCode, res);
+            break;
+        }
+
+        case ControlCmd::TestCtrlDoubleClickWords: {
+            int exitCode = 0;
+            Str res = CtrlDoubleClickWordsResultTemp(StringArg(req, 0), StringArg(req, 1), &exitCode);
             AppendTestResult(req, exitCode, res);
             break;
         }

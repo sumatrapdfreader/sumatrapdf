@@ -369,6 +369,9 @@ enum class ControlCmd : u16 {
     TestAnnotMark = 198,
     // [title, cmdName]: runs a bookmarks pane command on that bookmark (TocEditBookmarkResultTemp)
     TestTocEditBookmark = 189,
+    // [word1, word2]: double-clicks word1, then Ctrl+double-clicks word2 (adds
+    // it to the selection); reports the selection (CtrlDoubleClickWordsResultTemp)
+    TestCtrlDoubleClickWords = 199,
 };
 
 enum class ControlFrameAction : u8 {

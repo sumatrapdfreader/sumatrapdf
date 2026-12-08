@@ -1398,6 +1398,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("free-text-valign"),
   parallelTest("cli-annotate"),
   parallelTest("vertical-text-markup"),
+  parallelTest("ctrl-double-click-add-word"),
   parallelTest("cli-sign"),
   ["startup-window-shown", startupWindowShown],
   ["no-external-launch", noExternalLaunch],

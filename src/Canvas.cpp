@@ -2257,6 +2257,10 @@ static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
         int pageNo = dm->GetPageNoByPoint(mousePos);
         if (win->ctrl->ValidPageNo(pageNo)) {
             PointF pt = dm->CvtFromScreen(mousePos, pageNo);
+            // Ctrl+double-click adds the word to what was selected
+            if (MouseHasCtrl(key)) {
+                RestoreSelectionToAddTo(win);
+            }
             dm->textSelection->SelectWordAt(pageNo, pt.x, pt.y);
             UpdateTextSelection(win, false);
             // remember this double-click so a quick 3rd click nearby is detected

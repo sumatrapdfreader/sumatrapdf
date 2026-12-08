@@ -2200,4 +2200,59 @@ TempStr HiddenTabGoToPageResultTemp(int* exitCodeOut) {
     return ToStrTemp(out);
 }
 
+bool WordCenterOnScreen(DisplayModel* dm, Str word, Point* ptOut) {
+    const int pageNo = 1;
+    Rect* coords = nullptr;
+    int textLen = 0;
+    Str text = dm->GetEngine()->GetTextForPage(pageNo, &textLen, &coords);
+    int n = Utf8CodepointCount(word);
+    if (len(text) == 0 || !coords || n == 0) {
+        return false;
+    }
+    for (int i = 0; i + n <= textLen; i++) {
+        if (!str::Eq(Utf8SliceByCodepoints(text, i, n), word)) {
+            continue;
+        }
+        Rect box;
+        for (int k = i; k < i + n; k++) {
+            box = box.IsEmpty() ? coords[k] : box.Union(coords[k]);
+        }
+        if (box.IsEmpty()) {
+            return false;
+        }
+        PointF center{(float)box.x + ((float)box.dx / 2.f), (float)box.y + ((float)box.dy / 2.f)};
+        *ptOut = dm->CvtToScreen(pageNo, center);
+        return true;
+    }
+    return false;
+}
+
+TempStr CtrlDoubleClickWordsResultTemp(Str word1, Str word2, int* exitCodeOut) {
+    auto finish = [&](Str msg, int code) -> TempStr {
+        if (exitCodeOut) {
+            *exitCodeOut = code;
+        }
+        return str::DupTemp(msg);
+    };
+    if (len(gWindows) == 0) {
+        return finish(StrL("NOTREADY no-window"), 2);
+    }
+    MainWindow* win = gWindows[0];
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (!dm || !tab || !dm->GetEngine()->TryGetTextForPage(1)) {
+        return finish(StrL("NOTREADY no-doc"), 2);
+    }
+    Point p1, p2;
+    if (!WordCenterOnScreen(dm, word1, &p1) || !WordCenterOnScreen(dm, word2, &p2)) {
+        return finish(StrL("ERROR word-not-found"), 1);
+    }
+    TestDoubleClickAt(win, p1, false);
+    TestDoubleClickAt(win, p2, true);
+    bool isTextOnly = false;
+    TempStr text = GetSelectedTextTemp(tab, StrL("|"), isTextOnly);
+    int ranges = len(dm->textSelection->Ranges());
+    return finish(fmt("ranges=%d text=%s", ranges, text), 0);
+}
+
 #endif // !OS_WASM

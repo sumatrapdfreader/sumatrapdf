@@ -1266,12 +1266,45 @@ void OnSelectionEdgeAutoscroll(MainWindow* win, int x, int y) {
     }
 }
 
+// Ctrl+double-click adds a word to the text selection. Its first click is
+// a Ctrl+click, which starts a rectangle selection and drops the text
+// selection, so that keeps the text selection's ranges here until the
+// double-click puts them back.
+static WindowTab* gAddToSelectionTab = nullptr;
+static Vec<TextRange> gAddToSelectionRanges;
+
+bool RestoreSelectionToAddTo(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    DisplayModel* dm = win->AsFixed();
+    bool ok = tab && dm && tab == gAddToSelectionTab && len(gAddToSelectionRanges) > 0;
+    if (ok) {
+        dm->textSelection->added = gAddToSelectionRanges;
+    }
+    gAddToSelectionTab = nullptr;
+    VecReset(gAddToSelectionRanges);
+    return ok;
+}
+
 #if defined(SUMATRA_NG)
 void OnSelectionStart(MainWindow* win, int x, int y, bool forceRect) {
 #else
 void OnSelectionStart(MainWindow* win, int x, int y, WPARAM /*key*/, bool forceRect) {
 #endif
     ReportIf(!win->AsFixed());
+#if defined(SUMATRA_NG)
+    bool isShift = CanvasShiftPressed();
+    bool isCtrl = CanvasCtrlPressed();
+#else
+    bool isShift = IsShiftPressed();
+    bool isCtrl = IsCtrlPressed();
+#endif
+    VecReset(gAddToSelectionRanges);
+    gAddToSelectionTab = nullptr;
+    DisplayModel* dmSel = win->AsFixed();
+    if (isCtrl && !isShift && dmSel && win->showSelection && len(dmSel->textSelection->result) > 0) {
+        gAddToSelectionTab = win->CurrentTab();
+        gAddToSelectionRanges = dmSel->textSelection->Ranges();
+    }
     // selecting with the mouse takes over: leave keyboard selection mode so its
     // caret and help bar don't linger over a mouse selection
     StopSelectTextWithKeyboard(win);
@@ -1282,14 +1315,6 @@ void OnSelectionStart(MainWindow* win, int x, int y, WPARAM /*key*/, bool forceR
     win->showSelection = true;
     win->selectingByWord = false;
     win->mouseAction = MouseAction::Selecting;
-
-#if defined(SUMATRA_NG)
-    bool isShift = CanvasShiftPressed();
-    bool isCtrl = CanvasCtrlPressed();
-#else
-    bool isShift = IsShiftPressed();
-    bool isCtrl = IsCtrlPressed();
-#endif
 
     // Ctrl+drag or forceRect starts a rectangular selection.
     if (!forceRect && (!isCtrl || isShift)) {

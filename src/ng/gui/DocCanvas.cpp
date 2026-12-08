@@ -3240,6 +3240,10 @@ static bool OnMouseLeftButtonDblClk(MainWindow* win, int x, int y) {
         int pageNo = dm->GetPageNoByPoint(mousePos);
         if (win->ctrl->ValidPageNo(pageNo)) {
             PointF pt = dm->CvtFromScreen(mousePos, pageNo);
+            // Ctrl+double-click adds the word to what was selected
+            if (CanvasCtrlPressed()) {
+                RestoreSelectionToAddTo(win);
+            }
             dm->textSelection->SelectWordAt(pageNo, pt.x, pt.y);
             UpdateTextSelection(win, false);
             gWordSelectedByDblClk = true;
@@ -3626,6 +3630,15 @@ void DocCanvasMouseUp(MainWindow* win, int x, int y) {
         return;
     }
     OnMouseLeftButtonUp(win, nullptr, x, y);
+}
+
+void DocCanvasDoubleClick(MainWindow* win, int x, int y) {
+    if (!IsMainWindowValid(win) || !win->AsFixed()) {
+        return;
+    }
+    if (!OnMouseLeftButtonDblClk(win, x, y)) {
+        OnMouseLeftButtonDown(win, x, y);
+    }
 }
 
 // a click in canvas pixels: down and up at the same point, so it is not a drag

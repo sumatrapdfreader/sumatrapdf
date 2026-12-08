@@ -22,8 +22,18 @@ static bool isDigit(int c) {
 
 TextSelection::TextSelection(EngineBase* engine) : engine(engine) {}
 
+// r's ends in reading order
+static void OrderRange(const TextRange& r, int* fromPage, int* fromGlyph, int* toPage, int* toGlyph) {
+    bool reverse = r.endPage != r.startPage ? r.endPage < r.startPage : r.endGlyph < r.startGlyph;
+    *fromPage = reverse ? r.endPage : r.startPage;
+    *fromGlyph = reverse ? r.endGlyph : r.startGlyph;
+    *toPage = reverse ? r.startPage : r.endPage;
+    *toGlyph = reverse ? r.startGlyph : r.endGlyph;
+}
+
 void TextSelection::Reset() {
     VecReset(result);
+    VecReset(added);
     wordStartPage = wordStartGlyph = wordEndPage = wordEndGlyph = -1;
 }
 
@@ -501,22 +511,31 @@ void TextSelection::SelectUpTo(int pageNo, int glyphIx) {
     }
 
     VecClear(result);
-    int fromPage, fromGlyph, toPage, toGlyph;
-    GetGlyphRange(&fromPage, &fromGlyph, &toPage, &toGlyph);
+    for (const TextRange& r : Ranges()) {
+        int fromPage, fromGlyph, toPage, toGlyph;
+        OrderRange(r, &fromPage, &fromGlyph, &toPage, &toGlyph);
+        for (int page = fromPage; page <= toPage; page++) {
+            int textLen = 0;
+            engine->GetTextForPage(page, &textLen);
 
-    for (int page = fromPage; page <= toPage; page++) {
-        int textLen = 0;
-        engine->GetTextForPage(page, &textLen);
-
-        int glyph = page == fromPage ? fromGlyph : 0;
-        int end = page == toPage ? toGlyph : textLen;
-        glyph = std::max(glyph, 0);
-        end = std::min(end, textLen);
-        int length = end - glyph;
-        if (length > 0) {
-            FillResultRects(this, page, glyph, length);
+            int glyph = page == fromPage ? fromGlyph : 0;
+            int end = page == toPage ? toGlyph : textLen;
+            glyph = std::max(glyph, 0);
+            end = std::min(end, textLen);
+            int length = end - glyph;
+            if (length > 0) {
+                FillResultRects(this, page, glyph, length);
+            }
         }
     }
+}
+
+Vec<TextRange> TextSelection::Ranges() const {
+    Vec<TextRange> res = added;
+    if (startPage != -1 && startGlyph != -1 && endPage != -1 && endGlyph != -1) {
+        VecAppend(res, TextRange{startPage, startGlyph, endPage, endGlyph});
+    }
+    return res;
 }
 
 static int CountDigits(Str text, int& byteIdx, int maxCount, int (*step)(Str, int&)) {
@@ -705,6 +724,7 @@ void TextSelection::SelectWordsUpTo(int pageNo, double x, double y) {
 
 void TextSelection::CopySelection(TextSelection* orig) {
     Reset();
+    added = orig->added;
     StartAt(orig->startPage, orig->startGlyph);
     SelectUpTo(orig->endPage, orig->endGlyph);
 }
@@ -712,18 +732,19 @@ void TextSelection::CopySelection(TextSelection* orig) {
 TempStr TextSelection::ExtractTextTemp(Str lineSep) {
     StrVec lines;
 
-    int fromPage, fromGlyph, toPage, toGlyph;
-    GetGlyphRange(&fromPage, &fromGlyph, &toPage, &toGlyph);
-
     // callers joining with " " want one flat line, not restored indentation
     bool layout = str::ContainsChar(lineSep, '\n');
-    for (int page = fromPage; page <= toPage; page++) {
-        int textLen;
-        engine->GetTextForPage(page, &textLen);
-        int glyph = page == fromPage ? fromGlyph : 0;
-        int length = (page == toPage ? toGlyph : textLen) - glyph;
-        if (length > 0) {
-            FillResultRects(this, page, glyph, length, &lines, layout);
+    for (const TextRange& r : Ranges()) {
+        int fromPage, fromGlyph, toPage, toGlyph;
+        OrderRange(r, &fromPage, &fromGlyph, &toPage, &toGlyph);
+        for (int page = fromPage; page <= toPage; page++) {
+            int textLen;
+            engine->GetTextForPage(page, &textLen);
+            int glyph = page == fromPage ? fromGlyph : 0;
+            int length = (page == toPage ? toGlyph : textLen) - glyph;
+            if (length > 0) {
+                FillResultRects(this, page, glyph, length, &lines, layout);
+            }
         }
     }
 
@@ -731,11 +752,7 @@ TempStr TextSelection::ExtractTextTemp(Str lineSep) {
 }
 
 void TextSelection::GetGlyphRange(int* fromPage, int* fromGlyph, int* toPage, int* toGlyph) const {
-    bool reverse = PosBefore(endPage, endGlyph, startPage, startGlyph);
-    *fromPage = reverse ? endPage : startPage;
-    *fromGlyph = reverse ? endGlyph : startGlyph;
-    *toPage = reverse ? startPage : endPage;
-    *toGlyph = reverse ? startGlyph : endGlyph;
+    OrderRange(TextRange{startPage, startGlyph, endPage, endGlyph}, fromPage, fromGlyph, toPage, toGlyph);
 }
 
 // Cross a page boundary, landing at its first or last glyph.

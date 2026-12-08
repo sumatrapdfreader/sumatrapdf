@@ -19,6 +19,13 @@ TempStr ContextMenuSelectionResultTemp(Str word1, Str word2, Str cursorWord, int
 TempStr ClickClearsSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr RectSelectionDragResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
+// double-clicks word1 on page 1, then Ctrl+double-clicks word2: reports
+// "ranges=<n> text=<the selected text, ranges joined by |>"
+TempStr CtrlDoubleClickWordsResultTemp(Str word1, Str word2, int* exitCodeOut = nullptr);
+// screen point in the middle of word on page 1, false if it isn't there
+bool WordCenterOnScreen(DisplayModel* dm, Str word, Point* ptOut);
+// each app: a double-click at pt on the canvas, with Ctrl held if ctrl
+void TestDoubleClickAt(MainWindow* win, Point pt, bool ctrl);
 // drags the mouse over word; anyText: it doesn't have to be rotated
 TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut = nullptr, bool anyText = false);
 TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut);

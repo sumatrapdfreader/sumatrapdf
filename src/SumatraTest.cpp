@@ -393,6 +393,29 @@ TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut) {
 // Mouse-drag text selection of rotated glyphs (issue #4839). Finds `word`,
 // clicks the first glyph and drags to the last, then reports whether that
 // stayed a text selection with tilted quads rather than a rubber-band rect.
+// what a double-click sends the canvas; Ctrl is held in this thread's
+// keyboard state, which IsCtrlPressed() reads
+void TestDoubleClickAt(MainWindow* win, Point pt, bool ctrl) {
+    BYTE keys[256];
+    GetKeyboardState(keys);
+    BYTE wasCtrl = keys[VK_CONTROL];
+    if (ctrl) {
+        keys[VK_CONTROL] |= 0x80;
+        SetKeyboardState(keys);
+    }
+    WPARAM mk = ctrl ? MK_CONTROL : 0;
+    LPARAM lp = MAKELPARAM(pt.x, pt.y);
+    SendMessageW(win->hwndCanvas, WM_LBUTTONDOWN, MK_LBUTTON | mk, lp);
+    SendMessageW(win->hwndCanvas, WM_LBUTTONUP, mk, lp);
+    SendMessageW(win->hwndCanvas, WM_LBUTTONDBLCLK, MK_LBUTTON | mk, lp);
+    SendMessageW(win->hwndCanvas, WM_LBUTTONUP, mk, lp);
+    if (ctrl) {
+        GetKeyboardState(keys);
+        keys[VK_CONTROL] = wasCtrl;
+        SetKeyboardState(keys);
+    }
+}
+
 TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut, bool anyText) {
     str::Builder out;
     auto fail = [&](Str msg) -> Str {
