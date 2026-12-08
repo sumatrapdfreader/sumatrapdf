@@ -21,6 +21,7 @@ struct SimpleArchive {
     FileInfo files[kMaxLzmaArchiveFiles];
 };
 
+bool IsSafeEntryName(Str name);
 bool ParseSimpleArchive(const u8* archiveHeader, int dataLen, SimpleArchive* archiveOut);
 int GetIdxFromName(SimpleArchive* archive, Str name);
 u8* GetFileDataByIdx(SimpleArchive* archive, int idx, Arena* a);

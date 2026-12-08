@@ -5,6 +5,7 @@
 #include "base/File.h"
 #include "base/Archive.h"
 #include "base/Zip.h"
+#include "base/LzmaSimpleArchive.h"
 
 // must be last due to assert() over-write
 #include "base/tests/UtAssert.h"
@@ -24,7 +25,81 @@ static const u8 kEncryptedZip[] = {
     0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x66, 0x00, 0x00, 0x00, 0x5c, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
 
+static u32 TestCrc32(const u8* d, int n) {
+    u32 crc = 0xFFFFFFFF;
+    for (int i = 0; i < n; i++) {
+        crc ^= d[i];
+        for (int k = 0; k < 8; k++) {
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+        }
+    }
+    return crc ^ 0xFFFFFFFF;
+}
+
+static void Put32(str::Builder& s, u32 v) {
+    for (int i = 0; i < 4; i++) {
+        s.AppendChar((char)((v >> (i * 8)) & 0xFF));
+    }
+}
+
+// one-entry LzSA with stored (uncompressed) data, see ParseSimpleArchive()
+static void BuildLzsa(str::Builder& out, Str name, Str content) {
+    out.Reset();
+    Put32(out, 0x41537a4c);
+    Put32(out, 1);
+    Put32(out, (u32)(25 + name.len));
+    Put32(out, (u32)(content.len + 1));
+    Put32(out, (u32)content.len);
+    Put32(out, TestCrc32((const u8*)content.s, content.len));
+    Put32(out, 0);
+    Put32(out, 0);
+    out.Append(name);
+    out.AppendChar(0);
+    Put32(out, TestCrc32((const u8*)ToStr(out).s, ToStr(out).len));
+    out.AppendChar((char)(u8)0xFF); // "stored" method
+    out.Append(content);
+}
+
+static void LzmaSimpleArchiveNameTest() {
+    const char* safe[] = {"a.txt", "dir\\a.txt", "dir/sub/a.txt", "..a", "a..", ".hidden"};
+    for (const char* s : safe) {
+        utassert(lzma::IsSafeEntryName(Str(s)));
+    }
+    const char* unsafe[] = {"",
+                            "..",
+                            ".",
+                            "..\\evil.exe",
+                            "a\\..\\..\\evil.exe",
+                            "a/../b",
+                            "\\evil",
+                            "/evil",
+                            "\\\\srv\\share\\x",
+                            "C:\\evil.exe",
+                            "C:evil",
+                            "a:stream",
+                            "dir\\",
+                            "a\\\\b",
+                            "a\\.\\b",
+                            "a/.."};
+    for (const char* s : unsafe) {
+        utassert(!lzma::IsSafeEntryName(Str(s)));
+    }
+    utassert(!lzma::IsSafeEntryName(Str("a\0b", 3)));
+
+    str::Builder d;
+    lzma::SimpleArchive archive;
+    BuildLzsa(d, StrL("dir\\a.txt"), StrL("hello"));
+    utassert(lzma::ParseSimpleArchive((const u8*)ToStr(d).s, ToStr(d).len, &archive));
+    u8* data = lzma::GetFileDataByIdx(&archive, 0, nullptr);
+    utassert(data && str::Eq(Str((char*)data, 5), StrL("hello")));
+    free(data);
+
+    BuildLzsa(d, StrL("..\\evil.exe"), StrL("hello"));
+    utassert(!lzma::ParseSimpleArchive((const u8*)ToStr(d).s, ToStr(d).len, &archive));
+}
+
 void ArchiveTest() {
+    LzmaSimpleArchiveNameTest();
 #if !OS_WASM
     Archive archive;
     archive.password = str::Dup(StrL("secret"));

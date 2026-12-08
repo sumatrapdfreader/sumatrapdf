@@ -146,8 +146,9 @@ bool CreateArchive(Str archivePath, StrVec& files, Packing packing, size_t skipF
         }
 
         str::TransCharsInPlace(utf8Name, StrL("/"), StrL("\\"));
-        if (len(utf8Name) == 0 || '\\' == utf8Name.s[0] || str::Contains(utf8Name, StrL("..\\"))) {
-            fprintf(stderr, "In-archive name must not be an absolute path: %s\n", utf8Name.s);
+        // the reader rejects the whole archive on such a name, so fail here instead
+        if (!lzma::IsSafeEntryName(utf8Name)) {
+            fprintf(stderr, "In-archive name must be a relative path without '.', '..' or ':': %s\n", utf8Name.s);
             return false;
         }
 

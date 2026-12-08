@@ -150,6 +150,38 @@ constexpr int kHeaderStartSize = 4 + 4;
 // 4 * u32 + FILETIME + name
 constexpr int kFileEntryMinSize = (4 * 4) + 8 + 1;
 
+// callers join an entry name with a destination dir and write the file there,
+// so it must be a relative path that stays inside it: no absolute or UNC path,
+// no drive letter (C:x), no empty, "." or ".." component, and no ':' (which
+// would also name an NTFS alternate stream)
+bool IsSafeEntryName(Str name) {
+    if (len(name) == 0) {
+        return false;
+    }
+    const char* compStart = name.s;
+    const char* end = name.s + name.len;
+    for (const char* p = name.s;; p++) {
+        bool atEnd = (p == end);
+        if (!atEnd && (*p == ':' || *p == 0)) {
+            return false;
+        }
+        if (!atEnd && *p != '\\' && *p != '/') {
+            continue;
+        }
+        int n = (int)(p - compStart);
+        if (n == 0) {
+            return false;
+        }
+        if (compStart[0] == '.' && (n == 1 || (n == 2 && compStart[1] == '.'))) {
+            return false;
+        }
+        if (atEnd) {
+            return true;
+        }
+        compStart = p + 1;
+    }
+}
+
 bool ParseSimpleArchive(const u8* archiveHeader, int dataLen, SimpleArchive* archiveOut) {
     if (dataLen < kHeaderStartSize) {
         return false;
@@ -194,6 +226,10 @@ bool ParseSimpleArchive(const u8* archiveHeader, int dataLen, SimpleArchive* arc
         fi->name = Str((char*)archiveHeader + br.Offset(), nameLen);
         br.Skip(nameLen);
         if (br.Char() != '\0' || memchr(fi->name.s, 0, (size_t)nameLen)) {
+            return false;
+        }
+        if (!IsSafeEntryName(fi->name)) {
+            logf("lzma::ParseSimpleArchive: unsafe entry name '%s'\n", fi->name);
             return false;
         }
     }
