@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
 import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
 import { findTopWindow, getWindowPid, packCoords, sendMessage, sleep, WM_COMMAND } from "./winapi.ts";
-import { clickAt, killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
+import { clickAt, findCanvas, killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
 
 const FLOAT_CLASS = "SUMATRA_ANNOT_FILTER_WND";
 
@@ -25,6 +25,20 @@ function makePdfWithAttachment(): string {
 async function markupDump(client: ControlClient): Promise<string> {
   const res = await client.request(ControlCommand.TestMarkupAnnots, []);
   return String(res[1] ?? "");
+}
+
+async function waitSelected(client: ControlClient): Promise<string> {
+  const deadline = Date.now() + 5_000 * SLOW_BUILD_FACTOR;
+  for (;;) {
+    const raw = await markupDump(client);
+    if (/state selected=1 /.test(raw)) {
+      return raw;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`issue-6103: picking the attachment in the list did not select it\n${raw}`);
+    }
+    await sleep(40);
+  }
 }
 
 async function toolbarDump(client: ControlClient, what: string): Promise<string> {
@@ -104,6 +118,15 @@ export async function testit(): Promise<void> {
       }
       await clickAt(floatWnd, 24, listY + Math.floor(itemDy / 2));
     }
+
+    // a pick in the list leaves the property row hidden (#6675); a click on
+    // the selected annotation in the page shows it
+    const picked = await waitSelected(client);
+    const at = /type=FileAttachment[^\n]*screen=(-?\d+),(-?\d+),(-?\d+),(-?\d+)/.exec(picked);
+    if (!at) {
+      throw new Error(`issue-6103: no file attachment on the page\n${picked}`);
+    }
+    await clickAt(findCanvas(frame), +at[1]! + Math.floor(+at[3]! / 2), +at[2]! + Math.floor(+at[4]! / 2));
 
     const withFile = await toolbarDump(client, "file attachment toolbar did not appear");
     if (!/attachFile/.test(withFile) || !/saveAttachment/.test(withFile) || !/icon/.test(withFile)) {
