@@ -24,6 +24,10 @@
 #include "Theme.h"
 #include "SelectionTranslate.h"
 #include "SelectionTranslateCommon.h"
+#include "CommandAvailability.h"
+#include "SelectionToolbarCommon.h"
+#include "SelectionToolbar.h"
+#include "VirtKeys.h"
 
 // maps the language names offered in the From/To dropdowns to ISO 639 codes
 // used in Google / DeepL urls (name, code pairs)
@@ -602,6 +606,139 @@ bool RunTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, S
         return false;
     }
     return RunTranslationJob(job, msgOut);
+}
+
+// --- the translation tip of CmdTranslateSelectionPopup (Alt+T) ---
+
+struct TranslateTipState {
+    MainWindow* win = nullptr;
+    // the tip belongs to this tab; compared, never dereferenced
+    WindowTab* tab = nullptr;
+    // the selection, in canvas coordinates
+    Rect anchor;
+    Str text;
+    // a newer tip or a close makes an older translation's result stale
+    int requestId = 0;
+};
+
+static TranslateTipState gTranslateTip;
+
+struct TranslateTipTask {
+    int requestId = 0;
+    TranslationJob job;
+    bool ok = false;
+    Str msg;
+    ~TranslateTipTask() { str::Free(msg); }
+};
+
+static void TranslateTipSetText(Str text) {
+    str::ReplaceWithCopy(&gTranslateTip.text, text);
+    TranslateTipShowUI(gTranslateTip.win);
+}
+
+bool IsTranslateTipVisible() {
+    return gTranslateTip.win && IsMainWindowValid(gTranslateTip.win);
+}
+
+void CloseTranslateTip() {
+    gTranslateTip.requestId++;
+    MainWindow* win = gTranslateTip.win;
+    gTranslateTip.win = nullptr;
+    gTranslateTip.tab = nullptr;
+    str::FreePtr(&gTranslateTip.text);
+    if (win && IsMainWindowValid(win)) {
+        TranslateTipHideUI(win);
+    }
+}
+
+Str TranslateTipText() {
+    return IsTranslateTipVisible() ? gTranslateTip.text : Str{};
+}
+
+bool TranslateTipFor(MainWindow* win, Str& text, Rect& anchor) {
+    if (!IsTranslateTipVisible() || win != gTranslateTip.win || win->CurrentTab() != gTranslateTip.tab) {
+        return false;
+    }
+    text = gTranslateTip.text;
+    anchor = gTranslateTip.anchor;
+    return true;
+}
+
+static bool IsModifierKey(int vk) {
+    return vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN || vk == VK_LSHIFT ||
+           vk == VK_RSHIFT || vk == VK_LCONTROL || vk == VK_RCONTROL || vk == VK_LMENU || vk == VK_RMENU;
+}
+
+// a key can scroll or change what the tip points at, so it closes the tip
+bool TranslateTipOnKey(int vk, bool isCtrl) {
+    if (!IsTranslateTipVisible() || IsModifierKey(vk)) {
+        return false;
+    }
+    if (isCtrl && vk == 'C') {
+        // the copy command copies the translation
+        return false;
+    }
+    CloseTranslateTip();
+    return vk == VK_ESCAPE;
+}
+
+static void OnTranslateTipDone(TranslateTipTask* task) {
+    if (task->requestId == gTranslateTip.requestId && IsTranslateTipVisible()) {
+        TempStr text =
+            task->ok ? str::DupTemp(task->msg) : FormatTranslationErrorForDisplayTemp(task->job.backend, task->msg);
+        TranslateTipSetText(text);
+    }
+    delete task;
+}
+
+static void TranslateTipThread(TranslateTipTask* task) {
+    task->ok = RunTranslationJob(task->job, task->msg);
+    if (!task->ok && len(task->msg) == 0) {
+        task->msg = str::Dup(Tr("Translation failed."));
+    }
+    uitask::Post(MkFunc0(OnTranslateTipDone, task), "TranslateTipDone");
+}
+
+void ShowTranslateTip(WindowTab* tab) {
+    if (!tab || !tab->win || !HasPermission(Perm::CopySelection)) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    TranslateEngine engine = ResolveEngine(TranslateEngine::Default);
+    if (!EngineIsAI(engine)) {
+        // the reader picked a web translator: it opens a browser, and the
+        // dialog shows where the text goes and offers the other engines
+        ShowSelectionTranslateDialog(tab, TranslateEngine::Default);
+        return;
+    }
+    bool isTextOnlySelection = false;
+    TempStr text = GetSelectedTextTemp(tab, StrL("\n"), isTextOnlySelection);
+    Rect anchor;
+    if (str::IsEmptyOrWhiteSpace(text) || !GetSelectionBounds(win, anchor)) {
+        return;
+    }
+
+    CloseTranslateTip();
+    // it sits above the selection too, and the reader has picked an action
+    HideSelectionToolbar(win);
+    gTranslateTip.win = win;
+    gTranslateTip.tab = tab;
+    gTranslateTip.anchor = anchor;
+    auto* task = new TranslateTipTask();
+    task->requestId = gTranslateTip.requestId;
+    AIChatBackend backend = BackendFromEngine(engine);
+    TempStr srcLang = DefaultSourceLanguageTemp();
+    TempStr dstLang = DefaultDestinationLanguageTemp();
+    Str error;
+    if (!PrepareTranslation(backend, srcLang, dstLang, text, task->job, error)) {
+        TranslateTipSetText(FormatTranslationErrorForDisplayTemp(backend, error));
+        str::Free(error);
+        delete task;
+        return;
+    }
+    // the engine is named, so the reader knows where the text went
+    TranslateTipSetText(fmt(Tr("Translating with %s...").s, BackendDisplayName(backend)));
+    RunAsync(MkFunc0(TranslateTipThread, task), StrL("TranslateTip"));
 }
 
 bool EngineIsAI(TranslateEngine engine) {

@@ -60,6 +60,7 @@
 #include "CommandPalette.h"
 #include "Selection.h"
 #include "SelectionToolbar.h"
+#include "SelectionTranslate.h"
 #include "LinkFollow.h"
 #include "SearchAndDDE.h"
 #include "FindBar.h"
@@ -2894,6 +2895,10 @@ void ShellView::OnSidebarResized(ShellView* self, gp::Ctx* cx, const gp::MouseUp
 }
 
 void ShellView::OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev) {
+    // a click can move the text under the Alt+T translation tip
+    if (IsTranslateTipVisible()) {
+        CloseTranslateTip();
+    }
     // an Alt released while another window had the keyboard never told us
     self->altDown = ev->modifiers.alt;
     // a click ends the menu bar's keyboard mode, and the Alt that is down is
@@ -2984,6 +2989,12 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         }
     } else if (ev->vk != 0) {
         self->menuKey = 0;
+    }
+    // a key closes the Alt+T translation tip; Esc does nothing else
+    if (ev->vk != 0 && TranslateTipOnKey((int)ev->vk, ev->ctrl || ev->platform)) {
+        mut->propagate = false;
+        gp::Notify(cx);
+        return;
     }
     bool editFocused = IsTextFieldFocused(cx);
     gCmdSuppressed = editFocused && SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform,

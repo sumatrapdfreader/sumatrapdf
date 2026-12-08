@@ -457,6 +457,7 @@ const CommandInfo gCommands[] = {
     {CmdManageStamps, "CmdManageStamps\0", StrL("Manage Stamps...")},
     {CmdAddComment, "CmdAddComment\0", StrL("Add Comment...")},
     {CmdToggleAIChat, "CmdToggleAIChat\0", StrL("Toggle AI Chat")},
+    {CmdTranslateSelectionTooltip, "CmdTranslateSelectionTooltip\0", StrL("Translate Selection in Tooltip")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

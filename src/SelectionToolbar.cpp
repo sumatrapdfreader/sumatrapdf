@@ -37,6 +37,7 @@
 #include "Notifications.h"
 #include "SelectionToolbar.h"
 #include "SelectionToolbarCommon.h"
+#include "SelectionTranslate.h"
 
 // A small floating toolbar shown under/over a finished text selection with
 // the most common selection actions (copy, read aloud, highlight etc.).
@@ -456,6 +457,10 @@ TempStr SelectionToolbarLayoutDumpTemp() {
 // is no on-screen text selection in a fixed-page document.
 static void ShowSelectionToolbarNow(MainWindow* win) {
     if (!win || !gSettings->selectionToolbar) {
+        return;
+    }
+    // the Alt+T translation tip is up where the toolbar would go
+    if (IsTranslateTipVisible()) {
         return;
     }
     // Do not check IsActivelySelecting here: OnSelectionStop schedules the show

@@ -457,6 +457,7 @@ const commandsRaw = [
     "CmdManageStamps", "Manage Stamps...",
     "CmdAddComment", "Add Comment...",
     "CmdToggleAIChat", "Toggle AI Chat",
+    "CmdTranslateSelectionTooltip", "Translate Selection in Tooltip",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

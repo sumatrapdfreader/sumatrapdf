@@ -184,6 +184,10 @@ bool IsSelectionTranslateDialogVisible() {
     return gTranslate.visible && !gTranslate.tw;
 }
 
+bool IsSelectionTranslateDialogOpen() {
+    return gTranslate.visible;
+}
+
 static void TranslateOpenToolWindow(MainWindow* win, Str selText);
 static void TranslateToolShowResult();
 
@@ -760,4 +764,22 @@ gp::El* SelectionTranslateDialogBuild(MainWindow* win, gp::Ctx* cx) {
         ->W(560)
         ->OnClose(gp::ListenTo(gTranslateView, &TranslateView::OnClose))
         ->IntoEl(gp::WindowSize(cx->win));
+}
+
+// the Alt+T translation tip is drawn by the canvas (TranslateTipBuild)
+void TranslateTipShowUI(MainWindow* win) {
+    AppShellInvalidate(win);
+}
+
+void TranslateTipHideUI(MainWindow* win) {
+    AppShellInvalidate(win);
+}
+
+TempStr TranslateTipUITextTemp(MainWindow* win) {
+    Str text;
+    Rect anchor;
+    if (!TranslateTipFor(win, text, anchor)) {
+        return {};
+    }
+    return str::DupTemp(text);
 }

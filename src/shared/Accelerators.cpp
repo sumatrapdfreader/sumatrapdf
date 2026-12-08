@@ -152,6 +152,7 @@ static Accel gBuiltInAccelerators[] = {
     {{kShift | kCtrl | kVirt, VK_OEM_MINUS}, CmdRotateLeft},
     {{kShift | kCtrl | kVirt, 'T'}, CmdReopenLastClosedFile},
     {{kCtrl | kVirt, 'T'}, CmdNewTab},
+    {{kAlt | kVirt, 'T'}, CmdTranslateSelectionTooltip},
     {{kCtrl | kVirt, VK_NEXT}, CmdNextTab},
     {{kCtrl | kVirt, VK_PRIOR}, CmdPrevTab},
     {{kCtrl | kShift | kVirt, VK_NEXT}, CmdMoveTabRight},

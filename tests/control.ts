@@ -224,6 +224,7 @@ export enum ControlCommand {
   TestAnnotMark = 198,
   TestTocEditBookmark = 189,
   TestCtrlDoubleClickWords = 199,
+  TestTranslateTip = 200,
 }
 
 export type ControlArg = number | string | Uint8Array | ControlArg[];

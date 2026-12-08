@@ -37,6 +37,7 @@
 #include "SvgIcons.h"
 #include "Toolbar.h"
 #include "SelectionToolbarCommon.h"
+#include "SelectionTranslate.h"
 
 #include "SumatraLog.h"
 
@@ -79,6 +80,10 @@ bool IsSelectionToolbarVisible(MainWindow* win) {
 // is no on-screen text selection in a fixed-page document.
 static void ShowSelectionToolbarNow(MainWindow* win) {
     if (!win || !gSettings->selectionToolbar) {
+        return;
+    }
+    // the Alt+T translation tip is up where the toolbar would go
+    if (IsTranslateTipVisible()) {
         return;
     }
     DisplayModel* dm = win->AsFixed();

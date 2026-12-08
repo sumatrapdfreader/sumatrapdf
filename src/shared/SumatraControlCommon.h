@@ -372,6 +372,9 @@ enum class ControlCmd : u16 {
     // [word1, word2]: double-clicks word1, then Ctrl+double-clicks word2 (adds
     // it to the selection); reports the selection (CtrlDoubleClickWordsResultTemp)
     TestCtrlDoubleClickWords = 199,
+    // [action]: "state" reports the Alt+T translation tip and the Translate
+    // dialog, "accel" the command of Alt+T (TranslateTipTestResultTemp)
+    TestTranslateTip = 200,
 };
 
 enum class ControlFrameAction : u8 {

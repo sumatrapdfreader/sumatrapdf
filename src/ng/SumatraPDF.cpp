@@ -7268,6 +7268,13 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             if (CommandPaletteHandleCommand(win, cmdId)) {
                 break;
             }
+            // while the translation tip is up, Ctrl+C copies the translation
+            Str tipText;
+            Rect tipAnchor;
+            if (TranslateTipFor(win, tipText, tipAnchor)) {
+                CopyTextToClipboard(win, tipText);
+                break;
+            }
             if (!tab || !HasPermission(Perm::CopySelection)) {
                 break;
             }
@@ -7824,6 +7831,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdTranslateSelection:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);
+            break;
+
+        case CmdTranslateSelectionTooltip:
+            ShowTranslateTip(tab);
             break;
 
         case CmdTranslateSelectionWithGoogle:

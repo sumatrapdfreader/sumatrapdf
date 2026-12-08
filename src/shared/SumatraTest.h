@@ -22,6 +22,7 @@ TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
 // double-clicks word1 on page 1, then Ctrl+double-clicks word2: reports
 // "ranges=<n> text=<the selected text, ranges joined by |>"
 TempStr CtrlDoubleClickWordsResultTemp(Str word1, Str word2, int* exitCodeOut = nullptr);
+TempStr TranslateTipTestResultTemp(Str action, int* exitCodeOut = nullptr);
 // screen point in the middle of word on page 1, false if it isn't there
 bool WordCenterOnScreen(DisplayModel* dm, Str word, Point* ptOut);
 // each app: a double-click at pt on the canvas, with Ctrl held if ctrl

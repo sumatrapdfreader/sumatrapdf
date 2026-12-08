@@ -45,6 +45,8 @@ extern "C" {
 #include "Commands.h"
 #include "Tabs.h"
 #include "SumatraTest.h"
+#include "SelectionTranslate.h"
+#include "Accelerators.h"
 
 #include "SumatraLog.h"
 
@@ -2256,3 +2258,21 @@ TempStr CtrlDoubleClickWordsResultTemp(Str word1, Str word2, int* exitCodeOut) {
 }
 
 #endif // !OS_WASM
+
+// "state": tip=<0|1> dialog=<0|1> text=<what the tip shows>
+// "accel": the command that Alt+T runs
+TempStr TranslateTipTestResultTemp(Str action, int* exitCodeOut) {
+    *exitCodeOut = 0;
+    if (str::Eq(action, StrL("accel"))) {
+        int cmd = AcceleratorCmd('T', false, false, true, false);
+        return fmt("cmd=%d", cmd);
+    }
+    MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    if (!str::Eq(action, StrL("state")) || !win) {
+        *exitCodeOut = 1;
+        return str::DupTemp(StrL("expected action state or accel, and a window"));
+    }
+    TempStr text = TranslateTipUITextTemp(win);
+    bool dialog = IsSelectionTranslateDialogOpen();
+    return fmt("tip=%d dialog=%d text=%s", len(text) > 0 ? 1 : 0, dialog ? 1 : 0, text);
+}

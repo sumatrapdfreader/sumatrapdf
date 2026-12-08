@@ -12413,6 +12413,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowSelectionTranslateDialog(tab, TranslateEngine::Default);
             break;
 
+        case CmdTranslateSelectionTooltip:
+            ShowTranslateTip(tab);
+            break;
+
         case CmdTranslateSelectionWithGoogle:
             ShowSelectionTranslateDialog(tab, TranslateEngine::Google);
             break;
@@ -12518,9 +12522,17 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             LaunchBrowserWithSelection(tab, StrL("https://scholar.google.com/scholar?q=${selection}"));
             break;
 
-        case CmdCopySelection:
+        case CmdCopySelection: {
+            // while the translation tip is up, Ctrl+C copies the translation
+            Str tipText;
+            Rect tipAnchor;
+            if (TranslateTipFor(win, tipText, tipAnchor)) {
+                CopyTextToClipboard(tipText);
+                break;
+            }
             CopySelectionInTabToClipboard(tab);
             break;
+        }
 
         case CmdCopyAnnotation:
             CopyOrCutAnnotationInTab(tab, lp, /* cut */ false);
@@ -16028,6 +16040,9 @@ static int RunMessageLoop() {
     MSG msg;
 
     while (GetMessage(&msg, nullptr, 0, 0)) {
+        if (TranslateTipPreTranslate(msg)) {
+            continue;
+        }
         if (PreTranslateMessage(msg)) {
             continue;
         }

@@ -38,6 +38,7 @@
 #include "gui/AppShell.h"
 #include "Selection.h"
 #include "SelectionToolbar.h"
+#include "SelectionTranslate.h"
 #include "LinkFollow.h"
 #include "ProgressUpdateUI.h"
 #include "TextSearch.h"
@@ -4034,6 +4035,10 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
 }
 
 void DocCanvasView::OnWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {
+    // the text under the Alt+T translation tip moves
+    if (IsTranslateTipVisible()) {
+        CloseTranslateTip();
+    }
     MainWindow* win = self->win;
     if (!IsMainWindowValid(win) || !win->AsFixed()) {
         return;
@@ -4079,6 +4084,9 @@ void DocCanvasView::OnWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWh
 }
 
 void DocCanvasWheelFromFrame(MainWindow* win, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {
+    if (IsTranslateTipVisible()) {
+        CloseTranslateTip();
+    }
     if (!IsMainWindowValid(win) || !win->AsFixed() || !win->docCanvas) {
         return;
     }
@@ -4148,6 +4156,9 @@ bool DocCanvasPinch(MainWindow* win, PinchPhase phase, float magnification, floa
 // and a win32 bar is part of the canvas window: the wheel over the vertical
 // bar is a canvas wheel, with the FastScrollOverScrollbar branch reachable
 void DocCanvasView::OnWheelOverScrollbar(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {
+    if (IsTranslateTipVisible()) {
+        CloseTranslateTip();
+    }
     MainWindow* win = self->win;
     if (!IsMainWindowValid(win) || !win->AsFixed()) {
         return;
@@ -4502,6 +4513,9 @@ static void TouchHandlesOnMouseMove(MainWindow* win) {
 }
 
 void DocCanvasView::OnWheelOverHScrollbar(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {
+    if (IsTranslateTipVisible()) {
+        CloseTranslateTip();
+    }
     MainWindow* win = self->win;
     if (!IsMainWindowValid(win) || !win->AsFixed()) {
         return;
@@ -4860,6 +4874,37 @@ static gp::El* LinkTooltipBuild(MainWindow* win, gp::Ctx* cx) {
         ->Child(gp::TextEl(cx->a, GpuiDup(cx->a, win->linkTooltip))->Font(12)->Fg(th.popoverFg));
 }
 
+// orig: the Alt+T translation in a tooltip above the selection, below it
+// when there is no room above, else at the top of the canvas
+static gp::El* TranslateTipBuild(MainWindow* win, gp::Ctx* cx) {
+    Str text;
+    Rect anchor;
+    if (!TranslateTipFor(win, text, anchor)) {
+        return nullptr;
+    }
+    const gp::Theme& th = gp::ThemeNow(cx->app);
+    float k = CanvasScale(win);
+    constexpr float kGap = 6;
+    constexpr float kMaxDx = 360;
+    float maxW = std::min(kMaxDx, (float)win->canvasRc.dx - 16);
+    float x = std::clamp((float)anchor.x * k, 0.f, std::max(0.f, (float)win->canvasRc.dx - maxW));
+    gp::El* tip = gp::Div(cx->a)->Absolute()->Left(x)->MaxW(maxW)->PadX(6)->PadY(4);
+    // room for a line or two; a longer translation can cover the selection
+    constexpr float kMinDy = 60;
+    float top = (float)anchor.y * k;
+    float bottom = (float)(anchor.y + anchor.dy) * k;
+    if (top > kMinDy) {
+        tip->Bottom((float)win->canvasRc.dy - top + kGap);
+    } else if (bottom + kGap + kMinDy < (float)win->canvasRc.dy) {
+        tip->Top(bottom + kGap);
+    } else {
+        tip->Top(kGap);
+    }
+    return tip->Bg(th.tokens.popover)
+        ->Border(1, ToGpui(kTooltipFrameColor))
+        ->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))->Font(12)->Fg(th.popoverFg));
+}
+
 // --- the page context menu --------------------------------------------------
 
 static uint32_t ActCanvasMenu() {
@@ -4969,6 +5014,9 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
     gp::El* tip = LinkTooltipBuild(win, cx);
     if (tip) {
         root->Child(tip);
+    }
+    if (gp::El* translateTip = TranslateTipBuild(win, cx)) {
+        root->Child(translateTip);
     }
     gp::El* selBar = SelectionToolbarBuild(win, cx);
     if (selBar) {
