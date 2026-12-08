@@ -12,6 +12,7 @@
 // These are for *ad-hoc* tests (not checked in). Put reusable helpers here, not
 // in the individual ad-hoc scripts.
 
+import { resolve } from "node:path";
 import { IS_MAC, IS_WIN } from "./host.ts";
 import { macClick } from "./mac-control.ts";
 import { cmdId, drainProcStderr, EXE, pollUntil, SLOW_BUILD_FACTOR, setFailureContext, USE_NG } from "./util.ts";
@@ -257,7 +258,10 @@ function reusableLaunch(
     if (a.startsWith("-") || a.includes('"')) {
       return null;
     }
-    paths.push(a);
+    // a fresh launch resolves a relative path against our cwd, but the shared
+    // process got DDE: its cwd is Documents (ChangeCurrDirToDocuments), so a
+    // relative path opened nothing and the reuse waited out WaitRenderIdle
+    paths.push(resolve(a));
   }
   if (paths.length === 0) {
     return null;
@@ -552,10 +556,12 @@ export async function launchControlled(
     if (opts?.env) {
       throw new Error("a shared controlled session can't take env; register the test after the shared group");
     }
-    const path = args[args.length - 1];
-    if (!path || path.startsWith("-")) {
+    const last = args[args.length - 1];
+    if (!last || last.startsWith("-")) {
       throw new Error("shared controlled session needs a document path as its last argument");
     }
+    // DDE: the shared process's cwd isn't ours (see reusableLaunch)
+    const path = resolve(last);
     // Connecting first also points ng's input at this process: it goes to the
     // last pipe connected, which may be a process a test started and quit.
     const client = await ControlClient.connect(sharedSession.pipe);
