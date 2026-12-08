@@ -14080,7 +14080,15 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             LRESULT result = TRUE;
             if (!IsZoomed(hwnd) && !win->IsFullScreenOrPresentation()) {
                 // Let Windows update the accent on the native frame before repainting our caption.
-                result = DefWindowProcW(hwnd, msg, wp, lp);
+                // Without composition (Windows 7 Basic or Classic theme) it would also paint
+                // a classic title bar over our caption, which is client area: -1 tells it
+                // not to paint, and the borders are repainted in WM_NCPAINT instead (#6676)
+                BOOL composited = FALSE;
+                bool noComposition = FAILED(DwmIsCompositionEnabled(&composited)) || !composited;
+                result = DefWindowProcW(hwnd, msg, wp, noComposition ? -1 : lp);
+                if (noComposition) {
+                    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+                }
             }
             RECT rc = ToRECT(win->captionRect);
             if (IsCurrentThemeDefault()) {
@@ -14088,7 +14096,8 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             }
             // the edge above the caption changes color with the activation
             InvalidateFrameTopEdge(win);
-            uint flags = RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW;
+            // the tab bar is a child window in the caption
+            uint flags = RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN;
             RedrawWindow(hwnd, &rc, nullptr, flags);
             *callDef = false;
             return result;
