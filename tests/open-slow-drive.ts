@@ -42,6 +42,7 @@ async function checkLoad(
   client: ControlClient,
   what: string,
   t0: number,
+  delayMs: number,
   name: string,
   wantName: string,
   previousName?: string,
@@ -50,7 +51,9 @@ async function checkLoad(
   // after a second the message says how long it has been loading: "... 1s"
   let sawElapsed = false;
   let worstPing = 0;
-  const feedbackWindow = previousName ? 3500 : LOAD_DELAY_MS / 2;
+  // end the window a second before the load does, so a busy machine still
+  // gets past the "1s" tick (half of a 3 s delay left 0.5 s of slack)
+  const feedbackWindow = previousName ? 3500 : delayMs - 1000;
   while (Date.now() - t0 < feedbackWindow) {
     worstPing = Math.max(worstPing, await pingMs(client));
     const tab = await currentTab(client);
@@ -112,7 +115,7 @@ async function testCopyDataOpen() {
     if (!sendOpenCopyData(frame, PDF)) {
       throw new Error("open-slow-drive: the open request wasn't handled");
     }
-    await checkLoad(client, "copydata", t0, "zlib.3.pdf", "zlib.3.pdf");
+    await checkLoad(client, "copydata", t0, LOAD_DELAY_MS, "zlib.3.pdf", "zlib.3.pdf");
   } finally {
     client.close();
     await killAndWait(proc);
@@ -131,10 +134,11 @@ async function testNextFile() {
   const { proc, client } = await launchControlled([join(dir, "aaa.pdf")]);
   try {
     await client.waitForRenderIdle();
-    await client.request(ControlCommand.TestLoadDelay, [USE_NG ? LOAD_DELAY_MS : 4500]);
+    const delayMs = 4500;
+    await client.request(ControlCommand.TestLoadDelay, [delayMs]);
     const t0 = Date.now();
     await client.request(ControlCommand.TestInvokeCommand, ["CmdOpenNextFileInFolder"]);
-    await checkLoad(client, "next file", t0, "bbb.pdf", "ccc.pdf", USE_NG ? undefined : "aaa.pdf");
+    await checkLoad(client, "next file", t0, delayMs, "bbb.pdf", "ccc.pdf", USE_NG ? undefined : "aaa.pdf");
   } finally {
     client.close();
     await killAndWait(proc);
