@@ -107,7 +107,7 @@ TranslateRun RunTranslateCli(Str cmdLine, Str cwd, str::Builder& output) {
 
 static bool TranslateDlgTestResult(bool ok, Str text);
 
-// backend: 0=Claude, 1=Grok, 2=Codex, 3=AntiGravity; -1: no translation, the
+// backend: 0=Claude, 1=Grok, 2=Codex, 3=AntiGravity, 4=Custom AI; -1: no translation, the
 // open dialog shows `text` as a result (srcLang "error": as a failure)
 TempStr SelectionTranslateResultTemp(int backend, Str srcLang, Str dstLang, Str text, int* exitCode) {
     if (backend < 0) {
@@ -124,6 +124,8 @@ TempStr SelectionTranslateResultTemp(int backend, Str srcLang, Str dstLang, Str 
         chatBackend = AIChatBackend::Codex;
     } else if (backend == 3) {
         chatBackend = AIChatBackend::AntiGravity;
+    } else if (backend == 4) {
+        chatBackend = AIChatBackend::CustomAPI;
     }
     Str msg;
     bool ok = RunTranslation(chatBackend, srcLang, dstLang, text, msg);

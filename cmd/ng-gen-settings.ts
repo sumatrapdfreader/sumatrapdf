@@ -2439,9 +2439,9 @@ const globalPrefs: Field[] = [
     "TranslateToLang",
     Str,
     "",
-    "remembered destination language for selection translation; empty uses OS UI language",
+    "target language of Translate Selection, as an English language name such as Korean. Translate Selection also saves the language picked in its dialog here",
   )
-    .internal()
+    .emptyMeans("the OS UI language")
     .ver("3.7"),
   field("TranslateFromLang", Str, "", "remembered source language for selection translation; empty means Auto")
     .internal()
@@ -2450,9 +2450,9 @@ const globalPrefs: Field[] = [
     "TranslateEngine",
     Str,
     "",
-    "remembered engine for Translate Selection: Google, DeepL, Grok Build, Claude Code, OpenAI Codex or Antigravity",
+    "remembered engine for Translate Selection: Google, DeepL, Grok Build, Claude Code, OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set in CustomAI",
   )
-    .enum(["Google", "DeepL", "Grok Build", "Claude Code", "OpenAI Codex", "Antigravity"])
+    .enum(["Google", "DeepL", "Grok Build", "Claude Code", "OpenAI Codex", "Antigravity", "Custom AI"])
     .emptyMeans("the first available engine")
     .internal()
     .ver("3.7"),

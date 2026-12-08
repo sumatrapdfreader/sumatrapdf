@@ -13,8 +13,8 @@ TempStr BuildTranslationPromptTemp(Str srcLang, Str dstLang, Str text);
 Str BackendDisplayName(AIChatBackend backend);
 // in dropdown order
 static const TranslateEngine gAllEngines[] = {
-    TranslateEngine::Google, TranslateEngine::DeepL, TranslateEngine::Grok,
-    TranslateEngine::Claude, TranslateEngine::Codex, TranslateEngine::AntiGravity,
+    TranslateEngine::Google, TranslateEngine::DeepL,       TranslateEngine::Grok,     TranslateEngine::Claude,
+    TranslateEngine::Codex,  TranslateEngine::AntiGravity, TranslateEngine::CustomAI,
 };
 bool EngineIsAI(TranslateEngine engine);
 AIChatBackend BackendFromEngine(TranslateEngine engine);
@@ -82,11 +82,15 @@ enum class TranslateRun {
     LaunchFailed,
     TimedOut
 };
+struct AIChatAPIRequest;
 // a translation prepared on the UI thread, which reads gSettings, to run on a worker thread
 struct TranslationJob {
     AIChatBackend backend = AIChatBackend::None;
+    // an AI CLI
     Str cmdLine;
     Str cwd;
+    // Custom AI
+    AIChatAPIRequest* apiRequest = nullptr;
     ~TranslationJob();
 };
 bool PrepareTranslation(AIChatBackend backend, Str srcLang, Str dstLang, Str text, TranslationJob& job, Str& errorOut);

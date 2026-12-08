@@ -1139,7 +1139,7 @@ static const char* gEnumSettingsHelpTheme[] = {"app", "light", "dark", nullptr};
 static const char* gEnumSettingsDocumentColorsFollowTheme[] = {"off", "smart", "legacy", nullptr};
 static const char* gEnumSettingsEngineeringDrawingEnhance[] = {"off", "auto", "on", nullptr};
 static const char* gEnumSettingsTranslateEngine[] = {
-    "", "Google", "DeepL", "Grok Build", "Claude Code", "OpenAI Codex", "Antigravity", nullptr};
+    "", "Google", "DeepL", "Grok Build", "Claude Code", "OpenAI Codex", "Antigravity", "Custom AI", nullptr};
 static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment,
      (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7.html"},
@@ -1321,7 +1321,7 @@ static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, aiChatSidebarDx), SettingType::Int, 0, true},
     {(size_t)-1, SettingType::Comment, 0},
-    {offsetof(Settings, translateToLang), SettingType::String, (intptr_t)"", true},
+    {offsetof(Settings, translateToLang), SettingType::String, (intptr_t)""},
     {offsetof(Settings, translateFromLang), SettingType::String, (intptr_t)"", true},
     {offsetof(Settings, translateEngine), SettingType::String, (intptr_t)"", true, false, gEnumSettingsTranslateEngine,
      "the first available engine"},
@@ -1602,11 +1602,13 @@ const StructInfo gSettingsInfo = {
     "sidebar\0\0settings for the Grok Build chat sidebar\0\0settings for the OpenAI Codex chat sidebar\0\0settings for "
     "the Antigravity chat sidebar\0\0settings for an OpenAI-compatible Chat Completions provider\0\0appearance of the "
     "AI chat sidebar, shared by all backends\0\0width of the AI chat sidebar (0 = use default); shared by Claude Code, "
-    "Grok Build, and OpenAI Codex (internal)\0\0remembered destination language for selection translation; empty uses "
-    "OS UI language\0remembered source language for selection translation; empty means Auto\0remembered engine for "
-    "Translate Selection: Google, DeepL, Grok Build, Claude Code, OpenAI Codex or Antigravity\0model that Claude Code "
-    "uses for Translate Selection. The AI chat panel uses ClaudeCode.Model\0\0default values for annotations in PDF "
-    "documents\0\0list of additional external viewers for various file types. See [docs for more "
+    "Grok Build, and OpenAI Codex (internal)\0\0target language of Translate Selection, as an English language name "
+    "such as Korean. Translate Selection also saves the language picked in its dialog here\0remembered source language "
+    "for selection translation; empty means Auto\0remembered engine for Translate Selection: Google, DeepL, Grok "
+    "Build, Claude Code, OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set "
+    "in CustomAI\0model that Claude Code uses for Translate Selection. The AI chat panel uses "
+    "ClaudeCode.Model\0\0default values for annotations in PDF documents\0\0list of additional external viewers for "
+    "various file types. See [docs for more "
     "information](https://www.sumatrapdfreader.org/docs/Customize-external-viewers)\0\0customization options for how "
     "forward search results are shown (used from LaTeX editors)\0\0these override the default settings in the Print "
     "dialog\0\0options for fullscreen mode\0\0list of handlers for selected text, shown in context menu when text "

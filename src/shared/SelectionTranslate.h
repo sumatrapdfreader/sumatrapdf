@@ -17,6 +17,7 @@ enum class TranslateEngine {
     Claude,
     Codex,
     AntiGravity,
+    CustomAI,
 };
 
 void ShowSelectionTranslateDialog(WindowTab* tab, TranslateEngine engine);
