@@ -50,6 +50,9 @@ struct OcrEngine {
 #if !OS_WASM
 void DetectExternalOcr();
 void StopExternalOcrDetection();
+// Pythons with RapidOCR and PaddleOCR installed, found without running them;
+// userDir is %APPDATA% on Windows, $HOME elsewhere
+void FindExternalOcrPythons(Str pathEnv, Str userDir, StrVec& found, AtomicInt* stop = nullptr);
 TempStr ExternalOcrPathTemp(OcrBackend);
 bool ExternalOcrSupports(OcrBackend, Str language);
 void ListExternalOcrLanguages(OcrBackend, StrVec& codes, StrVec& labels);

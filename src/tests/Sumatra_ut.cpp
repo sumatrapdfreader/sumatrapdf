@@ -61,6 +61,7 @@
 #include "UpdateCheckCommon.h"
 #include "ExplorerQuickLook.h"
 #include "shared/PdfToolsCommon.h"
+#include "Ocr.h"
 #include "SumatraLog.h"
 
 // must be last to over-write assert()
@@ -324,6 +325,93 @@ static void GhostButtonDisabledTest() {
         DeleteSettings(gSettings);
         gSettings = nullptr;
     }
+}
+
+// RapidOCR and PaddleOCR are detected from site-packages on disk; starting
+// Python at startup got the app killed by endpoint protection (#6680).
+static void ExternalOcrDetectionTest() {
+    TempStr root = GetTempFilePathTemp(StrL("ocr"));
+    file::Delete(root);
+    utassert(dir::Create(root));
+    defer {
+        dir::RemoveAll(root);
+    };
+    // rel uses '/', which SHCreateDirectoryExW rejects
+    auto at = [&](Str rel) {
+        StrVec parts;
+        Split(&parts, rel, StrL("/"), true);
+        TempStr d = root;
+        for (Str part : parts) {
+            d = path::JoinTemp(d, part);
+        }
+        return d;
+    };
+    auto mkdir = [&](Str rel) {
+        TempStr d = at(rel);
+        utassert(dir::CreateAll(d));
+        return d;
+    };
+    auto write = [&](Str dir, Str name, Str data) { utassert(file::WriteFile(path::JoinTemp(dir, name), data)); };
+    // python.exe is never run, so it doesn't need to be a program
+    auto python = [&](Str rel, Str dll) {
+        TempStr d = mkdir(rel);
+        write(d, StrL("python.exe"), StrL("not a program"));
+        if (len(dll)) {
+            write(d, dll, StrL("dll"));
+        }
+        return d;
+    };
+    auto site = [&](Str rel, std::initializer_list<Str> dirs) {
+        TempStr sp = mkdir(rel);
+        for (Str d : dirs) {
+            utassert(dir::CreateAll(path::JoinTemp(sp, d)));
+        }
+    };
+
+    // RapidOCR 3 with its runtime
+    TempStr sys = python(StrL("sys"), StrL("python313.dll"));
+    site(StrL("sys/Lib/site-packages"), {StrL("rapidocr"), StrL("rapidocr-3.4.0.dist-info"), StrL("onnxruntime")});
+    // PaddleOCR 2 is not the API we call
+    TempStr old = python(StrL("old"), StrL("python312.dll"));
+    site(StrL("old/Lib/site-packages"), {StrL("paddleocr"), StrL("paddleocr-2.9.1.dist-info"), StrL("paddle")});
+    // venv with PaddleOCR, its runtime only in the base install it includes
+    python(StrL("base"), StrL("python313.dll"));
+    site(StrL("base/Lib/site-packages"), {StrL("paddle")});
+    TempStr venv = python(StrL("venv/Scripts"), {});
+    site(StrL("venv/Lib/site-packages"), {StrL("paddleocr"), StrL("paddleocr-3.0.0.dist-info")});
+    TempStr base = at(StrL("base"));
+    write(at(StrL("venv")), StrL("pyvenv.cfg"),
+          fmt("home = %s\r\ninclude-system-site-packages = true\r\nversion = 3.13.0\r\n", base));
+    // the same venv without system site-packages has no runtime
+    TempStr isolated = python(StrL("isolated/Scripts"), {});
+    site(StrL("isolated/Lib/site-packages"), {StrL("paddleocr"), StrL("paddleocr-3.0.0.dist-info")});
+    write(at(StrL("isolated")), StrL("pyvenv.cfg"),
+          fmt("home = %s\ninclude-system-site-packages = false\nversion = 3.13.0\n", base));
+    // runtime in the user's site-packages (%APPDATA%\Python\Python313)
+    TempStr usr = python(StrL("usr"), StrL("python313.dll"));
+    site(StrL("usr/Lib/site-packages"), {StrL("rapidocr"), StrL("rapidocr-3.1.0.dist-info")});
+    TempStr appData = at(StrL("appdata"));
+    site(StrL("appdata/Python/Python313/site-packages"), {StrL("onnxruntime")});
+    TempStr noAppData = at(StrL("none"));
+
+    auto exe = [](Str dir) { return path::JoinTemp(dir, StrL("python.exe")); };
+    auto check = [&](std::initializer_list<Str> dirs, Str userDir, Str rapid, Str paddle) {
+        StrVec pathDirs;
+        for (Str d : dirs) {
+            pathDirs.Append(d);
+        }
+        StrVec found;
+        FindExternalOcrPythons(JoinTemp(&pathDirs, StrL(";")), userDir, found);
+        utassert(len(found) == 2);
+        utassert(str::EqI(found[0], len(rapid) ? exe(rapid) : Str{}));
+        utassert(str::EqI(found[1], len(paddle) ? exe(paddle) : Str{}));
+    };
+    check({old, sys}, noAppData, sys, {});
+    check({old, venv}, noAppData, {}, venv);
+    check({isolated}, noAppData, {}, {});
+    check({isolated, venv, sys}, noAppData, sys, venv);
+    check({usr}, appData, usr, {});
+    check({usr}, noAppData, {}, {});
 }
 
 // Shift+I on the Light theme turns pages black; its dark blue link color
@@ -950,6 +1038,7 @@ static void SumatraPDF_UnitTests() {
     AIChatReadUntilExitTest();
     GhostButtonDisabledTest();
     PageLinkColorTest();
+    ExternalOcrDetectionTest();
     DocPropertiesTest();
     JsMenuTest();
     HtmlImageCacheTest();

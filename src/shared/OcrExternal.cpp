@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/CmdLineArgs.h"
+#include "base/DirScan.h"
 #include "base/File.h"
 #include "base/JsonParser.h"
 #if OS_WIN
@@ -22,7 +23,6 @@ extern char** environ;
 
 #if !OS_WASM
 
-constexpr int kOcrProbeMs = 2000;
 constexpr int kExternalOcrMs = 120000;
 constexpr int kOcrPollMs = 30;
 constexpr int kExternalOcrMaxSide = 4096;
@@ -160,34 +160,20 @@ static bool RunOcrProcess(Str exe, const Str (&args)[N], int timeout, AtomicInt*
     return false;
 }
 
-// Probe the installed packages without importing the engines or loading models.
-constexpr Str kOcrProbe = StrL(R"PY(
-import importlib.metadata
-import importlib.util
-import site
-import sys
+// RapidOCR and PaddleOCR are found by reading Python's site-packages, not by
+// running Python: endpoint protection like Sophos kills a PDF reader that
+// starts an interpreter, so probing at startup kept the app from opening
+// (#6680). Python only runs when OCR uses one of these engines.
+// The checks match the earlier probe: a 3.x dist-info for the engine, plus
+// importable engine and runtime packages, user site-packages included.
 
-sys.path.append(site.getusersitepackages())
-def installed(package, runtime):
-    try:
-        return (int(importlib.metadata.version(package).split('.')[0]) == 3
-                and importlib.util.find_spec(package) is not None
-                and importlib.util.find_spec(runtime) is not None)
-    except (ValueError, importlib.metadata.PackageNotFoundError):
-        return False
-
-with open(sys.argv[1], 'w', encoding='ascii') as out:
-    out.write(('1' if installed('rapidocr', 'onnxruntime') else '0') +
-              ('1' if installed('paddleocr', 'paddle') else '0'))
-)PY");
-
-static StrVec OcrPythonCandidates() {
+static StrVec OcrPythonCandidates(Str pathEnv) {
     StrVec dirs;
 #if OS_WIN
-    Split(&dirs, GetEnvVariableTemp(StrL("PATH")), StrL(";"), true);
+    Split(&dirs, pathEnv, StrL(";"), true);
     const Str names[] = {StrL("python.exe"), StrL("python3.exe")};
 #else
-    Split(&dirs, GetEnvVariableTemp(StrL("PATH")), StrL(":"), true);
+    Split(&dirs, pathEnv, StrL(":"), true);
     dirs.Append(StrL("/opt/homebrew/bin"));
     dirs.Append(StrL("/usr/local/bin"));
     dirs.Append(StrL("/usr/bin"));
@@ -218,42 +204,223 @@ static StrVec OcrPythonCandidates() {
     return candidates;
 }
 
-static void ProbeOcrPackages() {
-    Str paths[2]{};
-    StrVec candidates = OcrPythonCandidates();
-    for (Str exe : candidates) {
-        if (AtomicIntGet(&gStopOcrProbe)) {
-            return;
+// Value of `key = value` in pyvenv.cfg, empty if missing.
+static TempStr PyVenvValueTemp(Str cfg, Str key) {
+    StrVec lines;
+    Split(&lines, cfg, StrL("\n"), true);
+    for (Str line : lines) {
+        int eq = str::IndexOfChar(line, '=');
+        if (eq < 0) {
+            continue;
         }
-        TempStr output = GetTempFilePathTemp(StrL("ocr-detect-"));
-        if (!len(output)) {
+        Str name(line.s, eq);
+        str::TrimWSInPlace(name, str::TrimOpt::Both);
+        if (!str::EqI(name, key)) {
+            continue;
+        }
+        Str value(line.s + eq + 1, len(line) - eq - 1);
+        str::TrimWSInPlace(value, str::TrimOpt::Both);
+        return str::DupTemp(value);
+    }
+    return {};
+}
+
+// "3.13.1" (pyvenv.cfg version) => "3.13"
+static TempStr PyMajorMinorTemp(Str version) {
+    StrVec parts;
+    Split(&parts, version, StrL("."), true);
+    if (len(parts) < 2 || !str::Eq(parts[0], StrL("3")) || ParseInt(parts[1]) <= 0) {
+        return {};
+    }
+    return fmt("3.%d", ParseInt(parts[1]));
+}
+
+struct PyVenv {
+    Str cfg;
+    ~PyVenv() { str::Free(cfg); }
+    bool Read(Str root) {
+        cfg = file::ReadFile(path::JoinTemp(root, StrL("pyvenv.cfg")));
+        return cfg.s != nullptr;
+    }
+    bool IncludesSystem() { return str::EqI(PyVenvValueTemp(cfg, StrL("include-system-site-packages")), StrL("true")); }
+    TempStr HomeTemp() { return PyVenvValueTemp(cfg, StrL("home")); }
+    TempStr VersionTemp() {
+        TempStr v = PyMajorMinorTemp(PyVenvValueTemp(cfg, StrL("version")));
+        return len(v) ? v : PyMajorMinorTemp(PyVenvValueTemp(cfg, StrL("version_info")));
+    }
+};
+
+static void AppendUnique(StrVec& v, Str s) {
+    if (len(s) && v.Find(s) < 0) {
+        v.Append(s);
+    }
+}
+
+#if OS_WIN
+// "313" / "313t" for each python3XY.dll next to python.exe in an install dir
+static void PythonDllVersions(Str dir, StrVec& versions) {
+    for (int minor = 6; minor < 40; minor++) {
+        for (Str suffix : {StrL(""), StrL("t")}) {
+            if (file::Exists(path::JoinTemp(dir, fmt("python3%d%s.dll", minor, suffix)))) {
+                AppendUnique(versions, fmt("3%d%s", minor, suffix));
+            }
+        }
+    }
+}
+
+// userDir is %APPDATA%, the parent of Python's user site-packages
+static void PythonSitePackages(Str exe, Str userDir, StrVec& sites) {
+    TempStr dir = path::GetDirTemp(exe);
+    StrVec versions;
+    // a venv has python.exe in Scripts and pyvenv.cfg above it
+    TempStr root = str::EqI(path::GetBaseNameTemp(dir), StrL("Scripts")) ? path::GetDirTemp(dir) : dir;
+    PyVenv venv;
+    if (venv.Read(root)) {
+        AppendUnique(sites, path::JoinTemp(root, StrL("Lib"), StrL("site-packages")));
+        TempStr home = venv.HomeTemp();
+        if (len(home) && venv.IncludesSystem()) {
+            AppendUnique(sites, path::JoinTemp(home, StrL("Lib"), StrL("site-packages")));
+        }
+        TempStr version = venv.VersionTemp();
+        if (len(version)) {
+            AppendUnique(versions, str::ReplaceTemp(version, StrL("."), StrL("")));
+        } else if (len(home)) {
+            PythonDllVersions(home, versions);
+        }
+    } else {
+        AppendUnique(sites, path::JoinTemp(dir, StrL("Lib"), StrL("site-packages")));
+        PythonDllVersions(dir, versions);
+    }
+    for (Str v : versions) {
+        TempStr name = str::JoinTemp(StrL("Python"), v);
+        AppendUnique(sites, path::JoinTemp(path::JoinTemp(userDir, StrL("Python"), name), StrL("site-packages")));
+    }
+}
+#else
+// "3.12" / "3.13t" for each lib/python3.X under an install prefix
+static void PythonLibVersions(Str prefix, StrVec& versions) {
+    for (int minor = 6; minor < 40; minor++) {
+        for (Str suffix : {StrL(""), StrL("t")}) {
+            TempStr v = fmt("3.%d%s", minor, suffix);
+            if (dir::Exists(path::JoinTemp(prefix, StrL("lib"), str::JoinTemp(StrL("python"), v)))) {
+                AppendUnique(versions, v);
+            }
+        }
+    }
+}
+
+// userDir is $HOME
+static void PythonSitePackages(Str exe, Str userDir, StrVec& sites) {
+    StrVec prefixes;
+    StrVec versions;
+    TempStr prefix = path::GetDirTemp(path::GetDirTemp(exe));
+    PyVenv venv;
+    TempStr real = path::NormalizeTemp(exe);
+    if (venv.Read(prefix)) {
+        // bin/python links to the base interpreter, whose packages a venv
+        // only sees when it includes system site-packages
+        prefixes.Append(prefix);
+        TempStr home = venv.HomeTemp();
+        if (len(home) && venv.IncludesSystem()) {
+            AppendUnique(prefixes, path::GetDirTemp(home));
+        }
+        AppendUnique(versions, venv.VersionTemp());
+    } else {
+        prefixes.Append(prefix);
+        AppendUnique(prefixes, path::GetDirTemp(path::GetDirTemp(real)));
+    }
+    // /usr/bin/python3 -> python3.12 names the version
+    TempStr realName = path::GetBaseNameTemp(real);
+    if (len(versions) == 0 && str::StartsWith(realName, StrL("python3."))) {
+        AppendUnique(versions, Str(realName.s + 6, len(realName) - 6));
+    }
+    if (len(versions) == 0) {
+        for (Str p : prefixes) {
+            PythonLibVersions(p, versions);
+        }
+    }
+    for (Str p : prefixes) {
+        for (Str v : versions) {
+            TempStr lib = str::JoinTemp(StrL("python"), v);
+            AppendUnique(sites, path::JoinTemp(path::JoinTemp(p, StrL("lib"), lib), StrL("site-packages")));
+            // Debian and Ubuntu
+            AppendUnique(sites, path::JoinTemp(path::JoinTemp(p, StrL("local/lib"), lib), StrL("dist-packages")));
+        }
+        AppendUnique(sites, path::JoinTemp(p, StrL("lib/python3"), StrL("dist-packages")));
+    }
+    for (Str v : versions) {
+        TempStr lib = str::JoinTemp(StrL("python"), v);
+        AppendUnique(sites, path::JoinTemp(path::JoinTemp(userDir, StrL(".local/lib"), lib), StrL("site-packages")));
+        // macOS framework builds
+        AppendUnique(sites, path::JoinTemp(path::JoinTemp(userDir, StrL("Library/Python"), v),
+                                           StrL("lib/python/site-packages")));
+    }
+}
+#endif
+
+// What `import pkg` and `import runtime` would find, and a 3.x install of
+// `dist` (pip's <dist>-<version>.dist-info), in any of the site-packages.
+static bool HasOcrEngine(const StrVec& sites, Str dist, Str pkg, Str runtime) {
+    bool hasPkg = false;
+    bool hasRuntime = false;
+    bool hasDist = false;
+    TempStr distPrefix = str::JoinTemp(dist, StrL("-3."));
+    for (Str site : sites) {
+        hasRuntime = hasRuntime || dir::Exists(path::JoinTemp(site, runtime));
+        if (!dir::Exists(path::JoinTemp(site, pkg))) {
+            continue;
+        }
+        hasPkg = true;
+        DirIter di(site);
+        di.includeFiles = false;
+        di.includeDirs = true;
+        for (DirIterEntry* e : di) {
+            if (str::StartsWithI(e->name, distPrefix) && str::EndsWithI(e->name, StrL(".dist-info"))) {
+                hasDist = true;
+                break;
+            }
+        }
+    }
+    return hasPkg && hasRuntime && hasDist;
+}
+
+void FindExternalOcrPythons(Str pathEnv, Str userDir, StrVec& found, AtomicInt* stop) {
+    Str paths[2]{};
+    StrVec candidates = OcrPythonCandidates(pathEnv);
+    for (Str exe : candidates) {
+        if (stop && AtomicIntGet(stop)) {
             break;
         }
-        defer {
-            file::Delete(output);
-        };
-        const Str args[] = {StrL("-I"), StrL("-B"), StrL("-c"), kOcrProbe, output};
-        if (!RunOcrProcess(exe, args, kOcrProbeMs, &gStopOcrProbe) || file::GetSize(output) != 2) {
-            continue;
+        StrVec sites;
+        PythonSitePackages(exe, userDir, sites);
+        if (!len(paths[0]) && HasOcrEngine(sites, StrL("rapidocr"), StrL("rapidocr"), StrL("onnxruntime"))) {
+            paths[0] = exe;
         }
-        Str found = file::ReadFile(output);
-        defer {
-            str::Free(found);
-        };
-        if (len(found) != 2) {
-            continue;
-        }
-        for (int i = 0; i < dimofi(paths); i++) {
-            if (!len(paths[i]) && found.s[i] == '1') {
-                paths[i] = exe;
-            }
+        if (!len(paths[1]) && HasOcrEngine(sites, StrL("paddleocr"), StrL("paddleocr"), StrL("paddle"))) {
+            paths[1] = exe;
         }
         if (len(paths[0]) && len(paths[1])) {
             break;
         }
     }
-    ScopedMutex lock(&gExternalOcrLock);
     for (Str python : paths) {
+        found.Append(python);
+    }
+}
+
+static void ProbeOcrPackages() {
+#if OS_WIN
+    Str userDir = GetEnvVariableTemp(StrL("APPDATA"));
+#else
+    Str userDir = GetEnvVariableTemp(StrL("HOME"));
+#endif
+    StrVec found;
+    FindExternalOcrPythons(GetEnvVariableTemp(StrL("PATH")), userDir, found, &gStopOcrProbe);
+    if (len(found[0]) || len(found[1])) {
+        logf("External OCR: RapidOCR '%s', PaddleOCR '%s'\n", found[0], found[1]);
+    }
+    ScopedMutex lock(&gExternalOcrLock);
+    for (Str python : found) {
         gExternalOcrPaths.Append(python);
     }
 }
