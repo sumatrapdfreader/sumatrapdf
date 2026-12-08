@@ -5,8 +5,8 @@
 //
 // Copies the exe next to a restrict ini, opens a PDF and counts the chat rows
 // the command palette offers (orig "AI Claude chat with document", ng "Claude
-// chat..."): the five backends (with the custom API) when AI is allowed, none
-// when it is not.
+// chat..."): the five backends (with the custom API) plus Toggle AI Chat when
+// AI is allowed, none when it is not.
 //
 // Run: bun tests/issue-6314.ts [--no-build]
 
@@ -19,7 +19,8 @@ import { sleep } from "./winapi.ts";
 
 const PDF = resolve("ext/a-zlib/zlib.3.pdf");
 const AI_QUERY = ">chat";
-const AI_BACKENDS = 5;
+// five backends (with the custom API) plus CmdToggleAIChat, all gated on AI
+const AI_ROWS = 6;
 
 // what the exe needs beside it once copied out of the build directory
 const SIDE_BY_SIDE_DLLS = ["libsumatrapdf.dll", "clang_rt.asan_dynamic-x86_64.dll"].map((name) =>
@@ -108,7 +109,7 @@ async function runCase(name: string, ini: string, wantAiRows: number, wantAiBit:
 }
 
 export async function testit(): Promise<void> {
-  await runCase("allowed", allowAll({}), AI_BACKENDS, 1);
+  await runCase("allowed", allowAll({}), AI_ROWS, 1);
   await runCase("aichat-off", allowAll({ AIChat: 0 }), 0, 0);
   await runCase("aichat-missing", allowAll({ AIChat: -1 }), 0, 0);
   await runCase("no-internet", allowAll({ InternetAccess: 0 }), 0, 1);
