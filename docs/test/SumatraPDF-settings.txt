@@ -7,6 +7,7 @@ AllowExternalImages = false
 EnableTeXEnhancements = false
 EscToExit = false
 FullPathInTitle = false
+DdeNotifyTopic = control
 LazyLoading = false
 MainWindowBackground = #80fff200
 NoHomeTab = false
@@ -228,6 +229,7 @@ AIChat [
 
 AIChatSidebarDx = 0
 
+TranslateClaudeModel = haiku
 
 Annotations [
 	HighlightColor = #ffff00
