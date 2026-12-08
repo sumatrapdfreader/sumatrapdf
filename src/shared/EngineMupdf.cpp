@@ -7264,8 +7264,17 @@ static void SelectPdfBookmark(fz_context* ctx, fz_outline_iterator* iter, const 
     }
 }
 
+// "#page=3&zoom=nan,72,400": mupdf makes that a [page /XYZ left top null]
+// in PDF user space (y up, /Rotate undone); null zoom keeps the reader's.
+// An unset coordinate is null too (#6678)
+static TempStr PdfBookmarkUriTemp(int pageNo, PointF pos) {
+    TempStr x = pos.x >= 0 ? fmt("%g", pos.x) : str::DupTemp(StrL("nan"));
+    TempStr y = pos.y >= 0 ? fmt("%g", pos.y) : str::DupTemp(StrL("nan"));
+    return fmt("#page=%d&zoom=nan,%s,%s", pageNo, x, y);
+}
+
 static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_iterator* iter, const Vec<int>& path,
-                                 PdfBookmarkEdit edit, Str title, int pageNo) {
+                                 PdfBookmarkEdit edit, Str title, int pageNo, PointF pos) {
     auto* doc = e->pdfdoc;
     if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
         SelectPdfBookmark(ctx, iter, path);
@@ -7285,7 +7294,7 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
         }
         fz_outline_item item{};
         item.title = CStrTemp(title);
-        item.uri = CStrTemp(fmt("#page=%d", pageNo));
+        item.uri = CStrTemp(PdfBookmarkUriTemp(pageNo, pos));
         return fz_outline_iterator_insert(ctx, iter, &item) >= 0;
     }
     auto* obj = PdfBookmarkAt(ctx, doc, path);
@@ -7297,10 +7306,8 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
             pdf_dict_put_drop(ctx, obj, PDF_NAME(Title), pdf_new_text_string(ctx, CStrTemp(title)));
             return true;
         case PdfBookmarkEdit::SetPage: {
-            auto* page = pdf_lookup_page_obj(ctx, doc, pageNo - 1);
-            auto* dest = pdf_dict_put_array(ctx, obj, PDF_NAME(Dest), 2);
-            pdf_array_push(ctx, dest, page);
-            pdf_array_push(ctx, dest, PDF_NAME(Fit));
+            auto* dest = pdf_new_dest_from_link(ctx, doc, CStrTemp(PdfBookmarkUriTemp(pageNo, pos)), 0);
+            pdf_dict_put_drop(ctx, obj, PDF_NAME(Dest), dest);
             pdf_dict_del(ctx, obj, PDF_NAME(A));
             return true;
         }
@@ -7316,7 +7323,7 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
     }
 }
 
-bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo) {
+bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos) {
     if (!EngineMupdfIsPdf(engine)) {
         return false;
     }
@@ -7348,7 +7355,7 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
         if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
             iter = fz_new_outline_iterator(ctx, e->_doc);
         }
-        ok = ApplyPdfBookmarkEdit(ctx, e, iter, path, edit, title, pageNo);
+        ok = ApplyPdfBookmarkEdit(ctx, e, iter, path, edit, title, pageNo, pos);
         if (ok) {
             pdf_end_operation(ctx, e->pdfdoc);
         } else {

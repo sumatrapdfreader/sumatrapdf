@@ -1087,6 +1087,7 @@ EXPORTS
 	pdf_create_link
 	pdf_new_outline_iterator
 	pdf_new_uri_from_explicit_dest
+	pdf_new_dest_from_link
 	pdf_parse_write_options
 
 

@@ -1080,6 +1080,10 @@ TempStr PageInfoResultTemp(int* exitCodeOut) {
     PageInfo* cur = dm->GetPageInfo(dm->CurrentPageNo());
     Rect onScreen = cur ? cur->pageOnScreen : Rect{};
     out.Append(fmt(" screen=%d,%d", onScreen.dx, onScreen.dy));
+    // where the top of the view is on the current page, in page coordinates
+    // (tests/issue-6678.ts)
+    PointF viewTop = dm->CvtFromScreen(Point(0, 0), dm->CurrentPageNo());
+    out.Append(fmt(" page=%d viewTop=%d", dm->CurrentPageNo(), (int)lroundf(viewTop.y)));
     if (exitCodeOut) {
         *exitCodeOut = 0;
     }

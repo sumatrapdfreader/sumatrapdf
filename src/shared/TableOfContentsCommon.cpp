@@ -120,6 +120,8 @@ struct PdfBookmarkInput {
     PdfBookmarkEdit edit;
     int id;
     int page;
+    // where on the page the view is (page coordinates; negative: unset)
+    PointF pos;
     int revision;
     ~PdfBookmarkInput() { SafeEngineRelease(&engine); }
 };
@@ -137,7 +139,7 @@ static void ApplyPdfBookmarkInput(PdfBookmarkInput* data, Str title) {
         return;
     }
     MainWindow* win = tab->win;
-    if (!EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page)) {
+    if (!EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page, data->pos)) {
         ShowTemporaryNotification(win, Tr("Could not edit bookmark"), kNotif5SecsTimeOut);
         return;
     }
@@ -150,6 +152,20 @@ static void ApplyPdfBookmarkInput(PdfBookmarkInput* data, Str title) {
     ToolbarUpdateStateForWindow(win, true);
 }
 
+// The top-left of the view on `page`, so a bookmark goes back to where the
+// reader was, not just to the page (#6678). y is 0 while the page top is in
+// view; x is unset (-1) unless the page is scrolled horizontally.
+static PointF PdfBookmarkViewPos(WindowTab* tab, int page) {
+    DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
+    if (!dm || !dm->GetPageInfo(page)) {
+        return PointF(-1, -1);
+    }
+    PointF pt = dm->CvtFromScreen(Point(0, 0), page);
+    float x = pt.x > 0 ? pt.x : -1;
+    float y = std::max(pt.y, 0.f);
+    return PointF(x, y);
+}
+
 void RunPdfBookmarkCommand(MainWindow* win, TocItem* item, int cmd) {
     if (!CanEditPdfBookmark(win, item, cmd)) {
         return;
@@ -159,7 +175,8 @@ void RunPdfBookmarkCommand(MainWindow* win, TocItem* item, int cmd) {
     auto edit = BookmarkEditForCommand(cmd);
     int page = win->ctrl->CurrentPageNo();
     int id = item && !IsTocFavorite(item) ? item->id : 0;
-    auto* data = new PdfBookmarkInput{tab, engine, edit, id, page, EnginePdfBookmarkRevision(engine)};
+    PointF pos = PdfBookmarkViewPos(tab, page);
+    auto* data = new PdfBookmarkInput{tab, engine, edit, id, page, pos, EnginePdfBookmarkRevision(engine)};
     engine->AddRef();
     if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Rename) {
         Str title = edit == PdfBookmarkEdit::Rename ? Tr("Rename bookmark") : Tr("Add PDF bookmark");
