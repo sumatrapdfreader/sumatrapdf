@@ -1623,6 +1623,7 @@ void ControllerCallbackHandler::PageNoChanged(DocController* ctrl, int pageNo) {
             UpdateToolbarPageText(win, win->ctrl->PageCount(), true);
         }
         UpdateTabPageText(win->CurrentTab());
+        AnnotFilterPageChanged(win);
     }
 
     // Markdown multi-file: each .md is a "page". Keep tab path/title/tooltip and

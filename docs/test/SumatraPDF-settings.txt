@@ -296,6 +296,7 @@ WindowPos = 0 0 0 0
 SearchUIWindowPos = 0 0 0 0
 AnnotationsWindowShowNote = false
 AnnotationsWindowExpanded = false
+AnnotationsWindowFollowPage = false
 AnnotationsWindowNoteLines = 6
 HelpWindowPos = 0 0 0 0
 AnnotationsWindowPos = 0 0 0 0

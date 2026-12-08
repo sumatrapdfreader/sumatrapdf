@@ -472,6 +472,9 @@ struct VirtListBox : VirtCtrl {
     bool ScrollBy(int dy);
     // re-asks onMeasureItems; call after the data or its rendering changed
     void RemeasureItems();
+    // a row's offset in the scrolled content, and the row at such an offset
+    int RowTop(int idx);
+    int RowFromY(int y);
 
   private:
     int selIdx = -1;
@@ -483,9 +486,7 @@ struct VirtListBox : VirtCtrl {
     int measuredDx = 0;
     bool HasVarRows();
     int ContentDy();
-    int RowTop(int idx);
     int RowDy(int idx);
-    int RowFromY(int y);
     // EnsureVisible() called before the first layout; applied by SetBounds()
     int pendingVisibleIdx = -1;
     bool draggingThumb = false;

@@ -83,10 +83,18 @@ struct Annotation {
     EngineMupdf* engine = nullptr;
     pdf_annot* pdfannot = nullptr; // not owned
 
+    // AnnotMarkedText's cache: the page text under a text markup annotation
+    // (owned) and the rect it was read for; a different rect means the quads
+    // changed and the text is read again
+    Str markedText;
+    RectF markedTextRect;
+    bool markedTextLoaded = false;
+
     ~Annotation() {
         if (this == gPendingCutAnnotation) {
             gPendingCutAnnotation = nullptr;
         }
+        str::Free(markedText);
     }
 };
 
@@ -121,6 +129,7 @@ struct AnnotCreateArgs {
 };
 
 int PageNo(Annotation*);
+EngineBase* AnnotationEngine(Annotation*);
 RectF GetBounds(Annotation*);
 RectF GetRect(Annotation*);
 void SetRect(Annotation*, RectF);

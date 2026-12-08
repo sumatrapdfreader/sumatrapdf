@@ -285,6 +285,10 @@ AnnotationType Type(Annotation* annot) {
     return annot->type;
 }
 
+EngineBase* AnnotationEngine(Annotation* annot) {
+    return annot ? annot->engine : nullptr;
+}
+
 int PageNo(Annotation* annot) {
     if (!annot) {
         return -1;

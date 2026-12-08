@@ -2038,6 +2038,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 ToggleAnnotFilterNote(win);
             } else if (str::EqI(action, StrL("expand"))) {
                 ToggleAnnotFilterExpanded(win);
+            } else if (str::EqI(action, StrL("follow"))) {
+                ToggleAnnotFilterFollow(win);
             } else if (str::EqI(action, StrL("editfield"))) {
                 i32 field = 0;
                 IntArg(req, 1, field);

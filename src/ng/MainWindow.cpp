@@ -102,8 +102,12 @@ struct ControllerCallbackHandler : DocControllerCallback {
                 UpdateWindowTitle(win);
             }
         }
+        bool pageChanged = pageNo != win->currPageNo;
         win->currPageNo = pageNo;
         UpdateTocSelection(win, pageNo);
+        if (pageChanged) {
+            AnnotFilterPageChanged(win);
+        }
         ShowPageInfoIfWanted(win);
         AppShellInvalidate(win);
     }

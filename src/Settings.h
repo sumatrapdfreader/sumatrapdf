@@ -1021,6 +1021,9 @@ struct Settings {
     // if true, the Annotations window shows every annotation expanded:
     // author, date and the full comment
     bool annotationsWindowExpanded;
+    // if true, the Annotations window scrolls its list to the annotations
+    // of the page being read
+    bool annotationsWindowFollowPage;
     // height of the note preview under the Annotations window's list, in
     // text lines; drag its top edge to change it
     int annotationsWindowNoteLines;

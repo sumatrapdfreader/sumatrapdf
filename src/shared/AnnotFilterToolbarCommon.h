@@ -18,6 +18,7 @@ void HideAnnotFilterWindow(MainWindow* win);
 WindowTab* FilterTab(AnnotFilterToolbarBase* f);
 void LoadAnnotations(AnnotFilterToolbarBase* f);
 Annotation* VisibleAnnotAt(AnnotFilterToolbarBase* f, int idx);
+TempStr AnnotFilterFollowStateTemp(AnnotFilterToolbarBase* f, int topRow);
 
 // the context menu of a row in the list
 enum class AnnotListMenu {

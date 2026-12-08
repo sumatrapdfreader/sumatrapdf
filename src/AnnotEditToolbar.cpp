@@ -56,6 +56,7 @@ extern "C" {
 
 #include "AnnotEditToolbar.h"
 #include "AnnotEditToolbarCommon.h"
+#include "AnnotationsExport.h"
 #include "AnnotTextPopup.h"
 
 // Compact property row under the selected annotation in Edit PDF mode.
@@ -2398,7 +2399,7 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
         gfx->DrawText(typeName, rcType, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
     }
 
-    Str contents = Contents(annot);
+    Str contents = AnnotListRowTextTemp(annot);
     if (contents && rcType.dx > 0) {
         TempStr oneLine = str::NormalizeWSTemp(contents);
         if (oneLine) {
@@ -2480,7 +2481,7 @@ static TempStr AnnotDateTemp(Annotation* annot) {
 }
 
 static void WrapAnnotContents(PlatformFont* font, Annotation* annot, int dx, StrVec& out) {
-    Str contents = Contents(annot);
+    Str contents = AnnotListRowTextTemp(annot);
     if (len(contents) == 0 || dx <= 0) {
         return;
     }

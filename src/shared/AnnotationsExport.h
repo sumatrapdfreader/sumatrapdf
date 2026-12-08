@@ -17,6 +17,8 @@ struct AnnotRow {
 };
 
 bool IsTextMarkupAnnot(AnnotationType tp);
+Str AnnotMarkedText(Annotation* annot);
+TempStr AnnotListRowTextTemp(Annotation* annot);
 void CollectAnnotRows(EngineBase* engine, const Vec<int>& pages, Vec<AnnotRow>& rows);
 TempStr AnnotationsMarkdownTemp(const Vec<AnnotRow>& rows, Str docName);
 TempStr AnnotationsCsvTemp(const Vec<AnnotRow>& rows);

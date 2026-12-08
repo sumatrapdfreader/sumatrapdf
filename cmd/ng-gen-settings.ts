@@ -2547,6 +2547,12 @@ const globalPrefs: Field[] = [
     "if true, the Annotations window shows every annotation expanded: author, date and the full comment",
   ).ver("3.7"),
   field(
+    "AnnotationsWindowFollowPage",
+    Bool,
+    false,
+    "if true, the Annotations window scrolls its list to the annotations of the page being read",
+  ).ver("3.7"),
+  field(
     "AnnotationsWindowNoteLines",
     Int,
     6,

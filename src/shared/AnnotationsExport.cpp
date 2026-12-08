@@ -71,6 +71,45 @@ static TempStr MarkedTextTemp(const PageText& pt, const Vec<RectF>& quads) {
     return str::ReplaceTemp(res, StrL("\n"), StrL(" "));
 }
 
+// The page text a highlight (underline, ...) is over, for the Annotations
+// window's rows: read from the engine's page text cache on first use and kept
+// on the annotation. Empty for other types.
+Str AnnotMarkedText(Annotation* annot) {
+    if (!annot || !annot->engine || !IsTextMarkupAnnot(Type(annot))) {
+        return {};
+    }
+    RectF rect = GetRect(annot);
+    if (annot->markedTextLoaded && annot->markedTextRect == rect) {
+        return annot->markedText;
+    }
+    PageText pt{};
+    int n = 0;
+    Rect* coords = nullptr;
+    EngineBase* engine = AnnotationEngine(annot);
+    pt.text = engine->GetTextForPage(PageNo(annot), &n, &coords);
+    pt.nCodepoints = n;
+    pt.coords = coords;
+    TempStr marked = str::NormalizeWSTemp(MarkedTextTemp(pt, GetQuadPointsAsRect(annot)));
+    str::ReplaceWithCopy(&annot->markedText, marked);
+    annot->markedTextRect = rect;
+    annot->markedTextLoaded = true;
+    return annot->markedText;
+}
+
+// What an Annotations window row shows after the type: the comment, or for
+// a highlight (underline, ...) with no comment the text it marks, in quotes
+TempStr AnnotListRowTextTemp(Annotation* annot) {
+    Str contents = Contents(annot);
+    if (!str::IsEmptyOrWhiteSpace(contents)) {
+        return str::DupTemp(contents);
+    }
+    Str marked = AnnotMarkedText(annot);
+    if (len(marked) == 0) {
+        return {};
+    }
+    return fmt("\"%s\"", marked);
+}
+
 // The annotations on pages, in page order. Popups (another annotation's note
 // window) and widgets (form fields) are left out. The engine must stay open
 // while rows are used.
