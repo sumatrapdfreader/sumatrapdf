@@ -270,6 +270,40 @@ static void WriteReportToFd(int fd, Str report, void* const* frames, int nFrames
 #endif
 }
 
+// The last ReportIf() that fired. The usual pattern is
+//   if (ReportIf(idx >= len)) { CrashMe(); }
+// and only the first ReportIf of a session writes a debug report, so the
+// crash that follows would read as a plain null write. The strings are
+// literals, so keeping the pointers is enough; two at once may pair the
+// condition of one with the file:line of the other.
+static const char* gLastReportIfCond = nullptr;
+static const char* gLastReportIfFileLine = nullptr;
+static timespec gLastReportIfWhen{};
+static int gReportIfCount = 0;
+
+// "LastReportIf: idx >= len @ src/base/Base.h:1757 (3 ms before the report, 1 in all)"
+static void AppendLastReportIf(str::Builder& b) {
+    const char* cond = __atomic_load_n(&gLastReportIfCond, __ATOMIC_ACQUIRE);
+    const char* fileLine = __atomic_load_n(&gLastReportIfFileLine, __ATOMIC_ACQUIRE);
+    if (!cond) {
+        return;
+    }
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    i64 ms =
+        (i64)(now.tv_sec - gLastReportIfWhen.tv_sec) * 1000 + (now.tv_nsec - gLastReportIfWhen.tv_nsec) / (1000 * 1000);
+    char num[24];
+    b.Append(StrL("LastReportIf: "));
+    b.Append(Str(cond));
+    b.Append(StrL(" @ "));
+    b.Append(Str(fileLine ? fileLine : ""));
+    b.Append(StrL(" ("));
+    b.Append(Str(num, FormatDecBuf(num, sizeofi(num), ms)));
+    b.Append(StrL(" ms before the report, "));
+    b.Append(Str(num, FormatDecBuf(num, sizeofi(num), __atomic_load_n(&gReportIfCount, __ATOMIC_RELAXED))));
+    b.Append(StrL(" in all)\n"));
+}
+
 static bool ShouldUpload(bool isCrash) {
     if (gCfg.localOnly || len(gCfg.submitUrl) == 0 || gCfg.UploadsDisabled()) {
         return false;
@@ -295,7 +329,11 @@ static void WriteCrashReport(Str condStr, Str fileLine, bool isCrash, int sig, v
     if (sig != 0) {
         MacAppendSignalInfo(b, sig, sigInfo);
     }
-#else
+#endif
+    if (isCrash) {
+        AppendLastReportIf(b);
+    }
+#if !OS_DARWIN
     (void)sig;
     (void)sigInfo;
     (void)uctx;
@@ -412,6 +450,12 @@ void PosixReportCrashOfOtherThread(int sig) {
 #endif
 
 NO_INLINE void _uploadDebugReport(Str condStr, Str fileLine, bool isCrash) {
+    if (!isCrash) {
+        clock_gettime(CLOCK_MONOTONIC, &gLastReportIfWhen);
+        __atomic_store_n(&gLastReportIfFileLine, (const char*)fileLine.s, __ATOMIC_RELEASE);
+        __atomic_store_n(&gLastReportIfCond, (const char*)condStr.s, __ATOMIC_RELEASE);
+        __atomic_fetch_add(&gReportIfCount, 1, __ATOMIC_RELAXED);
+    }
     if (!gCrashHandlerArena) {
         return;
     }
