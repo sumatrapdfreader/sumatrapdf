@@ -14527,6 +14527,8 @@ static void PlaceChromeForCaption(MainWindow* win, bool shown) {
         inset = std::max(0, capBottom - canvasY);
     }
     OverlayScrollbarSetTopInset(win->overlayScrollV, inset);
+    // top notifications move below the revealed caption and back (#6683)
+    RelayoutNotifications(win->hwndCanvas);
 }
 
 static void UpdateCaptionOverlay(MainWindow* win, CaptionUpdate update) {

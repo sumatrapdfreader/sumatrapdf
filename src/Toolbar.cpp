@@ -656,12 +656,22 @@ static void ScheduleOverlayHide(MainWindow* win) {
     ToolbarHost(win)->SetTimer(kHideOverlayToolbarTimerId, kDelayToolbarHide);
 }
 
+// the frame-client rect the overlay toolbar covers while shown; empty when hidden
+Rect OverlayToolbarShownRect(MainWindow* win) {
+    if (!win->isToolbarOverlay || !win->toolbarOverlayShown || !ToolbarHost(win)) {
+        return {};
+    }
+    return OverlayToolbarRect(win);
+}
+
 static void SetOverlayShown(MainWindow* win, bool shown) {
     if (shown == win->toolbarOverlayShown) {
         return;
     }
     win->toolbarOverlayShown = shown;
     PositionOverlayToolbar(win);
+    // notifications move out from under the toolbar and back (#6683)
+    RelayoutNotifications(win->hwndCanvas);
 }
 
 // re-evaluate overlay toolbar visibility based on the cursor's screen position

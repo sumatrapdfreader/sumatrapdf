@@ -25,6 +25,7 @@
 #include "WindowTab.h"
 
 #include "Theme.h"
+#include "Toolbar.h"
 #include "Notifications.h"
 #include "NotificationsCommon.h"
 
@@ -175,6 +176,38 @@ static int GetForSameHwnd(NotificationWnd* wnd, NotificationWnd* wnds[kMaxNotifs
     return GetForHwnd(parent, wnds);
 }
 
+// how much of the canvas's top and bottom is covered by chrome that pops over it
+// instead of resizing it: a revealed hidden caption (plus the toolbar pushed
+// down below it) and the shown auto-hide overlay toolbar (#6683)
+static void CanvasCoveredInsets(HWND hwndCanvas, int* topOut, int* bottomOut) {
+    *topOut = 0;
+    *bottomOut = 0;
+    MainWindow* win = FindMainWindowByHwnd(hwndCanvas);
+    if (!win || win->hwndCanvas != hwndCanvas) {
+        return;
+    }
+    Rect canvas = ToolbarCanvasRectInFrame(win);
+    int coverTop = canvas.y;
+    int coverBottom = canvas.y + canvas.dy;
+    if (win->captionOverlayShown) {
+        coverTop = std::max(coverTop, win->captionRect.y + win->captionRect.dy);
+        if (win->toolbarYBeforeCaption >= 0 && HwndIsVisible(win->hwndToolbar)) {
+            Rect r = ChildPosWithinParent(win->hwndToolbar);
+            coverTop = std::max(coverTop, r.y + r.dy);
+        }
+    }
+    Rect tb = OverlayToolbarShownRect(win);
+    if (!tb.IsEmpty()) {
+        if (ToolbarAtBottom()) {
+            coverBottom = std::min(coverBottom, tb.y);
+        } else {
+            coverTop = std::max(coverTop, tb.y + tb.dy);
+        }
+    }
+    *topOut = std::max(0, coverTop - canvas.y);
+    *bottomOut = std::max(0, canvas.y + canvas.dy - coverBottom);
+}
+
 // hwndCanvas is the parent of the notification windows
 void RelayoutNotifications(HWND hwndCanvas) {
     NotificationWnd* wnds[kMaxNotifs];
@@ -189,6 +222,9 @@ void RelayoutNotifications(HWND hwndCanvas) {
     if (frame.IsEmpty()) {
         return;
     }
+    int coveredTop = 0;
+    int coveredBottom = 0;
+    CanvasCoveredInsets(hwndCanvas, &coveredTop, &coveredBottom);
     int dyPadding = DpiScale(kPadding);
     bool isRtl = IsUIRtl();
     // running vertical offset per position so multiple notifications in the same
@@ -252,7 +288,8 @@ void RelayoutNotifications(HWND hwndCanvas) {
         // the bar is attached flush to the bottom edge (no margin); corner
         // toasts keep their margin
         int barYMargin = isBar ? 0 : yMargin;
-        int y = atBottom ? (frame.dy - rect.dy - barYMargin - yOffset[idx]) : (yMargin + yOffset[idx]);
+        int y = atBottom ? (frame.dy - coveredBottom - rect.dy - barYMargin - yOffset[idx])
+                         : (coveredTop + yMargin + yOffset[idx]);
         // keep fully inside the canvas (guards empty/partial layout races)
         x = std::max(x, 0);
         y = std::max(y, 0);
