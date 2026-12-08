@@ -1378,7 +1378,7 @@ static TempStr DpiResultTemp(Str action, int* exitCodeOut) {
 
 // Mouse-drag text selection of rotated glyphs (issue #4839). Finds `word`,
 // presses the first glyph and drags to the last.
-TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut) {
+TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut, bool anyText) {
     str::Builder out;
     auto fail = [&](Str msg) -> TempStr {
         out.Append(msg);
@@ -1480,8 +1480,8 @@ TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut) {
     out.Append(fmt("actionDown=%d actionUp=%d isTextOnly=%d nrects=%d nQuads=%d nTilted=%d selected=%s\n", actionDown,
                    actionUp, isTextOnly ? 1 : 0, nrects, nQuads, nTilted, selected));
 
-    bool ok =
-        (actionDown == (int)MouseAction::SelectingText) && isTextOnly && nTilted > 0 && str::ContainsI(selected, word);
+    bool ok = (actionDown == (int)MouseAction::SelectingText) && isTextOnly && (anyText || nTilted > 0) &&
+              str::ContainsI(selected, word);
     if (!ok) {
         if (exitCodeOut) {
             *exitCodeOut = 1;
@@ -3482,8 +3482,11 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 AppendError(req, StrL("TestRotatedTextMouseDrag expects string word"));
                 break;
             }
+            // 1: any text, not only rotated
+            int anyText = 0;
+            IntArg(req, 1, anyText);
             int exitCode = 0;
-            Str res = RotatedTextMouseDragResultTemp(word, &exitCode);
+            Str res = RotatedTextMouseDragResultTemp(word, &exitCode, anyText != 0);
             AppendTestResult(req, exitCode, res);
             break;
         }

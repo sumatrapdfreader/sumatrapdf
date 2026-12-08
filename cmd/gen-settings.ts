@@ -1569,6 +1569,13 @@ const globalPrefs: Field[] = [
     "if true, Esc key closes SumatraPDF. In presentation or fullscreen mode, Esc leaves that mode first",
   ),
   field("FullPathInTitle", Bool, false, "if true, show the full path to the document in the title bar").ver("3.0"),
+  field(
+    "DdeNotifyServer",
+    Str,
+    null,
+    "DDE server of an application to tell about text you select and pages you click, with TextSelected and PageClicked DDE commands. Empty: none",
+  ).ver("3.7"),
+  field("DdeNotifyTopic", Str, "control", "DDE topic of DdeNotifyServer").ver("3.7"),
   field("InverseSearchCmdLine", Str, null, "pattern used to launch the LaTeX editor when doing inverse search"),
   field(
     "LazyLoading",

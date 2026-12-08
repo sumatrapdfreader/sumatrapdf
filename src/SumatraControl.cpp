@@ -1578,8 +1578,11 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 AppendError(req, StrL("TestRotatedTextMouseDrag expects string word"));
                 break;
             }
+            // 1: any text, not only rotated
+            int anyText = 0;
+            IntArg(req, 1, anyText);
             int exitCode = 0;
-            Str res = RotatedTextMouseDragResultTemp(word, &exitCode);
+            Str res = RotatedTextMouseDragResultTemp(word, &exitCode, anyText != 0);
             AppendTestResult(req, exitCode, res);
             break;
         }

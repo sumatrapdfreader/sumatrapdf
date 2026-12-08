@@ -3015,6 +3015,10 @@ const ddeml = IS_WIN
       },
       DdeGetData: { args: [FFIType.u64, FFIType.ptr, FFIType.u32, FFIType.u32], returns: FFIType.u32 },
       DdeFreeDataHandle: { args: [FFIType.u64], returns: FFIType.i32 },
+      DdeNameService: { args: [FFIType.u32, FFIType.u64, FFIType.u64, FFIType.u32], returns: FFIType.u64 },
+      DdeCmpStringHandles: { args: [FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+      PeekMessageW: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.u32], returns: FFIType.i32 },
+      DispatchMessageW: { args: [FFIType.ptr], returns: FFIType.i64 },
     })
   : null;
 
@@ -3057,4 +3061,77 @@ export function ddeRequest(item: string, service = "SUMATRA", topic = "control")
   dde.DdeUninitialize(inst[0]!);
   cb.close();
   return answer;
+}
+
+// --- DDE server: an application SumatraPDF tells about selections (DdeNotifyServer) ---
+
+const XTYP_CONNECT = 0x1062;
+const XTYP_EXECUTE = 0x4050;
+const DDE_FACK = 0x8000;
+const DNS_REGISTER = 1;
+const PM_REMOVE = 1;
+
+export type DdeServer = {
+  // the [...] commands executed on it, in order
+  received: string[];
+  // runs this thread's message loop, which DDE needs, for ms
+  pump(ms: number): Promise<void>;
+  close(): void;
+};
+
+// Registers `service` and takes execute transactions on `topic`.
+export function startDdeServer(service: string, topic: string): DdeServer | null {
+  if (!ddeml) {
+    return null;
+  }
+  const dde = ddeml.symbols;
+  const received: string[] = [];
+  const wz = (s: string) => Buffer.from(s + "\0", "utf16le");
+  const inst = new Uint32Array(1);
+  let hszTopic = 0n;
+  const cb = new JSCallback(
+    (type: number, _fmt: number, _conv: bigint, hsz1: bigint, _hsz2: bigint, data: bigint) => {
+      if (type === XTYP_CONNECT) {
+        return dde.DdeCmpStringHandles(hsz1, hszTopic) === 0 ? 1n : 0n;
+      }
+      if (type === XTYP_EXECUTE && data) {
+        const n = dde.DdeGetData(data, null, 0, 0);
+        const buf = Buffer.alloc(n);
+        dde.DdeGetData(data, ptr(buf), n, 0);
+        received.push(buf.toString("utf16le").replace(/\0+$/, ""));
+        return BigInt(DDE_FACK);
+      }
+      return 0n;
+    },
+    {
+      args: [FFIType.u32, FFIType.u32, FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64],
+      returns: FFIType.u64,
+    },
+  );
+  if (dde.DdeInitializeW(ptr(inst), cb.ptr, 0, 0) !== 0) {
+    cb.close();
+    return null;
+  }
+  const hszService = dde.DdeCreateStringHandleW(inst[0]!, ptr(wz(service)), CP_WINUNICODE);
+  hszTopic = dde.DdeCreateStringHandleW(inst[0]!, ptr(wz(topic)), CP_WINUNICODE);
+  dde.DdeNameService(inst[0]!, hszService, 0n, DNS_REGISTER);
+  const msg = Buffer.alloc(48);
+  return {
+    received,
+    async pump(ms: number) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        while (dde.PeekMessageW(ptr(msg), null, 0, 0, PM_REMOVE)) {
+          dde.DispatchMessageW(ptr(msg));
+        }
+        await sleep(10);
+      }
+    },
+    close() {
+      dde.DdeFreeStringHandle(inst[0]!, hszService);
+      dde.DdeFreeStringHandle(inst[0]!, hszTopic);
+      dde.DdeUninitialize(inst[0]!);
+      cb.close();
+    },
+  };
 }

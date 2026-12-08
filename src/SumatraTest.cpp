@@ -393,7 +393,7 @@ TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut) {
 // Mouse-drag text selection of rotated glyphs (issue #4839). Finds `word`,
 // clicks the first glyph and drags to the last, then reports whether that
 // stayed a text selection with tilted quads rather than a rubber-band rect.
-TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut) {
+TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut, bool anyText) {
     str::Builder out;
     auto fail = [&](Str msg) -> Str {
         out.Append(msg);
@@ -517,8 +517,8 @@ TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut) {
     out.Append(fmt("actionDown=%d actionUp=%d isTextOnly=%d nrects=%d nQuads=%d nTilted=%d selected=%s\n", actionDown,
                    actionUp, isTextOnly ? 1 : 0, nrects, nQuads, nTilted, selected));
 
-    bool ok =
-        (actionDown == (int)MouseAction::SelectingText) && isTextOnly && nTilted > 0 && str::ContainsI(selected, word);
+    bool ok = (actionDown == (int)MouseAction::SelectingText) && isTextOnly && (anyText || nTilted > 0) &&
+              str::ContainsI(selected, word);
     if (!ok) {
         if (exitCodeOut) {
             *exitCodeOut = 1;

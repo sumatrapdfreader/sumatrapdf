@@ -19,7 +19,8 @@ TempStr ContextMenuSelectionResultTemp(Str word1, Str word2, Str cursorWord, int
 TempStr ClickClearsSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr RectSelectionDragResultTemp(Str word, int* exitCodeOut = nullptr);
 TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut = nullptr);
-TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut = nullptr);
+// drags the mouse over word; anyText: it doesn't have to be rotated
+TempStr RotatedTextMouseDragResultTemp(Str word, int* exitCodeOut = nullptr, bool anyText = false);
 TempStr SelectWordEdgesResultTemp(Str word, int pageNo, int* exitCodeOut);
 TempStr GoToFindMatchResultTemp(Str word, Str typed, int* exitCodeOut = nullptr);
 // zoom: percent, or a virtual zoom such as kZoomFitPage

@@ -535,6 +535,7 @@ import { testit as tabTooltipSize } from "./tab-tooltip-size.ts";
 import { testit as endSessionSaves } from "./end-session-saves.ts";
 import { testit as quicklookForward } from "./quicklook-forward.ts";
 import { testit as ddeGetMousePos } from "./dde-get-mouse-pos.ts";
+import { testit as ddeNotify } from "./dde-notify.ts";
 import { testit as copyRectSelectionImage } from "./copy-rect-selection-image.ts";
 import { testit as staleCacheCleanup } from "./stale-cache-cleanup.ts";
 import { testit as browserDocTheme } from "./browser-doc-theme.ts";
@@ -1277,6 +1278,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["end-session-saves", endSessionSaves],
   ["quicklook-forward", quicklookForward],
   ["dde-get-mouse-pos", ddeGetMousePos],
+  ["dde-notify", ddeNotify],
   ["copy-rect-selection-image", copyRectSelectionImage],
   ["stale-cache-cleanup", staleCacheCleanup],
   ["browser-doc-theme", browserDocTheme],

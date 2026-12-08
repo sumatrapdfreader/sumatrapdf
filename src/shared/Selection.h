@@ -76,6 +76,12 @@ void OnSelectionStart(MainWindow* win, int x, int y, WPARAM key, bool forceRect 
 #endif
 void OnSelectionStop(MainWindow* win, int x, int y, bool aborted);
 TempStr GetSelectedTextTemp(WindowTab* tab, Str lineSep, bool& isTextOnlySelectionOut);
+
+// tell the application in DdeNotifyServer (if any) about a finished text
+// selection, or a click on a page at pt (the page's own units).
+// In SearchAndDDECommon.cpp
+void DdeNotifyTextSelected(MainWindow* win);
+void DdeNotifyPageClicked(MainWindow* win, int pageNo, PointF pt);
 #if defined(SUMATRA_NG)
 Pixmap* RenderSelectionsAsPixmap(DisplayModel* dm, const Vec<SelectionOnPage>& selections);
 #endif

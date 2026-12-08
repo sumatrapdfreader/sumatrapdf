@@ -2738,6 +2738,146 @@ static Str HandleGetMousePosCmd(Str cmd, bool* ack, str::Builder& res) {
     return next;
 }
 
+// a length or position on a page in PDF points, as GetMousePos gives them
+static double DdePoints(EngineBase* engine, float v) {
+    return (double)v / engine->fileDPI * 72.0;
+}
+
+// the selection of the active document: its file, a rect per line of
+// text (or the selected area) and, last, the text, which can span lines
+static Str HandleGetSelectionCmd(Str cmd, bool* ack, str::Builder& res) {
+    Str next = str::Parse(cmd, "[GetSelection()]");
+    if (str::IsNull(next)) {
+        next = str::Parse(cmd, "[GetSelection]");
+    }
+    if (str::IsNull(next)) {
+        return {};
+    }
+    *ack = true;
+    MainWindow* win = LastActiveWindow();
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    Vec<SelectionOnPage>* sel = tab ? tab->selectionOnPage : nullptr;
+    if (!dm || !win->showSelection || !sel || len(*sel) == 0) {
+        res.Append(StrL("error: no selection\n"));
+        return next;
+    }
+    EngineBase* engine = dm->GetEngine();
+    res.Append(fmt("path: %s\n", tab->filePath));
+    for (SelectionOnPage& s : *sel) {
+        RectF r = s.rect;
+        res.Append(fmt("rect: %d %.2f %.2f %.2f %.2f\n", s.pageNo, DdePoints(engine, r.x), DdePoints(engine, r.y),
+                       DdePoints(engine, r.dx), DdePoints(engine, r.dy)));
+    }
+    bool isTextOnly = false;
+    TempStr text = GetSelectedTextTemp(tab, StrL("\n"), isTextOnly);
+    res.Append(fmt("text: %s\n", text));
+    return next;
+}
+
+// Notifications to DdeNotifyServer go out one at a time, in order, from a
+// background thread: DDEExecute waits up to 10 s for the application, which
+// must not hold up the UI.
+static Mutex gDdeNotifyLock;
+static StrVec gDdeNotifyQueue;
+static bool gDdeNotifySending = false;
+
+static void DdeNotifySend() {
+    for (;;) {
+        Str server, topic, cmd;
+        {
+            ScopedMutex lock(&gDdeNotifyLock);
+            if (len(gDdeNotifyQueue) < 3) {
+                gDdeNotifySending = false;
+                return;
+            }
+            server = str::DupTemp(gDdeNotifyQueue[0]);
+            topic = str::DupTemp(gDdeNotifyQueue[1]);
+            cmd = str::DupTemp(gDdeNotifyQueue[2]);
+            for (int i = 0; i < 3; i++) {
+                gDdeNotifyQueue.RemoveAt(0);
+            }
+        }
+        if (!DDEExecute(ToWStrTemp(server), ToWStrTemp(topic), ToWStrTemp(cmd))) {
+            logf("DdeNotifySend: '%s' didn't take '%s'\n", server, cmd);
+        }
+    }
+}
+
+static void DdeNotify(Str cmd) {
+    Str server = gSettings->ddeNotifyServer;
+    if (len(server) == 0) {
+        return;
+    }
+    Str topic = len(gSettings->ddeNotifyTopic) == 0 ? StrL("control") : gSettings->ddeNotifyTopic;
+    ScopedMutex lock(&gDdeNotifyLock);
+    gDdeNotifyQueue.Append(server);
+    gDdeNotifyQueue.Append(topic);
+    gDdeNotifyQueue.Append(cmd);
+    if (!gDdeNotifySending) {
+        gDdeNotifySending = true;
+        RunAsync(MkFunc0Void(DdeNotifySend), StrL("DdeNotify"));
+    }
+}
+
+// s as a quoted DDE argument: \ and " escaped with \, a line break as \n
+static void AppendDdeQuoted(str::Builder& out, Str s) {
+    out.AppendChar('"');
+    for (int i = 0; i < len(s); i++) {
+        char c = s.s[i];
+        if (c == '\\' || c == '"') {
+            out.AppendChar('\\');
+            out.AppendChar(c);
+        } else if (c == '\n') {
+            out.Append(StrL("\\n"));
+        } else if (c != '\r') {
+            out.AppendChar(c);
+        }
+    }
+    out.AppendChar('"');
+}
+#endif
+
+void DdeNotifyTextSelected(MainWindow* win) {
+#if OS_WIN
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    if (len(gSettings->ddeNotifyServer) == 0 || !tab || !win->showSelection || !tab->selectionOnPage ||
+        len(*tab->selectionOnPage) == 0) {
+        return;
+    }
+    bool isTextOnly = false;
+    TempStr text = GetSelectedTextTemp(tab, StrL("\n"), isTextOnly);
+    if (len(text) == 0) {
+        return;
+    }
+    str::Builder cmd;
+    cmd.Append(StrL("[TextSelected("));
+    AppendDdeQuoted(cmd, tab->filePath);
+    cmd.Append(fmt(",%d,", (*tab->selectionOnPage)[0].pageNo));
+    AppendDdeQuoted(cmd, text);
+    cmd.Append(StrL(")]"));
+    DdeNotify(ToStrTemp(cmd));
+#endif
+}
+
+void DdeNotifyPageClicked(MainWindow* win, int pageNo, PointF pt) {
+#if OS_WIN
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    if (len(gSettings->ddeNotifyServer) == 0 || !tab || !dm || !dm->ValidPageNo(pageNo)) {
+        return;
+    }
+    EngineBase* engine = dm->GetEngine();
+    str::Builder cmd;
+    cmd.Append(StrL("[PageClicked("));
+    AppendDdeQuoted(cmd, tab->filePath);
+    cmd.Append(
+        fmt(",%d,%.2f,%.2f)]", pageNo, DdePoints(engine, std::max(pt.x, 0.f)), DdePoints(engine, std::max(pt.y, 0.f))));
+    DdeNotify(ToStrTemp(cmd));
+#endif
+}
+
+#if OS_WIN
 static bool HandleRequestCmds(Str cmd, str::Builder& rsp) {
     bool didHandle = false;
     while (cmd) {
@@ -2749,6 +2889,9 @@ static bool HandleRequestCmds(Str cmd, str::Builder& rsp) {
         }
         if (str::IsNull(nextCmd)) {
             nextCmd = HandleGetMousePosCmd(cmd, &didHandle, rsp);
+        }
+        if (str::IsNull(nextCmd)) {
+            nextCmd = HandleGetSelectionCmd(cmd, &didHandle, rsp);
         }
         if (str::IsNull(nextCmd)) {
             TempStr tmp;

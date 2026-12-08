@@ -2054,6 +2054,7 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
         win->ChangePresentationMode(WindowMode::Presentation);
         return;
     }
+    DdeNotifyPageClicked(win, pageNo, ptPage);
 
     // Hit-test the click, not annotationUnderCursor: that is last-move hover
     // and is stale when WM_MOUSEMOVE did not run (or returned early because

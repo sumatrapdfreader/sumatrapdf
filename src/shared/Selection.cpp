@@ -1370,5 +1370,6 @@ void OnSelectionStop(MainWindow* win, int x, int y, bool aborted) {
     // (self-guards: needs a non-empty on-screen text selection)
     if (!aborted || editingRect) {
         ShowSelectionToolbar(win, SelToolbarShow::Now);
+        DdeNotifyTextSelected(win);
     }
 }

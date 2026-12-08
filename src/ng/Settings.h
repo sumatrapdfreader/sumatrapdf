@@ -961,6 +961,12 @@ struct HtmlUI {
 
 // Preferences are persisted in SumatraPDF-settings.txt
 struct Settings {
+    // DDE server of an application to tell about text you select and pages
+    // you click, with TextSelected and PageClicked DDE commands. Empty:
+    // none
+    Str ddeNotifyServer;
+    // DDE topic of DdeNotifyServer
+    Str ddeNotifyTopic;
     // if true, show the current page as n/N after the file name on tabs
     bool showPageNumberInTabs;
     // height in points of a thin bar along the bottom of the document that
