@@ -25,6 +25,7 @@ import {
   POINTER_FLAG_UPDATE,
   waitForWindowIdle,
   enumWindows,
+  findTopWindow,
   getClassName,
   findChildWindow,
   findVisibleChildWindow,
@@ -599,8 +600,21 @@ export async function launchControlled(
   });
   drainStderr(proc);
   gLastProc = proc;
+  const spawnedAt = Date.now();
   try {
-    const client = await ControlClient.connect(pipe);
+    let client: ControlClient;
+    try {
+      client = await ControlClient.connect(pipe);
+    } catch (e) {
+      // a failed connect is either a crash at startup or a slow start; say
+      // which, since a one-off in a suite run can't be rerun to find out
+      const code = proc.exitCode;
+      const state =
+        code !== null
+          ? `SumatraPDF exited with ${code}`
+          : `SumatraPDF still running, window ${IS_MAC ? "n/a" : findTopWindow(proc.pid!, FRAME_CLASS) ? "up" : "not up"}`;
+      throw new Error(`${(e as Error)?.message ?? e} (${state} after ${Date.now() - spawnedAt} ms)`);
+    }
     // macOS has no HWND. The control socket is the ready signal; 1 stands in
     // for the frame so callers that only check it is non-zero keep going.
     const frame = IS_MAC ? 1 : await waitForFrame(proc.pid!);
