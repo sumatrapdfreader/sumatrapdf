@@ -326,6 +326,56 @@ static void GhostButtonDisabledTest() {
     }
 }
 
+// Shift+I on the Light theme turns pages black; its dark blue link color
+// doesn't read there, so links are inverted like other ink: blue to yellow,
+// not left dark blue (#6679). A link color that is used must read on the page.
+static void PageLinkColorTest() {
+    Settings* prevSettings = gSettings;
+    if (!gSettings) {
+        gSettings = NewSettings({});
+    }
+    CreateThemeCommands();
+    bool prevInvert = GetInvertPageColors();
+    SetInvertPageColors(true);
+
+    SetThemeByIndex(0); // Light
+    Color bg;
+    Color text = ThemePageRenderColors(bg);
+    utassert(!IsLightColor(bg));
+    Color link = ThemePageLinkColor(bg);
+    utassert(link == 0);
+
+    // the issue's link ink, rgb(26, 51, 179), recolored for those pages
+    Pixmap* px = AllocPixmap(1, 1, PixmapFormat::BGR8);
+    utassert(px && px->data);
+    px->data[0] = 179;
+    px->data[1] = 51;
+    px->data[2] = 26;
+    RecolorPixmap(px, text, bg, link);
+    // yellow: red and green high, blue low
+    utassert(px->data[2] > 180 && px->data[1] > 160 && px->data[0] < 110);
+    FreePixmap(px);
+
+    int nBuiltIn = ThemeGetCount() - len(*gSettings->themes);
+    for (int i = 0; i < nBuiltIn; i++) {
+        SetThemeByIndex(i);
+        ThemePageRenderColors(bg);
+        link = ThemePageLinkColor(bg);
+        utassert(link == 0 || ContrastRatio(link, bg) >= 3.f);
+    }
+    SetThemeByIndex(1); // Dark: its gray link reads on black pages
+    ThemePageRenderColors(bg);
+    utassert(ThemePageLinkColor(bg) != 0);
+
+    SetInvertPageColors(prevInvert);
+    SetThemeByIndex(0);
+    if (!prevSettings) {
+        FreeThemes();
+        DeleteSettings(gSettings);
+        gSettings = nullptr;
+    }
+}
+
 static void ExpandPDFScriptTest() {
     StrVec none;
     utassert(str::Eq(ExpandPDFScript(StrL("print(1);\n"), none), StrL("print(1);\n")));
@@ -899,6 +949,7 @@ static void SumatraPDF_UnitTests() {
     ServerPromoTest();
     AIChatReadUntilExitTest();
     GhostButtonDisabledTest();
+    PageLinkColorTest();
     DocPropertiesTest();
     JsMenuTest();
     HtmlImageCacheTest();

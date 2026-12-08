@@ -292,7 +292,7 @@ void UpdateDocumentColors() {
     Color bg;
     Color text = ThemePageRenderColors(bg);
     bool pagesDark = !IsLightColor(bg);
-    Color link = pagesDark ? ThemeWindowLinkColor() : 0;
+    Color link = ThemePageLinkColor(bg);
 
     static bool s_lastPreservePdfImages = false;
     static int s_lastDocumentColorsFollowTheme = -1;

@@ -984,6 +984,22 @@ Color ThemePageRenderColors(Color& bg) {
     return text;
 }
 
+// What recolored pages paint link-blue ink with: the theme's link color on
+// dark pages, when it reads there. The Light theme's dark blue doesn't on
+// pages inverted to black (Shift+I): those links were left dark blue with a
+// pale fringe. 0 recolors them like the rest of the ink, so inverting turns
+// blue links yellow, as before 3.7 (#6679).
+Color ThemePageLinkColor(Color pageBg) {
+    if (IsLightColor(pageBg)) {
+        return 0;
+    }
+    Color link = ThemeWindowLinkColor();
+    if (IsSpecialColor(link) || ContrastRatio(link, pageBg) < 3.f) {
+        return 0;
+    }
+    return link;
+}
+
 Color ThemeControlBackgroundColor() {
     return gUseHighContrast || !HasCurrentTheme() ? SysWindowBgColor()
                                                   : GetThemeCol(gCurrentTheme->controlBackgroundColor, kColRed);

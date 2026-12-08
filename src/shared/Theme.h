@@ -21,6 +21,7 @@ void CreateThemeCommands();
 
 Color ThemeDocumentColors(Color&);
 Color ThemePageRenderColors(Color&);
+Color ThemePageLinkColor(Color pageBg);
 Color ThemeMainWindowBackgroundColor();
 Color ThemeControlBackgroundColor();
 Color ThemeWindowBackgroundColor();

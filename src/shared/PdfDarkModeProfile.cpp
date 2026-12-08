@@ -48,7 +48,7 @@ void BuildViewDarkModeProfile(EngineBase* engine, DarkModeProfile* profile) {
     bool pagesDark = !IsLightColor(bgCol);
     profile->foreground = textCol;
     profile->pageBackground = bgCol;
-    profile->linkColor = pagesDark ? ThemeWindowLinkColor() : 0;
+    profile->linkColor = ThemePageLinkColor(bgCol);
     profile->preservePdfImages = GetPreservePdfImagesInDarkMode();
 
     // Reflowable documents get theme colors through CSS; bitmap recoloring would invert their images.
