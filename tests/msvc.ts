@@ -31,6 +31,25 @@ export function vcvarsPath(): string {
   return existsSync(bat) ? bat : "";
 }
 
+// whether compileC() can work here
+export function hasMsvc(): boolean {
+  return vcvarsPath() !== "";
+}
+
+// compiles one C file into exe (x64, static CRT). Throws if MSVC is missing or
+// the compile fails; check hasMsvc() first to skip instead.
+export function compileC(src: string, exe: string, name: string): void {
+  const vcvars = vcvarsPath();
+  if (!vcvars) {
+    throw new Error(`${name}: vcvarsall.bat is not installed`);
+  }
+  const obj = exe.replace(/\.exe$/i, "") + ".obj";
+  const r = runCl(vcvars, "x64", `/nologo /MT "${src}" /Fe"${exe}" /Fo"${obj}"`, name);
+  if (r.status !== 0) {
+    throw new Error(`${name}: cl failed (${r.status})\n${r.stdout}\n${r.stderr}`);
+  }
+}
+
 // runs `cl <clArgs>` for arch in a vcvars environment; name keys the temp .bat
 export function runCl(vcvars: string, arch: "x64" | "x86", clArgs: string, name: string): SpawnSyncReturns<string> {
   const bat = tmpPath(`${name}-${arch}.bat`);

@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXE_FROM_ARGV, ROOT, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import { compileC, hasMsvc } from "./msvc.ts";
 import { enumWindows, getClassName, getWindowText, postMessage, sendMessage } from "./winapi.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 
@@ -41,25 +42,16 @@ export function isReleaseExe(): boolean {
   return /[\\/]rel[^\\/]*[\\/]/i.test(source);
 }
 
+// cl comes from vcvars, so this works outside a developer prompt too
 export function hasCl(): boolean {
-  try {
-    return Bun.spawnSync(["where.exe", "cl.exe"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
-  } catch {
-    return false;
-  }
+  return hasMsvc();
 }
 
 export function buildFakeConverter(dir: string): Buffer {
   const src = join(ROOT, "tests", "issue-6455.fake-caj2pdf.c");
-  const r = Bun.spawnSync(["cl.exe", "/nologo", "/MT", "/Fe:fake.exe", src], {
-    cwd: dir,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (r.exitCode !== 0) {
-    throw new Error(`issue-6455: compiling the fake converter failed: ${r.stdout.toString()}`);
-  }
-  return readFileSync(join(dir, "fake.exe"));
+  const exe = join(dir, "fake.exe");
+  compileC(src, exe, "issue-6455");
+  return readFileSync(exe);
 }
 
 export async function pollUntil(what: string, cond: () => boolean): Promise<void> {

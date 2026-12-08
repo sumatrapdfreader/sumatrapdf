@@ -4,6 +4,7 @@
 import { copyFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
+import { compileC, hasMsvc } from "./msvc.ts";
 import { EXE, ROOT, cmdId, pollUntil, runStandalone, tmpPath, writeAppdata } from "./util.ts";
 import { FRAME_CLASS, sendCommandSync } from "./win-automation.ts";
 import { waitForTopWindow } from "./winapi.ts";
@@ -23,6 +24,10 @@ function writeRollout(codexHome: string, id: string, cwd: string, mtime: Date) {
 
 export async function testit(): Promise<void> {
   if (process.platform !== "win32") return;
+  if (!hasMsvc()) {
+    console.log("aichat-sessions: skipped, vcvarsall.bat is not installed (needed for the mock codex.exe)");
+    return;
+  }
   const dir = tmpPath("aichat-sessions");
   rmSync(dir, { recursive: true, force: true });
   const docDir = join(dir, "doc");
@@ -31,14 +36,7 @@ export async function testit(): Promise<void> {
   copyFileSync(join(ROOT, "ext/a-zlib/zlib.3.pdf"), pdf);
 
   // a mock codex.exe on PATH so the panel opens
-  const compile = Bun.spawnSync([
-    "cl",
-    "/nologo",
-    join(ROOT, "tests/codex-provider.c"),
-    `/Fe${join(dir, "codex.exe")}`,
-    `/Fo${join(dir, "codex.obj")}`,
-  ]);
-  if (compile.exitCode !== 0) throw new Error(compile.stderr.toString() + compile.stdout.toString());
+  compileC(join(ROOT, "tests/codex-provider.c"), join(dir, "codex.exe"), "aichat-sessions");
 
   writeRollout(dir, OLD_ID, docDir, new Date("2026-01-01T00:00:00Z"));
   writeRollout(dir, NEW_ID, docDir, new Date("2026-02-01T00:00:00Z"));

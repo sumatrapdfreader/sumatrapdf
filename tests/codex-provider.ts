@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
-import { runCl, vcvarsPath } from "./msvc.ts";
+import { compileC, hasMsvc } from "./msvc.ts";
 import { EXE, ROOT, runStandalone, tmpPath, writeAppdata } from "./util.ts";
 
 export async function testit(): Promise<void> {
@@ -11,22 +11,13 @@ export async function testit(): Promise<void> {
     console.log("Skipping Codex mock test: a user CLI takes precedence over PATH");
     return;
   }
-  // cl is only on PATH in a developer prompt; vcvars sets it up anywhere
-  const vcvars = vcvarsPath();
-  if (!vcvars) {
+  if (!hasMsvc()) {
     console.log("Skipping Codex mock test: vcvarsall.bat is not installed");
     return;
   }
   const dir = tmpPath("codex-provider");
   mkdirSync(dir, { recursive: true });
-  const src = join(ROOT, "tests/codex-provider.c");
-  const compile = runCl(
-    vcvars,
-    "x64",
-    `/nologo "${src}" /Fe"${join(dir, "codex.exe")}" /Fo"${join(dir, "codex.obj")}"`,
-    "codex-provider",
-  );
-  if (compile.status !== 0) throw new Error(`cl failed (${compile.status})\n${compile.stdout}\n${compile.stderr}`);
+  compileC(join(ROOT, "tests/codex-provider.c"), join(dir, "codex.exe"), "codex-provider");
   const cache = join(dir, "models_cache.json");
   const catalog = (slug: string) =>
     JSON.stringify({
