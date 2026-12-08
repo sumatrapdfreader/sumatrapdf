@@ -91,9 +91,7 @@ static int
 htdoc_count_pages(fz_context *ctx, fz_document *doc_, int chapter)
 {
 	html_document *doc = (html_document*)doc_;
-	if (doc->html->tree.root->s.layout.b > 0)
-		return ceilf(doc->html->tree.root->s.layout.b / doc->html->page_h);
-	return 1;
+	return fz_html_count_laid_out_pages(doc->html);
 }
 
 static int

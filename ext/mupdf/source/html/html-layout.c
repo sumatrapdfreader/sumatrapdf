@@ -3549,6 +3549,41 @@ fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em)
 #endif
 }
 
+/* SumatraPDF: the bottom of what a page shows: lines of text and images, and
+ * the padding, border and background of blocks. Not trailing margins: a body
+ * margin after a page-filling image made a blank last page (#6677), and
+ * paged media drops margins at a page end anyway. */
+static float content_bottom(fz_html_box *box)
+{
+	float b = 0;
+	for (; box; box = box->next)
+	{
+		if (box->type == BOX_FLOW)
+			b = fz_max(b, box->s.layout.b);
+		else if (fz_html_box_has_boxes(box))
+		{
+			float pad = box->u.block.padding[B] + box->u.block.border[B];
+			int visible = pad > 0 || box->style->background_color.a > 0 || box->background_image;
+			if (visible)
+				b = fz_max(b, box->s.layout.b + pad);
+		}
+		if (box->down)
+			b = fz_max(b, content_bottom(box->down));
+	}
+	return b;
+}
+
+int fz_html_count_laid_out_pages(fz_html *html)
+{
+	float b = content_bottom(html->tree.root);
+	int n;
+	if (html->page_h <= 0 || b <= 0)
+		return 1;
+	/* a hair over a page boundary is float error, not another page */
+	n = (int)ceilf((b - 0.01f) / html->page_h);
+	return n > 0 ? n : 1;
+}
+
 /* === DRAW === */
 
 static void draw_rect(fz_context *ctx, fz_device *dev, fz_matrix ctm, float page_top, fz_css_color color, float x0, float y0, float x1, float y1);

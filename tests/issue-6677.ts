@@ -1,7 +1,8 @@
 // Issue #6677: a page-tall EPUB image with vertical-align: middle (or
 // text-top) was drawn halfway down the page and ran onto the next one. The
 // line was measured as if the image sat on the baseline, so it was too short
-// for where the image was placed.
+// for where the image was placed. And the body's bottom margin after a
+// page-filling image made a blank page of its own.
 //
 // Run: bun tests/issue-6677.ts [--no-build]
 
@@ -47,7 +48,15 @@ function makeEpub(): Buffer {
   return makeZip(entries);
 }
 
-type Render = { red: number; blue: number; pageDy: number; boxTop: number; boxBottom: number; raw: string };
+type Render = {
+  red: number;
+  blue: number;
+  pageDy: number;
+  pages: number;
+  boxTop: number;
+  boxBottom: number;
+  raw: string;
+};
 
 // Each render loads the file anew, with chapter layout deferred: page N is the first page of chapter N.
 async function renderChapter(client: ControlClient, epub: string, chapterNo: number): Promise<Render> {
@@ -62,6 +71,7 @@ async function renderChapter(client: ControlClient, epub: string, chapterNo: num
     red: Number(/red=(\d+)/.exec(raw)?.[1] ?? 0),
     blue: Number(/blue=(\d+)/.exec(raw)?.[1] ?? 0),
     pageDy: Number(/size=\d+x(\d+)/.exec(raw)?.[1] ?? 0),
+    pages: Number(/pages=(\d+)/.exec(raw)?.[1] ?? 0),
     boxTop: box[1] ?? 0,
     boxBottom: box[3] ?? 0,
     raw,
@@ -94,6 +104,12 @@ export async function testit(): Promise<void> {
     const c3 = await renderChapter(client, epub, 3);
     if (c3.red === 0 || c3.blue === 0 || c3.boxBottom > c3.pageDy * 0.3) {
       throw new Error(`${name}: inline middle image not beside its text: ${c3.raw}`);
+    }
+
+    // one page per chapter: the body's bottom margin after a page-filling
+    // image is not a blank page of its own
+    if (c3.pages !== chapters.length) {
+      throw new Error(`${name}: expected ${chapters.length} pages, a blank page after an image? ${c3.raw}`);
     }
   });
 }

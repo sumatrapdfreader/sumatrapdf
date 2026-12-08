@@ -180,9 +180,7 @@ static int count_laid_out_pages(fz_html *html)
 	/* SumatraPDF: a fixed-layout chapter is one page; overflow is clipped (#1293) */
 	if (html->meta_w > 0 && html->meta_h > 0)
 		return 1;
-	if (html->tree.root->s.layout.b > 0)
-		return ceilf(html->tree.root->s.layout.b / html->page_h);
-	return 1;
+	return fz_html_count_laid_out_pages(html);
 }
 
 static void

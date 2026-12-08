@@ -640,6 +640,8 @@ void fz_drop_html_font_set(fz_context *ctx, fz_html_font_set *htx);
 void fz_add_css_font_faces(fz_context *ctx, fz_html_font_set *set, fz_archive *dir, const char *base_uri, fz_css *css, int tainted);
 
 void fz_layout_html(fz_context *ctx, fz_html *html, float w, float h, float em);
+/* SumatraPDF: pages the laid-out html fills, not counting trailing margins */
+int fz_html_count_laid_out_pages(fz_html *html);
 /* SumatraPDF: cookie (may be NULL) aborts the drawing */
 void fz_draw_html(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html *html, int page, fz_cookie *cookie);
 fz_outline *fz_load_html_outline(fz_context *ctx, fz_html *node);
