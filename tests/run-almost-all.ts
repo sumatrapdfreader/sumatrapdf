@@ -1395,6 +1395,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["export-markdown", exportMarkdown],
   parallelTest("free-text-valign"),
   parallelTest("cli-annotate"),
+  parallelTest("vertical-text-markup"),
   parallelTest("cli-sign"),
   ["startup-window-shown", startupWindowShown],
   ["no-external-launch", noExternalLaunch],
