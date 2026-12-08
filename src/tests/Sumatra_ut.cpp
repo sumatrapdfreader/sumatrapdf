@@ -63,12 +63,14 @@
 #include "shared/PdfToolsCommon.h"
 #include "Ocr.h"
 #include "SumatraLog.h"
+#include "AnnotFilterToolbarCommon.h"
 
 // must be last to over-write assert()
 #include "base/tests/UtAssert.h"
 
 // in src/shared/tests/SumatraCommon_ut.cpp
 void BenchRangeTest();
+TempStr DocURIToLocalManualUrlTemp(Str docURI);
 void versioncheck_test();
 void hexstrTest();
 void colorTest();
@@ -214,6 +216,15 @@ static void LinkTooltipTest() {
     // a url shows itself, an unknown command nothing
     utassert(str::Eq(LinkTooltipTemp(StrL("https://example.com")), StrL("https://example.com")));
     utassert(len(LinkTooltipTemp(StrL("CmdNoSuchCommand"))) == 0);
+}
+
+// help links open the right manual page: the Annotations window's "Search
+// syntax" button opened Editin.html, StrL() of a pointer (#6682)
+static void DocURITest() {
+    TempStr url = DocURIToLocalManualUrlTemp(StrL(kAnnotSearchSyntaxDocUri));
+    utassert(str::EndsWith(url, StrL("/Editing-annotations.html#search-syntax")));
+    url = DocURIToLocalManualUrlTemp(StrL("/Run-PDF-script"));
+    utassert(str::EndsWith(url, StrL("/Run-PDF-script.html")));
 }
 
 static void FileUriTest() {
@@ -1033,6 +1044,7 @@ static void SumatraPDF_UnitTests() {
     PaletteRowColorTest();
     SidebarViewSettingTest();
     FileUriTest();
+    DocURITest();
     LinkTooltipTest();
     ServerPromoTest();
     AIChatReadUntilExitTest();

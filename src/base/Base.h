@@ -328,8 +328,10 @@ struct Str {
 // exists just to mark the intent, needed by both Str.h and TempAllocator.h
 using TempStr = Str;
 
-// Create Str from string literal with compile-time length
-#define StrL(lit) Str(lit, (int)(sizeof(lit) - 1))
+// Create Str from string literal with compile-time length. Only for a
+// literal or a char[] array: a const char* doesn't compile (it got
+// sizeof(ptr) - 1 chars, #6682)
+#define StrL(lit) Str(lit, dimofi(lit) - 1)
 
 // Compile-time length (as int) of a string literal (or char[]/WCHAR[] array);
 // faster than len() which does a runtime strlen. Works for both narrow
@@ -359,8 +361,9 @@ struct WStr {
 // exists just to mark the intent, needed by both Str.h and TempAllocator.h
 using TempWStr = WStr;
 
-// Create WStr from wide string literal with compile-time length
-#define WStrL(lit) WStr((wchar_t*)(lit), (int)((sizeof(lit) / sizeof(wchar_t)) - 1))
+// Create WStr from wide string literal with compile-time length. Like
+// StrL, a pointer doesn't compile
+#define WStrL(lit) WStr((wchar_t*)(lit), dimofi(lit) - 1)
 
 // length of a Str / WStr as int. C strings have a dedicated overload so
 // len(ptr) does not depend on Str's explicit const char* constructor.

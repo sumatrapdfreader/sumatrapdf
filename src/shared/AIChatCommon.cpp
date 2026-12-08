@@ -736,7 +736,7 @@ function scrollToBottom() {
 constexpr int kAIChatDefaultFontSize = 13;
 constexpr float kAIChatDefaultLineSpacing = 1.5f;
 constexpr int kAIChatDefaultPadding = 8;
-constexpr const char* kAIChatDefaultFont = "Segoe UI";
+constexpr char kAIChatDefaultFont[] = "Segoe UI";
 
 // a font-family value: the name in quotes, with the characters that could end
 // the quote or the declaration removed, then the default font as fallback

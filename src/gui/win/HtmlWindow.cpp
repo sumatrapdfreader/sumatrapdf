@@ -350,7 +350,7 @@ static TempStr UrlWithoutProtoTemp(Str url, int windowId) {
     return urlReal;
 }
 
-constexpr const char* kDefaultMimeType = "text/html";
+constexpr char kDefaultMimeType[] = "text/html";
 
 static TempStr MimeFromUrlTemp(Str url, Str imgExt = {}) {
     Str ext = str::SliceFromCharLast(url, '.');
