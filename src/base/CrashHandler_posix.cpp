@@ -78,6 +78,7 @@ void MacInstallExceptionHooks();
 void MacInstallMachExceptionHandler();
 void MacUninstallMachExceptionHandler();
 bool MacCrashAlreadyReported();
+void MacRecordStartTime();
 TempStr MacSysInfoTemp();
 #endif
 
@@ -626,6 +627,9 @@ void InstallCrashHandler(const CrashHandlerConfig& cfg) {
     if (gCrashHandlerArena || DebuggerAttached()) {
         return;
     }
+#if OS_DARWIN
+    MacRecordStartTime();
+#endif
     gCrashHandlerArena = ArenaNew();
     gCfg = cfg;
     gCfg.crashDumpPath = str::Dup(gCrashHandlerArena, cfg.crashDumpPath);

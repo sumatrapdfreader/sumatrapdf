@@ -456,7 +456,14 @@ struct CrashInfoAnnotations {
     u64 signatureString;
     u64 backtrace;
     u64 message2;
+    u64 thread;
+    u64 dialogMode;
+    u64 abortCause; // version 5 and later
 };
+
+// the version that added abortCause; older sections end before it
+constexpr u64 kCrashInfoAbortCauseVersion = 5;
+constexpr unsigned long kCrashInfoMinSize = 5 * sizeof(u64);
 
 constexpr int kMaxCrashInfoMsg = 4096;
 constexpr uintptr_t kPageSize = 4096;
@@ -515,11 +522,12 @@ static void AppendCrashInfo(str::Builder& b) {
         if (!p) {
             p = getsectiondata(hdr, "__DATA_DIRTY", "__crash_info", &size);
         }
-        if (!p || size < sizeof(CrashInfoAnnotations)) {
+        if (!p || size < kCrashInfoMinSize) {
             continue;
         }
         CrashInfoAnnotations a{};
-        if (!ReadMem((uintptr_t)p, &a, sizeof(a))) {
+        size_t toRead = size < sizeof(a) ? (size_t)size : sizeof(a);
+        if (!ReadMem((uintptr_t)p, &a, toRead)) {
             continue;
         }
         const char* image = _dyld_get_image_name(i);
@@ -527,6 +535,16 @@ static void AppendCrashInfo(str::Builder& b) {
         any = AppendCrashInfoField(b, image, StrL("message2"), a.message2, any);
         any = AppendCrashInfoField(b, image, StrL("signature"), a.signatureString, any);
         any = AppendCrashInfoField(b, image, StrL("backtrace"), a.backtrace, any);
+        if (a.version >= kCrashInfoAbortCauseVersion && toRead == sizeof(a) && a.abortCause != 0) {
+            if (!any) {
+                b.Append(StrL("\n--- application specific information ---\n"));
+                any = true;
+            }
+            b.Append(BaseName(image));
+            b.Append(StrL(" abort cause: "));
+            AppendHex(b, a.abortCause);
+            b.AppendChar('\n');
+        }
     }
 }
 
@@ -571,6 +589,80 @@ static void AppendMachException(str::Builder& b) {
     b.AppendChar('\n');
 }
 
+// Firefox annotates crashes with uptime and memory: an out-of-memory crash
+// looks like any other null dereference without them. All of it is Mach and
+// sysctl calls, which don't allocate.
+
+static timespec gStartTime{};
+
+void MacRecordStartTime() {
+    clock_gettime(CLOCK_MONOTONIC, &gStartTime);
+}
+
+constexpr u64 kMB = 1024 * 1024;
+
+// "Uptime: 3721 s"
+// "ProcessMemory: footprint 812 MB, resident 640 MB"
+// "SystemMemory: free 120 MB, inactive 900 MB, purgeable 30 MB, compressed 2048 MB, swap used 512 MB of 2048 MB,
+// pressure 2"
+static void AppendProcessState(str::Builder& b) {
+    if (gStartTime.tv_sec != 0) {
+        b.Append(StrL("Uptime: "));
+        AppendDec(b, MsSince(gStartTime) / 1000);
+        b.Append(StrL(" s\n"));
+    }
+
+    task_vm_info_data_t vm{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &count) == KERN_SUCCESS) {
+        b.Append(StrL("ProcessMemory: footprint "));
+        AppendDec(b, (i64)(vm.phys_footprint / kMB));
+        b.Append(StrL(" MB, resident "));
+        AppendDec(b, (i64)(vm.resident_size / kMB));
+        b.Append(StrL(" MB\n"));
+    }
+
+    vm_statistics64_data_t st{};
+    count = HOST_VM_INFO64_COUNT;
+    mach_port_t host = mach_host_self();
+    bool haveStats = host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&st, &count) == KERN_SUCCESS;
+    vm_size_t pageSize = 0;
+    if (host_page_size(host, &pageSize) != KERN_SUCCESS) {
+        pageSize = kPageSize;
+    }
+    mach_port_deallocate(mach_task_self(), host);
+    if (!haveStats) {
+        return;
+    }
+    auto pagesMB = [&](u64 pages) { return (i64)(pages * pageSize / kMB); };
+    b.Append(StrL("SystemMemory: free "));
+    AppendDec(b, pagesMB(st.free_count));
+    b.Append(StrL(" MB, inactive "));
+    AppendDec(b, pagesMB(st.inactive_count));
+    b.Append(StrL(" MB, purgeable "));
+    AppendDec(b, pagesMB(st.purgeable_count));
+    b.Append(StrL(" MB, compressed "));
+    AppendDec(b, pagesMB(st.compressor_page_count));
+    b.Append(StrL(" MB"));
+    xsw_usage swap{};
+    size_t size = sizeof(swap);
+    if (sysctlbyname("vm.swapusage", &swap, &size, nullptr, 0) == 0) {
+        b.Append(StrL(", swap used "));
+        AppendDec(b, (i64)(swap.xsu_used / kMB));
+        b.Append(StrL(" MB of "));
+        AppendDec(b, (i64)(swap.xsu_total / kMB));
+        b.Append(StrL(" MB"));
+    }
+    // 1 normal, 2 warning, 4 critical
+    int pressure = 0;
+    size = sizeof(pressure);
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &size, nullptr, 0) == 0) {
+        b.Append(StrL(", pressure "));
+        AppendDec(b, pressure);
+    }
+    b.AppendChar('\n');
+}
+
 static Str SignalName(int sig) {
     switch (sig) {
         case SIGSEGV:
@@ -605,6 +697,7 @@ void MacAppendSignalInfo(str::Builder& b, int sig, void* sigInfo) {
     }
     b.AppendChar('\n');
     AppendMachException(b);
+    AppendProcessState(b);
     bool locked = LockObjcException();
     AppendObjcExceptionSummary(b);
     if (locked) {
