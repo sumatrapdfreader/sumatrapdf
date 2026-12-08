@@ -62,7 +62,7 @@ export async function testit(): Promise<void> {
   });
   const appdata = writeAppdata(
     "custom-ai-ui",
-    `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n Model = Fixture-Model\n ApiKeyEnv = SUMATRA_CUSTOM_AI_UI_TEST_KEY\n]\n`,
+    `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n Model = Fixture-Model\n ApiKeyEnv = SUMATRA_CUSTOM_AI_UI_TEST_KEY\n ApiKey = ui-test-key\n]\n`,
   );
   try {
     await withControlledSumatra(
