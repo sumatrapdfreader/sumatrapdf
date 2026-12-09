@@ -37,12 +37,18 @@ function makePdf(): string {
 
 type Rows = { rowDy: number; rows: Map<string, number> };
 
-// "OK rowDy=18 width=240 wrap=1\nrow y=0 dy=36 title=..."
+// "OK rowDy=18 width=240 wrap=1 laidOutDx=240\nrow y=0 dy=36 title=..."
 async function tocRows(client: ControlClient): Promise<Rows | null> {
   const [code, raw] = await client.request(ControlCommand.TestTocRows, []);
   const s = String(raw ?? "");
   const m = /rowDy=(\d+)/.exec(s);
   if (code !== 0 || !m) {
+    return null;
+  }
+  // ng lays the rows out on the first frame, before the pane has a width
+  const width = /width=(\d+)/.exec(s)?.[1];
+  const laidOut = /laidOutDx=(\d+)/.exec(s)?.[1];
+  if (laidOut !== undefined && (width === "0" || laidOut !== width)) {
     return null;
   }
   const rows = new Map<string, number>();

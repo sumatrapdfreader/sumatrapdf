@@ -2530,7 +2530,7 @@ TempStr SidebarThumbnailsResultTemp(int* exitCodeOut) {
     return ToStrTemp(sb);
 }
 
-// the bookmark rows, for tests: "OK rowDy=18 width=240 wrap=1", then
+// the bookmark rows, for tests: "OK rowDy=18 width=240 wrap=1 laidOutDx=240", then
 // "row y=0 dy=36 title=..." each (#1139)
 TempStr TocRowsResultTemp(int* exitCodeOut) {
     *exitCodeOut = 2;
@@ -2542,7 +2542,10 @@ TempStr TocRowsResultTemp(int* exitCodeOut) {
     *exitCodeOut = 0;
     str::Builder out;
     int wrap = gSettings->tocWrapText ? 1 : 0;
-    out.Append(fmt("OK rowDy=%d width=%d wrap=%d\n", (int)kRowDy, (int)ui->tocView.w, wrap));
+    // laidOutDx: the width the rows were laid out for; the first frame lays
+    // them out before the pane has one
+    out.Append(fmt("OK rowDy=%d width=%d wrap=%d laidOutDx=%d\n", (int)kRowDy, (int)ui->tocView.w, wrap,
+                   (int)ui->tocLayoutKey.viewDx));
     for (const TocRow& r : ui->tocRows) {
         out.Append(fmt("row y=%d dy=%d title=%s\n", (int)r.top, (int)r.dy, r.item->title));
     }
