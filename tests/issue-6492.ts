@@ -78,7 +78,9 @@ export async function testit(): Promise<void> {
       await invoke(client, "CmdGoToLastPage");
       await expectTip(client, "last page", "Page: 10 / 10 (100%)");
     },
-    ["-zoom", "100", pdfPath],
+    // single page: in continuous view a tall window shows the last few
+    // pages at once and the current one is the top one (8, not 10)
+    ["-view", "single page", "-zoom", "100", pdfPath],
   );
 }
 
