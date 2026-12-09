@@ -759,12 +759,21 @@ static TempStr GpuiLayoutTemp(gp::Window* gw, Str name, Rect r) {
     }
     for (const gp::HitRect& h : paint.hits) {
         bool click = h.onClick.IsValid() || h.listener.IsValid() || h.clickAction != 0;
-        if (!click && !h.input && !h.onMouseDown.IsValid()) {
+        // gpc::Input binds its InputState to the text inside the field's box,
+        // which has no hit of its own: the box holding it is the input
+        bool input = h.input != nullptr;
+        for (int i = 0; !input && h.focusId != 0 && i < len(gw->focusEls); i++) {
+            const gp::FocusRect& f = gw->focusEls[i];
+            const gp::Bounds& fb = f.bounds;
+            input = f.input && fb.x >= h.bounds.x && fb.y >= h.bounds.y && fb.x + fb.w <= h.bounds.x + h.bounds.w &&
+                    fb.y + fb.h <= h.bounds.y + h.bounds.h;
+        }
+        if (!click && !input && !h.onMouseDown.IsValid()) {
             continue;
         }
         const gp::Bounds& b = h.bounds;
         out.Append(fmt("hit rect=%.0f,%.0f,%.0f,%.0f click=%d input=%d focusId=%d\n", b.x, b.y, b.w, b.h, click ? 1 : 0,
-                       h.input ? 1 : 0, h.focusId));
+                       input ? 1 : 0, h.focusId));
     }
     for (const gp::ScrollRect& s : paint.scrolls) {
         const gp::Bounds& b = s.bounds;

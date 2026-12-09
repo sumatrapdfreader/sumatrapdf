@@ -62,7 +62,7 @@ extras/              the ported library crates as standalone amalgams, one
                      gpui.cpp: the editor example (and the tests) compile
                      and link it beside gpui.cpp
   taffy/             the flexbox/grid/block layout engine, crate taffy
-                     0.15.0. Also inside gpui.cpp — this copy is
+                     0.16.1. Also inside gpui.cpp — this copy is
                      for using the library without gpui
   markdown/          the CommonMark + GFM parser, crate markdown
                      1.0.0. Also inside gpui.cpp — this copy
@@ -236,7 +236,7 @@ authorization of the copyright holder.
 
 ## This copy
 
-Amalgamated from gpui-kit-cpp [`50ef80b8698f5c7ff6e026a875ff09956d6423cc`](https://github.com/kjk/gpui-kit-cpp/commit/50ef80b8698f5c7ff6e026a875ff09956d6423cc).
+Amalgamated from gpui-kit-cpp [`d1bcac68d316cf612c18035c2ad83358ee94b218`](https://github.com/kjk/gpui-kit-cpp/commit/d1bcac68d316cf612c18035c2ad83358ee94b218).
 
-[What has changed in gpui-kit-cpp since](https://github.com/kjk/gpui-kit-cpp/compare/50ef80b8698f5c7ff6e026a875ff09956d6423cc...main)
+[What has changed in gpui-kit-cpp since](https://github.com/kjk/gpui-kit-cpp/compare/d1bcac68d316cf612c18035c2ad83358ee94b218...main)
 shows every commit this copy is behind by; if that page is empty, it is current.
