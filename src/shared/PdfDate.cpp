@@ -33,8 +33,10 @@ bool ParsePdfDateLocalTime(Str s, time_t* out) {
     return true;
 }
 
+// mupdf reports a missing or bad date as -1; macOS's localtime would format it
+// as 1970, Windows' fails
 TempStr FormatPdfDateLocalTimeTemp(time_t secs) {
-    if (secs == 0) {
+    if (secs <= 0) {
         return {};
     }
     struct tm tm;
