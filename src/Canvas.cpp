@@ -4925,6 +4925,9 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
 
         case WM_MOUSELEAVE:
             win->annotationUnderCursor = nullptr;
+            // the link tip is topmost and doesn't hide itself: a window that
+            // comes up under the pointer would leave it on top (#6687)
+            win->DeleteToolTip();
             HideAnnotationHoverOverlay(win);
             ReadingBarOnMouseLeave(win);
             ScheduleRepaint(win, 0);

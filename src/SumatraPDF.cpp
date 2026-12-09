@@ -14998,6 +14998,9 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             // another app takes over; WM_ACTIVATE also fires for the drop-down
             if (!wp && win) {
                 HideToolbarHoverDropdown(win);
+                // the link tip is a topmost track-mode tooltip that only the
+                // canvas's WM_SETCURSOR hides, so it would stay on top (#6687)
+                win->DeleteToolTip();
             }
             // the toolbar / tab tip under the mouse would stay on top of the other app
             if (!wp) {
