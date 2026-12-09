@@ -1223,6 +1223,9 @@
     <ClCompile Include="..\src\shared\AIChatCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\shared\AIChatEnv.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\shared\AIChatPanelCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>

@@ -715,6 +715,81 @@ static void AIChatReadUntilExitTest() {
     utassert(str::Contains(ToStr(out2), StrL("hi")));
 }
 
+// CLI output parsing and process setup borrowed from Sumatra File Manager's AI chat
+static void AIChatProviderTest() {
+    // Go's encoder escapes <, > and &; a surrogate pair is one code point
+    TempStr v = AIChatJsonStrTemp(StrL(R"({"c":"\u003cb\u003e x\u00e9 \ud83d\ude00 \/ \"q\""})"), StrL("c"));
+    utassert(str::Eq(v, StrL("<b> x\xc3\xa9 \xf0\x9f\x98\x80 / \"q\"")));
+
+    // Claude reports a missing resume target only in "errors"
+    Str gone = StrL(R"({"type":"result","subtype":"error_during_execution","is_error":true,)"
+                    R"("errors":["No conversation found with session ID: x"],)"
+                    R"("startup_failure_reason":"resume_target_not_found"})");
+    utassert(str::Eq(ClaudeResultErrorTemp(gone), StrL("No conversation found with session ID: x")));
+    utassert(str::Eq(ClaudeResultErrorTemp(StrL(R"({"type":"result","subtype":"error_max_turns","is_error":true,)"
+                                                R"("result":"Reached max turns"})")),
+                     StrL("Reached max turns")));
+    utassert(str::Eq(ClaudeResultErrorTemp(StrL(R"({"type":"result","subtype":"success","is_error":false,)"
+                                                R"("terminal_reason":"api_error","result":""})")),
+                     StrL("Claude gave up after repeated API errors.")));
+    utassert(len(ClaudeResultErrorTemp(
+                 StrL(R"({"type":"result","subtype":"success","is_error":false,"result":"Done"})"))) == 0);
+
+    // npm shims run through cmd.exe, which would reinterpret the prompt
+    Str jsShim = StrL(
+        "@ECHO off\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n"
+        "  SET \"_prog=node\"\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "
+        "\"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n");
+    TempStr cmd = AIChatResolveCmdShimTemp(StrL("C:\\npm\\claude.cmd"), jsShim, StrL("C:\\node\\node.exe"));
+    utassert(
+        str::Eq(cmd, StrL("\"C:\\node\\node.exe\" \"C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js\"")));
+    Str exeShim = StrL("@ECHO off\r\n\"%dp0%\\node_modules\\pkg\\bin\\agy.exe\"   %*\r\n");
+    cmd = AIChatResolveCmdShimTemp(StrL("C:\\npm\\agy.cmd"), exeShim, {});
+    utassert(str::Eq(cmd, StrL("\"C:\\npm\\node_modules\\pkg\\bin\\agy.exe\"")));
+    utassert(len(AIChatResolveCmdShimTemp(StrL("C:\\npm\\x.cmd"), StrL("@echo off\r\nnode x.js %*"), {})) == 0);
+    utassert(len(AIChatResolveCmdShimTemp(StrL("C:\\npm\\x.cmd"), jsShim, {})) == 0);
+
+    // agy transcripts: our file prefix is stripped, tool args don't leak into text
+    Str transcript =
+        StrL(R"({"source":"USER_EXPLICIT","type":"USER_INPUT","content":"\u003cADDITIONAL_METADATA\u003ehidden)"
+             R"(\u003c/ADDITIONAL_METADATA\u003e\u003cUSER_REQUEST\u003eThe user is currently reading the file: )"
+             R"(C:\\docs\\a.pdf\n\ntom tat\u003c/USER_REQUEST\u003e"})"
+             "\n"
+             R"({"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"view_file","args":{"content":"x"}},)"
+             R"({"name":"grep_search","args":{}}]})"
+             "\n"
+             R"({"source":"MODEL","type":"GENERIC","content":"Created At: now\nFile contents"})"
+             "\n"
+             R"({"source":"MODEL","type":"PLANNER_RESPONSE","content":"Done"})"
+             "\n"
+             R"({"source":"SYSTEM","type":"ERROR_MESSAGE","content":"quota"})");
+    StrVec entries;
+    AIChatParseAgyTranscript(transcript, entries);
+    utassert(len(entries) == 5);
+    utassert(str::Eq(entries[0], StrL("U\ttom tat")));
+    utassert(str::Eq(entries[1], StrL("T\tview_file")));
+    utassert(str::Eq(entries[2], StrL("T\tgrep_search")));
+    utassert(str::Eq(entries[3], StrL("A\tDone")));
+    utassert(str::Eq(entries[4], StrL("E\tquota")));
+
+    // a CLI started from a Claude Code session must not think it's nested in it
+    SetEnvironmentVariableW(L"CLAUDECODE", L"1");
+    SetEnvironmentVariableW(L"NO_COLOR", L"0");
+    AIChatProcessLaunchResult launch;
+    utassert(AIChatLaunchProcessWithStdoutPipe(StrL("cmd /c set"), {}, &launch));
+    str::Builder out;
+    utassert(AIChatReadUntilExit(launch.hReadPipe, launch.hProcess, 10 * 1000, out));
+    AIChatCloseProcess(&launch.hProcess, true);
+    SetEnvironmentVariableW(L"CLAUDECODE", nullptr);
+    SetEnvironmentVariableW(L"NO_COLOR", nullptr);
+    Str env = ToStr(out);
+    utassert(!str::Contains(env, StrL("CLAUDECODE=")));
+    utassert(str::Contains(env, StrL("NO_COLOR=1\r\n")));
+    utassert(!str::Contains(env, StrL("NO_COLOR=0")));
+    utassert(str::Contains(env, StrL("AGY_CLI_DISABLE_AUTO_UPDATE=true")));
+    utassert(str::ContainsI(env, StrL("\nPath=")));
+}
+
 static void QuickLookRunValueTest(HKEY root) {
     Str key = StrL("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     Str value = StrL("SumatraPDF-QuickLook");
@@ -1064,6 +1139,7 @@ static void SumatraPDF_UnitTests() {
     LinkTooltipTest();
     ServerPromoTest();
     AIChatReadUntilExitTest();
+    AIChatProviderTest();
     GhostButtonDisabledTest();
     PageLinkColorTest();
     ExternalOcrDetectionTest();

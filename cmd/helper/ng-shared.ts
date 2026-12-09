@@ -250,6 +250,7 @@ export const sharedFiles = [
   "src/ScreenshotCapture.h",
   "src/shared/AIAntiGravity.cpp",
   "src/shared/AIChatCommon.cpp",
+  "src/shared/AIChatEnv.cpp",
   "src/shared/AIChatAPI.cpp",
   "src/shared/AIChatAPI.h",
   "src/shared/AIChatTypes.h",

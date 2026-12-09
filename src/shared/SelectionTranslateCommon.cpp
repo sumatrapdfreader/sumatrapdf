@@ -375,8 +375,8 @@ static TempStr BuildGrokTranslateCmdLineTemp(Str exePath, Str prompt, Str cwd) {
     Str permsFlag = gSettings->grokBuild.alwaysApprove ? StrL("--always-approve") : Str{};
     // QuoteCmdLineArgTemp: full Windows argv quoting (not just " -> \") so
     // prompt text ending in \" cannot inject extra CLI flags (CWE-88 / GHSA).
-    return fmt("%s -p %s --cwd %s --output-format streaming-json --model %s --effort low %s",
-               QuoteCmdLineArgTemp(exePath), QuoteCmdLineArgTemp(prompt), QuoteCmdLineArgTemp(cwd),
+    return fmt("%s --no-auto-update -p %s --cwd %s --output-format streaming-json --model %s --effort low %s",
+               AIChatExeCmdTemp(exePath), QuoteCmdLineArgTemp(prompt), QuoteCmdLineArgTemp(cwd),
                QuoteCmdLineArgTemp(model), permsFlag);
 }
 
@@ -389,7 +389,7 @@ static TempStr BuildClaudeTranslateCmdLineTemp(Str exePath, Str prompt) {
     Str permsFlag = gSettings->claudeCode.skipPermissions ? StrL("--dangerously-skip-permissions") : Str{};
     TempStr sessionId = AIChatGenerateSessionIdTemp();
     return fmt("%s -p --verbose --output-format stream-json --model %s %s --session-id %s %s",
-               QuoteCmdLineArgTemp(exePath), QuoteCmdLineArgTemp(model), permsFlag, sessionId,
+               AIChatExeCmdTemp(exePath), QuoteCmdLineArgTemp(model), permsFlag, sessionId,
                QuoteCmdLineArgTemp(prompt));
 }
 
@@ -399,18 +399,17 @@ static TempStr BuildCodexTranslateCmdLineTemp(Str exePath, Str prompt, Str cwd) 
     Str skipFlag = gSettings->codexBuild.skipSandbox ? StrL("--dangerously-bypass-approvals-and-sandbox") : Str{};
     if (skipFlag) {
         if (hasModel) {
-            return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s read-only %s %s",
-                       QuoteCmdLineArgTemp(exePath), QuoteCmdLineArgTemp(cwd), QuoteCmdLineArgTemp(model), skipFlag,
-                       QuoteCmdLineArgTemp(prompt));
+            return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s read-only %s %s", AIChatExeCmdTemp(exePath),
+                       QuoteCmdLineArgTemp(cwd), QuoteCmdLineArgTemp(model), skipFlag, QuoteCmdLineArgTemp(prompt));
         }
-        return fmt("%s exec --json -C %s --skip-git-repo-check -s read-only %s %s", QuoteCmdLineArgTemp(exePath),
+        return fmt("%s exec --json -C %s --skip-git-repo-check -s read-only %s %s", AIChatExeCmdTemp(exePath),
                    QuoteCmdLineArgTemp(cwd), skipFlag, QuoteCmdLineArgTemp(prompt));
     }
     if (hasModel) {
-        return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s read-only %s", QuoteCmdLineArgTemp(exePath),
+        return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s read-only %s", AIChatExeCmdTemp(exePath),
                    QuoteCmdLineArgTemp(cwd), QuoteCmdLineArgTemp(model), QuoteCmdLineArgTemp(prompt));
     }
-    return fmt("%s exec --json -C %s --skip-git-repo-check -s read-only %s", QuoteCmdLineArgTemp(exePath),
+    return fmt("%s exec --json -C %s --skip-git-repo-check -s read-only %s", AIChatExeCmdTemp(exePath),
                QuoteCmdLineArgTemp(cwd), QuoteCmdLineArgTemp(prompt));
 }
 
@@ -423,7 +422,7 @@ static TempStr BuildAntiGravityTranslateCmdLineTemp(Str exePath, Str prompt) {
     // after it (see AIAntiGravity.cpp). Putting -p first made the prompt
     // "--model", so the model answered with its own name instead of translating.
     Str permsFlag = gSettings->antiGravity.autoApprove ? StrL("--dangerously-skip-permissions") : Str{};
-    return fmt("%s --model %s --effort low --output-format stream-json %s -p %s", QuoteCmdLineArgTemp(exePath),
+    return fmt("%s --model %s --effort low --output-format stream-json %s -p %s", AIChatExeCmdTemp(exePath),
                QuoteCmdLineArgTemp(model), permsFlag, QuoteCmdLineArgTemp(prompt));
 }
 

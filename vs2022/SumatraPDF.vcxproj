@@ -2137,6 +2137,7 @@
     <ClCompile Include="..\src\shared\AIChatCommon.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="..\src\shared\AIChatEnv.cpp" />
     <ClCompile Include="..\src\shared\AIChatPanelCommon.cpp" />
     <ClCompile Include="..\src\shared\AIClaudeCode.cpp" />
     <ClCompile Include="..\src\shared\AICodexBuild.cpp" />

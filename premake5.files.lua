@@ -348,6 +348,7 @@ function sumatrapdf_files()
     "MarkdownToc.*",
     "EmbeddedResources.*",
     "AIChatCommon.*",
+    "AIChatEnv.cpp",
     "AIChatAPI.*",
     "AIChatTypes.h",
     "AIChatPanel.*",

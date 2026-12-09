@@ -89,6 +89,43 @@ bool IsAIChatSupportedForTab(WindowTab* tab) {
     return IsAIChatSupportedForFile(tab->filePath, tab->GetEngineType());
 }
 
+static int ParseJsonHex4(Str s, int start) {
+    if (start + 4 > len(s)) {
+        return -1;
+    }
+    int v = 0;
+    for (int i = start; i < start + 4; i++) {
+        char c = s.s[i];
+        int d = c >= '0' && c <= '9'   ? c - '0'
+                : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                       : -1;
+        if (d < 0) {
+            return -1;
+        }
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+static void AppendUtf8Codepoint(str::Builder& buf, int cp) {
+    if (cp < 0x80) {
+        buf.AppendChar((char)cp);
+    } else if (cp < 0x800) {
+        buf.AppendChar((char)(0xc0 | (cp >> 6)));
+        buf.AppendChar((char)(0x80 | (cp & 0x3f)));
+    } else if (cp < 0x10000) {
+        buf.AppendChar((char)(0xe0 | (cp >> 12)));
+        buf.AppendChar((char)(0x80 | ((cp >> 6) & 0x3f)));
+        buf.AppendChar((char)(0x80 | (cp & 0x3f)));
+    } else {
+        buf.AppendChar((char)(0xf0 | (cp >> 18)));
+        buf.AppendChar((char)(0x80 | ((cp >> 12) & 0x3f)));
+        buf.AppendChar((char)(0x80 | ((cp >> 6) & 0x3f)));
+        buf.AppendChar((char)(0x80 | (cp & 0x3f)));
+    }
+}
+
 TempStr AIChatJsonStrTemp(Str json, Str key) {
     TempStr pattern = fmt("\"%s\":\"", key);
     Str rest;
@@ -108,11 +145,30 @@ TempStr AIChatJsonStrTemp(Str json, Str key) {
                 buf.AppendChar('\n');
             } else if (c == 't') {
                 buf.AppendChar('\t');
-            } else if (c == '\\') {
-                buf.AppendChar('\\');
-            } else if (c == '"') {
-                buf.AppendChar('"');
+            } else if (c == 'r') {
+                buf.AppendChar('\r');
+            } else if (c == 'b') {
+                buf.AppendChar('\b');
+            } else if (c == 'f') {
+                buf.AppendChar('\f');
+            } else if (c == 'u') {
+                // Go's encoder writes <, > and & as \u003c etc.; others write non-ASCII so
+                int cp = ParseJsonHex4(rest, i + 1);
+                if (cp < 0) {
+                    buf.AppendChar(c);
+                    continue;
+                }
+                i += 4;
+                if (cp >= 0xd800 && cp < 0xdc00 && i + 2 < rest.len && rest.s[i + 1] == '\\' && rest.s[i + 2] == 'u') {
+                    int lo = ParseJsonHex4(rest, i + 3);
+                    if (lo >= 0xdc00 && lo < 0xe000) {
+                        cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+                        i += 6;
+                    }
+                }
+                AppendUtf8Codepoint(buf, cp);
             } else {
+                // \\, \", \/
                 buf.AppendChar(c);
             }
         } else {
@@ -847,8 +903,9 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
     WCHAR* cmdLineW = CWStrTemp(cmdLine);
     WCHAR* dirW = cwd ? CWStrTemp(cwd) : nullptr;
 
-    BOOL ok = CreateProcessW(nullptr, cmdLineW, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, cwd ? dirW : nullptr,
-                             &si, &pi);
+    DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+    BOOL ok = CreateProcessW(nullptr, cmdLineW, nullptr, nullptr, TRUE, flags, AIChatChildEnvBlockTemp(),
+                             cwd ? dirW : nullptr, &si, &pi);
     CloseHandle(hWritePipe);
 
     if (!ok) {

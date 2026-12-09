@@ -56,6 +56,9 @@ enum class AIChatUpdateType {
     Error,
     Flush,
     SessionId,
+    // the CLI no longer has the session being resumed: forget it so the next
+    // message starts a new one instead of failing the same way forever
+    SessionLost,
     Finished,
 };
 
@@ -72,6 +75,12 @@ struct AIChatStreamCtx {
 
 void AIChatPostUpdate(AIChatStreamCtx* ctx, AIChatUpdateType type, Str text);
 void AIChatStreamSetSessionId(AIChatStreamCtx* ctx, Str sessionId);
+// the session being resumed is gone: show err and start over with the next message
+void AIChatPostSessionLost(AIChatStreamCtx* ctx, Str err);
+// an Antigravity transcript as "U\t", "A\t", "T\t" (tool) and "E\t" (error) entries
+void AIChatParseAgyTranscript(Str data, StrVec& out);
+// the error a Claude Code stream-json "result" line reports, empty on success
+TempStr ClaudeResultErrorTemp(Str line);
 
 // everything needed to build a provider's command line
 struct AIChatCmdArgs {
@@ -196,6 +205,21 @@ void CloseAIChatNotInstalledDialog();
 gpui::El* AIChatNotInstalledDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
 TempStr AIChatFindExecutableTemp(const StrVec& fullPathCandidates, Str searchExeName, Str searchNameNoExt = {});
+// absolute path from an override env var (e.g. CLAUDE_CLI_PATH), if it exists
+TempStr AIChatCliPathOverrideTemp(Str envVar);
+// exePath quoted for a command line. An npm .cmd shim is resolved to what it
+// runs (the native .exe or node + script): through cmd.exe the prompt's quotes,
+// % and & would be reinterpreted.
+TempStr AIChatExeCmdTemp(Str exePath);
+TempStr AIChatResolveCmdShimTemp(Str shimPath, Str shimContent, Str nodeExe);
+// "KEY=value" entries for a chat CLI's environment: ours minus variables that
+// would make it think it runs nested in a Claude Code session, plus overrides
+// that keep its output machine-readable (no colors, no self-update)
+void AIChatChildEnv(StrVec& out);
+#if OS_WIN
+// AIChatChildEnv() as a CreateProcessW(CREATE_UNICODE_ENVIRONMENT) block
+WCHAR* AIChatChildEnvBlockTemp();
+#endif
 
 void AIChatAppendModelUnique(StrVec& models, Str model);
 inline void AIChatAppendModels(StrVec& models, Str values) {

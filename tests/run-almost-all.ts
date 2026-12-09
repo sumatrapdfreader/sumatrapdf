@@ -640,6 +640,7 @@ import { testit as trackpadDiagonalScroll } from "./trackpad-diagonal-scroll.ts"
 import { testit as trackpadPinchZoom } from "./trackpad-pinch-zoom.ts";
 import { testit as hexView } from "./hex-view.ts";
 import { testit as codexProvider } from "./codex-provider.ts";
+import { testit as agyProvider } from "./agy-provider.ts";
 import { testit as advSettingsFreshDefaults } from "./adv-settings-fresh-defaults.ts";
 import { testit as issue6137AdvSettings } from "./issue-6137-adv-settings.ts";
 import { testit as advSettingsHomeReload } from "./adv-settings-home-reload.ts";
@@ -839,6 +840,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ng-dialog-keys-other-window", ngDialogKeysOtherWindow],
   ["issue-5736", issue5736],
   ["codex-provider", codexProvider],
+  ["agy-provider", agyProvider],
   ["issue-6405", issue6405],
   ["issue-6236", issue6236],
   ["issue-6169", issue6169],

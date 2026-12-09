@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+extern char** environ;
 #endif
 
 TempStr AIChatFindExecutableTemp(const StrVec& fullPathCandidates, Str searchExeName, Str searchNameNoExt) {
@@ -91,8 +92,9 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
 
     PROCESS_INFORMATION pi = {};
     WCHAR* dirW = len(cwd) > 0 ? CWStrTemp(cwd) : nullptr;
-    BOOL ok =
-        CreateProcessW(nullptr, CWStrTemp(cmdLine), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, dirW, &si, &pi);
+    DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+    BOOL ok = CreateProcessW(nullptr, CWStrTemp(cmdLine), nullptr, nullptr, TRUE, flags, AIChatChildEnvBlockTemp(),
+                             dirW, &si, &pi);
     CloseHandle(hWritePipe);
     if (!ok) {
         CloseHandle(hReadPipe);
@@ -277,6 +279,13 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
     VecAppend(argv, (char*)nullptr);
     // the child must not allocate between fork and exec
     char* cwdZ = len(cwd) > 0 ? CStrTemp(cwd) : nullptr;
+    StrVec env;
+    AIChatChildEnv(env);
+    Vec<char*> envp;
+    for (Str entry : env) {
+        VecAppend(envp, CStrTemp(entry));
+    }
+    VecAppend(envp, (char*)nullptr);
 
     int fds[2];
     if (pipe(fds) != 0) {
@@ -297,6 +306,8 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
         if (cwdZ && chdir(cwdZ) != 0) {
             _exit(126);
         }
+        // execvp() passes environ to the CLI (PATH, which it searches, is kept)
+        environ = envp.els;
         execvp(argv[0], argv.els);
         _exit(127);
     }

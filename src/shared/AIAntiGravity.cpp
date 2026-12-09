@@ -5,6 +5,7 @@
 
 #include "base/Base.h"
 #include "base/CmdLineArgs.h"
+#include "base/DirScan.h"
 #include "base/File.h"
 
 #include "gui/UIModels.h"
@@ -22,47 +23,35 @@
 static bool gAntiGravityExecutableSearched = false;
 static Str gAntiGravityExecutablePath;
 
+// Only agy is the CLI: "antigravity" (Programs\Antigravity\antigravity.exe, and
+// its bin\antigravity launcher) is the Antigravity IDE, an Electron app that
+// would open a window instead of answering.
 static TempStr FindAntiGravityExecutableTemp() {
     if (gAntiGravityExecutableSearched) {
         return gAntiGravityExecutablePath;
     }
     gAntiGravityExecutableSearched = true;
 
+    if (TempStr path = AIChatCliPathOverrideTemp(StrL("ANTIGRAVITY_CLI_PATH"))) {
+        gAntiGravityExecutablePath = str::Dup(path);
+        return gAntiGravityExecutablePath;
+    }
     StrVec candidates;
     TempStr userProfile = GetHomeDirTemp();
     if (len(userProfile) > 0) {
 #if OS_WIN
         candidates.Append(fmt("%s\\AppData\\Local\\agy\\bin\\agy.exe", userProfile));
-        candidates.Append(fmt("%s\\AppData\\Local\\agy\\bin\\antigravity.exe", userProfile));
-        candidates.Append(fmt("%s\\AppData\\Roaming\\Antigravity\\bin\\agy.exe", userProfile));
-        candidates.Append(fmt("%s\\AppData\\Roaming\\Antigravity\\bin\\antigravity.exe", userProfile));
-        candidates.Append(fmt("%s\\.gemini\\antigravity-cli\\bin\\antigravity.exe", userProfile));
-        candidates.Append(fmt("%s\\.gemini\\antigravity-cli\\bin\\agy.exe", userProfile));
-        candidates.Append(fmt("%s\\.local\\bin\\antigravity.exe", userProfile));
         candidates.Append(fmt("%s\\.local\\bin\\agy.exe", userProfile));
-        candidates.Append(fmt("%s\\AppData\\Local\\Programs\\antigravity\\antigravity.exe", userProfile));
+        candidates.Append(fmt("%s\\.gemini\\antigravity-cli\\bin\\agy.exe", userProfile));
         candidates.Append(fmt("%s\\AppData\\Local\\Programs\\agy\\agy.exe", userProfile));
-        candidates.Append(fmt("%s\\AppData\\Roaming\\npm\\antigravity.cmd", userProfile));
         candidates.Append(fmt("%s\\AppData\\Roaming\\npm\\agy.cmd", userProfile));
 #else
-        candidates.Append(path::JoinTemp(userProfile, StrL(".gemini/antigravity-cli/bin/antigravity")));
-        candidates.Append(path::JoinTemp(userProfile, StrL(".gemini/antigravity-cli/bin/agy")));
-        candidates.Append(path::JoinTemp(userProfile, StrL(".local/bin/antigravity")));
         candidates.Append(path::JoinTemp(userProfile, StrL(".local/bin/agy")));
+        candidates.Append(path::JoinTemp(userProfile, StrL(".gemini/antigravity-cli/bin/agy")));
 #endif
     }
-    TempStr res = AIChatFindExecutableTemp(candidates, StrL("antigravity.exe"), StrL("antigravity"));
-    if (res) {
-        logf("FindAntiGravityExecutableTemp: found %s\n", res);
-        gAntiGravityExecutablePath = str::Dup(res);
-        return gAntiGravityExecutablePath;
-    }
-    res = AIChatFindExecutableTemp(candidates, StrL("agy.exe"), StrL("agy"));
-    if (res) {
-        logf("FindAntiGravityExecutableTemp: found agy %s\n", res);
-    } else {
-        logf("FindAntiGravityExecutableTemp: not found\n");
-    }
+    TempStr res = AIChatFindExecutableTemp(candidates, StrL("agy.exe"), StrL("agy"));
+    logf("FindAntiGravityExecutableTemp: %s\n", res ? res : StrL("not found"));
     gAntiGravityExecutablePath = str::Dup(res);
     return gAntiGravityExecutablePath;
 }
@@ -97,7 +86,7 @@ static bool ParseAntiGravityModelsOutput(Str output, StrVec& models) {
 // `agy models` reports the models available to the current login.
 // Cache it for this app session; on failure use the built-in list.
 static bool QueryAntiGravityModels(Str exePath, StrVec& models) {
-    TempStr cmdLine = fmt("%s models", QuoteCmdLineArgTemp(exePath));
+    TempStr cmdLine = fmt("%s models", AIChatExeCmdTemp(exePath));
     str::Builder output;
     if (!AIChatRunCapture(cmdLine, 5000, output)) {
         return false;
@@ -108,8 +97,203 @@ static bool QueryAntiGravityModels(Str exePath, StrVec& models) {
 
 // --- Session history ---
 
-static const Str kAntiGravitySessionRoots[] = {StrL(".gemini/antigravity/projects"),
-                                               StrL(".gemini/antigravity-cli/projects"), StrL(".gemini/projects")};
+// agy keeps each conversation in ~/.gemini/antigravity-cli/brain/<id>/, its
+// steps in .system_generated/logs/transcript*.jsonl. The transcript doesn't
+// record the cwd, but every prompt we send starts with kAgyFilePrefix, so the
+// first one says which document (and so which folder) the conversation is about.
+static const Str kAgyFilePrefix = StrL("The user is currently reading the file: ");
+
+static TempStr AgyBrainRootTemp() {
+    TempStr home = GetHomeDirTemp();
+    if (len(home) == 0) {
+        return {};
+    }
+    return path::JoinTemp(home, StrL(".gemini/antigravity-cli/brain"));
+}
+
+static TempStr AgyTranscriptPathTemp(Str conversationDir) {
+    TempStr logs = path::JoinTemp(conversationDir, StrL(".system_generated/logs"));
+    for (Str name : {StrL("transcript_full.jsonl"), StrL("transcript.jsonl")}) {
+        TempStr path = path::JoinTemp(logs, name);
+        if (file::Exists(path)) {
+            return path;
+        }
+    }
+    return {};
+}
+
+// a USER_INPUT step wraps what was typed:
+// <ADDITIONAL_METADATA>...</ADDITIONAL_METADATA><USER_REQUEST>...</USER_REQUEST>
+static Str AgyUserRequest(Str content) {
+    Str inner;
+    if (str::Cut(content, StrL("<USER_REQUEST>"), nullptr, &inner)) {
+        str::Cut(inner, StrL("</USER_REQUEST>"), &inner, nullptr);
+        content = inner;
+    }
+    str::TrimWsBoth(content);
+    return content;
+}
+
+// splits our "<kAgyFilePrefix><path>\n\n<message>" prompt
+static bool AgySplitPrompt(Str prompt, Str* filePath, Str* message) {
+    if (!str::StartsWith(prompt, kAgyFilePrefix)) {
+        return false;
+    }
+    Str rest = Str(prompt.s + len(kAgyFilePrefix), len(prompt) - len(kAgyFilePrefix));
+    Str path;
+    Str msg;
+    if (!str::Cut(rest, StrL("\n"), &path, &msg)) {
+        path = rest;
+    }
+    str::TrimWsBoth(path);
+    str::TrimWsBoth(msg);
+    if (filePath) {
+        *filePath = path;
+    }
+    if (message) {
+        *message = msg;
+    }
+    return len(path) > 0;
+}
+
+// Turns a transcript into "U\t<text>", "A\t<text>", "T\t<tool>" and "E\t<error>"
+// entries, in order. User text has our file prefix removed.
+void AIChatParseAgyTranscript(Str data, StrVec& out) {
+    Str line;
+    while (str::NextLine(data, line, data)) {
+        TempStr type = AIChatJsonStrTemp(line, StrL("type"));
+        TempStr source = AIChatJsonStrTemp(line, StrL("source"));
+        if (str::Eq(type, StrL("USER_INPUT")) && str::Eq(source, StrL("USER_EXPLICIT"))) {
+            Str text = AgyUserRequest(AIChatJsonStrTemp(line, StrL("content")));
+            Str message;
+            if (AgySplitPrompt(text, nullptr, &message)) {
+                text = message;
+            }
+            if (len(text) > 0) {
+                out.Append(fmt("U\t%s", text));
+            }
+        } else if (str::Eq(type, StrL("PLANNER_RESPONSE")) && str::Eq(source, StrL("MODEL"))) {
+            // tool call args can have their own "content", so take the step's
+            // text only when it comes before the tool calls
+            Str head = line;
+            str::Cut(line, StrL("\"tool_calls\""), &head, nullptr);
+            TempStr text = AIChatJsonStrTemp(head, StrL("content"));
+            str::TrimWsBoth(text);
+            if (len(text) > 0) {
+                out.Append(fmt("A\t%s", text));
+            }
+            Str calls;
+            if (str::Cut(line, StrL("\"tool_calls\""), nullptr, &calls)) {
+                Str nameKey = StrL("\"name\":\"");
+                for (int i = str::IndexOf(calls, nameKey); i >= 0;) {
+                    Str rest = Str(calls.s + i, len(calls) - i);
+                    TempStr name = AIChatJsonStrTemp(rest, StrL("name"));
+                    if (len(name) > 0) {
+                        out.Append(fmt("T\t%s", name));
+                    }
+                    Str after = Str(rest.s + len(nameKey), len(rest) - len(nameKey));
+                    int next = str::IndexOf(after, nameKey);
+                    i = next < 0 ? -1 : i + len(nameKey) + next;
+                }
+            }
+        } else if (str::Eq(type, StrL("ERROR_MESSAGE"))) {
+            TempStr text = AIChatJsonStrTemp(line, StrL("content"));
+            str::TrimWsBoth(text);
+            if (len(text) > 0) {
+                out.Append(fmt("E\t%s", text));
+            }
+        }
+    }
+}
+
+// "<document path>\n<first message>" of a conversation, from its first prompt
+static TempStr AgyConversationMetaTemp(Str transcriptPath) {
+    i64 size = file::GetSize(transcriptPath);
+    i64 mtime = AIChatFileTimeToMs(file::GetModificationTime(transcriptPath));
+    TempStr meta;
+    if (AIChatFileCacheGet(transcriptPath, size, mtime, &meta)) {
+        return meta;
+    }
+    AIChatJsonlReader jsonl(transcriptPath);
+    Str line;
+    while (jsonl.Next(line)) {
+        if (!str::Contains(line, StrL("\"USER_INPUT\""))) {
+            continue;
+        }
+        Str filePath;
+        Str message;
+        if (AgySplitPrompt(AgyUserRequest(AIChatJsonStrTemp(line, StrL("content"))), &filePath, &message)) {
+            meta = fmt("%s\n%s", filePath, len(message) > 0 ? message : StrL("(no description)"));
+        }
+        break;
+    }
+    AIChatFileCacheSet(transcriptPath, size, mtime, meta);
+    return meta;
+}
+
+static void CollectAgySessions(Str dir, Vec<AIChatSessionInfo>& sessions) {
+    TempStr root = AgyBrainRootTemp();
+    if (len(root) == 0 || !dir::Exists(root)) {
+        return;
+    }
+    DirIter di(root);
+    di.includeFiles = false;
+    di.includeDirs = true;
+    di.recurse = false;
+    for (DirIterEntry* de : di) {
+        TempStr transcript = AgyTranscriptPathTemp(de->filePath);
+        if (len(transcript) == 0) {
+            continue;
+        }
+        Str filePath;
+        Str display;
+        if (!str::Cut(AgyConversationMetaTemp(transcript), StrL("\n"), &filePath, &display) ||
+            !path::IsSame(path::GetDirTemp(filePath), dir)) {
+            continue;
+        }
+        AIChatSessionInfo si;
+        si.sessionId = str::Dup(de->name);
+        si.display = str::Dup(display);
+        si.project = str::Dup(dir);
+        si.timestamp = AIChatFileTimeToMs(file::GetModificationTime(transcript));
+        VecAppend(sessions, si);
+    }
+    AIChatSortSessionsByTimestampDesc(sessions);
+}
+
+static void LoadAgySessionHistory(MainWindow* win, Str sessionId) {
+    TempStr root = AgyBrainRootTemp();
+    // the id names a directory: don't let one from settings escape the root
+    if (len(root) == 0 || len(sessionId) == 0 || str::ContainsCharAny(sessionId, StrL("/\\:."))) {
+        return;
+    }
+    TempStr transcript = AgyTranscriptPathTemp(path::JoinTemp(root, sessionId));
+    if (len(transcript) == 0) {
+        return;
+    }
+    Str data = file::ReadFile(transcript);
+    StrVec entries;
+    AIChatParseAgyTranscript(data, entries);
+    str::Free(data);
+    for (Str e : entries) {
+        Str text = Str(e.s + 2, len(e) - 2);
+        switch (e.s[0]) {
+            case 'U':
+                AIChatHistoryAddUser(win, text);
+                break;
+            case 'A':
+                AIChatHistoryAppendText(win, text);
+                AIChatHistoryFlushBlock(win);
+                break;
+            case 'T':
+                AIChatHistoryAddTool(win, fmt("Tool: %s", text));
+                break;
+            case 'E':
+                AIChatHistoryAddTool(win, fmt("Error: %s", text));
+                break;
+        }
+    }
+}
 
 // --- The provider ---
 
@@ -118,7 +302,7 @@ struct AntiGravityProvider : AIChatProvider {
         backend = AIChatBackend::AntiGravity;
         logger = &gAntiGravityLogger;
         name = StrL("Antigravity");
-        exeName = StrL("antigravity");
+        exeName = StrL("agy");
         virtualHost = StrL("https://sumatrapdf.antigravity/");
         webViewDataDirPrefix = StrL("AntiGravityWebView");
         docUri = StrL("/AI-Chat-with-document#antigravity");
@@ -127,7 +311,10 @@ struct AntiGravityProvider : AIChatProvider {
         optionCount = 4;
         optionDefault = 1;
         checkboxLabel = StrL("Auto Approve");
-        generatesSessionId = true;
+        // agy has no flag to create a conversation under an id we pick:
+        // --conversation only resumes, so a made-up id fails with
+        // 'conversation "<id>" not found' (#6685). It reports its id in "init".
+        generatesSessionId = false;
         terminateOnFinish = true;
     }
 
@@ -168,16 +355,11 @@ struct AntiGravityProvider : AIChatProvider {
     void SetFlag(bool flag) override { gSettings->antiGravity.autoApprove = flag; }
     Str GetBgColor() override { return gSettings->antiGravity.bgColor.s; }
 
-    void CollectSessions(Str dir, Vec<AIChatSessionInfo>& sessions) override {
-        AIChatCollectProjectSessions(dir, kAntiGravitySessionRoots, dimof(kAntiGravitySessionRoots), sessions);
-    }
+    void CollectSessions(Str dir, Vec<AIChatSessionInfo>& sessions) override { CollectAgySessions(dir, sessions); }
 
     void LoadSessionHistory(MainWindow* win, Str sessionId, Str dir) override {
-        TempStr path =
-            AIChatFindProjectSessionTemp(dir, sessionId, kAntiGravitySessionRoots, dimof(kAntiGravitySessionRoots));
-        if (path) {
-            AIChatLoadSessionHistory(win, path);
-        }
+        (void)dir;
+        LoadAgySessionHistory(win, sessionId);
     }
 
     TempStr BuildCmdLineTemp(const AIChatCmdArgs& args) override {
@@ -190,7 +372,7 @@ struct AntiGravityProvider : AIChatProvider {
         Str autoApproveFlag = args.flag ? StrL("--dangerously-skip-permissions") : StrL("");
         // agy has no --append-system-prompt (or any system-prompt) flag, so fold
         // the file context into the user prompt itself.
-        TempStr prompt = fmt("The user is currently reading the file: %s\n\n%s", args.filePath, args.escapedInput);
+        TempStr prompt = fmt("%s%s\n\n%s", kAgyFilePrefix, args.filePath, args.escapedInput);
         // agy ignores every flag that appears after -p/--print, so -p and the
         // prompt must come last, after --model/--effort/--output-format/--conversation.
         // Otherwise --output-format stream-json is dropped and agy prints plain
@@ -200,7 +382,7 @@ struct AntiGravityProvider : AIChatProvider {
             conversationArg = fmt("--conversation %s", args.sessionId);
         }
         TempStr res = fmt("%s --model %s --effort %s --output-format stream-json %s %s -p %s",
-                          QuoteCmdLineArgTemp(args.exePath), QuoteCmdLineArgTemp(args.model), efforts[effortIdx],
+                          AIChatExeCmdTemp(args.exePath), QuoteCmdLineArgTemp(args.model), efforts[effortIdx],
                           autoApproveFlag, conversationArg, QuoteCmdLineArgTemp(prompt));
         logf("AntiGravity BuildCmdLineTemp: %s\n", res);
         return res;
@@ -239,7 +421,9 @@ struct AntiGravityProvider : AIChatProvider {
             TempStr status = AIChatJsonStrTemp(line, StrL("status"));
             if (status && str::Eq(status, StrL("ERROR"))) {
                 TempStr err = AIChatJsonStrTemp(line, StrL("error"));
-                if (err) {
+                if (err && str::Contains(err, StrL("conversation")) && str::Contains(err, StrL("not found"))) {
+                    AIChatPostSessionLost(ctx, err);
+                } else if (err) {
                     AIChatPostUpdate(ctx, AIChatUpdateType::Error, err);
                 }
             }

@@ -1,16 +1,11 @@
-import { homedir } from "node:os";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { compileC, hasMsvc } from "./msvc.ts";
 import { EXE, ROOT, runStandalone, tmpPath, writeAppdata } from "./util.ts";
 
 export async function testit(): Promise<void> {
   if (process.platform !== "win32") return;
-  if ([".codex", ".local"].some((root) => existsSync(join(homedir(), root, "bin", "codex.exe")))) {
-    console.log("Skipping Codex mock test: a user CLI takes precedence over PATH");
-    return;
-  }
   if (!hasMsvc()) {
     console.log("Skipping Codex mock test: vcvarsall.bat is not installed");
     return;
@@ -57,7 +52,8 @@ export async function testit(): Promise<void> {
       if (!String(refreshed[1]).includes("fresh-catalog-model")) failures.push(`refresh: ${refreshed[1]}`);
     },
     ["-appdata", appdata],
-    { env: { ...process.env, PATH: dir + delimiter + process.env.PATH, CODEX_HOME: dir } },
+    // CODEX_CLI_PATH wins over a Codex installed for the user
+    { env: { ...process.env, CODEX_CLI_PATH: join(dir, "codex.exe"), CODEX_HOME: dir } },
   );
   if (failures.length) throw new Error(failures.join("\n"));
 }
