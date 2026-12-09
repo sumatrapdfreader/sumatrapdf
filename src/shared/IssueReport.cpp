@@ -365,6 +365,11 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
     job->server = str::Dup(job->arena, server);
     job->key = str::Dup(job->arena, key);
     job->groupNote = IssueGroupNote(job->arena, form.kind, body);
+    if (haveFiles) {
+        // first, so the description arrives even if the user never posts the issue
+        Str report = str::Format(job->arena, "%s\n\n%s", subject, body);
+        VecAppend(job->files, IssueAttachment{StrL("report.txt"), report, {}});
+    }
     if (form.attachLog) {
         VecAppend(job->files, IssueAttachment{StrL("SumatraPDF-log.txt"), CopyCurrentLog(job->arena), {}});
     }

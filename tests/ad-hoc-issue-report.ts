@@ -159,7 +159,7 @@ export async function testit(): Promise<void> {
     ).json()) as UploadedFile[];
     assert.deepEqual(
       uploads.map((file) => file.Name).sort(),
-      ["SumatraPDF-log.txt", "SumatraPDF-settings.txt", basename(currentPath)].sort(),
+      ["report.txt", "SumatraPDF-log.txt", "SumatraPDF-settings.txt", basename(currentPath)].sort(),
     );
     await checked(await fetch(link!), 404);
     assert.match(
@@ -174,6 +174,8 @@ export async function testit(): Promise<void> {
           Buffer.from(await contents.arrayBuffer()),
           Buffer.from(await Bun.file(currentPath).arrayBuffer()),
         );
+      } else if (file.Name === "report.txt") {
+        assert.equal(await contents.text(), `${subject}\n\n${description}`);
       } else {
         const text = await contents.text();
         assert.ok(text.length > 10, `${file.Name} was empty`);
