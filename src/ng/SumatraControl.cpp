@@ -1379,9 +1379,9 @@ static TempStr DpiResultTemp(Str action, int* exitCodeOut) {
 // Mouse-drag text selection of rotated glyphs (issue #4839). Finds `word`,
 // presses the first glyph and drags to the last.
 // what gpui does for a double-click: a press, and a second press counted
-// as a double-click
+// as a double-click. On macOS Command is the canvas's Ctrl (CanvasCtrlPressed).
 void TestDoubleClickAt(MainWindow* win, Point pt, bool ctrl) {
-    CanvasSetKeyModifiers(false, ctrl, false);
+    CanvasSetKeyModifiers(false, ctrl && !OS_DARWIN, ctrl && OS_DARWIN);
     DocCanvasMouseDown(win, pt.x, pt.y);
     DocCanvasMouseUp(win, pt.x, pt.y);
     DocCanvasDoubleClick(win, pt.x, pt.y);
