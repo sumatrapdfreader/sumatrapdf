@@ -94,8 +94,18 @@ export async function testit(): Promise<void> {
     let s = await waitState(client, (s2) => s2.floatVisible, "window did not open");
     if (!s.note) {
       await state(client, ["note"]);
-      s = await waitState(client, (s2) => s2.note, "note preview did not show");
     }
+    // the preview and the splitter must be laid out before their rects mean
+    // anything: right after the toggle they can still read 0,0,0,0, and the
+    // drag then started at the window's corner
+    s = await waitState(
+      client,
+      (s2) =>
+        s2.note &&
+        s2.noteRect.dy > 0 &&
+        (!s2.raw.includes("splitterRect=") || /splitterRect=-?\d+,-?\d+,[1-9]\d*,[1-9]/.test(s2.raw)),
+      "note preview did not show",
+    );
     if (s.noteLines !== 6) {
       throw new Error(`annot-note-splitter: default is not 6 lines\n${s.raw}`);
     }
