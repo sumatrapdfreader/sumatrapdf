@@ -764,9 +764,10 @@ static TempStr GpuiLayoutTemp(gp::Window* gw, Str name, Rect r) {
         bool input = h.input != nullptr;
         for (int i = 0; !input && h.focusId != 0 && i < len(gw->focusEls); i++) {
             const gp::FocusRect& f = gw->focusEls[i];
-            const gp::Bounds& fb = f.bounds;
-            input = f.input && fb.x >= h.bounds.x && fb.y >= h.bounds.y && fb.x + fb.w <= h.bounds.x + h.bounds.w &&
-                    fb.y + fb.h <= h.bounds.y + h.bounds.h;
+            // the text may overhang a compact box, so test its center
+            float cx = f.bounds.x + (f.bounds.w / 2);
+            float cy = f.bounds.y + (f.bounds.h / 2);
+            input = f.input && h.bounds.Contains({cx, cy});
         }
         if (!click && !input && !h.onMouseDown.IsValid()) {
             continue;
