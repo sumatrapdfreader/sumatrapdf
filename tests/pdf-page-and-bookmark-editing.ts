@@ -57,8 +57,10 @@ export async function testit(): Promise<void> {
 
       await request(client, ControlCommand.TestDocumentText, ["A new outline entry"]);
       await invoke(client, "CmdAddPdfBookmark");
+      // NOTREADY until the sidebar has laid out its first rows: keep waiting
       await waitForOutput(
-        async () => (await request(client, ControlCommand.TestTocRows, [])).includes("A new outline entry"),
+        async () =>
+          String((await client.request(ControlCommand.TestTocRows, []))[1] ?? "").includes("A new outline entry"),
         "the new bookmark in the sidebar",
       );
       await invoke(client, "CmdSaveAnnotations");
