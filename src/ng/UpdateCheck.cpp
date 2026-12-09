@@ -88,8 +88,7 @@ static const Str updateInfoURLs[] = {
 
 #ifndef kWebisteDownloadPageURL
 #if OS_LINUX
-// there's no Linux page; /download is the Windows one, which lists the rest
-#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/download"
+#define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/linux/download-free-pdf-viewer"
 #elif OS_DARWIN
 #define kWebisteDownloadPageURL "https://www.sumatrapdfreader.org/mac/download-free-pdf-viewer"
 #else
