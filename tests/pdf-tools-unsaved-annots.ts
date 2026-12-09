@@ -60,6 +60,8 @@ async function ngLayout(client: ControlClient, tool: Tool): Promise<string[]> {
   return String(res[1] ?? "").split("\n");
 }
 
+let lastNgState = "";
+
 async function ngState(client: ControlClient, tool: Tool): Promise<string> {
   const res = await client.request(ControlCommand.TestToolWindow, ["state", tool.ngName, "", 0, 0, 0, 0]);
   return String(res[1] ?? "");
@@ -135,13 +137,21 @@ async function runTool(dir: string, src: string, launchArgs: string[], tool: Too
     sendCommand(frame, cmdId(tool.cmd));
     if (USE_NG) {
       await runNgDialog(client, tool);
+      lastNgState = await ngState(client, tool);
     } else {
       await runOrigDialog(proc.pid!, client, tool);
     }
     const out = await pollUntil(
       () => readdirSync(dir).find((f) => !before.has(f) && f.endsWith(".pdf")),
       (f) => !!f && existsSync(join(dir, f)),
-      { timeoutMs: 30000 * SLOW_BUILD_FACTOR, error: () => `${name}: ${tool.title}: no output in ${dir}` },
+      {
+        timeoutMs: 30000 * SLOW_BUILD_FACTOR,
+        // it failed only in the full Mac suite, slow from its first tool: say what was there
+        error: () =>
+          `${name}: ${tool.title}: no output in ${dir} (has ${readdirSync(dir).join(", ")}; dialog ${
+            USE_NG ? lastNgState : "?"
+          })`,
+      },
     );
     // written once the app opens it; an encrypted output waits in its password dialog
     if (outPassword) {
@@ -171,8 +181,9 @@ export async function testit(): Promise<void> {
     mkdirSync(sub);
     const src = join(sub, "src.pdf");
     writeFileSync(src, makeTopBottomPdf(2));
+    const t0 = performance.now();
     await runTool(sub, src, [], tool, tool.password ? kPassword : "");
-    console.log(`${name}: ${tool.title} OK`);
+    console.log(`${name}: ${tool.title} OK in ${Math.round(performance.now() - t0)} ms`);
   }
 
   const sub = join(dir, decrypt.ngName);
