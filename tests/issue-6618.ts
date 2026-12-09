@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ControlClient, ControlCommand } from "./control.ts";
+import { IS_WIN } from "./host.ts";
 import { assemblePdf, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled, waitForExit } from "./win-automation.ts";
 import { enumChildWindows, getClassName, getWindowText, isWindowVisible, sleep } from "./winapi.ts";
@@ -145,6 +146,9 @@ export async function testit(): Promise<void> {
     }
   }
 
+  // the Outlook folder names are temporary only on Windows: elsewhere the
+  // attachment is a normal missing file, so only %TEMP% is checked
+  const tempTabs = IS_WIN ? [attach, tempGone] : [tempGone];
   for (const lazy of [false, true]) {
     const dir = join(root, `keep-lazy-${lazy}`);
     mkdirSync(dir, { recursive: true });
@@ -153,10 +157,10 @@ export async function testit(): Promise<void> {
       {
         keep: true,
         lazy,
-        tabs: [here, gone, attach, tempGone],
+        tabs: [here, gone, ...tempTabs],
         history: [
           { path: gone, favorite: false },
-          { path: attach, favorite: false },
+          ...(IS_WIN ? [{ path: attach, favorite: false }] : []),
           { path: tempGone, favorite: true },
         ],
       },
@@ -171,7 +175,7 @@ export async function testit(): Promise<void> {
       },
       dir,
     );
-    if (saved.includes(attach)) {
+    if (IS_WIN && saved.includes(attach)) {
       throw new Error(`issue-6618: lazy=${lazy}: the gone attachment is still in the file history`);
     }
     if (!saved.includes(tempGone)) {
