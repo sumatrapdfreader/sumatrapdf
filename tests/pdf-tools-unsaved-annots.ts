@@ -110,7 +110,16 @@ async function runNgDialog(client: ControlClient, tool: Tool): Promise<void> {
       { timeoutMs: 10000 * SLOW_BUILD_FACTOR, error: (st) => `${name}: '${tool.title}' input: ${st}` },
     );
   }
-  await ngClick(client, tool, center(button!));
+  // Encrypt's button is enabled by the typed password. A click is hit-tested
+  // against the last painted frame: under load that frame still had the
+  // button disabled, the click was lost and the tool never ran
+  const label = `label='${tool.action ?? tool.title}'`;
+  const enabled = await pollUntil(
+    async () => (await ngLayout(client, tool)).find((l) => l.startsWith("node ") && l.includes(label)),
+    (l) => !!l && !l.includes("disabled=1"),
+    { timeoutMs: 10000 * SLOW_BUILD_FACTOR, error: (l) => `${name}: '${tool.title}' button stays disabled: ${l}` },
+  );
+  await ngClick(client, tool, center(enabled ?? button!));
 }
 
 function hasStamp(pdf: string, password: string): boolean {
