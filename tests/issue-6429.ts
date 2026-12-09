@@ -69,7 +69,11 @@ export async function testit(): Promise<void> {
     // wide as the page, so the first sideways notch goes left, where that
     // zoom just opened a gap.
     await send(WM_MOUSEWHEEL, WHEEL_DELTA, MK_SHIFT);
-    p = await waitFor(client, "Shift + wheel up on the popup did not scroll left", (q) => q.x < p.x);
+    p = await waitFor(
+      client,
+      `Shift + wheel up on the popup did not scroll left (after zoom: ${JSON.stringify(zoomed)})`,
+      (q) => q.x < p.x,
+    );
 
     await send(WM_MOUSEHWHEEL, WHEEL_DELTA, 0);
     p = await waitFor(client, "horizontal wheel on the popup did not scroll right", (q) => q.x > p.x);
