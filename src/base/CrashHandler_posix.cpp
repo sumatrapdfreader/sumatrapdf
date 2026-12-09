@@ -17,6 +17,7 @@
 
 #include <csignal>
 #include <ctime>
+#include <setjmp.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -328,6 +329,66 @@ static void WriteReportFileRaw(const char* path, Str report, void* const* frames
     close(fd);
 }
 
+static const int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
+static void SignalHandler(int sig, siginfo_t* info, void* uctx);
+
+#if !OS_WASM
+// getCrashComment reads the log and the settings, which other threads may be
+// changing. It runs before the stacks are added: a fault in it used to end the
+// process with no report at all. Breakpad writes the parts of a dump one by
+// one so that a failed part doesn't lose the others; here a fault in this part
+// jumps back and the report goes on without it.
+static sigjmp_buf gCommentJmp;
+static uintptr_t gCommentThread = 0;
+
+static void AppendCrashComment(str::Builder& b, Str condStr, Str fileLine, bool isCrash) {
+    constexpr int nSignals = (int)dimof(kSignals);
+    sigset_t oldMask;
+    pthread_sigmask(SIG_SETMASK, nullptr, &oldMask);
+    // SignalHandler may have set the default for the signal it handles, and
+    // that signal is blocked while it runs: a fault would kill us right away
+    struct sigaction sa{};
+    sa.sa_sigaction = SignalHandler;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigemptyset(&sa.sa_mask);
+    struct sigaction oldActions[nSignals];
+    for (int i = 0; i < nSignals; i++) {
+        sigaction(kSignals[i], &sa, &oldActions[i]);
+    }
+    volatile bool faulted = false;
+    __atomic_store_n(&gCommentThread, (uintptr_t)pthread_self(), __ATOMIC_SEQ_CST);
+    if (sigsetjmp(gCommentJmp, 0) == 0) {
+        sigset_t unblock;
+        sigemptyset(&unblock);
+        for (int sig : kSignals) {
+            sigaddset(&unblock, sig);
+        }
+        pthread_sigmask(SIG_UNBLOCK, &unblock, nullptr);
+        Str comment = gCfg.getCrashComment(gCrashHandlerArena, condStr, fileLine, isCrash);
+        b.Append(comment);
+    } else {
+        faulted = true;
+    }
+    __atomic_store_n(&gCommentThread, (uintptr_t)0, __ATOMIC_SEQ_CST);
+    pthread_sigmask(SIG_SETMASK, &oldMask, nullptr);
+    for (int i = 0; i < nSignals; i++) {
+        sigaction(kSignals[i], &oldActions[i], nullptr);
+    }
+    if (faulted) {
+        b.Append(StrL("\nCommentFault: crashed while adding the program info, log and settings\n"));
+    }
+}
+
+// in SignalHandler: true if this thread faulted in AppendCrashComment
+static bool IsCommentFault() {
+    return __atomic_load_n(&gCommentThread, __ATOMIC_SEQ_CST) == (uintptr_t)pthread_self();
+}
+#else
+static void AppendCrashComment(str::Builder& b, Str condStr, Str fileLine, bool isCrash) {
+    b.Append(gCfg.getCrashComment(gCrashHandlerArena, condStr, fileLine, isCrash));
+}
+#endif
+
 // sig, sigInfo and uctx are the signal handler's arguments; 0 / null for a debug report
 static void WriteCrashReport(Str condStr, Str fileLine, bool isCrash, int sig, void* sigInfo, void* uctx) {
     str::Builder b(gCrashHandlerArena);
@@ -347,7 +408,7 @@ static void WriteCrashReport(Str condStr, Str fileLine, bool isCrash, int sig, v
     (void)uctx;
 #endif
     if (gCfg.getCrashComment) {
-        b.Append(gCfg.getCrashComment(gCrashHandlerArena, condStr, fileLine, isCrash));
+        AppendCrashComment(b, condStr, fileLine, isCrash);
     }
     void* crashFrames[kMaxFrames];
     int nCrashFrames = 0;
@@ -410,6 +471,11 @@ static void SignalHandler(int sig, siginfo_t* info, void* uctx) {
     }
 #endif
     if (TakeReportSlot() == ReportSlot::Nested) {
+#if !OS_WASM
+        if (IsCommentFault()) {
+            siglongjmp(gCommentJmp, 1);
+        }
+#endif
         RestoreDefaultSignals();
         UnblockAndRaise(sig);
         return;
@@ -523,8 +589,6 @@ static bool DebuggerAttached() {
     return false;
 #endif
 }
-
-static const int kSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
 
 static void RestoreDefaultSignals() {
     for (int sig : kSignals) {
