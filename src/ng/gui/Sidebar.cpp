@@ -1349,6 +1349,18 @@ TempStr SidebarTestToc(MainWindow* win, Str op, int arg) {
         TocTreeItemClicked(win, item);
         return StrL("ok");
     }
+    // expand-row / collapse-row: the row at arg, not the selection, which
+    // syncing to the current page can move between two requests
+    bool expandRow = str::Eq(op, StrL("expand-row"));
+    if (expandRow || str::Eq(op, StrL("collapse-row"))) {
+        TocItem* item = VisibleTocAt(root, arg);
+        if (!item) {
+            return StrL("ERR no-row");
+        }
+        TocSetExpanded(item, expandRow);
+        AppShellInvalidate(win);
+        return fmt("tocRows=%d", CountVisibleToc(root));
+    }
     TocItem* sel = ui->tocSel;
     if (!sel) {
         return StrL("ERR no-sel");

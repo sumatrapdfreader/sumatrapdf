@@ -87,12 +87,12 @@ async function testNg(pdf: string, other: string, appdata: string): Promise<void
     assert.equal(await rows(), 3, "tab switch keeps collapsed branches hidden");
     switchBack();
     assert.equal(await rows(), 3, "saving expansion state does not show collapsed branches");
-    await tocOp(client, "sel", 0);
-    await tocOp(client, "expand");
+    // by row: after the tab switches, syncing the selection to the current
+    // page can move it between two requests
+    await tocOp(client, "expand-row", 0);
     assert.equal(await rows(), 9, "hidden child keeps its saved expansion");
-    await tocOp(client, "sel", 1);
-    await tocOp(client, "collapse");
-    await tocOp(client, "expand");
+    await tocOp(client, "collapse-row", 1);
+    await tocOp(client, "expand-row", 1);
     assert.equal(await rows(), 9, "repeated expansion does not duplicate items");
 
     sendCommandSync(frame, cmdId("CmdExpandAll"));
