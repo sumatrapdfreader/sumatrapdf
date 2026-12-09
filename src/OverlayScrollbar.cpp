@@ -663,11 +663,15 @@ static LRESULT CALLBACK WndProcOverlayScrollbar(HWND hwnd, UINT msg, WPARAM wp, 
             return MA_NOACTIVATE;
 
         case WM_NCHITTEST: {
-            // pass through rightmost 2px of vertical scrollbar for frame resize
+            // pass through the rightmost 2px of a vertical scrollbar so the
+            // frame can be resized there, but only when the canvas below passes
+            // it on to the frame too. Maximized, that's the screen edge the
+            // mouse is pushed against: the press would go to the canvas and
+            // pan the page instead of grabbing the thumb (#6684).
             if (IsVert(sb)) {
                 int x = GET_X_LPARAM(lp);
                 Rect rc = HwndWindowRect(hwnd);
-                if ((rc.x + rc.dx - x) <= 2) {
+                if ((rc.x + rc.dx - x) <= 2 && SendMessageW(sb->hwndOwner, WM_NCHITTEST, 0, lp) == HTTRANSPARENT) {
                     return HTTRANSPARENT;
                 }
             }

@@ -5738,7 +5738,8 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NCHITTEST: {
             // return HTTRANSPARENT near frame edges so the parent frame
             // can handle resize hit-testing beyond kFrameBorderSize
-            if (win && win->tabsInTitlebar && !IsZoomed(GetParent(hwnd))) {
+            // (the frame has no resize border when maximized or full screen)
+            if (win && win->tabsInTitlebar && !IsZoomed(GetParent(hwnd)) && !win->IsFullScreenOrPresentation()) {
                 int x = GET_X_LPARAM(lp);
                 int y = GET_Y_LPARAM(lp);
                 Rect wrc = HwndWindowRect(GetParent(hwnd));
