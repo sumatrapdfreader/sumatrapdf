@@ -361,6 +361,10 @@ bool FindSurnameInPageText(WStr text, const Rect* coords, int textLen, WStr surn
         if (matchAt < 0 && surnameLen >= 3) {
             int lineEnd = (i + 30 < textLen) ? i + 30 : textLen;
             for (int k = i + 1; k + surnameLen <= lineEnd; k++) {
+                // a line shorter than the window must not leak into the next line
+                if (!IsGlyphSpace(text.s[k]) && coords[k].y > coords[i].y + 2) {
+                    break;
+                }
                 if (wstr::StartsWithI(WStr(text.s + k, textLen - k), surnameW)) {
                     // Require token boundary (not preceded by another letter).
                     if (iswalpha(text.s[k - 1])) {

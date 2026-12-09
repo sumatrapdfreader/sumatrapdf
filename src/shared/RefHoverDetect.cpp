@@ -1699,6 +1699,9 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
     // Indent changes distinguish author-year entries.
     int currentLineLeftX = firstLineLeftX;
     int prevLineLeftX = INT_MAX;
+    // Right edges tell a wrapped line from a sibling in flush-left entries.
+    int currentLineRightX = coords[startIdx].x + coords[startIdx].dx;
+    int prevLineRightX = -1;
     // X of the entry's continuation lines (captured from line 2). -1 = unknown.
     int indentX = -1;
     // An aligned sibling with no hanging indent identifies a description list, even for single-line entries.
@@ -1729,11 +1732,18 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
         bool isNewLine = isMajorGlyph && (r.y > currentLineMaxBottom - 2);
         if (isNewLine) {
             prevLineLeftX = currentLineLeftX;
+            prevLineRightX = currentLineRightX;
             currentLineLeftX = r.x;
+            currentLineRightX = r.x + r.dx;
             // Measure gaps from the immediately preceding line.
             prevBottom = currentLineMaxBottom;
-        } else if (r.x < currentLineLeftX) {
-            currentLineLeftX = r.x;
+        } else {
+            if (r.x < currentLineLeftX) {
+                currentLineLeftX = r.x;
+            }
+            if (r.x + r.dx > currentLineRightX) {
+                currentLineRightX = r.x + r.dx;
+            }
         }
 
         bool pastFirstLine = (r.y > firstLineY + (firstLineDy * 3 / 4) + 2);
@@ -1745,10 +1755,17 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
         }
 
         // Aligned brackets or a return from a hanging indent start a sibling.
-        // An aligned new line with no continuation indent also counts.
+        // An aligned new line with no continuation indent also counts, unless
+        // it wraps a flush-left entry: an aligned line at the regular pitch
+        // after a line that filled the column is a continuation (the next
+        // entry arrives with extra leading).
         bool alignedNewLine = isNewLine && pastFirstLine && atFirstLineLeftX && prevLineLeftX != INT_MAX;
         bool prevIndented = prevLineLeftX < firstLineLeftX - 5 || prevLineLeftX > firstLineLeftX + 5;
-        bool nextEntry = (c == L'[' && atFirstLineLeftX) || (alignedNewLine && (prevIndented || indentX < 0));
+        bool prevLineFull = prevLineRightX >= columnRightX - 15;
+        bool regularPitch = (r.y - currentLineY) * 8 <= linePitch * 9;
+        bool wrappedLine = alignedNewLine && !prevIndented && prevLineFull && regularPitch;
+        bool nextEntry =
+            (c == L'[' && atFirstLineLeftX) || (alignedNewLine && (prevIndented || indentX < 0) && !wrappedLine);
 
         // Paragraph gaps end the entry; an aligned next line identifies a sibling.
         if (nextEntry || r.y > prevBottom + (lineHeight * 5 / 4)) {

@@ -1118,7 +1118,7 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
         if (!el && dm->ValidPageNo(srcPageNo)) {
             el = EngineMupdfElementAtPosWait(dm->GetEngine(), srcPageNo, dm->CvtFromScreen({x, y}, srcPageNo));
         }
-        if (!RefHoverScheduleLink(win->refHover, win->hwndCanvas, dm, x, y, el, 0)) {
+        if (!RefHoverScheduleAt(win->refHover, win->hwndCanvas, dm, x, y, el, srcPageNo, 0)) {
             if (exitCodeOut) {
                 *exitCodeOut = 1;
             }
