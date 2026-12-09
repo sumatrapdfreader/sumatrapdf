@@ -166,6 +166,7 @@ struct ShellView {
     static void OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev);
     static void OnRearmTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnRevealCheck(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
+    static void OnMinimizeCheck(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnMenuRebuildDue(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev);
     static void OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
@@ -187,6 +188,8 @@ struct ShellUI {
     bool hiddenUntilReady = false;
     double hiddenSince = 0;
     int framesBuilt = 0;
+    // minimized before it was on screen: done once it is (see AppShellMinimizeWindow)
+    bool minimizeWhenShown = false;
 };
 
 // when the startup window came on screen (ms from process start) and why;
@@ -991,11 +994,21 @@ void AppShellRaiseAbove(MainWindow*) {}
 #endif
 
 void AppShellMinimizeWindow(MainWindow* win) {
-    if (win && win->gpuiWin) {
-        // a window that isn't on screen yet can't be minimized
-        MaybeRevealStartupWindow(win, "minimize");
-        gp::AppMinimize(win->gpuiWin);
+    if (!win || !win->gpuiWin) {
+        return;
     }
+    // a window that isn't on screen yet can't be minimized
+    bool wasHidden = win->shell && win->shell->hiddenUntilReady;
+    MaybeRevealStartupWindow(win, "minimize");
+    // macOS ignores miniaturize for a window ordered front in this same turn
+    // (or, not painted yet, ordered front with its next paint): minimize
+    // after the next paint
+    if (win->shell && (wasHidden || !gp::WindowIsVisible(win->gpuiWin))) {
+        win->shell->minimizeWhenShown = true;
+        AppShellInvalidate(win);
+        return;
+    }
+    gp::AppMinimize(win->gpuiWin);
 }
 
 // F6 treats the unfocused root as the document frame, like orig's frame HWND.
@@ -3593,6 +3606,21 @@ void ShellView::OnRevealCheck(ShellView* self, gp::Ctx*, const gp::TickEvent*) {
     }
 }
 
+// after a paint: the window a minimize waited for is on screen now, or the
+// next paint orders it front
+void ShellView::OnMinimizeCheck(ShellView* self, gp::Ctx*, const gp::TickEvent*) {
+    MainWindow* win = self->win;
+    if (!IsMainWindowValidAndNotClosing(win) || !win->shell || !win->shell->minimizeWhenShown) {
+        return;
+    }
+    if (!gp::WindowIsVisible(win->gpuiWin)) {
+        AppShellInvalidate(win);
+        return;
+    }
+    win->shell->minimizeWhenShown = false;
+    gp::AppMinimize(win->gpuiWin);
+}
+
 void ShellView::OnRearmTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent*) {
     self->tickRearmPosted = false;
     // gp::AppFree() runs a re-arm posted before GpuiMain deleted the windows
@@ -3936,6 +3964,9 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
         // it, not at the next tick (a test acting on the window by then)
         if (self->win->shell->hiddenUntilReady) {
             gp::WindowPost(cx->win, gp::ListenTo(ShellViewOf(self->win), &ShellView::OnRevealCheck));
+        }
+        if (self->win->shell->minimizeWhenShown) {
+            gp::WindowPost(cx->win, gp::ListenTo(ShellViewOf(self->win), &ShellView::OnMinimizeCheck));
         }
     }
     DlgAccelBeginFrame(cx->win);
