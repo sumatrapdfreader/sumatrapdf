@@ -6,8 +6,10 @@
 
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { macWindows } from "./mac-control.ts";
+import { IS_MAC } from "./host.ts";
 import { cmdId, ROOT, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
-import { getWindowRect, sleep } from "./winapi.ts";
+import { getWindowRect, sleep, type Rect } from "./winapi.ts";
 import {
   killAndWait,
   launchControlled,
@@ -18,6 +20,19 @@ import {
 } from "./win-automation.ts";
 
 const name = "ctrl-tab-resize";
+
+// macOS has no palette HWND (waitForPalette returns 1, the frame): the
+// switcher is the "palette" tool window
+function paletteRect(palette: number): Rect {
+  if (IS_MAC) {
+    const w = macWindows().find((m) => m.toolName === "palette");
+    if (!w) {
+      throw new Error(`${name}: no palette tool window`);
+    }
+    return w.rect;
+  }
+  return getWindowRect(palette);
+}
 
 export async function testit(): Promise<void> {
   const dir = tmpPath(name);
@@ -49,7 +64,7 @@ export async function testit(): Promise<void> {
     if (st.items !== 7) {
       throw new Error(`${name}: want 7 tabs, got ${st.items}: ${st.raw}`);
     }
-    const before = getWindowRect(handles.palette);
+    const before = paletteRect(handles.palette);
     const dyBefore = before.bottom - before.top;
 
     await paletteSetText(client, handles, "@berry");
@@ -57,7 +72,7 @@ export async function testit(): Promise<void> {
     let dyAfter = dyBefore;
     for (;;) {
       st = await paletteState(client);
-      const r = getWindowRect(handles.palette);
+      const r = paletteRect(handles.palette);
       dyAfter = r.bottom - r.top;
       if (st.items === 3 && dyAfter < dyBefore) {
         if (r.top !== before.top) {
