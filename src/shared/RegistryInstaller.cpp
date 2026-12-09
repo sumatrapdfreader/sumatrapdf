@@ -34,6 +34,9 @@ struct InstallRegWriter {
     HKEY root;
     HANDLE transaction = nullptr;
     bool ok = true;
+    // for keys shared with other apps, which can be locked down (access
+    // denied): a failed write only loses that value
+    bool bestEffort = false;
 
     void Set(Str key, Str name, DWORD type, const void* data, DWORD size);
     void String(Str key, Str name, Str value);
@@ -44,11 +47,12 @@ struct InstallRegWriter {
 };
 
 void InstallRegWriter::Record(Str key, Str name, LSTATUS status) {
-    if (status != ERROR_SUCCESS) {
+    if (status != ERROR_SUCCESS && !bestEffort) {
         ok = false;
     }
     if (gLogRegistryCalls || status != ERROR_SUCCESS) {
-        logf("Installer registry: %s, %s, %s => %d\n", RegKeyNameTemp(root), key, name, (int)status);
+        logf("Installer registry: %s, %s, %s => %d%s\n", RegKeyNameTemp(root), key, name, (int)status,
+             bestEffort ? StrL(" (ignored)") : StrL(""));
     }
 }
 
@@ -345,15 +349,10 @@ static void RegisterForOpenWith(InstallRegWriter& reg, Str installedExePath) {
         }
 
         // OpenWithProgids belongs to the extension and is shared with other apps.
-        // It can be locked down (access denied): only lose Open With for that
-        // extension instead of failing the install.
         key = str::JoinTemp(StrL("Software\\Classes\\"), ext, StrL("\\OpenWithProgids"));
-        bool wasOk = reg.ok;
+        reg.bestEffort = true;
         reg.None(key, progIDName);
-        if (wasOk && !reg.ok) {
-            logf("RegisterForOpenWith: ignoring failed write of '%s'\n", key);
-            reg.ok = true;
-        }
+        reg.bestEffort = false;
     }
 }
 
@@ -385,8 +384,10 @@ InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut 
     RegisterForOpenWith(reg, exePath);
 
     // These shared MIME values are retained by the uninstaller.
+    reg.bestEffort = true;
     reg.String(StrL(kRegClassesPdf), StrL("Content Type"), StrL("application/pdf"));
     reg.String(StrL(R"(Software\Classes\MIME\Database\Content Type\application/pdf)"), StrL("Extension"), StrL(".pdf"));
+    reg.bestEffort = false;
     if (!reg.ok) {
         return InstallRegResult::AssociationsFailed;
     }

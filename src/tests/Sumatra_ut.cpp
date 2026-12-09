@@ -846,20 +846,24 @@ static void InstallRegistryRollbackTest() {
     utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
     utassert(WriteRegStr(root, pdfProgId, {}, friendlyName));
     utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
+    // the last extension's open command is the last write that must succeed
+    TempStr lastCommandKey =
+        str::JoinTemp(StrL("Software\\Classes\\"), StrL(kAppName), StrL(".ofd\\shell\\open\\command"));
+    utassert(WriteRegStr(root, lastCommandKey, {}, StrL("previous")));
 
     TempStr installDir = GetTempDirTemp();
     {
-        // Hold a write on the last association key so earlier writes must roll back.
+        // Hold a write on the last required key so earlier writes must roll back.
         AutoCloseHandle blocker(CreateTransaction(nullptr, nullptr, TRANSACTION_DO_NOT_PROMOTE, 0, 0, 0, nullptr));
         utassert(blocker.IsValid());
         HKEY held;
-        status = RegOpenKeyTransactedW(root, CWStrTemp(mimeKey), 0, KEY_SET_VALUE, &held, blocker, nullptr);
+        status = RegOpenKeyTransactedW(root, CWStrTemp(lastCommandKey), 0, KEY_SET_VALUE, &held, blocker, nullptr);
         utassert(status == ERROR_SUCCESS);
         if (status != ERROR_SUCCESS) {
             return;
         }
         DWORD data = 1;
-        utassert(RegSetValueExW(held, L"Extension", 0, REG_DWORD, (BYTE*)&data, sizeof(data)) == ERROR_SUCCESS);
+        utassert(RegSetValueExW(held, nullptr, 0, REG_DWORD, (BYTE*)&data, sizeof(data)) == ERROR_SUCCESS);
         RegCloseKey(held);
         auto result = InstallRegistryInfo(root, installDir, DesktopShortcut::Omit);
         utassert(result == InstallRegResult::AssociationsFailed);
@@ -929,29 +933,41 @@ static void InstallRegistryRollbackTest() {
         utassert(!RegKeyExists(root, uninstallKey));
     }
 
-    // OpenWithProgids of an extension is shared with other apps and can be
-    // locked down: a failed write there must not fail the install
-    HKEY avif;
+    // OpenWithProgids of an extension and the MIME database are shared with
+    // other apps and can be locked down: a failed write there must not fail
+    // the install
+    HKEY avif, mime;
     status = RegOpenKeyExW(root, L"Software\\Classes\\.avif\\OpenWithProgids", 0, WRITE_DAC, &avif);
     utassert(status == ERROR_SUCCESS);
     if (status != ERROR_SUCCESS) {
         return;
     }
-    auto setAvifDacl = [avif](const WCHAR* sddl) {
+    defer {
+        RegCloseKey(avif);
+    };
+    status = RegOpenKeyExW(root, CWStrTemp(mimeKey), 0, WRITE_DAC, &mime);
+    utassert(status == ERROR_SUCCESS);
+    if (status != ERROR_SUCCESS) {
+        return;
+    }
+    defer {
+        RegCloseKey(mime);
+    };
+    auto setSharedDacl = [avif, mime](const WCHAR* sddl) {
         PSECURITY_DESCRIPTOR sd = nullptr;
         BOOL ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, nullptr);
         utassert(ok);
         if (ok) {
             utassert(RegSetKeySecurity(avif, DACL_SECURITY_INFORMATION, sd) == ERROR_SUCCESS);
+            utassert(RegSetKeySecurity(mime, DACL_SECURITY_INFORMATION, sd) == ERROR_SUCCESS);
             LocalFree(sd);
         }
     };
     defer {
         // the owner can always change the DACL back, so the tree can be deleted
-        setAvifDacl(L"D:(A;;KA;;;WD)");
-        RegCloseKey(avif);
+        setSharedDacl(L"D:(A;;KA;;;WD)");
     };
-    setAvifDacl(L"D:P(A;;KR;;;WD)");
+    setSharedDacl(L"D:P(A;;KR;;;WD)");
     utassert(InstallRegistryInfo(root, installDir, DesktopShortcut::Omit) == InstallRegResult::Complete);
     utassert(RegKeyExists(root, str::JoinTemp(pdfProgId, StrL("\\shell\\open\\command"))));
 }
