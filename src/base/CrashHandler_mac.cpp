@@ -86,10 +86,41 @@ static bool ReadMem(uintptr_t addr, void* dst, size_t n) {
     return kr == KERN_SUCCESS && got == n;
 }
 
-// frame records are {caller's fp, return address}, linked through fp
-static int WalkStack(const Regs& r, uintptr_t* frames, int maxFrames) {
+// start of the function addr is in, 0 if unknown
+static uintptr_t FunctionStart(uintptr_t addr) {
+    Dl_info info{};
+    if (addr == 0 || dladdr((void*)addr, &info) == 0) {
+        return 0;
+    }
+    return (uintptr_t)info.dli_saddr;
+}
+
+// On arm64 a function that calls nothing (or one that crashed in its prologue)
+// has no frame record of its own: fp is still its caller's, so walking fp
+// skips the caller, which is only in lr. lr of any other function points into
+// that function itself (the return address of the last call it made), so take
+// lr only when it is in another function than pc and isn't the frame the walk
+// finds next anyway. Like Breakpad's stackwalker, which tries lr for frame 1.
+static bool IsLeafCaller(const Regs& r) {
+    if (r.lr == 0 || r.pc == 0) {
+        return false;
+    }
+    uintptr_t rec[2];
+    if (r.fp && ReadMem(r.fp, rec, sizeof(rec)) && rec[1] == r.lr) {
+        return false;
+    }
+    uintptr_t lrFunc = FunctionStart(r.lr);
+    return lrFunc != 0 && lrFunc != FunctionStart(r.pc);
+}
+
+// frame records are {caller's fp, return address}, linked through fp.
+// tryLr: the crashed thread, where pc may be in a leaf function
+static int WalkStack(const Regs& r, uintptr_t* frames, int maxFrames, bool tryLr = false) {
     int n = 0;
     frames[n++] = r.pc;
+    if (tryLr && IsLeafCaller(r)) {
+        frames[n++] = r.lr;
+    }
     if (r.pc == 0) {
         // call through a null pointer: no frame was set up, the caller is
         // in lr (arm64) or on top of the stack (x86_64)
@@ -193,9 +224,9 @@ static void AppendFrame(str::Builder& b, int idx, uintptr_t addr) {
     b.AppendChar('\n');
 }
 
-static void AppendStack(str::Builder& b, const Regs& r) {
+static void AppendStack(str::Builder& b, const Regs& r, bool tryLr) {
     uintptr_t frames[kMaxFrames];
-    int n = WalkStack(r, frames, kMaxFrames);
+    int n = WalkStack(r, frames, kMaxFrames, tryLr);
     for (int i = 0; i < n; i++) {
         AppendFrame(b, i, frames[i]);
     }
@@ -663,6 +694,91 @@ static void AppendProcessState(str::Builder& b) {
     b.AppendChar('\n');
 }
 
+static void AppendReg(str::Builder& b, const char* name, u64 v, int* col) {
+    b.Append(Str(name));
+    int n = (int)strlen(name);
+    do {
+        b.AppendChar(' ');
+        n++;
+    } while (n < 4);
+    AppendHex(b, v, 16);
+    *col += 1;
+    b.AppendChar(*col % 4 == 0 ? '\n' : ' ');
+}
+
+// all general registers of the crashed thread: which one held the bad pointer
+static void AppendRegisters(str::Builder& b, const ThreadState& s) {
+    b.Append(StrL("\n--- registers ---\n"));
+    int col = 0;
+#if defined(__arm64__)
+    char name[8];
+    for (int i = 0; i < 29; i++) {
+        name[0] = 'x';
+        int n = 1;
+        if (i >= 10) {
+            name[n++] = (char)('0' + i / 10);
+        }
+        name[n++] = (char)('0' + i % 10);
+        name[n] = 0;
+        AppendReg(b, name, s.__x[i], &col);
+    }
+    AppendReg(b, "fp", (u64)arm_thread_state64_get_fp(s), &col);
+    AppendReg(b, "lr", (u64)arm_thread_state64_get_lr(s), &col);
+    AppendReg(b, "sp", (u64)arm_thread_state64_get_sp(s), &col);
+    AppendReg(b, "pc", (u64)arm_thread_state64_get_pc(s), &col);
+    AppendReg(b, "cpsr", s.__cpsr, &col);
+#else
+    AppendReg(b, "rax", s.__rax, &col);
+    AppendReg(b, "rbx", s.__rbx, &col);
+    AppendReg(b, "rcx", s.__rcx, &col);
+    AppendReg(b, "rdx", s.__rdx, &col);
+    AppendReg(b, "rdi", s.__rdi, &col);
+    AppendReg(b, "rsi", s.__rsi, &col);
+    AppendReg(b, "rbp", s.__rbp, &col);
+    AppendReg(b, "rsp", s.__rsp, &col);
+    AppendReg(b, "r8", s.__r8, &col);
+    AppendReg(b, "r9", s.__r9, &col);
+    AppendReg(b, "r10", s.__r10, &col);
+    AppendReg(b, "r11", s.__r11, &col);
+    AppendReg(b, "r12", s.__r12, &col);
+    AppendReg(b, "r13", s.__r13, &col);
+    AppendReg(b, "r14", s.__r14, &col);
+    AppendReg(b, "r15", s.__r15, &col);
+    AppendReg(b, "rip", s.__rip, &col);
+    AppendReg(b, "rflags", s.__rflags, &col);
+#endif
+    if (col % 4 != 0) {
+        b.AppendChar('\n');
+    }
+}
+
+constexpr int kStackDumpBytes = 1024;
+constexpr int kStackDumpLine = 32;
+
+// The top of the crashed thread's stack, from sp. Breakpad saves the stack
+// memory of every thread so a stack can be scanned for return addresses when
+// the frame pointer chain is broken; this keeps the part that matters most.
+// "0x000000016d98bff0: 0x0000000104a1b2c4 0x0000000000000000 ..."
+static void AppendStackMemory(str::Builder& b, uintptr_t sp) {
+    if (sp == 0) {
+        return;
+    }
+    b.Append(StrL("\n--- stack memory from sp ---\n"));
+    for (int off = 0; off < kStackDumpBytes; off += kStackDumpLine) {
+        u64 line[kStackDumpLine / sizeof(u64)];
+        if (!ReadMem(sp + off, line, sizeof(line))) {
+            break;
+        }
+        AppendHex(b, sp + off, 16);
+        b.AppendChar(':');
+        for (u64 v : line) {
+            b.AppendChar(' ');
+            AppendHex(b, v, 16);
+        }
+        b.AppendChar('\n');
+    }
+}
+
 static Str SignalName(int sig) {
     switch (sig) {
         case SIGSEGV:
@@ -714,20 +830,25 @@ NO_INLINE void MacAppendStacks(str::Builder& b, void* uctx) {
     thread_t self = mach_thread_self();
     thread_t crashed = self;
     bool isCrash = uctx != nullptr;
+    ThreadState state{};
     if (gMachCrash.thread) {
         crashed = gMachCrash.thread;
-        regs = RegsFromState(gMachCrash.state);
+        state = gMachCrash.state;
+        regs = RegsFromState(state);
         isCrash = true;
     } else if (uctx) {
-        regs = RegsFromState(((ucontext_t*)uctx)->uc_mcontext->__ss);
+        state = ((ucontext_t*)uctx)->uc_mcontext->__ss;
+        regs = RegsFromState(state);
     } else {
         regs.pc = (uintptr_t)__builtin_return_address(0);
         // our frame record holds the caller's fp, which pairs with that pc
         regs.fp = *(uintptr_t*)__builtin_frame_address(0);
     }
     AppendThreadHeader(b, crashed, isCrash);
-    AppendStack(b, regs);
+    AppendStack(b, regs, isCrash);
     if (isCrash) {
+        AppendRegisters(b, state);
+        AppendStackMemory(b, regs.sp);
         bool locked = LockObjcException();
         AppendObjcExceptionStack(b);
         if (locked) {
