@@ -1340,6 +1340,51 @@ RectF FindFootnoteBox(WStr text, const Rect* coords, RectF mediabox, RectF srcRe
     return box;
 }
 
+// Tightest pitch between consecutive line tops in [leftX, rightX] x [top, bottom]:
+// the in-entry leading even when the first gap below an entry is the wider
+// gap to the next entry. Lines closer than minPitch are the same line. 0 = unknown.
+// entryLeadingOut: some gap is clearly wider than the tightest one, as when
+// flush-left entries are separated by extra leading.
+static int MinLinePitch(WStr text, const Rect* coords, int leftX, int rightX, int top, int bottom, int glyphDy,
+                        int minPitch, bool* entryLeadingOut) {
+    *entryLeadingOut = false;
+    constexpr int kMaxTops = 32;
+    int tops[kMaxTops];
+    int nTops = 0;
+    for (int i = 0; i < text.len; i++) {
+        if (IsGlyphSpace(text.s[i])) {
+            continue;
+        }
+        Rect r = coords[i];
+        if (r.x < leftX || r.x > rightX || r.y < top || r.y > bottom || r.dy * 2 < glyphDy) {
+            continue;
+        }
+        bool known = false;
+        for (int k = 0; k < nTops && !known; k++) {
+            known = abs(tops[k] - r.y) <= 2;
+        }
+        if (!known && nTops < kMaxTops) {
+            tops[nTops++] = r.y;
+        }
+    }
+    std::sort(tops, tops + nTops);
+    int pitch = 0;
+    for (int k = 1; k < nTops; k++) {
+        int p = tops[k] - tops[k - 1];
+        if (p >= minPitch && (pitch == 0 || p < pitch)) {
+            pitch = p;
+        }
+    }
+    for (int k = 1; k < nTops && pitch > 0; k++) {
+        int p = tops[k] - tops[k - 1];
+        // wider than the wrap tolerance, short of a heading or footer gap
+        if (p * 8 > pitch * 9 + 8 && p * 2 <= pitch * 5) {
+            *entryLeadingOut = true;
+        }
+    }
+    return pitch;
+}
+
 // Fit a bibliography, glossary, or abbreviation entry; otherwise use LandscapeBox.
 // continuationOut optionally receives the entry's tail in the next column.
 // pageWrapOut optionally reports that the entry ends its column with no
@@ -1702,6 +1747,17 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
     // Right edges tell a wrapped line from a sibling in flush-left entries.
     int currentLineRightX = coords[startIdx].x + coords[startIdx].dx;
     int prevLineRightX = -1;
+    // In-entry leading of flush-left entries; linePitch is the gap to the next
+    // entry when this entry has a single line. Only extra leading between
+    // entries tells a wrap from a sibling: with uniform leading (e.g. a list of
+    // single-line entries) every aligned line stays a sibling.
+    bool entryLeading = false;
+    int wrapPitch =
+        MinLinePitch(text, coords, entryLeftX, columnRightX, firstLineY - (3 * linePitch), firstLineY + (8 * linePitch),
+                     firstLineDy, std::max(4, firstLineDy / 2), &entryLeading);
+    if (wrapPitch <= 0 || wrapPitch > linePitch) {
+        wrapPitch = linePitch;
+    }
     // X of the entry's continuation lines (captured from line 2). -1 = unknown.
     int indentX = -1;
     // An aligned sibling with no hanging indent identifies a description list, even for single-line entries.
@@ -1756,14 +1812,14 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
 
         // Aligned brackets or a return from a hanging indent start a sibling.
         // An aligned new line with no continuation indent also counts, unless
-        // it wraps a flush-left entry: an aligned line at the regular pitch
-        // after a line that filled the column is a continuation (the next
-        // entry arrives with extra leading).
+        // it wraps a flush-left entry: where entries are separated by extra
+        // leading, an aligned line at the tight in-entry pitch after a line
+        // that filled the column is a continuation.
         bool alignedNewLine = isNewLine && pastFirstLine && atFirstLineLeftX && prevLineLeftX != INT_MAX;
         bool prevIndented = prevLineLeftX < firstLineLeftX - 5 || prevLineLeftX > firstLineLeftX + 5;
         bool prevLineFull = prevLineRightX >= columnRightX - 15;
-        bool regularPitch = (r.y - currentLineY) * 8 <= linePitch * 9;
-        bool wrappedLine = alignedNewLine && !prevIndented && prevLineFull && regularPitch;
+        bool regularPitch = (r.y - currentLineY) * 8 <= wrapPitch * 9;
+        bool wrappedLine = alignedNewLine && !prevIndented && prevLineFull && regularPitch && entryLeading;
         bool nextEntry =
             (c == L'[' && atFirstLineLeftX) || (alignedNewLine && (prevIndented || indentX < 0) && !wrappedLine);
 

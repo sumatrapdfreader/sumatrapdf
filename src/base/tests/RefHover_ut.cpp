@@ -266,6 +266,35 @@ static void SingleLineEntryList() {
     utassert(box.dx < kPageW);
 }
 
+// (3e2) Flush-left entries separated by extra leading (pitch 13 inside an
+// entry, 17 between entries): an aligned line after a full line at the tight
+// pitch wraps the entry; the next entry's wider leading still ends it, also
+// when the hovered entry has a single line.
+static void FlushLeftEntryList() {
+    WCHAR text[1024];
+    Rect coords[1024];
+    int n = 0;
+    AddText(text, coords, n, 1024, L"Prev, P. (2007). Short. 27, 36-44.", 72, 183);
+    AddText(text, coords, n, 1024, L"Ruf, A. (2014). Scratch vs. Karel: impact on learning and motiva-", 72, 200);
+    AddText(text, coords, n, 1024, L"tion. In Proceedings of WiPSCE (pp. 50-59).", 72, 213);
+    AddText(text, coords, n, 1024, L"Strecker, K. (2014). Aufgaben. LOG IN 34.", 72, 230);
+    RectF box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+    utassert(!IsEmpty(box));
+    // both lines (line 2 bottom 225), not the next entry (top 230), plus 6pt padding
+    utassert(box.y + box.dy >= 225.f + 6.f);
+    utassert(box.y + box.dy < 230.f + 6.f);
+
+    n = 0;
+    AddText(text, coords, n, 1024, L"Prev, P. (2007). Short. 27, 36-44.", 72, 183);
+    AddText(text, coords, n, 1024, L"Ruf, A. (2014). Scratch vs. Karel: impact on learning and motiva-", 72, 200);
+    AddText(text, coords, n, 1024, L"Strecker, K. (2014). Aufgaben im Unterricht. LOG", 72, 217);
+    AddText(text, coords, n, 1024, L"IN 34, pp. 12-19.", 72, 230);
+    box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+    utassert(!IsEmpty(box));
+    // the single Ruf line (bottom 212), not the next entry (top 217), plus 6pt padding
+    utassert(box.y + box.dy < 217.f + 6.f);
+}
+
 // (3f) Single-line entries separated by blank lines: the vertical paragraph
 // gap ends the entry (rule (c)).
 static void GapSeparatedEntryList() {
@@ -1437,6 +1466,7 @@ void RefHoverTest() {
     CaptionExtensionPicksTopmost();
     GapSeparatedEntryList();
     SingleLineEntryList();
+    FlushLeftEntryList();
     EmptyInputsHandled();
     EquationLabelDetected();
     BibYearParenNotEquationLabel();
