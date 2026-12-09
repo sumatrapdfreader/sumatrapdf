@@ -924,6 +924,7 @@ static void RestorePrevExceptionPorts() {
     }
 }
 
+bool PosixTryTakeReportSlot();
 void PosixReportCrashOfOtherThread(int sig);
 
 static int SignalForMachException(exception_type_t exc, i64 code) {
@@ -964,7 +965,11 @@ static void* MachExceptionThread(void*) {
         thread_t crashed = req.thread.name;
         ThreadState state{};
         mach_msg_type_number_t count = kThreadStateCount;
-        if (thread_get_state(crashed, kThreadFlavor, (thread_state_t)&state, &count) == KERN_SUCCESS) {
+        // Don't wait for a report being written: its thread may be the one
+        // that crashed, waiting for our reply. SignalHandler takes the crash,
+        // as it did before this thread existed.
+        if (thread_get_state(crashed, kThreadFlavor, (thread_state_t)&state, &count) == KERN_SUCCESS &&
+            PosixTryTakeReportSlot()) {
             gMachCrash.state = state;
             gMachCrash.exception = req.exception;
             gMachCrash.code[0] = req.codeCount > 0 ? req.code[0] : 0;

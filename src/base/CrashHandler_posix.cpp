@@ -155,6 +155,13 @@ static ReportSlot TakeReportSlot() {
     }
 }
 
+// for the Mach exception thread, which must not wait: the thread holding the
+// slot may be the one that crashed, waiting for the exception reply
+bool PosixTryTakeReportSlot() {
+    uintptr_t self = (uintptr_t)pthread_self();
+    return __sync_val_compare_and_swap(&gReportingThread, (uintptr_t)0, self) == 0;
+}
+
 static void FreeReportSlot() {
     __sync_lock_release(&gReportingThread);
 }
@@ -426,13 +433,11 @@ static void SignalHandler(int sig, siginfo_t* info, void* uctx) {
 }
 
 #if OS_DARWIN
-// Called on the Mach exception thread for a crash on another thread, which
-// waits until this returns. Same as SignalHandler, except that the process
-// ends when the crashed thread gets its signal.
+// Called on the Mach exception thread, which holds the report slot
+// (PosixTryTakeReportSlot), for a crash on another thread that waits until
+// this returns. Same as SignalHandler, except that the process ends when the
+// crashed thread gets its signal.
 void PosixReportCrashOfOtherThread(int sig) {
-    if (TakeReportSlot() == ReportSlot::Nested) {
-        return;
-    }
     alarm(kHandlerTimeoutSecs);
     if (gCfg.onCrashBegin) {
         gCfg.onCrashBegin();
