@@ -190,6 +190,8 @@ constexpr UINT_PTR kRefHoverHideTimerID = 10;
 RefHoverState* RefHoverCreate(HWND hwndCanvas);
 bool RefHoverScheduleLink(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, int x, int y, IPageElement* el,
                           int delayMs);
+bool RefHoverScheduleAt(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, int x, int y, IPageElement* el,
+                        int srcPageNo, int delayMs);
 bool RefHoverShowNoteRef(RefHoverState*& s, HWND hwndCanvas, DocController* ctrl, ILinkHandler* linkHandler,
                          DisplayModel* dm, int x, int y, IPageElement* el);
 void RefHoverOnCanvasMouseMove(RefHoverState*& s, HWND hwndCanvas, DocController* ctrl, ILinkHandler* linkHandler,

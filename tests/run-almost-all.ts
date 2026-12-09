@@ -288,6 +288,7 @@ import { testit as backgroundTabReload } from "./background-tab-reload.ts";
 import { testit as refhoverLineno } from "./refhover-lineno.ts";
 import { testit as refhoverFootnote } from "./refhover-footnote.ts";
 import { testit as refhoverColumn } from "./refhover-column.ts";
+import { testit as refhoverFlushleft } from "./refhover-flushleft.ts";
 import { testit as autoReloadBackground } from "./auto-reload-background.ts";
 import { testit as sessionRestoreBrokenFile } from "./session-restore-broken-file.ts";
 import { testit as tabSwitchPresentation } from "./tab-switch-presentation.ts";
@@ -773,6 +774,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["refhover-footnote", refhoverFootnote],
   ["issue-6655", issue6655],
   ["refhover-column", refhoverColumn],
+  ["refhover-flushleft", refhoverFlushleft],
   ["issue-6624", issue6624],
   parallelTest("issue-6625"),
   ["issue-6623", issue6623],

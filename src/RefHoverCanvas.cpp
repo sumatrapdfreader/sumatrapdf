@@ -61,6 +61,30 @@ bool RefHoverScheduleLink(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, i
     return true;
 }
 
+// schedules the popup for the link or plain-text citation at canvas point (x, y)
+bool RefHoverScheduleAt(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, int x, int y, IPageElement* el,
+                        int srcPageNo, int delayMs) {
+    if (RefHoverScheduleLink(s, hwndCanvas, dm, x, y, el, delayMs)) {
+        return true;
+    }
+    if (srcPageNo <= 0) {
+        return false;
+    }
+    PointF pagePtF = dm->CvtFromScreen({x, y}, srcPageNo);
+    Point pagePt{(int)pagePtF.x, (int)pagePtF.y};
+    int destPage = -1;
+    float destX = -1.f, destY = -1.f;
+    RectF citationSrcRect{};
+    if (!RefHoverTryPlainText(s, dm->GetEngine(), srcPageNo, pagePt, destPage, destX, destY, citationSrcRect)) {
+        return false;
+    }
+    Point screenPt = HwndClientToScreen(hwndCanvas, Point(x, y));
+    Rect pageScreenRect = PageScreenRectToScreen(hwndCanvas, dm, srcPageNo);
+    RefHoverSchedule(s, hwndCanvas, delayMs, screenPt, destPage, destX, destY, 0.f, srcPageNo, citationSrcRect,
+                     pageScreenRect);
+    return true;
+}
+
 // Show the popup for a click on an EPUB footnote link right away. False if
 // there's nothing to show, so the click follows the link.
 bool RefHoverShowNoteRef(RefHoverState*& s, HWND hwndCanvas, DocController* ctrl, ILinkHandler* linkHandler,
@@ -124,26 +148,9 @@ void RefHoverOnCanvasMouseMove(RefHoverState*& s, HWND hwndCanvas, DocController
     s->ctrl = ctrl;
     s->linkHandler = linkHandler;
 
-    bool scheduled = false;
-    if (RefHoverScheduleLink(s, hwndCanvas, dm, x, y, el, hoverDelayMs)) {
+    if (RefHoverScheduleAt(s, hwndCanvas, dm, x, y, el, srcPageNo, hoverDelayMs)) {
         TrackMouseLeave(hwndCanvas);
-        scheduled = true;
-    } else if (srcPageNo > 0) {
-        PointF pagePtF = dm->CvtFromScreen({x, y}, srcPageNo);
-        Point pagePt{(int)pagePtF.x, (int)pagePtF.y};
-        int destPage = -1;
-        float destX = -1.f, destY = -1.f;
-        RectF citationSrcRect{};
-        if (RefHoverTryPlainText(s, dm->GetEngine(), srcPageNo, pagePt, destPage, destX, destY, citationSrcRect)) {
-            TrackMouseLeave(hwndCanvas);
-            Point screenPt = HwndClientToScreen(hwndCanvas, Point(x, y));
-            Rect pageScreenRect = PageScreenRectToScreen(hwndCanvas, dm, srcPageNo);
-            RefHoverSchedule(s, hwndCanvas, hoverDelayMs, screenPt, destPage, destX, destY, 0.f, srcPageNo,
-                             citationSrcRect, pageScreenRect);
-            scheduled = true;
-        }
-    }
-    if (!scheduled) {
+    } else {
         RefHoverScheduleHide(s, hwndCanvas, hoverDelayMs);
     }
 }
