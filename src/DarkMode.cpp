@@ -9,6 +9,7 @@
 #include "base/Base.h"
 
 #include <commdlg.h>
+#include <uxtheme.h>
 #include "gui/Dpi.h"
 
 #include "gui/UIModels.h"
@@ -41,6 +42,41 @@ static bool gUseDarkModeLib = true;
 static bool gUseDarkModeLib = false;
 #endif
 
+// Checkbox and radio labels: a themed button ignores the text color we answer
+// WM_CTLCOLORSTATIC with and draws the label in the system theme's (black)
+// color. darkmodelib paints them itself, but only on Windows 10 21H2 and later
+// (dmlib::isEnabled()); on Windows 7 and older Windows 10 a dark theme had black
+// labels on a black background (#6689). There we turn visual styles off for
+// them, and an unthemed button uses our colors (Checkbox::OnMessageReflect).
+static BOOL CALLBACK SetCheckboxThemeProc(HWND hwnd, LPARAM unthemed) {
+    WCHAR cls[16];
+    if (!GetClassNameW(hwnd, cls, dimof(cls)) || _wcsicmp(cls, WC_BUTTONW) != 0) {
+        return TRUE;
+    }
+    LONG style = GetWindowLongW(hwnd, GWL_STYLE);
+    switch (style & BS_TYPEMASK) {
+        case BS_CHECKBOX:
+        case BS_AUTOCHECKBOX:
+        case BS_3STATE:
+        case BS_AUTO3STATE:
+        case BS_RADIOBUTTON:
+        case BS_AUTORADIOBUTTON:
+            if ((style & BS_PUSHLIKE) == 0) {
+                SetWindowTheme(hwnd, unthemed ? L"" : nullptr, unthemed ? L"" : nullptr);
+            }
+            break;
+    }
+    return TRUE;
+}
+
+static void ApplyCheckboxColorsWithoutDarkModeLib(HWND hwnd) {
+    if (!hwnd || (gUseDarkModeLib && DarkMode::isAtLeastWindows10())) {
+        return;
+    }
+    // the default theme has the system's colors: keep the native look
+    EnumChildWindows(hwnd, SetCheckboxThemeProc, IsCurrentThemeDefault() ? 0 : 1);
+}
+
 bool DarkModeIsActive() {
     return gUseDarkModeLib && DarkMode::isEnabled();
 }
@@ -50,6 +86,10 @@ void DarkModeInit() {
     // gui/ never names darkmodelib. Installed even when the lib isn't used:
     // DarkModeApplyToWindow() no-ops then
     gWindowBaseApplyDarkMode = DarkModeApplyToWindow;
+    // tests: behave as on an OS darkmodelib doesn't support (Windows 7)
+    if (len(GetEnvVariableTemp(StrL("SUMATRA_TEST_NO_DARKMODELIB"))) > 0) {
+        gUseDarkModeLib = false;
+    }
     if (!gUseDarkModeLib) {
         return;
     }
@@ -172,6 +212,7 @@ void ThemeFinishPlatformColors() {
 }
 
 void DarkModeApplyToWindow(HWND hwnd) {
+    ApplyCheckboxColorsWithoutDarkModeLib(hwnd);
     if (!gUseDarkModeLib) {
         return;
     }
@@ -179,6 +220,7 @@ void DarkModeApplyToWindow(HWND hwnd) {
 }
 
 void DarkModeApplyToWindowAndEraseBg(HWND hwnd) {
+    ApplyCheckboxColorsWithoutDarkModeLib(hwnd);
     if (!gUseDarkModeLib) {
         return;
     }
@@ -197,6 +239,7 @@ void DarkModeApplyToTitleBar(HWND hwnd) {
 // darkmodelib only themes the children that exist when it is called - so they
 // call this once the children are there (issues #5894, #5895).
 void DarkModeApplyToPopupWindow(HWND hwnd) {
+    ApplyCheckboxColorsWithoutDarkModeLib(hwnd);
     if (!gUseDarkModeLib) {
         return;
     }
@@ -228,6 +271,7 @@ void DarkModeApplyToMenuBar(HWND hwndRebar) {
 }
 
 void DarkModeApplyToChildControls(HWND hwnd) {
+    ApplyCheckboxColorsWithoutDarkModeLib(hwnd);
     if (!gUseDarkModeLib || IsCurrentThemeDefault()) {
         return;
     }
