@@ -23,8 +23,99 @@
 #include "EbookDoc.h"
 
 #if !OS_WIN
-static uint GuessTextCodepage(Str, uint defVal) {
-    return defVal;
+// No MLang here: decode with each candidate codepage and keep the one whose
+// non-ASCII characters are most often that language's common ones. A wrong
+// codepage either fails to decode or gives rarely used characters.
+struct CodepageGuess {
+    uint codePage;
+    const char* common; // UTF-8; empty: kana (Japanese)
+};
+
+static const CodepageGuess gCodepageGuesses[] = {
+    {936, "的一是了不在人有我他这个们中来上大为和国地到以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道"
+          "行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日"},
+    {950, "的一是了不在人有我他這個們中來上大為和國地到以說時要就出會可也你對生能而子那得於著下自之年過發後作裡用道"
+          "行所然家種事成方多經麼去法學如都同現當沒動面起看定天分還進好小部其些主樣理心她本前開但因只從想實日"},
+    {932, ""},
+    {949, "이의다는에을하고한가지서로기사리대자도들수정인일것그나시있어아해우게전라보상주부만와구으성국습니요를"},
+    {1251, "оеаинтслрвкмдпуяыь"},
+    {1252, "éèàçêëüöäßñáíóúâôîûï"},
+};
+
+static bool IsCommonChar(const CodepageGuess& g, int c) {
+    if (g.common[0] == 0) {
+        return c >= 0x3041 && c <= 0x30ff; // hiragana, katakana
+    }
+    Str common = Str(g.common);
+    int i = 0;
+    while (i < common.len) {
+        if (Utf8CodepointNext(common, i) == c) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint GuessTextCodepage(Str data, uint defVal) {
+    // the start is enough; cut before a byte that can't be part of a
+    // multi-byte character, else the last one fails to decode
+    constexpr int kMaxGuessBytes = 32 * 1024;
+    if (data.len > kMaxGuessBytes) {
+        int end = kMaxGuessBytes;
+        while (end > 0 && (u8)data.s[end - 1] >= 0x40) {
+            end--;
+        }
+        data.len = end > 0 ? end : kMaxGuessBytes;
+    }
+    int asciiLetters = 0;
+    int highBytes = 0;
+    for (int i = 0; i < data.len; i++) {
+        u8 b = (u8)data.s[i];
+        highBytes += b >= 0x80 ? 1 : 0;
+        asciiLetters += str::IsAlNum((char)b) && b < 0x80 ? 1 : 0;
+    }
+    if (highBytes == 0) {
+        return defVal;
+    }
+    uint best = defVal;
+    float bestScore = 0.15f; // below that it's noise
+    for (const CodepageGuess& g : gCodepageGuesses) {
+        bool singleByte = g.codePage == 1251 || g.codePage == 1252;
+        // Cyrillic words are all high bytes; Western text is mostly ASCII letters
+        if (g.codePage == 1251 && highBytes < asciiLetters) {
+            continue;
+        }
+        if (g.codePage == 1252 && highBytes * 3 > asciiLetters) {
+            continue;
+        }
+        TempStr s = strconv::ToMultiByteTemp(data, g.codePage, CP_UTF8);
+        if (len(s) == 0) {
+            continue;
+        }
+        int nonAscii = 0;
+        int nCommon = 0;
+        bool bad = false;
+        int i = 0;
+        while (i < s.len && !bad) {
+            int c = Utf8CodepointNext(s, i);
+            if (c < 0x80) {
+                continue;
+            }
+            // C1 controls, private use, U+FFFD: not text
+            bad = (c >= 0x80 && c < 0xa0) || (c >= 0xe000 && c <= 0xf8ff) || c == 0xfffd;
+            nonAscii++;
+            nCommon += IsCommonChar(g, c) ? 1 : 0;
+        }
+        if (bad || nonAscii == 0 || (!singleByte && nCommon < 2)) {
+            continue;
+        }
+        float score = (float)nCommon / (float)nonAscii;
+        if (score > bestScore) {
+            bestScore = score;
+            best = g.codePage;
+        }
+    }
+    return best;
 }
 #endif
 
