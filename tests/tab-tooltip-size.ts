@@ -8,7 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ControlClient, ControlCommand } from "./control.ts";
-import { makePdf, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { makePdf, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 import { sleep } from "./winapi.ts";
 
@@ -23,13 +23,14 @@ async function lookups(client: ControlClient): Promise<number> {
   return +m[1]!;
 }
 
-// the centers of the tabs, Home first
-async function tabCenters(client: ControlClient): Promise<{ x: number; y: number }[]> {
+// the centers of the tabs, by title
+async function tabCenters(client: ControlClient): Promise<Map<string, { x: number; y: number }>> {
   const raw = String((await client.request(ControlCommand.TestTabWidths, []))[1] ?? "");
-  return [...raw.matchAll(/^dx=(\d+) .*\n {2}at x=(-?\d+) y=(-?\d+) dy=(\d+)$/gm)].map((m) => ({
-    x: +m[2]! + Math.floor(+m[1]! / 2),
-    y: +m[3]! + Math.floor(+m[4]! / 2),
-  }));
+  const res = new Map<string, { x: number; y: number }>();
+  for (const m of raw.matchAll(/^dx=(\d+) text=(.*)\n {2}at x=(-?\d+) y=(-?\d+) dy=(\d+)$/gm)) {
+    res.set(m[2]!, { x: +m[3]! + Math.floor(+m[1]! / 2), y: +m[4]! + Math.floor(+m[5]! / 2) });
+  }
+  return res;
 }
 
 export async function testit(): Promise<void> {
@@ -48,13 +49,17 @@ export async function testit(): Promise<void> {
   const { proc, client } = await launchControlled(pdfs);
   try {
     await client.waitForRenderIdle();
-    const tabs = await tabCenters(client);
-    if (tabs.length < 3) {
-      throw new Error(`tab-tooltip-size: want Home and 2 document tabs, got ${tabs.length}`);
-    }
+    // a reused process opens the files over DDE, and may have no Home tab:
+    // wait for both document tabs by name
+    const centers = await pollUntil(
+      () => tabCenters(client),
+      (m) => m.has("a.pdf") && m.has("b.pdf"),
+      { error: (m) => `tab-tooltip-size: want the a.pdf and b.pdf tabs, got ${[...m.keys()].join(", ")}` },
+    );
+    const tabs = [centers.get("a.pdf")!, centers.get("b.pdf")!];
     const before = await lookups(client);
     for (let i = 0; i < kHovers; i++) {
-      const t = tabs[1 + (i % 2)]!;
+      const t = tabs[i % 2]!;
       await client.request(ControlCommand.TestInput, ["move", t.x, t.y, 0, 0]);
       await sleep(50);
     }
