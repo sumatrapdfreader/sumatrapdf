@@ -12,6 +12,7 @@
 #include "base/Http.h"
 #include "base/SettingsUtil.h"
 #include "base/UITask.h"
+#include "base/WinDynCalls.h"
 
 #include "gui/UIModels.h"
 #include "Settings.h"
@@ -44,6 +45,42 @@ Str IssueReportForm::Prompt() const {
     return kind == IssueReportKind::Bug ? Tr("Describe bug:") : Tr("Describe feature:");
 }
 
+#if OS_WIN
+static BOOL CALLBACK AppendDisplayInfo(HMONITOR hmon, HDC, LPRECT, LPARAM data) {
+    TempStr* out = (TempStr*)data;
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(hmon, &mi)) {
+        return TRUE;
+    }
+    int dx = mi.rcMonitor.right - mi.rcMonitor.left;
+    int dy = mi.rcMonitor.bottom - mi.rcMonitor.top;
+    TempStr scale = StrL("");
+    UINT dpiX = 0, dpiY = 0;
+    // 0 is MDT_EFFECTIVE_DPI: the scale set in Display settings
+    if (DynGetDpiForMonitor && SUCCEEDED(DynGetDpiForMonitor(hmon, 0, &dpiX, &dpiY)) && dpiX > 0) {
+        scale = fmt(", %d%%", (int)(dpiX * 100 / 96));
+    }
+    Str primary = (mi.dwFlags & MONITORINFOF_PRIMARY) ? StrL(" (primary)") : StrL("");
+    *out = str::JoinTemp(*out, fmt("  %d x %d%s%s\n", dx, dy, scale, primary));
+    return TRUE;
+}
+
+// one line per monitor: its resolution in pixels and its scale
+static TempStr DisplaysInfoTemp() {
+    TempStr lines = StrL("");
+    EnumDisplayMonitors(nullptr, nullptr, AppendDisplayInfo, (LPARAM)&lines);
+    if (len(lines) == 0) {
+        return lines;
+    }
+    return str::JoinTemp(StrL("Displays:\n"), lines);
+}
+#else
+static TempStr DisplaysInfoTemp() {
+    return StrL("");
+}
+#endif
+
 static TempStr ProgramInfoTemp() {
 #if defined(SUMATRA_NG)
     Str app = StrL("SumatraPDF ng");
@@ -57,8 +94,8 @@ static TempStr ProgramInfoTemp() {
         os = fmt("OS: %s %s\nArchitecture: %s\n", Str(machine.sysname), Str(machine.release), Str(machine.machine));
     }
 #endif
-    return fmt("%s %s\nBuild date: %s\nCommit: %s\n%s", app, GetAppVersionTemp(), BuiltOnDate(),
-               gitCommitId ? gitCommitId : StrL("unknown"), os);
+    return fmt("%s %s\nBuild date: %s\nCommit: %s\n%s%s", app, GetAppVersionTemp(), BuiltOnDate(),
+               gitCommitId ? gitCommitId : StrL("unknown"), os, DisplaysInfoTemp());
 }
 
 void IssueReportForm::Init(MainWindow* win, IssueReportKind reportKind) {

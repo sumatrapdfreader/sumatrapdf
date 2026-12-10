@@ -147,6 +147,10 @@ export async function testit(): Promise<void> {
     const body = url.searchParams.get("body") || "";
     assert.match(body, /^<details>\n<summary>Program and machine information<\/summary>/);
     assert.ok(body.includes("Build date: ") && body.includes(description));
+    // one "  <w> x <h>, <scale>%" line per monitor
+    const displays = /\nDisplays:\n((?: {2}\d+ x \d+.*\n)+)/.exec(body)?.[1];
+    assert.ok(displays, `no Displays: section in\n${body}`);
+    console.log(`Displays:\n${displays}`);
     const link = /\[Private attachments\]\(([^)]+)\)/.exec(body)?.[1];
     assert.ok(link?.startsWith(server + "/uploads/"));
     const receipt = link!.split("/").at(-1);
