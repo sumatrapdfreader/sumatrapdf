@@ -632,6 +632,7 @@ import { testit as issue6025 } from "./issue-6025.ts";
 import { testit as issue5946 } from "./issue-5946.ts";
 import { testit as issue6012 } from "./issue-6012.ts";
 import { testit as issue6581 } from "./issue-6581.ts";
+import { testit as issue6694 } from "./issue-6694.ts";
 import { testit as issue6080 } from "./issue-6080.ts";
 import { testit as issue6203 } from "./issue-6203.ts";
 import { testit as issue6205 } from "./issue-6205.ts";
@@ -756,6 +757,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["toc-expand-chapter", tocExpandChapter],
   ["issue-6431", issue6431],
   ["issue-6581", issue6581],
+  ["issue-6694", issue6694],
   ["annot-list-expanded", annotListExpanded],
   ["issue-6133", issue6133],
   parallelTest("build-cli"),

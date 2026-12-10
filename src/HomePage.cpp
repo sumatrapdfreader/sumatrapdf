@@ -3201,10 +3201,13 @@ void HomePageRelayout(MainWindow* win) {
         SaveHomeLayoutCache(l, filterText, win->homePageScrollY);
     }
     HomePageSyncChrome(l);
-    PlaceHomeSearchEdit(win, l.rcSearchBorder);
+    // show before placing: the HBox skips a hidden (collapsed) edit, which then
+    // stayed where it was created, at the canvas's 0,0 (#6694). Nothing paints
+    // between the two, so it doesn't flash there.
     if (win->homeSearch) {
         win->homeSearch->SetIsVisible(true);
     }
+    PlaceHomeSearchEdit(win, l.rcSearchBorder);
     UpdateHomeSearchCueBanner(win);
     UpdateHomeOverlayScrollbar(win);
     UpdateHomeWinScrollbar(win);
