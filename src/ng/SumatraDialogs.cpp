@@ -414,6 +414,9 @@ struct DlgWindowEntry {
     // sized to its content and put where it belongs
     bool placed = false;
     bool sizePosted = false;
+    // the client size last asked for. A window manager can refuse it; asking
+    // again on every frame would only move the window.
+    Size asked{};
 };
 
 static Vec<DlgWindowEntry*> gDlgWindows;
@@ -662,11 +665,15 @@ static void DlgWindowFit(DlgWindowEntry* e) {
     }
     Size client((int)(e->width + 0.5f), (int)(std::max(e->content.h, e->comboBottom) + 0.5f));
     if (e->placed) {
+        if (client == e->asked) {
+            return;
+        }
         ToolWindowSetClientSize(e->tw, client);
     } else {
         e->placed = true;
         ToolWindowMove(e->tw, ToolWindowCenteredRect(DlgWindowDesc(e->spec), e->win, client));
     }
+    e->asked = client;
     if (e->spec.resizable) {
         // the frame drags only sideways: the height is the content's
         ToolWindowSetMinClient(e->tw, Size((int)e->spec.minClientDx, client.dy));
