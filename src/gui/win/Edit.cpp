@@ -166,6 +166,7 @@ HWND Edit::Create(const CreateArgs& args) {
     cargs.parent = args.parent;
     cargs.font = args.font;
     cargs.isRtl = args.isRtl;
+    cargs.visible = args.visible;
     cargs.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
     cargs.style |= args.alignRight ? ES_RIGHT : ES_LEFT;
     if (args.numbersOnly) {

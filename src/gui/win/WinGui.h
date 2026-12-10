@@ -687,6 +687,8 @@ struct Edit : ControlBase {
         // center the text vertically when the control is taller than one line
         // (single-line only; no-op if the box is just one line tall)
         bool centerTextVert = true;
+        // false: created hidden, for a caller that positions it and then shows it
+        bool visible = true;
         PlatformFont* font = nullptr;
         bool isRtl = false;
     };
@@ -838,6 +840,8 @@ struct DropDown : ControlBase {
         bool isEditable = false;
         // draw a color swatch to the left of each item (annotation color lists)
         bool colorSwatches = false;
+        // false: created hidden, for a caller that positions it and then shows it
+        bool visible = true;
         // TODO: model or items
     };
 

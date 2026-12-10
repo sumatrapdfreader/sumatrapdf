@@ -456,6 +456,8 @@ void AdvancedSettingsWnd::BeginEditValue(int idx) {
     args.withBorder = false;
     args.font = listBox->font;
     args.text = FormatSettingValueTemp(item);
+    // shown by SetWindowPos below; visible, it painted at 0,0 first (#6695)
+    args.visible = false;
     auto* c = new Edit();
     c->SetColors(ThemeWindowTextColor(), AccentColor(ThemeWindowControlBackgroundColor(), kAdvSelShift));
     // Suppress re-entrant CancelEditValue while Create/show/focus pump messages.
@@ -517,6 +519,8 @@ void AdvancedSettingsWnd::BeginEditEnum(int idx) {
     DropDown::CreateArgs args;
     args.parent = hwnd;
     args.font = GetFont();
+    // shown by SetWindowPos below; visible, it painted at 0,0 first (#6695)
+    args.visible = false;
     auto* c = new DropDown();
     // Suppress re-entrant CancelEditValue / CloseEnumEdit while Create and
     // CB_SHOWDROPDOWN pump messages (filter EN_CHANGE was freeing c mid-flight).

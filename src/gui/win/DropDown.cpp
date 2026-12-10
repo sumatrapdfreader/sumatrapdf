@@ -199,6 +199,7 @@ HWND DropDown::Create(const CreateArgs& args) {
     CreateControlArgs cargs;
     cargs.parent = args.parent;
     cargs.isRtl = args.isRtl;
+    cargs.visible = args.visible;
     cargs.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
     if (args.isEditable) {
         cargs.style |= CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL;
