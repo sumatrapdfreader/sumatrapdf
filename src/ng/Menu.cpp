@@ -1076,8 +1076,16 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
 
     int pageNoUnderCursor = dm->GetPageNoByPoint(cursorPos);
     win->contextMenuPageNo = pageNoUnderCursor;
+    win->contextMenuReadPage = 0;
+    win->contextMenuReadGlyph = -1;
     if (pageNoUnderCursor > 0) {
         win->contextMenuPagePt = dm->CvtFromScreen(cursorPos, pageNoUnderCursor);
+        int readPage = 0;
+        int readGlyph = 0;
+        if (ReadAloudGetCursorStart(dm, cursorPos, &readPage, &readGlyph)) {
+            win->contextMenuReadPage = readPage;
+            win->contextMenuReadGlyph = readGlyph;
+        }
     }
 
     bool onImage = pageEl && pageEl->Is(kindPageElementImage);

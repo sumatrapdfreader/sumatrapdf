@@ -3,6 +3,9 @@
 
 #include "base/Base.h"
 #include "base/GuessFileType.h"
+#if OS_WIN && !defined(SUMATRA_NG)
+#include "base/Win.h"
+#endif
 
 #include "gui/Dpi.h"
 #include "gui/UIModels.h"
@@ -848,6 +851,16 @@ static void ReadAloudStartText(WindowTab* tab, Str cleaned, ReadAloudHighlightMa
     int mapLen = newMap ? newMap->len : -1;
     dbgtts("StartText: cleanedLen=%d mapLen=%d highlightBase=%d\n", cleanedLen, mapLen, highlightBase);
 
+    // stop the current utterance before the new map is installed, so the
+    // highlight cannot move while the old audio is still playing (issue #6692)
+    TtsStop();
+    if (!IsWindowTabValid(tab)) {
+        if (newMap) {
+            ReadAloudHighlightFree(newMap);
+        }
+        return;
+    }
+
 #if OS_WIN
     if (gNarration) {
         int scope = tab->readAloudScope;
@@ -924,7 +937,15 @@ static bool OpenNarrationClip(EpubNarrationSession& session, int index, Str fail
     return false;
 }
 
-static bool StartNarration(WindowTab* tab, const Point* cursor) {
+// page > 0: start at that page and y. nullptr: the top of the viewport.
+struct NarrationOrigin {
+    int page = 0;
+    float y = 0;
+    bool fromCursor = false;
+    Point cursor{};
+};
+
+static bool StartNarration(WindowTab* tab, const NarrationOrigin* origin) {
     if (!gSettings->readAloudUseEpubNarration || !EngineMupdfIsEpub(tab->GetEngine())) {
         return false;
     }
@@ -940,14 +961,25 @@ static bool StartNarration(WindowTab* tab, const Point* cursor) {
         return false;
     }
     ScrollState view = dm->GetScrollState();
-    int page = cursor ? dm->GetPageNoByPoint(*cursor) : view.page;
-    float y = cursor && page > 0 ? dm->CvtFromScreen(*cursor, page).y : (float)view.y;
+    int page = view.page;
+    float y = (float)view.y;
+    if (origin && origin->page > 0) {
+        page = origin->page;
+        y = origin->y;
+    }
     int clip = EngineMupdfFindNarration(dm->GetEngine(), session->clips, dm->LocationFromPageNo(page), y);
     if (clip < 0) {
         delete session;
         return false;
     }
     int scope = tab->readAloudScope;
+    // the previous utterance is still audible until this returns; do it before
+    // the new clip's highlight replaces the old one (issue #6692)
+    TtsStop();
+    if (!IsWindowTabValid(tab)) {
+        delete session;
+        return true;
+    }
     if (gNarration) {
         ReadAloudFinishSession(gNarration->tab, nullptr);
     }
@@ -962,9 +994,9 @@ static bool StartNarration(WindowTab* tab, const Point* cursor) {
         tab->readAloudScope = scope;
         return false;
     }
-    if (cursor) {
+    if (origin && origin->fromCursor) {
         session->fromCursor = true;
-        session->cursor = *cursor;
+        session->cursor = origin->cursor;
     }
     if (GetReadAloudSourceTab()) {
         ReadAloudStopRememberPos();
@@ -995,7 +1027,12 @@ static void ShowNarrationClip(EpubNarrationSession& session) {
     }
     MainWindow* win = tab->win;
     int page = dm->PageNoFromLocation(session.page);
-    if (tab->readAloudAutoScroll && win->CurrentTab() == tab && page > 0) {
+    // same as auto-scroll: don't move the page while a menu is tracking the click
+    bool menuOpen = false;
+#if OS_WIN && !defined(SUMATRA_NG)
+    menuOpen = IsThreadInMenuMode();
+#endif
+    if (tab->readAloudAutoScroll && win->CurrentTab() == tab && page > 0 && !menuOpen) {
         win->readAloudScrollFromCode = true;
         if (!dm->PageVisible(page)) {
             dm->GoToPage(page, false);
@@ -1091,6 +1128,26 @@ void ReadAloudInTab(WindowTab* tab) {
     }
 }
 
+static void ReadAloudStartFromGlyph(WindowTab* tab, int startPage, int startGlyph, Str errMsg) {
+    dbgtts("StartFromGlyph page=%d glyph=%d\n", startPage, startGlyph);
+    DisplayModel* dm = tab->AsFixed();
+    if (!dm) {
+        logf("tts: StartFromGlyph: not a fixed-layout document\n");
+        ReadAloudShowNotif(tab, errMsg);
+        return;
+    }
+
+    str::Builder cleaned;
+    ReadAloudHighlightMap map{};
+    if (!ReadAloudHighlightBuildFromDocument(dm, startPage, startGlyph, &map, cleaned)) {
+        logf("tts: StartFromGlyph: BuildFromDocument failed (page=%d glyph=%d)\n", startPage, startGlyph);
+        ReadAloudShowNotif(tab, errMsg);
+        return;
+    }
+
+    ReadAloudStartText(tab, ToStr(cleaned), &map, 0, errMsg);
+}
+
 static void ReadAloudStartFromCursor(WindowTab* tab, Point screenPt, Str errMsg) {
     dbgtts("StartFromCursor\n");
     DisplayModel* dm = tab->AsFixed();
@@ -1108,15 +1165,28 @@ static void ReadAloudStartFromCursor(WindowTab* tab, Point screenPt, Str errMsg)
         return;
     }
 
-    str::Builder cleaned;
-    ReadAloudHighlightMap map{};
-    if (!ReadAloudHighlightBuildFromDocument(dm, startPage, startGlyph, &map, cleaned)) {
-        logf("tts: StartFromCursor: BuildFromDocument failed (page=%d glyph=%d)\n", startPage, startGlyph);
-        ReadAloudShowNotif(tab, errMsg);
-        return;
-    }
+    ReadAloudStartFromGlyph(tab, startPage, startGlyph, errMsg);
+}
 
-    ReadAloudStartText(tab, ToStr(cleaned), &map, 0, errMsg);
+static bool StartNarrationFromScreen(WindowTab* tab, Point screenPt) {
+#if OS_WIN
+    NarrationOrigin origin;
+    origin.fromCursor = true;
+    origin.cursor = screenPt;
+    DisplayModel* dm = tab->AsFixed();
+    if (dm) {
+        int page = dm->GetPageNoByPoint(screenPt);
+        if (page > 0) {
+            origin.page = page;
+            origin.y = dm->CvtFromScreen(screenPt, page).y;
+        }
+    }
+    return StartNarration(tab, &origin);
+#else
+    (void)tab;
+    (void)screenPt;
+    return false;
+#endif
 }
 
 void ReadAloudFromCursorInTab(WindowTab* tab, Point screenPt) {
@@ -1132,12 +1202,49 @@ void ReadAloudFromCursorInTab(WindowTab* tab, Point screenPt) {
     }
 
     tab->readAloudScope = WindowTab::ReadAloudScopeCursor;
+    if (StartNarrationFromScreen(tab, screenPt)) {
+        return;
+    }
+    ReadAloudStartFromCursor(tab, screenPt, Tr("No text available to read aloud"));
+}
+
+// the context-menu click, remembered as a glyph when the menu opened
+static void ReadAloudFromContextCursor(WindowTab* tab) {
+    if (!tab || !tab->win) {
+        return;
+    }
+    if (!HasPermission(Perm::CopySelection)) {
+        logf("tts: FromContextCursor: CopySelection permission denied\n");
+        ReadAloudShowNotif(tab, Tr("This document doesn't allow copying text."));
+        return;
+    }
+
+    MainWindow* win = tab->win;
+    Str errMsg = Tr("No text available to read aloud");
+    tab->readAloudScope = WindowTab::ReadAloudScopeCursor;
+    // stop follow-scroll before building the new text; the menu has already
+    // closed, so the timer would otherwise move the page during that work
+    TtsStop();
+    if (!IsWindowTabValid(tab)) {
+        return;
+    }
 #if OS_WIN
-    if (StartNarration(tab, &screenPt)) {
+    NarrationOrigin origin;
+    origin.fromCursor = true;
+    origin.cursor = win->contextMenuPt;
+    if (win->contextMenuReadPage > 0) {
+        origin.page = win->contextMenuReadPage;
+        origin.y = win->contextMenuPagePt.y;
+    }
+    if (StartNarration(tab, &origin)) {
         return;
     }
 #endif
-    ReadAloudStartFromCursor(tab, screenPt, Tr("No text available to read aloud"));
+    if (win->contextMenuReadPage > 0 && win->contextMenuReadGlyph >= 0) {
+        ReadAloudStartFromGlyph(tab, win->contextMenuReadPage, win->contextMenuReadGlyph, errMsg);
+        return;
+    }
+    ReadAloudStartFromCursor(tab, win->contextMenuPt, errMsg);
 }
 
 void ReadAloudFromViewportTopInTab(WindowTab* tab) {
@@ -1325,6 +1432,13 @@ void ReadAloudUpdateAutoScroll(MainWindow* win) {
     if (!win || !TtsIsSpeaking()) {
         return;
     }
+#if OS_WIN && !defined(SUMATRA_NG)
+    // the context menu runs a nested loop, and this timer still fires in it.
+    // scrolling here moves the page under the click (issue #6692)
+    if (IsThreadInMenuMode()) {
+        return;
+    }
+#endif
 
     WindowTab* tab = GetReadAloudSourceTab();
     if (!tab || tab->win != win || !tab->readAloudAutoScroll) {
@@ -1469,10 +1583,7 @@ void HandleReadAloudMenuSelection(MainWindow* win, int selected) {
         }
     } else if (selected == CmdTtsMenuReadFromCursor) {
         if (currTab && win->contextMenuPtValid) {
-            if (TtsIsSpeaking()) {
-                TtsStop();
-            }
-            ReadAloudFromCursorInTab(currTab, win->contextMenuPt);
+            ReadAloudFromContextCursor(currTab);
         }
     } else if (selected == CmdTtsMenuContinueReading) {
         if (TtsIsSpeaking()) {
@@ -1514,6 +1625,12 @@ bool HandleReadAloudMenuCommand(MainWindow* win, int cmdId) {
 
 // handles kWmTtsEvent posted by the tts backend
 void ReadAloudOnTtsEvent(MainWindow* win) {
+    // TtsStop posts the end of the old utterance. Starting the next chunk
+    // from that event speaks the old text under the new highlight.
+    if (TtsSuppressIdle()) {
+        TtsProcessEvents();
+        return;
+    }
     TtsProcessEvents();
     ReadAloudAfterTtsEvents();
 

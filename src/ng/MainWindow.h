@@ -595,6 +595,9 @@ struct MainWindow {
     // contextMenuPt on its page: the view can scroll while the menu is up
     int contextMenuPageNo = 0;
     PointF contextMenuPagePt;
+    // glyph under the click, so read aloud does not hit-test again after the scroll
+    int contextMenuReadPage = 0;
+    int contextMenuReadGlyph = -1;
 
     bool showSelection = false;
     // -quicklook: a chrome-less always-on-top preview window (Explorer Space)

@@ -1261,8 +1261,20 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     }
 
     win->contextMenuPt = cursorPos;
+    win->contextMenuPageNo = pageNoUnderCursor;
+    win->contextMenuReadPage = 0;
+    win->contextMenuReadGlyph = -1;
+    if (pageNoUnderCursor > 0) {
+        win->contextMenuPagePt = dm->CvtFromScreen(cursorPos, pageNoUnderCursor);
+        int readPage = 0;
+        int readGlyph = 0;
+        if (ReadAloudGetCursorStart(dm, cursorPos, &readPage, &readGlyph)) {
+            win->contextMenuReadPage = readPage;
+            win->contextMenuReadGlyph = readGlyph;
+        }
+    }
     bool canRead = engine && engine->CanSelectPageText();
-    win->contextMenuPtValid = canRead && ReadAloudCanReadFromCursor(dm, cursorPos);
+    win->contextMenuPtValid = canRead && win->contextMenuReadGlyph >= 0;
     HMENU readAloudCtxMenu = GetReadAloudContextSubmenu();
     if (readAloudCtxMenu && canRead) {
         RebuildReadAloudMenu(win, readAloudCtxMenu, true, win->contextMenuPtValid);

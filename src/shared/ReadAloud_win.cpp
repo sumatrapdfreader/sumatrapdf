@@ -806,13 +806,16 @@ static bool SapiQueue(WStr textW) {
 }
 
 static void SapiStop() {
-    if (!SapiCrashed() && gSapiVoice) {
-        gSapiVoice->Speak(nullptr, SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
-    }
-
+    // drop the queued utterance before the purge, and forget its stream so a
+    // word event delivered while Speak pumps cannot land on the new text
     SapiClearQueued();
     gSapiStreamNum = 0;
     gSapiLastWordPos = 0;
+    if (!SapiCrashed() && gSapiVoice) {
+        // synchronous: SPF_ASYNC returns while the old audio is still playing,
+        // and the new highlight was then drawn against that audio (issue #6692)
+        gSapiVoice->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);
+    }
 }
 
 //--- Windows.Media.SpeechSynthesis implementation
@@ -854,6 +857,7 @@ static u8* gWinWavData = nullptr; // the whole WAV file (binary)
 static DWORD gWinAvgBytesPerSec = 0;
 static DWORD gWinSamplesPerSec = 0;
 static LONG gWinWaveDone = 0; // set from the waveOut callback thread
+static LONG gWinPlayGen = 0;  // bumped on stop so a late WOM_DONE is not the new clip
 static LARGE_INTEGER gWinPlayQpcStart{};
 static DWORD gWinPlayDurationMs = 0;
 
@@ -941,6 +945,9 @@ static void WinTtsCancelSynth() {
 }
 
 static void WinTtsStopPlayback() {
+    // invalidate the open wave before reset: its callback can run inside
+    // waveOutReset, and a late one must not finish the next utterance
+    InterlockedIncrement(&gWinPlayGen);
     if (gWinWaveOut) {
         waveOutReset(gWinWaveOut);
         if (gWinWaveHdr.dwFlags & WHDR_PREPARED) {
@@ -1422,9 +1429,12 @@ static bool WinTtsParseWav(const u8* d, size_t n, WAVEFORMATEX* wfx, const u8** 
     return true;
 }
 
-static void CALLBACK WinTtsWaveOutCb(HWAVEOUT /*hwo*/, UINT msg, DWORD_PTR /*instance*/, DWORD_PTR /*param1*/,
+static void CALLBACK WinTtsWaveOutCb(HWAVEOUT /*hwo*/, UINT msg, DWORD_PTR instance, DWORD_PTR /*param1*/,
                                      DWORD_PTR /*param2*/) {
     if (msg != WOM_DONE) {
+        return;
+    }
+    if ((LONG)instance != gWinPlayGen) {
         return;
     }
     InterlockedExchange(&gWinWaveDone, 1);
@@ -1443,7 +1453,8 @@ static bool WinTtsStartPlayback() {
         return false;
     }
 
-    MMRESULT res = waveOutOpen(&gWinWaveOut, WAVE_MAPPER, &wfx, (DWORD_PTR)WinTtsWaveOutCb, 0, CALLBACK_FUNCTION);
+    MMRESULT res = waveOutOpen(&gWinWaveOut, WAVE_MAPPER, &wfx, (DWORD_PTR)WinTtsWaveOutCb, (DWORD_PTR)gWinPlayGen,
+                               CALLBACK_FUNCTION);
     if (res != MMSYSERR_NOERROR) {
         gWinWaveOut = nullptr;
         // a locked session has no wave device; tests still need word times
@@ -1685,7 +1696,12 @@ void TtsProcessEvents() {
     }
 }
 
+static bool gTtsSuppressIdle = false;
 static bool gTtsTestPumpOnSpeak = false;
+
+bool TtsSuppressIdle() {
+    return gTtsSuppressIdle;
+}
 constexpr DWORD kTtsTestPumpMs = 3000;
 
 // -for-testing: the next TtsSpeakUtf8 dispatches window messages the way a
@@ -1743,6 +1759,7 @@ bool TtsSpeakUtf8(Str text) {
     wstr::Free(gTtsSpokenText);
     gTtsSpokenText = wstr::Dup(textW);
     gTtsActive = true;
+    gTtsSuppressIdle = false;
     dbgtts("speak ok utf8=%d active=1\n", text.len);
     return true;
 }
@@ -1795,13 +1812,15 @@ int TtsGetSpokenPosUtf8() {
 
 void TtsStop() {
     dbgtts("stop active=%d\n", (int)gTtsActive);
+    // hold the session before the purge: Speak can dispatch the end event
+    gTtsSuppressIdle = true;
+    gTtsActive = false;
+    gTtsQueuedStarted = false;
     if (gTtsBackend == TtsBackend::WinRt) {
         WinTtsStop();
     } else {
         SapiStop();
     }
-    gTtsActive = false;
-    gTtsQueuedStarted = false;
 }
 
 // WinRT OneCore plus SAPI. Same token id once.

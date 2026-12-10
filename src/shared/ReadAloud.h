@@ -41,6 +41,16 @@ inline bool TtsTakeFlag(bool* flag) {
 void TtsStop();
 void TtsRelease();
 
+// true from TtsStop until the next utterance is actually speaking. A stop can
+// deliver the end event late; that must not start another chunk of the old text.
+#if OS_WIN && !defined(SUMATRA_NG)
+bool TtsSuppressIdle();
+#else
+inline bool TtsSuppressIdle() {
+    return false;
+}
+#endif
+
 bool TtsIsSpeaking();
 bool ReadAloudIsPlaying();
 bool ReadAloudNarrationTick(MainWindow*);

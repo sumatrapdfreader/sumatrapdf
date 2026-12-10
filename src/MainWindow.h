@@ -759,6 +759,12 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     Annotation* contextMenuHighlightAnnot = nullptr;
     Point contextMenuPt;
     bool contextMenuPtValid = false;
+    // where the click was on the page. Read aloud scrolls while the menu's
+    // message loop runs, so a screen point no longer hits the clicked line
+    int contextMenuPageNo = 0;
+    PointF contextMenuPagePt{};
+    int contextMenuReadPage = 0;
+    int contextMenuReadGlyph = -1;
     HBRUSH brControlBgColor = nullptr;
 
     DocControllerCallback* cbHandler = nullptr;
