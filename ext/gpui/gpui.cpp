@@ -2308,6 +2308,60 @@ bool PlatMemCommit(void* base, uint64_t size, bool largePages) {
 }
 }
 
+#line 1 "src/gpui/accessibility_roles.cpp"
+
+namespace gpui {
+
+static const char kRoleNames[] =
+    "Unknown\0TextRun\0Cell\0Label\0Image\0Link\0Row\0ListItem\0ListMarker\0"
+    "TreeItem\0ListBoxOption\0MenuItem\0MenuListOption\0Paragraph\0CheckBox\0"
+    "RadioButton\0TextInput\0Button\0DefaultButton\0Pane\0RowHeader\0"
+    "ColumnHeader\0RowGroup\0List\0Table\0LayoutTableCell\0LayoutTableRow\0"
+    "LayoutTable\0Switch\0Menu\0MultilineTextInput\0SearchInput\0DateInput\0"
+    "DateTimeInput\0WeekInput\0MonthInput\0TimeInput\0EmailInput\0NumberInput\0"
+    "PasswordInput\0PhoneNumberInput\0UrlInput\0Abbr\0Alert\0AlertDialog\0"
+    "Application\0Article\0Audio\0Banner\0Blockquote\0Canvas\0Caption\0Caret\0"
+    "Code\0ColorWell\0ComboBox\0EditableComboBox\0Complementary\0Comment\0"
+    "ContentDeletion\0ContentInsertion\0ContentInfo\0Definition\0DescriptionLis"
+    "t\0"
+    "Details\0Dialog\0DisclosureTriangle\0Document\0EmbeddedObject\0Emphasis\0"
+    "Feed\0FigureCaption\0Figure\0Footer\0Form\0Grid\0GridCell\0Group\0Header\0"
+    "Heading\0Iframe\0IframePresentational\0ImeCandidate\0Keyboard\0Legend\0"
+    "LineBreak\0ListBox\0Log\0Main\0Mark\0Marquee\0Math\0MenuBar\0"
+    "MenuItemCheckBox\0MenuItemRadio\0MenuListPopup\0Meter\0Navigation\0Note\0"
+    "PluginObject\0ProgressIndicator\0RadioGroup\0Region\0RootWebArea\0Ruby\0"
+    "RubyAnnotation\0ScrollBar\0ScrollView\0Search\0Section\0SectionFooter\0"
+    "SectionHeader\0Slider\0SpinButton\0Splitter\0Status\0Strong\0Suggestion\0"
+    "SvgRoot\0Tab\0TabList\0TabPanel\0Term\0Time\0Timer\0TitleBar\0Toolbar\0"
+    "Tooltip\0Tree\0TreeGrid\0Video\0WebView\0Window\0PdfActionableHighlight\0"
+    "PdfRoot\0GraphicsDocument\0GraphicsObject\0GraphicsSymbol\0DocAbstract\0"
+    "DocAcknowledgements\0DocAfterword\0DocAppendix\0DocBackLink\0DocBiblioEntr"
+    "y\0"
+    "DocBibliography\0DocBiblioRef\0DocChapter\0DocColophon\0DocConclusion\0"
+    "DocCover\0DocCredit\0DocCredits\0DocDedication\0DocEndnote\0DocEndnotes\0"
+    "DocEpigraph\0DocEpilogue\0DocErrata\0DocExample\0DocFootnote\0DocForeword"
+    "\0"
+    "DocGlossary\0DocGlossRef\0DocIndex\0DocIntroduction\0DocNoteRef\0DocNotice"
+    "\0"
+    "DocPageBreak\0DocPageFooter\0DocPageHeader\0DocPageList\0DocPart\0DocPrefa"
+    "ce\0"
+    "DocPrologue\0DocPullquote\0DocQna\0DocSubtitle\0DocTip\0DocToc\0ListGrid\0"
+    "Terminal\0";
+
+const char* AccessibilityRoleVariants() {
+    return kRoleNames;
+}
+
+Str AccessibilityRoleVariantName(AccessibilityRole role) {
+    int index = (int)role;
+    if (index <= 0 || index > (int)AccessibilityRole::Terminal) return {};
+    const char* at = kRoleNames;
+    for (int i = 1; i < index; i++) at += strlen(at) + 1;
+    return Str(at);
+}
+
+}
+
 #line 1 "src/gpui/asset_icons.cpp"
 
 namespace gpui {
@@ -4917,8 +4971,8 @@ void AssetsAddDefaultRoots(Str exampleName) {
     }
 }
 
-static bool ReadFileAll(const char* path, Vec<uint8_t>* out) {
-    FILE* f = PlatFileOpen(Str(path), "rb");
+static bool ReadFileAll(Str path, Vec<uint8_t>* out, int maxBytes) {
+    FILE* f = PlatFileOpenRegular(path);
     if (!f) {
         return false;
     }
@@ -4927,7 +4981,7 @@ static bool ReadFileAll(const char* path, Vec<uint8_t>* out) {
         return false;
     }
     long size = ftell(f);
-    if (size < 0 || size > 8 * 1024 * 1024) {
+    if (size < 0 || size > maxBytes) {
         fclose(f);
         return false;
     }
@@ -4936,23 +4990,28 @@ static bool ReadFileAll(const char* path, Vec<uint8_t>* out) {
         return false;
     }
     VecReset(*out);
-    int n = (int)size;
-    if (n == 0) {
-        fclose(f);
-        return true;
+    int initial = (int)size;
+    bool ok = true;
+    if (initial > 0) {
+        uint8_t* buf = VecAppendBlanks(*out, initial);
+        ok = buf && fread(buf, 1, (size_t)initial, f) == (size_t)initial;
     }
-    uint8_t* buf = VecAppendBlanks(*out, n);
-    if (!buf) {
-        fclose(f);
-        return false;
+
+    uint8_t tail[4096];
+    while (ok && !feof(f)) {
+        int room = maxBytes - len(*out);
+        int got = (int)fread(tail, 1, (size_t)std::min(room + 1, 4096), f);
+        if (got > room || ferror(f)) {
+            ok = false;
+        } else if (got > 0) {
+            uint8_t* dst = VecAppendBlanks(*out, got);
+            if (dst) memcpy(dst, tail, (size_t)got);
+            ok = dst != nullptr;
+        }
     }
-    size_t got = fread(buf, 1, (size_t)n, f);
     fclose(f);
-    if ((int)got != n) {
-        VecReset(*out);
-        return false;
-    }
-    return true;
+    if (!ok) VecReset(*out);
+    return ok;
 }
 
 bool AssetsFindDir(Str relDir, char* out, int cap) {
@@ -4980,7 +5039,7 @@ static TempStr AssetRelPathTemp(Str relPath) {
     return rel;
 }
 
-bool AssetsLoad(Str relPath, Vec<uint8_t>* out) {
+static bool LoadAsset(Str relPath, Vec<uint8_t>* out, int maxFileBytes) {
     if (!relPath.s || len(relPath) <= 0 || !out) {
         return false;
     }
@@ -4991,11 +5050,20 @@ bool AssetsLoad(Str relPath, Vec<uint8_t>* out) {
 
     for (int i = 0; i < gRootN; i++) {
         TempStr full = gpui_assets_JoinPathTemp(Str(gRoots[i]), rel);
-        if (ReadFileAll(full.s, out)) {
+        if (ReadFileAll(full, out, maxFileBytes)) {
             return true;
         }
     }
     return false;
+}
+
+bool AssetsLoad(Str relPath, Vec<uint8_t>* out) {
+    return LoadAsset(relPath, out, 8 * 1024 * 1024);
+}
+
+bool AssetsLoadImage(Str relPath, Vec<uint8_t>* out) {
+
+    return LoadAsset(relPath, out, 128 * 1024 * 1024);
 }
 
 TempStr AssetsLoadTextTemp(Str relPath) {
@@ -5612,6 +5680,1464 @@ void DrawOpsBuilder::Text(float x, float y, float size, float textLength,
 
 void DrawOpsBuilder::End() {
     Op(kOpEnd);
+}
+
+}
+
+#line 1 "src/gpui/driver_encoder_unsupported.cpp"
+
+#if !GPUI_DRIVER_ENCODER_SUPPORTED
+
+namespace gpui {
+
+DriverEncoder* DriverEncoderOpen(Str, int, int, int, StrBuilder* error) {
+    if (error)
+        error
+            ->Append(StrL("recording encoder is unavailable on this platform"));
+    return nullptr;
+}
+
+bool DriverEncoderWrite(DriverEncoder*, const uint8_t*, int) {
+    return false;
+}
+
+bool DriverEncoderFinish(DriverEncoder*, StrBuilder*) {
+    return false;
+}
+
+void DriverEncoderCancel(DriverEncoder*) {}
+
+}
+
+#endif
+
+#line 1 "src/gpui/driver_recording.cpp"
+
+#if GPUI_DRIVER_RECORDING
+
+#include <math.h>
+
+namespace gpui {
+
+struct DriverRecording {
+    Mutex mutex;
+    CondVar ready;
+    DriverEncoder* encoder = nullptr;
+    Str path;
+    Str error;
+    uint8_t* scratch = nullptr;
+    uint8_t* pending = nullptr;
+    int byteCount = 0;
+    int width = 0;
+    int height = 0;
+    int fps = 30;
+    double startedAt = 0;
+    int64_t pendingSlot = -1;
+    int64_t finalSlot = -1;
+    int64_t frames = 0;
+    int64_t captured = 0;
+    int64_t repeated = 0;
+    bool stopping = false;
+    bool cancelled = false;
+    bool finished = false;
+    bool detached = false;
+    EntityId timerOwner = {};
+    int timer = 0;
+    int windowId = 0;
+
+    ~DriverRecording() {
+        Free(nullptr, scratch);
+        Free(nullptr, pending);
+        StrFree(error);
+        StrFree(path);
+    }
+
+    int64_t SlotAt(double time) const {
+        return (int64_t)floor((time - startedAt) * fps);
+    }
+
+    void Capture(Window* win) {
+        mutex.Lock();
+        bool stopped = stopping || finished;
+        mutex.Unlock();
+        if (stopped) return;
+        double now = TimeNow();
+        if (!DriverCaptureFrame(win, width, height, scratch)) return;
+        mutex.Lock();
+        if (!finished) {
+            std::swap(scratch, pending);
+            pendingSlot = SlotAt(now);
+            captured++;
+            ready.WakeOne();
+        }
+        mutex.Unlock();
+    }
+
+    void StopTimer(App* app) {
+        if (!timerOwner.IsValid()) return;
+        for (Window* win : app->windows) {
+            if (win && win->driverId == windowId) WindowCancelTimer(win, timer);
+        }
+        EntityDrop(app, timerOwner);
+        timerOwner = {};
+        timer = 0;
+    }
+};
+
+struct DriverRecordingTick {
+    DriverRecording* recording = nullptr;
+    static void OnTimer(DriverRecordingTick* self, Ctx* cx, const void*) {
+        self->recording->Capture(cx->win);
+    }
+};
+
+static void DriverEncodeRecording(void* data) {
+    auto* recording = (DriverRecording*)data;
+    int bytes = recording->byteCount;
+    auto* prior = (uint8_t*)Alloc(nullptr, bytes);
+    auto* newest = (uint8_t*)Alloc(nullptr, bytes);
+    bool ok = prior && newest;
+    bool hasPrior = false;
+    bool stopped = false;
+    bool cancelled = false;
+    int64_t written = 0;
+    int64_t repeats = 0;
+
+    while (ok && !stopped) {
+        recording->mutex.Lock();
+        while (recording->pendingSlot < 0 && !recording->stopping) {
+            recording->ready.Wait(&recording->mutex, -1);
+        }
+        int64_t slot = recording->pendingSlot;
+        if (slot >= 0) {
+            std::swap(newest, recording->pending);
+            recording->pendingSlot = -1;
+        }
+        stopped = recording->stopping;
+        cancelled = recording->cancelled;
+        int64_t end = stopped ? recording->finalSlot : slot;
+        recording->mutex.Unlock();
+        if (cancelled) break;
+
+        const uint8_t* older = hasPrior ? prior : newest;
+        while (written < slot && ok) {
+            ok = DriverEncoderWrite(recording->encoder, older, bytes);
+            if (ok) {
+                written++;
+                repeats++;
+            }
+        }
+        if (slot >= 0) {
+            if (slot == written && ok) {
+                ok = DriverEncoderWrite(recording->encoder, newest, bytes);
+                if (ok) written++;
+            }
+            std::swap(prior, newest);
+            hasPrior = true;
+        }
+        while (stopped && hasPrior && written <= end && ok) {
+            ok = DriverEncoderWrite(recording->encoder, prior, bytes);
+            if (ok) {
+                written++;
+                repeats++;
+            }
+        }
+    }
+    StrBuilder error;
+    if (cancelled || !ok) {
+        DriverEncoderCancel(recording->encoder);
+        if (!cancelled)
+            error.Append(StrL("the encoder could not write a frame"));
+    } else if (!DriverEncoderFinish(recording->encoder, &error) &&
+               !len(error)) {
+        error.Append(StrL("the encoder could not finish"));
+    }
+    Free(nullptr, newest);
+    Free(nullptr, prior);
+    recording->mutex.Lock();
+    recording->encoder = nullptr;
+    recording->error = error.TakeStr();
+    recording->frames = written;
+    recording->repeated = repeats;
+    recording->finished = true;
+    bool detached = recording->detached;
+    recording->ready.WakeAll();
+    recording->mutex.Unlock();
+    if (detached) delete recording;
+}
+
+const char* DriverRecordingStart(DriverSession* session, Window* win, Str path,
+                                 int fps, JsonWriter* reply) {
+    if (session->recording) return "a recording is already active";
+    float scale = win->paint.dpi > 0 ? win->paint.dpi / 96.f : 1.f;
+    int width = (int)roundf(win->paint.viewW * scale);
+    int height = (int)roundf(win->paint.viewH * scale);
+    int64_t bytes = (int64_t)width * height * 4;
+    if (width <= 0 || height <= 0 || bytes > INT32_MAX) {
+        return "the window is too large to record";
+    }
+    auto* recording = new DriverRecording();
+    recording->width = width;
+    recording->height = height;
+    recording->fps = fps;
+    recording->byteCount = (int)bytes;
+    recording->path = StrDup(path);
+    recording->windowId = win->driverId;
+    recording->scratch = (uint8_t*)Alloc(nullptr, (int)bytes);
+    recording->pending = (uint8_t*)Alloc(nullptr, (int)bytes);
+    if (!recording->scratch || !recording->pending) {
+        delete recording;
+        return "could not allocate recording frames";
+    }
+    StrBuilder error;
+    recording->encoder = DriverEncoderOpen(path, width, height, fps, &error);
+    if (!recording->encoder) {
+        delete recording;
+        return len(error) ? StrDupTemp(Str(error.els, len(error))).s
+                          : "could not start the encoder";
+    }
+    recording->startedAt = TimeNow();
+    recording->Capture(win);
+    if (recording->pendingSlot < 0) {
+        DriverEncoderCancel(recording->encoder);
+        delete recording;
+        return "could not capture the first frame";
+    }
+    if (!PlatThreadRun(MkFunc0(DriverEncodeRecording, (void*)recording))) {
+        DriverEncoderCancel(recording->encoder);
+        delete recording;
+        return "could not start the encoder thread";
+    }
+    auto tick = EntityNewState<DriverRecordingTick>(win->app);
+    tick.Get(win->app)->recording = recording;
+    recording->timerOwner = tick.id;
+    recording->timer =
+        WindowSetInterval(win, std::max(1000 / fps, 1),
+                          ListenTo(tick, &DriverRecordingTick::OnTimer));
+    session->recording = recording;
+    reply->String("path", path);
+    reply->Number("fps", fps);
+    reply->Number("width", width);
+    reply->Number("height", height);
+    return nullptr;
+}
+
+const char* DriverRecordingStop(DriverSession* session, JsonWriter* reply) {
+    DriverRecording* recording = session->recording;
+    if (!recording) return "no recording is active";
+    recording->StopTimer(session->app);
+    recording->mutex.Lock();
+    if (!recording->stopping) {
+        recording->stopping = true;
+        recording->finalSlot = recording->SlotAt(TimeNow());
+        recording->ready.WakeOne();
+    }
+    bool finished = recording->finished;
+    recording->mutex.Unlock();
+    if (!finished) {
+        session->waitMs = 16;
+        session->waitingForRecording = true;
+        return nullptr;
+    }
+    session->waitingForRecording = false;
+    session->recording = nullptr;
+    const char* error =
+        len(recording->error) ? StrDupTemp(recording->error).s : nullptr;
+    if (!error) {
+        reply->String("path", recording->path);
+        reply->Number("frames", (double)recording->frames);
+        reply->Number("captured_frames", (double)recording->captured);
+        reply->Number("repeated_frames", (double)recording->repeated);
+    }
+    delete recording;
+    return error;
+}
+
+void DriverRecordingCancel(DriverSession* session) {
+    DriverRecording* recording = session->recording;
+    if (!recording) return;
+    session->recording = nullptr;
+    recording->StopTimer(session->app);
+    recording->mutex.Lock();
+    recording->cancelled = true;
+    recording->stopping = true;
+    bool finished = recording->finished;
+    recording->detached = !finished;
+    recording->ready.WakeOne();
+    recording->mutex.Unlock();
+    if (finished) delete recording;
+}
+
+}
+
+#endif
+
+#line 1 "src/gpui/driver_runtime.cpp"
+
+#if GPUI_DRIVER_RUNTIME
+
+#include <stdio.h>
+#include <stdlib.h>
+
+namespace gpui {
+
+struct DriverRuntime {
+    Mutex mutex;
+    CondVar changed;
+    DriverSession session;
+    Str mode;
+    Str request;
+    Str reply;
+    double nextAt = 0;
+    bool waitingForFrame = false;
+    bool waitingForStep = false;
+    bool replyReady = false;
+    bool quit = false;
+    bool stopping = false;
+    bool workerDone = false;
+    bool detached = false;
+
+    ~DriverRuntime() {
+        StrFree(mode);
+        StrFree(request);
+        StrFree(reply);
+    }
+};
+
+static DriverRuntime* gActiveDriver = nullptr;
+
+static Str DriverMode() {
+    Str mode(getenv("GPUI_KIT_DRIVER"));
+    if (StrEq(mode, StrL("stdin"))) return mode;
+    if (StrStartsWith(mode, StrL("socket:")) && len(mode) > 7) return mode;
+    return {};
+}
+
+bool DriverBackgroundRequested() {
+    return DriverMode().s &&
+           !StrEq(Str(getenv("GPUI_KIT_DRIVER_FOREGROUND")), StrL("1"));
+}
+
+void DriverPrepareWindow(int* w, int* h, WinOpts* options) {
+    if (!DriverMode().s) return;
+    if (DriverBackgroundRequested() && DriverSetBackground(true)) {
+        options->focus = false;
+    }
+    const char* size = getenv("GPUI_KIT_DRIVER_SIZE");
+    int width = 0;
+    int height = 0;
+    char extra = 0;
+    if (size && sscanf(size, "%dx%d%c", &width, &height, &extra) == 2 &&
+        width > 0 && height > 0) {
+        *w = width;
+        *h = height;
+    }
+}
+
+static bool DriverStopped(void* user) {
+    auto* runtime = (DriverRuntime*)user;
+    runtime->mutex.Lock();
+    bool stopping = runtime->stopping;
+    runtime->mutex.Unlock();
+    return stopping;
+}
+
+static void DriverPump(void*) {
+    DriverRuntime* runtime = gActiveDriver;
+    if (!runtime) return;
+    runtime->mutex.Lock();
+    Str request = runtime->request;
+    runtime->request = {};
+    bool completingWait = runtime->waitingForFrame;
+    bool continuingPace = runtime->waitingForStep;
+    runtime->waitingForFrame = false;
+    runtime->waitingForStep = false;
+    runtime->mutex.Unlock();
+    if (!request.s && !completingWait && !continuingPace) return;
+
+    StrBuilder reply;
+    auto& session = runtime->session;
+    if (!continuingPace) {
+        Str command = request;
+        if (completingWait) {
+            command = session.waitingForRecording ? StrL("record stop")
+                                                  : StrL("frame");
+        }
+        session.Execute(command, &reply);
+    }
+    StrFree(request);
+    int pacingDelay = -1;
+    if (len(session.pacedSteps)) {
+        pacingDelay = continuingPace ? 0 : session.pacedSteps[0].delayMs;
+        while (pacingDelay == 0) pacingDelay = session.RunPacedStep();
+    }
+
+    runtime->mutex.Lock();
+    if (!continuingPace) {
+        StrFree(runtime->reply);
+        runtime->reply = reply.TakeStr();
+    }
+    if (pacingDelay > 0) {
+        runtime->waitingForStep = true;
+        runtime->nextAt = TimeNow() + (double)pacingDelay / 1000.0;
+    } else if (session.waitMs > 0) {
+        runtime->waitingForFrame = true;
+        runtime->nextAt = TimeNow() + (double)session.waitMs / 1000.0;
+    } else {
+        if (pacingDelay == -2) {
+            StrFree(runtime->reply);
+            runtime->reply = StrDup(
+                StrL("{\"ok\":false,\"error\":\"the target window closed\"}"));
+        }
+        runtime->replyReady = true;
+        runtime->quit = session.quit;
+    }
+    runtime->changed.WakeAll();
+    runtime->mutex.Unlock();
+}
+
+static void DriverWake() {
+    ExecPost(MkFunc0(DriverPump, (void*)nullptr));
+}
+
+static void DriverQuitAfterReply(void*) {
+    DriverRuntime* runtime = gActiveDriver;
+    if (!runtime || !runtime->session.quit) return;
+    App* app = runtime->session.app;
+    if (StrEq(runtime->mode, StrL("stdin")) && runtime->session.failed) {
+        app->exitCode = 1;
+    }
+    AppQuitAll(app);
+}
+
+static void DriverQuitAfterTransportFailure(void*) {
+    DriverRuntime* runtime = gActiveDriver;
+    if (!runtime) return;
+    runtime->session.app->exitCode = 1;
+    AppQuitAll(runtime->session.app);
+}
+
+static bool DriverExchange(DriverRuntime* runtime, Str line, Str* reply) {
+    runtime->mutex.Lock();
+    if (runtime->stopping) {
+        runtime->mutex.Unlock();
+        return false;
+    }
+    runtime->request = StrDup(line);
+    runtime->replyReady = false;
+    DriverWake();
+    while (!runtime->replyReady && !runtime->stopping) {
+        int timeout = -1;
+        if (runtime->nextAt > 0) {
+            double remaining = (runtime->nextAt - TimeNow()) * 1000.0;
+            if (remaining <= 0) {
+                runtime->nextAt = 0;
+                DriverWake();
+            } else {
+                timeout = remaining < 1000 ? (int)remaining + 1 : 1000;
+            }
+        }
+        runtime->changed.Wait(&runtime->mutex, timeout);
+    }
+    *reply = runtime->reply;
+    runtime->reply = {};
+    bool keepGoing = !runtime->quit && !runtime->stopping;
+    runtime->mutex.Unlock();
+    return keepGoing;
+}
+
+static void DriverReadCommands(void* user) {
+    auto* runtime = (DriverRuntime*)user;
+    StrBuilder error;
+    DriverTransport* transport = DriverTransportOpen(runtime->mode, &error);
+    if (transport) {
+        StrBuilder line;
+        for (;;) {
+            if (!DriverTransportReadLine(transport, &line, DriverStopped,
+                                         runtime)) {
+                if (!DriverStopped(runtime) &&
+                    StrEq(runtime->mode, StrL("stdin"))) {
+                    Str reply;
+                    DriverExchange(runtime, StrL("quit"), &reply);
+                    StrFree(reply);
+                }
+                break;
+            }
+            Str reply;
+            bool keepGoing =
+                DriverExchange(runtime, Str(line.els, len(line)), &reply);
+            if (len(reply)) DriverTransportWriteLine(transport, reply);
+            StrFree(reply);
+            if (!keepGoing) break;
+        }
+        DriverTransportClose(transport);
+    } else {
+        logf("GPUI driver transport: %s\n", Str(error.els, len(error)));
+        ExecPost(MkFunc0(DriverQuitAfterTransportFailure, (void*)nullptr));
+    }
+    runtime->mutex.Lock();
+    runtime->workerDone = true;
+    bool detached = runtime->detached;
+    bool quit = runtime->quit && !runtime->stopping;
+    if (quit) ExecPost(MkFunc0(DriverQuitAfterReply, (void*)nullptr));
+    runtime->changed.WakeAll();
+    runtime->mutex.Unlock();
+    if (detached) delete runtime;
+}
+
+void DriverWindowReady(Window* win, Str title, int width, int height) {
+    Str mode = DriverMode();
+    if (!mode.s || !win) return;
+    win->driverTitle = StrDup(title);
+    win->driverObserved = true;
+    if (win->paint.viewW <= 0) win->paint.viewW = (float)width;
+    if (win->paint.viewH <= 0) win->paint.viewH = (float)height;
+    if (gActiveDriver) return;
+    auto* runtime = new DriverRuntime();
+    runtime->mode = StrDup(mode);
+    runtime->session.app = win->app;
+    runtime->session.pace = true;
+    gActiveDriver = runtime;
+    if (!PlatThreadRun(MkFunc0(DriverReadCommands, (void*)runtime))) {
+        gActiveDriver = nullptr;
+        delete runtime;
+    }
+}
+
+void DriverStop(App* app) {
+    DriverRuntime* runtime = gActiveDriver;
+    if (!runtime || runtime->session.app != app) return;
+    gActiveDriver = nullptr;
+    DriverRecordingCancel(&runtime->session);
+    DriverSetBackground(false);
+    runtime->mutex.Lock();
+    runtime->stopping = true;
+    runtime->changed.WakeAll();
+    double deadline = TimeNow() + 0.25;
+    while (!runtime->workerDone && TimeNow() < deadline) {
+        runtime->changed.Wait(&runtime->mutex, 25);
+    }
+    bool done = runtime->workerDone;
+    runtime->detached = !done;
+    runtime->mutex.Unlock();
+    if (done) delete runtime;
+}
+
+}
+
+#endif
+
+#line 1 "src/gpui/driver_transport_unsupported.cpp"
+
+#if !GPUI_DRIVER_TRANSPORT_SUPPORTED
+namespace gpui {
+
+DriverTransport* DriverTransportOpen(Str, StrBuilder* error) {
+    if (error)
+        error->Append(StrL("the driver transport needs a desktop platform"));
+    return nullptr;
+}
+
+bool DriverTransportReadLine(DriverTransport*, StrBuilder*,
+                             DriverTransportStopping, void*) {
+    return false;
+}
+
+bool DriverTransportWriteLine(DriverTransport*, Str) {
+    return false;
+}
+
+void DriverTransportClose(DriverTransport*) {}
+
+}
+#endif
+
+#line 1 "src/gpui/driver.cpp"
+
+namespace gpui {
+
+struct DriverTokens {
+    ArenaVec<Str> words;
+    int next = 0;
+
+    Str Peek(int ahead = 0) const {
+        int at = next + ahead;
+        return at < len(words) ? words[at] : Str{};
+    }
+
+    Str Take() {
+        Str token = Peek();
+        if (token.s) next++;
+        return token;
+    }
+};
+
+static bool DriverIsSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' ||
+           c == '\f';
+}
+
+static bool DriverTokenize(Arena* arena, Str line, DriverTokens* tokens) {
+    int at = 0;
+    while (at < len(line)) {
+        while (at < len(line) && DriverIsSpace(line.s[at])) at++;
+        if (at == len(line)) break;
+        StrBuilder word(arena);
+        while (at < len(line) && !DriverIsSpace(line.s[at])) {
+            char c = line.s[at++];
+            if (c != '"' && c != '\'') {
+                word.AppendChar(c);
+                continue;
+            }
+            char quote = c;
+            while (at < len(line) && line.s[at] != quote) {
+                c = line.s[at++];
+                if (quote == '"' && c == '\\' && at < len(line)) {
+                    c = line.s[at++];
+                    if (c == 'n') c = '\n';
+                    if (c == 't') c = '\t';
+                }
+                word.AppendChar(c);
+            }
+            if (at == len(line)) return false;
+            at++;
+        }
+        Str value = len(word) ? word.TakeStr() : StrL("");
+        if (!tokens->words.Append(arena, value)) return false;
+    }
+    return true;
+}
+
+static bool DriverNumber(Str token, float* value) {
+    if (!len(token) || len(token) >= 64) return false;
+    char copy[64];
+    memcpy(copy, token.s, len(token));
+    copy[len(token)] = 0;
+    char* end = nullptr;
+    float number = strtof(copy, &end);
+    if (end != copy + len(token) || !isfinite(number)) return false;
+    *value = number;
+    return true;
+}
+
+static bool DriverIndex(Str token, int* value) {
+    if (!len(token)) return false;
+    int result = 0;
+    for (int i = 0; i < len(token); i++) {
+        int digit = token.s[i] - '0';
+        if (digit < 0 || digit > 9 || result > (INT32_MAX - digit) / 10) {
+            return false;
+        }
+        result = result * 10 + digit;
+    }
+    *value = result;
+    return true;
+}
+
+struct DriverSelector {
+    Str id;
+    Str label;
+    Str role;
+    Str within;
+    int nth = -1;
+};
+
+struct DriverTarget {
+    DriverSelector selector;
+    Point position = {};
+    bool hasPosition = false;
+};
+
+static Str DriverOption(Str token, Str prefix) {
+    if (!StrStartsWith(token, prefix)) return {};
+    return Str(token.s + len(prefix), len(token) - len(prefix));
+}
+
+static const char* DriverParseSelector(DriverTokens* tokens,
+                                       DriverSelector* selector) {
+    struct Field {
+        Str prefix;
+        Str DriverSelector::* slot;
+    };
+    const Field fields[] = {{StrL("id:"), &DriverSelector::id},
+                            {StrL("label:"), &DriverSelector::label},
+                            {StrL("role:"), &DriverSelector::role},
+                            {StrL("within="), &DriverSelector::within}};
+    while (Str word = tokens->Peek()) {
+        Str value = DriverOption(word, StrL("nth="));
+        if (value.s) {
+            if (selector->nth >= 0) break;
+            if (!DriverIndex(value, &selector->nth)) {
+                return "nth must be a zero-based index";
+            }
+            tokens->Take();
+            continue;
+        }
+        Str* field = nullptr;
+        for (const Field& candidate : fields) {
+            value = DriverOption(word, candidate.prefix);
+            if (value.s) {
+                field = &(selector->*(candidate.slot));
+                break;
+            }
+        }
+        if (!field || field->s) break;
+        if (len(value) == 0) return "empty selector term";
+        *field = value;
+        tokens->Take();
+    }
+    if (!selector->id.s && !selector->label.s && !selector->role.s) {
+        return "a selector needs id:, label: or role:";
+    }
+    return nullptr;
+}
+
+static const char* DriverParseTarget(DriverTokens* tokens,
+                                     DriverTarget* target) {
+    if (DriverNumber(tokens->Peek(), &target->position.x) &&
+        DriverNumber(tokens->Peek(1), &target->position.y)) {
+        target->hasPosition = true;
+        tokens->next += 2;
+        return nullptr;
+    }
+    return DriverParseSelector(tokens, &target->selector);
+}
+
+static void DriverError(DriverSession* session, StrBuilder* reply,
+                        const char* error) {
+    session->failed = true;
+    JsonWriter out{reply};
+    out.BeginObject();
+    out.Bool("ok", false);
+    out.String("error", Str(error));
+    out.EndObject();
+}
+
+static void DriverFrame(Window* win) {
+    if (!win || !win->running) return;
+    win->driverObserved = true;
+    WindowDrawFrameHeadless(win, win->paint.viewW, win->paint.viewH);
+    if (win->plat) AppInvalidate(win);
+}
+
+static bool DriverNodeVisible(const Window* win, const AccessibilityNode& n) {
+    Bounds content = {0, 0, win->paint.viewW, win->paint.viewH};
+    Bounds visible = BoundsIntersect(content, n.bounds);
+    return visible.w > 0 && visible.h > 0;
+}
+
+static Str DriverNormalizedRole(Arena* arena, Str name) {
+    if (!name.s) return {};
+    StrBuilder text(arena);
+    for (int i = 0; i < len(name); i++) {
+        char ch = name.s[i];
+        if (ch == '-' || ch == '_' || DriverIsSpace(ch)) continue;
+        if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 'a' - 'A');
+        text.AppendChar(ch);
+    }
+    return text.TakeStr();
+}
+
+static bool DriverMatches(Arena* arena, const Window* win, int index,
+                          const DriverSelector& selector) {
+    const AccessibilityNode& node = win->accessibility[index];
+    if (selector.id.s && !StrEq(selector.id, node.info.authorId) &&
+        !StrEq(selector.id, node.elementName)) {
+        return false;
+    }
+    if (selector.label.s && !StrEq(selector.label, node.info.PlatformName())) {
+        return false;
+    }
+    if (selector.role.s &&
+        !StrEq(selector.role,
+               DriverNormalizedRole(
+                   arena, AccessibilityRoleVariantName(node.info.role)))) {
+        return false;
+    }
+    if (selector.within.s) {
+        for (const PaintIdLink* path = node.driverPath; path;
+             path = path->parent) {
+            if (StrEq(selector.within, path->id)) return true;
+        }
+        for (int parent = node.parent; parent >= 0;) {
+            const AccessibilityNode& ancestor = win->accessibility[parent];
+            if (StrEq(selector.within, ancestor.info.authorId)) return true;
+            parent = ancestor.parent;
+        }
+        return false;
+    }
+    return true;
+}
+
+static void DriverMatchesSorted(Arena* arena, const Window* win,
+                                DriverSelector selector,
+                                ArenaVec<int>* indices) {
+    selector.role = DriverNormalizedRole(arena, selector.role);
+    for (int i = 0; i < len(win->accessibility); i++) {
+        if (!DriverMatches(arena, win, i, selector)) continue;
+        Bounds bounds = win->accessibility[i].bounds;
+        int j = len(*indices);
+        if (!indices->Append(arena, i)) return;
+        while (j > 0) {
+            Bounds previous = win->accessibility[(*indices)[j - 1]].bounds;
+            if (previous.y < bounds.y ||
+                (previous.y == bounds.y && previous.x <= bounds.x)) {
+                break;
+            }
+            (*indices)[j] = (*indices)[j - 1];
+            j--;
+        }
+        (*indices)[j] = i;
+    }
+}
+
+static const char* DriverResolve(Arena* arena, const Window* win,
+                                 const DriverTarget& target, bool activates,
+                                 Point* at) {
+    if (target.hasPosition) {
+        *at = target.position;
+        return nullptr;
+    }
+    ArenaVec<int> matches;
+    DriverMatchesSorted(arena, win, target.selector, &matches);
+    if (!len(matches)) return "no element matches the selector";
+    int chosen = target.selector.nth;
+    if (chosen >= len(matches)) return "selector index is out of range";
+    if (chosen < 0 && len(matches) == 1) chosen = 0;
+    if (chosen < 0) {
+        for (int i = 0; i < len(matches); i++) {
+            if (!DriverNodeVisible(win, win->accessibility[matches[i]]))
+                continue;
+            if (chosen >= 0)
+                return "multiple visible elements match the selector";
+            chosen = i;
+        }
+    }
+    if (chosen < 0) return "multiple hidden elements match the selector";
+    const AccessibilityNode& node = win->accessibility[matches[chosen]];
+    if (!DriverNodeVisible(win, node)) return "the target element is hidden";
+    if (activates && node.info.disabled)
+        return "the target element is disabled";
+    *at = {node.bounds.x + node.bounds.w / 2,
+           node.bounds.y + node.bounds.h / 2};
+    return nullptr;
+}
+
+static void DriverNullableString(JsonWriter* out, const char* key, Str value) {
+    if (value.s)
+        out->String(key, value);
+    else
+        out->Null(key);
+}
+
+static void DriverElement(Arena* arena, JsonWriter* out, const Window* win,
+                          const AccessibilityNode& node) {
+    out->BeginObject();
+    const auto& info = node.info;
+    DriverNullableString(
+        out, "role",
+        DriverNormalizedRole(arena, AccessibilityRoleVariantName(info.role)));
+    DriverNullableString(out, "label", info.PlatformName());
+    DriverNullableString(out, "value", WindowAccessibilityTextValue(node));
+    out->BeginObject("bounds");
+    out->Number("x", node.bounds.x);
+    out->Number("y", node.bounds.y);
+    out->Number("width", node.bounds.w);
+    out->Number("height", node.bounds.h);
+    out->EndObject();
+    out->Bool("visible", DriverNodeVisible(win, node));
+    if (node.focusId)
+        out->Bool("focused", win->focusId == node.focusId);
+    else
+        out->Null("focused");
+    out->Bool("disabled", info.disabled);
+    out->BeginArray("path");
+    ArenaVec<Str> path;
+    for (const PaintIdLink* id = node.driverPath; id; id = id->parent) {
+        if (id->id.s) path.Append(arena, id->id);
+    }
+    for (int i = len(path) - 1; i >= 0; i--) {
+        out->String(nullptr, path[i]);
+    }
+    out->EndArray();
+    if (info.toggled != AccessibilityToggled::Unset) {
+        if (info.toggled == AccessibilityToggled::Mixed)
+            out->String("checked", StrL("mixed"));
+        else
+            out->Bool("checked", info.toggled == AccessibilityToggled::True);
+    }
+    if (info.hasSelected) out->Bool("selected", info.selected);
+    if (info.hasExpanded) out->Bool("expanded", info.expanded);
+    out->EndObject();
+}
+
+static const char* DriverModifiers(Str list, Modifiers* modifiers) {
+    if (!len(list)) return "empty modifier list";
+    for (int start = 0; start < len(list);) {
+        int end = start;
+        while (end < len(list) && list.s[end] != ',') end++;
+        Str name(list.s + start, end - start);
+        if (StrEq(name, StrL("shift"))) {
+            modifiers->shift = true;
+        } else if (StrEq(name, StrL("ctrl")) || StrEq(name, StrL("control"))) {
+            modifiers->control = true;
+        } else if (StrEq(name, StrL("alt")) || StrEq(name, StrL("option"))) {
+            modifiers->alt = true;
+        } else if (StrEq(name, StrL("cmd")) || StrEq(name, StrL("super"))) {
+            modifiers->platform = true;
+        } else if (StrEq(name, StrL("secondary"))) {
+            if (PlatSecondaryIsCommand())
+                modifiers->platform = true;
+            else
+                modifiers->control = true;
+        } else {
+            return "unknown modifier";
+        }
+        start = end + 1;
+    }
+    return nullptr;
+}
+
+struct DriverPointerOptions {
+    MouseButton button = MouseButton::Left;
+    int count = 0;
+    Modifiers mods = {};
+};
+
+static const char* DriverParsePointerOptions(DriverTokens* tokens,
+                                             DriverPointerOptions* options) {
+    while (Str word = tokens->Take()) {
+        if (StrEq(word, StrL("left")))
+            options->button = MouseButton::Left;
+        else if (StrEq(word, StrL("right")))
+            options->button = MouseButton::Right;
+        else if (StrEq(word, StrL("middle")))
+            options->button = MouseButton::Middle;
+        else if (Str mods = DriverOption(word, StrL("mods=")); mods.s) {
+            if (const char* error = DriverModifiers(mods, &options->mods)) {
+                return error;
+            }
+        } else if (Str count = DriverOption(word, StrL("count=")); count.s) {
+            if (!DriverIndex(count, &options->count) || options->count < 1 ||
+                options->count > 3) {
+                return "click count must be between 1 and 3";
+            }
+        } else {
+            return "unexpected pointer option";
+        }
+    }
+    return nullptr;
+}
+
+static void DriverDispatch(Window* win, PlatformInput input) {
+    WindowDispatchInput(win, &input);
+    TestFlushEffects(win->app);
+    DriverFrame(win);
+}
+
+static int DriverBeginClick(DriverSession* session, Window* win, Point at,
+                            DriverPointerOptions options) {
+    double now = TimeNow();
+    float dx = at.x - session->lastClick.x;
+    float dy = at.y - session->lastClick.y;
+    bool repeated = session->pointerWindow == win &&
+                    session->lastButton == options.button &&
+                    now - session->lastClickAt <= 0.5 &&
+                    dx * dx + dy * dy <= 16;
+    int count = options.count;
+    if (!count) count = repeated ? std::min(session->clickCount + 1, 3) : 1;
+    session->pointerWindow = win;
+    session->lastClick = at;
+    session->lastClickAt = now;
+    session->lastButton = options.button;
+    session->pressedButton = options.button;
+    session->clickCount = count;
+    session->pressed = true;
+    return count;
+}
+
+static const char* DriverPointer(DriverSession* session, Arena* arena,
+                                 Window* win, Str verb, DriverTokens* tokens,
+                                 JsonWriter* out) {
+    DriverTarget target;
+    if (const char* error = DriverParseTarget(tokens, &target)) return error;
+    DriverPointerOptions options;
+    if (const char* error = DriverParsePointerOptions(tokens, &options)) {
+        return error;
+    }
+    bool move = StrEq(verb, StrL("move"));
+    bool click = StrEq(verb, StrL("click"));
+    bool down = StrEq(verb, StrL("down"));
+    Point at;
+    if (const char* error =
+            DriverResolve(arena, win, target, click || down, &at)) {
+        return error;
+    }
+    if (options.mods.shift || options.mods.control || options.mods.alt ||
+        options.mods.platform) {
+        WindowModifiersChanged(win, options.mods);
+    }
+    DriverDispatch(win, InputMouseMove(at.x, at.y, session->pressed,
+                                       session->pressedButton, options.mods));
+    int count = session->clickCount ? session->clickCount : 1;
+    if (click || down) {
+        count = DriverBeginClick(session, win, at, options);
+        DriverDispatch(win, InputMouseDown(options.button, at.x, at.y,
+                                           options.mods, count, false));
+    }
+    if (!move && !down) {
+        session->pressed = false;
+        DriverDispatch(
+            win, InputMouseUp(options.button, at.x, at.y, options.mods, count));
+    }
+    WindowModifiersChanged(win, {});
+    out->Number("x", at.x);
+    out->Number("y", at.y);
+    if (click || down) out->Number("clicks", count);
+    return nullptr;
+}
+
+static const char* DriverDrag(DriverSession* session, Arena* arena, Window* win,
+                              DriverTokens* tokens) {
+    DriverTarget from;
+    DriverTarget to;
+    if (const char* error = DriverParseTarget(tokens, &from)) return error;
+    if (StrEq(tokens->Peek(), StrL("to"))) tokens->Take();
+    if (const char* error = DriverParseTarget(tokens, &to)) return error;
+    int steps = 0;
+    int durationMs = 0;
+    DriverPointerOptions options;
+    while (Str option = tokens->Take()) {
+        if (Str value = DriverOption(option, StrL("steps=")); value.s) {
+            if (!DriverIndex(value, &steps) || steps < 1 || steps > 10000) {
+                return "drag steps must be a positive index";
+            }
+        } else if (Str duration = DriverOption(option, StrL("duration="));
+                   duration.s) {
+            if (!DriverIndex(duration, &durationMs))
+                return "invalid drag duration";
+        } else if (Str mods = DriverOption(option, StrL("mods=")); mods.s) {
+            if (const char* error = DriverModifiers(mods, &options.mods)) {
+                return error;
+            }
+        } else {
+            return "unexpected drag option";
+        }
+    }
+    if (!steps) steps = durationMs > 0 ? ClampI(durationMs / 16, 1, 10000) : 8;
+    Point start;
+    Point end;
+    if (const char* error = DriverResolve(arena, win, from, true, &start))
+        return error;
+    if (const char* error = DriverResolve(arena, win, to, false, &end))
+        return error;
+    WindowModifiersChanged(win, options.mods);
+    DriverDispatch(win, InputMouseMove(start.x, start.y, false,
+                                       MouseButton::Left, options.mods));
+    int count = DriverBeginClick(session, win, start, options);
+    DriverDispatch(win, InputMouseDown(MouseButton::Left, start.x, start.y,
+                                       options.mods, count, false));
+    if (session->pace && durationMs > 0) {
+        session->pacedWindowId = win->driverId;
+        int elapsed = 0;
+        for (int i = 1; i <= steps; i++) {
+            float progress = (float)i / (float)steps;
+            float x = start.x + (end.x - start.x) * progress;
+            float y = start.y + (end.y - start.y) * progress;
+            int next = (int)(((int64_t)durationMs * i) / steps);
+            DriverPacedStep step;
+            step.input =
+                InputMouseMove(x, y, true, MouseButton::Left, options.mods);
+            step.delayMs = next - elapsed;
+            elapsed = next;
+            VecAppend(session->pacedSteps, step);
+        }
+        DriverPacedStep release;
+        release.input =
+            InputMouseUp(MouseButton::Left, end.x, end.y, options.mods, count);
+        release.release = true;
+        VecAppend(session->pacedSteps, release);
+        return nullptr;
+    }
+    for (int i = 1; i <= steps; i++) {
+        float progress = (float)i / (float)steps;
+        float x = start.x + (end.x - start.x) * progress;
+        float y = start.y + (end.y - start.y) * progress;
+        DriverDispatch(
+            win, InputMouseMove(x, y, true, MouseButton::Left, options.mods));
+    }
+    session->pressed = false;
+    DriverDispatch(win, InputMouseUp(MouseButton::Left, end.x, end.y,
+                                     options.mods, count));
+    WindowModifiersChanged(win, {});
+    return nullptr;
+}
+
+static const char* DriverScroll(Arena* arena, Window* win,
+                                DriverTokens* tokens) {
+    DriverTarget target;
+    if (const char* error = DriverParseTarget(tokens, &target)) return error;
+    float dx = 0;
+    float dy = 0;
+    if (!DriverNumber(tokens->Take(), &dx) ||
+        !DriverNumber(tokens->Take(), &dy)) {
+        return "scroll needs x and y deltas";
+    }
+    Str unit = tokens->Take();
+    bool pixels = !unit.s || StrEq(unit, StrL("pixel"));
+    if ((!pixels && !StrEq(unit, StrL("line"))) || tokens->Peek().s) {
+        return "scroll unit must be pixel or line";
+    }
+    if (!pixels) {
+        float lineHeight = RuntimeStyleNow(win->app).fontSize * kLineHeight;
+        dx *= lineHeight;
+        dy *= lineHeight;
+    }
+    Point at;
+    if (const char* error = DriverResolve(arena, win, target, false, &at)) {
+        return error;
+    }
+    DriverDispatch(win, InputScrollWheel(at.x, at.y, dx, dy, pixels, {},
+                                         TouchPhase::Moved));
+    return nullptr;
+}
+
+void DriverDenyInput(Window* win) {
+    if (win) win->driverInputDenied = true;
+}
+
+static Window* DriverWindow(DriverSession* session) {
+    if (!session->app) return nullptr;
+    Window* first = nullptr;
+    for (Window* win : session->app->windows) {
+        if (!win || !win->running) continue;
+        if (!win->driverId) win->driverId = ++session->nextWindowId;
+        if (!first) first = win;
+    }
+    for (Window* win : session->app->windows) {
+        if (win && win->running && win == session->target) return win;
+    }
+    session->target = first;
+    session->pointerWindow = nullptr;
+    session->pressed = false;
+    return first;
+}
+
+static void DriverWindows(DriverSession* session, JsonWriter* out) {
+    out->BeginArray("windows");
+    if (session->app) {
+        const auto& windows = session->app->windows;
+        for (int i = 0; i < len(windows); i++) {
+            Window* win = windows[i];
+            if (!win || !win->running) continue;
+            out->BeginObject();
+            out->Number("id", win->driverId);
+            out->String("title", win->driverTitle);
+            out->Number("width", win->paint.viewW);
+            out->Number("height", win->paint.viewH);
+            out->Bool("visible", win->plat && WindowIsVisible(win));
+            out->Bool("denied", win->driverInputDenied);
+            out->Bool("target", session->target == win);
+            out->EndObject();
+        }
+    }
+    out->EndArray();
+}
+
+static const char* DriverSelectWindow(DriverSession* session,
+                                      DriverTokens* tokens, JsonWriter* out) {
+    Str target = tokens->Take();
+    if (!target.s || tokens->Peek().s || !session->app) {
+        return "target needs a window id or title";
+    }
+    int id = 0;
+    bool byId = DriverIndex(target, &id);
+    Window* found = nullptr;
+    const auto& windows = session->app->windows;
+    for (int i = 0; i < len(windows); i++) {
+        Window* win = windows[i];
+        if (!win || !win->running) continue;
+        if (byId ? win->driverId != id : !StrEq(target, win->driverTitle))
+            continue;
+        if (found) return "multiple windows match this title";
+        found = win;
+        id = win->driverId;
+    }
+    if (!found) return "no window matches";
+    if (session->target != found) {
+        session->target = found;
+        session->pointerWindow = nullptr;
+        session->pressed = false;
+    }
+    out->Number("id", id);
+    return nullptr;
+}
+
+static const char* DriverFind(Arena* arena, Window* win, DriverTokens* tokens,
+                              JsonWriter* out) {
+    DriverSelector selector;
+    if (const char* error = DriverParseSelector(tokens, &selector))
+        return error;
+    if (tokens->Peek().s) return "unexpected selector term";
+    ArenaVec<int> matches;
+    DriverMatchesSorted(arena, win, selector, &matches);
+    int start = selector.nth < 0 ? 0 : selector.nth;
+    if (len(matches) == 0) return "no element matches the selector";
+    if (start >= len(matches)) return "selector index is out of range";
+    int end = selector.nth < 0 ? len(matches) : start + 1;
+    out->Number("count", end - start);
+    out->BeginArray("elements");
+    for (int i = start; i < end; i++) {
+        DriverElement(arena, out, win, win->accessibility[matches[i]]);
+    }
+    out->EndArray();
+    return nullptr;
+}
+
+static const char* DriverType(DriverSession* session, Arena* arena, Window* win,
+                              Str line, JsonWriter* out) {
+    Str value = StrTrimAscii(Str(line.s + 4, len(line) - 4));
+    int delayMs = 0;
+    if (Str option = DriverOption(value, StrL("delay=")); option.s) {
+        int separator = 0;
+        while (separator < len(option) && !DriverIsSpace(option.s[separator])) {
+            separator++;
+        }
+        if (!DriverIndex(Str(option.s, separator), &delayMs)) {
+            return "invalid typing delay";
+        }
+        value =
+            StrTrimAscii(Str(option.s + separator, len(option) - separator));
+    }
+    if (!len(value)) return "type needs text";
+    if (value.s[0] == '"' || value.s[0] == '\'') {
+        DriverTokens tokens;
+        if (!DriverTokenize(arena, value, &tokens) || len(tokens.words) != 1) {
+            return "invalid quoted text";
+        }
+        value = tokens.Take();
+    }
+    int characters = 0;
+    for (int at = 0; at < len(value); characters++) {
+        uint32_t codepoint = 0;
+        at += std::max(Utf8At(value, at, &codepoint), 1);
+        if (session->pace && delayMs > 0) {
+            DriverPacedStep step;
+            step.character = codepoint;
+            step.text = true;
+            step.delayMs = characters ? delayMs : 0;
+            VecAppend(session->pacedSteps, step);
+        }
+    }
+    if (len(session->pacedSteps)) {
+        session->pacedWindowId = win->driverId;
+    } else {
+        TestSimulateInput(win, value);
+    }
+    out->Number("characters", characters);
+    return nullptr;
+}
+
+static const char* DriverScreenshot(Window* win, DriverTokens* tokens,
+                                    JsonWriter* out) {
+    Str path = tokens->Take();
+    if (!len(path) || tokens->Peek().s) return "screenshot needs a path";
+    TempStr result = WindowCapturePngTemp(win, path, false);
+    if (!StrStartsWith(result, StrL("OK "))) return "window capture failed";
+    int width = 0;
+    int height = 0;
+    float scale = 1;
+    if (sscanf(result.s, "OK w=%d h=%d scale=%f", &width, &height, &scale) !=
+        3) {
+        return "window capture did not report its size";
+    }
+    out->String("path", path);
+    out->Number("width", width);
+    out->Number("height", height);
+    out->Number("scale", scale);
+    return nullptr;
+}
+
+static const char* DriverExecuteCommand(DriverSession* session, Arena* arena,
+                                        Str line, DriverTokens* tokens,
+                                        JsonWriter* out) {
+    Str verb = tokens->Take();
+    Window* win = DriverWindow(session);
+    if (win && (!win->driverObserved || !win->frameSeq)) DriverFrame(win);
+    if (StrEq(verb, StrL("windows"))) {
+        if (tokens->Peek().s) return "windows takes no arguments";
+        DriverWindows(session, out);
+        return nullptr;
+    }
+    if (StrEq(verb, StrL("target")))
+        return DriverSelectWindow(session, tokens, out);
+    if (StrEq(verb, StrL("quit"))) {
+        if (tokens->Peek().s) return "quit takes no arguments";
+        session->quit = true;
+        return nullptr;
+    }
+    if (!win) return "no window is available";
+    if (StrEq(verb, StrL("find"))) return DriverFind(arena, win, tokens, out);
+    if (StrEq(verb, StrL("record"))) {
+        Str action = tokens->Take();
+        if (StrEq(action, StrL("stop")) && !tokens->Peek().s) {
+            return DriverRecordingStop(session, out);
+        }
+        if (!StrEq(action, StrL("start"))) return "record needs start or stop";
+        Str path = tokens->Take();
+        if (!len(path)) return "record start needs a file path";
+        int fps = 30;
+        if (Str option = tokens->Take(); option.s) {
+            if (!DriverIndex(DriverOption(option, StrL("fps=")), &fps) ||
+                fps < 1 || fps > 240 || tokens->Peek().s) {
+                return "record fps must be between 1 and 240";
+            }
+        }
+        return DriverRecordingStart(session, win, path, fps, out);
+    }
+    if (StrEq(verb, StrL("screenshot")))
+        return DriverScreenshot(win, tokens, out);
+    if (StrEq(verb, StrL("frame"))) {
+        int count = 1;
+        if (Str word = tokens->Take(); word.s) {
+            if (!DriverIndex(word, &count) || count < 1 || count > 10000) {
+                return "frame count must be positive";
+            }
+        }
+        if (tokens->Peek().s) return "unexpected frame option";
+        for (int i = 0; i < count; i++) DriverFrame(win);
+        return nullptr;
+    }
+    if (StrEq(verb, StrL("wait"))) {
+        if (!DriverIndex(tokens->Take(), &session->waitMs) || tokens->Peek()
+                                                                  .s) {
+            return "wait needs a duration in milliseconds";
+        }
+        DriverFrame(win);
+        return nullptr;
+    }
+    if (StrEq(verb, StrL("resize"))) {
+        int width = 0;
+        int height = 0;
+        if (!DriverIndex(tokens->Take(), &width) || width <= 0 ||
+            !DriverIndex(tokens->Take(), &height) || height <= 0 ||
+            tokens->Peek().s) {
+            return "resize needs positive width and height";
+        }
+        if (win->plat) {
+            ScreenBounds bounds = WindowFrameBounds(win);
+            bounds.w += width - (int)win->paint.viewW;
+            bounds.h += height - (int)win->paint.viewH;
+            WindowSetFrameBounds(win, bounds);
+        }
+        WindowDrawFrameHeadless(win, (float)width, (float)height);
+        return nullptr;
+    }
+    if (StrEq(verb, StrL("foreground"))) {
+        Str option = tokens->Take();
+        bool on = StrEq(option, StrL("on"));
+        if ((!on && !StrEq(option, StrL("off"))) || tokens->Peek().s) {
+            return "foreground needs on or off";
+        }
+        bool supported = DriverSetBackground(!on);
+        out->Bool("foreground", on || !supported);
+        return nullptr;
+    }
+    if (StrEq(verb, StrL("appearance"))) {
+        Str option = tokens->Take();
+        bool dark = StrEq(option, StrL("dark"));
+        if ((!dark && !StrEq(option, StrL("light"))) || tokens->Peek().s) {
+            return "appearance needs light or dark";
+        }
+        App* app = win->app;
+        app->driverAppearance =
+            dark ? WindowAppearance::Dark : WindowAppearance::Light;
+        app->driverAppearanceOverridden = true;
+        AppWindowAppearanceChanged(app);
+        if (app->hostThemeHandler) app->hostThemeHandler(app, dark);
+        if (win->plat) {
+            WindowSetFrameAppearance(
+                win, dark ? FrameAppearance::Dark : FrameAppearance::Light);
+        }
+        DriverFrame(win);
+        return nullptr;
+    }
+    if (win->driverInputDenied) return "driver input denied for this window";
+    if (StrEq(verb, StrL("move")) || StrEq(verb, StrL("click")) ||
+        StrEq(verb, StrL("down")) || StrEq(verb, StrL("up"))) {
+        return DriverPointer(session, arena, win, verb, tokens, out);
+    }
+    if (StrEq(verb, StrL("drag")))
+        return DriverDrag(session, arena, win, tokens);
+    if (StrEq(verb, StrL("scroll"))) return DriverScroll(arena, win, tokens);
+    if (StrEq(verb, StrL("type")))
+        return DriverType(session, arena, win, line, out);
+    if (StrEq(verb, StrL("key"))) {
+        if (!tokens->Peek().s) return "key needs at least one keystroke";
+        Str keys = StrTrimAscii(Str(line.s + 3, len(line) - 3));
+        TestSimulateKeystrokes(win, StrDup(arena, keys).s);
+        DriverFrame(win);
+        return nullptr;
+    }
+    return "unknown driver command";
+}
+
+void DriverSession::Execute(Str command, StrBuilder* reply) {
+    if (!reply) return;
+    reply->Reset();
+    waitMs = 0;
+    VecClear(pacedSteps);
+    pacedAt = 0;
+    Str line = StrTrimAscii(command);
+    if (!len(line) || line.s[0] == '#') return;
+    Arena* arena = ArenaNew();
+    DriverTokens tokens;
+    if (DriverTokenize(arena, line, &tokens)) {
+        JsonWriter out{reply};
+        out.BeginObject();
+        out.Bool("ok", true);
+        if (const char* error =
+                DriverExecuteCommand(this, arena, line, &tokens, &out)) {
+            reply->Reset();
+            DriverError(this, reply, error);
+        } else {
+            out.EndObject();
+        }
+    } else {
+        DriverError(this, reply, "unterminated quote");
+    }
+    ArenaDelete(arena);
+}
+
+int DriverSession::RunPacedStep() {
+    Window* win = DriverWindow(this);
+    if (!win || win->driverId != pacedWindowId) {
+        VecClear(pacedSteps);
+        pacedAt = 0;
+        pressed = false;
+        failed = true;
+        return -2;
+    }
+    if (pacedAt >= len(pacedSteps)) return -1;
+    const DriverPacedStep& step = pacedSteps[pacedAt++];
+    if (step.text) {
+        StrBuilder text;
+        text.AppendUtf8(step.character);
+        TestSimulateInput(win, Str(text.els, len(text)));
+    } else {
+        if (step.release) pressed = false;
+        DriverDispatch(win, step.input);
+        if (step.release) WindowModifiersChanged(win, {});
+    }
+    if (pacedAt < len(pacedSteps)) return pacedSteps[pacedAt].delayMs;
+    VecClear(pacedSteps);
+    pacedAt = 0;
+    return -1;
+}
+
+DriverSession::~DriverSession() {
+    DriverRecordingCancel(this);
+    VecReset(pacedSteps);
 }
 
 }
@@ -6801,8 +8327,8 @@ Rgba RgbaMixHsl(Rgba a, Rgba b, float factor) {
     if (h < 0) {
         h += 360.f;
     }
-    return HslaToRgba(Hsla{h / 360.f, x.s * factor + y.s * inv,
-                           x.l * factor + y.l * inv, x.a * factor + y.a * inv});
+    return HslaToRgba(Hsla{h / 360.f, x.s * inv + y.s * factor,
+                           x.l * inv + y.l * factor, x.a * inv + y.a * factor});
 }
 
 Rgba RgbaWithHue(Rgba c, float h01) {
@@ -8593,12 +10119,21 @@ El* El::KeepTextSelection() {
     keepTextSelection = true;
     return this;
 }
+El* El::ContainTextSelection(Str name) {
+    if (!lifecycle) lifecycle = ArenaNew<ElLifecycle>(arena);
+    lifecycle->selectionContainmentName = name;
+    return this;
+}
 El* El::OnMouseUpOut(Listener l) {
     onMouseUpOut = l;
     return this;
 }
-El* El::OnDrop(Str acceptKind, Listener l) {
+El* El::OnDrop(Str acceptKind, Listener l, Str alternateKind) {
     dropKind = acceptKind;
+    if (alternateKind || lifecycle) {
+        if (!lifecycle) lifecycle = ArenaNew<ElLifecycle>(arena);
+        lifecycle->alternateDropKind = alternateKind;
+    }
     onDrop = l;
     return this;
 }
@@ -10752,6 +12287,9 @@ static taffy::Style ToTaffyStyle(const El* e) {
 
     t.flexGrow = s.flexGrow;
     t.flexShrink = s.flexShrink;
+    if (e->lifecycle) {
+        t.flexHangEnd = e->lifecycle->inlineHangEnd;
+    }
 
     t.flexBasis =
         s.flexBasisFrac > 0 || s.flexBasisPercent
@@ -10924,6 +12462,16 @@ static taffy::SizeF LayoutMeasureSizeOf(taffy::SizeFOpt known,
     PaintCtx* ctx = mc ? mc->ctx : nullptr;
     float font = e->laidFont;
 
+    if (e->lifecycle && e->lifecycle->layoutMeasureSize) {
+        Size named{taffy::UnwrapOr(known.w, kAuto),
+                   taffy::UnwrapOr(known.h, kAuto)};
+        Size offered{avail.width.IsDefinite() ? avail.width.value : kAuto,
+                     avail.height.IsDefinite() ? avail.height.value : kAuto};
+        Size size = e->lifecycle->layoutMeasureSize(ctx, e, named, offered);
+        return {taffy::UnwrapOr(known.w, size.w),
+                taffy::UnwrapOr(known.h, size.h)};
+    }
+
     switch (e->kind) {
         case ElKind::Text: {
             float measW = TextMeasureWidth(e, known, avail);
@@ -11025,6 +12573,7 @@ static taffy::Optf LayoutFirstBaseline(void* nodeContext, taffy::SizeF size,
 }
 
 static bool ElIsMeasured(const El* e) {
+    if (e->lifecycle && e->lifecycle->layoutMeasureSize) return true;
     if (e->kind == ElKind::Image && e->imageReplacement) {
         return false;
     }
@@ -11182,6 +12731,31 @@ static void PrepareInlineTextFragment(PaintCtx* ctx, El* element) {
                        nullptr, TextAlign::Left, ElTextFontRanges(element));
     if (layout) TextLayoutRelease(layout);
     if (size.w > 0) element->style.width = size.w;
+}
+
+static void PrepareInlineHang(PaintCtx* ctx, El* e) {
+    if (!ctx || !e->lifecycle || !e->lifecycle->inlineHangSpaces) return;
+    e->lifecycle->inlineHangEnd = 0;
+    El* word = e->lifecycle->inlineTextGroup ? e->last : e;
+    if (!word || word->kind != ElKind::Text || !word->text.s) return;
+    int end = len(word->text);
+    int trimmed = end;
+    while (trimmed > 0 && word->text.s[trimmed - 1] == ' ') trimmed--;
+    if (trimmed == end) return;
+    TextLayout* layout =
+        TextMeasLayout(ctx, word->text, word->laidFont, 0, false,
+                       ElTextWeight(word), word->style.lineHeight, nullptr,
+                       nullptr, TextAlign::Left, ElTextFontRanges(word));
+    if (!layout) return;
+    float endX = 0, endY = 0, trimmedX = 0, trimmedY = 0, h = 0;
+    bool measured = TextLayoutPointAt(layout, word->text, false, end, &endX,
+                                      &endY, &h, true) &&
+                    TextLayoutPointAt(layout, word->text, false, trimmed,
+                                      &trimmedX, &trimmedY, &h, true);
+    TextLayoutRelease(layout);
+    if (measured && endY == trimmedY && endX > trimmedX) {
+        e->lifecycle->inlineHangEnd = endX - trimmedX;
+    }
 }
 
 static void PrepareEl(PaintCtx* ctx, El* e, float inheritFont, Rgba inheritFg,
@@ -11398,6 +12972,8 @@ static void PrepareEl(PaintCtx* ctx, El* e, float inheritFont, Rgba inheritFg,
     for (El* c = e->first; c; c = c->next, childIndex++) {
         PrepareEl(ctx, c, font, fg, MixGroupPath(path, childIndex), groups);
     }
+
+    PrepareInlineHang(ctx, e);
     if (ctx) ctx->namedGroupDepth = namedMark;
     if (pushed) {
         ctx->window->imageCacheStack.len--;
@@ -11476,6 +13052,13 @@ static uint64_t LayoutMeasureKey(PaintCtx* ctx, El* e) {
         h = Fnv1a64(h, &lifecycle.layoutBaselineOffset, sizeof(float));
         h = Fnv1a64(h, &lifecycle.layoutBaselineFraction, sizeof(float));
     }
+    if (e->lifecycle && e->lifecycle->layoutMeasureSize) {
+        const auto& measure = *e->lifecycle;
+        h = Fnv1a64(h, &measure.layoutMeasureSize,
+                    sizeof(measure.layoutMeasureSize));
+        return Fnv1a64(h, &measure.layoutMeasureKey,
+                       sizeof(measure.layoutMeasureKey));
+    }
     if (e->kind == ElKind::Progress) {
 
         return h;
@@ -11516,11 +13099,13 @@ static void LayoutDropUnreachable(taffy::NodeId id, void* user) {
     LayoutDropSubtree((LayoutCache*)user, id);
 }
 
-static void StretchRootStyle(taffy::Style* ts, float availW, float availH) {
+static void StretchRootStyle(taffy::Style* ts, const El* e, float availW,
+                             float availH) {
     if (ts->size.width.IsAuto() && availW > 0) {
         ts->size.width = taffy::Dimension::Length(availW);
     }
-    if (ts->size.height.IsAuto() && availH > 0) {
+    bool intrinsicHeight = e->lifecycle && e->lifecycle->layoutIntrinsicHeight;
+    if (!intrinsicHeight && ts->size.height.IsAuto() && availH > 0) {
         ts->size.height = taffy::Dimension::Length(availH);
     }
 }
@@ -11580,7 +13165,7 @@ static taffy::NodeId LayoutBuild(LayoutSyncCtx* sc, El* e, bool isRoot) {
     LayoutCache* lc = sc->lc;
     taffy::Style ts = ToTaffyStyle(e);
     if (isRoot) {
-        StretchRootStyle(&ts, sc->availW, sc->availH);
+        StretchRootStyle(&ts, e, sc->availW, sc->availH);
     }
     LayoutNode* rec = LayoutNodeTake(lc, e);
     sc->hasBaseline |= rec->hasBaseline;
@@ -11618,7 +13203,7 @@ static taffy::NodeId LayoutSync(LayoutSyncCtx* sc, El* e, taffy::NodeId prev,
 
     taffy::Style ts = ToTaffyStyle(e);
     if (isRoot) {
-        StretchRootStyle(&ts, sc->availW, sc->availH);
+        StretchRootStyle(&ts, e, sc->availW, sc->availH);
     }
     bool restyled = false;
     if (!(ts == lc->tree.GetStyle(prev))) {
@@ -11930,7 +13515,7 @@ static void WriteBackEl(LayoutCache* lc, PaintCtx* ctx, El* e, float originX,
                                                       e->input->align != 0);
         e->input->contentW = contentW;
         e->input->scrollX = e->scrollX;
-        if (inputScrollRequested) {
+        if (inputScrollRequested || hasScrollX) {
             e->input->viewW = viewW;
         }
     }
@@ -11969,6 +13554,10 @@ static void WriteBackEl(LayoutCache* lc, PaintCtx* ctx, El* e, float originX,
     }
     if (e->lifecycle && e->lifecycle->afterLayout) {
         e->lifecycle->afterLayout(ctx, e, e->lifecycle->user);
+    }
+    if (e->lifecycle && e->lifecycle->observeSize.IsValid() && ctx->window) {
+        Size size = {e->w, e->h};
+        ListenerCall(ctx->app, ctx->window, e->lifecycle->observeSize, &size);
     }
 
     PublishCaretGeometry(ctx, e);
@@ -12721,6 +14310,46 @@ static void StrokeCorners(PaintCtx* ctx, float x, float y, float w, float h,
 
 static const float kFocusRingOpacity = 0.5f;
 
+struct FocusRingLayer {
+    Bounds bounds;
+    float radius = 0;
+    float opacity = 0;
+};
+
+static void PaintFocusBand(PaintCtx* ctx, Bounds bounds, float radius) {
+    DrawRoundStroke(
+        ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius, kFocusRingWidth,
+        RgbaOpacity(RuntimeStyleNow(ctx->app).ring, kFocusRingOpacity));
+}
+
+static void PaintFocusRingLayer(PaintCtx* ctx, El*, void* data) {
+    auto* ring = (FocusRingLayer*)data;
+    if (ring->opacity <= 0.f) {
+        return;
+    }
+    float opacity = ctx->opacity;
+    ctx->opacity = ring->opacity;
+    PaintFocusBand(ctx, ring->bounds, ring->radius);
+    ctx->opacity = opacity;
+    ring->opacity = 0.f;
+}
+
+void PaintChildFocusRingsAbove(El* group) {
+    Arena* a = group->arena;
+    auto* layer = ArenaNew<FocusRingLayer>(a);
+    for (El* child = group->first; child; child = child->next) {
+        if (!child->lifecycle) {
+            child->lifecycle = ArenaNew<ElLifecycle>(a);
+        }
+        child->lifecycle->focusRingLayer = layer;
+    }
+    if (!group->lifecycle) {
+        group->lifecycle = ArenaNew<ElLifecycle>(a);
+    }
+    group->lifecycle->afterPaint = &PaintFocusRingLayer;
+    group->lifecycle->user = layer;
+}
+
 static void PaintBoxShadow(PaintCtx* ctx, const El* e,
                            const BoxShadow& shadow) {
     if (shadow.inset || shadow.color.a == 0) {
@@ -12773,7 +14402,7 @@ static float EdgeEnd(PaintCtx* ctx, float v) {
     return floorf(v * scale + 0.5f) / scale;
 }
 
-static float SnapToDevice(float v, float scale) {
+float SnapToDevice(float v, float scale) {
     float px = v * scale;
     float r = px >= 0 ? ceilf(px - 0.5f) : floorf(px + 0.5f);
     return r / scale;
@@ -13585,6 +15214,7 @@ static void PaintCaret(PaintCtx* ctx, El* e, float font) {
 
 void PaintEl(PaintCtx* ctx, El* e) {
     VecClear(ctx->deferredPaint);
+    VecClear(ctx->textContainmentRegions);
     VecClear(ctx->nativeSurfacePaints);
     VecClear(ctx->nativeOverlayBounds);
     PaintElNode(ctx, e, true);
@@ -13626,6 +15256,8 @@ void PaintEl(PaintCtx* ctx, El* e) {
         int parent = scene::ContextPush(ctx, ctx->paintLayer);
         ctx->dismissScope = entry.dismissScope;
         ctx->selectionParagraph = entry.paragraph;
+        ctx->textContainment = entry.containment;
+        ctx->textContainmentDepth = entry.containmentDepth;
         PaintElNode(ctx, overlay, false, true);
         scene::ContextPop(ctx, parent);
 
@@ -13647,6 +15279,8 @@ void PaintEl(PaintCtx* ctx, El* e) {
     VecClear(overlays);
     ctx->dismissScope = nullptr;
     ctx->selectionParagraph = nullptr;
+    ctx->textContainment = 0;
+    ctx->textContainmentDepth = 0;
     ctx->paintLayer = kPaintLayerTree;
 }
 
@@ -13825,6 +15459,12 @@ static TextHit ElTextHit(PaintCtx* ctx, const El* e, int docOff) {
     th.bounds = ElTextContentBounds(e);
     th.contentMask =
         ctx->hasHitMask ? ctx->hitMask : Bounds{0, 0, ctx->viewW, ctx->viewH};
+    if (e->lifecycle && e->lifecycle->inlineSelectionRow) {
+        const Bounds& row = *e->lifecycle->inlineSelectionRow;
+        float top = std::min(th.bounds.y, row.y);
+        float bottom = std::max(th.bounds.Bottom(), row.Bottom());
+        th.selectionBounds = {th.bounds.x, top, th.bounds.w, bottom - top};
+    }
     if (ElTextFontRanges(e).count) th.highlightedElement = e;
     th.docOff = docOff;
     th.owner = e->selectionOwner;
@@ -13832,6 +15472,7 @@ static TextHit ElTextHit(PaintCtx* ctx, const El* e, int docOff) {
     th.src = e->selSrc;
     th.map = e->selMap;
     th.scope = ElSelectionScope(ctx, e);
+    th.containment = ctx->textContainment;
     th.paintLayer = ctx->paintLayer;
     if (ctx->tableCellDepth > 0) {
         th.inCell = true;
@@ -13854,12 +15495,23 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
     if (IsOverlay(e) && (skipOverlay || (!isDeferredRoot && e->lifecycle &&
                                          e->lifecycle->deferOutsideParent))) {
         VecAppend(ctx->deferredPaint,
-                  PaintCtx::DeferredPaint{e, ctx->dismissScope,
-                                          ctx->selectionParagraph});
+                  PaintCtx::DeferredPaint{
+                      e, ctx->dismissScope, ctx->selectionParagraph,
+                      ctx->textContainment, ctx->textContainmentDepth});
         return;
     }
     const El* outerParagraph = ctx->selectionParagraph;
     if (e->selectionParagraph) ctx->selectionParagraph = e;
+    int outerContainment = ctx->textContainment;
+    bool marksContainment = e->lifecycle && e->lifecycle
+                                                ->selectionContainmentName.s;
+    if (marksContainment) {
+        uint32_t folded = IdFoldName(e->pathId ^ (uint32_t)outerContainment,
+                                     e->lifecycle->selectionContainmentName);
+        ctx->textContainment = (int)(folded & 0x7fffffffu);
+        if (!ctx->textContainment) ctx->textContainment = 1;
+        ctx->textContainmentDepth++;
+    }
     const PaintDismissScope* outerDismissScope = ctx->dismissScope;
     const PaintDismissScope* outerPopupDismissScope = ctx->popupDismissScope;
     if (e->style.deferred) {
@@ -13896,13 +15548,14 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
         SelectionSourceBlock block{
             source,          e->selectionOwner, ElSelectionScope(ctx, e),
             len(ctx->texts), len(ctx->texts),   ctx->textDocLen,
-            ctx->textDocLen, blockIndex};
+            ctx->textDocLen, blockIndex,        ctx->textContainment};
         return VecAppend(ctx->selectionSourceBlocks, block) ? index : -1;
     };
     int sourceBlock = -1;
     int previousSelectionStart = ctx->selA;
     int previousSelectionEnd = ctx->selB;
     int previousSelectionScope = ctx->selScope;
+    int previousSelectionContainment = ctx->selContainment;
     if (e->lifecycle) {
         if (const auto* prefix = e->lifecycle->selectionBlockPrefix) {
             for (Str source : *prefix) addSourceBlock(source, -1);
@@ -13915,6 +15568,7 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
         if (WindowSelectionBlockRange(ctx, e->selectionOwner, blockIndex, scope,
                                       &ctx->selA, &ctx->selB)) {
             ctx->selScope = scope;
+            ctx->selContainment = ctx->textContainment;
         }
     }
 #ifndef NDEBUG
@@ -13978,6 +15632,14 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
                 .end = len(ctx->textSourceHits);
         ctx->textSourceView = parentSourceView;
     }
+    if (marksContainment) {
+
+        VecAppend(ctx->textContainmentRegions,
+                  TextContainmentRegion{
+                      HitMaskedBounds(ctx, e->Bounds()), ctx->textContainment,
+                      ctx->textContainmentDepth, len(ctx->hits)});
+        ctx->textContainmentDepth--;
+    }
     if (paintMask) {
         CanvasPopClip(ctx);
         ctx->hitMask = previousMask;
@@ -13991,6 +15653,7 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
     ctx->selA = previousSelectionStart;
     ctx->selB = previousSelectionEnd;
     ctx->selScope = previousSelectionScope;
+    ctx->selContainment = previousSelectionContainment;
 #ifndef NDEBUG
     if (e->debugBelow) {
         ctx->debugBelow--;
@@ -14007,6 +15670,7 @@ static void PaintElNode(PaintCtx* ctx, El* e, bool skipOverlay,
     ctx->dismissScope = outerDismissScope;
     ctx->popupDismissScope = outerPopupDismissScope;
     ctx->selectionParagraph = outerParagraph;
+    ctx->textContainment = outerContainment;
     scene::ContextPop(ctx, parentContext);
 }
 
@@ -14049,6 +15713,10 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
     if (e->style.invisible || e->style.display == Display::None) {
         return;
     }
+    if (e->lifecycle && e->lifecycle->animationDeadline > 0) {
+        WindowRequestAnimationFrameAt(ctx->window, e->lifecycle
+                                                       ->animationDeadline);
+    }
 
     if (e->sliderBounds) {
         SliderSetBounds(e->sliderBounds, e->Bounds());
@@ -14060,6 +15728,13 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
     float paintDy = e->paintDy;
     if (paintDx != 0 || paintDy != 0) {
         ShiftElTree(e, paintDx, paintDy);
+    }
+    if (e->lifecycle && (e->lifecycle->observeMouseMove.IsValid() ||
+                         e->lifecycle->observeMouseUp.IsValid())) {
+        VecAppend(
+            ctx->mouseObservers,
+            PaintCtx::MouseObserver{e->Bounds(), e->lifecycle->observeMouseMove,
+                                    e->lifecycle->observeMouseUp});
     }
 
     int tier = e->clickId != 0 ? 2
@@ -14167,6 +15842,8 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
         hr.onGesture = e->lifecycle ? e->lifecycle->onGesture : Listener{};
         hr.onTouch = e->lifecycle ? e->lifecycle->onTouch : Listener{};
         hr.dropKind = e->dropKind;
+        if (e->lifecycle)
+            hr.alternateDropKind = e->lifecycle->alternateDropKind;
         hr.onDrop = e->onDrop;
         hr.cursor = e->cursor;
         hr.cursorImage = e->lifecycle ? e->lifecycle->cursorImage : nullptr;
@@ -14477,8 +16154,10 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
             }
             int a = e->selectable ? ctx->selA : -1;
             int b = e->selectable ? ctx->selB : -1;
-            if (ctx->selScope >= 0 &&
-                ctx->selScope != ElSelectionScope(ctx, e)) {
+            if ((ctx->selScope >= 0 &&
+                 ctx->selScope != ElSelectionScope(ctx, e)) ||
+                (ctx->selContainment >= 0 &&
+                 ctx->selContainment != ctx->textContainment)) {
                 a = -1;
                 b = -1;
             }
@@ -14738,7 +16417,40 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
             Str path = e->iconPath.s ? e->iconPath : IconNamePath(e->icon);
 
             path = IconPathResolve(path, ctx->app, e->arena);
-            SvgDraw(ctx, path, e->x, e->y, s, c, e->style.rotate);
+            const ElLifecycle* animation = e->lifecycle;
+            if (animation && animation->iconRotationMs > 0 && ctx->window) {
+                Window* win = ctx->window;
+                bool retain = SceneOn() && animation->retainIconRotation &&
+                              *animation->retainIconRotation;
+                double due = win->frameNow + scene::kSvgSpinStep;
+                bool drawn = false;
+                if (retain && scene::Recording()) {
+                    drawn = scene::RecSpinningSvg(ctx, path, e->x, e->y, s, c,
+                                                  animation->iconRotationMs,
+                                                  animation->iconRotationEpoch);
+                } else if (ctx->headless) {
+                    int opsLen = 0;
+                    drawn = maskedBounds.w > 0 && maskedBounds.h > 0 &&
+                            SvgDrawOpsFor(path, &opsLen) && opsLen > 0;
+                } else if (!retain || !scene::Recording()) {
+                    double elapsed = std::max(
+                        win->frameNow - animation->iconRotationEpoch, 0.0);
+                    float turns = (float)(fmod(elapsed * 1000,
+                                               animation->iconRotationMs) /
+                                          animation->iconRotationMs);
+                    drawn = maskedBounds.w > 0 && maskedBounds.h > 0 &&
+                            SvgDraw(ctx, path, e->x, e->y, s, c, turns);
+                    retain = false;
+                }
+                if (drawn) {
+                    if (retain)
+                        WindowRequestSceneAnimationFrameAt(win, due);
+                    else
+                        WindowRequestAnimationFrameAt(win, due);
+                }
+            } else {
+                SvgDraw(ctx, path, e->x, e->y, s, c, e->style.rotate);
+            }
         }
     } else if (e->kind == ElKind::Progress) {
         const RuntimeStyle& th = RuntimeStyleNow(ctx->app);
@@ -14822,7 +16534,9 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
     ctx->tableCell = savedTableCell;
     ctx->tableCellDepth = savedTableCellDepth;
 
-    if (pluginOffset >= 0 && ctx->selA != ctx->selB) {
+    if (pluginOffset >= 0 && ctx->selA != ctx->selB &&
+        (ctx->selContainment < 0 ||
+         ctx->selContainment == ctx->textContainment)) {
         Point start = {ctx->selX0, ctx->selY0};
         Point end = {ctx->selX1, ctx->selY1};
         bool selected = ctx->selPoints
@@ -15084,10 +16798,14 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
     if (focused && RuntimeStyleNow(ctx->app).focusRing) {
 
         Bounds ring = e->Bounds().Inset(-kFocusRingWidth);
-        DrawRoundStroke(
-            ctx, ring.x, ring.y, ring.w, ring.h,
-            e->style.radius + kFocusRingWidth, kFocusRingWidth,
-            RgbaOpacity(RuntimeStyleNow(ctx->app).ring, kFocusRingOpacity));
+        float radius = e->style.radius + kFocusRingWidth;
+        FocusRingLayer* layer =
+            e->lifecycle ? e->lifecycle->focusRingLayer : nullptr;
+        if (layer) {
+            *layer = {ring, radius, ctx->opacity};
+        } else {
+            PaintFocusBand(ctx, ring, radius);
+        }
     }
 }
 
@@ -15110,7 +16828,8 @@ const HitRect* HitTestDrop(PaintCtx* ctx, float x, float y, Str kind) {
         if (!h.onDrop.IsValid() || h.dropKind.s == nullptr) {
             continue;
         }
-        if (!base::StrEq(h.dropKind, kind)) {
+        if (!base::StrEq(h.dropKind, kind) &&
+            !base::StrEq(h.alternateDropKind, kind)) {
             continue;
         }
         if (h.bounds.Contains({x, y})) {
@@ -15156,7 +16875,8 @@ static bool TextHitInCell(const TextHit& hit, const Bounds* cell) {
 static const TextHit* TextHitFind(PaintCtx* ctx, float x, float y, bool nearest,
                                   Point* outRel, int scope = -1,
                                   int minLayer = 0,
-                                  const Bounds* cell = nullptr) {
+                                  const Bounds* cell = nullptr,
+                                  int containment = -1) {
     if (!ctx) {
         return nullptr;
     }
@@ -15167,14 +16887,16 @@ static const TextHit* TextHitFind(PaintCtx* ctx, float x, float y, bool nearest,
         if (h.paintLayer < minLayer) {
             continue;
         }
-        if (scope >= 0 && h.scope != scope) {
+        if ((scope >= 0 && h.scope != scope) ||
+            (containment >= 0 && h.containment != containment)) {
             continue;
         }
         if (!TextHitInCell(h, cell)) {
             continue;
         }
 
-        if (h.bounds.Contains({x, y}) && h.contentMask.Contains({x, y})) {
+        Bounds target = h.selectionBounds.h > 0 ? h.selectionBounds : h.bounds;
+        if (target.Contains({x, y}) && h.contentMask.Contains({x, y})) {
             best = &h;
             nearest = false;
             break;
@@ -15194,6 +16916,11 @@ static const TextHit* TextHitFind(PaintCtx* ctx, float x, float y, bool nearest,
         return nullptr;
     }
     Point rel = {x - best->bounds.x, y - best->bounds.y};
+    if (!nearest && best->selectionBounds.h > 0 &&
+        (rel.y < 0 || rel.y > best->bounds.h)) {
+
+        rel.y = best->bounds.h * 0.5f;
+    }
     if (nearest) {
         if (rel.x < 0) {
             rel.x = 0;
@@ -15274,16 +17001,18 @@ int TextHitOffsetAt(PaintCtx* ctx, float x, float y, bool nearest) {
 }
 
 int TextHitOffsetIn(PaintCtx* ctx, float x, float y, bool nearest, int scope,
-                    int* outScope, int minLayer, const Bounds* cell) {
+                    int* outScope, int minLayer, const Bounds* cell,
+                    int containment, int* outContainment) {
     Point rel = {};
-    const TextHit* h =
-        TextHitFind(ctx, x, y, nearest, &rel, scope, minLayer, cell);
+    const TextHit* h = TextHitFind(ctx, x, y, nearest, &rel, scope, minLayer,
+                                   cell, containment);
     if (!h) {
         return -1;
     }
     if (outScope) {
         *outScope = h->scope;
     }
+    if (outContainment) *outContainment = h->containment;
     return h->docOff + TextHitLocal(ctx, h, rel);
 }
 
@@ -15295,15 +17024,17 @@ bool TextMultiClickRange(PaintCtx* ctx, float x, float y, int clickCount,
 
 bool TextMultiClickRangeIn(PaintCtx* ctx, float x, float y, int clickCount,
                            int scope, int* outA, int* outB, int* outScope,
-                           Point* paragraphEnds) {
+                           Point* paragraphEnds, int containment) {
     if (clickCount < 2) {
         return false;
     }
     Point rel = {};
-    const TextHit* h = TextHitFind(ctx, x, y, false, &rel, scope);
+    const TextHit* h =
+        TextHitFind(ctx, x, y, false, &rel, scope, 0, nullptr, containment);
     if (!h && clickCount >= 3) {
 
-        const TextHit* nearest = TextHitFind(ctx, x, y, true, &rel, scope);
+        const TextHit* nearest =
+            TextHitFind(ctx, x, y, true, &rel, scope, 0, nullptr, containment);
         Point point = {x, y};
         if (nearest && nearest->paragraph &&
             nearest->paragraph->Bounds().Contains(point) &&
@@ -15318,7 +17049,8 @@ bool TextMultiClickRangeIn(PaintCtx* ctx, float x, float y, int clickCount,
         const TextHit* first = h;
         const TextHit* last = h;
         for (const TextHit& run : ctx->texts) {
-            if (run.paragraph != h->paragraph || run.scope != h->scope)
+            if (run.paragraph != h->paragraph || run.scope != h->scope ||
+                run.containment != h->containment)
                 continue;
             if (run.docOff < first->docOff) first = &run;
             if (run.docOff >= last->docOff) last = &run;
@@ -15518,8 +17250,12 @@ static bool AtomReached(const PaintCtx* ctx, int i, int a, int b,
     const TextHit* prev = i > 0 ? &ctx->texts[i - 1] : nullptr;
     const TextHit* next =
         i + 1 < len(ctx->texts) ? &ctx->texts[i + 1] : nullptr;
-    if (prev && !TextHitOwnerMatches(*prev, owner)) prev = nullptr;
-    if (next && !TextHitOwnerMatches(*next, owner)) next = nullptr;
+    if (prev && (!TextHitOwnerMatches(*prev, owner) ||
+                 prev->containment != t.containment))
+        prev = nullptr;
+    if (next && (!TextHitOwnerMatches(*next, owner) ||
+                 next->containment != t.containment))
+        next = nullptr;
 
     if (prev && (!prev->src || prev->src->block != blk)) {
         prev = nullptr;
@@ -15541,7 +17277,7 @@ static bool AtomReached(const PaintCtx* ctx, int i, int a, int b,
 }
 
 bool TextHitsUseSourceAcrossStyles(const PaintCtx* ctx, int a, int b, int scope,
-                                   EntityId owner) {
+                                   EntityId owner, int containment) {
     const SelSource* grp = nullptr;
     bool saw = false;
     auto anotherGroup = [&](const SelSource* mark) {
@@ -15553,6 +17289,7 @@ bool TextHitsUseSourceAcrossStyles(const PaintCtx* ctx, int a, int b, int scope,
     for (int i = 0; i < len(ctx->texts); i++) {
         const TextHit& t = ctx->texts[i];
         if ((scope >= 0 && t.scope != scope) ||
+            (containment >= 0 && t.containment != containment) ||
             !TextHitOwnerMatches(t, owner)) {
             continue;
         }
@@ -15583,7 +17320,7 @@ bool TextHitsUseSourceAcrossStyles(const PaintCtx* ctx, int a, int b, int scope,
 static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
                                 EntityId owner, char* out, int cap,
                                 SelectionFormat fmt, const Bounds* cell,
-                                StrBuilder* grow = nullptr) {
+                                int containment, StrBuilder* grow = nullptr) {
     if (!grow && (!out || cap <= 0)) {
         return 0;
     }
@@ -15600,9 +17337,10 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
         b = t;
     }
     if (fmt == SelectionFormat::SourceAcrossStyles) {
-        fmt = TextHitsUseSourceAcrossStyles(ctx, a, b, scope, owner)
-                  ? SelectionFormat::Source
-                  : SelectionFormat::Plain;
+        fmt =
+            TextHitsUseSourceAcrossStyles(ctx, a, b, scope, owner, containment)
+                ? SelectionFormat::Source
+                : SelectionFormat::Plain;
     }
     bool src = fmt == SelectionFormat::Source;
     CopyOut o = {out, cap, 0, grow};
@@ -15683,6 +17421,7 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
             blockIx++;
             if (!block.source.s || block.firstHit != i || block.start <= a ||
                 block.end >= b || (scope >= 0 && block.scope != scope) ||
+                (containment >= 0 && block.containment != containment) ||
                 (owner.IsValid() && block.owner != owner)) {
                 continue;
             }
@@ -15692,6 +17431,7 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
         if (i >= len(ctx->texts) || o.Full()) break;
         const TextHit& t = ctx->texts[i];
         if ((scope >= 0 && t.scope != scope) ||
+            (containment >= 0 && t.containment != containment) ||
             !TextHitOwnerMatches(t, owner) || !TextHitInCell(t, cell)) {
             continue;
         }
@@ -15720,7 +17460,10 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
         int lo = a > pos ? a : pos;
         int hi = b < pos + plen ? b : pos + plen;
         int gap = pos + plen;
-        bool spansGap = i + 1 < len(ctx->texts) && a <= gap && b > gap;
+
+        bool followsText = ctx->selAnchorFollowsText && ctx->selA == a;
+        bool spansGap = i + 1 < len(ctx->texts) && b > gap &&
+                        (a < gap || (a == gap && !followsText));
 
         bool atom = t.atom && src && t.src && AtomReached(ctx, i, a, b, owner);
         if ((lo >= hi || !t.text.s) && !atom) {
@@ -15772,20 +17515,23 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
 }
 
 int CopyTextHitsIn(PaintCtx* ctx, int a, int b, int scope, char* out, int cap,
-                   SelectionFormat fmt, const Bounds* cell) {
-    return CopyTextHitsFiltered(ctx, a, b, scope, {}, out, cap, fmt, cell);
+                   SelectionFormat fmt, const Bounds* cell, int containment) {
+    return CopyTextHitsFiltered(ctx, a, b, scope, {}, out, cap, fmt, cell,
+                                containment);
 }
 
 int CopyTextHitsIn(PaintCtx* ctx, int a, int b, int scope, StrBuilder* out,
-                   SelectionFormat fmt, const Bounds* cell) {
+                   SelectionFormat fmt, const Bounds* cell, int containment) {
     return CopyTextHitsFiltered(ctx, a, b, scope, {}, nullptr, 0, fmt, cell,
-                                out);
+                                containment, out);
 }
 
 int CopyTextHitsInEntity(PaintCtx* ctx, int a, int b, int scope, EntityId owner,
                          char* out, int cap, SelectionFormat fmt,
-                         const Bounds* cell) {
-    return CopyTextHitsFiltered(ctx, a, b, scope, owner, out, cap, fmt, cell);
+                         const Bounds* cell, int containment,
+                         StrBuilder* builder) {
+    return CopyTextHitsFiltered(ctx, a, b, scope, owner, out, cap, fmt, cell,
+                                containment, builder);
 }
 
 static void CollectFocus(El* e, Window* win, int trap, Listener increment,
@@ -16587,12 +18333,20 @@ static constexpr uint64_t kAccessibilityIdentitySeed = 0xcbf29ce484222325ull;
 
 static void AccessibilityCollectNode(El* e, Vec<AccessibilityNode>* out,
                                      int semanticParent, uint32_t* nextId,
-                                     uint64_t parentKey, int position) {
+                                     uint64_t parentKey, int position,
+                                     bool includePaths,
+                                     const PaintIdLink* path) {
     if (!e || !out || !nextId) {
         return;
     }
 
     bool named = len(e->id) && e->pathId;
+    if (includePaths && named) {
+        auto* entry = ArenaNew<PaintIdLink>(e->arena);
+        entry->parent = path;
+        entry->id = e->id;
+        path = entry;
+    }
     uint64_t key = named ? Fnv1a64(kAccessibilityIdentitySeed, &e->pathId,
                                    sizeof(e->pathId))
                          : Fnv1a64(parentKey, &position, sizeof(position));
@@ -16603,6 +18357,8 @@ static void AccessibilityCollectNode(El* e, Vec<AccessibilityNode>* out,
         node.parent = semanticParent;
         node.bounds = e->Bounds();
         node.info = e->accessibility;
+        node.elementName = includePaths ? e->id : Str{};
+        node.driverPath = path;
         node.elementPath = e->pathId;
         node.input = e->input;
         if (!node.input && node.info.role != AccessibilityRole::Document) {
@@ -16715,18 +18471,20 @@ static void AccessibilityCollectNode(El* e, Vec<AccessibilityNode>* out,
     int unnamed = 0;
     for (El* child = e->first; child; child = child->next) {
         int at = len(child->id) && child->pathId ? 0 : unnamed++;
-        AccessibilityCollectNode(child, out, childParent, nextId, key, at);
+        AccessibilityCollectNode(child, out, childParent, nextId, key, at,
+                                 includePaths, path);
     }
 }
 
-void AccessibilityCollect(El* root, Vec<AccessibilityNode>* out) {
+void AccessibilityCollect(El* root, Vec<AccessibilityNode>* out,
+                          bool includePaths) {
     if (!out) {
         return;
     }
     VecClear(*out);
     uint32_t nextId = 1;
     AccessibilityCollectNode(root, out, -1, &nextId, kAccessibilityIdentitySeed,
-                             0);
+                             0, includePaths, nullptr);
 }
 
 void FocusCollect(Window* win, El* root, FocusLostEvent* lost) {
@@ -17195,7 +18953,7 @@ static SrcBytes BytesForSrc(Str src, Vec<uint8_t>* owned,
     }
 
     Str asset = ImageAssetFor(GetTempArena(), src);
-    if (asset.s && AssetsLoad(asset, owned) && len(owned) > 0) {
+    if (asset.s && AssetsLoadImage(asset, owned) && len(owned) > 0) {
         return SrcBytes::Yes;
     }
     VecReset(*owned);
@@ -18857,6 +20615,11 @@ uint64_t PaintResourceGenerationNew() {
 }
 
 bool PaintSceneFinish(PaintCtx* ctx, bool replayUnchanged) {
+    if (ctx && ctx->sceneReplayOnly) {
+        bool drawn = scene::ReplayAnimated(ctx);
+        if (!drawn && replayUnchanged) scene::Replay(ctx, nullptr);
+        return drawn;
+    }
     if (!SceneOn() || !scene::Recording()) {
         return true;
     }
@@ -19407,7 +21170,8 @@ enum PrimKind : uint8_t {
     kPText,
     kPTextSpans,
 
-    kPScroll
+    kPScroll,
+    kPSpinningSvg,
 };
 
 enum PrimFlag : uint8_t {
@@ -19829,6 +21593,8 @@ void FrameBegin(PaintCtx* ctx) {
     if (!gActive) {
         return;
     }
+    if (ctx->sceneReplayOnly && gHavePrev) return;
+    ctx->sceneReplayOnly = false;
     gRecording = true;
     gSkipPresent = false;
     ReleaseResources(gActive);
@@ -19855,6 +21621,43 @@ void FrameBegin(PaintCtx* ctx) {
     gStats.framePathBuildMs = 0;
     gStats.maskCacheHits = 0;
     gStats.maskCacheMisses = 0;
+}
+
+struct SpinningSvg {
+    const uint8_t* ops;
+    int opsLen;
+    double epoch;
+};
+
+static float SpinTurns(const PaintCtx* ctx, const Prim& p) {
+    const auto* svg = (const SpinningSvg*)p.ref;
+    double elapsed = std::max(ctx->window->frameNow - svg->epoch, 0.0);
+    return (float)(fmod(elapsed * 1000, p.e0) / p.e0);
+}
+
+bool RecSpinningSvg(PaintCtx* ctx, Str path, float x, float y, float size,
+                    Rgba color, float durationMs, double epoch) {
+    if (!Recording() || !ctx->window) return false;
+    int opsLen = 0;
+    const uint8_t* ops = SvgDrawOpsFor(path, &opsLen);
+    if (!ops || !opsLen) return false;
+    if (!gActive->textArena) gActive->textArena = ArenaNew();
+    Arena* arena = gActive->textArena;
+    auto* data = ArenaNew<SpinningSvg>(arena);
+    auto* bytes = (uint8_t*)Alloc(arena, opsLen);
+    memcpy(bytes, ops, opsLen);
+    *data = {bytes, opsLen, epoch};
+
+    Prim* p = gpui_scene_Emit(ctx, kPSpinningSvg, gClip);
+    p->g0 = x;
+    p->g1 = y;
+    p->g2 = size;
+    p->color = PaintFade(ctx, color);
+    p->resourceGeneration = gpui_scene_HashBytes(kHashSeed, ops, opsLen);
+    p->ref = data;
+    p->e0 = durationMs;
+    p->e1 = SpinTurns(ctx, *p);
+    return p->bbox.w > 0 && p->bbox.h > 0;
 }
 
 void RecClear(PaintCtx* ctx, Rgba c) {
@@ -21101,6 +22904,8 @@ static void ScrollCommit() {
     gActive->scrollPlan = plan;
 }
 
+static bool EndOrderedFrame(PaintCtx* ctx, Bounds* damage);
+
 bool FrameEnd(PaintCtx* ctx, Bounds* damage) {
     State* s = StateFor(ctx, false);
     if (!s) {
@@ -21115,7 +22920,10 @@ bool FrameEnd(PaintCtx* ctx, Bounds* damage) {
     for (int i = 0; i < len(gCur); i++) gCur[i] = ordered[i];
     VecReset(ordered);
     OrderHits(ctx);
+    return EndOrderedFrame(ctx, damage);
+}
 
+static bool EndOrderedFrame(PaintCtx* ctx, Bounds* damage) {
     uint64_t frameHash = kHashSeed;
     for (int i = 0; i < len(gCur); i++) {
         gCur[i].hash = HashPrim(gCur[i]);
@@ -21349,6 +23157,12 @@ void Replay(PaintCtx* ctx, const Bounds* damage, ReplayLayers layers) {
                                 Bounds{p.g0, p.g1, p.g2, p.g3}, p.imageBounds,
                                 (int)p.e2, p.e0, p.e1 != 0);
                 break;
+            case kPSpinningSvg: {
+                const auto* svg = (const SpinningSvg*)p.ref;
+                SvgDrawOps(ctx, svg->ops, svg->opsLen, p.g0, p.g1, p.g2, p.g2,
+                           p.color, p.e1);
+                break;
+            }
             case kPText:
                 TextLayoutDraw(ctx, (TextLayout*)p.ref, p.g0, p.g1, p.color,
                                (p.flags & kFClip) != 0, p.e0);
@@ -21407,6 +23221,26 @@ void Replay(PaintCtx* ctx, const Bounds* damage, ReplayLayers layers) {
         if (gMasks[i].image) gStats.maskCacheLive++;
     }
     ctx->opacity = saved;
+}
+
+bool ReplayAnimated(PaintCtx* ctx) {
+    State* s = StateFor(ctx, false);
+    if (!s || s->recording || !ctx->window) return false;
+    gActive = s;
+    gFrameNo++;
+    bool visible = false;
+    for (Prim& p : gCur) {
+        if (p.kind == kPSpinningSvg && p.bbox.w > 0 && p.bbox.h > 0) {
+            p.e1 = SpinTurns(ctx, p);
+            visible = true;
+        }
+    }
+    if (visible)
+        WindowRequestSceneAnimationFrameAt(
+            ctx->window, ctx->window->frameNow + kSvgSpinStep);
+    Bounds damage;
+    if (EndOrderedFrame(ctx, &damage)) Replay(ctx, &damage);
+    return !gSkipPresent;
 }
 
 static bool ScrollVerifyOn() {
@@ -22816,10 +24650,10 @@ const uint8_t* SvgDrawOpsFor(Str assetPath, int* lenOut) {
         }
     }
 
-    TempStr xml = AssetsLoadTextTemp(assetPath);
-    if (xml.s) {
+    Vec<uint8_t> bytes;
+    if (AssetsLoadImage(assetPath, &bytes) && len(bytes) > 0) {
         DrawOpsBuilder b;
-        if (SvgToDrawOps(xml, &b)) {
+        if (SvgToDrawOps(Str((const char*)bytes.els, len(bytes)), &b)) {
             uint8_t* buf = AllocArray<uint8_t>(len(b.data));
             if (!buf) {
                 return nullptr;
@@ -23449,6 +25283,70 @@ void TestDraw(Window* win) {
         return;
     }
     WindowDrawFrameHeadless(win, win->paint.viewW, win->paint.viewH);
+}
+
+bool TestElementSnapshot::NumericValue(double* value) const {
+    if (!semantic || !semantic->info.hasNumericValue) return false;
+    if (value) *value = semantic->info.numericValue;
+    return true;
+}
+
+Str TestElementSnapshot::Value() const {
+    return semantic ? semantic->info.value : Str{};
+}
+
+bool TestElementSnapshot::TryFocused(const Window* win, bool* observed,
+                                     bool* focused, StrBuilder* error) const {
+    bool hasBinding = semantic && semantic->focusId != 0;
+    if (observed) *observed = hasBinding;
+    if (focused)
+        *focused = hasBinding && win && win->focusId == semantic->focusId;
+    if (!hasBinding && semantic &&
+        (semantic->actions & AccessibilityActionFocus)) {
+        if (error) error->Append(StrL("focus binding was not observed"));
+        return false;
+    }
+    return true;
+}
+
+static int CompareTestSnapshotOrigins(const void* a, const void* b) {
+    const Bounds& left = ((const TestElementSnapshot*)a)->target->bounds;
+    const Bounds& right = ((const TestElementSnapshot*)b)->target->bounds;
+    if (left.y != right.y) return left.y < right.y ? -1 : 1;
+    if (left.x != right.x) return left.x < right.x ? -1 : 1;
+    return 0;
+}
+
+bool TestTryFindAll(const Window* win, Str accessibilityId,
+                    Vec<TestElementSnapshot>* matches, StrBuilder* error,
+                    Str semanticOwnerId) {
+    VecClear(*matches);
+    if (!win) return true;
+    const AccessibilityNode* owner = nullptr;
+    if (semanticOwnerId) {
+        for (const AccessibilityNode& node : win->accessibility) {
+            if (StrEq(node.info.authorId, semanticOwnerId)) {
+                owner = &node;
+                break;
+            }
+        }
+    }
+    for (const AccessibilityNode& node : win->accessibility) {
+        if (accessibilityId && !StrEq(node.info.authorId, accessibilityId))
+            continue;
+        if (semanticOwnerId && !owner) {
+            if (error)
+                error->Append(
+                    fmt("semantic owner %s was not observed", semanticOwnerId));
+            return false;
+        }
+        VecAppend(*matches, TestElementSnapshot{&node, owner ? owner : &node});
+    }
+    if (len(*matches) > 1) {
+        qsort(matches->els, len(*matches), sizeof(TestElementSnapshot),
+              CompareTestSnapshotOrigins);
+    }
+    return true;
 }
 
 int TestSimulateNextFrame(Window* win) {
@@ -24279,9 +26177,9 @@ static void AccessibilityProject(Window* win, El* root, bool headless) {
         win->onAccessibilityAnnouncement = {};
         win->accessibilityAnnouncementInitial = false;
     }
-    if (headless || PlatAccessibilityWanted(win) ||
+    if (headless || win->driverObserved || PlatAccessibilityWanted(win) ||
         win->onAccessibilityAnnouncement.IsValid()) {
-        AccessibilityCollect(root, &win->accessibility);
+        AccessibilityCollect(root, &win->accessibility, win->driverObserved);
         if (!headless) PlatAccessibilityAddWindowRoot(win);
         AccessibilityRetainIds(win);
         uint64_t hash = AccessibilityTreeHash(win->accessibility);
@@ -24356,6 +26254,16 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     win->animFrame = false;
     double animationDeadline = win->animationDeadline;
     win->animationDeadline = 0;
+    bool sceneFrameAsked = win->sceneAnimationPending;
+    win->sceneAnimationPending = false;
+    win->sceneAnimationDeadline = 0;
+    win->paint.sceneReplayOnly =
+        sceneFrameAsked && win->invalidations == 1 && SceneOn() &&
+        !animFrameAsked && !win->anim && !win->opts.anim &&
+        !(animationDeadline > 0 && animationDeadline <= drawStart) &&
+        !len(win->paintedNativeSurfaces) && !win->inspector.on &&
+        win->paint.viewW == dipW && win->paint.viewH == dipH &&
+        (!headless || !scene::Recording());
 
     if (win->frameSeq && win->mouseDown &&
         (win->paint.viewW != dipW || win->paint.viewH != dipH)) {
@@ -24363,8 +26271,6 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     }
     win->paint.viewW = dipW;
     win->paint.viewH = dipH;
-
-    win->paint.clientInset = 0;
     win->paint.headless = headless;
     if (!headless && !PaintTargetBegin(&win->paint, native, pxW, pxH)) {
 
@@ -24374,8 +26280,40 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
         if (animationDeadline > 0) {
             WindowRequestAnimationFrameAt(win, animationDeadline);
         }
+        if (sceneFrameAsked)
+            WindowRequestSceneAnimationFrameAt(win,
+                                               drawStart + scene::kSvgSpinStep);
         return;
     }
+    if (win->paint.sceneReplayOnly) {
+        bool targetEnded = true;
+        if (headless)
+            WindowRequestSceneAnimationFrameAt(win,
+                                               drawStart + scene::kSvgSpinStep);
+        else
+            targetEnded = PaintTargetEnd(&win->paint);
+        win->paint.sceneReplayOnly = false;
+        double drawEnd = TimeNow();
+        FrameTiming timing;
+        timing.drawAt = drawStart;
+        timing.drawSecs = (float)(drawEnd - drawStart);
+        timing.paintSecs = timing.drawSecs;
+        timing.invalidations = win->invalidations;
+        timing.presentAt =
+            targetEnded && !headless && !scene::SkipPresent(&win->paint)
+                ? drawEnd
+                : -1;
+        win->frameTrace[win->frameSeq % (uint64_t)kFrameTraceCap] = timing;
+        win->lastDrawTime = drawEnd;
+        win->frameSeq++;
+        win->invalidations = 0;
+        if (animationDeadline > 0)
+            WindowRequestAnimationFrameAt(win, animationDeadline);
+        if (!targetEnded) AppInvalidate(win);
+        return;
+    }
+
+    win->paint.clientInset = 0;
 
     TextSelectionReflow selection = WindowSelectionCaptureReflow(win);
 
@@ -24411,6 +26349,7 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     win->paint.hoveredTextLink = HoveredTextLink(win);
     win->paint.nextTextLinkHoverId = 0;
     VecClear(win->paint.hits);
+    VecClear(win->paint.mouseObservers);
     win->paint.hasLinkTooltipHits = false;
     win->paint.hasLinkHoverColorHits = false;
 
@@ -24430,6 +26369,7 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     VecClear(win->paint.texts);
     VecClear(win->paint.textSourceHits);
     VecClear(win->paint.textSourceViews);
+    win->paint.textViewSelectionReports = {};
     win->paint.textSourceView = -1;
     VecClear(win->paint.selectionSourceBlocks);
     VecClear(win->paint.tableCells);
@@ -24694,6 +26634,7 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     if (!targetEnded) {
         AppInvalidate(win);
     }
+    TextViewSelectionReportsFinishFrame(win);
 }
 
 bool WindowIsTransparent(const Window* win) {
@@ -24739,7 +26680,7 @@ void ClipboardSetText(Window* win, Str text) {
 }
 
 WindowAppearance AppWindowAppearance(App* app) {
-    (void)app;
+    if (app && app->driverAppearanceOverridden) return app->driverAppearance;
     return PlatWindowAppearance();
 }
 
@@ -24749,7 +26690,7 @@ void AppOnWindowAppearanceChanged(App* app, WindowAppearanceFn fn) {
     }
     bool first = !app->onWindowAppearance;
     app->onWindowAppearance = fn;
-    app->lastWindowAppearance = PlatWindowAppearance();
+    app->lastWindowAppearance = AppWindowAppearance(app);
     if (first && fn) {
         PlatWatchWindowAppearance();
     }
@@ -24759,7 +26700,7 @@ void AppWindowAppearanceChanged(App* app) {
     if (!app || !app->onWindowAppearance) {
         return;
     }
-    WindowAppearance now = PlatWindowAppearance();
+    WindowAppearance now = AppWindowAppearance(app);
     if (now == app->lastWindowAppearance) {
         return;
     }
@@ -24880,6 +26821,26 @@ void WindowDrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
 void WindowDrawFrameHeadless(Window* win, float dipW, float dipH) {
     DrawFrameOnce(win, nullptr, 0, 0, dipW, dipH, true);
 }
+
+#if GPUI_DRIVER_RECORDING
+bool DriverCaptureFrame(Window* win, int pxW, int pxH, uint8_t* bgra) {
+    if (!win || !win->running || win->inDrawFrame || !bgra) return false;
+    float scale = win->paint.dpi > 0 ? win->paint.dpi / 96.f : 1.f;
+    PaintCtx offscreen;
+    offscreen.pa = win->app->paint;
+    if (!PaintTargetBeginOffscreenScaled(&offscreen, pxW, pxH, scale)) {
+        return false;
+    }
+    PaintTarget* native = win->paint.rt;
+    win->paint.rt = offscreen.rt;
+    WindowRequestAnimationFrame(win);
+    WindowDrawFrameHeadless(win, win->paint.viewW, win->paint.viewH);
+    win->paint.rt = native;
+    bool captured = PaintTargetEndOffscreen(&offscreen, bgra);
+    if (win->plat) AppInvalidate(win);
+    return captured;
+}
+#endif
 
 static bool FocusIdIsFocusable(Window* win, int id) {
     for (int i = 0; i < len(win->focusEls); i++) {
@@ -25257,6 +27218,13 @@ void WindowModifiersChanged(Window* win, Modifiers m) {
         ev.modifiers = m;
         WindowDispatchModifiersChanged(win, &ev);
     }
+}
+
+Modifiers WindowPointerModifiers(const Window* win, Modifiers event) {
+    if (win && !win->active && win->readPointerModifiers) {
+        return win->readPointerModifiers();
+    }
+    return event;
 }
 
 bool WindowKeyDown(Window* win, int key, bool shift, bool ctrl, bool alt,
@@ -25814,8 +27782,10 @@ static void InputPress(Window* win, const MouseDownEvent& in) {
     int offset = InputIndexForPosition(s, &win->paint, in.x, in.y,
                                        &lineEndAffinity, &columnsPastLineEnd);
 
+    Modifiers definitionMods = WindowPointerModifiers(win, in.modifiers);
     if (InputClickDefinition(s, win->app, win, offset,
-                             in.modifiers.Secondary() && !in.modifiers.alt)) {
+                             definitionMods.Secondary() && !definitionMods
+                                                                .alt)) {
         return;
     }
     if (in.clickCount >= 3) {
@@ -26339,6 +28309,23 @@ static void UpdateCursor(Window* win, float x, float y) {
     WindowApplyCursor(win, want, wantImage);
 }
 
+template <typename Event>
+static void DispatchMouseObservers(Window* win, const Event& input,
+                                   Listener PaintCtx::MouseObserver::* member) {
+
+    bool stop = win->stopPropagation;
+    bool prevented = win->defaultPrevented;
+    for (const PaintCtx::MouseObserver& observer : win->paint.mouseObservers) {
+        Listener listener = observer.*member;
+        if (!listener.IsValid()) continue;
+        Event event = input;
+        event.el = observer.bounds;
+        ListenerCall(win->app, win, listener, &event);
+        win->stopPropagation = stop;
+        win->defaultPrevented = prevented;
+    }
+}
+
 static void DispatchMouseMove(Window* win, const MouseMoveEvent& in) {
     float x = in.x;
     float y = in.y;
@@ -26361,6 +28348,7 @@ static void DispatchMouseMove(Window* win, const MouseMoveEvent& in) {
     }
     win->mouseModifiers = in.modifiers;
     win->modifiers = in.modifiers;
+    DispatchMouseObservers(win, in, &PaintCtx::MouseObserver::move);
     if (HoverDefAt(win, x, y)) {
         WindowApplyCursor(win, CursorKind::Pointer, nullptr);
         AppInvalidate(win);
@@ -26710,20 +28698,18 @@ static void DispatchMouseDown(Window* win, const MouseDownEvent& in) {
 
     BaseResetTextSelectionSuppression(win->app);
 
-    if (in.IsFocusing()) {
-        TooltipHide(win);
-        win->tooltipPressedTrigger.w = -1;
-        Vec<int> tipChain;
-        HitChain(win, x, y, &tipChain);
-        for (int k = 0; k < len(tipChain); k++) {
-            const HitRect& hr = win->paint.hits[tipChain[k]];
-            if (hr.tooltip.s) {
-                win->tooltipPressedTrigger = hr.bounds;
-                break;
-            }
+    TooltipHide(win);
+    win->tooltipPressedTrigger.w = -1;
+    Vec<int> tipChain;
+    HitChain(win, x, y, &tipChain);
+    for (int k = 0; k < len(tipChain); k++) {
+        const HitRect& hr = win->paint.hits[tipChain[k]];
+        if (hr.tooltip.s) {
+            win->tooltipPressedTrigger = hr.bounds;
+            break;
         }
-        VecReset(tipChain);
     }
+    VecReset(tipChain);
     if (!in.fromNativeSurface) {
         for (const auto& surface : win->paintedNativeSurfaces) {
             if (surface.onMouseDown.IsValid()) {
@@ -26789,7 +28775,20 @@ static void DispatchMouseDown(Window* win, const MouseDownEvent& in) {
     SetMouseDown(win, true);
     win->pressedId = id;
 
+    if (win->dragPathStorage) win->dragPathStorage->Reset();
     win->activeDrag = hit ? hit->drag : DragPayload{};
+    if (StrEq(win->activeDrag.kind, kDraggedPathsKind) && win->activeDrag
+                                                              .data) {
+        if (!win->dragPathStorage) win->dragPathStorage = ArenaNew();
+        Arena* storage = win->dragPathStorage;
+        auto* source = (const DraggedPaths*)win->activeDrag.data;
+        auto* paths = (Str*)Alloc(storage, source->count * sizeof(Str));
+        for (int i = 0; i < source->count; i++)
+            paths[i] = StrDup(storage, source->paths[i]);
+        auto* copied = ArenaNew<DraggedPaths>(storage);
+        *copied = {paths, source->count};
+        win->activeDrag.data = copied;
+    }
     win->dragOverId = 0;
 
     win->dragOffX = hit ? x - hit->bounds.x : 0;
@@ -26883,7 +28882,10 @@ static void DispatchMouseUp(Window* win, const MouseUpEvent& in,
         win->scrollDragGrab = 0;
         win->scrollDragInput = nullptr;
     }
+
     WindowSelectionRelease(win);
+    if (!canceled)
+        DispatchMouseObservers(win, in, &PaintCtx::MouseObserver::up);
     if (!canceled && win->onMouseUp.IsValid()) {
         ListenerCall(win->app, win, win->onMouseUp, &in);
     }
@@ -27112,17 +29114,19 @@ static Point ScrollMaskDelta(Window* win, const ScrollRect& s,
 }
 
 static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
+    ScrollWheelScope wheel(win, in);
 
     {
         Vec<int> chain;
         HitChain(win, in.x, in.y, &chain, true);
+        ScrollWheelEvent ev = in;
+        ev.propagate = true;
         for (int k = len(chain) - 1; k >= 0; k--) {
             Listener listener = win->paint.hits[chain[k]].captureScrollWheel;
             if (!listener.IsValid()) continue;
-            ScrollWheelEvent ev = in;
-            ev.propagate = true;
             ListenerCall(win->app, win, listener, &ev);
             if (!ev.propagate) {
+                wheel.TookPacket();
                 VecReset(chain);
                 AppInvalidate(win);
                 return;
@@ -27133,10 +29137,9 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
             if (!hr.onScrollWheel.IsValid()) {
                 continue;
             }
-            ScrollWheelEvent ev = in;
-            ev.propagate = true;
             ListenerCall(win->app, win, hr.onScrollWheel, &ev);
             if (!ev.propagate) {
+                wheel.TookPacket();
                 VecReset(chain);
                 AppInvalidate(win);
                 return;
@@ -27158,8 +29161,17 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                 dy = 0;
             }
         }
+        bool mayStretch = true;
+        for (const ScrollRect& s : win->paint.scrolls) {
+            if (s.input != field && s.bounds.Contains({in.x, in.y}) &&
+                ScrollRectTakesVerticalWheel(s, in)) {
+                mayStretch = false;
+                break;
+            }
+        }
         if (InputOnScrollWheel(field, win->app, win, dx, dy, in.phase,
-                               in.precise)) {
+                               in.precise, mayStretch)) {
+            wheel.TookPacket();
             AppInvalidate(win);
             return;
         }
@@ -27203,6 +29215,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                 }
                 if (next != current) {
                     ScrollbarEmit(win, &s, next, s.scrollY);
+                    wheel.TookPacket();
                     return;
                 }
             }
@@ -27252,6 +29265,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                     AppInvalidate(win);
                 }
 
+                wheel.TookPacket();
                 return;
             }
             if (takeY) {
@@ -27262,6 +29276,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                     continue;
                 }
                 ScrollbarEmit(win, &s, s.scrollX, offY);
+                wheel.TookPacket();
                 return;
             }
 
@@ -27290,10 +29305,12 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
         float offX = 0, offY = 0;
         ScrollOffsetBy(s, canX, canY, dx, dy, &offX, &offY);
         if (offX == s.scrollX && offY == s.scrollY) {
+            if (dx != 0 || dy != 0) continue;
             AppInvalidate(win);
             return;
         }
         ScrollbarEmit(win, &s, offX, offY);
+        wheel.TookPacket();
         return;
     }
     if (win->onScrollWheel.IsValid()) {
@@ -28601,7 +30618,13 @@ void WindowTimerTick(Window* win) {
     if (continuousAnimationDue) {
         WindowSelectionAutoScrollTick(win);
     }
-    if (continuousAnimationDue ||
+    bool sceneAnimationDue =
+        win->sceneAnimationDeadline > 0 && win->sceneAnimationDeadline <= now;
+    if (sceneAnimationDue) {
+        win->sceneAnimationDeadline = 0;
+        win->sceneAnimationPending = true;
+    }
+    if (sceneAnimationDue || continuousAnimationDue ||
         (win->animationDeadline > 0 && win->animationDeadline <= now)) {
         AppInvalidate(win);
     }
@@ -28627,6 +30650,9 @@ int WindowChromeHit(Window* win, float x, float y) {
 
 double WindowTimersDue(const Window* win) {
     double soonest = win->animationDeadline > 0 ? win->animationDeadline : -1;
+    double sceneDeadline = win->sceneAnimationDeadline;
+    if (sceneDeadline > 0 && (soonest < 0 || sceneDeadline < soonest))
+        soonest = sceneDeadline;
     for (int i = 0; i < len(win->timers); i++) {
         double due = win->timers[i].dueAt;
         if (due > 0 && (soonest < 0 || due < soonest)) {
@@ -28762,6 +30788,7 @@ Window::~Window() {
     input = nullptr;
     prevInput = nullptr;
     scene::Free(&paint);
+    ArenaDelete(dragPathStorage);
     StrFree(fileDropPaths);
     fileDropPaths = {};
     StrFree(fileDropText);
@@ -28777,6 +30804,8 @@ Window::~Window() {
 }
 
 static void WindowReleaseResources(Window* w) {
+    StrFree(w->driverTitle);
+    w->driverTitle = {};
     if (w->frameArena) {
         ArenaDelete(w->frameArena);
         w->frameArena = nullptr;
@@ -29073,6 +31102,7 @@ static void AppRelease(App* app, bool platform) {
     if (!app) {
         return;
     }
+    DriverStop(app);
 
     ImageCacheClear();
     ExecShutdown();
@@ -29132,6 +31162,16 @@ void WindowRequestAnimationFrameAt(Window* win, double deadline) {
         return;
     }
     win->animationDeadline = deadline;
+    PlatSetTimer(win, WindowTimerMs(win));
+}
+
+void WindowRequestSceneAnimationFrameAt(Window* win, double deadline) {
+    if (!win || !(deadline > 0) ||
+        (win->sceneAnimationDeadline > 0 &&
+         win->sceneAnimationDeadline <= deadline)) {
+        return;
+    }
+    win->sceneAnimationDeadline = deadline;
     PlatSetTimer(win, WindowTimerMs(win));
 }
 
@@ -29338,9 +31378,11 @@ void WindowClampToDisplay(int* dipW, int* dipH, int screenW, int screenH) {
 
 Window* WindowOpenView(App* app, Str title, int dipW, int dipH, EntityId root,
                        WinOpts opts) {
+    DriverPrepareWindow(&dipW, &dipH, &opts);
     Window* win = WindowOpen(app, title, dipW, dipH, opts);
     if (win) {
         win->root = root;
+        DriverWindowReady(win, title, dipW, dipH);
         if (gInspectorAsked) {
             WindowToggleInspector(win);
         }
@@ -29910,7 +31952,7 @@ bool PathPatternExts(Str patterns, Vec<Str>* exts) {
     return true;
 }
 
-static Str PathFileName(Str path) {
+Str PathFileName(Str path) {
     int i = len(path);
     while (i > 0 && path.s[i - 1] != '/' && path.s[i - 1] != '\\') {
         i--;
@@ -30735,6 +32777,27 @@ El* AvatarFallback::New(Ctx* cx) {
     Arena* a = cx->a;
     return Div(a);
 }
+}
+
+#line 1 "src/base/beyond_window.cpp"
+
+namespace gpui {
+
+struct PopupsBeyondWindowSetting {
+    bool enabled = true;
+};
+
+bool PopupsBeyondWindow(const App* app) {
+    auto* setting = AppGlobalGet<PopupsBeyondWindowSetting>(app);
+    return !setting || setting->enabled;
+}
+
+void SetPopupsBeyondWindow(bool enabled, App* app) {
+    if (!app || PopupsBeyondWindow(app) == enabled) return;
+    AppGlobalEnsure<PopupsBeyondWindowSetting>(app)->enabled = enabled;
+    AppRefreshWindows(app);
+}
+
 }
 
 #line 1 "src/base/button.cpp"
@@ -33211,23 +35274,32 @@ static int RowNext(const TableState* s) {
     return s->loopSelection ? 0 : last;
 }
 
-static int ColPrev(const TableState* s) {
-    int from = s->selectedCol < 0 ? 0 : s->selectedCol;
-    if (from > 0) {
-        return from - 1;
-    }
-    return s->loopSelection ? s->colCount - 1 : 0;
+static bool TableColumnSelectable(const TableState* s, int col) {
+    return col >= 0 && col < s->colCount &&
+           (col >= len(s->colFit) || s->colFit[col].selectable);
 }
 
-static int ColNext(const TableState* s) {
-    int last = s->colCount - 1;
-    if (s->selectedCol < 0) {
-        return 0;
+static int SelectableColumnFrom(const TableState* s, int display, int step) {
+    for (int d = display; d >= 0 && d < s->colCount; d += step) {
+        int col = TableColAt(s, d);
+        if (TableColumnSelectable(s, col)) return col;
     }
-    if (s->selectedCol < last) {
-        return s->selectedCol + 1;
+    return -1;
+}
+
+static int AdjacentSelectableColumn(const TableState* s, int current,
+                                    int step) {
+    if (current < 0 && step > 0) {
+        return SelectableColumnFrom(s, 0, 1);
     }
-    return s->loopSelection ? 0 : last;
+    int from = current < 0 ? 0 : TableDisplayOfCol(s, current);
+    int next = SelectableColumnFrom(s, from + step, step);
+    if (next >= 0) return next;
+    if (s->loopSelection) {
+        return SelectableColumnFrom(s, step > 0 ? 0 : s->colCount - 1, step);
+    }
+    if (current < 0) return SelectableColumnFrom(s, 0, 1);
+    return TableColumnSelectable(s, current) ? current : -1;
 }
 
 static int CellRowPrev(const TableState* s) {
@@ -33242,22 +35314,6 @@ static int CellRowNext(const TableState* s) {
     int last = s->rowCount - 1;
     if (s->selectedCellRow < last) {
         return s->selectedCellRow + 1;
-    }
-    return s->loopSelection ? 0 : last;
-}
-
-static int CellColPrev(const TableState* s) {
-    int col = s->selectedCellCol;
-    if (col > 0) {
-        return col - 1;
-    }
-    return s->loopSelection ? s->colCount - 1 : col;
-}
-
-static int CellColNext(const TableState* s) {
-    int last = s->colCount - 1;
-    if (s->selectedCellCol < last) {
-        return s->selectedCellCol + 1;
     }
     return s->loopSelection ? 0 : last;
 }
@@ -33277,7 +35333,9 @@ void TablePerform(TableState* s, Ctx* cx, TableAction act) {
 
     bool noCell = cellMode && s->selectedCellRow < 0;
     if (noCell) {
-        int col = act == TableAction::SelectLast ? s->colCount - 1 : 0;
+        int col = act == TableAction::SelectLast
+                      ? SelectableColumnFrom(s, s->colCount - 1, -1)
+                      : SelectableColumnFrom(s, 0, 1);
         TableSelectCell(s, cx, 0, col, true);
         return;
     }
@@ -33301,38 +35359,47 @@ void TablePerform(TableState* s, Ctx* cx, TableAction act) {
             break;
         case TableAction::SelectPrevColumn:
             if (cellMode) {
-                TableSelectCell(s, cx, s->selectedCellRow, CellColPrev(s),
-                                true);
+                TableSelectCell(
+                    s, cx, s->selectedCellRow,
+                    AdjacentSelectableColumn(s, s->selectedCellCol, -1), true);
             } else {
-                TableSelectCol(s, cx, ColPrev(s), true);
+                TableSelectCol(s, cx,
+                               AdjacentSelectableColumn(s, s->selectedCol, -1),
+                               true);
             }
             break;
         case TableAction::SelectNextColumn:
             if (cellMode) {
-                TableSelectCell(s, cx, s->selectedCellRow, CellColNext(s),
-                                true);
+                TableSelectCell(
+                    s, cx, s->selectedCellRow,
+                    AdjacentSelectableColumn(s, s->selectedCellCol, 1), true);
             } else {
-                TableSelectCol(s, cx, ColNext(s), true);
+                TableSelectCol(s, cx,
+                               AdjacentSelectableColumn(s, s->selectedCol, 1),
+                               true);
             }
             break;
         case TableAction::SelectFirst:
 
             if (cellMode) {
-                TableSelectCell(s, cx, s->selectedCellRow, 0, true);
+                TableSelectCell(s, cx, s->selectedCellRow,
+                                SelectableColumnFrom(s, 0, 1), true);
             } else if (s->mode == TableSelectionMode::Row && s->rowSelectable) {
                 TableSelectRow(s, cx, 0, true);
             } else {
-                TableSelectCol(s, cx, 0, true);
+                TableSelectCol(s, cx, SelectableColumnFrom(s, 0, 1), true);
             }
             break;
         case TableAction::SelectLast:
             if (cellMode) {
-                TableSelectCell(s, cx, s->selectedCellRow, s->colCount - 1,
+                TableSelectCell(s, cx, s->selectedCellRow,
+                                SelectableColumnFrom(s, s->colCount - 1, -1),
                                 true);
             } else if (s->mode == TableSelectionMode::Row && s->rowSelectable) {
                 TableSelectRow(s, cx, last, true);
             } else {
-                TableSelectCol(s, cx, s->colCount - 1, true);
+                TableSelectCol(
+                    s, cx, SelectableColumnFrom(s, s->colCount - 1, -1), true);
             }
             break;
         case TableAction::SelectPageUp:
@@ -33379,8 +35446,12 @@ void TableState::OnCellClick(TableState* self, Ctx* cx, const ClickEvent* ev,
     if (!self->cellSelectable) {
         return;
     }
+    WindowStopPropagation(cx);
     int row = TableCellRow(packed);
     int col = TableCellCol(packed);
+    if (!TableColumnSelectable(self, col)) {
+        return;
+    }
     bool isDouble = ev->clickCount == 2;
     if (TableEscalatesToRow(self, row, col, isDouble,
                             ev ? ev->modifiers : Modifiers{})) {
@@ -33727,15 +35798,14 @@ void TableScrollToCol(TableState* s, int col, ScrollStrategy strategy) {
     int first = 0, end = 0;
     ScrollableSpan(s, &first, &end);
 
-    if (s->bodyBounds.w <= 0 && (s->colCount == 0 || (d >= 0 && d < end))) {
+    bool scrollable = d >= first && d < end;
+    if (s->bodyBounds.w <= 0 && (s->colCount == 0 || scrollable)) {
         s->pendingScrollCol = col;
         s->pendingScrollStrategy = strategy;
         return;
     }
     s->pendingScrollCol = -1;
-    if (d < 0 || d >= end || first == end) return;
-
-    d = std::max(first, d);
+    if (!scrollable) return;
     float base = TableColOrigin(s, first);
     float left = TableColOrigin(s, d);
     float width = TableColOrigin(s, d + 1) - left;
@@ -34030,7 +36100,7 @@ DatePickerAction DatePickerActionOf(uint32_t id, bool open, bool disabled) {
     if (id == action::Cancel()) {
         return open ? DatePickerAction::Dismiss : DatePickerAction::None;
     }
-    if (id == ActionOf(StrL("input::Delete"))) {
+    if (!disabled && id == ActionOf(StrL("input::Delete"))) {
         return DatePickerAction::Clear;
     }
     return DatePickerAction::None;
@@ -34089,6 +36159,7 @@ El* DatePicker::New(Ctx* cx, Str id, bool disabled, bool open,
 
     El* e = Div(a)
                 ->PathClick(id)
+                ->FocusOnPress()
                 ->Role(AccessibilityRole::ComboBox)
                 ->AriaExpanded(open)
                 ->AriaDisabled(disabled);
@@ -34482,9 +36553,6 @@ El* DockBindTab(const DockTabGroup* g, int ix, El* tab) {
                         ListenTo(g->state, &DockState::OnDropTab,
                                  DockPack(g->node, ix)));
         }
-        if (ix == DockActiveIx(s, g->node)) {
-            n.activeTabBoundsIx = ix;
-        }
     }
 
     Bounds* revealBox = nullptr;
@@ -34502,7 +36570,9 @@ El* DockBindTab(const DockTabGroup* g, int ix, El* tab) {
         }
     }
     Bounds* activeBox = nullptr;
-    if (!g->collapsed && ix == DockActiveIx(s, g->node)) {
+
+    if (ix == DockActiveIx(s, g->node)) {
+        n.activeTabBoundsIx = ix;
         activeBox = &n.activeTabBounds;
     }
     if (revealBox && activeBox) {
@@ -34963,11 +37033,11 @@ El* RenderDock(const AreaCtx& ac, DockPlacement p, const DockSide& side) {
             size = extent;
         }
     }
-    if (size <= 0) {
+    if (size <= 0 && side.liveSize < 0) {
         return Div(cx->a);
     }
 
-    El* content = RenderNode(ac, side.node);
+    El* content = size <= 0 ? Div(cx->a) : RenderNode(ac, side.node);
 
     El* chrome = ac.r->dock ? ac.r->dock(cx, ac.r->data, &d, content) : content;
     if (!chrome) {
@@ -37322,7 +39392,7 @@ static void RevealShowRight(float* offset, float right, float viewRight) {
 
 float TabRevealOffset(float offset, float maxOffset, TabRevealBox viewport,
                       TabRevealBox tab, bool hasPrev, TabRevealBox prev,
-                      bool hasNext, TabRevealBox next, float peek) {
+                      bool hasNext, TabRevealBox next, float peek, bool rtl) {
     float wantLeft =
         hasPrev ? std::max(prev.right - peek, prev.left) : viewport.left;
     float wantRight = hasNext ? std::min(next.left + peek, next.right)
@@ -37337,8 +39407,14 @@ float TabRevealOffset(float offset, float maxOffset, TabRevealBox viewport,
         RevealShowRight(&offset, wantRight, viewport.right);
         RevealShowLeft(&offset, wantLeft, viewport.left);
     }
-    RevealShowRight(&offset, tab.right, viewport.right);
-    RevealShowLeft(&offset, tab.left, viewport.left);
+
+    if (rtl) {
+        RevealShowLeft(&offset, tab.left, viewport.left);
+        RevealShowRight(&offset, tab.right, viewport.right);
+    } else {
+        RevealShowRight(&offset, tab.right, viewport.right);
+        RevealShowLeft(&offset, tab.left, viewport.left);
+    }
     if (offset > 0) {
         offset = 0;
     }
@@ -37612,6 +39688,7 @@ void DockToggleSide(DockState* s, Ctx* cx, DockPlacement p) {
     if (!side || !side->collapsible) {
         return;
     }
+    side->SetLiveSize(-1);
     side->open = !side->open;
     DockEmit(s, cx);
 }
@@ -37680,8 +39757,10 @@ void DockSetDockSize(DockState* s, Ctx* cx, DockPlacement p, float size) {
         return;
     }
     float previous = side->GetSize();
+    bool hadLiveSize = side->LiveSize() >= 0;
+    side->SetLiveSize(-1);
     side->SetSize(size);
-    if (side->GetSize() == previous) {
+    if (side->GetSize() == previous && !hadLiveSize) {
         return;
     }
     DockEmit(s, cx);
@@ -45345,7 +47424,7 @@ int RopeExt::ClipOffset(int offset, Bias bias) const {
 bool RopeExt::WordRange(int offset, Selection* out) const {
     int start = 0;
     int end = 0;
-    if (!TextWordRangeAt(text, offset, &start, &end)) {
+    if (!TextIdentifierWordRangeAt(text, offset, &start, &end)) {
         return false;
     }
     if (out) {
@@ -45989,9 +48068,7 @@ InputEditorStyle InputEditorStyleResolve(const InputEditorStyle& projected,
     }
     if (out.background.a == 0) out.background = colors.surface;
     if (out.border.a == 0) out.border = colors.border;
-    if (out.selection.a == 0) {
-        out.selection = RgbaOpacity(colors.accent, 0.4f);
-    }
+    if (out.selection.a == 0) out.selection = colors.selection;
     if (out.caret.a == 0) out.caret = out.foreground;
     if (out.diagnostics.error.a == 0)
         out.diagnostics.error = colors.destructive;
@@ -46262,6 +48339,15 @@ El* InputBase::New(Ctx* cx, Str id, const InputPresentation& presentation,
                  FocusHandleIsFocused(cx->win, presentation.focus),
                  presentation.disabled);
     return element;
+}
+
+El* InputBase::WithSemanticOwner(Ctx* cx, Str id, bool interactive,
+                                 const InputState* editor, RoleOverride role) {
+    AccessibilityRole resolved = AccessibilityRole::None;
+    role.Resolve(
+        editor ? AccessibilityRole::None : AccessibilityRole::TextInput,
+        &resolved);
+    return New(cx, id, interactive, resolved);
 }
 
 static int MapTabOff(const int* map, int n, int src) {
@@ -47104,10 +49190,18 @@ static float WrapMonoCount(WrapMeasure* wm, WrapMonoFont* font, int count) {
     return entry;
 }
 
+bool InputWrapMonospaceWidthsAgree(float table, float shaped) {
+
+    constexpr float steps = 16.f;
+    return fabsf(table - shaped) <=
+           std::max(1.f, fabsf(table)) * steps * FLT_EPSILON;
+}
+
 static bool WrapMonoSample(WrapMeasure* wm, WrapMonoFont* font, Str text) {
     float width;
-    return WrapAdvance(wm, text, &width) &&
-           width == WrapMonoCount(wm, font, len(text)) && width > 0;
+    return WrapAdvance(wm, text, &width) && width > 0 &&
+           InputWrapMonospaceWidthsAgree(WrapMonoCount(wm, font, len(text)),
+                                         width);
 }
 
 static bool DetectWrapMonospace(WrapMeasure* wm, WrapMonoFont* font) {
@@ -47182,21 +49276,302 @@ static float WrapAsciiWidth(void* user, Str text) {
     return WrapShapedWidth(wm, text);
 }
 
-static bool WrapPrefixChar(uint32_t c) {
+bool InputWrapAdditiveCharacter(uint32_t c) {
     return (c >= 0x20 && c <= 0x7e) || c == '\t' || (c >= 0xa1 && c <= 0xac) ||
            (c >= 0xae && c <= 0x17f) || (c >= 0x391 && c <= 0x3a1) ||
            (c >= 0x3a3 && c <= 0x3c9) || c == 0x401 ||
            (c >= 0x410 && c <= 0x44f) || c == 0x451 ||
            (c >= 0x2010 && c <= 0x2027) || (c >= 0x2030 && c <= 0x203a) ||
-           (c >= 0x3000 && c <= 0x3029) || (c >= 0x3030 && c <= 0x303f) ||
-           (c >= 0x3041 && c <= 0x3096) || (c >= 0x30a1 && c <= 0x30fa) ||
-           c == 0x30fc || (c >= 0x3400 && c <= 0x4dbf) ||
-           (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7a3) ||
-           (c >= 0xff01 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6);
+
+           (c >= 0x2190 && c <= 0x22ff) || (c >= 0x2300 && c <= 0x2319) ||
+           (c >= 0x231c && c <= 0x23e8) || (c >= 0x23f4 && c <= 0x23f7) ||
+           (c >= 0x23fb && c <= 0x23ff) || (c >= 0x2500 && c <= 0x25fc) ||
+           c == 0x25ff || (c >= 0x3000 && c <= 0x3029) ||
+           (c >= 0x3030 && c <= 0x303f) || (c >= 0x3041 && c <= 0x3096) ||
+           (c >= 0x30a1 && c <= 0x30fa) || c == 0x30fc ||
+           (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) ||
+           (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xff01 && c <= 0xff60) ||
+           (c >= 0xffe0 && c <= 0xffe6);
 }
 
 static bool WrapWidthsAgree(double a, double b) {
     return fabs(a - b) <= std::max(0.01, fabs(b) * 1e-5);
+}
+
+static constexpr int kInputWindowMinBytes = 2048;
+static constexpr int kInputCellCheckpoint = 64;
+
+static int InputCellNext(Str text, int byte) {
+    uint32_t ch = 0;
+    return byte + std::max(1, Utf8At(text, byte, &ch));
+}
+
+struct InputCellLine {
+    Str text;
+    Vec<int> checkpoints;
+    int row = 0;
+    int columns = 0;
+    uint64_t revision = 0;
+    uint64_t frame = 0;
+    float advance = 0;
+    Selection checked = {-1, -1};
+    Vec<TextFontRange> checkedFonts;
+    bool usable = false;
+
+    ~InputCellLine() { StrFree(text); }
+
+    int Byte(int column) const {
+        column = ClampI(column, 0, columns);
+        if (!len(checkpoints)) return column;
+        if (column == columns) return len(text);
+        int slot = column / kInputCellCheckpoint;
+        int byte = checkpoints[slot];
+        for (int i = slot * kInputCellCheckpoint; i < column; ++i)
+            byte = InputCellNext(text, byte);
+        return byte;
+    }
+
+    int Column(int byte) const {
+        byte = ClampI(byte, 0, len(text));
+        if (!len(checkpoints)) return byte;
+        int lo = 0, hi = len(checkpoints);
+        while (lo + 1 < hi) {
+            int mid = lo + (hi - lo) / 2;
+            if (checkpoints[mid] <= byte)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        int column = lo * kInputCellCheckpoint;
+        for (int at = checkpoints[lo]; at < byte; at = InputCellNext(text, at))
+            ++column;
+        return column;
+    }
+
+    float X(int byte) const { return (float)Column(byte) * advance; }
+    float Width() const { return (float)columns * advance; }
+    int Hit(float x) const {
+        double column = floor((double)x / advance + 0.5);
+        if (column >= columns) return len(text);
+        return column > 0 ? Byte((int)column) : 0;
+    }
+
+    bool Checked(Selection band, TextFontRanges fonts) const {
+        if (checked.start != band.start || checked.end != band.end ||
+            len(checkedFonts) != fonts.count)
+            return false;
+        for (int i = 0; i < fonts.count; ++i) {
+            const TextFontRange& previous = checkedFonts[i];
+            const TextFontRange& current = fonts.ranges[i];
+            if (previous.lo != current.lo || previous.hi != current.hi ||
+                previous.weight != current.weight ||
+                previous.style != current.style)
+                return false;
+        }
+        return true;
+    }
+
+    void Remember(Selection band, TextFontRanges fonts) {
+        checked = band;
+        if (VecResize(checkedFonts, fonts.count) && fonts.count)
+            memcpy(checkedFonts.els, fonts.ranges,
+                   (size_t)fonts.count * sizeof(TextFontRange));
+    }
+};
+
+struct InputLongLineCache {
+    Vec<InputCellLine*> lines;
+    Vec<uint8_t> characters;
+    float font = 0;
+    float dpi = 0;
+    uint16_t word = 0;
+    float advance = 0;
+    size_t bytes = 0;
+    uint64_t frame = UINT64_MAX;
+
+    ~InputLongLineCache() { Clear(); }
+    void Clear() {
+        for (InputCellLine* line : lines) delete line;
+        VecClear(lines);
+        VecClear(characters);
+        bytes = 0;
+    }
+};
+
+static float InputCellGrid(PaintCtx* ctx, Str text, float font, uint16_t word,
+                           float advance, TextFontRanges fonts = {}) {
+    TextFontRanges previous = ctx->textFontRanges;
+    ctx->textFontRanges = fonts;
+    TextLayout* layout =
+        TextLayoutNew(ctx, text, font, 0, false, word, 0, nullptr);
+    ctx->textFontRanges = previous;
+    if (!layout) return 0;
+    Vec<TextGlyphBox> boxes;
+    TextGlyphBoxes(layout, text, &boxes);
+    float width = TextLayoutSize(layout).w;
+    TextLayoutRelease(layout);
+    if (advance <= 0 && len(boxes)) advance = boxes[0].right;
+    constexpr float epsilon = 0.01f;
+    if (advance <= 0 || !len(boxes) ||
+        fabsf(width - advance * len(boxes)) > epsilon)
+        return 0;
+    int byte = 0;
+    for (int i = 0; i < len(boxes); ++i) {
+        const TextGlyphBox& glyph = boxes[i];
+        int next = InputCellNext(text, byte);
+        if (glyph.lo != byte || glyph.hi != next ||
+            fabsf(glyph.left - advance * i) > epsilon ||
+            fabsf(glyph.right - advance * (i + 1)) > epsilon)
+            return 0;
+        byte = next;
+    }
+    return byte == len(text) ? advance : 0;
+}
+
+static float DetectInputCellAdvance(PaintCtx* ctx, float font, uint16_t word) {
+    char ascii[95];
+    char pairs[dimofi(ascii) * 4];
+    for (int i = 0; i < dimofi(ascii); ++i) {
+        char ch = (char)(' ' + i);
+        ascii[i] = ch;
+        pairs[4 * i] = ch;
+        pairs[4 * i + 1] = 'W';
+        pairs[4 * i + 2] = ch;
+        pairs[4 * i + 3] = 'i';
+    }
+    float advance =
+        InputCellGrid(ctx, Str(ascii, dimofi(ascii)), font, word, 0);
+    return advance > 0 ? InputCellGrid(ctx, Str(pairs, dimofi(pairs)), font,
+                                       word, advance)
+                       : 0;
+}
+
+static InputLongLineCache* InputCellCache(InputState* state, PaintCtx* ctx,
+                                          float font, uint16_t word) {
+    if (!ctx || !ctx->window || LayoutInScratchPass() || state->softWrap ||
+        state->align != 0 || state->masked || InputTokensVisible(state))
+        return nullptr;
+    if (!state->longLines) state->longLines = new InputLongLineCache;
+    auto* cache = state->longLines;
+    if (cache->font != font || cache->word != word || cache->dpi != ctx->dpi) {
+        cache->Clear();
+        cache->font = font;
+        cache->word = word;
+        cache->dpi = ctx->dpi;
+        cache->advance = DetectInputCellAdvance(ctx, font, word);
+    }
+    uint64_t frame = ctx->window->frameSeq;
+    if (cache->frame != frame) {
+
+        if (cache->bytes > 8 * 1024 * 1024) {
+            int n = 0;
+            for (InputCellLine* entry : cache->lines) {
+                if (entry->frame == cache->frame) {
+                    cache->lines[n++] = entry;
+                } else {
+                    cache->bytes -= len(entry->text);
+                    delete entry;
+                }
+            }
+            cache->lines.len = n;
+        }
+        cache->frame = frame;
+    }
+    return cache->advance > 0 ? cache : nullptr;
+}
+
+static bool InputCellCharacter(InputLongLineCache* cache, PaintCtx* ctx,
+                               Str bytes, uint32_t ch) {
+    if (ch >= ' ' && ch <= '~') return true;
+    if (!((ch >= 0xa0 && ch <= 0xac) || (ch >= 0xae && ch <= 0x24f) ||
+          (ch >= 0x370 && ch <= 0x4ff) || (ch >= 0x1e00 && ch <= 0x1eff) ||
+          (ch >= 0x2010 && ch <= 0x2027) || (ch >= 0x2030 && ch <= 0x205e) ||
+          (ch >= 0x20a0 && ch <= 0x20c0) || (ch >= 0x2190 && ch <= 0x21ff) ||
+          (ch >= 0x2500 && ch <= 0x259f)))
+        return false;
+    if (!len(cache->characters) && !VecResize(cache->characters, 0x25a0))
+        return false;
+    uint8_t& known = cache->characters[(int)ch];
+    if (!known) {
+        int size = len(bytes);
+        char sample[13];
+        memcpy(sample, bytes.s, size);
+        memcpy(sample + size, bytes.s, size);
+        sample[size * 2] = 'x';
+        memcpy(sample + size * 2 + 1, bytes.s, size);
+        known = InputCellGrid(ctx, Str(sample, size * 3 + 1), cache->font,
+                              cache->word, cache->advance)
+                    ? 1
+                    : 2;
+    }
+    return known == 1;
+}
+
+static InputCellLine* InputCellIndex(InputLongLineCache* cache, PaintCtx* ctx,
+                                     int row, uint64_t revision, Str text) {
+    if (!cache || len(text) < kInputWindowMinBytes) return nullptr;
+    int lo = 0, hi = len(cache->lines);
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (cache->lines[mid]->row < row)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    bool found = lo < len(cache->lines) && cache->lines[lo]->row == row;
+    InputCellLine* line = found ? cache->lines[lo] : nullptr;
+    if (line && (line->revision == revision || StrEq(text, line->text))) {
+        line->revision = revision;
+        line->frame = cache->frame;
+        return line->usable ? line : nullptr;
+    }
+    if (line) {
+        cache->bytes -= len(line->text);
+        delete line;
+    }
+    line = new InputCellLine;
+    if (found) {
+        cache->lines[lo] = line;
+    } else if (!VecInsertAt(cache->lines, lo, line)) {
+        delete line;
+        return nullptr;
+    }
+    line->text = StrDup(text);
+    line->row = row;
+    line->advance = cache->advance;
+    line->revision = revision;
+    line->frame = cache->frame;
+    cache->bytes += len(line->text);
+    if (len(line->text) != len(text)) return nullptr;
+    if (WrapPrintableAscii(text)) {
+        line->columns = len(text);
+    } else {
+        for (int at = 0; at < len(text);) {
+            uint32_t ch = 0;
+            int size = Utf8At(text, at, &ch);
+            if (size <= 0 ||
+                !InputCellCharacter(cache, ctx, Str(text.s + at, size), ch))
+                return nullptr;
+            if (line->columns % kInputCellCheckpoint == 0 &&
+                !VecAppend(line->checkpoints, at))
+                return nullptr;
+            ++line->columns;
+            at += size;
+        }
+    }
+    line->usable = true;
+    return line;
+}
+
+static Selection InputCellBand(float scroll, float width, float advance) {
+    constexpr int margin = 128;
+    constexpr int quantum = 256;
+    constexpr int limit = INT_MAX - 2 * quantum;
+    double left = floor((double)scroll / advance);
+    double right = ceil(((double)scroll + width) / advance);
+    int start = (int)std::min((double)limit, std::max(0., left - margin));
+    int end = (int)std::min((double)limit, std::max(0., right + margin));
+    return {start / quantum * quantum, (end + quantum - 1) / quantum * quantum};
 }
 
 static bool WrapAdditiveWidth(WrapMeasure* wm, Str bytes, uint32_t c,
@@ -47276,7 +49651,7 @@ static bool PrepareWrapWidthBatches(WrapMeasure* wm, Str text) {
     for (int at = 0; at < len(text);) {
         uint32_t c;
         int size = Utf8At(text, at, &c);
-        if (size <= 0 || !WrapPrefixChar(c)) return false;
+        if (size <= 0 || !InputWrapAdditiveCharacter(c)) return false;
         at += size;
         if (c < 128) continue;
         const auto* found = WrapOtherWidthFind(wm->map, c);
@@ -47364,7 +49739,7 @@ static bool BuildWrapPrefix(WrapPrefixLine* line) {
     for (int at = 0; at < len(line->line);) {
         uint32_t c;
         int size = Utf8At(line->line, at, &c);
-        if (size <= 0 || !WrapPrefixChar(c)) return false;
+        if (size <= 0 || !InputWrapAdditiveCharacter(c)) return false;
         if (c == '\t') {
             if (line->stop <= 0) return false;
             VecAppend(wm->tabs, at);
@@ -48949,7 +51324,10 @@ static InputRenderBasics InputRenderBegin(Ctx* cx, InputState* state,
                                           bool editorLeading) {
     InputRenderBasics b;
     b.style = InputBeginRender(cx, state, projected);
-    if (!LayoutInScratchPass()) state->spellingMask = b.style.mask;
+    if (!LayoutInScratchPass()) {
+        state->spellingMask = b.style.mask;
+        UndoSetEnabled(&state->undo, InputIsEditable(state));
+    }
     b.font = b.style.fontSize > 0 ? b.style.fontSize : 12.f;
     b.lineH = editorLeading && state->kind == InputKind::Editor
                   ? Rems(cx, roundf(b.font * 1.5f) / 16.f)
@@ -49635,6 +52013,25 @@ static void ApplyInputDocumentSpans(El* el, const TextSpan* spans, int count,
     if (n > 0) ApplyInputRowSpans(el, clipped, n);
 }
 
+static TextFontRanges InputCellWindowFonts(Arena* a, Str text,
+                                           const TextSpan* spans, int count,
+                                           int first, int start) {
+    int end = start + len(text);
+    for (int i = first; i < count && spans[i].lo < end; ++i) {
+        const TextSpan& span = spans[i];
+        if (span.hi <= start || (span.fontWeight == FontWeight{} &&
+                                 span.fontStyle == HighlightFontStyle::Inherit))
+            continue;
+
+        El* probe = TextEl(a, text);
+        ApplyInputDocumentSpans(probe, spans, count, start, end,
+                                TabShown{text, nullptr, len(text)}, &first);
+        return probe->lifecycle ? probe->lifecycle->fontRanges
+                                : TextFontRanges{};
+    }
+    return {};
+}
+
 struct RangeDecorationRow {
     El* text = nullptr;
     const int* tabMap = nullptr;
@@ -49646,6 +52043,7 @@ struct RangeDecorationRow {
     int lineLen = 0;
     bool first = true;
     bool last = true;
+    const InputCellLine* cells = nullptr;
 
     int DisplayOffset(int source) const {
         return tabMap ? tabMap[source] : source;
@@ -49656,7 +52054,7 @@ struct RangeDecorationRow {
     }
 
     bool HasShapedPieces() const {
-        return pieceCount > 0 ||
+        return cells || pieceCount > 0 ||
                (text && text->lifecycle && text->lifecycle->fontRanges.count);
     }
 };
@@ -49671,6 +52069,7 @@ static int InputPieceHit(PaintCtx* ctx, const El* el, float x, float y) {
 
 static int ShapedInputRowHit(PaintCtx* ctx, const RangeDecorationRow& row,
                              float x, float y) {
+    if (row.cells) return row.cells->Hit(x - row.text->x);
     if (row.pieceCount == 0) {
         int display = InputPieceHit(ctx, row.text, x, y);
         return display < 0 ? -1 : row.SourceOffset(display);
@@ -49695,6 +52094,9 @@ static int ShapedInputRowHit(PaintCtx* ctx, const RangeDecorationRow& row,
 static Point ShapedInputRowCaretPoint(PaintCtx* ctx,
                                       const RangeDecorationRow& row, int offset,
                                       bool affinity) {
+    if (row.cells) {
+        return {row.text->x + row.cells->X(offset - row.start), row.text->y};
+    }
     if (row.pieceCount == 0) {
         return ElTextCaretPoint(
             ctx, row.text, row.DisplayOffset(offset - row.start), affinity);
@@ -49712,6 +52114,26 @@ static Point ShapedInputRowCaretPoint(PaintCtx* ctx,
         return {caret.x, row.text->y};
     }
     return {row.text->x, row.text->y};
+}
+
+struct InputCellRowPaint {
+    InputState* state;
+    const InputCellLine* cells;
+    El* run;
+    int caret;
+    bool firstRow;
+};
+
+static void InputCellRowPainted(PaintCtx*, El* box, void* data) {
+    const auto& row = *static_cast<const InputCellRowPaint*>(data);
+    if (row.firstRow) row.state->lastBounds = box->Bounds();
+    if (row.caret >= 0) {
+        row.state->caretX = row.cells->X(row.caret);
+        if (row.run->caretOff < 0) {
+            row.state->caretWinX = box->x + row.state->caretX;
+            row.state->caretWinY = box->Bounds().Bottom();
+        }
+    }
 }
 
 struct InlineCompletionAnchor {
@@ -49775,8 +52197,8 @@ static int RangeDecorationCorners(PaintCtx* ctx, const RangeDecorationPaint* p,
     int before = len(out);
     for (int r = 0; r < p->nRows; r++) {
         const RangeDecorationRow& row = p->rows[r];
-        if (!row.text ||
-            (row.text->kind != ElKind::Text && row.pieceCount == 0)) {
+        if (!row.text || (row.text->kind != ElKind::Text &&
+                          row.pieceCount == 0 && !row.cells)) {
             continue;
         }
         int rowEnd = row.start + row.len;
@@ -49793,7 +52215,10 @@ static int RangeDecorationCorners(PaintCtx* ctx, const RangeDecorationPaint* p,
         float right = row.text->x;
         Bounds rect = {};
         if (hasText) {
-            if (row.pieceCount > 0) {
+            if (row.cells) {
+                left += row.cells->X(startIx - row.start);
+                right += row.cells->X(endIx - row.start);
+            } else if (row.pieceCount > 0) {
                 hasText = InputTokenRangeEdges(ctx, row, startIx, endIx, &left,
                                                &right);
             } else if (ElTextRangeRects(ctx, row.text,
@@ -49813,7 +52238,9 @@ static int RangeDecorationCorners(PaintCtx* ctx, const RangeDecorationPaint* p,
         if (!hasText && row.len > 0) {
 
             Bounds whole = {};
-            if (row.pieceCount > 0) {
+            if (row.cells) {
+                left = right = row.text->x + row.cells->Width();
+            } else if (row.pieceCount > 0) {
                 left = right =
                     row.pieces[row.pieceCount - 1].el->Bounds().Right();
             } else if (ElTextRangeRects(ctx, row.text, 0, len(row.text->text),
@@ -49822,7 +52249,8 @@ static int RangeDecorationCorners(PaintCtx* ctx, const RangeDecorationPaint* p,
             }
         }
         if (newline) {
-            right += ElTextSpaceWidth(ctx, row.text);
+            right += row.cells ? row.cells->advance
+                               : ElTextSpaceWidth(ctx, row.text);
         }
         float top = row.text->y;
         RangeCorners c;
@@ -49918,6 +52346,21 @@ static const RangeDecorationRow* LastShapedInputRow(const InputState* s,
         }
     }
     return nullptr;
+}
+
+bool InputLastWindowedLine(const InputState* s, const Window* win, int start,
+                           Selection* shaped) {
+    const InputPaintedRows* painted = LastPaintedRows(s, win);
+    if (!painted || painted->docVersion != s->docVersion || !shaped)
+        return false;
+    for (int i = 0; i < painted->geometry.nRows; ++i) {
+        const auto& row = painted->geometry.rows[i];
+        if (row.start == start && row.cells) {
+            *shaped = {row.cells->checked.start, row.cells->checked.end};
+            return true;
+        }
+    }
+    return false;
 }
 
 template <typename Want, typename Fill>
@@ -50071,6 +52514,9 @@ struct EditorUnderlay {
     Ctx cx = {};
     InputEditorStyle projected = {};
     float layoutViewH = 0;
+    Selection cellBand = {};
+    float cellAdvance = 0;
+    float textReservation = 0;
     bool lineNumbers = false;
     float textOriginOffset = 0;
     ArenaVec<El*> gutters;
@@ -50091,6 +52537,10 @@ struct EditorUnderlay {
     Bounds textMask = {};
     El** lineBands = nullptr;
     Selection bandRows = {};
+    const InputIndentGuideRow* indentGuides = nullptr;
+    Rgba indentGuideColor = {};
+    Rgba activeIndentGuideColor = {};
+    float indentGuideStep = 0;
     ArenaVec<LineDecorationBackground> lineBackgrounds;
     ArenaVec<EditorLineIcon> lineIcons;
 
@@ -50099,8 +52549,127 @@ struct EditorUnderlay {
     Rgba foldColor = {};
 };
 
-static void TrackLineDecorationBands(EditorUnderlay* u, Arena* a,
-                                     Selection rows) {
+static int GuideIndent(Str text, const Vec<int>& starts, int row, TabSize tab) {
+    int start = starts[row];
+    int end = row + 1 < len(starts) ? starts[row + 1] - 1 : len(text);
+    for (int i = start; i < end; i++) {
+        char ch = text.s[i];
+        if (ch != ' ' && ch != '\t' && ch != '\r') {
+            return tab.IndentCount(Str(text.s + start, end - start));
+        }
+    }
+    return -1;
+}
+
+InputIndentGuideRow* InputIndentGuideRows(Arena* a, const InputState* state,
+                                          Selection rows, int tabWidth,
+                                          int cursorRow) {
+    const Vec<int>& starts = InputLineStarts(state);
+    if (tabWidth <= 0 || rows.start < 0 || rows.end <= rows.start ||
+        rows.end > len(starts)) {
+        return nullptr;
+    }
+    int n = rows.end - rows.start;
+    auto* guides =
+        (InputIndentGuideRow*)Alloc(a, (int)sizeof(InputIndentGuideRow) * n);
+    if (!guides) return nullptr;
+
+    constexpr int kContextScanLines = 200;
+    constexpr int kHidden = INT32_MIN;
+    Str text = InputValue(state);
+    TabSize tab = {tabWidth};
+    bool folding = LayoutModeIsFolding(state->mode);
+    auto hidden = [&](int row) {
+        return folding && FoldMapLineHidden(&state->folds, row);
+    };
+    auto context = [&](int row, int stop, int step, bool visible) {
+        for (; row != stop; row += step) {
+            if (visible && hidden(row)) continue;
+            int indent = GuideIndent(text, starts, row, tab);
+            if (indent >= 0) return indent;
+        }
+        return -1;
+    };
+    int above =
+        std::max(0, context(rows.start - 1,
+                            std::max(-1, rows.start - 1 - kContextScanLines),
+                            -1, false));
+    int below = std::max(0, context(rows.end,
+                                    rows.end + std::min(kContextScanLines,
+                                                        len(starts) - rows.end),
+                                    1, false));
+    int previous = above;
+    for (int i = 0; i < n; i++) {
+        int row = rows.start + i;
+        if (hidden(row)) {
+            guides[i] = {kHidden, -1};
+            continue;
+        }
+        int indent = GuideIndent(text, starts, row, tab);
+        if (indent >= 0) previous = indent;
+
+        guides[i] = {indent < 0 ? -1 - previous : indent, -1};
+    }
+    int next = below;
+    auto guideCount = [&](int indent) {
+        return indent / tabWidth + (indent % tabWidth != 0);
+    };
+    for (int i = n - 1; i >= 0; i--) {
+        int indent = guides[i].count;
+        if (indent == kHidden) {
+            guides[i].count = 0;
+            continue;
+        }
+        if (indent < 0) {
+            previous = -1 - indent;
+            int low = std::min(previous, next);
+            int high = std::max(previous, next);
+            indent = low + std::min(tabWidth, high - low);
+        } else {
+            next = indent;
+        }
+        guides[i].count = guideCount(indent);
+    }
+
+    if (cursorRow < rows.start || cursorRow >= rows.end || hidden(cursorRow)) {
+        return guides;
+    }
+    int cursor = cursorRow - rows.start;
+    int indent = GuideIndent(text, starts, cursorRow, tab);
+    int last = context(cursorRow - 1, rows.start - 1, -1, true);
+    int following = context(cursorRow + 1, rows.end, 1, true);
+    int level = guides[cursor].count - 1;
+    int start = cursor;
+    int end = cursor;
+    if (indent >= 0 && (following < 0 ? below : following) > indent) {
+
+        level = guideCount(indent);
+        start = end = cursor + 1;
+    } else if (indent >= 0 && (last < 0 ? above : last) > indent) {
+
+        level = guideCount(indent);
+    }
+    if (level < 0) return guides;
+
+    if (start == cursor) {
+        while (start > 0 && (guides[start - 1].count > level ||
+                             hidden(rows.start + start - 1))) {
+            start--;
+        }
+    }
+    if (end != cursor || guides[cursor].count > level) {
+        while (end < n &&
+               (guides[end].count > level || hidden(rows.start + end))) {
+            end++;
+        }
+    }
+    for (int i = start; i < end; i++) {
+        if (guides[i].count > level) guides[i].active = level;
+    }
+    return guides;
+}
+
+static void TrackEditorLineBands(EditorUnderlay* u, Arena* a, Selection rows) {
     int count = rows.end - rows.start;
     u->lineBands = (El**)Alloc(a, (int)sizeof(El*) * count);
     if (u->lineBands) {
@@ -50159,13 +52728,60 @@ static void PaintEditorLineBackgrounds(PaintCtx* ctx, EditorUnderlay* u,
 
 static float InputViewportHeight(Ctx* cx, const InputState* state);
 
+struct AutoGrowTextareaMeasure {
+    EditorUnderlay* column = nullptr;
+    float font = 0;
+    float wrapFont = 0;
+    float lineHeight = 0;
+    uint16_t fontWord = 0;
+};
+
+static Size MeasureAutoGrowTextarea(PaintCtx* paint, const El* leaf, Size known,
+                                    Size available) {
+    const auto* measure = (const AutoGrowTextareaMeasure*)leaf->customUser;
+    EditorUnderlay* column = measure->column;
+    InputState* state = column->state;
+    float width = known.w >= 0 ? known.w : available.w;
+    LayoutMode mode = state->mode;
+    if (width >= 0) {
+        float wrapWidth =
+            std::max(1.f, width - column->textReservation - kEditorRightMargin);
+        MeasureTokenWidths(&column->cx, state, column->projected, measure->font,
+                           measure->lineHeight, wrapWidth);
+        InputUpdateWrapMap(state, paint, wrapWidth, measure->wrapFont,
+                           measure->fontWord);
+        int rows =
+            state->wrap.valid ? state->wrap.totalRows : InputLinesLen(state);
+        LayoutModeSetRows(&mode, rows);
+    }
+    float height = LayoutModeRows(mode) * measure->lineHeight;
+    return {std::max(0.f, width),
+            InputCeilToDevicePixel(height, paint ? paint->dpi : 0.f)};
+}
+
 static void LayoutEditorColumn(PaintCtx* ctx, El* e, void* user) {
     EditorUnderlay* u = (EditorUnderlay*)user;
     InputState* s = u ? u->state : nullptr;
     if (!s || e->w <= 0 || LayoutInScratchPass()) {
         return;
     }
-    if (!s->softWrap && u->layoutViewH == InputViewportHeight(&u->cx, s)) {
+    bool measured = e->first && e->first->lifecycle &&
+                    e->first->lifecycle
+                            ->layoutMeasureSize == &MeasureAutoGrowTextarea;
+    if (measured) {
+        InputRevealCaretOnResize(s, e->w, e->h, s->lastLineH);
+        s->viewH = e->h;
+    }
+    Selection finalBand =
+        u->cellAdvance > 0
+            ? InputCellBand(s->scrollX,
+                            std::max(0.f, s->viewW - u->textReservation),
+                            u->cellAdvance)
+            : Selection{};
+    bool sameBand = finalBand.start == u->cellBand.start &&
+                    finalBand.end == u->cellBand.end;
+    if (!s->softWrap && sameBand &&
+        u->layoutViewH == InputViewportHeight(&u->cx, s)) {
         return;
     }
     s->contentBox = e->Bounds();
@@ -50189,13 +52805,14 @@ static void LayoutEditorColumn(PaintCtx* ctx, El* e, void* user) {
         s->contentW = std::max(s->contentW, fresh->style.minW);
         float oldX = s->scrollX;
         s->scrollX = InputClampHorizontalScrollOffset(
-            s->deferredScrollX, s->contentW, s->viewW, s->align != 0);
+            s->hasDeferredScroll ? s->deferredScrollX : oldX, s->contentW,
+            s->viewW, s->align != 0);
         e->x += oldX - s->scrollX;
     }
     IdsCollectChildren(e);
     e->y += oldScroll - InputLayoutScrollY(s);
     LayoutEl(ctx, e, e->x, e->y, e->w, 0, e->laidFont, e->style.color);
-    if (e->h != was && ctx->window) {
+    if (!measured && e->h != was && ctx->window) {
         AppInvalidate(ctx->window);
     }
 }
@@ -50275,6 +52892,30 @@ static void PaintEditorUnderlay(PaintCtx* ctx, El* e, void* user) {
     for (const EditorLineIcon& icon : u->lineIcons) {
         SvgDraw(ctx, icon.path, gutterX + u->iconX, icon.y, u->iconSize,
                 PaintFade(ctx, icon.color));
+    }
+    if (u->indentGuides && u->indentGuideStep > 0 && u->textMask.w > 0) {
+        CanvasPushClip(ctx, u->textMask.x, u->textMask.y, u->textMask.w,
+                       u->textMask.h);
+        float origin = e->x + u->textOriginOffset;
+
+        float first =
+            std::max(0.f, (u->textMask.x - origin) / u->indentGuideStep);
+        for (int i = 0; i < u->bandRows.end - u->bandRows.start; i++) {
+            const El* band = u->lineBands[i];
+            if (!EditorLineBandVisible(band, u->textMask)) continue;
+            const auto& guides = u->indentGuides[i];
+            if (first >= (float)guides.count) continue;
+            for (int level = (int)first; level < guides.count; level++) {
+                float x = origin + u->indentGuideStep * (float)level;
+                if (x >= u->textMask.Right()) break;
+                Rgba color = level == guides.active && u->activeIndentGuideColor
+                                                               .a != 0
+                                 ? u->activeIndentGuideColor
+                                 : u->indentGuideColor;
+                CanvasFillRect(ctx, x, band->y, 1, band->h, color);
+            }
+        }
+        CanvasPopClip(ctx);
     }
     RangeDecorationPaint* p = u->decorations;
     if (!p) {
@@ -50357,7 +52998,7 @@ bool InputLastActiveLine(const InputState* s, const Window* win, Bounds* out) {
 
 static void NoteUnwrappedExtent(InputState* state, PaintCtx* paint,
                                 float laidFont, uint16_t word, int firstRow,
-                                int endRow) {
+                                int endRow, InputLongLineCache* cells) {
     if (!state || state->softWrap) {
         return;
     }
@@ -50394,8 +53035,14 @@ static void NoteUnwrappedExtent(InputState* state, PaintCtx* paint,
     };
     float space = slice(&em, StrL(" "));
     float stop = space * (float)tab;
-    auto widened = [&](Str line, int start) -> float {
+    auto widened = [&](Str line, int row) -> float {
+        int start = starts[row];
         InlayRange hints = InlaysIn(state, start, start + len(line), true);
+        if (!hints.count) {
+            if (auto* index =
+                    InputCellIndex(cells, paint, row, state->docVersion, line))
+                return index->Width();
+        }
         float width = 0;
         int at = 0;
         for (int i = 0; i < hints.count; i++) {
@@ -50417,7 +53064,7 @@ static void NoteUnwrappedExtent(InputState* state, PaintCtx* paint,
     if (same) {
         width = state->longestLineW;
     } else if (n > 0) {
-        width = widened(longest, starts[row]);
+        width = widened(longest, row);
     }
     if (len(state->text) > 0) {
         int lo = firstRow < 0 ? 0 : firstRow;
@@ -50428,7 +53075,7 @@ static void NoteUnwrappedExtent(InputState* state, PaintCtx* paint,
                 continue;
             }
             Str line = InputSliceLine(state, i);
-            float w = widened(line, starts[i]);
+            float w = widened(line, i);
             if (w > width) {
                 width = w;
             }
@@ -50780,7 +53427,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
             if (underlay) {
                 underlay->state = state;
                 underlay->cx = *cx;
-                TrackLineDecorationBands(underlay, a, {0, 1});
+                TrackEditorLineBands(underlay, a, {0, 1});
                 if (underlay->lineBands) {
                     underlay->lineBands[0] = col;
                     col->customPaint = &PaintEditorUnderlay;
@@ -50859,6 +53506,35 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
         underlay->lineNumbers = lineNumbers;
         col->customUser = underlay;
         col->prePaint = &LayoutEditorColumn;
+        if (style.measureAutoGrow) {
+            underlay->textReservation = textReservation;
+            auto* measure = ArenaNew<AutoGrowTextareaMeasure>(a);
+            measure->column = underlay;
+            measure->font = font;
+            measure->wrapFont = InputAutoGrowFontSize(cx, font);
+            measure->lineHeight = lineH;
+            measure->fontWord = bodyWord;
+            El* leaf = Div(a)->W(kFill);
+            leaf->customUser = measure;
+            leaf->lifecycle = ArenaNew<ElLifecycle>(a);
+            leaf->lifecycle->layoutMeasureSize = &MeasureAutoGrowTextarea;
+            const uint64_t versions[] = {(uintptr_t)state, state->docVersion,
+                                         InputDecorationsRevision(state)};
+            const float size[] = {measure->font, measure->wrapFont, lineH,
+                                  textReservation,
+                                  cx->win ? cx->win->paint.dpi : 0.f};
+            const int options[] = {bodyWord,
+                                   state->mode.minRows,
+                                   state->mode.maxRows,
+                                   state->mode.tabSize,
+                                   state->wrappingIndent,
+                                   state->masked};
+            uint64_t key = Fnv1a64(kFnv1aBasis64, versions, sizeof(versions));
+            key = Fnv1a64(key, size, sizeof(size));
+            leaf->lifecycle
+                ->layoutMeasureKey = Fnv1a64(key, options, sizeof(options));
+            return col->Child(leaf);
+        }
         double height = state->contentH > 0
                             ? state->contentH
                             : (double)InputLinesLen(state) * lineH;
@@ -50939,9 +53615,6 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     bool caretFolded =
         folding && caret &&
         FoldMapLineHidden(&state->folds, InputOffsetToPoint(state, cursor).row);
-
-    bool indentGuides = style.indentGuide.a != 0 && style.indentWidth > 0;
-    int lastIndent = 0;
 
     if (layoutSpacers) {
         PrepareEditorSpacers(cx, state, rows);
@@ -51105,6 +53778,9 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
             state->kind == InputKind::Editor && cx->win->input == state
                 ? cx->win->modifiers
                 : cx->win->mouseModifiers;
+        if (state->kind == InputKind::Editor) {
+            hoverMods = WindowPointerModifiers(cx->win, hoverMods);
+        }
         bool secondary = inside && cx->win->pointerInWindow &&
                          !state->disabled && !state->selecting &&
                          !cx->win->activeDrag.IsValid() &&
@@ -51130,7 +53806,8 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
 
         } else if (!state->hoverProvider || state->disabled || !inside ||
                    state->selecting || state->hoverDiagnostic >= 0 ||
-                   secondary) {
+                   secondary ||
+                   (state->kind == InputKind::Editor && hoverMods.alt)) {
             state->hoverText = Str{};
             state->hoverRange = Selection{};
             state->hoverAsked = true;
@@ -51138,7 +53815,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                    at >= state->hoverRange.end || state->hoverRange.IsEmpty()) {
             Str doc = InputValue(state);
             int a0 = at, b0 = at;
-            if (!TextWordRangeAt(doc, at, &a0, &b0)) {
+            if (!TextIdentifierWordRangeAt(doc, at, &a0, &b0)) {
                 a0 = b0 = at;
             }
             Selection word = {a0, b0};
@@ -51273,6 +53950,47 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     for (int row = firstRow; row < endRow; row++) {
         visualRows += InputWrapRows(state, row, nullptr, nullptr);
     }
+    PaintCtx* inputPaint = cx->win ? &cx->win->paint : nullptr;
+    float rem = cx->win ? WindowRemSize(cx->win) : 16.f;
+    float laidFont = font * rem / 16.f;
+    InputLongLineCache* cellCache =
+        len(text) >= kInputWindowMinBytes
+            ? InputCellCache(state, inputPaint, laidFont, bodyWord)
+            : nullptr;
+    float viewportW = state->viewW;
+    if (viewportW <= 0 && inputPaint) viewportW = inputPaint->viewW;
+    float cellViewportW = std::max(0.f, viewportW - textReservation);
+    if (state->revealCellCaret && !LayoutInScratchPass()) {
+        state->revealCellCaret = false;
+        if (cellCache && !state->hasDeferredScroll && cellViewportW > 0) {
+            int row = InputOffsetToPoint(state, cursor).row;
+            Str line = InputSliceLine(state, row);
+            int start = lineStarts[row];
+            if (!InlaysIn(state, start, start + len(line), true).count) {
+                if (auto* cells = InputCellIndex(cellCache, inputPaint, row,
+                                                 state->docVersion, line)) {
+                    float x = cells->X(cursor - start);
+                    float offset = state->scrollX;
+                    if (x < offset)
+                        offset = x - kEditorRightMargin;
+                    else if (x + kEditorRightMargin > offset + cellViewportW)
+                        offset = x + kEditorRightMargin - cellViewportW;
+                    offset = std::max(0.f, offset);
+                    if (offset != state->scrollX) {
+                        state->hasDeferredScroll = true;
+                        state->deferredScrollX = offset;
+                        state->deferredScrollY = state->scrollY;
+                    }
+                }
+            }
+        }
+    }
+    float cellScroll = state->hasDeferredScroll && !state->wrap.buildingRows
+                           ? state->deferredScrollX
+                           : state->scrollX;
+    Selection cellBand =
+        cellCache ? InputCellBand(cellScroll, cellViewportW, cellCache->advance)
+                  : Selection{};
     InputPaintedRows* painted = ArenaNew<InputPaintedRows>(a);
     state->paintedRows = painted;
     state->paintedRowsFrame = cx->win ? cx->win->frameSeq : 0;
@@ -51316,13 +54034,29 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
         underlay->gutterGap = numberGap;
         memcpy(underlay->laneX, laneX, sizeof(laneX));
         memcpy(underlay->laneWidths, laneWidths, sizeof(laneWidths));
-        if (InputHasLineDecorationProviders(state)) {
-            TrackLineDecorationBands(underlay, a, {firstRow, endRow});
+        bool guides = style.indentGuide.a != 0 && style.indentWidth > 0;
+        if (guides || InputHasLineDecorationProviders(state)) {
+            TrackEditorLineBands(underlay, a, {firstRow, endRow});
+        }
+        if (guides && underlay->lineBands) {
+            int guideCursorRow = InputOffsetToPoint(state, cursor).row;
+            underlay->indentGuides =
+                InputIndentGuideRows(a, state, {firstRow, endRow},
+                                     style.indentWidth, guideCursorRow);
+            Str spaces = TabSize{style.indentWidth}.ToString(a);
+            underlay->indentGuideColor = style.indentGuide;
+            underlay->activeIndentGuideColor = style.activeIndentGuide;
+            underlay->indentGuideStep =
+                MeasureText(inputPaint, spaces, laidFont, 0, false, bodyWord).w;
         }
         col->customPaint = &PaintEditorUnderlay;
         col->customUser = underlay;
-        if (state->hasDeferredScroll && !state->wrap.buildingRows) {
+        if ((state->hasDeferredScroll || cellCache) && !state->wrap
+                                                            .buildingRows) {
             underlay->layoutViewH = vh;
+            underlay->cellBand = cellBand;
+            underlay->cellAdvance = cellCache ? cellCache->advance : 0;
+            underlay->textReservation = textReservation;
             col->prePaint = &LayoutEditorColumn;
         }
         if (painted) {
@@ -51412,6 +54146,42 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
             bool hintLine = hints.count > 0;
             bool tokenLine = hintLine || LineHasVisibleTokens(
                                              state, start, start + len(line));
+            InputCellLine* cells = nullptr;
+            int runStart = start;
+            int runLen = len(line);
+            if (!tokenLine && nVis == 1 && rowAlign == TextAlign::Left &&
+                painted && painted->geometry.rows) {
+                cells = InputCellIndex(cellCache, inputPaint, row,
+                                       state->docVersion, line);
+                if (cells) {
+                    int from = cells->Byte(cellBand.start);
+                    int to = cells->Byte(cellBand.end);
+                    Str part = Str(line.s + from, to - from);
+
+                    TextFontRanges fonts =
+                        len(line) <= kMaxInputHighlightLineLen
+                            ? InputCellWindowFonts(a, part, docSpans, nDocSpans,
+                                                   spanAt, start + from)
+                            : TextFontRanges{};
+                    Selection bytes = {from, to};
+                    if (!cells->Checked(bytes, fonts)) {
+                        if (len(part) &&
+                            !InputCellGrid(inputPaint, part, laidFont, bodyWord,
+                                           cells->advance, fonts)) {
+                            cells->usable = false;
+                            cells = nullptr;
+                        } else {
+                            cells->Remember(bytes, fonts);
+                        }
+                    }
+                    if (cells) {
+                        runStart += from;
+                        runLen = to - from;
+                        shown.text = part;
+                        shown.srcLen = runLen;
+                    }
+                }
+            }
             El* el = nullptr;
             RangeDecorationRow* paintedRow = nullptr;
             if (painted && painted->geometry.rows &&
@@ -51439,8 +54209,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                                       &tokenPieces);
                 }
             } else {
-                shown = ShowTabs(a, cx->win ? &cx->win->paint : nullptr, state,
-                                 line);
+                if (!cells) shown = ShowTabs(a, inputPaint, state, line);
                 bool placeholder = len(text) == 0 && !showPreview;
                 el = TextEl(a, placeholder ? state->placeholder : shown.text)
                          ->Font(font)
@@ -51456,6 +54225,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                 paintedRow->tabMap = shown.map;
                 paintedRow->pieces = flatPieces;
                 paintedRow->pieceCount = pieceCount;
+                paintedRow->cells = cells;
             }
 
             if (!state->masked) {
@@ -51485,12 +54255,13 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                     const TextSpan* diagnostics = nullptr;
                     if (len(state->diagnostics) > 0) {
                         diagnostics = InputDiagnosticSpans(
-                            a, state->diagnostics, start, line, shown,
+                            a, state->diagnostics, runStart,
+                            Str(text.s + runStart, runLen), shown,
                             style.diagnostics, &nDiagnosticRuns);
                     }
-                    ApplyInputDocumentSpans(el, docSpans, rowSpanCount, start,
-                                            start + len(line), shown, &spanAt,
-                                            diagnostics, nDiagnosticRuns);
+                    ApplyInputDocumentSpans(
+                        el, docSpans, rowSpanCount, runStart, runStart + runLen,
+                        shown, &spanAt, diagnostics, nDiagnosticRuns);
                 }
             }
             if (paintedRow && paintedRow->HasShapedPieces())
@@ -51505,14 +54276,14 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                                 piece.Shown(), style.diagnostics.error);
                     }
                 } else {
-                    ApplySpellingUnderlines(el, misspellings, start,
-                                            start + len(line), shown,
+                    ApplySpellingUnderlines(el, misspellings, runStart,
+                                            runStart + runLen, shown,
                                             style.diagnostics.error);
                 }
             }
             auto eachTextRun = [&](auto&& apply) {
                 if (!tokenLine) {
-                    apply(el, start, start + len(line), shown);
+                    apply(el, runStart, runStart + runLen, shown);
                 } else if (hintLine) {
                     for (const InputTokenPiece& piece : tokenPieces) {
                         if (!piece.chip)
@@ -51576,7 +54347,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                 });
             }
             if (!tokenLine) {
-                RowMatchWashes(a, el, style, state, start, len(line), &matchAt,
+                RowMatchWashes(a, el, style, state, runStart, runLen, &matchAt,
                                shown.map);
             } else if (hintLine) {
                 for (const InputTokenPiece& piece : tokenPieces) {
@@ -51597,13 +54368,13 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                     el->BoundsOut(&state->lastBounds);
                 }
             }
-            int lo = sel.start - start;
-            int hi = sel.end - start;
+            int lo = sel.start - runStart;
+            int hi = sel.end - runStart;
             if (lo < 0) {
                 lo = 0;
             }
-            if (hi > len(line)) {
-                hi = len(line);
+            if (hi > runLen) {
+                hi = runLen;
             }
             if (!tokenLine && !sel.IsEmpty() && lo < hi) {
                 el->SelRange(MapTab(shown, lo), MapTab(shown, hi),
@@ -51629,40 +54400,43 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                                  caretFolded ? foldedHere : caretHere,
                                  foldedHere ? start : cursor);
             } else if (!tokenLine && caretFolded) {
-                if (row == caretRow && firstSeg) {
+                if (row == caretRow && firstSeg && runStart == start) {
                     el->Caret(0, style.caret);
                 }
-            } else if (!tokenLine && caret && caretHere) {
-                el->Caret(MapTab(shown, cursor - start), style.caret,
+            } else if (!tokenLine && caret && caretHere && cursor >= runStart &&
+                       cursor <= runStart + runLen) {
+                el->Caret(MapTab(shown, cursor - runStart), style.caret,
                           base::PlatCaretWidth(), state->cursorLineEndAffinity);
 
                 el->CaretOut(&state->caretWinX, &state->caretWinY);
-            } else if (!tokenLine && !caretFolded && caretHere) {
+            } else if (!tokenLine && !caretFolded && caretHere &&
+                       cursor >= runStart && cursor <= runStart + runLen) {
 
-                el->Caret(MapTab(shown, cursor - start), Rgba{0, 0, 0, 0},
+                el->Caret(MapTab(shown, cursor - runStart), Rgba{0, 0, 0, 0},
                           base::PlatCaretWidth(), state->cursorLineEndAffinity);
                 el->CaretOut(&state->caretWinX, &state->caretWinY);
             }
             if (!tokenLine && len(state->extraCursors) > 0) {
-                RowExtraCursors(a, el, state, style, start, len(line), caret,
+                RowExtraCursors(a, el, state, style, runStart, runLen, caret,
                                 lastSeg, showSel, shown.map);
-            }
-
-            if (indentGuides && firstSeg) {
-                int indent = lastIndent;
-                if (len(lineText) > 0) {
-                    indent = TabSize{style.indentWidth}.IndentCount(lineText);
-                    lastIndent = indent;
-                }
-                eachTextRun([&](El* target, int from, int, const TabShown&) {
-                    if (from == start && (!hintLine || target == el->first))
-                        target->IndentGuides(style.indentGuide, indent,
-                                             style.indentWidth);
-                });
             }
 
             if (!tokenLine && state->showWhitespaces) {
                 el->Whitespaces(style.mutedForeground);
+            }
+            if (cells) {
+                El* box = Div(a)->W(cells->Width())->H(lineH)->Shrink0();
+                auto* paint = ArenaNew<InputCellRowPaint>(a);
+                int cellCaret = caretFolded ? (row == caretRow ? 0 : -1)
+                                            : (caretHere ? cursor - start : -1);
+                *paint = {state, cells, el, cellCaret, row == 0};
+                box->lifecycle = ArenaNew<ElLifecycle>(a);
+                box->lifecycle->afterPaint = &InputCellRowPainted;
+                box->lifecycle->user = paint;
+                box->Child(
+                    el->Absolute()->Left(cells->X(runStart - start))->Top(0));
+                paintedRow->text = box;
+                el = box;
             }
             float indent = vis > 0 ? wrapIndent : 0;
             if (rowAlign != TextAlign::Left) {
@@ -51689,12 +54463,17 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
         if (foldedLine && state->foldPlaceholder.render && nVis > 0) {
             int segLo = wrapStarts[nVis - 1];
             Str lastText = Str(lineText.s + segLo, len(lineText) - segLo);
-            TabShown lastShown = ShowTabs(
-                a, cx->win ? &cx->win->paint : nullptr, state, lastText);
+            InputCellLine* cells =
+                nVis == 1 ? InputCellIndex(cellCache, inputPaint, row,
+                                           state->docVersion, lastText)
+                          : nullptr;
             float end =
-                MeasureText(cx->win ? &cx->win->paint : nullptr, lastShown.text,
-                            font, 0, false, InputFontWord(style))
-                    .w;
+                cells
+                    ? cells->Width()
+                    : MeasureText(inputPaint,
+                                  ShowTabs(a, inputPaint, state, lastText).text,
+                                  font, 0, false, InputFontWord(style))
+                          .w;
             float indent = nVis > 1 ? wrapIndent : 0;
             indent += TextAlignedRowLeft(
                 rowAlign, state->contentBox.w - textReservation, end);
@@ -51834,10 +54613,8 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     }
 
     if (!state->softWrap) {
-        float rem = cx->win ? WindowRemSize(cx->win) : 16.f;
-        float laidFont = font * (rem / 16.f);
-        NoteUnwrappedExtent(state, cx->win ? &cx->win->paint : nullptr,
-                            laidFont, InputFontWord(style), firstRow, endRow);
+        NoteUnwrappedExtent(state, inputPaint, laidFont, bodyWord, firstRow,
+                            endRow, cellCache);
         if (state->longestLineW > 0) {
 
             col->MinW(state->longestLineW + textReservation +
@@ -52004,6 +54781,7 @@ static void CancelInputContextMenuJobs(InputState* s);
 
 InputState::~InputState() {
     delete inlayHints;
+    delete longLines;
     CancelInputContextMenuJobs(this);
 
     if (gPendingPaste.state == this) {
@@ -52185,6 +54963,7 @@ static void TextSplice(InputState* s, int a, int b, Str ins) {
     if (!s->text.els) {
         return;
     }
+    VecClear(s->folds.pendingInitialFolds);
     InputDismissHover(s);
     HighlightLogEdit(s, a, b, insLen);
     memmove(s->text.els + a + insLen, s->text.els + b, (size_t)(n - b));
@@ -52206,6 +54985,7 @@ static void TextSet(InputState* s, Str v) {
     if (!s->text.els) {
         return;
     }
+    VecClear(s->folds.pendingInitialFolds);
     InputDismissHover(s);
     if (n > 0) {
         memmove(s->text.els, v.s, (size_t)n);
@@ -52378,16 +55158,41 @@ bool InputUnfoldAt(InputState* s, App* app, Window* win, RopePoint position) {
     return true;
 }
 
+static void ApplyInitialFolds(FoldMap* m);
+
 void InputSetFoldCandidates(InputState* s, const FoldRange* ranges, int n) {
     if (!s || !LayoutModeIsFolding(s->mode)) {
         return;
     }
     FoldMapSetCandidates(&s->folds, ranges, n);
+    ApplyInitialFolds(&s->folds);
 }
 
 const FoldRange* InputFoldCandidates(const InputState* s, int* count) {
     if (count) *count = s ? len(s->folds.candidates) : 0;
     return s ? s->folds.candidates.els : nullptr;
+}
+
+void InputSetFolding(InputState* s, App* app, Window* win, bool enabled) {
+    if (!s || s->mode.kind != LayoutModeKind::CodeEditor) return;
+    s->mode.folding = enabled;
+    if (!enabled) FoldMapClearFolds(&s->folds);
+    Notify(app, win);
+}
+
+void InputSetInitialFoldedLines(InputState* s, App* app, Window* win,
+                                const int* lines, int count) {
+    if (!s || !LayoutModeIsFolding(s->mode)) return;
+    VecClear(s->folds.pendingInitialFolds);
+    int total = InputLinesLen(s);
+    for (int i = 0; lines && i < count; i++) {
+        int line = lines[i];
+        if (line >= 0 && line < total) {
+            VecAppend(s->folds.pendingInitialFolds, line);
+        }
+    }
+    ApplyInitialFolds(&s->folds);
+    Notify(app, win);
 }
 
 bool InputSetFolded(InputState* s, App* app, Window* win, int startLine,
@@ -52430,12 +55235,17 @@ void InputFoldAtLevel(InputState* s, App* app, Window* win, int level) {
 }
 
 static int FoldFindAt(const Vec<FoldRange>& v, int line) {
-    for (int i = 0; i < len(v); i++) {
-        if (v[i].startLine == line) {
-            return i;
+    int lo = 0;
+    int hi = len(v);
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (v[mid].startLine < line) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
     }
-    return -1;
+    return lo < len(v) && v[lo].startLine == line ? lo : -1;
 }
 
 static void FoldRemoveAt(Vec<FoldRange>* v, int ix) {
@@ -52465,6 +55275,27 @@ static void FoldDedup(Vec<FoldRange>* v) {
         (*v)[out++] = (*v)[i];
     }
     v->len = out;
+}
+
+static void ApplyInitialFolds(FoldMap* m) {
+    int pending = 0;
+    int previous = len(m->folded);
+    for (int line : m->pendingInitialFolds) {
+        int candidate = FoldFindAt(m->candidates, line);
+        if (candidate < 0) {
+            m->pendingInitialFolds[pending++] = line;
+        } else {
+            VecAppend(m->folded, m->candidates[candidate]);
+        }
+    }
+    m->pendingInitialFolds.len = pending;
+    if (len(m->folded) == previous) return;
+    FoldSort(&m->folded);
+    FoldDedup(&m->folded);
+    if (len(m->folded) != previous) {
+        m->needsRebuild = true;
+        m->version++;
+    }
 }
 
 void FoldMapSetCandidates(FoldMap* m, const FoldRange* ranges, int n) {
@@ -52515,6 +55346,7 @@ void FoldMapSetFolded(FoldMap* m, int startLine, bool folded) {
 
 void FoldMapSetFoldedLines(FoldMap* m, const int* starts, int count) {
     if (!m) return;
+    VecClear(m->pendingInitialFolds);
     if (!starts || count <= 0) {
         FoldMapClearFolds(m);
         return;
@@ -52561,7 +55393,9 @@ bool FoldMapIsCandidate(const FoldMap* m, int startLine) {
 }
 
 void FoldMapClearFolds(FoldMap* m) {
-    if (m && len(m->folded) > 0) {
+    if (!m) return;
+    VecClear(m->pendingInitialFolds);
+    if (len(m->folded) > 0) {
         VecClear(m->folded);
         m->version++;
         m->needsRebuild = true;
@@ -52788,6 +55622,13 @@ bool InputIsCopyable(const InputState* s) {
 
 bool InputIsEditable(const InputState* s) {
     return !s->disabled && !s->readonly;
+}
+
+void InputSetEditability(InputState* s, bool disabled, bool readonly) {
+    if (!s) return;
+    s->disabled = disabled;
+    s->readonly = readonly;
+    UndoSetEnabled(&s->undo, InputIsEditable(s));
 }
 
 int InputCursor(const InputState* s) {
@@ -53467,6 +56308,7 @@ void InputScrollToCursor(InputState* s, InputMoveDir dir) {
         s->revealSingleLineCaret = true;
         return;
     }
+    s->revealCellCaret = !s->softWrap && s->align == 0;
     float lineH = s->lastLineH > 0 ? s->lastLineH : kInputLineH;
 
     double caretY = InputOffsetDisplayY(s, InputCursor(s), lineH);
@@ -53516,13 +56358,12 @@ struct InputScrollUser {
     InputState* state = nullptr;
     App* app = nullptr;
     Window* win = nullptr;
-    float dx = 0;
 };
 
 static float InputScrollRust(void* user, float dy) {
     InputScrollUser* u = (InputScrollUser*)user;
     double before = u->state->scrollY;
-    InputApplyScrollOffset(u->state, u->app, u->win, u->state->scrollX - u->dx,
+    InputApplyScrollOffset(u->state, u->app, u->win, u->state->scrollX,
                            before - dy);
     return (float)(before - u->state->scrollY);
 }
@@ -53532,7 +56373,8 @@ static bool InputOverflowsVertically(const InputState* s) {
 }
 
 bool InputOnScrollWheel(InputState* s, App* app, Window* win, float dx,
-                        float dy, TouchPhase phase, bool precise) {
+                        float dy, TouchPhase phase, bool precise,
+                        bool mayStretch) {
     if (!s) {
         return false;
     }
@@ -53543,6 +56385,10 @@ bool InputOnScrollWheel(InputState* s, App* app, Window* win, float dx,
     double oldY = s->scrollY;
     bool overflowsV = InputOverflowsVertically(s);
     bool reduced = MotionReduced(app);
+    double now = TimeNow();
+    if (phase == TouchPhase::Started && s->overscroll) {
+        s->overscroll->wheelHeldAt = -1;
+    }
     if (!precise || !s->scrollBounce || reduced || !overflowsV) {
         ScrollOverscroll* over = s->overscroll;
         if (over && over->Offset() != 0) {
@@ -53550,25 +56396,42 @@ bool InputOnScrollWheel(InputState* s, App* app, Window* win, float dx,
             Notify(app, win);
         }
     }
-    bool bounces = s->scrollBounce && precise && !reduced &&
-                   fabsf(dy) >= fabsf(dx) && overflowsV;
-    if (bounces) {
+    bool vertical = fabsf(dy) >= fabsf(dx);
+    bool room = vertical ? ScrollWheelHasRoom(oldY, s->contentH - s->viewH, dy)
+                         : ScrollWheelHasRoom(oldX, s->contentW - s->viewW, dx);
+    bool held = s->overscroll && (s->overscroll->Offset() != 0 ||
+                                  s->overscroll->HoldsWheel(phase, now));
+    bool bounces = s->scrollBounce && precise && !reduced && overflowsV &&
+                   (held || (vertical && (room || mayStretch)));
+    if (bounces && phase == TouchPhase::Started && dx == 0 && dy == 0 &&
+        (!s->overscroll || s->overscroll->Offset() == 0)) {
+
+        if (s->overscroll) s->overscroll->Reset();
+    } else if (bounces) {
         ScrollOverscroll* over = InputOverscrollGet(s);
-        InputScrollUser user = {s, app, win, dx};
+        InputScrollUser user = {s, app, win};
         float extent = s->viewH > 1.f ? s->viewH : 1.f;
-        if (over->Packet(dy, phase, extent, TimeNow(), InputScrollRust,
-                         &user)) {
+        if ((dx != 0 || dy != 0) && ScrollWheelTakeStart(win, phase)) {
+            over->Packet(0, TouchPhase::Started, extent, now, nullptr, nullptr);
+        }
+        if (over->Packet(dy, phase, extent, now, InputScrollRust, &user)) {
             Notify(app, win);
         }
+
+        if (dx != 0) {
+            InputApplyScrollOffset(s, app, win, oldX - dx, s->scrollY);
+        }
+        over->HoldWheel(dx != 0 || dy != 0 || over->physics.IsDragging(), phase,
+                        now);
+        over->TrackWheel(win);
     } else {
 
-        double now = TimeNow();
         if (s->overscroll || phase != TouchPhase::Moved) {
             InputOverscrollGet(s)->TouchPhase(phase, now);
         }
         if ((phase == TouchPhase::Ended || phase == TouchPhase::Cancelled) &&
             s->overscroll && s->overscroll->Offset() != 0) {
-            InputScrollUser user = {s, app, win, 0};
+            InputScrollUser user = {s, app, win};
             float extent = s->viewH > 1.f ? s->viewH : 1.f;
             s->overscroll
                 ->Packet(0, phase, extent, now, InputScrollRust, &user);
@@ -53582,10 +56445,7 @@ bool InputOnScrollWheel(InputState* s, App* app, Window* win, float dx,
         Notify(app, win);
     }
     InputEditMenuOnScroll(s, app, win, phase);
-
-    bool vertical = fabsf(dy) >= fabsf(dx);
-    bool takes = vertical ? overflowsV : s->contentW > s->viewW;
-    return moved || takes;
+    return moved || room || bounces;
 }
 
 float InputBouncePaint(InputState* s, Window* win) {
@@ -53804,11 +56664,31 @@ void InputMoveTo(InputState* s, App* app, Window* win, int offset) {
     InputMoveToWithAffinity(s, app, win, offset, false);
 }
 
+static int InputSnapToSelectedUnit(const InputState* s, int offset) {
+    if (!s->hasSelectedWordRange) return offset;
+    Selection unit = s->selectedWordRange;
+    if (offset >= unit.start && offset <= unit.end) return offset;
+    bool forward = offset > unit.end;
+    Str text = InputValue(s);
+    int start = 0;
+    int end = 0;
+    if (s->selectedRangeIsLine) {
+        TextLineRangeAt(text, offset, &start, &end);
+    } else {
+
+        int at = forward ? Utf8Prev(text, offset) : offset;
+        if (s->masked || !TextWordRangeAt(text, at, &start, &end))
+            return offset;
+    }
+    return forward ? end : start;
+}
+
 void InputSelectToWithAffinity(InputState* s, App* app, Window* win, int offset,
                                bool lineEndAffinity) {
     InputDismissHover(s);
     InputClearInlineCompletion(s);
     offset = InputCursorBoundary(s, offset, Bias::Left);
+    offset = InputSnapToSelectedUnit(s, offset);
     s->cursorLineEndAffinity = lineEndAffinity;
     if (s->selectionReversed) {
         s->selectedRange.start = offset;
@@ -53987,6 +56867,7 @@ void InputSelectWord(InputState* s, App* app, Window* win, int offset) {
     s->selectionReversed = false;
     s->selectedWordRange = s->selectedRange;
     s->hasSelectedWordRange = true;
+    s->selectedRangeIsLine = false;
     Notify(app, win);
 }
 
@@ -54002,6 +56883,7 @@ void InputSelectLine(InputState* s, App* app, Window* win, int offset) {
     s->selectionReversed = false;
     s->selectedWordRange = s->selectedRange;
     s->hasSelectedWordRange = true;
+    s->selectedRangeIsLine = true;
     Notify(app, win);
 }
 
@@ -55318,7 +58200,10 @@ void InputReplaceAndMarkText(InputState* s, App* app, Window* win,
                              const Selection* range, Str newText,
                              const Selection* sel) {
     HighlightChange highlightChange(s);
-    if (!s || !InputIsEditable(s)) {
+    if (!s) return;
+    bool editable = InputIsEditable(s);
+    UndoSetEnabled(&s->undo, editable);
+    if (!editable) {
         return;
     }
     bool hasIntent = s->undo.hasPendingIntent;
@@ -55326,7 +58211,8 @@ void InputReplaceAndMarkText(InputState* s, App* app, Window* win,
     s->undo.hasPendingIntent = false;
     Selection selBefore = s->selectedRange;
     bool startsComposition = !s->imeMarking;
-    if (startsComposition) {
+    bool opensTransaction = startsComposition || s->undo.transactionDepth == 0;
+    if (opensTransaction) {
 
         UndoBreakCoalescing(&s->undo);
         UndoBeginTransaction(&s->undo);
@@ -55362,8 +58248,8 @@ void InputReplaceAndMarkText(InputState* s, App* app, Window* win,
                 StrFree(s->imeOriginal);
                 s->imeOriginal = {};
                 s->imeHaveOriginal = false;
-                UndoCommitTransaction(&s->undo);
             }
+            if (opensTransaction) UndoCommitTransaction(&s->undo);
             return;
         }
     }
@@ -55416,6 +58302,7 @@ struct EditsAllowed {
 
     explicit EditsAllowed(InputState* state)
         : s(state), wasDisabled(state->disabled), wasReadonly(state->readonly) {
+        UndoSetEnabled(&s->undo, !wasDisabled && !wasReadonly);
         s->disabled = false;
         s->readonly = false;
     }
@@ -55997,7 +58884,7 @@ void InputShowHover(InputState* s, App* app, Window* win) {
 
     Str text = InputValue(s);
     Selection word = {offset, offset};
-    TextWordRangeAt(text, offset, &word.start, &word.end);
+    TextIdentifierWordRangeAt(text, offset, &word.start, &word.end);
     uint64_t version = s->docVersion;
     uint64_t request = ++s->hoverRequestVersion;
     s->hoverWaitForMouse = true;
@@ -56477,7 +59364,7 @@ void InputHoverDefinition(InputState* s, int offset) {
     }
 
     int a0 = offset, b0 = offset;
-    if (!TextWordRangeAt(text, offset, &a0, &b0)) {
+    if (!TextIdentifierWordRangeAt(text, offset, &a0, &b0)) {
         a0 = b0 = offset;
     }
     Selection symbol = {a0, b0};
@@ -57579,7 +60466,11 @@ static bool PasteLinesToCursors(InputState* s, App* app, Window* win,
         while (end < len(text) && text.s[end] != '\n') {
             end++;
         }
-        parts[k] = Str(text.s + at, end - at);
+        int contentEnd = end;
+        if (contentEnd > at && text.s[contentEnd - 1] == '\r') {
+            contentEnd--;
+        }
+        parts[k] = Str(text.s + at, contentEnd - at);
         at = end + 1;
     }
     for (int i = 0; i < n; i++) {
@@ -57731,11 +60622,13 @@ static bool ModeIsIndentable(const InputState* s) {
            s->mode.kind == LayoutModeKind::CodeEditor;
 }
 
-static Str TabIndent(const InputState* s) {
+TabSize InputIndentTabSize(const InputState* s) {
     int n = s->mode.tabSize > 0 ? s->mode.tabSize : 2;
-    Str tab = AllocStrTemp(n);
-    memset(tab.s, ' ', (size_t)n);
-    return tab;
+    return {n, s->mode.hardTabs};
+}
+
+static Str TabIndent(const InputState* s) {
+    return InputIndentTabSize(s).ToString(GetTempArena());
 }
 
 static bool IndentReady(const InputState* s) {
@@ -57948,12 +60841,26 @@ static Str InputNextLineIndent(InputState* s, App* app, Arena* a,
            all.s[lineStart - 1] != '\r') {
         lineStart--;
     }
-    int indentEnd = lineStart;
-    while (indentEnd < len(all) &&
-           (all.s[indentEnd] == ' ' || all.s[indentEnd] == '\t')) {
-        indentEnd++;
+    auto leadingIndent = [all](int start) {
+        int end = start;
+        while (end < len(all) && (all.s[end] == ' ' || all.s[end] == '\t')) {
+            end++;
+        }
+        return Str(all.s + start, end - start);
+    };
+    Str indent = leadingIndent(lineStart);
+    int lineEnd = cursor;
+    while (lineEnd < len(all) && all.s[lineEnd] != '\n' &&
+           all.s[lineEnd] != '\r') {
+        lineEnd++;
     }
-    Str indent(all.s + lineStart, indentEnd - lineStart);
+    int nextLineStart = lineEnd;
+    if (nextLineStart < len(all) && all.s[nextLineStart] == '\r') {
+        nextLineStart++;
+    }
+    if (nextLineStart < len(all) && all.s[nextLineStart] == '\n') {
+        nextLineStart++;
+    }
     LanguageConfig config = InputLanguageConfig(app, s->highlighter.Language());
     bool code = InputEditingContext(s, app, cursor) == SyntaxContext::Code;
     bool split = false;
@@ -57968,8 +60875,15 @@ static Str InputNextLineIndent(InputState* s, App* app, Arena* a,
             }
         }
     }
+    TabSize tabSize = InputIndentTabSize(s);
+    Str nextIndent = leadingIndent(nextLineStart);
+    bool copyNextIndent =
+        !split && tabSize.IndentCount(nextIndent) > tabSize.IndentCount(indent);
+    if (copyNextIndent) {
+        indent = nextIndent;
+    }
     bool increase = false;
-    if (s->smartIndent && code) {
+    if (!copyNextIndent && s->smartIndent && code) {
         Str before(all.s + lineStart, cursor - lineStart);
         before = StrTrimAscii(before);
         if (config.hasIndentationRules && config.indentation.increaseIndent) {
@@ -57991,12 +60905,7 @@ static Str InputNextLineIndent(InputState* s, App* app, Arena* a,
         }
     }
     Str tab = TabIndent(s);
-    if (!increase && !split && s->smartIndent && code) {
-        int lineEnd = cursor;
-        while (lineEnd < len(all) && all.s[lineEnd] != '\n' &&
-               all.s[lineEnd] != '\r') {
-            lineEnd++;
-        }
+    if (!copyNextIndent && !increase && !split && s->smartIndent && code) {
         Str after(all.s + cursor, lineEnd - cursor);
         bool decrease = false;
         if (config.hasIndentationRules && config.indentation.decreaseIndent) {
@@ -58424,7 +61333,7 @@ bool InputPerform(InputState* s, App* app, Window* win, InputAction action,
             }
             int offset = InputStartOfLine(s, win);
             if (offset == InputCursor(s) && offset > 0) {
-                offset--;
+                offset = InputCursorBoundary(s, offset - 1, Bias::Left);
             }
             DeleteRange(s, app, win, offset, InputCursor(s));
             return true;
@@ -58435,11 +61344,18 @@ bool InputPerform(InputState* s, App* app, Window* win, InputAction action,
                 PauseBlink(s, app, win);
                 return true;
             }
-            int offset = InputEndOfLine(s, win);
-            if (offset == InputCursor(s)) {
-                offset = offset + 1 > len(t) ? len(t) : offset + 1;
+            int cursor = InputCursor(s);
+            int end = InputEndOfLine(s, win);
+            if (end > cursor && end < len(t) && t.s[end] == '\n' &&
+                t.s[end - 1] == '\r') {
+                end--;
             }
-            DeleteRange(s, app, win, InputCursor(s), offset);
+            if (end == cursor && end < len(t)) {
+                bool crlf = end + 1 < len(t) && t.s[end] == '\r' &&
+                            t.s[end + 1] == '\n';
+                end += crlf ? 2 : 1;
+            }
+            DeleteRange(s, app, win, cursor, end);
             return true;
         }
         case InputAction::DeleteToPreviousWordStart: {
@@ -58514,11 +61430,15 @@ bool InputPerform(InputState* s, App* app, Window* win, InputAction action,
             if (InputAcceptInlineCompletion(s, app, win)) {
                 return true;
             }
-            if (!s->indentWithTab && InputIsMultiLine(s) &&
-                InputIsEditable(s)) {
+            if (!s->indentWithTab && InputIsMultiLine(s)) {
+                if (!InputIsEditable(s)) {
+                    return false;
+                }
+                s->undo.hasPendingIntent = true;
+                s->undo.pendingIntent = EditIntent::Atomic;
                 bool wasSilent = s->silentReplace;
                 s->silentReplace = true;
-                InputInsert(s, app, win, StrL("\t"));
+                InputReplaceTextInRange(s, app, win, nullptr, StrL("\t"));
                 s->silentReplace = wasSilent;
                 return true;
             }
@@ -59115,7 +62035,8 @@ int InputIndexForPosition(const InputState* s, PaintCtx* ctx, float x, float y,
                                  .x;
                 const El* fontRun =
                     run->pieceCount > 0 ? run->pieces[0].el : run->text;
-                float spaceW = ElTextSpaceWidth(ctx, fontRun);
+                float spaceW = run->cells ? run->cells->advance
+                                          : ElTextSpaceWidth(ctx, fontRun);
                 if (x > endX && spaceW > 0)
                     *columnsPastLineEnd = (int)((x - endX) / spaceW + 0.5f);
             }
@@ -59657,6 +62578,19 @@ static Str MaskNumber(Arena* a, const MaskPattern& p, Str text, int* cursor) {
     return StrDup(a, result);
 }
 
+static bool MaskHasSeparator(const MaskPattern& p, uint32_t wanted) {
+    uint32_t sep = 0;
+    if (TokenOf(wanted, &sep) != MaskToken::Sep) return false;
+    for (int at = 0; at < len(p.pattern);) {
+        uint32_t ch = 0;
+        int n = RopeCharAt(p.pattern, at, &ch);
+        if (n <= 0) break;
+        if (ch == sep) return true;
+        at += n;
+    }
+    return false;
+}
+
 Str MaskApplyWithCursor(Arena* a, const MaskPattern& p, Str text, int* cursor) {
     if (cursor) *cursor = RopeClipOffset(text, *cursor, Bias::Right);
     if (MaskIsNone(p)) {
@@ -59678,9 +62612,15 @@ Str MaskApplyWithCursor(Arena* a, const MaskPattern& p, Str text, int* cursor) {
         MaskTokenAt(p, pos, &tok, &sep);
         uint32_t ch = 0;
         int n = Utf8At(text, ti, &ch);
+        if (tok != MaskToken::Sep) {
 
-        if (tok != MaskToken::Sep && !MaskIsValidAt(p, ch, pos)) {
-            break;
+            while (n > 0 && !TokenIsMatch(tok, sep, ch) &&
+                   MaskHasSeparator(p, ch)) {
+                ti += n;
+                if (cursor && ti == *cursor) maskedCursor = len(out);
+                n = Utf8At(text, ti, &ch);
+            }
+            if (n <= 0 || !TokenIsMatch(tok, sep, ch)) break;
         }
         uint32_t masked = TokenMaskChar(tok, sep, ch);
         out.AppendUtf8(masked);
@@ -59738,9 +62678,8 @@ Str MaskUnapply(Arena* a, const MaskPattern& p, Str maskText) {
         MaskToken tok = MaskToken::Any;
         uint32_t sep = 0;
         MaskTokenAt(p, pos, &tok, &sep);
-        if (TokenUnmaskChar(tok)) {
-            out.AppendUtf8(ch);
-        }
+        if (!TokenIsMatch(tok, sep, ch)) continue;
+        if (TokenUnmaskChar(tok)) out.AppendUtf8(ch);
         ti += n;
     }
     return StrDup(a, Str(out.els, len(out)));
@@ -60177,7 +63116,7 @@ static void PushBatch(UndoManager* m, UndoTransaction batch,
 }
 
 void UndoRecordTransaction(UndoManager* m, Change change, EditIntent intent) {
-    if (m->ignoring) {
+    if (UndoIsIgnoring(m)) {
         ChangeFree(&change);
         return;
     }
@@ -60198,6 +63137,7 @@ void UndoRecordTransaction(UndoManager* m, Change change, EditIntent intent) {
 }
 
 void UndoBeginTransactionWith(UndoManager* m, EditIntent intent) {
+    if (!m->enabled) return;
     m->transactionDepth++;
     if (m->transactionDepth == 1) {
         TransactionFree(&m->pending);
@@ -60235,7 +63175,7 @@ static void CommitAllTransactions(UndoManager* m) {
 }
 
 static UndoTransaction* UndoRecordingTarget(UndoManager* m) {
-    if (m->ignoring) {
+    if (UndoIsIgnoring(m)) {
         return nullptr;
     }
     if (m->transactionDepth > 0) {
@@ -60312,7 +63252,13 @@ void UndoSetGroupInterval(UndoManager* m, double milliseconds) {
 }
 
 bool UndoIsIgnoring(const UndoManager* m) {
-    return m->ignoring;
+    return m->ignoring || !m->enabled;
+}
+
+void UndoSetEnabled(UndoManager* m, bool enabled) {
+    if (m->enabled == enabled) return;
+    m->enabled = enabled;
+    if (!enabled) UndoClear(m);
 }
 
 void UndoSetIgnoring(UndoManager* m, bool ignoring) {
@@ -60561,6 +63507,12 @@ int InputCharacterIndexForPoint(const InputState* s, Window* win, Point at) {
         const El* run = row.text;
         if (!run || at.y < run->y || at.y >= run->y + s->lastLineH) {
             continue;
+        }
+        if (row.cells) {
+            float x = at.x - run->x;
+            if (x < 0 || x >= row.cells->Width()) return -1;
+            int column = (int)floorf(x / row.cells->advance);
+            return Utf8OffsetToUtf16(text, row.start + row.cells->Byte(column));
         }
         if (row.HasShapedPieces()) {
             int hit = ShapedInputRowHit(ctx, row, at.x, at.y - run->y);
@@ -61245,7 +64197,63 @@ Str JsonString(const JsonValue* v, Str fallback) {
     return v && v->kind == JsonKind::String ? v->str : fallback;
 }
 
-static void Prefix(JsonWriter* w, const char* key) {
+static int64_t WriteJsonString(StrBuilder* out, Str value) {
+    static constexpr char hex[] = "0123456789abcdef";
+    int64_t bytes = (int64_t)len(value) + 2;
+    int start = 0;
+    if (out) out->AppendChar('"');
+    for (int i = 0; i < len(value); i++) {
+        uint8_t c = (uint8_t)value.s[i];
+        if (c >= 0x20 && c != '"' && c != '\\') continue;
+        char escape[] = {'\\', 'u', '0', '0', hex[c >> 4], hex[c & 15]};
+        int count = 2;
+        switch (c) {
+            case '"':
+                escape[1] = '"';
+                break;
+            case '\\':
+                escape[1] = '\\';
+                break;
+            case '\b':
+                escape[1] = 'b';
+                break;
+            case '\f':
+                escape[1] = 'f';
+                break;
+            case '\n':
+                escape[1] = 'n';
+                break;
+            case '\r':
+                escape[1] = 'r';
+                break;
+            case '\t':
+                escape[1] = 't';
+                break;
+            default:
+                count = 6;
+                break;
+        }
+        bytes += count - 1;
+        if (out) {
+            out->Append(Str(value.s + start, i - start));
+            out->Append(Str(escape, count));
+        }
+        start = i + 1;
+    }
+    if (out) {
+        if (start < len(value)) {
+            out->Append(Str(value.s + start, len(value) - start));
+        }
+        out->AppendChar('"');
+    }
+    return bytes;
+}
+
+int64_t JsonStringEncodedSize(Str value) {
+    return WriteJsonString(nullptr, value);
+}
+
+static void Prefix(JsonWriter* w, Str key) {
     if (!w->out) {
         return;
     }
@@ -61255,12 +64263,15 @@ static void Prefix(JsonWriter* w, const char* key) {
     if (w->depth >= 0 && w->depth < 32) {
         w->wrote[w->depth] = true;
     }
-    if (!key) {
+    if (!key.s) {
         return;
     }
-    w->out->AppendChar('"');
-    w->out->Append(Str(key));
-    w->out->Append(StrL("\":"));
+    WriteJsonString(w->out, key);
+    w->out->AppendChar(':');
+}
+
+static void Prefix(JsonWriter* w, const char* key) {
+    Prefix(w, Str(key));
 }
 
 static void base_json_Push(JsonWriter* w) {
@@ -61321,27 +64332,12 @@ void JsonWriter::Bool(const char* key, bool v) {
     }
 }
 void JsonWriter::String(const char* key, Str v) {
+    String(Str(key), v);
+}
+
+void JsonWriter::String(Str key, Str v) {
     Prefix(this, key);
-    if (!out) {
-        return;
-    }
-    out->AppendChar('"');
-    for (int i = 0; i < len(v); i++) {
-        char c = v.s[i];
-        if (c == '"' || c == '\\') {
-            out->AppendChar('\\');
-            out->AppendChar(c);
-        } else if (c == '\n') {
-            out->Append(StrL("\\n"));
-        } else if (c == '\t') {
-            out->Append(StrL("\\t"));
-        } else if (c == '\r') {
-            out->Append(StrL("\\r"));
-        } else {
-            out->AppendChar(c);
-        }
-    }
-    out->AppendChar('"');
+    if (out) WriteJsonString(out, v);
 }
 void JsonWriter::Null(const char* key) {
     Prefix(this, key);
@@ -61938,6 +64934,27 @@ static Str base_list_TrimQuery(Str query) {
     return query;
 }
 
+void ListCountSource::Refresh(ListState* list) const {
+    Ctx cx = context;
+    int count = sections ? sections(&cx, data) : 1;
+    count = std::max(count, 1);
+    VecClear(list->sectionCounts);
+    list->count = 0;
+    for (int section = 0; section < count; section++) {
+        int rows = std::max(items(&cx, data, section), 0);
+        VecAppend(list->sectionCounts, rows);
+        list->count += rows;
+    }
+}
+
+bool ListCountSource::IsCurrent(Ctx* cx) const {
+    if (!items || context.win != cx->win || !cx->win) return false;
+    auto* win = cx->win;
+    uint64_t current = win->frameSeq + (win->inDrawFrame ? 1 : 0);
+    return frame == current && context.a == win->frameArena &&
+           (!context.self.IsValid() || EntityGet(cx->app, context.self));
+}
+
 static void StartSearch(ListState* s, Ctx* cx, Str query, bool dedupe,
                         bool highlightFirst = true) {
     query = base_list_TrimQuery(query);
@@ -61948,8 +64965,21 @@ static void StartSearch(ListState* s, Ctx* cx, Str query, bool dedupe,
         ListSearchRequest ev = {query};
         ListenerCall(cx->app, cx->win, s->onPerformSearch, &ev);
     }
+    s->highlightSearchResults = false;
+    if (highlightFirst && s->countSource.items) {
+        if (s->countSource.IsCurrent(cx)) {
+            s->countSource.Refresh(s);
+        } else {
 
-    ListSetSelectedIndex(s, cx, highlightFirst && s->count > 0 ? 0 : -1, false);
+            s->highlightSearchResults = true;
+        }
+    }
+    if (s->highlightSearchResults) {
+        s->selected = -1;
+    } else {
+        ListSetSelectedIndex(s, cx, highlightFirst && s->count > 0 ? 0 : -1,
+                             false);
+    }
     s->scrollY = 0;
     StrFree(s->lastQuery);
     s->lastQuery = len(query) > 0 ? StrDup(query) : Str{};
@@ -62429,9 +65459,10 @@ float Timing::Directed(uint64_t iteration, float progress) const {
 
 TimingSample Timing::AfterSample(uint64_t count) const {
     uint64_t iteration = count > 0 ? count - 1 : 0;
+    float progress = count > 0 ? 1.f : 0.f;
     TimingSample s;
     s.phase = MotionPhase::After;
-    s.directedProgress = easing.Sample(Directed(iteration, 1.f));
+    s.directedProgress = easing.Sample(Directed(iteration, progress));
     s.iteration = iteration;
     s.active = false;
     s.finished = true;
@@ -62798,8 +65829,8 @@ PresenceSample PresenceAdvance(PresenceState* st, bool present,
         bool reversing = target == st->from;
         float factor = 1.f;
         if (reversing) {
-            factor = ClampF01(eased * st->reversingFactor +
-                              (1.f - st->reversingFactor));
+            factor = ClampF01(fabsf(eased * st->reversingFactor +
+                                    (1.f - st->reversingFactor)));
         }
         float duration = transition.durationMs * factor;
         st->from = sampled;
@@ -63162,6 +66193,11 @@ EntityId NavStackReplace(NavStackState* s, Ctx* cx, EntityId view,
         return {};
     }
     s->history.ReplaceCurrent(NavEntryNew(view));
+    if (replaced == view) {
+
+        NavEmit(s, cx, NavStackEvent::Replaced);
+        return replaced;
+    }
     NavFinish(s, cx, true, replaced, index, NavOperation::Replace, motion,
               NavStackEvent::Replaced);
     return replaced;
@@ -63179,9 +66215,10 @@ static PresenceSample NavSamplePresence(Ctx* cx, uint32_t key, bool present,
     return Presence::New(key, present).Transition(t).Sample(cx);
 }
 
-static uint32_t NavPageKey(EntityId view) {
+static uint32_t NavPageKey(EntityId view, int index) {
     uint32_t id = (uint32_t)HashClickId(StrL("nav-stack")) * 31u +
                   ((uint32_t)view.index * 2654435761u ^ view.gen);
+    id = id * 31u + (uint32_t)index;
     return id * 31u + (uint32_t)HashClickId(StrL("__presence"));
 }
 
@@ -63236,7 +66273,7 @@ El* NavStack::IntoEl() {
     s->self = state;
 
     EntityId current = s->Current();
-    int depth = s->Depth();
+    int index = s->Depth() - 1;
     NavTransit transit = s->transit;
     bool hasTransit = s->hasTransit;
 
@@ -63248,8 +66285,8 @@ El* NavStack::IntoEl() {
     bool changing = false;
     float progress = 1.f;
     if (hasTransit) {
-        PresenceSample sample =
-            NavSamplePresence(cx, NavPageKey(transit.outgoing), false, timing);
+        PresenceSample sample = NavSamplePresence(
+            cx, NavPageKey(transit.outgoing, transit.index), false, timing);
         if (sample.ShouldRender()) {
             changing = true;
             progress = 1.f - sample.progress;
@@ -63262,14 +66299,13 @@ El* NavStack::IntoEl() {
     if (current.IsValid()) {
         motion::Transition enter =
             changing ? timing : motion::Transition::New(0);
-        NavSamplePresence(cx, NavPageKey(current), true, enter);
+        NavSamplePresence(cx, NavPageKey(current, index), true, enter);
     }
 
     if (!current.IsValid()) {
         return root;
     }
 
-    int index = depth - 1;
     if (!changing) {
         root->Child(NavBuildPage(this, current, index, PresencePhase::Present,
                                  false, NavOperation::Push, 1.f));
@@ -71084,9 +74120,114 @@ void ScrollOverscroll::SetMotion(ScrollBounceMotion value) {
     physics.motion = value;
 }
 
+struct ScrollWheelGesture {
+    ScrollOverscroll* owner = nullptr;
+    Window* window = nullptr;
+    bool pendingStart = false;
+
+    ~ScrollWheelGesture() {
+        if (owner) owner->wheelGesture = nullptr;
+    }
+};
+
 ScrollOverscroll::~ScrollOverscroll() {
+    DetachWheel();
     VecReset(moveDy);
     VecReset(moveAt);
+}
+
+void ScrollOverscroll::DetachWheel() {
+    if (wheelGesture && wheelGesture->owner == this) {
+        wheelGesture->owner = nullptr;
+    }
+    wheelGesture = nullptr;
+}
+
+void ScrollOverscroll::InterruptWheel(double now) {
+    DetachWheel();
+    wheelHeldAt = -1;
+    if (!physics.IsDragging()) return;
+    resting = false;
+    physics.LetGo(0);
+    spent = Offset() != 0;
+    sampledAt = now;
+    hasSampled = physics.IsMoving();
+}
+
+void ScrollOverscroll::TrackWheel(Window* win) {
+    if (!win || wheelHeldAt < 0) {
+        DetachWheel();
+        return;
+    }
+    auto* gesture = AppGlobalEnsure<ScrollWheelGesture>(win->app);
+    if (!gesture) return;
+    if (physics.IsDragging()) gesture->pendingStart = false;
+    if (gesture->owner == this) return;
+    if (gesture->owner) {
+        gesture->owner->InterruptWheel(TimeNow());
+        AppRefreshWindows(win->app);
+    }
+    DetachWheel();
+    wheelGesture = gesture;
+    gesture->owner = this;
+    gesture->window = win;
+}
+
+static bool WheelTerminal(TouchPhase phase) {
+    return phase == TouchPhase::Ended || phase == TouchPhase::Cancelled;
+}
+
+ScrollWheelScope::ScrollWheelScope(Window* window,
+                                   const ScrollWheelEvent& packet)
+    : win(window), event(packet) {
+    auto* gesture = AppGlobalEnsure<ScrollWheelGesture>(win->app);
+    if (!gesture) return;
+    if (gesture->window != win || !event.precise ||
+        event.phase == TouchPhase::Started) {
+        if (gesture->owner) {
+            gesture->owner->InterruptWheel(TimeNow());
+            AppRefreshWindows(win->app);
+        }
+        gesture->window = win;
+        gesture->pendingStart =
+            event.precise && event.phase == TouchPhase::Started;
+    } else if (event.phase == TouchPhase::Moved && event.deltaX == 0 &&
+               event.deltaY == 0) {
+        gesture->pendingStart = false;
+    }
+}
+
+ScrollWheelScope::~ScrollWheelScope() {
+    auto* gesture = AppGlobalGet<ScrollWheelGesture>(win->app);
+    if (!gesture || gesture->window != win) return;
+    bool terminal = WheelTerminal(event.phase);
+    if (terminal) gesture->pendingStart = false;
+    ScrollOverscroll* owner = gesture->owner;
+    if (!owner || !owner->physics.IsDragging()) return;
+    bool zeroRest = event.phase == TouchPhase::Moved && event.deltaX == 0 &&
+                    event.deltaY == 0 && owner->resting;
+    if (terminal || zeroRest) {
+        double now = TimeNow();
+
+        if (owner->Packet(0, event.phase, owner->physics.extent, now, nullptr,
+                          nullptr)) {
+            AppInvalidate(win);
+        }
+        owner->wheelHeldAt = now;
+    }
+}
+
+void ScrollWheelScope::TookPacket() {
+    if (event.deltaX == 0 && event.deltaY == 0) return;
+    ScrollWheelTakeStart(win, event.phase);
+}
+
+bool ScrollWheelTakeStart(Window* win, TouchPhase phase) {
+    auto* gesture = win ? AppGlobalGet<ScrollWheelGesture>(win->app) : nullptr;
+    if (!gesture || gesture->window != win || !gesture->pendingStart)
+        return false;
+    gesture->pendingStart = false;
+    return phase != TouchPhase::Started;
 }
 
 static void OverscrollStartGesture(ScrollOverscroll* self) {
@@ -71222,12 +74363,14 @@ bool ScrollOverscroll::Step(double now) {
 }
 
 void ScrollOverscroll::Reset() {
+    DetachWheel();
     ScrollBounceMotion keep = physics.motion;
     physics.Reset();
     physics.motion = keep;
     sampledAt = 0;
     lastPacketAt = 0;
     movedAt = 0;
+    wheelHeldAt = -1;
     velocity = 0;
     VecClear(moveDy);
     VecClear(moveAt);
@@ -71237,6 +74380,16 @@ void ScrollOverscroll::Reset() {
     resting = false;
     spent = false;
     touched = false;
+}
+
+bool ScrollOverscroll::HoldsWheel(gpui::TouchPhase phase, double now) const {
+    return phase != gpui::TouchPhase::Started && wheelHeldAt >= 0 &&
+           (physics.IsDragging() || now - wheelHeldAt < kOverscrollGestureGap);
+}
+
+void ScrollOverscroll::HoldWheel(bool moved, gpui::TouchPhase phase,
+                                 double now) {
+    wheelHeldAt = (moved || HoldsWheel(phase, now)) ? now : -1;
 }
 
 static Bounds PositiveViewport(void* user) {
@@ -71445,6 +74598,8 @@ struct ScrollBounceState {
 
     int scrollId = 0;
 
+    static void CaptureOwnedWheel(ScrollBounceState* self, Ctx* cx,
+                                  const ScrollWheelEvent* ev);
     static void OnWheel(ScrollBounceState* self, Ctx* cx,
                         const ScrollWheelEvent* ev);
     static void OnOwnedWheel(ScrollBounceState* self, Ctx* cx,
@@ -71485,26 +74640,70 @@ static void BounceAfterChild(PaintCtx*, El* wrap, void* user) {
     ApplyContentShift(box, s->paintOffset);
 }
 
+bool ScrollWheelHasRoom(double offset, double max, float delta) {
+    return max > 0 &&
+           ((delta < 0 && offset < max) || (delta > 0 && offset > 0));
+}
+
+bool ScrollRectTakesVerticalWheel(const ScrollRect& s,
+                                  const ScrollWheelEvent& event) {
+    if ((!s.onScroll.IsValid() && !s.input) ||
+        s.virtualListWheelAxis == ScrollWheelAxis::Horizontal ||
+        (s.maskAxes != 0 && !(s.maskAxes & 2)) ||
+        fabsf(event.deltaX) > fabsf(event.deltaY)) {
+        return false;
+    }
+    float viewport = s.viewportH > 0 ? s.viewportH : s.bounds.h;
+    if (s.input && s.input->overscroll && s.input->scrollBounce &&
+        event.precise &&
+        (s.input->overscroll->Offset() != 0 ||
+         s.input->overscroll->HoldsWheel(event.phase, TimeNow()))) {
+        return s.contentH > viewport;
+    }
+    return ScrollWheelHasRoom(s.scrollY, s.contentH - viewport, event.deltaY);
+}
+
+static bool BounceTakesWheel(const ScrollOverscroll& over, float offset,
+                             float max, bool bounces, bool mayStretch,
+                             const ScrollWheelEvent& event, double now) {
+    if (max <= 0) return false;
+    if (bounces && (over.Offset() != 0 || over.HoldsWheel(event.phase, now))) {
+        return true;
+    }
+    return fabsf(event.deltaY) >= fabsf(event.deltaX) &&
+           (ScrollWheelHasRoom(offset, max, event.deltaY) ||
+            (bounces && mayStretch));
+}
+
 bool ScrollBounceOwnedWheel(ScrollOverscroll* over, OngoingScroll* lock,
                             ScrollbarHandle handle, bool enabled,
                             const ScrollWheelEvent* ev, Ctx* cx,
-                            Listener onScroll) {
+                            Listener onScroll, bool mayStretch) {
     if (!over || !ev || !cx) return false;
     float max = HandleMax(handle);
     if (max <= 0) {
         over->Reset();
         return false;
     }
-    Point delta = {ev->deltaX, ev->deltaY};
-    if (lock) lock->Filter(&delta, ev->phase);
-    if (fabsf(delta.x) > fabsf(delta.y)) {
-
-        over->TouchPhase(ev->phase, TimeNow());
+    double now = TimeNow();
+    float before = handle.Offset().y;
+    bool bounces = enabled && ev->precise && !MotionReduced(cx->app);
+    if (!BounceTakesWheel(*over, -before, max, bounces, mayStretch, *ev, now)) {
+        over->TouchPhase(ev->phase, now);
         return false;
     }
-    float before = handle.Offset().y;
+    Point delta = {ev->deltaX, ev->deltaY};
+    bool start = (delta.x != 0 || delta.y != 0) &&
+                 ScrollWheelTakeStart(cx->win, ev->phase);
+    if (start && lock && ev->precise) lock->Filter(&delta, TouchPhase::Started);
+    if (lock && ev->precise) lock->Filter(&delta, ev->phase);
+    if (fabsf(delta.x) > fabsf(delta.y) && !WheelTerminal(ev->phase)) {
+
+        over->TouchPhase(ev->phase, now);
+        return false;
+    }
     bool changed = false;
-    if (!enabled || MotionReduced(cx->app) || !ev->precise) {
+    if (!bounces) {
         bool displaced = over->Offset() != 0;
         over->Reset();
         Point next = handle.Offset();
@@ -71514,14 +74713,23 @@ bool ScrollBounceOwnedWheel(ScrollOverscroll* over, OngoingScroll* lock,
         next.y = y;
         handle.SetOffset(next);
         changed = displaced;
+    } else if (ev->phase == TouchPhase::Started && delta.y == 0 &&
+               over->Offset() == 0) {
+        over->Reset();
     } else {
         float extent = handle.ViewportBounds().h;
         if (extent < 1.f) extent = 1.f;
         OwnedScroll apply;
         apply.handle = handle;
         apply.max = max;
-        changed = over->Packet(delta.y, ev->phase, extent, TimeNow(),
-                               OwnedScrollBy, &apply);
+        if (start) {
+            over->Packet(0, TouchPhase::Started, extent, now, nullptr, nullptr);
+        }
+        changed = over->Packet(delta.y, ev->phase, extent, now, OwnedScrollBy,
+                               &apply);
+        over->HoldWheel(delta.y != 0 || over->physics.IsDragging(), ev->phase,
+                        now);
+        over->TrackWheel(cx->win);
     }
     bool scrolled = handle.Offset().y != before;
     const_cast<ScrollWheelEvent*>(ev)->propagate = false;
@@ -71549,45 +74757,59 @@ float ScrollBounceOwnedOffset(ScrollOverscroll* over, Window* win, bool enabled,
     return over->Offset();
 }
 
-static bool DeeperVerticalScroll(Window* win, int selfId, const void* key,
-                                 float x, float y) {
+static bool NearbyVerticalScroll(Window* win, int selfId, const void* key,
+                                 const ScrollWheelEvent& event, bool around) {
     if (!win || selfId == 0) return false;
     const auto& scrolls = win->paint.scrolls;
     int own = 0;
     while (own < len(scrolls) && scrolls[own].id != selfId) own++;
     if (own == len(scrolls)) return false;
-    const Bounds& outer = scrolls[own].bounds;
-
-    for (int i = len(scrolls) - 1; i > own; i--) {
+    const Bounds& ownBounds = scrolls[own].bounds;
+    int start = around ? 0 : own + 1;
+    int end = around ? own : len(scrolls);
+    for (int i = start; i < end; i++) {
         const ScrollRect& s = scrolls[i];
         if ((s.virtualListScrollKey && s.virtualListScrollKey == key) ||
-            !s.bounds.Contains({x, y})) {
+            !s.bounds.Contains({event.x, event.y})) {
             continue;
         }
-        bool inside = s.bounds.x + 0.5f >= outer.x &&
-                      s.bounds.y + 0.5f >= outer.y &&
-                      s.bounds.Right() <= outer.Right() + 0.5f &&
-                      s.bounds.Bottom() <= outer.Bottom() + 0.5f;
-        if (!inside) continue;
-        if (s.virtualListWheelAxis != ScrollWheelAxis::Any) {
-            if (s.virtualListWheelAxis == ScrollWheelAxis::Vertical &&
-                s.contentH > s.bounds.h)
-                return true;
-        } else if (s.contentH > s.bounds.h + 1.f || (s.maskAxes & 2)) {
-            return true;
-        }
+        Bounds inner = around ? ownBounds : s.bounds;
+        Bounds outer = around ? s.bounds : ownBounds;
+        bool inside = inner.x + 0.5f >= outer.x && inner.y + 0.5f >= outer.y &&
+                      inner.Right() <= outer.Right() + 0.5f &&
+                      inner.Bottom() <= outer.Bottom() + 0.5f;
+        if (inside && ScrollRectTakesVerticalWheel(s, event)) return true;
     }
     return false;
+}
+
+void ScrollBounceState::CaptureOwnedWheel(ScrollBounceState* self, Ctx* cx,
+                                          const ScrollWheelEvent* ev) {
+    double now = TimeNow();
+    if (ev->phase == TouchPhase::Started) self->overscroll.wheelHeldAt = -1;
+    bool enabled = self->enabled && ev->precise && !MotionReduced(cx->app);
+    bool held = enabled && self->overscroll.HoldsWheel(ev->phase, now);
+    if (ev->bounceHeld && !held) return;
+    bool mayStretch = !ev->bounceOwner.IsValid() &&
+                      !NearbyVerticalScroll(cx->win, self->scrollId,
+                                            self->handle.user, *ev, true);
+    if (BounceTakesWheel(self->overscroll, -self->handle.Offset().y,
+                         HandleMax(self->handle), enabled, mayStretch, *ev,
+                         now)) {
+        const_cast<ScrollWheelEvent*>(ev)->bounceOwner = cx->self;
+        const_cast<ScrollWheelEvent*>(ev)->bounceHeld = held;
+    }
 }
 
 void ScrollBounceState::OnOwnedWheel(ScrollBounceState* self, Ctx* cx,
                                      const ScrollWheelEvent* ev) {
     if (!self || !ev) return;
-    if (DeeperVerticalScroll(cx ? cx->win : nullptr, self->scrollId,
-                             self->handle.user, ev->x, ev->y)) {
+    if (ev->bounceOwner != cx->self ||
+        (!ev->bounceHeld &&
+         NearbyVerticalScroll(cx->win, self->scrollId, self->handle.user, *ev,
+                              false))) {
         return;
     }
-
     ScrollBounceOwnedWheel(&self->overscroll, &self->wheelLock, self->handle,
                            self->enabled, ev, cx, self->onScroll);
 }
@@ -71742,6 +74964,10 @@ El* ScrollBounce::IntoEl() {
         wrap->OnScrollWheel(ListenTo(st, scrollWheel
                                              ? &ScrollBounceState::OnOwnedWheel
                                              : &ScrollBounceState::OnWheel));
+        if (scrollWheel) {
+            wrap->CaptureScrollWheel(
+                ListenTo(st, &ScrollBounceState::CaptureOwnedWheel));
+        }
     }
     return wrap->Child(child);
 }
@@ -73520,7 +76746,7 @@ TabStyles& TabStyles::Disabled(const StateStyle& style) {
     return *this;
 }
 
-El* Tabs::New(Ctx* cx, Str id, Axis axis) {
+El* Tabs::New(Ctx* cx, Str id, Axis axis, bool tabStop) {
     if (cx->win) cx->win->hasRovingTabs = true;
     AccessibilityOrientation orientation =
         axis == Axis::Vertical ? AccessibilityOrientation::Vertical
@@ -73530,6 +76756,10 @@ El* Tabs::New(Ctx* cx, Str id, Axis axis) {
                    ->Role(AccessibilityRole::TabList)
                    ->AriaOrientation(orientation);
     list->managesTabFocus = true;
+    if (!tabStop) {
+        list->lifecycle = ArenaNew<ElLifecycle>(cx->a);
+        list->lifecycle->skipTabsInTabOrder = true;
+    }
     return list;
 }
 
@@ -73575,11 +76805,13 @@ void TabListNavigation::OnKeyDown(TabListNavigation* self, Ctx* cx,
         if (self->tabs[index].disabled) continue;
         const int target = self->tabs[index].id;
 
-        for (FocusRect& focus : win->focusEls) {
-            if (focus.id == self->tabStop) focus.tabStop = false;
-            if (focus.id == target) focus.tabStop = true;
+        if (self->tabStop) {
+            for (FocusRect& focus : win->focusEls) {
+                if (focus.id == self->tabStop) focus.tabStop = false;
+                if (focus.id == target) focus.tabStop = true;
+            }
+            self->tabStop = target;
         }
-        self->tabStop = target;
         FocusHandleFocus(win, FocusHandle{target});
         const_cast<KeyEvent*>(ev)->propagate = false;
         Notify(cx);
@@ -73641,9 +76873,12 @@ void TabsPrepareFocus(Window* win, El* root) {
                     std::swap(state->tabs[i], state->tabs[j]);
                 }
             }
-            El* stop = stops.focused    ? stops.focused
+            El* stop = nullptr;
+            if (!root->lifecycle || !root->lifecycle->skipTabsInTabOrder) {
+                stop = stops.focused    ? stops.focused
                        : stops.selected ? stops.selected
                                         : stops.first;
+            }
             state->tabStop = stop ? stop->clickId : 0;
             if (stop) stop->TabStop(true);
             root->OnKeyDown(
@@ -74004,13 +77239,30 @@ static constexpr WordCharacterRange kHebrewArabicWordRanges[] = {
     {0x10ec2, 0x10ec7}, {0x10efa, 0x10eff},
 };
 
-CharKind CharKindOf(uint32_t c) {
-    bool word = c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                (c >= 'A' && c <= 'Z') ||
+static constexpr WordCharacterRange kGreekWordRanges[] = {
+    {0x0370, 0x0374}, {0x0376, 0x0377}, {0x037a, 0x037d}, {0x037f, 0x037f},
+    {0x0386, 0x0386}, {0x0388, 0x038a}, {0x038c, 0x038c}, {0x038e, 0x03a1},
+    {0x03a3, 0x03f5}, {0x03f7, 0x03ff}, {0x1f00, 0x1f15}, {0x1f18, 0x1f1d},
+    {0x1f20, 0x1f45}, {0x1f48, 0x1f4d}, {0x1f50, 0x1f57}, {0x1f59, 0x1f59},
+    {0x1f5b, 0x1f5b}, {0x1f5d, 0x1f5d}, {0x1f5f, 0x1f7d}, {0x1f80, 0x1fb4},
+    {0x1fb6, 0x1fbc}, {0x1fbe, 0x1fbe}, {0x1fc2, 0x1fc4}, {0x1fc6, 0x1fcc},
+    {0x1fd0, 0x1fd3}, {0x1fd6, 0x1fdb}, {0x1fe0, 0x1fec}, {0x1ff2, 0x1ff4},
+    {0x1ff6, 0x1ffc},
+};
 
-                (c >= 0x00C0 && c <= 0x024F) || (c >= 0x0300 && c <= 0x036F) ||
-                (c >= 0x0400 && c <= 0x04FF) || (c >= 0x1E00 && c <= 0x1EFF) ||
-                (c >= 0x0591 && BoundaryRangeAt(kHebrewArabicWordRanges, c));
+CharKind CharKindOf(uint32_t c) {
+    bool word =
+        c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+        (c >= 'A' && c <= 'Z') ||
+
+        (c >= 0x00C0 && c <= 0x024F) || (c >= 0x0300 && c <= 0x036F) ||
+        (c >= 0x0400 && c <= 0x04FF) || (c >= 0x1E00 && c <= 0x1EFF) ||
+        (c >= 0x0591 && BoundaryRangeAt(kHebrewArabicWordRanges, c)) ||
+        (((c >= 0x0370 && c <= 0x03ff) || (c >= 0x1f00 && c <= 0x1fff)) &&
+         BoundaryRangeAt(kGreekWordRanges, c)) ||
+
+        (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F) ||
+        (c >= 0xAC00 && c <= 0xD7A3);
     if (word) {
         return CharKind::Word;
     }
@@ -74021,14 +77273,14 @@ CharKind CharKindOf(uint32_t c) {
     return IsUnicodeWhitespace(c) ? CharKind::Whitespace : CharKind::Other;
 }
 
-struct LowercaseRange {
+struct CaseMapRange {
     uint32_t first;
     uint32_t last;
     int32_t delta;
     uint8_t step;
 };
 
-static const LowercaseRange kLowercaseRanges[] = {
+static const CaseMapRange kLowercaseRanges[] = {
     {0x00c0, 0x00d6, 32, 1},     {0x00d8, 0x00de, 32, 1},
     {0x0100, 0x012e, 1, 2},      {0x0132, 0x0136, 1, 2},
     {0x0139, 0x0147, 1, 2},      {0x014a, 0x0176, 1, 2},
@@ -74123,15 +77375,11 @@ static const LowercaseRange kLowercaseRanges[] = {
     {0x16ea0, 0x16eb8, 27, 1},   {0x1e900, 0x1e921, 34, 1},
 };
 
-uint32_t CharLowerSimple(uint32_t c) {
-    if (c < 0x80) {
-        return c >= 'A' && c <= 'Z' ? c + 0x20 : c;
-    }
+static uint32_t MapSimpleCase(uint32_t c, const CaseMapRange* ranges, int hi) {
     int lo = 0;
-    int hi = dimofi(kLowercaseRanges);
     while (lo < hi) {
         int mid = lo + (hi - lo) / 2;
-        const LowercaseRange& range = kLowercaseRanges[mid];
+        const CaseMapRange& range = ranges[mid];
         if (c < range.first) {
             hi = mid;
         } else if (c > range.last) {
@@ -74143,6 +77391,197 @@ uint32_t CharLowerSimple(uint32_t c) {
         }
     }
     return c;
+}
+
+uint32_t CharLowerSimple(uint32_t c) {
+    if (c < 0x80) {
+        return c >= 'A' && c <= 'Z' ? c + 0x20 : c;
+    }
+    return MapSimpleCase(c, kLowercaseRanges, dimofi(kLowercaseRanges));
+}
+
+static const CaseMapRange kUppercaseRanges[] = {
+    {0x00b5, 0x00b5, 743, 1},    {0x00e0, 0x00f6, -32, 1},
+    {0x00f8, 0x00fe, -32, 1},    {0x00ff, 0x00ff, 121, 1},
+    {0x0101, 0x012f, -1, 2},     {0x0131, 0x0131, -232, 1},
+    {0x0133, 0x0137, -1, 2},     {0x013a, 0x0148, -1, 2},
+    {0x014b, 0x0177, -1, 2},     {0x017a, 0x017e, -1, 2},
+    {0x017f, 0x017f, -300, 1},   {0x0180, 0x0180, 195, 1},
+    {0x0183, 0x0185, -1, 2},     {0x0188, 0x0188, -1, 1},
+    {0x018c, 0x018c, -1, 1},     {0x0192, 0x0192, -1, 1},
+    {0x0195, 0x0195, 97, 1},     {0x0199, 0x0199, -1, 1},
+    {0x019a, 0x019a, 163, 1},    {0x019b, 0x019b, 42561, 1},
+    {0x019e, 0x019e, 130, 1},    {0x01a1, 0x01a5, -1, 2},
+    {0x01a8, 0x01a8, -1, 1},     {0x01ad, 0x01ad, -1, 1},
+    {0x01b0, 0x01b0, -1, 1},     {0x01b4, 0x01b6, -1, 2},
+    {0x01b9, 0x01b9, -1, 1},     {0x01bd, 0x01bd, -1, 1},
+    {0x01bf, 0x01bf, 56, 1},     {0x01c5, 0x01c5, -1, 1},
+    {0x01c6, 0x01c6, -2, 1},     {0x01c8, 0x01c8, -1, 1},
+    {0x01c9, 0x01c9, -2, 1},     {0x01cb, 0x01cb, -1, 1},
+    {0x01cc, 0x01cc, -2, 1},     {0x01ce, 0x01dc, -1, 2},
+    {0x01dd, 0x01dd, -79, 1},    {0x01df, 0x01ef, -1, 2},
+    {0x01f2, 0x01f2, -1, 1},     {0x01f3, 0x01f3, -2, 1},
+    {0x01f5, 0x01f5, -1, 1},     {0x01f9, 0x021f, -1, 2},
+    {0x0223, 0x0233, -1, 2},     {0x023c, 0x023c, -1, 1},
+    {0x023f, 0x0240, 10815, 1},  {0x0242, 0x0242, -1, 1},
+    {0x0247, 0x024f, -1, 2},     {0x0250, 0x0250, 10783, 1},
+    {0x0251, 0x0251, 10780, 1},  {0x0252, 0x0252, 10782, 1},
+    {0x0253, 0x0253, -210, 1},   {0x0254, 0x0254, -206, 1},
+    {0x0256, 0x0257, -205, 1},   {0x0259, 0x0259, -202, 1},
+    {0x025b, 0x025b, -203, 1},   {0x025c, 0x025c, 42319, 1},
+    {0x0260, 0x0260, -205, 1},   {0x0261, 0x0261, 42315, 1},
+    {0x0263, 0x0263, -207, 1},   {0x0264, 0x0264, 42343, 1},
+    {0x0265, 0x0265, 42280, 1},  {0x0266, 0x0266, 42308, 1},
+    {0x0268, 0x0268, -209, 1},   {0x0269, 0x0269, -211, 1},
+    {0x026a, 0x026a, 42308, 1},  {0x026b, 0x026b, 10743, 1},
+    {0x026c, 0x026c, 42305, 1},  {0x026f, 0x026f, -211, 1},
+    {0x0271, 0x0271, 10749, 1},  {0x0272, 0x0272, -213, 1},
+    {0x0275, 0x0275, -214, 1},   {0x027d, 0x027d, 10727, 1},
+    {0x0280, 0x0280, -218, 1},   {0x0282, 0x0282, 42307, 1},
+    {0x0283, 0x0283, -218, 1},   {0x0287, 0x0287, 42282, 1},
+    {0x0288, 0x0288, -218, 1},   {0x0289, 0x0289, -69, 1},
+    {0x028a, 0x028b, -217, 1},   {0x028c, 0x028c, -71, 1},
+    {0x0292, 0x0292, -219, 1},   {0x029d, 0x029d, 42261, 1},
+    {0x029e, 0x029e, 42258, 1},  {0x0345, 0x0345, 84, 1},
+    {0x0371, 0x0373, -1, 2},     {0x0377, 0x0377, -1, 1},
+    {0x037b, 0x037d, 130, 1},    {0x03ac, 0x03ac, -38, 1},
+    {0x03ad, 0x03af, -37, 1},    {0x03b1, 0x03c1, -32, 1},
+    {0x03c2, 0x03c2, -31, 1},    {0x03c3, 0x03cb, -32, 1},
+    {0x03cc, 0x03cc, -64, 1},    {0x03cd, 0x03ce, -63, 1},
+    {0x03d0, 0x03d0, -62, 1},    {0x03d1, 0x03d1, -57, 1},
+    {0x03d5, 0x03d5, -47, 1},    {0x03d6, 0x03d6, -54, 1},
+    {0x03d7, 0x03d7, -8, 1},     {0x03d9, 0x03ef, -1, 2},
+    {0x03f0, 0x03f0, -86, 1},    {0x03f1, 0x03f1, -80, 1},
+    {0x03f2, 0x03f2, 7, 1},      {0x03f3, 0x03f3, -116, 1},
+    {0x03f5, 0x03f5, -96, 1},    {0x03f8, 0x03f8, -1, 1},
+    {0x03fb, 0x03fb, -1, 1},     {0x0430, 0x044f, -32, 1},
+    {0x0450, 0x045f, -80, 1},    {0x0461, 0x0481, -1, 2},
+    {0x048b, 0x04bf, -1, 2},     {0x04c2, 0x04ce, -1, 2},
+    {0x04cf, 0x04cf, -15, 1},    {0x04d1, 0x052f, -1, 2},
+    {0x0561, 0x0586, -48, 1},    {0x10d0, 0x10fa, 3008, 1},
+    {0x10fd, 0x10ff, 3008, 1},   {0x13f8, 0x13fd, -8, 1},
+    {0x1c80, 0x1c80, -6254, 1},  {0x1c81, 0x1c81, -6253, 1},
+    {0x1c82, 0x1c82, -6244, 1},  {0x1c83, 0x1c84, -6242, 1},
+    {0x1c85, 0x1c85, -6243, 1},  {0x1c86, 0x1c86, -6236, 1},
+    {0x1c87, 0x1c87, -6181, 1},  {0x1c88, 0x1c88, 35266, 1},
+    {0x1c8a, 0x1c8a, -1, 1},     {0x1d79, 0x1d79, 35332, 1},
+    {0x1d7d, 0x1d7d, 3814, 1},   {0x1d8e, 0x1d8e, 35384, 1},
+    {0x1e01, 0x1e95, -1, 2},     {0x1e9b, 0x1e9b, -59, 1},
+    {0x1ea1, 0x1eff, -1, 2},     {0x1f00, 0x1f07, 8, 1},
+    {0x1f10, 0x1f15, 8, 1},      {0x1f20, 0x1f27, 8, 1},
+    {0x1f30, 0x1f37, 8, 1},      {0x1f40, 0x1f45, 8, 1},
+    {0x1f51, 0x1f57, 8, 2},      {0x1f60, 0x1f67, 8, 1},
+    {0x1f70, 0x1f71, 74, 1},     {0x1f72, 0x1f75, 86, 1},
+    {0x1f76, 0x1f77, 100, 1},    {0x1f78, 0x1f79, 128, 1},
+    {0x1f7a, 0x1f7b, 112, 1},    {0x1f7c, 0x1f7d, 126, 1},
+    {0x1fb0, 0x1fb1, 8, 1},      {0x1fbe, 0x1fbe, -7205, 1},
+    {0x1fd0, 0x1fd1, 8, 1},      {0x1fe0, 0x1fe1, 8, 1},
+    {0x1fe5, 0x1fe5, 7, 1},      {0x214e, 0x214e, -28, 1},
+    {0x2170, 0x217f, -16, 1},    {0x2184, 0x2184, -1, 1},
+    {0x24d0, 0x24e9, -26, 1},    {0x2c30, 0x2c5f, -48, 1},
+    {0x2c61, 0x2c61, -1, 1},     {0x2c65, 0x2c65, -10795, 1},
+    {0x2c66, 0x2c66, -10792, 1}, {0x2c68, 0x2c6c, -1, 2},
+    {0x2c73, 0x2c73, -1, 1},     {0x2c76, 0x2c76, -1, 1},
+    {0x2c81, 0x2ce3, -1, 2},     {0x2cec, 0x2cee, -1, 2},
+    {0x2cf3, 0x2cf3, -1, 1},     {0x2d00, 0x2d25, -7264, 1},
+    {0x2d27, 0x2d27, -7264, 1},  {0x2d2d, 0x2d2d, -7264, 1},
+    {0xa641, 0xa66d, -1, 2},     {0xa681, 0xa69b, -1, 2},
+    {0xa723, 0xa72f, -1, 2},     {0xa733, 0xa76f, -1, 2},
+    {0xa77a, 0xa77c, -1, 2},     {0xa77f, 0xa787, -1, 2},
+    {0xa78c, 0xa78c, -1, 1},     {0xa791, 0xa793, -1, 2},
+    {0xa794, 0xa794, 48, 1},     {0xa797, 0xa7a9, -1, 2},
+    {0xa7b5, 0xa7c3, -1, 2},     {0xa7c8, 0xa7ca, -1, 2},
+    {0xa7cd, 0xa7db, -1, 2},     {0xa7f6, 0xa7f6, -1, 1},
+    {0xab53, 0xab53, -928, 1},   {0xab70, 0xabbf, -38864, 1},
+    {0xff41, 0xff5a, -32, 1},    {0x10428, 0x1044f, -40, 1},
+    {0x104d8, 0x104fb, -40, 1},  {0x10597, 0x105a1, -39, 1},
+    {0x105a3, 0x105b1, -39, 1},  {0x105b3, 0x105b9, -39, 1},
+    {0x105bb, 0x105bc, -39, 1},  {0x10cc0, 0x10cf2, -64, 1},
+    {0x10d70, 0x10d85, -32, 1},  {0x118c0, 0x118df, -32, 1},
+    {0x16e60, 0x16e7f, -32, 1},  {0x16ebb, 0x16ed3, -27, 1},
+    {0x1e922, 0x1e943, -34, 1},
+};
+
+struct UppercaseExpansion {
+    uint32_t source;
+    uint32_t mapping[3];
+};
+
+static const UppercaseExpansion kUppercaseExpansions[] = {
+    {0x00df, {0x0053, 0x0053, 0x0000}}, {0x0149, {0x02bc, 0x004e, 0x0000}},
+    {0x01f0, {0x004a, 0x030c, 0x0000}}, {0x0390, {0x0399, 0x0308, 0x0301}},
+    {0x03b0, {0x03a5, 0x0308, 0x0301}}, {0x0587, {0x0535, 0x0552, 0x0000}},
+    {0x1e96, {0x0048, 0x0331, 0x0000}}, {0x1e97, {0x0054, 0x0308, 0x0000}},
+    {0x1e98, {0x0057, 0x030a, 0x0000}}, {0x1e99, {0x0059, 0x030a, 0x0000}},
+    {0x1e9a, {0x0041, 0x02be, 0x0000}}, {0x1f50, {0x03a5, 0x0313, 0x0000}},
+    {0x1f52, {0x03a5, 0x0313, 0x0300}}, {0x1f54, {0x03a5, 0x0313, 0x0301}},
+    {0x1f56, {0x03a5, 0x0313, 0x0342}}, {0x1f80, {0x1f08, 0x0399, 0x0000}},
+    {0x1f81, {0x1f09, 0x0399, 0x0000}}, {0x1f82, {0x1f0a, 0x0399, 0x0000}},
+    {0x1f83, {0x1f0b, 0x0399, 0x0000}}, {0x1f84, {0x1f0c, 0x0399, 0x0000}},
+    {0x1f85, {0x1f0d, 0x0399, 0x0000}}, {0x1f86, {0x1f0e, 0x0399, 0x0000}},
+    {0x1f87, {0x1f0f, 0x0399, 0x0000}}, {0x1f88, {0x1f08, 0x0399, 0x0000}},
+    {0x1f89, {0x1f09, 0x0399, 0x0000}}, {0x1f8a, {0x1f0a, 0x0399, 0x0000}},
+    {0x1f8b, {0x1f0b, 0x0399, 0x0000}}, {0x1f8c, {0x1f0c, 0x0399, 0x0000}},
+    {0x1f8d, {0x1f0d, 0x0399, 0x0000}}, {0x1f8e, {0x1f0e, 0x0399, 0x0000}},
+    {0x1f8f, {0x1f0f, 0x0399, 0x0000}}, {0x1f90, {0x1f28, 0x0399, 0x0000}},
+    {0x1f91, {0x1f29, 0x0399, 0x0000}}, {0x1f92, {0x1f2a, 0x0399, 0x0000}},
+    {0x1f93, {0x1f2b, 0x0399, 0x0000}}, {0x1f94, {0x1f2c, 0x0399, 0x0000}},
+    {0x1f95, {0x1f2d, 0x0399, 0x0000}}, {0x1f96, {0x1f2e, 0x0399, 0x0000}},
+    {0x1f97, {0x1f2f, 0x0399, 0x0000}}, {0x1f98, {0x1f28, 0x0399, 0x0000}},
+    {0x1f99, {0x1f29, 0x0399, 0x0000}}, {0x1f9a, {0x1f2a, 0x0399, 0x0000}},
+    {0x1f9b, {0x1f2b, 0x0399, 0x0000}}, {0x1f9c, {0x1f2c, 0x0399, 0x0000}},
+    {0x1f9d, {0x1f2d, 0x0399, 0x0000}}, {0x1f9e, {0x1f2e, 0x0399, 0x0000}},
+    {0x1f9f, {0x1f2f, 0x0399, 0x0000}}, {0x1fa0, {0x1f68, 0x0399, 0x0000}},
+    {0x1fa1, {0x1f69, 0x0399, 0x0000}}, {0x1fa2, {0x1f6a, 0x0399, 0x0000}},
+    {0x1fa3, {0x1f6b, 0x0399, 0x0000}}, {0x1fa4, {0x1f6c, 0x0399, 0x0000}},
+    {0x1fa5, {0x1f6d, 0x0399, 0x0000}}, {0x1fa6, {0x1f6e, 0x0399, 0x0000}},
+    {0x1fa7, {0x1f6f, 0x0399, 0x0000}}, {0x1fa8, {0x1f68, 0x0399, 0x0000}},
+    {0x1fa9, {0x1f69, 0x0399, 0x0000}}, {0x1faa, {0x1f6a, 0x0399, 0x0000}},
+    {0x1fab, {0x1f6b, 0x0399, 0x0000}}, {0x1fac, {0x1f6c, 0x0399, 0x0000}},
+    {0x1fad, {0x1f6d, 0x0399, 0x0000}}, {0x1fae, {0x1f6e, 0x0399, 0x0000}},
+    {0x1faf, {0x1f6f, 0x0399, 0x0000}}, {0x1fb2, {0x1fba, 0x0399, 0x0000}},
+    {0x1fb3, {0x0391, 0x0399, 0x0000}}, {0x1fb4, {0x0386, 0x0399, 0x0000}},
+    {0x1fb6, {0x0391, 0x0342, 0x0000}}, {0x1fb7, {0x0391, 0x0342, 0x0399}},
+    {0x1fbc, {0x0391, 0x0399, 0x0000}}, {0x1fc2, {0x1fca, 0x0399, 0x0000}},
+    {0x1fc3, {0x0397, 0x0399, 0x0000}}, {0x1fc4, {0x0389, 0x0399, 0x0000}},
+    {0x1fc6, {0x0397, 0x0342, 0x0000}}, {0x1fc7, {0x0397, 0x0342, 0x0399}},
+    {0x1fcc, {0x0397, 0x0399, 0x0000}}, {0x1fd2, {0x0399, 0x0308, 0x0300}},
+    {0x1fd3, {0x0399, 0x0308, 0x0301}}, {0x1fd6, {0x0399, 0x0342, 0x0000}},
+    {0x1fd7, {0x0399, 0x0308, 0x0342}}, {0x1fe2, {0x03a5, 0x0308, 0x0300}},
+    {0x1fe3, {0x03a5, 0x0308, 0x0301}}, {0x1fe4, {0x03a1, 0x0313, 0x0000}},
+    {0x1fe6, {0x03a5, 0x0342, 0x0000}}, {0x1fe7, {0x03a5, 0x0308, 0x0342}},
+    {0x1ff2, {0x1ffa, 0x0399, 0x0000}}, {0x1ff3, {0x03a9, 0x0399, 0x0000}},
+    {0x1ff4, {0x038f, 0x0399, 0x0000}}, {0x1ff6, {0x03a9, 0x0342, 0x0000}},
+    {0x1ff7, {0x03a9, 0x0342, 0x0399}}, {0x1ffc, {0x03a9, 0x0399, 0x0000}},
+    {0xfb00, {0x0046, 0x0046, 0x0000}}, {0xfb01, {0x0046, 0x0049, 0x0000}},
+    {0xfb02, {0x0046, 0x004c, 0x0000}}, {0xfb03, {0x0046, 0x0046, 0x0049}},
+    {0xfb04, {0x0046, 0x0046, 0x004c}}, {0xfb05, {0x0053, 0x0054, 0x0000}},
+    {0xfb06, {0x0053, 0x0054, 0x0000}}, {0xfb13, {0x0544, 0x0546, 0x0000}},
+    {0xfb14, {0x0544, 0x0535, 0x0000}}, {0xfb15, {0x0544, 0x053b, 0x0000}},
+    {0xfb16, {0x054e, 0x0546, 0x0000}}, {0xfb17, {0x0544, 0x053d, 0x0000}},
+};
+
+int CharUpper(uint32_t c, uint32_t out[3]) {
+    if (c < 0x80) {
+        out[0] = c >= 'a' && c <= 'z' ? c - 0x20 : c;
+        return 1;
+    }
+    int lo = 0;
+    int hi = dimofi(kUppercaseExpansions);
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        const auto& expansion = kUppercaseExpansions[mid];
+        if (c < expansion.source) {
+            hi = mid;
+        } else if (c > expansion.source) {
+            lo = mid + 1;
+        } else {
+            memcpy(out, expansion.mapping, sizeof(expansion.mapping));
+            return out[2] == 0 ? 2 : 3;
+        }
+    }
+    out[0] = MapSimpleCase(c, kUppercaseRanges, dimofi(kUppercaseRanges));
+    return 1;
 }
 
 int Utf8ClipLeft(Str s, int off) {
@@ -74197,6 +77636,28 @@ bool TextWordRangeAt(Str s, int off, int* outA, int* outB) {
     return true;
 }
 
+bool TextIdentifierWordRangeAt(Str text, int offset, int* start, int* end) {
+    int clipped = Utf8ClipLeft(text, offset);
+    int a = clipped;
+    int b = clipped;
+    uint32_t code = 0;
+    while (a > 0) {
+        int previous = Utf8Prev(text, a);
+        Utf8At(text, previous, &code);
+        if (!BoundaryRangeAt(kIdentifierWordRanges, code)) break;
+        a = previous;
+    }
+    while (b < len(text)) {
+        int count = Utf8At(text, b, &code);
+        if (count <= 0 || !BoundaryRangeAt(kIdentifierWordRanges, code)) break;
+        b += count;
+    }
+    if (a == b) return false;
+    *start = a;
+    *end = b;
+    return true;
+}
+
 void TextLineRangeAt(Str s, int off, int* outA, int* outB) {
     *outA = 0;
     *outB = 0;
@@ -74232,6 +77693,46 @@ using namespace base;
 
 static bool HtmlSpace(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+}
+
+static int HtmlCommentEnd(Str source, int at) {
+    int end = StrFind(Str(source.s + at + 4, len(source) - at - 4), "-->");
+    return end < 0 ? len(source) : at + 4 + end + 3;
+}
+
+static bool HtmlTagNameEnd(char c) {
+    return HtmlSpace(c) || c == '/' || c == '>';
+}
+
+static int HtmlParagraphEndOmission(Str source, int at, bool preserveComments) {
+    while (at < len(source)) {
+        if (HtmlSpace(source.s[at])) {
+            ++at;
+        } else if (!preserveComments &&
+                   StrStartsWith(Str(source.s + at, len(source) - at),
+                                 "<!--")) {
+            at = HtmlCommentEnd(source, at);
+        } else {
+            break;
+        }
+    }
+    if (at == len(source)) return at;
+    if (source.s[at] != '<') return -1;
+    int start = at + 1;
+    int end = start;
+    while (end < len(source) && !HtmlTagNameEnd(source.s[end])) ++end;
+    Str name(source.s + start, end - start);
+    static const char* const blocks[] = {
+        "address", "article", "aside", "blockquote", "div", "dl", "fieldset",
+        "footer",  "form",    "h1",    "h2",         "h3",  "h4", "h5",
+        "h6",      "header",  "hr",    "menu",       "nav", "ol", "p",
+        "pre",     "section", "table", "ul",
+    };
+    for (const char* block : blocks) {
+        if (StrEqI(name, block)) return at;
+    }
+
+    return -1;
 }
 
 Minifier& Minifier::OmitDoctype(bool value) {
@@ -74273,26 +77774,89 @@ Str Minifier::WriteCollapseWhitespace(Arena* a, Str source) {
     return Str(out, n);
 }
 
+static void WriteMinifiedHtmlAttribute(StrBuilder& out, Arena* a,
+                                       const html5ever::Attribute* attr,
+                                       bool collapseWhitespace) {
+    out.AppendChar(' ');
+    out.Append(html5ever::AttributeName(a, attr));
+    Str value = html5ever::AttributeValue(a, attr);
+    if (collapseWhitespace) {
+        int first = 0;
+        int end = len(value);
+        while (first < end && HtmlSpace(value.s[first])) ++first;
+        while (end > first && HtmlSpace(value.s[end - 1])) --end;
+        value = Str(value.s ? value.s + first : nullptr, end - first);
+    }
+    if (!len(value)) return;
+    bool unquoted = true;
+    bool hasDoubleQuote = false;
+    for (int i = 0; i < len(value); ++i) {
+        char c = value.s[i];
+        hasDoubleQuote |= c == '"';
+        unquoted &= c != '=' && c != '"' && c != '\'' && !HtmlSpace(c);
+    }
+    char quote = unquoted ? 0 : hasDoubleQuote ? '\'' : '"';
+    out.AppendChar('=');
+    if (quote) out.AppendChar(quote);
+    bool whitespace = false;
+    for (int i = 0; i < len(value); ++i) {
+        char c = value.s[i];
+        if (collapseWhitespace && HtmlSpace(c)) {
+            if (!whitespace) out.AppendChar(' ');
+            whitespace = true;
+            continue;
+        }
+        whitespace = false;
+        if (c == '<')
+            out.Append(StrL("&lt;"));
+        else if (c == '>')
+            out.Append(StrL("&gt;"));
+        else if (c == '&')
+            out.Append(StrL("&#38;"));
+        else if (c == quote)
+            out.Append(c == '\'' ? StrL("&#39;") : StrL("&quot;"));
+        else
+            out.AppendChar(c);
+    }
+    if (quote) out.AppendChar(quote);
+}
+
+static bool WriteMinifiedHtmlStartTag(StrBuilder& out, Arena* scratch, Str tag,
+                                      bool collapseWhitespace) {
+    if (!scratch) return false;
+    scratch->Reset();
+    html5ever::Token start;
+    html5ever::Tokenize(
+        scratch, tag,
+        [](void* data, const html5ever::Token* token) {
+            if (token->kind == html5ever::TokenKind::StartTag)
+                *(html5ever::Token*)data = *token;
+        },
+        &start);
+    const auto* attr = html5ever::TokenAttrs(scratch, &start);
+    if (!attr) return false;
+    out.AppendChar('<');
+    out.Append(html5ever::TokenName(scratch, &start));
+    for (; attr; attr = html5ever::AttributeNext(scratch, attr))
+        WriteMinifiedHtmlAttribute(out, scratch, attr, collapseWhitespace);
+    if (start.selfClosing) out.Append(StrL(" /"));
+    out.AppendChar('>');
+    return true;
+}
+
 Str Minifier::Minify(Arena* a, Str source) {
     if (!a || len(source) <= 0) return {};
-    char* out = (char*)Alloc(a, len(source) + 1);
-    if (!out) return {};
-    int n = 0;
+    StrBuilder out(a);
+    if (!out.Reserve(len(source))) return {};
+    Arena* scratch = nullptr;
     int at = 0;
     bool whitespace = precedingWhitespace;
     Str raw = {};
     while (at < len(source)) {
         if (StrStartsWithI(Str(source.s + at, len(source) - at), "<!--")) {
-            int end = at + 4;
-            while (end + 2 < len(source) &&
-                   !(source.s[end] == '-' && source.s[end + 1] == '-' &&
-                     source.s[end + 2] == '>')) {
-                end++;
-            }
-            end = end + 2 < len(source) ? end + 3 : len(source);
+            int end = HtmlCommentEnd(source, at);
             if (preserveComments) {
-                memcpy(out + n, source.s + at, (size_t)(end - at));
-                n += end - at;
+                out.Append(Str(source.s + at, end - at));
                 whitespace = false;
             }
             at = end;
@@ -74329,24 +77893,45 @@ Str Minifier::Minify(Arena* a, Str source) {
                 nameEnd++;
             }
             Str name(source.s + nameAt, nameEnd - nameAt);
+            if (!raw.s && close && StrEqI(name, "p") && nameEnd < len(source) &&
+                HtmlTagNameEnd(source.s[nameEnd])) {
+                int next =
+                    HtmlParagraphEndOmission(source, end, preserveComments);
+                if (next >= 0) {
+                    at = collapseWhitespace ? next : end;
+                    continue;
+                }
+            }
+            Str tag(source.s + at, end - at);
+            bool written = false;
+            if (!raw.s && !close && len(name) && nameEnd < end - 1) {
+                if (!scratch) scratch = ArenaNew();
+                written = WriteMinifiedHtmlStartTag(out, scratch, tag,
+                                                    collapseWhitespace);
+            }
             if (!close && (StrEqI(name, "pre") || StrEqI(name, "textarea") ||
                            StrEqI(name, "script") || StrEqI(name, "style"))) {
                 raw = name;
             } else if (close && raw.s && StrEqI(name, raw)) {
                 raw = {};
             }
-            memcpy(out + n, source.s + at, (size_t)(end - at));
-            n += end - at;
+            if (!written) out.Append(tag);
             whitespace = false;
             at = end;
             continue;
         }
-        whitespace = CollapseSpace(out, &n, source.s[at++],
-                                   collapseWhitespace && !raw.s, whitespace);
+        char c = source.s[at++];
+        if (collapseWhitespace && !raw.s && HtmlSpace(c)) {
+            if (!whitespace) out.AppendChar(' ');
+            whitespace = true;
+        } else {
+            out.AppendChar(c);
+            whitespace = false;
+        }
     }
+    ArenaDelete(scratch);
     precedingWhitespace = whitespace;
-    out[n] = 0;
-    return Str(out, n);
+    return out.TakeStr();
 }
 
 Str HtmlMinify(Arena* a, Str source) {
@@ -74529,11 +78114,17 @@ static bool BlockKind(Arena* a, const html5ever::Node* node, MdKind* kind,
     return true;
 }
 
+HtmlQuoteMarks HtmlQuotesForDepth(int depth) {
+    if (depth % 2 == 0) return {StrL("“"), StrL("”")};
+    return {StrL("‘"), StrL("’")};
+}
+
 struct Project {
     Arena* a = nullptr;
     MdNode* cur = nullptr;
     MdNode* para = nullptr;
     uint8_t marks = 0;
+    int quoteDepth = 0;
     TextScript script = TextScript::None;
 
     Rgba highlight = {};
@@ -74870,6 +78461,15 @@ static void ProjectElement(Project* p, const html5ever::Node* source) {
         base_text_format_AddImage(p, source);
         return;
     }
+    if (StrEqI(name, "q")) {
+        HtmlQuoteMarks marks = HtmlQuotesForDepth(p->quoteDepth);
+        base_text_format_AddText(p, marks.open);
+        ++p->quoteDepth;
+        ProjectChildren(p, source);
+        --p->quoteDepth;
+        base_text_format_AddText(p, marks.close);
+        return;
+    }
     if (StrEqI(name, "thead") || StrEqI(name, "tbody") ||
         StrEqI(name, "tfoot")) {
         bool oldHead = p->tableHead;
@@ -75061,6 +78661,7 @@ namespace gpui {
 static bool AwaitingSelectionReflow(const WindowSelection* selection) {
     const TextSelectionReflow& saved = selection->pendingReflow;
     return saved.owner.IsValid() && saved.scope == selection->scope &&
+           saved.containment == selection->containment &&
            saved.offsets[0] == selection->anchor &&
            saved.offsets[1] == selection->cursor;
 }
@@ -75086,6 +78687,7 @@ struct TextSelectionParticipantState {
     Vec<TextSelectionRun> runs;
     Vec<Bounds> textBounds;
     TextSelectionRegistration registration = {};
+    int containment = 0;
     Window* window = nullptr;
     TextSelectionSnapshot snapshot = {};
     bool hasSnapshot = false;
@@ -75285,7 +78887,8 @@ static TextSelectionParticipantState* ParticipantAt(Window* window, Point point,
         TextSelectionParticipantState* state =
             (TextSelectionParticipantState*)EntityGet(window->app, id);
         if (!state || state->window != window || !state->registered ||
-            state->registration.scope != selection->activeScope) {
+            state->registration.scope != selection->activeScope ||
+            state->containment != selection->containment) {
             continue;
         }
         Bounds bounds = state->registration.bounds;
@@ -75353,7 +78956,8 @@ static bool ComputeParticipantSnapshot(TextSelectionParticipantState* receiver,
         !TextSelectionPublishes(&selection->gesture) || selection->anchor < 0 ||
         selection->cursor < 0 || selection->anchor == selection->cursor ||
         !selection->hasWindowPoints ||
-        receiver->registration.scope != selection->activeScope) {
+        receiver->registration.scope != selection->activeScope ||
+        receiver->containment != selection->containment) {
         return false;
     }
     EntityId anchorId = {}, cursorId = {};
@@ -75538,14 +79142,17 @@ static bool SelectionScrollAnchorOf(Window* win, SelectionScrollAnchor* out) {
     if (AwaitingSelectionReflow(selection)) return false;
     auto* participant = (TextSelectionParticipantState*)EntityGet(
         win->app, selection->anchorParticipant);
-    if (participant && participant->window == win && participant->registered) {
+    if (participant && participant->window == win && participant->registered &&
+        participant->containment == selection->containment) {
         const auto& registration = participant->registration;
         *out = {registration.bounds, registration.hitbox,
                 registration.scrollOffset, registration.selfScroll};
         return true;
     }
     for (const TextHit& hit : win->paint.texts) {
-        if (hit.scope == selection->scope && hit.docOff <= selection->anchor &&
+        if (hit.scope == selection->scope &&
+            hit.containment == selection->containment &&
+            hit.docOff <= selection->anchor &&
             hit.docOff + len(hit.text) >= selection->anchor && !hit.atom) {
             *out = {hit.bounds, hit.contentMask};
             return true;
@@ -75583,7 +79190,8 @@ static void WindowSelectionUpdateAutoScroll(Window* win, Point at) {
     float top = -kNoEdge;
     float bottom = kNoEdge;
     for (const TextHit& hit : win->paint.texts) {
-        if (hit.scope == selection->scope && !hit.atom) {
+        if (hit.scope == selection->scope &&
+            hit.containment == selection->containment && !hit.atom) {
             SelectionScrollEdges(hit.bounds, hit.contentMask, anchor.mask, &top,
                                  &bottom);
         }
@@ -75591,7 +79199,8 @@ static void WindowSelectionUpdateAutoScroll(Window* win, Point at) {
     for (EntityId id : selection->participants) {
         auto* p = (TextSelectionParticipantState*)EntityGet(win->app, id);
         if (p && p->window == win && p->registered &&
-            p->registration.scope == selection->activeScope) {
+            p->registration.scope == selection->activeScope &&
+            p->containment == selection->containment) {
             SelectionScrollEdges(p->registration.bounds, p->registration.hitbox,
                                  anchor.mask, &top, &bottom);
         }
@@ -75703,6 +79312,7 @@ void TextSelectionHandle::Register(TextSelectionRegistration value,
     participant->window = window;
     participant->registered = true;
     participant->registration = value;
+    participant->containment = window->paint.textContainment;
     VecReset(participant->textBounds);
     for (int i = 0; i < value.textBoundsCount; i++) {
         VecAppend(participant->textBounds, value.textBounds[i]);
@@ -76073,6 +79683,9 @@ void WindowSelectionClear(Window* win) {
         return;
     }
     s->clearing = true;
+    bool hadSelection = s->anchor != s->cursor || s->selectAllOwner.IsValid();
+    ++s->settledRevision;
+    s->settledMultiClick = false;
     TouchSelectionSource source = s->touchSource;
     s->touchSource = {};
     if (source.clear) {
@@ -76091,6 +79704,8 @@ void WindowSelectionClear(Window* win) {
     for (auto& copy : s->anchorCopies) ClearAnchorCopy(&copy);
     s->selectAllOwner = {};
     s->scope = 0;
+    s->containment = 0;
+    s->anchorFollowsText = false;
     s->hasWindowPoints = false;
     s->hasAnchorCell = false;
     s->touchActive = false;
@@ -76118,6 +79733,7 @@ void WindowSelectionClear(Window* win) {
     }
     s->clearing = false;
     WindowSelectionApply(win);
+    if (hadSelection) AppInvalidate(win);
 }
 
 bool WindowSelectionHas(const Window* win) {
@@ -76184,9 +79800,10 @@ static void SelectionUnitExtend(Window* win, float x, float y) {
     ClampDragToAnchorCell(s, &qx, &qy);
     const Bounds* cell = AnchorCellOf(s);
     TextSelectionExtend(
-        &s->gesture,
-        TextHitOffsetIn(ctx, qx, qy, false, s->scope, nullptr, 0, cell) >= 0);
-    int off = TextHitOffsetIn(ctx, qx, qy, true, s->scope, nullptr, 0, cell);
+        &s->gesture, TextHitOffsetIn(ctx, qx, qy, false, s->scope, nullptr, 0,
+                                     cell, s->containment) >= 0);
+    int off = TextHitOffsetIn(ctx, qx, qy, true, s->scope, nullptr, 0, cell,
+                              s->containment);
     s->cursorPoint = {qx, qy};
     s->hasWindowPoints = true;
     if (off < 0) {
@@ -76201,8 +79818,9 @@ static void SelectionUnitExtend(Window* win, float x, float y) {
     int edgeA = 0;
     int edgeB = 0;
     bool before = off < s->unitStart;
-    bool snapped = TextMultiClickRangeIn(ctx, qx, qy, s->unitClickCount,
-                                         s->scope, &edgeA, &edgeB, nullptr);
+    bool snapped =
+        TextMultiClickRangeIn(ctx, qx, qy, s->unitClickCount, s->scope, &edgeA,
+                              &edgeB, nullptr, nullptr, s->containment);
     if (before) {
         s->anchor = s->unitEnd;
         s->cursor = snapped ? edgeA : off;
@@ -76215,6 +79833,61 @@ static void SelectionUnitExtend(Window* win, float x, float y) {
 
 static bool ExtendUnpaintedSelection(Window* win, Point point);
 
+static int TextContainmentAt(const PaintCtx* paint, Point point) {
+    int occluder = -1;
+    for (int i = len(paint->hits) - 1; i >= 0; i--) {
+        const HitRect& hit = paint->hits[i];
+        if (hit.stopMouseDown && !hit.wheelHitOnly &&
+            hit.bounds.Contains(point)) {
+            occluder = i;
+            break;
+        }
+    }
+    int id = 0;
+    int depth = 0;
+    for (const TextContainmentRegion& region : paint->textContainmentRegions) {
+        if (region.depth >= depth && region.afterChildHits > occluder &&
+            region.bounds.Contains(point)) {
+            id = region.id;
+            depth = region.depth;
+        }
+    }
+    return id;
+}
+
+static int TextContainmentBlankOffset(PaintCtx* paint, Point point, int scope,
+                                      int containment, int* outScope,
+                                      Point* anchorPoint, bool* followsText) {
+    const TextHit* before = nullptr;
+    const TextHit* first = nullptr;
+    for (const TextHit& hit : paint->texts) {
+        if (hit.containment != containment ||
+            (scope >= 0 && hit.scope != scope) || !hit.text.s || hit.atom ||
+            hit.blockPlugin) {
+            continue;
+        }
+        if (!first || hit.bounds.y < first->bounds.y) first = &hit;
+        if (hit.bounds.y <= point.y &&
+            (!before || hit.bounds.y >= before->bounds.y)) {
+            before = &hit;
+        }
+    }
+    if (before && point.y >= before->bounds.Bottom()) {
+        *outScope = before->scope;
+        *followsText = true;
+        *anchorPoint =
+            TextHitCaretPoint(paint, *before, len(before->text), true);
+        return before->docOff + len(before->text);
+    }
+    if (first && !before) {
+        *outScope = first->scope;
+        *anchorPoint = TextHitCaretPoint(paint, *first, 0, false);
+        return first->docOff;
+    }
+    return TextHitOffsetIn(paint, point.x, point.y, true, scope, outScope, 0,
+                           nullptr, containment);
+}
+
 void WindowSelectionPress(Window* win, float x, float y, int clickCount,
                           bool extend) {
     if (WindowKeepsTextSelectionAt(win, {x, y})) return;
@@ -76226,6 +79899,30 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
     if (!s) {
         return;
     }
+    PaintCtx* ctx = &win->paint;
+    int activeScope =
+        s->activeScope.raw != 0 ? s->activeScope.RuntimeScope() : -1;
+    int containment = 0;
+    int pressScope = 0;
+    int pressAnchor = -1;
+    Point pressPoint = {x, y};
+    bool pressFollowsText = false;
+    if (len(ctx->textContainmentRegions)) {
+        const HitRect* hit = HitTestRect(ctx, x, y);
+        pressAnchor = TextHitOffsetIn(ctx, x, y, false, activeScope,
+                                      &pressScope, hit ? hit->paintLayer : 0,
+                                      nullptr, -1, &containment);
+        if (pressAnchor < 0) {
+            containment = TextContainmentAt(ctx, {x, y});
+            pressAnchor = TextContainmentBlankOffset(
+                ctx, {x, y}, activeScope, containment, &pressScope, &pressPoint,
+                &pressFollowsText);
+        }
+    } else {
+        pressAnchor = TextHitOffsetIn(ctx, x, y, true, activeScope, &pressScope,
+                                      0, nullptr, containment);
+    }
+    if (extend && containment != s->containment) extend = false;
     if (extend && ExtendUnpaintedSelection(win, {x, y})) return;
 
     {
@@ -76234,6 +79931,7 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
         int scope = s->scope;
         Point anchorPoint = s->anchorPoint;
         bool anchorInsideText = s->anchorInsideText;
+        bool anchorFollowsText = s->anchorFollowsText;
         EntityId anchorParticipant = s->anchorParticipant;
         bool hasAnchorCell = s->hasAnchorCell;
         Bounds anchorCell = s->anchorCell;
@@ -76247,10 +79945,12 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
             s->anchor = anchor;
             s->cursor = anchor;
             s->scope = scope;
+            s->containment = containment;
             s->anchorPoint = anchorPoint;
             s->cursorPoint = anchorPoint;
             s->hasWindowPoints = true;
             s->anchorInsideText = anchorInsideText;
+            s->anchorFollowsText = anchorFollowsText;
             s->anchorParticipant = anchorParticipant;
             s->hasAnchorCell = hasAnchorCell;
             s->anchorCell = anchorCell;
@@ -76262,20 +79962,19 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
             }
         }
     }
-    PaintCtx* ctx = &win->paint;
 
     if (extend && s->anchor >= 0 && AnchorResolves(win, s)) {
-        float qx = x;
-        float qy = y;
+        float qx = pressPoint.x;
+        float qy = pressPoint.y;
         ClampDragToAnchorCell(s, &qx, &qy);
         int off = TextHitOffsetIn(ctx, qx, qy, true, s->scope, nullptr, 0,
-                                  AnchorCellOf(s));
+                                  AnchorCellOf(s), s->containment);
         if (off >= 0) {
             s->cursor = off;
             s->cursorPoint = {qx, qy};
             s->hasWindowPoints = true;
-            bool inside =
-                TextHitOffsetIn(ctx, x, y, false, s->scope, nullptr) >= 0;
+            bool inside = TextHitOffsetIn(ctx, x, y, false, s->scope, nullptr,
+                                          0, nullptr, s->containment) >= 0;
             TextSelectionBegin(&s->gesture, s->anchorInsideText || inside);
             if (s->unitHeld) {
                 SelectionUnitExtend(win, x, y);
@@ -76285,19 +79984,18 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
         return;
     }
 
-    int scope = 0;
     int a = 0;
     int b = 0;
-    int activeScope =
-        s->activeScope.raw != 0 ? s->activeScope.RuntimeScope() : -1;
     Point ends[] = {{x - 0.5f, y}, {x + 0.5f, y}};
     if (TextMultiClickRangeIn(ctx, x, y, clickCount, activeScope, &a, &b,
-                              &scope, ends)) {
-        s->scope = scope;
+                              &pressScope, ends, containment)) {
+        s->scope = pressScope;
+        s->containment = containment;
         s->anchor = a;
         s->cursor = b;
         if (s->activeScope.raw == 0) {
-            s->activeScope = TextSelectionScopeId::FromRaw((uint64_t)scope);
+            s->activeScope =
+                TextSelectionScopeId::FromRaw((uint64_t)pressScope);
         }
         s->anchorPoint = ends[0];
         s->cursorPoint = ends[1];
@@ -76307,6 +80005,9 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
         ParticipantAt(win, s->anchorPoint, &s->anchorParticipant);
         s->hasAnchorCell = TextTableCellAt(ctx, x, y, &s->anchorCell);
         TextSelectionBegin(&s->gesture, true);
+        ++s->settledRevision;
+        s->settledPosition = {x, y};
+        s->settledMultiClick = true;
         if (BaseIsTouchPress(win->app)) {
             TextSelectionEnd(&s->gesture);
         } else {
@@ -76316,19 +80017,22 @@ void WindowSelectionPress(Window* win, float x, float y, int clickCount,
         return;
     }
 
-    int anchor = TextHitOffsetIn(ctx, x, y, true, activeScope, &scope);
-    if (anchor >= 0) {
-        s->scope = scope;
+    if (pressAnchor >= 0) {
+        s->scope = pressScope;
+        s->containment = containment;
         if (s->activeScope.raw == 0) {
-            s->activeScope = TextSelectionScopeId::FromRaw((uint64_t)scope);
+            s->activeScope =
+                TextSelectionScopeId::FromRaw((uint64_t)pressScope);
         }
-        s->anchor = anchor;
-        s->cursor = anchor;
-        s->anchorPoint = {x, y};
-        s->cursorPoint = {x, y};
+        s->anchor = pressAnchor;
+        s->cursor = pressAnchor;
+        s->anchorPoint = pressPoint;
+        s->cursorPoint = pressPoint;
+        s->anchorFollowsText = pressFollowsText;
         s->hasWindowPoints = true;
         s->anchorInsideText =
-            TextHitOffsetIn(ctx, x, y, false, scope, nullptr) >= 0;
+            TextHitOffsetIn(ctx, x, y, false, pressScope, nullptr, 0, nullptr,
+                            containment) >= 0;
         TextSelectionBegin(&s->gesture, s->anchorInsideText);
         EntityId participantId = {};
         TextSelectionParticipantState* participant =
@@ -76420,8 +80124,9 @@ static const TextHit* TouchEndpointHit(const PaintCtx* paint,
         const TextHit& hit = paint->texts[i];
         int local = offset - hit.docOff;
         if (local < 0) break;
-        if (hit.scope != selection.scope || hit.atom || hit.blockPlugin ||
-            !len(hit.text) || local > len(hit.text)) {
+        if (hit.scope != selection.scope ||
+            hit.containment != selection.containment || hit.atom ||
+            hit.blockPlugin || !len(hit.text) || local > len(hit.text)) {
             continue;
         }
         if (trailing ? local > 0 : local < len(hit.text)) return &hit;
@@ -76601,6 +80306,9 @@ static bool DragPendingVirtualSelection(Window* win, Point point);
 static void WindowSelectionDragAt(Window* win, float x, float y) {
     WindowSelection* s = win ? win->sel : nullptr;
     if (!s || !s->gesture.selecting) return;
+    if (s->settledMultiClick &&
+        (x != s->settledPosition.x || y != s->settledPosition.y))
+        s->settledMultiClick = false;
     if (AwaitingSelectionReflow(s)) {
         if (s->hasTouchEdgeDrag && !s->hasAnchorCell &&
             !s->pendingReflow.cursorOwner.IsValid()) {
@@ -76626,9 +80334,9 @@ static void WindowSelectionDragAt(Window* win, float x, float y) {
     } else {
         TextSelectionExtend(
             &s->gesture, TextHitOffsetIn(ctx, qx, qy, false, s->scope, nullptr,
-                                         0, cell) >= 0);
-        int off =
-            TextHitOffsetIn(ctx, qx, qy, true, s->scope, nullptr, 0, cell);
+                                         0, cell, s->containment) >= 0);
+        int off = TextHitOffsetIn(ctx, qx, qy, true, s->scope, nullptr, 0, cell,
+                                  s->containment);
         if (off >= 0 && (!s->hasTouchEdgeDrag || off != s->anchor)) {
             s->cursor = off;
             s->cursorPoint = {qx, qy};
@@ -76675,6 +80383,11 @@ void WindowSelectionRelease(Window* win) {
         s->autoScroll.Stop();
         s->autoScrollRelayout = false;
         ParticipantAutoScroll(win, s->cursorPoint, true);
+        if (s->gesture.selecting && !s->settledMultiClick) {
+            ++s->settledRevision;
+            s->settledPosition = s->cursorPoint;
+            AppInvalidate(win);
+        }
         TextSelectionEnd(&s->gesture);
         WindowSelectionPublish(win);
         WindowSelectionApply(win);
@@ -76711,10 +80424,11 @@ static const TextViewState* SelectAllTextView(Window* win) {
     return TextViewForSelectionOwner(win->app, win->sel->selectAllOwner);
 }
 
-static bool SelectionContainsHit(const TextHit& hit, int lo, int hi,
-                                 int scope) {
+static bool SelectionContainsHit(const TextHit& hit, int lo, int hi, int scope,
+                                 int containment) {
     int size = hit.atom || hit.blockPlugin ? 1 : len(hit.text);
-    return size > 0 && (scope < 0 || hit.scope == scope) && hit.docOff < hi &&
+    return size > 0 && (scope < 0 || hit.scope == scope) &&
+           hit.containment == containment && hit.docOff < hi &&
            hit.docOff + size > lo;
 }
 
@@ -76733,7 +80447,8 @@ static void CaptureSelectionCopy(Window* win, const TextViewState* view,
     for (const TextHit& hit : win->paint.texts) {
         if (hit.docOff >= hi) break;
         if (hit.owner != view->self &&
-            SelectionContainsHit(hit, lo, hi, selection.scope)) {
+            SelectionContainsHit(hit, lo, hi, selection.scope,
+                                 selection.containment)) {
             ClearCopyProjection(&copy);
             return;
         }
@@ -76755,15 +80470,17 @@ static void CaptureSelectionCopy(Window* win, const TextViewState* view,
     StrBuilder plain;
     StrBuilder source;
     CopyTextHitsIn(&win->paint, lo, hi, selection.scope, &plain,
-                   SelectionFormat::Plain, cell);
+                   SelectionFormat::Plain, cell, selection.containment);
     CopyTextHitsIn(&win->paint, lo, hi, selection.scope, &source,
-                   SelectionFormat::Source, cell);
+                   SelectionFormat::Source, cell, selection.containment);
     copy.plain = plain.TakeStr();
     copy.source = source.TakeStr();
-    copy.mixedStyles = TextHitsUseSourceAcrossStyles(
-        &win->paint, lo, hi, selection.scope, view->self);
+    copy.mixedStyles =
+        TextHitsUseSourceAcrossStyles(&win->paint, lo, hi, selection.scope,
+                                      view->self, selection.containment);
     Span range;
-    if (TextHitsSourceRange(&win->paint, lo, hi, selection.scope, view->self)
+    if (TextHitsSourceRange(&win->paint, lo, hi, selection.scope, view->self,
+                            selection.containment)
             .IntoRange(&range)) {
         copy.sourceStart = range.start;
         copy.sourceEnd = range.end;
@@ -76784,15 +80501,16 @@ static int FirstMapSegmentAt(const SelSourceMap& map, int offset) {
 }
 
 static const TextHit* CaptureSourcePoint(const PaintCtx& paint, int offset,
-                                         int scope, bool trailing,
+                                         int scope, int containment,
+                                         bool trailing,
                                          TextSelectionSourcePoint* out,
                                          const Bounds* cell = nullptr) {
     auto captureBlock = [&](const TextHit* hit) {
         int hitIndex = (int)(hit - paint.texts.els);
         for (const auto& block : paint.selectionSourceBlocks) {
             if (block.index >= 0 && block.owner == hit->owner &&
-                block.scope == scope && hitIndex >= block.firstHit &&
-                hitIndex < block.endHit) {
+                block.scope == scope && block.containment == containment &&
+                hitIndex >= block.firstHit && hitIndex < block.endHit) {
                 out->block = block.index;
                 out->blockByte = offset - block.start;
                 break;
@@ -76803,8 +80521,9 @@ static const TextHit* CaptureSourcePoint(const PaintCtx& paint, int offset,
     for (const TextHit& hit : paint.texts) {
         if (hit.docOff > offset) break;
         const SelSourceMap* map = hit.map;
-        if (hit.scope != scope || !hit.owner.IsValid() || hit.atom ||
-            hit.blockPlugin || offset > hit.docOff + len(hit.text)) {
+        if (hit.scope != scope || hit.containment != containment ||
+            !hit.owner.IsValid() || hit.atom || hit.blockPlugin ||
+            offset > hit.docOff + len(hit.text)) {
             continue;
         }
         if (cell &&
@@ -76867,6 +80586,7 @@ static bool CaptureAnchorCopy(Window* win, const TextViewState* view,
     if (AnchorCopyMatches(*copy, view, point)) return true;
     for (const auto& block : win->paint.selectionSourceBlocks) {
         if (block.owner != view->self || block.scope != selection.scope ||
+            block.containment != selection.containment ||
             block.index != point.block || offset < block.start ||
             offset > block.end) {
             continue;
@@ -76881,15 +80601,16 @@ static bool CaptureAnchorCopy(Window* win, const TextViewState* view,
             StrBuilder text;
             CopyTextHitsIn(&win->paint, offsets[i], offsets[i + 1],
                            selection.scope, &text, SelectionFormat::Plain,
-                           nullptr);
+                           nullptr, selection.containment);
             copy->plain[i] = text.TakeStr();
             CopyTextHitsIn(&win->paint, offsets[i], offsets[i + 1],
                            selection.scope, &text, SelectionFormat::Source,
-                           nullptr);
+                           nullptr, selection.containment);
             copy->source[i] = text.TakeStr();
             Span range;
             if (TextHitsSourceRange(&win->paint, offsets[i], offsets[i + 1],
-                                    selection.scope, view->self)
+                                    selection.scope, view->self,
+                                    selection.containment)
                     .IntoRange(&range)) {
                 copy->sourceStart[i] = range.start;
                 copy->sourceEnd[i] = range.end;
@@ -77021,11 +80742,12 @@ static void DragPendingTouchEdge(Window* win, Point point) {
         return;
     const auto& anchor = reflow.endpoints[0];
     if (anchor.block < 0) return;
-    int offset = TextHitOffsetIn(&win->paint, point.x, point.y, true,
-                                 reflow.scope, nullptr);
+    int offset =
+        TextHitOffsetIn(&win->paint, point.x, point.y, true, reflow.scope,
+                        nullptr, 0, nullptr, reflow.containment);
     TextSelectionSourcePoint cursor;
-    const TextHit* hit =
-        CaptureSourcePoint(win->paint, offset, reflow.scope, false, &cursor);
+    const TextHit* hit = CaptureSourcePoint(win->paint, offset, reflow.scope,
+                                            reflow.containment, false, &cursor);
     if (!hit || hit->owner != reflow.owner || cursor.block < 0 ||
         (anchor.block == cursor.block && anchor.blockByte == cursor
                                                                  .blockByte) ||
@@ -77050,11 +80772,12 @@ static bool ResolveUnpaintedEndpoint(Window* win, Point point,
     WindowSelection* selection = win->sel;
     auto anchor = reflow->endpoints[0];
     if (anchor.block < 0) return false;
-    int offset = TextHitOffsetIn(&win->paint, point.x, point.y, true,
-                                 reflow->scope, nullptr);
+    int offset =
+        TextHitOffsetIn(&win->paint, point.x, point.y, true, reflow->scope,
+                        nullptr, 0, nullptr, reflow->containment);
     TextSelectionSourcePoint cursor;
-    const TextHit* hit =
-        CaptureSourcePoint(win->paint, offset, reflow->scope, false, &cursor);
+    const TextHit* hit = CaptureSourcePoint(
+        win->paint, offset, reflow->scope, reflow->containment, false, &cursor);
     if (!hit || hit->owner != reflow->owner || cursor.block < 0) return false;
     if (selection->unitHeld) {
         const auto& first = reflow->unit[0];
@@ -77072,11 +80795,13 @@ static bool ResolveUnpaintedEndpoint(Window* win, Point point,
             int end = 0;
             if (TextMultiClickRangeIn(&win->paint, point.x, point.y,
                                       selection->unitClickCount, reflow->scope,
-                                      &start, &end, nullptr)) {
+                                      &start, &end, nullptr, nullptr,
+                                      reflow->containment)) {
                 TextSelectionSourcePoint snapped;
                 int target = before ? start : end;
-                const TextHit* edge = CaptureSourcePoint(
-                    win->paint, target, reflow->scope, !before, &snapped);
+                const TextHit* edge =
+                    CaptureSourcePoint(win->paint, target, reflow->scope,
+                                       reflow->containment, !before, &snapped);
                 if (edge && edge->owner == reflow->owner &&
                     snapped.block >= 0) {
                     hit = edge;
@@ -77145,6 +80870,7 @@ static bool ExtendUnpaintedSelection(Window* win, Point point) {
     selection->anchor = reflow.offsets[0];
     selection->cursor = reflow.offsets[1];
     selection->scope = reflow.scope;
+    selection->containment = reflow.containment;
     selection->anchorPoint = anchorPoint;
     selection->cursorPoint = point;
     selection->hasWindowPoints = true;
@@ -77166,13 +80892,15 @@ static const TextHit* RestoreSourcePoint(const PaintCtx& paint,
     if (key.source < 0 && key.block >= 0) {
         for (const auto& block : paint.selectionSourceBlocks) {
             if (block.owner != owner || block.scope != old.scope ||
+                block.containment != old.containment ||
                 block.index != key.block)
                 continue;
             int at = block.start + key.blockByte;
             for (int i = block.firstHit; i < block.endHit; i++) {
                 const TextHit& hit = paint.texts[i];
                 if (hit.owner == owner && hit.scope == old.scope &&
-                    at >= hit.docOff && at <= hit.docOff + len(hit.text)) {
+                    hit.containment == old.containment && at >= hit.docOff &&
+                    at <= hit.docOff + len(hit.text)) {
                     *offset = at;
                     return &hit;
                 }
@@ -77184,8 +80912,9 @@ static const TextHit* RestoreSourcePoint(const PaintCtx& paint,
     const TextHit* fallback = nullptr;
     for (const TextHit& hit : paint.texts) {
         const SelSourceMap* map = hit.map;
-        if (hit.owner != owner || hit.scope != old.scope || !map ||
-            map->atomic || hit.atom || hit.blockPlugin)
+        if (hit.owner != owner || hit.scope != old.scope ||
+            hit.containment != old.containment || !map || map->atomic ||
+            hit.atom || hit.blockPlugin)
             continue;
         for (int i = FirstMapSegmentAt(*map, map->offset); i < map->count;
              i++) {
@@ -77229,6 +80958,7 @@ bool WindowSelectionBlockRange(const PaintCtx* paint, EntityId owner, int block,
     if (!paint->paintVirtualSelection || block < 0) return false;
     const TextSelectionReflow* selection = paint->selectionReflow;
     if (!selection || selection->owner != owner || selection->scope != scope ||
+        selection->containment != paint->textContainment ||
         selection->cursorOwner.IsValid())
         return false;
     int first = selection->offsets[0] <= selection->offsets[1] ? 0 : 1;
@@ -77253,12 +80983,13 @@ TextSelectionReflow WindowSelectionCaptureReflow(Window* win) {
     out.offsets[0] = s->anchor;
     out.offsets[1] = s->cursor;
     out.scope = s->scope;
+    out.containment = s->containment;
     const Bounds* cell = AnchorCellOf(s);
     const TextHit* endpoints[2] = {};
     for (int i = 0; i < 2; i++) {
-        endpoints[i] = CaptureSourcePoint(win->paint, out.offsets[i], s->scope,
-                                          out.offsets[i] > out.offsets[1 - i],
-                                          &out.endpoints[i], cell);
+        endpoints[i] = CaptureSourcePoint(
+            win->paint, out.offsets[i], s->scope, s->containment,
+            out.offsets[i] > out.offsets[1 - i], &out.endpoints[i], cell);
         if (!endpoints[i]) return {};
         out.bounds[i] = endpoints[i]->bounds;
     }
@@ -77278,10 +81009,12 @@ TextSelectionReflow WindowSelectionCaptureReflow(Window* win) {
         CaptureSelectionCopy(win, view, out);
     }
     if (s->unitHeld) {
-        const TextHit* start = CaptureSourcePoint(
-            win->paint, s->unitStart, s->scope, false, &out.unit[0], cell);
-        const TextHit* end = CaptureSourcePoint(
-            win->paint, s->unitEnd, s->scope, true, &out.unit[1], cell);
+        const TextHit* start =
+            CaptureSourcePoint(win->paint, s->unitStart, s->scope,
+                               s->containment, false, &out.unit[0], cell);
+        const TextHit* end =
+            CaptureSourcePoint(win->paint, s->unitEnd, s->scope, s->containment,
+                               true, &out.unit[1], cell);
         if (!start || !end || start->owner != out.owner ||
             end->owner != out.owner)
             out.unit[0] = {};
@@ -77307,8 +81040,9 @@ TextSelectionReflow WindowSelectionCaptureReflow(Window* win) {
 void WindowSelectionRestoreReflow(Window* win, const TextSelectionReflow& old) {
     if (!old.owner.IsValid()) return;
     WindowSelection* s = win->sel;
-    if (!s || s->scope != old.scope || s->anchor != old.offsets[0] ||
-        s->cursor != old.offsets[1] || s->selectAllOwner.IsValid())
+    if (!s || s->scope != old.scope || s->containment != old.containment ||
+        s->anchor != old.offsets[0] || s->cursor != old.offsets[1] ||
+        s->selectAllOwner.IsValid())
         return;
     const TextViewState* view = TextViewForSelectionOwner(win->app, old.owner);
     bool wasPending = AwaitingSelectionReflow(s);
@@ -77407,7 +81141,7 @@ int WindowSelectionTextAs(Window* win, char* out, int cap,
     }
     WindowSelection* s = win->sel;
     return CopyTextHitsIn(&win->paint, s->anchor, s->cursor, s->scope, out, cap,
-                          fmt, AnchorCellOf(s));
+                          fmt, AnchorCellOf(s), s->containment);
 }
 
 int WindowSelectionText(Window* win, char* out, int cap) {
@@ -77432,7 +81166,9 @@ bool WindowSelectionHasEntity(const Window* win, EntityId owner) {
     const PaintCtx* paint = &win->paint;
     for (int i = 0; i < len(paint->texts); i++) {
         const TextHit& hit = paint->texts[i];
-        if (hit.owner != owner || hit.scope != selection->scope) continue;
+        if (hit.owner != owner || hit.scope != selection->scope ||
+            hit.containment != selection->containment)
+            continue;
         int n = hit.atom ? 1 : len(hit.text);
         if (a < hit.docOff + n && b > hit.docOff) return true;
     }
@@ -77450,23 +81186,34 @@ bool WindowSelectionRetainedSourceRange(const Window* win, EntityId owner,
 }
 
 int WindowSelectionTextForEntity(Window* win, EntityId owner, char* out,
-                                 int cap, SelectionFormat fmt) {
-    if (!out || cap <= 0) return 0;
-    out[0] = 0;
+                                 int cap, SelectionFormat fmt,
+                                 StrBuilder* builder) {
+    if (builder)
+        builder->Reset();
+    else if (out && cap > 0)
+        out[0] = 0;
+    else
+        return 0;
     if (!WindowSelectionHasEntity(win, owner)) return 0;
     WindowSelection* selection = win->sel;
-    if (AwaitingSelectionReflow(selection))
-        return StrCopyCapped(out, cap, RetainedSelectionText(win, fmt));
+    if (AwaitingSelectionReflow(selection)) {
+        Str text = RetainedSelectionText(win, fmt);
+        if (builder) return builder->Append(text) ? len(text) : 0;
+        return StrCopyCapped(out, cap, text);
+    }
     return CopyTextHitsInEntity(&win->paint, selection->anchor,
                                 selection->cursor, selection->scope, owner, out,
-                                cap, fmt, AnchorCellOf(selection));
+                                cap, fmt, AnchorCellOf(selection),
+                                selection->containment, builder);
 }
 
-void WindowSelectionSelectAll(Window* win, EntityId owner) {
+void WindowSelectionSelectAll(Window* win, EntityId owner,
+                              bool refreshGeometry) {
     if (!win || !owner.IsValid()) return;
     WindowSelection* selection = WindowSelectionOf(win);
     if (!selection) return;
     int scope = 0;
+    int containment = 0;
     bool found = false;
     int first = 0;
     int last = 0;
@@ -77484,10 +81231,11 @@ void WindowSelectionSelectAll(Window* win, EntityId owner) {
         if (!found) {
             found = true;
             scope = hit.scope;
+            containment = hit.containment;
             first = hit.docOff;
             firstBounds = hit.bounds;
         }
-        if (hit.scope != scope) continue;
+        if (hit.scope != scope || hit.containment != containment) continue;
         last = hit.docOff + (hit.atom ? 1 : len(hit.text));
         lastBounds = hit.bounds;
     }
@@ -77495,6 +81243,7 @@ void WindowSelectionSelectAll(Window* win, EntityId owner) {
     if ((!found || first == last) && !textView) return;
     if (!found && activeScope >= 0) scope = activeScope;
     selection->scope = scope;
+    selection->containment = containment;
     if (selection->activeScope.raw == 0) {
         selection->activeScope = TextSelectionScopeId::FromRaw((uint64_t)scope);
     }
@@ -77511,7 +81260,12 @@ void WindowSelectionSelectAll(Window* win, EntityId owner) {
     selection->unitHeld = false;
     TextSelectionBegin(&selection->gesture, true);
     TextSelectionEnd(&selection->gesture);
+    if (!refreshGeometry) {
+        ++selection->settledRevision;
+        selection->settledMultiClick = false;
+    }
     WindowSelectionPublish(win);
+    if (!refreshGeometry) AppInvalidate(win);
 }
 
 void WindowSelectionSelectAllTouched(Window* win) {
@@ -77524,7 +81278,8 @@ void WindowSelectionSelectAllTouched(Window* win) {
     int hi = s->anchor < s->cursor ? s->cursor : s->anchor;
     for (int i = 0; i < len(win->paint.texts); i++) {
         const TextHit& hit = win->paint.texts[i];
-        if (s->scope && hit.scope != s->scope) {
+        if ((s->scope && hit.scope != s->scope) ||
+            hit.containment != s->containment) {
             continue;
         }
         int hitEnd = hit.docOff + (hit.atom ? 1 : len(hit.text));
@@ -77651,7 +81406,8 @@ static int SelectedTextInto(Window* window, App* app, char* out, int cap,
                                                        : selection->anchor;
         for (int i = 0; i < len(window->paint.texts); i++) {
             const TextHit& hit = window->paint.texts[i];
-            if (!SelectionContainsHit(hit, lo, hi, selection->scope)) {
+            if (!SelectionContainsHit(hit, lo, hi, selection->scope,
+                                      selection->containment)) {
                 continue;
             }
             const TextViewState* view =
@@ -77667,7 +81423,7 @@ static int SelectedTextInto(Window* window, App* app, char* out, int cap,
         return CopyTextHitsIn(&window->paint, selection->anchor,
                               selection->cursor, selection->scope, paintedText,
                               WindowSelectionFormat(window),
-                              AnchorCellOf(selection));
+                              AnchorCellOf(selection), selection->containment);
     }
     return WindowSelectionText(window, out, cap);
 }
@@ -77731,7 +81487,8 @@ SelectionFormat WindowSelectionFormat(Window* win) {
         int hi = std::max(s->anchor, s->cursor);
         for (const TextHit& hit : win->paint.texts) {
             if (hit.docOff >= hi) break;
-            if (!SelectionContainsHit(hit, lo, hi, s->scope)) continue;
+            if (!SelectionContainsHit(hit, lo, hi, s->scope, s->containment))
+                continue;
             if (!hit.owner.IsValid() ||
                 (owner.IsValid() && hit.owner != owner)) {
                 return s->format;
@@ -77809,7 +81566,9 @@ void WindowSelectionApply(Window* win) {
     win->paint.selA = publishes ? s->anchor : -1;
     win->paint.selB = publishes ? s->cursor : -1;
     win->paint.selScope = publishes ? s->scope : -1;
+    win->paint.selContainment = publishes ? s->containment : -1;
     win->paint.selPoints = publishes && s->hasWindowPoints;
+    win->paint.selAnchorFollowsText = publishes && s->anchorFollowsText;
     if (win->paint.selPoints) {
         win->paint.selX0 = s->anchorPoint.x;
         win->paint.selY0 = s->anchorPoint.y;
@@ -78821,21 +82580,74 @@ Str TextViewState::SelectAllText(gpui::SelectionFormat selection) const {
     return RenderedText().AsStr();
 }
 
-int TextViewState::SelectedText(Window* window, char* out, int cap) const {
-    if (!CopyDocumentReady()) {
+static int TextViewSelectedText(const TextViewState& view, Window* window,
+                                char* out, int cap,
+                                StrBuilder* builder = nullptr) {
+    if (!view.CopyDocumentReady()) {
         if (out && cap > 0) {
             out[0] = 0;
         }
         return 0;
     }
     const WindowSelection* selection = window ? window->sel : nullptr;
-    if (selection && selection->selectAllOwner == self) {
-        return StrCopyCapped(out, cap, SelectAllText(selectionFormat));
+    if (selection && selection->selectAllOwner == view.self) {
+        Str text = view.SelectAllText(view.selectionFormat);
+        if (builder) return builder->Append(text) ? len(text) : 0;
+        return StrCopyCapped(out, cap, text);
     }
-    bool plain = format == TextViewFormat::Html;
+    bool plain = view.format == TextViewFormat::Html;
     return WindowSelectionTextForEntity(
-        window, self, out, cap,
-        plain ? gpui::SelectionFormat::Plain : selectionFormat);
+        window, view.self, out, cap,
+        plain ? gpui::SelectionFormat::Plain : view.selectionFormat, builder);
+}
+
+int TextViewState::SelectedText(Window* window, char* out, int cap) const {
+    return TextViewSelectedText(*this, window, out, cap);
+}
+
+void TextViewSelectionReportsFinishFrame(Window* win) {
+    const WindowSelection* selection = win->sel;
+    if (!selection || !len(win->paint.textViewSelectionReports)) return;
+    struct Report {
+        Listener listener;
+        TextViewSelection selection;
+    };
+    ArenaVec<Report> reports;
+    for (EntityId owner : win->paint.textViewSelectionReports) {
+        auto* view = Entity<TextViewState>{owner}.Get(win->app);
+        if (!view || !view->onSelectionChange.IsValid()) continue;
+        if (view->selectionReportAttached &&
+            view->selectionReportRevision == selection->settledRevision &&
+            (view->selectable || !view->reportedSelection))
+            continue;
+        view->selectionReportAttached = true;
+        view->selectionReportRevision = selection->settledRevision;
+        Report report;
+        report.listener = view->onSelectionChange;
+        if (view->selectable &&
+            (!selection->gesture.selecting || selection->settledMultiClick)) {
+            StrBuilder text(win->frameArena);
+            TextViewSelectedText(*view, win, nullptr, 0, &text);
+            report.selection.text = StrTrim(text.TakeStr());
+            if (len(report.selection.text)) {
+                report.selection.hasSourceRange = view->SelectedSourceRange(
+                    win, &report.selection.sourceRange);
+                report.selection.hasPosition = selection
+                                                   ->selectAllOwner != owner;
+                report.selection.position = selection->settledPosition;
+            }
+        }
+        bool hadSelection = view->reportedSelection;
+        view->reportedSelection = len(report.selection.text) > 0;
+        if (view->reportedSelection || hadSelection)
+            reports.Append(win->frameArena, report);
+    }
+
+    for (const Report& report : reports) {
+        if (win->closed) break;
+        ListenerCall(win->app, win, report.listener,
+                     len(report.selection.text) ? &report.selection : nullptr);
+    }
 }
 
 SourceRangeSelection SourceRangeSelection::MappedRange(int start, int end) {
@@ -79003,7 +82815,8 @@ SourceRangeSelection MdSelectedSourceRange(const MdNode* n, int start,
 }
 
 SourceRangeSelection TextHitsSourceRange(const PaintCtx* ctx, int selA,
-                                         int selB, int scope, EntityId owner) {
+                                         int selB, int scope, EntityId owner,
+                                         int containment) {
     SourceRangeSelection selected;
     if (!ctx) {
         return selected;
@@ -79013,7 +82826,8 @@ SourceRangeSelection TextHitsSourceRange(const PaintCtx* ctx, int selA,
     for (int i = 0; i < len(ctx->texts); i++) {
         const TextHit& hit = ctx->texts[i];
 
-        if (hit.owner != owner || hit.scope != scope || !hit.map) {
+        if (hit.owner != owner || hit.scope != scope ||
+            (containment >= 0 && hit.containment != containment) || !hit.map) {
             continue;
         }
         const SelSourceMap* map = hit.map;
@@ -79039,8 +82853,8 @@ SourceRangeSelection TextHitsSourceRange(const PaintCtx* ctx, int selA,
                 while (at >= 0 && at < len(ctx->texts)) {
                     const TextHit& adjacent = ctx->texts[at];
                     if (adjacent.owner != owner || adjacent.scope != scope ||
-                        !hit.src || !adjacent.src ||
-                        adjacent.src->block != hit.src->block)
+                        adjacent.containment != hit.containment || !hit.src ||
+                        !adjacent.src || adjacent.src->block != hit.src->block)
                         break;
                     if (!adjacent.atom) {
                         int end = adjacent.docOff + len(adjacent.text);
@@ -79329,7 +83143,7 @@ bool TextViewState::SelectedSourceRange(const Window* window, Span* out) const {
     if (s->pendingReflow.owner == self)
         return WindowSelectionRetainedSourceRange(window, self, out);
     return TextHitsSourceRange(&window->paint, s->anchor, s->cursor, s->scope,
-                               self)
+                               self, s->containment)
         .IntoRange(out);
 }
 
@@ -79439,6 +83253,7 @@ struct MdBuild {
     MdNode* cur = nullptr;
 
     uint8_t marks = 0;
+    int quoteDepth = 0;
     TextScript script = TextScript::None;
 
     Rgba highlight = {};
@@ -79863,8 +83678,25 @@ static MdRun* base_text_NewRun(MdBuild* b) {
     return r;
 }
 
+static void AddMdSoftBreakRanges(Arena* a, MdRun* run, const Vec<Span>* ranges,
+                                 int offset) {
+    if (!ranges || !len(*ranges)) return;
+    int existing = run->softBreakRangeCount;
+    int total = existing + len(*ranges);
+    auto* all = TextArenaArray<Span>(a, total);
+    if (!all) return;
+    for (int i = 0; i < existing; ++i) all[i] = run->softBreakRanges[i];
+    for (int i = 0; i < len(*ranges); ++i) {
+        Span range = (*ranges)[i];
+        all[existing + i] = {range.start + offset, range.end + offset};
+    }
+    run->softBreakRanges = all;
+    run->softBreakRangeCount = total;
+}
+
 static void base_text_AddText(MdBuild* b, Str s,
-                    const Vec<SourceSegment>* segments = nullptr) {
+                    const Vec<SourceSegment>* segments = nullptr,
+                    const Vec<Span>* softBreakRanges = nullptr) {
     if (len(s) <= 0) {
         return;
     }
@@ -79894,11 +83726,13 @@ static void base_text_AddText(MdBuild* b, Str s,
                 r->segmentCount = total;
             }
         }
+        AddMdSoftBreakRanges(b->a, r, softBreakRanges, len(r->text));
         r->text.len += len(s);
         return;
     }
     r = base_text_NewRun(b);
     r->text = s;
+    AddMdSoftBreakRanges(b->a, r, softBreakRanges, 0);
     if (added > 0) {
         SourceSegment* copy = TextArenaArray<SourceSegment>(b->a, added);
         if (copy) {
@@ -80142,6 +83976,18 @@ static bool MdItemTag(MdBuild* b, const MdInlineItem& item, bool* closing,
                            name, cap, attrs);
 }
 
+static void AddMdQuoteMark(MdBuild* b, const MdInlineItem& item, Str mark) {
+    b->positions = item.positions;
+    b->posShift = item.shift;
+    Vec<SourceSegment> map;
+    Span span;
+    if (MdNodeSpan(b, item.node, &span)) {
+        VecAppend(map,
+                  SourceSegment{0, len(mark), span.start, span.end, false});
+    }
+    base_text_AddText(b, mark, &map);
+}
+
 static int MdMatchingCloseTag(MdBuild* b, const MdInlineItem* items, int count,
                               int open, const char* name) {
     int depth = 0;
@@ -80182,9 +84028,20 @@ static void MdInlineItems(MdBuild* b, const MdInlineItem* items, int count) {
                 (!MdInlineHtmlAttr(attrs, "href", &href) || len(href) == 0)) {
                 mark = 0;
             }
-            int close = mark || script != TextScript::None
+            bool quote = strcmp(name, "q") == 0;
+            int close = mark || script != TextScript::None || quote
                             ? MdMatchingCloseTag(b, items, count, i, name)
                             : -1;
+            if (close >= 0 && quote) {
+                HtmlQuoteMarks marks = HtmlQuotesForDepth(b->quoteDepth);
+                AddMdQuoteMark(b, items[i], marks.open);
+                ++b->quoteDepth;
+                MdInlineItems(b, items + i + 1, close - i - 1);
+                --b->quoteDepth;
+                AddMdQuoteMark(b, items[close], marks.close);
+                i = close;
+                continue;
+            }
             if (close >= 0) {
                 uint8_t saved = b->marks;
                 TextScript savedScript = b->script;
@@ -80428,7 +84285,7 @@ static bool MarkdownEastAsianWide(uint32_t c) {
            (c >= 0x1AFF0 && c <= 0x1B2FF) || (c >= 0x20000 && c <= 0x3FFFD);
 }
 
-static Str CollapseMarkdownSpace(Arena* a, Str value) {
+static Str CollapseMarkdownSpace(Arena* a, Str value, Vec<Span>* softBreaks) {
     bool spaced = false;
     int changed = 0;
     for (; changed < len(value); changed++) {
@@ -80441,34 +84298,45 @@ static Str CollapseMarkdownSpace(Arena* a, Str value) {
     if (changed == len(value)) return value;
     StrBuilder text(a);
     text.Reserve(len(value));
-    auto isSpace = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    auto isSpace = [](char c) { return c == ' ' || c == '\t'; };
+    auto append = [&](int start, int end) {
+        for (int i = start; i < end; ++i) {
+            if (!isSpace(value.s[i]))
+                text.AppendChar(value.s[i]);
+            else if (text.LastChar() != ' ')
+                text.AppendChar(' ');
+        }
     };
-    for (int i = 0; i < len(value);) {
-        int start = i;
-        if (!isSpace(value.s[i])) {
-            do {
-                i++;
-            } while (i < len(value) && !isSpace(value.s[i]));
-            text.Append(Str(value.s + start, i - start));
-            continue;
+    int start = 0;
+    for (int i = 0; i < len(value); ++i) {
+        char c = value.s[i];
+        if (c != '\n' && c != '\r') continue;
+        append(start, i);
+        if (c == '\r' && i + 1 < len(value) && value.s[i + 1] == '\n') ++i;
+        start = i + 1;
+        int next = start;
+        while (next < len(value) && isSpace(value.s[next])) ++next;
+        int end = len(text);
+        if (end > 0 && text.LastChar() == ' ') --end;
+        uint32_t before = 0;
+        uint32_t after = 0;
+        Str line(text.els, end);
+        if (end > 0) Utf8At(line, Utf8Prev(line, end), &before);
+        if (next < len(value)) Utf8At(value, next, &after);
+        if (MarkdownEastAsianWide(before) && MarkdownEastAsianWide(after)) {
+            if (end < len(text)) text.RemoveLast();
+            for (int j = len(*softBreaks) - 1;
+                 j >= 0 && (*softBreaks)[j].end > end; --j)
+                (*softBreaks)[j] = {end, end};
+            VecAppend(*softBreaks, Span{end, end});
+            i = next - 1;
+            start = next;
+        } else {
+            if (text.LastChar() != ' ') text.AppendChar(' ');
+            VecAppend(*softBreaks, Span{len(text) - 1, len(text)});
         }
-        int breaks = 0;
-        do {
-            char c = value.s[i++];
-            if (c == '\r' && i < len(value) && value.s[i] == '\n') i++;
-            if (c == '\r' || c == '\n') breaks++;
-        } while (i < len(value) && isSpace(value.s[i]));
-        if (breaks == 1 && start > 0 && i < len(value)) {
-            uint32_t before = 0;
-            uint32_t after = 0;
-            Utf8At(value, Utf8Prev(value, start), &before);
-            Utf8At(value, i, &after);
-            if (MarkdownEastAsianWide(before) && MarkdownEastAsianWide(after))
-                continue;
-        }
-        text.AppendChar(' ');
     }
+    append(start, len(value));
     return text.TakeStr();
 }
 
@@ -80480,11 +84348,12 @@ static void MdInlineNode(MdBuild* b, const md::Node* n) {
     }
     switch (n->kind) {
         case md::NodeKind::Text: {
-            Str rendered =
-                CollapseMarkdownSpace(b->a, V(b, n, md::NodeStrKind::Value));
+            Vec<Span> softBreaks;
+            Str rendered = CollapseMarkdownSpace(
+                b->a, V(b, n, md::NodeStrKind::Value), &softBreaks);
             Vec<SourceSegment> segments;
             MdSourceSegments(b, n, rendered, true, segments);
-            base_text_AddText(b, rendered, &segments);
+            base_text_AddText(b, rendered, &segments, &softBreaks);
             break;
         }
         case md::NodeKind::Emphasis:
@@ -80589,6 +84458,11 @@ static void MdInlineNode(MdBuild* b, const md::Node* n) {
 
 static void TrimMarkdownRunStart(Arena* a, MdRun* run, int count) {
     run->text = Str(run->text.s + count, len(run->text) - count);
+    for (int i = 0; i < run->softBreakRangeCount; ++i) {
+        Span& range = run->softBreakRanges[i];
+        range.start = std::max(0, range.start - count);
+        range.end = std::max(0, range.end - count);
+    }
     if (!run->segmentCount) return;
     auto* kept = TextArenaArray<SourceSegment>(a, run->segmentCount);
     int keptCount = 0;
@@ -83452,15 +87326,19 @@ static float InlineFlowTrailingSpaces(PaintCtx* ctx, El* last) {
     return measured && fullY == trimmedY ? std::max(0.f, fullX - trimmedX) : 0;
 }
 
+static El* InlineFlowLineLast(El* first) {
+    El* last = first;
+
+    while (last->next && last->next->x + 0.01f >= last->Bounds().Right())
+        last = last->next;
+    return last;
+}
+
 static void PositionInlineFlowRows(PaintCtx* ctx, El* row) {
     uint8_t align = row->style.textAlign;
     if (align != MdAlignCenter && align != MdAlignRight) return;
     for (El* first = row->first; first;) {
-        El* last = first;
-
-        while (last->next && last->next->x + 0.01f >= last->Bounds().Right()) {
-            last = last->next;
-        }
+        El* last = InlineFlowLineLast(first);
         float width = last->Bounds().Right() - row->x -
                       InlineFlowTrailingSpaces(ctx, last);
         float left = InlineFlowRowLeft(align, row->w, width);
@@ -83477,15 +87355,14 @@ static void PositionInlineFlowRows(PaintCtx* ctx, El* row) {
 struct InlineFlowRowStyle {
     bool shareProse = false;
     bool hasCode = false;
+    bool hasImages = false;
     float scriptBodyFont = 0;
     float imageBodyLineHeight = 0;
 };
 
 static void PositionBottomAlignedImageRows(El* row, float bodyLineHeight) {
     for (El* first = row->first; first;) {
-        El* last = first;
-        while (last->next && last->next->x + 0.01f >= last->Bounds().Right())
-            last = last->next;
+        El* last = InlineFlowLineLast(first);
         El* next = last->next;
         auto lineAligned = [](const El* e) {
             return e->lifecycle && e->lifecycle->inlineImageGroup &&
@@ -83539,6 +87416,57 @@ static void PositionInlineScripts(PaintCtx* ctx, El* row, float bodyFont) {
     }
 }
 
+static void SetInlineFlowSelectionRow(PaintCtx* ctx, El* fragment,
+                                      const Bounds* line) {
+    if (fragment->lifecycle && fragment->lifecycle->inlineTextGroup) {
+        for (El* c = fragment->first; c; c = c->next)
+            SetInlineFlowSelectionRow(ctx, c, line);
+        return;
+    }
+    if (!fragment->selectable || fragment->kind != ElKind::Text ||
+        !len(fragment->text))
+        return;
+    Bounds text = ElTextContentBounds(fragment);
+    if (text.y <= line->y && text.Bottom() >= line->Bottom()) return;
+    if (fragment->style.wrap) {
+        TextLayout* layout = ElTextLayout(ctx, fragment);
+        if (!layout) return;
+        float x = 0, top = 0, h = 0, bottom = 0;
+        bool singleLine =
+            TextLayoutPointAt(layout, fragment->text, true, 0, &x, &top, &h,
+                              false) &&
+            TextLayoutPointAt(layout, fragment->text, true, len(fragment->text),
+                              &x, &bottom, &h, true) &&
+            top == bottom;
+        TextLayoutRelease(layout);
+        if (!singleLine) return;
+    }
+    if (!fragment->lifecycle)
+        fragment->lifecycle = ArenaNew<ElLifecycle>(fragment->arena);
+    fragment->lifecycle->inlineSelectionRow = line;
+}
+
+static void SetInlineFlowSelectionRows(PaintCtx* ctx, El* row) {
+    for (El* first = row->first; first;) {
+        El* next = InlineFlowLineLast(first)->next;
+        float top = first->y;
+        float bottom = first->Bounds().Bottom();
+        bool hasImage = false;
+        for (El* c = first; c != next; c = c->next) {
+            top = std::min(top, c->y);
+            bottom = std::max(bottom, c->Bounds().Bottom());
+            hasImage |= c->lifecycle && c->lifecycle->inlineImageGroup;
+        }
+        if (hasImage) {
+            auto* line = ArenaNew<Bounds>(row->arena);
+            *line = {0, top, 0, bottom - top};
+            for (El* c = first; c != next; c = c->next)
+                SetInlineFlowSelectionRow(ctx, c, line);
+        }
+        first = next;
+    }
+}
+
 static void InlineFlowRowPrepaint(PaintCtx* ctx, El* row, void* data) {
     auto* style = static_cast<InlineFlowRowStyle*>(data);
     if (style->imageBodyLineHeight > 0)
@@ -83548,6 +87476,7 @@ static void InlineFlowRowPrepaint(PaintCtx* ctx, El* row, void* data) {
     if (style->hasCode) AlignInlineCodeRow(ctx, row, nullptr);
     if (style->scriptBodyFont > 0)
         PositionInlineScripts(ctx, row, style->scriptBodyFont);
+    if (style->hasImages) SetInlineFlowSelectionRows(ctx, row);
 }
 
 El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
@@ -83733,6 +87662,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         if (align != MdAlignDefault) row->style.textAlign = align;
         rowStyle = ArenaNew<InlineFlowRowStyle>(a);
         rowStyle->shareProse = hasObject;
+        rowStyle->hasImages = hasImages && selectable;
         if (hasImages) {
             row->style.align = FlexAlign::Baseline;
         }
@@ -83823,6 +87753,11 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             w->Wrap()->MaxWFrac(1.f)->MinW(0);
         }
         bool code = (marks & MdCode) != 0;
+        if (!shapeLine && !code && word[wordLen - 1] == ' ') {
+
+            if (!w->lifecycle) w->lifecycle = ArenaNew<ElLifecycle>(a);
+            w->lifecycle->inlineHangSpaces = true;
+        }
         bool markOver = (marks & MdHighlight) && !fragmentText && !code;
         TextScript script = wordRun ? wordRun->script : TextScript::None;
         if (script != TextScript::None) {
@@ -83875,6 +87810,8 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
                 if (hasImages) pendingGroup->style.align = FlexAlign::Baseline;
                 pendingGroup->lifecycle = ArenaNew<ElLifecycle>(a);
                 pendingGroup->lifecycle->inlineTextGroup = true;
+
+                pendingGroup->lifecycle->inlineHangSpaces = true;
                 pending = pendingGroup;
             }
             El* previous = pendingGroup->last;
@@ -86493,6 +90430,11 @@ void TextViewState::RecordStreamFade(const RenderedIndex* prev,
         VecClear(units);
         StreamFadeUnits(leafText, prefix, leafLen, &units);
         double step = motion.StaggerStepMs(len(units)) / 1000.0;
+        if (step <= 0.0) {
+            VecAppend(fadeSegments,
+                      StreamFadeSegment{leaf.key, Span{prefix, leafLen}, now});
+            continue;
+        }
         for (int u = 0; u < len(units); u++) {
             VecAppend(fadeSegments,
                       StreamFadeSegment{leaf.key, units[u], now + step * u});
@@ -86718,7 +90660,7 @@ void TextView::RevealPainted(PaintCtx* ctx, El* element, void* data) {
     if (!managed) return;
     const WindowSelection* selection = ctx->window ? ctx->window->sel : nullptr;
     if (selection && selection->selectAllOwner == managed->self) {
-        managed->SelectAll(ctx->window, ctx->app);
+        WindowSelectionSelectAll(ctx->window, managed->self, true);
     }
     if (view->selectable) {
         WindowSelectionPaintTouchHandles(ctx, managed->self,
@@ -87682,6 +91624,20 @@ El* TextView::IntoEl() {
         if (inheritedBuilder) inheritedBuilder->hitTestable = hitTestable;
         managed->selectable = selectable;
         managed->onTaskToggle = onTaskToggle;
+        if (onSelectionChange.IsValid() && cx->win) {
+            if (managed->selectionReportWindow != cx->win) {
+                managed->selectionReportWindow = cx->win;
+                managed->selectionReportAttached = false;
+                managed->reportedSelection = false;
+            }
+            managed->onSelectionChange = onSelectionChange;
+            cx->win->paint.textViewSelectionReports.Append(a, state.id);
+        } else if (managed->onSelectionChange.IsValid()) {
+            managed->onSelectionChange = {};
+            managed->selectionReportWindow = nullptr;
+            managed->selectionReportAttached = false;
+            managed->reportedSelection = false;
+        }
         VecClear(managed->taskToggles);
         managed->selectionFormat = selFormat;
         managed->scrollable = scrollable;
@@ -87896,6 +91852,7 @@ TextView* TextView::New(Ctx* cx, Str source) {
     t->a = a;
     t->cx = cx;
     t->source = source;
+    t->renderIntoEl = [](TextView* view) { return view->IntoEl(); };
 
     t->textViewStyle = TextViewStyle::Default();
     return t;
@@ -87934,9 +91891,7 @@ Str Text::GetText(const App* app) const {
 }
 
 El* Text::IntoEl(Ctx* cx) const {
-    if (view) {
-        return view->IntoEl();
-    }
+    if (view && view->renderIntoEl) return view->renderIntoEl(view);
     return TextEl(cx->a, string);
 }
 
@@ -88058,6 +92013,11 @@ TextView* TextView::OnLink(Listener fn) {
 
 TextView* TextView::OnTaskToggle(Listener fn) {
     onTaskToggle = fn;
+    return this;
+}
+
+TextView* TextView::OnSelectionChange(Listener fn) {
+    onSelectionChange = fn;
     return this;
 }
 
@@ -90170,10 +94130,21 @@ void TooltipDismissRemoved(Window* win) {
     }
     for (int i = 0; i < len(win->paint.hits); i++) {
         const HitRect& hr = win->paint.hits[i];
-        if (hr.pathId == win->tooltipOwnerPath && hr.tooltip.s) return;
+        if (hr.pathId != win->tooltipOwnerPath || !hr.tooltip.s) continue;
+        const TooltipRequest& request =
+            showing->hasPending && showing->pending.triggerPath == hr.pathId
+                ? showing->pending
+                : showing->content;
+        const Bounds& old = request.triggerBounds;
+        const Bounds& now = hr.bounds;
+        bool moved = old.x != now.x || old.y != now.y || old.w != now.w ||
+                     old.h != now.h;
+        if (!moved || !now.Contains({win->mouseX, win->mouseY})) return;
+        break;
     }
     TooltipHide(win);
     win->tooltipOwner = false;
+    win->redrawAfterFrame = true;
 }
 
 void TooltipHide(Window* win) {
@@ -90389,8 +94360,7 @@ int TreeSelectNext(int selected, int count) {
     if (count <= 0) {
         return -1;
     }
-    int ix = selected < 0 ? 0 : selected;
-    return ix + 1 < count ? ix + 1 : 0;
+    return selected >= 0 && selected < count - 1 ? selected + 1 : 0;
 }
 
 bool TreeCollapses(bool isFolder, bool isExpanded) {
@@ -90508,7 +94478,7 @@ bool TreeToggleExpandAt(TreeState* s, int entryIx, bool* expandedOut) {
         return false;
     }
     TreeItem& it = s->items[s->entries[entryIx]];
-    if (!it.folder) {
+    if (!it.folder || it.disabled) {
         return false;
     }
     it.expanded = !it.expanded;
@@ -90995,12 +94965,12 @@ float VirtualListUniformAlong(int ix, float stride, float offset) {
 }
 
 float VirtualListItemOrigin(const float* sizes, int count, int ix) {
-    float at = 0;
+    double at = 0;
     int n = ix < count ? ix : count;
     for (int i = 0; i < n; i++) {
         at += sizes[i];
     }
-    return at;
+    return (float)at;
 }
 
 float VirtualListContentSize(const float* sizes, int count) {
@@ -91101,6 +95071,7 @@ void VirtualListScrollToItemDeferredWithOffset(VirtualListScrollHandle* h,
         return;
     }
     h->pending = true;
+    h->pendingBottom = false;
     h->pendingIx = ix;
     h->pendingStrategy = strategy;
     h->pendingOffset = offset;
@@ -91111,9 +95082,8 @@ void VirtualListScrollToBottomDeferred(VirtualListScrollHandle* h) {
     if (!h) {
         return;
     }
-
-    int last = h->itemsCount > 0 ? h->itemsCount - 1 : 0;
-    VirtualListScrollToItemDeferred(h, last, ScrollStrategy::Top);
+    VirtualListScrollToItemDeferred(h, 0, ScrollStrategy::Top);
+    h->pendingBottom = true;
 }
 
 bool VirtualListHandleLayout(VirtualListScrollHandle* h, const float* sizes,
@@ -91129,7 +95099,8 @@ bool VirtualListHandleLayout(VirtualListScrollHandle* h, const float* sizes,
     if (h->pending) {
 
         h->pending = false;
-        int ix = h->pendingIx + h->pendingOffset;
+        int ix = h->pendingBottom ? count - 1 : h->pendingIx + h->pendingOffset;
+        h->pendingBottom = false;
         if (ix >= 0 && ix < count) {
             h->offset =
                 sizes ? VirtualListScrollToItem(sizes, count, ix, h->offset,
@@ -91174,27 +95145,33 @@ VirtualRange VirtualListHandleRange(const VirtualListScrollHandle* h,
 
 void ItemSizeLayoutBuild(ItemSizeLayout* layout, Axis axis,
                          const float* itemSizes, int count,
-                         float uniformItemSize, float gap, float crossSize) {
+                         float uniformItemSize, float gap, float crossSize,
+                         float scale) {
     if (!layout) {
         return;
     }
     layout->sizes.len = 0;
     layout->origins.len = 0;
     layout->contentSize = {};
-    float origin = 0;
+    if (scale > 0) {
+        gap = SnapToDevice(gap, scale);
+        uniformItemSize = SnapToDevice(uniformItemSize, scale);
+    }
+    double origin = 0;
     for (int i = 0; i < count; i++) {
         float item = itemSizes ? itemSizes[i] : uniformItemSize;
+        if (itemSizes && scale > 0) item = SnapToDevice(item, scale);
         float extent = item + (i + 1 < count ? gap : 0.f);
-        VecAppend(layout->origins, origin);
+        VecAppend(layout->origins, (float)origin);
         VecAppend(layout->sizes, extent);
         origin += extent;
     }
     if (axis == Axis::Horizontal) {
-        layout->contentSize.w = origin;
+        layout->contentSize.w = (float)origin;
         layout->contentSize.h = crossSize;
     } else {
         layout->contentSize.w = crossSize;
-        layout->contentSize.h = origin;
+        layout->contentSize.h = (float)origin;
     }
 }
 
@@ -91206,6 +95183,12 @@ struct VirtualListPaint {
     App* app = nullptr;
     Window* win = nullptr;
 };
+
+static float VirtualListGeometryScale(const VirtualListOpts& o, Window* win) {
+
+    if (o.logicalScroll) return 0;
+    return win && win->paint.dpi > 0 ? win->paint.dpi / 96.f : 1.f;
+}
 
 void VirtualListSetLogicalTop(void* paintUser, int item, float into) {
     auto* paint = (VirtualListPaint*)paintUser;
@@ -91379,7 +95362,7 @@ static void VirtualListBindRows(PaintCtx* ctx, El* e, VirtualListPaint* paint,
     }
 
     bool uniform = !o.sizes && o.rowH > 0;
-    float stride = o.rowH + o.gap;
+    float stride = len(layout->sizes) ? layout->sizes[0] : 0;
     VirtualRange vis =
         uniform ? VirtualListVisibleRows(o.count, stride, offset, viewport)
                 : VirtualListVisibleRangeFromLayout(
@@ -91431,9 +95414,11 @@ static void VirtualListPrePaint(PaintCtx* ctx, El* e, void* user) {
     Axis axis = o.layoutAxis;
     float viewport = axis == Axis::Horizontal ? innerW : innerH;
     float cross = axis == Axis::Horizontal ? innerH : innerW;
+    float scale = VirtualListGeometryScale(o, paint->win);
 
     ItemSizeLayout layout;
-    ItemSizeLayoutBuild(&layout, axis, o.sizes, o.count, o.rowH, o.gap, cross);
+    ItemSizeLayoutBuild(&layout, axis, o.sizes, o.count, o.rowH, o.gap, cross,
+                        scale);
     float offset = axis == Axis::Horizontal ? e->scrollX : e->scrollY;
     if (o.logicalScroll) {
         offset =
@@ -91445,6 +95430,7 @@ static void VirtualListPrePaint(PaintCtx* ctx, El* e, void* user) {
     }
     const float* sizes = len(layout.sizes) ? layout.sizes.els : nullptr;
     bool hadPending = o.handle && o.handle->pending;
+    bool pendingBottom = hadPending && o.handle->pendingBottom;
     int pendingIx = hadPending ? o.handle->pendingIx : 0;
     int pendingOffset = hadPending ? o.handle->pendingOffset : 0;
     float pendingInItem = hadPending ? o.handle->pendingInItem : 0;
@@ -91452,6 +95438,7 @@ static void VirtualListPrePaint(PaintCtx* ctx, El* e, void* user) {
         hadPending ? o.handle->pendingStrategy : ScrollStrategy::Top;
     if (o.handle) {
         o.handle->axis = axis;
+        o.handle->crossViewport = cross;
         VirtualListHandleLayout(o.handle, sizes, o.count, 0, viewport);
         offset = o.handle->offset;
         if (axis == Axis::Horizontal)
@@ -91497,12 +95484,13 @@ static void VirtualListPrePaint(PaintCtx* ctx, El* e, void* user) {
             }
             if (!changed) break;
             ItemSizeLayoutBuild(&layout, axis, o.sizes, o.count, o.rowH, o.gap,
-                                cross);
+                                cross, scale);
             if (o.handle) {
                 if (!hadPending && anchor < len(layout.origins))
                     o.handle->offset += layout.origins[anchor] - anchorOrigin;
                 if (hadPending) {
                     o.handle->pending = true;
+                    o.handle->pendingBottom = pendingBottom;
                     o.handle->pendingIx = pendingIx;
                     o.handle->pendingOffset = pendingOffset;
                     o.handle->pendingInItem = pendingInItem;
@@ -91608,7 +95596,7 @@ static void VirtualListInferContent(Ctx* cx, const VirtualListOpts& o,
     float crossSize = o.layoutAxis == Axis::Horizontal ? got.h : got.w;
     ItemSizeLayout layout;
     ItemSizeLayoutBuild(&layout, o.layoutAxis, o.sizes, o.count, o.rowH, o.gap,
-                        crossSize);
+                        crossSize, VirtualListGeometryScale(o, cx->win));
     if (o.layoutAxis == Axis::Horizontal) {
         *main = layout.contentSize.w;
         *cross = layout.contentSize.h;
@@ -91641,11 +95629,12 @@ El* VirtualList::New(Ctx* cx, Str id, const VirtualListOpts& o) {
         offset =
             VirtualListPixelFromLogical(o.sizes, o.count, o.topItem, o.topInto);
     }
-    if (o.handle && viewport > 0 && !o.needsMeasure) {
+    if (o.handle && viewport > 0 && !o.needsMeasure &&
+        !o.handle->pendingBottom) {
         o.handle->axis = o.layoutAxis;
         ItemSizeLayout layout;
         ItemSizeLayoutBuild(&layout, o.layoutAxis, o.sizes, o.count, o.rowH,
-                            o.gap, cross);
+                            o.gap, cross, VirtualListGeometryScale(o, cx->win));
         const float* sizes = len(layout.sizes) ? layout.sizes.els : nullptr;
         VirtualListHandleLayout(o.handle, sizes, o.count, 0, viewport);
         offset = o.handle->offset;
@@ -91889,9 +95878,16 @@ El* AccordionItem::IntoEl() {
     float font = AccordionFontPx(size);
     float padY = 0, padX = 0;
     AccordionPad(cx, size, &padY, &padX);
-    El* trig = AccordionTrigger::New(
-        cx, ElementIdNamed(a, StrL("trigger"), (uint64_t)index), open, disabled,
-        onToggle);
+    Str triggerId = ElementIdNamed(a, StrL("trigger"), (uint64_t)index);
+    El* trig = AccordionTrigger::New(cx, triggerId, open, disabled, onToggle);
+    FocusHandle* focus = KeyedState<FocusHandle>(cx, KeyedName(cx, triggerId));
+    if (focus) {
+        if (!focus->IsValid()) *focus = FocusHandleNew(cx);
+        if (!disabled || FocusHandleIsFocused(cx->win, *focus)) {
+            trig->TrackFocus(*focus)->TabStop(!disabled);
+        }
+    }
+    KeyboardFocusRing(trig)->FocusLineStyle(FocusLine::Edge, th.ring);
 
     trig->FlexRowDir(cx->app)
         ->ItemsCenter()
@@ -92153,19 +96149,14 @@ El* Alert::IntoEl() {
     inner->Child(col);
     row->Child(inner);
     if (onClose.IsValid()) {
-
-        float closeIcon =
-            UiIconPx(cx, size < UiSize::Medium ? UiSize(UiSize::Medium) : size);
-        El* x = Div(a)
-                    ->Pad(Rems(cx, 0.125f))
-                    ->Radius(th.radius)
-                    ->ItemsCenter()
-                    ->JustifyCenter()
-                    ->Shrink0()
-                    ->HoverBg(RgbaOpacity(bg, 0.8f))
-                    ->Child(IconEl(a, IconName::X, closeIcon)->Fg(fg));
-        BindClick(x, StrL("alert-close"), onClose);
-        row->Child(x);
+        row->Child(Button::New(cx, StrL("alert-close"))
+                       ->Icon(IconName::Close)
+                       ->AccessibilityLabel(StrL("Close"))
+                       ->Ghost()
+                       ->WithSize(UiSize::XSmall)
+                       ->OnClick(onClose)
+                       ->IntoEl()
+                       ->Shrink0());
     }
     return row;
 }
@@ -93073,35 +97064,41 @@ Avatar* Avatar::New(Ctx* cx) {
 }
 
 TempStr AvatarInitialsTemp(Str name) {
-    TempStr out = AllocStrTemp(2);
 
+    uint32_t initials[2] = {};
     int n = 0;
     bool atWord = true;
-    for (int i = 0; i < len(name) && n < 2; i++) {
-        char c = name.s[i];
+    for (int i = 0; i < len(name) && n < dimofi(initials);) {
+        uint32_t c;
+        i += Utf8At(name, i, &c);
         if (c == ' ') {
             atWord = true;
             continue;
         }
         if (atWord) {
-            out.s[n++] = c;
+            initials[n++] = c;
             atWord = false;
         }
     }
 
     if (n == 1) {
         n = 0;
-        for (int i = 0; i < len(name) && n < 2; i++) {
-            out.s[n++] = name.s[i];
+        for (int i = 0; i < len(name) && n < dimofi(initials);) {
+            i += Utf8At(name, i, &initials[n++]);
         }
     }
+
+    TempStr out = AllocStrTemp(2 * 3 * 4);
+    int length = 0;
     for (int i = 0; i < n; i++) {
-        if (out.s[i] >= 'a' && out.s[i] <= 'z') {
-            out.s[i] = (char)(out.s[i] - 'a' + 'A');
+        uint32_t upper[3];
+        int count = CharUpper(initials[i], upper);
+        for (int j = 0; j < count; j++) {
+            length += Utf8Encode(out.s + length, upper[j]);
         }
     }
-    out.s[n] = 0;
-    out.len = n;
+    out.s[length] = 0;
+    out.len = length;
     return out;
 }
 
@@ -93121,6 +97118,8 @@ Avatar* Avatar::Bg(Background c) {
 }
 Avatar* Avatar::Size(float v) {
     size = v;
+    textPx = -1;
+    textSemibold = false;
     return this;
 }
 
@@ -93277,8 +97276,9 @@ El* Avatar::IntoEl() {
         text = identity.foreground;
         identityBorder = identity.border;
     }
-    float txt = textPx > 0 ? textPx : size * 0.35f;
-    El* inner = named ? TextEl(a, initials)->Font(txt)->Fg(text)
+
+    float font = textPx >= 0 ? textPx : FontPx(cx, size * 0.4f);
+    El* inner = named ? TextEl(a, initials)->Font(font)->Fg(text)
                       : IconEl(a, placeholder, size * 0.6f)->Fg(text);
     if (named && textSemibold) inner->Semibold();
     El* fb = AvatarFallback::New(cx)
@@ -93541,8 +97541,12 @@ Breadcrumb* Breadcrumb::Child(Str label) {
 
 El* Breadcrumb::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
-    El* row = Div(a)->FlexRowDir(cx->app)->ItemsCenter()->Gap(
-        Rems(cx, 0.375f));
+    El* row = Div(a)
+                  ->Id(StrL("breadcrumb"))
+                  ->Role(AccessibilityRole::Navigation)
+                  ->FlexRowDir(cx->app)
+                  ->ItemsCenter()
+                  ->Gap(Rems(cx, 0.375f));
     for (int i = 0; i < len(items); i++) {
         if (i) {
             row->Child(
@@ -94625,7 +98629,7 @@ El* Button::IntoEl() {
         }
         e->Tip(tooltip, shortcut);
 
-        e->AriaDescription(tooltip);
+        if (accessibilityLabel.s || label.s) e->AriaDescription(tooltip);
         if (tooltipPlacement >= 0) {
             e->TipPlacement(tooltipPlacement);
         }
@@ -94901,17 +98905,18 @@ struct ToggleGroupState {
 
     static void OnChildClick(ToggleGroupState* self, Ctx* cx, const ClickEvent*,
                              int64_t ix) {
-        if (ix < 0 || ix >= len(self->checked)) return;
+        int count = len(self->checked);
+        if (ix < 0 || ix >= count) return;
 
-        bool was = self->checked[(int)ix];
-        if (self->single) {
-            for (int i = 0; i < len(self->checked); i++) {
-                self->checked[i] = false;
-            }
+        Vec<bool> next;
+        VecResize(next, count);
+        for (int i = 0; i < count; i++) {
+            next[i] = !self->single && self->checked[i];
         }
-        self->checked[(int)ix] = !was;
-        ToggleGroupEvent event{self->checked.els, len(self->checked)};
+        next[(int)ix] = !self->checked[(int)ix];
+        ToggleGroupEvent event{next.els, count};
         ListenerCall(cx->app, cx->win, self->onClick, &event);
+        VecReset(next);
     }
 };
 
@@ -94952,10 +98957,13 @@ El* ToggleGroup::IntoEl() {
                     ->BorderEdges(true, true, true, false);
             }
         }
-        if (stored) {
-            item->OnClick(ListenTo(state, &ToggleGroupState::OnChildClick, i));
-        }
+        item->OnClick(stored
+                          ? ListenTo(state, &ToggleGroupState::OnChildClick, i)
+                          : Listener{});
         row->Child(item->IntoEl());
+    }
+    if (segmented && n > 1) {
+        PaintChildFocusRingsAbove(row);
     }
     return root->Child(row);
 }
@@ -95068,6 +99076,7 @@ El* DropdownButton::IntoEl() {
                             ->AccessibilityLabel(menuName)
                             ->Selected(isSelected)
                             ->Disabled(disabled)
+                            ->AriaExpanded(menuOpen)
                             ->WithSize(sz);
         if (v == ButtonVariant::Custom)
             caret->Custom(customValue);
@@ -95150,33 +99159,24 @@ struct ButtonGroupState {
     bool disabled = false;
     Listener onClick;
 
+    ~ButtonGroupState() { VecReset(selected); }
+
     static void OnChildClick(ButtonGroupState* self, Ctx* cx, const ClickEvent*,
                              int64_t childIndex) {
         if (self->disabled) return;
-        Vec<int> next = self->selected;
-        int at = -1;
-        for (int i = 0; i < len(next); i++) {
-            if (next[i] == (int)childIndex) {
-                at = i;
-                break;
-            }
-        }
+        Vec<int> next;
         if (self->multiple) {
-            if (at >= 0) {
-                for (int i = at + 1; i < len(next); i++) {
-                    next[i - 1] = next[i];
-                }
-                next.len--;
-            } else {
+            VecAppendVec(next, self->selected);
+            if (VecRemove(next, (int)childIndex) < 0) {
                 VecAppend(next, (int)childIndex);
             }
         } else {
-            VecClear(next);
             VecAppend(next, (int)childIndex);
         }
 
         ButtonGroupEvent ev{next.els, len(next)};
         ListenerCall(cx->app, cx->win, self->onClick, &ev);
+        VecReset(next);
     }
 };
 
@@ -98725,46 +102725,36 @@ static float PieSliceLift(PaintCtx* ctx, PieChart* p, int index, int hoverIndex,
                           ThemeNow(ctx->app).motion.springControl);
 }
 
-struct PieLabelLayout {
-    float arcX = 0;
-    float arcY = 0;
-    float labelX = 0;
-    float y = 0;
-    Str text = {};
-};
-
-static void PieSpreadLabels(ArenaVec<PieLabelLayout>* items, float top,
-                            float bottom) {
+void PieSpreadLabels(ArenaVec<PieLabelLayout>& items, float top, float bottom) {
     int n = len(items);
     if (n <= 0) {
         return;
     }
     for (int i = 1; i < n; i++) {
-        PieLabelLayout key = (*items)[i];
+        PieLabelLayout key = items[i];
         int j = i - 1;
-        while (j >= 0 && (*items)[j].y > key.y) {
-            (*items)[j + 1] = (*items)[j];
+        while (j >= 0 && items[j].y > key.y) {
+            items[j + 1] = items[j];
             j--;
         }
-        (*items)[j + 1] = key;
+        items[j + 1] = key;
     }
+
+    if (items[0].y < top) items[0].y = top;
     for (int i = 1; i < n; i++) {
-        float minY = (*items)[i - 1].y + kPieTextHeight;
-        if ((*items)[i].y < minY) {
-            (*items)[i].y = minY;
+        float minY = items[i - 1].y + kPieTextHeight;
+        if (items[i].y < minY) {
+            items[i].y = minY;
         }
     }
-    if ((*items)[n - 1].y > bottom) {
-        (*items)[n - 1].y = bottom;
+    if (items[n - 1].y > bottom) {
+        items[n - 1].y = bottom;
     }
     for (int i = n - 2; i >= 0; i--) {
-        float maxY = (*items)[i + 1].y - kPieTextHeight;
-        if ((*items)[i].y > maxY) {
-            (*items)[i].y = maxY;
+        float maxY = items[i + 1].y - kPieTextHeight;
+        if (items[i].y > maxY) {
+            items[i].y = maxY;
         }
-    }
-    if ((*items)[0].y < top) {
-        (*items)[0].y = top;
     }
 }
 
@@ -98822,8 +102812,8 @@ static void PaintPieLabels(PaintCtx* ctx, PieChart* p, float cx, float cy,
     }
     float top = -cy + kPieTextHeight * 0.5f;
     float bottom = cy - kPieTextHeight * 0.5f;
-    PieSpreadLabels(&right, top, bottom);
-    PieSpreadLabels(&left, top, bottom);
+    PieSpreadLabels(right, top, bottom);
+    PieSpreadLabels(left, top, bottom);
     for (int side = 0; side < 2; side++) {
         float sign = side == 0 ? 1.f : -1.f;
         ArenaVec<PieLabelLayout>& items = side == 0 ? right : left;
@@ -99487,11 +103477,10 @@ El* ChoiceRow(Ctx* cx, El* row, const ChoiceFields& f) {
     return row;
 }
 
-El* ChoiceLabelColumn(Ctx* cx, El* indicator, float box, Str label, Str hint,
-                      UiSize size, bool disabled, bool wrapLabel) {
+El* ChoiceLabelColumn(Ctx* cx, Str label, Str hint, UiSize size, bool disabled,
+                      bool wrapLabel, float labelFont) {
     Arena* a = cx->a;
     const Theme& th = ThemeNow(cx->app);
-    indicator->MarginT(box * 0.125f);
     El* col = Div(a)->FlexCol()->Gap(Rems(cx, 0.25f))->LineHeight(1.25f);
     if (label.s) {
 
@@ -99500,7 +103489,7 @@ El* ChoiceLabelColumn(Ctx* cx, El* indicator, float box, Str label, Str hint,
             text->Wrap();
         }
         if (size != UiSize::Size) {
-            UiInputTextSize(text, size);
+            text->Font(labelFont > 0 ? labelFont : UiInputFontPx(size));
         }
         col->Child(text);
     }
@@ -99539,11 +103528,13 @@ El* ChoiceMark(Ctx* cx, Str id, IconName mark, bool disabled, float size) {
 
 El* Checkbox::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
-
-    float box = Rems(cx, size == UiSize::XSmall  ? 0.75f
+    float indicatorRem = size == UiSize::XSmall  ? 0.75f
                          : size == UiSize::Small ? 0.875f
                          : size == UiSize::Large ? 1.125f
-                                                 : 1.f);
+                                                 : 1.f;
+    float labelRem = size == UiSize::Size ? 1.f : UiInputFontPx(size) / 16.f;
+    float box = Rems(cx, indicatorRem);
+    float labelFont = Rems(cx, labelRem);
 
     CheckboxState state = indeterminate ? CheckboxState::Indeterminate
                           : checked     ? CheckboxState::Checked
@@ -99580,8 +103571,10 @@ El* Checkbox::IntoEl() {
     }
     if (label.s || hint.s || child) {
 
+        ind->MarginT(std::max((labelFont * 1.25f - box) * 0.5f, 0.f));
+
         El* col =
-            ChoiceLabelColumn(cx, ind, box, label, hint, size, disabled, true);
+            ChoiceLabelColumn(cx, label, hint, size, disabled, true, labelFont);
         if (child) {
             col->Child(child);
         }
@@ -99829,6 +103822,10 @@ ColorPicker* ColorPicker::Icon(IconName v) {
 }
 ColorPicker* ColorPicker::WithSize(UiSize s) {
     size = s;
+    return this;
+}
+ColorPicker* ColorPicker::Anchor(PopupAnchor value) {
+    anchor = value;
     return this;
 }
 ColorPicker* ColorPicker::FeaturedColors(const uint32_t* colors, int n) {
@@ -100197,8 +104194,9 @@ El* ColorPicker::IntoEl() {
     }
 
     Str name = accessibilityLabel.s ? accessibilityLabel : label;
-    El* popover =
-        Popup::New(cx, StrL("popover"), trigger)->Content(pop)->IntoEl();
+    El* popover = Popup::New(cx, StrL("popover"), trigger, anchor)
+                      ->Content(pop)
+                      ->IntoEl();
     El* root = gpui::ColorPicker::New(
                    cx, id, s->open, false, name, AccessibilityRole::Button,
                    ListenTo(st, &ColorPickerState::OnOpenChange), s->focus)
@@ -101700,6 +105698,10 @@ DescriptionItem& DescriptionItem::Span(int spanValue) {
     return *this;
 }
 
+static int DescriptionSpan(const DescriptionItem& item, int columns) {
+    return item.separator ? columns : std::min(item.span, columns);
+}
+
 int DescriptionGroupRows(const DescriptionItem* items, int n, int columns,
                          int* rowCounts, int capacity) {
     if (!items || n <= 0) {
@@ -101720,7 +105722,7 @@ int DescriptionGroupRows(const DescriptionItem* items, int n, int columns,
         currentSpan = 0;
     };
     for (int i = 0; i < n; i++) {
-        int span = items[i].separator ? columns : items[i].span;
+        int span = DescriptionSpan(items[i], columns);
         if (rows == 0) {
             addRow();
         }
@@ -101732,7 +105734,6 @@ int DescriptionGroupRows(const DescriptionItem* items, int n, int columns,
         }
         currentSpan += span;
     }
-
     return rows;
 }
 
@@ -101853,7 +105854,8 @@ El* DescriptionList::IntoEl() {
 
             El* cell = Div(a)
                            ->Flex1Rel()
-                           ->BasisFrac((float)it.span / (float)columns)
+                           ->BasisFrac((float)DescriptionSpan(it, columns) /
+                                       (float)columns)
                            ->ClipX();
             cell = vertical ? cell->FlexCol()
                             : cell->FlexRowDir(cx->app)->H(kFill);
@@ -102633,10 +106635,7 @@ El* Dialog::IntoEl(WinSize size) {
                        ->W(viewW)
                        ->H(viewH);
     if (paintOverlay) {
-        backdrop->Bg(th.tokens.overlay);
-        if (closing) {
-            backdrop->Opacity(delta);
-        }
+        backdrop->Bg(th.tokens.overlay)->Opacity(mounted ? delta : 1.f);
     }
     if (closable) {
         backdrop->PathClick(LayerId(StrL("dialog-backdrop")))
@@ -102729,10 +106728,7 @@ El* Dialog::IntoEl(WinSize size) {
 
     host->Top(windowPadding.top)->Left(windowPadding.left)->W(viewW)->H(viewH);
 
-    if (mounted) {
-        return host->Opacity(delta);
-    }
-    return animated ? host->Opacity(delta) : host;
+    return animated && !mounted ? host->Opacity(delta) : host;
 }
 
 AlertDialog* AlertDialog::New(Ctx* cx) {
@@ -109052,7 +113048,7 @@ static El* RenderTools(const DockTabGroup* g) {
         Rems(cx, 0.25f));
     int activeIx = DockGroupActiveIx(g);
     if (g->collapsed || activeIx < 0) {
-        return row;
+        return nullptr;
     }
     int panelIx = s->nodes[g->node].panel[activeIx];
     const DockPanelDef& def = s->panels[panelIx];
@@ -109099,7 +113095,7 @@ static El* RenderTools(const DockTabGroup* g) {
             menuCx.self = state.id;
             PopupMenuDismiss(stored, &menuCx);
         }
-        return row;
+        return row->first ? row : nullptr;
     }
     if (!menu) {
         menu = component::PopupMenu::New(cx, menuId, state);
@@ -109293,15 +113289,27 @@ static El* ui_dock_SkinTabBar(Ctx* cx, void*, const DockTabGroup* g) {
 
     if (!g->collapsed) {
         const DockPanelDef* def = DockGroupPanel(g, activeIx);
-        if (def && def->titleSuffix) {
-            if (El* suffix = def->titleSuffix(cx, def->data)) {
-                bar->Child(suffix->Shrink0());
-            }
+        El* titleSuffix =
+            def && def->titleSuffix ? def->titleSuffix(cx, def->data) : nullptr;
+        El* toolbar = RenderTools(g);
+        El* rightToggle = DockGroupHasToggle(g, DockPlacement::Right)
+                              ? RenderToggles(g, true)
+                              : nullptr;
+
+        El* suffix = Div(a)
+                         ->Id(StrL("dock-tab-bar-suffix"))
+                         ->FlexRowDir(cx->app)
+                         ->ItemsCenter()
+                         ->Shrink0()
+                         ->H(kFill)
+                         ->Gap(Rems(cx, 0.25f))
+                         ->Child(titleSuffix ? titleSuffix->Shrink0() : nullptr)
+                         ->Child(toolbar)
+                         ->Child(rightToggle);
+        if (titleSuffix || toolbar || rightToggle) {
+            suffix->BorderS(1, th.border, cx->app)->PadX(Rems(cx, 0.5f));
         }
-        bar->Child(RenderTools(g));
-        if (DockGroupHasToggle(g, DockPlacement::Right)) {
-            bar->Child(RenderToggles(g, true)->PadX(Rems(cx, 0.5f)));
-        }
+        bar->Child(suffix);
     }
     return bar;
 }
@@ -109762,7 +113770,7 @@ static El* FieldRender(Ctx* cx, const Field& fld, const FieldProps& props) {
     } else {
         head->FlexCol();
     }
-    bool hasLabel = fld.labelIndent;
+    bool hasLabel = fld.label.IsSet() || fld.labelIndent;
     if (hasLabel) {
         El* label =
             Div(a)->FlexRowDir(cx->app)->Gap(Rems(cx, 0.25f))->ItemsCenter();
@@ -110292,8 +114300,15 @@ struct InputMenuViewState {
     }
 
     static void PopoverOutside(InputMenuViewState* self, Ctx* cx,
-                               const MouseDownEvent*) {
+                               const MouseDownEvent* event) {
         if (!self || !self->input) return;
+
+        Modifiers modifiers =
+            event ? WindowPointerModifiers(cx->win, event->modifiers)
+                  : Modifiers{};
+        if (!modifiers.Secondary() || modifiers.alt) {
+            InputClearHoverDefinition(self->input);
+        }
         InputDismissHover(self->input);
         self->input->hoverDiagnostic = -1;
         self->input->popoverBounds = {};
@@ -110362,7 +114377,8 @@ CompletionMenu* CompletionMenu::New(Ctx* cx, InputState* editor) {
 
 CompletionMenu* CompletionMenu::UpdateQuery(int startOffset, Str value) {
     query = value;
-    if (editor && editor->completion.triggerStart < 0) {
+
+    if (editor) {
         editor->completion.triggerStart = startOffset;
     }
     return this;
@@ -111586,6 +115602,17 @@ static bool SynHlLexInto(SyntaxLang lang, Str text, Vec<HlRun>* runs,
     int at = 0;
     bool sql = StrEq(SyntaxLangName(lang), StrL("sql"));
     bool python = StrEq(SyntaxLangName(lang), StrL("python"));
+    bool markdown = StrEq(SyntaxLangName(lang), StrL("markdown"));
+    int headingStarts[6] = {-1, -1, -1, -1, -1, -1};
+    auto closeHeadings = [&](int depth, int end) {
+        for (int i = depth; i < dimofi(headingStarts); i++) {
+            int start = headingStarts[i];
+            if (start >= 0 && end - start >= 2) {
+                VecAppend(*folds, FoldRange{start, end});
+            }
+            headingStarts[i] = -1;
+        }
+    };
     PythonFoldScanner pythonScanner;
     pythonScanner.text = text;
     pythonScanner.folds = folds;
@@ -111609,6 +115636,14 @@ static bool SynHlLexInto(SyntaxLang lang, Str text, Vec<HlRun>* runs,
                 lineStart = at + 1;
             }
         }
+        if (markdown && lx.tok == SyntaxTok::Title) {
+            int heading = SyntaxMarkdownHeadingLevel(lx.text) - 1;
+            if (heading >= 0) {
+
+                closeHeadings(heading, line);
+                headingStarts[heading] = line;
+            }
+        }
         bool literal =
             lx.tok == SyntaxTok::String || lx.tok == SyntaxTok::Comment;
         if (sql && nOpen == 0 && lx.tok == SyntaxTok::Keyword) {
@@ -111619,7 +115654,13 @@ static bool SynHlLexInto(SyntaxLang lang, Str text, Vec<HlRun>* runs,
                 sqlFrom = line;
             }
         }
+
+        int nextByteCheck = deadline ? 4096 : INT_MAX;
         for (int i = 0; i < len(lx.text); i++) {
+            if (i == nextByteCheck) {
+                if (ClockMonotonicSecondsSinceStart() >= deadline) return false;
+                nextByteCheck += 4096;
+            }
             char c = lx.text.s[i];
             int offset = tokStart + i;
             if (sqlStart >= 0 && lx.tok != SyntaxTok::Comment &&
@@ -111695,23 +115736,27 @@ static bool SynHlLexInto(SyntaxLang lang, Str text, Vec<HlRun>* runs,
         run.tok = lx.tok;
         VecAppend(*runs, run);
     }
+    if (deadline && ClockMonotonicSecondsSinceStart() >= deadline) return false;
     AppendSqlSelectFolds(folds, sqlStart, sqlFrom, lastSqlLine, false);
     if (python) {
         pythonScanner.FinishLine();
         while (len(pythonScanner.stack)) pythonScanner.PopSuite();
+    }
+    if (markdown) {
+        closeHeadings(0, line + (text.s[len(text) - 1] != '\n'));
+    }
 
-        if (len(*folds) > 1) {
-            qsort(folds->els, (size_t)len(*folds), sizeof(FoldRange),
-                  [](const void* a, const void* b) {
-                      auto& x = *static_cast<const FoldRange*>(a);
-                      auto& y = *static_cast<const FoldRange*>(b);
-                      if (x.startLine != y.startLine)
-                          return x.startLine < y.startLine ? -1 : 1;
-                      return x.endLine == y.endLine  ? 0
-                             : x.endLine > y.endLine ? -1
-                                                     : 1;
-                  });
-        }
+    if ((python || markdown) && len(*folds) > 1) {
+        qsort(folds->els, (size_t)len(*folds), sizeof(FoldRange),
+              [](const void* a, const void* b) {
+                  auto& x = *static_cast<const FoldRange*>(a);
+                  auto& y = *static_cast<const FoldRange*>(b);
+                  if (x.startLine != y.startLine)
+                      return x.startLine < y.startLine ? -1 : 1;
+                  return x.endLine == y.endLine  ? 0
+                         : x.endLine > y.endLine ? -1
+                                                 : 1;
+              });
     }
     return !deadline || ClockMonotonicSecondsSinceStart() < deadline;
 }
@@ -112173,7 +116218,9 @@ El* Highlighter::IntoEl() {
         style.activeLine = RgbaOpacity(th.accent, 0.4f);
     }
     if (indentGuides) {
-        style.indentGuide = RgbaOpacity(th.border, 0.8f);
+        style.indentGuide = RgbaOpacity(th.border, 0.85f);
+        style.activeIndentGuide = RgbaOpacity(th.mutedFg, 0.6f);
+        if (state) style.indentWidth = InputIndentTabSize(state).tabSize;
     }
 
     style.linkText = th.blue;
@@ -112193,7 +116240,7 @@ El* Highlighter::IntoEl() {
     if (state) {
 
         state->mode.kind = LayoutModeKind::CodeEditor;
-        state->mode.folding = folding;
+        InputSetFolding(state, nullptr, nullptr, folding);
     }
     Str text = state ? InputValue(state) : Str{};
     if (state) {
@@ -112552,15 +116599,18 @@ TempStr TrFmtTemp(const char* key, const TrArg* args, int nArgs) {
     int i = 0;
     while (i < len(pattern)) {
         bool replaced = false;
+        int marker = pattern.s[i] == '{' ? 1 : 0;
         if (pattern.s[i] == '%' && i + 1 < len(pattern) &&
-            pattern.s[i + 1] == '{') {
-            Str rest = Str(pattern.s + i + 2, len(pattern) - i - 2);
+            pattern.s[i + 1] == '{')
+            marker = 2;
+        if (marker) {
+            Str rest = Str(pattern.s + i + marker, len(pattern) - i - marker);
             for (int a = 0; a < nArgs && !replaced; a++) {
                 Str name = Str(args[a].name);
                 if (StrStartsWith(rest, name) && len(rest) > len(name) &&
                     rest.s[len(name)] == '}') {
                     out.Append(args[a].value);
-                    i += 2 + len(name) + 1;
+                    i += marker + len(name) + 1;
                     replaced = true;
                 }
             }
@@ -113467,8 +117517,7 @@ El* Editor::IntoEl() {
     if (!state) return Div(a);
     state->kind = InputKind::Editor;
     state->mode.kind = LayoutModeKind::CodeEditor;
-    state->disabled = disabled;
-    state->readonly = readonly;
+    InputSetEditability(state, disabled, readonly);
     state->pasteHandler = !disabled && !readonly ? onPaste : nullptr;
     state->pasteHandlerData = state->pasteHandler ? onPasteData : nullptr;
 
@@ -113564,12 +117613,13 @@ Input* Input::Align(InputAlign v) {
 }
 Input* Input::Disabled(bool v) {
     disabled = v;
+    if (state) InputSetEditability(state, v, state->readonly);
     return this;
 }
 Input* Input::Readonly(bool v) {
     readonly = v;
     if (state) {
-        state->readonly = v;
+        InputSetEditability(state, state->disabled, v);
     }
     return this;
 }
@@ -114118,8 +118168,10 @@ El* Input::IntoEl() {
                               accessibilityId, valueExposed);
     }
 
-    El* field = InputBase::New(cx, id, !disabled, AccessibilityRole::None)
-                    ->FlexRowDir(cx->app)
+    El* frame =
+        state ? InputBase::WithSemanticOwner(cx, id, !disabled, state)
+              : InputBase::New(cx, id, !disabled, AccessibilityRole::None);
+    El* field = frame->FlexRowDir(cx->app)
                     ->W(col ? kFill : width)
                     ->H(h)
                     ->PadX(padX)
@@ -114260,10 +118312,12 @@ Textarea* Textarea::AccessibilityId(Str value) {
 }
 Textarea* Textarea::Disabled(bool v) {
     disabled = v;
+    if (state) InputSetEditability(state, v, state->readonly);
     return this;
 }
 Textarea* Textarea::Readonly(bool v) {
     readonly = v;
+    if (state) InputSetEditability(state, state->disabled, v);
     return this;
 }
 Textarea* Textarea::Appearance(bool v) {
@@ -114301,6 +118355,9 @@ El* Textarea::IntoEl() {
             !disabled && !readonly && !state->disabled && !state->readonly;
         ApplyFieldHooks(state, *this, editable, false);
         state->softWrap = softWrap;
+        editor.measureAutoGrow = height <= 0 && height != kFill && softWrap &&
+                                 state->mode.kind == LayoutModeKind::AutoGrow &&
+                                 len(InputValue(state)) > 0;
         if (rows > 0 && state->mode.kind != LayoutModeKind::AutoGrow) {
             LayoutModeSetRows(&state->mode, rows);
         }
@@ -114320,7 +118377,9 @@ El* Textarea::IntoEl() {
     }
 
     float h = height;
-    if (height <= 0 && height != kFill) {
+    if (editor.measureAutoGrow) {
+        h = kAuto;
+    } else if (height <= 0 && height != kFill) {
         float dpi = cx->win ? cx->win->paint.dpi : 0.f;
         float textHeight =
             InputCeilToDevicePixel((float)shownRows * Rems(cx, 1.25f), dpi);
@@ -114351,6 +118410,10 @@ El* Textarea::IntoEl() {
                   ->ScrollFromPath();
     if (state && state->scrollbarRenderer) {
         box->prePaint = &EditorScrollbarPrePaint;
+    }
+    if (editor.measureAutoGrow) {
+        if (!box->lifecycle) box->lifecycle = ArenaNew<ElLifecycle>(a);
+        box->lifecycle->layoutIntrinsicHeight = true;
     }
     El* text = gpui::Textarea::New(cx, state, editor);
 
@@ -114693,11 +118756,10 @@ El* OtpInput::IntoEl() {
     } else if (size == UiSize::Small || size == UiSize::XSmall) {
         cell = Rems(cx, 1.5f);
     }
-    int nGroups = groups < 1 ? 1 : (groups > slots ? slots : groups);
-    int per = (slots + nGroups - 1) / nGroups;
-    if (per < 1) {
-        per = 1;
-    }
+    int nSlots = std::max(0, slots);
+    int nGroups = std::min(std::max(1, groups), std::max(1, nSlots));
+    int groupSize = nSlots / nGroups;
+    int extra = nSlots % nGroups;
     Rgba fg = disabled ? th.mutedFg : th.secondaryFg;
 
     Str rowId = id.s ? id : StrL("otp");
@@ -114710,38 +118772,40 @@ El* OtpInput::IntoEl() {
     if (onFocus.IsValid() && !disabled) {
         row->OnClick(onFocus);
     }
-    El* group = nullptr;
-    for (int i = 0; i < slots; i++) {
-        if (i % per == 0) {
-            group = Div(a)->FlexRow()->ItemsCenter()->Gap(Rems(cx, 0.25f));
-            row->Child(group);
-        }
-        El* box = Div(a)
-                      ->W(cell)
-                      ->H(cell)
-                      ->ItemsCenter()
-                      ->JustifyCenter()
-                      ->Radius(th.radius)
-                      ->Bg(disabled ? th.muted : th.inputBg)
-                      ->Border(1, th.inputBorder);
+    int i = 0;
+    for (int g = 0; g < nGroups; g++) {
+        El* group = Div(a)->FlexRow()->ItemsCenter()->Gap(Rems(cx, 0.25f));
+        row->Child(group);
 
-        OtpState* st = state.Get(cx);
-        if (st && st->focused && i == st->len && !disabled &&
-            OtpCursorVisible(st, cx->app)) {
-            box->Border(1, th.ring);
-        }
-        if (value && i < len) {
-            if (masked) {
-                box->Child(IconEl(a, IconName::Asterisk, text)->Fg(fg));
-            } else {
-                Str ch(value + i, 1);
-                box->Child(TextEl(a, StrDup(a, ch))
-                               ->Font(cellPx > 0 ? FontPx(cx, text) : text)
-                               ->LineHeight(1.f)
-                               ->Fg(fg));
+        int end = i + groupSize + (g < extra ? 1 : 0);
+        for (; i < end; i++) {
+            El* box = Div(a)
+                          ->W(cell)
+                          ->H(cell)
+                          ->ItemsCenter()
+                          ->JustifyCenter()
+                          ->Radius(th.radius)
+                          ->Bg(disabled ? th.muted : th.inputBg)
+                          ->Border(1, th.inputBorder);
+
+            OtpState* st = state.Get(cx);
+            if (st && st->focused && i == st->len && !disabled &&
+                OtpCursorVisible(st, cx->app)) {
+                box->Border(1, th.ring);
             }
+            if (value && i < len) {
+                if (masked) {
+                    box->Child(IconEl(a, IconName::Asterisk, text)->Fg(fg));
+                } else {
+                    Str ch(value + i, 1);
+                    box->Child(TextEl(a, StrDup(a, ch))
+                                   ->Font(cellPx > 0 ? FontPx(cx, text) : text)
+                                   ->LineHeight(1.f)
+                                   ->Fg(fg));
+                }
+            }
+            group->Child(box);
         }
-        group->Child(box);
     }
     return row;
 }
@@ -116473,25 +120537,8 @@ Str Label::FullText() const {
     return Str(out, n);
 }
 
-static bool LabelEqI(Str left, Str right) {
-    if (len(left) != len(right)) {
-        return false;
-    }
-    int li = 0;
-    int ri = 0;
-    while (li < len(left) && ri < len(right)) {
-        uint32_t lc = 0;
-        uint32_t rc = 0;
-        int ln = Utf8At(left, li, &lc);
-        int rn = Utf8At(right, ri, &rc);
-        if (ln <= 0 || rn <= 0 || CharLowerSimple(lc) != CharLowerSimple(rc)) {
-            return false;
-        }
-        li += ln;
-        ri += rn;
-    }
-    return li == len(left) && ri == len(right);
-}
+static bool LowerLabelText(Str text, Vec<uint32_t>& lowered,
+                           Vec<Selection>* offsets = nullptr);
 
 static int LabelHighlightRanges(const Label* label, Str full, int totalLength,
                                 Selection* out, int capacity) {
@@ -116510,40 +120557,20 @@ static int LabelHighlightRanges(const Label* label, Str full, int totalLength,
         return count;
     }
 
-    Str needle = label->highlight.AsStr();
-    if (!full.s || len(needle) > len(full)) {
-        return count;
-    }
-    if (label->highlight.IsPrefix()) {
-        if (LabelEqI(Str(full.s, len(needle)), needle)) {
-            append(0, len(needle));
-        }
+    Vec<uint32_t> needle;
+    Vec<uint32_t> haystack;
+    Vec<Selection> offsets;
+    if (!LowerLabelText(label->highlight.AsStr(), needle) ||
+        !LowerLabelText(full, haystack, &offsets)) {
         return count;
     }
 
-    int search = 0;
-    while (search + len(needle) <= len(full)) {
-        int match = -1;
-        for (int at = search; at + len(needle) <= len(full);) {
-            if (LabelEqI(Str(full.s + at, len(needle)), needle)) {
-                match = at;
-                break;
-            }
-            uint32_t c = 0;
-            int n = Utf8At(full, at, &c);
-            at += n > 0 ? n : 1;
-        }
-        if (match < 0) {
-            break;
-        }
-        append(match, match + len(needle));
-
-        search = match + 1;
-        while (search < len(full) && ((uint8_t)full.s[search] & 0xc0) == 0x80) {
-            search++;
-        }
-        if (search >= len(full)) {
-            break;
+    int last = len(haystack) - len(needle);
+    if (label->highlight.IsPrefix()) last = std::min(last, 0);
+    for (int at = 0; at <= last; at++) {
+        if (memcmp(&haystack[at], needle.els,
+                   (size_t)len(needle) * sizeof(uint32_t)) == 0) {
+            append(offsets[at].start, offsets[at + len(needle) - 1].end);
         }
     }
     return count;
@@ -116676,7 +120703,8 @@ static int LabelMatchEnd(Str text, int start, const Vec<uint32_t>& query) {
     return -1;
 }
 
-static bool LowerLabelText(Str text, Vec<uint32_t>& lowered) {
+static bool LowerLabelText(Str text, Vec<uint32_t>& lowered,
+                           Vec<Selection>* offsets) {
     for (int at = 0; at < len(text);) {
         uint32_t cp = 0;
         int bytes = Utf8At(text, at, &cp);
@@ -116685,6 +120713,7 @@ static bool LowerLabelText(Str text, Vec<uint32_t>& lowered) {
         int count = LowerLabelCharacter(cp, lower);
         for (int i = 0; i < count; i++) {
             VecAppend(lowered, lower[i]);
+            if (offsets) VecAppend(*offsets, Selection{at, at + bytes});
         }
         at += bytes;
     }
@@ -116867,10 +120896,9 @@ Link* Link::Child(El* e) {
 
 El* Link::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
-
-    El* e = gpui::Link::New(cx, id, false, onOpen);
-
-    e->Cursor(CursorKind::Pointer);
+    El* e = gpui::Link::New(cx, id, disabled, onOpen);
+    e->Cursor(disabled ? CursorKind::NotAllowed : CursorKind::Pointer);
+    if (disabled) e->Opacity(0.5f);
     if (len(children) > 0) {
 
         e->Fg(th.link)->Underline();
@@ -117189,25 +121217,16 @@ void ListSyncDelegate(Ctx* cx, ListState* s, const ListDelegate& delegate,
     s->onSetRightClickedIndex = delegate.setRightClickedIndex;
     s->onConfirm = delegate.confirm;
     s->onCancel = delegate.cancel;
+    s->countSource = {};
     if (delegateSet) {
         s->onLoadMore = delegate.loadMore;
-        int sections = delegate.sectionsCount
-                           ? delegate.sectionsCount(cx, delegate.data)
-                           : 1;
-        if (sections < 1) {
-            sections = 1;
-        }
         if (delegate.itemsCount) {
-            VecClear(s->sectionCounts);
-            s->count = 0;
-            for (int section = 0; section < sections; section++) {
-                int n = delegate.itemsCount(cx, delegate.data, section);
-                if (n < 0) {
-                    n = 0;
-                }
-                VecAppend(s->sectionCounts, n);
-                s->count += n;
-            }
+            auto* win = cx->win;
+            uint64_t frame =
+                win ? win->frameSeq + (win->inDrawFrame ? 1 : 0) : 0;
+            s->countSource = {*cx, frame, delegate.data, delegate.sectionsCount,
+                              delegate.itemsCount};
+            s->countSource.Refresh(s);
             s->sectionHeaders = delegate.renderSectionHeader != nullptr;
             s->sectionFooters = delegate.renderSectionFooter != nullptr;
         }
@@ -117221,6 +121240,10 @@ void ListSyncDelegate(Ctx* cx, ListState* s, const ListDelegate& delegate,
         if (s->loadMoreThreshold < 0) {
             s->loadMoreThreshold = 0;
         }
+    }
+    if (s->highlightSearchResults) {
+        s->highlightSearchResults = false;
+        ListSetSelectedIndex(s, cx, s->count > 0 ? 0 : -1, false);
     }
 }
 
@@ -117337,10 +121360,12 @@ El* List::IntoEl() {
     if (measureEntry < 0 && s->count > 0) {
         measureEntry = 0;
     }
+    ListRow measured = measureEntry >= 0
+                           ? ListRowAt(s, ListRowOfEntry(s, measureEntry))
+                           : ListRow{};
     if (delegate.renderItem && measureEntry >= 0) {
-        ListRow m = ListRowAt(s, ListRowOfEntry(s, measureEntry));
-        ListItem* probe =
-            delegate.renderItem(cx, delegate.data, m.section, m.row, m.entry);
+        ListItem* probe = delegate.renderItem(
+            cx, delegate.data, measured.section, measured.row, measured.entry);
         if (probe) {
             float got = MeasureEl(cx->win ? &cx->win->paint : nullptr,
                                   probe->IntoEl(StrL("list-measure"), {}, {}))
@@ -117350,22 +121375,24 @@ El* List::IntoEl() {
             }
         }
     }
+
+    int measureSection = measureEntry >= 0 ? measured.section : 0;
     float headerH = s->sectionHeaders ? s->headerH : 0;
     if (s->sectionHeaders && delegate.renderSectionHeader) {
-        float got =
-            MeasureEl(cx->win ? &cx->win->paint : nullptr,
-                      delegate.renderSectionHeader(cx, delegate.data, 0))
-                .h;
+        float got = MeasureEl(cx->win ? &cx->win->paint : nullptr,
+                              delegate.renderSectionHeader(cx, delegate.data,
+                                                           measureSection))
+                        .h;
         if (got > 0) {
             headerH = got;
         }
     }
     float footerH = s->sectionFooters ? s->footerH : 0;
     if (s->sectionFooters && delegate.renderSectionFooter) {
-        float got =
-            MeasureEl(cx->win ? &cx->win->paint : nullptr,
-                      delegate.renderSectionFooter(cx, delegate.data, 0))
-                .h;
+        float got = MeasureEl(cx->win ? &cx->win->paint : nullptr,
+                              delegate.renderSectionFooter(cx, delegate.data,
+                                                           measureSection))
+                        .h;
         if (got > 0) {
             footerH = got;
         }
@@ -117418,11 +121445,16 @@ El* List::IntoEl() {
             if (it) {
                 it->selected = s->selectable && s->selected == row.entry;
                 it->secondarySelected = s->rightClicked == row.entry;
-                el =
-                    it->IntoEl(StrDup(cx->a, IndexPathIdStr(cx->a, row.Path())),
-                               ListenerArg(u->click, row.entry),
-                               ListenerArg(u->down, row.entry));
-                el->AriaPositionInSet(row.row + 1)->AriaSizeOfSet(s->count);
+                IndexPath path = row.Path();
+                el = it->IntoEl(StrDup(cx->a, IndexPathIdStr(cx->a, path)),
+                                ListenerArg(u->click, row.entry),
+                                ListenerArg(u->down, row.entry));
+                if (u->delegate.itemAccessibilityLabel) {
+                    Str label = u->delegate.itemAccessibilityLabel(
+                        cx, u->delegate.data, path);
+                    if (label.s) el->AriaLabel(label);
+                }
+                el->AriaPositionInSet(row.entry + 1)->AriaSizeOfSet(s->count);
             }
         }
         return el;
@@ -117515,62 +121547,65 @@ namespace gpui {
 namespace component {
 
 extern const char* const kLocaleNames[] = {
-    "en", "ja", "pt-BR", "ru", "zh-CN", "zh-HK", "zh-TW", "it", "fr"};
-extern const int kLocaleCount = 9;
+    "en", "ja", "pt-BR", "ru", "zh-CN", "zh-HK", "zh-TW", "it", "fr", "es"};
+extern const int kLocaleCount = 10;
 
 static const char* const kV_Attachment_Remove[] = {
     "Remove", "削除", "Remover", "Удалить", "移除",
-    "移除",   "移除", nullptr,   nullptr};
+    "移除",   "移除", nullptr,   nullptr,   "Quitar"};
 static const char* const kV_Attachment_Retry[] = {
     "Retry", "再試行", "Tentar de novo", "Повторить", "重试",
-    "重試",  "重試",   nullptr,          nullptr};
+    "重試",  "重試",   nullptr,          nullptr,     "Reintentar"};
 static const char* const kV_Calendar_month_April[] = {
     "April", "4月",  "Abril",  "Апрель", "四月",
-    "四月",  "四月", "Aprile", "Avril"};
+    "四月",  "四月", "Aprile", "Avril",  "Abril"};
 static const char* const kV_Calendar_month_August[] = {
     "August", "8月",  "Agosto", "Август", "八月",
-    "八月",   "八月", "Agosto", "Août"};
+    "八月",   "八月", "Agosto", "Août",   "Agosto"};
 static const char* const kV_Calendar_month_December[] = {
-    "December", "12月",   "Dezembro", "Декабрь", "十二月",
-    "十二月",   "十二月", "Dicembre", "Décembre"};
+    "December", "12月",   "Dezembro", "Декабрь",  "十二月",
+    "十二月",   "十二月", "Dicembre", "Décembre", "Diciembre"};
 static const char* const kV_Calendar_month_February[] = {
     "February", "2月",  "Fevereiro", "Февраль", "二月",
-    "二月",     "二月", "Febbraio",  "Février"};
+    "二月",     "二月", "Febbraio",  "Février", "Febrero"};
 static const char* const kV_Calendar_month_January[] = {
-    "January", "1月",  "Janeiro", "Январь", "一月",
-    "一月",    "一月", "Gennaio", "Janvier"};
+    "January", "1月",  "Janeiro", "Январь",  "一月",
+    "一月",    "一月", "Gennaio", "Janvier", "Enero"};
 static const char* const kV_Calendar_month_July[] = {
-    "July", "7月",  "Julho",  "Июль",   "七月",
-    "七月", "七月", "Luglio", "Juillet"};
+    "July", "7月",  "Julho",  "Июль",    "七月",
+    "七月", "七月", "Luglio", "Juillet", "Julio"};
 static const char* const kV_Calendar_month_June[] = {
-    "June", "6月", "Junho", "Июнь", "六月", "六月", "六月", "Giugno", "Juin"};
+    "June", "6月",  "Junho",  "Июнь", "六月",
+    "六月", "六月", "Giugno", "Juin", "Junio"};
 static const char* const kV_Calendar_month_March[] = {
-    "March", "3月", "Março", "Март", "三月", "三月", "三月", "Marzo", "Mars"};
+    "March", "3月",  "Março", "Март", "三月",
+    "三月",  "三月", "Marzo", "Mars", "Marzo"};
 static const char* const kV_Calendar_month_May[] = {
-    "May", "5月", "Maio", "Май", "五月", "五月", "五月", "Maggio", "Mai"};
+    "May",  "5月",  "Maio",   "Май", "五月",
+    "五月", "五月", "Maggio", "Mai", "Mayo"};
 static const char* const kV_Calendar_month_November[] = {
-    "November", "11月",   "Novembro", "Ноябрь",  "十一月",
-    "十一月",   "十一月", "Novembre", "Novembre"};
+    "November", "11月",   "Novembro", "Ноябрь",   "十一月",
+    "十一月",   "十一月", "Novembre", "Novembre", "Noviembre"};
 static const char* const kV_Calendar_month_October[] = {
     "October", "10月", "Outubro", "Октябрь", "十月",
-    "十月",    "十月", "Ottobre", "Octobre"};
+    "十月",    "十月", "Ottobre", "Octobre", "Octubre"};
 static const char* const kV_Calendar_month_September[] = {
-    "September", "9月",  "Setembro",  "Сентябрь", "九月",
-    "九月",      "九月", "Settembre", "Septembre"};
+    "September", "9月",  "Setembro",  "Сентябрь",  "九月",
+    "九月",      "九月", "Settembre", "Septembre", "Septiembre"};
 static const char* const kV_Calendar_week_0[] = {"Su", "日", "Do", "Вс", "日",
-                                                 "日", "日", "Do", "Di"};
+                                                 "日", "日", "Do", "Di", "Do"};
 static const char* const kV_Calendar_week_1[] = {"Mo", "月", "Se", "Пн", "一",
-                                                 "一", "一", "Lu", "Lu"};
+                                                 "一", "一", "Lu", "Lu", "Lu"};
 static const char* const kV_Calendar_week_2[] = {"Tu", "火", "Te", "Вт", "二",
-                                                 "二", "二", "Ma", "Ma"};
+                                                 "二", "二", "Ma", "Ma", "Ma"};
 static const char* const kV_Calendar_week_3[] = {"We", "水", "Qa", "Ср", "三",
-                                                 "三", "三", "Me", "Me"};
+                                                 "三", "三", "Me", "Me", "Mi"};
 static const char* const kV_Calendar_week_4[] = {"Th", "木", "Qi", "Чт", "四",
-                                                 "四", "四", "Gi", "Je"};
+                                                 "四", "四", "Gi", "Je", "Ju"};
 static const char* const kV_Calendar_week_5[] = {"Fr", "金", "Sx", "Пт", "五",
-                                                 "五", "五", "Ve", "Ve"};
+                                                 "五", "五", "Ve", "Ve", "Vi"};
 static const char* const kV_Calendar_week_6[] = {"Sa", "土", "Sá", "Сб", "六",
-                                                 "六", "六", "Sa", "Sa"};
+                                                 "六", "六", "Sa", "Sa", "Sá"};
 static const char* const kV_Carousel_go_to_slide[] = {
     "Go to slide %{current}",
     "スライド %{current} へ移動",
@@ -117580,14 +121615,17 @@ static const char* const kV_Carousel_go_to_slide[] = {
     "前往第 %{current} 張",
     "前往第 %{current} 張",
     nullptr,
-    nullptr};
+    nullptr,
+    "Ir a la diapositiva %{current}"};
 static const char* const kV_Carousel_label[] = {
     "Carousel", "カルーセル", "Carrossel", "Карусель", "轮播",
-    "輪播",     "輪播",       nullptr,     nullptr};
+    "輪播",     "輪播",       nullptr,     nullptr,    "Carrusel"};
 static const char* const kV_Carousel_next[] = {
-    "Next slide",      "次のスライド", "Próximo slide",
-    "Следующий слайд", "下一张",       "下一張",
-    "下一張",          nullptr,        nullptr};
+    "Next slide",    "次のスライド",
+    "Próximo slide", "Следующий слайд",
+    "下一张",        "下一張",
+    "下一張",        nullptr,
+    nullptr,         "Diapositiva siguiente"};
 static const char* const kV_Carousel_pagination[] = {
     "Carousel pagination",
     "カルーセルのページネーション",
@@ -117597,11 +121635,14 @@ static const char* const kV_Carousel_pagination[] = {
     "輪播分頁",
     "輪播分頁",
     nullptr,
-    nullptr};
+    nullptr,
+    "Paginación del carrusel"};
 static const char* const kV_Carousel_previous[] = {
-    "Previous slide",   "前のスライド", "Slide anterior",
-    "Предыдущий слайд", "上一张",       "上一張",
-    "上一張",           nullptr,        nullptr};
+    "Previous slide", "前のスライド",
+    "Slide anterior", "Предыдущий слайд",
+    "上一张",         "上一張",
+    "上一張",         nullptr,
+    nullptr,          "Diapositiva anterior"};
 static const char* const kV_Carousel_slide[] = {
     "Slide %{current} of %{total}",
     "スライド %{current}/%{total}",
@@ -117611,46 +121652,51 @@ static const char* const kV_Carousel_slide[] = {
     "第 %{current} 張，共 %{total} 張",
     "第 %{current} 張，共 %{total} 張",
     nullptr,
-    nullptr};
-static const char* const kV_Chart_close[] = {"Close",    "終値",  "Fechamento",
-                                             "Закрытие", "收盘",  "收市",
-                                             "收盤",     nullptr, nullptr};
-static const char* const kV_Chart_high[] = {"High",     "高値",  "Máxima",
-                                            "Максимум", "最高",  "最高",
-                                            "最高",     nullptr, nullptr};
-static const char* const kV_Chart_low[] = {"Low",     "安値",  "Mínima",
-                                           "Минимум", "最低",  "最低",
-                                           "最低",    nullptr, nullptr};
-static const char* const kV_Chart_open[] = {"Open",     "始値",  "Abertura",
-                                            "Открытие", "开盘",  "開市",
-                                            "開盤",     nullptr, nullptr};
+    nullptr,
+    "Diapositiva %{current} de %{total}"};
+static const char* const kV_Chart_close[] = {
+    "Close", "終値", "Fechamento", "Закрытие", "收盘",
+    "收市",  "收盤", nullptr,      nullptr,    "Cierre"};
+static const char* const kV_Chart_high[] = {
+    "High", "高値", "Máxima", "Максимум", "最高",
+    "最高", "最高", nullptr,  nullptr,    "Máximo"};
+static const char* const kV_Chart_low[] = {
+    "Low",  "安値", "Mínima", "Минимум", "最低",
+    "最低", "最低", nullptr,  nullptr,   "Mínimo"};
+static const char* const kV_Chart_open[] = {
+    "Open", "始値", "Abertura", "Открытие", "开盘",
+    "開市", "開盤", nullptr,    nullptr,    "Apertura"};
 static const char* const kV_ColorPicker_Alpha[] = {
     "Alpha",  "アルファ", "Opacidade", "Непрозрачность", "透明度",
-    "透明度", "透明度",   "Alfa",      nullptr};
+    "透明度", "透明度",   "Alfa",      nullptr,          "Opacidad"};
 static const char* const kV_ColorPicker_HSLA[] = {
-    "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", nullptr};
+    "HSLA", "HSLA", "HSLA", "HSLA",  "HSLA",
+    "HSLA", "HSLA", "HSLA", nullptr, "HSLA"};
 static const char* const kV_ColorPicker_Hue[] = {
     "Hue",  "色相", "Matiz",    "Оттенок", "色相",
-    "色相", "色相", "Tonalità", nullptr};
+    "色相", "色相", "Tonalità", nullptr,   "Tono"};
 static const char* const kV_ColorPicker_Lightness[] = {
     "Lightness", "明度", "Luminosidade", "Светлота", "亮度",
-    "亮度",      "亮度", "Luminosità",   nullptr};
+    "亮度",      "亮度", "Luminosità",   nullptr,    "Luminosidad"};
 static const char* const kV_ColorPicker_Palette[] = {
     "Palette", "パレット", "Paleta",    "Палитра", "调色板",
-    "調色板",  "調色盤",   "Tavolozza", nullptr};
+    "調色板",  "調色盤",   "Tavolozza", nullptr,   "Paleta"};
 static const char* const kV_ColorPicker_Saturation[] = {
     "Saturation", "彩度",   "Saturação",   "Насыщенность", "饱和度",
-    "飽和度",     "飽和度", "Saturazione", nullptr};
+    "飽和度",     "飽和度", "Saturazione", nullptr,        "Saturación"};
 static const char* const kV_ComboBox_empty[] = {
-    "No results",        "結果はありません", "Nada encontrado",
-    "Ничего не найдено", "暂无数据",         "暫無數據",
-    "沒有結果",          "Nessun risultato", nullptr};
+    "No results", "結果はありません", "Nada encontrado", "Ничего не найдено",
+    "暂无数据",   "暫無數據",         "沒有結果",        "Nessun risultato",
+    nullptr,      "Sin resultados"};
 static const char* const kV_ComboBox_placeholder[] = {
-    "Please select", "選択してください", "Escolha",   "Выберите", "请选择",
-    "請選擇",        "請選擇",           "Seleziona", nullptr};
+    "Please select", "選択してください",
+    "Escolha",       "Выберите",
+    "请选择",        "請選擇",
+    "請選擇",        "Seleziona",
+    nullptr,         "Selecciona una opción"};
 static const char* const kV_ComboBox_search_placeholder[] = {
     "Search...", "検索...", "Buscar…",  "Поиск…", "搜索...",
-    "搜索...",   "搜尋...", "Cerca...", nullptr};
+    "搜索...",   "搜尋...", "Cerca...", nullptr,  "Buscar…"};
 static const char* const kV_Command_empty[] = {"No results found.",
                                                "結果はありません。",
                                                "Nada encontrado.",
@@ -117659,7 +121705,8 @@ static const char* const kV_Command_empty[] = {"No results found.",
                                                "未找到結果。",
                                                "未找到結果。",
                                                "Nessun risultato trovato.",
-                                               nullptr};
+                                               nullptr,
+                                               "No se encontraron resultados."};
 static const char* const kV_Command_placeholder[] = {
     "Type a command or search...",
     "コマンドを入力、または検索...",
@@ -117669,31 +121716,34 @@ static const char* const kV_Command_placeholder[] = {
     "輸入命令或搜尋...",
     "輸入命令或搜尋...",
     "Digita un comando o cerca...",
-    nullptr};
+    nullptr,
+    "Escribe un comando o busca…"};
+static const char* const kV_Copy[] = {
+    "Copy", "コピー", "Copiar", "Скопировать", "复制",
+    "複製", "複製",   "Copia",  nullptr,       "Copiar"};
 static const char* const kV_DatePicker_placeholder[] = {
-    "Select date",   "日付を選択",     "Escolha uma data",
-    "Выберите дату", "选择日期",       "選擇日期",
-    "選取日期",      "Seleziona data", "Sélectionner une date"};
+    "Select date",      "日付を選択",     "Escolha uma data",
+    "Выберите дату",    "选择日期",       "選擇日期",
+    "選取日期",         "Seleziona data", "Sélectionner une date",
+    "Seleccionar fecha"};
 static const char* const kV_DatePicker_time[] = {
-    "Time", "時刻", "Hora", "Время", "时间", "時間", nullptr, nullptr, nullptr};
+    "Time", "時刻",  "Hora",  "Время", "时间",
+    "時間", nullptr, nullptr, nullptr, "Hora"};
 static const char* const kV_Dialog_cancel[] = {
     "Cancel", "キャンセル", "Cancelar", "Отмена", "取消",
-    "取消",   "取消",       "Annulla",  nullptr};
-static const char* const kV_Dialog_ok[] = {"OK",   "OK",   "OK", "ОК",   "确定",
-                                           "確定", "確定", "OK", nullptr};
+    "取消",   "取消",       "Annulla",  nullptr,  "Cancelar"};
+static const char* const kV_Dialog_ok[] = {
+    "OK", "OK", "OK", "ОК", "确定", "確定", "確定", "OK", nullptr, "Aceptar"};
 static const char* const kV_Diff_AcceptBoth[] = {
     "Accept Both",  "両方の変更を取り込む", "Aceitar as duas", "Принять оба",
     "保留双方更改", "保留雙方變更",         nullptr,           nullptr,
-    nullptr};
-static const char* const kV_Diff_AcceptCurrent[] = {"Accept Current",
-                                                    "現在の変更を取り込む",
-                                                    "Aceitar a atual",
-                                                    "Принять текущее",
-                                                    "采用当前更改",
-                                                    "採用目前變更",
-                                                    nullptr,
-                                                    nullptr,
-                                                    nullptr};
+    nullptr,        "Aceptar ambos"};
+static const char* const kV_Diff_AcceptCurrent[] = {
+    "Accept Current",  "現在の変更を取り込む",
+    "Aceitar a atual", "Принять текущее",
+    "采用当前更改",    "採用目前變更",
+    nullptr,           nullptr,
+    nullptr,           "Aceptar el actual"};
 static const char* const kV_Diff_AcceptIncoming[] = {"Accept Incoming",
                                                      "入力側の変更を取り込む",
                                                      "Aceitar a que chega",
@@ -117702,7 +121752,8 @@ static const char* const kV_Diff_AcceptIncoming[] = {"Accept Incoming",
                                                      "採用傳入的變更",
                                                      nullptr,
                                                      nullptr,
-                                                     nullptr};
+                                                     nullptr,
+                                                     "Aceptar el entrante"};
 static const char* const kV_Diff_AcceptedBoth[] = {"Accepted both changes",
                                                    "両方の変更を取り込みました",
                                                    "As duas aceitas",
@@ -117711,7 +121762,8 @@ static const char* const kV_Diff_AcceptedBoth[] = {"Accepted both changes",
                                                    "已保留雙方變更",
                                                    nullptr,
                                                    nullptr,
-                                                   nullptr};
+                                                   nullptr,
+                                                   "Ambos cambios aceptados"};
 static const char* const kV_Diff_AcceptedCurrent[] = {
     "Accepted current change",
     "現在の変更を取り込みました",
@@ -117721,7 +121773,8 @@ static const char* const kV_Diff_AcceptedCurrent[] = {
     "已採用目前變更",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Cambio actual aceptado"};
 static const char* const kV_Diff_AcceptedIncoming[] = {
     "Accepted incoming change",
     "入力側の変更を取り込みました",
@@ -117731,7 +121784,8 @@ static const char* const kV_Diff_AcceptedIncoming[] = {
     "已採用傳入的變更",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Cambio entrante aceptado"};
 static const char* const kV_Diff_AddAnnotation[] = {
     "Add annotation to line %{line}",
     "%{line} 行目に注釈を追加",
@@ -117741,11 +121795,12 @@ static const char* const kV_Diff_AddAnnotation[] = {
     "為第 %{line} 行新增批註",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Añadir una nota a la línea %{line}"};
 static const char* const kV_Diff_AddedFile[] = {
     "Added file", "追加されたファイル", "Arquivo novo", "Файл добавлен",
     "新增文件",   "新增檔案",           nullptr,        nullptr,
-    nullptr};
+    nullptr,      "Archivo añadido"};
 static const char* const kV_Diff_AddedLine[] = {
     "%{side} line %{line}, added",
     "%{side} %{line} 行目、追加",
@@ -117755,11 +121810,12 @@ static const char* const kV_Diff_AddedLine[] = {
     "%{side}第 %{line} 行，新增",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "%{side}, línea %{line}, añadida"};
 static const char* const kV_Diff_BaseChange[] = {
-    "Common ancestor", "共通の祖先", "Ancestral comum",
-    "Общий предок",    "共同祖先",   "共同祖先",
-    nullptr,           nullptr,      nullptr};
+    "Common ancestor", "共通の祖先",     "Ancestral comum", "Общий предок",
+    "共同祖先",        "共同祖先",       nullptr,           nullptr,
+    nullptr,           "Antecesor común"};
 static const char* const kV_Diff_BinaryChanges[] = {
     "Binary file changed",
     "バイナリ ファイルが変更されました",
@@ -117769,7 +121825,8 @@ static const char* const kV_Diff_BinaryChanges[] = {
     "二進位檔案已變更",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Archivo binario modificado"};
 static const char* const kV_Diff_CollapseFile[] = {"Collapse %{name}",
                                                    "%{name} を折りたたむ",
                                                    "Recolher %{name}",
@@ -117778,24 +121835,26 @@ static const char* const kV_Diff_CollapseFile[] = {"Collapse %{name}",
                                                    "收起 %{name}",
                                                    nullptr,
                                                    nullptr,
-                                                   nullptr};
+                                                   nullptr,
+                                                   "Contraer %{name}"};
 static const char* const kV_Diff_ConflictedFile[] = {
     "Conflicts", "競合",  "Conflitos", "Конфликты", "有冲突",
-    "有衝突",    nullptr, nullptr,     nullptr};
+    "有衝突",    nullptr, nullptr,     nullptr,     "Conflictos"};
 static const char* const kV_Diff_CopiedFile[] = {
     "Copied", "コピー済み", "Copiado", "Скопирован", "已复制",
-    "已複製", nullptr,      nullptr,   nullptr};
+    "已複製", nullptr,      nullptr,   nullptr,      "Copiado"};
 static const char* const kV_Diff_CurrentChange[] = {
-    "Current change", "現在の変更", "Alteração atual", "Текущее изменение",
-    "当前更改",       "目前變更",   nullptr,           nullptr,
-    nullptr};
+    "Current change", "現在の変更",   "Alteração atual", "Текущее изменение",
+    "当前更改",       "目前變更",     nullptr,           nullptr,
+    nullptr,          "Cambio actual"};
 static const char* const kV_Diff_DeletedFile[] = {
     "Deleted file", "削除されたファイル", "Arquivo apagado", "Файл удалён",
     "已删除文件",   "已刪除檔案",         nullptr,           nullptr,
-    nullptr};
+    nullptr,        "Archivo eliminado"};
 static const char* const kV_Diff_EmptyFile[] = {
-    "Empty file", "空のファイル", "Arquivo vazio", "Пустой файл", "空文件",
-    "空檔案",     nullptr,        nullptr,         nullptr};
+    "Empty file", "空のファイル", "Arquivo vazio", "Пустой файл",
+    "空文件",     "空檔案",       nullptr,         nullptr,
+    nullptr,      "Archivo vacío"};
 static const char* const kV_Diff_ExpandAbove[] = {
     "Show %{count} lines above",
     "上の %{count} 行を表示",
@@ -117805,7 +121864,8 @@ static const char* const kV_Diff_ExpandAbove[] = {
     "顯示上方 %{count} 行",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Mostrar %{count} líneas encima"};
 static const char* const kV_Diff_ExpandBelow[] = {
     "Show %{count} lines below",
     "下の %{count} 行を表示",
@@ -117815,7 +121875,8 @@ static const char* const kV_Diff_ExpandBelow[] = {
     "顯示下方 %{count} 行",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Mostrar %{count} líneas debajo"};
 static const char* const kV_Diff_ExpandFile[] = {"Expand %{name}",
                                                  "%{name} を展開",
                                                  "Expandir %{name}",
@@ -117824,7 +121885,8 @@ static const char* const kV_Diff_ExpandFile[] = {"Expand %{name}",
                                                  "展開 %{name}",
                                                  nullptr,
                                                  nullptr,
-                                                 nullptr};
+                                                 nullptr,
+                                                 "Expandir %{name}"};
 static const char* const kV_Diff_ExpandLines[] = {
     "Expand %{count} unchanged lines",
     "変更されていない %{count} 行を展開",
@@ -117834,7 +121896,8 @@ static const char* const kV_Diff_ExpandLines[] = {
     "展開 %{count} 行未變更內容",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Expandir %{count} líneas sin cambios"};
 static const char* const kV_Diff_HiddenLines[] = {
     "%{count} lines not in patch",
     "パッチに含まれない %{count} 行",
@@ -117844,7 +121907,8 @@ static const char* const kV_Diff_HiddenLines[] = {
     "patch 中未包含 %{count} 行",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "%{count} líneas fuera del parche"};
 static const char* const kV_Diff_IncomingChange[] = {"Incoming change",
                                                      "入力側の変更",
                                                      "Alteração que chega",
@@ -117853,13 +121917,14 @@ static const char* const kV_Diff_IncomingChange[] = {"Incoming change",
                                                      "傳入的變更",
                                                      nullptr,
                                                      nullptr,
-                                                     nullptr};
+                                                     nullptr,
+                                                     "Cambio entrante"};
 static const char* const kV_Diff_Modified[] = {
     "Modified", "変更済み", "Alterado", "Изменённая", "新版",
-    "新版",     nullptr,    nullptr,    nullptr};
+    "新版",     nullptr,    nullptr,    nullptr,      "Modificado"};
 static const char* const kV_Diff_NoChanges[] = {
     "No changes", "変更なし", "Sem alterações", "Изменений нет", "没有变更",
-    "沒有變更",   nullptr,    nullptr,          nullptr};
+    "沒有變更",   nullptr,    nullptr,          nullptr,         "Sin cambios"};
 static const char* const kV_Diff_NoNewline[] = {
     "No newline at end of file",
     "ファイル末尾に改行がありません",
@@ -117869,7 +121934,8 @@ static const char* const kV_Diff_NoNewline[] = {
     "檔案末尾沒有換行",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Sin salto de línea al final del archivo"};
 static const char* const kV_Diff_NoTextChanges[] = {
     "No text changes in this patch",
     "このパッチにはテキストの変更がありません",
@@ -117879,10 +121945,11 @@ static const char* const kV_Diff_NoTextChanges[] = {
     "此 patch 沒有文字變更",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Este parche no cambia texto"};
 static const char* const kV_Diff_Original[] = {
     "Original", "オリジナル", "Original", "Исходная", "原版",
-    "原版",     nullptr,      nullptr,    nullptr};
+    "原版",     nullptr,      nullptr,    nullptr,    "Original"};
 static const char* const kV_Diff_RemovedLine[] = {
     "%{side} line %{line}, removed",
     "%{side} %{line} 行目、削除",
@@ -117892,10 +121959,11 @@ static const char* const kV_Diff_RemovedLine[] = {
     "%{side}第 %{line} 行，刪除",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "%{side}, línea %{line}, eliminada"};
 static const char* const kV_Diff_RenamedFile[] = {
     "Renamed",    "名前変更済み", "Renomeado", "Переименован", "已重命名",
-    "已重新命名", nullptr,        nullptr,     nullptr};
+    "已重新命名", nullptr,        nullptr,     nullptr,        "Renombrado"};
 static const char* const kV_Diff_SelectLine[] = {
     "Select %{side} line %{line}",
     "%{side} %{line} 行目を選択",
@@ -117905,7 +121973,8 @@ static const char* const kV_Diff_SelectLine[] = {
     "選擇%{side}第 %{line} 行",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Seleccionar %{side}, línea %{line}"};
 static const char* const kV_Diff_SourceLine[] = {"%{side} line %{line}",
                                                  "%{side} %{line} 行目",
                                                  "%{side} linha %{line}",
@@ -117914,7 +121983,8 @@ static const char* const kV_Diff_SourceLine[] = {"%{side} line %{line}",
                                                  "%{side}第 %{line} 行",
                                                  nullptr,
                                                  nullptr,
-                                                 nullptr};
+                                                 nullptr,
+                                                 "%{side}, línea %{line}"};
 static const char* const kV_Diff_UnchangedLines[] = {
     "%{count} unchanged lines",
     "変更されていない %{count} 行",
@@ -117924,10 +121994,11 @@ static const char* const kV_Diff_UnchangedLines[] = {
     "%{count} 行未變更內容",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "%{count} líneas sin cambios"};
 static const char* const kV_Diff_UndoResolution[] = {
     "Undo", "元に戻す", "Desfazer", "Отменить", "撤销",
-    "復原", nullptr,    nullptr,    nullptr};
+    "復原", nullptr,    nullptr,    nullptr,    "Deshacer"};
 static const char* const kV_Diff_Viewer[] = {"Diff for %{name}",
                                              "%{name} の差分",
                                              "Diff de %{name}",
@@ -117936,7 +122007,8 @@ static const char* const kV_Diff_Viewer[] = {"Diff for %{name}",
                                              "%{name} 的差異",
                                              nullptr,
                                              nullptr,
-                                             nullptr};
+                                             nullptr,
+                                             "Diferencias de %{name}"};
 static const char* const kV_Diff_ViewerFiles[] = {
     "Diff for %{count} files",
     "%{count} 個のファイルの差分",
@@ -117946,16 +122018,17 @@ static const char* const kV_Diff_ViewerFiles[] = {
     "%{count} 個檔案的差異",
     nullptr,
     nullptr,
-    nullptr};
-static const char* const kV_Dock_Close[] = {"Close",   "閉じる", "Fechar",
-                                            "Закрыть", "关闭",   "關閉",
-                                            "關閉",    "Chiudi", nullptr};
+    nullptr,
+    "Diferencias de %{count} archivos"};
+static const char* const kV_Dock_Close[] = {
+    "Close", "閉じる", "Fechar", "Закрыть", "关闭",
+    "關閉",  "關閉",   "Chiudi", nullptr,   "Cerrar"};
 static const char* const kV_Dock_Collapse[] = {
     "Collapse", "折りたたむ", "Recolher", "Свернуть", "隐藏",
-    "隱藏",     "收合",       "Nascondi", nullptr};
+    "隱藏",     "收合",       "Nascondi", nullptr,    "Contraer"};
 static const char* const kV_Dock_Expand[] = {
     "Expand", "展開", "Expandir", "Развернуть", "展开",
-    "展開",   "展開", "Espandi",  nullptr};
+    "展開",   "展開", "Espandi",  nullptr,      "Expandir"};
 static const char* const kV_Dock_Unavailable_Panel[] = {
     "This panel isn’t available in this version.",
     "このパネルはこのバージョンでは利用できません。",
@@ -117965,32 +122038,33 @@ static const char* const kV_Dock_Unavailable_Panel[] = {
     "目前版本無法顯示此面板。",
     "目前版本無法顯示此面板。",
     "Questo pannello non è disponibile in questa versione.",
-    nullptr};
+    nullptr,
+    "Este panel no está disponible en esta versión."};
 static const char* const kV_Dock_Unnamed[] = {
     "Unnamed", "名前なし", "Sem nome",   "Без названия", "未命名",
-    "未命名",  "未命名",   "Senza nome", nullptr};
-static const char* const kV_Dock_Zoom_In[] = {"Zoom In",   "最大化",  "Ampliar",
-                                              "Увеличить", "放大",    "放大",
-                                              "放大",      "Zoom In", nullptr};
+    "未命名",  "未命名",   "Senza nome", nullptr,        "Sin nombre"};
+static const char* const kV_Dock_Zoom_In[] = {
+    "Zoom In", "最大化", "Ampliar", "Увеличить", "放大",
+    "放大",    "放大",   "Zoom In", nullptr,     "Ampliar"};
 static const char* const kV_Dock_Zoom_Out[] = {
     "Zoom Out", "最大化解除", "Reduzir",  "Уменьшить", "缩小",
-    "縮小",     "縮小",       "Zoom Out", nullptr};
+    "縮小",     "縮小",       "Zoom Out", nullptr,     "Reducir"};
 static const char* const kV_DropdownButton_more_options[] = {
     "More options", "その他のオプション", "Mais opções", "Другие действия",
     "更多选项",     "更多選項",           "更多選項",    nullptr,
-    nullptr};
-static const char* const kV_Input_Clear[] = {"Clear",    "クリア", "Limpar",
-                                             "Очистить", "清除",   "清除",
-                                             "清除",     nullptr,  nullptr};
-static const char* const kV_Input_Copy[] = {"Copy",        "コピー", "Copiar",
-                                            "Скопировать", "复制",   "複製",
-                                            "複製",        nullptr,  nullptr};
-static const char* const kV_Input_Cut[] = {"Cut",      "切り取り", "Recortar",
-                                           "Вырезать", "剪切",     "剪切",
-                                           "剪下",     nullptr,    nullptr};
+    nullptr,        "Más opciones"};
+static const char* const kV_Input_Clear[] = {
+    "Clear", "クリア", "Limpar", "Очистить", "清除",
+    "清除",  "清除",   nullptr,  nullptr,    "Borrar"};
+static const char* const kV_Input_Copy[] = {
+    "Copy", "コピー", "Copiar", "Скопировать", "复制",
+    "複製", "複製",   nullptr,  nullptr,       "Copiar"};
+static const char* const kV_Input_Cut[] = {
+    "Cut",  "切り取り", "Recortar", "Вырезать", "剪切",
+    "剪切", "剪下",     nullptr,    nullptr,    "Cortar"};
 static const char* const kV_Input_Decrement[] = {
     "Decrement", "減らす", "Diminuir", "Уменьшить", "减少",
-    "減少",      "減少",   nullptr,    nullptr};
+    "減少",      "減少",   nullptr,    nullptr,     "Disminuir"};
 static const char* const kV_Input_Go_to_Definition[] = {"Go to Definition",
                                                         "定義へ移動",
                                                         "Ir para a definição",
@@ -117999,14 +122073,15 @@ static const char* const kV_Input_Go_to_Definition[] = {"Go to Definition",
                                                         "跳轉到定義",
                                                         "前往定義",
                                                         nullptr,
-                                                        nullptr};
+                                                        nullptr,
+                                                        "Ir a la definición"};
 static const char* const kV_Input_Hide_Password[] = {
     "Hide password", "パスワードを非表示", "Esconder senha", "Скрыть пароль",
     "隐藏密码",      "隱藏密碼",           "隱藏密碼",       nullptr,
-    nullptr};
+    nullptr,         "Ocultar contraseña"};
 static const char* const kV_Input_Increment[] = {
     "Increment", "増やす", "Aumentar", "Увеличить", "增加",
-    "增加",      "增加",   nullptr,    nullptr};
+    "增加",      "增加",   nullptr,    nullptr,     "Aumentar"};
 static const char* const kV_Input_Learn_Spelling[] = {"Learn Spelling",
                                                       "スペルを学習",
                                                       "Aprender ortografia",
@@ -118015,7 +122090,8 @@ static const char* const kV_Input_Learn_Spelling[] = {"Learn Spelling",
                                                       "學習拼字",
                                                       "學習拼字",
                                                       nullptr,
-                                                      nullptr};
+                                                      nullptr,
+                                                      "Aprender ortografía"};
 static const char* const kV_Input_No_Guesses_Found[] = {
     "No Guesses Found",
     "候補が見つかりません",
@@ -118025,19 +122101,28 @@ static const char* const kV_Input_No_Guesses_Found[] = {
     "找不到建議",
     "找不到建議",
     nullptr,
-    nullptr};
-static const char* const kV_Input_Paste[] = {"Paste",    "貼り付け", "Colar",
-                                             "Вставить", "粘贴",     "貼上",
-                                             "貼上",     nullptr,    nullptr};
+    nullptr,
+    "No hay sugerencias"};
+static const char* const kV_Input_Paste[] = {
+    "Paste", "貼り付け", "Colar", "Вставить", "粘贴",
+    "貼上",  "貼上",     nullptr, nullptr,    "Pegar"};
 static const char* const kV_Input_Replace[] = {
     "Replace", "置換", "Substituir", "Заменить", "替换",
-    "替換",    "取代", nullptr,      nullptr};
+    "替換",    "取代", nullptr,      nullptr,    "Reemplazar"};
 static const char* const kV_Input_Replace_All[] = {
-    "Replace All", "すべて置換", "Substituir tudo", "Заменить все", "全部替换",
-    "全部替換",    "全部取代",   nullptr,           nullptr};
-static const char* const kV_Input_Select_All[] = {
-    "Select All", "すべて選択", "Selecionar tudo", "Выбрать все", "全选",
-    "全選",       "全選",       nullptr,           nullptr};
+    "Replace All", "すべて置換",     "Substituir tudo", "Заменить все",
+    "全部替换",    "全部替換",       "全部取代",        nullptr,
+    nullptr,       "Reemplazar todo"};
+static const char* const kV_Input_Select_All[] = {"Select All",
+                                                  "すべて選択",
+                                                  "Selecionar tudo",
+                                                  "Выбрать все",
+                                                  "全选",
+                                                  "全選",
+                                                  "全選",
+                                                  nullptr,
+                                                  nullptr,
+                                                  "Seleccionar todo"};
 static const char* const kV_Input_Show_Code_Actions[] = {
     "Show Code Actions",
     "コード アクションの表示",
@@ -118047,20 +122132,21 @@ static const char* const kV_Input_Show_Code_Actions[] = {
     "顯示代碼操作",
     "顯示程式碼動作",
     nullptr,
-    nullptr};
+    nullptr,
+    "Mostrar acciones de código"};
 static const char* const kV_Input_Show_Password[] = {
-    "Show password", "パスワードを表示", "Mostrar senha", "Показать пароль",
-    "显示密码",      "顯示密碼",         "顯示密碼",      nullptr,
-    nullptr};
+    "Show password", "パスワードを表示",  "Mostrar senha", "Показать пароль",
+    "显示密码",      "顯示密碼",          "顯示密碼",      nullptr,
+    nullptr,         "Mostrar contraseña"};
 static const char* const kV_List_search_placeholder[] = {
     "Search...", "検索...", "Buscar…",    "Поиск…", "搜索...",
-    "搜索...",   "搜尋...", "Ricerca...", nullptr};
-static const char* const kV_Pagination_next[] = {"Next",   "次へ",   "Próxima",
-                                                 "Вперёд", "下一页", "下一頁",
-                                                 "下一頁", nullptr,  nullptr};
+    "搜索...",   "搜尋...", "Ricerca...", nullptr,  "Buscar…"};
+static const char* const kV_Pagination_next[] = {
+    "Next",   "次へ",   "Próxima", "Вперёд", "下一页",
+    "下一頁", "下一頁", nullptr,   nullptr,  "Siguiente"};
 static const char* const kV_Pagination_previous[] = {
     "Previous", "前へ",   "Anterior", "Назад", "上一页",
-    "上一頁",   "上一頁", nullptr,    nullptr};
+    "上一頁",   "上一頁", nullptr,    nullptr, "Anterior"};
 static const char* const kV_Questionnaire_error_optional[] = {
     "Choose an answer or skip this question.",
     "回答を選択するか、この質問をスキップしてください。",
@@ -118070,7 +122156,8 @@ static const char* const kV_Questionnaire_error_optional[] = {
     "請選擇一個答案，或跳過此題。",
     "請選擇一個答案，或跳過此題。",
     nullptr,
-    nullptr};
+    nullptr,
+    "Elige una respuesta u omite esta pregunta."};
 static const char* const kV_Questionnaire_error_required[] = {
     "Choose an answer to continue.",
     "続行するには回答を選択してください。",
@@ -118080,13 +122167,14 @@ static const char* const kV_Questionnaire_error_required[] = {
     "請選擇一個答案後繼續。",
     "請選擇一個答案後繼續。",
     nullptr,
-    nullptr};
+    nullptr,
+    "Elige una respuesta para continuar."};
 static const char* const kV_Questionnaire_next[] = {
     "Next",   "次へ",   "Próxima", "Далее", "下一题",
-    "下一題", "下一題", nullptr,   nullptr};
+    "下一題", "下一題", nullptr,   nullptr, "Siguiente"};
 static const char* const kV_Questionnaire_previous[] = {
     "Previous", "前へ",   "Anterior", "Назад", "上一题",
-    "上一題",   "上一題", nullptr,    nullptr};
+    "上一題",   "上一題", nullptr,    nullptr, "Anterior"};
 static const char* const kV_Questionnaire_progress[] = {
     "Question %{current} of %{total}",
     "質問 %{current}/%{total}",
@@ -118096,19 +122184,35 @@ static const char* const kV_Questionnaire_progress[] = {
     "第 %{current} 題，共 %{total} 題",
     "第 %{current} 題，共 %{total} 題",
     nullptr,
-    nullptr};
+    nullptr,
+    "Pregunta %{current} de %{total}"};
 static const char* const kV_Questionnaire_skip[] = {
     "Skip", "スキップ", "Pular", "Пропустить", "跳过",
-    "跳過", "跳過",     nullptr, nullptr};
+    "跳過", "跳過",     nullptr, nullptr,      "Omitir"};
 static const char* const kV_Questionnaire_submit[] = {
     "Submit", "送信", "Enviar", "Отправить", "提交",
-    "提交",   "提交", nullptr,  nullptr};
+    "提交",   "提交", nullptr,  nullptr,     "Enviar"};
+static const char* const kV_Rating_Star[] = {
+    "Rate {value} out of {max}",
+    "{max} 段階中 {value} を評価",
+    "Avaliar {value} de {max}",
+    "Оценить {value} из {max}",
+    "评分 {value}（满分 {max}）",
+    "評分 {value}（滿分 {max}）",
+    "評分 {value}（滿分 {max}）",
+    nullptr,
+    nullptr,
+    "Calificar {value} de {max}"};
 static const char* const kV_Select_placeholder[] = {
-    "Please select", "選択してください", "Escolha",   "Выберите", "请选择",
-    "請選擇",        "請選擇",           "Seleziona", nullptr};
+    "Please select", "選択してください",
+    "Escolha",       "Выберите",
+    "请选择",        "請選擇",
+    "請選擇",        "Seleziona",
+    nullptr,         "Selecciona una opción"};
 static const char* const kV_Settings_Reset_All[] = {
-    "Reset All", "すべてリセット", "Restaurar tudo", "Сбросить все", "重置全部",
-    "重置全部",  "全部重設",       "Resetta Tutto",  nullptr};
+    "Reset All", "すべてリセット",  "Restaurar tudo", "Сбросить все",
+    "重置全部",  "重置全部",        "全部重設",       "Resetta Tutto",
+    nullptr,     "Restablecer todo"};
 static const char* const kV_Settings_no_results[] = {
     "No matching settings",
     "一致する設定がありません",
@@ -118118,7 +122222,8 @@ static const char* const kV_Settings_no_results[] = {
     "沒有相符的設定",
     "沒有相符的設定",
     "Nessuna impostazione corrispondente",
-    nullptr};
+    nullptr,
+    "Ningún ajuste coincide"};
 static const char* const kV_Settings_no_results_description[] = {
     "Try a different keyword.",
     "別のキーワードをお試しください。",
@@ -118128,17 +122233,18 @@ static const char* const kV_Settings_no_results_description[] = {
     "請嘗試其他關鍵字。",
     "請嘗試其他關鍵字。",
     "Prova con un'altra parola chiave.",
-    nullptr};
+    nullptr,
+    "Prueba con otra palabra."};
 static const char* const kV_Settings_search_placeholder[] = {
     "Search...", "検索...", "Buscar…",    "Поиск…", "搜索...",
-    "搜索...",   "搜尋...", "Ricerca...", nullptr};
+    "搜索...",   "搜尋...", "Ricerca...", nullptr,  "Buscar…"};
 static const char* const kV_Speech_Start[] = {
     "Dictate",  "音声入力", "Ditar", "Диктовать", "语音输入",
-    "語音輸入", "語音輸入", nullptr, nullptr};
+    "語音輸入", "語音輸入", nullptr, nullptr,     "Dictar"};
 static const char* const kV_Speech_Stop[] = {
-    "Stop dictation",      "音声入力を停止", "Parar o ditado",
-    "Остановить диктовку", "停止语音输入",   "停止語音輸入",
-    "停止語音輸入",        nullptr,          nullptr};
+    "Stop dictation", "音声入力を停止", "Parar o ditado", "Остановить диктовку",
+    "停止语音输入",   "停止語音輸入",   "停止語音輸入",   nullptr,
+    nullptr,          "Detener dictado"};
 static const char* const kV_Speech_Unavailable[] = {"Dictation unavailable",
                                                     "音声入力は利用できません",
                                                     "Ditado indisponível",
@@ -118147,7 +122253,8 @@ static const char* const kV_Speech_Unavailable[] = {"Dictation unavailable",
                                                     "語音輸入不可用",
                                                     "語音輸入不可用",
                                                     nullptr,
-                                                    nullptr};
+                                                    nullptr,
+                                                    "Dictado no disponible"};
 static const char* const kV_Table_SortBy[] = {"Sort by %{column}",
                                               "%{column} で並べ替え",
                                               "Ordenar por %{column}",
@@ -118156,8 +122263,8 @@ static const char* const kV_Table_SortBy[] = {"Sort by %{column}",
                                               "按 %{column} 排序",
                                               "依 %{column} 排序",
                                               nullptr,
-                                              nullptr};
-
+                                              nullptr,
+                                              "Ordenar por %{column}"};
 static const char* const kV_Table_SortPriority[] = {
     "Sort by %{column}, priority %{priority}",
     nullptr,
@@ -118167,7 +122274,8 @@ static const char* const kV_Table_SortPriority[] = {
     "按 %{column} 排序，優先級 %{priority}",
     nullptr,
     nullptr,
-    nullptr};
+    nullptr,
+    "Ordenar por %{column}, prioridad %{priority}"};
 
 extern const LocaleRow kLocaleRows[] = {
     {"Attachment.Remove", kV_Attachment_Remove},
@@ -118212,6 +122320,7 @@ extern const LocaleRow kLocaleRows[] = {
     {"ComboBox.search_placeholder", kV_ComboBox_search_placeholder},
     {"Command.empty", kV_Command_empty},
     {"Command.placeholder", kV_Command_placeholder},
+    {"Copy", kV_Copy},
     {"DatePicker.placeholder", kV_DatePicker_placeholder},
     {"DatePicker.time", kV_DatePicker_time},
     {"Dialog.cancel", kV_Dialog_cancel},
@@ -118285,6 +122394,7 @@ extern const LocaleRow kLocaleRows[] = {
     {"Questionnaire.progress", kV_Questionnaire_progress},
     {"Questionnaire.skip", kV_Questionnaire_skip},
     {"Questionnaire.submit", kV_Questionnaire_submit},
+    {"Rating.Star", kV_Rating_Star},
     {"Select.placeholder", kV_Select_placeholder},
     {"Settings.Reset All", kV_Settings_Reset_All},
     {"Settings.no_results", kV_Settings_no_results},
@@ -118296,7 +122406,7 @@ extern const LocaleRow kLocaleRows[] = {
     {"Table.SortBy", kV_Table_SortBy},
     {"Table.SortPriority", kV_Table_SortPriority},
 };
-extern const int kLocaleRowCount = 125;
+extern const int kLocaleRowCount = dimofi(kLocaleRows);
 
 }
 }
@@ -118715,6 +122825,10 @@ PopupMenu* PopupMenu::ItemAccessibilityLabel(Str label) {
     }
     return this;
 }
+bool MenuItem::IsMenuItem() const {
+    return kind != MenuItemKind::Separator && kind != MenuItemKind::Label;
+}
+
 Str MenuItem::A11yLabel() const {
     if (kind == MenuItemKind::Separator) return {};
     return kind == MenuItemKind::ElementItem ? accessibilityLabel : label;
@@ -119050,7 +123164,7 @@ El* PopupMenu::IntoEl() {
     for (int k = 0; k < nItems; k++) {
         shown[k] = !filtering || MenuItemMatches(items[k], f);
         anyShown |= shown[k];
-        if (shown[k] && items[k].kind != MenuItemKind::Separator) {
+        if (shown[k] && items[k].IsMenuItem()) {
             setSize++;
         }
     }
@@ -119244,28 +123358,29 @@ El* PopupMenu::IntoEl() {
         }
         bool lit =
             selected == i && !it.disabled && it.kind != PopupMenuItem::Label;
-        El* row =
-            Div(a)
-                ->Role(AccessibilityRole::MenuItem)
+        El* row = Div(a)
+                      ->FlexRowDir(cx->app)
+                      ->W(kFill)
+                      ->MinH(itemH)
+                      ->PadX(Rems(cx, 0.5f))
+                      ->Gap(gap)
+                      ->ItemsCenter()
+                      ->JustifyBetween()
+                      ->Radius(radius)
+
+                      ->SuppressTextSelection();
+        if (it.IsMenuItem()) {
+            row->Role(AccessibilityRole::MenuItem)
                 ->AriaLabel(it.A11yLabel())
                 ->AriaPositionInSet(++position)
                 ->AriaSizeOfSet(setSize)
                 ->AriaSelected(lit)
-                ->AriaDisabled(it.disabled || it.kind == MenuItemKind::Label)
+                ->AriaDisabled(it.disabled)
                 ->AriaToggled((it.checked || it.checkable)
                                   ? (it.checked ? AccessibilityToggled::True
                                                 : AccessibilityToggled::False)
-                                  : AccessibilityToggled::Unset)
-                ->FlexRowDir(cx->app)
-                ->W(kFill)
-                ->MinH(itemH)
-                ->PadX(Rems(cx, 0.5f))
-                ->Gap(gap)
-                ->ItemsCenter()
-                ->JustifyBetween()
-                ->Radius(radius)
-
-                ->SuppressTextSelection();
+                                  : AccessibilityToggled::Unset);
+        }
         bool danger = it.kind == MenuItemKind::Item && it.danger;
         if (lit) {
             row->Bg(danger ? Background(RgbaOpacity(th.danger, 0.12f))
@@ -119367,26 +123482,19 @@ El* PopupMenu::IntoEl() {
                             ->Shrink0());
         }
         if (it.kind != PopupMenuItem::Label) {
-            if (it.submenu) {
-
-                if (!it.disabled) {
-                    BindClick(row, StrDup(a, fmt("%d", i)),
-                              ListenerArg(submenuClick, i));
-                } else {
-
-                    row->PathId(StrDup(a, fmt("%d", i)));
-                }
+            if (it.disabled) {
+                row->PathId(StrDup(a, fmt("%d", i)));
+            } else if (it.submenu) {
+                BindClick(row, StrDup(a, fmt("%d", i)),
+                          ListenerArg(submenuClick, i));
                 row->OnHover(ListenerArg(submenuHover, i));
-            } else if (!it.disabled && it.isLink && it.href.s) {
+            } else if (it.isLink && it.href.s) {
                 BindClick(row, StrDup(a, fmt("%d", i)),
                           ListenerArg(linkClick, (int64_t)&it.href));
                 row->OnHover(ListenerArg(hover, i));
-            } else if (!it.disabled) {
+            } else {
                 BindClick(row, StrDup(a, fmt("%d", i)), ListenerArg(click, i));
 
-                row->OnHover(ListenerArg(hover, i));
-            } else {
-                row->PathId(StrDup(a, fmt("%d", i)));
                 row->OnHover(ListenerArg(hover, i));
             }
         }
@@ -119640,7 +123748,11 @@ bool ContextMenuOpenFromKeyboard(Ctx* cx, Entity<ContextMenuState> state) {
         }
         Ctx menuCx = *cx;
         menuCx.self = state.id;
-        return ContextMenuOpenAt(context, &menuCx, bounds.x,
+
+        float x = LayoutIsRtl(cx->app)
+                      ? std::max(bounds.x, bounds.Right() - 1.f)
+                      : bounds.x;
+        return ContextMenuOpenAt(context, &menuCx, x,
                                  std::max(bounds.y, bounds.Bottom() - 1.f),
                                  bounds);
     }
@@ -122139,23 +126251,24 @@ El* NotificationList::IntoEl() {
                         break;
                 }
             }
-            bool hasIcon = iconName != IconName::None;
-            if (hasIcon) {
 
+            constexpr float firstLineRems = 1.25f;
+            constexpr float textLineHeight = firstLineRems / 0.875f;
+            if (iconName != IconName::None) {
                 card->Child(Div(a)
-                                ->Absolute()
-                                ->Top(18)
-                                ->InsetS(Rems(cx, 1.f), cx->app)
+                                ->FlexRow()
+                                ->Shrink0()
+                                ->SelfStart()
+                                ->H(Rems(cx, firstLineRems))
+                                ->ItemsCenter()
                                 ->Child(IconEl(a, iconName, Rems(cx, 1.f))
                                             ->Fg(iconFg)));
             }
             El* body = Div(a)->FlexCol()->Flex1()->ClipX()->ClipY();
-            if (hasIcon) {
-                body->PadS(Rems(cx, 1.5f), cx->app);
-            }
             if (len(item.title) > 0) {
                 body->Child(TextEl(a, item.title)
                                 ->Font(14)
+                                ->LineHeight(textLineHeight)
                                 ->Semibold()
                                 ->Fg(th.foreground)
                                 ->Wrap()
@@ -122164,6 +126277,7 @@ El* NotificationList::IntoEl() {
             if (len(item.message) > 0) {
                 body->Child(TextEl(a, item.message)
                                 ->Font(14)
+                                ->LineHeight(textLineHeight)
                                 ->Fg(th.foreground)
                                 ->Wrap()
                                 ->W(kFill));
@@ -122509,7 +126623,7 @@ bool CrossLine::ShowHorizontal() const {
 
 El* CrossLine::IntoEl(Ctx* cx) const {
     const Theme& theme = ThemeNow(cx->app);
-    Rgba color = dashed ? RgbaMixHsl(theme.border, theme.foreground, .8f)
+    Rgba color = dashed ? RgbaMixHsl(theme.border, theme.foreground, .2f)
                         : RgbaOpacity(theme.foreground, .08f);
     float width = dashed ? 0 : thickness;
     El* root = Div(cx->a)->SizeFull()->Absolute()->Top(0)->Left(0);
@@ -124592,8 +128706,8 @@ El* Radio::IntoEl() {
     refiner.Apply(row);
     row->Child(dot);
     if (label.s || hint.s || len(children) > 0) {
-        El* col =
-            ChoiceLabelColumn(cx, dot, box, label, hint, size, disabled, false);
+        dot->MarginT(box * 0.125f);
+        El* col = ChoiceLabelColumn(cx, label, hint, size, disabled, false);
         for (El* child : children) {
             col->Child(child);
         }
@@ -124652,15 +128766,13 @@ RadioGroup* RadioGroup::OnChange(Listener fn) {
 El* RadioGroup::IntoEl() {
 
     IdScope scope(cx, id);
-
     El* group = gpui::RadioGroup::New(
         cx, id, horizontal ? Axis::Horizontal : Axis::Vertical);
-    El* base = Div(cx->a)->Gap(Rems(cx, 0.75f));
-    group->Child(base);
+    group->Gap(Rems(cx, 0.75f));
     if (horizontal) {
-        base->FlexRowDir(cx->app)->W(kFill)->FlexWrap();
+        group->FlexRowDir(cx->app)->ItemsCenter()->FlexWrap();
     } else {
-        base->FlexCol();
+        group->FlexCol();
     }
     for (int i = 0; i < len(radios); i++) {
         Radio* r = radios[i];
@@ -124672,7 +128784,7 @@ El* RadioGroup::IntoEl() {
         if (onClick.IsValid()) {
             r->OnClick(ListenerArg(onClick, i));
         }
-        base->Child(
+        group->Child(
             r->IntoEl()->AriaPositionInSet(i + 1)->AriaSizeOfSet(len(radios)));
     }
     return group;
@@ -124708,6 +128820,17 @@ void RatingState::OnStarClick(RatingState* self, Ctx* cx, const ClickEvent*,
         ClickEvent ev = {};
         ListenerCall(cx->app, cx->win, ListenerFill(self->onClick, v), &ev);
     }
+}
+
+static void RatingStarFocusShadow(PaintCtx* paint, El* star, void*) {
+    if (!paint) return;
+    Window* win = paint->window;
+    if (!star->style.focusId || star->style.focusId != WindowFocusedId(win) ||
+        !WindowLastInputWasKeyboard(win)) {
+        return;
+    }
+    BoxShadow shadow{0, 0, 0, 2, ThemeNow(paint->app).ring};
+    star->Shadows(&shadow, 1);
 }
 
 Rating* Rating::New(Ctx* cx, Str id) {
@@ -124772,18 +128895,21 @@ El* Rating::IntoEl() {
         bool filled = i <= shown;
 
         bool lit = filled || hovered >= i;
+        TrArg args[] = {{"value", fmt("%d", i)}, {"max", fmt("%d", max)}};
         El* star =
-            Div(a)
+            gpui::Button::New(cx, ElementIdInteger(a, (uint64_t)i), disabled,
+                              ListenTo(st, &RatingState::OnStarClick, i))
+                ->AriaLabel(
+                    StrDup(a, TrFmtTemp("Rating.Star", args, dimofi(args))))
                 ->Pad(Rems(cx, 0.125f))
                 ->Shrink0()
                 ->Child(IconEl(a, filled ? IconName::StarFill : IconName::Star,
                                UiIconPx(cx, size))
                             ->Fg(lit ? activeC : th.foreground));
         if (!disabled) {
-
-            BindPathClick(star, StrDup(a, fmt("%d", i)),
-                          ListenTo(st, &RatingState::OnStarClick, i));
             star->OnHover(ListenTo(st, &RatingState::OnStarHover, i));
+            star->Radius(th.radius);
+            star->prePaint = &RatingStarFocusShadow;
         }
         row->Child(star);
     }
@@ -125540,14 +129666,19 @@ SearchableGroup* SearchableGroup::Items(const SearchableListItem* values,
 }
 
 bool SearchableGroup::MatchedRows(Str query, Vec<int>* rows) const {
-    int found = 0;
+    int before = len(*rows);
     for (int i = 0; i < len(items); i++) {
         if (SearchableItemMatches(&items[i], query)) {
             VecAppend(*rows, i);
-            found++;
         }
     }
-    return found > 0 || LabelQueryMatches(title, query);
+    if (len(*rows) != before) return true;
+    if (!LabelQueryMatches(title, query)) return false;
+
+    for (int i = 0; i < len(items); i++) {
+        VecAppend(*rows, i);
+    }
+    return true;
 }
 
 bool SearchableGroup::Matches(Str query) const {
@@ -125864,18 +129995,31 @@ void SearchableListState::SelectedValues(Vec<Str>* out) const {
     }
 }
 
-bool SearchableListState::AddSelectedIndex(IndexPath index) {
-    int flat = SearchableListFlatIndex(this, index);
+static int SelectionIndexOfValue(const SearchableListState* s,
+                                 const SearchableItem* items, int nItems,
+                                 Str value);
+
+static bool SearchableListAddValue(SearchableListState* s, int flat) {
     if (flat < 0) {
         return false;
     }
-    for (int i = 0; i < len(selected); i++) {
-        if (selected[i] == flat) {
-            return false;
+    Str value = s->items[flat].value;
+    if (SelectionIndexOfValue(s, s->items, s->nItems, value) >= 0) {
+        return false;
+    }
+    VecAppend(s->selected, flat);
+    return true;
+}
+
+bool SearchableListState::AddSelectedIndex(IndexPath index) {
+    int row = 0;
+    for (int i = 0; i < len(matches); i++) {
+        int flat = matches[i];
+        if (items[flat].section == index.section && row++ == index.row) {
+            return SearchableListAddValue(this, flat);
         }
     }
-    VecAppend(selected, flat);
-    return true;
+    return false;
 }
 
 bool SearchableListState::RemoveSelectedIndex(IndexPath index) {
@@ -125896,7 +130040,7 @@ bool SearchableListState::RemoveSelectedIndex(IndexPath index) {
 void SearchableListState::SetSelectedIndices(const IndexPath* indices, int n) {
     VecClear(selected);
     for (int i = 0; i < n; i++) {
-        AddSelectedIndex(indices[i]);
+        SearchableListAddValue(this, SearchableListFlatIndex(this, indices[i]));
     }
 }
 
@@ -126136,6 +130280,30 @@ SearchableList* SearchableList::ScrollBounce(bool v) {
     return this;
 }
 
+struct SearchableListPane {
+    SearchableListState* state;
+    ScrollBounceMetrics* scroll;
+    El* reveal;
+
+    static void PrePaint(PaintCtx*, El* body, void* data) {
+        auto* self = (SearchableListPane*)data;
+        auto* list = self->state;
+        if (list->open && list->menuItemsMaxH < 0 &&
+            list->heldItemsHeight <= 0 && body->h > 0) {
+            list->heldItemsHeight = body->h;
+        }
+        if (self->reveal && self->scroll && body->h > 0) {
+
+            float origin = self->reveal->y - body->y + body->PhysicalScrollY();
+            float offset = VirtualListScrollTo(
+                origin, self->reveal->h, body->scrollY, body->h, body->contentH,
+                ScrollStrategy::Top);
+            self->scroll->offset = offset;
+            LayoutSetScrollY(body, offset);
+        }
+    }
+};
+
 El* SearchableList::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
     SearchableListState* s = state.Get(cx);
@@ -126218,6 +130386,7 @@ El* SearchableList::IntoEl() {
                                           ->Fg(RgbaOpacity(th.mutedFg, 0.6f))));
     }
     Listener click = ListenTo(state, &SearchableListState::OnRowClick, 0);
+    El* reveal = nullptr;
     int lastSection = -1;
     for (int m = 0; m < len(s->matches); m++) {
         int ix = s->matches[m];
@@ -126316,6 +130485,9 @@ El* SearchableList::IntoEl() {
                           ListenerArg(click, m));
         }
         rows->Child(row);
+        if (revealSelected && len(s->selected) > 0 && ix == s->selected[0]) {
+            reveal = row;
+        }
     }
     Entity<ScrollBounceMetrics> met =
         ScrollBounceMetricsEntity(cx, StrL("searchable-list-bounce"), true);
@@ -126335,14 +130507,10 @@ El* SearchableList::IntoEl() {
             s->heldItemsHeight > 0) {
             pane->MinH(std::min(maxH, s->heldItemsHeight));
         }
-        pane->customUser = s;
-        pane->prePaint = [](PaintCtx*, El* body, void* data) {
-            auto* list = (SearchableListState*)data;
-            if (list->open && list->menuItemsMaxH < 0 &&
-                list->heldItemsHeight <= 0 && body->h > 0) {
-                list->heldItemsHeight = body->h;
-            }
-        };
+        auto* probe = ArenaNew<SearchableListPane>(a);
+        *probe = {s, m, reveal};
+        pane->customUser = probe;
+        pane->prePaint = &SearchableListPane::PrePaint;
     }
     if (m) {
         gpui::ScrollBounce* bounce =
@@ -126840,6 +131008,7 @@ void SelectToggleOpen(SearchableListState* s, Ctx* cx) {
         return;
     }
     s->open = !s->open;
+    s->revealSelectedOnOpen = s->open;
 
     if (s->open) {
         s->previousFocus = WindowFocused(cx->win);
@@ -127019,6 +131188,10 @@ El* Select::IntoEl() {
             maxItemsHeight = fminf(maxItemsHeight, s->menuItemsMaxH);
         list->MaxH(maxItemsHeight);
         list->itemsPaneOut = &itemsPane;
+        if (s) {
+            list->revealSelected = s->revealSelectedOnOpen;
+            s->revealSelectedOnOpen = false;
+        }
         if (scrollBounce >= 0) list->ScrollBounce(scrollBounce == 1);
         if (emptyEl) {
             list->Empty(emptyEl);
@@ -128742,6 +132915,12 @@ El* Settings::IntoEl() {
     int lastSection = -2;
     int selected = shown.pageIx;
     int selectedGroup = shown.groupIx;
+    bool unfold = false;
+    if (st) {
+        unfold = st->sidebarPage < 0 ? selectedGroup >= 0
+                                     : st->sidebarPage != selected;
+        st->sidebarPage = selected;
+    }
     for (SettingsSidebarPage entry : SidebarPages(query)) {
         if (entry.sectionIx != lastSection) {
             lastSection = entry.sectionIx;
@@ -128769,6 +132948,7 @@ El* Settings::IntoEl() {
                 ->Active(pageActive)
                 ->OnClick(
                     ListenTo(state, &SettingsState::OnPageClick, (int64_t)i));
+        item->openRequest = unfold && pageShown;
         if (p.icon != IconName::None) {
             item->Icon(p.icon);
         }
@@ -128990,8 +133170,8 @@ El* Sheet::IntoEl(WinSize win) {
     bool horizontal =
         placement == SheetPlacement::Left || placement == SheetPlacement::Right;
 
-    float marginTop =
-        placement == SheetPlacement::Bottom ? 0.f : th.sheet.marginTop;
+    float titleBarH = th.sheet.marginTop;
+    float marginTop = placement == SheetPlacement::Bottom ? 0.f : titleBarH;
     El* surface = Div(a)
                       ->Id(StrL("sheet-content"))
                       ->Click(HashClickId(StrL("sheet-content")))
@@ -129082,9 +133262,14 @@ El* Sheet::IntoEl(WinSize win) {
     if (overlay) {
         backdrop = Div(a)->Absolute()->Top(0)->Left(0)->W(viewW)->H(viewH)->Bg(
             th.overlay);
+
+        backdrop->Child(
+            Div(a)->Absolute()->Top(0)->Left(0)->W(viewW)->H(titleBarH)->Click(
+                ClickWinCaption));
     }
     return gpui::Sheet::New(cx)
         ->Overlay(backdrop)
+        ->DismissBeforeY(titleBarH)
         ->OverlayInteractive(overlay)
         ->OverlayClosable(overlay && overlayClosable)
         ->Surface(surface)
@@ -129745,6 +133930,12 @@ SidebarMenuItem* SidebarMenuItem::Child(SidebarMenuItem* item) {
     }
     return this;
 }
+SidebarMenuItem* SidebarMenuItem::Children(SidebarMenuItem* const* additions,
+                                           int count) {
+    for (int i = 0; i < count; i++) Child(additions[i]);
+    return this;
+}
+
 SidebarMenuItem* SidebarMenuItem::OnClick(Listener fn) {
     onClick = fn;
     return this;
@@ -129769,6 +133960,7 @@ El* SidebarMenuItem::IntoEl(Str id, SidebarNavigationBuild* navigation,
                 s->seeded = true;
                 s->open = defaultOpen;
             }
+            if (openRequest) s->open = true;
             s->clickToOpen = clickToOpen;
             s->clickToToggle = clickToToggle;
             s->onClick = onClick;
@@ -129851,10 +134043,14 @@ El* SidebarMenuItem::IntoEl(Str id, SidebarNavigationBuild* navigation,
                     ->Ghost()
                     ->WithSize(UiSize::XSmall)
                     ->TabStop(navigation == nullptr)
+                    ->Disabled(disabled)
 
                     ->AccessibilityLabel(fmt("Toggle %s submenu", label))
                     ->AriaExpanded(isOpen)
-                    ->OnClick(ListenTo(st, &SidebarMenuState::OnCaretClick))
+                    ->OnClick(
+                        disabled
+                            ? Listener{}
+                            : ListenTo(st, &SidebarMenuState::OnCaretClick))
                     ->IntoEl()
 
                     ->StopClick());
@@ -129930,6 +134126,12 @@ SidebarMenu* SidebarMenu::Child(SidebarMenuItem* item) {
     }
     return this;
 }
+SidebarMenu* SidebarMenu::Children(SidebarMenuItem* const* additions,
+                                   int count) {
+    for (int i = 0; i < count; i++) Child(additions[i]);
+    return this;
+}
+
 El* SidebarMenu::IntoEl(Str id) {
     IdScope scope(cx, id);
     El* col = Div(a)
@@ -130584,7 +134786,7 @@ El* Slider::IntoEl() {
             return thumb;
         }
         bool active = (focused && !start) ||
-                      (cx->win && cx->win->hoverId == thumbId) ||
+                      (!disabled && cx->win && cx->win->hoverId == thumbId) ||
                       (bind && bind->dragging && bind->dragStart == start);
 
         float progress = SpringValue(
@@ -130632,18 +134834,17 @@ El* Slider::IntoEl() {
         for (int i = 0; i < (range ? 2 : 1); i++) {
             float at = (range && i == 0) ? low : hi;
             int thumbId = ThumbClickId(vid, i);
-            vtrack->Child(ThumbRing(SliderThumb::New(cx)
-                                        ->Absolute()
-                                        ->Left((kH - kThumb) * 0.5f)
-                                        ->Top(w * (1.f - at) - kThumb * 0.5f)
-                                        ->W(kThumb)
-                                        ->H(kThumb)
-                                        ->Radius(th.radiusFull)
-                                        ->Bg(th.tokens.sliderThumb)
-                                        ->Border(1, thumbBorder)
-                                        ->Click(thumbId)
-                                        ->BindSlider(bind, axis),
-                                    thumbId, range && i == 0));
+            El* thumb = SliderThumb::New(cx)
+                            ->Absolute()
+                            ->Left((kH - kThumb) * 0.5f)
+                            ->Top(w * (1.f - at) - kThumb * 0.5f)
+                            ->W(kThumb)
+                            ->H(kThumb)
+                            ->Radius(th.radiusFull)
+                            ->Bg(th.tokens.sliderThumb)
+                            ->Border(1, thumbBorder);
+            if (!disabled) thumb->Click(thumbId)->BindSlider(bind, axis);
+            vtrack->Child(ThumbRing(thumb, thumbId, range && i == 0));
         }
         return root->W(kH)->H(w)->Child(vtrack);
     }
@@ -130701,7 +134902,7 @@ El* Slider::IntoEl() {
         }
         int thumbId = ThumbClickId(HashClickId(id.s ? id : StrL("slider")), i);
 
-        thumb->Click(thumbId)->BindSlider(bind, axis);
+        if (!disabled) thumb->Click(thumbId)->BindSlider(bind, axis);
         track->Child(ThumbRing(thumb, thumbId, range && i == 0));
     }
     root->H(kH)->Child(track);
@@ -132855,7 +137056,10 @@ static El* StepperTrigger(Arena* a, const Theme& th, StepperItem* it) {
         }
     }
 
-    El* trig = Div(a);
+    El* trig = Div(a)
+                   ->Id(ElementIdNamed(a, StrL("trigger"), (uint64_t)it->step))
+                   ->Role(AccessibilityRole::Button)
+                   ->AriaDisabled(it->disabled);
     if (it->layout == Axis::Horizontal) {
         trig->FlexCol()->Gap(Rems(it->cx, 0.25f));
     } else {
@@ -132880,6 +137084,7 @@ El* StepperItem::IntoEl() {
                    ->Role(AccessibilityRole::ListItem)
                    ->AriaPositionInSet(step + 1)
                    ->AriaDisabled(disabled);
+    if (totalItems > 0) root->AriaSizeOfSet(totalItems);
     if (layout == Axis::Horizontal) {
         root->FlexRowDir(cx->app);
     } else {
@@ -132895,9 +137100,21 @@ El* StepperItem::IntoEl() {
     }
     refiner.Apply(root);
     El* trig = StepperTrigger(a, th, this);
+    if (cx->win) {
+        uint32_t key = KeyedKey(KeyedName(cx, trig->id),
+                                (uint32_t)HashClickId(StrL("stepper-focus")));
+        FocusHandle* focus = KeyedState<FocusHandle>(cx, key);
+        if (!focus->IsValid()) *focus = FocusHandleNew(cx->app);
+        if (!disabled || FocusHandleIsFocused(cx->win, *focus)) {
+            KeyboardFocusRing(trig)
+                ->TrackFocus(*focus)
+                ->TabIndex(0)
+                ->TabStop(!disabled)
+                ->FocusOnPress(!disabled);
+        }
+    }
     if (!disabled) {
-        BindClick(trig, ElementIdNamed(a, StrL("trigger"), (uint64_t)step),
-                  ListenerFill(onClick, step));
+        BindClick(trig, trig->id, ListenerFill(onClick, step));
     }
     root->Child(trig);
     if (!isLast) {
@@ -132960,7 +137177,8 @@ Stepper* Stepper::OnClick(Listener fn) {
 }
 
 El* Stepper::IntoEl() {
-    El* root = Div(a)->W(width);
+    IdScope scope(cx, id);
+    El* root = Div(a)->Id(id)->Role(AccessibilityRole::List)->W(width);
     if (layout == Axis::Horizontal) {
         root->FlexRowDir(cx->app);
     } else {
@@ -132973,6 +137191,7 @@ El* Stepper::IntoEl() {
         StepperItem* it = items[i];
         it->step = i;
         it->checkedStep = step;
+        it->totalItems = len(items);
         it->layout = layout;
         it->size = size;
         it->textCenter = textCenter;
@@ -133118,15 +137337,12 @@ El* Switch::IntoEl() {
             track->TipShowDelay(tooltipShowDelayMs);
         }
     }
-
     float inset = 2.f;
     float maxX = trackW - thumb - inset * 2;
-    float x = checked ? maxX : 0.f;
-    if (!disabled) {
 
-        x = SpringValue(cx, MotionId(id, StrL("switch-thumb")), x,
-                        th.motion.springMove);
-    }
+    float x = SpringValue(cx, MotionId(id, StrL("switch-thumb")),
+                          checked ? maxX : 0.f,
+                          th.motion.springMove.WithTravel(!disabled));
 
     El* thumbEl = SwitchThumb::New(cx, checked, disabled, &thumbStyles)
                       ->Absolute()
@@ -133591,6 +137807,21 @@ static void SyntaxScanTripleQuote(SyntaxLexer* lx, char quote) {
     }
 }
 
+int SyntaxMarkdownHeadingLevel(Str line) {
+    int start = 0;
+    while (start < len(line) && line.s[start] == ' ') start++;
+    if (start > 3) return 0;
+    int after = start;
+    while (after < len(line) && line.s[after] == '#') after++;
+    int level = after - start;
+    if (level > 6) return 0;
+    if (after < len(line) && line.s[after] != ' ' && line.s[after] != '\t' &&
+        line.s[after] != '\r' && line.s[after] != '\n') {
+        return 0;
+    }
+    return level;
+}
+
 static Str MdFenceMarker(Str line) {
     int first = 0;
     while (first < len(line) &&
@@ -133723,7 +137954,7 @@ static bool SyntaxNextMarkdown(SyntaxLexer* lx) {
             SyntaxEmit(lx, start, SyntaxTok::Literal);
             return true;
         }
-        if (c == '#') {
+        if (SyntaxMarkdownHeadingLevel(line) > 0) {
 
             lx->at = end;
             SyntaxEmit(lx, start, SyntaxTok::Title);
@@ -134239,8 +138470,8 @@ float TabRadius(TabVariant v, UiSize size, float radius, float radiusLg) {
     return TabBarRadius(v, size, radius, radiusLg);
 }
 
-FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius,
-                                     float radiusLg) {
+static FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius,
+                                            float radiusLg, float remScale) {
     FolderTabMetrics m;
     float themeR = radiusLg;
     switch (size) {
@@ -134270,9 +138501,17 @@ FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius,
             break;
     }
 
-    float cap = TabHeight(TabVariant::Folder, size) / 3.f;
+    float cap = TabHeight(TabVariant::Folder, size) * remScale / 3.f;
     m.radius = themeR < cap ? themeR : cap;
+    m.topPadding *= remScale;
+    m.paddingX *= remScale;
+    m.separatorHeight *= remScale;
     return m;
+}
+
+FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius,
+                                     float radiusLg) {
+    return FolderTabMetricsFor(size, radius, radiusLg, 1.f);
 }
 
 float TabOverhang(TabVariant v, UiSize size, float radius, float radiusLg) {
@@ -134679,8 +138918,6 @@ static TabStyle TabDisabled(TabVariant v, bool selected, const Theme& th) {
     return s;
 }
 
-static constexpr float kFolderTabGap = 4.f;
-
 static constexpr float kQuarterCircle = 0.5522848f;
 
 struct FolderShapePaint {
@@ -134795,6 +139032,12 @@ static float TabRevealPeek(UiSize size) {
     }
 }
 
+enum class RtlStart : uint8_t {
+    Pending,
+    Asked,
+    Started
+};
+
 struct TabBarScrollState {
     float offset = 0;
     TabRevealRun run = {};
@@ -134807,6 +139050,7 @@ struct TabBarScrollState {
     float geomScroll = 0;
     bool hasStrip = false;
     bool rtl = false;
+    RtlStart rtlStart = RtlStart::Pending;
 
     ~TabBarScrollState() {
         VecReset(clicks);
@@ -134859,7 +139103,7 @@ struct TabBarScrollState {
             hasPrev ? Unscrolled(self->tabs[left], scrollX) : TabRevealBox{},
             hasNext,
             hasNext ? Unscrolled(self->tabs[right], scrollX) : TabRevealBox{},
-            self->peek);
+            self->peek, self->rtl);
 
         float current = -scrollX;
         if (!self->run.active && to == current) {
@@ -134975,11 +139219,13 @@ static El* AttachTabContextMenu(TabBar* bar, El* tab, int index) {
 
 El* TabBar::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
-    float h = TabHeight(variant, size);
-    float innerH = TabInnerHeight(variant, size);
-    float padX = TabPadX(variant, size);
-    float gap = TabBarGap(variant, size);
-    float barPadX = TabBarPadX(variant, size);
+
+    float remScale = Rems(cx, 1.f) / 16.f;
+    float h = TabHeight(variant, size) * remScale;
+    float innerH = TabInnerHeight(variant, size) * remScale;
+    float padX = TabPadX(variant, size) * remScale;
+    float gap = TabBarGap(variant, size) * remScale;
+    float barPadX = TabBarPadX(variant, size) * remScale;
     float barRadius = TabBarRadius(variant, size, th.radius, th.radius * 1.5f);
     float radius = TabRadius(variant, size, th.radius, th.radius * 1.5f);
     float innerRadius =
@@ -134989,7 +139235,7 @@ El* TabBar::IntoEl() {
     bool rtl = LayoutIsRtl(cx->app);
     bool hasEnd = suffix || menu;
     FolderTabMetrics folderM =
-        folder ? FolderTabMetricsFor(size, th.radius, th.radiusLg)
+        folder ? FolderTabMetricsFor(size, th.radius, th.radiusLg, remScale)
                : FolderTabMetrics{};
 
     El* bar = gpui::Tabs::New(cx, id)
@@ -135048,10 +139294,23 @@ El* TabBar::IntoEl() {
             activeOnScroll =
                 ListenTo(scrollEntity, &TabBarScrollState::OnScroll);
         }
+        float startX = activeScrollX;
+        if (rtl && scrollState->rtlStart != RtlStart::Started) {
+            if (scrollState->hasStrip) {
+                if (startX == 0) {
+                    startX = std::max(
+                        0.f, scrollState->contentW - scrollState->viewport.w);
+                }
+                scrollState->rtlStart = RtlStart::Started;
+            } else if (scrollState->rtlStart == RtlStart::Pending) {
+                scrollState->rtlStart = RtlStart::Asked;
+                WindowRequestAnimationFrame(cx->win);
+            }
+        }
 
         float next =
             TabRevealStep(cx, MotionId(id, StrL("reveal")), &scrollState->run,
-                          activeScrollX, th.motion.springMove);
+                          startX, th.motion.springMove);
         if (next != activeScrollX) {
             activeScrollX = next;
             if (trackScroll) {
@@ -135234,9 +139493,10 @@ El* TabBar::IntoEl() {
             RaisedShadow(inner);
         }
 
-        float marginTop = TabMarginTop(variant, size);
+        float marginTop = TabMarginTop(variant, size) * remScale;
         if (marginTop > 0) {
-            tab->PadT(marginTop)->PadB(TabMarginBottom(variant, size));
+            tab->PadT(marginTop)
+                ->PadB(TabMarginBottom(variant, size) * remScale);
         }
         if (item.icon != IconName::None) {
 
@@ -135303,12 +139563,12 @@ El* TabBar::IntoEl() {
                            ->Absolute()
                            ->W(1)
                            ->H(folderM.separatorHeight)
-                           ->InsetE(-(kFolderTabGap / 2.f), cx->app)
+                           ->InsetE(-gap * 0.5f, cx->app)
                            ->Top(sepTop)
                            ->Bg(th.border));
         }
         if (folder && item.prefix && item.icon == IconName::None) {
-            inner->PadS(4, cx->app);
+            inner->PadS(Rems(cx, 0.25f), cx->app);
         }
         if (item.prefix) {
             El* prefixWrap = Div(a)->Child(item.prefix);
@@ -136549,6 +140809,7 @@ El* DataTable::BuildEl() {
             TableSetColEdge(s, c, columns[c].resizable, columns[c].hasPaddings,
                             columns[c].paddings.left,
                             columns[c].paddings.right);
+            s->colFit[c].selectable = columns[c].selectable;
             if (s->sortCol < 0 && columns[c].hasSort &&
                 columns[c].sort != ColumnSort::Default) {
                 s->sortCol = c;
@@ -143086,7 +147347,7 @@ TitleBar* TitleBar::New(Ctx* cx) {
     if (physicalSides) {
 
         t->bar->FlexRow()->PadL(pad);
-        t->content->PadS(inset, cx->app);
+        t->content->FlexRow()->PadL(inset);
     } else if (PlatSecondaryIsCommand() && LayoutIsRtl(cx->app)) {
         t->bar->PadL(pad)->PadR(inset);
     } else {
@@ -143283,6 +147544,12 @@ Tooltip* Tooltip::New(Ctx* cx, Str text) {
     return t;
 }
 
+Tooltip* Tooltip::New(Ctx* cx, Text text) {
+    Tooltip* tooltip = New(cx, text.string);
+    tooltip->textView = text.view;
+    return tooltip;
+}
+
 Tooltip* Tooltip::MaxW(float value) {
     maxWidth = value;
     return this;
@@ -143295,6 +147562,8 @@ El* Tooltip::IntoEl() {
         {0, 4.f, 6.f, -1.f, ink, false},
         {0, 2.f, 4.f, -2.f, ink, false},
     };
+    El* label = Text{text, textView}.IntoEl(cx);
+    if (!textView) label->Wrap();
     El* popup = gpui::Tooltip::New(cx, StrL("tooltip-popup"))
                     ->FlexRow()
                     ->ItemsCenter()
@@ -143310,8 +147579,7 @@ El* Tooltip::IntoEl() {
                     ->Font(14)
                     ->Gap(Rems(cx, 0.75f))
                     ->MaxW(maxWidth)
-                    ->Child(Div(a)->MinW(0)->ClipX()->ClipY()->Child(
-                        TextEl(a, text)->Wrap()));
+                    ->Child(Div(a)->MinW(0)->ClipX()->ClipY()->Child(label));
     return Div(a)->Child(popup);
 }
 
@@ -145077,6 +149345,44 @@ int HttpWaitMs(const HttpReq& req) {
     return req.waitMs < 0 ? 0 : req.waitMs > 0 ? req.waitMs : kHttpTimeoutMs;
 }
 
+bool HttpTruncatesErrorBody(const HttpReq& req, int status) {
+    return req.errorBodyBytes > 0 && (status < 200 || status >= 300);
+}
+
+int HttpResponseBodyLimit(const HttpReq& req, int status) {
+    if (HttpTruncatesErrorBody(req, status)) return req.errorBodyBytes;
+    return req.maxBodyBytes > 0 ? req.maxBodyBytes : kHttpMaxBody;
+}
+
+bool HttpDeclaredBodyTooLarge(const HttpReq& req, int status, Str value) {
+    if (req.maxBodyBytes <= 0 || status < 200 || status >= 300) return false;
+    value = StrTrimAscii(value);
+    uint64_t count = 0;
+    for (int i = 0; i < len(value); i++) {
+        unsigned digit = (unsigned)(value.s[i] - '0');
+        if (digit > 9) return false;
+
+        if (count <= (uint64_t)req.maxBodyBytes) count = count * 10 + digit;
+    }
+    return count > (uint64_t)req.maxBodyBytes;
+}
+
+HttpBodyProgress HttpAppendBufferedBody(const HttpReq& req, int status,
+                                        Vec<uint8_t>* body, const void* bytes,
+                                        int count) {
+    int room = HttpResponseBodyLimit(req, status) - len(*body);
+    bool truncate = HttpTruncatesErrorBody(req, status);
+    if (count > room && !truncate) return HttpBodyProgress::Refused;
+    int take = std::min(count, room);
+    if (take > 0) {
+        uint8_t* dst = VecAppendBlanks(*body, take);
+        if (!dst) return HttpBodyProgress::Refused;
+        memcpy(dst, bytes, (size_t)take);
+    }
+    return truncate && count >= room ? HttpBodyProgress::Complete
+                                     : HttpBodyProgress::More;
+}
+
 bool HttpUrlIsRemote(Str url) {
     if (!url.s || len(url) <= 0) {
         return false;
@@ -145126,12 +149432,12 @@ static HttpAsyncJob* HttpAsyncJobNew(const HttpReq& req,
         HttpAsyncJobFree(job);
         return nullptr;
     }
+    job->req = req;
     job->req.url = job->url;
     job->req.method = job->method;
     job->req.headers = len(job->headers) ? job->headers.els : nullptr;
     job->req.nHeaders = len(job->headers);
     job->req.body = job->body;
-    job->req.noRedirect = req.noRedirect;
     job->done = done;
     return job;
 }
@@ -145303,9 +149609,19 @@ static void FetchDone(FetchJob* job, HttpAsyncResult result) {
     }
 }
 
+static HttpReq ImageFetchRequest(Str url) {
+
+    HttpReq req;
+    req.url = url;
+    req.totalTimeoutMs = 60000;
+    req.maxBodyBytes = 32 * 1024 * 1024;
+    req.errorBodyBytes = 1024;
+    return req;
+}
+
 static void FetchWorker(FetchJob* job) {
     HttpRsp response;
-    bool ok = HttpGet(job->url, &response);
+    bool ok = HttpSend(ImageFetchRequest(job->url), &response);
     bool discard = FetchLand(job, ok, &response);
     Func0 done = job->done;
     HttpRspFree(&response);
@@ -145391,9 +149707,8 @@ FetchState HttpFetch(Str url, const uint8_t** bytes, int* len) {
     bool started = false;
     TaskId task = 0;
     if (base::PlatAsyncIo()) {
-        HttpReq req;
-        req.url = url;
-        started = HttpSendAsync(req, MkFunc1(FetchDone, job));
+        started =
+            HttpSendAsync(ImageFetchRequest(url), MkFunc1(FetchDone, job));
     } else {
         task = job->url.s ? ExecSpawn(MkFunc0(FetchWorker, job)) : 0;
         started = task != 0;
@@ -157421,7 +161736,7 @@ static El* MaterializeLink(MaterializeRequest* request) {
     for (int i = 0; i < count; i++) link->Child(children[i]);
     El* element = link->IntoEl();
 
-    if (link->href.s) {
+    if (!link->disabled && link->href.s) {
         OpenHref* open = ArenaNew<OpenHref>(cx->a);
         open->href = link->href;
         element->OnClick(MkFunc0(&RunOpenHref, open));
@@ -163095,7 +167410,7 @@ static bool NewEditorState(shell::StateBuild* build,
     input->kind = InputKind::Editor;
     input->mode.kind = LayoutModeKind::CodeEditor;
     input->focus = FocusHandleNew(build->app);
-    if (len(args[0].string)) InputSetValue(input, args[0].string);
+    if (len(args[0].string)) InputDefaultValue(input, args[0].string);
     state->language = language;
     return true;
 }
@@ -163116,9 +167431,11 @@ static constexpr shell::StateDescriptor component_shell_media_editor_kState = {
     "EditorState",
     component_shell_media_editor_kStateArgs,
     "Retained source-editor state initialized with local text and a syntax "
-    "language.",
+    "language. Selection ranges use UTF-16 offsets; `set_tab_size` takes 1 to "
+    "16 columns (default 2, spaces) and `hard_tabs` makes Tab insert a tab "
+    "character.",
     &NewEditorState,
-    {}};
+    shell::kEditorStateMethods};
 
 static constexpr ArgumentDescriptor component_shell_media_editor_kConstructorArgs[] = {
     {"state", SchemaEntity("EditorState")}};
@@ -180869,42 +185186,6 @@ Str CharacterReferenceDecode(Arena* a, Str value, uint8_t marker) {
 
 namespace gpui::shell {
 
-static const char kRoleNames[] =
-    "Unknown\0TextRun\0Cell\0Label\0Image\0Link\0Row\0ListItem\0ListMarker\0"
-    "TreeItem\0ListBoxOption\0MenuItem\0MenuListOption\0Paragraph\0CheckBox\0"
-    "RadioButton\0TextInput\0Button\0DefaultButton\0Pane\0RowHeader\0"
-    "ColumnHeader\0RowGroup\0List\0Table\0LayoutTableCell\0LayoutTableRow\0"
-    "LayoutTable\0Switch\0Menu\0MultilineTextInput\0SearchInput\0DateInput\0"
-    "DateTimeInput\0WeekInput\0MonthInput\0TimeInput\0EmailInput\0NumberInput\0"
-    "PasswordInput\0PhoneNumberInput\0UrlInput\0Abbr\0Alert\0AlertDialog\0"
-    "Application\0Article\0Audio\0Banner\0Blockquote\0Canvas\0Caption\0Caret\0"
-    "Code\0ColorWell\0ComboBox\0EditableComboBox\0Complementary\0Comment\0"
-    "ContentDeletion\0ContentInsertion\0ContentInfo\0Definition\0DescriptionLis"
-    "t\0"
-    "Details\0Dialog\0DisclosureTriangle\0Document\0EmbeddedObject\0Emphasis\0"
-    "Feed\0FigureCaption\0Figure\0Footer\0Form\0Grid\0GridCell\0Group\0Header\0"
-    "Heading\0Iframe\0IframePresentational\0ImeCandidate\0Keyboard\0Legend\0"
-    "LineBreak\0ListBox\0Log\0Main\0Mark\0Marquee\0Math\0MenuBar\0"
-    "MenuItemCheckBox\0MenuItemRadio\0MenuListPopup\0Meter\0Navigation\0Note\0"
-    "PluginObject\0ProgressIndicator\0RadioGroup\0Region\0RootWebArea\0Ruby\0"
-    "RubyAnnotation\0ScrollBar\0ScrollView\0Search\0Section\0SectionFooter\0"
-    "SectionHeader\0Slider\0SpinButton\0Splitter\0Status\0Strong\0Suggestion\0"
-    "SvgRoot\0Tab\0TabList\0TabPanel\0Term\0Time\0Timer\0TitleBar\0Toolbar\0"
-    "Tooltip\0Tree\0TreeGrid\0Video\0WebView\0Window\0PdfActionableHighlight\0"
-    "PdfRoot\0GraphicsDocument\0GraphicsObject\0GraphicsSymbol\0DocAbstract\0"
-    "DocAcknowledgements\0DocAfterword\0DocAppendix\0DocBackLink\0DocBiblioEntr"
-    "y\0"
-    "DocBibliography\0DocBiblioRef\0DocChapter\0DocColophon\0DocConclusion\0"
-    "DocCover\0DocCredit\0DocCredits\0DocDedication\0DocEndnote\0DocEndnotes\0"
-    "DocEpigraph\0DocEpilogue\0DocErrata\0DocExample\0DocFootnote\0DocForeword"
-    "\0"
-    "DocGlossary\0DocGlossRef\0DocIndex\0DocIntroduction\0DocNoteRef\0DocNotice"
-    "\0"
-    "DocPageBreak\0DocPageFooter\0DocPageHeader\0DocPageList\0DocPart\0DocPrefa"
-    "ce\0"
-    "DocPrologue\0DocPullquote\0DocQna\0DocSubtitle\0DocTip\0DocToc\0ListGrid\0"
-    "Terminal\0";
-
 static bool RoleNameMatches(Str snake, const char* variantName) {
     if (!snake || !variantName) return false;
     int at = 0;
@@ -180926,7 +185207,8 @@ static bool RoleNameMatches(Str snake, const char* variantName) {
 AccessibilityRole AccessibilityRoleFromName(Str name) {
     if (!name) return AccessibilityRole::None;
     int role = 1;
-    for (const char* at = kRoleNames; *at; at += strlen(at) + 1, role++) {
+    for (const char* at = AccessibilityRoleVariants(); *at;
+         at += strlen(at) + 1, role++) {
         if (RoleNameMatches(name, at)) return (AccessibilityRole)role;
     }
     return AccessibilityRole::None;
@@ -180934,7 +185216,10 @@ AccessibilityRole AccessibilityRoleFromName(Str name) {
 
 int AccessibilityRoleNameCount() {
     int count = 0;
-    for (const char* at = kRoleNames; *at; at += strlen(at) + 1) count++;
+    for (const char* at = AccessibilityRoleVariants(); *at;
+         at += strlen(at) + 1) {
+        count++;
+    }
     return count;
 }
 
@@ -184232,7 +188517,28 @@ static const char* const kAnchorNames[] = {
     "bottom_center", "bottom_right", "left_center", "right_center"};
 static const char* const kAxisNames[] = {"horizontal", "vertical"};
 static const char* const kModeNames[] = {"scrolling", "hover", "always"};
-static const char* const kMouseButtonNames[] = {"left", "right", "middle"};
+static const char* const kMouseButtonNames[] = {"left", "right", "middle",
+                                                "back", "forward"};
+static_assert((int)MouseButton::Left == 0 && (int)MouseButton::Right == 1 &&
+              (int)MouseButton::Middle == 2 &&
+              (int)MouseButton::NavigateBack == 3 &&
+              (int)MouseButton::NavigateForward == 4);
+
+const char* ScriptMouseButtonName(MouseButton button) {
+    int index = (int)button;
+    return index < dimofi(kMouseButtonNames) ? kMouseButtonNames[index]
+                                             : "left";
+}
+
+bool ScriptMouseButtonFromName(Str name, MouseButton* out) {
+    for (int i = 0; i < dimofi(kMouseButtonNames); i++) {
+        if (StrEq(name, kMouseButtonNames[i])) {
+            *out = (MouseButton)i;
+            return true;
+        }
+    }
+    return false;
+}
 
 static const CheckedVocabulary kCheckedVocabularies[] = {
     {"anchor", kAnchorNames},
@@ -185008,11 +189314,17 @@ void AppendComponentDeclarations(StrBuilder* out,
         out->Append(S(d->name));
         out->Append(StrL("Element = "));
 
-        const char* withheld[5] = {};
+        const char* candidates[] = {kRegisteredCommonBehaviors[0],
+                                    kRegisteredCommonBehaviors[1],
+                                    kRegisteredCommonBehaviors[2],
+                                    "role",
+                                    "transition",
+                                    "spring",
+                                    "loop",
+                                    "frames",
+                                    "spin"};
+        const char* withheld[dimof(candidates)] = {};
         int withheldCount = 0;
-        const char* candidates[5] = {
-            kRegisteredCommonBehaviors[0], kRegisteredCommonBehaviors[1],
-            kRegisteredCommonBehaviors[2], "role", "transition"};
         for (const char* behavior : candidates) {
             bool declared = false;
             for (const MethodDescriptor& method : d->methods) {
@@ -190551,6 +194863,16 @@ static bool SetSelectedRange(StateCall* call, void* state,
     return true;
 }
 
+static bool SelectedRange(StateCall* call, void* state,
+                          const ComponentDataValue*, int count) {
+    if (!Arity(call, count, 0, "selected_range")) return false;
+    const InputState* input = Input(state);
+    Selection selected = input->selectedRange;
+    call->out =
+        RangeData(call->a, InputValue(input), selected.start, selected.end);
+    return true;
+}
+
 static bool Replace(StateCall* call, void* state,
                     const ComponentDataValue* args, int count) {
     if (!Arity(call, count, 1, "replace")) return false;
@@ -190558,6 +194880,47 @@ static bool Replace(StateCall* call, void* state,
     if (!StringOf(call, &args[0], &text)) return false;
     InputReplaceTextInRange(Input(state), call->app, call->window, nullptr,
                             text);
+    shell_input_tokens_Changed(call);
+    call->out = ComponentDataValue::Null();
+    return true;
+}
+
+template <StateMethod operation>
+static bool EditorText(StateCall* call, void* state,
+                       const ComponentDataValue* args, int count) {
+    auto* editor = (EditorStateValue*)state;
+    return operation(call, &editor->text, args, count);
+}
+
+static bool SetSoftWrap(StateCall* call, void* state,
+                        const ComponentDataValue* args, int count) {
+    if (count != 1 || args[0].kind != DataKind::Boolean)
+        return call->Fail(StrL("set_soft_wrap expects (wrap: boolean)"));
+    auto* editor = (EditorStateValue*)state;
+    editor->text.input.softWrap = args[0].boolean;
+    shell_input_tokens_Changed(call);
+    call->out = ComponentDataValue::Null();
+    return true;
+}
+
+static bool SetTabSize(StateCall* call, void* state,
+                       const ComponentDataValue* args, int count) {
+    if (count < 1 || count > 2 || args[0].kind != DataKind::Number ||
+        (count == 2 && args[1].kind != DataKind::Boolean &&
+         args[1].kind != DataKind::Null)) {
+        return call->Fail(StrL(
+            "set_tab_size expects (tab_size: number, hard_tabs?: boolean)"));
+    }
+    double size = args[0].number;
+    if (!(size >= 1 && size <= 16) || floor(size) != size) {
+        return call->Fail(fmt(
+            "set_tab_size tab_size must be a whole number from 1 to 16, got %g",
+            size));
+    }
+    auto* editor = (EditorStateValue*)state;
+    editor->text.input.mode.tabSize = (int)size;
+    editor->text.input.mode.hardTabs =
+        count == 2 && args[1].kind == DataKind::Boolean && args[1].boolean;
     shell_input_tokens_Changed(call);
     call->out = ComponentDataValue::Null();
     return true;
@@ -190579,15 +194942,32 @@ static bool Replace(StateCall* call, void* state,
              &input_tokens::ReplaceRangeWithToken},                           \
             {"set_selected_range", "(range: InputRange): void", false,        \
              &input_tokens::SetSelectedRange},                                \
+            {"selected_range", "(): InputRange", true,                        \
+             &input_tokens::SelectedRange},                                   \
         {                                                                     \
             "replace", "(text: string): void", false, &input_tokens::Replace  \
         }                                                                     \
     }
 
-const StateMethodDescriptor kInputTokenStateMethods[8] =
+const StateMethodDescriptor kInputTokenStateMethods[9] =
     GPUI_INPUT_TOKEN_STATE_METHODS;
-const StateMethodDescriptor kTextareaTokenStateMethods[8] =
+const StateMethodDescriptor kTextareaTokenStateMethods[9] =
     GPUI_INPUT_TOKEN_STATE_METHODS;
+
+const StateMethodDescriptor kEditorStateMethods[6] = {
+    {"value", "(): string", true,
+     &input_tokens::EditorText<&input_tokens::Value>},
+    {"selected_range", "(): InputRange", true,
+     &input_tokens::EditorText<&input_tokens::SelectedRange>},
+    {"set_selected_range", "(range: InputRange): void", false,
+     &input_tokens::EditorText<&input_tokens::SetSelectedRange>},
+    {"replace", "(text: string): void", false,
+     &input_tokens::EditorText<&input_tokens::Replace>},
+    {"set_soft_wrap", "(wrap: boolean): void", false,
+     &input_tokens::SetSoftWrap},
+    {"set_tab_size", "(tab_size: number, hard_tabs?: boolean): void", false,
+     &input_tokens::SetTabSize},
+};
 
 #undef GPUI_INPUT_TOKEN_STATE_METHODS
 
@@ -190745,6 +195125,11 @@ struct MaterialBehavior {
     Str key;
     Str accessibilityLabel;
     Str href;
+    const shell::SpecOp* frames = nullptr;
+    const shell::SpecOp* dragPaths = nullptr;
+    shell::CallbackId onPathDrop = 0;
+    shell::CallbackId onSizeChange = 0;
+    float spinMs = 0;
     bool disabled = false;
     bool selected = false;
     bool checked = false;
@@ -190802,6 +195187,7 @@ struct MaterialBehavior {
     shell::CallbackId onChange = 0;
     shell::CallbackId onHover = 0;
     shell::CallbackId onMouseMove = 0;
+    shell::CallbackId onWindowMouseMove = 0;
     shell::CallbackId onOpenChange = 0;
     shell::CallbackId onConfirm = 0;
     shell::CallbackId onDismiss = 0;
@@ -190823,6 +195209,8 @@ struct MaterialBehavior {
 
     ShellMouseButtonBinding mouseDown = {};
     ShellMouseButtonBinding mouseUp = {};
+    ShellMouseButtonBinding windowMouseUp = {};
+    bool hasWindowMouseUp = false;
     bool hasMouseDown = false;
     bool hasMouseUp = false;
     shell::CallbackId onMouseDownOut = 0;
@@ -190845,6 +195233,8 @@ struct MaterialBehavior {
     const shell::SpecOp* dockCommands[8] = {};
     int dockCommandCount = 0;
 };
+
+static bool* gRetainedShellSpinners = nullptr;
 
 static const shell::Bridged* Arg(const shell::SpecOp& op, int at) {
     return at >= 0 && at < op.argCount ? &op.args[at] : nullptr;
@@ -190900,6 +195290,8 @@ static void ResolveBehavior(const shell::SpecNode* node,
                 out->onHover = op.callback;
             else if (StrEq(op.name, StrL("on_mouse_move")))
                 out->onMouseMove = op.callback;
+            else if (StrEq(op.name, StrL("on_window_mouse_move")))
+                out->onWindowMouseMove = op.callback;
             else if (StrEq(op.name, StrL("on_open_change")))
                 out->onOpenChange = op.callback;
             else if (StrEq(op.name, StrL("on_confirm")))
@@ -190910,6 +195302,8 @@ static void ResolveBehavior(const shell::SpecNode* node,
                 out->onStep = op.callback;
             else if (StrEq(op.name, StrL("on_resize")))
                 out->onResize = op.callback;
+            else if (StrEq(op.name, StrL("on_size_change")))
+                out->onSizeChange = op.callback;
             else if (StrEq(op.name, StrL("on_item_click")))
                 out->onItemClick = op.callback;
             else if (StrEq(op.name, StrL("on_link_click")))
@@ -190938,6 +195332,12 @@ static void ResolveBehavior(const shell::SpecNode* node,
             } else if (StrEq(op.name, StrL("on_mouse_down_middle"))) {
                 out->mouseDown.middle = op.callback;
                 out->hasMouseDown = true;
+            } else if (StrEq(op.name, StrL("on_mouse_down_back"))) {
+                out->mouseDown.back = op.callback;
+                out->hasMouseDown = true;
+            } else if (StrEq(op.name, StrL("on_mouse_down_forward"))) {
+                out->mouseDown.forward = op.callback;
+                out->hasMouseDown = true;
             } else if (StrEq(op.name, StrL("on_mouse_up_left"))) {
                 out->mouseUp.left = op.callback;
                 out->hasMouseUp = true;
@@ -190947,8 +195347,31 @@ static void ResolveBehavior(const shell::SpecNode* node,
             } else if (StrEq(op.name, StrL("on_mouse_up_middle"))) {
                 out->mouseUp.middle = op.callback;
                 out->hasMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_mouse_up_back"))) {
+                out->mouseUp.back = op.callback;
+                out->hasMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_mouse_up_forward"))) {
+                out->mouseUp.forward = op.callback;
+                out->hasMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_window_mouse_up_left"))) {
+                out->windowMouseUp.left = op.callback;
+                out->hasWindowMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_window_mouse_up_right"))) {
+                out->windowMouseUp.right = op.callback;
+                out->hasWindowMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_window_mouse_up_middle"))) {
+                out->windowMouseUp.middle = op.callback;
+                out->hasWindowMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_window_mouse_up_back"))) {
+                out->windowMouseUp.back = op.callback;
+                out->hasWindowMouseUp = true;
+            } else if (StrEq(op.name, StrL("on_window_mouse_up_forward"))) {
+                out->windowMouseUp.forward = op.callback;
+                out->hasWindowMouseUp = true;
             } else if (StrEq(op.name, StrL("on_mouse_down_out"))) {
                 out->onMouseDownOut = op.callback;
+            } else if (StrEq(op.name, StrL("on_drop"))) {
+                out->onPathDrop = op.callback;
             } else if (StrEq(op.name, StrL("on_scroll_wheel"))) {
                 out->onScrollWheel = op.callback;
             } else if (StrEq(op.name, StrL("on_pinch"))) {
@@ -190984,11 +195407,22 @@ static void ResolveBehavior(const shell::SpecNode* node,
         }
         if (StrEq(op.name, StrL("id")))
             out->key = AsString(op, 0);
-        else if (StrEq(op.name, StrL("accessibility_label")) ||
-                 StrEq(op.name, StrL("aria_label")))
+        else if (StrEq(op.name, StrL("frames")) && op.argCount > 1 &&
+                 op.args[0].kind == shell::BridgedKind::Number &&
+                 isfinite(op.args[0].number) && op.args[0].number > 0)
+            out->frames = &op;
+        else if (StrEq(op.name, StrL("spin")) && op.argCount == 1 &&
+                 op.args[0].kind == shell::BridgedKind::Number) {
+            float duration = AsNumber(op, 0);
+            if (isfinite(duration) && duration > 0)
+                out->spinMs = std::max(duration, 100.f);
+        } else if (StrEq(op.name, StrL("accessibility_label")) ||
+                   StrEq(op.name, StrL("aria_label")))
             out->accessibilityLabel = AsString(op, 0);
         else if (StrEq(op.name, StrL("href")))
             out->href = AsString(op, 0);
+        else if (StrEq(op.name, StrL("drag_paths")) && op.argCount > 0)
+            out->dragPaths = &op;
         else if (StrEq(op.name, StrL("disabled")))
             out->disabled = AsBool(op, 0, true);
         else if (StrEq(op.name, StrL("selected")))
@@ -191065,12 +195499,8 @@ static void ResolveBehavior(const shell::SpecNode* node,
         } else if (StrEq(op.name, StrL("frame_budget"))) {
             out->fpsFrameBudget = AsNumber(op, 0) / 1000.f;
         } else if (StrEq(op.name, StrL("mouse_button"))) {
-            Str button = AsString(op, 0);
-            out->mouseButton =
-                StrEq(button, StrL("right"))
-                    ? MouseButton::Right
-                    : (StrEq(button, StrL("middle")) ? MouseButton::Middle
-                                                     : MouseButton::Left);
+            shell::ScriptMouseButtonFromName(AsString(op, 0),
+                                             &out->mouseButton);
         } else if (StrEq(op.name, StrL("open_delay"))) {
             out->openDelayMs = (int)AsNumber(op, 0, 600);
         } else if (StrEq(op.name, StrL("close_delay"))) {
@@ -191225,6 +195655,15 @@ static void ApplyStateNode(Ctx* cx, const shell::SpecNode* state, El* target,
     El* resolved = Div(cx->a);
     uint32_t fields = 0;
     ApplyStyleNode(cx->a, state, resolved, &fields, error);
+    if (gRetainedShellSpinners && *gRetainedShellSpinners) {
+        if (fields & StyleFieldOpacity) *gRetainedShellSpinners = false;
+        for (const shell::SpecOp& op : state->ops) {
+            if (StrEq(op.name, StrL("visible")) ||
+                StrEq(op.name, StrL("invisible"))) {
+                *gRetainedShellSpinners = false;
+            }
+        }
+    }
     StateStyle style;
     style.style = resolved->style;
     style.set = fields;
@@ -191466,7 +195905,8 @@ static const shell::SpecOp* MotionFor(const shell::SpecNode* node,
     if (!node) return nullptr;
     for (const shell::SpecOp& op : node->ops) {
         if ((!StrEq(op.name, StrL("transition")) &&
-             !StrEq(op.name, StrL("spring"))) ||
+             !StrEq(op.name, StrL("spring")) &&
+             !StrEq(op.name, StrL("loop"))) ||
             !StrEq(AsString(op, 0), property))
             continue;
         found = &op;
@@ -191583,6 +196023,34 @@ static Str MotionIdentity(Ctx* cx, const shell::SpecNode* node,
     return StrDup(cx->a, fmt("gpui-shell-spec-%u", specId));
 }
 
+static float SampleShellLoop(Ctx* cx, uint32_t key, const shell::SpecOp& op) {
+    float from = AsNumber(op, 1);
+    float to = AsNumber(op, 2);
+    float duration = AsNumber(op, 3);
+
+    if (!isfinite(from) || !isfinite(to) || !isfinite(duration) ||
+        duration < 0.0000005f) {
+        return isfinite(to) ? to : 0.f;
+    }
+    Str value = AsString(op, 4);
+    Easing easing = Easing::EaseInOut();
+    if (StrEq(value, StrL("linear")))
+        easing = Easing::Linear();
+    else if (StrEq(value, StrL("ease-in")))
+        easing = Easing::EaseIn();
+    else if (StrEq(value, StrL("ease-out")))
+        easing = Easing::EaseOut();
+
+    Keyframe<float> frames[] = {Keyframe<float>::New(0, from),
+                                Keyframe<float>::New(1, to)};
+    auto track = Keyframes<float>::TryNew(frames, dimof(frames)).Unwrap();
+    auto timing = Timing::New(duration)
+                      .Iterations(IterationCount::Infinite())
+                      .Direction(PlaybackDirection::Alternate)
+                      .Ease(easing);
+    return AnimateKeyframes(cx, key, track, timing).value;
+}
+
 static void ApplyMotions(Ctx* cx, const shell::SpecNode* node,
                          shell::SpecId specId, const MaterialBehavior& behavior,
                          El* element) {
@@ -191591,9 +196059,30 @@ static void ApplyMotions(Ctx* cx, const shell::SpecNode* node,
     Str identity = MotionIdentity(cx, node, specId, behavior);
     for (Str property : properties) {
         const shell::SpecOp* op = MotionFor(node, property);
-        float target = 0;
-        if (!op || !MotionTarget(node, property, element->style, &target))
+        if (!op) continue;
+        if (StrEq(op->name, StrL("loop"))) {
+            uint32_t key = IdFoldName(KeyedName(cx, identity), property);
+            if (cx->self.IsValid())
+                key = KeyedKey(KeyedKey(key, (uint32_t)cx->self.index),
+                               cx->self.gen);
+
+            float value =
+                SampleShellLoop(cx, IdFoldName(key, StrL("shell-loop")), *op);
+            if (StrEq(property, StrL("opacity")))
+                element->style.opacity = ClampF(value, 0.f, 1.f);
+            else if (StrEq(property, StrL("width")))
+                element->WFrac(0)->W(std::max(value, 0.f));
+            else if (StrEq(property, StrL("height"))) {
+                element->style.heightFrac = 0;
+                element->H(std::max(value, 0.f));
+            } else if (StrEq(property, StrL("left")))
+                element->LeftRel(0)->Left(value);
+            else
+                element->TopRel(0)->Top(value);
             continue;
+        }
+        float target = 0;
+        if (!MotionTarget(node, property, element->style, &target)) continue;
         uint32_t key = MotionId(identity, property);
         float sampled = target;
         if (StrEq(op->name, StrL("spring"))) {
@@ -193036,8 +197525,13 @@ static El* shell_materialize_Construct(Ctx* cx, ShellRuntime* runtime,
                 shell::RetainedEntry* scroll =
                     runtime->Retained(behavior.virtualScroll);
                 if (scroll &&
-                    scroll->kind == shell::RetainedKind::VirtualScroll)
+                    scroll->kind == shell::RetainedKind::VirtualScroll) {
                     opts.handle = &scroll->scroll;
+                    opts.scrollId = HashClickId(list->id);
+                    opts.onScroll =
+                        Listen(cx, &ScriptView::OnTrackedVirtualScroll,
+                               (int64_t)behavior.virtualScroll);
+                }
             }
 
             if (!opts.handle && cx->win) {
@@ -193116,6 +197610,37 @@ void ShellApplyNodeStyle(Ctx* cx, const shell::SpecArena* specs,
 }
 
 static ShellError* gMaterializeErrorFrame = nullptr;
+
+struct ShellRepeatClock {
+    double epoch = -1;
+};
+
+static double ShellRepeatEpoch(Ctx* cx, double now) {
+    auto* clock = AppGlobalEnsure<ShellRepeatClock>(cx->app);
+    if (!clock) return now;
+    if (clock->epoch < 0) clock->epoch = now;
+    return clock->epoch;
+}
+
+static Str ShellFrameText(Ctx* cx, const shell::SpecOp& frames, El* element) {
+    double step = std::max((double)AsNumber(frames, 0), 16.0);
+    if (!isfinite(step) || gMaterializeErrorFrame || !cx->win)
+        return AsString(frames, 1);
+    double now = MotionNow(cx);
+    double epoch = ShellRepeatEpoch(cx, now);
+
+    double elapsed = round(std::max(now - epoch, 0.0) * 1e9);
+    double stepNs = round(step * 1e6);
+    double index = floor(elapsed / stepNs);
+    double next = epoch + (index + 1) * stepNs / 1e9;
+    if (cx->win->inDrawFrame) {
+        if (!element->lifecycle)
+            element->lifecycle = ArenaNew<ElLifecycle>(cx->a);
+        element->lifecycle->animationDeadline = next;
+    }
+    int item = (int)fmod(index, frames.argCount - 1);
+    return AsString(frames, item + 1);
+}
 
 static El* MaterializeRegistered(Ctx* cx, ShellRuntime* runtime,
                                  const shell::SpecArena* specs,
@@ -193205,6 +197730,45 @@ static El* MaterializeRegistered(Ctx* cx, ShellRuntime* runtime,
     }
     return element;
 }
+
+struct ShellSizeObservation {
+    Entity<ScriptView> view;
+    shell::CallbackId callback;
+    uint32_t application;
+};
+
+struct ShellSizeObserver {
+    ShellSizeObservation listener = {};
+    Size last = {};
+    bool measured = false;
+    bool pending = false;
+
+    static void Deliver(ShellSizeObserver* self, Ctx* cx, const void*) {
+        self->pending = false;
+        ScriptView* view = self->listener.view.Get(cx->app);
+        if (view && view->runtime) {
+            view->runtime->DispatchSizeChange(self->listener.callback,
+                                              self->last, cx->win, cx->app);
+        }
+    }
+
+    static void Observe(ShellSizeObserver* self, Ctx* cx, const Size* size,
+                        int64_t data) {
+        auto* listener = (const ShellSizeObservation*)data;
+        bool changed = !self->measured || self->last.w != size->w ||
+                       self->last.h != size->h ||
+                       self->listener.view.id != listener->view.id ||
+                       self->listener.application != listener->application;
+        self->listener = *listener;
+        if (!changed) return;
+        self->measured = true;
+        self->last = *size;
+        if (!self->pending) {
+            self->pending = true;
+            WindowPost(cx->win, Listen(cx, &ShellSizeObserver::Deliver));
+        }
+    }
+};
 
 static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
                            const shell::SpecArena* specs, shell::SpecId id,
@@ -193546,6 +198110,27 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
     if (plainBox && !borderColored)
         element->style.borderColor = Rgba{0, 0, 0, 0};
     ApplyMotions(cx, node, id, behavior, element);
+    if (gRetainedShellSpinners && *gRetainedShellSpinners) {
+        shell::ComponentKind kind = node->component.kind;
+        if (element->style.absolute || kind == shell::ComponentKind::Popover ||
+            kind == shell::ComponentKind::HoverCard ||
+            kind == shell::ComponentKind::Popup ||
+            kind == shell::ComponentKind::Select ||
+            kind == shell::ComponentKind::Combobox ||
+            kind == shell::ComponentKind::DatePicker) {
+            *gRetainedShellSpinners = false;
+        }
+    }
+    if (behavior.spinMs > 0 &&
+        node->component.kind == shell::ComponentKind::Svg &&
+        !gMaterializeErrorFrame && cx->win && cx->win->inDrawFrame) {
+        if (!element->lifecycle)
+            element->lifecycle = ArenaNew<ElLifecycle>(cx->a);
+        element->lifecycle->iconRotationMs = behavior.spinMs;
+        element->lifecycle
+            ->iconRotationEpoch = ShellRepeatEpoch(cx, MotionNow(cx));
+        element->lifecycle->retainIconRotation = gRetainedShellSpinners;
+    }
     if (node->component.kind == shell::ComponentKind::SliderThumb) {
         SliderState* state = RetainedSlider(runtime, node->component.handle);
         if (state) {
@@ -193665,6 +198250,54 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
         element->OnMouseUp(
             Listen(cx, &ScriptView::OnScriptMouseUp, (int64_t)buttons));
     }
+    shell::ComponentKind kind = node->component.kind;
+    if (behavior.onSizeChange && runtime && cx->win && cx->win->inDrawFrame &&
+        !gMaterializeErrorFrame &&
+        (kind == shell::ComponentKind::Div ||
+         kind == shell::ComponentKind::HFlex ||
+         kind == shell::ComponentKind::VFlex)) {
+        Str identity = MotionIdentity(cx, node, id, behavior);
+        uint32_t key = IdFoldName(KeyedName(cx, identity), StrL("shell-size"));
+        key = KeyedKey(KeyedKey(key, (uint32_t)cx->self.index), cx->self.gen);
+        auto observer = KeyedEntity<ShellSizeObserver>(cx, key);
+        auto* listener = ArenaNew<ShellSizeObservation>(cx->a);
+        *listener = {
+            Entity<ScriptView>{cx->self}, behavior.onSizeChange,
+            runtime->CallbackApplicationGeneration(behavior.onSizeChange)};
+        if (!element->lifecycle)
+            element->lifecycle = ArenaNew<ElLifecycle>(cx->a);
+        element->lifecycle->observeSize =
+            ListenTo(observer, &ShellSizeObserver::Observe, (int64_t)listener);
+    }
+    if (!behavior.disabled && behavior.dragPaths) {
+        const shell::SpecOp& op = *behavior.dragPaths;
+        auto* paths = (Str*)Alloc(cx->a, op.argCount * sizeof(Str));
+        for (int i = 0; i < op.argCount; i++) paths[i] = AsString(op, i);
+        auto* payload = ArenaNew<DraggedPaths>(cx->a);
+        *payload = {paths, op.argCount};
+        element->OnDrag(kDraggedPathsKind, 0, payload);
+    }
+    if (behavior.onPathDrop) {
+        element->OnDrop(StrL("ExternalPaths"),
+                        Listen(cx, &ScriptView::OnScriptPathDrop,
+                               (int64_t)behavior.onPathDrop),
+                        kDraggedPathsKind);
+    }
+    if (behavior.onWindowMouseMove || behavior.hasWindowMouseUp) {
+        if (!element->lifecycle)
+            element->lifecycle = ArenaNew<ElLifecycle>(cx->a);
+        if (behavior.onWindowMouseMove) {
+            element->lifecycle->observeMouseMove =
+                Listen(cx, &ScriptView::OnMouseMove,
+                       (int64_t)behavior.onWindowMouseMove);
+        }
+        if (behavior.hasWindowMouseUp) {
+            auto* buttons = ArenaNew<ShellMouseButtonBinding>(cx->a);
+            *buttons = behavior.windowMouseUp;
+            element->lifecycle->observeMouseUp =
+                Listen(cx, &ScriptView::OnScriptMouseUp, (int64_t)buttons);
+        }
+    }
     if (behavior.onMouseDownOut)
         element->OnMouseDownOut(Listen(cx, &ScriptView::OnScriptMouseDownOut,
                                        (int64_t)behavior.onMouseDownOut));
@@ -193696,7 +198329,10 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
             "the item renderer returns\n",
             Str(shell::ComponentName(node->component)));
     }
-    if (!childrenConsumed && !lazyList) {
+    if (behavior.frames && !childrenConsumed && !lazyList) {
+        element->Child(
+            TextEl(cx->a, ShellFrameText(cx, *behavior.frames, element)));
+    } else if (!childrenConsumed && !lazyList) {
         for (shell::SpecId child : node->children) {
             element->Child(MaterializeNode(cx, runtime, specs, child, error));
         }
@@ -193705,7 +198341,8 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
 }
 
 El* ShellMaterialize(Ctx* cx, ShellRuntime* runtime,
-                     const RenderSnapshot* snapshot, ShellError* error) {
+                     const RenderSnapshot* snapshot, ShellError* error,
+                     bool retainSpinners) {
     if (!cx || !snapshot || !snapshot->Specs()) {
         ShellErrorSet(error,
                       StrL("cannot materialize an empty shell snapshot"));
@@ -193713,8 +198350,14 @@ El* ShellMaterialize(Ctx* cx, ShellRuntime* runtime,
     }
     if (runtime) runtime->BeginTokenFrame();
     double started = TimeNow();
+    bool* outerSpinners = gRetainedShellSpinners;
+    gRetainedShellSpinners = retainSpinners && !gMaterializeErrorFrame
+                                 ? ArenaNew<bool>(cx->a)
+                                 : nullptr;
+    if (gRetainedShellSpinners) *gRetainedShellSpinners = true;
     El* result = ShellMaterializeSpec(cx, runtime, snapshot->Specs(),
                                       snapshot->Root(), error);
+    gRetainedShellSpinners = outerSpinners;
     double elapsed = TimeNow() - started;
     if (runtime) {
         runtime
@@ -196825,6 +201468,11 @@ int ShellRootToastCount(Ctx* cx) {
     return root ? root->toasts.Len() : 0;
 }
 
+bool ShellRootToastClockRunning(Ctx* cx) {
+    ShellRoot* root = cx ? ShellRootOf(cx->win, cx->app) : nullptr;
+    return root && root->toastTimer != 0;
+}
+
 void ShellRootAdvanceToasts(Ctx* cx, int64_t nowMs) {
     ShellRoot* root = cx ? ShellRootOf(cx->win, cx->app) : nullptr;
     if (root) AdvanceToasts(cx->app, cx->win, root, nowMs);
@@ -196923,6 +201571,41 @@ Entity<ShellRoot> ShellRoot::New(App* app, EntityId content) {
     return root;
 }
 
+TempStr ShellDraggedPathsLabelTemp(const Str* paths, int count) {
+    if (!paths || count <= 0) return {};
+    Str name = PathFileName(paths[0]);
+    if (!name) name = paths[0];
+    return count == 1 ? StrDupTemp(name) : fmt("%s (+%d)", name, count - 1);
+}
+
+static El* DraggedPathsPreview(Ctx* cx, const SemanticThemeTokens& t) {
+    const DragPayload* drag = WindowActiveDrag(cx);
+    if (!drag || !StrEq(drag->kind, kDraggedPathsKind) || !drag->data ||
+        !cx->win->pressedMoved)
+        return nullptr;
+    auto* paths = (const DraggedPaths*)drag->data;
+    TempStr label = ShellDraggedPathsLabelTemp(paths->paths, paths->count);
+    return Div(cx->a)
+        ->Absolute()
+        ->Left(cx->win->mouseX + 12)
+        ->Top(cx->win->mouseY + 12)
+        ->PadX(8)
+        ->PadY(4)
+        ->Radius(6)
+        ->Border(1, t.colors.border)
+        ->Bg(t.colors.surface)
+        ->Fg(t.colors.surfaceForeground)
+        ->Deferred()
+        ->ZIndex(kToastPriority + 1)
+        ->Child(TextEl(cx->a, StrDup(cx->a, label)));
+}
+
+void ShellRoot::SetFitContent(bool fit, Ctx* cx) {
+    if (fitContent == fit) return;
+    fitContent = fit;
+    Notify(cx);
+}
+
 El* ShellRoot::Render(ShellRoot* self, Ctx* cx) {
     if (!self) return Div(cx->a)->SizeFull();
     if (ShellRootWindowState* state = RootWindowState(cx->win))
@@ -196931,10 +201614,12 @@ El* ShellRoot::Render(ShellRoot* self, Ctx* cx) {
 
     El* root = Div(cx->a)
                    ->FlexCol()
-                   ->SizeFull()
                    ->Font(tokens.typography.md.size)
-                   ->Bg(tokens.colors.background)
                    ->Fg(tokens.colors.foreground);
+    if (self->fitContent)
+        root->MinH(0);
+    else
+        root->SizeFull()->Bg(tokens.colors.background);
     root->OnMouseDown(Listen(cx, &ShellRoot::BlurOnBackgroundPress));
 
     root->Child(TextSelectionLayer::New(cx));
@@ -196957,6 +201642,7 @@ El* ShellRoot::Render(ShellRoot* self, Ctx* cx) {
             root->Child(dialog);
     }
     if (El* toasts = ToastLayer(self, cx, tokens)) root->Child(toasts);
+    if (El* drag = DraggedPathsPreview(cx, tokens)) root->Child(drag);
 
     if (self->fpsHudVisible) {
 
@@ -197147,15 +201833,97 @@ struct CallbackEntry {
     AppModule* application = nullptr;
     uint64_t registeredIn = 0;
     bool committed = false;
+    int stagedIndex = -1;
+    CallbackEntry* generationPrev = nullptr;
+    CallbackEntry* generationNext = nullptr;
+};
+
+struct CallbackIndex {
+    struct Slot {
+        uint64_t id;
+        CallbackEntry* entry;
+    };
+
+    Vec<Slot> slots;
+    int count = 0;
+
+    static int Home(uint64_t id, int mask) {
+        uint64_t hash = (id ^ (id >> 33)) * 0xff51afd7ed558ccdULL;
+        return (int)((hash ^ (hash >> 32)) & (uint64_t)mask);
+    }
+
+    int Find(uint64_t id) const {
+        int mask = len(slots) - 1;
+        int at = Home(id, mask);
+        while (slots[at].entry && slots[at].id != id) at = (at + 1) & mask;
+        return at;
+    }
+
+    CallbackEntry* Get(uint64_t id) const {
+        return len(slots) ? slots[Find(id)].entry : nullptr;
+    }
+
+    void Set(uint64_t id, CallbackEntry* entry) {
+        if (len(slots)) {
+            Slot& slot = slots[Find(id)];
+            if (slot.entry) {
+                slot.entry = entry;
+                return;
+            }
+        }
+        if (count >= len(slots) / 2) {
+            Vec<Slot> old;
+            old.MoveFrom(slots);
+            int capacity = len(old) ? len(old) * 2 : 16;
+            if (!VecResize(slots, capacity)) abort();
+            memset(slots.els, 0, (size_t)capacity * sizeof(Slot));
+            for (const Slot& slot : old) {
+                if (slot.entry) slots[Find(slot.id)] = slot;
+            }
+        }
+        slots[Find(id)] = {id, entry};
+        count++;
+    }
+
+    CallbackEntry* Remove(uint64_t id) {
+        if (!len(slots)) return nullptr;
+        int hole = Find(id);
+        CallbackEntry* removed = slots[hole].entry;
+        if (!removed) return nullptr;
+
+        int mask = len(slots) - 1;
+        int next = (hole + 1) & mask;
+        while (slots[next].entry) {
+            int home = Home(slots[next].id, mask);
+            if (((hole - home) & mask) < ((next - home) & mask)) {
+                slots[hole] = slots[next];
+                hole = next;
+            }
+            next = (next + 1) & mask;
+        }
+        slots[hole] = {};
+        count--;
+        return removed;
+    }
+
+    void Clear() {
+        VecReset(slots);
+        count = 0;
+    }
 };
 
 struct CallbackArena {
-    Vec<CallbackEntry*> entries;
+    CallbackIndex byId;
+
+    CallbackIndex byGeneration;
+    Vec<CallbackEntry*> staged;
+    int stagedCount = 0;
+    int liveCount = 0;
     uint64_t nextGeneration = 0;
 
     shell::CallbackId nextCallback = 1;
     uint64_t buildingGeneration = 0;
-    int buildingStart = 0;
+    shell::CallbackId buildingStart = 0;
     bool building = false;
     bool tokenRender = false;
 
@@ -197168,7 +201936,7 @@ struct CallbackArena {
     uint64_t Begin(JSContext* ctx) {
         Abort(ctx);
         building = true;
-        buildingStart = len(entries);
+        buildingStart = nextCallback;
         buildingGeneration = nextGeneration++;
         return buildingGeneration;
     }
@@ -197181,42 +201949,64 @@ struct CallbackArena {
         tokenFrame = frame;
     }
 
-    shell::CallbackId Push(JSContext* ctx, JSValueConst function, EntityId view,
-                           Policy* policy, uint64_t registeredIn,
-                           AppModule* application) {
-        if ((!building && !tokenRender) || nextCallback == UINT64_MAX)
-            return UINT64_MAX;
+    void Publish(CallbackEntry* entry) {
+        CallbackEntry* tail = byGeneration.Get(entry->generation);
+        if (tail) {
+            entry->generationPrev = tail;
+            entry->generationNext = tail->generationNext;
+            tail->generationNext->generationPrev = entry;
+            tail->generationNext = entry;
+        } else {
+            entry->generationPrev = entry;
+            entry->generationNext = entry;
+        }
+        byGeneration.Set(entry->generation, entry);
+        entry->committed = true;
+        liveCount++;
+    }
+
+    shell::CallbackId Add(JSContext* ctx, JSValueConst function, EntityId view,
+                          Policy* policy, uint64_t registeredIn,
+                          AppModule* application, uint64_t generation,
+                          bool publish) {
         CallbackEntry* entry = new CallbackEntry();
         entry->id = nextCallback++;
-        entry->generation = tokenRender ? tokenGeneration : buildingGeneration;
+        entry->generation = generation;
         entry->function = JS_DupValue(ctx, function);
         entry->view = view;
         entry->policy = PolicyRetain(policy);
         entry->application = application;
         entry->registeredIn = registeredIn;
-        if (tokenRender) entry->committed = true;
-        VecAppend(entries, entry);
+        byId.Set(entry->id, entry);
+        if (publish) {
+            Publish(entry);
+        } else {
+            entry->stagedIndex = len(staged);
+            if (!VecAppend(staged, entry)) abort();
+            stagedCount++;
+        }
         return entry->id;
+    }
+
+    shell::CallbackId Push(JSContext* ctx, JSValueConst function, EntityId view,
+                           Policy* policy, uint64_t registeredIn,
+                           AppModule* application) {
+        if ((!building && !tokenRender) || nextCallback == UINT64_MAX)
+            return UINT64_MAX;
+        return Add(ctx, function, view, policy, registeredIn, application,
+                   tokenRender ? tokenGeneration : buildingGeneration,
+                   tokenRender);
     }
 
     shell::CallbackId PushPersistent(JSContext* ctx, JSValueConst function,
                                      EntityId view, Policy* policy,
                                      AppModule* application) {
         if (nextCallback == UINT64_MAX) return UINT64_MAX;
-        CallbackEntry* entry = new CallbackEntry();
-        entry->id = nextCallback++;
-        entry->generation = UINT64_MAX;
-        entry->function = JS_DupValue(ctx, function);
-        entry->view = view;
-        entry->policy = PolicyRetain(policy);
-        entry->application = application;
-        entry->registeredIn = shell::ScopeCurrentGeneration();
-        entry->committed = true;
-        VecAppend(entries, entry);
-        return entry->id;
+        return Add(ctx, function, view, policy, shell::ScopeCurrentGeneration(),
+                   application, UINT64_MAX, true);
     }
 
-    int Checkpoint() const { return len(entries); }
+    shell::CallbackId Checkpoint() const { return nextCallback; }
 
     static void Destroy(JSContext* ctx, CallbackEntry* entry) {
         if (ctx) JS_FreeValue(ctx, entry->function);
@@ -197224,93 +202014,102 @@ struct CallbackArena {
         delete entry;
     }
 
-    void RollbackTo(JSContext* ctx, int checkpoint) {
-        while (len(entries) > checkpoint) {
-            Destroy(ctx, entries[len(entries) - 1]);
-            entries.len--;
-        }
-        if (buildingStart > len(entries)) buildingStart = len(entries);
+    void RollbackTo(JSContext* ctx, shell::CallbackId checkpoint) {
+        for (auto id = nextCallback; id > checkpoint;) RetireId(ctx, --id);
     }
 
-    void Commit() {
-        if (!building) return;
-        for (int i = buildingStart; i < len(entries); i++) {
-            entries[i]->committed = true;
+    bool Commit() {
+        if (!building) return false;
+        bool published = stagedCount > 0;
+        for (CallbackEntry* entry : staged) {
+            if (entry) Publish(entry);
         }
+        VecClear(staged);
+        stagedCount = 0;
         building = false;
+        return published;
     }
 
     void Abort(JSContext* ctx) {
         if (!building) return;
         RollbackTo(ctx, buildingStart);
+        VecClear(staged);
+        stagedCount = 0;
         building = false;
     }
 
     CallbackEntry* Get(shell::CallbackId id) const {
-        for (int i = 0; i < len(entries); i++) {
-            CallbackEntry* entry = entries[i];
-            if (entry->committed && entry->id == id) return entry;
-        }
-        return nullptr;
+        CallbackEntry* entry = byId.Get(id);
+        return entry && entry->committed ? entry : nullptr;
     }
 
-    template <class F>
-    void RetireIf(JSContext* ctx, F retire) {
-        int out = 0;
-        for (int i = 0; i < len(entries); i++) {
-            CallbackEntry* entry = entries[i];
-            if (retire(entry))
-                Destroy(ctx, entry);
-            else
-                entries[out++] = entry;
-        }
-        entries.len = out;
-        if (buildingStart > out) buildingStart = out;
+    bool HasGeneration(uint64_t generation) const {
+        return byGeneration.Get(generation) != nullptr;
     }
 
     void Retire(JSContext* ctx, uint64_t generation) {
-        RetireIf(ctx, [&](const CallbackEntry* entry) {
-            return entry->committed && entry->generation == generation;
-        });
+        CallbackEntry* tail = byGeneration.Remove(generation);
+        if (!tail) return;
+        CallbackEntry* entry = tail->generationNext;
+        while (entry != tail) {
+            CallbackEntry* next = entry->generationNext;
+            byId.Remove(entry->id);
+            Destroy(ctx, entry);
+            liveCount--;
+            entry = next;
+        }
+        byId.Remove(tail->id);
+        Destroy(ctx, tail);
+        liveCount--;
     }
 
     void RetireId(JSContext* ctx, shell::CallbackId id) {
-        for (int i = 0; i < len(entries); i++) {
-            CallbackEntry* entry = entries[i];
-            if (entry->id != id) continue;
-            Destroy(ctx, entry);
-            for (int j = i + 1; j < len(entries); j++) {
-                entries[j - 1] = entries[j];
+        CallbackEntry* entry = byId.Remove(id);
+        if (!entry) return;
+        if (!entry->committed) {
+            staged[entry->stagedIndex] = nullptr;
+            stagedCount--;
+        } else {
+            liveCount--;
+            if (entry->generationNext == entry) {
+                byGeneration.Remove(entry->generation);
+            } else {
+                entry->generationNext->generationPrev = entry->generationPrev;
+                entry->generationPrev->generationNext = entry->generationNext;
+                if (byGeneration.Get(entry->generation) == entry) {
+                    byGeneration.Set(entry->generation, entry->generationPrev);
+                }
             }
-            entries.len--;
-            if (buildingStart > i) buildingStart--;
-            return;
         }
+        Destroy(ctx, entry);
     }
 
     void RetireApplication(JSContext* ctx, AppModule* application) {
         if (!application) return;
-        RetireIf(ctx, [&](const CallbackEntry* entry) {
-            return entry->application == application;
-        });
+        Vec<shell::CallbackId> retired;
+        for (const auto& slot : byId.slots) {
+            if (slot.entry && slot.entry->application == application &&
+                !VecAppend(retired, slot.id))
+                abort();
+        }
+        for (shell::CallbackId id : retired) RetireId(ctx, id);
     }
 
     void Clear(JSContext* ctx) {
-        for (int i = 0; i < len(entries); i++) Destroy(ctx, entries[i]);
-        VecReset(entries);
+        for (const auto& slot : byId.slots) {
+            if (slot.entry) Destroy(ctx, slot.entry);
+        }
+        byId.Clear();
+        byGeneration.Clear();
+        VecReset(staged);
+        stagedCount = 0;
+        liveCount = 0;
         building = false;
         buildingStart = 0;
     }
 
-    int Live() const {
-        int count = 0;
-        for (int i = 0; i < len(entries); i++) {
-            if (entries[i]->committed) count++;
-        }
-        return count;
-    }
-
-    bool HasStaged() const { return building && len(entries) > buildingStart; }
+    int Live() const { return liveCount; }
+    int Generations() const { return byGeneration.count; }
 };
 
 struct ScriptPanelClass;
@@ -199373,10 +204172,12 @@ static JSValue NativeSlot(JSContext* ctx, JSValueConst, int argc,
 
 static bool IsCallbackMethod(Str name) {
     static const char names[] =
-        "on_click\0on_mouse_move\0on_hover\0on_item_click\0"
+        "on_click\0on_mouse_move\0on_window_mouse_move\0on_hover\0on_item_"
+        "click\0"
         "on_item_secondary_click\0on_visible_range_change\0on_change\0"
-        "on_open_change\0on_confirm\0on_dismiss\0on_step\0on_resize\0"
-        "on_key_down\0on_key_up\0on_mouse_down_out\0on_scroll_wheel\0"
+        "on_open_change\0on_confirm\0on_dismiss\0on_step\0on_resize\0on_size_"
+        "change\0"
+        "on_key_down\0on_key_up\0on_mouse_down_out\0on_drop\0on_scroll_wheel\0"
         "on_pinch\0"
         "on_link_click\0token\0on_token_click\0on_token_hover\0"
 
@@ -199387,18 +204188,22 @@ static bool IsCallbackMethod(Str name) {
     return false;
 }
 
-static const char* MouseButtonCallbackName(Str method, Str button) {
-    bool down = StrEq(method, StrL("on_mouse_down"));
-    if (StrEq(button, StrL("left"))) {
-        return down ? "on_mouse_down_left" : "on_mouse_up_left";
-    }
-    if (StrEq(button, StrL("right"))) {
-        return down ? "on_mouse_down_right" : "on_mouse_up_right";
-    }
-    if (StrEq(button, StrL("middle"))) {
-        return down ? "on_mouse_down_middle" : "on_mouse_up_middle";
-    }
-    return nullptr;
+static const char* MouseButtonCallbackName(Str method, Str name) {
+    static const char* const downNames[] = {
+        "on_mouse_down_left", "on_mouse_down_right", "on_mouse_down_middle",
+        "on_mouse_down_back", "on_mouse_down_forward"};
+    static const char* const upNames[] = {
+        "on_mouse_up_left", "on_mouse_up_right", "on_mouse_up_middle",
+        "on_mouse_up_back", "on_mouse_up_forward"};
+    static const char* const windowUpNames[] = {
+        "on_window_mouse_up_left", "on_window_mouse_up_right",
+        "on_window_mouse_up_middle", "on_window_mouse_up_back",
+        "on_window_mouse_up_forward"};
+    MouseButton button;
+    if (!shell::ScriptMouseButtonFromName(name, &button)) return nullptr;
+    if (StrEq(method, StrL("on_mouse_down"))) return downNames[(int)button];
+    if (StrEq(method, StrL("on_mouse_up"))) return upNames[(int)button];
+    return windowUpNames[(int)button];
 }
 
 static bool IsParamStyle(Str name) {
@@ -199409,14 +204214,16 @@ static bool IsBehavior(Str name) {
     static const char names[] =
         "disabled\0selected\0checked\0accessibility_label\0tooltip\0role\0"
         "aria_selected\0aria_active_descendant\0track_focus\0track_scroll\0"
-        "content_focus_handle\0tab_index\0tab_stop\0href\0id\0group\0"
+        "content_focus_handle\0tab_index\0tab_stop\0href\0drag_"
+        "paths\0id\0group\0"
         "overflow_scroll\0overflow_x_scroll\0overflow_y_scroll\0"
         "overflow_scrollbar\0overflow_x_scrollbar\0overflow_y_scrollbar\0"
         "mode\0scroll_size\0viewport_from_layout\0controls_right\0"
         "panel_visible\0panel_size\0size_range\0set_position\0pressed\0"
         "start\0value\0indeterminate\0axis\0row_count\0column_count\0"
         "open\0default_open\0overlay_closable\0anchor\0mouse_button\0"
-        "open_delay\0close_delay\0transition\0spring\0selectable\0"
+        "open_delay\0close_delay\0transition\0spring\0loop\0frames\0spin\0"
+        "selectable\0"
         "scrollable\0"
         "with_item_to_measure_index\0with_follow_mode\0close\0"
         "key_context\0aria_level\0keep_mounted\0"
@@ -200329,7 +205136,7 @@ static bool ComponentPayloadTransaction(
     bool hasHolder, shell::SpecId holder,
     shell::ComponentArgument** validated = nullptr,
     int* validatedCount = nullptr, Vec<shell::SpecId>* taken = nullptr) {
-    int checkpoint = impl->callbacks.Checkpoint();
+    shell::CallbackId checkpoint = impl->callbacks.Checkpoint();
     ComponentArgumentScope scope;
     scope.ctx = ctx;
     scope.impl = impl;
@@ -200623,7 +205430,7 @@ static JSValue NativeRegisteredState(JSContext* ctx, JSValueConst, int argc,
         impl && impl->components ? impl->components->State(magic) : nullptr;
     if (!descriptor || argc < 1)
         return JS_ThrowTypeError(ctx, "unknown registered state export");
-    int checkpoint = impl->callbacks.Checkpoint();
+    shell::CallbackId checkpoint = impl->callbacks.Checkpoint();
     Arena* a = ArenaNew();
     ComponentArgumentScope scope;
     scope.ctx = ctx;
@@ -200997,8 +205804,9 @@ static JSValue NativeApply(JSContext* ctx, JSValueConst, int argc,
     op.name = name;
 
     bool actionCallback = StrEq(name, StrL("on_action"));
-    bool buttonCallback =
-        StrEq(name, StrL("on_mouse_down")) || StrEq(name, StrL("on_mouse_up"));
+    bool buttonCallback = StrEq(name, StrL("on_mouse_down")) ||
+                          StrEq(name, StrL("on_mouse_up")) ||
+                          StrEq(name, StrL("on_window_mouse_up"));
     if (actionCallback || buttonCallback) {
 
         if (shell::ScopeCurrentPhase() == ScopePhase::Layout &&
@@ -201027,7 +205835,8 @@ static JSValue NativeApply(JSContext* ctx, JSValueConst, int argc,
                     ? "on_action(action, handler) expects the action's name "
                       "first, as a non-empty string"
                     : "%.*s(button, handler) expects a button first: "
-                      "\"left\", \"right\" or \"middle\"",
+                      "\"left\", \"right\", \"middle\", \"back\" or "
+                      "\"forward\"",
                 len(name), name.s);
             ArenaDelete(arena);
             return thrown;
@@ -201039,7 +205848,7 @@ static JSValue NativeApply(JSContext* ctx, JSValueConst, int argc,
                 JSValue thrown = JS_ThrowTypeError(
                     ctx,
                     "`%.*s` is not a mouse button; expected \"left\", "
-                    "\"right\" or \"middle\"",
+                    "\"right\", \"middle\", \"back\" or \"forward\"",
                     len(first), first.s);
                 ArenaDelete(arena);
                 return thrown;
@@ -201491,20 +206300,8 @@ static JSValue NativeViewSetProps(JSContext* ctx, JSValueConst, int argc,
                           current.policy, impl->owner, current.application);
     ScriptCheckpoint made = ScriptCheckpointTake(impl);
     BeginExecution(impl);
-    JSValue global = JS_GetGlobalObject(ctx);
-    JSValue checkpoint = JS_GetPropertyStr(ctx, global, "__checkpoint_view");
-    JSValue restore =
-        JS_Call(ctx, checkpoint, JS_UNDEFINED, 1, &view->object->value);
-    JS_FreeValue(ctx, checkpoint);
-    JS_FreeValue(ctx, global);
-    if (JS_IsException(restore)) {
-        ShellError error = {};
-        CaptureException(impl, &error);
-        return ThrowNestedError(ctx, &error,
-                                "could not checkpoint the nested script view");
-    }
-
     JSValue update = JS_GetPropertyStr(ctx, view->object->value, "update");
+    JSValue restore = JS_UNDEFINED;
     JSValue result = JS_UNDEFINED;
     if (JS_IsException(update)) {
         result = JS_EXCEPTION;
@@ -201514,6 +206311,23 @@ static JSValue NativeViewSetProps(JSContext* ctx, JSValueConst, int argc,
                 ctx, "a nested view's update property must be a function");
             result = JS_EXCEPTION;
         } else {
+            JSValue global = JS_GetGlobalObject(ctx);
+            JSValue checkpoint =
+                JS_GetPropertyStr(ctx, global, "__checkpoint_view");
+            restore = JS_IsException(checkpoint)
+                          ? JS_EXCEPTION
+                          : JS_Call(ctx, checkpoint, JS_UNDEFINED, 1,
+                                    &view->object->value);
+            JS_FreeValue(ctx, checkpoint);
+            JS_FreeValue(ctx, global);
+            if (JS_IsException(restore)) {
+                ShellError error = {};
+                CaptureException(impl, &error);
+                JS_FreeValue(ctx, update);
+                ScriptCheckpointRollback(ctx, impl, made);
+                return ThrowNestedError(
+                    ctx, &error, "could not checkpoint the nested script view");
+            }
             JSValueConst props = argc > 1 ? argv[1] : JS_UNDEFINED;
             result = JS_Call(ctx, update, view->object->value, 1, &props);
         }
@@ -201522,13 +206336,15 @@ static JSValue NativeViewSetProps(JSContext* ctx, JSValueConst, int argc,
     if (JS_IsException(result)) {
         ShellError updateError = {};
         CaptureException(impl, &updateError);
-        BeginExecution(impl);
-        JSValue restored = JS_Call(ctx, restore, JS_UNDEFINED, 0, nullptr);
         ShellError restoreError = {};
-        if (JS_IsException(restored))
-            CaptureException(impl, &restoreError);
-        else
-            JS_FreeValue(ctx, restored);
+        if (!JS_IsUndefined(restore)) {
+            BeginExecution(impl);
+            JSValue restored = JS_Call(ctx, restore, JS_UNDEFINED, 0, nullptr);
+            if (JS_IsException(restored))
+                CaptureException(impl, &restoreError);
+            else
+                JS_FreeValue(ctx, restored);
+        }
         ScriptCheckpointRollback(ctx, impl, made);
         JS_FreeValue(ctx, restore);
         if (restoreError.IsSet()) {
@@ -202482,6 +207298,17 @@ static JSValue NativeInputReplaceRangeWithToken(JSContext* ctx, JSValueConst,
     if (err != InlineTokenError::Ok) return ThrowTokenError(ctx, err);
     AppInvalidate(host.GetWindow());
     return JS_UNDEFINED;
+}
+
+static JSValue NativeInputSelectedRange(JSContext* ctx, JSValueConst, int argc,
+                                        JSValueConst* argv) {
+    shell::EntityHandle handle = 0;
+    if (argc < 1 || !JsHandle(ctx, argv[0], &handle)) return JS_EXCEPTION;
+    shell::RetainedEntry* entry = LiveTextState(ctx, handle);
+    if (!entry) return JS_EXCEPTION;
+    const InputState* input = entry->input;
+    return RangeJs(ctx, InputValue(input), input->selectedRange.start,
+                   input->selectedRange.end);
 }
 
 static JSValue NativeInputSetSelectedRange(JSContext* ctx, JSValueConst,
@@ -206258,6 +211085,46 @@ globalThis.__gpui = (() => {
     __apply(this.__id, "transition", [property, duration, delay, easing]);
     return this;
   };
+  explicit.loop = function (property, options) {
+    property = String(property);
+    if (!["opacity", "width", "height", "left", "top"].includes(property)) {
+      throw new TypeError("loop(property, policy) supports opacity, width, height, left or top; got " + JSON.stringify(property));
+    }
+    const policy = options ?? {};
+    if (!Number.isFinite(policy.from) || !Number.isFinite(policy.to)) {
+      throw new TypeError("loop(property, policy) needs finite numbers for from and to");
+    }
+    const duration = finitePositive(policy.duration, "loop duration");
+    const easing = policy.easing ?? "ease-in-out";
+    if (!["linear", "ease-in", "ease-out", "ease-in-out"].includes(easing)) {
+      throw new TypeError("loop easing must be linear, ease-in, ease-out or ease-in-out; got " + JSON.stringify(easing));
+    }
+    __apply(this.__id, "loop", [property, policy.from, policy.to, duration, easing]);
+    return this;
+  };
+  explicit.drag_paths = function (paths) {
+    if (!Array.isArray(paths) || paths.length === 0 ||
+        !paths.every(path => typeof path === "string" && path.length > 0 && !path.includes("\0"))) {
+      throw new TypeError("drag_paths(paths) expects a non-empty array of non-empty path strings");
+    }
+    __apply(this.__id, "drag_paths", paths);
+    return this;
+  };
+  explicit.frames = function (list, interval) {
+    if (!Array.isArray(list) || list.length === 0 || !list.every((s) => typeof s === "string")) {
+      throw new TypeError("frames(list, interval) expects a non-empty array of strings");
+    }
+    const step = finitePositive(interval, "frames interval");
+    if (step < 16) throw new RangeError("frames interval must be at least 16 milliseconds");
+    __apply(this.__id, "frames", [step, ...list]);
+    return this;
+  };
+  explicit.spin = function (duration) {
+    const period = finitePositive(duration, "spin duration");
+    if (period < 100) throw new RangeError("spin duration must be at least 100 milliseconds");
+    __apply(this.__id, "spin", [period]);
+    return this;
+  };
   explicit.spring = function (property, options = {}) {
     property = String(property);
     if (!["opacity", "width", "height", "left", "top"].includes(property)) throw new TypeError("spring supports opacity, width, height, left or top");
@@ -206344,38 +211211,19 @@ globalThis.__gpui = (() => {
   globalThis.__initialize = (instance, props, cx) => {
     if (typeof instance.init === "function") instance.init(props, cx);
   };
+  // An update checkpoints the view's own properties, independent of the
+  // size of its model. The shell still reclaims native resources on failure.
   globalThis.__checkpoint_view = (instance) => {
-    const snapshots = [];
-    const seen = new Set();
-    const pending = [instance];
-    let propertyCount = 0;
-    while (pending.length > 0) {
-      const value = pending.pop();
-      if (value === null || (typeof value !== "object" && typeof value !== "function") || seen.has(value)) continue;
-      if (snapshots.length >= 10000) throw new RangeError("a nested view update reached the 10,000-object rollback limit");
-      seen.add(value);
-      const descriptors = Object.getOwnPropertyDescriptors(value);
-      const keys = Reflect.ownKeys(descriptors);
-      propertyCount += keys.length;
-      if (propertyCount > 100000) throw new RangeError("a nested view update reached the 100,000-property rollback limit");
-      snapshots.push([value, descriptors]);
-      for (const key of keys) {
-        const descriptor = descriptors[key];
-        if (Object.prototype.hasOwnProperty.call(descriptor, "value")) pending.push(descriptor.value);
-      }
-    }
+    if (instance === null || (typeof instance !== "object" && typeof instance !== "function")) return () => {};
+    const descriptors = Object.getOwnPropertyDescriptors(instance);
     return () => {
-      for (let index = snapshots.length - 1; index >= 0; index -= 1) {
-        const [value, descriptors] = snapshots[index];
-        const saved = new Set(Reflect.ownKeys(descriptors));
-        for (const key of Reflect.ownKeys(value)) {
-          if (!saved.has(key)) {
-            const current = Object.getOwnPropertyDescriptor(value, key);
-            if (current?.configurable) delete value[key];
-          }
+      for (const key of Reflect.ownKeys(instance)) {
+        if (!Object.prototype.hasOwnProperty.call(descriptors, key)) {
+          const current = Object.getOwnPropertyDescriptor(instance, key);
+          if (current?.configurable) delete instance[key];
         }
-        Object.defineProperties(value, descriptors);
       }
+      Object.defineProperties(instance, descriptors);
     };
   };
   const taskHandle = (id) => Object.freeze({
@@ -206998,6 +211846,7 @@ globalThis.__gpui = (() => {
     replace_with_token: (token) => __input_replace_with_token(handle, token),
     replace_range_with_token: (range, token) => __input_replace_range_with_token(handle, range, token),
     set_selected_range: (range) => __input_set_selected_range(handle, range),
+    selected_range: () => __input_selected_range(handle),
     replace: (text) => __input_replace(handle, String(text ?? "")),
     set_step: (value) => __input_set_step(handle, value == null ? null : Number(value)),
     set_min: (value) => __input_set_min(handle, value == null ? null : Number(value)),
@@ -207016,6 +211865,7 @@ globalThis.__gpui = (() => {
     replace_with_token: (token) => __textarea_replace_with_token(handle, token),
     replace_range_with_token: (range, token) => __textarea_replace_range_with_token(handle, range, token),
     set_selected_range: (range) => __textarea_set_selected_range(handle, range),
+    selected_range: () => __textarea_selected_range(handle),
     replace: (text) => __textarea_replace(handle, String(text ?? "")),
     set_rows: (rows) => __textarea_set_rows(handle, Number(rows)),
     set_auto_grow: (min, max) => __textarea_set_auto_grow(handle, Number(min), Number(max)),
@@ -207272,6 +212122,9 @@ globalThis.__gpui = (() => {
     __handle: handle,
     scroll_to_item: (index, strategy = "top") => __virtual_scroll_to_item(handle, Number(index), String(strategy)),
     scroll_to_bottom: () => __virtual_scroll_to_bottom(handle),
+    offset: () => __virtual_scroll_offset(handle),
+    content_size: () => __virtual_scroll_content_size(handle),
+    viewport_size: () => __virtual_scroll_viewport_size(handle),
     release: () => __virtual_scroll_release(handle),
   });
   // The three checks every lazy list makes. Only the render hint differs:
@@ -207593,6 +212446,33 @@ static JSValue JsPoint(JSContext* ctx, float x, float y) {
     JS_SetPropertyStr(ctx, object, "x", JS_NewFloat64(ctx, x));
     JS_SetPropertyStr(ctx, object, "y", JS_NewFloat64(ctx, y));
     return object;
+}
+
+enum class VirtualScrollMeasure {
+    Offset,
+    Content,
+    Viewport
+};
+
+static JSValue NativeVirtualScrollMeasure(JSContext* ctx, JSValueConst,
+                                          int argc, JSValueConst* argv,
+                                          int magic) {
+    shell::RetainedEntry* entry =
+        LiveRetainedArg(ctx, argc, argv, 1, shell::RetainedKind::VirtualScroll,
+                        "scroll handle");
+    if (!entry) return JS_EXCEPTION;
+    const VirtualListScrollHandle& scroll = entry->scroll;
+    bool horizontal = scroll.axis == Axis::Horizontal;
+    auto measure = (VirtualScrollMeasure)magic;
+    if (measure == VirtualScrollMeasure::Offset) {
+        float offset = std::max(scroll.offset, 0.f);
+        return horizontal ? JsPoint(ctx, offset, 0) : JsPoint(ctx, 0, offset);
+    }
+    float along = measure == VirtualScrollMeasure::Viewport
+                      ? scroll.viewport
+                      : std::max(scroll.contentSize, scroll.viewport);
+    return horizontal ? JsSize(ctx, along, scroll.crossViewport)
+                      : JsSize(ctx, scroll.crossViewport, along);
 }
 
 static JSValue JsBounds(JSContext* ctx, Bounds bounds) {
@@ -209117,8 +213997,12 @@ static bool InstallRuntime(ShellRuntimeImpl* impl, ShellError* error) {
     SetGlobalFunction(impl->context, global,
                       "__textarea_replace_range_with_token",
                       NativeInputReplaceRangeWithToken, 3);
+    SetGlobalFunction(impl->context, global, "__input_selected_range",
+                      NativeInputSelectedRange, 1);
     SetGlobalFunction(impl->context, global, "__input_set_selected_range",
                       NativeInputSetSelectedRange, 2);
+    SetGlobalFunction(impl->context, global, "__textarea_selected_range",
+                      NativeInputSelectedRange, 1);
     SetGlobalFunction(impl->context, global, "__textarea_set_selected_range",
                       NativeInputSetSelectedRange, 2);
     SetGlobalFunction(impl->context, global, "__input_replace",
@@ -209195,6 +214079,15 @@ static bool InstallRuntime(ShellRuntimeImpl* impl, ShellError* error) {
                            NativeVirtualScrollOp, 3, 0);
     SetGlobalMagicFunction(impl->context, global, "__virtual_scroll_to_bottom",
                            NativeVirtualScrollOp, 1, 1);
+    SetGlobalMagicFunction(impl->context, global, "__virtual_scroll_offset",
+                           NativeVirtualScrollMeasure, 1,
+                           (int)VirtualScrollMeasure::Offset);
+    SetGlobalMagicFunction(
+        impl->context, global, "__virtual_scroll_content_size",
+        NativeVirtualScrollMeasure, 1, (int)VirtualScrollMeasure::Content);
+    SetGlobalMagicFunction(
+        impl->context, global, "__virtual_scroll_viewport_size",
+        NativeVirtualScrollMeasure, 1, (int)VirtualScrollMeasure::Viewport);
     SetGlobalFunction(impl->context, global, "__virtual_scroll_release",
                       NativeRetainedRelease, 1);
     SetGlobalMagicFunction(impl->context, global, "__v_virtual_list",
@@ -209682,11 +214575,11 @@ RenderSnapshot* ShellRuntime::BuildSnapshot(ViewObject* object, Window* window,
         CaptureException(impl, error);
         return nullptr;
     }
-    impl->callbacks.Commit();
+    bool hasCallbacks = impl->callbacks.Commit();
     shell::SpecArena* published = impl->scratch;
     impl->scratch = new shell::SpecArena();
-    return new RenderSnapshot(callbackGeneration, root, published,
-                              SnapshotLease(this));
+    auto lease = hasCallbacks ? SnapshotLease(this) : SnapshotRuntimeLease{};
+    return new RenderSnapshot(callbackGeneration, root, published, lease);
 }
 
 Str ShellRuntime::RenderToSpec(Arena* into, ViewObject* object, Window* window,
@@ -209746,6 +214639,10 @@ void ShellRuntime::RecordStructure(bool repeated) {
 
 int ShellRuntime::LiveCallbacks() const {
     return impl->callbacks.Live();
+}
+
+int ShellRuntime::LiveCallbackGenerations() const {
+    return impl->callbacks.Generations();
 }
 
 int64_t ShellRuntime::MallocLimit() const {
@@ -210095,13 +214992,9 @@ void ShellRuntime::DispatchItemSecondaryClick(shell::CallbackId callback,
                                               const MouseDownEvent& event,
                                               Window* window, App* app) {
     JSValue payload = JS_NewObject(impl->context);
-    JS_SetPropertyStr(
-        impl->context, payload, "button",
-        JS_NewString(
-            impl->context,
-            event.button == MouseButton::Right
-                ? "right"
-                : (event.button == MouseButton::Middle ? "middle" : "left")));
+    JS_SetPropertyStr(impl->context, payload, "button",
+                      JS_NewString(impl->context,
+                                   shell::ScriptMouseButtonName(event.button)));
     JS_SetPropertyStr(impl->context, payload, "click_count",
                       JS_NewInt32(impl->context, event.clickCount));
     JS_SetPropertyStr(impl->context, payload, "position",
@@ -210128,6 +215021,45 @@ void ShellRuntime::DispatchVisibleRange(shell::CallbackId callback, int start,
     DispatchArgs(this, callback, leading, 2, window, app);
 }
 
+uint32_t ShellRuntime::CallbackApplicationGeneration(
+    shell::CallbackId callback) const {
+    const CallbackEntry* entry = impl->callbacks.Get(callback);
+    return entry && entry->application ? entry->application->generation : 0;
+}
+
+void ShellRuntime::DispatchSizeChange(shell::CallbackId callback, Size size,
+                                      Window* window, App* app) {
+    Dispatch(this, callback, JsSize(impl->context, size.w, size.h), window,
+             app);
+}
+
+void ShellRuntime::DispatchPathDrop(shell::CallbackId callback,
+                                    const DropEvent& event, Window* window,
+                                    App* app) {
+    JSContext* ctx = impl->context;
+    JSValue list = JS_NewArray(ctx);
+    int count = 0;
+    auto append = [&](Str path) {
+        JS_SetPropertyUint32(ctx, list, count++,
+                             JS_NewStringLen(ctx, path.s, len(path)));
+    };
+    if (StrEq(event.drag.kind, kDraggedPathsKind) && event.drag.data) {
+        auto* paths = (const DraggedPaths*)event.drag.data;
+        for (int i = 0; i < paths->count; i++) append(paths->paths[i]);
+    } else {
+        Str paths = event.externalPaths;
+        int start = 0;
+        for (int i = 0; i <= len(paths); i++) {
+            if (i < len(paths) && paths.s[i] != '\n') continue;
+            if (i > start) append(Str(paths.s + start, i - start));
+            start = i + 1;
+        }
+    }
+    JSValue payload = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, payload, "paths", list);
+    Dispatch(this, callback, payload, window, app);
+}
+
 void ShellRuntime::DispatchMouseMove(shell::CallbackId callback,
                                      const MouseMoveEvent& event,
                                      Window* window, App* app) {
@@ -210147,6 +215079,14 @@ void ShellRuntime::DispatchMouseMove(shell::CallbackId callback,
                       JS_NewBool(impl->context, event.Dragging()));
     JS_SetPropertyStr(impl->context, payload, "modifiers",
                       ModifiersObject(impl->context, event.modifiers));
+    if (event.pressed && (event.pressedButton == MouseButton::Left ||
+                          event.pressedButton == MouseButton::Right ||
+                          event.pressedButton == MouseButton::Middle)) {
+        JS_SetPropertyStr(
+            impl->context, payload, "pressed_button",
+            JS_NewString(impl->context,
+                         shell::ScriptMouseButtonName(event.pressedButton)));
+    }
     Dispatch(this, callback, payload, window, app);
 }
 
@@ -210275,10 +215215,7 @@ void ShellRuntime::DispatchMouseButton(shell::CallbackId callback,
                                        Bounds bounds, bool hasBounds,
                                        Window* window, App* app) {
     JSValue payload = JS_NewObject(impl->context);
-    const char* name =
-        button == MouseButton::Right
-            ? "right"
-            : (button == MouseButton::Middle ? "middle" : "left");
+    const char* name = shell::ScriptMouseButtonName(button);
     JS_SetPropertyStr(impl->context, payload, "button",
                       JS_NewString(impl->context, name));
     JS_SetPropertyStr(impl->context, payload, "click_count",
@@ -210733,11 +215670,7 @@ void ShellRuntime::RenderVirtualItems(shell::CallbackId renderId,
         if (opened) impl->callbacks.Abort(impl->context);
         LogException(impl->context);
     } else {
-        staged = opened && impl->callbacks.HasStaged();
-        if (staged)
-            impl->callbacks.Commit();
-        else if (opened)
-            impl->callbacks.Abort(impl->context);
+        staged = opened && impl->callbacks.Commit();
         ShellError error = {};
         for (int i = 0; i < len(roots); i++) {
             out[i] = ShellMaterializeSpec(cx, this, batch, roots[i], &error);
@@ -211235,6 +216168,16 @@ bool shell::ComponentCallback::SnapshotRowsWith(
     return true;
 }
 
+static bool MayRetainComponentDescription(const shell::SpecArena* batch) {
+
+    for (int i = 0; i < batch->Len(); i++) {
+        const auto* node = batch->Node((shell::SpecId)i);
+        if (node->component.kind == shell::ComponentKind::Registered)
+            return true;
+    }
+    return false;
+}
+
 static El* BuildComponentElement(ShellRuntime* runtime, shell::CallbackId id,
                                  const shell::ComponentDataValue* arguments,
                                  int count, Ctx* cx, Str* error,
@@ -211248,12 +216191,11 @@ static El* BuildComponentElement(ShellRuntime* runtime, shell::CallbackId id,
         if (error) *error = failure;
         return nullptr;
     }
-
-    shell::SpecArena* batch = new shell::SpecArena();
-    uint64_t generation = impl->callbacks.nextGeneration++;
+    Entity<ScriptView> owner{entry->view};
+    auto* batch = new shell::SpecArena();
+    uint64_t generation = interactive ? impl->callbacks.nextGeneration++ : 0;
     JSValue value = CallInLayout(runtime, entry, arguments, count, cx, batch,
                                  interactive, generation);
-    El* element = nullptr;
     bool ok = !JS_IsException(value);
     shell::SpecId root = 0;
     bool hasRoot = false;
@@ -211262,24 +216204,37 @@ static El* BuildComponentElement(ShellRuntime* runtime, shell::CallbackId id,
         hasRoot = ok;
     }
     JS_FreeValue(impl->context, value);
-    RenderSnapshot* snapshot =
-        new RenderSnapshot(generation, root, batch, SnapshotLease(runtime));
-    if (!ok) {
-        failure = TakeException(impl, cx->a);
-    } else if (hasRoot) {
-        ShellError materialized = {};
-        element = ShellMaterializeSpec(cx, runtime, batch, root, &materialized);
-        if (materialized.IsSet()) {
-            failure = StrDup(cx->a, materialized.message);
-            ShellErrorClear(&materialized);
-        }
+    bool hasCallbacks = interactive && impl->callbacks
+                                           .HasGeneration(generation);
+    if (!hasRoot) {
+        if (!ok) failure = TakeException(impl, cx->a);
+        if (hasCallbacks) impl->callbacks.Retire(impl->context, generation);
+        delete batch;
+        if (error) *error = failure;
+        return nullptr;
     }
-    Entity<ScriptView> owner;
-    owner.id = entry->view;
+    RenderSnapshot* snapshot = nullptr;
+    if (hasCallbacks || MayRetainComponentDescription(batch)) {
+        auto lease =
+            hasCallbacks ? SnapshotLease(runtime) : SnapshotRuntimeLease{};
+        snapshot = new RenderSnapshot(generation, root, batch, lease);
+    }
+    ShellError materialized = {};
+    El* element = ShellMaterializeSpec(cx, runtime, batch, root, &materialized);
+    if (materialized.IsSet()) {
+        failure = StrDup(cx->a, materialized.message);
+        ShellErrorClear(&materialized);
+    }
     if (ScriptView* view = owner.Get(cx)) {
-        VecAppend(view->frameSnapshots, snapshot);
+        if (snapshot)
+            VecAppend(view->frameSnapshots, snapshot);
+        else
+            VecAppend(view->frameDescriptions, batch);
     } else {
-        snapshot->Release();
+        if (snapshot)
+            snapshot->Release();
+        else
+            delete batch;
         element = nullptr;
     }
     if (error) *error = failure;
@@ -212914,7 +217869,36 @@ void SpecArena::WriteTree(StrBuilder* out, SpecId id, int depth) const {
         } else if (op.kind == SpecOpKind::Method) {
             out->Append(StrL(" :"));
             out->Append(op.name);
-            AppendArgs(out, op);
+            if (StrEq(op.name, StrL("loop")) && op.argCount == 5 &&
+                op.args[0].kind == BridgedKind::String &&
+                op.args[1].kind == BridgedKind::Number &&
+                op.args[2].kind == BridgedKind::Number &&
+                op.args[3].kind == BridgedKind::Number &&
+                op.args[4].kind == BridgedKind::String) {
+                out->Append(fmt("(%s, %g..%g, %gms, %s)", op.args[0].string,
+                                op.args[1].number, op.args[2].number,
+                                op.args[3].number, op.args[4].string));
+            } else if (StrEq(op.name, StrL("frames"))) {
+                if (op.argCount && op.args[0].kind == BridgedKind::Number) {
+                    out->Append(fmt("(%gms, ", op.args[0].number));
+                    for (int i = 1; i < op.argCount; i++) {
+                        if (i > 1) out->AppendChar('|');
+                        out->Append(op.args[i].kind == BridgedKind::String
+                                        ? op.args[i].string
+                                        : StrL("?"));
+                    }
+                    out->AppendChar(')');
+                } else {
+                    out->Append(StrL("(?)"));
+                }
+            } else if (StrEq(op.name, StrL("spin"))) {
+                if (op.argCount == 1 && op.args[0].kind == BridgedKind::Number)
+                    out->Append(fmt("(%gms)", op.args[0].number));
+                else
+                    out->Append(StrL("(?)"));
+            } else {
+                AppendArgs(out, op);
+            }
         } else if (op.kind == SpecOpKind::RegisteredMethod) {
             out->Append(StrL(" :"));
             out->Append(op.name);
@@ -213094,6 +218078,8 @@ void Storage::ResetEntries() {
         delete entries[i];
     }
     VecReset(entries);
+    VecReset(buckets);
+    encodedBytes = 2;
 }
 
 bool Storage::SetPath(Str value, Str* error) {
@@ -213162,21 +218148,16 @@ bool Storage::Load(Str* error) {
             ok = false;
             break;
         }
-        StorageEntry* entry = new StorageEntry();
-        entry->key = StrDup(item->key);
-        entry->value = StrDup(item->str);
-        if ((!entry->key.s && len(item->key)) ||
-            (!entry->value.s && len(item->str)) || !VecAppend(entries, entry)) {
-            StrFree(entry->key);
-            StrFree(entry->value);
-            delete entry;
+        uint64_t hash =
+            Fnv1a64(kFnv1aBasis64, item->key.s, (size_t)len(item->key));
+        int valueBytes = (int)JsonStringEncodedSize(item->str);
+        if (!Insert(item->key, hash, item->str, valueBytes, error)) {
             ok = false;
             break;
         }
     }
     ArenaDelete(arena);
     Free(nullptr, bytes);
-    if (ok) ok = ValidateEncoded(error);
     if (!ok) {
         ResetEntries();
         if (!error || !*error) {
@@ -213187,46 +218168,102 @@ bool Storage::Load(Str* error) {
     return ok;
 }
 
-Str Storage::Get(Str key) const {
-    for (int i = 0; i < len(entries); i++) {
-        if (StrEq(entries[i]->key, key)) return entries[i]->value;
+static int StorageBucket(uint64_t hash, int count) {
+    return (int)(hash & (uint64_t)(count - 1));
+}
+
+StorageEntry* Storage::Find(Str key, uint64_t hash) const {
+    if (!len(buckets)) return nullptr;
+    for (StorageEntry* entry = buckets[StorageBucket(hash, len(buckets))];
+         entry; entry = entry->nextInBucket) {
+        if (entry->hash == hash && StrEq(entry->key, key)) return entry;
     }
-    return {};
+    return nullptr;
+}
+
+Str Storage::Get(Str key) const {
+    StorageEntry* entry =
+        Find(key, Fnv1a64(kFnv1aBasis64, key.s, (size_t)len(key)));
+    return entry ? entry->value : Str{};
+}
+
+bool Storage::GrowBuckets() {
+    int capacity = len(buckets) ? len(buckets) * 2 : 8;
+    if (!VecResize(buckets, capacity)) return false;
+    memset(buckets.els, 0, (size_t)capacity * sizeof(StorageEntry*));
+    for (int i = len(entries) - 1; i >= 0; i--) {
+        StorageEntry* entry = entries[i];
+        StorageEntry*& first = buckets[StorageBucket(entry->hash, capacity)];
+        entry->nextInBucket = first;
+        first = entry;
+    }
+    return true;
 }
 
 bool Storage::Encode(Str* encoded, Str* error) const {
-    if (encoded) {
-        StrFree(*encoded);
-        *encoded = {};
-    }
+    StrFree(*encoded);
+    *encoded = {};
     StrBuilder body;
+    if (!body.Reserve(encodedBytes)) {
+        StorageError(error, StrL("allocating the encoded storage file failed"));
+        return false;
+    }
     JsonWriter writer;
     writer.out = &body;
     writer.BeginObject();
     for (int i = 0; i < len(entries); i++) {
-        writer.String(entries[i]->key.s, entries[i]->value);
+        writer.String(entries[i]->key, entries[i]->value);
     }
     writer.EndObject();
-    Str result = body.TakeStr();
-    if (!result.s && len(result) != 0) {
-        StorageError(error, StrL("allocating the encoded storage file failed"));
+    if (len(body) != encodedBytes) {
+        StorageError(error, StrL("encoding the storage file failed"));
         return false;
     }
-    if (len(result) > kMaxStorageBytes) {
-        StorageError(error,
-                     StrL("the encoded storage file exceeds the 8 MiB limit"));
-        StrFree(result);
-        return false;
-    }
-    if (encoded)
-        *encoded = result;
-    else
-        StrFree(result);
+    *encoded = body.TakeStr();
     return true;
 }
 
-bool Storage::ValidateEncoded(Str* error) const {
-    return Encode(nullptr, error);
+static bool StorageFitsEncodedSize(int bytes, Str* error) {
+    if (bytes <= kMaxStorageBytes) return true;
+    StorageError(error,
+                 StrL("the encoded storage file exceeds the 8 MiB limit"));
+    return false;
+}
+
+bool Storage::Insert(Str key, uint64_t hash, Str value, int valueBytes,
+                     Str* error) {
+    if (len(entries) >= kMaxStorageKeys) {
+        StorageError(error, StrL("storage reached its 4096-key limit"));
+        return false;
+    }
+    int keyBytes = (int)JsonStringEncodedSize(key);
+    int total = encodedBytes + keyBytes + 1 + valueBytes + (len(entries) > 0);
+    if (!StorageFitsEncodedSize(total, error)) return false;
+    if (len(entries) == len(buckets) && !GrowBuckets()) {
+        StorageError(error, StrL("allocating the storage index failed"));
+        return false;
+    }
+
+    StorageEntry* entry = new StorageEntry();
+    entry->key = StrDup(key.s ? key : StrL(""));
+    entry->value = StrDup(value);
+    entry->hash = hash;
+    entry->keyBytes = keyBytes;
+    entry->valueBytes = valueBytes;
+    if (!entry->key.s || (!entry->value.s && len(value)) ||
+        !VecAppend(entries, entry)) {
+        StrFree(entry->key);
+        StrFree(entry->value);
+        delete entry;
+        StorageError(error, StrL("allocating the storage entry failed"));
+        return false;
+    }
+
+    StorageEntry** link = &buckets[StorageBucket(hash, len(buckets))];
+    while (*link) link = &(*link)->nextInBucket;
+    *link = entry;
+    encodedBytes = total;
+    return true;
 }
 
 void Storage::Touch() {
@@ -213242,46 +218279,24 @@ bool Storage::Set(Str key, Str value, Str* error) {
                      StrL("a storage key or value exceeds the 1 MiB limit"));
         return false;
     }
-    Str copy = StrDup(value);
-    if (!copy.s && len(value) != 0) {
-        StorageError(error, StrL("allocating the storage value failed"));
-        return false;
-    }
-    for (int i = 0; i < len(entries); i++) {
-        if (!StrEq(entries[i]->key, key)) continue;
-        Str old = entries[i]->value;
-        entries[i]->value = copy;
-        if (!ValidateEncoded(error)) {
-            entries[i]->value = old;
-            StrFree(copy);
+    int valueBytes = (int)JsonStringEncodedSize(value);
+    uint64_t hash = Fnv1a64(kFnv1aBasis64, key.s, (size_t)len(key));
+    if (StorageEntry* entry = Find(key, hash)) {
+        int total = encodedBytes - entry->valueBytes + valueBytes;
+        if (!StorageFitsEncodedSize(total, error)) return false;
+        Str copy = StrDup(value);
+        if (!copy.s && len(value)) {
+            StorageError(error, StrL("allocating the storage value failed"));
             return false;
         }
-        StrFree(old);
+        StrFree(entry->value);
+        entry->value = copy;
+        entry->valueBytes = valueBytes;
+        encodedBytes = total;
         Touch();
         return true;
     }
-    if (len(entries) >= kMaxStorageKeys) {
-        StrFree(copy);
-        StorageError(error, StrL("storage reached its 4096-key limit"));
-        return false;
-    }
-    StorageEntry* entry = new StorageEntry();
-    entry->key = StrDup(key);
-    entry->value = copy;
-    if ((!entry->key.s && len(key) != 0) || !VecAppend(entries, entry)) {
-        StrFree(entry->key);
-        StrFree(entry->value);
-        delete entry;
-        StorageError(error, StrL("allocating the storage entry failed"));
-        return false;
-    }
-    if (!ValidateEncoded(error)) {
-        entries.len--;
-        StrFree(entry->key);
-        StrFree(entry->value);
-        delete entry;
-        return false;
-    }
+    if (!Insert(key, hash, value, valueBytes, error)) return false;
     Touch();
     return true;
 }
@@ -213291,6 +218306,12 @@ bool Storage::Remove(Str key, Str* error) {
     for (int i = 0; i < len(entries); i++) {
         if (!StrEq(entries[i]->key, key)) continue;
         StorageEntry* entry = entries[i];
+        encodedBytes -=
+            entry->keyBytes + 1 + entry->valueBytes + (len(entries) > 1);
+        StorageEntry** link =
+            &buckets[StorageBucket(entry->hash, len(buckets))];
+        while (*link != entry) link = &(*link)->nextInBucket;
+        *link = entry->nextInBucket;
         for (int j = i + 1; j < len(entries); j++) entries[j - 1] = entries[j];
         entries.len--;
         StrFree(entry->key);
@@ -215282,7 +220303,7 @@ namespace gpui::shell {
 
 static const char kShellTypes0[] = R"GPUI_DTS(// Auto-generated — add `gpui-kit.d.ts` to your .gitignore.
 //
-// The built-in modules, as TypeScript declarations, for gpui-shell 0.11.0.
+// The built-in modules, as TypeScript declarations, for gpui-shell 0.13.0.
 // Do not edit: gpui-shell rewrites this on every run, in every directory that
 // imports one of them, from the runtime that is about to execute the script. A
 // committed copy could only ever be the stale one.
@@ -215555,8 +220576,11 @@ declare module "gpui-kit" {
     | "right_center"
     ;
 
-  /** Which pointer button opens a `Popover`. */
-  export type MouseButton = "left" | "right" | "middle";
+  /**
+   * A pointer button, for `on_mouse_down`, `on_mouse_up` and which one opens
+   * a `Popover`. `back` and `forward` are the mouse's side buttons.
+   */
+  export type MouseButton = "left" | "right" | "middle" | "back" | "forward";
 
   /**
    * The script-side context for one host call.
@@ -215666,12 +220690,12 @@ declare module "gpui-kit" {
      * Legal from `init`, an event handler or a task; creating one during
      * `render` or layout throws.
      */
-    new(Class: ViewClass, props?: import("gpui-shell").Props): Entity;
+)GPUI_DTS";
+static const char kShellTypes1[] = R"GPUI_DTS(    new(Class: ViewClass, props?: import("gpui-shell").Props): Entity;
 
     /**
      * Calls `body(cx)` and adopts the promise it returns, so a rejection is
-)GPUI_DTS";
-static const char kShellTypes1[] = R"GPUI_DTS(     * reported rather than swallowed. `App::spawn`.
+     * reported rather than swallowed. `App::spawn`.
      *
      * The `cx` the body receives is an [`AsyncContext`] — valid across `await`,
      * the way GPUI's `AsyncApp` is — so the whole body can keep using it.
@@ -215766,6 +220790,8 @@ static const char kShellTypes1[] = R"GPUI_DTS(     * reported rather than swallo
     local_position: Point;
     bounds: import("gpui-shell").ElementBounds;
     modifiers: Modifiers;
+    /** The button held during the move, if it is left, right or middle. */
+    pressed_button?: MouseButton;
   }
 
   /**
@@ -215871,9 +220897,9 @@ static const char kShellTypes1[] = R"GPUI_DTS(     * reported rather than swallo
    * this synchronous-looking call.
    *
    * A failed `update` has a bounded shell rollback:
-   * - ordinary reachable properties, including callable objects, are restored only while their post-update descriptors remain legally redefinable or deletable;
+   * - the view instance's own properties are restored only while their post-update descriptors remain legally redefinable or deletable;
    * - shell-owned entities, tasks and nested views newly created by the update are released.
-   * Unsupported mutations include JavaScript private fields and internal slots;
+   * Unsupported mutations include nested objects reached from the instance, JavaScript private fields and internal slots;
    * newly added non-configurable properties; making an existing configurable property non-configurable;
    * and pre-existing native handles explicitly released by update.
    */
@@ -215948,13 +220974,13 @@ static const char kShellTypes1[] = R"GPUI_DTS(     * reported rather than swallo
     /**
      * Fills an `Avatar`'s `image` slot, which takes an `AvatarImage`.
      *
-     * Consumed exactly as `content` is — a slot element is not also drawn as a
+)GPUI_DTS";
+static const char kShellTypes2[] = R"GPUI_DTS(     * Consumed exactly as `content` is — a slot element is not also drawn as a
      * child. Base renders this one when it is there and the `fallback` when it
      * is not, so filling both is how a picture gets something to fall back to.
      */
     image<Self extends Element>(this: Self, element: Element): Self;
-)GPUI_DTS";
-static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallback` slot, which takes an `AvatarFallback`. */
+    /** Fills an `Avatar`'s `fallback` slot, which takes an `AvatarFallback`. */
     fallback<Self extends Element>(this: Self, element: Element): Self;
     /** Fills an `AccordionItem`'s `header` slot, which takes an `AccordionHeader`. */
     header<Self extends Element>(this: Self, element: Element): Self;
@@ -216023,6 +221049,16 @@ static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallb
     on_click<Self extends Element>(this: Self, handler: (event: ClickEvent, cx: Context) => void): Self;
     /** GPUI `InteractiveElement::on_mouse_move`, delivered while this element is hovered. */
     on_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
+    /**
+     * Every pointer move in the window, wherever the pointer is, with
+     * `local_position` against this element's box: for a drag that keeps
+     * following the pointer after it leaves the element it started on. It only
+     * observes, so the element under the pointer still gets the move, and
+     * `cx.stop_propagation()` has no effect here. Check
+     * `pressed_button` to end a drag whose release happened where no event
+     * reached the window.
+     */
+    on_window_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
     /** GPUI `InteractiveElement::on_hover`; reports both pointer entry and exit. */
     on_hover<Self extends Element>(this: Self, handler: (hovered: boolean, cx: Context) => void): Self;
     /**
@@ -216071,6 +221107,16 @@ static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallb
       handler: (event: MouseButtonEvent, cx: Context) => void,
     ): Self;
     /**
+     * A release of `button` anywhere in the window, even over another element
+     * that handles it, so a drag that left this element still ends. It only
+     * observes, so the element under the pointer still gets the release, and
+     * `cx.stop_propagation()` has no effect here.
+     */
+    on_window_mouse_up<Self extends Element>(this: Self,
+      button: MouseButton,
+      handler: (event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /**
      * GPUI `InteractiveElement::on_mouse_down_out`: a press anywhere *outside*
      * this element, delivered during the capture phase.
      *
@@ -216079,6 +221125,20 @@ static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallb
      * for any button.
      */
     on_mouse_down_out<Self extends Element>(this: Self, handler: (event: MouseButtonEvent, cx: Context) => void): Self;
+    /**
+     * Paths dropped on this element, as `{ paths }`: files dragged in from the
+     * desktop, or a `drag_paths` source in the same window. Like HTML's `drop`
+     * event, but the paths are absolute strings rather than file handles.
+     * Use on a plain `div`, `h_flex` or `v_flex`.
+     */
+    on_drop<Self extends Element>(this: Self, handler: (event: { paths: string[] }, cx: Context) => void): Self;
+    /**
+     * Makes this element a drag source for `paths`: dragging it shows a small
+     * badge and drops on any `on_drop` in the window. A click that does not
+     * move still reaches `on_click`. Needs a stable `id`. Paths are not
+     * checked; the receiver decides what to do with them.
+     */
+    drag_paths<Self extends Element>(this: Self, paths: string[]): Self;
     /**
      * GPUI `InteractiveElement::on_scroll_wheel`: wheel and trackpad scrolling
      * over this element.
@@ -216135,7 +221195,8 @@ static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallb
      *
      * A key rather than an index, because the two stop agreeing exactly when it
      * matters: the box was captured on the frame the row was drawn, and a
-     * filter or a sort can reorder the list before the click is delivered. The
+)GPUI_DTS";
+static const char kShellTypes3[] = R"GPUI_DTS(     * filter or a sort can reorder the list before the click is delivered. The
      * key names the item that was pressed; the index would name whatever slid
      * into its place.
      *
@@ -216173,8 +221234,7 @@ static const char kShellTypes2[] = R"GPUI_DTS(    /** Fills an `Avatar`'s `fallb
      * half-open `[start, end)`, and `count` is the list's `item_count`.
      *
      * It is called once the frame is done, as an event handler is, so it may
-)GPUI_DTS";
-static const char kShellTypes3[] = R"GPUI_DTS(     * change state and call `cx.notify()`: load the page above when
+     * change state and call `cx.notify()`: load the page above when
      * `range.start` reaches 0, or the next one when `range.end` reaches
      * `count`. The item renderer cannot do this, because it runs inside
      * layout.
@@ -216361,7 +221421,8 @@ static const char kShellTypes3[] = R"GPUI_DTS(     * change state and call `cx.n
      * the id it was built with — which is the same place a `Scrollbar` named
      * after that id looks, so the bar works either way.
      */
-    track_scroll<Self extends Element>(this: Self, handle: import("gpui-base").VirtualListScrollHandle): Self;
+)GPUI_DTS";
+static const char kShellTypes4[] = R"GPUI_DTS(    track_scroll<Self extends Element>(this: Self, handle: import("gpui-base").VirtualListScrollHandle): Self;
     /**
      * Which item a virtual list measures to infer its size across the axis it
      * scrolls: a vertical list takes its width from this item, a horizontal
@@ -216403,8 +221464,7 @@ static const char kShellTypes3[] = R"GPUI_DTS(     * change state and call `cx.n
     tab_index<Self extends Element>(this: Self, index: number): Self;
     /**
      * Whether Tab can land on this element. `false` keeps its place in the
-)GPUI_DTS";
-static const char kShellTypes4[] = R"GPUI_DTS(     * order without making it reachable, which is what a container that
+     * order without making it reachable, which is what a container that
      * forwards focus to its first child wants.
      */
     tab_stop<Self extends Element>(this: Self, value: boolean): Self;
@@ -216444,8 +221504,8 @@ static const char kShellTypes4[] = R"GPUI_DTS(     * order without making it rea
     /** Scrolls vertically and paints a base-layer scrollbar. */
     overflow_y_scrollbar<Self extends Element>(this: Self): Self;
     /**
-     * A `Scrollbar`'s visibility policy. Omitted, it follows the theme, which
-     * is what every bar painted by `overflow_*_scrollbar` does.
+     * The visibility policy of a `Scrollbar`, or of the bar an
+     * `overflow_*_scrollbar` element paints. Omitted, it follows the theme.
      */
     mode<Self extends Element>(this: Self, value: import("gpui-base").ScrollbarMode): Self;
     /**
@@ -216480,6 +221540,15 @@ static const char kShellTypes4[] = R"GPUI_DTS(     * order without making it rea
      * the group resize.
      */
     on_resize<Self extends Element>(this: Self, handler: (sizes: number[], cx: Context) => void): Self;
+    /**
+     * `handler(size, cx)` with this element's size in logical pixels, border
+     * included: once after its first layout, then whenever the size changes,
+     * whatever caused it (a window resize, a parent, its own content). Like
+     * the web's `ResizeObserver` with `box: "border-box"`. It runs after
+     * layout, so a `cx.notify()` from it lays out again on the next frame.
+     * Use on a plain `div`, `h_flex` or `v_flex` with a stable `id`.
+     */
+    on_size_change<Self extends Element>(this: Self, handler: (size: { width: number; height: number }, cx: Context) => void): Self;
     /**
      * The orientation a `RadioGroup` or `ToggleGroup` announces.
      *
@@ -216550,12 +221619,32 @@ static const char kShellTypes4[] = R"GPUI_DTS(     * order without making it rea
     close_delay<Self extends Element>(this: Self, ms: number): Self;
     /** Animates later target changes entirely in native GPUI code. */
     transition<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy: number | import("gpui-shell").TransitionPolicy): Self;
+    /**
+     * Swings the property between `from` and `to` forever, there and back,
+     * entirely in native GPUI code: the script is not called again to move
+     * it, and it costs nothing while the element is not drawn. It replaces
+     * the element's own value for the property.
+     */
+    loop<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy: import("gpui-shell").LoopPolicy): Self;
+    /**
+     * Shows one string of `list` after another as the element's text, one
+     * every `interval` milliseconds (at least 16), forever: a text spinner.
+     * Runs in native GPUI code and redraws only when the next string is due.
+     */
+    frames<Self extends Element>(this: Self, list: string[], interval: number): Self;
+    /**
+     * Turns an `svg` once every `duration` milliseconds (at least 100),
+     * linearly, forever: a spinner. Runs in native GPUI code; in the view a
+     * window shows, a step repaints only the spinner, not the view.
+     */
+    spin<Self extends Element>(this: Self, duration: number): Self;
     /** Springs later target changes entirely in native GPUI code. */
     spring<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy?: import("gpui-shell").SpringPolicy): Self;
 
     /**
      * Which thumb of a range slider a `SliderThumb` is: the one at the start
-     * of the range, or the one at its end. Default `false`, the end — which
+)GPUI_DTS";
+static const char kShellTypes5[] = R"GPUI_DTS(     * of the range, or the one at its end. Default `false`, the end — which
      * is the only thumb a single-value slider has.
      */
     start<Self extends Element>(this: Self, value: boolean): Self;
@@ -216620,8 +221709,7 @@ static const char kShellTypes4[] = R"GPUI_DTS(     * order without making it rea
      * element out from its own state; one that only paints, such as an
      * opacity or a color, does not.
      */
-)GPUI_DTS";
-static const char kShellTypes5[] = R"GPUI_DTS(    group_hover<Self extends Element>(this: Self, name: string, declare: (el: NativeElement) => NativeElement | void): Self;
+    group_hover<Self extends Element>(this: Self, name: string, declare: (el: NativeElement) => NativeElement | void): Self;
     /**
      * Displays the tab at `index` in `group` when this element is clicked.
      *
@@ -216753,7 +221841,8 @@ static const char kShellTypes5[] = R"GPUI_DTS(    group_hover<Self extends Eleme
     /** Sets the padding on the left and right. */
     px<Self extends Element>(this: Self, value: DefiniteLength): Self;
     /** Sets the padding on the top and bottom. */
-    py<Self extends Element>(this: Self, value: DefiniteLength): Self;
+)GPUI_DTS";
+static const char kShellTypes6[] = R"GPUI_DTS(    py<Self extends Element>(this: Self, value: DefiniteLength): Self;
     /** Sets the right offset of a positioned element. */
     right<Self extends Element>(this: Self, value: Length): Self;
     /** Sets the corner radius on all four corners. */
@@ -216829,8 +221918,7 @@ static const char kShellTypes5[] = R"GPUI_DTS(    group_hover<Self extends Eleme
      */
     border_10<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes6[] = R"GPUI_DTS(     * Sets the border width of the element. [Docs](https://tailwindcss.com/docs/border-width)
+     * Sets the border width of the element. [Docs](https://tailwindcss.com/docs/border-width)
      *
      * 11px
      */
@@ -217066,7 +222154,8 @@ static const char kShellTypes6[] = R"GPUI_DTS(     * Sets the border width of th
      */
     border_l_20<Self extends Element>(this: Self): Self;
     /**
-     * Sets the border width of the left side of the element. [Docs](https://tailwindcss.com/docs/border-width#individual-sides)
+)GPUI_DTS";
+static const char kShellTypes7[] = R"GPUI_DTS(     * Sets the border width of the left side of the element. [Docs](https://tailwindcss.com/docs/border-width#individual-sides)
      *
      * 24px
      */
@@ -217168,8 +222257,7 @@ static const char kShellTypes6[] = R"GPUI_DTS(     * Sets the border width of th
      */
     border_r_20<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes7[] = R"GPUI_DTS(     * Sets the border width of the right side of the element. [Docs](https://tailwindcss.com/docs/border-width#individual-sides)
+     * Sets the border width of the right side of the element. [Docs](https://tailwindcss.com/docs/border-width#individual-sides)
      *
      * 24px
      */
@@ -217388,7 +222476,8 @@ static const char kShellTypes7[] = R"GPUI_DTS(     * Sets the border width of th
      * Sets the border width of the vertical sides of the element. [Docs](https://tailwindcss.com/docs/border-width#horizontal-and-vertical-sides)
      *
      * 32px
-     */
+)GPUI_DTS";
+static const char kShellTypes8[] = R"GPUI_DTS(     */
     border_x_32<Self extends Element>(this: Self): Self;
     /**
      * Sets the border width of the vertical sides of the element. [Docs](https://tailwindcss.com/docs/border-width#horizontal-and-vertical-sides)
@@ -217481,8 +222570,7 @@ static const char kShellTypes7[] = R"GPUI_DTS(     * Sets the border width of th
      */
     border_y_24<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes8[] = R"GPUI_DTS(     * Sets the border width of the horizontal sides of the element. [Docs](https://tailwindcss.com/docs/border-width#horizontal-and-vertical-sides)
+     * Sets the border width of the horizontal sides of the element. [Docs](https://tailwindcss.com/docs/border-width#horizontal-and-vertical-sides)
      *
      * 3px
      */
@@ -217711,7 +222799,8 @@ static const char kShellTypes8[] = R"GPUI_DTS(     * Sets the border width of th
     bottom_40<Self extends Element>(this: Self): Self;
     /**
      * Sets the bottom value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
-     *
+)GPUI_DTS";
+static const char kShellTypes9[] = R"GPUI_DTS(     *
      * 192px (12rem)
      */
     bottom_48<Self extends Element>(this: Self): Self;
@@ -217816,8 +222905,7 @@ static const char kShellTypes8[] = R"GPUI_DTS(     * Sets the border width of th
      *
      * 4px (0.25rem)
      */
-)GPUI_DTS";
-static const char kShellTypes9[] = R"GPUI_DTS(    bottom_neg_1<Self extends Element>(this: Self): Self;
+    bottom_neg_1<Self extends Element>(this: Self): Self;
     /**
      * Sets the bottom value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -218051,7 +223139,8 @@ static const char kShellTypes9[] = R"GPUI_DTS(    bottom_neg_1<Self extends Elem
      *
      * 36px (2.25rem)
      */
-    bottom_neg_9<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes10[] = R"GPUI_DTS(    bottom_neg_9<Self extends Element>(this: Self): Self;
     /**
      * Sets the bottom value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -218143,8 +223232,7 @@ static const char kShellTypes9[] = R"GPUI_DTS(    bottom_neg_1<Self extends Elem
      */
     cursor_alias<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes10[] = R"GPUI_DTS(     * Sets cursor style when hovering over an element to `col-resize`.
+     * Sets cursor style when hovering over an element to `col-resize`.
      *
      * [Docs](https://tailwindcss.com/docs/cursor)
      */
@@ -218379,7 +223467,8 @@ static const char kShellTypes10[] = R"GPUI_DTS(     * Sets cursor style when hov
      *
      * [Docs](https://tailwindcss.com/docs/flex-wrap#wrap-reversed)
      */
-    flex_wrap_reverse<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes11[] = R"GPUI_DTS(    flex_wrap_reverse<Self extends Element>(this: Self): Self;
     /** Sets the font weight to black (900). */
     font_black<Self extends Element>(this: Self): Self;
     /** Sets the font weight to bold (700). */
@@ -218477,8 +223566,7 @@ static const char kShellTypes10[] = R"GPUI_DTS(     * Sets cursor style when hov
      */
     gap_1_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes11[] = R"GPUI_DTS(     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
+     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
      *
      * 20% (1/5)
      */
@@ -218730,7 +223818,8 @@ static const char kShellTypes11[] = R"GPUI_DTS(     * Sets the gap between rows 
      */
     gap_neg_1_2<Self extends Element>(this: Self): Self;
     /**
-     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
+)GPUI_DTS";
+static const char kShellTypes12[] = R"GPUI_DTS(     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
      *
      * 33% (1/3)
      */
@@ -218838,8 +223927,7 @@ static const char kShellTypes11[] = R"GPUI_DTS(     * Sets the gap between rows 
      */
     gap_neg_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes12[] = R"GPUI_DTS(     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
+     * Sets the gap between rows and columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap)
      *
      * 160px (10rem)
      */
@@ -219067,7 +224155,8 @@ static const char kShellTypes12[] = R"GPUI_DTS(     * Sets the gap between rows 
      */
     gap_x_2_4<Self extends Element>(this: Self): Self;
     /**
-     * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
+)GPUI_DTS";
+static const char kShellTypes13[] = R"GPUI_DTS(     * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
      * 40% (2/5)
      */
@@ -219161,8 +224250,7 @@ static const char kShellTypes12[] = R"GPUI_DTS(     * Sets the gap between rows 
      *
      * 256px (16rem)
      */
-)GPUI_DTS";
-static const char kShellTypes13[] = R"GPUI_DTS(    gap_x_64<Self extends Element>(this: Self): Self;
+    gap_x_64<Self extends Element>(this: Self): Self;
     /**
      * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
@@ -219372,7 +224460,8 @@ static const char kShellTypes13[] = R"GPUI_DTS(    gap_x_64<Self extends Element
      *
      * 14px (0.875rem)
      */
-    gap_x_neg_3p5<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes14[] = R"GPUI_DTS(    gap_x_neg_3p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
@@ -219464,8 +224553,7 @@ static const char kShellTypes13[] = R"GPUI_DTS(    gap_x_64<Self extends Element
      */
     gap_x_neg_96<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes14[] = R"GPUI_DTS(     * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
+     * Sets the gap between columns in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
      * 100%
      */
@@ -219681,7 +224769,8 @@ static const char kShellTypes14[] = R"GPUI_DTS(     * Sets the gap between colum
      */
     gap_y_5<Self extends Element>(this: Self): Self;
     /**
-     * Sets the gap between rows in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
+)GPUI_DTS";
+static const char kShellTypes15[] = R"GPUI_DTS(     * Sets the gap between rows in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
      * 224px (14rem)
      */
@@ -219776,8 +224865,7 @@ static const char kShellTypes14[] = R"GPUI_DTS(     * Sets the gap between colum
      * 44px (2.75rem)
      */
     gap_y_neg_11<Self extends Element>(this: Self): Self;
-)GPUI_DTS";
-static const char kShellTypes15[] = R"GPUI_DTS(    /**
+    /**
      * Sets the gap between rows in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
      * 448px (28rem)
@@ -219988,7 +225076,8 @@ static const char kShellTypes15[] = R"GPUI_DTS(    /**
      */
     gap_y_neg_8<Self extends Element>(this: Self): Self;
     /**
-     * Sets the gap between rows in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
+)GPUI_DTS";
+static const char kShellTypes16[] = R"GPUI_DTS(     * Sets the gap between rows in flex layouts. [Docs](https://tailwindcss.com/docs/gap#changing-row-and-column-gaps-independently)
      *
      * 320px (20rem)
      */
@@ -220105,8 +225194,7 @@ static const char kShellTypes15[] = R"GPUI_DTS(    /**
      * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
      *
      * 25% (1/4)
-)GPUI_DTS";
-static const char kShellTypes16[] = R"GPUI_DTS(     */
+     */
     h_1_4<Self extends Element>(this: Self): Self;
     /**
      * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
@@ -220379,7 +225467,8 @@ static const char kShellTypes16[] = R"GPUI_DTS(     */
      */
     h_neg_12<Self extends Element>(this: Self): Self;
     /**
-     * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
+)GPUI_DTS";
+static const char kShellTypes17[] = R"GPUI_DTS(     * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
      *
      * 512px (32rem)
      */
@@ -220505,8 +225594,7 @@ static const char kShellTypes16[] = R"GPUI_DTS(     */
      */
     h_neg_3p5<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes17[] = R"GPUI_DTS(     * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
+     * Sets the height of the element. [Docs](https://tailwindcss.com/docs/height)
      *
      * 16px (1rem)
      */
@@ -220744,7 +225832,8 @@ static const char kShellTypes17[] = R"GPUI_DTS(     * Sets the height of the ele
      *
      * 50% (2/4)
      */
-    inset_2_4<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes18[] = R"GPUI_DTS(    inset_2_4<Self extends Element>(this: Self): Self;
     /**
      * Sets the top, right, bottom, and left values of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -220841,8 +225930,7 @@ static const char kShellTypes17[] = R"GPUI_DTS(     * Sets the height of the ele
      * 256px (16rem)
      */
     inset_64<Self extends Element>(this: Self): Self;
-)GPUI_DTS";
-static const char kShellTypes18[] = R"GPUI_DTS(    /**
+    /**
      * Sets the top, right, bottom, and left values of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
      * 28px (1.75rem)
@@ -221051,7 +226139,8 @@ static const char kShellTypes18[] = R"GPUI_DTS(    /**
      *
      * 60% (3/5)
      */
-    inset_neg_3_5<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes19[] = R"GPUI_DTS(    inset_neg_3_5<Self extends Element>(this: Self): Self;
     /**
      * Sets the top, right, bottom, and left values of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -221147,8 +226236,7 @@ static const char kShellTypes18[] = R"GPUI_DTS(    /**
      *
      * 384px (24rem)
      */
-)GPUI_DTS";
-static const char kShellTypes19[] = R"GPUI_DTS(    inset_neg_96<Self extends Element>(this: Self): Self;
+    inset_neg_96<Self extends Element>(this: Self): Self;
     /**
      * Sets the top, right, bottom, and left values of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -221374,7 +226462,8 @@ static const char kShellTypes19[] = R"GPUI_DTS(    inset_neg_96<Self extends Ele
      *
      * 66% (2/3)
      */
-    left_2_3<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes20[] = R"GPUI_DTS(    left_2_3<Self extends Element>(this: Self): Self;
     /**
      * Sets the left value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -221484,8 +226573,7 @@ static const char kShellTypes19[] = R"GPUI_DTS(    inset_neg_96<Self extends Ele
      */
     left_7<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes20[] = R"GPUI_DTS(     * Sets the left value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
+     * Sets the left value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
      * 288px (18rem)
      */
@@ -221719,7 +226807,8 @@ static const char kShellTypes20[] = R"GPUI_DTS(     * Sets the left value of a p
      */
     left_neg_4_5<Self extends Element>(this: Self): Self;
     /**
-     * Sets the left value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
+)GPUI_DTS";
+static const char kShellTypes21[] = R"GPUI_DTS(     * Sets the left value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
      * 20px (1.25rem)
      */
@@ -221831,8 +226920,7 @@ static const char kShellTypes20[] = R"GPUI_DTS(     * Sets the left value of a p
      *
      * 40px (2.5rem)
      */
-)GPUI_DTS";
-static const char kShellTypes21[] = R"GPUI_DTS(    m_10<Self extends Element>(this: Self): Self;
+    m_10<Self extends Element>(this: Self): Self;
     /**
      * Sets the margin of the element. [Docs](https://tailwindcss.com/docs/margin)
      *
@@ -222110,7 +227198,8 @@ static const char kShellTypes21[] = R"GPUI_DTS(    m_10<Self extends Element>(th
      */
     m_neg_11<Self extends Element>(this: Self): Self;
     /**
-     * Sets the margin of the element. [Docs](https://tailwindcss.com/docs/margin)
+)GPUI_DTS";
+static const char kShellTypes22[] = R"GPUI_DTS(     * Sets the margin of the element. [Docs](https://tailwindcss.com/docs/margin)
      *
      * 448px (28rem)
      */
@@ -222236,8 +227325,7 @@ static const char kShellTypes21[] = R"GPUI_DTS(    m_10<Self extends Element>(th
      */
     m_neg_3_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes22[] = R"GPUI_DTS(     * Sets the margin of the element. [Docs](https://tailwindcss.com/docs/margin)
+     * Sets the margin of the element. [Docs](https://tailwindcss.com/docs/margin)
      *
      * 60% (3/5)
      */
@@ -222501,7 +227589,8 @@ static const char kShellTypes22[] = R"GPUI_DTS(     * Sets the margin of the ele
      */
     max_h_3<Self extends Element>(this: Self): Self;
     /**
-     * Sets the maximum height of the element. [Docs](https://tailwindcss.com/docs/max-height)
+)GPUI_DTS";
+static const char kShellTypes23[] = R"GPUI_DTS(     * Sets the maximum height of the element. [Docs](https://tailwindcss.com/docs/max-height)
      *
      * 128px (8rem)
      */
@@ -222620,8 +227709,7 @@ static const char kShellTypes22[] = R"GPUI_DTS(     * Sets the margin of the ele
      * Auto
      */
     max_h_auto<Self extends Element>(this: Self): Self;
-)GPUI_DTS";
-static const char kShellTypes23[] = R"GPUI_DTS(    /**
+    /**
      * Sets the maximum height of the element. [Docs](https://tailwindcss.com/docs/max-height)
      *
      * 100%
@@ -222872,7 +227960,8 @@ static const char kShellTypes23[] = R"GPUI_DTS(    /**
      *
      * 320px (20rem)
      */
-    max_h_neg_80<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes24[] = R"GPUI_DTS(    max_h_neg_80<Self extends Element>(this: Self): Self;
     /**
      * Sets the maximum height of the element. [Docs](https://tailwindcss.com/docs/max-height)
      *
@@ -223012,8 +228101,7 @@ static const char kShellTypes23[] = R"GPUI_DTS(    /**
      */
     max_size_20<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes24[] = R"GPUI_DTS(     * Sets the maximum width and height of the element.
+     * Sets the maximum width and height of the element.
      *
      * 96px (6rem)
      */
@@ -223322,7 +228410,8 @@ static const char kShellTypes24[] = R"GPUI_DTS(     * Sets the maximum width and
      * Sets the maximum width and height of the element.
      *
      * 128px (8rem)
-     */
+)GPUI_DTS";
+static const char kShellTypes25[] = R"GPUI_DTS(     */
     max_size_neg_32<Self extends Element>(this: Self): Self;
     /**
      * Sets the maximum width and height of the element.
@@ -223463,8 +228552,7 @@ static const char kShellTypes24[] = R"GPUI_DTS(     * Sets the maximum width and
      */
     max_w_0p5<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes25[] = R"GPUI_DTS(     * Sets the maximum width of the element. [Docs](https://tailwindcss.com/docs/max-width)
+     * Sets the maximum width of the element. [Docs](https://tailwindcss.com/docs/max-width)
      *
      * 4px (0.25rem)
      */
@@ -223722,7 +228810,8 @@ static const char kShellTypes25[] = R"GPUI_DTS(     * Sets the maximum width of 
      */
     max_w_full<Self extends Element>(this: Self): Self;
     /**
-     * Sets the maximum width of the element. [Docs](https://tailwindcss.com/docs/max-width)
+)GPUI_DTS";
+static const char kShellTypes26[] = R"GPUI_DTS(     * Sets the maximum width of the element. [Docs](https://tailwindcss.com/docs/max-width)
      *
      * 0px
      */
@@ -223840,8 +228929,7 @@ static const char kShellTypes25[] = R"GPUI_DTS(     * Sets the maximum width of 
      *
      * 66% (2/3)
      */
-)GPUI_DTS";
-static const char kShellTypes26[] = R"GPUI_DTS(    max_w_neg_2_3<Self extends Element>(this: Self): Self;
+    max_w_neg_2_3<Self extends Element>(this: Self): Self;
     /**
      * Sets the maximum width of the element. [Docs](https://tailwindcss.com/docs/max-width)
      *
@@ -224087,7 +229175,8 @@ static const char kShellTypes26[] = R"GPUI_DTS(    max_w_neg_2_3<Self extends El
      *
      * 16% (1/6)
      */
-    mb_1_6<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes27[] = R"GPUI_DTS(    mb_1_6<Self extends Element>(this: Self): Self;
     /**
      * Sets the bottom margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
@@ -224193,8 +229282,7 @@ static const char kShellTypes26[] = R"GPUI_DTS(    max_w_neg_2_3<Self extends El
     /**
      * Sets the bottom margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
-)GPUI_DTS";
-static const char kShellTypes27[] = R"GPUI_DTS(     * 20px (1.25rem)
+     * 20px (1.25rem)
      */
     mb_5<Self extends Element>(this: Self): Self;
     /**
@@ -224424,7 +229512,8 @@ static const char kShellTypes27[] = R"GPUI_DTS(     * 20px (1.25rem)
      *
      * 75% (3/4)
      */
-    mb_neg_3_4<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes28[] = R"GPUI_DTS(    mb_neg_3_4<Self extends Element>(this: Self): Self;
     /**
      * Sets the bottom margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
@@ -224528,8 +229617,7 @@ static const char kShellTypes27[] = R"GPUI_DTS(     * 20px (1.25rem)
      */
     mb_neg_96<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes28[] = R"GPUI_DTS(     * Sets the bottom margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+     * Sets the bottom margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 100%
      */
@@ -224785,7 +229873,8 @@ static const char kShellTypes28[] = R"GPUI_DTS(     * Sets the bottom margin of 
      *
      * 32px (2rem)
      */
-    min_h_8<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes29[] = R"GPUI_DTS(    min_h_8<Self extends Element>(this: Self): Self;
     /**
      * Sets the minimum height of the element. [Docs](https://tailwindcss.com/docs/min-height)
      *
@@ -224901,8 +229990,7 @@ static const char kShellTypes28[] = R"GPUI_DTS(     * Sets the bottom margin of 
      */
     min_h_neg_1_5<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes29[] = R"GPUI_DTS(     * Sets the minimum height of the element. [Docs](https://tailwindcss.com/docs/min-height)
+     * Sets the minimum height of the element. [Docs](https://tailwindcss.com/docs/min-height)
      *
      * 16% (1/6)
      */
@@ -225170,7 +230258,8 @@ static const char kShellTypes29[] = R"GPUI_DTS(     * Sets the minimum height of
      *
      * 25% (1/4)
      */
-    min_size_1_4<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes30[] = R"GPUI_DTS(    min_size_1_4<Self extends Element>(this: Self): Self;
     /**
      * Sets the minimum width and height of the element.
      *
@@ -225314,8 +230403,7 @@ static const char kShellTypes29[] = R"GPUI_DTS(     * Sets the minimum height of
      *
      * 256px (16rem)
      */
-)GPUI_DTS";
-static const char kShellTypes30[] = R"GPUI_DTS(    min_size_64<Self extends Element>(this: Self): Self;
+    min_size_64<Self extends Element>(this: Self): Self;
     /**
      * Sets the minimum width and height of the element.
      *
@@ -225623,7 +230711,8 @@ static const char kShellTypes30[] = R"GPUI_DTS(    min_size_64<Self extends Elem
      */
     min_size_neg_96<Self extends Element>(this: Self): Self;
     /**
-     * Sets the minimum width and height of the element.
+)GPUI_DTS";
+static const char kShellTypes31[] = R"GPUI_DTS(     * Sets the minimum width and height of the element.
      *
      * 100%
      */
@@ -225745,8 +230834,7 @@ static const char kShellTypes30[] = R"GPUI_DTS(    min_size_64<Self extends Elem
     /**
      * Sets the minimum width of the element. [Docs](https://tailwindcss.com/docs/min-width)
      *
-)GPUI_DTS";
-static const char kShellTypes31[] = R"GPUI_DTS(     * 80px (5rem)
+     * 80px (5rem)
      */
     min_w_20<Self extends Element>(this: Self): Self;
     /**
@@ -226005,7 +231093,8 @@ static const char kShellTypes31[] = R"GPUI_DTS(     * 80px (5rem)
      * Sets the minimum width of the element. [Docs](https://tailwindcss.com/docs/min-width)
      *
      * 6px (0.375rem)
-     */
+)GPUI_DTS";
+static const char kShellTypes32[] = R"GPUI_DTS(     */
     min_w_neg_1p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the minimum width of the element. [Docs](https://tailwindcss.com/docs/min-width)
@@ -226122,8 +231211,7 @@ static const char kShellTypes31[] = R"GPUI_DTS(     * 80px (5rem)
      */
     min_w_neg_5_6<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes32[] = R"GPUI_DTS(     * Sets the minimum width of the element. [Docs](https://tailwindcss.com/docs/min-width)
+     * Sets the minimum width of the element. [Docs](https://tailwindcss.com/docs/min-width)
      *
      * 24px (1.5rem)
      */
@@ -226363,7 +231451,8 @@ static const char kShellTypes32[] = R"GPUI_DTS(     * Sets the minimum width of 
      */
     ml_4<Self extends Element>(this: Self): Self;
     /**
-     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes33[] = R"GPUI_DTS(     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 160px (10rem)
      */
@@ -226471,8 +231560,7 @@ static const char kShellTypes32[] = R"GPUI_DTS(     * Sets the minimum width of 
      */
     ml_neg_0p5<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes33[] = R"GPUI_DTS(     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 4px (0.25rem)
      */
@@ -226700,7 +231788,8 @@ static const char kShellTypes33[] = R"GPUI_DTS(     * Sets the left margin of th
      */
     ml_neg_8<Self extends Element>(this: Self): Self;
     /**
-     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes34[] = R"GPUI_DTS(     * Sets the left margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 320px (20rem)
      */
@@ -226808,8 +231897,7 @@ static const char kShellTypes33[] = R"GPUI_DTS(     * Sets the left margin of th
      */
     mr_1_3<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes34[] = R"GPUI_DTS(     * Sets the right margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+     * Sets the right margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 25% (1/4)
      */
@@ -227041,7 +232129,8 @@ static const char kShellTypes34[] = R"GPUI_DTS(     * Sets the right margin of t
      *
      * 448px (28rem)
      */
-    mr_neg_112<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes35[] = R"GPUI_DTS(    mr_neg_112<Self extends Element>(this: Self): Self;
     /**
      * Sets the right margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
@@ -227147,8 +232236,7 @@ static const char kShellTypes34[] = R"GPUI_DTS(     * Sets the right margin of t
     /**
      * Sets the right margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
-)GPUI_DTS";
-static const char kShellTypes35[] = R"GPUI_DTS(     * 12px (0.75rem)
+     * 12px (0.75rem)
      */
     mr_neg_3<Self extends Element>(this: Self): Self;
     /**
@@ -227380,7 +232468,8 @@ static const char kShellTypes35[] = R"GPUI_DTS(     * 12px (0.75rem)
      */
     mt_1p5<Self extends Element>(this: Self): Self;
     /**
-     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes36[] = R"GPUI_DTS(     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 8px (0.5rem)
      */
@@ -227488,8 +232577,7 @@ static const char kShellTypes35[] = R"GPUI_DTS(     * 12px (0.75rem)
      */
     mt_56<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes36[] = R"GPUI_DTS(     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 80% (5/6)
      */
@@ -227723,7 +232811,8 @@ static const char kShellTypes36[] = R"GPUI_DTS(     * Sets the top margin of the
      */
     mt_neg_3p5<Self extends Element>(this: Self): Self;
     /**
-     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes37[] = R"GPUI_DTS(     * Sets the top margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-margin-to-a-single-side)
      *
      * 16px (1rem)
      */
@@ -227829,8 +232918,7 @@ static const char kShellTypes36[] = R"GPUI_DTS(     * Sets the top margin of the
      *
      * 1px
      */
-)GPUI_DTS";
-static const char kShellTypes37[] = R"GPUI_DTS(    mt_px<Self extends Element>(this: Self): Self;
+    mt_px<Self extends Element>(this: Self): Self;
     /**
      * Sets the horizontal margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-horizontal-margin)
      *
@@ -228066,7 +233154,8 @@ static const char kShellTypes37[] = R"GPUI_DTS(    mt_px<Self extends Element>(t
      */
     mx_72<Self extends Element>(this: Self): Self;
     /**
-     * Sets the horizontal margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-horizontal-margin)
+)GPUI_DTS";
+static const char kShellTypes38[] = R"GPUI_DTS(     * Sets the horizontal margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-horizontal-margin)
      *
      * 32px (2rem)
      */
@@ -228172,8 +233261,7 @@ static const char kShellTypes37[] = R"GPUI_DTS(    mt_px<Self extends Element>(t
      *
      * 33% (1/3)
      */
-)GPUI_DTS";
-static const char kShellTypes38[] = R"GPUI_DTS(    mx_neg_1_3<Self extends Element>(this: Self): Self;
+    mx_neg_1_3<Self extends Element>(this: Self): Self;
     /**
      * Sets the horizontal margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-horizontal-margin)
      *
@@ -228405,7 +233493,8 @@ static const char kShellTypes38[] = R"GPUI_DTS(    mx_neg_1_3<Self extends Eleme
     /**
      * Sets the vertical margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-vertical-margin)
      *
-     * 44px (2.75rem)
+)GPUI_DTS";
+static const char kShellTypes39[] = R"GPUI_DTS(     * 44px (2.75rem)
      */
     my_11<Self extends Element>(this: Self): Self;
     /**
@@ -228515,8 +233604,7 @@ static const char kShellTypes38[] = R"GPUI_DTS(    mx_neg_1_3<Self extends Eleme
      *
      * 10px (0.625rem)
      */
-)GPUI_DTS";
-static const char kShellTypes39[] = R"GPUI_DTS(    my_2p5<Self extends Element>(this: Self): Self;
+    my_2p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the vertical margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-vertical-margin)
      *
@@ -228754,7 +233842,8 @@ static const char kShellTypes39[] = R"GPUI_DTS(    my_2p5<Self extends Element>(
     /**
      * Sets the vertical margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-vertical-margin)
      *
-     * 80px (5rem)
+)GPUI_DTS";
+static const char kShellTypes40[] = R"GPUI_DTS(     * 80px (5rem)
      */
     my_neg_20<Self extends Element>(this: Self): Self;
     /**
@@ -228860,8 +233949,7 @@ static const char kShellTypes39[] = R"GPUI_DTS(    my_2p5<Self extends Element>(
      */
     my_neg_5_6<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes40[] = R"GPUI_DTS(     * Sets the vertical margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-vertical-margin)
+     * Sets the vertical margin of the element. [Docs](https://tailwindcss.com/docs/margin#add-vertical-margin)
      *
      * 24px (1.5rem)
      */
@@ -229121,7 +234209,8 @@ static const char kShellTypes40[] = R"GPUI_DTS(     * Sets the vertical margin o
     /**
      * Sets the padding of the element. [Docs](https://tailwindcss.com/docs/padding)
      *
-     * 16px (1rem)
+)GPUI_DTS";
+static const char kShellTypes41[] = R"GPUI_DTS(     * 16px (1rem)
      */
     p_4<Self extends Element>(this: Self): Self;
     /**
@@ -229244,8 +234333,7 @@ static const char kShellTypes40[] = R"GPUI_DTS(     * Sets the vertical margin o
      * 44px (2.75rem)
      */
     p_neg_11<Self extends Element>(this: Self): Self;
-)GPUI_DTS";
-static const char kShellTypes41[] = R"GPUI_DTS(    /**
+    /**
      * Sets the padding of the element. [Docs](https://tailwindcss.com/docs/padding)
      *
      * 448px (28rem)
@@ -229516,7 +234604,8 @@ static const char kShellTypes41[] = R"GPUI_DTS(    /**
      */
     pb_10<Self extends Element>(this: Self): Self;
     /**
-     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes42[] = R"GPUI_DTS(     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 44px (2.75rem)
      */
@@ -229618,8 +234707,7 @@ static const char kShellTypes41[] = R"GPUI_DTS(    /**
      */
     pb_2_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes42[] = R"GPUI_DTS(     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 40% (2/5)
      */
@@ -229849,7 +234937,8 @@ static const char kShellTypes42[] = R"GPUI_DTS(     * Sets the bottom padding of
     /**
      * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
-     * 6px (0.375rem)
+)GPUI_DTS";
+static const char kShellTypes43[] = R"GPUI_DTS(     * 6px (0.375rem)
      */
     pb_neg_1p5<Self extends Element>(this: Self): Self;
     /**
@@ -229949,8 +235038,7 @@ static const char kShellTypes42[] = R"GPUI_DTS(     * Sets the bottom padding of
      */
     pb_neg_4_5<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes43[] = R"GPUI_DTS(     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+     * Sets the bottom padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 20px (1.25rem)
      */
@@ -230184,7 +235272,8 @@ static const char kShellTypes43[] = R"GPUI_DTS(     * Sets the bottom padding of
      */
     pl_32<Self extends Element>(this: Self): Self;
     /**
-     * Sets the left padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes44[] = R"GPUI_DTS(     * Sets the left padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 75% (3/4)
      */
@@ -230286,8 +235375,7 @@ static const char kShellTypes43[] = R"GPUI_DTS(     * Sets the bottom padding of
      */
     pl_9<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes44[] = R"GPUI_DTS(     * Sets the left padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+     * Sets the left padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 384px (24rem)
      */
@@ -230519,7 +235607,8 @@ static const char kShellTypes44[] = R"GPUI_DTS(     * Sets the left padding of t
      *
      * 256px (16rem)
      */
-    pl_neg_64<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes45[] = R"GPUI_DTS(    pl_neg_64<Self extends Element>(this: Self): Self;
     /**
      * Sets the left padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
@@ -230619,8 +235708,7 @@ static const char kShellTypes44[] = R"GPUI_DTS(     * Sets the left padding of t
     /**
      * Sets the right padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
-)GPUI_DTS";
-static const char kShellTypes45[] = R"GPUI_DTS(     * 512px (32rem)
+     * 512px (32rem)
      */
     pr_128<Self extends Element>(this: Self): Self;
     /**
@@ -230856,7 +235944,8 @@ static const char kShellTypes45[] = R"GPUI_DTS(     * 512px (32rem)
      *
      * 4px (0.25rem)
      */
-    pr_neg_1<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes46[] = R"GPUI_DTS(    pr_neg_1<Self extends Element>(this: Self): Self;
     /**
      * Sets the right padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
@@ -230954,8 +236043,7 @@ static const char kShellTypes45[] = R"GPUI_DTS(     * 512px (32rem)
      */
     pr_neg_24<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes46[] = R"GPUI_DTS(     * Sets the right padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+     * Sets the right padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 66% (2/3)
      */
@@ -231189,7 +236277,8 @@ static const char kShellTypes46[] = R"GPUI_DTS(     * Sets the right padding of 
      */
     pt_1_3<Self extends Element>(this: Self): Self;
     /**
-     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes47[] = R"GPUI_DTS(     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 25% (1/4)
      */
@@ -231291,8 +236380,7 @@ static const char kShellTypes46[] = R"GPUI_DTS(     * Sets the right padding of 
      */
     pt_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes47[] = R"GPUI_DTS(     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 160px (10rem)
      */
@@ -231526,7 +236614,8 @@ static const char kShellTypes47[] = R"GPUI_DTS(     * Sets the top padding of th
      */
     pt_neg_3<Self extends Element>(this: Self): Self;
     /**
-     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
+)GPUI_DTS";
+static const char kShellTypes48[] = R"GPUI_DTS(     * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
      * 128px (8rem)
      */
@@ -231626,8 +236715,7 @@ static const char kShellTypes47[] = R"GPUI_DTS(     * Sets the top padding of th
      *
      * 320px (20rem)
      */
-)GPUI_DTS";
-static const char kShellTypes48[] = R"GPUI_DTS(    pt_neg_80<Self extends Element>(this: Self): Self;
+    pt_neg_80<Self extends Element>(this: Self): Self;
     /**
      * Sets the top padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-padding-to-a-single-side)
      *
@@ -231863,7 +236951,8 @@ static const char kShellTypes48[] = R"GPUI_DTS(    pt_neg_80<Self extends Elemen
      */
     px_56<Self extends Element>(this: Self): Self;
     /**
-     * Sets the horizontal padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-horizontal-padding)
+)GPUI_DTS";
+static const char kShellTypes49[] = R"GPUI_DTS(     * Sets the horizontal padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-horizontal-padding)
      *
      * 80% (5/6)
      */
@@ -231965,8 +237054,7 @@ static const char kShellTypes48[] = R"GPUI_DTS(    pt_neg_80<Self extends Elemen
      */
     px_neg_12<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes49[] = R"GPUI_DTS(     * Sets the horizontal padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-horizontal-padding)
+     * Sets the horizontal padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-horizontal-padding)
      *
      * 512px (32rem)
      */
@@ -232196,7 +237284,8 @@ static const char kShellTypes49[] = R"GPUI_DTS(     * Sets the horizontal paddin
     /**
      * Sets the horizontal padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-horizontal-padding)
      *
-     * 1px
+)GPUI_DTS";
+static const char kShellTypes50[] = R"GPUI_DTS(     * 1px
      */
     px_px<Self extends Element>(this: Self): Self;
     /**
@@ -232302,8 +237391,7 @@ static const char kShellTypes49[] = R"GPUI_DTS(     * Sets the horizontal paddin
      */
     py_2<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes50[] = R"GPUI_DTS(     * Sets the vertical padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-vertical-padding)
+     * Sets the vertical padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-vertical-padding)
      *
      * 80px (5rem)
      */
@@ -232541,7 +237629,8 @@ static const char kShellTypes50[] = R"GPUI_DTS(     * Sets the vertical padding 
      *
      * 25% (1/4)
      */
-    py_neg_1_4<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes51[] = R"GPUI_DTS(    py_neg_1_4<Self extends Element>(this: Self): Self;
     /**
      * Sets the vertical padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-vertical-padding)
      *
@@ -232643,8 +237732,7 @@ static const char kShellTypes50[] = R"GPUI_DTS(     * Sets the vertical padding 
      *
      * 160px (10rem)
      */
-)GPUI_DTS";
-static const char kShellTypes51[] = R"GPUI_DTS(    py_neg_40<Self extends Element>(this: Self): Self;
+    py_neg_40<Self extends Element>(this: Self): Self;
     /**
      * Sets the vertical padding of the element. [Docs](https://tailwindcss.com/docs/padding#add-vertical-padding)
      *
@@ -232884,7 +237972,8 @@ static const char kShellTypes51[] = R"GPUI_DTS(    py_neg_40<Self extends Elemen
      *
      * 10px (0.625rem)
      */
-    right_2p5<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes52[] = R"GPUI_DTS(    right_2p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the right value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -232988,8 +238077,7 @@ static const char kShellTypes51[] = R"GPUI_DTS(    py_neg_40<Self extends Elemen
      */
     right_8<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes52[] = R"GPUI_DTS(     * Sets the right value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
+     * Sets the right value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
      * 320px (20rem)
      */
@@ -233225,7 +238313,8 @@ static const char kShellTypes52[] = R"GPUI_DTS(     * Sets the right value of a 
     /**
      * Sets the right value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
-     * 80% (5/6)
+)GPUI_DTS";
+static const char kShellTypes53[] = R"GPUI_DTS(     * 80% (5/6)
      */
     right_neg_5_6<Self extends Element>(this: Self): Self;
     /**
@@ -233325,8 +238414,7 @@ static const char kShellTypes52[] = R"GPUI_DTS(     * Sets the right value of a 
      */
     rounded_b_full<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes53[] = R"GPUI_DTS(     * Sets the border radius of the bottom side of the element. [Docs](https://tailwindcss.com/docs/border-radius#rounding-sides-separately)
+     * Sets the border radius of the bottom side of the element. [Docs](https://tailwindcss.com/docs/border-radius#rounding-sides-separately)
      *
      * 8px (0.5rem)
      */
@@ -233530,7 +238618,8 @@ static const char kShellTypes53[] = R"GPUI_DTS(     * Sets the border radius of 
      */
     rounded_l_xs<Self extends Element>(this: Self): Self;
     /**
-     * Sets the border radius of the element. [Docs](https://tailwindcss.com/docs/border-radius)
+)GPUI_DTS";
+static const char kShellTypes54[] = R"GPUI_DTS(     * Sets the border radius of the element. [Docs](https://tailwindcss.com/docs/border-radius)
      *
      * 8px (0.5rem)
      */
@@ -233624,8 +238713,7 @@ static const char kShellTypes53[] = R"GPUI_DTS(     * Sets the border radius of 
      *
      * 9999px
      */
-)GPUI_DTS";
-static const char kShellTypes54[] = R"GPUI_DTS(    rounded_t_full<Self extends Element>(this: Self): Self;
+    rounded_t_full<Self extends Element>(this: Self): Self;
     /**
      * Sets the border radius of the top side of the element. [Docs](https://tailwindcss.com/docs/border-radius#rounding-sides-separately)
      *
@@ -233833,7 +238921,8 @@ static const char kShellTypes54[] = R"GPUI_DTS(    rounded_t_full<Self extends E
     /**
      * Sets the box shadow of the element.
      *
-     * [Docs](https://tailwindcss.com/docs/box-shadow)
+)GPUI_DTS";
+static const char kShellTypes55[] = R"GPUI_DTS(     * [Docs](https://tailwindcss.com/docs/box-shadow)
      */
     shadow_2xl<Self extends Element>(this: Self): Self;
     /**
@@ -233973,8 +239062,7 @@ static const char kShellTypes54[] = R"GPUI_DTS(    rounded_t_full<Self extends E
      *
      * 6px (0.375rem)
      */
-)GPUI_DTS";
-static const char kShellTypes55[] = R"GPUI_DTS(    size_1p5<Self extends Element>(this: Self): Self;
+    size_1p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the width and height of the element.
      *
@@ -234316,7 +239404,8 @@ static const char kShellTypes55[] = R"GPUI_DTS(    size_1p5<Self extends Element
      *
      * 14px (0.875rem)
      */
-    size_neg_3p5<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes56[] = R"GPUI_DTS(    size_neg_3p5<Self extends Element>(this: Self): Self;
     /**
      * Sets the width and height of the element.
      *
@@ -234452,8 +239541,7 @@ static const char kShellTypes55[] = R"GPUI_DTS(    size_1p5<Self extends Element
      */
     text_decoration_0<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes56[] = R"GPUI_DTS(     * Sets the text decoration to be 1px thick.
+     * Sets the text decoration to be 1px thick.
      *
      * [Docs](https://tailwindcss.com/docs/text-decoration-thickness)
      */
@@ -234693,7 +239781,8 @@ static const char kShellTypes56[] = R"GPUI_DTS(     * Sets the text decoration t
      *
      * 128px (8rem)
      */
-    top_32<Self extends Element>(this: Self): Self;
+)GPUI_DTS";
+static const char kShellTypes57[] = R"GPUI_DTS(    top_32<Self extends Element>(this: Self): Self;
     /**
      * Sets the top value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
@@ -234799,8 +239888,7 @@ static const char kShellTypes56[] = R"GPUI_DTS(     * Sets the text decoration t
     /**
      * Sets the top value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
-)GPUI_DTS";
-static const char kShellTypes57[] = R"GPUI_DTS(     * 384px (24rem)
+     * 384px (24rem)
      */
     top_96<Self extends Element>(this: Self): Self;
     /**
@@ -235040,7 +240128,8 @@ static const char kShellTypes57[] = R"GPUI_DTS(     * 384px (24rem)
     /**
      * Sets the top value of a positioned element. [Docs](https://tailwindcss.com/docs/top-right-bottom-left)
      *
-     * 28px (1.75rem)
+)GPUI_DTS";
+static const char kShellTypes58[] = R"GPUI_DTS(     * 28px (1.75rem)
      */
     top_neg_7<Self extends Element>(this: Self): Self;
     /**
@@ -235150,8 +240239,7 @@ static const char kShellTypes57[] = R"GPUI_DTS(     * 384px (24rem)
     /**
      * Sets the width of the element. [Docs](https://tailwindcss.com/docs/width)
      *
-)GPUI_DTS";
-static const char kShellTypes58[] = R"GPUI_DTS(     * 448px (28rem)
+     * 448px (28rem)
      */
     w_112<Self extends Element>(this: Self): Self;
     /**
@@ -235437,7 +240525,8 @@ static const char kShellTypes58[] = R"GPUI_DTS(     * 448px (28rem)
      */
     w_neg_128<Self extends Element>(this: Self): Self;
     /**
-     * Sets the width of the element. [Docs](https://tailwindcss.com/docs/width)
+)GPUI_DTS";
+static const char kShellTypes59[] = R"GPUI_DTS(     * Sets the width of the element. [Docs](https://tailwindcss.com/docs/width)
      *
      * 64px (4rem)
      */
@@ -235563,8 +240652,7 @@ static const char kShellTypes58[] = R"GPUI_DTS(     * 448px (28rem)
      */
     w_neg_4<Self extends Element>(this: Self): Self;
     /**
-)GPUI_DTS";
-static const char kShellTypes59[] = R"GPUI_DTS(     * Sets the width of the element. [Docs](https://tailwindcss.com/docs/width)
+     * Sets the width of the element. [Docs](https://tailwindcss.com/docs/width)
      *
      * 160px (10rem)
      */
@@ -235781,7 +240869,8 @@ static const char kShellTypes59[] = R"GPUI_DTS(     * Sets the width of the elem
    * its content rather than a number in the script. `render(range, cx)` is
    * called with the visible interval and returns one element per item in it,
    * so one frame is one call however many rows are on screen — the same
-   * bargain `v_virtual_list` makes, and the reason to prefer this over `list`
+)GPUI_DTS";
+static const char kShellTypes60[] = R"GPUI_DTS(   * bargain `v_virtual_list` makes, and the reason to prefer this over `list`
    * whenever the rows really are the same height.
    */
   export function uniform_list(
@@ -235853,8 +240942,7 @@ static const char kShellTypes59[] = R"GPUI_DTS(     * Sets the width of the elem
     stop(color: Color, percentage: number): BackgroundStop;
     linear_gradient(angle: number, from: Color | BackgroundStop, to: Color | BackgroundStop): Background;
     pattern_slash(color: Color, width: number, interval: number): Background;
-)GPUI_DTS";
-static const char kShellTypes60[] = R"GPUI_DTS(    checkerboard(color: Color, size: number): Background;
+    checkerboard(color: Color, size: number): Background;
   };
 
   /**
@@ -236042,7 +241130,8 @@ static const char kShellTypes60[] = R"GPUI_DTS(    checkerboard(color: Color, si
    * **Values are strings.** `setItem` converts whatever it is handed, exactly
    * as the browser does, so an object is stored as `"[object Object]"` unless
    * you `JSON.stringify` it — and reading it back is `JSON.parse`. That is not
-   * an omission; it is the API this mirrors.
+)GPUI_DTS";
+static const char kShellTypes61[] = R"GPUI_DTS(   * an omission; it is the API this mirrors.
    *
    * Storage is per application. The host places the file, because an
    * application that could name its own storage location could name another
@@ -236153,8 +241242,7 @@ declare module "gpui-base" {
     bounds: { x: number; y: number; width: number; height: number };
     modifiers: { shift: boolean; alt: boolean; control: boolean; platform: boolean };
   }
-)GPUI_DTS";
-static const char kShellTypes61[] = R"GPUI_DTS(  export interface InlineTokenHoverEvent extends InlineTokenSpan {
+  export interface InlineTokenHoverEvent extends InlineTokenSpan {
     hovered: boolean;
     bounds: { x: number; y: number; width: number; height: number };
   }
@@ -236352,7 +241440,8 @@ static const char kShellTypes61[] = R"GPUI_DTS(  export interface InlineTokenHov
    * ```
    *
    * Dates are `"YYYY-MM-DD"` — sortable as text, and readable by `new Date(s)`
-   * when you need a weekday name or a localized month label.
+)GPUI_DTS";
+static const char kShellTypes62[] = R"GPUI_DTS(   * when you need a weekday name or a localized month label.
    */
   export const CalendarState: { new(): CalendarStateHandle };
   /** A selected date: one day, a `[start, end]` range, or nothing. */
@@ -236444,8 +241533,7 @@ static const char kShellTypes61[] = R"GPUI_DTS(  export interface InlineTokenHov
   export const ToggleGroup: ComponentType;
 
   /**
-)GPUI_DTS";
-static const char kShellTypes62[] = R"GPUI_DTS(   * A semantic table root, composed the way HTML composes one: no data source
+   * A semantic table root, composed the way HTML composes one: no data source
    * and no delegate, just the groups, rows and cells the script nests itself.
    * No styling — draw the grid, the padding and the header weight yourself.
    *
@@ -236610,7 +241698,8 @@ static const char kShellTypes62[] = R"GPUI_DTS(   * A semantic table root, compo
    * **The highlighted option marks itself.** GPUI puts the active descendant on
    * the option element rather than on the container, so the root cannot mark
    * one for you: call `aria_active_descendant()` on whichever option you drew
-   * as highlighted, and give it a `role`.
+)GPUI_DTS";
+static const char kShellTypes63[] = R"GPUI_DTS(   * as highlighted, and give it a `role`.
    *
    * ```js
    * Select.new("country")
@@ -236698,8 +241787,7 @@ static const char kShellTypes62[] = R"GPUI_DTS(   * A semantic table root, compo
 
   /**
    * A list that describes only what is on screen.
-)GPUI_DTS";
-static const char kShellTypes63[] = R"GPUI_DTS(   *
+   *
    * `render(range, cx)` is called with the visible interval and returns one
    * element per item in it — so a ten-thousand-row list costs the script what a
    * twenty-row one costs. It is the only callback in this API that is not an
@@ -236774,7 +241862,8 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
    * it. Create it in `init()` and hand it to the list with `track_scroll`.
    *
    * A list without one still scrolls, and a `Scrollbar` named after the list
-   * still drives it; this is only needed to scroll it from code.
+   * still drives it; this is only needed to scroll it from code, or to read
+   * where it is.
    */
   export interface VirtualListScrollHandle {
     /**
@@ -236783,6 +241872,20 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
      */
     scroll_to_item(index: number, strategy?: "top" | "center"): void;
     scroll_to_bottom(): void;
+    /**
+     * How far the list has scrolled from its start, in pixels: `{ x: 0, y: 0 }`
+     * there, never negative. Values are the last layout's; a `scroll_to_*`
+     * request shows here once the list has run it. All zero before the first
+     * frame.
+     */
+    offset(): import("gpui-kit").Point;
+    /** The scrollable extent, in pixels, at least as large as the viewport. */
+    content_size(): import("gpui-kit").Size;
+    /**
+     * The size of the part on screen, in pixels. The list is at its end when
+     * `offset().y + viewport_size().height >= content_size().height - 1`.
+     */
+    viewport_size(): import("gpui-kit").Size;
     /** Releases the handle. Using it afterwards throws. */
     release(): boolean;
   }
@@ -236812,6 +241915,9 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
     replace_with_token(token: InlineToken): void;
     replace_range_with_token(range: InputRange, token: InlineToken): void;
     set_selected_range(range: InputRange): void;
+    /** The active selection in UTF-16 offsets; `start` equals `end` at a plain caret. */
+    selected_range(): InputRange;
+    /** Replaces the selection with `text`, as typing would (one undo step). */
     replace(text: string): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
@@ -236864,7 +241970,8 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
 
   /**
    * Retained multi-line text state, created once and kept on the view.
-   *
+)GPUI_DTS";
+static const char kShellTypes64[] = R"GPUI_DTS(   *
    * Like `InputState.new(...)` this needs a live host call, so it belongs in
    * `init` or in an event handler — never in `render`.
    *
@@ -236879,6 +241986,9 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
     replace_with_token(token: InlineToken): void;
     replace_range_with_token(range: InputRange, token: InlineToken): void;
     set_selected_range(range: InputRange): void;
+    /** The active selection in UTF-16 offsets; `start` equals `end` at a plain caret. */
+    selected_range(): InputRange;
+    /** Replaces the selection with `text`, as typing would (one undo step). */
     replace(text: string): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
@@ -236974,8 +242084,7 @@ static const char kShellTypes63[] = R"GPUI_DTS(   *
    *
    * All four are needed and all four take the same state. The root announces
    * the value and owns the release; the track takes the press and the drag;
-)GPUI_DTS";
-static const char kShellTypes64[] = R"GPUI_DTS(   * the indicator records the box every pointer position is measured against —
+   * the indicator records the box every pointer position is measured against —
    * **a slider with no `SliderIndicator` cannot be moved at all**, which is
    * reported in the log rather than drawn; the thumb drags itself.
    *
@@ -237144,7 +242253,8 @@ static const char kShellTypes64[] = R"GPUI_DTS(   * the indicator records the bo
     readonly placement: Placement | null;
     /** The hovered group's content box, in window coordinates. */
     readonly bounds: import("gpui-shell").ElementBounds;
-    /** Where the placeholder starts, relative to `bounds`. */
+)GPUI_DTS";
+static const char kShellTypes65[] = R"GPUI_DTS(    /** Where the placeholder starts, relative to `bounds`. */
     readonly from: import("gpui-shell").ElementBounds;
     /** Where it settles. */
     readonly to: import("gpui-shell").ElementBounds;
@@ -237257,8 +242367,7 @@ static const char kShellTypes64[] = R"GPUI_DTS(   * the indicator records the bo
      * - `deserialize(data)` is handed back whatever `serialize()` wrote, right
      *   after the view is built, with a real host call available.
      *
-)GPUI_DTS";
-static const char kShellTypes65[] = R"GPUI_DTS(     * Registering the same name twice replaces the class, which is what a hot
+     * Registering the same name twice replaces the class, which is what a hot
      * reload does.
      */
     register_panel: (name: string, Class: import("gpui-kit").ViewClass) => string;
@@ -237423,7 +242532,8 @@ declare module "gpui-shell" {
 
   /** Element-local event bounds assembled by the shell. */
   export interface ElementBounds extends import("gpui-kit").Point {
-    width: number;
+)GPUI_DTS";
+static const char kShellTypes66[] = R"GPUI_DTS(    width: number;
     height: number;
   }
 
@@ -237452,6 +242562,14 @@ declare module "gpui-shell" {
     duration: number;
     /** Delay in milliseconds. */
     delay?: number;
+    easing?: MotionEasing;
+  }
+  export interface LoopPolicy {
+    from: number;
+    to: number;
+    /** Milliseconds for one leg, `from` to `to`; the way back takes as long. */
+    duration: number;
+    /** Default `"ease-in-out"`. */
     easing?: MotionEasing;
   }
   export interface SpringPolicy {
@@ -237552,8 +242670,7 @@ interface Console {
  * to `tracing` under the `gpui_shell::script` target.
  */
 declare const console: Console;
-)GPUI_DTS";
-static const char kShellTypes66[] = R"GPUI_DTS(declare module "console" {
+declare module "console" {
   const console: Console;
   export default console;
 }
@@ -237714,7 +242831,8 @@ declare module "websocket" {
   }
   export interface WebSocketConnectOptions {
     /** Additional protocol headers. Credential and WebSocket control headers are refused. */
-    headers?: Readonly<Record<string, string>>;
+)GPUI_DTS";
+static const char kShellTypes67[] = R"GPUI_DTS(    headers?: Readonly<Record<string, string>>;
   }
   export interface WebSocketType {
     connect(url: string, options?: WebSocketConnectOptions): Promise<WebSocketSocket>;
@@ -237863,6 +242981,7 @@ void AppendBuiltinTypeDeclarations(StrBuilder* out) {
     out->Append(Str(kShellTypes64, (int)sizeof(kShellTypes64) - 1));
     out->Append(Str(kShellTypes65, (int)sizeof(kShellTypes65) - 1));
     out->Append(Str(kShellTypes66, (int)sizeof(kShellTypes66) - 1));
+    out->Append(Str(kShellTypes67, (int)sizeof(kShellTypes67) - 1));
 }
 
 }
@@ -238525,6 +243644,7 @@ ScriptView::~ScriptView() {
         runtime->ReleaseOwnedEntities(self);
     }
     for (auto* batch : frameSnapshots) batch->Release();
+    for (auto* batch : frameDescriptions) delete batch;
     if (snapshot) snapshot->Release();
     ViewObjectRelease(object);
     ViewTypeRelease(type);
@@ -238612,6 +243732,8 @@ El* ScriptView::Render(ScriptView* self, Ctx* cx) {
     }
     for (auto* batch : self->frameSnapshots) batch->Release();
     VecClear(self->frameSnapshots);
+    for (auto* batch : self->frameDescriptions) delete batch;
+    VecClear(self->frameDescriptions);
     uint32_t revision = shell::ThemeTokensSync(cx->app);
     if (revision != self->themeRevision) {
         self->themeRevision = revision;
@@ -238660,8 +243782,9 @@ El* ScriptView::Render(ScriptView* self, Ctx* cx) {
     }
     NestingGuard nesting(self->self, height);
     if (self->snapshot && !reloadFailed && !renderFailed) {
-        return ShellMaterialize(cx, self->runtime, self->snapshot,
-                                &self->error);
+        ShellRoot* root = ShellRootOf(cx->win, cx->app);
+        return ShellMaterialize(cx, self->runtime, self->snapshot, &self->error,
+                                root && root->content == cx->self);
     }
 
     ShellError scratch = {};
@@ -238767,6 +243890,18 @@ void ScriptView::OnHover(ScriptView* self, Ctx* cx, const HoverEvent* event,
     if (!self || !self->runtime || !event) return;
     self->runtime->DispatchChange((shell::CallbackId)callback, event->hovered,
                                   cx->win, cx->app);
+}
+
+void ScriptView::OnTrackedVirtualScroll(ScriptView* self, Ctx* cx,
+                                        const ScrollEvent* event,
+                                        int64_t handle) {
+    if (!self || !self->runtime || !event) return;
+    auto* entry = self->runtime->Retained((shell::EntityHandle)handle);
+    if (!entry || entry->kind != shell::RetainedKind::VirtualScroll) return;
+    entry->scroll.offset = entry->scroll.axis == Axis::Horizontal
+                               ? event->offsetX
+                               : event->offsetY;
+    Notify(cx);
 }
 
 void ScriptView::OnScrollPosition(ScriptView*, Ctx* cx,
@@ -238983,7 +244118,16 @@ static shell::CallbackId MouseButtonCallback(
     if (!binding) return 0;
     if (button == MouseButton::Right) return binding->right;
     if (button == MouseButton::Middle) return binding->middle;
+    if (button == MouseButton::NavigateBack) return binding->back;
+    if (button == MouseButton::NavigateForward) return binding->forward;
     return binding->left;
+}
+
+void ScriptView::OnScriptPathDrop(ScriptView* self, Ctx* cx,
+                                  const DropEvent* event, int64_t callback) {
+    if (!self || !self->runtime || !event) return;
+    self->runtime->DispatchPathDrop((shell::CallbackId)callback, *event,
+                                    cx->win, cx->app);
 }
 
 void ScriptView::OnScriptMouseDown(ScriptView* self, Ctx* cx,
@@ -241288,6 +246432,8 @@ struct FlexItem {
     float flexShrink = 0.0f;
     float flexGrow = 0.0f;
 
+    float hangEnd = 0.0f;
+
     bool flexBasisIsDefinite = false;
 
     float resolvedMinimumMainSize = 0.0f;
@@ -241587,6 +246733,7 @@ void GenerateAnonymousFlexItems(TaffyTree* tree, NodeId node, int childCount,
         item.scrollbarWidth = cs.scrollbarWidth;
         item.flexGrow = cs.flexGrow;
         item.flexShrink = cs.flexShrink;
+        item.hangEnd = cs.flexHangEnd > 0 ? cs.flexHangEnd : 0.0f;
         VecAppend(*flexItems, item);
     }
 }
@@ -241855,7 +247002,8 @@ void CollectFlexLines(const AlgoConstants& c, SizeAvail availableSpace,
             float gapContribution = idx == start ? 0.0f : mainAxisGap;
             lineLength +=
                 Main(items[idx].hypotheticalOuterSize, c.dir) + gapContribution;
-            if (lineLength > limit && idx != start) {
+
+            if (lineLength - items[idx].hangEnd > limit && idx != start) {
                 index = idx;
                 break;
             }
@@ -242168,6 +247316,10 @@ void DetermineContainerMainSize(TaffyTree* tree, SizeAvail availableSpace,
     SetMain(&c->nodeInnerSize, dir, Some(innerMainSize));
 }
 
+static float LineHangEnd(const FlexLine& line) {
+    return line.count > 0 ? line.items[line.count - 1].hangEnd : 0.0f;
+}
+
 void ResolveFlexibleLengths(FlexLine* line, const AlgoConstants& c) {
     FlexDirection dir = c.dir;
     float totalMainAxisGap = SumAxisGaps(Main(c.gap, dir), line->count);
@@ -242180,7 +247332,8 @@ void ResolveFlexibleLengths(FlexLine* line, const AlgoConstants& c) {
     float usedFlexFactor = totalMainAxisGap + totalHypotheticalOuterMainSize;
     float innerMain = UnwrapOr(Main(c.nodeInnerSize, dir), 0.0f);
     bool growing = usedFlexFactor < innerMain;
-    bool shrinking = usedFlexFactor > innerMain;
+
+    bool shrinking = usedFlexFactor - LineHangEnd(*line) > innerMain;
     bool exactlySized = !growing && !shrinking;
 
     for (int i = 0; i < line->count; i++) {
@@ -242607,6 +247760,10 @@ void DistributeRemainingFreeSpace(Vec<FlexLine>* lines,
             usedSpace += Main(line.items[i].outerTargetSize, dir);
         }
         float freeSpace = Main(c.innerContainerSize, dir) - usedSpace;
+
+        if (freeSpace < 0 && -freeSpace <= LineHangEnd(line)) {
+            freeSpace = 0;
+        }
 
         int numAutoMargins = 0;
         for (int i = 0; i < line.count; i++) {
@@ -249533,6 +254690,7 @@ bool operator==(const Style& a, const Style& b) {
            a.flexBasis == b.flexBasis &&
            SameFloatBits(a.flexGrow, b.flexGrow) &&
            SameFloatBits(a.flexShrink, b.flexShrink) &&
+           SameFloatBits(a.flexHangEnd, b.flexHangEnd) &&
 
            SameSlice(a.gridTemplateRows, b.gridTemplateRows) &&
            SameSlice(a.gridTemplateColumns, b.gridTemplateColumns) &&
@@ -251931,6 +257089,7 @@ void CustomProtocolDispatch(const CustomProtocol& protocol, Str id,
 #include <dxgi1_2.h>
 #include <eventtoken.h>
 #include <imm.h>
+#include <io.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
 #include <objbase.h>
@@ -251939,6 +257098,7 @@ void CustomProtocolDispatch(const CustomProtocol& protocol, Str id,
 #include <oleidl.h>
 #include <pdh.h>
 #include <pdhmsg.h>
+#include <process.h>
 #include <psapi.h>
 #include <roapi.h>
 #include <shellapi.h>
@@ -251956,6 +257116,15 @@ void CustomProtocolDispatch(const CustomProtocol& protocol, Str id,
 #include <winhttp.h>
 #include <winioctl.h>
 #include <winternl.h>
+#endif
+
+#if GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_IOS || GPUI_OS_ANDROID || GPUI_OS_WASM
+#include <dirent.h>
+#include <fcntl.h>
+#include <strings.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #if GPUI_OS_MAC
@@ -252021,15 +257190,6 @@ void CustomProtocolDispatch(const CustomProtocol& protocol, Str id,
 #include <emscripten/heap.h>
 #include <emscripten/html5.h>
 #include <sys/stat.h>
-#endif
-
-#if GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_IOS || GPUI_OS_ANDROID || GPUI_OS_WASM
-#include <dirent.h>
-#include <fcntl.h>
-#include <strings.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 #if GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_IOS || GPUI_OS_ANDROID
@@ -260343,6 +265503,763 @@ bool AccessibilityWinPartsSmokeTest(Window* win, uint32_t nodeId) {
 
 #endif
 
+#if GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_IOS || GPUI_OS_ANDROID || GPUI_OS_WASM
+#line 1 "src/gpui/driver_encoder_posix.cpp"
+
+#if GPUI_DRIVER_ENCODER_SUPPORTED
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <pthread.h>
+#include <signal.h>
+#include <spawn.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern "C" char** environ;
+
+namespace gpui {
+
+struct DriverEncoder {
+    pid_t pid = -1;
+    int input = -1;
+    int frameBytes = 0;
+    int writeError = 0;
+};
+
+static void DriverEncoderError(StrBuilder* error, Str operation, int code) {
+    if (error) error->Append(fmt("%s: %s", operation, Str(strerror(code))));
+}
+
+static TempStr DriverEncoderPathTemp(Str path) {
+
+    if (len(path) > 0 && path.s[0] == '/') return fmt("file:%s", path);
+    char cwd[kMaxPath];
+    PlatGetCwd(cwd, dimof(cwd));
+    return cwd[0] ? fmt("file:%s/%s", Str(cwd), path) : TempStr{};
+}
+
+static int DriverEncoderPipe(int* fds) {
+    if (pipe(fds) != 0) return errno;
+    for (int i = 0; i < 2; i++) {
+        if (fds[i] <= STDERR_FILENO) {
+
+            int high = fcntl(fds[i], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+            if (high < 0) break;
+            close(fds[i]);
+            fds[i] = high;
+        } else if (fcntl(fds[i], F_SETFD, FD_CLOEXEC) != 0) {
+            break;
+        }
+        if (i == 1) return 0;
+    }
+    int error = errno;
+    close(fds[0]);
+    close(fds[1]);
+    return error;
+}
+
+static int DriverSpawnEncoder(pid_t* pid, int* fds, char** argv) {
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    if (error) return error;
+    error = posix_spawn_file_actions_adddup2(&actions, fds[0], STDIN_FILENO);
+    if (!error) error = posix_spawn_file_actions_addclose(&actions, fds[0]);
+    if (!error) error = posix_spawn_file_actions_addclose(&actions, fds[1]);
+    if (!error) {
+        error = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO,
+                                                 "/dev/null", O_WRONLY, 0);
+    }
+    if (!error)
+        error = posix_spawnp(pid, "ffmpeg", &actions, nullptr, argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    return error;
+}
+
+DriverEncoder* DriverEncoderOpen(Str path, int width, int height, int fps,
+                                 StrBuilder* error) {
+    bool gif = StrEndsWithI(path, ".gif");
+    if ((!gif && !StrEndsWithI(path, ".mp4")) || memchr(path.s, 0, len(path))) {
+        if (error)
+            error->Append(
+                StrL("recording output must be an MP4 or GIF file path"));
+        return nullptr;
+    }
+    if (width <= 0 || height <= 0 || fps <= 0 ||
+        (int64_t)width * height > INT_MAX / 4) {
+        if (error)
+            error->Append(StrL("invalid recording frame size or frame rate"));
+        return nullptr;
+    }
+    TempStr output = DriverEncoderPathTemp(path);
+    if (!output) {
+        if (error)
+            error->Append(StrL("cannot resolve the recording file path"));
+        return nullptr;
+    }
+    TempStr dimensions = fmt("%dx%d", width, height);
+    TempStr rate = fmt("%d", fps);
+    const char* common[] = {
+        "ffmpeg",     "-y",         "-loglevel", "error", "-nostdin",
+        "-f",         "rawvideo",   "-pix_fmt",  "bgra",  "-s",
+        dimensions.s, "-framerate", rate.s,      "-i",    "pipe:0",
+    };
+    const char* mp4[] = {
+        "-vf",       "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v",      "libx264",
+        "-pix_fmt",  "yuv420p",
+        "-movflags", "+faststart",
+        "-f",        "mp4",
+    };
+    const char* animated[] = {
+        "-filter_complex",
+        "[0:v]split[a][b];[a]palettegen[p];[b][p]paletteuse",
+        "-f",
+        "gif",
+    };
+    char* argv[dimof(common) + dimof(mp4) + 2] = {};
+    int argc = 0;
+    for (const char* arg : common) argv[argc++] = (char*)arg;
+    if (gif) {
+        for (const char* arg : animated) argv[argc++] = (char*)arg;
+    } else {
+        for (const char* arg : mp4) argv[argc++] = (char*)arg;
+    }
+    argv[argc++] = output.s;
+
+    int fds[2];
+    int code = DriverEncoderPipe(fds);
+    if (code) {
+        DriverEncoderError(error, StrL("creating ffmpeg input pipe"), code);
+        return nullptr;
+    }
+    pid_t pid;
+    code = DriverSpawnEncoder(&pid, fds, argv);
+    close(fds[0]);
+    if (code) {
+        close(fds[1]);
+        DriverEncoderError(error, StrL("starting ffmpeg"), code);
+        return nullptr;
+    }
+    return new DriverEncoder{pid, fds[1], width * height * 4, 0};
+}
+
+bool DriverEncoderWrite(DriverEncoder* encoder, const uint8_t* bgra,
+                        int byteCount) {
+    if (!encoder || !bgra || byteCount != encoder->frameBytes ||
+        encoder->writeError)
+        return false;
+
+    sigset_t pipeSignal, previous, pending;
+    sigemptyset(&pipeSignal);
+    sigaddset(&pipeSignal, SIGPIPE);
+    int code = pthread_sigmask(SIG_BLOCK, &pipeSignal, &previous);
+    if (code) {
+        encoder->writeError = code;
+        return false;
+    }
+    bool hadPending =
+        sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
+    int written = 0;
+    while (written < byteCount) {
+        ssize_t n = write(encoder->input, bgra + written, byteCount - written);
+        if (n > 0) {
+            written += (int)n;
+            continue;
+        }
+        if (n < 0 && errno == EINTR) continue;
+        encoder->writeError = n == 0 ? EIO : errno;
+        break;
+    }
+    if (encoder->writeError == EPIPE && !hadPending &&
+        sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
+        int caught;
+        sigwait(&pipeSignal, &caught);
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, nullptr);
+    return written == byteCount;
+}
+
+static int DriverWaitEncoder(pid_t pid, int* status) {
+    while (waitpid(pid, status, 0) < 0) {
+        if (errno != EINTR) return errno;
+    }
+    return 0;
+}
+
+bool DriverEncoderFinish(DriverEncoder* encoder, StrBuilder* error) {
+    if (!encoder) return false;
+    close(encoder->input);
+    int status = 0;
+    int code = DriverWaitEncoder(encoder->pid, &status);
+    int writeError = encoder->writeError;
+    delete encoder;
+    if (code) {
+        DriverEncoderError(error, StrL("waiting for ffmpeg"), code);
+        return false;
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        if (!writeError) return true;
+        DriverEncoderError(error, StrL("writing a frame to ffmpeg"),
+                           writeError);
+        return false;
+    }
+    if (error) {
+        if (WIFEXITED(status))
+            error->Append(
+                fmt("ffmpeg exited with status %d", WEXITSTATUS(status)));
+        else if (WIFSIGNALED(status))
+            error->Append(
+                fmt("ffmpeg was killed by signal %d", WTERMSIG(status)));
+        else
+            error->Append(StrL("ffmpeg did not finish"));
+    }
+    return false;
+}
+
+void DriverEncoderCancel(DriverEncoder* encoder) {
+    if (!encoder) return;
+    close(encoder->input);
+    kill(encoder->pid, SIGKILL);
+    int status;
+    DriverWaitEncoder(encoder->pid, &status);
+    delete encoder;
+}
+
+}
+
+#endif
+
+#endif
+
+#if GPUI_OS_LINUX
+#line 1 "src/gpui/driver_transport_linux.cpp"
+
+namespace gpui {
+
+bool DriverTransportPublishSocket(Str staged, Str path) {
+    return link(staged.s, path.s) == 0;
+}
+
+bool DriverTransportPeerIsOwner(int peer) {
+    struct ucred credentials = {};
+    socklen_t size = sizeof(credentials);
+    return getsockopt(peer, SOL_SOCKET, SO_PEERCRED, &credentials, &size) ==
+               0 &&
+           credentials.uid == geteuid();
+}
+
+}
+
+#endif
+
+#if GPUI_OS_MAC
+#line 1 "src/gpui/driver_transport_mac.cpp"
+
+namespace gpui {
+
+bool DriverTransportPublishSocket(Str staged, Str path) {
+    return renamex_np(staged.s, path.s, RENAME_EXCL) == 0;
+}
+
+bool DriverTransportPeerIsOwner(int peer) {
+    uid_t uid;
+    gid_t gid;
+    return getpeereid(peer, &uid, &gid) == 0 && uid == geteuid();
+}
+
+}
+
+#endif
+
+#if GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_IOS || GPUI_OS_ANDROID || GPUI_OS_WASM
+#line 1 "src/gpui/driver_transport_posix.cpp"
+
+#if GPUI_DRIVER_UNIX_TRANSPORT
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+namespace gpui {
+
+struct DriverTransport {
+    bool stdio = false;
+    bool peerEof = false;
+    int listener = -1;
+    int peer = -1;
+    Str path = {};
+    struct stat bound = {};
+    DriverTransportInput in = {};
+    DriverTransportStop stop = {};
+};
+
+static void DriverSocketError(StrBuilder* error, const char* message, Str path,
+                              int code) {
+    if (!error) return;
+    error->Append(Str(message));
+    error->Append(path);
+    if (code) {
+        error->Append(StrL(": "));
+        error->Append(Str(strerror(code)));
+    }
+}
+
+static bool DriverSocketAddress(Str path, sockaddr_un* address,
+                                socklen_t* bytes) {
+    if (len(path) <= 0 || len(path) >= dimofi(address->sun_path) ||
+        memchr(path.s, '\0', (size_t)len(path))) {
+        return false;
+    }
+    *address = {};
+    address->sun_family = AF_UNIX;
+    memcpy(address->sun_path, path.s, (size_t)len(path));
+    *bytes = (socklen_t)(offsetof(sockaddr_un, sun_path) + len(path) + 1);
+    return true;
+}
+
+static bool DriverConfigureSocket(int fd) {
+    return fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 &&
+           fcntl(fd, F_SETFL, O_NONBLOCK) == 0;
+}
+
+static int DriverNewSocket() {
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd >= 0 && !DriverConfigureSocket(fd)) {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return -1;
+    }
+    return fd;
+}
+
+static bool DriverSameSocket(const struct stat& a, const struct stat& b) {
+    return S_ISSOCK(a.st_mode) && S_ISSOCK(b.st_mode) && a.st_dev == b.st_dev &&
+           a.st_ino == b.st_ino;
+}
+
+static bool DriverSocketPathAvailable(sockaddr_un* target, socklen_t bytes,
+                                      StrBuilder* error) {
+    Str path(target->sun_path);
+    struct stat existing;
+    if (lstat(path.s, &existing) != 0) {
+        if (errno == ENOENT) return true;
+        DriverSocketError(error, "cannot inspect ", path, errno);
+        return false;
+    }
+    if (!S_ISSOCK(existing.st_mode)) {
+        if (error) {
+            error->Append(path);
+            error->Append(StrL(" exists and is not a socket"));
+        }
+        return false;
+    }
+    int probe = DriverNewSocket();
+    if (probe < 0) {
+        DriverSocketError(error, "cannot probe ", path, errno);
+        return false;
+    }
+    int connected = connect(probe, (sockaddr*)target, bytes);
+    int result = errno;
+    close(probe);
+
+    if (connected == 0 || result == EINPROGRESS || result == EAGAIN ||
+        result == EWOULDBLOCK) {
+        if (error) {
+            error->Append(path);
+            error->Append(StrL(" is in use by another driver"));
+        }
+        return false;
+    }
+    if (result == ENOENT) return true;
+    if (result != ECONNREFUSED) {
+        DriverSocketError(error, "cannot probe ", path, result);
+        return false;
+    }
+
+    struct stat current;
+    if (lstat(path.s, &current) != 0) {
+        if (errno == ENOENT) return true;
+        DriverSocketError(error, "cannot inspect ", path, errno);
+        return false;
+    }
+    if (!DriverSameSocket(existing, current)) {
+        DriverSocketError(error, "socket path changed while inspecting ", path,
+                          0);
+        return false;
+    }
+    if (PlatFileRemove(path)) return true;
+    DriverSocketError(error, "cannot replace ", path, errno);
+    return false;
+}
+
+static bool DriverBindPrivate(DriverTransport* transport, const char* path) {
+
+    const char* slash = strrchr(path, '/');
+    Str parent = slash ? Str(path, (int)(slash - path + 1)) : StrL("./");
+    char directory[sizeof(sockaddr_un::sun_path)];
+    char staged[sizeof(sockaddr_un::sun_path)];
+    int n = snprintf(directory, sizeof(directory), "%.*s.gpui-driver-XXXXXX",
+                     len(parent), parent.s);
+    if (n < 0 || n + 2 >= dimofi(directory)) {
+        errno = ENAMETOOLONG;
+        return false;
+    }
+    if (!mkdtemp(directory)) return false;
+    memcpy(staged, directory, (size_t)n);
+    memcpy(staged + n, "/s", 3);
+    sockaddr_un address;
+    socklen_t bytes;
+    bool bound = DriverSocketAddress(Str(staged), &address, &bytes) &&
+                 bind(transport->listener, (sockaddr*)&address, bytes) == 0;
+    bool published = bound && chmod(staged, 0600) == 0 &&
+                     lstat(staged, &transport->bound) == 0 &&
+                     listen(transport->listener, SOMAXCONN) == 0 &&
+                     DriverTransportPublishSocket(Str(staged), Str(path));
+    int error = errno;
+    if (bound) PlatFileRemove(Str(staged));
+    rmdir(directory);
+    errno = error;
+    return published;
+}
+
+DriverTransport* DriverTransportOpen(Str mode, StrBuilder* error) {
+    if (StrEq(mode, "stdin")) {
+        auto* transport = new DriverTransport();
+        transport->stdio = true;
+        return transport;
+    }
+    const Str prefix = StrL("socket:");
+    if (!StrStartsWith(mode, prefix)) {
+        if (error)
+            error->Append(StrL("the driver needs stdin or socket:<path>"));
+        return nullptr;
+    }
+    Str path(mode.s + len(prefix), len(mode) - len(prefix));
+    sockaddr_un target;
+    socklen_t bytes;
+    if (!DriverSocketAddress(path, &target, &bytes)) {
+        DriverSocketError(error, "invalid socket path ", path, 0);
+        return nullptr;
+    }
+    if (!DriverSocketPathAvailable(&target, bytes, error)) return nullptr;
+    Str ownedPath = StrDup(path);
+    if (!ownedPath.s) {
+        DriverSocketError(error, "cannot listen on ", path, ENOMEM);
+        return nullptr;
+    }
+    auto* transport = new DriverTransport();
+    transport->listener = DriverNewSocket();
+    if (transport->listener < 0 ||
+        !DriverBindPrivate(transport, target.sun_path)) {
+        DriverSocketError(error, "cannot listen on ", path, errno);
+        StrFree(ownedPath);
+        DriverTransportClose(transport);
+        return nullptr;
+    }
+    transport->path = ownedPath;
+    return transport;
+}
+
+static bool DriverTransportWait(DriverTransport* transport, int fd,
+                                short events) {
+    pollfd desc = {fd, events, 0};
+    while (!transport->stop.Requested()) {
+        int ready = poll(&desc, 1, 40);
+        if (ready > 0)
+            return (desc.revents & (events | POLLHUP | POLLERR)) != 0;
+        if (ready < 0 && errno != EINTR) return false;
+    }
+    return false;
+}
+
+static void DriverTransportDropPeer(DriverTransport* transport) {
+    if (transport->peer >= 0) close(transport->peer);
+    transport->peer = -1;
+    transport->peerEof = false;
+    transport->in.start = transport->in.end = 0;
+}
+
+static bool DriverTransportAccept(DriverTransport* transport) {
+    while (DriverTransportWait(transport, transport->listener, POLLIN)) {
+        int peer = accept(transport->listener, nullptr, nullptr);
+        if (peer < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+                continue;
+            return false;
+        }
+        if (DriverConfigureSocket(peer) && DriverTransportPeerIsOwner(peer)) {
+            transport->peer = peer;
+            return true;
+        }
+        close(peer);
+    }
+    return false;
+}
+
+bool DriverTransportReadLine(DriverTransport* transport, StrBuilder* line,
+                             DriverTransportStopping stopping, void* data) {
+    transport->stop = {stopping, data};
+    line->Reset();
+    while (!transport->stop.Requested()) {
+        if (!transport->stdio) {
+            if (transport->peerEof) DriverTransportDropPeer(transport);
+            if (transport->peer < 0 && !DriverTransportAccept(transport)) {
+                return false;
+            }
+        }
+        auto& input = transport->in;
+        if (input.start < input.end) {
+            bool complete = false;
+            if (!input.Drain(line, &complete)) return false;
+            if (complete) return true;
+        }
+        int fd = transport->stdio ? STDIN_FILENO : transport->peer;
+        if (!DriverTransportWait(transport, fd, POLLIN)) return false;
+        ssize_t got = read(fd, input.bytes, sizeof(input.bytes));
+        if (got < 0 &&
+            (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+        if (got <= 0) {
+            transport->peerEof = true;
+            if (len(*line) > 0 || transport->stdio) return len(*line) > 0;
+            continue;
+        }
+        input.start = 0;
+        input.end = (int)got;
+    }
+    return false;
+}
+
+static ssize_t DriverWriteWithoutSigpipe(int fd, const char* data, int bytes) {
+    sigset_t pipeSignal;
+    sigset_t previous;
+    sigset_t pending;
+    sigemptyset(&pipeSignal);
+    sigaddset(&pipeSignal, SIGPIPE);
+    int masked = pthread_sigmask(SIG_BLOCK, &pipeSignal, &previous);
+    if (masked != 0) {
+        errno = masked;
+        return -1;
+    }
+    sigpending(&pending);
+    bool wasPending = sigismember(&pending, SIGPIPE) == 1;
+    ssize_t written = write(fd, data, (size_t)bytes);
+    int error = errno;
+    if (written < 0 && error == EPIPE && !wasPending) {
+        sigpending(&pending);
+        if (sigismember(&pending, SIGPIPE) == 1) {
+            int signal = 0;
+            sigwait(&pipeSignal, &signal);
+        }
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, nullptr);
+    errno = error;
+    return written;
+}
+
+static bool DriverTransportWrite(DriverTransport* transport, int fd, Str data) {
+    for (int sent = 0; sent < len(data);) {
+        if (!DriverTransportWait(transport, fd, POLLOUT)) return false;
+
+        int bytes = std::min(len(data) - sent, 512);
+        ssize_t written = DriverWriteWithoutSigpipe(fd, data.s + sent, bytes);
+        if (written < 0 &&
+            (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+        if (written <= 0) return false;
+        sent += (int)written;
+    }
+    return true;
+}
+
+bool DriverTransportWriteLine(DriverTransport* transport, Str line) {
+    int fd = transport->stdio ? STDOUT_FILENO : transport->peer;
+    if (fd < 0) return false;
+    bool ok = DriverTransportWrite(transport, fd, line) &&
+              DriverTransportWrite(transport, fd, StrL("\n"));
+    if (!ok && !transport->stdio) DriverTransportDropPeer(transport);
+    return ok;
+}
+
+void DriverTransportClose(DriverTransport* transport) {
+    if (!transport) return;
+    DriverTransportDropPeer(transport);
+    if (transport->listener >= 0) close(transport->listener);
+    if (transport->path.s) {
+        struct stat current;
+        if (lstat(transport->path.s, &current) == 0 &&
+            DriverSameSocket(current, transport->bound)) {
+            PlatFileRemove(transport->path);
+        }
+        StrFree(transport->path);
+    }
+    delete transport;
+}
+
+}
+#endif
+
+#endif
+
+#if GPUI_OS_WINDOWS
+#line 1 "src/gpui/driver_transport_win.cpp"
+
+namespace gpui {
+
+enum class DriverTransportIo {
+    Read,
+    Write,
+    Stop
+};
+
+struct DriverTransport {
+    HANDLE input = nullptr;
+    HANDLE output = nullptr;
+    HANDLE request = nullptr;
+    HANDLE done = nullptr;
+    HANDLE thread = nullptr;
+    DriverTransportIo op = DriverTransportIo::Read;
+    Str payload = {};
+    DWORD transferred = 0;
+    BOOL ok = FALSE;
+    DriverTransportInput in = {};
+    DriverTransportStop stop = {};
+};
+
+static unsigned __stdcall DriverTransportIoLoop(void* data) {
+    auto* transport = (DriverTransport*)data;
+    while (WaitForSingleObject(transport->request, INFINITE) == WAIT_OBJECT_0) {
+        if (transport->op == DriverTransportIo::Stop) break;
+        transport->transferred = 0;
+        if (transport->op == DriverTransportIo::Read) {
+            transport->ok = ReadFile(transport->input, transport->in.bytes,
+                                     sizeof(transport->in.bytes),
+                                     &transport->transferred, nullptr);
+        } else {
+            transport->ok = WriteFile(transport->output, transport->payload.s,
+                                      (DWORD)len(transport->payload),
+                                      &transport->transferred, nullptr);
+        }
+        SetEvent(transport->done);
+    }
+    return 0;
+}
+
+static bool DriverTransportRequestIo(DriverTransport* transport,
+                                     DriverTransportIo op, Str payload = {}) {
+    transport->op = op;
+    transport->payload = payload;
+    SetEvent(transport->request);
+    DWORD wait;
+    while ((wait = WaitForSingleObject(transport->done, 40)) == WAIT_TIMEOUT) {
+        if (transport->stop.Requested()) {
+
+            CancelSynchronousIo(transport->thread);
+        }
+    }
+    return wait == WAIT_OBJECT_0 && transport->ok &&
+           !transport->stop.Requested();
+}
+
+DriverTransport* DriverTransportOpen(Str mode, StrBuilder* error) {
+    if (!StrEq(mode, "stdin")) {
+        if (error)
+            error
+                ->Append(StrL("the socket transport needs a Unix platform; use "
+                              "GPUI_KIT_DRIVER=stdin"));
+        return nullptr;
+    }
+    auto* transport = new DriverTransport();
+    transport->input = GetStdHandle(STD_INPUT_HANDLE);
+    transport->output = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!transport->input || transport->input == INVALID_HANDLE_VALUE ||
+        !transport->output || transport->output == INVALID_HANDLE_VALUE) {
+        if (error)
+            error->Append(StrL("the driver needs stdin and stdout handles"));
+        DriverTransportClose(transport);
+        return nullptr;
+    }
+    transport->request = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    transport->done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (transport->request && transport->done) {
+        transport->thread = (HANDLE)_beginthreadex(
+            nullptr, 0, DriverTransportIoLoop, transport, 0, nullptr);
+    }
+    if (!transport->thread) {
+        if (error) error->Append(StrL("cannot start the driver I/O thread"));
+        DriverTransportClose(transport);
+        return nullptr;
+    }
+    return transport;
+}
+
+bool DriverTransportReadLine(DriverTransport* transport, StrBuilder* line,
+                             DriverTransportStopping stopping, void* data) {
+    transport->stop = {stopping, data};
+    line->Reset();
+    while (!transport->stop.Requested()) {
+        auto& input = transport->in;
+        if (input.start < input.end) {
+            bool complete = false;
+            if (!input.Drain(line, &complete)) return false;
+            if (complete) return true;
+        }
+        if (!DriverTransportRequestIo(transport, DriverTransportIo::Read) ||
+            transport->transferred == 0) {
+            return !transport->stop.Requested() && len(*line) > 0;
+        }
+        input.start = 0;
+        input.end = (int)transport->transferred;
+    }
+    return false;
+}
+
+static bool DriverTransportWrite(DriverTransport* transport, Str data) {
+    for (int written = 0; written < len(data);) {
+        Str rest(data.s + written, len(data) - written);
+        if (!DriverTransportRequestIo(transport, DriverTransportIo::Write,
+                                      rest) ||
+            transport->transferred == 0) {
+            return false;
+        }
+        written += (int)transport->transferred;
+    }
+    return true;
+}
+
+bool DriverTransportWriteLine(DriverTransport* transport, Str line) {
+    return DriverTransportWrite(transport, line) &&
+           DriverTransportWrite(transport, StrL("\n"));
+}
+
+void DriverTransportClose(DriverTransport* transport) {
+    if (!transport) return;
+    if (transport->thread) {
+        transport->op = DriverTransportIo::Stop;
+        SetEvent(transport->request);
+        WaitForSingleObject(transport->thread, INFINITE);
+        CloseHandle(transport->thread);
+    }
+    if (transport->request) CloseHandle(transport->request);
+    if (transport->done) CloseHandle(transport->done);
+    delete transport;
+}
+
+}
+
+#endif
+
 #if GPUI_OS_ANDROID
 #line 1 "src/gpui/locale_android.cpp"
 
@@ -260610,6 +266527,11 @@ bool PaintTargetBegin(PaintCtx* ctx, void* native, int, int) {
 static cairo_surface_t* gOffscreenSurface = nullptr;
 
 bool PaintTargetBeginOffscreen(PaintCtx* ctx, int pxW, int pxH) {
+    return PaintTargetBeginOffscreenScaled(ctx, pxW, pxH, 1.f);
+}
+
+bool PaintTargetBeginOffscreenScaled(PaintCtx* ctx, int pxW, int pxH,
+                                     float scale) {
     gOffscreenWasRecording = scene::SuspendBegin();
     if (!ctx || !ctx->pa || pxW <= 0 || pxH <= 0) {
         scene::SuspendEnd(gOffscreenWasRecording);
@@ -260632,6 +266554,7 @@ bool PaintTargetBeginOffscreen(PaintCtx* ctx, int pxW, int pxH) {
         return false;
     }
     gNoSceneBegin = false;
+    cairo_scale(ctx->rt->cr, scale, scale);
     gOffscreenSurface = surf;
     return true;
 }
@@ -261841,6 +267764,11 @@ static int gOffscreenW = 0;
 static int gOffscreenH = 0;
 
 bool PaintTargetBeginOffscreen(PaintCtx* ctx, int pxW, int pxH) {
+    return PaintTargetBeginOffscreenScaled(ctx, pxW, pxH, 1.f);
+}
+
+bool PaintTargetBeginOffscreenScaled(PaintCtx* ctx, int pxW, int pxH,
+                                     float scale) {
     gOffscreenWasRecording = scene::SuspendBegin();
     CGContextRef cg =
         ctx && ctx->pa ? PaintMacFlippedBitmap(pxW, pxH) : nullptr;
@@ -261856,6 +267784,7 @@ bool PaintTargetBeginOffscreen(PaintCtx* ctx, int pxW, int pxH) {
         return false;
     }
     gNoSceneBegin = false;
+    CGContextScaleCTM(cg, scale, scale);
     gOffscreenCg = cg;
     gOffscreenW = pxW;
     gOffscreenH = pxH;
@@ -270828,10 +276757,13 @@ ScreenBounds WindowFrameBounds(Window* win) {
     if (c.IsEmpty()) {
         return {};
     }
-    FrameExtentsPx e = ReadFrameExtents(XwinOf(win));
+
+    FrameExtentsPx e = PlacementExtents(win->opts, XwinOf(win));
     return {c.x - e.left, c.y - e.top, c.w + e.left + e.right,
             c.h + e.top + e.bottom};
 }
+
+static void SetFixedSizeHints(XWindow xwin, int w, int h);
 
 void WindowSetFrameBounds(Window* win, ScreenBounds outer) {
     XWindow xwin = XwinOf(win);
@@ -270841,6 +276773,10 @@ void WindowSetFrameBounds(Window* win, ScreenBounds outer) {
     FrameExtentsPx e = PlacementExtents(win->opts, xwin);
     int w = std::max(outer.w - e.left - e.right, 1);
     int h = std::max(outer.h - e.top - e.bottom, 1);
+
+    if (!win->opts.resizable) {
+        SetFixedSizeHints(xwin, w, h);
+    }
     win->plat->requested = outer;
     win->plat->settling = true;
     win->plat->settleCount = 0;
@@ -271026,6 +276962,16 @@ void PlatWindowSetModal(Window* dlg, Window* parent, bool on) {
         }
     }
     XFlush(gDpy);
+}
+
+static void SetFixedSizeHints(XWindow xwin, int w, int h) {
+    XSizeHints hints = {};
+    long supplied = 0;
+    XGetWMNormalHints(gDpy, xwin, &hints, &supplied);
+    hints.flags |= PMinSize | PMaxSize;
+    hints.min_width = hints.max_width = w;
+    hints.min_height = hints.max_height = h;
+    XSetWMNormalHints(gDpy, xwin, &hints);
 }
 
 static void UpdateSizeHints(Window* win) {
@@ -271471,10 +277417,12 @@ Window* WindowOpen(App* app, Str title, int dipW, int dipH, WinOpts opts) {
         SetUndecorated(pw->xwin);
     }
 
-    if (!opts.resizable || placed) {
+    {
         XSizeHints hints = {};
+        hints.flags = PWinGravity;
+        hints.win_gravity = StaticGravity;
         if (!opts.resizable) {
-            hints.flags = PMinSize | PMaxSize;
+            hints.flags |= PMinSize | PMaxSize;
             hints.min_width = hints.max_width = dipW;
             hints.min_height = hints.max_height = dipH;
         }
@@ -272433,8 +278381,7 @@ static bool GpuiAccessibilityIsDialog(const gpui::AccessibilityNode* node) {
 
 namespace gpui {
 
-static Modifiers ModsOf(NSEvent* event) {
-    NSEventModifierFlags f = [event modifierFlags];
+static Modifiers ModsOf(NSEventModifierFlags f) {
     Modifiers m;
     m.control = (f & NSEventModifierFlagControl) != 0;
     m.alt = (f & NSEventModifierFlagOption) != 0;
@@ -272442,6 +278389,15 @@ static Modifiers ModsOf(NSEvent* event) {
     m.platform = (f & NSEventModifierFlagCommand) != 0;
     m.function = (f & NSEventModifierFlagFunction) != 0;
     return m;
+}
+
+static Modifiers ModsOf(NSEvent* event) {
+    return ModsOf([event modifierFlags]);
+}
+
+static Modifiers NativePointerModifiers() {
+
+    return ModsOf([NSEvent modifierFlags]);
 }
 
 Modifiers MacEventModifiers(void* event) {
@@ -272742,6 +278698,16 @@ static void GpuiAccessibilityActivate(gpui::Window* win) {
     gpui::WindowDispatchInput(win, &in);
 }
 
+- (void)prepareImeForMouseDown:(NSEvent*)event {
+    NSTextInputContext* context = [self inputContext];
+    if (!context) return;
+
+    if (![context handleEvent:event] && [self hasMarkedText]) {
+        [context discardMarkedText];
+        [self unmarkText];
+    }
+}
+
 - (void)mouseDown:(NSEvent*)event {
     NSPoint p = [self gpuiPoint:event];
     float x = (float)p.x;
@@ -272770,6 +278736,7 @@ static void GpuiAccessibilityActivate(gpui::Window* win) {
         [[self window] performWindowDragWithEvent:event];
         return;
     }
+    [self prepareImeForMouseDown:event];
 
     gpui::PlatformInput in = gpui::InputMouseDown(
         gpui::MouseButton::Left, x, y, gpui::ModsOf(event), clicks, false);
@@ -272777,6 +278744,7 @@ static void GpuiAccessibilityActivate(gpui::Window* win) {
 }
 
 - (void)press:(NSEvent*)event button:(gpui::MouseButton)button {
+    [self prepareImeForMouseDown:event];
     NSPoint p = [self gpuiPoint:event];
     float x = (float)p.x;
     float y = (float)p.y;
@@ -275640,6 +281608,24 @@ static void UpdateImePosition(Window* win) {
     [context invalidateCharacterCoordinates];
 }
 
+#if GPUI_DRIVER_RUNTIME
+bool DriverSetBackground(bool background) {
+    static bool changed = false;
+    static NSApplicationActivationPolicy original =
+        NSApplicationActivationPolicyRegular;
+    if (!NSApp) return false;
+    if (background && !changed) {
+        original = [NSApp activationPolicy];
+        changed =
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+    } else if (!background && changed) {
+        [NSApp setActivationPolicy:original];
+        changed = false;
+    }
+    return background ? changed : true;
+}
+#endif
+
 bool PlatInit(App* app) {
     gPlatApp = app;
     PlatInstallImePositionUpdate(UpdateImePosition);
@@ -275651,6 +281637,8 @@ bool PlatInit(App* app) {
         [info disableAutomaticTermination:@"gpui"];
 
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        bool driverBackground = DriverBackgroundRequested();
+        if (driverBackground) DriverSetBackground(true);
 
         if (!gAppDelegate) {
             gAppDelegate = [[GpuiAppDelegate alloc] init];
@@ -275661,7 +281649,7 @@ bool PlatInit(App* app) {
         [NSApp finishLaunching];
 
         InstallDefaultAppMenu();
-        if (AppActivates()) {
+        if (AppActivates() && !driverBackground) {
             [NSApp activateIgnoringOtherApps:YES];
         }
     }
@@ -275753,6 +281741,8 @@ Window* WindowOpen(App* app, Str title, int dipW, int dipH, WinOpts opts) {
         pw->view = view;
         pw->delegate = del;
         win->plat = pw;
+        win->active = window.isKeyWindow;
+        win->readPointerModifiers = &NativePointerModifiers;
 
         [window setContentView:view];
         [window makeFirstResponder:view];
@@ -283542,6 +289532,7 @@ struct CurlTransfer {
     HttpRsp* out = nullptr;
     CURL* curl = nullptr;
     int64_t sent = 0;
+    bool errorBodyComplete = false;
 
     StrBuilder rawHeaders;
 };
@@ -283549,32 +289540,34 @@ struct CurlTransfer {
 static size_t OnHeader(char* data, size_t size, size_t n, void* userp) {
     CurlTransfer* t = (CurlTransfer*)userp;
     size_t got = size * n;
-    return t->rawHeaders.Append(Str(data, (int)got)) ? got : 0;
+    Str line(data, (int)got);
+    if (t->req->maxBodyBytes > 0 && StrStartsWithI(line, "Content-Length:")) {
+        long status = 0;
+        curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &status);
+        constexpr int prefix = sizeof("Content-Length:") - 1;
+        if (HttpDeclaredBodyTooLarge(*t->req, (int)status,
+                                     Str(data + prefix, (int)got - prefix))) {
+            return 0;
+        }
+    }
+    return t->rawHeaders.Append(line) ? got : 0;
 }
 
 static size_t OnBody(char* data, size_t size, size_t n, void* userp) {
     CurlTransfer* t = (CurlTransfer*)userp;
-    HttpRsp* out = t->out;
     size_t want = size * n;
-    if (t->req->onBody && want > 0) {
-        long status = 0;
-        curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &status);
-        if (status >= 200 && status < 300) {
-            return t->req->onBody(t->req->onBodyCtx, (const uint8_t*)data,
-                                  (int)want)
-                       ? want
-                       : 0;
-        }
+    long status = 0;
+    curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &status);
+    if (t->req->onBody && want > 0 && status >= 200 && status < 300) {
+        return t->req->onBody(t->req->onBodyCtx, (const uint8_t*)data,
+                              (int)want)
+                   ? want
+                   : 0;
     }
-    if ((int64_t)len(out->body) + (int64_t)want > (int64_t)kHttpMaxBody) {
-        return 0;
-    }
-    uint8_t* dst = VecAppendBlanks(out->body, (int)want);
-    if (!dst) {
-        return 0;
-    }
-    memcpy(dst, data, want);
-    return want;
+    HttpBodyProgress progress = HttpAppendBufferedBody(
+        *t->req, (int)status, &t->out->body, data, (int)want);
+    t->errorBodyComplete = progress == HttpBodyProgress::Complete;
+    return progress == HttpBodyProgress::More ? want : 0;
 }
 
 static size_t OnReadBody(char* buf, size_t size, size_t n, void* userp) {
@@ -283658,7 +289651,9 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     transfer.curl = c;
     bool streamed = req.readBody || req.onBody;
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)kHttpTimeoutMs);
-    if (streamed) {
+    if (req.totalTimeoutMs > 0) {
+        curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)req.totalTimeoutMs);
+    } else if (streamed) {
 
         if (req.waitMs >= 0) {
             curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
@@ -283738,7 +289733,8 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     }
 
     CURLcode err = headersReady ? curl_easy_perform(c) : CURLE_OUT_OF_MEMORY;
-    bool ok = err == CURLE_OK;
+    bool ok = err == CURLE_OK ||
+              (err == CURLE_WRITE_ERROR && transfer.errorBodyComplete);
     if (!ok) {
         out->error = StrDup(Str(curl_easy_strerror(err)));
     }
@@ -283821,6 +289817,7 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     dispatch_semaphore_t done;
     bool ok;
     bool refused;
+    bool errorBodyComplete;
 }
 @end
 
@@ -283856,6 +289853,15 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     (void)task;
     if ([rsp isKindOfClass:[NSHTTPURLResponse class]]) {
         response = (NSHTTPURLResponse*)rsp;
+        const char* declared =
+            [[response valueForHTTPHeaderField:@"Content-Length"] UTF8String];
+        if (declared &&
+            gpui::HttpDeclaredBodyTooLarge(*request, (int)[response statusCode],
+                                           gpui::Str(declared))) {
+            refused = true;
+            completionHandler(NSURLSessionResponseCancel);
+            return;
+        }
     }
     completionHandler(NSURLSessionResponseAllow);
 }
@@ -283864,7 +289870,7 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
           dataTask:(NSURLSessionDataTask*)task
     didReceiveData:(NSData*)data {
     (void)session;
-    if (refused) {
+    if (refused || errorBodyComplete) {
         return;
     }
     NSInteger status = response ? [response statusCode] : 0;
@@ -283876,22 +289882,17 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
           if (!request->onBody(request->onBodyCtx, (const uint8_t*)bytes, n)) {
               refused = true;
           }
-      } else if ((int64_t)gpui::len(out->body) + n >
-                 (int64_t)gpui::kHttpMaxBody) {
-          refused = true;
       } else {
-          uint8_t* dst = gpui::VecAppendBlanks(out->body, n);
-          if (dst) {
-              memcpy(dst, bytes, (size_t)n);
-          } else {
-              refused = true;
-          }
+          gpui::HttpBodyProgress progress = gpui::HttpAppendBufferedBody(
+              *request, (int)status, &out->body, bytes, n);
+          refused = progress == gpui::HttpBodyProgress::Refused;
+          errorBodyComplete = progress == gpui::HttpBodyProgress::Complete;
       }
-      if (refused) {
+      if (refused || errorBodyComplete) {
           *stop = YES;
       }
     }];
-    if (refused) {
+    if (refused || errorBodyComplete) {
         [task cancel];
     }
 }
@@ -283901,7 +289902,7 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     didCompleteWithError:(NSError*)error {
     (void)session;
     (void)task;
-    ok = !error && !refused && response != nil;
+    ok = (!error || errorBodyComplete) && !refused && response != nil;
     dispatch_semaphore_signal(done);
 }
 @end
@@ -283967,7 +289968,9 @@ static NSString* NSFromStr(Str s) {
 }
 
 static NSTimeInterval IdleSeconds(const HttpReq& request) {
-    int ms = HttpWaitMs(request);
+    int ms = request.totalTimeoutMs > 0 && request.waitMs == 0
+                 ? request.totalTimeoutMs
+                 : HttpWaitMs(request);
     return ms > 0 ? (NSTimeInterval)ms / 1000.0 : 7 * 24 * 3600.0;
 }
 
@@ -283991,6 +289994,11 @@ static NSMutableURLRequest* NewUrlRequest(NSURL* u, const HttpReq& request) {
 
 static bool HttpSendStreamed(const HttpReq& request, HttpRsp* out) {
     @autoreleasepool {
+        dispatch_time_t deadline =
+            request.totalTimeoutMs > 0
+                ? dispatch_time(DISPATCH_TIME_NOW,
+                                (int64_t)request.totalTimeoutMs * NSEC_PER_MSEC)
+                : DISPATCH_TIME_FOREVER;
         NSURL* u = [NSURL URLWithString:NSFromStr(request.url)];
         if (!u || request.bodyLen < 0) {
             return false;
@@ -284010,6 +290018,10 @@ static bool HttpSendStreamed(const HttpReq& request, HttpRsp* out) {
             [req setValue:[NSString stringWithFormat:@"%lld", (long long)request
                                                                   .bodyLen]
                 forHTTPHeaderField:@"Content-Length"];
+        } else if (len(request.body) > 0) {
+            [req setHTTPBody:[NSData
+                                 dataWithBytes:request.body.s
+                                        length:(NSUInteger)len(request.body)]];
         }
 
         GpuiStreamDelegate* delegate = [[GpuiStreamDelegate alloc] init];
@@ -284019,11 +290031,15 @@ static bool HttpSendStreamed(const HttpReq& request, HttpRsp* out) {
         delegate->done = dispatch_semaphore_create(0);
         delegate->ok = false;
         delegate->refused = false;
-        NSURLSession* session = [NSURLSession
-            sessionWithConfiguration:[NSURLSessionConfiguration
-                                         defaultSessionConfiguration]
-                            delegate:delegate
-                       delegateQueue:nil];
+        NSURLSessionConfiguration* config =
+            [NSURLSessionConfiguration defaultSessionConfiguration];
+        if (request.totalTimeoutMs > 0) {
+            config.timeoutIntervalForResource =
+                (NSTimeInterval)request.totalTimeoutMs / 1000.0;
+        }
+        NSURLSession* session = [NSURLSession sessionWithConfiguration:config
+                                                              delegate:delegate
+                                                         delegateQueue:nil];
         NSURLSessionDataTask* task = [session dataTaskWithRequest:req];
         [task resume];
 
@@ -284061,12 +290077,16 @@ static bool HttpSendStreamed(const HttpReq& request, HttpRsp* out) {
                 [task cancel];
             }
         }
-        if (!finished) {
+        bool timedOut =
+            !finished && dispatch_semaphore_wait(delegate->done, deadline) != 0;
+        if (timedOut) {
+            [task cancel];
+
             dispatch_semaphore_wait(delegate->done, DISPATCH_TIME_FOREVER);
         }
         [session finishTasksAndInvalidate];
         NSHTTPURLResponse* rsp = delegate->response;
-        if (!delegate->ok || !rsp) {
+        if (timedOut || !delegate->ok || !rsp) {
             VecReset(out->body);
             return false;
         }
@@ -284081,7 +290101,8 @@ bool HttpSendPlatform(const HttpReq& request, HttpRsp* out) {
     if (!out || !HttpUrlIsRemote(url)) {
         return false;
     }
-    if (request.readBody || request.onBody) {
+    if (request.readBody || request.onBody || request.maxBodyBytes > 0 ||
+        request.errorBodyBytes > 0 || request.totalTimeoutMs > 0) {
         return HttpSendStreamed(request, out);
     }
     @autoreleasepool {
@@ -284187,7 +290208,16 @@ namespace gpui {
 struct WasmHttpTransfer {
     Func1<HttpAsyncResult> done;
     HttpRsp response;
+    int maxBody = 0;
 };
+
+extern "C" EMSCRIPTEN_KEEPALIVE void* gpui_wasm_http_alloc(int bytes) {
+    return Alloc(nullptr, bytes);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void gpui_wasm_http_free(void* data) {
+    Free(nullptr, data);
+}
 
 EM_JS(int, GpJsHttpBegin,
       (int token, const char* url, int urlLen, const char* method,
@@ -284209,7 +290239,7 @@ EM_JS(int, GpJsHttpBegin,
                 return { ptr: 0, len: 0 };
             }
             const bytes = G.encoder.encode(text);
-            const ptr = _malloc(bytes.length);
+            const ptr = _gpui_wasm_http_alloc(bytes.length);
             if (!ptr) {
                 return { ptr: 0, len: 0 };
             }
@@ -284225,7 +290255,7 @@ EM_JS(int, GpJsHttpBegin,
             const headers = G.encoded(headerLines);
             if (bytes && bytes.length > 0) {
                 bodyLen = bytes.length;
-                body = _malloc(bodyLen);
+                body = _gpui_wasm_http_alloc(bodyLen);
                 if (body) {
                     HEAPU8.set(bytes, body);
                 } else {
@@ -284237,13 +290267,13 @@ EM_JS(int, GpJsHttpBegin,
                                  bodyLen, type.ptr, type.len, redirect.ptr,
                                  redirect.len, headers.ptr, headers.len);
             if (headers.ptr) {
-                _free(headers.ptr);
+                _gpui_wasm_http_free(headers.ptr);
             }
             if (type.ptr) {
-                _free(type.ptr);
+                _gpui_wasm_http_free(type.ptr);
             }
             if (redirect.ptr) {
-                _free(redirect.ptr);
+                _gpui_wasm_http_free(redirect.ptr);
             }
         };
         globalThis.__gpuiHttp = G;
@@ -284273,7 +290303,7 @@ EM_JS(void, GpJsHttpHeader,
 
 EM_JS(void, GpJsHttpStart,
       (int token, const uint8_t* body, int bodyLen, int timeoutMs,
-       int maxBody), {
+       int maxBody, int maxErrorBody), {
     const G = globalThis.__gpuiHttp;
     const request = G ? G.pending.get(token) : null;
     if (!request) {
@@ -284288,6 +290318,7 @@ EM_JS(void, GpJsHttpStart,
         const timeout = setTimeout(function() {
             controller.abort();
         }, timeoutMs);
+        let result = null;
         try {
             const headers = new Headers();
             for (const pair of request.headers) {
@@ -284311,7 +290342,9 @@ EM_JS(void, GpJsHttpStart,
                 throw new Error("the browser hid a manual redirect");
             }
             const length = Number(response.headers.get("content-length"));
-            if (Number.isFinite(length) && length > maxBody) {
+            const truncate = !response.ok && maxErrorBody > 0;
+            const limit = truncate ? maxErrorBody : maxBody;
+            if (!truncate && Number.isFinite(length) && length > limit) {
                 throw new Error("the response body is too large");
             }
             const chunks = [];
@@ -284323,8 +290356,15 @@ EM_JS(void, GpJsHttpStart,
                     if (part.done) {
                         break;
                     }
-                    total += part.value.byteLength;
-                    if (total > maxBody) {
+                    const count = part.value.byteLength;
+                    if (truncate && count >= limit - total) {
+                        chunks.push(part.value.subarray(0, limit - total));
+                        total = limit;
+                        await reader.cancel();
+                        break;
+                    }
+                    total += count;
+                    if (total > limit) {
                         await reader.cancel();
                         throw new Error("the response body is too large");
                     }
@@ -284332,11 +290372,12 @@ EM_JS(void, GpJsHttpStart,
                 }
             } else {
                 const whole = new Uint8Array(await response.arrayBuffer());
-                total = whole.byteLength;
-                if (total > maxBody) {
+                total = truncate ? Math.min(whole.byteLength, limit)
+                                 : whole.byteLength;
+                if (total > limit) {
                     throw new Error("the response body is too large");
                 }
-                chunks.push(whole);
+                chunks.push(whole.subarray(0, total));
             }
             const bytes = new Uint8Array(total);
             let at = 0;
@@ -284356,13 +290397,18 @@ EM_JS(void, GpJsHttpStart,
             response.headers.forEach(function(value, name) {
                 headerLines += name + ": " + value + String.fromCharCode(10);
             });
-            G.finish(token, true, response.status, bytes,
-                     response.headers.get("content-type") || "", redirectUrl,
-                     headerLines);
+            result = [response.status, bytes,
+                      response.headers.get("content-type") || "", redirectUrl,
+                      headerLines];
         } catch (error) {
-            G.finish(token, false, 0, null, "", "", "");
+
         } finally {
             clearTimeout(timeout);
+        }
+        if (result) {
+            G.finish(token, true, ...result);
+        } else {
+            G.finish(token, false, 0, null, "", "", "");
         }
     });
 });
@@ -284376,7 +290422,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void gpui_wasm_http_done(
         Free(nullptr, body);
         return;
     }
-    if (bodyLen < 0 || bodyLen > kHttpMaxBody) {
+    if (bodyLen < 0 || bodyLen > transfer->maxBody) {
         Free(nullptr, body);
         body = nullptr;
         bodyLen = 0;
@@ -284417,6 +290463,8 @@ bool HttpAsyncLaunch(HttpAsyncJob* job) {
 bool HttpWasmSendAsync(const HttpReq& req, Func1<HttpAsyncResult> done) {
     WasmHttpTransfer* transfer = new WasmHttpTransfer();
     transfer->done = done;
+    int maxBody = HttpResponseBodyLimit(req, 200);
+    transfer->maxBody = std::max(maxBody, req.errorBodyBytes);
     int token = (int)(intptr_t)transfer;
     if (!GpJsHttpBegin(token, req.url.s, len(req.url), req.method.s,
                        len(req.method), req.noRedirect ? 1 : 0)) {
@@ -284428,7 +290476,8 @@ bool HttpWasmSendAsync(const HttpReq& req, Func1<HttpAsyncResult> done) {
                        req.headers[i].value.s, len(req.headers[i].value));
     }
     GpJsHttpStart(token, (const uint8_t*)req.body.s, len(req.body),
-                  kHttpTimeoutMs, kHttpMaxBody);
+                  req.totalTimeoutMs > 0 ? req.totalTimeoutMs : kHttpTimeoutMs,
+                  maxBody, req.errorBodyBytes);
     return true;
 }
 
@@ -284586,8 +290635,82 @@ static bool StreamBody(HINTERNET req, const HttpReq& request) {
     return ok;
 }
 
+struct WinHttpWait {
+    HANDLE ready = nullptr;
+    HANDLE closed = nullptr;
+    ULONGLONG deadline = 0;
+    DWORD error = 0;
+    DWORD bytes = 0;
+
+    ~WinHttpWait() {
+        if (ready) CloseHandle(ready);
+        if (closed) CloseHandle(closed);
+    }
+
+    static void CALLBACK Status(HINTERNET, DWORD_PTR context, DWORD status,
+                                void* info, DWORD size) {
+        WinHttpWait* self = (WinHttpWait*)context;
+        if (!self) return;
+        switch (status) {
+            case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+                SetEvent(self->closed);
+                return;
+            case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+                self->error = ((const WINHTTP_ASYNC_RESULT*)info)->dwError;
+                break;
+            case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
+                self->bytes = *(const DWORD*)info;
+                break;
+            case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+                self->bytes = size;
+                break;
+            case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+            case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+                break;
+            default:
+                return;
+        }
+        SetEvent(self->ready);
+    }
+
+    bool Attach(HINTERNET request, ULONGLONG until) {
+        deadline = until;
+        ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        closed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        DWORD_PTR context = (DWORD_PTR)this;
+        return ready && closed &&
+               WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context,
+                                sizeof(context)) &&
+               WinHttpSetStatusCallback(request, Status,
+                                        WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS |
+                                            WINHTTP_CALLBACK_FLAG_HANDLES,
+                                        0) != WINHTTP_INVALID_STATUS_CALLBACK;
+    }
+
+    bool Receive(BOOL started) const {
+        if (!started) return false;
+        ULONGLONG now = GetTickCount64();
+        if (now >= deadline ||
+            WaitForSingleObject(ready, (DWORD)(deadline - now)) !=
+                WAIT_OBJECT_0 ||
+            GetTickCount64() >= deadline) {
+            SetLastError(ERROR_WINHTTP_TIMEOUT);
+            return false;
+        }
+        if (error) SetLastError(error);
+        return error == 0;
+    }
+
+    void Close(WinHttpHandle* request) const {
+        WinHttpCloseHandle(request->h);
+        request->h = nullptr;
+        WaitForSingleObject(closed, INFINITE);
+    }
+};
+
 static bool ReadResponse(HINTERNET req, const wchar_t* base,
-                         const HttpReq& request, HttpRsp* out) {
+                         const HttpReq& request, const WinHttpWait* wait,
+                         HttpRsp* out) {
     bool noRedirect = request.noRedirect;
     DWORD status = 0;
     DWORD size = sizeof(status);
@@ -284599,6 +290722,10 @@ static bool ReadResponse(HINTERNET req, const wchar_t* base,
     }
     out->status = (int)status;
     ReadHeaders(req, out);
+    if (HttpDeclaredBodyTooLarge(request, out->status,
+                                 HttpRspHeader(*out, StrL("Content-Length")))) {
+        return false;
+    }
     if (noRedirect && status >= 300 && status < 400) {
         ReadRedirect(req, base, out);
     }
@@ -284617,26 +290744,37 @@ static bool ReadResponse(HINTERNET req, const wchar_t* base,
         return StreamBody(req, request);
     }
 
+    int cap = HttpResponseBodyLimit(request, out->status);
+    bool truncate = HttpTruncatesErrorBody(request, out->status);
     for (;;) {
+        int at = len(out->body);
+        if (truncate && at == cap) return true;
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(req, &avail)) {
+        BOOL available =
+            WinHttpQueryDataAvailable(req, wait ? nullptr : &avail);
+        if (wait) {
+            if (!wait->Receive(available)) return false;
+            avail = wait->bytes;
+        } else if (!available)
             return false;
-        }
         if (avail == 0) {
             return true;
         }
-        if ((int64_t)len(out->body) + (int64_t)avail > (int64_t)kHttpMaxBody) {
-            return false;
+        if (avail > (DWORD)(cap - at)) {
+            if (!truncate) return false;
+            avail = (DWORD)(cap - at);
         }
-        int at = len(out->body);
         uint8_t* dst = VecAppendBlanks(out->body, (int)avail);
         if (!dst) {
             return false;
         }
         DWORD got = 0;
-        if (!WinHttpReadData(req, dst, avail, &got)) {
+        BOOL read = WinHttpReadData(req, dst, avail, wait ? nullptr : &got);
+        if (wait) {
+            if (!wait->Receive(read)) return false;
+            got = wait->bytes;
+        } else if (!read)
             return false;
-        }
         out->body.len = at + (int)got;
     }
 }
@@ -284678,6 +290816,10 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
     if (!out || !HttpUrlIsRemote(url)) {
         return false;
     }
+    ULONGLONG deadline = req.totalTimeoutMs > 0
+                             ? GetTickCount64() + (DWORD)req.totalTimeoutMs
+                             : 0;
+    bool timed = deadline && !req.readBody && !req.onBody;
     wchar_t* wurl = ToWide(url);
     if (!wurl) {
         return false;
@@ -284772,7 +290914,8 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
         }
         session.h = WinHttpOpen(L"gpui/1.0", access,
                                 named ? named : WINHTTP_NO_PROXY_NAME,
-                                bypass ? bypass : WINHTTP_NO_PROXY_BYPASS, 0);
+                                bypass ? bypass : WINHTTP_NO_PROXY_BYPASS,
+                                timed ? WINHTTP_FLAG_ASYNC : 0);
         if (named) {
             Free(nullptr, named);
         }
@@ -284785,8 +290928,10 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
         }
         if (session.h) {
 
-            WinHttpSetTimeouts(session.h, kHttpTimeoutMs, kHttpTimeoutMs,
-                               HttpWaitMs(req), HttpWaitMs(req));
+            int idle =
+                timed && req.waitMs == 0 ? req.totalTimeoutMs : HttpWaitMs(req);
+            WinHttpSetTimeouts(session.h, kHttpTimeoutMs, kHttpTimeoutMs, idle,
+                               idle);
             WinHttpHandle conn;
             conn.h = WinHttpConnect(session.h, host, uc.nPort, 0);
             if (!conn.h) {
@@ -284837,20 +290982,31 @@ bool HttpSendPlatform(const HttpReq& req, HttpRsp* out) {
                 DWORD total = hugeBody   ? WINHTTP_IGNORE_REQUEST_TOTAL_LENGTH
                               : streamed ? (DWORD)req.bodyLen
                                          : (DWORD)len(req.body);
+                WinHttpWait wait;
+                bool attached =
+                    timed && request.h && wait.Attach(request.h, deadline);
+                WinHttpWait* pending = attached ? &wait : nullptr;
                 if (request.h && redirectReady && headersReady &&
-                    (!streamed || req.bodyLen >= 0) &&
-                    WinHttpSendRequest(
+                    (!timed || attached) && (!streamed || req.bodyLen >= 0)) {
+                    BOOL sent = WinHttpSendRequest(
                         request.h,
                         headers ? headers : WINHTTP_NO_ADDITIONAL_HEADERS,
                         headers ? (DWORD)-1 : 0,
                         hasBody ? (void*)req.body.s : WINHTTP_NO_REQUEST_DATA,
-                        hasBody ? (DWORD)len(req.body) : 0, total, 0) &&
-                    (!streamed || WriteBody(request.h, req)) &&
-                    WinHttpReceiveResponse(request.h, nullptr)) {
-                    ok = ReadResponse(request.h, wurl, req, out);
-                } else {
-                    failure = GetLastError();
+                        hasBody ? (DWORD)len(req.body) : 0, total,
+                        (DWORD_PTR)pending);
+                    if ((pending ? pending->Receive(sent) : sent != FALSE) &&
+                        (!streamed || WriteBody(request.h, req))) {
+                        BOOL received =
+                            WinHttpReceiveResponse(request.h, nullptr);
+                        if (pending ? pending->Receive(received)
+                                    : received != FALSE)
+                            ok = ReadResponse(request.h, wurl, req, pending,
+                                              out);
+                    }
                 }
+                if (!ok) failure = GetLastError();
+                if (attached) wait.Close(&request);
                 Free(nullptr, headers);
                 Free(nullptr, verb);
             }
@@ -287642,6 +293798,20 @@ FILE* PlatFileOpen(Str path, const char* mode) {
     return fopen(StrDupTemp(path).s, mode);
 }
 
+FILE* PlatFileOpenRegular(Str path) {
+    if (len(path) <= 0) return nullptr;
+    TempStr name = StrDupTemp(path);
+    if (!PlatFileIsRegular(name.s)) return nullptr;
+
+    int fd = open(name.s, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return nullptr;
+    struct stat st = {};
+    FILE* file =
+        fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? fdopen(fd, "rb") : nullptr;
+    if (!file) close(fd);
+    return file;
+}
+
 bool PlatFileRemove(Str path) {
     return path.s && len(path) > 0 && remove(StrDupTemp(path).s) == 0;
 }
@@ -287988,6 +294158,19 @@ FILE* PlatFileOpen(Str path, const char* mode) {
         wmode[i] = (WCHAR)(unsigned char)mode[i];
     }
     return _wfopen(ToCWstrTemp(path), wmode);
+}
+
+FILE* PlatFileOpenRegular(Str path) {
+    if (len(path) <= 0 || !PlatFileIsRegular(StrDupTemp(path).s)) {
+        return nullptr;
+    }
+    FILE* file = PlatFileOpen(path, "rb");
+    if (file &&
+        GetFileType((HANDLE)_get_osfhandle(_fileno(file))) != FILE_TYPE_DISK) {
+        fclose(file);
+        return nullptr;
+    }
+    return file;
 }
 
 bool PlatFileRemove(Str path) {

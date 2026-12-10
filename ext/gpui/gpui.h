@@ -154,6 +154,7 @@ TempStr StrDupTemp(Str s);
 TempStr ReadBoundedFileTemp(Str path, int limit);
 
 FILE* PlatFileOpen(Str path, const char* mode);
+FILE* PlatFileOpenRegular(Str path);
 bool PlatFileRemove(Str path);
 
 bool PlatFileRename(Str from, Str to);
@@ -3394,6 +3395,8 @@ struct Style {
     float flexGrow = 0.0f;
     float flexShrink = 1.0f;
 
+    float flexHangEnd = 0.0f;
+
     Slice<GridTemplateComponent> gridTemplateRows;
     Slice<GridTemplateComponent> gridTemplateColumns;
     Slice<TrackSizingFunction> gridAutoRows;
@@ -4591,6 +4594,12 @@ struct DragPayload {
     bool IsValid() const { return kind.s != nullptr; }
 };
 
+inline constexpr Str kDraggedPathsKind = StrL("DraggedPaths");
+struct DraggedPaths {
+    const Str* paths = nullptr;
+    int count = 0;
+};
+
 struct DragMoveEvent {
     DragPayload drag = {};
     MouseMoveEvent event = {};
@@ -4699,6 +4708,9 @@ struct ScrollWheelEvent {
     TouchPhase phase = TouchPhase::Moved;
 
     bool propagate = true;
+
+    EntityId bounceOwner = {};
+    bool bounceHeld = false;
 };
 
 struct TouchDragEvent {
@@ -6143,7 +6155,19 @@ struct InlineTextFragment {
     bool strike = false;
 };
 
+struct FocusRingLayer;
+
 struct ElLifecycle {
+    Str alternateDropKind = {};
+
+    Listener observeMouseMove;
+    Listener observeMouseUp;
+    Listener observeSize;
+    double animationDeadline = 0;
+
+    const bool* retainIconRotation = nullptr;
+    double iconRotationEpoch = 0;
+    float iconRotationMs = 0;
     void (*prepareStyle)(PaintCtx* ctx, El* e, Rgba inherited,
                          void* user) = nullptr;
     void (*afterLayout)(PaintCtx* ctx, El* e, void* user) = nullptr;
@@ -6169,6 +6193,10 @@ struct ElLifecycle {
     bool inlineTextGroup = false;
     bool inlineImageGroup = false;
     bool inlineCodeBox = false;
+    const Bounds* inlineSelectionRow = nullptr;
+
+    bool inlineHangSpaces = false;
+    float inlineHangEnd = 0;
 
     float inlineCodeDrop = 0;
     float inlineScriptShiftEm = 0;
@@ -6178,6 +6206,11 @@ struct ElLifecycle {
     float layoutBaselineOffset = 0;
     float layoutBaselineFraction = -1;
     bool layoutTextBaseline = false;
+
+    Size (*layoutMeasureSize)(PaintCtx*, const El*, Size known,
+                              Size available) = nullptr;
+    uint64_t layoutMeasureKey = 0;
+    bool layoutIntrinsicHeight = false;
 
     Listener onPinch;
 
@@ -6197,12 +6230,15 @@ struct ElLifecycle {
     AnchoredSideAttachment* anchorAttachment = nullptr;
     const Rgba* paintOverlays = nullptr;
     int paintOverlayCount = 0;
+    FocusRingLayer* focusRingLayer = nullptr;
     bool auxiliaryClick = false;
     bool auxiliaryRightClick = false;
 
     bool preventDefaultOnMouseDown = false;
     bool deferOutsideParent = false;
+    Str selectionContainmentName;
     bool wheelHitOnly = false;
+    bool skipTabsInTabOrder = false;
 };
 
 using LinkTooltipFn = El* (*)(Ctx * cx, Str url, void* data);
@@ -6701,7 +6737,9 @@ struct El {
     El* SuppressTextSelection();
 
     El* KeepTextSelection();
-    El* OnDrop(Str acceptKind, Listener l);
+
+    El* ContainTextSelection(Str name);
+    El* OnDrop(Str acceptKind, Listener l, Str alternateKind = {});
 
     El* Refine(const Style& s, uint32_t fields);
 
@@ -6962,6 +7000,7 @@ struct HitRect {
     Listener onGesture;
     Listener onTouch;
     Str dropKind = {};
+    Str alternateDropKind = {};
     Listener onDrop;
     CursorKind cursor = CursorKind::Arrow;
 
@@ -6999,6 +7038,8 @@ struct HitRect {
     int sceneContext = 0;
 };
 
+struct PaintIdLink;
+
 struct AccessibilityNode {
     uint32_t id = 0;
     uint32_t elementPath = 0;
@@ -7007,6 +7048,9 @@ struct AccessibilityNode {
     int parent = -1;
     Bounds bounds = {};
     AccessibilityInfo info = {};
+    Str elementName = {};
+
+    const PaintIdLink* driverPath = nullptr;
     uint8_t actions = AccessibilityActionNone;
     int clickId = 0;
     int focusId = 0;
@@ -7105,6 +7149,8 @@ struct ScrollEvent {
 
 struct TextHit {
     Bounds bounds = {};
+
+    Bounds selectionBounds = {};
     Bounds contentMask = {};
     Str text;
     float font = 14;
@@ -7129,6 +7175,7 @@ struct TextHit {
     bool blockPlugin = false;
 
     int scope = 0;
+    int containment = 0;
 
     int paintLayer = 0;
 
@@ -7280,6 +7327,14 @@ struct SelectionSourceBlock {
     int start;
     int end;
     int index = -1;
+    int containment = 0;
+};
+
+struct TextContainmentRegion {
+    Bounds bounds;
+    int id;
+    int depth;
+    int afterChildHits;
 };
 
 struct TextSelectionReflow;
@@ -7291,6 +7346,8 @@ struct PaintCtx {
     PaintTarget* rt = nullptr;
 
     bool headless = false;
+
+    bool sceneReplayOnly = false;
 
     bool transparent = false;
 
@@ -7344,6 +7401,12 @@ struct PaintCtx {
     int pickTier = 0;
     InspectorPick pick = {};
     Vec<HitRect> hits;
+    struct MouseObserver {
+        Bounds bounds;
+        Listener move;
+        Listener up;
+    };
+    Vec<MouseObserver> mouseObservers;
     bool hasLinkTooltipHits = false;
     bool hasLinkHoverColorHits = false;
     uint32_t hoveredTextLink = 0;
@@ -7353,6 +7416,8 @@ struct PaintCtx {
         El* element;
         const PaintDismissScope* dismissScope;
         const El* paragraph;
+        int containment;
+        int containmentDepth;
     };
     Vec<DeferredPaint> deferredPaint;
     struct NativeSurfacePaint {
@@ -7366,11 +7431,15 @@ struct PaintCtx {
     const PaintDismissScope* popupDismissScope = nullptr;
     Vec<ScrollRect> scrolls;
     Vec<TextHit> texts;
+    ArenaVec<EntityId> textViewSelectionReports;
     Vec<TextHit> textSourceHits;
     Vec<PaintedTextSourceView> textSourceViews;
     int textSourceView = -1;
     Vec<SelectionSourceBlock> selectionSourceBlocks;
     const El* selectionParagraph = nullptr;
+    int textContainment = 0;
+    int textContainmentDepth = 0;
+    Vec<TextContainmentRegion> textContainmentRegions;
 
     Vec<Bounds> tableCells;
     Bounds tableCell = {};
@@ -7385,6 +7454,8 @@ struct PaintCtx {
     bool paintVirtualSelection = false;
 
     int selScope = -1;
+    int selContainment = -1;
+    bool selAnchorFollowsText = false;
 
     float selX0 = 0;
     float selY0 = 0;
@@ -7565,6 +7636,7 @@ struct UndoTransaction {
 struct UndoManager {
     Vec<UndoTransaction> undos;
     Vec<UndoTransaction> redos;
+    bool enabled = true;
     bool ignoring = false;
 
     int transactionDepth = 0;
@@ -7592,6 +7664,7 @@ void UndoCommitTransaction(UndoManager* m);
 
 void UndoSetGroupInterval(UndoManager* m, double milliseconds);
 void UndoBreakCoalescing(UndoManager* m);
+void UndoSetEnabled(UndoManager* m, bool enabled);
 void UndoSetIgnoring(UndoManager* m, bool ignoring);
 bool UndoIsIgnoring(const UndoManager* m);
 void UndoClear(UndoManager* m);
@@ -7684,6 +7757,7 @@ struct LayoutMode {
     int maxRows = 0;
 
     int tabSize = 2;
+    bool hardTabs = false;
     bool lineNumber = true;
 
     bool folding = false;
@@ -7917,6 +7991,8 @@ struct FoldMap {
     Vec<FoldRange> candidates;
 
     Vec<FoldRange> folded;
+
+    Vec<int> pendingInitialFolds;
 
     Vec<FoldHiddenRows> hidden;
 
@@ -8430,6 +8506,7 @@ struct InputState {
     bool selectionReversed = false;
 
     bool hasSelectedWordRange = false;
+    bool selectedRangeIsLine = false;
     Selection selectedWordRange = {};
 
     Vec<CursorSelection> extraCursors;
@@ -8698,6 +8775,8 @@ struct InputState {
     uint16_t longestLineWord = 0;
     int longestLineTab = 0;
     float longestLineW = 0;
+    struct InputLongLineCache* longLines = nullptr;
+    bool revealCellCaret = false;
 
     bool scrollBounce = base::PlatScrollBounce();
 
@@ -8802,7 +8881,7 @@ bool InputUpdateScrollOffset(InputState* s, App* app, Window* win,
 
 bool InputOnScrollWheel(InputState* s, App* app, Window* win, float dx,
                         float dy, TouchPhase phase = TouchPhase::Moved,
-                        bool precise = false);
+                        bool precise = false, bool mayStretch = true);
 
 float InputBouncePaint(InputState* s, Window* win);
 void InputSetScrollBounce(InputState* s, bool on);
@@ -8826,6 +8905,8 @@ Str InputSelectedValue(const InputState* s);
 bool InputIsMultiLine(const InputState* s);
 bool InputIsSingleLine(const InputState* s);
 bool InputIsEditable(const InputState* s);
+
+void InputSetEditability(InputState* s, bool disabled, bool readonly);
 
 bool InputIsComposing(const InputState* s);
 
@@ -9180,6 +9261,10 @@ bool InputUnfoldAt(InputState* s, App* app, Window* win, RopePoint position);
 
 void InputSetFoldCandidates(InputState* s, const FoldRange* ranges, int n);
 const FoldRange* InputFoldCandidates(const InputState* s, int* count);
+void InputSetFolding(InputState* s, App* app, Window* win, bool enabled);
+
+void InputSetInitialFoldedLines(InputState* s, App* app, Window* win,
+                                const int* lines, int count);
 bool InputSetFolded(InputState* s, App* app, Window* win, int startLine,
                     bool folded);
 void InputFoldAll(InputState* s, App* app, Window* win);
@@ -9464,7 +9549,8 @@ int TextHitOffsetAt(PaintCtx* ctx, float x, float y, bool nearest);
 
 int TextHitOffsetIn(PaintCtx* ctx, float x, float y, bool nearest, int scope,
                     int* outScope, int minLayer = 0,
-                    const Bounds* cell = nullptr);
+                    const Bounds* cell = nullptr, int containment = -1,
+                    int* outContainment = nullptr);
 int TextHitLocal(PaintCtx* ctx, const TextHit* hit, Point relative);
 Bounds TextHitCaretBounds(PaintCtx* ctx, const TextHit& hit, int offset,
                           bool trailing);
@@ -9478,21 +9564,24 @@ bool CustomBlockIsSelected(Bounds bounds, Point start, Point end);
 
 int CopyTextHitsIn(PaintCtx* ctx, int selA, int selB, int scope, char* out,
                    int cap, SelectionFormat fmt = SelectionFormat::Plain,
-                   const Bounds* cell = nullptr);
+                   const Bounds* cell = nullptr, int containment = -1);
 int CopyTextHitsIn(PaintCtx* ctx, int selA, int selB, int scope,
-                   StrBuilder* out, SelectionFormat fmt, const Bounds* cell);
+                   StrBuilder* out, SelectionFormat fmt, const Bounds* cell,
+                   int containment = -1);
 bool TextHitsUseSourceAcrossStyles(const PaintCtx* ctx, int a, int b, int scope,
-                                   EntityId owner);
+                                   EntityId owner, int containment = -1);
 int CopyTextHitsInEntity(PaintCtx* ctx, int selA, int selB, int scope,
                          EntityId owner, char* out, int cap,
                          SelectionFormat fmt = SelectionFormat::Plain,
-                         const Bounds* cell = nullptr);
+                         const Bounds* cell = nullptr, int containment = -1,
+                         StrBuilder* builder = nullptr);
 
 bool TextMultiClickRange(PaintCtx* ctx, float x, float y, int clickCount,
                          int* outA, int* outB);
 bool TextMultiClickRangeIn(PaintCtx* ctx, float x, float y, int clickCount,
                            int scope, int* outA, int* outB, int* outScope,
-                           Point* paragraphEnds = nullptr);
+                           Point* paragraphEnds = nullptr,
+                           int containment = -1);
 int HashClickId(Str s);
 
 const uint32_t kFnv1aBasis32 = 2166136261u;
@@ -9722,6 +9811,8 @@ struct App {
 
     void (*onWindowAppearance)(App*, WindowAppearance) = nullptr;
     WindowAppearance lastWindowAppearance = WindowAppearance::Light;
+    bool driverAppearanceOverridden = false;
+    WindowAppearance driverAppearance = WindowAppearance::Light;
 
     void (*onWindowClosed)(void* data, Window* win) = nullptr;
     void* onWindowClosedData = nullptr;
@@ -9772,6 +9863,10 @@ struct ScrollFade;
 struct Window {
     App* app = nullptr;
     PlatWindow* plat = nullptr;
+    Str driverTitle = {};
+    int driverId = 0;
+    bool driverObserved = false;
+    bool driverInputDenied = false;
     PaintCtx paint = {};
 
     bool listsInputs = false;
@@ -9892,6 +9987,7 @@ struct Window {
     float resizeHitSize = 4;
 
     bool active = true;
+    Modifiers (*readPointerModifiers)() = nullptr;
     bool running = true;
     WindowShouldCloseFn shouldClose = nullptr;
     void* shouldCloseData = nullptr;
@@ -9907,6 +10003,8 @@ struct Window {
     bool animFrame = false;
 
     double animationDeadline = 0;
+    double sceneAnimationDeadline = 0;
+    bool sceneAnimationPending = false;
 
     int imeCoordinateCallbacks = 0;
     bool inDrawFrame = false;
@@ -9950,6 +10048,7 @@ struct Window {
     int auxiliaryPressedId = 0;
     MouseButton auxiliaryPressedButton = MouseButton::Left;
     DragPayload activeDrag = {};
+    Arena* dragPathStorage = nullptr;
     int dragOverId = 0;
 
     bool fileDrop = false;
@@ -10178,9 +10277,8 @@ inline Listener ListenerArg(Listener l, int64_t arg) {
 }
 
 inline Listener ListenerFill(Listener l, int64_t v) {
-    if (l.IsValid() && !l.ArgBound()) {
+    if (l.IsValid() && l.HasArg() && !l.ArgBound()) {
         l.arg = v;
-        l.SetHasArg();
     }
     return l;
 }
@@ -10735,6 +10833,7 @@ void AppRequestAnim(Window* win, bool on);
 
 void WindowRequestAnimationFrame(Window* win);
 void WindowRequestAnimationFrameAt(Window* win, double deadline);
+void WindowRequestSceneAnimationFrameAt(Window* win, double deadline);
 
 void WindowInvalidateCharacterCoordinates(Window* win);
 int WindowFlushImeCoordinates(Window* win);
@@ -10769,7 +10868,12 @@ void FocusCollect(Window* win, El* root, FocusLostEvent* lost = nullptr);
 void IdsCollect(El* root);
 
 void IdsCollectChildren(El* e);
-void AccessibilityCollect(El* root, Vec<AccessibilityNode>* out);
+void AccessibilityCollect(El* root, Vec<AccessibilityNode>* out,
+                          bool includePaths = false);
+
+void DriverDenyInput(Window* win);
+
+void PaintChildFocusRingsAbove(El* group);
 
 bool WindowAccessibilityActive(Window* win);
 
@@ -11091,6 +11195,7 @@ void AssetsRemoveSource(int id);
 
 void AssetsAddDefaultRoots(Str exampleName);
 bool AssetsLoad(Str relPath, Vec<uint8_t>* out);
+bool AssetsLoadImage(Str relPath, Vec<uint8_t>* out);
 TempStr AssetsLoadTextTemp(Str relPath);
 
 bool AssetsFindDir(Str relDir, char* out, int cap);
@@ -11602,6 +11707,16 @@ struct AvatarImage {
 struct AvatarFallback {
     static El* New(Ctx* cx);
 };
+}
+
+#line 1 "src/base/beyond_window.h"
+
+namespace gpui {
+
+bool PopupsBeyondWindow(const App* app);
+
+void SetPopupsBeyondWindow(bool enabled, App* app);
+
 }
 
 #line 1 "src/base/state_style.h"
@@ -12829,10 +12944,13 @@ struct Keyframes {
             return frames[len - 1].value;
         }
         const Keyframe<T>& from = frames[upper - 1];
-        const Keyframe<T>& to = frames[upper];
-        if (from.offset == to.offset) {
-            return to.value;
+
+        int32_t next = upper;
+        while (next + 1 < len && frames[next + 1].offset == frames[upper]
+                                                                .offset) {
+            next++;
         }
+        const Keyframe<T>& to = frames[next];
         float segment = (progress - from.offset) / (to.offset - from.offset);
         return motion::Interpolate<T>::Between(from.value, to.value,
                                                from.easing.Sample(segment));
@@ -13820,7 +13938,8 @@ void TabRevealCommit(TabRevealRun* run, float sprung);
 
 float TabRevealOffset(float offset, float maxOffset, TabRevealBox viewport,
                       TabRevealBox tab, bool hasPrev, TabRevealBox prev,
-                      bool hasNext, TabRevealBox next, float peek);
+                      bool hasNext, TabRevealBox next, float peek,
+                      bool rtl = false);
 
 float TabRevealStep(Ctx* cx, uint32_t key, TabRevealRun* run, float scrollX,
                     const Spring& spring);
@@ -14441,6 +14560,7 @@ int JsonLen(const JsonValue* v);
 double JsonNumber(const JsonValue* v, double fallback = 0);
 bool JsonBool(const JsonValue* v, bool fallback = false);
 Str JsonString(const JsonValue* v, Str fallback = {});
+int64_t JsonStringEncodedSize(Str value);
 
 struct JsonWriter {
     StrBuilder* out = nullptr;
@@ -14455,6 +14575,7 @@ struct JsonWriter {
     void Number(const char* key, double v);
     void Bool(const char* key, bool v);
     void String(const char* key, Str v);
+    void String(Str key, Str v);
     void Null(const char* key);
 
     void Raw(const char* key, Str json);
@@ -16631,6 +16752,8 @@ CharKind CharKindOf(uint32_t c);
 
 uint32_t CharLowerSimple(uint32_t c);
 
+int CharUpper(uint32_t c, uint32_t out[3]);
+
 int Utf8ClipLeft(Str s, int off);
 
 bool TextIsGraphemeBoundary(Str text, int offset);
@@ -16640,6 +16763,8 @@ int TextNextGraphemeBoundary(Str text, int offset);
 int TextNextUnicodeWordBoundary(Str text, int offset);
 
 bool TextWordRangeAt(Str s, int off, int* outA, int* outB);
+
+bool TextIdentifierWordRangeAt(Str text, int offset, int* start, int* end);
 
 void TextLineRangeAt(Str s, int off, int* outA, int* outB);
 
@@ -16833,6 +16958,341 @@ int InputNextEndOfWordAt(const InputState* s, int offset);
 
 }
 
+#line 1 "src/base/theme_tokens.h"
+
+namespace gpui {
+
+struct ColorTokens {
+    Rgba background = {};
+    Rgba foreground = {};
+    Rgba surface = {};
+    Rgba surfaceForeground = {};
+    Rgba primary = {};
+    Rgba primaryForeground = {};
+    Rgba secondary = {};
+    Rgba secondaryForeground = {};
+    Rgba muted = {};
+    Rgba mutedForeground = {};
+    Rgba accent = {};
+    Rgba accentForeground = {};
+    Rgba destructive = {};
+    Rgba destructiveForeground = {};
+    Rgba border = {};
+    Rgba input = {};
+    Rgba ring = {};
+
+    Rgba selection = {};
+
+    ColorTokens();
+
+    static ColorTokens Light();
+    static ColorTokens Dark();
+
+  private:
+
+    struct Empty {};
+    explicit ColorTokens(Empty) {}
+};
+
+bool operator==(const ColorTokens& a, const ColorTokens& b);
+inline bool operator!=(const ColorTokens& a, const ColorTokens& b) {
+    return !(a == b);
+}
+
+struct RadiusTokens {
+    float none = 0;
+    float sm = 3;
+    float md = 6;
+    float lg = 8;
+    float xl = 12;
+    float full = 9999;
+};
+
+struct SpacingTokens {
+    float xxs = 2;
+    float xs = 4;
+    float sm = 8;
+    float md = 12;
+    float lg = 16;
+    float xl = 24;
+    float xxl = 32;
+};
+
+struct TextStyleToken {
+    float size = 16;
+    float lineHeight = 24;
+    FontWeight weight = FontWeight::Normal;
+};
+
+struct TypographyTokens {
+    Str sans = Str(".SystemUIFont");
+    Str mono = Str(PlatMonoFontName());
+    TextStyleToken xs = {12, 16, FontWeight::Normal};
+    TextStyleToken sm = {14, 20, FontWeight::Normal};
+    TextStyleToken md = {16, 24, FontWeight::Normal};
+    TextStyleToken lg = {18, 28, FontWeight::Normal};
+    TextStyleToken xl = {20, 28, FontWeight::Normal};
+    TextStyleToken monoMd = {13, 20, FontWeight::Normal};
+};
+
+using SemanticShadow = BoxShadow;
+
+struct ShadowTokens {
+    Vec<BoxShadow> sm;
+    Vec<BoxShadow> md;
+    Vec<BoxShadow> lg;
+
+    ShadowTokens() = default;
+    static ShadowTokens Elevations(Rgba color);
+};
+
+const float kMonoFontSize = 13.f;
+
+struct SemanticThemeTokens {
+    ColorTokens colors = {};
+    RadiusTokens radius = {};
+    SpacingTokens spacing = {};
+    TypographyTokens typography = {};
+    ShadowTokens shadow;
+
+    SemanticThemeTokens() = default;
+};
+
+using SemanticColorTokens = ColorTokens;
+using SemanticRadiusTokens = RadiusTokens;
+using SemanticSpacingTokens = SpacingTokens;
+using SemanticTextStyle = TextStyleToken;
+using SemanticTypographyTokens = TypographyTokens;
+using SemanticShadowTokens = ShadowTokens;
+
+SemanticShadowTokens SemanticShadowElevations(Rgba color);
+const BoxShadow* ShadowFirst(const Vec<BoxShadow>& level);
+BoxShadow* ShadowFirst(Vec<BoxShadow>& level);
+
+}
+
+#line 1 "src/base/styled.h"
+
+namespace gpui {
+
+inline El* HFlex(Arena* a) {
+    return Div(a)->FlexRow()->ItemsCenter();
+}
+
+inline El* VFlex(Arena* a) {
+    return Div(a)->FlexCol();
+}
+
+inline El* CenteredOverlay(Arena* a) {
+    return Div(a)->Absolute()->Inset0()->Flex()->ItemsCenter()->JustifyCenter();
+}
+
+inline BoxShadow box_shadow(float x, float y, float blur, float spread,
+                            Hsla color) {
+    BoxShadow out;
+    out.x = x;
+    out.y = y;
+    out.blur = blur;
+    out.spread = spread;
+    out.color = HslaToRgba(color);
+    out.inset = false;
+    return out;
+}
+
+enum class RoleOverrideKind : uint8_t {
+    Implicit,
+    Presentational,
+    Role
+};
+
+struct RoleOverride {
+    RoleOverrideKind kind = RoleOverrideKind::Implicit;
+    AccessibilityRole role = AccessibilityRole::None;
+
+    static RoleOverride Implicit();
+    static RoleOverride Presentational();
+    static RoleOverride Explicit(AccessibilityRole role);
+    bool Resolve(AccessibilityRole defaultRole, AccessibilityRole* out) const;
+};
+
+struct StyledExt {
+    static El* RefineStyle(El* element, const Style& style, uint32_t fields);
+
+    static El* HFlex(El* element);
+
+    static El* VFlex(El* element);
+    static El* Paddings(El* element, Edges paddings);
+    static El* Margins(El* element, Edges margins);
+    static El* DebugRed(El* element);
+    static El* DebugBlue(El* element);
+    static El* DebugYellow(El* element);
+    static El* DebugGreen(El* element);
+    static El* DebugPink(El* element);
+    static El* DebugFocused(El* element, FocusHandle focus,
+                            const Window* window);
+    static El* FontThin(El* element);
+    static El* FontExtraLight(El* element);
+    static El* FontLight(El* element);
+    static El* FontNormal(El* element);
+    static El* FontMedium(El* element);
+    static El* FontSemibold(El* element);
+    static El* FontBold(El* element);
+    static El* FontExtraBold(El* element);
+    static El* FontBlack(El* element);
+    static El* CornerRadii(El* element, Corners radius);
+};
+
+const char* const* StyledExtReflectionMethods(int* count);
+
+inline RoleOverride RoleOverride::Implicit() {
+    return {};
+}
+
+inline RoleOverride RoleOverride::Presentational() {
+    RoleOverride out;
+    out.kind = RoleOverrideKind::Presentational;
+    return out;
+}
+
+inline RoleOverride RoleOverride::Explicit(AccessibilityRole value) {
+    RoleOverride out;
+    out.kind = RoleOverrideKind::Role;
+    out.role = value;
+    return out;
+}
+
+inline bool RoleOverride::Resolve(AccessibilityRole defaultRole,
+                                  AccessibilityRole* out) const {
+    if (kind == RoleOverrideKind::Presentational) {
+        return false;
+    }
+    if (out) {
+        *out = kind == RoleOverrideKind::Role ? role : defaultRole;
+    }
+    return true;
+}
+
+inline El* StyledExt::RefineStyle(El* element, const Style& style,
+                                  uint32_t fields) {
+    return element ? element->Refine(style, fields) : nullptr;
+}
+
+inline El* StyledExt::HFlex(El* element) {
+    return element ? element->FlexRow()->ItemsCenter() : nullptr;
+}
+
+inline El* StyledExt::VFlex(El* element) {
+    return element ? element->FlexCol() : nullptr;
+}
+
+inline El* StyledExt::Paddings(El* element, Edges value) {
+    return element ? element->PadL(value.left)
+                         ->PadR(value.right)
+                         ->PadT(value.top)
+                         ->PadB(value.bottom)
+                   : nullptr;
+}
+
+inline El* StyledExt::Margins(El* element, Edges value) {
+    return element ? element->MarginL(value.left)
+                         ->MarginR(value.right)
+                         ->MarginT(value.top)
+                         ->MarginB(value.bottom)
+                   : nullptr;
+}
+
+inline El* StyledDebug(El* element, float h, float s, float l) {
+#if defined(DEBUG) || !defined(NDEBUG)
+    return element ? element->Border(1, HslaToRgba(HslaNew(h / 360.f, s / 100.f,
+                                                           l / 100.f, 1.f)))
+                   : nullptr;
+#else
+    (void)h;
+    (void)s;
+    (void)l;
+    return element;
+#endif
+}
+
+inline El* StyledExt::DebugRed(El* element) {
+    return StyledDebug(element, 0.f, 72.2f, 50.6f);
+}
+inline El* StyledExt::DebugBlue(El* element) {
+    return StyledDebug(element, 217.2f, 91.2f, 59.8f);
+}
+inline El* StyledExt::DebugYellow(El* element) {
+    return StyledDebug(element, 47.9f, 95.8f, 53.1f);
+}
+inline El* StyledExt::DebugGreen(El* element) {
+    return StyledDebug(element, 142.1f, 70.6f, 45.3f);
+}
+inline El* StyledExt::DebugPink(El* element) {
+    return StyledDebug(element, 330.4f, 81.2f, 60.4f);
+}
+
+inline El* StyledExt::DebugFocused(El* element, FocusHandle focus,
+                                   const Window* window) {
+#if defined(DEBUG) || !defined(NDEBUG)
+    return FocusHandleContainsFocused(window, focus) ? DebugBlue(element)
+                                                     : element;
+#else
+    (void)focus;
+    (void)window;
+    return element;
+#endif
+}
+
+inline El* StyledExt::FontThin(El* element) {
+    return element ? element->Weight(FontWeight::Thin) : nullptr;
+}
+inline El* StyledExt::FontExtraLight(El* element) {
+    return element ? element->Weight(FontWeight::ExtraLight) : nullptr;
+}
+inline El* StyledExt::FontLight(El* element) {
+    return element ? element->Weight(FontWeight::Light) : nullptr;
+}
+inline El* StyledExt::FontNormal(El* element) {
+    return element ? element->Weight(FontWeight::Normal) : nullptr;
+}
+inline El* StyledExt::FontMedium(El* element) {
+    return element ? element->Weight(FontWeight::Medium) : nullptr;
+}
+inline El* StyledExt::FontSemibold(El* element) {
+    return element ? element->Weight(FontWeight::Semibold) : nullptr;
+}
+inline El* StyledExt::FontBold(El* element) {
+    return element ? element->Weight(FontWeight::Bold) : nullptr;
+}
+inline El* StyledExt::FontExtraBold(El* element) {
+    return element ? element->Weight(FontWeight::ExtraBold) : nullptr;
+}
+inline El* StyledExt::FontBlack(El* element) {
+    return element ? element->Weight(FontWeight::Black) : nullptr;
+}
+
+inline El* StyledExt::CornerRadii(El* element, Corners radius) {
+    return element
+               ? element->Corners(radius.tl, radius.tr, radius.br, radius.bl)
+               : nullptr;
+}
+
+inline const char* const* StyledExtReflectionMethods(int* count) {
+    static const char* methods[] = {
+        "refine_style",    "h_flex",     "v_flex",         "paddings",
+        "margins",         "debug_red",  "debug_blue",     "debug_yellow",
+        "debug_green",     "debug_pink", "debug_focused",  "font_thin",
+        "font_extralight", "font_light", "font_normal",    "font_medium",
+        "font_semibold",   "font_bold",  "font_extrabold", "font_black",
+        "corner_radii",
+    };
+    if (count) {
+        *count = (int)(sizeof(methods) / sizeof(methods[0]));
+    }
+    return methods;
+}
+
+}
+
 #line 1 "src/base/touch_selection.h"
 
 namespace gpui {
@@ -16901,6 +17361,20 @@ struct TouchEdgeDrag {
 namespace gpui {
 
 struct SemanticThemeTokens;
+
+TabSize InputIndentTabSize(const InputState* state);
+
+struct InputIndentGuideRow {
+    int count = 0;
+    int active = -1;
+};
+
+InputIndentGuideRow* InputIndentGuideRows(Arena* a, const InputState* state,
+                                          Selection rows, int tabWidth,
+                                          int cursorRow = -1);
+
+bool InputWrapMonospaceWidthsAgree(float table, float shaped);
+bool InputWrapAdditiveCharacter(uint32_t c);
 
 struct InputInlay {
     int offset = 0;
@@ -16972,6 +17446,10 @@ struct InputBase {
                    AccessibilityRole role = AccessibilityRole::TextInput);
     static El* New(Ctx* cx, Str id, const InputPresentation& presentation,
                    const InputStyles& styles = {});
+
+    static El* WithSemanticOwner(Ctx* cx, Str id, bool interactive,
+                                 const InputState* editor,
+                                 RoleOverride role = {});
 };
 
 struct InputAccessibility {
@@ -17068,9 +17546,11 @@ struct InputEditorStyle {
 
     float activeLineBleedL = 0;
     Rgba indentGuide = {0, 0, 0, 0};
+    Rgba activeIndentGuide = {0, 0, 0, 0};
 
     int indentWidth = 4;
     EditorLineNumberRenderer lineNumbers = {};
+    bool measureAutoGrow = false;
 };
 
 InputEditorStyle InputEditorStyleResolve(const InputEditorStyle& projected,
@@ -17094,6 +17574,9 @@ struct Editor {
 
 int InputLastPaintedRows(const InputState* s, const Window* win, Selection* out,
                          int cap);
+
+bool InputLastWindowedLine(const InputState* s, const Window* win, int start,
+                           Selection* shaped);
 
 int InputLastRangeCorners(const InputState* s, Window* win, Selection range,
                           Vec<RangeCorners>* out);
@@ -18676,11 +19159,14 @@ struct ScrollBouncePhysics {
     bool Step(float seconds);
 };
 
+struct ScrollWheelGesture;
+
 struct ScrollOverscroll {
     ScrollBouncePhysics physics;
     double sampledAt = 0;
     double lastPacketAt = 0;
     double movedAt = 0;
+    double wheelHeldAt = -1;
     float velocity = 0;
     Vec<float> moveDy;
     Vec<double> moveAt;
@@ -18691,6 +19177,7 @@ struct ScrollOverscroll {
     bool spent = false;
 
     bool touched = false;
+    ScrollWheelGesture* wheelGesture = nullptr;
 
     void SetMotion(ScrollBounceMotion value);
     float Offset() const { return physics.Offset(); }
@@ -18699,15 +19186,35 @@ struct ScrollOverscroll {
                 float (*scroll)(void* user, float dy), void* user);
 
     void TouchPhase(TouchPhase phase, double now);
+    bool HoldsWheel(gpui::TouchPhase phase, double now) const;
+    void HoldWheel(bool moved, gpui::TouchPhase phase, double now);
+    void TrackWheel(Window* win);
+    void InterruptWheel(double now);
+    void DetachWheel();
     bool Step(double now);
     void Reset();
     ~ScrollOverscroll();
 };
 
+struct ScrollWheelScope {
+    Window* win;
+    const ScrollWheelEvent& event;
+    ScrollWheelScope(Window* window, const ScrollWheelEvent& packet);
+    ~ScrollWheelScope();
+    void TookPacket();
+};
+
+bool ScrollWheelTakeStart(Window* win, gpui::TouchPhase phase);
+
+bool ScrollWheelHasRoom(double offset, double max, float delta);
+
+bool ScrollRectTakesVerticalWheel(const ScrollRect& rect,
+                                  const ScrollWheelEvent& event);
+
 bool ScrollBounceOwnedWheel(ScrollOverscroll* over, OngoingScroll* lock,
                             ScrollbarHandle handle, bool enabled,
                             const ScrollWheelEvent* ev, Ctx* cx,
-                            Listener onScroll);
+                            Listener onScroll, bool mayStretch = true);
 
 float ScrollBounceOwnedOffset(ScrollOverscroll* over, Window* win, bool enabled,
                               float maxExtent);
@@ -19098,6 +19605,7 @@ struct TextSelectionReflow {
     EntityId cursorOwner = {};
     uint64_t cursorReplacement = 0;
     int scope = 0;
+    int containment = 0;
     int offsets[2] = {-1, -1};
     TextSelectionSourcePoint endpoints[2];
     Bounds bounds[2];
@@ -19135,6 +19643,9 @@ struct TextSelectionAnchorCopy {
 
 struct WindowSelection {
     TextSelectionGesture gesture;
+    uint64_t settledRevision = 0;
+    Point settledPosition = {};
+    bool settledMultiClick = false;
 
     int anchor = -1;
     int cursor = -1;
@@ -19146,12 +19657,14 @@ struct WindowSelection {
     EntityId selectAllOwner = {};
 
     int scope = 0;
+    int containment = 0;
     TextSelectionScopeId activeScope = {};
     Point anchorPoint = {};
     Point cursorPoint = {};
     bool hasWindowPoints = false;
 
     bool anchorInsideText = false;
+    bool anchorFollowsText = false;
     EntityId anchorParticipant = {};
     AutoScroll autoScroll;
     Point autoScrollPointer = {};
@@ -19229,12 +19742,14 @@ int WindowSelectionText(Window* win, char* out, int cap);
 int WindowSelectionTextAs(Window* win, char* out, int cap, SelectionFormat fmt);
 
 int WindowSelectionTextForEntity(Window* win, EntityId owner, char* out,
-                                 int cap, SelectionFormat fmt);
+                                 int cap, SelectionFormat fmt,
+                                 StrBuilder* builder = nullptr);
 bool WindowSelectionHasEntity(const Window* win, EntityId owner);
 struct Span;
 bool WindowSelectionRetainedSourceRange(const Window* win, EntityId owner,
                                         Span* out);
-void WindowSelectionSelectAll(Window* win, EntityId owner);
+void WindowSelectionSelectAll(Window* win, EntityId owner,
+                              bool refreshGeometry = false);
 
 void WindowSelectionSelectAllTouched(Window* win);
 
@@ -19251,6 +19766,7 @@ bool WindowSelectionBlockRange(const PaintCtx* paint, EntityId owner, int block,
 void WindowSelectionApply(Window* win);
 
 void WindowSelectionFinishFrame(Window* win);
+void TextViewSelectionReportsFinishFrame(Window* win);
 
 bool WindowSelectionLayerLive(const Window* win);
 }
@@ -19394,341 +19910,6 @@ struct SliderThumb {
 };
 }
 
-#line 1 "src/base/theme_tokens.h"
-
-namespace gpui {
-
-struct ColorTokens {
-    Rgba background = {};
-    Rgba foreground = {};
-    Rgba surface = {};
-    Rgba surfaceForeground = {};
-    Rgba primary = {};
-    Rgba primaryForeground = {};
-    Rgba secondary = {};
-    Rgba secondaryForeground = {};
-    Rgba muted = {};
-    Rgba mutedForeground = {};
-    Rgba accent = {};
-    Rgba accentForeground = {};
-    Rgba destructive = {};
-    Rgba destructiveForeground = {};
-    Rgba border = {};
-    Rgba input = {};
-    Rgba ring = {};
-
-    Rgba selection = {};
-
-    ColorTokens();
-
-    static ColorTokens Light();
-    static ColorTokens Dark();
-
-  private:
-
-    struct Empty {};
-    explicit ColorTokens(Empty) {}
-};
-
-bool operator==(const ColorTokens& a, const ColorTokens& b);
-inline bool operator!=(const ColorTokens& a, const ColorTokens& b) {
-    return !(a == b);
-}
-
-struct RadiusTokens {
-    float none = 0;
-    float sm = 3;
-    float md = 6;
-    float lg = 8;
-    float xl = 12;
-    float full = 9999;
-};
-
-struct SpacingTokens {
-    float xxs = 2;
-    float xs = 4;
-    float sm = 8;
-    float md = 12;
-    float lg = 16;
-    float xl = 24;
-    float xxl = 32;
-};
-
-struct TextStyleToken {
-    float size = 16;
-    float lineHeight = 24;
-    FontWeight weight = FontWeight::Normal;
-};
-
-struct TypographyTokens {
-    Str sans = Str(".SystemUIFont");
-    Str mono = Str(PlatMonoFontName());
-    TextStyleToken xs = {12, 16, FontWeight::Normal};
-    TextStyleToken sm = {14, 20, FontWeight::Normal};
-    TextStyleToken md = {16, 24, FontWeight::Normal};
-    TextStyleToken lg = {18, 28, FontWeight::Normal};
-    TextStyleToken xl = {20, 28, FontWeight::Normal};
-    TextStyleToken monoMd = {13, 20, FontWeight::Normal};
-};
-
-using SemanticShadow = BoxShadow;
-
-struct ShadowTokens {
-    Vec<BoxShadow> sm;
-    Vec<BoxShadow> md;
-    Vec<BoxShadow> lg;
-
-    ShadowTokens() = default;
-    static ShadowTokens Elevations(Rgba color);
-};
-
-const float kMonoFontSize = 13.f;
-
-struct SemanticThemeTokens {
-    ColorTokens colors = {};
-    RadiusTokens radius = {};
-    SpacingTokens spacing = {};
-    TypographyTokens typography = {};
-    ShadowTokens shadow;
-
-    SemanticThemeTokens() = default;
-};
-
-using SemanticColorTokens = ColorTokens;
-using SemanticRadiusTokens = RadiusTokens;
-using SemanticSpacingTokens = SpacingTokens;
-using SemanticTextStyle = TextStyleToken;
-using SemanticTypographyTokens = TypographyTokens;
-using SemanticShadowTokens = ShadowTokens;
-
-SemanticShadowTokens SemanticShadowElevations(Rgba color);
-const BoxShadow* ShadowFirst(const Vec<BoxShadow>& level);
-BoxShadow* ShadowFirst(Vec<BoxShadow>& level);
-
-}
-
-#line 1 "src/base/styled.h"
-
-namespace gpui {
-
-inline El* HFlex(Arena* a) {
-    return Div(a)->FlexRow()->ItemsCenter();
-}
-
-inline El* VFlex(Arena* a) {
-    return Div(a)->FlexCol();
-}
-
-inline El* CenteredOverlay(Arena* a) {
-    return Div(a)->Absolute()->Inset0()->Flex()->ItemsCenter()->JustifyCenter();
-}
-
-inline BoxShadow box_shadow(float x, float y, float blur, float spread,
-                            Hsla color) {
-    BoxShadow out;
-    out.x = x;
-    out.y = y;
-    out.blur = blur;
-    out.spread = spread;
-    out.color = HslaToRgba(color);
-    out.inset = false;
-    return out;
-}
-
-enum class RoleOverrideKind : uint8_t {
-    Implicit,
-    Presentational,
-    Role
-};
-
-struct RoleOverride {
-    RoleOverrideKind kind = RoleOverrideKind::Implicit;
-    AccessibilityRole role = AccessibilityRole::None;
-
-    static RoleOverride Implicit();
-    static RoleOverride Presentational();
-    static RoleOverride Explicit(AccessibilityRole role);
-    bool Resolve(AccessibilityRole defaultRole, AccessibilityRole* out) const;
-};
-
-struct StyledExt {
-    static El* RefineStyle(El* element, const Style& style, uint32_t fields);
-
-    static El* HFlex(El* element);
-
-    static El* VFlex(El* element);
-    static El* Paddings(El* element, Edges paddings);
-    static El* Margins(El* element, Edges margins);
-    static El* DebugRed(El* element);
-    static El* DebugBlue(El* element);
-    static El* DebugYellow(El* element);
-    static El* DebugGreen(El* element);
-    static El* DebugPink(El* element);
-    static El* DebugFocused(El* element, FocusHandle focus,
-                            const Window* window);
-    static El* FontThin(El* element);
-    static El* FontExtraLight(El* element);
-    static El* FontLight(El* element);
-    static El* FontNormal(El* element);
-    static El* FontMedium(El* element);
-    static El* FontSemibold(El* element);
-    static El* FontBold(El* element);
-    static El* FontExtraBold(El* element);
-    static El* FontBlack(El* element);
-    static El* CornerRadii(El* element, Corners radius);
-};
-
-const char* const* StyledExtReflectionMethods(int* count);
-
-inline RoleOverride RoleOverride::Implicit() {
-    return {};
-}
-
-inline RoleOverride RoleOverride::Presentational() {
-    RoleOverride out;
-    out.kind = RoleOverrideKind::Presentational;
-    return out;
-}
-
-inline RoleOverride RoleOverride::Explicit(AccessibilityRole value) {
-    RoleOverride out;
-    out.kind = RoleOverrideKind::Role;
-    out.role = value;
-    return out;
-}
-
-inline bool RoleOverride::Resolve(AccessibilityRole defaultRole,
-                                  AccessibilityRole* out) const {
-    if (kind == RoleOverrideKind::Presentational) {
-        return false;
-    }
-    if (out) {
-        *out = kind == RoleOverrideKind::Role ? role : defaultRole;
-    }
-    return true;
-}
-
-inline El* StyledExt::RefineStyle(El* element, const Style& style,
-                                  uint32_t fields) {
-    return element ? element->Refine(style, fields) : nullptr;
-}
-
-inline El* StyledExt::HFlex(El* element) {
-    return element ? element->FlexRow()->ItemsCenter() : nullptr;
-}
-
-inline El* StyledExt::VFlex(El* element) {
-    return element ? element->FlexCol() : nullptr;
-}
-
-inline El* StyledExt::Paddings(El* element, Edges value) {
-    return element ? element->PadL(value.left)
-                         ->PadR(value.right)
-                         ->PadT(value.top)
-                         ->PadB(value.bottom)
-                   : nullptr;
-}
-
-inline El* StyledExt::Margins(El* element, Edges value) {
-    return element ? element->MarginL(value.left)
-                         ->MarginR(value.right)
-                         ->MarginT(value.top)
-                         ->MarginB(value.bottom)
-                   : nullptr;
-}
-
-inline El* StyledDebug(El* element, float h, float s, float l) {
-#if defined(DEBUG) || !defined(NDEBUG)
-    return element ? element->Border(1, HslaToRgba(HslaNew(h / 360.f, s / 100.f,
-                                                           l / 100.f, 1.f)))
-                   : nullptr;
-#else
-    (void)h;
-    (void)s;
-    (void)l;
-    return element;
-#endif
-}
-
-inline El* StyledExt::DebugRed(El* element) {
-    return StyledDebug(element, 0.f, 72.2f, 50.6f);
-}
-inline El* StyledExt::DebugBlue(El* element) {
-    return StyledDebug(element, 217.2f, 91.2f, 59.8f);
-}
-inline El* StyledExt::DebugYellow(El* element) {
-    return StyledDebug(element, 47.9f, 95.8f, 53.1f);
-}
-inline El* StyledExt::DebugGreen(El* element) {
-    return StyledDebug(element, 142.1f, 70.6f, 45.3f);
-}
-inline El* StyledExt::DebugPink(El* element) {
-    return StyledDebug(element, 330.4f, 81.2f, 60.4f);
-}
-
-inline El* StyledExt::DebugFocused(El* element, FocusHandle focus,
-                                   const Window* window) {
-#if defined(DEBUG) || !defined(NDEBUG)
-    return FocusHandleContainsFocused(window, focus) ? DebugBlue(element)
-                                                     : element;
-#else
-    (void)focus;
-    (void)window;
-    return element;
-#endif
-}
-
-inline El* StyledExt::FontThin(El* element) {
-    return element ? element->Weight(FontWeight::Thin) : nullptr;
-}
-inline El* StyledExt::FontExtraLight(El* element) {
-    return element ? element->Weight(FontWeight::ExtraLight) : nullptr;
-}
-inline El* StyledExt::FontLight(El* element) {
-    return element ? element->Weight(FontWeight::Light) : nullptr;
-}
-inline El* StyledExt::FontNormal(El* element) {
-    return element ? element->Weight(FontWeight::Normal) : nullptr;
-}
-inline El* StyledExt::FontMedium(El* element) {
-    return element ? element->Weight(FontWeight::Medium) : nullptr;
-}
-inline El* StyledExt::FontSemibold(El* element) {
-    return element ? element->Weight(FontWeight::Semibold) : nullptr;
-}
-inline El* StyledExt::FontBold(El* element) {
-    return element ? element->Weight(FontWeight::Bold) : nullptr;
-}
-inline El* StyledExt::FontExtraBold(El* element) {
-    return element ? element->Weight(FontWeight::ExtraBold) : nullptr;
-}
-inline El* StyledExt::FontBlack(El* element) {
-    return element ? element->Weight(FontWeight::Black) : nullptr;
-}
-
-inline El* StyledExt::CornerRadii(El* element, Corners radius) {
-    return element
-               ? element->Corners(radius.tl, radius.tr, radius.br, radius.bl)
-               : nullptr;
-}
-
-inline const char* const* StyledExtReflectionMethods(int* count) {
-    static const char* methods[] = {
-        "refine_style",    "h_flex",     "v_flex",         "paddings",
-        "margins",         "debug_red",  "debug_blue",     "debug_yellow",
-        "debug_green",     "debug_pink", "debug_focused",  "font_thin",
-        "font_extralight", "font_light", "font_normal",    "font_medium",
-        "font_semibold",   "font_bold",  "font_extrabold", "font_black",
-        "corner_radii",
-    };
-    if (count) {
-        *count = (int)(sizeof(methods) / sizeof(methods[0]));
-    }
-    return methods;
-}
-
-}
-
 #line 1 "src/base/switch.h"
 
 namespace gpui {
@@ -19819,7 +20000,9 @@ struct TabStyles {
 };
 
 struct Tabs {
-    static El* New(Ctx* cx, Str id, Axis axis = Axis::Horizontal);
+
+    static El* New(Ctx* cx, Str id, Axis axis = Axis::Horizontal,
+                   bool tabStop = true);
 };
 
 void TabsPrepareFocus(Window* win, El* root);
@@ -21183,6 +21366,13 @@ struct MdRun {
 
     const SourceSegment* segments = nullptr;
     int segmentCount = 0;
+    Span* softBreakRanges = nullptr;
+    int softBreakRangeCount = 0;
+
+    const Span* SoftBreakRanges(int* count) const {
+        if (count) *count = softBreakRangeCount;
+        return softBreakRanges;
+    }
 
     Span imgSpan = {};
     bool hasImgSpan = false;
@@ -21499,14 +21689,12 @@ struct TextViewMotion {
         return out;
     }
 
-    float StaggerStepMs(int words) const {
+    double StaggerStepMs(int words) const {
         if (words < 2) {
             return 0;
         }
-        if (streamFadeStaggerMs * (float)(words - 1) > streamFadeMs) {
-            return 0;
-        }
-        return streamFadeStaggerMs;
+        return std::min<double>(streamFadeStaggerMs,
+                                (double)streamFadeMs / (words - 1));
     }
 };
 
@@ -21697,6 +21885,14 @@ struct TaskToggleEvent {
     Span MarkerRange() const { return Span{markerStart, markerEnd}; }
 };
 
+struct TextViewSelection {
+    Str text;
+    Span sourceRange = {};
+    Point position = {};
+    bool hasSourceRange = false;
+    bool hasPosition = false;
+};
+
 struct TextViewState {
     EntityId self = {};
     Str text = {};
@@ -21797,6 +21993,8 @@ struct TextViewState {
         return committedRevision >= fullUpdateRevision;
     }
 
+    bool IsParsing() const { return !CopyDocumentReady(); }
+
     bool SelectedSourceRange(const Window* window, Span* out) const;
     bool HasSelection(const Window* window) const;
     void ClearSelection(Window* window, App* app);
@@ -21840,6 +22038,11 @@ struct TextViewState {
                            const TickEvent* event);
 
     Listener onTaskToggle;
+    Listener onSelectionChange;
+    Window* selectionReportWindow = nullptr;
+    uint64_t selectionReportRevision = 0;
+    bool selectionReportAttached = false;
+    bool reportedSelection = false;
     Vec<TaskToggleEvent> taskToggles;
     static void OnTaskClick(TextViewState* self, Ctx* cx, const ClickEvent*,
                             int64_t arg);
@@ -21993,6 +22196,8 @@ const LeafGeometry* EditorHostLeaf(uint64_t key);
 int EditorHostLeafCount();
 
 struct TextView {
+
+    El* (*renderIntoEl)(TextView*) = nullptr;
     Arena* a = nullptr;
     Ctx* cx = nullptr;
     Str source = {};
@@ -22018,6 +22223,7 @@ struct TextView {
     bool onLinkHasContext = false;
 
     Listener onTaskToggle;
+    Listener onSelectionChange;
     CodeBlockActionsFn codeActions = nullptr;
 
     CodeBlockHighlighterFn codeHighlighter = nullptr;
@@ -22138,6 +22344,8 @@ struct TextView {
     TextView* LinkTooltip(LinkTooltipFn build, void* data = nullptr);
 
     TextView* OnTaskToggle(Listener fn);
+
+    TextView* OnSelectionChange(Listener fn);
 
     TextView* OnReveal(Listener fn);
 
@@ -22319,7 +22527,8 @@ void AlignedSourceSegments(Arena* a, Str raw, Str rendered, int sourceOffset,
 SourceRangeSelection MdSelectedSourceRange(const MdNode* n, int start, int end);
 
 SourceRangeSelection TextHitsSourceRange(const PaintCtx* ctx, int selA,
-                                         int selB, int scope, EntityId owner);
+                                         int selB, int scope, EntityId owner,
+                                         int containment = -1);
 
 TextViewParseJob* TextViewParseNowForTest(TextViewState* s, App* app);
 MdNode* MdParseCachedForTest(Ctx* cx, Arena* frame, Str source,
@@ -22395,6 +22604,13 @@ struct HtmlInlineTag {
 };
 
 HtmlInlineTag HtmlParseInlineTag(Arena* a, Str tag);
+
+struct HtmlQuoteMarks {
+    Str open;
+    Str close;
+};
+
+HtmlQuoteMarks HtmlQuotesForDepth(int depth);
 
 Str HtmlAttrValue(Arena* a, Str attrs, const char* name);
 uint8_t HtmlBlockAlignValue(Str value);
@@ -23196,7 +23412,10 @@ struct VirtualListScrollHandle {
     float viewport = 0;
     float contentSize = 0;
 
+    float crossViewport = 0;
+
     bool pending = false;
+    bool pendingBottom = false;
     int pendingIx = 0;
 
     int pendingOffset = 0;
@@ -23237,7 +23456,8 @@ struct ItemSizeLayout {
 
 void ItemSizeLayoutBuild(ItemSizeLayout* layout, Axis axis,
                          const float* itemSizes, int count,
-                         float uniformItemSize, float gap, float crossSize);
+                         float uniformItemSize, float gap, float crossSize,
+                         float scale = 0);
 
 struct VirtualListFrameState {
     VirtualRange visible = {};
@@ -25126,7 +25346,7 @@ struct Avatar {
     bool hasBg = false;
     float size = 48;
 
-    float textPx = -1;
+    float textPx = 14;
 
     bool textSemibold = false;
     float radius = -1;
@@ -26555,6 +26775,16 @@ struct PieSlice {
     Str tooltipValue = {};
 };
 
+struct PieLabelLayout {
+    float arcX = 0;
+    float arcY = 0;
+    float labelX = 0;
+    float y = 0;
+    Str text = {};
+};
+
+void PieSpreadLabels(ArenaVec<PieLabelLayout>& items, float top, float bottom);
+
 struct PieChart : ChartBuilder<PieChart> {
     ArenaVec<PieSlice> slices;
 
@@ -27123,8 +27353,8 @@ struct Checkbox : ChoiceBuilder<Checkbox> {
 
 El* ChoiceMark(Ctx* cx, Str id, IconName mark, bool disabled, float size);
 
-El* ChoiceLabelColumn(Ctx* cx, El* indicator, float box, Str label, Str hint,
-                      UiSize size, bool disabled, bool wrapLabel);
+El* ChoiceLabelColumn(Ctx* cx, Str label, Str hint, UiSize size, bool disabled,
+                      bool wrapLabel, float labelFont = 0);
 
 }
 }
@@ -27232,6 +27462,7 @@ struct ColorPicker {
 
     IconName icon = IconName::None;
     UiSize size = UiSize::Medium;
+    PopupAnchor anchor = PopupAnchor::TopLeft;
 
     const uint32_t* featured = nullptr;
     int nFeatured = 0;
@@ -27252,6 +27483,7 @@ struct ColorPicker {
     ColorPicker* AccessibilityLabel(Str s);
     ColorPicker* Icon(IconName v);
     ColorPicker* WithSize(UiSize s);
+    ColorPicker* Anchor(PopupAnchor value);
     ColorPicker* FeaturedColors(const uint32_t* colors, int n);
     ColorPicker* OnChange(Listener fn);
     ColorPicker* Refine(const Style& s, uint32_t fields);
@@ -27348,6 +27580,19 @@ struct ListRow {
     IndexPath Path() const { return IndexPath{section, row, 0}; }
 };
 
+struct ListState;
+
+struct ListCountSource {
+    Ctx context;
+    uint64_t frame = 0;
+    void* data = nullptr;
+    int (*sections)(Ctx*, void*) = nullptr;
+    int (*items)(Ctx*, void*, int) = nullptr;
+
+    void Refresh(ListState* list) const;
+    bool IsCurrent(Ctx* cx) const;
+};
+
 struct ListState {
 
     int count = 0;
@@ -27389,6 +27634,8 @@ struct ListState {
     Listener onConfirm = {};
     Listener onCancel = {};
     Listener onLoadMore = {};
+    ListCountSource countSource;
+    bool highlightSearchResults = false;
 
     InputState* queryInput = nullptr;
     Str lastQuery = {};
@@ -27524,6 +27771,8 @@ struct ListDelegate {
     Listener confirm = {};
     Listener cancel = {};
     Listener loadMore = {};
+
+    Str (*itemAccessibilityLabel)(Ctx* cx, void* data, IndexPath ix) = nullptr;
 };
 
 void ListSyncDelegate(Ctx* cx, ListState* s, const ListDelegate& delegate,
@@ -27766,6 +28015,7 @@ struct SearchableListState {
 
     Vec<int> selected;
     bool open = false;
+    bool revealSelectedOnOpen = false;
 
     int8_t menuPlacement = -1;
     float heldItemsHeight = 0;
@@ -27807,6 +28057,7 @@ struct SearchableListState {
     void SelectedValues(Vec<Str>* out) const;
     bool IsOpen() const { return open; }
     const FocusHandle* Focus() const { return &triggerFocus; }
+
     bool AddSelectedIndex(IndexPath index);
     bool RemoveSelectedIndex(IndexPath index);
     void SetSelectedIndices(const IndexPath* indices, int n);
@@ -27923,6 +28174,7 @@ struct SearchableList
     float w = 240;
     float maxH = 320;
     El** itemsPaneOut = nullptr;
+    bool revealSelected = false;
 
     bool inSelect = false;
 
@@ -28207,6 +28459,7 @@ struct ComboboxState {
     const Vec<int>& Selection() const { return state.selected; }
     void SetSelectedValues(const Str* values, int nValues, Ctx* cx);
     void SetSelectedIndices(const IndexPath* indices, int n, Ctx* cx);
+
     bool AddSelectedIndex(IndexPath index, Ctx* cx);
     bool RemoveSelectedIndex(IndexPath index, Ctx* cx);
     void ClearSelection(Ctx* cx);
@@ -30464,6 +30717,7 @@ constexpr SyntaxLang SyntaxLangNone = -1;
 SyntaxLang SyntaxLangFor(Str info);
 
 Str SyntaxLangName(SyntaxLang lang);
+int SyntaxMarkdownHeadingLevel(Str line);
 
 struct SyntaxLexer {
     const void* def = nullptr;
@@ -30711,6 +30965,8 @@ bool WarnMissingIcon(Str path, App* app);
 #line 1 "src/ui/input.h"
 
 namespace gpui {
+
+struct ListState;
 
 namespace component {
 
@@ -31454,7 +31710,6 @@ struct Link {
     Str id = {};
     Str href = {};
     Str text = {};
-
     bool disabled = false;
     Listener onOpen;
 
@@ -31757,6 +32012,7 @@ struct MenuItem {
     Str accessibilityLabel = {};
 
     Str A11yLabel() const;
+    bool IsMenuItem() const;
 };
 
 template <typename Item>
@@ -33732,6 +33988,8 @@ struct SettingsState {
 
     int deferredScrollGroup = -1;
 
+    int sidebarPage = -1;
+
     int listPage = -1;
     uint32_t listQuery = 0;
     float scrollY = 0;
@@ -33976,6 +34234,7 @@ struct SidebarMenuItem {
     SidebarMenuItem* ClickToToggle(bool v);
     SidebarMenuItem* Suffix(El* e);
     SidebarMenuItem* Child(SidebarMenuItem* item);
+    SidebarMenuItem* Children(SidebarMenuItem* const* additions, int count);
     SidebarMenuItem* OnClick(Listener fn);
 
     SidebarMenuItem* ContextMenu(PopupMenu* menu);
@@ -33984,6 +34243,9 @@ struct SidebarMenuItem {
 
   private:
     Str stableId = {};
+
+    bool openRequest = false;
+    friend struct Settings;
     friend struct SidebarMenu;
     El* IntoEl(Str id, SidebarNavigationBuild* navigation, int parent);
 };
@@ -33995,6 +34257,7 @@ struct SidebarMenu : StyledBuilder<SidebarMenu> {
     ElRefiner refiner = {};
 
     SidebarMenu* Child(SidebarMenuItem* item);
+    SidebarMenu* Children(SidebarMenuItem* const* additions, int count);
     El* IntoEl(Str id);
 };
 
@@ -34813,6 +35076,7 @@ struct StepperItem {
 
     int step = 0;
     int checkedStep = 0;
+    int totalItems = 0;
     Axis layout = Axis::Horizontal;
     bool isLast = false;
     bool textCenter = false;
@@ -35159,6 +35423,7 @@ struct TableVisibleRange {
 struct TableColEdge {
     uint8_t resizable = 1;
     uint8_t hasPaddings = 0;
+    uint8_t selectable = 1;
     float padL = 0;
     float padR = 0;
 };
@@ -35925,6 +36190,7 @@ using TextViewMotion = gpui::TextViewMotion;
 using TextViewState = gpui::TextViewState;
 using TextViewLayoutState = gpui::TextViewLayoutState;
 using TextView = gpui::TextView;
+using TextViewSelection = gpui::TextViewSelection;
 using TextViewLink = gpui::TextViewLink;
 using TaskToggleEvent = gpui::TaskToggleEvent;
 
@@ -36096,6 +36362,9 @@ struct Toolbar {
 
 namespace gpui {
 
+struct Text;
+struct TextView;
+
 namespace component {
 
 using TooltipDefaults = ::gpui::TooltipDefaults;
@@ -36104,9 +36373,11 @@ struct Tooltip {
     Arena* a = nullptr;
     Ctx* cx = nullptr;
     Str text = {};
+    TextView* textView = nullptr;
     float maxWidth = kAuto;
 
     static Tooltip* New(Ctx* cx, Str text);
+    static Tooltip* New(Ctx* cx, Text text);
     Tooltip* MaxW(float value);
     El* IntoEl();
 };
@@ -37648,6 +37919,300 @@ static constexpr GraphemeRange<IndicBreakCategory> kIndicBreakRanges[] = {
     {0x1f3fb, 0x1f3ff, IndicBreakCategory::Extend},
     {0xe0020, 0xe007f, IndicBreakCategory::Extend},
     {0xe0100, 0xe01ef, IndicBreakCategory::Extend},
+};
+
+}
+
+#line 1 "src/base/identifier_word_data.h"
+
+namespace gpui {
+
+struct IdentifierWordRange {
+    uint32_t first;
+    uint32_t last;
+};
+
+static constexpr IdentifierWordRange kIdentifierWordRanges[] = {
+    {0x0030, 0x0039},   {0x0041, 0x005a},   {0x005f, 0x005f},
+    {0x0061, 0x007a},   {0x00aa, 0x00aa},   {0x00b2, 0x00b3},
+    {0x00b5, 0x00b5},   {0x00b9, 0x00ba},   {0x00bc, 0x00be},
+    {0x00c0, 0x00d6},   {0x00d8, 0x00f6},   {0x00f8, 0x02c1},
+    {0x02c6, 0x02d1},   {0x02e0, 0x02e4},   {0x02ec, 0x02ec},
+    {0x02ee, 0x02ee},   {0x0300, 0x0374},   {0x0376, 0x0377},
+    {0x037a, 0x037d},   {0x037f, 0x037f},   {0x0386, 0x0386},
+    {0x0388, 0x038a},   {0x038c, 0x038c},   {0x038e, 0x03a1},
+    {0x03a3, 0x03f5},   {0x03f7, 0x0481},   {0x0483, 0x052f},
+    {0x0531, 0x0556},   {0x0559, 0x0559},   {0x0560, 0x0588},
+    {0x0591, 0x05bd},   {0x05bf, 0x05bf},   {0x05c1, 0x05c2},
+    {0x05c4, 0x05c5},   {0x05c7, 0x05c7},   {0x05d0, 0x05ea},
+    {0x05ef, 0x05f2},   {0x0610, 0x061a},   {0x0620, 0x0669},
+    {0x066e, 0x06d3},   {0x06d5, 0x06dc},   {0x06df, 0x06e8},
+    {0x06ea, 0x06fc},   {0x06ff, 0x06ff},   {0x0710, 0x074a},
+    {0x074d, 0x07b1},   {0x07c0, 0x07f5},   {0x07fa, 0x07fa},
+    {0x07fd, 0x07fd},   {0x0800, 0x082d},   {0x0840, 0x085b},
+    {0x0860, 0x086a},   {0x0870, 0x0887},   {0x0889, 0x088f},
+    {0x0897, 0x08e1},   {0x08e3, 0x0963},   {0x0966, 0x096f},
+    {0x0971, 0x0983},   {0x0985, 0x098c},   {0x098f, 0x0990},
+    {0x0993, 0x09a8},   {0x09aa, 0x09b0},   {0x09b2, 0x09b2},
+    {0x09b6, 0x09b9},   {0x09bc, 0x09c4},   {0x09c7, 0x09c8},
+    {0x09cb, 0x09ce},   {0x09d7, 0x09d7},   {0x09dc, 0x09dd},
+    {0x09df, 0x09e3},   {0x09e6, 0x09f1},   {0x09f4, 0x09f9},
+    {0x09fc, 0x09fc},   {0x09fe, 0x09fe},   {0x0a01, 0x0a03},
+    {0x0a05, 0x0a0a},   {0x0a0f, 0x0a10},   {0x0a13, 0x0a28},
+    {0x0a2a, 0x0a30},   {0x0a32, 0x0a33},   {0x0a35, 0x0a36},
+    {0x0a38, 0x0a39},   {0x0a3c, 0x0a3c},   {0x0a3e, 0x0a42},
+    {0x0a47, 0x0a48},   {0x0a4b, 0x0a4d},   {0x0a51, 0x0a51},
+    {0x0a59, 0x0a5c},   {0x0a5e, 0x0a5e},   {0x0a66, 0x0a75},
+    {0x0a81, 0x0a83},   {0x0a85, 0x0a8d},   {0x0a8f, 0x0a91},
+    {0x0a93, 0x0aa8},   {0x0aaa, 0x0ab0},   {0x0ab2, 0x0ab3},
+    {0x0ab5, 0x0ab9},   {0x0abc, 0x0ac5},   {0x0ac7, 0x0ac9},
+    {0x0acb, 0x0acd},   {0x0ad0, 0x0ad0},   {0x0ae0, 0x0ae3},
+    {0x0ae6, 0x0aef},   {0x0af9, 0x0aff},   {0x0b01, 0x0b03},
+    {0x0b05, 0x0b0c},   {0x0b0f, 0x0b10},   {0x0b13, 0x0b28},
+    {0x0b2a, 0x0b30},   {0x0b32, 0x0b33},   {0x0b35, 0x0b39},
+    {0x0b3c, 0x0b44},   {0x0b47, 0x0b48},   {0x0b4b, 0x0b4d},
+    {0x0b55, 0x0b57},   {0x0b5c, 0x0b5d},   {0x0b5f, 0x0b63},
+    {0x0b66, 0x0b6f},   {0x0b71, 0x0b77},   {0x0b82, 0x0b83},
+    {0x0b85, 0x0b8a},   {0x0b8e, 0x0b90},   {0x0b92, 0x0b95},
+    {0x0b99, 0x0b9a},   {0x0b9c, 0x0b9c},   {0x0b9e, 0x0b9f},
+    {0x0ba3, 0x0ba4},   {0x0ba8, 0x0baa},   {0x0bae, 0x0bb9},
+    {0x0bbe, 0x0bc2},   {0x0bc6, 0x0bc8},   {0x0bca, 0x0bcd},
+    {0x0bd0, 0x0bd0},   {0x0bd7, 0x0bd7},   {0x0be6, 0x0bf2},
+    {0x0c00, 0x0c0c},   {0x0c0e, 0x0c10},   {0x0c12, 0x0c28},
+    {0x0c2a, 0x0c39},   {0x0c3c, 0x0c44},   {0x0c46, 0x0c48},
+    {0x0c4a, 0x0c4d},   {0x0c55, 0x0c56},   {0x0c58, 0x0c5a},
+    {0x0c5c, 0x0c5d},   {0x0c60, 0x0c63},   {0x0c66, 0x0c6f},
+    {0x0c78, 0x0c7e},   {0x0c80, 0x0c83},   {0x0c85, 0x0c8c},
+    {0x0c8e, 0x0c90},   {0x0c92, 0x0ca8},   {0x0caa, 0x0cb3},
+    {0x0cb5, 0x0cb9},   {0x0cbc, 0x0cc4},   {0x0cc6, 0x0cc8},
+    {0x0cca, 0x0ccd},   {0x0cd5, 0x0cd6},   {0x0cdc, 0x0cde},
+    {0x0ce0, 0x0ce3},   {0x0ce6, 0x0cef},   {0x0cf1, 0x0cf3},
+    {0x0d00, 0x0d0c},   {0x0d0e, 0x0d10},   {0x0d12, 0x0d44},
+    {0x0d46, 0x0d48},   {0x0d4a, 0x0d4e},   {0x0d54, 0x0d63},
+    {0x0d66, 0x0d78},   {0x0d7a, 0x0d7f},   {0x0d81, 0x0d83},
+    {0x0d85, 0x0d96},   {0x0d9a, 0x0db1},   {0x0db3, 0x0dbb},
+    {0x0dbd, 0x0dbd},   {0x0dc0, 0x0dc6},   {0x0dca, 0x0dca},
+    {0x0dcf, 0x0dd4},   {0x0dd6, 0x0dd6},   {0x0dd8, 0x0ddf},
+    {0x0de6, 0x0def},   {0x0df2, 0x0df3},   {0x0e01, 0x0e3a},
+    {0x0e40, 0x0e4e},   {0x0e50, 0x0e59},   {0x0e81, 0x0e82},
+    {0x0e84, 0x0e84},   {0x0e86, 0x0e8a},   {0x0e8c, 0x0ea3},
+    {0x0ea5, 0x0ea5},   {0x0ea7, 0x0ebd},   {0x0ec0, 0x0ec4},
+    {0x0ec6, 0x0ec6},   {0x0ec8, 0x0ece},   {0x0ed0, 0x0ed9},
+    {0x0edc, 0x0edf},   {0x0f00, 0x0f00},   {0x0f18, 0x0f19},
+    {0x0f20, 0x0f33},   {0x0f35, 0x0f35},   {0x0f37, 0x0f37},
+    {0x0f39, 0x0f39},   {0x0f40, 0x0f47},   {0x0f49, 0x0f6c},
+    {0x0f71, 0x0f84},   {0x0f86, 0x0f97},   {0x0f99, 0x0fbc},
+    {0x0fc6, 0x0fc6},   {0x1000, 0x1049},   {0x1050, 0x109d},
+    {0x10a0, 0x10c5},   {0x10c7, 0x10c7},   {0x10cd, 0x10cd},
+    {0x10d0, 0x10fa},   {0x10fc, 0x1248},   {0x124a, 0x124d},
+    {0x1250, 0x1256},   {0x1258, 0x1258},   {0x125a, 0x125d},
+    {0x1260, 0x1288},   {0x128a, 0x128d},   {0x1290, 0x12b0},
+    {0x12b2, 0x12b5},   {0x12b8, 0x12be},   {0x12c0, 0x12c0},
+    {0x12c2, 0x12c5},   {0x12c8, 0x12d6},   {0x12d8, 0x1310},
+    {0x1312, 0x1315},   {0x1318, 0x135a},   {0x135d, 0x135f},
+    {0x1369, 0x137c},   {0x1380, 0x138f},   {0x13a0, 0x13f5},
+    {0x13f8, 0x13fd},   {0x1401, 0x166c},   {0x166f, 0x167f},
+    {0x1681, 0x169a},   {0x16a0, 0x16ea},   {0x16ee, 0x16f8},
+    {0x1700, 0x1714},   {0x171f, 0x1733},   {0x1740, 0x1753},
+    {0x1760, 0x176c},   {0x176e, 0x1770},   {0x1772, 0x1773},
+    {0x1780, 0x17d3},   {0x17d7, 0x17d7},   {0x17dc, 0x17dd},
+    {0x17e0, 0x17e9},   {0x17f0, 0x17f9},   {0x180b, 0x180d},
+    {0x180f, 0x1819},   {0x1820, 0x1878},   {0x1880, 0x18aa},
+    {0x18b0, 0x18f5},   {0x1900, 0x191e},   {0x1920, 0x192b},
+    {0x1930, 0x193b},   {0x1946, 0x196d},   {0x1970, 0x1974},
+    {0x1980, 0x19ab},   {0x19b0, 0x19c9},   {0x19d0, 0x19da},
+    {0x1a00, 0x1a1b},   {0x1a20, 0x1a5e},   {0x1a60, 0x1a7c},
+    {0x1a7f, 0x1a89},   {0x1a90, 0x1a99},   {0x1aa7, 0x1aa7},
+    {0x1ab0, 0x1ace},   {0x1b00, 0x1b43},   {0x1b45, 0x1b4c},
+    {0x1b50, 0x1b59},   {0x1b6b, 0x1b73},   {0x1b80, 0x1ba9},
+    {0x1bab, 0x1bf1},   {0x1c00, 0x1c37},   {0x1c40, 0x1c49},
+    {0x1c4d, 0x1c7d},   {0x1c80, 0x1c8a},   {0x1c90, 0x1cba},
+    {0x1cbd, 0x1cbf},   {0x1cd0, 0x1cd2},   {0x1cd4, 0x1ce0},
+    {0x1ce2, 0x1cf6},   {0x1cf8, 0x1cfa},   {0x1d00, 0x1f15},
+    {0x1f18, 0x1f1d},   {0x1f20, 0x1f45},   {0x1f48, 0x1f4d},
+    {0x1f50, 0x1f57},   {0x1f59, 0x1f59},   {0x1f5b, 0x1f5b},
+    {0x1f5d, 0x1f5d},   {0x1f5f, 0x1f7d},   {0x1f80, 0x1fb4},
+    {0x1fb6, 0x1fbc},   {0x1fbe, 0x1fbe},   {0x1fc2, 0x1fc4},
+    {0x1fc6, 0x1fcc},   {0x1fd0, 0x1fd3},   {0x1fd6, 0x1fdb},
+    {0x1fe0, 0x1fec},   {0x1ff2, 0x1ff4},   {0x1ff6, 0x1ffc},
+    {0x2070, 0x2071},   {0x2074, 0x2079},   {0x207f, 0x2089},
+    {0x2090, 0x209c},   {0x20d0, 0x20f0},   {0x2102, 0x2102},
+    {0x2107, 0x2107},   {0x210a, 0x2113},   {0x2115, 0x2115},
+    {0x2119, 0x211d},   {0x2124, 0x2124},   {0x2126, 0x2126},
+    {0x2128, 0x2128},   {0x212a, 0x212d},   {0x212f, 0x2139},
+    {0x213c, 0x213f},   {0x2145, 0x2149},   {0x214e, 0x214e},
+    {0x2150, 0x2189},   {0x2460, 0x249b},   {0x24b6, 0x24ff},
+    {0x2776, 0x2793},   {0x2c00, 0x2ce4},   {0x2ceb, 0x2cf3},
+    {0x2cfd, 0x2cfd},   {0x2d00, 0x2d25},   {0x2d27, 0x2d27},
+    {0x2d2d, 0x2d2d},   {0x2d30, 0x2d67},   {0x2d6f, 0x2d6f},
+    {0x2d7f, 0x2d96},   {0x2da0, 0x2da6},   {0x2da8, 0x2dae},
+    {0x2db0, 0x2db6},   {0x2db8, 0x2dbe},   {0x2dc0, 0x2dc6},
+    {0x2dc8, 0x2dce},   {0x2dd0, 0x2dd6},   {0x2dd8, 0x2dde},
+    {0x2de0, 0x2dff},   {0x2e2f, 0x2e2f},   {0x3005, 0x3007},
+    {0x3021, 0x302d},   {0x3031, 0x3035},   {0x3038, 0x303c},
+    {0x3041, 0x3096},   {0x3099, 0x309a},   {0x309d, 0x309f},
+    {0x30a1, 0x30fa},   {0x30fc, 0x30ff},   {0x3105, 0x312f},
+    {0x3131, 0x318e},   {0x3192, 0x3195},   {0x31a0, 0x31bf},
+    {0x31f0, 0x31ff},   {0x3220, 0x3229},   {0x3248, 0x324f},
+    {0x3251, 0x325f},   {0x3280, 0x3289},   {0x32b1, 0x32bf},
+    {0x3400, 0x4dbf},   {0x4e00, 0xa48c},   {0xa4d0, 0xa4fd},
+    {0xa500, 0xa60c},   {0xa610, 0xa62b},   {0xa640, 0xa672},
+    {0xa674, 0xa67d},   {0xa67f, 0xa6f1},   {0xa717, 0xa71f},
+    {0xa722, 0xa788},   {0xa78b, 0xa7dc},   {0xa7f1, 0xa827},
+    {0xa82c, 0xa82c},   {0xa830, 0xa835},   {0xa840, 0xa873},
+    {0xa880, 0xa8c5},   {0xa8d0, 0xa8d9},   {0xa8e0, 0xa8f7},
+    {0xa8fb, 0xa8fb},   {0xa8fd, 0xa92d},   {0xa930, 0xa952},
+    {0xa960, 0xa97c},   {0xa980, 0xa9bf},   {0xa9cf, 0xa9d9},
+    {0xa9e0, 0xa9fe},   {0xaa00, 0xaa36},   {0xaa40, 0xaa4d},
+    {0xaa50, 0xaa59},   {0xaa60, 0xaa76},   {0xaa7a, 0xaac2},
+    {0xaadb, 0xaadd},   {0xaae0, 0xaaef},   {0xaaf2, 0xaaf6},
+    {0xab01, 0xab06},   {0xab09, 0xab0e},   {0xab11, 0xab16},
+    {0xab20, 0xab26},   {0xab28, 0xab2e},   {0xab30, 0xab5a},
+    {0xab5c, 0xab69},   {0xab70, 0xabea},   {0xabed, 0xabed},
+    {0xabf0, 0xabf9},   {0xac00, 0xd7a3},   {0xd7b0, 0xd7c6},
+    {0xd7cb, 0xd7fb},   {0xf900, 0xfa6d},   {0xfa70, 0xfad9},
+    {0xfb00, 0xfb06},   {0xfb13, 0xfb17},   {0xfb1d, 0xfb28},
+    {0xfb2a, 0xfb36},   {0xfb38, 0xfb3c},   {0xfb3e, 0xfb3e},
+    {0xfb40, 0xfb41},   {0xfb43, 0xfb44},   {0xfb46, 0xfbb1},
+    {0xfbd3, 0xfd3d},   {0xfd50, 0xfd8f},   {0xfd92, 0xfdc7},
+    {0xfdf0, 0xfdfb},   {0xfe00, 0xfe0f},   {0xfe20, 0xfe2f},
+    {0xfe70, 0xfe74},   {0xfe76, 0xfefc},   {0xff10, 0xff19},
+    {0xff21, 0xff3a},   {0xff41, 0xff5a},   {0xff66, 0xffbe},
+    {0xffc2, 0xffc7},   {0xffca, 0xffcf},   {0xffd2, 0xffd7},
+    {0xffda, 0xffdc},   {0x10000, 0x1000b}, {0x1000d, 0x10026},
+    {0x10028, 0x1003a}, {0x1003c, 0x1003d}, {0x1003f, 0x1004d},
+    {0x10050, 0x1005d}, {0x10080, 0x100fa}, {0x10107, 0x10133},
+    {0x10140, 0x10178}, {0x1018a, 0x1018b}, {0x101fd, 0x101fd},
+    {0x10280, 0x1029c}, {0x102a0, 0x102d0}, {0x102e0, 0x102fb},
+    {0x10300, 0x10323}, {0x1032d, 0x1034a}, {0x10350, 0x1037a},
+    {0x10380, 0x1039d}, {0x103a0, 0x103c3}, {0x103c8, 0x103cf},
+    {0x103d1, 0x103d5}, {0x10400, 0x1049d}, {0x104a0, 0x104a9},
+    {0x104b0, 0x104d3}, {0x104d8, 0x104fb}, {0x10500, 0x10527},
+    {0x10530, 0x10563}, {0x10570, 0x1057a}, {0x1057c, 0x1058a},
+    {0x1058c, 0x10592}, {0x10594, 0x10595}, {0x10597, 0x105a1},
+    {0x105a3, 0x105b1}, {0x105b3, 0x105b9}, {0x105bb, 0x105bc},
+    {0x105c0, 0x105f3}, {0x10600, 0x10736}, {0x10740, 0x10755},
+    {0x10760, 0x10767}, {0x10780, 0x10785}, {0x10787, 0x107b0},
+    {0x107b2, 0x107ba}, {0x10800, 0x10805}, {0x10808, 0x10808},
+    {0x1080a, 0x10835}, {0x10837, 0x10838}, {0x1083c, 0x1083c},
+    {0x1083f, 0x10855}, {0x10858, 0x10876}, {0x10879, 0x1089e},
+    {0x108a7, 0x108af}, {0x108e0, 0x108f2}, {0x108f4, 0x108f5},
+    {0x108fb, 0x1091b}, {0x10920, 0x10939}, {0x10940, 0x10959},
+    {0x10980, 0x109b7}, {0x109bc, 0x109cf}, {0x109d2, 0x10a03},
+    {0x10a05, 0x10a06}, {0x10a0c, 0x10a13}, {0x10a15, 0x10a17},
+    {0x10a19, 0x10a35}, {0x10a38, 0x10a3a}, {0x10a3f, 0x10a48},
+    {0x10a60, 0x10a7e}, {0x10a80, 0x10a9f}, {0x10ac0, 0x10ac7},
+    {0x10ac9, 0x10ae6}, {0x10aeb, 0x10aef}, {0x10b00, 0x10b35},
+    {0x10b40, 0x10b55}, {0x10b58, 0x10b72}, {0x10b78, 0x10b91},
+    {0x10ba9, 0x10baf}, {0x10c00, 0x10c48}, {0x10c80, 0x10cb2},
+    {0x10cc0, 0x10cf2}, {0x10cfa, 0x10d27}, {0x10d30, 0x10d39},
+    {0x10d40, 0x10d65}, {0x10d69, 0x10d6d}, {0x10d6f, 0x10d85},
+    {0x10e60, 0x10e7e}, {0x10e80, 0x10ea9}, {0x10eab, 0x10eac},
+    {0x10eb0, 0x10eb1}, {0x10ec2, 0x10ec7}, {0x10efa, 0x10f27},
+    {0x10f30, 0x10f54}, {0x10f70, 0x10f85}, {0x10fb0, 0x10fcb},
+    {0x10fe0, 0x10ff6}, {0x11000, 0x11046}, {0x11052, 0x11075},
+    {0x1107f, 0x110ba}, {0x110c2, 0x110c2}, {0x110d0, 0x110e8},
+    {0x110f0, 0x110f9}, {0x11100, 0x11134}, {0x11136, 0x1113f},
+    {0x11144, 0x11147}, {0x11150, 0x11173}, {0x11176, 0x11176},
+    {0x11180, 0x111bf}, {0x111c1, 0x111c4}, {0x111c9, 0x111cc},
+    {0x111ce, 0x111da}, {0x111dc, 0x111dc}, {0x111e1, 0x111f4},
+    {0x11200, 0x11211}, {0x11213, 0x11234}, {0x11236, 0x11237},
+    {0x1123e, 0x11241}, {0x11280, 0x11286}, {0x11288, 0x11288},
+    {0x1128a, 0x1128d}, {0x1128f, 0x1129d}, {0x1129f, 0x112a8},
+    {0x112b0, 0x112ea}, {0x112f0, 0x112f9}, {0x11300, 0x11303},
+    {0x11305, 0x1130c}, {0x1130f, 0x11310}, {0x11313, 0x11328},
+    {0x1132a, 0x11330}, {0x11332, 0x11333}, {0x11335, 0x11339},
+    {0x1133b, 0x11344}, {0x11347, 0x11348}, {0x1134b, 0x1134c},
+    {0x11350, 0x11350}, {0x11357, 0x11357}, {0x1135d, 0x11363},
+    {0x11366, 0x1136c}, {0x11370, 0x11374}, {0x11380, 0x11389},
+    {0x1138b, 0x1138b}, {0x1138e, 0x1138e}, {0x11390, 0x113b5},
+    {0x113b7, 0x113c0}, {0x113c2, 0x113c2}, {0x113c5, 0x113c5},
+    {0x113c7, 0x113ca}, {0x113cc, 0x113ce}, {0x113d0, 0x113d3},
+    {0x113e1, 0x113e2}, {0x11400, 0x1144a}, {0x11450, 0x11459},
+    {0x1145e, 0x11461}, {0x11480, 0x114c5}, {0x114c7, 0x114c7},
+    {0x114d0, 0x114d9}, {0x11580, 0x115b5}, {0x115b8, 0x115c0},
+    {0x115d8, 0x115dd}, {0x11600, 0x11640}, {0x11644, 0x11644},
+    {0x11650, 0x11659}, {0x11680, 0x116b5}, {0x116b7, 0x116b8},
+    {0x116c0, 0x116c9}, {0x116d0, 0x116e3}, {0x11700, 0x1171a},
+    {0x1171d, 0x1172b}, {0x11730, 0x1173b}, {0x11740, 0x11746},
+    {0x11800, 0x1183a}, {0x118a0, 0x118f2}, {0x118ff, 0x11906},
+    {0x11909, 0x11909}, {0x1190c, 0x11913}, {0x11915, 0x11916},
+    {0x11918, 0x11935}, {0x11937, 0x11938}, {0x1193b, 0x1193c},
+    {0x1193e, 0x11943}, {0x11950, 0x11959}, {0x119a0, 0x119a7},
+    {0x119aa, 0x119d7}, {0x119da, 0x119e1}, {0x119e3, 0x119e4},
+    {0x11a00, 0x11a3e}, {0x11a47, 0x11a47}, {0x11a50, 0x11a99},
+    {0x11a9d, 0x11a9d}, {0x11ab0, 0x11af8}, {0x11b60, 0x11b67},
+    {0x11bc0, 0x11be0}, {0x11bf0, 0x11bf9}, {0x11c00, 0x11c08},
+    {0x11c0a, 0x11c36}, {0x11c38, 0x11c3e}, {0x11c40, 0x11c40},
+    {0x11c50, 0x11c6c}, {0x11c72, 0x11c8f}, {0x11c92, 0x11ca7},
+    {0x11ca9, 0x11cb6}, {0x11d00, 0x11d06}, {0x11d08, 0x11d09},
+    {0x11d0b, 0x11d36}, {0x11d3a, 0x11d3a}, {0x11d3c, 0x11d3d},
+    {0x11d3f, 0x11d47}, {0x11d50, 0x11d59}, {0x11d60, 0x11d65},
+    {0x11d67, 0x11d68}, {0x11d6a, 0x11d8e}, {0x11d90, 0x11d91},
+    {0x11d93, 0x11d98}, {0x11da0, 0x11da9}, {0x11db0, 0x11ddb},
+    {0x11de0, 0x11de9}, {0x11ee0, 0x11ef6}, {0x11f00, 0x11f10},
+    {0x11f12, 0x11f3a}, {0x11f3e, 0x11f40}, {0x11f42, 0x11f42},
+    {0x11f50, 0x11f5a}, {0x11fb0, 0x11fb0}, {0x11fc0, 0x11fd4},
+    {0x12000, 0x12399}, {0x12400, 0x1246e}, {0x12480, 0x12543},
+    {0x12f90, 0x12ff0}, {0x13000, 0x1342f}, {0x13440, 0x13455},
+    {0x13460, 0x143fa}, {0x14400, 0x14646}, {0x16100, 0x16139},
+    {0x16800, 0x16a38}, {0x16a40, 0x16a5e}, {0x16a60, 0x16a69},
+    {0x16a70, 0x16abe}, {0x16ac0, 0x16ac9}, {0x16ad0, 0x16aed},
+    {0x16af0, 0x16af4}, {0x16b00, 0x16b36}, {0x16b40, 0x16b43},
+    {0x16b50, 0x16b59}, {0x16b5b, 0x16b61}, {0x16b63, 0x16b77},
+    {0x16b7d, 0x16b8f}, {0x16d40, 0x16d6c}, {0x16d70, 0x16d79},
+    {0x16e40, 0x16e96}, {0x16ea0, 0x16eb8}, {0x16ebb, 0x16ed3},
+    {0x16f00, 0x16f4a}, {0x16f4f, 0x16f87}, {0x16f8f, 0x16f9f},
+    {0x16fe0, 0x16fe1}, {0x16fe3, 0x16fe4}, {0x16ff0, 0x16ff6},
+    {0x17000, 0x18cd5}, {0x18cff, 0x18d1e}, {0x18d80, 0x18df2},
+    {0x1aff0, 0x1aff3}, {0x1aff5, 0x1affb}, {0x1affd, 0x1affe},
+    {0x1b000, 0x1b122}, {0x1b132, 0x1b132}, {0x1b150, 0x1b152},
+    {0x1b155, 0x1b155}, {0x1b164, 0x1b167}, {0x1b170, 0x1b2fb},
+    {0x1bc00, 0x1bc6a}, {0x1bc70, 0x1bc7c}, {0x1bc80, 0x1bc88},
+    {0x1bc90, 0x1bc99}, {0x1bc9d, 0x1bc9e}, {0x1ccf0, 0x1ccf9},
+    {0x1cf00, 0x1cf2d}, {0x1cf30, 0x1cf46}, {0x1d167, 0x1d169},
+    {0x1d17b, 0x1d182}, {0x1d185, 0x1d18b}, {0x1d1aa, 0x1d1ad},
+    {0x1d242, 0x1d244}, {0x1d2c0, 0x1d2d3}, {0x1d2e0, 0x1d2f3},
+    {0x1d360, 0x1d378}, {0x1d400, 0x1d454}, {0x1d456, 0x1d49c},
+    {0x1d49e, 0x1d49f}, {0x1d4a2, 0x1d4a2}, {0x1d4a5, 0x1d4a6},
+    {0x1d4a9, 0x1d4ac}, {0x1d4ae, 0x1d4b9}, {0x1d4bb, 0x1d4bb},
+    {0x1d4bd, 0x1d4c3}, {0x1d4c5, 0x1d505}, {0x1d507, 0x1d50a},
+    {0x1d50d, 0x1d514}, {0x1d516, 0x1d51c}, {0x1d51e, 0x1d539},
+    {0x1d53b, 0x1d53e}, {0x1d540, 0x1d544}, {0x1d546, 0x1d546},
+    {0x1d54a, 0x1d550}, {0x1d552, 0x1d6a5}, {0x1d6a8, 0x1d6c0},
+    {0x1d6c2, 0x1d6da}, {0x1d6dc, 0x1d6fa}, {0x1d6fc, 0x1d714},
+    {0x1d716, 0x1d734}, {0x1d736, 0x1d74e}, {0x1d750, 0x1d76e},
+    {0x1d770, 0x1d788}, {0x1d78a, 0x1d7a8}, {0x1d7aa, 0x1d7c2},
+    {0x1d7c4, 0x1d7cb}, {0x1d7ce, 0x1d7ff}, {0x1da00, 0x1da36},
+    {0x1da3b, 0x1da6c}, {0x1da75, 0x1da75}, {0x1da84, 0x1da84},
+    {0x1da9b, 0x1da9f}, {0x1daa1, 0x1daaf}, {0x1df00, 0x1df1e},
+    {0x1df25, 0x1df2a}, {0x1e000, 0x1e006}, {0x1e008, 0x1e018},
+    {0x1e01b, 0x1e021}, {0x1e023, 0x1e024}, {0x1e026, 0x1e02a},
+    {0x1e030, 0x1e06d}, {0x1e08f, 0x1e08f}, {0x1e100, 0x1e12c},
+    {0x1e130, 0x1e13d}, {0x1e140, 0x1e149}, {0x1e14e, 0x1e14e},
+    {0x1e290, 0x1e2ae}, {0x1e2c0, 0x1e2f9}, {0x1e4d0, 0x1e4f9},
+    {0x1e5d0, 0x1e5fa}, {0x1e6c0, 0x1e6de}, {0x1e6e0, 0x1e6f5},
+    {0x1e6fe, 0x1e6ff}, {0x1e7e0, 0x1e7e6}, {0x1e7e8, 0x1e7eb},
+    {0x1e7ed, 0x1e7ee}, {0x1e7f0, 0x1e7fe}, {0x1e800, 0x1e8c4},
+    {0x1e8c7, 0x1e8d6}, {0x1e900, 0x1e94b}, {0x1e950, 0x1e959},
+    {0x1ec71, 0x1ecab}, {0x1ecad, 0x1ecaf}, {0x1ecb1, 0x1ecb4},
+    {0x1ed01, 0x1ed2d}, {0x1ed2f, 0x1ed3d}, {0x1ee00, 0x1ee03},
+    {0x1ee05, 0x1ee1f}, {0x1ee21, 0x1ee22}, {0x1ee24, 0x1ee24},
+    {0x1ee27, 0x1ee27}, {0x1ee29, 0x1ee32}, {0x1ee34, 0x1ee37},
+    {0x1ee39, 0x1ee39}, {0x1ee3b, 0x1ee3b}, {0x1ee42, 0x1ee42},
+    {0x1ee47, 0x1ee47}, {0x1ee49, 0x1ee49}, {0x1ee4b, 0x1ee4b},
+    {0x1ee4d, 0x1ee4f}, {0x1ee51, 0x1ee52}, {0x1ee54, 0x1ee54},
+    {0x1ee57, 0x1ee57}, {0x1ee59, 0x1ee59}, {0x1ee5b, 0x1ee5b},
+    {0x1ee5d, 0x1ee5d}, {0x1ee5f, 0x1ee5f}, {0x1ee61, 0x1ee62},
+    {0x1ee64, 0x1ee64}, {0x1ee67, 0x1ee6a}, {0x1ee6c, 0x1ee72},
+    {0x1ee74, 0x1ee77}, {0x1ee79, 0x1ee7c}, {0x1ee7e, 0x1ee7e},
+    {0x1ee80, 0x1ee89}, {0x1ee8b, 0x1ee9b}, {0x1eea1, 0x1eea3},
+    {0x1eea5, 0x1eea9}, {0x1eeab, 0x1eebb}, {0x1f100, 0x1f10c},
+    {0x1f130, 0x1f149}, {0x1f150, 0x1f169}, {0x1f170, 0x1f189},
+    {0x1fbf0, 0x1fbf9}, {0x20000, 0x2a6df}, {0x2a700, 0x2b81d},
+    {0x2b820, 0x2cead}, {0x2ceb0, 0x2ebe0}, {0x2ebf0, 0x2ee5d},
+    {0x2f800, 0x2fa1d}, {0x30000, 0x3134a}, {0x31350, 0x33479},
+    {0xe0100, 0xe01ef},
 };
 
 }
@@ -39711,6 +40276,8 @@ struct CheckedVocabulary {
     Slice<const char*> accepted;
 };
 Slice<CheckedVocabulary> PreludeCheckedVocabularies();
+const char* ScriptMouseButtonName(MouseButton button);
+bool ScriptMouseButtonFromName(Str name, MouseButton* out);
 
 constexpr int kMaxRetainedComponentStates = 4096;
 
@@ -40543,6 +41110,11 @@ struct TextStateEntity {
 
 void TextStateNotify(InputState* state, const InputEvent* event, Ctx* cx);
 
+struct EditorStateValue {
+    TextStateEntity text;
+    const char* language = nullptr;
+};
+
 void TextStateInit(TextStateEntity* state, App* app, bool textarea,
                    Str placeholder, Str value);
 
@@ -40557,8 +41129,9 @@ ComponentDataValue InlineTokenHoverData(Arena* a,
                                         const InlineTokenHoverEvent& event,
                                         Str text);
 
-extern const StateMethodDescriptor kInputTokenStateMethods[8];
-extern const StateMethodDescriptor kTextareaTokenStateMethods[8];
+extern const StateMethodDescriptor kInputTokenStateMethods[9];
+extern const StateMethodDescriptor kTextareaTokenStateMethods[9];
+extern const StateMethodDescriptor kEditorStateMethods[6];
 
 struct InlineTokenCallbacks {
     ShellRuntime* runtime = nullptr;
@@ -40688,11 +41261,7 @@ bool AssetPath(Str path, Str* out, Str* error);
 
 namespace gpui::component_shell::media::editor {
 
-struct EditorStateValue {
-    shell::TextStateEntity text;
-
-    const char* language = nullptr;
-};
+using EditorStateValue = shell::EditorStateValue;
 
 bool RequireLeaf(int children, Str* error);
 
@@ -41254,6 +41823,15 @@ Point AccessibilityLinuxWindowOrigin(Window* win);
 
 }
 
+#line 1 "src/gpui/accessibility_roles.h"
+
+namespace gpui {
+
+const char* AccessibilityRoleVariants();
+Str AccessibilityRoleVariantName(AccessibilityRole role);
+
+}
+
 #line 1 "src/gpui/accessibility_win.h"
 
 namespace gpui {
@@ -41310,6 +41888,681 @@ enum class ParagraphBidi : uint8_t {
 };
 
 ParagraphBidi FirstStrongBidi(Str text);
+
+}
+
+#line 1 "src/gpui/driver_encoder.h"
+
+#define GPUI_DRIVER_ENCODER_SUPPORTED (GPUI_OS_MAC || GPUI_OS_LINUX)
+
+namespace gpui {
+
+using namespace base;
+
+struct DriverEncoder;
+
+DriverEncoder* DriverEncoderOpen(Str path, int width, int height, int fps,
+                                 StrBuilder* error);
+bool DriverEncoderWrite(DriverEncoder* encoder, const uint8_t* bgra,
+                        int byteCount);
+bool DriverEncoderFinish(DriverEncoder* encoder, StrBuilder* error);
+void DriverEncoderCancel(DriverEncoder* encoder);
+
+}
+
+#line 1 "src/gpui/platform.h"
+
+#if GPUI_OS_WINDOWS
+struct IDataObject;
+#endif
+
+namespace gpui {
+
+void WindowDrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
+                     float dipH);
+
+void WindowDrawFrameHeadless(Window* win, float dipW, float dipH);
+
+TempStr WindowCaptureOkTemp(int pxW, int pxH, float scale, int windows,
+                            int webviews);
+
+struct PromptRequest {
+    App* app = nullptr;
+
+    Window* win = nullptr;
+    Listener onAnswer = {};
+    PromptLevel level = PromptLevel::Info;
+    Str message = {};
+    Str detail = {};
+    PromptButton* answers = nullptr;
+    int n = 0;
+    PromptOptions opts = {};
+    bool answered = false;
+
+    void* plat = nullptr;
+};
+void PromptFinish(PromptRequest* req, int ix);
+
+void PromptsWindowClosed(Window* win);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_MAC
+bool PlatWindowPrompt(Window* win, PromptRequest* req);
+#else
+inline bool PlatWindowPrompt(Window* win, PromptRequest* req) {
+    (void)win, (void)req;
+    return false;
+}
+#endif
+#if GPUI_OS_MAC
+void PlatPromptAbort(Window* win, PromptRequest* req);
+#else
+
+inline void PlatPromptAbort(Window* win, PromptRequest* req) {
+    (void)win, (void)req;
+}
+#endif
+
+bool TestPlatformPrompt(PromptRequest* req);
+
+struct DragOutRequest {
+    App* app = nullptr;
+
+    Window* win = nullptr;
+    Listener onEnd = {};
+    DragOutData data = {};
+
+    void* plat = nullptr;
+};
+
+void DragOutFinish(DragOutRequest* req, DragOutResult result);
+
+enum class DragOutFormat : uint8_t {
+    Text,
+    Paths,
+    ImageFile
+};
+
+int DragOutFormats(const DragOutData& data, DragOutFormat* out);
+
+Str DragOutImageName(const DragOutData& data);
+
+struct DragOutPreview {
+    int w = 0;
+    int h = 0;
+    int hotX = 0;
+    int hotY = 0;
+};
+DragOutPreview DragOutPreviewSize(const DragOutData& data, int imgW, int imgH,
+                                  float scale);
+
+void DragOutPreviewFrame(uint8_t* px, int w, int h, int stride);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_MAC
+
+bool PlatStartDragOut(Window* win, DragOutRequest* req);
+inline bool PlatCanDragOut() {
+    return true;
+}
+#else
+inline bool PlatStartDragOut(Window* win, DragOutRequest* req) {
+    (void)win, (void)req;
+    return false;
+}
+inline bool PlatCanDragOut() {
+    return false;
+}
+#endif
+
+bool TestPlatformOn();
+
+bool TestPlatformDragOut(DragOutRequest* req);
+
+#if GPUI_OS_WINDOWS
+
+::IDataObject* DragOutDataObjectNew(const DragOutData& data);
+
+void DragOutDisconnectLast();
+#endif
+
+TempStr PlatPreferredLocaleTemp();
+
+TempStr PlatPreferredLocalesTemp();
+
+void PlatLocaleListAdd(StrBuilder* out, Str locale);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_MAC
+bool PlatAutoHideScrollbars();
+#else
+inline bool PlatAutoHideScrollbars() {
+    return base::kPlatFacts.autoHideScrollbars;
+}
+#endif
+
+bool PlatReduceMotion();
+
+#if GPUI_OS_LINUX
+bool PlatReduceMotionKnown(bool* out);
+void PlatReduceMotionFollow(void (*onChange)(bool reduce));
+#else
+inline bool PlatReduceMotionKnown(bool* out) {
+    if (out) {
+        *out = PlatReduceMotion();
+    }
+    return true;
+}
+inline void PlatReduceMotionFollow(void (*onChange)(bool reduce)) {
+    (void)onChange;
+}
+#endif
+
+struct KeyDownFlags {
+    bool held = false;
+    bool preferCharacterInput = false;
+    bool imeInProgress = false;
+};
+
+bool WindowDispatchActionAfterInput(Window* win, uint32_t action, int64_t arg);
+bool WindowKeyDown(Window* win, int key, bool shift, bool ctrl, bool alt,
+                   bool platform = false, bool function = false,
+                   KeyDownFlags flags = {});
+
+void WindowKeyUp(Window* win, int key, bool shift, bool ctrl, bool alt,
+                 bool platform = false, bool function = false);
+
+void WindowModifiersChanged(Window* win, Modifiers modifiers);
+
+Modifiers WindowPointerModifiers(const Window* win, Modifiers event);
+
+void WindowChar(Window* win, uint32_t ch, bool ctrl, bool alt);
+
+void WindowDispatchInput(Window* win, const PlatformInput* input);
+
+PlatformInput InputMouseDown(MouseButton button, float x, float y,
+                             Modifiers modifiers, int clickCount,
+                             bool firstMouse);
+PlatformInput InputMouseUp(MouseButton button, float x, float y,
+                           Modifiers modifiers, int clickCount);
+PlatformInput InputMouseMove(float x, float y, bool pressed,
+                             MouseButton pressedButton, Modifiers modifiers);
+PlatformInput InputMouseExited(float x, float y, bool pressed,
+                               MouseButton pressedButton, Modifiers modifiers);
+PlatformInput InputScrollWheel(float x, float y, float deltaX, float deltaY,
+                               bool precise, Modifiers modifiers,
+                               TouchPhase phase);
+PlatformInput InputTouchDrag(TouchPhase phase, Point start, Point position);
+PlatformInput InputLongPress(TouchPhase phase, Point start, Point position);
+
+PlatformInput InputFileDrop(FileDropPhase phase, float x, float y, Str paths);
+
+PlatformInput InputTextDrop(FileDropPhase phase, float x, float y, Str text,
+                            Str url);
+PlatformInput InputPinch(float x, float y, float delta, Modifiers modifiers,
+                         TouchPhase phase);
+#if GPUI_OS_WINDOWS
+
+struct WinTouchpadTransform {
+    enum class Kind {
+        None,
+        Scroll,
+        Pinch
+    };
+
+    Kind kind = Kind::None;
+    float scale = 1.f;
+    Point offset = {};
+
+    void End(Point at, Modifiers mods, Vec<PlatformInput>* events);
+    void Apply(float nextScale, Point nextOffset, Point at, Modifiers mods,
+               Vec<PlatformInput>* events);
+};
+#endif
+PlatformInput InputGesture(const GestureEvent& ev);
+PlatformInput InputTouch(const TouchEvent& ev);
+
+bool WindowTouchKept(Window* win, uint32_t pointerId);
+
+void WindowGestureBegin(Window* win, float x, float y);
+void WindowGestureEnd(Window* win);
+
+bool WindowWantsGestures(Window* win, float x, float y);
+
+struct TouchZoom {
+    float first = 0;
+    float last = 0;
+};
+
+float TouchZoomDelta(TouchZoom* z, float distance, TouchPhase phase);
+
+enum class PenTool : uint8_t {
+    NotPen,
+    Pen,
+    Eraser
+};
+PenTool PenToolOf(Str deviceName, bool hasTouch, bool hasPressure);
+
+struct PenContact {
+    bool pending = false;
+    bool eraser = false;
+
+    bool down = false;
+    uint32_t pointerId = 0;
+    uint32_t time = 0;
+};
+void PenContactTip(PenContact* pc, uint32_t pointerId, bool eraser,
+                   uint32_t time);
+
+bool PenContactCore(Window* win, PenContact* pc, TouchPhase phase,
+                    uint32_t time, float x, float y, Modifiers mods);
+
+Str FileUriListToPaths(Arena* a, Str list);
+
+void WindowTouchBegin(Window* win, float x, float y);
+void WindowTouchMove(Window* win, float x, float y);
+void WindowTouchEnd(Window* win, float x, float y);
+void WindowTouchCancel(Window* win);
+void WindowTouchPoll(Window* win, double now);
+
+bool WindowScrollApply(Window* win, float x, float y, float dx, float dy);
+
+int WindowClickCount(Window* win, float x, float y, MouseButton button);
+
+int WindowCurrentClickCount(Window* win);
+
+void WindowTimerTick(Window* win);
+
+int WindowChromeHit(Window* win, float x, float y);
+
+void WindowCancelPointerGesture(Window* win);
+
+int WindowTimerMs(Window* win);
+
+double WindowTimersDue(const Window* win);
+
+void WindowClosed(Window* win);
+bool WindowShouldClose(Window* win);
+bool AppAnyWindowOpen(App* app);
+
+Window* WindowAlloc(App* app, WinOpts opts);
+
+App* AppNewHeadless();
+void AppFreeHeadless(App* app);
+
+void WindowClampToDisplay(int* dipW, int* dipH, int screenW, int screenH);
+
+bool WindowGeomRequested(int* x, int* y, int* w, int* h);
+
+int GpuiTakeRuntimeArgs(int argc, char** argv);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_MAC || GPUI_OS_LINUX
+#define GPUI_WINDOW_FRAME_UNSUPPORTED 0
+
+void PlatWindowShow(Window* win, bool visible, bool activate);
+
+void PlatWindowSetParent(Window* win, Window* parent);
+
+void PlatWindowSetModal(Window* dlg, Window* parent, bool on);
+#else
+#define GPUI_WINDOW_FRAME_UNSUPPORTED 1
+inline void PlatWindowShow(Window* win, bool visible, bool activate) {
+    (void)win, (void)visible, (void)activate;
+}
+inline void PlatWindowSetParent(Window* win, Window* parent) {
+    (void)win, (void)parent;
+}
+inline void PlatWindowSetModal(Window* dlg, Window* parent, bool on) {
+    (void)dlg, (void)parent, (void)on;
+}
+#endif
+
+void WindowModalTake(Window* dlg);
+void WindowModalRelease(Window* dlg);
+
+void WindowBoundsNotify(Window* win, WindowBoundsEvent ev);
+
+inline bool WindowOptsTitled(const WinOpts& opts) {
+    return !opts.frameless && !opts.borderless && !opts.clientTitleBar;
+}
+
+bool PlatInit(App* app);
+void PlatShutdown(App* app);
+
+void PlatSetTimer(Window* win, int ms);
+
+void PlatInstallImePositionUpdate(void (*update)(Window* win));
+
+void PlatWake(App* app);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_WASM
+#define GPUI_WINDOW_IN_TREE 1
+#else
+#define GPUI_WINDOW_IN_TREE 0
+#endif
+#if GPUI_WINDOW_IN_TREE
+
+void PlatClipboardSetText(Window* win, Str text);
+bool PlatClipboardSetImage(Window* win, const uint8_t* png, int pngLen);
+bool PlatClipboardSetPaths(Window* win, Str paths, bool cut);
+bool PlatClipboardHasPaths(Window* win);
+void PlatClipboardClear(Window* win);
+
+WindowAppearance PlatWindowAppearance();
+void PlatWatchWindowAppearance();
+
+void AppWindowAppearanceChanged(App* app);
+Str PlatClipboardGetText(Arena* a, Window* win);
+ClipboardItem PlatClipboardGetItem(Arena* a, Window* win);
+#else
+
+inline void AppWindowAppearanceChanged(App*) {}
+#endif
+#if GPUI_OS_WINDOWS
+void PlatInvalidate(Window* win);
+#else
+inline void PlatInvalidate(Window* win) {
+    (void)win;
+}
+#endif
+
+struct PlatPollFd {
+    int fd;
+    uint16_t events;
+    uint16_t revents;
+};
+using PlatLoopPrepare = int (*)(PlatPollFd** fds, int* timeoutMs);
+using PlatLoopDispatch = void (*)();
+#if GPUI_OS_LINUX
+void PlatAddLoopSource(PlatLoopPrepare prepare, PlatLoopDispatch dispatch);
+#else
+inline void PlatAddLoopSource(PlatLoopPrepare prepare,
+                              PlatLoopDispatch dispatch) {
+    (void)prepare, (void)dispatch;
+}
+#endif
+
+struct CursorImage {
+    App* app = nullptr;
+    uint8_t* rgba = nullptr;
+    int w = 0;
+    int h = 0;
+    int hotX = 0;
+    int hotY = 0;
+    void* plat = nullptr;
+    float platScale = 0;
+    void (*platFree)(void* plat) = nullptr;
+};
+
+void PlatSetCursor(Window* win, CursorKind kind);
+
+void PlatSetMouseCapture(Window* win, bool capture);
+
+int PlatDoubleClickMs();
+
+uint64_t PlatWindowDisplay(Window* win);
+
+double PlatDisplayRefreshPeriod(uint64_t display);
+
+void* PlatWindowHandle(Window* win);
+
+#if GPUI_OS_MAC
+
+Modifiers MacEventModifiers(void* event);
+#endif
+
+void PlatInstallAccessibilityHitTest(Window* win);
+bool AccessibilityRoleIsSelectionContainer(AccessibilityRole role);
+
+void PlatAccessibilityTreeChanged(Window* win);
+void PlatAccessibilityFocusChanged(Window* win, int focusId);
+
+#if GPUI_OS_LINUX
+
+void PlatAccessibilityAddWindowRoot(Window* win);
+inline constexpr bool kPlatAccessibilityTracksBounds = true;
+#else
+inline void PlatAccessibilityAddWindowRoot(Window*) {}
+inline constexpr bool kPlatAccessibilityTracksBounds = false;
+#endif
+
+bool PlatAccessibilityWanted(Window* win);
+
+#if GPUI_OS_MAC
+bool PlatAccessibilityLabelsWanted(Window* win);
+#else
+inline bool PlatAccessibilityLabelsWanted(Window* win) {
+    return PlatAccessibilityWanted(win);
+}
+#endif
+
+struct PlatMenuItem {
+    const char* label = nullptr;
+
+    int id = 0;
+    bool separator = false;
+    bool disabled = false;
+    bool checked = false;
+
+    const char* iconPath = nullptr;
+
+    const char* iconSvg = nullptr;
+    int iconSvgLen = 0;
+    const PlatMenuItem* submenu = nullptr;
+    int submenuN = 0;
+
+    const char* key = nullptr;
+    Modifiers keyMods = {};
+    MenuRole role = MenuRole::None;
+};
+
+#if GPUI_OS_WINDOWS || GPUI_OS_MAC
+bool PlatHasMenu();
+int PlatShowMenu(Window* win, const PlatMenuItem* items, int n, float x,
+                 float y, bool dark);
+#else
+inline bool PlatHasMenu() {
+    return false;
+}
+inline int PlatShowMenu(Window* win, const PlatMenuItem* items, int n, float x,
+                        float y, bool dark) {
+    (void)win, (void)items, (void)n, (void)x, (void)y, (void)dark;
+    return 0;
+}
+#endif
+
+bool PlatHasAppMenu();
+
+void PlatSetAppMenu(App* app, const PlatMenuItem* items, int n);
+
+void PlatSetMenuBarVisible(bool visible);
+
+void PlatSetOsFullScreenMenuItem(bool shown);
+
+#if GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_WASM
+inline bool PlatHasAppMenu() {
+    return false;
+}
+inline void PlatSetAppMenu(App* app, const PlatMenuItem* items, int n) {
+    (void)app, (void)items, (void)n;
+}
+inline void PlatSetMenuBarVisible(bool visible) {
+    (void)visible;
+}
+inline void PlatSetOsFullScreenMenuItem(bool shown) {
+    (void)shown;
+}
+#endif
+
+void AppMenuChosen(int id);
+bool AppMenuActionAvailable(int id);
+
+bool PathPatternExts(Str patterns, Vec<Str>* exts);
+
+TempStr PathWithDefaultExtTemp(Str path, Str ext);
+
+Str PathFileName(Str path);
+
+TempStr PathDropRepeatedExtTemp(Str path);
+
+}
+
+#line 1 "src/gpui/driver.h"
+
+namespace gpui {
+
+struct DriverRecording;
+
+struct DriverPacedStep {
+    PlatformInput input = {};
+    uint32_t character = 0;
+    int delayMs = 0;
+    bool text = false;
+    bool release = false;
+};
+
+struct DriverSession {
+    App* app = nullptr;
+    Window* target = nullptr;
+    Window* pointerWindow = nullptr;
+    Point lastClick = {};
+    double lastClickAt = -1;
+    MouseButton lastButton = MouseButton::Left;
+    MouseButton pressedButton = MouseButton::Left;
+    int clickCount = 0;
+    int nextWindowId = 0;
+    int waitMs = 0;
+    Vec<DriverPacedStep> pacedSteps;
+    int pacedAt = 0;
+    int pacedWindowId = 0;
+    DriverRecording* recording = nullptr;
+    bool waitingForRecording = false;
+    bool pressed = false;
+    bool pace = false;
+    bool quit = false;
+    bool failed = false;
+
+    void Execute(Str command, StrBuilder* reply);
+
+    int RunPacedStep();
+    ~DriverSession();
+};
+
+#if !defined(NDEBUG) && (GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_MAC)
+#define GPUI_DRIVER_RUNTIME 1
+#else
+#define GPUI_DRIVER_RUNTIME 0
+#endif
+
+#if GPUI_DRIVER_RUNTIME
+bool DriverBackgroundRequested();
+void DriverPrepareWindow(int* w, int* h, WinOpts* options);
+void DriverWindowReady(Window* win, Str title, int width, int height);
+void DriverStop(App* app);
+#else
+inline bool DriverBackgroundRequested() {
+    return false;
+}
+inline void DriverPrepareWindow(int*, int*, WinOpts*) {}
+inline void DriverWindowReady(Window*, Str, int, int) {}
+inline void DriverStop(App*) {}
+#endif
+
+#if GPUI_DRIVER_RUNTIME && GPUI_OS_MAC
+bool DriverSetBackground(bool background);
+#else
+inline bool DriverSetBackground(bool) {
+    return false;
+}
+#endif
+
+#if GPUI_DRIVER_RUNTIME && (GPUI_OS_MAC || GPUI_OS_LINUX)
+#define GPUI_DRIVER_RECORDING 1
+#else
+#define GPUI_DRIVER_RECORDING 0
+#endif
+
+#if GPUI_DRIVER_RECORDING
+bool DriverCaptureFrame(Window* win, int pxW, int pxH, uint8_t* bgra);
+#endif
+
+}
+
+#line 1 "src/gpui/driver_recording.h"
+
+namespace gpui {
+
+struct DriverRecording;
+struct JsonWriter;
+
+#if GPUI_DRIVER_RECORDING
+const char* DriverRecordingStart(DriverSession* session, Window* win, Str path,
+                                 int fps, JsonWriter* reply);
+const char* DriverRecordingStop(DriverSession* session, JsonWriter* reply);
+void DriverRecordingCancel(DriverSession* session);
+#else
+inline const char* DriverRecordingStart(DriverSession*, Window*, Str, int,
+                                        JsonWriter*) {
+    return "window recording is available on Linux and macOS";
+}
+inline const char* DriverRecordingStop(DriverSession*, JsonWriter*) {
+    return "no recording is active";
+}
+inline void DriverRecordingCancel(DriverSession*) {}
+#endif
+
+}
+
+#line 1 "src/gpui/driver_transport.h"
+
+#define GPUI_DRIVER_UNIX_TRANSPORT (GPUI_OS_LINUX || GPUI_OS_MAC)
+#define GPUI_DRIVER_TRANSPORT_SUPPORTED \
+    (GPUI_OS_WINDOWS || GPUI_DRIVER_UNIX_TRANSPORT)
+
+namespace gpui {
+
+using namespace base;
+
+struct DriverTransport;
+using DriverTransportStopping = bool (*)(void*);
+
+DriverTransport* DriverTransportOpen(Str mode, StrBuilder* error);
+bool DriverTransportReadLine(DriverTransport* transport, StrBuilder* line,
+                             DriverTransportStopping stopping, void* data);
+
+bool DriverTransportWriteLine(DriverTransport* transport, Str line);
+void DriverTransportClose(DriverTransport* transport);
+
+#if GPUI_DRIVER_UNIX_TRANSPORT
+bool DriverTransportPublishSocket(Str staged, Str path);
+bool DriverTransportPeerIsOwner(int peer);
+#endif
+
+struct DriverTransportInput {
+    char bytes[4096];
+    int start = 0;
+    int end = 0;
+
+    bool Drain(StrBuilder* line, bool* complete) {
+        int first = start;
+        while (start < end && bytes[start] != '\n') {
+            start++;
+        }
+        if (!line->Append(Str(bytes + first, start - first))) {
+            return false;
+        }
+        *complete = start < end;
+        if (*complete) {
+            start++;
+            if (line->LastChar() == '\r') line->RemoveLast();
+        }
+        return true;
+    }
+};
+
+struct DriverTransportStop {
+    DriverTransportStopping fn = nullptr;
+    void* data = nullptr;
+
+    bool Requested() const { return fn && fn(data); }
+};
 
 }
 
@@ -41425,6 +42678,8 @@ int ImageCacheEncodedCount(App* app = nullptr);
 
 namespace gpui {
 
+float SnapToDevice(float value, float scale);
+
 #if GPUI_OS_WINDOWS
 
 HBITMAP WinDib32New(int w, int h, void** bits);
@@ -41505,6 +42760,10 @@ bool PaintWindowCanBeTransparent();
 bool PlatWindowCanBeTransparent();
 
 bool PaintTargetBeginOffscreen(PaintCtx* ctx, int pxW, int pxH);
+#if GPUI_OS_LINUX || GPUI_OS_MAC
+bool PaintTargetBeginOffscreenScaled(PaintCtx* ctx, int pxW, int pxH,
+                                     float scale);
+#endif
 
 bool PaintTargetEndOffscreen(PaintCtx* ctx, uint8_t* outBgra);
 
@@ -41907,493 +43166,6 @@ bool PaintBackendTextLayoutSpans(PaintCtx* ctx, TextLayout* tl, Str text,
 
 }
 
-#line 1 "src/gpui/platform.h"
-
-#if GPUI_OS_WINDOWS
-struct IDataObject;
-#endif
-
-namespace gpui {
-
-void WindowDrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
-                     float dipH);
-
-void WindowDrawFrameHeadless(Window* win, float dipW, float dipH);
-
-TempStr WindowCaptureOkTemp(int pxW, int pxH, float scale, int windows,
-                            int webviews);
-
-struct PromptRequest {
-    App* app = nullptr;
-
-    Window* win = nullptr;
-    Listener onAnswer = {};
-    PromptLevel level = PromptLevel::Info;
-    Str message = {};
-    Str detail = {};
-    PromptButton* answers = nullptr;
-    int n = 0;
-    PromptOptions opts = {};
-    bool answered = false;
-
-    void* plat = nullptr;
-};
-void PromptFinish(PromptRequest* req, int ix);
-
-void PromptsWindowClosed(Window* win);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_MAC
-bool PlatWindowPrompt(Window* win, PromptRequest* req);
-#else
-inline bool PlatWindowPrompt(Window* win, PromptRequest* req) {
-    (void)win, (void)req;
-    return false;
-}
-#endif
-#if GPUI_OS_MAC
-void PlatPromptAbort(Window* win, PromptRequest* req);
-#else
-
-inline void PlatPromptAbort(Window* win, PromptRequest* req) {
-    (void)win, (void)req;
-}
-#endif
-
-bool TestPlatformPrompt(PromptRequest* req);
-
-struct DragOutRequest {
-    App* app = nullptr;
-
-    Window* win = nullptr;
-    Listener onEnd = {};
-    DragOutData data = {};
-
-    void* plat = nullptr;
-};
-
-void DragOutFinish(DragOutRequest* req, DragOutResult result);
-
-enum class DragOutFormat : uint8_t {
-    Text,
-    Paths,
-    ImageFile
-};
-
-int DragOutFormats(const DragOutData& data, DragOutFormat* out);
-
-Str DragOutImageName(const DragOutData& data);
-
-struct DragOutPreview {
-    int w = 0;
-    int h = 0;
-    int hotX = 0;
-    int hotY = 0;
-};
-DragOutPreview DragOutPreviewSize(const DragOutData& data, int imgW, int imgH,
-                                  float scale);
-
-void DragOutPreviewFrame(uint8_t* px, int w, int h, int stride);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_MAC
-
-bool PlatStartDragOut(Window* win, DragOutRequest* req);
-inline bool PlatCanDragOut() {
-    return true;
-}
-#else
-inline bool PlatStartDragOut(Window* win, DragOutRequest* req) {
-    (void)win, (void)req;
-    return false;
-}
-inline bool PlatCanDragOut() {
-    return false;
-}
-#endif
-
-bool TestPlatformOn();
-
-bool TestPlatformDragOut(DragOutRequest* req);
-
-#if GPUI_OS_WINDOWS
-
-::IDataObject* DragOutDataObjectNew(const DragOutData& data);
-
-void DragOutDisconnectLast();
-#endif
-
-TempStr PlatPreferredLocaleTemp();
-
-TempStr PlatPreferredLocalesTemp();
-
-void PlatLocaleListAdd(StrBuilder* out, Str locale);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_MAC
-bool PlatAutoHideScrollbars();
-#else
-inline bool PlatAutoHideScrollbars() {
-    return base::kPlatFacts.autoHideScrollbars;
-}
-#endif
-
-bool PlatReduceMotion();
-
-#if GPUI_OS_LINUX
-bool PlatReduceMotionKnown(bool* out);
-void PlatReduceMotionFollow(void (*onChange)(bool reduce));
-#else
-inline bool PlatReduceMotionKnown(bool* out) {
-    if (out) {
-        *out = PlatReduceMotion();
-    }
-    return true;
-}
-inline void PlatReduceMotionFollow(void (*onChange)(bool reduce)) {
-    (void)onChange;
-}
-#endif
-
-struct KeyDownFlags {
-    bool held = false;
-    bool preferCharacterInput = false;
-    bool imeInProgress = false;
-};
-
-bool WindowDispatchActionAfterInput(Window* win, uint32_t action, int64_t arg);
-bool WindowKeyDown(Window* win, int key, bool shift, bool ctrl, bool alt,
-                   bool platform = false, bool function = false,
-                   KeyDownFlags flags = {});
-
-void WindowKeyUp(Window* win, int key, bool shift, bool ctrl, bool alt,
-                 bool platform = false, bool function = false);
-
-void WindowModifiersChanged(Window* win, Modifiers modifiers);
-
-void WindowChar(Window* win, uint32_t ch, bool ctrl, bool alt);
-
-void WindowDispatchInput(Window* win, const PlatformInput* input);
-
-PlatformInput InputMouseDown(MouseButton button, float x, float y,
-                             Modifiers modifiers, int clickCount,
-                             bool firstMouse);
-PlatformInput InputMouseUp(MouseButton button, float x, float y,
-                           Modifiers modifiers, int clickCount);
-PlatformInput InputMouseMove(float x, float y, bool pressed,
-                             MouseButton pressedButton, Modifiers modifiers);
-PlatformInput InputMouseExited(float x, float y, bool pressed,
-                               MouseButton pressedButton, Modifiers modifiers);
-PlatformInput InputScrollWheel(float x, float y, float deltaX, float deltaY,
-                               bool precise, Modifiers modifiers,
-                               TouchPhase phase);
-PlatformInput InputTouchDrag(TouchPhase phase, Point start, Point position);
-PlatformInput InputLongPress(TouchPhase phase, Point start, Point position);
-
-PlatformInput InputFileDrop(FileDropPhase phase, float x, float y, Str paths);
-
-PlatformInput InputTextDrop(FileDropPhase phase, float x, float y, Str text,
-                            Str url);
-PlatformInput InputPinch(float x, float y, float delta, Modifiers modifiers,
-                         TouchPhase phase);
-#if GPUI_OS_WINDOWS
-
-struct WinTouchpadTransform {
-    enum class Kind {
-        None,
-        Scroll,
-        Pinch
-    };
-
-    Kind kind = Kind::None;
-    float scale = 1.f;
-    Point offset = {};
-
-    void End(Point at, Modifiers mods, Vec<PlatformInput>* events);
-    void Apply(float nextScale, Point nextOffset, Point at, Modifiers mods,
-               Vec<PlatformInput>* events);
-};
-#endif
-PlatformInput InputGesture(const GestureEvent& ev);
-PlatformInput InputTouch(const TouchEvent& ev);
-
-bool WindowTouchKept(Window* win, uint32_t pointerId);
-
-void WindowGestureBegin(Window* win, float x, float y);
-void WindowGestureEnd(Window* win);
-
-bool WindowWantsGestures(Window* win, float x, float y);
-
-struct TouchZoom {
-    float first = 0;
-    float last = 0;
-};
-
-float TouchZoomDelta(TouchZoom* z, float distance, TouchPhase phase);
-
-enum class PenTool : uint8_t {
-    NotPen,
-    Pen,
-    Eraser
-};
-PenTool PenToolOf(Str deviceName, bool hasTouch, bool hasPressure);
-
-struct PenContact {
-    bool pending = false;
-    bool eraser = false;
-
-    bool down = false;
-    uint32_t pointerId = 0;
-    uint32_t time = 0;
-};
-void PenContactTip(PenContact* pc, uint32_t pointerId, bool eraser,
-                   uint32_t time);
-
-bool PenContactCore(Window* win, PenContact* pc, TouchPhase phase,
-                    uint32_t time, float x, float y, Modifiers mods);
-
-Str FileUriListToPaths(Arena* a, Str list);
-
-void WindowTouchBegin(Window* win, float x, float y);
-void WindowTouchMove(Window* win, float x, float y);
-void WindowTouchEnd(Window* win, float x, float y);
-void WindowTouchCancel(Window* win);
-void WindowTouchPoll(Window* win, double now);
-
-bool WindowScrollApply(Window* win, float x, float y, float dx, float dy);
-
-int WindowClickCount(Window* win, float x, float y, MouseButton button);
-
-int WindowCurrentClickCount(Window* win);
-
-void WindowTimerTick(Window* win);
-
-int WindowChromeHit(Window* win, float x, float y);
-
-void WindowCancelPointerGesture(Window* win);
-
-int WindowTimerMs(Window* win);
-
-double WindowTimersDue(const Window* win);
-
-void WindowClosed(Window* win);
-bool WindowShouldClose(Window* win);
-bool AppAnyWindowOpen(App* app);
-
-Window* WindowAlloc(App* app, WinOpts opts);
-
-App* AppNewHeadless();
-void AppFreeHeadless(App* app);
-
-void WindowClampToDisplay(int* dipW, int* dipH, int screenW, int screenH);
-
-bool WindowGeomRequested(int* x, int* y, int* w, int* h);
-
-int GpuiTakeRuntimeArgs(int argc, char** argv);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_MAC || GPUI_OS_LINUX
-#define GPUI_WINDOW_FRAME_UNSUPPORTED 0
-
-void PlatWindowShow(Window* win, bool visible, bool activate);
-
-void PlatWindowSetParent(Window* win, Window* parent);
-
-void PlatWindowSetModal(Window* dlg, Window* parent, bool on);
-#else
-#define GPUI_WINDOW_FRAME_UNSUPPORTED 1
-inline void PlatWindowShow(Window* win, bool visible, bool activate) {
-    (void)win, (void)visible, (void)activate;
-}
-inline void PlatWindowSetParent(Window* win, Window* parent) {
-    (void)win, (void)parent;
-}
-inline void PlatWindowSetModal(Window* dlg, Window* parent, bool on) {
-    (void)dlg, (void)parent, (void)on;
-}
-#endif
-
-void WindowModalTake(Window* dlg);
-void WindowModalRelease(Window* dlg);
-
-void WindowBoundsNotify(Window* win, WindowBoundsEvent ev);
-
-inline bool WindowOptsTitled(const WinOpts& opts) {
-    return !opts.frameless && !opts.borderless && !opts.clientTitleBar;
-}
-
-bool PlatInit(App* app);
-void PlatShutdown(App* app);
-
-void PlatSetTimer(Window* win, int ms);
-
-void PlatInstallImePositionUpdate(void (*update)(Window* win));
-
-void PlatWake(App* app);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_MAC || GPUI_OS_WASM
-#define GPUI_WINDOW_IN_TREE 1
-#else
-#define GPUI_WINDOW_IN_TREE 0
-#endif
-#if GPUI_WINDOW_IN_TREE
-
-void PlatClipboardSetText(Window* win, Str text);
-bool PlatClipboardSetImage(Window* win, const uint8_t* png, int pngLen);
-bool PlatClipboardSetPaths(Window* win, Str paths, bool cut);
-bool PlatClipboardHasPaths(Window* win);
-void PlatClipboardClear(Window* win);
-
-WindowAppearance PlatWindowAppearance();
-void PlatWatchWindowAppearance();
-
-void AppWindowAppearanceChanged(App* app);
-Str PlatClipboardGetText(Arena* a, Window* win);
-ClipboardItem PlatClipboardGetItem(Arena* a, Window* win);
-#endif
-#if GPUI_OS_WINDOWS
-void PlatInvalidate(Window* win);
-#else
-inline void PlatInvalidate(Window* win) {
-    (void)win;
-}
-#endif
-
-struct PlatPollFd {
-    int fd;
-    uint16_t events;
-    uint16_t revents;
-};
-using PlatLoopPrepare = int (*)(PlatPollFd** fds, int* timeoutMs);
-using PlatLoopDispatch = void (*)();
-#if GPUI_OS_LINUX
-void PlatAddLoopSource(PlatLoopPrepare prepare, PlatLoopDispatch dispatch);
-#else
-inline void PlatAddLoopSource(PlatLoopPrepare prepare,
-                              PlatLoopDispatch dispatch) {
-    (void)prepare, (void)dispatch;
-}
-#endif
-
-struct CursorImage {
-    App* app = nullptr;
-    uint8_t* rgba = nullptr;
-    int w = 0;
-    int h = 0;
-    int hotX = 0;
-    int hotY = 0;
-    void* plat = nullptr;
-    float platScale = 0;
-    void (*platFree)(void* plat) = nullptr;
-};
-
-void PlatSetCursor(Window* win, CursorKind kind);
-
-void PlatSetMouseCapture(Window* win, bool capture);
-
-int PlatDoubleClickMs();
-
-uint64_t PlatWindowDisplay(Window* win);
-
-double PlatDisplayRefreshPeriod(uint64_t display);
-
-void* PlatWindowHandle(Window* win);
-
-#if GPUI_OS_MAC
-
-Modifiers MacEventModifiers(void* event);
-#endif
-
-void PlatInstallAccessibilityHitTest(Window* win);
-bool AccessibilityRoleIsSelectionContainer(AccessibilityRole role);
-
-void PlatAccessibilityTreeChanged(Window* win);
-void PlatAccessibilityFocusChanged(Window* win, int focusId);
-
-#if GPUI_OS_LINUX
-
-void PlatAccessibilityAddWindowRoot(Window* win);
-inline constexpr bool kPlatAccessibilityTracksBounds = true;
-#else
-inline void PlatAccessibilityAddWindowRoot(Window*) {}
-inline constexpr bool kPlatAccessibilityTracksBounds = false;
-#endif
-
-bool PlatAccessibilityWanted(Window* win);
-
-#if GPUI_OS_MAC
-bool PlatAccessibilityLabelsWanted(Window* win);
-#else
-inline bool PlatAccessibilityLabelsWanted(Window* win) {
-    return PlatAccessibilityWanted(win);
-}
-#endif
-
-struct PlatMenuItem {
-    const char* label = nullptr;
-
-    int id = 0;
-    bool separator = false;
-    bool disabled = false;
-    bool checked = false;
-
-    const char* iconPath = nullptr;
-
-    const char* iconSvg = nullptr;
-    int iconSvgLen = 0;
-    const PlatMenuItem* submenu = nullptr;
-    int submenuN = 0;
-
-    const char* key = nullptr;
-    Modifiers keyMods = {};
-    MenuRole role = MenuRole::None;
-};
-
-#if GPUI_OS_WINDOWS || GPUI_OS_MAC
-bool PlatHasMenu();
-int PlatShowMenu(Window* win, const PlatMenuItem* items, int n, float x,
-                 float y, bool dark);
-#else
-inline bool PlatHasMenu() {
-    return false;
-}
-inline int PlatShowMenu(Window* win, const PlatMenuItem* items, int n, float x,
-                        float y, bool dark) {
-    (void)win, (void)items, (void)n, (void)x, (void)y, (void)dark;
-    return 0;
-}
-#endif
-
-bool PlatHasAppMenu();
-
-void PlatSetAppMenu(App* app, const PlatMenuItem* items, int n);
-
-void PlatSetMenuBarVisible(bool visible);
-
-void PlatSetOsFullScreenMenuItem(bool shown);
-
-#if GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_WASM
-inline bool PlatHasAppMenu() {
-    return false;
-}
-inline void PlatSetAppMenu(App* app, const PlatMenuItem* items, int n) {
-    (void)app, (void)items, (void)n;
-}
-inline void PlatSetMenuBarVisible(bool visible) {
-    (void)visible;
-}
-inline void PlatSetOsFullScreenMenuItem(bool shown) {
-    (void)shown;
-}
-#endif
-
-void AppMenuChosen(int id);
-bool AppMenuActionAvailable(int id);
-
-bool PathPatternExts(Str patterns, Vec<Str>* exts);
-
-TempStr PathWithDefaultExtTemp(Str path, Str ext);
-
-TempStr PathDropRepeatedExtTemp(Str path);
-
-}
-
 #line 1 "src/gpui/scene.h"
 
 namespace gpui {
@@ -42427,6 +43199,11 @@ enum class ReplayLayers : uint8_t {
 
 void Replay(PaintCtx* ctx, const Bounds* damage,
             ReplayLayers layers = ReplayLayers::All);
+
+inline constexpr double kSvgSpinStep = 0.033;
+bool RecSpinningSvg(PaintCtx* ctx, Str path, float x, float y, float size,
+                    Rgba color, float durationMs, double epoch);
+bool ReplayAnimated(PaintCtx* ctx);
 
 bool SuspendBegin();
 void SuspendEnd(bool prev);
@@ -42556,6 +43333,20 @@ Window* TestWindowOpen(App* app, Entity<T> root, float w = 1920, float h = 1080,
 }
 
 void TestDraw(Window* win);
+
+struct TestElementSnapshot {
+    const AccessibilityNode* target = nullptr;
+    const AccessibilityNode* semantic = nullptr;
+
+    bool NumericValue(double* value) const;
+    Str Value() const;
+    bool TryFocused(const Window* win, bool* observed, bool* focused,
+                    StrBuilder* error) const;
+};
+
+bool TestTryFindAll(const Window* win, Str accessibilityId,
+                    Vec<TestElementSnapshot>* matches, StrBuilder* error,
+                    Str semanticOwnerId = {});
 
 int TestSimulateNextFrame(Window* win);
 
@@ -45589,6 +46380,10 @@ bool StorageReplaceFile(Str temporary, Str path, Str* error);
 struct StorageEntry {
     Str key;
     Str value;
+    uint64_t hash = 0;
+    StorageEntry* nextInBucket = nullptr;
+    int keyBytes = 0;
+    int valueBytes = 0;
 };
 
 struct StorageWrite {
@@ -45640,9 +46435,11 @@ class Storage {
 
   private:
     Vec<StorageEntry*> entries;
+    Vec<StorageEntry*> buckets;
     Vec<StorageWaiter*> waiters;
     Str path;
     bool persisted = false;
+    int encodedBytes = 2;
     uint64_t revision = 0;
     uint64_t written = 0;
     uint64_t inFlight = 0;
@@ -45650,7 +46447,9 @@ class Storage {
 
     bool Load(Str* error);
     bool Encode(Str* body, Str* error) const;
-    bool ValidateEncoded(Str* error) const;
+    StorageEntry* Find(Str key, uint64_t hash) const;
+    bool GrowBuckets();
+    bool Insert(Str key, uint64_t hash, Str value, int valueBytes, Str* error);
     void Touch();
     void ResetEntries();
     void ReadyThrough(uint64_t through, Vec<StorageWaiter*>* ready);
@@ -46157,6 +46956,7 @@ class ShellRuntime {
     void RecordMaterialize(uint64_t nanos);
     void RecordStructure(bool repeated);
     int LiveCallbacks() const;
+    int LiveCallbackGenerations() const;
 
     int64_t MallocLimit() const;
     int LiveEntities() const;
@@ -46184,6 +46984,11 @@ class ShellRuntime {
 
     void DispatchClick(shell::CallbackId callback, const ClickEvent& event,
                        Window* window, App* app);
+    uint32_t CallbackApplicationGeneration(shell::CallbackId callback) const;
+    void DispatchSizeChange(shell::CallbackId callback, Size size,
+                            Window* window, App* app);
+    void DispatchPathDrop(shell::CallbackId callback, const DropEvent& event,
+                          Window* window, App* app);
     void DispatchMouseMove(shell::CallbackId callback,
                            const MouseMoveEvent& event, Window* window,
                            App* app);
@@ -46302,7 +47107,7 @@ namespace gpui {
 
 El* ShellMaterialize(Ctx* cx, ShellRuntime* runtime,
                      const RenderSnapshot* snapshot,
-                     ShellError* error = nullptr);
+                     ShellError* error = nullptr, bool retainSpinners = false);
 El* ShellMaterializeSpec(Ctx* cx, ShellRuntime* runtime,
                          const shell::SpecArena* specs, shell::SpecId root,
                          ShellError* error = nullptr);
@@ -46417,6 +47222,8 @@ struct ShellMouseButtonBinding {
     shell::CallbackId left = 0;
     shell::CallbackId right = 0;
     shell::CallbackId middle = 0;
+    shell::CallbackId back = 0;
+    shell::CallbackId forward = 0;
 };
 
 struct ShellActionBinding {
@@ -46436,6 +47243,8 @@ struct ScriptView {
     RenderSnapshot* snapshot = nullptr;
 
     Vec<RenderSnapshot*> frameSnapshots;
+
+    Vec<shell::SpecArena*> frameDescriptions;
     Policy* policy = nullptr;
     ShellError error = {};
 
@@ -46512,6 +47321,8 @@ struct ScriptView {
 
     static void OnScriptKey(ScriptView* self, Ctx* cx, const KeyEvent* event,
                             int64_t callback);
+    static void OnScriptPathDrop(ScriptView* self, Ctx* cx,
+                                 const DropEvent* event, int64_t callback);
     static void OnScriptMouseDown(ScriptView* self, Ctx* cx,
                                   const MouseDownEvent* event, int64_t binding);
     static void OnScriptMouseUp(ScriptView* self, Ctx* cx,
@@ -46521,6 +47332,9 @@ struct ScriptView {
                                      const MouseDownEvent* event,
                                      int64_t callback);
 
+    static void OnTrackedVirtualScroll(ScriptView* self, Ctx* cx,
+                                       const ScrollEvent* event,
+                                       int64_t handle);
     static void OnScrollPosition(ScriptView* self, Ctx* cx,
                                  const ScrollEvent* event, int64_t position);
     static void OnScriptScrollWheel(ScriptView* self, Ctx* cx,
@@ -46635,10 +47449,14 @@ struct ShellRoot {
 
     bool fpsHudVisible = false;
     FpsHudRequest fpsHud = {};
+    bool fitContent = false;
 
     ~ShellRoot();
 
     static Entity<ShellRoot> New(App* app, EntityId content);
+
+    void SetFitContent(bool fit, Ctx* cx);
+    bool FitsContent() const { return fitContent; }
     static El* Render(ShellRoot* self, Ctx* cx);
     static void OnToastTick(ShellRoot* self, Ctx* cx, const TickEvent* event);
 
@@ -46684,6 +47502,8 @@ bool ShellRootRemoveToast(Ctx* cx, Str id);
 void ShellRootClearToasts(Ctx* cx);
 
 int ShellRootToastCount(Ctx* cx);
+bool ShellRootToastClockRunning(Ctx* cx);
+TempStr ShellDraggedPathsLabelTemp(const Str* paths, int count);
 
 void ShellRootAdvanceToasts(Ctx* cx, int64_t nowMs);
 int64_t ShellRootNowMs();
@@ -47052,9 +47872,26 @@ struct HttpReq {
     void* onBodyCtx = nullptr;
 
     int waitMs = 0;
+
+    int totalTimeoutMs = 0;
+    int maxBodyBytes = 0;
+    int errorBodyBytes = 0;
 };
 
 int HttpWaitMs(const HttpReq& req);
+
+int HttpResponseBodyLimit(const HttpReq& req, int status);
+bool HttpTruncatesErrorBody(const HttpReq& req, int status);
+bool HttpDeclaredBodyTooLarge(const HttpReq& req, int status, Str value);
+
+enum class HttpBodyProgress : uint8_t {
+    More,
+    Complete,
+    Refused
+};
+HttpBodyProgress HttpAppendBufferedBody(const HttpReq& req, int status,
+                                        Vec<uint8_t>* body, const void* bytes,
+                                        int count);
 
 bool HttpSend(const HttpReq& req, HttpRsp* out);
 
