@@ -43,7 +43,7 @@ void TtsRelease();
 
 // true from TtsStop until the next utterance is actually speaking. A stop can
 // deliver the end event late; that must not start another chunk of the old text.
-#if OS_WIN && !defined(SUMATRA_NG)
+#if OS_WIN
 bool TtsSuppressIdle();
 #else
 inline bool TtsSuppressIdle() {
