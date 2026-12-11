@@ -454,6 +454,52 @@ static void AccentedAllCapsHeadingDetected() {
     utassert(box.dx == kPageW);
 }
 
+// (3k) A numbered statement (issue #6693): its second line starts at the
+// margin like a list sibling and a centered display formula breaks the line
+// pitch, which cropped the popup to the label line. The box runs to the
+// indented paragraph after it; a "Proof" at the margin also ends it.
+static void TheoremStatementFitted() {
+    WCHAR text[2048];
+    Rect coords[2048];
+    int n = 0;
+    AddText(text, coords, n, 2048, L"2. Boundary decay estimates", 150, 180);
+    AddText(text, coords, n, 2048, L"Proposition 2.1. Let D be a pseudoconvex domain. Let p be a function", 72, 200);
+    AddText(text, coords, n, 2048, L"on D. Set", 72, 218);
+    AddText(text, coords, n, 2048, L"Dt = {z in D : -p(z) > t}, t > 0.", 200, 234);
+    AddText(text, coords, n, 2048, L"Let a > 0 be given. For every 0 < r < 1 there exist constants", 72, 256);
+    AddText(text, coords, n, 2048, L"|K(w)|^2 <= C K(w) (e/a)^r", 220, 278);
+    AddText(text, coords, n, 2048, L"(2-1)", 450, 280);
+    AddText(text, coords, n, 2048, L"for all w in Da and e <= a.", 72, 302);
+    AddText(text, coords, n, 2048, L"The proof of the proposition is essentially the same as before. For", 84, 322);
+    AddText(text, coords, n, 2048, L"the sake of completeness, we include a proof here.", 72, 337);
+    RectF box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 20.f, 198.f);
+    utassert(!IsEmpty(box));
+    // from the label line (top 200) through "for all w" (bottom 314), plus padding
+    utassert(box.y <= 200.f && box.y > 190.f);
+    utassert(box.y + box.dy >= 314.f + 6.f);
+    // not the paragraph after it (top 322)
+    utassert(box.y + box.dy < 322.f + 6.f);
+
+    n = 0;
+    AddText(text, coords, n, 2048, L"Lemma 3. Let f be a continuous function on the closed unit interval.", 72, 200);
+    AddText(text, coords, n, 2048, L"Then f is bounded.", 72, 215);
+    AddText(text, coords, n, 2048, L"Proof. Suppose f is unbounded. Then there is a sequence of points", 72, 232);
+    AddText(text, coords, n, 2048, L"with f growing without bound.", 72, 247);
+    box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+    utassert(!IsEmpty(box));
+    // both statement lines (bottom 227), not the proof (top 232)
+    utassert(box.y + box.dy >= 227.f + 6.f);
+    utassert(box.y + box.dy < 232.f + 6.f);
+    // an appendix label: "Proposition A.1"
+    n = 0;
+    AddText(text, coords, n, 2048, L"Proposition A.1. Let D1 and D2 be two bounded domains. Suppose there is", 72, 200);
+    AddText(text, coords, n, 2048, L"a map F which extends to a continuous map of the closures.", 72, 215);
+    AddText(text, coords, n, 2048, L"Proof. Let d1 and d2 denote the boundary distances of D1 and D2.", 72, 232);
+    box = DetectEntryBox(WStr(text, n), coords, Mediabox(), 72.f, 200.f);
+    utassert(box.y + box.dy >= 227.f + 6.f);
+    utassert(box.y + box.dy < 232.f + 6.f);
+}
+
 // (4) Equation label "(14)" at right column edge near destY: DetectEquationBox
 // returns a tight, full-width strip near the label.
 static void EquationLabelDetected() {
@@ -1467,6 +1513,7 @@ void RefHoverTest() {
     GapSeparatedEntryList();
     SingleLineEntryList();
     FlushLeftEntryList();
+    TheoremStatementFitted();
     EmptyInputsHandled();
     EquationLabelDetected();
     BibYearParenNotEquationLabel();

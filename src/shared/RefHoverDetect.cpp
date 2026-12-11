@@ -56,6 +56,27 @@ static SeqStrings gHeadingWords =
     "secção\0"
     "chapitre\0";
 
+// Numbered statements of math papers ("Proposition 2.1.", "Lemma 3").
+// clang-format off
+static SeqStrings gTheoremWords =
+    // en
+    "theorem\0" "proposition\0" "lemma\0" "corollary\0" "definition\0" "remark\0" "example\0"
+    "conjecture\0" "claim\0" "assumption\0" "hypothesis\0" "problem\0" "exercise\0" "observation\0"
+    "notation\0" "condition\0"
+    // de
+    "satz\0" "korollar\0" "folgerung\0" "bemerkung\0" "beispiel\0" "vermutung\0" "behauptung\0" "aufgabe\0"
+    // fr
+    "théorème\0" "corollaire\0" "définition\0" "remarque\0" "exemple\0" "lemme\0"
+    // es / it / pt
+    "teorema\0" "proposición\0" "proposizione\0" "proposição\0" "lema\0" "corolario\0" "corollario\0"
+    "corolário\0" "definición\0" "definizione\0" "definição\0" "observación\0" "osservazione\0"
+    "observação\0" "ejemplo\0" "esempio\0" "exemplo\0";
+// Words that start the text after a statement.
+static SeqStrings gProofWords =
+    "proof\0" "beweis\0" "preuve\0" "démonstration\0" "demostración\0" "dimostrazione\0" "prova\0"
+    "demonstração\0";
+// clang-format on
+
 enum class LabelKind {
     Caption,
     Heading
@@ -1385,6 +1406,113 @@ static int MinLinePitch(WStr text, const Rect* coords, int leftX, int rightX, in
     return pitch;
 }
 
+static bool IsTheoremLabelAt(WStr text, const Rect* coords, int idx) {
+    // a word ending in "lemma" isn't a label; one ending the line above can be
+    if (idx > 0 && IsAsciiAlnum(text.s[idx - 1]) && abs(coords[idx - 1].y - coords[idx].y) <= kLineTolPt) {
+        return false;
+    }
+    for (Str word = SeqStrFirst(gTheoremWords); word; word = SeqStrNext(word)) {
+        WStr w = ToWStrTemp(word);
+        if (!MatchWordAt(text, idx, w, LabelKind::Heading)) {
+            continue;
+        }
+        // numbered: "Lemma 3", or "Proposition A.1" / "Theorem B" in an appendix
+        int k = idx + w.len;
+        while (k < text.len && text.s[k] == L' ') {
+            k++;
+        }
+        if (k >= text.len) {
+            return false;
+        }
+        WCHAR c = text.s[k];
+        if (c >= L'0' && c <= L'9') {
+            return true;
+        }
+        WCHAR next = k + 1 < text.len ? text.s[k + 1] : L' ';
+        return c >= L'A' && c <= L'Z' && !IsAsciiAlnum(next);
+    }
+    return false;
+}
+
+// A numbered statement ("Proposition 2.1. Let ...") from its label line down
+// to where the text after it starts: an indented line (a new paragraph), a
+// "Proof" or another statement at the margin, or a gap taller than a few
+// lines. Display formulas inside the statement are centered, so they neither
+// end it (as an aligned line ends a list entry) nor start a paragraph.
+// Empty when the statement can't be measured.
+static RectF TheoremBox(WStr text, const Rect* coords, RectF mediabox, EntryColumn column, int startIdx) {
+    // indent of a paragraph's first line; centered formulas start further right
+    constexpr int kMinParaIndentPt = 4;
+    constexpr int kMaxParaIndentPt = 30;
+    constexpr int kMaxTops = 256;
+    int labelX = coords[startIdx].x;
+    int labelY = coords[startIdx].y;
+    int lineDy = std::max(coords[startIdx].dy, 6);
+    int pageW = (int)mediabox.dx;
+    // the label line fills the column: its right edge is the column's
+    int right = FindColumnRight(text, coords, labelX, labelY, labelY + lineDy, pageW);
+    right = std::min(right, column.right - 1);
+    if (right < labelX + 50) {
+        return {};
+    }
+    int xLo = std::max(labelX - 5, column.left);
+    int xHi = right + 5;
+    int* tops = AllocArrayTemp<int>(kMaxTops);
+    int nTops = CollectLineTops(text, coords, xLo, xHi, tops, kMaxTops);
+    int maxGap = 3 * lineDy;
+    int endY = INT_MAX;
+    int prevBottom = labelY + lineDy;
+    for (int k = 0; k < nTops; k++) {
+        int top = tops[k];
+        if (top <= labelY + kLineTolPt) {
+            continue;
+        }
+        int leftIdx = LineLeftGlyph(text, coords, top, xLo, xHi);
+        if (leftIdx < 0) {
+            continue;
+        }
+        int indent = coords[leftIdx].x - labelX;
+        WCHAR c = text.s[leftIdx];
+        // "(i)" and bullet items of the statement can be indented
+        bool item = c == L'(' || c == L'\x2022' || c == L'-' || c == L'\x2013';
+        bool paraStart = indent > kMinParaIndentPt && indent <= kMaxParaIndentPt && !item;
+        bool atMargin = indent <= kMaxParaIndentPt;
+        bool nextBlock = atMargin && (IsTheoremLabelAt(text, coords, leftIdx) ||
+                                      MatchesLabelWords(text, leftIdx, gProofWords, LabelKind::Heading));
+        if (paraStart || nextBlock || top > prevBottom + maxGap) {
+            endY = top;
+            break;
+        }
+        for (int i = 0; i < len(text); i++) {
+            Rect r = coords[i];
+            if (!IsGlyphSpace(text.s[i]) && r.x >= xLo && r.x <= xHi && abs(r.y - top) <= kLineTolPt) {
+                prevBottom = std::max(r.y + r.dy, prevBottom);
+            }
+        }
+    }
+    int minX = INT_MAX, minY = INT_MAX, maxX = INT_MIN, maxY = INT_MIN;
+    for (int i = 0; i < len(text); i++) {
+        if (IsGlyphSpace(text.s[i])) {
+            continue;
+        }
+        Rect r = coords[i];
+        if (r.x < xLo || r.x > xHi || r.y < labelY - kLineTolPt || r.y >= endY - kLineTolPt || r.y > prevBottom) {
+            continue;
+        }
+        minX = std::min(r.x, minX);
+        minY = std::min(r.y, minY);
+        maxX = std::max(r.x + r.dx, maxX);
+        maxY = std::max(r.y + r.dy, maxY);
+    }
+    if (minX == INT_MAX) {
+        return {};
+    }
+    RectF box{(float)minX - kEntryPadPt, (float)minY - kEntryPadPt, (float)(maxX - minX) + (2.f * kEntryPadPt),
+              (float)(maxY - minY) + (2.f * kEntryPadPt)};
+    ClipToMediabox(box, mediabox);
+    return box;
+}
+
 // Fit a bibliography, glossary, or abbreviation entry; otherwise use LandscapeBox.
 // continuationOut optionally receives the entry's tail in the next column.
 // pageWrapOut optionally reports that the entry ends its column with no
@@ -1504,6 +1632,15 @@ RectF DetectEntryBox(WStr text, const Rect* coords, RectF mediabox, float destX,
         }
         if (bracketIdx >= 0) {
             startIdx = bracketIdx;
+        }
+    }
+
+    // A numbered statement isn't a list entry: its lines start at the margin
+    // like list siblings do, and display formulas break its line pitch.
+    if (IsTheoremLabelAt(text, coords, startIdx)) {
+        RectF box = TheoremBox(text, coords, mediabox, column, startIdx);
+        if (box.dx > 0.f && box.dy > 0.f) {
+            return box;
         }
     }
 

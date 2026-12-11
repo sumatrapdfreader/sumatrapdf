@@ -119,7 +119,9 @@ bool RefHoverWheelScroll(RefHoverState* s, EngineBase* engine, int wheelDelta) {
         return false;
     }
 
+    // at most half of a short popup per notch, or a line scrolls by unseen
     float scrollStep = (float)DpiScale(kRefHoverScrollStepPx);
+    scrollStep = std::min(scrollStep, std::max(region.dy * zoom / 2.f, (float)DpiScale(12)));
     float scrollPt = scrollStep * ((float)wheelDelta / (float)kWheelDelta) / zoom;
     float newY = region.y - scrollPt;
 
