@@ -496,7 +496,7 @@ struct MainWindow {
     // frame pixels SidebarWindowSize = grow added for the sidebar (0: none)
     int sidebarGrewFrameDx = 0;
     bool sidebarHidden = false;
-    // Windows: the frame's last non-maximized rectangle in screen pixels, for
+    // the frame's last non-maximized rectangle in screen units, for
     // settings saved after the frame is gone (AppShellNormalWindowRect)
     Rect normalWindowRc;
     bool tocLoaded = false;

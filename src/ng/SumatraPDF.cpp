@@ -786,14 +786,15 @@ void RememberDefaultWindowPosition(MainWindow* win) {
     if (win->sidebarDx > 0) {
         gSettings->sidebarDx = win->sidebarDx;
     }
-#if OS_WIN
     // where the frame is, or where it goes back to when it is maximized, so we
     // know which monitor the window is on
     Rect normal;
     if (!win->InPresentation() && AppShellNormalWindowRect(win, &normal) && !normal.IsEmpty()) {
         gSettings->windowPos = normal;
+        return;
     }
-#else
+#if !OS_WIN
+    // no frame rectangle (wasm): the size is all there is
     if (gSettings->windowState != WIN_STATE_NORMAL) {
         return;
     }
@@ -2580,11 +2581,13 @@ void PlaceMainWindowLater(MainWindow* win, Rect pos, bool maximize) {
     uitask::Post(MkFunc0(PlaceWindowDeferred, args), "PlaceWindow");
 }
 
+constexpr int kMinRememberedWinSize = 100;
+
 // orig's CreateMainWindow + CreateAndShowMainWindow, the placement half: the
 // frame goes where the session (`data`) or the settings remember it, kept on
 // a screen, and is maximized if it was.
-// ng: gpui opens a window at a size only, so this moves the frame it made;
-// that needs the native handle, which only Windows gives us (see "gpui gaps")
+// ng: gpui opens a window at a size only, so this moves the frame it made
+// (the native handle on Windows, gpui's frame bounds on macOS and Linux)
 void PlaceMainWindow(MainWindow* win, SessionData* data, PlaceWindowWhen when) {
     if (!win || gPluginMode || win->isQuickLook) {
         return;
@@ -2614,9 +2617,24 @@ void PlaceMainWindow(MainWindow* win, SessionData* data, PlaceWindowWhen when) {
             pos.x += nShift * MulDiv(15, AppShellWindowDpi(win), 96);
         }
     }
-#else
+#elif OS_WASM
     (void)hasPos;
     pos = {};
+#else
+    // ng: these never saved a position, so 0,0 is one too: placing the frame
+    // there also sizes it, else the remembered frame size becomes the client
+    // size and the window grows by its decorations each run
+    hasPos = fixedPos || (pos.dx > kMinRememberedWinSize && pos.dy > kMinRememberedWinSize);
+    if (!hasPos) {
+        pos = {};
+    } else {
+        pos = AppShellShiftToWorkArea(pos, win, false);
+        if (!data && !fixedPos) {
+            // we don't want the windows to overlap so shift each window by a bit
+            int nShift = std::max(len(gWindows) - 1, 0);
+            pos.x += nShift * 15;
+        }
+    }
 #endif
     bool maximize = windowState == WIN_STATE_MAXIMIZED;
     if (when == PlaceWindowWhen::Later) {
@@ -2626,7 +2644,6 @@ void PlaceMainWindow(MainWindow* win, SessionData* data, PlaceWindowWhen when) {
     AppShellPlaceWindow(win, pos, maximize);
 }
 
-constexpr int kMinRememberedWinSize = 100;
 constexpr int kDefaultWinDx = 1024;
 constexpr int kDefaultWinDy = 768;
 

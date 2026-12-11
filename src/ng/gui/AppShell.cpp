@@ -1083,9 +1083,39 @@ void AppShellSetFullScreen(MainWindow* win, bool fullScreen, bool) {
 #endif
 }
 
+#if OS_WASM
 bool AppShellNormalWindowRect(MainWindow*, Rect*) {
     return false;
 }
+#else
+// the frame's rectangle while it is neither maximized, minimized nor full
+// screen. Kept on the MainWindow: settings are also saved after gpui
+// destroyed the frames.
+static void RememberNormalFrame(MainWindow* win) {
+    gp::Window* gw = win ? win->gpuiWin : nullptr;
+    if (!gw || gw->maximized || win->isMaximized || win->IsFullScreenOrPresentation() || gp::AppIsMinimized(gw)) {
+        return;
+    }
+    Rect r = FromGpui(gp::WindowFrameBounds(gw));
+    if (!r.IsEmpty()) {
+        win->normalWindowRc = r;
+    }
+}
+
+bool AppShellNormalWindowRect(MainWindow* win, Rect* out) {
+    if (!win) {
+        return false;
+    }
+    if (IsMainWindowValidAndNotClosing(win)) {
+        RememberNormalFrame(win);
+    }
+    if (win->normalWindowRc.IsEmpty()) {
+        return false;
+    }
+    *out = win->normalWindowRc;
+    return true;
+}
+#endif
 
 int AppShellWindowDpi(MainWindow*) {
     return 96;
@@ -3687,9 +3717,17 @@ static void OnWindowActivation(void* data, gp::Window* gw, bool active) {
 
 static void OnWindowBounds(void* data, gp::Window*, gp::WindowBoundsEvent ev) {
     auto* win = (MainWindow*)data;
-    if (ev == gp::WindowBoundsEvent::MinimizedChanged && IsMainWindowValidAndNotClosing(win)) {
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    if (ev == gp::WindowBoundsEvent::MinimizedChanged) {
         CheckMinimized(win);
     }
+#if !OS_WIN && !OS_WASM
+    if (ev == gp::WindowBoundsEvent::Changed || ev == gp::WindowBoundsEvent::MoveResizeEnded) {
+        RememberNormalFrame(win);
+    }
+#endif
 }
 
 // drains the ui task queue, runs middle-button auto-scroll and repaints while
