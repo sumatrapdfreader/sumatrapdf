@@ -1530,6 +1530,7 @@
     <ClInclude Include="..\src\shared\MenuCommon.h" />
     <ClInclude Include="..\src\shared\MenuDefs.h" />
     <ClInclude Include="..\src\shared\MobiDoc.h" />
+    <ClInclude Include="..\src\shared\MouseMode.h" />
     <ClInclude Include="..\src\shared\NavFilesInFolder.h" />
     <ClInclude Include="..\src\shared\NavFilesInFolderCommon.h" />
     <ClInclude Include="..\src\shared\NotificationsCommon.h" />

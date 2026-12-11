@@ -1470,10 +1470,13 @@ struct Settings {
     // (useful for drawings with many links); if false, clicking a link
     // follows it
     bool disableLinks;
-    // if true, dragging with the left mouse button where there is no text
-    // selects text instead of panning the page. Shift + left drag, right
-    // drag and the scrollbars still pan
-    bool disableLeftDragPan;
+    // what dragging with the left mouse button does. default: selects text
+    // over text, pans elsewhere. select: selects text everywhere. hand:
+    // pans everywhere. zoom: zooms to the dragged rectangle, a click zooms
+    // in, Ctrl + click zooms out. In every mode Shift + left drag and
+    // right drag pan and Ctrl + left drag selects a rectangle.
+    // CmdSetMouseMode changes it (zoom only until SumatraPDF is closed)
+    Str mouseMode;
     // if true, Space in File Explorer (or on the desktop) previews the
     // selected file in a popup window, like macOS Quick Look. Esc or Space
     // closes it; Left / Right open the previous / next file in the folder.

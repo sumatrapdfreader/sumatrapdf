@@ -462,6 +462,10 @@ MenuDef menuDefView[] = {
         CmdMeasure,
     },
     {
+        TrN("Mo&use Mode"),
+        menuDefMouseMode,
+    },
+    {
         StrL(kMenuSeparator),
         0,
     },
@@ -674,6 +678,14 @@ MenuDef menuDefZoom[] = {
 
 // TODO: replace with CmdetTheme
 MenuDef menuDefThemes[] = {
+    {
+        {},
+        0,
+    },
+};
+
+// filled with a [CmdSetMouseMode <mode>] command for each mode
+MenuDef menuDefMouseMode[] = {
     {
         {},
         0,

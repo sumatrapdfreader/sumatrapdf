@@ -66,6 +66,7 @@
 #include "Menu.h"
 #include "MenuCommon.h"
 #include "MenuDefs.h"
+#include "MouseMode.h"
 
 // clang-format off
 static MenuDef menuDefZoomShort[] = {
@@ -165,6 +166,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Sh&ow"),
         menuDefShow,
+    },
+    {
+        TrN("Mo&use Mode"),
+        menuDefMouseMode,
     },
     {
         StrL(kMenuSeparator),
@@ -305,6 +310,14 @@ static void AppendThemesToMenu(HMENU m) {
     Vec<CustomCommand*> cmds;
     GetCommandsWithOrigId(cmds, CmdSetTheme);
     AppendCommandsToMenu(m, cmds, true);
+}
+
+static void AppendMouseModesToMenu(HMENU m) {
+    Vec<CustomCommand*> cmds;
+    GetCommandsWithOrigId(cmds, CmdSetMouseMode);
+    AppendCommandsToMenu(m, cmds, true);
+    CheckMenuRadioItem(m, MouseModeCmdId(MouseMode::Default), MouseModeCmdId(MouseMode::Zoom),
+                       MouseModeCmdId(GetMouseMode()), MF_BYCOMMAND);
 }
 
 static void AppendSelectionHandlersToMenu(HMENU m, bool isEnabled) {
@@ -461,6 +474,9 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
 
     if (menuDef == menuDefThemes) {
         AppendThemesToMenu(menu);
+    }
+    if (menuDef == menuDefMouseMode) {
+        AppendMouseModesToMenu(menu);
     }
 
     bool addExternalViewersNext = false;
@@ -892,6 +908,8 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
     }
 
     CheckMenuRadioItem(win->menu, gFirstSetThemeCmdId, gLastSetThemeCmdId, gCurrSetThemeCmdId, MF_BYCOMMAND);
+    CheckMenuRadioItem(win->menu, MouseModeCmdId(MouseMode::Default), MouseModeCmdId(MouseMode::Zoom),
+                       MouseModeCmdId(GetMouseMode()), MF_BYCOMMAND);
 
     MenuSetChecked(win->menu, CmdToggleLinks, gSettings->showLinks);
     MenuSetChecked(win->menu, CmdTogglePageBoxes, win->showPageBoxes);

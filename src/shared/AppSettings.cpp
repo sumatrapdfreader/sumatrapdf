@@ -70,6 +70,7 @@
 #include "SessionStateCommon.h"
 #endif
 #include "AppSettings.h"
+#include "MouseMode.h"
 void ReloadSettingsUpdateWindows(bool showToolbarBefore);
 #if defined(SUMATRA_NG)
 void HomePageInvalidateLayoutCache();
@@ -819,6 +820,7 @@ bool LoadSettings() {
     // Note: some are also created in ReCreateSumatraAcceleratorTable()
     CreateZoomCommands();
     CreateThemeCommands();
+    CreateMouseModeCommands();
     CreateExternalViewersCommands();
     CreateSelectionHandlerCommands();
     CreateTextSnippetCommands();

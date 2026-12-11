@@ -451,8 +451,9 @@ enum {
     CmdAddComment = 645,
     CmdToggleAIChat = 646,
     CmdTranslateSelectionTooltip = 647,
+    CmdSetMouseMode = 648,
 
-    CmdLast = 647,
+    CmdLast = 648,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -180,6 +180,7 @@ export const sharedFiles = [
   "src/shared/ImageReplace.h",
   "src/shared/MenuDefs.cpp",
   "src/shared/MenuDefs.h",
+  "src/shared/MouseMode.h",
   "src/shared/NavFilesInFolderCommon.cpp",
   "src/shared/NavFilesInFolderCommon.h",
   "src/shared/NotificationsCommon.cpp",

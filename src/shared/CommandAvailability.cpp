@@ -56,6 +56,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdChooseOcrEngine,
     CmdOcrLanguageSetup,
     CmdChangeTheme,
+    CmdSetMouseMode,
     CmdCheckUpdate,
     CmdHelpOpenManual,
     CmdHelpOpenManualOnWebsite,

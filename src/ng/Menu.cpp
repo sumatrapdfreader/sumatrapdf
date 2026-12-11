@@ -54,6 +54,7 @@
 #include "Menu.h"
 #include "MenuCommon.h"
 #include "MenuDefs.h"
+#include "MouseMode.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
 #include "ServerFiles.h"
@@ -107,6 +108,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Sh&ow"),
         menuDefShow,
+    },
+    {
+        TrN("Mo&use Mode"),
+        menuDefMouseMode,
     },
     {
         StrL(kMenuSeparator),
@@ -389,6 +394,13 @@ static void AppendThemesToMenu(MenuModel* menu) {
     AppendCommandsToMenu(menu, cmds, true);
 }
 
+static void AppendMouseModesToMenu(MenuModel* menu) {
+    Vec<CustomCommand*> cmds;
+    GetCommandsWithOrigId(cmds, CmdSetMouseMode);
+    AppendCommandsToMenu(menu, cmds, true);
+    MenuSetChecked(menu, MouseModeCmdId(GetMouseMode()), true);
+}
+
 // the SelectionHandlers entries from the settings file
 static void AppendSelectionHandlersToMenu(MenuModel* menu, bool isEnabled) {
     Vec<CustomCommand*> cmds;
@@ -467,6 +479,9 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
 
     if (menuDef == menuDefThemes) {
         AppendThemesToMenu(menu);
+    }
+    if (menuDef == menuDefMouseMode) {
+        AppendMouseModesToMenu(menu);
     }
 
     while (true) {
@@ -688,6 +703,11 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == gCurrSetThemeCmdId) {
             it.checked = true;
+            continue;
+        }
+        CustomCommand* custom = FindCustomCommand(it.cmdId);
+        if (custom && custom->origId == CmdSetMouseMode) {
+            it.checked = it.cmdId == MouseModeCmdId(GetMouseMode());
             continue;
         }
         if (it.cmdId >= CmdViewLayoutFirst && it.cmdId <= CmdViewLayoutLast) {

@@ -2,7 +2,8 @@
    License: GPLv3 */
 
 // orig's cursors that are bitmaps: the hand of a drag-pan (dragcursor.cur),
-// the laser pointer dot (Canvas.cpp) and the note / ink placement cursors made
+// the laser pointer dot and the MouseMode zoom magnifier
+// (LaserPointerCursorCommon.cpp) and the note / ink placement cursors made
 // from the annotation's SVG icon (AnnotPlacement.cpp). ng renders them to
 // pixels and gives them to gpui as cursor images, on every platform.
 
@@ -38,7 +39,7 @@ struct NativeCursorCache {
     Color color = 0;
 };
 
-static NativeCursorCache gCursors[(int)NativeCursor::InkAnnotationPlacement + 1];
+static NativeCursorCache gCursors[(int)NativeCursor::Magnifier + 1];
 
 // premultiplied RGBA, size*size, top row first
 struct CursorPixels {
@@ -105,15 +106,15 @@ static bool DragHandPixels(CursorPixels& px, int size) {
     return true;
 }
 
-// --- the laser pointer (orig's Canvas.cpp) ----------------------------------
+// --- the laser pointer and the magnifier --------------------------------------
 
-// the hotspot is the center of the dot, unlike an arrow's tip
-static bool LaserPointerPixels(CursorPixels& px, int size) {
+// the cursors drawn as premultiplied 0xAARRGGBB, made RGBA
+static bool DrawnCursorPixels(CursorPixels& px, int size, void (*draw)(u32*, int), Point hotSpot) {
     CursorPixelsAlloc(px, size);
-    px.hotX = size / 2;
-    px.hotY = size / 2;
+    px.hotX = hotSpot.x;
+    px.hotY = hotSpot.y;
     u32* argb = AllocArray<u32>((size_t)size * size);
-    LaserPointerDotPixels(argb, size);
+    draw(argb, size);
     for (int i = 0; i < size * size; i++) {
         u32 c = argb[i];
         u8* d = px.rgba + (size_t)i * 4;
@@ -218,7 +219,10 @@ static bool RenderNativeCursor(CursorPixels& px, NativeCursor cursor, int size, 
         case NativeCursor::Drag:
             return DragHandPixels(px, size);
         case NativeCursor::LaserPointer:
-            return LaserPointerPixels(px, size);
+            // the hotspot is the center of the dot, unlike an arrow's tip
+            return DrawnCursorPixels(px, size, LaserPointerDotPixels, Point(size / 2, size / 2));
+        case NativeCursor::Magnifier:
+            return DrawnCursorPixels(px, size, MagnifierCursorPixels, MagnifierCursorHotSpot(size));
         case NativeCursor::TextAnnotationPlacement:
             return SvgIconPixels(px, gIconAnnotText, size, color);
         case NativeCursor::InkAnnotationPlacement:

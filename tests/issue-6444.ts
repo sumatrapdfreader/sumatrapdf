@@ -1,5 +1,6 @@
-// DisableLeftDragPan (issue #6444): with it, a left drag where there is no
-// text doesn't pan the page; without it, the same drag does.
+// MouseMode = select (issue #6444): a left drag where there is no text
+// doesn't pan the page; by default the same drag does. [CmdSetMouseMode select]
+// switches to it and saves it, [CmdSetMouseMode zoom] isn't saved.
 //
 // Run: bun tests/issue-6444.ts [--no-build] [-ng]
 
@@ -79,39 +80,90 @@ async function dragUp(pid: number): Promise<void> {
   sendMessage(canvas, WM_LBUTTONUP, 0, packCoords(x, y - kDragDy));
 }
 
+interface DragResult {
+  moved: number;
+  // MouseMode in gSettings after the drag
+  mouseMode: string;
+}
+
 // how far a left drag scrolled, with <settings> appended to the settings file
-async function dragScroll(name: string, settings: string, pdf: string): Promise<number> {
+// and the <commands> run before the drag
+async function dragScroll(name: string, settings: string, pdf: string, commands: string[] = []): Promise<DragResult> {
   const dir = tmpPath(name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "SumatraPDF-settings.txt"), SETTINGS_HEAD + settings);
   let moved = 0;
+  let mouseMode = "";
   await withControlledSumatra(
     EXE,
     async (client, proc) => {
       await client.setNotificationsEnabled(false);
       await client.waitForRenderIdle();
+      for (const cmd of commands) {
+        const res = await client.request(ControlCommand.TestInvokeCommand, [cmd]);
+        if (res[0] !== 0) {
+          throw new Error(`issue-6444: '${cmd}' failed: ${res[1]}`);
+        }
+      }
+      await sleep(200 * SLOW_BUILD_FACTOR);
       const before = await scrollY(client);
       await dragUp(proc.pid!);
       await sleep(300 * SLOW_BUILD_FACTOR);
       moved = (await scrollY(client)) - before;
+      mouseMode = await settingsMouseMode(client);
     },
     [...WINDOW_POS, "-appdata", dir, pdf],
   );
-  return moved;
+  return { moved, mouseMode };
+}
+
+// MouseMode in gSettings, what would be saved (-for-testing doesn't save), as
+// the advanced settings dialog lists it
+async function settingsMouseMode(client: ControlClient): Promise<string> {
+  await client.request(ControlCommand.TestInvokeCommand, ["CmdAdvancedSettings"]);
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const res = await client.request(ControlCommand.TestAdvSettingsRows, ["nondefault", 0]);
+    if (res[0] === 0) {
+      await client.request(ControlCommand.TestAdvSettingsRows, ["esc", 0]);
+      const m = /^\s*MouseMode=(\S+) default=/m.exec(String(res[1] ?? ""));
+      return m ? m[1]! : "default";
+    }
+    if (Date.now() > deadline) {
+      throw new Error("issue-6444: advanced settings dialog never opened");
+    }
+    await sleep(150);
+  }
 }
 
 export async function testit(): Promise<void> {
   const pdf = tmpPath("issue-6444.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
 
-  const panned = await dragScroll("issue-6444-default", "", pdf);
+  const panned = (await dragScroll("issue-6444-default", "", pdf)).moved;
   if (panned <= 0) {
     throw new Error(`issue-6444: by default a left drag should pan, it scrolled ${panned}`);
   }
-  const moved = await dragScroll("issue-6444-disabled", "DisableLeftDragPan = true\n", pdf);
+  const moved = (await dragScroll("issue-6444-select", "MouseMode = select\n", pdf)).moved;
   if (moved !== 0) {
-    throw new Error(`issue-6444: with DisableLeftDragPan a left drag scrolled ${moved}`);
+    throw new Error(`issue-6444: with MouseMode = select a left drag scrolled ${moved}`);
+  }
+  const byCmd = await dragScroll("issue-6444-cmd", "", pdf, ["CmdSetMouseMode select"]);
+  if (byCmd.moved !== 0) {
+    throw new Error(`issue-6444: after [CmdSetMouseMode select] a left drag scrolled ${byCmd.moved}`);
+  }
+  if (byCmd.mouseMode !== "select") {
+    throw new Error(`issue-6444: [CmdSetMouseMode select] left MouseMode = ${byCmd.mouseMode}`);
+  }
+  // default -> select -> hand: the next mode, from the one in the settings
+  const cycled = await dragScroll("issue-6444-cycle", "MouseMode = select\n", pdf, ["CmdSetMouseMode"]);
+  if (cycled.mouseMode !== "hand") {
+    throw new Error(`issue-6444: CmdSetMouseMode after select left MouseMode = ${cycled.mouseMode}`);
+  }
+  const zoom = await dragScroll("issue-6444-zoom", "MouseMode = hand\n", pdf, ["CmdSetMouseMode zoom"]);
+  if (zoom.mouseMode !== "hand") {
+    throw new Error(`issue-6444: [CmdSetMouseMode zoom] changed MouseMode to ${zoom.mouseMode}`);
   }
   console.log(`issue-6444: OK (default drag scrolled ${panned})`);
 }

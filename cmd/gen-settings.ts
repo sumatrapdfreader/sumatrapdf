@@ -1953,12 +1953,17 @@ const globalPrefs: Field[] = [
       "(useful for drawings with many links); if false, clicking a link follows it",
   ).ver("3.7"),
   field(
-    "DisableLeftDragPan",
-    Bool,
-    false,
-    "if true, dragging with the left mouse button where there is no text selects text " +
-      "instead of panning the page. Shift + left drag, right drag and the scrollbars still pan",
-  ).ver("3.7"),
+    "MouseMode",
+    Str,
+    "default",
+    "what dragging with the left mouse button does. default: selects text over text, pans " +
+      "elsewhere. select: selects text everywhere. hand: pans everywhere. zoom: zooms to " +
+      "the dragged rectangle, a click zooms in, Ctrl + click zooms out. In every mode " +
+      "Shift + left drag and right drag pan and Ctrl + left drag selects a rectangle. " +
+      "CmdSetMouseMode changes it (zoom only until SumatraPDF is closed)",
+  )
+    .enum(["default", "select", "hand", "zoom"])
+    .ver("3.7"),
   field(
     "ExplorerQuickLook",
     Bool,
@@ -2814,7 +2819,7 @@ const globalPrefsLayout = [
   "HighlightFormFields",
   "ClickEdgeToTurnPage",
   "DisableLinks",
-  "DisableLeftDragPan",
+  "MouseMode",
   "ExplorerQuickLook",
   "RememberViewOffsetOnPageTurn",
   "MouseWheelTurnsPage",

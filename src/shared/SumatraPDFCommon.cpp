@@ -117,6 +117,7 @@
 #include "SumatraPDF.h"
 #include "PerfLog.h"
 #include "SumatraPDFCommon.h"
+#include "MouseMode.h"
 #include "RestrictedUseConfig.h"
 #include "VirtualDesktop.h"
 
@@ -1915,6 +1916,99 @@ bool RunDocColorsFollowThemeCmd(CustomCommand* cmd) {
     return true;
 }
 
+// --- MouseMode ---
+
+static const Str kMouseModeNames[] = {StrL("default"), StrL("select"), StrL("hand"), StrL("zoom")};
+constexpr int kMouseModeCount = dimofi(kMouseModeNames);
+
+// the mode in effect: MouseMode from the settings, or zoom until the app
+// closes (CmdSetMouseMode doesn't save zoom)
+static MouseMode gMouseMode = MouseMode::Default;
+// [CmdSetMouseMode <mode>] for each mode, in MouseMode order
+static int gMouseModeCmdIds[kMouseModeCount];
+
+static MouseMode MouseModeFromStr(Str s, bool* ok = nullptr) {
+    for (int i = 0; i < kMouseModeCount; i++) {
+        if (str::EqI(s, kMouseModeNames[i])) {
+            if (ok) {
+                *ok = true;
+            }
+            return (MouseMode)i;
+        }
+    }
+    if (ok) {
+        *ok = false;
+    }
+    return MouseMode::Default;
+}
+
+static Str MouseModeToStr(MouseMode mode) {
+    return kMouseModeNames[(int)mode];
+}
+
+static Str MouseModeDisplayName(MouseMode mode) {
+    switch (mode) {
+        case MouseMode::Select:
+            return Tr("Select Text");
+        case MouseMode::Hand:
+            return Tr("Hand");
+        case MouseMode::Zoom:
+            return Tr("Marquee Zoom");
+        default:
+            return Tr("Default");
+    }
+}
+
+MouseMode GetMouseMode() {
+    return gMouseMode;
+}
+
+void SetMouseMode(MouseMode mode) {
+    gMouseMode = mode;
+    if (mode == MouseMode::Zoom) {
+        return;
+    }
+    Str s = MouseModeToStr(mode);
+    if (!str::Eq(gSettings->mouseMode, s)) {
+        str::ReplaceWithCopy(&gSettings->mouseMode, s);
+        ScheduleSaveSettings();
+    }
+}
+
+// the settings were (re)loaded: they decide the mode again
+void CreateMouseModeCommands() {
+    gMouseMode = MouseModeFromStr(gSettings->mouseMode);
+    for (int i = 0; i < kMouseModeCount; i++) {
+        MouseMode mode = (MouseMode)i;
+        auto* args = NewStringArg(kCmdArgMode, MouseModeToStr(mode));
+        Str name = fmt(Tr("Mouse Mode: %s").s, MouseModeDisplayName(mode));
+        gMouseModeCmdIds[i] = CreateCustomCommand(StrL("CmdSetMouseMode"), CmdSetMouseMode, args, name)->id;
+    }
+}
+
+int MouseModeCmdId(MouseMode mode) {
+    return gMouseModeCmdIds[(int)mode];
+}
+
+// [CmdSetMouseMode hand] sets the mode, without an argument it goes to the next one
+void RunSetMouseModeCmd(MainWindow* win, CustomCommand* cmd) {
+    Str s = GetCommandStringArg(cmd, kCmdArgMode, {});
+    MouseMode mode = (MouseMode)(((int)gMouseMode + 1) % kMouseModeCount);
+    if (len(s) > 0) {
+        bool ok = false;
+        mode = MouseModeFromStr(s, &ok);
+        if (!ok) {
+            MaybeDelayedWarningNotification(
+                fmt("CmdSetMouseMode: unknown mode '%s', use default, select, hand or zoom", s));
+            return;
+        }
+    }
+    SetMouseMode(mode);
+    if (win) {
+        ShowTemporaryNotification(win, fmt(Tr("Mouse mode: %s").s, MouseModeDisplayName(mode)));
+    }
+}
+
 // A toggle command given the state it is already in, e.g. [CmdToggleToolbar off]
 // with the toolbar hidden, does nothing (#5067).
 bool ToggleCmdIsNoOp(MainWindow* win, CustomCommand* cmd, int cmdId) {
@@ -2207,10 +2301,69 @@ void ShowViewModeNotification(MainWindow* win, int cmdId) {
     ShowNotification(args);
 }
 
+// Zoom so that <pageRect> on <pageNo> (<screenRect> on the screen now) fills
+// the window, and centre it. A navigation point is added first so Back returns
+// to the view you zoomed from (issue #1699).
+static void ZoomToPageRect(MainWindow* win, DisplayModel* dm, int pageNo, RectF pageRect, Rect screenRect) {
+    Rect viewPort = dm->GetViewPort();
+    if (screenRect.dx <= 0 || screenRect.dy <= 0 || viewPort.dx <= 0 || viewPort.dy <= 0) {
+        return;
+    }
+
+    float fx = (float)viewPort.dx / (float)screenRect.dx;
+    float fy = (float)viewPort.dy / (float)screenRect.dy;
+    float newZoom = dm->GetZoomVirtual(true) * std::min(fx, fy);
+    newZoom = limitValue(newZoom, kZoomMin, kZoomMax);
+
+    // remember the zoom too, so Back undoes the whole zoom
+    dm->AddNavPoint(true);
+    SmartZoom(win, newZoom, nullptr, false);
+
+    // put the middle of the rectangle in the middle of the window
+    Rect rc = dm->CvtToScreen(pageNo, pageRect);
+    viewPort = dm->GetViewPort();
+    // the rectangle can already be centered on either axis, in which case
+    // there's nothing to scroll (ScrollYBy asserts on a 0 delta)
+    int dx = rc.x + (rc.dx / 2) - (viewPort.dx / 2);
+    int dy = rc.y + (rc.dy / 2) - (viewPort.dy / 2);
+    if (0 != dx) {
+        dm->ScrollXBy(dx);
+    }
+    if (0 != dy) {
+        dm->ScrollYBy(dy, false);
+    }
+}
+
+// MouseMode zoom: zoom to a rectangle dragged on the canvas
+void ZoomToScreenRect(MainWindow* win, Rect screenRect) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm || screenRect.IsEmpty()) {
+        return;
+    }
+    Point center(screenRect.x + screenRect.dx / 2, screenRect.y + screenRect.dy / 2);
+    int pageNo = dm->GetPageNoByPoint(center);
+    if (!dm->ValidPageNo(pageNo)) {
+        pageNo = dm->GetPageNextToPoint(center);
+    }
+    if (!dm->ValidPageNo(pageNo)) {
+        return;
+    }
+    ZoomToPageRect(win, dm, pageNo, dm->CvtFromScreen(screenRect, pageNo), screenRect);
+}
+
+// MouseMode zoom: a click zooms one step in (or out), keeping the clicked
+// point under the mouse
+void ZoomStepAtPoint(MainWindow* win, Point pt, bool zoomOut) {
+    if (!win->ctrl) {
+        return;
+    }
+    float newZoom = win->ctrl->GetNextZoomStep(zoomOut ? kZoomMin : kZoomMax);
+    SmartZoom(win, newZoom, &pt, false);
+}
+
 // Zoom so that the current selection (Ctrl + drag rectangle or selected text)
 // fills the window, and centre it. The selection itself is left alone so it can
-// still be copied afterwards, and a navigation point is added first so Back
-// returns to the view you zoomed from (issue #1699).
+// still be copied afterwards.
 void ZoomToSelection(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     WindowTab* tab = win->CurrentTab();
@@ -2241,33 +2394,10 @@ void ZoomToSelection(MainWindow* win) {
             selPage = selPage.Union(sel.rect);
         }
     }
-    Rect viewPort = dm->GetViewPort();
-    if (isFirst || selScreen.dx <= 0 || selScreen.dy <= 0 || viewPort.dx <= 0 || viewPort.dy <= 0) {
+    if (isFirst) {
         return;
     }
-
-    float fx = (float)viewPort.dx / (float)selScreen.dx;
-    float fy = (float)viewPort.dy / (float)selScreen.dy;
-    float newZoom = dm->GetZoomVirtual(true) * std::min(fx, fy);
-    newZoom = limitValue(newZoom, kZoomMin, kZoomMax);
-
-    // remember the zoom too, so Back undoes the whole "zoom to selection"
-    dm->AddNavPoint(true);
-    SmartZoom(win, newZoom, nullptr, false);
-
-    // put the middle of the selection in the middle of the window
-    Rect rc = dm->CvtToScreen(pageNo, selPage);
-    viewPort = dm->GetViewPort();
-    // the selection can already be centered on either axis, in which case
-    // there's nothing to scroll (ScrollYBy asserts on a 0 delta)
-    int dx = rc.x + (rc.dx / 2) - (viewPort.dx / 2);
-    int dy = rc.y + (rc.dy / 2) - (viewPort.dy / 2);
-    if (0 != dx) {
-        dm->ScrollXBy(dx);
-    }
-    if (0 != dy) {
-        dm->ScrollYBy(dy, false);
-    }
+    ZoomToPageRect(win, dm, pageNo, selPage, selScreen);
 }
 
 // Show on every page only the part the selection covers on its first page,

@@ -419,6 +419,7 @@ function sumatrapdf_files()
     "MenuCommon.*",
     "ImageReplace.*",
     "MenuDefs.*",
+    "MouseMode.*",
     "NavFilesInFolder.*",
     "NavFilesInFolderCommon.*",
     "Notifications.*",

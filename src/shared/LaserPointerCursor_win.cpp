@@ -13,14 +13,11 @@
 
 #include "SumatraLog.h"
 
-// The laser pointer: a cursor drawn at run time, the same in orig and ng.
+// The laser pointer and the magnifier: cursors drawn at run time, the same in
+// orig and ng.
 
-static HCURSOR gCursorLaserPointer = nullptr;
-
-static int gCursorLaserPointerSize = 0;
-
-// The hotspot is the center of the dot, unlike an arrow's tip.
-static HCURSOR CreateLaserPointerCursor(int size) {
+// a 32bpp cursor from the size*size premultiplied pixels <draw> writes
+static HCURSOR CreateDrawnCursor(void (*draw)(u32*, int), int size, Point hotSpot) {
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = size;
@@ -36,7 +33,7 @@ static HCURSOR CreateLaserPointerCursor(int size) {
         return nullptr;
     }
 
-    LaserPointerDotPixels((u32*)bits, size);
+    draw((u32*)bits, size);
 
     // 32bpp cursors carry their own alpha, but CreateIconIndirect still wants a
     // mask bitmap; an all-zero AND mask leaves the color bitmap in charge
@@ -47,8 +44,8 @@ static HCURSOR CreateLaserPointerCursor(int size) {
     if (hbmpMask) {
         ICONINFO ii{};
         ii.fIcon = FALSE;
-        ii.xHotspot = (DWORD)(size / 2);
-        ii.yHotspot = (DWORD)(size / 2);
+        ii.xHotspot = (DWORD)hotSpot.x;
+        ii.yHotspot = (DWORD)hotSpot.y;
         ii.hbmMask = hbmpMask;
         ii.hbmColor = hbmpColor;
         res = (HCURSOR)CreateIconIndirect(&ii);
@@ -59,30 +56,55 @@ static HCURSOR CreateLaserPointerCursor(int size) {
     return res;
 }
 
+struct DrawnCursor {
+    HCURSOR cursor = nullptr;
+    int size = 0;
+};
+
+static DrawnCursor gCursorLaserPointer;
+static DrawnCursor gCursorMagnifier;
+
 // the cursor is sized for the DPI of the window it's shown in, so it's
 // re-created when the canvas moves to a monitor with a different scaling
-HCURSOR GetLaserPointerCursor() {
+static HCURSOR GetDrawnCursor(DrawnCursor& c, void (*draw)(u32*, int), Point (*hotSpot)(int)) {
     int size = DpiScale(kLaserPointerCursorSize);
-    if (gCursorLaserPointer && (gCursorLaserPointerSize == size)) {
-        return gCursorLaserPointer;
+    if (c.cursor && (c.size == size)) {
+        return c.cursor;
     }
-    HCURSOR cur = CreateLaserPointerCursor(size);
+    HCURSOR cur = CreateDrawnCursor(draw, size, hotSpot(size));
     if (!cur) {
         // a cursor of the wrong size beats no cursor at all
-        return gCursorLaserPointer;
+        return c.cursor;
     }
-    if (gCursorLaserPointer) {
-        DestroyCursor(gCursorLaserPointer);
+    if (c.cursor) {
+        DestroyCursor(c.cursor);
     }
-    gCursorLaserPointer = cur;
-    gCursorLaserPointerSize = size;
+    c.cursor = cur;
+    c.size = size;
     return cur;
 }
 
-void DeleteLaserPointerCursor() {
-    if (gCursorLaserPointer) {
-        DestroyCursor(gCursorLaserPointer);
-        gCursorLaserPointer = nullptr;
-        gCursorLaserPointerSize = 0;
+// the hotspot is the center of the dot, unlike an arrow's tip
+static Point LaserPointerHotSpot(int size) {
+    return Point(size / 2, size / 2);
+}
+
+HCURSOR GetLaserPointerCursor() {
+    return GetDrawnCursor(gCursorLaserPointer, LaserPointerDotPixels, LaserPointerHotSpot);
+}
+
+HCURSOR GetMagnifierCursor() {
+    return GetDrawnCursor(gCursorMagnifier, MagnifierCursorPixels, MagnifierCursorHotSpot);
+}
+
+static void DeleteDrawnCursor(DrawnCursor& c) {
+    if (c.cursor) {
+        DestroyCursor(c.cursor);
     }
+    c = DrawnCursor{};
+}
+
+void DeleteLaserPointerCursor() {
+    DeleteDrawnCursor(gCursorLaserPointer);
+    DeleteDrawnCursor(gCursorMagnifier);
 }

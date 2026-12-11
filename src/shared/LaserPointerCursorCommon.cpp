@@ -45,6 +45,78 @@ void LaserPointerDotPixels(u32* pixels, int size) {
     }
 }
 
+// --- the magnifier (MouseMode zoom) ---
+
+// in units of the cursor's size
+constexpr float kMagLensX = 0.38f;
+constexpr float kMagLensY = 0.38f;
+constexpr float kMagLensR = 0.25f;
+constexpr float kMagRingDx = 0.065f;
+constexpr float kMagHandleEnd = 0.86f;
+constexpr float kMagHandleHalfDx = 0.065f;
+constexpr float kMagPlusArm = 0.12f;
+constexpr float kMagPlusHalfDx = 0.03f;
+// the white edge around the black shape, so it shows on dark pages too
+constexpr float kMagOutline = 0.035f;
+
+static float DistToSegment(float px, float py, float ax, float ay, float bx, float by) {
+    float vx = bx - ax;
+    float vy = by - ay;
+    float t = limitValue((((px - ax) * vx) + ((py - ay) * vy)) / ((vx * vx) + (vy * vy)), 0.f, 1.f);
+    float dx = px - (ax + (t * vx));
+    float dy = py - (ay + (t * vy));
+    return sqrtf((dx * dx) + (dy * dy));
+}
+
+Point MagnifierCursorHotSpot(int size) {
+    return Point((int)(kMagLensX * (float)size), (int)(kMagLensY * (float)size));
+}
+
+// Black ring, handle and plus with a white outline; the lens is see-through.
+// Each shape is a signed distance (negative inside), so the edges come out
+// anti-aliased at any size. Writes size*size premultiplied 0xAARRGGBB pixels,
+// top row first.
+void MagnifierCursorPixels(u32* pixels, int size) {
+    float s = (float)size;
+    float cx = kMagLensX * s;
+    float cy = kMagLensY * s;
+    float r = kMagLensR * s;
+    float ringHalf = kMagRingDx * s / 2.f;
+    // the handle starts on the outside of the ring, at 45 degrees
+    float hStart = r + ringHalf;
+    float hx = cx + (hStart * 0.7071f);
+    float hy = cy + (hStart * 0.7071f);
+    float hEnd = kMagHandleEnd * s;
+    float handleHalf = kMagHandleHalfDx * s;
+    float arm = kMagPlusArm * s;
+    float plusHalf = kMagPlusHalfDx * s;
+    float outline = kMagOutline * s;
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            float px = (float)x + 0.5f;
+            float py = (float)y + 0.5f;
+            float dx = px - cx;
+            float dy = py - cy;
+            float ring = fabsf(sqrtf((dx * dx) + (dy * dy)) - r) - ringHalf;
+            float handle = DistToSegment(px, py, hx, hy, hEnd, hEnd) - handleHalf;
+            float plusH = std::max(fabsf(dx) - arm, fabsf(dy) - plusHalf);
+            float plusV = std::max(fabsf(dx) - plusHalf, fabsf(dy) - arm);
+            float d = std::min(std::min(ring, handle), std::min(plusH, plusV));
+            float black = limitValue(0.5f - d, 0.f, 1.f);
+            float white = limitValue(0.5f - (d - outline), 0.f, 1.f);
+            // black over white, premultiplied
+            float alpha = black + (white * (1.f - black));
+            if (alpha <= 0.f) {
+                pixels[(y * size) + x] = 0;
+                continue;
+            }
+            u8 a = (u8)(alpha * 255.f);
+            u8 v = (u8)(255.f * white * (1.f - black));
+            pixels[(y * size) + x] = ((u32)a << 24) | ((u32)v << 16) | ((u32)v << 8) | v;
+        }
+    }
+}
+
 // --- the laser trail ---
 
 void LaserTrailClear(LaserTrail& t) {

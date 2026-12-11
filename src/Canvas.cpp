@@ -85,6 +85,7 @@
 #include "HexView.h"
 #include "PageGridDialogCommon.h"
 #include "MeasurementToolbar.h"
+#include "MouseMode.h"
 #include "SumatraLog.h"
 
 // if set instead of trying to render pages we don't have, we simply do nothing
@@ -1630,12 +1631,22 @@ static void OpenOrSelectEditAnnotation(WindowTab* tab, Annotation* annot, Point 
     HideAnnotationHoverOverlay(tab->win);
 }
 
+// MouseMode zoom: the press draws a rectangle, the release zooms (or with
+// Ctrl a click zooms out and a drag leaves a rectangle selection)
+static void StartMarqueeZoom(MainWindow* win, int x, int y, WPARAM key, bool isCtrl) {
+    win->marqueeZoomPending = true;
+    win->marqueeZoomCtrl = isCtrl;
+    OnSelectionStart(win, x, y, key, true);
+}
+
 static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     if (MeasurementOnClick(win, Point{x, y}, (key & MK_CONTROL) != 0)) {
         return;
     }
     // lf("Left button clicked on %d %d", x, y);
     gPressOnlyDeselected = false;
+    win->marqueeZoomPending = false;
+    win->marqueeZoomCtrl = false;
     if (IsRightDragging(win)) {
         return;
     }
@@ -1859,11 +1870,15 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     bool isCtrl = IsCtrlPressed();
     bool canCopy = HasPermission(Perm::CopySelection);
     bool isOverText = win->AsFixed()->IsOverText(pt);
+    // hand and marquee zoom don't select with a plain press, so they don't
+    // drag text or images out either
+    MouseMode mouseMode = GetMouseMode();
+    bool selectsText = mouseMode == MouseMode::Default || mouseMode == MouseMode::Select;
 
     // triple-click selects the whole line (issue #694). Must come before the
     // "already selected text" check below, because the 3rd click lands inside
     // the word that the 2nd click (double-click) just selected.
-    if (canCopy && !isShift && !isCtrl && isOverText && IsTripleClick(x, y)) {
+    if (selectsText && canCopy && !isShift && !isCtrl && isOverText && IsTripleClick(x, y)) {
         int pageNo = dm->GetPageNoByPoint(pt);
         if (win->ctrl->ValidPageNo(pageNo)) {
             PointF ptf = dm->CvtFromScreen(pt, pageNo);
@@ -1898,7 +1913,8 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     }
 
     // if clicking on already selected text, prepare for drag-out instead of new selection
-    if (canCopy && !isShift && !isCtrl && isOverText && win->showSelection && IsPointInSelection(win, pt)) {
+    if (selectsText && canCopy && !isShift && !isCtrl && isOverText && win->showSelection &&
+        IsPointInSelection(win, pt)) {
         win->textDragPending = true;
         win->linkOnLastButtonDown = nullptr;
         SetCapture(win->hwndCanvas);
@@ -1907,7 +1923,7 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
 
     // if clicking on an image, prepare for image drag-out. skip full-page
     // images (e.g. scanned pages), where click-and-drag should pan instead.
-    if (canCopy && !isShift && !isCtrl && !isOverText) {
+    if (selectsText && canCopy && !isShift && !isCtrl && !isOverText) {
         int elPageNo = -1;
         IPageElement* pageEl = dm->GetElementAtPos(pt, &elPageNo);
         if (pageEl && pageEl->Is(kindPageElementImage) && !IsFullPageImage(dm, pageEl, elPageNo)) {
@@ -1924,10 +1940,17 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     // A finger doesn't rubber-band: dragging pans the page and a long press
     // selects, so letting touch start a selection here only flashes a
     // rectangle before the gesture takes over (issue #538).
-    // DisableLeftDragPan: where there's no text, a drag selects instead of panning (#6444)
-    bool panOffText = !gSettings->disableLeftDragPan;
-    bool startDrag = resizeHandle != ResizeHandle::None || isMoveableAnnot || !canCopy || win->lastInputWasTouch ||
-                     (isShift || (!isOverText && panOffText)) && !isCtrl;
+    bool isTouch = win->lastInputWasTouch;
+    if (mouseMode == MouseMode::Zoom && !isShift && !isTouch && !isMoveableAnnot) {
+        StartMarqueeZoom(win, x, y, key, isCtrl);
+        return;
+    }
+    // select: where there's no text, a drag selects instead of panning (#6444).
+    // hand: a drag pans over text too
+    bool panOffText = mouseMode != MouseMode::Select;
+    bool panAll = mouseMode == MouseMode::Hand;
+    bool startDrag = resizeHandle != ResizeHandle::None || isMoveableAnnot || !canCopy || isTouch ||
+                     (isShift || panAll || (!isOverText && panOffText)) && !isCtrl;
     if (startDrag) {
         StartMouseDrag(win, x, y);
     } else {
@@ -2021,6 +2044,16 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
         }
     } else {
         OnSelectionStop(win, x, y, !didDragMouse);
+        // a marquee zoom rectangle only says where to zoom. With Ctrl it stays
+        // a rectangle selection
+        if (win->marqueeZoomPending && didDragMouse && !win->marqueeZoomCtrl) {
+            win->marqueeZoomPending = false;
+            win->mouseAction = MouseAction::None;
+            Rect rc = win->selectionRect;
+            DeleteOldSelectionInfo(win, true);
+            ZoomToScreenRect(win, rc);
+            return;
+        }
         if (MouseAction::Selecting == ma && win->showSelection) {
             win->selectionMeasure = dm->CvtFromScreen(win->selectionRect).Size();
         }
@@ -2138,6 +2171,13 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
 
+    // marquee zoom: a click that isn't on a link zooms a step in, or out with Ctrl
+    if (win->marqueeZoomPending) {
+        win->marqueeZoomPending = false;
+        ZoomStepAtPoint(win, pt, win->marqueeZoomCtrl);
+        return;
+    }
+
     if (win->showSelection) {
         // A click that wasn't a drag, on empty space (clicking text starts a new
         // selection instead): drop the selection, like every other text UI does.
@@ -2249,6 +2289,14 @@ static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
             ExitFullScreen(win);
             return;
         }
+    }
+
+    // hand and marquee zoom don't select words: the second click is a press
+    // like the first
+    MouseMode mouseMode = GetMouseMode();
+    if (mouseMode == MouseMode::Hand || mouseMode == MouseMode::Zoom) {
+        OnMouseLeftButtonDown(win, x, y, key);
+        return;
     }
 
     int elementPageNo = -1;
@@ -3503,7 +3551,29 @@ static void OnPaintDocument(MainWindow* win) {
     win->ShowFrameRateDur(TimeSinceInMs(t));
 }
 
+// the cursor over the page where nothing (link, annotation, form field)
+// wants its own. MouseMode says what a drag does, and so what it shows.
 static void SetTextOrArrorCursor(DisplayModel* dm, Point pt) {
+    switch (GetMouseMode()) {
+        case MouseMode::Hand:
+            SetCursor(gCursorDrag);
+            return;
+        case MouseMode::Zoom:
+            if (HCURSOR cur = GetMagnifierCursor()) {
+                SetCursor(cur);
+                return;
+            }
+            break;
+        case MouseMode::Select:
+            // a drag selects text from anywhere on a page (#6697)
+            if (dm->ValidPageNo(dm->GetPageNoByPoint(pt))) {
+                SetCursorCached(IDC_IBEAM);
+                return;
+            }
+            break;
+        default:
+            break;
+    }
     if (dm->IsOverText(pt)) {
         SetCursorCached(IDC_IBEAM);
     } else {

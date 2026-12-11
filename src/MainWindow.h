@@ -425,6 +425,10 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     bool dragStartPending = false;
     bool textDragPending = false;  // true when mouse down on selected text, waiting for drag
     bool imageDragPending = false; // true when mouse down on image, waiting for drag
+    // MouseMode zoom: the press started a marquee zoom rectangle; with Ctrl a
+    // click zooms out and a drag is a rectangle selection
+    bool marqueeZoomPending = false;
+    bool marqueeZoomCtrl = false;
     IPageElement* imageDragElement = nullptr;
     int imageDragElementGen = 0; // engine's elementsGeneration when it was taken
     int imageDragPageNo = -1;    // page of imageDragElement for screen-rect / hotspot
