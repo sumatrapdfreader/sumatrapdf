@@ -84,7 +84,9 @@
 #define GPUI_HAVE_MACH_TASK_INFO (GPUI_OS_MAC || GPUI_OS_IOS)
 
 #if GPUI_OS_WINDOWS
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <windowsx.h>
 
@@ -4569,7 +4571,9 @@ struct MouseDownEvent : MouseButtonEvent {
     bool fromNativeSurface = false;
 };
 
-struct MouseUpEvent : MouseButtonEvent {};
+struct MouseUpEvent : MouseButtonEvent {
+    bool canceled = false;
+};
 
 struct MouseMoveEvent {
     float x = 0;
@@ -5106,6 +5110,7 @@ struct RuntimeStyle {
     Rgba legacySecondaryActive{Rgb(0xd4, 0xd4, 0xd4)};
 
     float radius = 6.f;
+    float windowRadius = 0.f;
     float fontSize = 16.f;
     ScrollbarMode scrollbarMode = ScrollbarMode::Scrolling;
     bool focusRing = true;
@@ -7430,12 +7435,14 @@ struct PaintCtx {
     const PaintDismissScope* dismissScope = nullptr;
     const PaintDismissScope* popupDismissScope = nullptr;
     Vec<ScrollRect> scrolls;
+
     Vec<TextHit> texts;
     ArenaVec<EntityId> textViewSelectionReports;
     Vec<TextHit> textSourceHits;
     Vec<PaintedTextSourceView> textSourceViews;
     int textSourceView = -1;
     Vec<SelectionSourceBlock> selectionSourceBlocks;
+    Vec<const El*> ownScrollExtent;
     const El* selectionParagraph = nullptr;
     int textContainment = 0;
     int textContainmentDepth = 0;
@@ -9512,6 +9519,9 @@ void LayoutEl(PaintCtx* ctx, El* e, float x, float y, float availW,
 void LayoutSetScrollY(El* e, float offset);
 
 void LayoutMoveEl(El* e, float x, float y);
+
+void LayoutMarkOwnScrollExtent(PaintCtx* ctx, const El* e);
+bool LayoutOwnsScrollExtent(PaintCtx* ctx, const El* e);
 Bounds BoundsIntersect(Bounds a, Bounds b);
 
 Size MeasureEl(PaintCtx* ctx, El* e, float inheritFont = 0,
@@ -10094,6 +10104,13 @@ struct Window {
     double scrollDragNotifyDue = 0;
     Listener scrollDragNotifyListener = {};
     ScrollEvent scrollDragNotifyEvent = {};
+
+    struct ScrollClampNote {
+        const El* element = nullptr;
+        Listener listener = {};
+        ScrollEvent ev = {};
+    };
+    Vec<ScrollClampNote> scrollClampNotes;
     bool longPressSelection = false;
 
     InputState* longPressInput = nullptr;
@@ -13737,7 +13754,13 @@ const float kClosedBottomStrip = 29.f;
 const float kDockDragPreviewW = 96.f;
 const float kDockDragPreviewH = 30.f;
 
+const float kDockFloatW = 420.f;
+const float kDockFloatH = 300.f;
+const float kDockFloatMinW = 180.f;
+const float kDockFloatMinH = 120.f;
+
 extern const Str kDockPanelDrag;
+extern const Str kDockFloatDrag;
 extern const Str kDockResizeDrag;
 
 struct NodeId {
@@ -14056,6 +14079,12 @@ struct DockToggleEvent {
     bool IsOpen() const { return open; }
 };
 
+struct DockFloat {
+    bool used = false;
+    int node = -1;
+    Bounds bounds = {};
+};
+
 struct DockState {
     Vec<DockPanelDef> panels;
 
@@ -14098,6 +14127,19 @@ struct DockState {
     bool resizeStartedOpen = false;
     bool resizeTrackUser = false;
 
+    bool floatEnabled = false;
+    Vec<DockFloat> floats;
+    int floatDrag = -1;
+    Point floatDragFrom = {};
+    float floatGrabX = 0;
+    float floatGrabY = 0;
+    int floatResize = -1;
+    Bounds floatResizeFrom = {};
+    float floatResizeX = 0;
+    float floatResizeY = 0;
+
+    bool tabDragActive = false;
+
     Listener onEvent;
 
     Listener onUserToggle;
@@ -14132,6 +14174,21 @@ struct DockState {
                                int64_t node);
     static void OnResizeDrag(DockState* self, Ctx* cx, const DragMoveEvent* ev);
     static void OnResizeEnd(DockState* self, Ctx* cx, const MouseUpEvent* ev);
+
+    static void OnFloatTitleDrag(DockState* self, Ctx* cx,
+                                 const DragMoveEvent* ev, int64_t ix);
+    static void OnFloatTitleDown(DockState* self, Ctx* cx,
+                                 const MouseDownEvent* ev, int64_t ix);
+    static void OnFloatTitleUp(DockState* self, Ctx* cx, const MouseUpEvent* ev,
+                               int64_t ix);
+    static void OnFloatResizeDrag(DockState* self, Ctx* cx,
+                                  const DragMoveEvent* ev, int64_t ix);
+    static void OnFloatResizeDown(DockState* self, Ctx* cx,
+                                  const MouseDownEvent* ev, int64_t ix);
+    static void OnFloatResizeUp(DockState* self, Ctx* cx,
+                                const MouseUpEvent* ev, int64_t ix);
+    static void OnFloatDockClick(DockState* self, Ctx* cx, const ClickEvent* ev,
+                                 int64_t ix);
 
     ~DockState() {
         for (int i = 0; i < len(tabGeom); i++) {
@@ -14184,6 +14241,25 @@ void DockMovePanel(DockState* s, Ctx* cx, int panelIx, int to, DockDrop drop,
 bool DockClosePanelAt(DockState* s, int node, int ix);
 bool DockMovePanelTo(DockState* s, int panelIx, int to, DockDrop drop,
                      int atIx = -1, bool activate = true);
+
+int DockFirstTabs(DockState* s, int node);
+void DockTrackDropZone(DockState* s, Ctx* cx, float x, float y,
+                       int movingFloat = -1);
+int DockFloatOfNode(const DockState* s, int node);
+int DockFloatOfPanel(const DockState* s, int panelIx);
+int DockFloatAt(const DockState* s, float x, float y, int ignored = -1);
+int DockFloatPanel(DockState* s, Ctx* cx, int panelIx, Bounds box);
+void DockUnfloat(DockState* s, Ctx* cx, int floatIx, DockPlacement where);
+void DockUnfloatTo(DockState* s, Ctx* cx, int floatIx, int target,
+                   int atIx = -1);
+void DockNotifyLayout(DockState* s, Ctx* cx);
+void DockFloatPlace(DockState* s, int floatIx, Bounds box);
+void DockFloatDragTo(DockState* s, Ctx* cx, int floatIx, float x, float y);
+void DockFloatDragEnd(DockState* s, Ctx* cx, int floatIx);
+void DockFloatResizeTo(DockState* s, Ctx* cx, int floatIx, float x, float y);
+void DockFloatResizeEnd(DockState* s, Ctx* cx, int floatIx);
+void DockFloatPrune(DockState* s);
+void DockFloatFromDragEnd(DockState* s, Ctx* cx, float x, float y);
 
 float DockTabScrollTo(float scrollX, Bounds strip, Bounds tab);
 
@@ -14238,6 +14314,16 @@ struct DockCtx {
 };
 
 using DockContext = DockCtx;
+
+struct DockFloatCtx {
+    Ctx* cx = nullptr;
+    Entity<DockState> state = {};
+    Str id = {};
+    int ix = -1;
+    Bounds bounds = {};
+    bool dragging = false;
+    bool resizing = false;
+};
 
 El* DockFrame(Ctx* cx, const DockCtx* dock, float size);
 
@@ -14335,6 +14421,10 @@ El* DockBindResizeStrip(const DockCtx* d, El* e);
 
 void DockGroupOpenMenu(const DockTabGroup* g, bool open);
 
+El* DockBindFloatTitle(const DockFloatCtx* f, El* e);
+El* DockBindFloatResize(const DockFloatCtx* f, El* e);
+El* DockBindFloatDock(const DockFloatCtx* f, El* e);
+
 struct DockRenderer {
     void* data = nullptr;
 
@@ -14359,6 +14449,9 @@ struct DockRenderer {
     El* (*dragPreview)(Ctx* cx, void* data, const DockPanelDef* def) = nullptr;
 
     float (*closedDockExtent)(void* data, const DockCtx* d) = nullptr;
+
+    El* (*floatFrame)(Ctx* cx, void* data, const DockFloatCtx* f,
+                      El* content) = nullptr;
 };
 
 using DockAreaRenderer = DockRenderer;
@@ -14637,6 +14730,11 @@ struct DockSideState {
     bool open = true;
 };
 
+struct DockFloatState {
+    int node = -1;
+    Bounds bounds = {};
+};
+
 struct DockAreaState {
 
     bool hasVersion = false;
@@ -14646,6 +14744,7 @@ struct DockAreaState {
     DockSideState left = {};
     DockSideState right = {};
     DockSideState bottom = {};
+    Vec<DockFloatState> floats;
 
     int NewNode(Str panelName);
 
@@ -24107,6 +24206,8 @@ void ThemeInstall(App* app, ThemeMode mode, const Theme& t);
 
 void ThemeSetRadius(App* app, float radius);
 
+void ThemeSetWindowRadius(App* app, float radius);
+
 float ThemeFontSize(const App* app);
 
 float WheelNotchPixels(const App* app);
@@ -30893,6 +30994,8 @@ int LocaleIndex(Str name);
 int LocaleRowCount();
 const LocaleRow* LocaleRowAt(int i);
 
+void LocaleCatalogueSet(const LocaleRow* rows, int count);
+
 }
 }
 
@@ -32175,6 +32278,8 @@ struct ContextMenuExt {
 struct AppMenuBarState {
     int selected = -1;
     int count = 0;
+
+    Entity<PopupMenuState> openedMenu = {};
     float scrollX = 0;
     FocusHandle focus = {};
     FocusHandle previousFocus = {};

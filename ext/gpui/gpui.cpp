@@ -9876,6 +9876,21 @@ El* El::ScrollFromPath() {
     scrollFromPath = true;
     return this;
 }
+void LayoutMarkOwnScrollExtent(PaintCtx* ctx, const El* e) {
+    if (!ctx || !e) return;
+    for (int i = 0; i < len(ctx->ownScrollExtent); i++) {
+        if (ctx->ownScrollExtent[i] == e) return;
+    }
+    VecAppend(ctx->ownScrollExtent, e);
+}
+
+bool LayoutOwnsScrollExtent(PaintCtx* ctx, const El* e) {
+    if (!ctx || !e) return false;
+    for (int i = 0; i < len(ctx->ownScrollExtent); i++) {
+        if (ctx->ownScrollExtent[i] == e) return true;
+    }
+    return false;
+}
 El* El::Click(int v) {
     clickId = v;
     clickFromPath = false;
@@ -13537,6 +13552,45 @@ static void WriteBackEl(LayoutCache* lc, PaintCtx* ctx, El* e, float originX,
         e->laidLayout = cached ? tl : nullptr;
         if (tl) {
             TextLayoutRelease(tl);
+        }
+    }
+
+    if (!e->input && !LayoutOwnsScrollExtent(ctx, e) &&
+        (e->style.overflowX == Overflow::Scroll ||
+         e->style.overflowY == Overflow::Scroll)) {
+        float mostY = e->contentH - e->h;
+        float mostX = e->contentW - e->w;
+        if (mostY < 0) mostY = 0;
+        if (mostX < 0) mostX = 0;
+        float offY = e->scrollY;
+        float offX = e->scrollX;
+        if (e->style.overflowY == Overflow::Scroll && offY > mostY) {
+            offY = mostY;
+        }
+        if (e->style.overflowX == Overflow::Scroll && offX > mostX) {
+            offX = mostX;
+        }
+        if (offY < 0) offY = 0;
+        if (offX < 0) offX = 0;
+        if (offY != e->scrollY || offX != e->scrollX) {
+            e->scrollY = offY;
+            e->scrollX = offX;
+            Window* win = ctx ? ctx->window : nullptr;
+            if (win && !LayoutInScratchPass() && e->onScroll.IsValid()) {
+
+                auto& notes = win->scrollClampNotes;
+                Window::ScrollClampNote note{
+                    e, e->onScroll, {e->scrollId, offY, offX}};
+                int i = 0;
+                while (i < len(notes) && notes[i].element != e) {
+                    i++;
+                }
+                if (i == len(notes)) {
+                    VecAppend(notes, note);
+                } else {
+                    notes[i] = note;
+                }
+            }
         }
     }
 
@@ -22160,7 +22214,8 @@ static void CacheClear() {
     gMaskBytes = 0;
 }
 
-static const int kCacheAge = 120;
+static const int kCacheAge = 30;
+static const int kCacheSweepEvery = 30;
 static void CacheSweep() {
     CacheEntry* old = gSweepBuf;
     for (int i = 0; i < kCacheSlots; i++) {
@@ -22305,6 +22360,9 @@ static Path* PathFor(PaintCtx* ctx, const Prim& prim, bool* owned, float* dx,
         e->lastFrame = gFrameNo;
         gStats.pathCacheHits++;
         gStats.framePathCacheHits++;
+        if (prim.kind == kPPathFill) {
+            PathRealize(ctx, e->path);
+        }
         *owned = false;
         return e->path;
     }
@@ -22317,7 +22375,9 @@ static Path* PathFor(PaintCtx* ctx, const Prim& prim, bool* owned, float* dx,
         return nullptr;
     }
 
-    PathRealize(ctx, p);
+    if (prim.kind == kPPathFill) {
+        PathRealize(ctx, p);
+    }
     gStats.framePathBuildMs += (float)((TimeNow() - started) * 1000.0);
     if (e && !e->live) {
         e->hash = cacheHash;
@@ -23037,7 +23097,8 @@ static bool EndOrderedFrame(PaintCtx* ctx, Bounds* damage) {
     if (damage) {
         *damage = skip ? Bounds{0, 0, 0, 0} : dmg;
     }
-    if (gCacheLive > kCacheSlots / 2) {
+    if (gCacheLive > kCacheSlots / 2 ||
+        (gCacheLive > 0 && gFrameNo % kCacheSweepEvery == 0)) {
         CacheSweep();
     }
     gStats.pathCacheLive = gCacheLive;
@@ -26366,6 +26427,7 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
         was.els = els;
     }
     VecClear(win->paint.scrolls);
+    VecClear(win->paint.ownScrollExtent);
     VecClear(win->paint.texts);
     VecClear(win->paint.textSourceHits);
     VecClear(win->paint.textSourceViews);
@@ -26535,6 +26597,16 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     win->paint.paintVirtualSelection = false;
     WindowSelectionRestoreReflow(win, selection);
     if (root) gFramePaintSecs = TimeNow() - tPaint0;
+
+    if (len(win->scrollClampNotes) > 0) {
+        for (int i = 0; i < len(win->scrollClampNotes); i++) {
+            Window::ScrollClampNote note = win->scrollClampNotes[i];
+            if (note.listener.IsValid()) {
+                ListenerCall(win->app, win, note.listener, &note.ev);
+            }
+        }
+        VecClear(win->scrollClampNotes);
+    }
 
     for (int i = len(win->paintedNativeSurfaces) - 1; i >= 0; i--) {
         const auto surface = win->paintedNativeSurfaces[i];
@@ -29025,6 +29097,7 @@ void WindowCancelPointerGesture(Window* win) {
     win->auxiliaryPressedId = 0;
     if (!win->mouseDown) return;
     MouseUpEvent canceled;
+    canceled.canceled = true;
     canceled.button = win->pressedButton;
     canceled.x = win->mouseX;
     canceled.y = win->mouseY;
@@ -36551,7 +36624,8 @@ El* DockBindTab(const DockTabGroup* g, int ix, El* tab) {
         if (DockNodeDroppable(s, g->node)) {
             tab->OnDrop(kDockPanelDrag,
                         ListenTo(g->state, &DockState::OnDropTab,
-                                 DockPack(g->node, ix)));
+                                 DockPack(g->node, ix)),
+                        kDockFloatDrag);
         }
     }
 
@@ -36603,8 +36677,9 @@ El* DockBindTabRest(const DockTabGroup* g, El* rest) {
     BindId(rest, DockElId(g->cx, "tabrest", g->node, 0));
     rest->customPaint = &RecordDockBarDropBounds;
     rest->customUser = &s->nodes[g->node].tabBarMergeBounds;
-    rest->OnDrop(kDockPanelDrag, ListenTo(g->state, &DockState::OnDropTabBar,
-                                          (int64_t)g->node));
+    rest->OnDrop(kDockPanelDrag,
+                 ListenTo(g->state, &DockState::OnDropTabBar, (int64_t)g->node),
+                 kDockFloatDrag);
     return rest;
 }
 
@@ -36685,7 +36760,8 @@ El* DockBindTitleDrop(const DockTabGroup* g, El* row) {
         row->customPaint = &RecordDockBarDropBounds;
         row->customUser = &s->nodes[g->node].tabBarMergeBounds;
         row->OnDrop(kDockPanelDrag,
-                    ListenTo(g->state, &DockState::OnDropTitle, g->node));
+                    ListenTo(g->state, &DockState::OnDropTitle, g->node),
+                    kDockFloatDrag);
     }
     return row;
 }
@@ -36771,6 +36847,56 @@ void DockGroupOpenMenu(const DockTabGroup* g, bool open) {
     }
 }
 
+El* DockBindFloatTitle(const DockFloatCtx* f, El* e) {
+    if (!f || !e) {
+        return e;
+    }
+    DockState* s = f->state.Get(f->cx);
+    if (!s || s->locked || f->ix < 0 || f->ix >= len(s->floats)) {
+        return e;
+    }
+    BindId(e, DockElId(f->cx, "floattitle", f->ix, 0), true);
+    e->Cursor(CursorKind::OpenHand);
+    e->OnMouseDown(
+        ListenTo(f->state, &DockState::OnFloatTitleDown, (int64_t)f->ix));
+    e->OnDragMove(
+        ListenTo(f->state, &DockState::OnFloatTitleDrag, (int64_t)f->ix));
+    e->OnMouseUp(
+        ListenTo(f->state, &DockState::OnFloatTitleUp, (int64_t)f->ix));
+    e->OnMouseUpOut(
+        ListenTo(f->state, &DockState::OnFloatTitleUp, (int64_t)f->ix));
+    e->OnDrag(kDockFloatDrag, f->ix, s);
+    return e;
+}
+
+El* DockBindFloatResize(const DockFloatCtx* f, El* e) {
+    if (!f || !e) {
+        return e;
+    }
+    BindId(e, DockElId(f->cx, "floatresize", f->ix, 0), true);
+    e->Cursor(CursorKind::ResizeUpLeftDownRight);
+    e->OnMouseDown(
+        ListenTo(f->state, &DockState::OnFloatResizeDown, (int64_t)f->ix));
+    e->OnDragMove(
+        ListenTo(f->state, &DockState::OnFloatResizeDrag, (int64_t)f->ix));
+    e->OnMouseUp(
+        ListenTo(f->state, &DockState::OnFloatResizeUp, (int64_t)f->ix));
+    e->OnMouseUpOut(
+        ListenTo(f->state, &DockState::OnFloatResizeUp, (int64_t)f->ix));
+    return e;
+}
+
+El* DockBindFloatDock(const DockFloatCtx* f, El* e) {
+    if (!f || !e) {
+        return e;
+    }
+    BindId(e, DockElId(f->cx, "floatdock", f->ix, 0), true);
+    e->TabStop(false)->StopClick();
+    e->OnClick(
+        ListenTo(f->state, &DockState::OnFloatDockClick, (int64_t)f->ix));
+    return e;
+}
+
 namespace {
 
 struct AreaCtx {
@@ -36845,7 +36971,8 @@ El* RenderTabs(const AreaCtx& ac, int node) {
 
     box->BoundsOut(&n.bounds);
     box->OnDrop(kDockPanelDrag,
-                ListenTo(ac.state, &DockState::OnDropPanel, (int64_t)node));
+                ListenTo(ac.state, &DockState::OnDropPanel, (int64_t)node),
+                kDockFloatDrag);
 
     n.tabBarMergeBounds = {};
     if (ac.r->tabBar) {
@@ -37005,6 +37132,44 @@ El* RenderDragPreview(const AreaCtx& ac) {
         ->Deferred();
 }
 
+void RenderFloats(const AreaCtx& ac, El* box) {
+    Ctx* cx = ac.cx;
+    DockState* s = ac.s;
+
+    DockFloatPrune(s);
+    for (int i = 0; i < len(s->floats); i++) {
+        const DockFloat& f = s->floats[i];
+        if (!f.used) {
+            continue;
+        }
+        int group = DockFirstTabs(s, f.node);
+        if (group < 0 || len(s->nodes[group].panel) <= 0) {
+            continue;
+        }
+        DockFloatCtx fc;
+        fc.cx = cx;
+        fc.state = ac.state;
+        fc.id = ac.id;
+        fc.ix = i;
+        fc.bounds = f.bounds;
+        fc.dragging = s->floatDrag == i;
+        fc.resizing = s->floatResize == i;
+        El* content = RenderNode(ac, f.node);
+        El* frame = ac.r->floatFrame
+                        ? ac.r->floatFrame(cx, ac.r->data, &fc, content)
+                        : nullptr;
+        if (!frame) {
+            frame = content;
+        }
+        box->Child(frame->Absolute()
+                       ->Left(f.bounds.x)
+                       ->Top(f.bounds.y)
+                       ->W(f.bounds.w)
+                       ->H(f.bounds.h)
+                       ->Deferred());
+    }
+}
+
 El* RenderDock(const AreaCtx& ac, DockPlacement p, const DockSide& side) {
     if (side.node < 0) {
         return nullptr;
@@ -37119,10 +37284,375 @@ El* DockArea::New(Ctx* cx, Str id, Entity<DockState> state,
         box->Child(right);
     }
 
+    RenderFloats(ac, box);
+
     if (El* preview = RenderDragPreview(ac)) {
         box->Child(preview);
     }
     return box;
+}
+
+}
+
+#line 1 "src/base/dock_float.cpp"
+
+namespace gpui {
+
+int DockFirstTabs(DockState* s, int node) {
+    if (!s || node < 0 || node >= len(s->nodes) || !s->nodes[node].used) {
+        return -1;
+    }
+    DockNode& n = s->nodes[node];
+    if (!n.split) {
+        return node;
+    }
+    for (int i = 0; i < len(n.child); i++) {
+        int found = DockFirstTabs(s, n.child[i]);
+        if (found >= 0) {
+            return found;
+        }
+    }
+    return -1;
+}
+
+int DockFloatOfNode(const DockState* s, int node) {
+    if (!s || node < 0) {
+        return -1;
+    }
+    for (int i = 0; i < len(s->floats); i++) {
+        if (!s->floats[i].used) {
+            continue;
+        }
+
+        for (int n = node; n >= 0 && n < len(s->nodes); n = s->nodes[n]
+                                                                .parent) {
+            if (s->floats[i].node == n) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+int DockFloatOfPanel(const DockState* s, int panelIx) {
+    int node = DockNodeOfPanel(s, panelIx);
+    return node < 0 ? -1 : DockFloatOfNode(s, node);
+}
+
+int DockFloatAt(const DockState* s, float x, float y, int ignored) {
+    if (!s) {
+        return -1;
+    }
+
+    Point local = {x - s->bounds.x, y - s->bounds.y};
+    for (int i = len(s->floats) - 1; i >= 0; i--) {
+        if (i != ignored && s->floats[i].used &&
+            s->floats[i].bounds.Contains(local)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void DockFloatPlace(DockState* s, int floatIx, Bounds box) {
+    if (!s || floatIx < 0 || floatIx >= len(s->floats) ||
+        !s->floats[floatIx].used) {
+        return;
+    }
+
+    box.w = std::max(box.w, kDockFloatMinW);
+    box.h = std::max(box.h, kDockFloatMinH);
+    if (s->bounds.w > 0) {
+        box.w = std::min(box.w, s->bounds.w);
+        box.x = std::min(box.x, s->bounds.w - box.w);
+    }
+    if (s->bounds.h > 0) {
+        box.h = std::min(box.h, s->bounds.h);
+        box.y = std::min(box.y, s->bounds.h - box.h);
+    }
+    box.x = std::max(0.f, box.x);
+    box.y = std::max(0.f, box.y);
+    s->floats[floatIx].bounds = box;
+}
+
+void DockFloatPrune(DockState* s) {
+    if (!s) {
+        return;
+    }
+    for (int i = 0; i < len(s->floats); i++) {
+        DockFloat& f = s->floats[i];
+        if (!f.used) {
+            continue;
+        }
+
+        int group = DockFirstTabs(s, f.node);
+        if (group >= 0 && len(s->nodes[group].panel) > 0) {
+            continue;
+        }
+        f.used = false;
+        if (s->floatDrag == i) {
+            s->floatDrag = -1;
+        }
+        if (s->floatResize == i) {
+            s->floatResize = -1;
+        }
+    }
+}
+
+int DockFloatPanel(DockState* s, Ctx* cx, int panelIx, Bounds box) {
+    if (!s || !s->floatEnabled || s->locked || panelIx < 0 ||
+        panelIx >= len(s->panels)) {
+        return -1;
+    }
+    int node = DockNodeOfPanel(s, panelIx);
+    if (node < 0) {
+        return -1;
+    }
+
+    int existing = DockFloatOfNode(s, node);
+    if (existing >= 0) {
+        DockFloatPlace(s, existing, box);
+        DockNotifyLayout(s, cx);
+        return existing;
+    }
+    int at = -1;
+    for (int i = 0; i < len(s->nodes[node].panel); i++) {
+        if (s->nodes[node].panel[i] == panelIx) {
+            at = i;
+            break;
+        }
+    }
+    if (at < 0) {
+        return -1;
+    }
+    if (!VecReserve(s->floats, len(s->floats) + 1)) {
+        return -1;
+    }
+    int tabs = DockNewTabs(s);
+    int split = tabs >= 0 ? DockNewSplit(s, Axis::Vertical) : -1;
+    if (split < 0 || !VecReserve(s->nodes[tabs].panel, 1) ||
+        !VecReserve(s->nodes[split].child, 1) ||
+        !VecReserve(s->nodes[split].size, 1) ||
+        !DockClosePanelAt(s, node, at)) {
+        if (tabs >= 0) s->nodes[tabs].used = false;
+        if (split >= 0) s->nodes[split].used = false;
+        return -1;
+    }
+    DockTabsAdd(s, tabs, panelIx);
+    DockSplitAdd(s, split, tabs, 0);
+    DockFloat f;
+    f.used = true;
+    f.node = split;
+    f.bounds = box;
+    VecAppend(s->floats, f);
+    int ix = len(s->floats) - 1;
+    DockFloatPlace(s, ix, box);
+    DockNotifyLayout(s, cx);
+    return ix;
+}
+
+static bool CollectFloatPanels(const DockState* s, int node, Vec<int>& panels) {
+    const DockNode& n = s->nodes[node];
+    if (!n.split) return VecAppendVec(panels, n.panel);
+    for (int child : n.child) {
+        if (!CollectFloatPanels(s, child, panels)) return false;
+    }
+    return true;
+}
+
+void DockUnfloatTo(DockState* s, Ctx* cx, int floatIx, int target, int atIx) {
+    if (!s || s->locked || floatIx < 0 || floatIx >= len(s->floats) ||
+        !s->floats[floatIx].used || target < 0 || target >= len(s->nodes) ||
+        !s->nodes[target].used || s->nodes[target].split ||
+        DockFloatOfNode(s, target) == floatIx) {
+        return;
+    }
+    Vec<int> moving;
+    if (!CollectFloatPanels(s, s->floats[floatIx].node, moving) ||
+        !VecReserve(s->nodes[target].panel,
+                    len(s->nodes[target].panel) + len(moving))) {
+        return;
+    }
+    for (int panel : moving) {
+        if (DockMovePanelTo(s, panel, target, DockDrop::Center, atIx) &&
+            atIx >= 0) {
+            atIx++;
+        }
+    }
+    DockFloatPrune(s);
+    DockNotifyLayout(s, cx);
+}
+
+void DockUnfloat(DockState* s, Ctx* cx, int floatIx, DockPlacement where) {
+    if (!s || s->locked || floatIx < 0 || floatIx >= len(s->floats) ||
+        !s->floats[floatIx].used) {
+        return;
+    }
+    DockSide* side = DockSideOf(s, where);
+    int& root = side ? side->node : s->center;
+    int target = DockFirstTabs(s, root);
+    if (target >= 0) {
+        DockUnfloatTo(s, cx, floatIx, target);
+        return;
+    }
+    root = s->floats[floatIx].node;
+    s->floats[floatIx] = {};
+    if (side) side->open = true;
+    DockNotifyLayout(s, cx);
+}
+
+void DockFloatDragTo(DockState* s, Ctx* cx, int floatIx, float x, float y) {
+    if (!s || floatIx < 0 || floatIx >= len(s->floats) ||
+        !s->floats[floatIx].used) {
+        return;
+    }
+
+    Bounds b = s->floats[floatIx].bounds;
+    b.x = x - s->floatGrabX - s->bounds.x;
+    b.y = y - s->floatGrabY - s->bounds.y;
+    DockFloatPlace(s, floatIx, b);
+    Notify(cx);
+}
+
+void DockFloatDragEnd(DockState* s, Ctx* cx, int floatIx) {
+    if (!s || s->floatDrag != floatIx) {
+        return;
+    }
+    s->floatDrag = -1;
+    s->dropNode = -1;
+    s->dropFromPending = false;
+    DockFloatPrune(s);
+    Bounds box = s->floats[floatIx].bounds;
+    if (box.x != s->floatDragFrom.x || box.y != s->floatDragFrom.y) {
+        DockNotifyLayout(s, cx);
+    } else {
+        Notify(cx);
+    }
+}
+
+void DockFloatResizeTo(DockState* s, Ctx* cx, int floatIx, float x, float y) {
+    if (!s || floatIx < 0 || floatIx >= len(s->floats) ||
+        !s->floats[floatIx].used) {
+        return;
+    }
+
+    Bounds b = s->floatResizeFrom;
+    b.w = s->floatResizeFrom.w + (x - s->floatResizeX);
+    b.h = s->floatResizeFrom.h + (y - s->floatResizeY);
+    DockFloatPlace(s, floatIx, b);
+    Notify(cx);
+}
+
+void DockFloatResizeEnd(DockState* s, Ctx* cx, int floatIx) {
+    if (!s || s->floatResize != floatIx) {
+        return;
+    }
+    s->floatResize = -1;
+    Bounds box = s->floats[floatIx].bounds;
+    const Bounds& start = s->floatResizeFrom;
+    if (box.x != start.x || box.y != start.y || box.w != start.w ||
+        box.h != start.h) {
+        DockNotifyLayout(s, cx);
+    } else {
+        Notify(cx);
+    }
+}
+
+void DockFloatFromDragEnd(DockState* s, Ctx* cx, float x, float y) {
+    if (!s || !s->floatEnabled || !cx) {
+        return;
+    }
+
+    for (int i = 0; i < len(s->nodes); i++) {
+        const DockNode& n = s->nodes[i];
+        if (n.used && !n.split && n.bounds.Contains({x, y})) {
+            return;
+        }
+    }
+    const DragPayload* drag = WindowActiveDrag(cx);
+    if (!drag || !base::StrEq(drag->kind, kDockPanelDrag) || drag->data != s) {
+        return;
+    }
+    int panelIx = drag->ix;
+    if (panelIx < 0 || panelIx >= len(s->panels)) {
+        return;
+    }
+    Bounds box;
+    box.w = kDockFloatW;
+    box.h = kDockFloatH;
+
+    box.x = x - s->bounds.x - box.w / 2;
+    box.y = y - s->bounds.y - 14.f;
+    DockFloatPanel(s, cx, panelIx, box);
+}
+
+void DockState::OnFloatTitleDown(DockState* self, Ctx* cx,
+                                 const MouseDownEvent* ev, int64_t ix) {
+    if (!self || !ev || ev->button != MouseButton::Left || ix < 0 ||
+        ix >= len(self->floats) || !self->floats[(int)ix].used) {
+        return;
+    }
+    self->floatDrag = (int)ix;
+    Bounds start = self->floats[(int)ix].bounds;
+    self->floatDragFrom = {start.x, start.y};
+    self->floatGrabX = ev->x - ev->el.x;
+    self->floatGrabY = ev->y - ev->el.y;
+    (void)cx;
+}
+
+void DockState::OnFloatTitleDrag(DockState* self, Ctx* cx,
+                                 const DragMoveEvent* ev, int64_t ix) {
+    if (!self || !ev || self->floatDrag != (int)ix) {
+        return;
+    }
+    DockFloatDragTo(self, cx, (int)ix, ev->event.x, ev->event.y);
+
+    DockTrackDropZone(self, cx, ev->event.x, ev->event.y, (int)ix);
+}
+
+void DockState::OnFloatTitleUp(DockState* self, Ctx* cx, const MouseUpEvent* ev,
+                               int64_t ix) {
+    (void)ev;
+    if (self) {
+        DockFloatDragEnd(self, cx, (int)ix);
+    }
+}
+
+void DockState::OnFloatResizeDown(DockState* self, Ctx* cx,
+                                  const MouseDownEvent* ev, int64_t ix) {
+    if (!self || !ev || ev->button != MouseButton::Left || ix < 0 ||
+        ix >= len(self->floats) || !self->floats[(int)ix].used) {
+        return;
+    }
+    self->floatResize = (int)ix;
+    self->floatResizeFrom = self->floats[(int)ix].bounds;
+    self->floatResizeX = ev->x;
+    self->floatResizeY = ev->y;
+    (void)cx;
+}
+
+void DockState::OnFloatResizeDrag(DockState* self, Ctx* cx,
+                                  const DragMoveEvent* ev, int64_t ix) {
+    if (!self || !ev || self->floatResize != (int)ix) {
+        return;
+    }
+    DockFloatResizeTo(self, cx, (int)ix, ev->event.x, ev->event.y);
+}
+
+void DockState::OnFloatResizeUp(DockState* self, Ctx* cx,
+                                const MouseUpEvent* ev, int64_t ix) {
+    (void)ev;
+    if (self) {
+        DockFloatResizeEnd(self, cx, (int)ix);
+    }
+}
+
+void DockState::OnFloatDockClick(DockState* self, Ctx* cx, const ClickEvent* ev,
+                                 int64_t ix) {
+    (void)ev;
+    if (self) {
+        DockUnfloat(self, cx, (int)ix, DockPlacement::Center);
+    }
 }
 
 }
@@ -37998,6 +38528,7 @@ void DockAreaState::Clear() {
     left = DockSideState{};
     right = DockSideState{};
     bottom = DockSideState{};
+    VecClear(floats);
 }
 
 int DockAreaState::NewNode(Str panelName) {
@@ -38131,7 +38662,20 @@ bool DockAreaStateParse(Arena* a, Str json, DockAreaState* out) {
               DockPlacement::Right);
     ParseDock(a, JsonGet(root, "bottom_dock"), out, &out->bottom,
               DockPlacement::Bottom);
-    return out->center >= 0;
+    const JsonValue* floats = JsonGet(root, "floats");
+    const JsonValue* first =
+        floats && floats->kind == JsonKind::Array ? floats->first : nullptr;
+    for (const JsonValue* f = first; f; f = f->next) {
+        int node = ParseNode(a, JsonGet(f, "panel"), out);
+        if (node >= 0) {
+            Bounds bounds{(float)JsonNumber(JsonGet(f, "x")),
+                          (float)JsonNumber(JsonGet(f, "y")),
+                          (float)JsonNumber(JsonGet(f, "width"), kDockFloatW),
+                          (float)JsonNumber(JsonGet(f, "height"), kDockFloatH)};
+            VecAppend(out->floats, DockFloatState{node, bounds});
+        }
+    }
+    return out->center >= 0 || len(out->floats) > 0;
 }
 
 static void base_dock_state_WriteNode(JsonWriter* w, const char* key, const DockAreaState* s,
@@ -38205,6 +38749,19 @@ void DockAreaStateWrite(const DockAreaState* s, StrBuilder* out) {
     WriteDock(&w, "left_dock", s, s->left);
     WriteDock(&w, "right_dock", s, s->right);
     WriteDock(&w, "bottom_dock", s, s->bottom);
+    if (len(s->floats) > 0) {
+        w.BeginArray("floats");
+        for (const DockFloatState& f : s->floats) {
+            w.BeginObject(nullptr);
+            base_dock_state_WriteNode(&w, "panel", s, f.node);
+            w.Number("x", f.bounds.x);
+            w.Number("y", f.bounds.y);
+            w.Number("width", f.bounds.w);
+            w.Number("height", f.bounds.h);
+            w.EndObject();
+        }
+        w.EndArray();
+    }
     w.EndObject();
 }
 
@@ -38296,6 +38853,13 @@ void DockDump(const DockState* s, DockAreaState* out) {
     DumpSide(s, out, s->left, DockPlacement::Left, &out->left);
     DumpSide(s, out, s->right, DockPlacement::Right, &out->right);
     DumpSide(s, out, s->bottom, DockPlacement::Bottom, &out->bottom);
+    for (const DockFloat& f : s->floats) {
+        if (!f.used) continue;
+        int node = DumpNode(s, out, f.node);
+        if (node >= 0) {
+            VecAppend(out->floats, DockFloatState{node, f.bounds});
+        }
+    }
 }
 
 static int PanelForName(DockState* s, const PanelStateNode* saved, Arena* a,
@@ -38411,7 +38975,10 @@ static void LoadSide(DockState* s, const DockAreaState* st,
 bool DockLoad(DockState* s, const DockAreaState* st, Arena* a,
               El* (*invalidRender)(Ctx* cx, void* data), App* app, Window* win,
               Entity<DockState> dockArea) {
-    if (!s || !st || st->center < 0) {
+    if (!s || !st || (st->center < 0 && len(st->floats) == 0)) {
+        return false;
+    }
+    if (len(st->floats) > 0 && !VecReserve(s->floats, len(st->floats))) {
         return false;
     }
     s->hasVersion = st->hasVersion;
@@ -38424,20 +38991,33 @@ bool DockLoad(DockState* s, const DockAreaState* st, Arena* a,
     s->zoomPanel = -1;
     s->dropNode = -1;
     s->menuNode = -1;
+    VecClear(s->floats);
+    s->floatDrag = s->floatResize = -1;
+    s->tabDragActive = false;
     s->left = DockSide{};
     s->right = DockSide{};
     s->bottom = DockSide{};
     s->left.node = -1;
     s->right.node = -1;
     s->bottom.node = -1;
-    s->center =
-        LoadNode(s, st, st->center, a, invalidRender, app, win, dockArea);
+    s->center = st->center >= 0 ? LoadNode(s, st, st->center, a, invalidRender,
+                                           app, win, dockArea)
+                                : DockNewTabs(s);
     LoadSide(s, st, st->left, a, invalidRender, &s->left, app, win, dockArea);
     LoadSide(s, st, st->right, a, invalidRender, &s->right, app, win, dockArea);
     LoadSide(s, st, st->bottom, a, invalidRender, &s->bottom, app, win,
              dockArea);
+    for (const DockFloatState& f : st->floats) {
+        int node =
+            LoadNode(s, st, f.node, a, invalidRender, app, win, dockArea);
+        if (node >= 0) {
+            VecAppend(s->floats, DockFloat{true, node, f.bounds});
+            DockFloatPlace(s, len(s->floats) - 1, f.bounds);
+        }
+    }
 
     DockNormalize(s);
+    DockFloatPrune(s);
     return s->center >= 0;
 }
 
@@ -38448,6 +39028,7 @@ bool DockLoad(DockState* s, const DockAreaState* st, Arena* a,
 namespace gpui {
 
 const Str kDockPanelDrag = StrL("dock-panel");
+const Str kDockFloatDrag = StrL("dock-float");
 const Str kDockResizeDrag = StrL("dock-resize");
 
 static uint64_t gNextDockDragSession = 1;
@@ -38624,6 +39205,10 @@ static void DockEmit(DockState* s, Ctx* cx, const DockEvent& ev = {}) {
     Notify(cx);
 }
 
+void DockNotifyLayout(DockState* s, Ctx* cx) {
+    if (cx) DockEmit(s, cx);
+}
+
 static void DockReportUserToggle(DockState* s, Ctx* cx, DockPlacement p,
                                  bool wasOpen) {
     DockSide* side = DockSideOf(s, p);
@@ -38682,7 +39267,9 @@ static int DockNewNode(DockState* s) {
             return i;
         }
     }
-    VecAppend(s->nodes, DockNode{});
+    if (!VecAppend(s->nodes, DockNode{})) {
+        return -1;
+    }
     DockNode& added = s->nodes[len(s->nodes) - 1];
     added.id = id;
     added.used = true;
@@ -38791,6 +39378,12 @@ static void DockReplaceRoot(DockState* s, int oldNode, int newNode) {
     if (s->right.node == oldNode) {
         s->right.node = newNode;
     }
+    for (DockFloat& floating : s->floats) {
+        if (floating.used && floating.node == oldNode) {
+            floating.node = newNode;
+            floating.used = newNode >= 0;
+        }
+    }
 }
 
 static void DockReplace(DockState* s, int oldNode, int newNode) {
@@ -38817,7 +39410,8 @@ static void DockPrune(DockState* s, int node) {
     }
     DockNode& n = s->nodes[node];
     if (n.split) {
-        if (len(n.child) == 1) {
+        if (len(n.child) == 1 &&
+            (n.parent >= 0 || DockFloatOfNode(s, node) < 0)) {
             int only = n.child[0];
             DockReplace(s, node, only);
             n.used = false;
@@ -38828,7 +39422,7 @@ static void DockPrune(DockState* s, int node) {
         }
         return;
     }
-    if (len(n.panel) == 0 && n.parent >= 0) {
+    if (len(n.panel) == 0 && (n.parent >= 0 || DockFloatOfNode(s, node) >= 0)) {
         DockRemoveNode(s, node);
     }
 }
@@ -38866,7 +39460,8 @@ static void DockRemoveNode(DockState* s, int node) {
 
 static bool DockIsRootNode(const DockState* s, int node) {
     return s->center == node || s->left.node == node ||
-           s->bottom.node == node || s->right.node == node;
+           s->bottom.node == node || s->right.node == node ||
+           (s->nodes[node].parent < 0 && DockFloatOfNode(s, node) >= 0);
 }
 
 static void DockSpliceChild(DockState* s, int node, int at) {
@@ -39607,7 +40202,7 @@ bool DockNodeLocked(const DockState* s, int node) {
         return true;
     }
 
-    return s->nodes[node].parent < 0;
+    return s->nodes[node].parent < 0 && DockFloatOfNode(s, node) < 0;
 }
 
 bool DockIsLastPanel(const DockState* s, int node) {
@@ -39845,20 +40440,22 @@ void DockState::OnToggleSide(DockState* self, Ctx* cx, const ClickEvent*,
     DockReportUserToggle(self, cx, p, wasOpen);
 }
 
-void DockState::OnTabDragMove(DockState* self, Ctx* cx,
-                              const DragMoveEvent* ev) {
-    if (!base::StrEq(ev->drag.kind, kDockPanelDrag) || self->locked) {
+void DockTrackDropZone(DockState* self, Ctx* cx, float x, float y,
+                       int movingFloat) {
+    if (!self || !cx) {
         return;
     }
 
     int found = -1;
+    Point pointer = {x, y};
+    int topFloat = DockFloatAt(self, x, y, movingFloat);
     for (int i = 0; i < len(self->nodes); i++) {
         const DockNode& n = self->nodes[i];
         if (!n.used || n.split) {
             continue;
         }
-        Point pointer = {ev->event.x, ev->event.y};
-        if (n.bounds.Contains(pointer)) {
+        int owner = DockFloatOfNode(self, i);
+        if (owner == topFloat && n.bounds.Contains(pointer)) {
 
             if (!n.tabBarMergeBounds.Contains(pointer)) found = i;
             break;
@@ -39866,7 +40463,7 @@ void DockState::OnTabDragMove(DockState* self, Ctx* cx,
     }
     DockDrop at = DockDrop::Center;
     if (found >= 0) {
-        at = DockDropAt(self->nodes[found].bounds, ev->event.x, ev->event.y);
+        at = DockDropAt(self->nodes[found].bounds, x, y);
     }
     if (self->dropNode == found && self->dropAt == at) {
         return;
@@ -39883,22 +40480,54 @@ void DockState::OnTabDragMove(DockState* self, Ctx* cx,
     Notify(cx);
 }
 
+void DockState::OnTabDragMove(DockState* self, Ctx* cx,
+                              const DragMoveEvent* ev) {
+    if (!base::StrEq(ev->drag.kind, kDockPanelDrag) || self->locked) {
+        return;
+    }
+
+    self->tabDragActive =
+        self->floatEnabled && ev->drag.ix >= 0 && ev->drag.data == self;
+    DockTrackDropZone(self, cx, ev->event.x, ev->event.y);
+}
+
 static void DockDropEnd(DockState* self) {
     self->dropNode = -1;
     self->dropFromPending = false;
 }
 
-void DockState::OnTabDragEnd(DockState* self, Ctx* cx, const MouseUpEvent*) {
-    if (self->dropNode < 0) {
+void DockState::OnTabDragEnd(DockState* self, Ctx* cx, const MouseUpEvent* ev) {
+    if (!self) {
         return;
     }
+    bool hadDrop = self->dropNode >= 0;
     DockDropEnd(self);
-    Notify(cx);
+    if (self->tabDragActive) {
+        self->tabDragActive = false;
+
+        if (!hadDrop && ev && !ev->canceled && cx && cx->win &&
+            cx->win->pressedMoved) {
+            DockFloatFromDragEnd(self, cx, ev->x, ev->y);
+        }
+    }
+    if (hadDrop) {
+        Notify(cx);
+    }
 }
 
 static bool DockOwnsDrag(const DockState* self, const DragPayload& drag) {
     return base::StrEq(drag.kind, kDockPanelDrag) && drag.ix >= 0 &&
            drag.data == self;
+}
+
+static bool DockDropFloat(DockState* s, Ctx* cx, const DropEvent* ev, int node,
+                          int at = -1) {
+    if (!StrEq(ev->drag.kind, kDockFloatDrag)) return false;
+    DockDropEnd(s);
+    if (ev->drag.data == s && s->zoomPanel < 0) {
+        DockUnfloatTo(s, cx, ev->drag.ix, node, at);
+    }
+    return true;
 }
 
 static bool DockEmitItemDrop(DockState* self, Ctx* cx, const DropEvent* ev,
@@ -39927,6 +40556,7 @@ static bool DockEmitItemDrop(DockState* self, Ctx* cx, const DropEvent* ev,
 void DockState::OnDropPanel(DockState* self, Ctx* cx, const DropEvent* ev,
                             int64_t node) {
     if (DockEmitItemDrop(self, cx, ev, (int)node, true)) return;
+    if (DockDropFloat(self, cx, ev, (int)node)) return;
     if (!DockOwnsDrag(self, ev->drag)) {
         return;
     }
@@ -39938,6 +40568,9 @@ void DockState::OnDropPanel(DockState* self, Ctx* cx, const DropEvent* ev,
 void DockState::OnDropTab(DockState* self, Ctx* cx, const DropEvent* ev,
                           int64_t nodeAndIx) {
     if (DockEmitItemDrop(self, cx, ev, DockUnpackNode(nodeAndIx))) return;
+    if (DockDropFloat(self, cx, ev, DockUnpackNode(nodeAndIx),
+                      DockUnpackIx(nodeAndIx)))
+        return;
     if (!DockOwnsDrag(self, ev->drag)) {
         return;
     }
@@ -39950,6 +40583,7 @@ void DockState::OnDropTab(DockState* self, Ctx* cx, const DropEvent* ev,
 void DockState::OnDropTitle(DockState* self, Ctx* cx, const DropEvent* ev,
                             int64_t node) {
     if (DockEmitItemDrop(self, cx, ev, (int)node)) return;
+    if (DockDropFloat(self, cx, ev, (int)node)) return;
     if (!DockOwnsDrag(self, ev->drag)) {
         return;
     }
@@ -39960,6 +40594,7 @@ void DockState::OnDropTitle(DockState* self, Ctx* cx, const DropEvent* ev,
 void DockState::OnDropTabBar(DockState* self, Ctx* cx, const DropEvent* ev,
                              int64_t node) {
     if (DockEmitItemDrop(self, cx, ev, (int)node)) return;
+    if (DockDropFloat(self, cx, ev, (int)node)) return;
     if (!DockOwnsDrag(self, ev->drag)) {
         return;
     }
@@ -91779,6 +92414,8 @@ El* TextView::IntoEl() {
                                       ->ScrollId((int)key)
                                       ->OnScroll(onScroll)
                                       ->Child(element);
+
+        if (cx->win) LayoutMarkOwnScrollExtent(&cx->win->paint, scrollBox);
         element = scrollBox;
         Entity<ScrollBounceMetrics> met =
             ScrollBounceMetricsEntity(cx, StrL("text-view-bounce"), true);
@@ -95653,6 +96290,8 @@ El* VirtualList::New(Ctx* cx, Str id, const VirtualListOpts& o) {
         paint->layoutKey = h;
     }
     El* e = New(cx, id)->ClipY()->ClipX();
+
+    if (cx->win) LayoutMarkOwnScrollExtent(&cx->win->paint, e);
 
     if (o.layoutAxis == Axis::Horizontal) {
         e->ScrollX(offset)->ScrollY(o.scrollY);
@@ -113385,8 +114024,8 @@ static El* ui_dock_SkinDock(Ctx* cx, void*, const DockCtx* d, El* content) {
 }
 
 static El* ui_dock_SkinDropIndicator(Ctx* cx, void*, Bounds) {
-    return Div(cx->a)
-        ->Bg(BackgroundOpacity(ThemeNow(cx->app).tokens.primary, 0.2f));
+
+    return Div(cx->a)->Bg(ThemeNow(cx->app).tokens.dropTarget);
 }
 
 static El* SkinDragPreview(Ctx* cx, void*, const DockPanelDef* def) {
@@ -113401,12 +114040,89 @@ static float SkinClosedDockExtent(void*, const DockCtx* dock) {
                : 0;
 }
 
+static El* SkinFloatFrame(Ctx* cx, void*, const DockFloatCtx* f, El* content) {
+    Arena* a = cx->a;
+    const Theme& th = ThemeNow(cx->app);
+    DockState* s = f->state.Get(cx);
+    Str title = {};
+    if (s && f->ix >= 0 && f->ix < len(s->floats)) {
+        int group = DockFirstTabs(s, s->floats[f->ix].node);
+        int active = group >= 0 ? DockActiveIx(s, group) : -1;
+        if (group >= 0 && active >= 0 && active < len(s->nodes[group].panel)) {
+            int panelIx = s->nodes[group].panel[active];
+            if (panelIx >= 0 && panelIx < len(s->panels)) {
+                const DockPanelDef& p = s->panels[panelIx];
+                title = len(p.title) > 0 ? p.title : p.name;
+            }
+        }
+    }
+    El* box = Div(a)
+                  ->FlexCol()
+                  ->SizeFull()
+                  ->ClipX()
+                  ->ClipY()
+                  ->Bg(th.tokens.background)
+                  ->Border(1, th.border)
+                  ->Radius(th.radiusLg);
+
+    if (BoxShadow* sh = ArenaNew<BoxShadow>(a)) {
+        sh->y = 6;
+        sh->blur = 18;
+        sh->spread = 0;
+        sh->color = Rgba{0, 0, 0, 70};
+        box->Shadows(sh, 1);
+    }
+
+    El* strip = Div(a)
+                    ->FlexRow()
+                    ->W(kFill)
+                    ->H(28)
+                    ->Shrink0()
+                    ->ItemsCenter()
+                    ->Gap(6)
+                    ->PadX(8)
+                    ->Bg(th.tokens.tabBar)
+                    ->BorderB(1, th.border);
+    strip->Child(IconEl(a, IconName::SquareTerminal, 13)->Fg(th.mutedFg));
+    strip->Child(TextEl(a, title)->Font(12)->Medium()->Fg(th.foreground));
+    strip->Child(Div(a)->Flex1());
+    El* back =
+        Div(a)
+            ->W(18)
+            ->H(18)
+            ->ItemsCenter()
+            ->JustifyCenter()
+            ->Radius(3)
+            ->Cursor(CursorKind::Pointer)
+            ->HoverBg(RgbaMix(th.tokens.tabBar.color, th.foreground, 0.12f))
+            ->Child(IconEl(a, IconName::PanelLeftClose, 13)->Fg(th.mutedFg));
+    strip->Child(DockBindFloatDock(f, back));
+    DockBindFloatTitle(f, strip);
+
+    El* corner =
+        Div(a)
+            ->Absolute()
+            ->Right(2)
+            ->Bottom(2)
+            ->W(14)
+            ->H(14)
+            ->ItemsCenter()
+            ->JustifyCenter()
+            ->Child(IconEl(a, IconName::ResizeCorner, 12)->Fg(th.mutedFg));
+
+    box->Child(strip);
+    box->Child(Div(a)->Flex1()->MinH(0)->W(kFill)->Child(content));
+    box->Child(DockBindFloatResize(f, corner));
+    return box;
+}
+
 static const DockRenderer& ThemedRenderer() {
     static const DockRenderer r = {
         nullptr, SkinFrame, nullptr, nullptr, SkinSplitHandle, ui_dock_SkinDock,
         SkinTabGroupFrame, SkinTabContent, ui_dock_SkinTabBar,
 
-        nullptr, ui_dock_SkinDropIndicator, SkinDragPreview, SkinClosedDockExtent};
+        nullptr, ui_dock_SkinDropIndicator, SkinDragPreview, SkinClosedDockExtent,
+        SkinFloatFrame};
     return r;
 }
 
@@ -116514,6 +117230,14 @@ extern const int kLocaleRowCount;
 
 static int gLocale = 0;
 
+static const LocaleRow* gExtraRows = nullptr;
+static int gExtraCount = 0;
+
+void LocaleCatalogueSet(const LocaleRow* rows, int count) {
+    gExtraRows = rows;
+    gExtraCount = rows ? (count > 0 ? count : 0) : 0;
+}
+
 int LocaleCount() {
     return kLocaleCount;
 }
@@ -116579,6 +117303,19 @@ static const LocaleRow* FindRow(Str key) {
 Str Tr(const char* key) {
     if (!key || !key[0]) {
         return {};
+    }
+
+    for (int i = 0; i < gExtraCount; i++) {
+        const LocaleRow& extra = gExtraRows[i];
+        if (!extra.values || !StrEq(Str(extra.key), Str(key))) {
+            continue;
+        }
+        const char* v = extra.values[gLocale];
+        if (!v) {
+            v = extra.values[0];
+        }
+        if (v) return Str(v);
+        break;
     }
     const LocaleRow* row = FindRow(Str(key));
     if (!row) {
@@ -123979,6 +124716,34 @@ AppMenuBar* AppMenuBar::Menu(Str title, PopupMenu* menu) {
     return this;
 }
 
+static void SyncAppMenuBarPopup(AppMenuBarState* s, Ctx* cx,
+                                const ArenaVec<AppMenuBarItem>& items) {
+    Entity<PopupMenuState> next;
+    if (s->selected >= 0 && s->selected < len(items) &&
+        items[s->selected].menu) {
+        next = items[s->selected].menu->state;
+    }
+    PopupMenuState* opened = s->openedMenu.Get(cx);
+    if (!(next.id == s->openedMenu.id)) {
+        if (opened && opened->open) {
+            PopupMenuDismiss(opened, cx);
+        }
+        s->openedMenu = next;
+        if (PopupMenuState* popup = next.Get(cx)) {
+            PopupMenuOpen(popup, cx);
+        }
+    } else if (opened && !opened->open) {
+
+        FocusHandle focused = WindowFocused(cx->win);
+        if (focused.IsValid() &&
+            !FocusHandleContainsFocused(cx->win, s->focus)) {
+            s->previousFocus = {};
+        }
+        AppMenuBarSelect(s, cx, -1);
+        s->openedMenu = {};
+    }
+}
+
 El* AppMenuBar::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
     AppMenuBarState* s = state.Get(cx);
@@ -123988,6 +124753,7 @@ El* AppMenuBar::IntoEl() {
     }
     if (s) {
         s->count = len(items);
+        SyncAppMenuBarPopup(s, cx, items);
     }
 
     IdScope scope(cx, id);
@@ -124004,6 +124770,10 @@ El* AppMenuBar::IntoEl() {
         bar->ScrollX(s->scrollX)
             ->ScrollFromPath()
             ->OnScroll(ListenTo(state, &AppMenuBarState::OnScroll));
+
+        if (s->openedMenu.IsValid()) {
+            bar->HideScrollbarX();
+        }
         ScrollableMask::ApplyVerticalWheel(bar);
     }
     if (s) {
@@ -143305,6 +144075,7 @@ static void ThemeSyncRuntime(App* app, const AppThemeState* state) {
     style.legacySecondaryHover = ui.secondaryHover;
     style.legacySecondaryActive = ui.secondaryActive;
     style.radius = ui.radius;
+    style.windowRadius = ui.windowRadius;
     style.fontSize = ui.fontSize;
     style.scrollbarMode = ui.scrollbarMode;
     style.focusRing = ui.focusRing;
@@ -143763,6 +144534,18 @@ void ThemeSetRadius(App* app, float radius) {
         t->radiusLg = radius > 0 ? radius + 2 : 0;
 
         t->radiusFull = radius > 0 ? kRadiusFull : 0;
+    }
+    ThemeDidChange(app, state);
+}
+
+void ThemeSetWindowRadius(App* app, float radius) {
+    AppThemeState* state = ThemeStateOf(app);
+    if (!state) {
+        return;
+    }
+    float value = radius > 0 ? radius : 0.f;
+    for (int i = 0; i < 2; i++) {
+        state->active[i].windowRadius = value;
     }
     ThemeDidChange(app, state);
 }
@@ -147249,7 +148032,15 @@ static El* ControlIcon(Ctx* cx, IconName icon, int clickId, Listener onClose) {
     Arena* a = cx->a;
     const Theme& th = ThemeNow(cx->app);
     bool isClose = clickId == ClickWinClose;
-
+    Rgba hoverFg = th.secondaryFg;
+    if (isClose) {
+        hoverFg = th.dangerFg;
+        int bg = RgbLuma709(th.danger.r, th.danger.g, th.danger.b);
+        int fg = RgbLuma709(hoverFg.r, hoverFg.g, hoverFg.b);
+        if (fg - bg < 128 && bg - fg < 128) {
+            hoverFg = bg > 127 ? Rgb(0, 0, 0) : Rgb(0xff, 0xff, 0xff);
+        }
+    }
     El* cell = Div(a)
                    ->W(kTitleBarHeight)
                    ->H(kFill)
@@ -147257,7 +148048,7 @@ static El* ControlIcon(Ctx* cx, IconName icon, int clickId, Listener onClose) {
                    ->ItemsCenter()
                    ->JustifyCenter()
                    ->HoverBg(isClose ? th.danger : th.secondaryHover)
-                   ->HoverFg(isClose ? th.dangerFg : th.secondaryFg);
+                   ->HoverFg(hoverFg);
 
     bool customClose =
         isClose && onClose.fn && base::PlatTitleBarCloseIsElement();
@@ -283657,6 +284448,7 @@ struct WinTouchpad;
 
 struct PlatWindow {
     HWND hwnd = nullptr;
+    int cornerPreference = -1;
     HWND nativeOverlay = nullptr;
     HWND nativeOverlayInput = nullptr;
     bool nativeOverlayWantsInput = false;
@@ -283814,7 +284606,7 @@ static float DrawDpi(UINT monitorDpi) {
     return monitorDpi > 0 ? (float)monitorDpi : 96.f;
 }
 
-static float HostDpi(HWND hwnd) {
+static UINT NativeWindowDpi(HWND hwnd) {
     static GetDpiForWindowFn getDpiForWindow = nullptr;
     if (!getDpiForWindow) {
         HMODULE user = GetModuleHandleW(L"user32.dll");
@@ -283826,7 +284618,12 @@ static float HostDpi(HWND hwnd) {
             getDpiForWindow = kNoDpiFn;
         }
     }
-    return DrawDpi(getDpiForWindow != kNoDpiFn ? getDpiForWindow(hwnd) : 96);
+    UINT dpi = getDpiForWindow != kNoDpiFn ? getDpiForWindow(hwnd) : 96;
+    return dpi ? dpi : 96;
+}
+
+static float HostDpi(HWND hwnd) {
+    return DrawDpi(NativeWindowDpi(hwnd));
 }
 
 static float SystemDpi() {
@@ -283837,11 +284634,14 @@ static float SystemDpi() {
     return DrawDpi(getDpiForSystem ? getDpiForSystem() : 96);
 }
 
+static void ConfigureDwmCorners(Window* win, HWND hwnd);
+
 static void RenderFrame(Window* win) {
     HWND hwnd = Hwnd(win);
     if (!hwnd || IsIconic(hwnd)) {
         return;
     }
+    ConfigureDwmCorners(win, hwnd);
     RECT rc = {};
     GetClientRect(hwnd, &rc);
     win->paint.dpi = HostDpi(hwnd);
@@ -283854,16 +284654,31 @@ static void RenderFrame(Window* win) {
                     PxToDip(&win->paint, pxH));
 }
 
-static int BorderPx() {
-    return GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
-}
-
-static int BorderYPx() {
-    return GetSystemMetrics(SM_CYFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+static int FrameBorderPx(HWND hwnd, int axisMetric) {
+    using MetricsForDpi = int(WINAPI*)(int, UINT);
+    static auto metrics = (MetricsForDpi)GetProcAddress(
+        GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi");
+    if (metrics) {
+        UINT dpi = NativeWindowDpi(hwnd);
+        return metrics(axisMetric, dpi) + metrics(SM_CXPADDEDBORDER, dpi);
+    }
+    return GetSystemMetrics(axisMetric) + GetSystemMetrics(SM_CXPADDEDBORDER);
 }
 
 static bool ClientDecorated(Window* win) {
     return win->opts.clientTitleBar || win->opts.borderless;
+}
+
+static void ConfigureDwmCorners(Window* win, HWND hwnd) {
+    if (!ClientDecorated(win) || !win->plat) {
+        return;
+    }
+
+    int preference = RuntimeStyleNow(win->app).windowRadius > 0 ? 2 : 1;
+    if (win->plat->cornerPreference != preference) {
+        DwmSetWindowAttribute(hwnd, 33, &preference, sizeof(preference));
+        win->plat->cornerPreference = preference;
+    }
 }
 
 static DWORD WinStyle(const WinOpts& opts) {
@@ -285822,49 +286637,55 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam,
                 break;
             }
             auto* p = (NCCALCSIZE_PARAMS*)lParam;
-            LONG top = p->rgrc[0].top;
-            DefWindowProcW(hwnd, msg, wParam, lParam);
-            p->rgrc[0].top = top;
             if (IsZoomed(hwnd)) {
-                p->rgrc[0].top += BorderYPx();
+                LONG top = p->rgrc[0].top;
+                DefWindowProcW(hwnd, msg, wParam, lParam);
+                p->rgrc[0].top = top + FrameBorderPx(hwnd, SM_CYFRAME);
             }
 
             return WVR_REDRAW;
         }
         case WM_NCHITTEST: {
             LRESULT hit = DefWindowProcW(hwnd, msg, wParam, lParam);
-            if (hit != HTCLIENT) {
+
+            if (hit != HTCLIENT && !ClientDecorated(win)) {
                 return hit;
             }
             POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             ScreenToClient(hwnd, &pt);
-
-            if (ClientDecorated(win) && win->opts.resizable &&
-                !IsZoomed(hwnd) && pt.y < BorderYPx()) {
-                RECT rc = {};
-                GetClientRect(hwnd, &rc);
-                if (pt.x < BorderPx()) {
-                    return HTTOPLEFT;
-                }
-                if (pt.x >= rc.right - BorderPx()) {
-                    return HTTOPRIGHT;
-                }
-                return HTTOP;
-            }
             float dipX = PxToDip(&win->paint, pt.x);
             float dipY = PxToDip(&win->paint, pt.y);
-            switch (WindowChromeHit(win, dipX, dipY)) {
-                case ClickWinMin:
-                    return HTMINBUTTON;
-                case ClickWinMax:
-                    return HTMAXBUTTON;
-                case ClickWinClose:
-                    return HTCLOSE;
-                case ClickWinCaption:
-                    return HTCAPTION;
-                default:
-                    return HTCLIENT;
+            int chrome = WindowChromeHit(win, dipX, dipY);
+
+            if (chrome == ClickWinMin) return HTMINBUTTON;
+            if (chrome == ClickWinMax) return HTMAXBUTTON;
+            if (chrome == ClickWinClose) return HTCLOSE;
+
+            if (ClientDecorated(win) && win->opts.resizable &&
+                !IsZoomed(hwnd)) {
+                RECT rc = {};
+                GetClientRect(hwnd, &rc);
+                if (!PtInRect(&rc, pt)) {
+                    return hit;
+                }
+                int borderX = FrameBorderPx(hwnd, SM_CXFRAME);
+                int borderY = FrameBorderPx(hwnd, SM_CYFRAME);
+                bool left = pt.x < borderX;
+                bool right = pt.x >= rc.right - borderX;
+                bool top = pt.y < borderY;
+                bool bottom = pt.y >= rc.bottom - borderY;
+                if (left || right || top || bottom) {
+                    if (left && top) return HTTOPLEFT;
+                    if (right && top) return HTTOPRIGHT;
+                    if (left && bottom) return HTBOTTOMLEFT;
+                    if (right && bottom) return HTBOTTOMRIGHT;
+                    if (left) return HTLEFT;
+                    if (right) return HTRIGHT;
+                    if (top) return HTTOP;
+                    return HTBOTTOM;
+                }
             }
+            return chrome == ClickWinCaption ? HTCAPTION : HTCLIENT;
         }
         case WM_SETTINGCHANGE:
 
