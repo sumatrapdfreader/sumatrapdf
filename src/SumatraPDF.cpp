@@ -18412,6 +18412,15 @@ ContinueOpenWindow:
             goto Exit;
         }
     }
+    // showing a window can dispatch incoming sent messages: a DDE [CmdExit]
+    // handled there closes and frees it
+    if (!IsMainWindowValid(win)) {
+        logf("WinMain: window closed during startup, windows left: %d\n", len(gWindows));
+        if (len(gWindows) == 0) {
+            goto Exit;
+        }
+        win = gWindows[0];
+    }
     if (flags.configureRestrictedUse) {
         ShowConfigureRestrictedUseDialog(win);
     }
