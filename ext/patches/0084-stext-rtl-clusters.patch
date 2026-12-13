@@ -42,8 +42,8 @@ index cd99ae926..6cde0110c 100644
 +#define STEXT_CLUSTER_CONT 0x8000 /* fz_stext_char.flags is 16 bits; mupdf uses up to 1024 */
 +
  /* FontDescriptor ascent/descent is sometimes the font-wide glyph bbox
-  * (Cambria Math: 3.12 / -2.46). Past 3em that box is not a text metric:
-  * use the glyph ink for the vertical edges, or 0.8/-0.2 when the ink is
+  * (Cambria Math: 3.12 / -2.46 in #6348, Source Han Sans CN: 1.81 / -1.05
+  * in #6710). Past 2em that box is not a text metric; real ones, CJK
 @@ -477,6 +486,8 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
  	ch->size = size;
  	ch->font = fz_keep_font(ctx, font);

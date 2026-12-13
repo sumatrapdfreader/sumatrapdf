@@ -1,25 +1,31 @@
-Tall font metrics: selection quads use glyph ink
+Tall font metrics: selection quads use a 1em box grown to glyph ink
 
-A FontDescriptor sometimes stores the font-wide glyph bbox. Cambria
-Math in #6348 is Ascent 3117 / Descent -2464, 5.6em, and every glyph
-inherited that, so the highlight covered the next line. Past 3em the
-vertical edges come from the glyph ink (or 0.8/-0.2 when that ink is
-empty or still taller). Horizontal advances are unchanged, and a font
-under 3em keeps ascender/descender.
+A FontDescriptor sometimes stores the font-wide glyph bbox as its
+Ascent/Descent. Cambria Math in #6348 is 3117 / -2464, 5.6em; Source
+Han Sans CN in #6710 is 1808 / -1048, 2.86em. Every glyph inherited
+that, so the highlight covered the lines around it. Past 2em, which no
+real text metric reaches, each glyph gets the 0.8/-0.2 box, grown to
+its ink when the ink is taller (a big integral) but capped by the font
+box. The ink alone is not used: it would make a period or CJK "one" a
+sliver. Horizontal advances are unchanged, and a font under 2em keeps
+ascender/descender.
 
 diff --git a/source/fitz/stext-device.c b/source/fitz/stext-device.c
-index 124676bf6..cd99ae926 100644
+index 124676b..1541e65 100644
 --- a/source/fitz/stext-device.c
 +++ b/source/fitz/stext-device.c
-@@ -444,6 +444,18 @@ add_line_to_block(fz_context *ctx, fz_stext_page *page, fz_stext_block *block, c
+@@ -444,6 +444,21 @@ add_line_to_block(fz_context *ctx, fz_stext_page *page, fz_stext_block *block, c
  #define NON_ACCURATE_GLYPH_ADDED_SPACE (-2)
  #define NON_ACCURATE_GLYPH (-1)
  
 +/* FontDescriptor ascent/descent is sometimes the font-wide glyph bbox
-+ * (Cambria Math: 3.12 / -2.46). Past 3em that box is not a text metric:
-+ * use the glyph ink for the vertical edges, or 0.8/-0.2 when the ink is
-+ * empty or still that tall. Advances stay on the origin. */
-+#define STEXT_TALL_FONT_EM 3.0f
++ * (Cambria Math: 3.12 / -2.46 in #6348, Source Han Sans CN: 1.81 / -1.05
++ * in #6710). Past 2em that box is not a text metric; real ones, CJK
++ * included, stay well under it. Then every glyph gets the 0.8/-0.2 em box,
++ * grown to its ink when that is taller (a big integral) but never past
++ * the font box. A box from the ink alone would make thin glyphs such as
++ * a period or CJK "one" a sliver. Advances stay on the origin. */
++#define STEXT_TALL_FONT_EM 2.0f
 +
 +static int
 +font_span_tall(fz_context *ctx, fz_font *font)
@@ -30,7 +36,7 @@ index 124676bf6..cd99ae926 100644
  static fz_stext_char *
  add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_matrix trm, fz_font *font, float size, int c, int glyph, fz_point *p, fz_point *q, int bidi, int color, int synthetic, int flags, int dev_flags)
  {
-@@ -479,13 +491,7 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
+@@ -479,13 +494,7 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
  			/* Added space, in accurate mode. */
  			a.y = d.y = 0;
  		}
@@ -45,28 +51,23 @@ index 124676bf6..cd99ae926 100644
  		{
  			/* Any glyph in accurate mode */
  			bounds = fz_bound_glyph(ctx, font, glyph, fz_identity);
-@@ -493,6 +499,32 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
+@@ -493,6 +502,27 @@ add_char_to_line(fz_context *ctx, fz_stext_page *page, fz_stext_line *line, fz_m
  			a.y = bounds.y1;
  			d.y = bounds.y0;
  		}
 +		else if (font_span_tall(ctx, font))
 +		{
-+			float gh = 0;
++			a.y = 0.8f;
++			d.y = -0.2f;
 +			if (glyph >= 0)
 +			{
 +				bounds = fz_bound_glyph(ctx, font, glyph, fz_identity);
 +				bounded = 1;
-+				gh = bounds.y1 - bounds.y0;
-+			}
-+			if (gh > 0.01f && gh <= STEXT_TALL_FONT_EM)
-+			{
-+				a.y = bounds.y1;
-+				d.y = bounds.y0;
-+			}
-+			else
-+			{
-+				a.y = 0.8f;
-+				d.y = -0.2f;
++				if (bounds.y1 - bounds.y0 > 0.01f)
++				{
++					a.y = fz_max(a.y, fz_min(bounds.y1, fz_font_ascender(ctx, font)));
++					d.y = fz_min(d.y, fz_max(bounds.y0, fz_font_descender(ctx, font)));
++				}
 +			}
 +		}
 +		else
@@ -78,7 +79,7 @@ index 124676bf6..cd99ae926 100644
  		if (dev_flags & FZ_STEXT_ACCURATE_SIDE_BEARINGS)
  		{
  			if (!bounded)
-@@ -859,7 +891,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int
+@@ -859,7 +889,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int
  	/* Don't advance pen or break lines for either no-glyph or marking non-spacing characters in a cluster */
  	if (cur_line && (glyph == -1 || ucdn_get_general_category(c) == UCDN_GENERAL_CATEGORY_MN))
  	{
@@ -87,7 +88,7 @@ index 124676bf6..cd99ae926 100644
  		dev->lastbidi = bidi;
  		dev->lastchar = c;
  		dev->lastline = cur_line;
-@@ -1039,7 +1071,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int
+@@ -1039,7 +1069,7 @@ fz_add_stext_char_imp(fz_context *ctx, fz_stext_device *dev, fz_font *font, int
  	if (c != ' ' && add_space && !(dev->flags & FZ_STEXT_INHIBIT_SPACES))
  		add_char_to_line(ctx, page, cur_line, trm, font, size, ' ', (dev->flags & FZ_STEXT_ACCURATE_BBOXES) ? NON_ACCURATE_GLYPH_ADDED_SPACE : NON_ACCURATE_GLYPH, &dev->pen, &p, bidi, dev->color, add_space, flags, dev->flags);
  
