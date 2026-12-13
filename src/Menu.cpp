@@ -1901,6 +1901,10 @@ void RebuildMenuBarButtons(MainWindow* win) {
     while (SendMessageW(hwndMb, TB_DELETEBUTTON, 0, 0)) {
     }
 
+    // the default padding (7 x 6) is in pixels: at 200% the gap between items
+    // is about one space (#6704). Height already follows the font.
+    SendMessageW(hwndMb, TB_SETPADDING, 0, MAKELPARAM(DpiScale(7), 6));
+
     HMENU menu = win->menu;
     int count = GetMenuItemCount(menu);
     if (count <= 0) {
