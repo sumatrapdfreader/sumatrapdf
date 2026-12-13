@@ -2280,15 +2280,15 @@ const globalPrefs: Field[] = [
     "TreeFontSize",
     Int,
     0,
-    "font size for bookmarks and favorites tree views, in pixels; 0 means the Windows default. " +
-      "Not scaled by the display scaling",
+    "font size for bookmarks and favorites tree views, in pixels at 100% display scaling; 0 means " +
+      "UIFontSize, else the default",
   ).ver("3.3"),
   field(
     "UIFontSize",
     Int,
     0,
-    "overrides the font size used for menus, toolbar and dialogs, in pixels; 0 means the " +
-      "Windows default. Not scaled by the display scaling",
+    "font size of the menu bar, menus, tabs, toolbar and sidebar, in pixels at 100% display scaling; " +
+      "0 means the default. Dialogs keep their own size",
   ).ver("3.6"),
   field(
     "DisableAntiAlias",

@@ -1271,11 +1271,13 @@ struct Settings {
     // the toolbar itself is a few pixels taller
     int toolbarSize;
     // font size for bookmarks and favorites tree views, in pixels; 0 means
-    // the Windows default. Not scaled by the display scaling
-    int treeFontSize;
-    // overrides the font size used for menus, toolbar and dialogs, in
-    // pixels; 0 means the Windows default. Not scaled by the display
+    // UIFontSize, else the Windows default. Not scaled by the display
     // scaling
+    int treeFontSize;
+    // font size of the main window's text (menu bar, tabs, toolbar,
+    // sidebar, find bar and notifications), in pixels; 0 means the Windows
+    // default. Drop-down menus and dialogs keep their own size. Not scaled
+    // by the display scaling
     int uIFontSize;
     // how much a single zoom in / zoom out step changes the zoom, as a
     // percentage of the current zoom level. If 0 or negative, zooming

@@ -1914,23 +1914,49 @@ static void UnderlineMenuBarTitle(gp::Ctx* cx, gp::El* bar, int barIdx, gp::Str 
     text->Underlines(span, 1);
 }
 
-// ng: AppMenuBar's titles are 14 dips in a 1.5rem box; UIFontSize resizes
-// them, as it does orig's menu font
+// ng: AppMenuBar's titles sit in a 1.5rem box; with a bigger UIFontSize the
+// box grows with the menu bar (ScaleMenuItemFonts sizes the text)
 static void SizeMenuBarTitles(gp::El* bar) {
-    float fontPx = AppUiFontPx(kMenuBarFontPx);
-    if (!bar || fontPx == kMenuBarFontPx) {
+    if (!bar || AppUiFontPx(kMenuBarFontPx) == kMenuBarFontPx) {
         return;
     }
     float boxDy = (float)(MenuBarDy() - 4);
     for (gp::El* wrap = bar->first; wrap; wrap = wrap->next) {
-        gp::El* box = wrap->first;
-        gp::El* text = box ? box->first : nullptr;
-        if (!text || text->kind != gp::ElKind::Text) {
-            continue;
+        if (gp::El* box = wrap->first) {
+            box->H(boxDy);
         }
-        box->H(boxDy);
-        text->Font(fontPx);
     }
+}
+
+static void ScaleTextUnder(gp::El* el, float k) {
+    for (gp::El* c = el->first; c; c = c->next) {
+        if (c->style.fontSize > 0) {
+            c->style.fontSize = roundf(c->style.fontSize * k);
+        }
+        ScaleTextUnder(c, k);
+    }
+}
+
+// ng: gpui draws the menu bar's titles and every popup menu row (the menus,
+// the context menus, the toolbar's drop-downs) in 14-dip text. UIFontSize
+// scales that text; a row has only a minimum height, so it grows to fit.
+// A submenu hangs under its row and is scaled once, with it. The popup's
+// width was measured for the 14-dip text, so it is scaled too; true when
+// `el` holds a row.
+static bool ScaleMenuItemFonts(gp::El* el, float k) {
+    bool hasRow = false;
+    for (gp::El* c = el->first; c; c = c->next) {
+        if (c->accessibility.role == gp::AccessibilityRole::MenuItem) {
+            ScaleTextUnder(c, k);
+            hasRow = true;
+        } else if (ScaleMenuItemFonts(c, k)) {
+            hasRow = true;
+            if (c->style.width > 0) {
+                c->style.width = roundf(c->style.width * k);
+            }
+        }
+    }
+    return hasRow;
 }
 
 // ng: gpui's AppMenuBar has no Alt access keys, so the '&' in a label is
@@ -4235,6 +4261,10 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     }
     if (annotList) {
         root->Child(annotList);
+    }
+    float menuFontPx = AppUiFontPx(kMenuBarFontPx);
+    if (menuFontPx != kMenuBarFontPx) {
+        ScaleMenuItemFonts(root, menuFontPx / kMenuBarFontPx);
     }
 
     return root;
