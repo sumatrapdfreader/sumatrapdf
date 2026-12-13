@@ -31,9 +31,9 @@ export function lintCommitMsg(msg: string): string[] {
   if (/\.$/.test(subject)) {
     errs.push("subject must not end with a period");
   }
-  const fixes = /\bfixes #\d+/i.exec(subject);
-  if (fixes && !/ \(fixes #\d+\)$/.test(subject)) {
-    errs.push("an issue fix subject ends with '(fixes #<number>)'");
+  const fixes = /\bfix(es|ed) #\d+/i.exec(subject);
+  if (fixes && !/ \(fix(es|ed) #\d+\)$/.test(subject)) {
+    errs.push("an issue fix subject ends with '(fixed #<number>)'");
   }
   if (lines.length > 1 && lines[1]!.trim() !== "") {
     errs.push("second line must be blank");
