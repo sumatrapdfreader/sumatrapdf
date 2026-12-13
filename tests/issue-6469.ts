@@ -2,7 +2,7 @@
 // 2: the Rotate buttons' tooltips showed the menu's "&" ("Rotate &Left")
 // 4: Close Other Tabs (or Left / Right) from a command left the tab bar blank:
 //    the strip rebuilt its tabs and was never repainted
-// 5: Go To Home Page and New Tab were missing from the command palette
+// 5: Go to Home Page and New Tab were missing from the command palette
 // 6: the thumbnails sidebar drew only whole rows, leaving the strip below empty
 // 7: a click in the thumbnails sidebar drew the keyboard's dotted focus ring
 //

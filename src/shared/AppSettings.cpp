@@ -450,7 +450,7 @@ void ApplySettingsToOpenWindows() {
         }
         // LoadSettings re-creates custom commands (themes, external viewers,
         // selection handlers, shortcuts) with fresh command ids. Menus still
-        // hold the old ids unless rebuilt - without this, e.g. "Set theme ..."
+        // hold the old ids unless rebuilt - without this, e.g. "Set Theme ..."
         // does nothing until restart (issue #5822).
         bool customCaption = SettingsUseTabs() || !gSettings->showCaption;
         if (!win->isQuickLook && !gPluginMode && !gMyWindowWasEmbedded && customCaption != win->tabsInTitlebar) {
@@ -1216,7 +1216,7 @@ TempStr ZoomLevelStr(float zoom) {
         return Tr("Fit Visible");
     }
     if (zoom == kZoomShrinkToFit) {
-        return Tr("Shrink To Fit");
+        return Tr("Shrink to Fit");
     }
     if (zoom == kZoomFitByOrientation) {
         return Tr("Fit by Orientation");

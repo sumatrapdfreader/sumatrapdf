@@ -1135,8 +1135,8 @@ const annotations: Field[] = [
     "SignatureImage",
     Str,
     null,
-    "image (e.g. a transparent .png of your signature) that Sign With Image stamps on the page. " +
-      "If not set, or the file is missing, Sign With Image asks for an image",
+    "image (e.g. a transparent .png of your signature) that Sign with Image stamps on the page. " +
+      "If not set, or the file is missing, Sign with Image asks for an image",
   ).ver("3.7"),
   field(
     "PopupFontSize",
@@ -2012,7 +2012,7 @@ const globalPrefs: Field[] = [
     "AutoGenerateTOC",
     Bool,
     false,
-    "if true, a PDF without an outline gets a table of contents built from numbered headings in its text, and an EPUB without one from the headings of its chapters (Generate Table Of Contents command does it on demand)",
+    "if true, a PDF without an outline gets a table of contents built from numbered headings in its text, and an EPUB without one from the headings of its chapters (Generate Table of Contents command does it on demand)",
   ).ver("3.7"),
   field("ShowStartPage", Bool, true, "if true, show a list of frequently read documents when no document is loaded"),
   field("DisableCrashReports", Bool, false, "keep crash reports local and disable automatic diagnostic uploads").ver(

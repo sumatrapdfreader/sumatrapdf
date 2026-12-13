@@ -388,8 +388,8 @@ MenuDef menuDefTrim[] = {
         TrN("Trim Pages to Selection"),
         CmdTrimPagesToSelection,
     },
-    {TrN("Crop Pages To Selection..."), CmdBatchCropPages},
-    {TrN("Crop This Page To Selection"), CmdCropCurrentPage},
+    {TrN("Crop Pages to Selection..."), CmdBatchCropPages},
+    {TrN("Crop This Page to Selection"), CmdCropCurrentPage},
     {TrN("Lock Selection Aspect Ratio"), CmdLockSelectionRatio},
     {TrN("Preview Crops"), CmdToggleCropPreview},
     {
@@ -993,8 +993,8 @@ MenuDef menuDefSelection[] = {
         TrN("&Trim Pages to Selection"),
         CmdTrimPagesToSelection,
     },
-    {TrN("Crop Pages To Selection..."), CmdBatchCropPages},
-    {TrN("Crop This Page To Selection"), CmdCropCurrentPage},
+    {TrN("Crop Pages to Selection..."), CmdBatchCropPages},
+    {TrN("Crop This Page to Selection"), CmdCropCurrentPage},
     {TrN("Lock Selection Aspect Ratio"), CmdLockSelectionRatio},
     {
         TrN("Count &Words"),
@@ -1405,7 +1405,7 @@ MenuDef menuDefDocumentOperations[] = {
         CmdInsertBlankPage,
     },
     {
-        TrN("Insert Pages From PDF..."),
+        TrN("Insert Pages from PDF..."),
         CmdInsertPdfPages,
     },
     {
@@ -1697,7 +1697,7 @@ MenuDef menuDefContextToc[] = {
     {TrN("Add PDF Bookmark..."), CmdAddPdfBookmark},
     {TrN("Add Child Bookmark..."), CmdAddPdfBookmarkChild},
     {TrN("Rename Bookmark..."), CmdRenamePdfBookmark},
-    {TrN("Set Bookmark To Current Page"), CmdSetPdfBookmarkPage},
+    {TrN("Set Bookmark to Current Page"), CmdSetPdfBookmarkPage},
     {TrN("Move Bookmark Up"), CmdMovePdfBookmarkUp},
     {TrN("Move Bookmark Down"), CmdMovePdfBookmarkDown},
     {TrN("Indent Bookmark"), CmdIndentPdfBookmark},

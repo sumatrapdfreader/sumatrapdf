@@ -1,4 +1,4 @@
-// Sign With Image stamps the Annotations.SignatureImage image on the page
+// Sign with Image stamps the Annotations.SignatureImage image on the page
 // without asking for a file (a file picker would block this test).
 //
 // Run: bun tests/sign-with-image.ts [--no-build]

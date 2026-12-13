@@ -1,4 +1,4 @@
-// Ad-hoc test for the "Create Image Annotation From Clipboard" feature
+// Ad-hoc test for the "Create Image Annotation from Clipboard" feature
 // (CmdCreateAnnotImageFromClipboard): pasting a clipboard image into a PDF as an
 // image Stamp annotation.
 //

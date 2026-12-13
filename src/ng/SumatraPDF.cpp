@@ -364,7 +364,7 @@ void ApplySettingsToWindowsUi() {
         }
         // LoadSettings re-creates custom commands (themes, external viewers,
         // selection handlers, shortcuts) with fresh command ids. Menus still
-        // hold the old ids unless rebuilt - without this, e.g. "Set theme '...'"
+        // hold the old ids unless rebuilt - without this, e.g. "Set Theme '...'"
         // does nothing until restart (issue #5822).
         RebuildMenuBar(win);
         ReCreateToolbar(win);
@@ -5510,7 +5510,7 @@ void ReplaceImageFromFile(MainWindow* win, IPageElement* imageEl) {
     ReplaceImageFromPath(win, tab, pageNo, imageIdx, path);
 }
 
-// the tab Insert Pages From PDF... was picked for
+// the tab Insert Pages from PDF... was picked for
 struct PdfPagesPick {
     MainWindow* win = nullptr;
     WindowTab* tab = nullptr;
@@ -5525,7 +5525,7 @@ static void OnPdfPagesPicked(PdfPagesPick* p, Str path) {
     InsertPdfPagesInTab(p->tab, path);
 }
 
-// Insert Pages From PDF...: the PDF comes from the command's argument or a
+// Insert Pages from PDF...: the PDF comes from the command's argument or a
 // file dialog
 static void InsertPdfPagesCmd(MainWindow* win, CustomCommand* cmd) {
     WindowTab* tab = win->CurrentTab();

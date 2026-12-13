@@ -1,6 +1,6 @@
 // An EPUB with no table of contents (no nav document, no NCX) gets one from
 // the headings of its chapters, when AutoGenerateTOC is on or on demand with
-// Generate Table Of Contents. An <h3> after an <h1> nests under it.
+// Generate Table of Contents. An <h3> after an <h1> nests under it.
 // An EPUB whose NCX is missing still gets the table of contents of its nav
 // document, instead of failing to open.
 //
@@ -146,7 +146,7 @@ export async function testit(): Promise<void> {
     }
   }
 
-  // 4. Generate Table Of Contents builds it on demand, setting off
+  // 4. Generate Table of Contents builds it on demand, setting off
   const { proc, client, frame } = await launchControlled(["-appdata", off, headings]);
   try {
     await client.waitForRenderIdle();
@@ -156,7 +156,7 @@ export async function testit(): Promise<void> {
       (rows) => rows.includes("Part Two") && rows.includes("Section A"),
       { timeoutMs: 8_000 * SLOW_BUILD_FACTOR, error: (rows) => `${name}: on-demand TOC not shown:\n${rows}` },
     );
-    console.log(`${name}: Generate Table Of Contents filled the sidebar`);
+    console.log(`${name}: Generate Table of Contents filled the sidebar`);
 
     // the items go to their headings: Part Two (3rd) is in the second
     // chapter, Deep (4th, with an id) is past Part Two's start

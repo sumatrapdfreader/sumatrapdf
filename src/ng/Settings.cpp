@@ -489,8 +489,8 @@ static const StructInfo gAnnotationsInfo = {
     "newly created file attachment annotations. If not set, the PDF engine's default (red) is used\0icon shown for "
     "text (sticky note) annotations: comment, help, insert, key, new paragraph, note or paragraph. If not set, note is "
     "used\0author recorded on newly created annotations. If not set, the Windows user name is used; set it to (none) "
-    "to leave the author out entirely\0image (e.g. a transparent .png of your signature) that Sign With Image stamps "
-    "on the page. If not set, or the file is missing, Sign With Image asks for an image\0font size of the card that "
+    "to leave the author out entirely\0image (e.g. a transparent .png of your signature) that Sign with Image stamps "
+    "on the page. If not set, or the file is missing, Sign with Image asks for an image\0font size of the card that "
     "shows an annotation's text when it is clicked, in pixels; 0 uses UIFontSize. Not scaled by the display scaling",
     false};
 static_assert(dimof(gAnnotationsFields) == 28);
@@ -1515,7 +1515,7 @@ const StructInfo gSettingsInfo = {
     "the bottom of an annotation tooltip as \"Author: <author>\"\0if true, show page numbers (labels) right-aligned on "
     "bookmark / table-of-contents entries\0if true, long bookmark / table-of-contents entries wrap to the sidebar's "
     "width instead of being cut off\0if true, a PDF without an outline gets a table of contents built from numbered "
-    "headings in its text, and an EPUB without one from the headings of its chapters (Generate Table Of Contents "
+    "headings in its text, and an EPUB without one from the headings of its chapters (Generate Table of Contents "
     "command does it on demand)\0if true, show a list of frequently read documents when no document is loaded\0keep "
     "crash reports local and disable automatic diagnostic uploads\0width of the favorites / bookmarks sidebar in "
     "screen pixels, as last resized (0 means the default)\0scrollbar mode: smart (overlay scrollbar with auto-hide), "

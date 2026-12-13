@@ -1,14 +1,17 @@
 /**
- * Check that translated menu item labels use Title Case.
+ * Check that menu item labels and command names use Title Case.
  *
  * Menu labels are Tr("...") / TrN("...") strings in:
  *   - MenuDef arrays (`MenuDef menuDefFoo[] = { ... };`)
  *   - statements calling a menu API (AppendMenuW, MenuSetText, MenuAppend*, ...)
- *   - kMenuFuncs: functions that build labels in variables before they reach a menu
+ *   - kMenuFuncs: functions that build labels in variables before they reach a
+ *     menu, or that name the same thing a menu item does (ZoomLevelStr)
+ * Command names (shown in the Command Palette) are in cmd/gen-commands.ts; after
+ * -fix there, run bun cmd/gen-commands.ts to regenerate src/shared/Commands.cpp.
  *
  * Title Case (Windows / macOS guidelines): capitalize every word except
  * articles, coordinating conjunctions and short prepositions, unless first or
- * last. All-caps / mixed-case words (PDF, DjVu), format specifiers and text
+ * last; the word after "Zoom: " counts as first. All-caps / mixed-case words (PDF, DjVu), format specifiers and text
  * after '\t' (shortcuts) are left alone.
  *
  * Usage:
@@ -22,6 +25,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const srcDir = path.join(import.meta.dir, "..", "src");
+const genCommandsPath = path.join(import.meta.dir, "gen-commands.ts");
 
 // lowercase in the middle of a label
 const kMinorWords = new Set([
@@ -69,6 +73,7 @@ const kMenuFuncs: [string, string][] = [
   ["Menu.cpp", "MenuUpdatePrintItem"],
   ["shared/StripGroups.cpp", "GroupMenuTitleTemp"],
   ["shared/AnnotFilterToolbarCommon.cpp", "AnnotListMenuItems"],
+  ["shared/AppSettings.cpp", "ZoomLevelStr"],
 ];
 
 // "static void Foo(int x) {" at column 0 -> "Foo"
@@ -111,13 +116,15 @@ export function toTitleCase(label: string): string {
   const wordIdx = parts.map((p, i) => (/\S/.test(p) && firstLetter(p) >= 0 ? i : -1)).filter((i) => i >= 0);
   const first = wordIdx[0];
   const last = wordIdx[wordIdx.length - 1];
+  // "Zoom: To Selection": a word after a ':' starts a new phrase
+  const starts = new Set(wordIdx.filter((i, k) => i === first || parts[wordIdx[k - 1]!]!.endsWith(":")));
   for (const i of wordIdx) {
     // hyphenated parts are words too: "Auto-hide" -> "Auto-Hide", but "E-mail" stays
     const sub = parts[i]!.split("-");
     parts[i] = sub
       .map((w, j) => {
         if (j > 0 && letters(sub[j - 1]!).length === 1) return w;
-        return titleWord(w, (i === first && j === 0) || (i === last && j === sub.length - 1));
+        return titleWord(w, (starts.has(i) && j === 0) || (i === last && j === sub.length - 1));
       })
       .join("-");
   }
@@ -199,16 +206,36 @@ function processFile(file: string, fix: boolean, findings: Finding[]): void {
   if (fix && changed) writeFileSync(file, lines.join("\n"));
 }
 
+// command names: `"CmdFoo", "Foo Bar",` lines in gen-commands.ts
+function processGenCommands(fix: boolean, findings: Finding[]): void {
+  const lines = readFileSync(genCommandsPath, "utf8").split("\n");
+  let changed = false;
+  for (let i = 0; i < lines.length; i++) {
+    lines[i] = lines[i]!.replace(
+      /^(\s*"Cmd\w+", ")((?:[^"\\]|\\.)+)(",)/,
+      (m, pre: string, name: string, post: string) => {
+        const fixed = toTitleCase(name);
+        if (fixed === name) return m;
+        findings.push({ file: "../cmd/gen-commands.ts", line: i + 1, label: name, fixed });
+        changed = true;
+        return pre + fixed + post;
+      },
+    );
+  }
+  if (fix && changed) writeFileSync(genCommandsPath, lines.join("\n"));
+}
+
 function main(): void {
   const fix = process.argv.includes("-fix");
   const findings: Finding[] = [];
   for (const f of listCppFiles(srcDir)) processFile(f, fix, findings);
+  processGenCommands(fix, findings);
 
   for (const f of findings) {
     console.log(`${f.file}:${f.line}: "${f.label}" -> "${f.fixed}"`);
   }
   const verb = fix ? "fixed" : "need fixing (run with -fix)";
-  console.log(`${findings.length} menu label(s) ${verb}`);
+  console.log(`${findings.length} menu label(s) / command name(s) ${verb}`);
   if (!fix && findings.length > 0) process.exitCode = 1;
 }
 

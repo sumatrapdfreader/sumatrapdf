@@ -209,7 +209,7 @@ static void ServerPromoTest() {
 
 // a command link's tooltip is what the command does, not its name
 static void LinkTooltipTest() {
-    utassert(str::Eq(LinkTooltipTemp(StrL("CmdInstallPrereleaseUpdate")), StrL("Install Pre-release Update")));
+    utassert(str::Eq(LinkTooltipTemp(StrL("CmdInstallPrereleaseUpdate")), StrL("Install Pre-Release Update")));
     // arguments after the command name
     Str desc = GetCommandDescription(CmdFixDefaultApp);
     utassert(len(desc) > 0 && str::Eq(LinkTooltipTemp(StrL("CmdFixDefaultApp .pdf")), desc));

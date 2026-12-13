@@ -1,6 +1,6 @@
 // Test for issue #3585: manually set the part of the pages that is shown.
 //
-// Trim Pages To Selection shows on every page only what the selection covers;
+// Trim Pages to Selection shows on every page only what the selection covers;
 // Show Whole Pages undoes it. The page is four colour quadrants with a line of
 // text in the top-left (red) one: after trimming to the selected text the page
 // is laid out as a wide, short strip and only red (and the text) is visible.
@@ -104,7 +104,7 @@ export async function testit(): Promise<void> {
 
     const trimmed = await pageAspect(client);
     if (trimmed < 3) {
-      throw new Error(`Trim Pages To Selection should lay out a wide strip, got aspect ${trimmed}`);
+      throw new Error(`Trim Pages to Selection should lay out a wide strip, got aspect ${trimmed}`);
     }
     if (!IS_MAC) {
       const canvas = findCanvas(frame);

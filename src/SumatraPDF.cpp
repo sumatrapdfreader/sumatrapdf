@@ -10771,7 +10771,7 @@ static TempStr PickPdfFilePathTemp(HWND hwnd) {
     return ToUtf8Temp(pathW);
 }
 
-// Insert Pages From PDF...: the PDF comes from the command's argument or a
+// Insert Pages from PDF...: the PDF comes from the command's argument or a
 // file dialog
 static void InsertPdfPagesCmd(MainWindow* win, CustomCommand* cmd) {
     WindowTab* tab = win->CurrentTab();
@@ -13210,7 +13210,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             if (!engine || !EngineSupportsAnnotations(engine)) {
                 return 0;
             }
-            // Sign With Image stamps Annotations.SignatureImage without asking
+            // Sign with Image stamps Annotations.SignatureImage without asking
             TempStr path{};
             Str sigPath = gSettings->annotations.signatureImage;
             if (cmdId == CmdSignWithImage && len(sigPath) > 0 && file::Exists(sigPath)) {

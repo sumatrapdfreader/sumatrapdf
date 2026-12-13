@@ -2504,7 +2504,7 @@ void ToggleReadColumns(MainWindow* win) {
     }
 }
 
-// a PDF shown trimmed, by Trim Pages To Selection or Trim Empty Margins
+// a PDF shown trimmed, by Trim Pages to Selection or Trim Empty Margins
 bool CanSaveTrimmedPages(MainWindow* win) {
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
     if (!dm || !EngineMupdfIsPdf(dm->GetEngine())) {

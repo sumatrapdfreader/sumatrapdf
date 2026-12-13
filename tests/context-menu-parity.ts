@@ -1,5 +1,5 @@
 // The page context menu without a selection has orig's rows in ng too: Selection
-// lists Select All once and Trim Pages To Selection, hides the selection-only
+// lists Select All once and Trim Pages to Selection, hides the selection-only
 // commands; the menu has Show > Thumbnails and no Annotations > Create From Selection.
 // The Show submenu checks the parts of the window that are shown.
 //

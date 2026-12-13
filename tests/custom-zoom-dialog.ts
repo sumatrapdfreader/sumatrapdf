@@ -62,7 +62,7 @@ const ZOOM_LEVELS = [
   "Fit by Orientation",
   "Fit Content",
   "Fit Visible",
-  "Shrink To Fit",
+  "Shrink to Fit",
   "6400%",
   "3200%",
   "1600%",

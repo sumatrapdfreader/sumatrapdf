@@ -901,9 +901,9 @@ struct Annotations {
     // Windows user name is used; set it to (none) to leave the author out
     // entirely
     Str defaultAuthor;
-    // image (e.g. a transparent .png of your signature) that Sign With
+    // image (e.g. a transparent .png of your signature) that Sign with
     // Image stamps on the page. If not set, or the file is missing, Sign
-    // With Image asks for an image
+    // with Image asks for an image
     Str signatureImage;
     // font size of the card that shows an annotation's text when it is
     // clicked, in pixels; 0 uses UIFontSize. Not scaled by the display
@@ -981,7 +981,7 @@ struct Settings {
     bool showDocumentErrors;
     // if true, a PDF without an outline gets a table of contents built
     // from numbered headings in its text, and an EPUB without one from the
-    // headings of its chapters (Generate Table Of Contents command does it
+    // headings of its chapters (Generate Table of Contents command does it
     // on demand)
     bool autoGenerateTOC;
     // on Windows, allow Office automation to open DOC, WPS, PPT and DPS
