@@ -6801,6 +6801,21 @@ static void DuplicateInNewWindow(MainWindow* win) {
     DuplicateTabInNewWindow(tab);
 }
 
+// like a browser, the duplicate goes right after its source (not at the end of
+// the strip) and into the source's tab group (#6708)
+static void PlaceDuplicateNextTo(MainWindow* win, WindowTab* src) {
+    if (!IsMainWindowValidAndNotClosing(win) || !win->tabsCtrl) {
+        return;
+    }
+    WindowTab* dup = win->CurrentTab();
+    int from = win->GetTabIdx(dup);
+    int srcIdx = win->GetTabIdx(src);
+    if (dup == src || from < 0 || srcIdx < 0) {
+        return;
+    }
+    StripGroupDropTab(win, from, srcIdx + 1, src->stripGroupId);
+}
+
 // open the tab's document in a new tab of its window, at the same view
 void DuplicateTabInNewTab(WindowTab* tab) {
     if (!tab || tab->IsAboutTab() || len(tab->filePath) == 0) {
@@ -6818,6 +6833,7 @@ void DuplicateTabInNewTab(WindowTab* tab) {
     MainWindow* loadedWin = LoadDocument(&args);
     ApplyDuplicatedTabState(loadedWin, args, state, r2l);
     DeleteTabState(state);
+    PlaceDuplicateNextTo(loadedWin, tab);
 }
 
 // Standard Windows IFileOpenDialog multi-select open.

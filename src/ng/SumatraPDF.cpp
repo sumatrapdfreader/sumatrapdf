@@ -2711,11 +2711,20 @@ void DuplicateTabInNewTab(WindowTab* tab) {
     MainWindow* win = tab->win;
     TabState* state = NewTabStateFromTab(tab);
     TempStr path = str::DupTemp(tab->filePath);
-    if (LoadDocument(win, path) && state) {
+    bool loaded = LoadDocument(win, path);
+    if (loaded && state) {
         SetTabState(win->CurrentTab(), state);
     }
     if (state) {
         DeleteTabState(state);
+    }
+    // like a browser, the duplicate goes right after its source (not at the
+    // end of the strip) and into the source's tab group (#6708)
+    WindowTab* dup = loaded ? win->CurrentTab() : nullptr;
+    int from = dup ? win->GetTabIdx(dup) : -1;
+    int srcIdx = win->GetTabIdx(tab);
+    if (dup && dup != tab && from >= 0 && srcIdx >= 0) {
+        StripGroupDropTab(win, from, srcIdx + 1, tab->stripGroupId);
     }
 }
 
