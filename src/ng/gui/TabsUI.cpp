@@ -67,7 +67,7 @@ struct TabsUI {
     bool menuValid = false;
     // bounds of every tab as gpui laid it out last frame (for the tooltip)
     Vec<gpui::Bounds> tabBounds;
-    // the strip's height: kTabBarDy, more in the caption
+    // the strip's height: TabBarDy(), more in the caption
     int barDy = kTabBarDy;
     // the popup of the tab context menu and the strip it is placed in
     gp::Entity<gp::PopupMenuState> menuPopup;
@@ -158,8 +158,15 @@ static Color TabBgColor(WindowTab* tab, bool isSelected, bool isUnderMouse) {
     return isUnderMouse ? AccentColor(inactive, 10) : inactive;
 }
 
-// the tab label's size; Home's margins are 1rem of it
-constexpr float kTabFontSize = 12;
+// the tab label's size, UIFontSize when set; Home's margins are 1rem of it
+static float TabFontPx() {
+    return AppUiFontPx(kTabFontPx);
+}
+
+// the page suffix is a little smaller than the label
+static float TabPageFontPx() {
+    return roundf(TabFontPx() * 10.f / kTabFontPx);
+}
 
 struct TabTextDx {
     Str text;
@@ -213,10 +220,10 @@ static int FitToNameDx(MainWindow* win, WindowTab* tab) {
     gp::PaintCtx* paint = win->gpuiWin ? &win->gpuiWin->paint : nullptr;
     Str family = FromGpui(gp::PaintSystemUIFontMappedFamily());
     auto measure = [&](Str s, float fontSize) { return MeasureTabTextDx(paint, family, fontSize, s); };
-    int dx = 8 + measure(tab->GetTabTitle(), kTabFontSize);
+    int dx = 8 + measure(tab->GetTabTitle(), TabFontPx());
     TempStr pageText = TabPageSuffixTemp(tab);
     if (len(pageText) > 0) {
-        dx += 2 + measure(pageText, 10);
+        dx += 2 + measure(pageText, TabPageFontPx());
     }
     if (TabIsDirty(tab)) {
         dx += 2 + 6;
@@ -234,7 +241,7 @@ static int ChipDx(MainWindow* win, StripGroup* g) {
     }
     gp::PaintCtx* paint = win->gpuiWin ? &win->gpuiWin->paint : nullptr;
     Str family = FromGpui(gp::PaintSystemUIFontMappedFamily());
-    int dx = MeasureTabTextDx(paint, family, kTabFontSize, label) + 18;
+    int dx = MeasureTabTextDx(paint, family, TabFontPx(), label) + 18;
     return limitValue(dx, kMinDx, kMaxDx);
 }
 
@@ -452,13 +459,13 @@ static gp::El* BuildTabDragImage(MainWindow* win, gp::Ctx* cx, int tabDx) {
     gp::El* el = gp::Div(cx->a)
                      ->FlexRow()
                      ->W((float)tabDx)
-                     ->H((float)kTabBarDy)
+                     ->H((float)TabBarDy())
                      ->ItemsCenter()
                      ->Gap(2)
                      ->PadX(8)
                      ->Bg(ToGpui(bgCol));
     el->Child(gp::TextEl(cx->a, GpuiDup(cx->a, tab->GetTabTitle()))
-                  ->Font(12)
+                  ->Font(TabFontPx())
                   ->Fg(ToGpui(textCol))
                   ->Flex1()
                   ->MinW(0)
@@ -466,7 +473,7 @@ static gp::El* BuildTabDragImage(MainWindow* win, gp::Ctx* cx, int tabDx) {
     TempStr pageText = TabPageSuffixTemp(tab);
     if (len(pageText) > 0) {
         Color pageCol = AccentColor(textCol, 40);
-        el->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageText))->Font(10)->Fg(ToGpui(pageCol))->Shrink0());
+        el->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageText))->Font(TabPageFontPx())->Fg(ToGpui(pageCol))->Shrink0());
     }
     return el->Fixed()->Left(cx->win->mouseX - off.x)->Top(cx->win->mouseY - off.y)->Deferred();
 }
@@ -671,7 +678,7 @@ static gp::El* BuildChip(MainWindow* win, gp::Ctx* cx, StripGroup* g) {
         gp::Div(cx->a)->FlexRow()->ItemsCenter()->JustifyCenter()->H(gp::kFill)->W(gp::kFill)->PadX(6)->Radius(3)->Bg(
             ToGpui(g->color));
     if (len(label) > 0) {
-        inner->Child(gp::TextEl(cx->a, GpuiDup(cx->a, label))->Font(kTabFontSize)->Fg(ToGpui(fg))->Truncate());
+        inner->Child(gp::TextEl(cx->a, GpuiDup(cx->a, label))->Font(TabFontPx())->Fg(ToGpui(fg))->Truncate());
     }
     TabsUI* ui = Ui(win);
     return gp::Div(cx->a)
@@ -713,7 +720,7 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     bool keepsCloseRoom = isHome || !gSettings->tabsEqualWidth;
     float padR = isSelected ? 2.f : 8.f;
     if (isPinnedHome) {
-        padR = kTabFontSize;
+        padR = TabFontPx();
     } else if (keepsCloseRoom) {
         padR = 2.f;
     }
@@ -723,7 +730,7 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
                      ->Shrink0()
                      ->ItemsCenter()
                      ->Gap(2)
-                     ->PadL(isHome ? kTabFontSize : 8.f)
+                     ->PadL(isHome ? TabFontPx() : 8.f)
                      ->PadR(padR)
                      ->Bg(ToGpui(bgCol))
                      ->Role(gp::AccessibilityRole::Tab)
@@ -744,7 +751,7 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     // (OnTabDrop refuses the position a pinned tab holds)
     el->OnDrop(GStrL("sumatra-tab"), gp::ListenTo(Ui(win)->view, &TabsView::OnTabDrop, (intptr_t)idx));
 
-    gp::El* title = gp::TextEl(cx->a, GpuiDup(cx->a, tab->GetTabTitle()))->Font(kTabFontSize)->Fg(ToGpui(textCol));
+    gp::El* title = gp::TextEl(cx->a, GpuiDup(cx->a, tab->GetTabTitle()))->Font(TabFontPx())->Fg(ToGpui(textCol));
     if (!isHome && gSettings->tabsEqualWidth) {
         el->W((float)tabDx);
         title->Flex1()->MinW(0)->Truncate();
@@ -757,7 +764,7 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     TempStr pageText = TabPageSuffixTemp(tab);
     if (len(pageText) > 0) {
         Color pageCol = AccentColor(textCol, 40);
-        el->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageText))->Font(10)->Fg(ToGpui(pageCol))->Shrink0());
+        el->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageText))->Font(TabPageFontPx())->Fg(ToGpui(pageCol))->Shrink0());
     }
     if (TabIsDirty(tab)) {
         el->Child(gp::Div(cx->a)->W(6)->H(6)->Radius(3)->Shrink0()->Bg(ToGpui(MkRgb(0xEE, 0x22, 0x22))));

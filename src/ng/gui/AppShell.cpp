@@ -295,13 +295,37 @@ void AppShellOnDpiChanged(MainWindow* win, int dpi) {
 
 static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx);
 
+// ng: gpui sizes text in dips, so UIFontSize and TreeFontSize are dips here,
+// like Annotations.PopupFontSize; at 100% that is orig's pixels
+float AppUiFontPx(float defPx) {
+    int px = GetUserUiFontSize();
+    return px > 0 ? (float)px : defPx;
+}
+
+float AppTreeFontPx(float defPx) {
+    int px = GetUserTreeFontSize();
+    return px > 0 ? (float)px : defPx;
+}
+
+// what a line of text at fontPx takes, as orig's PlatformFontLineHeight
+static int FontLineDy(float fontPx) {
+    return (int)ceilf(fontPx * 4.f / 3.f);
+}
+
+int MenuBarDy() {
+    return std::max(kMenuBarDy, FontLineDy(AppUiFontPx(kMenuBarFontPx)) + 8);
+}
+
+int TabBarDy() {
+    return std::max(kTabBarDy, FontLineDy(AppUiFontPx(kTabFontPx)) + 2);
+}
+
 // gap in pixels between top of caption and tabs; this area allows dragging the window
 constexpr int kCaptionTopPadding = 8;
 // orig's kFrameBorderSize: with the caption the frame keeps a border around
 // everything it lays out (not when maximized or fullscreen)
 constexpr int kFrameBorderSize = 1;
 // orig's capTabsRow1: the tab strip is 2 px taller in the one-row caption
-constexpr int kCaptionTabBarDy = kTabBarDy + 2;
 constexpr int kTabsButtonGapX = 32;
 // size (DIP) of the min/max/restore/close caption glyphs
 constexpr int kCaptionGlyphDip = 10;
@@ -350,10 +374,10 @@ static bool ShowCaption(MainWindow* win) {
 // the tabs too, the app icon matches the tab band
 static int CaptionWinBtnDy(MainWindow* win, bool twoRow) {
     if (twoRow) {
-        return kMenuBarDy;
+        return MenuBarDy();
     }
     int pad = win->isMaximized ? 0 : kCaptionTopPadding;
-    return pad + kTabBarDy + 2;
+    return pad + TabBarDy() + 2;
 }
 
 int AppShellFrameBorder(MainWindow* win) {
@@ -363,7 +387,7 @@ int AppShellFrameBorder(MainWindow* win) {
 static int CaptionDy(MainWindow* win, bool twoRow, bool tabsVisible) {
     int dy = CaptionWinBtnDy(win, twoRow);
     if (twoRow && tabsVisible) {
-        dy += kTabBarDy;
+        dy += TabBarDy();
     }
     return dy;
 }
@@ -388,13 +412,13 @@ bool AppShellCaptionRects(MainWindow* win, Rect* menuOut, Rect* tabsOut, int* dy
     int dx = win->frameRc.dx - 2 * border;
     *dyOut = border + CaptionDy(win, twoRow, TabsAreVisible(win));
     if (twoRow) {
-        *menuOut = Rect{border + kMenuBarDy, border, dx - kMenuBarDy - 3 * winBtn, kMenuBarDy};
-        *tabsOut = Rect{border, border + winBtn, dx, hasTabs ? kTabBarDy : 0};
+        *menuOut = Rect{border + MenuBarDy(), border, dx - MenuBarDy() - 3 * winBtn, MenuBarDy()};
+        *tabsOut = Rect{border, border + winBtn, dx, hasTabs ? TabBarDy() : 0};
         return true;
     }
     *menuOut = Rect{};
     *tabsOut =
-        Rect{border + kTabBarDy, border + winBtn - kCaptionTabBarDy, win->tabsAvailDx, hasTabs ? kCaptionTabBarDy : 0};
+        Rect{border + TabBarDy(), border + winBtn - (TabBarDy() + 2), win->tabsAvailDx, hasTabs ? (TabBarDy() + 2) : 0};
     return true;
 }
 
@@ -520,7 +544,7 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
     bool maximized = win->isMaximized;
     int winBtn = CaptionWinBtnDy(win, twoRow);
     // hamburger / app icon match the tab band; min/max/close span the pad too
-    int tabBtn = twoRow ? kMenuBarDy : kTabBarDy;
+    int tabBtn = twoRow ? MenuBarDy() : TabBarDy();
 
     gp::El* row1 = gp::Div(cx->a)
                        ->FlexRow()
@@ -534,21 +558,21 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
     gp::El* tabs = nullptr;
     if (twoRow) {
         row1->Child(
-            gp::Div(cx->a)->H((float)kMenuBarDy)->Shrink0()->Bg(th.tokens.titleBar)->Child(BuildMenuBar(self, cx)));
+            gp::Div(cx->a)->H((float)MenuBarDy())->Shrink0()->Bg(th.tokens.titleBar)->Child(BuildMenuBar(self, cx)));
         row1->Child(gp::Div(cx->a)->Flex1()->H((float)winBtn)->Click(gp::ClickWinCaption));
         win->tabsAvailDx = 0;
-        tabs = TabsUIBuild(win, cx, kTabBarDy);
+        tabs = TabsUIBuild(win, cx, TabBarDy());
     } else {
         int frameDx = win->frameRc.dx - 2 * AppShellFrameBorder(win);
         win->tabsAvailDx = std::max(0, frameDx - tabBtn - kTabsButtonGapX - 3 * winBtn);
-        tabs = TabsUIBuild(win, cx, kCaptionTabBarDy);
+        tabs = TabsUIBuild(win, cx, (TabBarDy() + 2));
         if (tabs) {
-            row1->Child(gp::Div(cx->a)->Flex1()->MinW(0)->H((float)kCaptionTabBarDy)->Child(tabs));
+            row1->Child(gp::Div(cx->a)->Flex1()->MinW(0)->H((float)(TabBarDy() + 2))->Child(tabs));
         } else {
             // a window without tabs still has orig's menu button
             if (gp::El* menuBtn = TabsUIMenuButton(win, cx)) {
                 row1->Child(
-                    gp::Div(cx->a)->FlexRow()->ItemsCenter()->H((float)kCaptionTabBarDy)->Shrink0()->Child(menuBtn));
+                    gp::Div(cx->a)->FlexRow()->ItemsCenter()->H((float)(TabBarDy() + 2))->Shrink0()->Child(menuBtn));
             }
             row1->Child(gp::Div(cx->a)->Flex1()->H((float)winBtn)->Click(gp::ClickWinCaption));
         }
@@ -1890,6 +1914,25 @@ static void UnderlineMenuBarTitle(gp::Ctx* cx, gp::El* bar, int barIdx, gp::Str 
     text->Underlines(span, 1);
 }
 
+// ng: AppMenuBar's titles are 14 dips in a 1.5rem box; UIFontSize resizes
+// them, as it does orig's menu font
+static void SizeMenuBarTitles(gp::El* bar) {
+    float fontPx = AppUiFontPx(kMenuBarFontPx);
+    if (!bar || fontPx == kMenuBarFontPx) {
+        return;
+    }
+    float boxDy = (float)(MenuBarDy() - 4);
+    for (gp::El* wrap = bar->first; wrap; wrap = wrap->next) {
+        gp::El* box = wrap->first;
+        gp::El* text = box ? box->first : nullptr;
+        if (!text || text->kind != gp::ElKind::Text) {
+            continue;
+        }
+        box->H(boxDy);
+        text->Font(fontPx);
+    }
+}
+
 // ng: gpui's AppMenuBar has no Alt access keys, so the '&' in a label is
 // matched here (orig lets win32 open the menu and underline the letter)
 static bool MenuBarOnAltKey(ShellView* self, gp::Ctx* cx, u16 vk) {
@@ -2140,6 +2183,7 @@ static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
         bar->Menu(label, popup);
     }
     gp::El* el = bar->IntoEl();
+    SizeMenuBarTitles(el);
     for (int t = 0; cues && t < nTitles; t++) {
         UnderlineMenuBarTitle(cx, el, t, titles[t].label, titles[t].at);
     }
@@ -2949,7 +2993,7 @@ void ShellView::OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEve
     self->menuKey = 0;
     // (a click on the bar itself opens a menu)
     bool onMenuBar =
-        (self->win->isMenuBarVisible || self->menuBarTemp) && !gp::AppHasMenuBar() && ev->y < (float)kMenuBarDy;
+        (self->win->isMenuBarVisible || self->menuBarTemp) && !gp::AppHasMenuBar() && ev->y < (float)MenuBarDy();
     if (self->menuArmedIdx >= 0 && !onMenuBar) {
         self->menuArmedIdx = -1;
         gp::Notify(cx);
@@ -3894,7 +3938,7 @@ static Rect CanvasRcForFrame(MainWindow* win, int frameDx, int frameDy, bool men
     if (ShowCaption(win)) {
         chromeDy = gSettings->showCaption ? CaptionDy(win, menuBarShown, tabsVisible) : 0;
     } else {
-        chromeDy = (menuBarShown ? kMenuBarDy : 0) + (tabsVisible ? kTabBarDy : 0);
+        chromeDy = (menuBarShown ? MenuBarDy() : 0) + (tabsVisible ? TabBarDy() : 0);
     }
     int toolbarDy = ToolbarDy(win);
     int border = AppShellFrameBorder(win);
@@ -4100,7 +4144,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
                             ->Bg(th.tokens.titleBar)
                             ->Child(BuildMenuBar(self, cx)));
         }
-        if (gp::El* tabs = TabsUIBuild(win, cx, kTabBarDy)) {
+        if (gp::El* tabs = TabsUIBuild(win, cx, TabBarDy())) {
             root->Child(tabs);
         }
     }

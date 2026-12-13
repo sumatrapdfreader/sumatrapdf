@@ -1036,6 +1036,18 @@ int GetAnnotPopupFontSize() {
     return fntSize >= kMinFontSize ? fntSize : 0;
 }
 
+// UIFontSize; 0 when not set and the platform's default applies
+int GetUserUiFontSize() {
+    int fntSize = gSettings->uIFontSize;
+    return fntSize >= kMinFontSize ? fntSize : 0;
+}
+
+// TreeFontSize, else UIFontSize; 0 when neither is set
+int GetUserTreeFontSize() {
+    int fntSize = gSettings->treeFontSize;
+    return fntSize >= kMinFontSize ? fntSize : GetUserUiFontSize();
+}
+
 #if !defined(SUMATRA_NG)
 // metrics for an explicit DPI (system dpi when GetNonClientMetricsForDpi fails)
 static void GetNonClientMetricsForDpiValue(int dpi, NONCLIENTMETRICS* ncm) {

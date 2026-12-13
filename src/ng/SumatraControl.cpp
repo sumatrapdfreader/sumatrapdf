@@ -2826,8 +2826,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
             Rect frame = win->frameRc;
             Rect canvas = win->canvasRc;
             bool captionHidden = win->tabsInTitlebar && !gSettings->showCaption && !win->captionOverlayShown;
-            int menuDy = (win->isMenuBarVisible && !AppShellNativeMenu() && !captionHidden) ? kMenuBarDy : 0;
-            int tabsDy = TabsAreVisible(win) ? kTabBarDy : 0;
+            int menuDy = (win->isMenuBarVisible && !AppShellNativeMenu() && !captionHidden) ? MenuBarDy() : 0;
+            int tabsDy = TabsAreVisible(win) ? TabBarDy() : 0;
             int toolbarDy = ToolbarDy(win);
             int sidebarDx = (win->uiState.tocVisible || win->uiState.favVisible) ? win->sidebarDx : 0;
             AppendLayoutRect(out, StrL("frame"), true, frame);

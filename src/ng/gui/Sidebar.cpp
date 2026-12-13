@@ -53,12 +53,21 @@
 // measured on orig's Explorer-themed tree view at 100% (Windows 11): 18 px
 // rows, 19 px a level, the label 25 px in, the glyph a chevron in the text
 // color centered 12 px in
-constexpr float kRowDy = 18;
+constexpr float kDefaultRowDy = 18;
 constexpr float kIndentDx = 19;
 constexpr float kChevronDx = 19;
 constexpr float kRowPadL = 4;
-constexpr float kTreeFontSize = 12;
+constexpr float kDefaultTreeFontPx = 12;
 constexpr float kPaneHeaderDy = 24;
+// orig's GetAppTreeFont: TreeFontSize, else UIFontSize; the rows grow with it
+static float TreeFontPx() {
+    return AppTreeFontPx(kDefaultTreeFontPx);
+}
+
+static float TreeRowDy() {
+    return std::max(kDefaultRowDy, ceilf(TreeFontPx() * kDefaultRowDy / kDefaultTreeFontPx));
+}
+
 // gpui XSmall icon button at 96 DPI (1.25rem) and Small input font
 constexpr int kSidebarIconPx = 20;
 constexpr int kSidebarFilterFontPx = 14;
@@ -88,7 +97,7 @@ struct TocRow {
     int depth;
     // TocWrapText: where the row is in the list and how tall
     float top = 0;
-    float dy = kRowDy;
+    float dy = TreeRowDy();
 };
 
 // what the ToC rows' heights depend on, besides the rows themselves
@@ -266,7 +275,8 @@ void SidebarApplyDpi(MainWindow* win) {
     }
     SidebarUI* ui = Ui(win);
     ui->viewIconPx = AppShellDpiPx(win, kSidebarIconPx);
-    ui->filterFontPx = AppShellDpiPx(win, kSidebarFilterFontPx);
+    // orig gives the filter the app font, so UIFontSize resizes it
+    ui->filterFontPx = AppShellDpiPx(win, (int)AppUiFontPx(kSidebarFilterFontPx));
     if (WinApp(win)) {
         EnsureInput(win, &ui->tocFilter, Tr("Search Bookmarks"));
     }
@@ -1471,9 +1481,11 @@ static void FlattenToc(TocItem* item, int depth, Vec<TocRow>& out) {
 
 // ng: gpui measures text only while painting, so the lines a wrapped title
 // takes are estimated word by word, at about 6 px a character of the 12 px
-// tree font. A wrapped line is a row tall (kWrapLineHeight)
-constexpr float kCharDxEstimate = 6.0f;
-constexpr float kWrapLineHeight = kRowDy / kTreeFontSize;
+// tree font (scaled for TreeFontSize). A wrapped line is a row tall (kWrapLineHeight)
+static float CharDxEstimate() {
+    return 6.0f * TreeFontPx() / kDefaultTreeFontPx;
+}
+constexpr float kWrapLineHeight = kDefaultRowDy / kDefaultTreeFontPx;
 constexpr int kTocMaxLines = 20;
 // the row's PadR(6), the label box's PadX(2) and the page number's PadL(8)
 constexpr float kTocRowPadsDx = 6 + 4;
@@ -1484,10 +1496,10 @@ static int TocRowLines(MainWindow* win, TocItem* item, int depth, float viewDx) 
     float pageDx = 0;
     if (gSettings->showTocPageNumbers && win->ctrl && item->pageNo > 0) {
         TempStr label = win->ctrl->GetPageLabelTemp(item->pageNo);
-        pageDx = kTocPagePadDx + (float)Utf8CodepointCount(label) * kCharDxEstimate;
+        pageDx = kTocPagePadDx + (float)Utf8CodepointCount(label) * CharDxEstimate();
     }
     float avail = viewDx - (kRowPadL + (float)depth * kIndentDx + kChevronDx) - kTocRowPadsDx - pageDx;
-    if (!gSettings->tocWrapText || avail <= kCharDxEstimate) {
+    if (!gSettings->tocWrapText || avail <= CharDxEstimate()) {
         return 1;
     }
     Str s = item->title;
@@ -1499,8 +1511,8 @@ static int TocRowLines(MainWindow* win, TocItem* item, int depth, float viewDx) 
         while (i < len(s) && s.s[i] != ' ') {
             i++;
         }
-        float wordDx = (float)Utf8CodepointCount(Str(s.s + start, i - start)) * kCharDxEstimate;
-        float spaceDx = lineDx > 0 ? kCharDxEstimate : 0;
+        float wordDx = (float)Utf8CodepointCount(Str(s.s + start, i - start)) * CharDxEstimate();
+        float spaceDx = lineDx > 0 ? CharDxEstimate() : 0;
         if (lineDx > 0 && lineDx + spaceDx + wordDx > avail) {
             lines++;
             lineDx = 0;
@@ -1522,7 +1534,7 @@ static float LayoutTocRows(MainWindow* win, Vec<TocRow>& rows, float viewDx) {
     float y = 0;
     for (TocRow& r : rows) {
         r.top = y;
-        r.dy = (float)TocRowLines(win, r.item, r.depth, viewDx) * kRowDy;
+        r.dy = (float)TocRowLines(win, r.item, r.depth, viewDx) * TreeRowDy();
         y += r.dy;
     }
     return y;
@@ -1721,7 +1733,7 @@ bool SidebarContextMenuFromKey(MainWindow* win, gp::Ctx* cx) {
             ui->favRightClick = ui->favSel;
             ui->favMenuValid = false;
             float x = kRowPadL + (float)ui->favRows[i].depth * kIndentDx + kChevronDx;
-            OpenPopupMenuAt(cx, ui->favPopup, x, (float)(i + 1) * kRowDy - ui->favScrollY);
+            OpenPopupMenuAt(cx, ui->favPopup, x, (float)(i + 1) * TreeRowDy() - ui->favScrollY);
             break;
         }
     }
@@ -1738,8 +1750,8 @@ static bool RowLabelTruncated(Str text, int depth, float viewDx, float extraDx) 
 
 static gp::Bounds RowBounds(const gp::Bounds& view, float scrollY, int idx) {
     gp::Bounds b = view;
-    b.y = view.y + (float)idx * kRowDy - scrollY;
-    b.h = kRowDy;
+    b.y = view.y + (float)idx * TreeRowDy() - scrollY;
+    b.h = TreeRowDy();
     return b;
 }
 
@@ -2088,7 +2100,7 @@ static float ScrollToRow(float scrollY, float viewH, int idx, int nRows) {
     if (idx < 0 || viewH <= 0) {
         return scrollY;
     }
-    return gp::VirtualListScrollToRow(nRows, kRowDy, idx, scrollY, viewH, gp::ScrollStrategy::Top);
+    return gp::VirtualListScrollToRow(nRows, TreeRowDy(), idx, scrollY, viewH, gp::ScrollStrategy::Top);
 }
 
 // a row's expand / collapse marker; the row's own click handler decides whether
@@ -2138,7 +2150,7 @@ static gp::El* TreeRowLabelBox(gp::Ctx* cx, gp::El* row, Color bg) {
 // whose expand glyph on Windows 10 / 11 is a chevron in the text color: ">"
 // collapsed, "v" expanded. gpui's chevron icons at 16 px are that size
 static gp::El* RowChevron(gp::Ctx* cx, bool hasChildren, bool expanded, Color col) {
-    gp::El* box = gp::Div(cx->a)->W(kChevronDx)->H(kRowDy)->Shrink0()->ItemsCenter()->PadL(1);
+    gp::El* box = gp::Div(cx->a)->W(kChevronDx)->H(TreeRowDy())->Shrink0()->ItemsCenter()->PadL(1);
     if (!hasChildren) {
         return box;
     }
@@ -2556,7 +2568,7 @@ TempStr TocRowsResultTemp(int* exitCodeOut) {
     int wrap = gSettings->tocWrapText ? 1 : 0;
     // laidOutDx: the width the rows were laid out for; the first frame lays
     // them out before the pane has one
-    out.Append(fmt("OK rowDy=%d width=%d wrap=%d laidOutDx=%d\n", (int)kRowDy, (int)ui->tocView.w, wrap,
+    out.Append(fmt("OK rowDy=%d width=%d wrap=%d laidOutDx=%d\n", (int)TreeRowDy(), (int)ui->tocView.w, wrap,
                    (int)ui->tocLayoutKey.viewDx));
     for (const TocRow& r : ui->tocRows) {
         out.Append(fmt("row y=%d dy=%d title=%s\n", (int)r.top, (int)r.dy, r.item->title));
@@ -2583,7 +2595,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
     TocItem* item = ui->tocRows[i].item;
     int depth = ui->tocRows[i].depth;
     float rowDy = ui->tocRows[i].dy;
-    bool isWrapped = rowDy > kRowDy;
+    bool isWrapped = rowDy > TreeRowDy();
     bool isSel = item == ui->tocSel;
     bool isMatch = TocItemIsMultiHighlight(win, item);
     gp::El* row = gp::Div(cx->a)
@@ -2613,7 +2625,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
         row->ItemsStart();
         labelBox->ItemsStart()->PadT(2);
         label = gp::TextEl(cx->a, GpuiDup(cx->a, item->title))
-                    ->Font(kTreeFontSize)
+                    ->Font(TreeFontPx())
                     ->Fg(fg)
                     ->Flex1()
                     ->MinW(0)
@@ -2630,7 +2642,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
         label = FilterHighlightText(cx, item->title, filterWords, fg, 13)->Flex1()->MinW(0)->ClipX();
     } else {
         label =
-            gp::TextEl(cx->a, GpuiDup(cx->a, item->title))->Font(kTreeFontSize)->Fg(fg)->Flex1()->MinW(0)->Truncate();
+            gp::TextEl(cx->a, GpuiDup(cx->a, item->title))->Font(TreeFontPx())->Fg(fg)->Flex1()->MinW(0)->Truncate();
         if (bit::IsSet(item->fontFlags, kFontBitBold)) {
             label->Bold();
         }
@@ -2649,7 +2661,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
                                 (GetBlue(txtCol) * 2 + GetBlue(bg)) / 3);
             }
             labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageLabel))
-                                ->Font(kTreeFontSize)
+                                ->Font(TreeFontPx())
                                 ->Fg(ToGpui(pageCol))
                                 ->PadL(8)
                                 ->Shrink0());
@@ -2715,7 +2727,7 @@ static gp::El* BuildTocPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
     rows->down = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowDown, 0);
     rows->hover = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowHover, 0);
     rows->hasFocus = treeFocus.IsValid() && gp::FocusHandleIsFocused(cx->win, treeFocus);
-    float rowH = nRows > 0 ? ui->tocRows[0].dy : kRowDy;
+    float rowH = nRows > 0 ? ui->tocRows[0].dy : TreeRowDy();
     gp::El* scroll = VirtualRows(cx, GStrL("toc-tree"), nRows, rowH, 0, ui->tocScrollY, TocListRow, rows, sizes)
                          ->TrackFocus(treeFocus)
                          ->FocusOnPress()
@@ -2799,7 +2811,7 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
         gp::El* row = gp::Div(cx->a)
                           ->FlexRow()
                           ->W(gp::kFill)
-                          ->H(kRowDy)
+                          ->H(TreeRowDy())
                           ->ItemsCenter()
                           ->PadR(6)
                           ->PadL(kRowPadL + (float)depth * kIndentDx)
@@ -2825,17 +2837,17 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
         } else if (hasName) {
             Str name = Str(text.s, nameLen);
             Str rest = Str(text.s + nameLen, len(text) - nameLen);
-            labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, name))->Font(kTreeFontSize)->Bold()->Fg(fg)->Shrink0());
+            labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, name))->Font(TreeFontPx())->Bold()->Fg(fg)->Shrink0());
             labelBox->Child(
-                gp::TextEl(cx->a, GpuiDup(cx->a, rest))->Font(kTreeFontSize)->Fg(fg)->Flex1()->MinW(0)->Truncate());
+                gp::TextEl(cx->a, GpuiDup(cx->a, rest))->Font(TreeFontPx())->Fg(fg)->Flex1()->MinW(0)->Truncate());
         } else {
             labelBox->Child(
-                gp::TextEl(cx->a, GpuiDup(cx->a, text))->Font(kTreeFontSize)->Fg(fg)->Flex1()->MinW(0)->Truncate());
+                gp::TextEl(cx->a, GpuiDup(cx->a, text))->Font(TreeFontPx())->Fg(fg)->Flex1()->MinW(0)->Truncate());
         }
         row->Child(labelBox);
         return row;
     };
-    gp::El* scroll = VirtualRows(cx, GStrL("fav-tree"), nRows, kRowDy, 0, ui->favScrollY, rowFn, rows)
+    gp::El* scroll = VirtualRows(cx, GStrL("fav-tree"), nRows, TreeRowDy(), 0, ui->favScrollY, rowFn, rows)
                          ->TrackFocus(treeFocus)
                          ->FocusOnPress()
                          ->TabStop(false)
@@ -2946,7 +2958,7 @@ static gp::El* BuildLayersPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
         gp::El* row = gp::Div(cx->a)
                           ->FlexRow()
                           ->W(gp::kFill)
-                          ->H(kRowDy + 4)
+                          ->H(TreeRowDy() + 4)
                           ->ItemsCenter()
                           ->PadR(6)
                           ->PadL(kRowPadL + (float)layer->depth * kIndentDx)
@@ -2955,7 +2967,7 @@ static gp::El* BuildLayersPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
         Str text = layer->text;
         if (layer->kind == PdfLayerKind::Label) {
             row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))
-                           ->Font(kTreeFontSize)
+                           ->Font(TreeFontPx())
                            ->Fg(ToGpui(txtCol))
                            ->Flex1()
                            ->MinW(0)
@@ -2982,7 +2994,7 @@ static gp::El* BuildLayersPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
         return row;
     };
     gp::El* scroll =
-        VirtualRows(cx, GStrL("layers-list"), len(ui->layerRows), kRowDy + 4, 0, ui->layersScrollY, rowFn, rows)
+        VirtualRows(cx, GStrL("layers-list"), len(ui->layerRows), TreeRowDy() + 4, 0, ui->layersScrollY, rowFn, rows)
             ->TrackFocus(focus)
             ->FocusOnPress()
             ->TabStop(false)
@@ -3179,12 +3191,12 @@ static gp::El* BuildSignaturesPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slo
         Str signer = len(e->signer) > 0 ? e->signer : Tr("Unknown signer");
         gp::El* text = gp::Div(cx->a)->FlexCol()->Flex1()->MinW(0)->Gap(2);
         text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, signer))
-                        ->Font(kTreeFontSize)
+                        ->Font(TreeFontPx())
                         ->Fg(ToGpui(txtCol))
                         ->W(gp::kFill)
                         ->Truncate());
         text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, e->status))
-                        ->Font(kTreeFontSize)
+                        ->Font(TreeFontPx())
                         ->Fg(ToGpui(AccentColor(txtCol, 40)))
                         ->W(gp::kFill)
                         ->Truncate());

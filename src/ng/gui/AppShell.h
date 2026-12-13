@@ -34,9 +34,21 @@ void AppShellRebindKeys();
 gpui::component::PopupMenu* AppShellMenuPopup(gpui::Ctx* cx, MenuModel* model, Str id, bool cues);
 // runs the event loop until the last window closes
 int AppShellRun(gpui::App* app);
-// height of the menu bar row above the canvas, in dips. Zero where the
-// menu bar is the OS one (macOS) rather than a row of the window.
+// the menu bar row's height for the default font, in dips
 constexpr int kMenuBarDy = 28;
+// the tab label's size for the default font, in dips; Home's margins are 1rem of it
+constexpr float kTabFontPx = 12;
+// gpui's AppMenuBar title size, in dips
+constexpr float kMenuBarFontPx = 14;
+// orig's GetAppFont / GetAppMenuFont: UIFontSize when it is set, else defPx
+float AppUiFontPx(float defPx);
+// orig's GetAppTreeFont: TreeFontSize, else UIFontSize, else defPx
+float AppTreeFontPx(float defPx);
+// height of the menu bar row above the canvas, in dips: kMenuBarDy, taller
+// for a big UIFontSize. Only meaningful where the bar is a row of the window.
+int MenuBarDy();
+// orig's GetTabbarHeight: kTabBarDy, taller for a big UIFontSize
+int TabBarDy();
 // true when the menu bar is the OS one, not a row of the window
 bool AppShellNativeMenu();
 // install the OS menu bar from the window's model. No-op when the bar is

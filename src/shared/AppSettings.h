@@ -41,6 +41,8 @@ PlatformFont* GetAppMenuFont();
 PlatformFont* GetAppMenuFontForDpi(int dpi);
 PlatformFont* GetAppBiggerFont();
 int GetAnnotPopupFontSize();
+int GetUserUiFontSize();
+int GetUserTreeFontSize();
 PlatformFont* GetAnnotPopupFontForDpi(int dpi);
 PlatformFont* GetAppBiggerFontForDpi(int dpi);
 PlatformFont* GetAppTreeFont();

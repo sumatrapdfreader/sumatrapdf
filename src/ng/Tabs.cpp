@@ -433,7 +433,7 @@ void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
             POINT releasePt{};
             GetCursorPos(&releasePt);
             int x = releasePt.x - MulDiv(100, dpi, 96);
-            int y = releasePt.y - (MulDiv(kTabBarDy, dpi, 96) / 2);
+            int y = releasePt.y - (MulDiv(TabBarDy(), dpi, 96) / 2);
             rect = ShiftRectToWorkArea(Rect(x, y, normal.dx, normal.dy), oldHwnd, true);
         }
 #endif
