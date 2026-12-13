@@ -307,8 +307,9 @@ static int ToolbarRowsForWidth(MainWindow* win, int dx) {
     int x = 0;
     for (int item : ui->rowItems) {
         int w = item < 0 ? -item : (item < len(ui->btnBounds) ? (int)ui->btnBounds[item].w : 0);
+        // not laid out yet, or nothing to show: it takes no room
         if (w <= 0) {
-            return 1;
+            continue;
         }
         if (x > 0 && x + w > dx) {
             rows++;
@@ -1517,7 +1518,9 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
         row->Child(ToolbarButton(win, cx, len(ui->btnCmds) - 1, bi, enabled, IsCmdChecked(win, bi.cmdId)));
     }
     if (!floating) {
-        row->Child(gp::Div(cx->a)->Flex1()->H(gp::kFill)->Click(gp::ClickWinCaption));
+        // one row high: a full-height spacer made the last row as tall as the
+        // whole toolbar and pushed it under the canvas
+        row->Child(gp::Div(cx->a)->Flex1()->H((float)tb->rowDy)->Click(gp::ClickWinCaption));
     }
 
     if (tb->wantPageFocus) {
