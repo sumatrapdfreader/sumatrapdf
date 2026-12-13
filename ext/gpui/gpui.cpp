@@ -149426,6 +149426,12 @@ InputState* WindowFocusedInput(Ctx* cx) {
         }
     }
 
+    for (int i = 0; registered && i < len(win->focusEls); i++) {
+        if (win->focusEls[i].input == input) {
+            return input;
+        }
+    }
+
     InputBlur(input, cx->app, win);
     return nullptr;
 }
