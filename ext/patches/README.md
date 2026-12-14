@@ -123,6 +123,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0120-pdf-text-stamp-appearance` | a stamp with `/Name /SumatraText` draws its `/Contents` as framed bold text in any script; `pdf_sumatra_text_stamp_size()` measures it (custom stamps) |
 | `0121-html-image-vertical-align-line-height` | an image with `vertical-align: middle` (text-top, sub, ...) gets line room below the baseline; a page-tall one was drawn halfway down the page and ran onto the next (#6677) |
 | `0122-html-count-pages-without-trailing-margin` | an HTML / EPUB chapter's page count stops at the last drawn line or decorated block; a trailing html / body margin made a blank last page (#6677) |
+| `0123-pdf-dests-fall-back-to-name-tree` | a named destination missing from the catalog `/Dests` dictionary is looked up in the `/Names /Dests` tree; with both, links went nowhere (#6709) |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

@@ -138,10 +138,15 @@ pdf_lookup_dest(fz_context *ctx, pdf_document *doc, pdf_obj *needle)
 	/* PDF 1.1 has destinations in a dictionary */
 	if (dests)
 	{
+		pdf_obj *dest;
 		if (pdf_is_name(ctx, needle))
-			return pdf_dict_get(ctx, dests, needle);
+			dest = pdf_dict_get(ctx, dests, needle);
 		else
-			return pdf_dict_gets(ctx, dests, pdf_to_str_buf(ctx, needle));
+			dest = pdf_dict_gets(ctx, dests, pdf_to_str_buf(ctx, needle));
+		/* SumatraPDF: a file can have both; a name missing from the
+		 * dictionary may be in the name tree (#6709) */
+		if (dest)
+			return dest;
 	}
 
 	/* PDF 1.2 has destinations in a name tree */
