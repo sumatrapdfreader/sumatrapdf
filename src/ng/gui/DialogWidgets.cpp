@@ -3,6 +3,7 @@
 
 #include "gui/GpuiBridge.h"
 
+#include "Accelerators.h"
 #include "Menu.h"
 #include "Theme.h"
 #include "gui/DialogWidgets.h"
@@ -525,14 +526,20 @@ void DialogComboView::OnListScroll(DialogComboView* self, gp::Ctx* cx, const gp:
 }
 
 // win32's combo box: Up / Down in the edit step through the list, F4 and
-// Alt + Down / Up drop or close it, Enter and Esc close a dropped list
+// Alt + Down / Up drop or close it, Enter and Esc close a dropped list.
+// orig translates accelerators before the combo sees a key, and F4 is one an
+// edit lets through: an F4 bound in Shortcuts runs instead of dropping (#6706)
 void DialogComboView::OnKey(DialogComboView* self, gp::Ctx* cx, const gp::KeyEvent* ev) {
     DialogSelect* dd = self->owner;
     if (!dd || !dd->comboEdit || !gp::FocusHandleIsFocused(cx->win, dd->comboEdit->focus)) {
         return;
     }
     bool isArrow = ev->vk == gp::KeyDown || ev->vk == gp::KeyUp;
-    bool toggles = (ev->vk == 0x73 /* F4 */ && !ev->alt && !ev->ctrl) || (isArrow && ev->alt);
+    bool isF4 = ev->vk == 0x73 /* F4 */ && !ev->alt && !ev->ctrl;
+    if (isF4 && SafeAcceleratorCmd((u16)ev->vk, false, ev->shift, false, ev->platform) != 0) {
+        return;
+    }
+    bool toggles = isF4 || (isArrow && ev->alt);
     if (toggles) {
         ComboSetOpen(dd, !dd->comboOpen);
     } else if (isArrow && !ev->ctrl && !ev->shift) {

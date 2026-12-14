@@ -388,6 +388,7 @@ import { testit as issue6161 } from "./issue-6161.ts";
 import { testit as issue1438 } from "./issue-1438.ts";
 import { testit as issue1136 } from "./issue-1136.ts";
 import { testit as issue893 } from "./issue-893.ts";
+import { testit as findF4Shortcut } from "./find-f4-shortcut.ts";
 import { testit as findHistoryAltDown } from "./find-history-alt-down.ts";
 import { testit as issue1699 } from "./issue-1699.ts";
 import { testit as issue3585 } from "./issue-3585.ts";
@@ -1031,6 +1032,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6101", issue6101],
   ["issue-5907", issue5907],
   ["issue-893", issue893],
+  ["find-f4-shortcut", findF4Shortcut],
   ["find-history-alt-down", findHistoryAltDown],
   parallelTest("cmyk-image-save"),
   parallelTest("issue-6214"),
