@@ -255,6 +255,28 @@ void Edit::ApplyTextPadding() {
     SendMessageW(hwnd, EM_SETRECTNP, 0, (LPARAM)&rc);
 }
 
+// A single-line edit scrolls horizontally to keep the caret visible but never
+// scrolls back when it gets wider. Text set while the edit was still narrow (before
+// layout) would otherwise stay cut off with the space after it empty (#6702).
+// Re-scroll from the start and restore the selection; that scrolls only as much
+// as the new width requires.
+void Edit::ScrollToFitAfterResize() {
+    if (!hwnd || bit::IsMaskSet(GetWindowLong(hwnd, GWL_STYLE), (long)ES_MULTILINE)) {
+        return;
+    }
+    RECT rc;
+    SendMessageW(hwnd, EM_GETRECT, 0, (LPARAM)&rc);
+    LPARAM pt = MAKELPARAM(rc.left + 1, (rc.top + rc.bottom) / 2);
+    int firstVisible = LOWORD(SendMessageW(hwnd, EM_CHARFROMPOS, 0, pt));
+    if (firstVisible <= 0) {
+        return;
+    }
+    DWORD selStart = 0, selEnd = 0;
+    SendMessageW(hwnd, EM_GETSEL, (WPARAM)&selStart, (LPARAM)&selEnd);
+    SendMessageW(hwnd, EM_SETSEL, 0, 0);
+    SendMessageW(hwnd, EM_SETSEL, selStart, selEnd);
+}
+
 // the brush the control's client is painted with: whatever the parent answers
 // to the control-color message (which our own OnMessageReflect answers when
 // the colors were set), or the system default if it doesn't answer
@@ -329,6 +351,7 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
         case WM_SIZE: {
             LRESULT res = WndProcDefault(hwnd, msg, wp, lp);
             ApplyTextPadding();
+            ScrollToFitAfterResize();
             ev->result = res;
             ev->didHandle = true;
             return;

@@ -749,6 +749,7 @@ struct Edit : ControlBase {
     void SetCursorId(LPWSTR);
     bool HasBorder();
     void ApplyTextPadding();
+    void ScrollToFitAfterResize();
 };
 
 //--- CheckboxCtrl
