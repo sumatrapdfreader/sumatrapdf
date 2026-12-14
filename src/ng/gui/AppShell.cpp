@@ -2873,6 +2873,15 @@ static MainWindow* OwnerMainWindow(gp::Window* gw) {
 // a tool window) is in front: its text field takes the edit commands, the
 // main window it belongs to the rest.
 static void OnCmdOutsideShell(gp::Window* gw, gp::ActionEvent* ev) {
+    // A main window's shell had the action first. One it passed on is a key a
+    // focused text field types (ShellView::OnCmd): running it here too turned
+    // pages while typing "n" into the find box (#6706)
+    for (MainWindow* win : gWindows) {
+        if (win && win->gpuiWin == gw) {
+            ev->propagate = true;
+            return;
+        }
+    }
     int cmdId = (int)ev->arg;
     if (SendEditToInput(gw->app, gw, cmdId)) {
         gp::AppInvalidate(gw);
