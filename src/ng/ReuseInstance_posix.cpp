@@ -69,12 +69,24 @@ static TempStr PrivateDirTemp() {
     return res;
 }
 
+// An AppImage runs from a new /tmp/.mount_XXXXXX on every launch, so its
+// exe path names no instance twice: use the .AppImage file itself (#6706)
+static TempStr InstanceExePathTemp() {
+#if OS_LINUX
+    Str appImage(getenv("APPIMAGE"));
+    if (len(appImage) > 0) {
+        return str::DupTemp(appImage);
+    }
+#endif
+    return GetSelfExePathTemp();
+}
+
 static TempStr InstanceSocketPathTemp() {
     TempStr dir = PrivateDirTemp();
     if (len(dir) == 0) {
         return {};
     }
-    TempStr id = str::JoinTemp(GetSelfExePathTemp(), StrL("|"), GetAppDataDirTemp());
+    TempStr id = str::JoinTemp(InstanceExePathTemp(), StrL("|"), GetAppDataDirTemp());
     return fmt("%s/SumatraPDF-%08x.sock", dir, MurmurHash2(id));
 }
 
