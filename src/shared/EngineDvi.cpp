@@ -45,32 +45,15 @@ static Mutex gDviToolsLock;
 // points at gDviTools.pdfmx or gDviTools.dvips; not owned
 static Str gDviConvertTool;
 
+// PATH only: not the current directory, which is the folder of a document
+// opened by double-click, where a planted dvipdfmx.exe would run on open
+// (GHSA-3w4j-f76f-p29f)
 static TempStr FindExeTemp(Str name) {
-#if OS_WIN
-    WCHAR* nameW = CWStrTemp(name);
-    WCHAR buf[4096];
-    DWORD n = SearchPathW(nullptr, nameW, nullptr, dimof(buf), buf, nullptr);
-    if (n == 0 || n >= dimof(buf)) {
-        return {};
-    }
-    return ToUtf8Temp(buf);
-#elif OS_WASM
+#if OS_WASM
+    (void)name;
     return {};
 #else
-    const char* env = getenv("PATH");
-    if (!env) {
-        return {};
-    }
-    Str envPath(env);
-    StrVec dirs;
-    Split(&dirs, envPath, StrL(":"), true);
-    for (Str folder : dirs) {
-        TempStr candidate = path::JoinTemp(folder, name);
-        if (access(CStrTemp(candidate), X_OK) == 0 && !dir::Exists(candidate)) {
-            return candidate;
-        }
-    }
-    return {};
+    return FindExeInPathEnvTemp(name);
 #endif
 }
 
@@ -147,6 +130,7 @@ static void InitDviTools() {
     if (len(gs) > 0) {
         gDviTools.gs = str::Dup(gs);
     }
+    logf("dvi: tools pdfmx='%s' dvips='%s' gs='%s'\n", gDviTools.pdfmx, gDviTools.dvips, gDviTools.gs);
 }
 
 static bool DviToolsReady() {

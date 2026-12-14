@@ -599,12 +599,13 @@ TempStr AIChatFindExecutableTemp(const StrVec& fullPathCandidates, Str searchExe
             return str::DupTemp(fullPathCandidates[i]);
         }
     }
-    WCHAR pathW[MAX_PATH];
-    if (searchExeName && SearchPathW(nullptr, CWStrTemp(searchExeName), nullptr, MAX_PATH, pathW, nullptr) > 0) {
-        return ToUtf8Temp(pathW);
+    // PATH only, never the current directory (see FindExeInPathEnvTemp)
+    TempStr found = FindExeInPathEnvTemp(searchExeName);
+    if (len(found) == 0 && len(searchNameNoExt) > 0) {
+        found = FindExeInPathEnvTemp(str::JoinTemp(searchNameNoExt, StrL(".exe")));
     }
-    if (searchNameNoExt && SearchPathW(nullptr, CWStrTemp(searchNameNoExt), L".exe", MAX_PATH, pathW, nullptr) > 0) {
-        return ToUtf8Temp(pathW);
+    if (len(found) > 0) {
+        return found;
     }
 #endif
     return {};

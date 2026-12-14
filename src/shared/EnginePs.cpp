@@ -80,31 +80,12 @@ TryAgain64Bit:
     }
 
     // if Ghostscript isn't found in the Registry, try finding it in the %PATH%
-    DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0);
-    TempWStr envpathW = WStr(AllocArrayTemp<WCHAR>((int)size + 1), (int)size + 1);
-    if (size == 0) {
-        return {};
+    // (absolute directories only: a relative entry is the current directory)
+    TempStr exe = FindExeInPathEnvTemp(StrL("gswin32c.exe"));
+    if (len(exe) == 0) {
+        exe = FindExeInPathEnvTemp(StrL("gswin64c.exe"));
     }
-    // the returned length excludes the NUL; with it the last entry never matched
-    DWORD n = GetEnvironmentVariableW(L"PATH", envpathW.s, size);
-    if (n == 0 || n >= size) {
-        return {};
-    }
-    envpathW.len = (int)n;
-    TempStr envPath = ToUtf8Temp(envpathW);
-    StrVec paths;
-    Split(&paths, envPath, StrL(";"), true);
-    for (Str path : paths) {
-        TempStr exe = path::JoinTemp(path, StrL("gswin32c.exe"));
-        if (!file::Exists(exe)) {
-            exe = path::JoinTemp(path, StrL("gswin64c.exe"));
-        }
-        if (!file::Exists(exe)) {
-            continue;
-        }
-        return exe;
-    }
-    return {};
+    return exe;
 }
 
 struct AutoDeleteFile {

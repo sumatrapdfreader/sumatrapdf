@@ -159,6 +159,7 @@ import { testit as signWithImage } from "./sign-with-image.ts";
 import { testit as alwaysShowSidebar } from "./always-show-sidebar.ts";
 import { testit as ghsaP2ph2rvmQ37m } from "./security-ghsa-p2ph-2rvm-q37m.ts";
 import { testit as ghsa5wm7225j9qcj } from "./security-ghsa-5wm7-225j-9qcj.ts";
+import { testit as ghsa3w4jf76fp29f } from "./security-ghsa-3w4j-f76f-p29f.ts";
 import { testit as issue6365 } from "./issue-6365.ts";
 import { testit as issue6378 } from "./issue-6378.ts";
 import { testit as issue6380 } from "./issue-6380.ts";
@@ -1165,6 +1166,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["pdf-decrypt-remembered-key", pdfDecryptRememberedKey],
   ["security-ghsa-p2ph-2rvm-q37m", ghsaP2ph2rvmQ37m],
   ["security-ghsa-5wm7-225j-9qcj", ghsa5wm7225j9qcj],
+  ["security-ghsa-3w4j-f76f-p29f", ghsa3w4jf76fp29f],
   parallelTest("issue-6364"),
   ["issue-6365", issue6365],
   ["issue-6378", issue6378],

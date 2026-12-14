@@ -72,11 +72,8 @@ TempStr AIChatExeCmdTemp(Str exePath) {
 #if OS_WIN
     if (str::EndsWithI(exePath, StrL(".cmd"))) {
         Str content = file::ReadFile(exePath);
-        TempStr nodeExe;
-        WCHAR pathW[MAX_PATH];
-        if (SearchPathW(nullptr, L"node.exe", nullptr, MAX_PATH, pathW, nullptr) > 0) {
-            nodeExe = ToUtf8Temp(pathW);
-        }
+        // PATH only, never the current directory (see FindExeInPathEnvTemp)
+        TempStr nodeExe = FindExeInPathEnvTemp(StrL("node.exe"));
         TempStr res = AIChatResolveCmdShimTemp(exePath, content, nodeExe);
         str::Free(content);
         if (len(res) > 0) {

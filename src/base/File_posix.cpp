@@ -303,6 +303,26 @@ TempStr GetTempFilePathTemp(Str filePrefix) {
 }
 
 // Path of this process image (exe or DLL that contains this code).
+// see File.h. An empty entry in $PATH means the current directory: skipped too
+TempStr FindExeInPathEnvTemp(Str exeName) {
+    const char* env = getenv("PATH");
+    if (len(exeName) == 0 || !env) {
+        return {};
+    }
+    StrVec dirs;
+    Split(&dirs, Str(env), StrL(":"), true);
+    for (Str dir : dirs) {
+        if (!path::IsAbsolute(dir)) {
+            continue;
+        }
+        TempStr exe = path::JoinTemp(dir, exeName);
+        if (access(CStrTemp(exe), X_OK) == 0 && !dir::Exists(exe)) {
+            return exe;
+        }
+    }
+    return {};
+}
+
 TempStr GetSelfExePathTemp() {
 #if OS_DARWIN
     char buf[PATH_MAX];

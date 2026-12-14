@@ -191,12 +191,13 @@ static TempStr FindInPathTemp(Str binary, Str pathList) {
     while (len(pathList) > 0) {
         int sep = str::IndexOfChar(pathList, ':');
         Str dir = sep < 0 ? pathList : Str(pathList.s, sep);
-        if (len(dir) == 0) {
-            dir = StrL(".");
-        }
-        TempStr path = path::JoinTemp(dir, binary);
-        if (access(CStrTemp(path), X_OK) == 0 && !dir::Exists(path)) {
-            return str::DupTemp(path);
+        // an empty or relative entry is the current directory, which can be a
+        // downloaded document's folder: never run an editor found there
+        if (path::IsAbsolute(dir)) {
+            TempStr path = path::JoinTemp(dir, binary);
+            if (access(CStrTemp(path), X_OK) == 0 && !dir::Exists(path)) {
+                return str::DupTemp(path);
+            }
         }
         if (sep < 0) {
             break;

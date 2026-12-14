@@ -119,6 +119,48 @@ TempWStr GetModulePathTemp(HMODULE mod, int initialCch) {
     }
 }
 
+// "C:\dir" or "\\server\share": not "dir", ".", "\dir" (current drive) or
+// "C:dir" (current dir of drive C)
+static bool IsFullyQualifiedDir(Str dir) {
+    if (len(dir) >= 3 && str::IsAlNum(dir.s[0]) && dir.s[1] == ':' && path::IsSep(dir.s[2])) {
+        return true;
+    }
+    return len(dir) >= 3 && path::IsSep(dir.s[0]) && path::IsSep(dir.s[1]);
+}
+
+TempStr FindExeInPathEnvTemp(Str exeName) {
+    if (len(exeName) == 0) {
+        return {};
+    }
+    DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+    if (size == 0) {
+        return {};
+    }
+    WCHAR* buf = AllocArrayTemp<WCHAR>((int)size + 1);
+    DWORD n = GetEnvironmentVariableW(L"PATH", buf, size);
+    if (n == 0 || n >= size) {
+        return {};
+    }
+    TempStr envPath = ToUtf8Temp(WStr(buf, (int)n));
+    StrVec dirs;
+    Split(&dirs, envPath, StrL(";"), true);
+    for (Str dir : dirs) {
+        // an entry can be quoted: "C:\Program Files\x"
+        str::TrimWSInPlace(dir, str::TrimOpt::Both);
+        if (len(dir) >= 2 && dir.s[0] == '"' && dir.s[len(dir) - 1] == '"') {
+            dir = Str(dir.s + 1, len(dir) - 2);
+        }
+        if (!IsFullyQualifiedDir(dir)) {
+            continue;
+        }
+        TempStr exe = path::JoinTemp(dir, exeName);
+        if (path::GetType(exe) == path::Type::File) {
+            return exe;
+        }
+    }
+    return {};
+}
+
 // Path of this process image (exe or DLL that contains this code).
 TempStr GetSelfExePathTemp() {
     return ToUtf8Temp(GetModulePathTemp((HMODULE)&__ImageBase, MAX_PATH + 1));

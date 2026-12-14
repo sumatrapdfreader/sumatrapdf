@@ -77,6 +77,11 @@ Type GetType(Str path);
 
 TempStr GetTempFilePathTemp(Str filePrefix = Str());
 TempStr GetSelfExePathTemp();
+// The first exeName (with its extension: "dvipdfmx.exe") in a %PATH% directory.
+// Only absolute directories count, and never the current directory or the app's
+// folder: the current directory can be the folder of a document that was just
+// double-clicked, where a planted exe would run (unlike SearchPathW(nullptr)).
+TempStr FindExeInPathEnvTemp(Str exeName);
 #if OS_WIN
 // initialCch is only a starting guess; the buffer grows until the path fits.
 // Tests pass a tiny value to exercise that.

@@ -18,8 +18,51 @@ static void HomeDirTest() {
 #endif
 }
 
+// FindExeInPathEnvTemp searches only absolute %PATH% directories, never the
+// current directory, where a document's folder could plant an exe
+// (GHSA-3w4j-f76f-p29f)
+static void FindExeInPathEnvTest() {
+#if OS_WIN
+    TempStr root = path::JoinTemp(GetTempDirTemp(), fmt("sumut-find-exe-%u", (unsigned)GetCurrentProcessId()));
+    TempStr cwdDir = path::JoinTemp(root, StrL("cwd"));
+    TempStr binDir = path::JoinTemp(root, StrL("bin"));
+    utassert(dir::CreateAll(cwdDir) && dir::CreateAll(binDir));
+    Str exeName = StrL("sumatra-ut-planted.exe");
+    utassert(file::WriteFile(path::JoinTemp(cwdDir, exeName), StrL("x")));
+    // a directory with the exe's name is not the exe
+    utassert(dir::CreateAll(path::JoinTemp(cwdDir, StrL("sub"), exeName)));
+
+    WCHAR prevCwd[MAX_PATH * 2];
+    DWORD nCwd = GetCurrentDirectoryW(dimof(prevCwd), prevCwd);
+    utassert(nCwd > 0 && nCwd < dimof(prevCwd));
+    DWORD nPath = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+    WCHAR* prevPath = AllocArrayTemp<WCHAR>((int)nPath + 1);
+    GetEnvironmentVariableW(L"PATH", prevPath, nPath);
+    utassert(SetCurrentDirectoryW(CWStrTemp(cwdDir)));
+
+    // drive-relative "C:sub" is the current directory of drive C
+    TempStr driveRel = fmt("%c:sub", cwdDir.s[0]);
+    TempStr relOnly = fmt(".;;sub;%s;\\;%s", driveRel, StrL(" . "));
+    SetEnvironmentVariableW(L"PATH", CWStrTemp(relOnly));
+    utassert(len(FindExeInPathEnvTemp(exeName)) == 0);
+
+    // not found in bin yet; once there, that copy (quoted entry too)
+    TempStr withBin = fmt(".;sub;\"%s\"", binDir);
+    SetEnvironmentVariableW(L"PATH", CWStrTemp(withBin));
+    utassert(len(FindExeInPathEnvTemp(exeName)) == 0);
+    TempStr binExe = path::JoinTemp(binDir, exeName);
+    utassert(file::WriteFile(binExe, StrL("x")));
+    utassert(str::EqI(FindExeInPathEnvTemp(exeName), binExe));
+
+    SetEnvironmentVariableW(L"PATH", prevPath);
+    SetCurrentDirectoryW(prevCwd);
+    dir::RemoveAll(root);
+#endif
+}
+
 void FileUtilTest() {
     HomeDirTest();
+    FindExeInPathEnvTest();
     FILETIME epoch = FileTimeFromU64(kFileTimeUnixEpoch);
     FILETIME oneSecond = FileTimeFromU64(kFileTimeUnixEpoch + kFileTimeTicksPerSec);
     utassert(FileTimeToU64(epoch) == kFileTimeUnixEpoch);

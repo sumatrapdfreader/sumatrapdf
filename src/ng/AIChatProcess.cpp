@@ -26,28 +26,20 @@ TempStr AIChatFindExecutableTemp(const StrVec& fullPathCandidates, Str searchExe
             return str::DupTemp(fullPathCandidates[i]);
         }
     }
+    // PATH only, never the current directory (see FindExeInPathEnvTemp)
 #if OS_WIN
-    WCHAR pathW[MAX_PATH];
-    if (len(searchExeName) > 0 &&
-        SearchPathW(nullptr, ToWStrTemp(searchExeName).s, nullptr, MAX_PATH, pathW, nullptr) > 0) {
-        return ToUtf8Temp(pathW);
+    TempStr found = FindExeInPathEnvTemp(searchExeName);
+    if (len(found) == 0 && len(searchNameNoExt) > 0) {
+        found = FindExeInPathEnvTemp(str::JoinTemp(searchNameNoExt, StrL(".exe")));
     }
-    if (len(searchNameNoExt) > 0 &&
-        SearchPathW(nullptr, ToWStrTemp(searchNameNoExt).s, L".exe", MAX_PATH, pathW, nullptr) > 0) {
-        return ToUtf8Temp(pathW);
+    if (len(found) > 0) {
+        return found;
     }
 #elif !OS_WASM
     Str name = len(searchNameNoExt) > 0 ? searchNameNoExt : searchExeName;
-    const char* env = getenv("PATH");
-    if (len(name) > 0 && env) {
-        StrVec dirs;
-        Split(&dirs, Str(env), StrL(":"), true);
-        for (Str dir : dirs) {
-            TempStr candidate = path::JoinTemp(dir, name);
-            if (access(CStrTemp(candidate), X_OK) == 0 && !dir::Exists(candidate)) {
-                return candidate;
-            }
-        }
+    TempStr found = FindExeInPathEnvTemp(name);
+    if (len(found) > 0) {
+        return found;
     }
 #else
     (void)searchExeName;
