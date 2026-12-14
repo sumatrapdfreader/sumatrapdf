@@ -598,6 +598,20 @@ fz_add_line_join(fz_context *ctx, sctx *s, float ax, float ay, float bx, float b
 		if (dmr2 * miterlimit * miterlimit < linewidth * linewidth)
 			linejoin = FZ_LINEJOIN_BEVEL;
 
+	/* Joining the inner sides directly (join_under) is only right while they
+	 * don't fold back: half the line width times the sine of the turn must
+	 * stay under the segments' length. A thick stroke round a tiny curve
+	 * (Acrobat draws a click with the ink tool as a 0.5pt circle stroked 11pt
+	 * wide) folds them back into a reversed loop that cancels the outer side
+	 * and leaves a hole. Go through the vertex then, as corners do. */
+	if (join_under)
+	{
+		float l0 = sqrtf(dx0 * dx0 + dy0 * dy0);
+		float l1 = sqrtf(dx1 * dx1 + dy1 * dy1);
+		if (cross * linewidth > l0 * l1 * fz_min(l0, l1))
+			join_under = 0;
+	}
+
 	if (join_under)
 	{
 		fz_add_line(ctx, s, bx + dlx1, by + dly1, bx + dlx0, by + dly0, !rev);
