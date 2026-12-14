@@ -406,8 +406,16 @@ void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     if (nDocTabs == 1 && !newWin) {
         return;
     }
-    if (EngineHasUnsavedAnnotations(tab->GetEngine())) {
-        return;
+    // Migration re-opens the document in the new window. Unsaved annotations
+    // live only in the open engine, so hand that engine over instead of reading
+    // the file again (#6711, #4740). The old tab is deleted below before the
+    // new one is made: its controller cancels the engine's background work and
+    // callbacks, which must not hit the new tab's.
+    EngineBase* engine = tab->GetEngine();
+    if (EngineHasUnsavedAnnotations(engine)) {
+        engine->AddRef();
+    } else {
+        engine = nullptr;
     }
     // not temp: creating the window reuses the temp arena
     Str path = str::Dup(tab->filePath);
@@ -454,7 +462,11 @@ void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     logf("MaybeMigrateTab: '%s' -> window 0x%p\n", path, newWin);
     // orig re-opens the document in the new window rather than sliding the
     // WindowTab across; the same comment applies here
-    LoadDocument(newWin, path);
+    if (engine) {
+        LoadDocumentWithEngine(newWin, path, engine, LoadPrefs::Save, LoadReuse::NewTab);
+    } else {
+        LoadDocument(newWin, path);
+    }
     WindowTab* newTab = newWin->CurrentTab();
     if (newTab && len(displayName) > 0) {
         newTab->SetDisplayName(displayName);

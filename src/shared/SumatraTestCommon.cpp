@@ -974,7 +974,8 @@ TempStr GetTocResultTemp(Str path, int* exitCodeOut) {
 
 // Moves tab tabIdx of window srcWin to window dstWin (-1: a new one), as a
 // drag out of the strip does; tabIdx < 0 only lists. Returns one line per tab:
-// "win=<i> tab=<j> ctrl=<0|1> path=<path>" (tests/issue-6481.ts).
+// "win=<i> tab=<j> ctrl=<0|1> dirty=<0|1> path=<path>", dirty when the tab has
+// unsaved annotations (tests/issue-6481.ts, tests/tab-drag-to-window.ts).
 TempStr MigrateTabResultTemp(int srcWin, int tabIdx, int dstWin, int* exitCodeOut) {
     *exitCodeOut = 1;
     if (tabIdx >= 0) {
@@ -991,7 +992,8 @@ TempStr MigrateTabResultTemp(int srcWin, int tabIdx, int dstWin, int* exitCodeOu
         MainWindow* win = gWindows[i];
         for (int j = 0; j < win->TabCount(); j++) {
             WindowTab* t = win->GetTab(j);
-            out.Append(fmt("win=%d tab=%d ctrl=%d path=%s\n", i, j, t->ctrl ? 1 : 0, t->filePath));
+            int dirty = t->ctrl && EngineHasUnsavedAnnotations(t->GetEngine()) ? 1 : 0;
+            out.Append(fmt("win=%d tab=%d ctrl=%d dirty=%d path=%s\n", i, j, t->ctrl ? 1 : 0, dirty, t->filePath));
         }
     }
     *exitCodeOut = 0;

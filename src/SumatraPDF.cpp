@@ -4704,7 +4704,8 @@ MainWindow* LoadDocument(LoadArgs* args) {
         return nullptr;
     }
 
-    if (!args->lazyLoad) {
+    // an already-open engine (a tab moved to another window) keeps its path
+    if (!args->lazyLoad && !args->engine) {
         MaybeDetachEphemeralHostFile(args);
     }
     path = args->FilePath();
@@ -4722,6 +4723,8 @@ MainWindow* LoadDocument(LoadArgs* args) {
     if (!args->lazyLoad) {
         MaybeTestLoadDelay();
         ctrl = CreateControllerForEngineOrFile(args->engine, path, &pwdUI, win);
+        // the controller took the engine (or released it); ~LoadArgs must not
+        args->engine = nullptr;
         {
             auto durMs = TimeSinceInMs(timeStart);
             if (ctrl) {

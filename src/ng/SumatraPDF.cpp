@@ -2190,10 +2190,10 @@ void LoadPendingTab(WindowTab* tab) {
 
 // LoadDocument into the current tab with an engine a lazy tab's background
 // load created
-void LoadDocumentWithEngine(MainWindow* win, Str path, EngineBase* engine) {
+void LoadDocumentWithEngine(MainWindow* win, Str path, EngineBase* engine, LoadPrefs prefs, LoadReuse reuse) {
     auto timeStart = TimeGet();
     DocController* ctrl = DisplayModel::Create(engine, win->cbHandler);
-    LoadDocumentFinish(win, path, ctrl, LoadPrefs::DontSave, LoadReuse::CurrentTab, timeStart);
+    LoadDocumentFinish(win, path, ctrl, prefs, reuse, timeStart);
 }
 
 static void MaybeShowTemporaryFileNotification(MainWindow* win, WindowTab* tab);

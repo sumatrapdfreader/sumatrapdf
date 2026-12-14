@@ -3,10 +3,10 @@
 //
 // Run: bun tests/tab-drag-to-window.ts [--no-build] [-ng]
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type ControlClient, ControlCommand } from "./control.ts";
-import { makePdf, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
+import { makePdf, pollUntil, ROOT, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
 import {
   clientToScreen,
   enumWindows,
@@ -32,7 +32,7 @@ import { findChildByClass, killAndWait, launchControlled } from "./win-automatio
 
 const TABS_CLASS = "SumatraTabsCtrlClass";
 
-type TabRow = { win: number; tab: number; ctrl: boolean; path: string };
+type TabRow = { win: number; tab: number; ctrl: boolean; dirty: boolean; path: string };
 
 // tabIdx < 0 only lists every window's tabs
 async function migrate(client: ControlClient, srcWin: number, tabIdx: number, dstWin: number): Promise<TabRow[]> {
@@ -41,11 +41,12 @@ async function migrate(client: ControlClient, srcWin: number, tabIdx: number, ds
   if (res[0] !== 0) {
     throw new Error(`tab-drag-to-window: TestMigrateTab failed: ${out}`);
   }
-  return [...out.matchAll(/^win=(\d+) tab=(\d+) ctrl=(\d) path=(.*)$/gm)].map((m) => ({
+  return [...out.matchAll(/^win=(\d+) tab=(\d+) ctrl=(\d) dirty=(\d) path=(.*)$/gm)].map((m) => ({
     win: +m[1]!,
     tab: +m[2]!,
     ctrl: m[3] === "1",
-    path: m[4]!.trim(),
+    dirty: m[4] === "1",
+    path: m[5]!.trim(),
   }));
 }
 
@@ -120,6 +121,70 @@ async function tabPoint(
   throw new Error(`tab-drag-to-window: no tab '${name}':\n${raw}`);
 }
 
+// "win0: a.pdf* b.pdf", * on a tab with unsaved annotations
+function describeDirty(rows: TabRow[]): string {
+  const wins: string[][] = [];
+  for (const r of rows) {
+    if (!r.ctrl) {
+      continue;
+    }
+    (wins[r.win] ??= []).push(basename(r.path) + (r.dirty ? "*" : ""));
+  }
+  return [...wins].map((w, i) => `win${i}: ${(w ?? []).join(" ")}`).join(" | ");
+}
+
+async function waitForDirty(client: ControlClient, want: string, what: string): Promise<TabRow[]> {
+  let rows: TabRow[] = [];
+  await pollUntil(
+    async () => {
+      rows = await migrate(client, 0, -1, 0);
+      return describeDirty(rows);
+    },
+    (got) => got === want,
+    {
+      timeoutMs: 10000 * SLOW_BUILD_FACTOR,
+      error: (got) => `tab-drag-to-window: ${what}: want '${want}', got '${got}'`,
+    },
+  );
+  return rows;
+}
+
+// #6711: a tab with unsaved annotations moves with them, to a new window and
+// onto another window, instead of refusing to move (or, before #4740, moving
+// without them). The file on disk stays as it was.
+async function testUnsavedAnnotations(dir: string): Promise<void> {
+  const marked = join(dir, "marked.pdf");
+  copyFileSync(join(ROOT, "ext", "a-zlib", "zlib.3.pdf"), marked);
+  const onDisk = readFileSync(marked);
+  const plain = join(dir, "plain.pdf");
+  writeFileSync(plain, makePdf(2, 601, 0, 0), "latin1");
+
+  const { proc, client } = await launchControlled([plain, marked]);
+  try {
+    await client.waitForRenderIdle();
+    await client.setNotificationsEnabled(false);
+    await waitForDirty(client, "win0: plain.pdf marked.pdf", "opened");
+    await client.seedTextSelection(1);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdCreateAnnotHighlight"]);
+    let rows = await waitForDirty(client, "win0: plain.pdf marked.pdf*", "the highlight was not added");
+
+    let tab = rows.find((r) => basename(r.path) === "marked.pdf")!;
+    await migrate(client, tab.win, tab.tab, -1);
+    rows = await waitForDirty(client, "win0: plain.pdf | win1: marked.pdf*", "marked.pdf in a new window");
+
+    tab = rows.find((r) => basename(r.path) === "marked.pdf")!;
+    await migrate(client, tab.win, tab.tab, 0);
+    await waitForDirty(client, "win0: plain.pdf marked.pdf*", "marked.pdf back in the first window");
+
+    if (!readFileSync(marked).equals(onDisk)) {
+      throw new Error("tab-drag-to-window: moving the tab wrote the annotations to the file");
+    }
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 export async function testit(): Promise<void> {
   // client pixels and screen pixels are the same thing only when DPI aware
   setProcessDpiAware();
@@ -183,6 +248,7 @@ export async function testit(): Promise<void> {
     client.close();
     await killAndWait(proc);
   }
+  await testUnsavedAnnotations(dir);
   console.log("tab-drag-to-window: OK");
 }
 

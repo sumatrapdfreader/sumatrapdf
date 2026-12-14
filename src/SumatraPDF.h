@@ -245,8 +245,10 @@ struct LoadArgs {
     LoadArgs* CloneForAsync();
     void NotifyFinished(LoadResult);
 
-    // we don't own those values
+    // an already-open engine to show instead of loading the file. Owned:
+    // ~LoadArgs releases it unless a controller took it
     EngineBase* engine = nullptr;
+    // we don't own those values
     MainWindow* win = nullptr;
     // HWND only (not MainWindow*): password UI parent for the load thread. The
     // window may close while loading; never dereference win on the load thread.

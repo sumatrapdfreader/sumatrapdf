@@ -140,7 +140,10 @@ void StartLazyTabLoad(WindowTab* tab);
 WindowTab* StartLoadDocument(MainWindow* win, Str path, LoadPrefs prefs = LoadPrefs::Save,
                              LoadReuse reuse = LoadReuse::NewTab, const Func1<bool>& onFinished = {});
 void LoadPendingTab(WindowTab* tab);
-void LoadDocumentWithEngine(MainWindow* win, Str path, EngineBase* engine);
+// puts an already-open engine on screen (takes over the reference): replaces the
+// current tab by default, a new tab for a tab moved to another window
+void LoadDocumentWithEngine(MainWindow* win, Str path, EngineBase* engine, LoadPrefs prefs = LoadPrefs::DontSave,
+                            LoadReuse reuse = LoadReuse::CurrentTab);
 extern AtomicInt gTestLoadDelayMs;
 bool ForwardBrowserMsg(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp);
 bool ScrollBrowserDocKey(MainWindow* win, int vk);

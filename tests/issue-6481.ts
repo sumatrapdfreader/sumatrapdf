@@ -22,7 +22,7 @@ function openCacheDir(appData: string): string {
   return join(process.env.LOCALAPPDATA ?? "", "SumatraPDF-data", "open-cache");
 }
 
-type TabRow = { win: number; tab: number; ctrl: boolean; path: string };
+type TabRow = { win: number; tab: number; ctrl: boolean; dirty: boolean; path: string };
 
 async function migrate(client: ControlClient, srcWin: number, tabIdx: number, dstWin: number): Promise<TabRow[]> {
   const res = await client.request(ControlCommand.TestMigrateTab, [srcWin, tabIdx, dstWin]);
@@ -30,11 +30,12 @@ async function migrate(client: ControlClient, srcWin: number, tabIdx: number, ds
   if (res[0] !== 0) {
     throw new Error(`#6481: TestMigrateTab failed: ${out}`);
   }
-  return [...out.matchAll(/^win=(\d+) tab=(\d+) ctrl=(\d) path=(.*)$/gm)].map((m) => ({
+  return [...out.matchAll(/^win=(\d+) tab=(\d+) ctrl=(\d) dirty=(\d) path=(.*)$/gm)].map((m) => ({
     win: +m[1]!,
     tab: +m[2]!,
     ctrl: m[3] === "1",
-    path: m[4]!.trim(),
+    dirty: m[4] === "1",
+    path: m[5]!.trim(),
   }));
 }
 
