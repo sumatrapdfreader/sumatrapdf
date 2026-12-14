@@ -1801,26 +1801,45 @@ bool RenameReplace(Str newPath, Str oldPath) {
     return MoveFileExW(CWStrTemp(oldPath), CWStrTemp(newPath), flags) != 0;
 }
 
+// Write a sibling temporary file, then rename it over path: a crash or a full
+// disk mid-write leaves the previous file intact. Deliberately no
+// FlushFileBuffers / MOVEFILE_WRITE_THROUGH: they wait until the data is on the
+// disk, and that can take seconds (11 s on a user's laptop, #6651). This runs on
+// the UI thread (every SaveSettings), and settings and caches don't need to
+// survive a power cut right after they were written.
 bool WriteFileAtomic(Str path, Str data) {
     if (len(path) == 0) {
         return false;
     }
     LOG_UI_BLOCKING_OP("file::WriteFileAtomic '%s'", path);
+    u64 t0 = GetTickCount64();
     TempStr dir = path::GetDirTemp(path);
     WCHAR tempPathW[MAX_PATH]{};
     if (!GetTempFileNameW(len(dir) ? CWStrTemp(dir) : L".", L"tmp", 0, tempPathW)) {
         return false;
     }
     Str tempPath = ToUtf8Temp(tempPathW);
+    u64 t1 = GetTickCount64();
     bool ok = false;
+    u64 t2 = t1;
     {
         HANDLE h = CreateFileW(tempPathW, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
-            ok = WriteAll(h, data) && FlushFileBuffers(h);
+            ok = WriteAll(h, data);
+            t2 = GetTickCount64();
             ok = CloseHandle(h) && ok;
         }
     }
-    if (ok && RenameReplace(path, tempPath)) {
+    u64 t3 = GetTickCount64();
+    // not RenameReplace: its MOVEFILE_WRITE_THROUGH waits for the disk
+    ok = ok && MoveFileExW(tempPathW, CWStrTemp(path), MOVEFILE_REPLACE_EXISTING);
+    u64 t4 = GetTickCount64();
+    // which step is slow when a save stalls (antivirus scans on close, ...)
+    if (t4 - t0 > 500) {
+        logf("WriteFileAtomic: %d ms for %d bytes: temp name %d, write %d, close %d, rename %d ms\n", (int)(t4 - t0),
+             len(data), (int)(t1 - t0), (int)(t2 - t1), (int)(t3 - t2), (int)(t4 - t3));
+    }
+    if (ok) {
         return true;
     }
     Delete(tempPath);

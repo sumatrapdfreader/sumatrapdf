@@ -30,6 +30,16 @@ export async function testit(): Promise<void> {
       );
     });
     await pollUntil(readLog, (text) => text.includes("UI thread is responsive again"));
+
+    // with the detector on, quitting must not wait on it (or on a slow settings
+    // save: they no longer wait for the disk, which took 11 s on a user's laptop)
+    const quitStart = Date.now();
+    await client.quit();
+    await proc.exited;
+    const quitMs = Date.now() - quitStart;
+    if (quitMs > 3000) {
+      throw new Error(`#6651: quitting with DebugDetectBlockedUI took ${quitMs} ms`);
+    }
   } finally {
     client.close();
     await killAndWait(proc);

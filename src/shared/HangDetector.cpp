@@ -317,13 +317,33 @@ void StartUiHangDetector(Str logPath) {
     logf("StartUiHangDetector: threshold %d ms, up to %d reports\n", kHangThresholdMs, kMaxHangReports);
 }
 
+// Wait for h while still taking messages other threads send to this one. The
+// watchdog's ping is a SendMessageTimeoutW to a window of the UI thread: if one
+// is in flight when the UI thread stops the detector, a plain wait leaves both
+// waiting on each other until the ping times out, 5 s added to every exit after
+// a busy moment (#6651).
+static DWORD WaitTakingSentMessages(HANDLE h, DWORD timeoutMs) {
+    u64 end = GetTickCount64() + timeoutMs;
+    for (;;) {
+        u64 now = GetTickCount64();
+        DWORD left = now >= end ? 0 : (DWORD)(end - now);
+        DWORD res = MsgWaitForMultipleObjects(1, &h, FALSE, left, QS_SENDMESSAGE);
+        if (res != WAIT_OBJECT_0 + 1) {
+            return res;
+        }
+        // a peek delivers the sent message; posted ones stay queued
+        MSG msg;
+        PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    }
+}
+
 void StopUiHangDetector() {
     if (gStopEvent) {
         SetEvent(gStopEvent);
     }
     if (gWatchdogThread) {
         // the ping blocks for up to kHangThresholdMs, so give it that long
-        DWORD res = WaitForSingleObject(gWatchdogThread, kHangThresholdMs + 1000);
+        DWORD res = WaitTakingSentMessages(gWatchdogThread, kHangThresholdMs + 1000);
         if (res == WAIT_TIMEOUT) {
             // still in ReportHang (symbolizing can take seconds): it reads
             // gStacks and the event, so leak them rather than free under it
