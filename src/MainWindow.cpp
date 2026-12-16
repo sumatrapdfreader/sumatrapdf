@@ -130,10 +130,6 @@ MainWindow::~MainWindow() {
     CancelAnnotationResizeRerender(this);
     KillTimer(hwndCanvas, kSmoothScrollTimerID);
     KillTimer(hwndCanvas, kReadingAutoScrollTimerID);
-    if (scrollAnimHiResTimer) {
-        timeEndPeriod(1);
-        scrollAnimHiResTimer = false;
-    }
     scrollAnimActive = false;
     RefHoverDestroy(refHover);
     FinishStressTest(this);

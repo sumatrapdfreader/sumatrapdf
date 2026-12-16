@@ -1124,8 +1124,7 @@ void StopSmoothScroll(MainWindow* win) {
     }
 }
 
-// ng: orig runs a 1 ms WM_TIMER with timeBeginPeriod(1); here the shell's tick
-// (one per frame) advances the animation with the real elapsed time
+// ng advances the animation from the shell's frame tick using real elapsed time.
 static void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY) {
     DisplayModel* dm = win->AsFixed();
     if (!dm) {

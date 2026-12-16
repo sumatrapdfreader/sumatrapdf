@@ -779,7 +779,6 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     double scrollAnimY = 0;
     LARGE_INTEGER scrollAnimLastTime{};
     bool scrollAnimActive = false;
-    bool scrollAnimHiResTimer = false; // timeBeginPeriod(1) while animating
     // the document and DisplayModel::viewChanges scrollTargetY was computed for
     DisplayModel* scrollAnimDm = nullptr;
     int scrollAnimViewChanges = 0;

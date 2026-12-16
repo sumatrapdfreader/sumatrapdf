@@ -19,9 +19,7 @@
 #define NTDDI_VERSION NTDDI_WIN8
 #include <directmanipulation.h>
 #pragma pop_macro("NTDDI_VERSION")
-#include <mmsystem.h> // timeBeginPeriod / timeEndPeriod for smooth-scroll timer
 #include <shlobj.h>   // IDragSourceHelper for image drag thumbnails
-#pragma comment(lib, "winmm.lib")
 
 #include "gui/UIModels.h"
 #include "gui/Gfx.h"
@@ -446,6 +444,9 @@ static void StartImageDragDrop(MainWindow* win) {
 static const double kSmoothScrollRate = 15.0;
 // Snap when this close (pixels) so we do not crawl forever.
 static const double kSmoothScrollSnapPx = 0.5;
+// Match a typical display refresh instead of requesting unnecessary 1 ms timer
+// messages and changing the process-wide Windows timer resolution.
+static const UINT kSmoothScrollTimerMs = 16;
 
 // these can be global, as the mouse wheel can't affect more than one window at once
 static int gDeltaPerLine = 0;
@@ -509,10 +510,6 @@ static void StopSmoothScroll(MainWindow* win) {
     }
     KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
     win->scrollAnimActive = false;
-    if (win->scrollAnimHiResTimer) {
-        timeEndPeriod(1);
-        win->scrollAnimHiResTimer = false;
-    }
 }
 
 // Set/update destination for smooth vertical scroll. Does not restart motion
@@ -538,13 +535,7 @@ static void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY) {
         win->scrollAnimY = (double)current;
         win->scrollAnimLastTime = TimeGet();
         win->scrollAnimActive = true;
-        // 1 ms timer resolution while animating so WM_TIMER is less jumpy
-        // (default ~15.6 ms is a common source of stutter).
-        if (!win->scrollAnimHiResTimer) {
-            timeBeginPeriod(1);
-            win->scrollAnimHiResTimer = true;
-        }
-        SetTimer(win->hwndCanvas, kSmoothScrollTimerID, 1, nullptr);
+        SetTimer(win->hwndCanvas, kSmoothScrollTimerID, kSmoothScrollTimerMs, nullptr);
     }
     // If already active: only target changes; scrollAnimY keeps going.
 }
