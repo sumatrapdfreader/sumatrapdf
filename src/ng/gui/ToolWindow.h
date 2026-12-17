@@ -183,6 +183,7 @@ float ToolWindowSetUiFontPx(gpui::Ctx* cx, float px);
 // too, and they are closed before it is
 void ToolWindowsInvalidateFor(MainWindow* win);
 void ToolWindowsCloseFor(MainWindow* win);
+void ToolWindowsRestoreLostFocus(MainWindow* win);
 #if OS_WIN
 // NativeWindow.cpp claims gpui windows by class name; these are not frames
 bool ToolWindowOwnsHwnd(HWND hwnd);

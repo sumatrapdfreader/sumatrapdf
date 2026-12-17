@@ -3879,6 +3879,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
     PdfToolDialogTick(win, ms);
     // what moved inside the frame (a sidebar, a toolbar row) moves the canvas
     ToolWindowsFollow(win);
+    ToolWindowsRestoreLostFocus(win);
     if (ShowCaption(win)) {
         auto* menuState = (gpc::AppMenuBarState*)gp::EntityGet(cx->app, self->menuBarState.id);
         auto* popup = (gp::PopupMenuState*)gp::EntityGet(cx->app, self->menuPopupState.id);

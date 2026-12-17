@@ -415,10 +415,25 @@ static void RunOnDeactivated(ToolWindow* tw) {
     RunOnActivate(tw, false);
 }
 
+#if OS_LINUX
+static void GiveFocusToOwner(ToolWindow* tw) {
+    if (IsLive(tw) && IsMainWindowValidAndNotClosing(tw->owner) && OwnerGpui(tw->owner)) {
+        gp::WindowActivateInApp(OwnerGpui(tw->owner));
+    }
+}
+#endif
+
 // orig's WM_ACTIVATE. The listeners run their own code; not from inside the
 // platform's notification
 static void ToolOnActivation(void* data, gp::Window*, bool active) {
     auto* tw = (ToolWindow*)data;
+#if OS_LINUX
+    // a window manager may focus a window that asks not to be: a bar has no
+    // use for the keys, its owner does (#6722)
+    if (active && IsLive(tw) && tw->desc.activate == ToolWinActivate::No) {
+        uitask::Post(MkFunc0(GiveFocusToOwner, tw), "ToolWindowGiveFocus");
+    }
+#endif
     if (IsLive(tw) && tw->desc.onActivate) {
         uitask::Post(MkFunc0(active ? RunOnActivated : RunOnDeactivated, tw), "ToolWindowActivate");
     }
@@ -509,12 +524,47 @@ static void CreateNow(ToolWindow* tw) {
     gp::AppInvalidate(gw);
 }
 
+#if OS_LINUX
+// A window manager focuses a new window when it gets to it, which can be as the
+// window is already closing, too late for DestroyNow() to see: the focus then
+// goes with the window and the keys reach nobody (#6722). Look again for a while.
+constexpr u64 kFocusCheckMs = 1000;
+static u64 gFocusCheckUntil = 0;
+static MainWindow* gFocusCheckOwner = nullptr;
+
+// from the frame's tick; the last look is on the first tick past the deadline
+void ToolWindowsRestoreLostFocus(MainWindow* win) {
+    if (gFocusCheckUntil == 0 || win != gFocusCheckOwner || !IsMainWindowValidAndNotClosing(win) || !win->gpuiWin) {
+        return;
+    }
+    if (GetTickCount64() > gFocusCheckUntil) {
+        gFocusCheckUntil = 0;
+    }
+    for (gp::Window* w : win->gpuiWin->app->windows) {
+        if (gp::WindowIsActive(w)) {
+            return;
+        }
+    }
+    // does nothing when another program has the focus
+    gp::WindowActivateInApp(win->gpuiWin);
+}
+#else
+void ToolWindowsRestoreLostFocus(MainWindow*) {}
+#endif
+
 static void DestroyNow(ToolWindow* tw) {
     if (!IsLive(tw)) {
         return;
     }
     MainWindow* owner = tw->owner;
     bool wasActive = tw->gw && gp::WindowIsActive(tw->gw);
+#if OS_LINUX
+    // while this window still has the focus: X11 gives the focus of a destroyed
+    // window to no window (#6722)
+    if (wasActive) {
+        GiveFocusToOwner(tw);
+    }
+#endif
     if (tw->gw) {
         // OnGpuiWindowClosed forgets it
         gp::AppQuit(tw->gw);
@@ -528,6 +578,10 @@ static void DestroyNow(ToolWindow* tw) {
     if (wasActive && ownerGw && IsMainWindowValidAndNotClosing(owner)) {
         gp::WindowActivateInApp(ownerGw);
     }
+#if OS_LINUX
+    gFocusCheckOwner = owner;
+    gFocusCheckUntil = GetTickCount64() + kFocusCheckMs;
+#endif
 }
 
 static void SyncTitle(ToolWindow* tw) {

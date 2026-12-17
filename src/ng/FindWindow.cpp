@@ -311,11 +311,15 @@ bool FindWindowOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift, bool al
     FindWindowUI* ui = win->findWindow->ui;
     bool historyDropped = editFocused && ui && ui->ddHistory.comboOpen;
     switch (vk) {
-        case VK_F3:
-            if (ctrl || alt) {
+        case VK_F3: {
+            // only when it is bound to them: Shortcuts can bind it to another
+            // command, which the caller runs (#6722)
+            int cmd = SafeAcceleratorCmd(VK_F3, ctrl, shift, alt, false, GetMarkupSelection(win));
+            if (cmd != CmdFindNext && cmd != CmdFindPrev) {
                 return false;
             }
-            return FindWindowNextOrPrev(win, !shift);
+            return FindWindowNextOrPrev(win, cmd == CmdFindNext);
+        }
         case VK_DOWN:
         case VK_UP:
         case VK_NEXT:

@@ -278003,9 +278003,12 @@ static XWindow FocusedXwin() {
 
 void WindowActivateInApp(Window* win) {
     XWindow xwin = XwinOf(win);
-    XWindow focus = xwin ? FocusedXwin() : 0;
-    if (!focus || focus == xwin || !FindWindow(win->app, focus) ||
-        !XwinViewable(xwin)) {
+    if (!XwinViewable(xwin)) {
+        return;
+    }
+    XWindow focus = FocusedXwin();
+    bool nobody = focus == None || focus == gRoot;
+    if (focus == xwin || (!nobody && !FindWindow(win->app, focus))) {
         return;
     }
     XRaiseWindow(gDpy, xwin);

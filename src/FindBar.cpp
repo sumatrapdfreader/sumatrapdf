@@ -477,9 +477,8 @@ void FindBarWnd::OnDpiChanged(WindowBase::DpiChangedEvent* ev) {
 }
 
 void FindBarWnd::OnKeyDown(KeyEvent* ev) {
-    // the find edit lives in this owned popup, not as a child of the frame, so
-    // the frame's edit accelerator table doesn't reach it; handle the find keys
-    // here (Esc, Enter/Shift+Enter, F3/Shift+F3)
+    // the find keys that aren't shortcuts (Esc, Enter/Shift+Enter). F3 is one:
+    // FindAcceleratorsForHwnd() gives this popup the edit table (#6722)
     switch (ev->vkey) {
         case 'F':
             if (ev->isCtrl && !ev->isAlt) {
@@ -492,10 +491,9 @@ void FindBarWnd::OnKeyDown(KeyEvent* ev) {
             ev->didHandle = true;
             break;
         case VK_RETURN:
-        case VK_F3:
             // Enter forces a pending debounced search to start now (find the
             // first match) instead of advancing to the next one (issue #4626)
-            if (ev->vkey == VK_RETURN && FindFlushPendingSearch(win)) {
+            if (FindFlushPendingSearch(win)) {
                 ev->didHandle = true;
                 break;
             }
