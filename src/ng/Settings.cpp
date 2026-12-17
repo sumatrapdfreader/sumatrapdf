@@ -538,6 +538,7 @@ static_assert(dimof(gForwardSearchFields) == 4);
 
 static const char* gEnumPrinterDefaultsPrintScale[] = {"shrink", "fit", "none", nullptr};
 static const char* gEnumPrinterDefaultsCollate[] = {"default", "collate", "nocollate", nullptr};
+static const char* gEnumPrinterDefaultsPageAlign[] = {"center", "top", "topleft", nullptr};
 static const FieldInfo gPrinterDefaultsFields[] = {
     {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t)"shrink", false, false,
      gEnumPrinterDefaultsPrintScale, nullptr},
@@ -545,18 +546,22 @@ static const FieldInfo gPrinterDefaultsFields[] = {
      gEnumPrinterDefaultsCollate, nullptr},
     {offsetof(PrinterDefaults, printDpi), SettingType::Float, (intptr_t)"0"},
     {offsetof(PrinterDefaults, autoRotate), SettingType::Bool, true},
+    {offsetof(PrinterDefaults, pageAlign), SettingType::String, (intptr_t)"center", false, false,
+     gEnumPrinterDefaultsPageAlign, nullptr},
 };
 static const StructInfo gPrinterDefaultsInfo = {
     sizeof(PrinterDefaults),
     (u16)dimof(gPrinterDefaultsFields),
     gPrinterDefaultsFields,
-    "PrintScale\0Collate\0PrintDpi\0AutoRotate",
+    "PrintScale\0Collate\0PrintDpi\0AutoRotate\0PageAlign",
     "default value for scaling (shrink, fit, none)\0default value for collate in the print dialog (default, collate, "
     "nocollate)\0resolution to assume for the document when printing at original size (e.g. 300 for a 300 dpi scan "
     "whose file doesn't say); 0 uses the resolution recorded in the file\0default for the Print dialog's Rotate wide "
-    "pages to fit the paper: if true, a page wider than it is tall is turned 90° to fill the paper",
+    "pages to fit the paper: if true, a page wider than it is tall is turned 90° to fill the paper\0where a page "
+    "smaller than the paper is printed: centered, at the top (centered horizontally) or in the top left corner. Not "
+    "used when PrintScale is none",
     false};
-static_assert(dimof(gPrinterDefaultsFields) == 4);
+static_assert(dimof(gPrinterDefaultsFields) == 5);
 
 static const char* gEnumFullscreenToolbar[] = {"", "show", "hide", "overlay", nullptr};
 static const char* gEnumFullscreenDisplayMode[] = {

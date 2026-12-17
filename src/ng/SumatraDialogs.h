@@ -334,6 +334,13 @@ enum class PrintRotationAdv {
     Landscape
 };
 
+// where a page smaller than the paper goes
+enum class PrintAlignAdv {
+    Center = 0,
+    Top,
+    TopLeft
+};
+
 struct Print_Advanced_Data {
     PrintRangeAdv range;
     PrintScaleAdv scale;
@@ -353,6 +360,9 @@ struct Print_Advanced_Data {
     // when > 0, the document's resolution to assume instead of what the file
     // says. Set via -print-settings "dpi=<n>" or PrinterDefaults.PrintDpi
     float dpiOverride = 0;
+    // not for PrintScaleAdv::None, which has centerHorizontally. Set via
+    // -print-settings "align=<s>" or PrinterDefaults.PageAlign
+    PrintAlignAdv align = PrintAlignAdv::Center;
 
     explicit Print_Advanced_Data(PrintRangeAdv range = PrintRangeAdv::All, PrintScaleAdv scale = PrintScaleAdv::Shrink,
                                  PrintRotationAdv rotation = PrintRotationAdv::Auto, bool autoRotate = true,

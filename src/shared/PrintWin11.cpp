@@ -95,6 +95,11 @@ static const WCHAR* kOptCenterHorizontally = L"sumatraCenterHorizontally";
 static const WCHAR* kOptExtraRotation = L"sumatraExtraRotation";
 static const WCHAR* kOptPageScaling = L"sumatraPageScaling";
 static const WCHAR* kOptAutoRotate = L"sumatraAutoRotate";
+static const WCHAR* kOptPageAlign = L"sumatraPageAlign";
+
+// the page position option's items, in the order of PrintAlignAdv
+static const WCHAR* kAlignItems[] = {L"center", L"top", L"topleft"};
+static const char* kAlignLabels[] = {"Center", "Top center", "Top left"}; // Tr() keys, shared with the Advanced tab
 
 // item ids of the rotation option, which is also how its value comes back
 static const WCHAR* kRotationItems[] = {L"0", L"90", L"180", L"270"};
@@ -574,6 +579,11 @@ class PrintDocumentSource final
         if (SUCCEEDED(GetOptionValue(details.Get(), kOptAutoRotate, value))) {
             advanced.autoRotate = UnboxBool(value.Get(), advanced.autoRotate);
         }
+        value.Reset();
+        if (SUCCEEDED(GetOptionValue(details.Get(), kOptPageAlign, value))) {
+            int idx = UnboxItemIndex(value.Get(), kAlignItems, dimofi(kAlignItems), (int)advanced.align);
+            advanced.align = (PrintAlignAdv)idx;
+        }
     }
 
     void ReadPageRanges(IInspectable* options) {
@@ -1001,6 +1011,25 @@ class Win11PrintSession {
         if (SUCCEEDED(hr)) {
             SetOptionStr(scaleOption.Get(), kScaleItems[ScaleItemIndex(advanced.scale)].id);
         }
+
+        ComPtr<OptDetails::IPrintOptionDetails> alignOption;
+        if (SUCCEEDED(hr)) {
+            ScopedHStr id(kOptPageAlign);
+            ScopedHStr name(OptionLabelTemp(Tr("Page position:")).s);
+            hr = details->CreateItemListOption(id.h, name.h, &alignOption);
+        }
+        if (SUCCEEDED(hr)) {
+            ComPtr<OptDetails::IPrintCustomItemListOptionDetails> items;
+            hr = alignOption.As(&items);
+            for (int i = 0; SUCCEEDED(hr) && i < dimofi(kAlignItems); i++) {
+                ScopedHStr itemId(kAlignItems[i]);
+                ScopedHStr name(ToWStrTemp(Tr(kAlignLabels[i])).s);
+                hr = items->AddItem(itemId.h, name.h);
+            }
+        }
+        if (SUCCEEDED(hr)) {
+            SetOptionStr(alignOption.Get(), kAlignItems[(int)advanced.align]);
+        }
         if (FAILED(hr)) {
             return hr;
         }
@@ -1073,6 +1102,8 @@ class Win11PrintSession {
         displayed->Append(rotate.h);
         ScopedHStr scale(kOptPageScaling);
         displayed->Append(scale.h);
+        ScopedHStr align(kOptPageAlign);
+        displayed->Append(align.h);
         return S_OK;
     }
 

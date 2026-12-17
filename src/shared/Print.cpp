@@ -710,6 +710,59 @@ static float SanitizePrintZoom(float zoom, float fallback, Str why, Size paperSi
 void SetPrintAdvancedDefaults(Print_Advanced_Data* advanced) {
     advanced->dpiOverride = gSettings->printerDefaults.printDpi;
     advanced->autoRotate = gSettings->printerDefaults.autoRotate;
+    ParsePrintAlign(gSettings->printerDefaults.pageAlign, &advanced->align);
+}
+
+bool ParsePrintAlign(Str s, PrintAlignAdv* alignOut) {
+    if (str::EqI(s, StrL("center"))) {
+        *alignOut = PrintAlignAdv::Center;
+    } else if (str::EqI(s, StrL("top"))) {
+        *alignOut = PrintAlignAdv::Top;
+    } else if (str::EqI(s, StrL("topleft"))) {
+        *alignOut = PrintAlignAdv::TopLeft;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// PrintScaleAdv::None starts at the top left corner, except for centerHorizontally
+static bool IsPrintCenteredX(const Print_Advanced_Data& advanced) {
+    if (advanced.centerHorizontally) {
+        return true;
+    }
+    return advanced.scale != PrintScaleAdv::None && advanced.align != PrintAlignAdv::TopLeft;
+}
+
+static bool IsPrintCenteredY(const Print_Advanced_Data& advanced) {
+    return advanced.scale != PrintScaleAdv::None && advanced.align == PrintAlignAdv::Center;
+}
+
+Point PlacePrintedPage(const Print_Advanced_Data& advanced, Size paperSize, Rect printable, SizeF pageSize,
+                       RectF content) {
+    Point offset(-printable.x, -printable.y);
+    if (IsPrintCenteredX(advanced)) {
+        offset.x += (int)((float)paperSize.dx - pageSize.dx) / 2;
+    }
+    if (IsPrintCenteredY(advanced)) {
+        offset.y += (int)((float)paperSize.dy - pageSize.dy) / 2;
+    }
+    if (advanced.scale == PrintScaleAdv::None) {
+        return offset;
+    }
+    RectF onPaper((float)printable.x + (float)offset.x + content.x, (float)printable.y + (float)offset.y + content.y,
+                  content.dx, content.dy);
+    if (onPaper.x < (float)printable.x) {
+        offset.x += (int)((float)printable.x - onPaper.x);
+    } else if (onPaper.BR().x > (float)printable.BR().x) {
+        offset.x -= (int)(onPaper.BR().x - (float)printable.BR().x);
+    }
+    if (onPaper.y < (float)printable.y) {
+        offset.y += (int)((float)printable.y - onPaper.y);
+    } else if (onPaper.BR().y > (float)printable.BR().y) {
+        offset.y -= (int)(onPaper.BR().y - (float)printable.BR().y);
+    }
+    return offset;
 }
 
 // An image resolution override controls 1:1 printing for scans, image folders
@@ -753,7 +806,8 @@ PrintPageLayout CalculatePrintPageLayout(EngineBase& engine, int pageNo, const P
     }
 
     float zoom = dpiFactor;
-    Point offset(-printable.x, -printable.y);
+    Point offset;
+    RectF contentBox;
     float pageDx = pageSize.dx > 0 ? pageSize.dx : 1.f;
     float pageDy = pageSize.dy > 0 ? pageSize.dy : 1.f;
     Rect stretch;
@@ -761,14 +815,13 @@ PrintPageLayout CalculatePrintPageLayout(EngineBase& engine, int pageNo, const P
 
     if (isStretch) {
         zoom = std::max(SafePrintDiv((float)printable.dx, pageDx), SafePrintDiv((float)printable.dy, pageDy));
-        offset = Point(0, 0);
         stretch = Rect(0, 0, printable.dx, printable.dy);
     } else if (advanced.scale != PrintScaleAdv::None) {
         RectF rect = engine.PageContentBox(pageNo, RenderTarget::Print);
         if (rect.IsEmpty() || rect.dx <= 0 || rect.dy <= 0) {
             rect = engine.PageMediabox(pageNo);
         }
-        RectF contentBox = engine.Transform(rect, pageNo, 1.0, rotation);
+        contentBox = engine.Transform(rect, pageNo, 1.0, rotation);
         float contentDx = contentBox.dx > 0 ? contentBox.dx : pageDx;
         float contentDy = contentBox.dy > 0 ? contentBox.dy : pageDy;
         zoom = std::min(
@@ -778,27 +831,14 @@ PrintPageLayout CalculatePrintPageLayout(EngineBase& engine, int pageNo, const P
         if (advanced.scale == PrintScaleAdv::Shrink && dpiFactor < zoom) {
             zoom = dpiFactor;
         }
-        offset.x += (int)((float)paperSize.dx - (pageSize.dx * zoom)) / 2;
-        offset.y += (int)((float)paperSize.dy - (pageSize.dy * zoom)) / 2;
-        RectF onPaper((float)printable.x + (float)offset.x + (contentBox.x * zoom),
-                      (float)printable.y + (float)offset.y + (contentBox.y * zoom), contentBox.dx * zoom,
-                      contentBox.dy * zoom);
-        if (onPaper.x < (float)printable.x) {
-            offset.x += (int)((float)printable.x - onPaper.x);
-        } else if (onPaper.BR().x > (float)printable.BR().x) {
-            offset.x -= (int)(onPaper.BR().x - (float)printable.BR().x);
-        }
-        if (onPaper.y < (float)printable.y) {
-            offset.y += (int)((float)printable.y - onPaper.y);
-        } else if (onPaper.BR().y > (float)printable.BR().y) {
-            offset.y -= (int)(onPaper.BR().y - (float)printable.BR().y);
-        }
     }
 
     zoom = SanitizePrintZoom(zoom, dpiFactor, StrL("page"), paperSize, printable, dpiX, dpiY, fileDPI, dpiFactor,
                              printerName);
-    if (advanced.centerHorizontally && advanced.scale == PrintScaleAdv::None) {
-        offset.x += (int)((float)paperSize.dx - (pageSize.dx * zoom)) / 2;
+    if (!isStretch) {
+        SizeF scaledPage(pageSize.dx * zoom, pageSize.dy * zoom);
+        RectF scaledContent(contentBox.x * zoom, contentBox.y * zoom, contentBox.dx * zoom, contentBox.dy * zoom);
+        offset = PlacePrintedPage(advanced, paperSize, printable, scaledPage, scaledContent);
     }
 
     PrintPageLayout layout;
@@ -1132,9 +1172,10 @@ static bool PrintToDevice(const PrintData& pd) {
 
                 RectF* clipRegion = &pd.sel[i].rect;
                 Point offset((int)((clipRegion->x - bounds.x) * zoom), (int)((clipRegion->y - bounds.y) * zoom));
-                if (pd.advData.scale != PrintScaleAdv::None) {
-                    // center the selection on the physical paper
+                if (IsPrintCenteredX(pd.advData)) {
                     offset.x += (int)((float)printable.dx - (bSize.dx * zoom)) / 2;
+                }
+                if (IsPrintCenteredY(pd.advData)) {
                     offset.y += (int)((float)printable.dy - (bSize.dy * zoom)) / 2;
                 }
 
@@ -1469,6 +1510,13 @@ static void SetDevModeCopies(HGLOBAL hDevMode, short copies) {
 constexpr int ID_APPLY_NOW = 0x3021;
 #endif
 
+// stretched pages have no free space and 1:1 ones start at the top left corner
+static void EnablePrintAlign(HWND hDlg) {
+    BOOL enable = IsDlgButtonChecked(hDlg, IDC_PRINT_SCALE_SHRINK) || IsDlgButtonChecked(hDlg, IDC_PRINT_SCALE_FIT);
+    EnableWindow(GetDlgItem(hDlg, IDC_PRINT_ALIGN_LABEL), enable);
+    EnableWindow(GetDlgItem(hDlg, IDC_PRINT_ALIGN), enable);
+}
+
 static INT_PTR CALLBACK Sheet_Print_Advanced_Proc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     Print_Advanced_Data* data;
 
@@ -1511,6 +1559,15 @@ static INT_PTR CALLBACK Sheet_Print_Advanced_Proc(HWND hDlg, UINT msg, WPARAM wp
                 CbAddString(hwndCb, Tr("Landscape"));
                 CbSetCurrentSelection(hwndCb, (int)data->rotation);
             }
+            HwndSetDlgItemText(hDlg, IDC_PRINT_ALIGN_LABEL, Tr("Page position:"));
+            {
+                // in the order of PrintAlignAdv
+                HWND hwndCb = GetDlgItem(hDlg, IDC_PRINT_ALIGN);
+                CbAddString(hwndCb, Tr("Center"));
+                CbAddString(hwndCb, Tr("Top center"));
+                CbAddString(hwndCb, Tr("Top left"));
+                CbSetCurrentSelection(hwndCb, (int)data->align);
+            }
 
             {
                 int rangeId = IDC_PRINT_RANGE_ALL;
@@ -1532,6 +1589,7 @@ static INT_PTR CALLBACK Sheet_Print_Advanced_Proc(HWND hDlg, UINT msg, WPARAM wp
                 }
                 CheckRadioButton(hDlg, IDC_PRINT_SCALE_SHRINK, IDC_PRINT_SCALE_STRETCH, scaleId);
             }
+            EnablePrintAlign(hDlg);
 
             CheckDlgButton(hDlg, IDC_PRINT_CENTER_HORIZONTALLY, data->centerHorizontally ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_PRINT_PAPER_SOURCE_BY_SIZE,
@@ -1575,6 +1633,8 @@ static INT_PTR CALLBACK Sheet_Print_Advanced_Proc(HWND hDlg, UINT msg, WPARAM wp
                 } else {
                     data->rotation = PrintRotationAdv::Auto;
                 }
+                int alignIdx = (int)SendDlgItemMessage(hDlg, IDC_PRINT_ALIGN, CB_GETCURSEL, 0, 0);
+                data->align = alignIdx >= 0 ? (PrintAlignAdv)alignIdx : PrintAlignAdv::Center;
                 return TRUE;
             }
             break;
@@ -1592,11 +1652,13 @@ static INT_PTR CALLBACK Sheet_Print_Advanced_Proc(HWND hDlg, UINT msg, WPARAM wp
                 case IDC_PRINT_PAPER_SOURCE_BY_SIZE:
                 case IDC_PRINT_PER_PAGE_PAPER_SIZE:
                 case IDC_PRINT_AUTO_ROTATE: {
+                    EnablePrintAlign(hDlg);
                     HWND hApplyButton = GetDlgItem(GetParent(hDlg), ID_APPLY_NOW);
                     EnableWindow(hApplyButton, TRUE);
                 } break;
                 case IDC_PRINT_ROTATE:
                 case IDC_PRINT_ORIENTATION:
+                case IDC_PRINT_ALIGN:
                     if (HIWORD(wp) == CBN_SELCHANGE) {
                         EnableWindow(GetDlgItem(GetParent(hDlg), ID_APPLY_NOW), TRUE);
                     }
@@ -2263,6 +2325,10 @@ static void ApplyPrintSettings(Printer* printer, Str settings, int pageCount, Ve
             }
         } else if (str::EqI(s, StrL("center"))) {
             advanced.centerHorizontally = true;
+        } else if (str::TrimPrefixI(s, StrL("align="))) {
+            if (!ParsePrintAlign(s, &advanced.align)) {
+                logf("unknown align= in print settings: '%s'\n", s);
+            }
         } else if (!str::IsNull(str::Parse(s, "%dx%$", &val))) {
             if (val < 0) {
                 val = 1;

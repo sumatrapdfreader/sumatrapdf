@@ -1797,6 +1797,8 @@ static DLGTEMPLATE* BuildPrintAdvancedTemplate() {
     t.Item(CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 82, 186, 90, 60, IDC_PRINT_ROTATE, kAtomComboBox);
     t.Item(SS_LEFT, 7, 204, 72, 9, IDC_PRINT_ORIENTATION_LABEL, kAtomStatic);
     t.Item(CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 82, 202, 90, 60, IDC_PRINT_ORIENTATION, kAtomComboBox);
+    t.Item(SS_LEFT, 182, 188, 103, 9, IDC_PRINT_ALIGN_LABEL, kAtomStatic);
+    t.Item(CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 182, 202, 103, 60, IDC_PRINT_ALIGN, kAtomComboBox);
 
     u16 cdit = (u16)t.nItems;
     memcpy(t.buf + cditPos, &cdit, sizeof(cdit));

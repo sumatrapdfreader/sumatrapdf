@@ -1097,6 +1097,37 @@ void PrintAdvancedDefaultsTest() {
     SetPrintAdvancedDefaults(&advanced);
     utassert(advanced.dpiOverride == 300);
     utassert(!advanced.autoRotate);
+    utassert(advanced.align == PrintAlignAdv::Center);
+
+    // 1000x2000 paper with a margin of 50, a 400x600 page
+    Size paper(1000, 2000);
+    Rect printable(50, 50, 900, 1900);
+    SizeF page(400, 600);
+    // the printed page's position on the paper
+    auto place = [&](RectF content) {
+        Point pt = PlacePrintedPage(advanced, paper, printable, page, content);
+        return Point(pt.x + printable.x, pt.y + printable.y);
+    };
+    RectF full(0, 0, 400, 600);
+    RectF inner(100, 30, 200, 300);
+    utassert(place(full) == Point(300, 700));
+    utassert(ParsePrintAlign(StrL("top"), &advanced.align));
+    // only what is drawn has to stay out of the paper's margin
+    utassert(place(full) == Point(300, 50));
+    utassert(place(inner) == Point(300, 20));
+    utassert(ParsePrintAlign(StrL("TopLeft"), &advanced.align));
+    utassert(place(full) == Point(50, 50));
+    utassert(place(inner) == Point(0, 20));
+    utassert(!ParsePrintAlign(StrL("bottom"), &advanced.align));
+    utassert(advanced.align == PrintAlignAdv::TopLeft);
+    advanced.centerHorizontally = true;
+    utassert(place(full) == Point(300, 50));
+    // 1:1 is at the corner of the paper
+    advanced.align = PrintAlignAdv::Center;
+    advanced.scale = PrintScaleAdv::None;
+    utassert(place(full) == Point(300, 0));
+    advanced.centerHorizontally = false;
+    utassert(place(full) == Point(0, 0));
 
     gSettings->printerDefaults.printDpi = prevDpi;
     gSettings->printerDefaults.autoRotate = prevAutoRotate;

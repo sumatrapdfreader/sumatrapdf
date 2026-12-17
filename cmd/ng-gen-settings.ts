@@ -451,6 +451,14 @@ const printerDefaults: Field[] = [
     true,
     "default for the Print dialog's Rotate wide pages to fit the paper: if true, a page wider than it is tall is turned 90° to fill the paper",
   ).ver("3.7"),
+  field(
+    "PageAlign",
+    Str,
+    "center",
+    "where a page smaller than the paper is printed: centered, at the top (centered horizontally) or in the top left corner. Not used when PrintScale is none",
+  )
+    .enum(["center", "top", "topleft"])
+    .ver("3.7"),
 ];
 
 // HighlightOffset / HighlightWidth are in document units (multiplied by the

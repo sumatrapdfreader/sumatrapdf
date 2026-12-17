@@ -328,6 +328,10 @@ static void AppendLpOption(StrVec& args, Str value) {
 
 // maps the driver-level subset of -print-settings to standard CUPS options
 static void AppendLpSettings(StrVec& args, Str settings) {
+    // where a page smaller than the paper goes: align=, else PrinterDefaults.PageAlign. Not for noscale, as on Windows
+    Str align = gSettings->printerDefaults.pageAlign;
+    bool center = false;
+    bool noScale = false;
     StrVec list;
     Split(&list, settings, StrL(","), true);
     for (Str s : list) {
@@ -356,8 +360,11 @@ static void AppendLpSettings(StrVec& args, Str settings) {
             AppendLpOption(args, StrL("print-scaling=auto-fit"));
         } else if (str::EqI(s, StrL("noscale"))) {
             AppendLpOption(args, StrL("scaling=100"));
+            noScale = true;
         } else if (str::EqI(s, StrL("center"))) {
-            AppendLpOption(args, StrL("position=center"));
+            center = true;
+        } else if (str::TrimPrefixI(s, StrL("align="))) {
+            align = s;
         } else if (str::TrimPrefixI(s, StrL("paper="))) {
             AppendLpOption(args, fmt("media=%s", s));
         } else if (str::TrimPrefixI(s, StrL("bin="))) {
@@ -366,6 +373,17 @@ static void AppendLpSettings(StrVec& args, Str settings) {
             args.Append(StrL("-t"));
             args.Append(s);
         }
+    }
+    if (noScale) {
+        align = {};
+    }
+    bool topLeft = str::EqI(align, StrL("topleft"));
+    if (str::EqI(align, StrL("top")) || (topLeft && center)) {
+        AppendLpOption(args, StrL("position=top"));
+    } else if (topLeft) {
+        AppendLpOption(args, StrL("position=top-left"));
+    } else if (center) {
+        AppendLpOption(args, StrL("position=center"));
     }
 }
 

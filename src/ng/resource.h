@@ -25,6 +25,8 @@
 #define IDC_PRINT_AUTO_ROTATE 1071
 #define IDC_PRINT_ORIENTATION_LABEL 1072
 #define IDC_PRINT_ORIENTATION 1073
+#define IDC_PRINT_ALIGN_LABEL 1074
+#define IDC_PRINT_ALIGN 1075
 
 // Document-type icons (resource id = registry DefaultIcon ,-N).
 #define IDI_DOCTYPE_EPUB 3

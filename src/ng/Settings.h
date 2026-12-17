@@ -483,6 +483,10 @@ struct PrinterDefaults {
     // if true, a page wider than it is tall is turned 90° to fill the
     // paper
     bool autoRotate;
+    // where a page smaller than the paper is printed: centered, at the top
+    // (centered horizontally) or in the top left corner. Not used when
+    // PrintScale is none
+    Str pageAlign;
 };
 
 // customization options for how forward search results are shown (used

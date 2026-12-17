@@ -46,6 +46,7 @@ void GetPrintersInfo(str::Builder& out);
 class EngineBase;
 struct MainWindow;
 struct Print_Advanced_Data;
+enum class PrintAlignAdv;
 
 struct PrintPageLayout {
     float zoom = 1.f;
@@ -62,7 +63,15 @@ PrintPageLayout CalculatePrintPageLayout(EngineBase& engine, int pageNo, const P
                                          Size paperSize, Rect printable, float dpiX, float dpiY, bool printPortrait,
                                          Str printerName);
 
-// PrinterDefaults' PrintDpi and AutoRotate: where every print path starts
+// the offset, from the printable area, of a page scaled to pageSize. content is
+// the part of it that has to stay in the printable area. All in device pixels
+Point PlacePrintedPage(const Print_Advanced_Data& advanced, Size paperSize, Rect printable, SizeF pageSize,
+                       RectF content);
+
+// "center", "top", "topleft" (PrinterDefaults.PageAlign, align= in -print-settings)
+bool ParsePrintAlign(Str s, PrintAlignAdv* alignOut);
+
+// PrinterDefaults' PrintDpi, AutoRotate and PageAlign: where every print path starts
 void SetPrintAdvancedDefaults(Print_Advanced_Data* advanced);
 
 // the advanced print page: dialog procedure shared, template per app
