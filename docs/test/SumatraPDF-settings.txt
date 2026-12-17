@@ -262,6 +262,7 @@ PrinterDefaults [
 	Collate = default
 	PrintDpi = 0
 	AutoRotate = true
+	PageAlign = center
 ]
 
 Fullscreen [
