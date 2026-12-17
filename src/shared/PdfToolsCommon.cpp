@@ -1192,6 +1192,29 @@ float RotatePdfAngle(float angle, int degrees) {
     return remainderf(angle + degrees, 360.f);
 }
 
+PdfPageAdjustment PdfAdjustmentFromView(DisplayModel* dm) {
+    PdfPageAdjustment res;
+    if (!dm) {
+        return res;
+    }
+    int rotation = dm->GetRotation();
+    if (dm->GetMirror()) {
+        // the view is mirrored after it's rotated, the adjustment flips first:
+        // the same result takes the opposite angle
+        res.flip = PdfPageFlip::Horizontal;
+        rotation = -rotation;
+    }
+    res.angle = RotatePdfAngle(0, rotation);
+    return res;
+}
+
+TempStr PdfAdjustPagesTemp(PdfPageAdjustment fromView, int currentPage, int pageCount) {
+    if (fromView == PdfPageAdjustment{} || pageCount == 1) {
+        return fmt("%d", currentPage);
+    }
+    return fmt("1-%d", pageCount);
+}
+
 void PdfAdjustFlipLabels(StrVec& items) {
     items.Append(Tr("None"));
     items.Append(Tr("Horizontal"));

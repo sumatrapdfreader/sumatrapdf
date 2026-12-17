@@ -303,10 +303,15 @@ void FreePdfToolJob(PdfToolJob* job);
 int RunPdfToolJobNow(PdfToolJob* job);
 PdfToolJob* NewStampJob(EngineBase* engine, bool watermark, Str text, const Vec<int>& pages, int posIdx, Str destPath);
 struct PdfPageAdjustment;
+struct DisplayModel;
 constexpr int kPdfAdjustPreviewSize = 220;
 bool ParsePdfAdjustAngle(Str text, float& angle);
 int PdfAdjustmentQuarter(PdfPageAdjustment);
 float RotatePdfAngle(float angle, int degrees);
+// what makes the pages look like the rotated / mirrored view; nothing if it's neither
+PdfPageAdjustment PdfAdjustmentFromView(DisplayModel* dm);
+// the pages Adjust PDF Pages starts with: all when it starts from the view
+TempStr PdfAdjustPagesTemp(PdfPageAdjustment fromView, int currentPage, int pageCount);
 void PdfAdjustFlipLabels(StrVec& items);
 void PdfAdjustCornerLabels(StrVec& items);
 float DetectPdfPageSkew(EngineBase* engine, int pageNo);

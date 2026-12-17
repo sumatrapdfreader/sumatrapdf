@@ -1496,8 +1496,10 @@ bool PdfAdjustDialog::Create(MainWindow* w, WindowTab* tab) {
     pageCount = tab->GetEngine()->PageCount();
     currentPage = w->ctrl->CurrentPageNo();
     previewPage = currentPage;
-    AddPagesLine(fmt("%d", currentPage));
-    AddAdjustControls({});
+    // a rotated or mirrored view is saved as shown (#6721)
+    PdfPageAdjustment fromView = PdfAdjustmentFromView(tab->AsFixed());
+    AddPagesLine(PdfAdjustPagesTemp(fromView, currentPage, pageCount));
+    AddAdjustControls(fromView);
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
     AddFooter(Tr("Save PDF"), {}, Tr("Detect Skew"));
     pagesEdit->onTextChanged = MkMethod0<PdfAdjustDialog, &PdfAdjustDialog::Refresh>(this);

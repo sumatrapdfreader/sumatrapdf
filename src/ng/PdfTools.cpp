@@ -3801,8 +3801,10 @@ void ShowPdfAdjustDialog(MainWindow* win) {
         return;
     }
     gTool.adjustCurrentPage = win->ctrl->CurrentPageNo();
-    gTool.pagesEdit = NewInput(win, fmt("%d", gTool.adjustCurrentPage));
-    InitAdjustControls(win, {});
+    // a rotated or mirrored view is saved as shown (#6721)
+    PdfPageAdjustment fromView = PdfAdjustmentFromView(tab->AsFixed());
+    gTool.pagesEdit = NewInput(win, PdfAdjustPagesTemp(fromView, gTool.adjustCurrentPage, gTool.pageCount));
+    InitAdjustControls(win, fromView);
     AppShellInvalidate(win);
 }
 
