@@ -1905,9 +1905,13 @@ void RebuildMenuBarButtons(MainWindow* win) {
     while (SendMessageW(hwndMb, TB_DELETEBUTTON, 0, 0)) {
     }
 
-    // the default padding (7 x 6) is in pixels: at 200% the gap between items
-    // is about one space (#6704). Height already follows the font.
-    SendMessageW(hwndMb, TB_SETPADDING, 0, MAKELPARAM(DpiScale(7), 6));
+    // Padding is in pixels and a button is 4 px wider than its text + padding
+    // at any DPI, so scale the sum (#6704). Height already follows the font.
+    constexpr int kBtnExtraDx = 4;
+    int padDx = DpiScale(7 + kBtnExtraDx) - kBtnExtraDx;
+    SendMessageW(hwndMb, TB_SETPADDING, 0, MAKELPARAM(padDx, 5));
+    // no images: don't reserve room for them above the text
+    SendMessageW(hwndMb, TB_SETBITMAPSIZE, 0, 0);
 
     HMENU menu = win->menu;
     int count = GetMenuItemCount(menu);
@@ -1991,7 +1995,9 @@ void CreateMenuBarRebar(MainWindow* win) {
     SendMessageW(win->hwndMenuReBar, RB_SETBARINFO, 0, (LPARAM)&rbi);
     SendMessageW(win->hwndMenuReBar, RB_SETBKCOLOR, 0, ThemeControlBackgroundColor());
 
-    style = WS_CHILD | WS_CLIPSIBLINGS | TBSTYLE_FLAT | TBSTYLE_LIST;
+    // not TBSTYLE_LIST: it left-aligns the text, so all the padding goes to the
+    // right of it and the gap after the app icon doesn't grow with DPI (#6704)
+    style = WS_CHILD | WS_CLIPSIBLINGS | TBSTYLE_FLAT;
     style |= CCS_NODIVIDER | CCS_NOPARENTALIGN;
     exStyle = 0;
     if (isRtl) {
@@ -2011,10 +2017,6 @@ void CreateMenuBarRebar(MainWindow* win) {
 
     PlatformFont* font = GetAppMenuFont();
     HwndSetFont(win->hwndMenuToolbar, font->GetHFont());
-
-    DWORD tbExStyle = TbGetExtendedStyle(win->hwndMenuToolbar);
-    tbExStyle |= TBSTYLE_EX_MIXEDBUTTONS;
-    TbSetExtendedStyle(win->hwndMenuToolbar, tbExStyle);
 
     RebuildMenuBarButtons(win);
 
