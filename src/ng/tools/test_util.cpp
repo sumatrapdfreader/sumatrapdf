@@ -76,6 +76,7 @@ bool DisplayMode_UnitTestZoom();
 bool Translations_UnitTestUnescape();
 bool Translations_UnitTestLocale();
 bool Translations_UnitTestLookup();
+bool Translations_UnitTestAccessKeys();
 bool Eutl_UnitTestListedCache();
 extern bool Accelerators_UnitTestFolderNavIsSafe();
 extern bool NavFiles_UnitTestHidden();
@@ -231,6 +232,7 @@ int main(int argc, char** argv) {
     utassert(Translations_UnitTestUnescape());
     utassert(Translations_UnitTestLocale());
     utassert(Translations_UnitTestLookup());
+    utassert(Translations_UnitTestAccessKeys());
     utassert(Eutl_UnitTestListedCache());
     utassert(NavFiles_UnitTestHidden());
 #if !OS_WIN

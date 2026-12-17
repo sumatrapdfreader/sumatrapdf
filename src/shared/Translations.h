@@ -20,6 +20,10 @@ void Destroy();
 
 } // namespace trans
 
+// Gives each title without an access key ("&X") a key no other title uses
+// (#6705). english has the untranslated titles, in the same order.
+void AddMissingAccessKeys(StrVec& titles, const StrVec& english);
+
 // the OS's UI languages, most preferred first; implemented per platform
 void GetSystemPreferredLocales(StrVec& out);
 

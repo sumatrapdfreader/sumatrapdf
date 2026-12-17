@@ -15073,6 +15073,15 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             }
             break;
 
+        case WM_SYSKEYDOWN:
+            // Windows hides the underlines of access keys until the keyboard is
+            // used. A native menu bar shows them on Alt by itself, the toolbar
+            // used as one with tabs has to be told (#6705).
+            if ((wp == VK_MENU || wp == VK_F10) && IsShowingMenuBarRebar(win)) {
+                SendMessageW(hwnd, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEACCEL), 0);
+            }
+            return DefWindowProc(hwnd, msg, wp, lp);
+
         case WM_SYSKEYUP:
             // pressing and releasing the Alt key focuses the menu even if
             // the wheel has been used for scrolling horizontally, so we

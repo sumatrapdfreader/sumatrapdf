@@ -471,6 +471,10 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
 
     bool isDebugMenu = menuDef == menuDefDebug;
     int i = 0;
+    StrVec barTitles;
+    if (menuDef == menuDefMenubar) {
+        GetMenuBarTitles(barTitles);
+    }
 
     if (menuDef == menuDefThemes) {
         AppendThemesToMenu(menu);
@@ -553,6 +557,9 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
         Str title = md.title;
         if (!noTranslate) {
             title = Str(trans::GetTranslation(md.title));
+        }
+        if (len(barTitles) > 0) {
+            title = barTitles.At(i - 1);
         }
 
         if (isSubMenu) {

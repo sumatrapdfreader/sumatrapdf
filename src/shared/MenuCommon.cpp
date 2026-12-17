@@ -37,6 +37,17 @@
 #include "MenuDefs.h"
 #include "MenuCommon.h"
 
+// translated titles of all of menuDefMenubar, each with an access key
+void GetMenuBarTitles(StrVec& out) {
+    StrVec english;
+    for (MenuDef* md = menuDefMenubar; len(md->title) > 0; md++) {
+        english.Append(md->title);
+        bool noTranslate = md->submenu == menuDefDebug;
+        out.Append(noTranslate ? md->title : trans::GetTranslation(md->title));
+    }
+    AddMissingAccessKeys(out, english);
+}
+
 bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCommandCtx& ctx) {
     if (item.submenu == menuDefCreateAnnotUnderCursor) {
         return !ctx.isCursorOnPage;

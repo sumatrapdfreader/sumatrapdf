@@ -475,6 +475,10 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
     MenuModel* menu = new MenuModel();
     bool isDebugMenu = menuDef == menuDefDebug;
     int i = 0;
+    StrVec barTitles;
+    if (menuDef == menuDefMenubar) {
+        GetMenuBarTitles(barTitles);
+    }
     bool addExternalViewersNext = false;
 
     if (menuDef == menuDefThemes) {
@@ -555,6 +559,10 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
         if (!noTranslate) {
             title = trans::GetTranslation(md.title);
         }
+        bool isBarTitle = len(barTitles) > 0;
+        if (isBarTitle) {
+            title = barTitles.At(i - 1);
+        }
 
         if (isSubMenu) {
             MenuModel* subMenu = BuildMenuFromDef(subMenuDef, ctx);
@@ -582,7 +590,8 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
                 continue;
             }
             MenuItemModel* item = MenuAppend(menu);
-            item->title = title;
+            item->title = isBarTitle ? str::Dup(title) : title;
+            item->titleOwned = isBarTitle;
             item->submenu = subMenu;
             item->disabled = disableMenu;
         } else {

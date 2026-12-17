@@ -10,6 +10,7 @@ struct WindowTab;
 bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCommandCtx& ctx);
 bool IsOcrMenuChecked(WindowTab* tab, int cmdId);
 bool ShowDebugMenu();
+void GetMenuBarTitles(StrVec& out);
 struct FileHistoryEntry {
     Str path;
     int cmdId;
