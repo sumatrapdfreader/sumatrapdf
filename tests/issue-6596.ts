@@ -31,24 +31,23 @@ function seedHistory(dir: string) {
   );
 }
 
-type SizeRect = { x: number; y: number; w: number; h: number };
+type TextRect = { x: number; y: number; w: number; h: number };
 
-async function progressRowSize(client: ControlClient): Promise<SizeRect | undefined> {
+async function progressRowRect(client: ControlClient): Promise<TextRect | undefined> {
   const [, dump] = await client.request(ControlCommand.TestHomeListRows, []);
-  const rows = String(dump).matchAll(/sizeRect=(-?\d+),(-?\d+),(\d+),(\d+) progress='([^']*)'/g);
-  for (const [, x, y, w, h, progress] of rows) {
+  const rows = String(dump).matchAll(/progress='([^']*)' path=.*\nover=\S+ progressRect=(-?\d+),(-?\d+),(\d+),(\d+)/g);
+  for (const [, progress, x, y, w, h] of rows) {
     if (progress === `${pageNo}/${pageCount}`) return { x: Number(x), y: Number(y), w: Number(w), h: Number(h) };
   }
 }
 
-function progressInk(canvas: number, size: SizeRect): number {
-  // The equally wide progress column is just left of the size column.
+function progressInk(canvas: number, rect: TextRect): number {
   const pixels = captureWindowDCRegionPixels(
     canvas,
-    size.x - size.w,
-    size.y + Math.floor(size.h / 4),
-    size.w - 8,
-    Math.floor(size.h / 2),
+    rect.x,
+    rect.y + Math.floor(rect.h / 4),
+    rect.w,
+    Math.floor(rect.h / 2),
   );
   if (!pixels) throw new Error("issue-6596: could not capture the progress column");
   let dark = 0;
@@ -71,7 +70,7 @@ export async function testit(): Promise<void> {
         const canvas = findCanvas(await waitForFrame(proc.pid));
         if (!canvas) throw new Error("issue-6596: Home canvas did not appear");
         raiseProcessWindows(proc.pid);
-        const before = (await pollUntil(() => progressRowSize(client), Boolean, {
+        const before = (await pollUntil(() => progressRowRect(client), Boolean, {
           error: "issue-6596: the seeded progress row did not appear",
         }))!;
         await waitForWindowIdle(canvas);
@@ -79,7 +78,7 @@ export async function testit(): Promise<void> {
 
         postMessage(canvas, WM_VSCROLL, SB_PAGEDOWN, 0);
         const after = (await pollUntil(
-          () => progressRowSize(client),
+          () => progressRowRect(client),
           (rect) => !!rect && rect.y < before.y,
           {
             error: "issue-6596: the file row did not scroll up",

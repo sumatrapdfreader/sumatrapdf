@@ -829,6 +829,7 @@ struct ThumbnailLayout {
 };
 
 static TempStr FileSizeForHomeListTemp(i64 size);
+static int HomeListSizeColumnDx(PlatformFont* font);
 
 // size of t's file, kSizeFetchFail if unknown or still being looked up
 static i64 HomeFileSize(ThumbnailLayout& t) {
@@ -1696,9 +1697,10 @@ static void LayoutHomePage(HomePageLayout& l) {
         }
         int listIconDx = l.rcIconListView.dx;
         int listIconGap = DpiScale(6);
-        // fixed size column — never call file::GetSize during layout (disk/network I/O)
-        int listSizeDx = DpiScale(56);
+        // a column for any size — never call file::GetSize during layout (disk/network I/O)
+        int listSizeDx = HomeListSizeColumnDx(fontText);
         bool showProgress = gSettings && gSettings->showHomePageReadingProgress;
+        // MeasureHomeListRowText() widens it in a row whose text needs more
         int listProgressDx = showProgress ? DpiScale(56) : 0;
         int listProgressGap = listProgressDx > 0 ? listIconGap : 0;
         // one-row margin so a quick scroll still has measured name/path splits ready
@@ -1838,6 +1840,13 @@ static TempStr FileSizeForHomeListTemp(i64 size) {
     return str::FormatSizeShortTemp(size, nullptr);
 }
 
+// As wide as the widest size FileSizeForHomeListTemp() makes, "1,023.99 MB" with
+// the separators of the user's locale (#6723)
+static int HomeListSizeColumnDx(PlatformFont* font) {
+    TempStr widest = FileSizeForHomeListTemp((1024 * 1024 * 1024) - (8 * 1024));
+    return PlatformFontMeasureText(font, widest).dx + DpiScale(4);
+}
+
 // light blue outline marking the keyboard-selected list row (issue #1136).
 // A fixed color: it has to read as "selected" against both the light and the
 // dark page background. A thumbnail gets a ring in the text color instead
@@ -1896,6 +1905,21 @@ static void MeasureHomeListRowText(Gfx* gfx, ThumbnailLayout& thumb, PlatformFon
         return;
     }
     thumb.listTextMeasured = true;
+
+    // "12345/23456" needs more than the progress column: take it from the name
+    if (!thumb.rcListProgress.IsEmpty()) {
+        int progressDx = gfx->MeasureText(FormatFileStateProgressTemp(thumb.fs), font).dx + DpiScale(4);
+        int extraDx = std::min(progressDx - thumb.rcListProgress.dx, thumb.rcListFileName.dx);
+        if (extraDx > 0) {
+            thumb.rcListProgress.dx += extraDx;
+            thumb.rcListFileName.dx -= extraDx;
+            if (isRtl) {
+                thumb.rcListFileName.x += extraDx;
+            } else {
+                thumb.rcListProgress.x -= extraDx;
+            }
+        }
+    }
 
     Rect rcFileName = thumb.rcListFileName;
     TempStr fileName = path::GetBaseNameTemp(thumb.fs->filePath);
@@ -2225,6 +2249,12 @@ TempStr HomeListRowsResultTemp(int* exitCodeOut) {
         }
         out.Append(fmt("row=%d size='%s' sizeRect=%d,%d,%d,%d progress='%s' path=%s\n", i,
                        FileSizeForHomeListTemp(t.fileSize), r.x, r.y, r.dx, r.dy, progress, path));
+        // how much wider the texts are than their columns: cut off when > 0 (#6723)
+        PlatformFont* font = HomePageFont(13);
+        int sizeOver = PlatformFontMeasureText(font, FileSizeForHomeListTemp(t.fileSize)).dx - r.dx;
+        Rect rp = t.rcListProgress;
+        int progressOver = PlatformFontMeasureText(font, progress).dx - rp.dx;
+        out.Append(fmt("over=%d,%d progressRect=%d,%d,%d,%d\n", sizeOver, progressOver, rp.x, rp.y, rp.dx, rp.dy));
         // 0: not on the server, 1: same size, 2: different size
         out.Append(fmt("server=%d\n", (int)HomeServerState(t)));
         // the stored content hash: "<sha1> <size> <mtime>", empty if none
