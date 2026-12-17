@@ -264,6 +264,55 @@ TempStr GetSettingsPathTemp() {
     return GetPathInAppDataDirTemp(GetSettingsFileNameTemp());
 }
 
+static TempStr GetSettingsBackupPathTemp(Str settingsPath) {
+    return str::JoinTemp(settingsPath, StrL(".bak"));
+}
+
+// Overwrite the settings file in place, after writing the same bytes to
+// SumatraPDF-settings.txt.bak. If writing the settings file fails (e.g. disk
+// full) and leaves it empty, LoadSettings() falls back to the backup.
+// Not file::WriteFileAtomic: replacing a file by rename waits until every other
+// program that has it open (search indexer, sync / backup tool, antivirus) lets
+// go of it. That froze the UI for 11 s on some saves (#6651). Overwriting in
+// place doesn't wait. The backup is kept, not deleted, for the same reason.
+static bool WriteSettingsFile(Str path, Str prefs) {
+    auto t0 = TimeGet();
+    TempStr backupPath = GetSettingsBackupPathTemp(path);
+    if (!file::WriteFile(backupPath, prefs)) {
+        // don't touch the settings file: without a backup, a failed write
+        // could lose it
+        logf("WriteSettingsFile: failed to write '%s'\n", backupPath);
+        return false;
+    }
+    double backupMs = TimeSinceInMs(t0);
+    bool ok = file::WriteFile(path, prefs);
+    double totalMs = TimeSinceInMs(t0);
+    if (totalMs > 500) {
+        logf("WriteSettingsFile: %.0f ms for %d bytes: backup %.0f, settings %.0f ms\n", totalMs, len(prefs), backupMs,
+             totalMs - backupMs);
+    }
+    return ok;
+}
+
+// the settings file is empty after a failed save: use the backup
+// WriteSettingsFile() wrote just before it. Not when it's missing: deleting
+// the settings file is how users reset settings.
+static Str ReadSettingsFileOrBackup(Str path, bool* usedBackup) {
+    *usedBackup = false;
+    Str data = file::ReadFile(path);
+    if (data.len > 0 || !file::Exists(path)) {
+        return data;
+    }
+    str::Free(data);
+    TempStr backupPath = GetSettingsBackupPathTemp(path);
+    data = file::ReadFile(backupPath);
+    if (data.len > 0) {
+        logf("ReadSettingsFileOrBackup: '%s' is empty, using '%s'\n", path, backupPath);
+        *usedBackup = true;
+    }
+    return data;
+}
+
 static void setMin(int& i, int minVal) {
     i = std::max(i, minVal);
 }
@@ -594,7 +643,7 @@ static bool SaveSettings(bool force) {
     }
 
     WatchedFileSetIgnore(gWatchedSettingsFile, true);
-    bool ok = file::WriteFileAtomic(path, prefs);
+    bool ok = WriteSettingsFile(path, prefs);
     if (ok) {
         RememberLastSavedPrefs(prefs);
         gSettings->lastPrefUpdate = file::GetModificationTime(path);
@@ -659,7 +708,8 @@ bool LoadSettings() {
     TempStr settingsPath = GetSettingsPathTemp();
     bool settingsMigrated = false;
     {
-        Str prefsData = len(gInMemoryPrefs) > 0 ? gInMemoryPrefs : file::ReadFile(settingsPath);
+        bool usedBackup = false;
+        Str prefsData = len(gInMemoryPrefs) > 0 ? gInMemoryPrefs : ReadSettingsFileOrBackup(settingsPath, &usedBackup);
         gInMemoryPrefs = {};
 
         gSettings = NewSettings(prefsData);
@@ -667,7 +717,11 @@ bool LoadSettings() {
         gprefs = gSettings;
         settingsMigrated = MigrateDocumentColorsFollowThemeSetting(prefsData);
         settingsMigrated |= MigrateLegacyFileTime(&gSettings->timeOfLastUpdateCheck);
-        RememberLastSavedPrefs(prefsData);
+        // the settings file is still empty: write the restored settings to it
+        settingsMigrated |= usedBackup;
+        if (!usedBackup) {
+            RememberLastSavedPrefs(prefsData);
+        }
         str::Free(prefsData);
     }
     if (MigrateRenamedThemeNames()) {

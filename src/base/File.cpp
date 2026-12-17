@@ -1804,9 +1804,10 @@ bool RenameReplace(Str newPath, Str oldPath) {
 // Write a sibling temporary file, then rename it over path: a crash or a full
 // disk mid-write leaves the previous file intact. Deliberately no
 // FlushFileBuffers / MOVEFILE_WRITE_THROUGH: they wait until the data is on the
-// disk, and that can take seconds (11 s on a user's laptop, #6651). This runs on
-// the UI thread (every SaveSettings), and settings and caches don't need to
-// survive a power cut right after they were written.
+// disk, and caches don't need to survive a power cut right after they were
+// written. The rename itself waits until other programs that have path open
+// (indexer, sync tool, antivirus) let go of it: 11 s on a user's laptop, #6651.
+// So settings, saved from the UI thread often, are not written with this.
 bool WriteFileAtomic(Str path, Str data) {
     if (len(path) == 0) {
         return false;
