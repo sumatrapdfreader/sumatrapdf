@@ -33,6 +33,7 @@ const packages = [
   "libX11-devel",
   "libXcursor-devel",
   "libXi-devel",
+  "libXrandr-devel",
   "cairo-devel",
   "pango-devel",
   "gdk-pixbuf2-devel",

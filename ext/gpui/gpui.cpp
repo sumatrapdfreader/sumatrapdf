@@ -30677,6 +30677,15 @@ int WindowSetDisplayPaced(Window* win, bool on, int ms) {
     return ms > 0 ? WindowTimerMs(win) : ms;
 }
 
+double DisplayGridNext(double now, double period) {
+    if (!(period > 0)) {
+        period = 1.0 / 60;
+    }
+    double next = (floor(now / period) + 1) * period;
+
+    return next - now < period * 0.1 ? next + period : next;
+}
+
 static void WindowRunNextFrame(Window* win) {
     Vec<Listener> due = win->nextFrame;
     win->nextFrame.len = 0;
@@ -258017,6 +258026,7 @@ void CustomProtocolDispatch(const CustomProtocol& protocol, Str id,
 #include <mach/mach.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <QuartzCore/CADisplayLink.h>
 #import <QuartzCore/QuartzCore.h>
 #include <spawn.h>
 #import <Speech/Speech.h>
@@ -274237,6 +274247,9 @@ bool PlatAutoHideScrollbars() {
 #if defined(GPUI_HAVE_XI) && GPUI_HAVE_XI
 #include <X11/extensions/XInput2.h>
 #endif
+#if defined(GPUI_HAVE_XRANDR) && GPUI_HAVE_XRANDR
+#include <X11/extensions/Xrandr.h>
+#endif
 #if defined(GPUI_HAVE_X11_NATIVE_OVERLAY)
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/Xrender.h>
@@ -274314,6 +274327,10 @@ struct PlatWindow {
     int pxH = 0;
 
     double nextTick = 0;
+
+    double nextFrame = 0;
+
+    double framePeriod = 0;
 
     int edge = -1;
     CursorKind edgeUnder = CursorKind::Arrow;
@@ -275701,6 +275718,112 @@ int PlatDoubleClickMs() {
     return 400;
 }
 
+#if defined(GPUI_HAVE_XRANDR) && GPUI_HAVE_XRANDR
+
+struct X11Display {
+    RRCrtc crtc;
+    int x, y, w, h;
+    double period;
+};
+static Vec<X11Display> gDisplays;
+static bool gDisplaysKnown = false;
+static int gRandrEvent = -1;
+
+static double ModePeriod(const XRRScreenResources* res, RRMode id) {
+    for (int i = 0; i < res->nmode; i++) {
+        const XRRModeInfo& m = res->modes[i];
+        if (m.id == id && m.dotClock > 0) {
+            return (double)m.hTotal * m.vTotal / (double)m.dotClock;
+        }
+    }
+    return 0;
+}
+
+static void ReadDisplays() {
+    if (gDisplaysKnown || !gDpy) {
+        return;
+    }
+    gDisplaysKnown = true;
+    gDisplays.len = 0;
+    int error = 0, major = 0, minor = 0;
+
+    if (!XRRQueryExtension(gDpy, &gRandrEvent, &error) ||
+        !XRRQueryVersion(gDpy, &major, &minor) || major * 100 + minor < 103) {
+        gRandrEvent = -1;
+        return;
+    }
+    XRRSelectInput(gDpy, gRoot, RRScreenChangeNotifyMask);
+    XRRScreenResources* res = XRRGetScreenResourcesCurrent(gDpy, gRoot);
+    if (!res) {
+        return;
+    }
+    for (int i = 0; i < res->ncrtc; i++) {
+        XRRCrtcInfo* c = XRRGetCrtcInfo(gDpy, res, res->crtcs[i]);
+        if (!c) {
+            continue;
+        }
+        if (c->mode != None) {
+            X11Display d = {res->crtcs[i],  c->x,
+                            c->y,           (int)c->width,
+                            (int)c->height, ModePeriod(res, c->mode)};
+            VecAppend(gDisplays, d);
+        }
+        XRRFreeCrtcInfo(c);
+    }
+    XRRFreeScreenResources(res);
+}
+
+static bool HandleRandr(XEvent* ev) {
+    if (gRandrEvent < 0 || ev->type != gRandrEvent + RRScreenChangeNotify) {
+        return false;
+    }
+    XRRUpdateConfiguration(ev);
+    gDisplaysKnown = false;
+    return true;
+}
+
+uint64_t PlatWindowDisplay(Window* win) {
+    if (!win || !win->plat) {
+        return 0;
+    }
+    ReadDisplays();
+    if (len(gDisplays) == 0) {
+        return 0;
+    }
+    if (len(gDisplays) > 1) {
+
+        ScreenBounds b = win->plat->lastFrame;
+        if (b.IsEmpty()) {
+            b = WindowContentBounds(win);
+        }
+        int x = b.x + b.w / 2;
+        int y = b.y + b.h / 2;
+        for (int i = 0; i < len(gDisplays); i++) {
+            const X11Display& d = gDisplays[i];
+            if (x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h) {
+                return (uint64_t)d.crtc;
+            }
+        }
+    }
+    return (uint64_t)gDisplays[0].crtc;
+}
+
+double PlatDisplayRefreshPeriod(uint64_t display) {
+    ReadDisplays();
+    for (int i = 0; i < len(gDisplays); i++) {
+        if ((uint64_t)gDisplays[i].crtc == display) {
+            return gDisplays[i].period;
+        }
+    }
+    return 0;
+}
+
+#else
+
+static bool HandleRandr(XEvent*) {
+    return false;
+}
+
 uint64_t PlatWindowDisplay(Window*) {
     return 0;
 }
@@ -275708,6 +275831,8 @@ uint64_t PlatWindowDisplay(Window*) {
 double PlatDisplayRefreshPeriod(uint64_t) {
     return 0;
 }
+
+#endif
 
 void* PlatWindowHandle(Window* win) {
 
@@ -277251,6 +277376,9 @@ static void HandleEvent(App* app, XEvent* ev) {
         HandleXi(app, ev);
         return;
     }
+    if (HandleRandr(ev)) {
+        return;
+    }
     if (ev->type == SelectionRequest) {
         OnSelectionRequest(&ev->xselectionrequest);
         return;
@@ -277974,7 +278102,19 @@ void PlatSetTimer(Window* win, int ms) {
     if (!win || !win->plat) {
         return;
     }
-    win->plat->nextTick = ms > 0 ? TimeNow() + ms / 1000.0 : 0;
+    PlatWindow* pw = win->plat;
+    bool wants = WindowWantsFrames(win);
+    if (wants && !win->displayPaced) {
+        pw->framePeriod = PlatDisplayRefreshPeriod(PlatWindowDisplay(win));
+    }
+    ms = WindowSetDisplayPaced(win, wants, ms);
+    pw->nextTick = ms > 0 ? TimeNow() + ms / 1000.0 : 0;
+
+    if (!wants) {
+        pw->nextFrame = 0;
+    } else if (pw->nextFrame <= 0) {
+        pw->nextFrame = DisplayGridNext(TimeNow(), pw->framePeriod);
+    }
 }
 
 static int gWakeFd[2] = {-1, -1};
@@ -278470,6 +278610,7 @@ int main(int argc, char** argv) {
 
 @class GpuiView;
 @class GpuiWindowDelegate;
+@class GpuiFrameTarget;
 @class GpuiAccessibilityElement;
 @class GpuiAccessibilityPart;
 
@@ -278513,6 +278654,11 @@ struct PlatWindow {
     Vec<MacSelectionItem> accessibilitySelectionScratch;
 
     double nextTick = 0;
+
+    double nextFrame = 0;
+
+    id frameLink = nil;
+    GpuiFrameTarget* frameTarget = nil;
 
     bool ordered = false;
 
@@ -279895,6 +280041,28 @@ static void GpuiAccessibilityActivate(gpui::Window* win) {
 
 @end
 
+namespace gpui {
+static void WakeEventPost();
+}
+
+@interface GpuiFrameTarget : NSObject {
+  @public
+    gpui::PlatWindow* plat;
+}
+- (void)onFrame:(id)link;
+@end
+
+@implementation GpuiFrameTarget
+
+- (void)onFrame:(id)link {
+    (void)link;
+    if (plat) {
+        plat->nextFrame = gpui::TimeNow();
+        gpui::WakeEventPost();
+    }
+}
+@end
+
 @interface GpuiWindowDelegate : NSObject <NSWindowDelegate> {
   @public
     gpui::Window* win;
@@ -279915,6 +280083,14 @@ static void GpuiAccessibilityActivate(gpui::Window* win) {
     if (plat) {
         [plat->moveEndPoll invalidate];
         plat->moveEndPoll = nil;
+        if (plat->frameTarget) {
+            plat->frameTarget->plat = nullptr;
+        }
+        if (@available(macOS 14.0, *)) {
+
+            [(CADisplayLink*)plat->frameLink invalidate];
+        }
+        plat->frameLink = nil;
         for (GpuiAccessibilityElement* element in
              [plat->accessibilityElements allValues]) {
             element->gpuiWindow = nullptr;
@@ -280943,11 +281119,50 @@ void AppSetTitle(Window* win, Str title) {
     }
 }
 
+static bool FrameLinkRun(PlatWindow* pw, bool run) {
+    if (@available(macOS 14.0, *)) {
+
+        if (run) {
+            NSNumber* display = [[[pw->window screen] deviceDescription]
+                objectForKey:@"NSScreenNumber"];
+            run =
+                ([pw->window occlusionState] & NSWindowOcclusionStateVisible) &&
+                display && !CGDisplayIsAsleep([display unsignedIntValue]);
+        }
+        CADisplayLink* link = (CADisplayLink*)pw->frameLink;
+        if (!link && run && pw->view) {
+            pw->frameTarget = [[GpuiFrameTarget alloc] init];
+            pw->frameTarget->plat = pw;
+            link = [pw->view displayLinkWithTarget:pw->frameTarget
+                                          selector:@selector(onFrame:)];
+            [link addToRunLoop:[NSRunLoop mainRunLoop]
+                       forMode:NSRunLoopCommonModes];
+            pw->frameLink = link;
+        }
+        if (link && [link isPaused] == run) {
+            [link setPaused:!run];
+        }
+        return link && run;
+    }
+    return false;
+}
+
 void PlatSetTimer(Window* win, int ms) {
     if (!win || !win->plat) {
         return;
     }
-    win->plat->nextTick = ms > 0 ? TimeNow() + ms / 1000.0 : 0;
+    PlatWindow* pw = win->plat;
+    bool wants = WindowWantsFrames(win);
+    ms = WindowSetDisplayPaced(win, wants, ms);
+    pw->nextTick = ms > 0 ? TimeNow() + ms / 1000.0 : 0;
+    bool linked = FrameLinkRun(pw, wants);
+    if (!wants) {
+        pw->nextFrame = 0;
+    } else if (!linked && pw->nextFrame <= 0) {
+
+        pw->nextFrame = DisplayGridNext(
+            TimeNow(), PlatDisplayRefreshPeriod(PlatWindowDisplay(win)));
+    }
 }
 
 void PlatSetMouseCapture(Window* win, bool capture) {

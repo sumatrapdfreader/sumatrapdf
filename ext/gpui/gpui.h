@@ -42291,6 +42291,8 @@ double WindowFrameDue(const Window* win);
 
 int WindowSetDisplayPaced(Window* win, bool on, int ms);
 
+double DisplayGridNext(double now, double period);
+
 int WindowChromeHit(Window* win, float x, float y);
 
 void WindowCancelPointerGesture(Window* win);
@@ -44344,6 +44346,8 @@ static constexpr JoiningRange kJoiningRanges[] = {
 
 #line 1 "src/gpui/window_loop.h"
 
+#include <algorithm>
+
 namespace gpui {
 
 template <typename Plat>
@@ -44371,10 +44375,10 @@ double RunLoopWaitFor(App* app, bool* anyDirty) {
             *anyDirty = true;
         }
         if (plat->nextTick > 0) {
-            double d = plat->nextTick - now;
-            if (d < waitS) {
-                waitS = d;
-            }
+            waitS = std::min(waitS, plat->nextTick - now);
+        }
+        if (plat->nextFrame > 0) {
+            waitS = std::min(waitS, plat->nextFrame - now);
         }
     }
     return waitS;
@@ -44386,11 +44390,14 @@ void RunLoopTickDue(App* app) {
     for (int i = 0; i < len(app->windows); i++) {
         Window* w = app->windows[i];
         Plat* plat = w->plat;
-        if (!plat || plat->nextTick <= 0) {
+        if (!plat) {
             continue;
         }
-        if (now >= plat->nextTick) {
 
+        if (plat->nextFrame > 0 && now >= plat->nextFrame) {
+            plat->nextFrame = 0;
+            WindowFrameTick(w);
+        } else if (plat->nextTick > 0 && now >= plat->nextTick) {
             WindowTimerTick(w);
         }
     }

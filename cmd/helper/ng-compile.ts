@@ -392,7 +392,7 @@ function pkgConfig(kind: "--cflags" | "--libs", names: string[]): string[] {
   if (r.exitCode !== 0) {
     console.error(r.stderr.toString().trim());
     console.error(
-      `pkg-config ${kind} ${names.join(" ")} failed. sudo apt install libx11-dev libxcursor-dev libxi-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev`,
+      `pkg-config ${kind} ${names.join(" ")} failed. sudo apt install libx11-dev libxcursor-dev libxi-dev libxrandr-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev`,
     );
     process.exit(1);
   }
@@ -422,6 +422,13 @@ function linuxDeps(): { cflags: string[]; libs: string[] } {
   if (xi.exitCode === 0) {
     cflags.push(...pkgConfig("--cflags", ["xi"]), "-DGPUI_HAVE_XI=1");
     libs.push(...pkgConfig("--libs", ["xi"]));
+  }
+  // the display's refresh rate, which gpui scrolls at; without libxrandr-dev
+  // it is 60 Hz
+  const xrandr = Bun.spawnSync(["pkg-config", "--exists", "xrandr"], { stdout: "pipe", stderr: "pipe" });
+  if (xrandr.exitCode === 0) {
+    cflags.push(...pkgConfig("--cflags", ["xrandr"]), "-DGPUI_HAVE_XRANDR=1");
+    libs.push(...pkgConfig("--libs", ["xrandr"]));
   }
   linuxDepsMemo = { cflags, libs };
   return linuxDepsMemo;
