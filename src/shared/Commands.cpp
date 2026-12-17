@@ -793,7 +793,13 @@ void FreeCustomCommand(CustomCommand* cmd) {
         return;
     }
     FreeCommandArgs(cmd->firstArg);
+    str::Free(cmd->nameOwned);
     free(cmd);
+}
+
+void SetCustomCommandName(CustomCommand* cmd, Str name) {
+    str::ReplaceWithCopy(&cmd->nameOwned, name);
+    cmd->name = cmd->nameOwned;
 }
 
 // Empty / whitespace name or key becomes empty. Invalid shortcut keys are

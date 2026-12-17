@@ -168,6 +168,8 @@ FileEBookUI* GetFileEBookUI(Str filePath) {
     return fs ? fs->eBookUI : nullptr;
 }
 
+static void TranslateMouseModeCommandNames();
+
 void SetCurrentLang(Str langCode) {
     if (len(langCode) == 0) {
         return;
@@ -175,6 +177,9 @@ void SetCurrentLang(Str langCode) {
     str::ReplaceWithCopy(&gSettings->uiLanguage, langCode);
     trans::SetCurrentLangByCode(gSettings->uiLanguage);
     SetGuiFontLang(gSettings->uiLanguage);
+    // their names are made when the settings load (#6713)
+    TranslateThemeCommandNames();
+    TranslateMouseModeCommandNames();
 }
 
 void InitializePolicies(bool restrict) {
@@ -1975,14 +1980,30 @@ void SetMouseMode(MouseMode mode) {
     }
 }
 
+static TempStr MouseModeCommandNameTemp(MouseMode mode) {
+    return fmt(Tr("Mouse Mode: %s").s, MouseModeDisplayName(mode));
+}
+
+// the UI language changed
+static void TranslateMouseModeCommandNames() {
+    for (int i = 0; i < kMouseModeCount; i++) {
+        if (CustomCommand* cmd = FindCustomCommand(gMouseModeCmdIds[i])) {
+            SetCustomCommandName(cmd, MouseModeCommandNameTemp((MouseMode)i));
+        }
+    }
+}
+
 // the settings were (re)loaded: they decide the mode again
 void CreateMouseModeCommands() {
     gMouseMode = MouseModeFromStr(gSettings->mouseMode);
     for (int i = 0; i < kMouseModeCount; i++) {
         MouseMode mode = (MouseMode)i;
         auto* args = NewStringArg(kCmdArgMode, MouseModeToStr(mode));
-        Str name = fmt(Tr("Mouse Mode: %s").s, MouseModeDisplayName(mode));
-        gMouseModeCmdIds[i] = CreateCustomCommand(StrL("CmdSetMouseMode"), CmdSetMouseMode, args, name)->id;
+        // with the mode: a plain CmdSetMouseMode in Shortcuts goes to the next
+        // mode and must not find one of these by its definition
+        TempStr definition = str::JoinTemp(StrL("CmdSetMouseMode "), MouseModeToStr(mode));
+        TempStr name = MouseModeCommandNameTemp(mode);
+        gMouseModeCmdIds[i] = CreateCustomCommand(definition, CmdSetMouseMode, args, name)->id;
     }
 }
 

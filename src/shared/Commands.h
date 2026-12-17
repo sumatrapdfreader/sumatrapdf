@@ -515,6 +515,8 @@ struct CustomCommand {
 
     // optional name, if given this shows up in command palette
     Str name;
+    // what name points to after SetCustomCommandName()
+    Str nameOwned;
 
     // optional keyboard shortcut
     Str key;
@@ -550,6 +552,7 @@ CustomCommand* CreateCustomCommand(Str definition, int origCmdId, CommandArg* ar
 CustomCommand* CloneCustomCommand(CustomCommand* cmd, Str name = {}, Str key = {});
 CustomCommand* FindCustomCommand(int cmdId);
 void FreeCustomCommands();
+void SetCustomCommandName(CustomCommand* cmd, Str name);
 CommandArg* NewStringArg(Str name, Str val);
 CommandArg* NewFloatArg(Str name, float val);
 void InsertArg(CommandArg** firstPtr, CommandArg* arg);

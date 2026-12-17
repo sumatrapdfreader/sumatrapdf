@@ -18,6 +18,7 @@ void ThemeSetSystemDarkModeQuery(bool (*fn)());
 void UpdateThemeAfterHighContrastChange();
 bool ThemeUsesHighContrastColors();
 void CreateThemeCommands();
+void TranslateThemeCommandNames();
 
 Color ThemeDocumentColors(Color&);
 Color ThemePageRenderColors(Color&);
