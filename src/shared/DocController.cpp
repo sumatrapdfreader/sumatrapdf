@@ -346,6 +346,10 @@ void BrowserDocController::OnLButtonDown() {
     }
 }
 
+BrowserView* BrowserDocController::CreateView(MainWindow* win, HWND hwndParent) {
+    return BrowserViewCreate(win, hwndParent, this, BrowserVirtualHost());
+}
+
 bool BrowserDocController::SetParentWindow(MainWindow* win, HWND hwndParent) {
     if (docView) {
         if (BrowserViewWindow(docView) == win) {
@@ -356,7 +360,7 @@ bool BrowserDocController::SetParentWindow(MainWindow* win, HWND hwndParent) {
         docView = nullptr;
     }
 
-    docView = BrowserViewCreate(win, hwndParent, this, BrowserVirtualHost());
+    docView = CreateView(win, hwndParent);
     if (!docView) {
         return false;
     }

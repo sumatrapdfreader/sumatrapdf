@@ -21,6 +21,14 @@ BrowserView* BrowserViewCreate(MainWindow*, HWND, BrowserViewCallback*, Str) {
     return nullptr;
 }
 
+BrowserView* BrowserViewCreateMarkdown(MainWindow*, BrowserViewCallback*, Str) {
+    return nullptr;
+}
+
+bool BrowserViewIsMarkdown(BrowserView*) {
+    return false;
+}
+
 void BrowserViewDelete(BrowserView*) {}
 
 void BrowserViewSetWindow(BrowserView*, MainWindow*) {}

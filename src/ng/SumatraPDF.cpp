@@ -146,7 +146,7 @@
 #include "GoogleLens.h"
 #include "AIChatCommon.h"
 #include "AIChatPanel.h"
-#include "SimpleBrowserWindow.h"
+#include "ManualWindow.h"
 #include "PdfTools.h"
 #include "shared/PdfToolsCommon.h"
 #include "Print.h"
@@ -526,57 +526,8 @@ void ApplyChangedSettingsAndRelayout(const SettingsApplyState& before) {
 }
 
 // --- the in-app manual -------------------------------------------------------
-// orig packs docs/md/** plus the client-side renderer into IDR_EMBEDDED_PAK and
-// serves them to a WebView2 from a virtual host; here they are archive entries
-// named "<file>" (cmd/gen-docs.ts) and the host is
-// the SimpleBrowserWindow's. Falls back to the website in the user's browser.
-
-// unpacked once each and kept: the WebView reads them after we return
-struct ManualFile {
-    ManualFile* next;
-    Str name;
-    Str data;
-};
-
-static ManualFile* gManualFiles = nullptr;
-
-static Str ManualFileData(Str name) {
-    for (ManualFile* f = gManualFiles; f; f = f->next) {
-        if (str::Eq(f->name, name)) {
-            return f->data;
-        }
-    }
-    int size = 0;
-    u8* data = GetEmbeddedFileData(name, &size);
-    auto* f = AllocStruct<ManualFile>();
-    f->name = str::Dup(name);
-    f->data = Str((char*)data, size);
-    f->next = gManualFiles;
-    gManualFiles = f;
-    return f->data;
-}
-
-// the shell page is what renders every doc page from its .md source, so every
-// <name>.html request is answered with it
-static Str ManualGetData(void*, Str path) {
-    if (len(path) == 0) {
-        return {};
-    }
-    if (IsManualDocHtmlPage(path)) {
-        // themed on every request, as orig does: the app theme and HelpTheme
-        // can change while the manual is open. The WebView reads the buffer
-        // after we return, so it is kept until the next request.
-        static Str themedShell;
-        Str shell = ManualFileData(StrL("manual.shell.html"));
-        if (len(shell) == 0) {
-            return {};
-        }
-        str::Free(themedShell);
-        themedShell = ManualInjectThemeCss(shell);
-        return themedShell;
-    }
-    return ManualFileData(path);
-}
+// orig serves the embedded docs to a WebView2 from a virtual host; ManualWindow
+// draws them itself. Falls back to the website in the user's browser.
 
 // Shrink to the work area if needed (saved size from a bigger monitor, or a
 // resolution change) and shift so the window is fully visible.
@@ -648,19 +599,13 @@ void LaunchDocumentation(Str docURI) {
     return;
 #endif
     MainWindow* win = ManualBrowserParentWindow();
-    bool haveManual = len(ManualFileData(StrL("manual.shell.html"))) > 0;
-    if (win && BrowserViewAvailable() && haveManual) {
-        SimpleBrowserCreateArgs args;
-        args.win = win;
-        args.pos = ManualBrowserPlacementRect(win);
-        args.onPosChanged = SaveManualBrowserPos;
-        args.title = StrL("SumatraPDF Documentation");
-        args.url = DocURIToLocalManualUrlTemp(docURI);
-        args.resourceUriPrefix = Str(kManualVirtualHost);
-        args.resourceProvider.getData = ManualGetData;
-        args.jsNotify = ManualOnJsNotify;
-        SimpleBrowserWindowShow(args);
-        return;
+    TempStr url = DocURIToLocalManualUrlTemp(docURI);
+    str::TrimPrefix(url, Str(kManualVirtualHost));
+    if (win) {
+        Rect pos = ManualBrowserPlacementRect(win);
+        if (ManualWindowShow(win, Str(kManualVirtualHost), url, pos, SaveManualBrowserPos)) {
+            return;
+        }
     }
     SumatraLaunchBrowser(DocURIToWebUrlTemp(docURI));
 }
@@ -668,8 +613,8 @@ void LaunchDocumentation(Str docURI) {
 // orig's ToggleDocumentationWindow: F1 opens the documentation window and F1
 // again dismisses it, the way ? toggles the keyboard shortcuts window
 static void ToggleDocumentationWindow() {
-    if (IsSimpleBrowserWindowOpen()) {
-        SimpleBrowserWindowClose();
+    if (IsManualWindowOpen()) {
+        ManualWindowClose();
         return;
     }
     LaunchDocumentation({});
@@ -1147,7 +1092,7 @@ Str SumatraPasswordUI::GetPassword(Str filePath, u8* fileDigest, u8 decryptionKe
 // ng: orig's CreateControllerForEngineOrFile. A CHM opens in the browser view
 // unless ChmUI.UseFixedPageUI is set or no embedded browser is installed, in
 // which case the fixed-page ChmEngine renders it, as orig falls back too.
-// Markdown / HTML fall back to their fixed-page engines the same way (orig's
+// HTML falls back to its fixed-page engine the same way (orig's
 // CreateControllerForMarkdown, when SetParentWindow() fails).
 static float EbookLayoutAspectForLoad(MainWindow* win, Str path);
 static float EbookLayoutAspectForView(MainWindow* win, DisplayMode mode, float zoom);
@@ -1158,16 +1103,22 @@ static bool gApplyCliViewToEbookLayout = false;
 // another instance owns the saved session, so we don't restore it (#6350)
 static bool gOtherInstanceRunning = false;
 
+// Markdown is drawn with elements, which needs nothing installed. HTML needs
+// the system's web view.
+static bool CanUseBrowserView(FileType kind) {
+    return ShouldUseBrowserView(kind) && (!MarkdownModel::IsHtmlFileType(kind) || BrowserViewAvailable());
+}
+
 static DocController* CreateControllerForFile(MainWindow* win, Str path, PasswordUI* pwdUI, float ebookAspect) {
     auto timeStart = TimeGet();
     FileType kind = GuessFileTypeFromName(path);
     bool chmInFixedUI = gSettings->chmUI.useFixedPageUI || !BrowserViewAvailable();
 
     bool haveBrowser = BrowserViewAvailable();
-    if (ShouldUseBrowserView(kind) && !haveBrowser) {
-        log(StrL("CreateControllerForFile: no browser view, falling back to the fixed-page markdown / html view\n"));
+    if (ShouldUseBrowserView(kind) && !CanUseBrowserView(kind)) {
+        log(StrL("CreateControllerForFile: no browser view, falling back to the fixed-page html view\n"));
     }
-    if (ShouldUseBrowserView(kind) && haveBrowser) {
+    if (CanUseBrowserView(kind)) {
         MarkdownModel* md = MarkdownModel::Create(path, win->cbHandler);
         if (md) {
             return md;
@@ -1521,7 +1472,7 @@ static bool StartReloadDocumentAsync(MainWindow* win, WindowTab* tab) {
     }
     TempStr fullPath = path::NormalizeTemp(tab->filePath);
     FileType kind = GuessFileTypeFromName(fullPath);
-    if (ShouldUseBrowserView(kind) && BrowserViewAvailable()) {
+    if (CanUseBrowserView(kind)) {
         return false;
     }
     auto* d = new ReloadAsyncData;
@@ -1818,13 +1769,18 @@ bool ForwardBrowserMsg(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp) {
     if (!doc) {
         return false;
     }
+    // ng: Markdown is elements in the frame, which gpui and the shell scroll
+    if (BrowserViewIsMarkdown(doc->docView)) {
+        return false;
+    }
     doc->PassUIMsg(msg, wp, lp);
     return true;
 }
 
 // orig's MaybeTranslateAccelerator: in a CHM / markdown / HTML tab the arrows,
 // Home/End and PageUp/PageDown scroll the page instead of running their
-// page-flip accelerators (#6419). Windows gets there via ForwardBrowserMsg.
+// page-flip accelerators (#6419). On Windows a web view gets there via
+// ForwardBrowserMsg.
 bool ScrollBrowserDocKey(MainWindow* win, int vk) {
     switch (vk) {
         case VK_LEFT:
@@ -2123,7 +2079,7 @@ static LazyTabLoad* NewTabLoad(WindowTab* tab) {
     FileType kind = GuessFileTypeFromName(d->path);
     d->chmInFixedUI = gSettings->chmUI.useFixedPageUI || !BrowserViewAvailable();
     bool chmInBrowser = !d->chmInFixedUI && ChmModel::IsSupportedFileType(kind);
-    bool mdInBrowser = ShouldUseBrowserView(kind) && BrowserViewAvailable();
+    bool mdInBrowser = CanUseBrowserView(kind);
     d->createEngine = !chmInBrowser && !mdInBrowser;
     d->ebookLayoutAspect = EbookLayoutAspectForLoad(win, d->path);
     d->fileEBookUI = CopyFileEBookUI(GetFileEBookUI(d->path));
@@ -4727,7 +4683,7 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
     // the provider processes hold a pipe this window's reader thread reads
     ShutdownAIChatForMainWindow(win);
     DestroyAIChatPanel(win);
-    SimpleBrowserWindowCloseFor(win);
+    ManualWindowCloseFor(win);
     AbortPrinting(win);
     UpdateTabFileDisplayStateForTab(win->CurrentTab());
     RememberDefaultWindowPosition(win);

@@ -57,7 +57,7 @@ function pkgbuild(ver: string, arch: string, depends: string[], stage: string): 
     `url="${homepage}"`,
     "license=('GPL-3.0-or-later')",
     `depends=(${depends.map((d) => `'${d}'`).join(" ")})`,
-    "optdepends=('xdg-utils: open links and folders')",
+    "optdepends=('xdg-utils: open links and folders' 'webkit2gtk-4.1: HTML and CHM files as web pages')",
     "options=('!strip' '!debug')",
     "",
     "package() {",

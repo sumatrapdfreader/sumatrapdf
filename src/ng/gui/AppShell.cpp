@@ -669,14 +669,14 @@ void AppShellClearEatChar(MainWindow* win) {
     }
 }
 
-// A posted wheel while CHM or markdown is current. The web view is a native
+// A posted wheel while CHM or HTML is current. The web view is a native
 // child and does not see it; the frame scrolls the page from script.
 static bool ForwardTestWheelToBrowser(MainWindow* win, int delta, int mods) {
     if (!win) {
         return false;
     }
     BrowserDocController* doc = win->AsBrowser();
-    if (!doc || !doc->docView) {
+    if (!doc || !doc->docView || BrowserViewIsMarkdown(doc->docView)) {
         return false;
     }
     bool horizontal = delta >= 500000;
@@ -2240,7 +2240,9 @@ static BrowserView* UpdateBrowserViews(MainWindow* win, bool overlayUp) {
         // ng: the webview is an OS child window and covers whatever gpui draws
         // under it, so a palette or a dialog (which orig puts in a window of
         // its own, above the browser) hides it while it is up
-        if (tab != currTab || overlayUp) {
+        // Markdown is elements, which a dialog draws over
+        bool hidden = overlayUp && bd->docView && !BrowserViewIsMarkdown(bd->docView);
+        if (tab != currTab || hidden) {
             bd->RemoveParentWindow();
             continue;
         }
@@ -2344,6 +2346,9 @@ static gp::El* BuildCanvas(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     }
     if (currTab && currTab->IsHexTab()) {
         return HexViewBuild(win, cx);
+    }
+    if (browser && BrowserViewIsMarkdown(browser)) {
+        return gp::Div(cx->a)->FlexCol()->Flex1()->W(gp::kFill)->MinH(0)->Child(BrowserViewBuild(browser, cx));
     }
     if (browser && !overlayUp) {
         gp::El* box = gp::Div(cx->a)->Flex1()->W(gp::kFill)->Bg(ThemeGpuiCanvasBg());
@@ -2500,11 +2505,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     if (!floats) {
         win->sidebarOverlayShown = false;
     }
-    gp::El* aiChat = overlayUp ? nullptr : AIChatPanelBuild(win, cx);
-    // its web view would cover the dialog / palette, as UpdateBrowserViews() says
-    if (overlayUp) {
-        AIChatPanelHideView(win);
-    }
+    gp::El* aiChat = AIChatPanelBuild(win, cx);
     // orig docks the folder picker's window beside the frame; here it is the
     // frame's last column
     gp::El* navFiles = NavFilesUIBuild(win, cx);
@@ -3479,15 +3480,16 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         gp::Notify(cx);
         return;
     }
-#if !OS_WIN
-    // a CHM / markdown / HTML page scrolls; Windows does this in its WndProc
+    // a CHM / markdown / HTML page scrolls; for a web view, Windows does this
+    // in its WndProc
+    BrowserDocController* browser = win->AsBrowser();
+    bool scrollHere = !OS_WIN || (browser && BrowserViewIsMarkdown(browser->docView));
     bool noMods = !ev->ctrl && !ev->shift && !ev->alt && !ev->platform;
-    if (noMods && !editFocused && !self->overlayUp && ScrollBrowserDocKey(win, (int)ev->vk)) {
+    if (scrollHere && noMods && !editFocused && !self->overlayUp && ScrollBrowserDocKey(win, (int)ev->vk)) {
         mut->propagate = false;
         gp::Notify(cx);
         return;
     }
-#endif
     // orig routes the arrow keys, Enter and Del on the start page to the file
     // list instead of scrolling (issue #1136)
     // only without modifiers: Shift + Up, Alt + Left &c stay accelerators.

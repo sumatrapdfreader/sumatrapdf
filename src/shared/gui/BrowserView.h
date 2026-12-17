@@ -27,6 +27,10 @@ struct BrowserViewCallback {
     // returning nullptr means data wasn't provided.
     virtual Str GetDataForUrl(Str url) = 0;
 
+    // ng: the Markdown source of a page, for a view made with
+    // BrowserViewCreateMarkdown(). The caller frees it; null when there is none.
+    virtual Str GetMarkdownForUrl(Str /*url*/) { return {}; }
+
     // called when left mouse button is clicked in the web control window.
     // we use it to maintain proper focus (since it's stolen by left click)
     virtual void OnLButtonDown() = 0;
@@ -50,6 +54,11 @@ struct BrowserViewCallback {
 
 // The caller keeps cb alive until BrowserViewDelete() returns.
 BrowserView* BrowserViewCreate(MainWindow* win, HWND hwndParent, BrowserViewCallback* cb, Str virtualHost);
+#if defined(SUMATRA_NG)
+// ng: a view of Markdown pages, drawn with gpui elements: no web view is needed
+BrowserView* BrowserViewCreateMarkdown(MainWindow* win, BrowserViewCallback* cb, Str virtualHost);
+bool BrowserViewIsMarkdown(BrowserView*);
+#endif
 void BrowserViewDelete(BrowserView*);
 MainWindow* BrowserViewWindow(BrowserView*);
 // for a view in a window of its own whose main window closed

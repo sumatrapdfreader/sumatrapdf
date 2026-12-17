@@ -594,6 +594,44 @@ Str MarkdownModel::GetDataForUrl(Str url) {
     return CacheData(plainUrl, data);
 }
 
+#if defined(SUMATRA_NG)
+// ng: Markdown is drawn with elements; only HTML needs the web view
+BrowserView* MarkdownModel::CreateView(MainWindow* win, HWND hwndParent) {
+    if (isHtml) {
+        return BrowserDocController::CreateView(win, hwndParent);
+    }
+    return BrowserViewCreateMarkdown(win, this, BrowserVirtualHost());
+}
+
+EngineBase* MarkdownModel::OpenAsPages() const {
+    return isHtml ? nullptr : CreateEngineFromFile(fileName, nullptr, true);
+}
+
+Str MarkdownModel::GetMarkdownForUrl(Str url) {
+    TempStr filePath = VirtualUrlToFileTemp(NormalizeMarkdownUrlTemp(url));
+    if (len(filePath) == 0 || !file::Exists(filePath)) {
+        return {};
+    }
+    FileType kind = GuessFileTypeFromName(filePath);
+    if (kind != FileType::Markdown) {
+        // a link to a picture or a text file: what a web view shows for it
+        Str name = path::GetBaseNameTemp(filePath);
+        if (IsEngineImageSupportedFileType(kind) || kind == FileType::Svg) {
+            return str::Dup(fmt("![%s](<%s>)\n", name, url::EncodePathTemp(name)));
+        }
+        Str text = file::ReadFile(filePath);
+        Str md = str::Dup(fmt("~~~~~~~~~~\n%s\n~~~~~~~~~~\n", text));
+        str::Free(text);
+        return md;
+    }
+    Str src = file::ReadFile(filePath);
+    Str md = MarkdownForTextView(src, GetWebDocStyle(FileType::Markdown).preserveLineBreaks);
+    str::Free(src);
+    // an empty file is a page, too
+    return str::IsNull(md) ? str::Dup(StrL("\n")) : md;
+}
+#endif
+
 // engine-owned; do not delete
 IPageDestination* MarkdownModel::GetNamedDest(Str name) {
     TempStr url = UrlPathTemp(name);

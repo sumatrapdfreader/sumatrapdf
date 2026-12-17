@@ -1685,6 +1685,24 @@ void PrintCurrentFile(MainWindow* win, bool waitForCompletion, bool selectionByD
 #endif
 }
 
+// The Markdown document a window shows, as pages. ng only: orig prints it from
+// the web view, so there is no engine
+struct MarkdownPages {
+    EngineBase* engine = nullptr;
+
+    explicit MarkdownPages(MainWindow* win) {
+#if defined(SUMATRA_NG)
+        MarkdownModel* model = win->ctrl->AsMarkdown();
+        engine = model ? model->OpenAsPages() : nullptr;
+#else
+        (void)win;
+#endif
+    }
+    ~MarkdownPages() { SafeEngineRelease(&engine); }
+    MarkdownPages(const MarkdownPages&) = delete;
+    MarkdownPages& operator=(const MarkdownPages&) = delete;
+};
+
 static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool selectionByDefault, PrintUI ui) {
     Printer* printer = nullptr;
 
@@ -1703,16 +1721,17 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
     Vec<PRINTPAGERANGE> ranges;
     Vec<SelectionOnPage>* sel;
 
-    if (win->AsBrowser()) {
+    MarkdownPages md(win);
+    if (win->AsBrowser() && !md.engine) {
         win->AsBrowser()->PrintCurrentPage(true);
         return;
     }
     DisplayModel* dm = win->AsFixed();
-    ReportIf(!dm);
-    if (!dm) {
+    ReportIf(!dm && !md.engine);
+    if (!dm && !md.engine) {
         return;
     }
-    auto* engine = dm->GetEngine();
+    auto* engine = dm ? dm->GetEngine() : md.engine;
     EngineBase* pinnedEngine = nullptr;
     ReportIf(!engine);
     if (!engine) {
@@ -1721,8 +1740,8 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
     int rotation;
     WindowTab* tab = win->CurrentTab();
     // the print dialog needs the real total up front; no progress UI here
-    EnsureFullLayout(dm);
-    int nPages = dm->PageCount();
+    dm ? EnsureFullLayout(dm) : EnsureFullLayout(engine);
+    int nPages = engine->PageCount();
     logf("PrintCurrentFile: start wait=%d file='%s' pages=%d selection=%d\n", (int)waitForCompletion,
          engine->FilePath(), nPages, (int)(win->CurrentTab()->selectionOnPage != nullptr));
 
@@ -1737,7 +1756,7 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
     // the Windows 11 dialog runs the whole job itself; -print-to and friends
     // need the synchronous classic path
     bool wantsClassic = ui == PrintUI::Classic || PrinterUIWantsClassic();
-    if (!waitForCompletion && !selectionByDefault && !wantsClassic) {
+    if (dm && !waitForCompletion && !selectionByDefault && !wantsClassic) {
         bool usedWin11Dialog = TryPrintCurrentFileWin11(win, MainWindowHwnd(win), defaultScaleAdv);
         logf("PrintCurrentFile: Windows 11 dialog=%d\n", (int)usedWin11Dialog);
         if (usedWin11Dialog) {
@@ -1845,19 +1864,19 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
 
     // re-validate after modal dialog - tab/document may have changed while dialog was open
     dm = win->AsFixed();
-    if (!dm) {
+    if (!dm && !md.engine) {
         goto Exit;
     }
-    engine = dm->GetEngine();
+    engine = dm ? dm->GetEngine() : md.engine;
     if (!engine) {
         goto Exit;
     }
     pinnedEngine = engine;
     pinnedEngine->AddRef();
-    rotation = dm->GetRotation();
+    rotation = dm ? dm->GetRotation() : 0;
     // no-op if already laid out above; covers a doc swapped in while the dialog was open
-    EnsureFullLayout(dm);
-    nPages = dm->PageCount();
+    dm ? EnsureFullLayout(dm) : EnsureFullLayout(engine);
+    nPages = engine->PageCount();
 
     if (!pdex.hDevNames) {
         logf("PrintCurrentFile: PrintDlgEx returned no hDevNames\n");
@@ -1935,7 +1954,8 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
             // PD_PAGENUMS isn't set in that case.
             pr = pdex.lpPageRanges[0];
         } else {
-            pr = {(DWORD)dm->CurrentPageNo(), (DWORD)dm->CurrentPageNo()};
+            DWORD current = dm ? (DWORD)dm->CurrentPageNo() : 1;
+            pr = {current, current};
         }
         VecAppend(ranges, pr);
     } else if (win->CurrentTab()->selectionOnPage && (pdex.Flags & PD_SELECTION)) {
@@ -1952,10 +1972,10 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
 
     // re-validate engine - it may have been invalidated while message boxes were shown
     dm = win->AsFixed();
-    if (!dm) {
+    if (!dm && !md.engine) {
         goto Exit;
     }
-    engine = dm->GetEngine();
+    engine = dm ? dm->GetEngine() : md.engine;
     if (!engine) {
         goto Exit;
     }
@@ -1963,7 +1983,7 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
     sel = printSelection ? win->CurrentTab()->selectionOnPage : nullptr;
     pd = new PrintData(pinnedEngine, printer, ranges, advanced, rotation, sel);
     printer = nullptr;
-    pd->mirror = dm->GetMirror();
+    pd->mirror = dm && dm->GetMirror();
     SafeEngineRelease(&pinnedEngine);
 
     if (!waitForCompletion) {

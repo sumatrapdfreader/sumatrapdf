@@ -647,7 +647,8 @@ import { testit as issue6203 } from "./issue-6203.ts";
 import { testit as issue6205 } from "./issue-6205.ts";
 import { testit as advSettingsEnter } from "./adv-settings-enter.ts";
 import { testit as comClassObject } from "./com-class-object.ts";
-import { testit as aichatCloseHidesWebview } from "./aichat-close-hides-webview.ts";
+import { testit as ngManual } from "./ng-manual.ts";
+import { testit as ngMarkdownView } from "./ng-markdown-view.ts";
 import { testit as aichatSessions } from "./aichat-sessions.ts";
 import { testit as trackpadDiagonalScroll } from "./trackpad-diagonal-scroll.ts";
 import { testit as trackpadPinchZoom } from "./trackpad-pinch-zoom.ts";
@@ -1512,7 +1513,8 @@ export const tests: NamedTest[] = orderForReuse([
   ["custom-ai-translate", customAITranslate],
   ["translate-target-language", translateTargetLanguage],
   ["translate-tooltip", translateTooltip],
-  ["aichat-close-hides-webview", aichatCloseHidesWebview],
+  ["ng-manual", ngManual],
+  ["ng-markdown-view", ngMarkdownView],
   ["aichat-sessions", aichatSessions],
   ["trackpad-diagonal-scroll", trackpadDiagonalScroll],
   ["trackpad-pinch-zoom", trackpadPinchZoom],

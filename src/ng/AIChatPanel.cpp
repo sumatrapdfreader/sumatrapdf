@@ -8,9 +8,9 @@
 //
 // ng: orig's panel is a WS_CHILD static window holding win32 combos, an edit
 // and a WebView2, laid out by hand and relaid out on every WM_SIZE. Here it is
-// a gpui column the shell builds every frame, its chat page is a BrowserView
-// (wry) and the win32 timers are the shell's tick. The rows, their order and
-// the behaviour are orig's.
+// a gpui column the shell builds every frame, the messages are gpui elements
+// and the win32 timers are the shell's tick. The rows, their order, the look of
+// the messages and the behaviour are orig's.
 
 #include "gui/GpuiBridge.h"
 
@@ -32,9 +32,7 @@
 #include "SumatraPDF.h"
 #include "Translations.h"
 #include "Theme.h"
-#include "EmbeddedResources.h"
 #include "gui/AppShell.h"
-#include "gui/BrowserView.h"
 #include "gui/DialogWidgets.h"
 
 #include "AIChatCommon.h"
@@ -44,43 +42,32 @@
 
 #include "SumatraLog.h"
 
-// orig defers the "pick the most recent session" pass with a 500 ms timer so
-// the page has loaded by then
+// orig defers the "pick the most recent session" pass with a 500 ms timer
 constexpr int kAutoSelectDelayMs = 500;
-
-// markdown-it.min.js, unpacked once (orig reads it out of IDR_EMBEDDED_PAK)
-static u8* gMarkdownJs = nullptr;
-static int gMarkdownJsLen = 0;
-
-static void EnsureMarkdownJsLoaded() {
-    if (gMarkdownJs) {
-        return;
-    }
-    gMarkdownJs = GetEmbeddedFileData(StrL("markdown-it.min.js"), &gMarkdownJsLen);
-}
 
 // --- the panel --------------------------------------------------------------
 
-struct AIChatPanel;
+enum class ChatMsgKind {
+    User,
+    Assistant,
+    Tool,
+    Error,
+};
 
-// serves the chat page and markdown-it.min.js from the provider's virtual host
-struct AIChatResources : BrowserViewCallback {
-    AIChatPanel* panel = nullptr;
-
-    bool OnBeforeNavigate(Str url, bool newWindow) override;
-    void OnDocumentComplete(Str url) override;
-    Str GetDataForUrl(Str url) override;
-    void OnLButtonDown() override {}
-    void DownloadData(Str, Str) override {}
+struct ChatMsg {
+    ChatMsgKind kind = ChatMsgKind::User;
+    str::Builder text;
+    // Assistant: the parsed reply, and whether `text` has grown since
+    gp::Entity<gp::TextViewState> md;
+    bool changed = true;
 };
 
 struct AIChatPanel {
     MainWindow* win = nullptr;
-    AIChatResources res;
-    BrowserView* view = nullptr;
-    // the chat page has finished loading and accepts js
-    bool viewReady = false;
-    Str html; // owned; the chat page for the current provider
+    Vec<ChatMsg*> msgs;
+    // text goes on at the end of the last message, until flushBlock()
+    bool replyOpen = false;
+    gp::Entity<gpc::MessageScrollerState> scroller;
 
     DialogSelect sessionSel;
     DialogSelect modelSel;
@@ -107,51 +94,102 @@ static AIChatPanel* PanelOf(MainWindow* win) {
     return nullptr;
 }
 
-// --- the served resources ---------------------------------------------------
+// --- the messages -----------------------------------------------------------
 
-Str AIChatResources::GetDataForUrl(Str url) {
-    if (!panel) {
-        return {};
-    }
-    if (AIChatPathIs(url, StrL("index.html")) || len(url) == 0) {
-        return panel->html;
-    }
-    if (AIChatPathIs(url, StrL("markdown-it.min.js"))) {
-        EnsureMarkdownJsLoaded();
-        if (gMarkdownJs && gMarkdownJsLen > 0) {
-            return Str((char*)gMarkdownJs, gMarkdownJsLen);
+static gp::App* AppOf(MainWindow* win) {
+    return win && win->gpuiWin ? win->gpuiWin->app : nullptr;
+}
+
+static void ClearMessages(AIChatPanel* p) {
+    gp::App* app = AppOf(p->win);
+    for (ChatMsg* m : p->msgs) {
+        if (app && m->md.IsValid()) {
+            gp::EntityDrop(app, m->md.id);
         }
+        delete m;
     }
-    return {};
+    VecReset(p->msgs);
+    p->replyOpen = false;
+    gpc::MessageScrollerState* scroller = app ? p->scroller.Get(app) : nullptr;
+    if (scroller) {
+        scroller->Reset(nullptr, 0);
+    }
 }
 
-bool AIChatResources::OnBeforeNavigate(Str url, bool newWindow) {
-    if (newWindow) {
-        // a link in an answer opens in the user's browser, not in the panel
-        SumatraLaunchBrowser(url);
-        return false;
+static void AddMessage(AIChatPanel* p, ChatMsgKind kind, Str text) {
+    auto* m = new ChatMsg();
+    m->kind = kind;
+    m->text.Append(text);
+    VecAppend(p->msgs, m);
+    p->replyOpen = kind == ChatMsgKind::Assistant;
+    gp::App* app = AppOf(p->win);
+    if (gpc::MessageScrollerState* scroller = app ? p->scroller.Get(app) : nullptr) {
+        scroller->Append(nullptr, 1);
     }
-    return true;
 }
 
-// orig's OnAIChatWebViewNavigated: the page is loaded, so the chat can be
-// (re)rendered into it
-void AIChatResources::OnDocumentComplete(Str) {
-    if (!panel) {
+// what JsEscapeTemp() did to the text of a logged call
+static TempStr JsUnescapeTemp(Str s) {
+    str::Builder b;
+    for (int i = 0; i < len(s); i++) {
+        char c = s.s[i];
+        if (c == '\\' && i + 1 < len(s)) {
+            c = s.s[++i];
+            c = c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
+        }
+        b.AppendChar(c);
+    }
+    return ToStrTemp(b);
+}
+
+// ng: the shared code drives orig's chat page with js calls and a tab's
+// chatLog is made of them, one a line; here they edit the message list
+static void RunChatCall(AIChatPanel* p, Str js) {
+    static const struct {
+        Str name;
+        ChatMsgKind kind;
+    } kCalls[] = {
+        {StrL("appendText('"), ChatMsgKind::Assistant},
+        {StrL("addUser('"), ChatMsgKind::User},
+        {StrL("addTool('"), ChatMsgKind::Tool},
+        {StrL("addError('"), ChatMsgKind::Error},
+    };
+    if (str::Eq(js, StrL("flushBlock()"))) {
+        p->replyOpen = false;
         return;
     }
-    panel->viewReady = true;
-    logf("AIChat: chat page loaded\n%s", AIChatPanelStateTemp(panel->win));
-    OnAIChatTabChanged(panel->win);
+    if (str::Eq(js, StrL("clearChat()"))) {
+        ClearMessages(p);
+        return;
+    }
+    for (auto& call : kCalls) {
+        if (!str::StartsWith(js, call.name) || !str::EndsWith(js, StrL("')"))) {
+            continue;
+        }
+        Str arg(js.s + len(call.name), len(js) - len(call.name) - 2);
+        TempStr text = JsUnescapeTemp(arg);
+        if (call.kind == ChatMsgKind::Assistant && p->replyOpen) {
+            ChatMsg* m = p->msgs[len(p->msgs) - 1];
+            m->text.Append(text);
+            m->changed = true;
+        } else {
+            AddMessage(p, call.kind, text);
+        }
+        // orig's scrollToBottom()
+        gp::App* app = AppOf(p->win);
+        if (gpc::MessageScrollerState* scroller = app ? p->scroller.Get(app) : nullptr) {
+            scroller->ScrollToEnd(nullptr);
+        }
+        return;
+    }
+    logf("AIChat: unknown chat call '%s'\n", js);
 }
 
-// --- WebView helpers ---
-
-// Execute JS on the WebView AND record it in the current tab's chat log
+// Show it in the panel AND record it in the current tab's chat log
 void WebViewEval(MainWindow* win, Str js, bool record) {
-    AIChatPanel* p = PanelOf(win);
-    if (p && p->view && p->viewReady) {
-        BrowserViewEval(p->view, js);
+    if (AIChatPanel* p = PanelOf(win)) {
+        RunChatCall(p, js);
+        AppShellInvalidate(win);
     }
     if (record) {
         AIChatTabState* st = GetTabState(win->CurrentTab(), win->aiChatProvider);
@@ -162,58 +200,19 @@ void WebViewEval(MainWindow* win, Str js, bool record) {
     }
 }
 
-// Replay a tab's chat log into the WebView
+// Replay a tab's chat log into the panel
 static void ReplayChatLog(MainWindow* win, AIChatTabState* st) {
     AIChatPanel* p = PanelOf(win);
-    if (!st || len(st->chatLog) == 0 || !p || !p->view || !p->viewReady) {
+    if (!st || !p) {
         return;
     }
-    // the log is newline-separated JS commands
     Str rest = ToStr(st->chatLog);
     Str line;
     while (str::NextLine(rest, line, rest)) {
         if (len(line) > 0) {
-            BrowserViewEval(p->view, str::DupTemp(line));
+            RunChatCall(p, line);
         }
     }
-}
-
-// --- the chat page ----------------------------------------------------------
-
-static void MakeChatPage(AIChatPanel* p, AIChatProvider* provider) {
-    str::ReplaceWithCopy(&p->html, AIChatFormatChatHtmlTemp(provider->virtualHost, BgColorForProvider(provider)));
-}
-
-// the browser view is per provider (its virtual host and its chat colors are),
-// so a provider or a theme change throws the old one away
-static void DeleteAIChatWebView(AIChatPanel* p) {
-    if (p->view) {
-        BrowserViewDelete(p->view);
-        p->view = nullptr;
-    }
-    p->viewReady = false;
-}
-
-static void EnsureWebViewReady(MainWindow* win) {
-    AIChatPanel* p = PanelOf(win);
-    AIChatProvider* provider = CurrentProvider(win);
-    if (!p || !provider || p->view) {
-        return;
-    }
-    if (!BrowserViewAvailable()) {
-        return;
-    }
-    EnsureMarkdownJsLoaded();
-    MakeChatPage(p, provider);
-    p->res.panel = p;
-    p->view = BrowserViewCreate(win, nullptr, &p->res, provider->virtualHost);
-    if (!p->view) {
-        return;
-    }
-    BrowserViewSetVisible(p->view, true);
-    TempStr url = fmt("%sindex.html", provider->virtualHost);
-    BrowserViewNavigate(p->view, url);
-    logf("AIChat: webview for '%s'\n", provider->virtualHost);
 }
 
 // --- Session combo ---
@@ -651,8 +650,8 @@ static void SendAIChatMessage(MainWindow* win) {
 // --- Provider switching ---
 
 // reconfigure the panel's provider-specific parts: title, option combo
-// items, checkbox label, model list and the webview (its chat colors and
-// virtual host are provider-specific, so it's recreated on demand)
+// items, checkbox label and model list. The messages are the tab's, so the
+// caller shows the right ones (OnAIChatTabChanged)
 static void SetPanelProvider(MainWindow* win, int providerId) {
     if (win->aiChatProvider == providerId) {
         return;
@@ -664,21 +663,16 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
     }
     win->aiChatProvider = providerId;
     ApplyAIChatSettingsToUI(win);
-    DeleteAIChatWebView(panel);
 }
 
 // --- Theme ---
 
-// the chat colors are baked into the page html, so a theme change throws the
-// webview away; the chat log is replayed into the new one once it has loaded
+// the messages read their look when they are drawn; only their heights are kept
 void UpdateAIChatTheme(MainWindow* win) {
     AIChatPanel* p = PanelOf(win);
-    if (!p || !p->view) {
-        return;
-    }
-    DeleteAIChatWebView(p);
-    if (win->uiState.aiChatVisible) {
-        EnsureWebViewReady(win);
+    gp::App* app = AppOf(win);
+    if (gpc::MessageScrollerState* scroller = p && app ? p->scroller.Get(app) : nullptr) {
+        scroller->Remeasure(nullptr);
     }
     AppShellInvalidate(win);
 }
@@ -691,7 +685,6 @@ void CreateAIChatPanel(MainWindow* win) {
     }
     auto* p = new AIChatPanel();
     p->win = win;
-    p->res.panel = p;
     VecAppend(gPanels, p);
 
     gp::App* app = win->gpuiWin ? win->gpuiWin->app : nullptr;
@@ -702,6 +695,8 @@ void CreateAIChatPanel(MainWindow* win) {
     p->input->kind = gp::InputKind::Textarea;
     p->input->submitOnEnter = true;
     p->input->focus = gp::FocusHandleNew(app);
+    p->scroller = gp::EntityNewState<gpc::MessageScrollerState>(app);
+    gpc::MessageScrollerState::Init(p->scroller.Get(app), 0);
 
     // initialize provider-specific parts (default: Claude)
     win->aiChatProvider = -1;
@@ -730,7 +725,7 @@ void OnAIChatToggle(MainWindow* win, int providerId) {
         return;
     }
     if (!IsAIChatAvailable()) {
-        logf("OnAIChatToggle: IsAIChatAvailable() returned false (no webview)\n");
+        logf("OnAIChatToggle: IsAIChatAvailable() returned false\n");
         return;
     }
     if (!p->IsInstalled()) {
@@ -765,25 +760,13 @@ void OnAIChatToggle(MainWindow* win, int providerId) {
 
     if (win->uiState.aiChatVisible) {
         SetPanelProvider(win, providerId);
-        EnsureWebViewReady(win);
-        UpdateAIChatPanelForCurrentTab(win);
-        ScanAIChatSessions(win, AIChatScanMode::Populate);
-        // defer auto-select so the page has time to load
+        OnAIChatTabChanged(win);
+        // deferred as in orig, whose page needs the time to load
         AIChatPanel* panel = PanelOf(win);
         panel->autoSelect.Arm(kAutoSelectDelayMs);
     }
     logf("OnAIChatToggle:\n%s", AIChatPanelStateTemp(win));
     AppShellInvalidate(win);
-}
-
-// the chat page is a native view over the frame: a frame that does not build
-// the panel does not paint it, so it has to be hidden explicitly. The session
-// and the page stay, so showing the panel again is instant.
-void AIChatPanelHideView(MainWindow* win) {
-    AIChatPanel* p = PanelOf(win);
-    if (p && p->view) {
-        BrowserViewSetVisible(p->view, false);
-    }
 }
 
 // call when switching tabs to update session context
@@ -798,7 +781,6 @@ void OnAIChatTabChanged(MainWindow* win) {
     AIChatBackend open = AIChatGetTabPanelOpen(tab);
     if (win->uiState.aiChatVisible && open != AIChatBackend::None && (int)open != win->aiChatProvider) {
         SetPanelProvider(win, (int)open);
-        EnsureWebViewReady(win);
     }
 
     bool supported = IsAIChatSupportedForTab(tab);
@@ -835,7 +817,7 @@ void OnAIChatTabChanged(MainWindow* win) {
     }
 }
 
-// ng: the chat's BrowserView keeps no per-process data dir
+// ng: the chat has no web view, so no data dir
 void DeleteAIChatWebViewDataDirs() {}
 
 void DestroyAIChatPanel(MainWindow* win) {
@@ -844,12 +826,14 @@ void DestroyAIChatPanel(MainWindow* win) {
         return;
     }
     VecRemove(gPanels, p);
-    DeleteAIChatWebView(p);
+    ClearMessages(p);
+    if (gp::App* app = AppOf(win); app && p->scroller.IsValid()) {
+        gp::EntityDrop(app, p->scroller.id);
+    }
     p->sessionSel.Free();
     p->modelSel.Free();
     p->optionSel.Free();
     delete p->input;
-    str::Free(p->html);
     delete p;
 }
 
@@ -860,6 +844,7 @@ struct AIChatView {
 
     static void OnClose(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnInput(AIChatView* self, gp::Ctx* cx, const gp::InputEvent* ev);
+    static void OnLink(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t href);
     static void OnStop(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnFlag(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnSplitterDrag(AIChatView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev);
@@ -895,6 +880,168 @@ void AIChatView::OnFlag(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*) {
         ScheduleSaveSettings();
     }
     gp::Notify(cx);
+}
+
+// the schemes orig's sanitizedMarkdown() lets through
+static bool IsChatLink(Str url) {
+    return str::StartsWithI(url, StrL("https://")) || str::StartsWithI(url, StrL("http://")) ||
+           str::StartsWithI(url, StrL("mailto:"));
+}
+
+// a link in an answer opens in the user's browser
+void AIChatView::OnLink(AIChatView*, gp::Ctx*, const gp::ClickEvent*, int64_t href) {
+    Str url((char*)href);
+    if (IsChatLink(url)) {
+        SumatraLaunchBrowser(url);
+    }
+}
+
+// --- drawing the messages: the css of orig's chat page (kAIChatHtmlFmt) -------
+
+struct ChatRows {
+    AIChatPanel* panel = nullptr;
+    AIChatLook look;
+};
+
+static uint32_t ChatHeading(uint8_t level, gp::Style* style, void* data) {
+    auto* look = (const AIChatLook*)data;
+    float scale = level == 1 ? 1.3f : level == 2 ? 1.2f : level == 3 ? 1.1f : 1.f;
+    style->fontSize = (float)look->fontSize * scale;
+    return gp::StyleFieldFontSize;
+}
+
+static gp::El* BuildReply(gp::Ctx* cx, ChatMsg* m, gp::Str id, const AIChatLook* look) {
+    Str text = ToStr(m->text);
+    if (!m->md.IsValid()) {
+        m->md = gp::TextViewState::Markdown(cx->app, ToGpui(text));
+    } else if (m->changed) {
+        m->md.Get(cx)->SetText(ToGpui(text), cx->app, cx->win);
+    }
+    m->changed = false;
+
+    float font = (float)look->fontSize;
+    gp::Style code;
+    code.pad = gp::Edges::New(8, 8, 8, 8);
+    code.radius = 6;
+    // the messages' font would reach the code otherwise
+    code.fontFamily = gp::FontFamilyIntern(gp::ThemeNow(cx->app).monoFontFamily);
+    gp::Style inlineCode;
+    inlineCode.fontFamily = code.fontFamily;
+    inlineCode.fontSize = font * 0.92f;
+    inlineCode.radius = 3;
+    gp::Style cell;
+    cell.pad = gp::Edges::New(6, 6, 3, 3);
+    gp::TextViewStyle style = gp::TextViewStyle::Default();
+    style.WithForeground(ToGpui(look->fg))
+        .WithMutedForeground(ToGpui(look->muted))
+        .WithBorder(ToGpui(look->border))
+        .WithLink(ToGpui(look->link))
+        .WithCodeBackground(ToGpui(look->codeBg))
+        .WithCodeBlock(code, gp::StyleFieldPad | gp::StyleFieldRadius | gp::StyleFieldFontFamily)
+        .WithInlineCode(inlineCode, gp::StyleFieldFontFamily)
+        .WithInlineCodeStyle(inlineCode, gp::StyleFieldFontSize | gp::StyleFieldRadius)
+        .WithTableCell(cell, gp::StyleFieldPad)
+        .WithHeading(&ChatHeading, (void*)look)
+        .WithDark(!IsLightColor(look->bg));
+    gp::TextView* view =
+        gp::TextView::New(cx, m->md)
+            ->Font(font)
+            ->Style(style)
+            ->ParagraphGap(font * 0.6f)
+            ->BodyLineHeight(look->lineSpacing)
+            ->DecimalLists()
+            // raw HTML stays text and pictures are not fetched
+            ->MarkdownRawHtml(false)
+            ->ImageSource([](gp::Str, void*) -> gp::ImageSource { return {}; })
+            ->Link([](gp::TextViewLink* link, const gp::App*, void*) { return IsChatLink(FromGpui(link->url)); })
+            ->OnLink(gp::ListenTo(gAIChatView, &AIChatView::OnLink, (int64_t)0));
+    view->codeFont = font * 0.92f;
+    return view->IntoEl()->Id(id)->W(gp::kFill)->MinW(0);
+}
+
+static gp::El* BuildMessageRow(void* user, gp::Ctx* cx, int idx) {
+    auto* rows = (ChatRows*)user;
+    const AIChatLook* look = &rows->look;
+    ChatMsg* m = rows->panel->msgs[idx];
+    gp::Arena* a = cx->a;
+    float font = (float)look->fontSize;
+    float pad = (float)look->messagePadding;
+    bool bubbles = look->bubbles;
+    // #chat's gap and the page's padding
+    float top = idx == 0 ? 8.f : bubbles ? 10.f : 4.f;
+    float bottom = idx == len(rows->panel->msgs) - 1 ? 12.f : 0.f;
+    gp::El* row = gp::Div(a)->FlexCol()->W(gp::kFill)->PadX(10)->PadT(top)->PadB(bottom);
+    row->LineHeight(look->lineSpacing)->FontFamily(ToGpui(look->fontName));
+
+    gp::Str id = GpuiDup(a, fmt("aichat-msg-%d", idx));
+    if (m->kind == ChatMsgKind::Assistant) {
+        gp::El* body = BuildReply(cx, m, id, look);
+        if (!bubbles) {
+            return row->Child(body);
+        }
+        return row->Child(gp::Div(a)
+                              ->FlexCol()
+                              ->W(gp::kFill)
+                              ->MinW(0)
+                              ->Pad(pad)
+                              ->Corners(10, 10, 10, 3)
+                              ->Border(1, ToGpui(look->border))
+                              ->Bg(ToGpui(look->assistantBg))
+                              ->Child(body));
+    }
+
+    Str text = ToStr(m->text);
+    if (m->kind == ChatMsgKind::User && !bubbles) {
+        text = fmt("You: %s", text);
+    }
+    Color color = look->fg;
+    if (m->kind == ChatMsgKind::Tool) {
+        color = look->muted;
+        font *= 0.85f;
+    } else if (m->kind == ChatMsgKind::Error) {
+        color = look->error;
+    } else if (!bubbles) {
+        color = look->user;
+    }
+    gp::El* body = gp::SelectableText::New(cx, id, GpuiDup(a, text))->TextStyle(font, ToGpui(color))->IntoEl();
+    gp::El* box = gp::Div(a)->FlexCol()->MinW(0)->Child(body);
+    if (m->kind == ChatMsgKind::Tool) {
+        body->Italic();
+        box->W(gp::kFill)->PadL(8)->PadT(1)->PadB(1)->BorderL(3, ToGpui(look->border));
+        return row->Child(box);
+    }
+    if (m->kind == ChatMsgKind::Error) {
+        box->W(gp::kFill);
+        if (bubbles) {
+            box->Pad(pad)->Radius(10)->Border(1, ToGpui(look->error))->Bg(ToGpui(look->errorBg));
+        } else {
+            body->Bold();
+            box->PadT(2)->PadB(2);
+        }
+        return row->Child(box);
+    }
+    if (bubbles) {
+        box->Pad(pad)->Corners(10, 10, 3, 10)->Bg(ToGpui(look->userBg));
+        return row->Child(gp::Div(a)->FlexRow()->W(gp::kFill)->PadL(24)->JustifyEnd()->Child(box));
+    }
+    body->Bold();
+    // a line before each question
+    box->W(gp::kFill)->PadT(6)->PadB(2)->BorderT(1, ToGpui(look->border));
+    return row->PadT(top + 6)->Child(box);
+}
+
+static gp::El* BuildMessages(AIChatPanel* p, gp::Ctx* cx, AIChatProvider* provider) {
+    // the scroller calls back while the frame is laid out
+    auto* rows = gp::ArenaNew<ChatRows>(cx->a);
+    rows->panel = p;
+    rows->look = AIChatGetLook(BgColorForProvider(provider));
+    gp::El* box = gp::Div(cx->a)->FlexCol()->Flex1()->W(gp::kFill)->MinH(0)->Bg(ToGpui(rows->look.bg));
+    box->Child(gpc::MessageScroller::New(cx, GStrL("aichat-messages"), p->scroller, &BuildMessageRow, rows)
+                   ->JumpButton(false)
+                   // the rows have the page's padding
+                   ->WithRowStyle(gp::Style{}, gp::StyleFieldPad)
+                   ->IntoEl());
+    return box;
 }
 
 // orig's OnAIChatSplitterMove: the panel ends where the cursor is, never
@@ -959,7 +1106,6 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
     AIChatPanel* p = PanelOf(win);
     AIChatProvider* provider = p ? CurrentProvider(win) : nullptr;
     if (!p || !win->uiState.aiChatVisible || !provider) {
-        AIChatPanelHideView(win);
         return nullptr;
     }
     if (!gAIChatView.IsValid()) {
@@ -1016,23 +1162,7 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
 
     col->Child(p->sessionSel.Build(cx, StrL("aichat-session"), gp::kFill, !enableInput));
 
-    // the chat page
-    gp::El* chat = gp::Div(cx->a)->Flex1()->W(gp::kFill)->MinH(0);
-    if (p->view) {
-        // shown again after AIChatPanelHideView()
-        bool listOpen = false;
-#if OS_DARWIN
-        // the native WebView covers gpui popups: hide it while a list is open
-        auto isOpen = [cx](DialogSelect& sel) {
-            gpc::SelectState* st = sel.state.Get(cx);
-            return st && st->state.open;
-        };
-        listOpen = isOpen(p->sessionSel) || isOpen(p->modelSel) || isOpen(p->optionSel);
-#endif
-        BrowserViewSetVisible(p->view, !listOpen);
-        chat->Child(BrowserViewBuild(p->view, cx));
-    }
-    col->Child(chat);
+    col->Child(BuildMessages(p, cx, provider));
 
     // Enter sends, Shift+Enter inserts a line break; Stop appears while working
     gp::El* inputRow = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Gap(4);
@@ -1091,7 +1221,7 @@ TempStr AIChatPanelStateTemp(MainWindow* win) {
     AIChatProvider* provider = CurrentProvider(win);
     out.Append(fmt("visible=%d provider=%d dx=%d\n", win->uiState.aiChatVisible ? 1 : 0, win->aiChatProvider,
                    AIChatPanelDx(win)));
-    out.Append(fmt("host=%s ready=%d\n", provider ? provider->virtualHost : StrL("(none)"), p->viewReady ? 1 : 0));
+    out.Append(fmt("messages=%d\n", len(p->msgs)));
     if (provider) {
         out.Append(fmt("title=%s\n", PanelTitleTemp(win, provider)));
         out.Append(fmt("checkbox=%s checked=%d\n", provider->checkboxLabel, p->flagChecked ? 1 : 0));

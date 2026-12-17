@@ -29,7 +29,7 @@ saves and restores settings. Pass `-- -for-testing` for a throwaway run.
 ## Platforms
 
 - Linux builds use the native toolchain, including WSL Ubuntu (`bun cmd/ng-build.ts -linux -dbg`; WSLg needs `DISPLAY`). Packages:
-  `sudo apt install build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev`
+  `sudo apt install build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev libxext-dev libwebkit2gtk-4.1-dev`
 - macOS needs Bun and the Xcode command-line tools. Wasm needs Emscripten; Windows bootstraps `.work/emsdk` on first build. `-wasm -rel -run` serves `http://localhost:8085/`. Browser integration: `docs/wasm-host-api.md`.
 - `-clang` selects clang-cl on Windows. `cmd/ng-dbg.ts` runs an ASan debug build under a debugger; `cmd/ng-dbg-control.ts` sends one `-dbg-control` command.
 - Translations: `bun cmd/trans-dl.ts` (needs `TRANS_UPLOAD_SECRET`); without it builds are English-only.

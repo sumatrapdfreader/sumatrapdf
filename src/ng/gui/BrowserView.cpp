@@ -25,6 +25,8 @@
 #include "MainWindow.h"
 #include "gui/AppShell.h"
 #include "gui/BrowserView.h"
+#include "MarkdownToc.h"
+#include "gui/MarkdownView.h"
 #include "BrowserViewCommon.h"
 #if OS_WIN
 #include "WebViewCapture.h"
@@ -130,6 +132,9 @@ static const char* kForwardKeysJs = R"JS((function(){
 #endif
 
 struct BrowserView {
+    // set: the pages are Markdown, drawn with elements, and none of the web
+    // view fields below are used
+    MarkdownView* md = nullptr;
     MainWindow* win = nullptr;
     BrowserViewCallback* cb = nullptr;
     Str virtualHost; // owned
@@ -164,6 +169,12 @@ struct BrowserView {
 };
 
 static Vec<BrowserView*> gBrowserViews;
+
+#if OS_LINUX
+static const char* kWebViewRuntime = "WebKitGTK";
+#else
+static const char* kWebViewRuntime = "WebView2";
+#endif
 
 // Asked while building every frame's command context, so the answer is kept
 // for two seconds: finding the WebView2 runtime reads the registry each time.
@@ -470,7 +481,21 @@ BrowserView* BrowserViewCreate(MainWindow* win, HWND, BrowserViewCallback* cb, S
     return bv;
 }
 
+BrowserView* BrowserViewCreateMarkdown(MainWindow* win, BrowserViewCallback* cb, Str virtualHost) {
+    BrowserView* bv = BrowserViewCreate(win, {}, cb, virtualHost);
+    if (bv) {
+        bv->md = MarkdownViewNew(cb, bv->virtualHost);
+        MarkdownViewSetWindow(bv->md, win);
+    }
+    return bv;
+}
+
+bool BrowserViewIsMarkdown(BrowserView* bv) {
+    return bv && bv->md;
+}
+
 static void FreeBrowserView(BrowserView* bv) {
+    MarkdownViewDelete(bv->md);
     if (bv->app && bv->view.IsValid()) {
         gp::EntityDrop(bv->app, bv->view.id);
     }
@@ -499,6 +524,9 @@ MainWindow* BrowserViewWindow(BrowserView* bv) {
 void BrowserViewSetWindow(BrowserView* bv, MainWindow* win) {
     if (bv) {
         bv->win = win;
+        if (bv->md) {
+            MarkdownViewSetWindow(bv->md, win);
+        }
     }
 }
 
@@ -525,10 +553,10 @@ void BrowserViewRefreshSurface(BrowserView*) {}
 
 // --- navigation -------------------------------------------------------------
 
-// WKWebView only delivers a scheme we registered. The app still speaks
-// https://sumatrapdf.* ; the view is asked for sumatrapdf://* instead.
+// WKWebView and WebKitGTK only deliver a scheme we registered. The app still
+// speaks https://sumatrapdf.* ; the view is asked for sumatrapdf://* instead.
 static TempStr ToWebViewUrlTemp(Str url) {
-#if OS_DARWIN
+#if !OS_WIN
     Str prefix(kHostPrefix);
     if (str::StartsWith(url, prefix)) {
         Str rest(url.s + prefix.len, url.len - prefix.len);
@@ -564,6 +592,10 @@ void BrowserViewNavigate(BrowserView* bv, Str url) {
     if (!bv || len(url) == 0) {
         return;
     }
+    if (bv->md) {
+        MarkdownViewNavigate(bv->md, url);
+        return;
+    }
     TempStr fullUrl = ToWebViewUrlTemp(FullUrlTemp(bv, url));
     wry::WebView* raw = Raw(bv);
     if (!raw) {
@@ -580,6 +612,10 @@ void BrowserViewGoBack(BrowserView* bv) {
     if (!BrowserViewCanGoBack(bv)) {
         return;
     }
+    if (bv->md) {
+        MarkdownViewGo(bv->md, -1);
+        return;
+    }
     bv->historyDelta = -1;
     Eval(bv, StrL("history.back();"));
 }
@@ -588,15 +624,25 @@ void BrowserViewGoForward(BrowserView* bv) {
     if (!BrowserViewCanGoForward(bv)) {
         return;
     }
+    if (bv->md) {
+        MarkdownViewGo(bv->md, 1);
+        return;
+    }
     bv->historyDelta = 1;
     Eval(bv, StrL("history.forward();"));
 }
 
 bool BrowserViewCanGoBack(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        return MarkdownViewCanGo(bv->md, -1);
+    }
     return bv && Raw(bv) && bv->historyIdx > 0;
 }
 
 bool BrowserViewCanGoForward(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        return MarkdownViewCanGo(bv->md, 1);
+    }
     return bv && Raw(bv) && bv->historyIdx + 1 < len(bv->history);
 }
 
@@ -610,6 +656,10 @@ void BrowserViewSetZoomPercent(BrowserView* bv, int zoom) {
         zoom = 100;
     }
     bv->zoomPercent = zoom;
+    if (bv->md) {
+        MarkdownViewSetZoom(bv->md, zoom);
+        return;
+    }
     wry::WebView* raw = Raw(bv);
     if (raw) {
         wry::WebViewZoom(raw, (double)zoom / 100.0);
@@ -621,6 +671,9 @@ int BrowserViewGetZoomPercent(BrowserView* bv) {
 }
 
 Point BrowserViewGetScrollPos(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        return MarkdownViewScrollPos(bv->md);
+    }
     return bv ? bv->scrollPos : Point(-1, -1);
 }
 
@@ -630,6 +683,10 @@ void BrowserViewSetScrollPos(BrowserView* bv, Point pos) {
     }
     pos.x = std::max(pos.x, 0);
     pos.y = std::max(pos.y, 0);
+    if (bv->md) {
+        MarkdownViewSetScrollPos(bv->md, pos);
+        return;
+    }
     Eval(bv, fmt("window.scrollTo(%d, %d);", pos.x, pos.y));
     bv->scrollPos = pos;
 }
@@ -639,10 +696,18 @@ void BrowserViewEval(BrowserView* bv, Str js) {
 }
 
 void BrowserViewSelectAll(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        MarkdownViewSelectAll(bv->md);
+        return;
+    }
     Eval(bv, StrL("document.execCommand('selectAll', false, null)"));
 }
 
 void BrowserViewCopySelection(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        MarkdownViewCopySelection(bv->md);
+        return;
+    }
     Eval(bv, StrL("document.execCommand('copy', false, null)"));
 }
 
@@ -680,6 +745,9 @@ void BrowserViewFindInPageUI(BrowserView* bv) {
 // --- in-page find -----------------------------------------------------------
 
 bool BrowserViewCanFindInPage(BrowserView* bv) {
+    if (BrowserViewIsMarkdown(bv)) {
+        return MarkdownViewIsLoaded(bv->md);
+    }
     return Raw(bv) != nullptr;
 }
 
@@ -688,6 +756,10 @@ bool BrowserViewCanFindInPage(BrowserView* bv) {
 // first match at/below the current scroll position
 void BrowserViewFindStart(BrowserView* bv, Str term, bool matchCase, bool wholeWord, int gen, int gotoIdx) {
     if (!BrowserViewCanFindInPage(bv)) {
+        return;
+    }
+    if (bv->md) {
+        MarkdownViewFindStart(bv->md, term, matchCase, wholeWord, gen, gotoIdx);
         return;
     }
     TempStr esc = JsEscapeTemp(term);
@@ -704,6 +776,10 @@ void BrowserViewFindStart(BrowserView* bv, Str term, bool matchCase, bool wholeW
 void BrowserViewFindAllPages(BrowserView* bv, const StrVec& pageUrls, Str term, bool matchCase, bool wholeWord,
                              int gen) {
     if (!BrowserViewCanFindInPage(bv)) {
+        return;
+    }
+    if (bv->md) {
+        MarkdownViewFindAllPages(bv->md, pageUrls, term, matchCase, wholeWord, gen);
         return;
     }
     str::Builder js;
@@ -732,11 +808,19 @@ void BrowserViewFindGoto(BrowserView* bv, int idx) {
     if (!BrowserViewCanFindInPage(bv)) {
         return;
     }
+    if (bv->md) {
+        MarkdownViewFindGoto(bv->md, idx);
+        return;
+    }
     Eval(bv, fmt("window.__sumatraFind && __sumatraFind.gotoMatch(%d);", idx));
 }
 
 void BrowserViewFindClear(BrowserView* bv) {
     if (!BrowserViewCanFindInPage(bv)) {
+        return;
+    }
+    if (bv->md) {
+        MarkdownViewFindClear(bv->md);
         return;
     }
     Eval(bv, StrL("window.__sumatraFind && __sumatraFind.clear();"));
@@ -746,6 +830,10 @@ void BrowserViewFindClear(BrowserView* bv) {
 constexpr int kBrowserArrowStep = 40;
 
 void BrowserViewScrollKey(BrowserView* bv, int vk) {
+    if (BrowserViewIsMarkdown(bv)) {
+        MarkdownViewScrollKey(bv->md, vk);
+        return;
+    }
     if (!bv || !Raw(bv)) {
         return;
     }
@@ -781,7 +869,7 @@ void BrowserViewScrollKey(BrowserView* bv, int vk) {
 // the frame never reaches the page. Both scroll from here.
 LRESULT BrowserViewPassUIMsg(BrowserView* bv, UINT msg, WPARAM wp, LPARAM) {
 #if OS_WIN
-    if (!bv || !Raw(bv)) {
+    if (!bv || (!bv->md && !Raw(bv))) {
         return 0;
     }
     if (msg == WM_KEYDOWN) {
@@ -791,7 +879,7 @@ LRESULT BrowserViewPassUIMsg(BrowserView* bv, UINT msg, WPARAM wp, LPARAM) {
     if (msg == WM_KEYUP) {
         return 0;
     }
-    if (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) {
+    if (bv->md || (msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL)) {
         return 0;
     }
     if ((LOWORD(wp) & MK_CONTROL) || IsCtrlPressed()) {
@@ -897,7 +985,7 @@ static void CreateWebView(BrowserView* bv, gp::Ctx* cx) {
         // give up and show the missing-runtime message
         if (bv->createTries >= 3) {
             bv->created = true;
-            logf("BrowserView: could not create a webview (WebView2 runtime missing?)\n");
+            logf("BrowserView: could not create a webview (%s missing?)\n", Str(kWebViewRuntime));
         }
         return;
     }
@@ -1030,6 +1118,9 @@ gp::El* BrowserViewBuild(BrowserView* bv, gp::Ctx* cx, int clipTop) {
     if (!bv) {
         return nullptr;
     }
+    if (bv->md) {
+        return MarkdownViewBuild(bv->md, cx);
+    }
     if (!bv->created) {
         bv->wantCreate = true;
         // orig's host brush shows until the web view exists. An unset color
@@ -1050,7 +1141,10 @@ gp::El* BrowserViewBuild(BrowserView* bv, gp::Ctx* cx, int clipTop) {
             ->ItemsCenter()
             ->JustifyCenter()
             ->Bg(th.tokens.muted)
-            ->Child(gp::TextEl(cx->a, GStrL("No embedded browser (WebView2) is available"))->Font(14)->Fg(th.mutedFg));
+            ->Child(
+                gp::TextEl(cx->a, GpuiDup(cx->a, fmt("No embedded browser (%s) is available", Str(kWebViewRuntime))))
+                    ->Font(14)
+                    ->Fg(th.mutedFg));
     }
     if (len(bv->pendingUrl) > 0) {
         wry::WebView* raw = Raw(bv);

@@ -66,6 +66,8 @@ extern bool MarkdownToc_UnitTestMermaid();
 extern bool MarkdownToc_UnitTestMath();
 extern bool MarkdownToc_UnitTestConcurrentParse();
 extern bool MarkdownToc_UnitTestHighlightWikilinks();
+extern bool MarkdownToc_UnitTestTextView();
+extern bool ManualPages_UnitTest();
 #if IS_DEBUG
 extern bool PdfDarkModeImageStats_UnitTest();
 extern bool EbookDoc_UnitTestLoading();
@@ -221,6 +223,8 @@ int main(int argc, char** argv) {
     utassert(MarkdownToc_UnitTestMath());
     utassert(MarkdownToc_UnitTestConcurrentParse());
     utassert(MarkdownToc_UnitTestHighlightWikilinks());
+    utassert(MarkdownToc_UnitTestTextView());
+    utassert(ManualPages_UnitTest());
 #if IS_DEBUG
     utassert(PdfDarkModeImageStats_UnitTest());
     utassert(Accelerators_UnitTestFolderNavIsSafe());

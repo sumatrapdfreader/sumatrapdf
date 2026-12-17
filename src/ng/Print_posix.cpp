@@ -598,17 +598,20 @@ void PrintCurrentFile(MainWindow* win, bool waitForCompletion, bool selectionByD
     if (!HasPermission(Perm::PrinterAccess) || !win->IsDocLoaded()) {
         return;
     }
-    if (win->AsBrowser()) {
+    MarkdownModel* md = win->ctrl->AsMarkdown();
+    EngineBase* mdPages = md ? md->OpenAsPages() : nullptr;
+    if (win->AsBrowser() && !mdPages) {
         win->AsBrowser()->PrintCurrentPage(true);
         return;
     }
     DisplayModel* dm = win->AsFixed();
-    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : mdPages;
     if (!engine) {
         return;
     }
 #ifndef DISABLE_DOCUMENT_RESTRICTIONS
     if (!engine->AllowsPrinting()) {
+        SafeEngineRelease(&mdPages);
         return;
     }
 #endif
@@ -620,9 +623,11 @@ void PrintCurrentFile(MainWindow* win, bool waitForCompletion, bool selectionByD
             VecAppend(*selection, sel);
         }
     }
-    int rotation = dm->GetRotation();
-    bool mirror = dm->GetMirror();
-    engine->AddRef();
+    int rotation = dm ? dm->GetRotation() : 0;
+    bool mirror = dm && dm->GetMirror();
+    if (dm) {
+        engine->AddRef();
+    }
     auto* ctx = new PrintToPdfCtx{win, engine, selection, rotation, mirror};
     ctx->dpiOverride = gSettings->printerDefaults.printDpi;
     if (waitForCompletion) {

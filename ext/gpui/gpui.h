@@ -5016,15 +5016,23 @@ struct ImageSource {
     const uint8_t* bytes = nullptr;
     RenderImage* render = nullptr;
     ImageSourceLoader loader = nullptr;
-    void* user = nullptr;
+    union {
+
+        void* user = nullptr;
+
+        uint64_t imageId;
+    };
     int bytesLen = 0;
     ImageSourceKind kind = ImageSourceKind::Resource;
 
     static ImageSource FromResource(Str resource);
     static ImageSource FromRender(RenderImage* image);
-    static ImageSource FromImage(const uint8_t* bytes, int len);
+    static ImageSource FromImage(const uint8_t* bytes, int len,
+                                 uint64_t id = 0);
     static ImageSource FromCustom(ImageSourceLoader loader, void* user);
 };
+
+uint64_t ImageContentId(const uint8_t* bytes, int len);
 
 Bounds ObjectFitBounds(ObjectFit fit, Bounds bounds, Size imageSize);
 
@@ -21966,6 +21974,9 @@ struct TextViewReveal {
     bool hasMask = false;
 
     Bounds view = {};
+
+    float at = -1;
+    bool always = false;
 };
 
 struct TextViewRevealEvent {
@@ -22118,6 +22129,9 @@ struct TextViewState {
 
     RangeHighlightError RevealRange(Span range, App* app,
                                     Window* window = nullptr);
+
+    RangeHighlightError RevealRangeAt(Span range, float at, bool always,
+                                      App* app, Window* window = nullptr);
 
     void ReconcileRangeHighlights(const MdNode* doc, Str source, double now,
                                   bool tailOnly = false, int tailStart = -1);
@@ -22357,6 +22371,13 @@ struct TextView {
 
     bool scrollable = false;
 
+    gpui::Edges contentPad = {};
+    float contentMaxW = 0;
+
+    float bodyLine = 0;
+
+    bool decimalLists = false;
+
     int surfaceDepth = 0;
 
     int maxLines = -1;
@@ -22437,6 +22458,13 @@ struct TextView {
 
     TextView* CodeBlockScroll(bool on = true);
     TextView* Scrollable(bool on = true);
+
+    TextView* ContentInset(gpui::Edges pad, float maxW = 0);
+
+    TextView* BodyLineHeight(float mult);
+
+    TextView* DecimalLists(bool on = true);
+    float LineMult() const;
 
     TextView* MaxLines(int count);
     TextView* ParagraphGap(float px);

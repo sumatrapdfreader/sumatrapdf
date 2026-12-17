@@ -38,7 +38,7 @@
 #include "AIChatTypes.h"
 #include "AIChatCommon.h"
 #include "SelectionTranslate.h"
-#include "SimpleBrowserWindow.h"
+#include "ManualWindow.h"
 #include "gui/DialogWidgets.h"
 #include "resource.h"
 #include "SumatraDialogs.h"
@@ -877,7 +877,7 @@ gp::El* DialogsBuild(MainWindow* win, gp::Ctx* cx) {
     if (gp::El* e = SelectionTranslateDialogBuild(win, cx)) {
         return e;
     }
-    if (gp::El* e = SimpleBrowserWindowBuild(win, cx)) {
+    if (gp::El* e = ManualOverlayBuild(win, cx)) {
         return e;
     }
     return MsgBoxBuild(win, cx);
@@ -947,7 +947,7 @@ void DialogsCloseFrameDialogsFor(MainWindow* win) {
 // modal only to their owner, so win keeps its keys. Dialogs that don't track
 // their owner keep every window's keys.
 static bool DialogKeysElsewhere(MainWindow* win) {
-    if (IsSimpleBrowserWindowVisible() || IsAIChatNotInstalledDialogVisible() || IsSavePathDialogVisible()) {
+    if (IsManualOverlayVisible() || IsAIChatNotInstalledDialogVisible() || IsSavePathDialogVisible()) {
         return false;
     }
     bool elsewhere = false;
@@ -975,7 +975,7 @@ DialogAccels DialogsAccelTable(MainWindow* win) {
     if (IsPropertiesDialogVisible()) {
         return DialogAccels::Edit;
     }
-    bool any = IsMsgBoxVisible() || IsSimpleBrowserWindowVisible() || IsAIChatNotInstalledDialogVisible() ||
+    bool any = IsMsgBoxVisible() || IsManualOverlayVisible() || IsAIChatNotInstalledDialogVisible() ||
                IsSelectionTranslateDialogVisible() || IsAboutWindowVisible() || IsAddFavoriteDialogVisible() ||
                IsCustomizeToolbarDialogVisible() || IsManageStampsDialogVisible() || IsOpenFromUrlDialogVisible() ||
                IsSumatraPDFWebDialogVisible() || IsGoToPageDialogVisible() || IsTabGroupsDialogVisible() ||
@@ -1009,14 +1009,8 @@ bool DialogsOnKeyDown(MainWindow* win, int vk, bool ctrl, bool shift, bool alt) 
         }
         return false;
     }
-    // the manual window: closeOnCtrlW and closeOnF1, and no closeOnEsc
-    if (IsSimpleBrowserWindowVisible()) {
-        bool isCtrlW = vk == 'W' && ctrl && !alt;
-        if (isCtrlW || (vk == VK_F1 && noMods)) {
-            SimpleBrowserWindowClose();
-            return true;
-        }
-        return false;
+    if (IsManualOverlayVisible()) {
+        return ManualOverlayOnKey(vk, ctrl, shift, alt);
     }
     if (IsSelectionTranslateDialogVisible()) {
         if (vk == 'W' && ctrl && !alt) {
@@ -1352,7 +1346,8 @@ bool DialogsOnEscape(MainWindow* win) {
         return true;
     }
     // orig's manual window has no closeOnEsc: only Ctrl + W and F1 close it
-    if (IsSimpleBrowserWindowVisible()) {
+    if (IsManualOverlayVisible()) {
+        ManualOverlayOnKey(VK_ESCAPE, false, false, false);
         return true;
     }
     if (IsAIChatNotInstalledDialogVisible()) {

@@ -266,6 +266,8 @@ struct BrowserDocController : DocController, BrowserViewCallback {
     Vec<PointF> htmlScrollPositions;
     Mutex docAccess;
 
+    virtual BrowserView* CreateView(MainWindow* win, HWND hwndParent);
+
   private:
     struct CacheEntry;
 

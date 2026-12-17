@@ -27,6 +27,23 @@ void CollectMarkdownFiles(Str baseDir, Str openedFile, bool htmlMode, StrVec& fi
 void ParseMarkdownTocsParallel(StrVec& files, bool htmlMode, Vec<MarkdownFileToc>& tocsOut);
 
 Str MarkdownToHtmlPage(Str markdown);
+// what a Markdown page is drawn with: black on white, or the document colors
+struct MarkdownColors {
+    Color bg = 0;
+    Color fg = 0;
+    Color link = 0;
+    Color muted = 0;
+    Color border = 0;
+    Color codeBg = 0;
+    Color mark = 0;
+    Color markFg = 0;
+};
+MarkdownColors GetMarkdownColors();
+#if defined(SUMATRA_NG)
+Str MarkdownForTextView(Str md, bool hardBreaks);
+Str MarkdownHeadingId(Str title);
+TempStr MarkdownPageLinkTemp(Str url);
+#endif
 struct WebDocStyle;
 TempStr BrowserTypographyCssTemp(const WebDocStyle&);
 Str MermaidRunJs();

@@ -60,6 +60,8 @@ function control(ver: string, arch: string, depends: string, installedKb: number
     `Installed-Size: ${installedKb}`,
     `Depends: ${depends}`,
     "Recommends: xdg-utils",
+    // HTML and CHM files as web pages; gpui loads it when it is there
+    "Suggests: libwebkit2gtk-4.1-0",
     `Homepage: ${homepage}`,
     `Description: ${summary}`,
     ...description.map((l) => ` ${l}`),

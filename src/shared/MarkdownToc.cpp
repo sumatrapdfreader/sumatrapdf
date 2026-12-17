@@ -527,25 +527,29 @@ Str CodeRunJs() {
 // page colors follow the document color mode: ThemePageRenderColors gives
 // black-on-white (or FixedPageUI overrides) when DocumentColorsFollowTheme
 // is off and theme-derived page colors when it's on
-static TempStr MarkdownPageCssTemp() {
-    Color bgCol;
-    Color txtCol = ThemePageRenderColors(bgCol);
-    bool dark = !IsLightColor(bgCol);
-    bool isDefault = (bgCol == kColWhite) && (txtCol == kColBlack);
-
-    TempStr bg = ColorToCssTemp(bgCol);
+MarkdownColors GetMarkdownColors() {
+    MarkdownColors c;
+    Color fg = ThemePageRenderColors(c.bg);
+    bool dark = !IsLightColor(c.bg);
+    bool isDefault = (c.bg == kColWhite) && (fg == kColBlack);
     // the default black-on-white gets the classic GitHub palette
-    Str fg = isDefault ? StrL("#24292f") : ColorToCssTemp(txtCol);
-    Str link = dark ? StrL("#4493f8") : StrL("#0969da");
-    Str muted = dark ? StrL("#9198a1") : StrL("#57606a");
-    Str border = isDefault ? StrL("#d0d7de") : ColorToCssTemp(AccentColor(bgCol, 25));
-    Str codeBg = isDefault ? StrL("#f6f8fa") : ColorToCssTemp(AccentColor(bgCol, 8));
+    c.fg = isDefault ? MkRgb(0x24, 0x29, 0x2f) : fg;
+    c.link = dark ? MkRgb(0x44, 0x93, 0xf8) : MkRgb(0x09, 0x69, 0xda);
+    c.muted = dark ? MkRgb(0x91, 0x98, 0xa1) : MkRgb(0x57, 0x60, 0x6a);
+    c.border = isDefault ? MkRgb(0xd0, 0xd7, 0xde) : AccentColor(c.bg, 25);
+    c.codeBg = isDefault ? MkRgb(0xf6, 0xf8, 0xfa) : AccentColor(c.bg, 8);
+    c.mark = dark ? MkRgb(0xe6, 0xc2, 0x29) : MkRgb(0xff, 0xf8, 0xc5);
+    c.markFg = dark ? MkRgb(0x1f, 0x23, 0x28) : c.fg;
+    return c;
+}
 
-    Str markBg = dark ? StrL("#e6c229") : StrL("#fff8c5");
-    Str markFg = dark ? StrL("#1f2328") : fg;
+static TempStr MarkdownPageCssTemp() {
+    MarkdownColors c = GetMarkdownColors();
+    bool dark = !IsLightColor(c.bg);
     TempStr cssVars =
-        fmt("--bg:%s; --fg:%s; --link:%s; --muted:%s; --border:%s; --code-bg:%s; --mark:%s; --mark-fg:%s;", bg, fg,
-            link, muted, border, codeBg, markBg, markFg);
+        fmt("--bg:%s; --fg:%s; --link:%s; --muted:%s; --border:%s; --code-bg:%s; --mark:%s; --mark-fg:%s;",
+            ColorToCssTemp(c.bg), ColorToCssTemp(c.fg), ColorToCssTemp(c.link), ColorToCssTemp(c.muted),
+            ColorToCssTemp(c.border), ColorToCssTemp(c.codeBg), ColorToCssTemp(c.mark), ColorToCssTemp(c.markFg));
     // code colors: GitHub's light or dark palette
     Str syntax = dark ? StrL(
                             "--syntax-comment:#8b949e; --syntax-keyword:#ff7b72; --syntax-string:#a5d6ff; "
@@ -1433,3 +1437,248 @@ bool MarkdownToc_TestLineBreaks() {
     }
     return true;
 }
+
+#if defined(SUMATRA_NG)
+// --- Markdown for gpui's TextView --------------------------------------------
+
+// How many of `c` are at `at`.
+static int RunLen(Str s, int at, char c) {
+    int n = at;
+    while (n < len(s) && s.s[n] == c) {
+        n++;
+    }
+    return n - at;
+}
+
+// the end of the code span that the backticks at `at` open, or -1
+static int CodeSpanEnd(Str s, int at) {
+    int n = RunLen(s, at, '`');
+    for (int i = at + n; i < len(s);) {
+        int m = RunLen(s, i, '`');
+        if (m == n) {
+            return i + m;
+        }
+        i += m > 0 ? m : 1;
+    }
+    return -1;
+}
+
+// the closing "==" of a highlight opened at `at`, or -1
+static int HighlightEnd(Str s, int at) {
+    if (RunLen(s, at, '=') != 2) {
+        return -1;
+    }
+    for (int i = at + 2; i < len(s);) {
+        if (s.s[i] == '\\') {
+            i += 2;
+            continue;
+        }
+        if (s.s[i] == '`') {
+            int end = CodeSpanEnd(s, i);
+            i = end > 0 ? end : i + RunLen(s, i, '`');
+            continue;
+        }
+        int n = RunLen(s, i, '=');
+        if (n == 2 && i > at + 2) {
+            return i;
+        }
+        i += n > 0 ? n : 1;
+    }
+    return -1;
+}
+
+static void AppendInlineForTextView(str::Builder& out, Str s) {
+    for (int i = 0; i < len(s);) {
+        char c = s.s[i];
+        if (c == '\\' && i + 1 < len(s)) {
+            out.Append(Str(s.s + i, 2));
+            i += 2;
+            continue;
+        }
+        if (c == '`') {
+            int end = CodeSpanEnd(s, i);
+            end = end > 0 ? end : i + RunLen(s, i, '`');
+            out.Append(Str(s.s + i, end - i));
+            i = end;
+            continue;
+        }
+        if (c == '=') {
+            int end = HighlightEnd(s, i);
+            if (end > 0) {
+                out.Append(StrL("<mark>"));
+                AppendInlineForTextView(out, Str(s.s + i + 2, end - i - 2));
+                out.Append(StrL("</mark>"));
+                i = end + 2;
+                continue;
+            }
+            int n = RunLen(s, i, '=');
+            out.Append(Str(s.s + i, n));
+            i += n;
+            continue;
+        }
+        Str rest(s.s + i, len(s) - i);
+        int close = str::StartsWith(rest, StrL("[[")) ? str::IndexOf(rest, StrL("]]")) : -1;
+        bool isEmbed = i > 0 && s.s[i - 1] == '!';
+        if (close > 0 && !isEmbed) {
+            str::Builder url;
+            str::Builder label;
+            if (FillWikilink(Str(rest.s + 2, close - 2), url, label)) {
+                out.Append(fmt("[%s](<%s>)", ToStr(label), ToStr(url)));
+                i += close + 2;
+                continue;
+            }
+        }
+        out.AppendChar(c);
+        i++;
+    }
+}
+
+static int LineIndent(Str line) {
+    int n = 0;
+    for (int i = 0; i < len(line); i++) {
+        if (line.s[i] == '\t') {
+            n += 4;
+        } else if (line.s[i] == ' ') {
+            n++;
+        } else {
+            break;
+        }
+    }
+    return n;
+}
+
+static bool IsListItem(Str line) {
+    str::TrimWsBoth(line);
+    if (len(line) < 2) {
+        return false;
+    }
+    char c = line.s[0];
+    if (c == '-' || c == '*' || c == '+') {
+        return line.s[1] == ' ';
+    }
+    int n = 0;
+    while (n < len(line) && str::IsDigit(line.s[n])) {
+        n++;
+    }
+    return n > 0 && n < len(line) && (line.s[n] == '.' || line.s[n] == ')');
+}
+
+// What orig's MarkdownToHtmlBody() does on top of GitHub's Markdown, done to
+// the source, because gpui parses that itself: [[wiki links]], ==highlight==
+// and, with hardBreaks, a break at every line end. Code stays as it is.
+Str MarkdownForTextView(Str md, bool hardBreaks) {
+    str::TrimPrefix(md, StrL("\xEF\xBB\xBF"));
+    str::Builder out;
+    str::Builder para; // the lines of a paragraph: inline syntax spans them
+    auto flush = [&] {
+        AppendInlineForTextView(out, ToStr(para));
+        para.Reset();
+    };
+    char fence = 0;
+    int fenceLen = 0;
+    bool prevBlank = true;
+    bool inList = false;
+    Str rest = md;
+    while (len(rest) > 0) {
+        int nl = str::IndexOfChar(rest, '\n');
+        Str full(rest.s, nl >= 0 ? nl + 1 : len(rest));
+        rest = Str(rest.s + len(full), len(rest) - len(full));
+        Str line = full;
+        while (len(line) > 0 && str::IsWs(line.s[len(line) - 1])) {
+            line.len--;
+        }
+        Str text = line;
+        // a fence can be in a quote or a list
+        while (len(text) > 0 && (text.s[0] == ' ' || text.s[0] == '>' || text.s[0] == '\t')) {
+            text = Str(text.s + 1, len(text) - 1);
+        }
+        char c = len(text) > 0 ? text.s[0] : 0;
+        int n = c == '`' || c == '~' ? RunLen(text, 0, c) : 0;
+        if (fence) {
+            out.Append(full);
+            if (c == fence && n >= fenceLen && n == len(text)) {
+                fence = 0;
+            }
+            continue;
+        }
+        if (n >= 3 && !(c == '`' && str::ContainsChar(Str(text.s + n, len(text) - n), '`'))) {
+            flush();
+            out.Append(full);
+            fence = c;
+            fenceLen = n;
+            prevBlank = false;
+            continue;
+        }
+        bool blank = len(text) == 0;
+        if (IsListItem(line)) {
+            inList = true;
+        } else if (!blank && prevBlank && LineIndent(line) == 0) {
+            inList = false;
+        }
+        bool isCode = !blank && prevBlank && !inList && LineIndent(line) >= 4;
+        if (blank || isCode) {
+            flush();
+            out.Append(full);
+            // the next line of an indented block is one as well
+            prevBlank = true;
+            continue;
+        }
+        prevBlank = false;
+        bool nextBlank = len(rest) == 0 || rest.s[0] == '\n' || rest.s[0] == '\r';
+        if (hardBreaks && !nextBlank && nl >= 0) {
+            para.Append(line);
+            para.Append(StrL("  \n"));
+        } else {
+            para.Append(full);
+        }
+    }
+    flush();
+    return out.TakeStr();
+}
+
+// the id orig gives a heading and links point at; caller frees
+Str MarkdownHeadingId(Str title) {
+    return MarkdownHeadingSlug(title);
+}
+
+// "Page.md#x" as the url of the page the models serve; empty for other links
+TempStr MarkdownPageLinkTemp(Str url) {
+    return MarkdownLinkToHtmlTemp(url);
+}
+
+bool MarkdownToc_UnitTestTextView() {
+    struct {
+        Str md;
+        Str want;
+        bool hardBreaks = false;
+    } cases[] = {
+        {StrL("==hi==\n"), StrL("<mark>hi</mark>\n")},
+        {StrL("==**bold**== a == b\n"), StrL("<mark>**bold**</mark> a == b\n")},
+        {StrL("`==no==` ===x=== \\==y==\n"), StrL("`==no==` ===x=== \\==y==\n")},
+        {StrL("[[Page]] and [[folder/Page]]\n"), StrL("[Page](<Page.md>) and [Page](<folder/Page.md>)\n")},
+        {StrL("[[My Page#Hello World|the alias]]\n"), StrL("[the alias](<My Page.md#hello-world>)\n")},
+        {StrL("==[[Page]]==\n"), StrL("<mark>[Page](<Page.md>)</mark>\n")},
+        {StrL("![[Page]] [[../Page]] [[Photo.png]]\n"), StrL("![[Page]] [[../Page]] [[Photo.png]]\n")},
+        {StrL("```\n==no==\n[[Page]]\n```\n==yes==\n"), StrL("```\n==no==\n[[Page]]\n```\n<mark>yes</mark>\n")},
+        {StrL("> ~~~\n> ==no==\n> ~~~\n"), StrL("> ~~~\n> ==no==\n> ~~~\n")},
+        {StrL("a\n\n    ==no==\n    ==no==\n\n- b\n\n    ==yes==\n"),
+         StrL("a\n\n    ==no==\n    ==no==\n\n- b\n\n    <mark>yes</mark>\n")},
+        {StrL("==two\nlines== `co\nde ==no==`\n"), StrL("<mark>two\nlines</mark> `co\nde ==no==`\n")},
+        {StrL("\xEF\xBB\xBF# T\n"), StrL("# T\n")},
+        {StrL("soft\r\nline\n\nnext\n"), StrL("soft  \nline\n\nnext\n"), true},
+        {StrL("soft\nline\n"), StrL("soft\nline\n")},
+    };
+    for (auto& c : cases) {
+        Str got = MarkdownForTextView(c.md, c.hardBreaks);
+        bool ok = str::Eq(got, c.want);
+        if (!ok) {
+            fprintf(stderr, "markdown for TextView\n md: %s got: %s want: %s\n", c.md.s, got.s, c.want.s);
+        }
+        str::Free(got);
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif

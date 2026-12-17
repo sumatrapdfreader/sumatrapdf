@@ -61,8 +61,11 @@ bool IsAIChatAvailable() {
     if (!IsAIChatAllowed()) {
         return false;
     }
-#if defined(SUMATRA_NG)
-    return BrowserViewAvailable();
+#if OS_WASM
+    // no processes to run the agents in
+    return false;
+#elif defined(SUMATRA_NG)
+    return true;
 #else
     return HasWebView();
 #endif
@@ -659,6 +662,7 @@ TempStr AIChatModelDisplayNameTemp(Str model, Str defaultDisplay) {
     return dup;
 }
 
+#if !defined(SUMATRA_NG)
 // no stray '%' in the CSS or JS: this goes through fmt(). Placeholders:
 // markdown-it.min.js host, the :root css variables, the body class
 static const char* kAIChatHtmlFmt = R"(<!DOCTYPE html><html><head><meta charset='utf-8'>
@@ -790,11 +794,45 @@ function scrollToBottom() {
 }
 </script></body></html>)";
 
+#endif
+
 constexpr int kAIChatDefaultFontSize = 13;
 constexpr float kAIChatDefaultLineSpacing = 1.5f;
 constexpr int kAIChatDefaultPadding = 8;
 constexpr char kAIChatDefaultFont[] = "Segoe UI";
 
+// bgColor is the per-backend BgColor setting; "#ffffff" is its default value
+// and means "follow the theme". An explicitly different color keeps the
+// classic light chat colors on top of that background.
+AIChatLook AIChatGetLook(Str bgColor) {
+    AIChatLook res;
+    AIChat* s = &gSettings->aiChat;
+    // font, size, spacing, padding: the AIChat section, each with its default
+    res.fontName = str::IsEmptyOrWhiteSpace(s->fontName) ? Str(kAIChatDefaultFont) : s->fontName;
+    res.fontSize = s->fontSize > 0 ? limitValue(s->fontSize, 6, 72) : kAIChatDefaultFontSize;
+    res.lineSpacing = s->lineSpacing > 0 ? limitValue(s->lineSpacing, 1.f, 3.f) : kAIChatDefaultLineSpacing;
+    res.messagePadding = s->messagePadding >= 0 ? limitValue(s->messagePadding, 0, 64) : kAIChatDefaultPadding;
+    res.bubbles = s->bubbles;
+
+    bool followTheme = str::IsEmptyOrWhiteSpace(bgColor) || str::EqI(bgColor, StrL("#ffffff"));
+    Color themeBg = ThemeControlBackgroundColor();
+    bool dark = followTheme && !IsLightColor(themeBg);
+    res.bg = followTheme ? themeBg : ParseColor(bgColor, kColWhite);
+    res.fg = dark ? ThemeWindowTextColor() : MkRgb(0x22, 0x22, 0x22);
+    res.muted = dark ? MkRgb(0xa0, 0xa0, 0xa0) : MkRgb(0x55, 0x55, 0x55);
+    res.user = dark ? MkRgb(0x7f, 0xb3, 0xd5) : MkRgb(0x1a, 0x52, 0x76);
+    // the boxes tint whatever the background is, so a custom BgColor still shows through
+    res.userBg = dark ? MkRgb(0x2c, 0x4a, 0x6b) : MkRgb(0xdc, 0xe9, 0xf8);
+    res.assistantBg = dark ? MkRgba(255, 255, 255, 15) : MkRgba(0, 0, 0, 9);
+    res.border = dark ? MkRgba(255, 255, 255, 41) : MkRgba(0, 0, 0, 31);
+    res.codeBg = dark ? MkRgba(255, 255, 255, 26) : MkRgba(0, 0, 0, 15);
+    res.link = dark ? MkRgb(0x8a, 0xb4, 0xf8) : MkRgb(0x1a, 0x5f, 0xb4);
+    res.error = dark ? MkRgb(0xe7, 0x4c, 0x3c) : MkRgb(0xc0, 0x39, 0x2b);
+    res.errorBg = dark ? MkRgba(231, 76, 60, 38) : MkRgba(192, 57, 43, 20);
+    return res;
+}
+
+#if !defined(SUMATRA_NG)
 // a font-family value: the name in quotes, with the characters that could end
 // the quote or the declaration removed, then the default font as fallback
 static TempStr AIChatCssFontFamilyTemp(Str name) {
@@ -811,45 +849,28 @@ static TempStr AIChatCssFontFamilyTemp(Str name) {
     return str::DupTemp(ToStr(b));
 }
 
-// font, size, spacing, padding: the AIChat section, each with its default
-static TempStr AIChatTextCssVarsTemp() {
-    AIChat* s = &gSettings->aiChat;
-    Str font = str::IsEmptyOrWhiteSpace(s->fontName) ? Str(kAIChatDefaultFont) : s->fontName;
-    int size = s->fontSize > 0 ? limitValue(s->fontSize, 6, 72) : kAIChatDefaultFontSize;
-    float spacing = s->lineSpacing > 0 ? limitValue(s->lineSpacing, 1.f, 3.f) : kAIChatDefaultLineSpacing;
-    int pad = s->messagePadding >= 0 ? limitValue(s->messagePadding, 0, 64) : kAIChatDefaultPadding;
-    return fmt("--font:%s; --font-size:%dpx; --line-height:%g; --pad:%dpx;", AIChatCssFontFamilyTemp(font), size,
-               spacing, pad);
+// "#rrggbbaa"; no alpha is opaque
+static TempStr AIChatCssColorTemp(Color c) {
+    int a = GetAlpha(c);
+    return fmt("%s%02x", ColorToCssTemp(c), a == 0 ? 255 : a);
 }
 
-// bgColor is the per-backend BgColor setting; "#ffffff" is its default value
-// and means "follow the theme". An explicitly different color keeps the
-// classic light chat colors on top of that background.
 TempStr AIChatFormatChatHtmlTemp(Str virtualHost, Str bgColor) {
     Str host = virtualHost ? virtualHost : StrL("");
-    bool followTheme = str::IsEmptyOrWhiteSpace(bgColor) || str::EqI(bgColor, StrL("#ffffff"));
-    Color themeBg = ThemeControlBackgroundColor();
-    bool dark = followTheme && !IsLightColor(themeBg);
-    TempStr bg = followTheme ? ColorToCssTemp(themeBg) : str::DupTemp(bgColor);
-    TempStr fg = dark ? ColorToCssTemp(ThemeWindowTextColor()) : str::DupTemp(StrL("#222222"));
-    Str muted = dark ? StrL("#a0a0a0") : StrL("#555555");
-    Str user = dark ? StrL("#7fb3d5") : StrL("#1a5276");
-    // the boxes tint whatever the background is, so a custom BgColor still shows through
-    Str userBg = dark ? StrL("#2c4a6b") : StrL("#dce9f8");
-    Str assistantBg = dark ? StrL("rgba(255,255,255,0.06)") : StrL("rgba(0,0,0,0.035)");
-    Str border = dark ? StrL("rgba(255,255,255,0.16)") : StrL("rgba(0,0,0,0.12)");
-    Str codeBg = dark ? StrL("rgba(255,255,255,0.1)") : StrL("rgba(0,0,0,0.06)");
-    Str link = dark ? StrL("#8ab4f8") : StrL("#1a5fb4");
-    Str error = dark ? StrL("#e74c3c") : StrL("#c0392b");
-    Str errorBg = dark ? StrL("rgba(231,76,60,0.15)") : StrL("rgba(192,57,43,0.08)");
+    AIChatLook l = AIChatGetLook(bgColor);
     TempStr colorVars =
         fmt("--bg:%s; --fg:%s; --muted:%s; --user:%s; --user-bg:%s; --assistant-bg:%s; --border:%s; --code-bg:%s; "
             "--link:%s; --error:%s; --error-bg:%s;",
-            bg, fg, muted, user, userBg, assistantBg, border, codeBg, link, error, errorBg);
-    TempStr cssVars = fmt("%s %s", colorVars, AIChatTextCssVarsTemp());
-    Str bodyClass = gSettings->aiChat.bubbles ? StrL("bubbles") : StrL("plain");
-    return fmt(kAIChatHtmlFmt, host, cssVars, bodyClass);
+            AIChatCssColorTemp(l.bg), AIChatCssColorTemp(l.fg), AIChatCssColorTemp(l.muted), AIChatCssColorTemp(l.user),
+            AIChatCssColorTemp(l.userBg), AIChatCssColorTemp(l.assistantBg), AIChatCssColorTemp(l.border),
+            AIChatCssColorTemp(l.codeBg), AIChatCssColorTemp(l.link), AIChatCssColorTemp(l.error),
+            AIChatCssColorTemp(l.errorBg));
+    TempStr textVars = fmt("--font:%s; --font-size:%dpx; --line-height:%g; --pad:%dpx;",
+                           AIChatCssFontFamilyTemp(l.fontName), l.fontSize, l.lineSpacing, l.messagePadding);
+    TempStr cssVars = fmt("%s %s", colorVars, textVars);
+    return fmt(kAIChatHtmlFmt, host, cssVars, l.bubbles ? StrL("bubbles") : StrL("plain"));
 }
+#endif
 
 // what a change to the chat's look has to rebuild the page for
 Str AIChatStyleSnapshot() {

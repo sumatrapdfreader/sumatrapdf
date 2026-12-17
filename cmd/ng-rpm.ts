@@ -44,6 +44,8 @@ function spec(ver: string, stage: string, files: string[]): string {
     `URL: ${homepage}`,
     `Packager: ${maintainer}`,
     "Recommends: xdg-utils",
+    // HTML and CHM files as web pages; gpui loads it when it is there
+    "Suggests: webkit2gtk4.1",
     "",
     "%description",
     ...description,

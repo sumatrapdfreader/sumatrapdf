@@ -8686,11 +8686,12 @@ ImageSource ImageSource::FromRender(RenderImage* image) {
     return source;
 }
 
-ImageSource ImageSource::FromImage(const uint8_t* bytes, int len) {
+ImageSource ImageSource::FromImage(const uint8_t* bytes, int len, uint64_t id) {
     ImageSource source;
     source.kind = ImageSourceKind::Image;
     source.bytes = bytes;
     source.bytesLen = len;
+    source.imageId = id;
     return source;
 }
 
@@ -12357,6 +12358,11 @@ struct LayoutMeasureCtx {
 static float TextMeasureWidth(const El* e, taffy::SizeFOpt known,
                               taffy::SizeAvail avail) {
     if (taffy::IsSome(known.w)) {
+
+        if (avail.width.IsDefinite() && avail.width.value > 0 &&
+            avail.width.value < known.w) {
+            return avail.width.value;
+        }
         return known.w;
     }
     if (!(e->style.wrap || e->style.truncate)) {
@@ -19224,6 +19230,15 @@ static uint64_t ImageBytesHash(const uint8_t* bytes, int len) {
     return hash ? hash : 1;
 }
 
+uint64_t ImageContentId(const uint8_t* bytes, int len) {
+    return ImageBytesHash(bytes, len);
+}
+
+static uint64_t ImageIdOf(const ImageSource& source) {
+    return source.imageId ? source.imageId
+                          : ImageBytesHash(source.bytes, source.bytesLen);
+}
+
 struct ImageDecodeJob {
     uint8_t* bytes = nullptr;
     int len = 0;
@@ -19394,7 +19409,7 @@ static EncodedImageSlot* EncodedSlotFor(const ImageLookup& cx,
         return nullptr;
     }
     ImageStore* store = StoreOf(cx.app);
-    uint64_t hash = ImageBytesHash(source.bytes, source.bytesLen);
+    uint64_t hash = ImageIdOf(source);
     for (int i = 0; i < len(store->encoded); i++) {
         EncodedImageSlot* slot = &store->encoded[i];
         if (slot->tried && slot->hash == hash &&
@@ -19444,7 +19459,7 @@ static uint64_t ImageSourceKey(const ImageSource& source) {
             key ^= RenderImageGeneration(source.render);
             break;
         case ImageSourceKind::Image:
-            key ^= ImageBytesHash(source.bytes, source.bytesLen);
+            key ^= ImageIdOf(source);
             break;
         case ImageSourceKind::Custom:
             key ^= (uint64_t)(uintptr_t)source.loader;
@@ -88203,7 +88218,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             return Div(a);
         }
         El* t = TextEl(a, StrL(""))->Font(font)->Wrap();
-        t->MinH(FontLen(cx, font * kLineHeight));
+        t->MinH(FontLen(cx, font * LineMult()));
         EditorHostWatch(a, t, n);
         return t;
     }
@@ -88306,7 +88321,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         if (RevealIn(n, &reveal)) RevealMark(t, 0, reveal);
         if (align == MdAlignCenter || align == MdAlignRight) t->MaxWFrac(1.f);
         AlignBlockText(t, blockAlign);
-        return t->ReportLineSpan(FontLen(cx, font * kLineHeight));
+        return t->ReportLineSpan(FontLen(cx, font * LineMult()));
     }
 
     if (IsPlainRun(n->runFirst)) {
@@ -88330,7 +88345,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             t->MaxWFrac(1.f);
         }
         AlignBlockText(t, blockAlign);
-        t->ReportLineSpan(FontLen(cx, font * kLineHeight));
+        t->ReportLineSpan(FontLen(cx, font * LineMult()));
         EditorHostWatch(a, t, n);
         int nRanges = 0;
         const ForegroundRange* ranges = LeafRanges(this, n, &nRanges);
@@ -88351,15 +88366,14 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         flowText.Append(object ? StrL("\xEF\xBF\xBC") : r->text);
         wordCap += len(r->text);
     }
-    float bodyLineHeight = FontLen(cx, font * kLineHeight);
+    float bodyLineHeight = FontLen(cx, font * LineMult());
     float bodyBaseline = 0;
     float bodyAscent = 0;
     if (hasImages) {
         PaintCtx* paint = cx->win ? &cx->win->paint : nullptr;
         float bodyFont = FontLen(cx, font);
-        TextLayout* line =
-            TextLayoutNew(paint, StrL(" "), bodyFont, 0, false,
-                          (uint16_t)weight, kLineHeight, nullptr);
+        TextLayout* line = TextLayoutNew(paint, StrL(" "), bodyFont, 0, false,
+                                         (uint16_t)weight, LineMult(), nullptr);
         TextLayout* natural = TextLayoutNew(
             paint, StrL(" "), bodyFont, 0, false, (uint16_t)weight, 0, nullptr);
         bodyBaseline = line ? TextLayoutBaseline(line) : bodyFont * 0.8f;
@@ -88389,7 +88403,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
     if (n->hasEditorKey && EditorHostOn()) {
         hostFlow = ArenaNew<HostFlow>(a);
         hostFlow->node = n;
-        hostFlow->lineHeight = FontLen(cx, font * kLineHeight);
+        hostFlow->lineHeight = FontLen(cx, font * LineMult());
         col->prePaint = EditorHostFlowPrepaint;
         col->customUser = hostFlow;
     }
@@ -88435,7 +88449,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
     auto reportEmptyLine = [&](int at) {
         if (row->first || !len(flowSource)) return;
 
-        row->MinH(FontLen(cx, font * kLineHeight));
+        row->MinH(FontLen(cx, font * LineMult()));
         reportPiece(row, at, at, false);
     };
     auto breaks = unicode_linebreak::LineBreaks(flowSource);
@@ -88480,7 +88494,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             w->lifecycle->inlineScriptShiftEm =
                 script == TextScript::Super ? 0.5f : -0.25f;
             w->Font(w->style.fontSize * 0.75f)
-                ->MinH(FontLen(cx, font * kLineHeight));
+                ->MinH(FontLen(cx, font * LineMult()));
             rowStyle->scriptBodyFont = FontLen(cx, font);
         }
         if (code) {
@@ -88569,10 +88583,10 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
                 markdownExtensions.InlineRenderer(r->custom.name);
             InlineRenderContext context;
             context.fontSize = font;
-            context.lineHeight = font * kLineHeight;
+            context.lineHeight = font * LineMult();
             context.remSize = 16;
             context.textStyle.fontSize = font;
-            context.textStyle.lineHeight = kLineHeight;
+            context.textStyle.lineHeight = LineMult();
             context.textStyle.color =
                 MarkedRunColor(this, color, marks, highlight, hasHighlight);
             Rgba objColor = {};
@@ -88766,7 +88780,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
     }
     reportEmptyLine(leafAt);
     col->Child(row);
-    return col->ReportLineSpan(FontLen(cx, font * kLineHeight));
+    return col->ReportLineSpan(FontLen(cx, font * LineMult()));
 }
 
 static int RunsLen(MdNode* n) {
@@ -89751,7 +89765,7 @@ El* TextView::Item(MdNode* n, Str marker, int depth) {
     El* row = Div(a)->FlexRow()->ItemsStart();
     if (n->hasCheck) {
         El* box = TaskBox(cx, a, textViewStyle,
-                          FontLen(cx, baseFont * kLineHeight), n->checked);
+                          FontLen(cx, baseFont * LineMult()), n->checked);
 
         TextViewState* managed = state.Get(cx);
         if (box && managed && onTaskToggle.IsValid() && n->markerStart >= 0 &&
@@ -90554,6 +90568,17 @@ RangeHighlightError TextViewState::RevealRange(Span range, App* app,
     return RangeHighlightError{};
 }
 
+RangeHighlightError TextViewState::RevealRangeAt(Span range, float at,
+                                                 bool always, App* app,
+                                                 Window* window) {
+    RangeHighlightError err = RevealRange(range, app, window);
+    if (err.IsOk() && reveal.pending) {
+        reveal.at = at;
+        reveal.always = always;
+    }
+    return err;
+}
+
 bool RenderedText::RangeForSource(Span range, Span* out) const {
     return RenderedIndexRangeForSource(index, range, out);
 }
@@ -91323,11 +91348,22 @@ static bool RevealVisible(Bounds line, Bounds visible, bool block) {
                        line.Bottom() <= visible.Bottom() + 0.5f;
 }
 
-static float RevealScrollOffset(El* element, Bounds line, Bounds visible) {
+static float RevealScrollOffset(El* element, Bounds line, Bounds visible,
+                                float at) {
     float delta = line.y < visible.y ? line.y - visible.y
                                      : line.Bottom() - visible.Bottom();
+    if (at >= 0.f) delta = line.y - (visible.y + visible.h * at);
     return std::min(std::max(element->scrollY + delta, 0.f),
                     std::max(element->contentH - element->h, 0.f));
+}
+
+static bool RevealSettled(El* element, const TextViewReveal& reveal,
+                          Bounds line, Bounds visible) {
+    if (element && reveal.always && reveal.at >= 0.f) {
+        float offset = RevealScrollOffset(element, line, visible, reveal.at);
+        return fabsf(offset - element->scrollY) < 0.5f;
+    }
+    return RevealVisible(line, visible, reveal.block);
 }
 
 static El* FindArrangedReveal(El* element, const Bounds* report) {
@@ -91358,9 +91394,11 @@ void TextView::RevealArranged(PaintCtx* ctx, El* element, void* data) {
     Bounds visible = view->scrollable ? element->Bounds() : ctx->hitMask;
     if (view->scrollable && ctx->hasHitMask)
         visible = BoundsIntersect(visible, ctx->hitMask);
-    if (visible.h <= 0 || RevealVisible(line, visible, reveal.block)) return;
+    if (visible.h <= 0 || RevealSettled(view->scrollable ? element : nullptr,
+                                        reveal, line, visible))
+        return;
     if (view->scrollable) {
-        float offset = RevealScrollOffset(element, line, visible);
+        float offset = RevealScrollOffset(element, line, visible, reveal.at);
         LayoutSetScrollY(element, offset);
         managed->scrollY = offset;
         if (view->revealBounceOffset) *view->revealBounceOffset = offset;
@@ -91393,13 +91431,15 @@ void TextView::RevealPainted(PaintCtx* ctx, El* element, void* data) {
     Bounds visible = reveal.hasMask    ? reveal.mask
                      : ctx->hasHitMask ? ctx->hitMask
                                        : Bounds{0, 0, size.dipW, size.dipH};
-    if (RevealVisible(line, visible, reveal.block)) {
+    if (RevealSettled(view->scrollable ? element : nullptr, reveal, line,
+                      visible)) {
         reveal.pending = false;
         return;
     }
     reveal.attempts++;
     if (view->scrollable) {
-        managed->scrollY = RevealScrollOffset(element, line, visible);
+        managed
+            ->scrollY = RevealScrollOffset(element, line, visible, reveal.at);
     } else {
         WindowRequestAutoscroll(ctx->window, line);
         if (view->onReveal.IsValid()) {
@@ -91915,8 +91955,9 @@ El* TextView::Block(MdNode* n, int depth, bool inList, bool isLast) {
                 if (c->kind != MdKind::Item) {
                     continue;
                 }
-                Str marker = ListItemPrefix(a, (uint32_t)ix, (uint32_t)n->start,
-                                            n->ordered, depth);
+                Str marker = ListItemPrefix(
+                    a, (uint32_t)ix, (uint32_t)n->start, n->ordered,
+                    decimalLists && n->ordered ? 0 : depth);
 
                 Str src = n->ordered
                               ? StrDup(a, fmt("%u. ", OrderedListOrdinal(
@@ -92022,6 +92063,13 @@ El* TextView::RenderDocument(MdNode* doc) {
     return col;
 }
 
+static void ApplyContentInset(const TextView* view, El* el) {
+    const gpui::Edges& pad = view->contentPad;
+    el->PadL(pad.left)->PadR(pad.right);
+    if (view->contentMaxW > 0)
+        el->MaxW(view->contentMaxW + pad.left + pad.right);
+}
+
 struct TextViewAccessibilitySource {
     TextViewState* state = nullptr;
     Window* window = nullptr;
@@ -92038,6 +92086,9 @@ struct TextViewBlockMeasurements {
     float width = -1;
     float rem = 0;
     float font = 0;
+    gpui::Edges pad = {};
+    float maxW = 0;
+    float line = 0;
     uint64_t revision = 0;
     uint64_t styleRevision = 0;
     VirtualListScrollHandle handle;
@@ -92093,6 +92144,10 @@ El* TextView::RenderVirtualBlock(void* user, Ctx* cx, int index) {
     }
     BaseTextViewStatePush(cx->app, view->state.id);
     El* rowRoot = Div(cx->a)->Id(id)->FlexCol()->W(kFill);
+    ApplyContentInset(view, rowRoot);
+    if (view->bodyLine > 0) rowRoot->LineHeight(view->bodyLine);
+    if (index == 0) rowRoot->PadT(view->contentPad.top);
+    if (!row.node->next) rowRoot->PadB(view->contentPad.bottom);
     view->tooltipRendering = rowRoot;
     if (LayoutIsRtl(cx->app)) rowRoot->TextRight();
     if (view->textViewStyle.foreground.a)
@@ -92184,8 +92239,14 @@ El* TextView::VirtualBlocks(TextViewState* managed, MdNode* doc, uint32_t key,
             measured->dirty[i] = 1;
     }
     float rem = WindowRemSize(cx->win);
+    const gpui::Edges& pad = measured->pad;
+    bool sameInset =
+        pad.left == contentPad.left && pad.right == contentPad.right &&
+        pad.top == contentPad.top && pad.bottom == contentPad.bottom &&
+        measured->maxW == contentMaxW && measured->line == bodyLine;
     bool sameStyle = measured->styleRevision == managed->selectionRevision &&
-                     measured->rem == rem && measured->font == baseFont;
+                     measured->rem == rem && measured->font == baseFont &&
+                     sameInset;
     if (measured->revision != managed->committedRevision || !sameStyle) {
         const TextViewParse* parsed = managed->parsed;
         if (sameStyle && parsed && parsed->reusablePrefix >= 0 &&
@@ -92199,6 +92260,9 @@ El* TextView::VirtualBlocks(TextViewState* managed, MdNode* doc, uint32_t key,
         measured->styleRevision = managed->selectionRevision;
         measured->rem = rem;
         measured->font = baseFont;
+        measured->pad = contentPad;
+        measured->maxW = contentMaxW;
+        measured->line = bodyLine;
     }
     if (drag) {
 
@@ -92227,6 +92291,8 @@ El* TextView::VirtualBlocks(TextViewState* managed, MdNode* doc, uint32_t key,
                 origin >= handle.offset + handle.viewport) {
                 VirtualListScrollToItemDeferred(&measured->handle, ix,
                                                 ScrollStrategy::Top);
+
+                managed->reveal.always = true;
             }
         }
     }
@@ -92425,6 +92491,7 @@ El* TextView::IntoEl() {
     }
 
     El* root = Div(a)->FlexCol();
+    if (bodyLine > 0) root->LineHeight(bodyLine);
     tooltipRendering = root;
     if (inheritedBuilder) inheritedBuilder->tooltipRendering = root;
     if (LayoutIsRtl(cx->app)) root->TextRight();
@@ -92471,10 +92538,14 @@ El* TextView::IntoEl() {
     }
     El* element =
         inheritedBuilder || virtualList ? root : Blocks(root, doc, 0, false);
+    if (!virtualList) {
+        ApplyContentInset(this, root);
+        root->PadT(contentPad.top)->PadB(contentPad.bottom);
+    }
     BaseTextViewStatePop(cx->app);
 
     if (!scrollable && maxLines >= 0) {
-        float cap = FontLen(cx, baseFont * kLineHeight) * (float)maxLines;
+        float cap = FontLen(cx, baseFont * LineMult()) * (float)maxLines;
         element->LineClamp(
             cap, state.IsValid() ? ListenTo(state, &TextViewState::OnLineClamp)
                                  : Listener{});
@@ -92842,6 +92913,26 @@ TextView* TextView::TableScroll(bool on) {
 
 TextView* TextView::CodeBlockScroll(bool on) {
     codeBlockScroll = on;
+    return this;
+}
+
+TextView* TextView::BodyLineHeight(float mult) {
+    bodyLine = mult > 0 ? mult : 0;
+    return this;
+}
+
+TextView* TextView::DecimalLists(bool on) {
+    decimalLists = on;
+    return this;
+}
+
+float TextView::LineMult() const {
+    return bodyLine > 0 ? bodyLine : kLineHeight;
+}
+
+TextView* TextView::ContentInset(gpui::Edges pad, float maxW) {
+    contentPad = pad;
+    contentMaxW = maxW;
     return this;
 }
 
@@ -273995,12 +274086,15 @@ float TextLayoutBaseline(TextLayout* tl) {
     if (!tl) {
         return 0;
     }
-    DWRITE_LINE_METRICS line = {};
-    UINT32 actual = 0;
-    if (FAILED(Dw(tl)->GetLineMetrics(&line, 1, &actual)) || actual == 0) {
+
+    Vec<DWRITE_LINE_METRICS> lines;
+    UINT32 count = 0;
+    Dw(tl)->GetLineMetrics(nullptr, 0, &count);
+    if (count == 0 || !VecAppendBlanks(lines, (int)count) ||
+        FAILED(Dw(tl)->GetLineMetrics(lines.els, count, &count))) {
         return 0;
     }
-    return (float)line.baseline;
+    return (float)lines[0].baseline;
 }
 
 static int DwriteBidiRangeRects(IDWriteTextLayout* layout, int lo, int hi,
@@ -299090,6 +299184,8 @@ bool WebViewNativeVisibleRegionSet(WebView* self, wry::WebView* raw,
 #include <gdk/gdkx.h>
 #include <webkit2/webkit2.h>
 #include <X11/Xlib.h>
+#include <dlfcn.h>
+#include <unistd.h>
 #if defined(GPUI_HAVE_X11_SHAPE)
 #include <X11/extensions/shape.h>
 #endif
@@ -299104,6 +299200,434 @@ using base::logf;
 using base::Str;
 using base::StrDup;
 using base::StrFree;
+
+#define GPUI_WEBKIT_FUNCS(X) \
+    X(gdk_display_get_default) \
+    X(gdk_display_supports_input_shapes) \
+    X(gdk_display_supports_shapes) \
+    X(gdk_display_sync) \
+    X(gdk_drop_finish) \
+    X(gdk_event_get_click_count) \
+    X(gdk_set_allowed_backends) \
+    X(gdk_window_add_filter) \
+    X(gdk_window_get_scale_factor) \
+    X(gdk_window_input_shape_combine_region) \
+    X(gdk_window_shape_combine_region) \
+    X(gdk_x11_window_foreign_new_for_display) \
+    X(gdk_window_remove_filter) \
+    X(gdk_x11_display_error_trap_pop_ignored) \
+    X(gdk_x11_display_error_trap_push) \
+    X(gdk_x11_display_get_type) \
+    X(gdk_x11_display_get_xdisplay) \
+    X(gdk_x11_window_get_xid) \
+    X(gtk_box_get_type) \
+    X(gtk_box_new) \
+    X(gtk_box_pack_start) \
+    X(gtk_container_add) \
+    X(gtk_container_get_type) \
+    X(gtk_disable_setlocale) \
+    X(gtk_init_check) \
+    X(gtk_plug_new_for_display) \
+    X(gtk_selection_data_get_uris) \
+    X(gtk_settings_get_default) \
+    X(gtk_widget_add_events) \
+    X(gtk_widget_destroy) \
+    X(gtk_widget_get_allocation) \
+    X(gtk_widget_get_scale_factor) \
+    X(gtk_widget_get_type) \
+    X(gtk_widget_get_visible) \
+    X(gtk_widget_get_window) \
+    X(gtk_widget_grab_focus) \
+    X(gtk_widget_hide) \
+    X(gtk_widget_show) \
+    X(gtk_widget_show_all) \
+    X(gtk_widget_size_allocate) \
+    X(gtk_window_get_type) \
+    X(gtk_window_new) \
+    X(gtk_window_resize) \
+    X(gtk_window_set_title) \
+    X(jsc_value_to_json) \
+    X(jsc_value_to_string) \
+    X(soup_cookie_free) \
+    X(soup_cookie_get_domain) \
+    X(soup_cookie_get_expires) \
+    X(soup_cookie_get_http_only) \
+    X(soup_cookie_get_name) \
+    X(soup_cookie_get_path) \
+    X(soup_cookie_get_same_site_policy) \
+    X(soup_cookie_get_secure) \
+    X(soup_cookie_get_value) \
+    X(soup_cookie_new) \
+    X(soup_cookie_set_expires) \
+    X(soup_cookie_set_http_only) \
+    X(soup_cookie_set_same_site_policy) \
+    X(soup_cookie_set_secure) \
+    X(soup_message_headers_append) \
+    X(soup_message_headers_foreach) \
+    X(soup_message_headers_new) \
+    X(webkit_cookie_manager_add_cookie) \
+    X(webkit_cookie_manager_add_cookie_finish) \
+    X(webkit_cookie_manager_delete_cookie) \
+    X(webkit_cookie_manager_delete_cookie_finish) \
+    X(webkit_cookie_manager_get_cookies) \
+    X(webkit_cookie_manager_get_cookies_finish) \
+    X(webkit_cookie_manager_get_type) \
+    X(webkit_cookie_manager_set_persistent_storage) \
+    X(webkit_download_cancel) \
+    X(webkit_download_get_destination) \
+    X(webkit_download_get_request) \
+    X(webkit_download_set_destination) \
+    X(webkit_geolocation_permission_request_get_type) \
+    X(webkit_get_major_version) \
+    X(webkit_get_micro_version) \
+    X(webkit_get_minor_version) \
+    X(webkit_input_method_context_set_enable_preedit) \
+    X(webkit_javascript_result_get_js_value) \
+    X(webkit_navigation_action_get_request) \
+    X(webkit_navigation_policy_decision_get_navigation_action) \
+    X(webkit_navigation_policy_decision_get_type) \
+    X(webkit_network_proxy_settings_free) \
+    X(webkit_network_proxy_settings_new) \
+    X(webkit_notification_permission_request_get_type) \
+    X(webkit_permission_request_allow) \
+    X(webkit_permission_request_deny) \
+    X(webkit_pointer_lock_permission_request_get_type) \
+    X(webkit_policy_decision_ignore) \
+    X(webkit_policy_decision_use) \
+    X(webkit_print_operation_new) \
+    X(webkit_print_operation_run_dialog) \
+    X(webkit_security_manager_register_uri_scheme_as_secure) \
+    X(webkit_settings_set_enable_back_forward_navigation_gestures) \
+    X(webkit_settings_set_enable_developer_extras) \
+    X(webkit_settings_set_enable_javascript) \
+    X(webkit_settings_set_enable_page_cache) \
+    X(webkit_settings_set_enable_webaudio) \
+    X(webkit_settings_set_enable_webgl) \
+    X(webkit_settings_set_javascript_can_access_clipboard) \
+    X(webkit_settings_set_user_agent) \
+    X(webkit_uri_request_get_http_headers) \
+    X(webkit_uri_request_get_uri) \
+    X(webkit_uri_request_new) \
+    X(webkit_uri_scheme_request_finish_error) \
+    X(webkit_uri_scheme_request_finish_with_response) \
+    X(webkit_uri_scheme_request_get_http_headers) \
+    X(webkit_uri_scheme_request_get_http_method) \
+    X(webkit_uri_scheme_request_get_uri) \
+    X(webkit_uri_scheme_request_get_web_view) \
+    X(webkit_uri_scheme_response_new) \
+    X(webkit_uri_scheme_response_set_content_type) \
+    X(webkit_uri_scheme_response_set_http_headers) \
+    X(webkit_uri_scheme_response_set_status) \
+    X(webkit_user_content_manager_add_script) \
+    X(webkit_user_content_manager_new) \
+    X(webkit_user_content_manager_register_script_message_handler) \
+    X(webkit_user_media_permission_is_for_audio_device) \
+    X(webkit_user_media_permission_is_for_display_device) \
+    X(webkit_user_media_permission_is_for_video_device) \
+    X(webkit_user_media_permission_request_get_type) \
+    X(webkit_user_script_new) \
+    X(webkit_user_script_unref) \
+    X(webkit_web_context_get_security_manager) \
+    X(webkit_web_context_get_website_data_manager) \
+    X(webkit_web_context_new) \
+    X(webkit_web_context_new_ephemeral) \
+    X(webkit_web_context_new_with_website_data_manager) \
+    X(webkit_web_context_register_uri_scheme) \
+    X(webkit_web_context_set_automation_allowed) \
+    X(webkit_web_context_set_use_system_appearance_for_scrollbars) \
+    X(webkit_web_context_set_web_extensions_directory) \
+    X(webkit_web_inspector_close) \
+    X(webkit_web_inspector_show) \
+    X(webkit_web_view_can_go_back) \
+    X(webkit_web_view_can_go_forward) \
+    X(webkit_web_view_get_background_color) \
+    X(webkit_web_view_get_context) \
+    X(webkit_web_view_get_input_method_context) \
+    X(webkit_web_view_get_inspector) \
+    X(webkit_web_view_get_settings) \
+    X(webkit_web_view_get_snapshot) \
+    X(webkit_web_view_get_snapshot_finish) \
+    X(webkit_web_view_get_title) \
+    X(webkit_web_view_get_type) \
+    X(webkit_web_view_get_uri) \
+    X(webkit_web_view_get_website_data_manager) \
+    X(webkit_web_view_go_back) \
+    X(webkit_web_view_go_forward) \
+    X(webkit_web_view_load_html) \
+    X(webkit_web_view_load_request) \
+    X(webkit_web_view_load_uri) \
+    X(webkit_web_view_reload) \
+    X(webkit_web_view_set_background_color) \
+    X(webkit_web_view_set_zoom_level) \
+    X(webkit_website_data_manager_clear) \
+    X(webkit_website_data_manager_get_cookie_manager) \
+    X(webkit_website_data_manager_new) \
+    X(webkit_website_data_manager_set_network_proxy_settings) \
+    X(webkit_website_policies_new_with_policies)
+
+#if WEBKIT_CHECK_VERSION(2, 40, 0)
+#define GPUI_WEBKIT_SCRIPT_FUNCS(X) \
+    X(webkit_web_view_evaluate_javascript) \
+    X(webkit_web_view_evaluate_javascript_finish)
+#else
+#define GPUI_WEBKIT_SCRIPT_FUNCS(X) \
+    X(webkit_web_view_run_javascript) \
+    X(webkit_web_view_run_javascript_finish) \
+    X(webkit_javascript_result_unref)
+#endif
+
+#if WEBKIT_CHECK_VERSION(2, 42, 0)
+#define GPUI_WEBKIT_OPTIONAL_FUNCS(X) \
+    X(webkit_cookie_manager_get_all_cookies) \
+    X(webkit_cookie_manager_get_all_cookies_finish)
+#else
+#define GPUI_WEBKIT_OPTIONAL_FUNCS(X)
+#endif
+
+struct WebKitFuncs {
+#define X(name) decltype(&::name) name;
+    GPUI_WEBKIT_FUNCS(X)
+    GPUI_WEBKIT_SCRIPT_FUNCS(X)
+    GPUI_WEBKIT_OPTIONAL_FUNCS(X)
+#undef X
+};
+static WebKitFuncs gWebKit = {};
+
+struct WebKitSlot {
+    const char* name;
+    void** fn;
+    bool optional;
+};
+
+static const WebKitSlot gWebKitSlots[] = {
+#define X(name) {#name, (void**)&gWebKit.name, false},
+    GPUI_WEBKIT_FUNCS(X) GPUI_WEBKIT_SCRIPT_FUNCS(X)
+#undef X
+#define X(name) {#name, (void**)&gWebKit.name, true},
+        GPUI_WEBKIT_OPTIONAL_FUNCS(X)
+#undef X
+};
+
+static constexpr const char* kWebKitLib = "libwebkit2gtk-4.1.so.0";
+
+static bool WebKitIsInstalled() {
+    static const char* const kDirs[] = {
+#if defined(__x86_64__)
+        "/usr/lib/x86_64-linux-gnu/",
+#elif defined(__aarch64__)
+        "/usr/lib/aarch64-linux-gnu/",
+#endif
+        "/usr/lib64/",
+        "/usr/lib/",
+        "/usr/local/lib64/",
+        "/usr/local/lib/",
+    };
+    for (const char* dir : kDirs) {
+        Str path = base::FormatTemp("%s%s", Str(dir), Str(kWebKitLib));
+        if (path.s && access(path.s, R_OK) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool gWebKitTried = false;
+static bool gWebKitOk = false;
+
+static bool LoadWebKit() {
+    if (gWebKitTried) {
+        return gWebKitOk;
+    }
+    gWebKitTried = true;
+
+    void* lib = dlopen(kWebKitLib, RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
+    if (!lib) {
+        const char* err = dlerror();
+        WebViewSetLastError("WebKitGTK 4.1 is not installed");
+        logf("wry: %s\n", Str(err ? err : "WebKitGTK did not load"));
+        return false;
+    }
+    for (const WebKitSlot& slot : gWebKitSlots) {
+        *slot.fn = dlsym(lib, slot.name);
+        if (!*slot.fn && !slot.optional) {
+            WebViewSetLastError("the installed WebKitGTK is too old");
+            logf("wry: %s has no %s\n", Str(kWebKitLib), Str(slot.name));
+            return false;
+        }
+    }
+    gWebKitOk = true;
+    return true;
+}
+
+#define gdk_display_get_default gWebKit.gdk_display_get_default
+#define gdk_display_supports_input_shapes gWebKit.gdk_display_supports_input_shapes
+#define gdk_display_supports_shapes gWebKit.gdk_display_supports_shapes
+#define gdk_display_sync gWebKit.gdk_display_sync
+#define gdk_drop_finish gWebKit.gdk_drop_finish
+#define gdk_event_get_click_count gWebKit.gdk_event_get_click_count
+#define gdk_set_allowed_backends gWebKit.gdk_set_allowed_backends
+#define gdk_window_add_filter gWebKit.gdk_window_add_filter
+#define gdk_window_get_scale_factor gWebKit.gdk_window_get_scale_factor
+#define gdk_window_input_shape_combine_region gWebKit.gdk_window_input_shape_combine_region
+#define gdk_window_shape_combine_region gWebKit.gdk_window_shape_combine_region
+#define gdk_x11_window_foreign_new_for_display gWebKit.gdk_x11_window_foreign_new_for_display
+#define gdk_window_remove_filter gWebKit.gdk_window_remove_filter
+#define gdk_x11_display_error_trap_pop_ignored gWebKit.gdk_x11_display_error_trap_pop_ignored
+#define gdk_x11_display_error_trap_push gWebKit.gdk_x11_display_error_trap_push
+#define gdk_x11_display_get_type gWebKit.gdk_x11_display_get_type
+#define gdk_x11_display_get_xdisplay gWebKit.gdk_x11_display_get_xdisplay
+#define gdk_x11_window_get_xid gWebKit.gdk_x11_window_get_xid
+#define gtk_box_get_type gWebKit.gtk_box_get_type
+#define gtk_box_new gWebKit.gtk_box_new
+#define gtk_box_pack_start gWebKit.gtk_box_pack_start
+#define gtk_container_add gWebKit.gtk_container_add
+#define gtk_container_get_type gWebKit.gtk_container_get_type
+#define gtk_disable_setlocale gWebKit.gtk_disable_setlocale
+#define gtk_init_check gWebKit.gtk_init_check
+#define gtk_plug_new_for_display gWebKit.gtk_plug_new_for_display
+#define gtk_selection_data_get_uris gWebKit.gtk_selection_data_get_uris
+#define gtk_settings_get_default gWebKit.gtk_settings_get_default
+#define gtk_widget_add_events gWebKit.gtk_widget_add_events
+#define gtk_widget_destroy gWebKit.gtk_widget_destroy
+#define gtk_widget_get_allocation gWebKit.gtk_widget_get_allocation
+#define gtk_widget_get_scale_factor gWebKit.gtk_widget_get_scale_factor
+#define gtk_widget_get_type gWebKit.gtk_widget_get_type
+#define gtk_widget_get_visible gWebKit.gtk_widget_get_visible
+#define gtk_widget_get_window gWebKit.gtk_widget_get_window
+#define gtk_widget_grab_focus gWebKit.gtk_widget_grab_focus
+#define gtk_widget_hide gWebKit.gtk_widget_hide
+#define gtk_widget_show gWebKit.gtk_widget_show
+#define gtk_widget_show_all gWebKit.gtk_widget_show_all
+#define gtk_widget_size_allocate gWebKit.gtk_widget_size_allocate
+#define gtk_window_get_type gWebKit.gtk_window_get_type
+#define gtk_window_new gWebKit.gtk_window_new
+#define gtk_window_resize gWebKit.gtk_window_resize
+#define gtk_window_set_title gWebKit.gtk_window_set_title
+#define jsc_value_to_json gWebKit.jsc_value_to_json
+#define jsc_value_to_string gWebKit.jsc_value_to_string
+#define soup_cookie_free gWebKit.soup_cookie_free
+#define soup_cookie_get_domain gWebKit.soup_cookie_get_domain
+#define soup_cookie_get_expires gWebKit.soup_cookie_get_expires
+#define soup_cookie_get_http_only gWebKit.soup_cookie_get_http_only
+#define soup_cookie_get_name gWebKit.soup_cookie_get_name
+#define soup_cookie_get_path gWebKit.soup_cookie_get_path
+#define soup_cookie_get_same_site_policy gWebKit.soup_cookie_get_same_site_policy
+#define soup_cookie_get_secure gWebKit.soup_cookie_get_secure
+#define soup_cookie_get_value gWebKit.soup_cookie_get_value
+#define soup_cookie_new gWebKit.soup_cookie_new
+#define soup_cookie_set_expires gWebKit.soup_cookie_set_expires
+#define soup_cookie_set_http_only gWebKit.soup_cookie_set_http_only
+#define soup_cookie_set_same_site_policy gWebKit.soup_cookie_set_same_site_policy
+#define soup_cookie_set_secure gWebKit.soup_cookie_set_secure
+#define soup_message_headers_append gWebKit.soup_message_headers_append
+#define soup_message_headers_foreach gWebKit.soup_message_headers_foreach
+#define soup_message_headers_new gWebKit.soup_message_headers_new
+#define webkit_cookie_manager_add_cookie gWebKit.webkit_cookie_manager_add_cookie
+#define webkit_cookie_manager_add_cookie_finish gWebKit.webkit_cookie_manager_add_cookie_finish
+#define webkit_cookie_manager_delete_cookie gWebKit.webkit_cookie_manager_delete_cookie
+#define webkit_cookie_manager_delete_cookie_finish gWebKit.webkit_cookie_manager_delete_cookie_finish
+#define webkit_cookie_manager_get_cookies gWebKit.webkit_cookie_manager_get_cookies
+#define webkit_cookie_manager_get_cookies_finish gWebKit.webkit_cookie_manager_get_cookies_finish
+#define webkit_cookie_manager_get_type gWebKit.webkit_cookie_manager_get_type
+#define webkit_cookie_manager_set_persistent_storage gWebKit.webkit_cookie_manager_set_persistent_storage
+#define webkit_download_cancel gWebKit.webkit_download_cancel
+#define webkit_download_get_destination gWebKit.webkit_download_get_destination
+#define webkit_download_get_request gWebKit.webkit_download_get_request
+#define webkit_download_set_destination gWebKit.webkit_download_set_destination
+#define webkit_geolocation_permission_request_get_type gWebKit.webkit_geolocation_permission_request_get_type
+#define webkit_get_major_version gWebKit.webkit_get_major_version
+#define webkit_get_micro_version gWebKit.webkit_get_micro_version
+#define webkit_get_minor_version gWebKit.webkit_get_minor_version
+#define webkit_input_method_context_set_enable_preedit gWebKit.webkit_input_method_context_set_enable_preedit
+#define webkit_javascript_result_get_js_value gWebKit.webkit_javascript_result_get_js_value
+#define webkit_navigation_action_get_request gWebKit.webkit_navigation_action_get_request
+#define webkit_navigation_policy_decision_get_navigation_action gWebKit.webkit_navigation_policy_decision_get_navigation_action
+#define webkit_navigation_policy_decision_get_type gWebKit.webkit_navigation_policy_decision_get_type
+#define webkit_network_proxy_settings_free gWebKit.webkit_network_proxy_settings_free
+#define webkit_network_proxy_settings_new gWebKit.webkit_network_proxy_settings_new
+#define webkit_notification_permission_request_get_type gWebKit.webkit_notification_permission_request_get_type
+#define webkit_permission_request_allow gWebKit.webkit_permission_request_allow
+#define webkit_permission_request_deny gWebKit.webkit_permission_request_deny
+#define webkit_pointer_lock_permission_request_get_type gWebKit.webkit_pointer_lock_permission_request_get_type
+#define webkit_policy_decision_ignore gWebKit.webkit_policy_decision_ignore
+#define webkit_policy_decision_use gWebKit.webkit_policy_decision_use
+#define webkit_print_operation_new gWebKit.webkit_print_operation_new
+#define webkit_print_operation_run_dialog gWebKit.webkit_print_operation_run_dialog
+#define webkit_security_manager_register_uri_scheme_as_secure gWebKit.webkit_security_manager_register_uri_scheme_as_secure
+#define webkit_settings_set_enable_back_forward_navigation_gestures gWebKit.webkit_settings_set_enable_back_forward_navigation_gestures
+#define webkit_settings_set_enable_developer_extras gWebKit.webkit_settings_set_enable_developer_extras
+#define webkit_settings_set_enable_javascript gWebKit.webkit_settings_set_enable_javascript
+#define webkit_settings_set_enable_page_cache gWebKit.webkit_settings_set_enable_page_cache
+#define webkit_settings_set_enable_webaudio gWebKit.webkit_settings_set_enable_webaudio
+#define webkit_settings_set_enable_webgl gWebKit.webkit_settings_set_enable_webgl
+#define webkit_settings_set_javascript_can_access_clipboard gWebKit.webkit_settings_set_javascript_can_access_clipboard
+#define webkit_settings_set_user_agent gWebKit.webkit_settings_set_user_agent
+#define webkit_uri_request_get_http_headers gWebKit.webkit_uri_request_get_http_headers
+#define webkit_uri_request_get_uri gWebKit.webkit_uri_request_get_uri
+#define webkit_uri_request_new gWebKit.webkit_uri_request_new
+#define webkit_uri_scheme_request_finish_error gWebKit.webkit_uri_scheme_request_finish_error
+#define webkit_uri_scheme_request_finish_with_response gWebKit.webkit_uri_scheme_request_finish_with_response
+#define webkit_uri_scheme_request_get_http_headers gWebKit.webkit_uri_scheme_request_get_http_headers
+#define webkit_uri_scheme_request_get_http_method gWebKit.webkit_uri_scheme_request_get_http_method
+#define webkit_uri_scheme_request_get_uri gWebKit.webkit_uri_scheme_request_get_uri
+#define webkit_uri_scheme_request_get_web_view gWebKit.webkit_uri_scheme_request_get_web_view
+#define webkit_uri_scheme_response_new gWebKit.webkit_uri_scheme_response_new
+#define webkit_uri_scheme_response_set_content_type gWebKit.webkit_uri_scheme_response_set_content_type
+#define webkit_uri_scheme_response_set_http_headers gWebKit.webkit_uri_scheme_response_set_http_headers
+#define webkit_uri_scheme_response_set_status gWebKit.webkit_uri_scheme_response_set_status
+#define webkit_user_content_manager_add_script gWebKit.webkit_user_content_manager_add_script
+#define webkit_user_content_manager_new gWebKit.webkit_user_content_manager_new
+#define webkit_user_content_manager_register_script_message_handler gWebKit.webkit_user_content_manager_register_script_message_handler
+#define webkit_user_media_permission_is_for_audio_device gWebKit.webkit_user_media_permission_is_for_audio_device
+#define webkit_user_media_permission_is_for_display_device gWebKit.webkit_user_media_permission_is_for_display_device
+#define webkit_user_media_permission_is_for_video_device gWebKit.webkit_user_media_permission_is_for_video_device
+#define webkit_user_media_permission_request_get_type gWebKit.webkit_user_media_permission_request_get_type
+#define webkit_user_script_new gWebKit.webkit_user_script_new
+#define webkit_user_script_unref gWebKit.webkit_user_script_unref
+#define webkit_web_context_get_security_manager gWebKit.webkit_web_context_get_security_manager
+#define webkit_web_context_get_website_data_manager gWebKit.webkit_web_context_get_website_data_manager
+#define webkit_web_context_new gWebKit.webkit_web_context_new
+#define webkit_web_context_new_ephemeral gWebKit.webkit_web_context_new_ephemeral
+#define webkit_web_context_new_with_website_data_manager gWebKit.webkit_web_context_new_with_website_data_manager
+#define webkit_web_context_register_uri_scheme gWebKit.webkit_web_context_register_uri_scheme
+#define webkit_web_context_set_automation_allowed gWebKit.webkit_web_context_set_automation_allowed
+#define webkit_web_context_set_use_system_appearance_for_scrollbars gWebKit.webkit_web_context_set_use_system_appearance_for_scrollbars
+#define webkit_web_context_set_web_extensions_directory gWebKit.webkit_web_context_set_web_extensions_directory
+#define webkit_web_inspector_close gWebKit.webkit_web_inspector_close
+#define webkit_web_inspector_show gWebKit.webkit_web_inspector_show
+#define webkit_web_view_can_go_back gWebKit.webkit_web_view_can_go_back
+#define webkit_web_view_can_go_forward gWebKit.webkit_web_view_can_go_forward
+#define webkit_web_view_get_background_color gWebKit.webkit_web_view_get_background_color
+#define webkit_web_view_get_context gWebKit.webkit_web_view_get_context
+#define webkit_web_view_get_input_method_context gWebKit.webkit_web_view_get_input_method_context
+#define webkit_web_view_get_inspector gWebKit.webkit_web_view_get_inspector
+#define webkit_web_view_get_settings gWebKit.webkit_web_view_get_settings
+#define webkit_web_view_get_snapshot gWebKit.webkit_web_view_get_snapshot
+#define webkit_web_view_get_snapshot_finish gWebKit.webkit_web_view_get_snapshot_finish
+#define webkit_web_view_get_title gWebKit.webkit_web_view_get_title
+#define webkit_web_view_get_type gWebKit.webkit_web_view_get_type
+#define webkit_web_view_get_uri gWebKit.webkit_web_view_get_uri
+#define webkit_web_view_get_website_data_manager gWebKit.webkit_web_view_get_website_data_manager
+#define webkit_web_view_go_back gWebKit.webkit_web_view_go_back
+#define webkit_web_view_go_forward gWebKit.webkit_web_view_go_forward
+#define webkit_web_view_load_html gWebKit.webkit_web_view_load_html
+#define webkit_web_view_load_request gWebKit.webkit_web_view_load_request
+#define webkit_web_view_load_uri gWebKit.webkit_web_view_load_uri
+#define webkit_web_view_reload gWebKit.webkit_web_view_reload
+#define webkit_web_view_set_background_color gWebKit.webkit_web_view_set_background_color
+#define webkit_web_view_set_zoom_level gWebKit.webkit_web_view_set_zoom_level
+#define webkit_website_data_manager_clear gWebKit.webkit_website_data_manager_clear
+#define webkit_website_data_manager_get_cookie_manager gWebKit.webkit_website_data_manager_get_cookie_manager
+#define webkit_website_data_manager_new gWebKit.webkit_website_data_manager_new
+#define webkit_website_data_manager_set_network_proxy_settings gWebKit.webkit_website_data_manager_set_network_proxy_settings
+#define webkit_website_policies_new_with_policies gWebKit.webkit_website_policies_new_with_policies
+#define webkit_web_view_evaluate_javascript gWebKit.webkit_web_view_evaluate_javascript
+#define webkit_web_view_evaluate_javascript_finish gWebKit.webkit_web_view_evaluate_javascript_finish
+#define webkit_web_view_run_javascript gWebKit.webkit_web_view_run_javascript
+#define webkit_web_view_run_javascript_finish gWebKit.webkit_web_view_run_javascript_finish
+#define webkit_javascript_result_unref gWebKit.webkit_javascript_result_unref
+#define webkit_cookie_manager_get_all_cookies gWebKit.webkit_cookie_manager_get_all_cookies
+#define webkit_cookie_manager_get_all_cookies_finish gWebKit.webkit_cookie_manager_get_all_cookies_finish
 
 static constexpr CookieSameSite kSameSiteNone = CookieSameSite();
 
@@ -299142,6 +299666,9 @@ static bool EnsureGtk() {
         return gGtkOk;
     }
     gGtkTried = true;
+    if (!LoadWebKit()) {
+        return false;
+    }
     gdk_set_allowed_backends("x11");
 
     gtk_disable_setlocale();
@@ -301032,12 +301559,16 @@ static bool CookiesInner(WebView* wv, const char* uri, Vec<Cookie>* out) {
                                           &wait);
     } else {
 #if WEBKIT_CHECK_VERSION(2, 42, 0)
-        wait.all = true;
+        wait.all = webkit_cookie_manager_get_all_cookies &&
+                   webkit_cookie_manager_get_all_cookies_finish;
+#endif
+        if (!wait.all) {
+            logf("wry: listing every cookie needs WebKitGTK 2.42\n");
+            return false;
+        }
+#if WEBKIT_CHECK_VERSION(2, 42, 0)
         webkit_cookie_manager_get_all_cookies(manager, nullptr, OnCookies,
                                               &wait);
-#else
-        logf("wry: listing every cookie needs WebKitGTK 2.42\n");
-        return false;
 #endif
     }
     PumpUntil(&wait.done);
@@ -301129,13 +301660,33 @@ bool WebViewIsDevtoolsOpen(WebView* wv) {
 }
 
 Str WebViewVersionTemp() {
+    if (!LoadWebKit()) {
+        return {};
+    }
     return base::FormatTemp("%d.%d.%d", (int)webkit_get_major_version(),
                             (int)webkit_get_minor_version(),
                             (int)webkit_get_micro_version());
 }
 
 bool WebViewAvailable() {
-    return EnsureGtk();
+    if (gGtkTried) {
+        return gGtkOk;
+    }
+    if (gWebKitTried) {
+        return gWebKitOk;
+    }
+    if (WebKitIsInstalled()) {
+        return true;
+    }
+
+    static bool asked = false;
+    static bool found = false;
+    if (!asked) {
+        asked = true;
+        void* lib = dlopen(kWebKitLib, RTLD_LAZY | RTLD_LOCAL | RTLD_NODELETE);
+        found = lib != nullptr;
+    }
+    return found;
 }
 
 }

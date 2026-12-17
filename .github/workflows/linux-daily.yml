@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo grep -rl 'Architecture-Variants' /etc/apt/apt.conf.d/ | xargs -r sudo rm -f
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev libxi-dev libxrandr-dev libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libglib2.0-dev libssl-dev libxext-dev libwebkit2gtk-4.1-dev
           v=$(gcc -dumpversion)
           sudo apt-get install -y --reinstall libc6-dev "libgcc-$v-dev" "libstdc++-$v-dev"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
