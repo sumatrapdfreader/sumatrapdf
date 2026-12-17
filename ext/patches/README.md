@@ -125,6 +125,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0122-html-count-pages-without-trailing-margin` | an HTML / EPUB chapter's page count stops at the last drawn line or decorated block; a trailing html / body margin made a blank last page (#6677) |
 | `0123-pdf-dests-fall-back-to-name-tree` | a named destination missing from the catalog `/Dests` dictionary is looked up in the `/Names /Dests` tree; with both, links went nowhere (#6709) |
 | `0124-stroke-thick-tiny-curves` | a stroke wider than the curve it follows is solid: joins inside a flattened curve went straight across the inner side, which folded back and cut a hole (Acrobat ink clicks rendered as hollow rings, #6712) |
+| `0125-html-svg-fit-css-box` | an inline `<svg>` with a percentage size takes its shape from the `viewBox` and is fitted into its CSS box (`preserveAspectRatio`); it was drawn on a letter page and stretched, squashing the pictures of fixed-layout EPUBs; after `0044` / `0056` / `0110` (#6725) |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

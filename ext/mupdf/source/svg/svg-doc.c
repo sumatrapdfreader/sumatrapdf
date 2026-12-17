@@ -421,6 +421,7 @@ svg_open_document_with_xml(fz_context *ctx, fz_xml_doc *xmldoc, fz_xml *xml, con
 		fz_strlcpy(doc->base_uri, base_uri, sizeof doc->base_uri);
 	doc->xml = NULL;
 	doc->root = xml;
+	doc->is_inline = 1;
 	doc->zip = zip;
 
 	fz_try(ctx)

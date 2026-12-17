@@ -1527,6 +1527,12 @@ svg_parse_font_attributes(fz_context *ctx, svg_document *doc, fz_xml *node, svg_
 		fz_rethrow(ctx);
 }
 
+static int
+svg_length_is_auto(const char *att)
+{
+	return att == NULL || strchr(att, '%') != NULL;
+}
+
 static void
 svg_run_svg(fz_context *ctx, fz_device *dev, svg_document *doc, fz_xml *root, const svg_state *inherit_state)
 {
@@ -1550,6 +1556,12 @@ svg_run_svg(fz_context *ctx, fz_device *dev, svg_document *doc, fz_xml *root, co
 		}
 
 		svg_parse_viewport(ctx, doc, root, &local_state);
+		/* SumatraPDF: the size svg_parse_document_bounds() took from the viewBox (#6725) */
+		if (root == doc->root && doc->is_inline && viewbox_att && (svg_length_is_auto(w_att) || svg_length_is_auto(h_att)))
+		{
+			local_state.viewport_w = doc->width;
+			local_state.viewport_h = doc->height;
+		}
 		svg_parse_viewbox(ctx, doc, root, &local_state);
 		svg_parse_common(ctx, doc, root, &local_state);
 
@@ -1765,12 +1777,6 @@ svg_image_intrinsic_size(fz_image *img, float *w, float *h)
 		*w = iw * (*h) / ih;
 	else if (*h <= 0)
 		*h = ih * (*w) / iw;
-}
-
-static int
-svg_length_is_auto(const char *att)
-{
-	return att == NULL || strchr(att, '%') != NULL;
 }
 
 /* First <image> with no width and no height. Nested <svg> is its own viewport. */
@@ -2341,6 +2347,27 @@ svg_parse_document_bounds(fz_context *ctx, svg_document *doc, fz_xml *root)
 		doc->height = DEF_HEIGHT;
 		if (h_att)
 			doc->height = svg_parse_length(h_att, doc->height, DEF_FONTSIZE);
+	}
+
+	/* SumatraPDF: the CSS box of an <svg> in HTML isn't known here. Take a
+	 * percentage or missing side from the viewBox, not from a letter page,
+	 * so that no padding is drawn around the viewBox (#6725). */
+	if (doc->is_inline && viewbox_att && (svg_length_is_auto(w_att) || svg_length_is_auto(h_att)))
+	{
+		float min_x, min_y, box_w, box_h;
+		svg_lex_viewbox(viewbox_att, &min_x, &min_y, &box_w, &box_h);
+		if (box_w > 0 && box_h > 0)
+		{
+			if (!svg_length_is_auto(w_att) && doc->width > 0)
+				doc->height = doc->width * box_h / box_w;
+			else if (!svg_length_is_auto(h_att) && doc->height > 0)
+				doc->width = doc->height * box_w / box_h;
+			else
+			{
+				doc->width = box_w;
+				doc->height = box_h;
+			}
+		}
 	}
 
 	/* SumatraPDF: no viewBox and a percentage size. An unsized <image>

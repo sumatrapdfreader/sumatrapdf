@@ -273,6 +273,9 @@ struct genstate
 
 	int publisher_css;
 
+	/* SumatraPDF: FIT_* and alignment for the image being added */
+	int fit, fit_x, fit_y;
+
 	int depth;
 	int depth_warned;
 };
@@ -360,11 +363,16 @@ static void add_flow_word(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_h
 	flow->markup_lang = lang;
 }
 
-static void add_flow_image(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_html_box *inline_box, fz_image *img)
+static void add_flow_image(fz_context *ctx, struct genstate *g, fz_html_box *top, fz_html_box *inline_box, fz_image *img)
 {
-	fz_html_flow *flow = add_flow(ctx, pool, top, inline_box, FLOW_IMAGE, 0);
+	fz_html_flow *flow = add_flow(ctx, g->pool, top, inline_box, FLOW_IMAGE, 0);
 	if (flow)
+	{
 		flow->content.image = fz_keep_image(ctx, img);
+		flow->fit = g->fit;
+		flow->fit_x = g->fit_x;
+		flow->fit_y = g->fit_y;
+	}
 }
 
 static void add_flow_anchor(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_html_box *inline_box)
@@ -762,7 +770,7 @@ static void generate_image(fz_context *ctx, fz_html_box *box, fz_image *img, str
 		fz_try(ctx)
 		{
 			add_flow_sbreak(ctx, pool, flow, box);
-			add_flow_image(ctx, pool, flow, box, img);
+			add_flow_image(ctx, g, flow, box, img);
 			add_flow_sbreak(ctx, pool, flow, box);
 		}
 		fz_always(ctx)
@@ -1501,6 +1509,7 @@ static void gen2_image_svg(fz_context *ctx, struct genstate *g, fz_html_box *roo
 	fz_css_style local_style = *style;
 	const char *w_att = fz_xml_att(node, "width");
 	const char *h_att = fz_xml_att(node, "height");
+	const char *par;
 
 	/* SumatraPDF: resolve SVG percentages against the HTML page, not its intrinsic size (#6324). */
 	if (local_style.width.unit == N_AUTO && w_att && strchr(w_att, '%'))
@@ -1514,8 +1523,17 @@ static void gen2_image_svg(fz_context *ctx, struct genstate *g, fz_html_box *roo
 		local_style.height.unit = N_PERCENT;
 	}
 
+	/* SumatraPDF: an <svg> is fitted into its box, not stretched to it (#6725) */
+	par = fz_xml_att(node, "preserveAspectRatio");
+	if (!par || !fz_xml_att(node, "viewBox"))
+		par = "";
+	g->fit = strstr(par, "none") ? FIT_STRETCH : strstr(par, "slice") ? FIT_SLICE : FIT_MEET;
+	g->fit_x = strstr(par, "xMin") ? 0 : strstr(par, "xMax") ? 2 : 1;
+	g->fit_y = strstr(par, "YMin") ? 0 : strstr(par, "YMax") ? 2 : 1;
+
 	fz_image *img = load_svg_image(ctx, g->zip, g->base_uri, g->xml, node);
 	gen2_image_common(ctx, g, root_box, node, img, display, &local_style);
+	g->fit = FIT_STRETCH;
 }
 
 static int get_heading_from_tag(fz_context *ctx, struct genstate *g, const char *tag)

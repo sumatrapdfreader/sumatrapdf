@@ -62,6 +62,7 @@ struct svg_document_s
 	svg_font_face *fonts;
 	float width;
 	float height;
+	int is_inline; /* SumatraPDF: an <svg> element in HTML, sized by CSS */
 	svg_cycle_list *cycle; /* for detecting mutual recursive <use> invocations */
 	fz_path *clip_collect; /* SumatraPDF: while set, shapes add to this clip-path instead of painting */
 	fz_archive *zip; /* for locating external resources */

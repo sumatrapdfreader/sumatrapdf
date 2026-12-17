@@ -11,7 +11,7 @@ import { deflateSync } from "node:zlib";
 import { EXE, runStandalone, tmpPath } from "./util";
 
 // a w x h PNG of one RGB color
-function solidPng(w: number, h: number, rgb: [number, number, number]): Buffer {
+export function solidPng(w: number, h: number, rgb: [number, number, number]): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const len = Buffer.alloc(4);
     len.writeUInt32BE(data.length);

@@ -567,6 +567,9 @@ enum
 	FLOW_ANCHOR = 6
 };
 
+/* SumatraPDF: SVG preserveAspectRatio */
+enum { FIT_STRETCH, FIT_MEET, FIT_SLICE };
+
 struct fz_html_flow_s
 {
 	/* What type of node */
@@ -589,6 +592,12 @@ struct fz_html_flow_s
 
 	/* The script detected by the bidi code. */
 	unsigned int script : 8;
+
+	/* SumatraPDF: how an inline <svg> sits in its CSS box (#6725): one of
+	 * FIT_*, and where the free space goes (0: after, 1: both sides, 2: before) */
+	unsigned int fit : 2;
+	unsigned int fit_x : 2;
+	unsigned int fit_y : 2;
 
 	/* Whether the markup specifies a given language. */
 	unsigned short markup_lang;

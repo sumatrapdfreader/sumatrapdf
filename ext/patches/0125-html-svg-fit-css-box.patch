@@ -1,0 +1,271 @@
+html: fit an inline <svg> into its CSS box, don't stretch it (#6725)
+
+Fixed-layout EPUBs wrap each page's picture in
+<svg width="100%" height="100%" viewBox="0 0 W H">. The size of the CSS box
+isn't known when the svg is loaded, so the percentages resolved against a
+letter page: the viewBox was centered there, with padding, and layout then
+stretched that page to the box. The picture was squashed, with a gap above
+and below it.
+
+A percentage or missing side of an inline svg now comes from its viewBox, so
+no padding is drawn, and the result is fitted into the CSS box as
+preserveAspectRatio says: meet (the default), slice (clipped) or none
+(stretched). Applies after 0044, 0056 and 0110.
+
+diff --git a/source/html/html-imp.h b/source/html/html-imp.h
+index 19d77ee41f..5433c1d672 100644
+--- a/source/html/html-imp.h
++++ b/source/html/html-imp.h
+@@ -567,6 +567,9 @@ enum
+ 	FLOW_ANCHOR = 6
+ };
+ 
++/* SumatraPDF: SVG preserveAspectRatio */
++enum { FIT_STRETCH, FIT_MEET, FIT_SLICE };
++
+ struct fz_html_flow_s
+ {
+ 	/* What type of node */
+@@ -590,6 +593,12 @@ struct fz_html_flow_s
+ 	/* The script detected by the bidi code. */
+ 	unsigned int script : 8;
+ 
++	/* SumatraPDF: how an inline <svg> sits in its CSS box (#6725): one of
++	 * FIT_*, and where the free space goes (0: after, 1: both sides, 2: before) */
++	unsigned int fit : 2;
++	unsigned int fit_x : 2;
++	unsigned int fit_y : 2;
++
+ 	/* Whether the markup specifies a given language. */
+ 	unsigned short markup_lang;
+ 
+diff --git a/source/html/html-layout.c b/source/html/html-layout.c
+index 0496234b71..4eef27bd06 100644
+--- a/source/html/html-layout.c
++++ b/source/html/html-layout.c
+@@ -3644,6 +3644,51 @@ static void flush_flow_text(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_t
+ 	*text = NULL;
+ }
+ 
++/* SumatraPDF: draw an image in its box. An inline <svg> keeps its aspect
++ * ratio there, as its preserveAspectRatio says (#6725). */
++static void draw_flow_image(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_flow *node, float page_top, float alpha)
++{
++	fz_image *img = node->content.image;
++	float x = node->x, y = node->y - page_top;
++	float w = node->w, h = node->h;
++	int clip = 0;
++
++	if (node->fit != FIT_STRETCH && img->w > 0 && img->h > 0)
++	{
++		float sx = w / img->w, sy = h / img->h;
++		float s = node->fit == FIT_SLICE ? fz_max(sx, sy) : fz_min(sx, sy);
++		float fit_w = img->w * s, fit_h = img->h * s;
++
++		/* the image size is rounded to pixels: not worth a seam or a clip */
++		if (fabsf(fit_w - w) < 1)
++			fit_w = w;
++		if (fabsf(fit_h - h) < 1)
++			fit_h = h;
++		if (fit_w > w || fit_h > h)
++		{
++			fz_path *path = fz_new_path(ctx);
++			fz_try(ctx)
++			{
++				fz_rectto(ctx, path, x, y, x + w, y + h);
++				fz_clip_path(ctx, dev, path, 0, ctm, fz_infinite_rect);
++				clip = 1;
++			}
++			fz_always(ctx)
++				fz_drop_path(ctx, path);
++			fz_catch(ctx)
++				fz_rethrow(ctx);
++		}
++		x += (w - fit_w) * node->fit_x / 2;
++		y += (h - fit_h) * node->fit_y / 2;
++		w = fit_w;
++		h = fit_h;
++	}
++
++	fz_fill_image(ctx, dev, img, fz_pre_scale(fz_pre_translate(ctm, x, y), w, h), alpha, fz_default_color_params);
++	if (clip)
++		fz_pop_clip(ctx, dev);
++}
++
+ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
+ {
+ 	fz_html_flow *node;
+@@ -3877,9 +3922,7 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
+ 				if (style->visibility == V_VISIBLE)
+ 				{
+ 					float alpha = style->color.a / 255.0f;
+-					fz_matrix itm = fz_pre_translate(ctm, node->x, node->y - page_top);
+-					itm = fz_pre_scale(itm, node->w, node->h);
+-					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
++					draw_flow_image(ctx, dev, ctm, node, page_top, alpha);
+ 				}
+ 			}
+ 			if (text && (prev_filling || prev_stroking) && node->breaks_line && (dev->hints & FZ_WANT_REFLOW_BREAKS))
+diff --git a/source/html/html-parse.c b/source/html/html-parse.c
+index af91e9306b..42d53282a6 100644
+--- a/source/html/html-parse.c
++++ b/source/html/html-parse.c
+@@ -273,6 +273,9 @@ struct genstate
+ 
+ 	int publisher_css;
+ 
++	/* SumatraPDF: FIT_* and alignment for the image being added */
++	int fit, fit_x, fit_y;
++
+ 	int depth;
+ 	int depth_warned;
+ };
+@@ -360,11 +363,16 @@ static void add_flow_word(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_h
+ 	flow->markup_lang = lang;
+ }
+ 
+-static void add_flow_image(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_html_box *inline_box, fz_image *img)
++static void add_flow_image(fz_context *ctx, struct genstate *g, fz_html_box *top, fz_html_box *inline_box, fz_image *img)
+ {
+-	fz_html_flow *flow = add_flow(ctx, pool, top, inline_box, FLOW_IMAGE, 0);
++	fz_html_flow *flow = add_flow(ctx, g->pool, top, inline_box, FLOW_IMAGE, 0);
+ 	if (flow)
++	{
+ 		flow->content.image = fz_keep_image(ctx, img);
++		flow->fit = g->fit;
++		flow->fit_x = g->fit_x;
++		flow->fit_y = g->fit_y;
++	}
+ }
+ 
+ static void add_flow_anchor(fz_context *ctx, fz_pool *pool, fz_html_box *top, fz_html_box *inline_box)
+@@ -762,7 +770,7 @@ static void generate_image(fz_context *ctx, fz_html_box *box, fz_image *img, str
+ 		fz_try(ctx)
+ 		{
+ 			add_flow_sbreak(ctx, pool, flow, box);
+-			add_flow_image(ctx, pool, flow, box, img);
++			add_flow_image(ctx, g, flow, box, img);
+ 			add_flow_sbreak(ctx, pool, flow, box);
+ 		}
+ 		fz_always(ctx)
+@@ -1501,6 +1509,7 @@ static void gen2_image_svg(fz_context *ctx, struct genstate *g, fz_html_box *roo
+ 	fz_css_style local_style = *style;
+ 	const char *w_att = fz_xml_att(node, "width");
+ 	const char *h_att = fz_xml_att(node, "height");
++	const char *par;
+ 
+ 	/* SumatraPDF: resolve SVG percentages against the HTML page, not its intrinsic size (#6324). */
+ 	if (local_style.width.unit == N_AUTO && w_att && strchr(w_att, '%'))
+@@ -1514,8 +1523,17 @@ static void gen2_image_svg(fz_context *ctx, struct genstate *g, fz_html_box *roo
+ 		local_style.height.unit = N_PERCENT;
+ 	}
+ 
++	/* SumatraPDF: an <svg> is fitted into its box, not stretched to it (#6725) */
++	par = fz_xml_att(node, "preserveAspectRatio");
++	if (!par || !fz_xml_att(node, "viewBox"))
++		par = "";
++	g->fit = strstr(par, "none") ? FIT_STRETCH : strstr(par, "slice") ? FIT_SLICE : FIT_MEET;
++	g->fit_x = strstr(par, "xMin") ? 0 : strstr(par, "xMax") ? 2 : 1;
++	g->fit_y = strstr(par, "YMin") ? 0 : strstr(par, "YMax") ? 2 : 1;
++
+ 	fz_image *img = load_svg_image(ctx, g->zip, g->base_uri, g->xml, node);
+ 	gen2_image_common(ctx, g, root_box, node, img, display, &local_style);
++	g->fit = FIT_STRETCH;
+ }
+ 
+ static int get_heading_from_tag(fz_context *ctx, struct genstate *g, const char *tag)
+diff --git a/source/svg/svg-doc.c b/source/svg/svg-doc.c
+index 259bd7f7dd..962e1121bf 100644
+--- a/source/svg/svg-doc.c
++++ b/source/svg/svg-doc.c
+@@ -421,6 +421,7 @@ svg_open_document_with_xml(fz_context *ctx, fz_xml_doc *xmldoc, fz_xml *xml, con
+ 		fz_strlcpy(doc->base_uri, base_uri, sizeof doc->base_uri);
+ 	doc->xml = NULL;
+ 	doc->root = xml;
++	doc->is_inline = 1;
+ 	doc->zip = zip;
+ 
+ 	fz_try(ctx)
+diff --git a/source/svg/svg-imp.h b/source/svg/svg-imp.h
+index 19f1b2391d..37202e5962 100644
+--- a/source/svg/svg-imp.h
++++ b/source/svg/svg-imp.h
+@@ -62,6 +62,7 @@ struct svg_document_s
+ 	svg_font_face *fonts;
+ 	float width;
+ 	float height;
++	int is_inline; /* SumatraPDF: an <svg> element in HTML, sized by CSS */
+ 	svg_cycle_list *cycle; /* for detecting mutual recursive <use> invocations */
+ 	fz_path *clip_collect; /* SumatraPDF: while set, shapes add to this clip-path instead of painting */
+ 	fz_archive *zip; /* for locating external resources */
+diff --git a/source/svg/svg-run.c b/source/svg/svg-run.c
+index 47322b295a..47bb04f0b8 100644
+--- a/source/svg/svg-run.c
++++ b/source/svg/svg-run.c
+@@ -1527,6 +1527,12 @@ svg_parse_font_attributes(fz_context *ctx, svg_document *doc, fz_xml *node, svg_
+ 		fz_rethrow(ctx);
+ }
+ 
++static int
++svg_length_is_auto(const char *att)
++{
++	return att == NULL || strchr(att, '%') != NULL;
++}
++
+ static void
+ svg_run_svg(fz_context *ctx, fz_device *dev, svg_document *doc, fz_xml *root, const svg_state *inherit_state)
+ {
+@@ -1550,6 +1556,12 @@ svg_run_svg(fz_context *ctx, fz_device *dev, svg_document *doc, fz_xml *root, co
+ 		}
+ 
+ 		svg_parse_viewport(ctx, doc, root, &local_state);
++		/* SumatraPDF: the size svg_parse_document_bounds() took from the viewBox (#6725) */
++		if (root == doc->root && doc->is_inline && viewbox_att && (svg_length_is_auto(w_att) || svg_length_is_auto(h_att)))
++		{
++			local_state.viewport_w = doc->width;
++			local_state.viewport_h = doc->height;
++		}
+ 		svg_parse_viewbox(ctx, doc, root, &local_state);
+ 		svg_parse_common(ctx, doc, root, &local_state);
+ 
+@@ -1767,12 +1779,6 @@ svg_image_intrinsic_size(fz_image *img, float *w, float *h)
+ 		*h = ih * (*w) / iw;
+ }
+ 
+-static int
+-svg_length_is_auto(const char *att)
+-{
+-	return att == NULL || strchr(att, '%') != NULL;
+-}
+-
+ /* First <image> with no width and no height. Nested <svg> is its own viewport. */
+ static int
+ svg_unsized_image_box(fz_context *ctx, svg_document *doc, fz_xml *node, float *w, float *h)
+@@ -2343,6 +2349,27 @@ svg_parse_document_bounds(fz_context *ctx, svg_document *doc, fz_xml *root)
+ 			doc->height = svg_parse_length(h_att, doc->height, DEF_FONTSIZE);
+ 	}
+ 
++	/* SumatraPDF: the CSS box of an <svg> in HTML isn't known here. Take a
++	 * percentage or missing side from the viewBox, not from a letter page,
++	 * so that no padding is drawn around the viewBox (#6725). */
++	if (doc->is_inline && viewbox_att && (svg_length_is_auto(w_att) || svg_length_is_auto(h_att)))
++	{
++		float min_x, min_y, box_w, box_h;
++		svg_lex_viewbox(viewbox_att, &min_x, &min_y, &box_w, &box_h);
++		if (box_w > 0 && box_h > 0)
++		{
++			if (!svg_length_is_auto(w_att) && doc->width > 0)
++				doc->height = doc->width * box_h / box_w;
++			else if (!svg_length_is_auto(h_att) && doc->height > 0)
++				doc->width = doc->height * box_w / box_h;
++			else
++			{
++				doc->width = box_w;
++				doc->height = box_h;
++			}
++		}
++	}
++
+ 	/* SumatraPDF: no viewBox and a percentage size. An unsized <image>
+ 	 * was skipped, leaving a blank letter page. Use its pixel size (#6266). */
+ 	if (!viewbox_att && svg_length_is_auto(w_att) && svg_length_is_auto(h_att))

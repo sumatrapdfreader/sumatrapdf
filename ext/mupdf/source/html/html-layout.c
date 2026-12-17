@@ -3644,6 +3644,51 @@ static void flush_flow_text(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_t
 	*text = NULL;
 }
 
+/* SumatraPDF: draw an image in its box. An inline <svg> keeps its aspect
+ * ratio there, as its preserveAspectRatio says (#6725). */
+static void draw_flow_image(fz_context *ctx, fz_device *dev, fz_matrix ctm, fz_html_flow *node, float page_top, float alpha)
+{
+	fz_image *img = node->content.image;
+	float x = node->x, y = node->y - page_top;
+	float w = node->w, h = node->h;
+	int clip = 0;
+
+	if (node->fit != FIT_STRETCH && img->w > 0 && img->h > 0)
+	{
+		float sx = w / img->w, sy = h / img->h;
+		float s = node->fit == FIT_SLICE ? fz_max(sx, sy) : fz_min(sx, sy);
+		float fit_w = img->w * s, fit_h = img->h * s;
+
+		/* the image size is rounded to pixels: not worth a seam or a clip */
+		if (fabsf(fit_w - w) < 1)
+			fit_w = w;
+		if (fabsf(fit_h - h) < 1)
+			fit_h = h;
+		if (fit_w > w || fit_h > h)
+		{
+			fz_path *path = fz_new_path(ctx);
+			fz_try(ctx)
+			{
+				fz_rectto(ctx, path, x, y, x + w, y + h);
+				fz_clip_path(ctx, dev, path, 0, ctm, fz_infinite_rect);
+				clip = 1;
+			}
+			fz_always(ctx)
+				fz_drop_path(ctx, path);
+			fz_catch(ctx)
+				fz_rethrow(ctx);
+		}
+		x += (w - fit_w) * node->fit_x / 2;
+		y += (h - fit_h) * node->fit_y / 2;
+		w = fit_w;
+		h = fit_h;
+	}
+
+	fz_fill_image(ctx, dev, img, fz_pre_scale(fz_pre_translate(ctm, x, y), w, h), alpha, fz_default_color_params);
+	if (clip)
+		fz_pop_clip(ctx, dev);
+}
+
 static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, float page_bot, fz_device *dev, fz_matrix ctm, hb_buffer_t *hb_buf, fz_html_restarter *restart)
 {
 	fz_html_flow *node;
@@ -3877,9 +3922,7 @@ static int draw_flow_box(fz_context *ctx, fz_html_box *box, float page_top, floa
 				if (style->visibility == V_VISIBLE)
 				{
 					float alpha = style->color.a / 255.0f;
-					fz_matrix itm = fz_pre_translate(ctm, node->x, node->y - page_top);
-					itm = fz_pre_scale(itm, node->w, node->h);
-					fz_fill_image(ctx, dev, node->content.image, itm, alpha, fz_default_color_params);
+					draw_flow_image(ctx, dev, ctm, node, page_top, alpha);
 				}
 			}
 			if (text && (prev_filling || prev_stroking) && node->breaks_line && (dev->hints & FZ_WANT_REFLOW_BREAKS))
