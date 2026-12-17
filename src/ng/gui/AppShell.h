@@ -202,6 +202,7 @@ void AppShellShowCursor(MainWindow* win, bool show);
 // when motion starts from an input handler, so it does not wait out that
 // cadence for the first frame.
 void AppShellRequestFastTick(MainWindow* win);
+void AppShellStartScrollFrames(MainWindow* win);
 // Fullscreen.PreventSleep: keep the display awake (Windows only for now)
 void AppShellPreventSleep(bool on);
 #if OS_WIN

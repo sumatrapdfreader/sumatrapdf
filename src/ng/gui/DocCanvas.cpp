@@ -1112,14 +1112,13 @@ void StopSmoothScroll(MainWindow* win) {
     }
 }
 
-// the shell's fast tick advances the scroll
 void CanvasStartSmoothScrollFrames(MainWindow* win) {
-    AppShellRequestFastTick(win);
+    AppShellStartScrollFrames(win);
     logf("SmoothScroll: %d -> %d\n", win->AsFixed()->yOffset(), win->scrollTargetY);
 }
 
-void DocCanvasSmoothScrollTick(MainWindow* win, int elapsedMs) {
-    if (SmoothScrollStep(win, (double)elapsedMs)) {
+void DocCanvasSmoothScrollFrame(MainWindow* win, double elapsedMs) {
+    if (SmoothScrollStep(win, elapsedMs)) {
         logf("SmoothScroll: settled at %d\n", win->scrollTargetY);
     }
 }

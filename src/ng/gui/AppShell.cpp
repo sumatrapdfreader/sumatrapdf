@@ -147,6 +147,9 @@ struct ShellView {
     // the elapsed seconds the loading message shows
     u64 loadingSecsShown = 0;
     double tickMsRest = 0;
+    // smooth scrolling: the last step, and whether the next one is asked for
+    double lastScrollFrame = 0;
+    bool scrollFrameAsked = false;
     // 16 ms while something is moving, 100 ms while the window is idle.
     // Rearming happens off the timer callback: cancelling the timer that is
     // firing shifts the window's other timers under the dispatch loop.
@@ -167,6 +170,7 @@ struct ShellView {
     static void OnRearmTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnRevealCheck(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnMinimizeCheck(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
+    static void OnScrollFrame(ShellView* self, gp::Ctx* cx, const void*);
     static void OnMenuRebuildDue(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev);
     static void OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
@@ -3645,8 +3649,8 @@ static void ApplyRenderScale(MainWindow* win) {
     dm->renderScale = scale;
 }
 
-// A page that is still painting, a wheel animation, a drag-scroll and a
-// running reading auto-scroll need a frame cadence. Everything else the
+// A page that is still painting, a drag-scroll and a running reading
+// auto-scroll need a frame cadence. Everything else the
 // tick drives (notification expiry, hover delays, caption reveal) is fine
 // at 100 ms, and that is what an idle window was spending its wakes on.
 static constexpr int kShellTickFastMs = 16;
@@ -3657,7 +3661,7 @@ static bool ShellTickIsHot(MainWindow* win) {
     if (ma == MouseAction::Scrolling || ma == MouseAction::Selecting || ma == MouseAction::SelectingText) {
         return true;
     }
-    if (win->scrollAnimActive || win->repaintPending || LaserTrailWantsTick(win)) {
+    if (win->repaintPending || LaserTrailWantsTick(win)) {
         return true;
     }
     WindowTab* tab = win->CurrentTab();
@@ -3749,6 +3753,42 @@ void AppShellRequestFastTick(MainWindow* win) {
     }
     self->tickWanted = kShellTickFastMs;
     ShellApplyTickPace(self, win->gpuiWin, kShellTickFastMs);
+}
+
+static void RequestScrollFrame(ShellView* self) {
+    if (self->scrollFrameAsked) {
+        return;
+    }
+    self->scrollFrameAsked = true;
+    gp::WindowOnNextFrame(self->win->gpuiWin, gp::ListenTo(ShellViewOf(self->win), &ShellView::OnScrollFrame));
+}
+
+// a step of the smooth scroll in each frame of the display
+void ShellView::OnScrollFrame(ShellView* self, gp::Ctx*, const void*) {
+    self->scrollFrameAsked = false;
+    MainWindow* win = self->win;
+    if (!IsMainWindowValidAndNotClosing(win) || !win->scrollAnimActive) {
+        return;
+    }
+    double now = gp::TimeNow();
+    double elapsedMs = (now - self->lastScrollFrame) * 1000.0;
+    self->lastScrollFrame = now;
+    DocCanvasSmoothScrollFrame(win, elapsedMs);
+    if (win->scrollAnimActive) {
+        RequestScrollFrame(self);
+    }
+}
+
+void AppShellStartScrollFrames(MainWindow* win) {
+    if (!win || !win->shell || !win->gpuiWin) {
+        return;
+    }
+    ShellView* self = (ShellView*)gp::EntityGet(win->gpuiWin->app, win->shell->view.id);
+    if (!self) {
+        return;
+    }
+    self->lastScrollFrame = gp::TimeNow();
+    RequestScrollFrame(self);
 }
 
 // orig's LoadingMessageTimerProc: repaint as the loading message's seconds change
@@ -3868,7 +3908,6 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
     DocCanvasAutoScrollTick(win, ms);
     CanvasTickPresentation(win, ms);
     LaserTrailTick(win, ms);
-    DocCanvasSmoothScrollTick(win, ms);
     ReadingAutoScrollTick(win, ms);
     ReadAloudTick(win, ms);
     OverlayScrollbarsTick(win, ms);

@@ -10012,6 +10012,12 @@ struct Window {
 
     bool animFrame = false;
 
+    Vec<Listener> nextFrame;
+
+    bool displayPaced = false;
+
+    double lastFrameAt = 0;
+
     double animationDeadline = 0;
     double sceneAnimationDeadline = 0;
     bool sceneAnimationPending = false;
@@ -10849,6 +10855,8 @@ void AppSetTitle(Window* win, Str title);
 void AppRequestAnim(Window* win, bool on);
 
 void WindowRequestAnimationFrame(Window* win);
+
+void WindowOnNextFrame(Window* win, Listener l);
 void WindowRequestAnimationFrameAt(Window* win, double deadline);
 void WindowRequestSceneAnimationFrameAt(Window* win, double deadline);
 
@@ -42274,6 +42282,14 @@ int WindowClickCount(Window* win, float x, float y, MouseButton button);
 int WindowCurrentClickCount(Window* win);
 
 void WindowTimerTick(Window* win);
+
+void WindowFrameTick(Window* win);
+
+bool WindowWantsFrames(const Window* win);
+
+double WindowFrameDue(const Window* win);
+
+int WindowSetDisplayPaced(Window* win, bool on, int ms);
 
 int WindowChromeHit(Window* win, float x, float y);
 

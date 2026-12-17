@@ -3135,7 +3135,7 @@ const uint8_t kAssetIconsData[] = {
     0x20, 0x41, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x20, 0x41, 0x0e, 0x00, 0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x00, 0x40, 0x41, 0x62, 0x10,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x00, 0x00, 0x40, 0x41, 0x62, 0x10,
     0x98, 0x3e, 0x0d, 0x00, 0x0a, 0xd7, 0xab, 0x40, 0x62, 0x10, 0x98, 0x3e, 0x00, 0x00, 0x00, 0x00,
     0xa4, 0x70, 0xb5, 0x40, 0x00, 0x00, 0x00, 0x00, 0x83, 0xc0, 0x44, 0x41, 0x0d, 0x00, 0x00, 0x00,
     0x00, 0x00, 0xcd, 0xcc, 0x8c, 0x41, 0x31, 0x08, 0x5c, 0x40, 0xa8, 0xc6, 0xb0, 0x41, 0xae, 0x47,
@@ -3913,7 +3913,7 @@ const uint8_t kAssetIconsData[] = {
     0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0x60, 0x41, 0x0e, 0x00, 0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x01, 0x00, 0x80, 0x40, 0x00, 0x00,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x01, 0x00, 0x80, 0x40, 0x00, 0x00,
     0xa8, 0x41, 0x0c, 0x00, 0x00, 0x00, 0xa8, 0x41, 0x01, 0x00, 0x90, 0x40, 0x0b, 0x00, 0x00, 0x00,
     0x30, 0x41, 0x00, 0x00, 0xb0, 0x41, 0x0c, 0x00, 0xba, 0x3d, 0xad, 0x41, 0x8d, 0x84, 0x2d, 0x41,
     0x0b, 0x00, 0x9f, 0xa0, 0x8a, 0x41, 0x3d, 0x41, 0xb1, 0x41, 0x0c, 0x00, 0x00, 0x00, 0xac, 0x41,
@@ -4337,7 +4337,7 @@ const uint8_t kAssetIconsData[] = {
     0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0xa0, 0x99, 0x41, 0x00, 0x00,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x00, 0xa0, 0x99, 0x41, 0x00, 0x00,
     0xa0, 0x41, 0x0d, 0x00, 0x00, 0x80, 0x9a, 0x41, 0x00, 0x00, 0xa0, 0x41, 0x55, 0x55, 0x9b, 0x41,
     0x55, 0xd5, 0x9f, 0x41, 0x00, 0x20, 0x9c, 0x41, 0x00, 0x80, 0x9f, 0x41, 0x0d, 0x00, 0xab, 0xea,
     0x9c, 0x41, 0xab, 0x2a, 0x9f, 0x41, 0x00, 0x98, 0x9d, 0x41, 0x55, 0xb5, 0x9e, 0x41, 0x00, 0x28,
@@ -4384,7 +4384,7 @@ const uint8_t kAssetIconsData[] = {
     0x99, 0x41, 0x00, 0x00, 0xa0, 0x41, 0x0e, 0x00, 0x0f, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x20, 0x8d, 0x41, 0x00, 0x00,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x00, 0x20, 0x8d, 0x41, 0x00, 0x00,
     0xa0, 0x41, 0x0d, 0x00, 0x00, 0xa0, 0x8f, 0x41, 0x00, 0x00, 0xa0, 0x41, 0x55, 0x05, 0x92, 0x41,
     0x55, 0x7d, 0x9f, 0x41, 0x00, 0x50, 0x94, 0x41, 0x00, 0x78, 0x9e, 0x41, 0x0d, 0x00, 0xab, 0x9a,
     0x96, 0x41, 0xab, 0x72, 0x9d, 0x41, 0x55, 0x9d, 0x98, 0x41, 0xab, 0x12, 0x9c, 0x41, 0x00, 0x58,
@@ -4451,7 +4451,7 @@ const uint8_t kAssetIconsData[] = {
     0x0f, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0xa0, 0x99, 0x41, 0x00, 0x00,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x00, 0xa0, 0x99, 0x41, 0x00, 0x00,
     0x40, 0x41, 0x0d, 0x00, 0x00, 0x80, 0x9a, 0x41, 0x00, 0x00, 0x40, 0x41, 0xab, 0x52, 0x9b, 0x41,
     0xab, 0xaa, 0x3f, 0x41, 0x00, 0x18, 0x9c, 0x41, 0x00, 0x00, 0x3f, 0x41, 0x0d, 0x00, 0x55, 0xdd,
     0x9c, 0x41, 0x55, 0x55, 0x3e, 0x41, 0xab, 0x8a, 0x9d, 0x41, 0xab, 0x6a, 0x3d, 0x41, 0x00, 0x20,
@@ -4483,7 +4483,7 @@ const uint8_t kAssetIconsData[] = {
     0x0c, 0x00, 0x00, 0xa0, 0x99, 0x41, 0x00, 0x00, 0x40, 0x41, 0x0e, 0x00, 0x0f, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x30, 0x93, 0x41, 0x00, 0x50,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x00, 0x30, 0x93, 0x41, 0x00, 0x50,
     0x85, 0x41, 0x0d, 0x00, 0xab, 0x1a, 0x95, 0x41, 0x55, 0xa5, 0x84, 0x41, 0xab, 0xda, 0x96, 0x41,
     0x55, 0xb5, 0x83, 0x41, 0x00, 0x70, 0x98, 0x41, 0x00, 0x80, 0x82, 0x41, 0x0d, 0x00, 0x55, 0x05,
     0x9a, 0x41, 0xab, 0x4a, 0x81, 0x41, 0x00, 0x60, 0x9b, 0x41, 0xab, 0xca, 0x7f, 0x41, 0x00, 0x80,
@@ -23460,6 +23460,8 @@ struct SvgShape {
     bool hasStroke = false;
     Rgba stroke = {};
 
+    float strokeW = 0;
+
     bool isText = false;
     Str text = {};
     float tx = 0, ty = 0;
@@ -23476,7 +23478,8 @@ struct SvgGradient {
 
 struct SvgIcon {
     float vbX = 0, vbY = 0, vbW = 24, vbH = 24;
-    float strokeW = 2;
+
+    float strokeW = 1;
 
     bool filled = true;
     bool stroked = false;
@@ -24085,7 +24088,8 @@ static SvgMatrix ParseTransform(Str s) {
     return out;
 }
 
-static void EndShape(SvgIcon* ic, int start, Str tag, const SvgMatrix& m) {
+static void EndShape(SvgIcon* ic, int start, Str tag, const SvgMatrix& m,
+                     float groupStrokeW) {
     if (len(ic->ops) <= start) {
         return;
     }
@@ -24128,6 +24132,13 @@ static void EndShape(SvgIcon* ic, int start, Str tag, const SvgMatrix& m) {
         if (sh.strokePath && ParseSvgPaint(ic, stroke, &sh.stroke)) {
             sh.hasStroke = true;
         }
+    }
+
+    float sw = AttrF(tag, "stroke-width", 0);
+    sh.strokeW = sw > 0 ? sw : groupStrokeW;
+
+    if (sh.strokePath && sh.strokeW > 0 && sh.strokeW != ic->strokeW) {
+        ic->hasShapePaint = true;
     }
     VecAppend(ic->shapes, sh);
 }
@@ -24175,6 +24186,8 @@ struct SvgCtx {
     float fontSize = 0;
     float x = 0, y = 0;
     float textLength = 0;
+
+    float strokeW = 0;
     uint32_t anchor = kTextAnchorStart;
     bool bold = false;
     bool hasFill = false;
@@ -24194,6 +24207,13 @@ static SvgCtx RefineCtx(const SvgIcon* ic, const SvgCtx& outer, Str tag) {
         float v = StrToFloatUnchecked(value);
         if (v > 0) {
             cur.fontSize = v;
+        }
+    }
+    value = GetAttrTemp(tag, "stroke-width");
+    if (value) {
+        float v = StrToFloatUnchecked(value);
+        if (v > 0) {
+            cur.strokeW = v;
         }
     }
     value = GetAttrTemp(tag, "font-weight");
@@ -24292,7 +24312,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
     ic->vbY = 0;
     ic->vbW = 24;
     ic->vbH = 24;
-    ic->strokeW = 2;
+    ic->strokeW = 1;
 
     ic->filled = true;
     ic->stroked = false;
@@ -24429,6 +24449,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
         }
 
         const SvgMatrix& gm = outer.m;
+        float gsw = outer.strokeW;
 
         if (base::StrStartsWithI(tag, "svg")) {
             TempStr viewBox = GetAttrTemp(tag, "viewBox");
@@ -24472,7 +24493,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (d) {
                 ParsePathD(ic, d);
             }
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
         if (base::StrStartsWithI(tag, "rect")) {
@@ -24483,7 +24504,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float h = AttrF(tag, "height", 0);
             float rx = AttrF(tag, "rx", 0);
             gpui_svg_AddRoundRect(ic, x, y, w, h, rx);
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
         if (base::StrStartsWithI(tag, "polyline")) {
@@ -24492,7 +24513,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (pts) {
                 ParsePolyline(ic, pts, false);
             }
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
         if (base::StrStartsWithI(tag, "polygon")) {
@@ -24501,7 +24522,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (pts) {
                 ParsePolyline(ic, pts, true);
             }
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
         if (base::StrStartsWithI(tag, "line")) {
@@ -24512,7 +24533,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float y2 = AttrF(tag, "y2", 0);
             AddMove(ic, x1, y1);
             AddLine(ic, x2, y2);
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
         if (base::StrStartsWithI(tag, "circle")) {
@@ -24521,7 +24542,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float cy = AttrF(tag, "cy", 0);
             float r = AttrF(tag, "r", 0);
             gpui_svg_AddRoundRect(ic, cx - r, cy - r, r * 2, r * 2, r);
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
 
@@ -24529,7 +24550,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             int start = len(ic->ops);
             AddEllipse(ic, AttrF(tag, "cx", 0), AttrF(tag, "cy", 0),
                        AttrF(tag, "rx", 0), AttrF(tag, "ry", 0));
-            EndShape(ic, start, tag, gm);
+            EndShape(ic, start, tag, gm, gsw);
             continue;
         }
     }
@@ -24559,7 +24580,9 @@ static DrawOp PathOp(bool filled, bool stroked) {
 
 static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
     b->ViewBox(ic->vbX, ic->vbY, ic->vbW, ic->vbH);
-    b->StrokeWidth(ic->strokeW > 0 ? ic->strokeW : 2.f);
+    float rootW = ic->strokeW > 0 ? ic->strokeW : 1.f;
+    b->StrokeWidth(rootW);
+    float curW = rootW;
     if (!ic->hasShapePaint) {
         EmitOps(b, ic, 0, len(ic->ops));
         if (ic->filled || ic->stroked) {
@@ -24593,6 +24616,11 @@ static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
         }
 
         if (sh.strokePath) {
+            float w = sh.strokeW > 0 ? sh.strokeW : rootW;
+            if (w != curW) {
+                b->StrokeWidth(w);
+                curW = w;
+            }
             if (sh.hasStroke) {
                 b->Color(sh.stroke);
             }
@@ -25448,12 +25476,9 @@ void TestSimulateResize(Window* win, float w, float h) {
 
 static double NextDeadline(Window* win) {
     double soonest = WindowTimersDue(win);
-    if (win->anim || win->opts.anim || win->animFrame) {
-
-        double due = win->lastDrawTime + 0.016;
-        if (soonest < 0 || due < soonest) {
-            soonest = due;
-        }
+    double due = WindowFrameDue(win);
+    if (due >= 0 && (soonest < 0 || due < soonest)) {
+        soonest = due;
     }
     return soonest;
 }
@@ -30625,14 +30650,39 @@ bool BlinkVisible(App* app, EntityId handle) {
 
 static const double kAnimationFrameInterval = 0.016;
 
-static bool WindowAnimationDue(Window* win, double now) {
-    if (!win || !(win->anim || win->opts.anim || win->animFrame)) {
-        return false;
+static const double kDisplayPacedInterval = 0.1;
+
+static bool WindowAnimates(const Window* win) {
+    return win->anim || win->opts.anim || win->animFrame;
+}
+
+bool WindowWantsFrames(const Window* win) {
+    return win && (WindowAnimates(win) || len(win->nextFrame) > 0);
+}
+
+double WindowFrameDue(const Window* win) {
+    if (!WindowWantsFrames(win)) {
+        return -1;
     }
-    if (win->lastDrawTime <= 0) {
-        return true;
+    double last = std::max(win->lastDrawTime, win->lastFrameAt);
+    return last + (win->displayPaced ? kDisplayPacedInterval
+                                     : kAnimationFrameInterval);
+}
+
+int WindowSetDisplayPaced(Window* win, bool on, int ms) {
+    if (win->displayPaced == on) {
+        return ms;
     }
-    return now >= win->lastDrawTime + kAnimationFrameInterval;
+    win->displayPaced = on;
+    return ms > 0 ? WindowTimerMs(win) : ms;
+}
+
+static void WindowRunNextFrame(Window* win) {
+    Vec<Listener> due = win->nextFrame;
+    win->nextFrame.len = 0;
+    for (int i = 0; i < len(due) && !win->closed; i++) {
+        ListenerCall(win->app, win, due[i], nullptr);
+    }
 }
 
 double TimerNextDue(double now, int ms, bool repeat) {
@@ -30643,7 +30693,7 @@ double TimerNextDue(double now, int ms, bool repeat) {
     return (floor((now + period * 0.5) / period) + 1) * period;
 }
 
-void WindowTimerTick(Window* win) {
+static void WindowTick(Window* win, bool displayFrame) {
     if (!win) {
         return;
     }
@@ -30687,7 +30737,13 @@ void WindowTimerTick(Window* win) {
     }
     win->timers.len = keep;
 
-    bool continuousAnimationDue = WindowAnimationDue(win, now);
+    double frameDue = WindowFrameDue(win);
+    bool frameStarts = frameDue >= 0 && (displayFrame || frameDue <= now);
+    bool continuousAnimationDue = frameStarts && WindowAnimates(win);
+    if (frameStarts) {
+        win->lastFrameAt = now;
+        WindowRunNextFrame(win);
+    }
     if (continuousAnimationDue) {
         WindowSelectionAutoScrollTick(win);
     }
@@ -30702,6 +30758,14 @@ void WindowTimerTick(Window* win) {
         AppInvalidate(win);
     }
     PlatSetTimer(win, WindowTimerMs(win));
+}
+
+void WindowTimerTick(Window* win) {
+    WindowTick(win, false);
+}
+
+void WindowFrameTick(Window* win) {
+    WindowTick(win, true);
 }
 
 int WindowChromeHit(Window* win, float x, float y) {
@@ -30753,11 +30817,9 @@ int WindowTimerMs(Window* win) {
 
     double now = TimeNow();
     double soonest = -1;
-    if (win->anim || win->opts.anim || win->animFrame) {
+    if (WindowWantsFrames(win)) {
 
-        double target = (win->lastDrawTime > 0)
-                            ? (win->lastDrawTime + kAnimationFrameInterval)
-                            : now;
+        double target = WindowFrameDue(win);
         if (target < now) {
             target = now;
         }
@@ -30971,6 +31033,7 @@ void WindowClosed(Window* win) {
     win->closed = true;
     win->rendered.len = 0;
     win->timers.len = 0;
+    win->nextFrame.len = 0;
     if (!win->closeReapPending) {
         win->closeReapPending = true;
         if (len(gWindowsToReap) == 0) {
@@ -31226,6 +31289,14 @@ void WindowRequestAnimationFrame(Window* win) {
     }
     win->animFrame = true;
 
+    PlatSetTimer(win, WindowTimerMs(win));
+}
+
+void WindowOnNextFrame(Window* win, Listener l) {
+    if (!win || !l.IsValid()) {
+        return;
+    }
+    VecAppend(win->nextFrame, l);
     PlatSetTimer(win, WindowTimerMs(win));
 }
 
@@ -283564,6 +283635,8 @@ void PlatSetTimer(Window* win, int ms) {
     if (!win || !win->plat) {
         return;
     }
+
+    ms = WindowSetDisplayPaced(win, WindowWantsFrames(win), ms);
     win->plat->nextTick = ms > 0 ? TimeNow() + ms / 1000.0 : 0;
 }
 
@@ -284396,6 +284469,10 @@ static void Tick(void* arg) {
     for (int i = 0; i < app->windows.len; i++) {
         Window* w = app->windows[i];
         if (!w->plat || w->plat->nextTick <= 0) {
+            continue;
+        }
+        if (w->displayPaced) {
+            WindowFrameTick(w);
             continue;
         }
         if (now >= w->plat->nextTick) {
@@ -287443,14 +287520,101 @@ static UINT TimerDelay(int ms, bool animating) {
     return whole >= 1.0 ? (UINT)whole : 1;
 }
 
+static HWND gWakeHwnd = nullptr;
+static HANDLE gFrameClockOn = nullptr;
+static UINT gFrameMsg = 0;
+static App* gFrameApp = nullptr;
+
+static volatile LONG gFramePosted = 0;
+
+static DWORD WINAPI FrameClockThread(void*) {
+    for (;;) {
+        WaitForSingleObject(gFrameClockOn, INFINITE);
+        LARGE_INTEGER from, to, freq;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&from);
+        HRESULT hr = DwmFlush();
+        QueryPerformanceCounter(&to);
+
+        if (FAILED(hr) ||
+            (to.QuadPart - from.QuadPart) * 1000 < freq.QuadPart) {
+            Sleep(16);
+        }
+        HWND hwnd = gWakeHwnd;
+        if (!hwnd || InterlockedExchange(&gFramePosted, 1)) {
+            continue;
+        }
+        if (!PostMessageW(hwnd, gFrameMsg, 0, 0)) {
+            InterlockedExchange(&gFramePosted, 0);
+        }
+    }
+}
+
+static bool FrameClockStart(Window* win) {
+    if (!gWakeHwnd) {
+        return false;
+    }
+    gFrameApp = win->app;
+    if (!gFrameClockOn) {
+        HANDLE on = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!on) {
+            return false;
+        }
+        gFrameClockOn = on;
+        HANDLE thread =
+            CreateThread(nullptr, 0, FrameClockThread, nullptr, 0, nullptr);
+        if (!thread) {
+            CloseHandle(on);
+            gFrameClockOn = nullptr;
+            return false;
+        }
+        CloseHandle(thread);
+    }
+    SetEvent(gFrameClockOn);
+    return true;
+}
+
+static void OnDisplayFrame() {
+    App* app = gFrameApp;
+    bool more = false;
+    for (int i = 0; app && i < len(app->windows); i++) {
+        Window* win = app->windows[i];
+        if (!win || !win->plat || !win->displayPaced) {
+            continue;
+        }
+        more = true;
+
+        if (win->inDrawFrame) {
+            continue;
+        }
+        WindowFrameTick(win);
+
+        if (i >= len(app->windows) || app->windows[i] != win) {
+            continue;
+        }
+
+        if (win->dirty && Hwnd(win)) {
+            UpdateWindow(Hwnd(win));
+        }
+    }
+    if (!more && gFrameClockOn) {
+        ResetEvent(gFrameClockOn);
+    }
+
+    InterlockedExchange(&gFramePosted, 0);
+}
+
 void PlatSetTimer(Window* win, int ms) {
     HWND hwnd = Hwnd(win);
     if (!hwnd) {
         return;
     }
+    bool paced = WindowWantsFrames(win) && IsWindowVisible(hwnd) &&
+                 !IsIconic(hwnd) && FrameClockStart(win);
+    ms = WindowSetDisplayPaced(win, paced, ms);
     if (ms > 0) {
-        bool animating = win->anim || win->opts.anim || win->animFrame;
-        SetTimer(hwnd, 1, TimerDelay(ms, animating), nullptr);
+        bool byTimer = WindowWantsFrames(win) && !paced;
+        SetTimer(hwnd, 1, TimerDelay(ms, byTimer), nullptr);
     } else {
         KillTimer(hwnd, 1);
     }
@@ -288351,13 +288515,16 @@ ClipboardItem PlatClipboardGetItem(Arena* a, Window* win) {
     return out;
 }
 
-static HWND gWakeHwnd = nullptr;
 static UINT gWakeMsg = 0;
 static const wchar_t* kWakeClass = L"GpuiExecDispatch";
 
 static LRESULT CALLBACK WakeProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == gWakeMsg && gWakeMsg != 0) {
         ExecDrain();
+        return 0;
+    }
+    if (msg == gFrameMsg && gFrameMsg != 0) {
+        OnDisplayFrame();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -288369,6 +288536,7 @@ static void WakeInit() {
     }
 
     gWakeMsg = RegisterWindowMessageW(L"GpuiExecDrain");
+    gFrameMsg = RegisterWindowMessageW(L"GpuiDisplayFrame");
     static bool registered = false;
     if (!registered) {
         WNDCLASSEXW wc = {sizeof(wc)};
@@ -288386,8 +288554,15 @@ static void WakeShutdown() {
     if (!gWakeHwnd) {
         return;
     }
-    DestroyWindow(gWakeHwnd);
+    if (gFrameClockOn) {
+        ResetEvent(gFrameClockOn);
+    }
+    HWND hwnd = gWakeHwnd;
     gWakeHwnd = nullptr;
+    gFrameApp = nullptr;
+    DestroyWindow(hwnd);
+
+    InterlockedExchange(&gFramePosted, 0);
 }
 
 void PlatWake(App* app) {
