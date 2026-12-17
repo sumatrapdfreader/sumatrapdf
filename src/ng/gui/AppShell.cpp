@@ -1894,11 +1894,22 @@ gpc::PopupMenu* AppShellMenuPopup(gp::Ctx* cx, MenuModel* model, Str id, bool cu
     return menu;
 }
 
+// orig: with tabs in the title bar the menu bar is a toolbar that darkmodelib
+// draws, in its softer text color; the default theme doesn't go through it, nor
+// does the native menu bar of a window without tabs
+static gp::Rgba MenuBarTextColor(MainWindow* win, gp::Ctx* cx) {
+    if (!win->tabsInTitlebar || IsCurrentThemeDefault()) {
+        return gp::ThemeNow(cx->app).foreground;
+    }
+    return ToGpui(ThemeWindowDarkerTextColor());
+}
+
 // ng: AppMenuBar takes a plain title and builds its own text element (bar >
 // one column per menu > the title box > the text), so the underline is put
 // on that element after the fact; a title that is not where it is expected
 // stays plain
-static void UnderlineMenuBarTitle(gp::Ctx* cx, gp::El* bar, int barIdx, gp::Str label, const MenuAccelText& at) {
+static void UnderlineMenuBarTitle(gp::Ctx* cx, gp::El* bar, int barIdx, gp::Str label, const MenuAccelText& at,
+                                  gp::Rgba col) {
     if (at.underlineOff < 0 || !bar) {
         return;
     }
@@ -1914,7 +1925,7 @@ static void UnderlineMenuBarTitle(gp::Ctx* cx, gp::El* bar, int barIdx, gp::Str 
     auto* span = gp::ArenaNew<gp::TextSpan>(cx->a);
     span->lo = at.underlineOff;
     span->hi = at.underlineOff + at.underlineLen;
-    span->color = gp::ThemeNow(cx->app).foreground;
+    span->color = col;
     text->Underlines(span, 1);
 }
 
@@ -1928,6 +1939,16 @@ static void SizeMenuBarTitles(gp::El* bar) {
     for (gp::El* wrap = bar->first; wrap; wrap = wrap->next) {
         if (gp::El* box = wrap->first) {
             box->H(boxDy);
+        }
+    }
+}
+
+static void ColorMenuBarTitles(gp::El* bar, gp::Rgba col) {
+    for (gp::El* wrap = bar ? bar->first : nullptr; wrap; wrap = wrap->next) {
+        gp::El* box = wrap->first;
+        gp::El* text = box ? box->first : nullptr;
+        if (text && text->kind == gp::ElKind::Text) {
+            text->Fg(col);
         }
     }
 }
@@ -2214,8 +2235,10 @@ static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
     }
     gp::El* el = bar->IntoEl();
     SizeMenuBarTitles(el);
+    gp::Rgba titleCol = MenuBarTextColor(win, cx);
+    ColorMenuBarTitles(el, titleCol);
     for (int t = 0; cues && t < nTitles; t++) {
-        UnderlineMenuBarTitle(cx, el, t, titles[t].label, titles[t].at);
+        UnderlineMenuBarTitle(cx, el, t, titles[t].label, titles[t].at, titleCol);
     }
     if (self->menuArmedIdx >= 0 && !menuOpen) {
         HighlightMenuBarTitle(cx, el, self->menuArmedIdx);

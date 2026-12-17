@@ -11269,6 +11269,10 @@ enum DrawOp : uint8_t {
     kOpFillStrokePath = 17,
 
     kOpText = 18,
+
+    kOpStrokeRound = 19,
+
+    kOpOpacity = 20,
 };
 
 enum DrawOpTextFlag : uint8_t {
@@ -11307,6 +11311,8 @@ struct DrawOpsBuilder {
 
     void ViewBox(float x, float y, float w, float h);
     void StrokeWidth(float w);
+    void StrokeRound(bool round);
+    void Opacity(float o);
     void Color(Rgba c);
     void ColorReset();
     void Line(float x1, float y1, float x2, float y2);

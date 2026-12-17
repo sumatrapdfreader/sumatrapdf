@@ -3913,11 +3913,12 @@ const uint8_t kAssetIconsData[] = {
     0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0x60, 0x41, 0x0e, 0x00, 0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x0b, 0x00, 0x01, 0x00, 0x80, 0x40, 0x00, 0x00,
-    0xa8, 0x41, 0x0c, 0x00, 0x00, 0x00, 0xa8, 0x41, 0x01, 0x00, 0x90, 0x40, 0x0b, 0x00, 0x00, 0x00,
-    0x30, 0x41, 0x00, 0x00, 0xb0, 0x41, 0x0c, 0x00, 0xba, 0x3d, 0xad, 0x41, 0x8d, 0x84, 0x2d, 0x41,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x80, 0x3f, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00,
+    0x01, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa8, 0x41, 0x0c, 0x00, 0x00, 0x00, 0xa8, 0x41, 0x01, 0x00,
+    0x90, 0x40, 0x10, 0x00, 0x13, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x30, 0x41,
+    0x00, 0x00, 0xb0, 0x41, 0x0c, 0x00, 0xba, 0x3d, 0xad, 0x41, 0x8d, 0x84, 0x2d, 0x41, 0x10, 0x00,
     0x0b, 0x00, 0x9f, 0xa0, 0x8a, 0x41, 0x3d, 0x41, 0xb1, 0x41, 0x0c, 0x00, 0x00, 0x00, 0xac, 0x41,
-    0x00, 0x00, 0x8c, 0x41, 0x0f, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x8c, 0x41, 0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
     0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x00, 0xa8, 0x41, 0x00, 0x00,
@@ -4049,18 +4050,20 @@ const uint8_t kAssetIconsData[] = {
     0xe0, 0x40, 0x00, 0x00, 0x80, 0x40, 0x0e, 0x00, 0x10, 0x00, 0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
-    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x00, 0xe0, 0x40, 0x00, 0x00,
-    0x70, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00, 0xa0, 0x41, 0x0c, 0x00, 0x00, 0x00,
-    0x88, 0x41, 0x00, 0x00, 0x70, 0x41, 0x0b, 0x00, 0x00, 0x00, 0xe0, 0x40, 0x00, 0x00, 0x10, 0x41,
-    0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00, 0x80, 0x40, 0x0c, 0x00, 0x00, 0x00, 0x88, 0x41,
-    0x00, 0x00, 0x10, 0x41, 0x10, 0x00, 0x00, 0x00,
+    0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x14, 0x00, 0xcd, 0xcc, 0x4c, 0x3e, 0x0b, 0x00,
+    0x00, 0x00, 0xe0, 0x40, 0x00, 0x00, 0x70, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00,
+    0xa0, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x88, 0x41, 0x00, 0x00, 0x70, 0x41, 0x10, 0x00, 0x04, 0x00,
+    0x0b, 0x00, 0x00, 0x00, 0xe0, 0x40, 0x00, 0x00, 0x10, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x40, 0x41,
+    0x00, 0x00, 0x80, 0x40, 0x0c, 0x00, 0x00, 0x00, 0x88, 0x41, 0x00, 0x00, 0x10, 0x41, 0x10, 0x00,
+    0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
     0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0x00, 0x00, 0xe0, 0x40, 0x00, 0x00,
     0x70, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00, 0xa0, 0x41, 0x0c, 0x00, 0x00, 0x00,
-    0x88, 0x41, 0x00, 0x00, 0x70, 0x41, 0x0b, 0x00, 0x00, 0x00, 0xe0, 0x40, 0x00, 0x00, 0x10, 0x41,
-    0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00, 0x80, 0x40, 0x0c, 0x00, 0x00, 0x00, 0x88, 0x41,
-    0x00, 0x00, 0x10, 0x41, 0x10, 0x00, 0x00, 0x00,
+    0x88, 0x41, 0x00, 0x00, 0x70, 0x41, 0x10, 0x00, 0x14, 0x00, 0xcd, 0xcc, 0x4c, 0x3e, 0x0b, 0x00,
+    0x00, 0x00, 0xe0, 0x40, 0x00, 0x00, 0x10, 0x41, 0x0c, 0x00, 0x00, 0x00, 0x40, 0x41, 0x00, 0x00,
+    0x80, 0x40, 0x0c, 0x00, 0x00, 0x00, 0x88, 0x41, 0x00, 0x00, 0x10, 0x41, 0x10, 0x00, 0x04, 0x00,
+    0x00, 0x00,
 
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0x41, 0x00, 0x00,
     0xc0, 0x41, 0x02, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0b, 0x00, 0xa2, 0x45, 0x30, 0x41, 0x93, 0x18,
@@ -4586,7 +4589,7 @@ const uint8_t kAssetIconsData[] = {
     0xc0, 0x40, 0x00, 0x00, 0xc0, 0x40, 0x0c, 0x00, 0x00, 0x00, 0x90, 0x41, 0x00, 0x00, 0x90, 0x41,
     0x10, 0x00, 0x00, 0x00,
 };
-const int kAssetIconsDataLen = 33038;
+const int kAssetIconsDataLen = 33074;
 
 const char kAssetIconNames[] =
     "a-large-small\0"
@@ -4787,32 +4790,32 @@ const AssetIcon kAssetIcons[] = {
     {22096, 140},
     {22236, 232},
     {22468, 414},
-    {22882, 88},
-    {22970, 182},
-    {23152, 358},
-    {23510, 204},
-    {23714, 818},
-    {24532, 380},
-    {24912, 88},
-    {25000, 88},
-    {25088, 618},
-    {25706, 184},
-    {25890, 234},
-    {26124, 520},
-    {26644, 140},
-    {26784, 532},
-    {27316, 344},
-    {27660, 338},
-    {27998, 338},
-    {28336, 264},
-    {28600, 130},
-    {28730, 140},
-    {28870, 276},
-    {29146, 732},
-    {29878, 1044},
-    {30922, 496},
-    {31418, 1552},
-    {32970, 68},
+    {22882, 104},
+    {22986, 182},
+    {23168, 358},
+    {23526, 204},
+    {23730, 818},
+    {24548, 380},
+    {24928, 98},
+    {25026, 98},
+    {25124, 618},
+    {25742, 184},
+    {25926, 234},
+    {26160, 520},
+    {26680, 140},
+    {26820, 532},
+    {27352, 344},
+    {27696, 338},
+    {28034, 338},
+    {28372, 264},
+    {28636, 130},
+    {28766, 140},
+    {28906, 276},
+    {29182, 732},
+    {29914, 1044},
+    {30958, 496},
+    {31454, 1552},
+    {33006, 68},
 };
 const int kAssetIconsCount = 111;
 
@@ -5324,6 +5327,7 @@ struct DrawOpsExec {
     float ca = 1, sa = 0, mx = 0, my = 0;
 
     float strokeW = 2;
+    bool round = true;
     Rgba color = {};
 
     Path* path = nullptr;
@@ -5485,7 +5489,7 @@ struct DrawOpsExec {
             PathFill(ctx, path, color);
         }
         if (stroke) {
-            PathStroke(ctx, path, Stroke(), color, true);
+            PathStroke(ctx, path, Stroke(), color, round);
         }
         PathFree(path);
         path = nullptr;
@@ -5554,6 +5558,7 @@ static bool WalkDrawOps(DrawOpsExec& e, const void* data, int dataLen) {
     e.vbX = e.vbY = 0;
     e.vbW = e.vbH = 24;
     e.strokeW = 2;
+    e.round = true;
     e.color = t.grayscale ? Grayscale(t.color) : t.color;
     e.Rescale();
 
@@ -5577,6 +5582,14 @@ static bool WalkDrawOps(DrawOpsExec& e, const void* data, int dataLen) {
             case kOpStrokeWidth:
                 e.strokeW = r.F();
                 break;
+            case kOpStrokeRound:
+                e.round = r.F() != 0;
+                break;
+            case kOpOpacity: {
+                float o = std::min(std::max(r.F(), 0.f), 1.f);
+                e.color.a = (uint8_t)lroundf(e.color.a * o);
+                break;
+            }
             case kOpColor:
 
                 e.color = ColorFromU32(r.U32());
@@ -5790,6 +5803,23 @@ void DrawOpsBuilder::StrokeWidth(float w) {
         p[1] = (uint8_t)(op >> 8);
         memcpy(p + 2, &w, 4);
     }
+}
+
+static void AppendOpF(Vec<uint8_t>& data, DrawOp op, float v) {
+    uint16_t code = op;
+    uint8_t* p = VecAppendBlanks(data, 6);
+    if (p) {
+        memcpy(p, &code, 2);
+        memcpy(p + 2, &v, 4);
+    }
+}
+
+void DrawOpsBuilder::StrokeRound(bool round) {
+    AppendOpF(data, kOpStrokeRound, round ? 1.f : 0.f);
+}
+
+void DrawOpsBuilder::Opacity(float o) {
+    AppendOpF(data, kOpOpacity, o);
 }
 
 void DrawOpsBuilder::Color(Rgba c) {
@@ -23651,6 +23681,9 @@ struct SvgShape {
     bool hasStroke = false;
     Rgba stroke = {};
 
+    float fillOpacity = 1, strokeOpacity = 1;
+    bool strokeRound = true;
+
     float strokeW = 0;
 
     bool isText = false;
@@ -23674,6 +23707,8 @@ struct SvgIcon {
 
     bool filled = true;
     bool stroked = false;
+
+    bool strokeRound = false;
 
     bool hasShapePaint = false;
 
@@ -24138,6 +24173,37 @@ static TempStr GetAttrTemp(Str tag, const char* name) {
     return {};
 }
 
+static TempStr GetPropTemp(Str tag, const char* name) {
+    TempStr style = GetAttrTemp(tag, "style");
+    const char* p = style.s;
+    const char* end = p ? p + len(style) : p;
+    Str found;
+    while (p < end) {
+        const char* start = p;
+        while (p < end && *p != ';') {
+            p++;
+        }
+        const char* colon = start;
+        while (colon < p && *colon != ':') {
+            colon++;
+        }
+        if (colon < p &&
+            StrEqI(StrTrim(Str(start, (int)(colon - start))), name)) {
+            const char* v = colon + 1;
+            const char* ve = v;
+            while (ve < p && *ve != '!') {
+                ve++;
+            }
+            found = StrTrim(Str(v, (int)(ve - v)));
+        }
+        p++;
+    }
+    if (len(found) > 0) {
+        return StrDupTemp(found);
+    }
+    return GetAttrTemp(tag, name);
+}
+
 static float AttrF(Str tag, const char* name, float def) {
     TempStr value = GetAttrTemp(tag, name);
     if (!value) {
@@ -24146,11 +24212,234 @@ static float AttrF(Str tag, const char* name, float def) {
     return StrToFloatUnchecked(value);
 }
 
-static bool ParseSvgColor(Str s, Rgba* out) {
-    if (len(s) != 4 && len(s) != 7) {
+static const char kSvgColorNames[] =
+    "aliceblue\0"
+    "antiquewhite\0"
+    "aqua\0"
+    "aquamarine\0"
+    "azure\0"
+    "beige\0"
+    "bisque\0"
+    "black\0"
+    "blanchedalmond\0"
+    "blue\0"
+    "blueviolet\0"
+    "brown\0"
+    "burlywood\0"
+    "cadetblue\0"
+    "chartreuse\0"
+    "chocolate\0"
+    "coral\0"
+    "cornflowerblue\0"
+    "cornsilk\0"
+    "crimson\0"
+    "cyan\0"
+    "darkblue\0"
+    "darkcyan\0"
+    "darkgoldenrod\0"
+    "darkgray\0"
+    "darkgreen\0"
+    "darkgrey\0"
+    "darkkhaki\0"
+    "darkmagenta\0"
+    "darkolivegreen\0"
+    "darkorange\0"
+    "darkorchid\0"
+    "darkred\0"
+    "darksalmon\0"
+    "darkseagreen\0"
+    "darkslateblue\0"
+    "darkslategray\0"
+    "darkslategrey\0"
+    "darkturquoise\0"
+    "darkviolet\0"
+    "deeppink\0"
+    "deepskyblue\0"
+    "dimgray\0"
+    "dimgrey\0"
+    "dodgerblue\0"
+    "firebrick\0"
+    "floralwhite\0"
+    "forestgreen\0"
+    "fuchsia\0"
+    "gainsboro\0"
+    "ghostwhite\0"
+    "gold\0"
+    "goldenrod\0"
+    "gray\0"
+    "green\0"
+    "greenyellow\0"
+    "grey\0"
+    "honeydew\0"
+    "hotpink\0"
+    "indianred\0"
+    "indigo\0"
+    "ivory\0"
+    "khaki\0"
+    "lavender\0"
+    "lavenderblush\0"
+    "lawngreen\0"
+    "lemonchiffon\0"
+    "lightblue\0"
+    "lightcoral\0"
+    "lightcyan\0"
+    "lightgoldenrodyellow\0"
+    "lightgray\0"
+    "lightgreen\0"
+    "lightgrey\0"
+    "lightpink\0"
+    "lightsalmon\0"
+    "lightseagreen\0"
+    "lightskyblue\0"
+    "lightslategray\0"
+    "lightslategrey\0"
+    "lightsteelblue\0"
+    "lightyellow\0"
+    "lime\0"
+    "limegreen\0"
+    "linen\0"
+    "magenta\0"
+    "maroon\0"
+    "mediumaquamarine\0"
+    "mediumblue\0"
+    "mediumorchid\0"
+    "mediumpurple\0"
+    "mediumseagreen\0"
+    "mediumslateblue\0"
+    "mediumspringgreen\0"
+    "mediumturquoise\0"
+    "mediumvioletred\0"
+    "midnightblue\0"
+    "mintcream\0"
+    "mistyrose\0"
+    "moccasin\0"
+    "navajowhite\0"
+    "navy\0"
+    "oldlace\0"
+    "olive\0"
+    "olivedrab\0"
+    "orange\0"
+    "orangered\0"
+    "orchid\0"
+    "palegoldenrod\0"
+    "palegreen\0"
+    "paleturquoise\0"
+    "palevioletred\0"
+    "papayawhip\0"
+    "peachpuff\0"
+    "peru\0"
+    "pink\0"
+    "plum\0"
+    "powderblue\0"
+    "purple\0"
+    "rebeccapurple\0"
+    "red\0"
+    "rosybrown\0"
+    "royalblue\0"
+    "saddlebrown\0"
+    "salmon\0"
+    "sandybrown\0"
+    "seagreen\0"
+    "seashell\0"
+    "sienna\0"
+    "silver\0"
+    "skyblue\0"
+    "slateblue\0"
+    "slategray\0"
+    "slategrey\0"
+    "snow\0"
+    "springgreen\0"
+    "steelblue\0"
+    "tan\0"
+    "teal\0"
+    "thistle\0"
+    "tomato\0"
+    "turquoise\0"
+    "violet\0"
+    "wheat\0"
+    "white\0"
+    "whitesmoke\0"
+    "yellow\0"
+    "yellowgreen\0";
+static const uint32_t kSvgColors[] = {
+    0xf0f8ff, 0xfaebd7, 0x00ffff, 0x7fffd4, 0xf0ffff, 0xf5f5dc, 0xffe4c4,
+    0x000000, 0xffebcd, 0x0000ff, 0x8a2be2, 0xa52a2a, 0xdeb887, 0x5f9ea0,
+    0x7fff00, 0xd2691e, 0xff7f50, 0x6495ed, 0xfff8dc, 0xdc143c, 0x00ffff,
+    0x00008b, 0x008b8b, 0xb8860b, 0xa9a9a9, 0x006400, 0xa9a9a9, 0xbdb76b,
+    0x8b008b, 0x556b2f, 0xff8c00, 0x9932cc, 0x8b0000, 0xe9967a, 0x8fbc8f,
+    0x483d8b, 0x2f4f4f, 0x2f4f4f, 0x00ced1, 0x9400d3, 0xff1493, 0x00bfff,
+    0x696969, 0x696969, 0x1e90ff, 0xb22222, 0xfffaf0, 0x228b22, 0xff00ff,
+    0xdcdcdc, 0xf8f8ff, 0xffd700, 0xdaa520, 0x808080, 0x008000, 0xadff2f,
+    0x808080, 0xf0fff0, 0xff69b4, 0xcd5c5c, 0x4b0082, 0xfffff0, 0xf0e68c,
+    0xe6e6fa, 0xfff0f5, 0x7cfc00, 0xfffacd, 0xadd8e6, 0xf08080, 0xe0ffff,
+    0xfafad2, 0xd3d3d3, 0x90ee90, 0xd3d3d3, 0xffb6c1, 0xffa07a, 0x20b2aa,
+    0x87cefa, 0x778899, 0x778899, 0xb0c4de, 0xffffe0, 0x00ff00, 0x32cd32,
+    0xfaf0e6, 0xff00ff, 0x800000, 0x66cdaa, 0x0000cd, 0xba55d3, 0x9370db,
+    0x3cb371, 0x7b68ee, 0x00fa9a, 0x48d1cc, 0xc71585, 0x191970, 0xf5fffa,
+    0xffe4e1, 0xffe4b5, 0xffdead, 0x000080, 0xfdf5e6, 0x808000, 0x6b8e23,
+    0xffa500, 0xff4500, 0xda70d6, 0xeee8aa, 0x98fb98, 0xafeeee, 0xdb7093,
+    0xffefd5, 0xffdab9, 0xcd853f, 0xffc0cb, 0xdda0dd, 0xb0e0e6, 0x800080,
+    0x663399, 0xff0000, 0xbc8f8f, 0x4169e1, 0x8b4513, 0xfa8072, 0xf4a460,
+    0x2e8b57, 0xfff5ee, 0xa0522d, 0xc0c0c0, 0x87ceeb, 0x6a5acd, 0x708090,
+    0x708090, 0xfffafa, 0x00ff7f, 0x4682b4, 0xd2b48c, 0x008080, 0xd8bfd8,
+    0xff6347, 0x40e0d0, 0xee82ee, 0xf5deb3, 0xffffff, 0xf5f5f5, 0xffff00,
+    0x9acd32};
+
+static bool ParseSvgRgbFunc(Str s, Rgba* out) {
+    const char* p = s.s;
+    const char* end = s.s + len(s);
+    while (p < end && *p != '(') {
+        p++;
+    }
+    float v[4] = {0, 0, 0, 1};
+    int n = 0;
+    while (p < end && n < 4) {
+        p++;
+        while (p < end && (*p == ' ' || *p == ',' || *p == '/')) {
+            p++;
+        }
+        PathScan sc{p, end};
+        if (!ParseNum(&sc, &v[n])) {
+            break;
+        }
+        p = sc.p;
+        if (p < end && *p == '%') {
+            v[n] *= n < 3 ? 2.55f : 0.01f;
+            p++;
+        }
+        n++;
+        if (p < end && *p == ')') {
+            break;
+        }
+        p--;
+    }
+    if (n < 3) {
         return false;
     }
-    return RgbaParseHex(s, out);
+    v[3] *= 255;
+    uint8_t c[4];
+    for (int i = 0; i < 4; i++) {
+        c[i] = (uint8_t)lroundf(ClampF(v[i], 0, 255));
+    }
+    *out = Rgba{c[0], c[1], c[2], c[3]};
+    return true;
+}
+
+static bool ParseSvgColor(Str s, Rgba* out) {
+    s = StrTrim(s);
+    if (len(s) > 0 && s.s[0] == '#') {
+        return (len(s) == 4 || len(s) == 7) && RgbaParseHex(s, out);
+    }
+    if (base::StrStartsWithI(s, "rgb")) {
+        return ParseSvgRgbFunc(s, out);
+    }
+    int i = SeqStrIndexIS(kSvgColorNames, s);
+    if (i < 0) {
+        return false;
+    }
+    uint32_t c = kSvgColors[i];
+    *out = Rgba{(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, 255};
+    return true;
 }
 
 static bool ParseSvgPaint(const SvgIcon* ic, Str v, Rgba* out) {
@@ -24279,16 +24568,98 @@ static SvgMatrix ParseTransform(Str s) {
     return out;
 }
 
-static void EndShape(SvgIcon* ic, int start, Str tag, const SvgMatrix& m,
-                     float groupStrokeW) {
+struct SvgPaint {
+    bool on = false;
+    bool has = false;
+    Rgba color = {};
+};
+
+static void RefinePaint(const SvgIcon* ic, Str tag, const char* name,
+                        bool container, SvgPaint* paint) {
+    TempStr v = GetPropTemp(tag, name);
+    if (!v || StrEqI(v, "inherit")) {
+        return;
+    }
+    *paint = {};
+    if (StrEqI(v, "none") || StrEqI(v, "transparent")) {
+        return;
+    }
+    paint->on = true;
+    paint->has = ParseSvgPaint(ic, v, &paint->color);
+    const Rgba& c = paint->color;
+    if (container && paint->has && !c.r && !c.g && !c.b && c.a == 255) {
+        paint->has = false;
+    }
+}
+
+static float RefineOpacity(Str tag, const char* name, float def) {
+    TempStr v = GetPropTemp(tag, name);
+    if (!v) {
+        return def;
+    }
+    float o = StrToFloatUnchecked(v);
+    if (v.s[len(v) - 1] == '%') {
+        o *= 0.01f;
+    }
+    return ClampF(o, 0, 1);
+}
+
+struct SvgCtx {
+    SvgMatrix m;
+    SvgPaint fillPaint = {true, false, {}};
+    SvgPaint strokePaint;
+    float fillOpacity = 1, strokeOpacity = 1;
+
+    float opacity = 1;
+    bool roundCap = false, roundJoin = false;
+    float fontSize = 0;
+    float x = 0, y = 0;
+    float textLength = 0;
+
+    float strokeW = 0;
+    uint32_t anchor = kTextAnchorStart;
+    bool bold = false;
+    bool hasFill = false;
+    Rgba fill = {};
+
+    bool filtered = false;
+};
+
+static void RefineCtxPaint(const SvgIcon* ic, Str tag, bool container,
+                           SvgCtx* cur) {
+    RefinePaint(ic, tag, "fill", container, &cur->fillPaint);
+    RefinePaint(ic, tag, "stroke", container, &cur->strokePaint);
+    cur->fillOpacity = RefineOpacity(tag, "fill-opacity", cur->fillOpacity);
+    cur->strokeOpacity =
+        RefineOpacity(tag, "stroke-opacity", cur->strokeOpacity);
+    cur->opacity *= RefineOpacity(tag, "opacity", 1);
+    TempStr v = GetPropTemp(tag, "stroke-linecap");
+    if (v) {
+
+        cur->roundCap = StrEqI(v, "round") || StrEqI(v, "square");
+    }
+    v = GetPropTemp(tag, "stroke-linejoin");
+    if (v) {
+        cur->roundJoin = StrEqI(v, "round");
+    }
+    v = GetPropTemp(tag, "stroke-width");
+    if (v) {
+        float w = StrToFloatUnchecked(v);
+        if (w > 0) {
+            cur->strokeW = w;
+        }
+    }
+}
+
+static void EndShape(SvgIcon* ic, int start, Str tag, const SvgCtx& outer) {
     if (len(ic->ops) <= start) {
         return;
     }
 
     TempStr own = GetAttrTemp(tag, "transform");
-    SvgMatrix full = m;
+    SvgMatrix full = outer.m;
     if (own) {
-        full = MatMul(m, ParseTransform(own));
+        full = MatMul(full, ParseTransform(own));
     }
     if (!full.IsIdentity()) {
         for (int i = start; i < len(ic->ops); i++) {
@@ -24306,29 +24677,27 @@ static void EndShape(SvgIcon* ic, int start, Str tag, const SvgMatrix& m,
     SvgShape sh;
     sh.start = start;
     sh.count = len(ic->ops) - start;
-    sh.fillPath = ic->filled;
-    sh.strokePath = ic->stroked;
-    TempStr fill = GetAttrTemp(tag, "fill");
-    if (fill) {
-        ic->hasShapePaint = true;
-        sh.fillPath = !StrEqI(fill, "none");
-        if (sh.fillPath && ParseSvgPaint(ic, fill, &sh.fill)) {
-            sh.hasFill = true;
-        }
-    }
-    TempStr stroke = GetAttrTemp(tag, "stroke");
-    if (stroke) {
-        ic->hasShapePaint = true;
-        sh.strokePath = !StrEqI(stroke, "none");
-        if (sh.strokePath && ParseSvgPaint(ic, stroke, &sh.stroke)) {
-            sh.hasStroke = true;
-        }
-    }
+    SvgCtx cur = outer;
+    RefineCtxPaint(ic, tag, false, &cur);
+    sh.fillOpacity = cur.fillOpacity * cur.opacity;
+    sh.strokeOpacity = cur.strokeOpacity * cur.opacity;
+    sh.fillPath = cur.fillPaint.on && sh.fillOpacity > 0;
+    sh.hasFill = cur.fillPaint.has;
+    sh.fill = cur.fillPaint.color;
+    sh.strokePath = cur.strokePaint.on && sh.strokeOpacity > 0;
+    sh.hasStroke = cur.strokePaint.has;
+    sh.stroke = cur.strokePaint.color;
+    sh.strokeW = cur.strokeW;
+    sh.strokeRound = cur.roundCap || cur.roundJoin;
 
-    float sw = AttrF(tag, "stroke-width", 0);
-    sh.strokeW = sw > 0 ? sw : groupStrokeW;
-
-    if (sh.strokePath && sh.strokeW > 0 && sh.strokeW != ic->strokeW) {
+    bool fades = (sh.fillPath && sh.fillOpacity < 1) ||
+                 (sh.strokePath && sh.strokeOpacity < 1);
+    bool strokeDiffers =
+        sh.strokePath && (sh.strokeRound != ic->strokeRound ||
+                          (sh.strokeW > 0 && sh.strokeW != ic->strokeW));
+    if (GetPropTemp(tag, "fill") || GetPropTemp(tag, "stroke") ||
+        sh.fillPath != ic->filled || sh.strokePath != ic->stroked ||
+        sh.hasFill || sh.hasStroke || fades || strokeDiffers) {
         ic->hasShapePaint = true;
     }
     VecAppend(ic->shapes, sh);
@@ -24372,52 +24741,31 @@ static bool IsTagNamed(const char* name, const char* end, const char* lit) {
            after == '\n' || after == '\r';
 }
 
-struct SvgCtx {
-    SvgMatrix m;
-    float fontSize = 0;
-    float x = 0, y = 0;
-    float textLength = 0;
-
-    float strokeW = 0;
-    uint32_t anchor = kTextAnchorStart;
-    bool bold = false;
-    bool hasFill = false;
-    Rgba fill = {};
-
-    bool filtered = false;
-};
-
 static SvgCtx RefineCtx(const SvgIcon* ic, const SvgCtx& outer, Str tag) {
     SvgCtx cur = outer;
     TempStr tr = GetAttrTemp(tag, "transform");
     if (tr) {
         cur.m = MatMul(cur.m, ParseTransform(tr));
     }
-    TempStr value = GetAttrTemp(tag, "font-size");
+    TempStr value = GetPropTemp(tag, "font-size");
     if (value) {
         float v = StrToFloatUnchecked(value);
         if (v > 0) {
             cur.fontSize = v;
         }
     }
-    value = GetAttrTemp(tag, "stroke-width");
-    if (value) {
-        float v = StrToFloatUnchecked(value);
-        if (v > 0) {
-            cur.strokeW = v;
-        }
-    }
-    value = GetAttrTemp(tag, "font-weight");
+    RefineCtxPaint(ic, tag, true, &cur);
+    value = GetPropTemp(tag, "font-weight");
     if (value) {
         cur.bold = StrEqI(value, "bold") || StrToIntUnchecked(value) >= 600;
     }
-    value = GetAttrTemp(tag, "text-anchor");
+    value = GetPropTemp(tag, "text-anchor");
     if (value) {
         cur.anchor = StrEqI(value, "middle") ? kTextAnchorMiddle
                      : StrEqI(value, "end")  ? kTextAnchorEnd
                                              : kTextAnchorStart;
     }
-    value = GetAttrTemp(tag, "fill");
+    value = GetPropTemp(tag, "fill");
     if (value) {
         Rgba c;
         if (ParseSvgPaint(ic, value, &c)) {
@@ -24425,7 +24773,7 @@ static SvgCtx RefineCtx(const SvgIcon* ic, const SvgCtx& outer, Str tag) {
             cur.fill = c;
         }
     }
-    value = GetAttrTemp(tag, "fill-opacity");
+    value = GetPropTemp(tag, "fill-opacity");
     if (value) {
         float o = StrToFloatUnchecked(value);
         o = ClampF(o, 0, 1);
@@ -24507,6 +24855,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
 
     ic->filled = true;
     ic->stroked = false;
+    ic->strokeRound = false;
     ic->hasShapePaint = false;
     ic->hasText = false;
     VecReset(ic->gradients);
@@ -24521,7 +24870,8 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
     constexpr int kMaxGroupDepth = 16;
     SvgCtx gstack[kMaxGroupDepth];
     int gdepth = 0;
-    const SvgCtx kRootCtx;
+
+    SvgCtx rootCtx;
 
     int gradIx = -1;
     while (p < end) {
@@ -24594,11 +24944,11 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (gradIx >= 0 && gradIx < len(ic->gradients) &&
                 !ic->gradients[gradIx].hasColor &&
                 IsTagNamed(tagStart, tagStart + len(tag), "stop")) {
-                TempStr stop = GetAttrTemp(tag, "stop-color");
+                TempStr stop = GetPropTemp(tag, "stop-color");
                 Rgba c;
                 if (stop && ParseSvgColor(stop, &c)) {
 
-                    stop = GetAttrTemp(tag, "stop-opacity");
+                    stop = GetPropTemp(tag, "stop-opacity");
                     if (stop) {
                         float o = StrToFloatUnchecked(stop);
                         o = ClampF(o, 0, 1);
@@ -24613,7 +24963,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
 
         const SvgCtx& outer = gdepth > 0 && gdepth <= kMaxGroupDepth
                                   ? gstack[gdepth - 1]
-                                  : kRootCtx;
+                                  : rootCtx;
         if (IsGroupTag(tagStart, tagStart + len(tag))) {
             if (!selfClosing) {
                 SvgCtx cur = RefineCtx(ic, outer, tag);
@@ -24638,10 +24988,6 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             }
             continue;
         }
-
-        const SvgMatrix& gm = outer.m;
-        float gsw = outer.strokeW;
-
         if (base::StrStartsWithI(tag, "svg")) {
             TempStr viewBox = GetAttrTemp(tag, "viewBox");
             if (viewBox) {
@@ -24664,18 +25010,17 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
                     ic->vbH = h;
                 }
             }
-            float sw = AttrF(tag, "stroke-width", 0);
-            if (sw > 0) {
-                ic->strokeW = sw;
+            SvgCtx cur = RefineCtx(ic, SvgCtx(), tag);
+
+            cur.x = cur.y = cur.textLength = 0;
+            cur.hasFill = cur.hasFill && cur.fillPaint.has;
+            rootCtx = cur;
+            if (cur.strokeW > 0) {
+                ic->strokeW = cur.strokeW;
             }
-            TempStr fill = GetAttrTemp(tag, "fill");
-            if (fill) {
-                ic->filled = !StrEqI(fill, "none");
-            }
-            TempStr stroke = GetAttrTemp(tag, "stroke");
-            if (stroke) {
-                ic->stroked = !StrEqI(stroke, "none");
-            }
+            ic->filled = cur.fillPaint.on;
+            ic->stroked = cur.strokePaint.on;
+            ic->strokeRound = cur.roundCap || cur.roundJoin;
             continue;
         }
         if (base::StrStartsWithI(tag, "path")) {
@@ -24684,7 +25029,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (d) {
                 ParsePathD(ic, d);
             }
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
         if (base::StrStartsWithI(tag, "rect")) {
@@ -24695,7 +25040,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float h = AttrF(tag, "height", 0);
             float rx = AttrF(tag, "rx", 0);
             gpui_svg_AddRoundRect(ic, x, y, w, h, rx);
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
         if (base::StrStartsWithI(tag, "polyline")) {
@@ -24704,7 +25049,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (pts) {
                 ParsePolyline(ic, pts, false);
             }
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
         if (base::StrStartsWithI(tag, "polygon")) {
@@ -24713,7 +25058,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             if (pts) {
                 ParsePolyline(ic, pts, true);
             }
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
         if (base::StrStartsWithI(tag, "line")) {
@@ -24724,7 +25069,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float y2 = AttrF(tag, "y2", 0);
             AddMove(ic, x1, y1);
             AddLine(ic, x2, y2);
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
         if (base::StrStartsWithI(tag, "circle")) {
@@ -24733,7 +25078,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             float cy = AttrF(tag, "cy", 0);
             float r = AttrF(tag, "r", 0);
             gpui_svg_AddRoundRect(ic, cx - r, cy - r, r * 2, r * 2, r);
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
 
@@ -24741,7 +25086,7 @@ static void ParseSvg(Str xml, SvgIcon* ic) {
             int start = len(ic->ops);
             AddEllipse(ic, AttrF(tag, "cx", 0), AttrF(tag, "cy", 0),
                        AttrF(tag, "rx", 0), AttrF(tag, "ry", 0));
-            EndShape(ic, start, tag, gm, gsw);
+            EndShape(ic, start, tag, outer);
             continue;
         }
     }
@@ -24775,6 +25120,9 @@ static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
     b->StrokeWidth(rootW);
     float curW = rootW;
     if (!ic->hasShapePaint) {
+        if (ic->stroked && !ic->strokeRound) {
+            b->StrokeRound(false);
+        }
         EmitOps(b, ic, 0, len(ic->ops));
         if (ic->filled || ic->stroked) {
             b->Op(PathOp(ic->filled, ic->stroked));
@@ -24782,6 +25130,7 @@ static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
         b->End();
         return;
     }
+    bool curRound = true;
     for (int i = 0; i < len(ic->shapes); i++) {
         const SvgShape& sh = ic->shapes[i];
         if (sh.isText) {
@@ -24799,9 +25148,12 @@ static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
             if (sh.hasFill) {
                 b->Color(sh.fill);
             }
+            if (sh.fillOpacity < 1) {
+                b->Opacity(sh.fillOpacity);
+            }
             EmitOps(b, ic, sh.start, sh.start + sh.count);
             b->Op(kOpFillPath);
-            if (sh.hasFill) {
+            if (sh.hasFill || sh.fillOpacity < 1) {
                 b->ColorReset();
             }
         }
@@ -24812,12 +25164,19 @@ static void EncodeIcon(const SvgIcon* ic, DrawOpsBuilder* b) {
                 b->StrokeWidth(w);
                 curW = w;
             }
+            if (sh.strokeRound != curRound) {
+                b->StrokeRound(sh.strokeRound);
+                curRound = sh.strokeRound;
+            }
             if (sh.hasStroke) {
                 b->Color(sh.stroke);
             }
+            if (sh.strokeOpacity < 1) {
+                b->Opacity(sh.strokeOpacity);
+            }
             EmitOps(b, ic, sh.start, sh.start + sh.count);
             b->Op(kOpStrokePath);
-            if (sh.hasStroke) {
+            if (sh.hasStroke || sh.strokeOpacity < 1) {
                 b->ColorReset();
             }
         }
