@@ -21,7 +21,6 @@
 #pragma pop_macro("NTDDI_VERSION")
 #include <dwmapi.h>
 #include <shlobj.h> // IDragSourceHelper for image drag thumbnails
-#pragma comment(lib, "winmm.lib")
 
 #include "gui/UIModels.h"
 #include "gui/Gfx.h"
