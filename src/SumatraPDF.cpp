@@ -3325,14 +3325,13 @@ void UpdateAfterThemeChange() {
     UpdateDocumentColors();
 }
 
-void ReloadSettingsUpdateWindows(bool showToolbarBefore) {
+void ReloadSettingsUpdateWindows() {
     // the palette's and favorites dialog's rows point into the old gSettings
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
-        if (gSettings->showToolbar != showToolbarBefore) {
-            ShowOrHideToolbar(win);
-        }
+        // does nothing if the mode didn't change
+        ShowOrHideToolbar(win);
         UpdateFavoritesTree(win);
         UpdateControlsColors(win);
         if (DisplayModel* dm = win->AsFixed()) {
@@ -12890,6 +12889,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdSetMouseMode:
             RunSetMouseModeCmd(win, cmd);
+            break;
+
+        case CmdSetToolbarMode:
+            RunSetToolbarModeCmd(win, cmd);
             break;
 
         case CmdNavigateBack:

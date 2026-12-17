@@ -27,6 +27,7 @@ extern MenuDef menuDefOcr[];
 extern MenuDef menuDefZoom[];
 extern MenuDef menuDefThemes[];
 extern MenuDef menuDefMouseMode[];
+extern MenuDef menuDefToolbarMode[];
 extern MenuDef menuDefSettings[];
 extern MenuDef menuDefTabGroups[];
 extern MenuDef menuDefFavorites[];

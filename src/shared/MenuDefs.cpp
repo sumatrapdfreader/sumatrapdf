@@ -245,7 +245,7 @@ MenuDef menuDefShow[] = {
     },
     {
         TrN("T&oolbar"),
-        CmdToggleToolbar,
+        menuDefToolbarMode,
     },
     {
         TrN("&Menu Bar"),
@@ -686,6 +686,14 @@ MenuDef menuDefThemes[] = {
 
 // filled with a [CmdSetMouseMode <mode>] command for each mode
 MenuDef menuDefMouseMode[] = {
+    {
+        {},
+        0,
+    },
+};
+
+// filled with a [CmdSetToolbarMode <mode>] command for each mode
+MenuDef menuDefToolbarMode[] = {
     {
         {},
         0,

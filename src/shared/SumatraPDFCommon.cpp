@@ -118,6 +118,7 @@
 #include "PerfLog.h"
 #include "SumatraPDFCommon.h"
 #include "MouseMode.h"
+#include "ToolbarCommon.h"
 #include "RestrictedUseConfig.h"
 #include "VirtualDesktop.h"
 
@@ -169,6 +170,8 @@ FileEBookUI* GetFileEBookUI(Str filePath) {
 }
 
 static void TranslateMouseModeCommandNames();
+static void TranslateToolbarModeCommandNames();
+static void SetToolbarModeForWindow(MainWindow* win, int mode);
 
 void SetCurrentLang(Str langCode) {
     if (len(langCode) == 0) {
@@ -180,6 +183,7 @@ void SetCurrentLang(Str langCode) {
     // their names are made when the settings load (#6713)
     TranslateThemeCommandNames();
     TranslateMouseModeCommandNames();
+    TranslateToolbarModeCommandNames();
 }
 
 void InitializePolicies(bool restrict) {
@@ -339,11 +343,7 @@ SeqStrings gToolbarModeNames = "show\0hide\0overlay\0";
 
 int ToolbarModeFromPrefs() {
     int idx = SeqStrIndexIS(gToolbarModeNames, gSettings->toolbar);
-    if (idx < 0) {
-        // not set / invalid: derive from the legacy showToolbar bool
-        idx = gSettings->showToolbar ? kToolbarShow : kToolbarHide;
-    }
-    return idx;
+    return idx < 0 ? kToolbarShow : idx;
 }
 
 bool ToolbarModeIsHidden() {
@@ -363,11 +363,13 @@ void SetToolbarMode(int mode) {
 
 int FullscreenToolbarModeFromPrefs() {
     int idx = SeqStrIndexIS(gToolbarModeNames, gSettings->fullscreen.toolbar);
-    if (idx < 0) {
-        // not set / invalid: derive from the legacy Fullscreen.ShowToolbar bool
-        idx = gSettings->fullscreen.showToolbar ? kToolbarShow : kToolbarHide;
-    }
-    return idx;
+    return idx < 0 ? kToolbarHide : idx;
+}
+
+// the ShowToolbar bools are what 3.6 reads: keep them the same as the modes
+void SyncLegacyToolbarSettings() {
+    gSettings->showToolbar = ToolbarModeFromPrefs() != kToolbarHide;
+    gSettings->fullscreen.showToolbar = FullscreenToolbarModeFromPrefs() != kToolbarHide;
 }
 
 void SetFullscreenToolbarMode(int mode) {
@@ -2030,6 +2032,66 @@ void RunSetMouseModeCmd(MainWindow* win, CustomCommand* cmd) {
     }
 }
 
+// --- toolbar mode ---
+
+// [CmdSetToolbarMode <mode>] for each kToolbar* mode
+static int gToolbarModeCmdIds[dimofi(kToolbarModesInMenu)];
+
+Str ToolbarModeDisplayName(int mode) {
+    switch (mode) {
+        case kToolbarOverlay:
+            return Tr("Overlay");
+        case kToolbarHide:
+            return Tr("Hide");
+        default:
+            return Tr("Show");
+    }
+}
+
+static TempStr ToolbarModeCommandNameTemp(int mode) {
+    return fmt(Tr("Toolbar: %s").s, ToolbarModeDisplayName(mode));
+}
+
+// the UI language changed
+static void TranslateToolbarModeCommandNames() {
+    for (int mode : kToolbarModesInMenu) {
+        if (CustomCommand* cmd = FindCustomCommand(gToolbarModeCmdIds[mode])) {
+            SetCustomCommandName(cmd, ToolbarModeCommandNameTemp(mode));
+        }
+    }
+}
+
+// in the order of the menu: it checks a range of these ids
+void CreateToolbarModeCommands() {
+    for (int mode : kToolbarModesInMenu) {
+        Str modeStr = SeqStrByIndex(gToolbarModeNames, mode);
+        auto* args = NewStringArg(kCmdArgMode, modeStr);
+        TempStr definition = str::JoinTemp(StrL("CmdSetToolbarMode "), modeStr);
+        TempStr name = ToolbarModeCommandNameTemp(mode);
+        gToolbarModeCmdIds[mode] = CreateCustomCommand(definition, CmdSetToolbarMode, args, name)->id;
+    }
+}
+
+int ToolbarModeCmdId(int mode) {
+    return gToolbarModeCmdIds[mode];
+}
+
+// [CmdSetToolbarMode overlay] sets the mode (in fullscreen that of fullscreen),
+// without an argument it goes to the next one
+void RunSetToolbarModeCmd(MainWindow* win, CustomCommand* cmd) {
+    Str s = GetCommandStringArg(cmd, kCmdArgMode, {});
+    if (len(s) == 0) {
+        OnMenuViewShowHideToolbar(win);
+        return;
+    }
+    int mode = SeqStrIndexIS(gToolbarModeNames, s);
+    if (mode < 0) {
+        MaybeDelayedWarningNotification(fmt("CmdSetToolbarMode: unknown mode '%s', use show, overlay or hide", s));
+        return;
+    }
+    SetToolbarModeForWindow(win, mode);
+}
+
 // A toggle command given the state it is already in, e.g. [CmdToggleToolbar off]
 // with the toolbar hidden, does nothing (#5067).
 bool ToggleCmdIsNoOp(MainWindow* win, CustomCommand* cmd, int cmdId) {
@@ -3335,33 +3397,31 @@ void DeleteCurrentFileAndOpenNext(MainWindow* win) {
     str::Free(path);
 }
 
-void OnMenuViewShowHideToolbar(MainWindow* win) {
+// fullscreen has a mode of its own
+static void SetToolbarModeForWindow(MainWindow* win, int mode) {
     if (win->IsFullScreen()) {
-        int mode = FullscreenToolbarModeFromPrefs();
-        int next = kToolbarShow;
-        if (mode == kToolbarShow) {
-            next = kToolbarOverlay;
-        } else if (mode == kToolbarOverlay) {
-            next = kToolbarHide;
-        }
-        SetFullscreenToolbarMode(next);
-    } else if (win->IsCurrentTabAbout()) {
-        int mode = ToolbarModeFromPrefs();
-        SetToolbarMode(mode == kToolbarHide ? kToolbarShow : kToolbarHide);
+        SetFullscreenToolbarMode(mode);
     } else {
-        int mode = ToolbarModeFromPrefs();
-        int next = kToolbarShow;
-        if (mode == kToolbarShow) {
-            next = kToolbarOverlay;
-        } else if (mode == kToolbarOverlay) {
-            next = kToolbarHide;
-        }
-        SetToolbarMode(next);
+        SetToolbarMode(mode);
     }
     for (MainWindow* w : gWindows) {
         ShowOrHideToolbar(w);
         ToolbarModeApplied(w);
     }
+}
+
+void OnMenuViewShowHideToolbar(MainWindow* win) {
+    int mode = ToolbarModeForWindow(win);
+    int next = kToolbarShow;
+    if (!win->IsFullScreen() && win->IsCurrentTabAbout()) {
+        // overlay looks like hide there
+        next = mode == kToolbarHide ? kToolbarShow : kToolbarHide;
+    } else if (mode == kToolbarShow) {
+        next = kToolbarOverlay;
+    } else if (mode == kToolbarOverlay) {
+        next = kToolbarHide;
+    }
+    SetToolbarModeForWindow(win, next);
 }
 
 // Unconditionally delete all local copies of comic-book archives that were
@@ -4006,7 +4066,7 @@ bool SetupPluginMode(Flags& i) {
     // don't allow tabbed navigation
     gSettings->useTabs = false;
     // always display the toolbar when embedded (as there's no menubar in that case)
-    gSettings->showToolbar = true;
+    SetToolbarMode(kToolbarShow);
     // never allow esc as a shortcut to quit
     gSettings->escToExit = false;
     // never show the sidebar by default

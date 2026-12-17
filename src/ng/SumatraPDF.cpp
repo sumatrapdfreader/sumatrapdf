@@ -382,14 +382,14 @@ void ApplySettingsToWindowsUi() {
 // ng: the window half of orig's ReloadSettings(), after LoadSettings().
 // UpdateControlsColors has no counterpart: every element reads the theme on
 // the next frame. SetUiDpi and the relayout are in ApplySettingsToWindowsUi().
-void ReloadSettingsUpdateWindows(bool showToolbarBefore) {
+void ReloadSettingsUpdateWindows() {
     // its favorites and file history rows point into the old gSettings
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
-        if (gSettings->showToolbar != showToolbarBefore) {
-            ShowOrHideToolbar(win);
-        }
+        // does nothing if the mode didn't change
+        ShowOrHideToolbar(win);
+        AppShellSyncCanvasSize(win);
         UpdateFavoritesTree(win);
         win->RedrawAll(true);
     }
@@ -7545,6 +7545,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdSetMouseMode:
             RunSetMouseModeCmd(win, cmd);
+            break;
+
+        case CmdSetToolbarMode:
+            RunSetToolbarModeCmd(win, cmd);
             break;
 
         case CmdChangeBackgroundColor:

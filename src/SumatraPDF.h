@@ -177,6 +177,13 @@ bool ToolbarModeIsHidden();
 void SetToolbarMode(int mode);
 int FullscreenToolbarModeFromPrefs();
 void SetFullscreenToolbarMode(int mode);
+void SyncLegacyToolbarSettings();
+// the modes in the order of the menu
+constexpr int kToolbarModesInMenu[] = {kToolbarShow, kToolbarOverlay, kToolbarHide};
+void CreateToolbarModeCommands();
+int ToolbarModeCmdId(int mode);
+Str ToolbarModeDisplayName(int mode);
+void RunSetToolbarModeCmd(MainWindow* win, CustomCommand* cmd);
 
 // toolbar position values: "top\0bottom\0"
 constexpr int kToolbarTop = 0;

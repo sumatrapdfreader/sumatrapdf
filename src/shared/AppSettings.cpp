@@ -71,7 +71,7 @@
 #endif
 #include "AppSettings.h"
 #include "MouseMode.h"
-void ReloadSettingsUpdateWindows(bool showToolbarBefore);
+void ReloadSettingsUpdateWindows();
 #if defined(SUMATRA_NG)
 void HomePageInvalidateLayoutCache();
 int CmdIdFromVirtualZoom(float virtualZoom); // Menu.h
@@ -174,6 +174,27 @@ static bool MigrateDocumentColorsFollowThemeSetting(Str prefsData) {
         return true;
     }
     return false;
+}
+
+// 3.6 had only the ShowToolbar bools. Toolbar and Fullscreen.Toolbar have
+// defaults, so whether the file sets them has to be checked in the file (#6714).
+static bool MigrateToolbarSettings(Str prefsData) {
+    SquareTreeNode* root = len(prefsData) > 0 ? ParseSquareTree(prefsData) : nullptr;
+    if (!root) {
+        return false;
+    }
+    bool migrated = false;
+    if (str::IsNull(root->GetValue(StrL("Toolbar"))) && !gSettings->showToolbar) {
+        SetToolbarMode(kToolbarHide);
+        migrated = true;
+    }
+    SquareTreeNode* fullscreen = root->GetChild(StrL("Fullscreen"));
+    if (fullscreen && str::IsNull(fullscreen->GetValue(StrL("Toolbar"))) && gSettings->fullscreen.showToolbar) {
+        SetFullscreenToolbarMode(kToolbarShow);
+        migrated = true;
+    }
+    delete root;
+    return migrated;
 }
 
 // Older ng builds stored Unix nanoseconds here. Convert realistic post-2001
@@ -565,6 +586,8 @@ void (*gRememberSessionStateFn)() = nullptr;
 
 // Session state and string forms of parsed values, ready to serialize.
 static void SyncSettingsForSerialize() {
+    // Advanced Settings and the command palette change only the modes
+    SyncLegacyToolbarSettings();
 #if defined(SUMATRA_NG)
     // update display states for all tabs, then snapshot the session
     if (gRememberSessionStateFn) {
@@ -716,6 +739,7 @@ bool LoadSettings() {
         ReportIf(!gSettings);
         gprefs = gSettings;
         settingsMigrated = MigrateDocumentColorsFollowThemeSetting(prefsData);
+        settingsMigrated |= MigrateToolbarSettings(prefsData);
         settingsMigrated |= MigrateLegacyFileTime(&gSettings->timeOfLastUpdateCheck);
         // the settings file is still empty: write the restored settings to it
         settingsMigrated |= usedBackup;
@@ -810,21 +834,7 @@ bool LoadSettings() {
         str::ReplaceWithCopy(&gprefs->scrollbars, StrL("windows"));
     }
 
-    // toolbar mode: if unset/invalid, derive from the legacy showToolbar bool
-    // so existing settings (ShowToolbar = false) keep working
-    if (SeqStrIndexIS(gToolbarModeNames, gprefs->toolbar) < 0) {
-        str::ReplaceWithCopy(&gprefs->toolbar, gprefs->showToolbar ? StrL("show") : StrL("hide"));
-    } else {
-        // keep the legacy bool consistent with the mode
-        gprefs->showToolbar = !str::EqI(gprefs->toolbar, StrL("hide"));
-    }
-
-    // fullscreen toolbar mode: same migration from Fullscreen.ShowToolbar
-    if (SeqStrIndexIS(gToolbarModeNames, gprefs->fullscreen.toolbar) < 0) {
-        str::ReplaceWithCopy(&gprefs->fullscreen.toolbar, gprefs->fullscreen.showToolbar ? StrL("show") : StrL("hide"));
-    } else {
-        gprefs->fullscreen.showToolbar = !str::EqI(gprefs->fullscreen.toolbar, StrL("hide"));
-    }
+    SyncLegacyToolbarSettings();
 
     if (SeqStrIndexIS(gToolbarPositionNames, gprefs->toolbarPosition) < 0) {
         str::ReplaceWithCopy(&gprefs->toolbarPosition, StrL("top"));
@@ -875,6 +885,7 @@ bool LoadSettings() {
     CreateZoomCommands();
     CreateThemeCommands();
     CreateMouseModeCommands();
+    CreateToolbarModeCommands();
     CreateExternalViewersCommands();
     CreateSelectionHandlerCommands();
     CreateTextSnippetCommands();
@@ -961,7 +972,6 @@ static void ReloadSettings(bool force = false) {
 
     TempStr uiLanguage = str::DupTemp(gSettings->uiLanguage);
     TempStr thumbnailsType = str::DupTemp(gSettings->thumbnailsType);
-    bool showToolbar = gSettings->showToolbar;
 
     // FileState* in the cache and chrome die with CleanUpSettings()
     // (crash 8c34d7eda). LoadSettings() rebuilds both; do not destroy after.
@@ -988,7 +998,7 @@ static void ReloadSettings(bool force = false) {
         SetCurrentLanguageAndRefreshUI(gSettings->uiLanguage);
     }
 
-    ReloadSettingsUpdateWindows(showToolbar);
+    ReloadSettingsUpdateWindows();
 
     UpdateDocumentColors();
     UpdateFixedPageScrollbarsVisibility();

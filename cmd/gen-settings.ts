@@ -847,19 +847,17 @@ const fullscreen: Field[] = [
     "ShowToolbar",
     Bool,
     false,
-    "legacy bool for fullscreen toolbar; if Fullscreen.Toolbar is empty, " +
-      "derived as show/hide (internal; use Fullscreen.Toolbar instead)",
+    "legacy bool for fullscreen toolbar, only read from a settings file without Fullscreen.Toolbar " +
+      "(internal; use Fullscreen.Toolbar instead)",
   ).internal(),
   field(
     "Toolbar",
     Str,
     "hide",
     "toolbar mode in fullscreen: show (pinned), hide (no toolbar), overlay " +
-      "(toolbar floats over the page, only shown when the mouse is near it). " +
-      "if empty, derived from Fullscreen.ShowToolbar",
+      "(toolbar floats over the page, only shown when the mouse is near it)",
   )
     .enum(kToolbarModes)
-    .emptyMeans("show or hide, from Fullscreen.ShowToolbar")
     .ver("3.7"),
   field("ShowMenubar", Bool, false, "if true, show the menu bar in fullscreen mode"),
   field(
@@ -1801,18 +1799,16 @@ const globalPrefs: Field[] = [
     "ShowToolbar",
     Bool,
     true,
-    "legacy bool for toolbar; if Toolbar is empty, derived as show/hide " + "(internal; use Toolbar instead)",
+    "legacy bool for toolbar, only read from a settings file without Toolbar (internal; use Toolbar instead)",
   ).internal(),
   field(
     "Toolbar",
     Str,
     "show",
     "toolbar mode: show (pinned), hide (no toolbar), overlay (toolbar floats over " +
-      "the page, sized to its natural width and centered, only shown when the mouse is near it). " +
-      "if empty, derived from ShowToolbar",
+      "the page, sized to its natural width and centered, only shown when the mouse is near it)",
   )
     .enum(kToolbarModes)
-    .emptyMeans("show or hide, from ShowToolbar")
     .ver("3.7"),
   field(
     "ToolbarPosition",

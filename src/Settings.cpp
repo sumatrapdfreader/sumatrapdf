@@ -558,14 +558,14 @@ static const StructInfo gPrinterDefaultsInfo = {
     false};
 static_assert(dimof(gPrinterDefaultsFields) == 4);
 
-static const char* gEnumFullscreenToolbar[] = {"", "show", "hide", "overlay", nullptr};
+static const char* gEnumFullscreenToolbar[] = {"show", "hide", "overlay", nullptr};
 static const char* gEnumFullscreenDisplayMode[] = {
     "",           "automatic",         "single page",          "facing", "book view",
     "continuous", "continuous facing", "continuous book view", nullptr};
 static const FieldInfo gFullscreenFields[] = {
     {offsetof(Fullscreen, showToolbar), SettingType::Bool, false, true},
     {offsetof(Fullscreen, toolbar), SettingType::String, (intptr_t)"hide", false, false, gEnumFullscreenToolbar,
-     "show or hide, from Fullscreen.ShowToolbar"},
+     nullptr},
     {offsetof(Fullscreen, showMenubar), SettingType::Bool, false},
     {offsetof(Fullscreen, displayMode), SettingType::String, (intptr_t)"", false, false, gEnumFullscreenDisplayMode,
      "single page in presentation, the current layout in windowed fullscreen"},
@@ -575,12 +575,11 @@ static const StructInfo gFullscreenInfo = {
     (u16)dimof(gFullscreenFields),
     gFullscreenFields,
     "ShowToolbar\0Toolbar\0ShowMenubar\0DisplayMode",
-    "legacy bool for fullscreen toolbar; if Fullscreen.Toolbar is empty, derived as show/hide (internal; use "
+    "legacy bool for fullscreen toolbar, only read from a settings file without Fullscreen.Toolbar (internal; use "
     "Fullscreen.Toolbar instead)\0toolbar mode in fullscreen: show (pinned), hide (no toolbar), overlay (toolbar "
-    "floats over the page, only shown when the mouse is near it). if empty, derived from Fullscreen.ShowToolbar\0if "
-    "true, show the menu bar in fullscreen mode\0page layout in presentation (Ctrl+L) and windowed fullscreen "
-    "(Shift+Ctrl+L / F11). empty keeps the current behavior: presentation uses single page, windowed fullscreen keeps "
-    "the existing layout",
+    "floats over the page, only shown when the mouse is near it)\0if true, show the menu bar in fullscreen mode\0page "
+    "layout in presentation (Ctrl+L) and windowed fullscreen (Shift+Ctrl+L / F11). empty keeps the current behavior: "
+    "presentation uses single page, windowed fullscreen keeps the existing layout",
     false};
 static_assert(dimof(gFullscreenFields) == 4);
 
@@ -1128,7 +1127,7 @@ static const char* gEnumSettingsThumbnailsType[] = {"legacy", "full", nullptr};
 static const char* gEnumSettingsFilePicker[] = {"", "os", "sumatrapdf", nullptr};
 static const char* gEnumSettingsPrinterUI[] = {"", "auto", "modern", "classic", nullptr};
 static const char* gEnumSettingsOpenOnOtherDesktop[] = {"switch", "move", "copy", nullptr};
-static const char* gEnumSettingsToolbar[] = {"", "show", "hide", "overlay", nullptr};
+static const char* gEnumSettingsToolbar[] = {"show", "hide", "overlay", nullptr};
 static const char* gEnumSettingsToolbarPosition[] = {"top", "bottom", nullptr};
 static const char* gEnumSettingsPageInfoLocation[] = {"notification", "legacy", "bottom", "bottom-overlay", nullptr};
 static const char* gEnumSettingsSidebarBottomView[] = {"", "favorites", "bookmarks", "thumbnails", nullptr};
@@ -1192,8 +1191,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showTips), SettingType::Bool, true},
     {offsetof(Settings, customColors), SettingType::String, 0, true},
     {offsetof(Settings, showToolbar), SettingType::Bool, true, true},
-    {offsetof(Settings, toolbar), SettingType::String, (intptr_t)"show", false, false, gEnumSettingsToolbar,
-     "show or hide, from ShowToolbar"},
+    {offsetof(Settings, toolbar), SettingType::String, (intptr_t)"show", false, false, gEnumSettingsToolbar, nullptr},
     {offsetof(Settings, toolbarPosition), SettingType::String, (intptr_t)"top", false, false,
      gEnumSettingsToolbarPosition, nullptr},
     {offsetof(Settings, pageInfoLocation), SettingType::String, (intptr_t)"notification", false, false,
@@ -1469,84 +1467,84 @@ const StructInfo gSettingsInfo = {
     "page-info tip. if false, those show one page number for the whole document. the saved position stays a chapter "
     "bookmark either way, and next / previous page still cross chapters\0if true, show tips on the home page\0up to 13 "
     "custom colors for the background color picker, separated by space (e.g. '#ff0000 #00ff00 #0000ff')\0legacy bool "
-    "for toolbar; if Toolbar is empty, derived as show/hide (internal; use Toolbar instead)\0toolbar mode: show "
+    "for toolbar, only read from a settings file without Toolbar (internal; use Toolbar instead)\0toolbar mode: show "
     "(pinned), hide (no toolbar), overlay (toolbar floats over the page, sized to its natural width and centered, only "
-    "shown when the mouse is near it). if empty, derived from ShowToolbar\0where the toolbar is placed: top or bottom "
-    "(applies to both show and overlay modes)\0where Toggle Page Info (i) shows the page information: notification (or "
-    "legacy), a tip over the document; bottom, a bar below the document with more about the file and the page; "
-    "bottom-overlay, the same bar drawn over the bottom of the document\0height in points of a thin bar along the "
-    "bottom of the document that shows how far into it the current page is; 0 or less means no bar\0if true, the find "
-    "UI is a floating, movable window with a results list instead of the compact toolbar overlay\0if true, show the "
-    "sidebar's bottom panel: Favorites, unless SidebarBottomView says otherwise\0what the sidebar's bottom panel "
-    "shows: favorites (the default), bookmarks or thumbnails\0if true, and the sidebar's top and bottom panels are "
-    "visible, show a middle panel between them with the view neither of them shows\0if true, favorites within each "
-    "file are sorted alphabetically by name (or page label); if false (the default), they are sorted by page "
-    "number\0if true, favorites within each file keep the order set in Edit Favorites and new ones are added at the "
-    "end; set by moving a favorite there, cleared by Sort By Name\0if true, show the table of contents (Bookmarks) "
-    "sidebar when the document has one\0if true, every document with bookmarks opens with the Bookmarks sidebar, even "
-    "one that was closed with it hidden\0if true, a document without bookmarks (and with more than one page) opens "
-    "with the sidebar showing page thumbnails\0if true, put the bookmarks / favorites sidebar on the right of the "
-    "window (left is the default; right-to-left UI languages already put it on the right)\0if true, the bookmarks / "
-    "favorites sidebar takes no space: it slides over the document when the mouse reaches the window's edge and hides "
-    "when the mouse leaves it\0what showing / hiding the bookmarks / favorites sidebar does to the window: empty or "
-    "keep (the window keeps its size and position, the document area shrinks), or grow (the window grows by the "
-    "sidebar width where the document can't spare it, and shrinks back on hide)\0if true, draw a blue border around "
-    "links in the document\0if false, opening a document with errors doesn't show the Errors in document notification. "
-    "Show Errors stays in the context menu\0if true, highlight empty fillable PDF form fields in pale blue so they are "
-    "easy to find\0if true, a click (not a drag) on the left fifth of the page area goes to the previous page and a "
-    "click on the right fifth goes to the next page (reversed in manga / right-to-left mode). Links, annotations and "
-    "presentation-mode clicks are unchanged\0if true, document links are ignored so you can select and read (useful "
-    "for drawings with many links); if false, clicking a link follows it\0what dragging with the left mouse button "
-    "does. default: selects text over text, pans elsewhere. select: selects text everywhere. hand: pans everywhere. "
-    "zoom: zooms to the dragged rectangle, a click zooms in, Ctrl + click zooms out. In every mode Shift + left drag "
-    "and right drag pan and Ctrl + left drag selects a rectangle. CmdSetMouseMode changes it (zoom only until "
-    "SumatraPDF is closed)\0if true, Space in File Explorer (or on the desktop) previews the selected file in a popup "
-    "window, like macOS Quick Look. Esc or Space closes it; Left / Right open the previous / next file in the folder. "
-    "Starts a small background helper at logon so it works even when SumatraPDF is not open\0if true, next/previous "
-    "page keeps the same view position on the page instead of jumping to the top (useful when zoomed in on similarly "
-    "sized pages)\0if true, one mouse-wheel notch goes to the next / previous page instead of scrolling; combine with "
-    "RememberViewOffsetOnPageTurn to read zoomed-in pages without touching the keyboard. Alt + wheel still scrolls, "
-    "Shift + wheel scrolls horizontally and Ctrl + wheel zooms\0if true, the mouse wheel scrolls (and turns pages) the "
-    "other way, as natural scrolling does; Ctrl + wheel zoom is unchanged\0if true, in single page / facing / book "
-    "view, scrolling past the top or bottom of a zoomed-in page goes to the previous / next page; if false, scrolling "
-    "stops at the edge and the page is changed only by the keyboard, toolbar or scrollbar. A page that fits the window "
-    "has nothing to scroll, so a wheel notch turns it either way\0if true, draw a focus ring around the document when "
-    "it has keyboard focus (Tab to the page area)\0if true, show a tip when hovering an annotation (e.g. \"Highlight "
-    "annotation. Ctrl+click to edit.\")\0if true, open the Find Annotation window when opening a PDF that has "
-    "annotations to list\0if true, going on at the end of a document (next page, Page Down, Space) offers the next "
-    "file in the folder, and going on again opens it. Closing the hint sets it to false\0if true, show the author at "
-    "the bottom of an annotation tooltip as \"Author: <author>\"\0if true, show page numbers (labels) right-aligned on "
-    "bookmark / table-of-contents entries\0if true, long bookmark / table-of-contents entries wrap to the sidebar's "
-    "width instead of being cut off\0if true, a PDF without an outline gets a table of contents built from numbered "
-    "headings in its text, and an EPUB without one from the headings of its chapters (Generate Table of Contents "
-    "command does it on demand)\0if true, show a list of frequently read documents when no document is loaded\0keep "
-    "crash reports local and disable automatic diagnostic uploads\0width of the favorites / bookmarks sidebar in "
-    "screen pixels, as last resized (0 means the default)\0scrollbar mode: windows (standard Windows scrollbar), smart "
-    "(overlay scrollbar with auto-hide), overlay (always visible overlay scrollbar), hidden (no scrollbars)\0if true, "
-    "show a scrollbar in single page mode as well\0if true, smooth mouse-wheel and arrow-key scrolling (exponential "
-    "chase of the target; continuous input stays fluid)\0distance, in screen pixels at 96 DPI, scrolled by an "
-    "arrow-key press or one mouse-wheel line; values below 1 use 16\0how hard to free unused page and image caches to "
-    "save RAM (0 to 100). 0 keeps them until an allocation fails; 100 drops them as soon as a page is off-screen\0if "
-    "true, continuous view has extra scroll room after the last page so you can scroll the end of the document to the "
-    "top of the window\0if true, continuous view stacks the next page where the bottom of a rotated page points: left "
-    "after Rotate Right, right after Rotate Left, up after a half turn. Off, the next page stays below\0if true, going "
-    "to a destination (clicking a bookmark or a link inside the document) keeps the current zoom instead of applying "
-    "the zoom the destination asks for; it still goes to the page and the position. Same as Adobe Reader's 'forbid the "
-    "change of the current zoom factor during execution of Go to Destination actions'\0if true, following an internal "
-    "link or bookmark flashes a highlight at the destination so you can see where you landed (a bibliography entry, "
-    "figure, or named destination). The color and fade match ForwardSearch. Off when the destination is only a page "
-    "with no position\0how many times Find Next / Find Previous blinks a ring around the found text, so it's easy to "
-    "spot on a busy page; 0 turns it off. The color matches ForwardSearch\0how long an internal-document link has to "
-    "be hovered, in milliseconds, before a popup rendering the destination region (citation entry, figure, footnote) "
-    "appears. -1 (the default) disables the popup; set a positive value like 300 to enable it\0on Windows, allow "
-    "Office automation to open DOC, WPS, PPT and DPS files and to preserve slide layout when opening PPTX files. Uses "
-    "installed Microsoft Office or WPS Office. PPTX still opens with MuPDF if conversion is unavailable.\0OCR engine "
-    "for pages, rectangular selections and searchable PDF copies. Auto uses the system engine when it supports the "
-    "requested language, and Tesseract otherwise. Windows and mac require their respective platforms. RapidOCR and "
-    "PaddleOCR use an installed Python environment.\0default language for OCR on pages, rectangular selections, Find "
-    "and searchable PDF copies. Choose an installed language from the OCR language picker or enter a code. Join codes "
-    "with + for engines that support multiple languages.\0voice id for Read Aloud text-to-speech; empty or unset means "
-    "system default. Voice ids match those used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token "
+    "shown when the mouse is near it)\0where the toolbar is placed: top or bottom (applies to both show and overlay "
+    "modes)\0where Toggle Page Info (i) shows the page information: notification (or legacy), a tip over the document; "
+    "bottom, a bar below the document with more about the file and the page; bottom-overlay, the same bar drawn over "
+    "the bottom of the document\0height in points of a thin bar along the bottom of the document that shows how far "
+    "into it the current page is; 0 or less means no bar\0if true, the find UI is a floating, movable window with a "
+    "results list instead of the compact toolbar overlay\0if true, show the sidebar's bottom panel: Favorites, unless "
+    "SidebarBottomView says otherwise\0what the sidebar's bottom panel shows: favorites (the default), bookmarks or "
+    "thumbnails\0if true, and the sidebar's top and bottom panels are visible, show a middle panel between them with "
+    "the view neither of them shows\0if true, favorites within each file are sorted alphabetically by name (or page "
+    "label); if false (the default), they are sorted by page number\0if true, favorites within each file keep the "
+    "order set in Edit Favorites and new ones are added at the end; set by moving a favorite there, cleared by Sort By "
+    "Name\0if true, show the table of contents (Bookmarks) sidebar when the document has one\0if true, every document "
+    "with bookmarks opens with the Bookmarks sidebar, even one that was closed with it hidden\0if true, a document "
+    "without bookmarks (and with more than one page) opens with the sidebar showing page thumbnails\0if true, put the "
+    "bookmarks / favorites sidebar on the right of the window (left is the default; right-to-left UI languages already "
+    "put it on the right)\0if true, the bookmarks / favorites sidebar takes no space: it slides over the document when "
+    "the mouse reaches the window's edge and hides when the mouse leaves it\0what showing / hiding the bookmarks / "
+    "favorites sidebar does to the window: empty or keep (the window keeps its size and position, the document area "
+    "shrinks), or grow (the window grows by the sidebar width where the document can't spare it, and shrinks back on "
+    "hide)\0if true, draw a blue border around links in the document\0if false, opening a document with errors doesn't "
+    "show the Errors in document notification. Show Errors stays in the context menu\0if true, highlight empty "
+    "fillable PDF form fields in pale blue so they are easy to find\0if true, a click (not a drag) on the left fifth "
+    "of the page area goes to the previous page and a click on the right fifth goes to the next page (reversed in "
+    "manga / right-to-left mode). Links, annotations and presentation-mode clicks are unchanged\0if true, document "
+    "links are ignored so you can select and read (useful for drawings with many links); if false, clicking a link "
+    "follows it\0what dragging with the left mouse button does. default: selects text over text, pans elsewhere. "
+    "select: selects text everywhere. hand: pans everywhere. zoom: zooms to the dragged rectangle, a click zooms in, "
+    "Ctrl + click zooms out. In every mode Shift + left drag and right drag pan and Ctrl + left drag selects a "
+    "rectangle. CmdSetMouseMode changes it (zoom only until SumatraPDF is closed)\0if true, Space in File Explorer (or "
+    "on the desktop) previews the selected file in a popup window, like macOS Quick Look. Esc or Space closes it; Left "
+    "/ Right open the previous / next file in the folder. Starts a small background helper at logon so it works even "
+    "when SumatraPDF is not open\0if true, next/previous page keeps the same view position on the page instead of "
+    "jumping to the top (useful when zoomed in on similarly sized pages)\0if true, one mouse-wheel notch goes to the "
+    "next / previous page instead of scrolling; combine with RememberViewOffsetOnPageTurn to read zoomed-in pages "
+    "without touching the keyboard. Alt + wheel still scrolls, Shift + wheel scrolls horizontally and Ctrl + wheel "
+    "zooms\0if true, the mouse wheel scrolls (and turns pages) the other way, as natural scrolling does; Ctrl + wheel "
+    "zoom is unchanged\0if true, in single page / facing / book view, scrolling past the top or bottom of a zoomed-in "
+    "page goes to the previous / next page; if false, scrolling stops at the edge and the page is changed only by the "
+    "keyboard, toolbar or scrollbar. A page that fits the window has nothing to scroll, so a wheel notch turns it "
+    "either way\0if true, draw a focus ring around the document when it has keyboard focus (Tab to the page area)\0if "
+    "true, show a tip when hovering an annotation (e.g. \"Highlight annotation. Ctrl+click to edit.\")\0if true, open "
+    "the Find Annotation window when opening a PDF that has annotations to list\0if true, going on at the end of a "
+    "document (next page, Page Down, Space) offers the next file in the folder, and going on again opens it. Closing "
+    "the hint sets it to false\0if true, show the author at the bottom of an annotation tooltip as \"Author: "
+    "<author>\"\0if true, show page numbers (labels) right-aligned on bookmark / table-of-contents entries\0if true, "
+    "long bookmark / table-of-contents entries wrap to the sidebar's width instead of being cut off\0if true, a PDF "
+    "without an outline gets a table of contents built from numbered headings in its text, and an EPUB without one "
+    "from the headings of its chapters (Generate Table of Contents command does it on demand)\0if true, show a list of "
+    "frequently read documents when no document is loaded\0keep crash reports local and disable automatic diagnostic "
+    "uploads\0width of the favorites / bookmarks sidebar in screen pixels, as last resized (0 means the "
+    "default)\0scrollbar mode: windows (standard Windows scrollbar), smart (overlay scrollbar with auto-hide), overlay "
+    "(always visible overlay scrollbar), hidden (no scrollbars)\0if true, show a scrollbar in single page mode as "
+    "well\0if true, smooth mouse-wheel and arrow-key scrolling (exponential chase of the target; continuous input "
+    "stays fluid)\0distance, in screen pixels at 96 DPI, scrolled by an arrow-key press or one mouse-wheel line; "
+    "values below 1 use 16\0how hard to free unused page and image caches to save RAM (0 to 100). 0 keeps them until "
+    "an allocation fails; 100 drops them as soon as a page is off-screen\0if true, continuous view has extra scroll "
+    "room after the last page so you can scroll the end of the document to the top of the window\0if true, continuous "
+    "view stacks the next page where the bottom of a rotated page points: left after Rotate Right, right after Rotate "
+    "Left, up after a half turn. Off, the next page stays below\0if true, going to a destination (clicking a bookmark "
+    "or a link inside the document) keeps the current zoom instead of applying the zoom the destination asks for; it "
+    "still goes to the page and the position. Same as Adobe Reader's 'forbid the change of the current zoom factor "
+    "during execution of Go to Destination actions'\0if true, following an internal link or bookmark flashes a "
+    "highlight at the destination so you can see where you landed (a bibliography entry, figure, or named "
+    "destination). The color and fade match ForwardSearch. Off when the destination is only a page with no "
+    "position\0how many times Find Next / Find Previous blinks a ring around the found text, so it's easy to spot on a "
+    "busy page; 0 turns it off. The color matches ForwardSearch\0how long an internal-document link has to be hovered, "
+    "in milliseconds, before a popup rendering the destination region (citation entry, figure, footnote) appears. -1 "
+    "(the default) disables the popup; set a positive value like 300 to enable it\0on Windows, allow Office automation "
+    "to open DOC, WPS, PPT and DPS files and to preserve slide layout when opening PPTX files. Uses installed "
+    "Microsoft Office or WPS Office. PPTX still opens with MuPDF if conversion is unavailable.\0OCR engine for pages, "
+    "rectangular selections and searchable PDF copies. Auto uses the system engine when it supports the requested "
+    "language, and Tesseract otherwise. Windows and mac require their respective platforms. RapidOCR and PaddleOCR use "
+    "an installed Python environment.\0default language for OCR on pages, rectangular selections, Find and searchable "
+    "PDF copies. Choose an installed language from the OCR language picker or enter a code. Join codes with + for "
+    "engines that support multiple languages.\0voice id for Read Aloud text-to-speech; empty or unset means system "
+    "default. Voice ids match those used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token "
     "id)\0playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal speed; can also be changed from the Read "
     "Aloud playback bar\0on Windows, use an EPUB book's recorded narration when available. Set to false to use "
     "text-to-speech for the whole book. Reading a selection always uses text-to-speech.\0color of the line Read Aloud "

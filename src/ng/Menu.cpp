@@ -55,6 +55,7 @@
 #include "MenuCommon.h"
 #include "MenuDefs.h"
 #include "MouseMode.h"
+#include "ToolbarCommon.h"
 #include "HomePage.h"
 #include "HomePageCommon.h"
 #include "ServerFiles.h"
@@ -401,6 +402,21 @@ static void AppendMouseModesToMenu(MenuModel* menu) {
     MenuSetChecked(menu, MouseModeCmdId(GetMouseMode()), true);
 }
 
+// the submenu is named Toolbar: its items are just the modes
+static void AppendToolbarModesToMenu(MenuModel* menu, BuildMenuCtx* ctx) {
+    for (int mode : kToolbarModesInMenu) {
+        MenuItemModel* item = MenuAppend(menu);
+        item->title = str::Dup(ToolbarModeDisplayName(mode));
+        item->titleOwned = true;
+        item->cmdId = ToolbarModeCmdId(mode);
+        item->accel = str::Dup(ShortcutsForCmdTemp(item->cmdId, 1));
+    }
+    // SetMenuChecks() does the menu bar
+    if (ctx && ctx->tab && ctx->tab->win) {
+        MenuSetChecked(menu, ToolbarModeCmdId(ToolbarModeForWindow(ctx->tab->win)), true);
+    }
+}
+
 // the SelectionHandlers entries from the settings file
 static void AppendSelectionHandlersToMenu(MenuModel* menu, bool isEnabled) {
     Vec<CustomCommand*> cmds;
@@ -486,6 +502,9 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
     }
     if (menuDef == menuDefMouseMode) {
         AppendMouseModesToMenu(menu);
+    }
+    if (menuDef == menuDefToolbarMode) {
+        AppendToolbarModesToMenu(menu, ctx);
     }
 
     while (true) {
@@ -717,6 +736,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         CustomCommand* custom = FindCustomCommand(it.cmdId);
         if (custom && custom->origId == CmdSetMouseMode) {
             it.checked = it.cmdId == MouseModeCmdId(GetMouseMode());
+            continue;
+        }
+        if (custom && custom->origId == CmdSetToolbarMode) {
+            it.checked = it.cmdId == ToolbarModeCmdId(ToolbarModeForWindow(win));
             continue;
         }
         if (it.cmdId >= CmdViewLayoutFirst && it.cmdId <= CmdViewLayoutLast) {

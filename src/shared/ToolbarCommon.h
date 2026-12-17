@@ -19,6 +19,7 @@ constexpr int kMaxLayoutButtons = 64;
 constexpr int PageInfoId = (int)CmdLast + 16;
 constexpr int WarningMsgId = (int)CmdLast + 17;
 
+struct ChangeColorsArgs;
 struct DocController;
 struct ToolbarPageText {
     Str prefix;

@@ -267,6 +267,13 @@ bool ToolbarModeIsHidden();
 void SetToolbarMode(int mode);
 int FullscreenToolbarModeFromPrefs();
 void SetFullscreenToolbarMode(int mode);
+void SyncLegacyToolbarSettings();
+// the modes in the order of the menu
+constexpr int kToolbarModesInMenu[] = {kToolbarShow, kToolbarOverlay, kToolbarHide};
+void CreateToolbarModeCommands();
+int ToolbarModeCmdId(int mode);
+Str ToolbarModeDisplayName(int mode);
+void RunSetToolbarModeCmd(MainWindow* win, CustomCommand* cmd);
 
 // fullscreen and presentation mode (step 19a)
 struct Flags;

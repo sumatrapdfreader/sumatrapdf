@@ -459,6 +459,7 @@ const CommandInfo gCommands[] = {
     {CmdToggleAIChat, "CmdToggleAIChat\0", StrL("Toggle AI Chat")},
     {CmdTranslateSelectionTooltip, "CmdTranslateSelectionTooltip\0", StrL("Translate Selection in Tooltip")},
     {CmdSetMouseMode, "CmdSetMouseMode\0", StrL("Next Mouse Mode")},
+    {CmdSetToolbarMode, "CmdSetToolbarMode\0", StrL("Set Toolbar Mode")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -518,6 +519,9 @@ static const ArgSpec argSpecs[] = {
 
     // off, smart, legacy or toggle; without it the dialog opens
     {CmdSetDocumentColorsFollowTheme, kCmdArgMode, CommandArg::Type::String}, // default
+
+    // show, overlay or hide; without it goes to the next mode, like CmdToggleToolbar
+    {CmdSetToolbarMode, kCmdArgMode, CommandArg::Type::String}, // default
 
     {CmdSignDocument, kCmdArgCertify, CommandArg::Type::Bool},
 
