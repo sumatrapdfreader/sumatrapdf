@@ -1073,7 +1073,7 @@ void AIChatView::OnSplitterUp(AIChatView* self, gp::Ctx* cx, const gp::MouseUpEv
 
 // orig's UpdateAIChatPanelTitle: "<provider> chat with <document>"
 static TempStr PanelTitleTemp(MainWindow* win, AIChatProvider* p) {
-    Str docName = StrL("document");
+    Str docName = Tr("document");
     WindowTab* tab = win->CurrentTab();
     if (tab && !tab->IsAboutTab() && tab->filePath) {
         Str title = tab->GetTabTitle();
@@ -1081,7 +1081,7 @@ static TempStr PanelTitleTemp(MainWindow* win, AIChatProvider* p) {
             docName = title;
         }
     }
-    return fmt("%s with %s", p->TitleTemp(), docName);
+    return AIChatPanelTitleTemp(p->TitleTemp(), docName);
 }
 
 int AIChatPanelDx(MainWindow* win) {
@@ -1132,13 +1132,7 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
     bool working = AIChatIsWorking(win);
     bool enableInput = supported && !working;
     p->input->onChange = gp::ListenTo(gAIChatView, &AIChatView::OnInput);
-    gp::Str cue = GStrL("Ask about this document...");
-    if (!supported) {
-        cue = GStrL("Not available for this file type");
-    } else if (working) {
-        cue = GStrL("Agent is working...");
-    }
-    gp::InputSetPlaceholder(p->input, cue);
+    gp::InputSetPlaceholder(p->input, ToGpui(AIChatInputHint(supported, working)));
 
     gp::El* col = gp::Div(cx->a)->FlexCol()->SizeFull()->Gap(4)->Pad(4)->Bg(th.tokens.background);
 
@@ -1188,7 +1182,7 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
         p->optionSel.Build(cx, StrL("aichat-option"), gp::kFill, !enableInput)));
     col->Child(optionsRow);
     col->Child(gpc::Checkbox::New(cx, GStrL("aichat-flag"))
-                   ->Label(ToGpui(provider->checkboxLabel))
+                   ->Label(ToGpui(Tr(provider->checkboxLabel)))
                    ->Checked(p->flagChecked)
                    ->Disabled(!enableInput)
                    ->OnClick(gp::ListenTo(gAIChatView, &AIChatView::OnFlag))

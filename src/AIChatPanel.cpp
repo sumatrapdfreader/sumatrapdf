@@ -122,7 +122,7 @@ static void UpdateAIChatPanelTitle(MainWindow* win, int labelDx) {
     if (!win || !win->aiChatLabel || !p) {
         return;
     }
-    Str docName = StrL("document");
+    Str docName = Tr("document");
     WindowTab* tab = win->CurrentTab();
     if (tab && !tab->IsAboutTab() && tab->filePath) {
         Str title = tab->GetTabTitle();
@@ -139,8 +139,7 @@ static void UpdateAIChatPanelTitle(MainWindow* win, int labelDx) {
         labelDx = HwndClientRect(win->hwndAiChatBox).dx;
     }
     int maxDx = AIChatLabelMaxTextDx(labelDx);
-    TempStr prefix = str::JoinTemp(p->TitleTemp(), StrL(" with "));
-    TempStr label = AIChatFitPanelTitleTemp(font, prefix, docName, maxDx);
+    TempStr label = AIChatFitPanelTitleTemp(font, p->TitleTemp(), docName, maxDx);
     win->aiChatLabel->SetText(label);
 }
 
@@ -314,13 +313,8 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
 
     if (win->aiChatInput) {
         EnableWindow(win->aiChatInput->hwnd, enableInput);
-        WStr cue = WStrL(L"Ask about this document...");
-        if (!supported) {
-            cue = WStrL(L"Not available for this file type");
-        } else if (working) {
-            cue = WStrL(L"Agent is working...");
-        }
-        SendMessageW(win->aiChatInput->hwnd, EM_SETCUEBANNER, TRUE, (LPARAM)cue.s);
+        SendMessageW(win->aiChatInput->hwnd, EM_SETCUEBANNER, TRUE,
+                     (LPARAM)CWStrTemp(AIChatInputHint(supported, working)));
     }
     if (win->aiChatSessionCombo) {
         EnableWindow(win->aiChatSessionCombo->hwnd, enableInput);
@@ -333,8 +327,13 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
     }
     if (win->aiChatCheckbox) {
         EnableWindow(win->aiChatCheckbox->hwnd, enableInput);
+        AIChatProvider* p = CurrentProvider(win);
+        if (p) {
+            HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
+        }
     }
     if (win->aiChatStopBtn) {
+        win->aiChatStopBtn->SetText(Tr("Stop"));
         win->aiChatStopBtn->SetIsVisible(working);
         win->aiChatStopBtn->SetIsEnabled(working);
     }
@@ -872,7 +871,7 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
     }
     win->aiChatProvider = providerId;
     if (win->aiChatCheckbox) {
-        HwndSetText(win->aiChatCheckbox->hwnd, p->checkboxLabel);
+        HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
     }
     if (win->aiChatOptionCombo) {
         win->aiChatOptionCombo->SetItemsSeqStrings(p->optionItems);
@@ -979,7 +978,7 @@ void CreateAIChatPanel(MainWindow* win) {
     {
         Checkbox::CreateArgs args;
         args.parent = win->hwndAiChatBox;
-        args.text = StrL("Skip Permissions");
+        args.text = Tr("Skip Permissions");
         args.font = font;
         args.isRtl = IsUIRtl();
         win->aiChatCheckbox = new Checkbox();
@@ -988,7 +987,7 @@ void CreateAIChatPanel(MainWindow* win) {
 
     // stop button (hidden by default, shown when agent is working)
     {
-        auto* b = NewThemedButton(win->hwndAiChatBox, StrL("Stop"), font, false);
+        auto* b = NewThemedButton(win->hwndAiChatBox, Tr("Stop"), font, false);
         b->onClick = MkFunc0(StopAIChat, win);
         b->SetIsVisible(false);
         win->aiChatStopBtn = b;
@@ -1001,7 +1000,7 @@ void CreateAIChatPanel(MainWindow* win) {
         args.isMultiLine = true;
         args.idealSizeLines = 3;
         args.withBorder = true;
-        args.cueText = StrL("Ask about this document...");
+        args.cueText = AIChatInputHint(true, false);
         args.font = font;
         win->aiChatInput = new Edit();
         win->aiChatInput->Create(args);

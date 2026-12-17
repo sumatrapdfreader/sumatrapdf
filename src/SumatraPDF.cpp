@@ -8436,6 +8436,7 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
     for (MainWindow* win : gWindows) {
         RebuildMenuBarForWindow(win);
         UpdateToolbarSidebarText(win);
+        AIChatLanguageChanged(win);
         UpdateWindowRtlLayout(win);
     }
 

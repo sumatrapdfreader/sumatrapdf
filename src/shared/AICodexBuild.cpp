@@ -520,7 +520,7 @@ struct CodexBuildProvider : AIChatProvider {
         optionItems = "Read-only\0Workspace write\0Full access\0";
         optionCount = 3;
         optionDefault = 1;
-        checkboxLabel = StrL("Skip Sandbox");
+        checkboxLabel = TrN("Skip Sandbox");
     }
 
     TempStr TitleTemp() override { return str::DupTemp(Tr("Codex chat")); }

@@ -997,8 +997,8 @@ int AIChatLabelMaxTextDx(int labelDx) {
     return maxDx > 0 ? maxDx : 0;
 }
 
-TempStr AIChatFitPanelTitleTemp(PlatformFont* font, Str prefix, Str docName, int maxDx) {
-    TempStr full = str::JoinTemp(prefix, docName);
+TempStr AIChatFitPanelTitleTemp(PlatformFont* font, Str title, Str docName, int maxDx) {
+    TempStr full = AIChatPanelTitleTemp(title, docName);
     if (maxDx <= 0) {
         return full;
     }
@@ -1012,12 +1012,12 @@ TempStr AIChatFitPanelTitleTemp(PlatformFont* font, Str prefix, Str docName, int
         return full;
     }
 
-    TempStr best = str::JoinTemp(prefix, ShortenStringUtf8Temp(docName, 1));
+    TempStr best = AIChatPanelTitleTemp(title, ShortenStringUtf8Temp(docName, 1));
     int lo = 1;
     int hi = nRunes;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
-        TempStr trial = str::JoinTemp(prefix, ShortenStringUtf8Temp(docName, mid));
+        TempStr trial = AIChatPanelTitleTemp(title, ShortenStringUtf8Temp(docName, mid));
         sz = PlatformFontMeasureText(font, trial);
         if (sz.dx <= maxDx) {
             best = trial;

@@ -261,6 +261,7 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         RebuildMenuBar(win);
         // ng: orig's UpdateToolbarSidebarText sets the text of its win32
         // controls; every label here is built from Tr() on the next frame
+        AIChatLanguageChanged(win);
         win->RedrawAll();
     }
     ScheduleSaveSettings();

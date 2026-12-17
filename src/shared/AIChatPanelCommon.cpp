@@ -349,18 +349,32 @@ static void SetSessionListKey(AIChatSessionList* list, WindowTab* tab, int provi
     str::ReplaceWithCopy(&list->dir, dir);
 }
 
+// "Claude chat with document.pdf"
+TempStr AIChatPanelTitleTemp(Str title, Str docName) {
+    return fmt(Tr("%s with %s").s, title, docName);
+}
+
+// what the input shows while it is empty
+Str AIChatInputHint(bool supported, bool working) {
+    if (!supported) {
+        return Tr("Not available for this file type");
+    }
+    return working ? Tr("Agent is working...") : Tr("Ask about this document...");
+}
+
 // "+ New Session", the sessions, then the tab's session if not among them
 static void FillSessionCombo(MainWindow* win, AIChatSessionList* list, AIChatTabState* st,
                              Vec<AIChatSessionInfo>& sessions) {
     list->ids.Reset();
     list->items.Reset();
     StrVec& items = list->items;
-    items.Append(StrL("+ New Session"));
+    items.Append(Tr("+ New Session"));
     int selectedIdx = 0;
     for (int i = 0; i < len(sessions); i++) {
         Str display = sessions[i].display;
-        if (len(display) == 0) {
-            display = StrL("(no description)");
+        // the providers, which run on a thread, put that in, too
+        if (len(display) == 0 || str::Eq(display, StrL("(no description)"))) {
+            display = Tr("(no description)");
         }
         items.Append(ShortenStringUtf8Temp(display, 50));
         list->ids.Append(sessions[i].sessionId);
@@ -369,7 +383,7 @@ static void FillSessionCombo(MainWindow* win, AIChatSessionList* list, AIChatTab
         }
     }
     if (st && st->sessionId && selectedIdx == 0) {
-        items.Append(StrL("(current session)"));
+        items.Append(Tr("(current session)"));
         selectedIdx = len(sessions) + 1;
     }
     list->sel = selectedIdx;
@@ -454,6 +468,14 @@ void ScanAIChatSessions(MainWindow* win, AIChatScanMode mode) {
     RunAsync(MkFunc0(AIChatSessionsThread, scan), StrL("AIChatSessions"));
 }
 
+void AIChatLanguageChanged(MainWindow* win) {
+    if (!AIChatPanelShown(win)) {
+        return;
+    }
+    UpdateAIChatPanelForCurrentTab(win);
+    ScanAIChatSessions(win, AIChatScanMode::Populate);
+}
+
 // the session combo item sel stands for in win's current tab; empty for
 // "+ New Session" and "(current session)"
 Str AIChatSessionIdAt(MainWindow* win, int sel) {
@@ -501,7 +523,7 @@ void StopAIChat(MainWindow* win) {
         AIChatCancelAPI(st);
         AIChatCloseProcess(&st->process, true);
         st->turnId = 0;
-        WebViewAddError(win, StrL("Stopped by user."));
+        WebViewAddError(win, Tr("Stopped by user."));
         SetAIChatWorking(win, false);
     }
 }

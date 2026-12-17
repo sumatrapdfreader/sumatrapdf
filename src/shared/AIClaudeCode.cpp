@@ -228,7 +228,7 @@ struct ClaudeCodeProvider : AIChatProvider {
         optionItems = "Low\0Medium\0High\0Max\0";
         optionCount = 4;
         optionDefault = 1;
-        checkboxLabel = StrL("Skip Permissions");
+        checkboxLabel = TrN("Skip Permissions");
         generatesSessionId = true;
         // claude emits result before the process exits; don't wait for EOF
         terminateOnFinish = true;

@@ -324,7 +324,7 @@ struct GrokBuildProvider : AIChatProvider {
         optionItems = "Low\0Medium\0High\0XHigh\0Max\0";
         optionCount = 5;
         optionDefault = 1;
-        checkboxLabel = StrL("Always Approve");
+        checkboxLabel = TrN("Always Approve");
     }
 
     TempStr TitleTemp() override { return str::DupTemp(Tr("Grok chat")); }

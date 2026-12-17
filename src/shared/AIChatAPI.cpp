@@ -16,6 +16,7 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "SumatraPDF.h"
+#include "Translations.h"
 #include "DisplayModel.h"
 #include "AIChatCommon.h"
 #include "AIChatPanel.h"
@@ -549,7 +550,7 @@ struct CustomAIProvider : AIChatProvider {
         optionItems = "Chat Completions\0";
         optionCount = 1;
         optionDefault = 0;
-        checkboxLabel = StrL("Include current page text");
+        checkboxLabel = TrN("Include current page text");
         generatesSessionId = true;
     }
     TempStr TitleTemp() override { return str::DupTemp(gSettings->customAI.name); }

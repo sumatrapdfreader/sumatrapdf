@@ -41,6 +41,7 @@ enum class AIChatScanMode {
 
 void ScanAIChatSessions(MainWindow* win, AIChatScanMode mode);
 Str AIChatSessionIdAt(MainWindow* win, int sel);
+Str AIChatInputHint(bool supported, bool working);
 void StopAIChat(MainWindow* win);
 
 // implemented by each app

@@ -31,6 +31,7 @@ void OnAIChatToggle(MainWindow* win, int providerId);
 // CmdToggleAIChat: closes the current tab's chat or opens one
 void OnAIChatToggleCurrent(MainWindow* win);
 void OnAIChatTabChanged(MainWindow* win);
+void AIChatLanguageChanged(MainWindow* win);
 void UpdateAIChatTheme(MainWindow* win);
 void UpdateAIChatDpi(MainWindow* win, int dpi);
 void RelayoutAIChatPanel(MainWindow* win);
