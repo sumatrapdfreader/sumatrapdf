@@ -1626,6 +1626,9 @@ enum {
 };
 // Remember printer settings for this process.
 static ScopedMem<DEVMODE> defaultDevMode;
+// defaultDevMode's printer: dmDeviceName is cut off at 31 characters and the
+// dialog goes to the default printer when no printer has that name (#6718)
+static Str gDefaultDevModePrinter;
 static PrintScaleAdv defaultScaleAdv = PrintScaleAdv::Shrink;
 static bool hasDefaults = false;
 
@@ -1772,9 +1775,11 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
     PrintData* pd = nullptr;
     DEVMODE* devMode = nullptr;
     // restore remembered settings
+    TempStr devModePrinter;
     if (defaultDevMode) {
         DEVMODE* p = defaultDevMode.Get();
         pdex.hDevMode = GlobalMemDup(p, p->dmSize + p->dmDriverExtra);
+        devModePrinter = gDefaultDevModePrinter;
     }
 
     // Always hand PrintDlgEx a DEVMODE: seed one from the default printer when
@@ -1788,6 +1793,7 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
         if (seed && seed->devMode) {
             auto* p = seed->devMode;
             pdex.hDevMode = GlobalMemDup(p, p->dmSize + p->dmDriverExtra);
+            devModePrinter = defName;
         }
         delete seed;
     }
@@ -1800,16 +1806,12 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
 
     // pair the hDevMode with a matching hDevNames so the two are consistent and
     // PrintDlgEx never GlobalLocks a null handle (see the ASan note above)
-    if (pdex.hDevMode && !pdex.hDevNames) {
-        auto* dmp = (DEVMODE*)GlobalLock(pdex.hDevMode);
-        if (dmp) {
-            pdex.hDevNames = GlobalMemDevNames(dmp->dmDeviceName);
-            GlobalUnlock(pdex.hDevMode);
-        }
+    if (pdex.hDevMode) {
+        pdex.hDevNames = GlobalMemDevNames(CWStrTemp(devModePrinter));
     }
 
-    logf("PrintCurrentFile: PrintDlgEx start flags=0x%x pages=%d hDevMode=%p hDevNames=%p collate=%d\n", pdex.Flags,
-         nPages, pdex.hDevMode, pdex.hDevNames, collatePref);
+    logf("PrintCurrentFile: PrintDlgEx start flags=0x%x pages=%d hDevMode=%p hDevNames=%p collate=%d printer='%s'\n",
+         pdex.Flags, nPages, pdex.hDevMode, pdex.hDevNames, collatePref, devModePrinter);
     HRESULT res = PrintDlgExW(&pdex);
     logf("PrintCurrentFile: PrintDlgEx result=0x%08x action=%u flags=0x%x ranges=%u hDevMode=%p hDevNames=%p\n",
          (uint)res, pdex.dwResultAction, pdex.Flags, pdex.nPageRanges, pdex.hDevMode, pdex.hDevNames);
@@ -1891,6 +1893,7 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
         // remember settings for this process
         if (devMode) {
             defaultDevMode.Set((DEVMODEW*)MemDup(nullptr, devMode, (size_t)(devMode->dmSize + devMode->dmDriverExtra)));
+            str::ReplaceWithCopy(&gDefaultDevModePrinter, printer->name);
         }
         defaultScaleAdv = advanced.scale;
     }
