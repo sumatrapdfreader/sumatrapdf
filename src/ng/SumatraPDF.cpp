@@ -8844,9 +8844,8 @@ int GpuiMain(int argc, char** argv) {
         return 0;
     }
 #endif
-    if (len(gFlags->lang) > 0) {
-        SetCurrentLang(gFlags->lang);
-    }
+    // on first start LoadSettings() only stores the language it detected
+    SetCurrentLang(len(gFlags->lang) > 0 ? gFlags->lang : gSettings->uiLanguage);
     UpdateSettings(*gFlags);
 #if OS_WASM
     // ?render-api: no window, the page only renders pages (sumatra_render_*)
