@@ -7,6 +7,9 @@ extern bool gLaserPointer;
 extern bool gDisableInteractiveInverseSearch;
 bool IsPointInSelection(MainWindow* win, Point pt);
 int ScrollLineAmount(int configuredAmount);
+void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
+void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY);
+bool SmoothScrollStep(MainWindow* win, double dtMs);
 bool IsLineEndpointHandle(ResizeHandle handle);
 bool IsVertexHandle(ResizeHandle handle);
 bool IsPolyVertexType(AnnotationType tp);
@@ -35,4 +38,7 @@ void CanvasStartTimer(MainWindow* win, int id, int ms);
 void CanvasKillTimer(MainWindow* win, int id);
 void CanvasTrackMouseLeave(MainWindow* win);
 void CanvasRelayoutAutoScroll(MainWindow* win);
+// the frames that advance a smooth scroll with SmoothScrollStep()
+void CanvasStartSmoothScrollFrames(MainWindow* win);
+void StopSmoothScroll(MainWindow* win);
 bool CanvasClientToScreen(MainWindow* win, Rect r, Rect& out);

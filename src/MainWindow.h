@@ -773,13 +773,13 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
     DocControllerCallback* cbHandler = nullptr;
 
-    // Smooth mouse-wheel scrolling: exponential chase of scrollTargetY.
+    // Smooth mouse-wheel scrolling to scrollTargetY (SmoothScrollStep).
     // scrollAnimY is sub-pixel; only integer steps are applied to the view.
     int scrollTargetY = 0;
     double scrollAnimY = 0;
+    double scrollAnimVelocity = 0; // pixels per second
     LARGE_INTEGER scrollAnimLastTime{};
     bool scrollAnimActive = false;
-    bool scrollAnimHiResTimer = false; // timeBeginPeriod(1) while animating
     // the document and DisplayModel::viewChanges scrollTargetY was computed for
     DisplayModel* scrollAnimDm = nullptr;
     int scrollAnimViewChanges = 0;

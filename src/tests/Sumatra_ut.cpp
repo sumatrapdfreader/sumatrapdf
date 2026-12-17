@@ -169,6 +169,7 @@ bool DisplayMode_UnitTestZoom();
 bool ExternalViewers_UnitTestPDFXChangePaths();
 bool ExternalViewers_UnitTestExtInList();
 bool Canvas_UnitTestScrollLineAmount();
+void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
 bool EngineMupdf_UnitTestEbookLineSpacingCss();
 bool EngineMupdf_UnitTestFormatUnixTime();
 bool EngineMupdf_UnitTestEbookFontFamilyCss();
@@ -1567,6 +1568,32 @@ static void SetupForAi() {
     SetUnhandledExceptionFilter(ForAiCrashHandler);
 }
 
+static void SmoothScrollMotionTest() {
+    // the same motion at 60 and 240 Hz
+    double pos60 = 0, vel60 = 0, pos240 = 0, vel240 = 0;
+    for (int i = 0; i < 6; i++) {
+        SmoothScrollMotion(pos60, vel60, 100, 1000.0 / 60);
+        for (int j = 0; j < 4; j++) {
+            SmoothScrollMotion(pos240, vel240, 100, 1000.0 / 240);
+        }
+        utassert(fabs(pos60 - pos240) < 0.001 && fabs(vel60 - vel240) < 0.001);
+    }
+    utassert(pos60 > 50 && pos60 < 100);
+
+    // moving the target on keeps the speed
+    double velBefore = vel60;
+    SmoothScrollMotion(pos60, vel60, 200, 0.001);
+    utassert(fabs(vel60 - velBefore) < 1);
+
+    // the target comes closer than the speed allows: stop there, don't overshoot
+    double target = pos60 + 1;
+    for (int i = 0; i < 20; i++) {
+        SmoothScrollMotion(pos60, vel60, target, 1000.0 / 60);
+        utassert(pos60 <= target);
+    }
+    utassert(fabs(pos60 - target) < 0.5 && fabs(vel60) < 1);
+}
+
 int RunAppUnitTests(bool forAi) {
     if (forAi) {
         SetupForAi();
@@ -1654,6 +1681,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(ExternalViewers_UnitTestPDFXChangePaths());
     utassert(ExternalViewers_UnitTestExtInList());
     utassert(Canvas_UnitTestScrollLineAmount());
+    SmoothScrollMotionTest();
     utassert(EngineMupdf_UnitTestEbookLineSpacingCss());
     utassert(EngineMupdf_UnitTestFormatUnixTime());
     utassert(EngineMupdf_UnitTestEbookFontFamilyCss());

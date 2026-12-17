@@ -36,8 +36,10 @@ void RevokeCanvasDropTarget(HWND hwndCanvas);
 void FillCanvasThemeBackground(HWND hwndCanvas);
 void DisconnectLastDragDataObject();
 
-// Timer for mouse wheel smooth scrolling
+// mouse wheel smooth scrolling: a step for the next frame
 constexpr UINT_PTR kSmoothScrollTimerID = 6;
+constexpr UINT kWmSmoothScrollFrame = WM_APP + 60;
+void StopSmoothScroll(MainWindow* win);
 // Timer for smooth middle-click auto-scroll (issue #2693)
 constexpr UINT_PTR kAutoScrollTimerID = 7;
 // Debounce for relabeling keyboard link targets after scrolling (issue #2629)

@@ -72,9 +72,8 @@ void DocCanvasA11yFree(MainWindow* win);
 bool DocCanvasWantsRepaint(MainWindow* win);
 // middle-button auto-scroll moves the document a bit on every tick
 void DocCanvasAutoScrollTick(MainWindow* win, int elapsedMs);
-// orig's SmoothScroll: the exponential chase of the wheel / line-scroll target
+// SmoothScroll: moves the view to the wheel / line-scroll target
 void DocCanvasSmoothScrollTick(MainWindow* win, int elapsedMs);
-void StopSmoothScroll(MainWindow* win);
 enum class PinchPhase {
     Begin,
     Change,

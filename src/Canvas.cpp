@@ -19,8 +19,8 @@
 #define NTDDI_VERSION NTDDI_WIN8
 #include <directmanipulation.h>
 #pragma pop_macro("NTDDI_VERSION")
-#include <mmsystem.h> // timeBeginPeriod / timeEndPeriod for smooth-scroll timer
-#include <shlobj.h>   // IDragSourceHelper for image drag thumbnails
+#include <dwmapi.h>
+#include <shlobj.h> // IDragSourceHelper for image drag thumbnails
 #pragma comment(lib, "winmm.lib")
 
 #include "gui/UIModels.h"
@@ -435,18 +435,6 @@ static void StartImageDragDrop(MainWindow* win) {
     FinishDragDrop(dataObj);
 }
 
-// Smooth wheel scrolling: frame-rate–independent exponential chase of the
-// target offset (common browser-style "lerp toward destination").
-//
-// Why not duration + ease-out restarted each tick? Restarting ease-out on every
-// WM_MOUSEWHEEL re-peaks velocity each notch → visible stutter/pumping while
-// spinning the wheel. Updating only the target keeps velocity continuous.
-//
-// Rate k (1/s): after ~200 ms we close ~95% of remaining (1-e^(-k*0.2)≈0.95).
-static const double kSmoothScrollRate = 15.0;
-// Snap when this close (pixels) so we do not crawl forever.
-static const double kSmoothScrollSnapPx = 0.5;
-
 // these can be global, as the mouse wheel can't affect more than one window at once
 static int gDeltaPerLine = 0;
 // set when WM_MOUSEWHEEL has been passed on (to prevent recursion)
@@ -503,50 +491,77 @@ bool CanvasClientToScreen(MainWindow* win, Rect r, Rect& out) {
     return true;
 }
 
-static void StopSmoothScroll(MainWindow* win) {
+// --- smooth scroll frames ---
+
+// WM_TIMER comes every 15.6 ms at best, whatever was asked for, and out of step
+// with the screen: some frames show two steps, others none (#6719). So a thread
+// waits for the screen's frames and asks the canvas for one step in each.
+
+// the canvas that scrolls, null to pause
+static void* volatile gScrollFrameHwnd = nullptr;
+// posted kWmSmoothScrollFrame that wasn't handled yet
+static AtomicBool gScrollFramePending = 0;
+static HANDLE gScrollFrameWake = nullptr;
+
+static void SmoothScrollFrameThread() {
+    for (;;) {
+        WaitForSingleObject(gScrollFrameWake, INFINITE);
+        while (gScrollFrameHwnd) {
+            auto t = TimeGet();
+            HRESULT hr = DwmFlush();
+            if (FAILED(hr) || TimeSinceInMs(t) < 1) {
+                // no composition, or it doesn't wait (the display is off)
+                Sleep(10);
+            }
+            HWND hwnd = (HWND)gScrollFrameHwnd;
+            if (hwnd && !AtomicBoolSwap(&gScrollFramePending, true)) {
+                PostMessageW(hwnd, kWmSmoothScrollFrame, 0, 0);
+            }
+        }
+    }
+}
+
+void StopSmoothScroll(MainWindow* win) {
     if (!win) {
         return;
     }
     KillTimer(win->hwndCanvas, kSmoothScrollTimerID);
+    InterlockedCompareExchangePointer(&gScrollFrameHwnd, nullptr, win->hwndCanvas);
     win->scrollAnimActive = false;
-    if (win->scrollAnimHiResTimer) {
-        timeEndPeriod(1);
-        win->scrollAnimHiResTimer = false;
-    }
 }
 
-// Set/update destination for smooth vertical scroll. Does not restart motion
-// from scratch — mid-flight target changes keep continuous velocity.
-static void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY) {
-    DisplayModel* dm = win->AsFixed();
-    if (!dm) {
-        return;
-    }
-    int current = dm->yOffset();
-    if (current == targetY && !win->scrollAnimActive) {
-        return;
-    }
-    if (current == targetY && win->scrollAnimActive && fabs(win->scrollAnimY - (double)targetY) < kSmoothScrollSnapPx) {
-        StopSmoothScroll(win);
-        return;
-    }
+// the timer is for when the frames don't come: another window took them over
+constexpr uint kSmoothScrollTimerMs = 50;
 
-    win->scrollTargetY = targetY;
-    win->scrollAnimDm = dm;
-    win->scrollAnimViewChanges = dm->viewChanges;
-    if (!win->scrollAnimActive) {
-        win->scrollAnimY = (double)current;
-        win->scrollAnimLastTime = TimeGet();
-        win->scrollAnimActive = true;
-        // 1 ms timer resolution while animating so WM_TIMER is less jumpy
-        // (default ~15.6 ms is a common source of stutter).
-        if (!win->scrollAnimHiResTimer) {
-            timeBeginPeriod(1);
-            win->scrollAnimHiResTimer = true;
+void CanvasStartSmoothScrollFrames(MainWindow* win) {
+    win->scrollAnimLastTime = TimeGet();
+    SetTimer(win->hwndCanvas, kSmoothScrollTimerID, kSmoothScrollTimerMs, nullptr);
+    if (!gScrollFrameWake) {
+        gScrollFrameWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!gScrollFrameWake) {
+            return;
         }
-        SetTimer(win->hwndCanvas, kSmoothScrollTimerID, 1, nullptr);
+        RunAsync(MkFunc0Void(SmoothScrollFrameThread), StrL("SmoothScrollFrames"));
     }
-    // If already active: only target changes; scrollAnimY keeps going.
+    // one posted to a window that is gone is never handled
+    AtomicBoolSet(&gScrollFramePending, false);
+    InterlockedExchangePointer(&gScrollFrameHwnd, win->hwndCanvas);
+    SetEvent(gScrollFrameWake);
+}
+
+static void OnSmoothScrollFrame(MainWindow* win) {
+    if (win->scrollAnimActive) {
+        double dtMs = TimeSinceInMs(win->scrollAnimLastTime);
+        win->scrollAnimLastTime = TimeGet();
+        if (SmoothScrollStep(win, dtMs)) {
+            // not on every step: it competes with painting
+            ReadAloudOnUserViewChanged(win);
+        }
+        // WM_PAINT waits for all other messages, which can be a frame or more
+        UpdateWindow(win->hwndCanvas);
+    }
+    // last, so that input gets its turn when painting takes longer than a frame
+    AtomicBoolSet(&gScrollFramePending, false);
 }
 
 void UpdateDeltaPerLine() {
@@ -5531,67 +5546,11 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
             break;
         }
 
-        case kSmoothScrollTimerID: {
-            DisplayModel* dm = win->AsFixed();
-            // Window/tab may have changed while the timer was running, or the
-            // layout (display mode, zoom, rotation): the target is stale then.
-            bool sameView = dm && dm == win->scrollAnimDm && dm->viewChanges == win->scrollAnimViewChanges;
-            if (!win->scrollAnimActive || !sameView) {
-                StopSmoothScroll(win);
-                break;
+        case kSmoothScrollTimerID:
+            if (TimeSinceInMs(win->scrollAnimLastTime) >= kSmoothScrollTimerMs) {
+                OnSmoothScrollFrame(win);
             }
-
-            // Real dt so motion is smooth even when timer delivery jitters.
-            double dtMs = TimeSinceInMs(win->scrollAnimLastTime);
-            win->scrollAnimLastTime = TimeGet();
-            // Clamp: first tick / resume after stall should not jump a full page.
-            if (dtMs < 0.5) {
-                dtMs = 0.5;
-            } else if (dtMs > 32.0) {
-                dtMs = 32.0;
-            }
-            double dt = dtMs / 1000.0;
-
-            int target = win->scrollTargetY;
-            // Keep anim state in sync if something else moved the view.
-            int viewY = dm->yOffset();
-            if (fabs(win->scrollAnimY - (double)viewY) > 1.5) {
-                win->scrollAnimY = (double)viewY;
-            }
-
-            double remaining = (double)target - win->scrollAnimY;
-            if (fabs(remaining) < kSmoothScrollSnapPx) {
-                if (viewY != target) {
-                    dm->ScrollYTo(target);
-                }
-                ReadAloudOnUserViewChanged(win);
-                StopSmoothScroll(win);
-                break;
-            }
-
-            // Exponential approach: pos += (target-pos) * (1 - e^(-k*dt))
-            double a = 1.0 - exp(-kSmoothScrollRate * dt);
-            a = std::min(a, 1.0);
-            win->scrollAnimY += remaining * a;
-
-            int y = (int)lround(win->scrollAnimY);
-            if (y != viewY) {
-                dm->ScrollYTo(y);
-                // If ScrollYTo clamped (document edge), stop chasing an
-                // unreachable target.
-                int after = dm->yOffset();
-                if (after != y) {
-                    win->scrollAnimY = (double)after;
-                    win->scrollTargetY = after;
-                    ReadAloudOnUserViewChanged(win);
-                    StopSmoothScroll(win);
-                    break;
-                }
-            }
-            // Defer ReadAloud until the animation settles — calling it every
-            // tick is work that competes with paint and adds hitchiness.
             break;
-        }
     }
 }
 
@@ -5866,6 +5825,10 @@ LRESULT CALLBACK WndProcCanvas(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             OnTimer(win, hwnd, wp);
+            return 0;
+
+        case kWmSmoothScrollFrame:
+            OnSmoothScrollFrame(win);
             return 0;
 
         case WM_KILLFOCUS:

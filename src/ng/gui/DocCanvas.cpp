@@ -1103,18 +1103,6 @@ int CanvasScrollPosV(MainWindow* win) {
     return win->scrollV.nPos;
 }
 
-// Smooth wheel scrolling: frame-rate-independent exponential chase of the
-// target offset (common browser-style "lerp toward destination").
-//
-// Why not duration + ease-out restarted each tick? Restarting ease-out on every
-// wheel notch re-peaks velocity each notch -> visible stutter/pumping while
-// spinning the wheel. Updating only the target keeps velocity continuous.
-//
-// Rate k (1/s): after ~200 ms we close ~95% of remaining (1-e^(-k*0.2)~=0.95).
-static const double kSmoothScrollRate = 15.0;
-// Snap when this close (pixels) so we do not crawl forever.
-static const double kSmoothScrollSnapPx = 0.5;
-
 // true while a wheel event is being turned into line scrolls
 static bool gInMouseWheelScroll = false;
 
@@ -1124,83 +1112,15 @@ void StopSmoothScroll(MainWindow* win) {
     }
 }
 
-// ng: orig runs a 1 ms WM_TIMER with timeBeginPeriod(1); here the shell's tick
-// (one per frame) advances the animation with the real elapsed time
-static void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY) {
-    DisplayModel* dm = win->AsFixed();
-    if (!dm) {
-        return;
-    }
-    int current = dm->yOffset();
-    if (current == targetY && !win->scrollAnimActive) {
-        return;
-    }
-    if (current == targetY && win->scrollAnimActive && fabs(win->scrollAnimY - (double)targetY) < kSmoothScrollSnapPx) {
-        StopSmoothScroll(win);
-        return;
-    }
-    win->scrollTargetY = targetY;
-    win->scrollAnimDm = dm;
-    win->scrollAnimViewChanges = dm->viewChanges;
-    if (win->scrollAnimActive) {
-        // only the target changes; scrollAnimY keeps going
-        return;
-    }
-    win->scrollAnimY = (double)current;
-    win->scrollAnimActive = true;
+// the shell's fast tick advances the scroll
+void CanvasStartSmoothScrollFrames(MainWindow* win) {
     AppShellRequestFastTick(win);
-    logf("SmoothScroll: %d -> %d\n", current, targetY);
+    logf("SmoothScroll: %d -> %d\n", win->AsFixed()->yOffset(), win->scrollTargetY);
 }
 
 void DocCanvasSmoothScrollTick(MainWindow* win, int elapsedMs) {
-    DisplayModel* dm = win->AsFixed();
-    // another tab, or a new layout (display mode, zoom, rotation): the target is stale
-    bool sameView = dm && dm == win->scrollAnimDm && dm->viewChanges == win->scrollAnimViewChanges;
-    if (!win->scrollAnimActive || !sameView) {
-        StopSmoothScroll(win);
-        return;
-    }
-    // real dt so motion is smooth even when tick delivery jitters
-    double dtMs = (double)elapsedMs;
-    if (dtMs < 0.5) {
-        dtMs = 0.5;
-    } else if (dtMs > 32.0) {
-        // should not jump a full page
-        dtMs = 32.0;
-    }
-    double dt = dtMs / 1000.0;
-
-    int target = win->scrollTargetY;
-    int viewY = dm->yOffset();
-    if (fabs(win->scrollAnimY - (double)viewY) > 1.5) {
-        // something else moved the view
-        win->scrollAnimY = (double)viewY;
-    }
-    double remaining = (double)target - win->scrollAnimY;
-    if (fabs(remaining) < kSmoothScrollSnapPx) {
-        if (viewY != target) {
-            dm->ScrollYTo(target);
-        }
-        logf("SmoothScroll: settled at %d\n", target);
-        StopSmoothScroll(win);
-        return;
-    }
-    // exponential approach: pos += (target-pos) * (1 - e^(-k*dt))
-    double a = 1.0 - exp(-kSmoothScrollRate * dt);
-    a = std::min(a, 1.0);
-    win->scrollAnimY += remaining * a;
-
-    int y = (int)lround(win->scrollAnimY);
-    if (y == viewY) {
-        return;
-    }
-    dm->ScrollYTo(y);
-    int after = dm->yOffset();
-    if (after != y) {
-        // ScrollYTo clamped at a document edge
-        win->scrollAnimY = (double)after;
-        win->scrollTargetY = after;
-        StopSmoothScroll(win);
+    if (SmoothScrollStep(win, (double)elapsedMs)) {
+        logf("SmoothScroll: settled at %d\n", win->scrollTargetY);
     }
 }
 

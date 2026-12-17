@@ -320,10 +320,11 @@ struct MainWindow {
     float yScrollAccum = 0;
     // mouse wheel notches not yet turned into a scroll or a page flip
     int wheelAccumDelta = 0;
-    // Smooth mouse-wheel scrolling: exponential chase of scrollTargetY.
+    // Smooth mouse-wheel scrolling to scrollTargetY (SmoothScrollStep).
     // scrollAnimY is sub-pixel; only integer steps are applied to the view.
     int scrollTargetY = 0;
     double scrollAnimY = 0;
+    double scrollAnimVelocity = 0; // pixels per second
     bool scrollAnimActive = false;
     // the document and DisplayModel::viewChanges scrollTargetY was computed for
     DisplayModel* scrollAnimDm = nullptr;
