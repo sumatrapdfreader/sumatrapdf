@@ -7368,6 +7368,8 @@ struct PaintCtx {
 
     float opacity = 1;
     float dpi = 96;
+
+    float deviceScale = 0;
     float viewW = 0;
     float viewH = 0;
 
@@ -11286,6 +11288,8 @@ struct DrawOpsTarget {
     Rgba color = {};
     float turns = 0;
     bool grayscale = false;
+
+    bool snapStrokes = false;
 };
 
 bool ExecuteDrawOps(PaintCtx* ctx, const void* data, int dataLen,
@@ -11324,6 +11328,8 @@ namespace gpui {
 
 bool SvgDraw(PaintCtx* ctx, Str assetPath, float x, float y, float size,
              Rgba color, float turns = 0);
+
+void SvgSetSnapStrokes(bool on);
 
 bool SvgDrawXml(PaintCtx* ctx, Str xml, float x, float y, float size,
                 Rgba color, float turns = 0);

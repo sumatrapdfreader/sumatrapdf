@@ -5219,6 +5219,101 @@ static Rgba Grayscale(Rgba c) {
     return {gray, gray, gray, c.a};
 }
 
+struct SnapLine {
+    float from = 0;
+    float to = 0;
+    float stroke = 0;
+    bool straight = false;
+    bool curve = false;
+};
+
+struct SnapAxis {
+    static const int kMax = 32;
+    SnapLine lines[kMax];
+    int n = 0;
+
+    void Add(const SnapLine& l) {
+        for (int i = 0; i < n; i++) {
+            if (fabsf(lines[i].from - l.from) < 0.001f) {
+                lines[i].straight |= l.straight;
+                lines[i].curve |= l.curve;
+                return;
+            }
+        }
+        if (n < kMax) {
+            lines[n++] = l;
+        }
+    }
+    void Fit(float scale);
+    float Map(float v) const {
+        if (n == 0) {
+            return v;
+        }
+        if (v <= lines[0].from) {
+            return v + (lines[0].to - lines[0].from);
+        }
+        for (int i = 1; i < n; i++) {
+            const SnapLine& a = lines[i - 1];
+            const SnapLine& b = lines[i];
+            if (v <= b.from) {
+                return a.to + (v - a.from) * (b.to - a.to) / (b.from - a.from);
+            }
+        }
+        return v + (lines[n - 1].to - lines[n - 1].from);
+    }
+};
+
+static float FitStroke(float stroke, float scale) {
+    return std::max(1.f, floorf(stroke * scale + 0.5f)) / scale;
+}
+
+void SnapAxis::Fit(float scale) {
+
+    const float kSmallCurve = 8.f;
+    bool drop[kMax] = {};
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < n && !lines[i].straight; k++) {
+            float apart = fabsf(lines[k].from - lines[i].from) * scale;
+            if (k != i && apart < (lines[k].curve ? kSmallCurve : 1.f)) {
+                drop[i] = true;
+            }
+        }
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++) {
+        if (drop[i]) {
+            continue;
+        }
+
+        SnapLine l = lines[i];
+        int j = kept++;
+        for (; j > 0 && lines[j - 1].from > l.from; j--) {
+            lines[j] = lines[j - 1];
+        }
+        lines[j] = l;
+    }
+    n = kept;
+    for (int i = 0; i < n; i++) {
+        SnapLine& l = lines[i];
+        float px = l.from * scale;
+        float w = FitStroke(l.stroke, scale) * scale;
+
+        float center = fmodf(w, 2.f) == 0.f ? 0.f : 0.5f;
+        float to = floorf(px - center + 0.5f) + center;
+        if (i > 0) {
+
+            const SnapLine& prev = lines[i - 1];
+            float prevTo = prev.to * scale;
+            float gap = px - prev.from * scale - l.stroke * scale;
+            if (gap >= 0.5f && to - prevTo < w + 1 && to + 1 - px <= 1.f) {
+                to += 1;
+            }
+            to = std::max(to, prevTo);
+        }
+        l.to = to / scale;
+    }
+}
+
 struct DrawOpsExec {
     PaintCtx* ctx = nullptr;
     DrawOpsTarget t;
@@ -5233,6 +5328,30 @@ struct DrawOpsExec {
 
     Path* path = nullptr;
 
+    float scale = 1;
+    bool snap = false;
+    bool finding = false;
+    SnapAxis axisX, axisY;
+
+    int pathX = 0, pathY = 0;
+    float curX = 0, curY = 0, startX = 0, startY = 0;
+
+    void Find(float x0, float y0, float x1, float y1, bool curve) {
+        const float kFlat = 0.001f;
+        float dx = fabsf(x1 - x0), dy = fabsf(y1 - y0);
+        SnapLine l;
+        l.stroke = Stroke();
+        l.curve = curve;
+        l.straight = !curve;
+        if (dy < kFlat && dx >= kFlat) {
+            l.from = y0;
+            axisY.Add(l);
+        } else if (dx < kFlat && dy >= kFlat) {
+            l.from = x0;
+            axisX.Add(l);
+        }
+    }
+
     void Rescale() {
         sx = t.w / (vbW > 0 ? vbW : 24.f);
         sy = t.h / (vbH > 0 ? vbH : 24.f);
@@ -5241,7 +5360,7 @@ struct DrawOpsExec {
     float TX(float u, float v) const {
         float px = t.x + (u - vbX) * sx;
         if (t.turns == 0) {
-            return px;
+            return snap && !finding ? axisX.Map(px) : px;
         }
         float py = t.y + (v - vbY) * sy;
         return mx + (px - mx) * ca - (py - my) * sa;
@@ -5250,13 +5369,16 @@ struct DrawOpsExec {
     float TY(float u, float v) const {
         float py = t.y + (v - vbY) * sy;
         if (t.turns == 0) {
-            return py;
+            return snap && !finding ? axisY.Map(py) : py;
         }
         float px = t.x + (u - vbX) * sx;
         return my + (px - mx) * sa + (py - my) * ca;
     }
 
-    float Stroke() const { return strokeW * (sx + sy) * 0.5f; }
+    float Stroke() const {
+        float w = strokeW * (sx + sy) * 0.5f;
+        return snap && !finding && w > 0 ? FitStroke(w, scale) : w;
+    }
 
     Path* Cur() {
         if (!path) {
@@ -5266,18 +5388,38 @@ struct DrawOpsExec {
     }
 
     void MoveTo(float u, float v) {
+        if (finding) {
+            curX = startX = TX(u, v);
+            curY = startY = TY(u, v);
+            return;
+        }
         Path* p = Cur();
         if (p) {
             PathMoveTo(p, TX(u, v), TY(u, v));
         }
     }
     void LineTo(float u, float v) {
+        if (finding) {
+            float x = TX(u, v), y = TY(u, v);
+            Find(curX, curY, x, y, false);
+            curX = x;
+            curY = y;
+            return;
+        }
         Path* p = Cur();
         if (p) {
             PathLineTo(p, TX(u, v), TY(u, v));
         }
     }
     void CubicTo(float u1, float v1, float u2, float v2, float u, float v) {
+        if (finding) {
+            float x = TX(u, v), y = TY(u, v);
+            Find(curX, curY, TX(u1, v1), TY(u1, v1), true);
+            Find(x, y, TX(u2, v2), TY(u2, v2), true);
+            curX = x;
+            curY = y;
+            return;
+        }
         Path* p = Cur();
         if (p) {
             PathCubicTo(p, TX(u1, v1), TY(u1, v1), TX(u2, v2), TY(u2, v2),
@@ -5285,6 +5427,12 @@ struct DrawOpsExec {
         }
     }
     void Close() {
+        if (finding) {
+            Find(curX, curY, startX, startY, false);
+            curX = startX;
+            curY = startY;
+            return;
+        }
         if (path) {
             PathClose(path);
         }
@@ -5293,7 +5441,7 @@ struct DrawOpsExec {
     void Text(Str s, float u, float v, float size, float targetW,
               uint32_t flags) {
         float px = size * (sx + sy) * 0.5f;
-        if (!s.s || len(s) <= 0 || px < 1.f) {
+        if (finding || !s.s || len(s) <= 0 || px < 1.f) {
             return;
         }
         int weight = (flags & kTextBold) ? kFontWeightBold : kFontWeightNormal;
@@ -5321,6 +5469,15 @@ struct DrawOpsExec {
     }
 
     void EndPath(bool fill, bool stroke) {
+        if (finding) {
+            if (!stroke || strokeW <= 0) {
+                axisX.n = pathX;
+                axisY.n = pathY;
+            }
+            pathX = axisX.n;
+            pathY = axisY.n;
+            return;
+        }
         if (!path) {
             return;
         }
@@ -5392,21 +5549,13 @@ static void gpui_drawops_AddArc(DrawOpsExec* e, float cx, float cy, float r, flo
     }
 }
 
-bool ExecuteDrawOps(PaintCtx* ctx, const void* data, int dataLen,
-                    const DrawOpsTarget& t) {
-    if (!ctx || !ctx->rt || !data || dataLen < 2 || t.w <= 0 || t.h <= 0) {
-        return false;
-    }
-    DrawOpsExec e;
-    e.ctx = ctx;
-    e.t = t;
+static bool WalkDrawOps(DrawOpsExec& e, const void* data, int dataLen) {
+    const DrawOpsTarget& t = e.t;
+    e.vbX = e.vbY = 0;
+    e.vbW = e.vbH = 24;
+    e.strokeW = 2;
     e.color = t.grayscale ? Grayscale(t.color) : t.color;
     e.Rescale();
-    float ang = t.turns * 2.f * kPi;
-    e.ca = t.turns != 0 ? cosf(ang) : 1.f;
-    e.sa = t.turns != 0 ? sinf(ang) : 0.f;
-    e.mx = t.x + t.w * 0.5f;
-    e.my = t.y + t.h * 0.5f;
 
     OpReader r{(const uint8_t*)data, (const uint8_t*)data + dataLen, false};
     bool drew = false;
@@ -5549,6 +5698,33 @@ bool ExecuteDrawOps(PaintCtx* ctx, const void* data, int dataLen,
 
     e.EndPath(false, true);
     return drew;
+}
+
+bool ExecuteDrawOps(PaintCtx* ctx, const void* data, int dataLen,
+                    const DrawOpsTarget& t) {
+    if (!ctx || !ctx->rt || !data || dataLen < 2 || t.w <= 0 || t.h <= 0) {
+        return false;
+    }
+    DrawOpsExec e;
+    e.ctx = ctx;
+    e.t = t;
+    float ang = t.turns * 2.f * kPi;
+    e.ca = t.turns != 0 ? cosf(ang) : 1.f;
+    e.sa = t.turns != 0 ? sinf(ang) : 0.f;
+    e.mx = t.x + t.w * 0.5f;
+    e.my = t.y + t.h * 0.5f;
+    if (t.snapStrokes && t.turns == 0) {
+        e.scale = ctx->deviceScale > 0 ? ctx->deviceScale
+                  : ctx->dpi > 0       ? ctx->dpi / 96.f
+                                       : 1.f;
+        e.snap = true;
+        e.finding = true;
+        WalkDrawOps(e, data, dataLen);
+        e.finding = false;
+        e.axisX.Fit(e.scale);
+        e.axisY.Fit(e.scale);
+    }
+    return WalkDrawOps(e, data, dataLen);
 }
 
 bool DrawOpsViewBox(const void* data, int dataLen, Size* out) {
@@ -24784,6 +24960,28 @@ const uint8_t* SvgDrawOpsFor(Str assetPath, int* lenOut) {
     return built;
 }
 
+static bool gSnapStrokes = false;
+
+void SvgSetSnapStrokes(bool on) {
+    gSnapStrokes = on;
+}
+
+static bool DrawIconOps(PaintCtx* ctx, const uint8_t* ops, int len, float x,
+                        float y, float size, Rgba color, float turns) {
+    if (!ctx || !ctx->rt || size <= 0 || !ops || len <= 0) {
+        return false;
+    }
+    DrawOpsTarget t;
+    t.x = x;
+    t.y = y;
+    t.w = size;
+    t.h = size;
+    t.color = color;
+    t.turns = turns;
+    t.snapStrokes = gSnapStrokes;
+    return ExecuteDrawOps(ctx, ops, len, t);
+}
+
 bool SvgDrawOps(PaintCtx* ctx, const uint8_t* ops, int len, float x, float y,
                 float w, float h, Rgba color, float turns, bool grayscale) {
     if (!ctx || !ctx->rt || w <= 0 || h <= 0 || !ops || len <= 0) {
@@ -24804,7 +25002,7 @@ bool SvgDraw(PaintCtx* ctx, Str assetPath, float x, float y, float size,
              Rgba color, float turns) {
     int len = 0;
     const uint8_t* ops = SvgDrawOpsFor(assetPath, &len);
-    return SvgDrawOps(ctx, ops, len, x, y, size, size, color, turns);
+    return DrawIconOps(ctx, ops, len, x, y, size, color, turns);
 }
 
 static const int kMaxXmlCache = 32;
@@ -24865,7 +25063,7 @@ bool SvgDrawXml(PaintCtx* ctx, Str xml, float x, float y, float size,
                 Rgba color, float turns) {
     int len = 0;
     const uint8_t* ops = SvgDrawOpsForXml(xml, &len);
-    return SvgDrawOps(ctx, ops, len, x, y, size, size, color, turns);
+    return DrawIconOps(ctx, ops, len, x, y, size, color, turns);
 }
 
 static void XmlCacheClear() {
@@ -26372,6 +26570,8 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     }
     win->paint.viewW = dipW;
     win->paint.viewH = dipH;
+    win->paint.deviceScale =
+        pxW > 0 && dipW > 0 ? (float)pxW / dipW : win->paint.dpi / 96.f;
     win->paint.headless = headless;
     if (!headless && !PaintTargetBegin(&win->paint, native, pxW, pxH)) {
 

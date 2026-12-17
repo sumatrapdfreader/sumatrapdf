@@ -8937,6 +8937,8 @@ int GpuiMain(int argc, char** argv) {
     AppShellHandleFullScreen();
 #endif
     gpc::Init(app);
+    // the icons' strokes are under a pixel at 100%: unfitted they are faint (#6728)
+    gp::SvgSetSnapStrokes(true);
     // the current theme's colors become gpui's before the first element is built
     AppShellSetApp(app);
     SumatraUpdateTheme();
