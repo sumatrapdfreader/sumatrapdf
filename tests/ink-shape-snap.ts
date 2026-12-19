@@ -112,8 +112,15 @@ async function stroke(client: ControlClient, canvas: number, pts: Point[], hold:
   }
   let shape = 0;
   if (hold) {
-    await sleep(1000);
+    // the app snaps after 550 ms still (kInkHoldMs); under load its tick runs
+    // late, so wait for the snap rather than a fixed time
+    const deadline = Date.now() + 3000;
+    await sleep(600);
     shape = snapShape(await dump(client));
+    while (shape === 0 && Date.now() < deadline) {
+      await sleep(100);
+      shape = snapShape(await dump(client));
+    }
   }
   await up(client, canvas, pts[pts.length - 1]!);
   return shape;
