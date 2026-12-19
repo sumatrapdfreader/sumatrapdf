@@ -863,6 +863,97 @@ static void RecolorHbitmap(HBITMAP hbmp, Color textColor, Color bgColor, Color l
 
 #endif
 
+// The night light's multipliers, in 1/256ths: at full strength white becomes
+// (255, 205, 115), candle-like; halfway a soft cream. From the SumatraPDF+
+// fork (tinypocket).
+static void WarmFactors(int strength, int& g, int& b) {
+    strength = std::clamp(strength, 0, 100);
+    g = 256 - strength * 51 / 100;
+    b = 256 - strength * 140 / 100;
+}
+
+// pixel bytes are B,G,R[,A], or R,G,B,A when rgba
+static void WarmPixels(u8* data, int w, int h, size_t stride, int bpp, bool rgba, int g, int b) {
+    int bi = rgba ? 2 : 0;
+    for (int y = 0; y < h; y++) {
+        u8* pixel = data + ((size_t)y * stride);
+        for (int x = 0; x < w; x++, pixel += bpp) {
+            pixel[bi] = (u8)((pixel[bi] * b) >> 8);
+            pixel[1] = (u8)((pixel[1] * g) >> 8);
+        }
+    }
+}
+
+#if OS_WIN
+// in place for mapped 24/32-bit DIBs, via the palette for 8-bit ones (a page
+// with few colors), else through GetDIBits/SetDIBits
+static void WarmHbitmap(HBITMAP hbmp, int g, int b) {
+    DIBSECTION info{};
+    int ret = GetObject(hbmp, sizeof(info), &info);
+    if (ret < (int)sizeof(info.dsBm)) {
+        return;
+    }
+    int w = info.dsBm.bmWidth;
+    int h = abs(info.dsBm.bmHeight);
+    u8* bits = (u8*)info.dsBm.bmBits;
+    int bitsPixel = info.dsBm.bmBitsPixel;
+    if (bits && (bitsPixel == 32 || bitsPixel == 24) && info.dsBm.bmWidthBytes >= w * bitsPixel / 8) {
+        WarmPixels(bits, w, h, info.dsBm.bmWidthBytes, bitsPixel / 8, false, g, b);
+        return;
+    }
+    HDC hDC = CreateCompatibleDC(nullptr);
+    if (!hDC) {
+        return;
+    }
+    if (sizeof(info) == ret && info.dsBmih.biBitCount && info.dsBmih.biBitCount <= 8) {
+        RGBQUAD palette[256];
+        HGDIOBJ oldBmp = SelectObject(hDC, hbmp);
+        uint num = GetDIBColorTable(hDC, 0, dimof(palette), palette);
+        // RGBQUAD is B,G,R,reserved: the same layout a 32-bit pixel has
+        WarmPixels((u8*)palette, (int)num, 1, sizeof(palette), 4, false, g, b);
+        if (num > 0) {
+            SetDIBColorTable(hDC, 0, num, palette);
+        }
+        SelectObject(hDC, oldBmp);
+        DeleteDC(hDC);
+        return;
+    }
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(bmi.bmiHeader);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    size_t stride = (size_t)w * 4;
+    AutoFree<u8> bmpData((u8*)malloc(stride * h));
+    if (bmpData && GetDIBits(hDC, hbmp, 0, h, bmpData, &bmi, DIB_RGB_COLORS)) {
+        WarmPixels(bmpData, w, h, stride, 4, false, g, b);
+        SetDIBits(hDC, hbmp, 0, h, bmpData, &bmi, DIB_RGB_COLORS);
+    }
+    DeleteDC(hDC);
+}
+#endif
+
+void WarmPixmap(Pixmap* px, int strength) {
+    if (!px || strength <= 0) {
+        return;
+    }
+    int g, b;
+    WarmFactors(strength, g, b);
+#if OS_WIN
+    if (px->hbmp) {
+        WarmHbitmap(px->hbmp, g, b);
+        return;
+    }
+#endif
+    if (!px->data || px->width <= 0 || px->height <= 0) {
+        return;
+    }
+    WarmPixels(px->data, px->width, px->height, px->stride, PixmapBytesPerPixel(px->format),
+               px->format == PixmapFormat::RGBA8, g, b);
+}
+
 void RecolorPixmap(Pixmap* px, Color textColor, Color bgColor, Color linkColor, Vec<Rect>* skipRects) {
     if (!px) {
         return;

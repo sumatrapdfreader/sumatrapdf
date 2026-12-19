@@ -1626,6 +1626,11 @@ static void SetAnnotCreateArgsFromCommand(AnnotCreateArgs& args, CustomCommand* 
     }
 }
 
+int NightLightStrength() {
+    auto& ui = gSettings->fixedPageUI;
+    return ui.nightLight ? std::clamp(ui.nightLightStrength, 0, 100) : 0;
+}
+
 void SetAnnotCreateArgs(AnnotCreateArgs& args, CustomCommand* cmd) {
     auto& a = gSettings->annotations;
     ParsedColor* col = nullptr;
@@ -1783,6 +1788,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
             return true;
         case CmdToggleGrayscale:
             on = gSettings->fixedPageUI.grayscale;
+            return true;
+        case CmdToggleNightLight:
+            on = gSettings->fixedPageUI.nightLight;
             return true;
         case CmdToggleLineWeights:
             on = gSettings->showLineWeights;

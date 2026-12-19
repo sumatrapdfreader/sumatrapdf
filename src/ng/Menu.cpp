@@ -851,6 +851,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = gSettings && gSettings->readingBar.invert;
             continue;
         }
+        if (it.cmdId == CmdToggleNightLight) {
+            it.checked = gSettings && gSettings->fixedPageUI.nightLight;
+            continue;
+        }
         if (ctrl && it.cmdId >= CmdZoomFirst && it.cmdId <= CmdZoomLast) {
             it.checked = it.cmdId == zoomCmd;
         }
@@ -1588,6 +1592,11 @@ static MenuModel* BuildHomeContextMenu(MainWindow* win, Str filePath) {
         str::Free(it->accel);
         it->accel = str::Dup(StrL("Del"));
     }
+    // a second tab of the file only makes sense when it is open here already;
+    // otherwise Open Document does the same
+    if (!FindTabByFilePath(filePath, win)) {
+        MenuRemove(popup, CmdOpenSelectedDocumentNewCopy);
+    }
     AppendServerItems(popup, filePath);
     // the file moved: point its history entry at where it is now
     if (!file::Exists(filePath)) {
@@ -1639,6 +1648,10 @@ static void HomeContextMenuCommand(MainWindow* win, Str filePathIn, int cmdId) {
                 OpenServerFile(win, path);
                 return;
             }
+            StartLoadDocument(win, path);
+            return;
+        case CmdOpenSelectedDocumentNewCopy:
+            // like Ctrl + click: another tab even though the file is open
             StartLoadDocument(win, path);
             return;
         case CmdShowInFolder:

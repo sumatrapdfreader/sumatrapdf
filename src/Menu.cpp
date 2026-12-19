@@ -841,6 +841,7 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);
+    MenuSetChecked(win->menu, CmdToggleNightLight, gSettings && gSettings->fixedPageUI.nightLight);
 
     DisplayModel* dm = win->AsFixed();
     if (dm && win->CurrentTab()) {
@@ -1024,13 +1025,17 @@ HMENU BuildHomeContextMenu(MainWindow* win, Str path) {
     // Del is home-page-only (not a global accelerator), so AppendAccelKey won't
     // pick it up — show it next to Remove From History explicitly
     MenuSetText(popup, CmdForgetSelectedDocument, str::JoinTemp(Tr("&Remove from History"), StrL("\tDel")));
+    // a second tab of the file only makes sense when it is open here already;
+    // otherwise Open Document does the same
+    if (!FindTabByFilePath(path, win)) {
+        RemoveMenu(popup, CmdOpenSelectedDocumentNewCopy, MF_BYCOMMAND);
+    }
     AppendServerItems(popup, path);
     // the file moved: point its history entry at where it is now
     if (!file::Exists(path)) {
         AppendMenuW(popup, MF_SEPARATOR, kMenuSeparatorID, nullptr);
         AppendMenuW(popup, MF_STRING, CmdLocateFile, ToWStrTemp(Tr("Locate File...")).s);
     }
-    (void)win;
     return popup;
 }
 
@@ -1066,6 +1071,13 @@ static HMENU BuildHomeContextMenu(MainWindow* win, const StrVec& paths) {
 static void HomeContextMenuCommand(MainWindow* win, Str path, int cmd) {
     if (CmdOpenSelectedDocument == cmd) {
         HomePageOpenFile(win, path);
+        return;
+    }
+    if (CmdOpenSelectedDocumentNewCopy == cmd) {
+        // like Ctrl + click: another tab even though the file is open
+        LoadArgs args(path, win);
+        args.activateExisting = false;
+        StartLoadDocument(&args);
         return;
     }
 

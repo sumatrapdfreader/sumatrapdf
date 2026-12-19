@@ -124,6 +124,8 @@ FitWidthPercent = 100
 
 FixedPageUI [
 	Grayscale = false
+	NightLight = false
+	NightLightStrength = 50
 	TextColor = #000000
 	BackgroundColor = #ffffff
 	SelectionColor = #ffff00

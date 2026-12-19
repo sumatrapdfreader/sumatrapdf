@@ -86,6 +86,8 @@ void RerenderTabPage(WindowTab*, int pageNo);
 struct AnnotCreateArgs;
 struct CustomCommand;
 void SetAnnotCreateArgs(AnnotCreateArgs&, CustomCommand*);
+// how warm the night light makes pages, 0 when it is off
+int NightLightStrength();
 void SetInsertTextCreateArgs(AnnotCreateArgs&, CustomCommand*);
 void SetCommentHighlightArgs(AnnotCreateArgs&, CustomCommand*);
 struct Annotation;

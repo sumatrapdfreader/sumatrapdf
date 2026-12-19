@@ -792,6 +792,11 @@ struct FixedPageUI {
     // if true, render document pages in grayscale. Toggle with
     // CmdToggleGrayscale
     bool grayscale;
+    // if true, render document pages warmer, with less blue light, like
+    // Windows' night light. Toggle with CmdToggleNightLight
+    bool nightLight;
+    // how warm the night light makes pages, from 0 (not at all) to 100
+    int nightLightStrength;
     // color used instead of black for the document's text, also in ebooks
     ParsedColor textColor;
     // color used instead of white for the document's page background, also

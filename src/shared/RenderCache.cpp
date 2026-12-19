@@ -203,6 +203,7 @@ Pixmap* RenderCache::RenderInViewColors(EngineBase* engine, RenderPageArgs& args
             bmp = GrayscalePagePixmap(bmp);
         }
         RecolorPagePixmap(this, engine, args, bmp);
+        WarmPixmap(bmp, AtomicIntGet(&nightLight));
     }
     // only valid during this call
     args.darkProfile = nullptr;
@@ -1547,6 +1548,9 @@ static bool RenderCacheRunOne(RenderCache* cache, int threadIdx, PageRenderReque
             req.bmp = bmp;
         }
         RecolorPagePixmap(cache, engine, args, bmp);
+        // after the recolor and for every engine: the whole page warms, pictures
+        // and scans too, as the display's own night light would
+        WarmPixmap(bmp, AtomicIntGet(&cache->nightLight));
         if (RenderWasDropped(cache, req)) {
             // colors changed while recoloring - discard result
             FreePixmap(bmp);
@@ -1771,6 +1775,7 @@ int RenderCache::Paint(
             bmp = GrayscalePagePixmap(bmp);
         }
         bmp = AdjustPagePixmap(bmp, dm->brightness, dm->contrast);
+        WarmPixmap(bmp, AtomicIntGet(&nightLight));
 
         bool success = bmp && BlitPixmap(bmp, hdc, bounds);
         FreePixmap(bmp);

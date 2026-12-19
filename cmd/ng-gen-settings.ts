@@ -534,6 +534,13 @@ const fixedPageUI: Field[] = [
     "3.7",
   ),
   field(
+    "NightLight",
+    Bool,
+    false,
+    "if true, render document pages warmer, with less blue light, like Windows' night light. Toggle with CmdToggleNightLight",
+  ).ver("3.7"),
+  field("NightLightStrength", Int, 50, "how warm the night light makes pages, from 0 (not at all) to 100").ver("3.7"),
+  field(
     "TextColor",
     Color,
     rgb(0x00, 0x00, 0x00),

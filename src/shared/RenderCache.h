@@ -194,6 +194,8 @@ struct RenderCache {
     Color backgroundColor = 0;
     Color linkColor = 0;
     AtomicBool grayscalePageColors = 0;
+    // the night light's strength (FixedPageUI.NightLightStrength), 0 when off
+    AtomicInt nightLight = 0;
     // bumped by UpdateDocumentColors when page render colors / the PDF
     // document color mode change; renders started under an older epoch are
     // discarded instead of cached. Render threads read it: change it through

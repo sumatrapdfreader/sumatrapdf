@@ -87,6 +87,8 @@ static_assert(dimof(gPageGridFields) == 9);
 
 static const FieldInfo gFixedPageUIFields[] = {
     {offsetof(FixedPageUI, grayscale), SettingType::Bool, false},
+    {offsetof(FixedPageUI, nightLight), SettingType::Bool, false},
+    {offsetof(FixedPageUI, nightLightStrength), SettingType::Int, 50},
     {offsetof(FixedPageUI, textColor), SettingType::Color, (intptr_t)"#000000"},
     {offsetof(FixedPageUI, backgroundColor), SettingType::Color, (intptr_t)"#ffffff"},
     {offsetof(FixedPageUI, selectionColor), SettingType::Color, (intptr_t)"#ffff00"},
@@ -100,22 +102,24 @@ static const StructInfo gFixedPageUIInfo = {
     sizeof(FixedPageUI),
     (u16)dimof(gFixedPageUIFields),
     gFixedPageUIFields,
-    "Grayscale\0TextColor\0BackgroundColor\0SelectionColor\0WindowMargin\0PageSpacing\0GradientColors\0WindowBgCol\0Pag"
-    "eGrid",
-    "if true, render document pages in grayscale. Toggle with CmdToggleGrayscale\0color used instead of black for the "
-    "document's text, also in ebooks\0color used instead of white for the document's page background, also in "
-    "ebooks\0color value for the text selection rectangle (also used to highlight found text). Use an #aarrggbb value "
-    "to control opacity: a smaller alpha (e.g. #40ffff00) makes the selection more transparent so the selected text "
-    "stays crisp; #rrggbb uses the default opacity\0top, right, bottom and left margin (in that order) between window "
-    "and document\0horizontal and vertical gap between pages (between columns in facing/book view, between rows in "
-    "continuous view)\0experimental: instead of a single background color, fade through these colors from the top of "
-    "the document to the bottom (stops are spread evenly, at most 3 colors). The shifting background is meant to give "
-    "a subconscious sense of reading progress. Suggested values: #2828aa #28aa28 #aa2828\0if given, sets the canvas "
-    "background color for PDF, DjVu and XPS files\0measurement grid overlay (View > Show > Page Grid). Spacing, slant "
-    "and style are saved; showing the grid is session-only. Drag a grid line while Configure Page Grid is open, or "
-    "Alt+drag, to resize cells with equal width and height",
+    "Grayscale\0NightLight\0NightLightStrength\0TextColor\0BackgroundColor\0SelectionColor\0WindowMargin\0PageSpacing\0"
+    "GradientColors\0WindowBgCol\0PageGrid",
+    "if true, render document pages in grayscale. Toggle with CmdToggleGrayscale\0if true, render document pages "
+    "warmer, with less blue light, like Windows' night light. Toggle with CmdToggleNightLight\0how warm the night "
+    "light makes pages, from 0 (not at all) to 100\0color used instead of black for the document's text, also in "
+    "ebooks\0color used instead of white for the document's page background, also in ebooks\0color value for the text "
+    "selection rectangle (also used to highlight found text). Use an #aarrggbb value to control opacity: a smaller "
+    "alpha (e.g. #40ffff00) makes the selection more transparent so the selected text stays crisp; #rrggbb uses the "
+    "default opacity\0top, right, bottom and left margin (in that order) between window and document\0horizontal and "
+    "vertical gap between pages (between columns in facing/book view, between rows in continuous view)\0experimental: "
+    "instead of a single background color, fade through these colors from the top of the document to the bottom (stops "
+    "are spread evenly, at most 3 colors). The shifting background is meant to give a subconscious sense of reading "
+    "progress. Suggested values: #2828aa #28aa28 #aa2828\0if given, sets the canvas background color for PDF, DjVu and "
+    "XPS files\0measurement grid overlay (View > Show > Page Grid). Spacing, slant and style are saved; showing the "
+    "grid is session-only. Drag a grid line while Configure Page Grid is open, or Alt+drag, to resize cells with equal "
+    "width and height",
     false};
-static_assert(dimof(gFixedPageUIFields) == 9);
+static_assert(dimof(gFixedPageUIFields) == 11);
 
 static const char* gEnumEBookUIDefaultDisplayMode[] = {
     "",           "automatic",         "single page",          "facing",      "book view",

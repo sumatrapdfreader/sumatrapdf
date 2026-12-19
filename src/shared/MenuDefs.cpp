@@ -458,6 +458,10 @@ MenuDef menuDefView[] = {
         CmdToggleReadingBar,
     },
     {
+        TrN("Night Li&ght"),
+        CmdToggleNightLight,
+    },
+    {
         TrN("Measure"),
         CmdMeasure,
     },
@@ -1600,6 +1604,10 @@ MenuDef menuDefContextStart[] = {
     {
         TrN("&Open Document"),
         CmdOpenSelectedDocument,
+    },
+    {
+        TrN("Open Another &Copy"),
+        CmdOpenSelectedDocumentNewCopy,
     },
     {
         TrN("Show in Folder"),

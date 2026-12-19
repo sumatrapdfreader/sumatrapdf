@@ -5121,17 +5121,20 @@ void UpdateDocumentColors() {
     bool preservePdfImages = pagesDark && GetPreservePdfImagesInDarkMode();
     int documentColorsFollowTheme = (int)GetDocumentColorsFollowTheme();
     bool grayscale = gSettings->fixedPageUI.grayscale;
+    int nightLight = NightLightStrength();
 
     if ((text == gRenderCache->textColor) && (bg == gRenderCache->backgroundColor) &&
         (link == gRenderCache->linkColor) && preservePdfImages == s_lastPreservePdfImages &&
         documentColorsFollowTheme == s_lastDocumentColorsFollowTheme &&
-        grayscale == AtomicBoolGet(&gRenderCache->grayscalePageColors)) {
+        grayscale == AtomicBoolGet(&gRenderCache->grayscalePageColors) &&
+        nightLight == AtomicIntGet(&gRenderCache->nightLight)) {
         return; // colors didn't change
     }
     s_lastPreservePdfImages = preservePdfImages;
     s_lastDocumentColorsFollowTheme = documentColorsFollowTheme;
 
     AtomicBoolSet(&gRenderCache->grayscalePageColors, grayscale);
+    AtomicIntSet(&gRenderCache->nightLight, nightLight);
     gRenderCache->textColor = text;
     gRenderCache->backgroundColor = bg;
     gRenderCache->linkColor = link;
@@ -12856,6 +12859,12 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             UpdateDocumentColors();
             break;
         }
+        case CmdToggleNightLight:
+            gSettings->fixedPageUI.nightLight = !gSettings->fixedPageUI.nightLight;
+            UpdateDocumentColors();
+            ScheduleSaveSettings();
+            break;
+
         case CmdToggleGrayscale: {
             gSettings->fixedPageUI.grayscale = !gSettings->fixedPageUI.grayscale;
             UpdateDocumentColors();
@@ -18019,6 +18028,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
 
     // UpdateDocumentColors() keeps it in sync after this
     AtomicBoolSet(&gRenderCache->grayscalePageColors, gSettings->fixedPageUI.grayscale);
+    AtomicIntSet(&gRenderCache->nightLight, NightLightStrength());
 
     SetCurrentLang(flags.lang ? flags.lang : gSettings->uiLanguage);
     if (flags.showPrintersDialog) {

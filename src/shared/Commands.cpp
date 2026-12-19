@@ -460,6 +460,8 @@ const CommandInfo gCommands[] = {
     {CmdTranslateSelectionTooltip, "CmdTranslateSelectionTooltip\0", StrL("Translate Selection in Tooltip")},
     {CmdSetMouseMode, "CmdSetMouseMode\0", StrL("Next Mouse Mode")},
     {CmdSetToolbarMode, "CmdSetToolbarMode\0", StrL("Set Toolbar Mode")},
+    {CmdOpenSelectedDocumentNewCopy, "CmdOpenSelectedDocumentNewCopy\0", StrL("Open Another Copy")},
+    {CmdToggleNightLight, "CmdToggleNightLight\0", StrL("Toggle Night Light")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -584,6 +586,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleAutoOcr, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleSidebar, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAIChat, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleNightLight, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default
