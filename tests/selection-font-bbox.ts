@@ -72,7 +72,9 @@ async function waitForSelection(client: ControlClient, want: string): Promise<st
     }
     await sleep(25);
   }
-  throw new Error(`selection-font-bbox: selected '${parseExpanded(raw)}', want '${want}'\n${raw}`);
+  // the caret's state tells a lost key (glyph=0) from a wrong selection
+  const caret = String((await client.request(ControlCommand.TestSelectTextKeyboard, []))[1] ?? "");
+  throw new Error(`selection-font-bbox: selected '${parseExpanded(raw)}', want '${want}'\n${raw}\ncaret: ${caret}`);
 }
 
 export async function testit(): Promise<void> {

@@ -1798,7 +1798,12 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 AppendTestResult(req, 2, StrL("NOTREADY no-window"));
                 break;
             }
-            AppendTestResult(req, 0, SelectTextKeyboardResultTemp(win));
+            // what holds the keys: a focused text field takes the caret keys
+            gp::Window* gw = win->gpuiWin;
+            int focusId = gw ? (int)gw->focusId : 0;
+            int textFocused = gw && gw->input && gw->input->focused ? 1 : 0;
+            AppendTestResult(
+                req, 0, fmt("%s focusId=%d textFocused=%d", SelectTextKeyboardResultTemp(win), focusId, textFocused));
             break;
         }
 
