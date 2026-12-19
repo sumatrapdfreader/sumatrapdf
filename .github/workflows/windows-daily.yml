@@ -100,6 +100,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      # without them the binary is English only (#6717); a fork has no secret
+      - name: Download translations
+        shell: bash
+        env:
+          TRANS_UPLOAD_SECRET: ${{ secrets.TRANS_UPLOAD_SECRET }}
+        run: |
+          if [ -n "$TRANS_UPLOAD_SECRET" ]; then
+            bun cmd/trans-dl.ts --download-only
+          else
+            echo "TRANS_UPLOAD_SECRET isn't set: the binary is English only"
+          fi
       - name: Build ng
         run: bun cmd/ng-build.ts -${{ matrix.config }} SumatraPDF
       - name: Run ng unit tests

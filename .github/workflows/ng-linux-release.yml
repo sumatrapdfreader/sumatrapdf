@@ -51,6 +51,14 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      # .work/translations.txt, which the build in the container packs into the
+      # binary: without it the app is English only (#6717). Only reads
+      # apptranslator; fails without the secret.
+      - name: Download translations
+        env:
+          TRANS_UPLOAD_SECRET: ${{ secrets.TRANS_UPLOAD_SECRET }}
+        run: bun cmd/trans-dl.ts --download-only
       - name: Build in ${{ matrix.target.image }}
         env:
           IMAGE: ${{ matrix.target.image }}
