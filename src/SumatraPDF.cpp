@@ -14421,6 +14421,9 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                     return 0;
                 }
                 gMenuAccelPressed = (WCHAR)lp;
+                if (gMenuAccelPressed && ' ' != gMenuAccelPressed) {
+                    gMenuAccelPressed = MenuKeyLetter(gMenuAccelPressed);
+                }
                 if (' ' == gMenuAccelPressed) {
                     Str after;
                     if (str::CutChar(Tr("&Window"), '&', nullptr, &after) && after.len > 0) {
@@ -14847,6 +14850,17 @@ static int MouseSideButtonCmd(MainWindow* win, LPARAM lp) {
     return ResolveMarkupShortcut(cmd, GetMarkupSelection(win));
 }
 
+// Windows shows the underlines of access keys from an Alt press on, a native
+// menu bar until its menu is closed. The toolbar used as one with tabs has to
+// be told both (#6705), unless the system shows them always.
+static void HideMenuBarAccessKeys(MainWindow* win) {
+    BOOL always = FALSE;
+    SystemParametersInfoW(SPI_GETKEYBOARDCUES, 0, &always, 0);
+    if (!always) {
+        SendMessageW(win->hwndFrame, WM_CHANGEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEACCEL), 0);
+    }
+}
+
 static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     DpiScope dpiScope(hwnd);
     MainWindow* win = FindMainWindowByHwnd(hwnd);
@@ -15013,6 +15027,10 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
                     HomePageOnWindowActivate(win, true);
                 }
             } else if (win) {
+                // Alt + Tab shows them and goes away before Alt is let go
+                if (IsShowingMenuBarRebar(win)) {
+                    HideMenuBarAccessKeys(win);
+                }
                 // hide the topmost citation-hover popup when switching to
                 // another application (no WM_MOUSELEAVE is generated then)
                 RefHoverHide(win->refHover, win->hwndCanvas);
@@ -15086,13 +15104,31 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             }
             return DefWindowProc(hwnd, msg, wp, lp);
 
-        case WM_SYSKEYUP:
+        case WM_SYSKEYUP: {
             // pressing and releasing the Alt key focuses the menu even if
             // the wheel has been used for scrolling horizontally, so we
             // have to suppress that effect explicitly in this situation
+            LRESULT keyRes = 0;
             if (VK_MENU == wp && gSupressNextAltMenuTrigger) {
                 gSupressNextAltMenuTrigger = false;
-                return 0;
+            } else {
+                // opens the menu and returns once it is closed
+                keyRes = DefWindowProc(hwnd, msg, wp, lp);
+            }
+            if ((wp == VK_MENU || wp == VK_F10) && win && IsShowingMenuBarRebar(win)) {
+                HideMenuBarAccessKeys(win);
+            }
+            return keyRes;
+        }
+
+        case WM_MENUCHAR:
+            // the native menu bar matches the typed character, which is not a
+            // Latin letter on e.g. a Russian keyboard (#6705)
+            if (win && win->menu && (HMENU)lp == win->menu && !(HIWORD(wp) & MF_SYSMENU)) {
+                int idx = MenuBarTitleIndexForKey(win->menu, LOWORD(wp));
+                if (idx >= 0) {
+                    return MAKELRESULT(idx, MNC_EXECUTE);
+                }
             }
             return DefWindowProc(hwnd, msg, wp, lp);
 

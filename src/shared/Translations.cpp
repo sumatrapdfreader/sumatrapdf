@@ -467,9 +467,14 @@ bool Translations_UnitTestAccessKeys() {
         // Chinese: the English key in parentheses
         {{StrL("\xE6\x96\x87(&F)"), StrL("\xE5\x89\x8D"), StrL("\xE6\x9C\x97"), StrL("Debug")},
          {StrL("\xE6\x96\x87(&F)"), StrL("\xE5\x89\x8D(&G)"), StrL("\xE6\x9C\x97(&R)"), StrL("&Debug")}},
-        // Arabic, where other titles have Arabic keys: the title's own letter
-        {{StrL("&\xD9\x85\xD9\x84"), StrL("\xD9\x85\xD9\x84"), StrL("\xD8\xA7\xD9\x84"), StrL("Debug")},
-         {StrL("&\xD9\x85\xD9\x84"), StrL("\xD9\x85\xD9\x84(&G)"), StrL("&\xD8\xA7\xD9\x84"), StrL("&Debug")}},
+        // Arabic and Russian keys can't be typed on a Latin keyboard: the English
+        // key instead, also for a '&' after the title
+        {{StrL("&\xD9\x85\xD9\x84"), StrL("\xD9\x85\xD9\x84&"), StrL("\xD8\xA7\xD9\x84"), StrL("Debug")},
+         {StrL("\xD9\x85\xD9\x84(&F)"), StrL("\xD9\x85\xD9\x84(&G)"), StrL("\xD8\xA7\xD9\x84(&R)"), StrL("&Debug")}},
+        {{StrL("&\xD0\xA4\xD0\xB0\xD0\xB9\xD0\xBB"), StrL("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5&\xD1\x85\xD0\xBE\xD0\xB4"),
+          StrL("Read"), StrL("Debug")},
+         {StrL("\xD0\xA4\xD0\xB0\xD0\xB9\xD0\xBB(&F)"),
+          StrL("\xD0\x9F\xD0\xB5\xD1\x80\xD0\xB5\xD1\x85\xD0\xBE\xD0\xB4(&G)"), StrL("&Read"), StrL("&Debug")}},
     };
     StrVec eng;
     for (Str s : english) {
@@ -511,31 +516,23 @@ static int AccessKeyOf(WStr s) {
     return 0;
 }
 
-// Scripts from Hebrew on have no upper case. Their letters can be combining
-// signs or need an input method, so they are a key only at the start of a word.
-constexpr int kFirstUncasedScript = 0x590;
-
 static bool IsAccessKeyLetter(int c) {
     // Alt + digit selects a tab
     return IsAlNumW(c) && !(c >= '0' && c <= '9');
 }
 
-// Where to put '&' in s, -1 if it has no letter to use. ASCII letters go first:
-// every Latin keyboard types them, unlike e.g. Vietnamese ones. Within those,
-// first letters of words go first.
-static int FindAccessKeyPos(WStr s, const Vec<int>& used, bool uncasedOk) {
-    for (int pass = 0; pass < 4; pass++) {
-        bool wantAscii = pass < 2;
-        bool wantWordStart = pass % 2 == 0;
+// Where to put '&' in s, -1 if it has no ASCII letter to use. A key in another
+// script can't be typed with a Latin keyboard, which is often the one in use
+// (#6705). First letters of words go first.
+static int FindAccessKeyPos(WStr s, const Vec<int>& used) {
+    for (int pass = 0; pass < 2; pass++) {
+        bool wantWordStart = pass == 0;
         bool prevInWord = false;
         for (int i = 0; i < s.len; i++) {
             int c = s.s[i];
             bool isWordStart = !prevInWord;
             prevInWord = IsAlNumW(c) || IsCombiningMark(c);
-            if (!IsAccessKeyLetter(c) || (c < 0x80) != wantAscii || isWordStart != wantWordStart) {
-                continue;
-            }
-            if (c >= kFirstUncasedScript && (!uncasedOk || !isWordStart)) {
+            if (c >= 0x80 || !IsAccessKeyLetter(c) || isWordStart != wantWordStart) {
                 continue;
             }
             if (!VecContains(used, FoldCaseRune(c))) {
@@ -544,6 +541,33 @@ static int FindAccessKeyPos(WStr s, const Vec<int>& used, bool uncasedOk) {
         }
     }
     return -1;
+}
+
+// s without its access key's '&', or a trailing '&' that marks nothing; some
+// translations put it after a right-to-left title, where it made "(" the key
+// of "Title&(&F)" (#6705)
+static WStr RemoveAccessKeyMark(WStr s) {
+    WCHAR* out = AllocArrayTemp<WCHAR>(s.len + 1);
+    int n = 0;
+    bool removed = false;
+    for (int i = 0; i < s.len; i++) {
+        if (s.s[i] == L'&' && i + 1 < s.len && s.s[i + 1] == L'&') {
+            out[n++] = s.s[i++];
+            out[n++] = s.s[i];
+            continue;
+        }
+        if (s.s[i] == L'&' && !removed) {
+            removed = true;
+            continue;
+        }
+        out[n++] = s.s[i];
+    }
+    out[n] = 0;
+    return WStr(out, n);
+}
+
+static bool IsAsciiLetterKey(int key) {
+    return key >= 'a' && key <= 'z';
 }
 
 // the key for "Title(&X)": the English title's own, else another of its
@@ -560,17 +584,22 @@ static char FindEnglishAccessKey(Str english, const Vec<int>& used) {
     return 0;
 }
 
+// Every title gets an ASCII letter as its key, unique among them: one of its
+// own, else the English title's in parentheses, "Datei(&F)".
 void AddMissingAccessKeys(StrVec& titles, const StrVec& english) {
     Vec<int> used;
     // Alt + T is CmdTranslateSelectionTooltip's shortcut, which wins over a menu
     VecAppend(used, (int)'t');
-    // does the translation use letters of an uncased script (Arabic) as keys
-    bool uncasedOk = false;
     for (int i = 0; i < len(titles); i++) {
-        int key = AccessKeyOf(ToWStrTemp(titles.At(i)));
-        if (key) {
+        WStr ws = ToWStrTemp(titles.At(i));
+        int key = AccessKeyOf(ws);
+        if (IsAsciiLetterKey(key) && !VecContains(used, key)) {
             VecAppend(used, key);
-            uncasedOk |= key >= kFirstUncasedScript;
+            continue;
+        }
+        bool trailingMark = ws.len > 0 && ws.s[ws.len - 1] == L'&' && !AccessKeyOf(ws);
+        if (key || trailingMark) {
+            titles.SetAt(i, ToUtf8Temp(RemoveAccessKeyMark(ws)));
         }
     }
     for (int i = 0; i < len(titles); i++) {
@@ -579,7 +608,7 @@ void AddMissingAccessKeys(StrVec& titles, const StrVec& english) {
         if (AccessKeyOf(ws)) {
             continue;
         }
-        int pos = FindAccessKeyPos(ws, used, uncasedOk);
+        int pos = FindAccessKeyPos(ws, used);
         if (pos >= 0) {
             VecAppend(used, FoldCaseRune(ws.s[pos]));
             TempStr before = ToUtf8Temp(WStr(ws.s, pos));

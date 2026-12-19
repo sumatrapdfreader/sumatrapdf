@@ -2209,45 +2209,40 @@ static WCHAR MenuTitleAccessKey(const WCHAR* s, bool* explicitKey) {
     return *s ? UpperChar(*s) : 0;
 }
 
-// Activate a menu bar button by accelerator key (Alt+letter).
-// If accel is 0, activate the first menu item.
-// Returns true if handled.
-bool ActivateMenuBarByAccel(MainWindow* win, WCHAR accel) {
-    if (!win->hwndMenuToolbar || !win->menu) {
-        return false;
+// The letter of the key that typed c. Menu bar titles have ASCII letters as
+// keys (AddMissingAccessKeys), and Alt + F types "a" on a Russian keyboard
+// (#6705).
+WCHAR MenuKeyLetter(WCHAR c) {
+    WCHAR up = UpperChar(c);
+    if (up >= 'A' && up <= 'Z') {
+        return up;
     }
+    SHORT vk = VkKeyScanW(c);
+    int letter = vk == -1 ? 0 : (vk & 0xff);
+    return letter >= 'A' && letter <= 'Z' ? (WCHAR)letter : up;
+}
 
-    int count = GetMenuItemCount(win->menu);
-    if (count <= 0) {
-        return false;
-    }
-
-    // if accel is 0 (bare Alt press), open the first menu
-    if (accel == 0) {
-        return HandleMenuBarCommand(win, kMenuBarCmdFirst, true);
-    }
-
-    // case-insensitive in any script: a Russian layout sends a lowercase letter
-    // for the uppercase one after & in the title (#6705)
-    accel = UpperChar(accel);
-
+// The index of the menu bar title Alt + c opens, -1 if none.
+int MenuBarTitleIndexForKey(HMENU menu, WCHAR c) {
+    WCHAR accel = MenuKeyLetter(c);
+    int count = GetMenuItemCount(menu);
     MENUITEMINFOW mii{};
     mii.cbSize = sizeof(MENUITEMINFOW);
     mii.fMask = MIIM_STRING;
 
     // an explicit &X wins over a title that only starts with X
     int firstLetterIdx = -1;
-    for (int i = 0; i < count && i < (kMenuBarCmdLast - kMenuBarCmdFirst); i++) {
+    for (int i = 0; i < count; i++) {
         mii.dwTypeData = nullptr;
         mii.cch = 0;
-        GetMenuItemInfoW(win->menu, i, TRUE, &mii);
+        GetMenuItemInfoW(menu, i, TRUE, &mii);
         if (!mii.cch) {
             continue;
         }
         mii.cch++;
         WCHAR* name = AllocArrayTemp<WCHAR>((int)mii.cch);
         mii.dwTypeData = name;
-        GetMenuItemInfoW(win->menu, i, TRUE, &mii);
+        GetMenuItemInfoW(menu, i, TRUE, &mii);
 
         bool explicitKey = false;
         WCHAR key = MenuTitleAccessKey(name, &explicitKey);
@@ -2255,14 +2250,32 @@ bool ActivateMenuBarByAccel(MainWindow* win, WCHAR accel) {
             continue;
         }
         if (explicitKey) {
-            return HandleMenuBarCommand(win, kMenuBarCmdFirst + i, true);
+            return i;
         }
         if (firstLetterIdx < 0) {
             firstLetterIdx = i;
         }
     }
-    if (firstLetterIdx >= 0) {
-        return HandleMenuBarCommand(win, kMenuBarCmdFirst + firstLetterIdx, true);
+    return firstLetterIdx;
+}
+
+// Activate a menu bar button by accelerator key (Alt+letter).
+// If accel is 0, activate the first menu item.
+// Returns true if handled.
+bool ActivateMenuBarByAccel(MainWindow* win, WCHAR accel) {
+    if (!win->hwndMenuToolbar || !win->menu) {
+        return false;
     }
-    return false;
+    if (GetMenuItemCount(win->menu) <= 0) {
+        return false;
+    }
+    // if accel is 0 (bare Alt press), open the first menu
+    if (accel == 0) {
+        return HandleMenuBarCommand(win, kMenuBarCmdFirst, true);
+    }
+    int idx = MenuBarTitleIndexForKey(win->menu, accel);
+    if (idx < 0 || idx >= kMenuBarCmdLast - kMenuBarCmdFirst) {
+        return false;
+    }
+    return HandleMenuBarCommand(win, kMenuBarCmdFirst + idx, true);
 }
