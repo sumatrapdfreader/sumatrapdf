@@ -75,7 +75,7 @@ const kRtf = String.raw`{\rtf1\ansi\ansicpg1252\deff0
 {\info{\title RTF test}}
 \pard\outlinelevel0\qc\b First chapter\b0\par
 \pard Plain paragraph with {\i italic} text.\par
-\pard {\f1 \'cf\'f0\'e8\'e2\'e5\'f2} and \uc1′0?⊐9? here.\par
+\pard {\f1 \'cf\'f0\'e8\'e2\'e5\'f2} and \uc1\u20320?\u22909? here.\par
 \trowd\cellx2000\cellx4000\intbl cellone\cell celltwo\cell\row
 \pard {\field{\*\fldinst HYPERLINK "https://www.sumatrapdfreader.org"}{\fldrslt linktext}}\par
 \page
