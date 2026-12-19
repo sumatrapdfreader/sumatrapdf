@@ -8267,39 +8267,86 @@ static void fz_content_bbox_add_path(fz_context* ctx, fz_device* dev, const fz_p
     fz_content_bbox_walk_flush(&w);
 }
 
+// Paint that leaves the paper as it was: fully transparent, or white. Many
+// generators fill the whole page white before drawing anything, which made
+// the content box the whole page and Fit Content a no-op. White ink on
+// something colored still counts through that something. From the
+// SumatraPDF+ fork (tinypocket).
+static bool fz_content_bbox_is_blank(fz_context* ctx, fz_colorspace* cs, const float* color, float alpha,
+                                     fz_color_params cp) {
+    if (alpha <= 0.0f) {
+        return true;
+    }
+    if (!cs || !color) {
+        return false;
+    }
+    float rgb[3] = {0, 0, 0};
+    bool ok = true;
+    fz_try(ctx) {
+        fz_convert_color(ctx, cs, color, fz_device_rgb(ctx), rgb, nullptr, cp);
+    }
+    fz_catch(ctx) {
+        ok = false;
+    }
+    return ok && rgb[0] >= 0.99f && rgb[1] >= 0.99f && rgb[2] >= 0.99f;
+}
+
 static void fz_content_bbox_fill_path(fz_context* ctx, fz_device* dev, const fz_path* path, int /*evenOdd*/,
-                                      fz_matrix ctm, fz_colorspace*, const float*, float, fz_color_params) {
+                                      fz_matrix ctm, fz_colorspace* cs, const float* color, float alpha,
+                                      fz_color_params cp) {
+    if (fz_content_bbox_is_blank(ctx, cs, color, alpha, cp)) {
+        return;
+    }
     fz_content_bbox_add_path(ctx, dev, path, nullptr, ctm);
 }
 
 static void fz_content_bbox_stroke_path(fz_context* ctx, fz_device* dev, const fz_path* path,
-                                        const fz_stroke_state* stroke, fz_matrix ctm, fz_colorspace*, const float*,
-                                        float, fz_color_params) {
+                                        const fz_stroke_state* stroke, fz_matrix ctm, fz_colorspace* cs,
+                                        const float* color, float alpha, fz_color_params cp) {
+    if (fz_content_bbox_is_blank(ctx, cs, color, alpha, cp)) {
+        return;
+    }
     fz_content_bbox_add_path(ctx, dev, path, stroke, ctm);
 }
 
 static void fz_content_bbox_fill_text(fz_context* ctx, fz_device* dev, const fz_text* text, fz_matrix ctm,
-                                      fz_colorspace*, const float*, float, fz_color_params) {
+                                      fz_colorspace* cs, const float* color, float alpha, fz_color_params cp) {
+    if (fz_content_bbox_is_blank(ctx, cs, color, alpha, cp)) {
+        return;
+    }
     fz_content_bbox_add_rect(dev, fz_bound_text(ctx, text, nullptr, ctm), false);
 }
 
 static void fz_content_bbox_stroke_text(fz_context* ctx, fz_device* dev, const fz_text* text,
-                                        const fz_stroke_state* stroke, fz_matrix ctm, fz_colorspace*, const float*,
-                                        float, fz_color_params) {
+                                        const fz_stroke_state* stroke, fz_matrix ctm, fz_colorspace* cs,
+                                        const float* color, float alpha, fz_color_params cp) {
+    if (fz_content_bbox_is_blank(ctx, cs, color, alpha, cp)) {
+        return;
+    }
     fz_content_bbox_add_rect(dev, fz_bound_text(ctx, text, stroke, ctm), false);
 }
 
-static void fz_content_bbox_fill_shade(fz_context* ctx, fz_device* dev, fz_shade* shade, fz_matrix ctm, float,
+static void fz_content_bbox_fill_shade(fz_context* ctx, fz_device* dev, fz_shade* shade, fz_matrix ctm, float alpha,
                                        fz_color_params) {
+    if (alpha <= 0.0f) {
+        return;
+    }
     fz_content_bbox_add_rect(dev, fz_bound_shade(ctx, shade, ctm), false);
 }
 
-static void fz_content_bbox_fill_image(fz_context*, fz_device* dev, fz_image*, fz_matrix ctm, float, fz_color_params) {
+static void fz_content_bbox_fill_image(fz_context*, fz_device* dev, fz_image*, fz_matrix ctm, float alpha,
+                                       fz_color_params) {
+    if (alpha <= 0.0f) {
+        return;
+    }
     fz_content_bbox_add_rect(dev, fz_transform_rect(fz_unit_rect, ctm), false);
 }
 
-static void fz_content_bbox_fill_image_mask(fz_context*, fz_device* dev, fz_image*, fz_matrix ctm, fz_colorspace*,
-                                            const float*, float, fz_color_params) {
+static void fz_content_bbox_fill_image_mask(fz_context* ctx, fz_device* dev, fz_image*, fz_matrix ctm,
+                                            fz_colorspace* cs, const float* color, float alpha, fz_color_params cp) {
+    if (fz_content_bbox_is_blank(ctx, cs, color, alpha, cp)) {
+        return;
+    }
     fz_content_bbox_add_rect(dev, fz_transform_rect(fz_unit_rect, ctm), false);
 }
 

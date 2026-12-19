@@ -531,6 +531,12 @@ void PaintTransparentRectangles(Gfx* gfx, Rect screenRc, Vec<Rect>& rects, Color
     screenRc.Inflate(clipPad, clipPad);
     for (int i = 0; i < len(rects); i++) {
         Rect rc = rects[i];
+        // a page off screen has an empty rect. Padded, it became a tiny square
+        // at the canvas corner that passed the intersection below, one per
+        // page (from the SumatraPDF+ fork)
+        if (rc.IsEmpty()) {
+            continue;
+        }
         if (!drawBorder && pad > 0) {
             rc.Inflate(pad, pad);
         }

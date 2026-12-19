@@ -473,6 +473,7 @@ import { testit as freeTextEditToolbar } from "./free-text-edit-toolbar.ts";
 import { testit as annotRevisionCloud } from "./annot-revision-cloud.ts";
 import { testit as editMenu } from "./edit-menu.ts";
 import { testit as inkShapeSnap } from "./ink-shape-snap.ts";
+import { testit as fitContentWhiteFill } from "./fit-content-white-fill.ts";
 import { testit as issue3489 } from "./issue-3489.ts";
 import { testit as freeTextEditZoom } from "./free-text-edit-zoom.ts";
 import { testit as issue6198 } from "./issue-6198.ts";
@@ -947,6 +948,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["annot-revision-cloud", annotRevisionCloud],
   ["edit-menu", editMenu],
   ["ink-shape-snap", inkShapeSnap],
+  ["fit-content-white-fill", fitContentWhiteFill],
   ["free-text-edit-zoom", freeTextEditZoom],
   ["pdf-edit-toolbar-interaction", pdfEditToolbarInteraction],
   ["sidebar-thumbnails-wheel", sidebarThumbnailsWheel],

@@ -9,9 +9,9 @@
 // Points are in whatever space the caller draws in (screen pixels in draw
 // mode); thresholds are relative to the stroke's size so zoom doesn't matter.
 
-#include <cfloat>
-
 #include "base/Base.h"
+
+#include <cfloat>
 
 #include "InkShapes.h"
 
