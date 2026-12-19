@@ -58,6 +58,7 @@ static bool ReplaceImageInTab(MainWindow* win, WindowTab* tab, int pageNo, int i
         }
         return false;
     }
+    dm->RestartTrimScanIfNeeded(false);
     if (isCurrent) {
         MainWindowRerender(win);
     } else if (gRenderCache) {

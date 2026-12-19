@@ -77,6 +77,9 @@
 // ng: the render requests go to the shared RenderCache (the render happens on
 // a worker thread and comes back through uitask); the scrollbar update fills
 // the canvas' CanvasScrollInfo the way orig fills the canvas HWND's SCROLLINFO.
+// SumatraPDFCommon.cpp
+void ShowTrimScanProgress(MainWindow* win, int done, int total);
+
 struct ControllerCallbackHandler : DocControllerCallback {
     MainWindow* win{nullptr};
 
@@ -150,6 +153,14 @@ struct ControllerCallbackHandler : DocControllerCallback {
             UpdateTocSelection(win, dm->CurrentPageNo());
         }
         AppShellInvalidate(win);
+    }
+    void TrimScanProgress(DisplayModel* dm, int done, int total) override {
+        // a scan that ended (or was cancelled) removes the notification whichever
+        // tab is showing; progress only shows for the tab that is
+        bool ended = total <= 0 || done >= total;
+        if (ended || win->AsFixed() == dm) {
+            ShowTrimScanProgress(win, done, total);
+        }
     }
 };
 

@@ -462,6 +462,9 @@ const commandsRaw = [
     "CmdSetToolbarMode", "Set Toolbar Mode",
     "CmdOpenSelectedDocumentNewCopy", "Open Another Copy",
     "CmdToggleNightLight", "Toggle Night Light",
+    "CmdToggleTrimTopBottom", "Toggle Trim Top and Bottom",
+    "CmdToggleTrimHeadersFooters", "Toggle Trim Headers and Footers",
+    "CmdTrimHeadersFootersDialog", "Trim Headers and Footers...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

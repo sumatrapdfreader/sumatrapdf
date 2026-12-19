@@ -225,6 +225,10 @@ export enum ControlCommand {
   TestTocEditBookmark = 189,
   TestCtrlDoubleClickWords = 199,
   TestTranslateTip = 200,
+  // [op]: boxes | scan | wait: the trim modes' page boxes and the scan state
+  TestTrim = 201,
+  // [op, a, b]: the trim dialog: state | set top bottom | suggest | clear | ok | cancel
+  TestTrimDialog = 202,
 }
 
 export type ControlArg = number | string | Uint8Array | ControlArg[];

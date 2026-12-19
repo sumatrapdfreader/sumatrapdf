@@ -385,6 +385,18 @@ MenuDef menuDefTrim[] = {
         CmdToggleTrimEmptyMargins,
     },
     {
+        TrN("Trim Top and &Bottom"),
+        CmdToggleTrimTopBottom,
+    },
+    {
+        TrN("Trim &Headers and Footers"),
+        CmdToggleTrimHeadersFooters,
+    },
+    {
+        TrN("Trim Headers and Footers &Manually..."),
+        CmdTrimHeadersFootersDialog,
+    },
+    {
         TrN("Trim Pages to Selection"),
         CmdTrimPagesToSelection,
     },

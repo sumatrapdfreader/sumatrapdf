@@ -69,6 +69,7 @@
 #include "CanvasCommon.h"
 #include "MainWindowCommon.h"
 #include "SignatureUI.h"
+#include "MarginGaps.h"
 #include "SignatureUICommon.h"
 #include "LaserPointerCursor.h"
 
@@ -2105,6 +2106,11 @@ static void OnSetCursor(MainWindow* win, Point pt) {
         DeleteLinkTooltip(win);
         return;
     }
+    if (MarginGapAtPoint(win, pt)) {
+        CanvasSetCursor(win, kCurHand);
+        DeleteLinkTooltip(win);
+        return;
+    }
     if (SigMarksOnSetCursor(win, pt)) {
         CanvasSetCursor(win, kCurHand);
         DeleteLinkTooltip(win);
@@ -2855,6 +2861,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
     win->marqueeZoomCtrl = false;
     RefHoverOnCanvasLeftButtonDown(win->refHover);
     if (ReadingBarOnLeftDown(win, x, y)) {
+        return;
+    }
+    if (MarginGapsOnLeftDown(win, x, y)) {
         return;
     }
     if (SigMarksOnLeftDown(win, x, y)) {
@@ -3949,6 +3958,23 @@ Point CanvasToScreenPt(MainWindow* win, Point pt) {
     return Point(r.x, r.y);
 }
 
+// the chevron badges in the gaps between trimmed pages (MarginGaps.cpp)
+static void PaintMarginGaps(MainWindow* win, gp::PaintCtx* ctx) {
+    Vec<MarginGap> gaps;
+    CollectMarginGaps(win, gaps);
+    if (len(gaps) == 0) {
+        return;
+    }
+    DisplayModel* dm = win->AsFixed();
+    for (const MarginGap& g : gaps) {
+        MarginGapStyle st;
+        MarginGapGetStyle(g.badge, MarginGapOpen(dm, g), &st);
+        CanvasFillRoundRect(ctx, g.badge, st.radius, st.fill, st.border);
+        CanvasDrawLine(ctx, st.pts[0], st.pts[1], st.chevron, st.thickness);
+        CanvasDrawLine(ctx, st.pts[1], st.pts[2], st.chevron, st.thickness);
+    }
+}
+
 void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
     auto* win = (MainWindow*)user;
     if (!IsMainWindowValid(win) || !win->AsFixed()) {
@@ -4000,6 +4026,7 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
     ReadingBarPaint(win, ctx);
     PaintReadAloudHighlight(win, ctx);
     PaintSignatureMarks(win, ctx);
+    PaintMarginGaps(win, ctx);
     if (win->measurementToolbar) {
         PaintMeasurement(win, ctx);
     }

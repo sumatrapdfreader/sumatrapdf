@@ -1381,6 +1381,8 @@ export const targets: Target[] = [
       "src/ng/ReadAloudHighlight.cpp",
       // InkShapes_ut: the recognizer lives in the app's annotation placement
       "src/ng/InkShapes.cpp",
+      // SmartMargins_ut: the pure line/band detection
+      "src/ng/SmartMargins.cpp",
       "src/ng/SumatraLog.cpp",
       "src/ng/CrashHandlerNoOp.cpp",
     ],
@@ -1557,6 +1559,9 @@ export const targets: Target[] = [
       "src/ng/AnnotPlacement.cpp",
       "src/ng/AnnotPlacementCommon.cpp",
       "src/ng/InkShapes.cpp",
+      "src/ng/SmartMargins.cpp",
+      "src/ng/MarginGaps.cpp",
+      "src/ng/TrimDialog.cpp",
       "src/ng/AnnotTextPopup.cpp",
       "src/ng/FilterHighlightDraw.cpp",
       "src/ng/RefHover.cpp",

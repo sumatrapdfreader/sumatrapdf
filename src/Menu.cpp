@@ -853,11 +853,16 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
         MenuSetEnabled(win->menu, CmdToggleUniformPageWidth, true);
         MenuSetChecked(win->menu, CmdToggleTrimEmptyMargins, dm->GetTrimEmptyMargins());
         MenuSetEnabled(win->menu, CmdToggleTrimEmptyMargins, true);
+        MenuSetChecked(win->menu, CmdToggleTrimTopBottom, dm->GetTrimTopBottom());
+        MenuSetEnabled(win->menu, CmdToggleTrimTopBottom, true);
+        MenuSetChecked(win->menu, CmdToggleTrimHeadersFooters, dm->GetTrimHeadersFooters());
+        MenuSetEnabled(win->menu, CmdToggleTrimHeadersFooters, true);
+        MenuSetEnabled(win->menu, CmdTrimHeadersFootersDialog, true);
         MenuSetChecked(win->menu, CmdToggleMirror, dm->GetMirror());
         MenuSetEnabled(win->menu, CmdShowWholePages, dm->HasUserCrop());
         MenuSetChecked(win->menu, CmdToggleCropPreview, dm->HasUserCrop() && dm->GetCropPreview());
         MenuSetChecked(win->menu, CmdLockSelectionRatio, win->lockSelectionRatio);
-        MenuSetEnabled(win->menu, CmdSaveTrimmedPagesAs, dm->HasUserCrop() || dm->GetTrimEmptyMargins());
+        MenuSetEnabled(win->menu, CmdSaveTrimmedPagesAs, dm->HasSaveableTrim());
         MenuSetChecked(win->menu, CmdToggleReadColumns, dm->GetReadColumns());
         MenuSetEnabled(win->menu, CmdToggleColumnsWholePage, dm->GetReadColumns());
         MenuSetChecked(win->menu, CmdToggleColumnsWholePage, dm->ShowsColumnsWholePage());

@@ -397,6 +397,17 @@ struct FileState {
     // if true, scrolling reads a two-column page down its left column,
     // then its right one (View / Read Columns)
     bool readColumns;
+    // if true, the empty space above and below each page's content is
+    // trimmed from display
+    bool trimTopBottom;
+    // if true, running headers and footers are trimmed from display too
+    bool trimHeadersFooters;
+    // fraction of every page's height trimmed off its top by hand (0 to
+    // 0.45)
+    float trimTop;
+    // fraction of every page's height trimmed off its bottom by hand (0 to
+    // 0.45)
+    float trimBottom;
 };
 
 // a subset of FileState required for restoring the state of a single
@@ -1622,7 +1633,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[39];
+extern const FieldInfo gFileStateFields[43];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

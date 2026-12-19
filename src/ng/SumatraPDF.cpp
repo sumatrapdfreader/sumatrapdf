@@ -107,6 +107,7 @@
 #include "ReadAloud.h"
 #include "SelectTextKeyboard.h"
 #include "SumatraDialogs.h"
+#include "TrimDialog.h"
 #include "IssueReport.h"
 #include "TableOfContents.h"
 #include "TableOfContentsCommon.h"
@@ -2301,7 +2302,11 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         dm->SetUiDpi(96);
         if (fs) {
             dm->SetUniformPageWidth(fs->uniformPageWidth);
+            // headers first: it implies top and bottom and starts the one scan that is needed
+            dm->SetTrimHeadersFooters(fs->trimHeadersFooters);
+            dm->SetTrimTopBottom(fs->trimTopBottom);
             dm->SetTrimEmptyMargins(fs->trimEmptyMargins);
+            dm->SetManualTrim(fs->trimTop, fs->trimBottom);
             dm->SetUserCrop(fs->userCrop);
             dm->SetAutoScrollSpeed(fs->readingAutoScrollSpeed);
             dm->SetReadColumns(fs->readColumns);
@@ -7044,6 +7049,26 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 dm->SetTrimEmptyMargins(!dm->GetTrimEmptyMargins());
                 dm->SetScrollState(state);
             }
+            break;
+
+        case CmdToggleTrimTopBottom:
+            if (dm) {
+                ScrollState state = dm->GetScrollState();
+                dm->SetTrimTopBottom(!dm->GetTrimTopBottom());
+                dm->SetScrollState(state);
+            }
+            break;
+
+        case CmdToggleTrimHeadersFooters:
+            if (dm) {
+                ScrollState state = dm->GetScrollState();
+                dm->SetTrimHeadersFooters(!dm->GetTrimHeadersFooters());
+                dm->SetScrollState(state);
+            }
+            break;
+
+        case CmdTrimHeadersFootersDialog:
+            ShowTrimHeadersFootersDialog(win);
             break;
 
         case CmdToggleFreePan:

@@ -462,6 +462,9 @@ const CommandInfo gCommands[] = {
     {CmdSetToolbarMode, "CmdSetToolbarMode\0", StrL("Set Toolbar Mode")},
     {CmdOpenSelectedDocumentNewCopy, "CmdOpenSelectedDocumentNewCopy\0", StrL("Open Another Copy")},
     {CmdToggleNightLight, "CmdToggleNightLight\0", StrL("Toggle Night Light")},
+    {CmdToggleTrimTopBottom, "CmdToggleTrimTopBottom\0", StrL("Toggle Trim Top and Bottom")},
+    {CmdToggleTrimHeadersFooters, "CmdToggleTrimHeadersFooters\0", StrL("Toggle Trim Headers and Footers")},
+    {CmdTrimHeadersFootersDialog, "CmdTrimHeadersFootersDialog\0", StrL("Trim Headers and Footers...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -587,6 +590,8 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleSidebar, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAIChat, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleNightLight, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleTrimTopBottom, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleTrimHeadersFooters, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

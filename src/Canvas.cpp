@@ -60,6 +60,7 @@
 #include "SearchAndDDECommon.h"
 #include "SignatureUICommon.h"
 #include "SignatureUI.h"
+#include "MarginGaps.h"
 #include "Selection.h"
 #include "LinkFollow.h"
 #include "SelectTextKeyboard.h"
@@ -1696,6 +1697,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     if (ReadingBarOnLeftDown(win, x, y)) {
         return;
     }
+    if (MarginGapsOnLeftDown(win, x, y)) {
+        return;
+    }
     if (SigMarksOnLeftDown(win, x, y)) {
         return;
     }
@@ -3183,6 +3187,23 @@ static int PaintPageBitmap(HDC hdc, Rect bounds, DisplayModel* dm, int pageNo, P
     return res;
 }
 
+// the chevron badges in the gaps between trimmed pages (MarginGaps.cpp)
+static void PaintMarginGaps(MainWindow* win, Gfx* gfx) {
+    Vec<MarginGap> gaps;
+    CollectMarginGaps(win, gaps);
+    if (len(gaps) == 0) {
+        return;
+    }
+    DisplayModel* dm = win->AsFixed();
+    for (const MarginGap& g : gaps) {
+        MarginGapStyle st;
+        MarginGapGetStyle(g.badge, MarginGapOpen(dm, g), &st);
+        gfx->FillRoundedRect(g.badge, st.radius, st.fill, st.border);
+        gfx->DrawLineAA(st.pts[0], st.pts[1], st.chevron, st.thickness);
+        gfx->DrawLineAA(st.pts[1], st.pts[2], st.chevron, st.thickness);
+    }
+}
+
 static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
     if (ReportIf(!win->AsFixed())) {
         return false;
@@ -3478,6 +3499,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
     PaintReadAloudHighlight(win, &gfx);
     ReadingBarPaint(win, &gfx);
     PaintSignatureMarks(win, &gfx);
+    PaintMarginGaps(win, &gfx);
     PaintMeasurement(win, &gfx);
 
     if (win->fwdSearchMark.show) {
@@ -3722,6 +3744,10 @@ static LRESULT OnSetCursor(MainWindow* win, HWND hwnd) {
         return TRUE;
     }
     ReportIf(win->hwndCanvas != hwnd);
+    if (MarginGapAtPoint(win, HwndGetCursorPos(hwnd))) {
+        SetCursorCached(IDC_HAND);
+        return TRUE;
+    }
     if (SigMarksOnSetCursor(win)) {
         return TRUE;
     }

@@ -127,6 +127,8 @@ extern MeasurementUnit cursorPosUnit;
 extern Kind kNotifNextFileHint;
 void ToggleContinuousView(MainWindow* win);
 void ShowZoomNotification(MainWindow* win, float zoomLevel);
+// "Finding page margins (37%)" while the trim scan runs; done >= total removes it
+void ShowTrimScanProgress(MainWindow* win, int done, int total);
 void ShowViewModeNotification(MainWindow* win, int cmdId);
 void ZoomToSelection(MainWindow* win);
 void TrimPagesToSelection(MainWindow* win);

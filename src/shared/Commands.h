@@ -455,8 +455,11 @@ enum {
     CmdSetToolbarMode = 649,
     CmdOpenSelectedDocumentNewCopy = 650,
     CmdToggleNightLight = 651,
+    CmdToggleTrimTopBottom = 652,
+    CmdToggleTrimHeadersFooters = 653,
+    CmdTrimHeadersFootersDialog = 654,
 
-    CmdLast = 651,
+    CmdLast = 654,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

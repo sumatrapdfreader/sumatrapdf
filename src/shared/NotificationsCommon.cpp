@@ -186,6 +186,7 @@ Kind kNotifZoomOrView = "zoomOrView";
 Kind kNotifCursorPos = "cursorPosHelper";
 Kind kNotifActionResponse = "responseToAction";
 Kind kNotifPageInfo = "pageInfoHelper";
+Kind kNotifTrimScan = "trimScan";
 // can have multiple of those
 Kind kNotifAdHoc = "notifAdHoc";
 // debug-only: continuous layout re-done because newly visible pages got measured

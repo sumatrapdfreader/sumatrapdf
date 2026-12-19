@@ -135,6 +135,7 @@
 #include "GoogleLens.h"
 #include "CommandPalette.h"
 #include "SumatraDialogs.h"
+#include "TrimDialog.h"
 #include "IssueReport.h"
 #include "BrightnessContrastDialog.h"
 #include "NavFilesInFolder.h"
@@ -1107,6 +1108,14 @@ struct ControllerCallbackHandler : DocControllerCallback {
     void FindAllResultReceived(Str payload) override { BrowserFindAllResultReceived(win, payload); }
     void TocChanged(DocController* ctrl) override;
     void PagesRenumbered(DisplayModel* dm) override;
+    void TrimScanProgress(DisplayModel* dm, int done, int total) override {
+        // a scan that ended (or was cancelled) removes the notification whichever
+        // tab is showing; progress only shows for the tab that is
+        bool ended = total <= 0 || done >= total;
+        if (ended || win->AsFixed() == dm) {
+            ShowTrimScanProgress(win, done, total);
+        }
+    }
 };
 
 void ControllerCallbackHandler::TocChanged(DocController* ctrl) {
@@ -2182,7 +2191,11 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
             dm->SetUiDpi(win->frameDpi > 0 ? win->frameDpi : DpiGetForHwnd(win->hwndFrame));
             if (fs) {
                 dm->SetUniformPageWidth(fs->uniformPageWidth);
+                // headers first: it implies top and bottom and starts the one scan that is needed
+                dm->SetTrimHeadersFooters(fs->trimHeadersFooters);
+                dm->SetTrimTopBottom(fs->trimTopBottom);
                 dm->SetTrimEmptyMargins(fs->trimEmptyMargins);
+                dm->SetManualTrim(fs->trimTop, fs->trimBottom);
                 dm->SetUserCrop(fs->userCrop);
                 dm->SetAutoScrollSpeed(fs->readingAutoScrollSpeed);
                 dm->SetReadColumns(fs->readColumns);
@@ -8488,6 +8501,26 @@ static void ToggleTrimEmptyMargins(MainWindow* win) {
     dm->SetScrollState(state);
 }
 
+static void ToggleTrimTopBottom(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    ScrollState state = dm->GetScrollState();
+    dm->SetTrimTopBottom(!dm->GetTrimTopBottom());
+    dm->SetScrollState(state);
+}
+
+static void ToggleTrimHeadersFooters(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    ScrollState state = dm->GetScrollState();
+    dm->SetTrimHeadersFooters(!dm->GetTrimHeadersFooters());
+    dm->SetScrollState(state);
+}
+
 static void ToggleFreePan(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     if (!dm) {
@@ -11585,6 +11618,18 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdToggleTrimEmptyMargins:
             ToggleTrimEmptyMargins(win);
+            break;
+
+        case CmdToggleTrimTopBottom:
+            ToggleTrimTopBottom(win);
+            break;
+
+        case CmdToggleTrimHeadersFooters:
+            ToggleTrimHeadersFooters(win);
+            break;
+
+        case CmdTrimHeadersFootersDialog:
+            ShowTrimHeadersFootersDialog(win);
             break;
 
         case CmdTrimPagesToSelection:

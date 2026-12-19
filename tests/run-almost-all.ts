@@ -457,6 +457,8 @@ import { testit as annotFilterCloseWindow } from "./annot-filter-close-window.ts
 import { testit as issue6136 } from "./issue-6136.ts";
 import { testit as issueTrimMargins } from "./issue-trim-margins.ts";
 import { testit as trimEmptyMarginsRestore } from "./trim-empty-margins-restore.ts";
+import { testit as trimTopBottom } from "./trim-top-bottom.ts";
+import { testit as trimDialog } from "./trim-dialog.ts";
 import { testit as annotFilterSyntax } from "./annot-filter-syntax.ts";
 import { testit as annotListExpanded } from "./annot-list-expanded.ts";
 import { testit as annotNoteSplitter } from "./annot-note-splitter.ts";
@@ -1409,6 +1411,8 @@ export const tests: NamedTest[] = orderForReuse([
   ["facing-fit-tiny-viewport", facingFitTinyViewport],
   ["issue-trim-margins", issueTrimMargins],
   ["trim-empty-margins-restore", trimEmptyMarginsRestore],
+  ["trim-top-bottom", trimTopBottom],
+  ["trim-dialog", trimDialog],
   ["issue-6220", issue6220],
   parallelTest("tool-poster"),
   parallelTest("tool-merge"),

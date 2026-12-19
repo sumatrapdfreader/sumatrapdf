@@ -216,7 +216,7 @@ int DisplayModel::PageRotation(int pageNo) const {
     if (!AutoRotatesWidePages()) {
         return rotation;
     }
-    RectF box = PageMediaBoxForLayout(pageNo);
+    RectF box = PageZoomBox(pageNo);
     if (box.dx <= box.dy) {
         return rotation;
     }
@@ -352,6 +352,94 @@ void DisplayModel::SetTrimEmptyMargins(bool enable) {
         return;
     }
     trimEmptyMargins = enable;
+    if (enable) {
+        // exclusive with the vertical trims
+        trimTopBottom = false;
+        trimHeadersFooters = false;
+    }
+    RelayoutForTrim();
+}
+
+// Trim Top and Bottom turns Trim Empty Margins off, Trim Headers and Footers
+// needs Trim Top and Bottom
+void DisplayModel::SetTrimTopBottom(bool enable) {
+    if (trimTopBottom == enable) {
+        return;
+    }
+    trimTopBottom = enable;
+    if (enable) {
+        trimEmptyMargins = false;
+    } else {
+        trimHeadersFooters = false;
+    }
+    TrimModeChanged();
+}
+
+bool DisplayModel::GetTrimTopBottom() const {
+    return trimTopBottom;
+}
+
+void DisplayModel::SetTrimHeadersFooters(bool enable) {
+    if (trimHeadersFooters == enable && (!enable || trimTopBottom)) {
+        return;
+    }
+    trimHeadersFooters = enable;
+    if (enable) {
+        trimTopBottom = true;
+        trimEmptyMargins = false;
+    }
+    TrimModeChanged();
+}
+
+bool DisplayModel::GetTrimHeadersFooters() const {
+    return trimHeadersFooters;
+}
+
+// manual trim: fractions of the page height
+void DisplayModel::SetManualTrim(float top, float bottom) {
+    top = std::clamp(top, 0.0f, 0.45f);
+    bottom = std::clamp(bottom, 0.0f, 0.45f);
+    if (top == manualTrimTop && bottom == manualTrimBottom) {
+        return;
+    }
+    manualTrimTop = top;
+    manualTrimBottom = bottom;
+    if (HasManualTrim()) {
+        // exclusive with Trim Empty Margins, like the other vertical trims
+        trimEmptyMargins = false;
+    }
+    TrimModeChanged();
+}
+
+float DisplayModel::GetManualTrimTop() const {
+    return manualTrimTop;
+}
+
+float DisplayModel::GetManualTrimBottom() const {
+    return manualTrimBottom;
+}
+
+bool DisplayModel::HasManualTrim() const {
+    return manualTrimTop > 0.0f || manualTrimBottom > 0.0f;
+}
+
+bool DisplayModel::HasVerticalTrim() const {
+    return !trimEmptyMargins && (trimTopBottom || HasManualTrim());
+}
+
+bool DisplayModel::HasSaveableTrim() const {
+    return HasUserCrop() || trimEmptyMargins || (HasVerticalTrim() && !trimScanRunning);
+}
+
+// a layout-changing trim setting changed: start the scan if it's needed, drop
+// tiles rendered for the old page slots, lay out again
+void DisplayModel::TrimModeChanged() {
+    if (trimTopBottom) {
+        StartTrimScan(trimHeadersFooters);
+    }
+    if (gRenderCache) {
+        gRenderCache->FreeForDisplayModel(this);
+    }
     RelayoutForTrim();
 }
 
@@ -1052,6 +1140,10 @@ void DisplayModel::GetDisplayState(FileState* fs) {
     fs->displayR2L = displayR2L;
     fs->uniformPageWidth = uniformPageWidth;
     fs->trimEmptyMargins = trimEmptyMargins;
+    fs->trimTopBottom = trimTopBottom;
+    fs->trimHeadersFooters = trimHeadersFooters;
+    fs->trimTop = manualTrimTop;
+    fs->trimBottom = manualTrimBottom;
     fs->userCrop = userCrop;
     fs->readingAutoScrollSpeed = autoScrollSpeed;
     fs->readColumns = readColumns;
@@ -1105,7 +1197,8 @@ SizeF DisplayModel::PageSizeAfterRotation(int pageNo, bool fitToContent, float c
         }
     }
 
-    RectF pageBox = PageMediaBoxForLayout(pageNo);
+    // not the layout box: the top / bottom trims never change the zoom
+    RectF pageBox = PageZoomBox(pageNo);
     RectF box = fitToContent ? PadContentBox(pageInfo->contentBox, pageBox, contentPad) : pageBox;
     // EngineImages::Transform calls PageMediabox, which extracts (and may
     // decode) that page. Continuous fit-width walks every page here; for
@@ -1362,6 +1455,206 @@ static void RememberStableNavPointCandidateAfterViewChange(DisplayModel* dm, con
 }
 
 // Takes ownership of engine, including when it cannot be displayed.
+// --- background trim scan --------------------------------------------------
+// Reading the text of every page of a long book takes many seconds, so the scan
+// of SmartMargins.h runs on a worker. Its results reach the UI thread in one
+// batch, the layout is redone once with the view held in place, and progress
+// reaches the window through the controller callback. A model that went away
+// meanwhile is recognised by its absence from gLiveDisplayModels, a scan made
+// stale by InvalidateTrimScan() by its generation. Generations come from one
+// process-wide counter, so a model that reuses a freed model's address can't
+// match an old scan. A scan that is no longer wanted is also told to stop.
+static AtomicInt gTrimScanGenCounter = 0;
+
+// the progress notification only appears for a scan that is slow
+constexpr double kTrimScanNotifyAfterMs = 300.0;
+
+struct TrimScanRun {
+    TrimScanJob job;
+    DisplayModel* dm = nullptr;
+    int gen = 0;
+    AtomicInt cancel = 0; // set on the UI thread, read by the worker
+    TimeStamp start;
+};
+
+struct TrimScanProgressMsg {
+    DisplayModel* dm = nullptr;
+    int gen = 0;
+    int done = 0;
+    int total = 0;
+    double elapsedMs = 0;
+};
+
+static bool TrimScanIsCurrent(DisplayModel* dm, int gen) {
+    return gen != 0 && IsDisplayModelValid(dm) && dm->trimScanGen == gen;
+}
+
+static void TrimScanProgressUi(TrimScanProgressMsg* m) {
+    if (TrimScanIsCurrent(m->dm, m->gen) && m->dm->cb && m->elapsedMs >= kTrimScanNotifyAfterMs) {
+        m->dm->cb->TrimScanProgress(m->dm, m->done, m->total);
+    }
+    delete m;
+}
+
+static void TrimScanFinishedUi(TrimScanRun* run) {
+    DisplayModel* dm = run->dm;
+    TrimScanJob* job = &run->job;
+    if (TrimScanIsCurrent(dm, run->gen)) {
+        dm->trimScanRun = nullptr;
+        dm->trimScanRunning = false;
+        dm->trimScanHeaders = job->withHeaders;
+        dm->trimScanFromCache = job->fromCache;
+        dm->trimScanHasBands = job->withHeaders;
+        dm->hfTopPt = job->hfTopPt;
+        dm->hfBottomPt = job->hfBottomPt;
+        VecReset(dm->pageTrims);
+        for (int i = 0; i < len(job->results); i++) {
+            const PageTrimInfo& r = job->results[i];
+            VecAppend(dm->pageTrims, r);
+            PageInfo* pi = dm->GetPageInfo(i + 1);
+            if (pi && pi->contentBox.IsEmpty()) {
+                pi->contentBox = r.contentBox;
+            }
+        }
+        logf("trim scan: %d pages in %.0f ms (%s)\n", job->nPages, job->ms,
+             job->fromCache ? StrL("cache hit") : StrL("scanned"));
+        // bitmaps rendered before the crop was known are of the untrimmed page
+        // and would be blitted as-is into the trimmed slots
+        if (gRenderCache) {
+            gRenderCache->FreeForDisplayModel(dm);
+        }
+        if (dm->pagesInfo) {
+            ScrollState state = dm->GetScrollState();
+            dm->Relayout(dm->GetZoomVirtual(), dm->GetRotation());
+            dm->SetScrollState(state);
+        }
+        if (dm->cb) {
+            // removes the progress notification
+            dm->cb->TrimScanProgress(dm, job->nPages, job->nPages);
+            dm->cb->Repaint();
+        }
+    }
+    run->job.engine->Release();
+    delete run;
+}
+
+// the next two run on the worker thread
+static void TrimScanProgressWorker(TrimScanJob* job, int done, int total) {
+    TrimScanRun* run = (TrimScanRun*)job->user;
+    auto* m = new TrimScanProgressMsg();
+    m->dm = run->dm;
+    m->gen = run->gen;
+    m->done = done;
+    m->total = total;
+    m->elapsedMs = TimeSinceInMs(run->start);
+    uitask::Post(MkFunc0<TrimScanProgressMsg>(TrimScanProgressUi, m), "TrimScanProgress");
+}
+
+static void TrimScanDoneWorker(TrimScanJob* job) {
+    TrimScanRun* run = (TrimScanRun*)job->user;
+    // last use of the engine on this thread; once the task is posted the UI
+    // thread may release it
+    job->engine->ReleaseTextExtractionThreadContext();
+    AtomicIntDec(&gDangerousThreadCount);
+    uitask::Post(MkFunc0<TrimScanRun>(TrimScanFinishedUi, run), "TrimScanFinished");
+}
+
+static void TrimScanThread(TrimScanRun* run) {
+    RunTrimScan(&run->job);
+}
+
+void DisplayModel::StartTrimScan(bool withHeaders, bool force) {
+    if (!engine || engine->PageCount() <= 0) {
+        return;
+    }
+    bool covered = trimScanRunning || len(pageTrims) > 0;
+    if (!force && covered && (trimScanHeaders || !withHeaders)) {
+        return;
+    }
+    // headers are wanted now and the scan under way / done lacks them
+    CancelTrimScan();
+    trimScanGen = AtomicIntInc(&gTrimScanGenCounter);
+    trimScanRunning = true;
+    trimScanHeaders = withHeaders;
+    auto* run = new TrimScanRun();
+    run->dm = this;
+    run->gen = trimScanGen;
+    run->start = TimeGet();
+    run->job.engine = engine;
+    engine->AddRef();
+    run->job.nPages = engine->PageCount();
+    run->job.withHeaders = withHeaders;
+    run->job.useCache = !trimScanNoCache;
+    run->job.onProgress = TrimScanProgressWorker;
+    run->job.onDone = TrimScanDoneWorker;
+    run->job.cancel = &run->cancel;
+    run->job.user = run;
+    trimScanRun = run;
+    AtomicIntInc(&gDangerousThreadCount);
+    RunAsync(MkFunc0<TrimScanRun>(TrimScanThread, run), StrL("TrimScan"));
+}
+
+void DisplayModel::CancelTrimScan() {
+    if (trimScanRun) {
+        AtomicIntSet(&trimScanRun->cancel, 1);
+        trimScanRun = nullptr;
+    }
+    // the run's results are dropped; its own task still frees it
+    trimScanGen = AtomicIntInc(&gTrimScanGenCounter);
+    if (trimScanRunning) {
+        trimScanRunning = false;
+        if (cb) {
+            // removes the progress notification
+            cb->TrimScanProgress(this, 0, 0);
+        }
+    }
+}
+
+void DisplayModel::InvalidateTrimScan() {
+    CancelTrimScan();
+    trimScanRunning = false;
+    trimScanHeaders = false;
+    trimScanHasBands = false;
+    hfTopPt = 0.0f;
+    hfBottomPt = 0.0f;
+    VecReset(pageTrims);
+    // tiles rendered for the old crop don't fit the new page slots
+    if (gRenderCache) {
+        gRenderCache->FreeForDisplayModel(this);
+    }
+}
+
+// the pages' content changed (annotations added or removed, pages edited, the
+// file saved or reloaded): what was measured is out of date
+void DisplayModel::RestartTrimScanIfNeeded(bool dropResults) {
+    if (!trimTopBottom) {
+        // nothing uses the results: drop them, the next scan starts afresh
+        if (len(pageTrims) > 0 || trimScanRunning) {
+            InvalidateTrimScan();
+        }
+        return;
+    }
+    if (engine) {
+        ForgetTrimCache(engine->FilePath());
+    }
+    // not from the cache, which was made for the file as it is on disk
+    trimScanNoCache = true;
+    if (dropResults) {
+        InvalidateTrimScan();
+        TrimModeChanged();
+    } else {
+        // the old results keep the pages as they were until the new ones land
+        StartTrimScan(trimHeadersFooters, true);
+    }
+}
+
+const PageTrimInfo* DisplayModel::PageTrim(int pageNo) const {
+    if (pageNo < 1 || pageNo > len(pageTrims)) {
+        return nullptr;
+    }
+    return &pageTrims[pageNo - 1];
+}
+
 DisplayModel* DisplayModel::Create(EngineBase* engine, DocControllerCallback* cb) {
     if (!engine || engine->PageCount() <= 0 || !cb) {
         SafeEngineRelease(&engine);
@@ -1428,6 +1721,7 @@ void DisplayModel::SetUiDpi(int dpi) {
 // layout progress, render finished, ...) must stop running on it.
 void DisplayModel::Retire() {
     VecRemove(gLiveDisplayModels, this);
+    CancelTrimScan();
     pauseRendering = true;
     // its progress callback is for the tab that is going away
     EngineMupdfCancelLoadAllAnnotations(engine);
@@ -1436,6 +1730,8 @@ void DisplayModel::Retire() {
 DisplayModel::~DisplayModel() {
     logf("~DisplayModel: 0x%p\n", this);
     VecRemove(gLiveDisplayModels, this);
+    trimScanRunning = false; // nothing to notify: the tab is going away
+    CancelTrimScan();
     pauseRendering = true;
     EngineMupdfCancelHeadingToc(engine);
     EngineMupdfCancelLoadAllAnnotations(engine);
@@ -1492,6 +1788,37 @@ RectF DisplayModel::PageMediaBox(int pageNo) const {
 // pages the user can actually see and lay the rest out with an estimate; they
 // get measured (and the layout redone) once they scroll into view.
 RectF DisplayModel::PageMediaBoxForLayout(int pageNo) const {
+    return PageVerticalTrimBox(pageNo, NormalizeRotation(PageRotation(pageNo)));
+}
+
+// The page box with the vertical trims applied as they are for a page shown
+// with rotation rot. Save Trimmed Pages passes 0: what is written into the file
+// is the trim of the upright page, whatever the view's rotation.
+RectF DisplayModel::PageVerticalTrimBox(int pageNo, int rot) const {
+    RectF zoomBox = PageZoomBox(pageNo);
+    if (!HasVerticalTrim() || zoomBox.IsEmpty()) {
+        return zoomBox;
+    }
+    RectF box = PageTrimmedBox(pageNo, zoomBox, rot);
+    // edges the reader gave back (in screen terms: top / bottom as shown)
+    int expanded = PageMarginExpandedEdges(pageNo);
+    if (expanded != 0) {
+        if (rot == 180) {
+            expanded =
+                ((expanded & kPageEdgeTop) ? kPageEdgeBottom : 0) | ((expanded & kPageEdgeBottom) ? kPageEdgeTop : 0);
+        }
+        float top = (expanded & kPageEdgeTop) ? zoomBox.y : box.y;
+        float bottom = (expanded & kPageEdgeBottom) ? zoomBox.y + zoomBox.dy : box.y + box.dy;
+        box.y = top;
+        box.dy = bottom - top;
+    }
+    return box;
+}
+
+// Step 1 of the layout box (before the top / bottom trims): the estimated or
+// measured media box with the user crop applied, or the content box when
+// trimming empty margins.
+RectF DisplayModel::PageZoomBox(int pageNo) const {
     PageInfo* pi = GetPageInfo(pageNo);
     if (!pi) {
         return {};
@@ -1511,6 +1838,146 @@ RectF DisplayModel::PageMediaBoxForLayout(int pageNo) const {
         return box;
     }
     return {box.x + crop.x * box.dx, box.y + crop.y * box.dy, crop.dx * box.dx, crop.dy * box.dy};
+}
+
+// What Trim Top and Bottom, Trim Headers and Footers and the manual trim leave
+// of the page, in page space. Only the height changes: the width is what the
+// zoom is computed from. Until the scan's results are in the page is whole.
+// Rotated 90 / 270 the page's top and bottom are its sides on screen: left alone.
+RectF DisplayModel::PageTrimmedBox(int pageNo, RectF zoomBox, int rot) const {
+    if (rot == 90 || rot == 270) {
+        return zoomBox;
+    }
+    RectF box = zoomBox;
+    const PageTrimInfo* t = trimTopBottom ? PageTrim(pageNo) : nullptr;
+    if (t && !t->contentBox.IsEmpty()) {
+        const RectF& content = t->contentBox;
+        float zTop = zoomBox.y;
+        float zBottom = zoomBox.y + zoomBox.dy;
+        float top = std::max(zTop, content.y - kSmartMarginPadPt);
+        float bottom = std::min(zBottom, content.y + content.dy + kSmartMarginPadPt);
+        if (trimHeadersFooters && t->hasBody) {
+            const PageBody& body = t->body;
+            // only the side this page has a header / footer on: a page without
+            // one may open with a plate or an ornament there is no text line for
+            if (body.hasHeader) {
+                top = std::max(top, body.top - kSmartMarginPadPt);
+                top = std::max(top, std::min(body.limitTop, body.top));
+            }
+            if (body.hasFooter) {
+                bottom = std::min(bottom, body.bottom + kSmartMarginPadPt);
+                bottom = std::min(bottom, std::max(body.limitBottom, body.bottom));
+            }
+        }
+        // the outer edges of the document stay: a document opens on its title and
+        // ends part-way down a page, and cropping those to the text blows what
+        // little is there up to a whole page
+        bool flipped = rot == 180;
+        if (pageNo <= 1) {
+            (flipped ? bottom : top) = flipped ? zBottom : zTop;
+        }
+        if (pageNo >= PageCount()) {
+            (flipped ? top : bottom) = flipped ? zTop : zBottom;
+        }
+        if (bottom > top) {
+            box.y = top;
+            box.dy = bottom - top;
+        }
+    }
+    return ApplyManualTrim(box, zoomBox, rot == 180);
+}
+
+// independent of the scan: a scanned book gets nothing from the automatic pass
+RectF DisplayModel::ApplyManualTrim(RectF box, RectF media, bool flipped) const {
+    if (!HasManualTrim()) {
+        return box;
+    }
+    float fTop = manualTrimTop;
+    float fBottom = manualTrimBottom;
+    if (flipped) {
+        std::swap(fTop, fBottom);
+    }
+    float top = std::max(box.y, media.y + media.dy * fTop);
+    float bottom = std::min(box.y + box.dy, media.y + media.dy * (1.0f - fBottom));
+    // a trim that would leave a sliver is a mis-set trim
+    if (bottom - top < media.dy * 0.05f) {
+        return box;
+    }
+    box.y = top;
+    box.dy = bottom - top;
+    return box;
+}
+
+int DisplayModel::PageMarginExpandedEdges(int pageNo) const {
+    for (const MarginExpansion& e : marginExpanded) {
+        if (e.pageNo == pageNo) {
+            return e.edges;
+        }
+    }
+    return 0;
+}
+
+void DisplayModel::SetPageMarginExpanded(int pageNo, int edges, bool expanded) {
+    for (int i = 0; i < len(marginExpanded); i++) {
+        MarginExpansion& e = marginExpanded[i];
+        if (e.pageNo != pageNo) {
+            continue;
+        }
+        e.edges = expanded ? (e.edges | edges) : (e.edges & ~edges);
+        if (e.edges == 0) {
+            VecRemoveAt(marginExpanded, i);
+        }
+        TrimModeChanged();
+        return;
+    }
+    if (expanded && edges != 0) {
+        VecAppend(marginExpanded, MarginExpansion{pageNo, edges});
+        TrimModeChanged();
+    }
+}
+
+// edges (as shown on screen) of the page that are shorter than its zoom box
+int DisplayModel::PageMarginTrimmedEdges(int pageNo) const {
+    if (!HasVerticalTrim()) {
+        return 0;
+    }
+    RectF zoomBox = PageZoomBox(pageNo);
+    RectF box = PageMediaBoxForLayout(pageNo);
+    int edges = 0;
+    if (box.y > zoomBox.y + 1.0f) {
+        edges |= kPageEdgeTop;
+    }
+    if (box.y + box.dy < zoomBox.y + zoomBox.dy - 1.0f) {
+        edges |= kPageEdgeBottom;
+    }
+    if (NormalizeRotation(PageRotation(pageNo)) == 180) {
+        edges = ((edges & kPageEdgeTop) ? kPageEdgeBottom : 0) | ((edges & kPageEdgeBottom) ? kPageEdgeTop : 0);
+    }
+    return edges;
+}
+
+// Suggestion for the manual trim dialog: the document's running header and
+// footer bands, a little past the band so the rule under a header goes too.
+bool DisplayModel::SuggestHeaderFooterTrim(float* topOut, float* bottomOut) {
+    *topOut = 0.0f;
+    *bottomOut = 0.0f;
+    float topPt = hfTopPt;
+    float bottomPt = hfBottomPt;
+    if (!trimScanHasBands) {
+        DetectRunningHeaderFooter(engine, &topPt, &bottomPt);
+    }
+    float pageDy = PageMediaBox(1).dy;
+    if (pageDy <= 0.0f) {
+        return false;
+    }
+    float pad = kSmartMarginPadPt * 2.0f;
+    if (topPt > 0.0f) {
+        *topOut = std::clamp((topPt + pad) / pageDy, 0.0f, 0.45f);
+    }
+    if (bottomPt > 0.0f) {
+        *bottomOut = std::clamp((bottomPt + pad) / pageDy, 0.0f, 0.45f);
+    }
+    return *topOut > 0.0f || *bottomOut > 0.0f;
 }
 
 // Pick the most common size among all pages measured so far. Visible spreads

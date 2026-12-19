@@ -13,6 +13,7 @@ extern Kind kNotifZoomOrView;
 extern Kind kNotifCursorPos;
 extern Kind kNotifActionResponse;
 extern Kind kNotifPageInfo;
+extern Kind kNotifTrimScan;
 extern Kind kNotifAdHoc;
 extern Kind kNotifLazyLayout;
 extern Kind kNotifChapterLayout;

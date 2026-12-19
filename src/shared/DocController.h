@@ -73,6 +73,9 @@ struct DocControllerCallback {
     // (re)laid out; refresh anything keyed by pageNo (selection, find, toolbar,
     // toc selection)
     virtual void PagesRenumbered(DisplayModel* dm) = 0;
+    // the background scan for trimming margins found done of total (steps, not
+    // pages) and took longer than a moment; done == total: it is over
+    virtual void TrimScanProgress(DisplayModel*, int /*done*/, int /*total*/) {}
 };
 
 struct DocController;

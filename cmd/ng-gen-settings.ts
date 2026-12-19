@@ -1335,6 +1335,19 @@ const fileState: Field[] = [
   field("TrimEmptyMargins", Bool, false, "if true, empty margins around page content are trimmed from display").ver(
     "3.7",
   ),
+  field(
+    "TrimTopBottom",
+    Bool,
+    false,
+    "if true, the empty space above and below each page's content is trimmed from display",
+  ).ver("3.7"),
+  field("TrimHeadersFooters", Bool, false, "if true, running headers and footers are trimmed from display too").ver(
+    "3.7",
+  ),
+  field("TrimTop", Float, 0, "fraction of every page's height trimmed off its top by hand (0 to 0.45)").ver("3.7"),
+  field("TrimBottom", Float, 0, "fraction of every page's height trimmed off its bottom by hand (0 to 0.45)").ver(
+    "3.7",
+  ),
   compactStruct(
     "UserCrop",
     userCrop,
@@ -1465,6 +1478,10 @@ const fileStateLayout = [
   "Mirror",
   "ReadingAutoScrollSpeed",
   "ReadColumns",
+  "TrimTopBottom",
+  "TrimHeadersFooters",
+  "TrimTop",
+  "TrimBottom",
 ];
 fileState.sort((a, b) => fileStateLayout.indexOf(a.Name) - fileStateLayout.indexOf(b.Name));
 

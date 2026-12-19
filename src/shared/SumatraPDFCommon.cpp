@@ -1881,6 +1881,12 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleTrimEmptyMargins:
             on = dm->GetTrimEmptyMargins();
             return true;
+        case CmdToggleTrimTopBottom:
+            on = dm->GetTrimTopBottom();
+            return true;
+        case CmdToggleTrimHeadersFooters:
+            on = dm->GetTrimHeadersFooters();
+            return true;
         case CmdLockSelectionRatio:
             on = win->lockSelectionRatio;
             return true;
@@ -2369,6 +2375,32 @@ void ShowZoomNotification(MainWindow* win, float zoomLevel) {
     ShowNotification(args);
 }
 
+void ShowTrimScanProgress(MainWindow* win, int done, int total) {
+    NotificationWnd* wnd = GetNotificationForGroup(win, kNotifTrimScan);
+    if (total <= 0 || done >= total) {
+        if (wnd) {
+            RemoveNotificationsForGroup(win, kNotifTrimScan);
+        }
+        return;
+    }
+    int perc = CalcPerc(done, total);
+    TempStr msg = fmt(Tr("Finding page margins (%d%%)").s, perc);
+    if (!wnd) {
+        NotificationCreateArgs args;
+        args.groupId = kNotifTrimScan;
+        args.timeoutMs = kNotifNoTimeout;
+        args.win = win;
+        // only shown with the tab that is being scanned, gone when it closes
+        args.tab = win->CurrentTab();
+        args.msg = msg;
+        args.plainText = true;
+        wnd = ShowNotification(args);
+    }
+    if (wnd) {
+        UpdateNotificationProgress(wnd, msg, perc);
+    }
+}
+
 void ShowViewModeNotification(MainWindow* win, int cmdId) {
     NotificationWnd* wnd = GetNotificationForGroup(win, kNotifPageInfo);
     if (wnd) {
@@ -2602,7 +2634,7 @@ bool CanSaveTrimmedPages(MainWindow* win) {
     if (!dm || !EngineMupdfIsPdf(dm->GetEngine())) {
         return false;
     }
-    return dm->HasUserCrop() || dm->GetTrimEmptyMargins();
+    return dm->HasSaveableTrim();
 }
 
 // "foo.pdf" => "foo trimmed.pdf", next to it
@@ -2624,7 +2656,11 @@ bool SaveTrimmedPages(MainWindow* win, Str dstPath) {
         RectF mb = engine->PageMediabox(pageNo);
         RectF userCrop = dm->GetPageCrop(pageNo);
         RectF box;
-        if (userCrop.IsEmpty()) {
+        if (dm->HasVerticalTrim()) {
+            // the top / bottom trims, with the user crop and given-back edges
+            // of the upright page: the view's rotation doesn't change the file
+            box = dm->PageVerticalTrimBox(pageNo, 0).Intersect(mb);
+        } else if (userCrop.IsEmpty()) {
             if (dm->GetTrimEmptyMargins()) {
                 box = engine->PageContentBox(pageNo).Intersect(mb);
             }
@@ -3518,6 +3554,8 @@ static void FinishPageCountChange(WindowTab* tab, const ScrollState& ss) {
         gRenderCache->FreeForDisplayModel(dm);
     }
     dm->ReloadPages(ss);
+    // the pages measured are not the pages there are
+    dm->RestartTrimScanIfNeeded(true);
     // bookmarks moved with their pages
     dm->cb->TocChanged(dm);
     RefreshAnnotationLists(tab);

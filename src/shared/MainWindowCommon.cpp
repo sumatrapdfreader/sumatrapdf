@@ -537,7 +537,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.supportsAnnots = EngineSupportsAnnotations(engine);
         ctx.hasUnsavedAnnotations = EngineHasUnsavedAnnotations(engine);
         ctx.hasManualCrop = dm->HasUserCrop();
-        ctx.hasTrimmedPages = ctx.hasManualCrop || dm->GetTrimEmptyMargins();
+        ctx.hasTrimmedPages = dm->HasSaveableTrim();
         ctx.hasRedactMarks = EngineHasRedactMarksNoWait(engine);
         ctx.hasUserRedactMarks = EngineHasUserRedactMarks(engine);
         ctx.canUndo = EngineCanUndoRedo(engine, UndoDir::Undo, EngineWait::NoWait);

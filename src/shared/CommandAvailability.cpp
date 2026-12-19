@@ -957,8 +957,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
-    if ((cmdId == CmdToggleTrimEmptyMargins || cmdId == CmdTrimPagesToSelection || cmdId == CmdShowWholePages ||
-         cmdId == CmdToggleReadColumns || cmdId == CmdToggleColumnsWholePage) &&
+    if ((cmdId == CmdToggleTrimEmptyMargins || cmdId == CmdToggleTrimTopBottom ||
+         cmdId == CmdToggleTrimHeadersFooters || cmdId == CmdTrimHeadersFootersDialog ||
+         cmdId == CmdTrimPagesToSelection || cmdId == CmdShowWholePages || cmdId == CmdToggleReadColumns ||
+         cmdId == CmdToggleColumnsWholePage) &&
         !ctx.isFixedPage) {
         return CommandVisibility::Hide;
     }

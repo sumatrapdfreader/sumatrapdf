@@ -462,6 +462,11 @@ static TempStr GetKnownColorNameTemp(PdfColor c) {
 }
 
 void NotifyAnnotationsChanged(WindowTab* tab) {
+    // what the pages draw changed: so did their margins
+    DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
+    if (dm) {
+        dm->RestartTrimScanIfNeeded(false);
+    }
     if (tab && tab->win) {
         UpdateAnnotFilterToolbar(tab->win);
     }

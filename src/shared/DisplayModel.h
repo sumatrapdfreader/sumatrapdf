@@ -4,7 +4,14 @@
 // define the following if you want shadows drawn around the pages
 // #define DRAW_PAGE_SHADOWS
 
+#include "SmartMargins.h"
+
 constexpr int kInvalidPageNo = -1;
+
+// edges of a page, for the smart trim of its top and bottom
+constexpr int kPageEdgeTop = 1;
+constexpr int kPageEdgeBottom = 2;
+constexpr int kPageEdgesAll = kPageEdgeTop | kPageEdgeBottom;
 
 struct Annotation;
 struct PageRenderRequest;
@@ -178,6 +185,11 @@ struct DisplayModel : DocController {
     PageInfo* GetPageInfo(int pageNo) const;
     RectF PageMediaBox(int pageNo) const;
     RectF PageMediaBoxForLayout(int pageNo) const;
+    // the same for a page shown with rotation rot (0: the upright page)
+    RectF PageVerticalTrimBox(int pageNo, int rot) const;
+    // the box PageMediaBoxForLayout starts from, before the top / bottom trims:
+    // the zoom is computed from it so those never change how large text renders
+    RectF PageZoomBox(int pageNo) const;
     void UpdateEstimatedMediaBox();
     bool EnsureMediaBoxesForVisiblePages();
     void EnsureMediaBoxForRender(int pageNo);
@@ -266,6 +278,69 @@ struct DisplayModel : DocController {
     bool GetUniformPageWidth() const;
     void SetTrimEmptyMargins(bool enable);
     bool GetTrimEmptyMargins() const;
+
+    // background scan of every page's content box and body (SmartMargins.h);
+    // pageTrims stays empty until its results land
+    // headers: also look for running headers / footers. A no-op when a scan
+    // that covers that is running or done; one without headers is replaced.
+    // force: scan again even if the results at hand cover this (the content changed)
+    void StartTrimScan(bool withHeaders, bool force = false);
+    // forget the results, make a running scan's results be dropped
+    void InvalidateTrimScan();
+    // stop a running scan: its worker quits early and its results are dropped
+    void CancelTrimScan();
+    // the page content changed (annotations, edits): scan again if a trim needs it
+    // dropResults: the page numbering changed too, so the old results are wrong
+    void RestartTrimScanIfNeeded(bool dropResults);
+    // nullptr until the scan's results are in
+    const PageTrimInfo* PageTrim(int pageNo) const;
+
+    // Trim Top and Bottom / Trim Headers and Footers: vertical trims from the
+    // scan's results, and the manual trim (fractions of the page height)
+    void SetTrimTopBottom(bool enable);
+    bool GetTrimTopBottom() const;
+    void SetTrimHeadersFooters(bool enable);
+    bool GetTrimHeadersFooters() const;
+    void SetManualTrim(float top, float bottom);
+    float GetManualTrimTop() const;
+    float GetManualTrimBottom() const;
+    bool HasManualTrim() const;
+    // a trim of the top / bottom is on that PageMediaBoxForLayout applies
+    bool HasVerticalTrim() const;
+    // Save Trimmed Pages has something to write; not while the scan the trim
+    // comes from is still running (the pages would be saved whole)
+    bool HasSaveableTrim() const;
+    // give back (or trim again) edges of one page, e.g. from the gap chevron
+    int PageMarginExpandedEdges(int pageNo) const;
+    void SetPageMarginExpanded(int pageNo, int edges, bool expanded);
+    // the edges shown shorter than the page's zoom box by more than 1 pt
+    int PageMarginTrimmedEdges(int pageNo) const;
+    // top / bottom trims for the manual trim dialog, as fractions of the page
+    // height; false when the document has no running header / footer
+    bool SuggestHeaderFooterTrim(float* top, float* bottom);
+    struct MarginExpansion {
+        int pageNo;
+        int edges;
+    };
+    Vec<MarginExpansion> marginExpanded;
+    bool trimTopBottom = false;
+    bool trimHeadersFooters = false;
+    float manualTrimTop = 0.0f;
+    float manualTrimBottom = 0.0f;
+    Vec<PageTrimInfo> pageTrims;
+    // process-wide unique id of the scan whose results are wanted (0: none), so a
+    // model recycled at the same address never accepts an old scan's results
+    int trimScanGen = 0;
+    struct TrimScanRun* trimScanRun = nullptr; // the running scan, UI thread only
+    bool trimScanRunning = false;
+    bool trimScanNoCache = false;   // the content differs from the file on disk
+    bool trimScanFromCache = false; // last finished scan was loaded from the disk cache
+    // what the running / finished scan covers
+    bool trimScanHeaders = false;
+    // the scan has looked for the document-wide bands (hfTopPt / hfBottomPt valid)
+    bool trimScanHasBands = false;
+    float hfTopPt = 0.0f;
+    float hfBottomPt = 0.0f;
     void SetUserCrop(RectF box);
     RectF GetUserCrop() const;
     RectF GetPageCrop(int pageNo) const;
@@ -294,6 +369,9 @@ struct DisplayModel : DocController {
     Size PanSlack() const;
     bool EnsureTrimEmptyMarginsForVisiblePages();
     void RelayoutForTrim();
+    RectF PageTrimmedBox(int pageNo, RectF zoomBox, int rot) const;
+    RectF ApplyManualTrim(RectF box, RectF media, bool flipped) const;
+    void TrimModeChanged();
     bool GoToPageHorizontal(bool toRight);
 
     bool ShouldCacheRendering(int pageNo) const;

@@ -375,6 +375,14 @@ enum class ControlCmd : u16 {
     // [action]: "state" reports the Alt+T translation tip and the Translate
     // dialog, "accel" the command of Alt+T (TranslateTipTestResultTemp)
     TestTranslateTip = 200,
+    // [op]: "boxes" (one line per page: media, layout and zoom boxes, zoom,
+    // trimmed edges, header / footer), "scan" or "wait" (the trim scan's state;
+    // poll it until done) (TrimTestResultTemp)
+    TestTrim = 201,
+    // [op, a, b]: the trim dialog (TrimDialogTestResultTemp): "state" reports
+    // open=0|1 top= bottom= samples=; "set" top bottom moves the bands as a drag
+    // would; "suggest", "clear", "ok", "cancel" press that button
+    TestTrimDialog = 202,
 };
 
 enum class ControlFrameAction : u8 {
@@ -405,6 +413,9 @@ void LayoutProbeNote(MainWindow* win);
 
 TempStr FavoriteNavResultTemp(Str action, int pageNo, int* exitCodeOut);
 TempStr ScrollStateResultTemp(int* exitCodeOut);
+TempStr TrimTestResultTemp(Str op, int* exitCodeOut);
+// implemented by each app (TrimDialog.cpp)
+TempStr TrimDialogTestResultTemp(Str op, Str a, Str b, int* exitCodeOut);
 TempStr ToggleCmdResultTemp(Str definition, int* exitCodeOut);
 TempStr CloneRenderDiffTemp(int* exitCodeOut);
 TempStr DocErrorsResultTemp(int* exitCodeOut);

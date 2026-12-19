@@ -1550,6 +1550,10 @@ RectF EngineBase::PageContentBox(int pageNo, RenderTarget /*target*/) {
     return PageMediabox(pageNo);
 }
 
+RectF EngineBase::PageContentBoxWithin(int pageNo, RectF region) {
+    return PageContentBox(pageNo).Intersect(region);
+}
+
 const char* PdfPageBoxName(PdfPageBoxKind kind) {
     // Names follow PdfPageBoxKind order.
     static constexpr const char* names[] = {"media", "crop", "bleed", "trim", "art"};
@@ -1707,6 +1711,10 @@ RectF EnginePdfProxy::PageMediabox(int pageNo) {
 
 RectF EnginePdfProxy::PageContentBox(int pageNo, RenderTarget target) {
     return pdfEngine->PageContentBox(pageNo, target);
+}
+
+RectF EnginePdfProxy::PageContentBoxWithin(int pageNo, RectF region) {
+    return pdfEngine->PageContentBoxWithin(pageNo, region);
 }
 
 Pixmap* EnginePdfProxy::RenderPage(RenderPageArgs& args) {

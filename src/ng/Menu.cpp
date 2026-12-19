@@ -659,6 +659,12 @@ static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
         case CmdToggleTrimEmptyMargins:
             it.checked = dm->GetTrimEmptyMargins();
             return true;
+        case CmdToggleTrimTopBottom:
+            it.checked = dm->GetTrimTopBottom();
+            return true;
+        case CmdToggleTrimHeadersFooters:
+            it.checked = dm->GetTrimHeadersFooters();
+            return true;
         case CmdShowWholePages:
             it.disabled = !hasCrop;
             return true;
@@ -666,7 +672,7 @@ static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
             it.checked = hasCrop && dm->GetCropPreview();
             return true;
         case CmdSaveTrimmedPagesAs:
-            it.disabled = !hasCrop && !dm->GetTrimEmptyMargins();
+            it.disabled = !dm->HasSaveableTrim();
             return true;
         case CmdToggleReadColumns:
             it.checked = dm->GetReadColumns();

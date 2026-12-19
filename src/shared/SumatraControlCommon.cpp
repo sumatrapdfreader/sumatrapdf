@@ -60,6 +60,7 @@
 #include "SumatraPDFCommon.h"
 #include "SumatraControl.h"
 #include "SumatraControlCommon.h"
+#include "MarginGaps.h"
 
 static bool WriteControlResponse(ControlConn h, ControlRequest* req);
 
@@ -658,6 +659,58 @@ TempStr ScrollStateResultTemp(int* exitCodeOut) {
     }
     *exitCodeOut = 0;
     return fmt("OK page=%d x=%g y=%g visible=%d\n", ss.page, ss.x, ss.y, nVisible);
+}
+
+// op "boxes": "OK" then one line per page,
+//   page=N media=x,y,dx,dy layout=x,y,dx,dy zbox=x,y,dx,dy zoom=Z trimmed=E header=0|1 footer=0|1
+// op "gaps": "OK" then one line per gap: above=N below=M badge=x,y,dx,dy open=0|1 trimmed=0|1
+// op "scan" / "wait": "OK state=none|running|done pages=N hfTop=T hfBottom=B headers=0|1"
+TempStr TrimTestResultTemp(Str op, int* exitCodeOut) {
+    *exitCodeOut = 2;
+    MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    DisplayModel* dm = win && win->IsDocLoaded() ? win->AsFixed() : nullptr;
+    if (!dm) {
+        return fmt("NOTREADY no-doc\n");
+    }
+    str::Builder res;
+    if (str::Eq(op, StrL("boxes"))) {
+        res.Append(StrL("OK\n"));
+        for (int pageNo = 1; pageNo <= dm->PageCount(); pageNo++) {
+            RectF m = dm->PageMediaBox(pageNo);
+            RectF l = dm->PageMediaBoxForLayout(pageNo);
+            RectF z = dm->PageZoomBox(pageNo);
+            const PageTrimInfo* t = dm->PageTrim(pageNo);
+            bool hasBody = t && t->hasBody;
+            res.Append(fmt("page=%d media=%g,%g,%g,%g", pageNo, m.x, m.y, m.dx, m.dy));
+            res.Append(fmt(" layout=%g,%g,%g,%g", l.x, l.y, l.dx, l.dy));
+            res.Append(fmt(" zbox=%g,%g,%g,%g", z.x, z.y, z.dx, z.dy));
+            res.Append(fmt(" zoom=%g trimmed=%d", (double)dm->GetZoomReal(pageNo), dm->PageMarginTrimmedEdges(pageNo)));
+            res.Append(fmt(" header=%d footer=%d\n", (int)(hasBody && t->body.hasHeader),
+                           (int)(hasBody && t->body.hasFooter)));
+        }
+    } else if (str::Eq(op, StrL("gaps"))) {
+        res.Append(StrL("OK\n"));
+        Vec<MarginGap> gaps;
+        CollectMarginGaps(win, gaps);
+        for (const MarginGap& g : gaps) {
+            res.Append(fmt("above=%d below=%d badge=%d,%d,%d,%d open=%d trimmed=%d\n", g.above, g.below, g.badge.x,
+                           g.badge.y, g.badge.dx, g.badge.dy, (int)MarginGapOpen(dm, g), (int)MarginGapTrimmed(dm, g)));
+        }
+    } else if (str::Eq(op, StrL("scan")) || str::Eq(op, StrL("wait"))) {
+        Str state = StrL("none");
+        if (dm->trimScanRunning) {
+            state = StrL("running");
+        } else if (len(dm->pageTrims) > 0) {
+            state = StrL("done");
+        }
+        res.Append(fmt("OK state=%s pages=%d hfTop=%g hfBottom=%g headers=%d cache=%d\n", state, len(dm->pageTrims),
+                       (double)dm->hfTopPt, (double)dm->hfBottomPt, (int)dm->trimScanHasBands,
+                       (int)dm->trimScanFromCache));
+    } else {
+        return fmt("ERROR unknown op '%s'\n", op);
+    }
+    *exitCodeOut = 0;
+    return str::DupTemp(ToStr(res));
 }
 
 // "CmdToggleMirror on" => "OK hasState=1 known=1 on=0": whether the definition

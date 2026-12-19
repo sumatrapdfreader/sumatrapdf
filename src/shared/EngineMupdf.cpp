@@ -8459,10 +8459,15 @@ static fz_device* FzNewContentBBoxDevice(fz_context* ctx, fz_rect* result, fz_re
     return &d->super;
 }
 
-RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
-    auto* ctx = Ctx();
+// The bounding box of what the page draws, optionally of only what falls in
+// `region`: the display list runs with the region as its scissor, so objects
+// wholly outside it (a running header, a footer line) are skipped, and the
+// result is clipped to the region (a full-page background would otherwise
+// cover all of it).
+static RectF PageContentBoxIn(EngineMupdf* e, int pageNo, const RectF* region) {
+    auto* ctx = e->Ctx();
 
-    FzPageInfo* pageInfo = GetFzPageInfo(pageNo, false);
+    FzPageInfo* pageInfo = e->GetFzPageInfo(pageNo, false);
     if (!pageInfo) {
         // maybe should return a dummy size. not sure how this
         // will play with layout. The page should fail to render
@@ -8471,6 +8476,10 @@ RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
     }
 
     RectF mediabox = pageInfo->mediabox;
+    RectF limit = region ? region->Intersect(mediabox) : mediabox;
+    if (limit.IsEmpty()) {
+        return RectF();
+    }
 
     fz_rect pagerect;
     fz_display_list* keptList = nullptr;
@@ -8478,13 +8487,17 @@ RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
         // Hold per-page lock briefly: page bounds + (re-)acquire cached display list.
         // docLock as well - see the comment in RenderPage: building the list runs
         // the page's annotations, which a concurrent annotation edit can free.
-        ScopedMutex scope(&renderLock);
-        ScopedRecursiveMutex docScope(&docLock);
+        ScopedMutex scope(&e->renderLock);
+        ScopedRecursiveMutex docScope(&e->docLock);
         pagerect = fz_bound_page(ctx, pageInfo->page);
         keptList = GetOrBuildPageDisplayList(pageInfo, ctx);
     }
     if (!keptList) {
-        return mediabox;
+        return limit;
+    }
+    fz_rect scissor = pagerect;
+    if (region) {
+        scissor = fz_intersect_rect(pagerect, ToFzRect(limit));
     }
 
     // Lock-free: bbox-device run on a display list is concurrency-safe.
@@ -8494,7 +8507,7 @@ RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
     fz_var(dev);
     fz_try(ctx) {
         dev = FzNewContentBBoxDevice(ctx, &rect, pagerect);
-        fz_run_display_list(ctx, keptList, dev, fz_identity, pagerect, &fzcookie);
+        fz_run_display_list(ctx, keptList, dev, fz_identity, scissor, &fzcookie);
         fz_close_device(ctx, dev);
     }
     fz_always(ctx) {
@@ -8503,15 +8516,24 @@ RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
-        return mediabox;
+        return limit;
     }
 
     if (fz_is_infinite_rect(rect)) {
-        return mediabox;
+        return limit;
     }
 
+    // (an empty rect - a blank page, or nothing in the region - stays empty)
     RectF rect2 = ToRectF(rect);
-    return rect2.Intersect(mediabox);
+    return rect2.Intersect(limit);
+}
+
+RectF EngineMupdf::PageContentBox(int pageNo, RenderTarget /*target*/) {
+    return PageContentBoxIn(this, pageNo, nullptr);
+}
+
+RectF EngineMupdf::PageContentBoxWithin(int pageNo, RectF region) {
+    return PageContentBoxIn(this, pageNo, &region);
 }
 
 //--- the points of the page's vector paths, for snapping a measurement to them
