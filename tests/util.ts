@@ -934,6 +934,11 @@ export type SuiteOptions = {
   beforeEach?: (name: string) => void | Promise<void>;
 };
 
+let gResumeFrom = (() => {
+  const i = process.argv.indexOf("-from");
+  return i >= 0 ? (process.argv[i + 1] ?? "") : "";
+})();
+
 export async function runNamedTests(tests: NamedTest[], opts?: SuiteOptions): Promise<void> {
   if (!opts?.keepTestTimes) {
     resetTestTimes();
@@ -942,6 +947,14 @@ export async function runNamedTests(tests: NamedTest[], opts?: SuiteOptions): Pr
   const summary = opts?.summary ?? true;
   const t0 = performance.now();
   for (const [name, fn] of tests) {
+    // -from <name>: resume a suite at that test; every serial test before it,
+    // in this group or an earlier one, is skipped
+    if (gResumeFrom) {
+      if (name !== gResumeFrom) {
+        continue;
+      }
+      gResumeFrom = "";
+    }
     if (opts?.beforeEach) {
       await opts.beforeEach(name);
     }

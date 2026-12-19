@@ -6,7 +6,8 @@
 // Headless tests run in parallel before the remaining serial UI tests.
 // issue-5978 finishes before any other test starts.
 //
-// Run:  bun tests/run-almost-all.ts [--no-build] [-silent] [-ng] [-exe <SumatraPDF.exe>]
+// Run:  bun tests/run-almost-all.ts [--no-build] [-silent] [-ng] [-exe <SumatraPDF.exe>] [-from <test>]
+//       -from resumes at that test: the serial tests before it are skipped
 //
 // Register a new fast test here. Inherently-slow ones go in tests/run-all.ts.
 //
