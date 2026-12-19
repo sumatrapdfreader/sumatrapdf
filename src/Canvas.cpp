@@ -2372,6 +2372,7 @@ static void StopAutoScroll(MainWindow* win) {
     win->yScrollSpeed = 0;
     win->xScrollAccum = 0;
     win->yScrollAccum = 0;
+    win->autoScrollLastTime = 0;
     KillTimer(win->hwndCanvas, kAutoScrollTimerID);
     SetCanvasCursor(win, IDC_ARROW);
 }
@@ -2398,6 +2399,7 @@ static void OnMouseMiddleButtonDown(MainWindow* win, int x, int y, WPARAM /*key*
 static void ToggleAutoScroll(MainWindow* win, int x, int y) {
     win->xScrollAccum = 0;
     win->yScrollAccum = 0;
+    win->autoScrollLastTime = TimeGet();
     SetTimer(win->hwndCanvas, kAutoScrollTimerID, USER_TIMER_MINIMUM, nullptr);
     OnMouseMiddleButtonDown(win, x, y, 0);
 }
@@ -5431,18 +5433,11 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
 
         case kAutoScrollTimerID:
             if (MouseAction::Scrolling == win->mouseAction) {
-                // xScrollSpeed/yScrollSpeed are in pixels per 20ms; this timer
-                // fires far more often, so move only the matching fraction each
-                // tick and carry the leftover sub-pixel amount, which keeps
-                // middle-click auto-scroll smooth instead of stepping (issue #2693)
-                constexpr float kBaseIntervalMs = 20.0f;
-                float scale = (float)USER_TIMER_MINIMUM / kBaseIntervalMs;
-                win->xScrollAccum += win->xScrollSpeed * scale;
-                win->yScrollAccum += win->yScrollSpeed * scale;
-                int dx = (int)win->xScrollAccum;
-                int dy = (int)win->yScrollAccum;
-                win->xScrollAccum -= (float)dx;
-                win->yScrollAccum -= (float)dy;
+                double now = TimeGet();
+                double dtMs = win->autoScrollLastTime > 0 ? TimeSinceInMs(win->autoScrollLastTime) : (double)USER_TIMER_MINIMUM;
+                win->autoScrollLastTime = now;
+                int dx = AutoScrollStep(win->xScrollSpeed, win->xScrollAccum, dtMs);
+                int dy = AutoScrollStep(win->yScrollSpeed, win->yScrollAccum, dtMs);
                 if (dx != 0 || dy != 0) {
                     win->MoveDocBy(dx, dy);
                 }

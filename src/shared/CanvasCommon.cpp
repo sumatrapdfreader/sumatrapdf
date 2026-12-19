@@ -89,6 +89,15 @@ void SmoothScrollMotion(double& pos, double& velocity, double target, double dtM
     pos = target + newDist;
 }
 
+// speed is in pixels per 20 ms. Carry fractional pixels and scale real elapsed
+// time so an irregular timer or render tick can't change the scroll distance.
+int AutoScrollStep(float speed, float& accum, double dtMs) {
+    accum += speed * (float)(dtMs / 20.0);
+    int pixels = (int)accum;
+    accum -= (float)pixels;
+    return pixels;
+}
+
 // While the view is moving only the target changes.
 void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY) {
     DisplayModel* dm = win->AsFixed();

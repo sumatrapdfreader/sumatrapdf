@@ -3865,13 +3865,8 @@ void DocCanvasAutoScrollTick(MainWindow* win, int elapsedMs) {
         StopAutoScroll(win);
         return;
     }
-    float scale = (float)elapsedMs / 20.0f;
-    win->xScrollAccum += win->xScrollSpeed * scale;
-    win->yScrollAccum += win->yScrollSpeed * scale;
-    int dx = (int)win->xScrollAccum;
-    int dy = (int)win->yScrollAccum;
-    win->xScrollAccum -= (float)dx;
-    win->yScrollAccum -= (float)dy;
+    int dx = AutoScrollStep(win->xScrollSpeed, win->xScrollAccum, elapsedMs);
+    int dy = AutoScrollStep(win->yScrollSpeed, win->yScrollAccum, elapsedMs);
     if (dx != 0 || dy != 0) {
         win->MoveDocBy(dx, dy);
     }

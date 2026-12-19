@@ -8,6 +8,7 @@ extern bool gDisableInteractiveInverseSearch;
 bool IsPointInSelection(MainWindow* win, Point pt);
 int ScrollLineAmount(int configuredAmount);
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
+int AutoScrollStep(float speed, float& accum, double dtMs);
 void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY);
 bool SmoothScrollStep(MainWindow* win, double dtMs);
 bool IsLineEndpointHandle(ResizeHandle handle);

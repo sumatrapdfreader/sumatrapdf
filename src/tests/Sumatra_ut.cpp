@@ -170,6 +170,7 @@ bool ExternalViewers_UnitTestPDFXChangePaths();
 bool ExternalViewers_UnitTestExtInList();
 bool Canvas_UnitTestScrollLineAmount();
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
+int AutoScrollStep(float speed, float& accum, double dtMs);
 bool EngineMupdf_UnitTestEbookLineSpacingCss();
 bool EngineMupdf_UnitTestFormatUnixTime();
 bool EngineMupdf_UnitTestEbookFontFamilyCss();
@@ -1594,6 +1595,19 @@ static void SmoothScrollMotionTest() {
     utassert(fabs(pos60 - target) < 0.5 && fabs(vel60) < 1);
 }
 
+static void AutoScrollStepTest() {
+    float accum60 = 0, accum240 = 0;
+    int total60 = 0, total240 = 0;
+    for (int i = 0; i < 60; i++) {
+        total60 += AutoScrollStep(1.0f, accum60, 1000.0 / 60);
+    }
+    for (int i = 0; i < 240; i++) {
+        total240 += AutoScrollStep(1.0f, accum240, 1000.0 / 240);
+    }
+    utassert(total60 == total240);
+    utassert(fabs(accum60 - accum240) < 0.001);
+}
+
 int RunAppUnitTests(bool forAi) {
     if (forAi) {
         SetupForAi();
@@ -1682,6 +1696,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(ExternalViewers_UnitTestExtInList());
     utassert(Canvas_UnitTestScrollLineAmount());
     SmoothScrollMotionTest();
+    AutoScrollStepTest();
     utassert(EngineMupdf_UnitTestEbookLineSpacingCss());
     utassert(EngineMupdf_UnitTestFormatUnixTime());
     utassert(EngineMupdf_UnitTestEbookFontFamilyCss());

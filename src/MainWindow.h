@@ -478,6 +478,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     float yScrollSpeed = 0;
     float xScrollAccum = 0;
     float yScrollAccum = 0;
+    double autoScrollLastTime = 0;
 
     // true while selecting and when CurrentTab()->selectionOnPage != nullptr
     bool showSelection = false;
