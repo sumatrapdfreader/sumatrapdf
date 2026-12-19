@@ -54,6 +54,15 @@ function setThumbnailsType(appData: string, thumbnailsType: string): void {
   writeFileSync(path, re.test(s) ? s.replace(re, line) : `${s}\n${line}\n`);
 }
 
+// the app's own deferred settings save can land right after the edit above
+// and write the old value back; then the change is never seen. Put it back.
+function keepThumbnailsType(appData: string, thumbnailsType: string): void {
+  const s = readFileSync(join(appData, "SumatraPDF-settings.txt"), "utf8");
+  if (!s.includes(`ThumbnailsType = ${thumbnailsType}`)) {
+    setThumbnailsType(appData, thumbnailsType);
+  }
+}
+
 function pngSize(path: string): { w: number; h: number } | null {
   if (!existsSync(path)) {
     return null;
@@ -73,10 +82,12 @@ async function waitForThumb(
   what: string,
   accept: (w: number, h: number) => boolean,
   timeoutMs: number,
+  keep?: () => void,
 ): Promise<{ w: number; h: number }> {
   const deadline = Date.now() + timeoutMs;
   let last: { w: number; h: number } | null = null;
   while (Date.now() < deadline) {
+    keep?.();
     last = pngSize(path);
     if (last && accept(last.w, last.h)) {
       return last;
@@ -124,12 +135,20 @@ export async function testit(): Promise<void> {
     // on a background thread
     await waitForSavedHistory(appData, ["portrait.pdf", "landscape.pdf"]);
     setThumbnailsType(appData, "legacy");
-    await waitForThumb(thumbPortrait, "regenerated legacy portrait", isLegacy, 30_000);
-    await waitForThumb(thumbLandscape, "regenerated legacy landscape", isLegacy, 30_000);
+    await waitForThumb(thumbPortrait, "regenerated legacy portrait", isLegacy, 30_000, () =>
+      keepThumbnailsType(appData, "legacy"),
+    );
+    await waitForThumb(thumbLandscape, "regenerated legacy landscape", isLegacy, 30_000, () =>
+      keepThumbnailsType(appData, "legacy"),
+    );
 
     setThumbnailsType(appData, "full");
-    await waitForThumb(thumbPortrait, "regenerated full portrait", isFull, 30_000);
-    await waitForThumb(thumbLandscape, "regenerated full landscape", isFull, 30_000);
+    await waitForThumb(thumbPortrait, "regenerated full portrait", isFull, 30_000, () =>
+      keepThumbnailsType(appData, "full"),
+    );
+    await waitForThumb(thumbLandscape, "regenerated full landscape", isFull, 30_000, () =>
+      keepThumbnailsType(appData, "full"),
+    );
   } finally {
     client.close();
     await killAndWait(proc);
