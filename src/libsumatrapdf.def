@@ -107,6 +107,10 @@ EXPORTS
 
 	pdf_set_annot_border_width
 
+	pdf_set_annot_border_effect
+
+	pdf_set_annot_border_effect_intensity
+
 	pdf_set_annot_line_start_style
 
 	pdf_set_annot_line_end_style
@@ -922,6 +926,12 @@ EXPORTS
 	pdf_set_annot_author
 
 	pdf_annot_border
+
+	pdf_annot_has_border_effect
+
+	pdf_annot_border_effect
+
+	pdf_annot_border_effect_intensity
 
 
 	pdf_annot_color

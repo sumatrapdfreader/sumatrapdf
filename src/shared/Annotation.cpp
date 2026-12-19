@@ -1851,6 +1851,30 @@ void SetBorderWidth(Annotation* annot, int newWidth) {
                 [newWidth](fz_context* ctx, pdf_annot* a) { pdf_set_annot_border_width(ctx, a, (float)newWidth); });
 }
 
+// a revision cloud: 0 is a plain border, 1 and 2 are cloudy, its scallops
+// small or large (the PDF's border effect intensity, which can be 0 to 2)
+int BorderCloudiness(Annotation* annot) {
+    return ReadAnnot(annot, 0, [](fz_context* ctx, pdf_annot* a) {
+        if (!pdf_annot_has_border_effect(ctx, a) || pdf_annot_border_effect(ctx, a) != PDF_BORDER_EFFECT_CLOUDY) {
+            return 0;
+        }
+        return pdf_annot_border_effect_intensity(ctx, a) > 1.5f ? 2 : 1;
+    });
+}
+
+void SetBorderCloudiness(Annotation* annot, int cloudiness) {
+    ReportIf(!annot);
+    UpdateAnnot(annot, [cloudiness](fz_context* ctx, pdf_annot* a) {
+        if (cloudiness <= 0) {
+            pdf_set_annot_border_effect(ctx, a, PDF_BORDER_EFFECT_NONE);
+            pdf_set_annot_border_effect_intensity(ctx, a, 0);
+            return;
+        }
+        pdf_set_annot_border_effect(ctx, a, PDF_BORDER_EFFECT_CLOUDY);
+        pdf_set_annot_border_effect_intensity(ctx, a, cloudiness >= 2 ? 2.f : 1.f);
+    });
+}
+
 int Opacity(Annotation* annot) {
     return ReadAnnot(annot, 0, [](fz_context* ctx, pdf_annot* a) { return (int)(pdf_annot_opacity(ctx, a) * 255.f); });
 }

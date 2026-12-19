@@ -470,6 +470,7 @@ import { testit as annotUndoOneStep } from "./annot-undo-one-step.ts";
 import { testit as textAnnotationPlacement } from "./text-annotation-placement.ts";
 import { testit as freeTextAnnotationPlacement } from "./free-text-annotation-placement.ts";
 import { testit as freeTextEditToolbar } from "./free-text-edit-toolbar.ts";
+import { testit as annotRevisionCloud } from "./annot-revision-cloud.ts";
 import { testit as issue3489 } from "./issue-3489.ts";
 import { testit as freeTextEditZoom } from "./free-text-edit-zoom.ts";
 import { testit as issue6198 } from "./issue-6198.ts";
@@ -940,6 +941,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("issue-5446"),
   ["annot-color-dropdown", annotColorDropdown],
   ["free-text-edit-toolbar", freeTextEditToolbar],
+  ["annot-revision-cloud", annotRevisionCloud],
   ["free-text-edit-zoom", freeTextEditZoom],
   ["pdf-edit-toolbar-interaction", pdfEditToolbarInteraction],
   ["sidebar-thumbnails-wheel", sidebarThumbnailsWheel],

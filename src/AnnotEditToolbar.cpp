@@ -553,6 +553,15 @@ void AnnotEditChip::Paint(VirtPaintCtx& ctx) {
         case AnnotEditKind::VAlign:
             PaintVAlign(ctx.gfx, r, item.number, textCol);
             break;
+        case AnnotEditKind::Cloud: {
+            // highlighted while on, like the style toggles
+            Color bg = item.number != 0 ? BarActiveBg() : BarBg();
+            if (item.number != 0) {
+                ctx.gfx->FillRoundedRect(r, DpiScale(kButtonRadius), bg);
+            }
+            PaintSvgChip(ctx.gfx, r, item.number == 2 ? gIconCloudLarge : gIconCloudSmall, textCol, bg);
+            break;
+        }
         case AnnotEditKind::Bold:
         case AnnotEditKind::Italic:
         case AnnotEditKind::Underline:
@@ -986,6 +995,11 @@ static void OnChipClick(AnnotEditChip* chip, VirtMouseEvent*) {
             SetFreeTextFont(annot, FreeTextFontFamily(annot), NextVAlignStyle(FreeTextFontStyle(annot)));
             AnnotChanged(tab);
             break;
+        case AnnotEditKind::Cloud:
+            // plain, small scallops, large scallops
+            SetBorderCloudiness(annot, (BorderCloudiness(annot) + 1) % 3);
+            AnnotChanged(tab);
+            break;
         case AnnotEditKind::Alignment: {
             int idx = PopupPickSeq(tb->win, screen, gQuaddingNames, chip->item.number, chipScreen,
                                    PopupGlyphKind::Alignment, false);
@@ -1089,6 +1103,7 @@ static Size ChipSizeFor(const AnnotEditItem& item, PlatformFont* font, int rowDy
         case AnnotEditKind::TextColor:
         case AnnotEditKind::Alignment:
         case AnnotEditKind::VAlign:
+        case AnnotEditKind::Cloud:
         case AnnotEditKind::Bold:
         case AnnotEditKind::Italic:
         case AnnotEditKind::Underline:
@@ -2322,9 +2337,9 @@ TempStr AnnotEditToolbarStateTemp(MainWindow* win) {
     Annotation* annot = LiveToolbarAnnot(tb);
     return fmt(
         "annotEditToolbar visible=1 n=%d items=%s placed=%d,%d,%d,%d editing=%d iconName=%s fontStyle=%d "
-        "font=%s chips=%s\n",
+        "cloud=%d font=%s chips=%s\n",
         len(tb->kinds), ToStrTemp(items), r.x, r.y, r.dx, r.dy, tb->editingContents ? 1 : 0, iconName,
-        FreeTextFontStyle(annot), FreeTextFontFamily(annot), ToStrTemp(chips));
+        FreeTextFontStyle(annot), BorderCloudiness(annot), FreeTextFontFamily(annot), ToStrTemp(chips));
 }
 
 // clang-format on

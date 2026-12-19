@@ -15,6 +15,8 @@ enum class AnnotEditKind {
     InteriorColor,
     Opacity,
     Border,
+    // cloudy border of a shape (revision cloud): number is BorderCloudiness()
+    Cloud,
     FontName,
     Bold,
     Italic,

@@ -178,7 +178,8 @@ extern SeqStrings gQuaddingNames; // "Left\0Center\0Right\0"
 int QuaddingFromName(Str);
 int Quadding(Annotation*);
 int BorderWidth(Annotation*);
-Str IconName(Annotation*); // empty if no icon
+int BorderCloudiness(Annotation*); // 0 plain, 1 small scallops, 2 large
+Str IconName(Annotation*);         // empty if no icon
 int Opacity(Annotation*);
 void GetLineEndingStyles(Annotation*, int* start, int* end);
 bool GetLinePoints(Annotation*, PointF& start, PointF& end);
@@ -197,6 +198,7 @@ bool SetColor(Annotation*, PdfColor);
 bool SetInteriorColor(Annotation*, PdfColor);
 bool SetQuadding(Annotation*, int);
 void SetBorderWidth(Annotation*, int);
+void SetBorderCloudiness(Annotation*, int);
 void SetOpacity(Annotation*, int);
 void SetIconName(Annotation*, Str);
 bool HasEmbeddedFile(Annotation*);

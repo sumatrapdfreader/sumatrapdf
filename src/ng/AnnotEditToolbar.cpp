@@ -878,6 +878,11 @@ static void OnChipClick(AnnotEditToolbar* tb, int chipIdx) {
             SetFreeTextFont(annot, FreeTextFontFamily(annot), NextVAlignStyle(FreeTextFontStyle(annot)));
             AnnotChanged(tab);
             break;
+        case AnnotEditKind::Cloud:
+            // plain, small scallops, large scallops
+            SetBorderCloudiness(annot, (BorderCloudiness(annot) + 1) % 3);
+            AnnotChanged(tab);
+            break;
         case AnnotEditKind::Alignment:
             OpenListPopup(tb, chipIdx, gQuaddingNames, item.number, Tr("Text Alignment"));
             break;
@@ -1423,8 +1428,10 @@ void AnnotEditView::OnContentsCancel(AnnotEditView*, gp::Ctx* cx, const gp::Clic
     gp::Notify(cx);
 }
 
-static const char* ChipSvgIcon(AnnotEditKind kind) {
-    switch (kind) {
+static const char* ChipSvgIcon(const AnnotEditItem& item) {
+    switch (item.kind) {
+        case AnnotEditKind::Cloud:
+            return item.number == 2 ? gIconCloudLarge : gIconCloudSmall;
         case AnnotEditKind::Contents:
             return gIconAnnotText;
         case AnnotEditKind::AttachFile:
@@ -1460,7 +1467,7 @@ static int ChipWidthPx(const AnnotEditItem& item, int rowDy) {
     }
     TempStr label = ChipLabelTemp(item);
     bool custom = ChipIsCustomPainted(item.kind);
-    bool svg = ChipSvgIcon(item.kind) != nullptr;
+    bool svg = ChipSvgIcon(item) != nullptr;
     bool glyph = item.kind == AnnotEditKind::Icon && item.mupdfIcon;
     if (!custom && !svg && !glyph && len(label) > 0) {
         w = len(label) * 8 + 2 * DpiScale(kBtnPadX);
@@ -1474,7 +1481,7 @@ static gp::El* BuildChip(AnnotEditToolbar* tb, gp::Ctx* cx, int idx, int rowDy) 
     int w = ChipWidthPx(item, rowDy);
     TempStr label = ChipLabelTemp(item);
     bool custom = ChipIsCustomPainted(item.kind);
-    const char* svg = ChipSvgIcon(item.kind);
+    const char* svg = ChipSvgIcon(item);
     bool glyph = item.kind == AnnotEditKind::Icon && item.mupdfIcon;
     TempStr id = fmt("annot-chip-%d", idx);
     gp::El* chip = gp::Div(cx->a)
@@ -1493,6 +1500,8 @@ static gp::El* BuildChip(AnnotEditToolbar* tb, gp::Ctx* cx, int idx, int rowDy) 
                        ->OnClick(gp::ListenTo(gAnnotEditView, &AnnotEditView::OnChip, (intptr_t)idx));
     bool isStyleToggle = item.kind == AnnotEditKind::Bold || item.kind == AnnotEditKind::Italic ||
                          item.kind == AnnotEditKind::Underline || item.kind == AnnotEditKind::Strikeout;
+    // a cloudy border is highlighted while on, like the style toggles
+    isStyleToggle = isStyleToggle || item.kind == AnnotEditKind::Cloud;
     if (isStyleToggle && item.number != 0) {
         chip->Bg(ToGpui(BarActiveBg()));
     }
@@ -1933,9 +1942,10 @@ TempStr AnnotEditToolbarStateTemp(MainWindow* win) {
     }
     return fmt(
         "annotEditToolbar visible=1 n=%d items=%s placed=%d,%d,%d,%d editing=%d popup=%d iconName=%s "
-        "fontStyle=%d font=%s chips=%s\n",
+        "fontStyle=%d cloud=%d font=%s chips=%s\n",
         len(tb->items), ToStrTemp(items), (int)b.x, (int)b.y, (int)b.w, (int)b.h, tb->editingContents ? 1 : 0,
-        (int)tb->popupKind, iconName, FreeTextFontStyle(annot), FreeTextFontFamily(annot), ToStrTemp(chips));
+        (int)tb->popupKind, iconName, FreeTextFontStyle(annot), BorderCloudiness(annot), FreeTextFontFamily(annot),
+        ToStrTemp(chips));
 }
 
 TempStr AnnotColorPopupStateTemp(MainWindow* win) {

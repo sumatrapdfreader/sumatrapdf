@@ -550,6 +550,17 @@ const char* gIconInkEraser =
   <path d="M3 19c1.500 -3 3.500 -3 5 0s3.500 3 5 0s3.500 -3 5 0" />
 </svg>)";
 
+// revision cloud borders: a rectangle scalloped small and large
+const char* gIconCloudSmall =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4.5 7a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 2.5 0a1.25 1.25 0 0 1 0 2.5a1.25 1.25 0 0 1 0 2.5a1.25 1.25 0 0 1 0 2.5a1.25 1.25 0 0 1 0 2.5a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 -2.5 0a1.25 1.25 0 0 1 0 -2.5a1.25 1.25 0 0 1 0 -2.5a1.25 1.25 0 0 1 0 -2.5a1.25 1.25 0 0 1 0 -2.5z" />
+</svg>)";
+
+const char* gIconCloudLarge =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4.5 7a2.5 2.5 0 0 1 5 0a2.5 2.5 0 0 1 5 0a2.5 2.5 0 0 1 5 0a2.5 2.5 0 0 1 0 5a2.5 2.5 0 0 1 0 5a2.5 2.5 0 0 1 -5 0a2.5 2.5 0 0 1 -5 0a2.5 2.5 0 0 1 -5 0a2.5 2.5 0 0 1 0 -5a2.5 2.5 0 0 1 0 -5z" />
+</svg>)";
+
 const char* gIconTrash =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <line x1="4" y1="7" x2="20" y2="7" />

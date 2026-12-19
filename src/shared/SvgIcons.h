@@ -71,6 +71,8 @@ extern const char* gIconAnnotCaret;
 extern const char* gIconAnnotFileAttachment;
 extern const char* gIconInkEraser;
 extern const char* gIconTrash;
+extern const char* gIconCloudSmall;
+extern const char* gIconCloudLarge;
 extern const char* gIconArrowUp;
 extern const char* gIconHome;
 
