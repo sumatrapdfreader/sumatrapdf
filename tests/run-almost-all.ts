@@ -476,6 +476,7 @@ import { testit as inkShapeSnap } from "./ink-shape-snap.ts";
 import { testit as fitContentWhiteFill } from "./fit-content-white-fill.ts";
 import { testit as openAnotherCopy } from "./open-another-copy.ts";
 import { testit as nightLight } from "./night-light.ts";
+import { testit as touchTabTooltip } from "./touch-tab-tooltip.ts";
 import { testit as issue3489 } from "./issue-3489.ts";
 import { testit as freeTextEditZoom } from "./free-text-edit-zoom.ts";
 import { testit as issue6198 } from "./issue-6198.ts";
@@ -953,6 +954,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["fit-content-white-fill", fitContentWhiteFill],
   ["open-another-copy", openAnotherCopy],
   ["night-light", nightLight],
+  ["touch-tab-tooltip", touchTabTooltip],
   ["free-text-edit-zoom", freeTextEditZoom],
   ["pdf-edit-toolbar-interaction", pdfEditToolbarInteraction],
   ["sidebar-thumbnails-wheel", sidebarThumbnailsWheel],

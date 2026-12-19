@@ -1181,15 +1181,6 @@ constexpr DWORD kTouchLongPressMs = 500;
 // echoes of that touch rather than someone reaching for the mouse.
 constexpr DWORD kTouchMouseTakeoverMs = 1000;
 
-// Mouse messages Windows synthesizes from a finger or a pen carry this
-// signature in the extra info; a real mouse doesn't.
-static bool IsMouseMessageFromTouch() {
-    constexpr ULONG_PTR kSignatureMask = 0xFFFFFF00;
-    constexpr ULONG_PTR kPenOrTouchSignature = 0xFF515700;
-    auto extra = (ULONG_PTR)GetMessageExtraInfo();
-    return (extra & kSignatureMask) == kPenOrTouchSignature;
-}
-
 static Str TouchSelHandleName(TouchSelHandle h) {
     switch (h) {
         case TouchSelHandle::Start:

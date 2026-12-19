@@ -410,6 +410,44 @@ bool HwndIsVisible(HWND hwnd) {
     return ::IsWindowVisible(hwnd);
 }
 
+// Mouse messages Windows synthesizes from a finger or a pen carry this
+// signature in the extra info; a real mouse doesn't. Valid while handling the
+// mouse message, and the WM_SETCURSOR sent for it.
+bool IsMouseMessageFromTouch() {
+    constexpr ULONG_PTR kSignatureMask = 0xFFFFFF00;
+    constexpr ULONG_PTR kPenOrTouchSignature = 0xFF515700;
+    auto extra = (ULONG_PTR)GetMessageExtraInfo();
+    return (extra & kSignatureMask) == kPenOrTouchSignature;
+}
+
+// like IsMouseMessageFromTouch, but not a pen: the signature's touch bit
+bool IsMouseMessageFromFinger() {
+    auto extra = (ULONG_PTR)GetMessageExtraInfo();
+    return (extra & 0xFFFFFF80) == 0xFF515780;
+}
+
+// WM_POINTERDOWN / UPDATE / UP of a finger. The pointer API is Windows 8+,
+// so it's loaded at run time (the build targets Windows 7)
+bool IsTouchPointerMessage(UINT msg, WPARAM wp) {
+    constexpr UINT kWmPointerUpdate = 0x0245;
+    constexpr UINT kWmPointerDown = 0x0246;
+    constexpr UINT kWmPointerUp = 0x0247;
+    constexpr DWORD kPtTouch = 2;
+    if (msg != kWmPointerUpdate && msg != kWmPointerDown && msg != kWmPointerUp) {
+        return false;
+    }
+    typedef BOOL(WINAPI * GetPointerTypeFn)(UINT32 pointerId, DWORD * pointerType);
+    static GetPointerTypeFn getPointerType = nullptr;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        HMODULE h = GetModuleHandleW(L"user32.dll");
+        getPointerType = h ? (GetPointerTypeFn)GetProcAddress(h, "GetPointerType") : nullptr;
+    }
+    DWORD type = 0;
+    return getPointerType && getPointerType(LOWORD(wp), &type) && type == kPtTouch;
+}
+
 // this window's own WS_VISIBLE bit, whether or not its ancestors are visible
 // (IsWindowVisible is false as soon as one of them is not)
 bool HwndIsStyleVisible(HWND hwnd) {

@@ -296,6 +296,10 @@ struct VirtRoot {
     VirtCtrl* pressed = nullptr;
     Tooltip* tooltip = nullptr;
     VirtCtrl* tooltipWnd = nullptr; // control the tip is currently showing for
+    // where a finger tap left the cursor: no tooltips until the mouse moves
+    // away from it (see VirtTreeOnMessage's WM_SETCURSOR)
+    Point touchCursorPt{};
+    bool hasTouchCursorPt = false;
 
     bool needsLayout = true;
     // legacy single-tree hosts lay out lazily from Paint(); see SetChild()

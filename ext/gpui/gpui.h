@@ -10068,6 +10068,8 @@ struct Window {
     uint32_t tooltipOwnerPath = 0;
 
     bool lastInputKeyboard = false;
+
+    bool pointerFromTouch = false;
     bool hasRovingTabs = false;
     bool hasRovingRadios = false;
 

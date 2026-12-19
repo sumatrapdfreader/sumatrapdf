@@ -3720,10 +3720,35 @@ bool VirtTreeOnMessage(HWND hwnd, VirtRoot* root, UINT msg, WPARAM wp, LPARAM lp
     if (!root || len(root->tops) == 0) {
         return false;
     }
+    // A tap parks the cursor where the finger was: no tooltip pops up there a
+    // moment later, as it would for a mouse resting on a tab. The mouse
+    // messages Windows makes of a tap don't reliably say they come from touch,
+    // and those it makes under the still cursor after a relayout (the tab
+    // switch) never do. So the finger's point is taken from its WM_POINTER*
+    // messages, which come first, and no tooltip shows until the mouse moves
+    // off it. A hovering pen still shows them.
+    if (IsTouchPointerMessage(msg, wp)) {
+        Point pt = HwndScreenToClient(hwnd, Point(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)));
+        UnmirrorRtl(hwnd, pt);
+        root->touchCursorPt = pt;
+        root->hasTouchCursorPt = true;
+        root->HideTooltip();
+        return false;
+    }
     if (msg == WM_SETCURSOR) {
         Point pt = HwndGetCursorPos(hwnd);
         UnmirrorRtl(hwnd, pt);
-        root->UpdateTooltip(pt);
+        if (IsMouseMessageFromFinger()) {
+            root->touchCursorPt = pt;
+            root->hasTouchCursorPt = true;
+        } else if (root->hasTouchCursorPt && pt != root->touchCursorPt) {
+            root->hasTouchCursorPt = false;
+        }
+        if (root->hasTouchCursorPt) {
+            root->HideTooltip();
+        } else {
+            root->UpdateTooltip(pt);
+        }
         Point ptLocal{0, 0};
         VirtCtrl* w = VirtAtPoint(root, pt, &ptLocal);
         // the cursor belongs to whichever ancestor claims it first

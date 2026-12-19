@@ -1103,6 +1103,11 @@ LRESULT TabsCtrl::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return MA_NOACTIVATE;
         }
     }
+    // a finger's: no tab tooltip pops up under it (VirtTreeOnMessage)
+    if (IsTouchPointerMessage(msg, wp)) {
+        LRESULT res = 0;
+        VirtTreeOnMessage(hwnd, vroot, msg, wp, lp, res);
+    }
     Point mousePos = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
     if (WM_MOUSELEAVE == msg) {
         mousePos = HwndGetCursorPos(hwnd);
