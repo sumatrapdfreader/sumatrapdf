@@ -227,6 +227,8 @@ struct PlatFacts {
 
     bool secondaryIsCommand = false;
 
+    bool kbdApple = false;
+
     bool wordDeleteStopsAtWhitespace = true;
 
     bool plainVerticalMoveReachesEdge = false;
@@ -275,6 +277,7 @@ char PlatPathSep();
 bool PlatPathsCaseFold();
 bool PlatIsWindows();
 bool PlatSecondaryIsCommand();
+bool PlatKbdApple();
 bool PlatWordDeleteStopsAtWhitespace();
 bool PlatPlainVerticalMoveReachesEdge();
 bool PlatShowsWindowControls();
@@ -5133,9 +5136,13 @@ const int kPaintLayerTree = 0;
 
 const int kPaintLayerPopup = 1;
 
-const int kPaintLayerTooltip = 2;
+const int kPaintLayerDialog = 2;
 
-const int kPaintLayerInspector = 3;
+const int kPaintLayerNotification = 240;
+
+const int kPaintLayerTooltip = 241;
+
+const int kPaintLayerInspector = 242;
 
 enum class ScrollbarEntrance : uint8_t {
 
@@ -5319,6 +5326,7 @@ enum class IconName : uint8_t {
     WindowMaximize,
     WindowMinimize,
     WindowRestore,
+    WholeWord,
 
     X,
     AtSign,
@@ -5698,6 +5706,8 @@ struct Style {
 
     uint8_t groupHoverBorder : 1 = false;
 
+    uint8_t revealCollapsed : 1 = false;
+
     uint8_t fontFamily = 0;
 
     uint8_t fontFallbacks = 0;
@@ -5774,6 +5784,12 @@ struct SelSource {
     const SelBlock* block = nullptr;
 
     Str inlineSource = {};
+
+    uint8_t marks = 0;
+
+    uint8_t script = 0;
+    Str href = {};
+    bool layered = false;
 };
 
 struct SourceSegment {
@@ -6015,7 +6031,9 @@ enum AccessibilityActionBits : uint8_t {
     AccessibilityActionFocus = 1 << 1,
     AccessibilityActionIncrement = 1 << 2,
     AccessibilityActionDecrement = 1 << 3,
-    AccessibilityActionSetValue = 1 << 4
+    AccessibilityActionSetValue = 1 << 4,
+    AccessibilityActionExpand = 1 << 5,
+    AccessibilityActionCollapse = 1 << 6
 };
 
 enum class AccessibilityAction : uint8_t {
@@ -6023,7 +6041,9 @@ enum class AccessibilityAction : uint8_t {
     Focus,
     Increment,
     Decrement,
-    SetValue
+    SetValue,
+    Expand,
+    Collapse
 };
 
 enum class AccessibilityLive : uint8_t {
@@ -6083,6 +6103,8 @@ struct AccessibilityInfo {
     unsigned int modal : 1 = false;
 
     unsigned int zeroBasedGridIndices : 1 = false;
+
+    unsigned int expandCollapse : 1 = false;
 
     Str PlatformName() const {
         return role == AccessibilityRole::Label && !label.s ? value : label;
@@ -6191,6 +6213,9 @@ struct ElLifecycle {
     const void* virtualListScrollKey = nullptr;
     ScrollWheelAxis virtualListWheelAxis = ScrollWheelAxis::Any;
     const LinkTooltipTarget* linkTooltip = nullptr;
+
+    Str linkHoverUrl;
+    EntityId linkHoverOwner;
     Rgba linkHoverColor = {};
 
     uint32_t linkHoverId = 0;
@@ -6201,14 +6226,19 @@ struct ElLifecycle {
     int selectionBlockIndex = -1;
 
     uint64_t textSourceRevision = 0;
+
+    uint64_t selectionDocumentOrder = 0;
     const TextSpan* strikes = nullptr;
     int strikeCount = 0;
+    bool selectionDocumentOrderSet = false;
     bool inlineTextGroup = false;
     bool inlineImageGroup = false;
     bool inlineCodeBox = false;
     const Bounds* inlineSelectionRow = nullptr;
 
     bool inlineHangSpaces = false;
+
+    bool selectionHardLine = false;
     float inlineHangEnd = 0;
 
     float inlineCodeDrop = 0;
@@ -6554,6 +6584,12 @@ struct El {
     uint8_t measNext : 2 = 0;
     uint8_t scrollOriginReversedX : 1 = false;
     uint8_t scrollOriginReversedY : 1 = false;
+
+    uint8_t revealFocus : 1 = false;
+    uint8_t revealAxisSet : 1 = false;
+    uint8_t revealAxisX : 1 = false;
+    uint8_t revealAxisY : 1 = false;
+    uint8_t revealTarget : 1 = false;
 
     El* Flex();
     El* FlexRow();
@@ -7026,6 +7062,8 @@ struct HitRect {
 
     bool rootTooltip = false;
     const LinkTooltipTarget* linkTooltip = nullptr;
+    Str linkHoverUrl;
+    EntityId linkHoverOwner;
     uint32_t linkHoverId = 0;
     SliderState* slider = nullptr;
     Axis sliderAxis = Axis::Horizontal;
@@ -7065,6 +7103,8 @@ struct AccessibilityNode {
 
     const PaintIdLink* driverPath = nullptr;
     uint8_t actions = AccessibilityActionNone;
+
+    bool expandCollapseTaken = false;
     int clickId = 0;
     int focusId = 0;
     Func0 onClick = {};
@@ -7147,6 +7187,30 @@ struct ScrollRect {
     InputState* input = nullptr;
 };
 
+struct RevealScrollSlot {
+    int scrollIndex = 0;
+    uint8_t axisX = 0;
+    uint8_t axisY = 0;
+};
+
+float RevealAxisShift(float partStart, float partEnd, float viewStart,
+                      float viewEnd);
+
+const int kRevealScrollCap = 12;
+
+struct RevealFocusNote {
+    int focusId = 0;
+    Bounds bounds = {};
+    Bounds clip = {};
+    int scrollCount = 0;
+    int scrollIndex[kRevealScrollCap] = {};
+    uint8_t axisX[kRevealScrollCap] = {};
+    uint8_t axisY[kRevealScrollCap] = {};
+};
+
+void WindowNoteRevealTarget(Window* win, int focusId, Bounds bounds,
+                            Bounds clip);
+
 const float kScrollbarThumbW = 6.f;
 const float kScrollbarThumbActiveW = 8.f;
 const float kScrollbarThumbMargin = 4.f;
@@ -7175,6 +7239,9 @@ struct TextHit {
 
     TextAlign align = TextAlign::Left;
     int docOff = 0;
+
+    uint64_t documentOrder = 0;
+    bool explicitDocumentOrder = false;
     EntityId owner = {};
 
     const SelSource* src = nullptr;
@@ -7197,6 +7264,8 @@ struct TextHit {
 
     const El* highlightedElement = nullptr;
     const El* paragraph = nullptr;
+
+    const El* hardLine = nullptr;
     bool inlinePlugin = false;
 };
 
@@ -7431,6 +7500,7 @@ struct PaintCtx {
         El* element;
         const PaintDismissScope* dismissScope;
         const El* paragraph;
+        const El* hardLine;
         int containment;
         int containmentDepth;
     };
@@ -7454,6 +7524,7 @@ struct PaintCtx {
     Vec<SelectionSourceBlock> selectionSourceBlocks;
     Vec<const El*> ownScrollExtent;
     const El* selectionParagraph = nullptr;
+    const El* selectionHardLine = nullptr;
     int textContainment = 0;
     int textContainmentDepth = 0;
     Vec<TextContainmentRegion> textContainmentRegions;
@@ -7838,6 +7909,8 @@ struct SearchMatcher {
 
     bool replacing = false;
 
+    bool wholeWord = false;
+
     ~SearchMatcher() {
         VecReset(ranges);
         VecReset(text);
@@ -7849,6 +7922,11 @@ void SearchMatcherReset(SearchMatcher* m);
 
 void SearchMatcherUpdate(SearchMatcher* m, Str text);
 void SearchMatcherUpdateQuery(SearchMatcher* m, Str query, bool insensitive);
+
+void SearchMatcherSetWholeWord(SearchMatcher* m, bool wholeWord);
+inline bool SearchMatcherIsWholeWord(const SearchMatcher* m) {
+    return m && m->wholeWord;
+}
 inline int SearchMatcherLen(const SearchMatcher* m) {
     return len(m->ranges);
 }
@@ -8078,6 +8156,9 @@ struct SearchSession {
 
 inline bool SearchSessionIsActive(const SearchSession* s) {
     return s && s->active;
+}
+inline bool SearchSessionIsWholeWord(const SearchSession* s) {
+    return s && s->matcher.wholeWord;
 }
 
 void SearchSessionSetQuery(SearchSession* s, Str query, bool insensitive);
@@ -8494,6 +8575,8 @@ struct InputState {
     Str accessibilityLabel = {};
     Str accessibilityPlaceholder = {};
     Str accessibilityAuthorId = {};
+    bool accessibilityHasExpanded = false;
+    bool accessibilityExpanded = false;
     bool accessibilityValueExposed = true;
 
     Vec<char> text;
@@ -8577,6 +8660,10 @@ struct InputState {
     bool numberMaxSet = false;
     double numberMin = 0;
     double numberMax = 0;
+
+    bool numberStepSet = false;
+    bool numberHasFixedStep = false;
+    double numberFixedStep = 0;
 
     bool masked = false;
 
@@ -9251,6 +9338,9 @@ void InputSetSearchReplaceMode(InputState* s, App* app, Window* win, bool on);
 void InputSetSearchQuery(InputState* s, App* app, Window* win, Str query,
                          bool insensitive);
 
+void InputSetSearchWholeWord(InputState* s, App* app, Window* win,
+                             bool wholeWord);
+
 bool InputSearchNext(InputState* s, App* app, Window* win, Selection* out);
 bool InputSearchPrev(InputState* s, App* app, Window* win, Selection* out);
 
@@ -9567,6 +9657,7 @@ const ScrollRect* WindowLastScrollRect(const Window* win, int id);
 const HitRect* HitTestDrop(PaintCtx* ctx, float x, float y, Str kind);
 int TextHitOffsetAt(PaintCtx* ctx, float x, float y, bool nearest);
 
+bool TextPointerOverText(PaintCtx* ctx, float x, float y, int minLayer);
 int TextHitOffsetIn(PaintCtx* ctx, float x, float y, bool nearest, int scope,
                     int* outScope, int minLayer = 0,
                     const Bounds* cell = nullptr, int containment = -1,
@@ -9944,6 +10035,9 @@ struct Window {
 
     Vec<ScrollRect> prevScrolls;
 
+    Vec<RevealFocusNote> revealNotes;
+    Vec<RevealScrollSlot> revealStack;
+
     NamedGroupBound prevNamedGroups[kNamedGroupCap] = {};
     int prevNamedGroupCount = 0;
     NamedGroupBound namedGroups[kNamedGroupCap] = {};
@@ -9969,6 +10063,7 @@ struct Window {
 
     Bounds tooltipPressedTrigger = {0, 0, -1, 0};
 
+    EntityId linkHoverView;
     bool tooltipOwner = false;
     uint32_t tooltipOwnerPath = 0;
 
@@ -10045,6 +10140,8 @@ struct Window {
     bool stopPropagation = false;
 
     bool defaultPrevented = false;
+
+    int unclaimedEnterHost = 0;
 
     bool pressTookFocus = false;
 
@@ -11440,6 +11537,12 @@ uint32_t SelectPrevColumn();
 uint32_t SelectNextColumn();
 uint32_t SelectPageUp();
 uint32_t SelectPageDown();
+uint32_t ExtendSelectionUp();
+uint32_t ExtendSelectionDown();
+uint32_t ExtendSelectionToFirst();
+uint32_t ExtendSelectionToLast();
+uint32_t ExtendSelectionPageUp();
+uint32_t ExtendSelectionPageDown();
 
 }
 
@@ -11453,6 +11556,8 @@ void CancelInitKeys(const char* context);
 
 void CancelBindKeys(Ctx* cx, El* root, const char* context, Str name,
                     Listener onCancel);
+
+void ClaimEnter(void* self, Ctx* cx, const KeyEvent* ev);
 
 }
 
@@ -11508,7 +11613,10 @@ struct DialogKeys {
 
     Listener onClose = {};
 
+    int hostFocus = 0;
+
     static void OnAction(DialogKeys* self, Ctx* cx, const ActionEvent* ev);
+    static void OnKeyDown(DialogKeys* self, Ctx* cx, const KeyEvent* ev);
 };
 
 void DialogBindKeys(Ctx* cx, El* popup, Str name, Listener onCancel,
@@ -11786,6 +11894,8 @@ enum StateField : uint32_t {
     StateFieldOpacity = StyleFieldOpacity,
     StateFieldPad = StyleFieldPad,
     StateFieldShadow = StyleFieldShadow,
+
+    StateFieldWidth = StyleFieldWidth,
 };
 
 struct StateStyle {
@@ -11804,6 +11914,7 @@ struct StateStyle {
     StateStyle& HoverFg(Rgba c);
     StateStyle& ActiveBg(Background c);
     StateStyle& Opacity(float v);
+    StateStyle& W(float v);
 
     StateStyle& Shadows(const BoxShadow* values, int count);
 
@@ -11943,6 +12054,9 @@ struct CalendarState {
 
     LocalDate focusedDay = {};
 
+    bool timeZoneSet = false;
+    int timeZoneOffsetMinutes = 0;
+
     LocalDate Today() const;
 
     static void OnDate(CalendarState* self, Ctx* cx, const ClickEvent* ev,
@@ -11970,6 +12084,12 @@ void CalendarStateSetDisabledMatcher(CalendarState* s, Matcher matcher,
                                      Ctx* cx = nullptr);
 void CalendarStateSetYearRange(CalendarState* s, int minYear, int maxYear,
                                Ctx* cx = nullptr);
+
+void CalendarStateSetTimeZone(CalendarState* s, bool set, int offsetMinutes,
+                              Ctx* cx = nullptr);
+
+void CalendarStateFollowToday(CalendarState* s, LocalDate before,
+                              LocalDate after);
 
 void CalendarPrevMonth(CalendarState* s);
 void CalendarNextMonth(CalendarState* s);
@@ -12039,6 +12159,8 @@ struct CalendarOpts : CalendarListeners {
 
     int firstDayOfWeek = 0;
 
+    bool yearFirst = false;
+
     int yearMin = 0;
     int yearMax = 0;
     int yearPageStart = 0;
@@ -12060,6 +12182,7 @@ struct Calendar {
     static Calendar* New(Ctx* cx, Str id, Entity<CalendarState> state);
     Calendar* NumberOfMonths(int count);
     Calendar* FirstDayOfWeek(int weekday);
+    Calendar* YearFirst(bool yearFirst);
     Calendar* Item(CalendarItemFn fn, void* user = nullptr);
     Calendar* Label(CalendarLabelFn fn, void* user = nullptr);
     Calendar* Refine(const Style& v, uint32_t fields);
@@ -13294,7 +13417,8 @@ struct ColorSwatch {
                    bool selected = false, bool disabled = false,
                    Str accessibilityLabel = {}, int tabIndex = 0,
                    bool tabStop = true,
-                   AccessibilityRole role = AccessibilityRole::RadioButton);
+                   AccessibilityRole role = AccessibilityRole::RadioButton,
+                   FocusHandle focus = {});
 };
 
 template <>
@@ -13334,7 +13458,9 @@ struct Select {
 namespace gpui {
 
 struct Combobox {
-    static El* New(Ctx* cx, Str id);
+    static El* New(Ctx* cx, Str id, bool open = false, bool disabled = false,
+                   Str accessibilityLabel = {}, Listener onOpenChange = {},
+                   Str accessibilityValue = {});
 };
 }
 
@@ -14037,6 +14163,8 @@ struct DockNode {
     float tabScrollX = 0;
     int pendingScrollIx = -1;
 
+    bool revealFrameAsked = false;
+
     TabRevealRun tabReveal = {};
     Bounds tabStripBounds = {};
     Bounds activeTabBounds = {};
@@ -14078,11 +14206,15 @@ struct DockSizing {
     Bounds area = {};
     float oppositeDockSize = 0;
 
+    float centerMinW = kDockPanelMinSize;
+    float centerMinH = kDockPanelMinSize;
+
     static DockSizing New(DockPlacement placement);
     DockSizing WithAreaBounds(Bounds value) const;
     DockSizing WithAreaWidth(float value) const;
     DockSizing WithAreaHeight(float value) const;
     DockSizing WithOppositeDockSize(float value) const;
+    DockSizing WithCenterMinSize(float w, float h) const;
     float SizeFromPointer(Point pointer) const;
     float Clamp(float value) const;
 };
@@ -14126,6 +14258,10 @@ struct DockState {
 
     bool locked = false;
 
+    bool centerEmptiable = false;
+
+    bool bottomDockSpansSides = false;
+
     DockPanelStyle panelStyle = DockPanelStyle::Auto;
 
     bool toggleButtonVisible = true;
@@ -14134,12 +14270,17 @@ struct DockState {
     bool collapsedTabBarVisible = true;
     bool splitDividerLineVisible = true;
 
+    uint8_t tabVariant = 0;
+
     float closedBottomExtent = kClosedBottomStrip;
 
     bool hasVersion = false;
     int version = 0;
 
     Bounds bounds = {};
+
+    float centerMinW = kDockPanelMinSize;
+    float centerMinH = kDockPanelMinSize;
 
     int dropNode = -1;
     DockDrop dropAt = DockDrop::Center;
@@ -14153,6 +14294,8 @@ struct DockState {
     bool resizing = false;
 
     bool resizeStartedOpen = false;
+    float resizeStartSize = 0;
+    bool resizeStartNoted = false;
     bool resizeTrackUser = false;
 
     bool floatEnabled = false;
@@ -14291,12 +14434,18 @@ void DockFloatFromDragEnd(DockState* s, Ctx* cx, float x, float y);
 
 float DockTabScrollTo(float scrollX, Bounds strip, Bounds tab);
 
+float DockTabScrollToRtlStart(float scrollX, Bounds strip, Bounds tab);
+
 void DockToggleSide(DockState* s, Ctx* cx, DockPlacement p);
+
+void DockRemoveSide(DockState* s, Ctx* cx, DockPlacement p);
 void DockResizeSide(DockState* s, Ctx* cx, DockPlacement p, float x, float y);
 
 void DockEndSideResize(DockState* s, Ctx* cx, DockPlacement p);
 
 void DockSetDockSize(DockState* s, Ctx* cx, DockPlacement p, float size);
+
+void DockSetCenterMinSize(DockState* s, Ctx* cx, float w, float h);
 
 void DockSetSplitSizes(DockState* s, Ctx* cx, int node, const float* sizes,
                        int count);
@@ -14323,6 +14472,13 @@ bool DockIsLastPanel(const DockState* s, int node);
 
 bool DockNodeDraggable(const DockState* s, int node);
 bool DockNodeDroppable(const DockState* s, int node);
+
+bool DockNodeRemovable(const DockState* s, int node);
+void DockSetCenterEmptiable(DockState* s, bool emptiable);
+bool DockIsCenterEmptiable(const DockState* s);
+
+void DockSetBottomDockSpansSides(DockState* s, Ctx* cx, bool spans);
+bool DockBottomDockSpansSides(const DockState* s);
 
 int DockGroupIndex(const DockState* s, NodeId id);
 
@@ -14388,6 +14544,8 @@ struct TabGroupConstraints {
     bool collapsed = false;
     bool closable = false;
 
+    bool emptiable = false;
+
     static TabGroupConstraints Sealed() { return {}; }
     static TabGroupConstraints InSplit(bool isAlone) {
         TabGroupConstraints value;
@@ -14411,6 +14569,12 @@ struct TabGroupConstraints {
         copy.closable = value;
         return copy;
     }
+    TabGroupConstraints Emptiable(bool value) const {
+        TabGroupConstraints copy = *this;
+        copy.emptiable = value;
+        return copy;
+    }
+    bool IsEmptiable() const { return emptiable; }
 };
 
 struct TabGroup {
@@ -14600,6 +14764,8 @@ struct PaneTree {
     EditResult InsertPanel(PanelId panel, InsertTarget target);
     EditResult RemovePanel(PanelId panel);
     EditResult MovePanel(PanelId panel, InsertTarget target);
+
+    bool CanInsert(InsertTarget target) const;
     EditResult Split(NodeId at, PanelId panel, Placement placement,
                      const float* size = nullptr);
     EditResult SetActive(NodeId node, int ix);
@@ -15267,7 +15433,10 @@ struct History {
         return true;
     }
     bool CanBack() const { return len(entries) > 1; }
-    bool CanForward() const { return len(forwardEntries) > 0; }
+
+    bool CanForward() const {
+        return maxEntries > 0 && len(forwardEntries) > 0;
+    }
     bool Back(T* out = nullptr) {
         if (!CanBack()) return false;
         VecAppend(forwardEntries, entries[len(entries) - 1]);
@@ -15354,7 +15523,14 @@ struct UndoHistory {
     bool CanUndo() const { return len(undos) > 0; }
     bool CanRedo() const { return len(redos) > 0; }
     void Push(T item) {
-        if (ignoring || maxUndos == 0) return;
+        if (ignoring) {
+            return;
+        }
+
+        ClearStack(redos);
+        if (maxUndos == 0) {
+            return;
+        }
         double now = TimeNow();
         bool group = grouping || (hasLastChangedAt && hasGroupInterval &&
                                   now - lastChangedAt <= groupInterval);
@@ -15365,7 +15541,6 @@ struct UndoHistory {
         VecAppend(*undos[len(undos) - 1], item);
         lastChangedAt = now;
         hasLastChangedAt = true;
-        ClearStack(redos);
     }
     Vec<T> Undo() { return Move(undos, redos, true); }
     Vec<T> Redo() {
@@ -16891,7 +17066,11 @@ int TextNextUnicodeWordBoundary(Str text, int offset);
 
 bool TextWordRangeAt(Str s, int off, int* outA, int* outB);
 
+int TextOffsetBesideText(Str text, int offset);
+
 bool TextIdentifierWordRangeAt(Str text, int offset, int* start, int* end);
+
+bool TextIsIdentifierWord(uint32_t code);
 
 void TextLineRangeAt(Str s, int off, int* outA, int* outB);
 
@@ -17202,12 +17381,24 @@ BoxShadow* ShadowFirst(Vec<BoxShadow>& level);
 
 namespace gpui {
 
-inline El* HFlex(Arena* a) {
-    return Div(a)->FlexRow()->ItemsCenter();
+#if defined(__clang__) || defined(_MSC_VER)
+inline El* HFlex(Arena* a, const char* file = __builtin_FILE(),
+                 int line = __builtin_LINE(), int column = __builtin_COLUMN()) {
+#else
+inline El* HFlex(Arena* a, const char* file = __builtin_FILE(),
+                 int line = __builtin_LINE(), int column = 0) {
+#endif
+    return Div(a, file, line, column)->FlexRow()->ItemsCenter();
 }
 
-inline El* VFlex(Arena* a) {
-    return Div(a)->FlexCol();
+#if defined(__clang__) || defined(_MSC_VER)
+inline El* VFlex(Arena* a, const char* file = __builtin_FILE(),
+                 int line = __builtin_LINE(), int column = __builtin_COLUMN()) {
+#else
+inline El* VFlex(Arena* a, const char* file = __builtin_FILE(),
+                 int line = __builtin_LINE(), int column = 0) {
+#endif
+    return Div(a, file, line, column)->FlexCol();
 }
 
 inline El* CenteredOverlay(Arena* a) {
@@ -17585,12 +17776,16 @@ struct InputAccessibility {
     Str label = {};
     Str placeholder = {};
     Str accessibilityId = {};
+
+    bool hasExpanded = false;
+    bool expanded = false;
     bool valueExposed = true;
 
     static InputAccessibility New(const AccessibilityRole* role);
     InputAccessibility WithLabel(Str value) const;
     InputAccessibility WithPlaceholder(Str value) const;
     InputAccessibility WithAccessibilityId(Str value) const;
+    InputAccessibility WithExpanded(bool value) const;
     InputAccessibility WithValueExposed(bool exposed) const;
 };
 
@@ -17638,6 +17833,9 @@ inline bool InputSpanStyleEqual(const TextSpan& a, const TextSpan& b) {
 struct InputEditorStyle {
     Rgba foreground = {0, 0, 0, 0};
     Rgba mutedForeground = {0, 0, 0, 0};
+
+    bool hasWhitespace = false;
+    Rgba whitespace = {0, 0, 0, 0};
     Rgba caret = {0, 0, 0, 0};
     Rgba selection = {0, 0, 0, 0};
     float fontSize = 12;
@@ -18108,6 +18306,8 @@ struct NavTransit {
     EntityId outgoing = {};
 
     int index = 0;
+
+    int position = 0;
     NavOperation operation = NavOperation::Push;
     NavMotion motion = NavMotion::Animated;
 };
@@ -18116,6 +18316,8 @@ struct NavStackState {
     History<NavEntry> history;
     NavTransit transit = {};
     bool hasTransit = false;
+
+    int evicted = 0;
 
     Entity<NavStackState> self = {};
 
@@ -18239,6 +18441,9 @@ bool NumberParseValue(Str value, double* out);
 
 void InputSetNumberMin(InputState* state, bool hasBound, double bound, Ctx* cx);
 void InputSetNumberMax(InputState* state, bool hasBound, double bound, Ctx* cx);
+
+void InputSetNumberStep(InputState* state, bool hasFixed, double fixed,
+                        Ctx* cx);
 bool NumberInputStepAtBound(const InputState* state, StepAction action);
 
 bool NumberStepForKey(int key, StepAction* out);
@@ -18472,6 +18677,12 @@ using PopupAnchor = Anchor;
 
 constexpr int kPopupPriority = 100;
 constexpr float kPopupWindowMargin = 8.f;
+
+int DialogHostLayer(int stack);
+
+void PushDialogLayer(int stack);
+void PopDialogLayer();
+void ApplyPopupPriority(El* element);
 
 Point PopupResolvedCorner(PopupAnchor anchor, Bounds triggerBounds);
 
@@ -19911,6 +20122,8 @@ struct SelectableText {
     bool hasHandle = false;
     uint64_t documentOrder = 0;
 
+    bool orderExplicit = false;
+
     float font = 0;
     Rgba color = {};
     bool hasColor = false;
@@ -19928,6 +20141,8 @@ struct SelectableText {
                                       TextSelectionHandle handle, Str text);
 
     SelectableText* DocumentOrder(uint64_t order);
+
+    SelectableText* InPaintOrder();
     SelectableText* TextStyle(float fontSize, Rgba textColor);
     SelectableText* Font(float fontSize);
     SelectableText* Semibold();
@@ -20360,6 +20575,8 @@ enum class Curve : uint8_t {
     StepAfter
 };
 
+void StepAfterVertices(const Point* points, int n, Vec<Point>* out);
+
 enum class AxisLabelPlacement : uint8_t {
     Outside,
     Inside
@@ -20549,6 +20766,8 @@ struct Area {
     Area* Curve(::gpui::plot::Curve value);
     void Paint(PaintCtx* ctx, Bounds bounds) const;
 };
+
+bool AreaDrawnSpan(const Area& area, float* firstX, float* lastX);
 
 enum class BarAlignment : uint8_t {
     Bottom,
@@ -21351,6 +21570,8 @@ struct MarkdownNode {
     Str name = {};
     Str text = {};
     Str markdown = {};
+
+    bool textSet = false;
     void* data = nullptr;
     Span span = {};
     bool hasSpan = false;
@@ -21697,6 +21918,14 @@ struct TextViewStyle {
     gpui::Style blockquoteStyle = {};
     uint32_t blockquoteStyleFields = 0;
 
+    struct NamedBlockStyle {
+        Str name = {};
+        gpui::Style style = {};
+        uint32_t fields = 0;
+    };
+    NamedBlockStyle blockStyles[8] = {};
+    int blockStyleCount = 0;
+
     Rgba tableBackground = {};
     bool hasTableBackground = false;
 
@@ -21740,6 +21969,10 @@ struct TextViewStyle {
                                        uint32_t fields);
     const gpui::Style& BlockquoteStyle() const { return blockquoteStyle; }
     uint32_t BlockquoteStyleFields() const { return blockquoteStyleFields; }
+
+    TextViewStyle& WithBlockStyle(Str name, const gpui::Style& style,
+                                  uint32_t fields);
+    bool BlockStyle(Str name, gpui::Style* out, uint32_t* fields) const;
     TextViewStyle& WithDark(bool value);
 
     TextViewStyle& WithTableRowHover(Rgba color);
@@ -21995,6 +22228,10 @@ struct TextViewRevealEvent {
     Bounds line = {};
 };
 
+struct TextViewLinkHoverEvent {
+    Str url;
+};
+
 bool RenderedIndexLocate(const RenderedIndex* index, Span range,
                          TextViewReveal* out);
 
@@ -22058,6 +22295,12 @@ struct TextViewState {
     RangeHighlightFrame* rangeHighlights = nullptr;
 
     TextViewReveal reveal = {};
+
+    struct CustomBlockEmpty {
+        int key = 0;
+        bool empty = false;
+    };
+    Vec<CustomBlockEmpty> customBlockEmpty;
 
     TextViewParse* parsed = nullptr;
     TextViewParseJob* parseFlight = nullptr;
@@ -22171,6 +22414,10 @@ struct TextViewState {
                            const TickEvent* event);
 
     Listener onTaskToggle;
+
+    Listener onLinkHover;
+    Str linkHoverReported;
+    bool linkHoverHave = false;
     Listener onSelectionChange;
     Window* selectionReportWindow = nullptr;
     uint64_t selectionReportRevision = 0;
@@ -22352,6 +22599,7 @@ struct TextView {
     bool html = false;
 
     Listener onLink;
+    Listener onLinkHover;
     int64_t onLinkContext = 0;
     bool onLinkHasContext = false;
 
@@ -22485,6 +22733,8 @@ struct TextView {
     TextView* StreamFade(bool value = true);
 
     TextView* OnLink(Listener fn);
+
+    TextView* OnLinkHover(Listener fn);
 
     TextView* Link(TextViewLinkFn hook, void* data = nullptr);
 
@@ -22635,6 +22885,8 @@ struct TextView {
 
     void RevealMark(El* t, int lo, int offset);
 };
+
+void TextViewReportLinkHover(Window* win);
 
 MdNode* MdParse(Arena* a, Str source);
 
@@ -23498,6 +23750,180 @@ const TooltipOverlay* TooltipShowing(Window* win);
 
 }
 
+#line 1 "src/base/selection.h"
+
+namespace gpui {
+
+enum class SelectionKeyKind : uint8_t {
+    Index,
+    Id,
+    Name
+};
+
+struct SelectionKey {
+    SelectionKeyKind kind = SelectionKeyKind::Index;
+    uint64_t num = 0;
+    Str name = {};
+
+    static SelectionKey Index(int row);
+    static SelectionKey Id(uint64_t id);
+    static SelectionKey Name(Str name);
+};
+
+void SelectionKeyFree(SelectionKey* key);
+SelectionKey SelectionKeyDup(const SelectionKey& key);
+bool SelectionKeyEq(const SelectionKey& a, const SelectionKey& b);
+
+struct SelectionRows {
+    int (*count)(void* data) = nullptr;
+    bool (*key)(void* data, int row, SelectionKey* out) = nullptr;
+    void* data = nullptr;
+
+    int Count() const { return count ? count(data) : 0; }
+};
+
+struct SelectionModel {
+    SelectionModel() = default;
+    ~SelectionModel();
+    SelectionModel(const SelectionModel&) = delete;
+    SelectionModel& operator=(const SelectionModel&) = delete;
+
+    void Free();
+    SelectionModel& Multiple(bool multiple);
+    SelectionModel& Keyed(bool keyed);
+
+    bool IsMultiple() const;
+    bool IsKeyed() const;
+    int SelectedCount(const SelectionRows& rows) const;
+    bool IsEmpty(const SelectionRows& rows) const;
+    bool HasAnchor() const;
+    bool HasLead() const;
+    bool Anchor(SelectionKey* out) const;
+    bool Lead(SelectionKey* out) const;
+    int AnchorRow(const SelectionRows& rows);
+    int LeadRow(const SelectionRows& rows);
+    bool Contains(const SelectionKey& key) const;
+    bool IsRowSelected(int row, const SelectionRows& rows) const;
+    void SelectedRows(const SelectionRows& rows, Vec<int>* out) const;
+
+    bool SelectOnly(int row, const SelectionRows& rows);
+    bool Toggle(int row, const SelectionRows& rows);
+    bool ExtendTo(int row, bool additive, const SelectionRows& rows);
+    bool SelectAll(const SelectionRows& rows);
+    bool Clear(const SelectionRows& rows);
+    bool Reset(const SelectionRows& rows);
+
+    bool SelectRows(const int* list, int n, const SelectionRows& rows);
+    bool SetMultiple(bool multiple);
+    bool SetKeyed(bool keyed, const SelectionRows& rows);
+    bool InvalidateRows(int rowCount);
+    bool ResolveRows(const SelectionRows& rows);
+
+    struct Range {
+        int start = 0;
+        int end = 0;
+    };
+    struct RangeSet {
+        Vec<Range> ranges;
+        int count = 0;
+        void Clear();
+        bool Contains(int row) const;
+        int CountIn(int start, int end) const;
+        int Insert(int start, int end);
+        int Remove(int start, int end);
+        int Truncate(int end);
+    };
+    struct RowSet {
+        bool all = false;
+        RangeSet rows;
+        bool Contains(int row) const;
+        int Len(int total) const;
+        int CountIn(int start, int end) const;
+        void Insert(int start, int end);
+        void Remove(int start, int end);
+        bool IsCleared() const;
+        void Clear();
+        void Fill();
+    };
+    struct KeySet {
+        bool all = false;
+        Vec<SelectionKey> keys;
+        Vec<uint8_t> state;
+        int used = 0;
+        void Clear();
+        void Free();
+        bool Contains(const SelectionKey& key) const;
+        bool Insert(SelectionKey key);
+        bool Remove(const SelectionKey& key);
+        int Listed() const { return used; }
+        bool IsCleared() const { return !all && used == 0; }
+        void Fill();
+        void Union(KeySet* other);
+    };
+    struct IndexSelection {
+        RowSet base;
+        bool hasRange = false;
+        Range range;
+        int overlap = 0;
+        int Count(int total) const;
+        bool Contains(int row) const;
+        bool Extend(int anchorRow, int start, int end, bool additive,
+                    int total);
+    };
+    struct KeyRange {
+        Range rows;
+        KeySet keys;
+        int overlap = 0;
+        int Outside() const;
+    };
+    friend struct KeySelection;
+    struct KeySelection {
+        KeySet base;
+        bool hasRange = false;
+        KeyRange range;
+
+        mutable int present = 0;
+        int Count(int total) const;
+        int CountWith(bool hasRange, const KeyRange* range, int total) const;
+        int BaseLen(int total) const;
+        void ClearBase();
+        void SetSelected(SelectionKey key, bool selected);
+        bool Contains(const SelectionKey& key) const;
+        bool Extend(SelectionModel* model, int anchorRow, int start, int end,
+                    bool additive, int total, const SelectionRows& rows);
+    };
+
+    enum class Store : uint8_t {
+        Single,
+        Indexes,
+        Keys
+    };
+
+    bool keyed = false;
+    Store store = Store::Single;
+    bool singleSelected = false;
+    IndexSelection indexes;
+    KeySelection keys;
+    bool hasAnchor = false;
+    bool hasLead = false;
+    SelectionKey anchorKey;
+    SelectionKey leadKey;
+    int anchorRow = 0;
+    int leadRow = 0;
+    bool rowsStale = false;
+    int total = 0;
+
+    SelectionKey KeyOf(int row, const SelectionRows& rows) const;
+    void SetEndpoints(int row, SelectionKey key);
+    void CommitRange();
+    int Count() const;
+    void CountPresent(const SelectionRows& rows) const;
+    bool SameLead(int row, const SelectionKey& key,
+                  const SelectionRows& rows) const;
+};
+
+}
+
 #line 1 "src/base/virtual_list.h"
 
 namespace gpui {
@@ -23539,7 +23965,7 @@ float VirtualListScrollTo(float origin, float size, float offset,
 
 float VirtualListScrollToItem(const float* sizes, int count, int ix,
                               float offset, float viewport,
-                              ScrollStrategy strategy);
+                              ScrollStrategy strategy, float gap = 0);
 
 float VirtualListScrollToRow(int count, float rowSize, int ix, float offset,
                              float viewport, ScrollStrategy strategy);
@@ -23583,7 +24009,8 @@ void VirtualListScrollToBottomDeferred(VirtualListScrollHandle* h);
 ScrollbarHandle VirtualListScrollbar(VirtualListScrollHandle* handle);
 
 bool VirtualListHandleLayout(VirtualListScrollHandle* h, const float* sizes,
-                             int count, float itemSize, float viewport);
+                             int count, float itemSize, float viewport,
+                             float gap = 0);
 
 VirtualRange VirtualListHandleRange(const VirtualListScrollHandle* h,
                                     const float* sizes, int count,
@@ -23592,6 +24019,8 @@ VirtualRange VirtualListHandleRange(const VirtualListScrollHandle* h,
 struct ItemSizeLayout {
     Vec<float> sizes;
     Vec<float> origins;
+
+    float gap = 0;
     Size contentSize = {};
     Bounds lastLayoutBounds = {};
 
@@ -23693,7 +24122,10 @@ enum class TreeAction : uint8_t {
     SelectNext,
     Collapse,
     Expand,
-    Confirm
+    Confirm,
+    ExtendUp,
+    ExtendDown,
+    SelectAll
 };
 
 void TreeInitKeys();
@@ -23719,9 +24151,15 @@ struct TreeItem {
     int depth = 0;
 
     bool folder = false;
+
+    bool declaredFolder = false;
     bool expanded = false;
     bool disabled = false;
 };
+
+inline bool TreeItemIsFolder(const TreeItem* item) {
+    return item && (item->folder || item->declaredFolder);
+}
 
 struct TreeEntry {
     const TreeItem* item = nullptr;
@@ -23729,7 +24167,7 @@ struct TreeEntry {
     int depth = 0;
 
     bool IsRoot() const { return depth == 0; }
-    bool IsFolder() const { return item && item->folder; }
+    bool IsFolder() const { return TreeItemIsFolder(item); }
     bool IsExpanded() const { return item && item->expanded; }
     bool IsDisabled() const { return item && item->disabled; }
 };
@@ -23737,9 +24175,13 @@ struct TreeEntry {
 struct TreeEntryState {
     bool selected = false;
     bool rightClicked = false;
+    bool previousSelected = false;
+    bool nextSelected = false;
 
     bool IsSelected() const { return selected; }
     bool IsRightClicked() const { return rightClicked; }
+    bool IsPreviousSelected() const { return previousSelected; }
+    bool IsNextSelected() const { return nextSelected; }
 };
 
 enum class TreeEventKind : uint8_t {
@@ -23761,6 +24203,9 @@ struct TreeState {
     Vec<int> entries;
     int selected = -1;
     int rightClicked = -1;
+    bool multiple = false;
+    Listener onSelectionChange = {};
+    SelectionModel selection;
 
     float rowH = 34;
     float scrollY = 0;
@@ -23780,6 +24225,7 @@ struct TreeState {
                            int64_t entryIx);
     static void OnRowMouseDown(TreeState* self, Ctx* cx,
                                const MouseDownEvent* ev, int64_t entryIx);
+    static void OnMouseDownOut(TreeState* self, Ctx* cx, const MouseDownEvent*);
     static void OnScroll(TreeState* self, Ctx* cx, const ScrollEvent* ev);
 
     ~TreeState() {
@@ -23810,7 +24256,12 @@ int TreeRevealItem(TreeState* s, Str id);
 int TreeRevealItem(TreeState* s, Ctx* cx, Str id, ScrollStrategy strategy);
 
 void TreeScrollToItem(TreeState* s, int entryIx, ScrollStrategy strategy);
+void TreeSetMultiple(TreeState* s, bool multiple);
 void TreeSetSelected(TreeState* s, Ctx* cx, int entryIx);
+bool TreeIsEntrySelected(const TreeState* s, int entryIx);
+void TreeSelectedIndices(const TreeState* s, Vec<int>* out);
+void TreeSetSelectedIndices(TreeState* s, Ctx* cx, const int* indices, int n);
+void TreeClick(TreeState* s, Ctx* cx, int entryIx, bool secondary, bool shift);
 void TreeSetSelectedItem(TreeState* s, Ctx* cx, Str id);
 
 void TreeClickEntry(TreeState* s, Ctx* cx, int entryIx);
@@ -24290,6 +24741,9 @@ bool ThemeApplyConfig(App* app, Theme* t, const ThemeConfig* cfg);
 bool ThemeTokensEq(const ThemeTokens& a, const ThemeTokens& b);
 
 Str ThemeSubstituteSystemFont(Str requested, Str resolved);
+
+Str ThemeFontWithBoldFace(Str family, const Str* alternates, int n,
+                          bool (*hasBold)(void* data, Str family), void* data);
 Str ThemeSubstituteSystemFont(Str requested, Str resolved, const Str* installed,
                               int n);
 ThemeMode ThemeGet(const App* app);
@@ -24504,6 +24958,8 @@ struct ThemeConfig {
 };
 
 bool ThemeConfigNames(const ThemeConfig* cfg, const char* key);
+
+bool ThemeHighlightColor(const ThemeConfig* cfg, const char* key, Rgba* out);
 
 void ThemeConfigResolve(Theme* out, const ThemeConfig* cfg, const Theme& base);
 
@@ -25579,6 +26035,8 @@ struct Badge {
     El* IntoEl();
 };
 
+Rgba ReadableColorOn(Rgba background);
+
 }
 }
 
@@ -25794,7 +26252,11 @@ struct Breadcrumb {
     Ctx* cx = nullptr;
     ArenaVec<BreadcrumbItem*> items;
 
-    static Breadcrumb* New(Ctx* cx);
+    Str id = {};
+
+    static Breadcrumb* New(Ctx* cx, const char* file = __builtin_FILE(),
+                           int line = __builtin_LINE());
+    Breadcrumb* Id(Str value);
     Breadcrumb* Child(BreadcrumbItem* item);
 
     Breadcrumb* Child(Str label);
@@ -25971,6 +26433,9 @@ struct Button {
     bool hasAccessibilityToggled = false;
     bool accessibilityExpanded = false;
     bool hasAccessibilityExpanded = false;
+
+    bool accessibilitySelected = false;
+    bool hasAccessibilitySelected = false;
     El* extra = nullptr;
     ArenaVec<El*> children;
 
@@ -25992,6 +26457,9 @@ struct Button {
 
     StateStyle selectedStyle = {};
     StateStyle disabledStyle = {};
+
+    StateStyle activeStyle = {};
+    bool hasActiveStyle = false;
 
     static Button* New(Ctx* cx, Str id);
     Button* Label(Str s);
@@ -26021,6 +26489,8 @@ struct Button {
     bool ShowsSelectedStyle() const;
     Button* SelectedStyle(const StateStyle& s);
     Button* DisabledStyle(const StateStyle& s);
+
+    Button* ActiveStyle(const StateStyle& s);
     Button* DropdownCaret(bool v = true);
 
     Button* HoverGroup(bool v = true);
@@ -26056,6 +26526,8 @@ struct Button {
     Button* Toggled(bool v = true);
 
     Button* AriaExpanded(bool expanded);
+
+    Button* AriaSelected(bool value);
     Button* OnClick(Listener l);
     Button* OnHover(Listener l);
     Button* OnClickAction(uint32_t action, int64_t arg = 0);
@@ -26136,6 +26608,8 @@ struct ToggleGroup {
     bool segmented = false;
 
     bool single = false;
+
+    Str accessibilityLabel = {};
     Listener onClick = {};
 
     static ToggleGroup* New(Ctx* cx, Str id);
@@ -26149,6 +26623,7 @@ struct ToggleGroup {
     ToggleGroup* Ghost();
     ToggleGroup* Outline();
     ToggleGroup* Disabled(bool value);
+    ToggleGroup* AccessibilityLabel(Str value);
     El* IntoEl();
 };
 
@@ -27700,7 +28175,10 @@ enum class ListAction : uint8_t {
     SelectPrev,
     SelectNext,
     Confirm,
-    Cancel
+    Cancel,
+    ExtendUp,
+    ExtendDown,
+    SelectAll
 };
 
 struct ListKeyAction {
@@ -27751,6 +28229,8 @@ struct ListState {
     int rightClicked = -1;
     bool selectable = true;
 
+    bool multiple = false;
+
     bool resetOnCancel = true;
 
     Vec<int> sectionCounts;
@@ -27775,6 +28255,13 @@ struct ListState {
     bool hasMore = false;
     int loadMoreThreshold = 20;
     Listener onEvent = {};
+    Listener onSelectionChange = {};
+    SelectionModel selection;
+    int selectionRowCount = -1;
+    bool (*itemKey)(void* data, IndexPath ix, SelectionKey* out) = nullptr;
+    void* itemKeyData = nullptr;
+    bool (*itemDisabled)(void* data, IndexPath ix) = nullptr;
+    void* itemDisabledData = nullptr;
 
     Listener onPerformSearch = {};
     Listener onCancelSearch = {};
@@ -27832,8 +28319,12 @@ void ListScrollToItem(ListState* s, int entry, ScrollStrategy strategy);
 
 bool ListShouldLoadMore(const ListState* s, int lastVisibleRow);
 
+void ListSetMultiple(ListState* s, bool multiple);
 void ListSetSelectedIndex(ListState* s, Ctx* cx, int entry, bool scroll = false,
                           ScrollStrategy strategy = ScrollStrategy::Top);
+bool ListIsEntrySelected(const ListState* s, int entry);
+void ListSelectedEntries(const ListState* s, Vec<int>* out);
+void ListSetSelectedEntries(ListState* s, Ctx* cx, const int* entries, int n);
 void ListSetRightClickedIndex(ListState* s, Ctx* cx, int entry);
 bool ListSelectedIndex(const ListState* s, IndexPath* out);
 bool ListRightClickedIndex(const ListState* s, IndexPath* out);
@@ -27853,7 +28344,8 @@ void ListOnAction(ListState* self, Ctx* cx, const ActionEvent* ev);
 
 void ListBindKeys(Ctx* cx, El* root, Entity<ListState> state);
 
-void ListClickRow(ListState* s, Ctx* cx, int ix, bool secondary);
+void ListClickRow(ListState* s, Ctx* cx, int ix, bool secondary,
+                  bool shift = false, int clickCount = 1);
 
 void ListRightClickRow(ListState* s, Ctx* cx, int ix);
 
@@ -27876,6 +28368,8 @@ struct ListItem {
     El* child = nullptr;
     bool selected = false;
     bool secondarySelected = false;
+    bool previousSelected = false;
+    bool nextSelected = false;
     bool confirmed = false;
     bool disabled = false;
 
@@ -27888,6 +28382,7 @@ struct ListItem {
     static ListItem* New(Ctx* cx, El* child);
     ListItem* Selected(bool v);
     ListItem* SecondarySelected(bool v);
+    ListItem* SelectedNeighbors(bool previous, bool next);
     ListItem* Confirmed(bool v);
     ListItem* CheckIcon(IconName icon);
     ListItem* Disabled(bool v);
@@ -27912,6 +28407,9 @@ struct ListDelegate {
     El* (*renderLoading)(Ctx* cx, void* data) = nullptr;
     bool (*hasMore)(Ctx* cx, void* data) = nullptr;
     int (*loadMoreThreshold)(void* data) = nullptr;
+
+    bool (*itemKey)(void* data, IndexPath ix, SelectionKey* out) = nullptr;
+    bool (*itemDisabled)(void* data, IndexPath ix) = nullptr;
 
     Listener performSearch = {};
     Listener cancelSearch = {};
@@ -28596,6 +29094,9 @@ struct ComboboxState {
     Bounds bounds = {};
     Entity<ComboboxState> self = {};
 
+    Vec<Str> itemValues;
+    bool haveItemValues = false;
+
     static Entity<ComboboxState> New(App* app);
     SearchableListState* List() { return &state; }
     const SearchableListState* List() const { return &state; }
@@ -28627,7 +29128,7 @@ struct ComboboxState {
     static void OnMouseDownOut(ComboboxState* self, Ctx* cx,
                                const MouseDownEvent* event);
 
-    ~ComboboxState() { VecReset(selectionSnapshot); }
+    ~ComboboxState();
 };
 
 Entity<SearchableListState> ComboboxListEntity(Entity<ComboboxState> state);
@@ -28684,10 +29185,14 @@ struct Keystroke {
     bool shift = false;
 
     bool platform = false;
+
+    bool function = false;
     Str key = {};
 };
 
 int KbdFormat(Keystroke stroke, char* out, int cap);
+
+int KbdFormatFor(Keystroke stroke, bool apple, char* out, int cap);
 
 Str KbdFormatStr(Ctx* cx, Keystroke stroke);
 
@@ -28814,6 +29319,12 @@ struct CommandEvent {
 Str CommandContext();
 void CommandInitKeys();
 
+struct CommandRowMeasure {
+    bool set = false;
+    bool hasStroke = false;
+    Keystroke stroke = {};
+};
+
 struct CommandState {
 
     InputState query;
@@ -28830,6 +29341,13 @@ struct CommandState {
     Vec<CommandMatch> matched;
 
     Vec<float> rowSizes;
+
+    float listMaxH = -1;
+
+    int scrolledRow = -1;
+    bool hasNonTemplateSizes = false;
+
+    Vec<CommandRowMeasure> measuredRows;
     bool needsMeasure = true;
 
     uint64_t layoutKey = 0;
@@ -28841,7 +29359,10 @@ struct CommandState {
 
     float measuredRem = 0;
 
-    uint32_t measuredKeymap = 0;
+    float templateHeading = 0;
+    float templateItem = 0;
+    float templateFont = -1;
+    float templateRem = -1;
 
     int measureCount = 0;
 
@@ -28868,6 +29389,7 @@ struct CommandState {
         VecReset(rows);
         VecReset(matched);
         VecReset(rowSizes);
+        VecReset(measuredRows);
         VecReset(applied);
     }
 };
@@ -29148,6 +29670,9 @@ struct DatePickerState {
     Matcher disabledMatcher = {};
     Subscription calendarSubscription = {};
     int firstDayOfWeek = 0;
+
+    bool timeZoneSet = false;
+    int timeZoneOffsetMinutes = 0;
     Bounds bounds = {};
 
     ~DatePickerState();
@@ -29180,6 +29705,9 @@ void DatePickerStateSetDisabledMatcher(DatePickerState* state, Matcher matcher,
                                        Ctx* cx = nullptr);
 void DatePickerStateSetYearRange(DatePickerState* state, int minYear,
                                  int maxYear, Ctx* cx = nullptr);
+
+void DatePickerStateSetTimeZone(DatePickerState* state, bool set,
+                                int offsetMinutes, Ctx* cx = nullptr);
 void DatePickerStateSelectPreset(DatePickerState* state,
                                  const DateRangePreset& preset, Ctx* cx,
                                  bool emit = true);
@@ -29216,6 +29744,8 @@ struct DatePicker : CalendarListenerSetters<DatePicker> {
     int month2 = 0;
     int day2 = 0;
     Str placeholder = {};
+
+    Str accessibilityLabel = {};
     DateFormat format = DateFormat::Slash;
     UiSize size = UiSize::Medium;
     float width = kFill;
@@ -29250,6 +29780,8 @@ struct DatePicker : CalendarListenerSetters<DatePicker> {
     DatePicker* View(int y, int m);
     DatePicker* RangeEnd(int y, int m, int d);
     DatePicker* Placeholder(Str s);
+
+    DatePicker* AccessibilityLabel(Str s);
     DatePicker* Format(DateFormat f);
     DatePicker* WithSize(UiSize s);
     DatePicker* W(float v);
@@ -29380,6 +29912,7 @@ enum class DialogEntrance : uint8_t {
 struct DialogMount {
     bool bound = false;
     uint32_t id = 0;
+
     int layerIx = 0;
 
     int stackDepth = 0;
@@ -29503,6 +30036,9 @@ struct Dialog {
     DialogButtonProps buttonProps = {};
 
     float width = 448;
+
+    bool hasMaxWidth = false;
+    float maxWidth = 0;
     float height = 0;
 
     bool hasMarginTop = false;
@@ -29543,6 +30079,10 @@ struct Dialog {
     bool footerMuted = false;
     bool footerDivider = false;
 
+    bool hasShadows = false;
+    const BoxShadow* shadows = nullptr;
+    int shadowCount = 0;
+
     static Dialog* New(Ctx* cx);
 
     Dialog* Title(Str s);
@@ -29551,6 +30091,7 @@ struct Dialog {
     Dialog* Body(El* e);
     Dialog* Surface(El* e);
     Dialog* W(float px);
+    Dialog* MaxW(float px);
     Dialog* H(float px);
     Dialog* MarginTop(float px);
 
@@ -29580,6 +30121,8 @@ struct Dialog {
     Dialog* FooterStretch(bool v = true);
     Dialog* FooterMuted(bool v = true);
     Dialog* FooterDivider(bool v = true);
+
+    Dialog* Shadow(const BoxShadow* values, int count);
     Dialog* OnClose(Listener fn);
     Dialog* OnCancel(Listener fn);
     Dialog* OnOk(Listener fn);
@@ -30006,6 +30549,8 @@ struct DiffFile {
     int Deletions() const { return deletions; }
     bool HasChanges() const;
     bool IsSingleColumn() const;
+
+    TempStr ChangeStatistics() const;
     int ConflictCount() const { return len(conflicts); }
     const DiffConflict* Conflicts() const { return conflicts.els; }
     int LinesCount(DiffSide side) const;
@@ -30158,11 +30703,16 @@ struct DiffState {
     float rowMeasureWidth = -1.f;
     float rowMeasureFont = 0.f;
     float rowMeasureSplit = 0.f;
+
+    float codeRowHeight = 24.f;
+    float codeFontSize = 0;
+    int codeFontWord = 0;
     uint64_t rowMeasureStyle = 0;
     float horizontalScrollX = 0;
     float horizontalScrollMax = 0;
     float horizontalCodeWidth = 0;
     float horizontalCodeFont = 0;
+    int horizontalCodeWord = 0;
     int horizontalNumberDigits = 0;
     FocusHandle focus = {};
     bool hasSelection = false;
@@ -30306,6 +30856,10 @@ struct Diff {
     DiffChangeIndicator changeIndicator = DiffChangeIndicator::Signs;
     bool changeBackground = true;
     bool softWrap = false;
+
+    float textSize = 0;
+
+    Str fontFamily = {};
     bool hasHorizontalScrollbarMode = false;
     ScrollbarMode horizontalScrollbarMode = ScrollbarMode::Hover;
     float splitRatio = 0.5f;
@@ -30328,6 +30882,9 @@ struct Diff {
     El* (*headerTitleSuffix)(Ctx*, const DiffFile*, void*) = nullptr;
     El* (*headerSuffix)(Ctx*, const DiffFile*, void*) = nullptr;
     void* headerUser = nullptr;
+
+    El* (*notice)(Ctx*, const DiffFile*, void*) = nullptr;
+    void* noticeUser = nullptr;
     void (*onAddAnnotation)(Ctx*, const DiffLineRange*, void*) = nullptr;
     void* addUser = nullptr;
     void (*onLineClick)(Ctx*, const DiffLinePosition*, const ClickEvent*,
@@ -30354,6 +30911,8 @@ struct Diff {
     Diff* ChangeIndicator(DiffChangeIndicator v);
     Diff* ChangeBackground(bool v);
     Diff* SoftWrap(bool v);
+    Diff* TextSize(float px);
+    Diff* FontFamily(Str family);
 
     Diff* HorizontalScrollbarMode(ScrollbarMode mode);
 
@@ -30381,6 +30940,8 @@ struct Diff {
     Diff* HeaderTitleSuffix(El* (*fn)(Ctx*, const DiffFile*, void*),
                             void* user);
     Diff* HeaderSuffix(El* (*fn)(Ctx*, const DiffFile*, void*), void* user);
+
+    Diff* Notice(El* (*fn)(Ctx*, const DiffFile*, void*), void* user);
     Diff* OnAddAnnotation(void (*fn)(Ctx*, const DiffLineRange*, void*),
                           void* user);
 
@@ -30418,6 +30979,193 @@ bool DiffHasLineEndingChange(const DiffFile* file, DiffSide side, int ix,
 template <>
 struct EventEmitter<component::DiffState, component::DiffEvent> {};
 
+}
+
+#line 1 "src/ui/tab.h"
+
+namespace gpui {
+
+namespace component {
+
+struct PopupMenu;
+using TabContextMenuFn = PopupMenu* (*)(void* user, Ctx* cx, int ix,
+                                        PopupMenu* menu);
+
+struct TabReorderEvent {
+    int from = 0;
+    int to = 0;
+};
+
+inline int TabBarReorderTo(int from, int ix, bool after) {
+    int target = ix + (after ? 1 : 0);
+    return target > from ? target - 1 : target;
+}
+
+inline bool TabBarDropsAfter(float x, Bounds bounds, bool rtl) {
+    float center = bounds.x + bounds.w * 0.5f;
+    return (x - center > 0.f) != rtl;
+}
+
+enum class TabVariant : uint8_t {
+    Tab,
+    Outline,
+    Pill,
+    Segmented,
+    Underline,
+    Folder
+};
+
+float TabHeight(TabVariant v, UiSize size);
+float TabInnerHeight(TabVariant v, UiSize size);
+
+float TabPadX(TabVariant v, UiSize size);
+
+Rgba TabForeground(TabVariant v, bool selected, const Theme& th);
+
+float TabMarginTop(TabVariant v, UiSize size);
+float TabMarginBottom(TabVariant v, UiSize size);
+
+float TabBarGap(TabVariant v, UiSize size);
+
+float TabBarPadX(TabVariant v, UiSize size);
+
+float TabBarRadius(TabVariant v, UiSize size, float radius, float radiusLg);
+float TabRadius(TabVariant v, UiSize size, float radius, float radiusLg);
+float TabInnerRadius(TabVariant v, UiSize size, float radius, float radiusLg);
+
+struct FolderTabMetrics {
+    float topPadding = 0;
+    float radius = 0;
+    float paddingX = 0;
+    float separatorHeight = 0;
+};
+FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius, float radiusLg);
+
+float TabOverhang(TabVariant v, UiSize size, float radius, float radiusLg);
+
+struct Tab {
+    Arena* a = nullptr;
+    Ctx* cx = nullptr;
+    Str label = {};
+    Str ariaLabel = {};
+    IconName icon = IconName::None;
+    El* prefix = nullptr;
+    El* suffix = nullptr;
+    ArenaVec<El*> children;
+    TabVariant variant = TabVariant::Tab;
+    UiSize size = UiSize::Medium;
+    bool disabled = false;
+    bool selected = false;
+    bool tabBarPrefix = true;
+
+    bool flex1 = false;
+    float maxWidth = 0;
+    Listener onClick;
+    Style style = {};
+    uint32_t styleSet = 0;
+
+    ElRefiner refiner = {};
+
+    static Tab* New(Ctx* cx);
+    static Tab* New(Ctx* cx, Str label);
+    Tab* Label(Str value);
+    Tab* AriaLabel(Str value);
+    Tab* Icon(IconName value);
+    Tab* Prefix(El* value);
+    Tab* Suffix(El* value);
+    Tab* Child(El* value);
+    Tab* Disabled(bool value = true);
+    Tab* Selected(bool value = true);
+    Tab* OnClick(Listener value);
+    Tab* WithVariant(TabVariant value);
+    Tab* Outline();
+    Tab* Pill();
+    Tab* Segmented();
+    Tab* Underline();
+    Tab* Folder();
+    Tab* WithSize(UiSize value);
+    Tab* Flex1();
+    Tab* MaxWidth(float value);
+    Tab* TabBarPrefix(bool value);
+    Tab* Refine(const Style& value, uint32_t fields);
+    El* IntoEl();
+};
+
+struct TabBar {
+    Arena* a = nullptr;
+    Ctx* cx = nullptr;
+    Str id = {};
+
+    ArenaVec<component::Tab> items;
+
+    int selected = -1;
+    TabVariant variant = TabVariant::Tab;
+    UiSize size = UiSize::Medium;
+
+    float maxWidth = 0;
+
+    float width = kAuto;
+    El* prefix = nullptr;
+    El* suffix = nullptr;
+    El* lastEmptySpace = nullptr;
+
+    bool menu = false;
+    Listener onChange;
+
+    Listener onReorder;
+    TabContextMenuFn contextMenu = nullptr;
+    void* contextMenuUser = nullptr;
+    bool trackScroll = false;
+    int scrollId = 0;
+    float scrollX = 0;
+    Listener onScroll;
+    Style style = {};
+    uint32_t styleSet = 0;
+
+    static TabBar* New(Ctx* cx);
+    static TabBar* New(Ctx* cx, Str id);
+    TabBar* Child(component::Tab* child);
+    TabBar* Child(Str label);
+    TabBar* Tab(Str label);
+    TabBar* Tab(Str label, IconName icon, bool disabled = false);
+
+    TabBar* Flex1();
+
+    TabBar* AriaLabel(Str label);
+    TabBar* Disabled(int ix, bool v = true);
+    TabBar* Selected(int i);
+    TabBar* OnChange(Listener fn);
+    TabBar* OnClick(Listener fn);
+
+    TabBar* OnReorder(Listener fn);
+
+    TabBar* ContextMenu(TabContextMenuFn fn, void* user = nullptr);
+    TabBar* Variant(TabVariant v);
+    TabBar* WithVariant(TabVariant v);
+    TabBar* Outline();
+    TabBar* Pill();
+    TabBar* Segmented();
+    TabBar* Underline();
+    TabBar* Folder();
+    TabBar* Size(UiSize v);
+    TabBar* WithSize(UiSize v);
+    TabBar* MaxWidth(float v);
+
+    TabBar* W(float v);
+    TabBar* WFill();
+    TabBar* Prefix(El* e);
+    TabBar* Suffix(El* e);
+    TabBar* LastEmptySpace(El* e);
+    TabBar* Menu(bool v = true);
+
+    TabBar* TrackScroll(int scrollKey, float offset, Listener fn);
+    TabBar* Refine(const Style& value, uint32_t fields);
+    El* IntoEl();
+};
+
+using Tabs = TabBar;
+
+}
 }
 
 #line 1 "src/ui/dock.h"
@@ -30475,6 +31223,9 @@ struct DockSkin {
     void SetCollapsedTabBarVisible(App* app, Window* win, bool visible);
     bool IsSplitDividerLineVisible(App* app) const;
     void SetSplitDividerLineVisible(App* app, Window* win, bool visible);
+
+    TabVariant GetTabVariant(App* app) const;
+    void SetTabVariant(App* app, Window* win, TabVariant variant);
     const DockRenderer* Renderer() const;
 };
 
@@ -30647,6 +31398,8 @@ struct Field {
     El* control = nullptr;
 
     FieldBuilder description = {};
+
+    Str error = {};
     bool required = false;
     int colSpan = 1;
     int colStart = -1;
@@ -30667,6 +31420,7 @@ struct Field {
     Field& Label(El* value);
     Field& Description(Str value);
     Field& Description(El* value);
+    Field& Error(Str value);
     Field& Required(bool value = true);
     Field& Visible(bool value);
     Field& LabelIndent(bool value);
@@ -31802,6 +32556,8 @@ struct Label {
     Str secondary = {};
     bool hasSecondary = false;
     bool masked = false;
+
+    bool selectable = false;
     bool semibold = false;
     float font = 0;
     HighlightsMatch highlight = {};
@@ -31817,6 +32573,8 @@ struct Label {
     Label* Id(Str value);
     Label* Secondary(Str s);
     Label* Masked(bool v);
+
+    Label* Selectable(bool v = true);
     Label* Semibold();
     Label* Font(float px);
     Label* Highlights(HighlightsMatch matched);
@@ -32037,6 +32795,11 @@ struct PopupMenuState {
 
     uint8_t scrollToCheckedFrames = 4;
 
+    int scrollToIx = -1;
+
+    uint64_t scrollItemsKey = 0;
+    bool scrollItemsNoted = false;
+
     Vec<Bounds> itemBounds;
     Bounds scrollBounds = {};
 
@@ -32064,6 +32827,9 @@ struct PopupMenuState {
                             int64_t ix);
     static void OnItemHover(PopupMenuState* self, Ctx* cx, const HoverEvent* ev,
                             int64_t ix);
+
+    static void OnUnselectableHover(PopupMenuState* self, Ctx* cx,
+                                    const HoverEvent* ev, int64_t ix);
     static void OnSubmenuClick(PopupMenuState* self, Ctx* cx,
                                const ClickEvent* ev, int64_t ix);
     static void OnSubmenuHover(PopupMenuState* self, Ctx* cx,
@@ -32467,6 +33233,16 @@ struct MessageScrollerState {
 
     bool followTail = true;
 
+    bool reportedScroll = false;
+    bool reportedScrolledUp = false;
+    bool reportedFollowingTail = false;
+
+    uint64_t generation = 0;
+
+    bool unsettled = false;
+
+    float bottomFadeOpacity = 0;
+
     ~MessageScrollerState();
 
     static void Init(MessageScrollerState* self, int itemCount);
@@ -32696,6 +33472,8 @@ struct Notification {
     bool hasDelivery = false;
     NotificationDelivery delivery = NotificationDelivery::InApp;
     bool autohide = true;
+
+    bool closable = true;
     Style style = {};
     uint32_t styleSet = 0;
 
@@ -32716,6 +33494,7 @@ struct Notification {
     Notification& System();
     Notification& InAppAndSystem();
     Notification& Autohide(bool value = true);
+    Notification& Closable(bool value = true);
     Notification& Action(EntityId value);
     Notification& Content(EntityId value);
     Notification& OnClick(Listener value);
@@ -33064,6 +33843,9 @@ ScaleLinear ChartPointValueScale(const ChartSeries& chart, float height,
 
 const float kChartValueAxisGap = 32;
 
+const float kBarRowBandGap = 52.f;
+const float kBarRowValueGap = 36.f;
+
 Str ChartFormatTick(Arena* a, double value);
 
 Str ChartTickLabel(Arena* a, const ChartSeries& chart, double value);
@@ -33076,6 +33858,12 @@ int ChartBarValueTickLabels(Arena* a, const ChartSeries& chart, Str* out,
                             int cap);
 
 float ChartBarValueAxisGap(const ChartSeries& chart, float measured);
+
+void ChartBarRowValueGaps(float valueLabelHalf, float* bandGap,
+                          float* valueEndGap);
+
+int ChartBarRowValueTicks(BarAlign align, float width, float valueLabelHalf,
+                          int count, float* out, int cap);
 
 plot::PlotTextAlign ChartPointLabelAlign(int index, int pointCount);
 
@@ -34155,6 +34943,12 @@ struct SettingsState {
     float containerWidth = -1;
 
     InputState search;
+
+    bool searchable = true;
+
+    Vec<FocusHandle> menuFocus;
+
+    int selectedMenu = 0;
     Vec<SettingBinding> fields;
     SettingsRevealState reveal;
 
@@ -34169,6 +34963,7 @@ struct SettingsState {
     void SetQuery(Str query, Ctx* cx);
 
     void RevealItem(Str id, Ctx* cx);
+
     FocusHandle FocusHandleOf(App* app);
 
     static void OnPageClick(SettingsState* self, Ctx* cx, const ClickEvent* ev,
@@ -34212,6 +35007,8 @@ struct Settings {
     float sidebarMaxWidth = 360;
 
     float h = kFill;
+
+    bool searchable = true;
     UiSize size = UiSize::Medium;
     SelectIndex defaultSelectedIndex = {};
     float revealOpacity = 0;
@@ -34263,6 +35060,7 @@ struct Settings {
     Settings* Disabled(bool v = true);
     Settings* Resettable(bool dirty, Listener onReset);
     Settings* Layout(Axis axis);
+    Settings* Searchable(bool v);
     Settings* SidebarWidth(float v);
     Settings* SidebarSizeRange(float minWidth, float maxWidth);
     Settings* WithSize(UiSize value);
@@ -34411,7 +35209,13 @@ struct SidebarMenu : StyledBuilder<SidebarMenu> {
 
     SidebarMenu* Child(SidebarMenuItem* item);
     SidebarMenu* Children(SidebarMenuItem* const* additions, int count);
+
+    SidebarMenu* TrackFocus(FocusHandle handle);
     El* IntoEl(Str id);
+
+  private:
+    FocusHandle trackedFocus = {};
+    bool hasTrackedFocus = false;
 };
 
 struct SidebarGroup {
@@ -34525,9 +35329,7 @@ namespace gpui {
 
 namespace component {
 
-struct Skeleton {
-    Arena* a = nullptr;
-    Ctx* cx = nullptr;
+struct Skeleton : StyledBuilder<Skeleton> {
     bool secondary = false;
     float w = kFill;
     float h = 16;
@@ -35197,6 +35999,11 @@ inline El* KeyboardFocusRing(El* element, bool enabled = true) {
     return element->FocusRing(enabled);
 }
 
+inline float ConcentricRadius(float outer, float inset) {
+    float r = outer - inset;
+    return r > 0.f ? r : 0.f;
+}
+
 inline El* RaisedShadow(El* element) {
     if (!element) {
         return nullptr;
@@ -35328,172 +36135,6 @@ struct Switch {
 }
 }
 
-#line 1 "src/ui/tab.h"
-
-namespace gpui {
-
-namespace component {
-
-struct PopupMenu;
-using TabContextMenuFn = PopupMenu* (*)(void* user, Ctx* cx, int ix,
-                                        PopupMenu* menu);
-
-enum class TabVariant : uint8_t {
-    Tab,
-    Outline,
-    Pill,
-    Segmented,
-    Underline,
-    Folder
-};
-
-float TabHeight(TabVariant v, UiSize size);
-float TabInnerHeight(TabVariant v, UiSize size);
-
-float TabPadX(TabVariant v, UiSize size);
-
-float TabMarginTop(TabVariant v, UiSize size);
-float TabMarginBottom(TabVariant v, UiSize size);
-
-float TabBarGap(TabVariant v, UiSize size);
-
-float TabBarPadX(TabVariant v, UiSize size);
-
-float TabBarRadius(TabVariant v, UiSize size, float radius, float radiusLg);
-float TabRadius(TabVariant v, UiSize size, float radius, float radiusLg);
-float TabInnerRadius(TabVariant v, UiSize size, float radius, float radiusLg);
-
-struct FolderTabMetrics {
-    float topPadding = 0;
-    float radius = 0;
-    float paddingX = 0;
-    float separatorHeight = 0;
-};
-FolderTabMetrics FolderTabMetricsFor(UiSize size, float radius, float radiusLg);
-
-float TabOverhang(TabVariant v, UiSize size, float radius, float radiusLg);
-
-struct Tab {
-    Arena* a = nullptr;
-    Ctx* cx = nullptr;
-    Str label = {};
-    Str ariaLabel = {};
-    IconName icon = IconName::None;
-    El* prefix = nullptr;
-    El* suffix = nullptr;
-    ArenaVec<El*> children;
-    TabVariant variant = TabVariant::Tab;
-    UiSize size = UiSize::Medium;
-    bool disabled = false;
-    bool selected = false;
-    bool tabBarPrefix = true;
-
-    bool flex1 = false;
-    float maxWidth = 0;
-    Listener onClick;
-    Style style = {};
-    uint32_t styleSet = 0;
-
-    ElRefiner refiner = {};
-
-    static Tab* New(Ctx* cx);
-    static Tab* New(Ctx* cx, Str label);
-    Tab* Label(Str value);
-    Tab* AriaLabel(Str value);
-    Tab* Icon(IconName value);
-    Tab* Prefix(El* value);
-    Tab* Suffix(El* value);
-    Tab* Child(El* value);
-    Tab* Disabled(bool value = true);
-    Tab* Selected(bool value = true);
-    Tab* OnClick(Listener value);
-    Tab* WithVariant(TabVariant value);
-    Tab* Outline();
-    Tab* Pill();
-    Tab* Segmented();
-    Tab* Underline();
-    Tab* Folder();
-    Tab* WithSize(UiSize value);
-    Tab* Flex1();
-    Tab* MaxWidth(float value);
-    Tab* TabBarPrefix(bool value);
-    Tab* Refine(const Style& value, uint32_t fields);
-    El* IntoEl();
-};
-
-struct TabBar {
-    Arena* a = nullptr;
-    Ctx* cx = nullptr;
-    Str id = {};
-
-    ArenaVec<component::Tab> items;
-
-    int selected = -1;
-    TabVariant variant = TabVariant::Tab;
-    UiSize size = UiSize::Medium;
-
-    float maxWidth = 0;
-
-    float width = kAuto;
-    El* prefix = nullptr;
-    El* suffix = nullptr;
-    El* lastEmptySpace = nullptr;
-
-    bool menu = false;
-    Listener onChange;
-    TabContextMenuFn contextMenu = nullptr;
-    void* contextMenuUser = nullptr;
-    bool trackScroll = false;
-    int scrollId = 0;
-    float scrollX = 0;
-    Listener onScroll;
-    Style style = {};
-    uint32_t styleSet = 0;
-
-    static TabBar* New(Ctx* cx);
-    static TabBar* New(Ctx* cx, Str id);
-    TabBar* Child(component::Tab* child);
-    TabBar* Child(Str label);
-    TabBar* Tab(Str label);
-    TabBar* Tab(Str label, IconName icon, bool disabled = false);
-
-    TabBar* Flex1();
-
-    TabBar* AriaLabel(Str label);
-    TabBar* Disabled(int ix, bool v = true);
-    TabBar* Selected(int i);
-    TabBar* OnChange(Listener fn);
-    TabBar* OnClick(Listener fn);
-
-    TabBar* ContextMenu(TabContextMenuFn fn, void* user = nullptr);
-    TabBar* Variant(TabVariant v);
-    TabBar* WithVariant(TabVariant v);
-    TabBar* Outline();
-    TabBar* Pill();
-    TabBar* Segmented();
-    TabBar* Underline();
-    TabBar* Folder();
-    TabBar* Size(UiSize v);
-    TabBar* WithSize(UiSize v);
-    TabBar* MaxWidth(float v);
-
-    TabBar* W(float v);
-    TabBar* WFill();
-    TabBar* Prefix(El* e);
-    TabBar* Suffix(El* e);
-    TabBar* LastEmptySpace(El* e);
-    TabBar* Menu(bool v = true);
-
-    TabBar* TrackScroll(int scrollKey, float offset, Listener fn);
-    TabBar* Refine(const Style& value, uint32_t fields);
-    El* IntoEl();
-};
-
-using Tabs = TabBar;
-
-}
-}
-
 #line 1 "src/base/data_table.h"
 
 namespace gpui {
@@ -35526,7 +36167,14 @@ enum class TableAction : uint8_t {
     SelectLast,
     SelectPageUp,
     SelectPageDown,
-    Cancel
+    Cancel,
+    ExtendUp,
+    ExtendDown,
+    ExtendFirst,
+    ExtendLast,
+    ExtendPageUp,
+    ExtendPageDown,
+    SelectAll
 };
 
 void TableInitKeys();
@@ -35598,6 +36246,8 @@ struct TableState {
     bool colSelectable = true;
 
     bool selectOnModifierClick = true;
+
+    bool multiple = false;
     bool cellSelectable = false;
 
     bool rowHeader = true;
@@ -35614,6 +36264,7 @@ struct TableState {
     Vec<TableSortKey> sortColumns;
 
     TableState* MultiSort(bool enabled);
+    TableState* Multiple(bool enabled);
 
     int pageRows = 10;
 
@@ -35649,6 +36300,8 @@ struct TableState {
     int dropGap = -1;
 
     Vec<Bounds> colBounds;
+
+    Vec<Bounds> groupClipBounds;
 
     int frozenRows = 0;
     float frozenBodyHeight = -1;
@@ -35690,6 +36343,13 @@ struct TableState {
     int loadMoreThreshold = 20;
     Listener onEvent = {};
 
+    Listener onSelectionChange = {};
+    SelectionModel selection;
+    int selectionRowCount = -1;
+
+    bool (*rowKey)(void* data, int row, SelectionKey* out) = nullptr;
+    void* rowKeyData = nullptr;
+
     Entity<TableState> self = {};
 
     FocusHandle focus = {};
@@ -35704,6 +36364,7 @@ struct TableState {
         VecReset(colMaxWidths);
         VecReset(colOrder);
         VecReset(colBounds);
+        VecReset(groupClipBounds);
         VecReset(colFit);
         delete overscroll;
     }
@@ -35785,7 +36446,8 @@ bool TableVisibleRowsChanged(TableState* s, int first, int end, int firstItem,
                              int itemsEnd);
 bool TableVisibleColsChanged(TableState* s, int first, int end, int items);
 
-void TableVisibleCols(const TableState* s, int* first, int* end);
+void TableVisibleCols(const TableState* s, int* first, int* end,
+                      float fallbackWidth = 0);
 
 float TableColOrigin(const TableState* s, int display);
 
@@ -35850,6 +36512,14 @@ TableSelection TableSelectionOf(const TableState* s);
 void TableSetSelection(TableState* s, Ctx* cx, TableSelection selection);
 
 int TableSelectedRow(const TableState* s);
+bool TableIsRowSelected(const TableState* s, int row);
+int TableSelectedRowCount(const TableState* s);
+void TableSelectedRows(const TableState* s, Vec<int>* out);
+void TableSetSelectedRows(TableState* s, Ctx* cx, const int* rows, int n);
+
+void TableClickRow(TableState* s, Ctx* cx, int row, bool secondary, bool shift);
+
+void TableRowsChanged(TableState* s, Ctx* cx);
 int TableSelectedCol(const TableState* s);
 bool TableSelectedCell(const TableState* s, int* row, int* col);
 
@@ -35991,6 +36661,8 @@ struct TableDelegate {
     void (*visibleColumnsChanged)(Ctx* cx, void* data, int first,
                                   int end) = nullptr;
     Str (*cellText)(Ctx* cx, void* data, int row, int col) = nullptr;
+
+    bool (*rowKey)(void* data, int row, SelectionKey* out) = nullptr;
 
     bool (*thBg)(Ctx* cx, void* data, int col, Background* out) = nullptr;
 
@@ -36248,7 +36920,8 @@ enum class TagVariant : uint8_t {
     Danger,
     Success,
     Warning,
-    Info
+    Info,
+    Color
 };
 
 struct Tag {
@@ -36264,6 +36937,8 @@ struct Tag {
     Rgba customBorder = {};
     bool hasCustom = false;
 
+    ColorName colorName = ColorName::Neutral;
+
     ArenaVec<El*> children;
 
     static Tag* New(Ctx* cx, Str text);
@@ -36273,6 +36948,7 @@ struct Tag {
     Tag* Success();
     Tag* Warning();
     Tag* Info();
+    Tag* Color(ColorName name);
     Tag* Outline();
     Tag* WithSize(UiSize s);
     Tag* Radius(float v);
@@ -42608,7 +43284,31 @@ struct DriverSession {
     ~DriverSession();
 };
 
-#if !defined(NDEBUG) && (GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_MAC)
+enum class DriverLaunchKind : uint8_t {
+    Disabled,
+    Refused,
+    Invalid,
+    Stdin,
+    Socket
+};
+
+struct DriverBuildFacts {
+    bool driver = false;
+    bool debugAssertions = false;
+    bool driverInRelease = false;
+};
+
+struct DriverLaunchResult {
+    DriverLaunchKind kind = DriverLaunchKind::Disabled;
+
+    Str socketPath = {};
+};
+
+DriverLaunchResult DriverLaunchDecide(DriverBuildFacts build, Str mode);
+void DriverNoteReleaseRefusal();
+
+#if (GPUI_OS_WINDOWS || GPUI_OS_LINUX || GPUI_OS_MAC) && \
+    (!defined(NDEBUG) || defined(GPUI_DRIVER_IN_RELEASE))
 #define GPUI_DRIVER_RUNTIME 1
 #else
 #define GPUI_DRIVER_RUNTIME 0
@@ -42624,7 +43324,9 @@ inline bool DriverBackgroundRequested() {
     return false;
 }
 inline void DriverPrepareWindow(int*, int*, WinOpts*) {}
-inline void DriverWindowReady(Window*, Str, int, int) {}
+inline void DriverWindowReady(Window*, Str, int, int) {
+    DriverNoteReleaseRefusal();
+}
 inline void DriverStop(App*) {}
 #endif
 
@@ -42696,6 +43398,11 @@ void DriverTransportClose(DriverTransport* transport);
 #if GPUI_DRIVER_UNIX_TRANSPORT
 bool DriverTransportPublishSocket(Str staged, Str path);
 bool DriverTransportPeerIsOwner(int peer);
+#endif
+
+#if GPUI_OS_WINDOWS
+
+int DriverPipeName(Str path, wchar_t* out, int cap);
 #endif
 
 struct DriverTransportInput {
@@ -42911,6 +43618,14 @@ inline bool PaintFontFamilyInstalled(PaintApp* pa, Str name) {
         if (StrEqI(names[i], name)) return true;
     }
     return false;
+}
+#endif
+
+#if GPUI_OS_LINUX
+bool PaintFontFamilyHasBoldFace(PaintApp* pa, Str name);
+#else
+inline bool PaintFontFamilyHasBoldFace(PaintApp*, Str) {
+    return true;
 }
 #endif
 
