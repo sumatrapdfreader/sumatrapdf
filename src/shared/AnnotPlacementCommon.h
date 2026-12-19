@@ -52,6 +52,14 @@ constexpr float kStampAnnotDefaultDx = 190.f;
 
 bool AppendInkPoint(MainWindow* win, DisplayModel* dm, Point pt);
 
+// Hold the pen this still for this long at the end of an ink stroke and it
+// snaps to the shape it resembles (from the SumatraPDF+ fork)
+constexpr int kInkHoldSlackPx = 4;
+constexpr int kInkHoldMs = 550;
+bool InkSnapOutline(MainWindow* win, DisplayModel* dm, Vec<Point>& out, bool& closed);
+// implemented by each app: (re)start the hold countdown
+void PlacementArmInkHoldTimer(MainWindow* win);
+
 // implemented by each app: what placement asks of the window system
 void PlacementFocusFrame(MainWindow* win);
 void PlacementHideHover(MainWindow* win);

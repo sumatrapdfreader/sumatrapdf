@@ -137,6 +137,7 @@ bool PdfDarkModeImageStats_UnitTest();
 
 void CommandPaletteModel_UnitTests();
 void TextSelection_UnitTests();
+void InkShapes_UnitTests();
 void EngineDjvuDec_UnitTests();
 void Layout_UnitTests();
 void VirtCtrl_UnitTests();
@@ -1641,6 +1642,7 @@ int RunAppUnitTests(bool forAi) {
     PdfSync_UnitTests();
     utassert(PdfDarkModeImageStats_UnitTest());
     SumatraPDF_UnitTests();
+    InkShapes_UnitTests();
 
     ParseTip_UnitTests();
     SvgTextIcon_UnitTests();

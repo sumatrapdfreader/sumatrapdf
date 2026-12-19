@@ -422,7 +422,7 @@ static TempStr MarkupAnnotsResultTemp(Str action, int x, int y, int* exitCodeOut
         bool isMarkup = tp == AnnotationType::Highlight || tp == AnnotationType::Underline ||
                         tp == AnnotationType::Squiggly || tp == AnnotationType::StrikeOut;
         bool isShape = tp == AnnotationType::Square || tp == AnnotationType::Circle || tp == AnnotationType::Polygon ||
-                       tp == AnnotationType::PolyLine || tp == AnnotationType::Ink;
+                       tp == AnnotationType::PolyLine || tp == AnnotationType::Ink || tp == AnnotationType::Line;
         bool isStamp = tp == AnnotationType::Stamp;
         bool isRedact = tp == AnnotationType::Redact;
         bool isFileAttachment = tp == AnnotationType::FileAttachment;
@@ -447,6 +447,8 @@ static TempStr MarkupAnnotsResultTemp(Str action, int x, int y, int* exitCodeOut
             typeName = StrL("Polygon");
         } else if (tp == AnnotationType::PolyLine) {
             typeName = StrL("PolyLine");
+        } else if (tp == AnnotationType::Line) {
+            typeName = StrL("Line");
         } else if (tp == AnnotationType::Ink) {
             typeName = StrL("Ink");
         } else if (tp == AnnotationType::Stamp) {

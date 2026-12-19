@@ -42,6 +42,7 @@ extern void LitDoc_UnitTests();
 extern void RtfDoc_UnitTests();
 extern void PdfSync_UnitTests();
 extern void TextSelection_UnitTests();
+extern void InkShapes_UnitTests();
 extern void PagePosition_UnitTests();
 extern void SumatraPDF_UnitTests();
 extern void DocumentLayout_UnitTests();
@@ -199,6 +200,7 @@ int main(int argc, char** argv) {
     RtfDoc_UnitTests();
     PdfSync_UnitTests();
     TextSelection_UnitTests();
+    InkShapes_UnitTests();
     PagePosition_UnitTests();
     SumatraPDF_UnitTests();
     DocumentLayout_UnitTests();

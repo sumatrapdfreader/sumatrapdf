@@ -712,6 +712,8 @@ static Str MarkupTypeName(AnnotationType tp) {
             return StrL("Polygon");
         case AnnotationType::PolyLine:
             return StrL("PolyLine");
+        case AnnotationType::Line:
+            return StrL("Line");
         case AnnotationType::Ink:
             return StrL("Ink");
         case AnnotationType::Stamp:
@@ -803,7 +805,7 @@ static TempStr MarkupAnnotsResultTemp(Str action, int x, int y, int* exitCodeOut
         bool isMarkup = tp == AnnotationType::Highlight || tp == AnnotationType::Underline ||
                         tp == AnnotationType::Squiggly || tp == AnnotationType::StrikeOut;
         bool isShape = tp == AnnotationType::Square || tp == AnnotationType::Circle || tp == AnnotationType::Polygon ||
-                       tp == AnnotationType::PolyLine || tp == AnnotationType::Ink;
+                       tp == AnnotationType::PolyLine || tp == AnnotationType::Ink || tp == AnnotationType::Line;
         bool isStamp = tp == AnnotationType::Stamp;
         bool isRedact = tp == AnnotationType::Redact;
         bool isFileAttachment = tp == AnnotationType::FileAttachment;

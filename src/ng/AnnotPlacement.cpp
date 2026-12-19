@@ -94,6 +94,9 @@ void PlacementFocusFrame(MainWindow*) {}
 
 void PlacementCaptureMouse(MainWindow*) {}
 
+// the shell tick counts the hold (AnnotationPlacementInkHoldTick)
+void PlacementArmInkHoldTimer(MainWindow*) {}
+
 void PlacementReleaseMouse(MainWindow*) {}
 
 void ReleasePlacementCapture(MainWindow*) {}
@@ -353,6 +356,19 @@ static void PaintInkPlacement(MainWindow* win, gp::PaintCtx* ctx, DisplayModel* 
     if (bw > 0) {
         width = std::max(1.f, (float)bw * PxPerPagePt(dm, pageNo));
     }
+    // held still: the shape it will become instead of the stroke
+    Vec<Point> outline;
+    bool closed = false;
+    if (InkSnapOutline(win, dm, outline, closed)) {
+        int n = len(outline);
+        for (int i = 0; i + 1 < n; i++) {
+            CanvasDrawLine(ctx, outline[i], outline[i + 1], col, width);
+        }
+        if (closed && n > 2) {
+            CanvasDrawLine(ctx, outline[n - 1], outline[0], col, width);
+        }
+        return;
+    }
     int pointIdx = 0;
     for (int count : p.strokeCounts) {
         if (count <= 0 || pointIdx >= len(p.points)) {
@@ -425,6 +441,7 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
         out.Append(
             StrL("inkPlacement active=0 notification=0 cursor=0 mouseDown=0 strokes=0 points=0 cmd=0 page=-1 "
                  "message=\n"));
+        out.Append(StrL("inkSnap shape=0 points=0\n"));
         out.Append(StrL("highlighterPlacement active=0 notification=0 cmd=0 message=\n"));
         out.Append(EraserPlacementDumpLineTemp(nullptr));
         return ToStrTemp(out);
@@ -507,6 +524,13 @@ TempStr AnnotationPlacementStateTemp(MainWindow* win) {
                 "page=%d message=%s\n",
                 ink ? 1 : 0, notif ? 1 : 0, cursor ? 1 : 0, ink && p.mouseDown ? 1 : 0, ink ? len(p.strokeCounts) : 0,
                 ink ? len(p.points) : 0, ink ? p.cmdId : 0, ink ? p.pageNo : -1, message));
+    }
+    {
+        Vec<Point> outline;
+        bool closed = false;
+        DisplayModel* sdm = win->AsFixed();
+        bool snapped = sdm && ink && InkSnapOutline(win, sdm, outline, closed);
+        out.Append(fmt("inkSnap shape=%d points=%d\n", ink ? p.inkShape : 0, snapped ? len(outline) : 0));
     }
     {
         bool on = KindOf(win) == AnnotPlacementKind::Highlighter;

@@ -5429,6 +5429,11 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
             CommentHoverOnTimer(win);
             break;
 
+        case kInkHoldTimerID:
+            KillTimer(hwnd, kInkHoldTimerID);
+            AnnotationPlacementInkHoldElapsed(win);
+            break;
+
         case kTouchLongPressTimerID: {
             KillTimer(hwnd, kTouchLongPressTimerID);
             if (win->touchState.panDidScroll || win->touchState.longPressFired) {

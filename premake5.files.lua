@@ -333,6 +333,7 @@ function sumatrapdf_files()
     "AnnotPlacement.*",
     "AnnotPlacementCursors_win.*",
     "AnnotPlacementCommon.*",
+    "InkShapes.*",
     "AnnotTextPopup.*",
     "AnnotEditToolbar.*",
     "AnnotEditToolbarCommon.*",

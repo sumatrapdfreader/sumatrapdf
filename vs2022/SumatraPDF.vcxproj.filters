@@ -471,6 +471,9 @@
     <ClInclude Include="..\src\shared\ImageSaveCropResizeCommon.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\InkShapes.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\InstallerUtil.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -1448,6 +1451,9 @@
     <ClCompile Include="..\src\shared\ImageSaveCropResizeCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\shared\InkShapes.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\shared\InstallerUtil_win.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
@@ -1780,6 +1786,9 @@
     </ClCompile>
     <ClCompile Include="..\src\shared\tests\TextSelection_ut.cpp">
       <Filter>src\shared\tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\tests\InkShapes_ut.cpp">
+      <Filter>src\tests</Filter>
     </ClCompile>
     <ClCompile Include="..\src\tests\Sumatra_ut.cpp">
       <Filter>src\tests</Filter>

@@ -168,6 +168,13 @@ struct AnnotPlacement {
     bool constrain = false;
     // an erase drag is under way, as one undo step
     bool erasing = false;
+    // holding the pen still at the end of an ink stroke snaps it to a clean
+    // shape (InkShapes.cpp): where the hold started and for how long (ng)
+    Point inkHoldAnchor;
+    int inkHoldMs = 0;
+    // the InkShapeKind it snapped to (0: still freehand), in page coordinates
+    int inkShape = 0;
+    Vec<PointF> inkShapePoints;
 
     void Reset();
 };

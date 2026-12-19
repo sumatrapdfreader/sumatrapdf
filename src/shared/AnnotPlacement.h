@@ -56,6 +56,9 @@ constexpr unsigned kWmTabletQuerySystemGestureStatus = 0x02CC;
 // TABLET_DISABLE_PENBARRELFEEDBACK | TABLET_DISABLE_FLICKS
 constexpr int kTabletDrawingGestureStatus = 0x00000001 | 0x00000008 | 0x00000010 | 0x00010000;
 bool PlacementPenDraws(MainWindow*);
+// an ink stroke held still snaps to a shape: orig's timer, ng's shell tick
+void AnnotationPlacementInkHoldElapsed(MainWindow*);
+void AnnotationPlacementInkHoldTick(MainWindow*, int elapsedMs);
 void AnnotationPlacementOnSelectionStop(MainWindow*);
 
 void PaintAnnotationPlacement(MainWindow*, HDC, DisplayModel*);

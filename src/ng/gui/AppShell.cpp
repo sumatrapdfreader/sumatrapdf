@@ -3948,6 +3948,7 @@ void ShellView::OnTick(ShellView* self, gp::Ctx* cx, const gp::TickEvent* ev) {
     ReadAloudTick(win, ms);
     OverlayScrollbarsTick(win, ms);
     FindDebounceTick(win, ms);
+    AnnotationPlacementInkHoldTick(win, ms);
     SelectTextWithKeyboardBlinkTick(win, ms);
     AnnotFilterTick(win, ms);
     AnnotationNudgeTick(win, ms);

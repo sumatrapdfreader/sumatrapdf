@@ -27,6 +27,7 @@
 #include "Translations.h"
 #include "AnnotPlacement.h"
 #include "AnnotPlacementCommon.h"
+#include "InkShapes.h"
 
 Kind kNotifPointAnnotationPlacement = "notifTextAnnotationPlacement";
 
@@ -87,6 +88,10 @@ void AnnotPlacement::Reset() {
     didDrag = false;
     constrain = false;
     erasing = false;
+    inkHoldAnchor = {};
+    inkHoldMs = 0;
+    inkShape = 0;
+    VecClear(inkShapePoints);
 }
 
 AnnotPlacementKind KindOf(MainWindow* win) {
@@ -338,6 +343,20 @@ Rect FreeTextPlacementScreenRect(MainWindow* win, DisplayModel* dm) {
     return PlacementPreviewScreenRect(dm, pageNo, p.pos, pagePt, RectF{pagePt.x, pagePt.y, p.rect.dx, p.rect.dy});
 }
 
+// A shape snapped from an ink stroke looks like the stroke it replaces: the
+// ink's color and width, not the shape's own defaults
+static void SetInkSnapArgs(const AnnotPlacement& p, AnnotCreateArgs& args) {
+    if (p.inkShape == 0) {
+        return;
+    }
+    auto& a = gSettings->annotations;
+    ParsedColor* col = GetParsedColor(a.inkColor);
+    if (col && col->parsedOk) {
+        args.col = *col;
+    }
+    args.borderWidth = a.inkBorderWidth;
+}
+
 bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& pt, int& pageNo, PointF& ptOnPage,
                                    PointF& lineEndOnPage, AnnotCreateArgs& args) {
     if (!IsPlacingAnnotation(win)) {
@@ -377,6 +396,7 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
             pt = screenRect.BR();
             args.hasRect = true;
             args.rect = p.rect;
+            SetInkSnapArgs(p, args);
             return true;
         }
         case AnnotPlacementKind::Line:
@@ -392,9 +412,12 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
             pt = p.end;
             args.hasLineEnd = true;
             args.lineEnd = lineEndOnPage;
+            SetInkSnapArgs(p, args);
             return true;
-        case AnnotPlacementKind::PolyLine:
-            if (type != AnnotationType::PolyLine || len(p.points) < 2) {
+        case AnnotPlacementKind::PolyLine: {
+            // a polygon only comes here from a snapped ink stroke
+            bool validType = type == AnnotationType::PolyLine || (type == AnnotationType::Polygon && p.inkShape != 0);
+            if (!validType || len(p.points) < 2) {
                 return false;
             }
             pageNo = p.pageNo;
@@ -404,7 +427,9 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
             ptOnPage = p.points[0];
             pt = dm->CvtToScreen(pageNo, VecLast(p.points));
             args.polyLinePoints = &p.points;
+            SetInkSnapArgs(p, args);
             return true;
+        }
         case AnnotPlacementKind::Text:
             if (type != AnnotationType::Text) {
                 return false;
@@ -766,6 +791,142 @@ static bool HandleShapeUp(MainWindow* win, Point pt, bool isShift) {
     return true;
 }
 
+static void RestartInkHold(MainWindow* win, Point pt) {
+    AnnotPlacement& p = win->annotPlacement;
+    p.inkHoldAnchor = pt;
+    p.inkHoldMs = 0;
+    PlacementArmInkHoldTimer(win);
+}
+
+// The stroke being drawn, in screen coordinates. Each stroke is its own
+// annotation, but take the last one in case strokes ever accumulate.
+static void CurrentInkStrokeOnScreen(AnnotPlacement& p, DisplayModel* dm, Vec<PointF>& out) {
+    int count = len(p.strokeCounts) > 0 ? VecLast(p.strokeCounts) : 0;
+    int from = std::max(len(p.points) - count, 0);
+    for (int i = from; i < len(p.points); i++) {
+        Point s = dm->CvtToScreen(p.pageNo, p.points[i]);
+        VecAppend(out, PointF{(float)s.x, (float)s.y});
+    }
+}
+
+// The pen has been held still for kInkHoldMs: if the stroke so far looks like
+// a line, rectangle, ellipse, triangle or quadrilateral it becomes that shape.
+// Recognized on screen, so the tolerances are what the hand did, not the page.
+void AnnotationPlacementInkHoldElapsed(MainWindow* win) {
+    DisplayModel* dm = win ? win->AsFixed() : nullptr;
+    if (!dm || !IsPlacingInkAnnotation(win)) {
+        return;
+    }
+    AnnotPlacement& p = win->annotPlacement;
+    if (!p.mouseDown || p.inkShape != 0 || !dm->ValidPageNo(p.pageNo)) {
+        return;
+    }
+    Vec<PointF> stroke;
+    CurrentInkStrokeOnScreen(p, dm, stroke);
+    InkShape shape;
+    if (!RecognizeInkShape(stroke, shape)) {
+        return;
+    }
+    p.inkShape = (int)shape.kind;
+    VecClear(p.inkShapePoints);
+    for (PointF s : shape.points) {
+        Point sp{(int)roundf(s.x), (int)roundf(s.y)};
+        VecAppend(p.inkShapePoints, dm->CvtFromScreen(sp, p.pageNo));
+    }
+    logf("ink: held stroke snapped to shape %d\n", p.inkShape);
+    ScheduleRepaint(win, 0);
+}
+
+// ng has no per-window timer: its shell tick counts the hold instead
+void AnnotationPlacementInkHoldTick(MainWindow* win, int elapsedMs) {
+    if (!win || !IsPlacingInkAnnotation(win)) {
+        return;
+    }
+    AnnotPlacement& p = win->annotPlacement;
+    if (!p.mouseDown || p.inkShape != 0) {
+        return;
+    }
+    p.inkHoldMs += elapsedMs;
+    if (p.inkHoldMs >= kInkHoldMs) {
+        AnnotationPlacementInkHoldElapsed(win);
+    }
+}
+
+// The snapped shape's outline on screen, for the preview. closed: the last
+// point joins the first.
+bool InkSnapOutline(MainWindow* win, DisplayModel* dm, Vec<Point>& out, bool& closed) {
+    AnnotPlacement& p = win->annotPlacement;
+    if (p.inkShape == 0 || len(p.inkShapePoints) < 2 || !dm->ValidPageNo(p.pageNo)) {
+        return false;
+    }
+    auto kind = (InkShapeKind)p.inkShape;
+    Vec<Point> pts;
+    for (PointF pp : p.inkShapePoints) {
+        VecAppend(pts, dm->CvtToScreen(p.pageNo, pp));
+    }
+    closed = kind != InkShapeKind::Line;
+    if (kind == InkShapeKind::Line || kind == InkShapeKind::Polygon) {
+        out = pts;
+        return true;
+    }
+    Rect r = Rect::FromXY(pts[0], pts[1]);
+    if (kind == InkShapeKind::Rect) {
+        VecAppend(out, Point{r.x, r.y});
+        VecAppend(out, Point{r.x + r.dx, r.y});
+        VecAppend(out, Point{r.x + r.dx, r.y + r.dy});
+        VecAppend(out, Point{r.x, r.y + r.dy});
+        return true;
+    }
+    float cx = r.x + r.dx / 2.f;
+    float cy = r.y + r.dy / 2.f;
+    constexpr int kSteps = 64;
+    for (int i = 0; i < kSteps; i++) {
+        float a = 2 * 3.14159265f * i / kSteps;
+        VecAppend(out, Point{(int)roundf(cx + r.dx / 2.f * cosf(a)), (int)roundf(cy + r.dy / 2.f * sinf(a))});
+    }
+    return true;
+}
+
+// Replaces the ink stroke with the shape it snapped to, created like the
+// shape tools create theirs so it saves and undoes the same way
+static void CommitInkShape(MainWindow* win, DisplayModel* dm) {
+    AnnotPlacement& p = win->annotPlacement;
+    auto kind = (InkShapeKind)p.inkShape;
+    Vec<PointF> pts = p.inkShapePoints;
+    Point end = dm->CvtToScreen(p.pageNo, VecLast(pts));
+    VecClear(p.points);
+    VecClear(p.strokeCounts);
+    switch (kind) {
+        case InkShapeKind::Line:
+            p.kind = AnnotPlacementKind::Line;
+            p.cmdId = CmdCreateAnnotLine;
+            p.start = pts[0];
+            p.end = end;
+            break;
+        case InkShapeKind::Rect:
+        case InkShapeKind::Ellipse: {
+            p.kind = AnnotPlacementKind::Shape;
+            p.cmdId = kind == InkShapeKind::Rect ? CmdCreateAnnotSquare : CmdCreateAnnotCircle;
+            float x0 = std::min(pts[0].x, pts[1].x);
+            float y0 = std::min(pts[0].y, pts[1].y);
+            p.rect = RectF{x0, y0, fabsf(pts[1].x - pts[0].x), fabsf(pts[1].y - pts[0].y)};
+            if (p.rect.IsEmpty()) {
+                return;
+            }
+            end = dm->CvtToScreen(p.pageNo, p.rect).BR();
+            break;
+        }
+        case InkShapeKind::Polygon:
+            p.kind = AnnotPlacementKind::PolyLine;
+            p.cmdId = CmdCreateAnnotPolygon;
+            p.points = pts;
+            break;
+        default:
+            return;
+    }
+    CommitPlacementCommand(win, end);
+}
+
 static bool HandleInkDown(MainWindow* win, Point pt) {
     if (!IsPlacingInkAnnotation(win)) {
         return false;
@@ -789,6 +950,9 @@ static bool HandleInkDown(MainWindow* win, Point pt) {
     p.mouseDown = true;
     AppendInkPoint(win, dm, pt);
     PlacementCaptureMouse(win);
+    p.inkShape = 0;
+    VecClear(p.inkShapePoints);
+    RestartInkHold(win, pt);
     return true;
 }
 
@@ -796,10 +960,21 @@ static bool HandleInkUp(MainWindow* win, Point pt) {
     if (!IsPlacingInkAnnotation(win) || !win->annotPlacement.mouseDown) {
         return false;
     }
-    AppendInkPoint(win, win->AsFixed(), pt);
+    AnnotPlacement& p = win->annotPlacement;
+    DisplayModel* dm = win->AsFixed();
+    int cmdId = p.cmdId;
+    if (p.inkShape != 0 && dm && dm->ValidPageNo(p.pageNo)) {
+        PlacementReleaseMouse(win);
+        p.mouseDown = false;
+        CommitInkShape(win, dm);
+        // still drawing: the ink tool stays on for the next stroke
+        CancelAnnotationPlacement(win);
+        StartAnnotationPlacement(win, cmdId);
+        return true;
+    }
+    AppendInkPoint(win, dm, pt);
     PlacementReleaseMouse(win);
-    win->annotPlacement.mouseDown = false;
-    int cmdId = win->annotPlacement.cmdId;
+    p.mouseDown = false;
     FinishInkAnnotationPlacement(win);
     StartAnnotationPlacement(win, cmdId);
     return true;
@@ -1007,7 +1182,21 @@ bool AnnotationPlacementOnMouseMove(MainWindow* win, Point pt, bool isShift, boo
     switch (p.kind) {
         case AnnotPlacementKind::Ink:
             if (p.mouseDown && lButtonDown) {
+                if (p.inkShape != 0) {
+                    // the shape is set; moving on only drags a line's end
+                    if (p.inkShape == (int)InkShapeKind::Line && len(p.inkShapePoints) == 2 &&
+                        dm->GetPageNoByPoint(pt) == p.pageNo) {
+                        p.inkShapePoints[1] = dm->CvtFromScreen(pt, p.pageNo);
+                        ScheduleRepaint(win, 0);
+                    }
+                    break;
+                }
                 AppendInkPoint(win, dm, pt);
+                int slack = DpiScale(kInkHoldSlackPx);
+                if (abs(pt.x - p.inkHoldAnchor.x) > slack || abs(pt.y - p.inkHoldAnchor.y) > slack) {
+                    // still moving: the hold counts from here
+                    RestartInkHold(win, pt);
+                }
             }
             break;
         case AnnotPlacementKind::Eraser:

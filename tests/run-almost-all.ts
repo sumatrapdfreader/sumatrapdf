@@ -472,6 +472,7 @@ import { testit as freeTextAnnotationPlacement } from "./free-text-annotation-pl
 import { testit as freeTextEditToolbar } from "./free-text-edit-toolbar.ts";
 import { testit as annotRevisionCloud } from "./annot-revision-cloud.ts";
 import { testit as editMenu } from "./edit-menu.ts";
+import { testit as inkShapeSnap } from "./ink-shape-snap.ts";
 import { testit as issue3489 } from "./issue-3489.ts";
 import { testit as freeTextEditZoom } from "./free-text-edit-zoom.ts";
 import { testit as issue6198 } from "./issue-6198.ts";
@@ -945,6 +946,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["free-text-edit-toolbar", freeTextEditToolbar],
   ["annot-revision-cloud", annotRevisionCloud],
   ["edit-menu", editMenu],
+  ["ink-shape-snap", inkShapeSnap],
   ["free-text-edit-zoom", freeTextEditZoom],
   ["pdf-edit-toolbar-interaction", pdfEditToolbarInteraction],
   ["sidebar-thumbnails-wheel", sidebarThumbnailsWheel],

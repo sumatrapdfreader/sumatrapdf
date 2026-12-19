@@ -62,6 +62,8 @@ constexpr uint kAnnotationNudgeDelayMs = 150;
 constexpr UINT_PTR kLaserTrailTimerID = 21; // 20 is Canvas.cpp's kTouchpadTimerId
 // ticks the card of a hovered comment (AnnotTextPopup.cpp)
 constexpr UINT_PTR kCommentHoverTimerID = 22;
+// an ink stroke held still snaps to a shape (AnnotPlacement.cpp)
+constexpr UINT_PTR kInkHoldTimerID = 23;
 void CommentHoverOnTimer(MainWindow*);
 
 void CancelAnnotationResizeRerender(MainWindow* win);
