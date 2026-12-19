@@ -292393,7 +292393,10 @@ static void ApplyMinMaxSize(Window* win, HWND hwnd, MINMAXINFO* mmi) {
     auto outer = [&](Size content) {
         RECT r = {0, 0, (LONG)lroundf(content.w * dpi / 96.f),
                   (LONG)lroundf(content.h * dpi / 96.f)};
-        AdjustRect(&r, style, ex, frameDpi);
+
+        if (!ClientDecorated(win)) {
+            AdjustRect(&r, style, ex, frameDpi);
+        }
         return r;
     };
     if (hasMin) {
@@ -294809,6 +294812,10 @@ void WindowSetFrameBounds(Window* win, ScreenBounds outer) {
 
 ScreenBounds WindowFrameForContent(Window* nearby, const WinOpts& opts,
                                    ScreenBounds content) {
+
+    if (opts.clientTitleBar || opts.borderless) {
+        return content;
+    }
     RECT r = {content.x, content.y, content.x + content.w,
               content.y + content.h};
     AdjustRect(&r, WinStyle(opts), WinExStyle(opts), FrameDpi(Hwnd(nearby)));
@@ -295916,6 +295923,16 @@ static bool ClipboardPut(HWND hwnd, const UINT* formats, HGLOBAL* hs, int n) {
     return false;
 }
 
+static bool ClipboardOpen(HWND hwnd) {
+    for (int i = 0; i < 16; i++) {
+        if (OpenClipboard(hwnd)) {
+            return true;
+        }
+        Sleep(8);
+    }
+    return false;
+}
+
 static void GlobalsFree(HGLOBAL* hs, int n) {
     for (int k = 0; k < n; k++) {
         if (hs[k]) {
@@ -295949,7 +295966,7 @@ bool PlatClipboardHasPaths(Window* win) {
 }
 
 void PlatClipboardClear(Window* win) {
-    if (OpenClipboard(Hwnd(win))) {
+    if (ClipboardOpen(Hwnd(win))) {
         EmptyClipboard();
         CloseClipboard();
     }
@@ -295970,7 +295987,7 @@ bool PlatClipboardSetImage(Window* win, const uint8_t* png, int pngLen) {
 }
 
 Str PlatClipboardGetText(Arena* a, Window* win) {
-    if (!OpenClipboard(Hwnd(win))) {
+    if (!ClipboardOpen(Hwnd(win))) {
         return {};
     }
     Str out = {};
@@ -296062,7 +296079,7 @@ static Str ClipboardReadPaths(Arena* a, HANDLE handle) {
 ClipboardItem PlatClipboardGetItem(Arena* a, Window* win) {
     ClipboardItem out;
     out.text = PlatClipboardGetText(a, win);
-    if (!OpenClipboard(Hwnd(win))) {
+    if (!ClipboardOpen(Hwnd(win))) {
         return out;
     }
     HANDLE dib = GetClipboardData(CF_DIBV5);
