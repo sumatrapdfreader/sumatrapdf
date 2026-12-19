@@ -1,0 +1,33 @@
+pdf: repair an xref that doesn't hold the catalog
+
+Some files (an ACDSee PDF slide show) have an xref that numbers objects
+0..11 while the file's objects are 24..34, and the trailer's /Root is
+27 0 R. Object numbers past the xref's size resolve to null without
+trying a repair, so the document had no catalog and no pages. Chrome
+(pdfium) opens it.
+
+After loading the xref, a /Root that names an object the xref doesn't
+have now counts as a broken xref, which takes the existing repair path.
+The check doesn't load the object: decryption isn't set up yet.
+
+diff --git a/source/pdf/pdf-xref.c b/source/pdf/pdf-xref.c
+index b28f756f9..230f492e0 100644
+--- a/source/pdf/pdf-xref.c
++++ b/source/pdf/pdf-xref.c
+@@ -1955,7 +1955,16 @@ pdf_init_document(fz_context *ctx, pdf_document *doc)
+ 		 * and has set us back to non-progressive mode), load normally.
+ 		 */
+ 		if (!doc->file_reading_linearly)
++		{
++			pdf_obj *root;
+ 			pdf_load_xref(ctx, doc);
++			/* SumatraPDF: an xref that doesn't hold the catalog (e.g. it
++			 * numbers objects 0..11 while the file's are 24..34) is broken.
++			 * Checked without loading the object: decryption isn't set up yet. */
++			root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
++			if (pdf_is_indirect(ctx, root) && !pdf_object_exists(ctx, doc, pdf_to_num(ctx, root)))
++				fz_throw(ctx, FZ_ERROR_FORMAT, "xref has no catalog object");
++		}
+ 	}
+ 	fz_catch(ctx)
+ 	{

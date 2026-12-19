@@ -939,6 +939,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-3755", issue3755],
   ["precision-touchpad-scroll", precisionTouchpadScroll],
   parallelTest("pdf-save-dedup-stream"),
+  parallelTest("pdf-xref-misnumbered"),
   parallelTest("issue-5446"),
   ["annot-color-dropdown", annotColorDropdown],
   ["free-text-edit-toolbar", freeTextEditToolbar],

@@ -1955,7 +1955,16 @@ pdf_init_document(fz_context *ctx, pdf_document *doc)
 		 * and has set us back to non-progressive mode), load normally.
 		 */
 		if (!doc->file_reading_linearly)
+		{
+			pdf_obj *root;
 			pdf_load_xref(ctx, doc);
+			/* SumatraPDF: an xref that doesn't hold the catalog (e.g. it
+			 * numbers objects 0..11 while the file's are 24..34) is broken.
+			 * Checked without loading the object: decryption isn't set up yet. */
+			root = pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root));
+			if (pdf_is_indirect(ctx, root) && !pdf_object_exists(ctx, doc, pdf_to_num(ctx, root)))
+				fz_throw(ctx, FZ_ERROR_FORMAT, "xref has no catalog object");
+		}
 	}
 	fz_catch(ctx)
 	{
