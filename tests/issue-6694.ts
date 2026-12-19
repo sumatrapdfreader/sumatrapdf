@@ -7,7 +7,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeBlankPdf, runStandalone, tmpPath } from "./util.ts";
+import { makeBlankPdf, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { findCanvas, killAndWait, launchControlled } from "./win-automation.ts";
 import { enumChildWindows, getClassName, getWindowRect, isWindowVisible } from "./winapi.ts";
 
@@ -61,6 +61,10 @@ async function check(mode: string): Promise<void> {
 }
 
 export async function testit(): Promise<void> {
+  if (USE_NG) {
+    console.log("SKIP issue-6694: ng's search box is drawn by gpui, not an Edit child window");
+    return;
+  }
   await check("smart");
   await check("windows");
 }

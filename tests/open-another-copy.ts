@@ -7,7 +7,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ControlClient, ControlCommand } from "./control.ts";
-import { cmdId, makeBlankPdf, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { cmdId, makeBlankPdf, pollUntil, runStandalone, tmpPath } from "./util.ts";
 import { killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
 
 const name = "open-another-copy";
@@ -24,11 +24,6 @@ function hasCmd(rows: string, cmd: string): boolean {
 }
 
 async function tabCount(client: ControlClient): Promise<number> {
-  if (USE_NG) {
-    // ng has no TestSelectTab
-    const s = String((await client.request(ControlCommand.TestUiState, []))[1] ?? "");
-    return +(/\btabs=(\d+)/.exec(s)?.[1] ?? -1);
-  }
   return (await client.selectTab(-1)).count;
 }
 
