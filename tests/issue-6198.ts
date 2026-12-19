@@ -118,11 +118,11 @@ export async function testit(): Promise<void> {
     await clickAt(canvas, rect.x + Math.floor(rect.dx / 2), rect.y + Math.floor(rect.dy / 2));
     const line = await waitToolbar(
       client,
-      /items=[^ ]*font,bold,italic,underline,.* fontStyle=1 font=Georgia /,
+      /items=[^ ]*font,bold,italic,underline,.* fontStyle=1 (?:\S+ )*font=Georgia /,
       "annotation not selected as Georgia Bold",
     );
     await clickChip(proc.pid!, line, "italic");
-    await waitToolbar(client, / fontStyle=3 font=Georgia /, "Italic did not toggle on");
+    await waitToolbar(client, / fontStyle=3 (?:\S+ )*font=Georgia /, "Italic did not toggle on");
 
     sendCommand(frame, cmdId("CmdSaveAnnotations"));
     const deadline = Date.now() + 10_000;
