@@ -410,8 +410,19 @@ bool HwndIsVisible(HWND hwnd) {
     return ::IsWindowVisible(hwnd);
 }
 
+// this window's own WS_VISIBLE bit, whether or not its ancestors are visible
+// (IsWindowVisible is false as soon as one of them is not)
+bool HwndIsStyleVisible(HWND hwnd) {
+    return bit::IsMaskSet(GetWindowLong(hwnd, GWL_STYLE), WS_VISIBLE);
+}
+
+// Compares the window's own WS_VISIBLE bit, not IsWindowVisible(): that one is
+// false whenever an ancestor is hidden, and then "hide" looked done already and
+// was skipped. WM_SETREDRAW FALSE on the frame (RelayoutFrame) clears the
+// frame's WS_VISIBLE, so no child could be hidden during a relayout.
+// From the SumatraPDF+ fork (tinypocket).
 void HwndSetVisible(HWND hwnd, bool visible) {
-    if (HwndIsVisible(hwnd) == visible) {
+    if (HwndIsStyleVisible(hwnd) == visible) {
         return;
     }
     ShowWindow(hwnd, visible ? SW_SHOW : SW_HIDE);

@@ -62,6 +62,7 @@ bool HwndSetFocusForce(HWND hwnd);
 bool HwndIsFocused(HWND);
 bool HwndIsOnScreenKeyboard(HWND);
 bool HwndIsVisible(HWND hwnd);
+bool HwndIsStyleVisible(HWND hwnd);
 void HwndSetVisible(HWND hwnd, bool visible);
 void HwndToForeground(HWND hwnd);
 
