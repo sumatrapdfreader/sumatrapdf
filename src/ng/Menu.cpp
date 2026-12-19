@@ -566,12 +566,17 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
         if (!isSubMenu && ctx) {
             GetCommandIdState(ctx, cmdId, &removeMenu, &disableMenu);
         }
+        if (!isSubMenu) {
+            EditMenuEntryState(menuDef, cmdId, &removeMenu, &disableMenu);
+        }
         if (ctx) {
             removeMenu |= (menuDef == menuDefMainSelection) && !ctx->hasTextSelection && cmdIdInList(selectionTextCmds);
             removeMenu |= HideContextMenuEntry(menuDef, md, *ctx);
         }
         removeMenu |= !isSubMenu && cmdId == CmdSignWithImage && len(gSettings->annotations.signatureImage) == 0;
         removeMenu |= ((subMenuDef == menuDefDebug) && !ShowDebugMenu());
+        // editing is for PDFs only, for now
+        removeMenu |= (subMenuDef == menuDefEdit) && !(ctx && ctx->isPdf);
         // orig builds the home page's menu bar without a tab, which hides all of
         // Read Aloud; with a window its disabled Stop row would keep the menu
         removeMenu |= ctx && !ctx->isDocLoaded && (subMenuDef == menuDefReadAloud);
@@ -724,6 +729,15 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == CmdToggleFilePicker) {
             it.checked = gSettings && str::EqI(gSettings->filePicker, StrL("sumatrapdf"));
+            continue;
+        }
+        if (it.cmdId == CmdToggleEditPDF) {
+            it.checked = win->pdfAnnotationsToolbarEnabled;
+            continue;
+        }
+        if (it.cmdId == CmdToggleShowAnnotations) {
+            auto* tab = win->CurrentTab();
+            it.checked = tab && !tab->hideAnnotations;
             continue;
         }
         if (it.cmdId == CmdSearchScannedPages) {
@@ -906,11 +920,48 @@ static void AdaptMenuToMac(MenuModel* menu, BuildMenuCtx* ctx) {
     static const int kCloseCmds[] = {CmdCloseWindow};
     InsertMenuRowsAfter(menu, CmdClose, kCloseCmds, dimof(kCloseCmds));
 
-    MenuItemModel edit;
-    edit.title = Tr("&Edit");
-    edit.submenu = BuildMenuFromDef(menuDefEditMac, ctx);
-    constexpr int kAfterFile = 1;
-    VecInsertAt(menu->items, kAfterFile, edit);
+    MenuModel* macEdit = BuildMenuFromDef(menuDefEditMac, ctx);
+    // a PDF has the menu bar's own Edit menu: one Edit, with Cut, Copy, Paste
+    // and Select All after its Undo and Redo
+    MenuModel* pdfEdit = nullptr;
+    for (MenuItemModel& top : menu->items) {
+        bool isPdfEdit = false;
+        for (int i = 0; top.submenu && i < len(top.submenu->items); i++) {
+            isPdfEdit |= top.submenu->items[i].cmdId == CmdToggleEditPDF;
+        }
+        if (isPdfEdit) {
+            pdfEdit = top.submenu;
+            break;
+        }
+    }
+    if (!pdfEdit) {
+        MenuItemModel edit;
+        edit.title = Tr("&Edit");
+        edit.submenu = macEdit;
+        constexpr int kAfterFile = 1;
+        VecInsertAt(menu->items, kAfterFile, edit);
+        return;
+    }
+    int at = 0;
+    while (at < len(pdfEdit->items) && pdfEdit->items[at].cmdId != CmdRedo) {
+        at++;
+    }
+    at = at < len(pdfEdit->items) ? at + 1 : 0;
+    MenuItemModel sep;
+    sep.separator = true;
+    VecInsertAt(pdfEdit->items, at++, sep);
+    for (MenuItemModel& it : macEdit->items) {
+        if (it.separator || it.cmdId == CmdUndo || it.cmdId == CmdRedo) {
+            continue;
+        }
+        VecInsertAt(pdfEdit->items, at++, it);
+        // the row owns them now
+        it.accel = {};
+        it.titleOwned = false;
+        it.submenu = nullptr;
+    }
+    DeleteMenuModel(macEdit);
+    RemoveBadMenuSeparators(pdfEdit);
 }
 #endif
 

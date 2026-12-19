@@ -568,10 +568,15 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
         if (!isSubMenu && ctx) {
             GetCommandIdState(ctx, cmdId, &removeMenu, &disableMenu);
         }
+        if (!isSubMenu) {
+            EditMenuEntryState(menuDef, cmdId, &removeMenu, &disableMenu);
+        }
         if (ctx) {
             removeMenu |= HideContextMenuEntry(menuDef, md, *ctx);
         }
         removeMenu |= ((subMenuDef == menuDefDebug) && !ShowDebugMenu());
+        // editing is for PDFs only, for now
+        removeMenu |= (subMenuDef == menuDefEdit) && !(ctx && ctx->isPdf);
         // without Annotations.SignatureImage it would just be Insert Image
         removeMenu |= !isSubMenu && cmdId == CmdSignWithImage && len(gSettings->annotations.signatureImage) == 0;
         if (removeMenu) {
@@ -872,11 +877,31 @@ static void SetShowMenuChecks(HMENU m, MainWindow* win) {
     }
 }
 
+// what the Edit menu's commands can do now: undo, the selection, the
+// selected annotation change without the menu bar being rebuilt
+static void MenuUpdateEditMenu(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || !tab->IsDocLoaded()) {
+        return;
+    }
+    auto* ctx = NewBuildMenuCtx(tab, Point{0, 0});
+    AutoDelete delCtx(ctx);
+    Vec<int> cmds;
+    GetEditMenuCmds(cmds);
+    for (int cmdId : cmds) {
+        bool remove = false;
+        bool disable = false;
+        GetCommandIdState(ctx, cmdId, &remove, &disable);
+        MenuSetEnabled(win->menu, cmdId, !remove && !disable);
+    }
+}
+
 static void MenuUpdateStateForWindow(MainWindow* win) {
     WindowTab* tab = win->CurrentTab();
 
     bool hasDocument = tab && tab->IsDocLoaded();
     MenuSetEnabledForDocumentCommands(win->menu, hasDocument);
+    MenuUpdateEditMenu(win);
 
     SetMenuStateForSelection(tab, win->menu);
     MenuSetEnabled(win->menu, CmdClose, IsFileCloseMenuEnabled());
@@ -940,6 +965,8 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
                        MouseModeCmdId(GetMouseMode()), MF_BYCOMMAND);
 
     MenuSetChecked(win->menu, CmdToggleLinks, gSettings->showLinks);
+    MenuSetChecked(win->menu, CmdToggleEditPDF, win->pdfAnnotationsToolbarEnabled);
+    MenuSetChecked(win->menu, CmdToggleShowAnnotations, tab && !tab->hideAnnotations);
     MenuSetChecked(win->menu, CmdTogglePageBoxes, win->showPageBoxes);
     MenuSetChecked(win->menu, CmdToggleHighlightFormFields, gSettings->highlightFormFields);
     MenuSetChecked(win->menu, CmdToggleTransparencyGrid, ShowTransparencyGrid());

@@ -48,6 +48,40 @@ void GetMenuBarTitles(StrVec& out) {
     AddMissingAccessKeys(out, english);
 }
 
+static MenuDef* gEditMenuDefs[] = {menuDefEdit,          menuDefEditAddAnnot, menuDefEditAnnot,   menuDefEditPages,
+                                   menuDefEditBookmarks, menuDefEditSign,     menuDefEditDocument};
+
+// the menu bar's Edit menu and its submenus
+bool IsEditMenuDef(const MenuDef* menu) {
+    for (MenuDef* md : gEditMenuDefs) {
+        if (md == menu) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The menu bar isn't rebuilt when the selection changes, so a command that
+// needs a text selection or an annotation stays in the Edit menu, disabled,
+// rather than being left out
+void EditMenuEntryState(const MenuDef* menu, int cmdId, bool* remove, bool* disable) {
+    if (*remove && IsEditMenuDef(menu) && (cmdId == CmdAddComment || cmdId == CmdEditAnnotationText)) {
+        *remove = false;
+        *disable = true;
+    }
+}
+
+// every command of the Edit menu and its submenus
+void GetEditMenuCmds(Vec<int>& out) {
+    for (MenuDef* md : gEditMenuDefs) {
+        for (; len(md->title) > 0; md++) {
+            if (!md->submenu && md->cmdId > 0) {
+                VecAppend(out, md->cmdId);
+            }
+        }
+    }
+}
+
 bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCommandCtx& ctx) {
     if (item.submenu == menuDefCreateAnnotUnderCursor) {
         return !ctx.isCursorOnPage;

@@ -83,7 +83,7 @@ async function input(client: ControlClient, args: (string | number)[]): Promise<
   }
 }
 
-// ng: Alt + F opens the first menu, Alt + V the second
+// ng: Alt + F opens the first menu, Alt + E the second (Edit, for a PDF), Alt + V the third
 async function checkNgKeys(lang: string, fails: string[]): Promise<void> {
   const dir = writeAppdata(`${name}-${lang}`, `UiLanguage = ${lang}\n${BASE}`);
   const { proc, client } = await launchControlled(["-appdata", dir, PDF]);
@@ -91,7 +91,8 @@ async function checkNgKeys(lang: string, fails: string[]): Promise<void> {
     await client.waitForRenderIdle();
     for (const [key, idx] of [
       ["F", 0],
-      ["V", 1],
+      ["E", 1],
+      ["V", 2],
     ] as const) {
       await input(client, ["key", key.charCodeAt(0), kModAlt]);
       try {

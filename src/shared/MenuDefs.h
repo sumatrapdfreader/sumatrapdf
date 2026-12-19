@@ -20,6 +20,13 @@ constexpr uint kMenuSeparatorID = (uint)-13;
 
 extern MenuDef menuDefFileOpen[];
 extern MenuDef menuDefFile[];
+extern MenuDef menuDefEdit[];
+extern MenuDef menuDefEditAddAnnot[];
+extern MenuDef menuDefEditAnnot[];
+extern MenuDef menuDefEditPages[];
+extern MenuDef menuDefEditBookmarks[];
+extern MenuDef menuDefEditSign[];
+extern MenuDef menuDefEditDocument[];
 extern MenuDef menuDefShow[];
 extern MenuDef menuDefView[];
 extern MenuDef menuDefGoTo[];

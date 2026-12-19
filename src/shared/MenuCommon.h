@@ -8,6 +8,9 @@ struct AppCommandCtx;
 struct WindowTab;
 
 bool HideContextMenuEntry(const MenuDef* menu, const MenuDef& item, const AppCommandCtx& ctx);
+bool IsEditMenuDef(const MenuDef* menu);
+void EditMenuEntryState(const MenuDef* menu, int cmdId, bool* remove, bool* disable);
+void GetEditMenuCmds(Vec<int>& out);
 bool IsOcrMenuChecked(WindowTab* tab, int cmdId);
 bool ShowDebugMenu();
 void GetMenuBarTitles(StrVec& out);
