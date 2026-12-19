@@ -127,6 +127,8 @@ void CreateMovePatternLazy(MainWindow* win) {
 MainWindow::~MainWindow() {
     delete laserTrail;
     CancelAnnotationResizeRerender(this);
+    // or a middle-click auto-scroll keeps the screen frames coming
+    mouseAction = MouseAction::None;
     StopSmoothScroll(this);
     KillTimer(hwndCanvas, kReadingAutoScrollTimerID);
     RefHoverDestroy(refHover);

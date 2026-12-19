@@ -78,7 +78,8 @@ void StopMiddleClickScroll(MainWindow* win) {
     win->xScrollAccum = 0;
     win->yScrollAccum = 0;
     if (win->hwndCanvas) {
-        KillTimer(win->hwndCanvas, kAutoScrollTimerID);
+        // with the mode gone, this stops the screen frames that moved it
+        StopSmoothScroll(win);
         SetCursorCached(IDC_ARROW);
     }
 }

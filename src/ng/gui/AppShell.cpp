@@ -147,7 +147,8 @@ struct ShellView {
     // the elapsed seconds the loading message shows
     u64 loadingSecsShown = 0;
     double tickMsRest = 0;
-    // smooth scrolling: the last step, and whether the next one is asked for
+    // smooth scrolling and middle-click auto-scroll: the last step, and whether
+    // the next one is asked for
     double lastScrollFrame = 0;
     bool scrollFrameAsked = false;
     // 16 ms while something is moving, 100 ms while the window is idle.
@@ -3792,14 +3793,23 @@ static void RequestScrollFrame(ShellView* self) {
 void ShellView::OnScrollFrame(ShellView* self, gp::Ctx*, const void*) {
     self->scrollFrameAsked = false;
     MainWindow* win = self->win;
-    if (!IsMainWindowValidAndNotClosing(win) || !win->scrollAnimActive) {
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    bool autoScroll = win->mouseAction == MouseAction::Scrolling;
+    if (!win->scrollAnimActive && !autoScroll) {
         return;
     }
     double now = gp::TimeNow();
     double elapsedMs = (now - self->lastScrollFrame) * 1000.0;
     self->lastScrollFrame = now;
-    DocCanvasSmoothScrollFrame(win, elapsedMs);
+    if (autoScroll) {
+        DocCanvasAutoScrollFrame(win, elapsedMs);
+    }
     if (win->scrollAnimActive) {
+        DocCanvasSmoothScrollFrame(win, elapsedMs);
+    }
+    if (win->scrollAnimActive || win->mouseAction == MouseAction::Scrolling) {
         RequestScrollFrame(self);
     }
 }

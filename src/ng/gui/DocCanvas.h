@@ -74,6 +74,7 @@ bool DocCanvasWantsRepaint(MainWindow* win);
 void DocCanvasAutoScrollTick(MainWindow* win, int elapsedMs);
 // SmoothScroll: moves the view to the wheel / line-scroll target
 void DocCanvasSmoothScrollFrame(MainWindow* win, double elapsedMs);
+void DocCanvasAutoScrollFrame(MainWindow* win, double elapsedMs);
 enum class PinchPhase {
     Begin,
     Change,

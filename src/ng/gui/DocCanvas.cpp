@@ -1863,6 +1863,8 @@ static void OnMouseMiddleButtonDown(MainWindow* win, int x, int y) {
     if (win->mouseAction == MouseAction::None) {
         win->mouseAction = MouseAction::Scrolling;
         AppShellRequestFastTick(win);
+        // it moves in each frame of the display, like the wheel (#6719)
+        AppShellStartScrollFrames(win);
         win->dragStartPending = true;
         // the farther the mouse moves from here, the faster the document scrolls
         win->dragStart = Point(x, y);
@@ -3831,7 +3833,7 @@ void CanvasTickPresentation(MainWindow* win, int elapsedMs) {
     }
 }
 
-// the auto-scroll tick: xScrollSpeed / yScrollSpeed are pixels per 20 ms
+// the tick of selection edge scrolling, and what stops middle-click auto-scroll
 void DocCanvasAutoScrollTick(MainWindow* win, int elapsedMs) {
     // the debounced selection toolbar and the link-hint recompute are timers in
     // orig; here the shell's tick drives them
@@ -3863,9 +3865,17 @@ void DocCanvasAutoScrollTick(MainWindow* win, int elapsedMs) {
     bool lostFocus = !AppShellIsFrameFocused(win) || (win->gpuiWin && !win->gpuiWin->active);
     if (lostFocus) {
         StopAutoScroll(win);
+    }
+}
+
+// a step of middle-click auto-scroll in each frame of the display (#6719):
+// xScrollSpeed / yScrollSpeed are pixels per 20 ms
+void DocCanvasAutoScrollFrame(MainWindow* win, double elapsedMs) {
+    if (win->mouseAction != MouseAction::Scrolling) {
         return;
     }
-    float scale = (float)elapsedMs / 20.0f;
+    // a frame that came late doesn't jump the page
+    float scale = (float)(std::min(elapsedMs, 100.0) / 20.0);
     win->xScrollAccum += win->xScrollSpeed * scale;
     win->yScrollAccum += win->yScrollSpeed * scale;
     int dx = (int)win->xScrollAccum;
