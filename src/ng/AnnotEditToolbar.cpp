@@ -355,6 +355,11 @@ void EndAnnotContentsEdit(bool accept) {
     tb->editingContents = false;
     gEditingTb = nullptr;
     gContentsEditJustEnded = true;
+    // the field stays in the toolbar while Edit PDF is on: keep it focused and
+    // it takes the keys the caret and the document want (Home, End, arrows)
+    if (tb->contentsEdit && tb->win && tb->win->gpuiWin) {
+        gp::InputBlur(tb->contentsEdit, tb->win->gpuiWin->app, tb->win->gpuiWin);
+    }
     AnnotContentsEditEnded(tb->win);
     Annotation* annot = LiveToolbarAnnot(tb);
     if (accept && annot && tb->contentsEdit) {
