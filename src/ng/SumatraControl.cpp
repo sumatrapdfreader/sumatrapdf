@@ -1705,6 +1705,14 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestContentEdit: {
+            int exitCode = 0;
+            Str res = ContentEditTestResultTemp(StringArg(req, 0), StringArg(req, 1), StringArg(req, 2),
+                                                StringArg(req, 3), StringArg(req, 4), &exitCode);
+            AppendTestResult(req, exitCode, res);
+            break;
+        }
+
         case ControlCmd::TestFavoriteNav: {
             i32 pageNo = 0;
             IntArg(req, 1, pageNo);

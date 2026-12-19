@@ -137,6 +137,7 @@
 #include "AnnotPlacement.h"
 #include "AnnotTextPopup.h"
 #include "MeasurementToolbar.h"
+#include "ContentEditCommon.h"
 #include "RefHover.h"
 #include "FormFields.h"
 #include "ImageReader.h"
@@ -3899,6 +3900,7 @@ static void CloseDocumentInCurrentTab(MainWindow* win) {
     HideSelectionToolbar(win);
     CloseAnnotationUiForTab(tab);
     CloseMeasurement(win);
+    ExitContentEdit(win);
     ResetReadAloudStateForTab(tab);
     ReadingAutoScrollHideBar(win);
     ReadingBarCancelDrag(win);
@@ -4723,6 +4725,7 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
     VecRemove(gWindows, win);
     AppShellCloseWindow(win);
     HexViewDelete(win);
+    DeleteContentEdit(win);
     delete win;
     // the closed window is no longer part of the session
     if (!gDontSaveSettings && !lastWindow) {
@@ -6458,6 +6461,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdToggleEditPDF:
             TogglePdfAnnotationsToolbar(win);
+            break;
+
+        case CmdToggleEditContent:
+            ToggleContentEdit(win);
             break;
 
         case CmdFindAnnotation:

@@ -383,6 +383,10 @@ enum class ControlCmd : u16 {
     // open=0|1 top= bottom= samples=; "set" top bottom moves the bands as a drag
     // would; "suggest", "clear", "ok", "cancel" press that button
     TestTrimDialog = 202,
+    // [op, page, idx, a, b]: the page content editor's engine (ContentEditTestResultTemp):
+    // "list" page (one line per element), "move" page idx dx dy, "scale" page idx sx sy,
+    // "delete" page idx, "settext" page idx utf8
+    TestContentEdit = 203,
 };
 
 enum class ControlFrameAction : u8 {
@@ -414,6 +418,7 @@ void LayoutProbeNote(MainWindow* win);
 TempStr FavoriteNavResultTemp(Str action, int pageNo, int* exitCodeOut);
 TempStr ScrollStateResultTemp(int* exitCodeOut);
 TempStr TrimTestResultTemp(Str op, int* exitCodeOut);
+TempStr ContentEditTestResultTemp(Str op, Str page, Str idx, Str a, Str b, int* exitCodeOut);
 // implemented by each app (TrimDialog.cpp)
 TempStr TrimDialogTestResultTemp(Str op, Str a, Str b, int* exitCodeOut);
 TempStr ToggleCmdResultTemp(Str definition, int* exitCodeOut);

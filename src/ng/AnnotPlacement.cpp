@@ -29,6 +29,7 @@
 #include "Notifications.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "Toolbar.h"
@@ -131,6 +132,7 @@ void StartAnnotationPlacement(MainWindow* win, int cmdId) {
     }
 
     EndCurrentPlacement(win);
+    ExitContentEdit(win);
 
     AnnotPlacement& p = win->annotPlacement;
     p.Reset();

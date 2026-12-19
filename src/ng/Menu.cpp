@@ -28,6 +28,7 @@
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "ReadingBar.h"
 #include "ReadingAutoScroll.h"
@@ -133,6 +134,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Read Aloud"),
         menuDefContextReadAloud,
+    },
+    {
+        TrN("Edit Page Content"),
+        CmdToggleEditContent,
     },
     {
         TrN("Annotations"),
@@ -739,6 +744,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == CmdToggleEditPDF) {
             it.checked = win->pdfAnnotationsToolbarEnabled;
+            continue;
+        }
+        if (it.cmdId == CmdToggleEditContent) {
+            it.checked = IsContentEditOn(win);
             continue;
         }
         if (it.cmdId == CmdToggleShowAnnotations) {

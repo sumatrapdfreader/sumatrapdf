@@ -371,6 +371,7 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdHideAnnotations,
     CmdToggleShowAnnotations,
     CmdToggleEditPDF,
+    CmdToggleEditContent,
     // added past the CmdCreateAnnotFirst..CmdCreateAnnotLast range, so the
     // range check doesn't catch it
     CmdCreateAnnotImageFromClipboard,
@@ -859,10 +860,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (!ctx.isPdf) {
         if (cmdId == CmdPdfShowInfo || cmdId == CmdPdfBake || cmdId == CmdPdfCompress || cmdId == CmdPdfDecompress ||
             cmdId == CmdPdfEncrypt || cmdId == CmdPdfDecrypt || cmdId == CmdPdfDeletePages ||
-            cmdId == CmdTogglePageBoxes || cmdId == CmdToggleEditPDF || cmdId == CmdMergePDF ||
-            cmdId == CmdRunPDFScript || cmdId == CmdSaveTrimmedPagesAs || cmdId == CmdPdfWatermark ||
-            cmdId == CmdPdfAddPageNumbers || cmdId == CmdInsertBlankPage || cmdId == CmdRotatePdfPageLeft ||
-            cmdId == CmdRotatePdfPageRight || cmdId == CmdInsertPdfPages) {
+            cmdId == CmdTogglePageBoxes || cmdId == CmdToggleEditPDF || cmdId == CmdToggleEditContent ||
+            cmdId == CmdMergePDF || cmdId == CmdRunPDFScript || cmdId == CmdSaveTrimmedPagesAs ||
+            cmdId == CmdPdfWatermark || cmdId == CmdPdfAddPageNumbers || cmdId == CmdInsertBlankPage ||
+            cmdId == CmdRotatePdfPageLeft || cmdId == CmdRotatePdfPageRight || cmdId == CmdInsertPdfPages) {
             return CommandVisibility::Hide;
         }
         // XPS, EPUB, ... (anything MuPDF opened) extract to a new PDF (#6509)

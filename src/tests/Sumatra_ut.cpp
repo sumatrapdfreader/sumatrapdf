@@ -139,6 +139,7 @@ void CommandPaletteModel_UnitTests();
 void TextSelection_UnitTests();
 void InkShapes_UnitTests();
 void SmartMargins_UnitTests();
+void PdfContentEdit_UnitTests();
 void EngineDjvuDec_UnitTests();
 void Layout_UnitTests();
 void VirtCtrl_UnitTests();
@@ -1645,6 +1646,7 @@ int RunAppUnitTests(bool forAi) {
     SumatraPDF_UnitTests();
     InkShapes_UnitTests();
     SmartMargins_UnitTests();
+    PdfContentEdit_UnitTests();
 
     ParseTip_UnitTests();
     SvgTextIcon_UnitTests();

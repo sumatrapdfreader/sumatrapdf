@@ -209,6 +209,7 @@ struct CanvasScrollInfo {
 
 struct StressTest;
 struct LaserTrail;
+struct ContentEditState;
 
 /* Describes information related to one window with (optional) a document
    on the screen */
@@ -595,6 +596,8 @@ struct MainWindow {
     // undo step
     bool pdfEditOperationActive = false;
     AnnotPlacement annotPlacement;
+    // "Edit page content" mode (ContentEditCommon.cpp); made on first use
+    ContentEditState* contentEdit = nullptr;
     // the laser pointer's fading strokes (LaserPointerCursor.h); made on first use
     LaserTrail* laserTrail = nullptr;
 

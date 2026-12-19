@@ -89,6 +89,7 @@
 #include "MeasurementToolbar.h"
 #include "RefHover.h"
 #include "FormFields.h"
+#include "ContentEditCommon.h"
 #include "ImageSaveCropResize.h"
 #include "Screenshot.h"
 #include "ExplorerQuickLook.h"
@@ -3352,6 +3353,14 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         gp::Notify(cx);
         return;
     }
+    // Edit Page Content: Delete, arrows, Enter, F2 and Esc go to the mode, not
+    // to the shortcuts (orig's MaybeTranslateAccelerator)
+    if (!editFocused && ContentEditWantsKey(win, (int)ev->vk, ev->ctrl, ev->alt) &&
+        ContentEditOnKey(win, (int)ev->vk, ev->shift)) {
+        mut->propagate = false;
+        gp::Notify(cx);
+        return;
+    }
     if (!editFocused && !ev->ctrl && !ev->alt && NudgeSelectedAnnotation(win, (int)ev->vk, ev->shift)) {
         mut->propagate = false;
         gp::Notify(cx);
@@ -3398,6 +3407,8 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     if (ev->vk == VK_ESCAPE && !escShortcut) {
         if (IsFormFieldEditActive()) {
             CommitFormFieldEdit(false);
+        } else if (ContentEditIsEditing(win)) {
+            ContentEditFinishTextEdit(win, false, {});
         } else if (IsEditingFreeTextInPlace(win)) {
             EndFreeTextInPlaceEdit(false);
         } else if (IsEditingAnnotContents(win)) {

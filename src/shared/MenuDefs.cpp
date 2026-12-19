@@ -1235,6 +1235,7 @@ MenuDef menuDefEdit[] = {
     {TrN("&Redo"), CmdRedo},
     {StrL(kMenuSeparator), 0},
     {TrN("&Edit PDF"), CmdToggleEditPDF},
+    {TrN("Edit Page &Content"), CmdToggleEditContent},
     {StrL(kMenuSeparator), 0},
     {TrN("&Add Annotation"), menuDefEditAddAnnot},
     {TrN("A&nnotation"), menuDefEditAnnot},

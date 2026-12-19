@@ -85,6 +85,8 @@
 #include "HexView.h"
 #include "PageGridDialogCommon.h"
 #include "MeasurementToolbar.h"
+#include "ContentEditCommon.h"
+#include "ContentEdit.h"
 #include "MouseMode.h"
 #include "SumatraLog.h"
 
@@ -1301,6 +1303,9 @@ static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
 
+    if (ContentEditOnMouseMove(win, x, y, (key & MK_SHIFT) != 0, (key & MK_LBUTTON) != 0)) {
+        return;
+    }
     if (AnnotationPlacementOnMouseMove(win, Point{x, y}, key)) {
         return;
     }
@@ -1704,6 +1709,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
 
+    if (ContentEditOnMouseDown(win, x, y)) {
+        return;
+    }
     if (AnnotationPlacementOnLeftDown(win, Point{x, y}, key)) {
         return;
     }
@@ -2023,6 +2031,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
 
+    if (ContentEditOnMouseUp(win, x, y, (key & MK_SHIFT) != 0)) {
+        return;
+    }
     if (AnnotationPlacementOnLeftUp(win, Point{x, y}, key)) {
         return;
     }
@@ -2285,6 +2296,9 @@ static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
     // lf("Left button clicked on %d %d", x, y);
+    if (ContentEditOnDoubleClick(win, x, y)) {
+        return;
+    }
     if (AnnotationPlacementOnLeftDblClk(win, Point{x, y})) {
         return;
     }
@@ -3455,6 +3469,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
 
     WindowTab* tab = win->CurrentTab();
     PaintAnnotationPlacement(win, hdc, dm);
+    PaintContentEditOverlay(win, hdc);
     PaintHoveredAnnotationMark(win, hdc, dm);
     RepositionAnnotationHoverOverlay(win);
     RepositionAnnotationTextPopup(win);
@@ -3769,6 +3784,13 @@ static LRESULT OnSetCursor(MainWindow* win, HWND hwnd) {
         win->DeleteToolTip();
     }
 
+    if (win->mouseAction == MouseAction::None && IsContentEditOn(win)) {
+        Point ptCursor = HwndGetCursorPos(hwnd);
+        if (ContentEditSetCursor(win, ptCursor.x, ptCursor.y)) {
+            win->DeleteToolTip();
+            return TRUE;
+        }
+    }
     if (AnnotationPlacementOnSetCursor(win)) {
         win->DeleteToolTip();
         return TRUE;
@@ -5083,6 +5105,7 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
         case WM_CAPTURECHANGED:
             ReadingBarCancelDrag(win);
             LaserTrailOnCaptureChanged(win, (HWND)lp);
+            ContentEditOnCaptureChanged(win);
             AnnotationPlacementEraseEnd(win);
             return 0;
 

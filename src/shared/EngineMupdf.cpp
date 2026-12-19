@@ -13503,6 +13503,52 @@ bool EngineMupdfReplaceImage(EngineBase* engine, int pageNo, int imageIdx, Str i
     return true;
 }
 
+// Runs fn on the page's pdf_page with the engine's page, render and document
+// locks held (see PdfContentEdit.cpp). With undoName the call is an edit: it is
+// one undo step, and when fn returns true (it didn't throw) what the engine
+// cached about the page's content is dropped and the document counts as
+// changed. Without it, fn only reads.
+bool EngineMupdfWithPdfPage(EngineBase* engine, int pageNo, const char* undoName, EnginePdfPageFn fn, void* arg) {
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || !fn || pageNo < 1 || pageNo > engine->PageCount()) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    bool isEdit = undoName != nullptr;
+    if (isEdit) {
+        EngineMupdfBeginOperation(engine, undoName);
+    }
+    bool ok = false;
+    {
+        PageRenderScope scope(e);
+        FzPageInfo* pi = GetFzPageInfoLocked(scope, e->LocationFromPageNo(pageNo), true, nullptr);
+        if (pi && pi->page) {
+            ScopedRecursiveMutex docScope(&e->docLock);
+            fz_var(ok);
+            fz_try(ctx) {
+                pdf_page* page = pdf_page_from_fz_page(ctx, pi->page);
+                ok = page && fn(ctx, page, arg);
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+                ok = false;
+            }
+            if (ok && isEdit) {
+                InvalidateFzPageAfterContentChange(scope, pi);
+            }
+        }
+    }
+    if (isEdit) {
+        EngineMupdfEndOperation(engine);
+        if (ok) {
+            e->InvalidateTextForPage(pageNo);
+            e->modifiedAnnotations = true;
+            StartLoadingFileBytes(e);
+        }
+    }
+    return ok;
+}
+
 //--- Undo / redo, on top of MuPDF's journal (see pdf_enable_journal)
 
 // Where we are in the undo history: 0 is the document as it was loaded,

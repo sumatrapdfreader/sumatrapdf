@@ -31,6 +31,7 @@
 #include "Menu.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "ReadingBar.h"
 #include "ReadingAutoScroll.h"
 #include "AIChatTypes.h"
@@ -165,6 +166,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     MainWindow* win = tab->win;
     StripGroupOnSelected(win, tab);
     CloseMeasurement(win);
+    ExitContentEdit(win);
     // as orig: the modes hold page positions of the outgoing document; end them
     // while win->ctrl is still that document
     if (win->currentTabTemp && win->currentTabTemp != tab) {

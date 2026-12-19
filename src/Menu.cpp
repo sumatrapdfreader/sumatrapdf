@@ -34,6 +34,7 @@
 #include "SumatraPDF.h"
 #include "Canvas.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -191,6 +192,10 @@ static MenuDef menuDefContext[] = {
     {
         TrN("Read Aloud"),
         menuDefContextReadAloud,
+    },
+    {
+        TrN("Edit Page Content"),
+        CmdToggleEditContent,
     },
     {
         TrN("Annotations"),
@@ -972,6 +977,7 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
 
     MenuSetChecked(win->menu, CmdToggleLinks, gSettings->showLinks);
     MenuSetChecked(win->menu, CmdToggleEditPDF, win->pdfAnnotationsToolbarEnabled);
+    MenuSetChecked(win->menu, CmdToggleEditContent, IsContentEditOn(win));
     MenuSetChecked(win->menu, CmdToggleShowAnnotations, tab && !tab->hideAnnotations);
     MenuSetChecked(win->menu, CmdTogglePageBoxes, win->showPageBoxes);
     MenuSetChecked(win->menu, CmdToggleHighlightFormFields, gSettings->highlightFormFields);

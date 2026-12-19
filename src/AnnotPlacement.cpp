@@ -29,6 +29,7 @@
 #include "AnnotEditToolbar.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "Canvas.h"
 #include "CanvasCommon.h"
 #include "Selection.h"
@@ -253,6 +254,7 @@ void StartAnnotationPlacement(MainWindow* win, int cmdId) {
         CancelDrag(win);
     }
     EndCurrentPlacement(win);
+    ExitContentEdit(win);
 
     AnnotPlacement& p = win->annotPlacement;
     p.Reset();

@@ -1383,6 +1383,8 @@ export const targets: Target[] = [
       "src/ng/InkShapes.cpp",
       // SmartMargins_ut: the pure line/band detection
       "src/ng/SmartMargins.cpp",
+      // PdfContentEdit_ut: the content stream tokenizer
+      "src/ng/PdfContentEdit.cpp",
       "src/ng/SumatraLog.cpp",
       "src/ng/CrashHandlerNoOp.cpp",
     ],
@@ -1560,6 +1562,9 @@ export const targets: Target[] = [
       "src/ng/AnnotPlacementCommon.cpp",
       "src/ng/InkShapes.cpp",
       "src/ng/SmartMargins.cpp",
+      "src/ng/PdfContentEdit.cpp",
+      "src/ng/ContentEditCommon.cpp",
+      "src/ng/ContentEdit.cpp",
       "src/ng/MarginGaps.cpp",
       "src/ng/TrimDialog.cpp",
       "src/ng/AnnotTextPopup.cpp",

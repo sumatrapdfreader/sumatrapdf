@@ -48,6 +48,8 @@
 #include "Annotation.h"
 #include "Menu.h"
 #include "EngineAll.h"
+#include "PdfContentEdit.h"
+#include "ContentEditCommon.h"
 #include "EutlTrust.h"
 #include "CommandPalette.h"
 #include "PdfTools.h"
@@ -710,6 +712,122 @@ TempStr TrimTestResultTemp(Str op, int* exitCodeOut) {
         return fmt("ERROR unknown op '%s'\n", op);
     }
     *exitCodeOut = 0;
+    return str::DupTemp(ToStr(res));
+}
+
+static Str ContentKindName(PdfElemKind kind) {
+    switch (kind) {
+        case PdfElemKind::Text:
+            return StrL("text");
+        case PdfElemKind::Image:
+            return StrL("image");
+        case PdfElemKind::Path:
+            return StrL("path");
+        case PdfElemKind::Shading:
+            return StrL("shading");
+        case PdfElemKind::Form:
+            return StrL("form");
+    }
+    return StrL("?");
+}
+
+// op "list" page: "OK" then one line per element
+//   idx kind bbox=x,y,dx,dy bg=0|1 size=F text='...'
+// op "move" page idx dx dy / "scale" page idx sx sy (around the element's
+// top-left) / "delete" page idx / "settext" page idx utf8: "OK" or "ERR reason".
+// Each op loads the page's content fresh and is one undo step.
+// The mode: "mode" on|off, "state" -> "OK on=0|1 sel=page:idx hover=page:idx
+// editing=0|1", "select" page idx, "selrect" -> "OK x y dx dy" (canvas pixels).
+TempStr ContentEditTestResultTemp(Str op, Str pageArg, Str idxArg, Str a, Str b, int* exitCodeOut) {
+    *exitCodeOut = 2;
+    MainWindow* win = len(gWindows) > 0 ? gWindows[0] : nullptr;
+    DisplayModel* dm = win && win->IsDocLoaded() ? win->AsFixed() : nullptr;
+    if (!dm) {
+        return fmt("NOTREADY no-doc\n");
+    }
+    if (str::Eq(op, StrL("mode"))) {
+        bool want = str::Eq(pageArg, StrL("on"));
+        if (want != IsContentEditOn(win)) {
+            ToggleContentEdit(win);
+        }
+        *exitCodeOut = want == IsContentEditOn(win) ? 0 : 2;
+        return fmt("%s on=%d\n", Str(*exitCodeOut == 0 ? "OK" : "ERR"), (int)IsContentEditOn(win));
+    }
+    if (str::Eq(op, StrL("state"))) {
+        *exitCodeOut = 0;
+        return fmt("OK %s\n", ContentEditStateTemp(win));
+    }
+    if (str::Eq(op, StrL("selrect"))) {
+        Rect rc;
+        if (!ContentEditSelectionRect(win, &rc)) {
+            return fmt("ERR no selection\n");
+        }
+        *exitCodeOut = 0;
+        return fmt("OK %d %d %d %d\n", rc.x, rc.y, rc.dx, rc.dy);
+    }
+    int pageNo = ParseInt(pageArg);
+    if (pageNo < 1 || pageNo > dm->PageCount()) {
+        return fmt("ERR bad page '%s'\n", pageArg);
+    }
+    if (str::Eq(op, StrL("select"))) {
+        bool sel = ContentEditSelect(win, pageNo, ParseInt(idxArg));
+        *exitCodeOut = sel ? 0 : 2;
+        return fmt("%s\n", Str(sel ? "OK" : "ERR can't select (mode off or no such element)"));
+    }
+    EngineBase* engine = dm->GetEngine();
+    PdfPageContent* pc = PdfContentLoad(engine, pageNo);
+    if (!pc) {
+        return fmt("ERR can't load the content of page %d\n", pageNo);
+    }
+    str::Builder res;
+    bool ok = true;
+    if (str::Eq(op, StrL("list"))) {
+        res.Append(StrL("OK\n"));
+        for (int i = 0; i < PdfContentCount(pc); i++) {
+            PdfElem* el = PdfContentElem(pc, i);
+            res.Append(fmt("%d %s bbox=%g,%g,%g,%g bg=%d size=%g text='%s'\n", i, ContentKindName(el->kind),
+                           (double)el->bbox.x, (double)el->bbox.y, (double)el->bbox.dx, (double)el->bbox.dy,
+                           (int)el->background, (double)el->fontSize, el->text));
+        }
+    } else {
+        int idx = ParseInt(idxArg);
+        PdfElem* el = PdfContentElem(pc, idx);
+        if (!el) {
+            PdfContentFree(pc);
+            return fmt("ERR bad element '%s'\n", idxArg);
+        }
+        const char* err = nullptr;
+        if (str::Eq(op, StrL("move"))) {
+            PdfEditMatrix m;
+            m.e = (float)atof(CStrTemp(a));
+            m.f = (float)atof(CStrTemp(b));
+            ok = PdfContentTransformElem(engine, pc, idx, m);
+        } else if (str::Eq(op, StrL("scale"))) {
+            PdfEditMatrix m;
+            m.a = (float)atof(CStrTemp(a));
+            m.d = (float)atof(CStrTemp(b));
+            m.e = el->bbox.x * (1 - m.a);
+            m.f = el->bbox.y * (1 - m.d);
+            ok = PdfContentTransformElem(engine, pc, idx, m);
+        } else if (str::Eq(op, StrL("delete"))) {
+            ok = PdfContentDeleteElem(engine, pc, idx);
+        } else if (str::Eq(op, StrL("settext"))) {
+            ok = PdfContentSetText(engine, pc, idx, a, &err);
+        } else {
+            PdfContentFree(pc);
+            return fmt("ERR unknown op '%s'\n", op);
+        }
+        if (!ok) {
+            res.Append(fmt("ERR %s\n", Str(err ? err : "the page could not be changed")));
+        } else {
+            res.Append(StrL("OK\n"));
+            // the mode's loaded pages no longer match
+            ContentEditForgetPages(win);
+            ContentEditRefreshAfterEdit(win);
+        }
+    }
+    PdfContentFree(pc);
+    *exitCodeOut = ok ? 0 : 2;
     return str::DupTemp(ToStr(res));
 }
 

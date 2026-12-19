@@ -149,6 +149,7 @@
 #include "ReadingAutoScroll.h"
 #include "ReadingBar.h"
 #include "MeasurementToolbar.h"
+#include "ContentEditCommon.h"
 #include "ExplorerQuickLook.h"
 #include "PagePosition.h"
 #include "base/DbgHelpDyn.h"
@@ -3297,6 +3298,7 @@ void DeleteMainWindow(MainWindow* win) {
     DeletePropertiesWindow(win->hwndFrame);
     DestroyToolbar(win);
     CloseMeasurement(win);
+    DeleteContentEdit(win);
     RevokeCanvasDropTarget(win->hwndCanvas);
 
     ReportIf(win->findThread && WaitForSingleObject(win->findThread, 0) == WAIT_TIMEOUT);
@@ -4807,6 +4809,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     StripGroupOnSelected(win, tab);
     ReadingAutoScrollHideBar(win);
     CloseMeasurement(win);
+    ExitContentEdit(win);
     ReadingBarCancelDrag(win);
     // Document content is about to change; drop any page-element / about-page tip
     // so it cannot linger over the new document.
@@ -5259,6 +5262,7 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
         EndAnnotContentsEdit(true);
     }
     CloseMeasurement(win);
+    ExitContentEdit(win);
     CancelAnnotationPlacement(win);
     // signing writes into this document's engine; a tab switch or close would
     // leave the hidden placement dialog aimed at a dead model
@@ -13328,6 +13332,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             TogglePdfAnnotationsToolbar(win);
             break;
 
+        case CmdToggleEditContent:
+            ToggleContentEdit(win);
+            break;
+
         case CmdFindAnnotation:
             // the list belongs with the annotation tools, so bring those up too
             EnablePdfAnnotationsToolbar(win);
@@ -16033,6 +16041,18 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
     if (msg.message == WM_KEYDOWN && !IsAltPressed()) {
         MainWindow* win = FindMainWindowByHwnd(msg.hwnd);
         if (ReadingBarOnKey(win, msg.wParam)) {
+            return true;
+        }
+    }
+
+    // Edit Page Content: Delete, arrows, Enter, F2 and Esc go to the mode, not
+    // to the shortcuts. Only for the canvas / frame: the retype box is an edit
+    // control with keys of its own.
+    if (msg.message == WM_KEYDOWN) {
+        MainWindow* win = FindMainWindowByHwnd(msg.hwnd);
+        bool isFrameOrCanvas = win && (msg.hwnd == win->hwndFrame || msg.hwnd == win->hwndCanvas);
+        if (isFrameOrCanvas && ContentEditWantsKey(win, (int)msg.wParam, IsCtrlPressed(), IsAltPressed()) &&
+            ContentEditOnKey(win, (int)msg.wParam, IsShiftPressed())) {
             return true;
         }
     }

@@ -61,6 +61,7 @@
 #include "AnnotTextPopup.h"
 #include "RefHover.h"
 #include "FormFields.h"
+#include "ContentEditCommon.h"
 #include "Menu.h"
 #include "gui/DialogWidgets.h"
 #include "MeasurementToolbar.h"
@@ -2102,6 +2103,10 @@ static void OnSetCursor(MainWindow* win, Point pt) {
         DeleteLinkTooltip(win);
         return;
     }
+    if (win->mouseAction == MouseAction::None && IsContentEditOn(win) && ContentEditSetCursor(win, pt.x, pt.y)) {
+        DeleteLinkTooltip(win);
+        return;
+    }
     if (AnnotationPlacementOnSetCursor(win)) {
         DeleteLinkTooltip(win);
         return;
@@ -2878,6 +2883,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
         OnSelectionStart(win, x, y, true);
         return;
     }
+    if (ContentEditOnMouseDown(win, x, y)) {
+        return;
+    }
     if (AnnotationPlacementOnLeftDown(win, Point{x, y}, CanvasShiftPressed(), CanvasCtrlPressed())) {
         return;
     }
@@ -3149,6 +3157,9 @@ static bool OnMouseLeftButtonDblClk(MainWindow* win, int x, int y) {
     if (!dm) {
         return false;
     }
+    if (ContentEditOnDoubleClick(win, x, y)) {
+        return true;
+    }
     if (AnnotationPlacementOnLeftDblClk(win, Point{x, y})) {
         return true;
     }
@@ -3341,6 +3352,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
     }
     DisplayModel* dm = win->AsFixed();
     if (!dm) {
+        return;
+    }
+    if (ContentEditOnMouseUp(win, x, y, CanvasShiftPressed())) {
         return;
     }
     if (AnnotationPlacementOnLeftUp(win, Point{x, y}, CanvasShiftPressed())) {
@@ -3714,6 +3728,13 @@ static void OnMouseMove(MainWindow* win, int x, int y) {
             win->hideCursorOnNextMove = false;
         }
     }
+    // gpui ends a drag with a synthetic mouse-up when the capture is lost, so the
+    // button is down whenever a drag is on
+    if (ContentEditOnMouseMove(win, x, y, CanvasShiftPressed(), true)) {
+        win->dragPrevPos = Point{x, y};
+        OnSetCursor(win, Point{x, y});
+        return;
+    }
     if (AnnotationPlacementOnMouseMove(win, Point{x, y}, CanvasShiftPressed(), win->annotPlacement.mouseDown)) {
         win->dragPrevPos = Point{x, y};
         return;
@@ -4020,6 +4041,7 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
         PaintSelection(win, ctx);
     }
     PaintAnnotationPlacement(win, ctx, win->AsFixed());
+    PaintContentEditOverlay(win, ctx);
     PaintHoveredAnnotationMark(win, ctx, win->AsFixed());
     PaintCurrentEditAnnotationMark(win->CurrentTab(), ctx, win->AsFixed());
     PaintAnnotationMove(win, ctx);
@@ -5052,6 +5074,9 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
     }
     if (gp::El* formEdit = FormFieldEditBuild(win, cx)) {
         root->Child(formEdit);
+    }
+    if (gp::El* contentEdit = ContentEditTextEditBuild(win, cx)) {
+        root->Child(contentEdit);
     }
     if (gp::El* freeText = FreeTextInPlaceEditBuild(win, cx)) {
         root->Child(freeText);

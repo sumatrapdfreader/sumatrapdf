@@ -3,6 +3,7 @@
 
 struct DoubleBuffer;
 struct LaserTrail;
+struct ContentEditState;
 struct TabGroup;
 struct StripGroup;
 struct Edit;
@@ -591,6 +592,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     // Add Comment turned Edit PDF on for the comment editor: off when it closes
     bool leaveEditPdfAfterContentsEdit = false;
     AnnotPlacement annotPlacement;
+    // "Edit page content" mode (ContentEditCommon.cpp); made on first use
+    ContentEditState* contentEdit = nullptr;
     // the laser pointer's fading strokes (LaserPointerCursor.h); made on first use
     LaserTrail* laserTrail = nullptr;
     // overlay toolbar mode: the toolbar floats over the page (doesn't reserve

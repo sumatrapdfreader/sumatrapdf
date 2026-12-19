@@ -35,6 +35,7 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "Toolbar.h"
+#include "ContentEditCommon.h"
 #include "ImageReplace.h"
 
 #include "SumatraLog.h"
@@ -47,8 +48,12 @@ static bool ReplaceImageInTab(MainWindow* win, WindowTab* tab, int pageNo, int i
     if (gRenderCache) {
         gRenderCache->AbortRendering(dm);
     }
-    bool ok = EngineMupdfReplaceImage(dm->GetEngine(), pageNo, imageIdx, data);
     bool isCurrent = win->CurrentTab() == tab;
+    if (isCurrent) {
+        // the page content the edit mode found is about to change
+        ContentEditForgetPages(win);
+    }
+    bool ok = EngineMupdfReplaceImage(dm->GetEngine(), pageNo, imageIdx, data);
     if (isCurrent) {
         ToolbarUpdateStateForWindow(win, true);
     }

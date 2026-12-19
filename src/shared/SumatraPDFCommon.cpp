@@ -52,6 +52,7 @@
 #include "TextSearch.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -1840,6 +1841,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleEditPDF:
             on = win->pdfAnnotationsToolbarEnabled;
             return true;
+        case CmdToggleEditContent:
+            on = IsContentEditOn(win);
+            return true;
         case CmdToggleKeyboardLinkFollowing:
             on = win->linkFollowActive;
             return true;
@@ -3541,6 +3545,8 @@ static void PreparePageCountChange(WindowTab* tab) {
     CommitFormFieldEdit(true);
     CancelAnnotationPlacement(win);
     CancelDrag(win);
+    // page numbers and content the edit mode found are about to change
+    ContentEditForgetPages(win);
     SetSelectedAnnotation(tab, nullptr);
     StopPageNumberUsers(tab);
 }
@@ -3554,6 +3560,7 @@ static void FinishPageCountChange(WindowTab* tab, const ScrollState& ss) {
         gRenderCache->FreeForDisplayModel(dm);
     }
     dm->ReloadPages(ss);
+    ContentEditForgetPages(tab->win);
     // the pages measured are not the pages there are
     dm->RestartTrimScanIfNeeded(true);
     // bookmarks moved with their pages
@@ -3662,6 +3669,8 @@ void UndoRedoInTab(WindowTab* tab, bool redo) {
     // an in-flight placement or drag would write to what we are about to undo
     CancelAnnotationPlacement(win);
     CancelDrag(win);
+    // the page content the edit mode found is about to change
+    ContentEditForgetPages(win);
     SetSelectedAnnotation(tab, nullptr);
     if (gRenderCache) {
         gRenderCache->AbortRendering(dm);
@@ -4002,6 +4011,8 @@ void ApplyRedactionsInTab(WindowTab* tab) {
         gRenderCache->AbortRendering(dm);
     }
     SetSelectedAnnotation(tab, nullptr);
+    // redaction rewrites the page content
+    ContentEditForgetPages(win);
 
     Vec<Annotation*> deleted;
     bool ok = EngineMupdfApplyRedactions(engine, deleted);

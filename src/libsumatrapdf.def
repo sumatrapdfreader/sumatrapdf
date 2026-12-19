@@ -1758,3 +1758,30 @@ EXPORTS
 
 	deskey
 	des
+
+; used by PdfContentEdit.cpp
+	fz_clear_buffer
+	fz_append_buffer
+	fz_append_string
+	fz_append_byte
+	fz_font_name
+	pdf_dict_get_name
+	pdf_add_cid_font
+	pdf_close_processor
+	pdf_drop_processor
+	pdf_new_run_processor
+	pdf_process_glyph
+	pdf_page_contents
+	pdf_lex
+	pdf_lexbuf_init
+	pdf_lexbuf_fin
+	fz_load_fallback_font
+	fz_bound_glyph
+	pdf_load_font
+	pdf_drop_font
+	pdf_lookup_cmap
+	pdf_font_cid_to_gid
+	pdf_page_resources
+	fz_open_memory
+	fz_strlcpy
+	ucdn_get_script

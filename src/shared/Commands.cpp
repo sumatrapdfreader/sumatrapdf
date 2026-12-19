@@ -465,6 +465,7 @@ const CommandInfo gCommands[] = {
     {CmdToggleTrimTopBottom, "CmdToggleTrimTopBottom\0", StrL("Toggle Trim Top and Bottom")},
     {CmdToggleTrimHeadersFooters, "CmdToggleTrimHeadersFooters\0", StrL("Toggle Trim Headers and Footers")},
     {CmdTrimHeadersFootersDialog, "CmdTrimHeadersFootersDialog\0", StrL("Trim Headers and Footers...")},
+    {CmdToggleEditContent, "CmdToggleEditContent\0", StrL("Edit Page Content")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -592,6 +593,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleNightLight, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleTrimTopBottom, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleTrimHeadersFooters, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleEditContent, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

@@ -22,6 +22,7 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "MainWindow.h"
+#include "ContentEditCommon.h"
 #include "FileHistory.h"
 #include "SumatraPDF.h"
 #include "SumatraDialogs.h"
@@ -295,6 +296,7 @@ void ToggleMeasurement(MainWindow* win) {
         return;
     }
     CancelAnnotationPlacement(win);
+    ExitContentEdit(win);
     CloseSignDocumentDialog(win);
     win->DeleteToolTip();
     auto* bar = new MeasurementToolbar();
