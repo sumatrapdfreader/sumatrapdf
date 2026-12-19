@@ -121,11 +121,16 @@ constexpr bool kThumbnailsFullPageDefault = true;
 constexpr bool kThumbnailsFullPageDefault = false;
 #endif
 
-// ThumbnailsType: full (the whole first page) or legacy (the top of it);
-// anything else is the app's default
+bool ThumbnailsShowLastRead() {
+    return gSettings && str::EqI(gSettings->thumbnailsType, StrL("lastread"));
+}
+
+// ThumbnailsType: full (the whole first page), lastread (the whole page the
+// document was left at) or legacy (the top of the first page); anything else is
+// the app's default
 bool ThumbnailsAreFullPage() {
     Str type = gSettings ? gSettings->thumbnailsType : Str();
-    if (str::EqI(type, StrL("full"))) {
+    if (str::EqI(type, StrL("full")) || ThumbnailsShowLastRead()) {
         return true;
     }
     if (str::EqI(type, StrL("legacy"))) {

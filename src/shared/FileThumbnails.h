@@ -11,8 +11,12 @@ constexpr int kThumbnailFullDy = 212;
 
 struct Pixmap;
 struct FileState;
+struct DocController;
 
 bool ThumbnailsAreFullPage();
+bool ThumbnailsShowLastRead();
+int ThumbnailPageForFileState(FileState* fs);
+void RefreshThumbnailOnClose(DocController* ctrl, bool skipHistory);
 Size ThumbnailFrameSize();
 Size ThumbnailDrawSize(Size thumb, Size frame);
 bool ThumbnailSizeMatchesType(Size sz);

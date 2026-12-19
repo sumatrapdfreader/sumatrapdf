@@ -10,6 +10,7 @@ enum {
 };
 
 extern bool gDontSaveSettings;
+extern bool gAppQuitting;
 
 extern Vec<SessionData*>* gInitialSessionData;
 extern int gInitialSessionDataGen;

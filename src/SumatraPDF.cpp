@@ -3664,6 +3664,10 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
         } else if (win->CurrentTab() && !str::EqI(win->CurrentTab()->filePath, fullPath)) {
             MarkTabDocumentClosed(win->CurrentTab());
         }
+        WindowTab* closing = win->CurrentTab();
+        if (closing && args->forceReuse && !str::EqI(closing->filePath, fullPath)) {
+            RefreshThumbnailOnClose(closing->ctrl, closing->skipHistory);
+        }
         CloseDocumentInCurrentTab(win, true, args->forceReuse);
     }
     if (targetTab) {
@@ -5223,6 +5227,7 @@ static void OnMenuExit() {
     ScheduleSaveSettings();
     FlushScheduledSaveSettings();
     gDontSaveSettings = true;
+    gAppQuitting = true;
 
     // CloseWindow removes the MainWindow from gWindows,
     // so use a stable copy for iteration
@@ -5234,6 +5239,7 @@ static void OnMenuExit() {
     // saving its settings
     if (len(gWindows) > 0) {
         gDontSaveSettings = false;
+        gAppQuitting = false;
     }
 }
 
@@ -6058,6 +6064,9 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
     // Stop eventual TTS reading
     StopReadAloudIfSourceWindow(win);
     bool lastWindow = (1 == len(gWindows));
+    if (lastWindow && quitIfLast) {
+        gAppQuitting = true;
+    }
     // if not the last window, save after the window is removed from gWindows
     // (so its now-closed state isn't re-saved); via defer so it also runs on the
     // reentrant early-return path below (#5418, #5668)
@@ -15355,6 +15364,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             // wp is FALSE when the session end was cancelled: we keep running
             if (wp == TRUE) {
                 gDontSaveSettings = true;
+                gAppQuitting = true;
                 CloseWindow(win, true, true);
             }
             return 0;

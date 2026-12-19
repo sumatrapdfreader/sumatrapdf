@@ -490,6 +490,7 @@ import { testit as issue6675 } from "./issue-6675.ts";
 import { testit as duplicateTabPosition } from "./duplicate-tab-position.ts";
 import { testit as duplicateTabView } from "./duplicate-tab-view.ts";
 import { testit as thumbnailCacheDir } from "./thumbnail-cache-dir.ts";
+import { testit as thumbnailLastRead } from "./thumbnail-last-read.ts";
 import { testit as reuseInstanceSettingsFlags } from "./reuse-instance-settings-flags.ts";
 import { testit as toolbarTooltipDeactivate } from "./toolbar-tooltip-deactivate.ts";
 import { testit as homeSortByClosed } from "./home-sort-by-closed.ts";
@@ -1114,6 +1115,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["duplicate-tab-position", duplicateTabPosition],
   ["duplicate-tab-view", duplicateTabView],
   ["thumbnail-cache-dir", thumbnailCacheDir],
+  ["thumbnail-last-read", thumbnailLastRead],
   ["reuse-instance-settings-flags", reuseInstanceSettingsFlags],
   ["toolbar-tooltip-deactivate", toolbarTooltipDeactivate],
   ["home-sort-by-closed", homeSortByClosed],

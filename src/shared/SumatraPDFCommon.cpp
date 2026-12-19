@@ -130,7 +130,9 @@ Kind kNotifThumbnailProgress = "thumbnailProgress";
 
 #include "SumatraLog.h"
 
-static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine);
+static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, int pageNo);
+static void RememberThumbnailPage(Str path, int pageNo);
+static int ThumbnailPageOf(Str path);
 
 // in restricted mode, some features can be disabled (such as
 // opening files, printing, following URLs), so that SumatraPDF
@@ -304,7 +306,7 @@ bool IsUIRtl() {
     return trans::IsCurrLangRtl();
 }
 
-bool ShouldSaveThumbnail(FileState* ds) {
+static bool ShouldSaveThumbnailImpl(FileState* ds, bool ifHasThumbnail) {
     // don't create thumbnails if we won't be needing them at all
     if (!HasPermission(Perm::SavePreferences)) {
         return false;
@@ -326,10 +328,20 @@ bool ShouldSaveThumbnail(FileState* ds) {
         return false;
     }
 
-    if (HasThumbnail(ds)) {
+    if (!ifHasThumbnail && HasThumbnail(ds)) {
         return false;
     }
     return true;
+}
+
+bool ShouldSaveThumbnail(FileState* ds) {
+    return ShouldSaveThumbnailImpl(ds, false);
+}
+
+// like ShouldSaveThumbnail but true also when there already is a thumbnail:
+// ThumbnailsType lastread replaces it when a document is closed
+static bool ShouldRefreshThumbnail(FileState* ds) {
+    return ShouldSaveThumbnailImpl(ds, true);
 }
 
 bool ScrollbarsAreHidden() {
@@ -3394,6 +3406,31 @@ bool OpenFileExternally(Str path) {
     return LaunchFileShell(path);
 }
 
+// the page each file's thumbnail was made from in this run, to not make it
+// again when a document is closed where it was; only touched on the UI thread
+static Vec<Str> gThumbnailPagePaths;
+static Vec<int> gThumbnailPages;
+
+static int ThumbnailPageOf(Str path) {
+    for (int i = 0; i < len(gThumbnailPagePaths); i++) {
+        if (str::EqI(gThumbnailPagePaths[i], path)) {
+            return gThumbnailPages[i];
+        }
+    }
+    return 0;
+}
+
+static void RememberThumbnailPage(Str path, int pageNo) {
+    for (int i = 0; i < len(gThumbnailPagePaths); i++) {
+        if (str::EqI(gThumbnailPagePaths[i], path)) {
+            gThumbnailPages[i] = pageNo;
+            return;
+        }
+    }
+    VecAppend(gThumbnailPagePaths, str::Dup(path));
+    VecAppend(gThumbnailPages, pageNo);
+}
+
 void CreateThumbnailForFile(MainWindow* win, FileState* ds) {
     if (!ds || !ShouldSaveThumbnail(ds) || IsBrowserCapturedThumbnail(ds->filePath)) {
         return;
@@ -3429,7 +3466,50 @@ void CreateThumbnailForFile(MainWindow* win, FileState* ds) {
         engine->AddRef();
         shared = engine;
     }
-    CreateThumbnailFromFileAsync(ds, shared);
+    CreateThumbnailFromFileAsync(ds, shared, ThumbnailPageForFileState(ds));
+}
+
+// ThumbnailsType lastread: the page of the file history entry, 1 for a
+// bookmark of a reflowable document (its pages depend on the layout)
+int ThumbnailPageForFileState(FileState* fs) {
+    if (!fs || !ThumbnailsShowLastRead()) {
+        return 1;
+    }
+    StoredPagePos pos = ParseStoredPagePos(fs->pageNo);
+    return len(pos.bookmark) > 0 ? 1 : std::max(pos.pageNo, 1);
+}
+
+// A document is being closed and ThumbnailsType is lastread: make its thumbnail
+// from the page it was left at. Called before the controller is deleted. The
+// engine is ref'd for the thumbnail thread. Not when the app is exiting: the
+// process is going away, the next open of the file makes it again
+void RefreshThumbnailOnClose(DocController* ctrl, bool skipHistory) {
+    if (!ctrl || skipHistory || gAppQuitting || gDontSaveSettings || !ThumbnailsShowLastRead() ||
+        !gSettings->showStartPage) {
+        return;
+    }
+    DisplayModel* dm = ctrl->AsFixed();
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!engine || ctrl->HasChapters()) {
+        return;
+    }
+    FileState* fs = FileHistoryFindByPath(ctrl->GetFilePath());
+    if (!fs || !str::Eq(engine->FilePath(), fs->filePath) || !ShouldRefreshThumbnail(fs) ||
+        IsBrowserCapturedThumbnail(fs->filePath)) {
+        return;
+    }
+    if (engine->isPasswordProtected && len(engine->decryptionKey) == 0) {
+        return;
+    }
+    int pageNo = std::clamp(ctrl->CurrentPageNo(), 1, std::max(engine->PageCount(), 1));
+    if (pageNo == ThumbnailPageOf(fs->filePath)) {
+        return;
+    }
+    if (len(engine->decryptionKey) > 0 && !str::Eq(fs->decryptionKey, engine->decryptionKey)) {
+        str::ReplaceWithCopy(&fs->decryptionKey, engine->decryptionKey);
+    }
+    engine->AddRef();
+    CreateThumbnailFromFileAsync(fs, engine, pageNo);
 }
 
 void DeleteCurrentFileAndOpenNext(MainWindow* win) {
@@ -4206,14 +4286,16 @@ void OnFrameKeyB(MainWindow* win, bool isShift) {
     }
 }
 
-// page 1 as the home page shows it: ThumbnailsType legacy is the top of the
-// page as wide as the frame, full the whole page scaled to fit the frame
-static Pixmap* RenderEngineThumbnail(EngineBase* engine) {
-    RectF pageRect = engine->PageMediabox(1);
+// a page (1 is the first) as the home page shows it: ThumbnailsType legacy is
+// the top of the page as wide as the frame, full and lastread the whole page
+// scaled to fit the frame
+static Pixmap* RenderEngineThumbnail(EngineBase* engine, int pageNo = 1) {
+    pageNo = std::clamp(pageNo, 1, std::max(engine->PageCount(), 1));
+    RectF pageRect = engine->PageMediabox(pageNo);
     if (pageRect.IsEmpty()) {
         return nullptr;
     }
-    pageRect = engine->Transform(pageRect, 1, 1.0f, 0);
+    pageRect = engine->Transform(pageRect, pageNo, 1.0f, 0);
     Size frame = ThumbnailFrameSize();
     float zoom = (float)frame.dx / pageRect.dx;
     if (ThumbnailsAreFullPage()) {
@@ -4221,19 +4303,21 @@ static Pixmap* RenderEngineThumbnail(EngineBase* engine) {
     } else {
         pageRect.dy = std::min(pageRect.dy, (float)frame.dy / zoom);
     }
-    pageRect = engine->Transform(pageRect, 1, 1.0f, 0, true);
-    RenderPageArgs args(1, zoom, 0, &pageRect);
+    pageRect = engine->Transform(pageRect, pageNo, 1.0f, 0, true);
+    RenderPageArgs args(pageNo, zoom, 0, &pageRect);
     return engine->RenderPage(args);
 }
 
-// the cover, or else the first page, of d->filePath. Releases d->engine
+// the cover, or else the first page, of d->filePath; with d->pageNo > 1 that
+// page of it. Releases d->engine
 static Pixmap* RenderFileThumbnail(CreateThumbnailFromFileData* d) {
     if (IsBrowserCapturedThumbnail(d->filePath)) {
         SafeEngineRelease(&d->engine);
         return nullptr;
     }
     EngineBase* engine = d->engine;
-    TempStr cover = FindCoverImageTemp(d->filePath);
+    bool wantsCover = d->pageNo <= 1;
+    TempStr cover = wantsCover ? FindCoverImageTemp(d->filePath) : TempStr();
     if (len(cover) > 0) {
         SafeEngineRelease(&d->engine);
         engine = CreateEngineForThumbnail(cover);
@@ -4241,7 +4325,7 @@ static Pixmap* RenderFileThumbnail(CreateThumbnailFromFileData* d) {
     // the cover the book itself declares, which isn't always page 1 of the
     // loaded engine (d->engine)
     bool noSiblingCover = len(cover) == 0;
-    if (noSiblingCover && GuessFileTypeFromName(d->filePath, true) == FileType::Epub) {
+    if (wantsCover && noSiblingCover && GuessFileTypeFromName(d->filePath, true) == FileType::Epub) {
         Str coverData = EpubCoverImageData(d->filePath);
         EngineBase* coverEngine = len(coverData) > 0 ? CreateEngineImageFromData(coverData) : nullptr;
         str::Free(coverData);
@@ -4258,7 +4342,7 @@ static Pixmap* RenderFileThumbnail(CreateThumbnailFromFileData* d) {
     if (!engine) {
         return nullptr;
     }
-    Pixmap* bmp = RenderEngineThumbnail(engine);
+    Pixmap* bmp = RenderEngineThumbnail(engine, d->pageNo);
     engine->Release();
     d->engine = nullptr;
     return bmp;
@@ -4314,10 +4398,11 @@ static void CreateThumbnailFromFileThread(CreateThumbnailFromFileData* d) {
 
 // create a thumbnail by loading the file with a temporary engine
 // used for lazy-loaded files that don't have a loaded controller
-static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine) {
+static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, int pageNo) {
     auto* d = new CreateThumbnailFromFileData();
     d->filePath = str::Dup(ds->filePath);
     d->engine = engine;
+    d->pageNo = pageNo;
     d->fileEBookUI = CopyFileEBookUI(ds->eBookUI);
     auto fn = MkFunc0<CreateThumbnailFromFileData>(CreateThumbnailFromFileThread, d);
     ThumbnailThreadStarted();
@@ -4328,6 +4413,7 @@ static CreateThumbnailFromFileData* NewThumbnailData(FileState* fs) {
     auto* d = new CreateThumbnailFromFileData();
     d->filePath = str::Dup(fs->filePath);
     d->fileEBookUI = CopyFileEBookUI(fs->eBookUI);
+    d->pageNo = ThumbnailPageForFileState(fs);
     return d;
 }
 
@@ -4498,6 +4584,12 @@ static void StartRegenerateThumbnails(RegenerateThumbnailsData* data) {
 // re-create those of the files that still exist on a background thread
 void OnThumbnailsTypeChanged() {
     logf("OnThumbnailsTypeChanged: '%s'\n", gSettings->thumbnailsType);
+    // full and lastread make the same size of png: the cache is emptied anyway
+    for (Str p : gThumbnailPagePaths) {
+        str::Free(p);
+    }
+    VecReset(gThumbnailPagePaths);
+    VecReset(gThumbnailPages);
     Vec<FileState*>* states = FileHistoryStates();
     if (states) {
         for (FileState* fs : *states) {
@@ -4597,6 +4689,7 @@ void CreateThumbnailFromFileFinish(CreateThumbnailFromFileData* d) {
         FileState* fs = FileHistoryFindByPath(d->filePath);
         SetThumbnail(fs, d->bmp);
         d->bmp = nullptr;
+        RememberThumbnailPage(d->filePath, d->pageNo);
         MaybeRedrawHomePage();
     }
     delete d;

@@ -37,6 +37,7 @@
 #include "SumatraCrashCommon.h"
 #endif
 #include "WindowTab.h"
+#include "FileThumbnails.h"
 
 WindowTab::WindowTab(MainWindow* win) {
     static u64 nextLifetimeId = 0;
@@ -213,6 +214,8 @@ WindowTab::~WindowTab() {
     // so doesn't need to be kept for long
     gMostRecentlyOpenedDoc = nullptr;
 #endif
+    // ThumbnailsType lastread: the thumbnail of the page it was left at
+    RefreshThumbnailOnClose(ctrl, skipHistory);
     // waits for in-flight renders off the UI thread; deletes on the UI thread
     DeleteControllerAsync(ctrl);
     ctrl = nullptr;

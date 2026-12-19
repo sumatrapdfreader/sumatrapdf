@@ -1657,10 +1657,11 @@ const globalPrefs: Field[] = [
     Str,
     "legacy",
     "how the home page thumbnail is made from a document's first page: legacy (the top of the page, " +
-      "cropped to a 212x150 frame) or full (the whole page, scaled to fit a 150x212 frame). Changing it " +
+      "cropped to a 212x150 frame), full (the whole page, scaled to fit a 150x212 frame) or lastread " +
+      "(like full, but of the page the document was last read at, updated when it is closed). Changing it " +
       "re-creates the thumbnails of the files that still exist in a background process",
   )
-    .enum(["legacy", "full"])
+    .enum(["legacy", "full", "lastread"])
     .ver("3.7"),
   field(
     "ThumbnailCacheDir",

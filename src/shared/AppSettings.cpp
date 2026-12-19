@@ -81,6 +81,8 @@ void ApplySettingsToWindowsUi();
 // workaround for OnMenuExit
 // if this flag is set, CloseWindow will not save prefs before closing the window.
 bool gDontSaveSettings = false;
+// set once the app has started to exit: its windows are closing for good
+bool gAppQuitting = false;
 
 // coalesces ScheduleSaveSettings() onto one uitask; a sync SaveSettings()
 // clears it so a pending post becomes a no-op

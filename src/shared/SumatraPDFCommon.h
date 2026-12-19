@@ -182,6 +182,8 @@ struct CreateThumbnailFromFileData {
     FileEBookUI* fileEBookUI = nullptr;
     // the regenerate batch it came from, 0 for a single thumbnail
     int batchGen = 0;
+    // the page to render, 1 is the first (or the cover); see ThumbnailsShowLastRead
+    int pageNo = 1;
     ~CreateThumbnailFromFileData() {
         str::Free(filePath);
         SafeEngineRelease(&engine);
