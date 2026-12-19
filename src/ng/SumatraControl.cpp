@@ -1801,9 +1801,12 @@ static void ExecuteControlRequest(ControlRequest* req) {
             // what holds the keys: a focused text field takes the caret keys
             gp::Window* gw = win->gpuiWin;
             int focusId = gw ? (int)gw->focusId : 0;
-            int textFocused = gw && gw->input && gw->input->focused ? 1 : 0;
-            AppendTestResult(
-                req, 0, fmt("%s focusId=%d textFocused=%d", SelectTextKeyboardResultTemp(win), focusId, textFocused));
+            gp::InputState* in = gw && gw->input && gw->input->focused ? gw->input : nullptr;
+            Str label = in ? FromGpui(in->accessibilityLabel) : Str{};
+            Str placeholder = in ? FromGpui(in->accessibilityPlaceholder) : Str{};
+            AppendTestResult(req, 0,
+                             fmt("%s focusId=%d textFocused=%d textLabel=%s textPlaceholder=%s",
+                                 SelectTextKeyboardResultTemp(win), focusId, in ? 1 : 0, label, placeholder));
             break;
         }
 
