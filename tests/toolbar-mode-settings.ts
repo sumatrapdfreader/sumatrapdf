@@ -3,13 +3,17 @@
 // ShowToolbar bools: a toolbar hidden (or shown in fullscreen) there stays so.
 //
 // View > Show > Toolbar is a submenu with the three modes, the current one
-// checked; its commands are [CmdSetToolbarMode <mode>].
+// checked; its commands are [CmdSetToolbarMode <mode>]. Under them Next Mode
+// shows F8.
+//
+// F8 saves the mode to the settings file and says which one it is in a
+// notification.
 //
 // A pinned toolbar takes room from the canvas, overlay and hide don't.
 //
 // Run: bun tests/toolbar-mode-settings.ts [--no-build] [-ng]
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { cmdId, ROOT, runStandalone, USE_NG, writeAppdata } from "./util.ts";
@@ -22,19 +26,26 @@ import {
   readMenuBarTree,
   sendCommandSync,
 } from "./win-automation.ts";
-import { type MenuItem, sleep } from "./winapi.ts";
+import { enumChildWindows, getClassName, getWindowText, isWindowVisible, type MenuItem, sleep } from "./winapi.ts";
 
 const PDF = join(ROOT, "ext", "a-zlib", "zlib.3.pdf");
 const BASE = "UiLanguage = en\nCheckForUpdates = false\nRestoreSession = false\n";
 const LEGACY = `${BASE}ShowToolbar = false\nFullscreen [\n\tShowToolbar = true\n]\n`;
 const kMinToolbarDy = 20;
 
-// the Toolbar submenu as "Show, Overlay*, Hide", * for a checked item
+const MODES = ["Show", "Overlay", "Hide"];
+const NEXT = "Next Mode\tF8";
+
+// the Toolbar submenu as "Show, Overlay*, Hide, Next Mode\tF8", * for a checked
+// item
 function toolbarItems(items: MenuItem[]): string {
   for (const it of items) {
     const subs = it.items ?? [];
     if (it.text.replace("&", "") === "Toolbar") {
-      return subs.map((s) => s.text + (s.checked ? "*" : "")).join(", ");
+      return subs
+        .filter((s) => s.text)
+        .map((s) => s.text.replace("&", "") + (s.accel ? `\t${s.accel}` : "") + (s.checked ? "*" : ""))
+        .join(", ");
     }
     const found = toolbarItems(subs);
     if (found) {
@@ -51,15 +62,31 @@ async function toolbarMenu(client: ControlClient, frame: number): Promise<string
   // TestMainMenu: path, kind, cmd, disabled, checked, title, accel
   const raw = String((await client.request(ControlCommand.TestMainMenu, []))[1] ?? "");
   const rows = raw.split("\n").map((line) => line.split("\t"));
-  const modes = rows.filter((c) => c[1] === "I" && ["Show", "Overlay", "Hide"].includes(c[5] ?? ""));
-  return modes.map((c) => c[5] + (c[4] === "1" ? "*" : "")).join(", ");
+  const items = rows.filter((c) => c[1] === "I" && [...MODES, "Next Mode"].includes((c[5] ?? "").replace("&", "")));
+  return items.map((c) => c[5]!.replace("&", "") + (c[6] ? `\t${c[6]}` : "") + (c[4] === "1" ? "*" : "")).join(", ");
+}
+
+// the text of the visible notifications; ng draws them in the frame
+async function notifText(client: ControlClient, frame: number): Promise<string> {
+  if (USE_NG) {
+    const ui = String((await client.request(ControlCommand.TestUiState, []))[1] ?? "");
+    return /notifMsg='([^']*)'/.exec(ui)?.[1] ?? "";
+  }
+  const res: string[] = [];
+  enumChildWindows(frame, (h) => {
+    if (getClassName(h) === "SumatraWgDefaultWinClass" && isWindowVisible(h)) {
+      res.push(getWindowText(h));
+    }
+    return true;
+  });
+  return res.join(" | ");
 }
 
 export async function testit(): Promise<void> {
   const dir = writeAppdata("toolbar-mode-settings", LEGACY);
   const settingsPath = join(dir, "SumatraPDF-settings.txt");
   const fails: string[] = [];
-  const { proc, client, frame } = await launchControlled(["-appdata", dir, PDF]);
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, PDF], { saveSettings: true });
   try {
     await client.waitForRenderIdle();
     const canvas = findCanvas(frame);
@@ -104,9 +131,9 @@ export async function testit(): Promise<void> {
     }
 
     const menus: [string, string][] = [
-      ["show", "Show*, Overlay, Hide"],
-      ["overlay", "Show, Overlay*, Hide"],
-      ["hide", "Show, Overlay, Hide*"],
+      ["show", `Show*, Overlay, Hide, ${NEXT}`],
+      ["overlay", `Show, Overlay*, Hide, ${NEXT}`],
+      ["hide", `Show, Overlay, Hide*, ${NEXT}`],
     ];
     for (const [mode, want] of menus) {
       await client.request(ControlCommand.TestInvokeCommand, [`CmdSetToolbarMode ${mode}`]);
@@ -126,6 +153,24 @@ export async function testit(): Promise<void> {
       if (got !== menus[2]![1]) {
         fails.push(`the menu bar has '${got}', want '${menus[2]![1]}'`);
       }
+    }
+
+    // F8 from hide is show, written to the file without waiting for an exit
+    await client.setNotificationsEnabled(true);
+    sendCommandSync(frame, cmdId("CmdToggleToolbar"));
+    const deadline = Date.now() + 5000;
+    let saved = "";
+    while (Date.now() < deadline) {
+      saved = /^Toolbar = (\w+)/m.exec(readFileSync(settingsPath, "utf8"))?.[1] ?? "";
+      if (saved === "show") break;
+      await sleep(100);
+    }
+    if (saved !== "show") {
+      fails.push(`F8: the settings file has Toolbar = '${saved}', want 'show'`);
+    }
+    const msg = await notifText(client, frame);
+    if (msg !== "Toolbar: Show") {
+      fails.push(`F8: the notification says '${msg}', want 'Toolbar: Show'`);
     }
   } finally {
     client.close();

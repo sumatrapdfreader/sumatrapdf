@@ -172,6 +172,7 @@ FileEBookUI* GetFileEBookUI(Str filePath) {
 static void TranslateMouseModeCommandNames();
 static void TranslateToolbarModeCommandNames();
 static void SetToolbarModeForWindow(MainWindow* win, int mode);
+static TempStr ToolbarModeCommandNameTemp(int mode);
 
 void SetCurrentLang(Str langCode) {
     if (len(langCode) == 0) {
@@ -3408,6 +3409,15 @@ static void SetToolbarModeForWindow(MainWindow* win, int mode) {
         ShowOrHideToolbar(w);
         ToolbarModeApplied(w);
     }
+    // overlay looks like hide until the mouse goes to the top (#6714); a
+    // second change replaces it, like a change of zoom or view
+    NotificationCreateArgs args;
+    args.groupId = kNotifZoomOrView;
+    args.timeoutMs = 2000;
+    args.win = win;
+    args.msg = ToolbarModeCommandNameTemp(mode);
+    ShowNotification(args);
+    ScheduleSaveSettings();
 }
 
 void OnMenuViewShowHideToolbar(MainWindow* win) {

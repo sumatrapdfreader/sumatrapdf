@@ -402,7 +402,7 @@ static void AppendMouseModesToMenu(MenuModel* menu) {
     MenuSetChecked(menu, MouseModeCmdId(GetMouseMode()), true);
 }
 
-// the submenu is named Toolbar: its items are just the modes
+// the submenu is named Toolbar: its items are the modes and the next one
 static void AppendToolbarModesToMenu(MenuModel* menu, BuildMenuCtx* ctx) {
     for (int mode : kToolbarModesInMenu) {
         MenuItemModel* item = MenuAppend(menu);
@@ -411,6 +411,13 @@ static void AppendToolbarModesToMenu(MenuModel* menu, BuildMenuCtx* ctx) {
         item->cmdId = ToolbarModeCmdId(mode);
         item->accel = str::Dup(ShortcutsForCmdTemp(item->cmdId, 1));
     }
+    // shows F8, which goes to the next mode (#6714)
+    MenuAppend(menu)->separator = true;
+    MenuItemModel* next = MenuAppend(menu);
+    next->title = str::Dup(Tr("&Next Mode"));
+    next->titleOwned = true;
+    next->cmdId = CmdToggleToolbar;
+    next->accel = str::Dup(ShortcutsForCmdTemp(CmdToggleToolbar, 1));
     // SetMenuChecks() does the menu bar
     if (ctx && ctx->tab && ctx->tab->win) {
         MenuSetChecked(menu, ToolbarModeCmdId(ToolbarModeForWindow(ctx->tab->win)), true);

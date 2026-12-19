@@ -326,13 +326,17 @@ static void CheckToolbarMode(HMENU m, MainWindow* win) {
                        ToolbarModeCmdId(ToolbarModeForWindow(win)), MF_BYCOMMAND);
 }
 
-// the submenu is named Toolbar: its items are just the modes
+// the submenu is named Toolbar: its items are the modes and the next one
 static void AppendToolbarModesToMenu(HMENU m, BuildMenuCtx* ctx) {
     for (int mode : kToolbarModesInMenu) {
         int cmdId = ToolbarModeCmdId(mode);
         TempStr s = AppendAccelKeyToMenuStringTemp(ToolbarModeDisplayName(mode), cmdId);
         AppendMenuW(m, MF_STRING, (UINT_PTR)cmdId, CWStrTemp(s));
     }
+    // shows F8, which goes to the next mode (#6714)
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    TempStr next = AppendAccelKeyToMenuStringTemp(Tr("&Next Mode"), CmdToggleToolbar);
+    AppendMenuW(m, MF_STRING, (UINT_PTR)CmdToggleToolbar, CWStrTemp(next));
     // MenuUpdateStateForWindow() does the menu bar
     if (ctx && ctx->tab && ctx->tab->win) {
         CheckToolbarMode(m, ctx->tab->win);
