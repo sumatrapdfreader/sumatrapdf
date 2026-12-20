@@ -8,13 +8,19 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
-import { assemblePdf, EXE, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
-import { ensureModifierKeysUp, findCanvas, waitForFrame } from "./win-automation.ts";
+import { assemblePdf, cmdId, EXE, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
+import { ensureModifierKeysUp, findCanvas, sendCommandSync, waitForFrame } from "./win-automation.ts";
 import {
+  clientToScreen,
   getClientRect,
+  getCurrentCursor,
+  getCursorPos,
+  hasInteractiveDesktop,
   MK_LBUTTON,
   packCoords,
+  raiseProcessWindows,
   sendMessage,
+  setCursorPos,
   sleep,
   WM_LBUTTONDBLCLK,
   WM_LBUTTONDOWN,
@@ -39,7 +45,7 @@ DefaultZoom = fit width
 // three pages covered in lines of text, so the canvas center is over text
 function makePdf(): string {
   const words = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
-  let content = "BT /F1 28 Tf 28 TL 20 770 Td\n";
+  let content = "BT /F1 28 Tf 28 TL 80 770 Td\n";
   for (let i = 0; i < 28; i++) {
     content += `(${words}) Tj T*\n`;
   }
@@ -90,6 +96,46 @@ async function canvasCenter(pid: number): Promise<{ canvas: number; x: number; y
   return { canvas, x: Math.floor((rc.right - rc.left) / 2), y: Math.floor((rc.bottom - rc.top) / 2) };
 }
 
+// #6732: compare handles within one process, since custom cursors belong to the app.
+async function checkPanCursor(pid: number, mode: string): Promise<void> {
+  const { canvas, x, y } = await canvasCenter(pid);
+  raiseProcessWindows(pid);
+  const old = getCursorPos();
+  async function hover(px: number) {
+    const pos = clientToScreen(canvas, px, y);
+    setCursorPos(pos.x, pos.y);
+    sendMessage(canvas, WM_MOUSEMOVE, 0, packCoords(px, y));
+    await sleep(200 * SLOW_BUILD_FACTOR);
+    return getCurrentCursor();
+  }
+  try {
+    const text = await hover(x);
+    const margin = Math.floor(x / 8);
+    const open = await hover(margin);
+    const pt = packCoords(margin, y);
+    sendMessage(canvas, WM_LBUTTONDOWN, MK_LBUTTON, pt);
+    await sleep(150 * SLOW_BUILD_FACTOR);
+    const closed = getCurrentCursor();
+    sendMessage(canvas, WM_LBUTTONUP, 0, pt);
+    await sleep(150 * SLOW_BUILD_FACTOR);
+    const released = getCurrentCursor();
+    const frame = await waitForFrame(pid);
+    sendCommandSync(frame, cmdId("CmdZoomFitPageAndSinglePage"));
+    await sleep(200 * SLOW_BUILD_FACTOR);
+    const fitted = await hover(x);
+    sendCommandSync(frame, cmdId("CmdZoomFitWidthAndContinuous"));
+    await sleep(200 * SLOW_BUILD_FACTOR);
+    if (fitted === open) {
+      throw new Error(mode + ": open hand on a page that fits");
+    }
+    if (!open || !closed || open === closed || released !== open || (mode === "hand") !== (text === open)) {
+      throw new Error(`${mode}: text=${text} hover=${open} pressed=${closed} released=${released}`);
+    }
+  } finally {
+    setCursorPos(old.x, old.y);
+  }
+}
+
 // left drag from the canvas center up by kDragDy and left by kDragDx pixels
 async function dragUp(pid: number): Promise<void> {
   const { canvas, x, y } = await canvasCenter(pid);
@@ -138,6 +184,9 @@ async function runMode(mode: string, pdf: string): Promise<Result> {
     async (client, proc) => {
       await client.setNotificationsEnabled(false);
       res.zooms.push(await zoom(client));
+      if ((mode === "default" || mode === "hand") && process.platform === "win32" && hasInteractiveDesktop()) {
+        await checkPanCursor(proc.pid!, mode);
+      }
       const before = await scrollY(client);
       await dragUp(proc.pid!);
       await sleep(300 * SLOW_BUILD_FACTOR);

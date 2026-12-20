@@ -124,6 +124,7 @@ enum class NativeCursor {
     None,
     // the hand of a drag-pan (orig's gCursorDrag)
     Drag,
+    OpenHand,
     LaserPointer,
     TextAnnotationPlacement,
     InkAnnotationPlacement,

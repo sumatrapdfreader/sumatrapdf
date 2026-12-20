@@ -2001,6 +2001,30 @@ MouseMode GetMouseMode() {
     return gMouseMode;
 }
 
+static bool CanPanPage(DisplayModel* dm) {
+    return dm->CanScrollLeft() || dm->CanScrollRight() || dm->CanScrollUp() || dm->CanScrollDown();
+}
+
+bool ShowDragHand(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    return win->annotationBeingDragged || (dm && CanPanPage(dm));
+}
+
+// Called after links, annotations and other tools have had first pick.
+PageCursor GetPageCursor(DisplayModel* dm, Point pt, int pageNo) {
+    MouseMode mode = GetMouseMode();
+    if (mode == MouseMode::Zoom) {
+        return PageCursor::Zoom;
+    }
+    if (!dm->ValidPageNo(pageNo)) {
+        return PageCursor::Arrow;
+    }
+    if (mode == MouseMode::Select || (mode == MouseMode::Default && dm->IsOverText(pt))) {
+        return PageCursor::Text;
+    }
+    return CanPanPage(dm) ? PageCursor::OpenHand : PageCursor::Arrow;
+}
+
 void SetMouseMode(MouseMode mode) {
     gMouseMode = mode;
     if (mode == MouseMode::Zoom) {

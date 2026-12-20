@@ -12,7 +12,10 @@ void LaserPointerDotPixels(u32* pixels, int size);
 void MagnifierCursorPixels(u32* pixels, int size);
 Point MagnifierCursorHotSpot(int size);
 
+void OpenHandCursorPixels(u32* pixels, int size);
+
 #if OS_WIN
+HCURSOR GetOpenHandCursor();
 HCURSOR GetLaserPointerCursor();
 HCURSOR GetMagnifierCursor();
 void DeleteLaserPointerCursor();

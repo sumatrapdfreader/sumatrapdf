@@ -216,6 +216,8 @@ static int PlacementCursorDipSize() {
 
 static bool RenderNativeCursor(CursorPixels& px, NativeCursor cursor, int size, Color color) {
     switch (cursor) {
+        case NativeCursor::OpenHand:
+            return DrawnCursorPixels(px, size, OpenHandCursorPixels, Point(size / 2, size / 2));
         case NativeCursor::Drag:
             return DragHandPixels(px, size);
         case NativeCursor::LaserPointer:

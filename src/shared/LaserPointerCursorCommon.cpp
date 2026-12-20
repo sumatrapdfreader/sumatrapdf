@@ -5,6 +5,39 @@
 
 #include "LaserPointerCursor.h"
 
+// Open palm for panning. Match the black outline and white fill of dragcursor.cur.
+void OpenHandCursorPixels(u32* pixels, int size) {
+    static const char* rows[] = {
+        "       ##",          //
+        "    ## #o# ##",      //
+        "   #oo##o##oo#",     //
+        "   #oo##o##oo# ##",  //
+        "    #oo#o#oo# #oo#", //
+        "    #oo#o#oo##oo#",  //
+        " ## #ooooooo#oo#",   //
+        "#oo##oooooooooo#",   //
+        "#ooooooooooooo#",    //
+        " #oooooooooooo#",    //
+        "  #oooooooooo#",     //
+        "   #ooooooooo#",     //
+        "    #ooooooo#",      //
+        "     #oooooo#",      //
+        "     #oooooo#",      //
+        "     ########",      //
+    };
+    float scale = 32.f / (float)size;
+    for (int y = 0; y < size; y++) {
+        int sy = (int)((y + 0.5f) * scale) - 8;
+        const char* row = sy >= 0 && sy < (int)dimof(rows) ? rows[sy] : "";
+        int n = (int)strlen(row);
+        for (int x = 0; x < size; x++) {
+            int sx = (int)((x + 0.5f) * scale) - 7;
+            char c = sx >= 0 && sx < n ? row[sx] : ' ';
+            pixels[y * size + x] = c == '#' ? 0xff000000 : c == 'o' ? 0xffffffff : 0;
+        }
+    }
+}
+
 // A laser dot: a white-hot center inside a saturated red core, surrounded by a
 // glow that fades to transparent so the dot is visible on light and dark pages
 // alike. Writes size*size premultiplied 0xAARRGGBB pixels, top row first.

@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 struct MainWindow;
+struct DisplayModel;
 struct CustomCommand;
 
 // MouseMode setting, in its order
@@ -12,6 +13,15 @@ enum class MouseMode {
     Zoom,
 };
 
+enum class PageCursor {
+    Arrow,
+    Text,
+    OpenHand,
+    Zoom,
+};
+
+bool ShowDragHand(MainWindow* win);
+PageCursor GetPageCursor(DisplayModel* dm, Point pt, int pageNo);
 MouseMode GetMouseMode();
 void SetMouseMode(MouseMode mode);
 void CreateMouseModeCommands();

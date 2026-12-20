@@ -524,7 +524,12 @@ void CanvasSetCursor(MainWindow* win, int cursorKind) {
 // The kind is what shows where gpui cannot draw an image (X11 without
 // libXcursor).
 void CanvasSetNativeCursor(MainWindow* win, NativeCursor cursor) {
-    auto kind = cursor == NativeCursor::Drag ? gp::CursorKind::OpenHand : gp::CursorKind::Crosshair;
+    auto kind = gp::CursorKind::Crosshair;
+    if (cursor == NativeCursor::Drag) {
+        kind = gp::CursorKind::ClosedHand;
+    } else if (cursor == NativeCursor::OpenHand) {
+        kind = gp::CursorKind::OpenHand;
+    }
     bool changed = win->nativeCursor != cursor || win->canvasCursor != (int)kind;
     win->canvasCursor = (int)kind;
     win->nativeCursor = cursor;
@@ -1833,7 +1838,7 @@ static void StartMouseDrag(MainWindow* win, int x, int y, bool right = false) {
     win->dragRightClick = right;
     win->dragPrevPos = Point(x, y);
     // orig's gCursorDrag
-    if (!SetLaserPointerCursor(win)) {
+    if (!SetLaserPointerCursor(win) && ShowDragHand(win)) {
         CanvasSetNativeCursor(win, NativeCursor::Drag);
     }
 }
@@ -1983,25 +1988,21 @@ void DeleteLinkTooltip(MainWindow* win) {
 
 // the cursor over the page where nothing (link, annotation, form field)
 // wants its own. MouseMode says what a drag does, and so what it shows.
-static void SetTextOrArrowCursor(MainWindow* win, DisplayModel* dm, Point pt) {
-    switch (GetMouseMode()) {
-        case MouseMode::Hand:
-            CanvasSetNativeCursor(win, NativeCursor::Drag);
-            return;
-        case MouseMode::Zoom:
-            CanvasSetNativeCursor(win, NativeCursor::Magnifier);
-            return;
-        case MouseMode::Select:
-            // a drag selects text from anywhere on a page (#6697)
-            if (dm->ValidPageNo(dm->GetPageNoByPoint(pt))) {
-                CanvasSetCursor(win, kCurIBeam);
-                return;
-            }
+static void SetPageCursor(MainWindow* win, DisplayModel* dm, Point pt, int pageNo) {
+    switch (GetPageCursor(dm, pt, pageNo)) {
+        case PageCursor::OpenHand:
+            CanvasSetNativeCursor(win, NativeCursor::OpenHand);
             break;
-        default:
+        case PageCursor::Zoom:
+            CanvasSetNativeCursor(win, NativeCursor::Magnifier);
+            break;
+        case PageCursor::Text:
+            CanvasSetCursor(win, kCurIBeam);
+            break;
+        case PageCursor::Arrow:
+            CanvasSetCursor(win, kCurArrow);
             break;
     }
-    CanvasSetCursor(win, dm->IsOverText(pt) ? kCurIBeam : kCurArrow);
 }
 
 // defined with the annotation half below
@@ -2051,7 +2052,7 @@ static void OnSetCursorMouseNone(MainWindow* win, Point pt) {
         if (annotEditHover) {
             CanvasSetCursor(win, kCurHand);
         } else {
-            SetTextOrArrowCursor(win, dm, pt);
+            SetPageCursor(win, dm, pt, pageNo);
         }
         DeleteLinkTooltip(win);
         return;
@@ -2076,7 +2077,7 @@ static void OnSetCursorMouseNone(MainWindow* win, Point pt) {
     if (annotEditHover || pageEl->Is(kindPageElementDest)) {
         CanvasSetCursor(win, kCurHand);
     } else {
-        SetTextOrArrowCursor(win, dm, pt);
+        SetPageCursor(win, dm, pt, pageNo);
     }
 }
 
@@ -2160,7 +2161,11 @@ static void OnSetCursor(MainWindow* win, Point pt) {
     switch (win->mouseAction) {
         case MouseAction::Dragging:
             // orig's gCursorDrag, the hand of dragcursor.cur
-            CanvasSetNativeCursor(win, NativeCursor::Drag);
+            if (ShowDragHand(win)) {
+                CanvasSetNativeCursor(win, NativeCursor::Drag);
+            } else {
+                CanvasSetCursor(win, kCurArrow);
+            }
             return;
         case MouseAction::Scrolling:
             CanvasSetCursor(win, kCurSizeAll);
@@ -3451,6 +3456,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
 
     win->mouseAction = MouseAction::None;
 
+    if (ma == MouseAction::Dragging) {
+        OnSetCursor(win, Point(x, y));
+    }
     Point pt(x, y);
     int pageNo = dm->GetPageNoByPoint(pt);
     PointF ptPage = dm->CvtFromScreen(pt, pageNo);
@@ -4628,7 +4636,7 @@ static void OnMouseRightButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y, boo
 
     win->mouseAction = MouseAction::None;
     win->dragStartPending = false;
-    CanvasSetCursor(win, kCurArrow);
+    OnSetCursor(win, Point(x, y));
 
     if (didDragMouse) {
         /* pass */;

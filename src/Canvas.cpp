@@ -945,7 +945,7 @@ static void StartMouseDrag(MainWindow* win, int x, int y, bool right = false) {
     win->mouseAction = MouseAction::Dragging;
     win->dragRightClick = right;
     win->dragPrevPos = Point(x, y);
-    if (GetCursor() && !SetLaserPointerCursor(win)) {
+    if (GetCursor() && !SetLaserPointerCursor(win) && ShowDragHand(win)) {
         SetCursor(gCursorDrag);
     }
 }
@@ -2092,8 +2092,6 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
                 UpdateDraggedLineOrVertex(win, dm, x, y, key);
             }
             StopAnnotationResize(win, !didDragMouse);
-            // Trigger cursor update after resize
-            SendMessageW(win->hwndCanvas, WM_SETCURSOR, 0, 0);
         } else {
             StopMouseDrag(win, x, y, !didDragMouse);
         }
@@ -2121,6 +2119,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
 
     win->mouseAction = MouseAction::None;
 
+    if (ma == MouseAction::Dragging) {
+        SendMessageW(win->hwndCanvas, WM_SETCURSOR, 0, 0);
+    }
     Point pt(x, y);
     int pageNo = dm->GetPageNoByPoint(pt);
     PointF ptPage = dm->CvtFromScreen(pt, pageNo);
@@ -2520,6 +2521,7 @@ static void OnMouseRightButtonUp(MainWindow* win, int x, int y, WPARAM key) {
     StopMouseDrag(win, x, y, !didDragMouse);
 
     win->mouseAction = MouseAction::None;
+    SendMessageW(win->hwndCanvas, WM_SETCURSOR, 0, 0);
 
     if (didDragMouse) {
         /* pass */;
@@ -3632,32 +3634,27 @@ static void OnPaintDocument(MainWindow* win) {
 
 // the cursor over the page where nothing (link, annotation, form field)
 // wants its own. MouseMode says what a drag does, and so what it shows.
-static void SetTextOrArrorCursor(DisplayModel* dm, Point pt) {
-    switch (GetMouseMode()) {
-        case MouseMode::Hand:
-            SetCursor(gCursorDrag);
-            return;
-        case MouseMode::Zoom:
+static void SetPageCursor(DisplayModel* dm, Point pt, int pageNo) {
+    switch (GetPageCursor(dm, pt, pageNo)) {
+        case PageCursor::OpenHand:
+            if (HCURSOR cur = GetOpenHandCursor()) {
+                SetCursor(cur);
+                return;
+            }
+            break;
+        case PageCursor::Zoom:
             if (HCURSOR cur = GetMagnifierCursor()) {
                 SetCursor(cur);
                 return;
             }
             break;
-        case MouseMode::Select:
-            // a drag selects text from anywhere on a page (#6697)
-            if (dm->ValidPageNo(dm->GetPageNoByPoint(pt))) {
-                SetCursorCached(IDC_IBEAM);
-                return;
-            }
-            break;
-        default:
+        case PageCursor::Text:
+            SetCursorCached(IDC_IBEAM);
+            return;
+        case PageCursor::Arrow:
             break;
     }
-    if (dm->IsOverText(pt)) {
-        SetCursorCached(IDC_IBEAM);
-    } else {
-        SetCursorCached(IDC_ARROW);
-    }
+    SetCursorCached(IDC_ARROW);
 }
 
 // TODO: this gets called way too often
@@ -3718,7 +3715,7 @@ static LRESULT OnSetCursorMouseNone(MainWindow* win, HWND hwnd) {
         if (annotEditHover) {
             SetCursorCached(IDC_HAND);
         } else {
-            SetTextOrArrorCursor(dm, pt);
+            SetPageCursor(dm, pt, pageNo);
         }
         win->DeleteToolTip();
         return TRUE;
@@ -3748,7 +3745,7 @@ static LRESULT OnSetCursorMouseNone(MainWindow* win, HWND hwnd) {
     if (annotEditHover || pageEl->Is(kindPageElementDest)) {
         SetCursorCached(IDC_HAND);
     } else {
-        SetTextOrArrorCursor(dm, pt);
+        SetPageCursor(dm, pt, pageNo);
     }
     return TRUE;
 }
@@ -3813,8 +3810,10 @@ static LRESULT OnSetCursor(MainWindow* win, HWND hwnd) {
         case MouseAction::Dragging:
             if (win->annotationBeingResized) {
                 SetCursorCached(GetCursorForResizeHandle((ResizeHandle)win->resizeHandle));
-            } else {
+            } else if (ShowDragHand(win)) {
                 SetCursor(gCursorDrag);
+            } else {
+                SetCursorCached(IDC_ARROW);
             }
             return TRUE;
         case MouseAction::Scrolling:

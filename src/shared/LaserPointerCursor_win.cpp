@@ -63,6 +63,7 @@ struct DrawnCursor {
 
 static DrawnCursor gCursorLaserPointer;
 static DrawnCursor gCursorMagnifier;
+static DrawnCursor gCursorOpenHand;
 
 // the cursor is sized for the DPI of the window it's shown in, so it's
 // re-created when the canvas moves to a monitor with a different scaling
@@ -84,13 +85,16 @@ static HCURSOR GetDrawnCursor(DrawnCursor& c, void (*draw)(u32*, int), Point (*h
     return cur;
 }
 
-// the hotspot is the center of the dot, unlike an arrow's tip
-static Point LaserPointerHotSpot(int size) {
+static Point CenterHotSpot(int size) {
     return Point(size / 2, size / 2);
 }
 
 HCURSOR GetLaserPointerCursor() {
-    return GetDrawnCursor(gCursorLaserPointer, LaserPointerDotPixels, LaserPointerHotSpot);
+    return GetDrawnCursor(gCursorLaserPointer, LaserPointerDotPixels, CenterHotSpot);
+}
+
+HCURSOR GetOpenHandCursor() {
+    return GetDrawnCursor(gCursorOpenHand, OpenHandCursorPixels, CenterHotSpot);
 }
 
 HCURSOR GetMagnifierCursor() {
@@ -107,4 +111,5 @@ static void DeleteDrawnCursor(DrawnCursor& c) {
 void DeleteLaserPointerCursor() {
     DeleteDrawnCursor(gCursorLaserPointer);
     DeleteDrawnCursor(gCursorMagnifier);
+    DeleteDrawnCursor(gCursorOpenHand);
 }
