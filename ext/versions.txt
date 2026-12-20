@@ -133,9 +133,9 @@ dav1d           1.5.5      2026-11-17
   https://code.videolan.org/videolan/dav1d
   https://code.videolan.org/videolan/dav1d/-/tags/1.5.5
 
-heicdec         dist       2026-12-20
+heicdec         dist       2026-12-21
   https://github.com/kjk/heicdec
-  commit c5154cc98ae42bf34d7b5597e0456e03d6f68bc2
+  commit adba7d0fe60a2dc0455a5290e624e811825b4785
   amalgamated dist/heic.c + dist/heic.h only
   HEVC pure-C; AV1 via dav1d; unci via zlib/brotli when present.
   Build flags: HEIC_HAVE_DAV1D, HEIC_HAVE_ZLIB, HEIC_HAVE_BROTLI.

@@ -1815,43 +1815,40 @@ static void box_iter_init(heic_box_iter *it, const uint8_t *data, size_t len)
 
 static int box_iter_next(heic_box_iter *it, heic_box *out)
 {
-    size_t off, header_size;
+    size_t off, remaining, header_size;
     uint32_t size32;
     uint64_t size;
     heic_fourcc type;
-    size_t size_usize, box_end;
 
     if (!it || !out) return 0;
     off = it->offset;
-    if (off + 8 > it->len) return 0;
+    if (off > it->len) return 0;
+    remaining = it->len - off;
+    if (remaining < 8) return 0;
 
     size32 = heic_rb32(it->data + off);
     type = heic_read_fcc(it->data + off + 4);
 
     if (size32 == 1) {
-        if (off + 16 > it->len) return 0;
+        if (remaining < 16) return 0;
         size = heic_rb64(it->data + off + 8);
         header_size = 16;
     } else if (size32 == 0) {
-        size = (uint64_t)(it->len - off);
+        size = remaining;
         header_size = 8;
     } else {
         size = size32;
         header_size = 8;
     }
 
-    if (size < header_size) return 0;
-    size_usize = (size_t)size;
-    if ((uint64_t)size_usize != size) return 0;
-    box_end = off + size_usize;
-    if (box_end > it->len) return 0;
+    if (size < header_size || size > remaining) return 0;
 
     out->type = type;
     out->size = size;
     out->content_off = off + header_size;
     out->content = it->data + off + header_size;
-    out->content_len = size_usize - header_size;
-    it->offset = box_end;
+    out->content_len = (size_t)size - header_size;
+    it->offset = off + (size_t)size;
     return 1;
 }
 
