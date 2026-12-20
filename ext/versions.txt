@@ -69,9 +69,9 @@ libjpeg-turbo   3.2.1      2026-10-27
   vendored src/ + simd/ (x86/x86-64 NASM); jconfig.h, jconfigint.h, jversion.h
   hand-generated (v8 API). See ext/libjpeg-turbo/src/jconfig.h
 
-djvudec         main       2026-11-24
+djvudec         main       2026-12-20
   https://github.com/kjk/djvudec
-  commit b97d8c7d39a8aa8bffa766f0813e48135e7434e9
+  commit 7624a03764bcbd8ce91cfb4ce1faa78d1227d198
   amalgamated dist/djvu.c + dist/djvu.h only
 
 libwebp         1.6.0      2025-06-30
@@ -133,9 +133,9 @@ dav1d           1.5.5      2026-11-17
   https://code.videolan.org/videolan/dav1d
   https://code.videolan.org/videolan/dav1d/-/tags/1.5.5
 
-heicdec         dist       2026-12-02
+heicdec         dist       2026-12-20
   https://github.com/kjk/heicdec
-  commit 8f1de636dc5e3deb5b3d805e36781f193242a78e
+  commit c5154cc98ae42bf34d7b5597e0456e03d6f68bc2
   amalgamated dist/heic.c + dist/heic.h only
   HEVC pure-C; AV1 via dav1d; unci via zlib/brotli when present.
   Build flags: HEIC_HAVE_DAV1D, HEIC_HAVE_ZLIB, HEIC_HAVE_BROTLI.
@@ -145,9 +145,9 @@ darkmodelib     0.76.0     2026-08-23
   https://github.com/ozone10/win32-darkmodelib
   https://github.com/ozone10/win32-darkmodelib/commit/25298e8a92ed0fac8e17b3e6878df5bbd7a5d699
 
-jxldec          dist       2026-12-07
+jxldec          dist       2026-12-20
   https://github.com/kjk/jxldec
-  commit 664a760e3b1bf9c4e32f054d11a4a38807ca418d
+  commit d7b3ff38e0afcb615a3320c4cbbf603c610cc136
   amalgamated dist/jxl.c + dist/jxl.h only
   Replaces libjxl + highway + skcms for JPEG XL decode.
 

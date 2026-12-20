@@ -2963,6 +2963,9 @@ const int16_t djvu_iw44_zigzag[1024] = {
 };
 
 #include <limits.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3009,7 +3012,7 @@ static const int iwquant[16] = {
 typedef struct {
     djvu_ctx *ctx;
     iw_map *map;
-    int8_t coeff_state[256];
+    unsigned eligible;
     int8_t bucket_state[16];
     uint8_t ctx_start[32];
     uint8_t ctx_bucket[10][8];
@@ -3661,21 +3664,17 @@ static int is_null_slice(iw_codec *c, int bit, int band)
     int i, thr;
     (void)bit;
     if (band == 0) {
-        int is_null = 1;
+        unsigned mask = 0;
         for (i = 0; i < 16; i++) {
             int threshold = c->quant_low[i];
-            c->coeff_state[i] = 1;
-            if (threshold > 0 && threshold < 32768) {
-                is_null = 0;
-                c->coeff_state[i] = 0;
-            }
+            if (threshold > 0 && threshold < 32768) mask |= 1u << i;
         }
-        return is_null;
+        c->eligible = mask;
+        return mask == 0;
     }
     thr = c->quant_high[band];
     if (thr <= 0 || thr >= 32768) return 1;
-    for (i = 0; i < (band_size[band] << 4); i++)
-        c->coeff_state[i] = 0;
+    c->eligible = 0xffffu;
     return 0;
 }
 
@@ -3752,44 +3751,66 @@ static inline int iw_zp_dec_iw(djvu_zp *DJVU_RESTRICT zp,
     return 0;
 }
 
+static inline unsigned iw_active_mask(const int16_t *p)
+{
+#ifdef DJVU_IW44_SSE2
+    __m128i lo = _mm_loadu_si128((const __m128i *)p);
+    __m128i hi = _mm_loadu_si128((const __m128i *)(p + 8));
+
+    __m128i zeros = _mm_cmpeq_epi8(_mm_packs_epi16(lo, hi), _mm_setzero_si128());
+    return (unsigned)_mm_movemask_epi8(zeros) ^ 0xffffu;
+#else
+    unsigned mask = 0;
+    int i;
+    for (i = 0; i < 16; i++) mask |= (unsigned)(p[i] != 0) << i;
+    return mask;
+#endif
+}
+
+static inline int iw_first_bit(unsigned mask)
+{
+#ifdef _MSC_VER
+    unsigned long index;
+    _BitScanForward(&index, mask);
+    return (int)index;
+#elif defined(__GNUC__) || defined(__clang__)
+    return __builtin_ctz(mask);
+#else
+    int i = 0;
+    while (!(mask & 1)) { mask >>= 1; i++; }
+    return i;
+#endif
+}
+
+static inline int iw_count16(unsigned x)
+{
+    x -= (x >> 1) & 0x5555u;
+    x = (x & 0x3333u) + ((x >> 2) & 0x3333u);
+    x = (x + (x >> 4)) & 0x0f0fu;
+    return (int)((x + (x >> 8)) & 31u);
+}
+
 static void decode_buckets(iw_codec *c, djvu_zp *zp, int bit, int band,
                            iw_block *blk, int fbucket, int nbucket)
 {
     int thres = c->quant_high[band];
     int bbstate = 0;
-    int8_t *DJVU_RESTRICT cstate = c->coeff_state;
+    unsigned active[16];
+    const unsigned eligible = c->eligible;
     int8_t *DJVU_RESTRICT bstate = c->bucket_state;
     int16_t *pbuck[16];
-    int cidx = 0, buckno, i;
+    int buckno, i;
     uint32_t a, fence;
     const int band0 = (band == 0);
 
     (void)bit;
 
-    for (buckno = 0; buckno < nbucket; buckno++)
-        pbuck[buckno] = blk->buckets[fbucket + buckno];
-
-    for (buckno = 0; buckno < nbucket; buckno++, cidx += 16) {
-        int bstatetmp = 0;
-        int16_t *pcoeff = pbuck[buckno];
-        if (pcoeff == NULL) {
-            bstatetmp = 8;
-        } else if (!band0) {
-
-            for (i = 0; i < 16; i++) {
-                int cstatetmp = pcoeff[i] != 0 ? 2 : 8;
-                cstate[cidx + i] = (int8_t)cstatetmp;
-                bstatetmp |= cstatetmp;
-            }
-        } else {
-            for (i = 0; i < 16; i++) {
-                int cstatetmp = cstate[cidx + i] & 1;
-                if (cstatetmp == 0)
-                    cstatetmp |= (pcoeff[i] != 0) ? 2 : 8;
-                cstate[cidx + i] = (int8_t)cstatetmp;
-                bstatetmp |= cstatetmp;
-            }
-        }
+    for (buckno = 0; buckno < nbucket; buckno++) {
+        int16_t *p = blk->buckets[fbucket + buckno];
+        unsigned mask = p ? iw_active_mask(p) & eligible : 0;
+        int bstatetmp = (mask ? 2 : 0) | (mask != eligible ? 8 : 0);
+        pbuck[buckno] = p;
+        active[buckno] = mask;
         bstate[buckno] = (int8_t)bstatetmp;
         bbstate |= bstatetmp;
     }
@@ -3826,11 +3847,12 @@ static void decode_buckets(iw_codec *c, djvu_zp *zp, int bit, int band,
     }
 
     if ((bbstate & 4) != 0) {
-        cidx = 0;
-        for (buckno = 0; buckno < nbucket; buckno++, cidx += 16) {
+        for (buckno = 0; buckno < nbucket; buckno++) {
             if ((bstate[buckno] & 4) != 0) {
                 int16_t *pcoeff = pbuck[buckno];
-                int gotcha = 0, maxgotcha = 7;
+
+                unsigned pending = eligible ^ active[buckno];
+                int gotcha = iw_count16(pending);
                 if (pcoeff == NULL) {
                     pcoeff = block_get_init(c->ctx, c->map, blk, fbucket + buckno);
                     pbuck[buckno] = pcoeff;
@@ -3839,60 +3861,49 @@ static void decode_buckets(iw_codec *c, djvu_zp *zp, int bit, int band,
                         zp->fence = fence;
                         return;
                     }
-                    for (i = 0; i < 16; i++)
-                        if ((cstate[cidx + i] & 1) == 0) cstate[cidx + i] = 8;
                 }
-                for (i = 0; i < 16; i++)
-                    if ((cstate[cidx + i] & 8) != 0) gotcha++;
-                for (i = 0; i < 16; i++) {
-                    if ((cstate[cidx + i] & 8) != 0) {
-                        int ctx, coeff, halfthres;
+                for (; pending; pending &= pending - 1) {
+                    int ctx = gotcha < 7 ? gotcha : 7;
+                    i = iw_first_bit(pending);
+                    if ((bstate[buckno] & 2) != 0) ctx |= 8;
+                    if (iw_zp_dec(zp, &a, &fence, &c->ctx_start[ctx]) != 0) {
                         int t = band0 ? c->quant_low[i] : thres;
-                        ctx = (gotcha >= maxgotcha) ? maxgotcha : gotcha;
-                        if ((bstate[buckno] & 2) != 0) ctx |= 8;
-                        if (iw_zp_dec(zp, &a, &fence, &c->ctx_start[ctx]) != 0) {
-                            cstate[cidx + i] |= 4;
-                            halfthres = t >> 1;
-                            coeff = (t + halfthres) - (halfthres >> 2);
-                            {
-                                int neg = -iw_zp_dec_iw(zp, &a, &fence);
-                                pcoeff[i] = (int16_t)((coeff ^ neg) - neg);
-                            }
-                        }
-                        if ((cstate[cidx + i] & 4) != 0) gotcha = 0;
-                        else if (gotcha > 0) gotcha--;
-                    }
+                        int halfthres = t >> 1;
+                        int coeff = (t + halfthres) - (halfthres >> 2);
+                        int neg = -iw_zp_dec_iw(zp, &a, &fence);
+                        pcoeff[i] = (int16_t)((coeff ^ neg) - neg);
+                        gotcha = 0;
+                    } else if (gotcha > 0) gotcha--;
                 }
             }
         }
     }
 
     if ((bbstate & 2) != 0) {
-        cidx = 0;
-        for (buckno = 0; buckno < nbucket; buckno++, cidx += 16) {
+        for (buckno = 0; buckno < nbucket; buckno++) {
             if ((bstate[buckno] & 2) != 0) {
                 int16_t *pcoeff = pbuck[buckno];
-                for (i = 0; i < 16; i++) {
-                    if ((cstate[cidx + i] & 2) != 0) {
-                        int coeff = pcoeff[i];
-                        int t = band0 ? c->quant_low[i] : thres;
-                        if (coeff < 0) coeff = -coeff;
-                        if (coeff <= (3 * t)) {
-                            coeff += (t >> 2);
-                            if (iw_zp_dec(zp, &a, &fence, &c->ctx_mant) != 0)
-                                coeff += (t >> 1);
-                            else
-                                coeff = (coeff - t) + (t >> 1);
-                        } else {
-                            if (iw_zp_dec_iw(zp, &a, &fence) != 0)
-                                coeff += (t >> 1);
-                            else
-                                coeff = (coeff - t) + (t >> 1);
-                        }
-                        {
-                            int neg = -(pcoeff[i] < 0);
-                            pcoeff[i] = (int16_t)((coeff ^ neg) - neg);
-                        }
+                unsigned mask;
+                for (mask = active[buckno]; mask; mask &= mask - 1) {
+                    i = iw_first_bit(mask);
+                    int coeff = pcoeff[i];
+                    int t = band0 ? c->quant_low[i] : thres;
+                    if (coeff < 0) coeff = -coeff;
+                    if (coeff <= (3 * t)) {
+                        coeff += (t >> 2);
+                        if (iw_zp_dec(zp, &a, &fence, &c->ctx_mant) != 0)
+                            coeff += (t >> 1);
+                        else
+                            coeff = (coeff - t) + (t >> 1);
+                    } else {
+                        if (iw_zp_dec_iw(zp, &a, &fence) != 0)
+                            coeff += (t >> 1);
+                        else
+                            coeff = (coeff - t) + (t >> 1);
+                    }
+                    {
+                        int neg = -(pcoeff[i] < 0);
+                        pcoeff[i] = (int16_t)((coeff ^ neg) - neg);
                     }
                 }
             }
@@ -4285,6 +4296,53 @@ int djvu_iw44_render_rgb_raw(iw_pixmap *pm, uint8_t *rgb, int bgr)
 #define FRACSIZE2 (FRACSIZE >> 1)
 #define FRACMASK (FRACSIZE - 1)
 
+#ifndef DJVU_SCALER_NEON
+static const uint8_t scaler_phase3[3] = { 0, 6, 11 };
+#endif
+static const uint8_t scaler_phase4[4] = { 2, 6, 10, 14 };
+static const uint8_t scaler_phase12[12] = { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 };
+
+#if defined(DJVU_SCALER_SSE2) && (defined(_M_X64) || defined(_M_IX86) || \
+    defined(__x86_64__) || defined(__i386__))
+#include <tmmintrin.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+#define SCALER_SSSE3 __attribute__((target("ssse3")))
+#elif defined(_MSC_VER)
+#define SCALER_SSSE3
+#endif
+#endif
+
+#ifdef SCALER_SSSE3
+
+typedef struct {
+    uint8_t index[6][16], weight[6][16];
+} scaler_shuffle;
+
+static scaler_shuffle shuffle3, shuffle4, shuffle12;
+static int scaler_has_ssse3;
+
+static void scaler_make_shuffle(scaler_shuffle *t, const uint8_t *phase, int n)
+{
+    int k, i;
+    for (k = 0; k < 6; k++) {
+
+        int start = k * 8 - (k >= 4 && n != 4 ? 12 : 0);
+        for (i = 0; i < 8; i++) {
+            int j = start + i;
+            int a = (j / 3 / n) * 3 + j % 3;
+            int f = phase[(j / 3) % n];
+            t->index[k][2*i] = (uint8_t)a;
+            t->index[k][2*i+1] = (uint8_t)(a + 3);
+            t->weight[k][2*i] = (uint8_t)(16 - f);
+            t->weight[k][2*i+1] = (uint8_t)f;
+        }
+    }
+}
+#endif
+
 static short s_interp[FRACSIZE][512];
 static uint32_t s_interp3_delta[512];
 static int s_interp_ready = 0;
@@ -4293,6 +4351,20 @@ static void prepare_interp(void)
 {
     int i, j;
     if (s_interp_ready) return;
+#ifdef SCALER_SSSE3
+#ifdef _MSC_VER
+    {
+        int regs[4];
+        __cpuid(regs, 1);
+        scaler_has_ssse3 = regs[2] & (1 << 9);
+    }
+#else
+    scaler_has_ssse3 = __builtin_cpu_supports("ssse3");
+#endif
+    scaler_make_shuffle(&shuffle3, scaler_phase3, 3);
+    scaler_make_shuffle(&shuffle4, scaler_phase4, 4);
+    scaler_make_shuffle(&shuffle12, scaler_phase12, 12);
+#endif
     for (i = 0; i < FRACSIZE; i++) {
         short *d = &s_interp[i][256];
         for (j = -256; j < 256; j++)
@@ -4464,6 +4536,9 @@ static void scaler_expand_periodic(const uint8_t *src, int w, int outw,
 
 static size_t expand_scratch_size(int w, int nphase)
 {
+#ifdef SCALER_SSSE3
+    if (scaler_has_ssse3) return 0;
+#endif
     return (size_t)nphase * ((size_t)w * 3 + 4);
 }
 
@@ -4471,9 +4546,7 @@ static void scaler_expand_row3(const uint8_t *src, int w, int outw, uint8_t *dst
                                uint8_t *scratch)
 {
 #ifndef DJVU_SCALER_NEON
-
-    static const uint8_t phase[3] = { 0, 6, 11 };
-    scaler_expand_periodic(src, w, outw, 1, phase, 3, dst, scratch);
+    scaler_expand_periodic(src, w, outw, 1, scaler_phase3, 3, dst, scratch);
 #else
     const uint8_t *last;
     uint8_t *d = dst;
@@ -4598,6 +4671,36 @@ static void scaler_interp_row(const uint8_t *lower, const uint8_t *upper,
 }
 
 #ifndef DJVU_SCALER_NEON_TABLE
+#ifdef SCALER_SSSE3
+static inline SCALER_SSSE3 __m128i scaler_blend8(__m128i src, const scaler_shuffle *t, int k)
+{
+    __m128i idx = _mm_loadu_si128((const __m128i *)t->index[k]);
+    __m128i weights = _mm_loadu_si128((const __m128i *)t->weight[k]);
+    __m128i sum = _mm_maddubs_epi16(_mm_shuffle_epi8(src, idx), weights);
+    return _mm_srli_epi16(_mm_add_epi16(sum, _mm_set1_epi16(8)), 4);
+}
+
+static SCALER_SSSE3 int scaler_expand_ssse3(const uint8_t *src, int w, int full,
+                                            int n, uint8_t *dst)
+{
+    const scaler_shuffle *t = n == 3 ? &shuffle3 : n == 4 ? &shuffle4 : &shuffle12;
+    int step = n == 12 ? 1 : 4;
+    int bytes = step * n * 3;
+    int sx;
+
+    for (sx = 0; sx + step <= full && sx + 6 <= w; sx += step) {
+        __m128i v = _mm_loadu_si128((const __m128i *)(src + (size_t)sx * 3));
+        __m128i a = _mm_packus_epi16(scaler_blend8(v, t, 0), scaler_blend8(v, t, 1));
+        __m128i b = _mm_packus_epi16(scaler_blend8(v, t, 2), scaler_blend8(v, t, 3));
+        __m128i c = _mm_packus_epi16(scaler_blend8(v, t, 4), scaler_blend8(v, t, 5));
+        _mm_storeu_si128((__m128i *)dst, a);
+        _mm_storeu_si128((__m128i *)(dst + 16), b);
+        _mm_storeu_si128((__m128i *)(dst + bytes - 16), c);
+        dst += bytes;
+    }
+    return sx;
+}
+#endif
 
 static void scaler_expand_periodic(const uint8_t *src, int w, int outw,
                                    int head, const uint8_t *phase, int nphase,
@@ -4614,6 +4717,13 @@ static void scaler_expand_periodic(const uint8_t *src, int w, int outw,
     }
     full = npairs > 0 ? (outw - x) / nphase : 0;
     if (full > npairs) full = npairs;
+#ifdef SCALER_SSSE3
+    if (scaler_has_ssse3) {
+        full = scaler_expand_ssse3(src, w, full, nphase, d);
+        x += full * nphase;
+        d += (size_t)full * nphase * 3;
+    } else
+#endif
     if (full > 0) {
         size_t plen = (size_t)full * 3;
         uint8_t *sp = scratch;
@@ -4645,7 +4755,7 @@ static void scaler_expand_periodic(const uint8_t *src, int w, int outw,
         }
         x += full * nphase;
     }
-    if (full < npairs) {
+    for (; full < npairs && x < outw; full++) {
         const uint8_t *a = src + (size_t)full * 3;
         const uint8_t *b = a + 3;
         int ar = a[0], ag = a[1], ab = a[2];
@@ -4671,13 +4781,15 @@ static int scaler_scale_red3_into(scaler *s, const djvu_cpix *in,
     djvu_ctx *ctx = s->ctx;
     int w = s->inw, h = s->inh, outw = s->outw;
     size_t row = (size_t)w * 3;
+    size_t scratch_size = expand_scratch_size(w, 3);
     uint8_t *tmp, *scratch;
     const uint8_t *last;
     int y, vtail = s->outh - (3 * h - 2);
 
     tmp = (uint8_t *)djvu_alloc(ctx, row);
-    scratch = (uint8_t *)djvu_alloc(ctx, expand_scratch_size(w, 3));
-    if (!tmp || !scratch) { djvu_free(ctx, tmp); djvu_free(ctx, scratch); return -1; }
+    if (!tmp) return -1;
+    scratch = scratch_size ? (uint8_t *)djvu_alloc(ctx, scratch_size) : NULL;
+    if (scratch_size && !scratch) { djvu_free(ctx, tmp); return -1; }
 
     scaler_expand_row3(in->d, w, outw,
                        scaler_dest_row(dst0, stride, s->outh, topdown, 0), scratch);
@@ -4764,11 +4876,8 @@ static void scaler_expand_row4(const uint8_t *src, int w, int outw, uint8_t *dst
                                uint8_t *scratch)
 {
 #ifndef DJVU_SCALER_NEON_TABLE
-
-    static const uint8_t pphase[4] = { 2, 6, 10, 14 };
-    scaler_expand_periodic(src, w, outw, 2, pphase, 4, dst, scratch);
+    scaler_expand_periodic(src, w, outw, 2, scaler_phase4, 4, dst, scratch);
 #else
-    static const uint8_t phase[4] = { 2, 6, 10, 14 };
     int x = 0, sx, k, groups;
     const uint8_t *last = src + (size_t)(w - 1) * 3;
 
@@ -4820,7 +4929,7 @@ static void scaler_expand_row4(const uint8_t *src, int w, int outw, uint8_t *dst
         int ar = a[0], ag = a[1], ab = a[2];
         int dr = b[0] - ar, dg = b[1] - ag, db = b[2] - ab;
         for (k = 0; k < 4 && x < outw; k++, x++) {
-            int hf = phase[k];
+            int hf = scaler_phase4[k];
             dst[0] = (uint8_t)(ar + ((dr * hf + FRACSIZE2) >> FRACBITS));
             dst[1] = (uint8_t)(ag + ((dg * hf + FRACSIZE2) >> FRACBITS));
             dst[2] = (uint8_t)(ab + ((db * hf + FRACSIZE2) >> FRACBITS));
@@ -4839,12 +4948,8 @@ static void scaler_expand_row12(const uint8_t *src, int w, int outw, uint8_t *ds
                                uint8_t *scratch)
 {
 #ifndef DJVU_SCALER_NEON_TABLE
-
-    static const uint8_t pphase[12] = { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 };
-    scaler_expand_periodic(src, w, outw, 5, pphase, 12, dst, scratch);
+    scaler_expand_periodic(src, w, outw, 5, scaler_phase12, 12, dst, scratch);
 #else
-    static const uint8_t phase[12] =
-        { 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14 };
     int x = 0, sx, k, groups;
     const uint8_t *last = src + (size_t)(w - 1) * 3;
 
@@ -4896,7 +5001,7 @@ static void scaler_expand_row12(const uint8_t *src, int w, int outw, uint8_t *ds
         int ar = a[0], ag = a[1], ab = a[2];
         int dr = b[0] - ar, dg = b[1] - ag, db = b[2] - ab;
         for (k = 0; k < 12 && x < outw; k++, x++) {
-            int hf = phase[k];
+            int hf = scaler_phase12[k];
             dst[0] = (uint8_t)(ar + ((dr * hf + FRACSIZE2) >> FRACBITS));
             dst[1] = (uint8_t)(ag + ((dg * hf + FRACSIZE2) >> FRACBITS));
             dst[2] = (uint8_t)(ab + ((db * hf + FRACSIZE2) >> FRACBITS));
@@ -4941,8 +5046,11 @@ static int scaler_scale_into(scaler *s, const djvu_cpix *in,
     lbuf = (uint8_t *)djvu_alloc(ctx, (size_t)(bufw + 2) * 3 + 4);
     if (!lbuf) goto done;
     if (grouped) {
-        scratch = (uint8_t *)djvu_alloc(ctx, expand_scratch_size(bufw, s->hnum));
-        if (!scratch) goto done;
+        size_t size = expand_scratch_size(bufw, s->hnum);
+        if (size) {
+            scratch = (uint8_t *)djvu_alloc(ctx, size);
+            if (!scratch) goto done;
+        }
     } else {
         hoff = (uint32_t *)djvu_alloc(ctx, sizeof(uint32_t) * (size_t)s->outw);
         hph = (uint8_t *)djvu_alloc(ctx, ob + 16);
@@ -7862,16 +7970,15 @@ static int parse_zone(zparse *z, djvu_text_zone *out,
         y = (parent->y + parent->h) - (y + h);
         toff += parent_toff;
     } else {
-        if (sib->type == DJVU_ZONE_PAGE || sib->type == DJVU_ZONE_PARAGRAPH ||
-            sib->type == DJVU_ZONE_LINE) {
+
+        if (type == DJVU_ZONE_PAGE || type == DJVU_ZONE_PARAGRAPH ||
+            type == DJVU_ZONE_LINE) {
             x += sib->x;
             y = sib->y - (y + h);
-        } else if (sib->type == DJVU_ZONE_COLUMN || sib->type == DJVU_ZONE_WORD ||
-                   sib->type == DJVU_ZONE_CHAR) {
+        } else {
             x += sib->x + sib->w;
             y += sib->y;
         }
-
         toff += sib_toff + sib_tlen;
     }
 
