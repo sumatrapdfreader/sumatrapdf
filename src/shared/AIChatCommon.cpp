@@ -678,8 +678,8 @@ body { font-family: var(--font); font-size: var(--font-size); line-height: var(-
 .user { align-self: flex-end; margin-left: 24px; background: var(--user-bg);
   border-bottom-right-radius: 3px; white-space: pre-wrap; }
 .assistant { background: var(--assistant-bg); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
-.tool { color: var(--muted); font-size: 0.85em; font-style: italic; padding: 1px 0 1px 8px;
-  border-left: 3px solid var(--border); white-space: pre-wrap; }
+.tool { color: var(--muted); font-size: 0.85em; font-style: italic; padding: 1px 0;
+  padding-inline-start: 8px; border-inline-start: 3px solid var(--border); white-space: pre-wrap; }
 .error { color: var(--error); background: var(--error-bg); border: 1px solid var(--error); }
 /* the classic look: plain text, a line before each question */
 body.plain #chat { gap: 4px; }
@@ -693,10 +693,11 @@ body.plain .error { background: none; border: none; padding: 2px 0; font-weight:
 p { margin: 0 0 0.6em 0; }
 h1, h2, h3, h4, h5, h6 { margin: 0.8em 0 0.3em 0; line-height: 1.25; }
 h1 { font-size: 1.3em; } h2 { font-size: 1.2em; } h3 { font-size: 1.1em; } h4, h5, h6 { font-size: 1em; }
-ul, ol { margin: 0 0 0.6em 0; padding-left: 1.4em; }
+ul, ol { margin: 0 0 0.6em 0; padding: 0; padding-inline-start: 1.4em; }
 li { margin: 0.15em 0; }
 li > p { margin: 0; }
-blockquote { margin: 0 0 0.6em 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--border); color: var(--muted); }
+blockquote { margin: 0 0 0.6em 0; padding: 2px 0; padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border); color: var(--muted); }
 hr { border: none; border-top: 1px solid var(--border); margin: 0.8em 0; }
 a { color: var(--link); }
 pre { background: var(--code-bg); padding: 8px; border-radius: 6px; overflow-x: auto; margin: 0 0 0.6em 0;
@@ -705,7 +706,7 @@ code { font-family: Consolas, 'Cascadia Mono', monospace; background: var(--code
   border-radius: 3px; font-size: 0.92em; }
 pre code { background: none; padding: 0; font-size: 1em; }
 table { border-collapse: collapse; margin: 0 0 0.6em 0; }
-th, td { border: 1px solid var(--border); padding: 3px 6px; text-align: left; vertical-align: top; }
+th, td { border: 1px solid var(--border); padding: 3px 6px; text-align: start; vertical-align: top; }
 th { background: var(--code-bg); }
 </style></head><body class='%s'><div id='chat'></div>
 <script>
@@ -715,11 +716,35 @@ var currentBlock = null;
 var currentRaw = '';
 // raw HTML stays text; bare URLs become links, like GitHub
 var md = typeof markdownit === 'function' ? markdownit({ linkify: true }) : null;
+// 'rtl' when a text has more right-to-left words (Arabic, Hebrew, ...) than
+// other words, or as many and starts with one. Not the first strong letter, as
+// dir='auto' does: an Arabic reply often starts a line with an English term.
+// URLs and paths don't count.
+var rtlScript = /^[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+function textDir(text) {
+  var words = text.replace(/\S*[\/\\:]\S*/g, ' ').match(/[\p{L}\p{M}]+/gu) || [];
+  var rtl = words.filter(function (w) { return rtlScript.test(w); }).length;
+  var ltr = words.length - rtl;
+  if (rtl === ltr && rtl > 0) return rtlScript.test(words[0]) ? 'rtl' : 'ltr';
+  return rtl > ltr ? 'rtl' : 'ltr';
+}
+// a direction for each paragraph, heading, list and table; list items and
+// cells follow their list or table, so the bullets stay on one side
+function setTextDirs(root) {
+  for (var el of root.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table')) {
+    if (el.tagName === 'P' && el.closest('li')) continue;
+    el.dir = textDir(el.textContent || '');
+  }
+  for (var pre of root.querySelectorAll('pre')) {
+    pre.dir = 'ltr';
+  }
+}
 function addUser(text) {
   flushBlock();
   var d = document.createElement('div');
   d.className = 'user';
   d.textContent = plain ? 'You: ' + text : text;
+  d.dir = textDir(text);
   chatDiv.appendChild(d);
   scrollToBottom();
 }
@@ -728,6 +753,7 @@ function addTool(text) {
   var d = document.createElement('div');
   d.className = 'tool';
   d.textContent = text;
+  d.dir = textDir(text);
   chatDiv.appendChild(d);
   scrollToBottom();
 }
@@ -736,6 +762,7 @@ function addError(text) {
   var d = document.createElement('div');
   d.className = 'error';
   d.textContent = text;
+  d.dir = textDir(text);
   chatDiv.appendChild(d);
   scrollToBottom();
 }
@@ -776,9 +803,12 @@ function appendText(text) {
   }
   currentRaw += text;
   if (md) {
-    currentBlock.replaceChildren(sanitizedMarkdown(currentRaw));
+    var content = sanitizedMarkdown(currentRaw);
+    setTextDirs(content);
+    currentBlock.replaceChildren(content);
   } else {
     currentBlock.textContent = currentRaw;
+    currentBlock.dir = textDir(currentRaw);
   }
   scrollToBottom();
 }
