@@ -648,6 +648,7 @@ const appSources = [
   "src/ng/RenderCache.cpp",
   "src/ng/Settings.cpp",
   "src/ng/ShortcutParse.cpp",
+  "src/ng/SmartMargins.cpp",
   "src/ng/SystemFonts.cpp",
   "src/ng/Theme.cpp",
   "src/ng/TranslationLangs.cpp",
@@ -1381,8 +1382,6 @@ export const targets: Target[] = [
       "src/ng/ReadAloudHighlight.cpp",
       // InkShapes_ut: the recognizer lives in the app's annotation placement
       "src/ng/InkShapes.cpp",
-      // SmartMargins_ut: the pure line/band detection
-      "src/ng/SmartMargins.cpp",
       // PdfContentEdit_ut: the content stream tokenizer
       "src/ng/PdfContentEdit.cpp",
       "src/ng/SumatraLog.cpp",
@@ -1561,7 +1560,6 @@ export const targets: Target[] = [
       "src/ng/AnnotPlacement.cpp",
       "src/ng/AnnotPlacementCommon.cpp",
       "src/ng/InkShapes.cpp",
-      "src/ng/SmartMargins.cpp",
       "src/ng/PdfContentEdit.cpp",
       "src/ng/ContentEditCommon.cpp",
       "src/ng/ContentEdit.cpp",
