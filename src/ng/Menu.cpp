@@ -1731,10 +1731,9 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
         gSettings->fullscreen.showMenubar = !gSettings->fullscreen.showMenubar;
         win->isMenuBarVisible = gSettings->fullscreen.showMenubar;
     } else {
-        bool hideMenu = win->isMenuBarVisible;
-        win->isMenuBarVisible = !hideMenu;
-        gSettings->showMenubar = !hideMenu;
-        gSettings->showMenubarWithTabs = !hideMenu;
+        win->isMenuBarVisible = !win->isMenuBarVisible;
+        bool& visible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
+        visible = win->isMenuBarVisible;
     }
     win->RedrawAll();
 }

@@ -193,6 +193,7 @@ void SettingsWnd::OnOk(VirtMouseEvent*) {
         ScheduleDelete();
         return;
     }
+    SettingsApplyState before = GetSettingsApplyState();
     int layoutIdx = CbGetCurrentSelection(dropLayout);
     int nLayout = dropLayout ? len(dropLayout->items) : 0;
     if (layoutIdx >= 0 && nLayout > 0 && layoutIdx == nLayout - 1) {
@@ -228,14 +229,11 @@ void SettingsWnd::OnOk(VirtMouseEvent*) {
         EmptyThumbnailCacheDirectory();
     }
     UpdateDocumentColors();
-    // note: ideally we would also update state for useTabs changes but that's complicated since
-    // to do it right we would have to convert tabs to windows. When moving no tabs -> tabs,
-    // there's no problem. When moving tabs -> no tabs, a half solution would be to only
-    // call SetTabsInTitlebar() for windows that have only one tab, but that's somewhat inconsistent
-    ApplySettingsToOpenWindows();
+    // Queue dialog deletion before the tab transition can close its owner.
+    ScheduleDelete();
+    ApplyChangedSettingsAndRelayout(before);
     ScheduleSaveSettings();
     MaybeRedrawHomePage();
-    ScheduleDelete();
 }
 
 static void OnClose(WindowBase::CloseEvent* /*ev*/) {

@@ -10011,7 +10011,7 @@ enum class TitlebarTabs {
 
 // Switches win between tabs-in-titlebar and classic chrome (menu, toolbar, tabs).
 static void ApplyTitlebarChrome(MainWindow* win, TitlebarTabs mode) {
-    bool on = mode == TitlebarTabs::On;
+    bool on = mode == TitlebarTabs::On || !gSettings->showCaption;
     if (on) {
         // drop native menu before switching to tabs-in-titlebar (menu becomes rebar)
         SetMenu(win->hwndFrame, nullptr);

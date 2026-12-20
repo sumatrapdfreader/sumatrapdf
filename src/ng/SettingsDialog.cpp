@@ -216,6 +216,7 @@ void ShowSettingsDialog(MainWindow* win) {
 
 // orig's SettingsWnd::OnOk
 static void SettingsOk() {
+    SettingsApplyState before = GetSettingsApplyState();
     int layoutIdx = gSettingsDlg.ddLayout.sel;
     int nLayout = len(gSettingsDlg.ddLayout.titles);
     if (layoutIdx >= 0 && nLayout > 0 && layoutIdx == nLayout - 1) {
@@ -243,9 +244,7 @@ static void SettingsOk() {
         EmptyThumbnailCacheDirectory();
     }
     UpdateDocumentColors();
-    // note: ideally we would also update state for useTabs changes but that's complicated since
-    // to do it right we would have to convert tabs to windows
-    ApplySettingsToOpenWindows();
+    ApplyChangedSettingsAndRelayout(before);
     ScheduleSaveSettings();
     MaybeRedrawHomePage();
     CloseSettingsDialog();

@@ -932,7 +932,9 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
     MenuSetChecked(win->menu, CmdFavoriteToggle, IsSidebarViewShown(win, SidebarView::Favorites));
     MenuSetChecked(win->menu, CmdFavoriteShowInTab, FindFavoritesTab(win) != nullptr);
     CheckToolbarMode(win->menu, win);
-    MenuSetChecked(win->menu, CmdToggleMenuBar, gSettings->showMenubar);
+    bool menuBarVisible = false;
+    ToggleCmdState(win, nullptr, CmdToggleMenuBar, menuBarVisible);
+    MenuSetChecked(win->menu, CmdToggleMenuBar, menuBarVisible);
     MenuSetChecked(win->menu, CmdToggleCaption, gSettings->showCaption);
     MenuSetChecked(win->menu, CmdToggleSidebarAutoHide, gSettings->sidebarAutoHide);
     // CmdChangeScrollbar doesn't need a check mark - it opens a dialog
@@ -1726,8 +1728,7 @@ void UpdateAppMenu(MainWindow* win, HMENU m) {
     MenuUpdateStateForWindow(win);
 }
 
-// show/hide top-level menu bar. This doesn't persist across launches
-// so that accidental removal of the menu isn't catastrophic
+// Alt temporarily exposes the native menu without changing the saved preference.
 void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
     ReportIf(!win->menu);
 
@@ -1759,17 +1760,13 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
         return;
     }
 
+    bool& visible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
     if (win->tabsInTitlebar) {
-        // toggle rebar menu bar while keeping tabs in titlebar
-        bool isShowing = IsShowingMenuBarRebar(win);
-        if (isShowing) {
-            DestroyMenuBarRebar(win);
-            gSettings->showMenubar = false;
-            gSettings->showMenubarWithTabs = false;
-        } else {
+        visible = !IsShowingMenuBarRebar(win);
+        if (visible) {
             CreateMenuBarRebar(win);
-            gSettings->showMenubar = true;
-            gSettings->showMenubarWithTabs = true;
+        } else {
+            DestroyMenuBarRebar(win);
         }
         // layout first so the rebar is positioned correctly, then show it
         ScheduleUiUpdate(win);
@@ -1777,10 +1774,8 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
         return;
     }
 
-    bool hideMenu = GetMenu(hwnd) != nullptr;
-    SetMenu(hwnd, hideMenu ? nullptr : win->menu);
-    gSettings->showMenubar = !hideMenu;
-    gSettings->showMenubarWithTabs = !hideMenu;
+    visible = GetMenu(hwnd) == nullptr;
+    SetMenu(hwnd, visible ? win->menu : nullptr);
 }
 
 // --- Menu bar as rebar control (used when tabs are in titlebar) ---
