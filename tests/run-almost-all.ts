@@ -426,6 +426,7 @@ import { testit as issue5817 } from "./issue-5817.ts";
 import { testit as issue6238 } from "./issue-6238.ts";
 import { testit as issue1841 } from "./issue-1841.ts";
 import { testit as sidebarHideDropsFocus } from "./sidebar-hide-drops-focus.ts";
+import { testit as hiddenTextFieldDropsFocus } from "./hidden-text-field-drops-focus.ts";
 import { testit as renderSelections8bpp } from "./render-selections-8bpp.ts";
 import { testit as epubNoUnclosedDevice } from "./epub-no-unclosed-device.ts";
 import { testit as issue6224 } from "./issue-6224.ts";
@@ -1297,6 +1298,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6238", issue6238],
   ["issue-1841", issue1841],
   ["sidebar-hide-drops-focus", sidebarHideDropsFocus],
+  ["hidden-text-field-drops-focus", hiddenTextFieldDropsFocus],
   ["render-selections-8bpp", renderSelections8bpp],
   ["epub-no-unclosed-device", epubNoUnclosedDevice],
   ["issue-6224", issue6224],

@@ -189,6 +189,9 @@ struct ShellView {
 struct ShellUI {
     gp::Entity<ShellView> view;
     gp::FocusHandle frameFocus;
+    // the focused text field was on the last frame (its focus id), see
+    // DropFocusFromHiddenTextField
+    int textFieldDrawnId = 0;
     // the startup window stays hidden until it can show page 1 (see
     // MaybeRevealStartupWindow), not a blank page while it renders
     bool hiddenUntilReady = false;
@@ -2816,6 +2819,38 @@ static bool IsDialogTrapFocused(gp::Window* win) {
     return false;
 }
 
+// the focused text field, if gpui drew it on the last frame
+static bool FocusedTextFieldDrawn(gp::Window* gw) {
+    if (!gw || !gw->input || !gw->input->focused || gw->focusId != gw->input->focus.id) {
+        return false;
+    }
+    for (const gp::FocusRect& fr : gw->focusEls) {
+        if (fr.id == gw->focusId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// gpui keeps a text field focused when it stops being drawn (for a virtual
+// list that scrolls it away). ng has no such list: a field that goes away
+// with its panel, tab or toolbar would swallow the document's keys (End, the
+// arrows, typed letters). Before a key, a field that was drawn and no longer
+// is gives the keyboard back to the document. One focused but not drawn yet
+// (Ctrl+F, then typing before the next frame) keeps it.
+static void DropFocusFromHiddenTextField(MainWindow* win) {
+    gp::Window* gw = win ? win->gpuiWin : nullptr;
+    if (!gw || !win->shell || !gw->input || !gw->input->focused) {
+        return;
+    }
+    int id = gw->focusId;
+    if (id == 0 || id != gw->input->focus.id || win->shell->textFieldDrawnId != id || FocusedTextFieldDrawn(gw)) {
+        return;
+    }
+    win->shell->textFieldDrawnId = 0;
+    AppShellFocusFrame(win);
+}
+
 static bool IsTextFieldFocused(gp::Ctx* cx) {
     return cx->win && cx->win->input && cx->win->input->focused;
 }
@@ -3148,6 +3183,7 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         gp::Notify(cx);
         return;
     }
+    DropFocusFromHiddenTextField(win);
     bool editFocused = IsTextFieldFocused(cx);
     gCmdSuppressed = editFocused && SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform,
                                                        GetMarkupSelection(win)) == 0;
@@ -4159,6 +4195,10 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     ResetTempArena();
     if (self->win && self->win->shell) {
         self->win->shell->framesBuilt++;
+        // focusEls is the last frame's: remember that the focused field was on it
+        if (FocusedTextFieldDrawn(cx->win)) {
+            self->win->shell->textFieldDrawnId = cx->win->focusId;
+        }
         // a window shown at once is on screen with its first frame
         if (gStartupShownMs < 0 && !self->win->shell->hiddenUntilReady) {
             gStartupShownMs = AppElapsedMs();
