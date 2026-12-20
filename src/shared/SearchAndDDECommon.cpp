@@ -1241,11 +1241,7 @@ void ShowSearchResult(MainWindow* win, Vec<TextSel>* result, bool goToPage) {
     DisplayModel* dm = win->AsFixed();
     float zoom = dm->GetZoomVirtual();
     if (goToPage || !dm->PageShown((*result)[0].pageNo) || zoom == kZoomFitPage || zoom == kZoomFitContent) {
-        // nor must dwelling on a match turn it into a history entry
-        bool suppress = dm->stableNavPoint.suppress;
-        dm->stableNavPoint.suppress = true;
         win->ctrl->GoToPage((*result)[0].pageNo, false);
-        dm->stableNavPoint.suppress = suppress;
     }
 
     // Find never changes the text selection: all matches (including the active

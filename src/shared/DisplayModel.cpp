@@ -1367,89 +1367,6 @@ int DisplayModel::RowStartForPage(int pageNo) const {
     return pageNo;
 }
 
-// Stable-view nav point tracking: remember views the user dwelled on so
-// that Back / Forward have history entries for plain scrolling and page
-// turns, without turning every intermediate scroll position into a fake
-// history entry. A view becomes a candidate once it is reached; it is
-// committed into navHistory by the next view-changing operation, but only
-// if the user stayed on it for long enough.
-static constexpr u64 kStableNavPointDelayMs = 1500;
-
-static bool IsValidNavScrollState(const ScrollState& ss) {
-    return ss.page > 0;
-}
-
-// two views count as "the same" when they show the same page within about
-// half a viewport of each other, so small scroll adjustments don't create
-// distinct history entries
-static bool IsMeaningfullyDifferentNavScrollState(DisplayModel* dm, const ScrollState& a, const ScrollState& b) {
-    if (!IsValidNavScrollState(a) || !IsValidNavScrollState(b)) {
-        return true;
-    }
-    if (a.page != b.page) {
-        return true;
-    }
-    Rect viewPort = dm->GetViewPort();
-    double minDx = std::max(32.0, viewPort.dx * 0.50);
-    double minDy = std::max(32.0, viewPort.dy * 0.50);
-    return fabs(a.x - b.x) > minDx || fabs(a.y - b.y) > minDy;
-}
-
-// called right before an explicit view change with the current (pre-change)
-// scroll state. Returns true if that view should be committed to navHistory
-// (i.e. the caller should AddNavPoint()).
-static bool ShouldCommitStableNavPointBeforeViewChange(DisplayModel* dm, const ScrollState& curr) {
-    auto& nav = dm->stableNavPoint;
-    if (nav.suppress || !IsValidNavScrollState(curr)) {
-        return false;
-    }
-
-    u64 now = GetTickCount64();
-
-    // first explicit user movement: remember the initial view so that Back
-    // can return to it. AddNavPoint() de-duplicates exact repeats.
-    if (!nav.hasPending) {
-        nav.pending = curr;
-        nav.pendingTick = now;
-        nav.hasPending = true;
-        nav.lastCommitted = curr;
-        nav.hasLastCommitted = true;
-        return true;
-    }
-
-    // the visible view changed since the last candidate was recorded; start
-    // the stability window again instead of committing an intermediate view
-    if (IsMeaningfullyDifferentNavScrollState(dm, curr, nav.pending)) {
-        nav.pending = curr;
-        nav.pendingTick = now;
-        return false;
-    }
-
-    if (now - nav.pendingTick < kStableNavPointDelayMs) {
-        return false;
-    }
-
-    if (nav.hasLastCommitted && !IsMeaningfullyDifferentNavScrollState(dm, curr, nav.lastCommitted)) {
-        return false;
-    }
-
-    nav.lastCommitted = curr;
-    nav.hasLastCommitted = true;
-    return true;
-}
-
-// called after a view change completed; the new view becomes the candidate
-// for the next stable nav point
-static void RememberStableNavPointCandidateAfterViewChange(DisplayModel* dm, const ScrollState& curr) {
-    auto& nav = dm->stableNavPoint;
-    if (nav.suppress || !IsValidNavScrollState(curr)) {
-        return;
-    }
-    nav.pending = curr;
-    nav.pendingTick = GetTickCount64();
-    nav.hasPending = true;
-}
-
 // Takes ownership of engine, including when it cannot be displayed.
 // --- background trim scan --------------------------------------------------
 // Reading the text of every page of a long book takes many seconds, so the scan
@@ -3489,9 +3406,7 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX,
         return;
     }
 
-    // a suppressed nav point ignores the scroll state; don't compute it: when
-    // SyncWithEngineLayout() restores the view, pages aren't laid out yet
-    if (addNavPt || (!stableNavPoint.suppress && ShouldCommitStableNavPointBeforeViewChange(this, GetScrollState()))) {
+    if (addNavPt) {
         AddNavPoint();
     }
 
@@ -3579,7 +3494,6 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX,
     cb->UpdateScrollbars(this, canvasSize);
     cb->PageNoChanged(this, pageNo);
     RepaintDisplay();
-    RememberStableNavPointCandidateAfterViewChange(this, GetScrollState());
 }
 
 void DisplayModel::SetDisplayMode(DisplayMode newDisplayMode, bool keepContinuous) {
@@ -4007,10 +3921,6 @@ void DisplayModel::GoToLocation(Location loc, bool addNavPoint) {
 }
 
 void DisplayModel::ScrollXTo(int xOff) {
-    if (ShouldCommitStableNavPointBeforeViewChange(this, GetScrollState())) {
-        AddNavPoint();
-    }
-
     int currPageNo = CurrentPageNo();
     viewPort.x = xOff;
     RecalcVisibleParts();
@@ -4022,7 +3932,6 @@ void DisplayModel::ScrollXTo(int xOff) {
         cb->PageNoChanged(this, CurrentPageNo());
     }
     RepaintDisplay();
-    RememberStableNavPointCandidateAfterViewChange(this, GetScrollState());
 }
 
 void DisplayModel::ScrollXBy(int dx) {
@@ -4043,14 +3952,9 @@ static void FinishYScroll(DisplayModel* dm, int prevPageNo) {
         dm->cb->PageNoChanged(dm, pageNo);
     }
     dm->RepaintDisplay();
-    RememberStableNavPointCandidateAfterViewChange(dm, dm->GetScrollState());
 }
 
 void DisplayModel::ScrollYTo(int yOff) {
-    if (ShouldCommitStableNavPointBeforeViewChange(this, GetScrollState())) {
-        AddNavPoint();
-    }
-
     int currPageNo = CurrentPageNo();
     viewPort.y = yOff;
     FinishYScroll(this, currPageNo);
@@ -4070,10 +3974,6 @@ void DisplayModel::ScrollYBy(int dy, bool changePage) {
 
     if (ColumnScroll(dy, changePage)) {
         return;
-    }
-
-    if (ShouldCommitStableNavPointBeforeViewChange(this, GetScrollState())) {
-        AddNavPoint();
     }
 
     int newYOff = currYOff;
@@ -4626,9 +4526,6 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
     if (gLogScrollState) {
         logf("SetScrollState: page: %d, pos: %d,%d\n", st.page, (int)st.x, (int)st.y);
     }
-    // this restores a view (session restore, Back / Forward themselves):
-    // don't let stable nav point tracking record it as user navigation
-    stableNavPoint.suppress = true;
     // must have both GoToPage() calls
     GoToPage(st.page, false);
     // With free pan a negative offset is a real position; only the (-1, -1)
@@ -4638,7 +4535,6 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
         if (gLogScrollState) {
             logf("  exit because not scrolled\n");
         }
-        stableNavPoint.suppress = false;
         RememberExactScroll(state, pan, st.page);
         return;
     }
@@ -4679,7 +4575,6 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
         cb->UpdateScrollbars(this, canvasSize);
         cb->PageNoChanged(this, st.page);
         RepaintDisplay();
-        stableNavPoint.suppress = false;
         RememberExactScroll(state, pan, st.page);
         return;
     }
@@ -4700,7 +4595,6 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
         logf("  newPt:  %d,%d\n", newPt.x, newPt.y);
     }
     GoToPage(st.page, newPt.y, false, newPt.x);
-    stableNavPoint.suppress = false;
     RememberExactScroll(state, pan, st.page);
 }
 

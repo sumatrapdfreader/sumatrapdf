@@ -217,11 +217,7 @@ static bool CaretScreenRect(MainWindow* win, Rect& out) {
 static void ScrollCaretIntoView(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     if (!dm->PageShown(win->textSelectPage)) {
-        // stepping across a page isn't a history entry
-        bool suppress = dm->stableNavPoint.suppress;
-        dm->stableNavPoint.suppress = true;
         win->ctrl->GoToPage(win->textSelectPage, false);
-        dm->stableNavPoint.suppress = suppress;
     }
 
     Rect r;
