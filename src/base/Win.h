@@ -218,6 +218,9 @@ struct RenderedBitmap {
 };
 
 HBITMAP CreateMemoryBitmap(Size size, HANDLE* hDataMapping = nullptr);
+// for a 32-bit DIB in hdcMem: pixels of color `key` become transparent and
+// all others opaque so the DWM backdrop (Mica) shows through
+void HdcBitmapKeyToTransparent(HDC hdcMem, Color key);
 
 inline bool IsPrinterDC(HDC hdc) {
     int tech = GetDeviceCaps(hdc, TECHNOLOGY);

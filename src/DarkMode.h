@@ -27,6 +27,7 @@ void DarkModeApplyToTitleBar(HWND);
 void DarkModeApplyToPopupWindow(HWND);
 // the window a menu opens in
 void DarkModeApplyToMenuWindow(HWND);
+void DarkModeApplyToThreadMenus();
 // the menu bar's rebar
 void DarkModeApplyToMenuBar(HWND hwndRebar);
 // a panel whose child controls need theming
@@ -34,6 +35,8 @@ void DarkModeApplyToChildControls(HWND);
 
 // the main frame, right after it was created / after the theme changed
 void DarkModeApplyToNewFrame(MainWindow*);
+// Windows 11 22H2+ with darkmodelib, which sets the Mica backdrop type
+bool DarkModeMicaAvailable();
 void DarkModeApplyToFrameAfterThemeChange(MainWindow*);
 
 // ChooseColorW, themed when darkmodelib is drawing

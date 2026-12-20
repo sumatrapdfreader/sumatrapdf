@@ -70,6 +70,14 @@ int PageInfoBarDy(MainWindow* win) {
     return DpiScaleByDpi(DpiGetForHwnd(win->hwndFrame), kPageInfoBarDy);
 }
 
+static void PaintPageInfoBarBg(MainWindow*, VirtHostPaintEvent* ev) {
+    ev->gfx->FillRect(ev->clientRect, ThemeControlBackgroundColor());
+    if (ThemeIsWin11() && ev->clientRect.dy > 0) {
+        ev->gfx->FillRect({ev->clientRect.x, ev->clientRect.y, ev->clientRect.dx, 1},
+                          Win11DividerColor(ThemeControlBackgroundColor()));
+    }
+}
+
 HWND PageInfoBarEnsure(MainWindow* win) {
     if (win->pageInfoBar) {
         return win->pageInfoBar->host->native;
@@ -88,6 +96,7 @@ HWND PageInfoBarEnsure(MainWindow* win) {
     if (!host) {
         return nullptr;
     }
+    host->onPaintBackground = MkFunc1(PaintPageInfoBarBg, win);
     win->pageInfoBar = new PageInfoBar();
     win->pageInfoBar->host = host;
     return host->native;
@@ -137,7 +146,7 @@ void PageInfoBarUpdate(MainWindow* win) {
     PageInfoBarTextTemp(win, &left, &right);
     int dpi = DpiGetForHwnd(win->hwndFrame);
     Color bg = ThemeControlBackgroundColor();
-    Color txt = ThemeWindowTextColor();
+    Color txt = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : ThemeWindowTextColor();
     bool same = str::Eq(bar->builtLeft, left) && str::Eq(bar->builtRight, right) && bar->builtDpi == dpi &&
                 bar->builtBg == bg && bar->builtText == txt;
     if (same) {
@@ -177,6 +186,22 @@ bool ProgressBarCanvasRects(MainWindow* win, Rect* doneOut, Rect* restOut) {
 void ProgressBarPaint(MainWindow* win, Gfx* gfx) {
     Rect done, rest;
     if (!ProgressBarCanvasRects(win, &done, &rest)) {
+        return;
+    }
+    if (ThemeIsWin11()) {
+        int rad = std::max(std::max(done.dy, rest.dy) / 2, 1);
+        Rect full = done;
+        if (!rest.IsEmpty()) {
+            full = done.IsEmpty() ? rest : done.Union(rest);
+            gfx->FillRoundedRect(full, rad, ProgressBarRestColor());
+        }
+        if (!done.IsEmpty()) {
+            Rect drawDone = done;
+            if (drawDone.dx < drawDone.dy) {
+                drawDone.dx = std::min(drawDone.dy, full.dx);
+            }
+            gfx->FillRoundedRect(drawDone, rad, ProgressBarDoneColor());
+        }
         return;
     }
     gfx->FillRects(&done, 1, ProgressBarDoneColor(), 255);

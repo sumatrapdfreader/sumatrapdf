@@ -368,8 +368,30 @@ void AdvancedSettingsWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     }
     SettingItem* item = (*m->items)[row.itemIdx];
     if (ev->selected) {
-        colBg = AccentColor(colBg, kAdvSelShift);
-        gfx->FillRoundedRect(rc, DpiScale(kAdvRadius), colBg);
+        if (ThemeIsWin11()) {
+            int rad = DpiScaleByDpi(lb->dpi, kAdvRadius);
+            int insetY = std::max(1, DpiScaleByDpi(lb->dpi, 2));
+            colBg = ev->pressed
+                        ? Win11ListPressedColor(colBg)
+                        : (ev->hovered ? Win11ListSelectedHoverColor(colBg) : Win11ListSelectionColor(colBg, true));
+            Rect sel = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+            if (!sel.IsEmpty()) {
+                gfx->FillRoundedRect(sel, rad, colBg);
+                lb->PaintListAccentPill(gfx, sel, isRtl, true);
+            }
+        } else {
+            colBg = AccentColor(colBg, kAdvSelShift);
+            gfx->FillRoundedRect(rc, DpiScale(kAdvRadius), colBg);
+            lb->PaintListAccentPill(gfx, rc, isRtl);
+        }
+    } else if (ThemeIsWin11() && (ev->hovered || ev->pressed)) {
+        int rad = DpiScaleByDpi(lb->dpi, kAdvRadius);
+        int insetY = std::max(1, DpiScaleByDpi(lb->dpi, 2));
+        colBg = ev->pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+        Rect hr = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+        if (!hr.IsEmpty()) {
+            gfx->FillRoundedRect(hr, rad, colBg);
+        }
     }
 
     PlatformFont* font = lb->font;
@@ -459,7 +481,10 @@ void AdvancedSettingsWnd::BeginEditValue(int idx) {
     // shown by SetWindowPos below; visible, it painted at 0,0 first (#6695)
     args.visible = false;
     auto* c = new Edit();
-    c->SetColors(ThemeWindowTextColor(), AccentColor(ThemeWindowControlBackgroundColor(), kAdvSelShift));
+    // on the selected row: its color (a card's fill under the list in Windows 11)
+    Color rowBg = ThemeIsWin11() ? listBox->GetColor(kColListBg) : ThemeWindowControlBackgroundColor();
+    Color editBg = ThemeIsWin11() ? Win11ListSelectionColor(rowBg, true) : AccentColor(rowBg, kAdvSelShift);
+    c->SetColors(ThemeWindowTextColor(), editBg);
     // Suppress re-entrant CancelEditValue while Create/show/focus pump messages.
     editCreating = true;
     pendingCancelEdit = false;
@@ -473,6 +498,7 @@ void AdvancedSettingsWnd::BeginEditValue(int idx) {
         }
         return;
     }
+    DropDownsRaiseRoundedFrames(hwnd);
     editValue = c;
     editItemIdx = idx;
     c->onKillFocus = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnEditValueKillFocus>(this);
@@ -536,6 +562,7 @@ void AdvancedSettingsWnd::BeginEditEnum(int idx) {
         }
         return;
     }
+    DropDownsRaiseRoundedFrames(hwnd);
     StrVec vals;
     int currSel = 0;
     for (int i = 0; item->enumValues[i]; i++) {
@@ -1158,19 +1185,11 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
     vbox->alignCross = CrossAxisAlign::Stretch;
 
     // the filter line: a bare edit with the count at its right end, over a hairline
+    bool win11 = ThemeIsWin11();
     {
-        Edit::CreateArgs args;
-        args.parent = hwnd;
-        args.isMultiLine = false;
-        args.withBorder = false;
-        args.cueText = Tr("Filter settings");
-        args.font = DlgUiFont(kAdvQueryFontPx);
-        args.isRtl = isRtl;
-        auto* c = new Edit();
-        c->SetColors(colTxt, colBg);
+        auto* c = NewDlgSearchEdit(hwnd, DlgUiFont(kAdvQueryFontPx), Tr("Filter settings"));
         c->maxDx = 150;
-        HWND ok = c->Create(args);
-        ReportIf(!ok);
+        ReportIf(!c->hwnd);
         c->onTextChanged = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::QueryChanged>(this);
         editFilter = c;
 
@@ -1182,8 +1201,13 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         row->AddChild(c, 1);
         countText = NewVirtText({.s = {}, .font = DlgUiFont(kAdvMetaFontPx), .textColor = colMuted, .isRtl = isRtl});
         row->AddChild(countText);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(kAdvQueryPadDy, kAdvPadDx)));
-        vbox->AddChild(new VirtLine());
+        if (win11) {
+            // the box lines up with the cards below it
+            vbox->AddChild(new Padding(row, DpiScaledInsets(kAdvQueryPadDy, kAdvPadDx, 0, kAdvPadDx)));
+        } else {
+            vbox->AddChild(new Padding(row, DpiScaledInsets(kAdvQueryPadDy, kAdvPadDx)));
+            vbox->AddChild(new VirtLine());
+        }
     }
 
     {
@@ -1205,13 +1229,19 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         c->onSelectionChanged = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnSelectionChanged>(this);
         c->onDoubleClick = MkMethod1<AdvancedSettingsWnd, Point, &AdvancedSettingsWnd::OnItemDoubleClicked>(this);
         c->SetModel(model);
-        vbox->AddChild(c, 1);
+        if (win11) {
+            vbox->AddChild(NewDlgListSection(c), 1);
+        } else {
+            vbox->AddChild(c, 1);
+        }
     }
     countText->SetText(AdvSettingsCountTemp(CountSettingRows(model->rows), len(items)));
 
     // the help strip: the selected setting's name and default over its doc comment
     {
-        vbox->AddChild(new VirtLine());
+        if (!win11) {
+            vbox->AddChild(new VirtLine());
+        }
         auto* head = new HBox();
         head->alignMain = MainAxisAlign::MainStart;
         head->alignCross = CrossAxisAlign::CrossCenter;
@@ -1227,7 +1257,7 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         c->nLines = kAdvHelpLines;
         c->SetColor(kColRichText, colMuted);
         c->SetColor(kColRichLink, colMuted);
-        c->SetColor(kColRichBg, colBg);
+        c->SetColor(kColRichBg, DlgSectionBgColor());
         commentText = c;
 
         auto* box = new VBox();
@@ -1236,7 +1266,11 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         box->gap = DpiScale(kAdvHelpGapDy);
         box->AddChild(head);
         box->AddChild(c);
-        vbox->AddChild(new Padding(box, DpiScaledInsets(kAdvHelpPadDy, kAdvPadDx)));
+        if (win11) {
+            vbox->AddChild(NewDlgSection(box));
+        } else {
+            vbox->AddChild(new Padding(box, DpiScaledInsets(kAdvHelpPadDy, kAdvPadDx)));
+        }
     }
 
     // the footer: the key hints and the quiet actions on the left, the unsaved
@@ -1677,25 +1711,58 @@ void RestrictedUseWnd::DrawItem(VirtListBox::DrawItemEvent* ev) {
     if (IsSpecialColor(text)) {
         text = GetSysColor(COLOR_WINDOWTEXT);
     }
-    if (ev->selected) {
-        bg = AccentColor(bg, 30);
-    }
+    bool isRtl = IsUIRtl();
+    bool win11 = ThemeIsWin11();
     gfx->FillRect(row, bg);
+    if (ev->selected) {
+        if (win11) {
+            bg = ev->pressed ? Win11ListPressedColor(bg)
+                             : (ev->hovered ? Win11ListSelectedHoverColor(bg)
+                                            : Win11ListSelectionColor(bg, ev->listBox->HasFlag(vwfFocused)));
+        } else {
+            bg = AccentColor(bg, 30);
+        }
+        ev->listBox->PaintListSelection(gfx, row, bg, isRtl);
+    } else if (win11 && (ev->hovered || ev->pressed)) {
+        Color hov = ev->pressed ? Win11ListPressedColor(bg) : Win11ListHoverColor(bg);
+        ev->listBox->PaintListHover(gfx, row, hov);
+    }
 
-    int boxDx = DpiScale(13);
-    int pad = DpiScale(5);
-    Rect box{row.Right() - pad - boxDx, row.y + (row.dy - boxDx) / 2, boxDx, boxDx};
+    int boxDx = DpiScale(win11 ? 16 : 13);
+    int pad = DpiScale(win11 ? 12 : 5);
+    int endPad = DpiScale(win11 ? 12 : 5);
+    Rect box{row.Right() - endPad - boxDx, row.y + (row.dy - boxDx) / 2, boxDx, boxDx};
     Rect name = row;
-    name.SubLR(pad, pad + boxDx + pad);
+    name.SubLR(pad, win11 ? (endPad + boxDx + DpiScale(8)) : (pad + boxDx + pad));
     PlatformFont* itemFont = config.items[idx].changed ? fontBold : GetFont();
     gfx->DrawText(RestrictedUseFeatureName(idx), name, gfxTextLeft | gfxTextVCenter | gfxTextEllipsis, itemFont, text);
-    gfx->DrawRect(box, text);
-    if (config.items[idx].enabled) {
-        Point p1{box.x + 2, box.y + box.dy / 2};
-        Point p2{box.x + box.dx / 2, box.y + box.dy - 3};
-        Point p3{box.x + box.dx - 2, box.y + 3};
-        gfx->DrawLineAA(p1, p2, text, 2);
-        gfx->DrawLineAA(p2, p3, text, 2);
+    if (win11) {
+        int rad = DpiScale(4);
+        bool light = IsLightColor(bg);
+        if (config.items[idx].enabled) {
+            Color accent = ThemeHotEdgeColor();
+            Color glyph = IsLightColor(accent) ? kColBlack : kColWhite;
+            gfx->FillRoundedRect(box, rad, accent);
+            Point p1 = {box.x + (box.dx * 22 / 100), box.y + (box.dy * 52 / 100)};
+            Point p2 = {box.x + (box.dx * 42 / 100), box.y + (box.dy * 72 / 100)};
+            Point p3 = {box.x + (box.dx * 78 / 100), box.y + (box.dy * 28 / 100)};
+            float thick = std::max(1.5f, (float)box.dx / 9.f);
+            gfx->DrawLineAA(p1, p2, glyph, thick);
+            gfx->DrawLineAA(p2, p3, glyph, thick);
+        } else {
+            Color fill = BlendOver(kColBlack, bg, light ? 0x06 : 0x19);
+            Color stroke = BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x72 : 0x8b);
+            gfx->FillRoundedRect(box, rad, fill, stroke);
+        }
+    } else {
+        gfx->DrawRect(box, text);
+        if (config.items[idx].enabled) {
+            Point p1{box.x + 2, box.y + box.dy / 2};
+            Point p2{box.x + box.dx / 2, box.y + box.dy - 3};
+            Point p3{box.x + box.dx - 2, box.y + 3};
+            gfx->DrawLineAA(p1, p2, text, 2);
+            gfx->DrawLineAA(p2, p3, text, 2);
+        }
     }
 }
 
@@ -1776,7 +1843,7 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
 
     auto* help = new VirtFixedLinesText();
     help->font = GetFont();
-    help->borderCol = ThemeEdgeColor();
+    help->borderCol = ThemeIsWin11() ? Win11CardStrokeColor(ThemeWindowControlBackgroundColor()) : ThemeEdgeColor();
     help->padding = DpiScaledInsets(4);
     commentText = help;
     vbox->AddChild(new Padding(help, DpiScaledInsets(4, 2)));
@@ -1787,20 +1854,25 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
     buttons->alignCross = CrossAxisAlign::CrossCenter;
     auto* left = new HBox();
     left->gap = GetFont()->averageCharWidth;
-    auto pad = Insets{4, 0, 4, 0};
-    btnSave = NewThemedButton(hwnd, Tr("Save"), GetFont(), true);
+    bool win11 = ThemeIsWin11();
+    auto pad = win11 ? DpiScaledInsets(4, 0, 4, 0) : Insets{4, 0, 4, 0};
+    auto makeBtn = [&](Str label, DlgButtonStyle style, bool isDefault) {
+        return win11 ? NewDlgButton(hwnd, label, GetFont(), style, isDefault)
+                     : NewThemedButton(hwnd, label, GetFont(), isDefault);
+    };
+    btnSave = makeBtn(Tr("Save"), DlgButtonStyle::Filled, true);
     btnSave->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnSave>(this);
     saveLayout = new Padding(btnSave, pad);
     left->AddChild(saveLayout);
-    auto* btnDelete = NewThemedButton(hwnd, Tr("Delete File"), GetFont(), false);
+    auto* btnDelete = makeBtn(Tr("Delete File"), DlgButtonStyle::Outline, false);
     btnDelete->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnDelete>(this);
     deleteLayout = new Padding(btnDelete, pad);
     left->AddChild(deleteLayout);
-    auto* btnCancel = NewThemedButton(hwnd, Tr("Cancel"), GetFont(), false);
+    auto* btnCancel = makeBtn(Tr("Cancel"), DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnCancel>(this);
     left->AddChild(new Padding(btnCancel, pad));
     buttons->AddChild(left);
-    auto* btnHelp = NewThemedButton(hwnd, Tr("Help"), GetFont(), false);
+    auto* btnHelp = makeBtn(Tr("Help"), DlgButtonStyle::Outline, false);
     btnHelp->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnHelp>(this);
     buttons->AddChild(new Padding(btnHelp, pad));
     vbox->AddChild(buttons);

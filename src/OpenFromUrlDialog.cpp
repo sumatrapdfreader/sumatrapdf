@@ -96,12 +96,22 @@ bool OpenFromUrlWnd::Create(MainWindow* win) {
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(NewDlgCaption(Tr("URL of a document to download and open:"), fontText, colMuted));
+    VirtText* urlCaption = NewDlgCaption(Tr("URL of a document to download and open:"), fontText, colMuted);
 
     // the URL, in the larger font
     editUrl = NewDlgEdit(hwnd, DlgUiFont(kToolDlgQueryFontPx), {}, 0);
-    vbox->AddChild(new Padding(NewDlgUnderlined(editUrl),
-                               DpiScaledInsets(kUrlFieldPadTop, kToolDlgPadDx, kUrlFieldPadBottom, kToolDlgPadDx)));
+    if (ThemeIsWin11()) {
+        urlCaption->padding = DpiScaledInsets(0, 0, 8, 0);
+        auto* urlCard = new VBox();
+        urlCard->alignCross = CrossAxisAlign::Stretch;
+        urlCard->AddChild(urlCaption);
+        urlCard->AddChild(editUrl);
+        vbox->AddChild(NewDlgSection(urlCard));
+    } else {
+        vbox->AddChild(urlCaption);
+        vbox->AddChild(new Padding(NewDlgUnderlined(editUrl),
+                                   DpiScaledInsets(kUrlFieldPadTop, kToolDlgPadDx, kUrlFieldPadBottom, kToolDlgPadDx)));
+    }
 
     // the folder: the remembered one, else the Downloads folder
     HBox* row = NewDlgFieldRow();

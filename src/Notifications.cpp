@@ -3,6 +3,8 @@
 
 #include "base/Base.h"
 #include "base/Win.h"
+#include <cmath>
+#include <VersionHelpers.h>
 #include "gui/Dpi.h"
 #include "base/UITask.h"
 
@@ -42,6 +44,15 @@ constexpr int kPadding = 6;
 constexpr int kTopLeftMargin = 8;
 constexpr int kCloseLeftMargin = 16;
 constexpr int kProgressDy = 5;
+// Windows 11 themes: a floating notification is a rounded card with an edge
+constexpr int kWin11NotifRadius = 8;
+
+// the rounded card is a layered child window (WS_EX_LAYERED), which needs
+// Windows 8 or later; older systems keep the opaque notification
+static bool NotifIsRoundedCard(NotifCorner corner) {
+    static const bool layeredChildOk = IsWindows8OrGreater();
+    return layeredChildOk && ThemeIsWin11() && corner != NotifCorner::BottomBar;
+}
 
 constexpr UINT_PTR kNotifTimerTimeoutId = 1;
 constexpr UINT_PTR kNotifTimerDelayId = 2;
@@ -91,6 +102,7 @@ struct NotificationWnd : WindowBase {
     HWND Create(const NotificationCreateArgs& args);
 
     void OnPaint(WindowBase::PaintEvent* ev);
+    void PaintLayered();
     void OnTimer(WindowBase::TimerEvent* ev);
 
     void UpdateMessage(Str msg, int timeoutMs = 0, bool highlight = false);
@@ -248,7 +260,7 @@ void RelayoutNotifications(HWND hwndCanvas) {
         int xMargin = DpiScale(wnd->xMargin);
         int yMargin = DpiScale(wnd->yMargin);
         // close ✕ is sized at create; re-apply if DPI changed while it was up
-        int closeDx = DpiScale(16);
+        int closeDx = DpiScale(ThemeIsWin11() ? 24 : 16);
         if (wnd->closeCtrl && wnd->closeCtrl->idealSize.dx != closeDx) {
             wnd->Layout(HwndGetTextTemp(wnd->hwnd));
         }
@@ -430,6 +442,160 @@ void NotificationWnd::BuildTree(ILayout* customContent) {
     layout = new Padding(container, Insets{padY, padX, padY, padX});
 }
 
+static void ApplyRoundedRectAlpha(DWORD* bits, int w, int h, float rad) {
+    if (!bits || w <= 0 || h <= 0) {
+        return;
+    }
+    rad = std::min(rad, std::min((float)w, (float)h) * 0.5f);
+    // force interior pixels opaque (GDI DrawText writes alpha = 0 into 32-bit DIBs)
+    int total = w * h;
+    for (int i = 0; i < total; i++) {
+        bits[i] |= 0xff000000u;
+    }
+    if (rad <= 0.f) {
+        return;
+    }
+    // exact 8-bit SDF alpha coverage along the four rounded corners
+    int rCeil = std::min({(int)ceilf(rad) + 1, w / 2, h / 2});
+    for (int cy = 0; cy < rCeil; cy++) {
+        float dy = rad - ((float)cy + 0.5f);
+        for (int cx = 0; cx < rCeil; cx++) {
+            float dx = rad - ((float)cx + 0.5f);
+            if (dx <= 0.f || dy <= 0.f) {
+                continue;
+            }
+            float dist = sqrtf((dx * dx) + (dy * dy)) - rad;
+            if (dist <= -0.5f) {
+                continue;
+            }
+            u32 a = (dist >= 0.5f) ? 0u : (u32)(((0.5f - dist) * 255.f) + 0.5f);
+            int xs[2] = {cx, w - 1 - cx};
+            int ys[2] = {cy, h - 1 - cy};
+            for (int y : ys) {
+                for (int x : xs) {
+                    DWORD& pxVal = bits[(y * w) + x];
+                    if (a == 0u) {
+                        pxVal = 0u;
+                    } else {
+                        u32 b = (pxVal & 0xffu) * a / 255u;
+                        u32 g = ((pxVal >> 8) & 0xffu) * a / 255u;
+                        u32 r = ((pxVal >> 16) & 0xffu) * a / 255u;
+                        pxVal = (a << 24) | (r << 16) | (g << 8) | b;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void NotificationWnd::PaintLayered() {
+    if (!hwnd || !NotifIsRoundedCard(corner)) {
+        return;
+    }
+    Rect rc = HwndClientRect(hwnd);
+    if (rc.dx <= 0 || rc.dy <= 0) {
+        return;
+    }
+    int w = rc.dx;
+    int h = rc.dy;
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC hdcScreen = GetDC(nullptr);
+    if (!hdcScreen) {
+        return;
+    }
+    HDC hdcMem = CreateCompatibleDC(hdcScreen);
+    HBITMAP hbmp = hdcMem ? CreateDIBSection(hdcScreen, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (!hdcMem || !hbmp || !bits) {
+        if (hbmp) {
+            DeleteObject(hbmp);
+        }
+        if (hdcMem) {
+            DeleteDC(hdcMem);
+        }
+        ReleaseDC(nullptr, hdcScreen);
+        return;
+    }
+    HGDIOBJ oldBmp = SelectObject(hdcMem, hbmp);
+    int radius = DpiScale(kWin11NotifRadius);
+    NotifColors cols = Colors();
+    Color border = Win11CardStrokeColor(cols.bg);
+    {
+        GfxHdc gfx(hdcMem);
+        // base fill matches border so AA corner pixels never blend against white
+        gfx.FillRect(rc, border);
+        gfx.FillRoundedRect(rc, radius, cols.bg, border);
+        if (vroot) {
+            vroot->Paint(&gfx, rc);
+        }
+    }
+    GdiFlush();
+    ApplyRoundedRectAlpha((DWORD*)bits, w, h, (float)radius);
+
+    RECT wr{};
+    GetWindowRect(hwnd, &wr);
+    HWND parent = GetParent(hwnd);
+    if (parent) {
+        MapWindowPoints(nullptr, parent, (POINT*)&wr, 2);
+    }
+    POINT ptDst = {std::min(wr.left, wr.right), wr.top};
+    POINT ptSrc = {0, 0};
+    SIZE szWnd = {w, h};
+    BLENDFUNCTION blend{};
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+    UpdateLayeredWindow(hwnd, hdcScreen, &ptDst, &szWnd, hdcMem, &ptSrc, 0, &blend, ULW_ALPHA);
+
+    SelectObject(hdcMem, oldBmp);
+    DeleteObject(hbmp);
+    DeleteDC(hdcMem);
+    ReleaseDC(nullptr, hdcScreen);
+}
+
+constexpr UINT_PTR kNotifLayeredSubclassId = 0x5071f1a1;
+
+static LRESULT CALLBACK NotifLayeredSubclassProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id,
+                                                 DWORD_PTR data) {
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, NotifLayeredSubclassProc, id);
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    auto* wnd = (NotificationWnd*)data;
+    if (!wnd || !NotifIsRoundedCard(wnd->corner)) {
+        return DefSubclassProc(hwnd, msg, wp, lp);
+    }
+    if (msg == WM_PAINT) {
+        ValidateRect(hwnd, nullptr);
+        wnd->PaintLayered();
+        return 0;
+    }
+    if (msg == WM_ERASEBKGND) {
+        return 1;
+    }
+    LRESULT res = DefSubclassProc(hwnd, msg, wp, lp);
+    switch (msg) {
+        case WM_MOUSEMOVE:
+        case WM_MOUSELEAVE:
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_CAPTURECHANGED:
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            if (IsWindow(hwnd)) {
+                wnd->PaintLayered();
+            }
+            break;
+    }
+    return res;
+}
+
 HWND NotificationWnd::Create(const NotificationCreateArgs& args) {
     highlight = args.warning;
     noClose = args.noClose;
@@ -474,6 +640,7 @@ HWND NotificationWnd::Create(const NotificationCreateArgs& args) {
         richMsg = nullptr;
         return nullptr;
     }
+    SetWindowSubclass(hwnd, NotifLayeredSubclassProc, kNotifLayeredSubclassId, (DWORD_PTR)this);
 
     BuildTree(args.content);
     Layout(args.msg);
@@ -575,7 +742,17 @@ void NotificationWnd::Layout(Str message) {
     }
 
     if (closeCtrl) {
-        closeCtrl->idealSize = {closeDx, closeDx + 2};
+        if (ThemeIsWin11()) {
+            // WinUI InfoBar close button: subtle rounded square hover, text-colored ✕
+            int btnDx = DpiScale(24);
+            closeCtrl->idealSize = {btnDx, btnDx};
+            closeCtrl->subtleRadius = DpiScale(4);
+            closeCtrl->SetColor(kColCloseX, Colors().txt);
+        } else {
+            closeCtrl->idealSize = {closeDx, closeDx + 2};
+            closeCtrl->subtleRadius = 0;
+            closeCtrl->SetColor(kColCloseX, kColorUnset);
+        }
     }
     if (progressBlock) {
         progressBlock->SetVisibility(HasProgress() ? Visibility::Visible : Visibility::Collapse);
@@ -600,12 +777,28 @@ void NotificationWnd::Layout(Str message) {
     RefreshVirtTops(hwnd, layout, {0, 0, sz.dx, sz.dy}, &vroot);
 
     Rect rWin = HwndWindowRect(hwnd);
-    if (sz.dx == rWin.dx && sz.dy == rWin.dy) {
+    bool resized = sz.dx != rWin.dx || sz.dy != rWin.dy;
+    if (resized) {
+        uint flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+        SetWindowPos(hwnd, nullptr, 0, 0, sz.dx, sz.dy, flags);
+    }
+    // child windows get no DWM corners; use WS_EX_LAYERED + per-pixel alpha
+    // for silky-smooth anti-aliased rounded corners (no jagged SetWindowRgn)
+    bool wantLayered = NotifIsRoundedCard(corner);
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    bool hasLayered = (ex & WS_EX_LAYERED) != 0;
+    if (wantLayered != hasLayered) {
+        LONG_PTR newEx = wantLayered ? (ex | WS_EX_LAYERED) : (ex & ~(LONG_PTR)WS_EX_LAYERED);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, newEx);
+        // clear any legacy region mask when toggling modes
+        SetWindowRgn(hwnd, nullptr, !wantLayered);
+    }
+    if (wantLayered) {
+        PaintLayered();
+    }
+    if (!resized) {
         return;
     }
-
-    uint flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
-    SetWindowPos(hwnd, nullptr, 0, 0, sz.dx, sz.dy, flags);
 
     // move the window to the right for a right-to-left layout
     if (IsUIRtl()) {
@@ -613,7 +806,7 @@ void NotificationWnd::Layout(Str message) {
         Rect r = HwndMapRectToWindow(HwndWindowRect(hwnd), HWND_DESKTOP, parent);
         int cxVScroll = DpiGetSystemMetrics(SM_CXVSCROLL);
         r.x = HwndWindowRect(parent).dx - r.dx - DpiScale(kTopLeftMargin) - cxVScroll;
-        flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOREDRAW | SWP_NOACTIVATE | SWP_DEFERERASE;
+        UINT flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOREDRAW | SWP_NOACTIVATE | SWP_DEFERERASE;
         SetWindowPos(hwnd, nullptr, r.x, r.y, 0, 0, flags);
     }
 }
@@ -624,6 +817,9 @@ void NotificationWnd::OnPaint(WindowBase::PaintEvent* ev) {
     NotifColors cols = Colors();
     Gfx* gfx = GfxCreateWithDoubleBuffer(this, ev->hdc);
     gfx->FillRect(rc, cols.bg);
+    if (NotifIsRoundedCard(corner)) {
+        gfx->FillRoundedRect(rc, DpiScale(kWin11NotifRadius), cols.bg, Win11CardStrokeColor(cols.bg));
+    }
     if (vroot) {
         vroot->Paint(gfx, rc);
     }
@@ -675,8 +871,19 @@ Size NotifProgressCtrl::GetIdealSize() {
 // flat: a light track with the done part in the progress color over it
 void NotifProgressCtrl::Paint(VirtPaintCtx& ctx) {
     Rect rc = ctx.bounds;
-    ctx.gfx->FillRect(rc, ThemeNotificationsProgressTrackColor(notif->Colors().bg));
-    rc.dx = rc.dx * std::clamp(notif->progressPerc, 0, 100) / 100;
+    Color track = ThemeNotificationsProgressTrackColor(notif->Colors().bg);
+    if (ThemeIsWin11()) {
+        int radius = std::max(rc.dy / 2, 1);
+        ctx.gfx->FillRoundedRect(rc, radius, track);
+        int fillDx = rc.dx * ClampI(notif->progressPerc, 0, 100) / 100;
+        if (fillDx > 0) {
+            rc.dx = std::min(rc.dx, std::max(fillDx, rc.dy));
+            ctx.gfx->FillRoundedRect(rc, radius, ThemeNotificationsProgressColor());
+        }
+        return;
+    }
+    ctx.gfx->FillRect(rc, track);
+    rc.dx = rc.dx * ClampI(notif->progressPerc, 0, 100) / 100;
     if (rc.dx > 0) {
         ctx.gfx->FillRect(rc, ThemeNotificationsProgressColor());
     }
@@ -688,7 +895,11 @@ void NotificationWnd::UpdateMessage(Str msg, int timeoutMs, bool highlight) {
     this->timeoutMs = timeoutMs;
     HwndSetRtl(hwnd, IsUIRtl());
     Layout(msg);
-    HwndRepaintNow(hwnd);
+    if (NotifIsRoundedCard(corner)) {
+        PaintLayered();
+    } else {
+        HwndRepaintNow(hwnd);
+    }
     // 0 persists: drop a timeout armed by an earlier message
     if (timeoutMs != 0) {
         SetTimer(hwnd, kNotifTimerTimeoutId, timeoutMs, nullptr);
@@ -926,6 +1137,10 @@ TempStr NotificationGetMessageTemp(NotificationWnd* wnd) {
 // downloading a font mupdf asked for
 void RepaintNotificationNow(NotificationWnd* wnd) {
     if (NotificationIndexOf(wnd) < 0 || !wnd->hwnd) {
+        return;
+    }
+    if (NotifIsRoundedCard(wnd->corner)) {
+        wnd->PaintLayered();
         return;
     }
     RedrawWindow(wnd->hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);

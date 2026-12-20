@@ -124,9 +124,18 @@ static PlatformFont* CreateGuiFont(LOGFONTW& lf, Str name, int size, u16 flags) 
     return GetPlatformFont(RememberCreatedFont(CreateFontIndirectW(&lf), name, size, flags));
 }
 
+static Str gPreferredAutoGuiFont;
+static int gPreferredAutoGuiFontInstalled = -1;
+static Str gLastSemiboldChecked;
+static bool gLastSemiboldInstalled = false;
+
 void DeleteCreatedFonts() {
     ListDelete(gFonts);
     gFonts = nullptr;
+    str::Free(gPreferredAutoGuiFont);
+    gPreferredAutoGuiFontInstalled = -1;
+    str::Free(gLastSemiboldChecked);
+    gLastSemiboldInstalled = false;
 }
 
 PlatformFont* HdcCreateSimpleFont(HDC hdc, Str fontName, int fontSizePt) {
@@ -183,10 +192,70 @@ static Str CjkGuiFont() {
     return font;
 }
 
-PlatformFont* GetUserGuiFontEx(Str fontName, int size, bool bold, bool italic) {
-    if (str::EqI(fontName, StrL("automatic")) || str::EqI(fontName, StrL("auto"))) {
-        fontName = CjkGuiFont();
+// the "auto" UI font a theme asks for instead of the system's Segoe UI
+// (the Windows 11 themes: Segoe UI Variable Text); empty for the system font
+void SetPreferredAutoGuiFont(Str fontName) {
+    if (str::Eq(fontName, gPreferredAutoGuiFont)) {
+        return;
     }
+    str::ReplaceWithCopy(&gPreferredAutoGuiFont, fontName);
+    gPreferredAutoGuiFontInstalled = -1;
+}
+
+static int CALLBACK FontFamilyFoundProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM lp) {
+    *(bool*)lp = true;
+    return 0;
+}
+
+static bool IsFontFamilyInstalled(Str fontName) {
+    LOGFONTW lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wstr::BufSet(WStr(lf.lfFaceName, dimof(lf.lfFaceName)), ToWStrTemp(fontName));
+    bool found = false;
+    HDC hdc = GetDC(nullptr);
+    if (!hdc) {
+        return false;
+    }
+    EnumFontFamiliesExW(hdc, &lf, FontFamilyFoundProc, (LPARAM)&found, 0);
+    ReleaseDC(nullptr, hdc);
+    return found;
+}
+
+// a CJK UI language keeps its script's font; the preferred font only replaces
+// Segoe UI, never a system font the user changed
+static Str PreferredAutoGuiFont() {
+    if (len(gPreferredAutoGuiFont) == 0 || !SystemGuiFontIsSegoeUI()) {
+        return {};
+    }
+    if (gPreferredAutoGuiFontInstalled < 0) {
+        gPreferredAutoGuiFontInstalled = IsFontFamilyInstalled(gPreferredAutoGuiFont) ? 1 : 0;
+    }
+    return gPreferredAutoGuiFontInstalled == 1 ? gPreferredAutoGuiFont : Str();
+}
+
+static Str ResolveGuiFontName(Str fontName) {
+    if (len(gPreferredAutoGuiFont) == 0) {
+        // classic themes: the system UI font (CJK aware)
+        if (str::EqI(fontName, StrL("automatic")) || str::EqI(fontName, StrL("auto"))) {
+            return CjkGuiFont();
+        }
+        return fontName;
+    }
+    if (len(fontName) == 0 || str::EqI(fontName, StrL("automatic")) || str::EqI(fontName, StrL("auto"))) {
+        Str cjk = CjkGuiFont();
+        return len(cjk) > 0 ? cjk : PreferredAutoGuiFont();
+    }
+    if (str::EqI(fontName, StrL("Segoe UI"))) {
+        Str preferred = PreferredAutoGuiFont();
+        if (len(preferred) > 0) {
+            return preferred;
+        }
+    }
+    return fontName;
+}
+
+PlatformFont* GetUserGuiFontEx(Str fontName, int size, bool bold, bool italic) {
+    fontName = ResolveGuiFontName(fontName);
     u16 flags = (bold ? kFontFlagBold : 0) | (italic ? kFontFlagItalic : 0);
     auto* font = FindCreatedFont(fontName, size, flags);
     if (font) {
@@ -203,6 +272,28 @@ PlatformFont* GetUserGuiFontEx(Str fontName, int size, bool bold, bool italic) {
     return CreateGuiFont(ncm.lfMessageFont, fontName, size, flags);
 }
 
+// semibold is a separate family in GDI ("... Semibold"); fall back to bold if absent
+PlatformFont* GetUserGuiFontSemibold(Str fontName, int size) {
+    Str name = ResolveGuiFontName(fontName);
+    TempStr face = len(name) > 0 ? str::DupTemp(name) : TempStr();
+    if (len(face) == 0) {
+        NONCLIENTMETRICS ncm{};
+        ncm.cbSize = sizeof(ncm);
+        SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
+        face = ToUtf8Temp(WStr(ncm.lfMessageFont.lfFaceName));
+    }
+    TempStr semibold = str::JoinTemp(face, StrL(" Semibold"));
+    // checked once per face: dialogs ask for it each time they open
+    if (!str::Eq(gLastSemiboldChecked, semibold)) {
+        str::ReplaceWithCopy(&gLastSemiboldChecked, semibold);
+        gLastSemiboldInstalled = IsFontFamilyInstalled(semibold);
+    }
+    if (gLastSemiboldInstalled) {
+        return GetUserGuiFontEx(semibold, size, false, false);
+    }
+    return GetUserGuiFontEx(name, size, true, false);
+}
+
 PlatformFont* GetDefaultGuiFont(bool bold, bool italic) {
     u16 flags = (bold ? kFontFlagBold : 0) | (italic ? kFontFlagItalic : 0);
     NONCLIENTMETRICS ncm{};
@@ -211,11 +302,22 @@ PlatformFont* GetDefaultGuiFont(bool bold, bool italic) {
         SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
     }
     int size = (int)std::abs(ncm.lfMessageFont.lfHeight);
-    auto* font = FindCreatedFont(Str(), size, flags);
+    // classic themes (no preferred font): the system message font
+    Str face;
+    if (len(gPreferredAutoGuiFont) > 0) {
+        face = CjkGuiFont();
+        if (len(face) == 0) {
+            face = PreferredAutoGuiFont();
+        }
+    }
+    auto* font = FindCreatedFont(face, size, flags);
     if (font) {
         return GetPlatformFont(font->font);
     }
-    return CreateGuiFont(ncm.lfMessageFont, Str(), size, flags);
+    if (len(face) > 0) {
+        wstr::BufSet(WStr(ncm.lfMessageFont.lfFaceName, dimof(ncm.lfMessageFont.lfFaceName)), ToWStrTemp(face));
+    }
+    return CreateGuiFont(ncm.lfMessageFont, face, size, flags);
 }
 
 PlatformFont* GetScaledPlatformFont(PlatformFont* font, int percent) {

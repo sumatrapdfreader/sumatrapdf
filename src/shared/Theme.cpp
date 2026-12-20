@@ -19,11 +19,17 @@ License: GPLv3 */
 // The installer and uninstaller do not load theme settings.
 static bool HasCurrentTheme();
 
+// the built-in themes with the Windows 11 look, see ThemeIsWin11()
+static const Str kThemeModernLight = StrL("Modern Light");
+static const Str kThemeModernDark = StrL("Modern Dark");
+
 /*
 preserve those translations:
 TrN("Dark")
 TrN("Light")
 TrN("Charcoal")
+TrN("Modern Light")
+TrN("Modern Dark")
 */
 
 // Optional colors (DisabledTextColor … NotificationHighlightTextColor) fix
@@ -68,6 +74,50 @@ static Str themesTxt = StrL(R"(Themes [
         NotificationBackgroundColor = #111827
         NotificationHighlightColor = #422006
         NotificationHighlightTextColor = #fde68a
+        ColorizeControls = true
+    ]
+    [
+        Name = Modern Light
+        TextColor = #1a1a1a
+        BackgroundColor = #e5e5e5
+        ControlBackgroundColor = #f3f3f3
+        ActiveTabBackgroundColor = #f9f9f9
+        InactiveTabBackgroundColor = #f3f3f3
+        LinkColor = #003e92
+        DisabledTextColor = #8a8a8a
+        DarkerTextColor = #5d5d5d
+        HotBackgroundColor = #e9e9e9
+        EdgeColor = #d1d1d1
+        HotEdgeColor = #005fb8
+        DisabledEdgeColor = #ebebeb
+        ErrorBackgroundColor = #fde7e9
+        NotificationBackgroundColor = #f9f9f9
+        NotificationHighlightColor = #fff4ce
+        NotificationHighlightTextColor = #1a1a1a
+        HoverPreviewBackgroundColor = #f9f9f9
+        HoverPreviewEdgeColor = #e5e5e5
+        ColorizeControls = true
+    ]
+    [
+        Name = Modern Dark
+        TextColor = #ffffff
+        BackgroundColor = #161616
+        ControlBackgroundColor = #202020
+        ActiveTabBackgroundColor = #282828
+        InactiveTabBackgroundColor = #202020
+        LinkColor = #99ebff
+        DisabledTextColor = #7a7a7a
+        DarkerTextColor = #cfcfcf
+        HotBackgroundColor = #2d2d2d
+        EdgeColor = #424242
+        HotEdgeColor = #60cdff
+        DisabledEdgeColor = #2a2a2a
+        ErrorBackgroundColor = #442726
+        NotificationBackgroundColor = #2c2c2c
+        NotificationHighlightColor = #433519
+        NotificationHighlightTextColor = #ffffff
+        HoverPreviewBackgroundColor = #2c2c2c
+        HoverPreviewEdgeColor = #1c1c1c
         ColorizeControls = true
     ]
     [
@@ -498,6 +548,107 @@ bool IsCurrentThemeDefault() {
     return gCurrThemeIndex == 0;
 }
 
+// the built-in Modern Light / Modern Dark themes (the Windows 11 look):
+// they take links and focus edges from the user's Windows accent color
+bool ThemeIsWin11() {
+    if (!HasCurrentTheme() || ThemeUsesHighContrastColors()) {
+        return false;
+    }
+    Str name = gCurrentTheme->name;
+    return str::Eq(name, kThemeModernLight) || str::Eq(name, kThemeModernDark);
+}
+
+// subtle row fills for windows 11 lists and trees
+Color Win11ListSelectionColor(Color listBg, bool hasFocus) {
+    bool light = IsLightColor(listBg);
+    u8 alpha = light ? (hasFocus ? 0x09 : 0x06) : (hasFocus ? 0x0f : 0x0a);
+    return BlendOver(light ? kColBlack : kColWhite, listBg, alpha);
+}
+
+Color Win11ListHoverColor(Color listBg) {
+    bool light = IsLightColor(listBg);
+    return BlendOver(light ? kColBlack : kColWhite, listBg, light ? 0x09 : 0x0f);
+}
+
+Color Win11ListSelectedHoverColor(Color listBg) {
+    // WinUI 3 ListViewItemBackgroundSelectedPointerOver / TreeViewItem: SubtleFillColorTertiary
+    bool light = IsLightColor(listBg);
+    return BlendOver(light ? kColBlack : kColWhite, listBg, light ? 0x06 : 0x0a);
+}
+
+Color Win11ListPressedColor(Color listBg) {
+    bool light = IsLightColor(listBg);
+    return BlendOver(light ? kColBlack : kColWhite, listBg, light ? 0x06 : 0x0a);
+}
+
+Color Win11FlyoutBgColor() {
+    bool light = IsLightColor(ThemeWindowControlBackgroundColor());
+    return light ? MkGray(0xf9) : MkGray(0x2c);
+}
+
+Color Win11FlyoutBorderColor() {
+    Color bg = Win11FlyoutBgColor();
+    bool light = IsLightColor(bg);
+    return BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x20 : 0x1c);
+}
+
+Color Win11DividerColor(Color surface) {
+    bool light = IsLightColor(surface);
+    return BlendOver(light ? kColBlack : kColWhite, surface, light ? 0x0f : 0x15);
+}
+
+Color Win11CardStrokeColor(Color surface) {
+    bool light = IsLightColor(surface);
+    return BlendOver(kColBlack, surface, light ? 0x0f : 0x19);
+}
+
+// Windows' accent palette, light to dark: Light3, Light2, Light1, Accent,
+// Dark1, Dark2, Dark3. Cached to avoid hitting the registry inside WM_PAINT;
+// a theme or system color change clears gAccentPaletteLoaded to read it again
+static bool gAccentPaletteLoaded = false;
+#if OS_WIN
+static u8 gAccentPalette[32]{};
+static bool gAccentPaletteValid = false;
+
+static void LoadSystemAccentPalette() {
+    gAccentPaletteLoaded = true;
+    DWORD cb = sizeof(gAccentPalette);
+    LSTATUS res = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                               L"AccentPalette", RRF_RT_REG_BINARY, nullptr, gAccentPalette, &cb);
+    gAccentPaletteValid = (res == ERROR_SUCCESS && cb >= 28);
+}
+#endif
+
+static bool GetSystemAccentShade(int idx, Color& col) {
+#if OS_WIN
+    if (!gAccentPaletteLoaded) {
+        LoadSystemAccentPalette();
+    }
+    if (!gAccentPaletteValid || idx < 0 || idx > 6) {
+        return false;
+    }
+    u8* p = gAccentPalette + idx * 4;
+    col = MkRgb(p[0], p[1], p[2]);
+    return true;
+#else
+    (void)idx;
+    (void)col;
+    return false;
+#endif
+}
+
+// accent for text / edges drawn on the theme's background, following WinUI:
+// a darker shade on light backgrounds, a lighter one on dark backgrounds
+static Color Win11AccentColor(bool forText, Color fallback) {
+    bool light = IsLightColor(ThemeWindowControlBackgroundColor());
+    int idx = light ? (forText ? 5 : 4) : (forText ? 0 : 1);
+    Color col;
+    if (GetSystemAccentShade(idx, col)) {
+        return col;
+    }
+    return fallback;
+}
+
 // Windows high contrast mode. The user picked a system-wide palette because
 // they need it to read the screen, so an app is expected to use those colors
 // instead of its own. We only do that for the default theme: choosing any
@@ -567,8 +718,16 @@ void TranslateThemeCommandNames() {
     }
 }
 
+static bool gForceThemeUpdate = false;
+
 void CreateThemeCommands() {
+    // reloading the settings resets gCurrThemeIndex to 0: leaving a Windows 11
+    // theme for Light then looks like no change, so force the update
+    bool wasWin11 = gThemes != nullptr && ThemeIsWin11();
     FreeThemes();
+    if (wasWin11) {
+        gForceThemeUpdate = true;
+    }
     DetectHighContrastMode();
 
     gThemes = new Vec<Theme*>();
@@ -666,13 +825,15 @@ void SetThemeByIndex(int themeIdx) {
         themeIdx = 0;
     }
     gThemeFollowsSystem = false;
-    bool themeChanged = (gCurrThemeIndex != themeIdx);
+    bool themeChanged = (gCurrThemeIndex != themeIdx) || gForceThemeUpdate;
+    gForceThemeUpdate = false;
     gCurrThemeIndex = themeIdx;
     gCurrSetThemeCmdId = gFirstSetThemeCmdId + themeIdx;
     gCurrentTheme = (*gThemes)[gCurrThemeIndex];
     RecalcUseHighContrast(); // it depends on which theme is current
     str::ReplaceWithCopy(&gSettings->theme, gCurrentTheme->name);
     RememberLastLightDarkTheme();
+    gAccentPaletteLoaded = false;
     ThemeStartPlatformColors();
     // always, not only when the theme changed: the same theme can resolve to
     // different colors (the System theme, high contrast, a settings edit)
@@ -855,10 +1016,22 @@ void SumatraUpdateTheme() {
 // the system appearance changed): re-resolves the System theme when the user
 // switches between light and dark mode
 void UpdateThemeAfterSystemColorChange() {
-    if (!gThemeFollowsSystem) {
-        return;
+    // the accent color may have changed too
+    gAccentPaletteLoaded = false;
+    if (gThemeFollowsSystem) {
+        int prevIdx = gCurrThemeIndex;
+        SetTheme(StrL("System")); // no-op unless the resolved theme changed
+        if (gCurrThemeIndex != prevIdx) {
+            return;
+        }
     }
-    SetTheme(StrL("System")); // no-op unless the resolved theme changed
+    // the Windows 11 themes follow the accent color, which SetTheme() doesn't
+    // see as a change
+    if (ThemeIsWin11()) {
+        ThemeStartPlatformColors();
+        SumatraUpdateTheme();
+        ThemeFinishPlatformColors();
+    }
 }
 
 // call on WM_SETTINGCHANGE: the user can turn high contrast on and off at any
@@ -916,8 +1089,9 @@ Color ThemeDocumentColors(Color& bg) {
     bg = ThemeMainWindowBackgroundColor();
 
     // the system palette is exact: tinting it away from COLOR_WINDOW is the
-    // kind of "close enough" color high contrast mode exists to avoid
-    if (gCurrThemeIndex < 3 && !gUseHighContrast) {
+    // kind of "close enough" color high contrast mode exists to avoid. 0..4:
+    // Light, Dark, Modern Light, Modern Dark, Light Warm
+    if (gCurrThemeIndex < 5 && !gUseHighContrast) {
         bg = AccentColor(bg, 8);
     }
     return text;
@@ -986,7 +1160,7 @@ static Color ThemePageRenderColorsNoInvert(Color& bg) {
     text = ThemeWindowTextColor();
     bg = ThemeMainWindowBackgroundColor();
 
-    if (gCurrThemeIndex < 3) {
+    if (gCurrThemeIndex < 5) {
         bg = AccentColor(bg, 8);
     }
     return text;
@@ -1106,7 +1280,11 @@ Color ThemeInactiveTabBackgroundColor() {
 }
 
 Color ThemeWindowLinkColor() {
-    return gUseHighContrast || !HasCurrentTheme() ? SysLinkColor() : GetThemeCol(gCurrentTheme->linkColor, kColRed);
+    if (gUseHighContrast || !HasCurrentTheme()) {
+        return SysLinkColor();
+    }
+    Color col = GetThemeCol(gCurrentTheme->linkColor, kColRed);
+    return ThemeIsWin11() ? Win11AccentColor(true, col) : col;
 }
 
 Color ThemeHotBackgroundColor() {
@@ -1137,7 +1315,8 @@ Color ThemeHotEdgeColor() {
         return SysHighlightBgColor();
     }
     Color fallback = AccentColor(ThemeEdgeColor(), 30);
-    return GetThemeCol(gCurrentTheme->hotEdgeColor, fallback);
+    Color col = GetThemeCol(gCurrentTheme->hotEdgeColor, fallback);
+    return ThemeIsWin11() ? Win11AccentColor(false, col) : col;
 }
 
 Color ThemeDisabledEdgeColor() {
@@ -1232,12 +1411,19 @@ Color ThemeNotificationsHighlightLinkColor() {
 }
 
 Color ThemeNotificationsProgressColor() {
+    if (ThemeIsWin11()) {
+        return ThemeHotEdgeColor();
+    }
     return ThemeWindowLinkColor();
 }
 
 // the unfilled part of a notification's progress bar: the progress color,
 // faded into the background (a very light blue in a light theme)
 Color ThemeNotificationsProgressTrackColor(Color bg) {
+    if (ThemeIsWin11()) {
+        bool light = IsLightColor(bg);
+        return BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x72 : 0x8b);
+    }
     constexpr int kTrackAlpha = 50; // of 255
     u8 r, g, b, br, bgG, bb;
     UnpackColor(ThemeNotificationsProgressColor(), r, g, b);

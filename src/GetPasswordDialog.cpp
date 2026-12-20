@@ -121,20 +121,15 @@ bool GetPasswordWnd::Create() {
     {
         HBox* row = NewDlgRow();
         row->AddChild(NewDlgLabel(Tr("&Password:"), fontText, colMuted, kToolDlgLineDy, true));
-        Edit::CreateArgs args;
-        args.parent = hwnd;
-        args.font = fontQuery;
-        args.withBorder = false;
-        args.isPassword = true;
-        args.selectAllOnFocus = true;
-        args.isRtl = isRtl;
-        editPwd = new Edit();
-        editPwd->SetColors(colTxt, colBg);
-        editPwd->Create(args);
+        editPwd = NewDlgEditEx(hwnd, fontQuery, {}, 0, true, true);
         row->AddChild(NewDlgUnderlined(editPwd), 1);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        if (ThemeIsWin11()) {
+            vbox->AddChild(NewDlgSection(row));
+        } else {
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        }
     }
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // the options, a row each
     auto* options = new VBox();
@@ -162,7 +157,11 @@ bool GetPasswordWnd::Create() {
     if (remember) {
         chkRemember = addCheck(Tr("&Remember the password for this document"), false);
     }
-    vbox->AddChild(new Padding(options, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
+    if (ThemeIsWin11()) {
+        vbox->AddChild(NewDlgSection(options));
+    } else {
+        vbox->AddChild(new Padding(options, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
+    }
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<GetPasswordWnd, VirtMouseEvent*, &GetPasswordWnd::OnCancel>(this);

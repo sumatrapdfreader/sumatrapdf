@@ -170,7 +170,8 @@ static PlatformFont* PaletteFont(int px) {
 
 // a hairline across the palette
 static void PaintPaletteRule(VirtCustom*, VirtPaintCtx* ctx) {
-    ctx->gfx->FillRect(ctx->bounds, ThemeEdgeColor());
+    Color col = ThemeIsWin11() ? Win11DividerColor(Win11FlyoutBgColor()) : ThemeEdgeColor();
+    ctx->gfx->FillRect(ctx->bounds, col);
 }
 
 static VirtCustom* NewPaletteRule() {
@@ -1000,10 +1001,16 @@ void CommandPaletteWnd::UpdateSettingHelp() {
 
 // the theme changed while the palette is open: the colors were set at creation
 void CommandPaletteWnd::UpdateColors() {
-    auto colBg = ThemeWindowControlBackgroundColor();
+    auto colBg = ThemeIsWin11() ? Win11FlyoutBgColor() : ThemeWindowControlBackgroundColor();
     auto colTxt = ThemeWindowTextColor();
     // recolors the window and its native children (the query edit)
     UpdateTheme();
+    SetColors(colTxt, colBg);
+    if (editQuery) {
+        editQuery->SetColors(colTxt, colBg);
+    }
+    bool win11 = ThemeIsWin11();
+    HwndSetRoundedPopup(hwnd, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
 
     listBox->SetColor(kColListText, colTxt);
     listBox->SetColor(kColListBg, colBg);
@@ -1014,7 +1021,7 @@ void CommandPaletteWnd::UpdateColors() {
     settingHelp->SetColor(kColRichText, colTxt);
     settingHelp->SetColor(kColRichLink, colTxt);
     settingHelp->SetColor(kColRichBg, colBg);
-    settingHelp->borderCol = ThemeEdgeColor();
+    settingHelp->borderCol = ThemeIsWin11() ? Win11CardStrokeColor(colBg) : ThemeEdgeColor();
 
     // the help rows bake the colors into their items, so rebuild them
     FillSwitchRow();
@@ -1043,9 +1050,11 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         return false;
     }
 
-    auto colBg = ThemeWindowControlBackgroundColor();
+    bool win11 = ThemeIsWin11();
+    auto colBg = win11 ? Win11FlyoutBgColor() : ThemeWindowControlBackgroundColor();
     auto colTxt = ThemeWindowTextColor();
     SetColors(colTxt, colBg);
+    HwndSetRoundedPopup(hwnd, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
 
     auto* vbox = new VBox();
     vbox->alignMain = MainAxisAlign::MainStart;
@@ -1105,6 +1114,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
 
         if (win->AsFixed()) {
             thumbnailCtrl = new PageThumbnailsCtrl(win, font, GetDpi(), ThumbnailsHost::Palette);
+            thumbnailCtrl->SetColor(kColListBg, colBg);
             thumbnailCtrl->onPageOpened = MkFunc0Void(ClosePaletteAfterThumbnail);
             thumbnailCtrl->SetIsVisible(false);
             overlay->AddChild(thumbnailCtrl);
@@ -1118,7 +1128,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         c->SetColor(kColRichText, colTxt);
         c->SetColor(kColRichLink, colTxt);
         c->SetColor(kColRichBg, colBg);
-        c->borderCol = ThemeEdgeColor();
+        c->borderCol = ThemeIsWin11() ? Win11CardStrokeColor(colBg) : ThemeEdgeColor();
         c->padding = DpiScaledInsets(4);
         settingHelp = c;
         auto* box = new Padding(c, DpiScaledInsets(4, 0));
@@ -1726,8 +1736,29 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
 
     gfx->FillRect(rc, colBg);
     if (ev->selected) {
-        colBg = AccentColor(colBg, 28);
-        gfx->FillRoundedRect(rc, DpiScale(kPaletteSelectionRadius), colBg);
+        if (ThemeIsWin11()) {
+            colBg = ev->pressed
+                        ? Win11ListPressedColor(colBg)
+                        : (ev->hovered ? Win11ListSelectedHoverColor(colBg) : Win11ListSelectionColor(colBg, true));
+            int insetX = DpiScale(4);
+            int insetY = std::max(1, DpiScale(2));
+            Rect sel = {rc.x + insetX, rc.y + insetY, rc.dx - (2 * insetX), rc.dy - (2 * insetY)};
+            if (!sel.IsEmpty()) {
+                gfx->FillRoundedRect(sel, std::min(DpiScale(kPaletteSelectionRadius), sel.dy / 2), colBg);
+                ev->listBox->PaintListAccentPill(gfx, sel, IsUIRtl(), true);
+            }
+        } else {
+            colBg = AccentColor(colBg, 28);
+            gfx->FillRoundedRect(rc, DpiScale(kPaletteSelectionRadius), colBg);
+        }
+    } else if (ThemeIsWin11() && (ev->hovered || ev->pressed)) {
+        colBg = ev->pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+        int insetX = DpiScale(4);
+        int insetY = std::max(1, DpiScale(2));
+        Rect hr = {rc.x + insetX, rc.y + insetY, rc.dx - (2 * insetX), rc.dy - (2 * insetY)};
+        if (!hr.IsEmpty()) {
+            gfx->FillRoundedRect(hr, std::min(DpiScale(kPaletteSelectionRadius), hr.dy / 2), colBg);
+        }
     }
 
     // Gfx (Direct2D / GDI+) does not pick up WS_EX_LAYOUTRTL, so we lay the
@@ -1813,8 +1844,12 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
             rs.x = rcText.Right() - dx;
         }
         rcText.dx -= dx + gap;
-        gfx->FillRect(rs, swatch);
-        gfx->DrawRect(rs, ThemeEdgeColor());
+        if (ThemeIsWin11()) {
+            gfx->FillRoundedRect(rs, DpiScale(3), swatch, Win11CardStrokeColor(colBg));
+        } else {
+            gfx->FillRect(rs, swatch);
+            gfx->DrawRect(rs, ThemeEdgeColor());
+        }
     }
 
     {

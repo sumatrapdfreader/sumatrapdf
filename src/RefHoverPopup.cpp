@@ -7,6 +7,8 @@
 #include "base/Win.h"
 
 #include "gui/UIModels.h"
+#include "gui/Layout.h"
+#include "gui/win/WinGui.h"
 
 #include "DocController.h"
 #include "EngineBase.h"
@@ -42,10 +44,16 @@ static LRESULT CALLBACK RefHoverWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             ExcludeClipRect(hdc, border, border, border + s->bmp->width, border + s->bmp->height);
         }
         Rect rc = HwndClientRect(hwnd);
-        int edge = DpiScale(1);
-        HdcFillRect(hdc, rc, ThemeHoverPreviewEdgeColor());
-        Rect inner = {rc.x + edge, rc.y + edge, rc.dx - (2 * edge), rc.dy - (2 * edge)};
-        HdcFillRect(hdc, inner, ThemeHoverPreviewBackgroundColor());
+        Color bgCol = ThemeHoverPreviewBackgroundColor();
+        if (ThemeIsWin11()) {
+            // DWM draws the rounded border and shadow
+            HdcFillRect(hdc, rc, bgCol);
+        } else {
+            int edge = DpiScale(1);
+            HdcFillRect(hdc, rc, ThemeHoverPreviewEdgeColor());
+            Rect inner = {rc.x + edge, rc.y + edge, rc.dx - (2 * edge), rc.dy - (2 * edge)};
+            HdcFillRect(hdc, inner, bgCol);
+        }
         RestoreDC(hdc, savedDC);
 
         if (s && s->bmp) {
@@ -127,6 +135,8 @@ void RefHoverShowPopup(RefHoverState* s, Point screenPt) {
     int border = DpiScale(kRefHoverBorder);
     int popupW = bmpSize.dx + (2 * border);
     int popupH = bmpSize.dy + (2 * border);
+    bool win11 = ThemeIsWin11();
+    HwndSetRoundedPopup(s->hwndPopup, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
 
     HMONITOR hmon = MonitorFromPoint({screenPt.x, screenPt.y}, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};

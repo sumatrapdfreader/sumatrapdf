@@ -257,6 +257,9 @@ void PostedRefreshAnnots(MainWindow* win) {
 }
 
 Color PopupBg() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBgColor();
+    }
     return ThemeNotificationsBackgroundColor();
 }
 
@@ -266,6 +269,9 @@ Color PopupText() {
 
 // the date is secondary information: same hue, less contrast
 Color PopupMutedText() {
+    if (ThemeIsWin11()) {
+        return ThemeWindowDarkerTextColor();
+    }
     float units = IsLightColor(PopupBg()) ? 55.0f : -55.0f;
     return AdjustLightness2(PopupText(), units);
 }
@@ -273,6 +279,9 @@ Color PopupMutedText() {
 // the rule under the header: a mid-tone that reads on both a light and a dark
 // card (the window edge color is nearly invisible on white)
 Color PopupRuleColor() {
+    if (ThemeIsWin11()) {
+        return Win11DividerColor(PopupBg());
+    }
     float units = IsLightColor(PopupBg()) ? 190.0f : -190.0f;
     return AdjustLightness2(PopupText(), units);
 }

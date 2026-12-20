@@ -38,6 +38,7 @@ struct ILayout;
 struct Spacer;
 struct HwndSlot;
 struct VBox;
+struct Padding;
 struct VirtCaptionButton;
 struct DropDown;
 struct Checkbox;
@@ -309,6 +310,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // the Bookmarks view (PDF bookmarks etc.): VBox(filter edit, tree), owns them
     ILayout* tocViewLayout = nullptr;
+    // around the bookmarks search field (part of tocViewLayout)
+    Padding* tocFilterPad = nullptr;
     Edit* tocFilterEdit = nullptr;
     TreeView* tocTreeView = nullptr;
     // the Thumbnails view: the document's page thumbnails
@@ -339,8 +342,12 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
     // the Favorites view: VBox(filter edit, tree), owns them
     ILayout* favViewLayout = nullptr;
+    // around the favorites search field (part of favViewLayout)
+    Padding* favFilterPad = nullptr;
     Edit* favFilterEdit = nullptr;
     TreeView* favTreeView = nullptr;
+    // Windows 11 themes: an empty image list that makes room for the row icons
+    HIMAGELIST favTreeImages = nullptr;
     Vec<FileState*> expandedFavorites;
 
     // AI chat sidebar (right side); a single set of controls shared by all
@@ -384,6 +391,10 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     TabsCtrl* tabsCtrl = nullptr;
     bool tabsVisible = false;
     bool tabsInTitlebar = false;
+    // height of the caption row as last laid out (0: not shown) and how far
+    // the DWM frame is extended into it for Mica (-1: never set)
+    int captionDyForMica = 0;
+    int micaDy = -1;
 
     // per-monitor DPI of hwndFrame (from WM_DPICHANGED wParam). Used so UI
     // chrome can refresh at the destination scale even while GetDpiForWindow
@@ -903,6 +914,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
 
 bool HasOpenedDocuments(MainWindow*);
 void UpdateControlsColors(MainWindow*);
+void UpdateTreeRowHeight(TreeView*);
 void ScheduleRepaint(MainWindow*, int delay);
 void CreateMovePatternLazy(MainWindow*);
 void ClearMouseState(MainWindow*);

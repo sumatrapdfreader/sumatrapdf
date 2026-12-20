@@ -226,7 +226,9 @@ void PropertiesWnd::ViewCertificate(VirtMouseEvent*) {
     }
     POINT pt{};
     GetCursorPos(&pt);
-    int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, nullptr);
+    // Windows 11 themes: let WM_INITMENUPOPUP through so the menu gets its look
+    uint nonotify = ThemeIsWin11() ? 0 : TPM_NONOTIFY;
+    int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | nonotify, pt.x, pt.y, 0, hwnd, nullptr);
     DestroyMenu(menu);
     if (chosen >= 1) {
         PdfSigCert* c = certs;
@@ -366,6 +368,12 @@ void PropertiesWnd::SizeToContent() {
 
     int padDx = DpiScale(kToolDlgPadDx);
     int padDy = DpiScale(kPropsPadDy);
+    if (ThemeIsWin11()) {
+        // the card around the text (NewDlgSection)
+        Size extra = DlgSectionExtraSize();
+        padDx = extra.dx / 2;
+        padDy = extra.dy / 2;
+    }
     int sbDx = DpiGetSystemMetrics(SM_CXVSCROLL);
     int footerDx = footer->MinIntrinsicWidth(0);
     int footerDy = footer->MinIntrinsicHeight(footerDx) + (2 * DpiScale(kToolDlgFootPadDy));
@@ -495,8 +503,14 @@ bool PropertiesWnd::Create(HWND parent) {
         SendMessageW(editProps->hwnd, EM_SETLIMITTEXT, 0, 0);
         DWORD tabStop = 16;
         SendMessageW(editProps->hwnd, EM_SETTABSTOPS, 1, (LPARAM)&tabStop);
-        Insets pad = DpiScaledInsets(kPropsPadDy, 0, kPropsPadDy, kToolDlgPadDx);
-        vbox->AddChild(new Padding(editProps, pad), 1);
+        if (ThemeIsWin11()) {
+            // the properties on a card, in its fill
+            editProps->SetColors(colTxt, DlgSectionBgColor());
+            vbox->AddChild(NewDlgSection(editProps), 1);
+        } else {
+            Insets pad = DpiScaledInsets(kPropsPadDy, 0, kPropsPadDy, kToolDlgPadDx);
+            vbox->AddChild(new Padding(editProps, pad), 1);
+        }
     }
 
     {

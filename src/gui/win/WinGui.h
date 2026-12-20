@@ -23,6 +23,19 @@ struct PlatformFont;
 HwndBase* HwndBaseFromHwnd(HWND);
 WindowBase* WindowBaseFromHwnd(HWND);
 ControlBase* ControlFromHwnd(HWND);
+// Windows 11 look for a floating WS_POPUP panel: see Tooltip.cpp
+void HwndSetRoundedPopup(HWND hwnd, bool rounded, COLORREF border);
+void HwndSetRoundCorners(HWND hwnd, bool rounded);
+void HwndSetPopupCornersAndBorder(HWND hwnd, bool rounded, COLORREF border, bool smallCorners = false);
+void TooltipApplyTheme(HWND hwnd);
+Color HwndColorAroundChild(HWND hwnd);
+Color HwndCardColorUnderChild(HWND hwnd);
+// the WM_CTLCOLOREDIT brush of an Edit with winuiFill, nullptr for any other
+HBRUSH EditWinUIFillBrush(HWND hwndEdit, HDC hdc);
+void DropDownsRaiseRoundedFrames(HWND parent);
+void EditsRaiseRoundedFrames(HWND parent);
+// the same for the Checkboxes' Windows 11 look (Checkbox.cpp)
+void CheckboxesRaiseWinUIPaint(HWND parent);
 
 struct ContextMenuEvent {
     ControlBase* w = nullptr;
@@ -168,6 +181,7 @@ struct HwndBase {
 // re-applies OS dark mode to a window. gui/ doesn't name darkmodelib; null
 // means there is nothing to apply
 extern void (*gWindowBaseApplyDarkMode)(HWND);
+extern void (*gWindowBaseApplyMenuDarkMode)(HWND);
 
 // Base of the top-level windows (and the child windows that place themselves,
 // like the notification toasts). Not an ILayout: a window isn't positioned by a
@@ -616,6 +630,9 @@ struct Tooltip : ControlBase {
     int SetSingleAt(Str s, const Rect& rc, Point screenPos, bool multiline, int maxRightScreen = 0, int maxLen = 256);
 
     int Count();
+    // the window that shows the tip: hwnd, or in the Windows 11 themes a separate
+    // popup (nullptr while it is hidden)
+    HWND VisibleHwnd();
 
     TempStr GetTextTemp(int id = 0);
 
@@ -727,6 +744,12 @@ struct Edit : ControlBase {
     bool delaySelectAll = false;
     // when set, shown instead of the edit's own I-beam (see SetCursorId)
     LPWSTR cursorId = nullptr;
+    // windows 11 rounded edit surface fill and hover tracking
+    bool winuiFill = false;
+    bool winuiHover = false;
+    // a Windows 11 theme changed the frame / text rect (undone in classic themes)
+    bool win11FrameApplied = false;
+    bool textPaddingApplied = false;
 
     Edit();
     ~Edit() override;
@@ -739,6 +762,7 @@ struct Edit : ControlBase {
     Size GetIdealSize() override;
     int LineDy();
     HBRUSH CtlColorBrush(HDC);
+    HBRUSH WinUIFillBrush(HDC);
 
     void SetIdealWidthChars(int nChars);
     void SetMaxWidthChars(int nChars);
@@ -748,6 +772,7 @@ struct Edit : ControlBase {
 
     void SetCursorId(LPWSTR);
     bool HasBorder();
+    void ApplyRoundedFrame();
     void ApplyTextPadding();
     void ScrollToFitAfterResize();
 };
@@ -860,6 +885,8 @@ struct DropDown : ControlBase {
     LPWSTR cursorId = nullptr;
     // SetItems / SetText can send CBN_*; skip handlers while we rebuild the list
     bool suppressNotify = false;
+    // windows 11 hover tracking for closed drop-downs
+    bool winuiHover = false;
 
     DropDown();
     ~DropDown() override = default;
@@ -870,6 +897,9 @@ struct DropDown : ControlBase {
     void OnMessageReflect(ControlBase::MessageReflectEvent* ev);
     bool IsFocused() const override;
     void SetFocus() override;
+    // Windows 11 frame (rounded): call after anything else that subclasses the
+    // combo, such as darkmodelib, so that it paints over theirs
+    void ApplyRoundedFrame();
 
     void SetItems(StrVec& newItems);
     void SetItemsKeepText(StrVec& newItems);
@@ -976,6 +1006,7 @@ struct TreeView : ControlBase {
     HTREEITEM GetHandleByTreeItem(TreeItem item);
     void EnsureChildrenPopulated(TreeItem item, HTREEITEM h);
     TreeItem GetItemAt(int x, int y);
+    bool IsItemUnderMouse(TreeItem ti);
     TreeItem GetTreeItemByHandle(HTREEITEM item);
     void SetTreeModel(TreeModel* tm);
     void SetWrapText(bool wrap);
@@ -989,6 +1020,10 @@ struct TreeView : ControlBase {
     bool lazyChildren = false;
     // selection made while 0-sized: scroll it into view on the first real size
     bool revealSelOnSize = false;
+    // shown, dimmed and centered near the top, while the tree has no items;
+    // owned (SetEmptyText). Lines split with '\n'
+    Str emptyText;
+    void SetEmptyText(Str s);
 
     // for WM_NOTIFY with TVN_GETINFOTIP
     GetTooltipHandler onGetTooltip;
@@ -1009,6 +1044,7 @@ struct TreeView : ControlBase {
 
     // items are several rows tall (TVS_NONEVENHEIGHT), as onMeasureLines says
     bool wrapText = false;
+    bool win11RowDy = false;
     MeasureLinesHandler onMeasureLines;
 
     // private

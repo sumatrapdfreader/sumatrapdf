@@ -37,6 +37,9 @@ int GetAppFontSize();
 int GetAppFontSizeForDpi(int dpi);
 PlatformFont* GetAppFont();
 PlatformFont* GetAppFontForDpi(int dpi);
+// drops the cached UI fonts: the next ones are made in the current face (a
+// theme with its own UI font, see SetPreferredAutoGuiFont)
+void ResetCachedUiFonts();
 int GetAppMenuFontSizeForDpi(int dpi);
 PlatformFont* GetAppMenuFont();
 PlatformFont* GetAppMenuFontForDpi(int dpi);

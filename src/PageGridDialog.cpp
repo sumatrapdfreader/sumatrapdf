@@ -412,7 +412,8 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
         row->AddChild(ctrl, flex);
         box->AddChild(row);
     };
-    auto addHeader = [&](VBox* box, Str s) { box->AddChild(NewDlgLabel(s, fontMeta, colMuted, kToolDlgRowDy)); };
+    auto addHeader = [&](VBox* box, Str s) { box->AddChild(NewDlgSectionHeader(s, fontMeta, colMuted)); };
+    auto addHint = [&](VBox* box, Str s) { box->AddChild(NewDlgLabel(s, fontMeta, colMuted, kToolDlgRowDy)); };
     auto makeEdit = [&]() {
         Edit* e = NewDlgEdit(hwnd, fontText, {}, kGridNumChars);
         e->onTextChanged = MkMethod0<PageGridWnd, &PageGridWnd::ApplyLive>(this);
@@ -446,7 +447,7 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
     ddUnits->onSelectionChanged = MkMethod0<PageGridWnd, &PageGridWnd::OnUnitsChanged>(this);
     addRow(units, Tr("Units:"), ddUnits, 1);
     vbox->AddChild(NewDlgSection(units));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     VBox* spacing = newSection();
     addHeader(spacing, Tr("Distance between grid lines"));
@@ -458,15 +459,15 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
     addRow(spacing, Tr("Subdivisions:"), NewDlgUnderlined(editSub), 0);
     editSlant = makeEdit();
     addRow(spacing, Tr("Slant:"), NewDlgUnderlined(editSlant), 0);
-    addHeader(spacing, Tr("Drag a line on the page to resize it"));
-    addHeader(spacing, Tr("Alt+drag when this dialog is closed"));
+    addHint(spacing, Tr("Drag a line on the page to resize it"));
+    addHint(spacing, Tr("Alt+drag when this dialog is closed"));
     addHeader(spacing, Tr("Grid line origin offset"));
     editOffX = makeEdit();
     addRow(spacing, Tr("From left:"), NewDlgUnderlined(editOffX), 0);
     editOffY = makeEdit();
     addRow(spacing, Tr("From bottom:"), NewDlgUnderlined(editOffY), 0);
     vbox->AddChild(NewDlgSection(spacing));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     VBox* look = newSection();
     ddStyle = makeDropDown(PageGridStyleName, 3);

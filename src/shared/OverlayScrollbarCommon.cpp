@@ -13,16 +13,31 @@
 
 // Derive scrollbar colors from current theme
 Color ThemeTrackColor() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBgColor();
+    }
     Color bg = ThemeControlBackgroundColor();
     return bg;
 }
 
+static Color Win11ThumbColor(u8 lightAlpha, u8 darkAlpha) {
+    Color bg = ThemeTrackColor();
+    bool light = IsLightColor(bg);
+    return BlendOver(light ? kColBlack : kColWhite, bg, light ? lightAlpha : darkAlpha);
+}
+
 Color ThemeThumbColor() {
+    if (ThemeIsWin11()) {
+        return Win11ThumbColor(0x72, 0x8b);
+    }
     Color bg = ThemeControlBackgroundColor();
     return AccentColor(bg, 100);
 }
 
 Color ThemeThumbHoverColor() {
+    if (ThemeIsWin11()) {
+        return Win11ThumbColor(0x9e, 0xc5);
+    }
     Color bg = ThemeControlBackgroundColor();
     return AccentColor(bg, 140);
 }
@@ -41,6 +56,9 @@ bool IsActive(OverlayScrollbar* sb) {
 }
 
 int ScaledWidth(OverlayScrollbar* sb, bool thick) {
+    if (ThemeIsWin11()) {
+        return DpiScale(thick ? 12 : 2);
+    }
     return thick ? sb->thickWidth : sb->thinWidth;
 }
 
@@ -82,16 +100,17 @@ int MulDivI(int a, int b, int c) {
 int ThumbLen(OverlayScrollbar* sb, int trackLen) {
     int range = std::max(sb->nMax - sb->nMin + 1, 1);
 #if defined(SUMATRA_NG)
+    int minThumb = DpiScale(ThemeIsWin11() ? 30 : kMinThumbSize);
     // same inputs as the MulDiv path; gpui's minimum is ours, not its 48dip default
     if (trackLen <= 0) {
-        return DpiScale(kMinThumbSize);
+        return minThumb;
     }
-    float thumb =
-        gp::ScrollbarThumbSize((float)trackLen, (float)sb->nPage, (float)range, (float)DpiScale(kMinThumbSize));
+    float thumb = gp::ScrollbarThumbSize((float)trackLen, (float)sb->nPage, (float)range, (float)minThumb);
     return (int)(thumb + 0.5f);
 #else
+    int minThumb = DpiScale(ThemeIsWin11() ? 30 : kMinThumbSize);
     int thumbLen = MulDivI(trackLen, (int)sb->nPage, range);
-    return std::max(thumbLen, DpiScale(kMinThumbSize));
+    return std::max(thumbLen, minThumb);
 #endif
 }
 

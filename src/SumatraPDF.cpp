@@ -2936,7 +2936,12 @@ static void UpdateToolbarSidebarText(MainWindow* win) {
 }
 
 static Color DwmFrameBorderColorForCurrentTheme() {
-    return IsCurrentThemeDefault() ? (Color)DWMWA_COLOR_DEFAULT : ThemeControlBackgroundColor();
+    // Windows 11 themes: the system's own thin window border (gray, or the
+    // accent when "Show accent color on title bars and window borders" is on)
+    if (IsCurrentThemeDefault() || ThemeIsWin11()) {
+        return (Color)DWMWA_COLOR_DEFAULT;
+    }
+    return ThemeControlBackgroundColor();
 }
 
 // Win11 DWM attributes; ignored (HRESULT failure) on older Windows.
@@ -2965,6 +2970,88 @@ static void UpdateWindowFrameBorderColor(MainWindow* win) {
 }
 
 static void OnDpiChanged(MainWindow* win, RECT* suggested, int explicitDpi = 0, bool force = false);
+static bool HasBottomAutoHideTaskbar(HMONITOR monitor, const RECT& bounds);
+
+// Windows 11 themes: the caption / tab bar row shows the Mica backdrop. The DWM
+// frame is extended over that row and its background, painted in the theme's
+// control color, is turned transparent (HdcBitmapKeyToTransparent)
+static bool FrameShowsMica(MainWindow* win) {
+    return win && win->micaDy > 0;
+}
+
+static void UpdateFrameMica(MainWindow* win) {
+    if (!win || !win->hwndFrame) {
+        return;
+    }
+    bool mica = ThemeIsWin11() && DarkModeMicaAvailable() && !win->IsFullScreenOrPresentation();
+    int dy = mica ? win->captionDyForMica : 0;
+    // a window that never had the Mica keeps its frame as it is (the classic
+    // themes are left alone)
+    bool hadMica = win->micaDy > 0;
+    if (dy != win->micaDy && (dy > 0 || hadMica)) {
+        win->micaDy = dy;
+        // DWM draws its own min / max / close buttons over an extended frame
+        // when the window has WS_CAPTION, next to ours. Without it they're gone;
+        // WS_THICKFRAME / WS_SYSMENU keep resizing, snapping and the system menu.
+        // Full screen owns the style (it strips WS_CAPTION): only the style it
+        // restores on leaving gets the caption back
+        if (win->IsFullScreenOrPresentation()) {
+            if (dy == 0) {
+                win->nonFullScreenWindowStyle |= WS_CAPTION;
+            }
+        } else {
+            LONG_PTR style = GetWindowLongPtrW(win->hwndFrame, GWL_STYLE);
+            LONG_PTR newStyle = dy > 0 ? (style & ~(LONG_PTR)WS_CAPTION) | WS_SYSMENU : style | WS_CAPTION;
+            if (newStyle != style) {
+                SetWindowLongPtrW(win->hwndFrame, GWL_STYLE, newStyle);
+                // when stripping WS_CAPTION on an already-maximized window, clamp to rcWork
+                bool clamped = false;
+                if (dy > 0 && IsZoomed(win->hwndFrame)) {
+                    HMONITOR mon = MonitorFromWindow(win->hwndFrame, MONITOR_DEFAULTTONEAREST);
+                    MONITORINFO mi{};
+                    mi.cbSize = sizeof(mi);
+                    if (mon && GetMonitorInfoW(mon, &mi)) {
+                        RECT work = mi.rcWork;
+                        if (work.bottom == mi.rcMonitor.bottom && HasBottomAutoHideTaskbar(mon, mi.rcMonitor)) {
+                            --work.bottom;
+                        }
+                        SetWindowPos(win->hwndFrame, nullptr, work.left, work.top, work.right - work.left,
+                                     work.bottom - work.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+                        clamped = true;
+                    }
+                }
+                if (!clamped) {
+                    uint flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+                    SetWindowPos(win->hwndFrame, nullptr, 0, 0, 0, 0, flags);
+                }
+            }
+        }
+        MARGINS margins{0, 0, dy, 0};
+        DwmExtendFrameIntoClientArea(win->hwndFrame, &margins);
+        constexpr DWORD kDwmwaSystemBackdropType = 38;
+        constexpr int kDwmSbtAuto = 0;
+        constexpr int kDwmSbtMainWindow = 2;
+        int backdrop = dy > 0 ? kDwmSbtMainWindow : kDwmSbtAuto;
+        DwmSetWindowAttribute(win->hwndFrame, kDwmwaSystemBackdropType, &backdrop, sizeof(backdrop));
+    }
+    if (win->tabsCtrl) {
+        Color key = dy > 0 ? ThemeControlBackgroundColor() : kColorUnset;
+        // Windows 11 tabs: rounded on top, the selected one on the toolbar's layer
+        int frameDpi = DpiGetForHwnd(win->hwndFrame);
+        int radius = ThemeIsWin11() ? DpiScaleByDpi(frameDpi, 8) : 0;
+        Color edge = ThemeIsWin11() ? Win11DividerColor(ThemeControlBackgroundColor()) : kColorUnset;
+        TabsCtrl* tabs = win->tabsCtrl;
+        if (key != tabs->backdropKey || radius != tabs->tabCornerRadius || edge != tabs->edgeColor) {
+            tabs->backdropKey = key;
+            tabs->tabCornerRadius = radius;
+            tabs->edgeColor = edge;
+            HwndInvalidate(win->tabsCtrl->hwnd);
+        }
+    }
+}
+
+// -1 before any window has been created/themed; 0 = classic, 1 = Windows 11
+static int gAppliedLookIsWin11 = -1;
 
 static MainWindow* CreateMainWindow() {
     // -window-pos wins over both the remembered position and the default, and
@@ -3009,6 +3096,9 @@ static MainWindow* CreateMainWindow() {
     SetWindowRoundedCorners(hwndFrame, true);
 
     ReportIf(nullptr != FindMainWindowByHwnd(hwndFrame));
+    if (gAppliedLookIsWin11 < 0) {
+        gAppliedLookIsWin11 = ThemeIsWin11() ? 1 : 0;
+    }
     MainWindow* win = new MainWindow(hwndFrame);
     // choosing where the page info bar goes is asking for it
     win->pageInfoWanted = GetPageInfoBarMode() != PageInfoBarMode::Notification;
@@ -3315,7 +3405,20 @@ void UpdateAfterThemeChange() {
     // by them, so the home page has to re-fetch them: without a relayout it keeps
     // painting the pixmaps of the previous theme
     HomePageInvalidateLayoutCache();
+    // between a Windows 11 theme and another the sizes change too (fonts, the
+    // toolbar's, the sidebar's and the trees' metrics): the windows are rebuilt
+    // as for a new DPI. Between two classic themes nothing more than before
+    int curLook = ThemeIsWin11() ? 1 : 0;
+    bool lookChanged = (gAppliedLookIsWin11 >= 0) && (curLook != gAppliedLookIsWin11);
+    gAppliedLookIsWin11 = curLook;
+    if (lookChanged) {
+        ResetCachedUiFonts();
+    }
     for (auto* win : gWindows) {
+        if (lookChanged) {
+            int dpi = win->frameDpi > 0 ? win->frameDpi : DpiGetForHwnd(win->hwndFrame);
+            OnDpiChanged(win, nullptr, dpi, true);
+        }
         DeleteObject(win->brControlBgColor);
         win->brControlBgColor = CreateSolidBrush(ThemeControlBackgroundColor());
 
@@ -3323,21 +3426,46 @@ void UpdateAfterThemeChange() {
         RebuildMenuBarForWindow(win);
         UpdateToolbarAfterThemeChange(win);
         RecreateFindBar(win);
-        UpdateFindWindowTheme(win);
         RefreshSelectionToolbarIcons(win);
         RefreshAnnotEditToolbar(win);
         RefreshAnnotationHoverOverlay(win);
         UpdateAIChatTheme(win);
         DarkModeApplyToFrameAfterThemeChange(win);
+        UpdateFrameMica(win);
         UpdateWindowFrameBorderColor(win);
+        if (lookChanged) {
+            UpdateFixedPageScrollbarsVisibility();
+        }
         // TODO: this only rerenders canvas, not frame, even with
         // includingNonClientArea == true.
         MainWindowRerender(win, true);
         uint flags = RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN;
         RedrawWindow(win->hwndFrame, nullptr, nullptr, flags);
     }
+    // refresh any open modeless WindowBase popups/bars/dialogs (FindWindow,
+    // KeyboardHelp, ReadAloud, ReadingAutoScroll, AnnotFilter, Properties, etc.)
+    // FindBar overrides UpdateTheme() as a no-op since RecreateFindBar() rebuilds it.
+    EnumThreadWindows(
+        GetCurrentThreadId(),
+        [](HWND h, LPARAM) -> BOOL {
+            if (WindowBase* w = WindowBaseFromHwnd(h)) {
+                w->UpdateTheme();
+            }
+            return TRUE;
+        },
+        0);
     CommandPaletteUpdateTheme();
     UpdateDocumentColors();
+    if (!lookChanged && ScrollbarsUseOverlay()) {
+        for (MainWindow* win : gWindows) {
+            if (win->overlayScrollV) {
+                OverlayScrollbarUpdatePos(win->overlayScrollV);
+            }
+            if (win->overlayScrollH) {
+                OverlayScrollbarUpdatePos(win->overlayScrollH);
+            }
+        }
+    }
 }
 
 void ReloadSettingsUpdateWindows() {
@@ -7411,31 +7539,43 @@ static void SyncCaptionLayout(MainWindow* win) {
     bool maximized = IsZoomed(win->hwndFrame);
     bool twoRow = IsShowingMenuBarRebar(win);
     bool isRtl = IsUIRtl();
+    bool win11 = ThemeIsWin11();
     bool needPad = !maximized && !twoRow;
     int tabHeight = GetTabbarHeight(win->hwndFrame);
-    int pad = needPad ? kCaptionTopPadding : 0;
+    // Win11 titlebar/tab strip: generous vertical breathing room (40-42 DIPs
+    // restored, 38-40 DIPs maximized), matching Edge / Terminal / Explorer.
+    int pad = win11 ? (twoRow ? 0 : (maximized ? DpiScale(6) : DpiScale(8))) : (needPad ? kCaptionTopPadding : 0);
     int menuBarDy = twoRow ? GetMenuBarRebarHeight(win) : 0;
     bool hasFileTabs = WinHasFileTabs(win);
 
     win->captionRow1->rtl = isRtl;
     win->captionRow2->rtl = isRtl;
 
-    int winBtn = twoRow ? menuBarDy : (pad + tabHeight + 2);
+    int winBtn = twoRow ? menuBarDy : (pad + tabHeight + (win11 ? DpiScale(2) : 2));
+    int winBtnDx = (!twoRow && win11) ? DpiScale(46) : winBtn;
     // hamburger / app icon match the tab band; min/max/close span the pad too
     int tabBtn = twoRow ? menuBarDy : tabHeight;
+    int tabBtnDx = tabBtn;
+    if (!twoRow && win11) {
+        // as tall as the tabs' row: the row is aligned at the bottom and the
+        // tabs are at its top, so a shorter button centers its glyph 2 DIP below
+        // the tabs' titles and ✕
+        tabBtn = tabHeight + DpiScale(2);
+        tabBtnDx = DpiScale(36);
+    }
 
-    auto setBtn = [&](int id, bool vis, int sz) {
-        win->capBtn[id]->idealSize = {sz, sz};
+    auto setBtn = [&](int id, bool vis, int dx, int dy) {
+        win->capBtn[id]->idealSize = {dx, dy};
         SetVis(win->capBtn[id], vis);
         win->captionBtn[id].id = id;
         win->captionBtn[id].visible = vis;
     };
-    setBtn(CB_SYSTEM_MENU, true, tabBtn);
-    setBtn(CB_MENU, !twoRow, tabBtn);
-    setBtn(CB_MINIMIZE, true, winBtn);
-    setBtn(CB_MAXIMIZE, !maximized, winBtn);
-    setBtn(CB_RESTORE, maximized, winBtn);
-    setBtn(CB_CLOSE, true, winBtn);
+    setBtn(CB_SYSTEM_MENU, true, tabBtnDx, tabBtn);
+    setBtn(CB_MENU, !twoRow, tabBtnDx, tabBtn);
+    setBtn(CB_MINIMIZE, true, winBtnDx, winBtn);
+    setBtn(CB_MAXIMIZE, !maximized, winBtnDx, winBtn);
+    setBtn(CB_RESTORE, maximized, winBtnDx, winBtn);
+    setBtn(CB_CLOSE, true, winBtnDx, winBtn);
 
     SetVis(win->capMenuSlot, twoRow);
     SetVis(win->capTabsRow1, !twoRow);
@@ -7670,6 +7810,12 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
         SyncCaptionLayout(win);
     }
     int captionHeight = showCaption ? win->captionLayout->Layout(ExpandInf()).dy : 0;
+    win->captionDyForMica = captionHeight;
+    UpdateFrameMica(win);
+    // UpdateFrameMica may toggle WS_CAPTION + SWP_FRAMECHANGED, updating the client rect
+    if (win->frameRoot) {
+        win->frameRoot->SetBounds(HwndClientRect(win->hwndFrame));
+    }
     int menuBarDy = showMenuRebar ? GetMenuBarRebarHeight(win) : 0;
     int rebarDy = 0;
     if (showToolbar && win->hwndToolbar) {
@@ -7800,6 +7946,14 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     win->aiChatSlot->dx = aiChatDx;
     if (win->frameLayout) {
         win->frameLayout->rtl = SidebarOnRightLayout();
+    }
+    // the hairline goes on the document side of the bar: the side pane's color
+    // then stops at it instead of showing on both sides
+    if (win->sidebarSplitter) {
+        win->sidebarSplitter->lineSide = SidebarOnRightLayout() ? -1 : 1;
+    }
+    if (win->aiChatSplitter) {
+        win->aiChatSplitter->lineSide = SidebarOnRightLayout() ? 1 : -1;
     }
 
     // chrome HWNDs only move when updateToolbars (splitter drag skips them)
@@ -8192,6 +8346,10 @@ static void ApplySidebarDpiFonts(MainWindow* win, int dpi) {
     if (win->favFilterEdit) {
         win->favFilterEdit->SetFont(appFont);
     }
+    // the room for the favorites' row icons and the rows follow the DPI
+    UpdateFavTreeIcons(win);
+    UpdateTreeRowHeight(win->tocTreeView);
+    UpdateTreeRowHeight(win->favTreeView);
     // re-layout the panels
     SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};
     for (SidebarPanel* p : panels) {
@@ -13412,10 +13570,29 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 constexpr LONG kWinMinDx = 500;
 constexpr LONG kWinMinDy = 320;
 
-static LRESULT OnFrameGetMinMaxInfo(MINMAXINFO* info) {
+static LRESULT OnFrameGetMinMaxInfo(HWND hwnd, MINMAXINFO* info) {
     // limit windows min width to prevent render loop when siderbar is too big
     info->ptMinTrackSize.x = kWinMinDx - kSidebarMinDx + gSettings->sidebarDx;
     info->ptMinTrackSize.y = kWinMinDy;
+    // Stripping WS_CAPTION for Win11 Mica makes DefWindowProc maximize over the
+    // full monitor (including the Windows taskbar), leaving an unpainted white
+    // non-client strip below WM_NCCALCSIZE's rcWork. Constrain max size to rcWork.
+    MainWindow* win = FindMainWindowByHwnd(hwnd);
+    if (win && !win->IsFullScreenOrPresentation() &&
+        ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) == 0 || FrameShowsMica(win))) {
+        HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (monitor && GetMonitorInfoW(monitor, &mi)) {
+            info->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+            info->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+            info->ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+            info->ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+            if (mi.rcWork.bottom == mi.rcMonitor.bottom && HasBottomAutoHideTaskbar(monitor, mi.rcMonitor)) {
+                info->ptMaxSize.y -= 1;
+            }
+        }
+    }
     return 0;
 }
 
@@ -13900,6 +14077,9 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
             Gdiplus::Color bgCol;
             if (isClose) {
                 bgCol = isPushed ? Gdiplus::Color(200, 196, 43, 28) : Gdiplus::Color(255, 196, 43, 28);
+            } else if (ThemeIsWin11()) {
+                Color fill = isPushed ? Win11ListPressedColor(bgc) : Win11ListHoverColor(bgc);
+                bgCol = GdiRgbFromColor(fill);
             } else {
                 Color hotBg = isPushed ? AccentColor(bgc, 40) : AccentColor(bgc, 20);
                 bgCol = GdiRgbFromColor(hotBg);
@@ -13909,14 +14089,29 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
             int y = rButton.y;
             int w = rButton.dx;
             int h = rButton.dy;
-            // leave the frame-border pixel visible at the outer top corner;
-            // only the outer edge borders the frame, the bottom is interior
-            if (isClose && !IsZoomed(win->hwndFrame)) {
-                if (IsUIRtl()) {
-                    x += kFrameBorderSize;
-                    w -= kFrameBorderSize;
-                } else {
-                    w -= kFrameBorderSize;
+            // Windows 11 themes: extend flush to the outer edge like stock Windows
+            // apps; DWM draws the rounded corner/border outside.
+            if (!ThemeIsWin11()) {
+                // classic: leave the frame-border pixel visible at the outer top
+                // corner; only the outer edge borders the frame
+                if (isClose && !IsZoomed(win->hwndFrame)) {
+                    if (IsUIRtl()) {
+                        x += kFrameBorderSize;
+                        w -= kFrameBorderSize;
+                    } else {
+                        w -= kFrameBorderSize;
+                    }
+                }
+            } else if (!IsZoomed(win->hwndFrame) && !win->IsFullScreenOrPresentation()) {
+                h += y;
+                y = 0;
+                if (isClose) {
+                    if (IsUIRtl()) {
+                        w += x;
+                        x = 0;
+                    } else {
+                        w = std::max(w, HwndClientRect(win->hwndFrame).dx - x);
+                    }
                 }
             }
             gfx.FillRectangle(&bgBr, x, y, w, h);
@@ -13924,9 +14119,13 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
 
         Color iconCol;
         if (isInactive) {
-            iconCol = MkRgb(153, 153, 153);
+            if (ThemeIsWin11()) {
+                iconCol = BlendOver(ThemeWindowTextColor(), bgc, IsLightColor(bgc) ? 0x72 : 0x8b);
+            } else {
+                iconCol = MkRgb(153, 153, 153);
+            }
         } else if (isClose && (isHot || isPushed)) {
-            iconCol = kColWhite;
+            iconCol = (ThemeIsWin11() && isPushed) ? BlendOver(kColWhite, MkRgb(196, 43, 28), 0xb3) : kColWhite;
         } else {
             iconCol = ThemeWindowTextColor();
         }
@@ -13947,11 +14146,43 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
         int iconPx = DpiScale(kCaptionGlyphDip);
         DrawCaptionSysButtonGlyph(hdc, kind, rc, iconCol, iconPx);
     } else if (button == CB_MENU) {
-        SolidBrush bgBrMenu(GdiRgbFromColor(ThemeControlBackgroundColor()));
+        Color bgc = ThemeControlBackgroundColor();
+        SolidBrush bgBrMenu(GdiRgbFromColor(bgc));
         gfx.FillRectangle(&bgBrMenu, rButton.x, rButton.y, rButton.dx, rButton.dy);
 
         if (win->isMenuOpen) {
             stateId = CBS_PUSHED;
+        }
+        if (ThemeIsWin11()) {
+            bool isHot = (stateId == CBS_HOT);
+            bool isPushed = (stateId == CBS_PUSHED);
+            bool isInactive = (stateId == kCbsInactive);
+            if (isHot || isPushed) {
+                Color fill = isPushed ? Win11ListPressedColor(bgc) : Win11ListHoverColor(bgc);
+                Rect hr = rButton;
+                int inset = DpiScale(4);
+                hr.SubLR(inset, inset);
+                hr.SubTB(inset, inset);
+                if (!hr.IsEmpty()) {
+                    GfxHdc g(hdc);
+                    g.FillRoundedRect(hr, DpiScale(4), fill);
+                }
+            }
+            Color c = ThemeWindowTextColor();
+            if (isInactive) {
+                c = BlendOver(c, bgc, IsLightColor(bgc) ? 0x72 : 0x8b);
+            }
+            // Segoe Fluent's GlobalNavigationButton: three thin 16 DIP bars,
+            // like the other glyphs in the row
+            int t = std::max(1, DpiScale(1));
+            int half = DpiScale(8);
+            int gap = DpiScale(5);
+            int cx = rButton.x + (rButton.dx / 2);
+            int cy = rButton.y + (rButton.dy / 2);
+            for (int i = -1; i <= 1; i++) {
+                HdcFillRect(hdc, {cx - half, cy + (i * gap) - (t / 2), 2 * half, t}, c);
+            }
+            return;
         }
         u8 buttonRGB = 1;
         if (CBS_PUSHED == stateId) {
@@ -13961,10 +14192,10 @@ static void DrawCaptionButton(MainWindow* win, HDC hdc, ButtonInfo* bi) {
         }
 
         if (buttonRGB != 1) {
-            if (GetLightness(ThemeWindowTextColor()) > GetLightness(ThemeControlBackgroundColor())) {
+            if (GetLightness(ThemeWindowTextColor()) > GetLightness(bgc)) {
                 buttonRGB ^= 0xff;
             }
-            u8 buttonAlpha = u8((255 - abs((int)GetLightness(ThemeControlBackgroundColor()) - buttonRGB)) / 2);
+            u8 buttonAlpha = u8((255 - abs((int)GetLightness(bgc) - buttonRGB)) / 2);
             SolidBrush br(Gdiplus::Color(buttonAlpha, buttonRGB, buttonRGB, buttonRGB));
             gfx.FillRectangle(&br, rc.x, rc.y, rc.dx, rc.dy);
         }
@@ -14142,6 +14373,14 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                 DrawCaptionButton(win, memDC, &win->captionBtn[i]);
             }
             PaintFrameTopEdge(win, memDC);
+            if (ThemeIsWin11() && captionArea.dy > 1) {
+                // divider under the caption row past both ends of the tab bar
+                HdcFillRect(memDC, {0, captionArea.Bottom() - 1, captionArea.dx, 1},
+                            Win11DividerColor(ThemeControlBackgroundColor()));
+            }
+            if (FrameShowsMica(win)) {
+                HdcBitmapKeyToTransparent(memDC, ThemeControlBackgroundColor());
+            }
             if (isRtl) {
                 SetLayout(hdc, 0);
             }
@@ -14188,6 +14427,11 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                 if (noComposition) {
                     RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
                 }
+            } else if (FrameShowsMica(win)) {
+                // DWM learns of the activation only through DefWindowProc: without it
+                // a maximized window keeps the solid backdrop of an inactive Mica.
+                // -1: nothing of the non-client area is repainted
+                result = DefWindowProcW(hwnd, msg, wp, -1);
             }
             RECT rc = ToRECT(win->captionRect);
             if (IsCurrentThemeDefault()) {
@@ -14470,7 +14714,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         case WM_NCRBUTTONUP:
             if (wp == HTCAPTION) {
                 HMENU menu = GetUpdatedSystemMenu(hwnd, true);
-                uint flags = TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD;
+                uint flags = TPM_RIGHTBUTTON | TPM_RETURNCMD | (ThemeIsWin11() ? 0 : TPM_NONOTIFY);
                 if (GetSystemMetrics(SM_MENUDROPALIGNMENT)) {
                     flags |= TPM_RIGHTALIGN;
                 }
@@ -14510,8 +14754,8 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             break;
 
         case WM_INITMENUPOPUP:
-            // apply dark mode to popup menu window
-            DarkModeApplyToMenuWindow(FindWindow(kUndocumentedMenuClassName, nullptr));
+            // apply dark mode to all popup menu windows on this thread
+            DarkModeApplyToThreadMenus();
             if (gMenuAccelPressed) {
                 HWND hMenu = FindWindow(kUndocumentedMenuClassName, nullptr);
                 if (hMenu) {
@@ -15027,7 +15271,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             break;
 
         case WM_GETMINMAXINFO:
-            return OnFrameGetMinMaxInfo((MINMAXINFO*)lp);
+            return OnFrameGetMinMaxInfo(hwnd, (MINMAXINFO*)lp);
 
         case WM_ENTERSIZEMOVE:
             if (win) {
@@ -15064,8 +15308,8 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             break;
 
         case WM_INITMENUPOPUP:
-            // apply dark mode to popup menu window
-            DarkModeApplyToMenuWindow(FindWindow(kUndocumentedMenuClassName, nullptr));
+            // apply dark mode to all popup menu windows on this thread
+            DarkModeApplyToThreadMenus();
             // TODO: should I just build the menu from scratch every time?
             if (win) {
                 UpdateAppMenu(win, (HMENU)wp);

@@ -79,8 +79,9 @@ static void UpdateTabTitle(WindowTab* tab) {
 int GetTabbarHeight(HWND hwnd, float factor) {
     DpiSetFromHwnd(hwnd);
     PlatformFont* font = GetAppFont();
-    int tabDy = DpiScale(kTabBarDy);
-    int fontDyWithPadding = PlatformFontLineHeight(font) + DpiScale(2);
+    bool win11 = ThemeIsWin11();
+    int tabDy = DpiScale(win11 ? 32 : kTabBarDy);
+    int fontDyWithPadding = PlatformFontLineHeight(font) + DpiScale(win11 ? 12 : 2);
     tabDy = std::max(fontDyWithPadding, tabDy);
     return (int)((float)tabDy * factor);
 }

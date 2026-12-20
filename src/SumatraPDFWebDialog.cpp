@@ -539,18 +539,33 @@ bool SumatraPDFWebWnd::Create(MainWindow* mainWin) {
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(NewOnlineNote(Tr("Log in in the browser, then paste the API key here."), fontText, colMuted));
-    vbox->AddChild(NewOnlineNote(Tr("The key is a password for the files on the account."), fontText, colMuted));
-    vbox->AddChild(
-        NewOnlineNote(Tr("Forget key removes it from this computer. To revoke it, use the button on the website."),
-                      fontText, colMuted));
-    vbox->AddChild(NewOnlineNote(
-        Tr("This is a copy. Edits stay on this computer until you upload again. Save does not update SumatraPDF Web."),
-        fontText, colMuted));
-
     edit = NewDlgEdit(hwnd, fontText, saved, kOnlineApiKeyLen);
-    Insets fieldPad = DpiScaledInsets(8, kToolDlgPadDx, 4, kToolDlgPadDx);
-    vbox->AddChild(new Padding(NewDlgUnderlined(edit), fieldPad));
+    bool win11 = ThemeIsWin11();
+    Str notes[] = {
+        Tr("Log in in the browser, then paste the API key here."),
+        Tr("The key is a password for the files on the account."),
+        Tr("Forget key removes it from this computer. To revoke it, use the button on the website."),
+        Tr("This is a copy. Edits stay on this computer until you upload again. "
+           "Save does not update SumatraPDF Web."),
+    };
+    if (win11) {
+        auto* keyCard = new VBox();
+        keyCard->alignCross = CrossAxisAlign::Stretch;
+        keyCard->gap = DpiScale(4);
+        for (Str s : notes) {
+            VirtText* t = NewOnlineNote(s, fontText, colMuted);
+            t->padding = Insets{};
+            keyCard->AddChild(t);
+        }
+        keyCard->AddChild(new Padding(edit, DpiScaledInsets(4, 0, 0, 0)));
+        vbox->AddChild(NewDlgSection(keyCard));
+    } else {
+        for (Str s : notes) {
+            vbox->AddChild(NewOnlineNote(s, fontText, colMuted));
+        }
+        Insets fieldPad = DpiScaledInsets(8, kToolDlgPadDx, 4, kToolDlgPadDx);
+        vbox->AddChild(new Padding(NewDlgUnderlined(edit), fieldPad));
+    }
 
     listBox = NewDlgList(GetDpi(), fontText);
     listBox->idealSizeLines = kOnlineFileLines;
@@ -559,7 +574,7 @@ bool SumatraPDFWebWnd::Create(MainWindow* mainWin) {
     listBox->onDrawItem =
         MkMethod1<SumatraPDFWebWnd, VirtListBox::DrawItemEvent*, &SumatraPDFWebWnd::DrawFileRow>(this);
     listBox->onSelectionChanged = MkMethod0<SumatraPDFWebWnd, &SumatraPDFWebWnd::OnFileSel>(this);
-    vbox->AddChild(NewDlgListBox(listBox));
+    vbox->AddChild(NewDlgListSection(listBox));
 
     status = NewVirtText({.s = {}, .font = fontText, .textColor = colTxt, .isRtl = isRtl, .ellipsis = true});
     int pad = DpiScale(kToolDlgPadDx);
@@ -600,7 +615,7 @@ bool SumatraPDFWebWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(foot);
     layout = vbox;
 
-    SizeToLayout(this, layout, DpiScale(520), 0, win ? win->hwndFrame : nullptr);
+    SizeToLayout(this, layout, DpiScale(ThemeIsWin11() ? 608 : 520), 0, win ? win->hwndFrame : nullptr);
     UpdateTheme();
 
     UpdateFileButtons();

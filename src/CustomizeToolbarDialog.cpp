@@ -233,9 +233,19 @@ static VirtListBox* NewTbList(CustomizeToolbarWnd* w, PlatformFont* font, Toolba
 static ILayout* NewTbColumn(Str caption, PlatformFont* font, VirtListBox* lb) {
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
-    VirtText* t = NewVirtText(
-        {.s = caption, .font = font, .textColor = ThemeWindowDarkerTextColor(), .isRtl = IsUIRtl(), .ellipsis = true});
-    t->padding = DpiScaledInsets(0, 8, 4, 8);
+    VirtText* t = nullptr;
+    if (ThemeIsWin11()) {
+        lb->SetColor(kColListBg, DlgSectionBgColor());
+        t = NewDlgSectionHeader(caption, font, ThemeWindowDarkerTextColor());
+        t->padding = DpiScaledInsets(0, 12, 4, 12);
+    } else {
+        t = NewVirtText({.s = caption,
+                         .font = font,
+                         .textColor = ThemeWindowDarkerTextColor(),
+                         .isRtl = IsUIRtl(),
+                         .ellipsis = true});
+        t->padding = DpiScaledInsets(0, 8, 4, 8);
+    }
     col->AddChild(t);
     col->AddChild(lb, 1);
     return col;
@@ -297,7 +307,11 @@ bool CustomizeToolbarWnd::Create(MainWindow* mainWin) {
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(new Padding(lists, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx - 8)), 1);
+    if (ThemeIsWin11()) {
+        vbox->AddChild(NewDlgSection(lists), 1);
+    } else {
+        vbox->AddChild(new Padding(lists, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx - 8)), 1);
+    }
 
     auto* btnReset = NewTbButton(this, Tr("Reset to Default"), fontText);
     btnReset->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnReset>(this);

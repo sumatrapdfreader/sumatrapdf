@@ -84,10 +84,20 @@ void SignaturesCtrl::DrawRow(DrawItemEvent* ev) {
     const PdfSigEntry* e = res->entries[ev->itemIndex];
     Gfx* gfx = ev->gfx;
     Rect r = ev->itemRect;
+    bool win11 = ThemeIsWin11();
+    Color baseBg = GetColor(kColListBg);
     if (ev->selected) {
-        gfx->FillRect(r, GetColor(kColListSel));
+        Color sel = GetColor(kColListSel);
+        if (win11) {
+            sel = (ev->pressed || ev->hovered) ? Win11ListPressedColor(baseBg)
+                                               : Win11ListSelectionColor(baseBg, HasFlag(vwfFocused));
+        }
+        ev->listBox->PaintListSelection(gfx, r, sel);
+    } else if (win11 && (ev->hovered || ev->pressed)) {
+        Color hov = ev->pressed ? Win11ListPressedColor(baseBg) : Win11ListHoverColor(baseBg);
+        ev->listBox->PaintListHover(gfx, r, hov);
     }
-    int pad = DpiScaleByDpi(dpi, kSigRowPadDx);
+    int pad = DpiScaleByDpi(dpi, win11 ? 12 : kSigRowPadDx);
     int iconDx = DpiScaleByDpi(dpi, kSigRowIconDx);
     Rect rcIcon = {r.x + pad, r.y + ((r.dy - iconDx) / 2), iconDx, iconDx};
     gfx->DrawPixmap(VerdictPixmap(e->verdict, iconDx), rcIcon);
@@ -98,7 +108,8 @@ void SignaturesCtrl::DrawRow(DrawItemEvent* ev) {
     Color col = GetColor(kColListText);
     gfx->DrawText(len(e->signer) > 0 ? e->signer : Tr("Unknown signer"), rcText, gfxTextEllipsis | gfxTextVCenter, font,
                   col);
-    gfx->DrawText(e->status, rcStatus, gfxTextEllipsis | gfxTextVCenter, font, AccentColor(col, 40));
+    Color subCol = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : AccentColor(col, 40);
+    gfx->DrawText(e->status, rcStatus, gfxTextEllipsis | gfxTextVCenter, font, subCol);
 }
 
 void SignaturesCtrl::OnSelected() {
@@ -144,7 +155,7 @@ void SignaturesCtrlColorsAndDpi(MainWindow* win, int dpi) {
     if (!c) {
         return;
     }
-    c->font = GetAppFont();
+    c->font = GetAppFontForDpi(dpi);
     c->dpi = dpi;
     c->itemDy = DpiScaleByDpi(dpi, kSigRowDy);
     c->SetColor(kColListText, ThemeWindowTextColor());
@@ -173,12 +184,18 @@ static VirtText* NewSigCaption(Str s, PlatformFont* font, Color col) {
 //--- the bar over the document
 
 // a host per window; the tree is rebuilt whenever what it says changes
+struct InfoBarIconData;
+
 struct SigBar {
     VirtHost* host = nullptr;
+    // what the Windows 11 InfoBar's icon paints; owned
+    InfoBarIconData* iconData = nullptr;
     const char* builtMsg = nullptr;
     int builtDpi = 0;
     Color builtBg = 0;
     Color builtText = 0;
+    Color builtHostBg = 0;
+    bool builtWin11 = false;
 };
 
 static void OnSigBarClose(MainWindow* win) {
@@ -206,8 +223,73 @@ static void OnSigBarPanelClick(MainWindow* win, VirtMouseEvent*) {
     PostForWindow(win, OnSigBarPanel, "SigBarPanel");
 }
 
+// Windows 11 InfoBar: 48px card + 4px vertical margins, 32px close button
+constexpr int kInfoBarDy = 56;
+constexpr int kInfoBarMarginDx = 4;
+constexpr int kInfoBarMarginDy = 4;
+constexpr int kInfoBarCloseDx = 32;
+constexpr int kInfoBarIconDx = 16;
+
+struct InfoBarIconData {
+    SigVerdict verdict = SigVerdict::Unknown;
+    bool light = true;
+};
+
+// 16px colored badge circle with inverse status glyph
+static void PaintInfoBarIcon(InfoBarIconData* d, VirtPaintCtx* ctx) {
+    Rect r = ctx->bounds;
+    int dx = std::min(r.dx, r.dy);
+    Rect c = {r.x + (r.dx - dx) / 2, r.y + (r.dy - dx) / 2, dx, dx};
+    Color fill;
+    if (d->verdict == SigVerdict::Invalid) {
+        fill = d->light ? MkRgb(0xc4, 0x2b, 0x1c) : MkRgb(0xff, 0x99, 0xa4);
+    } else if (d->verdict == SigVerdict::Valid) {
+        fill = d->light ? MkRgb(0x0f, 0x7b, 0x0f) : MkRgb(0x6c, 0xcb, 0x5f);
+    } else {
+        fill = d->light ? MkRgb(0x9d, 0x5d, 0x00) : MkRgb(0xfc, 0xe1, 0x00);
+    }
+    Color glyph = d->light ? MkRgb(0xff, 0xff, 0xff) : MkRgb(0x1a, 0x1a, 0x1a);
+    ctx->gfx->FillEllipse(c, fill);
+    float s = (float)dx / 16.f;
+    float th = std::max(1.f, 1.5f * s);
+    if (d->verdict == SigVerdict::Invalid) {
+        int a = (int)(5.f * s + 0.5f);
+        int b = dx - a;
+        ctx->gfx->DrawLineAA({c.x + a, c.y + a}, {c.x + b, c.y + b}, glyph, th);
+        ctx->gfx->DrawLineAA({c.x + b, c.y + a}, {c.x + a, c.y + b}, glyph, th);
+        return;
+    }
+    if (d->verdict == SigVerdict::Valid) {
+        Point p1 = {c.x + (int)(4.f * s + 0.5f), c.y + (int)(8.f * s + 0.5f)};
+        Point p2 = {c.x + (int)(6.8f * s + 0.5f), c.y + (int)(11.f * s + 0.5f)};
+        Point p3 = {c.x + (int)(12.f * s + 0.5f), c.y + (int)(5.f * s + 0.5f)};
+        ctx->gfx->DrawLineAA(p1, p2, glyph, th);
+        ctx->gfx->DrawLineAA(p2, p3, glyph, th);
+        return;
+    }
+    int lineDx = std::max(1, (int)(1.5f * s + 0.5f));
+    int x = c.x + (dx - lineDx) / 2;
+    ctx->gfx->FillRect({x, c.y + (int)(4.f * s + 0.5f), lineDx, (int)(5.f * s + 0.5f)}, glyph);
+    ctx->gfx->FillRect({x, c.y + (int)(10.5f * s + 0.5f), lineDx, lineDx}, glyph);
+}
+
+static VirtCustom* NewInfoBarIcon(SigBar* bar, SigVerdict verdict, bool light, int dpi) {
+    if (!bar->iconData) {
+        bar->iconData = new InfoBarIconData();
+    }
+    InfoBarIconData* data = bar->iconData;
+    data->verdict = verdict;
+    data->light = light;
+    auto* icon = new VirtCustom();
+    int dx = DpiScaleByDpi(dpi, kInfoBarIconDx);
+    icon->idealSize = {dx, dx};
+    icon->onPaint = MkFunc1(PaintInfoBarIcon, data);
+    return icon;
+}
+
 int SigBarDy(MainWindow* win) {
-    return DpiScaleByDpi(DpiGetForHwnd(win->hwndFrame), kSigBarDy);
+    bool infoBar = ThemeIsWin11();
+    return DpiScaleByDpi(DpiGetForHwnd(win->hwndFrame), infoBar ? kInfoBarDy : kSigBarDy);
 }
 
 HWND SigBarEnsure(MainWindow* win) {
@@ -243,6 +325,7 @@ void SigBarSetVisible(MainWindow* win, bool visible) {
 void DeleteSigBar(MainWindow* win) {
     if (win->sigBar) {
         delete win->sigBar->host;
+        delete win->sigBar->iconData;
         delete win->sigBar;
         win->sigBar = nullptr;
     }
@@ -260,37 +343,72 @@ void SigBarUpdate(MainWindow* win) {
     Color bg, txt;
     SigBarColors(verdict, &bg, &txt);
     Str msg = OverallSigMessage(res->sum);
+    bool infoBar = ThemeIsWin11();
+    Color hostBg = infoBar ? ThemeControlBackgroundColor() : bg;
     SigBar* bar = win->sigBar;
-    if (bar->builtMsg == msg.s && bar->builtDpi == dpi && bar->builtBg == bg && bar->builtText == txt) {
+    if (bar->builtMsg == msg.s && bar->builtDpi == dpi && bar->builtBg == bg && bar->builtText == txt &&
+        bar->builtWin11 == infoBar && bar->builtHostBg == hostBg) {
         return;
     }
     bar->builtMsg = msg.s;
     bar->builtDpi = dpi;
     bar->builtBg = bg;
     bar->builtText = txt;
-    host->bgColor = bg;
+    bar->builtWin11 = infoBar;
+    bar->builtHostBg = hostBg;
+    host->bgColor = hostBg;
 
     PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
-    int iconDx = DpiScaleByDpi(dpi, kSigBarIconDx);
     int pad = DpiScaleByDpi(dpi, kSigBarPadDx);
 
     auto* row = new HBox();
     row->alignCross = CrossAxisAlign::CrossCenter;
     row->gap = pad;
-    auto* icon = new VirtIconButton();
-    icon->pixmap = VerdictPixmap(verdict, iconDx);
-    row->AddChild(icon);
+    if (infoBar) {
+        row->AddChild(NewInfoBarIcon(bar, verdict, IsLightColor(bg), dpi));
+    } else {
+        int iconDx = DpiScaleByDpi(dpi, kSigBarIconDx);
+        auto* icon = new VirtIconButton();
+        icon->pixmap = VerdictPixmap(verdict, iconDx);
+        row->AddChild(icon);
+    }
     row->AddChild(NewSigCaption(msg, font, txt), 1);
-    VirtButton* panel = NewDlgButton(hwnd, Tr("Signature Panel"), font, DlgButtonStyle::Ghost, false);
+    auto style = infoBar ? DlgButtonStyle::Outline : DlgButtonStyle::Ghost;
+    VirtButton* panel = NewDlgButton(hwnd, Tr("Signature Panel"), font, style, false);
+    if (infoBar) {
+        bool lightBar = IsLightColor(bg);
+        panel->SetColor(kColBtnBg, BlendOver(kColWhite, bg, lightBar ? 0xb3 : 0x0f));
+        Color hoverSrc = lightBar ? MkGray(0xf9) : kColWhite;
+        panel->SetColor(kColBtnBgHover, BlendOver(hoverSrc, bg, lightBar ? 0x80 : 0x15));
+    }
     panel->onClick = MkFunc1(OnSigBarPanelClick, win);
     row->AddChild(panel);
     auto* close = new VirtCloseButton();
-    int closeDx = DpiScaleByDpi(dpi, kSigBarIconDx);
+    int closeDx = DpiScaleByDpi(dpi, infoBar ? kInfoBarCloseDx : kSigBarIconDx);
     close->idealSize = {closeDx, closeDx};
     close->SetColor(kColCloseCircle, bg);
+    if (infoBar) {
+        close->subtleRadius = DpiScaleByDpi(dpi, 4);
+    }
     close->onClick = MkFunc1(OnSigBarCloseClick, win);
     row->AddChild(close);
-    host->SetLayout(new Padding(row, Insets{0, pad, 0, pad}));
+    if (!infoBar) {
+        host->SetLayout(new Padding(row, Insets{0, pad, 0, pad}));
+        host->Invalidate();
+        return;
+    }
+    auto* card = new VirtCard();
+    card->radius = 4;
+    card->fill = bg;
+    card->stroke = Win11CardStrokeColor(bg);
+    auto* stack = new Overlay();
+    stack->AddChild(card);
+    int inX = DpiScaleByDpi(dpi, 16);
+    int inEnd = DpiScaleByDpi(dpi, 4);
+    stack->AddChild(new Padding(row, Insets{0, inEnd, 0, inX}));
+    int mx = DpiScaleByDpi(dpi, kInfoBarMarginDx);
+    int my = DpiScaleByDpi(dpi, kInfoBarMarginDy);
+    host->SetLayout(new Padding(stack, Insets{my, mx, my, mx}));
     host->Invalidate();
 }
 
@@ -361,8 +479,8 @@ bool SignatureWnd::Create(MainWindow* w, const PdfSigEntry* e) {
     auto* icon = new VirtIconButton();
     icon->pixmap = VerdictPixmap(e->verdict, DpiScale(kSigBarIconDx + 6));
     head->AddChild(icon);
-    head->AddChild(NewSigCaption(e->status, DlgUiFont(kSigStatusFontPx), SigVerdictColor(e->verdict)), 1);
-    vbox->AddChild(new Padding(head, DpiScaledInsets(12, kToolDlgPadDx, 0, kToolDlgPadDx)));
+    VirtText* statusTxt = NewSigCaption(e->status, DlgUiFont(kSigStatusFontPx), SigVerdictColor(e->verdict));
+    head->AddChild(statusTxt, 1);
 
     Edit::CreateArgs editArgs;
     editArgs.parent = hwnd;
@@ -370,11 +488,17 @@ bool SignatureWnd::Create(MainWindow* w, const PdfSigEntry* e) {
     editArgs.isMultiLine = true;
     editArgs.isRtl = isRtl;
     edit = new Edit();
-    edit->SetColors(colTxt, colBg);
+    edit->SetColors(colTxt, ThemeIsWin11() ? DlgSectionBgColor() : colBg);
     edit->Create(editArgs);
     SendMessageW(edit->hwnd, EM_SETREADONLY, TRUE, 0);
     edit->SetText(SignatureDialogTextTemp(e, StrL("\r\n")));
-    vbox->AddChild(new Padding(edit, DpiScaledInsets(6, kToolDlgPadDx, 6, kToolDlgPadDx)), 1);
+    if (ThemeIsWin11()) {
+        vbox->AddChild(NewDlgSection(head));
+        vbox->AddChild(NewDlgSection(edit), 1);
+    } else {
+        vbox->AddChild(new Padding(head, DpiScaledInsets(12, kToolDlgPadDx, 0, kToolDlgPadDx)));
+        vbox->AddChild(new Padding(edit, DpiScaledInsets(6, kToolDlgPadDx, 6, kToolDlgPadDx)), 1);
+    }
 
     VirtButton* cert = nullptr;
     if (len(certDer) > 0) {

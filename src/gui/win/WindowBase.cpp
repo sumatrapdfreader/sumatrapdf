@@ -489,7 +489,22 @@ Color WindowBase::GetColor(int idx) const {
     return GetCol(gColsWin, overrides, idx);
 }
 
+static BOOL CALLBACK ApplyThreadMenuProc(HWND hwnd, LPARAM) {
+    WCHAR cls[32]{};
+    if (GetClassNameW(hwnd, cls, dimof(cls)) > 0 && wcscmp(cls, L"#32768") == 0) {
+        gWindowBaseApplyMenuDarkMode(hwnd);
+    }
+    return TRUE;
+}
+
+static void ApplyCurrentThreadMenuWindows() {
+    if (gWindowBaseApplyMenuDarkMode) {
+        EnumThreadWindows(GetCurrentThreadId(), ApplyThreadMenuProc, 0);
+    }
+}
+
 void (*gWindowBaseApplyDarkMode)(HWND) = nullptr;
+void (*gWindowBaseApplyMenuDarkMode)(HWND) = nullptr;
 
 void WindowBase::ApplyDarkMode() {
     if (gWindowBaseApplyDarkMode) {
@@ -502,11 +517,31 @@ struct RecolorChildrenCtx {
     Color bg = kColorUnset;
 };
 
+// the fill of the card (a Windows 11 dialog's section, VirtCard) its parent
+// window paints under `hwnd`; kColorUnset when it isn't on one
+Color HwndCardColorUnderChild(HWND hwnd) {
+    HWND parent = hwnd ? GetParent(hwnd) : nullptr;
+    WindowBase* w = parent ? WindowBaseFromHwnd(parent) : nullptr;
+    if (!w || !w->vroot) {
+        return kColorUnset;
+    }
+    RECT wr{};
+    GetWindowRect(hwnd, &wr);
+    // the parent's client coords; a mirrored (RTL) parent swaps the sides
+    MapWindowPoints(nullptr, parent, (POINT*)&wr, 2);
+    if (wr.left > wr.right) {
+        std::swap(wr.left, wr.right);
+    }
+    return VirtSurfaceColorAt(w->vroot, ToRect(wr));
+}
+
 static BOOL CALLBACK RecolorChildProc(HWND hwnd, LPARAM lp) {
     auto* ctx = (RecolorChildrenCtx*)lp;
     ControlBase* c = ControlFromHwnd(hwnd);
     if (c) {
-        c->SetColors(ctx->txt, ctx->bg);
+        // one over a card takes the card's fill
+        Color card = HwndCardColorUnderChild(hwnd);
+        c->SetColors(ctx->txt, card != kColorUnset ? card : ctx->bg);
     }
     return TRUE;
 }
@@ -671,6 +706,9 @@ bool WindowBase::TabNavigate(bool backwards) {
     }
     TabStop& ts = stops[idx];
     if (ts.vwnd) {
+        if (vroot) {
+            vroot->focusByMouse = false;
+        }
         SetFocusTo(ts.vwnd);
     } else {
         if (vroot) {
@@ -1228,18 +1266,25 @@ LRESULT WindowBase::WndProcDefault(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                     // flashes during arrow-key list navigation.
                     // Still fill when the DC is clipped to a child.
                     bool fill = !vroot;
+                    RECT clip{};
                     if (!fill) {
-                        RECT clip{};
                         GetClipBox(hdc, &clip);
                         Rect client = HwndClientRect(hwnd);
                         fill = clip.left > 0 || clip.top > 0 || clip.right < client.dx || clip.bottom < client.dy;
                     }
                     if (fill) {
-                        HdcFillRect(hdc, HwndClientRect(hwnd), br);
+                        Color under = vroot ? VirtSurfaceColorAt(vroot, ToRect(clip)) : kColorUnset;
+                        HBRUSH fillBr = under != kColorUnset ? BackgroundBrush(under) : br;
+                        HdcFillRect(hdc, HwndClientRect(hwnd), fillBr ? fillBr : br);
                     }
                 }
                 return TRUE;
             }
+            break;
+        }
+
+        case WM_INITMENUPOPUP: {
+            ApplyCurrentThreadMenuWindows();
             break;
         }
 
@@ -1255,7 +1300,16 @@ LRESULT WindowBase::WndProcDefault(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
                 break;
             }
             HDC hdc = (HDC)wparam;
-            auto* br = BackgroundBrush(GetColor(kColWinBg));
+            Color bg = GetColor(kColWinBg);
+            if (hdc && vroot) {
+                RECT clip{};
+                GetClipBox(hdc, &clip);
+                Color under = VirtSurfaceColorAt(vroot, ToRect(clip));
+                if (under != kColorUnset) {
+                    bg = under;
+                }
+            }
+            auto* br = BackgroundBrush(bg);
             if (hdc && br) {
                 HdcFillRect(hdc, HwndClientRect(hwnd), br);
                 return 0;
@@ -1748,6 +1802,11 @@ LRESULT ControlBase::WndProcDefault(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
             if (!shouldEraseBackground) {
                 return TRUE;
             }
+            break;
+        }
+
+        case WM_INITMENUPOPUP: {
+            ApplyCurrentThreadMenuWindows();
             break;
         }
 

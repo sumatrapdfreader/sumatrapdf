@@ -197,6 +197,8 @@ bool MeasurementToolbar::Create(MainWindow* mainWin) {
     args.visible = false;
     args.style = WS_POPUPWINDOW | WS_CAPTION;
     args.font = GetFont();
+    args.isRtl = IsUIRtl();
+    args.bgColor = ThemeWindowControlBackgroundColor();
     CreateCustom(args);
     if (!hwnd) {
         return false;
@@ -235,42 +237,80 @@ bool MeasurementToolbar::Create(MainWindow* mainWin) {
     mode->onSelectionChanged = MkMethod0<MeasurementToolbar, &MeasurementToolbar::SetMode>(this);
     table->SetCell(0, 1, mode).alignH = CrossAxisAlign::Stretch;
 
+    bool win11 = ThemeIsWin11();
     Edit::CreateArgs editArgs;
     editArgs.parent = hwnd;
     editArgs.font = font;
     editArgs.withBorder = true;
     editArgs.isRtl = IsUIRtl();
     editArgs.idealWidthChars = 12;
+    if (win11) {
+        editArgs.centerTextVert = true;
+        int m = DpiScale(8);
+        editArgs.marginLeft = m;
+        editArgs.marginRight = m;
+    }
     knownLength = new Edit();
+    if (win11) {
+        knownLength->winuiFill = true;
+        knownLength->idealDy = DpiScale(20);
+    }
     knownLength->Create(editArgs);
     knownLength->SetText(StrL("1"));
     unitEdit = new Edit();
+    if (win11) {
+        unitEdit->winuiFill = true;
+        unitEdit->idealDy = DpiScale(20);
+    }
     unitEdit->Create(editArgs);
     table->SetCell(1, 1, knownLength).alignH = CrossAxisAlign::Stretch;
     table->SetCell(2, 1, unitEdit).alignH = CrossAxisAlign::Stretch;
-    box->AddChild(table);
 
     snap = NewDlgCheckbox(hwnd, Tr("&Snap to lines in the drawing"), font, true);
-    box->AddChild(snap);
+    if (win11) {
+        auto* card = new VBox();
+        card->alignCross = CrossAxisAlign::Stretch;
+        card->gap = DpiScale(8);
+        card->AddChild(table);
+        card->AddChild(snap);
+        box->AddChild(NewDlgSection(card));
+    } else {
+        box->AddChild(table);
+        box->AddChild(snap);
+    }
 
     auto* buttons = new HBox();
     buttons->gap = DpiScale(8);
-    apply = NewThemedButton(hwnd, Tr("Apply calibration"), font, false);
+    if (win11) {
+        buttons->rtl = IsUIRtl();
+        apply = NewDlgButton(hwnd, Tr("Apply calibration"), font, DlgButtonStyle::Filled, false);
+        clear = NewDlgButton(hwnd, Tr("Clear"), font, DlgButtonStyle::Outline, false);
+        resetScale = NewDlgButton(hwnd, Tr("Reset scale"), font, DlgButtonStyle::Outline, false);
+    } else {
+        apply = NewThemedButton(hwnd, Tr("Apply calibration"), font, false);
+        clear = NewThemedButton(hwnd, Tr("Clear"), font, false);
+        resetScale = NewThemedButton(hwnd, Tr("Reset scale"), font, false);
+    }
     apply->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::Calibrate>(this);
-    clear = NewThemedButton(hwnd, Tr("Clear"), font, false);
     clear->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::Clear>(this);
-    resetScale = NewThemedButton(hwnd, Tr("Reset scale"), font, false);
     resetScale->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::ResetScale>(this);
     buttons->AddChild(apply);
     buttons->AddChild(clear);
     buttons->AddChild(resetScale);
-    box->AddChild(buttons);
 
     result = NewVirtText({.font = font, .isRtl = IsUIRtl()});
     status = NewVirtText({.font = font, .isRtl = IsUIRtl()});
-    box->AddChild(result);
-    box->AddChild(status);
-    layout = new Padding(box, DpiScaledInsets(8));
+    if (win11) {
+        box->AddChild(new Padding(buttons, DpiScaledInsets(0, 16)));
+        box->AddChild(new Padding(result, DpiScaledInsets(0, 16)));
+        box->AddChild(new Padding(status, DpiScaledInsets(0, 16, 12, 16)));
+        layout = box;
+    } else {
+        box->AddChild(buttons);
+        box->AddChild(result);
+        box->AddChild(status);
+        layout = new Padding(box, DpiScaledInsets(8));
+    }
 
     scale = DefaultScale();
     str::ReplaceWithCopy(&unit, StrL("pt"));

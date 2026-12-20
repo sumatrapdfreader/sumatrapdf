@@ -257,6 +257,7 @@ PageThumbnailsCtrl::PageThumbnailsCtrl(MainWindow* win, PlatformFont* font, int 
     VirtCtrl::onMouseDown = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseDown>(this);
     VirtCtrl::onMouseUp = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseUp>(this);
     VirtCtrl::onMouseMove = MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseMove>(this);
+    VirtCtrl::onMouseLeave = MkMethod0<PageThumbnailsCtrl, &PageThumbnailsCtrl::OnThumbMouseLeave>(this);
     VirtCtrl::onMouseWheel =
         MkMethod1<PageThumbnailsCtrl, VirtMouseEvent*, &PageThumbnailsCtrl::OnThumbMouseWheel>(this);
     VirtCtrl::onDoubleClick =
@@ -271,6 +272,27 @@ PageThumbnailsCtrl::~PageThumbnailsCtrl() {
     cache = nullptr;
 }
 
+// Windows 11 sidebar: scale thumbnails dynamically to fill the panel width
+// instead of staying fixed at 120x170 with empty margins on both sides.
+static void CalcWin11SidebarThumbLayout(int widthDx, int dpi, int padX, int scrollbarDx, int gap, int& outCols,
+                                        int& outThumbDx, int& outThumbDy) {
+    // leave room for the Win11 selection border (5 epx) + focus ring (3 epx)
+    int innerMargin = DpiScaleByDpi(dpi, 8);
+    int availableDx = std::max(1, widthDx - padX - scrollbarDx - (2 * innerMargin));
+    int minColDx = DpiScaleByDpi(dpi, 160);
+    int newCols = (availableDx + gap) / (minColDx + gap);
+    newCols = ClampI(newCols, 1, kThumbnailMaxCols);
+    int minThumbDx = DpiScaleByDpi(dpi, 72);
+    int maxThumbDx = DpiScaleByDpi(dpi, 340);
+    int newThumbDx = (availableDx - ((newCols - 1) * gap)) / newCols;
+    newThumbDx = ClampI(newThumbDx, minThumbDx, maxThumbDx);
+    int minThumbDy = DpiScaleByDpi(dpi, 96);
+    int newThumbDy = std::max(minThumbDy, MulDiv(newThumbDx, kThumbnailDy, kThumbnailDx));
+    outCols = newCols;
+    outThumbDx = newThumbDx;
+    outThumbDy = newThumbDy;
+}
+
 // (Re)start from the tab's document: its pages, the current page and the dpi.
 // Rendered thumbnails are dropped; also called after the pages changed
 void PageThumbnailsCtrl::SetTab(WindowTab* newTab) {
@@ -279,9 +301,16 @@ void PageThumbnailsCtrl::SetTab(WindowTab* newTab) {
     thumbDy = DpiScaleByDpi(dpi, kThumbnailDy);
     gap = DpiScaleByDpi(dpi, kThumbnailGap);
     rowGap = gap;
-    itemDy = thumbDy + gap;
     int pad = host == ThumbnailsHost::Sidebar ? kThumbnailSidebarPadding : kThumbnailPadding;
-    padding = DpiScaledInsets(pad, pad);
+    int scaledPad = DpiScaleByDpi(dpi, pad);
+    padding = {scaledPad, scaledPad, scaledPad, scaledPad};
+    if (host == ThumbnailsHost::Sidebar && ThemeIsWin11() && bounds.dx > 0) {
+        int newCols = cols;
+        CalcWin11SidebarThumbLayout(bounds.dx, dpi, padding.left + padding.right, DpiScaleByDpi(dpi, 12), gap, newCols,
+                                    thumbDx, thumbDy);
+        cols = newCols;
+    }
+    itemDy = thumbDy + gap;
 
     dm = tab ? tab->AsFixed() : nullptr;
     pageCount = dm ? dm->PageCount() : 0;
@@ -334,11 +363,26 @@ void PageThumbnailsCtrl::RefreshPage(int pageNo) {
     StartRendering();
 }
 
+static int Win11ThumbTopOff(int dpi) {
+    return ThemeIsWin11() ? DpiScaleByDpi(dpi, 8) : 0;
+}
+
 void PageThumbnailsCtrl::SetBounds(Rect r) {
-    int reservedScrollbarDx = DpiScaleByDpi(dpi, 10);
-    int availableDx = r.dx - padding.left - padding.right - reservedScrollbarDx;
-    int newCols = (availableDx + gap) / (thumbDx + gap);
-    newCols = ClampI(newCols, 1, kThumbnailMaxCols);
+    int oldThumbDx = thumbDx;
+    int oldThumbDy = thumbDy;
+    int newCols = cols;
+    if (host == ThumbnailsHost::Sidebar && ThemeIsWin11() && r.dx > 0) {
+        CalcWin11SidebarThumbLayout(r.dx, dpi, padding.left + padding.right, DpiScaleByDpi(dpi, 12), gap, newCols,
+                                    thumbDx, thumbDy);
+    } else {
+        thumbDx = DpiScaleByDpi(dpi, kThumbnailDx);
+        thumbDy = DpiScaleByDpi(dpi, kThumbnailDy);
+        int reservedScrollbarDx = DpiScaleByDpi(dpi, 10);
+        int availableDx = r.dx - padding.left - padding.right - reservedScrollbarDx;
+        newCols = (availableDx + gap) / (thumbDx + gap);
+        newCols = ClampI(newCols, 1, kThumbnailMaxCols);
+    }
+    bool sizeChanged = thumbDx != oldThumbDx || thumbDy != oldThumbDy;
     if (newCols != cols) {
         cols = newCols;
         rowsModel->rows = (pageCount + cols - 1) / cols;
@@ -346,19 +390,43 @@ void PageThumbnailsCtrl::SetBounds(Rect r) {
     }
 
     // the palette spreads the rows over its height; the sidebar scrolls
-    rowGap = gap;
+    rowGap = std::max(gap, 2 * Win11ThumbTopOff(dpi));
     int visibleRows = std::max(1, (r.dy - gap) / (thumbDy + gap));
     visibleRows = std::min(visibleRows, rowsModel->rows);
     if (host == ThumbnailsHost::Palette && visibleRows > 0) {
         int freeDy = r.dy - (visibleRows * thumbDy);
         rowGap = std::max(gap, freeDy / (visibleRows + 1));
     }
+    // headroom inside itemRect so row 0's win11 selection border and focus ring aren't clipped
+    int topOff = Win11ThumbTopOff(dpi);
     itemDy = thumbDy + rowGap;
-    padding.top = rowGap;
+    padding.top = std::max(0, rowGap - topOff);
     padding.bottom = 0;
 
     VirtListBox::SetBounds(r);
     EnsureVisible((selectedPage - 1) / cols);
+    if (sizeChanged) {
+        Invalidate();
+    }
+    if (cache && host == ThumbnailsHost::Sidebar) {
+        int threshold = ThemeIsWin11() ? DpiScaleByDpi(dpi, 4) : 1;
+        if (std::abs(cache->thumbDx - thumbDx) >= threshold || std::abs(cache->thumbDy - thumbDy) >= threshold) {
+            cache->thumbDx = thumbDx;
+            cache->thumbDy = thumbDy;
+            if (cache->job.IsRunning()) {
+                cache->job.Cancel();
+            }
+            if (active) {
+                Refresh();
+            } else {
+                cache->generation++;
+                for (int i = 0; i < len(cache->thumbnails); i++) {
+                    cache->stale[i] = cache->thumbnails[i] ? 1 : 0;
+                }
+            }
+            return;
+        }
+    }
     if (active) {
         StartRendering();
     }
@@ -376,12 +444,47 @@ Rect PageThumbnailsCtrl::PageRect(int pageNo) {
     int gridDx = (cols * thumbDx) + ((cols - 1) * gap);
     int left = rowRect.x + std::max(0, (rowRect.dx - gridDx) / 2);
     int col = (pageNo - 1) % cols;
-    return {left + (col * (thumbDx + gap)), rowRect.y, thumbDx, thumbDy};
+    int topOff = Win11ThumbTopOff(dpi);
+    return {left + (col * (thumbDx + gap)), rowRect.y + topOff, thumbDx, thumbDy};
+}
+
+// windows 11 thumbnail selection: 2px accent border + 2px gap + subtle hover fill
+constexpr int kWin11ThumbItemInset = 5;
+constexpr int kWin11ThumbItemRadius = 4;
+constexpr int kWin11ThumbSelDx = 2;
+
+static void PaintWin11ThumbItem(PageThumbnailsCtrl* c, Gfx* gfx, Rect pageRect, bool selected, bool hover) {
+    int dpi = c->dpi;
+    Color bg = c->GetColor(kColListBg);
+    Rect item = pageRect;
+    int inset = DpiScaleByDpi(dpi, kWin11ThumbItemInset);
+    item.Inflate(inset, inset);
+    int radius = DpiScaleByDpi(dpi, kWin11ThumbItemRadius);
+    if (selected) {
+        Color accent = hover ? BlendOver(ThemeHotEdgeColor(), bg, 0xe6) : ThemeHotEdgeColor();
+        gfx->FillRoundedRect(item, radius, accent);
+        int selDx = DpiScaleByDpi(dpi, kWin11ThumbSelDx);
+        Rect gap = item;
+        gap.Inflate(-selDx, -selDx);
+        gfx->FillRoundedRect(gap, std::max(1, radius - selDx), bg);
+        // only once the keys moved the selection: draw outside the accent border
+        if (c->HasFlag(vwfFocused) && c->showFocusRing && c->ringFromKeys) {
+            int ringGap = DpiScaleByDpi(dpi, 3);
+            Rect focusRc = item;
+            focusRc.Inflate(ringGap, ringGap);
+            GfxPaintWinUIFocusRing(gfx, focusRc, radius + ringGap, IsLightColor(bg), dpi);
+        }
+        return;
+    }
+    if (hover) {
+        gfx->FillRoundedRect(item, radius, Win11ListHoverColor(bg));
+    }
 }
 
 void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
     int gridDx = (cols * thumbDx) + ((cols - 1) * gap);
     int left = ev->itemRect.x + std::max(0, (ev->itemRect.dx - gridDx) / 2);
+    int topOff = Win11ThumbTopOff(dpi);
     int firstPage = (ev->itemIndex * cols) + 1;
     int lastPage = std::min(pageCount, firstPage + cols - 1);
     DisplayModel* dm = CurrentDoc(this);
@@ -390,19 +493,31 @@ void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
     for (int pageNo = firstPage; pageNo <= lastPage; pageNo++) {
         int col = pageNo - firstPage;
         int x = left + (col * (thumbDx + gap));
-        Rect pageRect{x, ev->itemRect.y, thumbDx, thumbDy};
+        Rect pageRect{x, ev->itemRect.y + topOff, thumbDx, thumbDy};
         bool isCurrent = len(ocrPages) ? VecContains(ocrPages, pageNo) : pageNo == selectedPage;
+        if (ThemeIsWin11()) {
+            PaintWin11ThumbItem(this, ev->gfx, pageRect, isCurrent, pageNo == hoverPage);
+        }
         ev->gfx->FillRect(pageRect, kColWhite);
 
         Pixmap* thumbnail = ThumbnailToDraw(cache, pageNo - 1);
         if (thumbnail) {
-            int drawDx = std::min(thumbnail->width, thumbDx);
-            int drawDy = std::min(thumbnail->height, thumbDy);
+            int drawDx = thumbnail->width;
+            int drawDy = thumbnail->height;
+            if (ThemeIsWin11() && host == ThumbnailsHost::Sidebar && drawDx > 0 && drawDy > 0) {
+                // Scale proportionally while the background render catches up to a panel resize
+                float scale = std::min((float)thumbDx / (float)drawDx, (float)thumbDy / (float)drawDy);
+                drawDx = std::max(1, (int)(((float)drawDx * scale) + 0.5f));
+                drawDy = std::max(1, (int)(((float)drawDy * scale) + 0.5f));
+            } else {
+                drawDx = std::min(drawDx, thumbDx);
+                drawDy = std::min(drawDy, thumbDy);
+            }
             Rect target{x + ((thumbDx - drawDx) / 2), pageRect.y + ((thumbDy - drawDy) / 2), drawDx, drawDy};
             ev->gfx->DrawPixmap(thumbnail, target);
         }
 
-        if (isCurrent) {
+        if (isCurrent && !ThemeIsWin11()) {
             ev->gfx->DrawRect(pageRect, kCurrentPageColor, 3);
         }
 
@@ -426,7 +541,12 @@ void PageThumbnailsCtrl::DrawRow(DrawItemEvent* ev) {
         }
         Rect box{boxX, boxY, boxDx, boxDy};
         // a pill: half the height rounds the short sides into semicircles
-        ev->gfx->FillRoundedRect(box, boxDy / 2, ThemeWindowBackgroundColor());
+        if (ThemeIsWin11()) {
+            Color pillBg = Win11FlyoutBgColor();
+            ev->gfx->FillRoundedRect(box, boxDy / 2, pillBg, Win11CardStrokeColor(pillBg));
+        } else {
+            ev->gfx->FillRoundedRect(box, boxDy / 2, ThemeWindowBackgroundColor());
+        }
         ev->gfx->DrawText(label, box, gfxTextCenter | gfxTextVCenter, font, ThemeWindowTextColor());
     }
 }
@@ -444,15 +564,18 @@ int PageThumbnailsCtrl::PageAtPoint(Point pt) {
     rowRect.Offset(-origin.x, -origin.y);
     int gridDx = (cols * thumbDx) + ((cols - 1) * gap);
     int left = rowRect.x + std::max(0, (rowRect.dx - gridDx) / 2);
-    if (pt.x < left || pt.y < rowRect.y || pt.y >= rowRect.y + thumbDy) {
+    int topOff = Win11ThumbTopOff(dpi);
+    int hitInset = ThemeIsWin11() ? DpiScaleByDpi(dpi, kWin11ThumbItemInset) : 0;
+    int pageY = rowRect.y + topOff;
+    if (pt.x < left - hitInset || pt.y < pageY - hitInset || pt.y >= pageY + thumbDy + hitInset) {
         return -1;
     }
-    int col = (pt.x - left) / (thumbDx + gap);
+    int col = (pt.x - left + hitInset) / (thumbDx + gap);
     if (col < 0 || col >= cols) {
         return -1;
     }
     int cellX = left + (col * (thumbDx + gap));
-    if (pt.x >= cellX + thumbDx) {
+    if (pt.x < cellX - hitInset || pt.x >= cellX + thumbDx + hitInset) {
         return -1;
     }
     int pageNo = (row * cols) + col + 1;
@@ -495,7 +618,14 @@ void PageThumbnailsCtrl::OpenSelectedPage() {
 
 // The dotted ring is for the keyboard, as in win32: a click that gave the
 // sidebar the focus hides it, the keys bring it back (issue #6469)
-void PageThumbnailsCtrl::ShowFocusRing(bool show) {
+void PageThumbnailsCtrl::ShowFocusRing(bool show, bool byKeys) {
+    bool fromKeys = show && byKeys;
+    if (ringFromKeys != fromKeys) {
+        ringFromKeys = fromKeys;
+        if (ThemeIsWin11()) {
+            Invalidate();
+        }
+    }
     if (host != ThumbnailsHost::Sidebar || showFocusRing == show) {
         return;
     }
@@ -504,7 +634,7 @@ void PageThumbnailsCtrl::ShowFocusRing(bool show) {
 }
 
 void PageThumbnailsCtrl::OnThumbMouseDown(VirtMouseEvent* ev) {
-    ShowFocusRing(false);
+    ShowFocusRing(false, false);
     int pageNo = PageAtPoint(ev->pt);
     if (pageNo > 0 && host == ThumbnailsHost::Palette) {
         SelectPage(pageNo);
@@ -567,7 +697,8 @@ void PageThumbnailsCtrl::OnThumbMouseUp(VirtMouseEvent* ev) {
     ClientToScreen(hwnd, &screen);
     auto* owner = win;
     auto* source = dm;
-    int action = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd, nullptr);
+    HWND menuOwner = (owner && owner->hwndFrame) ? owner->hwndFrame : hwnd;
+    int action = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, menuOwner, nullptr);
     DestroyMenu(menu);
     if (action && IsMainWindowValid(owner) && owner->AsFixed() == source) {
         auto mode = action == CmdRedoPageOcr ? OcrPageMode::Redo : OcrPageMode::Add;
@@ -585,12 +716,28 @@ void PageThumbnailsCtrl::OnThumbMouseMove(VirtMouseEvent* ev) {
         return;
     }
     if (host != ThumbnailsHost::Palette) {
+        // Windows 11: the page under the mouse gets WinUI's hover fill
+        int hover = ThemeIsWin11() ? PageAtPoint(ev->pt) : -1;
+        if (hover != hoverPage) {
+            hoverPage = hover;
+            Invalidate();
+        }
         return;
     }
     int pageNo = PageAtPoint(ev->pt);
     if (pageNo > 0) {
         SelectPage(pageNo);
         ev->didHandle = true;
+    }
+}
+
+void PageThumbnailsCtrl::OnThumbMouseLeave() {
+    // only the Windows 11 look paints the hovered page
+    if (hoverPage != -1) {
+        hoverPage = -1;
+        if (ThemeIsWin11()) {
+            Invalidate();
+        }
     }
 }
 
@@ -675,7 +822,7 @@ void PageThumbnailsCtrl::OnThumbKeyDown(VirtKeyEvent* ev) {
     if (ev->vkey != VK_UP && ev->vkey != VK_DOWN) {
         return;
     }
-    ShowFocusRing(true);
+    ShowFocusRing(true, true);
     int pageNo = PageForKey(this, ev->vkey);
     SelectPage(pageNo);
     OpenSelectedPage();

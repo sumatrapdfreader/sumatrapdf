@@ -70,7 +70,43 @@ static void ReloadRows(LayersCtrl* c) {
     c->Invalidate();
 }
 
-static void DrawCheckbox(Gfx* gfx, Rect box, bool on, Color col) {
+static void Win11LayerToggleColors(Color bg, bool on, bool locked, Color* fillOut, Color* strokeOut, Color* glyphOut) {
+    bool light = IsLightColor(bg);
+    if (on) {
+        if (locked) {
+            *fillOut = BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x37 : 0x28);
+            *glyphOut = light ? kColWhite : BlendOver(kColWhite, *fillOut, 0x87);
+        } else {
+            *fillOut = ThemeHotEdgeColor();
+            *glyphOut = IsLightColor(*fillOut) ? kColBlack : kColWhite;
+        }
+        *strokeOut = *fillOut;
+    } else {
+        *fillOut = BlendOver(kColBlack, bg, light ? 0x06 : 0x19);
+        *strokeOut =
+            locked ? ThemeWindowTextDisabledColor() : BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x72 : 0x8b);
+        *glyphOut = kColorUnset;
+    }
+}
+
+static void DrawCheckbox(Gfx* gfx, Rect box, bool on, Color col, Color bg, bool locked) {
+    if (ThemeIsWin11()) {
+        Color fill, stroke, glyph;
+        Win11LayerToggleColors(bg, on, locked, &fill, &stroke, &glyph);
+        int rad = std::max(2, box.dx / 5);
+        if (on) {
+            gfx->FillRoundedRect(box, rad, fill);
+            Point p1 = {box.x + (box.dx * 22 / 100), box.y + (box.dy * 52 / 100)};
+            Point p2 = {box.x + (box.dx * 42 / 100), box.y + (box.dy * 72 / 100)};
+            Point p3 = {box.x + (box.dx * 78 / 100), box.y + (box.dy * 28 / 100)};
+            float thick = std::max(1.5f, (float)box.dx / 9.f);
+            gfx->DrawLineAA(p1, p2, glyph, thick);
+            gfx->DrawLineAA(p2, p3, glyph, thick);
+        } else {
+            gfx->FillRoundedRect(box, rad, fill, stroke);
+        }
+        return;
+    }
     gfx->DrawRect(box, col);
     if (!on) {
         return;
@@ -84,7 +120,24 @@ static void DrawCheckbox(Gfx* gfx, Rect box, bool on, Color col) {
     gfx->DrawLineAA(p2, p3, col, thick);
 }
 
-static void DrawRadio(Gfx* gfx, Rect box, bool on, Color col, Color bg) {
+static void DrawRadio(Gfx* gfx, Rect box, bool on, Color col, Color bg, bool locked) {
+    if (ThemeIsWin11()) {
+        Color fill, stroke, glyph;
+        Win11LayerToggleColors(bg, on, locked, &fill, &stroke, &glyph);
+        if (on) {
+            gfx->FillEllipse(box, fill);
+            Rect dot = box;
+            int inset = std::max(2, box.dx / 4);
+            dot.Inflate(-inset, -inset);
+            gfx->FillEllipse(dot, glyph);
+        } else {
+            gfx->FillEllipse(box, stroke);
+            Rect inner = box;
+            inner.Inflate(-1, -1);
+            gfx->FillEllipse(inner, fill);
+        }
+        return;
+    }
     gfx->FillEllipse(box, col);
     Rect inner = box;
     inner.Inflate(-1, -1);
@@ -106,23 +159,32 @@ void LayersCtrl::DrawRow(DrawItemEvent* ev) {
     const PdfLayerRow* row = rows->rows[ev->itemIndex];
     Gfx* gfx = ev->gfx;
     Rect r = ev->itemRect;
-    Color bg = ev->selected ? GetColor(kColListSel) : GetColor(kColListBg);
+    Color baseBg = GetColor(kColListBg);
+    Color bg = ev->selected ? GetColor(kColListSel) : baseBg;
     if (ev->selected) {
-        gfx->FillRect(r, bg);
+        if (ThemeIsWin11()) {
+            bg = ev->pressed ? Win11ListPressedColor(baseBg)
+                             : (ev->hovered ? Win11ListSelectedHoverColor(baseBg)
+                                            : Win11ListSelectionColor(baseBg, HasFlag(vwfFocused)));
+        }
+        ev->listBox->PaintListSelection(gfx, r, bg);
+    } else if (ThemeIsWin11() && (ev->hovered || ev->pressed)) {
+        bg = ev->pressed ? Win11ListPressedColor(baseBg) : Win11ListHoverColor(baseBg);
+        ev->listBox->PaintListHover(gfx, r, bg);
     }
     Color col = GetColor(kColListText);
     if (row->locked) {
-        col = AccentColor(col, 60);
+        col = ThemeIsWin11() ? ThemeWindowTextDisabledColor() : AccentColor(col, 60);
     }
-    int pad = DpiScaleByDpi(dpi, kLayerPadDx);
+    int pad = DpiScaleByDpi(dpi, ThemeIsWin11() ? 10 : kLayerPadDx);
     int x = r.x + pad + (row->depth * DpiScaleByDpi(dpi, kLayerIndentDx));
     if (row->kind != PdfLayerKind::Label) {
-        int boxDx = DpiScaleByDpi(dpi, kLayerBoxDx);
+        int boxDx = DpiScaleByDpi(dpi, ThemeIsWin11() ? 16 : kLayerBoxDx);
         Rect box = {x, r.y + ((r.dy - boxDx) / 2), boxDx, boxDx};
         if (row->kind == PdfLayerKind::Radio) {
-            DrawRadio(gfx, box, row->on, col, bg);
+            DrawRadio(gfx, box, row->on, col, bg, row->locked);
         } else {
-            DrawCheckbox(gfx, box, row->on, col);
+            DrawCheckbox(gfx, box, row->on, col, bg, row->locked);
         }
         x = box.Right() + pad;
     }
@@ -176,9 +238,9 @@ void LayersCtrlColorsAndDpi(MainWindow* win, int dpi) {
     if (!c) {
         return;
     }
-    c->font = GetAppFont();
+    c->font = GetAppFontForDpi(dpi);
     c->dpi = dpi;
-    c->itemDy = DpiScaleByDpi(dpi, kLayerRowDy);
+    c->itemDy = DpiScaleByDpi(dpi, ThemeIsWin11() ? 28 : kLayerRowDy);
     c->SetColor(kColListText, ThemeWindowTextColor());
     c->SetColor(kColListBg, ThemeControlBackgroundColor());
     c->Invalidate();

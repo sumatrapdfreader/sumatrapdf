@@ -166,7 +166,6 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     Color colBg = ThemeWindowControlBackgroundColor();
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
-    bool isRtl = IsUIRtl();
     Str title = Tr("Change Language");
     if (purpose == LanguagePurpose::OcrEngine) {
         title = Tr("Choose OCR Engine");
@@ -182,29 +181,27 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
 
     // the search, in the larger font, as the palette has it
     {
-        Edit::CreateArgs args;
-        args.parent = hwnd;
-        args.font = DlgUiFont(kToolDlgQueryFontPx);
-        args.withBorder = false;
-        args.isRtl = isRtl;
-        editSearch = new Edit();
-        editSearch->SetColors(colTxt, colBg);
-        editSearch->Create(args);
+        editSearch = NewDlgSearchEdit(hwnd, DlgUiFont(kToolDlgQueryFontPx), Tr("Search"));
         // the hint stays while the empty field has the focus, as it always does here
         Edit_SetCueBannerTextFocused(editSearch->hwnd, CWStrTemp(Tr("Search")), TRUE);
         editSearch->onTextChanged = MkMethod0<ChangeLanguageWnd, &ChangeLanguageWnd::FilterList>(this);
-        HBox* row = NewDlgRow();
-        row->AddChild(new Spacer(0, DpiScale(kToolDlgLineDy)));
-        row->AddChild(editSearch, 1);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        if (ThemeIsWin11()) {
+            Insets pad = DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx, 0, kToolDlgPadDx);
+            vbox->AddChild(new Padding(editSearch, pad));
+        } else {
+            HBox* row = NewDlgRow();
+            row->AddChild(new Spacer(0, DpiScale(kToolDlgLineDy)));
+            row->AddChild(editSearch, 1);
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        }
     }
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     listBox = NewDlgList(GetDpi(), fontText);
     listBox->idealSizeLines = kLangListLines;
     model = new ListBoxModelStrings();
     listBox->onDoubleClick = MkMethod1<ChangeLanguageWnd, Point, &ChangeLanguageWnd::OnListDoubleClick>(this);
-    vbox->AddChild(NewDlgListBox(listBox));
+    vbox->AddChild(NewDlgListSection(listBox));
     FilterList();
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);

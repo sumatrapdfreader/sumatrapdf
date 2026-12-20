@@ -140,6 +140,10 @@ void GfxGdiplus::FillRoundedRect(const Rect& r, int radius, Color fill, Color bo
         DrawRect(r, border);
         return;
     }
+    if (gGfxRoundedRectTakesRadius) {
+        GdipFillRoundedRectExact(*gfx, r, radius, fill, border);
+        return;
+    }
     gfx->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     GraphicsPath path;
     AddRoundedRectPath(path, r, radius);

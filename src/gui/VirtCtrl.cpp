@@ -42,27 +42,48 @@ void SetVirtButtonStyle(VirtButton* b, VirtButtonStyle style) {
     Color fg = colTxt;
     Color bg = colBg;
     Color border = kColorTransparent;
+    bool win11 = gColBtnAccentFill != kColorUnset;
+    bool lightBg = IsLightColor(colBg);
+    Color white = MkRgb(255, 255, 255);
+    Color black = MkRgb(0, 0, 0);
+    Color hover = kColorUnset;
     switch (style) {
         case VirtButtonStyle::Filled:
             fg = colBg;
             bg = colTxt;
-            border = colTxt;
+            if (win11) {
+                fg = gColBtnAccentText;
+                bg = gColBtnAccentFill;
+                hover = BlendOver(bg, colBg, 0xe6);
+            }
+            border = bg;
             break;
         case VirtButtonStyle::Outline:
             border = gColsLine[kColLineFg];
+            if (gColBtnControlFill != kColorUnset) {
+                bg = gColBtnControlFill;
+                border = lightBg ? BlendOver(black, bg, 0x0f) : BlendOver(white, bg, 0x12);
+                hover = lightBg ? BlendOver(MkGray(0xf9), colBg, 0x80) : BlendOver(white, colBg, 0x15);
+            }
             break;
         case VirtButtonStyle::Ghost:
             // full text color: a muted label is indistinguishable from the
             // disabled one once that is lifted off the background (#6478)
+            if (win11) {
+                hover = BlendOver(lightBg ? black : white, colBg, lightBg ? 0x09 : 0x0f);
+            }
             break;
     }
     b->SetColor(kColBtnText, fg);
     b->SetColor(kColBtnBg, bg);
-    int hoverShift = kStyledBtnHoverShift;
-    if (style == VirtButtonStyle::Filled && !IsLightColor(bg)) {
-        hoverShift = kFilledDarkHoverShift;
+    if (hover == kColorUnset) {
+        int hoverShift = kStyledBtnHoverShift;
+        if (style == VirtButtonStyle::Filled && !IsLightColor(bg)) {
+            hoverShift = kFilledDarkHoverShift;
+        }
+        hover = AccentColor(bg, hoverShift);
     }
-    b->SetColor(kColBtnBgHover, AccentColor(bg, hoverShift));
+    b->SetColor(kColBtnBgHover, hover);
     b->SetColor(kColBtnBorder, border);
 }
 
@@ -999,6 +1020,7 @@ bool VirtRoot::TabNavigate(bool backwards) {
             idx = 0;
         }
     }
+    focusByMouse = false;
     SetFocus(all[idx]);
     HwndSetFocusForce(hwnd);
     return true;
@@ -1144,6 +1166,7 @@ static bool BeginVirtPress(VirtRoot* root, VirtCtrl* target, Point ptWindow, Poi
             ::SetFocus(hwnd);
         }
         root->SetFocus(target);
+        root->focusByMouse = true;
     }
     root->pressed = target;
     target->SetFlag(vwfPressed, true);
@@ -1414,6 +1437,11 @@ bool VirtRoot::OnMessage(UINT msg, WPARAM wp, LPARAM lp, LRESULT& res) {
             if (!focused) {
                 return false;
             }
+            if (focusByMouse && (vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_HOME ||
+                                 vk == VK_END || vk == VK_PRIOR || vk == VK_NEXT)) {
+                focusByMouse = false;
+                focused->Invalidate();
+            }
             VirtKeyEvent ev;
             ev.vkey = vk;
             ev.isCtrl = isCtrl;
@@ -1647,6 +1675,7 @@ VirtListBox::VirtListBox() {
     onMouseDown = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseDown>(this);
     onMouseUp = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseUp>(this);
     onMouseMove = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseMove>(this);
+    onMouseLeave = MkMethod0<VirtListBox, &VirtListBox::OnMouseLeave>(this);
     onMouseWheel = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseWheel>(this);
     onPan = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnPan>(this);
     // Wire the mouse hook separately from the list's item-activation callback.
@@ -1821,7 +1850,7 @@ Rect VirtListBox::ThumbRectLocal() {
     }
     int contentDy = ContentDy();
     int visibleDy = UsableDy();
-    int minDy = DpiScaleByDpi(GetDpi(), 20);
+    int minDy = DpiScaleByDpi(GetDpi(), gGuiRoundedPopups ? 30 : 20);
     int thumbDy = Scale(sb.dy, visibleDy, contentDy);
     thumbDy = ClampI(thumbDy, std::min(minDy, sb.dy), sb.dy);
     int maxY = MaxScrollY();
@@ -2130,6 +2159,61 @@ Rect VirtListBox::ItemRect(int idx) {
     return r;
 }
 
+static Rect Win11ListRowRect(Rect r, int dpi, int* radiusOut) {
+    int insetX = DpiScaleByDpi(dpi, 4);
+    int insetY = std::max(1, DpiScaleByDpi(dpi, 2));
+    Rect sel = {r.x + insetX, r.y + insetY, r.dx - (2 * insetX), r.dy - (2 * insetY)};
+    if (radiusOut) {
+        *radiusOut = sel.dy > 0 ? std::min(DpiScaleByDpi(dpi, 4), sel.dy / 2) : 0;
+    }
+    return sel;
+}
+
+// selected row; in the windows 11 look, an inset rounded highlight with a left accent pill
+void VirtListBox::PaintListSelection(Gfx* gfx, Rect r, Color colSel, bool rtl) {
+    if (!gGuiRoundedPopups) {
+        gfx->FillRect(r, colSel);
+        return;
+    }
+    int radius = 0;
+    Rect sel = Win11ListRowRect(r, GetDpi(), &radius);
+    if (sel.dx <= 0 || sel.dy <= 0) {
+        gfx->FillRect(r, colSel);
+        return;
+    }
+    gfx->FillRoundedRect(sel, radius, colSel);
+    PaintListAccentPill(gfx, sel, rtl, true);
+}
+
+// inset rounded hover/pressed fill for a row in the windows 11 look
+void VirtListBox::PaintListHover(Gfx* gfx, Rect r, Color colFill) {
+    if (!gGuiRoundedPopups || ColorSkipsPaint(colFill)) {
+        return;
+    }
+    int radius = 0;
+    Rect hr = Win11ListRowRect(r, GetDpi(), &radius);
+    if (!hr.IsEmpty()) {
+        gfx->FillRoundedRect(hr, radius, colFill);
+    }
+}
+
+// accent pill at the start (end when rtl) of a selected row in the windows 11 look
+void VirtListBox::PaintListAccentPill(Gfx* gfx, Rect sel, bool rtl, bool evenUnfocused) {
+    Color accent = gColsEdit[kColEditFocusLine];
+    if (!gGuiRoundedPopups || accent == kColorUnset || (!evenUnfocused && !HasFlag(vwfFocused))) {
+        return;
+    }
+    int dpi = GetDpi();
+    int pillDx = DpiScaleByDpi(dpi, 3);
+    int pillDy = std::min(DpiScaleByDpi(dpi, 16), sel.dy - DpiScaleByDpi(dpi, 8));
+    if (pillDy <= 0) {
+        return;
+    }
+    int x = rtl ? sel.Right() - pillDx : sel.x;
+    Rect pill = {x, sel.y + ((sel.dy - pillDy) / 2), pillDx, pillDy};
+    gfx->FillRoundedRect(pill, pillDx / 2, accent);
+}
+
 void VirtListBox::Paint(VirtPaintCtx& ctx) {
     Color colBg = GetColor(kColListBg);
     ctx.gfx->FillRect(ctx.bounds, colBg);
@@ -2139,8 +2223,24 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
     if (clip.IsEmpty()) {
         return;
     }
+    if (n == 0 && len(emptyText) > 0 && font) {
+        int dpi = GetDpi();
+        Rect tr = ctx.content;
+        tr.SubLR(DpiScaleByDpi(dpi, 12), DpiScaleByDpi(dpi, 12));
+        tr.SubTB(DpiScaleByDpi(dpi, 16), 0);
+        Color fg = GetColor(kColListText);
+        u8 emptyAlpha = (gGuiRoundedPopups && !ColorSkipsPaint(colBg) && !IsLightColor(colBg)) ? 0xc5 : 0x9e;
+        Color col = (fg == kColorUnset || ColorSkipsPaint(colBg)) ? fg : BlendOver(fg, colBg, emptyAlpha);
+        if (!tr.IsEmpty()) {
+            ctx.gfx->DrawText(emptyText, tr, gfxTextCenter | gfxTextWrap, font, col);
+        }
+    }
 
     if (n > 0) {
+        if (!gGuiRoundedPopups) {
+            hoverIdx = -1;
+            pressedIdx = -1;
+        }
         // ctx.content is our bounds minus padding, so the items area only differs
         // from it by the strip the scrollbar takes on the right
         Rect items = ctx.content;
@@ -2161,11 +2261,24 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
         }
 
         // rows at the top and bottom of the viewport can be cut in half by it
-        int padX = DpiScaleByDpi(GetDpi(), 4);
+        int dpi = GetDpi();
+        int padX = DpiScaleByDpi(dpi, gGuiRoundedPopups ? 12 : 4);
+        bool lightList = !ColorSkipsPaint(colBg) && IsLightColor(colBg);
+        Color colHover = gGuiRoundedPopups
+                             ? BlendOver(lightList ? kColBlack : kColWhite, colBg, lightList ? 0x09 : 0x0f)
+                             : kColorUnset;
+        Color colSelHover = gGuiRoundedPopups
+                                ? BlendOver(lightList ? kColBlack : kColWhite, colBg, lightList ? 0x06 : 0x0a)
+                                : kColorUnset;
+        Color colPressed = gGuiRoundedPopups
+                               ? BlendOver(lightList ? kColBlack : kColWhite, colBg, lightList ? 0x06 : 0x0a)
+                               : kColorUnset;
         ctx.gfx->PushClip(clip);
         for (int i = first; i <= last; i++) {
             Rect r = {items.x, items.y + RowTop(i) - scrollY, items.dx, RowDy(i)};
             bool isSel = IsSelected(i);
+            bool isHov = (i == hoverIdx);
+            bool isPrs = (i == pressedIdx);
             if (onDrawItem.IsValid()) {
                 DrawItemEvent ev;
                 ev.listBox = this;
@@ -2173,14 +2286,31 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
                 ev.itemRect = r;
                 ev.itemIndex = i;
                 ev.selected = isSel;
+                ev.hovered = isHov;
+                ev.pressed = isPrs;
                 onDrawItem.Call(&ev);
             } else {
+                bool rtl = HwndIsRtl(GetHwnd());
                 if (isSel) {
-                    ctx.gfx->FillRect(r, colSel);
+                    Color fill = colSel;
+                    if (gGuiRoundedPopups) {
+                        // WinUI 3: SelectedPointerOver = Tertiary, SelectedPressed = Secondary
+                        fill = isPrs ? colHover : (isHov ? colSelHover : colSel);
+                    }
+                    PaintListSelection(ctx.gfx, r, fill, rtl);
+                } else if (gGuiRoundedPopups && (isPrs || isHov)) {
+                    PaintListHover(ctx.gfx, r, isPrs ? colPressed : colHover);
                 }
                 Rect rt = r;
                 rt.SubLR(padX, 0);
                 ctx.gfx->DrawText(model->Item(i), rt, gfxTextEllipsis | gfxTextVCenter, font, GetColor(kColListText));
+            }
+            if (gGuiRoundedPopups && isFocused && showFocusRing && i == selIdx && (!root || !root->focusByMouse)) {
+                int rad = 0;
+                Rect fr = Win11ListRowRect(r, dpi, &rad);
+                if (!fr.IsEmpty()) {
+                    GfxPaintWinUIFocusRing(ctx.gfx, fr, rad, lightList, dpi);
+                }
             }
         }
         ctx.gfx->PopClip();
@@ -2193,15 +2323,22 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
             }
             Point orig = ctx.bounds.TL();
             thumb.Offset(orig.x, orig.y);
-            // a slim thumb with a gap on both sides, like an overlay scrollbar
-            thumb.SubLR(2, 2);
-            ctx.gfx->FillRect(thumb, colThumb);
+            if (gGuiRoundedPopups) {
+                int w = std::min(thumb.dx, DpiScaleByDpi(dpi, draggingThumb ? 6 : 4));
+                int padY = DpiScaleByDpi(dpi, 2);
+                Rect r = {thumb.x + ((thumb.dx - w) / 2), thumb.y + padY, w, std::max(w, thumb.dy - (2 * padY))};
+                Color strong = gColsEdit[kColEditFrameBottom];
+                ctx.gfx->FillRoundedRect(r, w / 2, strong != kColorUnset ? strong : colThumb);
+            } else {
+                // a slim thumb with a gap on both sides, like an overlay scrollbar
+                thumb.SubLR(2, 2);
+                ctx.gfx->FillRect(thumb, colThumb);
+            }
         }
     }
 
-    // dashed outline while the list has the keys (annotations list, find
-    // results, command palette, …)
-    if (isFocused && showFocusRing) {
+    // dashed outline while the list has focus; windows 11 draws a per-item focus ring instead
+    if (isFocused && showFocusRing && !gGuiRoundedPopups) {
         Rect ring = ctx.bounds;
         ring.SubTB(1, 1);
         ring.SubLR(1, 1);
@@ -2240,6 +2377,9 @@ void VirtListBox::OnMouseDown(VirtMouseEvent* ev) {
         ev->didHandle = true;
         return;
     }
+    if (gGuiRoundedPopups) {
+        pressedIdx = idx;
+    }
     ApplyClick(idx, ev->isCtrl, ev->isShift);
     ev->didHandle = true;
     return;
@@ -2247,6 +2387,13 @@ void VirtListBox::OnMouseDown(VirtMouseEvent* ev) {
 
 void VirtListBox::OnMouseMove(VirtMouseEvent* ev) {
     if (!draggingThumb) {
+        if (gGuiRoundedPopups) {
+            int idx = ItemFromPoint(ev->pt);
+            if (idx != hoverIdx) {
+                hoverIdx = idx;
+                Invalidate();
+            }
+        }
         return;
     }
     Rect sb = ScrollbarRectLocal();
@@ -2262,14 +2409,37 @@ void VirtListBox::OnMouseMove(VirtMouseEvent* ev) {
     return;
 }
 
+void VirtListBox::OnMouseLeave() {
+    bool changed = false;
+    if (hoverIdx != -1) {
+        hoverIdx = -1;
+        changed = true;
+    }
+    if (pressedIdx != -1) {
+        pressedIdx = -1;
+        changed = true;
+    }
+    if (changed) {
+        Invalidate();
+    }
+}
+
 void VirtListBox::OnMouseUp(VirtMouseEvent* ev) {
     draggingThumb = false;
+    if (pressedIdx != -1) {
+        pressedIdx = -1;
+        Invalidate();
+    }
     ev->didHandle = true;
     return;
 }
 
 void VirtListBox::OnCaptureLost() {
     draggingThumb = false;
+    if (pressedIdx != -1) {
+        pressedIdx = -1;
+        Invalidate();
+    }
 }
 
 void VirtListBox::OnMouseWheel(VirtMouseEvent* ev) {
@@ -2485,7 +2655,32 @@ void VirtSplitter::Paint(VirtPaintCtx& ctx) {
     if (ColorSkipsPaint(bg)) {
         return;
     }
-    ctx.gfx->FillRect(ctx.bounds, AccentColor(bg, 30));
+    if (!gGuiRoundedPopups) {
+        Color line = AccentColor(bg, 30);
+        ctx.gfx->FillRect(ctx.bounds, line);
+        return;
+    }
+    bool light = IsLightColor(bg);
+    Color line = BlendOver(light ? kColBlack : kColWhite, bg, light ? 0x0f : 0x15);
+    // windows 11: draw a 1px hairline across the bar while keeping full drag width
+    Rect r = ctx.bounds;
+    ctx.gfx->FillRect(r, bg);
+    // a hairline stays 1 px at any DPI
+    int lineDx = 1;
+    bool vert = type == SplitterType::Vert;
+    int len = vert ? r.dx : r.dy;
+    int off = (len - lineDx) / 2;
+    if (lineSide < 0) {
+        off = 0;
+    } else if (lineSide > 0) {
+        off = len - lineDx;
+    }
+    if (vert) {
+        r = {r.x + off, r.y, lineDx, r.dy};
+    } else {
+        r = {r.x, r.y + off, r.dx, lineDx};
+    }
+    ctx.gfx->FillRect(r, line);
 }
 
 void VirtSplitter::OnMouseDown(VirtMouseEvent* ev) {
@@ -2888,13 +3083,64 @@ Color VirtButton::TextColor(Color bg) const {
     return EnsureContrast(textCol, bg);
 }
 
+static Rect ApplyFillInset(const Rect& bounds, const Insets& inset) {
+    Rect r = bounds;
+    r.SubTB(inset.top, inset.bottom);
+    r.SubLR(inset.left, inset.right);
+    return r.IsEmpty() ? bounds : r;
+}
+
 void VirtButton::Paint(VirtPaintCtx& ctx) {
     bool isEnabled = HasFlag(vwfEnabled);
+    bool isPressed = isEnabled && HasFlag(vwfPressed);
+    Color baseBg = GetColor(kColBtnBg);
     Color bg = GetColor((isEnabled && HasFlag(vwfHovered)) ? kColBtnBgHover : kColBtnBg);
     Color borderCol = GetColor(kColBtnBorder);
-    if (cornerRadius > 0) {
+    int radius = cornerRadius;
+    int btnDpi = GetHwnd() ? DpiGetForHwnd(GetHwnd()) : 96;
+    if (radius == 0 && gGuiRoundedPopups) {
+        constexpr int kWin11BtnRadius = 4;
+        radius = DpiScaleByDpi(btnDpi, kWin11BtnRadius);
+    }
+    Color surface = gColsWin[kColWinBg];
+    bool lightSurface = IsLightColor(surface);
+    bool win11Button = gGuiRoundedPopups && radius > 0;
+    bool isSubtle = ColorSkipsPaint(borderCol) && ColorSkipsPaint(baseBg);
+    bool isAccent = win11Button && !isSubtle && gColBtnAccentFill != kColorUnset && baseBg == gColBtnAccentFill;
+    Rect fillRect = ApplyFillInset(ctx.bounds, fillInset);
+    if (win11Button) {
+        if (isSubtle) {
+            Color hoverBg = GetColor(kColBtnBgHover);
+            if (isPressed && !ColorSkipsPaint(hoverBg)) {
+                bg = BlendOver(lightSurface ? kColBlack : kColWhite, surface, lightSurface ? 0x06 : 0x0a);
+            }
+            ctx.gfx->FillRoundedRect(fillRect, radius, bg, kColorTransparent);
+        } else if (ColorSkipsPaint(borderCol)) {
+            if (isPressed) {
+                bg = BlendOver(lightSurface ? kColBlack : kColWhite, baseBg, lightSurface ? 0x06 : 0x0a);
+            }
+            ctx.gfx->FillRoundedRect(fillRect, radius, bg, kColorTransparent);
+        } else {
+            if (!isEnabled) {
+                if (isAccent) {
+                    bg = lightSurface ? BlendOver(kColBlack, surface, 0x37) : BlendOver(kColWhite, surface, 0x28);
+                } else {
+                    bg = lightSurface ? BlendOver(MkGray(0xf9), surface, 0x4d) : BlendOver(kColWhite, surface, 0x0b);
+                }
+            } else if (isPressed) {
+                if (isAccent) {
+                    bg = BlendOver(gColBtnAccentFill, surface, 0xcc);
+                } else {
+                    bg = lightSurface ? BlendOver(MkGray(0xf9), surface, 0x4d) : BlendOver(kColWhite, surface, 0x08);
+                }
+            }
+            GfxPaintWinUIElevationBox(ctx.gfx, fillRect, radius, bg, lightSurface, isAccent, isPressed || !isEnabled,
+                                      btnDpi);
+        }
+        borderCol = kColorUnset;
+    } else if (radius > 0) {
         Color border = ColorSkipsPaint(borderCol) ? kColorTransparent : borderCol;
-        ctx.gfx->FillRoundedRect(ctx.bounds, cornerRadius, bg, border);
+        ctx.gfx->FillRoundedRect(fillRect, radius, bg, border);
         borderCol = kColorUnset;
     } else {
         ctx.gfx->FillRect(ctx.bounds, bg);
@@ -2912,8 +3158,30 @@ void VirtButton::Paint(VirtPaintCtx& ctx) {
     VirtPaintCtx c2 = ctx;
     c2.content = r;
     Color textCol = TextColor(bg);
+    if (win11Button && !isEnabled && isAccent) {
+        Color over = ColorSkipsPaint(bg) ? surface : bg;
+        textCol = lightSurface ? kColWhite : BlendOver(kColWhite, over, 0x87);
+    } else if (win11Button && isPressed && textCol != kColorUnset) {
+        Color over = ColorSkipsPaint(bg) ? surface : bg;
+        if (isAccent) {
+            textCol = lightSurface ? BlendOver(kColWhite, over, 0xb3) : BlendOver(kColBlack, over, 0x80);
+        } else {
+            textCol = BlendOver(textCol, over, lightSurface ? 0x9e : 0xc5);
+        }
+    }
     PaintText(c2, textCol);
 
+    if (HasFlag(vwfFocused) && radius > 0 && gGuiRoundedPopups) {
+        if (!root || !root->focusByMouse) {
+            Rect fr = ctx.bounds;
+            fr.SubTB(fillInset.top, fillInset.bottom);
+            fr.SubLR(fillInset.left, fillInset.right);
+            if (!fr.IsEmpty()) {
+                GfxPaintWinUIFocusRing(ctx.gfx, fr, radius, lightSurface, btnDpi);
+            }
+        }
+        return;
+    }
     if (HasFlag(vwfFocused)) {
         // focus ring, just inside the border
         Rect b = ctx.bounds;
@@ -2993,26 +3261,72 @@ Size VirtIconButton::GetIdealSize() {
     return sz;
 }
 
+static void FillHighlight(Gfx* gfx, const Rect& r, int radius, Color col) {
+    if (radius > 0) {
+        gfx->FillRoundedRect(r, radius, col);
+    } else {
+        gfx->FillRect(r, col);
+    }
+}
+
 void VirtIconButton::Paint(VirtPaintCtx& ctx) {
     bool enabled = IsEnabled();
     int dropDx = DropdownDx();
-    Rect action = ctx.bounds;
-    Rect drop = ctx.bounds;
+    Rect hiBounds = ApplyFillInset(ctx.bounds, fillInset);
+    Rect action = hiBounds;
+    Rect drop = hiBounds;
     if (dropDx > 0) {
         action.dx -= dropDx;
-        drop.x = ctx.bounds.Right() - dropDx;
+        drop.x = hiBounds.Right() - dropDx;
         drop.dx = dropDx;
     }
     Color bgSel = GetColor(kColIconBtnBgSelected);
     // a disabled button's last checked state is leftover (e.g. Fit Single Page
     // after switching to the home page); don't paint it as selected
-    if (isSelected && enabled && bgSel != kColorUnset) {
-        ctx.gfx->FillRect(action, bgSel);
-    }
+    Color accent = gColsEdit[kColEditFocusLine];
+    bool underline = accentUnderline && accent != kColorUnset;
+    HWND hwnd = GetHwnd();
+    int dpi = hwnd ? DpiGetForHwnd(hwnd) : DpiGet();
+    int rad = (gGuiRoundedPopups && cornerRadius == 0) ? DpiScaleByDpi(dpi, 4) : cornerRadius;
     Color bgHover = GetColor(kColIconBtnBgHover);
-    if (enabled && HasFlag(vwfHovered) && bgHover != kColorUnset) {
-        Rect hi = (dropDx > 0 && hoverOnDropdown) ? drop : action;
-        ctx.gfx->FillRect(hi, bgHover);
+    bool isHovered = enabled && HasFlag(vwfHovered);
+    bool isPressed = enabled && HasFlag(vwfPressed);
+    if (gGuiRoundedPopups) {
+        Color surface = gColsWin[kColWinBg];
+        bool lightSurface = ColorSkipsPaint(surface) ? true : IsLightColor(surface);
+        // move pressed fill back toward surface to match WinUI SubtleFillColorTertiary
+        Color bgPressed = ColorSkipsPaint(bgHover)
+                              ? kColorUnset
+                              : BlendOver(lightSurface ? kColWhite : kColBlack, bgHover, lightSurface ? 0x38 : 0x1c);
+        bool onDrop = dropDx > 0 && hoverOnDropdown;
+        if (isSelected && enabled && bgSel != kColorUnset && !underline && (onDrop || (!isPressed && !isHovered))) {
+            FillHighlight(ctx.gfx, action, rad, bgSel);
+        }
+        if (isPressed && bgPressed != kColorUnset) {
+            Rect hi = onDrop ? drop : action;
+            FillHighlight(ctx.gfx, hi, rad, bgPressed);
+        } else if (isHovered && bgHover != kColorUnset) {
+            Rect hi = onDrop ? drop : action;
+            bool onSelectedAction = isSelected && !underline && !onDrop;
+            FillHighlight(ctx.gfx, hi, rad, onSelectedAction && bgPressed != kColorUnset ? bgPressed : bgHover);
+        }
+    } else {
+        if (isSelected && enabled && bgSel != kColorUnset && !underline) {
+            FillHighlight(ctx.gfx, action, cornerRadius, bgSel);
+        }
+        if (isHovered && bgHover != kColorUnset) {
+            Rect hi = (dropDx > 0 && hoverOnDropdown) ? drop : action;
+            FillHighlight(ctx.gfx, hi, cornerRadius, bgHover);
+        }
+    }
+    if (isSelected && enabled && underline) {
+        // short rounded accent bar centered under the icon
+        int pillDy = std::max(DpiScaleByDpi(dpi, 3), 2);
+        int pillDx = std::min(DpiScaleByDpi(dpi, 14), action.dx - DpiScaleByDpi(dpi, 6));
+        if (pillDx > 0) {
+            Rect pill = {action.x + ((action.dx - pillDx) / 2), action.Bottom() - pillDy, pillDx, pillDy};
+            ctx.gfx->FillRoundedRect(pill, pillDy / 2, accent);
+        }
     }
     Pixmap* px = (!enabled && pixmapDisabled) ? pixmapDisabled : pixmap;
     Rect r = ctx.content;
@@ -3030,11 +3344,28 @@ void VirtIconButton::Paint(VirtPaintCtx& ctx) {
         if (col == kColorUnset) {
             col = MkGray(enabled ? 0x40 : 0x90);
         }
-        // Segoe UI U+25BE (▾): same small filled triangle as the Win32
-        // TBSTYLE_EX_DRAWDDARROWS glyph
-        float pt = 14.f * (float)DpiGet() / 96.f;
-        PlatformFont* font = GetPlatformFont(StrL("Segoe UI"), pt, PlatformFontStyle::Regular);
-        ctx.gfx->DrawText(StrL("\xE2\x96\xBE"), drop, gfxTextCenter | gfxTextVCenter, font, col);
+        if (gGuiRoundedPopups) {
+            // WinUI's ChevronDown, on the icon's center line: the ▾ below sits in
+            // the lower half of its text cell, so it lands under the middle
+            int half = std::max(DpiScaleByDpi(dpi, 4), 3);
+            int cx = drop.x + (drop.dx / 2);
+            int cy = r.y + (r.dy / 2);
+            int top = cy - (half / 2);
+            float w = 1.25f * (float)dpi / 96.f;
+            ctx.gfx->DrawLineAA({cx - half, top}, {cx, top + half}, col, w);
+            ctx.gfx->DrawLineAA({cx, top + half}, {cx + half, top}, col, w);
+        } else {
+            // Segoe UI U+25BE (▾): same small filled triangle as the Win32
+            // TBSTYLE_EX_DRAWDDARROWS glyph
+            float pt = 14.f * (float)DpiGet() / 96.f;
+            PlatformFont* font = GetPlatformFont(StrL("Segoe UI"), pt, PlatformFontStyle::Regular);
+            ctx.gfx->DrawText(StrL("\xE2\x96\xBE"), drop, gfxTextCenter | gfxTextVCenter, font, col);
+        }
+    }
+    if (gGuiRoundedPopups && HasFlag(vwfFocused) && (!root || !root->focusByMouse)) {
+        Color surface = gColsWin[kColWinBg];
+        bool lightSurface = ColorSkipsPaint(surface) ? true : IsLightColor(surface);
+        GfxPaintWinUIFocusRing(ctx.gfx, hiBounds, rad, lightSurface, dpi);
     }
 }
 
@@ -3051,7 +3382,7 @@ void VirtIconButton::OnMouseMove(VirtMouseEvent* ev) {
     if (!hasDropdown) {
         return;
     }
-    bool onDrop = ev->pt.x >= bounds.dx - DropdownDx();
+    bool onDrop = ev->pt.x >= bounds.dx - fillInset.right - DropdownDx();
     if (onDrop == hoverOnDropdown) {
         return;
     }
@@ -3087,23 +3418,99 @@ void VirtCloseButton::Paint(VirtPaintCtx& ctx) {
     // right-to-left window, so the glyph is placed as if it had been mirrored
     HWND hwnd = GetHwnd();
     int mirrorDx = HwndIsRtl(hwnd) ? HwndClientRect(hwnd).dx : 0;
-    auto mirrorX = [mirrorDx](int x) { return mirrorDx ? mirrorDx - x : x; };
+
+    if (!gGuiRoundedPopups) {
+        // the classic themes keep the original glyph, pixel for pixel
+        auto mirrorX0 = [mirrorDx](int x) { return mirrorDx ? mirrorDx - x : x; };
+        u8 a0 = (withCircle && !isHover) ? 215 : 255;
+        Color circle0 = GetColor(isHover ? kColCloseCircleHover : kColCloseCircle);
+        if (isHover || withCircle) {
+            Rect er = r;
+            if (mirrorDx) {
+                er.x = mirrorX0(r.x + r.dx - 1);
+            }
+            gfx->FillEllipse(er, circle0, a0);
+        }
+        Color xcol0 = GetColor(isHover ? kColCloseXHover : kColCloseX);
+        int pad = r.dx / 3;
+        gfx->DrawLineAA({mirrorX0(r.x + pad), r.y + pad}, {mirrorX0(r.x + r.dx - pad), r.y + r.dy - pad}, xcol0, 2.0f,
+                        a0);
+        gfx->DrawLineAA({mirrorX0(r.x + r.dx - pad), r.y + pad}, {mirrorX0(r.x + pad), r.y + r.dy - pad}, xcol0, 2.0f,
+                        a0);
+        return;
+    }
+
+    // pixel column x after the buffer is flipped
+    auto mirrorX = [mirrorDx](int x) { return mirrorDx ? mirrorDx - 1 - x : x; };
+
+    // the circle (or square) and the ✕ share one center, on a whole pixel: an
+    // odd-sized box, whose middle pixel it is. FillEllipse() covers the pixels
+    // x .. x + dx - 1, so an even size would put the circle's center half a
+    // pixel off the ✕'s
+    Rect g = r;
+    if (g.dx > 1 && (g.dx % 2) == 0) {
+        g.dx--;
+    }
+    if (g.dy > 1 && (g.dy % 2) == 0) {
+        g.dy--;
+    }
+    int cx = g.x + ((g.dx - 1) / 2);
+    int cy = g.y + ((g.dy - 1) / 2);
+    auto drawX = [&](int arm, Color col, float width, u8 alpha) {
+        gfx->DrawLineAA({mirrorX(cx - arm), cy - arm}, {mirrorX(cx + arm), cy + arm}, col, width, alpha);
+        gfx->DrawLineAA({mirrorX(cx + arm), cy - arm}, {mirrorX(cx - arm), cy + arm}, col, width, alpha);
+    };
+
+    if (!withCircle) {
+        // WinUI SubtleButton: rounded square behind a ✕ (default radius 4 DIPs)
+        int dpi = hwnd ? DpiGetForHwnd(hwnd) : DpiGet();
+        int rad = subtleRadius > 0 ? subtleRadius : DpiScaleByDpi(dpi, 4);
+        bool isPressed = HasFlag(vwfPressed);
+        if (isHover || isPressed) {
+            Color bgFill = gColsIconBtn[kColIconBtnBgHover];
+            if (isPressed && !ColorSkipsPaint(gColsWin[kColWinBg])) {
+                Color surface = gColsWin[kColWinBg];
+                bool light = IsLightColor(surface);
+                bgFill = BlendOver(light ? MkRgb(0, 0, 0) : MkRgb(255, 255, 255), surface, light ? 0x06 : 0x0a);
+            }
+            int half = ((g.dx - 1) / 2) + DpiScaleByDpi(dpi, 4);
+            // cut evenly where the bounds are tight, so it stays centered on the ✕.
+            // An even size: anti-aliased lines through pixel cx are centered on its
+            // left edge, half a pixel before the middle of the pixel a fill covers
+            Rect b = ctx.bounds;
+            int insetY = b.dy > 4 ? 1 : 0;
+            int halfX = std::min({half, cx - b.x, b.Right() - cx});
+            int halfY = std::max(0, std::min({half, cy - (b.y + insetY), (b.Bottom() - insetY) - cy}));
+            Rect hr = {cx - halfX, cy - halfY, 2 * halfX, 2 * halfY};
+            if (mirrorDx) {
+                hr.x = mirrorX(hr.x + hr.dx - 1);
+            }
+            if (bgFill != kColorUnset && !hr.IsEmpty()) {
+                gfx->FillRoundedRect(hr, rad, bgFill);
+            }
+        }
+        float w = 1.25f * (float)dpi / 96.f;
+        Color xcol = GetColor(kColCloseX);
+        if (isHover && !isPressed && !ColorSkipsPaint(gColsWin[kColWinText])) {
+            xcol = gColsWin[kColWinText];
+        }
+        drawX(std::max(2, (g.dx + 2) / 5), xcol, w, 255);
+        return;
+    }
 
     // slightly translucent when it sits on content it doesn't own
     u8 a = (withCircle && !isHover) ? 215 : 255;
     Color circle = GetColor(isHover ? kColCloseCircleHover : kColCloseCircle);
     if (isHover || withCircle) {
-        Rect er = r;
+        Rect er = g;
         if (mirrorDx) {
-            er.x = mirrorX(r.x + r.dx - 1);
+            er.x = mirrorX(g.x + g.dx - 1);
         }
         gfx->FillEllipse(er, circle, a);
     }
 
     Color xcol = GetColor(isHover ? kColCloseXHover : kColCloseX);
-    int pad = r.dx / 3;
-    gfx->DrawLineAA({mirrorX(r.x + pad), r.y + pad}, {mirrorX(r.x + r.dx - pad), r.y + r.dy - pad}, xcol, 2.0f, a);
-    gfx->DrawLineAA({mirrorX(r.x + r.dx - pad), r.y + pad}, {mirrorX(r.x + pad), r.y + r.dy - pad}, xcol, 2.0f, a);
+    drawX(std::max(2, (g.dx + 3) / 6), xcol, 2.0f, a);
 }
 
 void VirtCloseButton::OnMouseEnter() {
@@ -3121,12 +3528,23 @@ void VirtCloseButton::OnMouseLeave() {
 constexpr int kLabelPad = 2;
 constexpr int kCloseBtnDx = 16;
 constexpr int kCloseBtnGapDx = 8;
+constexpr int kCloseBtnWin11Dx = 28;
 
 // Scale a panel header's ✕ for this window's DPI.
 void ApplyCloseButtonDpi(VirtCloseButton* closeBtn, int dpi) {
     if (!closeBtn || dpi <= 0) {
         return;
     }
+    if (gGuiRoundedPopups) {
+        // the Windows 11 look: WinUI's subtle button, as big as the sidebar's
+        // view icons (16 + 2 * 6), with a 12 DIP x and rounded subtle hover square
+        int d = DpiScaleByDpi(dpi, kCloseBtnWin11Dx);
+        closeBtn->padding = Insets{};
+        closeBtn->idealSize = {d, d};
+        closeBtn->subtleRadius = DpiScaleByDpi(dpi, 4);
+        return;
+    }
+    closeBtn->subtleRadius = 0;
     int pad = DpiScaleByDpi(dpi, kLabelPad);
     int btnDx = DpiScaleByDpi(dpi, kCloseBtnDx);
     int gap = DpiScaleByDpi(dpi, kCloseBtnGapDx);
@@ -3259,6 +3677,63 @@ void VirtLine::Paint(VirtPaintCtx& ctx) {
     ctx.gfx->FillRect(r, GetColor(kColLineFg));
 }
 
+//--- VirtCard
+
+static Kind kindVirtCtrlCard = "virtCtrlCard";
+
+VirtCard::VirtCard() {
+    kind = kindVirtCtrlCard;
+    flags |= vwfNoHitTest;
+}
+
+VirtCard::~VirtCard() = default;
+
+// sized by its layout (an Overlay under the card's content)
+Size VirtCard::GetIdealSize() {
+    return {0, 0};
+}
+
+// card fill: white at 70% over light or 5% over dark
+Color VirtCardFillColor(Color bg) {
+    bool light = IsLightColor(bg);
+    return BlendOver(MkRgb(255, 255, 255), bg, light ? 0xb3 : 0x0d);
+}
+
+// CardStrokeColorDefault: black at 6% (light) or 10% (dark), around the fill
+Color VirtCardStrokeColor(Color bg) {
+    bool light = IsLightColor(bg);
+    return BlendOver(MkRgb(0, 0, 0), bg, light ? 0x0f : 0x19);
+}
+
+void VirtCard::Paint(VirtPaintCtx& ctx) {
+    if (!gGuiRoundedPopups || ctx.bounds.IsEmpty()) {
+        return;
+    }
+    Color bg = gColsWin[kColWinBg];
+    HWND hwnd = GetHwnd();
+    int r = DpiScaleByDpi(hwnd ? DpiGetForHwnd(hwnd) : 96, radius);
+    Color f = fill != kColorUnset ? fill : VirtCardFillColor(bg);
+    Color s = stroke != kColorUnset ? stroke : VirtCardStrokeColor(bg);
+    ctx.gfx->FillRoundedRect(ctx.bounds, r, f, s);
+}
+
+Color VirtSurfaceColorAt(VirtRoot* root, Rect rWindow) {
+    if (!root || !gGuiRoundedPopups || rWindow.IsEmpty()) {
+        return kColorUnset;
+    }
+    for (VirtCtrl* w : root->tops) {
+        if (!IsVirtCtrlOfKind(w, kindVirtCtrlCard) || !w->IsVisible()) {
+            continue;
+        }
+        Rect b = w->BoundsInWindow();
+        if (!b.IsEmpty() && b.Intersect(rWindow) == rWindow) {
+            Color fill = ((VirtCard*)w)->fill;
+            return fill != kColorUnset ? fill : VirtCardFillColor(gColsWin[kColWinBg]);
+        }
+    }
+    return kColorUnset;
+}
+
 //--- VirtSlider
 
 static Kind kindVirtCtrlSlider = "virtCtrlSlider";
@@ -3284,17 +3759,30 @@ VirtSlider::~VirtSlider() = default;
 int VirtSlider::ThumbRadius() const {
     HWND hwnd = GetHwnd();
     int dpi = hwnd ? DpiGetForHwnd(hwnd) : 96;
+    if (gGuiRoundedPopups) {
+        // SliderHorizontalThumbWidth = 18 epx -> radius 9 epx
+        return std::max(DpiScaleByDpi(dpi, 9), 7);
+    }
     return std::max(DpiScaleByDpi(dpi, 7), 5);
 }
 
 // focus halo drawn around the thumb, beyond its radius
 int VirtSlider::HaloWidth() const {
+    if (gGuiRoundedPopups) {
+        return std::max(DpiScaleByDpi(GetHwnd() ? DpiGetForHwnd(GetHwnd()) : 96, 3), 2);
+    }
     return std::max(ThumbRadius() / 2, 3);
 }
 
 Rect VirtSlider::TrackRectLocal() const {
     int r = ThumbRadius();
     int thick = std::max(r / 3, 3);
+    if (gGuiRoundedPopups) {
+        // SliderTrackThemeHeight = 4 epx
+        HWND hwnd = GetHwnd();
+        int dpi = hwnd ? DpiGetForHwnd(hwnd) : 96;
+        thick = std::max(DpiScaleByDpi(dpi, 4), 2);
+    }
     Rect c = {0, 0, bounds.dx, bounds.dy};
     int y = c.y + ((c.dy - thick) / 2);
     // inset so the focus halo fits at either end
@@ -3384,8 +3872,54 @@ void VirtSlider::Paint(VirtPaintCtx& ctx) {
     int cy = c.y + ctx.bounds.y;
 
     Color trackCol = GetColor(kColSliderTrack);
+    bool pressed = adjusting || HasFlag(vwfPressed);
+    bool hot = HasFlag(vwfHovered) || pressed;
     Color fillCol = GetColor(kColSliderFill);
     int radius = std::max(track.dy / 2, 1);
+    if (gGuiRoundedPopups) {
+        int dpi = hwnd ? DpiGetForHwnd(hwnd) : 96;
+        bool enabled = HasFlag(vwfEnabled);
+        Color surface = gColsWin[kColWinBg];
+        bool lightBg = IsLightColor(surface);
+        Color accent = fillCol;
+        if (!enabled) {
+            accent = lightBg ? BlendOver(kColBlack, surface, 0x37) : BlendOver(kColWhite, surface, 0x28);
+        } else if (pressed) {
+            accent = BlendOver(fillCol, surface, 0xcc);
+        } else if (hot) {
+            accent = BlendOver(fillCol, surface, 0xe6);
+        }
+        Color trk = !enabled ? BlendOver(lightBg ? kColBlack : kColWhite, surface, 0x18) : trackCol;
+        ctx.gfx->FillRoundedRect(track, radius, trk);
+        Rect fill = track;
+        if (rtl) {
+            fill.dx = track.x + track.dx - cx;
+            fill.x = cx;
+        } else {
+            fill.dx = cx - track.x;
+        }
+        if (fill.dx > 0) {
+            ctx.gfx->FillRoundedRect(fill, radius, accent);
+        }
+        Color outerFill = lightBg ? kColWhite : MkGray(0x45);
+        Color outerBorder = lightBg ? BlendOver(kColBlack, surface, enabled ? 0x29 : 0x14)
+                                    : BlendOver(MkRgb(255, 255, 255), surface, enabled ? 0x18 : 0x10);
+        int d = r * 2;
+        Rect outerRc = {cx - r, cy - r, d, d};
+        ctx.gfx->FillEllipse(outerRc, outerBorder);
+        Rect innerThumb = outerRc;
+        innerThumb.Inflate(-1, -1);
+        ctx.gfx->FillEllipse(innerThumb, outerFill);
+        // inner accent dot: 12 epx rest, 14 epx hover, 10 epx pressed
+        int dotEpx = !enabled ? 12 : (pressed ? 10 : (hot ? 14 : 12));
+        int dotD = std::max(4, std::min(DpiScaleByDpi(dpi, dotEpx), d - 4));
+        int dotR = dotD / 2;
+        ctx.gfx->FillEllipse({cx - dotR, cy - dotR, dotR * 2, dotR * 2}, accent);
+        if (enabled && HasFlag(vwfFocused) && (!root || !root->focusByMouse)) {
+            GfxPaintWinUIFocusRing(ctx.gfx, ctx.bounds, DpiScaleByDpi(dpi, 4), lightBg, dpi);
+        }
+        return;
+    }
     ctx.gfx->FillRoundedRect(track, radius, trackCol);
     Rect fill = track;
     if (rtl) {
@@ -3398,7 +3932,6 @@ void VirtSlider::Paint(VirtPaintCtx& ctx) {
         ctx.gfx->FillRoundedRect(fill, radius, fillCol);
     }
 
-    bool hot = HasFlag(vwfHovered) || HasFlag(vwfPressed);
     Color thumb = GetColor(hot ? kColSliderThumbHover : kColSliderThumb);
     int d = r * 2;
     if (HasFlag(vwfFocused)) {
@@ -3633,7 +4166,8 @@ void LayoutTreeToSize(HWND hwnd, ILayout* layout, Size size, VirtRoot** rootInOu
     }
 }
 
-void PaintVirtTree(VirtRoot* root, HDC hdc, Rect clip, Color bg) {
+void PaintVirtTree(VirtRoot* root, HDC hdc, Rect clip, Color bg, Color transparentKey,
+                   const Func1<Gfx*>& onAfterPaint) {
     if (!root || len(root->tops) == 0) {
         return;
     }
@@ -3643,8 +4177,12 @@ void PaintVirtTree(VirtRoot* root, HDC hdc, Rect clip, Color bg) {
         root->gfxBuf = new GfxDoubleBuffer();
     }
     Gfx* gfx = GfxCreateWithDoubleBuffer(hwnd, hdc, root->gfxBuf);
+    gfx->transparentKey = transparentKey;
     gfx->FillRect(rc, bg);
     root->Paint(gfx, clip);
+    if (onAfterPaint.IsValid()) {
+        onAfterPaint.Call(gfx);
+    }
     delete gfx;
 }
 
@@ -4405,7 +4943,8 @@ void VirtRichText::Paint(VirtPaintCtx& ctx) {
     }
     Color capBg = AccentColor(bgCol, 16);
     Color capBorder = AccentColor(bgCol, 40);
-    int rad = DpiScale(5);
+    int dpi = GetHwnd() ? DpiGetForHwnd(GetHwnd()) : DpiGet();
+    int rad = DpiScaleByDpi(dpi, gGfxRoundedRectTakesRadius ? 4 : 5);
     // words are laid out at (0, 0); shift them to where we are
     int offX = ctx.content.x;
     int offY = ctx.content.y;
@@ -4495,6 +5034,17 @@ void VirtFixedLinesText::Paint(VirtPaintCtx& ctx) {
     }
     ctx.gfx->PushClip(clip);
     Color bg = GetColor(kColRichBg);
+    if (gGuiRoundedPopups && !ColorSkipsPaint(borderCol)) {
+        HWND hwnd = GetHwnd();
+        int dpi = hwnd ? DpiGetForHwnd(hwnd) : DpiGet();
+        int rad = DpiScaleByDpi(dpi, 4);
+        Color cardFill = ColorSkipsPaint(bg) ? kColorTransparent : bg;
+        Color stroke = ColorSkipsPaint(bg) ? borderCol : VirtCardStrokeColor(bg);
+        ctx.gfx->FillRoundedRect(ctx.bounds, rad, cardFill, stroke);
+        VirtRichText::Paint(ctx);
+        ctx.gfx->PopClip();
+        return;
+    }
     if (!ColorSkipsPaint(bg)) {
         ctx.gfx->FillRect(ctx.bounds, bg);
     }

@@ -8,6 +8,8 @@
 #include "base/AutoWin.h"
 #include "base/Win.h"
 
+#include "gui/Dpi.h"
+#include "gui/GuiColors.h"
 #include "gui/UIModels.h"
 #include "gui/Layout.h"
 #include "gui/win/WinGui.h"
@@ -24,6 +26,9 @@ Gfx::~Gfx() {
         bool mirrored = layout != GDI_ERROR && (layout & LAYOUT_RTL);
         if (mirrored) {
             SetLayout(doubleBufferTarget, 0);
+        }
+        if (transparentKey != kColorUnset) {
+            HdcBitmapKeyToTransparent(doubleBufferSource, transparentKey);
         }
         BitBlt(doubleBufferTarget, 0, 0, doubleBufferSize.dx, doubleBufferSize.dy, doubleBufferSource, 0, 0, SRCCOPY);
         if (mirrored) {
@@ -150,6 +155,10 @@ void GfxHdc::FillQuads(const Point* pts, int nQuads, Color col, u8 alpha, int ou
     }
 }
 
+// FillRoundedRect() takes the corner diameter by default; the windows 11
+// themes set this so callers pass a true radius instead
+bool gGfxRoundedRectTakesRadius = false;
+
 // `d` is the diameter of the corner circles, so it is the radius doubled; the
 // callers pass a value tuned to look right rather than a true radius
 void AddRoundedRectPath(Gdiplus::GraphicsPath& path, const Rect& rc, int d) {
@@ -168,6 +177,138 @@ void AddRoundedRectPath(Gdiplus::GraphicsPath& path, const Rect& rc, int d) {
     path.CloseFigure();
 }
 
+// the exact outline of `rc` (its right and bottom edges included) with
+// corners of radius `rad`, for a Graphics in PixelOffsetModeHalf, where a
+// pixel covers [x, x + 1)
+static void AddExactRoundedRectPath(Gdiplus::GraphicsPath& path, float x, float y, float dx, float dy, float rad) {
+    rad = std::min(rad, std::min(dx, dy) / 2.f);
+    if (rad <= 0.f) {
+        path.AddRectangle(Gdiplus::RectF(x, y, dx, dy));
+        return;
+    }
+    float d = 2.f * rad;
+    path.AddArc(x, y, d, d, 180, 90);
+    path.AddArc(x + dx - d, y, d, d, 270, 90);
+    path.AddArc(x + dx - d, y + dy - d, d, d, 0, 90);
+    path.AddArc(x, y + dy - d, d, d, 90, 90);
+    path.CloseFigure();
+}
+
+// exact pixel-aligned rounded rect for windows 11 themes (`radius` is the true
+// radius; the 1px border is filled as an outer-minus-inner ring to stay sharp)
+void GdipFillRoundedRectExact(Gdiplus::Graphics& g, const Rect& r, int radius, Color fill, Color border) {
+    Gdiplus::PixelOffsetMode prevOffset = g.GetPixelOffsetMode();
+    Gdiplus::SmoothingMode prevSmoothing = g.GetSmoothingMode();
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    float x = (float)r.x;
+    float y = (float)r.y;
+    float dx = (float)r.dx;
+    float dy = (float)r.dy;
+    float rad = (float)radius;
+    bool hasBorder = !ColorSkipsPaint(border) && r.dx > 2 && r.dy > 2;
+    bool hasFill = !ColorSkipsPaint(fill);
+    if (hasBorder) {
+        Gdiplus::SolidBrush br(GdiRgbFromColor(border));
+        if (hasFill) {
+            // solid outer shape under the inner fill avoids an AA seam between ring and fill
+            Gdiplus::GraphicsPath outer;
+            AddExactRoundedRectPath(outer, x, y, dx, dy, rad);
+            g.FillPath(&br, &outer);
+        } else {
+            Gdiplus::GraphicsPath ring(Gdiplus::FillModeAlternate);
+            AddExactRoundedRectPath(ring, x, y, dx, dy, rad);
+            AddExactRoundedRectPath(ring, x + 1, y + 1, dx - 2, dy - 2, std::max(rad - 1.f, 0.f));
+            g.FillPath(&br, &ring);
+        }
+    }
+    if (hasFill) {
+        Gdiplus::GraphicsPath inner;
+        if (hasBorder) {
+            AddExactRoundedRectPath(inner, x + 1, y + 1, dx - 2, dy - 2, std::max(rad - 1.f, 0.f));
+        } else {
+            AddExactRoundedRectPath(inner, x, y, dx, dy, rad);
+        }
+        Gdiplus::SolidBrush br(GdiRgbFromColor(fill));
+        g.FillPath(&br, &inner);
+    }
+    g.SetPixelOffsetMode(prevOffset);
+    g.SetSmoothingMode(prevSmoothing);
+}
+
+// rounded box with optional clipped bottom/top edge strips that follow the
+// corner curves (used for windows 11 inputs, combos and elevated buttons)
+void GfxPaintWinUIBox(Gfx* gfx, const Rect& r, int radius, Color fill, Color border, Color bottom, int bottomDy,
+                      Color top, int topDy) {
+    gfx->FillRoundedRect(r, radius, fill, border);
+    if (!ColorSkipsPaint(bottom) && bottomDy > 0 && r.dy > bottomDy) {
+        gfx->PushClip({r.x, r.Bottom() - bottomDy, r.dx, bottomDy});
+        gfx->FillRoundedRect(r, radius, bottom);
+        gfx->PopClip();
+    }
+    if (!ColorSkipsPaint(top) && topDy > 0 && r.dy > topDy) {
+        gfx->PushClip({r.x, r.y, r.dx, topDy});
+        gfx->FillRoundedRect(r, radius, top);
+        gfx->PopClip();
+    }
+}
+
+// 1px border with a 1px bevel edge (bottom in light / accent, top in dark);
+// `flat` drops the bevel for pressed/disabled states
+void GfxPaintWinUIElevationBox(Gfx* gfx, const Rect& r, int radius, Color fill, bool lightBg, bool isAccent, bool flat,
+                               int dpi) {
+    int elevDy = std::max(1, dpi > 0 ? DpiScaleByDpi(dpi, 1) : DpiScale(1));
+    if (isAccent) {
+        if (flat) {
+            gfx->FillRoundedRect(r, radius, fill, kColorTransparent);
+            return;
+        }
+        Color border = BlendOver(kColWhite, fill, 0x14);
+        Color bottom = BlendOver(kColBlack, fill, lightBg ? 0x66 : 0x23);
+        GfxPaintWinUIBox(gfx, r, radius, fill, border, bottom, elevDy);
+        return;
+    }
+    Color border = lightBg ? BlendOver(kColBlack, fill, 0x0f) : BlendOver(kColWhite, fill, 0x12);
+    if (flat) {
+        gfx->FillRoundedRect(r, radius, fill, border);
+        return;
+    }
+    if (lightBg) {
+        Color bottom = BlendOver(kColBlack, fill, 0x29);
+        GfxPaintWinUIBox(gfx, r, radius, fill, border, bottom, elevDy);
+    } else {
+        Color top = BlendOver(kColWhite, fill, 0x18);
+        GfxPaintWinUIBox(gfx, r, radius, fill, border, kColorUnset, 0, top, elevDy);
+    }
+}
+
+// keyboard focus ring: 2 DIP outer stroke and 1 DIP inner stroke directly inside it
+void GfxPaintWinUIFocusRing(Gfx* gfx, const Rect& r, int radius, bool lightBg, int dpi) {
+    int outerW = std::max(2, dpi > 0 ? DpiScaleByDpi(dpi, 2) : DpiScale(2));
+    int innerW = std::max(1, dpi > 0 ? DpiScaleByDpi(dpi, 1) : DpiScale(1));
+    int totalW = outerW + innerW;
+    if (r.dx <= 2 * totalW || r.dy <= 2 * totalW) {
+        return;
+    }
+    Color outer = lightBg ? MkGray(0x1a) : kColWhite;
+    Color surface = gColsWin[kColWinBg];
+    if (surface == kColorUnset) {
+        surface = lightBg ? MkGray(0xf3) : MkGray(0x20);
+    }
+    Color inner = lightBg ? BlendOver(kColWhite, surface, 0xb3) : BlendOver(kColBlack, surface, 0xb3);
+    for (int i = 0; i < outerW; i++) {
+        Rect ri = r;
+        ri.Inflate(-i, -i);
+        gfx->FillRoundedRect(ri, std::max(radius - i, 0), kColorTransparent, outer);
+    }
+    for (int i = 0; i < innerW; i++) {
+        int inset = outerW + i;
+        Rect ri = r;
+        ri.Inflate(-inset, -inset);
+        gfx->FillRoundedRect(ri, std::max(radius - inset, 0), kColorTransparent, inner);
+    }
+}
+
 // gdiplus rather than gdi's RoundRect() because the corners have to be
 // anti-aliased to look like anything
 void GfxHdc::FillRoundedRect(const Rect& r, int radius, Color fill, Color border) {
@@ -180,6 +321,10 @@ void GfxHdc::FillRoundedRect(const Rect& r, int radius, Color fill, Color border
         return;
     }
     GdiplusOnHdc gp(hdc);
+    if (gGfxRoundedRectTakesRadius) {
+        GdipFillRoundedRectExact(gp.g, r, radius, fill, border);
+        return;
+    }
     Gdiplus::GraphicsPath path;
     AddRoundedRectPath(path, r, radius);
     if (!ColorSkipsPaint(fill)) {

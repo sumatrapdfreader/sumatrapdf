@@ -131,6 +131,10 @@ static void PaintPopupHeader(AnnotPopupHeader* h, VirtPaintCtx* ctx) {
 }
 
 static void PaintPopupBg(AnnotTextPopup*, VirtHostPaintEvent* ev) {
+    if (ThemeIsWin11()) {
+        ev->gfx->FillRect(ev->clientRect, PopupBg());
+        return;
+    }
     int radius = DpiScale(kCornerRadius);
     ev->gfx->FillRoundedRect(ev->clientRect, radius, PopupBg(), ThemeEdgeColor());
 }
@@ -322,6 +326,12 @@ static ILayout* MakeActionRow(AnnotTextPopup* popup, Annotation* annot) {
     row->AddChild(new Spacer(0, 0), 1);
     auto* edit = new VirtButton(Tr("Edit"), popup->font);
     SetVirtButtonStyle(edit, VirtButtonStyle::Ghost);
+    if (ThemeIsWin11()) {
+        edit->cornerRadius = DpiScale(4);
+        Color bg = PopupBg();
+        edit->SetColor(kColBtnBg, bg);
+        edit->SetColor(kColBtnBgHover, Win11ListHoverColor(bg));
+    }
     edit->textPadding = Insets{DpiScale(2), DpiScale(8), DpiScale(2), DpiScale(8)};
     edit->flags &= ~vwfFocusable;
     edit->flags |= vwfCapturesMouse;
@@ -404,7 +414,13 @@ static void BuildPopup(AnnotTextPopup* popup, Annotation* annot) {
 
     auto* content = new Padding(column, Insets{margin, margin, margin, margin});
     popup->size = popup->host->SetLayoutSizedToContent(content);
-    popup->host->ClipToRoundedRect(kCornerRadius, popup->size);
+    if (ThemeIsWin11()) {
+        SetWindowRgn(popup->host->native, nullptr, FALSE);
+        HwndSetRoundedPopup(popup->host->native, true, (COLORREF)Win11FlyoutBorderColor());
+    } else {
+        HwndSetRoundedPopup(popup->host->native, false, 0);
+        popup->host->ClipToRoundedRect(kCornerRadius, popup->size);
+    }
     popup->annot = annot;
     popup->tab = popup->win->CurrentTab();
     popup->annotBounds = GetRect(annot);

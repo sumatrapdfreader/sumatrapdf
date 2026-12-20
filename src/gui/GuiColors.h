@@ -142,6 +142,10 @@ enum {
     // the 1px frame / underline a custom-bordered Edit draws. Same color as
     // every other border and divider
     kColEditBottomBorder,
+    // != kColorUnset (windows 11 look): bottom edge of a framed edit, or the
+    // accent focus line while focused
+    kColEditFrameBottom,
+    kColEditFocusLine,
     kColEditCount,
 };
 extern Color gColsEdit[kColEditCount];
@@ -151,6 +155,16 @@ extern Color gColsEdit[kColEditCount];
 // WindowBase::OnThemeChange() doesn't overwrite the app's colors with the
 // system's the next time the system palette changes
 extern bool gGuiColorsFromSystem;
+
+// windows 11 look across controls, lists, tooltips and popups
+extern bool gGuiRoundedPopups;
+
+// windows 11 look, kColorUnset otherwise: SetVirtButtonStyle() fills a Filled
+// button with the accent (text in gColBtnAccentText) and gives an Outline
+// button the raised control fill
+extern Color gColBtnAccentFill;
+extern Color gColBtnAccentText;
+extern Color gColBtnControlFill;
 
 void GuiSetDefaultColorsFromSystem();
 void GuiColorsInitIfNeeded();

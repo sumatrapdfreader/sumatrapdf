@@ -348,14 +348,26 @@ VirtText* PdfToolDialog::NewLabel(Str s, PlatformFont* font, Color col, int dy, 
 
 // a bare edit, in the dialog's colors
 Edit* PdfToolDialog::NewEdit(Str text, PlatformFont* font, bool isPassword) {
+    bool win11 = ThemeIsWin11();
     Edit::CreateArgs args;
     args.parent = hwnd;
-    args.withBorder = false;
+    args.withBorder = win11;
+    args.centerTextVert = win11;
     args.font = font;
     args.text = text;
     args.isRtl = IsUIRtl();
+    if (win11) {
+        int m = DpiScale(8);
+        args.marginLeft = m;
+        args.marginRight = m;
+    }
     auto* e = new Edit();
+    e->winuiFill = win11;
     e->SetColors(colTxt, colBg);
+    if (win11) {
+        // GetIdealSize() adds 8 for the frame
+        e->idealDy = DpiScale(20);
+    }
     e->Create(args);
     if (isPassword) {
         HwndSetWindowStyle(e->hwnd, ES_PASSWORD, true);
@@ -439,8 +451,9 @@ static DropDown* NewFormatDropDown(HWND parent, PlatformFont* font) {
 void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool withFormat) {
     browseFilter = filter;
     browseDefExt = defExt;
+    bool win11 = ThemeIsWin11();
     if (nLines > 0) {
-        mainBox->AddChild(new VirtLine());
+        mainBox->AddChild(NewDlgSectionLine());
     }
     auto* box = new VBox();
     box->alignCross = CrossAxisAlign::Stretch;
@@ -458,17 +471,22 @@ void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool w
     destEdit = NewEdit(destPath, fontText);
     // the source path lines up with the destination's text
     from->AddChild(new Padding(path, Insets{0, 0, 0, destEdit->GetLeftTextMargin()}), 1);
-    auto* underlined = new VBox();
-    underlined->alignCross = CrossAxisAlign::Stretch;
-    underlined->AddChild(destEdit);
-    underlined->AddChild(new VirtLine());
-    save->AddChild(underlined, 1);
+    if (win11) {
+        save->AddChild(destEdit, 1);
+    } else {
+        auto* underlined = new VBox();
+        underlined->alignCross = CrossAxisAlign::Stretch;
+        underlined->AddChild(destEdit);
+        underlined->AddChild(new VirtLine());
+        save->AddChild(underlined, 1);
+    }
     if (withFormat) {
         dropFormat = NewFormatDropDown(hwnd, fontText);
         dropFormat->onSelectionChanged = MkMethod0<PdfToolDialog, &PdfToolDialog::OnFormatChanged>(this);
         save->AddChild(dropFormat);
     }
-    browseBtn = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
+    auto browseStyle = win11 ? DlgButtonStyle::Outline : DlgButtonStyle::Ghost;
+    browseBtn = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, browseStyle, false);
     browseBtn->onClick = MkMethod1<PdfToolDialog, VirtMouseEvent*, &PdfToolDialog::OnBrowse>(this);
     save->AddChild(browseBtn);
     box->AddChild(save);

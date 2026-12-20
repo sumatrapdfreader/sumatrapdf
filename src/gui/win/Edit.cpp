@@ -12,6 +12,7 @@
 #include "gui/Layout.h"
 #include "gui/PlatformFont.h"
 #include "gui/GuiColors.h"
+#include "gui/Gfx.h"
 #include "gui/win/WinGui.h"
 
 //--- Edit
@@ -204,7 +205,9 @@ HWND Edit::Create(const CreateArgs& args) {
     if (!hwnd) {
         return nullptr;
     }
-    if (args.noTheme || createdWithFrame) {
+    // Windows 11 themes keep the scrollbar theme on scrollable multiline edits
+    bool keepScrollTheme = gGuiRoundedPopups && (cargs.style & (WS_HSCROLL | WS_VSCROLL)) != 0;
+    if (args.noTheme || (createdWithFrame && !keepScrollTheme)) {
         // strip the Win11 CFD/fluent style so it cannot draw a blue accent
         SetWindowTheme(hwnd, L"", L"");
     }
@@ -243,7 +246,16 @@ HWND Edit::Create(const CreateArgs& args) {
 // its formatting rectangle to the full client area on every resize, so this has
 // to be re-applied after each WM_SIZE. Ignored by single-line edit controls.
 void Edit::ApplyTextPadding() {
-    if (!hwnd || textPadding <= 0) {
+    if (!hwnd) {
+        return;
+    }
+    if (textPadding <= 0) {
+        // a padding set before (by a Windows 11 theme) goes back to the edit's
+        // default formatting rectangle, margins included
+        if (textPaddingApplied) {
+            textPaddingApplied = false;
+            SendMessageW(hwnd, EM_SETRECTNP, 0, 0);
+        }
         return;
     }
     RECT rc;
@@ -253,6 +265,7 @@ void Edit::ApplyTextPadding() {
         return;
     }
     SendMessageW(hwnd, EM_SETRECTNP, 0, (LPARAM)&rc);
+    textPaddingApplied = true;
 }
 
 // A single-line edit scrolls horizontally to keep the caret visible but never
@@ -342,6 +355,187 @@ static bool PasteWithCRLF(HWND hwnd) {
     return true;
 }
 
+// Windows 11: the frame of a WinUI TextBox, with rounded corners. The ring
+// outside the client area is 2px so that the corners' curve, which cuts across
+// it, is never painted over by the edit
+static bool EditRoundedFrame(Edit* e) {
+    return e->createdWithFrame && gGuiRoundedPopups;
+}
+
+static int EditFrameDx(Edit* e) {
+    if (!EditRoundedFrame(e)) {
+        return 1;
+    }
+    int dpi = e->hwnd ? DpiGetForHwnd(e->hwnd) : DpiGet();
+    return std::max(2, DpiScaleByDpi(dpi, 2));
+}
+
+static int EditFrameRadius(HWND hwnd) {
+    return DpiScaleByDpi(DpiGetForHwnd(hwnd), 4);
+}
+
+// the color of the parent just outside `hwnd`, which a rounded control paints
+// in its corners: a window region would cut them without anti-aliasing, and
+// that is what made them look chopped off. The parent paints before its
+// children, so its pixels on either side are already there; two sides have to
+// agree (one of them may be a neighbor's edge). kColorUnset if they don't
+Color HwndColorAroundChild(HWND hwnd) {
+    HWND parent = hwnd ? GetParent(hwnd) : nullptr;
+    if (!parent) {
+        return kColorUnset;
+    }
+    RECT wr{};
+    GetWindowRect(hwnd, &wr);
+    MapWindowPoints(nullptr, parent, (POINT*)&wr, 2);
+    if (wr.left > wr.right) {
+        // a mirrored (RTL) parent swaps the sides
+        std::swap(wr.left, wr.right);
+    }
+    RECT pr{};
+    GetClientRect(parent, &pr);
+    int midY = (wr.top + wr.bottom) / 2;
+    int midX = (wr.left + wr.right) / 2;
+    POINT pts[4] = {{wr.left - 1, midY}, {wr.right, midY}, {midX, wr.top - 1}, {midX, wr.bottom}};
+    COLORREF seen[4];
+    int n = 0;
+    HDC dc = GetDC(parent);
+    if (!dc) {
+        return kColorUnset;
+    }
+    for (POINT pt : pts) {
+        if (PtInRect(&pr, pt)) {
+            COLORREF c = GetPixel(dc, pt.x, pt.y);
+            if (c != CLR_INVALID) {
+                seen[n++] = c;
+            }
+        }
+    }
+    ReleaseDC(parent, dc);
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (seen[i] == seen[j]) {
+                return (Color)seen[i];
+            }
+        }
+    }
+    return n == 1 ? (Color)seen[0] : kColorUnset;
+}
+
+// windows 11 text box fill over `under` (resting, hovered, focused)
+static Color EditWinUIFill(Color under, bool focused, bool hovered) {
+    if (IsLightColor(under)) {
+        if (focused) {
+            return kColWhite;
+        }
+        return hovered ? BlendOver(MkGray(0xf9), under, 0x80) : BlendOver(kColWhite, under, 0xb3);
+    }
+    if (focused) {
+        return BlendOver(MkRgb(0x1e, 0x1e, 0x1e), under, 0xb3);
+    }
+    return hovered ? BlendOver(kColWhite, under, 0x15) : BlendOver(kColWhite, under, 0x0f);
+}
+
+static bool EditHasWinUIFill(Edit* e) {
+    if (!e->winuiFill || !EditRoundedFrame(e) || IsSpecialColor(e->bgColor) || !IsWindowEnabled(e->hwnd)) {
+        return false;
+    }
+    return (GetWindowLongW(e->hwnd, GWL_STYLE) & ES_READONLY) == 0;
+}
+
+HBRUSH Edit::WinUIFillBrush(HDC hdc) {
+    if (!hwnd || !hdc) {
+        return nullptr;
+    }
+    bool enabled = IsWindowEnabled(hwnd) != FALSE;
+    Color fill = kColorUnset;
+    if (EditHasWinUIFill(this)) {
+        bool focused = GetFocus() == hwnd;
+        fill = EditWinUIFill(bgColor, focused, !focused && winuiHover);
+    } else if (!enabled && winuiFill && EditRoundedFrame(this) && !IsSpecialColor(bgColor)) {
+        bool light = IsLightColor(bgColor);
+        fill = light ? BlendOver(MkGray(0xf9), bgColor, 0x4d) : BlendOver(kColWhite, bgColor, 0x0b);
+    } else {
+        return nullptr;
+    }
+    if (!IsSpecialColor(textColor)) {
+        SetTextColor(hdc, textColor);
+    }
+    SetBkColor(hdc, fill);
+    SetBkMode(hdc, OPAQUE);
+    return BackgroundBrush(fill);
+}
+
+HBRUSH EditWinUIFillBrush(HWND hwndEdit, HDC hdc) {
+    ControlBase* c = ControlFromHwnd(hwndEdit);
+    if (!c || c->kind != kindEdit) {
+        return nullptr;
+    }
+    return ((Edit*)c)->WinUIFillBrush(hdc);
+}
+
+static void PaintEditRoundedFrame(Edit* e, HDC hdc, int w, int h, HBRUSH bgBr) {
+    if (!e || !hdc || w <= 0 || h <= 0) {
+        return;
+    }
+    HWND hwnd = e->hwnd;
+    bool enabled = IsWindowEnabled(hwnd) != FALSE;
+    Color fill = kColorUnset;
+    if (EditHasWinUIFill(e)) {
+        bool focused = GetFocus() == hwnd;
+        fill = EditWinUIFill(e->bgColor, focused, !focused && e->winuiHover);
+    } else if (!enabled && e->winuiFill && !IsSpecialColor(e->bgColor)) {
+        bool light = IsLightColor(e->bgColor);
+        fill = light ? BlendOver(MkGray(0xf9), e->bgColor, 0x4d) : BlendOver(kColWhite, e->bgColor, 0x0b);
+    } else {
+        LOGBRUSH lb{};
+        if (bgBr && GetObjectW(bgBr, sizeof(lb), &lb) == sizeof(lb) && lb.lbStyle == BS_SOLID) {
+            fill = lb.lbColor;
+        }
+        if (fill == kColorUnset) {
+            fill = (Color)GetSysColor(COLOR_WINDOW);
+        }
+    }
+    // card fill is known immediately; parent bgColor avoids sampling an
+    // unpainted WHITE_BRUSH before the parent finishes its first erase/paint
+    Color outer = HwndCardColorUnderChild(hwnd);
+    if (outer == kColorUnset) {
+        WindowBase* pw = hwnd ? WindowBaseFromHwnd(GetParent(hwnd)) : nullptr;
+        if (pw && !IsSpecialColor(pw->bgColor)) {
+            outer = pw->bgColor;
+        }
+    }
+    if (outer == kColorUnset) {
+        outer = HwndColorAroundChild(hwnd);
+    }
+    if (outer == kColorUnset) {
+        outer = fill;
+    }
+    // render into a DoubleBuffer and exclude inner client and NC scrollbar so
+    // the rounded border and focus line flush atomically without flickering
+    int f = EditFrameDx(e);
+    int radius = EditFrameRadius(hwnd);
+    Rect box{0, 0, w, h};
+    DoubleBuffer buffer(hwnd, box);
+    {
+        GfxHdc gfx(buffer.GetDC());
+        if (outer != kColorUnset) {
+            gfx.FillRect(box, outer);
+        }
+        // bottom edge darker at rest, 2 DIP accent while focused, flat when disabled
+        bool focused = enabled && GetFocus() == hwnd && gColsEdit[kColEditFocusLine] != kColorUnset;
+        Color bottom =
+            !enabled ? kColorUnset : (focused ? gColsEdit[kColEditFocusLine] : gColsEdit[kColEditFrameBottom]);
+        int dy = !enabled ? 0 : (focused ? std::max(2, DpiScaleByDpi(DpiGetForHwnd(hwnd), 2)) : 1);
+        GfxPaintWinUIBox(&gfx, box, radius, fill, gColsEdit[kColEditBottomBorder], bottom, dy);
+    }
+    int saved = SaveDC(hdc);
+    if (w > 2 * f && h > (2 * f) + e->ncCenterTop) {
+        ExcludeClipRect(hdc, f, f + e->ncCenterTop, w - f, h - f);
+    }
+    buffer.Flush(hdc);
+    RestoreDC(hdc, saved);
+}
+
 void Edit::WndProc(ControlBase::WndProcEvent* ev) {
     HWND hwnd = ev->hwnd;
     UINT msg = ev->msg;
@@ -419,9 +613,53 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
             break;
         }
 
+        case WM_MOUSEMOVE: {
+            if (EditHasWinUIFill(this) && !winuiHover) {
+                winuiHover = true;
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                TrackMouseEvent(&tme);
+                if (GetFocus() != hwnd) {
+                    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+                }
+            }
+            break;
+        }
+
+        case WM_MOUSELEAVE: {
+            if (winuiHover) {
+                winuiHover = false;
+                if (EditHasWinUIFill(this) && GetFocus() != hwnd) {
+                    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+                }
+            }
+            break;
+        }
+
         case WM_SETFOCUS: {
             if (selectAllOnFocus && !delaySelectAll) {
                 PostDelayedEditSelectAll(hwnd);
+            }
+            if (createdWithFrame && gColsEdit[kColEditFocusLine] != kColorUnset) {
+                // the bottom side shows the focus (WM_NCPAINT)
+                RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+            }
+            break;
+        }
+
+        case WM_KILLFOCUS: {
+            if (createdWithFrame && gColsEdit[kColEditFocusLine] != kColorUnset) {
+                RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+            }
+            break;
+        }
+
+        case WM_THEMECHANGED: {
+            if (createdWithFrame) {
+                SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
             break;
         }
@@ -442,13 +680,14 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
             LRESULT res = WndProcDefault(hwnd, msg, wp, lp);
             RECT* rc = (wp == TRUE) ? &((NCCALCSIZE_PARAMS*)lp)->rgrc[0] : (RECT*)lp;
             if (createdWithFrame) {
-                if (rc->right - rc->left > 2) {
-                    rc->left += 1;
-                    rc->right -= 1;
+                int f = EditFrameDx(this);
+                if (rc->right - rc->left > 2 * f) {
+                    rc->left += f;
+                    rc->right -= f;
                 }
-                if (rc->bottom - rc->top > 2) {
-                    rc->top += 1;
-                    rc->bottom -= 1;
+                if (rc->bottom - rc->top > 2 * f) {
+                    rc->top += f;
+                    rc->bottom -= f;
                 }
             } else if (createdWithBottomBorder && rc->bottom - rc->top > kEditBottomBorderDy) {
                 // reserve a 1px strip under the client so typing never paints over the line
@@ -473,8 +712,13 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
             if (!createdWithBottomBorder && !createdWithFrame && ncCenterTop <= 0) {
                 break;
             }
-            // borderless edit has no default NC chrome; still call default then draw
-            WndProcDefault(hwnd, msg, wp, lp);
+            // skip default NC paint for border-only Win11 rounded edits so the
+            // sharp system border never flashes over the rounded frame; keep it
+            // for scrollable multiline edits so Windows paints the NC scrollbar
+            bool hasScrollBar = (GetWindowLongPtrW(hwnd, GWL_STYLE) & (WS_HSCROLL | WS_VSCROLL)) != 0;
+            if (!EditRoundedFrame(this) || hasScrollBar) {
+                WndProcDefault(hwnd, msg, wp, lp);
+            }
             HDC hdc = GetWindowDC(hwnd);
             if (hdc) {
                 RECT wr{};
@@ -492,8 +736,15 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
                 // image was, so the image's checkered background stayed in the
                 // strip, a few pixels inside the box's top edge.
                 HBRUSH bgBr = BackgroundBrush();
-                if (!bgBr && ncCenterTop > 0) {
+                if (!bgBr && (ncCenterTop > 0 || EditRoundedFrame(this))) {
                     bgBr = CtlColorBrush(hdc);
+                }
+                if (EditRoundedFrame(this)) {
+                    PaintEditRoundedFrame(this, hdc, w, h, bgBr);
+                    ReleaseDC(hwnd, hdc);
+                    ev->result = 0;
+                    ev->didHandle = true;
+                    return;
                 }
                 if (ncCenterTop > 0 && bgBr) {
                     int inset = createdWithFrame ? 1 : 0;
@@ -506,6 +757,16 @@ void Edit::WndProc(ControlBase::WndProcEvent* ev) {
                     HBRUSH br = CreateSolidBrush(col);
                     FrameRect(hdc, &fr, br);
                     DeleteObject(br);
+                    Color bottom = gColsEdit[kColEditFrameBottom];
+                    if (GetFocus() == hwnd && gColsEdit[kColEditFocusLine] != kColorUnset) {
+                        bottom = gColsEdit[kColEditFocusLine];
+                    }
+                    if (bottom != kColorUnset) {
+                        RECT br2{0, h - 1, w, h};
+                        HBRUSH bb = CreateSolidBrush(bottom);
+                        FillRect(hdc, &br2, bb);
+                        DeleteObject(bb);
+                    }
                 } else if (createdWithBottomBorder) {
                     HPEN pen = CreatePen(PS_SOLID, 1, col);
                     HGDIOBJ old = SelectObject(hdc, pen);
@@ -532,6 +793,51 @@ bool Edit::HasBorder() {
     // CreateArgs.withBorder, not window styles: we draw a 1px frame instead
     // of WS_EX_CLIENTEDGE (a themed client-edge is a blue bottom accent on Win11)
     return createdWithBorder;
+}
+
+void Edit::ApplyRoundedFrame() {
+    if (!hwnd || !createdWithFrame) {
+        return;
+    }
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    bool hasScrollBar = (style & (WS_HSCROLL | WS_VSCROLL)) != 0;
+    if (gGuiRoundedPopups) {
+        // darkmodelib re-applies DarkMode_Explorer/CFD to edits without scrollbars;
+        // keep scrollbar theme intact on scrollable multiline edits
+        if (!hasScrollBar) {
+            SetWindowTheme(hwnd, L"", L"");
+        }
+        win11FrameApplied = true;
+    } else {
+        // classic themes: leave the edit as Edit::Create made it, unless a
+        // Windows 11 theme changed it; then go back to that state (this runs
+        // before darkmodelib themes the window again)
+        if (!win11FrameApplied) {
+            return;
+        }
+        win11FrameApplied = false;
+        SetWindowTheme(hwnd, L"", L"");
+    }
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+}
+
+static BOOL CALLBACK StripRoundedEditThemeProc(HWND hwnd, LPARAM) {
+    ControlBase* c = ControlFromHwnd(hwnd);
+    if (c && c->kind == kindEdit && ((Edit*)c)->createdWithFrame) {
+        ((Edit*)c)->ApplyRoundedFrame();
+    }
+    return TRUE;
+}
+
+// darkmodelib re-themes edits without scrollbars; strip the visual style back
+// off Win11 rounded edits (skipping scrollable multiline edits) and restore
+// classic frame/theme when switching back from Win11
+void EditsRaiseRoundedFrames(HWND parent) {
+    if (!parent) {
+        return;
+    }
+    EnumChildWindows(parent, StripRoundedEditThemeProc, 0);
 }
 
 Size Edit::GetIdealSize() {
@@ -573,8 +879,9 @@ Size Edit::GetIdealSize() {
         dx += DpiScale(4);
         dy += DpiScale(8);
     } else if (createdWithFrame) {
-        dx += 2;
-        dy += 2;
+        int f = EditFrameDx(this);
+        dx += 2 * f;
+        dy += 2 * f;
     } else if (createdWithBottomBorder) {
         dy += kEditBottomBorderDy;
     }
@@ -630,6 +937,13 @@ void Edit::OnMessageReflect(ControlBase::MessageReflectEvent* ev) {
     // so handling only the latter left read-only edits with the default white
     // background whatever SetColors() said - like the advanced settings dialog's
     // description field on a dark theme (issue #5895)
+    if (ev->msg == WM_CTLCOLOREDIT || ev->msg == WM_CTLCOLORSTATIC) {
+        HBRUSH br = WinUIFillBrush((HDC)ev->wparam);
+        if (br) {
+            ev->result = (LRESULT)br;
+            return;
+        }
+    }
     if (ev->msg == WM_CTLCOLOREDIT || ev->msg == WM_CTLCOLORSTATIC) {
         HDC hdc = (HDC)ev->wparam;
         if (!IsSpecialColor(textColor)) {

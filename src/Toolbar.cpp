@@ -881,15 +881,25 @@ void UpdateToolbarZoomText(MainWindow* win) {
 static void ApplyToolbarItemColors(VirtCtrl* w) {
     Color hover = TbHoverColor();
     Color sel = TbSelectedColor();
+    // Windows 11 themes: highlights are rounded, like the command bars of
+    // Explorer and other WinUI apps
+    int radius = ThemeIsWin11() ? DpiScale(4) : 0;
+    int insetX = ToolbarFillInsetX();
+    int insetY = ToolbarFillInsetY();
+    Insets fillInset{insetY, insetX, insetY, insetX};
     if (auto* ib = AsVirtIconButton(w)) {
+        ib->cornerRadius = radius;
+        ib->fillInset = fillInset;
         ib->SetColor(kColIconBtnBgHover, hover);
         ib->SetColor(kColIconBtnBgSelected, sel);
-        ib->SetColor(kColIconBtnChevron, TbTextColor());
+        ib->SetColor(kColIconBtnChevron, ThemeIsWin11() ? ThemeWindowDarkerTextColor() : TbTextColor());
         ib->SetColor(kColIconBtnChevronDisabled, TbDisabledColor());
         return;
     }
     if (auto* b = AsVirtButton(w)) {
         // a toolbar button is a label that highlights on hover, not a box
+        b->cornerRadius = radius;
+        b->fillInset = fillInset;
         b->SetColor(kColBtnBg, kColorTransparent);
         b->SetColor(kColBtnBorder, kColorTransparent);
         b->SetColor(kColBtnBgHover, hover);
@@ -953,13 +963,15 @@ static void RefreshToolbarIcons(MainWindow* win) {
         tb->pageTotal->SetColor(kColText, TbTextColor());
     }
     if (win->pageEdit) {
-        win->pageEdit->SetColors(TbTextColor(), ThemeWindowControlBackgroundColor());
+        win->pageEdit->winuiFill = ThemeIsWin11();
+        win->pageEdit->SetColors(TbTextColor(), TbEditBgColor());
     }
     if (tb->chapterTotal) {
         tb->chapterTotal->SetColor(kColText, TbTextColor());
     }
     if (win->chapterEdit) {
-        win->chapterEdit->SetColors(TbTextColor(), ThemeWindowControlBackgroundColor());
+        win->chapterEdit->winuiFill = ThemeIsWin11();
+        win->chapterEdit->SetColors(TbTextColor(), TbEditBgColor());
     }
 }
 
@@ -1169,7 +1181,7 @@ static void OnToolbarButtonClicked(MainWindow* win, VirtMouseEvent* ev) {
     if (auto* ib = AsVirtIconButton(w)) {
         if (ib->hasDropdown) {
             int dropDx = ib->DropdownDx();
-            if (dropDx > 0 && ev->pt.x >= w->bounds.dx - dropDx) {
+            if (dropDx > 0 && ev->pt.x >= w->bounds.dx - ib->fillInset.right - dropDx) {
                 ShowToolbarButtonDropdown(win, cmdId);
                 ev->didHandle = true;
                 return;
@@ -1192,6 +1204,30 @@ static void OnToolbarButtonClicked(MainWindow* win, VirtMouseEvent* ev) {
 //--- hover drop-down
 
 constexpr int kHoverMenuBorder = 1;
+
+// Windows 11: a drop-down is a flyout, with rounded corners, the border DWM
+// draws and its shadow; and what is hovered or in use in it is a rounded fill
+static void ApplyWin11PopupLook(VirtHost* host) {
+    if (host && ThemeIsWin11()) {
+        HwndSetRoundedPopup(host->native, true, (COLORREF)Win11FlyoutBorderColor());
+    }
+}
+
+static Rect HoverFillRect(Rect r) {
+    int d = DpiScale(2);
+    r.SubTB(d, d);
+    r.SubLR(d, d);
+    return r;
+}
+
+static void FillHoverHighlight(Gfx* gfx, Rect r, Color col) {
+    if (ThemeIsWin11()) {
+        gfx->FillRoundedRect(HoverFillRect(r), DpiScale(4), col);
+    } else {
+        gfx->FillRect(r, col);
+    }
+}
+
 struct ToolbarHoverRow : VirtCtrl {
     Pixmap* pixmap = nullptr; // not owned, from GetCachedPixmapForSvg()
     Str text;                 // owned
@@ -1223,7 +1259,7 @@ struct ToolbarHoverRow : VirtCtrl {
         bool enabled = IsEnabled();
         Rect r = ctx.bounds;
         if (enabled && HasFlag(vwfHovered)) {
-            ctx.gfx->FillRect(r, TbHoverColor());
+            FillHoverHighlight(ctx.gfx, r, TbHoverColor());
         }
         int x = r.x + DpiScale(kHoverRowPadX);
         if (pixmap) {
@@ -1236,7 +1272,8 @@ struct ToolbarHoverRow : VirtCtrl {
         if (shortcut) {
             // right-aligned and dimmer, the way a menu shows its accelerator
             Rect sr{x, r.y, right - x, r.dy};
-            ctx.gfx->DrawText(shortcut, sr, gfxTextRight | gfxTextVCenter, font, TbDisabledColor());
+            Color scCol = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : TbDisabledColor();
+            ctx.gfx->DrawText(shortcut, sr, gfxTextRight | gfxTextVCenter, font, scCol);
             right -= ShortcutDx();
         }
         Rect tr{x, r.y, right - x, r.dy};
@@ -1263,11 +1300,29 @@ struct ToolbarHoverCell : VirtCtrl {
     void Paint(VirtPaintCtx& ctx) override {
         bool enabled = IsEnabled();
         Rect r = ctx.bounds;
-        if (enabled && HasFlag(vwfHovered)) {
-            ctx.gfx->FillRect(r, TbHoverColor());
-        }
-        if (isCurrent) {
-            ctx.gfx->DrawRect(r, TbTextColor(), DpiScale(1));
+        if (ThemeIsWin11()) {
+            // the level in use: a fill, and the accent bar under it, as a
+            // selected item in WinUI
+            if (isCurrent || (enabled && HasFlag(vwfHovered))) {
+                FillHoverHighlight(ctx.gfx, r, TbHoverColor());
+            }
+            Color accent = gColsEdit[kColEditFocusLine];
+            if (isCurrent && accent != kColorUnset) {
+                Rect f = HoverFillRect(r);
+                int barDy = std::max(2, DpiScale(3));
+                int barDx = std::min(DpiScale(14), f.dx - DpiScale(6));
+                if (barDx > 0) {
+                    Rect bar{f.x + ((f.dx - barDx) / 2), f.Bottom() - barDy - DpiScale(1), barDx, barDy};
+                    ctx.gfx->FillRoundedRect(bar, barDy / 2, accent);
+                }
+            }
+        } else {
+            if (enabled && HasFlag(vwfHovered)) {
+                ctx.gfx->FillRect(r, TbHoverColor());
+            }
+            if (isCurrent) {
+                ctx.gfx->DrawRect(r, TbTextColor(), DpiScale(1));
+            }
         }
         Color col = enabled ? TbTextColor() : TbDisabledColor();
         ctx.gfx->DrawText(text, r, gfxTextCenter | gfxTextVCenter, font, col);
@@ -1330,7 +1385,7 @@ ILayout* NewToolbarHoverMenu(MainWindow* win, const Vec<ToolbarHoverMenuItem>& i
         vbox->AddChild(row);
         RecordHoverItem(tb, row, row->text, it);
     }
-    int b = DpiScale(kHoverMenuBorder);
+    int b = DpiScale(ThemeIsWin11() ? 4 : kHoverMenuBorder);
     return new Padding(vbox, Insets{b, b, b, b});
 }
 
@@ -1377,7 +1432,7 @@ ILayout* NewToolbarHoverStrip(MainWindow* win, const Vec<ToolbarHoverMenuItem>& 
     int base = len(tb->hoverItems) - len(cells);
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::CrossCenter;
-    int b = DpiScale(kHoverMenuBorder);
+    int b = DpiScale(ThemeIsWin11() ? 4 : kHoverMenuBorder);
     int n = len(cells);
     if (n == 0) {
         return new Padding(vbox, Insets{b, b, b, b});
@@ -1519,9 +1574,12 @@ static void PaintHoverDropdownRightHalf(MainWindow* win, VirtHostPaintEvent* ev)
 }
 
 static void PaintHoverDropdownBg(MainWindow* win, VirtHostPaintEvent* ev) {
-    ev->gfx->FillRect(ev->clientRect, TbBgColor());
-    PaintHoverDropdownRightHalf(win, ev);
-    ev->gfx->DrawRect(ev->clientRect, ThemeEdgeColor(), DpiScale(kHoverMenuBorder));
+    bool win11 = ThemeIsWin11();
+    ev->gfx->FillRect(ev->clientRect, win11 ? Win11FlyoutBgColor() : TbBgColor());
+    if (!win11) {
+        PaintHoverDropdownRightHalf(win, ev);
+        ev->gfx->DrawRect(ev->clientRect, ThemeEdgeColor(), DpiScale(kHoverMenuBorder));
+    }
 }
 
 // The button a drop-down is up for goes without its tooltip: the bubble would
@@ -1664,6 +1722,7 @@ static void OpenHoverDropdown(MainWindow* win, int cmdId) {
         return;
     }
     host->onPaintBackground = MkFunc1(PaintHoverDropdownBg, win);
+    ApplyWin11PopupLook(host);
     host->onMouseMove = MkFunc0(OnHoverDropdownMouseMove, win);
     host->onMouseLeave = MkFunc0(OnHoverDropdownMouseLeave, win);
     Size sz = host->SetLayoutSizedToContent(ev.layout);
@@ -2120,7 +2179,10 @@ static ILayout* MakeAnnotColorsPanel(MainWindow* win, Str label, Color current, 
     int pad = DpiScale(kAnnotSwatchPad);
     edit->id = cmdId;
     edit->padding = {pad, pad, pad, pad};
-    edit->pixmap = GetCachedPixmapForSvg(Str(gIconEditAnnotations), iconSize, iconSize, TbTextColor(), TbBgColor());
+    edit->pixmap = GetCachedPixmapForSvg(Str(gIconEditAnnotations), iconSize, iconSize, TbTextColor(),
+                                         ThemeIsWin11() ? Win11FlyoutBgColor() : TbBgColor());
+    ApplyToolbarItemColors(edit);
+    edit->fillInset = {};
     edit->SetTooltip(Tr("Edit colors"));
     edit->onClick = onEdit;
     row->AddChild(edit);
@@ -2311,7 +2373,7 @@ static ILayout* MakeInkThicknessPanel(MainWindow* win, Color current, int thickn
         return NewVirtText({
             .s = s,
             .font = tb->platformFont,
-            .textColor = TbDisabledColor(),
+            .textColor = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : TbDisabledColor(),
             .isRtl = IsUIRtl(),
         });
     };
@@ -2463,8 +2525,10 @@ static void OnAnnotColorPopupEdit(AnnotColorPopup* p, VirtMouseEvent*) {
 }
 
 static void PaintAnnotColorPopupBg(MainWindow*, VirtHostPaintEvent* ev) {
-    ev->gfx->FillRect(ev->clientRect, TbBgColor());
-    ev->gfx->DrawRect(ev->clientRect, ThemeEdgeColor(), DpiScale(kHoverMenuBorder));
+    ev->gfx->FillRect(ev->clientRect, ThemeIsWin11() ? Win11FlyoutBgColor() : TbBgColor());
+    if (!ThemeIsWin11()) {
+        ev->gfx->DrawRect(ev->clientRect, ThemeEdgeColor(), DpiScale(kHoverMenuBorder));
+    }
 }
 
 static void PostedReclaimAnnotColorPopupCapture(MainWindow*) {
@@ -2561,7 +2625,7 @@ void ShowAnnotSliderPopup(MainWindow* win, Rect anchor, Str label, int value, in
         return NewVirtText({
             .s = fmt("%d", v),
             .font = tb->platformFont,
-            .textColor = TbDisabledColor(),
+            .textColor = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : TbDisabledColor(),
             .isRtl = IsUIRtl(),
         });
     };
@@ -2625,6 +2689,7 @@ static void ShowAnnotPopupHost(AnnotColorPopup* p, ILayout* layout, Rect anchor)
     }
     p->host = host;
     host->onPaintBackground = MkFunc1(PaintAnnotColorPopupBg, win);
+    ApplyWin11PopupLook(host);
     host->onNativeMsg = MkFunc1(AnnotColorPopupNativeMsg, p);
     Size sz = host->SetLayoutSizedToContent(layout);
 
@@ -2672,11 +2737,27 @@ static void OnToolbarMouseLeave(MainWindow* win) {
     ToolbarHoverDropdownOnMouseMove(win, nullptr);
 }
 
-// a separator is a gap between button groups, not a line
+static void PaintToolbarSeparator(VirtPaintCtx* ctx) {
+    if (!ThemeIsWin11()) {
+        return;
+    }
+    // 1px vertical divider inset 8 DIPs from top and bottom
+    Rect r = ctx->bounds;
+    int inset = DpiScale(8);
+    int h = r.dy - (2 * inset);
+    if (h <= 0) {
+        return;
+    }
+    int x = r.x + (r.dx / 2);
+    ctx->gfx->FillRect({x, r.y + inset, 1, h}, Win11DividerColor(TbBgColor()));
+}
+
+// a separator is a gap between button groups (1px divider in Win11)
 static VirtCtrl* MakeToolbarSeparator(int rowDy) {
     auto* sep = new VirtCustom();
     sep->idealSize = {DpiScale(12), rowDy};
     sep->SetFlag(vwfNoHitTest, true);
+    sep->onPaint = MkFunc1Void(PaintToolbarSeparator);
     return sep;
 }
 
@@ -2701,7 +2782,7 @@ static void BuildToolbarLayout(MainWindow* win) {
     win->chapterEdit = nullptr;
 
     int cyPad = ToolbarCyPad();
-    int iconPad = DpiScale(6);
+    int iconPad = ToolbarIconPadX();
     tb->rowDy = ToolbarRowDy(tb->iconSize);
     Color fg = TbTextColor();
     Color dis = TbDisabledColor();
@@ -2858,6 +2939,13 @@ static void PaintToolbarBackground(MainWindow*, VirtHostPaintEvent* ev) {
 // Use the document background, not ThemeEdgeColor: on Light that is #c0c0c0
 // and reads as a dark strip against the page.
 static void PaintToolbarEdge(MainWindow*, VirtHostPaintEvent* ev) {
+    if (ThemeIsWin11()) {
+        // hairline between the toolbar and the sidebar / document below it
+        Rect rc = ev->clientRect;
+        int y = ToolbarAtBottom() ? rc.y : (rc.Bottom() - 1);
+        ev->gfx->FillRect({rc.x, y, rc.dx, 1}, Win11DividerColor(TbBgColor()));
+        return;
+    }
     if (!IsCurrentThemeDefault() || ThemeColorizeControls()) {
         return;
     }
@@ -3023,7 +3111,13 @@ int ToolbarDyForWidth(MainWindow* win, int dx) {
     }
     // the Padding around the buttons
     int rowDx = std::max(dx - DpiScale(8), 1);
-    int dy = std::max(tb->buttonRow->MinIntrinsicHeight(rowDx), tb->rowDy);
+    int rawDy = tb->buttonRow->MinIntrinsicHeight(rowDx);
+    int dy = std::max(rawDy, tb->rowDy);
+    // keep windows 11 wrapped rows at whole multiples of rowDy
+    if (ThemeIsWin11() && tb->rowDy > 0 && dy > tb->rowDy) {
+        int rows = (dy + tb->rowDy - 1) / tb->rowDy;
+        dy = rows * tb->rowDy;
+    }
     if (tb->annotationRow && tb->annotationRow->GetVisibility() != Visibility::Collapse) {
         dy += tb->rowDy;
     }
@@ -3109,7 +3203,8 @@ static Edit* ToolbarCreateLocationEdit(MainWindow* win, PlatformFont* font, int 
     args.marginLeft = UiEdgeDx();
     args.marginRight = PageEditPadR();
     auto* e = new Edit();
-    e->SetColors(TbTextColor(), ThemeWindowControlBackgroundColor());
+    e->winuiFill = ThemeIsWin11();
+    e->SetColors(TbTextColor(), TbEditBgColor());
     e->Create(args);
     // the toolbar tree arranges itself right-to-left (HBox.rtl), so its bounds
     // are offsets from the physical left; don't let the RTL host mirror them
@@ -3119,7 +3214,9 @@ static Edit* ToolbarCreateLocationEdit(MainWindow* win, PlatformFont* font, int 
     // ideal == max pins GetIdealSize() to this width
     e->SetIdealWidthChars(6);
     e->SetMaxWidthChars(6);
-    e->idealDy = iconDy;
+    // windows 11: compact inline edit height; classic keeps iconDy
+    int win11Dy = std::max(DpiScale(20), iconDy);
+    e->idealDy = ThemeIsWin11() ? win11Dy : iconDy;
     e->onChar = MkFunc1(OnLocationEditChar, win);
     return e;
 }

@@ -43,6 +43,46 @@
 constexpr UINT_PTR kTimerAutoSelectSession = 42;
 constexpr UINT_PTR kTimerWebViewSize = 43;
 
+// Extra per-window UI state kept local to avoid growing MainWindow.h
+struct AIChatPanelUi {
+    MainWindow* win = nullptr; // key only
+    VirtButton* sendBtn = nullptr;
+    Padding* headerPad = nullptr;
+    Padding* sessionPad = nullptr;
+    Padding* inputPad = nullptr;
+    Padding* optPad = nullptr;
+    WCHAR cueText[128]{};
+};
+
+static Vec<AIChatPanelUi*> gAIChatPanelUis;
+
+static AIChatPanelUi* FindAIChatPanelUi(MainWindow* win) {
+    for (AIChatPanelUi* ui : gAIChatPanelUis) {
+        if (ui->win == win) {
+            return ui;
+        }
+    }
+    return nullptr;
+}
+
+static AIChatPanelUi* GetAIChatPanelUi(MainWindow* win) {
+    AIChatPanelUi* ui = FindAIChatPanelUi(win);
+    if (!ui) {
+        ui = new AIChatPanelUi();
+        ui->win = win;
+        VecAppend(gAIChatPanelUis, ui);
+    }
+    return ui;
+}
+
+static void RemoveAIChatPanelUi(MainWindow* win) {
+    AIChatPanelUi* ui = FindAIChatPanelUi(win);
+    if (ui) {
+        VecRemove(gAIChatPanelUis, ui);
+        delete ui;
+    }
+}
+
 // The chat page and its markdown-it.min.js are both served to WebView2 from the
 // provider's virtual host (https://<provider>/). NavigateToString/SetHtml does
 // not reliably load in the current WebView2 runtime (the page stays blank),
@@ -224,6 +264,21 @@ static void PopulateModelCombo(MainWindow* win, AIChatProvider* p) {
         items.Append(AIChatModelDisplayNameTemp(models[i], {}));
     }
     win->aiChatModelCombo->SetItems(items);
+    if (ThemeIsWin11() && win->aiChatModelCombo->hwnd && win->aiChatModelCombo->font) {
+        int dpi = DpiGetForHwnd(win->aiChatModelCombo->hwnd);
+        int maxDx = 0;
+        for (int i = 0; i < len(items); i++) {
+            int dx = PlatformFontMeasureText(win->aiChatModelCombo->font, items[i]).dx;
+            if (dx > maxDx) {
+                maxDx = dx;
+            }
+        }
+        int wantDx = maxDx + DpiScaleByDpi(dpi, 36 + 18);
+        int curDx = HwndClientRect(win->aiChatModelCombo->hwnd).dx;
+        SendMessageW(win->aiChatModelCombo->hwnd, CB_SETDROPPEDWIDTH, (WPARAM)std::max(wantDx, curDx), 0);
+    } else if (win->aiChatModelCombo->hwnd) {
+        SendMessageW(win->aiChatModelCombo->hwnd, CB_SETDROPPEDWIDTH, 0, 0);
+    }
 }
 
 // Apply persisted settings to the UI controls
@@ -313,8 +368,14 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
 
     if (win->aiChatInput) {
         EnableWindow(win->aiChatInput->hwnd, enableInput);
-        SendMessageW(win->aiChatInput->hwnd, EM_SETCUEBANNER, TRUE,
-                     (LPARAM)CWStrTemp(AIChatInputHint(supported, working)));
+        Str cue = AIChatInputHint(supported, working);
+        SendMessageW(win->aiChatInput->hwnd, EM_SETCUEBANNER, TRUE, (LPARAM)CWStrTemp(cue));
+        if (ThemeIsWin11()) {
+            // also painted by PaintAIChatInputCue()
+            AIChatPanelUi* ui = GetAIChatPanelUi(win);
+            wcsncpy_s(ui->cueText, dimof(ui->cueText), CWStrTemp(cue), _TRUNCATE);
+            InvalidateRect(win->aiChatInput->hwnd, nullptr, TRUE);
+        }
     }
     if (win->aiChatSessionCombo) {
         EnableWindow(win->aiChatSessionCombo->hwnd, enableInput);
@@ -331,6 +392,11 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
         if (p) {
             HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
         }
+    }
+    if (AIChatPanelUi* ui = FindAIChatPanelUi(win); ui && ui->sendBtn) {
+        bool showSend = ThemeIsWin11() && !working;
+        ui->sendBtn->SetIsVisible(showSend);
+        ui->sendBtn->SetIsEnabled(showSend && enableInput);
     }
     if (win->aiChatStopBtn) {
         win->aiChatStopBtn->SetText(Tr("Stop"));
@@ -645,12 +711,61 @@ static void SendAIChatMessage(MainWindow* win) {
 
 // --- WndProcs ---
 
+static void PaintAIChatInputCue(HWND hwnd, MainWindow* win) {
+    if (!ThemeIsWin11() || GetWindowTextLengthW(hwnd) != 0) {
+        return;
+    }
+    AIChatPanelUi* ui = FindAIChatPanelUi(win);
+    if (!ui || ui->cueText[0] == 0) {
+        return;
+    }
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) {
+        return;
+    }
+    RECT rc{};
+    SendMessageW(hwnd, EM_GETRECT, 0, (LPARAM)&rc);
+    bool rtl = HwndIsRtl(hwnd);
+    if (rtl) {
+        rc.right -= 2;
+    } else {
+        rc.left += 2;
+    }
+    HFONT hf = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+    HGDIOBJ oldFont = hf ? SelectObject(hdc, hf) : nullptr;
+    SetBkMode(hdc, TRANSPARENT);
+    Color bgCol = ThemeControlBackgroundColor();
+    Color cueCol = BlendOver(ThemeWindowTextColor(), bgCol, IsLightColor(bgCol) ? 0x9a : 0x8f);
+    SetTextColor(hdc, cueCol);
+    UINT flags = DT_TOP | DT_WORDBREAK | DT_NOPREFIX | (rtl ? (DT_RIGHT | DT_RTLREADING) : DT_LEFT);
+    DrawTextW(hdc, ui->cueText, -1, &rc, flags);
+    if (oldFont) {
+        SelectObject(hdc, oldFont);
+    }
+    ReleaseDC(hwnd, hdc);
+}
+
 static LRESULT CALLBACK WndProcAIChatInput(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR /*idSubclass*/,
                                            DWORD_PTR data) {
     MainWindow* win = (MainWindow*)data;
     if (msg == WM_KEYDOWN && wp == VK_RETURN && !IsShiftPressed()) {
         SendAIChatMessage(win);
         return 0;
+    }
+    if (msg == WM_PAINT && ThemeIsWin11()) {
+        LRESULT res = DefSubclassProc(hwnd, msg, wp, lp);
+        PaintAIChatInputCue(hwnd, win);
+        return res;
+    }
+    if (ThemeIsWin11() && (msg == WM_CHAR || msg == WM_PASTE || msg == WM_SETTEXT || msg == WM_CLEAR ||
+                           msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_SIZE)) {
+        bool wasEmpty = GetWindowTextLengthW(hwnd) == 0;
+        LRESULT res = DefSubclassProc(hwnd, msg, wp, lp);
+        bool isEmpty = GetWindowTextLengthW(hwnd) == 0;
+        if (wasEmpty || isEmpty || msg == WM_SIZE) {
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return res;
     }
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
@@ -883,6 +998,76 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
 
 // --- Theme ---
 
+// windows 11: semibold sidebar title
+static void UpdateAIChatLabelFont(MainWindow* win, int dpi) {
+    if (!win->aiChatLabel || dpi <= 0) {
+        return;
+    }
+    PlatformFont* bold = GetAppSidebarLabelFontForDpi(dpi);
+    if (!ThemeIsWin11()) {
+        win->aiChatLabel->font = bold;
+        return;
+    }
+    int px = DpiScaleByDpi(dpi, 14);
+    LOGFONTW lf{};
+    HFONT hf = bold ? bold->GetHFont() : nullptr;
+    if (hf && GetObjectW(hf, sizeof(lf), &lf) == sizeof(lf) && lf.lfHeight != 0) {
+        px = std::abs(lf.lfHeight);
+    }
+    win->aiChatLabel->font = GetUserGuiFontSemibold({}, px);
+}
+
+constexpr int kAIChatPadDxWin11 = 12;
+constexpr int kAIChatGapDyWin11 = 8;
+
+static void UpdateAIChatSpacing(MainWindow* win, int dpi) {
+    auto* pad = (Padding*)win->aiChatLayout;
+    if (!pad || dpi <= 0) {
+        return;
+    }
+    bool win11 = ThemeIsWin11();
+    int dx = win11 ? DpiScaleByDpi(dpi, kAIChatPadDxWin11) : 0;
+    int gap = win11 ? DpiScaleByDpi(dpi, kAIChatGapDyWin11) : 0;
+    // WebView spans full panel width in Win11 so its scrollbar hugs the right edge
+    // while native rows keep symmetric left/right padding matching the chat cards
+    pad->insets = Insets{win11 ? DpiScaleByDpi(dpi, 8) : 0, 0, win11 ? dx : 0, 0};
+    AIChatPanelUi* ui = FindAIChatPanelUi(win);
+    if (ui) {
+        if (ui->headerPad) {
+            ui->headerPad->insets = Insets{0, dx, 0, dx};
+        }
+        if (ui->sessionPad) {
+            ui->sessionPad->insets = Insets{0, dx, 0, dx};
+        }
+        if (ui->inputPad) {
+            ui->inputPad->insets = Insets{0, dx, 0, dx};
+            if (auto* inputRow = (HBox*)ui->inputPad->child) {
+                inputRow->gap = win11 ? gap : 0;
+                inputRow->alignCross = win11 ? CrossAxisAlign::CrossEnd : CrossAxisAlign::Stretch;
+            }
+        }
+        if (ui->optPad) {
+            ui->optPad->insets = Insets{win11 ? 0 : 4, dx, 0, dx};
+            if (auto* optionsRow = (HBox*)ui->optPad->child) {
+                if (optionsRow->ChildrenCount() >= 5) {
+                    ((Spacer*)optionsRow->LayoutChildAt(1))->dx = win11 ? gap : 2;
+                    ((Spacer*)optionsRow->LayoutChildAt(3))->dx = win11 ? gap : 8;
+                }
+            }
+        }
+    }
+    if (auto* vbox = (VBox*)pad->child) {
+        vbox->gap = gap;
+    }
+    if (win->aiChatHeader) {
+        win->aiChatHeader->gap = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+        if (win->aiChatHeader->ChildrenCount() > 1) {
+            ApplyCloseButtonDpi(AsVirtCloseButton(win->aiChatHeader->LayoutChildAt(1)), dpi);
+        }
+    }
+    pad->lastBounds = {};
+}
+
 // apply theme colors to the panel's native controls and, since the chat
 // colors are baked into the WebView's html, recreate the WebView (the chat
 // log is replayed into it once the new page has loaded)
@@ -890,11 +1075,55 @@ void UpdateAIChatTheme(MainWindow* win) {
     if (!win || !win->hwndAiChatBox) {
         return;
     }
+    bool win11 = ThemeIsWin11();
+    int dpi = DpiGetForHwnd(win->hwndAiChatBox);
     Color bgCol = ThemeControlBackgroundColor();
     Color txtCol = ThemeWindowTextColor();
     if (win->aiChatInput) {
         win->aiChatInput->SetColors(txtCol, bgCol);
+        win->aiChatInput->winuiFill = win11;
+        win->aiChatInput->textPadding = win11 ? DpiScaleByDpi(dpi, 8) : 0;
+        win->aiChatInput->ApplyTextPadding();
+        win->aiChatInput->ApplyRoundedFrame();
     }
+    DropDown* combos[] = {win->aiChatSessionCombo, win->aiChatModelCombo, win->aiChatOptionCombo};
+    for (DropDown* dd : combos) {
+        if (!dd) {
+            continue;
+        }
+        if (win11) {
+            bool light = IsLightColor(bgCol);
+            dd->SetColors(txtCol, BlendOver(kColWhite, bgCol, light ? 0xb3 : 0x0f));
+        } else if (dd->bgColor != kColorUnset || dd->textColor != kColorUnset) {
+            dd->SetColors(kColorUnset, kColorUnset);
+        }
+        dd->ApplyRoundedFrame();
+    }
+    if (win->aiChatModelCombo && win->aiChatModelCombo->hwnd && !win11) {
+        SendMessageW(win->aiChatModelCombo->hwnd, CB_SETDROPPEDWIDTH, 0, 0);
+    }
+    if (win->aiChatStopBtn) {
+        win->aiChatStopBtn->cornerRadius = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+        if (win11) {
+            SetVirtButtonStyle(win->aiChatStopBtn, VirtButtonStyle::Outline);
+        }
+    }
+    if (AIChatPanelUi* ui = FindAIChatPanelUi(win); ui && ui->sendBtn) {
+        ui->sendBtn->cornerRadius = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+        if (win11) {
+            SetVirtButtonStyle(ui->sendBtn, VirtButtonStyle::Filled);
+        }
+        bool working = false;
+        WindowTab* tab = win->CurrentTab();
+        if (AIChatTabState* st = GetTabState(tab, win->aiChatProvider)) {
+            working = st->process != nullptr || st->apiRequest != nullptr;
+        }
+        bool showSend = win11 && !working;
+        ui->sendBtn->SetIsVisible(showSend);
+        ui->sendBtn->SetIsEnabled(showSend && IsAIChatSupportedForTab(tab));
+    }
+    UpdateAIChatLabelFont(win, dpi);
+    UpdateAIChatSpacing(win, dpi);
     if (win->aiChatCheckbox) {
         win->aiChatCheckbox->SetColors(txtCol, bgCol);
     }
@@ -985,11 +1214,26 @@ void CreateAIChatPanel(MainWindow* win) {
         win->aiChatCheckbox->Create(args);
     }
 
-    // stop button (hidden by default, shown when agent is working)
+    // send / stop buttons (send shown when idle in Win11; stop shown when working)
+    AIChatPanelUi* ui = GetAIChatPanelUi(win);
+    {
+        auto* b = NewThemedButton(win->hwndAiChatBox, StrL("Send"), font, true);
+        b->onClick = MkFunc0(SendAIChatMessage, win);
+        b->SetIsVisible(ThemeIsWin11());
+        if (ThemeIsWin11()) {
+            SetVirtButtonStyle(b, VirtButtonStyle::Filled);
+            b->textPadding = DpiScaledInsets(7, 14);
+        }
+        ui->sendBtn = b;
+    }
     {
         auto* b = NewThemedButton(win->hwndAiChatBox, Tr("Stop"), font, false);
         b->onClick = MkFunc0(StopAIChat, win);
         b->SetIsVisible(false);
+        if (ThemeIsWin11()) {
+            SetVirtButtonStyle(b, VirtButtonStyle::Outline);
+            b->textPadding = DpiScaledInsets(7, 14);
+        }
         win->aiChatStopBtn = b;
     }
 
@@ -1000,6 +1244,11 @@ void CreateAIChatPanel(MainWindow* win) {
         args.isMultiLine = true;
         args.idealSizeLines = 3;
         args.withBorder = true;
+        args.noScrollBars = ThemeIsWin11();
+        if (ThemeIsWin11()) {
+            // Edit::Create scales textPadding by DPI
+            args.textPadding = 8;
+        }
         args.cueText = AIChatInputHint(true, false);
         args.font = font;
         win->aiChatInput = new Edit();
@@ -1015,28 +1264,34 @@ void CreateAIChatPanel(MainWindow* win) {
     // layout: label, session combo, webview area (flex), input row, options row
     {
         auto* inputRow = new HBox();
-        inputRow->alignCross = CrossAxisAlign::Stretch;
+        inputRow->alignCross = ThemeIsWin11() ? CrossAxisAlign::CrossEnd : CrossAxisAlign::Stretch;
+        inputRow->gap = ThemeIsWin11() ? DpiScale(8) : 0;
         inputRow->AddChild(win->aiChatInput, 1);
+        inputRow->AddChild(ui->sendBtn);
         inputRow->AddChild(win->aiChatStopBtn);
 
         auto* optionsRow = new HBox();
         optionsRow->alignCross = CrossAxisAlign::CrossCenter;
         optionsRow->AddChild(win->aiChatModelCombo, 1);
-        optionsRow->AddChild(new Spacer(2, 0));
+        optionsRow->AddChild(new Spacer(ThemeIsWin11() ? DpiScale(8) : 2, 0));
         optionsRow->AddChild(win->aiChatOptionCombo, 1);
-        optionsRow->AddChild(new Spacer(8, 0));
-        optionsRow->AddChild(win->aiChatCheckbox, 1);
+        optionsRow->AddChild(new Spacer(ThemeIsWin11() ? DpiScale(8) : 8, 0));
+        optionsRow->AddChild(win->aiChatCheckbox, ThemeIsWin11() ? 0 : 1);
+
+        ui->headerPad = new Padding(win->aiChatHeader, Insets{});
+        ui->sessionPad = new Padding(win->aiChatSessionCombo, Insets{});
+        ui->inputPad = new Padding(inputRow, Insets{});
+        ui->optPad = new Padding(optionsRow, Insets{ThemeIsWin11() ? 0 : 4, 0, 0, 0});
 
         auto* vbox = new VBox();
         vbox->alignCross = CrossAxisAlign::Stretch;
-        vbox->AddChild(win->aiChatHeader);
-        vbox->AddChild(win->aiChatSessionCombo);
+        vbox->AddChild(ui->headerPad);
+        vbox->AddChild(ui->sessionPad);
         win->aiChatWebViewSlot = new Spacer(0, 0);
         vbox->AddChild(win->aiChatWebViewSlot, 1);
-        vbox->AddChild(inputRow);
-        vbox->AddChild(new Spacer(0, 4));
-        vbox->AddChild(optionsRow);
-        win->aiChatLayout = vbox;
+        vbox->AddChild(ui->inputPad);
+        vbox->AddChild(ui->optPad);
+        win->aiChatLayout = new Padding(vbox, Insets{});
     }
 
     // initialize provider-specific parts (default: Claude)
@@ -1052,16 +1307,22 @@ void UpdateAIChatDpi(MainWindow* win, int dpi) {
         return;
     }
     PlatformFont* font = GetAppFontForDpi(dpi);
-    PlatformFont* labelFont = GetAppSidebarLabelFontForDpi(dpi);
-    win->aiChatLabel->font = labelFont;
+    UpdateAIChatLabelFont(win, dpi);
+    UpdateAIChatSpacing(win, dpi);
     win->aiChatSessionCombo->SetFont(font);
     win->aiChatModelCombo->SetFont(font);
     win->aiChatOptionCombo->SetFont(font);
     win->aiChatCheckbox->SetFont(font);
     win->aiChatInput->SetFont(font);
+    win->aiChatInput->textPadding = ThemeIsWin11() ? DpiScaleByDpi(dpi, 8) : 0;
+    win->aiChatInput->ApplyTextPadding();
+    int padY = DpiScaleByDpi(dpi, ThemeIsWin11() ? 7 : 5);
+    int padX = DpiScaleByDpi(dpi, ThemeIsWin11() ? 14 : 12);
+    if (AIChatPanelUi* ui = FindAIChatPanelUi(win); ui && ui->sendBtn) {
+        ui->sendBtn->font = font;
+        ui->sendBtn->textPadding = Insets{padY, padX, padY, padX};
+    }
     win->aiChatStopBtn->font = font;
-    int padY = DpiScaleByDpi(dpi, 5);
-    int padX = DpiScaleByDpi(dpi, 12);
     win->aiChatStopBtn->textPadding = Insets{padY, padX, padY, padX};
     if (win->aiChatHeader && win->aiChatHeader->ChildrenCount() > 1) {
         ApplyLabelWithCloseDpi(win->aiChatLabel, AsVirtCloseButton(win->aiChatHeader->LayoutChildAt(1)), dpi);
@@ -1205,6 +1466,7 @@ void DestroyAIChatPanel(MainWindow* win) {
     delete webView;
 
     // deleting the layout deletes the controls in it
+    RemoveAIChatPanelUi(win);
     delete win->aiChatLayout;
     win->aiChatLayout = nullptr;
     // the layout owns the virtual controls the root points at, so it goes first

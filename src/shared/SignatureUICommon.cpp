@@ -138,6 +138,18 @@ Color SigVerdictColor(SigVerdict v) {
 void SigBarColors(SigVerdict v, Color* bg, Color* txt) {
     *bg = ThemeControlBackgroundColor();
     *txt = ThemeWindowTextColor();
+    if (ThemeIsWin11()) {
+        // severity-tinted card fill with primary text color
+        bool light = IsLightColor(*bg);
+        if (v == SigVerdict::Invalid) {
+            *bg = light ? MkRgb(0xfd, 0xe7, 0xe9) : MkRgb(0x44, 0x27, 0x26);
+        } else if (v == SigVerdict::Unknown) {
+            *bg = light ? MkRgb(0xff, 0xf4, 0xce) : MkRgb(0x43, 0x35, 0x19);
+        } else {
+            *bg = light ? MkRgb(0xdf, 0xf6, 0xdd) : MkRgb(0x39, 0x3d, 0x1b);
+        }
+        return;
+    }
     if (v == SigVerdict::Unknown || v == SigVerdict::Invalid) {
         *bg = v == SigVerdict::Invalid ? kColBarInvalidBg : kColBarProblemBg;
         *txt = kColBarWarnText;

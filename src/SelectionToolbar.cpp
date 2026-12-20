@@ -55,6 +55,8 @@ struct SelectionToolbar {
     Size size;
     Rect lastPlaced;    // last screen rect we moved the window to (avoids redundant SetWindowPos)
     Rect lastSelBounds; // last canvas-space selection bounds used for placement
+    int lastWin11 = -1; // -1 unset, 0 classic, 1 Win11 (avoids DWM calls on every WM_MOVE)
+    COLORREF lastBorder = 0;
     DWORD lastPositionUpdateTick = 0;
     Vec<SelectionToolbarButton> buttons;
     Func1List<MainWindow*> onWindowMoved;
@@ -66,6 +68,10 @@ constexpr int kMargin = 5;  // margin around the row of buttons
 constexpr int kBtnGap = 2;  // gap between buttons
 constexpr int kCornerRadius = 10;
 constexpr int kButtonRadius = 6;
+
+static int FlyoutButtonRadius() {
+    return ThemeIsWin11() ? 4 : kButtonRadius;
+}
 constexpr int kToolbarFontPct = 108;
 // Throttle position moves during frequent canvas paints (plus 3229c8b2c).
 constexpr DWORD kSelTbPositionUpdateMinMs = 32;
@@ -88,6 +94,9 @@ static bool SelBarIsDark() {
 }
 
 static Color SelBarBg() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBgColor();
+    }
     if (SelBarIsDark()) {
         return ThemeWindowBackgroundColor();
     }
@@ -97,6 +106,9 @@ static Color SelBarBg() {
 }
 
 static Color SelBarBorderColor() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBorderColor();
+    }
     if (SelBarIsDark()) {
         return AccentColor(ThemeWindowControlBackgroundColor(), 35);
     }
@@ -104,13 +116,16 @@ static Color SelBarBorderColor() {
 }
 
 static Color SelBarTextColor() {
-    if (SelBarIsDark()) {
+    if (ThemeIsWin11() || SelBarIsDark()) {
         return ThemeWindowTextColor();
     }
     return MkRgb(27, 29, 33);
 }
 
 static Color SelBarMutedTextColor() {
+    if (ThemeIsWin11()) {
+        return ThemeWindowDarkerTextColor();
+    }
     if (SelBarIsDark()) {
         return ThemeWindowTextDisabledColor();
     }
@@ -118,6 +133,9 @@ static Color SelBarMutedTextColor() {
 }
 
 static Color SelBarHoverBg(Color bg) {
+    if (ThemeIsWin11()) {
+        return Win11ListHoverColor(bg);
+    }
     if (SelBarIsDark()) {
         return AccentColor(ThemeWindowControlBackgroundColor(), 15);
     }
@@ -148,9 +166,10 @@ struct SelToolbarTextButton : VirtButton {
         SetColor(kColBtnBorder, kColorTransparent);
     }
     void Paint(VirtPaintCtx& ctx) override {
-        if (IsEnabled() && HasFlag(vwfHovered) && hoverBg != kColorUnset) {
-            int radius = DpiScale(kButtonRadius);
-            ctx.gfx->FillRoundedRect(ctx.bounds, radius, hoverBg);
+        if (IsEnabled() && (HasFlag(vwfHovered) || (ThemeIsWin11() && HasFlag(vwfPressed))) && hoverBg != kColorUnset) {
+            int radius = DpiScale(FlyoutButtonRadius());
+            Color fill = (ThemeIsWin11() && HasFlag(vwfPressed)) ? Win11ListPressedColor(SelBarBg()) : hoverBg;
+            ctx.gfx->FillRoundedRect(ctx.bounds, radius, fill);
         }
         VirtButton::Paint(ctx);
     }
@@ -163,9 +182,10 @@ struct SelToolbarIconButton : VirtIconButton {
         SetColor(kColIconBtnBgSelected, kColorTransparent);
     }
     void Paint(VirtPaintCtx& ctx) override {
-        if (IsEnabled() && HasFlag(vwfHovered) && hoverBg != kColorUnset) {
-            int radius = DpiScale(kButtonRadius);
-            ctx.gfx->FillRoundedRect(ctx.bounds, radius, hoverBg);
+        if (IsEnabled() && (HasFlag(vwfHovered) || (ThemeIsWin11() && HasFlag(vwfPressed))) && hoverBg != kColorUnset) {
+            int radius = DpiScale(FlyoutButtonRadius());
+            Color fill = (ThemeIsWin11() && HasFlag(vwfPressed)) ? Win11ListPressedColor(SelBarBg()) : hoverBg;
+            ctx.gfx->FillRoundedRect(ctx.bounds, radius, fill);
         }
         VirtIconButton::Paint(ctx);
     }
@@ -183,7 +203,8 @@ static void PaintSelectionToolbarSeparator(VirtCustom*, VirtPaintCtx* ctx) {
         return;
     }
     int x = r.x + (r.dx / 2);
-    ctx->gfx->FillRect({x, r.y + inset, 1, dy}, SelBarMutedTextColor());
+    Color sepCol = ThemeIsWin11() ? Win11DividerColor(SelBarBg()) : SelBarMutedTextColor();
+    ctx->gfx->FillRect({x, r.y + inset, 1, dy}, sepCol);
 }
 
 static VirtCtrl* MakeSelectionToolbarSeparator(int rowDy) {
@@ -320,6 +341,10 @@ static bool GetSelectionEndPoint(MainWindow* win, Point& out) {
 
 // the card itself; the buttons on it are virtual controls painted on top
 static void PaintToolbar(SelectionToolbar*, VirtHostPaintEvent* ev) {
+    if (ThemeIsWin11()) {
+        ev->gfx->FillRect(ev->clientRect, SelBarBg());
+        return;
+    }
     int cornerRadius = DpiScale(kCornerRadius);
     ev->gfx->FillRoundedRect(ev->clientRect, cornerRadius, SelBarBg(), SelBarBorderColor());
 }
@@ -362,13 +387,25 @@ static bool PositionToolbar(SelectionToolbar* tb, const Rect& sel) {
         return false;
     }
     // the region is window-relative, so a pure move (frame drag) must not
-    // SetWindowRgn — that is what jittered the bar on frequent updates
+    // SetWindowRgn or re-invoke DWM — that jittered the bar on frequent updates
     bool sizeChanged = tb->lastPlaced.dx != w || tb->lastPlaced.dy != h;
+    int win11 = ThemeIsWin11() ? 1 : 0;
+    bool themeChanged = tb->lastWin11 != win11;
     tb->lastPlaced = placed;
-    tb->host->SetBounds(placed);
-    if (sizeChanged) {
+    if (win11) {
+        COLORREF border = (COLORREF)Win11FlyoutBorderColor();
+        if (themeChanged || tb->lastBorder != border) {
+            SetWindowRgn(tb->host->native, nullptr, FALSE);
+            HwndSetRoundedPopup(tb->host->native, true, border);
+            tb->lastWin11 = win11;
+            tb->lastBorder = border;
+        }
+    } else if (sizeChanged || themeChanged) {
+        HwndSetRoundedPopup(tb->host->native, false, 0);
         tb->host->ClipToRoundedRect(kCornerRadius, {w, h});
+        tb->lastWin11 = win11;
     }
+    tb->host->SetBounds(placed);
     return true;
 }
 

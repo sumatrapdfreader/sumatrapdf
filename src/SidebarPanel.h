@@ -30,6 +30,8 @@ struct SidebarPanel {
     UINT_PTR subclassId = 0;
     // VBox(header, view); the view's layout isn't owned, it's the window's
     VBox* layout = nullptr;
+    // around the header: room in the Windows 11 look, none in the others
+    Padding* headerPad = nullptr;
     VirtRoot* root = nullptr;
     VirtIconButton* viewBtns[kSidebarViewCount]{};
     VirtCloseButton* closeBtn = nullptr;

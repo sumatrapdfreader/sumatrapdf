@@ -8,6 +8,10 @@
 
 #include "gui/Layout.h"
 #include "gui/win/WinGui.h"
+#include "gui/PlatformFont.h"
+#include "gui/GuiColors.h"
+#include "gui/Gfx.h"
+#include "gui/Dpi.h"
 
 //--- TreeView
 
@@ -32,7 +36,53 @@ TreeView::TreeView() {
     kind = kindTreeView;
 }
 
-TreeView::~TreeView() {}
+TreeView::~TreeView() {
+    str::Free(emptyText);
+}
+
+void TreeView::SetEmptyText(Str s) {
+    if (str::Eq(s, emptyText)) {
+        return;
+    }
+    str::ReplaceWithCopy(&emptyText, s);
+    if (hwnd && TreeView_GetCount(hwnd) == 0) {
+        HwndInvalidate(hwnd);
+    }
+}
+
+// the empty tree's message, over what the tree painted: dimmed text, wrapped
+// and centered in a band near the top
+static void PaintEmptyText(TreeView* tv) {
+    HWND hwnd = tv->hwnd;
+    Rect rc = HwndClientRect(hwnd);
+    int dpi = DpiGetForHwnd(hwnd);
+    int padX = DpiScaleByDpi(dpi, 12);
+    int padY = DpiScaleByDpi(dpi, 16);
+    Rect r = {rc.x + padX, rc.y + padY, rc.dx - (2 * padX), rc.dy - padY};
+    if (r.dx <= 0 || r.dy <= 0) {
+        return;
+    }
+    Color bg = !IsSpecialColor(tv->bgColor) ? tv->bgColor
+                                            : (gColsWin[kColWinBg] != kColorUnset ? gColsWin[kColWinBg] : kColWhite);
+    Color fg = !IsSpecialColor(tv->textColor)
+                   ? tv->textColor
+                   : (gColsWin[kColWinText] != kColorUnset ? gColsWin[kColWinText] : kColBlack);
+    u8 alpha = (gGuiRoundedPopups && !IsLightColor(bg)) ? 0xc5 : 0x9e;
+    Color col = BlendOver(fg, bg, alpha);
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) {
+        return;
+    }
+    {
+        DoubleBuffer buffer(hwnd, r);
+        GfxHdc gfx(buffer.GetDC());
+        // clear the band first so partial-expose repaints don't smudge ClearType
+        gfx.FillRect(r, bg);
+        gfx.DrawText(tv->emptyText, r, gfxTextCenter | gfxTextWrap, tv->GetFont(), col);
+        buffer.Flush(hdc);
+    }
+    ReleaseDC(hwnd, hdc);
+}
 
 HWND TreeView::Create(const CreateArgs& args) {
     shouldEraseBackground = false;
@@ -59,10 +109,19 @@ HWND TreeView::Create(const CreateArgs& args) {
         cargs.style |= TVS_FULLROWSELECT;
         cargs.style &= ~TVS_HASLINES;
     }
+    bool strippedLines = false;
+    if (gGuiRoundedPopups && !fullRowSelect && (cargs.style & TVS_HASLINES)) {
+        // no dotted hierarchy lines in windows 11; keep TVS_LINESATROOT for root chevrons
+        cargs.style &= ~TVS_HASLINES;
+        strippedLines = true;
+    }
 
     ControlBase::CreateControl(cargs);
     if (!hwnd) {
         return nullptr;
+    }
+    if (strippedLines) {
+        SetPropW(hwnd, L"SumatraStrippedHasLines", (HANDLE)1);
     }
 
     if (IsWindowsVistaOrGreater()) {
@@ -73,6 +132,12 @@ HWND TreeView::Create(const CreateArgs& args) {
     TreeView_SetUnicodeFormat(hwnd, true);
 
     SetToolTipsDelayTime(TTDT_AUTOPOP, 32767);
+    if (gGuiRoundedPopups) {
+        HWND tt = GetToolTipsHwnd();
+        if (tt && (gGuiRoundedPopups || GetPropW(tt, L"SumatraTooltipRounded"))) {
+            TooltipApplyTheme(tt);
+        }
+    }
 
     // must be done at the end. Doing  HwndSetWindowStyle() sends bogus (?)
     // TVN_ITEMCHANGED notification. As an alternative we could ignore TVN_ITEMCHANGED
@@ -232,6 +297,17 @@ void TreeView::WndProc(ControlBase::WndProcEvent* ev) {
         }
     }
 
+    if (msg == WM_PAINT && len(emptyText) > 0 && TreeView_GetCount(hwnd) == 0) {
+        ev->result = FinalWindowProc(msg, wparam, lparam);
+        ev->didHandle = true;
+        PaintEmptyText(w);
+        return;
+    }
+    // the centered message moves with the width: repaint it all
+    if (msg == WM_SIZE && len(emptyText) > 0 && TreeView_GetCount(hwnd) == 0) {
+        HwndInvalidate(hwnd);
+    }
+
     if (WM_RBUTTONDOWN == msg) {
         // this is needed to make right click trigger context menu
         // otherwise it gets turned into NM_CLICK and it somehow
@@ -334,6 +410,33 @@ void TreeView::SetColors(Color textCol, Color bgCol) {
     } else if (bgCol == kColorUnset) {
         TreeView_SetBkColor(hwnd, CLR_DEFAULT);
     }
+    HWND tt = GetToolTipsHwnd();
+    if (tt && (gGuiRoundedPopups || GetPropW(tt, L"SumatraTooltipRounded"))) {
+        TooltipApplyTheme(tt);
+    }
+    // restore TVS_HASLINES and row height when switching back from Win11 to Classic
+    if (!fullRowSelect) {
+        LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        if (gGuiRoundedPopups && (style & TVS_HASLINES)) {
+            SetPropW(hwnd, L"SumatraStrippedHasLines", (HANDLE)1);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~TVS_HASLINES);
+        } else if (!gGuiRoundedPopups && GetPropW(hwnd, L"SumatraStrippedHasLines")) {
+            RemovePropW(hwnd, L"SumatraStrippedHasLines");
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | TVS_HASLINES);
+        }
+    }
+    if (!gGuiRoundedPopups && win11RowDy) {
+        TreeView_SetItemHeight(hwnd, -1);
+    }
+    if (!gGuiRoundedPopups && GetPropW(hwnd, L"SumatraForcedNoHScroll")) {
+        RemovePropW(hwnd, L"SumatraForcedNoHScroll");
+        if (!wrapText) {
+            LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if (style & TVS_NOHSCROLL) {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~TVS_NOHSCROLL);
+            }
+        }
+    }
 }
 
 void TreeView::ExpandAll() {
@@ -377,6 +480,21 @@ TreeItem TreeView::GetItemAt(int x, int y) {
     ht.pt = {x, y};
     TreeView_HitTest(hwnd, &ht);
     return GetTreeItemByHandle(ht.hItem);
+}
+
+// true if the mouse is over `ti`'s row (and over this tree, not a window on
+// top of it): the hot-tracked item, which custom draw's CDIS_HOT doesn't
+// report in every draw stage
+bool TreeView::IsItemUnderMouse(TreeItem ti) {
+    POINT pt{};
+    if (!hwnd || !GetCursorPos(&pt) || WindowFromPoint(pt) != hwnd) {
+        return false;
+    }
+    ScreenToClient(hwnd, &pt);
+    TVHITTESTINFO ht{};
+    ht.pt = pt;
+    TreeView_HitTest(hwnd, &ht);
+    return ht.hItem && ht.hItem == GetHandleByTreeItem(ti);
 }
 
 TreeItem TreeView::GetTreeItemByHandle(HTREEITEM item) {
@@ -526,8 +644,31 @@ void TreeView::SetWrapText(bool wrap) {
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     LONG_PTR bits = TVS_NONEVENHEIGHT | TVS_NOHSCROLL;
     LONG_PTR newStyle = wrap ? (style | bits) : (style & ~bits);
+    if (gGuiRoundedPopups) {
+        // the Windows 11 look: like WinUI's TreeView, never a horizontal
+        // scrollbar; the rows' titles end in an ellipsis instead
+        if (!(newStyle & TVS_NOHSCROLL)) {
+            SetPropW(hwnd, L"SumatraForcedNoHScroll", (HANDLE)1);
+        }
+        newStyle |= TVS_NOHSCROLL;
+    }
     if (newStyle != style) {
         SetWindowLongPtrW(hwnd, GWL_STYLE, newStyle);
+    }
+    if (gGuiRoundedPopups) {
+        if (wrap) {
+            // a wrapped row is whole multiples of the item height: the font's own,
+            // not a roomier one set for single lines
+            TreeView_SetItemHeight(hwnd, -1);
+        } else if (win11RowDy) {
+            TreeView_SetItemHeight(hwnd, -1);
+            int defDy = TreeView_GetItemHeight(hwnd);
+            int dpi = DpiGetForHwnd(hwnd);
+            int dy = std::max(defDy, RoundUp(DpiScaleByDpi(dpi, 28), 2));
+            TreeView_SetItemHeight(hwnd, dy);
+        }
+    } else if (win11RowDy) {
+        TreeView_SetItemHeight(hwnd, -1);
     }
 }
 

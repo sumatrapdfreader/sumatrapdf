@@ -173,17 +173,14 @@ Edit* GoToPageWnd::AddLine(VBox* vbox, Str label, VirtText** ofOut) {
     VecAppend(labels, t);
     row->AddChild(t);
 
-    Edit::CreateArgs args;
+    DlgEditArgs args;
     args.parent = hwnd;
     args.font = fontQuery;
-    args.withBorder = false;
     args.selectAllOnFocus = true;
     args.isRtl = IsUIRtl();
     args.idealWidthChars = kGoToEditChars;
     args.numbersOnly = !onTextDone.IsValid();
-    auto* e = new Edit();
-    e->SetColors(colTxt, colBg);
-    e->Create(args);
+    Edit* e = NewDlgEditWithArgs(args);
     row->AddChild(e, 1);
 
     if (ofOut) {
@@ -191,7 +188,11 @@ Edit* GoToPageWnd::AddLine(VBox* vbox, Str label, VirtText** ofOut) {
             NewVirtText({.s = fmt(Tr("(of %d)").s, 0), .font = fontMeta, .textColor = colMuted, .isRtl = IsUIRtl()});
         row->AddChild(*ofOut);
     }
-    vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+    if (ThemeIsWin11()) {
+        vbox->AddChild(row);
+    } else {
+        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+    }
     return e;
 }
 
@@ -214,14 +215,26 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
         return false;
     }
 
+    bool win11 = ThemeIsWin11();
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
+    VBox* fields = vbox;
+    if (win11) {
+        fields = new VBox();
+        fields->alignCross = CrossAxisAlign::Stretch;
+        fields->gap = DpiScale(8);
+    }
     if (hasChapters) {
-        editChapter = AddLine(vbox, Tr("&Chapter:"), &chapterLabelOf);
-        vbox->AddChild(new VirtLine());
+        editChapter = AddLine(fields, Tr("&Chapter:"), &chapterLabelOf);
+        if (!win11) {
+            vbox->AddChild(NewDlgSectionLine());
+        }
     }
     Str label = hasChapters ? Tr("&Page:") : Tr("&Go to page:");
-    editPage = AddLine(vbox, prompt ? promptLabel : label, prompt ? nullptr : &labelOf);
+    editPage = AddLine(fields, prompt ? promptLabel : label, prompt ? nullptr : &labelOf);
+    if (fields != vbox) {
+        vbox->AddChild(NewDlgSection(fields));
+    }
     // before sizing: "(of N)" widths depend on the values
     if (prompt) {
         editPage->SetText(promptInitial);

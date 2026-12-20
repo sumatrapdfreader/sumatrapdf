@@ -292,13 +292,22 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
             groupNum = len(*gSettings->tabGroups) + 1;
         }
         editName = NewDlgEdit(hwnd, DlgUiFont(kToolDlgQueryFontPx), fmt("group #%d", groupNum), 0);
-        HBox* row = NewDlgRow();
-        row->minDy = DpiScale(kToolDlgLineDy);
-        row->AddChild(editName, 1);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
         cbAutoSync = NewDlgCheckbox(hwnd, Tr("&Keep the group in sync with this window's tabs"), fontText, false);
-        vbox->AddChild(new Padding(cbAutoSync, DpiScaledInsets(0, kToolDlgPadDx, 8, kToolDlgPadDx)));
-        vbox->AddChild(new VirtLine());
+        if (ThemeIsWin11()) {
+            auto* card = new VBox();
+            card->alignCross = CrossAxisAlign::Stretch;
+            card->gap = DpiScale(8);
+            card->AddChild(editName);
+            card->AddChild(cbAutoSync);
+            vbox->AddChild(NewDlgSection(card));
+        } else {
+            HBox* row = NewDlgRow();
+            row->minDy = DpiScale(kToolDlgLineDy);
+            row->AddChild(editName, 1);
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+            vbox->AddChild(new Padding(cbAutoSync, DpiScaledInsets(0, kToolDlgPadDx, 8, kToolDlgPadDx)));
+            vbox->AddChild(NewDlgSectionLine());
+        }
     }
 
     listBox = NewDlgList(GetDpi(), fontText);
@@ -307,7 +316,10 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
     listBox->onDoubleClick = MkFunc1(OnListDoubleClick, this);
     model = new TabGroupsListBoxModel();
     PopulateListBox(this);
-    vbox->AddChild(NewDlgListBox(listBox), 1);
+    if (ThemeIsWin11()) {
+        listBox->emptyText = Tr("No saved tab groups");
+    }
+    vbox->AddChild(NewDlgListSection(listBox), 1);
 
     btnDelete = NewDlgButton(hwnd, Tr("Delete"), fontText, DlgButtonStyle::Ghost, false);
     btnDelete->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::DeleteTabGroup>(this);

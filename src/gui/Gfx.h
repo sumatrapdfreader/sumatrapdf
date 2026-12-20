@@ -71,6 +71,9 @@ inline bool GfxTextAlignToReadingStart(u32 flags) {
 struct Gfx {
     Gfx() = default;
     virtual ~Gfx();
+    // != kColorUnset: on flushing the double buffer, pixels of this color
+    // become transparent (see HdcBitmapKeyToTransparent)
+    Color transparentKey = kColorUnset;
     HDC doubleBufferTarget = nullptr;
     HDC doubleBufferSource = nullptr;
     Size doubleBufferSize;
@@ -229,6 +232,15 @@ Size GdiplusMeasureText(PlatformFont*, Str);
 
 void GfxThinLine(Gfx*, const Rect&, Color, int thickness);
 void AddRoundedRectPath(Gdiplus::GraphicsPath&, const Rect&, int d);
+extern bool gGfxRoundedRectTakesRadius;
+void GdipFillRoundedRectExact(Gdiplus::Graphics&, const Rect&, int radius, Color fill, Color border);
+void GfxPaintWinUIBox(Gfx*, const Rect&, int radius, Color fill, Color border, Color bottom, int bottomDy,
+                      Color top = kColorUnset, int topDy = 0);
+// 1px border with a 1px bevel edge (flat drops the bevel)
+void GfxPaintWinUIElevationBox(Gfx*, const Rect&, int radius, Color fill, bool lightBg, bool isAccent, bool flat,
+                               int dpi = 0);
+// 2 DIP outer + 1 DIP inner keyboard focus ring
+void GfxPaintWinUIFocusRing(Gfx*, const Rect&, int radius, bool lightBg, int dpi = 0);
 
 // Persistent 32-bit DIB for GfxCreateWithDoubleBuffer. A new memory DC every
 // paint makes d3d11 throw a first-chance C++ EH on BindDC.

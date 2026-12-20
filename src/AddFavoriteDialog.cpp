@@ -254,7 +254,6 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
     Color colMuted = ThemeWindowDarkerTextColor();
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
-    bool isRtl = IsUIRtl();
     if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, isAdd ? Tr("Add Favorite") : Tr("Edit Favorites"),
                           fontText, colTxt, colBg)) {
         return false;
@@ -263,24 +262,30 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
 
+    bool win11 = ThemeIsWin11();
     if (isAdd) {
-        label = NewDlgCaption(FavoritePromptTemp(pageLabel), fontText, colMuted);
-        vbox->AddChild(label);
-
         // the name, in the larger font
-        Edit::CreateArgs args;
-        args.parent = hwnd;
-        args.font = DlgUiFont(kToolDlgQueryFontPx);
-        args.withBorder = false;
-        args.selectAllOnFocus = true;
-        args.isRtl = isRtl;
-        args.text = name;
-        editName = new Edit();
-        editName->SetColors(colTxt, colBg);
-        editName->Create(args);
-        Insets insets = DpiScaledInsets(kFavFieldPadTop, kToolDlgPadDx, kFavFieldPadBottom, kToolDlgPadDx);
-        vbox->AddChild(new Padding(NewDlgUnderlined(editName), insets));
-        vbox->AddChild(new VirtLine());
+        editName = NewDlgEditEx(hwnd, DlgUiFont(kToolDlgQueryFontPx), name, 0, false, true);
+        if (win11) {
+            // prompt above the field on a card
+            label = NewVirtText({.s = FavoritePromptTemp(pageLabel),
+                                 .font = fontText,
+                                 .textColor = colTxt,
+                                 .isRtl = IsUIRtl(),
+                                 .ellipsis = true});
+            label->padding.bottom = DpiScale(8);
+            auto* box = new VBox();
+            box->alignCross = CrossAxisAlign::Stretch;
+            box->AddChild(label);
+            box->AddChild(editName);
+            vbox->AddChild(NewDlgSection(box));
+        } else {
+            label = NewDlgCaption(FavoritePromptTemp(pageLabel), fontText, colMuted);
+            vbox->AddChild(label);
+            Insets insets = DpiScaledInsets(kFavFieldPadTop, kToolDlgPadDx, kFavFieldPadBottom, kToolDlgPadDx);
+            vbox->AddChild(new Padding(NewDlgUnderlined(editName), insets));
+            vbox->AddChild(new VirtLine());
+        }
     }
 
     listBox = NewDlgList(GetDpi(), fontText);
@@ -289,9 +294,15 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
     model = new FavEditListModel();
     BuildFavEditRows(model->rows);
     listBox->SetModel(model);
-    vbox->AddChild(NewDlgListBox(listBox), 1);
+    if (win11) {
+        // an empty list is a card that says so, not a blank area
+        listBox->emptyText = Tr("No favorites yet");
+    }
+    vbox->AddChild(NewDlgListSection(listBox), 1);
 
     // the selected favorite's name, and what can be done to it
+    // (on one card in the Windows 11 themes)
+    VBox* manage = nullptr;
     {
         HBox* row = NewDlgFieldRow();
         row->AddChild(NewDlgLabel(Tr("Name:"), fontText, colMuted, kToolDlgRowDy));
@@ -300,7 +311,14 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
         btnRename = NewFavButton(this, Tr("Rename"), fontText);
         btnRename->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnRename>(this);
         row->AddChild(btnRename);
-        vbox->AddChild(NewDlgSection(row));
+        if (win11) {
+            manage = new VBox();
+            manage->alignCross = CrossAxisAlign::Stretch;
+            manage->gap = DpiScale(8);
+            manage->AddChild(row);
+        } else {
+            vbox->AddChild(NewDlgSection(row));
+        }
     }
     {
         HBox* row = NewDlgRow();
@@ -313,7 +331,12 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
         btnDown = NewFavButton(this, Tr("Move Down"), fontText);
         btnDown->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnMoveDown>(this);
         row->AddChild(btnDown);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        if (manage) {
+            manage->AddChild(row);
+            vbox->AddChild(NewDlgSection(manage));
+        } else {
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        }
     }
 
     if (isAdd) {

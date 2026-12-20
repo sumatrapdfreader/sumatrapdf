@@ -210,13 +210,31 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     actions->AddChild(new Spacer(0, DpiScale(kToolDlgGapDx)));
     actions->AddChild(btnRemove);
 
+    bool win11 = ThemeIsWin11();
     HBox* lists = NewDlgRow();
     lists->alignCross = CrossAxisAlign::Stretch;
-    lists->AddChild(NewDlgListBox(listBox), 1);
-    lists->AddChild(actions);
-    vbox->AddChild(new Padding(lists, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx - 8, 0, kToolDlgPadDx)), 1);
+    if (win11) {
+        // the list and its buttons on one card, lined up with the fields' card;
+        // an empty list says so instead of being a blank area
+        listBox->SetColor(kColListBg, DlgSectionBgColor());
+        listBox->emptyText = Tr("No stamps yet");
+        lists->AddChild(listBox, 1);
+        lists->AddChild(actions);
+        vbox->AddChild(NewDlgSection(lists), 1);
+    } else {
+        lists->AddChild(NewDlgListBox(listBox), 1);
+        lists->AddChild(actions);
+        vbox->AddChild(new Padding(lists, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx - 8, 0, kToolDlgPadDx)), 1);
+    }
 
     Vec<VirtText*> labels;
+    // the stamp's text and color: one card in the Windows 11 themes
+    VBox* fields = nullptr;
+    if (win11) {
+        fields = new VBox();
+        fields->alignCross = CrossAxisAlign::Stretch;
+        fields->gap = DpiScale(4);
+    }
     {
         HBox* row = NewDlgFieldRow();
         VirtText* l = NewDlgLabel(Tr("Text:"), fontText, colMuted, kToolDlgRowDy);
@@ -224,7 +242,11 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
         row->AddChild(l);
         editText = NewDlgEdit(hwnd, fontText, {}, 0);
         row->AddChild(NewDlgUnderlined(editText), 1);
-        vbox->AddChild(NewDlgSection(row));
+        if (fields) {
+            fields->AddChild(row);
+        } else {
+            vbox->AddChild(NewDlgSection(row));
+        }
     }
     {
         HBox* row = NewDlgFieldRow();
@@ -233,14 +255,26 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
         row->AddChild(l);
         editColor = NewDlgEdit(hwnd, fontText, {}, 0);
         row->AddChild(NewDlgUnderlined(editColor), 1);
-        vbox->AddChild(NewDlgSection(row));
+        if (fields) {
+            fields->AddChild(row);
+            // the card is added with the hint, below
+        } else {
+            vbox->AddChild(NewDlgSection(row));
+        }
     }
     AlignDlgLabels(labels);
     {
         Str hint = Tr("\\n starts a new line. ${date}, ${time} and ${user} are filled in when the stamp is placed.");
         VirtText* t = NewVirtText({.s = hint, .font = fontText, .textColor = colMuted, .isRtl = IsUIRtl()});
-        t->padding = DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx);
-        vbox->AddChild(t);
+        if (fields) {
+            // under the fields, on their card
+            t->padding = DpiScaledInsets(4, 0, 0, 0);
+            fields->AddChild(t);
+            vbox->AddChild(NewDlgSection(fields));
+        } else {
+            t->padding = DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx);
+            vbox->AddChild(t);
+        }
     }
 
     btnAdd = NewStampsButton(this, Tr("Add"), fontText);

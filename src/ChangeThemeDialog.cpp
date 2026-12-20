@@ -167,6 +167,9 @@ void ChangeThemeWnd::Recolor() {
     SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
     if (listBox) {
         SetDlgListColors(listBox);
+        if (ThemeIsWin11() && VirtSurfaceColorAt(vroot, listBox->BoundsInWindow()) != kColorUnset) {
+            listBox->SetColor(kColListBg, DlgSectionBgColor());
+        }
     }
     labelDocumentColorsFollowTheme->SetColor(kColText, ThemeWindowDarkerTextColor());
     SetVirtButtonStyle(btnCancel, DlgButtonStyle::Outline);
@@ -276,8 +279,8 @@ bool ChangeThemeWnd::Create(MainWindow* mainWin) {
         if (currIdx >= 0 && currIdx < len(model->strings)) {
             listBox->SetCurrentSelection(currIdx);
         }
-        vbox->AddChild(NewDlgListBox(listBox));
-        vbox->AddChild(new VirtLine());
+        vbox->AddChild(NewDlgListSection(listBox));
+        vbox->AddChild(NewDlgSectionLine());
     }
 
     // whether the document's colors follow: the label muted, the drop-down
@@ -300,7 +303,11 @@ bool ChangeThemeWnd::Create(MainWindow* mainWin) {
         dropDownDocumentColorsFollowTheme = c;
         CbSetCurrentSelection(c, FollowThemeToIndex(startDocumentColorsFollowTheme));
         row->AddChild(c);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        if (ThemeIsWin11()) {
+            vbox->AddChild(NewDlgSection(row));
+        } else {
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        }
     }
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);

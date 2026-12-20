@@ -708,6 +708,52 @@ pre code { background: none; padding: 0; font-size: 1em; }
 table { border-collapse: collapse; margin: 0 0 0.6em 0; }
 th, td { border: 1px solid var(--border); padding: 3px 6px; text-align: start; vertical-align: top; }
 th { background: var(--code-bg); }
+/* the Windows 11 themes: WinUI's radii (8 for the messages, 4 inside them),
+   the replies on cards and a thin scrollbar without arrows */
+html:has(> body.win11) { scrollbar-gutter: stable; }
+body.win11 { padding: 8px 2px 12px 12px; }
+body.win11 #chat { gap: 12px; }
+body.win11 .user, body.win11 .assistant, body.win11 .error { border-radius: 8px; }
+body.win11 .user { background: var(--win11-user-bg); border: 1px solid var(--win11-user-border);
+  border-bottom-right-radius: 4px; padding: 8px 12px; margin-left: 32px; line-height: 1.48; }
+body.win11 .assistant { background: var(--card-bg); border-color: var(--card-stroke);
+  padding: var(--card-pad); box-shadow: 0 1px 2px var(--card-shadow); }
+body.win11 .tool { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; font-style: normal;
+  font-size: 0.84em; background: var(--code-bg); border: 1px solid var(--card-stroke);
+  border-radius: 4px; padding: 3px 10px 3px 8px; opacity: 0.92; }
+body.win11 .tool::before { content: ''; width: 3px; height: 12px; border-radius: 2px;
+  background: var(--accent); flex-shrink: 0; }
+body.win11 .error { padding: 8px 12px; }
+body.win11.plain .user, body.win11.plain .assistant, body.win11.plain .error { border-radius: 0; }
+body.win11.plain .user { background: none; border: none; border-top: 1px solid var(--border);
+  padding: 6px 0 2px 0; margin: 6px 0 0 0; }
+body.win11.plain .assistant { background: none; border: none; box-shadow: none; padding: 0; }
+body.win11 h1, body.win11 h2, body.win11 h3, body.win11 h4, body.win11 h5, body.win11 h6 {
+  font-weight: 600; margin: 0.9em 0 0.35em 0; }
+body.win11 p { margin: 0 0 0.65em 0; }
+body.win11 li { margin: 0.2em 0; }
+body.win11 blockquote { border-left: 3px solid var(--accent); background: var(--code-bg);
+  padding: 6px 10px; border-radius: 0 4px 4px 0; }
+body.win11 pre { border-radius: 4px; border: 1px solid var(--card-stroke);
+  padding: 10px 12px; margin: 0.4em 0 0.7em 0; }
+body.win11 code { border-radius: 4px; padding: 1px 5px; }
+body.win11 pre code { padding: 0; }
+.table-wrap { overflow-x: auto; margin: 0 0 0.7em 0; }
+body.win11 .table-wrap { border: 1px solid var(--card-stroke); border-radius: 4px; }
+body.win11 .table-wrap table { margin: 0; font-size: 0.94em; border: none; }
+body.win11 th, body.win11 td { border-color: var(--card-stroke); padding: 6px 9px; }
+body.win11 .table-wrap tr:first-child th { border-top: none; }
+body.win11 .table-wrap tr:last-child td { border-bottom: none; }
+body.win11 .table-wrap tr > :first-child { border-left: none; }
+body.win11 .table-wrap tr > :last-child { border-right: none; }
+body.win11 hr { border-top-color: var(--card-stroke); margin: 0.9em 0; }
+html:has(> body.win11)::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+html:has(> body.win11)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+html:has(> body.win11)::-webkit-scrollbar-track { background: transparent; }
+html:has(> body.win11)::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border: 3px solid transparent;
+  background-clip: padding-box; border-radius: 10px; min-height: 32px; }
+html:has(> body.win11)::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); border-width: 2px; }
+html:has(> body.win11)::-webkit-scrollbar-corner { background: transparent; }
 </style></head><body class='%s'><div id='chat'></div>
 <script>
 var chatDiv = document.getElementById('chat');
@@ -792,6 +838,15 @@ function sanitizedMarkdown(markdown) {
       }
     }
   }
+  // the Windows 11 themes: a wide table scrolls in its own frame
+  if (document.body.classList.contains('win11')) {
+    for (var tbl of Array.from(t.content.querySelectorAll('table'))) {
+      var tw = document.createElement('div');
+      tw.className = 'table-wrap';
+      tbl.replaceWith(tw);
+      tw.appendChild(tbl);
+    }
+  }
   return t.content;
 }
 function appendText(text) {
@@ -857,6 +912,9 @@ AIChatLook AIChatGetLook(Str bgColor) {
     res.border = dark ? MkRgba(255, 255, 255, 41) : MkRgba(0, 0, 0, 31);
     res.codeBg = dark ? MkRgba(255, 255, 255, 26) : MkRgba(0, 0, 0, 15);
     res.link = dark ? MkRgb(0x8a, 0xb4, 0xf8) : MkRgb(0x1a, 0x5f, 0xb4);
+    if (followTheme && ThemeIsWin11()) {
+        res.link = ThemeWindowLinkColor();
+    }
     res.error = dark ? MkRgb(0xe7, 0x4c, 0x3c) : MkRgb(0xc0, 0x39, 0x2b);
     res.errorBg = dark ? MkRgba(231, 76, 60, 38) : MkRgba(192, 57, 43, 20);
     return res;
@@ -897,8 +955,32 @@ TempStr AIChatFormatChatHtmlTemp(Str virtualHost, Str bgColor) {
             AIChatCssColorTemp(l.errorBg));
     TempStr textVars = fmt("--font:%s; --font-size:%dpx; --line-height:%g; --pad:%dpx;",
                            AIChatCssFontFamilyTemp(l.fontName), l.fontSize, l.lineSpacing, l.messagePadding);
-    TempStr cssVars = fmt("%s %s", colorVars, textVars);
-    return fmt(kAIChatHtmlFmt, host, cssVars, l.bubbles ? StrL("bubbles") : StrL("plain"));
+    // card, accent, and scrollbar colors for body.win11 (a custom BgColor keeps light chat colors)
+    bool followTheme = str::IsEmptyOrWhiteSpace(bgColor) || str::EqI(bgColor, StrL("#ffffff"));
+    bool lightBg = !followTheme || IsLightColor(l.bg);
+    Color accentCol = followTheme ? ThemeHotEdgeColor() : MkRgb(0x00, 0x5f, 0xb8);
+    Color baseBg = followTheme ? l.bg : MkRgb(0xff, 0xff, 0xff);
+    TempStr accentCss = ColorToCssTemp(accentCol);
+    TempStr win11UserBg = ColorToCssTemp(BlendOver(accentCol, baseBg, lightBg ? 0x1f : 0x38));
+    TempStr win11UserBorder = ColorToCssTemp(BlendOver(accentCol, baseBg, lightBg ? 0x3d : 0x5c));
+    Str cardBg = lightBg ? StrL("rgba(255,255,255,0.72)") : StrL("rgba(255,255,255,0.055)");
+    Str cardStroke = lightBg ? StrL("rgba(0,0,0,0.06)") : StrL("rgba(255,255,255,0.08)");
+    Str cardShadow = lightBg ? StrL("rgba(0,0,0,0.04)") : StrL("rgba(0,0,0,0.18)");
+    Str scrollThumb = lightBg ? StrL("rgba(0,0,0,0.32)") : StrL("rgba(255,255,255,0.32)");
+    Str scrollThumbHover = lightBg ? StrL("rgba(0,0,0,0.52)") : StrL("rgba(255,255,255,0.52)");
+    bool customPad = l.messagePadding != kAIChatDefaultPadding;
+    Str cardPad = customPad ? StrL("var(--pad)") : StrL("10px 14px");
+    TempStr win11Vars =
+        fmt("--accent:%s; --win11-user-bg:%s; --win11-user-border:%s; --card-bg:%s; --card-stroke:%s; "
+            "--card-shadow:%s; --card-pad:%s; --scroll-thumb:%s; --scroll-thumb-hover:%s;",
+            accentCss, win11UserBg, win11UserBorder, cardBg, cardStroke, cardShadow, cardPad, scrollThumb,
+            scrollThumbHover);
+    TempStr cssVars = fmt("%s %s %s", colorVars, win11Vars, textVars);
+    Str bodyClass = l.bubbles ? StrL("bubbles") : StrL("plain");
+    if (ThemeIsWin11()) {
+        bodyClass = str::JoinTemp(bodyClass, StrL(" win11"));
+    }
+    return fmt(kAIChatHtmlFmt, host, cssVars, bodyClass);
 }
 #endif
 

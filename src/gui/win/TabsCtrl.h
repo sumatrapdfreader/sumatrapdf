@@ -117,6 +117,17 @@ struct TabsCtrl : VirtCtrl {
     // host HWND (child of the frame); GetHwnd() also returns this once attached
     HWND hwnd = nullptr;
     PlatformFont* font = nullptr; // interned, not owned
+    // != kColorUnset: the window shows a DWM backdrop (Mica) behind the tab bar.
+    // The bar's background and inactive tabs are painted in this color, which
+    // is then made transparent
+    Color backdropKey = (Color)0xfeffffff; // kColorUnset
+    // > 0: the selected and hovered tabs are drawn with rounded top corners
+    // over the bar's background (Windows 11 style)
+    int tabCornerRadius = 0;
+    // with tabCornerRadius: the selected tab is outlined in this color, which
+    // also runs along the bar's bottom on either side of it, separating the
+    // bar from the toolbar below while the tab flows into it
+    Color edgeColor = (Color)0xfeffffff; // kColorUnset
 
     int ctrlID = 0;
     bool withToolTips = false;
@@ -179,6 +190,8 @@ struct TabsCtrl : VirtCtrl {
 
     Size GetIdealSize() override;
     void Paint(VirtPaintCtx&) override;
+    // edgeColor lines, over the painted tabs
+    void PaintEdges(Gfx*);
 
     // show/hide host HWND + VirtCtrl visibility
     void SetIsVisible(bool);

@@ -147,15 +147,75 @@ void ResolveTreeFilterItemColors(Color treeBg, Color treeTxt, bool isSelected, b
         ReportIf(true);
         return;
     }
-    if (isSelected && hasFocus) {
+    if (!ThemeIsWin11() && isSelected && hasFocus) {
         *bgOut = GetSysColor(COLOR_HIGHLIGHT);
         *txtOut = GetSysColor(COLOR_HIGHLIGHTTEXT);
         return;
     }
     Color base = IsSpecialColor(treeBg) ? ThemeControlBackgroundColor() : treeBg;
+    if (ThemeIsWin11()) {
+        *bgOut = isSelected ? Win11ListSelectionColor(base, hasFocus) : base;
+        *txtOut = IsSpecialColor(treeTxt) ? ThemeWindowTextColor() : treeTxt;
+        return;
+    }
     // Theme the unfocused selection to keep dark-mode text legible (#5848).
     *bgOut = isSelected ? AccentColor(base, 40) : base;
     *txtOut = IsSpecialColor(treeTxt) ? ThemeWindowTextColor() : treeTxt;
+}
+
+int Win11TreeSelectionInsetDx() {
+    return DpiScale(4);
+}
+
+// round the outer corners of `sel` into `bg` without overwriting pixels inside the curve
+static void RoundCornersOver(Gfx* gfx, Rect sel, int radius, Color fill, Color bg) {
+    for (int corner = 0; corner < 4; corner++) {
+        bool right = corner == 1 || corner == 3;
+        bool bottom = corner >= 2;
+        for (int j = 0; j < radius; j++) {
+            for (int i = 0; i < radius; i++) {
+                // distance of the pixel's center from the corner circle's center
+                float dx = (float)radius - ((float)i + 0.5f);
+                float dy = (float)radius - ((float)j + 0.5f);
+                float outside = sqrtf((dx * dx) + (dy * dy)) - (float)radius + 0.5f;
+                if (outside <= 0.f) {
+                    continue;
+                }
+                float a = outside >= 1.f ? 0.f : 1.f - outside;
+                int x = right ? sel.Right() - 1 - i : sel.x + i;
+                int y = bottom ? sel.Bottom() - 1 - j : sel.y + j;
+                gfx->FillRect({x, y, 1, 1}, BlendOver(fill, bg, (u8)(a * 255.f)));
+            }
+        }
+    }
+}
+
+void PaintWin11TreeSelection(Gfx* gfx, Rect row, Color treeBg, Color selBg, bool withPill, int firstRowDy,
+                             bool showFocusRing) {
+    int insetX = Win11TreeSelectionInsetDx();
+    int insetY = std::max(1, DpiScale(2));
+    Rect sel = row;
+    sel.Inflate(-insetX, -insetY);
+    if (sel.dx <= 0 || sel.dy <= 0) {
+        return;
+    }
+    // the tree's ground around the fill: apart from its neighbors, off the edges
+    gfx->FillRect({row.x, row.y, row.dx, insetY}, treeBg);
+    gfx->FillRect({row.x, sel.Bottom(), row.dx, row.Bottom() - sel.Bottom()}, treeBg);
+    gfx->FillRect({row.x, sel.y, insetX, sel.dy}, treeBg);
+    gfx->FillRect({sel.Right(), sel.y, row.Right() - sel.Right(), sel.dy}, treeBg);
+    int radius = std::min(DpiScale(4), sel.dy / 2);
+    RoundCornersOver(gfx, sel, radius, selBg, treeBg);
+    if (withPill) {
+        int pillDx = DpiScale(3);
+        int rowDy = firstRowDy > 0 ? std::min(firstRowDy, sel.dy) : sel.dy;
+        int pillDy = std::max(pillDx, std::min(DpiScale(16), rowDy - DpiScale(8)));
+        Rect pill = {sel.x, sel.y + ((rowDy - pillDy) / 2), pillDx, pillDy};
+        gfx->FillRoundedRect(pill, pillDx / 2, ThemeHotEdgeColor());
+    }
+    if (showFocusRing) {
+        GfxPaintWinUIFocusRing(gfx, sel, radius, IsLightColor(treeBg));
+    }
 }
 
 static Size MeasureStyledTextPrefix(Gfx* gfx, Str text, int prefixLen, PlatformFont* font, PlatformFont* boldFont,

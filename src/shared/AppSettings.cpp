@@ -245,6 +245,10 @@ static void ResetCachedFonts() {
     // old fonts stay valid for windows that still hold them.
     VecReset(gUiFontsAtDpi);
 }
+
+void ResetCachedUiFonts() {
+    ResetCachedFonts();
+}
 #endif
 
 // number of weeks past since 2011-01-01
@@ -1247,9 +1251,16 @@ PlatformFont* GetAppMenuFontForDpi(int dpi) {
     if (fonts->appMenuFont) {
         return fonts->appMenuFont;
     }
+    int fntSize = GetAppMenuFontSizeForDpi(dpi);
+    if (ThemeIsWin11()) {
+        // Windows 11 themes: menus use the theme's font (Segoe UI Variable Text),
+        // interned via GetUserGuiFont
+        fonts->appMenuFont = GetUserGuiFont(StrL("auto"), fntSize);
+        return fonts->appMenuFont;
+    }
+    // classic themes: the system menu font
     NONCLIENTMETRICS ncm{};
     GetNonClientMetricsForDpiValue(dpi, &ncm);
-    int fntSize = GetAppMenuFontSizeForDpi(dpi);
     ncm.lfMenuFont.lfHeight = -fntSize;
     fonts->appMenuFont = GetPlatformFont(CreateFontIndirectW(&ncm.lfMenuFont));
     return fonts->appMenuFont;

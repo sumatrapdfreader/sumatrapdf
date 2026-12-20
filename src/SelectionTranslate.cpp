@@ -63,6 +63,8 @@ struct SelectionTranslateWnd : WindowBase {
     Edit* editResult = nullptr;
     // the translation's section and the hairline over it, shown with it
     ILayout* resultBox = nullptr;
+    ILayout* resultLine = nullptr;
+    ILayout* resultCard = nullptr;
 
     // engine pre-selected in the dropdown when the dialog opens
     TranslateEngine engine = TranslateEngine::Google;
@@ -310,6 +312,12 @@ void SelectionTranslateWnd::ShowTranslationResult(Str text, bool isError) {
     Str label = isError ? Str(Tr("Error:")) : Str(Tr("Translation:"));
     if (!resultVisible) {
         resultBox->SetVisibility(Visibility::Visible);
+        if (resultLine) {
+            resultLine->SetVisibility(Visibility::Visible);
+        }
+        if (resultCard) {
+            resultCard->SetVisibility(Visibility::Visible);
+        }
         if (staticResultLabel) {
             staticResultLabel->SetVisibility(Visibility::Visible);
         }
@@ -318,6 +326,8 @@ void SelectionTranslateWnd::ShowTranslationResult(Str text, bool isError) {
         }
         resultVisible = true;
         Relayout();
+        // recolor editResult now that resultCard has real bounds
+        UpdateTheme();
     }
     if (staticResultLabel) {
         staticResultLabel->SetText(label);
@@ -368,6 +378,12 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
     }
     if (resultVisible) {
         resultBox->SetVisibility(Visibility::Collapse);
+        if (resultLine) {
+            resultLine->SetVisibility(Visibility::Collapse);
+        }
+        if (resultCard) {
+            resultCard->SetVisibility(Visibility::Collapse);
+        }
         if (staticResultLabel) {
             staticResultLabel->SetVisibility(Visibility::Collapse);
         }
@@ -541,13 +557,17 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         result->AddChild(editResult, 1);
         auto* box = new VBox();
         box->alignCross = CrossAxisAlign::Stretch;
-        box->AddChild(new VirtLine());
-        box->AddChild(NewDlgSection(result), 1);
+        resultLine = NewDlgSectionLine();
+        resultLine->SetVisibility(Visibility::Collapse);
+        resultCard = NewDlgSection(result);
+        resultCard->SetVisibility(Visibility::Collapse);
+        box->AddChild(resultLine);
+        box->AddChild(resultCard, 1);
         box->SetVisibility(Visibility::Collapse);
         resultBox = box;
         vbox->AddChild(box, 1);
     }
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // the engine and the languages, the labels muted
     {
@@ -723,15 +743,16 @@ void TranslateTipShowUI(MainWindow* win) {
     Point below = {topLeft.x, topLeft.y + anchor.dy + gap};
     gTipCtrl->SetSingleAt(text, anchor, below, true, 0, kTipMaxLen);
     // then above it, where it covers the text already read, if it fits there
+    HWND tipHwnd = gTipCtrl->VisibleHwnd();
     RECT rc;
-    if (!GetWindowRect(gTipCtrl->hwnd, &rc)) {
+    if (!tipHwnd || !GetWindowRect(tipHwnd, &rc)) {
         return;
     }
     int dy = rc.bottom - rc.top;
     Rect work = GetWorkAreaRect(Rect(topLeft.x, topLeft.y, anchor.dx, anchor.dy), win->hwndFrame);
     int y = topLeft.y - gap - dy;
     if (y >= work.y) {
-        SetWindowPos(gTipCtrl->hwnd, nullptr, rc.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(tipHwnd, nullptr, rc.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -760,7 +781,7 @@ bool TranslateTipPreTranslate(const MSG& msg) {
 }
 
 TempStr TranslateTipUITextTemp(MainWindow* win) {
-    if (!gTipCtrl || gTipFrame != win->hwndFrame || !IsWindowVisible(gTipCtrl->hwnd)) {
+    if (!gTipCtrl || gTipFrame != win->hwndFrame || !IsWindowVisible(gTipCtrl->VisibleHwnd())) {
         return {};
     }
     return str::DupTemp(gTipCtrl->lastText);

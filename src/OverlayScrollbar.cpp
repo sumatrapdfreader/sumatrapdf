@@ -107,6 +107,174 @@ static bool MouseOverOwnerSurface(OverlayScrollbar* sb, Point pt) {
     return true;
 }
 
+// a capsule filling `r` (rounded ends along its long side), anti-aliased into
+// premultiplied 32-bit pixels of a w x h bitmap
+static void FillPill(DWORD* pixels, int w, int h, Rect r, Color col, u8 alpha) {
+    if (r.dx <= 0 || r.dy <= 0) {
+        return;
+    }
+    bool vert = r.dy >= r.dx;
+    float rad = (float)(vert ? r.dx : r.dy) / 2.f;
+    // the segment the capsule is drawn around
+    float ax = (float)r.x + rad;
+    float ay = (float)r.y + rad;
+    float bx = vert ? ax : (float)r.Right() - rad;
+    float by = vert ? (float)r.Bottom() - rad : ay;
+    int x0 = std::max(r.x, 0);
+    int y0 = std::max(r.y, 0);
+    int x1 = std::min(r.Right(), w);
+    int y1 = std::min(r.Bottom(), h);
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+            float px = (float)x + 0.5f;
+            float py = (float)y + 0.5f;
+            // nearest point on the segment
+            float qx = vert ? ax : std::clamp(px, ax, bx);
+            float qy = vert ? std::clamp(py, ay, by) : ay;
+            float d = sqrtf(((px - qx) * (px - qx)) + ((py - qy) * (py - qy)));
+            float cover = std::clamp(rad - d + 0.5f, 0.f, 1.f);
+            if (cover <= 0.f) {
+                continue;
+            }
+            u8 sa = (u8)((float)alpha * cover + 0.5f);
+            if (sa == 0) {
+                continue;
+            }
+            DWORD src = PremultiplyPixel(col, sa);
+            DWORD dst = pixels[(y * w) + x];
+            if (sa == 255 || dst == 0) {
+                pixels[(y * w) + x] = src;
+            } else {
+                // Porter-Duff src-over in premultiplied BGRA so anti-aliased
+                // thumb edges blend smoothly over the thick track instead of
+                // punching transparent fringes through it.
+                u32 inv = 255 - sa;
+                u32 da = (dst >> 24) & 0xff;
+                u32 dr = (dst >> 16) & 0xff;
+                u32 dg = (dst >> 8) & 0xff;
+                u32 db = dst & 0xff;
+                u32 oa = sa + (((da * inv) + 127) / 255);
+                u32 or_ = ((src >> 16) & 0xff) + (((dr * inv) + 127) / 255);
+                u32 og = ((src >> 8) & 0xff) + (((dg * inv) + 127) / 255);
+                u32 ob = (src & 0xff) + (((db * inv) + 127) / 255);
+                pixels[(y * w) + x] = (std::min(oa, 255u) << 24) | (std::min(or_, 255u) << 16) |
+                                      (std::min(og, 255u) << 8) | std::min(ob, 255u);
+            }
+        }
+    }
+}
+
+static DWORD ScalePremultPixel(DWORD px, float cover) {
+    if (cover >= 1.f) {
+        return px;
+    }
+    if (cover <= 0.f) {
+        return 0;
+    }
+    u32 a = (u32)(((px >> 24) & 0xff) * cover + 0.5f);
+    u32 r = (u32)(((px >> 16) & 0xff) * cover + 0.5f);
+    u32 g = (u32)(((px >> 8) & 0xff) * cover + 0.5f);
+    u32 b = (u32)((px & 0xff) * cover + 0.5f);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+static bool IsWin11OrLater() {
+    static int cached = -1;
+    if (cached < 0) {
+        OSVERSIONINFOEX ver{};
+        cached = (GetOsVersion(ver) &&
+                  (ver.dwMajorVersion > 10 || (ver.dwMajorVersion == 10 && ver.dwBuildNumber >= kWin11Build)))
+                     ? 1
+                     : 0;
+    }
+    return cached != 0;
+}
+
+// Clip a layered overlay scrollbar where it overlaps a restored Win11 frame's
+// DWM-rounded bottom corners so the popup never protrudes past the frame arc.
+static void ClipScrollbarToFrameCorners(OverlayScrollbar* sb, DWORD* pixels, int w, int h, const Rect& wrc) {
+    if (!IsWin11OrLater() || !sb->hwndOwner) {
+        return;
+    }
+    HWND root = GetAncestor(sb->hwndOwner, GA_ROOT);
+    if (!root || IsZoomed(root)) {
+        return;
+    }
+    LONG_PTR style = GetWindowLongPtrW(root, GWL_STYLE);
+    if (!(style & WS_THICKFRAME)) {
+        return;
+    }
+    RECT rcClient{};
+    if (!GetClientRect(root, &rcClient)) {
+        return;
+    }
+    POINT ptTL{rcClient.left, rcClient.top};
+    POINT ptBR{rcClient.right, rcClient.bottom};
+    ClientToScreen(root, &ptTL);
+    ClientToScreen(root, &ptBR);
+    HMONITOR mon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+    if (mon) {
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi) && ptTL.x <= mi.rcMonitor.left && ptTL.y <= mi.rcMonitor.top &&
+            ptBR.x >= mi.rcMonitor.right && ptBR.y >= mi.rcMonitor.bottom) {
+            return; // fullscreen: DWM corners are square
+        }
+    }
+    int dpi = DpiGetForHwnd(root);
+    float rad = (float)std::max(0, DpiScaleByDpi(dpi, 8) - 1);
+    if (rad <= 0.f) {
+        return;
+    }
+    // frame's visible edge sits 1px inside client rect (kFrameBorderSize)
+    float frameL = (float)(ptTL.x + 1 - wrc.x);
+    float frameR = (float)(ptBR.x - 1 - wrc.x);
+    float frameB = (float)(ptBR.y - 1 - wrc.y);
+    int rCeil = (int)ceilf(rad) + 2;
+
+    auto clipCorner = [&](bool right) {
+        float cx = right ? (frameR - rad) : (frameL + rad);
+        float cy = frameB - rad;
+        int x0 = std::max(0, right ? (int)floorf(cx) : 0);
+        int x1 = std::min(w, right ? w : (int)ceilf(cx) + 1);
+        int y0 = std::max(0, (int)floorf(cy));
+        int y1 = std::min(h, (int)ceilf(frameB) + rCeil);
+        if (right && (float)w <= cx) {
+            return;
+        }
+        if (!right && 0.f >= cx) {
+            return;
+        }
+        if ((float)h <= cy) {
+            return;
+        }
+        for (int y = y0; y < y1; y++) {
+            float py = (float)y + 0.5f;
+            if (py <= cy) {
+                continue;
+            }
+            for (int x = x0; x < x1; x++) {
+                float px = (float)x + 0.5f;
+                if (right ? (px <= cx) : (px >= cx)) {
+                    continue;
+                }
+                float dx = px - cx;
+                float dy = py - cy;
+                float d = sqrtf((dx * dx) + (dy * dy));
+                float cover = std::clamp(rad - d + 0.5f, 0.f, 1.f);
+                pixels[(y * w) + x] = ScalePremultPixel(pixels[(y * w) + x], cover);
+            }
+        }
+    };
+
+    if (wrc.Right() > ptBR.x - rCeil && wrc.Bottom() > ptBR.y - rCeil) {
+        clipCorner(true);
+    }
+    if (wrc.x < ptTL.x + rCeil && wrc.Bottom() > ptBR.y - rCeil) {
+        clipCorner(false);
+    }
+}
+
 // Update the layered window with the current appearance
 static void PaintScrollbar(OverlayScrollbar* sb) {
     if (!sb->hwnd || !HwndIsVisible(sb->hwnd)) {
@@ -170,24 +338,73 @@ static void PaintScrollbar(OverlayScrollbar* sb) {
         }
     };
 
+    bool win11 = ThemeIsWin11();
     if (IsThick(sb)) {
-        fillRect(Rect(0, 0, w, h), ThemeTrackColor());
+        if (win11) {
+            // straight-edged track flush with the window/toolbar; 1px inner border separates it from the page
+            Color track = ThemeTrackColor();
+            u8 prevAlpha = alpha;
+            alpha = 255;
+            fillRect(Rect(0, 0, w, h), track);
+            Color stroke = Win11CardStrokeColor(track);
+            if (IsVert(sb)) {
+                fillRect(Rect(0, 0, 1, h), stroke);
+            } else {
+                fillRect(Rect(0, 0, w, 1), stroke);
+            }
+            alpha = prevAlpha;
+        } else {
+            fillRect(Rect(0, 0, w, h), ThemeTrackColor());
+        }
     }
 
     Rect thumbRc = GetThumbRect(sb);
     Color thumbCol = sb->mouseOverThumb ? ThemeThumbHoverColor() : ThemeThumbColor();
 
-    if (!IsThick(sb)) {
-        int thinW = ScaledWidth(sb, false);
-        if (IsVert(sb)) {
-            thumbRc.x = (w - thinW) / 2;
-            thumbRc.dx = thinW;
+    if (win11) {
+        int dpi = DpiGetForHwnd(sb->hwndOwner ? sb->hwndOwner : sb->hwnd);
+        if (IsThick(sb)) {
+            int thumbW = std::min(DpiScaleByDpi(dpi, 6), IsVert(sb) ? thumbRc.dx : thumbRc.dy);
+            if (IsVert(sb)) {
+                thumbRc.x = (w - thumbW) / 2;
+                thumbRc.dx = thumbW;
+            } else {
+                thumbRc.y = (h - thumbW) / 2;
+                thumbRc.dy = thumbW;
+            }
+            FillPill((DWORD*)bits, w, h, thumbRc, thumbCol, 255);
         } else {
-            thumbRc.y = (h - thinW) / 2;
-            thumbRc.dy = thinW;
+            int thinW = ScaledWidth(sb, false);
+            int edgeOff = DpiScaleByDpi(dpi, 2);
+            if (IsVert(sb)) {
+                thumbRc.x = std::max(0, w - thinW - edgeOff);
+                thumbRc.dx = thinW;
+            } else {
+                thumbRc.y = std::max(0, h - thinW - edgeOff);
+                thumbRc.dy = thinW;
+            }
+            bool light = IsLightColor(ThemeTrackColor());
+            // subtle opposite-luminance halo keeps the thin thumb legible over
+            // pages whose brightness differs from the app theme (e.g. white PDF in dark mode)
+            Rect halo = thumbRc;
+            halo.Inflate(1, 1);
+            halo = halo.Intersect(Rect(0, 0, w, h));
+            FillPill((DWORD*)bits, w, h, halo, light ? kColWhite : kColBlack, 0x45);
+            FillPill((DWORD*)bits, w, h, thumbRc, light ? kColBlack : kColWhite, light ? 0x72 : 0x8b);
         }
+    } else {
+        if (!IsThick(sb)) {
+            int thinW = ScaledWidth(sb, false);
+            if (IsVert(sb)) {
+                thumbRc.x = (w - thinW) / 2;
+                thumbRc.dx = thinW;
+            } else {
+                thumbRc.y = (h - thinW) / 2;
+                thumbRc.dy = thinW;
+            }
+        }
+        fillRect(thumbRc, thumbCol);
     }
-    fillRect(thumbRc, thumbCol);
 
     // find matches, over the thumb and opaque so they're seen on it
     Vec<Rect> markers;
@@ -221,8 +438,10 @@ static void PaintScrollbar(OverlayScrollbar* sb) {
         if (gThickArrows) {
             // filled triangles (like Windows Terminal)
             Gdiplus::SolidBrush br(gdipArrowCol);
+            // Windows 11 themes: WinUI's small solid carets
+            float szDiv = ThemeIsWin11() ? 5.0f : 3.0f;
             if (IsVert(sb)) {
-                float sz = (float)arrowTop.dx / 3.0f;
+                float sz = (float)arrowTop.dx / szDiv;
                 // up triangle
                 float cx = (float)(arrowTop.x + (arrowTop.dx / 2));
                 float cy = (float)(arrowTop.y + (arrowTop.dy / 2));
@@ -242,7 +461,7 @@ static void PaintScrollbar(OverlayScrollbar* sb) {
                 };
                 gfx.FillPolygon(&br, downPts, 3);
             } else {
-                float sz = (float)arrowTop.dy / 3.0f;
+                float sz = (float)arrowTop.dy / szDiv;
                 // left triangle
                 float cx = (float)(arrowTop.x + (arrowTop.dx / 2));
                 float cy = (float)(arrowTop.y + (arrowTop.dy / 2));
@@ -311,6 +530,9 @@ static void PaintScrollbar(OverlayScrollbar* sb) {
             }
         }
     }
+
+    GdiFlush();
+    ClipScrollbarToFrameCorners(sb, (DWORD*)bits, w, h, wrc);
 
     POINT ptSrc = {0, 0};
     SIZE szWnd = {w, h};

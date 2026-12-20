@@ -18,6 +18,7 @@
 #include "DocController.h"
 #include "MainWindow.h"
 #include "Accelerators.h"
+#include "Theme.h"
 #include "Translations.h"
 
 #include "Commands.h"
@@ -63,6 +64,7 @@ struct KeyboardHelpWnd : WindowBase {
 
     ~KeyboardHelpWnd() override = default;
     bool Create(const KeyboardHelpArgs&);
+    void UpdateTheme() override;
     void OnDpiChanged(WindowBase::DpiChangedEvent* ev);
     void OnNcHitTest(WindowBase::NcHitTestEvent* ev);
 };
@@ -181,6 +183,10 @@ static void ApplyKeyboardHelpCloseDpi(VirtCloseButton* closeBtn, int dpi) {
     if (!closeBtn || dpi <= 0) {
         return;
     }
+    if (ThemeIsWin11()) {
+        ApplyCloseButtonDpi(closeBtn, dpi);
+        return;
+    }
     int btnDx = DpiScaleByDpi(dpi, 16);
     int btnPad = DpiScaleByDpi(dpi, 4);
     closeBtn->padding = Insets{btnPad, btnPad, btnPad, btnPad};
@@ -190,8 +196,10 @@ static void ApplyKeyboardHelpCloseDpi(VirtCloseButton* closeBtn, int dpi) {
 static ILayout* BuildKeyboardHelpLayout(KeyboardHelpDataSource* ds, Str title, ScrollBox** scrollOut,
                                         VirtCloseButton** closeOut) {
     PlatformFont* fontRow = GetDefaultGuiFont();
-    PlatformFont* fontHeader = GetBoldPlatformFont(fontRow);
-    PlatformFont* fontTitle = GetScaledPlatformFont(fontHeader, 125);
+    PlatformFont* fontHeader =
+        ThemeIsWin11() ? GetUserGuiFontSemibold(StrL("auto"), DpiScale(14)) : GetBoldPlatformFont(fontRow);
+    PlatformFont* fontTitle =
+        ThemeIsWin11() ? GetUserGuiFontSemibold(StrL("auto"), DpiScale(20)) : GetScaledPlatformFont(fontHeader, 125);
     if (!fontRow || !fontHeader || !fontTitle) {
         return nullptr;
     }
@@ -351,6 +359,11 @@ bool KeyboardHelpWnd::Create(const KeyboardHelpArgs& helpArgs) {
     if (!layout) {
         return false;
     }
+    int initDpi = parentFrame ? DpiGetForHwnd(parentFrame) : DpiGet();
+    if (initDpi <= 0) {
+        initDpi = DpiGet();
+    }
+    ApplyKeyboardHelpCloseDpi(closeBtn, initDpi);
     Size size = layout->Layout(ExpandInf());
     Rect work = PlatformWindowWorkArea(parentFrame);
     DWORD style = WS_POPUP;
@@ -376,10 +389,9 @@ bool KeyboardHelpWnd::Create(const KeyboardHelpArgs& helpArgs) {
         SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)parentFrame);
     }
     int dpi = DpiGetForHwnd(hwnd);
-    if (dpi <= 0) {
-        dpi = DpiGet();
+    if (dpi > 0 && dpi != initDpi) {
+        ApplyKeyboardHelpCloseDpi(closeBtn, dpi);
     }
-    ApplyKeyboardHelpCloseDpi(closeBtn, dpi);
 
     Rect wr = PositionHelpWindow(parentFrame, helpArgs.parentFullscreen, size);
     SetWindowPos(hwnd, nullptr, wr.x, wr.y, wr.dx, wr.dy, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -388,6 +400,16 @@ bool KeyboardHelpWnd::Create(const KeyboardHelpArgs& helpArgs) {
     SetIsVisible(true);
     HwndSetFocus(hwnd);
     return true;
+}
+
+void KeyboardHelpWnd::UpdateTheme() {
+    WindowBase::UpdateTheme();
+    bool win11 = ThemeIsWin11();
+    SetColors(ThemeWindowTextColor(), win11 ? Win11FlyoutBgColor() : ThemeWindowControlBackgroundColor());
+    HwndSetRoundedPopup(hwnd, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
+    ApplyKeyboardHelpCloseDpi(closeBtn, DpiGetForHwnd(hwnd));
+    DoLayout();
+    HwndInvalidate(hwnd, true);
 }
 
 void KeyboardHelpWnd::OnDpiChanged(WindowBase::DpiChangedEvent* ev) {

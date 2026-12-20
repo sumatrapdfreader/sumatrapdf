@@ -642,22 +642,28 @@ void GfxDirect2D::FillRoundedRect(const Rect& r, int radius, Color fill, Color b
         DrawRect(r, border);
         return;
     }
-    // the callers pass the corner circles' diameter (see the gdi/gdiplus
-    // implementations), d2d wants the radii
-    float rad = (float)radius / 2.0f;
+    // classic callers pass the corner diameter; windows 11 passes the true radius
+    float rad = gGfxRoundedRectTakesRadius ? (float)radius : (float)radius / 2.0f;
+    bool hasBorder = !ColorSkipsPaint(border);
+    D2D1_RECT_F insetRect =
+        D2D1::RectF((float)r.x + 0.5f, (float)r.y + 0.5f, (float)r.Right() - 0.5f, (float)r.Bottom() - 0.5f);
+    float innerRad = std::max(rad - 0.5f, 0.0f);
     target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     if (!ColorSkipsPaint(fill)) {
         ID2D1SolidColorBrush* br = GetBrush(fill);
         if (br) {
-            target->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(r), rad, rad), br);
+            if (gGfxRoundedRectTakesRadius && hasBorder) {
+                target->FillRoundedRectangle(D2D1::RoundedRect(insetRect, innerRad, innerRad), br);
+            } else {
+                target->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(r), rad, rad), br);
+            }
         }
     }
-    if (!ColorSkipsPaint(border)) {
+    if (hasBorder) {
         ID2D1SolidColorBrush* br = GetBrush(border);
         if (br) {
-            D2D1_RECT_F rf =
-                D2D1::RectF((float)r.x + 0.5f, (float)r.y + 0.5f, (float)r.Right() - 0.5f, (float)r.Bottom() - 0.5f);
-            target->DrawRoundedRectangle(D2D1::RoundedRect(rf, rad, rad), br, 1.0f);
+            float srad = gGfxRoundedRectTakesRadius ? innerRad : rad;
+            target->DrawRoundedRectangle(D2D1::RoundedRect(insetRect, srad, srad), br, 1.0f);
         }
     }
 }
