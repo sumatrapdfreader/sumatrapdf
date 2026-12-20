@@ -171,10 +171,6 @@ bool DisplayModel::ValidPageNo(int pageNo) const {
     return 1 <= pageNo && pageNo <= pageCount;
 }
 
-bool DisplayModel::GoToPrevPage(bool toBottom) {
-    return GoToPrevPage(toBottom ? -1 : 0);
-}
-
 // for quick type determination and type-safe casting
 DisplayModel* DisplayModel::AsFixed() {
     return this;
@@ -3485,7 +3481,7 @@ Point DisplayModel::GetContentStart(int pageNo) const {
     return ToPoint(contentBox.TL());
 }
 
-void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX) {
+void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX, bool toBottom) {
     SyncWithEngineLayout();
     if (!ValidPageNo(pageNo)) {
         logf("DisplayModel::GoToPage: invalid pageNo: %d, nPages: %d\n", pageNo, engine->PageCount());
@@ -3568,6 +3564,11 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX)
     // Navigation lands the page as without free pan. Exact view restores may
     // use the slack past the page edges.
     Size slack = restoringExactPan ? Size() : PanSlack();
+    // Hidden pages have no geometry until ChangeStartPage lays out the
+    // destination. The canvas now includes both pages of a spread.
+    if (toBottom) {
+        viewPort.y = canvasSize.dy - viewPort.dy - slack.dy;
+    }
     viewPort.x = limitValue(viewPort.x, slack.dx, canvasSize.dx - viewPort.dx - slack.dx);
     viewPort.y = limitValue(viewPort.y, slack.dy, canvasSize.dy - viewPort.dy - slack.dy);
 
@@ -3796,8 +3797,12 @@ bool DisplayModel::IsAtDocumentEnd() const {
     return firstPageInNewRow > PageCount();
 }
 
-bool DisplayModel::GoToPrevPage(int scrollY) {
+bool DisplayModel::GoToPrevPage(bool toBottom) {
     SyncWithEngineLayout();
+    bool continuous = IsContinuous(GetDisplayMode());
+    bool remember = !toBottom && gSettings->rememberViewOffsetOnPageTurn;
+    bool landAtBottom = !continuous && (toBottom || (!remember && gSettings->previousPageAtBottom));
+    int scrollY = continuous && toBottom ? -1 : 0;
     if (engine->HasChapters()) {
         // step before every page of the row on screen (Facing / Book view)
         Location cur = CurrentLocation();
@@ -3818,6 +3823,10 @@ bool DisplayModel::GoToPrevPage(int scrollY) {
         } while (pageNo >= first);
         pageNo = FirstPageInRow(pageNo);
         int sy = scrollY;
+        int sx = -1;
+        if (remember && !continuous) {
+            GetRememberedViewOffset(this, PageNoFromLocation(cur), &sx, &sy);
+        }
         if (-1 == sy) {
             PageInfo* pi = GetPageInfo(pageNo);
             if (ScrollFollowsRotation() && pi) {
@@ -3826,13 +3835,13 @@ bool DisplayModel::GoToPrevPage(int scrollY) {
                 sy = pi ? pi->pageOnScreen.dy : 0;
             }
         }
-        GoToPage(pageNo, sy);
+        GoToPage(pageNo, sy, false, sx, landAtBottom);
         return true;
     }
     int currPageNo = CurrentPageNo();
 
     Point top;
-    if ((0 == scrollY || -1 == scrollY) && IsFitContentZoom(zoomVirtual)) {
+    if (IsFitContentZoom(zoomVirtual)) {
         currPageNo = FirstVisiblePageNo();
         top = GetContentStart(currPageNo);
     }
@@ -3867,14 +3876,14 @@ bool DisplayModel::GoToPrevPage(int scrollY) {
         } else {
             scrollY = prev->pageOnScreen.dy;
         }
-    } else if (gSettings->rememberViewOffsetOnPageTurn && scrollY == 0) {
+    } else if (remember) {
         int scrollX = -1;
         GetRememberedViewOffset(this, currPageNo, &scrollX, &scrollY);
         GoToPage(firstPageInNewRow, scrollY, false, scrollX);
         return true;
     }
 
-    GoToPage(firstPageInNewRow, scrollY);
+    GoToPage(firstPageInNewRow, scrollY, false, -1, landAtBottom);
     return true;
 }
 
@@ -4051,9 +4060,7 @@ void DisplayModel::ScrollYTo(int yOff) {
    switch to prev/next page in non-continuous mode if we scroll past the edges
    of current page */
 void DisplayModel::ScrollYBy(int dy, bool changePage) {
-    PageInfo* pageInfo;
     int currYOff = viewPort.y;
-    int newPageNo;
     int currPageNo;
 
     ReportIf(0 == dy);
@@ -4074,12 +4081,7 @@ void DisplayModel::ScrollYBy(int dy, bool changePage) {
     if (!IsContinuous(GetDisplayMode()) && changePage) {
         if ((dy < 0) && (0 == currYOff)) {
             if (startPage > 1) {
-                newPageNo = startPage - 1;
-                ReportIf(!ValidPageNo(newPageNo));
-                pageInfo = GetPageInfo(newPageNo);
-                newYOff = pageInfo->pos.dy - viewPort.dy;
-                newYOff = std::max(newYOff, 0);
-                GoToPrevPage(newYOff);
+                GoToPrevPage(true);
                 return;
             }
         }

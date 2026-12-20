@@ -1511,6 +1511,10 @@ struct Settings {
     // instead of jumping to the top (useful when zoomed in on similarly
     // sized pages)
     bool rememberViewOffsetOnPageTurn;
+    // if true, Previous Page opens the previous page or spread at the
+    // bottom in single page, facing and book views.
+    // RememberViewOffsetOnPageTurn takes precedence
+    bool previousPageAtBottom;
     // if true, one mouse-wheel notch goes to the next / previous page
     // instead of scrolling; combine with RememberViewOffsetOnPageTurn to
     // read zoomed-in pages without touching the keyboard. Alt + wheel
