@@ -5129,10 +5129,23 @@ void SetSidebarVisibility(MainWindow* win, bool tocVisible, bool showFavorites, 
     gSettings->showFavorites = requestedFavorites;
 
     if (win->sidebarHidden) {
-        if (SidebarHasFocus(win)) {
-            AppShellFocusFrame(win);
-        }
         tocVisible = middleVisible = showFavorites = false;
+    }
+
+    // orig: a panel going away takes the focus with it. ng: so does a search
+    // field going away, which gpui leaves focused when it isn't drawn; it then
+    // swallows the document's keys (arrows, Home, End)
+    auto shown = [&](SidebarContent c) {
+        return (tocVisible && topContent == c) || (middleVisible && middleContent == c) ||
+               (showFavorites && bottomContent == c);
+    };
+    bool panelLost = (!tocVisible && SidebarPanelHasFocus(win, SidebarSlot::Top)) ||
+                     (!middleVisible && SidebarPanelHasFocus(win, SidebarSlot::Middle)) ||
+                     (!showFavorites && SidebarPanelHasFocus(win, SidebarSlot::Bottom));
+    bool filterLost = (!shown(SidebarContent::Bookmarks) && SidebarFilterHasFocus(win, SidebarContent::Bookmarks)) ||
+                      (!shown(SidebarContent::Favorites) && SidebarFilterHasFocus(win, SidebarContent::Favorites));
+    if (panelLost || filterLost) {
+        AppShellFocusFrame(win);
     }
 
     bool wasSidebar = win->uiState.tocVisible || win->uiState.favVisible;

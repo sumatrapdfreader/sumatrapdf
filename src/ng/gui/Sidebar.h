@@ -71,6 +71,8 @@ enum class SidebarSlot;
 bool SidebarPanelVisible(MainWindow*, SidebarSlot);
 bool SidebarPanelHasFocus(MainWindow*, SidebarSlot);
 bool SidebarHasFocus(MainWindow*);
+// the search field of Bookmarks or Favorites has the keyboard
+bool SidebarFilterHasFocus(MainWindow*, SidebarContent);
 bool SidebarMenuOpen(MainWindow*, gpui::Ctx* cx);
 void SidebarFocusPanel(MainWindow*, SidebarSlot);
 Pixmap* RenderPageThumb(EngineBase* engine, int pageNo, Location loc, int rotation);

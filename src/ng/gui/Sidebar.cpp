@@ -491,6 +491,20 @@ bool SidebarHasFocus(MainWindow* win) {
            SidebarPanelHasFocus(win, SidebarSlot::Bottom);
 }
 
+bool SidebarFilterHasFocus(MainWindow* win, SidebarContent content) {
+    SidebarUI* ui = win ? win->sidebar : nullptr;
+    if (!ui || !win->gpuiWin) {
+        return false;
+    }
+    gp::InputState* filter = nullptr;
+    if (content == SidebarContent::Bookmarks) {
+        filter = ui->tocFilter;
+    } else if (content == SidebarContent::Favorites) {
+        filter = ui->favFilter;
+    }
+    return filter && gp::FocusHandleIsFocused(win->gpuiWin, filter->focus);
+}
+
 // a context menu of the bookmarks or favorites is up
 bool SidebarMenuOpen(MainWindow* win, gp::Ctx* cx) {
     SidebarUI* ui = win ? Ui(win) : nullptr;
