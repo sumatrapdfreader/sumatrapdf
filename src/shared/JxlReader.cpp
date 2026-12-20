@@ -35,9 +35,9 @@ Pixmap* PixmapFromData(Str d) {
     return px;
 }
 
-// Decodes to RGB24, or RGBA32 (straight alpha) if the image has alpha, into
+// Decodes to BGR24, or BGRA32 (straight alpha) if the image has alpha, into
 // the buffer allocDst returns. Skips the copy PixmapFromData makes.
-bool DecodeRgbInto(Str d, DecodeDstAllocFn allocDst, void* user) {
+bool DecodeBgrInto(Str d, DecodeDstAllocFn allocDst, void* user) {
     if (len(d) == 0) {
         return false;
     }
@@ -47,6 +47,7 @@ bool DecodeRgbInto(Str d, DecodeDstAllocFn allocDst, void* user) {
     }
     AutoCall freeCtx(jxl_ctx_free, ctx);
     jxl_ctx_set_srgb_output(ctx, 1);
+    jxl_ctx_set_bgr(ctx, 1);
     jxl_doc* doc = jxl_doc_open(ctx, (const u8*)d.s, (size_t)d.len);
     AutoCall closeDoc(jxl_doc_close, doc);
     jxl_image_info info{};

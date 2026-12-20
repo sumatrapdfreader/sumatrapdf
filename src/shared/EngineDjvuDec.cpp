@@ -389,47 +389,6 @@ TempStr EngineDjvuDec::GetPropertyTemp(DocProp /*prop*/) {
 constexpr int kGrayChannels = 1;
 constexpr int kBgrChannels = 3;
 
-// Rotate a top-down buffer clockwise, keeping each pixel's channels together.
-template <int channels>
-static u8* RotatePixels(const u8* src, int dx, int dy, int rotation, int& dxOut, int& dyOut) {
-    rotation = NormalizeRotation(rotation);
-    if (rotation == 0) {
-        dxOut = dx;
-        dyOut = dy;
-        u8* out = AllocArray<u8>(dx * dy * channels);
-        if (out) {
-            memcpy(out, src, (size_t)dx * dy * channels);
-        }
-        return out;
-    }
-    int ndx = (rotation == 180) ? dx : dy;
-    int ndy = (rotation == 180) ? dy : dx;
-    u8* out = AllocArray<u8>(ndx * ndy * channels);
-    if (!out) {
-        return nullptr;
-    }
-    for (int y = 0; y < dy; y++) {
-        for (int x = 0; x < dx; x++) {
-            int nx = 0, ny = 0;
-            if (rotation == 90) {
-                nx = dy - 1 - y;
-                ny = x;
-            } else if (rotation == 180) {
-                nx = dx - 1 - x;
-                ny = dy - 1 - y;
-            } else { // 270
-                nx = y;
-                ny = dx - 1 - x;
-            }
-            const u8* pixel = src + (((size_t)y * dx + x) * channels);
-            memcpy(out + (((size_t)ny * ndx + nx) * channels), pixel, channels);
-        }
-    }
-    dxOut = ndx;
-    dyOut = ndy;
-    return out;
-}
-
 // ceil(size / sample) >= target bounds sample by (size - 1) / (target - 1).
 // A one-pixel target only needs the native dimension cap.
 static int DjvuDecPickSubsample(int uprightW, int uprightH, int targetDx, int targetDy) {
@@ -478,17 +437,32 @@ static inline u8 BilinearByte(int v00, int v10, int v01, int v11, int wx, int wy
 // visibly degraded text/graphics when decoded and screen sizes differ slightly
 // (common even at 100% zoom due to rounding).
 static Pixmap* ScaleDjvuPixelsToPixmap(const u8* src, int srcDx, int srcDy, int comp, const Rect& screen,
-                                       const Rect& full) {
+                                       const Rect& full, int rotation) {
+    // Walk the decoded buffer in display order. A turn changes the origin
+    // and the two strides, without rotating the entire page for each tile.
+    int stepX = comp;
+    int stepY = srcDx * comp;
+    if (rotation == 90 || rotation == 180) {
+        src += (srcDy - 1) * stepY;
+        stepY = -stepY;
+    }
+    if (rotation == 180 || rotation == 270) {
+        src += (srcDx - 1) * stepX;
+        stepX = -stepX;
+    }
+    if (rotation == 90 || rotation == 270) {
+        std::swap(srcDx, srcDy);
+        std::swap(stepX, stepY);
+    }
     Pixmap* res = AllocPixmap(screen.dx, screen.dy, PixmapFormat::BGR8);
     if (!res) {
         return nullptr;
     }
 
     // 1:1 blit of the visible sub-rect (no resampling)
-    if (srcDx == screen.dx && srcDy == screen.dy && screen.x == full.x && screen.y == full.y && srcDx == full.dx &&
-        srcDy == full.dy) {
+    if (rotation == 0 && srcDx == full.dx && srcDy == full.dy) {
         for (int y = 0; y < screen.dy; y++) {
-            const u8* sp = src + ((size_t)y * srcDx * comp);
+            const u8* sp = src + (screen.y - full.y + y) * stepY + (screen.x - full.x) * comp;
             u8* dst = res->data + ((size_t)y * res->stride);
             if (comp == 1) {
                 for (int x = 0; x < screen.dx; x++) {
@@ -514,12 +488,13 @@ static Pixmap* ScaleDjvuPixelsToPixmap(const u8* src, int srcDx, int srcDy, int 
         return nullptr;
     }
     for (int x = 0; x < screen.dx; x++) {
-        xTaps[x] = BilinearTapFor(x, screen.x - full.x, sx, srcDx);
+        BilinearTap tx = BilinearTapFor(x, screen.x - full.x, sx, srcDx);
+        xTaps[x] = {tx.i0 * stepX, tx.i1 * stepX, tx.w1};
     }
     for (int y = 0; y < screen.dy; y++) {
         BilinearTap ty = BilinearTapFor(y, screen.y - full.y, sy, srcDy);
-        const u8* row0 = src + ((size_t)ty.i0 * srcDx * comp);
-        const u8* row1 = src + ((size_t)ty.i1 * srcDx * comp);
+        const u8* row0 = src + ty.i0 * stepY;
+        const u8* row1 = src + ty.i1 * stepY;
         u8* dst = res->data + ((size_t)y * res->stride);
         if (comp == 1) {
             for (int x = 0; x < screen.dx; x++, dst += 3) {
@@ -531,10 +506,10 @@ static Pixmap* ScaleDjvuPixelsToPixmap(const u8* src, int srcDx, int srcDy, int 
         }
         for (int x = 0; x < screen.dx; x++, dst += 3) {
             const BilinearTap& tx = xTaps[x];
-            const u8* p00 = row0 + ((size_t)tx.i0 * 3);
-            const u8* p10 = row0 + ((size_t)tx.i1 * 3);
-            const u8* p01 = row1 + ((size_t)tx.i0 * 3);
-            const u8* p11 = row1 + ((size_t)tx.i1 * 3);
+            const u8* p00 = row0 + tx.i0;
+            const u8* p10 = row0 + tx.i1;
+            const u8* p01 = row1 + tx.i0;
+            const u8* p11 = row1 + tx.i1;
             for (int c = 0; c < 3; c++) {
                 dst[c] = BilinearByte(p00[c], p10[c], p01[c], p11[c], tx.w1, ty.w1);
             }
@@ -594,20 +569,7 @@ Pixmap* EngineDjvuDec::RenderPage(RenderPageArgs& args) {
     }
     NotePageCacheAfterRender(pageNo - 1);
 
-    // The decoder applies intrinsic rotation; only user rotation remains.
-    int rdx = sdx, rdy = sdy;
-    if (userRotation != 0) {
-        if (comp == 1) {
-            pixels.Set(RotatePixels<kGrayChannels>(pixels, sdx, sdy, userRotation, rdx, rdy));
-        } else {
-            pixels.Set(RotatePixels<kBgrChannels>(pixels, sdx, sdy, userRotation, rdx, rdy));
-        }
-        if (!pixels) {
-            return {};
-        }
-    }
-
-    return ScaleDjvuPixelsToPixmap(pixels, rdx, rdy, comp, screen, full);
+    return ScaleDjvuPixelsToPixmap(pixels, sdx, sdy, comp, screen, full, userRotation);
 }
 
 Str EngineDjvuDec::GetFileData() {
@@ -963,16 +925,25 @@ bool EngineDjvuDec_UnitTestRender() {
             }
         }
         for (int r = 0; r < 4; r++) {
-            int dx = 0, dy = 0;
-            AutoFree<u8> out(comp == 1 ? RotatePixels<kGrayChannels>(src, 3, 2, r * 90, dx, dy)
-                                       : RotatePixels<kBgrChannels>(src, 3, 2, r * 90, dx, dy));
-            if (!out || dx != (r % 2 == 0 ? 3 : 2) || dy != (r % 2 == 0 ? 2 : 3)) {
-                return false;
-            }
-            for (int i = 0; i < 6; i++) {
-                for (int c = 0; c < comp; c++) {
-                    if (out.Get()[i * comp + c] != expected[r][i] + c * 10) {
-                        return false;
+            int dx = r % 2 == 0 ? 3 : 2;
+            int dy = r % 2 == 0 ? 2 : 3;
+            Rect full(0, 0, dx, dy);
+            for (int off = 0; off <= 1; off++) {
+                Rect tile(off, off, dx - off, dy - off);
+                Pixmap* out = ScaleDjvuPixelsToPixmap(src, 3, 2, comp, tile, full, r * 90);
+                if (!out) {
+                    return false;
+                }
+                AutoCall freeOut(FreePixmap, out);
+                for (int y = off; y < dy; y++) {
+                    for (int x = off; x < dx; x++) {
+                        const u8* pixel = out->data + (y - off) * out->stride + (x - off) * 3;
+                        for (int c = 0; c < 3; c++) {
+                            int channel = comp == 1 ? 0 : c;
+                            if (pixel[c] != expected[r][y * dx + x] + channel * 10) {
+                                return false;
+                            }
+                        }
                     }
                 }
             }

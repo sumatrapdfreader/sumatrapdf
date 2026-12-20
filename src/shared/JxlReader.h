@@ -6,6 +6,6 @@ struct Pixmap;
 namespace jxl {
 
 Pixmap* PixmapFromData(Str);
-bool DecodeRgbInto(Str, DecodeDstAllocFn, void* user);
+bool DecodeBgrInto(Str, DecodeDstAllocFn, void* user);
 
 } // namespace jxl
