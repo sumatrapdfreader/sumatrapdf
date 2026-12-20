@@ -71,26 +71,33 @@ export async function testit(): Promise<void> {
       ["-appdata", directKey],
       { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
     );
-    const missingKey = writeAppdata(
-      "custom-ai-missing-key",
-      `CustomAI [\n BaseURL = http://127.0.0.1:${server.port}/v1\n ApiKeyEnv = SUMATRA_CUSTOM_AI_TEST_KEY\n Model = fixture-model\n]\n`,
-    );
-    await withControlledSumatra(
-      EXE,
-      async (client) => {
-        const result = await client.request(ControlCommand.TestAIChat, [
-          kCustomAPIBackend,
-          tmpPath("document.pdf"),
-          "missing key",
-        ]);
-        const error = String(result[1]);
-        if (result[0] === 0 || !error.includes("CustomAI.ApiKey") || !error.includes("CustomAI.ApiKeyEnv")) {
-          throw new Error(`Missing credentials did not produce a settings error: ${result}`);
-        }
-      },
-      ["-appdata", missingKey],
-      { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
-    );
+    // Omit credentials so an accepted URL reaches key validation without contacting the LAN.
+    const missingKey = "CustomAI.ApiKey or set the environment variable named by CustomAI.ApiKeyEnv";
+    for (const [name, url, setting, expected] of [
+      ["missing-key", `http://127.0.0.1:${server.port}/v1`, "", missingKey],
+      ["http-default", "http://192.168.31.209:3425/v1", "", "CustomAI.AllowInsecureHTTP"],
+      ["http-enabled", "http://192.168.31.209:3425/v1", "AllowInsecureHTTP = true", missingKey],
+      ["invalid-scheme", "ftp://example.org/v1", "AllowInsecureHTTP = true", "CustomAI.BaseURL"],
+      ["invalid-host", "http://user@example.org/v1", "AllowInsecureHTTP = true", "CustomAI.BaseURL"],
+    ]) {
+      const settings = writeAppdata(
+        `custom-ai-${name}`,
+        `CustomAI [\n BaseURL = ${url}\n ${setting}\n ApiKeyEnv = SUMATRA_CUSTOM_AI_TEST_KEY\n Model = fixture-model\n]\n`,
+      );
+      await withControlledSumatra(
+        EXE,
+        async (client) => {
+          const result = await client.request(ControlCommand.TestAIChat, [
+            kCustomAPIBackend,
+            tmpPath("document.pdf"),
+            name,
+          ]);
+          if (result[0] === 0 || !String(result[1]).includes(expected)) throw new Error(`${name}: ${result}`);
+        },
+        ["-appdata", settings],
+        { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
+      );
+    }
   } finally {
     worker.postMessage("stop");
     const { unexpected } = await message();

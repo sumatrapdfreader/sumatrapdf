@@ -631,6 +631,9 @@ struct CustomAI {
     Str name;
     // OpenAI-compatible API base URL, such as https://api.deepseek.com/v1
     Str baseURL;
+    // allow HTTP beyond localhost. HTTP sends the API key, chat and
+    // document text without encryption
+    bool allowInsecureHTTP;
     // name of the environment variable holding the API key. A non-empty
     // value takes precedence over ApiKey
     Str apiKeyEnv;

@@ -794,6 +794,12 @@ const customAI: Field[] = [
   field("Name", Str, "Custom AI", "display name of the OpenAI-compatible chat provider"),
   field("BaseURL", Str, "", "OpenAI-compatible API base URL, such as https://api.deepseek.com/v1"),
   field(
+    "AllowInsecureHTTP",
+    Bool,
+    false,
+    "allow HTTP beyond localhost. HTTP sends the API key, chat and document text without encryption",
+  ),
+  field(
     "ApiKeyEnv",
     Str,
     "CUSTOM_AI_API_KEY",

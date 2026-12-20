@@ -347,8 +347,7 @@ static bool IsLocalHost(Str host) {
     return false;
 }
 
-// https, or http for localhost only; the key travels in a header, never in the URL
-static bool ValidAPIURL(Str url) {
+static bool ValidAPIURL(Str url, bool allowInsecureHTTP) {
     bool tls = str::StartsWithI(url, StrL("https://"));
     bool plain = str::StartsWithI(url, StrL("http://"));
     if (!tls && !plain) {
@@ -369,7 +368,7 @@ static bool ValidAPIURL(Str url) {
             return false;
         }
     }
-    return tls || IsLocalHost(host);
+    return tls || allowInsecureHTTP || IsLocalHost(host);
 }
 
 // "https://host/v1" => "https://host/v1/chat/completions"; a query string
@@ -398,8 +397,10 @@ struct APIEndpoint {
 static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
     Str base = gSettings->customAI.baseURL;
     str::TrimWsBoth(base);
-    if (!ValidAPIURL(base)) {
-        error = str::Dup(StrL("Set CustomAI.BaseURL to an HTTPS API base URL (HTTP is allowed only for localhost)."));
+    if (!ValidAPIURL(base, gSettings->customAI.allowInsecureHTTP)) {
+        error =
+            str::Dup(StrL("Set CustomAI.BaseURL to a valid HTTPS API base URL. HTTP outside localhost requires "
+                          "CustomAI.AllowInsecureHTTP = true and sends the API key and text unencrypted."));
         return false;
     }
     if (len(model) == 0) {
