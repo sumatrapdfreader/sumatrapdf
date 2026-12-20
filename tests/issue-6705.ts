@@ -21,7 +21,7 @@ import { getMenuItemText, getPopupMenuHandle, postMessage, sendMessage } from ".
 
 const name = "issue-6705";
 const PDF = join(ROOT, "ext", "a-zlib", "zlib.3.pdf");
-const LANGS = ["ru", "ar", "ku", "fa", "hi", "el", "he", "ta"];
+const LANGS = ["ru", "ar", "ku", "fa", "hi", "el", "he", "ta", "ml", "ne", "th", "pa", "si", "my"];
 const BASE = "CheckForUpdates = false\nRestoreSession = false\nShowMenubar = true\n";
 
 const VK_MENU = 0x12;
@@ -119,7 +119,13 @@ async function checkOrigKeys(lang: string, fails: string[]): Promise<void> {
   const native = await launchControlled(["-appdata", dir, PDF]);
   try {
     await native.client.waitForRenderIdle();
-    const bad = badKeys(nativeTitles(native.frame));
+    const titles = nativeTitles(native.frame);
+    const bad = badKeys(titles);
+    for (const title of titles) {
+      // #6735: the opening parenthesis must start a separate font run.
+      if (/(?<!\u200b)\(&[a-z]\)$/i.test(title)) fails.push(`${lang}: missing separator in '${title}'`);
+      if (/\([a-z]\)\s*\u200b?\(&[a-z]\)$/i.test(title)) fails.push(`${lang}: two access keys in '${title}'`);
+    }
     if (bad) {
       fails.push(`${lang}: ${bad}`);
     }

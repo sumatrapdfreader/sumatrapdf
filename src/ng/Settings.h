@@ -1194,7 +1194,7 @@ struct Settings {
     // model that Claude Code uses for Translate Selection. The AI chat
     // panel uses ClaudeCode.Model
     Str translateClaudeModel;
-    // ISO code of the current UI language
+    // SumatraPDF language code for the user interface
     Str uiLanguage;
     // SumatraPDF won't offer to update to this version again
     Str versionToSkip;

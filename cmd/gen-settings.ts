@@ -2,6 +2,7 @@
 // Generates src/Settings.h, src/Settings.cpp, website HTML docs, and markdown docs from settings definitions
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { gLangs } from "./regenerate-translation-languages.ts";
 import { join, dirname, resolve } from "node:path";
 import { extractSumatraVersion, clangFormatFiles, runLogged, isGitClean, websiteDocsDir } from "./util";
 
@@ -2620,8 +2621,8 @@ const globalPrefs: Field[] = [
       "a whitespace separated list of passwords to try when opening a password protected document " +
         "(passwords containing spaces must be quoted)",
     ),
-  field("UiLanguage", Str, null, "ISO code of the current UI language").doc(
-    "[ISO code](langs.html) of the current UI language",
+  field("UiLanguage", Str, null, "SumatraPDF language code for the user interface").doc(
+    "[SumatraPDF language code](langs.html) for the user interface",
   ),
   field("VersionToSkip", Str, null, "SumatraPDF won't offer to update to this version again"),
   field("WindowState", Int, 1, "default state of new windows (same as the last closed)").doc(
@@ -3662,14 +3663,14 @@ body {
 
 <h2>Languages supported by SumatraPDF %VER%</h2>
 
-<p>Languages supported by SumatraPDF. You can use ISO code as a value
+<p>Languages supported by SumatraPDF. You can use the language code as a value
 of <code>UiLanguage</code> setting in <a href="settings%VER_URL%">settings file</a>.
 </p>
 
 <p>Note: not all languages are fully translated. Help us <a href="http://www.apptranslator.org/app/SumatraPDF">translate SumatraPDF</a>.</p>
 
 <table>
-<tr><th>Language name</th><th>ISO code</th></tr>
+<tr><th>Language name</th><th>Language code</th></tr>
 %INSIDE%
 </table>
 
@@ -3698,86 +3699,6 @@ The components are hex values (ranging from 00 to FF) and stand for:
 For example, \`#ff0000\` is opaque red, and \`#7fff0000\` is half-transparent red. \`#rrggbb\` (6 digits) is the same as \`#FFrrggbb\`. You can use [Sphere](https://colorsphere.app/) to pick a color. The same syntax applies to annotation colors too (\`Annotations.HighlightColor\`, underline, squiggly, strike-out).
 
 `;
-
-// ---------------------------------------------------------------------------
-// Language list
-// ---------------------------------------------------------------------------
-
-const gLangs: string[][] = [
-  ["af", "Afrikaans"],
-  ["am", "Armenian (Հայերեն)"],
-  ["ar", "Arabic (الْعَرَبيّة)"],
-  ["az", "Azerbaijani (Azərbaycanca)"],
-  ["bg", "Bulgarian (Български)"],
-  ["bn", "Bengali (বাংলা)"],
-  ["co", "Corsican (Corsu)"],
-  ["br", "Portuguese - Brazil (Português)"],
-  ["bs", "Bosnian (Bosanski)"],
-  ["by", "Belarusian (Беларуская)"],
-  ["ca", "Catalan (Català)"],
-  ["ca-xv", "Catalan-Valencian (Català-Valencià)"],
-  ["cn", "Chinese Simplified (简体中文)"],
-  ["cy", "Welsh (Cymraeg)"],
-  ["cz", "Czech (Čeština)"],
-  ["de", "German (Deutsch)"],
-  ["dk", "Danish (Dansk)"],
-  ["el", "Greek (Ελληνικά)"],
-  ["en", "English"],
-  ["es", "Spanish (Español)"],
-  ["et", "Estonian (Eesti)"],
-  ["eu", "Basque (Euskara)"],
-  ["fa", "Persian (فارسی)"],
-  ["fi", "Finnish (Suomi)"],
-  ["fr", "French (Français)"],
-  ["fo", "Faroese (Føroyskt)"],
-  ["fy-nl", "Frisian (Frysk)"],
-  ["ga", "Irish (Gaeilge)"],
-  ["gl", "Galician (Galego)"],
-  ["he", "Hebrew (עברית)"],
-  ["hi", "Hindi (हिंदी)"],
-  ["hr", "Croatian (Hrvatski)"],
-  ["hu", "Hungarian (Magyar)"],
-  ["id", "Indonesian (Bahasa Indonesia)"],
-  ["it", "Italian (Italiano)"],
-  ["ja", "Japanese (日本語)"],
-  ["jv", "Javanese (ꦧꦱꦗꦮ)"],
-  ["ka", "Georgian (ქართული)"],
-  ["kr", "Korean (한국어)"],
-  ["ku", "Kurdish (كوردی)"],
-  ["kw", "Cornish (Kernewek)"],
-  ["lt", "Lithuanian (Lietuvių)"],
-  ["lv", "Latvian (latviešu valoda)"],
-  ["mk", "Macedonian (македонски)"],
-  ["ml", "Malayalam (മലയാളം)"],
-  ["mm", "Burmese (ဗမာ စာ)"],
-  ["my", "Malaysian (Bahasa Melayu)"],
-  ["ne", "Nepali (नेपाली)"],
-  ["nl", "Dutch (Nederlands)"],
-  ["nn", "Norwegian Neo-Norwegian (Norsk nynorsk)"],
-  ["no", "Norwegian (Norsk)"],
-  ["pa", "Punjabi (ਪੰਜਾਬੀ)"],
-  ["pl", "Polish (Polski)"],
-  ["pt", "Portuguese - Portugal (Português)"],
-  ["ro", "Romanian (Română)"],
-  ["ru", "Russian (Русский)"],
-  ["sat", "Santali (ᱥᱟᱱᱛᱟᱲᱤ)"],
-  ["si", "Sinhala (සිංහල)"],
-  ["sk", "Slovak (Slovenčina)"],
-  ["sl", "Slovenian (Slovenščina)"],
-  ["sn", "Shona (Shona)"],
-  ["sp-rs", "Serbian (Latin)"],
-  ["sq", "Albanian (Shqip)"],
-  ["sr-rs", "Serbian (Cyrillic)"],
-  ["sv", "Swedish (Svenska)"],
-  ["ta", "Tamil (தமிழ்)"],
-  ["th", "Thai (ภาษาไทย)"],
-  ["tl", "Tagalog (Tagalog)"],
-  ["tr", "Turkish (Türkçe)"],
-  ["tw", "Chinese Traditional (繁體中文)"],
-  ["uk", "Ukrainian (Українська)"],
-  ["uz", "Uzbek (O'zbek)"],
-  ["vn", "Vietnamese (Việt Nam)"],
-];
 
 // ---------------------------------------------------------------------------
 // Website update

@@ -1,0 +1,23 @@
+// AppTranslator uses project language codes. In particular, "my" means Malay.
+import { strict as assert } from "node:assert";
+import { wrongTranslationScript } from "../cmd/trans-dl.ts";
+import { runStandalone } from "./util.ts";
+
+export async function testit(): Promise<void> {
+  for (const [lang, original, translation, wrong] of [
+    ["my", "Read Aloud", "အသံထွက်ဖတ်ရန်", true],
+    ["mm", "Read Aloud", "အသံထွက်ဖတ်ရန်", false],
+    ["my", "Read Aloud", "Baca dengan kuat", false],
+    ["jv", "Chapter:", "ꦧꦧ꧀:", true],
+    ["jv", "Chapter:", "Bab:", false],
+    ["ku", "Read Aloud", "Bi Deng Bixwîne", true],
+    ["ku", "Rotate Page Left in PDF", "zivirandina پەڕە بۆ چەپ لە PDF", true],
+    ["ku", "Sort by Name", "rیزکردن بەپێی ناو", true],
+    ["ku", "Rotate Page Left in PDF", "سووڕاندنەوەی لاپەڕە بۆ چەپ لە PDF", false],
+    ["ku", "OpenAI Code&x...", "OpenAI Codex...", false],
+  ] as const) {
+    assert.equal(wrongTranslationScript(lang, original, translation), wrong, `${lang}: ${translation}`);
+  }
+}
+
+if (import.meta.main) await runStandalone(testit);

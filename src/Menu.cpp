@@ -494,6 +494,17 @@ static void MenuSetEnabledForDocumentCommands(HMENU menu, bool hasDocument) {
     }
 }
 
+// Windows can draw the '(' with the preceding script's fallback font.
+// Separate the whole access key with a zero-width space, also for keys
+// already present in the translation (#6735).
+static Str MenuBarTitleForDisplay(Str title) {
+    int pos = len(title) - 4;
+    if (pos > 0 && title.s[pos] == '(' && title.s[pos + 1] == '&' && title.s[pos + 3] == ')') {
+        return str::JoinTemp(Str(title.s, pos), StrL("\xE2\x80\x8B"), Str(title.s + pos, 4));
+    }
+    return title;
+}
+
 HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
     ReportIf(!menu);
 
@@ -595,7 +606,7 @@ HMENU BuildMenuFromDef(MenuDef* menuDef, HMENU menu, BuildMenuCtx* ctx) {
             title = Str(trans::GetTranslation(md.title));
         }
         if (len(barTitles) > 0) {
-            title = barTitles.At(i - 1);
+            title = MenuBarTitleForDisplay(barTitles.At(i - 1));
         }
 
         if (isSubMenu) {

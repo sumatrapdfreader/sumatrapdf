@@ -1,6 +1,6 @@
 import { join } from "path";
 
-// List of languages we support, their iso codes and id as understood
+// List of languages we support, their AppTranslator codes and id as understood
 // by Windows SDK (LANG_* and SUBLANG_*_*).
 // See https://msdn.microsoft.com/en-us/library/dd318693.aspx for the full list.
 // [code, name, msLangID, optional "RTL"]
@@ -12,7 +12,7 @@ export const gLangs: string[][] = [
   ["bg", "Bulgarian (Български)", "_LANGID(LANG_BULGARIAN)"],
   ["bn", "Bengali (বাংলা)", "_LANGID(LANG_BENGALI)"],
   ["co", "Corsican (Corsu)", "_LANGID(LANG_CORSICAN)"],
-  ["br", "Portuguese - Brazil (Português)", "MAKELANGID(LANG_PORTUGUESE, SUBLANG_PORTUGUESE_BRAZILIAN)"],
+  ["br", "Portuguese - Brazil (Português - Brasil)", "MAKELANGID(LANG_PORTUGUESE, SUBLANG_PORTUGUESE_BRAZILIAN)"],
   ["bs", "Bosnian (Bosanski)", "MAKELANGID(LANG_BOSNIAN, SUBLANG_BOSNIAN_BOSNIA_HERZEGOVINA_LATIN)"],
   ["by", "Belarusian (Беларуская)", "_LANGID(LANG_BELARUSIAN)"],
   ["ca", "Catalan (Català)", "_LANGID(LANG_CATALAN)"],
@@ -41,24 +41,29 @@ export const gLangs: string[][] = [
   ["id", "Indonesian (Bahasa Indonesia)", "_LANGID(LANG_INDONESIAN)"],
   ["it", "Italian (Italiano)", "_LANGID(LANG_ITALIAN)"],
   ["ja", "Japanese (日本語)", "_LANGID(LANG_JAPANESE)"],
-  ["jv", "Javanese (ꦧꦱꦗꦮ)", "(LANGID)-1"],
+  ["jv", "Javanese (Basa Jawa)", "(LANGID)-1"],
   ["ka", "Georgian (ქართული)", "_LANGID(LANG_GEORGIAN)"],
   ["kr", "Korean (한국어)", "_LANGID(LANG_KOREAN)"],
-  ["ku", "Kurdish (كوردی)", "MAKELANGID(LANG_CENTRAL_KURDISH, SUBLANG_CENTRAL_KURDISH_CENTRAL_KURDISH_IRAQ)", "RTL"],
+  [
+    "ku",
+    "Kurdish - Sorani (کوردیی سۆرانی)",
+    "MAKELANGID(LANG_CENTRAL_KURDISH, SUBLANG_CENTRAL_KURDISH_CENTRAL_KURDISH_IRAQ)",
+    "RTL",
+  ],
   ["kw", "Cornish (Kernewek)", "(LANGID)-1"],
   ["lt", "Lithuanian (Lietuvių)", "_LANGID(LANG_LITHUANIAN)"],
   ["lv", "Latvian (latviešu valoda)", "_LANGID(LANG_LATVIAN)"],
   ["mk", "Macedonian (македонски)", "_LANGID(LANG_MACEDONIAN)"],
   ["ml", "Malayalam (മലയാളം)", "_LANGID(LANG_MALAYALAM)"],
   ["mm", "Burmese (ဗမာ စာ)", "(LANGID)-1"],
-  ["my", "Malaysian (Bahasa Melayu)", "_LANGID(LANG_MALAY)"],
+  ["my", "Malay (Bahasa Melayu)", "_LANGID(LANG_MALAY)"],
   ["ne", "Nepali (नेपाली)", "_LANGID(LANG_NEPALI)"],
   ["nl", "Dutch (Nederlands)", "_LANGID(LANG_DUTCH)"],
-  ["nn", "Norwegian Neo-Norwegian (Norsk nynorsk)", "MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_NYNORSK)"],
-  ["no", "Norwegian (Norsk)", "MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL)"],
+  ["nn", "Norwegian Nynorsk (Norsk nynorsk)", "MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_NYNORSK)"],
+  ["no", "Norwegian Bokmål (Norsk bokmål)", "MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL)"],
   ["pa", "Punjabi (ਪੰਜਾਬੀ)", "_LANGID(LANG_PUNJABI)"],
   ["pl", "Polish (Polski)", "_LANGID(LANG_POLISH)"],
-  ["pt", "Portuguese - Portugal (Português)", "_LANGID(LANG_PORTUGUESE)"],
+  ["pt", "Portuguese - Portugal (Português - Portugal)", "_LANGID(LANG_PORTUGUESE)"],
   ["ro", "Romanian (Română)", "_LANGID(LANG_ROMANIAN)"],
   ["ru", "Russian (Русский)", "_LANGID(LANG_RUSSIAN)"],
   ["sat", "Santali (ᱥᱟᱱᱛᱟᱲᱤ)", "(LANGID)-1"],
@@ -66,9 +71,9 @@ export const gLangs: string[][] = [
   ["sk", "Slovak (Slovenčina)", "_LANGID(LANG_SLOVAK)"],
   ["sl", "Slovenian (Slovenščina)", "_LANGID(LANG_SLOVENIAN)"],
   ["sn", "Shona (Shona)", "(LANGID)-1"],
-  ["sp-rs", "Serbian (Latin)", "MAKELANGID(LANG_SERBIAN, SUBLANG_SERBIAN_LATIN)"],
+  ["sp-rs", "Serbian - Latin (Srpski - Latinica)", "MAKELANGID(LANG_SERBIAN, SUBLANG_SERBIAN_LATIN)"],
   ["sq", "Albanian (Shqip)", "_LANGID(LANG_ALBANIAN)"],
-  ["sr-rs", "Serbian (Cyrillic)", "MAKELANGID(LANG_SERBIAN, SUBLANG_SERBIAN_CYRILLIC)"],
+  ["sr-rs", "Serbian - Cyrillic (Српски - Ћирилица)", "MAKELANGID(LANG_SERBIAN, SUBLANG_SERBIAN_CYRILLIC)"],
   ["sv", "Swedish (Svenska)", "_LANGID(LANG_SWEDISH)"],
   ["ta", "Tamil (தமிழ்)", "_LANGID(LANG_TAMIL)"],
   ["th", "Thai (ภาษาไทย)", "_LANGID(LANG_THAI)"],
@@ -77,7 +82,7 @@ export const gLangs: string[][] = [
   ["tw", "Chinese Traditional (繁體中文)", "MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL)"],
   ["uk", "Ukrainian (Українська)", "_LANGID(LANG_UKRAINIAN)"],
   ["uz", "Uzbek (O'zbek)", "_LANGID(LANG_UZBEK)"],
-  ["vn", "Vietnamese (Việt Nam)", "_LANGID(LANG_VIETNAMESE)"],
+  ["vn", "Vietnamese (Tiếng Việt)", "_LANGID(LANG_VIETNAMESE)"],
 ];
 
 interface Lang {
