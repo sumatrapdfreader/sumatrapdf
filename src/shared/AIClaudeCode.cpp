@@ -278,21 +278,17 @@ struct ClaudeCodeProvider : AIChatProvider {
     TempStr BuildCmdLineTemp(const AIChatCmdArgs& args) override {
         Str efforts[] = {StrL("low"), StrL("medium"), StrL("high"), StrL("max")};
         Str permsFlag = args.flag ? StrL("--dangerously-skip-permissions") : StrL("");
-        TempStr sessionName = path::GetBaseNameTemp(args.filePath);
+        TempStr session = args.isNewSession ? fmt("--session-id %s --name %s", args.sessionId,
+                                                  QuoteCmdLineArgTemp(path::GetBaseNameTemp(args.filePath)))
+                                            : fmt("--resume %s", args.sessionId);
         TempStr sysPrompt = fmt("The user is currently reading the file: %s", args.filePath);
-        if (args.isNewSession) {
-            return fmt(
-                "%s -p --verbose --model %s --effort %s --output-format stream-json %s --session-id %s "
-                "--name %s --append-system-prompt %s %s",
-                AIChatExeCmdTemp(args.exePath), QuoteCmdLineArgTemp(args.model), efforts[args.option], permsFlag,
-                args.sessionId, QuoteCmdLineArgTemp(sessionName), QuoteCmdLineArgTemp(sysPrompt),
-                QuoteCmdLineArgTemp(args.escapedInput));
-        }
+        // In print mode Claude trusts the working directory without asking.
+        // Keep it for session lookup, but never load the document folder's settings or hooks.
         return fmt(
-            "%s -p --verbose --model %s --effort %s --output-format stream-json %s --resume %s "
-            "--append-system-prompt %s %s",
-            AIChatExeCmdTemp(args.exePath), QuoteCmdLineArgTemp(args.model), efforts[args.option], permsFlag,
-            args.sessionId, QuoteCmdLineArgTemp(sysPrompt), QuoteCmdLineArgTemp(args.escapedInput));
+            "%s -p --setting-sources user --verbose --model %s --effort %s --output-format stream-json %s %s "
+            "--append-system-prompt %s -- %s",
+            AIChatExeCmdTemp(args.exePath), QuoteCmdLineArgTemp(args.model), efforts[args.option], permsFlag, session,
+            QuoteCmdLineArgTemp(sysPrompt), QuoteCmdLineArgTemp(args.escapedInput));
     }
 
     void ParseStreamLine(Str line, AIChatStreamCtx* ctx) override {

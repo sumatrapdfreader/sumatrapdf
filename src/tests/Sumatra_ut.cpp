@@ -40,6 +40,7 @@
 #include "AppSettings.h"
 #include "AIChatTypes.h"
 #include "AIChatCommon.h"
+#include "AIChatPanel.h"
 #include "WindowTab.h"
 #include "Flags.h"
 #include "Commands.h"
@@ -725,6 +726,25 @@ static void AIChatProviderTest() {
     // Go's encoder escapes <, > and &; a surrogate pair is one code point
     TempStr v = AIChatJsonStrTemp(StrL(R"({"c":"\u003cb\u003e x\u00e9 \ud83d\ude00 \/ \"q\""})"), StrL("c"));
     utassert(str::Eq(v, StrL("<b> x\xc3\xa9 \xf0\x9f\x98\x80 / \"q\"")));
+
+    // Both Claude chat paths must ignore project settings, even when the
+    // prompt looks like a CLI option or the user skips tool permissions.
+    AIChatCmdArgs args{};
+    args.exePath = StrL("claude.exe");
+    args.model = StrL("sonnet");
+    args.filePath = StrL("C:\\docs\\a file.pdf");
+    args.sessionId = StrL("12345678-1234-4234-8234-123456789abc");
+    args.escapedInput = StrL("--setting-sources=project");
+    for (bool isNew : {true, false}) {
+        args.isNewSession = isNew;
+        args.flag = !isNew;
+        TempStr line = GetClaudeCodeProvider()->BuildCmdLineTemp(args);
+        utassert(str::Contains(line, StrL(" -p --setting-sources user ")));
+        utassert(str::EndsWith(line, StrL(" -- \"--setting-sources=project\"")));
+        utassert(str::Contains(line, StrL(" --session-id ")) == isNew);
+        utassert(str::Contains(line, StrL(" --name \"a file.pdf\"")) == isNew);
+        utassert(str::Contains(line, StrL(" --resume ")) == !isNew);
+    }
 
     // Claude reports a missing resume target only in "errors"
     Str gone = StrL(R"({"type":"result","subtype":"error_during_execution","is_error":true,)"
