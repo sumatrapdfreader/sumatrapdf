@@ -127,6 +127,7 @@ struct SidebarUI {
     gp::FocusHandle midFocus;
     gp::FocusHandle favFocus;
     float tocScrollY = 0;
+    u64 tocDragScrollTick = 0;
     float favScrollY = 0;
     // measured last frame; the row virtualization needs a viewport height
     gpui::Bounds tocView{};
@@ -201,6 +202,8 @@ struct SidebarView {
 
     static void OnTocRowClick(SidebarView* self, gp::Ctx* cx, const gp::ClickEvent* ev, int64_t rowIdx);
     static void OnTocRowDown(SidebarView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev, int64_t rowIdx);
+    static void OnBookmarkDrag(SidebarView*, gp::Ctx*, const gp::DragMoveEvent*);
+    static void OnBookmarkDrop(SidebarView*, gp::Ctx*, const gp::DropEvent*, int64_t);
     static void OnTocScroll(SidebarView* self, gp::Ctx* cx, const gp::ScrollEvent* ev);
     static void OnTocFilter(SidebarView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnFilterKey(SidebarView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
@@ -2582,12 +2585,34 @@ TempStr TocRowsResultTemp(int* exitCodeOut) {
     int wrap = gSettings->tocWrapText ? 1 : 0;
     // laidOutDx: the width the rows were laid out for; the first frame lays
     // them out before the pane has one
-    out.Append(fmt("OK rowDy=%d width=%d wrap=%d laidOutDx=%d\n", (int)TreeRowDy(), (int)ui->tocView.w, wrap,
-                   (int)ui->tocLayoutKey.viewDx));
+    out.Append(fmt("OK rowDy=%d width=%d wrap=%d laidOutDx=%d origin=%d,%d\n", (int)TreeRowDy(), (int)ui->tocView.w,
+                   wrap, (int)ui->tocLayoutKey.viewDx, (int)ui->tocView.x, (int)(ui->tocView.y - ui->tocScrollY)));
     for (const TocRow& r : ui->tocRows) {
         out.Append(fmt("row y=%d dy=%d title=%s\n", (int)r.top, (int)r.dy, r.item->title));
     }
     return ToStrTemp(out);
+}
+
+static PdfBookmarkEdit BookmarkDropZone(float fraction) {
+    if (fraction < 0.25f) {
+        return PdfBookmarkEdit::MoveBefore;
+    }
+    return fraction >= 0.75f ? PdfBookmarkEdit::MoveAfter : PdfBookmarkEdit::MoveInto;
+}
+
+void SidebarView::OnBookmarkDrag(SidebarView* self, gp::Ctx* cx, const gp::DragMoveEvent*) {
+    AppShellInvalidate(self->win);
+    gp::Notify(cx);
+}
+
+void SidebarView::OnBookmarkDrop(SidebarView* self, gp::Ctx* cx, const gp::DropEvent* ev, int64_t idx) {
+    auto* ui = Ui(self->win);
+    auto* source = TocRowAt(ui, ev->drag.ix);
+    if (source && source == ev->drag.data && ev->el.h > 0) {
+        auto edit = BookmarkDropZone((ev->y - ev->el.y) / ev->el.h);
+        DropPdfBookmark(self->win, source, TocRowAt(ui, idx), edit);
+        gp::Notify(cx);
+    }
 }
 
 struct TocRowsUser {
@@ -2596,6 +2621,9 @@ struct TocRowsUser {
     gp::Listener click = {};
     gp::Listener down = {};
     gp::Listener hover = {};
+    gp::Listener drop = {};
+    gp::Listener drag = {};
+    TocItem* source = nullptr;
     bool hasFocus = false;
 };
 
@@ -2624,6 +2652,25 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
                       ->OnClick(gp::ListenerArg(u->click, i))
                       ->OnMouseDown(gp::ListenerArg(u->down, i))
                       ->OnHover(gp::ListenerArg(u->hover, i));
+    if (u->drag.IsValid() && item->id > 0) {
+        row->OnDrag(GStrL("pdf-bookmark"), i, item)
+            ->OnDragMove(u->drag)
+            ->OnDrop(GStrL("pdf-bookmark"), gp::ListenerArg(u->drop, i));
+        float y = cx->win->mouseY - ui->tocView.y + ui->tocScrollY - ui->tocRows[i].top;
+        if (u->source && y >= 0 && y < rowDy) {
+            auto edit = BookmarkDropZone(y / rowDy);
+            if (CanDropPdfBookmark(u->source, item, edit)) {
+                gp::Rgba color = ToGpui(SysHighlightBgColor());
+                if (edit == PdfBookmarkEdit::MoveBefore) {
+                    row->BorderT(2, color);
+                } else if (edit == PdfBookmarkEdit::MoveAfter) {
+                    row->BorderB(2, color);
+                } else {
+                    row->Border(2, color);
+                }
+            }
+        }
+    }
     Color bgCol, txtCol;
     TreeRowColors(isSel || isMatch, isSel && u->hasFocus, &bgCol, &txtCol);
     if (!(isSel && u->hasFocus) && item->color != kColorUnset) {
@@ -2740,6 +2787,28 @@ static gp::El* BuildTocPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
     rows->click = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowClick, 0);
     rows->down = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowDown, 0);
     rows->hover = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowHover, 0);
+    auto* tab = win->CurrentTab();
+    if (tab && !win->tocFilteredTree && CanAccessDisk() && EngineMupdfIsPdf(tab->GetEngine())) {
+        rows->drag = gp::ListenTo(ui->view, &SidebarView::OnBookmarkDrag);
+        rows->drop = gp::ListenTo(ui->view, &SidebarView::OnBookmarkDrop, 0);
+        auto* drag = gp::WindowActiveDrag(cx);
+        float x = cx->win->mouseX - ui->tocView.x;
+        float y = cx->win->mouseY - ui->tocView.y;
+        if (drag && cx->win->pressedMoved && str::Eq(FromGpui(drag->kind), StrL("pdf-bookmark")) && x >= 0 &&
+            x < ui->tocView.w && y >= 0 && y < ui->tocView.h && TocRowAt(ui, drag->ix) == drag->data) {
+            rows->source = TocRowAt(ui, drag->ix);
+            int dir = y < TreeRowDy() ? -1 : y >= ui->tocView.h - TreeRowDy() ? 1 : 0;
+            float limit = std::max(0.f, ui->tocListDy - ui->tocView.h);
+            if ((dir < 0 && ui->tocScrollY > 0) || (dir > 0 && ui->tocScrollY < limit)) {
+                u64 now = GetTickCount64();
+                if (now - ui->tocDragScrollTick >= 100) {
+                    ui->tocDragScrollTick = now;
+                    ui->tocScrollY = std::clamp(ui->tocScrollY + dir * TreeRowDy(), 0.f, limit);
+                }
+                gp::WindowRequestAnimationFrame(cx->win);
+            }
+        }
+    }
     rows->hasFocus = treeFocus.IsValid() && gp::FocusHandleIsFocused(cx->win, treeFocus);
     float rowH = nRows > 0 ? ui->tocRows[0].dy : TreeRowDy();
     gp::El* scroll = VirtualRows(cx, GStrL("toc-tree"), nRows, rowH, 0, ui->tocScrollY, TocListRow, rows, sizes)

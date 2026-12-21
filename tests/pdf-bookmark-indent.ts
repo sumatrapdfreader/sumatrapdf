@@ -6,7 +6,7 @@ import { ControlClient, ControlCommand, withControlledSumatra } from "./control.
 import { assemblePdf, EXE, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
 
 // 4 pages; bookmarks A, B, C, D to pages 1..4, all at the top level
-function makePdf(): string {
+export function makePdf(): string {
   const n = 4;
   const objs: string[] = [];
   const pageObj = (i: number) => 8 + i;

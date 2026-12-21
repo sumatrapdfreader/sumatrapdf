@@ -7218,24 +7218,43 @@ static int FixPdfBookmarkCounts(fz_context* ctx, pdf_obj* node, bool isRoot, int
 
 // Indent: obj becomes the last child of the bookmark before it. Outdent: it
 // goes after its parent, one level up; the bookmarks after it stay where they are
-static bool ShiftPdfBookmark(fz_context* ctx, pdf_document* doc, pdf_obj* obj, bool indent) {
+static bool MovePdfBookmark(fz_context* ctx, pdf_document* doc, pdf_obj* obj, pdf_obj* target, PdfBookmarkEdit edit) {
     pdf_obj* root = pdf_dict_getp(ctx, pdf_trailer(ctx, doc), "Root/Outlines");
     pdf_obj* parent = pdf_dict_get(ctx, obj, PDF_NAME(Parent));
-    pdf_obj* target = indent ? pdf_dict_get(ctx, obj, PDF_NAME(Prev)) : parent;
-    if (!root || !parent || !target || (!indent && pdf_to_num(ctx, parent) == pdf_to_num(ctx, root))) {
+    if (edit == PdfBookmarkEdit::Indent) {
+        target = pdf_dict_get(ctx, obj, PDF_NAME(Prev));
+        edit = PdfBookmarkEdit::MoveInto;
+    } else if (edit == PdfBookmarkEdit::Outdent) {
+        target = parent;
+        edit = PdfBookmarkEdit::MoveAfter;
+    }
+    if (!root || !parent || !target || !pdf_dict_get(ctx, target, PDF_NAME(Parent))) {
+        return false;
+    }
+    if ((edit == PdfBookmarkEdit::MoveBefore && !pdf_objcmp(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Next)), target)) ||
+        (edit == PdfBookmarkEdit::MoveAfter && !pdf_objcmp(ctx, pdf_dict_get(ctx, obj, PDF_NAME(Prev)), target)) ||
+        (edit == PdfBookmarkEdit::MoveInto && !pdf_objcmp(ctx, pdf_dict_get(ctx, target, PDF_NAME(Last)), obj))) {
         return false;
     }
     pdf_keep_obj(ctx, obj);
     pdf_keep_obj(ctx, target);
     fz_try(ctx) {
         UnlinkPdfBookmark(ctx, obj);
-        if (indent) {
+        if (edit == PdfBookmarkEdit::MoveInto) {
             AppendPdfBookmarkChild(ctx, target, obj);
             // open the new parent, so the moved bookmark stays in view
             int count = pdf_dict_get_int(ctx, target, PDF_NAME(Count));
             if (count < 0) {
                 pdf_dict_put_int(ctx, target, PDF_NAME(Count), -count);
             }
+        } else if (edit == PdfBookmarkEdit::MoveBefore) {
+            auto* p = pdf_dict_get(ctx, target, PDF_NAME(Parent));
+            auto* prev = pdf_dict_get(ctx, target, PDF_NAME(Prev));
+            pdf_dict_put(ctx, obj, PDF_NAME(Parent), p);
+            SetBookmarkLink(ctx, obj, PDF_NAME(Prev), prev);
+            pdf_dict_put(ctx, obj, PDF_NAME(Next), target);
+            pdf_dict_put(ctx, prev ? prev : p, prev ? PDF_NAME(Next) : PDF_NAME(First), obj);
+            pdf_dict_put(ctx, target, PDF_NAME(Prev), obj);
         } else {
             InsertPdfBookmarkAfter(ctx, target, obj);
         }
@@ -7317,13 +7336,14 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
             return SwapPdfBookmarks(ctx, obj, pdf_dict_get(ctx, obj, PDF_NAME(Next)));
         case PdfBookmarkEdit::Indent:
         case PdfBookmarkEdit::Outdent:
-            return ShiftPdfBookmark(ctx, doc, obj, edit == PdfBookmarkEdit::Indent);
+            return MovePdfBookmark(ctx, doc, obj, nullptr, edit);
         default:
             return false;
     }
 }
 
-bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos) {
+bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos,
+                           int targetId) {
     if (!EngineMupdfIsPdf(engine)) {
         return false;
     }
@@ -7337,6 +7357,22 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
     Vec<int> path;
     if (edit != PdfBookmarkEdit::Add && (id <= 0 || !FindPdfBookmarkPath(e->outline, id, ordinal, path, 0))) {
         return false;
+    }
+    Vec<int> targetPath;
+    if (edit == PdfBookmarkEdit::MoveBefore || edit == PdfBookmarkEdit::MoveAfter ||
+        edit == PdfBookmarkEdit::MoveInto) {
+        ordinal = 0;
+        if (targetId <= 0 || !FindPdfBookmarkPath(e->outline, targetId, ordinal, targetPath, 0)) {
+            return false;
+        }
+        // A prefix match would move a subtree into itself.
+        int i = 0;
+        while (i < len(path) && i < len(targetPath) && path[i] == targetPath[i]) {
+            i++;
+        }
+        if (i == len(path)) {
+            return false;
+        }
     }
     if ((edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::SetPage) &&
         (pageNo < 1 || pageNo > e->PageCount())) {
@@ -7355,7 +7391,13 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
         if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
             iter = fz_new_outline_iterator(ctx, e->_doc);
         }
-        ok = ApplyPdfBookmarkEdit(ctx, e, iter, path, edit, title, pageNo, pos);
+        if (len(targetPath)) {
+            auto* obj = PdfBookmarkAt(ctx, e->pdfdoc, path);
+            auto* target = PdfBookmarkAt(ctx, e->pdfdoc, targetPath);
+            ok = obj && MovePdfBookmark(ctx, e->pdfdoc, obj, target, edit);
+        } else {
+            ok = ApplyPdfBookmarkEdit(ctx, e, iter, path, edit, title, pageNo, pos);
+        }
         if (ok) {
             pdf_end_operation(ctx, e->pdfdoc);
         } else {

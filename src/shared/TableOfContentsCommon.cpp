@@ -123,6 +123,7 @@ struct PdfBookmarkInput {
     // where on the page the view is (page coordinates; negative: unset)
     PointF pos;
     int revision;
+    int targetId = 0;
     ~PdfBookmarkInput() { SafeEngineRelease(&engine); }
 };
 
@@ -139,7 +140,7 @@ static void ApplyPdfBookmarkInput(PdfBookmarkInput* data, Str title) {
         return;
     }
     MainWindow* win = tab->win;
-    if (!EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page, data->pos)) {
+    if (!EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page, data->pos, data->targetId)) {
         ShowTemporaryNotification(win, Tr("Could not edit bookmark"), kNotif5SecsTimeOut);
         return;
     }
@@ -150,6 +151,43 @@ static void ApplyPdfBookmarkInput(PdfBookmarkInput* data, Str title) {
         SetTocVisibility(win, true);
     }
     ToolbarUpdateStateForWindow(win, true);
+}
+
+bool CanDragPdfBookmark(MainWindow* win, TocItem* item) {
+    auto* tab = win->CurrentTab();
+    return tab && !win->tocFilteredTree && item && !IsTocFavorite(item) && CanAccessDisk() &&
+           EngineCanEditBookmark(tab->GetEngine(), item->id, PdfBookmarkEdit::MoveInto);
+}
+
+bool CanDropPdfBookmark(TocItem* source, TocItem* target, PdfBookmarkEdit edit) {
+    if (!source || !target || source->id <= 0 || target->id <= 0 || IsTocFavorite(source) || IsTocFavorite(target)) {
+        return false;
+    }
+    for (auto* p = target; p; p = p->parent) {
+        if (p == source) {
+            return false;
+        }
+    }
+    if (edit == PdfBookmarkEdit::MoveBefore) {
+        return source->next != target;
+    }
+    if (edit == PdfBookmarkEdit::MoveAfter) {
+        return target->next != source;
+    }
+    return edit == PdfBookmarkEdit::MoveInto && (source->parent != target || source->next);
+}
+
+void DropPdfBookmark(MainWindow* win, TocItem* source, TocItem* target, PdfBookmarkEdit edit) {
+    if (!CanDropPdfBookmark(source, target, edit) || !CanDragPdfBookmark(win, source) ||
+        !CanDragPdfBookmark(win, target)) {
+        return;
+    }
+    auto* tab = win->CurrentTab();
+    auto* engine = tab->GetEngine();
+    auto* data =
+        new PdfBookmarkInput{tab, engine, edit, source->id, 0, {}, EnginePdfBookmarkRevision(engine), target->id};
+    engine->AddRef();
+    ApplyPdfBookmarkInput(data, {});
 }
 
 // The top-left of the view on `page`, so a bookmark goes back to where the

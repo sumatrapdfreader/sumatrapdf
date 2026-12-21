@@ -1304,6 +1304,130 @@ static LRESULT CALLBACK WndProcTocFilterEdit(HWND hwnd, UINT msg, WPARAM wp, LPA
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+// Keep TVS_DISABLEDRAGDROP: the native drag detector runs a nested message
+// loop. Capture editable rows ourselves and navigate only on a plain click.
+struct BookmarkDrag {
+    MainWindow* win;
+    HTREEITEM source = nullptr;
+    HTREEITEM target = nullptr;
+    POINT start{};
+    POINT pt{};
+    bool dragging = false;
+    PdfBookmarkEdit edit{};
+    RECT mark{};
+};
+
+static void UpdateBookmarkDrop(HWND hwnd, BookmarkDrag* drag, bool scroll) {
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    auto* tv = drag->win->tocTreeView;
+    HTREEITEM target = nullptr;
+    RECT mark{};
+    if (PtInRect(&client, drag->pt)) {
+        int edge = TreeView_GetItemHeight(hwnd);
+        if (scroll && (drag->pt.y < edge || drag->pt.y >= client.bottom - edge)) {
+            SendMessageW(hwnd, WM_VSCROLL, drag->pt.y < edge ? SB_LINEUP : SB_LINEDOWN, 0);
+        }
+        TVHITTESTINFO hit{};
+        hit.pt = drag->pt;
+        auto h = TreeView_HitTest(hwnd, &hit);
+        RECT row{};
+        if (h && TreeView_GetItemRect(hwnd, h, &row, FALSE)) {
+            int quarter = (row.bottom - row.top) / 4;
+            auto edit = PdfBookmarkEdit::MoveInto;
+            if (hit.pt.y < row.top + quarter) {
+                edit = PdfBookmarkEdit::MoveBefore;
+                row.bottom = row.top + 2;
+            } else if (hit.pt.y >= row.bottom - quarter) {
+                edit = PdfBookmarkEdit::MoveAfter;
+                row.top = row.bottom - 2;
+            }
+            if (CanDropPdfBookmark((TocItem*)tv->GetTreeItemByHandle(drag->source),
+                                   (TocItem*)tv->GetTreeItemByHandle(h), edit)) {
+                target = h;
+                mark = row;
+                drag->edit = edit;
+            }
+        }
+    }
+    if (!EqualRect(&mark, &drag->mark)) {
+        InvalidateRect(hwnd, &drag->mark, FALSE);
+        InvalidateRect(hwnd, &mark, FALSE);
+    }
+    drag->mark = mark;
+    drag->target = target;
+    SetCursor(LoadCursorW(nullptr, target ? IDC_HAND : IDC_NO));
+}
+
+static LRESULT CALLBACK BookmarkDragProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
+    auto* drag = (BookmarkDrag*)data;
+    auto* win = drag->win;
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, BookmarkDragProc, id);
+        delete drag;
+    } else if (msg == WM_LBUTTONDOWN && !HasTocFilter(win) && !(wp & (MK_SHIFT | MK_CONTROL))) {
+        TVHITTESTINFO hit{};
+        hit.pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        auto h = TreeView_HitTest(hwnd, &hit);
+        if (h && (hit.flags & (TVHT_ONITEM | TVHT_ONITEMRIGHT))) {
+            auto* item = (TocItem*)win->tocTreeView->GetTreeItemByHandle(h);
+            if (CanDragPdfBookmark(win, item)) {
+                SetFocus(hwnd);
+                drag->source = h;
+                drag->start = hit.pt;
+                SetCapture(hwnd);
+                return 0;
+            }
+        }
+    } else if (drag->source) {
+        if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == TVM_DELETEITEM ||
+            (msg == WM_KEYDOWN && wp == VK_ESCAPE)) {
+            KillTimer(hwnd, id);
+            InvalidateRect(hwnd, &drag->mark, FALSE);
+            *drag = BookmarkDrag{win};
+            if (GetCapture() == hwnd) {
+                ReleaseCapture();
+            }
+            if (msg == WM_KEYDOWN) {
+                return 0;
+            }
+        } else if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP) {
+            drag->pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (!drag->dragging && (abs(drag->pt.x - drag->start.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                                    abs(drag->pt.y - drag->start.y) >= GetSystemMetrics(SM_CYDRAG))) {
+                drag->dragging = true;
+                SetTimer(hwnd, id, 100, nullptr);
+            }
+            if (drag->dragging) {
+                UpdateBookmarkDrop(hwnd, drag, false);
+            }
+            if (msg == WM_LBUTTONUP) {
+                BookmarkDrag drop = *drag;
+                ReleaseCapture(); // WM_CAPTURECHANGED clears the drag before the tree is rebuilt
+                auto* tv = win->tocTreeView;
+                auto* source = (TocItem*)tv->GetTreeItemByHandle(drop.source);
+                if (!drop.dragging) {
+                    TreeView_SelectItem(hwnd, drop.source);
+                    GoToTocTreeItem(win, source, true);
+                } else if (drop.target) {
+                    DropPdfBookmark(win, source, (TocItem*)tv->GetTreeItemByHandle(drop.target), drop.edit);
+                }
+            }
+            return 0;
+        } else if (msg == WM_TIMER && wp == id && drag->dragging) {
+            UpdateBookmarkDrop(hwnd, drag, true);
+            return 0;
+        } else if (msg == WM_PAINT && drag->target) {
+            LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
+            HDC dc = GetDC(hwnd);
+            FrameRect(dc, &drag->mark, GetSysColorBrush(COLOR_HIGHLIGHT));
+            ReleaseDC(hwnd, dc);
+            return result;
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
 // The Bookmarks and Thumbnails views; a sidebar panel shows them (SidebarPanel.cpp)
 // the visible bookmark rows, for tests: "OK rowDy=18 width=240 wrap=1", then
 // "row y=0 dy=36 title=..." each (#1139)
@@ -1363,6 +1487,7 @@ void CreateToc(MainWindow* win) {
     treeView->Create(args);
     ReportIf(!treeView->hwnd);
     win->tocTreeView = treeView;
+    SetWindowSubclass(treeView->hwnd, BookmarkDragProc, NextSubclassId(), (DWORD_PTR) new BookmarkDrag{win});
 
     // the filter edit over the tree, which takes the remaining height
     auto* vbox = new VBox();

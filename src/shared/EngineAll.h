@@ -288,14 +288,17 @@ enum class PdfBookmarkEdit {
     MoveUp,
     MoveDown,
     Indent,
-    Outdent
+    Outdent,
+    MoveBefore,
+    MoveAfter,
+    MoveInto
 };
 bool EngineCanEditBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit);
 // pos: where on pageNo the bookmark goes to (page coordinates); a negative x
 // or y leaves that one unset (keep the reader's horizontal position / the
 // page top)
 bool EngineEditPdfBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit, Str title, int pageNo,
-                           PointF pos = PointF(-1, -1));
+                           PointF pos = PointF(-1, -1), int targetId = 0);
 int EnginePdfBookmarkRevision(EngineBase*);
 void EngineRefreshPdfBookmarks(EngineBase*, const Func0& onChanged);
 
