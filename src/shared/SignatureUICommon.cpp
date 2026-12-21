@@ -170,6 +170,167 @@ void GoToSignature(MainWindow* win, const PdfSigEntry* e) {
     }
 }
 
+// EngineMupdf writes the signature report in English: it is also built in the
+// previewer DLLs, which have no translations, and tests read it. These are its
+// lines (without the leading spaces), translated here when shown.
+static const Str kSigLineTemplates[] = {
+    // fixed lines first, so "Signed by: (unknown)" doesn't match "Signed by: %s"
+    TrN("Locks the document: no changes allowed after this signature"),
+    TrN("Only permitted signature validation data, document timestamps or additional signatures were added after "
+        "signing."),
+    TrN("Only permitted signature validation data or document timestamps were added after signing."),
+    TrN("Only permitted additional signatures were added after signing."),
+    TrN("The document was changed since the signature was applied."),
+    TrN("The document wasn't changed since the signature was applied."),
+    TrN("Source of trust: European Union Trusted List (EUTL)"),
+    TrN("Source of trust: Windows Certificate Store"),
+    TrN("Source of trust: none"),
+    TrN("The certificate says it is qualified, but the EU Trusted List isn't downloaded."),
+    TrN("Revocation: the certificate was revoked."),
+    TrN("Revocation: the certificate was revoked, but only after this signature was made."),
+    TrN("Revocation: the certificate wasn't revoked."),
+    TrN("Revocation: not checked, no revocation data is available."),
+    TrN("This signature is LTV enabled."),
+    TrN("This signature isn't LTV enabled."),
+    TrN("not signed"),
+    TrN("Timestamp certificate:"),
+    TrN("User certificate:"),
+    TrN("Signed by: (unknown)"),
+    TrN("The time and date displayed is from the secure time & date server."),
+    TrN("This timestamp couldn't be verified."),
+    TrN("The time and date displayed is from the user device."),
+    TrN("The signature was validated as of the secure (timestamp) time."),
+    TrN("The signature was validated as of the current time."),
+    TrN("The certificate isn't valid at that time, and no trusted timestamp proves the signature was made while it "
+        "was."),
+    TrN("Included Time Stamp:"),
+    TrN("This timestamp couldn't be verified, so this time proves nothing."),
+    TrN("The signed files couldn't be checked: their digest algorithm isn't supported."),
+    TrN("The signer's certificate wasn't valid at the signature time."),
+    TrN("The signer's certificate doesn't chain to a trusted root."),
+    TrN("Integrity protection:"),
+    // lines with values
+    TrN("The certificate says it is qualified, but the EU Trusted List (last checked on %s) doesn't confirm it."),
+    TrN("This is an advanced electronic signature with a qualified certificate, based on EU Trusted List information "
+        "last checked on %s."),
+    TrN("This is a Qualified Electronic Signature according to EU Regulation 910/2014, based on EU Trusted List "
+        "information last checked on %s."),
+    TrN("This is a Qualified Electronic Seal according to EU Regulation 910/2014, based on EU Trusted List information "
+        "last checked on %s."),
+    TrN("Status: %s"),
+    TrN("This signature isn't LTV enabled and expires after: %s"),
+    TrN("Signature level: %s"),
+    TrN("Signature %d (document timestamp):"),
+    TrN("Signature %d (page %d):"),
+    TrN("Signature %d:"),
+    TrN("Signed by: %s"),
+    TrN("Signature time: %s"),
+    TrN("Certificate issued by: %s"),
+    TrN("Certificate valid from %s to %s"),
+    TrN("Hash algorithm: %s"),
+    TrN("Signature algorithm: %s"),
+    TrN("Document hash: %s"),
+    TrN("Policy ID: %s"),
+    TrN("Seal: %s"),
+    TrN("Format: %s"),
+    TrN("reason: %s"),
+    TrN("location: %s"),
+    TrN("contact: %s"),
+    TrN("%d files aren't covered by the protection, e.g. %s."),
+    TrN("The signature couldn't be checked: %s."),
+    TrN("The package has the files it had when it was protected (%d files)."),
+    TrN("The document wasn't changed after it was signed (%d files checked)."),
+    TrN("The signer's certificate chains to the trusted root %s."),
+    TrN("%s was changed or removed after signing."),
+    TrN("%s is missing."),
+    TrN("Certified: %s"),
+    TrN("%d later signature(s) were added; the bytes this signature covers are intact."),
+};
+
+// values EngineMupdf puts in a line of the report: listed only so they get
+// translated, TranslateSigLineTemp() translates them with GetTranslation()
+__unused static const Str kSigLineValues[] = {
+    TrN("no changes allowed"),
+    TrN("form filling and signing allowed"),
+    TrN("form filling, signing and annotations allowed"),
+};
+
+// splits tmpl at its %s / %d; true if line has that shape, the values in args
+static bool MatchSigTemplate(Str tmpl, Str line, StrVec& args) {
+    StrVec parts;
+    int start = 0;
+    for (int i = 0; i + 1 < len(tmpl); i++) {
+        if (tmpl.s[i] == '%' && (tmpl.s[i + 1] == 's' || tmpl.s[i + 1] == 'd')) {
+            parts.Append(Str(tmpl.s + start, i - start));
+            start = i + 2;
+            i++;
+        }
+    }
+    parts.Append(Str(tmpl.s + start, len(tmpl) - start));
+    int nParts = len(parts);
+    if (nParts == 1) {
+        return str::Eq(line, tmpl);
+    }
+    Str first = parts.At(0);
+    Str last = parts.At(nParts - 1);
+    // str::StartsWith/EndsWith are false for an empty prefix/suffix
+    bool firstOk = len(first) == 0 || str::StartsWith(line, first);
+    bool lastOk = len(last) == 0 || str::EndsWith(line, last);
+    if (!firstOk || !lastOk || len(line) < len(first) + len(last)) {
+        return false;
+    }
+    int pos = len(first);
+    int end = len(line) - len(last);
+    for (int i = 1; i < nParts; i++) {
+        int valEnd = end;
+        if (i < nParts - 1) {
+            Str sep = parts.At(i);
+            Str rest = Str(line.s + pos, end - pos);
+            int idx = str::IndexOf(rest, sep);
+            if (len(sep) == 0 || idx < 0) {
+                return false;
+            }
+            valEnd = pos + idx;
+            args.Append(Str(line.s + pos, valEnd - pos));
+            pos = valEnd + len(sep);
+        } else {
+            args.Append(Str(line.s + pos, valEnd - pos));
+        }
+    }
+    return true;
+}
+
+// one line of EngineMupdf's signature report, in the UI language
+static TempStr TranslateSigLineTemp(Str line) {
+    StrVec args;
+    for (Str tmpl : kSigLineTemplates) {
+        args.Reset();
+        if (!MatchSigTemplate(tmpl, line, args)) {
+            continue;
+        }
+        Str tr = trans::GetTranslation(tmpl);
+        // the status is itself one of EngineMupdf's sentences
+        bool isStatus = str::Eq(tmpl, StrL("Status: %s")) || str::Eq(tmpl, StrL("Certified: %s"));
+        str::Builder out;
+        int argNo = 0;
+        for (int i = 0; i < len(tr); i++) {
+            if (tr.s[i] == '%' && i + 1 < len(tr) && (tr.s[i + 1] == 's' || tr.s[i + 1] == 'd') && argNo < len(args)) {
+                Str arg = args.At(argNo++);
+                out.Append(isStatus ? trans::GetTranslation(arg) : arg);
+                i++;
+                continue;
+            }
+            out.AppendChar(tr.s[i]);
+        }
+        return ToStrTemp(out);
+    }
+    return str::DupTemp(line);
+}
+
+Str SigStatusForDisplay(Str status) {
+    return trans::GetTranslation(status);
+}
+
 // the lines of `all` that aren't in `validity`, without the signature's header
 static void AppendSignerInfo(str::Builder& out, Str all, Str validity, Str nl) {
     StrVec lines;
@@ -183,7 +344,7 @@ static void AppendSignerInfo(str::Builder& out, Str all, Str validity, Str nl) {
         if (str::EndsWith(line, StrL(":"))) {
             continue;
         }
-        out.Append(line);
+        out.Append(TranslateSigLineTemp(line));
         out.Append(nl);
     }
 }
@@ -193,7 +354,7 @@ static void AppendLines(str::Builder& out, Str text, Str nl) {
     Split(&lines, text, StrL("\n"), true);
     for (Str line : lines) {
         str::TrimWsBoth(line);
-        out.Append(line);
+        out.Append(TranslateSigLineTemp(line));
         out.Append(nl);
     }
 }

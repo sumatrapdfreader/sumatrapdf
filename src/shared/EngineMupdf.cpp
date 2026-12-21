@@ -52,6 +52,7 @@ float sumatra_ocr_rotation(fz_context*, const fz_pixmap*, int allocatorActive);
 #include "Settings.h"
 #include "Ocr.h"
 #include "EngineMupdf.h"
+#include "Translations.h"
 
 static Mutex gWebDocStyleMutex;
 static WebDocStyle gMarkdownStyle;
@@ -10727,31 +10728,31 @@ static void AppendVerdict(str::Builder& s, PdfSigSummary* sum, PdfSigEntry* entr
     bool qualified = false;
     if (isDocTs) {
         if (provenTime > 0 && trusted) {
-            status = StrL("Valid document timestamp.");
+            status = TrN("Valid document timestamp.");
         } else {
-            status = StrL("Validity unknown: the document timestamp couldn't be verified.");
+            status = TrN("Validity unknown: the document timestamp couldn't be verified.");
             unknown = true;
         }
     } else if (digErr != PDF_SIGNATURE_ERROR_OKAY) {
-        status = StrL("Invalid: the signed part of the document doesn't match the signature.");
+        status = TrN("Invalid: the signed part of the document doesn't match the signature.");
         invalid = true;
     } else if (chain.revocation == PKCS7_REV_REVOKED) {
-        status = StrL("Invalid: the signer's certificate was revoked.");
+        status = TrN("Invalid: the signer's certificate was revoked.");
         invalid = true;
     } else if (!trusted) {
-        status = StrL("Validity unknown: the signer's identity couldn't be verified.");
+        status = TrN("Validity unknown: the signer's identity couldn't be verified.");
         unknown = true;
     } else if (unexpectedEdit) {
-        status = StrL("Validity unknown: the document was changed after this signature.");
+        status = TrN("Validity unknown: the document was changed after this signature.");
         unknown = true;
     } else if (level == SigLevel::QualifiedESig) {
-        status = StrL("Valid qualified electronic signature.");
+        status = TrN("Valid qualified electronic signature.");
         qualified = true;
     } else if (level == SigLevel::QualifiedESeal) {
-        status = StrL("Valid qualified electronic seal.");
+        status = TrN("Valid qualified electronic seal.");
         qualified = true;
     } else {
-        status = StrL("Valid signature.");
+        status = TrN("Valid signature.");
     }
     s.Append(fmt("  Status: %s\n", status));
     if (entry) {
@@ -11200,19 +11201,19 @@ static PdfSigEntry* OfdSigEntry(fz_context* ctx, const ofd_signature_info* info,
 
     Str status;
     if (integrity && filesAdded) {
-        status = StrL("Invalid: files were added to the package after it was protected.");
+        status = TrN("Invalid: files were added to the package after it was protected.");
     } else if (integrity && filesChanged) {
-        status = StrL("Invalid: files were removed from the package after it was protected.");
+        status = TrN("Invalid: files were removed from the package after it was protected.");
     } else if (filesChanged || hashChanged) {
-        status = StrL("Invalid: the signed part of the document doesn't match the signature.");
+        status = TrN("Invalid: the signed part of the document doesn't match the signature.");
     } else if (badSignature) {
-        status = StrL("Invalid: the signature doesn't match the signer's certificate.");
+        status = TrN("Invalid: the signature doesn't match the signer's certificate.");
     } else if (!intact) {
-        status = StrL("Validity unknown: the signature couldn't be checked.");
+        status = TrN("Validity unknown: the signature couldn't be checked.");
     } else if (!valid) {
-        status = StrL("Validity unknown: the signer's identity couldn't be verified.");
+        status = TrN("Validity unknown: the signer's identity couldn't be verified.");
     } else {
-        status = StrL("Valid signature.");
+        status = TrN("Valid signature.");
     }
 
     str::Builder validity;

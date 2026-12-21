@@ -15,6 +15,7 @@
 extern char** environ;
 #endif
 #include "PDFScript.h"
+#include "Translations.h"
 
 static StrVec gScriptNames;
 static StrVec gScriptSources;
@@ -281,7 +282,7 @@ void StartPDFScript(Str script, const StrVec& args, const Func1<PDFScriptResult*
     task->onDone = onDone;
     ThreadHandle thread = StartThread(MkFunc0(RunPDFScriptTask, task), StrL("PDFScript"));
     if (!thread) {
-        task->result->output = str::Dup(StrL("Could not start script runner."));
+        task->result->output = str::Dup(Tr("Could not start script runner."));
         uitask::Post(MkFunc0(FinishPDFScript, task));
         return;
     }

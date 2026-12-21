@@ -109,7 +109,7 @@ void SignaturesCtrl::DrawRow(DrawItemEvent* ev) {
     gfx->DrawText(len(e->signer) > 0 ? e->signer : Tr("Unknown signer"), rcText, gfxTextEllipsis | gfxTextVCenter, font,
                   col);
     Color subCol = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : AccentColor(col, 40);
-    gfx->DrawText(e->status, rcStatus, gfxTextEllipsis | gfxTextVCenter, font, subCol);
+    gfx->DrawText(SigStatusForDisplay(e->status), rcStatus, gfxTextEllipsis | gfxTextVCenter, font, subCol);
 }
 
 void SignaturesCtrl::OnSelected() {
@@ -479,7 +479,8 @@ bool SignatureWnd::Create(MainWindow* w, const PdfSigEntry* e) {
     auto* icon = new VirtIconButton();
     icon->pixmap = VerdictPixmap(e->verdict, DpiScale(kSigBarIconDx + 6));
     head->AddChild(icon);
-    VirtText* statusTxt = NewSigCaption(e->status, DlgUiFont(kSigStatusFontPx), SigVerdictColor(e->verdict));
+    VirtText* statusTxt =
+        NewSigCaption(SigStatusForDisplay(e->status), DlgUiFont(kSigStatusFontPx), SigVerdictColor(e->verdict));
     head->AddChild(statusTxt, 1);
 
     Edit::CreateArgs editArgs;

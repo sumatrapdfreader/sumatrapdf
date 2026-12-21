@@ -1844,7 +1844,7 @@ static void SetFrameTitleForTab(WindowTab* tab, bool needRefresh) {
     Str titlePath = tab->displayName ? Str(tab->displayName) : tab->filePath;
     // the Home tab has no file; name it like its tab (issue #6367)
     if (tab->IsAboutTab()) {
-        titlePath = StrL("Home");
+        titlePath = Tr("Home");
     }
     if (tab->IsHexTab()) {
         titlePath = tab->GetTabTitle();
@@ -12545,15 +12545,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 } else if (tab->filePath && CouldBePDFDoc(tab)) {
                     TempStr outline = EngineMupdfGetPdfOutline(tab->filePath);
                     if (outline) {
-                        tab->hwndPDFOutline = ShowTextInWindow(StrL("Document Outline"), outline, &tab->hwndPDFOutline);
+                        tab->hwndPDFOutline = ShowTextInWindow(Tr("Document Outline"), outline, &tab->hwndPDFOutline);
                     }
                 } else {
                     TocTree* tocTree = tab->ctrl->GetToc();
                     if (tocTree && tocTree->root) {
                         str::Builder s;
                         TocItemToText(s, tocTree->root, 0);
-                        tab->hwndPDFOutline =
-                            ShowTextInWindow(StrL("Document Outline"), ToStr(s), &tab->hwndPDFOutline);
+                        tab->hwndPDFOutline = ShowTextInWindow(Tr("Document Outline"), ToStr(s), &tab->hwndPDFOutline);
                     }
                 }
             }

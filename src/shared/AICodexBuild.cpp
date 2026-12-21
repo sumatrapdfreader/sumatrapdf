@@ -266,7 +266,7 @@ static TempStr CodexErrorMessageTemp(Str line) {
         }
     }
     if (len(message) == 0) {
-        return str::DupTemp(StrL("Codex failed without an error message"));
+        return str::DupTemp(Tr("Codex failed without an error message"));
     }
     return message;
 }

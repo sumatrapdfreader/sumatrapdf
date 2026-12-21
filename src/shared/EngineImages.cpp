@@ -31,6 +31,7 @@ extern "C" {
 #include "EngineBase.h"
 #include "EngineAll.h"
 #include "CachedObjects.h"
+#include "Translations.h"
 
 Kind kindEngineImage = "engineImage";
 Kind kindEngineImageDir = "engineImageDir";
@@ -1634,7 +1635,7 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     }
 
     if (GetExifInt(parser, ExifProp::Flash, intVal)) {
-        AddProp(propsOut, DocProp::Flash, (intVal & 1) ? StrL("Yes") : StrL("No"));
+        AddProp(propsOut, DocProp::Flash, (intVal & 1) ? TrN("Yes") : TrN("No"));
     }
 
     if (GetExifInt(parser, ExifProp::Orientation, intVal)) {
@@ -1643,9 +1644,9 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
 
     if (GetExifInt(parser, ExifProp::ExposureProgram, intVal)) {
         static const Str exposurePrograms[] = {
-            StrL("Not defined"),       StrL("Manual"),           StrL("Normal program"),
-            StrL("Aperture priority"), StrL("Shutter priority"), StrL("Creative program"),
-            StrL("Action program"),    StrL("Portrait mode"),    StrL("Landscape mode"),
+            TrN("Not defined"),       TrN("Manual"),           TrN("Normal program"),
+            TrN("Aperture priority"), TrN("Shutter priority"), TrN("Creative program"),
+            TrN("Action program"),    TrN("Portrait mode"),    TrN("Landscape mode"),
         };
         if (intVal >= 0 && intVal < dimof(exposurePrograms)) {
             AddProp(propsOut, DocProp::ExposureProgram, exposurePrograms[intVal]);
@@ -1653,16 +1654,16 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     }
 
     if (GetExifInt(parser, ExifProp::MeteringMode, intVal)) {
-        static const Str meteringModes[] = {StrL("Unknown"), StrL("Average"),    StrL("Center Weighted Average"),
-                                            StrL("Spot"),    StrL("Multi Spot"), StrL("Pattern"),
-                                            StrL("Partial")};
+        static const Str meteringModes[] = {TrN("Unknown"), TrN("Average"),    TrN("Center Weighted Average"),
+                                            TrN("Spot"),    TrN("Multi Spot"), TrN("Pattern"),
+                                            TrN("Partial")};
         if (intVal >= 0 && intVal < dimof(meteringModes)) {
             AddProp(propsOut, DocProp::MeteringMode, meteringModes[intVal]);
         }
     }
 
     if (GetExifInt(parser, ExifProp::WhiteBalance, intVal)) {
-        AddProp(propsOut, DocProp::WhiteBalance, intVal == 0 ? StrL("Auto") : StrL("Manual"));
+        AddProp(propsOut, DocProp::WhiteBalance, intVal == 0 ? TrN("Auto") : TrN("Manual"));
     }
 
     if (GetExifFloat(parser, ExifProp::ExposureBiasValue, fVal)) {
@@ -1674,11 +1675,11 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     }
 
     if (GetExifInt(parser, ExifProp::ResolutionUnit, intVal)) {
-        Str unitStr = StrL("unknown");
+        Str unitStr = TrN("unknown");
         if (intVal == 2) {
-            unitStr = StrL("inches");
+            unitStr = TrN("inches");
         } else if (intVal == 3) {
-            unitStr = StrL("centimeters");
+            unitStr = TrN("centimeters");
         }
         AddProp(propsOut, DocProp::ResolutionUnit, unitStr);
     }
@@ -1687,7 +1688,7 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     AddExifStringProp(propsOut, DocProp::DateTime, parser, ExifProp::DateTime);
 
     if (GetExifInt(parser, ExifProp::YCbCrPositioning, intVal)) {
-        AddProp(propsOut, DocProp::YCbCrPositioning, intVal == 1 ? StrL("centered") : StrL("co-sited"));
+        AddProp(propsOut, DocProp::YCbCrPositioning, intVal == 1 ? TrN("centered") : TrN("co-sited"));
     }
 
     AddExifStringProp(propsOut, DocProp::ExifVersion, parser, ExifProp::ExifVersion);
@@ -1717,19 +1718,19 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
             Str name;
         };
         static const LightSourceName names[] = {
-            {1, StrL("Daylight")},
-            {2, StrL("Fluorescent")},
-            {3, StrL("Tungsten")},
-            {4, StrL("Flash")},
-            {9, StrL("Fine weather")},
-            {10, StrL("Cloudy weather")},
-            {11, StrL("Shade")},
-            {17, StrL("Standard light A")},
-            {18, StrL("Standard light B")},
-            {19, StrL("Standard light C")},
-            {255, StrL("Other")},
+            {1, TrN("Daylight")},
+            {2, TrN("Fluorescent")},
+            {3, TrN("Tungsten")},
+            {4, TrN("Flash")},
+            {9, TrN("Fine weather")},
+            {10, TrN("Cloudy weather")},
+            {11, TrN("Shade")},
+            {17, TrN("Standard light A")},
+            {18, TrN("Standard light B")},
+            {19, TrN("Standard light C")},
+            {255, TrN("Other")},
         };
-        Str lightStr = StrL("Unknown");
+        Str lightStr = TrN("Unknown");
         for (const auto& entry : names) {
             if (entry.value == intVal) {
                 lightStr = entry.name;
@@ -1743,11 +1744,11 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     AddExifStringProp(propsOut, DocProp::FlashpixVersion, parser, ExifProp::FlashpixVersion);
 
     if (GetExifInt(parser, ExifProp::ColorSpace, intVal)) {
-        Str csStr = StrL("Unknown");
+        Str csStr = TrN("Unknown");
         if (intVal == 1) {
             csStr = StrL("sRGB");
         } else if (intVal == 0xFFFF) {
-            csStr = StrL("Uncalibrated");
+            csStr = TrN("Uncalibrated");
         }
         AddProp(propsOut, DocProp::ColorSpace, csStr);
     }
@@ -1764,7 +1765,7 @@ static void AddParsedExifProperties(Str data, const ExifParser& parser, Props& p
     }
 
     if (GetExifInt(parser, ExifProp::SceneType, intVal) && intVal == 1) {
-        AddProp(propsOut, DocProp::SceneType, StrL("A directly photographed image"));
+        AddProp(propsOut, DocProp::SceneType, TrN("A directly photographed image"));
     }
 }
 

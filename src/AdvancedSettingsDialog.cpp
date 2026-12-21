@@ -1682,7 +1682,7 @@ void RestrictedUseWnd::UpdateButtons() {
 
 void RestrictedUseWnd::UpdateSelection() {
     int idx = listBox->GetCurrentSelection();
-    commentText->SetText(idx >= 0 ? RestrictedUseFeatureDescription(idx) : Str());
+    commentText->SetText(idx >= 0 ? Tr(RestrictedUseFeatureDescription(idx)) : Str());
 }
 
 void RestrictedUseWnd::ToggleSelected() {

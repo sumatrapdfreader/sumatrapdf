@@ -721,7 +721,7 @@ static WindowTab* InsertHomeTab(MainWindow* win, int idx, HomeTabKind kind, bool
     WindowTab* homeTab = NewHomeTab(win, kind);
     bool isPinned = kind == HomeTabKind::Pinned;
     TabInfo* newTab = new TabInfo();
-    newTab->text = str::Dup(StrL("Home"));
+    newTab->text = str::Dup(Tr("Home"));
     newTab->tooltip = {};
     newTab->isPinned = isPinned;
     newTab->canClose = true;

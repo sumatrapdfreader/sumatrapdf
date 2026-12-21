@@ -83,6 +83,31 @@ static void RemoveAIChatPanelUi(MainWindow* win) {
     }
 }
 
+/*
+the providers' effort / sandbox choices (optionItems), translated when shown:
+TrN("Low")
+TrN("Medium")
+TrN("High")
+TrN("Max")
+TrN("Read-only")
+TrN("Workspace write")
+TrN("Full access")
+*/
+
+static void PopulateOptionCombo(MainWindow* win, AIChatProvider* p) {
+    if (!win->aiChatOptionCombo || !p || !p->optionItems) {
+        return;
+    }
+    StrVec items;
+    const char* s = p->optionItems;
+    while (*s) {
+        Str raw = Str(s);
+        items.Append(trans::GetTranslation(raw));
+        s += raw.len + 1;
+    }
+    win->aiChatOptionCombo->SetItems(items);
+}
+
 // The chat page and its markdown-it.min.js are both served to WebView2 from the
 // provider's virtual host (https://<provider>/). NavigateToString/SetHtml does
 // not reliably load in the current WebView2 runtime (the page stays blank),
@@ -376,6 +401,11 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
             wcsncpy_s(ui->cueText, dimof(ui->cueText), CWStrTemp(cue), _TRUNCATE);
             InvalidateRect(win->aiChatInput->hwnd, nullptr, TRUE);
         }
+        TempWStr cueW = ToWStrTemp(cue);
+        AIChatPanelUi* ui = GetAIChatPanelUi(win);
+        wcsncpy_s(ui->cueText, dimof(ui->cueText), cueW.s ? cueW.s : L"", _TRUNCATE);
+        SendMessageW(win->aiChatInput->hwnd, EM_SETCUEBANNER, TRUE, (LPARAM)cueW.s);
+        InvalidateRect(win->aiChatInput->hwnd, nullptr, TRUE);
     }
     if (win->aiChatSessionCombo) {
         EnableWindow(win->aiChatSessionCombo->hwnd, enableInput);
@@ -661,7 +691,7 @@ static void SendAIChatMessage(MainWindow* win) {
     TempStr exePath = p->FindExecutableTemp();
     if (len(exePath) == 0) {
         AIChatLog(p->logger, StrL("error"), fmt("Cannot find %s executable", p->exeName));
-        WebViewAddError(win, fmt("Cannot find %s. Is %s installed?", p->exeName, p->name));
+        WebViewAddError(win, fmt(Tr("Cannot find %s. Is %s installed?").s, p->exeName, p->name));
         SetAIChatWorking(win, false);
         return;
     }
@@ -691,7 +721,7 @@ static void SendAIChatMessage(MainWindow* win) {
     AIChatProcessLaunchResult launch;
     if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch)) {
         AIChatLog(p->logger, StrL("error"), fmt("Failed to launch %s process", p->exeName));
-        WebViewAddError(win, fmt("Failed to launch %s. Is it installed and in PATH?", p->exeName));
+        WebViewAddError(win, fmt(Tr("Failed to launch %s. Is it installed and in PATH?").s, p->exeName));
         SetAIChatWorking(win, false);
         return;
     }
@@ -989,7 +1019,7 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
         HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
     }
     if (win->aiChatOptionCombo) {
-        win->aiChatOptionCombo->SetItemsSeqStrings(p->optionItems);
+        PopulateOptionCombo(win, p);
     }
     ApplyAIChatSettingsToUI(win);
     UpdateAIChatPanelTitle(win, 0);
@@ -1217,7 +1247,7 @@ void CreateAIChatPanel(MainWindow* win) {
     // send / stop buttons (send shown when idle in Win11; stop shown when working)
     AIChatPanelUi* ui = GetAIChatPanelUi(win);
     {
-        auto* b = NewThemedButton(win->hwndAiChatBox, StrL("Send"), font, true);
+        auto* b = NewThemedButton(win->hwndAiChatBox, Tr("Send"), font, true);
         b->onClick = MkFunc0(SendAIChatMessage, win);
         b->SetIsVisible(ThemeIsWin11());
         if (ThemeIsWin11()) {

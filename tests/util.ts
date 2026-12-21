@@ -421,7 +421,11 @@ export function writeAppdata(name: string, settings: string): string {
   const dir = tmpPath(name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const body = settings.endsWith("\n") ? settings : `${settings}\n`;
+  let body = settings.endsWith("\n") ? settings : `${settings}\n`;
+  // tests check English text: without this the UI follows the Windows language
+  if (!/^\s*UiLanguage\s*=/m.test(body)) {
+    body = `UiLanguage = en\n${body}`;
+  }
   writeFileSync(join(dir, "SumatraPDF-settings.txt"), body);
   return dir;
 }

@@ -39,6 +39,7 @@ extern "C" {
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
 #include "EngineMupdf.h"
+#include "Translations.h"
 
 // True when this widget is a signature field the document's author left for
 // someone to sign, i.e. a signature field with no signature in it yet. Its
@@ -424,7 +425,8 @@ void ListWindowsSigningCertificates(StrVec& thumbprints, StrVec& labels) {
         if (cert->pCertInfo) {
             FileTimeToSystemTime(&cert->pCertInfo->NotAfter, &st);
         }
-        TempStr label = st.wYear ? fmt("%s (expires %04d-%02d-%02d)", name, st.wYear, st.wMonth, st.wDay) : name;
+        TempStr label =
+            st.wYear ? fmt("%s (%s %04d-%02d-%02d)", name, Tr("expires"), st.wYear, st.wMonth, st.wDay) : name;
         thumbprints.Append(Str(hex, 40));
         labels.Append(label);
     }

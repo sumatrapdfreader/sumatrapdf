@@ -37,6 +37,7 @@ void SigBarColors(SigVerdict, Color* bg, Color* txt);
 bool SigBarWanted(MainWindow*);
 void GoToSignature(MainWindow*, const PdfSigEntry*);
 TempStr SignatureDialogTextTemp(const PdfSigEntry*, Str nl);
+Str SigStatusForDisplay(Str status);
 void CheckTabSignatures(WindowTab*);
 
 // implemented by each app
