@@ -5847,8 +5847,10 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
         HideAnnotationHoverOverlay(win);
         // cancel now, while win->ctrl still matches this tab: RemoveTab nulls
         // win->ctrl before LoadModelIntoTab cancels it, and the toolbar update
-        // would then see the newly selected tab loaded but no win->ctrl
+        // would then see the newly selected tab loaded but no win->ctrl.
+        // Same for leaving content edit.
         CancelAnnotationPlacement(win);
+        ExitContentEdit(win);
         if (!TabStillInWindow(win, tab)) {
             return;
         }
