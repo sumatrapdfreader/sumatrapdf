@@ -747,6 +747,11 @@ body.win11 .table-wrap tr:last-child td { border-bottom: none; }
 body.win11 .table-wrap tr > :first-child { border-left: none; }
 body.win11 .table-wrap tr > :last-child { border-right: none; }
 body.win11 hr { border-top-color: var(--card-stroke); margin: 0.9em 0; }
+.math-display { display: block; overflow-x: auto; text-align: center; padding: 8px 10px;
+  margin: 0.5em 0 0.7em 0; }
+body.win11 .math-display { background: var(--code-bg); border: 1px solid var(--card-stroke); border-radius: 4px; }
+math { font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', serif; font-size: 1.04em; }
+.math-display math { font-size: 1.1em; }
 html:has(> body.win11)::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
 html:has(> body.win11)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 html:has(> body.win11)::-webkit-scrollbar-track { background: transparent; }
@@ -812,9 +817,236 @@ function addError(text) {
   chatDiv.appendChild(d);
   scrollToBottom();
 }
+)";
+
+static const char* kAIChatMathJs = R"(var MATH_NS = 'http://www.w3.org/1998/Math/MathML';
+var TEX_SYMS = {
+  alpha:'\u03b1', beta:'\u03b2', gamma:'\u03b3', delta:'\u03b4', epsilon:'\u03f5', varepsilon:'\u03b5',
+  zeta:'\u03b6', eta:'\u03b7', theta:'\u03b8', vartheta:'\u03d1', iota:'\u03b9', kappa:'\u03ba',
+  lambda:'\u03bb', mu:'\u03bc', nu:'\u03bd', xi:'\u03be', pi:'\u03c0', varpi:'\u03d6', rho:'\u03c1',
+  sigma:'\u03c3', tau:'\u03c4', upsilon:'\u03c5', phi:'\u03d5', varphi:'\u03c6', chi:'\u03c7',
+  psi:'\u03c8', omega:'\u03c9',
+  Gamma:'\u0393', Delta:'\u0394', Theta:'\u0398', Lambda:'\u039b', Xi:'\u039e', Pi:'\u03a0',
+  Sigma:'\u03a3', Upsilon:'\u03a5', Phi:'\u03a6', Psi:'\u03a8', Omega:'\u03a9',
+  cdot:'\u00b7', times:'\u00d7', div:'\u00f7', pm:'\u00b1', mp:'\u2213', le:'\u2264', leq:'\u2264',
+  ge:'\u2265', geq:'\u2265', ne:'\u2260', neq:'\u2260', approx:'\u2248', equiv:'\u2261', sim:'\u223c',
+  propto:'\u221d', infty:'\u221e', partial:'\u2202', nabla:'\u2207', sum:'\u2211', prod:'\u220f',
+  int:'\u222b', iint:'\u222c', oint:'\u222e', degree:'\u00b0', deg:'deg',
+  to:'\u2192', rightarrow:'\u2192', leftarrow:'\u2190', Rightarrow:'\u21d2', Leftarrow:'\u21d0',
+  leftrightarrow:'\u2194', Leftrightarrow:'\u21d4', mapsto:'\u21a6',
+  forall:'\u2200', exists:'\u2203', in:'\u2208', notin:'\u2209', subset:'\u2282', subseteq:'\u2286',
+  cup:'\u222a', cap:'\u2229', land:'\u2227', lor:'\u2228', neg:'\u00ac',
+  ldots:'\u2026', cdots:'\u22ef', dots:'\u2026', prime:'\u2032', perp:'\u22a5', parallel:'\u2225',
+  angle:'\u2220', triangle:'\u25b3', bullet:'\u2022', star:'\u22c6', circ:'\u2218'
+};
+var TEX_FUNCS = new Set(['sin','cos','tan','cot','sec','csc','arcsin','arccos','arctan',
+  'sinh','cosh','tanh','log','ln','lg','exp','lim','max','min','sup','inf','det','mod']);
+function mel(tag, attrs) {
+  var el = document.createElementNS(MATH_NS, tag);
+  if (attrs) { for (var k in attrs) el.setAttribute(k, attrs[k]); }
+  return el;
+}
+function mtxt(tag, text, attrs) {
+  var el = mel(tag, attrs);
+  el.textContent = text;
+  return el;
+}
+function texToMathML(src, display) {
+  var i = 0, n = src.length;
+  function skipWs() { while (i < n && /\s/.test(src[i])) i++; }
+  function readGroupText() {
+    skipWs();
+    if (src[i] === '{') {
+      i++;
+      var depth = 1, s = '';
+      while (i < n && depth > 0) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}') { depth--; if (depth === 0) { i++; break; } }
+        s += src[i++];
+      }
+      return s;
+    }
+    return i < n ? src[i++] : '';
+  }
+  function parseAtom() {
+    skipWs();
+    if (i >= n) return null;
+    var ch = src[i];
+    if (ch === '{') { i++; var r = parseSeq('}'); if (src[i] === '}') i++; return r; }
+    if (ch === '\\') {
+      i++;
+      if (i >= n) return mtxt('mo', '\\');
+      var c = src[i];
+      if (c === ' ' || c === ',' || c === ';' || c === ':') { i++; return mel('mspace', { width: c === ',' ? '0.18em' : '0.28em' }); }
+      if (c === '!' ) { i++; return mel('mspace', { width: '0' }); }
+      if (c === '{' || c === '}' || c === '$' || c === '_' || c === '#' || c === '&') { i++; return mtxt('mo', c); }
+      if (c === '\\') { i++; return mtxt('mo', '\u21b5'); }
+      var cmd = '';
+      while (i < n && /[A-Za-z]/.test(src[i])) cmd += src[i++];
+      if (cmd === 'left' || cmd === 'right' || cmd === 'big' || cmd === 'Big' || cmd === 'bigg' || cmd === 'Bigg') {
+        skipWs();
+        if (src[i] === '.') { i++; return mel('mrow'); }
+        if (src[i] === '\\') return parseAtom();
+        return i < n ? mtxt('mo', src[i++]) : mel('mrow');
+      }
+      if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac') {
+        var num = parseAtom() || mel('mrow');
+        var den = parseAtom() || mel('mrow');
+        var f = mel('mfrac'); f.appendChild(num); f.appendChild(den); return f;
+      }
+      if (cmd === 'sqrt') {
+        skipWs();
+        if (src[i] === '[') {
+          i++;
+          var idx = parseSeq(']');
+          if (src[i] === ']') i++;
+          var body = parseAtom() || mel('mrow');
+          var rt = mel('mroot'); rt.appendChild(body); rt.appendChild(idx); return rt;
+        }
+        var sq = mel('msqrt'); sq.appendChild(parseAtom() || mel('mrow')); return sq;
+      }
+      if (cmd === 'text' || cmd === 'textrm' || cmd === 'mathrm' || cmd === 'operatorname' || cmd === 'mbox') {
+        return mtxt('mtext', readGroupText());
+      }
+      if (cmd === 'mathbf' || cmd === 'boldsymbol' || cmd === 'bm') {
+        var bf = parseAtom() || mel('mrow'); bf.setAttribute('mathvariant', 'bold'); return bf;
+      }
+      if (cmd === 'mathit') {
+        var it = parseAtom() || mel('mrow'); it.setAttribute('mathvariant', 'italic'); return it;
+      }
+      if (cmd === 'vec' || cmd === 'overline' || cmd === 'bar' || cmd === 'hat' || cmd === 'tilde') {
+        var ov = mel('mover', { accent: 'true' });
+        ov.appendChild(parseAtom() || mel('mrow'));
+        var acc = cmd === 'vec' ? '\u2192' : cmd === 'hat' ? '\u005e' : cmd === 'tilde' ? '\u007e' : '\u00af';
+        ov.appendChild(mtxt('mo', acc));
+        return ov;
+      }
+      if (cmd === 'underline') {
+        var un = mel('munder');
+        un.appendChild(parseAtom() || mel('mrow'));
+        un.appendChild(mtxt('mo', '_'));
+        return un;
+      }
+      if (cmd === 'quad' || cmd === 'qquad') { return mel('mspace', { width: cmd === 'quad' ? '1em' : '2em' }); }
+      if (cmd === 'cdotp') return mtxt('mo', '\u00b7');
+      if (TEX_SYMS[cmd]) {
+        var sym = TEX_SYMS[cmd];
+        var isId = /^[A-Za-z\u0370-\u03ff]$/.test(sym);
+        return mtxt(isId ? 'mi' : 'mo', sym);
+      }
+      if (TEX_FUNCS.has(cmd)) return mtxt('mi', cmd, { mathvariant: 'normal' });
+      return mtxt('mi', cmd || c);
+    }
+    if (/[0-9]/.test(ch)) {
+      var num = '';
+      while (i < n && /[0-9.,]/.test(src[i])) num += src[i++];
+      return mtxt('mn', num);
+    }
+    if (/[A-Za-z]/.test(ch)) { i++; return mtxt('mi', ch); }
+    if (ch === '-') { i++; return mtxt('mo', '\u2212'); }
+    i++;
+    return mtxt('mo', ch);
+  }
+  function parseFactor() {
+    var base = parseAtom();
+    if (!base) return null;
+    var sub = null, sup = null;
+    while (true) {
+      skipWs();
+      if (src[i] === '_' && !sub) { i++; sub = parseAtom() || mel('mrow'); }
+      else if (src[i] === '^' && !sup) { i++; sup = parseAtom() || mel('mrow'); }
+      else break;
+    }
+    if (sub && sup) { var ss = mel('msubsup'); ss.appendChild(base); ss.appendChild(sub); ss.appendChild(sup); return ss; }
+    if (sub) { var sb = mel('msub'); sb.appendChild(base); sb.appendChild(sub); return sb; }
+    if (sup) { var sp = mel('msup'); sp.appendChild(base); sp.appendChild(sup); return sp; }
+    return base;
+  }
+  function parseSeq(stop) {
+    var row = mel('mrow');
+    while (i < n) {
+      skipWs();
+      if (stop && src[i] === stop) break;
+      if (src[i] === '_' || src[i] === '^') { row.appendChild(mel('mi')); }
+      var node = parseFactor();
+      if (!node) break;
+      row.appendChild(node);
+    }
+    return row.childNodes.length === 1 ? row.firstChild : row;
+  }
+  var m = mel('math', { display: display ? 'block' : 'inline' });
+  m.appendChild(parseSeq(null));
+  return m;
+}
+function extractMath(src) {
+  var items = [];
+  function tok(tex, display) {
+    var id = items.length;
+    items.push({ tex: tex, display: display });
+    return 'SMATHTOK' + id + 'END';
+  }
+  // protect fenced and inline code spans before matching math delimiters
+  var code = [];
+  var s = src.replace(/```[\s\S]*?```|`[^`\n]*`/g, function(m) {
+    var id = code.length;
+    code.push(m);
+    return 'SCODETOK' + id + 'END';
+  });
+  s = s.replace(/\$\$([\s\S]+?)\$\$/g, function(_, t) { return tok(t.trim(), true); });
+  s = s.replace(/\\\[([\s\S]+?)\\\]/g, function(_, t) { return tok(t.trim(), true); });
+  s = s.replace(/\\\(([\s\S]+?)\\\)/g, function(_, t) { return tok(t.trim(), false); });
+  // inline $...$ (pandoc-like): not after a word char, no space or digit after
+  // the opening $, no space before the closing one and no word char after it,
+  // so prices ("$5-$10") and shell text ("$HOME/$USER") stay plain text
+  s = s.replace(/(^|[^\w\\$])\$(?![\s\d$])([^\n$]*?[^\s\\])\$(?![\w$])/g, function(_, pre, t) {
+    return pre + tok(t, false);
+  });
+  s = s.replace(/SCODETOK(\d+)END/g, function(_, id) { return code[Number(id)]; });
+  return { text: s, items: items };
+}
+function restoreMath(root, items) {
+  if (!items.length) return;
+  var re = /SMATHTOK(\d+)END/g;
+  var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  var nodes = [];
+  var tn;
+  while ((tn = walker.nextNode())) {
+    if (tn.nodeValue && tn.nodeValue.indexOf('SMATHTOK') !== -1) nodes.push(tn);
+  }
+  for (var node of nodes) {
+    var text = node.nodeValue;
+    var frag = document.createDocumentFragment();
+    var last = 0, match;
+    re.lastIndex = 0;
+    while ((match = re.exec(text)) !== null) {
+      if (match.index > last) frag.appendChild(document.createTextNode(text.slice(last, match.index)));
+      var item = items[Number(match[1])];
+      try {
+        var mathEl = texToMathML(item.tex, item.display);
+        if (item.display) {
+          var wrap = document.createElement('div');
+          wrap.className = 'math-display';
+          wrap.appendChild(mathEl);
+          frag.appendChild(wrap);
+        } else {
+          frag.appendChild(mathEl);
+        }
+      } catch (_) {
+        frag.appendChild(document.createTextNode(item.tex));
+      }
+      last = match.index + match[0].length;
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  }
+}
 function sanitizedMarkdown(markdown) {
+  // math and scrollable tables only in the Windows 11 themes; the classic
+  // themes render the markdown as before
+  var modern = document.body.classList.contains('win11');
+  var extracted = modern ? extractMath(markdown) : { text: markdown, items: [] };
   var t = document.createElement('template');
-  t.innerHTML = md.render(markdown);
+  t.innerHTML = md.render(extracted.text);
   var allowed = new Set(['A', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'S', 'EM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
                          'HR', 'LI', 'OL', 'P', 'PRE', 'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL']);
   var nodes = Array.from(t.content.querySelectorAll('*'));
@@ -838,17 +1070,17 @@ function sanitizedMarkdown(markdown) {
       }
     }
   }
-  // the Windows 11 themes: a wide table scrolls in its own frame
-  if (document.body.classList.contains('win11')) {
-    for (var tbl of Array.from(t.content.querySelectorAll('table'))) {
-      var tw = document.createElement('div');
-      tw.className = 'table-wrap';
-      tbl.replaceWith(tw);
-      tw.appendChild(tbl);
-    }
+  for (var tbl of modern ? Array.from(t.content.querySelectorAll('table')) : []) {
+    var tw = document.createElement('div');
+    tw.className = 'table-wrap';
+    tbl.replaceWith(tw);
+    tw.appendChild(tbl);
   }
+  restoreMath(t.content, extracted.items);
   return t.content;
-}
+})";
+
+static const char* kAIChatHtmlTail = R"(
 function appendText(text) {
   if (!currentBlock) {
     currentBlock = document.createElement('div');
@@ -980,7 +1212,8 @@ TempStr AIChatFormatChatHtmlTemp(Str virtualHost, Str bgColor) {
     if (ThemeIsWin11()) {
         bodyClass = str::JoinTemp(bodyClass, StrL(" win11"));
     }
-    return fmt(kAIChatHtmlFmt, host, cssVars, bodyClass);
+    TempStr head = fmt(kAIChatHtmlFmt, host, cssVars, bodyClass);
+    return str::JoinTemp(str::JoinTemp(head, Str(kAIChatMathJs)), Str(kAIChatHtmlTail));
 }
 #endif
 
