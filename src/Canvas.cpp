@@ -505,6 +505,22 @@ static void* volatile gScrollFrameHwnd = nullptr;
 static AtomicBool gScrollFramePending = 0;
 static HANDLE gScrollFrameWake = nullptr;
 
+static UINT SmoothScrollFallbackDelayMs(HWND hwnd) {
+    DWM_TIMING_INFO timingInfo{};
+    timingInfo.cbSize = sizeof(timingInfo);
+    LARGE_INTEGER qpcFrequency{};
+    if (SUCCEEDED(DwmGetCompositionTimingInfo(hwnd, &timingInfo)) &&
+        timingInfo.qpcRefreshPeriod.QuadPart > 0 && QueryPerformanceFrequency(&qpcFrequency) &&
+        qpcFrequency.QuadPart > 0) {
+        double refreshMs = 1000.0 * (double)timingInfo.qpcRefreshPeriod.QuadPart / (double)qpcFrequency.QuadPart;
+        if (refreshMs >= 1.0 && refreshMs <= 1000.0) {
+            return (UINT)(refreshMs + 0.5);
+        }
+    }
+    // DWM timing can be unavailable, e.g. when composition is disabled.
+    return 16;
+}
+
 static void SmoothScrollFrameThread() {
     for (;;) {
         WaitForSingleObject(gScrollFrameWake, INFINITE);
@@ -512,8 +528,10 @@ static void SmoothScrollFrameThread() {
             auto t = TimeGet();
             HRESULT hr = DwmFlush();
             if (FAILED(hr) || TimeSinceInMs(t) < 1) {
-                // no composition, or it doesn't wait (the display is off)
-                Sleep(10);
+                // DwmFlush may fail or return before a frame boundary. Use the
+                // monitor's cadence rather than a fixed 10 ms retry interval.
+                HWND hwnd = (HWND)gScrollFrameHwnd;
+                Sleep(SmoothScrollFallbackDelayMs(hwnd));
             }
             HWND hwnd = (HWND)gScrollFrameHwnd;
             if (hwnd && !AtomicBoolSwap(&gScrollFramePending, true)) {
