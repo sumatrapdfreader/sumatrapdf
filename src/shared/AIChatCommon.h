@@ -108,7 +108,7 @@ struct AIChatProvider {
     Str webViewDataDirPrefix;         // e.g. "ClaudeWebView"
     Str docUri;                       // documentation anchor for the not-installed dialog
     Str defaultModel;                 // fallback when the saved model isn't in the list
-    SeqStrings optionItems = nullptr; // items of the effort / sandbox combo
+    const Str* optionItems = nullptr; // items of the effort / sandbox combo
     int optionCount = 0;
     int optionDefault = 1;
     Str checkboxLabel; // "Skip Permissions" / "Always Approve" / "Skip Sandbox"

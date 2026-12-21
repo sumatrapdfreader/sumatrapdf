@@ -75,7 +75,25 @@ async function themeTitles(client: ControlClient, frame: number): Promise<string
   return out;
 }
 
+// -for-testing defaults to English but still honors an explicit UiLanguage.
+async function checkTestLanguage(setting: string, prefix: string): Promise<void> {
+  const dir = writeAppdata("test-ui-language", setting);
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, PDF]);
+  try {
+    await client.waitForRenderIdle();
+    const modes = await mouseModes(client, frame);
+    if (!modes.some((mode) => mode.title.startsWith(prefix))) {
+      throw new Error(`expected ${prefix} with ${setting || "no UiLanguage"}, got ${JSON.stringify(modes)}`);
+    }
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 export async function testit(): Promise<void> {
+  await checkTestLanguage("", "Mouse Mode:");
+  await checkTestLanguage("UiLanguage = cn", kModePrefix);
   const dir = writeAppdata("command-names-language", SETTINGS);
   const fails: string[] = [];
   const { proc, client, frame } = await launchControlled(["-appdata", dir, "-lang", "cn", PDF]);

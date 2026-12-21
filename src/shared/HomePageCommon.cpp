@@ -269,16 +269,17 @@ constexpr int kAboutCommitDigits = 6;
 void AboutSourceRow(Str* text, Str* url) {
     static Str gText;
     static Str gUrl;
-    if (str::IsNull(gText)) {
+    if (str::IsNull(gUrl)) {
         if (len(gitCommitId) > 0) {
             gText = str::Dup(Str(gitCommitId.s, std::min(len(gitCommitId), kAboutCommitDigits)));
             gUrl = str::Dup(fmt("https://github.com/sumatrapdfreader/sumatrapdf/commit/%s", gitCommitId));
         } else {
-            gText = str::Dup(StrL("local build"));
+            gText = {};
             gUrl = str::Dup(StrL("https://github.com/sumatrapdfreader/sumatrapdf"));
         }
     }
-    *text = gText;
+    // translated on each call: the UI language can change
+    *text = len(gText) == 0 ? Tr("local build") : gText;
     *url = gUrl;
 }
 
@@ -615,5 +616,5 @@ TempStr AboutVersionLineTemp() {
     built.len = std::max(0, len(built) - 3);
     Str channel = gIsPreReleaseBuild ? StrL(" pre-release") : StrL("");
     Str debug = gIsDebugBuild ? StrL(" debug") : StrL("");
-    return fmt("%s%s%s %s, built %s", currentVersion, channel, debug, BitnessStr(), built);
+    return fmt(Tr("%s%s%s %s, built %s").s, currentVersion, channel, debug, BitnessStr(), built);
 }

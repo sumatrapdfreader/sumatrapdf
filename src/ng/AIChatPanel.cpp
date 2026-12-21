@@ -286,7 +286,7 @@ static void ApplyAIChatSettingsToUI(MainWindow* win) {
 
     StrVec options;
     for (int i = 0; i < provider->optionCount; i++) {
-        options.Append(SeqStrByIndex(provider->optionItems, i));
+        options.Append(Tr(provider->optionItems[i]));
     }
     int optionIdx = provider->GetOption();
     if (optionIdx < 0 || optionIdx >= provider->optionCount) {
@@ -599,7 +599,7 @@ static void SendAIChatMessage(MainWindow* win) {
     TempStr exePath = provider->FindExecutableTemp();
     if (len(exePath) == 0) {
         AIChatLog(provider->logger, StrL("error"), fmt("Cannot find %s executable", provider->exeName));
-        WebViewAddError(win, fmt("Cannot find %s. Is %s installed?", provider->exeName, provider->name));
+        WebViewAddError(win, fmt(Tr("Cannot find %s. Is %s installed?").s, provider->exeName, provider->name));
         SetAIChatWorking(win, false);
         return;
     }
@@ -629,7 +629,7 @@ static void SendAIChatMessage(MainWindow* win) {
     AIChatProcessLaunchResult launch;
     if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch)) {
         AIChatLog(provider->logger, StrL("error"), fmt("Failed to launch %s process", provider->exeName));
-        WebViewAddError(win, fmt("Failed to launch %s. Is it installed and in PATH?", provider->exeName));
+        WebViewAddError(win, fmt(Tr("Failed to launch %s. Is it installed and in PATH?").s, provider->exeName));
         SetAIChatWorking(win, false);
         return;
     }

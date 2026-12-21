@@ -321,8 +321,9 @@ struct GrokBuildProvider : AIChatProvider {
         webViewDataDirPrefix = StrL("GrokWebView");
         docUri = StrL("/AI-Chat-with-document#grok-build");
         defaultModel = StrL("grok-4.5");
-        optionItems = "Low\0Medium\0High\0XHigh\0Max\0";
-        optionCount = 5;
+        static const Str options[] = {TrN("Low"), TrN("Medium"), TrN("High"), TrN("XHigh"), TrN("Max")};
+        optionItems = options;
+        optionCount = dimofi(options);
         optionDefault = 1;
         checkboxLabel = TrN("Always Approve");
     }

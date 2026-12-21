@@ -10,6 +10,7 @@ Str GetCurrentLangCode();
 void SetCurrentLangByCode(Str langCode);
 Str ValidateLangCode(Str langCode);
 
+// Returns s on a miss. Translated strings stay valid across language changes until Destroy().
 Str GetTranslation(Str s);
 Str GetLangCodeByIdx(int idx);
 Str GetLangNameByIdx(int idx);

@@ -19,6 +19,7 @@
 
 #include "ImageSaveCropResize.h"
 #include "ScreenshotCapture.h"
+#include "Translations.h"
 
 ScreenshotHost gScreenshotHost;
 
@@ -1031,7 +1032,7 @@ static void CopySelectedScreenshotToClipboard(HWND hwnd, ScreenshotOverlayData* 
     }
     auto& cs = data->captures[data->selected];
     bool ok = cs.bmp && CopyImageToClipboard(cs.bmp, false);
-    ShowOverlayStatus(hwnd, data, ok ? StrL("Copied to clipboard") : StrL("Copy failed"));
+    ShowOverlayStatus(hwnd, data, ok ? Tr("Copied to clipboard") : Tr("Copy failed"));
 }
 
 // Destroying the picker directly leaves its UI thread without keyboard focus.

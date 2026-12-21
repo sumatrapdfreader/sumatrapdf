@@ -1057,7 +1057,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         args.parent = hwnd;
         args.isMultiLine = false;
         args.withBorder = false;
-        args.cueText = StrL("Type a command");
+        args.cueText = Tr("Type a command");
         args.text = prefix;
         args.font = PaletteFont(kPaletteQueryFontPx);
         args.isRtl = IsUIRtl();
@@ -1354,7 +1354,7 @@ static TempStr UpdateCommandNameTemp(MainWindow* win, int cmdId, Str s) {
         isOn = gPredictiveRender;
     }
     if (isToggle) {
-        return str::JoinTemp(s, isOn ? StrL(": set to false") : StrL(": set to true"));
+        return str::JoinTemp(s, StrL(": "), isOn ? Tr("set to false") : Tr("set to true"));
     }
 
     // these two cycle through values rather than on and off, so they name what

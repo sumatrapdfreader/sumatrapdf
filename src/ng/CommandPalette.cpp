@@ -1027,7 +1027,7 @@ static TempStr UpdateCommandNameTemp(MainWindow* win, int cmdId, Str s) {
         isOn = gPredictiveRender;
     }
     if (isToggle) {
-        return str::JoinTemp(s, isOn ? StrL(": set to false") : StrL(": set to true"));
+        return str::JoinTemp(s, StrL(": "), isOn ? Tr("set to false") : Tr("set to true"));
     }
 
     // these cycle through values rather than on and off, so they name what

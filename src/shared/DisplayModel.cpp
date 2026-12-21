@@ -68,6 +68,7 @@
 #include "SumatraConfig.h"
 #include "PagePosition.h"
 #include "DisplayModel.h"
+#include "Translations.h"
 
 // if true, we pre-render the pages right before and after the visible pages
 bool gPredictiveRender = true;
@@ -1021,9 +1022,9 @@ static void ShowChapterLayoutProgress(ChapterLayoutProgressMsg* msg) {
     int pages = engine ? engine->PageCount() : msg->dm->PageCount();
     TempStr text;
     if (msg->finished) {
-        text = fmt("Chapters laid out: %d, %d pages", msg->total, pages);
+        text = fmt(Tr("Chapters laid out: %d, %d pages").s, msg->total, pages);
     } else {
-        text = fmt("Laying out chapters: %d / %d", msg->done, msg->total);
+        text = fmt(Tr("Laying out chapters: %d / %d").s, msg->done, msg->total);
     }
     gShowChapterLayoutNotifFn(msg->dm, text, msg->finished);
 }

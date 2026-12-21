@@ -8134,14 +8134,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 if (len(tab->filePath) > 0 && CouldBePDFDoc(tab)) {
                     TempStr outline = EngineMupdfGetPdfOutline(tab->filePath);
                     if (outline) {
-                        ShowTextInWindow(win, StrL("Document Outline"), outline);
+                        ShowTextInWindow(win, Tr("Document Outline"), outline);
                     }
                 } else {
                     TocTree* tocTree = tab->ctrl->GetToc();
                     if (tocTree && tocTree->root) {
                         str::Builder s;
                         TocItemToText(s, tocTree->root, 0);
-                        ShowTextInWindow(win, StrL("Document Outline"), ToStr(s));
+                        ShowTextInWindow(win, Tr("Document Outline"), ToStr(s));
                     }
                 }
             }

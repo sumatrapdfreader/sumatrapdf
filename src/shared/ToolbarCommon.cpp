@@ -192,7 +192,7 @@ static TempStr CustomCommandToolbarToolTipTemp(CustomCommand* cmd, Str fallback)
     if (!str::IsEmptyOrWhiteSpace(fallback)) {
         return fallback;
     }
-    return StrL("External Viewer");
+    return Tr("External Viewer");
 }
 
 // the strings are copies: a settings reload frees the shortcuts and custom

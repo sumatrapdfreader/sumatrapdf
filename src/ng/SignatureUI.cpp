@@ -218,7 +218,7 @@ void ShowSignatureDialog(MainWindow* win, int entryIdx) {
     const PdfSigEntry* e = res->entries[entryIdx];
     gSigDlg.win = win;
     gSigDlg.verdict = e->verdict;
-    gSigDlg.status = str::Dup(e->status);
+    gSigDlg.status = str::Dup(Tr(e->status));
     gSigDlg.certDer = str::Dup(e->certDer);
     gSigDlg.text = str::Dup(SignatureDialogTextTemp(e, StrL("\n")));
     auto* s = new gp::InputState();

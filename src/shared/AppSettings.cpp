@@ -769,8 +769,9 @@ bool LoadSettings() {
     if (trans::ValidateLangCode(gprefs->uiLanguage)) {
         SetCurrentLang(gprefs->uiLanguage);
     } else {
-        // guess the ui language on first start
-        str::ReplaceWithCopy(&gprefs->uiLanguage, trans::DetectUserLang());
+        // guess the ui language on first start. Tests check English text, so
+        // they don't follow the Windows language unless they set UiLanguage
+        str::ReplaceWithCopy(&gprefs->uiLanguage, gForTesting ? StrL("en") : trans::DetectUserLang());
     }
 
     gprefs->lastPrefUpdate = file::GetModificationTime(settingsPath);

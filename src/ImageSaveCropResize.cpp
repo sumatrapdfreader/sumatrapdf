@@ -30,6 +30,7 @@
 #include "ImageReader.h"
 #include "ImageSaveCropResize.h"
 #include "ImageSaveCropResizeCommon.h"
+#include "Translations.h"
 
 ImageEditHost gImageEditHost;
 
@@ -1272,7 +1273,7 @@ static void OnSave(ImageEditWindow* ew) {
     if (writeOriginal) {
         bool saved = file::WriteFile(dest, ew->originalData);
         if (!saved) {
-            WarnBox(ew->hwnd, StrL("Failed to save image"), StrL("Save Image"));
+            WarnBox(ew->hwnd, Tr("Failed to save image"), Tr("Save Image"));
             return;
         }
         HWND hwndParent = ew->hwndParent;
@@ -1303,7 +1304,7 @@ static void OnSave(ImageEditWindow* ew) {
         // save as-is
         result = ew->srcBitmap->Clone(0, 0, ew->imgW, ew->imgH, ew->srcBitmap->GetPixelFormat());
         if (!result) {
-            WarnBox(ew->hwnd, StrL("Failed to save image"), StrL("Save Image"));
+            WarnBox(ew->hwnd, Tr("Failed to save image"), Tr("Save Image"));
             return;
         }
     } else if (ew->mode == ImageEditMode::Crop) {
@@ -1335,7 +1336,7 @@ static void OnSave(ImageEditWindow* ew) {
     delete result;
 
     if (!saved) {
-        WarnBox(ew->hwnd, StrL("Failed to save image"), StrL("Save Image"));
+        WarnBox(ew->hwnd, Tr("Failed to save image"), Tr("Save Image"));
         return;
     }
     OptimizePngFileAsync(dest);
@@ -1371,7 +1372,7 @@ static void SwitchToSaveMode(ImageEditWindow* ew) {
     ew->cropH = ew->imgH;
     ew->newW = ew->imgW;
     ew->newH = ew->imgH;
-    HwndSetText(ew->hwnd, StrL("Save Image"));
+    HwndSetText(ew->hwnd, Tr("Save Image"));
     UpdateModeButtons(ew);
     UpdateSaveButtonText(ew);
     UpdateInfoLabel(ew);
@@ -1485,7 +1486,7 @@ static void SwitchToCropMode(ImageEditWindow* ew) {
     ew->cropY = 0;
     ew->cropW = ew->imgW;
     ew->cropH = ew->imgH;
-    HwndSetText(ew->hwnd, StrL("Crop Image"));
+    HwndSetText(ew->hwnd, Tr("Crop Image"));
     UpdateModeButtons(ew);
     UpdateSaveButtonText(ew);
     UpdateInfoLabel(ew);
@@ -1503,7 +1504,7 @@ static void SwitchToResizeMode(ImageEditWindow* ew) {
     ew->mode = ImageEditMode::Resize;
     ew->newW = ew->imgW;
     ew->newH = ew->imgH;
-    HwndSetText(ew->hwnd, StrL("Resize Image"));
+    HwndSetText(ew->hwnd, Tr("Resize Image"));
     UpdateModeButtons(ew);
     UpdateSaveButtonText(ew);
     UpdateInfoLabel(ew);
@@ -1572,7 +1573,7 @@ static void OnCopyButton(ImageEditWindow* ew) {
     }
     bool ok = CopyEditedImageToClipboard(ew);
     if (ew->staticInfoLabel) {
-        ew->staticInfoLabel->SetText(ok ? StrL("Copied to clipboard") : StrL("Copy failed"));
+        ew->staticInfoLabel->SetText(ok ? Tr("Copied to clipboard") : Tr("Copy failed"));
     }
     LayoutControls(ew);
     ew->copyStatusTimer = SetTimer(ew->hwnd, kCopyStatusTimerId, kCopyStatusTimeoutMs, nullptr);
@@ -2143,11 +2144,11 @@ void ShowImageEditWindow(HWND parent, ImageEditMode mode, Str filePath, Rendered
     HMODULE h = GetModuleHandleW(nullptr);
     Size winSize = CalcImageEditWindowSizeEx(parent, parent, fromRenderedBitmap, imgW, imgH, nullptr);
 
-    Str title = StrL("Save Image");
+    Str title = Tr("Save Image");
     if (mode == ImageEditMode::Crop) {
-        title = StrL("Crop Image");
+        title = Tr("Crop Image");
     } else if (mode == ImageEditMode::Resize) {
-        title = StrL("Resize Image");
+        title = Tr("Resize Image");
     }
     {
         CreateCustomArgs cargs;

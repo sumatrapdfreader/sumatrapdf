@@ -739,7 +739,7 @@ bool RunWithExe(WindowTab* tab, Str cmdLine, Str filter) {
     // TODO: this should be in ViewWithCustomExternalViewer()
     if (!file::Exists(exePath)) {
         TempStr msg =
-            fmt("External viewer executable not found: %s. Fix ExternalViewers in advanced settings.", exePath);
+            fmt(Tr("External viewer executable not found: %s. Fix ExternalViewers in advanced settings.").s, exePath);
         auto caption = Tr("Error");
 #ifdef SUMATRA_NG
         MsgBox(tab ? tab->win : nullptr, msg, caption, MbOk | MbIconError);

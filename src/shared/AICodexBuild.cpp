@@ -266,7 +266,7 @@ static TempStr CodexErrorMessageTemp(Str line) {
         }
     }
     if (len(message) == 0) {
-        return str::DupTemp(StrL("Codex failed without an error message"));
+        return str::DupTemp(Tr("Codex failed without an error message"));
     }
     return message;
 }
@@ -517,8 +517,9 @@ struct CodexBuildProvider : AIChatProvider {
         webViewDataDirPrefix = StrL("CodexWebView");
         docUri = StrL("/AI-Chat-with-document#openai-codex");
         defaultModel = StrL("gpt-5.5");
-        optionItems = "Read-only\0Workspace write\0Full access\0";
-        optionCount = 3;
+        static const Str options[] = {TrN("Read-only"), TrN("Workspace write"), TrN("Full access")};
+        optionItems = options;
+        optionCount = dimofi(options);
         optionDefault = 1;
         checkboxLabel = TrN("Skip Sandbox");
     }

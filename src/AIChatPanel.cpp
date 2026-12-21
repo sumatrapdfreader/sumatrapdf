@@ -595,7 +595,7 @@ static void SendAIChatMessage(MainWindow* win) {
     TempStr exePath = p->FindExecutableTemp();
     if (len(exePath) == 0) {
         AIChatLog(p->logger, StrL("error"), fmt("Cannot find %s executable", p->exeName));
-        WebViewAddError(win, fmt("Cannot find %s. Is %s installed?", p->exeName, p->name));
+        WebViewAddError(win, fmt(Tr("Cannot find %s. Is %s installed?").s, p->exeName, p->name));
         SetAIChatWorking(win, false);
         return;
     }
@@ -625,7 +625,7 @@ static void SendAIChatMessage(MainWindow* win) {
     AIChatProcessLaunchResult launch;
     if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch)) {
         AIChatLog(p->logger, StrL("error"), fmt("Failed to launch %s process", p->exeName));
-        WebViewAddError(win, fmt("Failed to launch %s. Is it installed and in PATH?", p->exeName));
+        WebViewAddError(win, fmt(Tr("Failed to launch %s. Is it installed and in PATH?").s, p->exeName));
         SetAIChatWorking(win, false);
         return;
     }
@@ -874,7 +874,11 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
         HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
     }
     if (win->aiChatOptionCombo) {
-        win->aiChatOptionCombo->SetItemsSeqStrings(p->optionItems);
+        StrVec options;
+        for (int i = 0; i < p->optionCount; i++) {
+            options.Append(Tr(p->optionItems[i]));
+        }
+        win->aiChatOptionCombo->SetItems(options);
     }
     ApplyAIChatSettingsToUI(win);
     UpdateAIChatPanelTitle(win, 0);

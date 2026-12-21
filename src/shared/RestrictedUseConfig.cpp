@@ -6,6 +6,7 @@
 #include "base/SquareTreeParser.h"
 #include "Permissions.h"
 #include "RestrictedUseConfig.h"
+#include "Translations.h"
 
 static const struct {
     Perm permission;
@@ -13,20 +14,20 @@ static const struct {
     Str description;
 } kRestrictedUseFeatures[] = {
     {Perm::InternetAccess, StrL("InternetAccess"),
-     StrL("Allow update checks, crash reports, and other Internet access.")},
+     TrN("Allow update checks, crash reports, and other Internet access.")},
     {Perm::DiskAccess, StrL("DiskAccess"),
-     StrL("Allow opening and saving files, recent files, and external applications.")},
+     TrN("Allow opening and saving files, recent files, and external applications.")},
     {Perm::SavePreferences, StrL("SavePreferences"),
-     StrL("Allow preferences, favorites, and file history to be saved.")},
+     TrN("Allow preferences, favorites, and file history to be saved.")},
     {Perm::RegistryAccess, StrL("RegistryAccess"),
-     StrL("Allow registry changes, including default PDF viewer registration.")},
-    {Perm::PrinterAccess, StrL("PrinterAccess"), StrL("Allow documents to be printed.")},
-    {Perm::CopySelection, StrL("CopySelection"), StrL("Allow document content to be selected and copied.")},
-    {Perm::FullscreenAccess, StrL("FullscreenAccess"), StrL("Allow fullscreen and presentation modes.")},
+     TrN("Allow registry changes, including default PDF viewer registration.")},
+    {Perm::PrinterAccess, StrL("PrinterAccess"), TrN("Allow documents to be printed.")},
+    {Perm::CopySelection, StrL("CopySelection"), TrN("Allow document content to be selected and copied.")},
+    {Perm::FullscreenAccess, StrL("FullscreenAccess"), TrN("Allow fullscreen and presentation modes.")},
     {Perm::AIChat, StrL("AIChat"),
-     StrL("Allow AI chat and AI translation features. Internet and disk access are also required.")},
+     TrN("Allow AI chat and AI translation features. Internet and disk access are also required.")},
     {Perm::CrashReports, StrL("CrashReports"),
-     StrL("Allow automatic crash and diagnostic report uploads. Internet access is also required.")},
+     TrN("Allow automatic crash and diagnostic report uploads. Internet access is also required.")},
 };
 
 static_assert(dimof(kRestrictedUseFeatures) == kRestrictedUseFeatureCount);
@@ -58,7 +59,7 @@ Str RestrictedUseFeatureDescription(int idx) {
     if (ReportIf(idx < 0 || idx >= RestrictedUseFeatureCount())) {
         return {};
     }
-    return kRestrictedUseFeatures[idx].description;
+    return Tr(kRestrictedUseFeatures[idx].description);
 }
 
 void LoadRestrictedUseConfig(RestrictedUseConfig& cfg, Str data, RestrictedUseFile file) {

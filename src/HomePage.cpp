@@ -132,15 +132,15 @@ struct AboutRow {
 };
 
 static AboutRow gAboutRows[] = {
-    {StrL("manual"), StrL("SumatraPDF manual"), StrL("https://www.sumatrapdfreader.org/docs/SumatraPDF-documentation")},
-    {StrL("version history"), StrL("What's new"), StrL("https://www.sumatrapdfreader.org/docs/Version-history")},
-    {StrL("website"), StrL("SumatraPDF website"), Str(kWebsiteURL)},
-    {StrL("forums"), StrL("SumatraPDF forums"), StrL("https://github.com/sumatrapdfreader/sumatrapdf/discussions")},
-    {StrL("licenses"), StrL("Various Open Source"),
+    {TrN("manual"), TrN("SumatraPDF manual"), StrL("https://www.sumatrapdfreader.org/docs/SumatraPDF-documentation")},
+    {TrN("version history"), TrN("What's new"), StrL("https://www.sumatrapdfreader.org/docs/Version-history")},
+    {TrN("website"), TrN("SumatraPDF website"), Str(kWebsiteURL)},
+    {TrN("forums"), TrN("SumatraPDF forums"), StrL("https://github.com/sumatrapdfreader/sumatrapdf/discussions")},
+    {TrN("licenses"), TrN("Various Open Source"),
      StrL("https://github.com/sumatrapdfreader/sumatrapdf/blob/master/AUTHORS")},
     // filled in by AboutSourceRow()
-    {StrL("source"), {}, {}},
-    {StrL("more software by me"), StrL("Sumatra File Manager"), StrL("https://sumatrafilemanager.com")},
+    {TrN("source"), {}, {}},
+    {TrN("more software by me"), StrL("Sumatra File Manager"), StrL("https://sumatrafilemanager.com")},
     {{}, StrL("Sumatra File Manager Web"), StrL("https://web.sumatrafilemanager.com")},
     {{}, {}, {}}};
 
@@ -290,7 +290,7 @@ AboutCtrl::AboutCtrl() {
     reportLinks[0] = addReportLink(CmdReportBug, StrL("aboutReportBug"));
     reportLinks[1] = addReportLink(CmdRequestFeature, StrL("aboutRequestFeature"));
     AboutRow& software = gAboutRows[kAboutSoftwareRow];
-    softwareHeader = new VirtText(software.leftTxt);
+    softwareHeader = new VirtText(Tr(software.leftTxt));
     AddChild(softwareHeader);
     for (int i = kAboutSoftwareRow; i < kAboutSoftwareEnd; i++) {
         auto* link = new VirtLink(gAboutRows[i].rightTxt);
@@ -326,11 +326,11 @@ void AboutCtrl::Sync() {
         AboutSourceRow(&source->rightTxt, &source->url);
         for (int i = 0; i < n; i++) {
             AboutRow* el = &gAboutRows[i];
-            auto* label = new VirtText(el->leftTxt);
+            auto* label = new VirtText(Tr(el->leftTxt));
             label->align = VirtTextAlign::Right;
             AddChild(label);
             VecAppend(labels, label);
-            auto* link = new VirtLink(el->rightTxt);
+            auto* link = new VirtLink(el == source ? el->rightTxt : Tr(el->rightTxt));
             link->SetTarget(el->url);
             link->SetTooltip(el->url);
             link->underlineOffsetY = kAboutLinkUnderlineDy;

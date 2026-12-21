@@ -553,7 +553,26 @@ static void AddImageProperties(EngineBase* engine, int pageNo, str::Builder& out
     out.Append(header);
     out.AppendChar('\n');
     for (int i = 0; i < nImageProps; i++) {
-        AppendPropTranslated(out, imageProps[i].prop, imageProps[i].val);
+        DocProp prop = imageProps[i].prop;
+        Str val = imageProps[i].val;
+        // these EXIF values are fixed words chosen by EngineImages (marked with
+        // TrN there); the others come from the file and stay as they are
+        switch (prop) {
+            case DocProp::Flash:
+            case DocProp::ExposureProgram:
+            case DocProp::MeteringMode:
+            case DocProp::WhiteBalance:
+            case DocProp::ResolutionUnit:
+            case DocProp::YCbCrPositioning:
+            case DocProp::LightSource:
+            case DocProp::ColorSpace:
+            case DocProp::SceneType:
+                val = trans::GetTranslation(val);
+                break;
+            default:
+                break;
+        }
+        AppendPropTranslated(out, prop, val);
     }
 }
 
@@ -561,7 +580,7 @@ void GetPropsText(DocController* ctrl, str::Builder& out) {
     ReportIf(!ctrl);
 
     Str path = gPluginMode ? gPluginURL : Str(ctrl->GetFilePath());
-    AppendProp(out, Tr("File:"), len(path) == 0 ? StrL("(not available)") : PathForDisplayTemp(path));
+    AppendProp(out, Tr("File:"), len(path) == 0 ? Tr("(not available)") : PathForDisplayTemp(path));
 
     DisplayModel* dm = ctrl->AsFixed();
     i64 fileSize = file::GetSize(path); // can be gPluginURL

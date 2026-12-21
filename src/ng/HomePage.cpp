@@ -963,11 +963,12 @@ static gp::El* AboutBoxEl(MainWindow* win, gp::Ctx* cx, bool withBorder) {
     AboutSourceRow(&source->rightTxt, &source->url);
     for (int i = 0; i < kAboutSoftwareRow; i++) {
         AboutRow* el = &gAboutRows[i];
-        labels->Child(gp::TextEl(cx->a, GpuiDup(cx->a, el->leftTxt))
+        labels->Child(gp::TextEl(cx->a, GpuiDup(cx->a, Tr(el->leftTxt)))
                           ->Font((float)kAboutTextFontPx)
                           ->Fg(ToGpui(colMuted))
                           ->H((float)kAboutRowDy));
-        values->Child(AboutLinkEl(win, cx, el->rightTxt, el->url, fmt("about-row-%d", i), i));
+        Str title = el == source ? el->rightTxt : Tr(el->rightTxt);
+        values->Child(AboutLinkEl(win, cx, title, el->url, fmt("about-row-%d", i), i));
     }
     box->Child(gp::Div(cx->a)->FlexRow()->Gap((float)kAboutColGap)->Child(labels)->Child(values));
 
@@ -991,7 +992,7 @@ static gp::El* AboutBoxEl(MainWindow* win, gp::Ctx* cx, bool withBorder) {
                         ->Child(reportLink(CmdRequestFeature, StrL("about-request-feature"))));
     }
     gp::El* software = gp::Div(cx->a)->FlexCol()->ItemsCenter()->Gap((float)kAboutSoftwareGap);
-    software->Child(gp::TextEl(cx->a, GpuiDup(cx->a, gAboutRows[kAboutSoftwareRow].leftTxt))
+    software->Child(gp::TextEl(cx->a, GpuiDup(cx->a, Tr(gAboutRows[kAboutSoftwareRow].leftTxt)))
                         ->Font((float)kAboutMetaFontPx)
                         ->Fg(ToGpui(colMuted))
                         ->H((float)kAboutMetaDy));

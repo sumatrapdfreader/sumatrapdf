@@ -3278,7 +3278,7 @@ static gp::El* BuildSignaturesPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slo
                         ->Fg(ToGpui(txtCol))
                         ->W(gp::kFill)
                         ->Truncate());
-        text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, e->status))
+        text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, Tr(e->status)))
                         ->Font(TreeFontPx())
                         ->Fg(ToGpui(AccentColor(txtCol, 40)))
                         ->W(gp::kFill)
