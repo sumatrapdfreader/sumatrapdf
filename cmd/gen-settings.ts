@@ -1,5 +1,5 @@
 // gen-settings.ts - replaces Go "-gen-settings" flag
-// Generates src/Settings.h, src/Settings.cpp, website HTML docs, and markdown docs from settings definitions
+// Generates src/Settings.h, src/Settings.cpp, the default settings fixture, and website docs.
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { gLangs } from "./regenerate-translation-languages.ts";
@@ -3071,6 +3071,47 @@ function initDefault(f: Field): string {
   throw new Error(`initDefault: unknown type '${typeName}'`);
 }
 
+// Match EscapeStr in src/base/SettingsUtil.cpp for SquareTree string values.
+function escapeSetting(s: string): string {
+  const prefix = /^[ \t\v\f]/.test(s) ? "$" : "";
+  const suffix = /[ \t\v\f\r\n]$/.test(s) ? "$" : "";
+  return (
+    prefix +
+    s
+      .replaceAll("$", () => "$$")
+      .replaceAll("\r", "$r")
+      .replaceAll("\n", "$n") +
+    suffix
+  );
+}
+
+// AppSettingsTest compares this byte-for-byte with SerializeStruct. Use the
+// original app's defaults and field order, including app-managed settings.
+function genDefaultSettings(): string {
+  const lines: string[] = [];
+  function emit(fields: Field[], indent: string) {
+    for (const f of fields) {
+      const type = f.Type.name;
+      if (f.NotSaved || type === "StructPtr") continue;
+      if (isComment(f)) {
+        lines.push(f.Comment ? indent + "# " + f.Comment : "");
+      } else if (type === "Struct" || type === "Array") {
+        lines.push(indent + f.Name + " [");
+        // Arrays start empty. Their fields describe an element, not a default entry.
+        if (type === "Struct") emit(f.Default, indent + "\t");
+        lines.push(indent + "]");
+      } else if (f.Type === Str || f.Type === Color) {
+        if (f.Default) lines.push(indent + f.Name + " = " + escapeSetting(f.Default));
+      } else if (f.Default != null) {
+        // A compact array with an explicit empty default still writes "Name = ".
+        lines.push(indent + initDefault(f));
+      }
+    }
+  }
+  emit(globalPrefs, "");
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+
 function buildStruct(struc: Field, built: Record<string, number>): string {
   const lines: string[] = [];
   const required: string[] = [];
@@ -3760,13 +3801,15 @@ export async function main(opts?: { formatOutput?: boolean }) {
   const [header, cpp] = genSettingsStruct();
   const settingsPath = join("src", "Settings.h");
   const settingsCppPath = join("src", "Settings.cpp");
+  const defaultsPath = join("docs", "test", "SumatraPDF-settings.txt");
+  writeFileMust(defaultsPath, genDefaultSettings());
   writeFileMust(settingsPath, header.replaceAll("\t", "    "));
   writeFileMust(settingsCppPath, cpp.replaceAll("\t", "    "));
   if (opts?.formatOutput !== false) {
     const rootDir = join(import.meta.dir, "..");
     await clangFormatFiles(rootDir, [settingsPath, settingsCppPath]);
   }
-  console.log(`Wrote '${settingsPath}' and '${settingsCppPath}'`);
+  console.log(`Wrote '${settingsPath}', '${settingsCppPath}' and '${defaultsPath}'`);
 
   // Generate settings markdown
   const mdPath = join(websiteDocsDir, "Advanced-options-settings.md");

@@ -2,8 +2,8 @@
    License: GPLv3 */
 
 // ng: settings round-trip. The settings file format is part of the port's
-// contract (agents.md), so the golden file in docs/test is orig's default
-// serialization and must survive a load + save unchanged.
+// contract (agents.md). cmd/gen-settings.ts generates the golden file in
+// docs/test from orig's defaults. It must survive a load + save unchanged.
 
 #include "base/Base.h"
 #include "base/File.h"
@@ -26,8 +26,10 @@ void AppSettingsTest() {
 
     // ng has no Windows scrollbars, so that orig default becomes smart
     TempStr expectLoaded = str::ReplaceTemp(golden, StrL("Scrollbars = windows"), StrL("Scrollbars = smart"));
-    // ng also sizes tabs to their names by default
+    // ng defaults to variable-width tabs and full-page thumbnails. Both
+    // settings retain the original app's values when loading its file.
     TempStr expect = str::ReplaceTemp(expectLoaded, StrL("TabsEqualWidth = true"), StrL("TabsEqualWidth = false"));
+    expect = str::ReplaceTemp(expect, StrL("ThumbnailsType = legacy"), StrL("ThumbnailsType = full"));
 
     // the defaults serialize to the golden file, with those substitutions
     Settings* def = NewSettings({});

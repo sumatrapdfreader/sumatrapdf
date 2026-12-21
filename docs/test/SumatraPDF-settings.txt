@@ -15,7 +15,7 @@ NoCaj2pdfConverterDownload = false
 HomePageSortByFrequentlyRead = false
 HomePageSortBy = opened
 HomePageViewMode = thumbnails
-ThumbnailsType = full
+ThumbnailsType = legacy
 ReloadModifiedDocuments = true
 ShowSignatureStatus = true
 TemporaryFileShowNotification = true
@@ -55,6 +55,7 @@ DisableLinks = false
 MouseMode = default
 ExplorerQuickLook = false
 RememberViewOffsetOnPageTurn = false
+PreviousPageAtBottom = false
 MouseWheelTurnsPage = false
 InvertMouseWheel = false
 ScrollEdgeTurnsPage = true
@@ -217,6 +218,7 @@ AntiGravity [
 
 CustomAI [
 	Name = Custom AI
+	AllowInsecureHTTP = false
 	ApiKeyEnv = CUSTOM_AI_API_KEY
 	IncludeCurrentPage = false
 	BgColor = #ffffff
