@@ -5187,6 +5187,57 @@ ParagraphBidi FirstStrongBidi(Str text) {
     return ParagraphBidi::Neutral;
 }
 
+bool HasStrongRight(Str text) {
+    for (int at = 0; at < len(text);) {
+        uint32_t scalar = 0;
+        int bytes = Utf8At(text, at, &scalar);
+        if (bytes <= 0) break;
+        at += bytes;
+        if (ParagraphBidiClass(scalar) == ParagraphBidi::Right) return true;
+    }
+    return false;
+}
+
+static bool IsBidiSpace(uint32_t scalar) {
+    return scalar == ' ' || scalar == '\t' || scalar == '\n' ||
+           scalar == '\r' || scalar == 0xa0 || scalar == 0x2028 ||
+           scalar == 0x2029;
+}
+
+ParagraphBidi MajorityBidi(Str text) {
+    int left = 0;
+    int right = 0;
+    ParagraphBidi first = ParagraphBidi::Neutral;
+    for (int at = 0; at < len(text);) {
+        uint32_t scalar = 0;
+        int bytes = Utf8At(text, at, &scalar);
+        if (bytes <= 0) break;
+        if (IsBidiSpace(scalar)) {
+            at += bytes;
+            continue;
+        }
+        ParagraphBidi word = ParagraphBidi::Neutral;
+        bool path = false;
+        while (at < len(text)) {
+            bytes = Utf8At(text, at, &scalar);
+            if (bytes <= 0 || IsBidiSpace(scalar)) break;
+            at += bytes;
+            path |= scalar == '/' || scalar == '\\';
+            if (word == ParagraphBidi::Neutral) {
+                ParagraphBidi kind = ParagraphBidiClass(scalar);
+                if (kind == ParagraphBidi::Left || kind == ParagraphBidi::Right)
+                    word = kind;
+            }
+        }
+        if (bytes <= 0) break;
+        if (path || word == ParagraphBidi::Neutral) continue;
+        if (first == ParagraphBidi::Neutral) first = word;
+        (word == ParagraphBidi::Right ? right : left)++;
+    }
+    if (left == right) return first;
+    return right > left ? ParagraphBidi::Right : ParagraphBidi::Left;
+}
+
 }
 
 #line 1 "src/gpui/drawops.cpp"
@@ -10648,7 +10699,7 @@ El* El::Highlights(const TextHighlight* runs, int n) {
         if (lifecycle) {
             lifecycle->highlights = nullptr;
             lifecycle->highlightCount = 0;
-            lifecycle->fontRanges = {};
+            lifecycle->fontRanges = {nullptr, 0, lifecycle->fontRanges.dir};
         }
         return this;
     }
@@ -10686,7 +10737,16 @@ El* El::Highlights(const TextHighlight* runs, int n) {
     if (!lifecycle) lifecycle = ArenaNew<ElLifecycle>(arena);
     lifecycle->highlights = valid;
     lifecycle->highlightCount = count;
-    lifecycle->fontRanges = {fonts, fontCount};
+    lifecycle->fontRanges = {fonts, fontCount, lifecycle->fontRanges.dir};
+    return this;
+}
+
+El* El::TextDirection(TextDir dir) {
+    if (!lifecycle) {
+        if (dir == TextDir::Auto) return this;
+        lifecycle = ArenaNew<ElLifecycle>(arena);
+    }
+    lifecycle->fontRanges.dir = dir;
     return this;
 }
 int Utf8OffsetToUtf16(Str s, int u8) {
@@ -11304,6 +11364,9 @@ static uint32_t TextMeasHash(Str s, float fontSize, float maxW, bool wrap,
     if (fonts.count) {
         h ^= MurmurHash2(fonts.ranges, FontRangeBytes(fonts));
     }
+    if (fonts.dir != TextDir::Auto) {
+        h ^= 0x61c88647u * (uint32_t)fonts.dir;
+    }
     return h;
 }
 
@@ -11322,7 +11385,7 @@ static bool TextMeasKeyEq(const TextMeasSlot* sl, uint32_t hash, Str s,
         sl->wrap != MeasKeyFlags(wrap, align) || sl->bold != weight) {
         return false;
     }
-    if (sl->fonts.count != fonts.count ||
+    if (sl->fonts.count != fonts.count || sl->fonts.dir != fonts.dir ||
         (fonts.count && memcmp(sl->fonts.ranges, fonts.ranges,
                                (size_t)FontRangeBytes(fonts)))) {
         return false;
@@ -11604,6 +11667,7 @@ static TextMeasSlot* TextMeasInsert(PaintCtx* ctx, Str s, float fontSize,
             memcpy(ranges, fonts.ranges, (size_t)bytes);
             sl->fonts = {ranges, fonts.count};
         }
+        sl->fonts.dir = fonts.dir;
         sl->text = copy.s;
         sl->len = len(copy);
         sl->hash = hash;
@@ -12788,7 +12852,7 @@ static taffy::SizeF LayoutMeasureSizeOf(taffy::SizeFOpt known,
             }
             if (slot >= 0) {
                 text = e->measSize[slot];
-            } else if (ElTextFontRanges(e).count) {
+            } else if (TextFontRangesShape(ElTextFontRanges(e))) {
                 TextLayout* layout = TextMeasLayout(
                     ctx, e->text, font, measW, e->style.wrap, ElTextWeight(e),
                     e->style.lineHeight, &text, nullptr, TextAlign::Left,
@@ -13376,6 +13440,7 @@ static uint64_t LayoutMeasureKey(PaintCtx* ctx, El* e) {
     if (fonts.count) {
         h = Fnv1a64(h, fonts.ranges, (size_t)FontRangeBytes(fonts));
     }
+    h = Fnv1a64(h, &fonts.dir, sizeof(fonts.dir));
     h = Fnv1a64(h, &e->style.lineHeight, sizeof(e->style.lineHeight));
     uint8_t flags =
         (uint8_t)((e->style.wrap ? 1 : 0) | (e->style.truncate ? 2 : 0));
@@ -15818,7 +15883,7 @@ static TextHit ElTextHit(PaintCtx* ctx, const El* e, int docOff) {
         float bottom = std::max(th.bounds.Bottom(), row.Bottom());
         th.selectionBounds = {th.bounds.x, top, th.bounds.w, bottom - top};
     }
-    if (ElTextFontRanges(e).count) th.highlightedElement = e;
+    if (TextFontRangesShape(ElTextFontRanges(e))) th.highlightedElement = e;
     th.docOff = docOff;
     th.owner = e->selectionOwner;
     th.paragraph = ctx->selectionParagraph;
@@ -16531,7 +16596,8 @@ static void PaintElNodeInner(PaintCtx* ctx, El* e, bool skipOverlay) {
         TextLayout* highlightLayout = nullptr;
         bool hasHighlights = e->lifecycle && e->lifecycle->highlightCount > 0;
         bool hasStrikes = e->lifecycle && e->lifecycle->strikeCount > 0;
-        if (hasHighlights || hasStrikes || ElTextFontRanges(e).count) {
+        if (hasHighlights || hasStrikes ||
+            TextFontRangesShape(ElTextFontRanges(e))) {
             highlightLayout = ElTextLayout(ctx, e);
         }
         int lo = e->selLo;
@@ -91804,7 +91870,36 @@ static void PlaceInlineCodeSuffix(PaintCtx* ctx, El*, void* user) {
     }
 }
 
-static bool CanShapeStyledLine(const MdNode* node) {
+static void MdAppendBidiText(const MdNode* n, StrBuilder* out) {
+    for (const MdRun* r = n->runFirst; r; r = r->next) {
+        out->Append(r->text);
+        out->AppendChar(' ');
+    }
+    for (const MdNode* c = n->first; c; c = c->next) MdAppendBidiText(c, out);
+}
+
+static uint8_t MdBlockBidi(Arena* a, const MdNode* n) {
+    StrBuilder text(a);
+    MdAppendBidiText(n, &text);
+    ParagraphBidi dir = MajorityBidi(text.TakeStr());
+    return dir == ParagraphBidi::Right ? 2 : dir == ParagraphBidi::Left ? 1 : 0;
+}
+
+static bool MdRunsHaveRtl(const MdNode* n) {
+    for (const MdRun* r = n->runFirst; r; r = r->next) {
+        if (HasStrongRight(r->text)) return true;
+    }
+    return false;
+}
+
+static void SetBlockTextDirection(El* t, uint8_t bidi) {
+    if (!bidi) return;
+    bool first = FirstStrongBidi(t->text) == ParagraphBidi::Right;
+    if (first != (bidi == 2))
+        t->TextDirection(bidi == 2 ? TextDir::Rtl : TextDir::Ltr);
+}
+
+static bool CanShapeStyledLine(const MdNode* node, bool bidi) {
     if (node->runFirst && !node->runFirst->next &&
         StrFind(node->runFirst->text, StrL(" ")) < 0) {
         return false;
@@ -91831,7 +91926,7 @@ static bool CanShapeStyledLine(const MdNode* node) {
         }
         previous = run;
     }
-    return needsSharedLayout;
+    return needsSharedLayout || (bidi && node->runFirst->next);
 }
 
 struct ShapedTextLink {
@@ -92255,16 +92350,134 @@ static float InlineFlowTrailingSpaces(PaintCtx* ctx, El* last) {
     return measured && fullY == trimmedY ? std::max(0.f, fullX - trimmedX) : 0;
 }
 
-static El* InlineFlowLineLast(El* first) {
+static El* InlineFlowLineLast(El* first, bool byY = false) {
     El* last = first;
+    if (byY) {
+        while (last->next && last->next->y < last->Bounds().Bottom() &&
+               last->next->Bounds().Bottom() > last->y)
+            last = last->next;
+        return last;
+    }
 
     while (last->next && last->next->x + 0.01f >= last->Bounds().Right())
         last = last->next;
     return last;
 }
 
-static void PositionInlineFlowRows(PaintCtx* ctx, El* row) {
+static void ReverseInts(int* v, int n) {
+    for (int i = 0, j = n - 1; i < j; i++, j--) {
+        int t = v[i];
+        v[i] = v[j];
+        v[j] = t;
+    }
+}
+
+static ParagraphBidi InlineUnitBidi(const El* e) {
+    if (e->kind == ElKind::Text) return FirstStrongBidi(e->text);
+    for (const El* c = e->first; c; c = c->next) {
+        ParagraphBidi dir = InlineUnitBidi(c);
+        if (dir == ParagraphBidi::Left || dir == ParagraphBidi::Right)
+            return dir;
+    }
+    return ParagraphBidi::Neutral;
+}
+
+static void ReorderInlineFlowLine(PaintCtx* ctx, El* first, El* next,
+                                  bool rtl) {
+    int count = 0;
+    for (El* c = first; c != next; c = c->next) count++;
+    if (count < 2) return;
+    struct Unit {
+        El* el;
+        float w;
+        float space;
+        bool rtl;
+        bool strong;
+    };
+    Unit* units = (Unit*)Alloc(first->arena, count * (int)sizeof(Unit));
+    int* order = (int*)Alloc(first->arena, count * (int)sizeof(int));
+    if (!units || !order) return;
+    float left = first->x;
+    int i = 0;
+    for (El* c = first; c != next; c = c->next, i++) {
+        ParagraphBidi dir = InlineUnitBidi(c);
+        units[i] = {c, c->w, InlineFlowTrailingSpaces(ctx, c),
+                    dir == ParagraphBidi::Right,
+                    dir == ParagraphBidi::Left || dir == ParagraphBidi::Right};
+        left = std::min(left, c->x);
+    }
+    for (i = 0; i < count; i++) {
+        if (units[i].strong) continue;
+        int before = i - 1;
+        while (before >= 0 && !units[before].strong) before--;
+        int after = i + 1;
+        while (after < count && !units[after].strong) after++;
+        bool prev = before >= 0 ? units[before].rtl : rtl;
+        bool following = after < count ? units[after].rtl : rtl;
+        units[i].rtl = prev == following ? prev : rtl;
+    }
+
+    for (i = 0; i < count; i++) order[i] = i;
+    for (i = 0; i < count;) {
+        int end = i;
+        while (end < count && units[end].rtl != rtl) end++;
+        ReverseInts(order + i, end - i);
+        i = end > i ? end : i + 1;
+    }
+    if (rtl) ReverseInts(order, count);
+    float x = left;
+    for (i = 0; i < count; i++) {
+        Unit& u = units[order[i]];
+        float shift = 0;
+
+        int logical = order[i];
+        if (u.rtl != rtl) {
+            int lastInRun = logical;
+            while (lastInRun + 1 < count && units[lastInRun + 1].rtl != rtl)
+                lastInRun++;
+            float space = units[lastInRun].space;
+            shift = u.rtl ? -space : space;
+        }
+        LayoutMoveEl(u.el, x + shift, u.el->y);
+        x += u.w;
+    }
+}
+
+static void PositionInlineFlowRows(PaintCtx* ctx, El* row, uint8_t bidi) {
     uint8_t align = row->style.textAlign;
+    if (bidi) {
+
+        ArenaVec<El*> starts;
+        for (El* first = row->first; first;) {
+            starts.Append(row->arena, first);
+            first = InlineFlowLineLast(first)->next;
+        }
+        for (int i = 0; i < starts.len; i++) {
+            El* next = i + 1 < starts.len ? starts[i + 1] : nullptr;
+            ReorderInlineFlowLine(ctx, starts[i], next, bidi == 2);
+        }
+        if (align != MdAlignCenter && align != MdAlignRight) return;
+        for (int i = 0; i < starts.len; i++) {
+            El* next = i + 1 < starts.len ? starts[i + 1] : nullptr;
+
+            float lo = 0, hi = 0;
+            bool any = false;
+            for (El* c = starts[i]; c != next; c = c->next) {
+                float space = InlineFlowTrailingSpaces(ctx, c);
+                bool cRtl = InlineUnitBidi(c) == ParagraphBidi::Right;
+                float l = c->x + (cRtl ? space : 0);
+                float r = c->Bounds().Right() - (cRtl ? 0 : space);
+                lo = any ? std::min(lo, l) : l;
+                hi = any ? std::max(hi, r) : r;
+                any = true;
+            }
+            float shift =
+                row->x + InlineFlowRowLeft(align, row->w, hi - lo) - lo;
+            for (El* c = starts[i]; c != next; c = c->next)
+                LayoutMoveEl(c, c->x + shift, c->y);
+        }
+        return;
+    }
     if (align != MdAlignCenter && align != MdAlignRight) return;
     for (El* first = row->first; first;) {
         El* last = InlineFlowLineLast(first);
@@ -92282,6 +92495,8 @@ static void PositionInlineFlowRows(PaintCtx* ctx, El* row) {
 }
 
 struct InlineFlowRowStyle {
+
+    uint8_t bidi = 0;
     bool shareProse = false;
     bool hasCode = false;
     bool hasImages = false;
@@ -92375,9 +92590,9 @@ static void SetInlineFlowSelectionRow(PaintCtx* ctx, El* fragment,
     fragment->lifecycle->inlineSelectionRow = line;
 }
 
-static void SetInlineFlowSelectionRows(PaintCtx* ctx, El* row) {
+static void SetInlineFlowSelectionRows(PaintCtx* ctx, El* row, bool byY) {
     for (El* first = row->first; first;) {
-        El* next = InlineFlowLineLast(first)->next;
+        El* next = InlineFlowLineLast(first, byY)->next;
         float top = first->y;
         float bottom = first->Bounds().Bottom();
         bool hasImage = false;
@@ -92400,17 +92615,21 @@ static void InlineFlowRowPrepaint(PaintCtx* ctx, El* row, void* data) {
     auto* style = static_cast<InlineFlowRowStyle*>(data);
     if (style->imageBodyLineHeight > 0)
         PositionBottomAlignedImageRows(row, style->imageBodyLineHeight);
-    PositionInlineFlowRows(ctx, row);
+    PositionInlineFlowRows(ctx, row, style->bidi);
     if (style->shareProse) ShapeInlineObjectRows(ctx, row, nullptr);
     if (style->hasCode) AlignInlineCodeRow(ctx, row, nullptr);
     if (style->scriptBodyFont > 0)
         PositionInlineScripts(ctx, row, style->scriptBodyFont);
-    if (style->hasImages) SetInlineFlowSelectionRows(ctx, row);
+    if (style->hasImages) SetInlineFlowSelectionRows(ctx, row, style->bidi);
 }
 
 El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
                      uint8_t align) {
     uint8_t blockAlign = InheritedBlockAlign(n);
+
+    uint8_t bidi = listBidi ? listBidi : MdBlockBidi(a, n);
+    bool hasRtl = MdRunsHaveRtl(n);
+    if (bidi == 2 && blockAlign == MdAlignDefault) blockAlign = MdAlignRight;
 
     if (!n->runFirst) {
         if (!n->hasEditorKey || !EditorHostOn()) {
@@ -92423,7 +92642,8 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
     }
     int leafRangeCount = 0;
     LeafRanges(this, n, &leafRangeCount);
-    if (!n->hasEditorKey && leafRangeCount == 0 && CanShapeStyledLine(n)) {
+    if (!n->hasEditorKey && leafRangeCount == 0 &&
+        CanShapeStyledLine(n, hasRtl)) {
         StrBuilder line(a);
         ArenaVec<TextHighlight> styles;
         ArenaVec<SourceSegment> mapped;
@@ -92497,6 +92717,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         if (color.a) t->Fg(color);
         ApplyWeight(t, weight);
         t->Highlights(styles.Flatten(a), len(styles));
+        SetBlockTextDirection(t, bidi);
         if (links) {
             if (!t->lifecycle) t->lifecycle = ArenaNew<ElLifecycle>(a);
             t->lifecycle->afterPaint = &PaintShapedTextLinks;
@@ -92529,6 +92750,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             t->Fg(color);
         }
         ApplyWeight(t, weight);
+        SetBlockTextDirection(t, bidi);
         if (selectable) {
             t->Selectable()->GlyphSelection();
             SrcMark(t, 0);
@@ -92589,6 +92811,8 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         El* row = Div(a)->FlexRow()->FlexWrap();
         if (align != MdAlignDefault) row->style.textAlign = align;
         rowStyle = ArenaNew<InlineFlowRowStyle>(a);
+
+        rowStyle->bidi = hasRtl && !hasObject ? (bidi == 2 ? 2 : 1) : 0;
         rowStyle->shareProse = hasObject;
         rowStyle->hasImages = hasImages && selectable;
         if (hasImages) {
@@ -93995,7 +94219,13 @@ El* TextView::Item(MdNode* n, Str marker, int depth) {
 
     El* content = Div(a)->FlexCol()->FlexAuto()->MinW(0)->ClipX();
     float indent = baseFont * 1.4f;
-    El* continuation = Div(a)->FlexCol()->MinW(0)->PadL(indent)->ClipX();
+
+    bool rtl = listBidi == 2;
+    El* continuation = Div(a)->FlexCol()->MinW(0)->ClipX();
+    if (rtl)
+        continuation->PadR(indent);
+    else
+        continuation->PadL(indent);
 
     Str savedPre = srcLinePre;
     Str md = srcItemMarker;
@@ -94023,7 +94253,11 @@ El* TextView::Item(MdNode* n, Str marker, int depth) {
     if (n->checked) {
         content->Fg(textViewStyle.mutedForeground);
     }
-    El* row = Div(a)->FlexRow()->ItemsStart();
+    El* row = Div(a)->ItemsStart();
+    if (rtl)
+        row->FlexRowReverse();
+    else
+        row->FlexRow();
     if (n->hasCheck) {
         El* box = TaskBox(cx, a, textViewStyle,
                           FontLen(cx, baseFont * LineMult()), n->checked);
@@ -94062,14 +94296,12 @@ El* TextView::Item(MdNode* n, Str marker, int depth) {
             markerFont = markerStyle.fontSize;
         }
 
-        El* column =
-            Div(a)
-                ->FlexCol()
-                ->MinW(indent)
-                ->Shrink0()
-                ->PadR(indent * 0.3f)
-                ->TextRight()
-                ->Child(TextEl(a, shown)->Font(markerFont)->Fg(markerFg));
+        El* column = Div(a)->FlexCol()->MinW(indent)->Shrink0();
+        if (rtl)
+            column->PadL(indent * 0.3f)->TextLeft();
+        else
+            column->PadR(indent * 0.3f)->TextRight();
+        column->Child(TextEl(a, shown)->Font(markerFont)->Fg(markerFg));
         if (markerFields) {
             column->Refine(markerStyle, markerFields);
         }
@@ -96259,12 +96491,12 @@ El* TextView::Block(MdNode* n, int depth, bool inList, bool isLast) {
             if (textViewStyle.blockquoteStyleFields & StyleFieldColor) {
                 quoteFg = textViewStyle.blockquoteStyle.color;
             }
-            El* inner = Div(a)
-                            ->FlexCol()
-                            ->W(kFill)
-                            ->Fg(quoteFg)
-                            ->BorderL(2, textViewStyle.border)
-                            ->PadL(baseFont * 0.9f);
+            El* inner = Div(a)->FlexCol()->W(kFill)->Fg(quoteFg);
+
+            if (MdBlockBidi(a, n) == 2)
+                inner->BorderR(2, textViewStyle.border)->PadR(baseFont * 0.9f);
+            else
+                inner->BorderL(2, textViewStyle.border)->PadL(baseFont * 0.9f);
             if (textViewStyle.blockquoteStyleFields) {
                 inner->Refine(textViewStyle.blockquoteStyle,
                               textViewStyle.blockquoteStyleFields);
@@ -96298,6 +96530,9 @@ El* TextView::Block(MdNode* n, int depth, bool inList, bool isLast) {
         case MdKind::List: {
             El* list = Div(a)->FlexCol()->MinW(0)->PadB(mb);
 
+            uint8_t savedListBidi = listBidi;
+            if (uint8_t dir = MdBlockBidi(a, n)) listBidi = dir;
+
             int ix = 0;
             for (MdNode* c = n->first; c; c = c->next) {
                 if (c->kind != MdKind::Item) {
@@ -96329,6 +96564,7 @@ El* TextView::Block(MdNode* n, int depth, bool inList, bool isLast) {
                 list->Child(item);
                 ix++;
             }
+            listBidi = savedListBidi;
             return list;
         }
         case MdKind::Code:
@@ -274518,7 +274754,28 @@ static bool gNoSceneBegin = false;
 struct PaintApp {
 
     PangoContext* pango = nullptr;
+
+    PangoContext* pangoLtr = nullptr;
+    PangoContext* pangoRtl = nullptr;
 };
+
+static PangoContext* PangoContextNew(PangoFontMap* map, PangoDirection dir) {
+    PangoContext* c = pango_font_map_create_context(map);
+    if (!c) {
+        return nullptr;
+    }
+    pango_context_set_base_dir(c, dir);
+
+    cairo_font_options_t* fo = cairo_font_options_create();
+    cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
+    cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
+    cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
+    pango_cairo_context_set_font_options(c, fo);
+    cairo_font_options_destroy(fo);
+
+    pango_cairo_context_set_resolution(c, 96.0);
+    return c;
+}
 
 struct PaintTarget {
     cairo_t* cr = nullptr;
@@ -274535,20 +274792,13 @@ PaintApp* PaintAppNew() {
         delete pa;
         return nullptr;
     }
-    pa->pango = pango_font_map_create_context(map);
+    pa->pango = PangoContextNew(map, PANGO_DIRECTION_LTR);
     if (!pa->pango) {
         delete pa;
         return nullptr;
     }
-
-    cairo_font_options_t* fo = cairo_font_options_create();
-    cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-    cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-    cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
-    pango_cairo_context_set_font_options(pa->pango, fo);
-    cairo_font_options_destroy(fo);
-
-    pango_cairo_context_set_resolution(pa->pango, 96.0);
+    pa->pangoLtr = PangoContextNew(map, PANGO_DIRECTION_LTR);
+    pa->pangoRtl = PangoContextNew(map, PANGO_DIRECTION_RTL);
     return pa;
 }
 
@@ -274556,8 +274806,11 @@ void PaintAppFree(PaintApp* pa) {
     if (!pa) {
         return;
     }
-    if (pa->pango) {
-        g_object_unref(pa->pango);
+    PangoContext* contexts[] = {pa->pango, pa->pangoLtr, pa->pangoRtl};
+    for (PangoContext* c : contexts) {
+        if (c) {
+            g_object_unref(c);
+        }
     }
     delete pa;
 }
@@ -275465,9 +275718,17 @@ TextLayout* TextLayoutShape(PaintCtx* ctx, Str s, float fontSize, float maxW,
     if (!ctx->pa->pango) {
         return nullptr;
     }
-    PangoLayout* l = pango_layout_new(ctx->pa->pango);
+
+    TextDir dir = ctx->textFontRanges.dir;
+    PangoContext* pc = dir == TextDir::Rtl   ? ctx->pa->pangoRtl
+                       : dir == TextDir::Ltr ? ctx->pa->pangoLtr
+                                             : nullptr;
+    PangoLayout* l = pango_layout_new(pc ? pc : ctx->pa->pango);
     if (!l) {
         return nullptr;
+    }
+    if (pc) {
+        pango_layout_set_auto_dir(l, FALSE);
     }
     PangoFontDescription* fd = pango_font_description_new();
     Str face((weight & kFontMono) ? kMono : kSans);
@@ -276805,7 +277066,7 @@ TextLayout* TextLayoutShape(PaintCtx* ctx, Str s, float fontSize, float maxW,
     }
 
     CFMutableDictionaryRef attrs =
-        CFDictionaryCreateMutable(nullptr, 3, &kCFTypeDictionaryKeyCallBacks,
+        CFDictionaryCreateMutable(nullptr, 4, &kCFTypeDictionaryKeyCallBacks,
                                   &kCFTypeDictionaryValueCallBacks);
     CFDictionarySetValue(attrs, kCTFontAttributeName, font);
 
@@ -276816,6 +277077,20 @@ TextLayout* TextLayoutShape(PaintCtx* ctx, Str s, float fontSize, float maxW,
         CFNumberRef n = CFNumberCreate(nullptr, kCFNumberSInt32Type, &style);
         CFDictionarySetValue(attrs, kCTUnderlineStyleAttributeName, n);
         CFRelease(n);
+    }
+
+    TextDir dir = ctx->textFontRanges.dir;
+    if (dir != TextDir::Auto) {
+        CTWritingDirection base = dir == TextDir::Rtl
+                                      ? kCTWritingDirectionRightToLeft
+                                      : kCTWritingDirectionLeftToRight;
+        CTParagraphStyleSetting setting = {
+            kCTParagraphStyleSpecifierBaseWritingDirection, sizeof(base),
+            &base};
+        if (CTParagraphStyleRef ps = CTParagraphStyleCreate(&setting, 1)) {
+            CFDictionarySetValue(attrs, kCTParagraphStyleAttributeName, ps);
+            CFRelease(ps);
+        }
     }
     CFAttributedStringRef attr = CFAttributedStringCreate(nullptr, text, attrs);
     CFRelease(attrs);
@@ -278157,7 +278432,7 @@ EM_JS(int, GpJsTextNew,
       (const uint8_t* ptr, int len, float fontSize, float maxW, int wrap,
        int weightBits, float lineH, int align, float* outSize,
        const uint8_t* famPtr, int famLen, const Str* fallbacks, int fallbackCount,
-       const TextFontRange* spanPtr, int spanCount), {
+       const TextFontRange* spanPtr, int spanCount, int textDir), {
     const G = globalThis.__gpui;
     const text = G.str(ptr, len);
     if (text.length === 0) {
@@ -278342,7 +278617,9 @@ EM_JS(int, GpJsTextNew,
         lines: lines, starts: starts, wrapped: wrapped, dx: dx, cover: cover,
         parts: parts, widths: widths, fullWidths: fullWidths,
         font: font,
-        direction: c.direction === "inherit" && c.canvas && c.canvas.isConnected
+
+        direction: textDir === 2 ? "rtl" : textDir === 1 ? "ltr"
+            : c.direction === "inherit" && c.canvas && c.canvas.isConnected
             ? getComputedStyle(c.canvas).direction : c.direction,
         px: fontSize, box: box, natural: natural, asc: fm.asc,
         underline: underline, strike: strike,
@@ -279029,11 +279306,11 @@ TextLayout* TextLayoutShape(PaintCtx* ctx, Str s, float fontSize, float maxW,
     uint8_t idFamily = FontFamilyOf(weight);
     Str family = FontFamilyName(idFamily);
     FontFallbackList fallbacks = FontFamilyFallbacks(idFamily);
-    int id =
-        GpJsTextNew((const uint8_t*)s.s, len(s), fontSize, maxW, wrap ? 1 : 0,
-                    weight, lineH, (int)align, size, (const uint8_t*)family.s,
-                    len(family), fallbacks.families, fallbacks.count,
-                    ctx->textFontRanges.ranges, ctx->textFontRanges.count);
+    int id = GpJsTextNew(
+        (const uint8_t*)s.s, len(s), fontSize, maxW, wrap ? 1 : 0, weight,
+        lineH, (int)align, size, (const uint8_t*)family.s, len(family),
+        fallbacks.families, fallbacks.count, ctx->textFontRanges.ranges,
+        ctx->textFontRanges.count, (int)ctx->textFontRanges.dir);
     if (!id) {
         return nullptr;
     }
@@ -281140,7 +281417,10 @@ TextLayout* TextLayoutNew(PaintCtx* ctx, Str s, float fontSize, float maxW,
                                              : DWRITE_WORD_WRAPPING_NO_WRAP);
     ApplyLineHeight(layout, fontSize, lineH);
 
-    bool rtl = FirstStrongBidi(s) == ParagraphBidi::Right;
+    TextDir dir = ctx->textFontRanges.dir;
+    bool rtl =
+        dir == TextDir::Rtl ||
+        (dir == TextDir::Auto && FirstStrongBidi(s) == ParagraphBidi::Right);
     if (rtl) {
         layout->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
     }
@@ -292067,6 +292347,7 @@ struct WinTouchpad;
 struct PlatWindow {
     HWND hwnd = nullptr;
     int cornerPreference = -1;
+    bool frameExtended = false;
     HWND nativeOverlay = nullptr;
     HWND nativeOverlayInput = nullptr;
     bool nativeOverlayWantsInput = false;
@@ -292293,6 +292574,12 @@ static bool ClientDecorated(Window* win) {
 static void ConfigureDwmCorners(Window* win, HWND hwnd) {
     if (!ClientDecorated(win) || !win->plat) {
         return;
+    }
+
+    if (!win->plat->frameExtended) {
+        MARGINS margins = {0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+        win->plat->frameExtended = true;
     }
 
     int preference = RuntimeStyleNow(win->app).windowRadius > 0 ? 2 : 1;

@@ -5457,10 +5457,21 @@ struct TextFontRange {
     uint8_t padding = 0;
 };
 
+enum class TextDir : uint8_t {
+    Auto,
+    Ltr,
+    Rtl,
+};
+
 struct TextFontRanges {
     const TextFontRange* ranges = nullptr;
     int count = 0;
+    TextDir dir = TextDir::Auto;
 };
+
+inline bool TextFontRangesShape(TextFontRanges fonts) {
+    return fonts.count > 0 || fonts.dir != TextDir::Auto;
+}
 
 enum class TextAlign : uint8_t {
     Left,
@@ -6833,6 +6844,8 @@ struct El {
     El* Spans(const TextSpan* runs, int n);
 
     El* Highlights(const TextHighlight* runs, int n);
+
+    El* TextDirection(TextDir dir);
 
     El* MarkRange(int lo, int hi);
     El* Caret(int off, Rgba color, float width = 1,
@@ -22795,6 +22808,8 @@ struct TextView {
     Str srcItemPad = {};
 
     bool inTodo = false;
+
+    uint8_t listBidi = 0;
 
     const SelBlock* srcBlock = nullptr;
     bool srcLineStart = true;
@@ -42719,6 +42734,10 @@ enum class ParagraphBidi : uint8_t {
 };
 
 ParagraphBidi FirstStrongBidi(Str text);
+
+ParagraphBidi MajorityBidi(Str text);
+
+bool HasStrongRight(Str text);
 
 }
 
