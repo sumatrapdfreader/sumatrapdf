@@ -10,6 +10,7 @@
 
 class EngineBase;
 struct fz_context;
+struct fz_font;
 
 enum class PdfElemKind {
     Text,
@@ -106,3 +107,5 @@ PdfOpKind PdfContentOpKind(const char* keyword);
 bool PdfContentTokenize(fz_context* ctx, Str data, Vec<PdfOp>& ops);
 // a number as PDF wants it: a plain decimal, never an exponent (out >= 64 bytes)
 void PdfContentFormatNum(float v, char* out);
+// a font (not a standard one) that has every rune, or null. The caller drops it.
+fz_font* PdfContentLoadFontForRunes(fz_context* ctx, bool serif, const int* runes, int nRunes);

@@ -1508,7 +1508,7 @@ static bool FontShowsAll(fz_context* ctx, fz_font* font, const int* runes, int n
 // and, with fontconfig, on Linux), then the fallback font of each script the
 // text uses: the system's, else the Noto fonts built into the app. Mixed-script
 // text that no single font covers fails.
-static fz_font* LoadFontForRunes(fz_context* ctx, bool serif, const int* runes, int nRunes) {
+fz_font* PdfContentLoadFontForRunes(fz_context* ctx, bool serif, const int* runes, int nRunes) {
     const char* names[] = {serif ? "Times New Roman" : "Arial", serif ? "Arial" : "Times New Roman"};
     for (const char* name : names) {
         fz_font* font = nullptr;
@@ -1546,7 +1546,9 @@ static fz_font* LoadFontForRunes(fz_context* ctx, bool serif, const int* runes, 
     for (int script : scripts) {
         fz_font* font = nullptr;
         fz_try(ctx) {
-            font = fz_load_fallback_font(ctx, script, FZ_LANG_UNSET, serif, 0, 0);
+            // borrowed from the context's cache: keep it, it's dropped like
+            // the system fonts above
+            font = fz_keep_font(ctx, fz_load_fallback_font(ctx, script, FZ_LANG_UNSET, serif, 0, 0));
         }
         fz_catch(ctx) {
             font = nullptr;
@@ -1599,7 +1601,7 @@ static bool EncodeWithFallbackFont(fz_context* ctx, pdf_page* page, Str origBase
 
     bool serif = !str::ContainsI(Str(Base14Like(origBaseFont)), StrL("Helvetica")) &&
                  !str::ContainsI(Str(Base14Like(origBaseFont)), StrL("Courier"));
-    fz_font* font = LoadFontForRunes(ctx, serif, runes, nRunes);
+    fz_font* font = PdfContentLoadFontForRunes(ctx, serif, runes, nRunes);
     if (!font) {
         return false;
     }

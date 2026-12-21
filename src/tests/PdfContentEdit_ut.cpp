@@ -9,6 +9,7 @@
 #include "base/Base.h"
 
 #include <mupdf/fitz.h>
+#include <mupdf/ucdn.h>
 
 #include "PdfContentEdit.h"
 
@@ -190,6 +191,23 @@ static void TestTokenizeNumbers(fz_context* ctx) {
     utassert(many[0].nums[0] == 3.0f && many[0].nums[5] == 8.0f);
 }
 
+// The script fallback font belongs to the context's cache: the font handed to
+// the caller (who drops it) must carry its own reference, or the drop frees the
+// cached font and the next retype and fz_drop_context use it
+// (crash 2026-12-21-09-12-0536)
+static void TestFallbackFontOwnership(fz_context* ctx) {
+    const int runes[] = {0x0E2A, 0x0E27, 0x0E31, 0x0E2A, 0x0E14, 0x0E35}; // Thai, not in Arial
+    fz_font* font = PdfContentLoadFontForRunes(ctx, false, runes, (int)dimof(runes));
+    if (!font) {
+        return;
+    }
+    fz_font* cached = fz_load_fallback_font(ctx, UCDN_SCRIPT_THAI, FZ_LANG_UNSET, 0, 0, 0);
+    if (font == cached) {
+        utassert(font->refs >= 2);
+    }
+    fz_drop_font(ctx, font);
+}
+
 void PdfContentEdit_UnitTests() {
     TestOpKinds();
     TestFormatNum();
@@ -203,5 +221,6 @@ void PdfContentEdit_UnitTests() {
     TestTokenizeComments(ctx);
     TestTokenizeInlineImage(ctx);
     TestTokenizeNumbers(ctx);
+    TestFallbackFontOwnership(ctx);
     fz_drop_context(ctx);
 }
