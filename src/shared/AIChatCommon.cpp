@@ -667,6 +667,8 @@ TempStr AIChatModelDisplayNameTemp(Str model, Str defaultDisplay) {
 // markdown-it.min.js host, the :root css variables, the body class
 static const char* kAIChatHtmlFmt = R"(<!DOCTYPE html><html><head><meta charset='utf-8'>
 <script src='%smarkdown-it.min.js'></script>
+<link rel='stylesheet' href='temml.css'>
+<script src='temml.min.js'></script>
 <style>
 :root { %s }
 * { box-sizing: border-box; }
@@ -705,6 +707,9 @@ pre { background: var(--code-bg); padding: 8px; border-radius: 6px; overflow-x: 
 code { font-family: Consolas, 'Cascadia Mono', monospace; background: var(--code-bg); padding: 1px 4px;
   border-radius: 3px; font-size: 0.92em; }
 pre code { background: none; padding: 0; font-size: 1em; }
+.math-inline, .math-display { direction: ltr; unicode-bidi: isolate; }
+.math-display { display: block; overflow-x: auto; padding: 0.3em 0; margin: 0.4em 0; }
+.math-display math { margin-inline: auto; }
 table { border-collapse: collapse; margin: 0 0 0.6em 0; }
 th, td { border: 1px solid var(--border); padding: 3px 6px; text-align: start; vertical-align: top; }
 th { background: var(--code-bg); }
@@ -716,6 +721,91 @@ var currentBlock = null;
 var currentRaw = '';
 // raw HTML stays text; bare URLs become links, like GitHub
 var md = typeof markdownit === 'function' ? markdownit({ linkify: true }) : null;
+// Tokenize before markdown-it consumes \( and \[ as punctuation escapes.
+// The Markdown parser handles code spans, fences and link destinations itself.
+function inlineMath(state, silent) {
+  var s = state.src, start = state.pos, end = state.posMax;
+  var opener = s.slice(start, start + 2);
+  var close = opener === '\\(' ? '\\)' : opener === '\\[' ? '\\]' : opener === '$$' ? '$$' : '';
+  if (!close) {
+    if (s[start] !== '$' || start + 1 >= end || /\s/.test(s[start + 1]) ||
+        (start && /[\w$]/.test(s[start - 1]))) return false;
+    close = '$';
+  }
+  var from = start + close.length;
+  for (var i = from; i < end; i++) {
+    if (s[i] === '`' || (s[i] === '\n' && close === '$')) break;
+    if (s[i] === '\\' && s.startsWith(opener, i)) break;
+    if (s.startsWith(close, i) && i + close.length <= end) {
+      // Do not pair prices ($5-$10) or shell variables ($HOME/$USER).
+      if (close === '$' && (/\s/.test(s[i - 1]) || /[\w$]/.test(s[i + 1] || ''))) break;
+      if (i === from || !s.slice(from, i).trim()) break;
+      if (!silent) {
+        var token = state.push('tex', '', 0);
+        token.content = s.slice(start, i + close.length);
+        token.block = close === '$$' || close === '\\]';
+      }
+      state.pos = i + close.length;
+      return true;
+    }
+    if (s[i] === '\\') i++;
+  }
+  // Keep the opening backslash visible while a reply is still arriving.
+  if (s[start] !== '\\') return false;
+  if (!silent) state.pending += opener;
+  state.pos += 2;
+  return true;
+}
+// A display equation can have blank lines or lines starting with Markdown
+// list markers. Consume it as a block only when both delimiters stand alone.
+function blockMath(state, start, end, silent) {
+  if (state.sCount[start] - state.blkIndent >= 4) return false;
+  function line(n) { return state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]).trimEnd(); }
+  var open = line(start);
+  if (open !== '$$' && open !== '\\[') return false;
+  var close = open === '$$' ? '$$' : '\\]';
+  var next = start + 1;
+  while (next < end && line(next) !== close) {
+    if (line(next) === open) return false;
+    next++;
+  }
+  if (next >= end || next === start + 1) return false;
+  if (silent) return true;
+  var token = state.push('tex', '', 0);
+  token.content = open + '\n' + state.getLines(start + 1, next, state.blkIndent, true) + close;
+  token.block = true;
+  token.map = [start, next + 1];
+  state.line = next + 1;
+  return true;
+}
+if (md && typeof temml !== 'undefined') {
+  md.inline.ruler.before('escape', 'tex', inlineMath);
+  md.block.ruler.before('paragraph', 'tex', blockMath, { alt: ['paragraph'] });
+  md.renderer.rules.tex = function(tokens, idx) {
+    var token = tokens[idx];
+    var cls = token.block ? 'math-display' : 'math-inline';
+    return '<span class="' + cls + '">' + md.utils.escapeHtml(token.content) + '</span>';
+  };
+}
+// Reuse completed equations while the surrounding Markdown is streaming.
+var mathCache = new Map();
+function renderMath(el) {
+  var raw = el.textContent;
+  var cached = mathCache.get(raw);
+  if (cached) {
+    el.replaceWith(cached.cloneNode(true));
+    return;
+  }
+  var width = raw.startsWith('$$') || raw.startsWith('\\') ? 2 : 1;
+  try {
+    temml.render(raw.slice(width, -width), el, {
+      displayMode: el.className === 'math-display', trust: false, throwOnError: true
+    });
+    mathCache.set(raw, el.cloneNode(true));
+  } catch (_) {
+    el.textContent = raw;
+  }
+}
 // 'rtl' when a text has more right-to-left words (Arabic, Hebrew, ...) than
 // other words, or as many and starts with one. Not the first strong letter, as
 // dir='auto' does: an Arabic reply often starts a line with an English term.
@@ -772,7 +862,14 @@ function sanitizedMarkdown(markdown) {
   var allowed = new Set(['A', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'S', 'EM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
                          'HR', 'LI', 'OL', 'P', 'PRE', 'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL']);
   var nodes = Array.from(t.content.querySelectorAll('*'));
+  var equations = [];
   for (var el of nodes) {
+    // Raw HTML is disabled. Only our renderer emits these spans. Hand
+    // their text to Temml after sanitizing, without allowing raw MathML.
+    if (el.tagName === 'SPAN' && (el.className === 'math-inline' || el.className === 'math-display')) {
+      equations.push(el);
+      continue;
+    }
     if (!allowed.has(el.tagName)) {
       el.replaceWith(document.createTextNode(el.textContent || ''));
       continue;
@@ -792,8 +889,10 @@ function sanitizedMarkdown(markdown) {
       }
     }
   }
+  equations.forEach(renderMath);
   return t.content;
 }
+var renderTimer = null;
 function appendText(text) {
   if (!currentBlock) {
     currentBlock = document.createElement('div');
@@ -802,6 +901,10 @@ function appendText(text) {
     currentRaw = '';
   }
   currentRaw += text;
+  if (renderTimer === null) renderTimer = setTimeout(renderReply, 50);
+}
+function renderReply() {
+  renderTimer = null;
   if (md) {
     var content = sanitizedMarkdown(currentRaw);
     setTextDirs(content);
@@ -813,11 +916,18 @@ function appendText(text) {
   scrollToBottom();
 }
 function flushBlock() {
+  if (renderTimer !== null) {
+    clearTimeout(renderTimer);
+    renderReply();
+  }
+  mathCache.clear();
   currentBlock = null; currentRaw = '';
 }
 function clearChat() {
-  chatDiv.innerHTML = '';
+  clearTimeout(renderTimer);
+  renderTimer = null;
   flushBlock();
+  chatDiv.replaceChildren();
 }
 function scrollToBottom() {
   window.scrollTo(0, document.body.scrollHeight);

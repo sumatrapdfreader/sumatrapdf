@@ -13,6 +13,7 @@
 #include "gui/Gfx.h"
 #include "gui/VirtCtrl.h"
 #include "gui/win/WinGui.h"
+#include "gui/win/WebView.h"
 #include "gui/win/TabsCtrl.h"
 
 #include "Settings.h"
@@ -58,6 +59,7 @@
 #include "HomePage.h"
 #include "Notifications.h"
 #include "AIChatCommon.h"
+#include "AIChatPanelCommon.h"
 #include "SumatraDialogs.h"
 #include "SumatraConfig.h"
 #include "IssueReport.h"
@@ -2325,6 +2327,47 @@ static void ExecuteControlRequest(ControlRequest* req) {
         case ControlCmd::TestAIChatReplay: {
             Str userMsg = StringArg(req, 0);
             Str response = StringArg(req, 1);
+            Str action = StringArg(req, 2);
+            if (gForTesting && len(action)) {
+                MainWindow* win = len(gWindows) ? gWindows[0] : nullptr;
+                if (!win || !win->aiChatWebViewReady || !win->aiChatWebView) {
+                    AppendTestResult(req, 2, StrL("Waiting for chat"));
+                    break;
+                }
+                if (str::Eq(action, StrL("dom"))) {
+                    // WebView2 delivers the snapshot asynchronously. Poll on the next request.
+                    static str::Builder snapshot;
+                    if (len(snapshot)) {
+                        AppendTestResult(req, 0, str::DupTemp(ToStr(snapshot)));
+                        snapshot.Reset();
+                        break;
+                    }
+                    auto* view = win->aiChatWebView;
+                    view->events.jsNotify = [](void*, Str method, Str params) {
+                        if (str::Eq(method, StrL("chatDOM"))) {
+                            snapshot.Reset();
+                            snapshot.Append(params);
+                        }
+                    };
+                    view->Eval(
+                        StrL("window.__sumatra__.notify('chatDOM', "
+                             "document.querySelector('#chat .assistant:last-child')?.innerHTML || '', "
+                             "!!document.querySelector('link[href=\"temml.css\"]')?.sheet)"));
+                    AppendTestResult(req, 2, StrL("Waiting for snapshot"));
+                    break;
+                }
+                if (str::Eq(action, StrL("stream")) || str::Eq(action, StrL("finish"))) {
+                    if (len(userMsg)) {
+                        WebViewAddUser(win, userMsg);
+                    }
+                    WebViewAppendText(win, response);
+                    if (str::Eq(action, StrL("finish"))) {
+                        WebViewFlushBlock(win);
+                    }
+                    AppendTestResult(req, 0, StrL("OK"));
+                    break;
+                }
+            }
             if (len(userMsg) == 0 || len(response) == 0) {
                 AppendError(req, StrL("TestAIChatReplay expects string userMsg, string response"));
                 break;

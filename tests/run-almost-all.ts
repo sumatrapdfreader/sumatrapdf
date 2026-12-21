@@ -119,6 +119,7 @@ import { testit as issue6252 } from "./issue-6252.ts";
 import { testit as issue6429 } from "./issue-6429.ts";
 import { testit as issue6431 } from "./issue-6431.ts";
 import { testit as issue6433 } from "./issue-6433.ts";
+import { testit as aiChatMath } from "./ai-chat-math.ts";
 import { testit as issue6614 } from "./issue-6614.ts";
 import { testit as redactActualText } from "./redact-actualtext.ts";
 import { testit as txtEncoding } from "./txt-encoding.ts";
@@ -927,6 +928,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-5890", issue5890],
   ["issue-6429", issue6429],
   ["issue-6433", issue6433],
+  ["ai-chat-math", aiChatMath],
   ["issue-6614", issue6614],
   ["redact-actualtext", redactActualText],
   ["txt-encoding", txtEncoding],
