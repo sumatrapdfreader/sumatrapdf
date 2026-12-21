@@ -2601,6 +2601,51 @@ static void PaintPageFrameAndShadow(HDC hdc, Rect& bounds, Rect& /*pageRect*/, b
 }
 #endif
 
+// soft page shadow for windows 11 themes; caller has the pages clipped out of hdc
+static void PaintWin11PageShadows(HDC hdc, DisplayModel* dm, Color bg) {
+    bool light = IsLightColor(bg);
+    int spread = DpiScale(8);
+    int offY = DpiScale(2);
+    int maxAlpha = light ? 34 : 110;
+    Rect visible(Point(), dm->GetViewPort().Size());
+    Vec<Rect> pages;
+    for (int pageNo = 1; pageNo <= dm->PageCount(); ++pageNo) {
+        PageInfo* pi = dm->GetPageInfo(pageNo);
+        if (!pi || 0.0F == pi->visibleRatio || !pi->isShown) {
+            continue;
+        }
+        Rect page = pi->pageOnScreen;
+        Rect around = page;
+        around.Inflate(spread + 1, spread + offY + 1);
+        if (!around.Intersect(visible).IsEmpty()) {
+            VecAppend(pages, page);
+        }
+    }
+    if (len(pages) == 0) {
+        return;
+    }
+    // paint each ring across all visible pages before moving inward so facing shadows don't clip
+    for (int i = spread; i >= 1; i--) {
+        float t = (float)(spread - i + 1) / (float)spread;
+        u8 a = (u8)((float)maxAlpha * t * t);
+        AutoDeleteBrush br = CreateSolidBrush(BlendOver(kColBlack, bg, a));
+        for (const Rect& page : pages) {
+            Rect r = page;
+            r.Inflate(i, i);
+            r.Offset(0, offY);
+            HdcFillRect(hdc, r, br);
+        }
+    }
+    if (light) {
+        AutoDeleteBrush br = CreateSolidBrush(BlendOver(MkRgb(0, 0, 0), bg, 40));
+        for (const Rect& page : pages) {
+            Rect r = page;
+            r.Inflate(1, 1);
+            HdcFillRect(hdc, r, br);
+        }
+    }
+}
+
 // CmdTogglePageGrid: dotted graph paper on the page (issue #4398).
 // Session-only, not saved. Overlay on top of the page bitmap (normal PDFs
 // are opaque, so this cannot sit under glyphs). Fixed-page documents only.
@@ -3359,6 +3404,11 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
             nMesh = 2;
         }
         GradientFill(hdc, tv, dimof(tv), gr, nMesh, GRADIENT_FILL_RECT_V);
+    }
+    // windows 11: soft page shadow painted while pages are still clipped out
+    if (!isImage && savedDC && ThemeIsWin11() && !paintOnBlackWithoutShadow && colDocBg != kColorUnset && 0 == nGCols &&
+        !win->InPresentation()) {
+        PaintWin11PageShadows(hdc, dm, colDocBg);
     }
     if (savedDC) {
         RestoreDC(hdc, savedDC);

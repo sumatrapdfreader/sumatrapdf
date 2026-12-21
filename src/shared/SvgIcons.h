@@ -38,6 +38,7 @@ extern const char* gIconHomeThumbnails;
 extern const char* gIconSidebarBookmarks;
 extern const char* gIconSidebar;
 extern const char* gIconSidebarFavorites;
+extern const char* gIconDocument;
 extern const char* gIconPin;
 extern const char* gIconSigValid;
 extern const char* gIconSigProblem;

@@ -5,6 +5,7 @@
 #include "base/File.h"
 #include "base/UITask.h"
 #include "base/Win.h"
+#include "base/Pixmap.h"
 
 #include "gui/UIModels.h"
 #include "gui/Layout.h"
@@ -33,12 +34,14 @@
 #include "Accelerators.h"
 #include "Tabs.h"
 #include "Theme.h"
+#include "gui/Dpi.h"
 #include "FilterHighlightDraw.h"
 #include "PagePosition.h"
 #include "SidebarPanel.h"
 #include "TableOfContents.h"
 #include "Favorites.h"
 #include "MenuDefs.h"
+#include "SvgIcons.h"
 
 void MenuAppendString(HMENU m, Str title, int cmdId) {
     auto safeStr = MenuToSafeStringTemp(title);
@@ -208,6 +211,8 @@ static void SelectFirstFavTreeItem(MainWindow* win) {
     TreeView_EnsureVisible(tv->hwnd, tv->GetHandleByTreeItem(sel));
 }
 
+static void UpdateFavEmptyText(MainWindow* win);
+
 static void ApplyFavFilter(MainWindow* win) {
     if (!win || !win->favTreeView) {
         return;
@@ -217,6 +222,7 @@ static void ApplyFavFilter(MainWindow* win) {
     TreeModel* newModel = BuildFavTreeModel(win, GetFavFilterTemp(win));
     treeView->SetTreeModel(newModel);
     delete prevModel;
+    UpdateFavEmptyText(win);
     if (IsFavoritesTabActive(win)) {
         ExpandAllFavTree(win);
     }
@@ -289,6 +295,7 @@ void PopulateFavTreeIfNeeded(MainWindow* win) {
     }
     TreeModel* tm = BuildFavTreeModel(win, GetFavFilterTemp(win));
     treeView->SetTreeModel(tm);
+    UpdateFavEmptyText(win);
 }
 
 // in a sidebar panel (independent of the Favorites tab)
@@ -398,6 +405,22 @@ static bool HasFavFilter(MainWindow* win) {
     return len(words) > 0;
 }
 
+// POSTPAINT often omits CDIS_SELECTED; also check the control selection.
+static bool FavItemIsSelected(TreeView::CustomDrawEvent* ev) {
+    if ((ev->nm->nmcd.uItemState & CDIS_SELECTED) != 0) {
+        return true;
+    }
+    TreeView* tv = ev->treeView;
+    HTREEITEM hSel = TreeView_GetSelection(tv->hwnd);
+    HTREEITEM hItem = tv->GetHandleByTreeItem(ev->treeItem);
+    return hSel && hItem && hSel == hItem;
+}
+
+// Windows 11 themes: the unselected row under the mouse gets a faint rounded fill
+static bool FavItemIsWin11Hover(TreeView::CustomDrawEvent* ev) {
+    return ThemeIsWin11() && !FavItemIsSelected(ev) && ev->treeView->IsItemUnderMouse(ev->treeItem);
+}
+
 // Repaint favorite labels that contain a source file name so only that span is
 // bold. The same pass preserves multi-word search highlights when filtering.
 static void DrawFavItemText(TreeView::CustomDrawEvent* ev, MainWindow* win) {
@@ -408,12 +431,15 @@ static void DrawFavItemText(TreeView::CustomDrawEvent* ev, MainWindow* win) {
     StrVec words;
     GetFavFilterWords(win, words);
     bool hasFileName = fti->fileNameOffset >= 0 && fti->fileNameLen > 0;
-    if (len(words) == 0 && !hasFileName) {
+    TreeView* tv = ev->treeView;
+    bool isSelected = FavItemIsSelected(ev);
+    bool win11Sel = ThemeIsWin11() && isSelected;
+    bool win11Hover = FavItemIsWin11Hover(ev);
+    if (len(words) == 0 && !hasFileName && !win11Sel && !win11Hover) {
         return;
     }
 
     Rect labelRect;
-    TreeView* tv = ev->treeView;
     if (!tv->GetItemRect(ev->treeItem, true, labelRect)) {
         return;
     }
@@ -424,26 +450,106 @@ static void DrawFavItemText(TreeView::CustomDrawEvent* ev, MainWindow* win) {
     HDC hdc = tvcd->nmcd.hdc;
     NMCUSTOMDRAW* cd = &tvcd->nmcd;
     int right = std::min(itemRect.x + itemRect.dx, (int)cd->rc.right);
+    if (win11Sel || win11Hover) {
+        right = std::max(labelRect.x, right - Win11TreeSelectionInsetDx());
+    }
     labelRect.dx = std::max(0, right - labelRect.x);
     if (labelRect.IsEmpty()) {
         return;
     }
-    // POSTPAINT often omits CDIS_SELECTED; also check the control selection.
-    bool isSelected = (cd->uItemState & CDIS_SELECTED) != 0;
-    if (!isSelected) {
-        HTREEITEM hSel = TreeView_GetSelection(tv->hwnd);
-        HTREEITEM hItem = tv->GetHandleByTreeItem(ev->treeItem);
-        isSelected = hSel && hItem && hSel == hItem;
-    }
     bool hasFocus = (GetFocus() == tv->hwnd);
     Color bgCol, txtCol;
     ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
+    if (win11Hover) {
+        bgCol = Win11ListHoverColor(tv->bgColor);
+    }
     GfxHdc gfx(hdc);
     DrawTreeItemFilterHighlight(&gfx, labelRect, fti->text, words, bgCol, txtCol, tv->GetFont(), fti->fileNameOffset,
                                 fti->fileNameLen);
-    if ((cd->uItemState & CDIS_FOCUS) && isSelected && hasFocus) {
+    if (win11Sel || win11Hover) {
+        Rect row = {(int)cd->rc.left, (int)cd->rc.top, (int)(cd->rc.right - cd->rc.left),
+                    (int)(cd->rc.bottom - cd->rc.top)};
+        bool kbFocus = win11Sel && hasFocus && !(SendMessageW(tv->hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
+        PaintWin11TreeSelection(&gfx, row, tv->bgColor, bgCol, win11Sel, 0, kbFocus);
+    } else if ((cd->uItemState & CDIS_FOCUS) && isSelected && hasFocus) {
         gfx.DrawFocusRect(labelRect);
     }
+}
+
+// windows 11: row icons painted after the tree draws each row (room reserved by favTreeImages)
+constexpr int kFavIconDx = 16;
+constexpr int kFavIconGap = 4;
+
+static int FavIconSize(HWND hwnd) {
+    return RoundUp(DpiScaleByDpi(DpiGetForHwnd(hwnd), kFavIconDx), 4);
+}
+
+static void DrawFavItemIcon(TreeView::CustomDrawEvent* ev) {
+    FavTreeItem* fti = (FavTreeItem*)ev->treeItem;
+    TreeView* tv = ev->treeView;
+    Rect label;
+    if (!fti || !tv->GetItemRect(ev->treeItem, true, label)) {
+        return;
+    }
+    bool isFile = !fti->parent;
+    int sz = FavIconSize(tv->hwnd);
+    Color col = !IsSpecialColor(tv->textColor) ? tv->textColor : ThemeWindowTextColor();
+    Pixmap* px = GetCachedPixmapForSvg(Str(isFile ? gIconDocument : gIconSidebarFavorites), sz, sz, col);
+    if (!px) {
+        return;
+    }
+    NMCUSTOMDRAW* cd = &ev->nm->nmcd;
+    int rowY = cd->rc.top;
+    int rowDy = cd->rc.bottom - cd->rc.top;
+    int gap = DpiScaleByDpi(DpiGetForHwnd(tv->hwnd), kFavIconGap);
+    // RTL trees draw into a mirrored DC so the same x works
+    int x = label.x - gap - px->width;
+    int y = rowY + ((rowDy - px->height) / 2);
+    GfxHdc gfx(cd->hdc);
+    gfx.DrawPixmap(px, {x, y, px->width, px->height});
+}
+
+void UpdateFavTreeIcons(MainWindow* win) {
+    TreeView* tv = win ? win->favTreeView : nullptr;
+    if (!tv || !tv->hwnd) {
+        return;
+    }
+    HIMAGELIST prev = win->favTreeImages;
+    win->favTreeImages = nullptr;
+    if (ThemeIsWin11()) {
+        // empty image list reserves horizontal space for DrawFavItemIcon()
+        int sz = FavIconSize(tv->hwnd);
+        win->favTreeImages = ImageList_Create(sz, sz, ILC_COLOR32, 0, 1);
+    }
+    TreeView_SetImageList(tv->hwnd, win->favTreeImages, TVSIL_NORMAL);
+    if (prev) {
+        ImageList_Destroy(prev);
+    }
+    UpdateFavEmptyText(win);
+    HwndInvalidate(tv->hwnd);
+}
+
+static void UpdateFavEmptyText(MainWindow* win) {
+    TreeView* tv = win ? win->favTreeView : nullptr;
+    if (!tv) {
+        return;
+    }
+    if (!ThemeIsWin11()) {
+        tv->SetEmptyText({});
+        return;
+    }
+    if (HasFavFilter(win)) {
+        tv->SetEmptyText(Tr("No favorites match the search"));
+        return;
+    }
+    TempStr shortcut = ShortcutsForCmdTemp(CmdFavoriteAdd, 1);
+    if (len(shortcut) == 0) {
+        tv->SetEmptyText(Tr("No favorites yet"));
+        return;
+    }
+    TempStr hint = fmt(Tr("Press %s to add the current page").s, shortcut);
+    TempStr s = fmt("%s\n%s", Tr("No favorites yet"), hint);
+    tv->SetEmptyText(s);
 }
 
 static void OnFavCustomDraw(TreeView::CustomDrawEvent* ev) {
@@ -466,7 +572,27 @@ static void OnFavCustomDraw(TreeView::CustomDrawEvent* ev) {
         FavTreeItem* fti = (FavTreeItem*)ev->treeItem;
         bool hasFileName = fti->fileNameOffset >= 0 && fti->fileNameLen > 0;
         LRESULT res = 0;
-        if (filterActive || hasFileName) {
+        bool win11 = ThemeIsWin11();
+        bool win11Sel = win11 && FavItemIsSelected(ev);
+        if (win11Sel) {
+            TreeView* tv = ev->treeView;
+            Color bgCol, txtCol;
+            ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, true, GetFocus() == tv->hwnd, &bgCol, &txtCol);
+            tvcd->clrText = txtCol;
+            tvcd->clrTextBk = bgCol;
+            cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS);
+            res |= CDRF_NEWFONT;
+        }
+        bool win11Hover = FavItemIsWin11Hover(ev);
+        if (win11) {
+            // suppress Explorer hot-tracking highlight
+            cd->uItemState &= ~CDIS_HOT;
+        }
+        if (win11Hover) {
+            tvcd->clrTextBk = Win11ListHoverColor(ev->treeView->bgColor);
+            res |= CDRF_NEWFONT;
+        }
+        if (filterActive || hasFileName || win11Sel || win11Hover || win11) {
             res |= CDRF_NOTIFYPOSTPAINT;
         }
         ev->result = res;
@@ -476,8 +602,13 @@ static void OnFavCustomDraw(TreeView::CustomDrawEvent* ev) {
     if (cd->dwDrawStage == CDDS_ITEMPOSTPAINT) {
         FavTreeItem* fti = (FavTreeItem*)ev->treeItem;
         bool hasFileName = fti->fileNameOffset >= 0 && fti->fileNameLen > 0;
-        if ((filterActive || hasFileName) && win) {
+        bool win11Sel = ThemeIsWin11() && FavItemIsSelected(ev);
+        bool win11Hover = FavItemIsWin11Hover(ev);
+        if ((filterActive || hasFileName || win11Sel || win11Hover) && win) {
             DrawFavItemText(ev, win);
+        }
+        if (ThemeIsWin11() && win && win->favTreeImages) {
+            DrawFavItemIcon(ev);
         }
         ev->result = CDRF_DODEFAULT;
         return;
@@ -640,8 +771,10 @@ void CreateFavorites(MainWindow* win) {
     auto* vbox = new VBox();
     vbox->alignMain = MainAxisAlign::MainStart;
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(filterEdit);
-    vbox->AddChild(new Spacer(0, 2)); // gap under the search field
+    // the padding's margin is set by the theme (SidebarPanel.cpp)
+    win->favFilterPad = new Padding(filterEdit, Insets{});
+    vbox->AddChild(win->favFilterPad);
+    vbox->AddChild(new Spacer(0, ThemeIsWin11() ? DpiScale(2) : 2)); // gap under the search field
     vbox->AddChild(treeView, 1);
     win->favViewLayout = vbox;
 

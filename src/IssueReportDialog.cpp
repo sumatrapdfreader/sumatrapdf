@@ -105,17 +105,19 @@ void IssueReportWnd::Submit(VirtMouseEvent*) {
 }
 
 Edit* IssueReportWnd::AddEdit(VBox* col, PlatformFont* font, int lines, Str initial) {
-    Edit::CreateArgs args;
+    DlgEditArgs args;
     args.parent = hwnd;
     args.font = font;
     args.withBorder = true;
     args.isMultiLine = lines > 1;
     args.idealSizeLines = lines;
     args.text = initial;
-    auto* edit = new Edit();
-    edit->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
-    edit->Create(args);
-    col->AddChild(new Padding(edit, DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx)));
+    Edit* edit = NewDlgEditWithArgs(args);
+    if (ThemeIsWin11()) {
+        col->AddChild(edit);
+    } else {
+        col->AddChild(new Padding(edit, DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx)));
+    }
     return edit;
 }
 
@@ -128,27 +130,60 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
     if (!CreateToolDialog(this, win->hwndFrame, form.Title(), font, textColor, ThemeWindowControlBackgroundColor())) {
         return false;
     }
+    bool win11 = ThemeIsWin11();
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
-    Edit* info = AddEdit(col, font, 4, str::ReplaceTemp(form.info, StrL("\n"), StrL("\r\n")));
+    VBox* descBox = col;
+    if (win11) {
+        descBox = new VBox();
+        descBox->alignCross = CrossAxisAlign::Stretch;
+        descBox->gap = DpiScale(8);
+    }
+    Edit* info = AddEdit(descBox, font, 4, str::ReplaceTemp(form.info, StrL("\n"), StrL("\r\n")));
     SendMessageW(info->hwnd, EM_SETREADONLY, TRUE, 0);
-    col->AddChild(NewDlgCaption(form.Prompt(), font, textColor));
-    subject = AddEdit(col, font, 1);
-    body = AddEdit(col, font, kIssueDescriptionLines);
+    VirtText* promptCap = NewDlgCaption(form.Prompt(), font, textColor);
+    if (win11) {
+        promptCap->padding = Insets{};
+    }
+    descBox->AddChild(promptCap);
+    subject = AddEdit(descBox, font, 1);
+    body = AddEdit(descBox, font, kIssueDescriptionLines);
+    if (win11) {
+        col->AddChild(NewDlgSection(descBox));
+    }
 
     logFile = NewDlgCheckbox(hwnd, Tr("Log file"), font, true);
     settings = NewDlgCheckbox(hwnd, Tr("Settings"), font, true);
     auto* row = new HBox();
     row->AddChild(logFile);
     row->AddChild(new Padding(settings, DpiScaledInsets(0, 0, 0, kToolDlgGapDx)));
-    col->AddChild(new Padding(row, DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx)));
+    VBox* attachTarget = col;
+    if (win11) {
+        attachTarget = new VBox();
+        attachTarget->alignCross = CrossAxisAlign::Stretch;
+        attachTarget->gap = DpiScale(4);
+        attachTarget->AddChild(row);
+    } else {
+        col->AddChild(new Padding(row, DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx)));
+    }
     for (int i = 0; i < len(form.docs); i++) {
         auto label = str::ReplaceTemp(path::GetBaseNameTemp(form.docs[i]), StrL("&"), StrL("&&"));
         docs[i] = NewDlgCheckbox(hwnd, label, font, false);
-        col->AddChild(new Padding(docs[i], DpiScaledInsets(2, kToolDlgPadDx, 2, kToolDlgPadDx)));
+        if (win11) {
+            attachTarget->AddChild(docs[i]);
+        } else {
+            col->AddChild(new Padding(docs[i], DpiScaledInsets(2, kToolDlgPadDx, 2, kToolDlgPadDx)));
+        }
     }
-    col->AddChild(NewDlgCaption(Tr("The files are not public, only visible by SumatraPDF developer"), font,
-                                ThemeWindowDarkerTextColor()));
+    VirtText* priv = NewDlgCaption(Tr("The files are not public, only visible by SumatraPDF developer"), font,
+                                   ThemeWindowDarkerTextColor());
+    if (win11) {
+        priv->padding = Insets{};
+        attachTarget->AddChild(priv);
+        col->AddChild(NewDlgSection(attachTarget));
+    } else {
+        col->AddChild(priv);
+    }
     status = NewDlgCaption(StrL(" "), font, ThemeWindowDarkerTextColor());
     col->AddChild(status);
     submit = NewDlgButton(hwnd, Tr("Create issue on GitHub"), font, DlgButtonStyle::Filled, false);

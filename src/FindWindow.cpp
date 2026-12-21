@@ -201,10 +201,13 @@ static void FindWindowButtonClicked(FindWindowWnd* w, VirtMouseEvent* ev) {
 
 void FindWindowWnd::CreateButtons() {
     const int* cmds = kFindWinBtnCmds;
-    int pad = DpiScale(4);
+    int dpi = GetDpi();
+    int pad = DpiScaleByDpi(dpi, 4);
+    int rad = ThemeIsWin11() ? DpiScaleByDpi(dpi, 4) : 0;
     for (int i = 0; i < kFindWinBtnCount; i++) {
         auto* b = new VirtIconButton();
         b->id = cmds[i];
+        b->cornerRadius = rad;
         b->padding = Insets{pad, pad, pad, pad};
         b->SetTooltip(FindWindowButtonTooltip(cmds[i]));
         b->onClick = MkFunc1(FindWindowButtonClicked, this);
@@ -222,8 +225,8 @@ static Rect FindWindowPlacementRect(MainWindow* win) {
     if (r.IsEmpty()) {
         Rect fr = HwndWindowRect(win->hwndFrame);
         int dpi = DpiGetForHwnd(win->hwndFrame);
-        int dx = DpiScaleByDpi(dpi, 520);
-        int dy = DpiScaleByDpi(dpi, 360);
+        int dx = DpiScaleByDpi(dpi, ThemeIsWin11() ? 440 : 520);
+        int dy = DpiScaleByDpi(dpi, ThemeIsWin11() ? 300 : 360);
         r = {fr.x + fr.dx - dx - DpiScaleByDpi(dpi, 40), fr.y + DpiScaleByDpi(dpi, 80), dx, dy};
     }
     return ShiftRectToWorkArea(r, win->hwndFrame, true);
@@ -244,7 +247,8 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         // the results listbox can't paint its partially visible bottom row
         // below itself onto this window
         args.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
-        args.exStyle = WS_EX_TOOLWINDOW; // small caption, off the taskbar
+        // WS_EX_DLGMODALFRAME gives the standard windows 11 caption without an icon
+        args.exStyle = ThemeIsWin11() ? WS_EX_DLGMODALFRAME : WS_EX_TOOLWINDOW;
         args.isRtl = IsUIRtl();
         args.pos = FindWindowPlacementRect(win);
         CreateCustom(args);
@@ -279,9 +283,18 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         args.withBorder = true;
         args.cueText = StrL("e.g. 3,4-6,18-");
         args.isRtl = IsUIRtl();
+        if (ThemeIsWin11()) {
+            args.centerTextVert = true;
+            args.marginLeft = DpiScale(8);
+            args.marginRight = DpiScale(8);
+        }
         editPages = new Edit();
+        editPages->winuiFill = ThemeIsWin11();
         editPages->SetColors(colTxt, colBg);
         editPages->Create(args);
+        if (ThemeIsWin11()) {
+            editPages->idealDy = DpiScale(20);
+        }
         editPages->onTextChanged = MkMethod0<FindWindowWnd, &FindWindowWnd::OnTextChanged>(this);
     }
 
@@ -295,6 +308,7 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
 
     status = NewVirtText({
         .font = platformFont,
+        .textColor = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : kColorUnset,
         .isRtl = IsUIRtl(),
         // single line, vertically centered (what SS_CENTERIMAGE used to do)
         .ellipsis = true,
@@ -306,6 +320,9 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         auto* c = new VirtListBox();
         c->dpi = GetDpi();
         c->font = platformFont;
+        if (ThemeIsWin11()) {
+            c->itemDy = std::max(c->GetItemHeight(), DpiScale(28));
+        }
         c->onDrawItem = MkMethod1<FindWindowWnd, VirtListBox::DrawItemEvent*, &FindWindowWnd::DrawResultItem>(this);
         c->onSelectionChanged = MkMethod0<FindWindowWnd, &FindWindowWnd::OnResultSelected>(this);
         c->onDoubleClick = MkFunc1(+[](FindWindowWnd* w, Point) { w->OnResultSelected(); }, this);
@@ -313,9 +330,15 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         results = c;
     }
 
+    if (ThemeIsWin11()) {
+        results->emptyText = Tr("Matches will be listed here");
+    }
+
     BuildLayout();
 
     DarkModeApplyToPopupWindow(hwnd);
+    HwndSetRoundCorners(hwnd, ThemeIsWin11());
+    edit->ApplyRoundedFrame();
     return true;
 }
 
@@ -511,12 +534,21 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
         colText = GetSysColor(COLOR_WINDOWTEXT);
     }
 
-    if (ev->selected) {
-        colBg = AccentColor(colBg, 30);
-    }
+    int dpi = lb->dpi > 0 ? lb->dpi : DpiGet();
     gfx->FillRect(rc, colBg);
+    if (ev->selected) {
+        if (ThemeIsWin11()) {
+            colBg = (ev->pressed || ev->hovered) ? Win11ListPressedColor(colBg) : Win11ListSelectionColor(colBg, true);
+        } else {
+            colBg = AccentColor(colBg, 30);
+        }
+        ev->listBox->PaintListSelection(gfx, rc, colBg);
+    } else if (ThemeIsWin11() && (ev->hovered || ev->pressed)) {
+        colBg = ev->pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+        ev->listBox->PaintListHover(gfx, rc, colBg);
+    }
 
-    int pad = DpiScale(6);
+    int pad = DpiScaleByDpi(dpi, ThemeIsWin11() ? 12 : 6);
     Rect rcText = rc;
     rcText.x += pad;
     rcText.dx -= 2 * pad;
@@ -549,10 +581,13 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
         gfx->PopClip();
     }
 
-    // repaint the page column on top in case a prior draw left stray pixels
-    gfx->FillRect(rcPage, colBg);
+    if (!ThemeIsWin11()) {
+        // repaint the page column on top in case a prior draw left stray pixels
+        gfx->FillRect(rcPage, colBg);
+    }
     u32 pageFmt = gfxTextEllipsis | gfxTextVCenter | gfxTextRight;
-    gfx->DrawText(pageStr, rcPage, pageFmt, lb->font, AccentColor(colText, 80));
+    Color pageCol = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : AccentColor(colText, 80);
+    gfx->DrawText(pageStr, rcPage, pageFmt, lb->font, pageCol);
 
     gfx->PopClip();
 }
@@ -700,13 +735,53 @@ void FindWindowWnd::SavePos() {
 // controls and caption also need recoloring.
 void FindWindowWnd::ApplyDarkMode() {
     DarkModeApplyToTitleBar(hwnd);
+    HwndSetRoundCorners(hwnd, ThemeIsWin11());
 }
 
 void FindWindowWnd::UpdateTheme() {
     WindowBase::UpdateTheme();
+    bool win11 = ThemeIsWin11();
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    LONG_PTR wantEx = win11 ? ((ex & ~(LONG_PTR)WS_EX_TOOLWINDOW) | WS_EX_DLGMODALFRAME)
+                            : ((ex & ~(LONG_PTR)WS_EX_DLGMODALFRAME) | WS_EX_TOOLWINDOW);
+    if (wantEx != ex) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wantEx);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    int dpi = GetDpi();
+    if (edit) {
+        edit->ApplyRoundedFrame();
+    }
+    if (editPages) {
+        editPages->winuiFill = win11;
+        editPages->centerTextVert = win11;
+        editPages->idealDy = win11 ? DpiScaleByDpi(dpi, 20) : 0;
+        int m = win11 ? DpiScaleByDpi(dpi, 8) : 0;
+        EditSetMargins(editPages, m, m);
+        editPages->ApplyRoundedFrame();
+    }
+    int btnRad = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+    for (VirtIconButton* b : btns) {
+        if (b) {
+            b->cornerRadius = btnRad;
+        }
+    }
+    if (status) {
+        status->SetColor(kColText, win11 ? ThemeWindowDarkerTextColor() : ThemeWindowTextColor());
+    }
+    if (results) {
+        results->emptyText = win11 ? Tr("Matches will be listed here") : Str();
+        if (results->font) {
+            int lineDy = PlatformFontMeasureText(results->font, StrL("Ag")).dy;
+            int minRowDy = win11 ? DpiScaleByDpi(dpi, 28) : 0;
+            results->itemDy = std::max(lineDy + DpiScaleByDpi(dpi, 4), minRowDy);
+        }
+    }
     UpdatePagesLabel();
     // the icons are drawn in the theme's text color, so re-render them
     UpdateButtonIcons();
+    Layout();
 }
 
 void FindWindowWnd::OnTextChanged() {

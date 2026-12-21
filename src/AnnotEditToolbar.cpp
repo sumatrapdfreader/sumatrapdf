@@ -59,6 +59,10 @@ extern "C" {
 #include "AnnotationsExport.h"
 #include "AnnotTextPopup.h"
 
+static int FlyoutButtonRadius() {
+    return ThemeIsWin11() ? 4 : kButtonRadius;
+}
+
 // Compact property row under the selected annotation in Edit PDF mode.
 // Same floating-card look as the text-selection toolbar.
 
@@ -88,6 +92,8 @@ struct AnnotEditToolbar : AnnotEditToolbarBase {
     VirtHost* host = nullptr;
     PlatformFont* font = nullptr;
     Size size;
+    int lastWin11 = -1;
+    COLORREF lastBorder = 0;
     Rect lastPlaced;
     Rect lastAnnotBounds;
     Vec<AnnotEditKind> kinds;
@@ -123,6 +129,9 @@ struct ContentsEditSlot : VirtCustom {
 };
 
 static Color BarHoverBg(Color bg) {
+    if (ThemeIsWin11()) {
+        return Win11ListHoverColor(bg);
+    }
     if (BarIsDark()) {
         return AccentColor(ThemeWindowControlBackgroundColor(), 15);
     }
@@ -172,14 +181,18 @@ static void PaintSwatch(Gfx* gfx, Rect r, PdfColor col, Color border) {
     u8 alpha = PdfColorAlpha(col);
     if (alpha == 0) {
         PaintChecker(gfx, sw);
+        gfx->DrawRect(sw, border, 1);
     } else if (alpha < 0xff) {
         // a translucent color over the checker, so the opacity can be seen
         PaintChecker(gfx, sw);
         gfx->FillRects(&sw, 1, PdfToWinColor(col), alpha);
+        gfx->DrawRect(sw, border, 1);
     } else {
         gfx->FillRoundedRect(sw, DpiScale(3), PdfToWinColor(col), border);
+        if (!ThemeIsWin11()) {
+            gfx->DrawRect(sw, border, 1);
+        }
     }
-    gfx->DrawRect(sw, border, 1);
 }
 
 static void PaintAlignment(Gfx* gfx, Rect r, int quadding, Color col) {
@@ -535,8 +548,12 @@ static void PaintStyleToggle(Gfx* gfx, Rect r, AnnotEditKind kind, Color col, Pl
 }
 
 void AnnotEditChip::Paint(VirtPaintCtx& ctx) {
-    if (IsEnabled() && HasFlag(vwfHovered) && hoverBg != kColorUnset) {
-        ctx.gfx->FillRoundedRect(ctx.bounds, DpiScale(kButtonRadius), hoverBg);
+    bool hovered = IsEnabled() && HasFlag(vwfHovered);
+    bool pressed = IsEnabled() && HasFlag(vwfPressed);
+    if (pressed && ThemeIsWin11()) {
+        ctx.gfx->FillRoundedRect(ctx.bounds, DpiScale(FlyoutButtonRadius()), Win11ListPressedColor(BarBg()));
+    } else if (hovered && hoverBg != kColorUnset) {
+        ctx.gfx->FillRoundedRect(ctx.bounds, DpiScale(FlyoutButtonRadius()), hoverBg);
     }
     Color textCol = BarTextColor();
     Color border = BarMutedTextColor();
@@ -565,12 +582,20 @@ void AnnotEditChip::Paint(VirtPaintCtx& ctx) {
         case AnnotEditKind::Bold:
         case AnnotEditKind::Italic:
         case AnnotEditKind::Underline:
-        case AnnotEditKind::Strikeout:
+        case AnnotEditKind::Strikeout: {
+            Color toggleText = textCol;
             if (item.number != 0) {
-                ctx.gfx->FillRoundedRect(r, DpiScale(kButtonRadius), BarActiveBg());
+                if (ThemeIsWin11()) {
+                    Color accent = ThemeHotEdgeColor();
+                    ctx.gfx->FillRoundedRect(r, DpiScale(FlyoutButtonRadius()), accent);
+                    toggleText = IsLightColor(accent) ? kColBlack : kColWhite;
+                } else {
+                    ctx.gfx->FillRoundedRect(r, DpiScale(FlyoutButtonRadius()), BarActiveBg());
+                }
             }
-            PaintStyleToggle(ctx.gfx, r, item.kind, textCol, tb ? tb->font : nullptr);
+            PaintStyleToggle(ctx.gfx, r, item.kind, toggleText, tb ? tb->font : nullptr);
             break;
+        }
         case AnnotEditKind::Icon:
             if (item.mupdfIcon) {
                 PaintMupdfAnnotIcon(ctx.gfx, r, item.iconName, textCol, tb ? tb->font : nullptr);
@@ -653,8 +678,7 @@ static int PopupPick(MainWindow* win, Point screen, const StrVec& names, int cur
         }
         AppendMenuW(menu, flags, (UINT)(i + 1), ToWStrTemp(names[i]).s);
     }
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, screen.x, screen.y, 0, win->hwndFrame,
-                             nullptr);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, screen.x, screen.y, 0, win->hwndFrame, nullptr);
     DestroyMenu(menu);
     EatDismissClickOverRect(chipScreen);
     return cmd > 0 ? cmd - 1 : -1;
@@ -780,8 +804,7 @@ static int PopupPickGlyphs(MainWindow* win, Point screen, const StrVec& names, i
         }
         InsertMenuItemW(menu, (UINT)i, TRUE, &mii);
     }
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, screen.x, screen.y, 0, win->hwndFrame,
-                             nullptr);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, screen.x, screen.y, 0, win->hwndFrame, nullptr);
     DestroyMenu(menu);
     for (HBITMAP bmp : bmps) {
         DeleteObject(bmp);
@@ -868,8 +891,7 @@ static void PickFreeTextFont(AnnotEditToolbar* tb, Annotation* annot, Point scre
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kFontMenuOther, ToWStrTemp(Tr("Other Font (Embedded)...")).s);
 
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, screen.x, screen.y, 0,
-                             tb->win->hwndFrame, nullptr);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN, screen.x, screen.y, 0, tb->win->hwndFrame, nullptr);
     DestroyMenu(menu);
     EatDismissClickOverRect(chipScreen);
     if (cmd <= 0) {
@@ -1093,6 +1115,10 @@ static void OnChipClick(AnnotEditChip* chip, VirtMouseEvent*) {
 }
 
 static void PaintToolbarBg(AnnotEditToolbar*, VirtHostPaintEvent* ev) {
+    if (ThemeIsWin11()) {
+        ev->gfx->FillRect(ev->clientRect, BarBg());
+        return;
+    }
     ev->gfx->FillRoundedRect(ev->clientRect, DpiScale(kCornerRadius), BarBg(), BarBorderColor());
 }
 
@@ -1242,7 +1268,11 @@ static bool PositionToolbar(AnnotEditToolbar* tb, const Rect& annot) {
 
     Point p = HwndClientToScreen(win->hwndCanvas, Point(x, y));
     Rect placed(p.x, p.y, w, h);
-    if (placed == tb->lastPlaced) {
+    int win11 = ThemeIsWin11() ? 1 : 0;
+    bool themeChanged = tb->lastWin11 != win11;
+    COLORREF border = win11 ? (COLORREF)Win11FlyoutBorderColor() : 0;
+    bool borderChanged = win11 && (tb->lastBorder != border);
+    if (placed == tb->lastPlaced && !themeChanged && !borderChanged) {
         RaiseToolbarHost(tb);
         return false;
     }
@@ -1250,8 +1280,17 @@ static bool PositionToolbar(AnnotEditToolbar* tb, const Rect& annot) {
     tb->lastPlaced = placed;
     SetWindowPos(tb->host->native, ToolbarZ(tb), placed.x, placed.y, placed.dx, placed.dy,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (sizeChanged) {
+    if (win11) {
+        if (themeChanged || borderChanged) {
+            SetWindowRgn(tb->host->native, nullptr, FALSE);
+            HwndSetRoundedPopup(tb->host->native, true, border);
+            tb->lastWin11 = win11;
+            tb->lastBorder = border;
+        }
+    } else if (sizeChanged || themeChanged) {
+        HwndSetRoundedPopup(tb->host->native, false, 0);
         tb->host->ClipToRoundedRect(kCornerRadius, {w, h});
+        tb->lastWin11 = win11;
     }
     return true;
 }
@@ -2374,6 +2413,33 @@ void CloseAnnotationUiForTab(WindowTab* tab) {
 
 // Type on the left, optional contents in muted color, page number on the right.
 // Contents is clipped so it cannot paint over the page column.
+static Color PaintAnnotListRowBg(Gfx* gfx, Rect rc, Color baseBg, bool selected) {
+    gfx->FillRect(rc, baseBg);
+    if (!selected) {
+        return baseBg;
+    }
+    if (!ThemeIsWin11()) {
+        Color col = AccentColor(baseBg, 30);
+        gfx->FillRect(rc, col);
+        return col;
+    }
+    Color col = Win11ListSelectionColor(baseBg, true);
+    int insetX = DpiScale(4);
+    int insetY = std::max(1, DpiScale(2));
+    Rect sel = {rc.x + insetX, rc.y + insetY, rc.dx - (2 * insetX), rc.dy - (2 * insetY)};
+    if (!sel.IsEmpty()) {
+        gfx->FillRoundedRect(sel, DpiScale(4), col);
+        int pillDx = DpiScale(3);
+        int pillDy = std::min(DpiScale(16), sel.dy - DpiScale(8));
+        if (pillDy > 0) {
+            int px = IsUIRtl() ? sel.Right() - pillDx : sel.x;
+            gfx->FillRoundedRect({px, sel.y + ((sel.dy - pillDy) / 2), pillDx, pillDy}, pillDx / 2,
+                                 ThemeHotEdgeColor());
+        }
+    }
+    return col;
+}
+
 void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* annot, const StrVec& filterWords,
                            Vec<u8>& hlScratch, Color colBg, Color colText, bool selected) {
     if (!gfx || !annot) {
@@ -2385,12 +2451,9 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
     if (IsSpecialColor(colText)) {
         colText = GetSysColor(COLOR_WINDOWTEXT);
     }
-    if (selected) {
-        colBg = AccentColor(colBg, 30);
-    }
-    gfx->FillRect(rc, colBg);
+    colBg = PaintAnnotListRowBg(gfx, rc, colBg, selected);
 
-    int pad = DpiScale(6);
+    int pad = DpiScale(ThemeIsWin11() ? 12 : 6);
     Rect rcText = rc;
     rcText.x += pad;
     rcText.dx -= 2 * pad;
@@ -2432,7 +2495,9 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
         }
     }
 
-    gfx->FillRect(rcPage, colBg);
+    if (!ThemeIsWin11()) {
+        gfx->FillRect(rcPage, colBg);
+    }
     gfx->DrawText(pageStr, rcPage, gfxTextEllipsis | gfxTextVCenter | gfxTextRight, font, colText);
 }
 
@@ -2535,10 +2600,8 @@ void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation*
     if (IsSpecialColor(colText)) {
         colText = GetSysColor(COLOR_WINDOWTEXT);
     }
-    if (selected) {
-        colBg = AccentColor(colBg, 30);
-    }
-    gfx->FillRect(rc, colBg);
+    Color baseBg = colBg;
+    colBg = PaintAnnotListRowBg(gfx, rc, baseBg, selected);
 
     int lineDy = PlatformFontLineHeight(font);
     Color colMuted = EnsureContrast(ThemeWindowDarkerTextColor(), colBg);
@@ -2585,7 +2648,9 @@ void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation*
     }
     gfx->PopClip();
 
-    gfx->FillRect({rc.x, rc.y + rc.dy - DpiScale(1), rc.dx, DpiScale(1)}, ThemeEdgeColor());
+    Color divCol = ThemeIsWin11() ? Win11DividerColor(baseBg) : ThemeEdgeColor();
+    int divDy = ThemeIsWin11() ? 1 : DpiScale(1);
+    gfx->FillRect({rc.x, rc.y + rc.dy - divDy, rc.dx, divDy}, divCol);
 }
 
 constexpr const WCHAR* kAnnotationHoverOverlayClassName = L"SumatraAnnotationHoverOverlay";
@@ -2610,6 +2675,10 @@ struct AnnotationHoverOverlay {
 };
 
 static void PaintAnnotationHoverOverlay(AnnotationHoverOverlay*, VirtHostPaintEvent* ev) {
+    if (ThemeIsWin11()) {
+        ev->gfx->FillRect(ev->clientRect, Win11FlyoutBgColor());
+        return;
+    }
     int radius = DpiScale(6);
     ev->gfx->FillRoundedRect(ev->clientRect, radius, AnnotationHoverBg(), ThemeEdgeColor());
 }
@@ -2692,7 +2761,13 @@ static void BuildAnnotationHoverOverlay(AnnotationHoverOverlay* overlay, Annotat
     column->AddChild(table);
     auto* content = new Padding(column, DpiScaledInsets(8, 10));
     overlay->size = overlay->host->SetLayoutSizedToContent(content);
-    overlay->host->ClipToRoundedRect(6, overlay->size);
+    if (ThemeIsWin11()) {
+        SetWindowRgn(overlay->host->native, nullptr, FALSE);
+        HwndSetRoundedPopup(overlay->host->native, true, (COLORREF)Win11FlyoutBorderColor());
+    } else {
+        HwndSetRoundedPopup(overlay->host->native, false, 0);
+        overlay->host->ClipToRoundedRect(6, overlay->size);
+    }
 
     str::Builder dump;
     for (int i = 0; i < len(rows.keys); i++) {

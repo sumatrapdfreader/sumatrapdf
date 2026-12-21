@@ -256,6 +256,12 @@ static DropDown* MakeDropDown(HWND parent, PlatformFont* font, bool isRtl, bool 
     args.isEditable = editable;
     auto* c = new DropDown();
     c->Create(args);
+    if (ThemeIsWin11() && c->hwnd) {
+        // WinUI 3 ComboBoxMinHeight = 32 DIP (Win32 adds ~6px frame padding over item height -1)
+        int dpi = DpiGetForHwnd(c->hwnd);
+        int itemDy = DpiScaleByDpi(dpi, 26);
+        CbSetItemHeight(c->hwnd, -1, itemDy);
+    }
     return c;
 }
 
@@ -280,7 +286,7 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
         box->alignCross = CrossAxisAlign::Stretch;
         return box;
     };
-    auto header = [&](Str text) { return NewDlgLabel(text, fontMeta, colMuted, kToolDlgRowDy); };
+    auto header = [&](Str text) { return NewDlgSectionHeader(text, fontMeta, colMuted); };
     auto addCheck = [&](VBox* box, Checkbox* c) {
         HBox* row = NewDlgFieldRow();
         row->AddChild(c);
@@ -324,7 +330,7 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     }
     addCheck(view, chkRememberState);
     vbox->AddChild(NewDlgSection(view));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     VBox* advanced = newSection();
     labelAdvanced = header(Tr("Advanced"));
@@ -344,7 +350,7 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(NewDlgSection(advanced));
 
     if (showInverseSearch) {
-        vbox->AddChild(new VirtLine());
+        vbox->AddChild(NewDlgSectionLine());
         VBox* inverse = newSection();
         labelInverse = header(Tr("Set inverse search command line"));
         inverse->AddChild(labelInverse);
@@ -534,19 +540,28 @@ bool FileAssociationsWnd::Create(HWND parent) {
 
     searchInstalled = IsSearchFilterInstalled();
     thumbnailsInstalled = GetOurPreviewHandlers().thumbnails != 0;
+    bool win11 = ThemeIsWin11();
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
     search = NewDlgCheckbox(hwnd, Tr("Let Windows Desktop Search &search PDF documents"), font, searchInstalled);
     thumbnails = NewDlgCheckbox(hwnd, Tr("Let Windows show &thumbnails of PDF documents"), font, thumbnailsInstalled);
     search->onStateChanged = MkMethod0<FileAssociationsWnd, &FileAssociationsWnd::RefreshApply>(this);
     thumbnails->onStateChanged = search->onStateChanged;
-    col->AddChild(new Padding(search, DpiScaledInsets(4, kToolDlgPadDx)));
-    col->AddChild(new Padding(thumbnails, DpiScaledInsets(4, kToolDlgPadDx)));
+    if (win11) {
+        auto* checks = new VBox();
+        checks->alignCross = CrossAxisAlign::Stretch;
+        checks->gap = DpiScale(6);
+        checks->AddChild(search);
+        checks->AddChild(thumbnails);
+        col->AddChild(NewDlgSection(checks));
+    } else {
+        col->AddChild(new Padding(search, DpiScaledInsets(4, kToolDlgPadDx)));
+        col->AddChild(new Padding(thumbnails, DpiScaledInsets(4, kToolDlgPadDx)));
+    }
 
     StrVec missing;
     CollectAvailableFileTypes(missing);
     defaultsCaption = NewDlgCaption(FileAssociationCaption(len(missing) > 0), font, textColor);
-    col->AddChild(defaultsCaption);
     auto* buttons = new Wrap();
     buttons->rtl = IsUIRtl();
     buttons->colGap = DpiScale(6);
@@ -557,7 +572,18 @@ bool FileAssociationsWnd::Create(HWND parent) {
         buttons->AddChild(button);
         VecAppend(extensions, button);
     }
-    col->AddChild(new Padding(buttons, DpiScaledInsets(6, kToolDlgPadDx, 0, kToolDlgPadDx)));
+    if (win11) {
+        col->AddChild(NewDlgSectionLine());
+        defaultsCaption->padding = DpiScaledInsets(0, 0, 8, 0);
+        auto* extsCard = new VBox();
+        extsCard->alignCross = CrossAxisAlign::Stretch;
+        extsCard->AddChild(defaultsCaption);
+        extsCard->AddChild(buttons);
+        col->AddChild(NewDlgSection(extsCard));
+    } else {
+        col->AddChild(defaultsCaption);
+        col->AddChild(new Padding(buttons, DpiScaledInsets(6, kToolDlgPadDx, 0, kToolDlgPadDx)));
+    }
     status = NewDlgCaption(StrL(" "), font, textColor);
     col->AddChild(status);
 

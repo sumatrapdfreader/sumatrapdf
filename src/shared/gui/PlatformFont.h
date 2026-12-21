@@ -68,8 +68,11 @@ int PlatformFontLineHeight(PlatformFont*);
 
 PlatformFont* GetDefaultGuiFont(bool bold = false, bool italic = false);
 void SetGuiFontLang(Str langCode);
+void SetPreferredAutoGuiFont(Str fontName);
 PlatformFont* GetUserGuiFont(Str fontName, int size);
 PlatformFont* GetUserGuiFontEx(Str fontName, int size, bool bold, bool italic);
+// Semibold (WinUI's Body Strong); bold if the face has no Semibold family
+PlatformFont* GetUserGuiFontSemibold(Str fontName, int size);
 PlatformFont* GetScaledPlatformFont(PlatformFont*, int percent);
 
 #if OS_WIN

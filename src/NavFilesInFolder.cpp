@@ -906,18 +906,24 @@ void NavFilesInFolderWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
         colText = GetSysColor(COLOR_WINDOWTEXT);
     }
 
-    if (ev->selected) {
-        colBg = AccentColor(colBg, 30);
-    }
-
+    bool win11 = ThemeIsWin11();
     gfx->FillRect(rc, colBg);
+    if (ev->selected) {
+        colBg =
+            win11 ? ((ev->pressed || ev->hovered) ? Win11ListPressedColor(colBg) : Win11ListSelectionColor(colBg, true))
+                  : AccentColor(colBg, 30);
+        ev->listBox->PaintListSelection(gfx, rc, colBg, HwndIsRtl(hwndList));
+    } else if (win11 && (ev->hovered || ev->pressed)) {
+        colBg = ev->pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+        ev->listBox->PaintListHover(gfx, rc, colBg);
+    }
 
     // drawing text into a mirrored surface would mirror the glyphs; we lay the
     // row out right-to-left ourselves instead
     bool isRtl = HwndIsRtl(hwndList);
     bool prevMirrored = isRtl ? gfx->SetMirrored(false) : false;
 
-    int padX = DpiScale(4);
+    int padX = DpiScale(win11 ? 12 : 4);
     rc.x += padX;
     rc.dx -= 2 * padX;
 
@@ -1129,6 +1135,7 @@ bool NavFilesInFolderWnd::Create(MainWindow* mainWin, Str filePath) {
         args.font = font;
         args.isRtl = IsUIRtl();
         dirEdit = new Edit();
+        dirEdit->winuiFill = ThemeIsWin11();
         dirEdit->SetColors(colTxt, colBg);
         dirEdit->Create(args);
         dirEdit->SetIsVisible(false);
@@ -1144,10 +1151,12 @@ bool NavFilesInFolderWnd::Create(MainWindow* mainWin, Str filePath) {
         args.font = font;
         args.isRtl = IsUIRtl();
         filterEdit = new Edit();
+        filterEdit->winuiFill = ThemeIsWin11();
         filterEdit->SetColors(colTxt, colBg);
         filterEdit->Create(args);
         filterEdit->onTextChanged = MkMethod0<NavFilesInFolderWnd, &NavFilesInFolderWnd::OnFilterChanged>(this);
         vbox->AddChild(new Padding(filterEdit, Insets{0, 0, 4, 0}));
+        ApplyDarkMode();
     }
 
     {

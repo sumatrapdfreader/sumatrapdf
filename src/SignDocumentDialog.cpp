@@ -688,7 +688,7 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
     addRow(cert, Tr("&Password:"), NewDlgUnderlined(editPassword));
     UpdateCertFileEnabled();
     vbox->AddChild(NewDlgSection(cert));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // what the signature says and where it goes
     VBox* details = newSection();
@@ -705,11 +705,11 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
     cbLockFields = newCheck(Tr("Lock form &fields after signing"));
     addRow(details, {}, cbLockFields);
     vbox->AddChild(NewDlgSection(details));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // what the signature shows, two checkboxes a row
     VBox* look = newSection();
-    look->AddChild(NewDlgLabel(Tr("Appearance:"), fontMeta, colMuted, kToolDlgRowDy));
+    look->AddChild(NewDlgSectionHeader(Tr("Appearance:"), fontMeta, colMuted));
     auto addPair = [&](Checkbox* left, Checkbox* right) {
         HBox* row = NewDlgFieldRow();
         row->AddChild(left, 1);

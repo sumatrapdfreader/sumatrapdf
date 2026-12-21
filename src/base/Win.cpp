@@ -1168,6 +1168,25 @@ HBITMAP RenderedBitmap::GetBitmap() const {
     return hbmp;
 }
 
+void HdcBitmapKeyToTransparent(HDC hdcMem, Color key) {
+    HBITMAP bmp = (HBITMAP)GetCurrentObject(hdcMem, OBJ_BITMAP);
+    DIBSECTION ds{};
+    if (!bmp || GetObjectW(bmp, sizeof(ds), &ds) != sizeof(ds) || !ds.dsBm.bmBits || ds.dsBm.bmBitsPixel != 32) {
+        return;
+    }
+    GdiFlush(); // finish GDI drawing into the bits before we touch them
+    // DIB memory is B, G, R, A; Color is 0x00BBGGRR
+    u32 keyBgr = ((key & 0xff) << 16) | (key & 0xff00) | ((key >> 16) & 0xff);
+    int dy = std::abs(ds.dsBm.bmHeight);
+    for (int y = 0; y < dy; y++) {
+        u32* row = (u32*)((u8*)ds.dsBm.bmBits + (size_t)y * ds.dsBm.bmWidthBytes);
+        for (int x = 0; x < ds.dsBm.bmWidth; x++) {
+            u32 px = row[x] & 0x00ffffff;
+            row[x] = px == keyBgr ? 0 : (px | 0xff000000);
+        }
+    }
+}
+
 HBITMAP CreateMemoryBitmap(Size size, HANDLE* hDataMapping) {
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);

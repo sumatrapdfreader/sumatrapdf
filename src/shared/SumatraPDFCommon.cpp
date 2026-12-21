@@ -350,7 +350,16 @@ bool ScrollbarsAreHidden() {
 
 bool ScrollbarsUseOverlay() {
     int mode = ScrollbarModeFromPrefs();
-    return mode == kScrollbarSmart || mode == kScrollbarOverlay;
+    if (mode == kScrollbarSmart || mode == kScrollbarOverlay) {
+        return true;
+    }
+#if !defined(SUMATRA_NG)
+    // windows 11 themes use overlay scrollbars in the default "windows" mode
+    if (mode == kScrollbarWindows && ThemeIsWin11() && !gMyWindowWasEmbedded) {
+        return true;
+    }
+#endif
+    return false;
 }
 
 SeqStrings gToolbarModeNames = "show\0hide\0overlay\0";

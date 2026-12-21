@@ -532,16 +532,35 @@ static void PaintSwatch(VirtCustom* sw, VirtPaintCtx* ctx) {
         }
     }
 
+    bool win11 = ThemeIsWin11();
     if (selected) {
-        ctx->gfx->FillRect(rc, GetSysColor(COLOR_HIGHLIGHT));
-        rc.Inflate(-3, -3);
+        if (win11) {
+            ctx->gfx->FillRoundedRect(rc, DpiScale(4), ThemeHotEdgeColor());
+            int inf = DpiScale(3);
+            rc.Inflate(-inf, -inf);
+        } else {
+            ctx->gfx->FillRect(rc, GetSysColor(COLOR_HIGHLIGHT));
+            rc.Inflate(-3, -3);
+        }
     }
     if (empty) {
-        ctx->gfx->FillRect(rc, ThemeWindowControlBackgroundColor());
-        Color edge = ThemeEdgeColor();
-        ctx->gfx->DrawRect(rc, edge);
-        ctx->gfx->DrawLineAA({rc.x, rc.y}, {rc.x + rc.dx - 1, rc.y + rc.dy - 1}, edge);
-        ctx->gfx->DrawLineAA({rc.x + rc.dx - 1, rc.y}, {rc.x, rc.y + rc.dy - 1}, edge);
+        if (win11) {
+            Color edge = VirtCardStrokeColor(ThemeWindowControlBackgroundColor());
+            ctx->gfx->FillRoundedRect(rc, DpiScale(3), DlgSectionBgColor(), edge);
+            Rect xr = rc;
+            int xi = DpiScale(3);
+            xr.Inflate(-xi, -xi);
+            if (xr.dx > 2 && xr.dy > 2) {
+                ctx->gfx->DrawLineAA({xr.x, xr.y}, {xr.Right() - 1, xr.Bottom() - 1}, edge);
+                ctx->gfx->DrawLineAA({xr.Right() - 1, xr.y}, {xr.x, xr.Bottom() - 1}, edge);
+            }
+        } else {
+            ctx->gfx->FillRect(rc, DlgSectionBgColor());
+            Color edge = ThemeEdgeColor();
+            ctx->gfx->DrawRect(rc, edge);
+            ctx->gfx->DrawLineAA({rc.x, rc.y}, {rc.x + rc.dx - 1, rc.y + rc.dy - 1}, edge);
+            ctx->gfx->DrawLineAA({rc.x + rc.dx - 1, rc.y}, {rc.x, rc.y + rc.dy - 1}, edge);
+        }
         return;
     }
     if (checkered) {
@@ -552,12 +571,22 @@ static void PaintSwatch(VirtCustom* sw, VirtPaintCtx* ctx) {
         if (blend) {
             // show the color over a checkerboard, so opacity is visible
             PaintCheckerboard(ctx->gfx, rc, BlendOver(col, kColWhite, a), BlendOver(col, kColCheckerDark, a));
+        } else if (win11) {
+            Color border = !selected ? VirtCardStrokeColor(ThemeWindowControlBackgroundColor()) : kColorTransparent;
+            ctx->gfx->FillRoundedRect(rc, DpiScale(3), col & 0xffffff, border);
         } else {
             ctx->gfx->FillRect(rc, col & 0xffffff);
         }
     }
     if (sw->HasFlag(vwfFocused) && id >= kIdPreset0 && id < kIdPreset0 + kNumPresets) {
-        ctx->gfx->DrawFocusRect(ctx->content);
+        if (win11) {
+            if (!sw->root || !sw->root->focusByMouse) {
+                GfxPaintWinUIFocusRing(ctx->gfx, ctx->content, DpiScale(4),
+                                       IsLightColor(ThemeWindowControlBackgroundColor()));
+            }
+        } else {
+            ctx->gfx->DrawFocusRect(ctx->content);
+        }
     }
 }
 
@@ -942,7 +971,7 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
         HBox* row = NewDlgFieldRow();
         row->AddChild(radioThisFile);
         row->AddChild(radioAllFiles);
-        radiosLine = new VirtLine();
+        radiosLine = NewDlgSectionLine();
         vbox->AddChild(radiosLine);
         radiosBox = NewDlgSection(row);
         vbox->AddChild(radiosBox);

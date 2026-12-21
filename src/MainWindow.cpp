@@ -70,6 +70,7 @@
 #include "SignatureUICommon.h"
 #include "SignatureUI.h"
 #include "LayersUI.h"
+#include "Favorites.h"
 #include "PageInfoBar.h"
 #include "LaserPointerCursor.h"
 
@@ -242,6 +243,9 @@ MainWindow::~MainWindow() {
         delete favTreeView->treeModel;
     }
     delete favViewLayout;
+    if (favTreeImages) {
+        ImageList_Destroy(favTreeImages);
+    }
 
     DestroyAIChatPanel(this);
 
@@ -593,8 +597,9 @@ void LinkHandler::GotoLink(IPageDestination* dest) {
         AppendJsMenuItems(menu, menuDest, itemIdx, 0);
         POINT pt{};
         GetCursorPos(&pt);
+        uint nonotify = ThemeIsWin11() ? 0 : TPM_NONOTIFY;
         int cmd =
-            TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, pt.x, pt.y, 0, win->hwndFrame, nullptr);
+            TrackPopupMenu(menu, TPM_RETURNCMD | nonotify | TPM_LEFTALIGN, pt.x, pt.y, 0, win->hwndFrame, nullptr);
         // also destroys the submenus
         DestroyMenu(menu);
         if (cmd < 1 || cmd > len(menuDest->items)) {
@@ -757,6 +762,35 @@ void MainWindow::ShowFrameRateDur(double durMs) {
     frameRateWnd->ShowFrameRateDur(durMs);
 }
 
+// Windows 11 themes: WinUI's roomier rows (28px at 96 dpi). -1: the tree's own,
+// which follows its font. A tree wrapping long titles keeps its rows: they are
+// whole multiples of the height, which would leave gaps in wrapped titles
+constexpr int kTreeRowDyWin11 = 28;
+
+void UpdateTreeRowHeight(TreeView* tv) {
+    if (!tv || !tv->hwnd) {
+        return;
+    }
+    if (!ThemeIsWin11()) {
+        // the classic themes keep the original rows (HwndSetTreeFontForDpi);
+        // back from the Windows 11 look, put them back
+        if (tv->win11RowDy) {
+            tv->win11RowDy = false;
+            HFONT font = (HFONT)SendMessageW(tv->hwnd, WM_GETFONT, 0, 0);
+            HwndSetTreeFontForDpi(tv->hwnd, font, 0);
+        }
+        return;
+    }
+    tv->win11RowDy = true;
+    TreeView_SetItemHeight(tv->hwnd, -1);
+    if (!tv->wrapText) {
+        int defDy = TreeView_GetItemHeight(tv->hwnd);
+        int dpi = DpiGetForHwnd(tv->hwnd);
+        int dy = std::max(defDy, RoundUp(DpiScaleByDpi(dpi, kTreeRowDyWin11), 2));
+        TreeView_SetItemHeight(tv->hwnd, dy);
+    }
+}
+
 void UpdateControlsColors(MainWindow* win) {
     Color bgCol = ThemeControlBackgroundColor();
     Color txtCol = ThemeWindowTextColor();
@@ -767,9 +801,11 @@ void UpdateControlsColors(MainWindow* win) {
     // gui/ color defaults, which SumatraUpdateTheme() already refreshed
     if (win->tocTreeView) {
         win->tocTreeView->SetColors(txtCol, bgCol);
+        UpdateTreeRowHeight(win->tocTreeView);
 
         if (win->tocFilterEdit) {
             win->tocFilterEdit->SetColors(txtCol, bgCol);
+            win->tocFilterEdit->winuiFill = ThemeIsWin11();
         }
         UpdateSidebarColors(win);
     }
@@ -779,9 +815,12 @@ void UpdateControlsColors(MainWindow* win) {
     auto* favTreeView = win->favTreeView;
     if (favTreeView) {
         favTreeView->SetColors(txtCol, bgCol);
+        UpdateTreeRowHeight(favTreeView);
         if (win->favFilterEdit) {
             win->favFilterEdit->SetColors(txtCol, bgCol);
+            win->favFilterEdit->winuiFill = ThemeIsWin11();
         }
+        UpdateFavTreeIcons(win);
     }
 }
 

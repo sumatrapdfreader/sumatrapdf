@@ -33,7 +33,12 @@ struct PageThumbnailsCtrl : VirtListBox {
     int thumbDy = 0;
     int gap = 0;
     int rowGap = 0;
+    // the page under the mouse in the sidebar (Windows 11 hover fill); -1 none
+    int hoverPage = -1;
     bool active = false;
+    // Windows 11: the focus visual only follows the keys (Up / Down), never a
+    // click or a focus the program gave (see ShowFocusRing)
+    bool ringFromKeys = false;
     // palette: after going to a page on Enter or double click
     Func0 onPageOpened;
 
@@ -46,10 +51,12 @@ struct PageThumbnailsCtrl : VirtListBox {
     void OnThumbMouseDown(VirtMouseEvent*);
     void OnThumbMouseUp(VirtMouseEvent*);
     void OnThumbMouseMove(VirtMouseEvent*);
+    void OnThumbMouseLeave();
     void OnThumbMouseWheel(VirtMouseEvent*);
     void OnThumbDoubleClick(VirtMouseEvent*);
     void OnThumbKeyDown(VirtKeyEvent*);
-    void ShowFocusRing(bool show);
+    // byKeys: the keyboard caused it (an arrow, or Tab bringing the focus)
+    void ShowFocusRing(bool show, bool byKeys);
     void Activate();
     void Deactivate();
     void HandleKey(int vkey);

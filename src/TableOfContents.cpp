@@ -917,8 +917,16 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
     bool hasFocus = isTreeSelected && (GetFocus() == tv->hwnd);
     Color bgCol, txtCol;
     ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
-    // Per-bookmark color from the document (when not the focused selection).
-    if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
+    // Windows 11 themes: a rounded subtle fill (ResolveTreeFilterItemColors
+    // keeps the text in its usual color) and an accent pill on the real selection
+    bool win11Sel = isSelected && ThemeIsWin11();
+    // the row under the mouse: same rounded shape, fainter, no pill
+    bool win11Hover = !isSelected && ThemeIsWin11() && tv->IsItemUnderMouse(ev->treeItem);
+    if (win11Hover) {
+        bgCol = Win11ListHoverColor(tv->bgColor);
+    }
+    // Per-bookmark color from the document (preserved on Win11 subtle selection).
+    if ((ThemeIsWin11() || !(isTreeSelected && hasFocus)) && tocItem->color != kColorUnset) {
         txtCol = tocItem->color;
     }
 
@@ -943,7 +951,7 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
     // when page numbers or filter bars need drawing.
     // a wrapped title is several rows the tree only draws the first line of
     bool isWrapped = tv->wrapText && labelRect.dy > TreeView_GetItemHeight(tv->hwnd);
-    if (!showPage && !filterActive && !isSelected && !isWrapped) {
+    if (!showPage && !filterActive && !isSelected && !isWrapped && !win11Hover) {
         return;
     }
 
@@ -975,6 +983,11 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
     int rowDy = isWrapped ? TreeView_GetItemHeight(tv->hwnd) : 0;
 
     Rect drawRect = ToRect(drawRc);
+    bool win11Row = win11Sel || win11Hover;
+    if (win11Row) {
+        // the page number keeps clear of the selection's rounded right end
+        drawRect.dx = std::max(0, drawRect.dx - Win11TreeSelectionInsetDx());
+    }
     gfx.FillRect(drawRect, bgCol);
 
     Rect titleRect = drawRect;
@@ -1001,9 +1014,10 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
         int right = pageRect.x + pageRect.dx;
         pageRect.x = std::max(pageRect.x, right - pageSize.dx);
         pageRect.dx = right - pageRect.x;
-        // Slightly muted vs title when not selected (keeps numbers secondary).
         Color pageCol = txtCol;
-        if (!(isTreeSelected && hasFocus)) {
+        if (ThemeIsWin11()) {
+            pageCol = BlendOver(txtCol, bgCol, IsLightColor(bgCol) ? 0x9e : 0xc5);
+        } else if (!(isTreeSelected && hasFocus)) {
             pageCol =
                 MkRgb((GetRValue(txtCol) * 2 + GetRValue(bgCol)) / 3, (GetGValue(txtCol) * 2 + GetGValue(bgCol)) / 3,
                       (GetBValue(txtCol) * 2 + GetBValue(bgCol)) / 3);
@@ -1011,7 +1025,13 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
         gfx.DrawText(pageLabel, pageRect, gfxTextVCenter | gfxTextRight, font, pageCol);
     }
 
-    if ((cd->uItemState & CDIS_FOCUS) && isTreeSelected && hasFocus) {
+    if (win11Row) {
+        Rect row = {(int)cd->rc.left, (int)cd->rc.top, (int)(cd->rc.right - cd->rc.left),
+                    (int)(cd->rc.bottom - cd->rc.top)};
+        bool kbFocus =
+            win11Sel && isTreeSelected && hasFocus && !(SendMessageW(tv->hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
+        PaintWin11TreeSelection(&gfx, row, tv->bgColor, bgCol, win11Sel && isTreeSelected, rowDy, kbFocus);
+    } else if ((cd->uItemState & CDIS_FOCUS) && isTreeSelected && hasFocus) {
         gfx.DrawFocusRect(drawRect);
     }
 }
@@ -1055,7 +1075,7 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
             // theme does not paint a light inactive selection over dark text.
             Color bgCol, txtCol;
             ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, true, hasFocus, &bgCol, &txtCol);
-            if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
+            if ((ThemeIsWin11() || !(isTreeSelected && hasFocus)) && tocItem->color != kColorUnset) {
                 txtCol = tocItem->color;
             }
             tvcd->clrText = txtCol;
@@ -1065,12 +1085,22 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
         } else if (tocItem->color != kColorUnset) {
             tvcd->clrText = tocItem->color;
         }
+        // Windows 11 themes: our own faint hover fill (rounded in POSTPAINT),
+        // not the Explorer theme's light blue one
+        bool win11Hover = !isSelected && ThemeIsWin11() && tv->IsItemUnderMouse(ev->treeItem);
+        if (ThemeIsWin11()) {
+            cd->uItemState &= ~CDIS_HOT;
+        }
+        if (win11Hover) {
+            tvcd->clrTextBk = Win11ListHoverColor(tv->bgColor);
+            res |= CDRF_NEWFONT;
+        }
         if (tocItem->fontFlags != 0) {
             UpdateFont(cd->hdc, tocItem->fontFlags);
             res |= CDRF_NEWFONT;
         }
         // POSTPAINT: selection colors (issue #5848), page numbers, filter, multi-match.
-        bool needPost = isSelected || filterActive || (showPageNumbers && tocItem->pageNo > 0) ||
+        bool needPost = isSelected || win11Hover || filterActive || (showPageNumbers && tocItem->pageNo > 0) ||
                         (multiHighlight && isMultiMatch) || tv->wrapText;
         if (needPost) {
             res |= CDRF_NOTIFYPOSTPAINT;
@@ -1368,8 +1398,10 @@ void CreateToc(MainWindow* win) {
     auto* vbox = new VBox();
     vbox->alignMain = MainAxisAlign::MainStart;
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(filterEdit);
-    vbox->AddChild(new Spacer(0, 2)); // gap under the search field
+    // the padding's margin is set by the theme (SidebarPanel.cpp)
+    win->tocFilterPad = new Padding(filterEdit, Insets{});
+    vbox->AddChild(win->tocFilterPad);
+    vbox->AddChild(new Spacer(0, ThemeIsWin11() ? DpiScale(2) : 2)); // gap under the search field
     vbox->AddChild(treeView, 1);
     win->tocViewLayout = vbox;
 
@@ -1394,6 +1426,10 @@ void UpdateSidebarColors(MainWindow* win) {
     }
     win->pageThumbs->SetColor(kColListText, ThemeWindowTextColor());
     win->pageThumbs->SetColor(kColListBg, ThemeControlBackgroundColor());
+    if (!win->pageThumbs->bounds.IsEmpty()) {
+        win->pageThumbs->SetBounds(win->pageThumbs->bounds);
+        win->pageThumbs->Invalidate();
+    }
     SignaturesCtrlColorsAndDpi(win, DpiGetForHwnd(win->hwndFrame));
     LayersCtrlColorsAndDpi(win, DpiGetForHwnd(win->hwndFrame));
     SigBarUpdate(win);

@@ -626,15 +626,34 @@ void MergeGrid::DrawCell(Gfx* gfx, int idx) {
     Rect fr{r.x - framePad, r.y - framePad, r.dx + (framePad * 2), r.dy + labelDy + framePad};
     int radius = DpiScaleByDpi(dpi, kFrameRadius);
     Color colFrame = kColorUnset;
-    if (item.selected) {
-        colFrame = AccentColor(colBg, isFocused ? kSelShift : kSelUnfocusedShift);
-    } else if (idx == hoverIdx && press == MergePress::None) {
-        colFrame = AccentColor(colBg, kHoverShift);
-    }
-    if (colFrame != kColorUnset) {
-        gfx->FillRoundedRect(fr, radius, colFrame);
-    } else if (idx == focusIdx && isFocused) {
-        gfx->FillRoundedRect(fr, radius, colBg, AccentColor(colBg, kFocusRingShift));
+    if (ThemeIsWin11()) {
+        // windows 11 selection: 2px accent border + inner gap, subtle hover and keyboard focus ring
+        int win11Rad = DpiScaleByDpi(dpi, 8);
+        if (item.selected) {
+            colFrame = Win11ListSelectionColor(colBg, isFocused);
+            gfx->FillRoundedRect(fr, win11Rad, ThemeHotEdgeColor());
+            int selDx = DpiScaleByDpi(dpi, 2);
+            Rect inner = fr;
+            inner.Inflate(-selDx, -selDx);
+            gfx->FillRoundedRect(inner, std::max(1, win11Rad - selDx), colFrame);
+        } else if (idx == hoverIdx && press == MergePress::None) {
+            colFrame = Win11ListHoverColor(colBg);
+            gfx->FillRoundedRect(fr, win11Rad, colFrame);
+        }
+        if (idx == focusIdx && isFocused && (!root || !root->focusByMouse)) {
+            GfxPaintWinUIFocusRing(gfx, fr, win11Rad, IsLightColor(colBg));
+        }
+    } else {
+        if (item.selected) {
+            colFrame = AccentColor(colBg, isFocused ? kSelShift : kSelUnfocusedShift);
+        } else if (idx == hoverIdx && press == MergePress::None) {
+            colFrame = AccentColor(colBg, kHoverShift);
+        }
+        if (colFrame != kColorUnset) {
+            gfx->FillRoundedRect(fr, radius, colFrame);
+        } else if (idx == focusIdx && isFocused) {
+            gfx->FillRoundedRect(fr, radius, colBg, AccentColor(colBg, kFocusRingShift));
+        }
     }
 
     // Fit rotated and mirrored thumbnails without changing their aspect ratio.
@@ -705,7 +724,8 @@ void MergeGrid::Paint(VirtPaintCtx& ctx) {
         r.Offset(origin.x, origin.y);
         int barDx = DpiScaleByDpi(dpi, kDropBarDx);
         int x = atEnd ? r.x + thumbDx + (gap / 2) : r.x - (gap / 2);
-        ctx.gfx->FillRoundedRect({x - (barDx / 2), r.y, barDx, thumbDy}, barDx / 2, colTxt);
+        Color barCol = ThemeIsWin11() ? ThemeHotEdgeColor() : colTxt;
+        ctx.gfx->FillRoundedRect({x - (barDx / 2), r.y, barDx, thumbDy}, barDx / 2, barCol);
     }
     if (press == MergePress::Band) {
         int x0 = std::min(bandFrom.x, bandTo.x);
@@ -1308,7 +1328,7 @@ void MergeGrid::ShowContextMenu() {
                 CWStrTemp(Tr("Save Selected As...")));
     POINT pt{};
     GetCursorPos(&pt);
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, GetHwnd(), nullptr);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, GetHwnd(), nullptr);
     DestroyMenu(menu);
     if (cmd == kMenuUndo || cmd == kMenuRedo) {
         StepHistory(cmd == kMenuUndo ? MergeHistoryStep::Undo : MergeHistoryStep::Redo);
@@ -1863,7 +1883,7 @@ bool InsertPosWnd::Create(HWND owner, Str what, int n, int afterPage) {
                                     .ellipsis = true});
     int headerPad = std::max(0, (DpiScale(kToolDlgLineDy) - PlatformFontLineHeight(fontQuery)) / 2);
     vbox->AddChild(new Padding(header, Insets{headerPad, DpiScale(kToolDlgPadDx), headerPad, DpiScale(kToolDlgPadDx)}));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // the choices, a row each
     auto* choices = new VBox();
@@ -1887,32 +1907,24 @@ bool InsertPosWnd::Create(HWND owner, Str what, int n, int afterPage) {
     rbAfter = NewRadio(Tr("&After page"), hasPage, false);
     HBox* rowAfter = addRow(rbAfter);
 
-    // the page: a bare field over a hairline, then the count, muted
-    Edit::CreateArgs eargs;
+    DlgEditArgs eargs;
     eargs.parent = hwnd;
     eargs.font = fontText;
-    eargs.withBorder = false;
     eargs.numbersOnly = true;
     eargs.selectAllOnFocus = true;
     eargs.isRtl = isRtl;
     eargs.text = fmt("%d", hasPage ? afterPage : nItems);
     eargs.idealWidthChars = kInsertPageChars;
-    editPage = new Edit();
-    editPage->SetColors(colTxt, colBg);
-    editPage->Create(eargs);
+    editPage = NewDlgEditWithArgs(eargs);
     // set after Create(), which reports the initial text as a change
     editPage->onTextChanged = MkMethod0<InsertPosWnd, &InsertPosWnd::OnPageEdited>(this);
-    auto* underlined = new VBox();
-    underlined->alignCross = CrossAxisAlign::Stretch;
-    underlined->AddChild(editPage);
-    underlined->AddChild(new VirtLine());
     // the radio pads its own text on the right
     rowAfter->gap = 0;
-    rowAfter->AddChild(underlined);
+    rowAfter->AddChild(NewDlgUnderlined(editPage));
     rowAfter->AddChild(new Spacer(DpiScale(kToolDlgGapDx), 0));
     rowAfter->AddChild(
         NewVirtText({.s = fmt(Tr("(of %d)").s, nItems), .font = fontMeta, .textColor = colMuted, .isRtl = isRtl}));
-    vbox->AddChild(new Padding(choices, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
+    vbox->AddChild(NewDlgSection(choices));
 
     // Cancel and the one filled Add, on the right
     auto* footer = new HBox();
@@ -2011,33 +2023,51 @@ bool MergeRangeWnd::Create(HWND owner) {
     }
     SetColors(fg, bg);
 
-    Edit::CreateArgs editArgs;
-    editArgs.parent = hwnd;
-    editArgs.font = fontText;
-    edit = new Edit();
-    edit->SetColors(fg, bg);
-    edit->Create(editArgs);
-    EditSetCueText(edit, PageRangeHint());
-
-    auto* content = new VBox();
-    content->alignCross = CrossAxisAlign::Stretch;
-    content->gap = DpiScale(kToolDlgGapDx);
-    content->AddChild(NewDlgCaption(fmt(Tr("Thumbnail positions (1-%d)").s, count), fontText, fg));
-    content->AddChild(edit);
-
-    auto* footer = new HBox();
-    footer->alignCross = CrossAxisAlign::CrossCenter;
-    footer->rtl = rtl;
-    footer->gap = DpiScale(kToolDlgGapDx);
-    footer->AddChild(new Spacer(0, 0), 1);
     auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<MergeRangeWnd, VirtMouseEvent*, &MergeRangeWnd::OnCancel>(this);
-    footer->AddChild(cancel);
     select = NewDlgButton(hwnd, Tr("Select"), fontText, DlgButtonStyle::Filled, true);
     select->onClick = MkMethod1<MergeRangeWnd, VirtMouseEvent*, &MergeRangeWnd::OnSelect>(this);
-    footer->AddChild(select);
-    content->AddChild(footer);
-    layout = new Padding(content, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx));
+
+    if (ThemeIsWin11()) {
+        edit = NewDlgEdit(hwnd, fontText, {}, 0);
+        EditSetCueText(edit, PageRangeHint());
+        auto* card = new VBox();
+        card->alignCross = CrossAxisAlign::Stretch;
+        card->gap = DpiScale(8);
+        VirtText* cap = NewDlgCaption(fmt(Tr("Thumbnail positions (1-%d)").s, count), fontText, fg);
+        cap->padding = Insets{};
+        card->AddChild(cap);
+        card->AddChild(edit);
+        auto* vbox = new VBox();
+        vbox->alignCross = CrossAxisAlign::Stretch;
+        vbox->AddChild(NewDlgSection(card));
+        vbox->AddChild(NewDlgFooter(cancel, select));
+        layout = vbox;
+    } else {
+        Edit::CreateArgs editArgs;
+        editArgs.parent = hwnd;
+        editArgs.font = fontText;
+        edit = new Edit();
+        edit->SetColors(fg, bg);
+        edit->Create(editArgs);
+        EditSetCueText(edit, PageRangeHint());
+
+        auto* content = new VBox();
+        content->alignCross = CrossAxisAlign::Stretch;
+        content->gap = DpiScale(kToolDlgGapDx);
+        content->AddChild(NewDlgCaption(fmt(Tr("Thumbnail positions (1-%d)").s, count), fontText, fg));
+        content->AddChild(edit);
+
+        auto* footer = new HBox();
+        footer->alignCross = CrossAxisAlign::CrossCenter;
+        footer->rtl = rtl;
+        footer->gap = DpiScale(kToolDlgGapDx);
+        footer->AddChild(new Spacer(0, 0), 1);
+        footer->AddChild(cancel);
+        footer->AddChild(select);
+        content->AddChild(footer);
+        layout = new Padding(content, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx));
+    }
     edit->onTextChanged = MkMethod0<MergeRangeWnd, &MergeRangeWnd::UpdateSelect>(this);
     UpdateSelect();
     SizeToLayout(this, layout, DpiScale(kInsertDlgDx), 0, owner);
@@ -2371,9 +2401,11 @@ bool MergePdfWnd::Create(MainWindow* w, WindowTab* tab) {
     btnRestore = NewDlgButton(hwnd, Tr("Restore"), fontText, DlgButtonStyle::Ghost, false);
     btnRestore->onClick = MkMethod1<MergePdfWnd, VirtMouseEvent*, &MergePdfWnd::OnRestore>(this);
     footer->AddChild(btnRestore);
-    // the quiet buttons are muted already: disabled, they fade further
-    for (VirtButton* b : {btnAdd, btnRemove, btnRestore}) {
-        b->SetColor(kColBtnTextDisabled, AccentColor(colBg, kToolDlgFaintShift));
+    // quiet buttons are muted already; in windows 11 they are outlined and keep standard disabled color
+    if (!ThemeIsWin11()) {
+        for (VirtButton* b : {btnAdd, btnRemove, btnRestore}) {
+            b->SetColor(kColBtnTextDisabled, AccentColor(colBg, kToolDlgFaintShift));
+        }
     }
     info = new VirtCustom();
     info->idealSize = {0, PlatformFontMeasureText(fontMeta, StrL("M")).dy};

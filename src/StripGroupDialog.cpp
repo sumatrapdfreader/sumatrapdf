@@ -90,19 +90,13 @@ bool RenameStripGroupWnd::Create(MainWindow* mainWin, Str name) {
     vbox->alignCross = CrossAxisAlign::Stretch;
     HBox* row = NewDlgRow();
     row->AddChild(NewDlgLabel(Tr("&Name:"), fontText, colMuted, kToolDlgLineDy, true));
-    Edit::CreateArgs args;
-    args.parent = hwnd;
-    args.font = fontQuery;
-    args.withBorder = false;
-    args.selectAllOnFocus = true;
-    args.isRtl = IsUIRtl();
-    args.text = name;
-    args.idealWidthChars = kRenameEditChars;
-    editName = new Edit();
-    editName->SetColors(colTxt, colBg);
-    editName->Create(args);
+    editName = NewDlgEditEx(hwnd, fontQuery, name, kRenameEditChars, false, true);
     row->AddChild(editName, 1);
-    vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+    if (ThemeIsWin11()) {
+        vbox->AddChild(NewDlgSection(row));
+    } else {
+        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+    }
 
     VirtButton* btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<RenameStripGroupWnd, VirtMouseEvent*, &RenameStripGroupWnd::OnCancel>(this);

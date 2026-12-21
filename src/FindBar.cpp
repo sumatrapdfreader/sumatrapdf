@@ -94,6 +94,8 @@ struct FindBarWnd : WindowBase {
     void UpdateButtonIcons(int dpi = 0);
     void BuildLayout();
     void UpdateDpi(int dpi);
+    // RecreateFindBar() rebuilds the bar on theme change with the exact flyout bg
+    void UpdateTheme() override {}
     // forceBarDx > 0: fit the bar into exactly that window width, giving the
     // slack to the edit box. 0: the default edit width.
     void Layout(int forceBarDx = 0);
@@ -165,10 +167,13 @@ static void FindBarButtonClicked(FindBarWnd* bar, VirtMouseEvent* ev) {
 
 void FindBarWnd::CreateButtons() {
     const int* cmds = kFindBarBtnCmds;
-    int pad = DpiScale(4);
+    int dpi = GetDpi();
+    int pad = DpiScaleByDpi(dpi, 4);
+    int rad = ThemeIsWin11() ? DpiScaleByDpi(dpi, 4) : 0;
     for (int i = 0; i < kFindBarBtnCount; i++) {
         auto* b = new VirtIconButton();
         b->id = cmds[i];
+        b->cornerRadius = rad;
         b->padding = Insets{pad, pad, pad, pad};
         b->SetTooltip(FindBarButtonTooltip(cmds[i]));
         b->onClick = MkFunc1(FindBarButtonClicked, this);
@@ -182,7 +187,7 @@ bool FindBarWnd::Create(MainWindow* mainWin) {
     // Layout() sizes the HWND to content; don't let WM_SIZE DoLayout first
     autoLayout = false;
 
-    auto colBg = ThemeWindowControlBackgroundColor();
+    auto colBg = ThemeIsWin11() ? Win11FlyoutBgColor() : ThemeWindowControlBackgroundColor();
     auto colTxt = ThemeWindowTextColor();
 
     {
@@ -229,6 +234,7 @@ bool FindBarWnd::Create(MainWindow* mainWin) {
     // (taller, bordered) edit box's text instead of sitting at the top
     status = NewVirtText({
         .font = GetAppFont(),
+        .textColor = ThemeIsWin11() ? ThemeWindowDarkerTextColor() : kColorUnset,
         .isRtl = IsUIRtl(),
         .ellipsis = true,
     });
@@ -238,6 +244,10 @@ bool FindBarWnd::Create(MainWindow* mainWin) {
     BuildLayout();
 
     DarkModeApplyToPopupWindow(hwnd);
+    bool win11 = ThemeIsWin11();
+    // apply after darkmodelib, which resets corners and border
+    HwndSetRoundedPopup(hwnd, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
+    edit->ApplyRoundedFrame();
     Layout();
 
     onWindowMoved = MkFunc1Void(FindBarReposition);
@@ -446,9 +456,11 @@ void FindBarWnd::UpdateDpi(int dpi) {
         statusBox->dx = FindStatusDx(status->font, statusTotalHits, statusCapped);
     }
     int buttonPad = DpiScaleByDpi(dpi, 4);
+    int btnRad = ThemeIsWin11() ? DpiScaleByDpi(dpi, 4) : 0;
     for (VirtIconButton* b : btns) {
         if (b) {
             b->padding = Insets{buttonPad, buttonPad, buttonPad, buttonPad};
+            b->cornerRadius = btnRad;
         }
     }
     int newBarDx = barDx > 0 ? MulDiv(barDx, dpi, prevDpi) : 0;

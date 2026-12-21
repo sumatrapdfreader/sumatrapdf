@@ -147,6 +147,8 @@ struct ReadAloudPlaybackBar : WindowBase {
     void BuildLayout();
     void SyncLabels();
     void SyncColors();
+    void SyncPopupChrome();
+    void UpdateTheme() override;
     void UpdateLayout(bool forceLayout = false);
     void OnPaint(WindowBase::PaintEvent* ev);
 
@@ -158,6 +160,8 @@ struct ReadAloudPlaybackBar : WindowBase {
     VirtText* speedLabel = nullptr;
     VirtText* status = nullptr;
     bool showResume = false;
+    int lastPopupWin11 = -1;
+    COLORREF lastPopupBorder = 0;
     int lastX = 0;
     int lastY = 0;
     int lastDx = 0;
@@ -238,6 +242,8 @@ HWND ReadAloudPlaybackBar::Create(HWND parentCanvas) {
     CreateCustom(args);
     if (hwnd) {
         BuildLayout();
+        SyncPopupChrome();
+        SyncColors();
     }
     return hwnd;
 }
@@ -310,14 +316,50 @@ void ReadAloudPlaybackBar::SyncLabels() {
     status->SetText(ReadAloudPlaybackBarTextTemp(sessionTab));
 }
 
+void ReadAloudPlaybackBar::SyncPopupChrome() {
+    if (!hwnd) {
+        return;
+    }
+    int win11 = ThemeIsWin11() ? 1 : 0;
+    COLORREF border = win11 ? (COLORREF)Win11FlyoutBorderColor() : 0;
+    if (win11 != lastPopupWin11 || (win11 && border != lastPopupBorder)) {
+        lastPopupWin11 = win11;
+        lastPopupBorder = border;
+        HwndSetRoundedPopup(hwnd, win11 != 0, border);
+    }
+}
+
+void ReadAloudPlaybackBar::UpdateTheme() {
+    WindowBase::UpdateTheme();
+    SyncPopupChrome();
+    SyncColors();
+    HwndInvalidate(hwnd);
+}
+
 void ReadAloudPlaybackBar::SyncColors() {
-    Color colBg = ThemeNotificationsBackgroundColor();
+    Color colBg = ThemeIsWin11() ? Win11FlyoutBgColor() : ThemeNotificationsBackgroundColor();
     Color colTxt = ThemeNotificationsTextColor();
+    int dpi = hwnd ? DpiGetForHwnd(hwnd) : DpiGet();
+    if (ThemeIsWin11()) {
+        VirtButton* btns[] = {btnPause, btnStop};
+        for (VirtButton* b : btns) {
+            SetVirtButtonStyle(b, VirtButtonStyle::Outline);
+            b->cornerRadius = DpiScaleByDpi(dpi, 4);
+        }
+        speedSlider->SetColor(kColSliderTrack, kColorUnset);
+        speedSlider->SetColor(kColSliderFill, kColorUnset);
+        speedSlider->SetColor(kColSliderThumb, kColorUnset);
+        speedSlider->SetColor(kColSliderThumbHover, kColorUnset);
+        speedLabel->SetColor(kColText, colTxt);
+        status->SetColor(kColText, ThemeWindowDarkerTextColor());
+        return;
+    }
     Color colBorder = kColGray;
     Color colBtnBg = AccentColor(colBg, 8, -8);
     Color colBtnHover = AccentColor(colBg, 16, -16);
     VirtButton* btns[] = {btnPause, btnStop};
     for (VirtButton* b : btns) {
+        b->cornerRadius = 0;
         b->SetColor(kColBtnBg, colBtnBg);
         b->SetColor(kColBtnBgHover, colBtnHover);
         b->SetColor(kColBtnBorder, colBorder);
@@ -351,6 +393,7 @@ void ReadAloudPlaybackBar::UpdateLayout(bool forceLayout) {
     }
 
     SyncLabels();
+    SyncPopupChrome();
 
     Rect canvas = HwndMapLtrClientRectToScreen(hwndCanvas, HwndClientRect(hwndCanvas));
     int margin = DpiScale(kBarMargin);
@@ -383,6 +426,10 @@ void ReadAloudPlaybackBar::UpdateLayout(bool forceLayout) {
 
 void ReadAloudPlaybackBar::OnPaint(WindowBase::PaintEvent* ev) {
     SyncColors();
+    if (ThemeIsWin11()) {
+        PaintBorderedBar(this, ev->hdc, Win11FlyoutBgColor(), kColorTransparent);
+        return;
+    }
     PaintBorderedBar(this, ev->hdc, ThemeNotificationsBackgroundColor(), kColGray);
 }
 

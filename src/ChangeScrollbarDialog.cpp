@@ -106,7 +106,7 @@ bool ChangeScrollbarWnd::Create(MainWindow* mainWin) {
         listBox->SetCurrentSelection(curr);
     }
     listBox->onDoubleClick = MkMethod1<ChangeScrollbarWnd, Point, &ChangeScrollbarWnd::OnListDoubleClick>(this);
-    vbox->AddChild(NewDlgListBox(listBox));
+    vbox->AddChild(NewDlgListSection(listBox));
 
     btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ChangeScrollbarWnd, VirtMouseEvent*, &ChangeScrollbarWnd::OnCancel>(this);

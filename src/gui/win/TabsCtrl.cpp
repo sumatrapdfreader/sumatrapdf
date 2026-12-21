@@ -95,6 +95,7 @@ struct TabCtrl : VirtCtrl {
     void Paint(VirtPaintCtx&) override;
     void OnMouseDown(VirtMouseEvent*);
     void OnMouseUp(VirtMouseEvent*);
+    void OnHoverChanged();
     void OnGetTooltip(VirtTooltipEvent*);
     void OnCloseClick(VirtMouseEvent* ev = nullptr);
 };
@@ -105,6 +106,8 @@ TabCtrl::TabCtrl() {
     nColors = kColTabCount;
     onMouseDown = MkMethod1<TabCtrl, VirtMouseEvent*, &TabCtrl::OnMouseDown>(this);
     onMouseUp = MkMethod1<TabCtrl, VirtMouseEvent*, &TabCtrl::OnMouseUp>(this);
+    onMouseEnter = MkMethod0<TabCtrl, &TabCtrl::OnHoverChanged>(this);
+    onMouseLeave = MkMethod0<TabCtrl, &TabCtrl::OnHoverChanged>(this);
     onGetTooltip = MkMethod1<TabCtrl, VirtTooltipEvent*, &TabCtrl::OnGetTooltip>(this);
     closeBtn = new VirtCloseButton();
     closeBtn->onClick = MkMethod1<TabCtrl, VirtMouseEvent*, &TabCtrl::OnCloseClick>(this);
@@ -225,6 +228,36 @@ bool TabCtrl::CloseVisible() {
     return ti->canClose && hasRoom && IsSelected();
 }
 
+// how far below the middle of its line box a font's capitals sit: vertically
+// centered text looks low next to a glyph centered on the same rect (the ✕).
+// Fonts are interned, so the last one asked about is remembered
+static int CapsBelowCenter(PlatformFont* font) {
+    static PlatformFont* lastFont = nullptr;
+    static int lastDy = 0;
+    if (!font || font == lastFont) {
+        return font ? lastDy : 0;
+    }
+    lastFont = font;
+    lastDy = 0;
+    HFONT hf = font->GetHFont();
+    HDC hdc = GetDC(nullptr);
+    if (!hdc) {
+        return lastDy;
+    }
+    HGDIOBJ prev = SelectObject(hdc, hf);
+    OUTLINETEXTMETRICW otm{};
+    otm.otmSize = sizeof(otm);
+    if (hf && GetOutlineTextMetricsW(hdc, sizeof(otm), &otm) && otm.otmsCapEmHeight > 0) {
+        const TEXTMETRICW& tm = otm.otmTextMetrics;
+        // twice the distances, to round once
+        int capsMid2 = (2 * tm.tmAscent) - (int)otm.otmsCapEmHeight;
+        lastDy = (capsMid2 - tm.tmHeight + 1) / 2;
+    }
+    SelectObject(hdc, prev);
+    ReleaseDC(nullptr, hdc);
+    return lastDy;
+}
+
 void TabCtrl::Paint(VirtPaintCtx& ctx) {
     Gfx* gfx = ctx.gfx;
     HWND hwnd = GetHwnd();
@@ -235,9 +268,37 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
         // a tab whose document failed to load shows its title in red, shaded
         // to stay readable on light and dark tab backgrounds
         textColor = IsLightColor(tabBgCol) ? MkRgb(0xC4, 0x1E, 0x1E) : MkRgb(0xFF, 0x6A, 0x6A);
+    } else if (tabsCtrl->tabCornerRadius > 0 && !IsSelected() && !HasFlag(vwfHovered)) {
+        // dimmed text on inactive tabs
+        textColor = BlendOver(textColor, tabBgCol, IsLightColor(tabBgCol) ? 0x9e : 0xc5);
     }
 
-    gfx->FillRect(r, tabBgCol);
+    int radius = std::min(tabsCtrl->tabCornerRadius, r.dy / 2);
+    if (radius > 0) {
+        // the bar shows around the rounded top corners; tabs that look like
+        // the bar (inactive, not hovered) are just the bar
+        Color barBg = tabsCtrl->backdropKey != kColorUnset ? tabsCtrl->backdropKey : GetColor(kColTabBg);
+        gfx->FillRect(r, barBg);
+        Color edge = tabsCtrl->edgeColor;
+        if (IsSelected() && edge != kColorUnset && r.dx > 2) {
+            // outlined: the tab's shape in the edge color, then 1px in from the
+            // sides and the top in the tab's. Open at the bottom, where
+            // PaintEdges() runs the line on along the bar
+            gfx->FillRoundedRect({r.x, r.y, r.dx, 2 * radius}, radius, edge);
+            gfx->FillRect({r.x, r.y + radius, r.dx, r.dy - radius}, edge);
+            int inR = std::max(radius - 1, 1);
+            gfx->FillRoundedRect({r.x + 1, r.y + 1, r.dx - 2, 2 * inR}, inR, tabBgCol);
+            gfx->FillRect({r.x + 1, r.y + 1 + inR, r.dx - 2, r.dy - 1 - inR}, tabBgCol);
+        } else if (tabBgCol != barBg) {
+            // a rounded rect for the top, a plain one for the rest: square at
+            // the bottom, where the tab meets the toolbar
+            Rect top = {r.x, r.y, r.dx, 2 * radius};
+            gfx->FillRoundedRect(top, radius, tabBgCol);
+            gfx->FillRect({r.x, r.y + radius, r.dx, r.dy - radius}, tabBgCol);
+        }
+    } else {
+        gfx->FillRect(r, tabBgCol);
+    }
 
     bool isRtl = IsTabsRtl(hwnd);
     PlatformFont* font = tabsCtrl->GetFont();
@@ -306,6 +367,12 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
         }
         fmt = gfxTextEllipsis | gfxTextVCenter | gfxTextCenter;
     }
+    if (radius > 0) {
+        // Windows 11: the title's capitals on the ✕'s center line
+        int up = std::max(0, CapsBelowCenter(font));
+        rFile.y -= up;
+        rPage.y -= up;
+    }
     gfx->DrawText(ti->text, rFile, fmt, font, textColor);
     if (pageDx > 0) {
         Color pageCol = AccentColor(textColor, 40);
@@ -339,6 +406,24 @@ void TabCtrl::OnMouseUp(VirtMouseEvent* ev) {
     // the drag / migration handling needs capture and screen coordinates, so it
     // stays in the host WndProc
     ev->didHandle = true;
+}
+
+void TabCtrl::OnHoverChanged() {
+    Invalidate();
+    if (tabsCtrl && tabsCtrl->tabCornerRadius > 0) {
+        // repaint neighbors so separators next to hovered tabs update cleanly
+        int i = Idx();
+        if (i > 0) {
+            if (TabCtrl* prev = tabsCtrl->TabCtrlAt(i - 1)) {
+                prev->Invalidate();
+            }
+        }
+        if (i >= 0 && i + 1 < tabsCtrl->TabCount()) {
+            if (TabCtrl* next = tabsCtrl->TabCtrlAt(i + 1)) {
+                next->Invalidate();
+            }
+        }
+    }
 }
 
 // VirtRoot::UpdateTooltip shows this. A second TTF_SUBCLASS tooltip on the
@@ -385,15 +470,39 @@ Size TabsPlusBtn::GetIdealSize() {
 void TabsPlusBtn::Paint(VirtPaintCtx& ctx) {
     Gfx* gfx = ctx.gfx;
     Rect r = ctx.bounds;
+    bool rounded = tabsCtrl->tabCornerRadius > 0;
     Color bgCol = GetColor(kColTabBg);
-    if (HasFlag(vwfHovered)) {
-        bgCol = AccentColor(GetColor(kColTabInactiveBg), 10);
-        gfx->FillRect(r, bgCol);
+    bool isHovered = HasFlag(vwfHovered);
+    bool isPressed = rounded && HasFlag(vwfPressed);
+    if (isHovered || isPressed) {
+        if (rounded) {
+            Color base = GetColor(kColTabInactiveBg);
+            bool light = IsLightColor(base);
+            bgCol = BlendOver(light ? kColBlack : kColWhite, base,
+                              isPressed ? (light ? 0x06 : 0x0a) : (light ? 0x09 : 0x0f));
+            int inset = std::max(1, r.dy / 6);
+            Rect sq = r;
+            sq.Inflate(-inset, -inset);
+            gfx->FillRoundedRect(sq, std::min(tabsCtrl->tabCornerRadius / 2, sq.dy / 2), bgCol);
+        } else {
+            bgCol = AccentColor(GetColor(kColTabInactiveBg), 10);
+            gfx->FillRect(r, bgCol);
+        }
     }
     Color col = TabTextColorForBackground(GetColor(kColTabText), bgCol);
     int cx = r.x + (r.dx / 2);
     int cy = r.y + (r.dy / 2);
     int arm = r.dy / 5;
+    if (rounded) {
+        // thin "+" matching windows 11 caption glyphs
+        HWND hwnd = GetHwnd();
+        int dpi = hwnd ? DpiGetForHwnd(hwnd) : DpiGet();
+        int t = std::max(1, DpiScaleByDpi(dpi, 1));
+        arm = DpiScaleByDpi(dpi, 5);
+        gfx->FillRect({cx - arm, cy - (t / 2), (2 * arm) + 1, t}, col);
+        gfx->FillRect({cx - (t / 2), cy - arm, t, (2 * arm) + 1}, col);
+        return;
+    }
     gfx->DrawLineAA({cx - arm, cy}, {cx + arm, cy}, col, 2.0f, 255);
     gfx->DrawLineAA({cx, cy - arm}, {cx, cy + arm}, col, 2.0f, 255);
 }
@@ -479,7 +588,12 @@ void TabGroupHeader::Paint(VirtPaintCtx& ctx) {
     if (HasFlag(vwfHovered)) {
         col = AccentColor(col, 12);
     }
-    gfx->FillRect(chip, col);
+    if (tabsCtrl->tabCornerRadius > 0) {
+        int dpi = GetHwnd() ? DpiGetForHwnd(GetHwnd()) : DpiGet();
+        gfx->FillRoundedRect(chip, std::min(DpiScaleByDpi(dpi, 4), chip.dy / 2), col);
+    } else {
+        gfx->FillRect(chip, col);
+    }
 
     Str txt = g->label;
     if (len(txt) == 0) {
@@ -1096,6 +1210,70 @@ void TabsCtrl::Paint(VirtPaintCtx&) {
     // children paint themselves; host WM_PAINT fills the background
 }
 
+void TabsCtrl::PaintEdges(Gfx* gfx) {
+    Rect rc = HwndClientRect(hwnd);
+    if (rc.IsEmpty()) {
+        return;
+    }
+    int y = rc.Bottom() - 1;
+    int idx = GetSelected();
+    TabCtrl* sel = idx >= 0 ? TabCtrlAt(idx) : nullptr;
+    Rect b = sel && sel->IsVisible() ? sel->BoundsInWindow() : Rect{};
+    bool selVisible = !b.IsEmpty() && b.x < rc.Right() && b.Right() > rc.x;
+    if (selVisible && b.Bottom() < rc.Bottom()) {
+        // below the tab, if it stops short of the bottom: more of the tab, so it
+        // still runs into the toolbar
+        int gapDy = rc.Bottom() - b.Bottom();
+        gfx->FillRect({b.x, b.Bottom(), b.dx, gapDy}, sel->BgColor());
+        gfx->FillRect({b.x, b.Bottom(), 1, gapDy}, edgeColor);
+        gfx->FillRect({b.Right() - 1, b.Bottom(), 1, gapDy}, edgeColor);
+    }
+    // 1px vertical divider between adjacent unselected, unhovered tabs on the same row
+    int nTabs = TabCount();
+    int dpi = DpiGetForHwnd(hwnd);
+    int sepPad = DpiScaleByDpi(dpi, 8);
+    bool rtl = IsTabsRtl(hwnd);
+    for (int i = 0; i + 1 < nTabs; i++) {
+        if (i == idx || i + 1 == idx) {
+            continue;
+        }
+        TabCtrl* t1 = TabCtrlAt(i);
+        TabCtrl* t2 = TabCtrlAt(i + 1);
+        if (!t1 || !t2 || !t1->IsVisible() || !t2->IsVisible()) {
+            continue;
+        }
+        if (t1->HasFlag(vwfHovered) || t2->HasFlag(vwfHovered)) {
+            continue;
+        }
+        Rect b1 = t1->BoundsInWindow();
+        Rect b2 = t2->BoundsInWindow();
+        // skip across row breaks or intervening TabGroupHeader chips
+        if (b1.y != b2.y) {
+            continue;
+        }
+        bool adjacent = rtl ? (std::abs(b2.Right() - b1.x) <= 1) : (std::abs(b1.Right() - b2.x) <= 1);
+        if (!adjacent) {
+            continue;
+        }
+        int sepX = rtl ? b1.x : (b1.Right() - 1);
+        int sepDy = b1.dy - (2 * sepPad);
+        if (sepDy > 0 && sepX >= rc.x && sepX < rc.Right()) {
+            gfx->FillRect({sepX, b1.y + sepPad, 1, sepDy}, edgeColor);
+        }
+    }
+    if (!selVisible) {
+        gfx->FillRect({rc.x, y, rc.dx, 1}, edgeColor);
+        return;
+    }
+    // the bottom line meets the tab's sides
+    if (b.x + 1 > rc.x) {
+        gfx->FillRect({rc.x, y, b.x + 1 - rc.x, 1}, edgeColor);
+    }
+    if (rc.Right() > b.Right() - 1) {
+        gfx->FillRect({b.Right() - 1, y, rc.Right() - (b.Right() - 1), 1}, edgeColor);
+    }
+}
+
 LRESULT TabsCtrl::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEACTIVATE) {
         HWND frame = GetAncestor(hwnd, GA_ROOT);
@@ -1362,11 +1540,20 @@ LRESULT TabsCtrl::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             Color bgCol = GetColor(kColTabBg);
+            bool backdrop = backdropKey != kColorUnset;
+            if (backdrop) {
+                bgCol = backdropKey;
+            }
             if (vroot) {
-                PaintVirtTree(vroot, hdc, clientRc, bgCol);
+                Func1<Gfx*> edges;
+                if (tabCornerRadius > 0 && edgeColor != kColorUnset) {
+                    edges = MkMethod1<TabsCtrl, Gfx*, &TabsCtrl::PaintEdges>(this);
+                }
+                PaintVirtTree(vroot, hdc, clientRc, bgCol, backdrop ? backdropKey : kColorUnset, edges);
             } else {
-                // no tabs: nothing but the background
-                HdcFillRect(hdc, clientRc, bgCol);
+                // no tabs: nothing but the background (black is transparent
+                // over a DWM backdrop)
+                HdcFillRect(hdc, clientRc, backdrop ? (Color)0 : bgCol);
             }
             return 0;
         }

@@ -218,12 +218,17 @@ void PDFScriptWnd::AddArg(Str value, Str hint) {
     VirtText* label = NewLabel({}, fontText, colMuted, kToolDlgRowDy, kScriptLabelDx);
     label->SetFlag(vwfNoHitTest, true);
     row->AddChild(label);
-    Edit* edit = NewEdit(value, fontText, colTxt);
-    auto* underlined = new VBox();
-    underlined->alignCross = CrossAxisAlign::Stretch;
-    underlined->AddChild(edit);
-    underlined->AddChild(new VirtLine());
-    row->AddChild(underlined, 1);
+    bool win11 = ThemeIsWin11();
+    Edit* edit = win11 ? NewDlgEdit(hwnd, fontText, value, 0) : NewEdit(value, fontText, colTxt);
+    if (win11) {
+        row->AddChild(edit, 1);
+    } else {
+        auto* underlined = new VBox();
+        underlined->alignCross = CrossAxisAlign::Stretch;
+        underlined->AddChild(edit);
+        underlined->AddChild(new VirtLine());
+        row->AddChild(underlined, 1);
+    }
     auto* arg = new ScriptArgRow{this, label, edit, {}};
     VecAppend(rows, arg);
     SetArgLabel(arg, len(rows) - 1, hint);
@@ -350,10 +355,32 @@ void PDFScriptWnd::DrawExample(VirtListBox::DrawItemEvent* ev) {
     Gfx* gfx = ev->gfx;
     Rect rc = ev->itemRect;
     gfx->FillRect(rc, colBg);
+    bool win11 = ThemeIsWin11();
+    int dpi = ev->listBox->dpi;
+    int rad = win11 ? DpiScaleByDpi(dpi, kScriptListRadius) : DpiScale(kScriptListRadius);
+    int insetY = std::max(1, DpiScaleByDpi(dpi, 2));
     if (ev->selected) {
-        gfx->FillRoundedRect(rc, DpiScale(kScriptListRadius), AccentColor(colBg, kScriptListSelShift));
+        if (win11) {
+            Rect sel = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+            if (!sel.IsEmpty()) {
+                Color selCol = ev->pressed ? Win11ListPressedColor(colBg)
+                                           : (ev->hovered ? Win11ListSelectedHoverColor(colBg)
+                                                          : Win11ListSelectionColor(colBg, true));
+                gfx->FillRoundedRect(sel, rad, selCol);
+                ev->listBox->PaintListAccentPill(gfx, sel, IsUIRtl(), true);
+            }
+        } else {
+            gfx->FillRoundedRect(rc, rad, AccentColor(colBg, kScriptListSelShift));
+            ev->listBox->PaintListAccentPill(gfx, rc, IsUIRtl());
+        }
+    } else if (win11 && (ev->hovered || ev->pressed)) {
+        Rect hr = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+        if (!hr.IsEmpty()) {
+            Color hov = ev->pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+            gfx->FillRoundedRect(hr, rad, hov);
+        }
     }
-    int inset = DpiScale(kScriptListInsetDx);
+    int inset = win11 ? DpiScaleByDpi(dpi, 12) : DpiScale(kScriptListInsetDx);
     Rect rcText{rc.x + inset, rc.y, rc.dx - 2 * inset, rc.dy};
     u32 fmt = gfxTextEllipsis | gfxTextVCenter;
     fmt |= IsUIRtl() ? (gfxTextRight | gfxTextRtl) : gfxTextLeft;
@@ -437,18 +464,27 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
     argsBlock->alignCross = CrossAxisAlign::Stretch;
     argsBox = new VBox();
     argsBox->alignCross = CrossAxisAlign::Stretch;
+    if (ThemeIsWin11()) {
+        argsBox->gap = DpiScale(4);
+        argsBlock->gap = DpiScale(6);
+    }
     argsBlock->AddChild(argsBox);
     auto* addRow = new HBox();
     addRow->alignCross = CrossAxisAlign::CrossCenter;
     addRow->rtl = isRtl;
     add = NewDlgButton(hwnd, Tr("Add argument"), fontMeta, DlgButtonStyle::Ghost, false);
     add->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnAdd>(this);
-    // lines up with the fields; the button pads its own text by 8
-    addRow->AddChild(new Spacer(DpiScale(kScriptLabelDx + kToolDlgGapDx) - add->textPadding.left, 0));
+    // windows 11 turns Ghost into an outlined button whose border aligns directly with edits
+    int addOffset = DpiScale(kScriptLabelDx + kToolDlgGapDx) - (ThemeIsWin11() ? 0 : add->textPadding.left);
+    addRow->AddChild(new Spacer(addOffset, 0));
     addRow->AddChild(add);
     argsBlock->AddChild(addRow);
-    body->AddChild(new Padding(argsBlock, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
-    body->AddChild(new VirtLine());
+    if (ThemeIsWin11()) {
+        body->AddChild(NewDlgSection(argsBlock));
+    } else {
+        body->AddChild(new Padding(argsBlock, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
+    }
+    body->AddChild(NewDlgSectionLine());
 
     // the source takes what the window has left
     script = NewEdit({}, fontCode, colTxt, true);

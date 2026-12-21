@@ -558,7 +558,7 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     VecAppend(labels, labelPage);
     AlignDlgLabels(labels);
     vbox->AddChild(NewDlgSection(fields));
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // the styling: the document's, the generated CSS or the user's
     auto* styling = new VBox();
@@ -591,7 +591,7 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
         styling->AddChild(new Padding(editCss, DpiScaledInsets(kToolDlgFilesPadDy, 0, 0, 0)), 1);
     }
     vbox->AddChild(NewDlgSection(styling), 1);
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // this file or every ebook
     {

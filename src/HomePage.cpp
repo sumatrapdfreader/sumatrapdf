@@ -310,6 +310,10 @@ void AboutCtrl::Paint(VirtPaintCtx& ctx) {
     if (r.IsEmpty()) {
         return;
     }
+    if (ThemeIsWin11()) {
+        ctx.gfx->FillRect(r, withBorder ? Win11FlyoutBgColor() : ThemeControlBackgroundColor());
+        return;
+    }
     ctx.gfx->FillRect(r, ThemeMainWindowBackgroundColor());
     if (withBorder) {
         ctx.gfx->DrawRect(r, ThemeEdgeColor());
@@ -351,11 +355,13 @@ void AboutCtrl::Sync() {
     version->SetColor(kColText, colMuted);
 
     // a link only when the url can be opened: without disk access it is text
+    bool win11 = ThemeIsWin11();
+    Color colLink = win11 ? ThemeWindowLinkColor() : colText;
     auto syncLink = [&](VirtText* link) {
         link->font = fontText;
-        link->SetColor(kColText, colText);
-        link->underlineColor = colMuted;
-        link->withUnderline = canAccessDisk;
+        link->SetColor(kColText, canAccessDisk ? colLink : colText);
+        link->underlineColor = win11 ? colLink : colMuted;
+        link->withUnderline = canAccessDisk && !win11;
         link->SetFlag(vwfNoHitTest, !canAccessDisk);
     };
     for (int i = 0; i < n; i++) {
@@ -367,8 +373,9 @@ void AboutCtrl::Sync() {
     Visibility reportVisibility = CanReportIssue() ? Visibility::Visible : Visibility::Collapse;
     for (VirtLink* link : reportLinks) {
         link->font = fontText;
-        link->SetColor(kColText, colText);
-        link->underlineColor = colMuted;
+        link->SetColor(kColText, colLink);
+        link->underlineColor = win11 ? colLink : colMuted;
+        link->withUnderline = !win11;
         link->SetVisibility(reportVisibility);
     }
     softwareHeader->font = fontMeta;
@@ -1036,6 +1043,7 @@ struct HomeTipCtrl : VirtCtrl {
 // paints the border and background around the home search edit (the edit
 // itself is a real HWND on top). Decoration only, never a click target
 struct HomeSearchBorderCtrl : VirtCtrl {
+    MainWindow* win = nullptr;
     HomeSearchBorderCtrl();
     void Paint(VirtPaintCtx&) override;
 };
@@ -1145,8 +1153,22 @@ static void HomeSearchTextChanged(MainWindow* win) {
     HwndInvalidate(win->hwndCanvas);
 }
 
+static Color HomeSearchWin11Fill(MainWindow* win) {
+    Color base = ThemeControlBackgroundColor();
+    bool light = IsLightColor(base);
+    bool focused = win && win->homeSearch && GetFocus() == win->homeSearch->hwnd;
+    if (focused) {
+        return light ? kColWhite : BlendOver(MkRgb(0x1e, 0x1e, 0x1e), base, 0xb3);
+    }
+    return BlendOver(kColWhite, base, light ? 0xb3 : 0x0f);
+}
+
 // the keyboard selection outline is hidden while the search box has the focus
 static void HomeSearchFocusChanged(MainWindow* win) {
+    if (ThemeIsWin11() && win && win->homeSearch) {
+        win->homeSearch->SetColors(ThemeWindowTextColor(), HomeSearchWin11Fill(win));
+        HwndInvalidate(win->homeSearch->hwnd, true);
+    }
     HwndInvalidate(win->hwndCanvas);
 }
 
@@ -1155,7 +1177,12 @@ static void PlaceHomeSearchEdit(MainWindow* win, const Rect& rcSearchBorder) {
         return;
     }
     int searchEditDy = DpiScale(kSearchEditDy);
-    Rect rcEdit = {rcSearchBorder.x + 1, rcSearchBorder.y + 1, rcSearchBorder.dx - 2, searchEditDy};
+    // Windows 11 themes: the edit (a square HWND) stays clear of the rounded
+    // corners and the 2px accent bottom stroke on focus
+    bool win11 = ThemeIsWin11();
+    int insetDx = win11 ? DpiScale(4) : 1;
+    int editDy = win11 ? std::max(1, rcSearchBorder.dy - 1 - std::max(2, DpiScale(2))) : searchEditDy;
+    Rect rcEdit = {rcSearchBorder.x + insetDx, rcSearchBorder.y + 1, rcSearchBorder.dx - (2 * insetDx), editDy};
     LayoutToSize(win->homeSearchLayout, rcEdit.Size());
     win->homeSearchLayout->SetBounds(rcEdit);
 }
@@ -1177,7 +1204,7 @@ static void EnsureHomeSearchCreated(MainWindow* win) {
     e->Create(args);
     // Edit::Create wired Edit::WndProc; re-route to HomeSearchEdit for Esc/Down/wheel
     e->onWndProc = MkMethod1<HomeSearchEdit, ControlBase::WndProcEvent*, &HomeSearchEdit::WndProc>(e);
-    e->SetColors(ThemeWindowTextColor(), ThemeControlBackgroundColor());
+    e->SetColors(ThemeWindowTextColor(), ThemeIsWin11() ? HomeSearchWin11Fill(win) : ThemeControlBackgroundColor());
     e->onTextChanged = MkFunc0(HomeSearchTextChanged, win);
     e->onFocus = MkFunc0(HomeSearchFocusChanged, win);
     e->onKillFocus = MkFunc0(HomeSearchFocusChanged, win);
@@ -1226,7 +1253,8 @@ void HomePageDestroySearch(MainWindow* win) {
 // Edit::OnMessageReflect and the reflection in WndProcCanvas)
 void HomePageUpdateSearchColors(MainWindow* win) {
     if (win->homeSearch) {
-        win->homeSearch->SetColors(ThemeWindowTextColor(), ThemeControlBackgroundColor());
+        win->homeSearch->SetColors(ThemeWindowTextColor(),
+                                   ThemeIsWin11() ? HomeSearchWin11Fill(win) : ThemeControlBackgroundColor());
     }
 }
 
@@ -1241,7 +1269,7 @@ void HomePageOnDpiChanged(MainWindow* win, int dpi) {
     }
     if (win->homeSearch) {
         int fontSize = DpiScaleByDpi(dpi, 14);
-        win->homeSearch->SetFont(GetUserGuiFont(StrL("MS Shell Dlg"), fontSize));
+        win->homeSearch->SetFont(GetUserGuiFont(ThemeIsWin11() ? StrL("auto") : StrL("MS Shell Dlg"), fontSize));
         int margin = DpiScaleByDpi(dpi, 6);
         EditSetMargins(win->homeSearch, margin, margin);
     }
@@ -1810,6 +1838,29 @@ static void LayoutHomePage(HomePageLayout& l) {
 }
 
 static void DrawHomeViewButton(Gfx* gfx, Pixmap* icon, Rect r, bool selected, bool hovered) {
+    if (ThemeIsWin11()) {
+        Color base = ThemeControlBackgroundColor();
+        if (hovered) {
+            gfx->FillRoundedRect(r, DpiScale(4), selected ? Win11ListPressedColor(base) : Win11ListHoverColor(base));
+        } else if (selected) {
+            gfx->FillRoundedRect(r, DpiScale(4), Win11ListSelectionColor(base, true));
+        }
+        if (icon) {
+            int ix = r.x + ((r.dx - icon->width) / 2);
+            int iy = r.y + ((r.dy - icon->height) / 2);
+            gfx->DrawPixmap(icon, {ix, iy, icon->width, icon->height});
+        }
+        if (selected) {
+            // SelectorBar: centered bottom accent pill (3 epx tall)
+            int pillDy = std::max(DpiScale(3), 2);
+            int pillDx = std::min(DpiScale(14), r.dx - DpiScale(4));
+            if (pillDx > 0) {
+                Rect pill = {r.x + ((r.dx - pillDx) / 2), r.Bottom() - pillDy, pillDx, pillDy};
+                gfx->FillRoundedRect(pill, pillDy / 2, ThemeHotEdgeColor());
+            }
+        }
+        return;
+    }
     if (selected || hovered) {
         Color bg = AccentColor(ThemeMainWindowBackgroundColor(), selected ? 28 : 14);
         gfx->FillRoundedRect(r, DpiScale(4), bg);
@@ -1852,17 +1903,23 @@ static int HomeListSizeColumnDx(PlatformFont* font) {
 // dark page background. A thumbnail gets a ring in the text color instead
 constexpr Color kHomeSelectionColor = MkRgb(0x4c, 0xa6, 0xff);
 
+// the Windows 11 themes mark a selection in the Windows accent color
+static Color HomeSelectionColor() {
+    return ThemeIsWin11() ? ThemeHotEdgeColor() : kHomeSelectionColor;
+}
+
 static void DrawHomeRoundedOutline(Gfx* gfx, const Rect& r, int radius, Color color, int thickness) {
     Rect line = r;
     for (int i = 0; i < thickness && !line.IsEmpty(); i++) {
-        gfx->FillRoundedRect(line, std::max(radius - (2 * i), 1), kColorTransparent, color);
+        int step = gGfxRoundedRectTakesRadius ? i : (2 * i);
+        gfx->FillRoundedRect(line, std::max(radius - step, 1), kColorTransparent, color);
         line.Inflate(-1, -1);
     }
 }
 
 static void DrawHomeSelectionOutline(Gfx* gfx, const Rect& r, int radius) {
     int penDx = DpiScale(2);
-    Color col = HomePageIsListView() ? kHomeSelectionColor : ThemeWindowTextColor();
+    Color col = HomePageIsListView() ? HomeSelectionColor() : ThemeWindowTextColor();
     DrawHomeRoundedOutline(gfx, r, radius, col, penDx);
 }
 
@@ -1959,16 +2016,43 @@ static bool HomeSearchHasFocus(MainWindow* win) {
 }
 
 static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filterWords, Vec<u8>& highlighted,
-                            PlatformFont* fontText, Color backgroundColor, bool isRtl, bool isSelected) {
+                            PlatformFont* fontText, Color backgroundColor, bool isRtl, bool isSelected,
+                            bool isHovered = false) {
     FileState* fs = thumb.fs;
     Rect row = thumb.rcListRow;
     MeasureHomeListRowText(gfx, thumb, fontText, isRtl);
+    Color rowBg = backgroundColor;
     if (isSelected) {
-        DrawHomeSelectionOutline(gfx, HomeSelectionOutlineRect(thumb), 4);
+        if (ThemeIsWin11()) {
+            Rect sel = row;
+            sel.SubLR(DpiScale(4), DpiScale(4));
+            sel.SubTB(std::max(1, DpiScale(2)), std::max(1, DpiScale(2)));
+            Color base = ThemeControlBackgroundColor();
+            Color selFill = isHovered ? Win11ListSelectedHoverColor(base) : Win11ListSelectionColor(base, true);
+            rowBg = selFill;
+            gfx->FillRoundedRect(sel, DpiScale(4), selFill);
+            int pillDx = DpiScale(3);
+            int pillDy = std::min(DpiScale(16), sel.dy - DpiScale(8));
+            if (pillDy > 0) {
+                int px = isRtl ? sel.Right() - pillDx : sel.x;
+                gfx->FillRoundedRect({px, sel.y + ((sel.dy - pillDy) / 2), pillDx, pillDy}, pillDx / 2,
+                                     ThemeHotEdgeColor());
+            }
+        } else {
+            DrawHomeSelectionOutline(gfx, HomeSelectionOutlineRect(thumb), 4);
+        }
+    } else if (isHovered && ThemeIsWin11()) {
+        Rect hov = row;
+        hov.SubLR(DpiScale(4), DpiScale(4));
+        hov.SubTB(std::max(1, DpiScale(2)), std::max(1, DpiScale(2)));
+        Color base = ThemeControlBackgroundColor();
+        rowBg = Win11ListHoverColor(base);
+        gfx->FillRoundedRect(hov, DpiScale(4), rowBg);
     }
 
     if (gShowListSeparatorLine) {
-        Color lineCol = AccentColor(ThemeMainWindowBackgroundColor(), 30);
+        Color lineCol = ThemeIsWin11() ? Win11DividerColor(ThemeControlBackgroundColor())
+                                       : AccentColor(ThemeMainWindowBackgroundColor(), 30);
         gfx->DrawLine(Rect(row.x, row.y + row.dy - 1, row.dx, 0), lineCol);
     }
 
@@ -1984,8 +2068,8 @@ static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filt
     Str path = fs->filePath;
     TempStr fileName = path::GetBaseNameTemp(path);
     u32 nameFmt = gfxTextEllipsis | gfxTextVCenter | (isRtl ? gfxTextRight : gfxTextLeft);
-    DrawMaybeHighlightedText(gfx, thumb.rcListFileName, fileName, filterWords, highlighted, backgroundColor, isRtl,
-                             false, nameFmt, fontText, ThemeWindowTextColor());
+    DrawMaybeHighlightedText(gfx, thumb.rcListFileName, fileName, filterWords, highlighted, rowBg, isRtl, false,
+                             nameFmt, fontText, ThemeWindowTextColor());
     DrawHomeServerBadge(gfx, thumb.rcListBadge, HomeServerState(thumb));
 
     // directory path, right-aligned and muted, in the space the file name doesn't need.
@@ -2020,7 +2104,11 @@ static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filt
         return;
     }
     if (fs->isPinned) {
-        gfx->FillRect(thumb.rcListPin, ThemeControlBackgroundColor());
+        if (ThemeIsWin11()) {
+            gfx->FillRoundedRect(thumb.rcListPin, DpiScale(4), Win11ListHoverColor(ThemeControlBackgroundColor()));
+        } else {
+            gfx->FillRect(thumb.rcListPin, ThemeControlBackgroundColor());
+        }
     }
     {
         int pinDx = thumb.rcListPin.dx > 0 ? thumb.rcListPin.dx : DpiScale(16);
@@ -2064,10 +2152,18 @@ static void DrawHomeThumbnail(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& fi
         // make sense for thumbnails
         gfx->DrawPixmap(thumbImg, page);
         gfx->PopClip();
+    } else if (ThemeIsWin11()) {
+        Color base = ThemeControlBackgroundColor();
+        Color cardFill = BlendOver(MkRgb(255, 255, 255), base, IsLightColor(base) ? 0xb3 : 0x0d);
+        gfx->FillRect(page, cardFill);
     } else {
         gfx->FillRect(page, ThemeControlBackgroundColor());
     }
-    gfx->DrawRect(page, ThemeEdgeColor());
+    if (ThemeIsWin11()) {
+        gfx->DrawRect(page, Win11CardStrokeColor(ThemeControlBackgroundColor()));
+    } else {
+        gfx->DrawRect(page, ThemeEdgeColor());
+    }
     // opposite the close button
     ServerFileState srv = HomeServerState(thumb);
     Size badge = HomeServerBadgeSize(gfx, srv);
@@ -2082,7 +2178,12 @@ static void DrawHomeThumbnail(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& fi
     if (progress > 0) {
         int dx = (int)((float)page.dx * progress);
         int x = isRtl ? page.x + page.dx - dx : page.x;
-        gfx->FillRect({x, page.y + page.dy - kThumbsProgressDy, dx, kThumbsProgressDy}, ThemeAccentColor());
+        if (ThemeIsWin11()) {
+            int dy = std::max(DpiScale(3), 2);
+            gfx->FillRoundedRect({x, page.y + page.dy - dy, dx, dy}, dy / 2, ThemeHotEdgeColor());
+        } else {
+            gfx->FillRect({x, page.y + page.dy - kThumbsProgressDy, dx, kThumbsProgressDy}, ThemeAccentColor());
+        }
     }
 
     Rect rcName = thumb.rcText;
@@ -2326,7 +2427,18 @@ HomeSearchBorderCtrl::HomeSearchBorderCtrl() {
 // border and fill around the search edit; the edit HWND sits inside, so only
 // the 1px frame and the padding around it are actually visible
 void HomeSearchBorderCtrl::Paint(VirtPaintCtx& ctx) {
-    ctx.gfx->FillRoundedRect(ctx.bounds, DpiScale(6), ThemeControlBackgroundColor(), ThemeEdgeColor());
+    if (!ThemeIsWin11()) {
+        ctx.gfx->FillRoundedRect(ctx.bounds, DpiScale(6), ThemeControlBackgroundColor(), ThemeEdgeColor());
+        return;
+    }
+    // windows 11 framed input: 4px corners, bottom stroke at rest, 2px accent when focused
+    bool focused =
+        win && win->homeSearch && GetFocus() == win->homeSearch->hwnd && gColsEdit[kColEditFocusLine] != kColorUnset;
+    Color fill = HomeSearchWin11Fill(win);
+    Color border = gColsEdit[kColEditBottomBorder] != kColorUnset ? gColsEdit[kColEditBottomBorder] : ThemeEdgeColor();
+    Color bottom = focused ? gColsEdit[kColEditFocusLine] : gColsEdit[kColEditFrameBottom];
+    int bottomDy = focused ? std::max(2, DpiScale(2)) : 1;
+    GfxPaintWinUIBox(ctx.gfx, ctx.bounds, DpiScale(4), fill, border, bottom, bottomDy);
 }
 
 //--- tip links
@@ -2488,17 +2600,18 @@ void HomeEntryCtrl::Paint(VirtPaintCtx& ctx) {
     Gfx* gfx = ctx.gfx;
     bool isRtl = IsUIRtl();
     PlatformFont* fontText = HomePageFont(13);
-    Color backgroundColor = ThemeMainWindowBackgroundColor();
+    Color backgroundColor = ThemeIsWin11() ? ThemeControlBackgroundColor() : ThemeMainWindowBackgroundColor();
     // no selection chrome while typing in the search box
     auto& selection = entries->selection;
     bool isSelected = !HomeSearchHasFocus(win) &&
                       (selection.explicitSelection ? selection.Contains(filePath) : idx == win->homePageSelIdx);
+    bool isHovered = HasFlag(vwfHovered);
     // ctx.clip is the entries band (vwfClipChildren on the parent): an entry
     // scrolled partially out must not paint over the header / tip band
     gfx->PushClip(ctx.clip);
     if (HomePageIsListView()) {
         DrawHomeListRow(gfx, *t, *entries->filterWords, *entries->highlighted, fontText, backgroundColor, isRtl,
-                        isSelected);
+                        isSelected, isHovered);
     } else {
         DrawHomeThumbnail(gfx, *t, *entries->filterWords, *entries->highlighted, fontText, backgroundColor, isRtl);
     }
@@ -2740,12 +2853,17 @@ static void ShowHomeAboutHover(MainWindow* win) {
             return;
         }
         chrome->aboutHover->onMouseLeave = MkFunc0(OnHomeAboutHoverLeave, win);
-        ULONG_PTR cls = GetClassLongPtrW(chrome->aboutHover->native, GCL_STYLE);
-        SetClassLongPtrW(chrome->aboutHover->native, GCL_STYLE, (LONG_PTR)(cls | CS_DROPSHADOW));
     }
 
     VirtHost* host = chrome->aboutHover;
-    host->bgColor = ThemeMainWindowBackgroundColor();
+    bool win11 = ThemeIsWin11();
+    ULONG_PTR cls = GetClassLongPtrW(host->native, GCL_STYLE);
+    ULONG_PTR wantCls = win11 ? (cls & ~(ULONG_PTR)CS_DROPSHADOW) : (cls | CS_DROPSHADOW);
+    if (wantCls != cls) {
+        SetClassLongPtrW(host->native, GCL_STYLE, (LONG_PTR)wantCls);
+    }
+    host->bgColor = win11 ? Win11FlyoutBgColor() : ThemeMainWindowBackgroundColor();
+    HwndSetRoundedPopup(host->native, win11, win11 ? (COLORREF)Win11FlyoutBorderColor() : 0);
     DpiScope dpiScope(host->native);
 
     Rect measureRc{0, 0, 2000, 2000};
@@ -2798,6 +2916,7 @@ static HomeChromeCtrl* EnsureHomeChrome(MainWindow* win) {
     chrome->AddChild(chrome->tip);
 
     chrome->searchBorder = new HomeSearchBorderCtrl();
+    chrome->searchBorder->win = win;
     chrome->AddChild(chrome->searchBorder);
 
     chrome->entries = new HomeEntriesCtrl();
@@ -3061,7 +3180,7 @@ static void DrawHomePageLayout(HomePageLayout& l) {
     Gfx* gfx = l.gfx;
     auto* win = l.win;
 
-    gfx->FillRect(l.rc, ThemeMainWindowBackgroundColor());
+    gfx->FillRect(l.rc, ThemeIsWin11() ? ThemeControlBackgroundColor() : ThemeMainWindowBackgroundColor());
 
     int nThumbs = len(l.thumbnails);
     // keep the keyboard selection inside the (possibly filtered) list
@@ -3093,8 +3212,17 @@ static void DrawHomePageLayout(HomePageLayout& l) {
                 if (!selected) {
                     continue;
                 }
-                Color color = selection.explicitSelection ? kHomeSelectionColor : ThemeWindowTextColor();
-                DrawHomeRoundedOutline(gfx, HomeSelectionOutlineRect(t), DpiScale(2), color, DpiScale(2));
+                if (ThemeIsWin11()) {
+                    Rect r = HomeSelectionOutlineRect(t);
+                    if (selection.explicitSelection) {
+                        DrawHomeRoundedOutline(gfx, r, DpiScale(4), HomeSelectionColor(), DpiScale(2));
+                    } else {
+                        GfxPaintWinUIFocusRing(gfx, r, DpiScale(4), IsLightColor(ThemeControlBackgroundColor()));
+                    }
+                } else {
+                    Color color = selection.explicitSelection ? kHomeSelectionColor : ThemeWindowTextColor();
+                    DrawHomeRoundedOutline(gfx, HomeSelectionOutlineRect(t), DpiScale(2), color, DpiScale(2));
+                }
             }
             gfx->PopClip();
         }
@@ -3107,7 +3235,10 @@ static void DrawHomePageLayout(HomePageLayout& l) {
         }
     }
     if (!selection.marquee.IsEmpty()) {
-        gfx->DrawRect(selection.marquee, kHomeSelectionColor);
+        if (ThemeIsWin11()) {
+            gfx->FillRects(&selection.marquee, 1, HomeSelectionColor(), 40);
+        }
+        gfx->DrawRect(selection.marquee, HomeSelectionColor());
     }
 }
 

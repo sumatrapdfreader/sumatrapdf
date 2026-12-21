@@ -225,7 +225,6 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
     Color colMuted = ThemeWindowDarkerTextColor();
     fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
-    bool isRtl = IsUIRtl();
     if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Zoom"), fontText, colTxt, colBg)) {
         return false;
     }
@@ -237,20 +236,16 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
     {
         HBox* row = NewDlgRow();
         row->AddChild(NewDlgLabel(Tr("&Magnification:"), fontText, colMuted, kToolDlgLineDy, true));
-        Edit::CreateArgs args;
-        args.parent = hwnd;
-        args.font = DlgUiFont(kToolDlgQueryFontPx);
-        args.withBorder = false;
-        args.selectAllOnFocus = true;
-        args.isRtl = isRtl;
-        editZoom = new Edit();
-        editZoom->SetColors(colTxt, colBg);
-        editZoom->Create(args);
+        editZoom = NewDlgEditEx(hwnd, DlgUiFont(kToolDlgQueryFontPx), {}, 0, false, true);
         editZoom->onTextChanged = MkMethod0<CustomZoomWnd, &CustomZoomWnd::SelectLevelFromEdit>(this);
         row->AddChild(editZoom, 1);
-        vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        if (ThemeIsWin11()) {
+            vbox->AddChild(NewDlgSection(row));
+        } else {
+            vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
+        }
     }
-    vbox->AddChild(new VirtLine());
+    vbox->AddChild(NewDlgSectionLine());
 
     // the levels, the one in the field on a rounded selection
     {
@@ -259,7 +254,7 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
         model = new ListBoxModelStrings();
         c->onSelectionChanged = MkMethod0<CustomZoomWnd, &CustomZoomWnd::OnListSelectionChanged>(this);
         c->onDoubleClick = MkMethod1<CustomZoomWnd, Point, &CustomZoomWnd::OnListDoubleClick>(this);
-        vbox->AddChild(NewDlgListBox(c));
+        vbox->AddChild(NewDlgListSection(c));
         FillZoom();
     }
 

@@ -37,6 +37,10 @@
 
 constexpr int kViewIconDx = 16;
 constexpr int kViewIconPad = 3;
+constexpr int kViewIconPadWin11 = 6;
+// the search field's margin in the Windows 11 look: the rows' 4 epx (WinUI
+// TreeViewItem margin 4,2), so the box and the rows' fills line up
+constexpr int kFilterMarginWin11 = 4;
 
 static const char* ViewIcon(SidebarView v) {
     switch (v) {
@@ -467,7 +471,9 @@ static LRESULT CALLBACK WndProcSidebarPanel(HWND hwnd, UINT msg, WPARAM wp, LPAR
         p->root->SetFocus(msg == WM_SETFOCUS ? win->pageThumbs : nullptr);
         // a click that brought the focus hides the ring again in its mouse down
         if (msg == WM_SETFOCUS) {
-            win->pageThumbs->ShowFocusRing(true);
+            // Tab brought it: the keyboard's, so Windows 11 shows its focus visual
+            bool byTab = (GetKeyState(VK_TAB) & 0x8000) != 0;
+            win->pageThumbs->ShowFocusRing(true, byTab);
         }
     }
     VirtCtrl* docView = HostedDocumentView(p);
@@ -506,9 +512,57 @@ static LRESULT CALLBACK WndProcSidebarPanel(HWND hwnd, UINT msg, WPARAM wp, LPAR
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+// true if it changed: the panel then needs a layout even at the same size
+static bool SetPaddingInsets(Padding* pad, Insets in) {
+    if (!pad) {
+        return false;
+    }
+    Insets& cur = pad->insets;
+    if (cur.top == in.top && cur.right == in.right && cur.bottom == in.bottom && cur.left == in.left) {
+        return false;
+    }
+    cur = in;
+    return true;
+}
+
+// the search fields are the window's, laid out in whichever panel hosts them
+static void UpdateFilterMargins(MainWindow* win, int dpi) {
+    bool win11 = ThemeIsWin11();
+    int m = win11 ? DpiScaleByDpi(dpi, kFilterMarginWin11) : 0;
+    Insets in{0, m, win11 ? DpiScaleByDpi(dpi, 2) : 0, m};
+    bool changed = SetPaddingInsets(win->tocFilterPad, in);
+    changed |= SetPaddingInsets(win->favFilterPad, in);
+    if (!changed) {
+        return;
+    }
+    SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};
+    for (SidebarPanel* p : panels) {
+        if (p && p->layout) {
+            p->layout->lastBounds = {};
+        }
+    }
+}
+
+// windows 11: view icons with rounded hover, accent underline, header padding and subtle close button
 static void UpdateViewIcons(SidebarPanel* p, int dpi) {
+    bool win11 = ThemeIsWin11();
     int sz = RoundUp(DpiScaleByDpi(dpi, kViewIconDx), 4);
-    int pad = DpiScaleByDpi(dpi, kViewIconPad);
+    int pad = DpiScaleByDpi(dpi, win11 ? kViewIconPadWin11 : kViewIconPad);
+    int radius = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+    if (p->headerPad) {
+        int m = win11 ? DpiScaleByDpi(dpi, 4) : 0;
+        Insets in{m, m, win11 ? DpiScaleByDpi(dpi, 2) : 0, m};
+        if (SetPaddingInsets(p->headerPad, in)) {
+            p->layout->lastBounds = {};
+        }
+    }
+    if (p->closeBtn) {
+        Size before = p->closeBtn->idealSize;
+        ApplyCloseButtonDpi(p->closeBtn, dpi);
+        if (p->layout && (before.dx != p->closeBtn->idealSize.dx || before.dy != p->closeBtn->idealSize.dy)) {
+            p->layout->lastBounds = {};
+        }
+    }
     for (int i = 0; i < kSidebarViewCount; i++) {
         VirtIconButton* b = p->viewBtns[i];
         SidebarView v = (SidebarView)i;
@@ -516,6 +570,8 @@ static void UpdateViewIcons(SidebarPanel* p, int dpi) {
         b->pixmap = GetCachedPixmapForSvg(svg, sz, sz);
         b->pixmapDisabled = GetCachedPixmapForSvg(svg, sz, sz, ThemeWindowTextDisabledColor());
         b->padding = Insets{pad, pad, pad, pad};
+        b->cornerRadius = radius;
+        b->accentUnderline = win11;
         b->isSelected = p->view == v && p->hosted;
         b->SetIsEnabled(IsSidebarViewAvailable(p->win, v));
         if (IsDocumentOnlyView(v)) {
@@ -564,7 +620,8 @@ SidebarPanel* CreateSidebarPanel(MainWindow* win, SidebarPanelKind kind) {
     p->layout = new VBox();
     p->layout->alignMain = MainAxisAlign::MainStart;
     p->layout->alignCross = CrossAxisAlign::Stretch;
-    p->layout->AddChild(header);
+    p->headerPad = new Padding(header, Insets{});
+    p->layout->AddChild(p->headerPad);
     p->layout->AddChild(p->noView, 1);
 
     p->subclassId = NextSubclassId();
@@ -695,6 +752,14 @@ void UpdateSidebarPanelsIcons(MainWindow* win) {
             UpdateViewIcons(p, DpiGetForHwnd(p->hwnd));
         }
     }
+    UpdateFilterMargins(win, DpiGetForHwnd(win->hwndFrame));
+    // a theme change can change the margins: lay out the panels that need it
+    for (SidebarPanel* p : panels) {
+        if (p && p->layout && p->layout->lastBounds.IsEmpty() && p->root) {
+            LayoutSidebarPanel(p);
+            HwndInvalidate(p->hwnd);
+        }
+    }
 }
 
 void UpdateSidebarPanelsDpi(MainWindow* win, int dpi) {
@@ -708,4 +773,5 @@ void UpdateSidebarPanelsDpi(MainWindow* win, int dpi) {
         // force a layout even if the panel's size in pixels is unchanged
         p->layout->lastBounds = {};
     }
+    UpdateFilterMargins(win, dpi);
 }

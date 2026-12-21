@@ -23,6 +23,10 @@ void DrawTreeItemFilterHighlight(Gfx* gfx, Rect labelRect, Str text, const StrVe
                                  Color txtCol, PlatformFont* font, int boldTextOffset = -1, int boldTextLen = 0);
 void ResolveTreeFilterItemColors(Color treeBg, Color treeTxt, bool isSelected, bool hasFocus, Color* bgOut,
                                  Color* txtOut);
+// windows 11 tree selection: insets and rounds the row's fill and draws the accent pill
+int Win11TreeSelectionInsetDx();
+void PaintWin11TreeSelection(Gfx* gfx, Rect row, Color treeBg, Color selBg, bool withPill, int firstRowDy = 0,
+                             bool showFocusRing = false);
 
 void MarkFilterHighlights(Str text, const StrVec& filterWords, Vec<u8>& out, bool matchWholeWord = false);
 gpui::El* FilterHighlightText(gpui::Ctx* cx, Str text, const StrVec& filterWords, gpui::Rgba fg, float fontSize,

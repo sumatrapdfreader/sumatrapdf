@@ -120,7 +120,6 @@ bool InverseSearchWnd::Create(MainWindow* mainWin) {
     vbox->alignCross = CrossAxisAlign::Stretch;
     label = NewDlgCaption(Tr("Enter the command line to invoke when you double-click on the PDF document:"), fontText,
                           ThemeWindowDarkerTextColor());
-    vbox->AddChild(label);
 
     DropDown::CreateArgs args;
     args.parent = hwnd;
@@ -129,8 +128,18 @@ bool InverseSearchWnd::Create(MainWindow* mainWin) {
     args.isEditable = true;
     dropDown = new DropDown();
     dropDown->Create(args);
-    Insets pad = DpiScaledInsets(kInverseSearchPadTop, kToolDlgPadDx, kInverseSearchPadBottom, kToolDlgPadDx);
-    vbox->AddChild(new Padding(dropDown, pad));
+    if (ThemeIsWin11()) {
+        label->padding = DpiScaledInsets(0, 0, 8, 0);
+        auto* card = new VBox();
+        card->alignCross = CrossAxisAlign::Stretch;
+        card->AddChild(label);
+        card->AddChild(dropDown);
+        vbox->AddChild(NewDlgSection(card));
+    } else {
+        vbox->AddChild(label);
+        Insets pad = DpiScaledInsets(kInverseSearchPadTop, kToolDlgPadDx, kInverseSearchPadBottom, kToolDlgPadDx);
+        vbox->AddChild(new Padding(dropDown, pad));
+    }
     FillCommands();
 
     btnHelp = NewDlgButton(hwnd, Tr("Help"), fontText, DlgButtonStyle::Ghost, false);

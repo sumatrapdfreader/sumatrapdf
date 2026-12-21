@@ -792,7 +792,7 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
     }
 
     Point pt = HwndClientToScreen(w->hwnd, ev->ptWindow);
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w->hwnd, nullptr);
+    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w->hwnd, nullptr);
     DestroyMenu(menu);
 
     switch ((AnnotListMenu)cmd) {
@@ -1182,17 +1182,22 @@ static VirtIconButton* NewFloatIconButton(AnnotFilterWindow* w, Str tooltip,
 
 void AnnotFilterWindow::UpdateIcons(int dpi) {
     int isz = RoundUp(DpiScaleByDpi(dpi, 16), 4);
+    int rad = ThemeIsWin11() ? DpiScaleByDpi(dpi, 4) : 0;
     if (btnExpand) {
         btnExpand->pixmap = GetCachedPixmapForSvg(Str(gIconListDetails), isz, isz);
+        btnExpand->cornerRadius = rad;
     }
     if (btnFollow) {
         btnFollow->pixmap = GetCachedPixmapForSvg(Str(gIconCurrentLocation), isz, isz);
+        btnFollow->cornerRadius = rad;
     }
     if (btnNote) {
         btnNote->pixmap = GetCachedPixmapForSvg(Str(gIconEye), isz, isz);
+        btnNote->cornerRadius = rad;
     }
     if (btnHelp) {
         btnHelp->pixmap = GetCachedPixmapForSvg(Str(gIconHelpCircle), isz, isz);
+        btnHelp->cornerRadius = rad;
     }
 }
 
@@ -1265,7 +1270,7 @@ bool AnnotFilterWindow::Create(MainWindow* mainWin) {
         args.title = Tr("Annotations");
         args.className = WStr(kAnnotFilterFloatClassName);
         args.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
-        args.exStyle = WS_EX_TOOLWINDOW;
+        args.exStyle = ThemeIsWin11() ? WS_EX_DLGMODALFRAME : WS_EX_TOOLWINDOW;
         args.isRtl = IsUIRtl();
         args.pos = AnnotFilterWindowPlacementRect(win, {});
         args.bgColor = colBg;
@@ -1291,6 +1296,7 @@ bool AnnotFilterWindow::Create(MainWindow* mainWin) {
         args.marginRight = FilterEditPadR();
         edit = new Edit();
         edit->SetColors(colTxt, colBg);
+        edit->winuiFill = ThemeIsWin11();
         edit->Create(args);
         edit->SetIdealWidthFromText(fmt(Tr("filter %d annotations").s, 999), DpiScale(8));
         EditSetCueText(edit, fmt(Tr("filter %d annotations").s, 0));
@@ -1343,6 +1349,7 @@ bool AnnotFilterWindow::Create(MainWindow* mainWin) {
     BuildLayout();
     ApplyNoteVisibility();
     DarkModeApplyToPopupWindow(hwnd);
+    HwndSetRoundCorners(hwnd, ThemeIsWin11());
     return true;
 }
 
@@ -1355,23 +1362,35 @@ void AnnotFilterWindow::SavePos() {
 
 void AnnotFilterWindow::ApplyDarkMode() {
     DarkModeApplyToTitleBar(hwnd);
+    HwndSetRoundCorners(hwnd, ThemeIsWin11());
 }
 
 void AnnotFilterWindow::UpdateTheme() {
     WindowBase::UpdateTheme();
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    LONG_PTR wantEx = ThemeIsWin11() ? ((ex & ~(LONG_PTR)WS_EX_TOOLWINDOW) | WS_EX_DLGMODALFRAME)
+                                     : ((ex & ~(LONG_PTR)WS_EX_DLGMODALFRAME) | WS_EX_TOOLWINDOW);
+    if (wantEx != ex) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wantEx);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
     auto colBg = ThemeWindowControlBackgroundColor();
     auto colTxt = ThemeWindowTextColor();
     SetColors(colTxt, colBg);
     if (edit) {
         edit->SetColors(colTxt, colBg);
+        edit->winuiFill = ThemeIsWin11();
+        edit->ApplyRoundedFrame();
     }
     ApplyListColorsTo(listBox);
     if (notePreview) {
-        notePreview->borderCol = ThemeEdgeColor();
+        notePreview->borderCol = ThemeIsWin11() ? Win11CardStrokeColor(colBg) : ThemeEdgeColor();
     }
     if (noteMeta) {
         noteMeta->SetColor(kColText, EnsureContrast(ThemeWindowTextDisabledColor(), colBg));
     }
+    UpdateIcons(GetDpi());
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     UpdateFloatButtons(f);
 }

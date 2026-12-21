@@ -5,6 +5,7 @@ struct MainWindow;
 struct WindowTab;
 struct VirtButton;
 struct VirtListBox;
+struct VirtLine;
 struct Edit;
 struct Gfx;
 struct Checkbox;
@@ -151,16 +152,41 @@ bool CreateToolDialog(WindowBase* w, HWND owner, Str title, PlatformFont* font, 
 void SizeToLayout(WindowBase* w, ILayout* layout, int minDx, int minDy, HWND centerOn);
 VirtText* NewDlgLabel(Str s, PlatformFont* font, Color col, int dy, bool prefix = false);
 VirtText* NewDlgCaption(Str s, PlatformFont* font, Color col);
+VirtText* NewDlgSectionHeader(Str s, PlatformFont* font, Color col);
 ILayout* NewDlgUnderlined(ILayout* field);
 HBox* NewDlgRow();
 ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, VirtButton* extra = nullptr);
 VirtListBox* NewDlgList(int dpi, PlatformFont* font);
 void SetDlgListColors(VirtListBox* lb);
 ILayout* NewDlgListBox(VirtListBox* lb);
+ILayout* NewDlgListSection(VirtListBox* lb);
 void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text, Str meta);
 Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars);
+// NewDlgEdit() with password / select-all options
+Edit* NewDlgEditEx(HWND parent, PlatformFont* font, Str text, int idealChars, bool isPassword, bool selectAllOnFocus);
+struct DlgEditArgs {
+    HWND parent = nullptr;
+    PlatformFont* font = nullptr;
+    Str text;
+    Str cueText;
+    int idealWidthChars = 0;
+    int idealSizeLines = 1;
+    bool withBorder = false;
+    bool isMultiLine = false;
+    bool isPassword = false;
+    bool numbersOnly = false;
+    bool selectAllOnFocus = false;
+    bool isRtl = false;
+};
+// creates an Edit with dialog colors and windows 11 framing
+Edit* NewDlgEditWithArgs(const DlgEditArgs& args);
+// filter / search field with cue text
+Edit* NewDlgSearchEdit(HWND parent, PlatformFont* font, Str cueText);
 Checkbox* NewDlgCheckbox(HWND parent, Str text, PlatformFont* font, bool checked);
 Checkbox* NewDlgRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool groupStart);
 HBox* NewDlgFieldRow();
 ILayout* NewDlgSection(ILayout* content);
+Size DlgSectionExtraSize();
+VirtLine* NewDlgSectionLine();
+Color DlgSectionBgColor();
 void AlignDlgLabels(const Vec<VirtText*>& labels);

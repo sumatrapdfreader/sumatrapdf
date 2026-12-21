@@ -81,8 +81,19 @@ ToolbarPageText GetToolbarPageText(DocController* ctrl, int pageCount) {
 
 // Light theme ControlBackgroundColor is white, which is what the old themed
 // rebar/toolbar painted. Other themes use their control background.
+// Windows 11 themes: the toolbar is the layer the selected tab sits on, as in
+// Explorer: the tab row above it shows the Mica backdrop
 Color TbBgColor() {
+    if (ThemeIsWin11()) {
+        return ThemeActiveTabBackgroundColor();
+    }
     return ThemeControlBackgroundColor();
+}
+
+static Color Win11SubtleFill(u8 alphaLight, u8 alphaDark) {
+    Color bg = TbBgColor();
+    bool light = IsLightColor(bg);
+    return BlendOver(light ? kColBlack : kColWhite, bg, light ? alphaLight : alphaDark);
 }
 
 Color TbTextColor() {
@@ -99,7 +110,18 @@ Color TbDisabledColor() {
     return ThemeWindowTextDisabledColor();
 }
 
+// page and find edit background (in windows 11, Edit's winuiFill blends over TbBgColor)
+Color TbEditBgColor() {
+    if (ThemeIsWin11()) {
+        return TbBgColor();
+    }
+    return ThemeWindowControlBackgroundColor();
+}
+
 Color TbHoverColor() {
+    if (ThemeIsWin11()) {
+        return Win11SubtleFill(0x09, 0x0f);
+    }
     return ThemeHotBackgroundColor();
 }
 
@@ -111,6 +133,9 @@ Color TbSubtleBgColor() {
 }
 
 Color TbSelectedColor() {
+    if (ThemeIsWin11()) {
+        return Win11SubtleFill(0x0f, 0x16);
+    }
     return AccentColor(TbBgColor(), 28);
 }
 
@@ -120,8 +145,30 @@ Color TbEdgeColor() {
 
 // Old Win32 toolbar: TBMETRICS.cyPad defaults to 6, then we added DpiScale(2).
 // TB_SETBUTTONSIZE cannot go below image + 2*cyPad, so that was the bar height.
+constexpr int kToolbarCyPadWin11 = 10;
+constexpr int kToolbarIconPadXWin11 = 8;
+
 int ToolbarCyPad() {
+    if (ThemeIsWin11()) {
+        // 32px highlight around a 20px icon with 4px top/bottom ToolbarFillInset
+        return DpiScale(kToolbarCyPadWin11);
+    }
     return 6 + DpiScale(2);
+}
+
+// Windows 11 themes: how far a button's highlight stays inside its bounds, so
+// neighbors don't touch and the bar's edges stay clear
+int ToolbarFillInsetX() {
+    return ThemeIsWin11() ? DpiScale(2) : 0;
+}
+
+int ToolbarFillInsetY() {
+    return ThemeIsWin11() ? DpiScale(4) : 0;
+}
+
+// the space left and right of a toolbar icon inside its button
+int ToolbarIconPadX() {
+    return DpiScale(ThemeIsWin11() ? kToolbarIconPadXWin11 : 6);
 }
 
 int ToolbarRowDy(int iconSize) {

@@ -268,7 +268,10 @@ void LayoutTreeToSize(HWND, ILayout* layout, Size, VirtRoot** rootInOut);
 // same, for a host that positions the tree itself: only refreshes the root
 void RefreshVirtTops(HWND, ILayout* layout, Rect bounds, VirtRoot** rootInOut);
 // double-buffered; fills bg first. Does nothing if there's nothing virtual
-void PaintVirtTree(VirtRoot*, HDC, Rect clip, Color bg);
+// onAfterPaint draws over the tree, into the same buffer (so before
+// transparentKey is applied)
+void PaintVirtTree(VirtRoot*, HDC, Rect clip, Color bg, Color transparentKey = kColorUnset,
+                   const Func1<Gfx*>& onAfterPaint = {});
 // paint + input in one call, for a plain HWND that isn't a WindowBase /
 // ControlBase (the side panels are subclassed WC_STATICs). Returns true when
 // the message was handled
@@ -293,6 +296,8 @@ struct VirtRoot {
     VirtCtrl* hovered = nullptr;
     VirtCtrl* captured = nullptr;
     VirtCtrl* focused = nullptr;
+    // the focus came with a click, not Tab: Windows 11 shows no focus ring then
+    bool focusByMouse = false;
     VirtCtrl* pressed = nullptr;
     Tooltip* tooltip = nullptr;
     VirtCtrl* tooltipWnd = nullptr; // control the tip is currently showing for
@@ -386,6 +391,8 @@ struct VirtListBox : VirtCtrl {
         Rect itemRect;
         int itemIndex = -1;
         bool selected = false;
+        bool hovered = false;
+        bool pressed = false;
     };
 
     struct MeasureItemsEvent {
@@ -408,6 +415,8 @@ struct VirtListBox : VirtCtrl {
     DrawItemHandler onDrawItem;
     // when set, rows can have per-item heights (the expanded annotations list)
     MeasureItemsHandler onMeasureItems;
+    // not owned: shown dimmed at the top while the list has no items
+    Str emptyText;
     // after scrollY changed
     Func0 onScrolled;
 
@@ -441,9 +450,13 @@ struct VirtListBox : VirtCtrl {
     Size GetIdealSize() override;
     void SetBounds(Rect) override;
     void Paint(VirtPaintCtx&) override;
+    void PaintListSelection(Gfx* gfx, Rect r, Color colSel, bool rtl = false);
+    void PaintListHover(Gfx* gfx, Rect r, Color colFill);
+    void PaintListAccentPill(Gfx* gfx, Rect sel, bool rtl, bool evenUnfocused = false);
     void OnMouseDown(VirtMouseEvent*);
     void OnMouseUp(VirtMouseEvent*);
     void OnMouseMove(VirtMouseEvent*);
+    void OnMouseLeave();
     void OnMouseWheel(VirtMouseEvent*);
     void OnPan(VirtMouseEvent*);
     void OnDoubleClick(VirtMouseEvent*);
@@ -483,6 +496,8 @@ struct VirtListBox : VirtCtrl {
   private:
     int selIdx = -1;
     int anchorIdx = -1;
+    int hoverIdx = -1;
+    int pressedIdx = -1;
     Vec<u8> selected;
     // cumulative row offsets (ItemsCount()+1 entries) when onMeasureItems
     // returned per-item heights; empty = uniform rows
@@ -539,6 +554,10 @@ struct VirtSplitter : VirtCtrl {
     // how thick the bar is; the other axis is stretched by the layout.
     // 0 keeps whatever bounds it was given
     int thickness = 0;
+    // Windows 11 look: where the hairline goes across the bar. 0 is the middle,
+    // -1 the start (left / top), 1 the end. The pane on the other side owns the
+    // rest of the bar, so its color stops at the line
+    int lineSide = 0;
     MoveHandler onMove;
 
     VirtSplitter();
@@ -665,6 +684,9 @@ struct VirtButton : VirtText {
     // colors: kColBtn*, defaulting to gColsBtnDefault when isDefault
     Insets textPadding{.top = 4, .right = 8, .bottom = 4, .left = 8};
     int cornerRadius = 0;
+    // the hover / background fill stops this far inside the bounds (a toolbar
+    // button: air between neighbors and off the bar's edges)
+    Insets fillInset{};
 
     VirtButton(Str s, PlatformFont* font = nullptr);
     ~VirtButton() override;
@@ -709,6 +731,13 @@ struct VirtIconButton : VirtCtrl {
     bool hasDropdown = false;
     // which half of a split button is hovered (action vs dropdown)
     bool hoverOnDropdown = false;
+    // > 0: the hover / selected highlight is a rounded rect
+    int cornerRadius = 0;
+    // a view switcher's tab (WinUI's SelectorBar): selected shows as an accent
+    // pill under the icon instead of the selected fill
+    bool accentUnderline = false;
+    // the hover / selected highlight stops this far inside the bounds
+    Insets fillInset{};
     // colors: kColIconBtn*
 
     VirtIconButton();
@@ -731,6 +760,9 @@ VirtIconButton* AsVirtIconButton(ILayout*);
 // colors: kColClose*
 struct VirtCloseButton : VirtCtrl {
     bool withCircle = false;
+    // > 0: hovered, a faint rounded square (WinUI's subtle button) with this
+    // corner radius instead of the red circle, and a thinner ✕
+    int subtleRadius = 0;
     Size idealSize;
 
     VirtCloseButton();
@@ -781,6 +813,34 @@ struct VirtLine : VirtCtrl {
 };
 
 VirtLine* AsVirtLine(ILayout*);
+
+// WinUI's card (a settings group, as in Windows 11's Settings): a rounded
+// CardBackgroundFillColorDefault fill with a CardStrokeColorDefault hairline,
+// under the controls laid out over it. Paints only in the Windows 11 look
+// (gGuiRoundedPopups); the colors follow the window's background (kColWinBg).
+// Native controls over it take its fill as their background
+// (VirtSurfaceColorAt)
+struct VirtCard : VirtCtrl {
+    // in DIPs
+    int radius = 4;
+    // kColorUnset: the card colors over the window background (VirtCardFillColor,
+    // VirtCardStrokeColor); set for a card of another kind, like an InfoBar
+    Color fill = kColorUnset;
+    Color stroke = kColorUnset;
+
+    VirtCard();
+    ~VirtCard() override;
+
+    Size GetIdealSize() override;
+    void Paint(VirtPaintCtx&) override;
+};
+
+// the card's fill and edge over a window background `bg`
+Color VirtCardFillColor(Color bg);
+Color VirtCardStrokeColor(Color bg);
+// the fill of the card under `rWindow` (window coords), for the native controls
+// painted over it; kColorUnset when no card is under the whole rect
+Color VirtSurfaceColorAt(VirtRoot*, Rect rWindow);
 
 // Discrete horizontal slider: a bar with a circle thumb. value is minVal..maxVal.
 struct VirtSlider : VirtCtrl {

@@ -46,6 +46,10 @@ constexpr Color kColCloseCircleHoverDef = MkRgb(0xC1, 0x35, 0x35); // red-ish
 static bool gDefaultColorsInited = false;
 
 bool gGuiColorsFromSystem = true;
+bool gGuiRoundedPopups = false;
+Color gColBtnAccentFill = kColorUnset;
+Color gColBtnAccentText = kColorUnset;
+Color gColBtnControlFill = kColorUnset;
 
 // Every window and control calls this on the way up, so an app that never
 // themes anything (the installer, the log viewer) still gets real colors
@@ -125,4 +129,11 @@ void GuiSetDefaultColorsFromSystem() {
     gColsWin[kColWinBg] = winBg;
 
     gColsEdit[kColEditBottomBorder] = edge;
+    gColsEdit[kColEditFrameBottom] = kColorUnset;
+    gColsEdit[kColEditFocusLine] = kColorUnset;
+
+    gGuiRoundedPopups = false;
+    gColBtnAccentFill = kColorUnset;
+    gColBtnAccentText = kColorUnset;
+    gColBtnControlFill = kColorUnset;
 }

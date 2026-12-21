@@ -106,7 +106,12 @@ constexpr int kDlgBtnRadius = 4;
 VirtButton* NewDlgButton(HWND hwndForDpi, Str text, PlatformFont* font, DlgButtonStyle style, bool isDefault) {
     VirtButton* b = NewThemedButton(hwndForDpi, text, font, isDefault);
     b->SetFlag(vwfPrimaryClickOnly, true);
-    b->cornerRadius = DpiScale(kDlgBtnRadius);
+    int dpi = hwndForDpi ? DpiGetForHwnd(hwndForDpi) : DpiGet();
+    b->cornerRadius = DpiScaleByDpi(dpi, kDlgBtnRadius);
+    if (style == DlgButtonStyle::Ghost && ThemeIsWin11()) {
+        // windows 11 dialogs use standard outlined buttons instead of text-only actions
+        style = DlgButtonStyle::Outline;
+    }
     SetVirtButtonStyle(b, style);
     return b;
 }
@@ -119,10 +124,19 @@ void SetDlgButtonEnabled(VirtButton* b, DlgButtonStyle style, bool enabled) {
     }
     b->SetFlag(vwfEnabled, enabled);
     if (style == DlgButtonStyle::Filled) {
-        Color colTxt = ThemeWindowTextColor();
         Color colBg = ThemeWindowControlBackgroundColor();
-        b->SetColor(kColBtnBg, enabled ? colTxt : AccentColor(colBg, kDlgBtnDisabledShift));
-        b->SetColor(kColBtnBorder, enabled ? colTxt : kColorTransparent);
+        if (!ThemeIsWin11()) {
+            // the classic themes: the original colors
+            Color colTxt = ThemeWindowTextColor();
+            b->SetColor(kColBtnBg, enabled ? colTxt : AccentColor(colBg, kDlgBtnDisabledShift));
+            b->SetColor(kColBtnBorder, enabled ? colTxt : kColorTransparent);
+        } else if (enabled) {
+            // the style's own colors (the accent in the Windows 11 themes)
+            SetVirtButtonStyle(b, style);
+        } else {
+            b->SetColor(kColBtnBg, AccentColor(colBg, kDlgBtnDisabledShift));
+            b->SetColor(kColBtnBorder, kColorTransparent);
+        }
         b->SetColor(kColBtnTextDisabled, ThemeWindowTextDisabledColor());
     }
     b->Invalidate();
@@ -130,6 +144,17 @@ void SetDlgButtonEnabled(VirtButton* b, DlgButtonStyle style, bool enabled) {
 
 PlatformFont* DlgUiFont(int px) {
     return GetUserGuiFont(StrL("Segoe UI"), DpiScale(px));
+}
+
+constexpr int kDlgSectionHeaderFontPx = 14;
+
+// section title on a card: semibold in windows 11, muted label otherwise
+VirtText* NewDlgSectionHeader(Str s, PlatformFont* font, Color col) {
+    if (!ThemeIsWin11()) {
+        return NewDlgLabel(s, font, col, kToolDlgRowDy);
+    }
+    PlatformFont* strong = GetUserGuiFontSemibold(StrL("Segoe UI"), DpiScale(kDlgSectionHeaderFontPx));
+    return NewDlgLabel(s, strong, ThemeWindowTextColor(), kToolDlgRowDy);
 }
 
 // creates the hidden popup window of a tool dialog, with the app icon and
@@ -178,8 +203,11 @@ VirtText* NewDlgCaption(Str s, PlatformFont* font, Color col) {
     return t;
 }
 
-// a bare field over a hairline, so an empty one still reads as a field
+// bare field over a hairline; windows 11 uses framed edits and needs no line
 ILayout* NewDlgUnderlined(ILayout* field) {
+    if (ThemeIsWin11()) {
+        return field;
+    }
     auto* box = new VBox();
     box->alignCross = CrossAxisAlign::Stretch;
     box->AddChild(field);
@@ -220,17 +248,37 @@ constexpr int kDlgListInsetDx = 8;
 constexpr int kDlgListRadius = 4;
 constexpr int kDlgListSelShift = 28;
 
-// a row of a dialog's list: its text, on a rounded selection, and `meta`
-// muted at the other end
-void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text, Str meta) {
+static void DrawDlgListItemEx(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, bool hovered, bool pressed, Str text,
+                              Str meta) {
     Color colBg = lb->GetColor(kColListBg);
     gfx->FillRect(rc, colBg);
-    if (selected) {
-        gfx->FillRoundedRect(rc, DpiScaleByDpi(lb->dpi, kDlgListRadius), AccentColor(colBg, kDlgListSelShift));
-    }
-    int inset = DpiScaleByDpi(lb->dpi, kDlgListInsetDx);
-    Rect rcText{rc.x + inset, rc.y, rc.dx - (2 * inset), rc.dy};
     bool isRtl = IsUIRtl();
+    bool win11 = ThemeIsWin11();
+    int rad = DpiScaleByDpi(lb->dpi, kDlgListRadius);
+    int insetY = std::max(1, DpiScaleByDpi(lb->dpi, 2));
+    if (selected) {
+        if (win11) {
+            Rect sel = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+            if (!sel.IsEmpty()) {
+                Color selCol =
+                    pressed ? Win11ListPressedColor(colBg)
+                            : (hovered ? Win11ListSelectedHoverColor(colBg) : Win11ListSelectionColor(colBg, true));
+                gfx->FillRoundedRect(sel, rad, selCol);
+                // keep accent pill visible even while a filter box has focus
+                lb->PaintListAccentPill(gfx, sel, isRtl, true);
+            }
+        } else {
+            gfx->FillRoundedRect(rc, rad, AccentColor(colBg, kDlgListSelShift));
+        }
+    } else if (win11 && (hovered || pressed)) {
+        Rect hr = {rc.x, rc.y + insetY, rc.dx, rc.dy - (2 * insetY)};
+        if (!hr.IsEmpty()) {
+            Color hov = pressed ? Win11ListPressedColor(colBg) : Win11ListHoverColor(colBg);
+            gfx->FillRoundedRect(hr, rad, hov);
+        }
+    }
+    int inset = DpiScaleByDpi(lb->dpi, win11 ? 12 : kDlgListInsetDx);
+    Rect rcText{rc.x + inset, rc.y, rc.dx - (2 * inset), rc.dy};
     if (len(meta) > 0) {
         u32 fmtMeta = gfxTextVCenter | (isRtl ? (gfxTextLeft | gfxTextRtl) : gfxTextRight);
         gfx->DrawText(meta, rcText, fmtMeta, lb->font, ThemeWindowDarkerTextColor());
@@ -245,9 +293,16 @@ void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text
     gfx->DrawText(text, rcText, fmt, lb->font, lb->GetColor(kColListText));
 }
 
+// a row of a dialog's list: its text, on a rounded selection, and `meta`
+// muted at the other end
+void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text, Str meta) {
+    DrawDlgListItemEx(lb, gfx, rc, selected, false, false, text, meta);
+}
+
 static void DrawDlgListRow(VirtListBox::DrawItemEvent* ev) {
     VirtListBox* lb = ev->listBox;
-    DrawDlgListItem(lb, ev->gfx, ev->itemRect, ev->selected, lb->model->Item(ev->itemIndex), {});
+    DrawDlgListItemEx(lb, ev->gfx, ev->itemRect, ev->selected, ev->hovered, ev->pressed, lb->model->Item(ev->itemIndex),
+                      {});
 }
 
 // a list on the dialog's background, its rows drawn by DrawDlgListRow
@@ -272,19 +327,69 @@ ILayout* NewDlgListBox(VirtListBox* lb) {
     return new Padding(lb, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx - kDlgListInsetDx));
 }
 
-// a bare field in the dialog's colors; the caller underlines it
-Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars) {
+// windows 11 edit dimensions (28 DIPs high so 30-DIP dialog rows stay separated)
+constexpr int kDlgEditWin11Dy = 28;
+constexpr int kDlgEditWin11MarginDx = 8;
+
+Edit* NewDlgEditWithArgs(const DlgEditArgs& a) {
     Edit::CreateArgs args;
+    args.parent = a.parent;
+    args.font = a.font;
+    args.text = a.text;
+    args.cueText = a.cueText;
+    args.idealWidthChars = a.idealWidthChars;
+    args.idealSizeLines = a.idealSizeLines;
+    args.withBorder = a.withBorder;
+    args.isMultiLine = a.isMultiLine;
+    args.isPassword = a.isPassword;
+    args.numbersOnly = a.numbersOnly;
+    args.selectAllOnFocus = a.selectAllOnFocus;
+    args.isRtl = a.isRtl;
+
+    bool win11 = ThemeIsWin11();
+    if (win11) {
+        args.withBorder = true;
+        args.centerTextVert = !args.isMultiLine;
+        int m = DpiScale(kDlgEditWin11MarginDx);
+        args.marginLeft = m;
+        args.marginRight = m;
+    }
+    auto* e = new Edit();
+    e->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
+    if (win11) {
+        e->winuiFill = true;
+        if (!args.isMultiLine && args.idealSizeLines <= 1) {
+            // GetIdealSize() adds 8 for the frame
+            e->idealDy = DpiScale(kDlgEditWin11Dy - 8);
+        }
+    }
+    e->Create(args);
+    return e;
+}
+
+Edit* NewDlgEditEx(HWND parent, PlatformFont* font, Str text, int idealChars, bool isPassword, bool selectAllOnFocus) {
+    DlgEditArgs args;
     args.parent = parent;
     args.font = font;
-    args.withBorder = false;
     args.isRtl = IsUIRtl();
     args.text = text;
     args.idealWidthChars = idealChars;
-    auto* e = new Edit();
-    e->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
-    e->Create(args);
-    return e;
+    args.isPassword = isPassword;
+    args.selectAllOnFocus = selectAllOnFocus;
+    return NewDlgEditWithArgs(args);
+}
+
+Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars) {
+    return NewDlgEditEx(parent, font, text, idealChars, false, false);
+}
+
+Edit* NewDlgSearchEdit(HWND parent, PlatformFont* font, Str cueText) {
+    DlgEditArgs args;
+    args.parent = parent;
+    args.cueText = cueText;
+    args.font = font;
+    args.isRtl = IsUIRtl();
+    return NewDlgEditWithArgs(args);
 }
 
 static Checkbox* NewDlgCheckboxOrRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool isRadio,
@@ -319,9 +424,83 @@ HBox* NewDlgFieldRow() {
     return row;
 }
 
-// the controls between two hairlines, padded as the tool dialogs pad them
+// windows 11 section card geometry (in DIPs)
+constexpr int kDlgCardRadius = 4;
+constexpr int kDlgCardGapDy = 12;
+constexpr int kDlgCardPadDx = 16;
+constexpr int kDlgCardPadDy = 12;
+
+// a section on a card. A collapsed layout leaves the virtual controls in it
+// alone, so the card follows the section's visibility itself
+struct DlgCardSection : Padding {
+    VirtCard* card = nullptr;
+
+    DlgCardSection(ILayout* child, const Insets& insets) : Padding(child, insets) {}
+    void SetVisibility(Visibility v) override {
+        Padding::SetVisibility(v);
+        if (card) {
+            card->SetVisibility(v);
+        }
+    }
+};
+
+// a card around `content`, `padDy` x `padDx` DIPs inside it
+static ILayout* NewDlgCard(ILayout* content, int padDy, int padDx) {
+    auto* card = new VirtCard();
+    card->radius = kDlgCardRadius;
+    auto* stack = new Overlay();
+    // painted first, under the content
+    stack->AddChild(card);
+    stack->AddChild(new Padding(content, DpiScaledInsets(padDy, padDx)));
+    auto* section = new DlgCardSection(stack, DpiScaledInsets(kDlgCardGapDy, kToolDlgPadDx, 0, kToolDlgPadDx));
+    section->card = card;
+    return section;
+}
+
+// the controls between two hairlines, padded as the tool dialogs pad them; a
+// card in the Windows 11 themes
 ILayout* NewDlgSection(ILayout* content) {
-    return new Padding(content, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx));
+    if (!ThemeIsWin11()) {
+        return new Padding(content, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx));
+    }
+    return NewDlgCard(content, kDlgCardPadDy, kDlgCardPadDx);
+}
+
+// the room NewDlgSection() takes around its content, both sides added up
+Size DlgSectionExtraSize() {
+    if (!ThemeIsWin11()) {
+        return {DpiScale(2 * kToolDlgPadDx), DpiScale(2 * kToolDlgFilesPadDy)};
+    }
+    // NewDlgCard(): the gap above the card, then the card's own padding
+    return {DpiScale(2 * (kToolDlgPadDx + kDlgCardPadDx)), DpiScale(kDlgCardGapDy + (2 * kDlgCardPadDy))};
+}
+
+constexpr int kDlgListCardPad = 4;
+
+// a list on a card of its own in the Windows 11 themes (its rows on the
+// card's fill), as NewDlgListBox() elsewhere
+ILayout* NewDlgListSection(VirtListBox* lb) {
+    if (!ThemeIsWin11()) {
+        return NewDlgListBox(lb);
+    }
+    lb->SetColor(kColListBg, DlgSectionBgColor());
+    return NewDlgCard(lb, kDlgListCardPad, kDlgListCardPad);
+}
+
+// the hairline between two sections; the Windows 11 cards have a gap instead
+VirtLine* NewDlgSectionLine() {
+    auto* line = new VirtLine();
+    if (ThemeIsWin11()) {
+        line->thickness = 0;
+    }
+    return line;
+}
+
+// what the controls of a section sit on: the card's fill in the Windows 11
+// themes, the dialog's background otherwise
+Color DlgSectionBgColor() {
+    Color bg = ThemeWindowControlBackgroundColor();
+    return ThemeIsWin11() ? VirtCardFillColor(bg) : bg;
 }
 
 // the labels as wide as the widest, so the fields after them line up

@@ -40,6 +40,9 @@ bool BarIsDark() {
 }
 
 Color BarBg() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBgColor();
+    }
     if (BarIsDark()) {
         return ThemeWindowBackgroundColor();
     }
@@ -49,6 +52,9 @@ Color BarBg() {
 }
 
 Color BarBorderColor() {
+    if (ThemeIsWin11()) {
+        return Win11FlyoutBorderColor();
+    }
     if (BarIsDark()) {
         return AccentColor(ThemeWindowControlBackgroundColor(), 35);
     }
@@ -56,13 +62,16 @@ Color BarBorderColor() {
 }
 
 Color BarTextColor() {
-    if (BarIsDark()) {
+    if (ThemeIsWin11() || BarIsDark()) {
         return ThemeWindowTextColor();
     }
     return MkRgb(27, 29, 33);
 }
 
 Color BarMutedTextColor() {
+    if (ThemeIsWin11()) {
+        return ThemeWindowDarkerTextColor();
+    }
     if (BarIsDark()) {
         return ThemeWindowTextDisabledColor();
     }

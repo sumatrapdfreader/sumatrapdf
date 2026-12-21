@@ -77,6 +77,58 @@ static void ApplyCheckboxColorsWithoutDarkModeLib(HWND hwnd) {
     EnumChildWindows(hwnd, SetCheckboxThemeProc, IsCurrentThemeDefault() ? 0 : 1);
 }
 
+// override darkmodelib's WM_CTLCOLOR* for native controls sitting on a dialog card
+constexpr UINT_PTR kCardCtlColorSubclassId = 0x5ca4dc01;
+
+static LRESULT CALLBACK CardCtlColorSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, CardCtlColorSubclass, id);
+    } else if (msg == WM_CTLCOLORLISTBOX && ThemeIsWin11()) {
+        HWND child = (HWND)lp;
+        if (child && (GetWindowLongPtrW(child, GWL_STYLE) & LBS_COMBOBOX)) {
+            Color bg = Win11FlyoutBgColor();
+            SetBkColor((HDC)wp, bg);
+            SetTextColor((HDC)wp, ThemeWindowTextColor());
+            static Color cachedBg = kColorUnset;
+            static HBRUSH cachedBr = nullptr;
+            if (!cachedBr || cachedBg != bg) {
+                if (cachedBr) {
+                    DeleteObject(cachedBr);
+                }
+                cachedBg = bg;
+                cachedBr = CreateSolidBrush(bg);
+            }
+            return (LRESULT)cachedBr;
+        }
+    } else if ((msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLORBTN) && ThemeIsWin11()) {
+        // the text color and the rest from the usual answer
+        LRESULT res = DefSubclassProc(hwnd, msg, wp, lp);
+        HWND child = (HWND)lp;
+        // a WinUI TextBox (Edit::winuiFill) fills itself, on a card or not
+        // (read-only / disabled edits send WM_CTLCOLORSTATIC instead of EDIT)
+        if (msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORSTATIC) {
+            if (HBRUSH br = EditWinUIFillBrush(child, (HDC)wp)) {
+                return (LRESULT)br;
+            }
+        }
+        ControlBase* c = ControlFromHwnd(child);
+        Color card = HwndCardColorUnderChild(child);
+        if (c && card != kColorUnset && c->bgColor == card) {
+            SetBkColor((HDC)wp, card);
+            return (LRESULT)c->BackgroundBrush();
+        }
+        return res;
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
+// installed after darkmodelib's subclass, so it runs first
+static void SetCardCtlColorSubclass(HWND hwnd) {
+    if (hwnd && ThemeIsWin11() && WindowBaseFromHwnd(hwnd)) {
+        SetWindowSubclass(hwnd, CardCtlColorSubclass, kCardCtlColorSubclassId, 0);
+    }
+}
+
 bool DarkModeIsActive() {
     return gUseDarkModeLib && DarkMode::isEnabled();
 }
@@ -86,6 +138,7 @@ void DarkModeInit() {
     // gui/ never names darkmodelib. Installed even when the lib isn't used:
     // DarkModeApplyToWindow() no-ops then
     gWindowBaseApplyDarkMode = DarkModeApplyToWindow;
+    gWindowBaseApplyMenuDarkMode = DarkModeApplyToMenuWindow;
     // tests: behave as on an OS darkmodelib doesn't support (Windows 7)
     if (len(GetEnvVariableTemp(StrL("SUMATRA_TEST_NO_DARKMODELIB"))) > 0) {
         gUseDarkModeLib = false;
@@ -114,6 +167,15 @@ void DarkModeApplyThemeColors() {
         modeType = DarkMode::DarkModeType::classic;
     }
     const UINT mode = static_cast<UINT>(modeType);
+    // Windows 11 themes: Mica backdrop in the native title bars of our windows
+    // and dialogs (Windows 11 22H2+; darkmodelib skips it on older systems).
+    // DWMSBT_AUTO lets other themes keep the system default
+    constexpr UINT kSbtAuto = 0;       // DWMSBT_AUTO
+    constexpr UINT kSbtMainWindow = 2; // DWMSBT_MAINWINDOW (Mica)
+    DarkMode::setMicaConfig(ThemeIsWin11() ? kSbtMainWindow : kSbtAuto);
+    // a colorized title bar is a solid DWMWA_CAPTION_COLOR, which covers the
+    // Mica; the Windows 11 themes leave the caption (and its text) to DWM
+    DarkMode::setColorizeTitleBarConfig(!ThemeIsWin11());
     DarkMode::setDarkModeConfigEx(mode);
     DarkMode::setDefaultColors(false);
 
@@ -151,6 +213,9 @@ void ThemeStartPlatformColors() {
 
 void ThemeApplyPlatformColors() {
     GuiColorsInitIfNeeded();
+    bool win11 = ThemeIsWin11();
+    // fonts already handed out keep their face until the next settings reload
+    SetPreferredAutoGuiFont(win11 ? StrL("Segoe UI Variable Text") : Str());
     gGuiColorsFromSystem = false;
 
     Color text = ThemeWindowTextColor();
@@ -205,6 +270,50 @@ void ThemeApplyPlatformColors() {
     gColsWin[kColWinText] = text;
     gColsWin[kColWinBg] = ctlBg;
     gColsEdit[kColEditBottomBorder] = edge;
+    gGuiRoundedPopups = win11;
+    gGfxRoundedRectTakesRadius = win11;
+    if (win11) {
+        bool lightBg = IsLightColor(ctlBg);
+        Color strong = lightBg ? MkGray(0x86) : MkGray(0x9a);
+        Color accent = ThemeHotEdgeColor();
+        // Match Windows 11 Explorer's clean input boxes: soft uniform border at
+        // rest, 2 DIP accent bottom line only while focused.
+        gColsEdit[kColEditFrameBottom] = kColorUnset;
+        gColsEdit[kColEditFocusLine] = accent;
+        gColBtnAccentFill = accent;
+        gColBtnAccentText = IsLightColor(accent) ? kColBlack : kColWhite;
+        gColBtnControlFill = BlendOver(kColWhite, ctlBg, lightBg ? 0xb3 : 0x0f);
+        gColsBtn[kColBtnBg] = gColBtnControlFill;
+        gColsBtn[kColBtnBgHover] = lightBg ? BlendOver(MkGray(0xf9), ctlBg, 0x80) : BlendOver(kColWhite, ctlBg, 0x15);
+        gColsBtn[kColBtnBorder] =
+            lightBg ? BlendOver(kColBlack, gColBtnControlFill, 0x0f) : BlendOver(kColWhite, gColBtnControlFill, 0x12);
+        gColsBtnDefault[kColBtnText] = gColBtnAccentText;
+        gColsBtnDefault[kColBtnBg] = accent;
+        gColsBtnDefault[kColBtnBgHover] = BlendOver(accent, ctlBg, 0xe6);
+        gColsBtnDefault[kColBtnBorder] = accent;
+        gColsSlider[kColSliderTrack] = strong;
+        gColsSlider[kColSliderFill] = accent;
+        gColsSlider[kColSliderThumb] = accent;
+        gColsSlider[kColSliderThumbHover] = BlendOver(accent, ctlBg, 0xe6);
+        Color subtleHover = Win11ListHoverColor(ctlBg);
+        Color secondaryText = ThemeWindowDarkerTextColor();
+        gColsIconBtn[kColIconBtnBgHover] = subtleHover;
+        gColsIconBtn[kColIconBtnBgSelected] = subtleHover;
+        gColsIconBtn[kColIconBtnChevron] = secondaryText;
+        gColsCloseBtn[kColCloseX] = secondaryText;
+        gColsListBox[kColListSel] = Win11ListSelectionColor(ctlBg, false);
+        gColsListBox[kColListSelFocused] = Win11ListSelectionColor(ctlBg, true);
+        gColsListBox[kColListScrollbar] = strong;
+        gColsLine[kColLineFg] = Win11DividerColor(ctlBg);
+        gColsEdit[kColEditBottomBorder] = gColsBtn[kColBtnBorder];
+    } else {
+        gColsEdit[kColEditFrameBottom] = kColorUnset;
+        gColsEdit[kColEditFocusLine] = kColorUnset;
+        gColBtnAccentFill = kColorUnset;
+        gColBtnAccentText = kColorUnset;
+        gColBtnControlFill = kColorUnset;
+        gColsCloseBtn[kColCloseX] = MkRgb(0xa0, 0xa0, 0xa0);
+    }
 }
 
 void ThemeFinishPlatformColors() {
@@ -216,7 +325,17 @@ void DarkModeApplyToWindow(HWND hwnd) {
     if (!gUseDarkModeLib) {
         return;
     }
+    if (!ThemeIsWin11()) {
+        // reset Win11 unthemed edits BEFORE darkmodelib re-applies Classic Dark theme
+        EditsRaiseRoundedFrames(hwnd);
+    }
     DarkMode::setDarkWndSafe(hwnd);
+    SetCardCtlColorSubclass(hwnd);
+    DropDownsRaiseRoundedFrames(hwnd);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
+    CheckboxesRaiseWinUIPaint(hwnd);
 }
 
 void DarkModeApplyToWindowAndEraseBg(HWND hwnd) {
@@ -224,8 +343,18 @@ void DarkModeApplyToWindowAndEraseBg(HWND hwnd) {
     if (!gUseDarkModeLib) {
         return;
     }
+    if (!ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
     DarkMode::setDarkWndSafe(hwnd);
     DarkMode::setWindowEraseBgSubclass(hwnd);
+    // after darkmodelib's: the controls on a card take its fill (Windows 11)
+    SetCardCtlColorSubclass(hwnd);
+    DropDownsRaiseRoundedFrames(hwnd);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
+    CheckboxesRaiseWinUIPaint(hwnd);
 }
 
 void DarkModeApplyToTitleBar(HWND hwnd) {
@@ -245,7 +374,14 @@ void DarkModeApplyToPopupWindow(HWND hwnd) {
     }
     DarkMode::setDarkTitleBarEx(hwnd, true);
     if (IsCurrentThemeDefault()) {
+        // still clear any stale Win11 margins / DWM corners / unthemed edits
+        DropDownsRaiseRoundedFrames(hwnd);
+        EditsRaiseRoundedFrames(hwnd);
+        CheckboxesRaiseWinUIPaint(hwnd);
         return;
+    }
+    if (!ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
     }
     // darkmodelib answers WM_CTLCOLORLISTBOX for a combo's drop-down here (the
     // combo forwards it to us); without this subclass the list keeps the
@@ -253,13 +389,38 @@ void DarkModeApplyToPopupWindow(HWND hwnd) {
     DarkMode::setWindowCtlColorSubclass(hwnd);
     DarkMode::setChildCtrlsSubclassAndTheme(hwnd);
     DarkMode::setWindowNotifyCustomDrawSubclass(hwnd);
+    SetCardCtlColorSubclass(hwnd);
+    DropDownsRaiseRoundedFrames(hwnd);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
+    CheckboxesRaiseWinUIPaint(hwnd);
 }
 
 void DarkModeApplyToMenuWindow(HWND hwnd) {
-    if (!DarkModeIsActive() || !hwnd) {
+    if (!hwnd || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
         return;
     }
-    DarkMode::setDarkTitleBarEx(hwnd, false);
+    if (DarkModeIsActive()) {
+        DarkMode::setDarkTitleBarEx(hwnd, false);
+    }
+    if (ThemeIsWin11()) {
+        HwndSetPopupCornersAndBorder(hwnd, true, (COLORREF)Win11FlyoutBorderColor());
+    } else {
+        HwndSetPopupCornersAndBorder(hwnd, false, 0);
+    }
+}
+
+static BOOL CALLBACK ApplyMenuDarkModeProc(HWND hwnd, LPARAM) {
+    WCHAR cls[32]{};
+    if (GetClassNameW(hwnd, cls, dimof(cls)) > 0 && wcscmp(cls, L"#32768") == 0) {
+        DarkModeApplyToMenuWindow(hwnd);
+    }
+    return TRUE;
+}
+
+void DarkModeApplyToThreadMenus() {
+    EnumThreadWindows(GetCurrentThreadId(), ApplyMenuDarkModeProc, 0);
 }
 
 void DarkModeApplyToMenuBar(HWND hwndRebar) {
@@ -273,9 +434,27 @@ void DarkModeApplyToMenuBar(HWND hwndRebar) {
 void DarkModeApplyToChildControls(HWND hwnd) {
     ApplyCheckboxColorsWithoutDarkModeLib(hwnd);
     if (!gUseDarkModeLib || IsCurrentThemeDefault()) {
+        DropDownsRaiseRoundedFrames(hwnd);
+        EditsRaiseRoundedFrames(hwnd);
+        CheckboxesRaiseWinUIPaint(hwnd);
         return;
     }
+    if (!ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
+    // darkmodelib answers WM_CTLCOLORLISTBOX for a combo's drop-down on the
+    // parent window (see DarkModeApplyToPopupWindow, issue #6083). Only in the
+    // Windows 11 themes: the classic ones stay as they were
+    if (ThemeIsWin11()) {
+        DarkMode::setWindowCtlColorSubclass(hwnd);
+    }
     DarkMode::setChildCtrlsSubclassAndTheme(hwnd);
+    SetCardCtlColorSubclass(hwnd);
+    DropDownsRaiseRoundedFrames(hwnd);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(hwnd);
+    }
+    CheckboxesRaiseWinUIPaint(hwnd);
 }
 
 // Infotip colors come from TooltipApplyColors (unthemed TTM_SETTIP*).
@@ -288,15 +467,31 @@ static void ApplyToInfotip(MainWindow* win) {
     win->infotip->SetFont(GetAppFont());
 }
 
+bool DarkModeMicaAvailable() {
+    if (!gUseDarkModeLib) {
+        return false;
+    }
+    constexpr DWORD kWin11Build22H2 = 22621;
+    return DarkMode::getWindowsBuildNumber() >= kWin11Build22H2;
+}
+
 void DarkModeApplyToNewFrame(MainWindow* win) {
     if (!gUseDarkModeLib || IsCurrentThemeDefault()) {
         return;
+    }
+    if (!ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(win->hwndFrame);
     }
     DarkMode::setDarkTitleBarEx(win->hwndFrame, true);
     DarkMode::setChildCtrlsSubclassAndTheme(win->hwndFrame);
     DarkMode::removeTabCtrlSubclass(win->tabsCtrl->hwnd);
     DarkMode::setDarkScrollBar(win->hwndCanvas);
     DarkMode::setWindowMenuBarSubclass(win->hwndFrame);
+    DropDownsRaiseRoundedFrames(win->hwndFrame);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(win->hwndFrame);
+    }
+    CheckboxesRaiseWinUIPaint(win->hwndFrame);
     ApplyToInfotip(win);
 }
 
@@ -316,6 +511,12 @@ void DarkModeApplyToFrameAfterThemeChange(MainWindow* win) {
     if (!gUseDarkModeLib) {
         return;
     }
+    if (!ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(win->hwndFrame);
+        if (win->hwndAiChatBox) {
+            EditsRaiseRoundedFrames(win->hwndAiChatBox);
+        }
+    }
     DarkMode::setDarkTitleBarEx(win->hwndFrame, true);
     DarkMode::setChildCtrlsTheme(win->hwndFrame);
     if (win->tabsCtrl) {
@@ -323,5 +524,14 @@ void DarkModeApplyToFrameAfterThemeChange(MainWindow* win) {
     }
     DarkMode::setDarkScrollBar(win->hwndCanvas);
     DarkMode::setWindowMenuBarSubclass(win->hwndFrame);
+    if (win->hwndAiChatBox && ThemeIsWin11()) {
+        DarkMode::setWindowCtlColorSubclass(win->hwndAiChatBox);
+        DarkMode::setChildCtrlsSubclassAndTheme(win->hwndAiChatBox);
+    }
+    DropDownsRaiseRoundedFrames(win->hwndFrame);
+    if (ThemeIsWin11()) {
+        EditsRaiseRoundedFrames(win->hwndFrame);
+    }
+    CheckboxesRaiseWinUIPaint(win->hwndFrame);
     ApplyToInfotip(win);
 }
