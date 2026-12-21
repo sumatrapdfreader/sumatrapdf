@@ -212,7 +212,7 @@ CodexBuild [
 AntiGravity [
 	Model = gemini-3.8-flash-medium
 	Effort = 1
-	AutoApprove = true
+	AutoApprove = false
 	BgColor = #ffffff
 ]
 

@@ -613,9 +613,9 @@ struct AntiGravity {
     Str models;
     // Antigravity effort level: 0=Low, 1=Medium, 2=High, 3=Max
     int effort;
-    // if true, pass --dangerously-skip-permissions to Antigravity CLI so
-    // it can read the current file etc. in headless print mode (agy cannot
-    // prompt for permissions with -p)
+    // if true, pass --dangerously-skip-permissions to Antigravity CLI,
+    // allowing all tool calls, including file changes and command
+    // execution, without asking
     bool autoApprove;
     // background color of the Antigravity chat panel
     ParsedColor bgColor;

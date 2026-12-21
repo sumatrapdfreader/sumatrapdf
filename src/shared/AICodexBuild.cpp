@@ -576,26 +576,17 @@ struct CodexBuildProvider : AIChatProvider {
 
     TempStr BuildCmdLineTemp(const AIChatCmdArgs& args) override {
         Str sandboxes[] = {StrL("read-only"), StrL("workspace-write"), StrL("danger-full-access")};
-        Str skipFlag = args.flag ? StrL("--dangerously-bypass-approvals-and-sandbox") : Str{};
+        // -s belongs to exec, so it must precede the resume subcommand.
+        TempStr policy =
+            args.flag ? StrL("--dangerously-bypass-approvals-and-sandbox") : fmt("-s %s", sandboxes[args.option]);
         // Codex has no system-prompt flag; fold file context into the prompt,
         // then quote the whole prompt as one Windows argv element.
         TempStr prompt = fmt("The user is currently reading the file: %s\n\n%s", args.filePath, args.escapedInput);
         if (args.isNewSession) {
-            if (skipFlag) {
-                return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s %s %s %s",
-                           AIChatExeCmdTemp(args.exePath), QuoteCmdLineArgTemp(args.dir),
-                           QuoteCmdLineArgTemp(args.model), sandboxes[args.option], skipFlag,
-                           QuoteCmdLineArgTemp(prompt));
-            }
-            return fmt("%s exec --json -C %s --skip-git-repo-check -m %s -s %s %s", AIChatExeCmdTemp(args.exePath),
-                       QuoteCmdLineArgTemp(args.dir), QuoteCmdLineArgTemp(args.model), sandboxes[args.option],
-                       QuoteCmdLineArgTemp(prompt));
+            return fmt("%s exec %s --json -C %s --skip-git-repo-check -m %s %s", AIChatExeCmdTemp(args.exePath), policy,
+                       QuoteCmdLineArgTemp(args.dir), QuoteCmdLineArgTemp(args.model), QuoteCmdLineArgTemp(prompt));
         }
-        if (skipFlag) {
-            return fmt("%s exec resume --json --skip-git-repo-check -m %s %s %s %s", AIChatExeCmdTemp(args.exePath),
-                       QuoteCmdLineArgTemp(args.model), skipFlag, args.sessionId, QuoteCmdLineArgTemp(prompt));
-        }
-        return fmt("%s exec resume --json --skip-git-repo-check -m %s %s %s", AIChatExeCmdTemp(args.exePath),
+        return fmt("%s exec %s resume --json --skip-git-repo-check -m %s %s %s", AIChatExeCmdTemp(args.exePath), policy,
                    QuoteCmdLineArgTemp(args.model), args.sessionId, QuoteCmdLineArgTemp(prompt));
     }
 

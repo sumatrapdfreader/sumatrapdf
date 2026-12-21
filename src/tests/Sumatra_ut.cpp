@@ -722,6 +722,46 @@ static void AIChatReadUntilExitTest() {
 }
 
 // CLI output parsing and process setup borrowed from Sumatra File Manager's AI chat
+static void AIChatPermissionsTest() {
+    Settings* defaults = NewSettings({});
+    utassert(!defaults->antiGravity.autoApprove);
+    utassert(!defaults->grokBuild.alwaysApprove);
+    utassert(!defaults->codexBuild.skipSandbox);
+    DeleteSettings(defaults);
+
+    AIChatCmdArgs args{};
+    args.exePath = StrL("provider.exe");
+    args.model = StrL("model");
+    args.dir = StrL("C:\\docs");
+    args.filePath = StrL("C:\\docs\\a file.pdf");
+    args.escapedInput = StrL("Summarize this document");
+    for (bool isNew : {true, false}) {
+        args.isNewSession = isNew;
+        args.sessionId = isNew ? Str{} : StrL("12345678-1234-4234-8234-123456789abc");
+        for (bool bypass : {false, true}) {
+            args.flag = bypass;
+            args.option = 1;
+            TempStr agy = GetAntiGravityProvider()->BuildCmdLineTemp(args);
+            utassert(str::Contains(agy, StrL(" --dangerously-skip-permissions ")) == bypass);
+            utassert(str::Contains(agy, StrL(" --conversation ")) == !isNew);
+            TempStr grok = GetGrokBuildProvider()->BuildCmdLineTemp(args);
+            utassert(str::Contains(grok, StrL(" --always-approve ")) == bypass);
+            utassert(str::Contains(grok, StrL(" -r ")) == !isNew);
+
+            Str modes[] = {StrL("read-only"), StrL("workspace-write"), StrL("danger-full-access")};
+            for (int i = 0; i < dimofi(modes); i++) {
+                args.option = i;
+                TempStr cmd = GetCodexBuildProvider()->BuildCmdLineTemp(args);
+                Str next = isNew ? StrL(" --json ") : StrL(" resume --json ");
+                utassert(str::Contains(cmd, fmt(" exec -s %s%s", modes[i], next)) == !bypass);
+                utassert(str::Contains(cmd, StrL(" --dangerously-bypass-approvals-and-sandbox ")) == bypass);
+                utassert(str::Contains(cmd, StrL(" -s ")) == !bypass);
+                utassert(str::Contains(cmd, StrL(" resume ")) == !isNew);
+            }
+        }
+    }
+}
+
 static void AIChatProviderTest() {
     // Go's encoder escapes <, > and &; a surrogate pair is one code point
     TempStr v = AIChatJsonStrTemp(StrL(R"({"c":"\u003cb\u003e x\u00e9 \ud83d\ude00 \/ \"q\""})"), StrL("c"));
@@ -1164,6 +1204,7 @@ static void SumatraPDF_UnitTests() {
     LinkTooltipTest();
     ServerPromoTest();
     AIChatReadUntilExitTest();
+    AIChatPermissionsTest();
     AIChatProviderTest();
     GhostButtonDisabledTest();
     PageLinkColorTest();

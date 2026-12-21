@@ -784,9 +784,9 @@ const antiGravity: Field[] = [
   field(
     "AutoApprove",
     Bool,
-    true,
-    "if true, pass --dangerously-skip-permissions to Antigravity CLI so it can read the current file " +
-      "etc. in headless print mode (agy cannot prompt for permissions with -p)",
+    false,
+    "if true, pass --dangerously-skip-permissions to Antigravity CLI, allowing all tool calls, " +
+      "including file changes and command execution, without asking",
   ),
   field("BgColor", Color, "#ffffff", "background color of the Antigravity chat panel"),
 ];
