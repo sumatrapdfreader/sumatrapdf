@@ -83,10 +83,9 @@ static void BrowseForDest(HWND owner, Edit* edit, WStr filter, WStr defExt) {
     ofn.lpstrFile = dstFileName;
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = filter.s;
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = defExt.s;
 
-    if ((TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (ShowSaveFileDialog(&ofn)) {
         edit->SetText(ToUtf8Temp(dstFileName));
     }
 }
@@ -2230,10 +2229,9 @@ void ConvertPdfToImagesDialog::OnBrowseTemplate(VirtMouseEvent*) {
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = L"PNG\0*.png\0JPEG\0*.jpg;*.jpeg\0BMP\0*.bmp\0GIF\0*.gif\0All Files\0*.*\0";
     ofn.nFilterIndex = (DWORD)(fmtIdx + 1);
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = kConvertImageEncoders[fmtIdx].defExt.s;
 
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     TempStr picked = ToUtf8Temp(dstFileName);
@@ -2445,10 +2443,9 @@ void SaveSelectionAsImageDialog::OnBrowseDest(VirtMouseEvent*) {
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = L"PNG\0*.png\0JPEG\0*.jpg;*.jpeg\0BMP\0*.bmp\0GIF\0*.gif\0All Files\0*.*\0";
     ofn.nFilterIndex = (DWORD)(fmtIdx + 1);
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = kConvertImageEncoders[fmtIdx].defExt.s;
 
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     TempStr picked = ToUtf8Temp(dstFileName);
@@ -2616,9 +2613,8 @@ void MakePdfFromImages(MainWindow* win) {
     ofn.lpstrFile = dstFileName;
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = L"PDF documents\0*.pdf\0";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = L"pdf";
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     TempStr dest = ToUtf8Temp(dstFileName);
@@ -2647,9 +2643,8 @@ void ExportAnnotations(MainWindow* win) {
     ofn.lpstrFile = dstFileName;
     ofn.nMaxFile = dimof(dstFileName);
     ofn.lpstrFilter = L"Markdown\0*.md\0CSV\0*.csv\0";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = L"md";
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     TempStr dest = ToUtf8Temp(dstFileName);

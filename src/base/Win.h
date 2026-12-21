@@ -274,14 +274,23 @@ void MenuSetText(HMENU m, int id, WStr s);
 void MenuSetText(HMENU m, int id, Str s);
 TempStr MenuToSafeStringTemp(Str s);
 
-//--- keyboard state
+//--- file dialogs
 
-bool IsShiftPressed();
-bool IsAltPressed();
 void SetTestSaveFileName(Str path);
 bool TakeTestSaveFileName(OPENFILENAMEW* ofn);
 void SetTestOpenFileNames(Str paths);
 bool TakeTestOpenFileNames(StrVec& out);
+
+inline bool ShowSaveFileDialog(OPENFILENAMEW* ofn) {
+    // Windows locks the process's current directory. Don't leave it in the save folder (#6745).
+    ofn->Flags |= OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    return TakeTestSaveFileName(ofn) || GetSaveFileNameW(ofn);
+}
+
+//--- keyboard state
+
+bool IsShiftPressed();
+bool IsAltPressed();
 bool IsCtrlPressed();
 bool IsRightButtonPressed();
 int ReleaseThreadKeyState();

@@ -5503,8 +5503,7 @@ static void SaveTrimmedPagesAs(MainWindow* win) {
     ofn.lpstrFilter = CWStrTemp(filter);
     ofn.nFilterIndex = 1;
     ofn.lpstrDefExt = L".pdf";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     // the dialog pumps messages: the tab may be gone
@@ -5569,9 +5568,8 @@ bool SaveAnnotationsToMaybeNewPdfFile(WindowTab* tab) {
     // ofn.lpstrTitle = Tr("Rename To");
     // ofn.lpstrInitialDir = initDir;
     ofn.lpstrDefExt = L".pdf";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
 
-    bool ok = (TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn));
+    bool ok = ShowSaveFileDialog(&ofn);
     if (!ok) {
         return false;
     }
@@ -6206,12 +6204,11 @@ static void SaveCurrentFileAs(MainWindow* win) {
         defExtNoDot = Str(defExtNoDot.s + 1, defExtNoDot.len - 1);
     }
     ofn.lpstrDefExt = CWStrTemp(defExtNoDot);
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     // note: explicitly not setting lpstrInitialDir so that the OS
     // picks a reasonable default (in particular, we don't want this
     // in plugin mode, which is likely the main reason for saving as...)
 
-    bool ok = (TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn));
+    bool ok = ShowSaveFileDialog(&ofn);
     if (!ok) {
         // GetSaveFileNameW() returns FALSE both on user cancellation (extended
         // error == 0) and on an actual failure such as a path that is too long
@@ -6614,9 +6611,8 @@ static void RenameCurrentFile(MainWindow* win) {
     ofn.lpstrInitialDir = initDir.s;
     // without the leading dot; nullptr when there is no extension
     ofn.lpstrDefExt = len(defExtW) > 1 ? defExtW.s + 1 : nullptr;
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
 
-    ok = (TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn));
+    ok = ShowSaveFileDialog(&ofn);
     if (!ok) {
         return;
     }
@@ -6729,9 +6725,8 @@ static void CreateLnkShortcut(MainWindow* win) {
     ofn.lpstrFilter = fileFilterW;
     ofn.nFilterIndex = 1;
     ofn.lpstrDefExt = L"lnk";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
 
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     // the dialog runs a message loop: DDE or a reload can close or replace

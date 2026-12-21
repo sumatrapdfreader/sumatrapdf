@@ -2287,8 +2287,7 @@ void MergePdfWnd::SaveAs(MergeSavePages mode) {
     if (mode == MergeSavePages::Selected) {
         ofn.lpstrTitle = CWStrTemp(Tr("Save Selected As..."));
     }
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn)) || tornDown) {
+    if (!ShowSaveFileDialog(&ofn) || tornDown) {
         return;
     }
     StartSave(ToUtf8Temp(dstFileName), mode);

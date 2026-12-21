@@ -1116,9 +1116,8 @@ static void OnBrowse(ImageEditWindow* ew) {
         L"JPEG Files\0*.jpg;*.jpeg\0"
         L"BMP Files\0*.bmp\0"
         L"All Files\0*.*\0";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
 
-    if ((TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn)) && ew->destEdit) {
+    if (ShowSaveFileDialog(&ofn) && ew->destEdit) {
         ew->destEdit->SetText(ToUtf8Temp(dstFileName));
     }
 }

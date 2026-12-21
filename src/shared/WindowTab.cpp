@@ -385,9 +385,8 @@ bool SaveDataToFile(HWND hwndParent, Str fileName, Str data) {
     ofn.lpstrFilter = fileFilter.s;
 
     ofn.nFilterIndex = 1;
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
 
-    if (!(TakeTestSaveFileName(&ofn) || GetSaveFileNameW(&ofn))) {
+    if (!ShowSaveFileDialog(&ofn)) {
         return false;
     }
     return file::WriteFile(ToUtf8Temp(dstFileName), data);
