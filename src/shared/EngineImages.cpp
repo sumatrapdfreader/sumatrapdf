@@ -2331,7 +2331,7 @@ static void ComicInfoVisitNode(ComicInfoParser* cip, const GumboNode* root) {
                     cip->month = ParseInt(v);
                 }
             } else if (GumboTagNameIs(node, StrL("Summary"))) {
-                TempStr v = GumboTextContentTemp(node);
+                TempStr v = GumboTextContentTemp(node, GumboTextMode::Descendants);
                 if (v) {
                     str::ReplaceWithCopy(&cip->propSummary, v);
                 }
@@ -2364,15 +2364,9 @@ void ComicInfoParser::Parse(Str xmlData) {
     if (len(utf8) == 0) {
         return;
     }
-    int utf8Len = len(utf8);
-
-    GumboOptions opts = GumboMakeOptions();
-    GumboOutput* output = gumbo_parse_with_options(&opts, utf8.s, utf8Len);
-    if (!output) {
-        return;
-    }
-    ComicInfoVisitNode(this, output->document);
-    gumbo_destroy_output_iter(&opts, output);
+    // XML mode: in HTML mode <Title /> takes the rest of the file as its text
+    GumboDoc doc(utf8, GumboMode::XmlFragment);
+    ComicInfoVisitNode(this, doc.Document());
 }
 
 class EngineCbx : public EngineImages {
