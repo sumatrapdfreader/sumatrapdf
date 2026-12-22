@@ -1244,6 +1244,10 @@ PlatformFont* GetAppSidebarLabelFont() {
 }
 
 PlatformFont* GetAppMenuFontForDpi(int dpi) {
+    // Some system menu fonts fall back to much smaller Hebrew glyphs (#6735).
+    if (str::Eq(trans::GetCurrentLangCode(), StrL("he"))) {
+        return GetUserGuiFont(StrL("Segoe UI"), GetAppMenuFontSizeForDpi(dpi));
+    }
     UiFontsAtDpi* fonts = GetUiFontsAtDpi(dpi);
     if (fonts->appMenuFont) {
         return fonts->appMenuFont;

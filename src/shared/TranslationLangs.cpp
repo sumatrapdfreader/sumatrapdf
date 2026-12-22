@@ -30,7 +30,7 @@ struct LangInfo {
 // clang-format off
 static const LangInfo langs[] = {
     {StrL("en"), StrL("English"), false, WIN_LANG_ID(_LANGID(LANG_ENGLISH))},
-    {StrL("af"), StrL("Afrikaans"), false, WIN_LANG_ID(_LANGID(LANG_AFRIKAANS))},
+    {StrL("af"), StrL("Afrikaans (Afrikaans)"), false, WIN_LANG_ID(_LANGID(LANG_AFRIKAANS))},
     {StrL("sq"), StrL("Albanian (Shqip)"), false, WIN_LANG_ID(_LANGID(LANG_ALBANIAN))},
     {StrL("ar"), StrL("Arabic (\330\247\331\204\331\222\330\271\331\216\330\261\331\216\330\250\331\212\331\221\330\251)"), true, WIN_LANG_ID(_LANGID(LANG_ARABIC))},
     {StrL("am"), StrL("Armenian (\325\200\325\241\325\265\325\245\326\200\325\245\325\266)"), false, WIN_LANG_ID(_LANGID(LANG_ARMENIAN))},
