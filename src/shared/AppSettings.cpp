@@ -520,23 +520,11 @@ void ApplySettingsToOpenWindows() {
             int dpi = win->frameDpi > 0 ? win->frameDpi : DpiGetForHwnd(win->hwndFrame);
             dm->SetUiDpi(dpi);
         }
+        ApplyMenuBarVisibility(win);
         // LoadSettings re-creates custom commands (themes, external viewers,
         // selection handlers, shortcuts) with fresh command ids. Menus still
         // hold the old ids unless rebuilt - without this, e.g. "Set Theme ..."
         // does nothing until restart (issue #5822).
-        bool customCaption = SettingsUseTabs() || !gSettings->showCaption;
-        if (!win->isQuickLook && !gPluginMode && !gMyWindowWasEmbedded && customCaption != win->tabsInTitlebar) {
-            SetMenu(win->hwndFrame, nullptr);
-            if (!customCaption) {
-                DestroyMenuBarRebar(win);
-            }
-            SetTabsInTitlebar(win, customCaption);
-            UpdateTabWidth(win);
-            bool menuVisible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
-            if (customCaption && menuVisible) {
-                CreateMenuBarRebar(win);
-            }
-        }
         RebuildMenuBarForWindow(win);
         ReCreateToolbar(win);
         ToolbarUpdateStateForWindow(win, true);

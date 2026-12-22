@@ -104,6 +104,7 @@ DocControllerCallback* CreateControllerCallbackHandler(MainWindow* win);
 #define gPluginMode ((bool)gPluginURL)
 
 bool SettingsUseTabs();
+void ApplyMenuBarVisibility(MainWindow* win);
 bool SettingsRememberOpenedFiles();
 
 struct Settings;

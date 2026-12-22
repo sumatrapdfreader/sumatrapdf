@@ -1814,21 +1814,8 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
     }
 
     bool& visible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
-    if (win->tabsInTitlebar) {
-        visible = !IsShowingMenuBarRebar(win);
-        if (visible) {
-            CreateMenuBarRebar(win);
-        } else {
-            DestroyMenuBarRebar(win);
-        }
-        // layout first so the rebar is positioned correctly, then show it
-        ScheduleUiUpdate(win);
-        ShowMenuBarRebar(win);
-        return;
-    }
-
-    visible = GetMenu(hwnd) == nullptr;
-    SetMenu(hwnd, visible ? win->menu : nullptr);
+    visible = win->tabsInTitlebar ? !IsShowingMenuBarRebar(win) : GetMenu(hwnd) == nullptr;
+    ApplyMenuBarVisibility(win);
 }
 
 // --- Menu bar as rebar control (used when tabs are in titlebar) ---

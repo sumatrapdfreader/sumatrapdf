@@ -997,6 +997,13 @@ static bool IsMenubarVisible() {
     return gSettings->showMenubar;
 }
 
+// Without a menu bar the custom caption provides the menu button even
+// when there is no tab strip (#6752).
+static bool UseCustomCaption() {
+    return SettingsUseTabs() || !gSettings->showCaption ||
+           (!gSettings->showMenubar && !gPluginMode && !gMyWindowWasEmbedded);
+}
+
 static bool MenuBarButtonsNeedRebuild(HMENU oldMenu, HMENU newMenu) {
     int oldCount = oldMenu ? GetMenuItemCount(oldMenu) : 0;
     int newCount = newMenu ? GetMenuItemCount(newMenu) : 0;
@@ -3098,7 +3105,7 @@ static MainWindow* CreateMainWindow() {
     // is deferred to ShowMainWindow so the shell sees a normal frame during
     // the first ShowWindow and creates the taskbar button.
     {
-        bool inTitleBar = SettingsUseTabs() || !gSettings->showCaption;
+        bool inTitleBar = UseCustomCaption();
         win->tabsInTitlebar = inTitleBar;
         win->tabsCtrl->inTitleBar = inTitleBar;
         if (inTitleBar) {
@@ -8916,13 +8923,7 @@ void ExitFullScreen(MainWindow* win) {
     }
     // destroy any fullscreen menu rebar before restoring normal menu
     DestroyMenuBarRebar(win);
-    if (IsMenubarVisible()) {
-        if (win->tabsInTitlebar) {
-            CreateMenuBarRebar(win);
-        } else {
-            SetMenu(win->hwndFrame, win->menu);
-        }
-    }
+    ApplyMenuBarVisibility(win);
 
     // restore DWM rounded corners and border
     SetWindowRoundedCorners(win->hwndFrame, true);
@@ -9998,24 +9999,7 @@ static MainWindow* CollectPathsAndCloseWindows(StrVec& paths) {
     return nullptr;
 }
 
-// defined below; used by UseTabs transitions
-static void ApplyMenuBarVisibility(MainWindow* win);
-
-enum class TitlebarTabs {
-    Off,
-    On
-};
-
-// Switches win between tabs-in-titlebar and classic chrome (menu, toolbar, tabs).
-static void ApplyTitlebarChrome(MainWindow* win, TitlebarTabs mode) {
-    bool on = mode == TitlebarTabs::On || !gSettings->showCaption;
-    if (on) {
-        // drop native menu before switching to tabs-in-titlebar (menu becomes rebar)
-        SetMenu(win->hwndFrame, nullptr);
-    } else {
-        DestroyMenuBarRebar(win);
-    }
-    SetTabsInTitlebar(win, on);
+static void ApplyTitlebarChrome(MainWindow* win) {
     ApplyMenuBarVisibility(win);
     ShowOrHideToolbar(win);
     ScheduleUiUpdate(win, kUiForceRelayout | kUiToolbarDirty | kUiTabsDirty);
@@ -10039,7 +10023,7 @@ static void TransitionToNoTabs() {
     }
     if (!hasFiles) {
         for (MainWindow* w : gWindows) {
-            ApplyTitlebarChrome(w, TitlebarTabs::Off);
+            ApplyTitlebarChrome(w);
             w->RedrawAllIncludingNonClient();
         }
         return;
@@ -10053,7 +10037,7 @@ static void TransitionToNoTabs() {
         MainWindow* win;
         if (i == 0 && surviving) {
             win = surviving;
-            ApplyTitlebarChrome(win, TitlebarTabs::Off);
+            ApplyTitlebarChrome(win);
         } else {
             win = CreateAndShowMainWindow(nullptr);
             if (!win) {
@@ -10086,7 +10070,7 @@ static void TransitionToTabs() {
     }
     if (!hasFiles) {
         for (MainWindow* w : gWindows) {
-            ApplyTitlebarChrome(w, TitlebarTabs::On);
+            ApplyTitlebarChrome(w);
             w->RedrawAllIncludingNonClient();
         }
         return;
@@ -10102,8 +10086,6 @@ static void TransitionToTabs() {
             return;
         }
     }
-    SetMenu(win->hwndFrame, nullptr);
-    SetTabsInTitlebar(win, true);
     ApplyMenuBarVisibility(win);
     for (int i = 0; i < len(paths); i++) {
         Str path = paths[i];
@@ -10119,9 +10101,19 @@ static void TransitionToTabs() {
 // set a window's menu bar visibility to match the current showMenubar pref
 // (unlike ToggleMenuBar, which flips the pref). No-op in fullscreen /
 // presentation, where the menu bar is governed by that mode.
-static void ApplyMenuBarVisibility(MainWindow* win) {
-    if (!win->menu || win->IsFullScreenOrPresentation()) {
+void ApplyMenuBarVisibility(MainWindow* win) {
+    if (!win->menu || win->IsFullScreenOrPresentation() || win->isQuickLook || gPluginMode || gMyWindowWasEmbedded) {
         return;
+    }
+    bool custom = UseCustomCaption();
+    if (custom != win->tabsInTitlebar) {
+        SetMenu(win->hwndFrame, nullptr);
+        if (!custom) {
+            DestroyMenuBarRebar(win);
+        }
+        SetTabsInTitlebar(win, custom);
+        UpdateTabWidth(win);
+        ScheduleUiUpdate(win, kUiForceRelayout | kUiTabsDirty);
     }
     bool visible = IsMenubarVisible();
     if (win->tabsInTitlebar) {
@@ -10161,14 +10153,6 @@ void ApplyChangedSettingsAndRelayout(const SettingsApplyState& before) {
         }
     }
     ReloadWebDocLayouts(before.markdownLayout, before.htmlLayout);
-
-    bool menubarChanged =
-        (before.showMenubar != p->showMenubar) || (before.showMenubarWithTabs != p->showMenubarWithTabs);
-    if (menubarChanged) {
-        for (MainWindow* w : gWindows) {
-            ApplyMenuBarVisibility(w);
-        }
-    }
 
     if (before.explorerQuickLook != p->explorerQuickLook) {
         ExplorerQuickLookApplyFromSettings();
@@ -14087,6 +14071,11 @@ static bool HasBottomAutoHideTaskbar(HMONITOR monitor, const RECT& bounds) {
 
 static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, bool* callDef, MainWindow* win) {
     switch (msg) {
+        case WM_SETTEXT:
+            if (!SettingsUseTabs() && !win->captionRect.IsEmpty()) {
+                HwndInvalidateRect(hwnd, win->captionRect, false);
+            }
+            break;
         case WM_SETTINGCHANGE:
             if (wp == SPI_SETNONCLIENTMETRICS) {
                 RelayoutCaption(win);
@@ -14131,6 +14120,22 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             }
             for (int i = CB_BTN_FIRST; i < CB_BTN_COUNT; i++) {
                 DrawCaptionButton(win, memDC, &win->captionBtn[i]);
+            }
+            if (!SettingsUseTabs() && gSettings->showCaption && !win->tabsVisible && !IsShowingMenuBarRebar(win)) {
+                // Use the unoccupied tab slot so the title remains draggable.
+                Rect title = win->capTabsRow1->lastBounds;
+                int pad = DpiScale(6);
+                title.x += pad;
+                title.dx -= 2 * pad;
+                if (!title.IsEmpty()) {
+                    SetBkMode(memDC, TRANSPARENT);
+                    SetTextColor(memDC, ThemeWindowTextColor());
+                    uint flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
+                    if (isRtl) {
+                        flags |= DT_RIGHT | DT_RTLREADING;
+                    }
+                    HdcDrawText(memDC, HwndGetTextWTemp(hwnd), title, flags, GetAppFont()->GetHFont());
+                }
             }
             PaintFrameTopEdge(win, memDC);
             if (isRtl) {

@@ -104,7 +104,7 @@ void UpdateTabWidth(MainWindow* win) {
     // (issue #5861). Favorites is a closable tab, so it must remain visible
     // even when it is the only tab left.
     bool onlyHomeTab = nTabs == 1 && win->GetTab(0)->IsAboutTab();
-    bool showSingleTab = SettingsUseTabs() || win->tabsInTitlebar;
+    bool showSingleTab = SettingsUseTabs() || !gSettings->showCaption;
     bool showTabs = !onlyHomeTab && !win->isQuickLook && ((nTabs > 1) || (showSingleTab && (nTabs > 0)));
     // TabWidth is stored in logical (96-DPI) units, same as other layout
     // settings; convert to physical pixels so HiDPI monitors honor the value
@@ -642,6 +642,9 @@ void CreateTabbar(MainWindow* win) {
     tabsCtrl->onGroupClick = MkFunc1(MainWindowGroupClick, win);
     tabsCtrl->onPlusClick = MkFunc0<MainWindow>(OnTabsPlusClick, win);
     tabsCtrl->Create(args);
+    // Match the initial tabsVisible state. A tabless caption still lays out
+    // the slot for the window title, so a visible control would cover it.
+    tabsCtrl->SetIsVisible(false);
     win->tabsCtrl = tabsCtrl;
     win->tabSelectionHistory = new Vec<WindowTab*>();
 }
