@@ -13,6 +13,7 @@
 #endif
 #include "gui/Dpi.h"
 #if !defined(SUMATRA_NG)
+#include "base/ScopedWin.h"
 #include "gui/PlatformFont.h"
 #endif
 #include "base/Timer.h"
@@ -1231,10 +1232,39 @@ PlatformFont* GetAppSidebarLabelFont() {
     return GetAppSidebarLabelFontForDpi(DpiGet());
 }
 
+// Use a single face for the translated label and its Latin access key. Some
+// system menu fonts fall back to much smaller glyphs for these scripts (#6735).
+static Str PreferredMenuFont(Str lang) {
+    if (str::Eq(lang, StrL("am")) || str::Eq(lang, StrL("he")) || str::Eq(lang, StrL("ka"))) {
+        return StrL("Segoe UI");
+    }
+    if (str::Eq(lang, StrL("mm"))) {
+        return StrL("Myanmar Text");
+    }
+    if (str::Eq(lang, StrL("th"))) {
+        return StrL("Leelawadee UI");
+    }
+    if (str::Eq(lang, StrL("bn")) || str::Eq(lang, StrL("hi")) || str::Eq(lang, StrL("ml")) ||
+        str::Eq(lang, StrL("ne")) || str::Eq(lang, StrL("pa")) || str::Eq(lang, StrL("sat")) ||
+        str::Eq(lang, StrL("si")) || str::Eq(lang, StrL("ta"))) {
+        return StrL("Nirmala UI");
+    }
+    return {};
+}
+
 PlatformFont* GetAppMenuFontForDpi(int dpi) {
-    // Some system menu fonts fall back to much smaller Hebrew glyphs (#6735).
-    if (str::Eq(trans::GetCurrentLangCode(), StrL("he"))) {
-        return GetUserGuiFont(StrL("Segoe UI"), GetAppMenuFontSizeForDpi(dpi));
+    Str face = PreferredMenuFont(trans::GetCurrentLangCode());
+    if (len(face) > 0) {
+        // GDI silently substitutes another face when the requested font is missing.
+        auto* font = GetUserGuiFont(face, GetAppMenuFontSizeForDpi(dpi));
+        AutoReleaseDC dc(nullptr);
+        if (font && dc) {
+            ScopedSelectFont selected(dc, font->GetHFont());
+            WCHAR actual[LF_FACESIZE]{};
+            if (GetTextFaceW(dc, dimof(actual), actual) && str::EqI(ToUtf8Temp(WStr(actual)), face)) {
+                return font;
+            }
+        }
     }
     UiFontsAtDpi* fonts = GetUiFontsAtDpi(dpi);
     if (fonts->appMenuFont) {
