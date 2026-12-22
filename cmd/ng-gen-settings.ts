@@ -2035,7 +2035,7 @@ const globalPrefs: Field[] = [
     "ShowFileNavigateHint",
     Bool,
     true,
-    "if true, going on at the end of a document (next page, Page Down, Space) offers the next file in the folder, and going on again opens it. Closing the hint sets it to false",
+    "if true, show a hint at the end of a file with the shortcut to open the next file in the folder. Click the file name to open it directly. Closing the hint sets it to false",
   ).ver("3.7"),
   field(
     "ShowAnnotationAuthorInTooltip",

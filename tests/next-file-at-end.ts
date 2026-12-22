@@ -1,76 +1,63 @@
-// At the end of a document, going on (next page, Page Down, Space, ...) offers
-// the next file in the folder; going on again while the offer shows opens it,
-// in reading and presentation modes. ShowFileNavigateHint = false turns both off.
-//
-// Run: bun tests/next-file-at-end.ts [--no-build]
-
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+// #6746: page navigation must stay in the document even while the next-file
+// hint is visible. Only an explicit file navigation command should switch files.
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
-import { cmdId, makePdf, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
-import { killAndWait, launchControlled, sendCommand, waitForTitle } from "./win-automation.ts";
-import { getWindowText, sleep } from "./winapi.ts";
+import { cmdId, makePdf, pollUntil, runStandalone, writeAppdata } from "./util.ts";
+import { killAndWait, launchControlled, pressKey, sendCommand, waitForTitle } from "./win-automation.ts";
+import { getWindowText, VK_RIGHT } from "./winapi.ts";
 
-const name = "next-file-at-end";
-
-async function notifMsg(client: ControlClient): Promise<string> {
-  const raw = String((await client.request(ControlCommand.TestUiState, []))[1] ?? "");
-  return /notifMsg='([^']*)'/.exec(raw)?.[1] ?? "";
+async function hint(client: ControlClient): Promise<string> {
+  const [code, text] = await client.request(ControlCommand.TestDisplayMode, ["next-file-hint"]);
+  if (code !== 0) throw new Error(String(text));
+  return String(text).trim();
 }
 
-async function waitOffer(client: ControlClient, what: string): Promise<void> {
-  await pollUntil(
-    () => notifMsg(client),
-    (m) => m.includes("b.pdf"),
-    { timeoutMs: 5000 * SLOW_BUILD_FACTOR, error: (m) => `${name}: ${what}: no offer of b.pdf ('${m}')` },
-  );
-}
-
-async function run(dir: string, presenting: boolean): Promise<void> {
-  const { proc, client, frame } = await launchControlled([join(dir, "a.pdf")]);
+async function run(presenting: boolean, enabled: boolean): Promise<void> {
+  const mode = presenting ? "presentation" : "reading";
+  // Leave room for page margins so the one-page document is already at its end.
+  const settings = "DefaultZoom = 50\n" + (enabled ? "" : "ShowFileNavigateHint = false\n");
+  const dir = writeAppdata("next-file-at-end", settings);
+  for (const f of ["a.pdf", "b.pdf"]) {
+    writeFileSync(join(dir, f), makePdf(1, 612, 0, 0), "latin1");
+  }
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, join(dir, "a.pdf")]);
   try {
     await client.waitForRenderIdle();
     if (presenting) {
       sendCommand(frame, cmdId("CmdTogglePresentationMode"));
       await client.waitForRenderIdle();
     }
-    const mode = presenting ? "presenting" : "reading";
-    // a.pdf has one page: going on is past its end
     sendCommand(frame, cmdId("CmdGoToNextPage"));
-    await waitOffer(client, mode);
-    if (!getWindowText(frame).includes("a.pdf")) {
-      throw new Error(`${name}: ${mode}: the offer alone left a.pdf`);
+    if (enabled) {
+      await pollUntil(
+        () => hint(client),
+        (m) => m.includes("b.pdf"),
+        {
+          error: (m) => `${mode}: missing next-file hint ('${m}')`,
+        },
+      );
     }
-    sendCommand(frame, cmdId("CmdScrollDownPage"));
-    await waitForTitle(frame, (t) => t.includes("b.pdf"));
-    if (presenting) {
-      await client.waitForRenderIdle();
-      const raw = String((await client.request(ControlCommand.TestUiState, []))[1] ?? "");
-      if (!/ presentation=1/.test(raw)) {
-        throw new Error(`${name}: b.pdf opened out of presentation mode: ${raw}`);
-      }
+    await pressKey(frame, VK_RIGHT);
+    await pressKey(frame, VK_RIGHT);
+    for (const cmd of ["CmdScrollDown", "CmdScrollDownHalfPage", "CmdScrollDownPage", "CmdGoToNextPage"]) {
+      sendCommand(frame, cmdId(cmd));
     }
-  } finally {
-    client.close();
-    await killAndWait(proc);
-  }
-}
+    await client.waitForRenderIdle();
+    const title = getWindowText(frame);
+    if (!title.includes("a.pdf")) throw new Error(`${mode}: page navigation switched files: ${title}`);
+    const msg = await hint(client);
+    if (msg.includes("b.pdf") !== enabled) throw new Error(`${mode}: unexpected hint '${msg}'`);
 
-// with the hint turned off, going on twice stays in a.pdf
-async function runOff(dir: string): Promise<void> {
-  const appData = join(dir, "appdata");
-  mkdirSync(appData, { recursive: true });
-  writeFileSync(join(appData, "SumatraPDF-settings.txt"), "ShowFileNavigateHint = false\n");
-  const { proc, client, frame } = await launchControlled(["-appdata", appData, join(dir, "a.pdf")]);
-  try {
+    sendCommand(frame, cmdId("CmdOpenNextFileInFolder"));
+    await waitForTitle(frame, (t) => t.includes("b.pdf"));
     await client.waitForRenderIdle();
-    sendCommand(frame, cmdId("CmdGoToNextPage"));
-    sendCommand(frame, cmdId("CmdGoToNextPage"));
-    await sleep(500);
-    await client.waitForRenderIdle();
-    if (!getWindowText(frame).includes("a.pdf") || (await notifMsg(client)).includes("b.pdf")) {
-      throw new Error(`${name}: ShowFileNavigateHint = false still went on: '${getWindowText(frame)}'`);
+    if (presenting) {
+      const [, state] = await client.request(ControlCommand.TestDisplayMode, ["get"]);
+      if (!/presentation=1/.test(String(state))) throw new Error(`Left presentation mode: ${state}`);
     }
+    sendCommand(frame, cmdId("CmdOpenPrevFileInFolder"));
+    await waitForTitle(frame, (t) => t.includes("a.pdf"));
   } finally {
     client.close();
     await killAndWait(proc);
@@ -78,22 +65,9 @@ async function runOff(dir: string): Promise<void> {
 }
 
 export async function testit(): Promise<void> {
-  if (!USE_NG) {
-    console.log(`SKIP ${name}: ng only (run with -ng)`);
-    return;
-  }
-  const dir = tmpPath(name);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  for (const f of ["a.pdf", "b.pdf"]) {
-    writeFileSync(join(dir, f), makePdf(1, 612, 0, 0), "latin1");
-  }
-  await run(dir, false);
-  await run(dir, true);
-  await runOff(dir);
-  console.log(`${name}: OK`);
+  await run(false, true);
+  await run(true, true);
+  await run(false, false);
 }
 
-if (import.meta.main) {
-  await runStandalone(testit);
-}
+if (import.meta.main) await runStandalone(testit);

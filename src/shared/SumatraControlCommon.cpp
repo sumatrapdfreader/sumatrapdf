@@ -1075,6 +1075,13 @@ TempStr DisplayModeResultTemp(Str action, int* exitCodeOut) {
         return finish(StrL("NOTREADY no-doc"), 2);
     }
 
+    if (str::EqI(action, StrL("next-file-hint"))) {
+        NotificationWnd* hint = GetNotificationForGroup(win, kNotifNextFileHint);
+        if (hint && NotificationTab(hint) == win->CurrentTab()) {
+            return finish(NotificationGetMessageTemp(hint), 0);
+        }
+        return finish({}, 0);
+    }
     bool reportR2L = str::EqI(action, StrL("r2l"));
     // "pages": the pages shown, for stepping one page in facing view (#6487)
     if (str::EqI(action, StrL("pages"))) {
