@@ -27,6 +27,8 @@ gpui::App* AppShellGetApp();
 // ng: the theme is installed before the first window opens, so the app has to
 // be known before AppShellCreateWindow()
 void AppShellSetApp(gpui::App*);
+void AppShellSyncDirection();
+bool AppShellSidebarOnRight();
 // a system setting changed (orig's WM_SETTINGCHANGE)
 void AppShellSettingChanged();
 // bind the keymap again from the accelerators, after a settings reload

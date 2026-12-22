@@ -1915,7 +1915,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     // menu from the press. So the page goes inside a box: OnPageDown then runs
     // first and keeps the press from it, and the menu opens on release
     gp::El* wrapBox = gp::Div(cx->a)->SizeFull()->Child(wrap);
-    gp::El* body = gpc::ContextMenu::New(cx, GStrL("home-ctx"))->Child(wrapBox)->Menu(popup)->IntoEl();
+    gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("home-ctx"))->Child(wrapBox)->Menu(popup));
     body->OnAction(ActHomeMenu(), gp::ListenTo(Ui(win)->view, &HomeView::OnMenuAction));
     return body;
 }

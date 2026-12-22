@@ -385,12 +385,10 @@ void FindBarView::OnGripDown(FindBarView* self, gp::Ctx*, const gp::MouseDownEve
         return;
     }
     FindBarUI* ui = win->findBar->ui;
-    ui->gripGrabDx = ev->x - ui->cardBounds.x;
+    ui->gripGrabDx = IsUIRtl() ? ui->cardBounds.Right() - ev->x : ev->x - ui->cardBounds.x;
 }
 
-// orig's OnNcHitTest / OnGetMinMaxInfo: the bar is pinned to the right edge of
-// the frame, so dragging its left edge resizes the search field, never under
-// kFindBarMinEditDx and never past the frame's left edge
+// The bar is pinned to the trailing edge. Drag its leading edge to resize.
 void FindBarView::OnGripDrag(FindBarView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev) {
     MainWindow* win = self->win;
     if (!IsMainWindowValidAndNotClosing(win) || !win->findBar || !win->findBar->ui) {
@@ -402,9 +400,10 @@ void FindBarView::OnGripDrag(FindBarView* self, gp::Ctx* cx, const gp::DragMoveE
         return;
     }
     int currDx = FindBarEditDx(bar);
-    float left = ev->event.x - ui->gripGrabDx;
-    int dx = currDx + (int)(ui->cardBounds.x - left);
-    int maxDx = currDx + (int)ui->cardBounds.x;
+    float space = IsUIRtl() ? win->frameRc.dx - ui->cardBounds.Right() : ui->cardBounds.x;
+    float mouse = IsUIRtl() ? win->frameRc.dx - ev->event.x : ev->event.x;
+    int dx = currDx + (int)(space - mouse + ui->gripGrabDx);
+    int maxDx = currDx + (int)space;
     dx = limitValue(dx, DpiScale(kFindBarMinEditDx), std::max(DpiScale(kFindBarMinEditDx), maxDx));
     if (dx == currDx) {
         return;
@@ -562,8 +561,13 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
     int rowPx = AppShellDpiPx(win, kFindBarRowPx);
     float pad = (float)AppShellDpiPx(win, kFindBarPadding);
     float gap = (float)AppShellDpiPx(win, kFindBarGap);
-    gp::El* card =
-        gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap(gap)->Pad(pad)->Bg(th.tokens.popover)->Border(1, th.border);
+    gp::El* card = gp::Div(cx->a)
+                       ->FlexRowDir(cx->app)
+                       ->ItemsCenter()
+                       ->Gap(gap)
+                       ->Pad(pad)
+                       ->Bg(th.tokens.popover)
+                       ->Border(1, th.border);
 
     // orig's ApplyFindHistory
     FindBarUI* ui = bar->ui;
@@ -621,7 +625,7 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
         float barDy = (float)bar->ui->barDy;
         top = (float)btn.y + ((float)btn.dy / 2) - (barDy / 2);
     }
-    card->Absolute()->Right(pad)->Top(top)->BoundsOut(&bar->ui->cardBounds);
+    card->Absolute()->InsetE(pad, cx->app)->Top(top)->BoundsOut(&bar->ui->cardBounds);
 
     // orig's HTLEFT strip: the left edge is a sizing border
     gp::El* grip = gp::Div(cx->a)
@@ -632,7 +636,7 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
                        ->OnMouseDown(gp::ListenTo(bar->ui->view, &FindBarView::OnGripDown))
                        ->OnDrag(GStrL("sumatra-find-grip"))
                        ->OnDragMove(gp::ListenTo(bar->ui->view, &FindBarView::OnGripDrag));
-    grip->Absolute()->Left(0)->Top(0);
+    grip->Absolute()->InsetS(0, cx->app)->Top(0);
     card->Child(grip);
 
     if (bar->wantFocus) {

@@ -1676,7 +1676,7 @@ static gp::El* AnnotFilterContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow
     }
     f->menuPopup = popup->state;
     gp::El* listBox = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0()->Child(list);
-    gp::El* listEl = gpc::ContextMenu::New(cx, GStrL("annot-list-ctx"))->Child(listBox)->Menu(popup)->IntoEl();
+    gp::El* listEl = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("annot-list-ctx"))->Child(listBox)->Menu(popup));
     listEl->OnAction(ActAnnotListMenu(), gp::ListenTo(gAnnotFilterView, &AnnotFilterView::OnMenuAction));
     if (ownWindow) {
         // what the whole rows leave of the window is under the list

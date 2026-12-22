@@ -1539,7 +1539,7 @@ static gp::El* PaletteRow(void* user, gp::Ctx* cx, int i) {
     Str itemText = wnd->items[i];
     // the list's own inset, then the row's; the selection stays inside the inset
     gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H(kPaletteRowDy)
                       ->Shrink0()
@@ -1556,7 +1556,7 @@ static gp::El* PaletteRow(void* user, gp::Ctx* cx, int i) {
     }
     // a long directory must not push the filename off the left (#6104)
     bool fileRow = len(data->filePath) > 0;
-    gp::El* left = gp::Div(cx->a)->FlexRow()->ItemsCenter()->ClipX();
+    gp::El* left = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->ClipX();
     if (fileRow) {
         left->Shrink0();
     } else {
@@ -1622,7 +1622,7 @@ static gp::El* BuildList(CommandPaletteWnd* wnd, gp::Ctx* cx, float listDy) {
                 ->W(gp::kFill)
                 ->H(kPaletteRowDy)
                 ->PadX(kPaletteInsetDx)
-                ->FlexRow()
+                ->FlexRowDir(cx->app)
                 ->ItemsCenter()
                 ->Child(
                     gp::TextEl(cx->a, ToGpui(Tr("No result found")))->Font(kPaletteTextFontPx)->Fg(ToGpui(colMuted))));
@@ -1674,7 +1674,7 @@ static gp::El* BuildThumbnails(CommandPaletteWnd* wnd, gp::Ctx* cx, float listDx
     grid->Child(gp::Div(cx->a)->W(gp::kFill)->H(rowGap + (float)firstRow * itemDy)->Shrink0());
     for (int r = firstRow; r < endRow; r++) {
         gp::El* rowEl = gp::Div(cx->a)
-                            ->FlexRow()
+                            ->FlexRowDir(cx->app)
                             ->W(gp::kFill)
                             ->H(itemDy)
                             ->Gap((float)kThumbGap)
@@ -1749,7 +1749,7 @@ static gp::El* BuildSwitchRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
     Color colMuted = ThemeWindowTextDisabledColor();
     TempStr filter = CommandPaletteSkipWS(QueryTemp());
     gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H(kPaletteSwitchRowDy)
                       ->PadX(kPalettePadDx)
@@ -1769,7 +1769,7 @@ static gp::El* BuildSwitchRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
         }
         bool active = PaletteSwitchIsActive(filter, sw.prefix);
         gp::El* el = gp::Div(cx->a)
-                         ->FlexRow()
+                         ->FlexRowDir(cx->app)
                          ->ItemsCenter()
                          ->Gap(6)
                          ->Cursor(gp::CursorKind::Pointer)
@@ -1792,7 +1792,7 @@ static gp::El* BuildHelpRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
     PaletteHint hints[kPaletteMaxHints];
     int nHelp = PaletteHelpHints(kind, hints);
     gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H(kPaletteFootDy)
                       ->Shrink0()
@@ -1800,7 +1800,7 @@ static gp::El* BuildHelpRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
                       ->ItemsCenter()
                       ->Gap(18);
     for (int i = 0; i < nHelp; i++) {
-        gp::El* hint = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap(6);
+        gp::El* hint = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Gap(6);
         hint->Child(DlgKeyCap(cx, hints[i].key));
         hint->Child(gp::TextEl(cx->a, GpuiDup(cx->a, hints[i].desc))->Font(kPaletteMetaFontPx)->Fg(ToGpui(colMuted)));
         row->Child(hint);
@@ -2025,7 +2025,7 @@ static gp::El* PaletteCard(CommandPaletteWnd* wnd, gp::Ctx* cx, RectF bounds) {
                        ->Border(1, ToGpui(ThemeEdgeColor()));
     // the query line: a bare input over a hairline
     card->Child(gp::Div(cx->a)
-                    ->FlexRow()
+                    ->FlexRowDir(cx->app)
                     ->W(gp::kFill)
                     ->H(kPaletteQueryDy)
                     ->Shrink0()

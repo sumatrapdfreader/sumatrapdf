@@ -412,13 +412,13 @@ void TabsView::OnBarLeave(TabsView* self, gp::Ctx* cx, const gp::HoverEvent* ev)
 }
 
 // orig's WM_LBUTTONUP drag branch: the tab lands before the tab it was dropped
-// on, or after it when the drop was in its right half
+// on, or after it when the drop was in its trailing half
 void TabsView::OnTabDrop(TabsView* self, gp::Ctx* cx, const gp::DropEvent* ev, int64_t idx) {
     MainWindow* win = self->win;
     int from = ev->drag.ix;
     int dstIdx = (int)idx;
     bool inRightHalf = (ev->x - ev->el.x) > (ev->el.w / 2);
-    if (inRightHalf) {
+    if (inRightHalf != IsUIRtl()) {
         dstIdx++;
     }
     WindowTab* dst = win->GetTab(dstIdx);
@@ -457,7 +457,7 @@ static gp::El* BuildTabDragImage(MainWindow* win, gp::Ctx* cx, int tabDx) {
     Color textCol = TabTextColorForBackground(ThemeWindowTextColor(), bgCol);
     gp::Point off = gp::WindowDragOffset(cx);
     gp::El* el = gp::Div(cx->a)
-                     ->FlexRow()
+                     ->FlexRowDir(cx->app)
                      ->W((float)tabDx)
                      ->H((float)TabBarDy())
                      ->ItemsCenter()
@@ -674,9 +674,15 @@ static gp::El* CloseButton(MainWindow* win, gp::Ctx* cx, int idx) {
 static gp::El* BuildChip(MainWindow* win, gp::Ctx* cx, StripGroup* g) {
     TempStr label = StripGroupLabelTemp(win, g);
     Color fg = IsLightColor(g->color) ? MkRgb(0x20, 0x20, 0x20) : MkRgb(0xff, 0xff, 0xff);
-    gp::El* inner =
-        gp::Div(cx->a)->FlexRow()->ItemsCenter()->JustifyCenter()->H(gp::kFill)->W(gp::kFill)->PadX(6)->Radius(3)->Bg(
-            ToGpui(g->color));
+    gp::El* inner = gp::Div(cx->a)
+                        ->FlexRowDir(cx->app)
+                        ->ItemsCenter()
+                        ->JustifyCenter()
+                        ->H(gp::kFill)
+                        ->W(gp::kFill)
+                        ->PadX(6)
+                        ->Radius(3)
+                        ->Bg(ToGpui(g->color));
     if (len(label) > 0) {
         inner->Child(gp::TextEl(cx->a, GpuiDup(cx->a, label))->Font(TabFontPx())->Fg(ToGpui(fg))->Truncate());
     }
@@ -725,13 +731,13 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
         padR = 2.f;
     }
     gp::El* el = gp::Div(cx->a)
-                     ->FlexRow()
+                     ->FlexRowDir(cx->app)
                      ->H(gp::kFill)
                      ->Shrink0()
                      ->ItemsCenter()
                      ->Gap(2)
-                     ->PadL(isHome ? TabFontPx() : 8.f)
-                     ->PadR(padR)
+                     ->PadS(isHome ? TabFontPx() : 8.f, cx->app)
+                     ->PadE(padR, cx->app)
                      ->Bg(ToGpui(bgCol))
                      ->Role(gp::AccessibilityRole::Tab)
                      ->AriaLabel(GpuiDup(cx->a, tab->GetTabTitle()))
@@ -747,14 +753,14 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
         el->OnDrag(GStrL("sumatra-tab"), idx);
         el->OnDragMove(gp::ListenTo(Ui(win)->view, &TabsView::OnTabDragMove));
     }
-    // the pinned tab is a target too: a drop on its right half lands after it
+    // the pinned tab is a target too: a drop on its trailing half lands after it
     // (OnTabDrop refuses the position a pinned tab holds)
     el->OnDrop(GStrL("sumatra-tab"), gp::ListenTo(Ui(win)->view, &TabsView::OnTabDrop, (intptr_t)idx));
 
     gp::El* title = gp::TextEl(cx->a, GpuiDup(cx->a, tab->GetTabTitle()))->Font(TabFontPx())->Fg(ToGpui(textCol));
     if (!isHome && gSettings->tabsEqualWidth) {
         el->W((float)tabDx);
-        title->Flex1()->MinW(0)->Truncate();
+        title->Flex1()->MinW(0)->TextStart(cx->app)->Truncate();
     } else if (!isHome) {
         el->MaxW((float)tabDx);
         title->Shrink(1)->MinW(0)->Truncate();
@@ -837,7 +843,7 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy) {
     int tabDx = TabWidth(win, barDx);
 
     gp::El* bar = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H((float)ui->barDy)
                       ->Shrink0()
@@ -908,7 +914,7 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy) {
     gpc::PopupMenu* popup = TrackPopup(cx, PopupFromModel(cx, ui->menu, StrL("tab-ctx-menu")));
     ui->menuPopup = popup->state;
     gp::El* barBox = gp::Div(cx->a)->W(gp::kFill)->Shrink0()->Child(bar);
-    gp::El* body = gpc::ContextMenu::New(cx, GStrL("tab-ctx"))->Child(barBox)->Menu(popup)->IntoEl();
+    gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("tab-ctx"))->Child(barBox)->Menu(popup));
     body->W(gp::kFill)->Shrink0()->Bg(ToGpui(ThemeActiveTabBackgroundColor()));
     body->OnAction(ActTabMenu(), gp::ListenTo(Ui(win)->view, &TabsView::OnMenuAction));
     return body;

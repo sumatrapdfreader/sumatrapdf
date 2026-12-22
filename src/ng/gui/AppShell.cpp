@@ -421,13 +421,14 @@ bool AppShellCaptionRects(MainWindow* win, Rect* menuOut, Rect* tabsOut, int* dy
     int dx = win->frameRc.dx - 2 * border;
     *dyOut = border + CaptionDy(win, twoRow, TabsAreVisible(win));
     if (twoRow) {
-        *menuOut = Rect{border + MenuBarDy(), border, dx - MenuBarDy() - 3 * winBtn, MenuBarDy()};
+        *menuOut =
+            Rect{border + (IsUIRtl() ? 3 * winBtn : MenuBarDy()), border, dx - MenuBarDy() - 3 * winBtn, MenuBarDy()};
         *tabsOut = Rect{border, border + winBtn, dx, hasTabs ? TabBarDy() : 0};
         return true;
     }
     *menuOut = Rect{};
-    *tabsOut =
-        Rect{border + TabBarDy(), border + winBtn - (TabBarDy() + 2), win->tabsAvailDx, hasTabs ? (TabBarDy() + 2) : 0};
+    *tabsOut = Rect{border + (IsUIRtl() ? 3 * winBtn + kTabsButtonGapX : TabBarDy()),
+                    border + winBtn - (TabBarDy() + 2), win->tabsAvailDx, hasTabs ? (TabBarDy() + 2) : 0};
     return true;
 }
 
@@ -518,7 +519,7 @@ static gp::ImageLoadState AppIconLoad(gp::PaintApp* pa, void* user, gp::RenderIm
 static gp::El* CaptionSystemMenuButton(ShellView* self, gp::Ctx* cx, int size) {
     MainWindow* win = self->win;
     gp::El* b = gp::Div(cx->a)
-                    ->FlexRow()
+                    ->FlexRowDir(cx->app)
                     ->W((float)size)
                     ->H((float)size)
                     ->Shrink0()
@@ -556,7 +557,7 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
     int tabBtn = twoRow ? MenuBarDy() : TabBarDy();
 
     gp::El* row1 = gp::Div(cx->a)
-                       ->FlexRow()
+                       ->FlexRowDir(cx->app)
                        ->W(gp::kFill)
                        ->H((float)winBtn)
                        ->Shrink0()
@@ -567,7 +568,7 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
     gp::El* tabs = nullptr;
     if (twoRow) {
         row1->Child(
-            gp::Div(cx->a)->H((float)MenuBarDy())->Shrink0()->Bg(th.tokens.titleBar)->Child(BuildMenuBar(self, cx)));
+            gp::Div(cx->a)->H((float)MenuBarDy())->MinW(0)->Bg(th.tokens.titleBar)->Child(BuildMenuBar(self, cx)));
         row1->Child(gp::Div(cx->a)->Flex1()->H((float)winBtn)->Click(gp::ClickWinCaption));
         win->tabsAvailDx = 0;
         tabs = TabsUIBuild(win, cx, TabBarDy());
@@ -580,18 +581,23 @@ static void BuildCaption(ShellView* self, gp::Ctx* cx, gp::El* root, bool twoRow
         } else {
             // a window without tabs still has orig's menu button
             if (gp::El* menuBtn = TabsUIMenuButton(win, cx)) {
-                row1->Child(
-                    gp::Div(cx->a)->FlexRow()->ItemsCenter()->H((float)(TabBarDy() + 2))->Shrink0()->Child(menuBtn));
+                row1->Child(gp::Div(cx->a)
+                                ->FlexRowDir(cx->app)
+                                ->ItemsCenter()
+                                ->H((float)(TabBarDy() + 2))
+                                ->Shrink0()
+                                ->Child(menuBtn));
             }
             auto* drag = gp::Div(cx->a)->Flex1()->MinW(0)->H((float)winBtn)->Click(gp::ClickWinCaption);
             if (!SettingsUseTabs() && gSettings->showCaption) {
                 WindowTab* tab = win->CurrentTab();
                 Str title = tab && len(tab->frameTitle) ? tab->frameTitle : StrL("SumatraPDF");
-                drag->FlexRow()->ItemsCenter()->PadX(6)->Child(gp::TextEl(cx->a, GpuiDup(cx->a, title))
-                                                                   ->Font(AppUiFontPx(kTabFontPx))
-                                                                   ->Fg(ToGpui(ThemeWindowTextColor()))
-                                                                   ->Flex1()
-                                                                   ->Truncate());
+                drag->FlexRowDir(cx->app)->ItemsCenter()->PadX(6)->Child(gp::TextEl(cx->a, GpuiDup(cx->a, title))
+                                                                             ->TextStart(cx->app)
+                                                                             ->Font(AppUiFontPx(kTabFontPx))
+                                                                             ->Fg(ToGpui(ThemeWindowTextColor()))
+                                                                             ->Flex1()
+                                                                             ->Truncate());
             }
             row1->Child(drag);
         }
@@ -1308,8 +1314,20 @@ void AppShellSettingChanged() {
     MenuCuesRefresh();
 }
 
+// The selected UI language can differ from the system locale.
+void AppShellSyncDirection() {
+    if (gApp) {
+        gp::LayoutDirectionSetGlobal(gApp, IsUIRtl() ? gp::LayoutDirection::Rtl : gp::LayoutDirection::Ltr);
+    }
+}
+
+bool AppShellSidebarOnRight() {
+    return IsUIRtl() || (gSettings && gSettings->sidebarOnRight);
+}
+
 void AppShellSetApp(gp::App* app) {
     gApp = app;
+    AppShellSyncDirection();
 #if !OS_WIN
     // orig's WM_SETTINGCHANGE "ImmersiveColorSet": Theme = System follows the
     // system's light / dark mode. LoadSettings() resolved it before there was
@@ -1970,7 +1988,10 @@ static void ColorMenuBarTitles(gp::El* bar, gp::Rgba col) {
 
 static void ScaleTextUnder(gp::El* el, float k) {
     for (gp::El* c = el->first; c; c = c->next) {
-        if (c->style.fontSize > 0) {
+        if (IsUIRtl() && c->kind == gp::ElKind::Text) {
+            c->TextRight();
+        }
+        if (k != 1 && c->style.fontSize > 0) {
             c->style.fontSize = roundf(c->style.fontSize * k);
         }
         ScaleTextUnder(c, k);
@@ -1991,7 +2012,7 @@ static bool ScaleMenuItemFonts(gp::El* el, float k) {
             hasRow = true;
         } else if (ScaleMenuItemFonts(c, k)) {
             hasRow = true;
-            if (c->style.width > 0) {
+            if (k != 1 && c->style.width > 0) {
                 c->style.width = roundf(c->style.width * k);
             }
         }
@@ -2079,10 +2100,10 @@ static void MenuBarArmedOnKey(ShellView* self, gp::Ctx* cx, int vk) {
     }
     switch (vk) {
         case VK_LEFT:
-            self->menuArmedIdx = (self->menuArmedIdx + n - 1) % n;
+            self->menuArmedIdx = (self->menuArmedIdx + (IsUIRtl() ? 1 : n - 1)) % n;
             return;
         case VK_RIGHT:
-            self->menuArmedIdx = (self->menuArmedIdx + 1) % n;
+            self->menuArmedIdx = (self->menuArmedIdx + (IsUIRtl() ? n - 1 : 1)) % n;
             return;
         case VK_DOWN:
         case VK_UP:
@@ -2357,7 +2378,7 @@ static gp::El* BuildLoadErrorLine(gp::Ctx* cx, MainWindow* win, Str path) {
     }
     Str prefix = Str(tmpl.s, at);
     Str suffix = Str(tmpl.s + at + 2, tmpl.len - at - 2);
-    gp::El* row = gp::Div(cx->a)->FlexRow()->FlexWrap()->JustifyCenter()->MaxW(maxDx);
+    gp::El* row = gp::Div(cx->a)->FlexRowDir(cx->app)->FlexWrap()->JustifyCenter()->MaxW(maxDx);
     if (len(prefix) > 0) {
         row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, prefix))->Font(16)->Fg(col)->Shrink0());
     }
@@ -2464,7 +2485,7 @@ void AppShellSidebarCanvasMove(MainWindow* win, const gp::MouseMoveEvent* ev) {
     if (!AppShellSidebarFloats(win)) {
         return;
     }
-    bool onRight = gSettings->sidebarOnRight;
+    bool onRight = AppShellSidebarOnRight();
     float fromEdge = onRight ? ev->el.Right() - ev->x : ev->x - ev->el.x;
     bool inColumn = fromEdge < (float)win->sidebarDx;
     if (!win->sidebarOverlayShown) {
@@ -2512,7 +2533,7 @@ static void AddSidebarOverlay(ShellView* self, gp::Ctx* cx, gp::El* canvasCol, g
         return;
     }
     const gp::Theme& th = gp::ThemeNow(cx->app);
-    bool onRight = gSettings->sidebarOnRight;
+    bool onRight = AppShellSidebarOnRight();
     gp::El* el = gp::Div(cx->a)->Absolute()->Top(0)->Bottom(0)->FlexCol()->W((float)win->sidebarDx)->Child(sidebar);
     el = onRight ? el->Right(0)->BorderL(1, th.border) : el->Left(0)->BorderR(1, th.border);
     canvasCol->Child(el);
@@ -2567,7 +2588,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
                        ->OnDragMove(gp::ListenTo(ShellViewOf(win), &ShellView::OnSidebarResize))
                        ->OnMouseUp(gp::ListenTo(ShellViewOf(win), &ShellView::OnSidebarResized))
                        ->OnMouseUpOut(gp::ListenTo(ShellViewOf(win), &ShellView::OnSidebarResized));
-        if (!gSettings->sidebarOnRight) {
+        if (!AppShellSidebarOnRight()) {
             row->Child(sidebarBox);
             row->Child(splitter);
         }
@@ -2577,7 +2598,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
         AddSidebarOverlay(self, cx, canvasCol, sidebar);
     }
     row->Child(canvasCol);
-    if (sidebarBox && gSettings->sidebarOnRight) {
+    if (sidebarBox && AppShellSidebarOnRight()) {
         row->Child(splitter);
         row->Child(sidebarBox);
     }
@@ -2642,7 +2663,7 @@ static float NotifMaxTextDx(MainWindow* win) {
 static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, Color colLink) {
     const gp::Theme& th = gp::ThemeNow(cx->app);
     float maxDx = NotifMaxTextDx(n->win);
-    gp::El* row = gp::Div(cx->a)->FlexRow()->FlexWrap()->ItemsCenter()->MaxW(maxDx);
+    gp::El* row = gp::Div(cx->a)->FlexRowDir(cx->app)->FlexWrap()->ItemsCenter()->MaxW(maxDx);
     // a line longer than that wraps, as orig's DT_WORDBREAK does, rather than
     // running off the canvas
     if (!n->spans) {
@@ -2693,7 +2714,7 @@ static gp::El* BuildNotifCard(gp::Ctx* cx, NotificationWnd* n) {
     Color colLink = n->warning ? ThemeNotificationsHighlightLinkColor() : ThemeWindowLinkColor();
     bool isBar = n->corner == NotifCorner::BottomBar;
     gp::El* card = gp::Div(cx->a)->FlexCol()->PadX((float)kNotifPadX)->PadY((float)kNotifPadY)->Bg(ToGpui(colBg));
-    gp::El* row = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap((float)kNotifCloseGap);
+    gp::El* row = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Gap((float)kNotifCloseGap);
     if (isBar) {
         card->W(gp::kFill);
         row->W(gp::kFill)->JustifyCenter();
@@ -2709,7 +2730,7 @@ static gp::El* BuildNotifCard(gp::Ctx* cx, NotificationWnd* n) {
     // flat: a light track with the done part in the progress color over it
     if (n->progressPerc >= 0) {
         float frac = (float)std::clamp(n->progressPerc, 0, 100) / 100.f;
-        gp::El* progress = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->H((float)kNotifProgressDy);
+        gp::El* progress = gp::Div(cx->a)->FlexRowDir(cx->app)->W(gp::kFill)->H((float)kNotifProgressDy);
         progress->Bg(ToGpui(ThemeNotificationsProgressTrackColor(colBg)));
         progress->Child(gp::Div(cx->a)->WFrac(frac)->H(gp::kFill)->Bg(ToGpui(ThemeNotificationsProgressColor())));
         card->Gap((float)kNotifPadY)->Child(progress);
@@ -2738,7 +2759,7 @@ static void BuildNotifications(MainWindow* win, gp::Ctx* cx, gp::El* parent) {
                 float mx = (float)DpiScale(n->xMargin);
                 float my = (float)DpiScale(n->yMargin);
                 // each card as wide as its own message, as orig sizes each window
-                if (atRight) {
+                if (atRight != IsUIRtl()) {
                     st->Right(mx)->ItemsEnd();
                 } else {
                     st->Left(mx)->ItemsStart();
@@ -3005,7 +3026,7 @@ void ShellView::OnSidebarResize(ShellView* self, gp::Ctx* cx, const gp::DragMove
     // not pop the overlay scrollbar out mid-drag
     gOverlayScrollbarSuppressThick = true;
     int border = AppShellFrameBorder(win);
-    int sidebarDx = (gSettings->sidebarOnRight ? win->frameRc.dx - (int)ev->event.x : (int)ev->event.x) - border;
+    int sidebarDx = (AppShellSidebarOnRight() ? win->frameRc.dx - (int)ev->event.x : (int)ev->event.x) - border;
     // note: without the min/max(..., curDx), the sidebar will be
     //       stuck at its width if it accidentally got too wide or too narrow
     int curDx = win->sidebarDx;
@@ -4058,7 +4079,7 @@ static gp::El* BuildPageInfoBar(MainWindow* win, gp::Ctx* cx) {
     const gp::Theme& th = gp::ThemeNow(cx->app);
     gp::Rgba fg = ToGpui(ThemeWindowTextColor());
     return gp::Div(cx->a)
-        ->FlexRow()
+        ->FlexRowDir(cx->app)
         ->ItemsCenter()
         ->W(gp::kFill)
         ->H((float)kPageInfoBarDy)
@@ -4127,7 +4148,7 @@ static Rect CanvasRcForFrame(MainWindow* win, int frameDx, int frameDy, bool men
     int aiChatDx = AIChatPanelDx(win);
     int navFilesDx = NavFilesPanelDx(win);
     int bodyDx = frameDx - 2 * border;
-    bool sidebarOnRight = gSettings && gSettings->sidebarOnRight;
+    bool sidebarOnRight = AppShellSidebarOnRight();
     int canvasX = border + (sidebarOnRight ? 0 : sidebarDx);
     return Rect{canvasX, border + chromeDy, bodyDx - sidebarDx - aiChatDx - navFilesDx, bodyDy};
 }
@@ -4388,7 +4409,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
         BuildCaption(self, cx, caption, menuBarShown);
         root->Child(caption);
     }
-    // orig floats the find bar over the frame, pinned to its right edge
+    // orig floats the find bar over the frame, pinned to its trailing edge
     if (gp::El* findBar = FindBarBuild(win, cx)) {
         root->Child(findBar);
     }
@@ -4410,7 +4431,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
         root->Child(annotList);
     }
     float menuFontPx = AppUiFontPx(kMenuBarFontPx);
-    if (menuFontPx != kMenuBarFontPx) {
+    if (menuFontPx != kMenuBarFontPx || IsUIRtl()) {
         ScaleMenuItemFonts(root, menuFontPx / kMenuBarFontPx);
     }
 

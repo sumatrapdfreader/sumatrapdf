@@ -685,7 +685,7 @@ gp::El* OverlayScrollbarBuild(gp::Ctx* cx, OverlayScrollbar* sb, Str id, int bar
     gpc::PopupMenu* menu = TrackPopup(cx, BuildScrollbarMenu(cx, sb, id));
     sb->popupIdx = menu->state.id.index;
     sb->popupGen = menu->state.id.gen;
-    return gpc::ContextMenu::New(cx, GpuiDup(cx->a, fmt("%s-ctx", id)))->Child(box)->Menu(menu)->IntoEl();
+    return BuildContextMenu(gpc::ContextMenu::New(cx, GpuiDup(cx->a, fmt("%s-ctx", id)))->Child(box)->Menu(menu));
 }
 
 // --- the two bars of a window -----------------------------------------------

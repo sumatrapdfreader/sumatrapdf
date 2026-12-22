@@ -4464,7 +4464,7 @@ static gp::El* MergePagesEl(gp::Ctx* cx, float viewDx, float viewDy) {
     gp::El* pagesWrap = gp::Div(cx->a)->W(gp::kFill)->BoundsOut(&gTool.mergePagesBounds)->Child(pages);
     gTool.mergePopup = menu->state;
     gp::El* pagesWithMenu =
-        gpc::ContextMenu::New(cx, GStrL("merge-ctx"))->Child(pagesWrap)->Menu(TrackPopup(cx, menu))->IntoEl();
+        BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("merge-ctx"))->Child(pagesWrap)->Menu(TrackPopup(cx, menu)));
     pagesWithMenu->OnAction(ActMergeMenu(), gp::ListenTo(gToolView, &PdfToolView::OnMergeMenu));
     return pagesWithMenu;
 }

@@ -838,7 +838,7 @@ static gp::El* FindResultRow(void* user, gp::Ctx* cx, int i) {
     ResultHighlightWords(win, words);
     const FindMatch& fm = win->findMatches[i];
     gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H(u->rowDy)
                       ->ItemsCenter()
@@ -859,7 +859,7 @@ static gp::El* FindResultRow(void* user, gp::Ctx* cx, int i) {
     // stays stable as the rows change (orig's pageColDx)
     TempStr pageStr = win->ctrl ? win->ctrl->GetPageLabelTemp(fm.startPage) : fmt("%d", fm.startPage);
     row->Child(gp::Div(cx->a)
-                   ->FlexRow()
+                   ->FlexRowDir(cx->app)
                    ->JustifyEnd()
                    ->W((float)DpiScale(kFindWinPageColDx))
                    ->Shrink0()
@@ -930,7 +930,7 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     float pad = (float)DpiScale(kFindWinPadding);
     float gap = (float)DpiScale(kFindWinGap);
     gp::El* card = gp::Div(cx->a)->FlexCol()->Gap(gap)->Pad(pad);
-    gp::El* header = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
+    gp::El* header = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
     if (ownWindow) {
         card->W(gp::kFill)->Flex1()->MinH(0);
     } else {
@@ -1002,7 +1002,7 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     card->Child(header);
 
     int nPages = win->ctrl ? std::max(win->ctrl->PageCount(), 1) : 1;
-    gp::El* pagesRow = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
+    gp::El* pagesRow = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
     pagesRow->Child(gp::TextEl(cx->a, GpuiDup(cx->a, fmt(Tr("Limit to pages 1-%d:").s, nPages)))
                         ->Font(13)
                         ->Fg(th.foreground)

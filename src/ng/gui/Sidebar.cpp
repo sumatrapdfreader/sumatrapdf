@@ -1000,6 +1000,12 @@ bool SidebarOnKeyDown(MainWindow* win, int vkey, bool ctrl, bool shift, bool alt
     if (content == SidebarContent::Signatures) {
         return SigOnKeyDown(win, ui, vkey);
     }
+    // Bookmarks follow the document's script, favorites the application.
+    bool rtlTree =
+        content == SidebarContent::Bookmarks ? ui->tocRtl : content == SidebarContent::Favorites && IsUIRtl();
+    if (rtlTree && (vkey == VK_LEFT || vkey == VK_RIGHT)) {
+        vkey = vkey == VK_LEFT ? VK_RIGHT : VK_LEFT;
+    }
     if (content == SidebarContent::Bookmarks) {
         int n = len(ui->tocRows);
         if (n == 0) {
@@ -1631,8 +1637,8 @@ static FavTreeItem* FavRowAt(SidebarUI* ui, intptr_t idx) {
 // orig's tree toggles a node only when the click lands on its +/- box; a click
 // anywhere else on the row navigates. gpui has no way to stop a click from
 // bubbling out of the box, so the row decides from where it was clicked.
-static bool ClickOnChevron(const gp::ClickEvent* ev, int depth) {
-    float localX = ev->x - ev->el.x;
+static bool ClickOnChevron(const gp::ClickEvent* ev, int depth, bool rtl) {
+    float localX = rtl ? ev->el.Right() - ev->x : ev->x - ev->el.x;
     return localX < kRowPadL + (float)depth * kIndentDx + kChevronDx;
 }
 
@@ -1643,7 +1649,7 @@ void SidebarView::OnTocRowClick(SidebarView* self, gp::Ctx* cx, const gp::ClickE
         return;
     }
     TocItem* item = ui->tocRows[(int)rowIdx].item;
-    if (item->child && ClickOnChevron(ev, ui->tocRows[(int)rowIdx].depth)) {
+    if (item->child && ClickOnChevron(ev, ui->tocRows[(int)rowIdx].depth, ui->tocRtl)) {
         item->isOpenToggled = !item->isOpenToggled;
         logf("TocToggle: '%s' expanded %d\n", item->title, (int)item->IsExpanded());
         gp::Notify(cx);
@@ -1739,7 +1745,7 @@ bool SidebarContextMenuFromKey(MainWindow* win, gp::Ctx* cx) {
             ui->tocMenuValid = false;
             float x = kRowPadL + (float)ui->tocRows[i].depth * kIndentDx + kChevronDx;
             const TocRow& r = ui->tocRows[i];
-            OpenPopupMenuAt(cx, ui->tocPopup, x, r.top + r.dy - ui->tocScrollY);
+            OpenPopupMenuAt(cx, ui->tocPopup, ui->tocRtl ? ui->tocView.w - x : x, r.top + r.dy - ui->tocScrollY);
             break;
         }
     } else if (content == SidebarContent::Favorites) {
@@ -1750,7 +1756,8 @@ bool SidebarContextMenuFromKey(MainWindow* win, gp::Ctx* cx) {
             ui->favRightClick = ui->favSel;
             ui->favMenuValid = false;
             float x = kRowPadL + (float)ui->favRows[i].depth * kIndentDx + kChevronDx;
-            OpenPopupMenuAt(cx, ui->favPopup, x, (float)(i + 1) * TreeRowDy() - ui->favScrollY);
+            OpenPopupMenuAt(cx, ui->favPopup, IsUIRtl() ? ui->favView.w - x : x,
+                            (float)(i + 1) * TreeRowDy() - ui->favScrollY);
             break;
         }
     }
@@ -1859,7 +1866,7 @@ void SidebarView::OnFavRowClick(SidebarView* self, gp::Ctx* cx, const gp::ClickE
     // The tree toggles from its +/- box and on a double-click
     if (len(item->children) > 0) {
         bool isDblClick = ev->clickCount > 0 && (ev->clickCount % 2) == 0;
-        if (isDblClick || ClickOnChevron(ev, ui->favRows[(int)rowIdx].depth)) {
+        if (isDblClick || ClickOnChevron(ev, ui->favRows[(int)rowIdx].depth, IsUIRtl())) {
             item->isExpanded = !item->isExpanded;
         }
         gp::Notify(cx);
@@ -2053,7 +2060,7 @@ static gp::El* PaneHeader(MainWindow* win, gp::Ctx* cx, bool selectors, SidebarS
     SidebarApplyDpi(win);
     int iconPx = Ui(win)->viewIconPx;
     gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
+                      ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
                       ->H(std::max(kPaneHeaderDy, (float)iconPx))
                       ->Shrink0()
@@ -2098,7 +2105,13 @@ static gp::El* PaneHeader(MainWindow* win, gp::Ctx* cx, bool selectors, SidebarS
         }
         row->Child(gp::Div(cx->a)->Flex1());
     } else {
-        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, title))->Font(12)->Bold()->Fg(th.mutedFg)->Flex1()->Truncate());
+        row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, title))
+                       ->Font(12)
+                       ->Bold()
+                       ->Fg(th.mutedFg)
+                       ->Flex1()
+                       ->TextStart(cx->app)
+                       ->Truncate());
     }
     row->Child(gpc::Button::New(cx, GpuiDup(cx->a, closeId))
                    ->Icon(gp::IconName::Close)
@@ -2149,12 +2162,20 @@ static Color TreeRowHotColor() {
     return AccentColor(ThemeControlBackgroundColor(), 20);
 }
 
-// the part of a row orig's custom draw fills: from the label to the right
-// edge, not the indent and the expand glyph
-// orig fills the whole row of a selected / current-page item
-// (ResolveTreeFilterItemColors on the item rect); the hot color is the label's
-static gp::El* TreeRowLabelBox(gp::Ctx* cx, gp::El* row, Color bg) {
-    gp::El* box = gp::Div(cx->a)->FlexRow()->Flex1()->MinW(0)->H(gp::kFill)->ItemsCenter()->PadX(2);
+static gp::El* TreeRow(gp::Ctx* cx, int depth, bool rtl) {
+    float indent = kRowPadL + (float)depth * kIndentDx;
+    gp::El* row = gp::Div(cx->a)->W(gp::kFill)->ItemsCenter();
+    return rtl ? row->FlexRowReverse()->PadR(indent)->PadL(6) : row->FlexRow()->PadL(indent)->PadR(6);
+}
+
+// The hover background runs from the label to the trailing edge, leaving the chevron clear.
+static gp::El* TreeRowLabelBox(gp::Ctx* cx, gp::El* row, Color bg, bool rtl) {
+    gp::El* box = gp::Div(cx->a)->Flex1()->MinW(0)->H(gp::kFill)->ItemsCenter()->PadX(2);
+    if (rtl) {
+        box->FlexRowReverse()->TextRight();
+    } else {
+        box->FlexRow();
+    }
     if (bg != kColorUnset) {
         row->Bg(ToGpui(bg));
     } else {
@@ -2166,12 +2187,13 @@ static gp::El* TreeRowLabelBox(gp::Ctx* cx, gp::El* row, Color bg) {
 // orig's tree has the Explorer visual style (SetWindowTheme(hwnd, L"Explorer")),
 // whose expand glyph on Windows 10 / 11 is a chevron in the text color: ">"
 // collapsed, "v" expanded. gpui's chevron icons at 16 px are that size
-static gp::El* RowChevron(gp::Ctx* cx, bool hasChildren, bool expanded, Color col) {
+static gp::El* RowChevron(gp::Ctx* cx, bool hasChildren, bool expanded, Color col, bool rtl) {
     gp::El* box = gp::Div(cx->a)->W(kChevronDx)->H(TreeRowDy())->Shrink0()->ItemsCenter()->PadL(1);
     if (!hasChildren) {
         return box;
     }
-    gp::IconName ic = expanded ? gp::IconName::ChevronDown : gp::IconName::ChevronRight;
+    gp::IconName ic =
+        expanded ? gp::IconName::ChevronDown : (rtl ? gp::IconName::ChevronLeft : gp::IconName::ChevronRight);
     box->Child(gp::IconEl(cx->a, ic, 16)->Fg(ToGpui(col)));
     return box;
 }
@@ -2449,10 +2471,9 @@ static gp::El* BuildThumbPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
                 auto* menu = gpc::PopupMenu::New(cx, GpuiDup(cx->a, fmt("thumb-ocr-menu-%d", pageNo)))->MinW(240);
                 menu->MenuWithAction(ToGpui(Tr("Recognize Text on Selected Pages")), ActThumbOcr(), pageNo);
                 menu->MenuWithAction(ToGpui(Tr("Redo OCR on Selected Pages")), ActThumbRedoOcr(), pageNo);
-                auto* context = gpc::ContextMenu::New(cx, GpuiDup(cx->a, fmt("thumb-ocr-%d", pageNo)))
-                                    ->Child(cell)
-                                    ->Menu(TrackPopup(cx, menu))
-                                    ->IntoEl();
+                auto* context = BuildContextMenu(gpc::ContextMenu::New(cx, GpuiDup(cx->a, fmt("thumb-ocr-%d", pageNo)))
+                                                     ->Child(cell)
+                                                     ->Menu(TrackPopup(cx, menu)));
                 context->OnAction(ActThumbOcr(), gp::ListenTo(ui->view, &SidebarView::OnThumbOcr));
                 context->OnAction(ActThumbRedoOcr(), gp::ListenTo(ui->view, &SidebarView::OnThumbOcr));
                 cell = context;
@@ -2640,13 +2661,8 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
     bool isWrapped = rowDy > TreeRowDy();
     bool isSel = item == ui->tocSel;
     bool isMatch = TocItemIsMultiHighlight(win, item);
-    gp::El* row = gp::Div(cx->a)
-                      ->FlexRow()
-                      ->W(gp::kFill)
+    gp::El* row = TreeRow(cx, depth, ui->tocRtl)
                       ->H(rowDy)
-                      ->ItemsCenter()
-                      ->PadR(6)
-                      ->PadL(kRowPadL + (float)depth * kIndentDx)
                       ->PathClick(GpuiDup(cx->a, fmt("toc-row-%d", i)))
                       ->Cursor(gp::CursorKind::Pointer)
                       ->OnClick(gp::ListenerArg(u->click, i))
@@ -2676,8 +2692,8 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
     if (!(isSel && u->hasFocus) && item->color != kColorUnset) {
         txtCol = item->color;
     }
-    row->Child(RowChevron(cx, item->child != nullptr, item->IsExpanded(), txtCol));
-    gp::El* labelBox = TreeRowLabelBox(cx, row, bgCol);
+    row->Child(RowChevron(cx, item->child != nullptr, item->IsExpanded(), txtCol, ui->tocRtl));
+    gp::El* labelBox = TreeRowLabelBox(cx, row, bgCol, ui->tocRtl);
     gp::Rgba fg = ToGpui(txtCol);
     gp::El* label;
     StrVec filterWords;
@@ -2711,6 +2727,9 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
             label->Italic();
         }
     }
+    if (ui->tocRtl) {
+        label->TextRight();
+    }
     labelBox->Child(label);
     if (gSettings->showTocPageNumbers && win->ctrl && item->pageNo > 0) {
         TempStr pageLabel = win->ctrl->GetPageLabelTemp(item->pageNo);
@@ -2721,11 +2740,8 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
                 pageCol = MkRgb((GetRed(txtCol) * 2 + GetRed(bg)) / 3, (GetGreen(txtCol) * 2 + GetGreen(bg)) / 3,
                                 (GetBlue(txtCol) * 2 + GetBlue(bg)) / 3);
             }
-            labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, pageLabel))
-                                ->Font(TreeFontPx())
-                                ->Fg(ToGpui(pageCol))
-                                ->PadL(8)
-                                ->Shrink0());
+            labelBox->Gap(8)->Child(
+                gp::TextEl(cx->a, GpuiDup(cx->a, pageLabel))->Font(TreeFontPx())->Fg(ToGpui(pageCol))->Shrink0());
         }
     }
     row->Child(labelBox);
@@ -2835,7 +2851,7 @@ static gp::El* BuildTocPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
     gpc::PopupMenu* tocPopup = TrackPopup(cx, PopupFromModel(cx, ui->tocMenu, StrL("toc-ctx-menu"), ActTocMenu()));
     ui->tocPopup = tocPopup->state;
     gp::El* treeBox = gp::Div(cx->a)->FlexCol()->Flex1()->W(gp::kFill)->MinH(0)->Child(scroll);
-    gp::El* body = gpc::ContextMenu::New(cx, GStrL("toc-ctx"))->Child(treeBox)->Menu(tocPopup)->IntoEl();
+    gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("toc-ctx"))->Child(treeBox)->Menu(tocPopup));
     body->OnAction(ActTocMenu(), gp::ListenTo(Ui(win)->view, &SidebarView::OnTocAction));
     pane->Child(body);
     return pane;
@@ -2891,13 +2907,8 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
         FavTreeItem* item = ui->favRows[i].item;
         int depth = ui->favRows[i].depth;
         bool isSel = item == ui->favSel;
-        gp::El* row = gp::Div(cx->a)
-                          ->FlexRow()
-                          ->W(gp::kFill)
+        gp::El* row = TreeRow(cx, depth, IsUIRtl())
                           ->H(TreeRowDy())
-                          ->ItemsCenter()
-                          ->PadR(6)
-                          ->PadL(kRowPadL + (float)depth * kIndentDx)
                           ->PathClick(GpuiDup(cx->a, fmt("fav-row-%d", i)))
                           ->Cursor(gp::CursorKind::Pointer)
                           ->OnClick(gp::ListenerArg(u->click, i))
@@ -2907,8 +2918,8 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
         TreeRowColors(isSel, u->hasFocus, &bgCol, &txtCol);
         gp::Rgba fg = ToGpui(txtCol);
         bool hasChildren = len(item->children) > 0;
-        row->Child(RowChevron(cx, hasChildren, item->isExpanded, txtCol));
-        gp::El* labelBox = TreeRowLabelBox(cx, row, bgCol);
+        row->Child(RowChevron(cx, hasChildren, item->isExpanded, txtCol, IsUIRtl()));
+        gp::El* labelBox = TreeRowLabelBox(cx, row, bgCol, IsUIRtl());
         Str text = item->text;
         int nameLen = item->fileNameLen;
         bool hasName = item->fileNameOffset == 0 && nameLen > 0 && nameLen < len(text);
@@ -2921,11 +2932,21 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
             Str name = Str(text.s, nameLen);
             Str rest = Str(text.s + nameLen, len(text) - nameLen);
             labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, name))->Font(TreeFontPx())->Bold()->Fg(fg)->Shrink0());
-            labelBox->Child(
-                gp::TextEl(cx->a, GpuiDup(cx->a, rest))->Font(TreeFontPx())->Fg(fg)->Flex1()->MinW(0)->Truncate());
+            labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, rest))
+                                ->Font(TreeFontPx())
+                                ->Fg(fg)
+                                ->Flex1()
+                                ->MinW(0)
+                                ->TextStart(cx->app)
+                                ->Truncate());
         } else {
-            labelBox->Child(
-                gp::TextEl(cx->a, GpuiDup(cx->a, text))->Font(TreeFontPx())->Fg(fg)->Flex1()->MinW(0)->Truncate());
+            labelBox->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))
+                                ->Font(TreeFontPx())
+                                ->Fg(fg)
+                                ->Flex1()
+                                ->MinW(0)
+                                ->TextStart(cx->app)
+                                ->Truncate());
         }
         row->Child(labelBox);
         return row;
@@ -2952,7 +2973,7 @@ static gp::El* BuildFavPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot, bool
     gpc::PopupMenu* favPopup = TrackPopup(cx, PopupFromModel(cx, ui->favMenu, StrL("fav-ctx-menu"), ActFavMenu()));
     ui->favPopup = favPopup->state;
     gp::El* treeBox = gp::Div(cx->a)->FlexCol()->Flex1()->W(gp::kFill)->MinH(0)->Child(scroll);
-    gp::El* body = gpc::ContextMenu::New(cx, GStrL("fav-ctx"))->Child(treeBox)->Menu(favPopup)->IntoEl();
+    gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("fav-ctx"))->Child(treeBox)->Menu(favPopup));
     body->OnAction(ActFavMenu(), gp::ListenTo(Ui(win)->view, &SidebarView::OnFavAction));
     pane->Child(body);
 
@@ -3039,12 +3060,12 @@ static gp::El* BuildLayersPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
         Color bgCol, txtCol;
         TreeRowColors(i == u->ui->layerSel, u->hasFocus, &bgCol, &txtCol);
         gp::El* row = gp::Div(cx->a)
-                          ->FlexRow()
+                          ->FlexRowDir(cx->app)
                           ->W(gp::kFill)
                           ->H(TreeRowDy() + 4)
                           ->ItemsCenter()
-                          ->PadR(6)
-                          ->PadL(kRowPadL + (float)layer->depth * kIndentDx)
+                          ->PadE(6, cx->app)
+                          ->PadS(kRowPadL + (float)layer->depth * kIndentDx, cx->app)
                           ->Bg(ToGpui(bgCol));
         Str id = fmt("layer-%d", i);
         Str text = layer->text;
@@ -3253,7 +3274,7 @@ static gp::El* BuildSignaturesPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slo
         TreeRowColors(i == u->ui->sigSel, u->hasFocus, &bgCol, &txtCol);
         gp::El* row = gp::Div(cx->a)
                           ->PathClick(GpuiDup(cx->a, fmt("signature-%d", i)))
-                          ->FlexRow()
+                          ->FlexRowDir(cx->app)
                           ->W(gp::kFill)
                           ->H((float)kSigRowDy)
                           ->Shrink0()

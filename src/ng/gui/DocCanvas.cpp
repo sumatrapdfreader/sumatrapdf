@@ -5058,7 +5058,8 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
     gp::El* canvasWrap = gp::Div(cx->a)->SizeFull()->Child(canvas);
     gpc::PopupMenu* ctxPopup = TrackPopup(cx, CanvasPopupFromModel(cx, Ui(win)->ctxMenu, StrL("canvas-ctx-menu")));
     Ui(win)->ctxPopup = ctxPopup->state;
-    gp::El* canvasBox = gpc::ContextMenu::New(cx, GStrL("canvas-ctx"))->Child(canvasWrap)->Menu(ctxPopup)->IntoEl();
+    gp::El* canvasBox =
+        BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("canvas-ctx"))->Child(canvasWrap)->Menu(ctxPopup));
     canvasBox->OnAction(ActCanvasMenu(), gp::ListenTo(Ui(win)->view, &DocCanvasView::OnMenuAction));
     root->Child(canvasBox);
 

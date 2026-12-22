@@ -67,6 +67,7 @@ void TrackedPopupBounds(gpui::Ctx* cx, Vec<gpui::Bounds>& out);
 // orig's context menus open when the button is released, or from the keyboard,
 // so the wrapped element stops that press (gpui::WindowStopPropagation) and
 // the port opens the popup itself; x / y are relative to the wrapped element
+gpui::El* BuildContextMenu(gpui::component::ContextMenu* context);
 void OpenPopupMenuAt(gpui::Ctx* cx, gpui::Entity<gpui::PopupMenuState> menu, float x, float y);
 bool IsContextClick(gpui::MouseButton button, gpui::Modifiers mods);
 

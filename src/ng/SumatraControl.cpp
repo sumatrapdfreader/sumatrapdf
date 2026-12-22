@@ -991,7 +991,7 @@ static TempStr SidebarLayoutResultTemp(int* exitCodeOut) {
     int bottomX = -1;
     int canvasX = win->canvasRc.x;
     if (topVis || bottomVis) {
-        int sideX = pref ? canvasX + win->canvasRc.dx + kSplitterDx : AppShellFrameBorder(win);
+        int sideX = AppShellSidebarOnRight() ? canvasX + win->canvasRc.dx + kSplitterDx : AppShellFrameBorder(win);
         if (topVis) {
             topX = sideX;
         }
@@ -2880,7 +2880,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
             AppendLayoutRect(out, StrL("favoritesTab"), favAsTab, favAsTab ? canvas : Rect{});
             SidebarContent topContent = tab ? tab->sidebarContent : SidebarContent::Bookmarks;
             int sideX = border;
-            if (sidebarDx > 0 && gSettings && gSettings->sidebarOnRight) {
+            if (sidebarDx > 0 && AppShellSidebarOnRight()) {
                 sideX = canvas.x + canvas.dx + kSplitterDx;
             }
             Rect sideRc{sideX, topDy, sidebarDx, canvas.dy};
@@ -2888,7 +2888,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
             bool floats = AppShellSidebarFloats(win);
             bool sideShown = !floats || win->sidebarOverlayShown;
             if (floats) {
-                bool onRight = gSettings && gSettings->sidebarOnRight;
+                bool onRight = AppShellSidebarOnRight();
                 sideRc = {onRight ? canvas.x + canvas.dx - sidebarDx : canvas.x, canvas.y, sidebarDx, canvas.dy};
             }
             bool topShown = win->uiState.tocVisible && sideShown;

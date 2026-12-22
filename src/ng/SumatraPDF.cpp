@@ -257,6 +257,7 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         return;
     }
     SetCurrentLang(langCode);
+    AppShellSyncDirection();
     // the home page caches its laid-out rows, which carry translated labels
     HomePageInvalidateLayoutCache();
     for (MainWindow* win : gWindows) {
@@ -359,6 +360,7 @@ void UpdateFixedPageScrollbarsVisibility() {
 // ng: AppSettings.cpp is built without MainWindow (its NG_HAS_UI blocks), so
 // the window half of orig's ApplySettingsToOpenWindows() is here
 void ApplySettingsToWindowsUi() {
+    AppShellSyncDirection();
     // keys are bound once at startup; Shortcuts may have changed. Before the
     // menus are rebuilt, so they show the new shortcuts
     AppShellRebindKeys();
@@ -4902,7 +4904,7 @@ static void AdjustFrameForSidebarNow(MainWindow* win, bool show) {
     HWND hwnd = AppShellNativeHwnd(win);
     Rect wr = HwndWindowRect(hwnd);
     Rect work = GetWorkAreaRect(wr, hwnd);
-    bool onRight = gSettings->sidebarOnRight;
+    bool onRight = AppShellSidebarOnRight();
     int dpi = AppShellWindowDpi(win);
 
     if (show) {
@@ -4966,7 +4968,7 @@ static void AdjustFrameForSidebarNow(MainWindow* win, bool show) {
         return;
     }
     Rect work = AppShellWorkArea(win);
-    bool onRight = gSettings->sidebarOnRight;
+    bool onRight = AppShellSidebarOnRight();
     int dpi = AppShellWindowDpi(win);
 
     if (show) {
@@ -7795,9 +7797,6 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ToggleCacheInfoWindow();
             break;
 
-        // ng: orig flips WS_EX_LAYOUTRTL on every window, which gpui has no
-        // equivalent for. What asks IsUIRtl() (text runs, the toolbar and the
-        // sidebar order) flips; the rest of the layout does not
         case CmdDebugToggleDpiOverride:
 #if OS_WIN
             AppShellToggleDpiOverride();
@@ -7806,6 +7805,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdDebugToggleRtl:
             gForceRtl = !gForceRtl;
+            AppShellSyncDirection();
             for (MainWindow* w : gWindows) {
                 RebuildMenuBar(w);
                 w->RedrawAll(true);

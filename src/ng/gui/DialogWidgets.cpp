@@ -94,7 +94,7 @@ gpc::PopupMenu* TrackPopup(gp::Ctx* cx, gpc::PopupMenu* menu) {
     if (!menu || !menu->state.IsValid()) {
         return menu;
     }
-    if (gFitPopup.id == menu->state.id) {
+    if (!gp::LayoutIsRtl(cx->app) && gFitPopup.id == menu->state.id) {
         if (gp::PopupMenuState* st = menu->state.Get(cx)) {
             FitPopupInWindow(cx, st);
         }
@@ -137,6 +137,27 @@ static gpc::SelectState* OpenTrackedSelect(gp::Ctx* cx) {
         }
     }
     return nullptr;
+}
+
+// GPUI positions RTL menus from a window point. When we open a popup
+// ourselves (after selecting the clicked item), we only have local coordinates.
+gp::El* BuildContextMenu(gpc::ContextMenu* context) {
+    gp::Ctx* cx = context->cx;
+    auto* menu = context->menu;
+    if (gp::LayoutIsRtl(cx->app) && menu && gFitPopup.id == menu->state.id) {
+        gFitPopup = {};
+        auto* popup = menu->state.Get(cx);
+        auto* state = context->state.Get(cx);
+        if (state && popup && popup->open) {
+            for (const gp::FocusRect& trigger : cx->win->focusEls) {
+                if (trigger.id == popup->triggerFocus.id) {
+                    state->windowPosition = {trigger.bounds.x + popup->x, trigger.bounds.y + popup->y};
+                    break;
+                }
+            }
+        }
+    }
+    return context->IntoEl();
 }
 
 void OpenPopupMenuAt(gp::Ctx* cx, gp::Entity<gp::PopupMenuState> menu, float x, float y) {

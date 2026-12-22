@@ -1177,10 +1177,8 @@ static gp::El* ToolbarSplitGroup(MainWindow* win, gp::Ctx* cx, int cmdId, gp::El
     DeleteMenuModel(menu);
     split.popup = popup->state;
     gp::El* group = gp::Div(cx->a)->FlexRow()->H((float)tb->rowDy)->Shrink0()->ItemsCenter()->Child(b);
-    return gpc::ContextMenu::New(cx, ocr ? GStrL("tb-ocr-ctx") : GStrL("tb-tts-ctx"))
-        ->Child(group)
-        ->Menu(popup)
-        ->IntoEl();
+    return BuildContextMenu(
+        gpc::ContextMenu::New(cx, ocr ? GStrL("tb-ocr-ctx") : GStrL("tb-tts-ctx"))->Child(group)->Menu(popup));
 }
 
 static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const ToolbarButtonInfo& bi, bool enabled,
