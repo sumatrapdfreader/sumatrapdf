@@ -1439,6 +1439,11 @@ void ReadAloudUpdateAutoScroll(MainWindow* win) {
         return;
     }
 #endif
+    // a link is pressed and opens on button up: scrolling would move it from
+    // under the pointer (and MoveDocBy refuses to)
+    if (win->linkOnLastButtonDown) {
+        return;
+    }
 
     WindowTab* tab = GetReadAloudSourceTab();
     if (!tab || tab->win != win || !tab->readAloudAutoScroll) {
