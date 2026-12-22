@@ -133,6 +133,7 @@ import { testit as htmlRelativeImages } from "./html-relative-images.ts";
 import { testit as pdfTtcFontFaces } from "./pdf-ttc-font-faces.ts";
 import { testit as pdfTounicodeSurrogates } from "./pdf-tounicode-surrogates.ts";
 import { testit as txtChaptersToc } from "./txt-chapters-toc.ts";
+import { testit as comicInfoXml } from "./comicinfo-xml.ts";
 import { testit as pdfAbandonFontCache } from "./pdf-abandon-font-cache.ts";
 import { testit as pdfFormResetAppearance } from "./pdf-form-reset-appearance.ts";
 import { testit as pdfScriptRadioValue } from "./pdf-script-radio-value.ts";
@@ -945,6 +946,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["pdf-ttc-font-faces", pdfTtcFontFaces],
   ["pdf-tounicode-surrogates", pdfTounicodeSurrogates],
   ["txt-chapters-toc", txtChaptersToc],
+  ["comicinfo-xml", comicInfoXml],
   ["pdf-abandon-font-cache", pdfAbandonFontCache],
   ["pdf-form-reset-appearance", pdfFormResetAppearance],
   ["pdf-script-radio-value", pdfScriptRadioValue],

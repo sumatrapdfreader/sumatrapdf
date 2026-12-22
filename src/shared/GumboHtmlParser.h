@@ -23,7 +23,8 @@ TempStr GumboAttributeValueTemp(const GumboNode* node, const char* name);
 
 enum class GumboTextMode {
     Direct,
-    Descendants
+    Descendants,
+    DescendantsWithBreaks // convert <br> to a newline
 };
 
 TempStr GumboTextContentTemp(const GumboNode* node, GumboTextMode mode = GumboTextMode::Direct);

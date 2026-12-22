@@ -116,7 +116,10 @@ TempStr GumboTextContentTemp(const GumboNode* node, GumboTextMode mode) {
         }
         if (child->type == GUMBO_NODE_TEXT || child->type == GUMBO_NODE_WHITESPACE || child->type == GUMBO_NODE_CDATA) {
             sb.Append(Str(child->v.text.text));
-        } else if (mode == GumboTextMode::Descendants && child->type == GUMBO_NODE_ELEMENT) {
+        } else if (mode != GumboTextMode::Direct && child->type == GUMBO_NODE_ELEMENT) {
+            if (mode == GumboTextMode::DescendantsWithBreaks && GumboTagNameIs(child, StrL("br"))) {
+                sb.AppendChar('\n');
+            }
             GumboPushChildren(toVisit, child);
         }
     }
