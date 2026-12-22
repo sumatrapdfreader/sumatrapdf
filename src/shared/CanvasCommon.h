@@ -22,6 +22,7 @@ extern bool gShowFitContentArea;
 Color ColorForPdfPageBox(PdfPageBoxKind kind);
 Point PdfPageBoxLabelPos(const Rect& r, PdfPageBoxKind kind);
 bool IsFullPageImage(DisplayModel* dm, IPageElement* el, int pageNo);
+void ZoomByMouseWheel(MainWindow* win, int delta, Point pt);
 int WheelPageTurnDir(MainWindow* win, int delta, int turnDelta);
 
 template <typename T>

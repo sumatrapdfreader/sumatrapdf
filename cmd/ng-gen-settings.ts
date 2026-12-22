@@ -2426,6 +2426,14 @@ const globalPrefs: Field[] = [
       "current zoom level. If 0 or negative, zooming steps through ZoomLevels instead",
   ),
   field(
+    "ZoomWheelIncrement",
+    Float,
+    0,
+    "percentage per Ctrl+wheel or right-button+wheel notch, e.g. 5 or 2.5. " +
+      "If 0 or negative, the wheel uses ZoomLevels when ZoomIncrement is 0 or negative, " +
+      "and 10% otherwise",
+  ).ver("3.7"),
+  field(
     "FitWidthPercent",
     Int,
     100,
@@ -2761,6 +2769,7 @@ const globalPrefsLayout = [
   "TreeFontSize",
   "UIFontSize",
   "ZoomIncrement",
+  "ZoomWheelIncrement",
   "FitWidthPercent",
   "AIChatSidebarDx",
   "CustomScreenDPI",

@@ -3850,78 +3850,6 @@ static float ScaleZoomBy(MainWindow* win, float factor) {
     return factor * zoomVirt;
 }
 
-static bool gWheelZoomRelative = true;
-
-// we guess this is part of continous zoom action if WM_MOUSEWHEEL
-static bool IsFirstWheelMsg(LARGE_INTEGER& lastTime) {
-    auto currTime = TimeGet();
-    auto elapsedMs = TimeSinceInMs(lastTime);
-    // 150 ms is a heuristic based on looking at logs
-    if (elapsedMs < 150.0) {
-        // logf("IsFirstWheelMsg: no, elapsed: %.f\n", (float)elapsedMs);
-        lastTime = currTime;
-        return false;
-    }
-    // logf("IsFirstWheelMsg: yes, elapsed: %.f\n", (float)elapsedMs);
-    lastTime = currTime;
-    return true;
-}
-
-// this does zooming via mouse wheel (with ctrl or right mouse buttone)
-static void ZoomByMouseWheel(MainWindow* win, WPARAM wp) {
-    // don't show the context menu when zooming with the right mouse-button down
-    win->dragStartPending = false;
-    // Stop smooth scroll when zooming — y offsets are no longer meaningful.
-    StopSmoothScroll(win);
-
-    short delta = GET_WHEEL_DELTA_WPARAM(wp);
-    Point pt = HwndGetCursorPos(win->hwndCanvas);
-    float newZoom;
-    float factor = 0;
-    // when ZoomIncrement is zero/negative, zoom must step through ZoomLevels (issue #5662)
-    bool discreteWheelZoom = !gWheelZoomRelative || gSettings->zoomIncrement <= 0;
-    if (discreteWheelZoom) {
-        newZoom = win->ctrl->GetNextZoomStep(delta < 0 ? kZoomMin : kZoomMax);
-        bool smartZoom = false; // Note: if true will prioritze selection
-        SmartZoom(win, newZoom, &pt, smartZoom);
-        return;
-    }
-
-    static LARGE_INTEGER lastWheelMsgTime{};
-    static int accumDelta = 0;
-    static float initialZoomVritual = 0;
-
-    if (IsFirstWheelMsg(lastWheelMsgTime)) {
-        initialZoomVritual = win->ctrl->GetZoomVirtual(true);
-        accumDelta = 0;
-    }
-
-    // special case the value coming from pinch gensture on thinkpad touchpad
-    // WHEEL_DELTA is 120, which is too fast, so we slow down zooming
-    // 10 is heuristic
-    if (delta == WHEEL_DELTA) {
-        delta = 10;
-    } else if (delta == -WHEEL_DELTA) {
-        delta = -10;
-    }
-
-    accumDelta += delta;
-    // calc zooming factor as centered around 1.f (1 is no change, > 1 is zoom in, < 1 is zoom out)
-    // from delta values that are centered around 0
-    bool negative = accumDelta < 0;
-
-    factor = (float)std::abs(accumDelta) / 100.F;
-    factor = 1.F + factor;
-    if (negative) {
-        factor = 1.F / factor;
-    }
-    newZoom = initialZoomVritual * factor;
-    bool smartZoom = false; // Note: if true will prioritze selection
-    SmartZoom(win, newZoom, &pt, smartZoom);
-
-    // logf("delta: %d, accumDelta: %d, factor: %f, newZoom: %f\n", delta, accumDelta, factor, newZoom);
-}
-
 // Where the view is headed vertically. A smooth wheel scroll moves the view on
 // a timer and OnVScroll deliberately doesn't hand the pending position to the
 // scrollbar (the thumb would run ahead of the view), so GetScrollPos() still
@@ -4098,7 +4026,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
     bool isRightButton = (LOWORD(wp) & MK_RBUTTON) || IsRightButtonPressed();
     bool isZooming = isCtrl || isRightButton;
     if (isZooming) {
-        ZoomByMouseWheel(win, wp);
+        ZoomByMouseWheel(win, GET_WHEEL_DELTA_WPARAM(wp), HwndGetCursorPos(win->hwndCanvas));
         return 0;
     }
     wp = MaybeInvertWheel(wp);

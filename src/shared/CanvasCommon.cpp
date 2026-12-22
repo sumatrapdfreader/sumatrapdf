@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/GuessFileType.h"
+#include "base/Timer.h"
 
 #include "gui/UIModels.h"
 
@@ -458,6 +459,47 @@ bool IsFullPageImage(DisplayModel* dm, IPageElement* el, int pageNo) {
     RectF imgRc = el->GetRect();
     float imgArea = imgRc.dx * imgRc.dy;
     return imgArea >= 0.8f * pageArea;
+}
+
+void ZoomByMouseWheel(MainWindow* win, int delta, Point pt) {
+    StopSmoothScroll(win);
+    win->dragStartPending = false; // suppress the context menu after right-button zoom
+
+    float step = gSettings->zoomWheelIncrement;
+    bool customStep = isfinite(step) && step > 0;
+    if (!customStep) {
+        // Preserve ZoomLevels (#5662) and the old relative wheel step unless overridden.
+        if (gSettings->zoomIncrement <= 0) {
+            float zoom = win->ctrl->GetNextZoomStep(delta < 0 ? kZoomMin : kZoomMax);
+            SmartZoom(win, zoom, &pt, false);
+            return;
+        }
+        step = 10;
+    }
+
+    // Events less than 150 ms apart are one gesture, relative to its starting zoom.
+    static TimeStamp lastWheelMsgTime{};
+    static u64 tabId = 0;
+    static float initialZoom = 0;
+    static double percent = 0;
+    auto* tab = win->CurrentTab();
+    if (tabId != tab->lifetimeId || TimeSinceInMs(lastWheelMsgTime) >= 150.0) {
+        tabId = tab->lifetimeId;
+        initialZoom = win->ctrl->GetZoomVirtual(true);
+        percent = 0;
+    }
+    lastWheelMsgTime = TimeGet();
+
+    // Both apps report a full notch as 120. Keep fine touchpad deltas unchanged.
+    constexpr int notch = 120;
+    if (delta == notch || delta == -notch || (customStep && delta % notch == 0)) {
+        percent += (delta / notch) * (double)step;
+    } else {
+        percent += delta;
+    }
+    double factor = 1.0 + std::abs(percent) / 100.0;
+    double zoom = percent < 0 ? initialZoom / factor : initialZoom * factor;
+    SmartZoom(win, (float)std::clamp(zoom, (double)kZoomMin, (double)kZoomMax), &pt, false);
 }
 
 // accumulates wheel travel; 1 to turn to the previous page, -1 to the next, 0 to stay

@@ -1429,49 +1429,6 @@ static void WheelTurnPage(MainWindow* win, int dir) {
     win->wheelAccumDelta = 0;
 }
 
-// this does zooming via mouse wheel (with ctrl or the right mouse button)
-static void ZoomByMouseWheel(MainWindow* win, int delta, Point pt) {
-    StopSmoothScroll(win);
-    win->dragStartPending = false;
-    // when ZoomIncrement is zero/negative, zoom must step through ZoomLevels (issue #5662)
-    bool discreteWheelZoom = gSettings->zoomIncrement <= 0;
-    if (discreteWheelZoom) {
-        float newZoom = win->ctrl->GetNextZoomStep(delta < 0 ? kZoomMin : kZoomMax);
-        SmartZoom(win, newZoom, &pt, false);
-        return;
-    }
-
-    static TimeStamp lastWheelMsgTime{};
-    static bool hadWheelMsg = false;
-    static int accumDelta = 0;
-    static float initialZoomVirtual = 0;
-
-    // 150 ms is a heuristic: a wheel event that soon after the last one
-    // continues the same zoom gesture
-    if (!hadWheelMsg || TimeSinceInMs(lastWheelMsgTime) >= 150.0) {
-        initialZoomVirtual = win->ctrl->GetZoomVirtual(true);
-        accumDelta = 0;
-    }
-    lastWheelMsgTime = TimeGet();
-    hadWheelMsg = true;
-
-    // special case the value coming from a touchpad pinch: WHEEL_DELTA is too
-    // fast, so slow the zoom down (10 is a heuristic)
-    if (delta == kWheelDelta) {
-        delta = 10;
-    } else if (delta == -kWheelDelta) {
-        delta = -10;
-    }
-    accumDelta += delta;
-    bool negative = accumDelta < 0;
-    float factor = (float)std::abs(accumDelta) / 100.F;
-    factor = 1.F + factor;
-    if (negative) {
-        factor = 1.F / factor;
-    }
-    SmartZoom(win, initialZoomVirtual * factor, &pt, false);
-}
-
 // whether a wheel notch in Fit Content should flip a whole page instead of
 // scrolling. Always in the non-continuous modes
 static bool FitContentWheelFlipsPage(DisplayModel* dm) {

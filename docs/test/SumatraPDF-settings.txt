@@ -121,6 +121,7 @@ TabsMru = false
 CtrlTabSimple = false
 ZoomLevels = 
 ZoomIncrement = 0
+ZoomWheelIncrement = 0
 FitWidthPercent = 100
 
 FixedPageUI [

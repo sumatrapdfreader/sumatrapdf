@@ -1310,6 +1310,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, ctrlTabSimple), SettingType::Bool, false},
     {offsetof(Settings, zoomLevels), SettingType::FloatArray, (intptr_t)""},
     {offsetof(Settings, zoomIncrement), SettingType::Float, (intptr_t)"0"},
+    {offsetof(Settings, zoomWheelIncrement), SettingType::Float, (intptr_t)"0"},
     {offsetof(Settings, fitWidthPercent), SettingType::Int, 100},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, fixedPageUI), SettingType::Struct, (intptr_t)&gFixedPageUIInfo},
@@ -1422,15 +1423,15 @@ const StructInfo gSettingsInfo = {
     "th\0TabsEqualWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMidd"
     "leDy\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontSize\0DisableAntiA"
     "lias\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionT"
-    "oolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0FitWidthPercent\0\0FixedPageUI"
-    "\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0"
-    "\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0Tra"
-    "nslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0Selection"
-    "Handlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI"
-    "\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowSho"
-    "wNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWindowPos\0Annotati"
-    "onsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdat"
-    "es\0OnlineApiKey\0OnlineServer\0\0",
+    "oolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidthPer"
+    "cent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBui"
+    "ld\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0Tr"
+    "anslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fulls"
+    "creen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0Deb"
+    "ugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0Ann"
+    "otationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWi"
+    "ndowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinP"
+    "os\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu, PostScript or DVI file uses page "
     "1 — taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content or percent like 100%\0if "
@@ -1611,25 +1612,26 @@ const StructInfo gSettingsInfo = {
     "switch to the next / previous tab in tab-strip order (the behavior before version 3.6) instead of showing the tab "
     "switcher\0sequence of zoom levels when zooming in/out; values must lie between 8.33 and 1000000 (the largest one "
     "becomes the maximum zoom, which is 6400 by default)\0how much a single zoom in / zoom out step changes the zoom, "
-    "as a percentage of the current zoom level. If 0 or negative, zooming steps through ZoomLevels instead\0Fit Width "
-    "(and Fit Visible) fit the pages to this percentage of the window's width, centered: e.g. 40 to read in the middle "
-    "of a wide screen. 20 to 100\0\0customization options for PDF, XPS, DjVu and PostScript UI\0\0customization "
-    "options for the ebook UI (EPUB, MOBI, FB2, PDB and plain text). text and page colors are FixedPageUI.TextColor "
-    "and BackgroundColor\0\0customization options for Comic Book UI\0\0customization options for image files "
-    "UI\0\0customization options for CHM UI. UseFixedPageUI switches to the PDF-style view; FontName applies to that "
-    "view\0\0customization options for Markdown UI. If UseFixedPageUI is true, MuPDF is used; otherwise WebView2 "
-    "browser view is used when available\0\0customization options for HTML UI. If UseFixedPageUI is true, MuPDF is "
-    "used; otherwise WebView2 browser view is used when available\0\0settings for the Claude Code chat "
-    "sidebar\0\0settings for the Grok Build chat sidebar\0\0settings for the OpenAI Codex chat sidebar\0\0settings for "
-    "the Antigravity chat sidebar\0\0settings for an OpenAI-compatible Chat Completions provider\0\0appearance of the "
-    "AI chat sidebar, shared by all backends\0\0width of the AI chat sidebar (0 = use default); shared by Claude Code, "
-    "Grok Build, and OpenAI Codex (internal)\0\0target language of Translate Selection, as an English language name "
-    "such as Korean. Translate Selection also saves the language picked in its dialog here\0remembered source language "
-    "for selection translation; empty means Auto\0remembered engine for Translate Selection: Google, DeepL, Grok "
-    "Build, Claude Code, OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set "
-    "in CustomAI\0model that Claude Code uses for Translate Selection. The AI chat panel uses "
-    "ClaudeCode.Model\0\0default values for annotations in PDF documents\0\0list of additional external viewers for "
-    "various file types. See [docs for more "
+    "as a percentage of the current zoom level. If 0 or negative, zooming steps through ZoomLevels instead\0percentage "
+    "per Ctrl+wheel or right-button+wheel notch, e.g. 5 or 2.5. If 0 or negative, the wheel uses ZoomLevels when "
+    "ZoomIncrement is 0 or negative, and 10% otherwise\0Fit Width (and Fit Visible) fit the pages to this percentage "
+    "of the window's width, centered: e.g. 40 to read in the middle of a wide screen. 20 to 100\0\0customization "
+    "options for PDF, XPS, DjVu and PostScript UI\0\0customization options for the ebook UI (EPUB, MOBI, FB2, PDB and "
+    "plain text). text and page colors are FixedPageUI.TextColor and BackgroundColor\0\0customization options for "
+    "Comic Book UI\0\0customization options for image files UI\0\0customization options for CHM UI. UseFixedPageUI "
+    "switches to the PDF-style view; FontName applies to that view\0\0customization options for Markdown UI. If "
+    "UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when available\0\0customization "
+    "options for HTML UI. If UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when "
+    "available\0\0settings for the Claude Code chat sidebar\0\0settings for the Grok Build chat sidebar\0\0settings "
+    "for the OpenAI Codex chat sidebar\0\0settings for the Antigravity chat sidebar\0\0settings for an "
+    "OpenAI-compatible Chat Completions provider\0\0appearance of the AI chat sidebar, shared by all backends\0\0width "
+    "of the AI chat sidebar (0 = use default); shared by Claude Code, Grok Build, and OpenAI Codex "
+    "(internal)\0\0target language of Translate Selection, as an English language name such as Korean. Translate "
+    "Selection also saves the language picked in its dialog here\0remembered source language for selection "
+    "translation; empty means Auto\0remembered engine for Translate Selection: Google, DeepL, Grok Build, Claude Code, "
+    "OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set in CustomAI\0model "
+    "that Claude Code uses for Translate Selection. The AI chat panel uses ClaudeCode.Model\0\0default values for "
+    "annotations in PDF documents\0\0list of additional external viewers for various file types. See [docs for more "
     "information](https://www.sumatrapdfreader.org/docs/Customize-external-viewers)\0\0customization options for how "
     "forward search results are shown (used from LaTeX editors)\0\0these override the default settings in the Print "
     "dialog\0\0options for fullscreen mode\0\0list of handlers for selected text, shown in context menu when text "
@@ -1657,7 +1659,7 @@ const StructInfo gSettingsInfo = {
     "empty value means the public SumatraPDF Web site. The dialog does not edit it.\0\0Settings below are not "
     "recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 220);
+static_assert(dimof(gSettingsFields) == 221);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

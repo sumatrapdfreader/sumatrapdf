@@ -1305,6 +1305,10 @@ struct Settings {
     // percentage of the current zoom level. If 0 or negative, zooming
     // steps through ZoomLevels instead
     float zoomIncrement;
+    // percentage per Ctrl+wheel or right-button+wheel notch, e.g. 5 or
+    // 2.5. If 0 or negative, the wheel uses ZoomLevels when ZoomIncrement
+    // is 0 or negative, and 10% otherwise
+    float zoomWheelIncrement;
     // Fit Width (and Fit Visible) fit the pages to this percentage of the
     // window's width, centered: e.g. 40 to read in the middle of a wide
     // screen. 20 to 100
