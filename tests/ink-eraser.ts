@@ -235,6 +235,23 @@ export async function testit(): Promise<void> {
     // the whole drag is one undo step
     await invoke(client, "CmdUndo");
     s = await waitFor(client, (s) => s.annotations === 4, "one undo did not bring back all three strokes");
+    // undo and redo leave the tool on, so the next drag erases again
+    if (!s.eraserActive || s.erasing) {
+      throw new Error(`ink-eraser: undo ended the eraser\n${s.raw}`);
+    }
+    await invoke(client, "CmdRedo");
+    s = await waitFor(client, (s) => s.annotations === 1, "redo did not erase the three strokes again");
+    if (!s.eraserActive) {
+      throw new Error(`ink-eraser: redo ended the eraser\n${s.raw}`);
+    }
+    await invoke(client, "CmdUndo");
+    await waitFor(client, (s) => s.annotations === 4, "the second undo did not bring back all three strokes");
+    await mouseDown(client, canvas, start);
+    await mouseDrag(client, canvas, end);
+    await mouseUp(client, canvas, end);
+    s = await waitFor(client, (s) => s.annotations === 1, "a drag after undo did not erase");
+    await invoke(client, "CmdUndo");
+    s = await waitFor(client, (s) => s.annotations === 4, "undo after the second drag did not bring back the strokes");
 
     await state(client, ["cancel-ink", 0, 0]);
     s = await waitFor(client, (s) => !s.eraserActive, "Esc did not end the eraser");
