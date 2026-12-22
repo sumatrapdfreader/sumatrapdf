@@ -439,8 +439,8 @@ static void DrawFavItemText(TreeView::CustomDrawEvent* ev, MainWindow* win) {
     Color bgCol, txtCol;
     ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
     GfxHdc gfx(hdc);
-    DrawTreeItemFilterHighlight(&gfx, labelRect, fti->text, words, bgCol, txtCol, tv->GetFont(), fti->fileNameOffset,
-                                fti->fileNameLen);
+    DrawTreeItemFilterHighlight(&gfx, labelRect, fti->text, words, bgCol, txtCol, tv->GetFont(), true,
+                                fti->fileNameOffset, fti->fileNameLen);
     if ((cd->uItemState & CDIS_FOCUS) && isSelected && hasFocus) {
         gfx.DrawFocusRect(labelRect);
     }

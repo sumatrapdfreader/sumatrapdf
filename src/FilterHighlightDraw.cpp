@@ -185,7 +185,8 @@ static Size MeasureStyledTextPrefix(Gfx* gfx, Str text, int prefixLen, PlatformF
 // the tree's font (WM_GETFONT) so extents match the control's text; pass nullptr
 // to keep the HDC font.
 void DrawTreeItemFilterHighlight(Gfx* gfx, Rect labelRect, Str text, const StrVec& filterWords, Color bgCol,
-                                 Color txtCol, PlatformFont* font, int boldTextOffset, int boldTextLen) {
+                                 Color txtCol, PlatformFont* font, bool clearLabel, int boldTextOffset,
+                                 int boldTextLen) {
     // TreeView has already painted the row. We repaint only the text label:
     // solid bg (selection or window) so themed double-draw artifacts go away,
     // yellow/accent underlays for each match word, then the string in runs so
@@ -263,11 +264,14 @@ void DrawTreeItemFilterHighlight(Gfx* gfx, Rect labelRect, Str text, const StrVe
         textTop = std::max(textTop, labelRect.y);
     }
 
-    // clear label so we do not stack on top of the control's text
+    // Favorites still has the native label here. Bookmarks already cleared
+    // the whole row and may have painted a themed hover background (#6748).
     if (hasBold) {
         labelRect.dx = std::max(labelRect.dx, sizeFull.dx);
     }
-    gfx->FillRect(labelRect, bgCol);
+    if (clearLabel) {
+        gfx->FillRect(labelRect, bgCol);
+    }
 
     Color highlightCol = FilterMatchBgColor(bgCol);
     for (int i = 0; i < nRanges; i++) {

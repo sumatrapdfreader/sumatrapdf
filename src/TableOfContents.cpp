@@ -6,6 +6,7 @@
 #include "base/File.h"
 #include "base/UITask.h"
 #include "base/Win.h"
+#include <vssym32.h>
 
 #include "gui/UIModels.h"
 #include "gui/Layout.h"
@@ -976,6 +977,15 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
 
     Rect drawRect = ToRect(drawRc);
     gfx.FillRect(drawRect, bgCol);
+    // Restore the Explorer hover background we just cleared along with the native
+    // title. Use the whole row for the theme bounds but leave the tree glyphs alone.
+    if (!isSelected && (cd->uItemState & CDIS_HOT)) {
+        if (HTHEME theme = OpenThemeData(tv->hwnd, L"TreeView")) {
+            RECT row = ToRECT(itemRect);
+            DrawThemeBackground(theme, hdc, TVP_TREEITEM, TREIS_HOT, &row, &drawRc);
+            CloseThemeData(theme);
+        }
+    }
 
     Rect titleRect = drawRect;
     titleRect.dx = std::max(0, titleRect.dx - pageReserve);
@@ -987,7 +997,7 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
         Rect wrapRect = {titleRect.x, drawRect.y + pad, titleRect.dx, drawRect.dy - pad};
         gfx.DrawText(tocItem->title, wrapRect, gfxTextWrap | gfxTextEllipsis, font, txtCol);
     } else if (filterActive) {
-        DrawTreeItemFilterHighlight(&gfx, titleRect, tocItem->title, words, bgCol, txtCol, font);
+        DrawTreeItemFilterHighlight(&gfx, titleRect, tocItem->title, words, bgCol, txtCol, font, false);
     } else {
         gfx.DrawText(tocItem->title, titleRect, gfxTextVCenter | gfxTextEllipsis, font, txtCol);
     }
