@@ -411,6 +411,7 @@ import { testit as issue6737 } from "./issue-6737.ts";
 import { testit as issue6738 } from "./issue-6738.ts";
 import { testit as issue6745 } from "./issue-6745.ts";
 import { testit as issue6748 } from "./issue-6748.ts";
+import { testit as issue6749 } from "./issue-6749.ts";
 import { testit as findHistoryAltDown } from "./find-history-alt-down.ts";
 import { testit as issue1699 } from "./issue-1699.ts";
 import { testit as issue3585 } from "./issue-3585.ts";
@@ -1445,6 +1446,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("tool-grep"),
   ["issue-6745", issue6745],
   ["issue-6748", issue6748],
+  ["issue-6749", issue6749],
   ["insert-image-reload", insertImageReload],
   ["appdata-invalid-dir", appdataInvalidDir],
   ["merge-close-paint", mergeClosePaint],

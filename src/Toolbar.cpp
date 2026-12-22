@@ -2981,13 +2981,13 @@ void RebuildToolbarsForLayout() {
 // canvas rectangle in frame-client coordinates
 Rect ToolbarCanvasRectInFrame(MainWindow* win) {
     Rect rc = HwndWindowRect(win->hwndCanvas);
-    Point tl = HwndScreenToClient(win->hwndFrame, rc.TL());
-    return {tl, rc.Size()};
+    // Map both edges so a mirrored frame gets the correct left edge (#6749).
+    return HwndMapRectToWindow(rc, HWND_DESKTOP, win->hwndFrame);
 }
 
 // a screen point in frame-client coordinates
 Point ToolbarScreenToFrame(MainWindow* win, Point pt) {
-    return HwndScreenToClient(win->hwndFrame, pt);
+    return HwndMapWindowPoint(HWND_DESKTOP, win->hwndFrame, pt);
 }
 
 // repaint what the overlay toolbar was covering after it hides
