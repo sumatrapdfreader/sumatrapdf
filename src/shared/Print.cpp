@@ -2278,14 +2278,14 @@ static void ApplyPrintSettings(Printer* printer, Str settings, int pageCount, Ve
             if (to < 0) {
                 to = pageCount + to + 1;
             }
-            pr.nFromPage = limitValue((DWORD)from, (DWORD)1, (DWORD)pageCount);
-            pr.nToPage = limitValue((DWORD)to, (DWORD)1, (DWORD)pageCount);
+            pr.nFromPage = (DWORD)limitValue(from, 1, pageCount);
+            pr.nToPage = (DWORD)limitValue(to, 1, pageCount);
             VecAppend(ranges, pr);
         } else if (!str::IsNull(str::Parse(s, "%d%$", &val))) {
             if (val < 0) {
                 val = pageCount + val + 1;
             }
-            pr.nFromPage = pr.nToPage = limitValue((DWORD)val, (DWORD)1, (DWORD)pageCount);
+            pr.nFromPage = pr.nToPage = (DWORD)limitValue(val, 1, pageCount);
             VecAppend(ranges, pr);
         } else if (str::EqI(s, StrL("even"))) {
             advanced.range = PrintRangeAdv::Even;
