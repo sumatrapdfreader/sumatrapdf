@@ -1,18 +1,36 @@
 // Test for https://github.com/sumatrapdfreader/sumatrapdf/issues/4967
 //
-// Verifies -print-settings "last" and "-1" print only the final page via
-// Microsoft Print to PDF.
+// Check the selected pages and their order for last-page and negative ranges.
 //
 // Run:  bun tests/issue-4967.ts [--no-build]
 
-import { rmSync } from "node:fs";
+import { strict as assert } from "node:assert";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { runStandalone } from "./util.ts";
+import { EXE, runStandalone, tmpPath } from "./util.ts";
 import { pdfPageCount, requirePrintToPdf, runPrintToPdf, tempPrintOutput, writeMultiPagePdf } from "./print-util.ts";
 
 const FIXTURE = join(tmpdir(), "sumatra-issue-4967.pdf");
 const PAGES = ["Page 1", "Page 2", "Page 3"];
+
+// Print to PDF can rasterize text. Compare each page to the all-pages print.
+function printedPages(settings: string) {
+  const out = tempPrintOutput("4967");
+  const bmp = tmpPath("issue-4967.bmp");
+  try {
+    const res = runPrintToPdf(FIXTURE, out, settings);
+    if (!res.ok) throw new Error(`${settings}: print failed (exit ${res.exitCode})`);
+    return Array.from({ length: pdfPageCount(out) }, (_, i) => {
+      const r = Bun.spawnSync([EXE, "cli", "render", out, "-o", bmp, "--dpi", "72", "--pages", String(i + 1)]);
+      assert.equal(r.exitCode, 0, r.stderr.toString());
+      return Bun.hash(readFileSync(bmp));
+    });
+  } finally {
+    rmSync(bmp, { force: true });
+    rmSync(out, { force: true });
+  }
+}
 
 export async function testit(): Promise<void> {
   requirePrintToPdf();
@@ -22,27 +40,20 @@ export async function testit(): Promise<void> {
       throw new Error(`fixture should have ${PAGES.length} pages`);
     }
 
-    for (const c of [
-      { name: "last", settings: "last" },
-      { name: "-1", settings: "-1" },
-    ]) {
-      const out = tempPrintOutput(`4967-${c.name}`);
-      const res = runPrintToPdf(FIXTURE, out, c.settings);
-      if (!res.ok) {
-        throw new Error(`${c.name}: print failed (exit ${res.exitCode})`);
-      }
-      if (pdfPageCount(out) !== 1) {
-        throw new Error(`${c.name}: expected 1 printed page, got ${pdfPageCount(out)}`);
-      }
+    const all = printedPages("");
+    assert.equal(all.length, PAGES.length);
+    assert.equal(new Set(all).size, PAGES.length, "control pages must be distinct");
+    for (const [settings, expected] of [
+      ["last", [3]],
+      ["-1", [3]],
+      // #6751: counting back past the start clamps to page 1.
+      ["-20", [1]],
+      ["-20--1", [1, 2, 3]],
+      ["2--20", [2, 1]],
+    ] as const) {
+      const pages = printedPages(settings).map((hash) => all.indexOf(hash) + 1);
+      assert.deepEqual(pages, expected, settings);
     }
-
-    const allOut = tempPrintOutput("4967-all");
-    const allRes = runPrintToPdf(FIXTURE, allOut, "");
-    if (!allRes.ok || pdfPageCount(allOut) !== PAGES.length) {
-      throw new Error("control print of all pages failed");
-    }
-
-    console.log("PASS issue-4967: last-page print settings work");
   } finally {
     rmSync(FIXTURE, { force: true });
   }
