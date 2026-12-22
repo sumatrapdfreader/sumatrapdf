@@ -597,7 +597,7 @@ void LoadTocTree(MainWindow* win) {
     tab->currToc = nullptr;
     SidebarSetTocFilterText(win, StrL(""));
 
-    auto* tocTree = LoadTocWithFavorites(tab);
+    auto* tocTree = LoadSidebarToc(tab);
     if (!tocTree || !tocTree->root) {
         return;
     }
@@ -609,7 +609,7 @@ void LoadTocTree(MainWindow* win) {
     // alphabetic characters are in a right-to-left script
     int l2r = 0, r2l = 0;
     TocItem* first = tocTree->root->child;
-    TocItem* outline = tab->tocWithFavorites ? first->next : first;
+    TocItem* outline = HasTocFavoritesGroup(tocTree) ? first->next : first;
     GetLeftRightCounts(outline ? outline : first, l2r, r2l);
     SidebarSetTocRtl(win, r2l > l2r);
 
@@ -670,7 +670,7 @@ void RefreshTocFavorites(MainWindow* win) {
         return;
     }
     FileState* fs = GetFavByFilePath(tab->ctrl->GetFilePath());
-    if (!tab->tocWithFavorites && (!fs || len(*fs->favorites) == 0)) {
+    if (!HasTocFavoritesGroup(tab->sidebarToc) && (!fs || len(*fs->favorites) == 0)) {
         return;
     }
     UpdateTocExpansionState(tab->tocState, win, tab->currToc);

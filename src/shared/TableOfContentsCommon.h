@@ -4,7 +4,8 @@
 // --- shared by TableOfContentsCommon.cpp and each app's TableOfContents.cpp ---
 
 IPageDestination* SnapshotDestForDeferredNav(IPageDestination* dest, int tocPageNo);
-TocTree* LoadTocWithFavorites(WindowTab*);
+bool HasTocFavoritesGroup(TocTree* tree);
+TocTree* LoadSidebarToc(WindowTab*);
 bool FollowTocFavorite(MainWindow*, IPageDestination*);
 IPageDestination* NewTocFavoriteDest(Str storedPage, PointF scrollPos, int page);
 bool IsTocFavoriteDest(IPageDestination*);

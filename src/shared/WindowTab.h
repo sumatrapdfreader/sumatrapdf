@@ -126,9 +126,9 @@ struct WindowTab {
     // list of rectangles of the last rectangular, text or image selection
     // (split by page, in user coordinates)
     Vec<SelectionOnPage>* selectionOnPage = nullptr;
-    TocTree* currToc = nullptr;          // controller tree or tocWithFavorites
-    TocTree* tocWithFavorites = nullptr; // owned sidebar copy
-    TabState* tabState = nullptr;        // when lazy loading
+    TocTree* currToc = nullptr;    // controller tree or sidebarToc
+    TocTree* sidebarToc = nullptr; // owned sidebar copy
+    TabState* tabState = nullptr;  // when lazy loading
     Annotation* selectedAnnotation = nullptr;
     // selected from the Annotations list: no property row over the page, it
     // would cover the text being read (#6675). A canvas click brings it back.

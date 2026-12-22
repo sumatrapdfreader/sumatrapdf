@@ -205,7 +205,7 @@ WindowTab::~WindowTab() {
     watcher = nullptr;
     delete selectionOnPage;
     delete ocrBatchReport;
-    delete tocWithFavorites;
+    delete sidebarToc;
     HexViewFree(hex);
     hex = nullptr;
 #if !defined(SUMATRA_NG)

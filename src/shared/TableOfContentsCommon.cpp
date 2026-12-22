@@ -65,6 +65,11 @@ void ToggleSidebar(MainWindow* win) {
 
 static Kind kindTocFavorite = "TocFavorite";
 constexpr int kTocFavoritesGroupId = INT32_MIN;
+constexpr int kTocAttachmentsGroupId = INT32_MIN + 1;
+
+bool HasTocFavoritesGroup(TocTree* tree) {
+    return tree && tree->root && tree->root->child && tree->root->child->id == kTocFavoritesGroupId;
+}
 
 static bool IsTocFavorite(TocItem* item) {
     return item && (item->id == kTocFavoritesGroupId || (item->dest && item->dest->GetKind() == kindTocFavorite));
@@ -275,30 +280,21 @@ static TocItem* CopyTocItem(TocItem* item) {
     return copy;
 }
 
-static void CopyTocChildren(TocItem* parent, TocItem* item, TocItem** next) {
-    for (; item; item = item->next) {
+static TocItem** CopyTocChildren(TocItem* parent, TocItem* item, TocItem** next, TocItem* stop = nullptr) {
+    for (; item != stop; item = item->next) {
         TocItem* copy = CopyTocItem(item);
         copy->parent = parent;
         *next = copy;
         next = &copy->next;
         CopyTocChildren(copy, item->child, &copy->child);
     }
+    return next;
 }
 
-TocTree* LoadTocWithFavorites(WindowTab* tab) {
-    delete tab->tocWithFavorites;
-    tab->tocWithFavorites = nullptr;
-    TocTree* original = tab->ctrl ? tab->ctrl->GetToc() : nullptr;
-    FileState* fs = TocFavoriteState(tab);
-    if (!fs || len(*fs->favorites) == 0) {
-        return original;
-    }
-
-    TocItem* root = AllocTocItem(nullptr, {}, -1);
+static TocItem* MakeFavoritesGroup(FileState* fs) {
     TocItem* group = AllocTocItem(nullptr, Tr("Favorites"), -1);
     group->id = kTocFavoritesGroupId;
     group->isOpenDefault = true;
-    root->child = group;
     TocItem** next = &group->child;
     for (Favorite* fav : *fs->favorites) {
         int page = ParseStoredPagePos(fav->pageNo).pageNo;
@@ -308,11 +304,42 @@ TocTree* LoadTocWithFavorites(WindowTab* tab) {
         *next = item;
         next = &item->next;
     }
-    if (original && original->root) {
-        CopyTocChildren(nullptr, original->root->child, &group->next);
+    return group;
+}
+
+// PDF and OFD engines append attachments after the outline, including generated headings.
+// Group them only in the sidebar so the engine's bookmark IDs and attachment indices stay intact.
+TocTree* LoadSidebarToc(WindowTab* tab) {
+    delete tab->sidebarToc;
+    tab->sidebarToc = nullptr;
+    TocTree* original = tab->ctrl ? tab->ctrl->GetToc() : nullptr;
+    TocItem* first = original && original->root ? original->root->child : nullptr;
+    TocItem* attachments = first;
+    while (attachments && (!attachments->dest || attachments->dest->GetKind() != kindDestinationAttachment)) {
+        attachments = attachments->next;
     }
-    tab->tocWithFavorites = new TocTree(root);
-    return tab->tocWithFavorites;
+    FileState* fs = TocFavoriteState(tab);
+    bool favorites = fs && len(*fs->favorites) > 0;
+    if (!favorites && !attachments) {
+        return original;
+    }
+
+    TocItem* root = AllocTocItem(nullptr, {}, -1);
+    TocItem** next = &root->child;
+    if (favorites) {
+        *next = MakeFavoritesGroup(fs);
+        next = &(*next)->next;
+    }
+    next = CopyTocChildren(nullptr, first, next, attachments);
+    if (attachments) {
+        auto* group = AllocTocItem(nullptr, fmt(Tr("Attachments (%d)").s, ListLen(attachments)), -1);
+        group->id = kTocAttachmentsGroupId;
+        group->isOpenDefault = first == attachments;
+        CopyTocChildren(group, attachments, &group->child);
+        *next = group;
+    }
+    tab->sidebarToc = new TocTree(root);
+    return tab->sidebarToc;
 }
 
 bool FollowTocFavorite(MainWindow* win, IPageDestination* dest) {
@@ -561,7 +588,7 @@ static bool isRightToLeftChar(WCHAR c) {
 
 void GetLeftRightCounts(TocItem* node, int& l2r, int& r2l) {
 next:
-    if (!node) {
+    if (!node || node->id == kTocAttachmentsGroupId) {
         return;
     }
     // short-circuit because this could overflow the stack due to recursion
@@ -610,21 +637,16 @@ void AddFavoriteFromToc(MainWindow* win, TocItem* dti) {
 
 // auto-expand root level ToC nodes if there are at most two
 void AutoExpandTopLevelItems(TocItem* root) {
-    if (!root) {
-        return;
+    int count = 0;
+    for (auto* item = root; item && item->id != kTocAttachmentsGroupId; item = item->next) {
+        if (++count > 2) {
+            return;
+        }
     }
-    if (root->next && root->next->next) {
-        return;
-    }
-
-    if (!root->IsExpanded()) {
-        root->isOpenToggled = !root->isOpenToggled;
-    }
-    if (!root->next) {
-        return;
-    }
-    if (!root->next->IsExpanded()) {
-        root->next->isOpenToggled = !root->next->isOpenToggled;
+    for (int i = 0; i < count; i++, root = root->next) {
+        if (!root->IsExpanded()) {
+            root->isOpenToggled = !root->isOpenToggled;
+        }
     }
 }
 
