@@ -11199,6 +11199,8 @@ bool WindowButtonLayoutParse(Str specification, WindowButtonLayout* out);
 
 #define GPUI_HAS_X11_OPTIONS 1
 void SetX11Options(float scale, bool serverPixmap, bool partialRedraw);
+
+void WindowRequestMaximize(Window* win);
 WindowButtonLayout WindowGetButtonLayout();
 WindowButtonSupport WindowGetButtonSupport(Window* win);
 #else

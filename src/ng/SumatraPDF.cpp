@@ -2352,8 +2352,14 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         int dpi = 96;
         if (gSettings->customScreenDPI > 0) {
             // <= 0 means "not set" (users have been seen setting it to -1)
+#if OS_LINUX
+            // X11 frame geometry is already in DIPs. Convert only an explicit
+            // physical DPI, using the scale that was applied at startup.
+            dpi = std::max(1, (int)round(gSettings->customScreenDPI / (double)gp::WindowScaleFactor(win->gpuiWin)));
+#else
             int winDpi = std::max(AppShellWindowDpi(win), 1);
             dpi = (gSettings->customScreenDPI * 96 + winDpi / 2) / winDpi;
+#endif
         }
         dm->SetInitialViewSettings(displayMode, ss.page, win->GetViewPortSize(), dpi);
         // SetInitialViewSettings() has just taken the direction from the
@@ -8894,6 +8900,9 @@ int GpuiMain(int argc, char** argv) {
         }
     }
     LoadSettings();
+#if OS_LINUX
+    gp::SetX11Options((float)std::clamp(gSettings->uiScalePercent, 100, 300) / 100.f, false, false);
+#endif
 #if IS_DEBUG && !OS_WASM
     if (gFlags->testExtractPage) {
         TestExtractPages(*gFlags);

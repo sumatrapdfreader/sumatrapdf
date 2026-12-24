@@ -282325,6 +282325,8 @@ static int gOverlayDamageEvent = 0;
 
 struct PlatWindow {
     XWindow xwin = 0;
+    bool mappedOnce = false;
+    bool maximizeOnMap = false;
     bool accessibilityFocused = false;
     Str accessibilityTitle;
     cairo_surface_t* surf = nullptr;
@@ -285572,6 +285574,13 @@ static void HandleEvent(App* app, XEvent* ev) {
     }
     PlatWindow* pw = win->plat;
     switch (ev->type) {
+        case MapNotify:
+            pw->mappedOnce = true;
+            if (pw->maximizeOnMap) {
+                pw->maximizeOnMap = false;
+                WindowRequestMaximize(win);
+            }
+            break;
         case Expose:
             pw->exposed = true;
             if (ev->xexpose.count == 0) {
@@ -286227,6 +286236,16 @@ void WindowSetFrameAppearance(Window* win, FrameAppearance appearance) {
     XFlush(gDpy);
 }
 
+void WindowRequestMaximize(Window* win) {
+    if (!win || !win->plat) return;
+
+    if (!win->plat->mappedOnce) {
+        win->plat->maximizeOnMap = true;
+        return;
+    }
+    SendWmState(win, aNetWmStateMaxVert, aNetWmStateMaxHorz, 1);
+}
+
 void AppToggleMaximize(Window* win) {
     if (win && win->plat) {
         SendWmState(win, aNetWmStateMaxVert, aNetWmStateMaxHorz, 2);
@@ -286235,6 +286254,7 @@ void AppToggleMaximize(Window* win) {
 
 void WindowSetFullScreen(Window* win, bool fullScreen) {
     if (win && win->plat) {
+        if (fullScreen) win->plat->maximizeOnMap = false;
         SendWmState(win, aNetWmStateFullscreen, None, fullScreen ? 1 : 0);
     }
 }

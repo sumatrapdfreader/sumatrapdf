@@ -1313,6 +1313,8 @@ struct Settings {
     // pixels at 100% display scaling; 0 means the default. Dialogs keep
     // their own size
     int uIFontSize;
+    // Linux UI scale in percent, 100 to 300. Restart to apply
+    int uiScalePercent;
     // how much a single zoom in / zoom out step changes the zoom, as a
     // percentage of the current zoom level. If 0 or negative, zooming
     // steps through ZoomLevels instead

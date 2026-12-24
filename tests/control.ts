@@ -1,5 +1,5 @@
 import { Socket, createConnection } from "node:net";
-import { IS_WIN } from "./host.ts";
+import { IS_MAC, IS_WIN } from "./host.ts";
 import { macControlRequest, registerControlPath } from "./mac-control.ts";
 import { ensureModifierKeysUp, killAndWait, testWindowPos } from "./winapi.ts";
 import { processReuseWanted } from "./process-reuse.ts";
@@ -600,7 +600,7 @@ export class ControlClient {
   async request(cmd: ControlCommand, args: ControlArg[] = []): Promise<ControlArg[]> {
     // The node socket's read loop spins on macOS once a second connection is
     // also talking. Window messages already use that connection; use it here too.
-    if (!IS_WIN) {
+    if (IS_MAC) {
       return macControlRequest(cmd, args);
     }
     if (this.socket.destroyed) {

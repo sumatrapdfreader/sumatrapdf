@@ -2351,6 +2351,7 @@ const globalPrefs: Field[] = [
     "font size for bookmarks and favorites tree views, in pixels at 100% display scaling; 0 means " +
       "UIFontSize, else the default",
   ).ver("3.3"),
+  field("UiScalePercent", Int, 100, "Linux UI scale in percent, 100 to 300. Restart to apply").ver("3.7"),
   field(
     "UIFontSize",
     Int,
@@ -2789,6 +2790,7 @@ const globalPrefsLayout = [
   "ToolbarSize",
   "TreeFontSize",
   "UIFontSize",
+  "UiScalePercent",
   "ZoomIncrement",
   "ZoomWheelIncrement",
   "FitWidthPercent",
