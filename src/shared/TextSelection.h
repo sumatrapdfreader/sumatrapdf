@@ -69,6 +69,8 @@ struct TextSelection {
 
 uint distSq(int x, int y);
 bool isWordChar(int c);
+bool GlyphHasBox(Rect* coords, int i);
+int NearestGlyphWithBox(Rect* coords, int textLen, int ix, bool* isBeforeOut = nullptr);
 bool TextPosMoveBy(EngineBase*, int& page, int& glyph, TextSelectUnit unit, int dir);
 void FillSelectionRects(Vec<TextSel>* result, int pageNo, Rect* coords, int textLen, int glyph, int length,
                         Rect mediabox, QuadF* glyphQuads = nullptr);

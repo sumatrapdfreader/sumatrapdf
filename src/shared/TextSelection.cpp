@@ -817,18 +817,32 @@ static bool MoveFreeEndByWord(EngineBase* engine, int& page, int& glyph, int dir
     return true;
 }
 
-// True if glyph i is a zero-width newline (line break in the page text stream).
-static bool IsLineBreakAt(Str text, Rect* coords, int i, int textLen) {
-    if (i < 0 || i >= textLen || !coords) {
-        return false;
+// Not every glyph has a box to work from: line breaks are zero-width and spaces
+// can come back with no height. Find the nearest one that does, preferring the
+// glyph before the caret so the caret lands at the end of the text to its left.
+bool GlyphHasBox(Rect* coords, int i) {
+    return coords[i].dy > 0 && (coords[i].x || coords[i].dx);
+}
+
+int NearestGlyphWithBox(Rect* coords, int textLen, int ix, bool* isBeforeOut) {
+    ix = ClampI(ix, 0, textLen - 1);
+    for (int i = ix; i >= 0; i--) {
+        if (GlyphHasBox(coords, i)) {
+            if (isBeforeOut) {
+                *isBeforeOut = i < ix;
+            }
+            return i;
+        }
     }
-    if (coords[i].x || coords[i].dx) {
-        return false;
+    for (int i = ix + 1; i < textLen; i++) {
+        if (GlyphHasBox(coords, i)) {
+            if (isBeforeOut) {
+                *isBeforeOut = false;
+            }
+            return i;
+        }
     }
-    int byteIdx = Utf8CodepointToByteIndex(text, i);
-    int nextByte = byteIdx;
-    int c = Utf8CodepointNext(text, nextByte);
-    return c == '\n';
+    return -1;
 }
 
 // Move free end by one visual line (same x when possible). dir +1 = next line.
@@ -836,19 +850,19 @@ static bool MoveFreeEndByLine(EngineBase* engine, int& page, int& glyph, int dir
     int nPages = engine->PageCount();
     Rect* coords = nullptr;
     int textLen = 0;
-    Str text = engine->GetTextForPage(page, &textLen, &coords);
+    engine->GetTextForPage(page, &textLen, &coords);
     if (textLen <= 0 || !coords) {
         return MoveTextPage(engine, page, glyph, dir, nPages);
     }
 
-    // reference point: center of the glyph left of the free end (or first glyph)
-    int refIx = ClampI(glyph, 1, textLen) - 1;
-    while (refIx > 0 && !coords[refIx].x && !coords[refIx].dx && !IsLineBreakAt(text, coords, refIx, textLen)) {
-        refIx--;
+    // At page end the glyph to the left can be a trailing newline with no box.
+    int refIx = NearestGlyphWithBox(coords, textLen, glyph - 1);
+    if (refIx < 0) {
+        return MoveTextPage(engine, page, glyph, dir, nPages);
     }
     int refX = coords[refIx].x + (coords[refIx].dx / 2);
     int refY = coords[refIx].y + (coords[refIx].dy / 2);
-    int lineH = coords[refIx].dy > 0 ? coords[refIx].dy : 12;
+    int lineH = coords[refIx].dy;
     int ySlop = std::max(lineH / 2, 2);
 
     int bestIx = -1;
@@ -858,7 +872,7 @@ static bool MoveFreeEndByLine(EngineBase* engine, int& page, int& glyph, int dir
 
     bool forward = dir > 0;
     for (int i = 0; i < textLen; i++) {
-        if (!coords[i].x && !coords[i].dx) {
+        if (!GlyphHasBox(coords, i)) {
             continue;
         }
         int cy = coords[i].y + (coords[i].dy / 2);
@@ -874,7 +888,7 @@ static bool MoveFreeEndByLine(EngineBase* engine, int& page, int& glyph, int dir
         return MoveTextPage(engine, page, glyph, dir, nPages);
     }
     for (int i = 0; i < textLen; i++) {
-        if (!coords[i].x && !coords[i].dx) {
+        if (!GlyphHasBox(coords, i)) {
             continue;
         }
         int cy = coords[i].y + (coords[i].dy / 2);

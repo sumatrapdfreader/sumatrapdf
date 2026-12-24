@@ -11,7 +11,7 @@ import { waitForTopWindow } from "./winapi";
 
 const kLines = 40;
 const kLineGap = 17; // pt between baselines
-const kPages = 2;
+const kPages = 3;
 
 function makePdf(): Buffer {
   const enc = (s: string) => Buffer.from(s, "latin1");
@@ -103,10 +103,29 @@ async function run(client: ControlClient, frame: number): Promise<void> {
   let v = await viewY(client);
   if (v.page !== 2) throw new Error(`issue-6542: caret on page 2, view on page ${v.page}`);
 
+  for (let i = 0; i < kLines; i++) await caretDown(client, frame);
+  await waitForState(client, (s) => s.page === 3 && s.glyph === 0);
   await caretDown(client, frame, "CmdCaretUp");
-  await waitForState(client, (s) => s.page === 1);
+  const { state: last } = await waitForState(client, (s) => s.page === 2);
   v = await viewY(client);
-  if (v.page !== 1) throw new Error(`issue-6542: caret on page 1, view on page ${v.page}`);
+  if (v.page !== 2) throw new Error(`issue-6542: caret on page 2, view on page ${v.page}`);
+
+  // #6775: after crossing a page boundary, Up must use the last visible
+  // glyph on the previous page, even when its text ends with a newline.
+  cmd("CmdZoom400");
+  await client.waitForRenderIdle();
+  await caretDown(client, frame, "CmdCaretUp");
+  await waitForState(client, (s) => s.page === 2 && s.glyph < last.glyph);
+  await caretDown(client, frame);
+  await caretDown(client, frame);
+  await waitForState(client, (s) => s.page === 3 && s.glyph === 0);
+
+  cmd("CmdToggleTextSelecting");
+  await waitForState(client, (s) => s.visual);
+  cmd("CmdCaretPageUp");
+  await waitForState(client, (s) => s.page === 2 && s.glyph > 0 && s.glyph < last.glyph && s.selRects > 0);
+  cmd("CmdCaretPageDown");
+  await waitForState(client, (s) => s.page === 3 && s.glyph === 0);
 }
 
 export async function testit(): Promise<void> {

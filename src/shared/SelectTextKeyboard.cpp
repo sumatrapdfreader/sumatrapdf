@@ -117,30 +117,6 @@ static int PageTextLen(EngineBase* engine, int pageNo) {
     return textLen;
 }
 
-// Not every glyph has a box to work from: line breaks are zero-width and spaces
-// can come back with no height. Find the nearest one that does, preferring the
-// glyph before the caret so the caret lands at the end of the text to its left.
-static bool GlyphHasBox(Rect* coords, int i) {
-    return coords[i].dy > 0 && (coords[i].x || coords[i].dx);
-}
-
-static int NearestGlyphWithBox(Rect* coords, int textLen, int ix, bool* isBeforeOut) {
-    ix = limitValue(ix, 0, textLen - 1);
-    for (int i = ix; i >= 0; i--) {
-        if (GlyphHasBox(coords, i)) {
-            *isBeforeOut = i < ix;
-            return i;
-        }
-    }
-    for (int i = ix + 1; i < textLen; i++) {
-        if (GlyphHasBox(coords, i)) {
-            *isBeforeOut = false;
-            return i;
-        }
-    }
-    return -1;
-}
-
 // The annotation on the glyph the keyboard caret is on: in keyboard selection
 // mode the annotation commands act on it instead of the mouse's (#6579).
 Annotation* AnnotationAtCaret(MainWindow* win) {
@@ -493,8 +469,7 @@ static bool MoveToLineEdge(MainWindow* win, int dir) {
     if (textLen <= 0 || !coords) {
         return false;
     }
-    bool trailing = false; // not used here: we want the line, not the caret side
-    int ix = NearestGlyphWithBox(coords, textLen, win->textSelectGlyph, &trailing);
+    int ix = NearestGlyphWithBox(coords, textLen, win->textSelectGlyph);
     if (ix < 0) {
         return false;
     }
