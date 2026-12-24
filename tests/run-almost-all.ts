@@ -562,6 +562,7 @@ import { testit as tabMenuClose } from "./tab-menu-close.ts";
 import { testit as tabDragToWindow } from "./tab-drag-to-window.ts";
 import { testit as pdfCompressQuality } from "./pdf-compress-quality.ts";
 import { testit as nextFileAtEnd } from "./next-file-at-end.ts";
+import { testit as notifOverPageInfoBar } from "./notif-over-page-info-bar.ts";
 import { testit as exportMarkdown } from "./export-markdown.ts";
 import { testit as chapterNav } from "./chapter-nav.ts";
 import { testit as mouseButtonShortcuts } from "./mouse-button-shortcuts.ts";
@@ -1500,6 +1501,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["pdf-compress-quality", pdfCompressQuality],
   parallelTest("form-field-fit"),
   ["next-file-at-end", nextFileAtEnd],
+  ["notif-over-page-info-bar", notifOverPageInfoBar],
   ["export-markdown", exportMarkdown],
   parallelTest("free-text-valign"),
   parallelTest("cli-annotate"),

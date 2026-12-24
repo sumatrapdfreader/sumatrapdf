@@ -98,12 +98,17 @@ void PageInfoBarSetVisible(MainWindow* win, bool visible) {
     if (!bar) {
         return;
     }
+    PageInfoBarPlace prev = bar->place;
     if (!visible) {
         bar->place = PageInfoBarPlace::None;
     } else {
         bar->place = PageInfoBarTakesRow(win) ? PageInfoBarPlace::Row : PageInfoBarPlace::Overlay;
     }
     bar->host->Show(visible);
+    if (bar->place != prev) {
+        // the notifications at the bottom sit above the overlay bar
+        RelayoutNotifications(win->hwndCanvas);
+    }
 }
 
 // over the bottom of the canvas's client area, so not over its scrollbars

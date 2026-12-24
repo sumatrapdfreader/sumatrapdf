@@ -2541,6 +2541,8 @@ static void AddSidebarOverlay(ShellView* self, gp::Ctx* cx, gp::El* canvasCol, g
     canvasCol->Child(el);
 }
 
+constexpr int kPageInfoBarDy = 22;
+
 static gp::El* BuildPageInfoBar(MainWindow* win, gp::Ctx* cx);
 
 // the sidebar, the splitter and the canvas; orig's RelayoutFrame puts the same
@@ -2746,6 +2748,8 @@ static gp::El* BuildNotifCard(gp::Ctx* cx, NotificationWnd* n) {
 // full-size overlay, which would win every hit test over the canvas under it
 static void BuildNotifications(MainWindow* win, gp::Ctx* cx, gp::El* parent) {
     gp::El* stacks[(int)NotifCorner::Count] = {};
+    // the ones at the bottom sit above the page info bar when that is over the canvas
+    float insetBottom = PageInfoBarOverlays(win) ? (float)kPageInfoBarDy : 0;
     for (NotificationWnd* n : GetNotifications()) {
         if (!NotifShownNow(win, n)) {
             continue;
@@ -2756,7 +2760,7 @@ static void BuildNotifications(MainWindow* win, gp::Ctx* cx, gp::El* parent) {
             bool atBottom = n->corner != NotifCorner::TopLeft && n->corner != NotifCorner::TopRight;
             gp::El* st = gp::Div(cx->a)->FlexCol()->Gap((float)kNotifStackGap)->Absolute();
             if (n->corner == NotifCorner::BottomBar) {
-                st->Left(0)->Right(0)->Bottom(0);
+                st->Left(0)->Right(0)->Bottom(insetBottom);
             } else {
                 float mx = (float)DpiScale(n->xMargin);
                 float my = (float)DpiScale(n->yMargin);
@@ -2767,7 +2771,7 @@ static void BuildNotifications(MainWindow* win, gp::Ctx* cx, gp::El* parent) {
                     st->Left(mx)->ItemsStart();
                 }
                 if (atBottom) {
-                    st->Bottom(my);
+                    st->Bottom(insetBottom + my);
                 } else {
                     st->Top(my);
                 }
@@ -4078,8 +4082,6 @@ static void WakeForUiTasks() {
 }
 
 // the page info bar (#6494): a row under everything, or over the canvas
-constexpr int kPageInfoBarDy = 22;
-
 static gp::El* BuildPageInfoBar(MainWindow* win, gp::Ctx* cx) {
     TempStr left;
     TempStr right;

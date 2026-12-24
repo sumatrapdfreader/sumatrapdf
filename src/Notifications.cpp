@@ -26,6 +26,7 @@
 
 #include "Theme.h"
 #include "Toolbar.h"
+#include "PageInfoBar.h"
 #include "Notifications.h"
 #include "NotificationsCommon.h"
 
@@ -206,6 +207,9 @@ static void CanvasCoveredInsets(HWND hwndCanvas, int* topOut, int* bottomOut) {
     }
     *topOut = std::max(0, coverTop - canvas.y);
     *bottomOut = std::max(0, canvas.y + canvas.dy - coverBottom);
+    if (PageInfoBarOverlays(win)) {
+        *bottomOut = std::max(*bottomOut, PageInfoBarDy(win));
+    }
 }
 
 // hwndCanvas is the parent of the notification windows
