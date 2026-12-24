@@ -537,6 +537,7 @@ import { testit as polylineAnnotationPlacement } from "./polyline-annotation-pla
 import { testit as shapeAnnotationPlacement } from "./shape-annotation-placement.ts";
 import { testit as redactAnnotations } from "./redact-annotations.ts";
 import { testit as inkAnnotationPlacement } from "./ink-annotation-placement.ts";
+import { testit as inkGrouping } from "./ink-grouping.ts";
 import { testit as inkEraser } from "./ink-eraser.ts";
 import { testit as penDrawGestures } from "./pen-draw-gestures.ts";
 import { testit as insertBlankPage } from "./insert-blank-page.ts";
@@ -1015,6 +1016,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-2799", issue2799],
   ["ink-thickness", inkThickness],
   ["ink-annotation-placement", inkAnnotationPlacement],
+  ["ink-grouping", inkGrouping],
   ["ink-eraser", inkEraser],
   ["pen-draw-gestures", penDrawGestures],
   ["insert-blank-page", insertBlankPage],

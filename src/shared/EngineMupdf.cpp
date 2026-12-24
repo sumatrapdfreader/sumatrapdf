@@ -14176,6 +14176,7 @@ bool EngineMupdfRotatePage(EngineBase* engine, int pageNo, int degrees, Vec<Anno
 // one for an annotation that came back. Bring our wrappers in line and drop
 // every cached rendering of the page.
 static void SyncPagesAfterUndoRedo(EngineMupdf* e, Vec<Annotation*>& removedOut) {
+    e->lastInk = {};
     auto* ctx = e->Ctx();
     PageRenderScope scope(e);
     if (e->pageTreeEdited) {
@@ -16915,6 +16916,7 @@ void MarkNotificationAsModified(EngineMupdf* e, Annotation* annot) {
 }
 
 NO_INLINE void MarkNotificationAsModified(EngineMupdf* e, Annotation* annot, AnnotationChange change) {
+    e->lastInk = {};
     e->modifiedAnnotations = true;
     if (!e->pdfdoc) {
         return;

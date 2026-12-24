@@ -109,6 +109,7 @@ struct ControllerCallbackHandler : DocControllerCallback {
         win->currPageNo = pageNo;
         UpdateTocSelection(win, pageNo);
         if (pageChanged) {
+            win->annotPlacement.inkGroupId = 0;
             AnnotFilterPageChanged(win);
         }
         ShowPageInfoIfWanted(win);

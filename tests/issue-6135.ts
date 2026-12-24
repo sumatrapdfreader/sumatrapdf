@@ -141,10 +141,14 @@ export async function testit(): Promise<void> {
     await drawStroke(canvas, first);
     await drawStroke(canvas, second);
 
-    let state = await waitUntil(client, (s) => s.active && s.annotations === 2, "could not commit two ink strokes");
+    let state = await waitUntil(
+      client,
+      (s) => s.active && s.annotations === 1 && s.savedStrokes === 2,
+      "could not group two ink strokes",
+    );
 
     state = await eraseAt(client, first[1]!);
-    if (!state.active || state.annotations !== 1) {
+    if (!state.active || state.annotations !== 1 || state.savedStrokes !== 1) {
       throw new Error(`issue-6135: eraser did not remove one committed stroke\n${state.raw}`);
     }
 

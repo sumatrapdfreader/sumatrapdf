@@ -1625,6 +1625,7 @@ void ControllerCallbackHandler::PageNoChanged(DocController* ctrl, int pageNo) {
             UpdateToolbarPageText(win, win->ctrl->PageCount(), true);
         }
         UpdateTabPageText(win->CurrentTab());
+        win->annotPlacement.inkGroupId = 0;
         AnnotFilterPageChanged(win);
     }
 

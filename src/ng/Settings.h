@@ -916,6 +916,10 @@ struct Annotations {
     Str inkColors;
     // width of the stroke of new ink annotations, in points
     int inkBorderWidth;
+    // maximum pause in milliseconds between ink strokes on the same page
+    // with the same pen to group them into one annotation. Set to 0 to
+    // keep each stroke separate
+    int inkGroupDelay;
     // color of newly created stamp annotations. If not set, the PDF
     // engine's default (red) is used
     ParsedColor stampColor;

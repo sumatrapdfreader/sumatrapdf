@@ -83,6 +83,8 @@ void AnnotPlacement::Reset() {
     rect = {};
     VecClear(points);
     VecClear(strokeCounts);
+    inkGroupId = 0;
+    inkReleasedAt = 0;
     circle = false;
     mouseDown = false;
     didDrag = false;
@@ -378,6 +380,7 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
             }
             ptOnPage = p.points[0];
             pt = dm->CvtToScreen(pageNo, VecLast(p.points));
+            args.inkGroupId = p.inkGroupId;
             args.inkStrokeCounts = &p.strokeCounts;
             args.inkPoints = &p.points;
             return true;
@@ -946,6 +949,15 @@ static bool HandleInkDown(MainWindow* win, Point pt) {
     if (!started) {
         p.pageNo = pageNo;
     }
+    // Measure the pause, not the duration of the next stroke. A new tool
+    // session always starts a new group, even in the same window.
+    static u64 nextInkGroupId = 0;
+    int delay = gSettings->annotations.inkGroupDelay;
+    if (delay <= 0) {
+        p.inkGroupId = 0;
+    } else if (!p.inkGroupId || GetTickCount64() - p.inkReleasedAt > (u64)delay) {
+        p.inkGroupId = ++nextInkGroupId;
+    }
     VecAppend(p.strokeCounts, 0);
     p.mouseDown = true;
     AppendInkPoint(win, dm, pt);
@@ -975,8 +987,14 @@ static bool HandleInkUp(MainWindow* win, Point pt) {
     AppendInkPoint(win, dm, pt);
     PlacementReleaseMouse(win);
     p.mouseDown = false;
+    // The commit resets placement. Carry the group only across this
+    // automatic restart, never across Esc, tool changes or snapped shapes.
+    u64 groupId = p.inkGroupId;
+    u64 releasedAt = GetTickCount64();
     FinishInkAnnotationPlacement(win);
     StartAnnotationPlacement(win, cmdId);
+    p.inkGroupId = groupId;
+    p.inkReleasedAt = releasedAt;
     return true;
 }
 

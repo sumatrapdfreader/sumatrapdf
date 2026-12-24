@@ -120,7 +120,7 @@ async function hover(client: ControlClient, canvas: number, pt: Point): Promise<
   sendMessage(canvas, WM_MOUSEMOVE, 0, packCoords(pt.x, pt.y));
 }
 
-async function drawStroke(client: ControlClient, canvas: number, points: Point[]): Promise<void> {
+export async function drawStroke(client: ControlClient, canvas: number, points: Point[]): Promise<void> {
   await mouseDown(client, canvas, points[0]!);
   for (let i = 1; i < points.length; i++) {
     await mouseDrag(client, canvas, points[i]!);
@@ -128,7 +128,7 @@ async function drawStroke(client: ControlClient, canvas: number, points: Point[]
   await mouseUp(client, canvas, points[points.length - 1]!);
 }
 
-async function invoke(client: ControlClient, name: string): Promise<void> {
+export async function invoke(client: ControlClient, name: string): Promise<void> {
   const res = await client.request(ControlCommand.TestInvokeCommand, [name]);
   if (res[0] !== 0) {
     throw new Error(`ink-eraser: ${name} failed: ${String(res[1] ?? "")}`);
@@ -136,7 +136,7 @@ async function invoke(client: ControlClient, name: string): Promise<void> {
 }
 
 // A vertical stroke through y, at x
-function verticalStroke(x: number, y: number): Point[] {
+export function verticalStroke(x: number, y: number): Point[] {
   return [
     { x, y: y - 40 },
     { x, y: y - 10 },
@@ -155,7 +155,7 @@ export async function testit(): Promise<void> {
   writeFileSync(pdf, makeBlankPdf(), "latin1");
   writeFileSync(
     join(appdata, "SumatraPDF-settings.txt"),
-    "UiLanguage = en\nRestoreSession = false\nShowStartPage = false\nCheckForUpdates = false\n",
+    "UiLanguage = en\nRestoreSession = false\nShowStartPage = false\nCheckForUpdates = false\nAnnotations [\n  InkGroupDelay = 0\n]\n",
   );
 
   const { proc, client, frame } = await launchControlled([

@@ -124,6 +124,7 @@ struct AnnotCreateArgs {
     const Vec<PointF>* polyLinePoints = nullptr;
     bool hasRect = false;
     RectF rect;
+    u64 inkGroupId = 0; // only freehand placement can join strokes
     const Vec<int>* inkStrokeCounts = nullptr;
     const Vec<PointF>* inkPoints = nullptr;
 };

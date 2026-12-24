@@ -171,7 +171,7 @@ export async function testit(): Promise<void> {
   writeFileSync(pdf, makeBlankPdf(), "latin1");
   writeFileSync(
     join(appdata, "SumatraPDF-settings.txt"),
-    "UiLanguage = en\nRestoreSession = false\nShowStartPage = false\nCheckForUpdates = false\n",
+    "UiLanguage = en\nRestoreSession = false\nShowStartPage = false\nCheckForUpdates = false\nAnnotations [\n  InkGroupDelay = 0\n]\n",
   );
 
   const { proc, client, frame } = await launchControlled([

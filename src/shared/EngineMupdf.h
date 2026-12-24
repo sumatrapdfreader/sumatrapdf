@@ -237,6 +237,17 @@ class EngineMupdf : public EngineBase {
     // the same annotation, we should be back to 0
     bool modifiedAnnotations = false;
 
+    // Only the most recently added annotation can accept another stroke.
+    // Keep no annotation pointer across edits or page reloads.
+    struct {
+        u64 groupId = 0;
+        int objectNo = 0;
+        int pageNo = 0;
+        PdfColor color = 0;
+        int width = 0;
+        int opacity = 0;
+    } lastInk;
+
     // the free text being edited in place: left out of View rendering so the
     // page shows through the edit box (#6534). Guarded by docLock.
     pdf_annot* editedAnnot = nullptr;

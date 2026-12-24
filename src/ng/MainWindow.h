@@ -163,6 +163,8 @@ struct AnnotPlacement {
     RectF rect;
     Vec<PointF> points;
     Vec<int> strokeCounts;
+    u64 inkGroupId = 0;
+    u64 inkReleasedAt = 0;
     bool circle = false;
     bool mouseDown = false;
     bool didDrag = false;

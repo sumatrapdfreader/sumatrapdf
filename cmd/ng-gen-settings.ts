@@ -1120,6 +1120,13 @@ const annotations: Field[] = [
   ).ver("3.7"),
   field("InkBorderWidth", Int, 16, "width of the stroke of new ink annotations, in points").ver("3.7"),
   field(
+    "InkGroupDelay",
+    Int,
+    1000,
+    "maximum pause in milliseconds between ink strokes on the same page with the same pen to group them " +
+      "into one annotation. Set to 0 to keep each stroke separate",
+  ).ver("3.7"),
+  field(
     "StampColor",
     Color,
     "",

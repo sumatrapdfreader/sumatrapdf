@@ -987,6 +987,8 @@ EXPORTS
 
 	pdf_annot_ink_list_stroke_vertex
 
+	pdf_add_annot_ink_list
+
 	pdf_set_annot_ink_list
 
 	pdf_annot_line_ending_styles

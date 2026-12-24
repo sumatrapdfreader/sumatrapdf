@@ -132,7 +132,17 @@ export async function testit(): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const pdf = join(dir, "blank.pdf");
   writeFileSync(pdf, makeBlankPdf(), "latin1");
-  const { proc, client, frame } = await launchControlled(["-view", "single page", "-zoom", "fit page", pdf]);
+  // Each recognition case needs its own annotation, including adjacent freehand strokes.
+  writeFileSync(join(dir, "SumatraPDF-settings.txt"), "Annotations [\n  InkGroupDelay = 0\n]\n");
+  const { proc, client, frame } = await launchControlled([
+    "-appdata",
+    dir,
+    "-view",
+    "single page",
+    "-zoom",
+    "fit page",
+    pdf,
+  ]);
   try {
     await client.waitForRenderIdle();
     const canvas = findCanvas(frame);

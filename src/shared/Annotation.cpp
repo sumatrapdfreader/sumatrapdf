@@ -2019,6 +2019,31 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
             }
         }
     }
+    // The enclosing operation gives each pen release its own undo step.
+    // UpdateAnnot refreshes the appearance, bounds and modification state.
+    if (typ == AnnotationType::Ink && args->inkGroupId && hasInkList && len(inkStrokeCounts) == 1) {
+        auto last = epdf->lastInk;
+        if (last.objectNo > 0 && last.groupId == args->inkGroupId && last.pageNo == pageNo &&
+            last.color == col.pdfCol && last.width == args->borderWidth && last.opacity == args->opacity) {
+            Annotation* prev = nullptr;
+            {
+                ScopedRecursiveMutex scope(&epdf->pagesLock);
+                if (len(pageInfo->annotations)) {
+                    prev = VecLast(pageInfo->annotations);
+                }
+            }
+            if (prev && prev->type == AnnotationType::Ink && UpdateAnnotIf(prev, [&](fz_context* c, pdf_annot* a) {
+                    if (pdf_to_num(c, pdf_annot_obj(c, a)) != last.objectNo) {
+                        return false;
+                    }
+                    pdf_add_annot_ink_list(c, a, len(inkPoints), inkPoints.els);
+                    return true;
+                })) {
+                epdf->lastInk = last;
+                return prev;
+            }
+        }
+    }
     {
         ScopedRecursiveMutex cs(&epdf->docLock);
 
@@ -2305,6 +2330,11 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
     // and would wipe args->opacity set during create (highlighter is 40%).
     if (args->opacity < 100) {
         SetOpacity(res, (args->opacity * 255) / 100);
+    }
+    if (typ == AnnotationType::Ink && args->inkGroupId && hasInkList) {
+        int objectNo =
+            ReadAnnot(res, 0, [](fz_context* c, pdf_annot* a) { return pdf_to_num(c, pdf_annot_obj(c, a)); });
+        epdf->lastInk = {args->inkGroupId, objectNo, pageNo, col.pdfCol, args->borderWidth, args->opacity};
     }
     pdf_drop_annot(ctx, annot);
     return res;
