@@ -108,6 +108,7 @@ static Accel gBuiltInAccelerators[] = {
     {{kShift | kCtrl | kVirt, 'S'}, CmdSaveAnnotations},
     {{kCtrl | kVirt, 'P'}, CmdPrint},
     {{kCtrl | kVirt, 'Q'}, CmdExit},
+    {{kVirt, VK_ESCAPE}, CmdDefaultEsc},
     {{kCtrl | kVirt, 'Y'}, CmdZoomCustom},
     {{kCtrl | kVirt, '0'}, CmdZoomFitPage},
     {{kCtrl | kVirt, VK_NUMPAD0}, CmdZoomFitPage},

@@ -41,6 +41,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdToggleBoolSetting,
     CmdNavigateFilesInFolder,
     CmdExit,
+    CmdDefaultEsc,
     CmdNewWindow,
     CmdContributeTranslation,
     CmdOptions,

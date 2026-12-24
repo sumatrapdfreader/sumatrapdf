@@ -81,6 +81,7 @@ void AppShellQuit();
 void AppShellActivateWindow(MainWindow* win);
 void AppShellNoteActivation(MainWindow* win, bool active);
 void AppShellRaiseAbove(MainWindow* win);
+void AppShellDefaultEsc(MainWindow* win);
 void AppShellMinimizeWindow(MainWindow* win);
 void AppShellRequestCloseWindow(MainWindow* win);
 bool AppShellIsFrameFocused(MainWindow* win);

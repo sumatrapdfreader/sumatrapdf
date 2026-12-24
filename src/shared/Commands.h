@@ -460,8 +460,9 @@ enum {
     CmdTrimHeadersFootersDialog = 654,
     CmdToggleEditContent = 655,
     CmdNavigateAnnotations = 656,
+    CmdDefaultEsc = 657,
 
-    CmdLast = 656,
+    CmdLast = 657,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

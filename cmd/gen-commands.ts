@@ -467,6 +467,7 @@ const commandsRaw = [
     "CmdTrimHeadersFootersDialog", "Trim Headers and Footers...",
     "CmdToggleEditContent", "Edit Page Content",
     "CmdNavigateAnnotations", "Navigate Annotations",
+    "CmdDefaultEsc", "Default Esc Action",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

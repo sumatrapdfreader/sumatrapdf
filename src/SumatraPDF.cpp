@@ -9088,6 +9088,22 @@ static bool TryExtendTextSelectionFromKey(MainWindow* win, WPARAM key) {
     return true;
 }
 
+static void CancelDragOnEsc(MainWindow* win) {
+    // a hovered comment's card doesn't take the focus, so its Esc is here
+    if (IsAnnotationTextPopupFromHover(win)) {
+        Annotation* annot = AnnotationTextPopupAnnot(win);
+        HideAnnotationTextPopup(win);
+        CommentHoverDismissed(win, annot);
+        return;
+    }
+    CancelDrag(win);
+    // and leave a selected annotation's edit mode (issue #5933)
+    WindowTab* tabEsc = win->CurrentTab();
+    if (tabEsc && tabEsc->selectedAnnotation) {
+        SetSelectedAnnotation(tabEsc, nullptr);
+    }
+}
+
 static bool FrameOnKeydown(MainWindow* win, WPARAM key, LPARAM lp) {
     // TODO: how does this interact with new accelerators?
     if (win->InBlankPresentation()) {
@@ -9115,19 +9131,7 @@ static bool FrameOnKeydown(MainWindow* win, WPARAM key, LPARAM lp) {
     }
 
     if (VK_ESCAPE == key) {
-        // a hovered comment's card doesn't take the focus, so its Esc is here
-        if (IsAnnotationTextPopupFromHover(win)) {
-            Annotation* annot = AnnotationTextPopupAnnot(win);
-            HideAnnotationTextPopup(win);
-            CommentHoverDismissed(win, annot);
-            return true;
-        }
-        CancelDrag(win);
-        // and leave a selected annotation's edit mode (issue #5933)
-        WindowTab* tabEsc = win->CurrentTab();
-        if (tabEsc && tabEsc->selectedAnnotation) {
-            SetSelectedAnnotation(tabEsc, nullptr);
-        }
+        CancelDragOnEsc(win);
         return true;
     }
 
@@ -11511,6 +11515,15 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             CloseCollectedTabs(win, toClose);
         } break;
 
+        case CmdDefaultEsc:
+            // An accelerator consumes both WM_KEYDOWN and the resulting WM_CHAR.
+            if (win->InBlankPresentation()) {
+                win->ChangePresentationMode(WindowMode::Presentation);
+            } else if (!(win->IsCurrentTabAbout() && HomePageClearSelection(win))) {
+                CancelDragOnEsc(win);
+                OnFrameKeyEsc(win);
+            }
+            return 0;
         case CmdExit:
             OnMenuExit();
             break;
@@ -16114,9 +16127,11 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
         WPARAM key = msg.wParam;
         if (key == VK_ESCAPE) {
             MainWindow* win = FindMainWindowByHwnd(msg.hwnd);
-            if (win && (msg.hwnd == win->hwndFrame || msg.hwnd == win->hwndCanvas) && win->IsCurrentTabAbout() &&
-                HomePageClearSelection(win)) {
-                return true;
+            // Child controls and owned windows handle their own Esc (e.g. the
+            // bookmark filter). Keep explicit shortcut overrides working there.
+            if ((!win || (msg.hwnd != win->hwndFrame && msg.hwnd != win->hwndCanvas)) &&
+                AcceleratorCmd(VK_ESCAPE, false, false, false) == CmdDefaultEsc) {
+                return false;
             }
         }
         bool isNavKey =

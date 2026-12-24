@@ -8155,6 +8155,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             }
             break;
 
+        case CmdDefaultEsc:
+            AppShellDefaultEsc(win);
+            return;
+
         case CmdExit:
             OnMenuExit();
             return;

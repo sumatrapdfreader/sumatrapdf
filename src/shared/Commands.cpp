@@ -467,6 +467,7 @@ const CommandInfo gCommands[] = {
     {CmdTrimHeadersFootersDialog, "CmdTrimHeadersFootersDialog\0", StrL("Trim Headers and Footers...")},
     {CmdToggleEditContent, "CmdToggleEditContent\0", StrL("Edit Page Content")},
     {CmdNavigateAnnotations, "CmdNavigateAnnotations\0", StrL("Navigate Annotations")},
+    {CmdDefaultEsc, "CmdDefaultEsc\0", StrL("Default Esc Action")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

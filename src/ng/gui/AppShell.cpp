@@ -3154,9 +3154,85 @@ void ShellView::OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEve
     gp::Notify(cx);
 }
 
-// ng: the keys that are not commands. orig handles them in its canvas /
-// frame WndProc: Escape cancels a drag and drops the selection, and the
-// keyboard link-hint mode eats plain letters while it is on.
+void AppShellDefaultEsc(MainWindow* win) {
+    if (win->InBlankPresentation()) {
+        win->ChangePresentationMode(WindowMode::Presentation);
+        return;
+    }
+    if (IsFormFieldEditActive()) {
+        CommitFormFieldEdit(false);
+    } else if (ContentEditIsEditing(win)) {
+        ContentEditFinishTextEdit(win, false, {});
+    } else if (IsEditingFreeTextInPlace(win)) {
+        EndFreeTextInPlaceEdit(false);
+    } else if (IsEditingAnnotContents(win)) {
+        EndAnnotContentsEdit(false);
+    } else if (IsAnnotationTextPopupShown(win)) {
+        Annotation* annot = AnnotationTextPopupAnnot(win);
+        HideAnnotationTextPopup(win);
+        CommentHoverDismissed(win, annot);
+    } else if (AnnotFilterOnEscape(win)) {
+        // the annotation list is closed now
+    } else if (ToolbarOnEscape(win)) {
+        // the page box gave the focus back
+    } else if (DialogsOnEscape(win)) {
+        // the topmost dialog is gone now
+    } else if (win->IsCurrentTabAbout() && HomePageClearSelection(win)) {
+        // Home's selected file group is cleared
+    } else if (ReadingAutoScrollIsOn(win)) {
+        // orig's PreTranslate: these two take Esc before the frame does
+        ReadingAutoScrollStop(win);
+    } else if (ReadingBarIsOn(win)) {
+        ReadingBarHide(win);
+    } else if (win->measurementToolbar) {
+        // the first Esc drops the measurement being clicked, the next closes the tool
+        if (!MeasurementCancel(win)) {
+            CloseMeasurement(win);
+        }
+    } else if (IsFindEditFocused(win)) {
+        // orig's FindBarWnd::OnKeyDown: Esc goes to the focused window
+        HideFindBar(win);
+    } else {
+        // orig's FrameOnKeydown: the drag is cancelled and a selected
+        // annotation leaves its edit mode (issue #5933), and the WM_CHAR
+        // that follows still runs OnFrameKeyEsc
+        CanvasCancelDrag(win);
+        WindowTab* tabEsc = win->CurrentTab();
+        if (tabEsc && tabEsc->selectedAnnotation) {
+            SetSelectedAnnotation(tabEsc, nullptr);
+        }
+        if (StopKeyboardLinkFollowing(win)) {
+            // the mode is off now
+        } else if (StopSelectTextWithKeyboard(win)) {
+            // so is the caret
+        } else if (CancelAnnotationPlacement(win)) {
+            // the placement mode is off now
+        } else if (CancelPlacingSignature(win)) {
+            // so is the signature rectangle
+        } else if (IsFindUIVisible(win)) {
+            HideFindBar(win);
+        } else if (AbortFinding(win, true)) {
+            // the search is stopped now
+        } else if (DismissNotificationsOnEsc(win)) {
+            // one group of tips is gone now
+        } else if (win->showSelection) {
+            // clear the user's text/rect selection (ClearSearchResult only clears
+            // find-match highlights since issue #5737, so it can't do this anymore)
+            DeleteOldSelectionInfo(win, true);
+            ClearSearchResult(win); // repaints; also drops any find-match highlights
+            ToolbarUpdateStateForWindow(win, false);
+        } else if (win->IsFullScreenOrPresentation()) {
+            // orig's OnFrameKeyEsc: Escape leaves the mode it put us in
+            ToggleFullScreen(win, win->InPresentation());
+        } else if (!win->pdfAnnotationsToolbarEnabled && gSettings->escToExit) {
+            // Esc is the cancel key while the Edit PDF toolbar is up, so it
+            // must not also quit (issue #6118)
+            CloseWindowIfCan(win, true);
+            return;
+        }
+    }
+}
+
 void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) {
     CanvasSetKeyModifiers(ev->shift, ev->ctrl, ev->platform);
     MainWindow* win = self->win;
@@ -3469,84 +3545,12 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
             return;
         }
     }
-    // Let bound shortcuts run before the usual Esc handling, including bare
-    // Esc bound to CmdExit (#6761) and Shift + Esc to minimize (#6491).
-    if (ev->vk == VK_ESCAPE &&
-        SafeAcceleratorCmd(VK_ESCAPE, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) == 0) {
-        if (IsFormFieldEditActive()) {
-            CommitFormFieldEdit(false);
-        } else if (ContentEditIsEditing(win)) {
-            ContentEditFinishTextEdit(win, false, {});
-        } else if (IsEditingFreeTextInPlace(win)) {
-            EndFreeTextInPlaceEdit(false);
-        } else if (IsEditingAnnotContents(win)) {
-            EndAnnotContentsEdit(false);
-        } else if (IsAnnotationTextPopupShown(win)) {
-            Annotation* annot = AnnotationTextPopupAnnot(win);
-            HideAnnotationTextPopup(win);
-            CommentHoverDismissed(win, annot);
-        } else if (AnnotFilterOnEscape(win)) {
-            // the annotation list is closed now
-        } else if (ToolbarOnEscape(win)) {
-            // the page box gave the focus back
-        } else if (DialogsOnEscape(win)) {
-            // the topmost dialog is gone now
-        } else if (win->IsCurrentTabAbout() && HomePageClearSelection(win)) {
-            // Home's selected file group is cleared
-        } else if (ReadingAutoScrollIsOn(win)) {
-            // orig's PreTranslate: these two take Esc before the frame does
-            ReadingAutoScrollStop(win);
-        } else if (ReadingBarIsOn(win)) {
-            ReadingBarHide(win);
-        } else if (win->measurementToolbar) {
-            // the first Esc drops the measurement being clicked, the next closes the tool
-            if (!MeasurementCancel(win)) {
-                CloseMeasurement(win);
-            }
-        } else if (IsFindEditFocused(win)) {
-            // orig's FindBarWnd::OnKeyDown: Esc goes to the focused window
-            HideFindBar(win);
-        } else {
-            // orig's FrameOnKeydown: the drag is cancelled and a selected
-            // annotation leaves its edit mode (issue #5933), and the WM_CHAR
-            // that follows still runs OnFrameKeyEsc
-            CanvasCancelDrag(win);
-            WindowTab* tabEsc = win->CurrentTab();
-            if (tabEsc && tabEsc->selectedAnnotation) {
-                SetSelectedAnnotation(tabEsc, nullptr);
-            }
-            if (StopKeyboardLinkFollowing(win)) {
-                // the mode is off now
-            } else if (StopSelectTextWithKeyboard(win)) {
-                // so is the caret
-            } else if (CancelAnnotationPlacement(win)) {
-                // the placement mode is off now
-            } else if (CancelPlacingSignature(win)) {
-                // so is the signature rectangle
-            } else if (IsFindUIVisible(win)) {
-                HideFindBar(win);
-            } else if (AbortFinding(win, true)) {
-                // the search is stopped now
-            } else if (DismissNotificationsOnEsc(win)) {
-                // one group of tips is gone now
-            } else if (win->showSelection) {
-                // clear the user's text/rect selection (ClearSearchResult only clears
-                // find-match highlights since issue #5737, so it can't do this anymore)
-                DeleteOldSelectionInfo(win, true);
-                ClearSearchResult(win); // repaints; also drops any find-match highlights
-                ToolbarUpdateStateForWindow(win, false);
-            } else if (win->IsFullScreenOrPresentation()) {
-                // orig's OnFrameKeyEsc: Escape leaves the mode it put us in
-                ToggleFullScreen(win, win->InPresentation());
-            } else if (!win->pdfAnnotationsToolbarEnabled && gSettings->escToExit) {
-                // Esc is the cancel key while the Edit PDF toolbar is up, so it
-                // must not also quit (issue #6118)
-                mut->propagate = false;
-                CloseWindowIfCan(win, true);
-                return;
-            }
-        }
+    // Dialogs suppress frame commands. Also keep the usual Esc behavior
+    // for an unbound modified Escape (e.g. Shift + Esc).
+    if (ev->vk == VK_ESCAPE && (gCmdSuppressed || SafeAcceleratorCmd(VK_ESCAPE, ev->ctrl, ev->shift, ev->alt,
+                                                                     ev->platform, GetMarkupSelection(win)) == 0)) {
         mut->propagate = false;
+        AppShellDefaultEsc(win);
         gp::Notify(cx);
         return;
     }

@@ -25,10 +25,9 @@ async function displayMode(client: ControlClient, action: string): Promise<Mode>
   return { presentation: m[1] === "1", fullscreen: m[2] === "1" };
 }
 
-// only WM_KEYDOWN: the app's message loop makes the WM_CHAR.
 // On mac the frame is a sentinel and the key goes through TestInput.
-function pressEsc(frame: number): void {
-  postMessage(IS_MAC ? frame : getFocusedHwnd(frame), WM_KEYDOWN, VK_ESCAPE, 0);
+function pressKey(frame: number, key: number): void {
+  postMessage(IS_MAC ? frame : getFocusedHwnd(frame), WM_KEYDOWN, key, 0);
 }
 
 async function windowOpen(client: ControlClient, frame: number): Promise<boolean> {
@@ -48,7 +47,7 @@ async function escLeavesMode(client: ControlClient, frame: number, action: strin
   if (!on.presentation && !on.fullscreen) {
     throw new Error(`issue-6250: could not enter ${action} mode`);
   }
-  pressEsc(frame);
+  pressKey(frame, VK_ESCAPE);
   if (!(await windowOpen(client, frame))) {
     throw new Error(`issue-6250: Esc in ${action} mode closed the window`);
   }
@@ -72,6 +71,10 @@ Shortcuts [
     Cmd = CmdExit
     Key = Esc
   ]
+  [
+    Cmd = CmdDefaultEsc
+    Key = F8
+  ]
 ]
 `,
   );
@@ -81,7 +84,16 @@ Shortcuts [
     if (!(await displayMode(client, "fullscreen")).fullscreen) {
       throw new Error("issue-6761: could not enter fullscreen");
     }
-    pressEsc(frame);
+    pressKey(frame, 0x77); // F8 now has the usual Esc behavior
+    await pollUntil(
+      () => displayMode(client, "get"),
+      (mode) => !mode.fullscreen,
+      { error: "CmdDefaultEsc on F8 did not leave fullscreen" },
+    );
+    if (!(await displayMode(client, "fullscreen")).fullscreen) {
+      throw new Error("issue-6761: could not re-enter fullscreen");
+    }
+    pressKey(frame, VK_ESCAPE);
     if (!(await waitForExit(proc)) || proc.exitCode !== 0) {
       throw new Error("issue-6761: Esc bound to CmdExit did not quit cleanly from fullscreen");
     }
@@ -111,7 +123,7 @@ export async function testit(): Promise<void> {
     await escLeavesMode(client, frame, "fullscreen");
 
     // out of both modes, EscToExit still closes
-    pressEsc(frame);
+    pressKey(frame, VK_ESCAPE);
     await pollUntil(
       () => windowOpen(client, frame),
       (visible) => !visible,
