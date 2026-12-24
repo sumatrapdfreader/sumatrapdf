@@ -214,9 +214,16 @@ static gp::RenderImage* RenderImageFromBgraPixmap(gp::PaintApp* pa, Pixmap* px) 
             memcpy(dst, src, (size_t)w * 4);
             continue;
         }
+        if (isBgra && !px->hasAlpha) {
+            memcpy(dst, src, (size_t)w * 4);
+            for (int x = 0; x < w; x++) {
+                dst[4 * x + 3] = 0xff;
+            }
+            continue;
+        }
         int srcBpp = isBgra ? 4 : 3;
         for (int x = 0; x < w; x++, src += srcBpp, dst += 4) {
-            if (!isBgra || !px->hasAlpha) {
+            if (!isBgra) {
                 dst[0] = src[0];
                 dst[1] = src[1];
                 dst[2] = src[2];
@@ -251,7 +258,7 @@ double CanvasFirstPaintMs() {
     return gFirstTilePaintMs;
 }
 
-bool CanvasDrawTile(gp::PaintCtx* ctx, BitmapCacheEntry* entry, Rect target, Rect source, bool mirrored) {
+bool CanvasDrawTile(gp::PaintCtx* ctx, BitmapCacheEntry* entry, Rect target, Rect source, Rect tile, bool mirrored) {
     if (!ctx || !entry || !entry->bitmap) {
         return false;
     }
@@ -294,6 +301,12 @@ bool CanvasDrawTile(gp::PaintCtx* ctx, BitmapCacheEntry* entry, Rect target, Rec
     image.y = clip.y - ((float)source.y * sy * gFrame.k);
     image.w = (float)bmpSize.dx * sx * gFrame.k;
     image.h = (float)bmpSize.dy * sy * gFrame.k;
+#if defined(__linux__) && !OS_WASM
+    // Keep the transform stable when clipping changes at the viewport edges.
+    if (!mirrored && tile.dx == bmpSize.dx && tile.dy == bmpSize.dy) {
+        image = ToCanvas(tile);
+    }
+#endif
     gp::RenderImageDraw(ctx, img, clip, image, 0, 0, false);
     return true;
 }

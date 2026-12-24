@@ -1702,7 +1702,7 @@ int RenderCache::PaintTile(
         Rect page = pi ? pi->pageOnScreen : Rect{};
         target.x = (2 * page.x) + page.dx - (target.x + target.dx);
     }
-    CanvasDrawTile(ctx, entry, target, source, dm->GetMirror());
+    CanvasDrawTile(ctx, entry, target, source, tileOnScreen, dm->GetMirror());
     if (gShowTileLayout) {
         CanvasDrawTileOutline(ctx, bounds);
     }
