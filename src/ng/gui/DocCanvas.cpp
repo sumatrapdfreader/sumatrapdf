@@ -200,13 +200,17 @@ static gp::RenderImage* RenderImageFromBgraPixmap(gp::PaintApp* pa, Pixmap* px) 
     if (total > INT_MAX) {
         return nullptr;
     }
+    // GPUI copies packed premultiplied BGRA into its own surface.
+    bool copyRows = isBgra && px->hasAlpha && px->premultiplied;
+    if (copyRows && px->stride == w * 4) {
+        return gp::RenderImageFromBgra(pa, px->data, w, h);
+    }
     u8* buf = (u8*)malloc((size_t)total);
     if (!buf) {
         return nullptr;
     }
     // an opaque pixmap may have anything in its alpha bytes (a DIB's are 0),
     // and one with alpha is not always premultiplied
-    bool copyRows = isBgra && px->hasAlpha && px->premultiplied;
     for (int y = 0; y < h; y++) {
         const u8* src = px->data + ((size_t)y * px->stride);
         u8* dst = buf + ((size_t)y * w * 4);
