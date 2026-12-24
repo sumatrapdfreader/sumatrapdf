@@ -1122,8 +1122,8 @@ struct Settings {
     // rows. Ebooks show chapter and page when ShowChaptersInEbooks is
     // enabled or whole-book pagination is unavailable
     bool showHomePageReadingProgress;
-    // file open dialog used by Open File: empty or os (standard Windows
-    // file picker), or sumatrapdf (Navigate Files in Folder). Toggled by
+    // file open dialog used by Open File: os (standard Windows file
+    // picker), or sumatrapdf (Navigate Files in Folder). Toggled by
     // Settings / SumatraPDF File Picker
     Str filePicker;
     // up to 13 custom colors for the background color picker, separated by
@@ -1218,11 +1218,11 @@ struct Settings {
     // marker meaning "use the theme's color", so setting any other value
     // also colorizes the toolbar and sidebars
     ParsedColor mainWindowBackground;
-    // which dialog Print (Ctrl+P) opens: empty or auto (the Windows 11
-    // dialog with print preview where it's available, the classic one
-    // everywhere else), modern (the Windows 11 dialog), or classic (the
-    // classic dialog, whose Preferences button opens the printer driver's
-    // own property sheet). modern falls back to the classic dialog when
+    // which dialog Print (Ctrl+P) opens: auto (the Windows 11 dialog with
+    // print preview where it's available, the classic one everywhere
+    // else), modern (the Windows 11 dialog), or classic (the classic
+    // dialog, whose Preferences button opens the printer driver's own
+    // property sheet). modern falls back to the classic dialog when
     // Windows can't show the modern one
     Str printerUI;
     // these override the default settings in the Print dialog
@@ -1484,9 +1484,9 @@ struct Settings {
     // when the mouse leaves it
     bool sidebarAutoHide;
     // what showing / hiding the bookmarks / favorites sidebar does to the
-    // window: empty or keep (the window keeps its size and position, the
-    // document area shrinks), or grow (the window grows by the sidebar
-    // width where the document can't spare it, and shrinks back on hide)
+    // window: keep (the window keeps its size and position, the document
+    // area shrinks), or grow (the window grows by the sidebar width where
+    // the document can't spare it, and shrinks back on hide)
     Str sidebarWindowSize;
     // if true, draw a blue border around links in the document
     bool showLinks;

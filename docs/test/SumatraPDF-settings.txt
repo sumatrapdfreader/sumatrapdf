@@ -16,6 +16,8 @@ HomePageSortByFrequentlyRead = false
 HomePageSortBy = opened
 HomePageViewMode = thumbnails
 ThumbnailsType = legacy
+FilePicker = os
+PrinterUI = auto
 ReloadModifiedDocuments = true
 ShowSignatureStatus = true
 TemporaryFileShowNotification = true
@@ -38,6 +40,7 @@ PageInfoLocation = notification
 ReadingProgressBarDy = 0
 SearchUIFloating = false
 ShowFavorites = false
+SidebarBottomView = favorites
 ShowSidebarMiddle = false
 SortFavoritesByName = false
 FavoritesManualOrder = false
@@ -46,6 +49,7 @@ AlwaysShowSidebar = false
 ShowThumbnailsIfNoToc = false
 SidebarOnRight = false
 SidebarAutoHide = false
+SidebarWindowSize = keep
 ShowLinks = false
 ShowDocumentErrors = true
 HighlightFormFields = true
@@ -248,6 +252,7 @@ Annotations [
 	InkColor = #66ffff00
 	InkColors = #66ffff00 #668bf05d #6699defa #66f199d2 #66e24745
 	InkBorderWidth = 16
+	TextIconType = note
 	PopupFontSize = 0
 ]
 

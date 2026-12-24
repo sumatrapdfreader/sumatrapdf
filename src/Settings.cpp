@@ -424,8 +424,8 @@ static const StructInfo gAIChatInfo = {
 static_assert(dimof(gAIChatFields) == 5);
 
 static const char* gEnumAnnotationsFreeTextAlignment[] = {"left", "center", "right", nullptr};
-static const char* gEnumAnnotationsTextIconType[] = {"",     "comment",   "help", "insert", "key", "new paragraph",
-                                                     "note", "paragraph", nullptr};
+static const char* gEnumAnnotationsTextIconType[] = {"comment",       "help", "insert",    "key",
+                                                     "new paragraph", "note", "paragraph", nullptr};
 static const FieldInfo gAnnotationsFields[] = {
     {offsetof(Annotations, highlightColor), SettingType::Color, (intptr_t)"#ffff00"},
     {offsetof(Annotations, commentColor), SettingType::Color, (intptr_t)""},
@@ -454,8 +454,8 @@ static const FieldInfo gAnnotationsFields[] = {
     {offsetof(Annotations, stampColor), SettingType::Color, (intptr_t)""},
     {offsetof(Annotations, caretColor), SettingType::Color, (intptr_t)""},
     {offsetof(Annotations, fileAttachmentColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t)"", false, false, gEnumAnnotationsTextIconType,
-     "note"},
+    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t)"note", false, false,
+     gEnumAnnotationsTextIconType, nullptr},
     {offsetof(Annotations, defaultAuthor), SettingType::String, (intptr_t)""},
     {offsetof(Annotations, signatureImage), SettingType::String, 0},
     {offsetof(Annotations, popupFontSize), SettingType::Int, 0},
@@ -1149,14 +1149,14 @@ static const char* gEnumSettingsDefaultDisplayMode[] = {
 static const char* gEnumSettingsHomePageSortBy[] = {"opened", "closed", nullptr};
 static const char* gEnumSettingsHomePageViewMode[] = {"thumbnails", "list", nullptr};
 static const char* gEnumSettingsThumbnailsType[] = {"legacy", "full", "lastread", nullptr};
-static const char* gEnumSettingsFilePicker[] = {"", "os", "sumatrapdf", nullptr};
-static const char* gEnumSettingsPrinterUI[] = {"", "auto", "modern", "classic", nullptr};
+static const char* gEnumSettingsFilePicker[] = {"os", "sumatrapdf", nullptr};
+static const char* gEnumSettingsPrinterUI[] = {"auto", "modern", "classic", nullptr};
 static const char* gEnumSettingsOpenOnOtherDesktop[] = {"switch", "move", "copy", nullptr};
 static const char* gEnumSettingsToolbar[] = {"show", "hide", "overlay", nullptr};
 static const char* gEnumSettingsToolbarPosition[] = {"top", "bottom", nullptr};
 static const char* gEnumSettingsPageInfoLocation[] = {"notification", "legacy", "bottom", "bottom-overlay", nullptr};
-static const char* gEnumSettingsSidebarBottomView[] = {"", "favorites", "bookmarks", "thumbnails", nullptr};
-static const char* gEnumSettingsSidebarWindowSize[] = {"", "keep", "grow", nullptr};
+static const char* gEnumSettingsSidebarBottomView[] = {"favorites", "bookmarks", "thumbnails", nullptr};
+static const char* gEnumSettingsSidebarWindowSize[] = {"keep", "grow", nullptr};
 static const char* gEnumSettingsMouseMode[] = {"default", "select", "hand", "zoom", nullptr};
 static const char* gEnumSettingsScrollbars[] = {"windows", "smart", "overlay", "hidden", nullptr};
 static const char* gEnumSettingsOcrEngine[] = {"auto", "tesseract", "windows", "mac", "rapidocr", "paddleocr", nullptr};
@@ -1192,8 +1192,10 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, thumbnailsType), SettingType::String, (intptr_t)"legacy", false, false,
      gEnumSettingsThumbnailsType, nullptr},
     {offsetof(Settings, thumbnailCacheDir), SettingType::String, 0},
-    {offsetof(Settings, filePicker), SettingType::String, (intptr_t)"", false, false, gEnumSettingsFilePicker, "os"},
-    {offsetof(Settings, printerUI), SettingType::String, (intptr_t)"", false, false, gEnumSettingsPrinterUI, "auto"},
+    {offsetof(Settings, filePicker), SettingType::String, (intptr_t)"os", false, false, gEnumSettingsFilePicker,
+     nullptr},
+    {offsetof(Settings, printerUI), SettingType::String, (intptr_t)"auto", false, false, gEnumSettingsPrinterUI,
+     nullptr},
     {offsetof(Settings, reloadModifiedDocuments), SettingType::Bool, true},
     {offsetof(Settings, showSignatureStatus), SettingType::Bool, true},
     {offsetof(Settings, ofdTrustedCertificates), SettingType::StringArray, 0},
@@ -1223,8 +1225,8 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, readingProgressBarDy), SettingType::Float, (intptr_t)"0"},
     {offsetof(Settings, searchUIFloating), SettingType::Bool, false},
     {offsetof(Settings, showFavorites), SettingType::Bool, false},
-    {offsetof(Settings, sidebarBottomView), SettingType::String, 0, false, false, gEnumSettingsSidebarBottomView,
-     "favorites"},
+    {offsetof(Settings, sidebarBottomView), SettingType::String, (intptr_t)"favorites", false, false,
+     gEnumSettingsSidebarBottomView, nullptr},
     {offsetof(Settings, showSidebarMiddle), SettingType::Bool, false},
     {offsetof(Settings, sortFavoritesByName), SettingType::Bool, false},
     {offsetof(Settings, favoritesManualOrder), SettingType::Bool, false},
@@ -1233,8 +1235,8 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showThumbnailsIfNoToc), SettingType::Bool, false},
     {offsetof(Settings, sidebarOnRight), SettingType::Bool, false},
     {offsetof(Settings, sidebarAutoHide), SettingType::Bool, false},
-    {offsetof(Settings, sidebarWindowSize), SettingType::String, (intptr_t)"", false, false,
-     gEnumSettingsSidebarWindowSize, "keep"},
+    {offsetof(Settings, sidebarWindowSize), SettingType::String, (intptr_t)"keep", false, false,
+     gEnumSettingsSidebarWindowSize, nullptr},
     {offsetof(Settings, showLinks), SettingType::Bool, false},
     {offsetof(Settings, showDocumentErrors), SettingType::Bool, true},
     {offsetof(Settings, highlightFormFields), SettingType::Bool, true},
@@ -1462,10 +1464,10 @@ const StructInfo gSettingsInfo = {
     "the document was last read at, updated when it is closed). Changing it re-creates the thumbnails of the files "
     "that still exist in a background process\0directory for the home page thumbnails. Empty uses sumatrapdfcache in "
     "the directory of the settings file. A relative path is relative to that directory. Clearing the cache deletes "
-    "only thumbnail files from it\0file open dialog used by Open File: empty or os (standard Windows file picker), or "
+    "only thumbnail files from it\0file open dialog used by Open File: os (standard Windows file picker), or "
     "sumatrapdf (Navigate Files in Folder). Toggled by Settings / SumatraPDF File Picker\0which dialog Print (Ctrl+P) "
-    "opens: empty or auto (the Windows 11 dialog with print preview where it's available, the classic one everywhere "
-    "else), modern (the Windows 11 dialog), or classic (the classic dialog, whose Preferences button opens the printer "
+    "opens: auto (the Windows 11 dialog with print preview where it's available, the classic one everywhere else), "
+    "modern (the Windows 11 dialog), or classic (the classic dialog, whose Preferences button opens the printer "
     "driver's own property sheet). modern falls back to the classic dialog when Windows can't show the modern one\0if "
     "true, a document will be reloaded automatically whenever it's changed (currently doesn't work for documents shown "
     "in the ebook UI)\0if true, opening a digitally signed PDF shows whether its signatures are valid\0paths of "
@@ -1512,13 +1514,13 @@ const StructInfo gSettingsInfo = {
     "with the sidebar showing page thumbnails\0if true, put the bookmarks / favorites sidebar on the right of the "
     "window (left is the default; right-to-left UI languages already put it on the right)\0if true, the bookmarks / "
     "favorites sidebar takes no space: it slides over the document when the mouse reaches the window's edge and hides "
-    "when the mouse leaves it\0what showing / hiding the bookmarks / favorites sidebar does to the window: empty or "
-    "keep (the window keeps its size and position, the document area shrinks), or grow (the window grows by the "
-    "sidebar width where the document can't spare it, and shrinks back on hide)\0if true, draw a blue border around "
-    "links in the document\0if false, opening a document with errors doesn't show the Errors in document notification. "
-    "Show Errors stays in the context menu\0if true, highlight empty fillable PDF form fields in pale blue so they are "
-    "easy to find\0if true, a click (not a drag) on the left fifth of the page area goes to the previous page and a "
-    "click on the right fifth goes to the next page (reversed in manga / right-to-left mode). Links, annotations and "
+    "when the mouse leaves it\0what showing / hiding the bookmarks / favorites sidebar does to the window: keep (the "
+    "window keeps its size and position, the document area shrinks), or grow (the window grows by the sidebar width "
+    "where the document can't spare it, and shrinks back on hide)\0if true, draw a blue border around links in the "
+    "document\0if false, opening a document with errors doesn't show the Errors in document notification. Show Errors "
+    "stays in the context menu\0if true, highlight empty fillable PDF form fields in pale blue so they are easy to "
+    "find\0if true, a click (not a drag) on the left fifth of the page area goes to the previous page and a click on "
+    "the right fifth goes to the next page (reversed in manga / right-to-left mode). Links, annotations and "
     "presentation-mode clicks are unchanged\0if true, document links are ignored so you can select and read (useful "
     "for drawings with many links); if false, clicking a link follows it\0what dragging with the left mouse button "
     "does. default: selects text over text, pans elsewhere. select: selects text everywhere. hand: pans everywhere. "

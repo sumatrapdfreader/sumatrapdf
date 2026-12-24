@@ -1140,12 +1140,10 @@ const annotations: Field[] = [
   field(
     "TextIconType",
     Str,
-    "",
+    "note",
     "icon shown for text (sticky note) annotations: comment, help, insert, key, " +
       "new paragraph, note or paragraph. If not set, note is used",
-  )
-    .enum(["comment", "help", "insert", "key", "new paragraph", "note", "paragraph"])
-    .emptyMeans("note"),
+  ).enum(["comment", "help", "insert", "key", "new paragraph", "note", "paragraph"]),
   field(
     "DefaultAuthor",
     Str,
@@ -1680,25 +1678,23 @@ const globalPrefs: Field[] = [
   field(
     "FilePicker",
     Str,
-    "",
-    "file open dialog used by Open File: empty or os (standard Windows file picker), " +
+    "os",
+    "file open dialog used by Open File: os (standard Windows file picker), " +
       "or sumatrapdf (Navigate Files in Folder). Toggled by Settings / SumatraPDF File Picker",
   )
     .enum(["os", "sumatrapdf"])
-    .emptyMeans("os")
     .ver("3.7"),
   field(
     "PrinterUI",
     Str,
-    "",
-    "which dialog Print (Ctrl+P) opens: empty or auto (the Windows 11 dialog with print " +
+    "auto",
+    "which dialog Print (Ctrl+P) opens: auto (the Windows 11 dialog with print " +
       "preview where it's available, the classic one everywhere else), modern (the Windows 11 " +
       "dialog), or classic (the classic dialog, whose Preferences button opens the printer " +
       "driver's own property sheet). modern falls back to the classic dialog when Windows " +
       "can't show the modern one",
   )
     .enum(["auto", "modern", "classic"])
-    .emptyMeans("auto")
     .ver("3.7"),
   field(
     "ReloadModifiedDocuments",
@@ -1878,11 +1874,10 @@ const globalPrefs: Field[] = [
   field(
     "SidebarBottomView",
     Str,
-    null,
+    "favorites",
     "what the sidebar's bottom panel shows: favorites (the default), bookmarks or thumbnails",
   )
     .enum(["favorites", "bookmarks", "thumbnails"])
-    .emptyMeans("favorites")
     .ver("3.7"),
   field(
     "ShowSidebarMiddle",
@@ -1937,13 +1932,12 @@ const globalPrefs: Field[] = [
   field(
     "SidebarWindowSize",
     Str,
-    "",
-    "what showing / hiding the bookmarks / favorites sidebar does to the window: empty or keep " +
+    "keep",
+    "what showing / hiding the bookmarks / favorites sidebar does to the window: keep " +
       "(the window keeps its size and position, the document area shrinks), or grow (the window " +
       "grows by the sidebar width where the document can't spare it, and shrinks back on hide)",
   )
     .enum(["keep", "grow"])
-    .emptyMeans("keep")
     .ver("3.7"),
   field("ShowLinks", Bool, false, "if true, draw a blue border around links in the document").ver("3.6"),
   field(

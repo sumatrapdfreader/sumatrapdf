@@ -72,6 +72,9 @@ struct AdvHint {
 constexpr int kAdvMaxHints = 2;
 
 void ApplyCompactInts(const StructInfo* info, u8* base, Str s);
+Str SettingChoiceLabel(SettingItem* item, Str value);
+int RefreshAppliedSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections, const StrVec& words,
+                           Vec<SettingRow>& rows, int selected);
 bool SettingDiffersFromDefault(SettingItem* item);
 TempStr FormatSettingValueTemp(SettingItem* item);
 TempStr FormatSettingDefaultTemp(SettingItem* item);

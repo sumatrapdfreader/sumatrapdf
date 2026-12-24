@@ -137,7 +137,8 @@ struct AdvancedSettingsWnd : WindowBase {
     bool editCreating = false;
     bool pendingCancelEdit = false;
 
-    // bottom buttons (layout-owned; Tab order Save → Cancel → Open → Help)
+    // bottom buttons (layout-owned; Tab order Save → Apply → Cancel → Open → Help)
+    VirtButton* btnApply = nullptr;
     VirtButton* btnSave = nullptr;
     VirtButton* btnCancel = nullptr;
     VirtButton* btnOpenSettingsFile = nullptr;
@@ -190,6 +191,8 @@ struct AdvancedSettingsWnd : WindowBase {
     void OnOpenSettingsFile(VirtMouseEvent* ev = nullptr);
     void OnHelp(VirtMouseEvent* ev = nullptr);
     void OnCancel(VirtMouseEvent* ev = nullptr);
+    void OnApply(VirtMouseEvent* ev = nullptr);
+    void UpdateApplyButton();
     void OnSave(VirtMouseEvent* ev = nullptr);
 
     void ApplyChangesAndSave();
@@ -479,6 +482,7 @@ void AdvancedSettingsWnd::BeginEditValue(int idx) {
     }
     editValue = c;
     editItemIdx = idx;
+    c->onTextChanged = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::UpdateApplyButton>(this);
     c->onKillFocus = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnEditValueKillFocus>(this);
     SetWindowPos(c->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_SHOWWINDOW);
     EditSelectAll(c);
@@ -507,6 +511,7 @@ void AdvancedSettingsWnd::CancelEditValue() {
     editValue = nullptr;
     editItemIdx = -1;
     delete tmp;
+    UpdateApplyButton();
     listBox->Invalidate();
     UpdateHints();
     SetFocusTo(listBox);
@@ -543,7 +548,7 @@ void AdvancedSettingsWnd::BeginEditEnum(int idx) {
     StrVec vals;
     int currSel = 0;
     for (int i = 0; item->enumValues[i]; i++) {
-        vals.Append(Str(item->enumValues[i]));
+        vals.Append(SettingChoiceLabel(item, Str(item->enumValues[i])));
         if (str::EqI(item->strVal, Str(item->enumValues[i]))) {
             currSel = i;
         }
@@ -826,6 +831,30 @@ void AdvancedSettingsWnd::OnCancel(VirtMouseEvent*) {
     ScheduleDelete();
 }
 
+void AdvancedSettingsWnd::UpdateApplyButton() {
+    bool editing =
+        editValue && editItemIdx >= 0 && !str::Eq(editValue->GetTextTemp(), FormatSettingValueTemp(items[editItemIdx]));
+    btnApply->SetIsEnabled(editing || CountChangedSettings() > 0);
+}
+
+void AdvancedSettingsWnd::OnApply(VirtMouseEvent*) {
+    CommitEditValue();
+    CloseEnumEdit(true);
+    if (!CountChangedSettings()) {
+        return;
+    }
+    int sel = listBox->GetCurrentSelection();
+    int scrollY = listBox->scrollY;
+    ApplyChangesAndSave();
+    EndPreviewSettingChange();
+    sel = RefreshAppliedSettings(items, sections, filterWords, model->rows, sel);
+    listBox->SetModel(model);
+    listBox->SetCurrentSelection(sel);
+    listBox->ScrollTo(scrollY);
+    OnSelectionChanged();
+    UpdateUnsavedRow();
+}
+
 void AdvancedSettingsWnd::OnSave(VirtMouseEvent*) {
     CommitEditValue();
     // queue the dialog teardown first: ApplyChangesAndSave() may post a tabs
@@ -854,7 +883,7 @@ bool AdvancedSettingsWnd::HandleTabKey(bool isEditingValue, bool isEditingEnum) 
     } else if (isEditingEnum) {
         CloseEnumEdit(true);
     }
-    // the ring is the layout order: filter → list → Open → Help → Cancel → Save
+    // the ring is the layout order: filter → list → Open → Help → Cancel → Apply → Save
     TabNavigate(IsShiftPressed());
     return true;
 }
@@ -1032,6 +1061,7 @@ void AdvancedSettingsWnd::UpdateUnsavedRow() {
         return;
     }
     int n = CountChangedSettings();
+    UpdateApplyButton();
     bool show = n > 0;
     if (show) {
         unsavedText->SetText(fmt(Tr("Unsaved changes: %d").s, n));
@@ -1102,7 +1132,7 @@ int AdvancedSettingsWnd::FooterMinDx(bool withHints) {
     return dx;
 }
 
-// the key hints go first when the footer is too narrow: Cancel and Save must stay
+// the key hints go first when the footer is too narrow: Cancel, Apply and Save must stay
 void AdvancedSettingsWnd::FitFooter(int clientDx) {
     if (!footer || !hintRow) {
         return;
@@ -1244,7 +1274,7 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
     }
 
     // the footer: the key hints and the quiet actions on the left, the unsaved
-    // count, Cancel and Save on the right
+    // count, Cancel, Apply and Save on the right
     {
         auto* row = new HBox();
         row->alignMain = MainAxisAlign::MainStart;
@@ -1290,6 +1320,10 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         btnCancel = NewDlgButton(hwnd, Tr("Cancel"), btnFont, DlgButtonStyle::Outline, false);
         btnCancel->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnCancel>(this);
         row->AddChild(btnCancel);
+        btnApply = NewDlgButton(hwnd, Tr("Apply"), btnFont, DlgButtonStyle::Outline, false);
+        btnApply->SetIsEnabled(false);
+        btnApply->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnApply>(this);
+        row->AddChild(btnApply);
         btnSave = NewDlgButton(hwnd, Tr("Save"), btnFont, DlgButtonStyle::Filled, true);
         btnSave->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnSave>(this);
         row->AddChild(new Padding(btnSave, DpiScaledInsets(0, kAdvGapDx, 0, 0)));
@@ -1424,10 +1458,11 @@ TempStr AdvSettingsRowsResultTemp(Str action, int arg, int* exitCodeOut) {
         }
         return finish(0);
     }
-    if (str::Eq(action, StrL("nondefault"))) {
+    bool enums = str::Eq(action, StrL("enums"));
+    if (enums || str::Eq(action, StrL("nondefault"))) {
         int n = 0;
         for (SettingItem* item : wnd->items) {
-            if (!SettingDiffersFromDefault(item)) {
+            if (enums ? !item->enumValues : !SettingDiffersFromDefault(item)) {
                 continue;
             }
             n++;
@@ -1498,6 +1533,15 @@ TempStr AdvSettingsRowsResultTemp(Str action, int arg, int* exitCodeOut) {
         wnd->HandleEscapeKey(editingValue, editingEnum);
         bool closing = !gAdvancedSettingsWnd || gAdvancedSettingsWnd->deleteScheduled;
         out.Append(fmt("closed=%d\n", closing ? 1 : 0));
+        return finish(0);
+    }
+    if (str::Eq(action, StrL("cancel"))) {
+        wnd->OnCancel();
+        return finish(0);
+    }
+    if (str::Eq(action, StrL("apply"))) {
+        wnd->OnApply();
+        out.Append(fmt("changed=%d\n", wnd->CountChangedSettings()));
         return finish(0);
     }
     if (str::Eq(action, StrL("save"))) {

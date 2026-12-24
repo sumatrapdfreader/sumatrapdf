@@ -698,6 +698,7 @@ import { testit as hexView } from "./hex-view.ts";
 import { testit as codexProvider } from "./codex-provider.ts";
 import { testit as agyProvider } from "./agy-provider.ts";
 import { testit as advSettingsFreshDefaults } from "./adv-settings-fresh-defaults.ts";
+import { testit as issue6773 } from "./issue-6773.ts";
 import { testit as issue6137AdvSettings } from "./issue-6137-adv-settings.ts";
 import { testit as advSettingsHomeReload } from "./adv-settings-home-reload.ts";
 import { testit as advSettingsExternalReload } from "./adv-settings-external-reload.ts";
@@ -1439,6 +1440,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["adv-settings-enter", advSettingsEnter],
   ["hex-view", hexView],
   ["adv-settings-fresh-defaults", advSettingsFreshDefaults],
+  ["issue-6773", issue6773],
   ["issue-6137-adv-settings", issue6137AdvSettings],
   ["adv-settings-home-reload", advSettingsHomeReload],
   ["adv-settings-external-reload", advSettingsExternalReload],
