@@ -209,6 +209,17 @@ constexpr int kHomeBrandStripeDy = 16;
 constexpr int kHomeBrandStripeGap = 2;
 constexpr int kHomeBrandGap = 10;
 constexpr int kThumbsMiddleMargin = 32;
+// Keep the original hierarchy at the user's search font size, before DPI scaling.
+static int HomeFontPx(int base) {
+    int size = GetUserUiFontSize();
+    return size ? (base * size + kHomeSearchFontPx / 2) / kHomeSearchFontPx : base;
+}
+
+// Leave room for icons and thumbnails even with a small UI font.
+static int HomeExtent(int base) {
+    return std::max(base, HomeFontPx(base));
+}
+
 // orig's HomePageIconSize: the icons follow ToolbarSize (dips here)
 static int HomePageIconSize() {
     int sz = gSettings->toolbarSize;
@@ -323,7 +334,7 @@ int HomeSearchFontPx(MainWindow* win) {
     if (!h || !h->search) {
         return 0;
     }
-    return AppShellDpiPx(win, kHomeSearchFontPx);
+    return AppShellDpiPx(win, HomeFontPx(kHomeSearchFontPx));
 }
 
 void HomePageDelete(MainWindow* win) {
@@ -771,7 +782,8 @@ void HomeView::OnSearchKey(HomeView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
 
 // orig's totalContentDy: the height of all the rows
 static int HomeTotalContentDy(HomePageUI* h) {
-    int thumbsRowDy = HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY;
+    int thumbsRowDy =
+        HomePageIsListView() ? HomeExtent(kHomeListRowDy) : ThumbnailFrameSize().dy + HomeExtent(kThumbsSpaceBetweenY);
     int cols = HomePageIsListView() ? 1 : std::max(1, h->gridCols);
     int nRows = (h->entryCount + cols - 1) / cols;
     return nRows * thumbsRowDy;
@@ -789,7 +801,8 @@ void HomeView::OnWheel(HomeView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* 
         return;
     }
     HomePageUI* h = Ui(self->win);
-    int thumbsRowDy = HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY;
+    int thumbsRowDy =
+        HomePageIsListView() ? HomeExtent(kHomeListRowDy) : ThumbnailFrameSize().dy + HomeExtent(kThumbsSpaceBetweenY);
     int scrollBy = thumbsRowDy / 3;
     if (ev->deltaY > 0) {
         scrollBy = -scrollBy;
@@ -807,7 +820,8 @@ void HomeView::OnWheel(HomeView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* 
 
 void HomePageOnVScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
     HomePageUI* h = Ui(win);
-    int lineDy = HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY;
+    int lineDy =
+        HomePageIsListView() ? HomeExtent(kHomeListRowDy) : ThumbnailFrameSize().dy + HomeExtent(kThumbsSpaceBetweenY);
     int pageDy = lineDy * 3;
     bool toEnd = msg == ScrollMsg::Bottom;
     h->scrollToEnd = toEnd;
@@ -1228,7 +1242,7 @@ static gp::El* HomeBrandEl(gp::Ctx* cx, Str name) {
     }
     row->Child(stripes);
     row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, name))
-                   ->Font((float)kHomeBrandFontPx)
+                   ->Font((float)HomeFontPx(kHomeBrandFontPx))
                    ->Weight(gp::FontWeight::Semibold)
                    ->Fg(ToGpui(ThemeWindowTextColor())));
     return row;
@@ -1264,7 +1278,7 @@ static gp::El* HomeViewModeBtn(MainWindow* win, gp::Ctx* cx, bool listView) {
 constexpr Color kServerBadgeBg = MkRgb(0x8a, 0x5a, 0x00);
 constexpr Color kServerBadgeBgDark = MkRgb(0x11, 0x5e, 0x59);
 constexpr Color kServerBadgeFgDark = MkRgb(0xcc, 0xfb, 0xf1);
-constexpr float kServerBadgeFontPx = 11;
+constexpr int kServerBadgeFontPx = 11;
 
 // "Server ≠": the server copy has a different size
 static gp::El* ServerBadgeEl(gp::Ctx* cx, ServerFileState st) {
@@ -1278,7 +1292,7 @@ static gp::El* ServerBadgeEl(gp::Ctx* cx, ServerFileState st) {
         ->PadX(6)
         ->Bg(ToGpui(bg))
         ->Child(gp::TextEl(cx->a, ToGpui(label))
-                    ->Font(kServerBadgeFontPx)
+                    ->Font(HomeFontPx(kServerBadgeFontPx))
                     ->Weight(gp::FontWeight::Semibold)
                     ->Fg(ToGpui(fg)));
 }
@@ -1379,26 +1393,26 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     cell->Child(slot);
 
     // the caption: the name over the page count
-    gp::El* caption = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->H((float)kThumbsCaptionDy)->Shrink0();
+    gp::El* caption = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->H((float)HomeExtent(kThumbsCaptionDy))->Shrink0();
     // orig underlays the letters the search box matched (DrawMaybeHighlightedText)
     StrVec filterWords;
     SplitFilterToWords(HomeSearchQueryTemp(win), filterWords);
     caption->Child(gp::Div(cx->a)
                        ->FlexRow()
                        ->W(gp::kFill)
-                       ->H((float)kThumbsCaptionLineDy)
+                       ->H((float)HomeExtent(kThumbsCaptionLineDy))
                        ->ItemsCenter()
                        ->ClipX()
                        ->Child(FilterHighlightText(cx, path::GetBaseNameTemp(fs->filePath), filterWords,
-                                                   ToGpui(colText), kHomeTextFontPx)
+                                                   ToGpui(colText), HomeFontPx(kHomeTextFontPx))
                                    ->Flex1()
                                    ->MinW(0)
                                    ->ClipX()));
     if (len(meta) > 0) {
         caption->Child(gp::TextEl(cx->a, GpuiDup(cx->a, meta))
-                           ->Font((float)kHomeMetaFontPx)
+                           ->Font((float)HomeFontPx(kHomeMetaFontPx))
                            ->Fg(ToGpui(ThemeWindowTextDisabledColor()))
-                           ->H((float)kThumbsCaptionMetaDy)
+                           ->H((float)HomeExtent(kThumbsCaptionMetaDy))
                            ->Truncate());
     }
     cell->Child(caption);
@@ -1416,7 +1430,7 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
     gp::El* row = gp::Div(cx->a)
                       ->FlexRow()
                       ->W(gp::kFill)
-                      ->H((float)kHomeListRowDy)
+                      ->H((float)HomeExtent(kHomeListRowDy))
                       ->ItemsCenter()
                       ->Gap((float)kHomeListRowGapDx)
                       ->Radius(4)
@@ -1441,9 +1455,9 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
                    ->Child(gp::ImageEl(cx->a, src, GStrL(""))->SizeFull()->ObjectFitMode(gp::ObjectFit::Contain)));
     StrVec filterWords;
     SplitFilterToWords(HomeSearchQueryTemp(win), filterWords);
-    row->Child(
-        FilterHighlightText(cx, path::GetBaseNameTemp(fs->filePath), filterWords, ToGpui(colText), kHomeTextFontPx)
-            ->Shrink0());
+    row->Child(FilterHighlightText(cx, path::GetBaseNameTemp(fs->filePath), filterWords, ToGpui(colText),
+                                   HomeFontPx(kHomeTextFontPx))
+                   ->Shrink0());
     ServerFileState srv = GetServerFileState(fs->filePath, GetHomeFileSize(fs->filePath));
     if (srv != ServerFileState::None) {
         row->Child(ServerBadgeEl(cx, srv));
@@ -1453,7 +1467,7 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
     bool serverOnly = IsServerOnlyFile(fs->filePath);
     TempStr dir = (OS_WASM || serverOnly) ? TempStr{} : path::GetDirTemp(fs->filePath);
     row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, dir))
-                   ->Font(12)
+                   ->Font((float)HomeFontPx(kHomeMetaFontPx))
                    ->Fg(ToGpui(colDim))
                    ->Flex1()
                    ->MinW(0)
@@ -1462,7 +1476,7 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
     i64 size = serverOnly ? ServerFileSize(fs->filePath) : GetHomeFileSize(fs->filePath);
     if (size >= 0) {
         row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, str::FormatSizeShortTemp(size)))
-                       ->Font(12)
+                       ->Font((float)HomeFontPx(kHomeMetaFontPx))
                        ->Fg(ToGpui(colText))
                        ->Shrink0()
                        ->BoundsOut(&Ui(win)->listSizeBounds[idx]));
@@ -1470,7 +1484,10 @@ static gp::El* HomeListRowEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSelec
     if (gSettings->showHomePageReadingProgress) {
         TempStr progress = FormatFileStateProgressTemp(fs);
         if (len(progress) > 0) {
-            row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, progress))->Font(12)->Fg(ToGpui(colText))->Shrink0());
+            row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, progress))
+                           ->Font((float)HomeFontPx(kHomeMetaFontPx))
+                           ->Fg(ToGpui(colText))
+                           ->Shrink0());
         }
     }
     // a server-only file has no history entry to remove or pin
@@ -1521,7 +1538,7 @@ static gp::El* HomeTipBandEl(MainWindow* win, gp::Ctx* cx, float padL, float pad
                        ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnTipBand));
     for (int i = 0; i < len(spans); i++) {
         const TipSpan& sp = spans[i];
-        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font((float)kHomeMetaFontPx);
+        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font((float)HomeFontPx(kHomeMetaFontPx));
         switch (sp.kind) {
             case TipSpanKind::Text:
                 el->Fg(ToGpui(colText));
@@ -1537,7 +1554,7 @@ static gp::El* HomeTipBandEl(MainWindow* win, gp::Ctx* cx, float padL, float pad
                 break;
             case TipSpanKind::Kbd:
             case TipSpanKind::Code:
-                el->Mono()->Font(11)->Fg(ToGpui(colText))->Bg(th.tokens.muted)->PadX(4)->Radius(3);
+                el->Mono()->Font((float)HomeFontPx(11))->Fg(ToGpui(colText))->Bg(th.tokens.muted)->PadX(4)->Radius(3);
                 break;
         }
         band->Child(el);
@@ -1690,7 +1707,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     int brandDx = (int)h->brandBounds.w;
     if (brandDx <= 0) {
         // first frame: not measured yet
-        brandDx = HomeBrandStripesDx() + kHomeBrandGap + (len(logoName) * 8);
+        brandDx = HomeBrandStripesDx() + kHomeBrandGap + (len(logoName) * HomeFontPx(8));
     }
 
     if (!h->search) {
@@ -1716,7 +1733,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     int openTextDx = (int)h->openTextBounds.w;
     if (openTextDx <= 0) {
         // first frame: not measured yet
-        openTextDx = len(openTxt) * 7;
+        openTextDx = len(openTxt) * HomeFontPx(7);
     }
     HomeHeaderIn hin;
     hin.gridX = thumbsStartX;
@@ -1731,7 +1748,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     hin.viewIconsDx = viewIconsDx;
     hin.gapX = 16;
     hin.searchMinDx = 200;
-    hin.searchMaxDx = kHomeSearchMaxDx;
+    hin.searchMaxDx = HomeExtent(kHomeSearchMaxDx);
     HomeHeaderOut hdrRow;
     LayoutHomeHeader(hin, hdrRow);
     h->brandShown = hdrRow.showBrand;
@@ -1749,12 +1766,12 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     openGroup->Child(HomeSvgIcon(cx, gIconFileOpen, (float)HomePageIconSize(), colText));
     if (hdrRow.showOpenText) {
         openGroup->Child(gp::TextEl(cx->a, GpuiDup(cx->a, openTxt))
-                             ->Font((float)kHomeTextFontPx)
+                             ->Font((float)HomeFontPx(kHomeTextFontPx))
                              ->Fg(ToGpui(colText))
                              ->BoundsOut(&h->openTextBounds));
     }
 
-    int borderDy = AppShellDpiPx(win, kSearchEditDy) + 2; // 1px border on each side
+    int borderDy = AppShellDpiPx(win, HomeExtent(kSearchEditDy)) + 2; // 1px border on each side
     int rowDy = std::max({viewBtnDx, borderDy, kHomeBrandStripeDy});
 
     // every row item (brand, link, search box, view icons) is centered on the
@@ -1770,19 +1787,24 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
         lead->Child(brand);
     }
     toolRow->Child(lead);
-    gp::El* searchBox = gp::Div(cx->a)
-                            ->W((float)hdrRow.searchDx)
-                            ->Shrink0()
-                            ->H((float)borderDy)
-                            ->BoundsOut(&h->searchBounds)
-                            ->Child(EditStyle(cx,
-                                              gpc::Input::New(cx, GStrL("home-search"), h->search)
-                                                  ->WithSize(gp::UiSize::Small)
-                                                  ->W(gp::kFill)
-                                                  ->IntoEl(),
-                                              h->search, EditLook::Frame, (float)AppShellDpiPx(win, kHomeSearchRadius))
-                                        ->Font((float)AppShellDpiPx(win, kHomeSearchFontPx))
-                                        ->H((float)borderDy));
+    // GPUI sizes the editor and placeholder at 7/8 of a custom input size.
+    gp::UiSize searchSize = gp::UiSize::Small;
+    if (GetUserUiFontSize() > 0) {
+        searchSize = gp::UiSize::Custom(AppShellDpiPx(win, HomeFontPx(kHomeSearchFontPx)) / 0.875f);
+    }
+    gp::El* searchBox =
+        gp::Div(cx->a)
+            ->W((float)hdrRow.searchDx)
+            ->Shrink0()
+            ->H((float)borderDy)
+            ->BoundsOut(&h->searchBounds)
+            ->Child(
+                EditStyle(
+                    cx,
+                    gpc::Input::New(cx, GStrL("home-search"), h->search)->WithSize(searchSize)->W(gp::kFill)->IntoEl(),
+                    h->search, EditLook::Frame, (float)AppShellDpiPx(win, kHomeSearchRadius))
+                    ->Font((float)AppShellDpiPx(win, HomeFontPx(kHomeSearchFontPx)))
+                    ->H((float)borderDy));
     toolRow->Child(searchBox);
     int searchEnd = hdrRow.searchX + hdrRow.searchDx;
     toolRow->Child(gp::Div(cx->a)->W((float)(hdrRow.openX - searchEnd))->Shrink0());
@@ -1815,9 +1837,9 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
             content->Child(HomeListRowEl(win, cx, i, selected));
         }
     } else {
-        // the row pitch is the frame plus kThumbsSpaceBetweenY; the caption
+        // the row pitch is the frame plus HomeExtent(kThumbsSpaceBetweenY); the caption
         // takes its share of the space
-        content->Gap((float)(kThumbsSpaceBetweenY - kThumbsCaptionGapY - kThumbsCaptionDy));
+        content->Gap((float)(HomeExtent(kThumbsSpaceBetweenY) - kThumbsCaptionGapY - HomeExtent(kThumbsCaptionDy)));
         for (int row = 0; row * cols < nFiles; row++) {
             gp::El* rowEl = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Gap((float)kThumbsSpaceBetweenX);
             for (int col = 0; col < cols; col++) {
