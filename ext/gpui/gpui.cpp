@@ -21482,10 +21482,62 @@ bool PaintSceneFinish(PaintCtx* ctx, bool replayUnchanged) {
 }
 
 void PaintCopyBgraRows(uint8_t* dst, size_t dstStride, const uint8_t* src,
-                       size_t srcStride, int w, int h) {
-    for (int y = 0; y < h; y++) {
-        memcpy(dst + (size_t)y * dstStride, src + (size_t)y * srcStride,
-               (size_t)w * 4);
+                       size_t srcStride, int w, int h, BgraFormat format) {
+    size_t row = (size_t)w * 4;
+    switch (format) {
+    case BgraFormat::Premultiplied:
+        if (dstStride == srcStride && h > 0) {
+
+            memcpy(dst, src, (size_t)(h - 1) * srcStride + row);
+            return;
+        }
+        for (int y = 0; y < h; y++) {
+            memcpy(dst + (size_t)y * dstStride, src + (size_t)y * srcStride,
+                   row);
+        }
+        return;
+    case BgraFormat::Opaque: {
+
+        const uint8_t alpha[] = {0, 0, 0, 255};
+        uint32_t mask;
+        memcpy(&mask, alpha, sizeof(mask));
+        for (int y = 0; y < h; y++) {
+            const uint8_t* s = src + (size_t)y * srcStride;
+            uint8_t* d = dst + (size_t)y * dstStride;
+            for (int x = 0; x < w; x++, s += 4, d += 4) {
+                uint32_t pixel;
+                memcpy(&pixel, s, sizeof(pixel));
+                pixel |= mask;
+                memcpy(d, &pixel, sizeof(pixel));
+            }
+        }
+        return;
+    }
+    case BgraFormat::Bgr24:
+        for (int y = 0; y < h; y++) {
+            const uint8_t* s = src + (size_t)y * srcStride;
+            uint8_t* d = dst + (size_t)y * dstStride;
+            for (int x = 0; x < w; x++, s += 3, d += 4) {
+                d[0] = s[0];
+                d[1] = s[1];
+                d[2] = s[2];
+                d[3] = 255;
+            }
+        }
+        return;
+    case BgraFormat::Straight:
+        for (int y = 0; y < h; y++) {
+            const uint8_t* s = src + (size_t)y * srcStride;
+            uint8_t* d = dst + (size_t)y * dstStride;
+            for (int x = 0; x < w; x++, s += 4, d += 4) {
+                int a = s[3];
+                d[0] = (uint8_t)((s[0] * a + 127) / 255);
+                d[1] = (uint8_t)((s[1] * a + 127) / 255);
+                d[2] = (uint8_t)((s[2] * a + 127) / 255);
+                d[3] = s[3];
+            }
+        }
+        return;
     }
 }
 
@@ -21548,6 +21600,27 @@ uint64_t TextLayoutGeneration(const TextLayout* tl) {
 
 int TextLayoutTextLen(const TextLayout* tl) {
     return tl ? TextLayoutHeadOf(tl)->textLen : 0;
+}
+
+RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* pixels, int w,
+                                 int h) {
+    if (w <= 0 || w > INT_MAX / 4) return nullptr;
+    return RenderImageFromBgra(pa, pixels, w, h, w * 4,
+                               BgraFormat::Premultiplied);
+}
+
+RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* pixels, int w,
+                                 int h, int stride, BgraFormat format) {
+    (void)pa;
+    if (!pixels || w <= 0 || h <= 0 || w > INT_MAX / 4 / h ||
+        format > BgraFormat::Bgr24) {
+        return nullptr;
+    }
+    int row = w * (format == BgraFormat::Bgr24 ? 3 : 4);
+    if (stride < row || (uint64_t)(h - 1) * stride + row > SIZE_MAX) {
+        return nullptr;
+    }
+    return PaintBackendImageFromBgra(pixels, w, h, stride, format);
 }
 
 RenderImage* RenderImageAlloc(RenderImageStatus status) {
@@ -275737,10 +275810,8 @@ RenderImage* RenderImageDecode(PaintApp* pa, const uint8_t* bytes, int len) {
     return img;
 }
 
-RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
-                                 int h) {
-    (void)pa;
-    if (!bgra || w <= 0 || h <= 0 || w > 0x7fffffff / 4 / h) return nullptr;
+RenderImage* PaintBackendImageFromBgra(const uint8_t* src, int w, int h,
+                                       int srcStride, BgraFormat format) {
     cairo_surface_t* surface =
         cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     if (!surface || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
@@ -275749,7 +275820,8 @@ RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
     }
     uint8_t* dst = cairo_image_surface_get_data(surface);
     int stride = cairo_image_surface_get_stride(surface);
-    PaintCopyBgraRows(dst, (size_t)stride, bgra, (size_t)w * 4, w, h);
+    PaintCopyBgraRows(dst, (size_t)stride, src, (size_t)srcStride,
+                      w, h, format);
     cairo_surface_mark_dirty(surface);
     ImageFrame frame = {};
     frame.surface = surface;
@@ -276955,14 +277027,13 @@ static void ReleaseRawImageData(void*, const void* data, size_t) {
     Free(nullptr, (void*)data);
 }
 
-RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
-                                 int h) {
-    (void)pa;
-    if (!bgra || w <= 0 || h <= 0 || w > 0x7fffffff / 4 / h) return nullptr;
+RenderImage* PaintBackendImageFromBgra(const uint8_t* src, int w, int h,
+                                       int srcStride, BgraFormat format) {
     size_t bytes = (size_t)w * (size_t)h * 4;
     uint8_t* copy = (uint8_t*)Alloc(nullptr, (int)bytes);
     if (!copy) return nullptr;
-    memcpy(copy, bgra, bytes);
+    PaintCopyBgraRows(copy, (size_t)w * 4, src, (size_t)srcStride,
+                      w, h, format);
     CGDataProviderRef provider =
         CGDataProviderCreateWithData(nullptr, copy, bytes, ReleaseRawImageData);
     if (!provider) {
@@ -278528,7 +278599,8 @@ EM_JS(void, GpJsPathFree, (int id), {
     G.release(G.paths, G.pathFree, id);
 });
 
-EM_JS(int, GpJsImageFromBgra, (const uint8_t* bgra, int w, int h), {
+EM_JS(int, GpJsImageFromBgra, (const uint8_t* bgra, int w, int h, int stride,
+                               int step, int opaque, int premul), {
     const G = globalThis.__gpui;
 
     if (typeof OffscreenCanvas === "undefined" &&
@@ -278544,14 +278616,24 @@ EM_JS(int, GpJsImageFromBgra, (const uint8_t* bgra, int w, int h), {
     const c = canvas.getContext("2d");
     if (!c) return 0;
     const data = c.createImageData(w, h);
-    for (let i = 0; i < w * h; i++) {
-        const at = bgra + i * 4;
-        const a = HEAPU8[at + 3];
-        const out = i * 4;
-        data.data[out] = a ? Math.min(255, Math.round(HEAPU8[at + 2] * 255 / a)) : 0;
-        data.data[out + 1] = a ? Math.min(255, Math.round(HEAPU8[at + 1] * 255 / a)) : 0;
-        data.data[out + 2] = a ? Math.min(255, Math.round(HEAPU8[at] * 255 / a)) : 0;
-        data.data[out + 3] = a;
+
+    const dst = data.data;
+    let out = 0;
+    for (let y = 0; y < h; y++) {
+        let at = bgra + y * stride;
+        for (let x = 0; x < w; x++, at += step, out += 4) {
+            const a = opaque ? 255 : HEAPU8[at + 3];
+            if (premul && a !== 255) {
+                dst[out] = a ? Math.round(HEAPU8[at + 2] * 255 / a) : 0;
+                dst[out + 1] = a ? Math.round(HEAPU8[at + 1] * 255 / a) : 0;
+                dst[out + 2] = a ? Math.round(HEAPU8[at] * 255 / a) : 0;
+            } else {
+                dst[out] = HEAPU8[at + 2];
+                dst[out + 1] = HEAPU8[at + 1];
+                dst[out + 2] = HEAPU8[at];
+            }
+            dst[out + 3] = a;
+        }
     }
     c.putImageData(data, 0, 0);
     return G.alloc(G.images, G.imageFree,
@@ -279481,11 +279563,12 @@ RenderImage* RenderImageDecode(PaintApp* pa, const uint8_t* bytes, int len) {
     return img;
 }
 
-RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
-                                 int h) {
-    (void)pa;
-    if (!bgra || w <= 0 || h <= 0 || w > 0x7fffffff / 4 / h) return nullptr;
-    int id = GpJsImageFromBgra(bgra, w, h);
+RenderImage* PaintBackendImageFromBgra(const uint8_t* src, int w, int h,
+                                       int srcStride, BgraFormat format) {
+    bool bgr = format == BgraFormat::Bgr24;
+    int id = GpJsImageFromBgra(src, w, h, srcStride, bgr ? 3 : 4,
+                               bgr || format == BgraFormat::Opaque,
+                               format == BgraFormat::Premultiplied);
     if (!id) return nullptr;
     RenderImage* img = RenderImageAlloc(RenderImageStatus::Ready);
     img->js = id;
@@ -281419,10 +281502,8 @@ RenderImage* RenderImageDecode(PaintApp* pa, const uint8_t* bytes, int len) {
     return img;
 }
 
-RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
-                                 int h) {
-    (void)pa;
-    if (!bgra || w <= 0 || h <= 0 || w > 0x7fffffff / 4 / h) return nullptr;
+RenderImage* PaintBackendImageFromBgra(const uint8_t* src, int w, int h,
+                                       int srcStride, BgraFormat format) {
     ImageFrame frame = {};
     frame.w = w;
     frame.h = h;
@@ -281430,7 +281511,8 @@ RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
     if (!frame.bgra) {
         return nullptr;
     }
-    memcpy(frame.bgra, bgra, (size_t)w * (size_t)h * 4);
+    PaintCopyBgraRows(frame.bgra, (size_t)w * 4, src, (size_t)srcStride,
+                      w, h, format);
     return RenderImageWithFrame(frame);
 }
 

@@ -43793,6 +43793,14 @@ enum class RenderImageStatus : uint8_t {
 
 RenderImage* RenderImageDecode(PaintApp* pa, const uint8_t* bytes, int len);
 
+enum class BgraFormat : uint8_t {
+    Premultiplied,
+    Straight,
+    Opaque,
+    Bgr24,
+};
+RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* pixels, int w,
+                                 int h, int stride, BgraFormat format);
 RenderImage* RenderImageFromBgra(PaintApp* pa, const uint8_t* bgra, int w,
                                  int h);
 
@@ -43923,7 +43931,8 @@ bool LinuxWindowHadNativeOverlay(Window* win);
 #endif
 
 void PaintCopyBgraRows(uint8_t* dst, size_t dstStride, const uint8_t* src,
-                       size_t srcStride, int w, int h);
+                       size_t srcStride, int w, int h,
+                       BgraFormat format = BgraFormat::Premultiplied);
 
 void PaintGrayBgraRows(uint8_t* dst, size_t dstStride, const uint8_t* src,
                        size_t srcStride, int w, int h);
@@ -44039,6 +44048,9 @@ void PaintTargetDestroy(PaintTarget* rt);
 
 bool PaintTargetReplace(PaintCtx* ctx, void* native);
 #endif
+
+RenderImage* PaintBackendImageFromBgra(const uint8_t* src, int w, int h,
+                                       int srcStride, BgraFormat format);
 
 void PaintBackendCanvasClear(PaintCtx* ctx, Rgba c);
 void PaintBackendCanvasFillRect(PaintCtx* ctx, float x, float y, float w,

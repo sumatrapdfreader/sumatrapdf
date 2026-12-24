@@ -154,12 +154,24 @@ float CanvasScale(MainWindow*) {
 
 // --- page bitmaps -----------------------------------------------------------
 
-// ng: a page bitmap goes to gpui as raw pixels (RenderImageFromBgra: tightly
-// packed, premultiplied BGRA). It used to be wrapped in a BMP header and
-// decoded, which the browser does asynchronously: the page stayed blank on
-// wasm until something else repainted.
-
-static gp::RenderImage* RenderImageFromBgraPixmap(gp::PaintApp* pa, Pixmap* px);
+// GPUI copies or converts each row directly into its own image storage.
+static gp::RenderImage* RenderImageFromBgraPixmap(gp::PaintApp* pa, Pixmap* px) {
+    if (!pa || !px) {
+        return nullptr;
+    }
+    gp::BgraFormat format;
+    if (px->format == PixmapFormat::BGR8) {
+        format = gp::BgraFormat::Bgr24;
+    } else if (px->format != PixmapFormat::BGRA8) {
+        return nullptr;
+    } else if (!px->hasAlpha) {
+        // Opaque DIBs can have zero or undefined alpha bytes.
+        format = gp::BgraFormat::Opaque;
+    } else {
+        format = px->premultiplied ? gp::BgraFormat::Premultiplied : gp::BgraFormat::Straight;
+    }
+    return gp::RenderImageFromBgra(pa, px->data, px->width, px->height, px->stride, format);
+}
 
 // EngineMupdf hands back an 8-bit palette DIB when a page has few enough
 // colors (TryRenderAsPaletteImage). Only the HBITMAP knows how to read those,
@@ -182,57 +194,6 @@ gp::RenderImage* RenderImageFromPixmap(gp::PaintApp* pa, Pixmap* px) {
 #else
     return nullptr;
 #endif
-}
-
-static gp::RenderImage* RenderImageFromBgraPixmap(gp::PaintApp* pa, Pixmap* px) {
-    if (!pa || !px || !px->data || px->width <= 0 || px->height <= 0) {
-        return nullptr;
-    }
-    bool isBgra = px->format == PixmapFormat::BGRA8;
-    if (!isBgra && px->format != PixmapFormat::BGR8) {
-        // RGBA8 needs a swizzle and Native only the platform bitmap knows how
-        // to read; neither comes out of the page renderers we have
-        return nullptr;
-    }
-    int w = px->width;
-    int h = px->height;
-    i64 total = (i64)w * h * 4;
-    if (total > INT_MAX) {
-        return nullptr;
-    }
-    u8* buf = (u8*)malloc((size_t)total);
-    if (!buf) {
-        return nullptr;
-    }
-    // an opaque pixmap may have anything in its alpha bytes (a DIB's are 0),
-    // and one with alpha is not always premultiplied
-    bool copyRows = isBgra && px->hasAlpha && px->premultiplied;
-    for (int y = 0; y < h; y++) {
-        const u8* src = px->data + ((size_t)y * px->stride);
-        u8* dst = buf + ((size_t)y * w * 4);
-        if (copyRows) {
-            memcpy(dst, src, (size_t)w * 4);
-            continue;
-        }
-        int srcBpp = isBgra ? 4 : 3;
-        for (int x = 0; x < w; x++, src += srcBpp, dst += 4) {
-            if (!isBgra || !px->hasAlpha) {
-                dst[0] = src[0];
-                dst[1] = src[1];
-                dst[2] = src[2];
-                dst[3] = 0xff;
-                continue;
-            }
-            int alpha = src[3];
-            dst[0] = (u8)((src[0] * alpha + 127) / 255);
-            dst[1] = (u8)((src[1] * alpha + 127) / 255);
-            dst[2] = (u8)((src[2] * alpha + 127) / 255);
-            dst[3] = (u8)alpha;
-        }
-    }
-    gp::RenderImage* img = gp::RenderImageFromBgra(pa, buf, w, h);
-    free(buf);
-    return img;
 }
 
 // how long handing the page bitmaps to gpui has cost so far (a copy each)
