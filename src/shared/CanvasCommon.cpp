@@ -118,17 +118,23 @@ constexpr double kSmoothScrollMaxStepMs = 50;
 
 // exact for any dtMs: the motion is the same at every frame rate
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs) {
+    double rate = kSmoothScrollRate;
+#if defined(SUMATRA_NG) && defined(__linux__)
+    if (gSettings && gSettings->smoothScrollRate > 0) {
+        rate = (double)std::clamp(gSettings->smoothScrollRate, 10, 120);
+    }
+#endif
     double dt = dtMs / 1000.0;
     double dist = pos - target;
-    double c = velocity + kSmoothScrollRate * dist;
-    double decay = exp(-kSmoothScrollRate * dt);
+    double c = velocity + rate * dist;
+    double decay = exp(-rate * dt);
     double newDist = (dist + c * dt) * decay;
     if (dist * newDist < 0) {
         // the target came closer while moving fast: end there, don't swing back
         newDist = 0;
         velocity = 0;
     } else {
-        velocity = (velocity - kSmoothScrollRate * c * dt) * decay;
+        velocity = (velocity - rate * c * dt) * decay;
     }
     pos = target + newDist;
 }

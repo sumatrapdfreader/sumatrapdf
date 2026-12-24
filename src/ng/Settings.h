@@ -1553,6 +1553,13 @@ struct Settings {
     bool disableCrashReports;
     // if true, show a scrollbar in single page mode as well
     bool scrollbarInSinglePage;
+    // Smooth scroll response rate per second, 10 to 120. 24 is the
+    // original timing
+    int smoothScrollRate;
+    // Skip animation for whole wheel steps on Linux
+    bool directWheel;
+    // Linux mouse wheel lines per notch, 1 to 20. Restart to apply
+    int wheelScrollLines;
     // if true, smooth mouse-wheel and arrow-key scrolling (exponential
     // chase of the target; continuous input stays fluid)
     bool smoothScroll;

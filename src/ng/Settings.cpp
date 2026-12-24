@@ -11,7 +11,7 @@
 // NOLINTBEGIN(modernize-use-designated-initializers)
 
 static const FieldInfo gReadingBarFields[] = {
-    {offsetof(ReadingBar, background), SettingType::Color, (intptr_t)"#66ffe082"},
+    {offsetof(ReadingBar, background), SettingType::Color, (intptr_t) "#66ffe082"},
     {offsetof(ReadingBar, invert), SettingType::Bool, false},
     {offsetof(ReadingBar, height), SettingType::Int, 0},
 };
@@ -61,15 +61,15 @@ static_assert(dimof(gSizeFields) == 2);
 static const char* gEnumPageGridStyle[] = {"dots", "dotted", "solid", nullptr};
 static const char* gEnumPageGridUnits[] = {"pt", "in", "mm", "cm", nullptr};
 static const FieldInfo gPageGridFields[] = {
-    {offsetof(PageGrid, width), SettingType::Float, (intptr_t)"72"},
-    {offsetof(PageGrid, height), SettingType::Float, (intptr_t)"72"},
+    {offsetof(PageGrid, width), SettingType::Float, (intptr_t) "72"},
+    {offsetof(PageGrid, height), SettingType::Float, (intptr_t) "72"},
     {offsetof(PageGrid, subdivisions), SettingType::Int, 4},
-    {offsetof(PageGrid, offsetX), SettingType::Float, (intptr_t)"0"},
-    {offsetof(PageGrid, offsetY), SettingType::Float, (intptr_t)"0"},
-    {offsetof(PageGrid, slant), SettingType::Float, (intptr_t)"90"},
-    {offsetof(PageGrid, color), SettingType::Color, (intptr_t)"#8080ff"},
-    {offsetof(PageGrid, style), SettingType::String, (intptr_t)"dots", false, false, gEnumPageGridStyle, nullptr},
-    {offsetof(PageGrid, units), SettingType::String, (intptr_t)"in", false, false, gEnumPageGridUnits, nullptr},
+    {offsetof(PageGrid, offsetX), SettingType::Float, (intptr_t) "0"},
+    {offsetof(PageGrid, offsetY), SettingType::Float, (intptr_t) "0"},
+    {offsetof(PageGrid, slant), SettingType::Float, (intptr_t) "90"},
+    {offsetof(PageGrid, color), SettingType::Color, (intptr_t) "#8080ff"},
+    {offsetof(PageGrid, style), SettingType::String, (intptr_t) "dots", false, false, gEnumPageGridStyle, nullptr},
+    {offsetof(PageGrid, units), SettingType::String, (intptr_t) "in", false, false, gEnumPageGridUnits, nullptr},
 };
 static const StructInfo gPageGridInfo = {
     sizeof(PageGrid),
@@ -89,13 +89,13 @@ static const FieldInfo gFixedPageUIFields[] = {
     {offsetof(FixedPageUI, grayscale), SettingType::Bool, false},
     {offsetof(FixedPageUI, nightLight), SettingType::Bool, false},
     {offsetof(FixedPageUI, nightLightStrength), SettingType::Int, 50},
-    {offsetof(FixedPageUI, textColor), SettingType::Color, (intptr_t)"#000000"},
-    {offsetof(FixedPageUI, backgroundColor), SettingType::Color, (intptr_t)"#ffffff"},
-    {offsetof(FixedPageUI, selectionColor), SettingType::Color, (intptr_t)"#ffff00"},
+    {offsetof(FixedPageUI, textColor), SettingType::Color, (intptr_t) "#000000"},
+    {offsetof(FixedPageUI, backgroundColor), SettingType::Color, (intptr_t) "#ffffff"},
+    {offsetof(FixedPageUI, selectionColor), SettingType::Color, (intptr_t) "#ffff00"},
     {offsetof(FixedPageUI, windowMargin), SettingType::Compact, (intptr_t)&gWindowMarginInfo},
     {offsetof(FixedPageUI, pageSpacing), SettingType::Compact, (intptr_t)&gSizeInfo},
     {offsetof(FixedPageUI, gradientColors), SettingType::ColorArray, 0},
-    {offsetof(FixedPageUI, windowBgCol), SettingType::Color, (intptr_t)""},
+    {offsetof(FixedPageUI, windowBgCol), SettingType::Color, (intptr_t) ""},
     {offsetof(FixedPageUI, pageGrid), SettingType::Struct, (intptr_t)&gPageGridInfo},
 };
 static const StructInfo gFixedPageUIInfo = {
@@ -125,16 +125,16 @@ static const char* gEnumEBookUIDefaultDisplayMode[] = {
     "",           "automatic",         "single page",          "facing",      "book view",
     "continuous", "continuous facing", "continuous book view", "page aspect", nullptr};
 static const FieldInfo gEBookUIFields[] = {
-    {offsetof(EBookUI, fontName), SettingType::String, (intptr_t)""},
-    {offsetof(EBookUI, fontSize), SettingType::Float, (intptr_t)"0"},
+    {offsetof(EBookUI, fontName), SettingType::String, (intptr_t) ""},
+    {offsetof(EBookUI, fontSize), SettingType::Float, (intptr_t) "0"},
     {offsetof(EBookUI, margin), SettingType::FloatArray, 0},
-    {offsetof(EBookUI, lineSpacing), SettingType::Float, (intptr_t)"0"},
-    {offsetof(EBookUI, layoutDx), SettingType::Float, (intptr_t)"0"},
-    {offsetof(EBookUI, layoutDy), SettingType::Float, (intptr_t)"0"},
+    {offsetof(EBookUI, lineSpacing), SettingType::Float, (intptr_t) "0"},
+    {offsetof(EBookUI, layoutDx), SettingType::Float, (intptr_t) "0"},
+    {offsetof(EBookUI, layoutDy), SettingType::Float, (intptr_t) "0"},
     {offsetof(EBookUI, ignoreDocumentCSS), SettingType::Bool, false},
     {offsetof(EBookUI, customCSS), SettingType::String, 0},
-    {offsetof(EBookUI, windowBgCol), SettingType::Color, (intptr_t)""},
-    {offsetof(EBookUI, defaultDisplayMode), SettingType::String, (intptr_t)"", false, false,
+    {offsetof(EBookUI, windowBgCol), SettingType::Color, (intptr_t) ""},
+    {offsetof(EBookUI, defaultDisplayMode), SettingType::String, (intptr_t) "", false, false,
      gEnumEBookUIDefaultDisplayMode, "the global DefaultDisplayMode"},
 };
 static const StructInfo gEBookUIInfo = {
@@ -198,13 +198,13 @@ static const FieldInfo gComicBookUIFields[] = {
     {offsetof(ComicBookUI, windowMargin), SettingType::Compact, (intptr_t)&gWindowMargin_1_Info},
     {offsetof(ComicBookUI, pageSpacing), SettingType::Compact, (intptr_t)&gSize_1_Info},
     {offsetof(ComicBookUI, cbxMangaMode), SettingType::Bool, false},
-    {offsetof(ComicBookUI, windowBgCol), SettingType::Color, (intptr_t)""},
+    {offsetof(ComicBookUI, windowBgCol), SettingType::Color, (intptr_t) ""},
     {offsetof(ComicBookUI, limitToWindowWidth), SettingType::Bool, false},
     {offsetof(ComicBookUI, limitToWindowHeight), SettingType::Bool, false},
     {offsetof(ComicBookUI, autoRotateWidePages), SettingType::Bool, false},
-    {offsetof(ComicBookUI, defaultDisplayMode), SettingType::String, (intptr_t)"", false, false,
+    {offsetof(ComicBookUI, defaultDisplayMode), SettingType::String, (intptr_t) "", false, false,
      gEnumComicBookUIDefaultDisplayMode, "the global DefaultDisplayMode"},
-    {offsetof(ComicBookUI, defaultZoom), SettingType::String, (intptr_t)""},
+    {offsetof(ComicBookUI, defaultZoom), SettingType::String, (intptr_t) ""},
     {offsetof(ComicBookUI, landscapeAsSpread), SettingType::Bool, true},
 };
 static const StructInfo gComicBookUIInfo = {
@@ -231,8 +231,8 @@ static const StructInfo gComicBookUIInfo = {
 static_assert(dimof(gComicBookUIFields) == 10);
 
 static const FieldInfo gImageUIFields[] = {
-    {offsetof(ImageUI, windowBgCol), SettingType::Color, (intptr_t)""},
-    {offsetof(ImageUI, defaultZoom), SettingType::String, (intptr_t)"shrink to fit"},
+    {offsetof(ImageUI, windowBgCol), SettingType::Color, (intptr_t) ""},
+    {offsetof(ImageUI, defaultZoom), SettingType::String, (intptr_t) "shrink to fit"},
     {offsetof(ImageUI, limitToWindowWidth), SettingType::Bool, false},
     {offsetof(ImageUI, limitToWindowHeight), SettingType::Bool, false},
     {offsetof(ImageUI, landscapeAsSpread), SettingType::Bool, true},
@@ -268,9 +268,9 @@ static_assert(dimof(gChmUIFields) == 2);
 
 static const FieldInfo gMarkdownUIFields[] = {
     {offsetof(MarkdownUI, maxContentWidth), SettingType::Int, 0},
-    {offsetof(MarkdownUI, fontName), SettingType::String, (intptr_t)""},
-    {offsetof(MarkdownUI, fontSize), SettingType::Float, (intptr_t)"0"},
-    {offsetof(MarkdownUI, lineSpacing), SettingType::Float, (intptr_t)"0"},
+    {offsetof(MarkdownUI, fontName), SettingType::String, (intptr_t) ""},
+    {offsetof(MarkdownUI, fontSize), SettingType::Float, (intptr_t) "0"},
+    {offsetof(MarkdownUI, lineSpacing), SettingType::Float, (intptr_t) "0"},
     {offsetof(MarkdownUI, useFixedPageUI), SettingType::Bool, false},
     {offsetof(MarkdownUI, preserveLineBreaks), SettingType::Bool, false},
 };
@@ -288,9 +288,9 @@ static const StructInfo gMarkdownUIInfo = {
 static_assert(dimof(gMarkdownUIFields) == 6);
 
 static const FieldInfo gHtmlUIFields[] = {
-    {offsetof(HtmlUI, fontName), SettingType::String, (intptr_t)""},
-    {offsetof(HtmlUI, fontSize), SettingType::Float, (intptr_t)"0"},
-    {offsetof(HtmlUI, lineSpacing), SettingType::Float, (intptr_t)"0"},
+    {offsetof(HtmlUI, fontName), SettingType::String, (intptr_t) ""},
+    {offsetof(HtmlUI, fontSize), SettingType::Float, (intptr_t) "0"},
+    {offsetof(HtmlUI, lineSpacing), SettingType::Float, (intptr_t) "0"},
     {offsetof(HtmlUI, useFixedPageUI), SettingType::Bool, false},
 };
 static const StructInfo gHtmlUIInfo = {
@@ -305,11 +305,11 @@ static const StructInfo gHtmlUIInfo = {
 static_assert(dimof(gHtmlUIFields) == 4);
 
 static const FieldInfo gClaudeCodeFields[] = {
-    {offsetof(ClaudeCode, model), SettingType::String, (intptr_t)"sonnet"},
-    {offsetof(ClaudeCode, models), SettingType::String, (intptr_t)""},
+    {offsetof(ClaudeCode, model), SettingType::String, (intptr_t) "sonnet"},
+    {offsetof(ClaudeCode, models), SettingType::String, (intptr_t) ""},
     {offsetof(ClaudeCode, effort), SettingType::Int, 1},
     {offsetof(ClaudeCode, skipPermissions), SettingType::Bool, false},
-    {offsetof(ClaudeCode, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
+    {offsetof(ClaudeCode, bgColor), SettingType::Color, (intptr_t) "#ffffff"},
 };
 static const StructInfo gClaudeCodeInfo = {
     sizeof(ClaudeCode),
@@ -324,11 +324,11 @@ static const StructInfo gClaudeCodeInfo = {
 static_assert(dimof(gClaudeCodeFields) == 5);
 
 static const FieldInfo gGrokBuildFields[] = {
-    {offsetof(GrokBuild, model), SettingType::String, (intptr_t)"grok-4.5"},
-    {offsetof(GrokBuild, models), SettingType::String, (intptr_t)""},
+    {offsetof(GrokBuild, model), SettingType::String, (intptr_t) "grok-4.5"},
+    {offsetof(GrokBuild, models), SettingType::String, (intptr_t) ""},
     {offsetof(GrokBuild, effort), SettingType::Int, 1},
     {offsetof(GrokBuild, alwaysApprove), SettingType::Bool, false},
-    {offsetof(GrokBuild, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
+    {offsetof(GrokBuild, bgColor), SettingType::Color, (intptr_t) "#ffffff"},
 };
 static const StructInfo gGrokBuildInfo = {
     sizeof(GrokBuild),
@@ -342,11 +342,11 @@ static const StructInfo gGrokBuildInfo = {
 static_assert(dimof(gGrokBuildFields) == 5);
 
 static const FieldInfo gCodexBuildFields[] = {
-    {offsetof(CodexBuild, model), SettingType::String, (intptr_t)"gpt-5.5"},
-    {offsetof(CodexBuild, models), SettingType::String, (intptr_t)""},
+    {offsetof(CodexBuild, model), SettingType::String, (intptr_t) "gpt-5.5"},
+    {offsetof(CodexBuild, models), SettingType::String, (intptr_t) ""},
     {offsetof(CodexBuild, sandbox), SettingType::Int, 1},
     {offsetof(CodexBuild, skipSandbox), SettingType::Bool, false},
-    {offsetof(CodexBuild, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
+    {offsetof(CodexBuild, bgColor), SettingType::Color, (intptr_t) "#ffffff"},
 };
 static const StructInfo gCodexBuildInfo = {
     sizeof(CodexBuild),
@@ -361,11 +361,11 @@ static const StructInfo gCodexBuildInfo = {
 static_assert(dimof(gCodexBuildFields) == 5);
 
 static const FieldInfo gAntiGravityFields[] = {
-    {offsetof(AntiGravity, model), SettingType::String, (intptr_t)"gemini-3.8-flash-medium"},
-    {offsetof(AntiGravity, models), SettingType::String, (intptr_t)""},
+    {offsetof(AntiGravity, model), SettingType::String, (intptr_t) "gemini-3.8-flash-medium"},
+    {offsetof(AntiGravity, models), SettingType::String, (intptr_t) ""},
     {offsetof(AntiGravity, effort), SettingType::Int, 1},
     {offsetof(AntiGravity, autoApprove), SettingType::Bool, false},
-    {offsetof(AntiGravity, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
+    {offsetof(AntiGravity, bgColor), SettingType::Color, (intptr_t) "#ffffff"},
 };
 static const StructInfo gAntiGravityInfo = {
     sizeof(AntiGravity),
@@ -380,15 +380,15 @@ static const StructInfo gAntiGravityInfo = {
 static_assert(dimof(gAntiGravityFields) == 5);
 
 static const FieldInfo gCustomAIFields[] = {
-    {offsetof(CustomAI, name), SettingType::String, (intptr_t)"Custom AI"},
-    {offsetof(CustomAI, baseURL), SettingType::String, (intptr_t)""},
+    {offsetof(CustomAI, name), SettingType::String, (intptr_t) "Custom AI"},
+    {offsetof(CustomAI, baseURL), SettingType::String, (intptr_t) ""},
     {offsetof(CustomAI, allowInsecureHTTP), SettingType::Bool, false},
-    {offsetof(CustomAI, apiKeyEnv), SettingType::String, (intptr_t)"CUSTOM_AI_API_KEY"},
-    {offsetof(CustomAI, apiKey), SettingType::String, (intptr_t)"", false, true},
-    {offsetof(CustomAI, model), SettingType::String, (intptr_t)""},
-    {offsetof(CustomAI, models), SettingType::String, (intptr_t)""},
+    {offsetof(CustomAI, apiKeyEnv), SettingType::String, (intptr_t) "CUSTOM_AI_API_KEY"},
+    {offsetof(CustomAI, apiKey), SettingType::String, (intptr_t) "", false, true},
+    {offsetof(CustomAI, model), SettingType::String, (intptr_t) ""},
+    {offsetof(CustomAI, models), SettingType::String, (intptr_t) ""},
     {offsetof(CustomAI, includeCurrentPage), SettingType::Bool, false},
-    {offsetof(CustomAI, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
+    {offsetof(CustomAI, bgColor), SettingType::Color, (intptr_t) "#ffffff"},
 };
 static const StructInfo gCustomAIInfo = {
     sizeof(CustomAI),
@@ -405,9 +405,9 @@ static const StructInfo gCustomAIInfo = {
 static_assert(dimof(gCustomAIFields) == 9);
 
 static const FieldInfo gAIChatFields[] = {
-    {offsetof(AIChat, fontName), SettingType::String, (intptr_t)""},
+    {offsetof(AIChat, fontName), SettingType::String, (intptr_t) ""},
     {offsetof(AIChat, fontSize), SettingType::Int, 0},
-    {offsetof(AIChat, lineSpacing), SettingType::Float, (intptr_t)"0"},
+    {offsetof(AIChat, lineSpacing), SettingType::Float, (intptr_t) "0"},
     {offsetof(AIChat, messagePadding), SettingType::Int, -1},
     {offsetof(AIChat, bubbles), SettingType::Bool, true},
 };
@@ -427,36 +427,36 @@ static const char* gEnumAnnotationsFreeTextAlignment[] = {"left", "center", "rig
 static const char* gEnumAnnotationsTextIconType[] = {"",     "comment",   "help", "insert", "key", "new paragraph",
                                                      "note", "paragraph", nullptr};
 static const FieldInfo gAnnotationsFields[] = {
-    {offsetof(Annotations, highlightColor), SettingType::Color, (intptr_t)"#ffff00"},
-    {offsetof(Annotations, commentColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, underlineColor), SettingType::Color, (intptr_t)"#8bf05d"},
-    {offsetof(Annotations, squigglyColor), SettingType::Color, (intptr_t)"#f199d2"},
-    {offsetof(Annotations, strikeOutColor), SettingType::Color, (intptr_t)"#e24745"},
-    {offsetof(Annotations, freeTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, freeTextBackgroundColor), SettingType::Color, (intptr_t)""},
+    {offsetof(Annotations, highlightColor), SettingType::Color, (intptr_t) "#ffff00"},
+    {offsetof(Annotations, commentColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, underlineColor), SettingType::Color, (intptr_t) "#8bf05d"},
+    {offsetof(Annotations, squigglyColor), SettingType::Color, (intptr_t) "#f199d2"},
+    {offsetof(Annotations, strikeOutColor), SettingType::Color, (intptr_t) "#e24745"},
+    {offsetof(Annotations, freeTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, freeTextBackgroundColor), SettingType::Color, (intptr_t) ""},
     {offsetof(Annotations, freeTextOpacity), SettingType::Int, 100},
     {offsetof(Annotations, freeTextSize), SettingType::Int, 12},
     {offsetof(Annotations, freeTextBorderWidth), SettingType::Int, 1},
-    {offsetof(Annotations, freeTextAlignment), SettingType::String, (intptr_t)"left", false, false,
+    {offsetof(Annotations, freeTextAlignment), SettingType::String, (intptr_t) "left", false, false,
      gEnumAnnotationsFreeTextAlignment, nullptr},
     {offsetof(Annotations, presetColors), SettingType::String,
-     (intptr_t)"#ffff00 #8bf05d #99defa #f199d2 #e24745 #ff0000 #0000ff #000000"},
-    {offsetof(Annotations, textIconColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, lineColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, polyLineColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, squareColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, circleColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, polygonColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, inkColor), SettingType::Color, (intptr_t)"#66ffff00"},
+     (intptr_t) "#ffff00 #8bf05d #99defa #f199d2 #e24745 #ff0000 #0000ff #000000"},
+    {offsetof(Annotations, textIconColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, lineColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, polyLineColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, squareColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, circleColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, polygonColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, inkColor), SettingType::Color, (intptr_t) "#66ffff00"},
     {offsetof(Annotations, inkColors), SettingType::String,
-     (intptr_t)"#66ffff00 #668bf05d #6699defa #66f199d2 #66e24745"},
+     (intptr_t) "#66ffff00 #668bf05d #6699defa #66f199d2 #66e24745"},
     {offsetof(Annotations, inkBorderWidth), SettingType::Int, 16},
-    {offsetof(Annotations, stampColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, caretColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, fileAttachmentColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t)"", false, false, gEnumAnnotationsTextIconType,
-     "note"},
-    {offsetof(Annotations, defaultAuthor), SettingType::String, (intptr_t)""},
+    {offsetof(Annotations, stampColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, caretColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, fileAttachmentColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t) "", false, false,
+     gEnumAnnotationsTextIconType, "note"},
+    {offsetof(Annotations, defaultAuthor), SettingType::String, (intptr_t) ""},
     {offsetof(Annotations, signatureImage), SettingType::String, 0},
     {offsetof(Annotations, popupFontSize), SettingType::Int, 0},
 };
@@ -525,7 +525,7 @@ static_assert(dimof(gExternalViewerFields) == 6);
 static const FieldInfo gForwardSearchFields[] = {
     {offsetof(ForwardSearch, highlightOffset), SettingType::Int, 0},
     {offsetof(ForwardSearch, highlightWidth), SettingType::Int, 15},
-    {offsetof(ForwardSearch, highlightColor), SettingType::Color, (intptr_t)"#6581ff"},
+    {offsetof(ForwardSearch, highlightColor), SettingType::Color, (intptr_t) "#6581ff"},
     {offsetof(ForwardSearch, highlightPermanent), SettingType::Bool, false},
 };
 static const StructInfo gForwardSearchInfo = {
@@ -545,13 +545,13 @@ static const char* gEnumPrinterDefaultsPrintScale[] = {"shrink", "fit", "none", 
 static const char* gEnumPrinterDefaultsCollate[] = {"default", "collate", "nocollate", nullptr};
 static const char* gEnumPrinterDefaultsPageAlign[] = {"center", "top", "topleft", nullptr};
 static const FieldInfo gPrinterDefaultsFields[] = {
-    {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t)"shrink", false, false,
+    {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t) "shrink", false, false,
      gEnumPrinterDefaultsPrintScale, nullptr},
-    {offsetof(PrinterDefaults, collate), SettingType::String, (intptr_t)"default", false, false,
+    {offsetof(PrinterDefaults, collate), SettingType::String, (intptr_t) "default", false, false,
      gEnumPrinterDefaultsCollate, nullptr},
-    {offsetof(PrinterDefaults, printDpi), SettingType::Float, (intptr_t)"0"},
+    {offsetof(PrinterDefaults, printDpi), SettingType::Float, (intptr_t) "0"},
     {offsetof(PrinterDefaults, autoRotate), SettingType::Bool, true},
-    {offsetof(PrinterDefaults, pageAlign), SettingType::String, (intptr_t)"center", false, false,
+    {offsetof(PrinterDefaults, pageAlign), SettingType::String, (intptr_t) "center", false, false,
      gEnumPrinterDefaultsPageAlign, nullptr},
 };
 static const StructInfo gPrinterDefaultsInfo = {
@@ -574,10 +574,10 @@ static const char* gEnumFullscreenDisplayMode[] = {
     "continuous", "continuous facing", "continuous book view", nullptr};
 static const FieldInfo gFullscreenFields[] = {
     {offsetof(Fullscreen, showToolbar), SettingType::Bool, false, true},
-    {offsetof(Fullscreen, toolbar), SettingType::String, (intptr_t)"hide", false, false, gEnumFullscreenToolbar,
+    {offsetof(Fullscreen, toolbar), SettingType::String, (intptr_t) "hide", false, false, gEnumFullscreenToolbar,
      "show or hide, from Fullscreen.ShowToolbar"},
     {offsetof(Fullscreen, showMenubar), SettingType::Bool, false},
-    {offsetof(Fullscreen, displayMode), SettingType::String, (intptr_t)"", false, false, gEnumFullscreenDisplayMode,
+    {offsetof(Fullscreen, displayMode), SettingType::String, (intptr_t) "", false, false, gEnumFullscreenDisplayMode,
      "single page in presentation, the current layout in windowed fullscreen"},
 };
 static const StructInfo gFullscreenInfo = {
@@ -599,7 +599,7 @@ static const FieldInfo gSelectionHandlerFields[] = {
     {offsetof(SelectionHandler, name), SettingType::String, 0},
     {offsetof(SelectionHandler, key), SettingType::String, 0},
     {offsetof(SelectionHandler, exe), SettingType::String, 0},
-    {offsetof(SelectionHandler, method), SettingType::String, (intptr_t)"GET"},
+    {offsetof(SelectionHandler, method), SettingType::String, (intptr_t) "GET"},
     {offsetof(SelectionHandler, body), SettingType::String, 0},
     {offsetof(SelectionHandler, contentType), SettingType::String, 0},
     {offsetof(SelectionHandler, headers), SettingType::String, 0},
@@ -650,7 +650,7 @@ static_assert(dimof(gTextSnippetFields) == 3);
 
 static const FieldInfo gStampFields[] = {
     {offsetof(Stamp, text), SettingType::String, 0},
-    {offsetof(Stamp, color), SettingType::Color, (intptr_t)""},
+    {offsetof(Stamp, color), SettingType::Color, (intptr_t) ""},
     {offsetof(Stamp, key), SettingType::String, 0},
 };
 static const StructInfo gStampInfo = {
@@ -664,8 +664,8 @@ static const StructInfo gStampInfo = {
 static_assert(dimof(gStampFields) == 3);
 
 static const FieldInfo gShortcutFields[] = {
-    {offsetof(Shortcut, cmd), SettingType::String, (intptr_t)""},
-    {offsetof(Shortcut, key), SettingType::String, (intptr_t)""},
+    {offsetof(Shortcut, cmd), SettingType::String, (intptr_t) ""},
+    {offsetof(Shortcut, key), SettingType::String, (intptr_t) ""},
     {offsetof(Shortcut, name), SettingType::String, 0},
     {offsetof(Shortcut, toolbarText), SettingType::String, 0},
     {offsetof(Shortcut, toolbarSvgIcon), SettingType::String, 0},
@@ -683,25 +683,25 @@ static const StructInfo gShortcutInfo = {
 static_assert(dimof(gShortcutFields) == 5);
 
 static const FieldInfo gThemeFields[] = {
-    {offsetof(Theme, name), SettingType::String, (intptr_t)""},
-    {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, activeTabBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, inactiveTabBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, disabledTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, darkerTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hotBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, edgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hotEdgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, disabledEdgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, errorBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationHighlightColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationHighlightTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hoverPreviewBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hoverPreviewEdgeColor), SettingType::Color, (intptr_t)""},
+    {offsetof(Theme, name), SettingType::String, (intptr_t) ""},
+    {offsetof(Theme, textColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, activeTabBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, inactiveTabBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, disabledTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, darkerTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hotBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, edgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hotEdgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, disabledEdgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, errorBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationHighlightColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationHighlightTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hoverPreviewBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hoverPreviewEdgeColor), SettingType::Color, (intptr_t) ""},
     {offsetof(Theme, colorizeControls), SettingType::Bool, false},
 };
 static const StructInfo gThemeInfo = {
@@ -730,14 +730,14 @@ static const StructInfo gThemeInfo = {
 static_assert(dimof(gThemeFields) == 20);
 
 static const FieldInfo gTabFileFields[] = {
-    {offsetof(TabFile, path), SettingType::String, (intptr_t)""},
+    {offsetof(TabFile, path), SettingType::String, (intptr_t) ""},
 };
 static const StructInfo gTabFileInfo = {sizeof(TabFile), (u16)dimof(gTabFileFields), gTabFileFields,
                                         "Path",          "path of the document",     false};
 static_assert(dimof(gTabFileFields) == 1);
 
 static const FieldInfo gTabGroupFields[] = {
-    {offsetof(TabGroup, name), SettingType::String, (intptr_t)""},
+    {offsetof(TabGroup, name), SettingType::String, (intptr_t) ""},
     {offsetof(TabGroup, tabFiles), SettingType::Array, (intptr_t)&gTabFileInfo},
     {offsetof(TabGroup, autoSync), SettingType::Bool, false},
 };
@@ -816,8 +816,8 @@ static const StructInfo gRect_3_Info = {
 static_assert(dimof(gRect_3_Fields) == 4);
 
 static const FieldInfo gPointFFields[] = {
-    {offsetof(PointF, x), SettingType::Float, (intptr_t)"-1"},
-    {offsetof(PointF, y), SettingType::Float, (intptr_t)"-1"},
+    {offsetof(PointF, x), SettingType::Float, (intptr_t) "-1"},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t) "-1"},
 };
 static const StructInfo gPointFInfo = {sizeof(PointF),
                                        (u16)dimof(gPointFFields),
@@ -830,7 +830,7 @@ static_assert(dimof(gPointFFields) == 2);
 
 static const FieldInfo gFavoriteFields[] = {
     {offsetof(Favorite, name), SettingType::String, 0},
-    {offsetof(Favorite, pageNo), SettingType::String, (intptr_t)"1"},
+    {offsetof(Favorite, pageNo), SettingType::String, (intptr_t) "1"},
     {offsetof(Favorite, pageLabel), SettingType::String, 0},
     {offsetof(Favorite, scrollPos), SettingType::Compact, (intptr_t)&gPointFInfo},
     {offsetof(Favorite, isTemporary), SettingType::Bool, false, true},
@@ -848,14 +848,14 @@ const StructInfo gFavoriteInfo = {
 static_assert(dimof(gFavoriteFields) == 5);
 
 static const FieldInfo gFileEBookUIFields[] = {
-    {offsetof(FileEBookUI, fontName), SettingType::String, (intptr_t)""},
-    {offsetof(FileEBookUI, fontSize), SettingType::Float, (intptr_t)"0"},
+    {offsetof(FileEBookUI, fontName), SettingType::String, (intptr_t) ""},
+    {offsetof(FileEBookUI, fontSize), SettingType::Float, (intptr_t) "0"},
     {offsetof(FileEBookUI, margin), SettingType::FloatArray, 0},
-    {offsetof(FileEBookUI, lineSpacing), SettingType::Float, (intptr_t)"0"},
-    {offsetof(FileEBookUI, layoutDx), SettingType::Float, (intptr_t)"0"},
-    {offsetof(FileEBookUI, layoutDy), SettingType::Float, (intptr_t)"0"},
-    {offsetof(FileEBookUI, ignoreDocumentCSS), SettingType::String, (intptr_t)""},
-    {offsetof(FileEBookUI, customCSS), SettingType::String, (intptr_t)""},
+    {offsetof(FileEBookUI, lineSpacing), SettingType::Float, (intptr_t) "0"},
+    {offsetof(FileEBookUI, layoutDx), SettingType::Float, (intptr_t) "0"},
+    {offsetof(FileEBookUI, layoutDy), SettingType::Float, (intptr_t) "0"},
+    {offsetof(FileEBookUI, ignoreDocumentCSS), SettingType::String, (intptr_t) ""},
+    {offsetof(FileEBookUI, customCSS), SettingType::String, (intptr_t) ""},
 };
 const StructInfo gFileEBookUIInfo = {
     sizeof(FileEBookUI),
@@ -885,8 +885,8 @@ static const StructInfo gFILETIMEInfo = {sizeof(FILETIME),
 static_assert(dimof(gFILETIMEFields) == 2);
 
 static const FieldInfo gPointF_1_Fields[] = {
-    {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},
-    {offsetof(PointF, y), SettingType::Float, (intptr_t)"0"},
+    {offsetof(PointF, x), SettingType::Float, (intptr_t) "0"},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t) "0"},
 };
 static const StructInfo gPointF_1_Info = {
     sizeof(PointF),
@@ -914,10 +914,10 @@ static const StructInfo gRect_4_Info = {
 static_assert(dimof(gRect_4_Fields) == 4);
 
 static const FieldInfo gRectFFields[] = {
-    {offsetof(RectF, x), SettingType::Float, (intptr_t)"0"},
-    {offsetof(RectF, y), SettingType::Float, (intptr_t)"0"},
-    {offsetof(RectF, dx), SettingType::Float, (intptr_t)"0"},
-    {offsetof(RectF, dy), SettingType::Float, (intptr_t)"0"},
+    {offsetof(RectF, x), SettingType::Float, (intptr_t) "0"},
+    {offsetof(RectF, y), SettingType::Float, (intptr_t) "0"},
+    {offsetof(RectF, dx), SettingType::Float, (intptr_t) "0"},
+    {offsetof(RectF, dy), SettingType::Float, (intptr_t) "0"},
 };
 static const StructInfo gRectFInfo = {
     sizeof(RectF),
@@ -940,18 +940,18 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, filePath), SettingType::String, 0},
     {offsetof(FileState, decryptionKey), SettingType::String, 0, false, true},
     {offsetof(FileState, sidebarView), SettingType::String, 0, false, false, gEnumFileStateSidebarView, "bookmarks"},
-    {offsetof(FileState, displayMode), SettingType::String, (intptr_t)"automatic", false, false,
+    {offsetof(FileState, displayMode), SettingType::String, (intptr_t) "automatic", false, false,
      gEnumFileStateDisplayMode, nullptr},
-    {offsetof(FileState, zoom), SettingType::String, (intptr_t)"fit page"},
-    {offsetof(FileState, bgCol), SettingType::Color, (intptr_t)""},
-    {offsetof(FileState, tabCol), SettingType::Color, (intptr_t)""},
+    {offsetof(FileState, zoom), SettingType::String, (intptr_t) "fit page"},
+    {offsetof(FileState, bgCol), SettingType::Color, (intptr_t) ""},
+    {offsetof(FileState, tabCol), SettingType::Color, (intptr_t) ""},
     {offsetof(FileState, layerStates), SettingType::String, 0},
     {offsetof(FileState, measurementUnit), SettingType::String, 0},
     {offsetof(FileState, contentSha1), SettingType::String, 0, true},
-    {offsetof(FileState, measurementScale), SettingType::Float, (intptr_t)"0"},
+    {offsetof(FileState, measurementScale), SettingType::Float, (intptr_t) "0"},
     {offsetof(FileState, openCount), SettingType::Int, 0},
     {offsetof(FileState, lastClosedTime), SettingType::Compact, (intptr_t)&gFILETIMEInfo},
-    {offsetof(FileState, pageNo), SettingType::String, (intptr_t)"1"},
+    {offsetof(FileState, pageNo), SettingType::String, (intptr_t) "1"},
     {offsetof(FileState, pageCount), SettingType::Int, 0},
     {offsetof(FileState, flatPageNo), SettingType::Int, 0},
     {offsetof(FileState, rotation), SettingType::Int, 0},
@@ -972,12 +972,12 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, freePan), SettingType::Bool, false},
     {offsetof(FileState, facingStepOne), SettingType::Bool, false},
     {offsetof(FileState, mirror), SettingType::Bool, false},
-    {offsetof(FileState, readingAutoScrollSpeed), SettingType::Float, (intptr_t)"0"},
+    {offsetof(FileState, readingAutoScrollSpeed), SettingType::Float, (intptr_t) "0"},
     {offsetof(FileState, readColumns), SettingType::Bool, false},
     {offsetof(FileState, trimTopBottom), SettingType::Bool, false},
     {offsetof(FileState, trimHeadersFooters), SettingType::Bool, false},
-    {offsetof(FileState, trimTop), SettingType::Float, (intptr_t)"0"},
-    {offsetof(FileState, trimBottom), SettingType::Float, (intptr_t)"0"},
+    {offsetof(FileState, trimTop), SettingType::Float, (intptr_t) "0"},
+    {offsetof(FileState, trimBottom), SettingType::Float, (intptr_t) "0"},
 };
 StructInfo gFileStateInfo = {
     sizeof(FileState),
@@ -1025,8 +1025,8 @@ StructInfo gFileStateInfo = {
 static_assert(dimof(gFileStateFields) == 43);
 
 static const FieldInfo gPointF_2_Fields[] = {
-    {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},
-    {offsetof(PointF, y), SettingType::Float, (intptr_t)"0"},
+    {offsetof(PointF, x), SettingType::Float, (intptr_t) "0"},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t) "0"},
 };
 static const StructInfo gPointF_2_Info = {
     sizeof(PointF),
@@ -1043,10 +1043,10 @@ static const char* gEnumTabStateDisplayMode[] = {
 static const char* gEnumTabStateSidebarView[] = {"", "bookmarks", "thumbnails", nullptr};
 static const FieldInfo gTabStateFields[] = {
     {offsetof(TabState, filePath), SettingType::String, 0},
-    {offsetof(TabState, displayMode), SettingType::String, (intptr_t)"automatic", false, false,
+    {offsetof(TabState, displayMode), SettingType::String, (intptr_t) "automatic", false, false,
      gEnumTabStateDisplayMode, nullptr},
-    {offsetof(TabState, pageNo), SettingType::String, (intptr_t)"1"},
-    {offsetof(TabState, zoom), SettingType::String, (intptr_t)"fit page"},
+    {offsetof(TabState, pageNo), SettingType::String, (intptr_t) "1"},
+    {offsetof(TabState, zoom), SettingType::String, (intptr_t) "fit page"},
     {offsetof(TabState, rotation), SettingType::Int, 0},
     {offsetof(TabState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_2_Info},
     {offsetof(TabState, showToc), SettingType::Bool, true},
@@ -1054,7 +1054,7 @@ static const FieldInfo gTabStateFields[] = {
     {offsetof(TabState, tocState), SettingType::IntArray, 0},
     {offsetof(TabState, group), SettingType::Int, 0},
     {offsetof(TabState, groupName), SettingType::String, 0},
-    {offsetof(TabState, groupColor), SettingType::Color, (intptr_t)""},
+    {offsetof(TabState, groupColor), SettingType::Color, (intptr_t) ""},
     {offsetof(TabState, groupCollapsed), SettingType::Bool, false},
 };
 const StructInfo gTabStateInfo = {
@@ -1157,34 +1157,34 @@ static const char* gEnumSettingsTranslateEngine[] = {
     "", "Google", "DeepL", "Grok Build", "Claude Code", "OpenAI Codex", "Antigravity", "Custom AI", nullptr};
 static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment,
-     (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7.html"},
+     (intptr_t) "For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7.html"},
     {(size_t)-1, SettingType::Comment, 0},
-    {offsetof(Settings, defaultDisplayMode), SettingType::String, (intptr_t)"automatic", false, false,
+    {offsetof(Settings, defaultDisplayMode), SettingType::String, (intptr_t) "automatic", false, false,
      gEnumSettingsDefaultDisplayMode, nullptr},
-    {offsetof(Settings, defaultZoom), SettingType::String, (intptr_t)"fit page"},
+    {offsetof(Settings, defaultZoom), SettingType::String, (intptr_t) "fit page"},
     {offsetof(Settings, disableJavaScript), SettingType::Bool, false},
     {offsetof(Settings, allowExternalImages), SettingType::Bool, false},
     {offsetof(Settings, enableTeXEnhancements), SettingType::Bool, false, OS_WASM != 0},
     {offsetof(Settings, escToExit), SettingType::Bool, false},
     {offsetof(Settings, fullPathInTitle), SettingType::Bool, false},
     {offsetof(Settings, ddeNotifyServer), SettingType::String, 0, OS_WASM != 0},
-    {offsetof(Settings, ddeNotifyTopic), SettingType::String, (intptr_t)"control", OS_WASM != 0},
+    {offsetof(Settings, ddeNotifyTopic), SettingType::String, (intptr_t) "control", OS_WASM != 0},
     {offsetof(Settings, inverseSearchCmdLine), SettingType::String, 0, OS_WASM != 0},
     {offsetof(Settings, lazyLoading), SettingType::Bool, false},
-    {offsetof(Settings, mainWindowBackground), SettingType::Color, (intptr_t)"#80fff200"},
+    {offsetof(Settings, mainWindowBackground), SettingType::Color, (intptr_t) "#80fff200"},
     {offsetof(Settings, noHomeTab), SettingType::Bool, false},
     {offsetof(Settings, noCaj2pdfConverterDownload), SettingType::Bool, false, OS_WASM != 0},
     {offsetof(Settings, homePageSortByFrequentlyRead), SettingType::Bool, false},
-    {offsetof(Settings, homePageSortBy), SettingType::String, (intptr_t)"opened", false, false,
+    {offsetof(Settings, homePageSortBy), SettingType::String, (intptr_t) "opened", false, false,
      gEnumSettingsHomePageSortBy, nullptr},
-    {offsetof(Settings, homePageViewMode), SettingType::String, (intptr_t)"thumbnails", false, false,
+    {offsetof(Settings, homePageViewMode), SettingType::String, (intptr_t) "thumbnails", false, false,
      gEnumSettingsHomePageViewMode, nullptr},
-    {offsetof(Settings, thumbnailsType), SettingType::String, (intptr_t)"full", false, false,
+    {offsetof(Settings, thumbnailsType), SettingType::String, (intptr_t) "full", false, false,
      gEnumSettingsThumbnailsType, nullptr},
     {offsetof(Settings, thumbnailCacheDir), SettingType::String, 0},
-    {offsetof(Settings, filePicker), SettingType::String, (intptr_t)"", OS_WASM != 0, false, gEnumSettingsFilePicker,
+    {offsetof(Settings, filePicker), SettingType::String, (intptr_t) "", OS_WASM != 0, false, gEnumSettingsFilePicker,
      "os"},
-    {offsetof(Settings, printerUI), SettingType::String, (intptr_t)"", OS_WASM != 0, false, gEnumSettingsPrinterUI,
+    {offsetof(Settings, printerUI), SettingType::String, (intptr_t) "", OS_WASM != 0, false, gEnumSettingsPrinterUI,
      "auto"},
     {offsetof(Settings, reloadModifiedDocuments), SettingType::Bool, true, OS_WASM != 0},
     {offsetof(Settings, showSignatureStatus), SettingType::Bool, true},
@@ -1198,7 +1198,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, restoreSession), SettingType::Bool, true},
     {offsetof(Settings, keepMissingSessionTabs), SettingType::Bool, true},
     {offsetof(Settings, reuseInstance), SettingType::Bool, true, OS_WASM != 0},
-    {offsetof(Settings, openOnOtherDesktop), SettingType::String, (intptr_t)"switch", OS_WASM != 0, false,
+    {offsetof(Settings, openOnOtherDesktop), SettingType::String, (intptr_t) "switch", OS_WASM != 0, false,
      gEnumSettingsOpenOnOtherDesktop, nullptr},
     {offsetof(Settings, showMenubar), SettingType::Bool, false},
     {offsetof(Settings, showPageNumberInTabs), SettingType::Bool, false},
@@ -1207,13 +1207,13 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showTips), SettingType::Bool, true},
     {offsetof(Settings, customColors), SettingType::String, 0, true},
     {offsetof(Settings, showToolbar), SettingType::Bool, true, true},
-    {offsetof(Settings, toolbar), SettingType::String, (intptr_t)"show", false, false, gEnumSettingsToolbar,
+    {offsetof(Settings, toolbar), SettingType::String, (intptr_t) "show", false, false, gEnumSettingsToolbar,
      "show or hide, from ShowToolbar"},
-    {offsetof(Settings, toolbarPosition), SettingType::String, (intptr_t)"top", false, false,
+    {offsetof(Settings, toolbarPosition), SettingType::String, (intptr_t) "top", false, false,
      gEnumSettingsToolbarPosition, nullptr},
-    {offsetof(Settings, pageInfoLocation), SettingType::String, (intptr_t)"notification", false, false,
+    {offsetof(Settings, pageInfoLocation), SettingType::String, (intptr_t) "notification", false, false,
      gEnumSettingsPageInfoLocation, nullptr},
-    {offsetof(Settings, readingProgressBarDy), SettingType::Float, (intptr_t)"0"},
+    {offsetof(Settings, readingProgressBarDy), SettingType::Float, (intptr_t) "0"},
     {offsetof(Settings, searchUIFloating), SettingType::Bool, false},
     {offsetof(Settings, showFavorites), SettingType::Bool, false},
     {offsetof(Settings, sidebarBottomView), SettingType::String, 0, false, false, gEnumSettingsSidebarBottomView,
@@ -1226,14 +1226,14 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showThumbnailsIfNoToc), SettingType::Bool, false},
     {offsetof(Settings, sidebarOnRight), SettingType::Bool, false},
     {offsetof(Settings, sidebarAutoHide), SettingType::Bool, false},
-    {offsetof(Settings, sidebarWindowSize), SettingType::String, (intptr_t)"", false, false,
+    {offsetof(Settings, sidebarWindowSize), SettingType::String, (intptr_t) "", false, false,
      gEnumSettingsSidebarWindowSize, "keep"},
     {offsetof(Settings, showLinks), SettingType::Bool, false},
     {offsetof(Settings, showDocumentErrors), SettingType::Bool, true},
     {offsetof(Settings, highlightFormFields), SettingType::Bool, true},
     {offsetof(Settings, clickEdgeToTurnPage), SettingType::Bool, false},
     {offsetof(Settings, disableLinks), SettingType::Bool, false},
-    {offsetof(Settings, mouseMode), SettingType::String, (intptr_t)"default", false, false, gEnumSettingsMouseMode,
+    {offsetof(Settings, mouseMode), SettingType::String, (intptr_t) "default", false, false, gEnumSettingsMouseMode,
      nullptr},
     {offsetof(Settings, explorerQuickLook), SettingType::Bool, false, OS_WASM != 0},
     {offsetof(Settings, rememberViewOffsetOnPageTurn), SettingType::Bool, false},
@@ -1252,9 +1252,12 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showStartPage), SettingType::Bool, true},
     {offsetof(Settings, disableCrashReports), SettingType::Bool, false},
     {offsetof(Settings, sidebarDx), SettingType::Int, 0, true},
-    {offsetof(Settings, scrollbars), SettingType::String, (intptr_t)"smart", false, false, gEnumSettingsScrollbars,
+    {offsetof(Settings, scrollbars), SettingType::String, (intptr_t) "smart", false, false, gEnumSettingsScrollbars,
      nullptr},
     {offsetof(Settings, scrollbarInSinglePage), SettingType::Bool, false},
+    {offsetof(Settings, smoothScrollRate), SettingType::Int, 24},
+    {offsetof(Settings, directWheel), SettingType::Bool, false},
+    {offsetof(Settings, wheelScrollLines), SettingType::Int, 3},
     {offsetof(Settings, smoothScroll), SettingType::Bool, true},
     {offsetof(Settings, scrollLineAmount), SettingType::Int, 16},
     {offsetof(Settings, saveMemory), SettingType::Int, 50},
@@ -1265,38 +1268,38 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, flashFindMatch), SettingType::Int, 1},
     {offsetof(Settings, citationHoverDelay), SettingType::Int, -1},
     {offsetof(Settings, officeUseExternalConverter), SettingType::Bool, false},
-    {offsetof(Settings, ocrEngine), SettingType::String, (intptr_t)"auto", false, false, gEnumSettingsOcrEngine,
+    {offsetof(Settings, ocrEngine), SettingType::String, (intptr_t) "auto", false, false, gEnumSettingsOcrEngine,
      nullptr},
-    {offsetof(Settings, ocrLanguage), SettingType::String, (intptr_t)"eng"},
+    {offsetof(Settings, ocrLanguage), SettingType::String, (intptr_t) "eng"},
     {offsetof(Settings, readAloudVoiceId), SettingType::String, 0},
-    {offsetof(Settings, readAloudSpeed), SettingType::Float, (intptr_t)"1"},
+    {offsetof(Settings, readAloudSpeed), SettingType::Float, (intptr_t) "1"},
     {offsetof(Settings, readAloudUseEpubNarration), SettingType::Bool, true},
-    {offsetof(Settings, readAloudSentenceColor), SettingType::Color, (intptr_t)"#3b82f6"},
-    {offsetof(Settings, readAloudWordColor), SettingType::Color, (intptr_t)"#f59e0b"},
-    {offsetof(Settings, readingAutoScrollSpeed), SettingType::Float, (intptr_t)"40"},
-    {offsetof(Settings, readingAutoScrollMinutes), SettingType::Float, (intptr_t)"0"},
+    {offsetof(Settings, readAloudSentenceColor), SettingType::Color, (intptr_t) "#3b82f6"},
+    {offsetof(Settings, readAloudWordColor), SettingType::Color, (intptr_t) "#f59e0b"},
+    {offsetof(Settings, readingAutoScrollSpeed), SettingType::Float, (intptr_t) "40"},
+    {offsetof(Settings, readingAutoScrollMinutes), SettingType::Float, (intptr_t) "0"},
     {offsetof(Settings, readingBar), SettingType::Struct, (intptr_t)&gReadingBarInfo},
     {offsetof(Settings, fastScrollOverScrollbar), SettingType::Bool, false},
     {offsetof(Settings, preventSleepInFullscreen), SettingType::Bool, true},
     {offsetof(Settings, tabWidth), SettingType::Int, 300},
     {offsetof(Settings, tabsEqualWidth), SettingType::Bool, false},
-    {offsetof(Settings, theme), SettingType::String, (intptr_t)"Light"},
-    {offsetof(Settings, helpTheme), SettingType::String, (intptr_t)"app", false, false, gEnumSettingsHelpTheme,
+    {offsetof(Settings, theme), SettingType::String, (intptr_t) "Light"},
+    {offsetof(Settings, helpTheme), SettingType::String, (intptr_t) "app", false, false, gEnumSettingsHelpTheme,
      nullptr},
-    {offsetof(Settings, lastLightTheme), SettingType::String, (intptr_t)"", true},
-    {offsetof(Settings, lastDarkTheme), SettingType::String, (intptr_t)"", true},
-    {offsetof(Settings, documentColorsFollowTheme), SettingType::String, (intptr_t)"off", false, false,
+    {offsetof(Settings, lastLightTheme), SettingType::String, (intptr_t) "", true},
+    {offsetof(Settings, lastDarkTheme), SettingType::String, (intptr_t) "", true},
+    {offsetof(Settings, documentColorsFollowTheme), SettingType::String, (intptr_t) "off", false, false,
      gEnumSettingsDocumentColorsFollowTheme, nullptr},
     {offsetof(Settings, tocDy), SettingType::Int, 0, true},
     {offsetof(Settings, sidebarMiddleDy), SettingType::Int, 0, true},
-    {offsetof(Settings, toolbarCustomLayout), SettingType::String, (intptr_t)""},
+    {offsetof(Settings, toolbarCustomLayout), SettingType::String, (intptr_t) ""},
     {offsetof(Settings, toolbarShowReadAloud), SettingType::Bool, false},
     {offsetof(Settings, toolbarSize), SettingType::Int, 18},
-    {offsetof(Settings, treeFontName), SettingType::String, (intptr_t)"automatic"},
+    {offsetof(Settings, treeFontName), SettingType::String, (intptr_t) "automatic"},
     {offsetof(Settings, treeFontSize), SettingType::Int, 0},
     {offsetof(Settings, uIFontSize), SettingType::Int, 0},
     {offsetof(Settings, disableAntiAlias), SettingType::Bool, false},
-    {offsetof(Settings, engineeringDrawingEnhance), SettingType::String, (intptr_t)"off", false, false,
+    {offsetof(Settings, engineeringDrawingEnhance), SettingType::String, (intptr_t) "off", false, false,
      gEnumSettingsEngineeringDrawingEnhance, nullptr},
     {offsetof(Settings, showLineWeights), SettingType::Bool, true},
     {offsetof(Settings, disableAutoLinks), SettingType::Bool, false},
@@ -1304,12 +1307,12 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, useTabs), SettingType::Bool, true},
     {offsetof(Settings, showCaption), SettingType::Bool, true},
     {offsetof(Settings, selectionToolbar), SettingType::Bool, true},
-    {offsetof(Settings, selectionToolbarLayout), SettingType::String, (intptr_t)""},
+    {offsetof(Settings, selectionToolbarLayout), SettingType::String, (intptr_t) ""},
     {offsetof(Settings, tabsMru), SettingType::Bool, false},
     {offsetof(Settings, ctrlTabSimple), SettingType::Bool, false},
-    {offsetof(Settings, zoomLevels), SettingType::FloatArray, (intptr_t)""},
-    {offsetof(Settings, zoomIncrement), SettingType::Float, (intptr_t)"0"},
-    {offsetof(Settings, zoomWheelIncrement), SettingType::Float, (intptr_t)"0"},
+    {offsetof(Settings, zoomLevels), SettingType::FloatArray, (intptr_t) ""},
+    {offsetof(Settings, zoomIncrement), SettingType::Float, (intptr_t) "0"},
+    {offsetof(Settings, zoomWheelIncrement), SettingType::Float, (intptr_t) "0"},
     {offsetof(Settings, fitWidthPercent), SettingType::Int, 100},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, fixedPageUI), SettingType::Struct, (intptr_t)&gFixedPageUIInfo},
@@ -1340,11 +1343,11 @@ static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, aiChatSidebarDx), SettingType::Int, 0, true},
     {(size_t)-1, SettingType::Comment, 0},
-    {offsetof(Settings, translateToLang), SettingType::String, (intptr_t)""},
-    {offsetof(Settings, translateFromLang), SettingType::String, (intptr_t)"", true},
-    {offsetof(Settings, translateEngine), SettingType::String, (intptr_t)"", true, false, gEnumSettingsTranslateEngine,
+    {offsetof(Settings, translateToLang), SettingType::String, (intptr_t) ""},
+    {offsetof(Settings, translateFromLang), SettingType::String, (intptr_t) "", true},
+    {offsetof(Settings, translateEngine), SettingType::String, (intptr_t) "", true, false, gEnumSettingsTranslateEngine,
      "the first available engine"},
-    {offsetof(Settings, translateClaudeModel), SettingType::String, (intptr_t)"haiku"},
+    {offsetof(Settings, translateClaudeModel), SettingType::String, (intptr_t) "haiku"},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, annotations), SettingType::Struct, (intptr_t)&gAnnotationsInfo},
     {(size_t)-1, SettingType::Comment, 0},
@@ -1372,7 +1375,7 @@ static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, debugDetectBlockedUI), SettingType::Bool, false},
     {(size_t)-1, SettingType::Comment, 0},
-    {(size_t)-1, SettingType::Comment, (intptr_t)"You're not expected to change those manually", true},
+    {(size_t)-1, SettingType::Comment, (intptr_t) "You're not expected to change those manually", true},
     {offsetof(Settings, defaultPasswords), SettingType::StringArray, 0, true, true},
     {offsetof(Settings, uiLanguage), SettingType::String, 0, true},
     {offsetof(Settings, versionToSkip), SettingType::String, 0, true},
@@ -1395,7 +1398,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, onlineApiKey), SettingType::String, 0, true, true},
     {offsetof(Settings, onlineServer), SettingType::String, 0, true},
     {(size_t)-1, SettingType::Comment, 0, true},
-    {(size_t)-1, SettingType::Comment, (intptr_t)"Settings below are not recognized by the current version", true},
+    {(size_t)-1, SettingType::Comment, (intptr_t) "Settings below are not recognized by the current version", true},
 };
 const StructInfo gSettingsInfo = {
     sizeof(Settings),
@@ -1414,23 +1417,23 @@ const StructInfo gSettingsInfo = {
     "nPage\0DisableLinks\0MouseMode\0ExplorerQuickLook\0RememberViewOffsetOnPageTurn\0PreviousPageAtBottom\0MouseWheelT"
     "urnsPage\0InvertMouseWheel\0ScrollEdgeTurnsPage\0ShowDocumentFocusIndicator\0ShowAnnotationNotification\0ShowAnnot"
     "ationWindowOnOpen\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNumbers\0TocWrapText\0AutoGener"
-    "ateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSinglePage\0SmoothScroll\0ScrollLine"
-    "Amount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDestinationZoom\0HighlightLinkDes"
-    "tination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId"
-    "\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0R"
-    "eadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0"
-    "Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomL"
-    "ayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontSize\0DisableAntiAlias\0EngineeringDra"
-    "wingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolbar\0SelectionToo"
-    "lbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidthPercent\0\0FixedPageUI"
-    "\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0"
-    "\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0Tra"
-    "nslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0Selection"
-    "Handlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI"
-    "\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowSho"
-    "wNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWindowPos\0Annotati"
-    "onsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdat"
-    "es\0OnlineApiKey\0OnlineServer\0\0",
+    "ateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSinglePage\0SmoothScrollRate\0Direct"
+    "Wheel\0WheelScrollLines\0SmoothScroll\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollows"
+    "Rotation\0IgnoreDestinationZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalCo"
+    "nverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceCol"
+    "or\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0Pre"
+    "ventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFo"
+    "llowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontS"
+    "ize\0UIFontSize\0DisableAntiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0Use"
+    "Tabs\0ShowCaption\0SelectionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0Zo"
+    "omWheelIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0Ht"
+    "mlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0Translate"
+    "ToLang\0TranslateFromLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearc"
+    "h\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGro"
+    "ups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0Wind"
+    "owPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0Annot"
+    "ationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateC"
+    "heck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu, PostScript or DVI file uses page "
     "1 — taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content or percent like 100%\0if "
@@ -1539,97 +1542,99 @@ const StructInfo gSettingsInfo = {
     "frequently read documents when no document is loaded\0keep crash reports local and disable automatic diagnostic "
     "uploads\0width of the favorites / bookmarks sidebar in screen pixels, as last resized (0 means the "
     "default)\0scrollbar mode: smart (overlay scrollbar with auto-hide), overlay (always visible overlay scrollbar), "
-    "hidden (no scrollbars)\0if true, show a scrollbar in single page mode as well\0if true, smooth mouse-wheel and "
-    "arrow-key scrolling (exponential chase of the target; continuous input stays fluid)\0distance, in screen pixels "
-    "at 96 DPI, scrolled by an arrow-key press or one mouse-wheel line; values below 1 use 16\0how hard to free unused "
-    "page and image caches to save RAM (0 to 100). 0 keeps them until an allocation fails; 100 drops them as soon as a "
-    "page is off-screen\0if true, continuous view has extra scroll room after the last page so you can scroll the end "
-    "of the document to the top of the window\0if true, continuous view stacks the next page where the bottom of a "
-    "rotated page points: left after Rotate Right, right after Rotate Left, up after a half turn. Off, the next page "
-    "stays below\0if true, going to a destination (clicking a bookmark or a link inside the document) keeps the "
-    "current zoom instead of applying the zoom the destination asks for; it still goes to the page and the position. "
-    "Same as Adobe Reader's 'forbid the change of the current zoom factor during execution of Go to Destination "
-    "actions'\0if true, following an internal link or bookmark flashes a highlight at the destination so you can see "
-    "where you landed (a bibliography entry, figure, or named destination). The color and fade match ForwardSearch. "
-    "Off when the destination is only a page with no position\0how many times Find Next / Find Previous blinks a ring "
-    "around the found text, so it's easy to spot on a busy page; 0 turns it off. The color matches ForwardSearch\0how "
-    "long an internal-document link has to be hovered, in milliseconds, before a popup rendering the destination "
-    "region (citation entry, figure, footnote) appears. -1 (the default) disables the popup; set a positive value like "
-    "300 to enable it\0on Windows, allow Office automation to open DOC, WPS, PPT and DPS files and to preserve slide "
-    "layout when opening PPTX files. Uses installed Microsoft Office or WPS Office. PPTX still opens with MuPDF if "
-    "conversion is unavailable.\0OCR engine for pages, rectangular selections and searchable PDF copies. Auto uses the "
-    "system engine when it supports the requested language, and Tesseract otherwise. Windows and mac require their "
-    "respective platforms. RapidOCR and PaddleOCR use an installed Python environment.\0default language for OCR on "
-    "pages, rectangular selections, Find and searchable PDF copies. Choose an installed language from the OCR language "
-    "picker or enter a code. Join codes with + for engines that support multiple languages.\0voice id for Read Aloud "
-    "text-to-speech; empty or unset means system default. Voice ids match those used internally by the Read Aloud "
-    "Voice menu (WinRT voice id or SAPI token id)\0playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal "
-    "speed; can also be changed from the Read Aloud playback bar\0on Windows, use an EPUB book's recorded narration "
-    "when available. Set to false to use text-to-speech for the whole book. Reading a selection always uses "
-    "text-to-speech.\0color of the line Read Aloud draws under the sentence being read (beside it in vertical "
-    "text)\0color of the line Read Aloud draws under the word being read (beside it in vertical text)\0pixels per "
-    "second for Automatically Scroll (View menu / Ctrl+Shift+H). 1 to 320; also changed from the auto-scroll bar and "
-    "the arrow keys while scrolling\0Automatically Scroll pauses after scrolling this many minutes; 0 scrolls until "
-    "the end of the document\0reading bar (View menu): a horizontal band on the page to keep your place. Highlight "
-    "fills the band; Invert dims everything else\0if true, mouse wheel scrolling is faster when mouse is over a "
-    "scrollbar\0if true, prevents the screen from turning off when in fullscreen or presentation mode\0maximum width "
-    "of a single tab, in pixels at 100% display scaling (at least 60)\0if true, all tabs are equally wide. If false, a "
-    "tab is as wide as its file name needs, up to TabWidth\0valid themes: Light, Dark, Light Warm, Dark from 3.5, "
-    "Charcoal, Solarized Light, Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, Nord, GitHub "
-    "Dark, Catppuccin Mocha, Tokyo Night, Gruvbox, Night Owl, Ayu, Palenight, System\0color theme of the in-app manual "
-    "(F1): app (follow the app's theme), light or dark. The switch in the manual's top-right corner changes it\0the "
-    "light theme the light/dark toggle and the System theme switch to\0the dark theme the light/dark toggle and the "
-    "System theme switch to\0how MuPDF-rendered documents (PDF, XPS, DjVu, EPUB, MOBI, FB2, CBZ, images, etc.) use UI "
-    "/ FixedPageUI colors for the page. Values: off (document's own colors; default); smart (recolor text and page "
-    "background, keep photos/images as-is — best for dark reading); legacy (also recolor images; pre-3.7 "
-    "invert-style). Does not change menus/toolbars — use Theme for UI chrome. Settings / Theme and the "
-    "CmdSetDocumentColorsFollowTheme command set all three values. Shift+I (Invert Colors) is separate: it swaps the "
-    "page colors for the session whatever this is set to\0if both the favorites and the bookmarks part of the sidebar "
-    "are visible, this is the height of the bookmarks (table of contents) part, in screen pixels\0if the sidebar's "
-    "middle panel is visible, this is its height, in screen pixels\0the toolbar's built-in buttons, in the order you "
-    "want them, e.g. CmdOpenFile CmdPrint PageInfo | CmdFindFirst. Leave a button out to hide it. | is a separator and "
-    "PageInfo is the page number box. Empty (the default) means the standard layout. Buttons you added yourself (see "
-    "Shortcuts) still come last\0if true, the toolbar has a Read Aloud button (with a drop-down for voice, speed and "
-    "what to read). Read Aloud is still reachable from the Read Aloud menu when this is false\0size of the toolbar "
-    "icons in pixels at 100% display scaling (8-64); the toolbar itself is a few pixels taller\0font name for "
-    "bookmarks and favorites tree views. automatic means Windows default\0font size for bookmarks and favorites tree "
-    "views, in pixels at 100% display scaling; 0 means UIFontSize, else the default\0font size of the menu bar, menus, "
-    "tabs, toolbar and sidebar, in pixels at 100% display scaling; 0 means the default. Dialogs keep their own "
-    "size\0if true, render MuPDF-based documents (PDF, XPS, DjVu, EPUB etc.) without anti-aliasing, giving sharper but "
-    "jagged edges\0CAD/engineering PDF line rendering: off, auto (enhance if a CAD drawing is detected) or on\0if "
-    "false, lines in documents are drawn one pixel wide, whatever their width, like Acrobat's Line Weights turned off. "
-    "Only on screen. Toggle with CmdToggleLineWeights\0if true, disables auto-linking of URLs and email addresses "
-    "found in PDF text\0if true, use the Windows system colors for the document background and text. Overrides other "
-    "color settings\0if true, documents are opened in tabs instead of new windows\0show the caption; when hidden, "
-    "hover at the top to reveal it. Toggle with Shift+F8\0if true, a small floating toolbar with selection actions "
-    "(copy, read aloud, highlight etc.) pops up after selecting text. Set to false to disable it\0which built-in "
-    "buttons the selection toolbar has and in what order, e.g. CmdCopySelection | CmdCreateAnnotHighlight. | or "
-    "Separator inserts a separator. Leave a button out to hide it. Empty (the default) is the standard set. "
-    "SelectionHandlers with SelectToolbarNameOrSvg still come last\0if true, Ctrl+Tab and Ctrl+Shift+Tab show the tab "
-    "switcher in most recently used order instead of tab-strip order\0if true, Ctrl+Tab and Ctrl+Shift+Tab immediately "
-    "switch to the next / previous tab in tab-strip order (the behavior before version 3.6) instead of showing the tab "
-    "switcher\0sequence of zoom levels when zooming in/out; values must lie between 8.33 and 1000000 (the largest one "
-    "becomes the maximum zoom, which is 6400 by default)\0how much a single zoom in / zoom out step changes the zoom, "
-    "as a percentage of the current zoom level. If 0 or negative, zooming steps through ZoomLevels instead\0percentage "
-    "per Ctrl+wheel or right-button+wheel notch, e.g. 5 or 2.5. If 0 or negative, the wheel uses ZoomLevels when "
-    "ZoomIncrement is 0 or negative, and 10% otherwise\0Fit Width (and Fit Visible) fit the pages to this percentage "
-    "of the window's width, centered: e.g. 40 to read in the middle of a wide screen. 20 to 100\0\0customization "
-    "options for PDF, XPS, DjVu and PostScript UI\0\0customization options for the ebook UI (EPUB, MOBI, FB2, PDB and "
-    "plain text). text and page colors are FixedPageUI.TextColor and BackgroundColor\0\0customization options for "
-    "Comic Book UI\0\0customization options for image files UI\0\0customization options for CHM UI. UseFixedPageUI "
-    "switches to the PDF-style view; FontName applies to that view\0\0customization options for Markdown UI. If "
-    "UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when available\0\0customization "
-    "options for HTML UI. If UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when "
-    "available\0\0settings for the Claude Code chat sidebar\0\0settings for the Grok Build chat sidebar\0\0settings "
-    "for the OpenAI Codex chat sidebar\0\0settings for the Antigravity chat sidebar\0\0settings for an "
-    "OpenAI-compatible Chat Completions provider\0\0appearance of the AI chat sidebar, shared by all backends\0\0width "
-    "of the AI chat sidebar (0 = use default); shared by Claude Code, Grok Build, and OpenAI Codex "
-    "(internal)\0\0target language of Translate Selection, as an English language name such as Korean. Translate "
-    "Selection also saves the language picked in its dialog here\0remembered source language for selection "
-    "translation; empty means Auto\0remembered engine for Translate Selection: Google, DeepL, Grok Build, Claude Code, "
-    "OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set in CustomAI\0model "
-    "that Claude Code uses for Translate Selection. The AI chat panel uses ClaudeCode.Model\0\0default values for "
-    "annotations in PDF documents\0\0list of additional external viewers for various file types. See [docs for more "
+    "hidden (no scrollbars)\0if true, show a scrollbar in single page mode as well\0Smooth scroll response rate per "
+    "second, 10 to 120. 24 is the original timing\0Skip animation for whole wheel steps on Linux\0Linux mouse wheel "
+    "lines per notch, 1 to 20. Restart to apply\0if true, smooth mouse-wheel and arrow-key scrolling (exponential "
+    "chase of the target; continuous input stays fluid)\0distance, in screen pixels at 96 DPI, scrolled by an "
+    "arrow-key press or one mouse-wheel line; values below 1 use 16\0how hard to free unused page and image caches to "
+    "save RAM (0 to 100). 0 keeps them until an allocation fails; 100 drops them as soon as a page is off-screen\0if "
+    "true, continuous view has extra scroll room after the last page so you can scroll the end of the document to the "
+    "top of the window\0if true, continuous view stacks the next page where the bottom of a rotated page points: left "
+    "after Rotate Right, right after Rotate Left, up after a half turn. Off, the next page stays below\0if true, going "
+    "to a destination (clicking a bookmark or a link inside the document) keeps the current zoom instead of applying "
+    "the zoom the destination asks for; it still goes to the page and the position. Same as Adobe Reader's 'forbid the "
+    "change of the current zoom factor during execution of Go to Destination actions'\0if true, following an internal "
+    "link or bookmark flashes a highlight at the destination so you can see where you landed (a bibliography entry, "
+    "figure, or named destination). The color and fade match ForwardSearch. Off when the destination is only a page "
+    "with no position\0how many times Find Next / Find Previous blinks a ring around the found text, so it's easy to "
+    "spot on a busy page; 0 turns it off. The color matches ForwardSearch\0how long an internal-document link has to "
+    "be hovered, in milliseconds, before a popup rendering the destination region (citation entry, figure, footnote) "
+    "appears. -1 (the default) disables the popup; set a positive value like 300 to enable it\0on Windows, allow "
+    "Office automation to open DOC, WPS, PPT and DPS files and to preserve slide layout when opening PPTX files. Uses "
+    "installed Microsoft Office or WPS Office. PPTX still opens with MuPDF if conversion is unavailable.\0OCR engine "
+    "for pages, rectangular selections and searchable PDF copies. Auto uses the system engine when it supports the "
+    "requested language, and Tesseract otherwise. Windows and mac require their respective platforms. RapidOCR and "
+    "PaddleOCR use an installed Python environment.\0default language for OCR on pages, rectangular selections, Find "
+    "and searchable PDF copies. Choose an installed language from the OCR language picker or enter a code. Join codes "
+    "with + for engines that support multiple languages.\0voice id for Read Aloud text-to-speech; empty or unset means "
+    "system default. Voice ids match those used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token "
+    "id)\0playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal speed; can also be changed from the Read "
+    "Aloud playback bar\0on Windows, use an EPUB book's recorded narration when available. Set to false to use "
+    "text-to-speech for the whole book. Reading a selection always uses text-to-speech.\0color of the line Read Aloud "
+    "draws under the sentence being read (beside it in vertical text)\0color of the line Read Aloud draws under the "
+    "word being read (beside it in vertical text)\0pixels per second for Automatically Scroll (View menu / "
+    "Ctrl+Shift+H). 1 to 320; also changed from the auto-scroll bar and the arrow keys while scrolling\0Automatically "
+    "Scroll pauses after scrolling this many minutes; 0 scrolls until the end of the document\0reading bar (View "
+    "menu): a horizontal band on the page to keep your place. Highlight fills the band; Invert dims everything "
+    "else\0if true, mouse wheel scrolling is faster when mouse is over a scrollbar\0if true, prevents the screen from "
+    "turning off when in fullscreen or presentation mode\0maximum width of a single tab, in pixels at 100% display "
+    "scaling (at least 60)\0if true, all tabs are equally wide. If false, a tab is as wide as its file name needs, up "
+    "to TabWidth\0valid themes: Light, Dark, Light Warm, Dark from 3.5, Charcoal, Solarized Light, Solarized Dark, "
+    "Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, Nord, GitHub Dark, Catppuccin Mocha, Tokyo Night, "
+    "Gruvbox, Night Owl, Ayu, Palenight, System\0color theme of the in-app manual (F1): app (follow the app's theme), "
+    "light or dark. The switch in the manual's top-right corner changes it\0the light theme the light/dark toggle and "
+    "the System theme switch to\0the dark theme the light/dark toggle and the System theme switch to\0how "
+    "MuPDF-rendered documents (PDF, XPS, DjVu, EPUB, MOBI, FB2, CBZ, images, etc.) use UI / FixedPageUI colors for the "
+    "page. Values: off (document's own colors; default); smart (recolor text and page background, keep photos/images "
+    "as-is — best for dark reading); legacy (also recolor images; pre-3.7 invert-style). Does not change "
+    "menus/toolbars — use Theme for UI chrome. Settings / Theme and the CmdSetDocumentColorsFollowTheme command set "
+    "all three values. Shift+I (Invert Colors) is separate: it swaps the page colors for the session whatever this is "
+    "set to\0if both the favorites and the bookmarks part of the sidebar are visible, this is the height of the "
+    "bookmarks (table of contents) part, in screen pixels\0if the sidebar's middle panel is visible, this is its "
+    "height, in screen pixels\0the toolbar's built-in buttons, in the order you want them, e.g. CmdOpenFile CmdPrint "
+    "PageInfo | CmdFindFirst. Leave a button out to hide it. | is a separator and PageInfo is the page number box. "
+    "Empty (the default) means the standard layout. Buttons you added yourself (see Shortcuts) still come last\0if "
+    "true, the toolbar has a Read Aloud button (with a drop-down for voice, speed and what to read). Read Aloud is "
+    "still reachable from the Read Aloud menu when this is false\0size of the toolbar icons in pixels at 100% display "
+    "scaling (8-64); the toolbar itself is a few pixels taller\0font name for bookmarks and favorites tree views. "
+    "automatic means Windows default\0font size for bookmarks and favorites tree views, in pixels at 100% display "
+    "scaling; 0 means UIFontSize, else the default\0font size of the menu bar, menus, tabs, toolbar and sidebar, in "
+    "pixels at 100% display scaling; 0 means the default. Dialogs keep their own size\0if true, render MuPDF-based "
+    "documents (PDF, XPS, DjVu, EPUB etc.) without anti-aliasing, giving sharper but jagged edges\0CAD/engineering PDF "
+    "line rendering: off, auto (enhance if a CAD drawing is detected) or on\0if false, lines in documents are drawn "
+    "one pixel wide, whatever their width, like Acrobat's Line Weights turned off. Only on screen. Toggle with "
+    "CmdToggleLineWeights\0if true, disables auto-linking of URLs and email addresses found in PDF text\0if true, use "
+    "the Windows system colors for the document background and text. Overrides other color settings\0if true, "
+    "documents are opened in tabs instead of new windows\0show the caption; when hidden, hover at the top to reveal "
+    "it. Toggle with Shift+F8\0if true, a small floating toolbar with selection actions (copy, read aloud, highlight "
+    "etc.) pops up after selecting text. Set to false to disable it\0which built-in buttons the selection toolbar has "
+    "and in what order, e.g. CmdCopySelection | CmdCreateAnnotHighlight. | or Separator inserts a separator. Leave a "
+    "button out to hide it. Empty (the default) is the standard set. SelectionHandlers with SelectToolbarNameOrSvg "
+    "still come last\0if true, Ctrl+Tab and Ctrl+Shift+Tab show the tab switcher in most recently used order instead "
+    "of tab-strip order\0if true, Ctrl+Tab and Ctrl+Shift+Tab immediately switch to the next / previous tab in "
+    "tab-strip order (the behavior before version 3.6) instead of showing the tab switcher\0sequence of zoom levels "
+    "when zooming in/out; values must lie between 8.33 and 1000000 (the largest one becomes the maximum zoom, which is "
+    "6400 by default)\0how much a single zoom in / zoom out step changes the zoom, as a percentage of the current zoom "
+    "level. If 0 or negative, zooming steps through ZoomLevels instead\0percentage per Ctrl+wheel or "
+    "right-button+wheel notch, e.g. 5 or 2.5. If 0 or negative, the wheel uses ZoomLevels when ZoomIncrement is 0 or "
+    "negative, and 10% otherwise\0Fit Width (and Fit Visible) fit the pages to this percentage of the window's width, "
+    "centered: e.g. 40 to read in the middle of a wide screen. 20 to 100\0\0customization options for PDF, XPS, DjVu "
+    "and PostScript UI\0\0customization options for the ebook UI (EPUB, MOBI, FB2, PDB and plain text). text and page "
+    "colors are FixedPageUI.TextColor and BackgroundColor\0\0customization options for Comic Book UI\0\0customization "
+    "options for image files UI\0\0customization options for CHM UI. UseFixedPageUI switches to the PDF-style view; "
+    "FontName applies to that view\0\0customization options for Markdown UI. If UseFixedPageUI is true, MuPDF is used; "
+    "otherwise WebView2 browser view is used when available\0\0customization options for HTML UI. If UseFixedPageUI is "
+    "true, MuPDF is used; otherwise WebView2 browser view is used when available\0\0settings for the Claude Code chat "
+    "sidebar\0\0settings for the Grok Build chat sidebar\0\0settings for the OpenAI Codex chat sidebar\0\0settings for "
+    "the Antigravity chat sidebar\0\0settings for an OpenAI-compatible Chat Completions provider\0\0appearance of the "
+    "AI chat sidebar, shared by all backends\0\0width of the AI chat sidebar (0 = use default); shared by Claude Code, "
+    "Grok Build, and OpenAI Codex (internal)\0\0target language of Translate Selection, as an English language name "
+    "such as Korean. Translate Selection also saves the language picked in its dialog here\0remembered source language "
+    "for selection translation; empty means Auto\0remembered engine for Translate Selection: Google, DeepL, Grok "
+    "Build, Claude Code, OpenAI Codex, Antigravity or Custom AI. Custom AI sends the selected text to the provider set "
+    "in CustomAI\0model that Claude Code uses for Translate Selection. The AI chat panel uses "
+    "ClaudeCode.Model\0\0default values for annotations in PDF documents\0\0list of additional external viewers for "
+    "various file types. See [docs for more "
     "information](https://www.sumatrapdfreader.org/docs/Customize-external-viewers)\0\0customization options for how "
     "forward search results are shown (used from LaTeX editors)\0\0these override the default settings in the Print "
     "dialog\0\0options for fullscreen mode\0\0list of handlers for selected text, shown in context menu when text "
@@ -1657,27 +1662,27 @@ const StructInfo gSettingsInfo = {
     "empty value means the public SumatraPDF Web site. The dialog does not edit it.\0\0Settings below are not "
     "recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 220);
+static_assert(dimof(gSettingsFields) == 223);
 static const FieldInfo gTheme_1_Fields[] = {
-    {offsetof(Theme, name), SettingType::String, (intptr_t)""},
-    {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, activeTabBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, inactiveTabBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, disabledTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, darkerTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hotBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, edgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hotEdgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, disabledEdgeColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, errorBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationHighlightColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, notificationHighlightTextColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hoverPreviewBackgroundColor), SettingType::Color, (intptr_t)""},
-    {offsetof(Theme, hoverPreviewEdgeColor), SettingType::Color, (intptr_t)""},
+    {offsetof(Theme, name), SettingType::String, (intptr_t) ""},
+    {offsetof(Theme, textColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, activeTabBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, inactiveTabBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, disabledTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, darkerTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hotBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, edgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hotEdgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, disabledEdgeColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, errorBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationHighlightColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, notificationHighlightTextColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hoverPreviewBackgroundColor), SettingType::Color, (intptr_t) ""},
+    {offsetof(Theme, hoverPreviewEdgeColor), SettingType::Color, (intptr_t) ""},
     {offsetof(Theme, colorizeControls), SettingType::Bool, false},
 };
 static const StructInfo gTheme_1_Info = {

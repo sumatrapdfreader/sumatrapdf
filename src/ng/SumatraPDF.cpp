@@ -8865,6 +8865,9 @@ int GpuiMain(int argc, char** argv) {
         }
     }
     LoadSettings();
+#if defined(__linux__) && !OS_WASM && defined(GPUI_HAS_WHEEL_LINES)
+    gp::SetWheelScrollLines(std::clamp(gSettings->wheelScrollLines, 1, 20));
+#endif
 #if IS_DEBUG && !OS_WASM
     if (gFlags->testExtractPage) {
         TestExtractPages(*gFlags);

@@ -2080,6 +2080,14 @@ const globalPrefs: Field[] = [
     .ver("3.7"),
   field("ScrollbarInSinglePage", Bool, false, "if true, show a scrollbar in single page mode as well").ver("3.6"),
   field(
+    "SmoothScrollRate",
+    Int,
+    24,
+    "Smooth scroll response rate per second, 10 to 120. 24 is the original timing",
+  ).ver("3.7"),
+  field("DirectWheel", Bool, false, "Skip animation for whole wheel steps on Linux").ver("3.7"),
+  field("WheelScrollLines", Int, 3, "Linux mouse wheel lines per notch, 1 to 20. Restart to apply").ver("3.7"),
+  field(
     "SmoothScroll",
     Bool,
     true,
@@ -2842,6 +2850,10 @@ const globalPrefsLayout = [
   "ShowStartPage",
   "DisableCrashReports",
   "ScrollbarInSinglePage",
+  "SmoothScrollRate",
+  "DirectWheel",
+  "WheelScrollLines",
+
   "SmoothScroll",
   "PaddingAfterLastPage",
   "ContinuousScrollFollowsRotation",
