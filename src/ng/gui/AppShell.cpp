@@ -811,11 +811,13 @@ TempStr AppShellTestInputGpui(gp::Window* gw, Str kind, int a, int b, int c, int
         gp::WindowDispatchInput(gw, &in);
         return StrL("OK");
     }
-    if (str::Eq(kind, StrL("wheelxy"))) {
+    bool startScroll = str::Eq(kind, StrL("wheelxy-start"));
+    if (startScroll || str::Eq(kind, StrL("wheelxy"))) {
         float notch = gp::WheelNotchPixels(gw->app);
         float dy = (float)c / 120.f * notch;
         float dx = (float)d / 120.f * notch;
-        gp::PlatformInput in = gp::InputScrollWheel(x, y, dx, dy, true, gp::Modifiers{}, gp::TouchPhase::Moved);
+        auto phase = startScroll ? gp::TouchPhase::Started : gp::TouchPhase::Moved;
+        gp::PlatformInput in = gp::InputScrollWheel(x, y, dx, dy, true, gp::Modifiers{}, phase);
         gp::WindowDispatchInput(gw, &in);
         return StrL("OK");
     }

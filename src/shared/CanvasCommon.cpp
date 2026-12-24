@@ -58,6 +58,49 @@ bool IsPointInSelection(MainWindow* win, Point pt) {
     return false;
 }
 
+PointF TouchpadScroll::Filter(PointF delta, bool ending, bool inertia) {
+    // Measure the initial displacement over a few pixels so a noisy first
+    // sample doesn't pick the axis. Keep the whole movement of short swipes.
+    constexpr float startDistance = 4;
+    constexpr float turnDistance = 10;
+    if (!ending && delta.x == 0 && delta.y == 0) {
+        return {};
+    }
+    if (direction == Direction::Pending) {
+        pending.x += delta.x;
+        pending.y += delta.y;
+        float x = fabsf(pending.x);
+        float y = fabsf(pending.y);
+        if (!ending && std::max(x, y) < startDistance) {
+            return {};
+        }
+        delta = pending;
+        direction = y >= 2 * x ? Direction::Vertical : x >= 2 * y ? Direction::Horizontal : Direction::Diagonal;
+    }
+    if (direction != Direction::Diagonal) {
+        bool vertical = direction == Direction::Vertical;
+        float& across = vertical ? delta.x : delta.y;
+        float along = vertical ? delta.y : delta.x;
+        // A single sideways wobble shouldn't unlock a long vertical swipe.
+        if (!inertia && fabsf(across) > 2 * fabsf(along)) {
+            turn += across;
+        } else {
+            turn = 0;
+        }
+        if (fabsf(turn) >= turnDistance) {
+            direction = vertical ? Direction::Horizontal : Direction::Vertical;
+            delta = vertical ? PointF(turn, 0) : PointF(0, turn);
+            turn = 0;
+        } else {
+            across = 0;
+        }
+    }
+    if (ending) {
+        *this = {};
+    }
+    return delta;
+}
+
 // --- smooth scrolling ---
 
 // A critically damped spring pulls the view to the target. It keeps its speed

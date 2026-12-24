@@ -7,6 +7,22 @@ extern bool gLaserPointer;
 extern bool gDisableInteractiveInverseSearch;
 bool IsPointInSelection(MainWindow* win, Point pt);
 int ScrollLineAmount(int configuredAmount);
+
+// One per document canvas. Reset at the end of a precision touchpad gesture.
+struct TouchpadScroll {
+    enum class Direction {
+        Pending,
+        Vertical,
+        Horizontal,
+        Diagonal
+    };
+    Direction direction = Direction::Pending;
+    PointF pending{};
+    float turn = 0;
+
+    PointF Filter(PointF delta, bool ending, bool inertia = false);
+};
+
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
 void StartOrUpdateSmoothScrollY(MainWindow* win, int targetY);
 bool SmoothScrollStep(MainWindow* win, double dtMs);

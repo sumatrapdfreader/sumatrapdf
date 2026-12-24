@@ -2,7 +2,7 @@
 // only deltaY, so a zoomed page couldn't be panned diagonally.
 import { resolve } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
-import { USE_NG, runStandalone } from "./util.ts";
+import { USE_NG, runStandalone, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled, ngInput } from "./win-automation.ts";
 import { sleep } from "./winapi.ts";
 
@@ -24,7 +24,8 @@ async function layout(client: ControlClient): Promise<Layout> {
 
 export async function testit(): Promise<void> {
   if (!USE_NG) return;
-  const { proc, client } = await launchControlled(["-zoom", "400", PDF]);
+  const dir = writeAppdata("trackpad-diagonal-scroll", "SmoothScroll = false\n");
+  const { proc, client } = await launchControlled(["-appdata", dir, "-zoom", "400", PDF]);
   try {
     await client.waitForRenderIdle();
     await client.setNotificationsEnabled(false);
@@ -32,21 +33,34 @@ export async function testit(): Promise<void> {
     const x = before.canvas.x + (before.canvas.dx >> 1);
     const y = before.canvas.y + (before.canvas.dy >> 1);
 
-    // down and to the right: negative deltas
-    for (let i = 0; i < 3; i++) {
-      await ngInput(client, ["wheelxy", x, y, -NOTCH, -NOTCH]);
+    // A mostly vertical swipe stays vertical through a wobble (#6755).
+    await ngInput(client, ["wheelxy-start", x, y, -NOTCH, -30]);
+    await ngInput(client, ["wheelxy", x, y, -NOTCH, -90]);
+    const down = await layout(client);
+    if (down.h !== before.h || down.v <= before.v) {
+      throw new Error(`vertical gesture: v ${before.v} -> ${down.v}, h ${before.h} -> ${down.h}`);
+    }
+    await ngInput(client, ["wheelxy-start", x, y, -30, -NOTCH]);
+    const right = await layout(client);
+    if (right.v !== down.v || right.h <= down.h) {
+      throw new Error(`horizontal gesture: v ${down.v} -> ${right.v}, h ${down.h} -> ${right.h}`);
     }
 
-    let after = before;
+    // A new diagonal gesture still pans down and to the right.
+    for (let i = 0; i < 3; i++) {
+      await ngInput(client, [i === 0 ? "wheelxy-start" : "wheelxy", x, y, -NOTCH, -NOTCH]);
+    }
+
+    let after = right;
     for (let i = 0; i < 40; i++) {
       await sleep(50);
       after = await layout(client);
-      if (after.v > before.v && after.h > before.h) {
+      if (after.v > right.v && after.h > right.h) {
         break;
       }
     }
-    if (after.v <= before.v || after.h <= before.h) {
-      throw new Error(`trackpad-diagonal-scroll: scroll v ${before.v} -> ${after.v}, h ${before.h} -> ${after.h}`);
+    if (after.v <= right.v || after.h <= right.h) {
+      throw new Error(`trackpad-diagonal-scroll: scroll v ${right.v} -> ${after.v}, h ${right.h} -> ${after.h}`);
     }
     await client.quit();
   } finally {

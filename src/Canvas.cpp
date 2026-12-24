@@ -4777,6 +4777,8 @@ void ScrollCanvasFromTouchpad(MainWindow* win, Point delta) {
 }
 
 struct TouchpadGesture {
+    TouchpadScroll scroll;
+    bool inertia = false;
     bool manipulating = false;
     u64 lastContactMs = 0;
 
@@ -4799,6 +4801,23 @@ struct TouchpadGesture {
 
 #if IS_DEBUG
 bool TouchpadGesture_UnitTest() {
+    TouchpadScroll scroll;
+    if (!scroll.Filter({1, 0}, false).IsEmpty() || !scroll.Filter({0, 2}, false).IsEmpty() ||
+        !scroll.Filter({1, 2}, false).Eq(0, 4) || !scroll.Filter({3, 5}, false).Eq(0, 5) ||
+        !scroll.Filter({15, 1}, false, true).Eq(0, 1) || !scroll.Filter({}, true).IsEmpty()) {
+        return false;
+    }
+    // A wobble, then a sustained turn with a timer tick between samples.
+    if (!scroll.Filter({-8, 2}, false).Eq(-8, 0) || !scroll.Filter({1, 6}, false).Eq(1, 0) ||
+        !scroll.Filter({4, 2}, false).Eq(4, 0) || !scroll.Filter({0, -6}, false).IsEmpty() ||
+        !scroll.Filter({}, false).IsEmpty() || !scroll.Filter({0, -5}, false).Eq(0, -11) ||
+        !scroll.Filter({2, -3}, true).Eq(0, -3)) {
+        return false;
+    }
+    if (!scroll.Filter({3, 5}, false).Eq(3, 5) || !scroll.Filter({1, 8}, true).Eq(1, 8) ||
+        !scroll.Filter({0, 2}, true).Eq(0, 2)) {
+        return false;
+    }
     TouchpadGesture gesture;
     if (gesture.ShouldEnd(DIRECTMANIPULATION_ENABLED, 490)) {
         return false;
@@ -4935,7 +4954,16 @@ void CanvasTouchpad::Tick(MainWindow* win) {
     }
 
     // The viewport reports when a gesture and its inertia have finished.
-    if (gesture.ShouldEnd(status, GetTickCount64())) {
+    bool ending = gesture.ShouldEnd(status, GetTickCount64());
+    if (gesture.inertia && status == DIRECTMANIPULATION_RUNNING) {
+        gesture.scroll = {};
+    }
+    gesture.inertia = status == DIRECTMANIPULATION_INERTIA;
+    if (!pinching && dm->NeedHScroll() && dm->NeedVScroll()) {
+        PointF move = gesture.scroll.Filter(PointF((float)delta.x, (float)delta.y), ending, gesture.inertia);
+        delta = Point((int)move.x, (int)move.y);
+    }
+    if (ending) {
         End();
     }
     if (zoom > 0.f && zoom != dm->GetZoomVirtual(true)) {

@@ -103,6 +103,7 @@ struct DocCanvasView;
 // ng: the canvas state orig keeps on MainWindow; one per window (step 10b)
 struct DocCanvasUI {
     gp::Entity<DocCanvasView> view;
+    TouchpadScroll touchpad;
     // the last wheel page turn, so queued notches don't skip unread comic pages
     TimeStamp wheelPageTurnTime{};
     bool wheelDidTurnPage = false;
@@ -4055,14 +4056,32 @@ void DocCanvasView::OnWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWh
     if (notch <= 0) {
         notch = 1;
     }
-    float raw = ev->deltaY != 0 ? ev->deltaY : ev->deltaX;
-    bool isShift = ev->modifiers.shift || ev->deltaY == 0;
+    bool isRightButton = cx->win && cx->win->mouseDown && cx->win->pressedButton == gp::MouseButton::Right;
+    bool zoom = ev->modifiers.control || ev->modifiers.platform || isRightButton || IsRightDragging(win);
+    PointF move(ev->deltaX, ev->deltaY);
+    if (ev->precise) {
+        auto& scroll = Ui(win)->touchpad;
+        DisplayModel* dm = win->AsFixed();
+        if (ev->phase == gp::TouchPhase::Started || ev->phase == gp::TouchPhase::Cancelled) {
+            scroll = {};
+        }
+        if (ev->phase == gp::TouchPhase::Cancelled) {
+            return;
+        }
+        if (!zoom && !ev->modifiers.shift && dm->NeedHScroll() && dm->NeedVScroll()) {
+            move = scroll.Filter(move, ev->phase == gp::TouchPhase::Ended);
+        } else {
+            scroll = {};
+        }
+    }
+    float raw = move.y != 0 ? move.y : move.x;
+    bool isShift = ev->modifiers.shift || move.y == 0;
     int delta = (int)((raw / notch) * kWheelDelta);
     // a diagonal trackpad slide carries both axes: deltaY scrolls, deltaX only
     // pans. One-axis events (Shift+wheel, a tilt wheel) are handled as before.
     int deltaX = 0;
-    if (!ev->modifiers.shift && ev->deltaY != 0) {
-        deltaX = (int)((ev->deltaX / notch) * kWheelDelta);
+    if (!ev->modifiers.shift && move.y != 0) {
+        deltaX = (int)((move.x / notch) * kWheelDelta);
     }
     if (delta == 0 && deltaX == 0) {
         return;
@@ -4072,14 +4091,7 @@ void DocCanvasView::OnWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWh
     gInMouseWheelScroll = true;
     // orig's CanvasOnMouseHWheel scrolls sideways whatever the modifiers:
     // Ctrl + a horizontal wheel does not zoom
-    // Command is Ctrl. A posted MK_CONTROL arrives as the platform modifier.
-    bool isCtrl = (ev->modifiers.control || ev->modifiers.platform) && ev->deltaY != 0;
-    // orig: isZooming = isCtrl || isRightButton. ng: the wheel event has no
-    // button state; the window knows which button is down
-    bool isRightButton = cx->win && cx->win->mouseDown && cx->win->pressedButton == gp::MouseButton::Right;
-    if ((isRightButton || IsRightDragging(win)) && ev->deltaY != 0) {
-        isCtrl = true;
-    }
+    bool isCtrl = zoom && move.y != 0;
     if (delta != 0) {
         CanvasOnMouseWheel(win, delta, isCtrl, isShift, ev->modifiers.alt, pt);
     }
