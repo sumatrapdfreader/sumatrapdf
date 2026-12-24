@@ -29,7 +29,6 @@ import {
   ngKey,
   ngType,
   pressKey,
-  typeIntoInput,
   waitForExit,
 } from "./win-automation.ts";
 import {
@@ -37,8 +36,10 @@ import {
   getClassName,
   MK_LBUTTON,
   packCoords,
+  postChar,
   postKeyWithModifier,
   postMessage,
+  setClipboardText,
   setProcessDpiAware,
   sleep,
   VK_CONTROL,
@@ -61,8 +62,9 @@ const VK_Z = 0x5a;
 export function buildEditPdf(): Buffer {
   const pixels = "\xff\x00\x00".repeat(4);
   const content =
-    "BT /F1 18 Tf 72 700 Td (Line one) Tj ET\n" +
-    "BT /F1 18 Tf 72 650 Td (Line two) Tj ET\n" +
+    // Relative positioning catches a multiline edit moving the following text.
+    "BT /F1 18 Tf 72 700 Td (Line one) Tj\n" +
+    "0 -50 Td (Line two) Tj ET\n" +
     // the font is set outside the text and a q .. Q changes it for a moment: the
     // third line must still be F1 18, not what the Q undid
     "/F1 18 Tf\n" +
@@ -179,7 +181,27 @@ export async function testit(): Promise<void> {
     check(two >= 0 && rectIdx >= 0, "Line two and the rectangle not found");
 
     // ---- engine ops
-    let r = await ce("move", 1, two, 50, 20);
+    // #6776: CRLF counts once, blank lines add space, and the next relative
+    // line stays put. Each new line can be moved without moving the others.
+    let r = await ce("settext", 1, 0, "Line A\r\n\nLine B");
+    check(r.startsWith("OK"), `multiline: ${r}`);
+    const split = await list();
+    check(split[0]!.text === "Line A" && split[1]!.text === "Line B", `split: ${JSON.stringify(split)}`);
+    check(
+      Math.abs(split[1]!.bbox[1]! - split[0]!.bbox[1]! - 43.2) < 0.1,
+      `wrong blank line spacing: ${JSON.stringify(split)}`,
+    );
+    check(same([{ ...split[2]!, idx: two }], [L0[two]!]), "splitting moved the following line");
+    await ce("move", 1, 1, 20, 0);
+    const moved = await list();
+    check(Math.abs(moved[1]!.bbox[0]! - split[1]!.bbox[0]! - 20) < 0.1, "second line did not move");
+    check(same([moved[0]!, moved[2]!], [split[0]!, split[2]!]), "moving one line moved its neighbors");
+    await invoke("CmdUndo");
+    check(same(await list(), split), "undo move failed");
+    await invoke("CmdUndo");
+    check(same(await list(), L0), "multiline edit was not one undo step");
+
+    r = await ce("move", 1, two, 50, 20);
     check(r.startsWith("OK"), `move: ${r}`);
     const L1 = await list();
     check(Math.abs(L1[two]!.bbox[0]! - L0[two]!.bbox[0]! - 50) < 1, "move: x not changed by 50");
@@ -204,10 +226,10 @@ export async function testit(): Promise<void> {
     check(L4[0]!.kind === "text" && L4.length === L3.length, "settext Latin: elements changed");
 
     const three = L4.findIndex((e) => e.text === "Line three");
-    r = await ce("settext", 1, three, "Привет");
+    r = await ce("settext", 1, three, "Привет\nмир");
     check(r.startsWith("OK"), `settext Cyrillic (fallback font): ${r}`);
     const L5 = await list();
-    check(L5[three]!.text === "Привет", `Cyrillic text is '${L5[three]!.text}'`);
+    check(L5[three]!.text === "Привет" && L5[three + 1]!.text === "мир", `Cyrillic text is '${L5[three]!.text}'`);
     check(
       Math.abs(L5[three]!.size - L4[three]!.size) < 0.5,
       `q/Q font state: size ${L4[three]!.size} became ${L5[three]!.size}`,
@@ -341,11 +363,7 @@ export async function testit(): Promise<void> {
     await mouse(WM_LBUTTONUP, dx1, dy1);
     await sleep(400);
     check((await state()).includes("editing=1"), `double-click did not open the retype box: ${await state()}`);
-    if (USE_NG) {
-      await ngType(client, "Typed text");
-      await sleep(300);
-      await ngKey(client, VK_RETURN);
-    } else {
+    const nativeEdit = () => {
       const edits: number[] = [];
       enumChildWindows(canvas, (h) => {
         if (getClassName(h) === "Edit") {
@@ -355,18 +373,56 @@ export async function testit(): Promise<void> {
       });
       const edit = edits[edits.length - 1] ?? 0;
       check(edit !== 0, "the retype box has no edit control");
-      await typeIntoInput(edit, "Typed text", false);
+      return edit;
+    };
+    if (USE_NG) {
+      await ngType(client, "Typed text");
+      await ngInput(client, ["key", VK_RETURN, 2]); // Shift+Enter
+      check(setClipboardText("Second\r\nThird"), "clipboard unavailable");
+      await ngInput(client, ["key", 0x56, 1]); // Ctrl+V
+      await sleep(300);
+      await ngKey(client, VK_RETURN);
+    } else {
+      const edit = nativeEdit();
+      for (const ch of "Typed text") await postChar(edit, ch);
+      await sleep(150);
+      const release = postKeyWithModifier(edit, VK_RETURN, VK_SHIFT);
+      await sleep(200);
+      release();
+      check(setClipboardText("Second\r\nThird"), "clipboard unavailable");
+      postMessage(edit, 0x0302, 0, 0); // WM_PASTE
+      await sleep(150);
       await pressKey(edit, VK_RETURN);
     }
     await sleep(500);
     await client.waitForRenderIdle();
     const D4 = await list();
     check(D4[one]!.text === "Typed text", `retyped text is '${D4[one]!.text}'`);
+    check(
+      D4[one + 1]!.text === "Second" && D4[one + 2]!.text === "Third",
+      `Shift+Enter / paste: ${JSON.stringify(D4)}`,
+    );
     check(D4[one]!.size === L0[one]!.size, "retyping changed the font size");
     check((await state()).includes("editing=0"), "the retype box is still open after Enter");
     // the Enter that closed the box must not open it again
     await sleep(500);
     check((await state()).includes("editing=0"), "the retype box opened again");
+
+    // Reopen an inserted line and discard a change with Escape.
+    await ce("select", 1, one + 1);
+    await pressKey(canvas, VK_RETURN);
+    await sleep(250);
+    check((await state()).includes("editing=1"), "could not retype the second line");
+    if (USE_NG) {
+      await ngType(client, "Discard");
+      await ngKey(client, VK_ESCAPE);
+    } else {
+      const edit = nativeEdit();
+      await postChar(edit, "X");
+      await pressKey(edit, VK_ESCAPE);
+    }
+    await sleep(250);
+    check((await state()).includes("editing=0") && same(await list(), D4), "Esc did not cancel the edit");
 
     // Esc twice leaves the mode
     await pressKey(canvas, VK_ESCAPE);
@@ -377,7 +433,7 @@ export async function testit(): Promise<void> {
     // ---- save like annotations
     finalList = await list();
     check(
-      finalList[one]!.text === "Typed text" && Math.abs(finalList[two]!.bbox[0]! - L0[two]!.bbox[0]! - 10) < 0.1,
+      finalList[one]!.text === "Typed text" && Math.abs(finalList[two + 2]!.bbox[0]! - L0[two]!.bbox[0]! - 10) < 0.1,
       "edits are not in place before saving",
     );
     await invoke("CmdSaveAnnotations");
@@ -393,7 +449,10 @@ export async function testit(): Promise<void> {
     check(same(Ls, finalList), `the reopened copy differs:\n${JSON.stringify(Ls)}\n${JSON.stringify(finalList)}`);
   });
   const txt = extractPageText(saved, 1);
-  check(txt.includes("Typed text") && txt.includes("Line three"), `saved page text is ${JSON.stringify(txt)}`);
+  check(
+    ["Typed text", "Second", "Third", "Line three"].every((line) => txt.includes(line)),
+    `saved page text is ${JSON.stringify(txt)}`,
+  );
   rmSync(dir, { recursive: true, force: true });
   console.log(`${kTag}: OK`);
 }

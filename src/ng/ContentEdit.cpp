@@ -5,7 +5,7 @@
 // (github.com/tinypocket/sumatrapdf, branch sumatraplus-ui-updates).
 
 // "Edit page content" mode, ng side: painting, the cursor and the box for
-// retyping a text line (a gpui Input mounted over the canvas, like orig's EDIT
+// retyping a text line (a gpui Textarea mounted over the canvas, like orig's EDIT
 // child). The logic is in shared/ContentEditCommon.cpp.
 
 #include "gui/GpuiBridge.h"
@@ -155,7 +155,7 @@ static void CommitBoxPosted(gp::InputState* edit) {
 }
 
 void ContentEditView::OnInput(ContentEditView*, gp::Ctx* cx, const gp::InputEvent* ev) {
-    if (ev->kind == gp::InputEventKind::PressEnter) {
+    if (ev->kind == gp::InputEventKind::PressEnter && !ev->shift) {
         // The frame's key handler sees this same Enter right after us: it
         // must still find the box open (a focused text field ignores the key)
         // or it would start the edit over. So commit after the event.
@@ -198,6 +198,9 @@ bool ContentEditAppStartTextEdit(MainWindow* win, Rect rc, Str text, int fontPx)
     }
     gBox.win = win;
     gBox.edit = new gp::InputState();
+    gBox.edit->kind = gp::InputKind::Textarea;
+    gBox.edit->submitOnEnter = true;
+    gBox.edit->softWrap = false;
     gBox.edit->focus = gp::FocusHandleNew(win->gpuiWin->app);
     gp::InputSetValue(gBox.edit, ToGpui(text));
     gBox.fontPx = fontPx;
@@ -239,7 +242,8 @@ gp::El* ContentEditTextEditBuild(MainWindow* win, gp::Ctx* cx) {
     const gp::Theme& th = gp::ThemeNow(cx->app);
     float k = CanvasScale(win);
     Rect box = EditBoxRect(gBox.elemRc, gBox.fontPx);
-    float h = (float)box.dy * k;
+    int rows = std::min(gp::InputLinesLen(gBox.edit), 8);
+    float h = (float)(box.dy + (rows - 1) * (gBox.fontPx * 3 / 2)) * k;
     gBox.edit->onChange = gp::ListenTo(gContentEditView, &ContentEditView::OnInput);
     gp::El* el = gp::Div(cx->a)
                      ->Absolute()
@@ -249,11 +253,13 @@ gp::El* ContentEditTextEditBuild(MainWindow* win, gp::Ctx* cx) {
                      ->H(h)
                      ->Bg(th.tokens.background)
                      ->OnMouseDownOut(gp::ListenTo(gContentEditView, &ContentEditView::OnDownOut));
-    el->Child(gpc::Input::New(cx, GStrL("content-edit"), gBox.edit)
-                  ->WithSize(gp::UiSize::Small)
-                  ->W(gp::kFill)
-                  ->IntoEl()
+    el->Child(gpc::Textarea::New(cx, GStrL("content-edit"), gBox.edit)
+                  ->Rows(rows)
+                  ->SoftWrap(false)
                   ->H(h)
+                  ->WithSize(gp::UiSize::Small)
+                  ->IntoEl()
+                  ->W(gp::kFill)
                   ->Font((float)gBox.fontPx * k));
     if (gBox.wantFocus) {
         gBox.wantFocus = false;

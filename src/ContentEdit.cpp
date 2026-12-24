@@ -101,8 +101,11 @@ static HWND gEditHwnd = nullptr;
 static HFONT gEditFont = nullptr;
 static WNDPROC gEditDefProc = nullptr;
 static int gEditFontPx = 0;
+static int gEditRows = 1;
 static Rect gEditElemRc;
 static MainWindow* gEditWin = nullptr;
+
+static void ResizeTextEdit();
 
 static LRESULT CALLBACK WndProcContentTextEdit(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     MainWindow* win = gEditWin;
@@ -117,7 +120,7 @@ static LRESULT CALLBACK WndProcContentTextEdit(HWND hwnd, UINT msg, WPARAM wp, L
                 ContentEditFinishTextEdit(win, false, {});
                 return 0;
             }
-            if (wp == VK_RETURN || wp == VK_TAB) {
+            if ((wp == VK_RETURN && !IsShiftPressed()) || wp == VK_TAB) {
                 ContentEditFinishTextEdit(win, true, str::DupTemp(HwndGetTextTemp(hwnd)));
                 return 0;
             }
@@ -128,7 +131,16 @@ static LRESULT CALLBACK WndProcContentTextEdit(HWND hwnd, UINT msg, WPARAM wp, L
             ContentEditFinishTextEdit(win, true, str::DupTemp(HwndGetTextTemp(hwnd)), false);
             return 0;
     }
-    return CallWindowProcW(gEditDefProc, hwnd, msg, wp, lp);
+    LRESULT res = CallWindowProcW(gEditDefProc, hwnd, msg, wp, lp);
+    if (hwnd == gEditHwnd && (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_PASTE || msg == WM_CUT ||
+                              msg == WM_CLEAR || msg == WM_UNDO || msg == WM_SETTEXT)) {
+        int rows = std::min(Edit_GetLineCount(hwnd), 8);
+        if (rows != gEditRows) {
+            gEditRows = rows;
+            ResizeTextEdit();
+        }
+    }
+    return res;
 }
 
 static Rect EditBoxRect(MainWindow* win, Rect rc, int fontPx) {
@@ -136,6 +148,7 @@ static Rect EditBoxRect(MainWindow* win, Rect rc, int fontPx) {
     int dx = std::max(rc.dx + DpiScale(40), DpiScale(160));
     int dy = std::max(rc.dy, fontPx) + pad * 2;
     int y = rc.y + rc.dy / 2 - dy / 2;
+    dy += (gEditRows - 1) * (fontPx * 3 / 2);
     return Rect(rc.x - pad, y, dx, dy);
 }
 
@@ -148,7 +161,11 @@ static void PlaceTextEdit(MainWindow* win) {
         return;
     }
     gEditElemRc = rc;
-    Rect box = EditBoxRect(win, rc, gEditFontPx);
+    ResizeTextEdit();
+}
+
+static void ResizeTextEdit() {
+    Rect box = EditBoxRect(gEditWin, gEditElemRc, gEditFontPx);
     SetWindowPos(gEditHwnd, nullptr, box.x, box.y, box.dx, box.dy, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -158,8 +175,9 @@ bool ContentEditAppStartTextEdit(MainWindow* win, Rect rc, Str text, int fontPx)
     }
     HWND hwndCanvas = win->hwndCanvas;
     int pad = DpiScale(4);
+    gEditRows = 1;
     Rect box = EditBoxRect(win, rc, fontPx);
-    DWORD style = WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL;
+    DWORD style = WS_CHILD | WS_VISIBLE | WS_BORDER | ES_MULTILINE | ES_WANTRETURN | ES_AUTOHSCROLL | ES_AUTOVSCROLL;
     HMODULE hmod = GetModuleHandleW(nullptr);
     HWND h = CreateWindowExW(0, WC_EDITW, L"", style, box.x, box.y, box.dx, box.dy, hwndCanvas, nullptr, hmod, nullptr);
     if (!h) {

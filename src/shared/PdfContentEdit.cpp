@@ -1645,8 +1645,37 @@ static void AppendName(fz_context* ctx, fz_buffer* buf, const char* name) {
 struct SetTextArgs {
     const int* runes = nullptr;
     int nRunes = 0;
+    Vec<int> lineEnds;
     const char* err = nullptr;
 };
+
+// Both encoders use a fixed number of hex digits per rune for the chosen
+// font. Encode once so the whole edit uses the same font, including fallback.
+static void ShowTextLines(fz_context* ctx, fz_buffer* show, fz_buffer* hex, const Part& first, const SetTextArgs& a) {
+    u8* data = nullptr;
+    size_t digits = fz_buffer_storage(ctx, hex, &data) / a.nRunes;
+    float leading = 1.2f * std::abs(first.fontSize);
+    int start = 0;
+    for (int i = 0; i < len(a.lineEnds); i++) {
+        int end = a.lineEnds[i];
+        if (end == start) {
+            continue;
+        }
+        if (i > 0) {
+            // Position each new line in text space, including rotated text.
+            fz_matrix line = fz_concat(fz_translate(0, -i * leading), first.tlmAfter);
+            AppendMatrixOp(ctx, show, line, "Tm");
+        }
+        fz_append_byte(ctx, show, '<');
+        fz_append_data(ctx, show, data + start * digits, (end - start) * digits);
+        fz_append_string(ctx, show, "> Tj ");
+        start = end;
+    }
+    // Later Td, T* and quote operators are relative to the original line.
+    if (len(a.lineEnds) > 1) {
+        AppendMatrixOp(ctx, show, first.tlmAfter, "Tm");
+    }
+}
 
 static void BuildSetText(fz_context* ctx, pdf_page* page, PdfPageContent* pc, Rewrite& rw, PdfElem* el, void* arg) {
     auto* a = (SetTextArgs*)arg;
@@ -1673,22 +1702,19 @@ static void BuildSetText(fz_context* ctx, pdf_page* page, PdfPageContent* pc, Re
     fz_var(baseFont);
     fz_try(ctx) {
         bool inOrig = EncodeForPdfFont(ctx, page->doc, res, first.font, a->runes, a->nRunes, hex, &baseFont);
-        if (inOrig) {
-            fz_append_byte(ctx, show, '<');
-            fz_append_buffer(ctx, show, hex);
-            fz_append_string(ctx, show, "> Tj");
-        } else {
+        char fallback[32]{};
+        if (!inOrig) {
             fz_clear_buffer(ctx, hex);
-            char fallback[32]{};
             if (!EncodeWithFallbackFont(ctx, page, baseFont, a->runes, a->nRunes, hex, fallback, sizeof(fallback))) {
                 a->err = "No available font has all of these characters.";
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "no font for the text");
             }
             AppendName(ctx, show, fallback);
             AppendNum(ctx, show, first.fontSize);
-            fz_append_string(ctx, show, "Tf <");
-            fz_append_buffer(ctx, show, hex);
-            fz_append_string(ctx, show, "> Tj ");
+            fz_append_string(ctx, show, "Tf ");
+        }
+        ShowTextLines(ctx, show, hex, first, *a);
+        if (!inOrig) {
             // later text in the same object expects the original font
             AppendName(ctx, show, first.font);
             AppendNum(ctx, show, first.fontSize);
@@ -1713,13 +1739,21 @@ bool PdfContentSetText(EngineBase* engine, PdfPageContent* pc, int idx, Str utf8
         }
         return false;
     }
+    SetTextArgs args;
     Vec<int> runes;
     const char* s = utf8.s;
     const char* end = utf8.s + utf8.len;
     while (s && s < end && *s) {
         int rune = 0;
         s += fz_chartorune(&rune, s);
-        if (rune == '\r' || rune == '\n' || rune == '\t') {
+        if (rune == '\r' || rune == '\n') {
+            if (rune == '\r' && s < end && *s == '\n') {
+                s++;
+            }
+            VecAppend(args.lineEnds, len(runes));
+            continue;
+        }
+        if (rune == '\t') {
             rune = ' ';
         }
         if (rune < 32) {
@@ -1727,7 +1761,7 @@ bool PdfContentSetText(EngineBase* engine, PdfPageContent* pc, int idx, Str utf8
         }
         VecAppend(runes, rune);
     }
-    SetTextArgs args;
+    VecAppend(args.lineEnds, len(runes));
     args.runes = runes.els;
     args.nRunes = len(runes);
     bool ok = ApplyEdit(engine, pc, idx, "Edit text", BuildSetText, &args);
