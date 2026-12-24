@@ -162,10 +162,24 @@ void CommandAvailability_UnitTests() {
     utassert(PaletteVis(snippet->id, doc) == CommandVisibility::Hide);
     doc.supportsAnnots = true;
     utassert(MenuVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Disable);
+    static int probes;
+    probes = 0;
+    doc.clipboardHasImage = [](MainWindow*) {
+        probes++;
+        return false;
+    };
+    GetCommandVisibility(CmdZoomIn, doc, CommandSurface::Toolbar);
+    doc.supportsAnnots = false;
+    utassert(MenuVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Hide);
+    doc.supportsAnnots = true;
     doc.clipboardReadAsync = true;
     utassert(MenuVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Show);
     doc.clipboardReadAsync = false;
-    doc.clipboardHasImage = true;
+    utassert(probes == 0);
+    utassert(MenuVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Disable);
+    utassert(probes == 1);
+    utassert(PaletteVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Hide);
+    doc.clipboardHasImage = [](MainWindow*) { return true; };
     utassert(MenuVis(CmdCreateAnnotImageFromClipboard, doc) == CommandVisibility::Show);
     utassert(PaletteVis(CmdSignWithImage, doc) == CommandVisibility::Show);
     utassert(PaletteVis(snippet->id, doc) == CommandVisibility::Show);

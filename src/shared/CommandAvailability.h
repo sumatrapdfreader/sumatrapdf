@@ -69,7 +69,8 @@ struct AppCommandCtx {
     bool hasUserRedactMarks = false;
     bool canUndo = false;
     bool canRedo = false;
-    bool clipboardHasImage = false;
+    // A clipboard query can involve a round trip to another process.
+    bool (*clipboardHasImage)(MainWindow*) = nullptr;
     bool clipboardReadAsync = false;
     // checked and found signatures; only the Windows app checks
     bool hasSignatures = false;

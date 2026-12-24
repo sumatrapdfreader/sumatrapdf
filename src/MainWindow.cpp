@@ -731,7 +731,7 @@ void SelectTocItemInTree(MainWindow* win, TocItem* tocItem) {
 void FillAppCommandCtx(AppCommandCtx& ctx, MainWindow* win) {
     ctx.ttsAvailable = true;
     ctx.shellIntegrationInstalled = IsOurExeInstalled();
-    ctx.clipboardHasImage = IsClipboardFormatAvailable(CF_BITMAP);
+    ctx.clipboardHasImage = [](MainWindow*) { return IsClipboardFormatAvailable(CF_BITMAP) != FALSE; };
     ctx.hasSignatures = TabHasSignatures(ctx.tab);
     ctx.hasLayers = TabHasLayers(ctx.tab);
     EngineBase* engine = ctx.tab ? ctx.tab->GetEngine() : nullptr;

@@ -262,7 +262,7 @@ bool ImageEditHasClipboard(MainWindow* win) {
     if (!win || !win->gpuiWin) {
         return false;
     }
-    return gp::ClipboardGetItem(gp::GetTempArena(), win->gpuiWin).HasImage();
+    return gp::ClipboardHasImage(win->gpuiWin);
 #endif
 }
 

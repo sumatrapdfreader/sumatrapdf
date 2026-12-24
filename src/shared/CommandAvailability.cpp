@@ -1095,7 +1095,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return ctx.hideAnnotations ? MapForSurface(CommandVisibility::Disable, surface) : CommandVisibility::Show;
     }
 
-    if (cmdId == CmdCreateAnnotImageFromClipboard && !ctx.clipboardHasImage && !ctx.clipboardReadAsync) {
+    if (cmdId == CmdCreateAnnotImageFromClipboard && !ctx.clipboardReadAsync &&
+        (!ctx.clipboardHasImage || !ctx.clipboardHasImage(ctx.win))) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 
