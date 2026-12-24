@@ -4,6 +4,7 @@
 struct MainWindow;
 struct DisplayModel;
 
+constexpr char kConfigureViewDocUri[] = "/Viewing-modes#show-more-pages-side-by-side";
 constexpr int kConfigureViewDx = 476;
 constexpr float kViewZoomLevels[] = {kZoomFitWidth, kZoomFitPage, kZoomFitHeight, kZoomFitContent, kZoomActualSize};
 constexpr int kColumnBoxGap = 6;

@@ -110,6 +110,8 @@ struct ConfigureViewWnd : WindowBase {
         }
     }
 
+    void OnHelp(VirtMouseEvent*) { LaunchDocumentation(StrL(kConfigureViewDocUri)); }
+
     void OnCancel(VirtMouseEvent*) { Close(); }
 
     void OnClose(CloseEvent*) {
@@ -222,6 +224,9 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     options->AddChild(layoutOptions, 1);
     options->AddChild(zoomOptions, 1);
     body->AddChild(options);
+    auto* help = NewDlgButton(hwnd, Tr("Help"), font, DlgButtonStyle::Ghost, false);
+    help->onClick = MkMethod1<ConfigureViewWnd, VirtMouseEvent*, &ConfigureViewWnd::OnHelp>(this);
+
     auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<ConfigureViewWnd, VirtMouseEvent*, &ConfigureViewWnd::OnCancel>(this);
     auto* apply = NewDlgButton(hwnd, Tr("Apply"), font, DlgButtonStyle::Filled, true);
@@ -229,7 +234,7 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
     col->AddChild(NewDlgSection(body));
-    col->AddChild(NewDlgFooter(cancel, apply));
+    col->AddChild(NewDlgFooter(cancel, apply, help));
     layout = col;
     SizeToLayout(this, layout, DpiScale(kConfigureViewDx), 0, win->hwndFrame);
     UpdateTheme();

@@ -148,6 +148,11 @@ struct ConfigureView {
         OnCancel(self, cx, nullptr);
     }
 
+    static void OnHelp(ConfigureView*, gp::Ctx* cx, const gp::ClickEvent*) {
+        LaunchDocumentation(StrL(kConfigureViewDocUri));
+        gp::Notify(cx);
+    }
+
     static void OnCancel(ConfigureView* self, gp::Ctx* cx, const gp::ClickEvent*) {
         if (self->panel == &gDialog) {
             CloseConfigureViewDialog();
@@ -258,6 +263,7 @@ gp::El* ConfigureViewPanel::Build(gp::Ctx* cx) {
     body->Child(gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Gap(kToolDlgGapDx)->Child(layoutOptions)->Child(zoomOptions));
     auto* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill);
     col->Child(body);
-    col->Child(DlgFooter(cx, Tr("Apply"), apply, cancel));
+    gp::El* help = DlgGhostButton(cx, GStrL("view-help"), Tr("Help"), gp::ListenTo(view, &ConfigureView::OnHelp));
+    col->Child(DlgFooter(cx, Tr("Apply"), apply, cancel, help));
     return this == &gDialog ? DlgToolContent(cx, col, ConfigureViewTitle(), kConfigureViewDx, cancel) : col;
 }
