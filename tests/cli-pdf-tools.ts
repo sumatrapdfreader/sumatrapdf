@@ -112,7 +112,7 @@ export function photoPdf(): Buffer {
   return Buffer.concat(parts);
 }
 
-// compress --quality: balanced and smallest scale the picture down to 150 / 96
+// compress --quality: balanced and smallest scale the picture down to 150 / 75
 // dpi as JPEG; same (the default) leaves it
 function testCompressQuality(dir: string): void {
   const src = join(dir, "photo.pdf");
@@ -133,7 +133,7 @@ function testCompressQuality(dir: string): void {
   expect(`balanced is 150 dpi: ${balanced.width}`, Math.abs(balanced.width - 1275) <= 2, balanced.r);
   expect(`balanced is smaller: ${balanced.bytes} vs ${same.bytes}`, balanced.bytes * 3 < same.bytes, balanced.r);
   const smallest = compress("smallest.pdf", ["--quality", "smallest"]);
-  expect(`smallest is 96 dpi: ${smallest.width}`, Math.abs(smallest.width - 816) <= 2, smallest.r);
+  expect(`smallest is 75 dpi: ${smallest.width}`, Math.abs(smallest.width - 638) <= 2, smallest.r);
   expect(`smallest is smaller still: ${smallest.bytes}`, smallest.bytes < balanced.bytes, smallest.r);
   const r = cli(["compress", src, "-o", join(dir, "x.pdf"), "--quality", "tiny"]);
   expect("an unknown quality is 2", r.code === 2, r);

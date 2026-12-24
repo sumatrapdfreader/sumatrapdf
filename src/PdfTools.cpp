@@ -257,6 +257,10 @@ void FinishPdfToolJob(PdfToolJob* job) {
     if (IsMainWindowValidAndNotClosing(w)) {
         LoadArgs args(path, w);
         StartLoadDocument(&args);
+        Str warning = job->CompressionWarning();
+        if (len(warning) > 0 && IsMainWindowValidAndNotClosing(w)) {
+            ShowWarningNotification(w, warning, kNotif5SecsTimeOut);
+        }
     }
 }
 
@@ -868,7 +872,7 @@ void PdfCompressDialog::DoIt(VirtMouseEvent*) {
     }
     logf("PdfCompressDoIt: compressing '%s' to '%s'\n", inputPath, destPath);
 
-    // equivalent of: clean -gggg -e 100 -f -i -t -Z [picture options] input output
+    // equivalent of: clean -gggg -e 100 -z -f -i -t -Z [picture options] input output
     auto quality = dropQuality ? (PdfCompressQuality)CbGetCurrentSelection(dropQuality) : PdfCompressQuality::Same;
     Vec<char*> argv;
     VecAppend(argv, (char*)"clean");
@@ -880,6 +884,7 @@ void PdfCompressDialog::DoIt(VirtMouseEvent*) {
 
     auto* j = NewPdfToolJob(pdfclean_main, StrL("PdfCompressDoIt"), destPath, Tr("Failed to compress PDF file."),
                             Tr("Compress PDF"));
+    j->compressionInputBytes = file::GetSize(inputPath);
     SetPdfToolJobArgs(j, argv.els, len(argv), tmpPath);
     RunJob(j);
 }

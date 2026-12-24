@@ -844,6 +844,10 @@ void FinishPdfToolJob(PdfToolJob* job) {
     if (job->done == PdfToolDone::LoadDest) {
         CloseAndLoad(job->destPath);
     }
+    Str warning = job->CompressionWarning();
+    if (len(warning) > 0 && IsMainWindowValidAndNotClosing(win)) {
+        ShowWarningNotification(win, warning, kNotif5SecsTimeOut);
+    }
 #if OS_WASM
     if (job->done == PdfToolDone::KeepOpen) {
         WasmDownloadFile(job->destPath);
@@ -1002,7 +1006,7 @@ static void PdfCleanDoIt(bool decompress) {
     }
     logf("PdfCleanDoIt: %s '%s' to '%s'\n", what, inputPath, destPath);
 
-    // compress is: clean -gggg -e 100 -f -i -t -Z [picture options] input output
+    // compress is: clean -gggg -e 100 -z -f -i -t -Z [picture options] input output
     // decompress is: clean -d input output
     Vec<char*> argv;
     VecAppend(argv, (char*)"clean");
@@ -1017,6 +1021,9 @@ static void PdfCleanDoIt(bool decompress) {
     VecAppend(argv, CStrTemp(destPath));
 
     auto* job = NewPdfToolJob(pdfclean_main, StrL("PdfCleanDoIt"), destPath, msg, title);
+    if (!decompress) {
+        job->compressionInputBytes = file::GetSize(inputPath);
+    }
     SetPdfToolJobArgs(job, argv.els, len(argv), tmpPath);
     RunToolJob(job);
 }

@@ -276,6 +276,8 @@ enum class PdfToolFail {
 struct PdfToolJob {
     virtual ~PdfToolJob() = default;
     virtual int Run();
+    i64 compressionInputBytes = 0; // includes any unsaved edits in the temporary input
+    Str CompressionWarning() const;
     // pages done and to do, for a dialog that shows progress
     AtomicInt nDone = 0;
     AtomicInt cancelled = 0;

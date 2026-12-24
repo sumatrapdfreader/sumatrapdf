@@ -820,15 +820,26 @@ static int CheckPdf(CliCtx& cx, Str path, int* code) {
 }
 
 // what a PDF tool reports on success: the file it wrote, its pages and size
-static int ReportPdfWritten(CliCtx& cx, Str dest, int nPages, Str extra = {}) {
+static int ReportPdfWritten(CliCtx& cx, Str dest, int nPages, i64 inputBytes = -1) {
     i64 size = file::GetSize(dest);
     if (size < 0) {
         return Fail(cx, kCliFailed, fmt("'%s' wasn't written", dest));
     }
+    bool grew = inputBytes > 0 && size > inputBytes && str::Eq(Str(cx.cmd->name), StrL("compress"));
     if (cx.json) {
+        TempStr extra;
+        if (inputBytes >= 0) {
+            extra = fmt(",\"inputBytes\":%lld", (long long)inputBytes);
+        }
+        if (grew) {
+            extra = fmt("%s,\"warning\":\"The compressed PDF is larger than the original.\"", extra);
+        }
         Out(fmt("{\"file\":%s,\"pages\":%d,\"bytes\":%lld%s}\n", JStr(dest), nPages, (long long)size, extra));
     } else {
         Out(fmt("%s: %d %s, %lld bytes\n", dest, nPages, nPages == 1 ? StrL("page") : StrL("pages"), (long long)size));
+        if (grew) {
+            Err(StrL("Warning: The compressed PDF is larger than the original.\n"));
+        }
     }
     return kCliOk;
 }
@@ -1093,7 +1104,7 @@ static int RunClean(CliCtx& cx, const char* const* extra, int nExtra, Str newPas
     if (pdfclean_main(len(argv), argv.els) != 0) {
         return Fail(cx, kCliFailed, fmt("couldn't write '%s'", dest));
     }
-    return ReportPdfWritten(cx, dest, n, fmt(",\"inputBytes\":%lld", (long long)before));
+    return ReportPdfWritten(cx, dest, n, before);
 }
 
 static int CmdCompress(CliCtx& cx) {
@@ -3118,8 +3129,8 @@ static const CliCmd gCmds[] = {
      "range, e.g. \"1-3;4-9;10-N\"",
      "split book.pdf -o chapters/ --ranges \"1-12;13-40;41-N\"\nsplit scan.pdf -o pages/", CmdSplit},
     {"compress", "<file.pdf> -o <out.pdf> [--quality same|balanced|smallest]",
-     "a smaller copy of a PDF: unused objects and streams go, and balanced / smallest scale pictures down to 150 / "
-     "96 dpi as JPEG",
+     "compress a PDF: remove unused objects and compress streams. Balanced / smallest scale pictures down to 150 / "
+     "75 dpi as JPEG",
      "-o <file>        the new PDF\n--quality <q>    same (the default), balanced or smallest",
      "compress scan.pdf -o small.pdf --quality balanced --json", CmdCompress},
     {"decompress", "<file.pdf> -o <out.pdf>", "a copy of a PDF with its streams uncompressed, for reading its insides",
