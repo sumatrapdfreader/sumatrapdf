@@ -904,6 +904,7 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     DisplayModel* dm = win->AsFixed();
     if (dm && win->CurrentTab()) {
         bool mangaMode = dm->GetDisplayR2L();
+        MenuSetChecked(win->menu, CmdToggleFacingStepOne, dm->GetFacingStepOne());
         MenuSetChecked(win->menu, CmdToggleMangaMode, mangaMode);
         MenuSetEnabled(win->menu, CmdToggleMangaMode, true);
         MenuSetChecked(win->menu, CmdToggleAutoRotateWidePages, gSettings->comicBookUI.autoRotateWidePages);

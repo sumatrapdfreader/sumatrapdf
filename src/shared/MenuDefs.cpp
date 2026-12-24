@@ -317,6 +317,10 @@ MenuDef menuDefPageDisplay[] = {
         TrN("Show &Pages Continuously"),
         CmdToggleContinuousView,
     },
+    {
+        TrN("Step &One Page"),
+        CmdToggleFacingStepOne,
+    },
     // TODO: "&Inverse Reading Direction" (since some Mangas might be read left-to-right)?
     {
         TrN("Man&ga Mode"),

@@ -655,6 +655,9 @@ MenuModel* BuildMenuFromDef(MenuDef* menuDef, BuildMenuCtx* ctx) {
 static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
     bool hasCrop = dm->HasUserCrop();
     switch (it.cmdId) {
+        case CmdToggleFacingStepOne:
+            it.checked = dm->GetFacingStepOne();
+            return true;
         case CmdToggleMangaMode:
             it.checked = dm->GetDisplayR2L();
             return true;
