@@ -301,6 +301,11 @@ async function testPreview(): Promise<void> {
     await expect(client, "cancelled preview", { columns: 1 });
     await invoke(client, "CmdZoomFitPageAndSinglePage");
     await expect(client, "Fit Page unchecked", { columns: 4 });
+
+    // changing layout manually clears the Fit Page button's saved layout
+    await invoke(client, "CmdZoomFitPageAndSinglePage", "CmdSetColumns 3");
+    await invoke(client, "CmdZoomFitPageAndSinglePage", "CmdZoomFitPageAndSinglePage");
+    await expect(client, "Fit Page restores latest layout", { columns: 3 });
   });
 }
 

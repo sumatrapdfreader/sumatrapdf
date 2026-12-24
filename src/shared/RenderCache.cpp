@@ -465,9 +465,9 @@ bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
 
     UnregisterCachedObject((uintptr_t)entry);
     cacheBytes -= CachedBitmapBytes(entry->bitmap);
-    VecRemoveAtFast(cache, idx);
-    if (idx < len(cache)) {
-        cache[idx]->cacheIdx = idx;
+    VecRemoveAt(cache, idx);
+    for (int i = idx; i < len(cache); i++) {
+        cache[i]->cacheIdx = i;
     }
     delete entry;
     ReportIf(cacheBytes < 0);
@@ -499,7 +499,8 @@ static i64 CurrentCacheBudget(RenderCache* rc) {
     if (!ok) {
         return kMinRenderCacheBudget;
     }
-    u64 available = (u64)stats.free_count * pageSize;
+    // macOS keeps free_count tiny while inactive pages remain reclaimable.
+    u64 available = ((u64)stats.free_count + (u64)stats.inactive_count) * pageSize;
 #else
     u64 available = 0;
     int load = 0;
@@ -507,11 +508,17 @@ static i64 CurrentCacheBudget(RenderCache* rc) {
         return kMinRenderCacheBudget;
     }
 #endif
-    return RenderCacheBudget(available, (u64)rc->cacheBytes);
+    i64 budget = RenderCacheBudget(available, (u64)rc->cacheBytes);
+    if constexpr (sizeof(void*) == 4) {
+        // 32-bit processes share a 2-4 GiB virtual address space regardless of
+        // host RAM, so do not scale the cache budget above the floor.
+        return std::min(budget, kMinRenderCacheBudget);
+    }
+    return budget;
 }
 
 // Called with cacheAccess held. One incoming bitmap can replace many small
-// ones. Walk backwards so swap-removal never skips an unexamined entry.
+// ones. Walk forward so oldest entries are evicted first (FIFO).
 static bool MakeRoomForBitmap(RenderCache* rc, const PageRenderRequest& req, i64 bytes) {
     // Avoid querying the OS when even the minimum budget has room.
     if (!rc->cacheBudgetOverride && rc->cacheBytes <= kMinRenderCacheBudget - bytes) {
@@ -534,10 +541,12 @@ static bool MakeRoomForBitmap(RenderCache* rc, const PageRenderRequest& req, i64
     }
 
     auto evict = [&](auto matches) {
-        for (int i = len(rc->cache) - 1; i >= 0 && rc->cacheBytes > target; i--) {
+        for (int i = 0; i < len(rc->cache) && rc->cacheBytes > target;) {
             auto* e = rc->cache[i];
             if (e->refs == 1 && matches(e)) {
                 rc->DropCacheEntry(e);
+            } else {
+                i++;
             }
         }
     };

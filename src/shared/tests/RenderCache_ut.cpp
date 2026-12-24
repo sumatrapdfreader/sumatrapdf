@@ -215,9 +215,11 @@ bool RenderCache_UnitTestBitmapBudget() {
         add(p, AllocPixmap(4, 4));
     }
     bool ok = cache.CacheBytes(count) == 256 && count == 4;
-    // One visible bitmap displaces three small ones.
+    // One visible bitmap displaces the three oldest small ones (FIFO).
     add(1, AllocPixmap(8, 6));
     ok &= cache.CacheBytes(count) == 256 && count == 2;
+    ok &= !cache.Exists(dm, 3, 0, dm->GetRenderZoom(3), &req.tile) &&
+          cache.Exists(dm, 6, 0, dm->GetRenderZoom(6), &req.tile);
     // Replace the same tile with a padded 24 bpp bitmap (16 bytes per row).
     add(1, AllocPixmap(5, 3, PixmapFormat::BGR8));
     ok &= cache.CacheBytes(count) == 112 && count == 2;

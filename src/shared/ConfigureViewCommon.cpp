@@ -30,8 +30,9 @@ DisplayMode LayoutDisplayMode(int columns, bool book, bool continuous) {
     return continuous ? DisplayMode::Continuous : DisplayMode::SinglePage;
 }
 
-// Fit Width always fits a single automatic column, so it would undo the facing
-// view Automatic Columns is turned on in. Keep the zoom it has now instead
+// Fit Width / Fit Visible (or Fit Height in a rotated horizontal stack) always
+// fills a single automatic column, undoing the facing view Automatic Columns is
+// turned on in. Keep the zoom it has now instead.
 void KeepZoomForAutomaticColumns(MainWindow* win) {
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
     if (!dm) {
@@ -39,7 +40,10 @@ void KeepZoomForAutomaticColumns(MainWindow* win) {
     }
     float zoom = dm->GetZoomVirtual();
     Rect vp = dm->GetViewPort();
-    if (kZoomFitWidth != zoom && (kZoomFitByOrientation != zoom || vp.dx <= vp.dy)) {
+    bool fitsCrossAxis = dm->ContentScrollHorizontal() ? (kZoomFitHeight == zoom)
+                                                       : (kZoomFitWidth == zoom || kZoomFitVisible == zoom ||
+                                                          (kZoomFitByOrientation == zoom && vp.dx > vp.dy));
+    if (!fitsCrossAxis) {
         return;
     }
     float zoomNow = dm->ZoomForAutomaticColumns();
@@ -88,6 +92,7 @@ bool ConfigureViewPreview::Begin(MainWindow* win, ConfigureViewState& draft) {
     model = win->AsFixed();
     initialZoom = zoom = model->GetZoomVirtual();
     restoreScroll = model->GetScrollState();
+    restoreStartPage = model->startPage;
     restoreAnchor = model->automaticAnchorPage;
     WindowTab* tab = win->CurrentTab();
     prevZoomVirtual = tab->prevZoomVirtual;
@@ -125,6 +130,11 @@ void ConfigureViewPreview::Cancel(MainWindow* win) {
     initial.Apply(win);
     if (model->GetZoomVirtual() != initialZoom) {
         SmartZoom(win, initialZoom, nullptr, false);
+    }
+    if (model->StepsOnePage() && model->ValidPageNo(restoreStartPage)) {
+        // RowStartForPage keeps the current row if restoreScroll.page falls inside it.
+        model->landOnPage = true;
+        model->GoToPage(restoreStartPage, 0);
     }
     model->SetScrollState(restoreScroll);
     // Restoring the scroll position navigates to the first visible page,

@@ -54,6 +54,7 @@ struct ConfigureViewPreview {
     float initialZoom = 0;
     float zoom = 0;
     ScrollState restoreScroll;
+    int restoreStartPage = 0;
     int restoreAnchor = 0;
     // the tab's layout from before a fit button was checked
     float prevZoomVirtual = 0;

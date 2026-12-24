@@ -484,7 +484,20 @@ static void RelayoutPages(DocumentLayout& layout, bool isFitContent, bool alongX
         int rowMaxMain = 0;
         int pageOffCross = offCross + (alongX ? params.windowMargin.top : params.windowMargin.left);
         if (packRow) {
-            pageOffCross += (pagesCross - RowPixelSize(layout, row, alongX)) / 2;
+            int rowSize = RowPixelSize(layout, row, alongX);
+            int rowPages = row.lastPage - row.firstPage + 1;
+            if (!automatic && cover && (continuous || alongX)) {
+                // Keep continuous book view's cover on the right side (left in R2L).
+                pageOffCross += std::max(0, std::min((pagesCross + params.pageSpacing.dx) / 2, pagesCross - rowSize));
+            } else if (!automatic && !cover && !row.isSpread && rowPages < columns) {
+                // Keep partial fixed-column rows aligned with the leading columns
+                // instead of centering them.
+                if (columns == 2) {
+                    pageOffCross += std::max(0, (pagesCross - params.pageSpacing.dx) / 2 - rowSize);
+                }
+            } else {
+                pageOffCross += (pagesCross - rowSize) / 2;
+            }
         }
         for (int pageNo = row.firstPage; pageNo <= row.lastPage; pageNo++) {
             DocumentLayoutPage* page = layout.GetPage(pageNo);
@@ -761,6 +774,40 @@ bool DocumentLayout_UnitTestColumns() {
     const DocumentLayoutPage* r4 = rotated.GetPage(4);
     if (r1->pos.dx != 400 || r1->pos.dy != 200 || r1->pos.x != r2->pos.x || r2->pos.x != r3->pos.x ||
         !(r1->pos.y < r2->pos.y && r2->pos.y < r3->pos.y) || !(r4->pos.x < r1->pos.x) || r4->pos.y != r1->pos.y) {
+        return false;
+    }
+
+    // fitEachRow in continuous book view keeps the lone cover on the right (left in R2L)
+    DocumentLayout bookFit;
+    bookFit.Reset(3);
+    for (int pageNo = 1; pageNo <= 3; pageNo++) {
+        bookFit.GetPage(pageNo)->mediaBox = RectF(0, 0, 200, 400);
+    }
+    DocumentLayoutParams fitParams;
+    fitParams.displayMode = DisplayMode::ContinuousBookView;
+    fitParams.viewPortSize = vp;
+    fitParams.zoomVirtual = 100;
+    fitParams.dpiFactor = 1;
+    fitParams.columns = 2;
+    fitParams.pageSpacing = Size{10, 10};
+    fitParams.fitEachRow = true;
+    bookFit.Relayout(fitParams);
+    if (bookFit.GetPage(1)->pos.x != bookFit.GetPage(3)->pos.x ||
+        !(bookFit.GetPage(2)->pos.x < bookFit.GetPage(1)->pos.x)) {
+        return false;
+    }
+    fitParams.displayR2L = true;
+    bookFit.Relayout(fitParams);
+    if (bookFit.GetPage(1)->pos.x != bookFit.GetPage(3)->pos.x ||
+        !(bookFit.GetPage(1)->pos.x < bookFit.GetPage(2)->pos.x)) {
+        return false;
+    }
+
+    // fitEachRow in continuous facing keeps a lone last page aligned with column 0
+    fitParams.displayMode = DisplayMode::ContinuousFacing;
+    fitParams.displayR2L = false;
+    bookFit.Relayout(fitParams);
+    if (bookFit.GetPage(3)->pos.x != bookFit.GetPage(1)->pos.x) {
         return false;
     }
     return true;

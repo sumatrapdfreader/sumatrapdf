@@ -274,6 +274,9 @@ void CloseConfigureView(MainWindow* win) {
 
 void ShowConfigureViewDialog(MainWindow* win) {
     HideToolbarHoverDropdown(win);
+    if (gConfigureViewDialog) {
+        gConfigureViewDialog->OnClose(nullptr);
+    }
     auto* wnd = new ConfigureViewWnd();
     if (!wnd->Create(win)) {
         delete wnd;

@@ -237,6 +237,12 @@ async function testConfigureView(client: ControlClient, frame: number, pid: numb
   if (!(x(2) > x(3))) throw new Error("Manga Mode should put page 2 to the right of page 3");
   await invoke(client, "CmdGoToNextPage");
   await expectColumns(client, "step by one", { shown: "3,4" });
+  // Cancelling after unchecking Step One Page must restore the overlapping row
+  // even when its start page sits inside the previewed row.
+  await configure(0, ["Step One Page"], "cancel", async () => {
+    if ((await columns(client)).shown !== "2,3") throw new Error("Expected unchecking Step One Page to show 2,3");
+  });
+  await expectColumns(client, "cancel restores overlapping row", { shown: "3,4" });
   await configure(6, ["Step One Page", manga], "escape", async () => {
     if ((await columns(client)).shown !== "1,2,3,4,5,6") throw new Error("Expected six pages in the preview");
   });

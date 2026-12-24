@@ -8615,10 +8615,12 @@ static Point GetSmartZoomPos(MainWindow* win, Point suggestdPoint) {
     if (dm && dm->HasAutomaticRows()) {
         // the center of the window is some page of the row; the zoom can leave
         // only one, so stay at the page being read
-        Rect r = dm->GetPageInfo(dm->AutomaticAnchorPage())->pageOnScreen;
-        pt = Point(r.x + (r.dx / 2), r.y + (r.dy / 2));
-        if (IsPointOnPage(dm, pt)) {
-            return pt;
+        if (PageInfo* pi = dm->GetPageInfo(dm->AutomaticAnchorPage())) {
+            Rect r = pi->pageOnScreen;
+            pt = Point(r.x + (r.dx / 2), r.y + (r.dy / 2));
+            if (IsPointOnPage(dm, pt)) {
+                return pt;
+            }
         }
     }
     // or towards the top-left-most part of the first visible page
@@ -11585,6 +11587,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdZoomFitHeight:
         case CmdZoomFitByOrientation:
         case CmdZoomFitContent:
+        case CmdZoomFitVisible:
         case CmdZoomShrinkToFit:
         case CmdZoomActualSize:
             OnMenuZoom(win, cmdId);

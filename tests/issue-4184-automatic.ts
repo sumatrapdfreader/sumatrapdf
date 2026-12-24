@@ -212,6 +212,19 @@ async function testFitWidth(): Promise<void> {
           fail(`${cmd}: a wider window still has ${s.columns} columns`);
         }
       }
+      // Fit Visible fills the cross-axis like Fit Width, so turning on
+      // Automatic Columns keeps the current zoom instead of refitting one page.
+      moveWindow(frame, 40, 40, 700, 800);
+      await sleep(300);
+      await invoke(client, "CmdFacingView", "CmdZoomFitVisible");
+      const beforeVis = await pages(client);
+      const sVis = await invoke(client, "CmdToggleAutomaticColumns");
+      const afterVis = await pages(client);
+      if (!sVis.automatic || Math.abs(beforeVis[0]!.dx - afterVis[0]!.dx) > 4) {
+        fail(
+          `CmdFacingView at Fit Visible, continuous=${continuous}: width ${beforeVis[0]!.dx} -> ${afterVis[0]!.dx}, ${JSON.stringify(sVis)}`,
+        );
+      }
     } finally {
       await client.quit().catch(() => {});
       await killAndWait(proc);

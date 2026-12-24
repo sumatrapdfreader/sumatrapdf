@@ -5190,6 +5190,9 @@ void SmartZoom(MainWindow* win, float factor, Point* pt, bool) {
         pt = nullptr;
     }
     win->ctrl->SetZoomVirtual(factor, pt);
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->prevZoomVirtual = kInvalidZoom;
+    }
     ShowZoomNotification(win, factor);
 }
 

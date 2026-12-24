@@ -1186,6 +1186,10 @@ void SwitchPageLayout(MainWindow* win, DisplayMode mode, int columns, bool autom
     }
 #if !defined(SUMATRA_NG)
     UpdateToolbarState(win);
+#else
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->prevZoomVirtual = kInvalidZoom;
+    }
 #endif
 }
 
@@ -1201,6 +1205,10 @@ void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepCont
     win->ctrl->SetDisplayMode(displayMode, keepContinuous);
 #if !defined(SUMATRA_NG)
     UpdateToolbarState(win);
+#else
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->prevZoomVirtual = kInvalidZoom;
+    }
 #endif
 }
 
@@ -1225,7 +1233,7 @@ void ToggleAutomaticColumns(MainWindow* win) {
         return;
     }
     if (dm->UsesAutomaticColumns()) {
-        dm->SetAutomaticColumns(false);
+        SwitchPageLayout(win, dm->GetDisplayMode(), dm->GetColumns(), false);
         return;
     }
     KeepZoomForAutomaticColumns(win);

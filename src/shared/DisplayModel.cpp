@@ -2331,7 +2331,11 @@ static SizeF MeasureFitRow(const DisplayModel* dm, int first, int last, float zo
 
 // Reserve fixed gaps and allow for rounding each page up independently.
 static float FitRowScale(float available, float extent, int gaps, int spacing) {
-    float scale = (available - gaps * (spacing + 1)) / extent;
+    float usable = available - gaps * (spacing + 1);
+    if (usable <= 0 || extent <= 0) {
+        return 0;
+    }
+    float scale = usable / extent;
     return nextafterf(scale, 0.f);
 }
 
@@ -2924,9 +2928,11 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
         }
         pendingRelayout = false;
         if (!IsContinuous(displayMode)) {
-            // the row can change with an automatic column count (zoom / resize),
-            // so sync which pages are shown before laying them out
-            for (int tries = 0; tries < 2; tries++) {
+            // the row can change with an automatic column count (zoom / resize)
+            // or as lazy comic/image pages are measured, so keep isShown synced
+            // with the final row boundaries before populating DocumentLayout
+            constexpr int kMaxMeasureTries = 2 * kMaxPageColumns;
+            for (int tries = 0; tries <= kMaxMeasureTries; tries++) {
                 int rowFirst = FirstPageInRow(wantedPage);
                 int rowLast = LastPageInRow(rowFirst);
                 startPage = rowFirst;
@@ -2943,7 +2949,7 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
                         measured = true;
                     }
                 }
-                if (!measured) {
+                if (!measured || tries == kMaxMeasureTries) {
                     break;
                 }
                 CalcZoomReal(newZoomVirtual);
