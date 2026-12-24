@@ -4510,7 +4510,7 @@ MainWindow* AppShellCreateWindow(gp::App* app, int dipW, int dipH, bool hiddenUn
     win->shell = ui;
     win->tabsInTitlebar = opts.clientTitleBar;
     // orig's IsMenubarVisible()
-    win->isMenuBarVisible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
+    win->isMenuBarVisible = gSettings->showMenubar;
     VecAppend(gWindows, win);
     gp::WindowOnShouldClose(gw, OnWindowShouldClose, win);
     gp::WindowOnBoundsChanged(gw, OnWindowBounds, win);

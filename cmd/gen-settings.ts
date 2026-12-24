@@ -1803,10 +1803,9 @@ const globalPrefs: Field[] = [
   field(
     "ShowMenubar",
     Bool,
-    true,
-    "if true, show the menu bar (F9 toggles it; the choice is remembered across sessions)",
+    false,
+    "show the menu bar with or without tabs. F9 toggles it. Fullscreen has its own setting",
   ).ver("2.5"),
-  field("ShowMenubarWithTabs", Bool, false, "if true, show the menu bar when using tabs (useTabs = true)").ver("3.7"),
   field("ShowPageNumberInTabs", Bool, false, "if true, show the current page as n/N after the file name on tabs").ver(
     "3.7",
   ),
@@ -2851,7 +2850,6 @@ const globalPrefsLayout = [
   "ReuseInstance",
   "OpenOnOtherDesktop",
   "ShowMenubar",
-  "ShowMenubarWithTabs",
   "ShowTips",
   "ShowPageNumberInTabs",
   "ShowHomePageReadingProgress",

@@ -1426,11 +1426,9 @@ struct Settings {
     // document again on the current desktop. a new window always opens on
     // the current desktop (Windows 10+)
     Str openOnOtherDesktop;
-    // if true, show the menu bar (F9 toggles it; the choice is remembered
-    // across sessions)
+    // show the menu bar with or without tabs. F9 toggles it. Fullscreen
+    // has its own setting
     bool showMenubar;
-    // if true, show the menu bar when using tabs (useTabs = true)
-    bool showMenubarWithTabs;
     // if true, show tips on the home page
     bool showTips;
     // if true, show the current page as n/N after the file name on tabs

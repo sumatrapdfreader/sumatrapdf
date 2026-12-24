@@ -1723,7 +1723,7 @@ void HomeContextMenuCommand(MainWindow* win, const StrVec& paths, int cmdId) {
 }
 
 // orig's ToggleMenuBar, without the win32 menu / rebar handling: in fullscreen
-// F9 flips Fullscreen.ShowMenubar, otherwise ShowMenubar / ShowMenubarWithTabs,
+// F9 flips Fullscreen.ShowMenubar, otherwise ShowMenubar,
 // so the choice is remembered. ng: showTemporarily (Alt alone) has nothing to
 // do here, the Alt access keys are handled by the shell.
 void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
@@ -1735,8 +1735,7 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
         win->isMenuBarVisible = gSettings->fullscreen.showMenubar;
     } else {
         win->isMenuBarVisible = !win->isMenuBarVisible;
-        bool& visible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
-        visible = win->isMenuBarVisible;
+        gSettings->showMenubar = win->isMenuBarVisible;
     }
     win->RedrawAll();
 }

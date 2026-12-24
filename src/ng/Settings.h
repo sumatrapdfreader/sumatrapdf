@@ -1421,11 +1421,9 @@ struct Settings {
     // document again on the current desktop. a new window always opens on
     // the current desktop (Windows 10+)
     Str openOnOtherDesktop;
-    // if true, show the menu bar (F9 toggles it; the choice is remembered
-    // across sessions)
+    // show the menu bar with or without tabs. F9 toggles it. Fullscreen
+    // has its own setting
     bool showMenubar;
-    // if true, show the menu bar when using tabs (useTabs = true)
-    bool showMenubarWithTabs;
     // if true, a document with chapters (EPUB, MOBI) shows the current
     // place as a chapter and a page within that chapter, in the toolbar,
     // Go to Page and the page-info tip. if false, those show one page

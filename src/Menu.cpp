@@ -1814,8 +1814,7 @@ void ToggleMenuBar(MainWindow* win, bool showTemporarily) {
         return;
     }
 
-    bool& visible = SettingsUseTabs() ? gSettings->showMenubarWithTabs : gSettings->showMenubar;
-    visible = win->tabsInTitlebar ? !IsShowingMenuBarRebar(win) : GetMenu(hwnd) == nullptr;
+    gSettings->showMenubar = win->tabsInTitlebar ? !IsShowingMenuBarRebar(win) : GetMenu(hwnd) == nullptr;
     ApplyMenuBarVisibility(win);
 }
 

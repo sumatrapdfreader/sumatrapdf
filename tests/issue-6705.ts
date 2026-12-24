@@ -170,7 +170,7 @@ async function checkOrigKeys(lang: string, fails: string[]): Promise<void> {
   if (lang !== "ru" && lang !== "he") {
     return;
   }
-  const tabsDir = writeAppdata(`${name}-${lang}-tabs`, `UiLanguage = ${lang}\n${BASE}ShowMenubarWithTabs = true\n`);
+  const tabsDir = writeAppdata(`${name}-${lang}-tabs`, `UiLanguage = ${lang}\n${BASE}UseTabs = true\n`);
   const { proc, client, frame } = await launchControlled(["-appdata", tabsDir, PDF]);
   try {
     await client.waitForRenderIdle();

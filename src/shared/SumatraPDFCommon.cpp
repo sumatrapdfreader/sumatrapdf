@@ -4647,7 +4647,6 @@ SettingsApplyState GetSettingsApplyState() {
     SettingsApplyState s;
     s.useTabs = p->useTabs;
     s.showMenubar = p->showMenubar;
-    s.showMenubarWithTabs = p->showMenubarWithTabs;
     s.disableAntiAlias = p->disableAntiAlias;
     s.chmUseFixedPageUI = p->chmUI.useFixedPageUI;
     s.explorerQuickLook = p->explorerQuickLook;

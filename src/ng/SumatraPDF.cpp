@@ -480,10 +480,8 @@ void ApplyChangedSettingsAndRelayout(const SettingsApplyState& before) {
         }
     }
     ReloadWebDocLayouts(before.markdownLayout, before.htmlLayout);
-    bool menubarChanged =
-        (before.showMenubar != p->showMenubar) || (before.showMenubarWithTabs != p->showMenubarWithTabs);
-    if (menubarChanged || before.useTabs != p->useTabs) {
-        bool visible = SettingsUseTabs() ? p->showMenubarWithTabs : p->showMenubar;
+    if (before.showMenubar != p->showMenubar || before.useTabs != p->useTabs) {
+        bool visible = p->showMenubar;
         for (MainWindow* w : gWindows) {
             if (w->IsFullScreenOrPresentation()) {
                 w->menuBarVisibleBeforeFS = visible;

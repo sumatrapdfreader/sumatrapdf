@@ -990,13 +990,6 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
     RedrawWindow(win->hwndFrame, nullptr, nullptr, redrawFlags);
 }
 
-static bool IsMenubarVisible() {
-    if (SettingsUseTabs()) {
-        return gSettings->showMenubarWithTabs;
-    }
-    return gSettings->showMenubar;
-}
-
 // Without a menu bar the custom caption provides the menu button even
 // when there is no tab strip (#6752).
 static bool UseCustomCaption() {
@@ -1046,7 +1039,7 @@ static bool MenuBarButtonsNeedRebuild(HMENU oldMenu, HMENU newMenu) {
 // After the menu changes (e.g. home page -> document), repaint the menu bar so
 // stale caption/rebar pixels are not left behind (issue #5763).
 static void RedrawMenuBarForWindow(MainWindow* win) {
-    if (!win || win->IsFullScreenOrPresentation() || !IsMenubarVisible()) {
+    if (!win || win->IsFullScreenOrPresentation() || !gSettings->showMenubar) {
         return;
     }
     if (win->tabsInTitlebar) {
@@ -1073,7 +1066,7 @@ void RebuildMenuBarForWindow(MainWindow* win) {
     HMENU oldMenu = win->menu;
     win->menu = BuildMenu(win);
     bool redrawMenuBar = false;
-    if (!win->IsFullScreenOrPresentation() && IsMenubarVisible()) {
+    if (!win->IsFullScreenOrPresentation() && gSettings->showMenubar) {
         if (win->tabsInTitlebar) {
             // use rebar menu bar instead of native menu when tabs are in titlebar
             if (IsShowingMenuBarRebar(win)) {
@@ -3114,7 +3107,7 @@ static MainWindow* CreateMainWindow() {
     }
 
     // now show the menu bar in the appropriate style
-    if (IsMenubarVisible() && !NeedsWindowEmbeddingHacks()) {
+    if (gSettings->showMenubar && !NeedsWindowEmbeddingHacks()) {
         if (win->tabsInTitlebar) {
             CreateMenuBarRebar(win);
         } else {
@@ -8244,7 +8237,7 @@ static void ApplyMainWindowDpiChromeRefresh(MainWindow* win, HWND hwnd) {
     RebuildMenuBarForWindow(win);
     ReCreateToolbar(win);
 
-    if (menuRebarVisible && IsMenubarVisible()) {
+    if (menuRebarVisible && gSettings->showMenubar) {
         CreateMenuBarRebar(win);
         ShowMenuBarRebar(win);
     }
@@ -10119,7 +10112,7 @@ void ApplyMenuBarVisibility(MainWindow* win) {
         UpdateTabWidth(win);
         ScheduleUiUpdate(win, kUiForceRelayout | kUiTabsDirty);
     }
-    bool visible = IsMenubarVisible();
+    bool visible = gSettings->showMenubar;
     if (win->tabsInTitlebar) {
         bool showing = IsShowingMenuBarRebar(win);
         if (visible && !showing) {
@@ -15230,7 +15223,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
 
         case WM_SYSCOMMAND:
             // temporarily show the menu bar if it has been hidden
-            if (wp == SC_KEYMENU && win && !IsMenubarVisible()) {
+            if (wp == SC_KEYMENU && win && !gSettings->showMenubar) {
                 ToggleMenuBar(win, true);
             }
             return DefWindowProc(hwnd, msg, wp, lp);
@@ -15242,7 +15235,7 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
         case WM_EXITMENULOOP:
             gOverlayScrollbarSuppressThick = false;
             // hide the menu bar again if it was shown only temporarily
-            if (!wp && win && !IsMenubarVisible()) {
+            if (!wp && win && !gSettings->showMenubar) {
                 SetMenu(hwnd, nullptr);
             }
             return DefWindowProc(hwnd, msg, wp, lp);

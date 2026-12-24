@@ -1,5 +1,5 @@
 // The Settings dialog must show the menu toolbar when enabling tabs. F9
-// must leave the other mode's saved preference alone.
+// must update the same preference with and without tabs (#6763).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { IS_WIN } from "./host.ts";
@@ -64,12 +64,40 @@ async function enableTabs(frame: number, pid: number) {
   );
 }
 
+async function checkMigration(prefs: string, expected: boolean): Promise<void> {
+  const dir = writeAppdata(
+    "issue-6763",
+    `CheckForUpdates = false\nRestoreSession = false\nFutureOption = keep\nFullscreen [\n ShowMenubar = true\n]\n${prefs}`,
+  );
+  const { proc, client, frame } = await launchControlled(["-appdata", dir], { saveSettings: true });
+  try {
+    sendCommand(frame, cmdId("CmdExit"));
+    if (!(await waitForExit(proc))) throw new Error("SumatraPDF did not exit");
+    const saved = readFileSync(join(dir, "SumatraPDF-settings.txt"), "utf8");
+    const lines = saved.split(/\r?\n/);
+    if (saved.includes("ShowMenubarWithTabs")) throw new Error("Obsolete menu preference survived migration");
+    for (const line of [`ShowMenubar = ${expected}`, "\tShowMenubar = true", "FutureOption = keep"]) {
+      if (!lines.includes(line)) throw new Error(`Expected '${line}' after loading '${prefs}'`);
+    }
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 export async function testit(): Promise<void> {
-  if (!IS_WIN || USE_NG) return;
+  if (!IS_WIN) return;
+  await checkMigration("UseTabs = false", false);
+  await checkMigration("ShowMenubar = true", true);
+  const old = "ShowMenubar = true\nShowMenubarWithTabs = false";
+  await checkMigration(`UseTabs = true\n${old}`, false);
+  await checkMigration(`UseTabs = false\n${old}`, true);
+  await checkMigration("UseTabs = true\nShowMenubar = false\nShowMenubarWithTabs = true", true);
+  if (USE_NG) return;
   for (const tabs of [true, false]) {
     const dir = writeAppdata(
       "issue-6736",
-      "UiLanguage = en\nCheckForUpdates = false\nRestoreSession = false\nUseTabs = false\nShowMenubar = true\nShowMenubarWithTabs = true\n",
+      "UiLanguage = en\nCheckForUpdates = false\nRestoreSession = false\nUseTabs = false\nShowMenubar = true\n",
     );
     const { proc, client, frame } = await launchControlled(["-appdata", dir], { saveSettings: true });
     try {
@@ -78,7 +106,7 @@ export async function testit(): Promise<void> {
       sendCommand(frame, cmdId("CmdExit"));
       if (!(await waitForExit(proc))) throw new Error("SumatraPDF did not exit");
       const settings = readFileSync(join(dir, "SumatraPDF-settings.txt"), "utf8").split(/\r?\n/);
-      for (const line of [`UseTabs = ${tabs}`, `ShowMenubar = ${tabs}`, `ShowMenubarWithTabs = ${!tabs}`]) {
+      for (const line of [`UseTabs = ${tabs}`, "ShowMenubar = false"]) {
         if (!settings.includes(line)) throw new Error(`Expected ${line} after F9`);
       }
     } finally {

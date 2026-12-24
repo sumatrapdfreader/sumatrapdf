@@ -341,7 +341,6 @@ void DeleteMainWindow(MainWindow* win);
 struct SettingsApplyState {
     bool useTabs = false;
     bool showMenubar = false;
-    bool showMenubarWithTabs = false;
     bool disableAntiAlias = false;
     bool chmUseFixedPageUI = false;
     bool explorerQuickLook = false;

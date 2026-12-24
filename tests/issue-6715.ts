@@ -43,7 +43,6 @@ RememberOpenedFiles = false
 Theme = Dark
 ToolbarSize = 24
 ShowMenubar = true
-ShowMenubarWithTabs = true
 Shortcuts [
 ${ICONS.map(
   (ic) => `\t[

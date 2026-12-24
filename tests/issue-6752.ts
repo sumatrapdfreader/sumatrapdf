@@ -29,10 +29,7 @@ const user32 =
     : null;
 
 async function checkMenu(tabs: boolean, visible: boolean) {
-  const dir = writeAppdata(
-    "issue-6752",
-    `UseTabs = ${tabs}\nShowCaption = true\nShowMenubar = ${visible}\nShowMenubarWithTabs = ${visible}\n`,
-  );
+  const dir = writeAppdata("issue-6752", `UseTabs = ${tabs}\nShowCaption = true\nShowMenubar = ${visible}\n`);
   const { proc, client, frame } = await launchControlled(["-appdata", dir, join(ROOT, "ext", "a-zlib", "zlib.3.pdf")]);
   try {
     const waitForBar = async (shown: boolean) =>

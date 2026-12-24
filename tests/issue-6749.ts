@@ -66,7 +66,7 @@ async function checkOverlay(lang: string, bottom: boolean) {
 // The Hebrew outline keeps its chevrons on the right even in an English window.
 async function checkNgLayout() {
   const prefs = (lang: string) =>
-    `UiLanguage = ${lang}\nUseTabs = true\nShowMenubarWithTabs = true\nToolbar = show\nShowToc = true\nSidebarDx = 230\n`;
+    `UiLanguage = ${lang}\nUseTabs = true\nShowMenubar = true\nToolbar = show\nShowToc = true\nSidebarDx = 230\n`;
   const dir = writeAppdata("issue-6749-ng", prefs("en"));
   const pdf = join(dir, "a.pdf");
   writeFileSync(

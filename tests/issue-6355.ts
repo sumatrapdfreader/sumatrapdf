@@ -83,7 +83,7 @@ export async function testit(): Promise<void> {
   writeFileSync(
     settingsPath,
     "UiLanguage = en\nCheckForUpdates = false\nRestoreSession = true\nReuseInstance = false\n" +
-      "ShowStartPage = false\nNoHomeTab = true\nUseTabs = true\nShowCaption = false\nShowMenubarWithTabs = true\n",
+      "ShowStartPage = false\nNoHomeTab = true\nUseTabs = true\nShowCaption = false\nShowMenubar = true\n",
   );
   // the overlay polls the real cursor, so posted mouse messages can't stand in
   const hover = canMoveCursor();
@@ -198,7 +198,7 @@ export async function testit(): Promise<void> {
   writeFileSync(markdown, "# Browser document\n\nCaption overlay test.\n");
   writeFileSync(
     settingsPath,
-    "UseTabs = true\nShowCaption = false\nShowMenubarWithTabs = true\nRestoreSession = false\nNoHomeTab = true\nMarkdownUI [\nUseFixedPageUI = false\n]\n",
+    "UseTabs = true\nShowCaption = false\nShowMenubar = true\nRestoreSession = false\nNoHomeTab = true\nMarkdownUI [\nUseFixedPageUI = false\n]\n",
   );
   const browser = await launchControlled(["-appdata", dir, markdown]);
   try {
