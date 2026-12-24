@@ -26,6 +26,9 @@
 #include "Installer.h"
 #endif
 #include "CommandAvailability.h"
+#if defined(SUMATRA_NG) && defined(__linux__) && !OS_WASM
+#include "ImageSaveCropResize.h"
+#endif
 #if OS_DARWIN && defined(SUMATRA_NG)
 #include "FileAssociations.h"
 #endif
@@ -1086,6 +1089,11 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     }
 
     if (cmdId == CmdCreateAnnotImageFromClipboard && !ctx.clipboardHasImage && !ctx.clipboardReadAsync) {
+#if defined(SUMATRA_NG) && defined(__linux__) && !OS_WASM
+        if (ctx.win && ImageEditHasClipboard(ctx.win)) {
+            return CommandVisibility::Show;
+        }
+#endif
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 

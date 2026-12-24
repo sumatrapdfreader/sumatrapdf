@@ -480,7 +480,13 @@ void MainWindow::ChangePresentationMode(WindowMode mode) {
 void FillAppCommandCtx(AppCommandCtx& ctx, MainWindow* win) {
     ctx.allowToggleMenuBar = true;
     ctx.ttsAvailable = TtsIsAvailable();
+#if defined(__linux__) && !OS_WASM
+    // X11 clipboard transfers block the UI thread. Only probe for the command
+    // that actually needs this information, not on every toolbar redraw.
+    ctx.clipboardHasImage = false;
+#else
     ctx.clipboardHasImage = ImageEditHasClipboard(win);
+#endif
     ctx.clipboardReadAsync = OS_WASM;
     ctx.hasLayers = SidebarHasLayers(win);
     ctx.hasSignatures = TabHasSignatures(ctx.tab);
