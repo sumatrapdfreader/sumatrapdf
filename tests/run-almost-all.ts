@@ -692,6 +692,7 @@ import { testit as ngManual } from "./ng-manual.ts";
 import { testit as ngMarkdownView } from "./ng-markdown-view.ts";
 import { testit as aichatSessions } from "./aichat-sessions.ts";
 import { testit as trackpadDiagonalScroll } from "./trackpad-diagonal-scroll.ts";
+import { testit as wheelLines } from "./wheel-lines.ts";
 import { testit as trackpadPinchZoom } from "./trackpad-pinch-zoom.ts";
 import { testit as hexView } from "./hex-view.ts";
 import { testit as codexProvider } from "./codex-provider.ts";
@@ -1600,6 +1601,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ng-markdown-view", ngMarkdownView],
   ["aichat-sessions", aichatSessions],
   ["trackpad-diagonal-scroll", trackpadDiagonalScroll],
+  ["wheel-lines", wheelLines],
   ["trackpad-pinch-zoom", trackpadPinchZoom],
   ["toolbar-right-click", toolbarRightClick],
   ["stale-build-dir-future", staleBuildDirFuture],

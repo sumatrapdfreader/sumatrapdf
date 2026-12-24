@@ -1044,9 +1044,9 @@ void CanvasUpdateScrollbars(MainWindow* win, DisplayModel* dm, Size canvas) {
 }
 
 // what SetScrollInfo would have clamped the new position to
-static int ClampScrollPos(const CanvasScrollInfo& si, int pos) {
+static int ClampScrollPos(const CanvasScrollInfo& si, i64 pos) {
     int maxPos = si.nMax - si.nPage + 1;
-    return limitValue(pos, si.nMin, std::max(si.nMin, maxPos));
+    return (int)std::clamp<i64>(pos, si.nMin, std::max(si.nMin, maxPos));
 }
 
 // Empty window: the last document's range would keep a windows-mode bar up.
@@ -1092,7 +1092,7 @@ void DocCanvasSmoothScrollFrame(MainWindow* win, double elapsedMs) {
     }
 }
 
-void CanvasOnVScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
+static void ScrollVertical(MainWindow* win, ScrollMsg msg, int nTrackPos, int lines) {
     DisplayModel* dm = win->AsFixed();
     if (!dm) {
         return;
@@ -1230,40 +1230,41 @@ void CanvasOnVScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
         }
     }
 
-    int currPos = si.nPos;
+    i64 pos = si.nPos;
     int halfPage = si.nPage / 2;
     switch (msg) {
         case ScrollMsg::Top:
-            si.nPos = si.nMin;
+            pos = si.nMin;
             break;
         case ScrollMsg::Bottom:
-            si.nPos = si.nMax;
+            pos = si.nMax;
             break;
         case ScrollMsg::LineUp:
-            si.nPos -= lineHeight;
+            pos -= (i64)lineHeight * lines;
             break;
         case ScrollMsg::LineDown:
-            si.nPos += lineHeight;
+            pos += (i64)lineHeight * lines;
             break;
         case ScrollMsg::HalfPageUp:
-            si.nPos -= halfPage;
+            pos -= halfPage;
             break;
         case ScrollMsg::HalfPageDown:
-            si.nPos += halfPage;
+            pos += halfPage;
             break;
         case ScrollMsg::PageUp:
-            si.nPos -= si.nPage;
+            pos -= si.nPage;
             break;
         case ScrollMsg::PageDown:
-            si.nPos += si.nPage;
+            pos += si.nPage;
             break;
         case ScrollMsg::ThumbTrack:
-            si.nPos = nTrackPos;
+            pos = nTrackPos;
             break;
         default:
             break;
     }
-    si.nPos = ClampScrollPos(si, si.nPos);
+    int currPos = si.nPos;
+    si.nPos = ClampScrollPos(si, pos);
     if (useSmoothScroll) {
         // the thumb would run ahead of the view, so it is left to the ticks
         StartOrUpdateSmoothScrollY(win, si.nPos);
@@ -1278,6 +1279,10 @@ void CanvasOnVScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
         OnDocumentVerticalScrollIntent(win, scrollDown);
     }
     ReadAloudOnUserViewChanged(win);
+}
+
+void CanvasOnVScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
+    ScrollVertical(win, msg, nTrackPos, 1);
 }
 
 void CanvasOnHScroll(MainWindow* win, ScrollMsg msg, int nTrackPos) {
@@ -1640,6 +1645,16 @@ static void CanvasOnMouseWheel(MainWindow* win, int delta, bool isCtrl, bool isS
             OverlayScrollbarNotifyScroll(contentH ? win->overlayScrollH : win->overlayScrollV);
         }
         ReadAloudOnUserViewChanged(win);
+        return;
+    }
+    // Apply all whole lines in one viewport or animation update. Page and
+    // column transitions still need individual steps at their boundaries.
+    if (isCont && vScroll && dm && !dm->ReadsColumnsNow() && gDeltaPerLine > 0) {
+        int lines = win->wheelAccumDelta / gDeltaPerLine;
+        win->wheelAccumDelta %= gDeltaPerLine;
+        if (lines != 0) {
+            ScrollVertical(win, lines < 0 ? ScrollMsg::LineDown : ScrollMsg::LineUp, 0, std::abs(lines));
+        }
         return;
     }
     // while a smooth scroll runs the view lags the target, so "did this notch
