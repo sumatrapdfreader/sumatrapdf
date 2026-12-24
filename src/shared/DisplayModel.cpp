@@ -2785,7 +2785,9 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
         }
         layout.Relayout(params);
 
-        if (!hideScrollbars && !useOverlayScrollbar && !needVScroll && layout.canvasSize.dy > layout.viewPort.dy) {
+        bool wantVScroll = (layout.canvasSize.dy > layout.viewPort.dy) ||
+                           (gSettings->scrollbarInSinglePage && displayMode == DisplayMode::SinglePage);
+        if (!hideScrollbars && !useOverlayScrollbar && !needVScroll && wantVScroll) {
             needVScroll = true;
             viewPort = layout.viewPort;
             viewPort.dx -= DpiGetSystemMetrics(SM_CXVSCROLL, uiDpi);
