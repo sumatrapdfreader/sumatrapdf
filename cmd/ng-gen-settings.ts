@@ -2079,6 +2079,15 @@ const globalPrefs: Field[] = [
     .enum(["smart", "overlay", "hidden"])
     .ver("3.7"),
   field("ScrollbarInSinglePage", Bool, false, "if true, show a scrollbar in single page mode as well").ver("3.6"),
+  field("StartMaximized", Bool, false, "Open regular Linux windows maximized even after closing a restored window").ver(
+    "3.7",
+  ),
+  field("UseOpenGL", Bool, false, "Present XRender pixmaps through OpenGL on Linux. Restart to apply").ver("3.7"),
+  field("UseXRender", Bool, false, "Use X11 server pixmaps for compositing and caching on Linux. Restart to apply").ver(
+    "3.7",
+  ),
+  field("PartialRedraw", Bool, false, "Retain unchanged regions on Linux. Restart to apply").ver("3.7"),
+  field("UiScalePercent", Int, 100, "Linux UI scale in percent, 100 to 300. Restart to apply").ver("3.7"),
   field(
     "SmoothScroll",
     Bool,
@@ -2842,6 +2851,12 @@ const globalPrefsLayout = [
   "ShowStartPage",
   "DisableCrashReports",
   "ScrollbarInSinglePage",
+  "UseOpenGL",
+  "UseXRender",
+  "PartialRedraw",
+  "UiScalePercent",
+  "StartMaximized",
+
   "SmoothScroll",
   "PaddingAfterLastPage",
   "ContinuousScrollFollowsRotation",

@@ -1553,6 +1553,18 @@ struct Settings {
     bool disableCrashReports;
     // if true, show a scrollbar in single page mode as well
     bool scrollbarInSinglePage;
+    // Present XRender pixmaps through OpenGL on Linux. Restart to apply
+    bool useOpenGL;
+    // Use X11 server pixmaps for compositing and caching on Linux. Restart
+    // to apply
+    bool useXRender;
+    // Retain unchanged regions on Linux. Restart to apply
+    bool partialRedraw;
+    // Linux UI scale in percent, 100 to 300. Restart to apply
+    int uiScalePercent;
+    // Open regular Linux windows maximized even after closing a restored
+    // window
+    bool startMaximized;
     // if true, smooth mouse-wheel and arrow-key scrolling (exponential
     // chase of the target; continuous input stays fluid)
     bool smoothScroll;

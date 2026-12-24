@@ -1229,10 +1229,23 @@ bool AppShellPlaceWindow(MainWindow* win, Rect r, bool maximize) {
         gp::WindowSetFrameBounds(gw, ToGpuiScreen(r));
     }
     if (maximize) {
+#if defined(__linux__) && !OS_WASM
+        // Let the window manager finish mapping the new X11 window first.
+        auto onMapped = +[](ShellView*, gp::Ctx* cx, const gp::TickEvent*) {
+            if (cx->win && !cx->win->maximized && !cx->win->fullScreen) {
+                gp::AppToggleMaximize(cx->win);
+                // Session restore can queue two placements before the WM replies.
+                cx->win->maximized = true;
+            }
+        };
+        gp::WindowSetTimeout(gw, 150, gp::ListenTo(ShellViewOf(win), onMapped));
+        return true;
+#else
         gp::ScreenBounds work = gp::WindowDisplayVisibleBounds(gw);
         if (!work.IsEmpty()) {
             gp::WindowSetFrameBounds(gw, work);
         }
+#endif
         win->isMaximized = true;
         gw->maximized = true;
     }
