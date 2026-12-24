@@ -367,6 +367,7 @@ import { testit as readAloudLazyChapters } from "./read-aloud-lazy-chapters.ts";
 import { testit as readAloudLazyVoices } from "./read-aloud-lazy-voices.ts";
 import { testit as readAloudEpubNarration } from "./read-aloud-epub-narration.ts";
 import { testit as lazyTabStateAfterSave } from "./lazy-tab-state-after-save.ts";
+import { testit as sessionKeptBySettingsMigration } from "./session-kept-by-settings-migration.ts";
 import { testit as sessionRestoreEmptyWindow } from "./session-restore-empty-window.ts";
 import { testit as lazyTabSelectPaint } from "./lazy-tab-select-paint.ts";
 import { testit as pendingTabFreedSessionState } from "./pending-tab-freed-session-state.ts";
@@ -1069,6 +1070,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["read-aloud-close-during-speak", readAloudCloseDuringSpeak],
   ["read-aloud-restyle-stale-page", readAloudRestyleStalePage],
   ["lazy-tab-state-after-save", lazyTabStateAfterSave],
+  ["session-kept-by-settings-migration", sessionKeptBySettingsMigration],
   ["session-restore-empty-window", sessionRestoreEmptyWindow],
   ["lazy-tab-select-paint", lazyTabSelectPaint],
   ["pending-tab-freed-session-state", pendingTabFreedSessionState],
