@@ -73,13 +73,6 @@
 // if true, we pre-render the pages right before and after the visible pages
 bool gPredictiveRender = true;
 
-static int ColumnsFromDisplayMode(DisplayMode displayMode) {
-    if (!IsSingle(displayMode)) {
-        return 2;
-    }
-    return 1;
-}
-
 ScrollState::ScrollState(int page, double x, double y) {
     this->page = page;
     this->x = x;
@@ -315,6 +308,76 @@ void DisplayModel::SetFacingStepOne(bool enable) {
 
 bool DisplayModel::GetFacingStepOne() const {
     return facingStepOne;
+}
+
+int DisplayModel::GetColumns() const {
+    return pageColumns;
+}
+
+int DisplayModel::LayoutColumnsForFit() const {
+    if (IsSingle(GetDisplayMode())) {
+        return 1;
+    }
+    if (liquidColumns) {
+        // fit the page as if it were in one column, then count how many fit
+        return 1;
+    }
+    if (pageColumns > 1) {
+        return limitValue(pageColumns, 2, kMaxPageColumns);
+    }
+    return 2;
+}
+
+int DisplayModel::GetLayoutColumns() const {
+    if (IsSingle(GetDisplayMode())) {
+        return 1;
+    }
+    if (liquidColumns) {
+        return limitValue(liquidLayoutColumns, 1, kMaxPageColumns);
+    }
+    if (pageColumns > 1) {
+        return limitValue(pageColumns, 2, kMaxPageColumns);
+    }
+    return 2;
+}
+
+void DisplayModel::SetColumns(int columns) {
+    columns = columns <= 1 ? 0 : limitValue(columns, 2, kMaxPageColumns);
+    if (pageColumns == columns) {
+        return;
+    }
+    pageColumns = columns;
+    if (!pagesInfo || zoomReal < 0.01f || IsSingle(GetDisplayMode())) {
+        return;
+    }
+    int current = CurrentPageNo();
+    if (IsContinuous(GetDisplayMode())) {
+        RelayoutKeepingView();
+    } else {
+        GoToPage(current, false);
+    }
+}
+
+bool DisplayModel::SetLiquidColumns(bool enable) {
+    if (liquidColumns == enable) {
+        return false;
+    }
+    liquidColumns = enable;
+    if (!pagesInfo || zoomReal < 0.01f || IsSingle(GetDisplayMode())) {
+        return true;
+    }
+    UpdateLiquidColumns();
+    int current = CurrentPageNo();
+    if (IsContinuous(GetDisplayMode())) {
+        RelayoutKeepingView();
+    } else {
+        GoToPage(current, false);
+    }
+    return true;
+}
+
+bool DisplayModel::GetLiquidColumns() const {
+    return liquidColumns;
 }
 
 // CmdToggleMirror (#6221): pages are drawn flipped left to right. Page
@@ -1116,6 +1179,8 @@ void DisplayModel::GetDisplayState(FileState* fs) {
     }
     str::ReplaceWithCopy(&fs->displayMode, DisplayModeToString(savedMode));
     ZoomToString(&fs->zoom, savedZoom, fs);
+    fs->columns = pageColumns;
+    fs->liquidColumns = liquidColumns;
 
     ScrollState ss = GetScrollState();
     // scrollPos is relative to the first visible page in the scroll state.
@@ -1218,22 +1283,25 @@ SizeF DisplayModel::PageSizeAfterRotation(int pageNo, bool fitToContent, float c
    (5)     5                (4,5)   4                  (5)   5
  */
 static int FirstPageInARowNo(int pageNo, int columns, bool showCover) {
+    if (columns < 1) {
+        columns = 1;
+    }
     if (showCover && columns > 1) {
-        pageNo++;
+        if (pageNo <= 1) {
+            return 1;
+        }
+        int afterCover = pageNo - 2;
+        return 2 + ((afterCover / columns) * columns);
     }
-    int firstPageNo = pageNo - ((pageNo - 1) % columns);
-    if (showCover && columns > 1 && firstPageNo > 1) {
-        firstPageNo--;
-    }
-    return firstPageNo;
+    return 1 + ((pageNo - 1) / columns) * columns;
 }
 
 static int LastPageInARowNo(int pageNo, int columns, bool showCover, int pageCount) {
-    int lastPageNo = FirstPageInARowNo(pageNo, columns, showCover) + columns - 1;
-    if (showCover && pageNo < columns) {
-        lastPageNo--;
+    int firstPageNo = FirstPageInARowNo(pageNo, columns, showCover);
+    if (showCover && columns > 1 && firstPageNo == 1) {
+        return 1;
     }
-    return std::min(lastPageNo, pageCount);
+    return std::min(firstPageNo + std::max(columns, 1) - 1, pageCount);
 }
 
 // ComicBookUI / ImageUI LandscapeAsSpread (issues #1324, #872): in facing and
@@ -1276,7 +1344,8 @@ void DisplayModel::BuildSpreadFlags() {
             }
         }
         Vec<FacingRow> rows;
-        CollectFacingRows(rows, n, IsBookView(GetDisplayMode()), flags);
+        int columns = GetLayoutColumns();
+        CollectPageRows(rows, n, columns, IsBookView(GetDisplayMode()), flags);
         for (int i = 0; i < len(rows); i++) {
             const FacingRow& row = rows[i];
             for (int p = row.firstPage; p <= row.lastPage; p++) {
@@ -1315,7 +1384,7 @@ int DisplayModel::FirstPageInRow(int pageNo) const {
     if (StepsOnePage()) {
         return pageNo;
     }
-    int columns = ColumnsFromDisplayMode(GetDisplayMode());
+    int columns = GetLayoutColumns();
     bool book = IsBookView(GetDisplayMode());
     if (columns < 2 || !ShouldTreatLandscapeAsSpread()) {
         return FirstPageInARowNo(pageNo, columns, book);
@@ -1332,13 +1401,13 @@ int DisplayModel::LastPageInRow(int pageNo) const {
         return 1;
     }
     pageNo = limitValue(pageNo, 1, n);
+    int columns = GetLayoutColumns();
+    bool book = IsBookView(GetDisplayMode());
     if (StepsOnePage()) {
         Vec<u8> noSpreads;
         bool spreads = ShouldTreatLandscapeAsSpread() && HasSpreadFlags();
-        return FacingRowAt(pageNo, n, IsBookView(GetDisplayMode()), spreads ? spreadFlags : noSpreads).lastPage;
+        return PageRowAt(pageNo, n, columns, book, spreads ? spreadFlags : noSpreads).lastPage;
     }
-    int columns = ColumnsFromDisplayMode(GetDisplayMode());
-    bool book = IsBookView(GetDisplayMode());
     if (columns < 2 || !ShouldTreatLandscapeAsSpread()) {
         return LastPageInARowNo(pageNo, columns, book, n);
     }
@@ -2044,12 +2113,10 @@ void DisplayModel::BuildPagesInfo() {
     // SetScrollState() and must not ask for a page past the end
     startPage = ClampI(startPage, 1, std::max(newCount, 1));
 
-    int columns = ColumnsFromDisplayMode(displayMode);
-    int newStartPage = startPage;
-    if (IsBookView(displayMode) && newStartPage == 1 && columns > 1) {
-        newStartPage--;
-    }
-
+    int columns =
+        IsSingle(displayMode)
+            ? 1
+            : (liquidColumns ? kMaxPageColumns : (pageColumns > 1 ? limitValue(pageColumns, 2, kMaxPageColumns) : 2));
     // measuring a page of a comic book / image directory reads the image off
     // disk, so measure them lazily (only what's visible) instead of measuring
     // every page for a continuous layout, which is very slow on network drives
@@ -2057,6 +2124,11 @@ void DisplayModel::BuildPagesInfo() {
     estimatedMediaBox = DefaultMediaBox(engine);
 
     bool isCont = IsContinuous(displayMode);
+    Vec<u8> noSpreads;
+    FacingRow nonContRow{};
+    if (!isCont) {
+        nonContRow = PageRowAt(startPage, newCount, columns, IsBookView(displayMode), noSpreads);
+    }
     for (int pageNo = 1; pageNo <= newCount; pageNo++) {
         PageInfo* pageInfo = &newInfo[pageNo - 1];
         pageInfo->visibleRatio = 0.0;
@@ -2064,7 +2136,7 @@ void DisplayModel::BuildPagesInfo() {
         // PageInfo declaration doesn't apply - set it here
         pageInfo->mediaBox = RectF(0, 0, -1, -1);
         pageInfo->loc = engine->LocationFromPageNo(pageNo);
-        bool isShown = isCont || (newStartPage <= pageNo && pageNo < newStartPage + columns);
+        bool isShown = isCont || (nonContRow.firstPage <= pageNo && pageNo <= nonContRow.lastPage);
         pageInfo->isShown = isShown;
     }
 
@@ -2327,7 +2399,7 @@ float DisplayModel::ZoomRealFromVirtualForPage(float zoomVirtual, int pageNo) co
     }
 
     SizeF row;
-    int columns = ColumnsFromDisplayMode(GetDisplayMode());
+    int columns = LayoutColumnsForFit();
 
     bool fitToContent = IsFitContentZoom(zoomVirtual);
     if (fitToContent && columns > 1) {
@@ -2460,12 +2532,37 @@ int DisplayModel::CurrentPageNo() const {
     return mostVisiblePage;
 }
 
+// Liquid layout: as many columns as fit in the viewport at the zoom just
+// computed. Called after CalcZoomReal() set zoomReal and per-page zooms.
+void DisplayModel::UpdateLiquidColumns() {
+    if (!liquidColumns || IsSingle(GetDisplayMode())) {
+        liquidLayoutColumns = 1;
+        return;
+    }
+    float maxPageDx = 0;
+    for (int pageNo = 1; pageNo <= PageCount(); pageNo++) {
+        float zoom = GetZoomReal(pageNo);
+        if (zoom <= 0) {
+            zoom = zoomReal > 0 ? zoomReal : 1;
+        }
+        SizeF sz = PageSizeAfterRotation(pageNo);
+        maxPageDx = std::max(maxPageDx, sz.dx * zoom);
+    }
+    if (maxPageDx <= 0) {
+        liquidLayoutColumns = 1;
+        return;
+    }
+    DocumentLayoutMargin margin = ToDocumentLayoutMargin(windowMargin);
+    Size vp = viewPort.dx > 0 && viewPort.dy > 0 ? viewPort.Size() : totalViewPortSize;
+    liquidLayoutColumns = LiquidColumnCount(SizeF(maxPageDx, 1.f), 1.f, vp, margin, pageSpacing.dx);
+}
+
 void DisplayModel::CalcZoomReal(float newZoomVirtual) {
     ReportIf(!IsValidZoom(newZoomVirtual));
     zoomVirtual = newZoomVirtual;
     int nPages = PageCount();
-    bool matchFacingHeights =
-        engine && engine->isImageCollection && !IsSingle(GetDisplayMode()) && IsVirtualFitZoom(newZoomVirtual);
+    bool matchFacingHeights = engine && engine->isImageCollection && !IsSingle(GetDisplayMode()) && !liquidColumns &&
+                              IsVirtualFitZoom(newZoomVirtual);
 
     if (matchFacingHeights) {
         // per-page zoom so facing comic pages share the same display height
@@ -2558,6 +2655,7 @@ void DisplayModel::CalcZoomReal(float newZoomVirtual) {
         }
         zoomReal = minZoom;
     }
+    UpdateLiquidColumns();
 }
 
 // A viewport narrower than the window margins (squeezed or DPI-changed window)
@@ -2601,21 +2699,23 @@ float DisplayModel::ComputeZoomReal(int pageNo) const {
         return ZoomRealFromVirtualForPage(zoomVirtual, pageNo);
     }
     // facing / book: comics match heights per page (issue #5921); PDFs keep a
-    // uniform zoom so both pages in the row share the same scale
-    if (engine && engine->isImageCollection && IsVirtualFitZoom(zoomVirtual)) {
+    // uniform zoom so all pages in the row share the same scale
+    if (engine && engine->isImageCollection && !liquidColumns && IsVirtualFitZoom(zoomVirtual)) {
         float zoom = ZoomRealMatchFacingHeights(this, zoomVirtual, pageNo);
         if (zoom > 0) {
             return zoom;
         }
     }
-    pageNo = FirstPageInRow(pageNo);
-    int last = LastPageInRow(pageNo);
-    if (pageNo == last) {
-        return ZoomRealFromVirtualForPage(zoomVirtual, pageNo);
+    int first = FirstPageInRow(pageNo);
+    int last = LastPageInRow(first);
+    float minZoom = (float)HUGE_VAL;
+    for (int page = first; page <= last; page++) {
+        float zoom = ZoomRealFromVirtualForPage(zoomVirtual, page);
+        if (zoom > 0 && zoom < minZoom) {
+            minZoom = zoom;
+        }
     }
-    float zoomCurr = ZoomRealFromVirtualForPage(zoomVirtual, pageNo);
-    float zoomNext = ZoomRealFromVirtualForPage(zoomVirtual, last);
-    return std::min(zoomCurr, zoomNext);
+    return minZoom == (float)HUGE_VAL ? 0 : minZoom;
 }
 
 // scrollY is how far the content-start edge has moved into the window.
@@ -2740,6 +2840,35 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
             return;
         }
         pendingRelayout = false;
+        // a changed liquid column count changes which pages form a row
+        BuildSpreadFlags();
+        if (!IsContinuous(displayMode)) {
+            // the row can change with a liquid column count (zoom / resize),
+            // so sync which pages are shown before laying them out
+            for (int tries = 0; tries < 2; tries++) {
+                int rowFirst = FirstPageInRow(startPage);
+                int rowLast = LastPageInRow(rowFirst);
+                startPage = rowFirst;
+                bool measured = false;
+                for (int pageNo = 1; pageNo <= PageCount(); pageNo++) {
+                    PageInfo* pi = GetPageInfo(pageNo);
+                    bool isShown = pageNo >= rowFirst && pageNo <= rowLast;
+                    if (pi->isShown != isShown) {
+                        pi->isShown = isShown;
+                        pi->visibleRatio = 0;
+                    }
+                    if (isShown && !IsMediaBoxKnown(pi->mediaBox)) {
+                        PageMediaBox(pageNo);
+                        measured = true;
+                    }
+                }
+                if (!measured) {
+                    break;
+                }
+                CalcZoomReal(newZoomVirtual);
+                BuildSpreadFlags();
+            }
+        }
 
         int newViewPortOffsetX = 0;
         if (0 != currZoomReal && kInvalidZoom != currZoomReal) {
@@ -2775,6 +2904,7 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
         params.usePageZooms = true;
         params.windowMargin = ToDocumentLayoutMargin(windowMargin);
         params.pageSpacing = pageSpacing;
+        params.columns = GetLayoutColumns();
         params.paddingAfterLastPage = gSettings->paddingAfterLastPage;
         params.scrollFollowsRotation = gSettings->continuousScrollFollowsRotation;
         params.freePan = freePan && !inPresentation;
@@ -3441,10 +3571,13 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX,
         Point start = GetContentStart(pageNo);
         scrollX = start.x;
         scrollY = start.y;
-        if (ColumnsFromDisplayMode(GetDisplayMode()) > 1) {
-            int lastPageNo = LastPageInRow(pageNo);
-            Point second = GetContentStart(lastPageNo);
-            scrollY = std::min(scrollY, second.y);
+        if (GetLayoutColumns() > 1) {
+            int firstPageNo = FirstPageInRow(pageNo);
+            int lastPageNo = LastPageInRow(firstPageNo);
+            for (int i = firstPageNo; i <= lastPageNo; i++) {
+                Point contentStart = GetContentStart(i);
+                scrollY = std::min(scrollY, contentStart.y);
+            }
         }
         viewPort.x = scrollX + pageInfo->pos.x - windowMargin.left;
     } else if (contentLanding && (rot == 90 || rot == 270)) {
@@ -3537,6 +3670,9 @@ void DisplayModel::SetDisplayMode(DisplayMode newDisplayMode, bool keepContinuou
             pageInfo->visibleRatio = 0.0;
         }
         Relayout(zoomVirtual, rotation);
+    }
+    if (liquidColumns && !IsSingle(newDisplayMode)) {
+        UpdateLiquidColumns();
     }
     GoToPage(currPageNo, 0);
 }
@@ -4132,8 +4268,10 @@ float DisplayModel::MaxZoomForDocument() const {
             maxCross = std::max(maxCross, dx);
         }
     }
-    // facing modes put two pages side by side
-    maxCross *= 2;
+    // facing modes put GetLayoutColumns() pages side by side
+    if (!IsSingle(GetDisplayMode())) {
+        maxCross *= (float)GetLayoutColumns();
+    }
     float largest = std::max(totalMain, maxCross);
     if (largest <= 0) {
         return kZoomMax;

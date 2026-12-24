@@ -978,6 +978,8 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, trimHeadersFooters), SettingType::Bool, false},
     {offsetof(FileState, trimTop), SettingType::Float, (intptr_t)"0"},
     {offsetof(FileState, trimBottom), SettingType::Float, (intptr_t)"0"},
+    {offsetof(FileState, columns), SettingType::Int, 0},
+    {offsetof(FileState, liquidColumns), SettingType::Bool, false},
 };
 StructInfo gFileStateInfo = {
     sizeof(FileState),
@@ -987,7 +989,7 @@ StructInfo gFileStateInfo = {
     "\0MeasurementUnit\0ContentSha1\0MeasurementScale\0OpenCount\0LastClosedTime\0PageNo\0PageCount\0FlatPageNo\0Rotati"
     "on\0Brightness\0Contrast\0WindowState\0SidebarDx\0ScrollPos\0WindowPos\0IsPinned\0IsMissing\0UseDefaultState\0Show"
     "Toc\0DisplayR2L\0UniformPageWidth\0TrimEmptyMargins\0UserCrop\0FreePan\0FacingStepOne\0Mirror\0ReadingAutoScrollSp"
-    "eed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBottom",
+    "eed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBottom\0Columns\0LiquidColumns",
     "pages of this document bookmarked in the Favorites menu\0reflowable (ebook) settings for just this document. The "
     "block is absent until you add it; a field left empty or 0 uses the global EBookUI value. The global section's "
     "WindowBgCol and DefaultDisplayMode are already per-document as BgCol and DisplayMode below\0data required to "
@@ -1020,9 +1022,11 @@ StructInfo gFileStateInfo = {
     "right one (View / Read Columns)\0if true, the empty space above and below each page's content is trimmed from "
     "display\0if true, running headers and footers are trimmed from display too\0fraction of every page's height "
     "trimmed off its top by hand (0 to 0.45)\0fraction of every page's height trimmed off its bottom by hand (0 to "
-    "0.45)",
+    "0.45)\0number of pages shown side by side in facing / multi-column layouts: 0 uses the mode default (1 single "
+    "page, 2 facing), 2 to 8 is an explicit column count (View / Page Display)\0if true, show as many pages side by "
+    "side as fit in the window at the current zoom (View / Page Display)",
     false};
-static_assert(dimof(gFileStateFields) == 43);
+static_assert(dimof(gFileStateFields) == 45);
 
 static const FieldInfo gPointF_2_Fields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},

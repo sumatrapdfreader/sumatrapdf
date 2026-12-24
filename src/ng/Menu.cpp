@@ -689,6 +689,9 @@ static bool SetFixedLayoutState(MenuItemModel& it, DisplayModel* dm) {
             it.disabled = !dm->GetReadColumns();
             it.checked = dm->ShowsColumnsWholePage();
             return true;
+        case CmdToggleLiquidColumns:
+            it.checked = dm->GetLiquidColumns() && !IsSingle(dm->GetDisplayMode());
+            return true;
     }
     return false;
 }
@@ -715,11 +718,22 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
     if (ctrl) {
         displayMode = ctrl->GetDisplayMode();
     }
+    DisplayModel* dmLayout = win->CurrentTab() ? win->AsFixed() : nullptr;
     int layoutCmd = 0;
     if (IsSingle(displayMode)) {
         layoutCmd = CmdSinglePageView;
     } else if (IsFacing(displayMode)) {
         layoutCmd = CmdFacingView;
+        if (dmLayout && !dmLayout->GetLiquidColumns()) {
+            int columns = dmLayout->GetColumns();
+            if (columns == 3) {
+                layoutCmd = CmdThreeColumns;
+            } else if (columns == 4) {
+                layoutCmd = CmdFourColumns;
+            } else if (columns > 4) {
+                layoutCmd = 0; // no menu item for a custom count
+            }
+        }
     } else if (IsBookView(displayMode)) {
         layoutCmd = CmdBookView;
     }
@@ -782,6 +796,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             continue;
         }
         if (it.cmdId >= CmdViewLayoutFirst && it.cmdId <= CmdViewLayoutLast) {
+            it.checked = it.cmdId == layoutCmd;
+            continue;
+        }
+        if (it.cmdId == CmdThreeColumns || it.cmdId == CmdFourColumns) {
             it.checked = it.cmdId == layoutCmd;
             continue;
         }

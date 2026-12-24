@@ -93,6 +93,8 @@ bool IsAtDocumentBottom(MainWindow* win);
 void OnNextFileHintClosed(NotificationClosedEvent* ev);
 void ToggleMangaMode(MainWindow* win);
 void ToggleFacingStepOne(MainWindow* win);
+void SetPageColumns(MainWindow* win, int columns);
+void ToggleLiquidColumns(MainWindow* win);
 void ToggleMirror(MainWindow* win);
 void CountWordsInDoc(MainWindow* win);
 TempStr WordCountNotifMsgTemp(MainWindow* win);

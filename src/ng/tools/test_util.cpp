@@ -78,6 +78,7 @@ extern bool EbookDoc_UnitTestLinearNo();
 extern bool EbookDoc_UnitTestUtf16BeTwice();
 bool GumboHtmlParser_UnitTest();
 bool DisplayMode_UnitTestZoom();
+bool DocumentLayout_UnitTestColumns();
 bool Translations_UnitTestUnescape();
 bool Translations_UnitTestLocale();
 bool Translations_UnitTestLookup();
@@ -239,6 +240,7 @@ int main(int argc, char** argv) {
     utassert(EbookDoc_UnitTestUtf16BeTwice());
     utassert(GumboHtmlParser_UnitTest());
     utassert(DisplayMode_UnitTestZoom());
+    utassert(DocumentLayout_UnitTestColumns());
     utassert(Translations_UnitTestUnescape());
     utassert(Translations_UnitTestLocale());
     utassert(Translations_UnitTestLookup());

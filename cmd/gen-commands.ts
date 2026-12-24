@@ -468,6 +468,12 @@ const commandsRaw = [
     "CmdToggleEditContent", "Edit Page Content",
     "CmdNavigateAnnotations", "Navigate Annotations",
     "CmdDefaultEsc", "Default Esc Action",
+
+    // multi-column page layout (issue #4184)
+    "CmdSetColumns", "Set Columns",
+    "CmdThreeColumns", "Three Columns",
+    "CmdFourColumns", "Four Columns",
+    "CmdToggleLiquidColumns", "Liquid Columns",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

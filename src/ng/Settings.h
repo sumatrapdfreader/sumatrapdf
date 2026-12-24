@@ -408,6 +408,13 @@ struct FileState {
     // fraction of every page's height trimmed off its bottom by hand (0 to
     // 0.45)
     float trimBottom;
+    // number of pages shown side by side in facing / multi-column layouts:
+    // 0 uses the mode default (1 single page, 2 facing), 2 to 8 is an
+    // explicit column count (View / Page Display)
+    int columns;
+    // if true, show as many pages side by side as fit in the window at the
+    // current zoom (View / Page Display)
+    bool liquidColumns;
 };
 
 // a subset of FileState required for restoring the state of a single
@@ -1645,7 +1652,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[43];
+extern const FieldInfo gFileStateFields[45];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

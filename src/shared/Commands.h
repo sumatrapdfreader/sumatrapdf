@@ -461,8 +461,12 @@ enum {
     CmdToggleEditContent = 655,
     CmdNavigateAnnotations = 656,
     CmdDefaultEsc = 657,
+    CmdSetColumns = 658,
+    CmdThreeColumns = 659,
+    CmdFourColumns = 660,
+    CmdToggleLiquidColumns = 661,
 
-    CmdLast = 657,
+    CmdLast = 661,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -363,6 +363,14 @@ struct DisplayModel : DocController {
     bool GetFreePan() const;
     void SetFacingStepOne(bool enable);
     bool GetFacingStepOne() const;
+    // multi-column layout: fixed count (0 follows the display mode: 1 single,
+    // 2 facing / book) and the liquid mode that fits as many columns at the
+    // current zoom as the viewport holds
+    void SetColumns(int columns);
+    int GetColumns() const;
+    bool SetLiquidColumns(bool enable);
+    bool GetLiquidColumns() const;
+    int GetLayoutColumns() const;
     void SetMirror(bool enable);
     bool GetMirror() const;
     void SetPageAdjust(int brightness, int contrast);
@@ -387,6 +395,8 @@ struct DisplayModel : DocController {
 
     void BuildPagesInfo();
     float ZoomRealFromVirtualForPage(float zoomVirtual, int pageNo) const;
+    int LayoutColumnsForFit() const;
+    void UpdateLiquidColumns();
     SizeF PageSizeAfterRotation(int pageNo, bool fitToContent = false, float contentPad = 0) const;
     bool ShouldTreatLandscapeAsSpread() const;
     void BuildSpreadFlags();
@@ -507,6 +517,13 @@ struct DisplayModel : DocController {
     bool freePan = false;
     // facing / book view moves one page at a time (#6487)
     bool facingStepOne = false;
+    // View / Page Display multi-column layout. pageColumns is the explicit
+    // count (0 follows the display mode); liquidColumns picks it from the
+    // viewport width and current zoom on every layout
+    int pageColumns = 0;
+    bool liquidColumns = false;
+    // resolved liquid count from the last layout, used by row navigation
+    int liquidLayoutColumns = 1;
     // CmdToggleMirror: pages shown mirrored left to right
     bool mirror = false;
     // set by GoToNextPage() when stepping one page: GoToPage() starts the row

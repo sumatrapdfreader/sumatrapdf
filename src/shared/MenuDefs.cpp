@@ -306,6 +306,18 @@ MenuDef menuDefPageDisplay[] = {
         CmdFacingView,
     },
     {
+        TrN("Three Columns"),
+        CmdThreeColumns,
+    },
+    {
+        TrN("Four Columns"),
+        CmdFourColumns,
+    },
+    {
+        TrN("Liquid Columns"),
+        CmdToggleLiquidColumns,
+    },
+    {
         TrN("&Book View"),
         CmdBookView,
     },

@@ -878,30 +878,59 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     if (enabled) {
         displayMode = win->ctrl->GetDisplayMode();
     }
+    DisplayModel* dm = win->AsFixed();
 
     for (int id = CmdViewLayoutFirst; id <= CmdViewLayoutLast; id++) {
         MenuSetEnabled(win->menu, id, enabled);
     }
+    MenuSetEnabled(win->menu, CmdThreeColumns, enabled);
+    MenuSetEnabled(win->menu, CmdFourColumns, enabled);
+    MenuSetEnabled(win->menu, CmdToggleLiquidColumns, enabled);
 
     int id = 0;
     if (IsSingle(displayMode)) {
         id = CmdSinglePageView;
     } else if (IsFacing(displayMode)) {
         id = CmdFacingView;
+        if (dm && !dm->GetLiquidColumns()) {
+            int columns = dm->GetColumns();
+            if (columns == 3) {
+                id = CmdThreeColumns;
+            } else if (columns == 4) {
+                id = CmdFourColumns;
+            } else if (columns > 4) {
+                id = 0; // no menu item for a custom count
+            }
+        }
     } else if (IsBookView(displayMode)) {
         id = CmdBookView;
     } else {
         ReportIf(win->ctrl || DisplayMode::Automatic != displayMode);
     }
 
-    CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
+    if (id == CmdThreeColumns || id == CmdFourColumns) {
+        MenuSetChecked(win->menu, CmdSinglePageView, false);
+        MenuSetChecked(win->menu, CmdFacingView, false);
+        MenuSetChecked(win->menu, CmdBookView, false);
+        CheckMenuRadioItem(win->menu, CmdThreeColumns, CmdFourColumns, id, MF_BYCOMMAND);
+    } else if (id == 0) {
+        MenuSetChecked(win->menu, CmdSinglePageView, false);
+        MenuSetChecked(win->menu, CmdFacingView, false);
+        MenuSetChecked(win->menu, CmdBookView, false);
+        MenuSetChecked(win->menu, CmdThreeColumns, false);
+        MenuSetChecked(win->menu, CmdFourColumns, false);
+    } else {
+        CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
+        MenuSetChecked(win->menu, CmdThreeColumns, false);
+        MenuSetChecked(win->menu, CmdFourColumns, false);
+    }
+    MenuSetChecked(win->menu, CmdToggleLiquidColumns, dm && dm->GetLiquidColumns() && !IsSingle(displayMode));
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);
     MenuSetChecked(win->menu, CmdToggleNightLight, gSettings && gSettings->fixedPageUI.nightLight);
 
-    DisplayModel* dm = win->AsFixed();
     if (dm && win->CurrentTab()) {
         bool mangaMode = dm->GetDisplayR2L();
         MenuSetChecked(win->menu, CmdToggleFacingStepOne, dm->GetFacingStepOne());

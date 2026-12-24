@@ -26,6 +26,7 @@
 #include "gui/PlatformFont.h"
 #include "Settings.h"
 #include "DisplayMode.h"
+#include "DocumentLayout.h"
 #include "DocProperties.h"
 #include "DocController.h"
 #include "EngineBase.h"
@@ -1165,6 +1166,54 @@ void ToggleFacingStepOne(MainWindow* win) {
     SwitchToDisplayMode(win, IsBookView(mode) ? DisplayMode::BookView : DisplayMode::Facing);
 }
 
+// View / Page Display: 1 maps to single page, 2 to facing and 3..kMaxPageColumns
+// to a multi-column facing layout. Fixed columns turn liquid layout off.
+void SetPageColumns(MainWindow* win, int columns) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    columns = limitValue(columns, 1, kMaxPageColumns);
+    dm->SetLiquidColumns(false);
+    DisplayMode mode = dm->GetDisplayMode();
+    bool continuous = IsContinuous(mode);
+    if (columns == 1) {
+        dm->SetColumns(0);
+        SwitchToDisplayMode(win, continuous ? DisplayMode::Continuous : DisplayMode::SinglePage);
+        return;
+    }
+    if (columns == 2) {
+        dm->SetColumns(0);
+        SwitchToDisplayMode(win, continuous ? DisplayMode::ContinuousFacing : DisplayMode::Facing);
+        return;
+    }
+    dm->SetColumns(columns);
+    if (!IsFacing(mode)) {
+        SwitchToDisplayMode(win, continuous ? DisplayMode::ContinuousFacing : DisplayMode::Facing);
+    }
+}
+
+// Liquid Columns: as many pages side by side as fit in the window at the
+// current zoom. It needs a facing / multi-column layout, so single page and
+// book view switch to facing.
+void ToggleLiquidColumns(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    bool enable = !dm->GetLiquidColumns();
+    if (!enable) {
+        dm->SetLiquidColumns(false);
+        return;
+    }
+    DisplayMode mode = dm->GetDisplayMode();
+    bool continuous = IsContinuous(mode);
+    dm->SetLiquidColumns(true);
+    if (!IsFacing(mode)) {
+        SwitchToDisplayMode(win, continuous ? DisplayMode::ContinuousFacing : DisplayMode::Facing);
+    }
+}
+
 static Kind kNotifWordCount = "notifWordCount";
 constexpr int kWordCountResultTimeoutMs = 10 * 1000;
 constexpr int kWordCountProgressMs = 200;
@@ -1897,6 +1946,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleReadColumns:
             on = dm->GetReadColumns();
             return true;
+        case CmdToggleLiquidColumns:
+            on = dm->GetLiquidColumns();
+            return true;
         case CmdToggleColumnsWholePage:
             on = dm->ShowsColumnsWholePage();
             return true;
@@ -2427,6 +2479,12 @@ void ShowViewModeNotification(MainWindow* win, int cmdId) {
         viewName = Tr("Single Page");
     } else if (cmdId == CmdFacingView) {
         viewName = Tr("Facing");
+    } else if (cmdId == CmdThreeColumns) {
+        viewName = Tr("Three Columns");
+    } else if (cmdId == CmdFourColumns) {
+        viewName = Tr("Four Columns");
+    } else if (cmdId == CmdToggleLiquidColumns) {
+        viewName = Tr("Liquid Columns");
     } else if (cmdId == CmdBookView) {
         viewName = Tr("Book View");
     } else {

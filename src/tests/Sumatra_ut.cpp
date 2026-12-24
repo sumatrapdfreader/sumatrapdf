@@ -170,6 +170,7 @@ bool EbookDoc_UnitTestLinearNo();
 bool EbookDoc_UnitTestUtf16BeTwice();
 bool GumboHtmlParser_UnitTest();
 bool DisplayMode_UnitTestZoom();
+bool DocumentLayout_UnitTestColumns();
 bool ExternalViewers_UnitTestPDFXChangePaths();
 bool ExternalViewers_UnitTestExtInList();
 bool Canvas_UnitTestScrollLineAmount();
@@ -1745,6 +1746,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(EbookDoc_UnitTestUtf16BeTwice());
     utassert(GumboHtmlParser_UnitTest());
     utassert(DisplayMode_UnitTestZoom());
+    utassert(DocumentLayout_UnitTestColumns());
     utassert(ExternalViewers_UnitTestPDFXChangePaths());
     utassert(ExternalViewers_UnitTestExtInList());
     utassert(Canvas_UnitTestScrollLineAmount());

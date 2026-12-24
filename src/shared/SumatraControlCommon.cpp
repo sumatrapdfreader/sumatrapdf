@@ -1104,6 +1104,27 @@ TempStr DisplayModeResultTemp(Str action, int* exitCodeOut) {
         }
         return finish(StrL(""), 0);
     }
+    // "columns": resolved multi-column layout state, for issue #4184
+    if (str::EqI(action, StrL("columns"))) {
+        DisplayModel* dm = win->AsFixed();
+        if (!dm) {
+            return finish(StrL("ERROR not-fixed-page"), 1);
+        }
+        out.Append(fmt("OK columns=%d liquid=%d configured=%d shown=", dm->GetLayoutColumns(),
+                       dm->GetLiquidColumns() ? 1 : 0, dm->GetColumns()));
+        bool first = true;
+        for (int pageNo = 1; pageNo <= dm->PageCount(); pageNo++) {
+            if (!dm->PageShown(pageNo)) {
+                continue;
+            }
+            if (!first) {
+                out.AppendChar(',');
+            }
+            out.Append(fmt("%d", pageNo));
+            first = false;
+        }
+        return finish(StrL(""), 0);
+    }
     if (str::EqI(action, StrL("zoom-real"))) {
         return finish(fmt("OK zoomReal=%g", win->ctrl->GetZoomVirtual(true)), 0);
     }

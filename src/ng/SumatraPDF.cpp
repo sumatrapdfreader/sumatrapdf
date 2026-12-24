@@ -2326,6 +2326,8 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
             dm->SetReadColumns(fs->readColumns);
             dm->SetFreePan(fs->freePan);
             dm->SetFacingStepOne(fs->facingStepOne);
+            dm->SetColumns(fs->columns);
+            dm->SetLiquidColumns(fs->liquidColumns);
             dm->SetMirror(fs->mirror);
             dm->SetPageAdjust(fs->brightness, fs->contrast);
             EngineMupdfSetLayerStates(dm->GetEngine(), fs->layerStates);
@@ -5180,6 +5182,13 @@ void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepCont
     if (!win->IsDocLoaded()) {
         return;
     }
+    if (DisplayModel* dm = win->AsFixed()) {
+        if (IsSingle(displayMode) || IsBookView(displayMode)) {
+            // single page and book view use fixed defaults, not multi-column state
+            dm->SetLiquidColumns(false);
+            dm->SetColumns(0);
+        }
+    }
     win->ctrl->SetDisplayMode(displayMode, keepContinuous);
 }
 
@@ -7013,17 +7022,44 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdSinglePageView:
-            SwitchToDisplayMode(win, DisplayMode::SinglePage, true);
+            SetPageColumns(win, 1);
             ShowViewModeNotification(win, cmdId);
             break;
 
         case CmdFacingView:
-            SwitchToDisplayMode(win, DisplayMode::Facing, true);
+            SetPageColumns(win, 2);
             ShowViewModeNotification(win, cmdId);
             break;
 
         case CmdBookView:
+            if (DisplayModel* fixed = win->AsFixed()) {
+                fixed->SetLiquidColumns(false);
+                fixed->SetColumns(0);
+            }
             SwitchToDisplayMode(win, DisplayMode::BookView, true);
+            ShowViewModeNotification(win, cmdId);
+            break;
+
+        case CmdThreeColumns:
+            SetPageColumns(win, 3);
+            ShowViewModeNotification(win, cmdId);
+            break;
+
+        case CmdFourColumns:
+            SetPageColumns(win, 4);
+            ShowViewModeNotification(win, cmdId);
+            break;
+
+        case CmdSetColumns: {
+            int columns = GetCommandIntArg(cmd, kCmdArgN, 0);
+            if (columns >= 1) {
+                SetPageColumns(win, columns);
+            }
+            break;
+        }
+
+        case CmdToggleLiquidColumns:
+            ToggleLiquidColumns(win);
             ShowViewModeNotification(win, cmdId);
             break;
 

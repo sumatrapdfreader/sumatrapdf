@@ -3,6 +3,9 @@
 
 enum class DisplayMode;
 
+// upper bound for the explicit multi-column page layouts (View / Page Display)
+constexpr int kMaxPageColumns = 8;
+
 struct DocumentLayoutMargin {
     int top = 0;
     int right = 0;
@@ -46,6 +49,9 @@ struct DocumentLayoutParams {
     bool freePan = false;
     DocumentLayoutMargin windowMargin{};
     Size pageSpacing;
+    // pages per row in facing / multi-column layouts. 0 uses the mode's
+    // default (2 for facing / book view); single page mode is always 1
+    int columns = 0;
 };
 
 struct FacingRow {
@@ -56,6 +62,12 @@ struct FacingRow {
 
 void CollectFacingRows(Vec<FacingRow>& out, int pageCount, bool bookView, const Vec<u8>& spreadFlags);
 FacingRow FacingRowAt(int firstPage, int pageCount, bool bookView, const Vec<u8>& spreadFlags);
+// generalized multi-column versions: up to `columns` pages in a row, keeping
+// book view's lone cover page and rows with a landscape spread on their own
+FacingRow PageRowAt(int firstPage, int pageCount, int columns, bool bookView, const Vec<u8>& spreadFlags);
+void CollectPageRows(Vec<FacingRow>& out, int pageCount, int columns, bool bookView, const Vec<u8>& spreadFlags);
+// pages side by side that fit at zoom, clamped to 1..kMaxPageColumns
+int LiquidColumnCount(SizeF pageSize, float zoom, Size viewPort, const DocumentLayoutMargin& margin, int spacing);
 Size FreePanSlack(Size viewPort);
 
 struct DocumentLayout {
@@ -72,3 +84,7 @@ struct DocumentLayout {
     void Relayout(const DocumentLayoutParams& params);
     void RecalcVisibleParts();
 };
+
+#if IS_DEBUG
+bool DocumentLayout_UnitTestColumns();
+#endif
