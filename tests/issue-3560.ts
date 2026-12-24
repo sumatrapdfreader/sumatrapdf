@@ -11,7 +11,7 @@
 import { writeFileSync } from "node:fs";
 import { ControlCommand } from "./control";
 import { IS_MAC } from "./host";
-import { tmpPath, assemblePdf, USE_NG } from "./util";
+import { tmpPath, assemblePdf, USE_NG, writeAppdata } from "./util";
 import { launchControlled, killAndWait } from "./win-automation";
 import { captureWindowPixels, findChildWindow, isZoomed, moveWindow, showWindow, sleep, SW_RESTORE } from "./winapi";
 
@@ -25,19 +25,19 @@ function makePdf(): string {
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>`,
     `<< /Type /Outlines /Count 2 /First 6 0 R /Last 7 0 R >>`,
     `<< /Title (RedBoldRedBoldRedBold) /Parent 5 0 R /Next 7 0 R /Dest [3 0 R /XYZ null null null] /C [1 0 0] /F 2 >>`,
-    `<< /Title (BlueBlueBlueBlueBlue) /Parent 5 0 R /Prev 6 0 R /Dest [4 0 R /XYZ null null null] /C [0 0 1] >>`,
+    `<< /Title (BlueBlueBlueBlueBlue BlueBlueBlueBlueBlue BlueBlueBlueBlueBlue) /Parent 5 0 R /Prev 6 0 R /Dest [4 0 R /XYZ null null null] /C [0 0 1] >>`,
   ];
   return assemblePdf(objs);
 }
 
-type Tally = { red: number; blue: number };
+type Tally = { red: number; blue: number; lightBlue: number };
 type Px = { w: number; h: number; data: Uint8Array };
 type Box = { x: number; y: number; dx: number; dy: number };
 
 // count clearly red and clearly blue pixels. The right half is skipped: page
 // numbers there are drawn in the theme's accent colour.
 function countColoredText(cap: Px, box?: Box): Tally {
-  const res: Tally = { red: 0, blue: 0 };
+  const res: Tally = { red: 0, blue: 0, lightBlue: 0 };
   const x0 = Math.max(0, box?.x ?? 0);
   const y0 = Math.max(0, box?.y ?? 0);
   const x1 = Math.min(cap.w, x0 + Math.floor((box?.dx ?? cap.w) / 2));
@@ -53,8 +53,12 @@ function countColoredText(cap: Px, box?: Box): Tally {
       // are dark, and the theme's own text colours are not saturated
       if (r > 150 && g < 100 && b < 100) {
         res.red++;
-      } else if (b > 150 && r < 100 && g < 100) {
+      } else if (b >= 250 && r < 10 && g < 10) {
         res.blue++;
+      } else if (b >= 250 && r >= 94 && g >= 94 && r < 150 && g < 150) {
+        // #6758: #0000ff on black is only 2.44:1. The solid strokes should
+        // reach about #6060ff (4.61:1), still visibly blue.
+        res.lightBlue++;
       }
     }
   }
@@ -93,8 +97,14 @@ export async function testit(): Promise<void> {
   }
   const pdf = tmpPath("issue-3560.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
+  await checkColors(pdf, "Light", false);
+  await checkColors(pdf, "Dark", false);
+  await checkColors(pdf, "Dark", true);
+}
 
-  const { proc, client, frame } = await launchControlled([pdf]);
+async function checkColors(pdf: string, theme: "Light" | "Dark", wrap: boolean) {
+  const dir = writeAppdata("issue-3560", `Theme = ${theme}\nShowToc = true\nTocWrapText = ${wrap}\nSidebarDx = 275\n`);
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, pdf]);
   try {
     await client.waitForRenderIdle();
     if (isZoomed(frame)) {
@@ -105,39 +115,31 @@ export async function testit(): Promise<void> {
 
     const deadline = Date.now() + 5000;
     let tree = 0;
-    let n = { red: 0, blue: 0 };
+    let n = { red: 0, blue: 0, lightBlue: 0 };
+    const ready = () => n.red >= 40 && (theme === "Light" ? n.blue : n.lightBlue) >= 20;
     while (Date.now() < deadline) {
       if (USE_NG) {
         const colors = await ngBookmarkColors(client, frame);
         if (colors) {
           tree = frame;
           n = colors;
-          if (n.red >= 40 && n.blue >= 40) {
-            break;
-          }
         }
       } else {
         tree = findChildWindow(frame, "SysTreeView32");
         if (tree) {
           n = treeColors(tree);
-          if (n.red >= 40 && n.blue >= 40) {
-            break;
-          }
         }
       }
+      if (ready()) break;
       await sleep(40);
     }
     if (!tree) {
       throw new Error("the bookmarks tree did not appear");
     }
-    // each title is a long word, so the coloured glyphs are hundreds of pixels
-    if (n.red < 40) {
-      throw new Error(`the bold red bookmark is not red (${n.red} red px, ${n.blue} blue px)`);
+    if (!ready() || (theme === "Dark" && n.blue >= 20)) {
+      throw new Error(`unexpected bookmark colors in ${theme} (wrap=${wrap}): ${JSON.stringify(n)}`);
     }
-    if (n.blue < 40) {
-      throw new Error(`the blue bookmark is not blue (${n.red} red px, ${n.blue} blue px)`);
-    }
-    console.log(`  outline colors reach the bookmarks tree: ${n.red} red px, ${n.blue} blue px ✓`);
+    console.log(`  ${theme} (wrap=${wrap}): ${JSON.stringify(n)}`);
   } finally {
     client.close();
     await killAndWait(proc);

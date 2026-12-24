@@ -918,10 +918,7 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
     bool hasFocus = isTreeSelected && (GetFocus() == tv->hwnd);
     Color bgCol, txtCol;
     ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
-    // Per-bookmark color from the document (when not the focused selection).
-    if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
-        txtCol = tocItem->color;
-    }
+    txtCol = TocItemTextColor(tocItem, bgCol, txtCol, hasFocus);
 
     // check win->ctrl directly, not IsDocLoaded(): a paint can arrive while
     // win->ctrl and CurrentTab()->ctrl transiently disagree (tab close/switch,
@@ -1060,20 +1057,16 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
         bool hasFocus = isTreeSelected && (GetFocus() == tv->hwnd);
 
         LRESULT res = 0;
-        if (isSelected) {
-            // Theme-aware selection fill/text; strip CDIS_SELECTED so Explorer
-            // theme does not paint a light inactive selection over dark text.
+        if (isSelected || tocItem->color != kColorUnset) {
             Color bgCol, txtCol;
-            ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, true, hasFocus, &bgCol, &txtCol);
-            if (!(isTreeSelected && hasFocus) && tocItem->color != kColorUnset) {
-                txtCol = tocItem->color;
+            ResolveTreeFilterItemColors(tv->bgColor, tv->textColor, isSelected, hasFocus, &bgCol, &txtCol);
+            tvcd->clrText = TocItemTextColor(tocItem, bgCol, txtCol, hasFocus);
+            if (isSelected) {
+                // Keep Explorer from painting a light inactive selection over dark text.
+                tvcd->clrTextBk = bgCol;
+                cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS);
+                res |= CDRF_NEWFONT;
             }
-            tvcd->clrText = txtCol;
-            tvcd->clrTextBk = bgCol;
-            cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS);
-            res |= CDRF_NEWFONT;
-        } else if (tocItem->color != kColorUnset) {
-            tvcd->clrText = tocItem->color;
         }
         if (tocItem->fontFlags != 0) {
             UpdateFont(cd->hdc, tocItem->fontFlags);

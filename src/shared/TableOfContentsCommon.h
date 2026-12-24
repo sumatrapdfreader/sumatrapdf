@@ -32,6 +32,7 @@ GoToTocLinkData* NewGoToTocLinkData(MainWindow* win, TocItem* tocItem, bool sele
 void CollectTocItemsOnPage(TreeModel* tm, int pageNo, Vec<TocItem*>& out);
 bool TocMatchingItemsContains(const Vec<TocItem*>& items, TocItem* item);
 bool TocMatchingItemsEq(const Vec<TocItem*>& a, const Vec<TocItem*>& b);
+Color TocItemTextColor(const TocItem* item, Color bg, Color text, bool focusedSelection);
 void GetLeftRightCounts(TocItem* node, int& l2r, int& r2l);
 void SetInitialExpandState(TocItem* item, Vec<int>& tocState);
 void AddFavoriteFromToc(MainWindow* win, TocItem* dti);

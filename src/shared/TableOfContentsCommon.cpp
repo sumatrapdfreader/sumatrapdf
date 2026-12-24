@@ -586,6 +586,18 @@ static bool isRightToLeftChar(WCHAR c) {
     );
 }
 
+// Keep the document's hue when possible, but respect system selection and
+// high-contrast colors. Resolve at paint time so a theme change takes effect.
+Color TocItemTextColor(const TocItem* item, Color bg, Color text, bool focusedSelection) {
+    if (item->color == kColorUnset || focusedSelection || ThemeUsesHighContrastColors()) {
+        return text;
+    }
+    if (IsSpecialColor(bg)) {
+        bg = ThemeControlBackgroundColor();
+    }
+    return EnsureContrastRatio(item->color, bg, 4.5f);
+}
+
 void GetLeftRightCounts(TocItem* node, int& l2r, int& r2l) {
 next:
     if (!node || node->id == kTocAttachmentsGroupId) {

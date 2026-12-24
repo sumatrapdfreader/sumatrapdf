@@ -2689,9 +2689,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
     }
     Color bgCol, txtCol;
     TreeRowColors(isSel || isMatch, isSel && u->hasFocus, &bgCol, &txtCol);
-    if (!(isSel && u->hasFocus) && item->color != kColorUnset) {
-        txtCol = item->color;
-    }
+    txtCol = TocItemTextColor(item, bgCol, txtCol, isSel && u->hasFocus);
     row->Child(RowChevron(cx, item->child != nullptr, item->IsExpanded(), txtCol, ui->tocRtl));
     gp::El* labelBox = TreeRowLabelBox(cx, row, bgCol, ui->tocRtl);
     gp::Rgba fg = ToGpui(txtCol);
