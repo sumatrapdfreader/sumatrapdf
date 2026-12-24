@@ -372,6 +372,7 @@ import { testit as lazyTabSelectPaint } from "./lazy-tab-select-paint.ts";
 import { testit as pendingTabFreedSessionState } from "./pending-tab-freed-session-state.ts";
 import { testit as formJsNoStderr } from "./form-js-no-stderr.ts";
 import { testit as closeTabDuringPlacement } from "./close-tab-during-placement.ts";
+import { testit as migrateTabDuringPlacement } from "./migrate-tab-during-placement.ts";
 import { testit as closeTabDuringContentEdit } from "./close-tab-during-content-edit.ts";
 import { testit as toggleZoomFailedTab } from "./toggle-zoom-failed-tab.ts";
 import { testit as restoreChmMissingTab } from "./restore-chm-missing-tab.ts";
@@ -855,6 +856,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6232", issue6232],
   ["text-snippets", textSnippets],
   ["close-tab-during-placement", closeTabDuringPlacement],
+  ["migrate-tab-during-placement", migrateTabDuringPlacement],
   ["close-tab-during-content-edit", closeTabDuringContentEdit],
   ["app-unit-tests", appUnitTests],
   parallelTest("jbig2-resize-overflow"),
