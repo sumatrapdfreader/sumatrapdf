@@ -43883,6 +43883,12 @@ float TextLayoutBaseline(TextLayout* tl);
 
 #line 1 "src/gpui/paint_backend.h"
 
+#if GPUI_OS_WINDOWS && defined(_M_X64) && !defined(_M_ARM64EC)
+#define GPUI_PAINT_SSE2 1
+#elif GPUI_OS_MAC && defined(__aarch64__)
+#define GPUI_PAINT_NEON 1
+#endif
+
 #if GPUI_OS_WINDOWS
 struct ID2D1Bitmap;
 #elif GPUI_OS_LINUX
