@@ -131,6 +131,7 @@ bool SmoothScrollStep(MainWindow* win, double dtMs) {
     }
 
     int target = win->scrollTargetY;
+    bool scrollingDown = target > win->scrollAnimY;
     dtMs = limitValue(dtMs, 0.0, kSmoothScrollMaxStepMs);
     SmoothScrollMotion(win->scrollAnimY, win->scrollAnimVelocity, (double)target, dtMs);
     bool done = fabs((double)target - win->scrollAnimY) < kSmoothScrollSnapPx &&
@@ -143,6 +144,10 @@ bool SmoothScrollStep(MainWindow* win, double dtMs) {
     }
     if (done) {
         StopSmoothScroll(win);
+        // The input handler checked before the animated view reached the bottom.
+        if (scrollingDown && dm->IsAtDocumentEnd()) {
+            OnDocumentVerticalScrollIntent(win, true);
+        }
     }
     return done;
 }

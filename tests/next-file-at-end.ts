@@ -13,6 +13,42 @@ async function hint(client: ControlClient): Promise<string> {
   return String(text).trim();
 }
 
+async function checkLastPage(smooth: boolean): Promise<void> {
+  // Fit Page leaves only blank padding below the page. At 200% a single
+  // animated line scroll should reach the bottom without a second input.
+  const settings = smooth
+    ? "DefaultZoom = 200\nSmoothScroll = true\nScrollLineAmount = 10000"
+    : "DefaultZoom = fit page\nPaddingAfterLastPage = true";
+  const dir = writeAppdata("next-file-at-end", "DefaultDisplayMode = continuous\n" + settings + "\n");
+  for (const f of ["a.pdf", "b.pdf"]) {
+    writeFileSync(join(dir, f), makePdf(3, 612, 0, 0), "latin1");
+  }
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, join(dir, "a.pdf")]);
+  try {
+    await client.waitForRenderIdle();
+    sendCommand(frame, cmdId("CmdGoToLastPage"));
+    await client.waitForRenderIdle();
+    if (smooth) {
+      if (await hint(client)) throw new Error("hint before reaching the bottom of the last page");
+      sendCommand(frame, cmdId("CmdScrollDown"));
+    }
+    await pollUntil(
+      () => hint(client),
+      (m) => m.includes("b.pdf"),
+      { error: (m) => `missing hint at last page (smooth=${smooth}): '${m}'` },
+    );
+    sendCommand(frame, cmdId("CmdGoToFirstPage"));
+    await pollUntil(
+      () => hint(client),
+      (m) => !m,
+      { error: (m) => `hint still visible on first page: '${m}'` },
+    );
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 async function run(presenting: boolean, enabled: boolean): Promise<void> {
   const mode = presenting ? "presentation" : "reading";
   // Leave room for page margins so the one-page document is already at its end.
@@ -65,6 +101,8 @@ async function run(presenting: boolean, enabled: boolean): Promise<void> {
 }
 
 export async function testit(): Promise<void> {
+  await checkLastPage(false);
+  await checkLastPage(true);
   await run(false, true);
   await run(true, true);
   await run(false, false);

@@ -3689,10 +3689,21 @@ bool DisplayModel::GoToNextPage(bool keepViewOffset) {
     return true;
 }
 
-// true when the view is at the bottom and GoToNextPage would fail
+// The next-file hint doesn't require scrolling through trailing blank space.
 bool DisplayModel::IsAtDocumentEnd() const {
     if (!AtContentEdge(1)) {
-        return false;
+        if (!IsContinuous(GetDisplayMode()) || ScrollFollowsRotation() || PageCount() < 1) {
+            return false;
+        }
+        // Fit Page can leave a few pixels of margin below the viewport.
+        // PaddingAfterLastPage can leave much more. Check both pages of a spread.
+        int last = PageCount();
+        for (int i = FirstPageInRow(last); i <= last; i++) {
+            PageInfo* pi = GetPageInfo(i);
+            if (!pi || !pi->isShown || pi->pos.dy <= 0 || pi->pos.y + pi->pos.dy > viewPort.y + viewPort.dy) {
+                return false;
+            }
+        }
     }
     if (engine && engine->HasChapters()) {
         // mirrors GoToNextPage()'s chaptered check: NextLocation() returns its
