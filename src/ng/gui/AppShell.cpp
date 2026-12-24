@@ -3469,12 +3469,10 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
             return;
         }
     }
-    // orig translates accelerators before its Esc handling, so a Shift + Esc
-    // shortcut (e.g. CmdMinimizeWindow, #6491) runs instead
-    bool escShortcut =
-        (ev->shift || ev->ctrl || ev->alt) &&
-        SafeAcceleratorCmd((u16)ev->vk, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) != 0;
-    if (ev->vk == VK_ESCAPE && !escShortcut) {
+    // Let bound shortcuts run before the usual Esc handling, including bare
+    // Esc bound to CmdExit (#6761) and Shift + Esc to minimize (#6491).
+    if (ev->vk == VK_ESCAPE &&
+        SafeAcceleratorCmd(VK_ESCAPE, ev->ctrl, ev->shift, ev->alt, ev->platform, GetMarkupSelection(win)) == 0) {
         if (IsFormFieldEditActive()) {
             CommitFormFieldEdit(false);
         } else if (ContentEditIsEditing(win)) {

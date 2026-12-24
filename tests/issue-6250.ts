@@ -5,9 +5,9 @@ import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control";
 import { IS_MAC } from "./host";
-import { pollUntil, ROOT, runStandalone, tmpPath } from "./util";
+import { pollUntil, ROOT, runStandalone, tmpPath, writeAppdata } from "./util";
 import { getFocusedHwnd, isWindowVisible, postMessage, WM_KEYDOWN } from "./winapi";
-import { killAndWait, launchControlled } from "./win-automation";
+import { killAndWait, launchControlled, waitForExit } from "./win-automation";
 
 const VK_ESCAPE = 0x1b;
 const SRC_PDF = join(ROOT, "ext", "a-zlib", "zlib.3.pdf");
@@ -62,6 +62,35 @@ async function escLeavesMode(client: ControlClient, frame: number, action: strin
   }
 }
 
+// #6761: an explicit Esc shortcut takes precedence over leaving fullscreen.
+async function checkEscShortcut(): Promise<void> {
+  const dir = writeAppdata(
+    "issue-6761",
+    `EscToExit = false
+Shortcuts [
+  [
+    Cmd = CmdExit
+    Key = Esc
+  ]
+]
+`,
+  );
+  const { proc, client, frame } = await launchControlled(["-appdata", dir, SRC_PDF]);
+  try {
+    await client.waitForRenderIdle();
+    if (!(await displayMode(client, "fullscreen")).fullscreen) {
+      throw new Error("issue-6761: could not enter fullscreen");
+    }
+    pressEsc(frame);
+    if (!(await waitForExit(proc)) || proc.exitCode !== 0) {
+      throw new Error("issue-6761: Esc bound to CmdExit did not quit cleanly from fullscreen");
+    }
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 export async function testit(): Promise<void> {
   const appData = tmpPath("issue-6250");
   rmSync(appData, { recursive: true, force: true });
@@ -94,6 +123,7 @@ export async function testit(): Promise<void> {
     client.close();
     await killAndWait(proc);
   }
+  await checkEscShortcut();
 }
 
 if (import.meta.main) {
