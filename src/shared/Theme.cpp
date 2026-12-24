@@ -39,7 +39,7 @@ static Str themesTxt = StrL(R"(Themes [
         InactiveTabBackgroundColor = #e6e6e6
         LinkColor = #0020a0
         DisabledTextColor = #808080
-        DarkerTextColor = #404040
+        DarkerTextColor = #696969
         HotBackgroundColor = #e8e8e8
         EdgeColor = #c0c0c0
         HotEdgeColor = #808080
@@ -79,7 +79,7 @@ static Str themesTxt = StrL(R"(Themes [
         InactiveTabBackgroundColor = #e6dcc5
         LinkColor = #0020a0
         DisabledTextColor = #8a8578
-        DarkerTextColor = #5c574c
+        DarkerTextColor = #70695d
         HotBackgroundColor = #e8e2d4
         EdgeColor = #c9c2b0
         HotEdgeColor = #8a8578
@@ -152,14 +152,14 @@ static Str themesTxt = StrL(R"(Themes [
     ]
     [
         Name = Solarized Dark
-        TextColor = #839496
+        TextColor = #b1c3c4
         BackgroundColor = #002b36
         ControlBackgroundColor = #073642
         ActiveTabBackgroundColor = #073642
         InactiveTabBackgroundColor = #5b0c6f
         LinkColor = #268bd2
         DisabledTextColor = #586e75
-        DarkerTextColor = #657b83
+        DarkerTextColor = #879da4
         HotBackgroundColor = #0a4a58
         EdgeColor = #586e75
         HotEdgeColor = #839496
@@ -379,7 +379,7 @@ static Str themesTxt = StrL(R"(Themes [
         InactiveTabBackgroundColor = #2b2b3b
         LinkColor = #7aa2f7
         DisabledTextColor = #565f89
-        DarkerTextColor = #a9b1d6
+        DarkerTextColor = #939dbf
         HotBackgroundColor = #292e42
         EdgeColor = #3b4261
         HotEdgeColor = #7dcfff
@@ -439,7 +439,7 @@ static Str themesTxt = StrL(R"(Themes [
         InactiveTabBackgroundColor = #261f37
         LinkColor = #59c2ff
         DisabledTextColor = #565b66
-        DarkerTextColor = #acb6bf
+        DarkerTextColor = #909ca8
         HotBackgroundColor = #1b2733
         EdgeColor = #1b2733
         HotEdgeColor = #e6b450
@@ -1062,7 +1062,7 @@ constexpr float kMinSecondaryTextContrast = 4.5f;
 constexpr float kMinDisabledTextContrast = 3.f;
 
 // a theme's muted color lifted to `minRatio` against the dialog background, but
-// never past the theme's own text (Solarized Dark's text is only 4.1)
+// never past the theme's own text
 static Color WithMinContrast(Color col, float minRatio) {
     Color bg = ThemeWindowControlBackgroundColor();
     float textRatio = ContrastRatio(ThemeWindowTextColor(), bg);

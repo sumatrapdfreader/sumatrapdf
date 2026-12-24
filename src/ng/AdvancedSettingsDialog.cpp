@@ -812,12 +812,16 @@ static gp::El* AdvSettingRow(gp::Ctx* cx, int i, float valDx, Color colBg, Color
                        ->Bg(ToGpui(swatch))
                        ->Border(1, ToGpui(ThemeEdgeColor())));
     }
-    Color valCol = SettingDiffersFromDefault(item) ? colText : colMuted;
-    val->Child(gp::TextEl(cx->a, GpuiDup(cx->a, FormatSettingValueTemp(item)))
-                   ->Font(kAdvTextFontPx)
-                   ->Fg(ToGpui(valCol))
-                   ->Truncate()
-                   ->MinW(0));
+    bool customized = SettingDiffersFromDefault(item);
+    auto* value = gp::TextEl(cx->a, GpuiDup(cx->a, FormatSettingValueTemp(item)))
+                      ->Font(kAdvTextFontPx)
+                      ->Fg(ToGpui(customized ? colText : colMuted))
+                      ->Truncate()
+                      ->MinW(0);
+    if (customized) {
+        value->Bold();
+    }
+    val->Child(value);
     row->Child(val);
     return row;
 }
@@ -848,7 +852,7 @@ static gp::El* AdvList(gp::Ctx* cx, float viewDy, float rowDx) {
     rows->valDx = AdvValueDx(rowDx - 2 * kAdvInsetDx);
     rows->colBg = ThemeWindowControlBackgroundColor();
     rows->colText = ThemeWindowTextColor();
-    rows->colMuted = ThemeWindowTextDisabledColor();
+    rows->colMuted = ThemeWindowDarkerTextColor();
     return VirtualRows(cx, GStrL("adv-list"), n, kAdvRowDy, 0, gAdv.scrollY, AdvListRow, rows)
         ->W(gp::kFill)
         ->OnScroll(gp::ListenTo(gAdvView, &AdvancedSettingsView::OnScroll));
@@ -856,7 +860,7 @@ static gp::El* AdvList(gp::Ctx* cx, float viewDy, float rowDx) {
 
 // the filter line: a bare input with the count at its right end
 static gp::El* AdvQueryLine(gp::Ctx* cx) {
-    Color colMuted = ThemeWindowTextDisabledColor();
+    Color colMuted = ThemeWindowDarkerTextColor();
     TempStr count = AdvSettingsCountTemp(CountSettingRows(gAdv.rows), len(gAdv.items));
     return gp::Div(cx->a)
         ->FlexRow()
@@ -878,7 +882,7 @@ static gp::El* AdvQueryLine(gp::Ctx* cx) {
 // the help strip: the selected setting's name and default over its doc comment
 static gp::El* AdvHelpStrip(gp::Ctx* cx) {
     Color colText = ThemeWindowTextColor();
-    Color colMuted = ThemeWindowTextDisabledColor();
+    Color colMuted = ThemeWindowDarkerTextColor();
     SettingItem* item = RowItem(gAdv.sel);
     gp::El* head = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->ItemsCenter()->Gap(kAdvPadDx)->Shrink0();
     head->Child(gp::TextEl(cx->a, GpuiDup(cx->a, item ? item->name : Str{}))
@@ -970,7 +974,7 @@ static void AdvFitFooter(gp::Ctx* cx) {
 static gp::El* AdvFooter(gp::Ctx* cx) {
     AdvFitFooter(cx);
     Color colText = ThemeWindowTextColor();
-    Color colMuted = ThemeWindowTextDisabledColor();
+    Color colMuted = ThemeWindowDarkerTextColor();
     gp::El* row = gp::Div(cx->a)
                       ->FlexRow()
                       ->W(gp::kFill)

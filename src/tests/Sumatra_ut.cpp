@@ -323,12 +323,11 @@ static void GhostButtonDisabledTest() {
         Color enabled = b.TextColor(bg);
         b.SetFlag(vwfEnabled, false);
         Color disabled = b.TextColor(bg);
-        // Solarized Dark's own text and disabled colors are only ~24 apart
         float delta = GetLightness(enabled) - GetLightness(disabled);
         utassert(delta > 20 || delta < -20);
 
         // secondary text (dialog labels, hints) and disabled text stay readable;
-        // neither has to beat the theme's own text (Solarized Dark's is 4.1)
+        // neither has to beat the theme's own text
         Color ctlBg = ThemeWindowControlBackgroundColor();
         float textRatio = ContrastRatio(ThemeWindowTextColor(), ctlBg);
         utassert(ContrastRatio(ThemeWindowDarkerTextColor(), ctlBg) >= std::min(4.5f, textRatio) - 0.05f);

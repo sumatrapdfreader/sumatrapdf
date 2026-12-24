@@ -389,10 +389,14 @@ void AdvancedSettingsWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
         return;
     }
 
-    // the value: muted when it is the default, the text color when not. A
-    // color setting gets a swatch, an unsaved edit a yellow dot, before it
+    // Weight distinguishes customized values even in high contrast. The dot
+    // below marks an unsaved edit, including a reset to the default.
     TempStr val = FormatSettingValueTemp(item);
-    Color valCol = SettingDiffersFromDefault(item) ? colText : colMuted;
+    bool customized = SettingDiffersFromDefault(item);
+    if (customized) {
+        font = fontBold;
+    }
+    Color valCol = customized ? colText : colMuted;
     int valDx = std::min(gfx->MeasureText(val, font).dx, rcVal.dx);
     Rect r = rcVal;
     r.dx = valDx;
