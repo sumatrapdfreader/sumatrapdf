@@ -120,8 +120,47 @@ void DeleteAppTools() {
     gAppDataDir = {};
 }
 
+// crash reports from one machine: the default dir normalized to '' (LastError
+// 0x12). Repeat path::NormalizeTemp's steps to see which one fails.
+static void LogEmptyNormalizedDir(Str orig) {
+    TempWStr ws = ToWStrTemp(orig);
+    logf("SetAppDataDir: '%s' (len %d) normalized to '', wide len %d\n", orig, len(orig), len(ws));
+    if (len(ws) == 0) {
+        return;
+    }
+    WCHAR* pathZ = CWStrTemp(ws);
+    SetLastError(0);
+    DWORD cch = GetFullPathNameW(pathZ, 0, nullptr, nullptr);
+    DWORD err = GetLastError();
+    logf("  GetFullPathNameW size: %d, err: %d\n", (int)cch, (int)err);
+    if (!cch) {
+        return;
+    }
+    WCHAR* full = AllocArrayTemp<WCHAR>((int)cch);
+    SetLastError(0);
+    DWORD n = GetFullPathNameW(pathZ, cch, full, nullptr);
+    err = GetLastError();
+    logf("  GetFullPathNameW: %d, err: %d, '%s'\n", (int)n, (int)err, ToUtf8Temp(WStr(full, (int)n)));
+    SetLastError(0);
+    cch = GetLongPathNameW(full, nullptr, 0);
+    err = GetLastError();
+    logf("  GetLongPathNameW size: %d, err: %d\n", (int)cch, (int)err);
+    if (cch > 0) {
+        WCHAR* longBuf = AllocArrayTemp<WCHAR>((int)cch);
+        SetLastError(0);
+        n = GetLongPathNameW(full, longBuf, cch);
+        err = GetLastError();
+        TempStr longPath = n > 0 && n < cch ? ToUtf8Temp(WStr(longBuf, (int)n)) : TempStr{};
+        logf("  GetLongPathNameW: %d, err: %d, '%s'\n", (int)n, (int)err, longPath);
+    }
+}
+
 void SetAppDataDir(Str dir) {
+    Str orig = dir;
     dir = path::NormalizeTemp(dir);
+    if (len(dir) == 0 && len(orig) > 0) {
+        LogEmptyNormalizedDir(orig);
+    }
     // don't try to create root directories like d:\ (CreateAll would fail)
     bool isRootDir = len(dir) == 3 && dir.s[1] == ':' && dir.s[2] == '\\';
     if (!isRootDir) {
