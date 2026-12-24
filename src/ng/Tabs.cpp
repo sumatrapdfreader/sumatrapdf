@@ -135,6 +135,10 @@ void SaveCurrentWindowTab(MainWindow* win) {
     // the tab (HideFindBar also drops the cached results so the next tab can't
     // show or navigate into the old document's matches)
     HideFindBar(win);
+    CloseConfigureView(win);
+    if (DisplayModel* dm = win->AsFixed()) {
+        AtomicBoolSet(&dm->backgroundTab, true);
+    }
     HideSelectionToolbar(win);
     ReadingAutoScrollHideBar(win);
     ReadingBarCancelDrag(win);
@@ -167,6 +171,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     StripGroupOnSelected(win, tab);
     CloseMeasurement(win);
     ExitContentEdit(win);
+    CloseConfigureView(win);
     // as orig: the modes hold page positions of the outgoing document; end them
     // while win->ctrl is still that document
     if (win->currentTabTemp && win->currentTabTemp != tab) {
@@ -192,6 +197,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     win->ctrl = tab->ctrl;
     // as orig: the incoming document takes the window's presentation / F11 layout
     if (DisplayModel* dm = tab->AsFixed()) {
+        AtomicBoolSet(&dm->backgroundTab, false);
         if (dm->InPresentation() != win->InPresentation()) {
             dm->SetInPresentation(win->InPresentation());
         } else if (win->IsFullScreen()) {
@@ -353,6 +359,9 @@ void RemoveTab(WindowTab* tab) {
     if (idx < 0) {
         // a nested close already took this tab out of the strip
         return;
+    }
+    if (IsCurrentTab(win, tab)) {
+        CloseConfigureView(win);
     }
     UpdateTabFileDisplayStateForTab(tab);
     RemoveNotificationsForTab(tab);

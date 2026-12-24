@@ -43,6 +43,7 @@
 #include "HomePage.h"
 #include "AppTools.h"
 #include "Tabs.h"
+#include "SumatraDialogs.h"
 #include "MenuDefs.h"
 #include "TabsCommon.h"
 #include "StripGroups.h"
@@ -145,6 +146,9 @@ void RemoveTab(WindowTab* tab) {
     if (idx < 0) {
         // nested close already took this tab out of the strip (DDE CloseAllTabs)
         return;
+    }
+    if (IsCurrentTab(win, tab)) {
+        CloseConfigureView(win);
     }
     UpdateTabFileDisplayStateForTab(tab);
     VecRemove(*win->tabSelectionHistory, tab);
@@ -700,6 +704,10 @@ void SaveCurrentWindowTab(MainWindow* win) {
     // results so the next tab can't show or navigate into the old document's
     // matches)
     HideFindBar(win);
+    CloseConfigureView(win);
+    if (DisplayModel* dm = win->AsFixed()) {
+        AtomicBoolSet(&dm->backgroundTab, true);
+    }
     HideSelectionToolbar(win);
     ReadingAutoScrollHideBar(win);
     ReadingBarCancelDrag(win);

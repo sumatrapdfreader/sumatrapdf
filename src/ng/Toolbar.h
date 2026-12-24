@@ -21,6 +21,7 @@ struct MainWindow;
 // the gpui view entity of the toolbar; defined in Toolbar.cpp because this
 // header is included by files that don't have gpui.h
 struct ToolbarUI;
+struct ConfigureViewPanel;
 
 // delay before the overlay toolbar hides after the mouse moves away
 constexpr int kDelayToolbarHide = 500;
@@ -57,6 +58,7 @@ struct Toolbar {
     // resting on and how long is left before it opens. The anchor is the
     // button it opened on: Zoom In and Zoom Out share one strip, and it stays
     // put when the mouse crosses between them.
+    ConfigureViewPanel* viewPopup = nullptr;
     int hoverCmdId = 0;
     int hoverAnchorCmdId = 0;
     // increments each time a drop-down opens, so a test can tell a new one

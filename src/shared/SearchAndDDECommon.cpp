@@ -841,7 +841,8 @@ static Str HandleSetViewCmd(HWND hwnd, Str cmd, bool* ack) {
 #endif
     DisplayMode mode = DisplayModeFromString(viewModeOwned, DisplayMode::Automatic);
     if (mode != DisplayMode::Automatic) {
-        SwitchToDisplayMode(win, mode);
+        // facing means two pages, not the columns remembered for the file
+        SwitchPageLayout(win, mode, 0, false);
     }
 
     // a zoom of 0 means "keep the current zoom". Re-applying a fit zoom (-1/-2/-3)

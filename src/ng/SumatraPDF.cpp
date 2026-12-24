@@ -1301,6 +1301,8 @@ static void ReloadTabDocument(MainWindow* win, WindowTab* tab, bool autoRefresh,
 
     // the annotation UI holds Annotation* into the engine that is about to go
     CloseAnnotationUiForTab(tab);
+    // before the state is saved, which must not have a previewed layout
+    CloseConfigureView(win);
 
     // remember where we are before the controller is replaced. LoadDocument
     // reads it back out of the file history.
@@ -2324,6 +2326,8 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
             dm->SetReadColumns(fs->readColumns);
             dm->SetFreePan(fs->freePan);
             dm->SetFacingStepOne(fs->facingStepOne);
+            dm->SetColumns(fs->columns);
+            dm->SetAutomaticColumns(fs->automaticColumns);
             dm->SetMirror(fs->mirror);
             dm->SetPageAdjust(fs->brightness, fs->contrast);
             EngineMupdfSetLayerStates(dm->GetEngine(), fs->layerStates);
@@ -4693,6 +4697,8 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
         return;
     }
     win->isClosePending = false;
+    // Undo live layout previews before saving the closed window or session.
+    CloseConfigureView(win);
     win->isBeingClosed = true;
     logf("CloseWindow: 0x%p, %d windows open\n", win, len(gWindows));
     for (WindowTab* tab : win->Tabs()) {
@@ -5174,13 +5180,6 @@ void SetTocVisibility(MainWindow* win, bool tocVisible, SidebarResizeFrame resiz
 
 // --- view and zoom ----------------------------------------------------------
 
-void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepContinuous) {
-    if (!win->IsDocLoaded()) {
-        return;
-    }
-    win->ctrl->SetDisplayMode(displayMode, keepContinuous);
-}
-
 // if pt is given, it's a position on the canvas that we try to keep put
 void SmartZoom(MainWindow* win, float factor, Point* pt, bool) {
     if (!win->IsDocLoaded()) {
@@ -5206,6 +5205,10 @@ static void ChangeZoomLevel(MainWindow* win, float newZoom, bool pagesContinuous
     if (mode != newMode || zoom != newZoom) {
         float prevZoom = tab->prevZoomVirtual;
         DisplayMode prevMode = tab->prevDisplayMode;
+        // SwitchToDisplayMode() to a single page mode resets the columns
+        DisplayModel* dm = win->AsFixed();
+        int columns = dm ? dm->GetColumns() : 0;
+        bool automaticColumns = dm && dm->GetAutomaticColumns();
         if (mode != newMode) {
             SwitchToDisplayMode(win, newMode);
         }
@@ -5214,14 +5217,18 @@ static void ChangeZoomLevel(MainWindow* win, float newZoom, bool pagesContinuous
         if (kInvalidZoom == prevZoom) {
             tab->prevZoomVirtual = zoom;
             tab->prevDisplayMode = mode;
+            tab->prevColumns = columns;
+            tab->prevAutomaticColumns = automaticColumns;
         } else {
             tab->prevZoomVirtual = prevZoom;
             tab->prevDisplayMode = prevMode;
         }
     } else if (tab->prevZoomVirtual != kInvalidZoom) {
         float prevZoom = tab->prevZoomVirtual;
-        SwitchToDisplayMode(win, tab->prevDisplayMode);
+        SwitchPageLayout(win, tab->prevDisplayMode, tab->prevColumns, tab->prevAutomaticColumns);
         SmartZoom(win, prevZoom, nullptr, true);
+        // the next use remembers the layout it replaces, not this one
+        tab->prevZoomVirtual = kInvalidZoom;
     }
 }
 
@@ -6050,7 +6057,8 @@ static void ApplyStartupViewFlags(const Flags& flags, MainWindow* win) {
         win->ctrl->GoToPage(flags.pageNumber, false);
     }
     if (flags.startView != DisplayMode::Automatic) {
-        SwitchToDisplayMode(win, flags.startView);
+        // facing means two pages, not the columns remembered for the file
+        SwitchPageLayout(win, flags.startView, 0, false);
     }
     if (flags.startZoom != kInvalidZoom) {
         SmartZoom(win, flags.startZoom, nullptr, false);
@@ -7011,17 +7019,35 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdSinglePageView:
-            SwitchToDisplayMode(win, DisplayMode::SinglePage, true);
+            SetPageColumns(win, 1);
             ShowViewModeNotification(win, cmdId);
             break;
 
         case CmdFacingView:
-            SwitchToDisplayMode(win, DisplayMode::Facing, true);
+            SetPageColumns(win, 2);
             ShowViewModeNotification(win, cmdId);
             break;
 
         case CmdBookView:
             SwitchToDisplayMode(win, DisplayMode::BookView, true);
+            ShowViewModeNotification(win, cmdId);
+            break;
+
+        case CmdSetColumns: {
+            int columns = GetCommandIntArg(cmd, kCmdArgN, 0);
+            if (columns >= 1) {
+                SetPageColumns(win, columns);
+                ShowViewModeNotification(win, cmdId);
+            }
+            break;
+        }
+
+        case CmdConfigureView:
+            ShowConfigureViewDialog(win);
+            break;
+
+        case CmdToggleAutomaticColumns:
+            ToggleAutomaticColumns(win);
             ShowViewModeNotification(win, cmdId);
             break;
 

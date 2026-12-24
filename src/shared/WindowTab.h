@@ -180,6 +180,8 @@ struct WindowTab {
     // previous View settings, needed when unchecking the Fit Width/Page toolbar buttons
     float prevZoomVirtual{kInvalidZoom};
     DisplayMode prevDisplayMode{DisplayMode::Automatic};
+    int prevColumns = 0;
+    bool prevAutomaticColumns = false;
     // per-document background color from FileState; kColorUnset = use default
     Color bgColor = kColorUnset;
     // per-document tab color from FileState; kColorUnset = use default

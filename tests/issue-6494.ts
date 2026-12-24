@@ -10,7 +10,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, withControlledSumatra, type ControlClient } from "./control.ts";
-import { EXE, makeTopBottomPdf, runStandalone, tmpPath } from "./util.ts";
+import { EXE, makePng, makeZip, makeTopBottomPdf, runStandalone, tmpPath } from "./util.ts";
 import { sleep } from "./winapi.ts";
 
 type Rc = { x: number; y: number; dx: number; dy: number };
@@ -120,6 +120,22 @@ export async function testit(): Promise<void> {
     if (!inside || Math.abs(b.canvas.dy - canvasDy) > 1) {
       throw new Error(`issue-6494: bottom-overlay: the bar isn't over the canvas: ${JSON.stringify(b)}`);
     }
+  });
+
+  const comic = tmpPath("issue-6494-columns.cbz");
+  const images = Array.from({ length: 6 }, (_, i) => ({
+    name: `page${i + 1}.png`,
+    data: makePng(200, 300, [10, 30, 50]),
+  }));
+  writeFileSync(comic, makeZip(images));
+  await withMode("bottom", comic, async (client) => {
+    await invoke(client, "CmdSetColumns 4");
+    await invoke(client, "CmdZoomFitPage");
+    await waitBar(
+      client,
+      "all four images in the row",
+      (b) => /page1.png.*page2.png.*page3.png.*page4.png/.test(b.right) && !b.right.includes("page5.png"),
+    );
   });
 
   // what the bar says about other formats

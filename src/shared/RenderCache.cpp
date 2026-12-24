@@ -3,6 +3,9 @@
 
 #include "base/Base.h"
 #include <float.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 #include "base/Pixmap.h"
 #include "base/ScopedWin.h"
 #include "gui/Dpi.h"
@@ -327,9 +330,9 @@ RenderCache::~RenderCache() {
             hasCurReq = true;
         }
     }
-    if (hasCurReq || 0 != requestCount || cacheCount != 0) {
-        rcLogf("RenderCache::~RenderCache: hasCurReq: %d, requestCount: %d, cacheCount: %d\n", (int)hasCurReq,
-               requestCount, cacheCount);
+    if (hasCurReq || 0 != requestCount || len(cache) != 0) {
+        rcLogf("RenderCache::~RenderCache: hasCurReq: %d, requestCount: %d, entries: %d\n", (int)hasCurReq,
+               requestCount, len(cache));
         ReportIf(true);
     }
 }
@@ -363,7 +366,7 @@ BitmapCacheEntry* RenderCache::Find(DisplayModel* dm, int pageNo, int rotation, 
     ScopedRecursiveMutex scope(&cacheAccess);
     rotation = NormalizeRotation(rotation);
     Location loc = PageLocation(dm, pageNo);
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         BitmapCacheEntry* e = cache[i];
         if (IsSamePageTile(e, dm, pageNo, rotation, loc, tile, darkModeEpoch) &&
             (kInvalidZoom == zoom || zoom == e->zoom)) {
@@ -397,7 +400,7 @@ BitmapCacheEntry* RenderCache::FindStandIn(DisplayModel* dm, int pageNo, int rot
     Location loc = PageLocation(dm, pageNo);
     BitmapCacheEntry* best = nullptr;
     float bestCost = FLT_MAX;
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         BitmapCacheEntry* e = cache[i];
         if (!IsSamePageTile(e, dm, pageNo, rotation, loc, tile, darkModeEpoch)) {
             continue;
@@ -437,13 +440,19 @@ bool RenderCache::Exists(DisplayModel* dm, int pageNo, int rotation, float zoom,
     return entry != nullptr;
 }
 
+// Count row padding and native pixel formats. Some platform bitmaps have
+// no accessible stride, so use the 32 bpp estimate for those.
+static i64 CachedBitmapBytes(const Pixmap* bmp) {
+    return bmp && bmp->stride ? std::abs((i64)bmp->stride) * bmp->height : PixmapByteSize(bmp);
+}
+
 bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
     ScopedRecursiveMutex scope(&cacheAccess);
     if (ReportIf(!entry)) {
         return false;
     }
     int idx = entry->cacheIdx;
-    if (ReportIf(idx < 0 || idx >= cacheCount || cache[idx] != entry || entry->refs <= 0)) {
+    if (ReportIf(idx < 0 || idx >= len(cache) || cache[idx] != entry || entry->refs <= 0)) {
         return false;
     }
     --entry->refs;
@@ -455,22 +464,13 @@ bool RenderCache::DropCacheEntry(BitmapCacheEntry* entry) {
            entry->rotation, entry->zoom);
 
     UnregisterCachedObject((uintptr_t)entry);
-    delete entry;
-
-    // fast removal by replacing freed item with the item at the end
-    cache[idx] = nullptr;
-    int lastIdx = cacheCount - 1;
-    if ((lastIdx >= 0) && (idx != lastIdx)) {
-        BitmapCacheEntry* moved = cache[lastIdx];
-        ReportIf(!moved);
-        if (moved) {
-            moved->cacheIdx = idx;
-            cache[idx] = moved;
-        }
-        cache[lastIdx] = nullptr;
+    cacheBytes -= CachedBitmapBytes(entry->bitmap);
+    VecRemoveAtFast(cache, idx);
+    if (idx < len(cache)) {
+        cache[idx]->cacheIdx = idx;
     }
-    cacheCount--;
-    ReportIf(cacheCount < 0);
+    delete entry;
+    ReportIf(cacheBytes < 0);
 
     return true;
 }
@@ -483,68 +483,99 @@ bool RenderCache::DropCacheEntryIfNotUsed(BitmapCacheEntry* entry) {
     return DropCacheEntry(entry);
 }
 
-static bool FreeIfFull(RenderCache* rc, const PageRenderRequest& req) {
-    int n = rc->cacheCount;
-    if (n < kMaxBitmapsCached) {
+static i64 CurrentCacheBudget(RenderCache* rc) {
+    if (rc->cacheBudgetOverride > 0) {
+        return rc->cacheBudgetOverride;
+    }
+#if defined(__APPLE__)
+    // macOS lacks the available-page count used by GetPhysMemoryInfo.
+    vm_statistics64_data_t stats{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    mach_port_t host = mach_host_self();
+    vm_size_t pageSize = 0;
+    bool ok = host_page_size(host, &pageSize) == KERN_SUCCESS &&
+              host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&stats, &count) == KERN_SUCCESS;
+    mach_port_deallocate(mach_task_self(), host);
+    if (!ok) {
+        return kMinRenderCacheBudget;
+    }
+    u64 available = (u64)stats.free_count * pageSize;
+#else
+    u64 available = 0;
+    int load = 0;
+    if (!GetPhysMemoryInfo(&available, &load)) {
+        return kMinRenderCacheBudget;
+    }
+#endif
+    return RenderCacheBudget(available, (u64)rc->cacheBytes);
+}
+
+// Called with cacheAccess held. One incoming bitmap can replace many small
+// ones. Walk backwards so swap-removal never skips an unexamined entry.
+static bool MakeRoomForBitmap(RenderCache* rc, const PageRenderRequest& req, i64 bytes) {
+    // Avoid querying the OS when even the minimum budget has room.
+    if (!rc->cacheBudgetOverride && rc->cacheBytes <= kMinRenderCacheBudget - bytes) {
+        return true;
+    }
+    i64 target = CurrentCacheBudget(rc) - bytes;
+    if (rc->cacheBytes <= target) {
         return true;
     }
 
     DisplayModel* dm = req.dm;
-    // runs on the render thread: BuildPagesInfo() on the UI thread must not
-    // free pagesInfo while the page accessors below read it
+    bool visible;
+    {
+        ScopedMutex pagesScope(&dm->pagesInfoLock);
+        visible = !AtomicBoolGet(&dm->backgroundTab) && dm->PageVisible(req.pageNo) &&
+                  (req.tile.res == 0 || IsTileVisible(dm, req.pageNo, req.tile, 0));
+    }
+    if (target < 0 && !visible) {
+        return false;
+    }
+
+    auto evict = [&](auto matches) {
+        for (int i = len(rc->cache) - 1; i >= 0 && rc->cacheBytes > target; i--) {
+            auto* e = rc->cache[i];
+            if (e->refs == 1 && matches(e)) {
+                rc->DropCacheEntry(e);
+            }
+        }
+    };
+    {
+        ScopedMutex pagesScope(&dm->pagesInfoLock);
+        evict([&](BitmapCacheEntry* e) { return e->dm == dm && !dm->PageVisibleNearby(e->pageNo); });
+        evict([&](BitmapCacheEntry* e) {
+            return e->dm == dm && (visible || !dm->PageVisible(e->pageNo)) &&
+                   (e->zoom != dm->GetRenderZoom(e->pageNo) ||
+                    e->rotation != NormalizeRotation(dm->PageRotation(e->pageNo)));
+        });
+        evict([&](BitmapCacheEntry* e) {
+            return e->dm == dm && e->tile.res > 0 && !IsTileVisible(dm, e->pageNo, e->tile, 0);
+        });
+    }
+    // Another document may be on screen in another window. Hold only its
+    // page lock while checking it, never two models' locks at once.
+    evict([&](BitmapCacheEntry* e) {
+        if (e->dm == dm) {
+            return false;
+        }
+        if (AtomicBoolGet(&e->dm->backgroundTab)) {
+            return true;
+        }
+        ScopedMutex pagesScope(&e->dm->pagesInfoLock);
+        return !e->dm->PageVisible(e->pageNo);
+    });
+    if (rc->cacheBytes <= target) {
+        return true;
+    }
+    if (!visible) {
+        return false;
+    }
+    // Sacrifice predictions before exceeding the budget. Rejecting a visible
+    // tile would cause each repaint to request the same tile again.
     ScopedMutex pagesScope(&dm->pagesInfoLock);
-
-    // free an invisible page of the same DisplayModel ...
-    for (int i = 0; i < n; i++) {
-        auto* entry = rc->cache[i];
-        if (entry->dm == dm && !dm->PageVisibleNearby(entry->pageNo)) {
-            bool didDrop = rc->DropCacheEntryIfNotUsed(entry);
-            if (didDrop) {
-                return true;
-            }
-        }
-    }
-
-    // ... or a tile rendered at an earlier zoom or rotation (#6366)
-    for (int i = 0; i < n; i++) {
-        auto* entry = rc->cache[i];
-        if (entry->dm != dm) {
-            continue;
-        }
-        bool isStale = entry->zoom != dm->GetRenderZoom(entry->pageNo) ||
-                       entry->rotation != NormalizeRotation(dm->PageRotation(entry->pageNo));
-        if (isStale && rc->DropCacheEntryIfNotUsed(entry)) {
-            return true;
-        }
-    }
-
-    // ... or an off-screen tile of a visible page (a deeply zoomed page has more tiles than the cache)
-    for (int i = 0; i < n; i++) {
-        auto* entry = rc->cache[i];
-        if (entry->dm == dm && entry->tile.res > 0 && !IsTileVisible(dm, entry->pageNo, entry->tile, 0)) {
-            bool didDrop = rc->DropCacheEntryIfNotUsed(entry);
-            if (didDrop) {
-                return true;
-            }
-        }
-    }
-
-    // ... or just the oldest cached page
-    for (int i = 0; i < n; i++) {
-        auto* entry = rc->cache[i];
-        if (entry->dm == dm) {
-            // don't free pages from the document we're currently displaying
-            // as it leads to flicker
-            // TODO: it can still flicker if the dm is from a visible tab
-            // in a different window, but it's harder to detect
-            continue;
-        }
-        bool didDrop = rc->DropCacheEntryIfNotUsed(entry);
-        if (didDrop) {
-            return true;
-        }
-    }
-    return false;
+    evict([&](BitmapCacheEntry* e) { return e->dm == dm && !dm->PageVisible(e->pageNo); });
+    return true;
 }
 
 extern RenderCache* gRenderCache;
@@ -553,7 +584,7 @@ extern RenderCache* gRenderCache;
 // removed and freed the entry before the trim callback examines it.
 bool RenderCache::IsCached(BitmapCacheEntry* entry) {
     ScopedRecursiveMutex scope(&cacheAccess);
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         if (cache[i] == entry) {
             return true;
         }
@@ -592,16 +623,12 @@ void RenderCache::Add(PageRenderRequest& req, Pixmap* bmp) {
     ReportIf(!req.dm);
 
     req.rotation = NormalizeRotation(req.rotation);
-    ReportIf(cacheCount > kMaxBitmapsCached);
 
     /* It's possible there still is a cached bitmap with different zoom/rotation */
     FreePage(req.dm, req.pageNo, &req.tile);
 
-    bool hasSpace = FreeIfFull(this, req);
-    ReportIf(!hasSpace); // TODO: FreeIfFull() might actually fail to free
-    ReportIf(cacheCount > kMaxBitmapsCached);
-    if (!hasSpace || cacheCount >= kMaxBitmapsCached) {
-        // Cannot grow past the fixed cache[]; drop this bitmap rather than overrun.
+    i64 bytes = CachedBitmapBytes(bmp);
+    if (!MakeRoomForBitmap(this, req, bytes)) {
         FreePixmap(bmp);
         return;
     }
@@ -610,13 +637,16 @@ void RenderCache::Add(PageRenderRequest& req, Pixmap* bmp) {
     auto* entry = new BitmapCacheEntry(req.dm, req.pageNo, req.rotation, req.zoom, req.tile, bmp);
     entry->loc = req.loc;
     entry->darkModeEpoch = req.darkModeEpoch;
-    entry->cacheIdx = cacheCount;
-    cache[cacheCount] = entry;
-    cacheCount++;
+    if (!VecAppend(cache, entry)) {
+        delete entry;
+        return;
+    }
+    entry->cacheIdx = len(cache) - 1;
+    cacheBytes += bytes;
 
     CachedObject o{};
     o.id = (uintptr_t)entry;
-    o.size = (u64)PixmapByteSize(bmp);
+    o.size = (u64)bytes;
     o.kind = kindCachedRender;
     o.pageNo = req.pageNo;
     o.zoom = req.zoom;
@@ -694,7 +724,7 @@ void RenderCache::FreePage(DisplayModel* dm, int pageNo, TilePosition* tile) {
     ScopedRecursiveMutex scope(&cacheAccess);
 
     // must go from end because freeing changes the cache
-    for (int i = cacheCount - 1; i >= 0; i--) {
+    for (int i = len(cache) - 1; i >= 0; i--) {
         BitmapCacheEntry* entry = cache[i];
         bool shouldFree = (entry->dm == dm) && (entry->pageNo == pageNo);
         if (shouldFree && tile) {
@@ -714,7 +744,7 @@ void RenderCache::FreeForDisplayModel(DisplayModel* dm) {
     rcLogf("RenderCache::FreeForDisplayModel: dm: 0x%p\n", dm);
     ScopedRecursiveMutex scope(&cacheAccess);
     // must go from end because freeing changes the cache
-    for (int i = cacheCount - 1; i >= 0; i--) {
+    for (int i = len(cache) - 1; i >= 0; i--) {
         BitmapCacheEntry* entry = cache[i];
         if (entry->dm == dm) {
             DropCacheEntryIfNotUsed(entry);
@@ -726,7 +756,7 @@ void RenderCache::FreeForDisplayModel(DisplayModel* dm) {
 // mark invisible pages as out-of-date to prevent inconsistencies
 void RenderCache::KeepForDisplayModel(DisplayModel* oldDm, DisplayModel* newDm) {
     ScopedRecursiveMutex scope(&cacheAccess);
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         BitmapCacheEntry* entry = cache[i];
         if (entry->dm != oldDm) {
             continue;
@@ -757,7 +787,7 @@ void RenderCache::RekeyForLayoutChange(DisplayModel* dm) {
         return kInvalidPageNo;
     };
 
-    for (int i = cacheCount - 1; i >= 0; i--) {
+    for (int i = len(cache) - 1; i >= 0; i--) {
         BitmapCacheEntry* e = cache[i];
         if (e->dm != dm) {
             continue;
@@ -820,7 +850,7 @@ void RenderCache::Invalidate(DisplayModel* dm, int pageNo, RectF rect) {
     ScopedRecursiveMutex scopeCache(&cacheAccess);
 
     RectF mediabox = dm->GetEngine()->PageMediabox(pageNo);
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         auto* e = cache[i];
         if (e->dm == dm && e->pageNo == pageNo && !GetTileRect(mediabox, e->tile).Intersect(rect).IsEmpty()) {
             e->zoom = kInvalidZoom;
@@ -836,7 +866,7 @@ void RenderCache::InvalidateAll(DisplayModel* dm) {
     AbortRendering(dm);
 
     ScopedRecursiveMutex scopeCache(&cacheAccess);
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         auto* e = cache[i];
         if (e->dm == dm) {
             e->zoom = kInvalidZoom;
@@ -886,7 +916,7 @@ u16 RenderCache::GetTileRes(DisplayModel* dm, int pageNo) const {
 u16 RenderCache::GetMaxTileRes(DisplayModel* dm, int pageNo, int rotation) {
     ScopedRecursiveMutex scope(&cacheAccess);
     u16 maxRes = 0;
-    for (int i = 0; i < cacheCount; i++) {
+    for (int i = 0; i < len(cache); i++) {
         auto* e = cache[i];
         if (e->dm == dm && e->pageNo == pageNo && e->rotation == rotation) {
             maxRes = std::max(e->tile.res, maxRes);
@@ -917,12 +947,12 @@ bool RenderCache::ReduceTileSize() {
 
         // invalidate all rendered bitmaps and all requests (force-clear: PaintTile may
         // hold refs from Find(), so DropCacheEntryIfNotUsed would never make progress)
-        for (int i = cacheCount - 1; i >= 0; i--) {
+        for (int i = len(cache) - 1; i >= 0; i--) {
             UnregisterCachedObject((uintptr_t)cache[i]);
             delete cache[i];
-            cache[i] = nullptr;
         }
-        cacheCount = 0;
+        VecReset(cache);
+        cacheBytes = 0;
     }
     for (int i = 0; i < requestCount; i++) {
         CallRenderAborted(&requests[i]);
@@ -1295,7 +1325,7 @@ TempStr RenderCache::BusyInfoTemp(DisplayModel* dm) {
     ScopedRecursiveMutex scope(&requestAccess);
     u64 now = GetTickCount64();
     TempStr res =
-        fmt("tile=%dx%d cache=%d reduced=%d", maxTileSize.dx, maxTileSize.dy, cacheCount, nTileSizeReductions);
+        fmt("tile=%dx%d cache=%d reduced=%d", maxTileSize.dx, maxTileSize.dy, len(cache), nTileSizeReductions);
     for (int i = 0; i < nRenderThreads; i++) {
         auto* r = curReqs[i];
         if (!r) {
@@ -1861,17 +1891,13 @@ int RenderCache::Paint(
 
 // how many tiles the cache holds and what they cost, for the -dbg-control
 // performance snapshot
-i64 RenderCache::CacheBytes(int& nEntriesOut) {
+i64 RenderCache::CacheBytes(int& nEntriesOut, i64* budgetOut) {
     ScopedRecursiveMutex scope(&cacheAccess);
-    i64 size = 0;
-    for (int i = 0; i < cacheCount; i++) {
-        BitmapCacheEntry* e = cache[i];
-        if (e->bitmap) {
-            size += PixmapByteSize(e->bitmap);
-        }
+    if (budgetOut) {
+        *budgetOut = CurrentCacheBudget(this);
     }
-    nEntriesOut = cacheCount;
-    return size;
+    nEntriesOut = len(cache);
+    return cacheBytes;
 }
 
 // --------- render queue debug window (CmdDebugToggleRenderInfo) ---------

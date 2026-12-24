@@ -145,7 +145,6 @@ struct ToolbarUI {
     // pinned once that width is known, so a later zoom cannot slide the strip
     bool hoverPosLocked = false;
     float hoverLockX = 0;
-    float hoverLockY = 0;
     gp::SliderState inkThickness;
     bool inkThicknessInit = false;
     ToolbarSplitState readAloud;
@@ -255,6 +254,7 @@ void RebuildToolbarsForLayout() {
 }
 
 void DestroyToolbar(MainWindow* win) {
+    HideToolbarHoverDropdown(win);
     delete win->toolbar;
     win->toolbar = nullptr;
 }
@@ -642,8 +642,9 @@ static bool CmdIsAnnotColorDropdown(int cmdId) {
     return AnnotPresetColorSetting(cmdId) != nullptr;
 }
 
-static bool CmdHasHoverDropdown(int cmdId) {
-    return cmdId == CmdZoomIn || cmdId == CmdZoomOut || cmdId == CmdSaveAnnotations || CmdIsAnnotColorDropdown(cmdId);
+static bool CmdHasHoverDropdown(MainWindow* win, int cmdId) {
+    return (IsConfigureViewButton(cmdId) && win->AsFixed()) || cmdId == CmdZoomIn || cmdId == CmdZoomOut ||
+           cmdId == CmdSaveAnnotations || CmdIsAnnotColorDropdown(cmdId);
 }
 
 void HideToolbarHoverDropdown(MainWindow* win) {
@@ -656,6 +657,7 @@ void HideToolbarHoverDropdown(MainWindow* win) {
     tb->hoverPendingCmdId = 0;
     tb->hoverOpen.Cancel();
     tb->hoverClose.Cancel();
+    DismissConfigureViewDropdown(win);
     if (tb->ui) {
         FreeHoverItems(tb->ui);
         ResetHoverLock(tb->ui);
@@ -664,6 +666,20 @@ void HideToolbarHoverDropdown(MainWindow* win) {
 
 static bool ZoomHoverGroup(int cmdId) {
     return cmdId == CmdZoomIn || cmdId == CmdZoomOut;
+}
+
+// Keep the panel and its anchor when crossing between paired buttons.
+static void SwitchHoverButton(MainWindow* win, int cmdId) {
+    Toolbar* tb = win->toolbar;
+    int anchor = tb->hoverAnchorCmdId;
+    bool same = (ZoomHoverGroup(anchor) && ZoomHoverGroup(cmdId)) ||
+                (IsConfigureViewButton(anchor) && IsConfigureViewButton(cmdId));
+    if (!same) {
+        HideToolbarHoverDropdown(win);
+        tb->hoverGen++;
+        tb->hoverAnchorCmdId = cmdId;
+    }
+    tb->hoverCmdId = cmdId;
 }
 
 // dips of the frame to screen pixels. The dump's rects are screen pixels, the
@@ -692,7 +708,7 @@ static TempStr HoverDropdownStateTemp(MainWindow* win) {
     Toolbar* tb = win ? win->toolbar : nullptr;
     ToolbarUI* ui = tb ? tb->ui : nullptr;
     int cmd = tb ? tb->hoverCmdId : 0;
-    if (!ui || cmd == 0 || ui->hoverBox.w < 1 || ui->hoverBox.h < 1 || len(ui->hoverItems) == 0) {
+    if (!ui || cmd == 0 || ui->hoverBox.w < 1 || ui->hoverBox.h < 1 || (len(ui->hoverItems) == 0 && !tb->viewPopup)) {
         return fmt("dropdown cmd=%d items=0\n", cmd);
     }
     str::Builder out;
@@ -713,6 +729,15 @@ static TempStr HoverDropdownStateTemp(MainWindow* win) {
         }
     }
     return ToStrTemp(out);
+}
+
+// The overlay is relative to the frame. Anchor its bottom edge when the
+// toolbar is below the document so the panel can grow upward as it lays out.
+static gp::El* PlaceHoverPanel(MainWindow* win, gp::El* panel, Rect anchor) {
+    if (ToolbarAtBottom()) {
+        return panel->Bottom((float)(win->frameRc.dy - anchor.y));
+    }
+    return panel->Top((float)anchor.Bottom());
 }
 
 // Slots for the items about to be built. Reserve first so BoundsOut pointers
@@ -805,9 +830,8 @@ static gp::El* BuildSaveHoverMenu(MainWindow* win, gp::Ctx* cx) {
     VecAppend(items, {Str(gIconSaveToNewFile), Tr("Save Changes to a New PDF"), CmdSaveAnnotationsNewFile, dirty});
     VecAppend(items, {Str(gIconTrash), Tr("Discard Changes"), CmdDiscardChanges, dirty});
     gp::El* box = NewToolbarHoverMenu(win, cx, items);
-    // under the button, left edges aligned
-    box->Left((float)anchor.x)->Top((float)anchor.Bottom());
-    return box;
+    // Align the left edges of the button and menu.
+    return PlaceHoverPanel(win, box->Left((float)anchor.x), anchor);
 }
 
 static gp::El* StripCell(MainWindow* win, gp::Ctx* cx, Str text, int cmdId, bool isCurrent, bool isRightHalf) {
@@ -916,22 +940,18 @@ static gp::El* BuildZoomStrip(MainWindow* win, gp::Ctx* cx) {
 
     // hangs off the middle of the button (orig's centerOnButton), then stays put
     float x = ui->hoverLockX;
-    float y = ui->hoverLockY;
     if (!ui->hoverPosLocked || ui->hoverRecenter) {
         float stripDx = laidW > 1 ? laidW : (float)(top * (DpiScale(kHoverCellPadX) * 2 + 44));
         x = (float)anchor.x + ((float)anchor.dx - stripDx) / 2;
         x = limitValue(x, 0.f, std::max(0.f, (float)win->frameRc.dx - stripDx));
-        y = (float)anchor.Bottom();
         if (laidW > 1) {
             ui->hoverPosLocked = true;
             ui->hoverLockX = x;
-            ui->hoverLockY = y;
         } else {
             ui->hoverRecenter = true;
         }
     }
-    box->Left(x)->Top(y);
-    return box;
+    return PlaceHoverPanel(win, box->Left(x), anchor);
 }
 
 // what the button is, as its tooltip says, since the drop-down takes the
@@ -1061,8 +1081,7 @@ static gp::El* BuildAnnotColorStrip(MainWindow* win, gp::Ctx* cx) {
     }
     float x = (float)anchor.x + ((float)anchor.dx - stripDx) / 2;
     x = limitValue(x, 0.f, std::max(0.f, (float)win->frameRc.dx - stripDx));
-    box->Left(x)->Top((float)anchor.Bottom());
-    return box;
+    return PlaceHoverPanel(win, box->Left(x), anchor);
 }
 
 // --- the row ----------------------------------------------------------------
@@ -1581,12 +1600,27 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
     return box;
 }
 
-// what floats over the canvas: the zoom drop-down. Built after the row so the
+// Build the toolbar drop-down over the canvas after the row so the
 // button rects it hangs off are the ones the last frame laid out.
 gp::El* ToolbarOverlayBuild(MainWindow* win, gp::Ctx* cx) {
     Toolbar* tb = win->toolbar;
     if (!tb || tb->hoverCmdId == 0) {
         return nullptr;
+    }
+    if (IsConfigureViewButton(tb->hoverCmdId)) {
+        Rect anchor = GetToolbarButtonRect(win, tb->hoverAnchorCmdId);
+        if (anchor.IsEmpty() || !win->AsFixed()) {
+            return nullptr;
+        }
+        auto* panel = ConfigureViewDropdownBuild(win, cx, anchor);
+        if (!panel) {
+            return nullptr;
+        }
+        auto* ui = Ui(win);
+        return PlaceHoverPanel(win, panel, anchor)
+            ->StopMouseDown()
+            ->BoundsOut(&ui->hoverBox)
+            ->OnHover(gp::ListenTo(ui->view, &ToolbarView::OnStripHover));
     }
     if (tb->hoverCmdId == CmdSaveAnnotations) {
         return BuildSaveHoverMenu(win, cx);
@@ -1625,7 +1659,7 @@ void ToolbarView::OnButton(ToolbarView* self, gp::Ctx* cx, const gp::ClickEvent*
     HideToolbarHoverDropdown(win);
     // orig leaves the pending id on the button, so resting there does not open
     // the drop-down again: a save just ended the session those rows are for
-    if (cmdId == CmdSaveAnnotations || CmdIsAnnotColorDropdown(cmdId)) {
+    if (cmdId == CmdSaveAnnotations || CmdIsAnnotColorDropdown(cmdId) || IsConfigureViewButton(cmdId)) {
         Tb(win)->hoverPendingCmdId = cmdId;
     }
     ExecuteCmd(win, cmdId);
@@ -1653,17 +1687,11 @@ void ToolbarView::OnButtonUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEv
         ShowSplitMenu(win, cx, cmdId);
         return;
     }
-    if (context && CmdHasHoverDropdown(cmdId)) {
+    if (context && CmdHasHoverDropdown(win, cmdId)) {
         Toolbar* tb = Tb(win);
         // already up for this button: a second right-click leaves that one
         if (tb->hoverCmdId != cmdId) {
-            bool sameStrip = tb->hoverCmdId != 0 && ZoomHoverGroup(tb->hoverAnchorCmdId) && ZoomHoverGroup(cmdId);
-            if (!sameStrip) {
-                tb->hoverGen++;
-                ResetHoverLock(tb->ui);
-                tb->hoverAnchorCmdId = cmdId;
-            }
-            tb->hoverCmdId = cmdId;
+            SwitchHoverButton(win, cmdId);
         }
         tb->hoverPendingCmdId = 0;
         tb->hoverOpen.Cancel();
@@ -1709,16 +1737,10 @@ void ToolbarView::OnButtonHover(ToolbarView* self, gp::Ctx* cx, const gp::HoverE
     tb->overlayHide.Cancel();
     // a button with a drop-down opens it instead of showing a tooltip once the
     // mouse has rested on it; buttons in the same group share the one that is up
-    if (CmdHasHoverDropdown(cmdId)) {
+    if (CmdHasHoverDropdown(win, cmdId)) {
         tb->hoverClose.Cancel();
         if (tb->hoverCmdId != 0) {
-            // Zoom In and Zoom Out share the strip. The mouse's button changes
-            // (its tooltip goes); the strip stays on the button that opened it.
-            bool sameStrip = ZoomHoverGroup(tb->hoverAnchorCmdId) && ZoomHoverGroup(cmdId);
-            tb->hoverCmdId = cmdId;
-            if (!sameStrip) {
-                tb->hoverAnchorCmdId = cmdId;
-            }
+            SwitchHoverButton(win, cmdId);
         } else if (tb->hoverPendingCmdId != cmdId) {
             tb->hoverPendingCmdId = cmdId;
             tb->hoverOpen.Arm(kOpenHoverDropdownDelay);
@@ -1912,6 +1934,9 @@ static bool PointKeepsHover(MainWindow* win, float x, float y) {
     };
     if (onBtn(tb->hoverAnchorCmdId) || onBtn(tb->hoverCmdId)) {
         return true;
+    }
+    if (IsConfigureViewButton(tb->hoverAnchorCmdId)) {
+        return onBtn(CmdZoomFitWidthAndContinuous) || onBtn(CmdZoomFitPageAndSinglePage);
     }
     if (ZoomHoverGroup(tb->hoverAnchorCmdId)) {
         return onBtn(CmdZoomIn) || onBtn(CmdZoomOut);

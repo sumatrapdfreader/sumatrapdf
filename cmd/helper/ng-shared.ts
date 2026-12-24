@@ -322,6 +322,8 @@ export const sharedFiles = [
   "src/shared/DocumentProperties.h",
   "src/shared/DocumentLayout.cpp",
   "src/shared/DocumentLayout.h",
+  "src/shared/ConfigureViewCommon.cpp",
+  "src/shared/ConfigureViewDialog.h",
   "src/shared/EbookBase.h",
   "src/shared/EbookDoc.cpp",
   "src/shared/EbookDoc.h",

@@ -140,6 +140,8 @@ constexpr int kHoverCellPadX = 8;
 // on the frame where it is over neither
 constexpr int kCloseHoverDropdownDelayMs = 150;
 
+bool IsConfigureViewButton(int cmdId);
+
 // ring space around the circle, where the mark on the color in use goes
 constexpr int kAnnotSwatchPad = 5;
 

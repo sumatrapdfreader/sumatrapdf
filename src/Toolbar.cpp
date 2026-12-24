@@ -1178,7 +1178,9 @@ static void OnToolbarButtonClicked(MainWindow* win, VirtMouseEvent* ev) {
     }
     // save: the hover menu's rows end the session; they no longer apply.
     // an annotation button: picking the tool is done, its colors are in the way
-    if (cmdId == CmdSaveAnnotations || IsAnnotColorCmd(cmdId)) {
+    // Finish any preview before the clicked command changes the view.
+    if (cmdId == CmdSaveAnnotations || IsAnnotColorCmd(cmdId) || IsConfigureViewButton(cmdId) ||
+        (tbv && tbv->viewPopup)) {
         HideToolbarHoverDropdown(win);
         // not again for as long as the mouse stays on the button
         if (ToolbarVirt* tb = win->toolbarVirt) {
@@ -1413,7 +1415,7 @@ ILayout* NewToolbarHoverStrip(MainWindow* win, const Vec<ToolbarHoverMenuItem>& 
 static TempStr HoverDropdownStateTemp(MainWindow* win) {
     ToolbarVirt* tb = win ? win->toolbarVirt : nullptr;
     VirtHost* host = tb ? tb->hoverHost : nullptr;
-    if (!host) {
+    if (!tb || !tb->hoverCmdId) {
         return StrL("dropdown cmd=0 items=0\n");
     }
     str::Builder out;
@@ -1574,10 +1576,21 @@ void HideToolbarHoverDropdown(MainWindow* win) {
         tb->host->KillTimer(kOpenHoverDropdownTimerId);
         tb->host->KillTimer(kCloseHoverDropdownTimerId);
     }
+    if (tb->viewPopup) {
+        WindowBase* popup = tb->viewPopup;
+        tb->viewPopup = nullptr;
+        DismissConfigureViewDropdown(popup);
+    }
     if (tb->hoverHost) {
         VirtHost* h = tb->hoverHost;
         tb->hoverHost = nullptr;
         delete h;
+    }
+}
+
+void HideConfigureViewDropdown(MainWindow* win) {
+    if (win && win->toolbarVirt && win->toolbarVirt->viewPopup) {
+        HideToolbarHoverDropdown(win);
     }
 }
 
@@ -1589,6 +1602,9 @@ static bool HostHasPoint(VirtHost* host, Point pt) {
 
 static bool ToolbarHoverDropdownContainsScreenPoint(MainWindow* win, Point pt) {
     ToolbarVirt* tb = win ? win->toolbarVirt : nullptr;
+    if (tb && tb->viewPopup) {
+        return HwndWindowRect(tb->viewPopup->hwnd).Contains(pt);
+    }
     return HostHasPoint(tb ? tb->hoverHost : nullptr, pt);
 }
 
@@ -1625,6 +1641,16 @@ static void NoteHoverButtonMove(ToolbarVirt* tb) {
     tb->hoverMoveTick = GetTickCount64();
 }
 
+// Native controls in Configure View do not report mouse leave to the
+// toolbar. Keep checking while the pointer is on either button or the panel.
+static void KeepHoverDropdownOpen(ToolbarVirt* tb) {
+    if (tb->viewPopup && !tb->hoverSticky) {
+        tb->host->SetTimer(kCloseHoverDropdownTimerId, kCloseHoverDropdownDelayMs);
+    } else {
+        tb->host->KillTimer(kCloseHoverDropdownTimerId);
+    }
+}
+
 static void OpenHoverDropdown(MainWindow* win, int cmdId) {
     if (gInOpenHover) {
         return;
@@ -1644,50 +1670,63 @@ static void OpenHoverDropdown(MainWindow* win, int cmdId) {
     ev.cmdId = cmdId;
     VecReset(tb->hoverItems);
     reg->build.Call(&ev);
-    if (!ev.layout) {
+    VirtHost* host = nullptr;
+    Size sz;
+    if (ev.viewPopup) {
+        sz = HwndWindowRect(ev.viewPopup->hwnd).Size();
+    } else if (ev.layout) {
+        VirtHost::CreateArgs args;
+        args.parent = win->hwndFrame;
+        args.className = WStrL(L"SumatraToolbarHoverMenu");
+        args.isPopup = true;
+        args.visible = false;
+        args.noActivate = true;
+        args.userData = win;
+        args.bgColor = TbBgColor();
+        args.isRtl = IsUIRtl();
+        args.initialSize = {100, 100};
+        host = VirtHost::Create(args);
+        if (!host) {
+            delete ev.layout;
+            return;
+        }
+        host->onPaintBackground = MkFunc1(PaintHoverDropdownBg, win);
+        host->onMouseMove = MkFunc0(OnHoverDropdownMouseMove, win);
+        host->onMouseLeave = MkFunc0(OnHoverDropdownMouseLeave, win);
+        sz = host->SetLayoutSizedToContent(ev.layout);
+    } else {
         return;
     }
 
-    VirtHost::CreateArgs args;
-    args.parent = win->hwndFrame;
-    args.className = WStrL(L"SumatraToolbarHoverMenu");
-    args.isPopup = true;
-    args.visible = false;
-    args.noActivate = true;
-    args.userData = win;
-    args.bgColor = TbBgColor();
-    args.isRtl = IsUIRtl();
-    args.initialSize = {100, 100};
-    VirtHost* host = VirtHost::Create(args);
-    if (!host) {
-        delete ev.layout;
-        return;
-    }
-    host->onPaintBackground = MkFunc1(PaintHoverDropdownBg, win);
-    host->onMouseMove = MkFunc0(OnHoverDropdownMouseMove, win);
-    host->onMouseLeave = MkFunc0(OnHoverDropdownMouseLeave, win);
-    Size sz = host->SetLayoutSizedToContent(ev.layout);
-
-    // under the button, left edges aligned, kept on the monitor. A build that
-    // asked for it instead hangs off the middle of the button, so it opens
-    // around where the mouse already is
+    // Prefer the document side of the button. Flip before clamping so the
+    // popup doesn't cover its own trigger near the edge of a monitor.
+    Rect work = GetWorkAreaRect(anchor, nullptr);
+    int above = anchor.y - work.y;
+    int below = work.Bottom() - anchor.Bottom();
+    bool up = ToolbarAtBottom() ? (above >= sz.dy || above >= below) : (below < sz.dy && above > below);
     int x = anchor.x;
     if (ev.centerOnButton) {
         x = anchor.x + ((anchor.dx - sz.dx) / 2);
     }
-    Rect r{x, anchor.Bottom(), sz.dx, sz.dy};
-    r = ShiftRectToWorkArea(r, win->hwndFrame, true);
+    Rect r{x, up ? anchor.y - sz.dy : anchor.Bottom(), sz.dx, sz.dy};
+    r.x = limitValue(r.x, work.x, std::max(work.x, work.Right() - r.dx));
+    r.y = limitValue(r.y, work.y, std::max(work.y, work.Bottom() - r.dy));
 
     // Live before the show. SetWindowPos can deliver a mouse move; gInOpenHover
     // makes that move a no-op so it cannot open a second window.
     tb->hoverHost = host;
+    tb->viewPopup = ev.viewPopup;
     tb->hoverCmdId = cmdId;
     tb->hoverPendingCmdId = 0;
     NoteHoverButtonMove(tb);
-    host->SetPos(r, true);
+    if (ev.viewPopup) {
+        SetWindowPos(ev.viewPopup->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        host->SetPos(r, true);
+    }
 
     tb->host->KillTimer(kOpenHoverDropdownTimerId);
-    tb->host->KillTimer(kCloseHoverDropdownTimerId);
+    KeepHoverDropdownOpen(tb);
 
     TakeHoverButtonTooltip(win, cmdId);
     if (tb->host->vroot) {
@@ -1775,7 +1814,7 @@ static void ToolbarHoverDropdownOnMouseMove(MainWindow* win, const Point* client
     if (tb->hoverCmdId != 0) {
         // one is open: keep it while the mouse is on its button or in it
         if (overMenu || cmdId == tb->hoverCmdId) {
-            tb->host->KillTimer(kCloseHoverDropdownTimerId);
+            KeepHoverDropdownOpen(tb);
             if (cmdId == tb->hoverCmdId) {
                 NoteHoverButtonMove(tb);
             }
@@ -1789,7 +1828,7 @@ static void ToolbarHoverDropdownOnMouseMove(MainWindow* win, const Point* client
                 // both buttons share this drop-down, so it stays put: the two
                 // sit side by side and sliding it between them would be a
                 // twitch, not a new drop-down
-                tb->host->KillTimer(kCloseHoverDropdownTimerId);
+                KeepHoverDropdownOpen(tb);
                 GiveHoverButtonTooltipBack(win);
                 tb->hoverCmdId = cmdId;
                 TakeHoverButtonTooltip(win, cmdId);
@@ -1857,7 +1896,7 @@ static void OnHoverDropdownTimer(MainWindow* win, int timerId) {
         tb->hoverPendingCmdId = 0;
         // one is already up: the show can re-enter here, and a second window
         // leaves tests looking at whichever EnumWindows returns first
-        if (cmdId != 0 && !tb->hoverHost) {
+        if (cmdId != 0 && !tb->hoverCmdId) {
             OpenHoverDropdown(win, cmdId);
         }
         return;
@@ -1867,6 +1906,7 @@ static void OnHoverDropdownTimer(MainWindow* win, int timerId) {
         return;
     }
     if (CursorKeepsHoverMenu(win, UiCursorScreenPos())) {
+        KeepHoverDropdownOpen(tb);
         return;
     }
     // Posted moves are not the real cursor. A fresh one on the button keeps
@@ -1876,6 +1916,11 @@ static void OnHoverDropdownTimer(MainWindow* win, int timerId) {
         return;
     }
     HideToolbarHoverDropdown(win);
+}
+
+static void BuildConfigureViewHover(MainWindow* win, ToolbarHoverBuildEvent* ev) {
+    ev->viewPopup = CreateConfigureViewDropdown(win);
+    ev->centerOnButton = true;
 }
 
 // The zoom buttons' drop-down: the zoom levels as a compact pyramid centred on
@@ -2833,6 +2878,9 @@ static void BuildToolbarLayout(MainWindow* win) {
     SetToolbarHoverDropdown(win, CmdSaveAnnotations, MkFunc1(BuildSaveHoverMenu, win));
     // one strip for the two of them, so it doesn't jump when the mouse crosses
     // from one to the other
+    for (int cmd : {CmdZoomFitWidthAndContinuous, CmdZoomFitPageAndSinglePage}) {
+        SetToolbarHoverDropdown(win, cmd, MkFunc1(BuildConfigureViewHover, win), CmdZoomFitWidthAndContinuous);
+    }
     SetToolbarHoverDropdown(win, CmdZoomIn, MkFunc1(BuildZoomHoverMenu, win), CmdZoomIn);
     SetToolbarHoverDropdown(win, CmdZoomOut, MkFunc1(BuildZoomHoverMenu, win), CmdZoomIn);
     // no shared group: each of them shows the color it is set to

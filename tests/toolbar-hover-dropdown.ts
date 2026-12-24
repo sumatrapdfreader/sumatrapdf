@@ -12,7 +12,7 @@
 //
 // Run: bun tests/toolbar-hover-dropdown.ts [--no-build]
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
 import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util.ts";
@@ -30,6 +30,8 @@ import {
   setProcessDpiAware,
   sleep,
   MK_RBUTTON,
+  postMessage,
+  WM_CLOSE,
   WM_COMMAND,
   WM_MOUSEMOVE,
   WM_MOUSELEAVE,
@@ -41,6 +43,7 @@ import {
   findChildByClass,
   killAndWait,
   launchControlled,
+  waitForExit,
   parkCursorAway,
   sendCommand,
   sendCommandSync,
@@ -251,7 +254,7 @@ async function menuShowing(client: ControlClient, pid: number): Promise<number> 
     const view = await readHover(client);
     return view.box && view.box.x2 > view.box.x ? view.box.gen : 0;
   }
-  const h = findTopWindow(pid, MENU_CLASS);
+  const h = findTopWindow(pid, MENU_CLASS) || findTopWindow(pid, "SumatraConfigureViewDropdown");
   return h !== 0 && isWindowVisible(h) ? h : 0;
 }
 
@@ -796,6 +799,66 @@ async function checkCustomZoomLevels(dir: string, pdf: string): Promise<void> {
   }
 }
 
+// The fit buttons share a frameless Configure View panel. Moving between
+// them keeps the preview, moving away cancels it, and Apply keeps it.
+async function checkViewDropdown(client: ControlClient, frame: number, pid: number, bottom = false) {
+  const toolbar = toolbarOf(frame);
+  const buttons = await mainButtons(client);
+  const fit = ["CmdZoomFitWidthAndContinuous", "CmdZoomFitPageAndSinglePage"].map((cmd) => {
+    const b = buttons.find((b) => b.cmd === cmdId(cmd) && !b.hidden && b.dx > 0);
+    if (!b) throw new Error(`Missing toolbar button ${cmd}`);
+    return { x: b.x + (b.dx >> 1), y: b.y + (b.dy >> 1), edge: bottom ? b.y : b.y + b.dy };
+  });
+  const columns = async () => {
+    const [, raw] = await client.request(ControlCommand.TestDisplayMode, ["columns"]);
+    return Number(/columns=(\d+)/.exec(String(raw))?.[1]);
+  };
+  for (const action of bottom ? ["close"] : ["leave", "cancel", "apply"]) {
+    const a = fit[0]!;
+    const b = fit[1]!;
+    await hoverToolbar(client, toolbar, a.x, a.y);
+    if (await menuShowing(client, pid)) throw new Error("Fit button opened without a delay");
+    const menu = await hoverUntilMenu(client, toolbar, pid, a.x, a.y, "fit button did not open Configure View");
+    const bounds = await menuBounds(client, menu);
+    const anchor = clientToScreen(toolbar, a.x, a.edge);
+    const edge = bottom ? bounds.bottom : bounds.top;
+    if (Math.abs(edge - anchor.y) > 2 || bounds.left > anchor.x || bounds.right < anchor.x) {
+      throw new Error("Configure View did not open on the document side of the fit button");
+    }
+    await hoverToolbar(client, toolbar, b.x, b.y);
+    await sleep(40);
+    if ((await menuShowing(client, pid)) !== menu) throw new Error("Crossing fit buttons replaced Configure View");
+    const target = USE_NG ? frame : menu;
+    const origin = clientToScreen(target, 0, 0);
+    const scale = (bounds.right - bounds.left) / 476;
+    const click = (x: number, y: number) =>
+      clickAt(
+        target,
+        Math.round(bounds.left - origin.x + x * scale),
+        Math.round(bounds.top - origin.y + y * scale),
+        USE_NG ? 250 : 50,
+      );
+    await click(150, 68);
+    if ((await columns()) !== 3) throw new Error("Configure View did not preview three columns");
+    if (action === "close") {
+      if (!(await menuShowing(client, pid))) throw new Error("Preview closed before window close");
+      postMessage(frame, WM_CLOSE, 0, 0);
+      return;
+    }
+    if (action !== "leave") {
+      await click(action === "apply" ? 432 : 363, (bounds.bottom - bounds.top) / scale - 24);
+    } else {
+      setCursorPos(anchor.x, bounds.bottom + 50);
+      if (USE_NG) await ngInput(client, ["move", 30, 760, 0, 0]);
+    }
+    await waitMenu(client, pid, false, `Configure View stayed open after ${action}`);
+    if ((await columns()) !== (action === "apply" ? 3 : 1))
+      throw new Error("Wrong layout after dismissing Configure View");
+    fit.reverse();
+  }
+  await client.request(ControlCommand.TestInvokeCommand, ["CmdSinglePageView"]);
+}
+
 export async function testit(): Promise<void> {
   setProcessDpiAware();
   const dir = tmpPath("toolbar-hover-dropdown");
@@ -825,6 +888,7 @@ export async function testit(): Promise<void> {
     await client.waitForRenderIdle();
     await client.setNotificationsEnabled(false);
     const pid = proc.pid!;
+    await checkViewDropdown(client, frame, pid);
     sendCommandSync(frame, cmdId("CmdToggleEditPDF"));
 
     const save = await waitAnnotButton(client, cmdId("CmdSaveAnnotations"), "no Save button on the Edit PDF toolbar");
@@ -1171,6 +1235,32 @@ export async function testit(): Promise<void> {
   }
 
   await checkCustomZoomLevels(dir, pdf);
+
+  // The bottom toolbar opens upward. Closing during a live preview must
+  // save the original layout in both file history and session state.
+  const bottomDir = join(dir, "bottom");
+  mkdirSync(bottomDir);
+  const settings = join(bottomDir, "SumatraPDF-settings.txt");
+  writeFileSync(
+    settings,
+    "ToolbarPosition = bottom\nRestoreSession = false\nRememberOpenedFiles = true\nRememberStatePerDocument = true\n",
+  );
+  const bottom = await launchControlled(
+    ["-appdata", bottomDir, "-window-pos", WINDOW_POS, "-view", "single page", pdf],
+    { saveSettings: true },
+  );
+  try {
+    await bottom.client.waitForRenderIdle();
+    await checkViewDropdown(bottom.client, bottom.frame, bottom.proc.pid!, true);
+    if (!(await waitForExit(bottom.proc))) throw new Error("Window did not close during preview");
+    const saved = readFileSync(settings, "utf8");
+    if (!/^\s*DisplayMode = single page$/m.test(saved) || /^\s*Columns = 3$/m.test(saved)) {
+      throw new Error("Closing Configure View saved the preview");
+    }
+  } finally {
+    bottom.client.close();
+    await killAndWait(bottom.proc);
+  }
 
   console.log("toolbar-hover-dropdown: OK");
 }

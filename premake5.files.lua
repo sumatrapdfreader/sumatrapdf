@@ -297,6 +297,8 @@ function sumatrapdf_files()
     "ChangeScrollbarDialog.*",
     "ChangeThemeDialog.*",
     "CustomZoomDialog.*",
+    "ConfigureViewDialog.*",
+    "ConfigureViewCommon.*",
     "PageGridDialog.*",
     "PageGridDialogCommon.*",
     "SignDocumentDialog.*",

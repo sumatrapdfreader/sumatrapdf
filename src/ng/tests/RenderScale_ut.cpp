@@ -141,7 +141,7 @@ void RenderScale_UnitTests() {
         utassert(dm.CvtToScreen(1, PointF{100, 100}) == pt);
 
         cache.AbortRendering(&dm);
-        for (int i = 0; i < cache.cacheCount; i++) {
+        for (int i = 0; i < len(cache.cache); i++) {
             BitmapCacheEntry* entry = cache.cache[i];
             if (!entry || entry->dm != &dm) {
                 continue;

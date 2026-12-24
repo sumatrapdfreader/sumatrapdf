@@ -249,3 +249,4 @@ bool ApplyReadAloudVoiceFromSettings() {
 // the MouseMode commands are in SumatraPDFCommon.cpp, app-target only
 void CreateMouseModeCommands() {}
 void CreateToolbarModeCommands() {}
+void CreateColumnMenuCommands() {}

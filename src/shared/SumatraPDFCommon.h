@@ -41,6 +41,7 @@ Color ProgressBarRestColor();
 bool ProgressBarRects(MainWindow* win, Size canvas, int dpi, int bottomInset, Rect* doneOut, Rect* restOut);
 // implemented by each app: the bar in canvas coordinates; false when there is none
 bool ProgressBarCanvasRects(MainWindow* win, Rect* doneOut, Rect* restOut);
+enum class FileType : u8;
 bool ShouldUseBrowserView(FileType kind);
 struct CustomCommand;
 bool RunDocColorsFollowThemeCmd(CustomCommand* cmd);
@@ -93,6 +94,8 @@ bool IsAtDocumentBottom(MainWindow* win);
 void OnNextFileHintClosed(NotificationClosedEvent* ev);
 void ToggleMangaMode(MainWindow* win);
 void ToggleFacingStepOne(MainWindow* win);
+void SetPageColumns(MainWindow* win, int columns);
+void ToggleAutomaticColumns(MainWindow* win);
 void ToggleMirror(MainWindow* win);
 void CountWordsInDoc(MainWindow* win);
 TempStr WordCountNotifMsgTemp(MainWindow* win);

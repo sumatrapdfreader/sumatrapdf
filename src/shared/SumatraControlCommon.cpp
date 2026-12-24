@@ -1053,7 +1053,8 @@ TempStr PageInfoBarResultTemp(int* exitCodeOut) {
                done.dy, done.dx, hex(ProgressBarDoneColor()), hex(ProgressBarRestColor()));
 }
 
-// action: "get" | "r2l" | "presentation" | "fullscreen"
+// action: "get" | "r2l" | "presentation" | "fullscreen" | "pages" | "columns" |
+// "zoom50-at-last" | "zoom200-at-last"
 // Reports the current page layout and whether presentation / windowed
 // fullscreen is on. presentation/fullscreen toggle that mode first.
 TempStr DisplayModeResultTemp(Str action, int* exitCodeOut) {
@@ -1103,6 +1104,51 @@ TempStr DisplayModeResultTemp(Str action, int* exitCodeOut) {
             first = false;
         }
         return finish(StrL(""), 0);
+    }
+    // "columns": resolved multi-column layout state, for issue #4184
+    if (str::EqI(action, StrL("columns"))) {
+        DisplayModel* dm = win->AsFixed();
+        if (!dm) {
+            return finish(StrL("ERROR not-fixed-page"), 1);
+        }
+        int nContentBoxes = 0;
+        for (int pageNo = 1; pageNo <= dm->PageCount(); pageNo++) {
+            nContentBoxes += dm->GetPageInfo(pageNo)->contentBox.IsEmpty() ? 0 : 1;
+        }
+        out.Append(fmt("OK columns=%d automatic=%d configured=%d contentBoxes=%d shown=", dm->GetLayoutColumns(),
+                       dm->GetAutomaticColumns() ? 1 : 0, dm->GetColumns(), nContentBoxes));
+        bool first = true;
+        for (int pageNo = 1; pageNo <= dm->PageCount(); pageNo++) {
+            if (!dm->PageShown(pageNo)) {
+                continue;
+            }
+            if (!first) {
+                out.AppendChar(',');
+            }
+            out.Append(fmt("%d", pageNo));
+            first = false;
+        }
+        return finish(StrL(""), 0);
+    }
+    // "zoom50-at-last": 50% (or 200%) around the middle of the last page shown,
+    // like Ctrl + wheel with the mouse over it (#4184)
+    bool zoomOutAtLast = str::EqI(action, StrL("zoom50-at-last"));
+    if (zoomOutAtLast || str::EqI(action, StrL("zoom200-at-last"))) {
+        DisplayModel* dm = win->AsFixed();
+        if (!dm) {
+            return finish(StrL("ERROR not-fixed-page"), 1);
+        }
+        int last = 0;
+        for (int pageNo = 1; pageNo <= dm->PageCount(); pageNo++) {
+            last = dm->PageShown(pageNo) ? pageNo : last;
+        }
+        if (last == 0) {
+            return finish(StrL("ERROR no-page-shown"), 1);
+        }
+        Rect r = dm->GetPageInfo(last)->pageOnScreen;
+        Point pt(r.x + (r.dx / 2), r.y + (r.dy / 2));
+        dm->SetZoomVirtual(zoomOutAtLast ? 50.f : 200.f, &pt);
+        return finish(fmt("OK page=%d", last), 0);
     }
     if (str::EqI(action, StrL("zoom-real"))) {
         return finish(fmt("OK zoomReal=%g", win->ctrl->GetZoomVirtual(true)), 0);

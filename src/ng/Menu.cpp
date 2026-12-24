@@ -715,14 +715,9 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
     if (ctrl) {
         displayMode = ctrl->GetDisplayMode();
     }
-    int layoutCmd = 0;
-    if (IsSingle(displayMode)) {
-        layoutCmd = CmdSinglePageView;
-    } else if (IsFacing(displayMode)) {
-        layoutCmd = CmdFacingView;
-    } else if (IsBookView(displayMode)) {
-        layoutCmd = CmdBookView;
-    }
+    DisplayModel* dmLayout = win->CurrentTab() ? win->AsFixed() : nullptr;
+    int layoutCmd = PageLayoutCommand(displayMode, dmLayout);
+    int columnId = CheckedColumnMenuId(dmLayout);
     int zoomCmd = ctrl ? CmdIdFromVirtualZoom(ctrl->GetZoomVirtual()) : 0;
 
     for (MenuItemModel& it : menu->items) {
@@ -783,6 +778,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId >= CmdViewLayoutFirst && it.cmdId <= CmdViewLayoutLast) {
             it.checked = it.cmdId == layoutCmd;
+            continue;
+        }
+        if ((custom && custom->origId == CmdSetColumns) || it.cmdId == CmdToggleAutomaticColumns) {
+            it.checked = it.cmdId == columnId;
             continue;
         }
         if (it.cmdId == CmdToggleContinuousView) {

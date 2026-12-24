@@ -22,6 +22,7 @@
 
 #include "Settings.h"
 #include "Commands.h"
+#include "MenuDefs.h"
 #include "DisplayMode.h"
 #include "DocController.h"
 #include "EngineBase.h"
@@ -569,6 +570,8 @@ TabState* CloneTabState(const TabState* src) {
     str::ReplaceWithCopy(&dst->groupName, src->groupName);
     str::ReplaceWithCopy(&dst->groupColor.s, src->groupColor.s);
     dst->groupCollapsed = src->groupCollapsed;
+    dst->columns = src->columns;
+    dst->automaticColumns = src->automaticColumns;
     return dst;
 }
 
@@ -888,6 +891,7 @@ bool LoadSettings() {
     CreateThemeCommands();
     CreateMouseModeCommands();
     CreateToolbarModeCommands();
+    CreateColumnMenuCommands();
     CreateExternalViewersCommands();
     CreateSelectionHandlerCommands();
     CreateTextSnippetCommands();
@@ -1826,6 +1830,8 @@ TabState* NewTabState(FileState* fs) {
     state->showToc = fs->showToc;
     str::ReplaceWithCopy(&state->sidebarView, fs->sidebarView);
     *state->tocState = *fs->tocState;
+    state->columns = fs->columns;
+    state->automaticColumns = fs->automaticColumns;
     return state;
 }
 

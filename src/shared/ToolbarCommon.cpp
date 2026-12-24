@@ -270,6 +270,10 @@ int HoverPyramidTopRow(int n) {
     return w;
 }
 
+bool IsConfigureViewButton(int cmdId) {
+    return cmdId == CmdZoomFitWidthAndContinuous || cmdId == CmdZoomFitPageAndSinglePage;
+}
+
 // What the zoom strip lists: the levels the zoom buttons step through, so a
 // click on one of them is the same jump the buttons make in one go, plus the
 // two fit modes where 100% is. GetDefaultZoomLevels() is ZoomLevels from the

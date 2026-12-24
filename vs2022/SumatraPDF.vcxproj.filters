@@ -357,6 +357,9 @@
     <ClInclude Include="..\src\shared\Commands.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\ConfigureViewDialog.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\ContentEditCommon.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -881,6 +884,9 @@
     <ClCompile Include="..\src\CommandPalette.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\ConfigureViewDialog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\ContentEdit.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1347,6 +1353,9 @@
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\Commands.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\ConfigureViewCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\ContentEditCommon.cpp">

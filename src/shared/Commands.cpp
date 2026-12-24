@@ -468,6 +468,9 @@ const CommandInfo gCommands[] = {
     {CmdToggleEditContent, "CmdToggleEditContent\0", StrL("Edit Page Content")},
     {CmdNavigateAnnotations, "CmdNavigateAnnotations\0", StrL("Navigate Annotations")},
     {CmdDefaultEsc, "CmdDefaultEsc\0", StrL("Default Esc Action")},
+    {CmdSetColumns, "CmdSetColumns\0", StrL("Set Columns")},
+    {CmdToggleAutomaticColumns, "CmdToggleAutomaticColumns\0", StrL("Automatic Columns")},
+    {CmdConfigureView, "CmdConfigureView\0", StrL("Configure View...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -530,6 +533,10 @@ static const ArgSpec argSpecs[] = {
 
     // show, overlay or hide; without it goes to the next mode, like CmdToggleToolbar
     {CmdSetToolbarMode, kCmdArgMode, CommandArg::Type::String}, // default
+
+    // pages side by side: 1 single page, 2 facing, 3..kMaxPageColumns fixed
+    // columns, e.g. [CmdSetColumns 4]
+    {CmdSetColumns, kCmdArgN, CommandArg::Type::Int}, // default
 
     {CmdSignDocument, kCmdArgCertify, CommandArg::Type::Bool},
 
@@ -596,6 +603,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleTrimTopBottom, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleTrimHeadersFooters, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleEditContent, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleAutomaticColumns, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

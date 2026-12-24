@@ -878,30 +878,28 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     if (enabled) {
         displayMode = win->ctrl->GetDisplayMode();
     }
+    DisplayModel* dm = win->AsFixed();
 
     for (int id = CmdViewLayoutFirst; id <= CmdViewLayoutLast; id++) {
         MenuSetEnabled(win->menu, id, enabled);
     }
-
-    int id = 0;
-    if (IsSingle(displayMode)) {
-        id = CmdSinglePageView;
-    } else if (IsFacing(displayMode)) {
-        id = CmdFacingView;
-    } else if (IsBookView(displayMode)) {
-        id = CmdBookView;
-    } else {
-        ReportIf(win->ctrl || DisplayMode::Automatic != displayMode);
+    int id = PageLayoutCommand(displayMode, dm);
+    for (int cmd : {CmdSinglePageView, CmdFacingView, CmdBookView}) {
+        MenuSetChecked(win->menu, cmd, cmd == id);
     }
-
-    CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
+    int columnId = CheckedColumnMenuId(dm);
+    for (MenuDef* item = menuDefColumns; item->title.s; item++) {
+        if (item->cmdId) {
+            MenuSetEnabled(win->menu, item->cmdId, enabled);
+            MenuSetChecked(win->menu, item->cmdId, item->cmdId == columnId);
+        }
+    }
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);
     MenuSetChecked(win->menu, CmdToggleNightLight, gSettings && gSettings->fixedPageUI.nightLight);
 
-    DisplayModel* dm = win->AsFixed();
     if (dm && win->CurrentTab()) {
         bool mangaMode = dm->GetDisplayR2L();
         MenuSetChecked(win->menu, CmdToggleFacingStepOne, dm->GetFacingStepOne());

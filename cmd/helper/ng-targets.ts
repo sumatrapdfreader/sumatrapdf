@@ -1580,6 +1580,8 @@ export const targets: Target[] = [
       "src/ng/SumatraDialogs.cpp",
       "src/ng/GetPasswordDialog.cpp",
       "src/ng/CustomZoomDialog.cpp",
+      "src/ng/ConfigureViewDialog.cpp",
+      "src/ng/ConfigureViewCommon.cpp",
       "src/ng/ChangeScrollbarDialog.cpp",
       "src/ng/ChangeLanguageDialog.cpp",
       "src/ng/ChangeThemeDialog.cpp",

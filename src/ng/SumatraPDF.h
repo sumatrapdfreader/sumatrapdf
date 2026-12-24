@@ -189,6 +189,7 @@ void ShowFileInFolder(MainWindow* win, Str path);
 void DeleteFilesFromHomePage(MainWindow* win, const StrVec& paths);
 enum class DisplayMode;
 void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepContinuous = false);
+void SwitchPageLayout(MainWindow* win, DisplayMode mode, int columns, bool automatic);
 
 // if pt is given (a point on the canvas) that point stays put across the zoom
 void SmartZoom(MainWindow* win, float factor, Point* pt, bool smartZoom);

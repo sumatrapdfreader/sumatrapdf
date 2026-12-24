@@ -8,16 +8,17 @@ constexpr int kRenderDelayFailed = INT_MAX - 2;
 
 constexpr u16 kInvalidTileRes = (u16)-1;
 
-constexpr int kMaxPageRequests = 8;
-// keep this value reasonably low, else we'll run out of
-// GDI resources/memory when caching many larger bitmaps
-// TODO: this should be based on amount of memory taken by rendered pages
-// i.e. one big page can use as much memory as lots of small pages
-constexpr int kMaxBitmapsCached = 256;
+constexpr int kMaxPageRequests = 32;
+// Shared by all windows. Visible tiles may exceed this to avoid a render loop.
+constexpr i64 kMinRenderCacheBudget = 256 * 1024 * 1024;
+constexpr i64 RenderCacheBudget(u64 available, u64 cached) {
+    u64 freeBytes = available > cached ? available - cached : 0;
+    return std::max(kMinRenderCacheBudget, (i64)(freeBytes / 2));
+}
 
 // predictive rendering renders up to this many pages ahead, one at a time
 // (chained), so they don't flood the render queue
-constexpr int kMaxPredictiveRequests = 4;
+constexpr int kMaxPredictiveRequests = 16;
 constexpr int kRenderCacheAllPages = -1;
 
 struct PageInfo;
@@ -157,8 +158,9 @@ struct FinishedRequestInfo {
 };
 
 struct RenderCache {
-    BitmapCacheEntry* cache[kMaxBitmapsCached]{};
-    int cacheCount = 0;
+    Vec<BitmapCacheEntry*> cache;
+    i64 cacheBytes = 0;
+    i64 cacheBudgetOverride = 0; // tests use a small fixed budget
     // make sure to never ask for requestAccess in a cacheAccess
     // protected critical section in order to avoid deadlocks
     RecursiveMutex cacheAccess;
@@ -277,7 +279,7 @@ struct RenderCache {
 #endif
     int PaintTile(gpui::PaintCtx* ctx, Rect bounds, DisplayModel* dm, int pageNo, TilePosition tile, Rect tileOnScreen,
                   bool renderMissing, bool* renderOutOfDateCue, bool* renderedReplacement);
-    i64 CacheBytes(int& nEntriesOut);
+    i64 CacheBytes(int& nEntriesOut, i64* budgetOut = nullptr);
 
     void RecordFinishedRequest(PageRenderRequest* req);
     void SerializeQueueState(str::Builder& s);

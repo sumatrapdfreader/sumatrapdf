@@ -53,6 +53,10 @@ struct ChangeColorsArgs {
 void ShowChangeColorsDialog(ChangeColorsArgs* args);
 
 void ShowSetTabColorDialog(MainWindow* win, WindowTab* tab);
+void ShowConfigureViewDialog(MainWindow* win);
+void CloseConfigureView(MainWindow* win);
+WindowBase* CreateConfigureViewDropdown(MainWindow* win);
+void DismissConfigureViewDropdown(WindowBase* popup);
 void ShowCustomZoomDialog(MainWindow* win);
 void ShowPageGridDialog(MainWindow* win);
 void ResetPageGridToDefaults();

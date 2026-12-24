@@ -1347,6 +1347,19 @@ const fileState: Field[] = [
     false,
     "if true, percentage zoom scales every page to the width page 1 has at that zoom level",
   ).ver("3.7"),
+  field(
+    "Columns",
+    Int,
+    0,
+    "number of pages shown side by side in facing / multi-column layouts: 0 uses the mode default " +
+      "(1 single page, 2 facing), 2 to 8 is an explicit column count (View / Columns)",
+  ).ver("3.7"),
+  field(
+    "AutomaticColumns",
+    Bool,
+    false,
+    "if true, show as many pages side by side as fit in the window at the current zoom (View / Columns)",
+  ).ver("3.7"),
   field("TrimEmptyMargins", Bool, false, "if true, empty margins around page content are trimmed from display").ver(
     "3.7",
   ),
@@ -1497,6 +1510,8 @@ const fileStateLayout = [
   "TrimHeadersFooters",
   "TrimTop",
   "TrimBottom",
+  "Columns",
+  "AutomaticColumns",
 ];
 fileState.sort((a, b) => fileStateLayout.indexOf(a.Name) - fileStateLayout.indexOf(b.Name));
 
@@ -1534,6 +1549,13 @@ const tabState: Field[] = [
   field("GroupName", Str, null, "name of the tab's group").ver("3.7"),
   field("GroupColor", Color, "", "color of the tab's group").ver("3.7"),
   field("GroupCollapsed", Bool, false, "if true, the tab's group was collapsed").ver("3.7"),
+  field("Columns", Int, 0, "number of pages shown side by side (see FileStates -> Columns)").ver("3.7"),
+  field(
+    "AutomaticColumns",
+    Bool,
+    false,
+    "if true, the number of columns follows the window and zoom (see FileStates -> AutomaticColumns)",
+  ).ver("3.7"),
 ];
 
 const sessionData: Field[] = [

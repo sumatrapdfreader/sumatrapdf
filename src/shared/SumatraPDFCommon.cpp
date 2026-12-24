@@ -26,6 +26,7 @@
 #include "gui/PlatformFont.h"
 #include "Settings.h"
 #include "DisplayMode.h"
+#include "DocumentLayout.h"
 #include "DocProperties.h"
 #include "DocController.h"
 #include "EngineBase.h"
@@ -43,6 +44,7 @@
 #include "EbookDoc.h"
 #include "MobiDoc.h"
 #include "DisplayModel.h"
+#include "ConfigureViewDialog.h"
 #include "FileHistory.h"
 #include "PdfSync.h"
 #include "RenderCache.h"
@@ -68,6 +70,7 @@
 #include "Favorites.h"
 #include "FileThumbnails.h"
 #include "Menu.h"
+#include "MenuCommon.h"
 #include "ImageReader.h"
 #include "PngOptimizer.h"
 #include "Print.h"
@@ -416,38 +419,24 @@ TempStr BuildZoomString(float zoomLevel) {
     return fmt("%s: %s", zoomStr, zoomLevelStr);
 }
 
-// Pages shown in the page-info tip: the current page, plus its facing partner
-// when that page is also visible (facing / book view with two images).
-static int CollectPageInfoPages(DocController* ctrl, int pageNo, int* pagesOut, int maxPages) {
-    int n = 0;
-    auto add = [&](int p) {
-        if (n >= maxPages || !ctrl->ValidPageNo(p)) {
-            return;
-        }
-        for (int i = 0; i < n; i++) {
-            if (pagesOut[i] == p) {
-                return;
-            }
-        }
-        pagesOut[n++] = p;
-    };
-    add(pageNo);
+// Show the visible images of the current row in reading order. In Step
+// One Page mode the row can begin before the first visible image.
+static int CollectPageInfoPages(DocController* ctrl, int pageNo, int* pagesOut) {
     DisplayModel* dm = ctrl->AsFixed();
-    if (dm) {
-        DisplayMode mode = dm->GetDisplayMode();
-        if (IsFacing(mode) || IsBookView(mode)) {
-            if (dm->PageVisible(pageNo + 1)) {
-                add(pageNo + 1);
-            } else if (dm->PageVisible(pageNo - 1)) {
-                add(pageNo - 1);
-            }
+    if (!dm || IsSingle(dm->GetDisplayMode())) {
+        pagesOut[0] = pageNo;
+        return 1;
+    }
+    int first = dm->StepsOnePage() ? dm->startPage : dm->FirstPageInRow(pageNo);
+    int last = dm->LastPageInRow(first);
+    int n = 0;
+    for (int p = first; p <= last && n < kMaxPageColumns; p++) {
+        if (dm->PageVisible(p)) {
+            pagesOut[n++] = p;
         }
-        // stable order for multi-page rows
-        if (n == 2 && pagesOut[0] > pagesOut[1]) {
-            int t = pagesOut[0];
-            pagesOut[0] = pagesOut[1];
-            pagesOut[1] = t;
-        }
+    }
+    if (!n) {
+        pagesOut[n++] = pageNo;
     }
     return n;
 }
@@ -512,9 +501,9 @@ void UpdatePageInfoHelper(MainWindow* win, NotificationWnd* wnd, int pageNo) {
                 pageInfo = str::JoinTemp(pageInfo, StrL(kPageInfoSep), detail);
             }
         } else {
-            // Comic / image folder: per-page name · dimensions · bytes (both if facing)
-            int pages[2] = {};
-            int nShow = CollectPageInfoPages(ctrl, pageNo, pages, 2);
+            // Comic / image folder: per-page name · dimensions · bytes
+            int pages[kMaxPageColumns];
+            int nShow = CollectPageInfoPages(ctrl, pageNo, pages);
             for (int i = 0; i < nShow; i++) {
                 int p = pages[i];
                 TempStr imgName{};
@@ -743,8 +732,8 @@ static TempStr PageInfoBarRightTemp(MainWindow* win) {
 
     if (engine && IsEngineImages(engine) && !isImage) {
         // comic / image folder: each visible image's name, pixels and bytes
-        int pages[2] = {};
-        int nShow = CollectPageInfoPages(ctrl, pageNo, pages, 2);
+        int pages[kMaxPageColumns];
+        int nShow = CollectPageInfoPages(ctrl, pageNo, pages);
         for (int i = 0; i < nShow; i++) {
             TempStr imgName{};
             i64 imgSize = -1;
@@ -1163,6 +1152,85 @@ void ToggleFacingStepOne(MainWindow* win) {
         return;
     }
     SwitchToDisplayMode(win, IsBookView(mode) ? DisplayMode::BookView : DisplayMode::Facing);
+}
+
+// The checked layout and the name reported after toggling Automatic Columns.
+int PageLayoutCommand(DisplayMode mode, DisplayModel* dm) {
+    if (IsSingle(mode)) {
+        return CmdSinglePageView;
+    }
+    if (IsBookView(mode)) {
+        return CmdBookView;
+    }
+    if (!IsFacing(mode)) {
+        return 0;
+    }
+    if (dm && dm->UsesAutomaticColumns()) {
+        return CmdToggleAutomaticColumns;
+    }
+    int columns = dm ? dm->GetLayoutColumns() : 2;
+    return columns > 2 ? CmdSetColumns : CmdFacingView;
+}
+
+// The display mode and columns, applied together so the page being read stays.
+// Single page and book view use fixed defaults, not multi-column state.
+void SwitchPageLayout(MainWindow* win, DisplayMode mode, int columns, bool automatic) {
+    if (!win->IsDocLoaded()) {
+        return;
+    }
+    if (DisplayModel* dm = win->AsFixed()) {
+        bool facing = IsFacing(mode);
+        dm->SetPageLayout(mode, facing ? columns : 0, facing && automatic);
+    } else {
+        win->ctrl->SetDisplayMode(mode);
+    }
+#if !defined(SUMATRA_NG)
+    UpdateToolbarState(win);
+#endif
+}
+
+void SwitchToDisplayMode(MainWindow* win, DisplayMode displayMode, bool keepContinuous) {
+    if (!win->IsDocLoaded()) {
+        return;
+    }
+    if (DisplayModel* dm = win->AsFixed()) {
+        DisplayMode mode = dm->ResolveDisplayMode(displayMode, keepContinuous);
+        SwitchPageLayout(win, mode, dm->GetColumns(), dm->GetAutomaticColumns());
+        return;
+    }
+    win->ctrl->SetDisplayMode(displayMode, keepContinuous);
+#if !defined(SUMATRA_NG)
+    UpdateToolbarState(win);
+#endif
+}
+
+// View / Columns: 1 maps to single page, 2 to facing and 3..kMaxPageColumns
+// to a multi-column facing layout. Fixed columns turn automatic layout off.
+void SetPageColumns(MainWindow* win, int columns) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    columns = limitValue(columns, 1, kMaxPageColumns);
+    DisplayMode mode = LayoutDisplayMode(columns, false, IsContinuous(dm->GetDisplayMode()));
+    SwitchPageLayout(win, mode, columns > 2 ? columns : 0, false);
+}
+
+// Automatic Columns: as many pages side by side as fit in the window at the
+// current zoom. It needs a facing / multi-column layout, so single page and
+// book view switch to facing.
+void ToggleAutomaticColumns(MainWindow* win) {
+    DisplayModel* dm = win->AsFixed();
+    if (!dm) {
+        return;
+    }
+    if (dm->UsesAutomaticColumns()) {
+        dm->SetAutomaticColumns(false);
+        return;
+    }
+    KeepZoomForAutomaticColumns(win);
+    DisplayMode mode = LayoutDisplayMode(2, false, IsContinuous(dm->GetDisplayMode()));
+    SwitchPageLayout(win, mode, dm->GetColumns(), true);
 }
 
 static Kind kNotifWordCount = "notifWordCount";
@@ -1897,6 +1965,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleReadColumns:
             on = dm->GetReadColumns();
             return true;
+        case CmdToggleAutomaticColumns:
+            on = dm->UsesAutomaticColumns();
+            return true;
         case CmdToggleColumnsWholePage:
             on = dm->ShowsColumnsWholePage();
             return true;
@@ -2422,11 +2493,22 @@ void ShowViewModeNotification(MainWindow* win, int cmdId) {
     if (wnd) {
         return;
     }
+    DisplayModel* dm = win->AsFixed();
+    if (cmdId == CmdToggleAutomaticColumns || cmdId == CmdSetColumns) {
+        if (!dm) {
+            return;
+        }
+        cmdId = PageLayoutCommand(dm->GetDisplayMode(), dm);
+    }
     Str viewName;
     if (cmdId == CmdSinglePageView) {
         viewName = Tr("Single Page");
     } else if (cmdId == CmdFacingView) {
         viewName = Tr("Facing");
+    } else if (cmdId == CmdToggleAutomaticColumns) {
+        viewName = Tr("Automatic Columns");
+    } else if (cmdId == CmdSetColumns) {
+        viewName = fmt(Tr("%d Columns").s, dm->GetLayoutColumns());
     } else if (cmdId == CmdBookView) {
         viewName = Tr("Book View");
     } else {
@@ -3802,6 +3884,7 @@ void MarkTabDocumentClosed(WindowTab* tab) {
 
 void MarkAllDocumentsClosed() {
     for (MainWindow* win : gWindows) {
+        CloseConfigureView(win);
         for (WindowTab* tab : win->Tabs()) {
             MarkTabDocumentClosed(tab);
         }
@@ -4263,6 +4346,11 @@ void OnFrameKeyB(MainWindow* win, bool isShift) {
 
     DisplayModel* dm = win->AsFixed();
     if (dm && !isSinglePage) {
+        if (dm->UsesAutomaticColumns() || dm->GetLayoutColumns() != 2) {
+            // B shifts pairs of pages by going between facing and book view.
+            // Book view has no other column counts, so it would lose them
+            return;
+        }
         bool forward = !isShift;
         int currPage = ctrl->CurrentPageNo();
         bool isVisible = dm->FirstBookPageVisible();

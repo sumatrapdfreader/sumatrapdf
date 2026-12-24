@@ -363,6 +363,18 @@ struct DisplayModel : DocController {
     bool GetFreePan() const;
     void SetFacingStepOne(bool enable);
     bool GetFacingStepOne() const;
+    // multi-column layout: fixed count (0 follows the display mode: 1 single,
+    // 2 facing / book) and the automatic mode that fits as many columns at the
+    // current zoom as the viewport holds
+    void SetPageLayout(DisplayMode newDisplayMode, int columns, bool automatic);
+    DisplayMode ResolveDisplayMode(DisplayMode mode, bool keepContinuous) const;
+    void SetColumns(int columns);
+    int GetColumns() const;
+    void SetAutomaticColumns(bool enable);
+    bool GetAutomaticColumns() const;
+    bool UsesAutomaticColumns() const;
+    int GetLayoutColumns() const;
+    float ZoomForAutomaticColumns() const;
     void SetMirror(bool enable);
     bool GetMirror() const;
     void SetPageAdjust(int brightness, int contrast);
@@ -387,14 +399,20 @@ struct DisplayModel : DocController {
 
     void BuildPagesInfo();
     float ZoomRealFromVirtualForPage(float zoomVirtual, int pageNo) const;
+    int LayoutColumnsForFit() const;
+    void AutomaticPageWidths(Vec<int>& widths, bool stacked) const;
+    bool HasAutomaticRows() const;
+    int AutomaticAnchorPage() const;
+    bool FollowAutomaticAnchor(int anchorPageNo, ScrollState& ss);
     SizeF PageSizeAfterRotation(int pageNo, bool fitToContent = false, float contentPad = 0) const;
     bool ShouldTreatLandscapeAsSpread() const;
-    void BuildSpreadFlags();
-    bool HasSpreadFlags() const;
+    void BuildPageRows();
+    bool HasPageRows() const;
     bool StepsOnePage() const;
     int FirstPageInRow(int pageNo) const;
     int LastPageInRow(int pageNo) const;
     int RowStartForPage(int pageNo) const;
+    int LastRowStart() const;
     void ChangeStartPage(int startPage);
     Point GetContentStart(int pageNo) const;
     void RecalcVisibleParts() const;
@@ -472,6 +490,13 @@ struct DisplayModel : DocController {
     DisplayMode presDisplayMode{DisplayMode::Automatic};
     DisplayMode fsSavedDisplayMode{DisplayMode::Automatic};
     bool fsDisplayModeSaved = false;
+    // the columns that go with presDisplayMode / fsSavedDisplayMode
+    int presReadingPage = 0;
+    int fsReadingPage = 0;
+    int presPageColumns = 0;
+    int fsSavedPageColumns = 0;
+    bool presAutomaticColumns = false;
+    bool fsSavedAutomaticColumns = false;
 
     Vec<ScrollState> navHistory;
     /* index of the "current" history entry (to be updated on navigation),
@@ -507,6 +532,16 @@ struct DisplayModel : DocController {
     bool freePan = false;
     // facing / book view moves one page at a time (#6487)
     bool facingStepOne = false;
+    // View / Page Display multi-column layout. pageColumns is the explicit
+    // count (0 follows the display mode); automaticColumns picks it from the
+    // viewport width and current zoom on every layout
+    int pageColumns = 0;
+    bool automaticColumns = false;
+    // maximum number of pages in any row of the last automatic layout
+    int automaticLayoutColumns = 1;
+    // the page to keep on screen when a non-continuous automatic row changes, if
+    // it isn't the row's first page. See AutomaticAnchorPage()
+    int automaticAnchorPage = 0;
     // CmdToggleMirror: pages shown mirrored left to right
     bool mirror = false;
     // set by GoToNextPage() when stepping one page: GoToPage() starts the row
@@ -521,13 +556,26 @@ struct DisplayModel : DocController {
     Vec<u8> spreadFlags;
     Vec<int> rowFirst;
     Vec<int> rowLast;
-    bool spreadCacheValid = false;
+    bool automaticRowsCached = false;
+    // Paged PDF layout at a fixed percentage. A zero scale disables reuse.
+    struct AutomaticRowKey {
+        float scale = 0;
+        int rotation = 0;
+        int available = 0;
+        int spacing = 0;
+        bool book = false;
+        bool step = false;
+        bool operator==(const AutomaticRowKey&) const = default;
+    };
+    AutomaticRowKey automaticRowKey;
 
     /* when we're in presentation mode, _pres* contains the pre-presentation values */
     bool inPresentation = false;
 
     /* allow resizing a window without triggering a new rendering (needed for window destruction) */
     bool pauseRendering = false;
+    // A background tab retains its last layout, including page visibility.
+    AtomicBool backgroundTab = 0;
 
     bool pendingRelayout = false;
     bool inSetViewPortSize = false;

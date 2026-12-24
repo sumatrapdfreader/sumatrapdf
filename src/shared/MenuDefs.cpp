@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "AppSettings.h"
 #include "DisplayMode.h"
+#include "DocumentLayout.h"
 #include "DocController.h"
 #include "EngineBase.h"
 #include "base/GuessFileType.h"
@@ -361,6 +362,41 @@ MenuDef menuDefPageDisplay[] = {
 };
 //] ACCESSKEY_GROUP Page Display Menu
 
+//[ ACCESSKEY_GROUP Columns Menu
+MenuDef menuDefColumns[] = {
+    {StrL("&1"), CmdSetColumns},
+    {StrL("&2"), CmdSetColumns},
+    {StrL("&3"), CmdSetColumns},
+    {StrL("&4"), CmdSetColumns},
+    {StrL("&5"), CmdSetColumns},
+    {StrL("&6"), CmdSetColumns},
+    {StrL("&7"), CmdSetColumns},
+    {StrL("&8"), CmdSetColumns},
+    {TrN("&Automatic"), CmdToggleAutomaticColumns},
+    {StrL(kMenuSeparator), 0},
+    {TrN("&Configure..."), CmdConfigureView},
+    {{}, 0},
+};
+//] ACCESSKEY_GROUP Columns Menu
+
+// Rebind after settings reload, when custom command IDs are recreated.
+void CreateColumnMenuCommands() {
+    static_assert(dimof(menuDefColumns) == kMaxPageColumns + 4);
+    for (int n = 1; n <= kMaxPageColumns; n++) {
+        menuDefColumns[n - 1].cmdId = CreateCommandFromDefinition(fmt("CmdSetColumns %d", n))->id;
+    }
+}
+
+int CheckedColumnMenuId(DisplayModel* dm) {
+    if (!dm) {
+        return 0;
+    }
+    if (dm->UsesAutomaticColumns()) {
+        return CmdToggleAutomaticColumns;
+    }
+    return menuDefColumns[dm->GetLayoutColumns() - 1].cmdId;
+}
+
 //[ ACCESSKEY_GROUP Rotate Menu
 MenuDef menuDefRotate[] = {
     {
@@ -440,6 +476,10 @@ MenuDef menuDefView[] = {
     {
         TrN("Page &Display"),
         menuDefPageDisplay,
+    },
+    {
+        TrN("&Columns"),
+        menuDefColumns,
     },
     {
         TrN("&Rotate"),

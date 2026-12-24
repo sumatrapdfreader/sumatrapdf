@@ -55,6 +55,24 @@ function checkStepOne(rows: Row[], checked: boolean): void {
   }
 }
 
+function checkColumns(menu: Row[], selected: string) {
+  const start = menu.findIndex((r) => r.title === "Columns");
+  const items = menu
+    .slice(start + 1)
+    .filter((r) => r.title && r.title !== "-")
+    .slice(0, 10);
+  const expected = ["1", "2", "3", "4", "5", "6", "7", "8", "Automatic", "Configure..."];
+  if (
+    start < 0 ||
+    expected.some((title, i) => {
+      const item = items[i];
+      return !item || item.title !== title || item.disabled || item.checked !== (title === selected);
+    })
+  ) {
+    throw new Error(`main-menu-parity: expected Columns > ${selected} checked\n${dump(menu)}`);
+  }
+}
+
 async function checkHome(): Promise<void> {
   const { proc, client, frame } = await launchControlled([]);
   try {
@@ -76,9 +94,16 @@ async function checkPdf(): Promise<void> {
   try {
     await client.request(ControlCommand.WaitRenderIdle, []);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFacingStepOne"]);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdSetColumns 6"]);
     await client.waitForRenderIdle();
     const rows = await menuRows(client, frame);
     checkStepOne(rows, true);
+    if (
+      rows.some((r) => ["Three Columns", "Four Columns", "Automatic Columns", "Configure View..."].includes(r.title))
+    ) {
+      throw new Error(`main-menu-parity: obsolete Page Display items\n${dump(rows)}`);
+    }
+    checkColumns(rows, "6");
     const findAnnotation = rows.find((r) => r.title === FIND_ANNOTATION);
     if (!findAnnotation || findAnnotation.disabled) {
       throw new Error(`main-menu-parity: Find Annotation should be enabled for PDFs\n${dump(rows)}`);
@@ -99,7 +124,9 @@ async function checkComic(): Promise<void> {
   const { proc, client, frame } = await launchControlled([COMIC]);
   try {
     await client.request(ControlCommand.WaitRenderIdle, []);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutomaticColumns"]);
     const rows = await menuRows(client, frame);
+    checkColumns(rows, "Automatic");
     checkStepOne(rows, false);
     if (rows.some((r) => r.title === FIND_ANNOTATION)) {
       throw new Error(`main-menu-parity: comic has Find Annotation\n${dump(rows)}`);

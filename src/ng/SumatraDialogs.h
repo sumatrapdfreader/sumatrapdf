@@ -166,6 +166,14 @@ void CloseCaj2pdfDownloadDialog();
 bool IsCaj2pdfDownloadDialogVisible();
 gpui::El* Caj2pdfDownloadDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
+bool IsConfigureViewDialogVisible();
+void CloseConfigureViewDialog();
+void ConfigureViewApply();
+gpui::El* ConfigureViewDialogBuild(MainWindow* win, gpui::Ctx* cx);
+void ShowConfigureViewDialog(MainWindow* win);
+void CloseConfigureView(MainWindow* win);
+gpui::El* ConfigureViewDropdownBuild(MainWindow* win, gpui::Ctx* cx, Rect anchor);
+void DismissConfigureViewDropdown(MainWindow* win);
 void ShowCustomZoomDialog(MainWindow* win);
 bool CustomZoomMoveSelection(int dir);
 void CustomZoomOk();

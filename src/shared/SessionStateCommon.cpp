@@ -275,7 +275,7 @@ void SetTabState(WindowTab* tab, TabState* state) {
 
     DisplayMode displayMode = DisplayModeFromString(state->displayMode, DisplayMode::Automatic);
     if (displayMode != DisplayMode::Automatic) {
-        SwitchToDisplayMode(win, displayMode);
+        SwitchPageLayout(win, displayMode, state->columns, state->automaticColumns);
     }
 
     // zoom first: Relayout keeps the current pixel Y, so doing it after

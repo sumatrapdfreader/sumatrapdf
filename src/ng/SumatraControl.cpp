@@ -2946,13 +2946,15 @@ static void ExecuteControlRequest(ControlRequest* req) {
             int wrapCount = 0;
             CanvasBmpWrapStats(wrapMs, wrapCount);
             int nEntries = 0;
-            i64 cacheBytes = gRenderCache ? gRenderCache->CacheBytes(nEntries) : 0;
+            i64 budget = 0;
+            i64 cacheBytes = gRenderCache ? gRenderCache->CacheBytes(nEntries, &budget) : 0;
             const char* shownWhy = "";
             AppendTestResult(req, 0,
-                             fmt("%s bmpWrapMs=%.0f bmpWrapCount=%d cacheEntries=%d/%d cacheKB=%d firstPaintMs=%.0f "
+                             fmt("%s bmpWrapMs=%.0f bmpWrapCount=%d cacheEntries=%d cacheKB=%lld cacheBudgetKB=%lld "
+                                 "firstPaintMs=%.0f "
                                  "windowShownMs=%.0f "
                                  "windowShownWhy=%s",
-                                 frames, wrapMs, wrapCount, nEntries, kMaxBitmapsCached, (int)(cacheBytes / 1024),
+                                 frames, wrapMs, wrapCount, nEntries, cacheBytes / 1024, budget / 1024,
                                  CanvasFirstPaintMs(), AppShellStartupShownMs(&shownWhy), Str(shownWhy)));
             break;
         }

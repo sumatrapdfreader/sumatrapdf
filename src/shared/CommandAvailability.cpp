@@ -397,6 +397,9 @@ static const i32 removeIfAnnotsNotSupported[] = {
 static const i32 removeIfChm[] = {
     CmdSinglePageView,
     CmdFacingView,
+    CmdToggleAutomaticColumns,
+    CmdConfigureView,
+    CmdSetColumns,
     CmdBookView,
     CmdToggleContinuousView,
     CmdRotateLeft,
@@ -968,8 +971,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
-    if ((cmdId == CmdToggleFreePan || cmdId == CmdToggleFacingStepOne || cmdId == CmdToggleMirror) &&
+    if ((cmdId == CmdToggleFreePan || cmdId == CmdToggleFacingStepOne || cmdId == CmdToggleMirror ||
+         cmdId == CmdToggleAutomaticColumns || cmdId == CmdSetColumns || origCmdId == CmdSetColumns ||
+         cmdId == CmdConfigureView) &&
         !ctx.isFixedPage) {
+        return CommandVisibility::Hide;
+    }
+
+    if (cmdId == CmdSetColumns && surface == CommandSurface::Palette) {
+        // takes an argument, e.g. [CmdSetColumns 4] in Shortcuts
         return CommandVisibility::Hide;
     }
 
