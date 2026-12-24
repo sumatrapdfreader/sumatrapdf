@@ -427,6 +427,7 @@ static const i32 gBlacklistCommandsFromPalette[] = {
     CmdNavigateFavorites,
     CmdNavigateTabs,
     CmdNavigateHistory,
+    CmdNavigateAnnotations,
     CmdQuickEditSettings,
     CmdNextTabSmart,
     CmdPrevTabSmart,

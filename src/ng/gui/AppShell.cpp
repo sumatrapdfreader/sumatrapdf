@@ -3167,6 +3167,9 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     // clearing propagate is what stops the command from also firing
     auto* mut = const_cast<gp::KeyEvent*>(ev);
     gChordKey = 0;
+    if (ev->vk != 0) {
+        AcceleratorsOnKeyDown(ev->vk);
+    }
     if (gIgnoreRepeatKey && ev->vk == gIgnoreRepeatKey) {
         if (ev->held && !ev->ctrl && !ev->alt) {
             mut->propagate = false;
@@ -3660,7 +3663,8 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
     // key event of its own, without a virtual key
     if (ev->vk == 0 && ev->ch != 0) {
         // orig's TranslateAccelerator on WM_CHAR: '.', the palette prefixes
-        int cmd = frameKeys && !IsTextFieldFocused(cx) ? AsciiAcceleratorCmd(ev->ch, GetMarkupSelection(win)) : 0;
+        bool asciiAccels = frameKeys && !IsTextFieldFocused(cx) && !IsKeypadMultiplyChar(ev->ch);
+        int cmd = asciiAccels ? AsciiAcceleratorCmd(ev->ch, GetMarkupSelection(win)) : 0;
         if (cmd != 0) {
             ExecuteCmd(win, cmd);
             mut->propagate = false;

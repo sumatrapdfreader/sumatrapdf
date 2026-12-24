@@ -37,6 +37,8 @@ int SafeAcceleratorCmd(u16 vk, bool ctrl, bool shift, bool alt, bool cmd = false
                        MarkupSelection selection = MarkupSelection::None);
 int AcceleratorCmd(u16 vk, bool ctrl, bool shift, bool alt, bool cmd = false);
 int AsciiAcceleratorCmd(u32 ch, MarkupSelection);
+void AcceleratorsOnKeyDown(int vk);
+bool IsKeypadMultiplyChar(u32 ch);
 bool IsSafeAccel(const Accel&);
 bool IsSafeTreeAccel(const Accel&);
 

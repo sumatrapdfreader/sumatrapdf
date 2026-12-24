@@ -1,9 +1,10 @@
 // Typing a command palette prefix at the document opens the palette in that
 // mode: ">" commands, "@" tabs, "#" history, "$" favorites, "%" table of
-// contents, "&" thumbnails. They are ASCII accelerators (matched on the typed
-// character, so on any keyboard layout) for CmdCommandPalette and the
-// CmdNavigate* aliases. A text field keeps the character: "#" typed into the
-// find box must not open the palette.
+// contents, "&" thumbnails, "*" annotations, "=" settings. They are ASCII
+// accelerators (matched on the typed character, so on any keyboard layout) for
+// CmdCommandPalette, the CmdNavigate* aliases and CmdQuickEditSettings. A text
+// field keeps the character: "#" typed into the find box must not open the
+// palette. The numeric keypad's "*" rotates the page and only that (#6760).
 //
 // Run: bun tests/palette-prefix-keys.ts [--no-build]
 
@@ -19,6 +20,8 @@ import {
 } from "./win-automation.ts";
 import { WM_CHAR, WM_KEYDOWN, VK_ESCAPE, getFocusedHwnd, postMessage, sleep } from "./winapi.ts";
 const PDF = "ext/a-zlib/zlib.3.pdf";
+const VK_SHIFT = 0x10;
+const VK_MULTIPLY = 0x6a;
 
 // prefix key => the query length the palette shows (the default mode shows
 // no prefix) and whether it is the thumbnail grid
@@ -29,6 +32,8 @@ const KEYS: { key: string; queryLen: number; thumb: boolean }[] = [
   { key: "$", queryLen: 1, thumb: false },
   { key: "%", queryLen: 1, thumb: false },
   { key: "&", queryLen: 1, thumb: true },
+  { key: "*", queryLen: 1, thumb: false },
+  { key: "=", queryLen: 1, thumb: false },
 ];
 
 async function waitFor(client: ControlClient, what: string, pred: (p: PaletteState) => boolean): Promise<PaletteState> {
@@ -53,6 +58,42 @@ async function closePalette(client: ControlClient, frame: number): Promise<void>
   await waitFor(client, "Esc did not close the palette", (p) => !p.open);
 }
 
+// Fit Page zoom of the first page: a portrait page turned on its side gets another
+async function pageZoom(client: ControlClient): Promise<number> {
+  const raw = String((await client.request(ControlCommand.TestTrim, ["boxes"]))[1] ?? "");
+  const m = /^page=1 .* zoom=([\d.]+)/m.exec(raw);
+  if (!m) {
+    throw new Error(`palette-prefix-keys: no zoom in ${raw}`);
+  }
+  return Number(m[1]);
+}
+
+async function checkKeypadMultiply(client: ControlClient, frame: number, canvas: number): Promise<void> {
+  const before = await pageZoom(client);
+  // orig's message loop types the '*' after the key; ng's test input types only
+  // the characters of keys nobody handled
+  postMessage(frame, WM_KEYDOWN, VK_MULTIPLY, 0);
+  if (USE_NG) {
+    postMessage(frame, WM_CHAR, "*".charCodeAt(0), 0);
+  }
+  const deadline = Date.now() + 8000;
+  while ((await pageZoom(client)) === before) {
+    if (Date.now() > deadline) {
+      throw new Error("palette-prefix-keys: keypad '*' did not rotate the page");
+    }
+    await sleep(40);
+  }
+  await sleep(400);
+  if ((await paletteState(client)).open) {
+    throw new Error("palette-prefix-keys: keypad '*' opened the palette");
+  }
+  // the main keyboard's '*' right after it does open the palette
+  postMessage(frame, WM_KEYDOWN, VK_SHIFT, 0);
+  postMessage(canvas, WM_CHAR, "*".charCodeAt(0), 0);
+  await waitFor(client, "'*' after keypad '*' did not open the palette", (p) => p.open && p.queryLen === 1);
+  await closePalette(client, frame);
+}
+
 export async function testit(): Promise<void> {
   await withControlledSumatra(
     EXE,
@@ -69,6 +110,8 @@ export async function testit(): Promise<void> {
         );
         await closePalette(client, frame);
       }
+
+      await checkKeypadMultiply(client, frame, canvas);
 
       // the find box keeps a typed prefix
       sendCommand(frame, cmdId("CmdFindFirst"));
@@ -87,7 +130,7 @@ export async function testit(): Promise<void> {
       }
       console.log("palette-prefix-keys: OK");
     },
-    ["-window-pos", "1000x700@40x40", PDF],
+    ["-window-pos", "1000x700@40x40", "-view", "single page", "-zoom", "fit page", PDF],
   );
 }
 

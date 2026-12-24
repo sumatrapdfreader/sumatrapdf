@@ -11331,6 +11331,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             RunCommandPalette(win, Str(kPalettePrefixFileHistory), 0);
             break;
 
+        case CmdNavigateAnnotations:
+            RunCommandPalette(win, Str(kPalettePrefixAnnotations), 0);
+            break;
+
         case CmdQuickEditSettings:
             RunCommandPalette(win, Str(kPalettePrefixBoolSettings), 0);
             break;
@@ -15994,6 +15998,7 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
             SelectTextWithKeyboardOnKeyUp(FindMainWindowByHwnd(msg.hwnd), (int)msg.wParam);
         }
     } else if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+        AcceleratorsOnKeyDown((int)msg.wParam);
         if (gIgnoreRepeatKey && msg.wParam == gIgnoreRepeatKey) {
             // bit 30: key was already down (auto-repeat), not a new press
             bool repeat = (msg.lParam & (1L << 30)) != 0;
@@ -16143,6 +16148,10 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
             msg.hwnd = win->hwndCanvas;
             return false;
         }
+    }
+
+    if (msg.message == WM_CHAR && IsKeypadMultiplyChar((u32)msg.wParam)) {
+        return false;
     }
 
     HWND hwndAccel;

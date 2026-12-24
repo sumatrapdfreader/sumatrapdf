@@ -103,6 +103,7 @@ static Accel gBuiltInAccelerators[] = {
     {{0, '$'}, CmdNavigateFavorites},
     {{0, '%'}, CmdNavigateTableOfContents},
     {{0, '&'}, CmdNavigateThumbnail},
+    {{0, '*'}, CmdNavigateAnnotations},
     {{0, '='}, CmdQuickEditSettings},
     {{kShift | kCtrl | kVirt, 'S'}, CmdSaveAnnotations},
     {{kCtrl | kVirt, 'P'}, CmdPrint},
@@ -577,6 +578,19 @@ int AcceleratorCmd(u16 vk, bool ctrl, bool shift, bool alt, bool cmd) {
         }
     }
     return 0;
+}
+
+// The keypad's * rotates the page, so the '*' it types must not also run the
+// ASCII accelerator (#6760). The character comes after the key, in an event of
+// its own, so remember the last key pressed.
+static bool gLastKeyIsKeypadMultiply = false;
+
+void AcceleratorsOnKeyDown(int vk) {
+    gLastKeyIsKeypadMultiply = vk == VK_MULTIPLY;
+}
+
+bool IsKeypadMultiplyChar(u32 ch) {
+    return ch == '*' && gLastKeyIsKeypadMultiply;
 }
 
 // the command of an ASCII accelerator ({0, ch}, no modifiers): it matches
