@@ -3272,7 +3272,7 @@ void FindScrollMarkers(MainWindow* win, Vec<float>& out, float* current) {
     TextSearch* ts = dm->textSearch;
     bool hasCurrent = ts && len(ts->result) > 0;
     u64 currentKey = hasCurrent ? MatchKey(ts->startPage, ts->startGlyph) : 0;
-    bool byPage = gSettings->scrollbarInSinglePage && dm->GetDisplayMode() == DisplayMode::SinglePage;
+    bool byPage = dm->UsesPageScrollbar();
     bool continuous = IsContinuous(dm->GetDisplayMode());
 
     FindScrollMarkersCache& c = gFindScrollMarkers;

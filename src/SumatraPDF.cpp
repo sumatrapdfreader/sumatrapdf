@@ -1466,9 +1466,8 @@ void ControllerCallbackHandler::UpdateScrollbars(DisplayModel* dm, Size canvas) 
         si.fMask = SIF_ALL;
     }
 
-    bool isSinglePageMode = gSettings->scrollbarInSinglePage && (dm->GetDisplayMode() == DisplayMode::SinglePage);
     bool showVScroll = true;
-    if (isSinglePageMode) {
+    if (dm->UsesPageScrollbar()) {
         int pageCount = dm->PageCount();
         int currentPage = dm->CurrentPageNo();
         si.nPos = currentPage - 1; // 0-based position

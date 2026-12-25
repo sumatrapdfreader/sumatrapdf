@@ -234,6 +234,10 @@ bool DisplayModel::NeedVScroll() const {
     return viewPort.dy < canvasSize.dy;
 }
 
+bool DisplayModel::UsesPageScrollbar() const {
+    return gSettings->scrollbarInSinglePage && displayMode == DisplayMode::SinglePage;
+}
+
 bool DisplayModel::CanScrollRight() const {
     return viewPort.x + viewPort.dx < canvasSize.dx;
 }
@@ -3006,7 +3010,9 @@ void DisplayModel::Relayout(float newZoomVirtual, int newRotation) {
         }
         layout.Relayout(params);
 
-        if (!hideScrollbars && !useOverlayScrollbar && !needVScroll && layout.canvasSize.dy > layout.viewPort.dy) {
+        // The native page scrollbar takes up space even when the page fits.
+        bool wantVScroll = UsesPageScrollbar() || layout.canvasSize.dy > layout.viewPort.dy;
+        if (!hideScrollbars && !useOverlayScrollbar && !needVScroll && wantVScroll) {
             needVScroll = true;
             viewPort = layout.viewPort;
             viewPort.dx -= DpiGetSystemMetrics(SM_CXVSCROLL, uiDpi);

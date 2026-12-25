@@ -212,6 +212,8 @@ struct DisplayModel : DocController {
     Rect GetViewPort() const;
     bool NeedHScroll() const;
     bool NeedVScroll() const;
+    // The vertical scrollbar tracks page numbers instead of a pixel offset.
+    bool UsesPageScrollbar() const;
     bool CanScrollRight() const;
     bool CanScrollLeft() const;
     bool CanScrollDown() const;

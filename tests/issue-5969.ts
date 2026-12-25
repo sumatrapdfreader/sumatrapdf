@@ -11,7 +11,8 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
-import { sendCommand, waitForFrame } from "./win-automation.ts";
+import { canvasBox, findCanvas, sendCommand, waitForFrame } from "./win-automation.ts";
+import { setProcessDpiAware } from "./winapi.ts";
 import { cmdId, EXE, makeMinimalPdf, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
 
 const SETTINGS = `UiLanguage = en
@@ -133,7 +134,35 @@ async function zoomInSinglePage(client: ControlClient, proc: { pid?: number }, l
   console.log(`  ${label}: fit-page ${before} -> ${zoom} without hanging ✓`);
 }
 
+// #6777: compare with the actual client area, which excludes native scrollbars.
+async function checkCentering(client: ControlClient, frame: number, mode: string): Promise<void> {
+  const canvas = findCanvas(frame);
+  const centered = async (command: string) => {
+    await client.request(ControlCommand.TestInvokeCommand, [command]);
+    await client.waitForRenderIdle();
+    const [, raw] = await client.request(ControlCommand.TestLayout, []);
+    const page = /page n=1 shown=1 pos=(-?\d+),-?\d+,(\d+),/.exec(String(raw));
+    if (!page) throw new Error(`${mode} ${command}: missing page 1`);
+    const left = Number(page[1]);
+    const right = (await canvasBox(client, canvas)).w - left - Number(page[2]);
+    if (Math.abs(left - right) > 1) {
+      throw new Error(`${mode} ${command}: margins ${left} and ${right}`);
+    }
+    return left;
+  };
+  await queryZoom(client);
+  const single = await centered("CmdZoomFitPageAndSinglePage");
+  const continuous = await centered("CmdToggleContinuousView");
+  const back = await centered("CmdToggleContinuousView");
+  if (Math.abs(single - continuous) > 1 || Math.abs(single - back) > 1) {
+    throw new Error(`${mode}: toggling continuous shifted page 1: ${single}, ${continuous}, ${back}`);
+  }
+  await centered("CmdZoomFitWidth");
+  await zoomInOrHang(client, frame, await queryZoom(client));
+}
+
 export async function testit(): Promise<void> {
+  setProcessDpiAware();
   const appDataDir = tmpPath("issue-5969-appdata");
   rmSync(appDataDir, { recursive: true, force: true });
   mkdirSync(appDataDir, { recursive: true });
@@ -160,6 +189,19 @@ export async function testit(): Promise<void> {
     ["-appdata", appDataDir, onePage],
     { defaultWindowPos: true },
   );
+
+  for (const mode of ["windows", "overlay", "smart", "hidden"]) {
+    const settings = SETTINGS.replace("Scrollbars = windows", `Scrollbars = ${mode}`);
+    writeFileSync(join(appDataDir, "SumatraPDF-settings.txt"), settings);
+    await withControlledSumatra(
+      EXE,
+      async (client, proc) => {
+        await checkCentering(client, await waitForFrame(proc.pid!), mode);
+      },
+      ["-appdata", appDataDir, twoPage],
+      { defaultWindowPos: true },
+    );
+  }
 }
 
 if (import.meta.main) {
