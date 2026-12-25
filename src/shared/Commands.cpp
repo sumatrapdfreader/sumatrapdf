@@ -471,6 +471,8 @@ const CommandInfo gCommands[] = {
     {CmdSetColumns, "CmdSetColumns\0", StrL("Set Columns")},
     {CmdToggleAutomaticColumns, "CmdToggleAutomaticColumns\0", StrL("Automatic Columns")},
     {CmdConfigureView, "CmdConfigureView\0", StrL("Configure View...")},
+    {CmdGoToNextAnnotation, "CmdGoToNextAnnotation\0", StrL("Next Annotation")},
+    {CmdGoToPrevAnnotation, "CmdGoToPrevAnnotation\0", StrL("Previous Annotation")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

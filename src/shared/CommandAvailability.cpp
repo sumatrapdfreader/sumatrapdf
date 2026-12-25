@@ -385,6 +385,8 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdRotatePdfPageRight,
     CmdInsertPdfPages,
     CmdFindAnnotation,
+    CmdGoToNextAnnotation,
+    CmdGoToPrevAnnotation,
     CmdCutAnnotation,
     CmdCopyAnnotation,
     CmdPasteAnnotation,

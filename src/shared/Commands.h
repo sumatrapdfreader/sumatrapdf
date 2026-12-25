@@ -464,8 +464,10 @@ enum {
     CmdSetColumns = 658,
     CmdToggleAutomaticColumns = 661,
     CmdConfigureView = 662,
+    CmdGoToNextAnnotation = 663,
+    CmdGoToPrevAnnotation = 664,
 
-    CmdLast = 662,
+    CmdLast = 664,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

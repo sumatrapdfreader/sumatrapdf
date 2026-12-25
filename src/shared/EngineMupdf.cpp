@@ -13161,6 +13161,20 @@ void EngineMupdfLoadAnnotsForPage(EngineBase* engine, int pageNo) {
     }
 }
 
+// the annotations of one page, loading them if needed
+void EngineMupdfGetPageAnnotations(EngineBase* engine, int pageNo, Vec<Annotation*>& annotsOut) {
+    VecClear(annotsOut);
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || pageNo < 1 || pageNo > e->pageCount) {
+        return;
+    }
+    FzPageInfo* pi = e->GetFzPageInfo(pageNo, true);
+    if (pi) {
+        ScopedRecursiveMutex scope(&e->pagesLock);
+        VecAppendVec(annotsOut, pi->annotations);
+    }
+}
+
 void EngineMupdfStartLoadAllAnnotations(EngineBase* engine, const Vec<int>& firstPages, const Func0& onProgress) {
     EngineMupdf* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc) {

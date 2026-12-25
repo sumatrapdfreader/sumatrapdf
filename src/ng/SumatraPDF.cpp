@@ -6522,6 +6522,11 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ToggleFloatingAnnotList(win);
             break;
 
+        case CmdGoToNextAnnotation:
+        case CmdGoToPrevAnnotation:
+            GoToAdjacentAnnotation(win, cmdId == CmdGoToNextAnnotation);
+            break;
+
         case CmdShowAnnotationText:
             if (tab && PointerAnnotation(win)) {
                 ShowAnnotationTextPopup(win, PointerAnnotation(win));

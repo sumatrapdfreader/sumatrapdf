@@ -70,6 +70,9 @@ gpui::El* AnnotationHoverOverlayBuild(MainWindow*, gpui::Ctx*);
 void DeleteAnnotationAndUpdateUI(WindowTab*, Annotation*);
 // fromList: picked in the Annotations list, so don't show the property row
 void SetSelectedAnnotation(WindowTab*, Annotation*, bool fromList = false);
+// selects and shows the annotation after / before the selected one, or the one
+// nearest the current page; wraps around at the ends of the document
+void GoToAdjacentAnnotation(MainWindow*, bool next);
 void RefreshAnnotationLists(WindowTab*);
 void NotifyAnnotationsChanged(WindowTab*);
 void StartLoadingAnnotationsForUi(WindowTab*);

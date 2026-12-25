@@ -20,6 +20,7 @@
 #include "Translations.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "Notifications.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "Commands.h"
@@ -1142,6 +1143,59 @@ void ShowSelectedAnnotationView(WindowTab* tab) {
     }
     ScheduleRepaint(win, 0);
     ToolbarUpdateStateForWindow(win, false);
+}
+
+void GoToAdjacentAnnotation(MainWindow* win, bool next) {
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    DisplayModel* dm = tab ? tab->AsFixed() : nullptr;
+    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
+    if (!EngineSupportsAnnotations(engine)) {
+        return;
+    }
+    // continue from the selected annotation, unless the user scrolled away from
+    // it. A posted ShowSelectedAnnotationView is still about to go to its page.
+    Annotation* sel = tab->selectedAnnotation;
+    if (!AnnotationIsLive(sel) || !(tab->pendingShowSelectedAnnotation || dm->PageVisible(sel->pageNo))) {
+        sel = nullptr;
+    }
+    int nPages = dm->PageCount();
+    int dir = next ? 1 : -1;
+    int pageNo = sel ? sel->pageNo : dm->CurrentPageNo();
+    if (pageNo < 1 || pageNo > nPages) {
+        pageNo = 1;
+    }
+    // with no annotation to continue from, "previous" is before this page
+    if (!sel && !next) {
+        pageNo = pageNo > 1 ? pageNo - 1 : nPages;
+    }
+    // Load pages one at a time, only as far as the next annotation. The last
+    // step is back on the first page, for the annotations on sel's other side.
+    Vec<Annotation*> annots;
+    for (int step = 0; step <= nPages; step++) {
+        EngineMupdfGetPageAnnotations(engine, pageNo, annots);
+        int n = len(annots);
+        int i = next ? 0 : n - 1;
+        if (step == 0 && sel) {
+            int selIdx = VecFind(annots, sel);
+            if (selIdx >= 0) {
+                i = selIdx + dir;
+            }
+        }
+        for (; i >= 0 && i < n; i += dir) {
+            if (AnnotationIsLive(annots[i])) {
+                // like picking it in the Annotations list: no property row over the text
+                SetSelectedAnnotation(tab, annots[i], true);
+                return;
+            }
+        }
+        pageNo += dir;
+        if (pageNo > nPages) {
+            pageNo = 1;
+        } else if (pageNo < 1) {
+            pageNo = nPages;
+        }
+    }
+    ShowTemporaryNotification(win, Tr("No annotations"));
 }
 
 void HideAnnotationTextPopupFor(MainWindow* win, Annotation* annot) {

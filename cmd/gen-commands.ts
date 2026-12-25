@@ -475,6 +475,9 @@ const commandsRaw = [
     "", "removed: CmdFourColumns",
     "CmdToggleAutomaticColumns", "Automatic Columns",
     "CmdConfigureView", "Configure View...",
+
+    "CmdGoToNextAnnotation", "Next Annotation",
+    "CmdGoToPrevAnnotation", "Previous Annotation",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
