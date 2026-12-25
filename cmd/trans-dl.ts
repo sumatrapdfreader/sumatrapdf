@@ -694,6 +694,8 @@ function langDots(pt: ParsedTranslations, lang: string): string {
 
 function addToIndex(index: StrippedIndex, lang: string, english: string, translation: string): void {
   if (translation.length === 0) return;
+  // the server history keeps bad translations: don't reuse them for new strings
+  if (wrongTranslationScript(lang, english, translation)) return;
   let byStripped = index.get(lang);
   if (!byStripped) {
     byStripped = new Map();
@@ -1021,6 +1023,8 @@ function rememberTranslation(pt: ParsedTranslations, lang: string, english: stri
 export function wrongTranslationScript(lang: string, english: string, translation: string): boolean {
   if (lang === "my") return /\p{Script=Myanmar}/u.test(translation);
   if (lang === "jv") return /\p{Script=Javanese}/u.test(translation);
+  if (lang === "am") return /\p{Script=Ethiopic}/u.test(translation);
+  if (lang === "sp-rs") return /\p{Script=Cyrillic}/u.test(translation);
   if (lang === "ku") {
     const source = english.replaceAll("&", "").toLowerCase();
     const text = translation.replaceAll("&", "");
@@ -1088,6 +1092,8 @@ function buildTranslatePrompt(stringsToTranslate: string[], langCode: string): s
     mm: "Burmese (Myanmar script)",
     ku: "Central Kurdish (Sorani, Arabic script, not Kurmanji)",
     jv: "Javanese (Basa Jawa, Latin script)",
+    am: "Armenian (Hayeren, Armenian script, not Amharic)",
+    "sp-rs": "Serbian in Latin script (Srpski, latinica, never Cyrillic)",
   };
   const langName = targets[langCode] ?? langDisplayName(langCode);
   const inputBlocks = stringsToTranslate.map((s, i) => `${kTransMarker(i)}\n${s}`).join("\n");
