@@ -491,6 +491,7 @@ import { testit as trimDialog } from "./trim-dialog.ts";
 import { testit as annotFilterSyntax } from "./annot-filter-syntax.ts";
 import { testit as annotListExpanded } from "./annot-list-expanded.ts";
 import { testit as annotNextPrev } from "./annot-next-prev.ts";
+import { testit as fitWidthNoHScroll } from "./fit-width-no-hscroll.ts";
 import { testit as annotNoteSplitter } from "./annot-note-splitter.ts";
 import { testit as annotCutPaste } from "./annot-cut-paste.ts";
 import { testit as ctxMenuReload } from "./ctx-menu-reload.ts";
@@ -1315,6 +1316,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6123", issue6123],
   ["annot-filter-syntax", annotFilterSyntax],
   ["annot-next-prev", annotNextPrev],
+  ["fit-width-no-hscroll", fitWidthNoHScroll],
   ["annot-note-splitter", annotNoteSplitter],
   ["annot-filter-close-tab", annotFilterCloseTab],
   ["annot-filter-close-window", annotFilterCloseWindow],

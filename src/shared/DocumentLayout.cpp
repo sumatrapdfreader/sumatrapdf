@@ -70,12 +70,13 @@ int AutomaticRowEnd(int first, int last, const Vec<int>& widths, int available, 
     return end;
 }
 
-// Gaps are device pixels. Each page rounds up independently in PagePixelSize.
+// Gaps are device pixels. Each page rounds up independently in PagePixelSize,
+// so a zoom even slightly too big makes a page 1px too wide and adds a scrollbar.
 float FitColumnZoom(float available, float pageWidth, int columns, int spacing) {
-    if (columns <= 1) {
-        return available / pageWidth;
+    float width = available;
+    if (columns > 1) {
+        width = floorf((available - (columns - 1) * spacing) / columns);
     }
-    float width = floorf((available - (columns - 1) * spacing) / columns);
     if (width <= 0) {
         return 0;
     }
@@ -167,7 +168,7 @@ static float ZoomRealFromVirtualForPage(const DocumentLayout& layout, float zoom
     }
 
     float zoomX = FitColumnZoom((float)areaForPagesDx, row.dx, nCols, params.pageSpacing.dx);
-    float zoomY = (float)areaForPagesDy / row.dy;
+    float zoomY = FitColumnZoom((float)areaForPagesDy, row.dy, 1, 0);
     if (zoomVirtual == kZoomFitWidth) {
         return zoomX;
     }

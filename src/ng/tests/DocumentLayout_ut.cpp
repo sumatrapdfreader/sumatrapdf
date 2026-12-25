@@ -55,6 +55,14 @@ void DocumentLayout_UnitTests() {
 
     engine->Release();
 
+    // a page fit to the window never rounds up to 1px more than the window
+    for (float pageWidth : {419.53f, 595.276f, 595.32f, 612.f, 960.f}) {
+        for (int available = 100; available <= 4000; available++) {
+            float zoom = FitColumnZoom((float)available, pageWidth, 1, 0);
+            utassert(PagePixelSize(SizeF(pageWidth, 100), zoom).dx == available);
+        }
+    }
+
     // 200x400 pages. Rotation 90/270 swaps that to 400x200, so a vertical stack would overlap.
     auto layoutPages = [](DocumentLayout& layout, int rot, bool follow, DisplayMode mode) {
         DocumentLayoutParams params;
