@@ -6,7 +6,7 @@ import { makeBlankPdf, pollUntil, runStandalone, USE_NG, writeAppdata } from "./
 import { findChildByClass, killAndWait, launchControlled } from "./win-automation.ts";
 import { sendMessage } from "./winapi.ts";
 
-async function check(increment: number, wheel: number, delta: number, expected: number, right = false) {
+async function check(increment: number, wheel: number, deltas: number | number[], expected: number, right = false) {
   const dir = writeAppdata(
     "issue-6757",
     `ZoomLevels = 100 200 214 400\nZoomIncrement = ${increment}\nZoomWheelIncrement = ${wheel}\nShowToc = false\n`,
@@ -31,17 +31,19 @@ async function check(increment: number, wheel: number, delta: number, expected: 
         (actual) => Math.abs(actual - target) < 0.2,
         {
           error: (actual) =>
-            `ZoomIncrement=${increment}, wheel=${wheel}, delta=${delta}: expected ${target}, got ${actual}`,
+            `ZoomIncrement=${increment}, wheel=${wheel}, delta=${deltas}: expected ${target}, got ${actual}`,
         },
       );
-    if (USE_NG) {
-      if (right) await client.request(ControlCommand.TestInput, ["down", 350, 250, 1, 0]);
-      await client.request(ControlCommand.TestInput, ["wheel", 350, 250, delta, right ? 0 : 1]);
-      if (right) await client.request(ControlCommand.TestInput, ["up", 350, 250, 1, 0]);
-    } else {
-      const canvas = findChildByClass(frame, "SUMATRA_PDF_CANVAS");
-      const keys = right ? 2 : 8; // MK_RBUTTON or MK_CONTROL
-      sendMessage(canvas, 0x020a, (delta & 0xffff) * 65536 + keys, 0);
+    for (const delta of [deltas].flat()) {
+      if (USE_NG) {
+        if (right) await client.request(ControlCommand.TestInput, ["down", 350, 250, 1, 0]);
+        await client.request(ControlCommand.TestInput, ["wheel", 350, 250, delta, right ? 0 : 1]);
+        if (right) await client.request(ControlCommand.TestInput, ["up", 350, 250, 1, 0]);
+      } else {
+        const canvas = findChildByClass(frame, "SUMATRA_PDF_CANVAS");
+        const keys = right ? 2 : 8; // MK_RBUTTON or MK_CONTROL
+        sendMessage(canvas, 0x020a, (delta & 0xffff) * 65536 + keys, 0);
+      }
     }
     await expectZoom(expected);
     if (wheel === 5 && increment === 0) {
@@ -56,6 +58,10 @@ async function check(increment: number, wheel: number, delta: number, expected: 
 
 export async function testit(): Promise<void> {
   await check(0, 0, 120, 214);
+  // a precision wheel's small deltas add up to one level per notch; they were one level each
+  await check(0, 0, [30, 30, 30, 30, 30], 214);
+  await check(0, 0, [-60, 30, 30, 30, 30], 214);
+  await check(0, 0, 240, 400);
   await check(5, 0, 120, 220);
   await check(0, 5, 120, 210);
   await check(20, 2.5, -120, 200 / 1.025, true);

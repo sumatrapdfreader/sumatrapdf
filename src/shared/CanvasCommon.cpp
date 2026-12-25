@@ -513,13 +513,29 @@ void ZoomByMouseWheel(MainWindow* win, int delta, Point pt) {
     StopSmoothScroll(win);
     win->dragStartPending = false; // suppress the context menu after right-button zoom
 
+    // Both apps report a full notch as 120.
+    constexpr int notch = 120;
     float step = gSettings->zoomWheelIncrement;
     bool customStep = isfinite(step) && step > 0;
     if (!customStep) {
         // Preserve ZoomLevels (#5662) and the old relative wheel step unless overridden.
         if (gSettings->zoomIncrement <= 0) {
-            float zoom = win->ctrl->GetNextZoomStep(delta < 0 ? kZoomMin : kZoomMax);
-            SmartZoom(win, zoom, &pt, false);
+            // a precision wheel or touchpad sends a notch as many small deltas
+            static TimeStamp lastStepMsgTime{};
+            static u64 stepTabId = 0;
+            static int accumDelta = 0;
+            u64 id = win->CurrentTab()->lifetimeId;
+            bool reversed = (delta < 0) != (accumDelta < 0);
+            if (stepTabId != id || reversed || TimeSinceInMs(lastStepMsgTime) >= 500.0) {
+                accumDelta = 0;
+            }
+            stepTabId = id;
+            lastStepMsgTime = TimeGet();
+            accumDelta += delta;
+            for (; std::abs(accumDelta) >= notch; accumDelta += delta < 0 ? notch : -notch) {
+                float zoom = win->ctrl->GetNextZoomStep(delta < 0 ? kZoomMin : kZoomMax);
+                SmartZoom(win, zoom, &pt, false);
+            }
             return;
         }
         step = 10;
@@ -538,8 +554,7 @@ void ZoomByMouseWheel(MainWindow* win, int delta, Point pt) {
     }
     lastWheelMsgTime = TimeGet();
 
-    // Both apps report a full notch as 120. Keep fine touchpad deltas unchanged.
-    constexpr int notch = 120;
+    // Keep fine touchpad deltas unchanged.
     if (delta == notch || delta == -notch || (customStep && delta % notch == 0)) {
         percent += (delta / notch) * (double)step;
     } else {
