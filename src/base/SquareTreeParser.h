@@ -22,6 +22,8 @@ struct SquareTreeNode {
     SquareTreeNode* GetChild(Str key, int* startIdx = nullptr) const;
 };
 
-SquareTreeNode* ParseSquareTree(Str s);
+// hasUnclosedBlock is set when a [ block was still open at the end of s; what
+// was parsed is returned either way
+SquareTreeNode* ParseSquareTree(Str s, bool* hasUnclosedBlock = nullptr);
 void SerializeSquareTreeNode(str::Builder& out, SquareTreeNode* node, Str indentUnit, Str lineEnd, int depth = 0);
 TempStr SerializeSquareTreeNodeTemp(SquareTreeNode*);

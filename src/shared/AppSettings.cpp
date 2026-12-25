@@ -312,7 +312,7 @@ static TempStr GetSettingsBackupPathTemp(Str settingsPath) {
 
 // Overwrite the settings file in place, after writing the same bytes to
 // SumatraPDF-settings.txt.bak. If writing the settings file fails (e.g. disk
-// full) and leaves it empty, LoadSettings() falls back to the backup.
+// full) and leaves it empty or cut short, LoadSettings() falls back to the backup.
 // Not file::WriteFileAtomic: replacing a file by rename waits until every other
 // program that has it open (search indexer, sync / backup tool, antivirus) lets
 // go of it. That froze the UI for 11 s on some saves (#6651). Overwriting in
@@ -336,23 +336,40 @@ static bool WriteSettingsFile(Str path, Str prefs) {
     return ok;
 }
 
-// the settings file is empty after a failed save: use the backup
+static bool HasUnclosedBlock(Str data) {
+    bool res = false;
+    delete ParseSquareTree(data, &res);
+    return res;
+}
+
+// data is what a failed save left of backup: the start of it, cut inside a [
+// block. Both are checked because users edit the file: one with a missing ]
+// isn't the start of the backup, one with the end deleted has its blocks closed.
+static bool IsCutShort(Str data, Str backup) {
+    return len(data) < len(backup) && str::StartsWith(backup, data) && HasUnclosedBlock(data) &&
+           !HasUnclosedBlock(backup);
+}
+
+// the settings file is empty or cut short after a failed save: use the backup
 // WriteSettingsFile() wrote just before it. Not when it's missing: deleting
 // the settings file is how users reset settings.
 static Str ReadSettingsFileOrBackup(Str path, bool* usedBackup) {
     *usedBackup = false;
     Str data = file::ReadFile(path);
-    if (data.len > 0 || !file::Exists(path)) {
+    TempStr backupPath = GetSettingsBackupPathTemp(path);
+    // after a save that worked both have the same size
+    if (!file::Exists(path) || file::GetSize(backupPath) <= len(data)) {
         return data;
     }
-    str::Free(data);
-    TempStr backupPath = GetSettingsBackupPathTemp(path);
-    data = file::ReadFile(backupPath);
-    if (data.len > 0) {
-        logf("ReadSettingsFileOrBackup: '%s' is empty, using '%s'\n", path, backupPath);
-        *usedBackup = true;
+    Str backup = file::ReadFile(backupPath);
+    if (len(backup) == 0 || (len(data) > 0 && !IsCutShort(data, backup))) {
+        str::Free(backup);
+        return data;
     }
-    return data;
+    logf("ReadSettingsFileOrBackup: '%s' has %d of %d bytes, using '%s'\n", path, len(data), len(backup), backupPath);
+    str::Free(data);
+    *usedBackup = true;
+    return backup;
 }
 
 static void setMin(int& i, int minVal) {
@@ -752,7 +769,7 @@ bool LoadSettings() {
         settingsMigrated = MigrateDocumentColorsFollowThemeSetting(prefsData);
         settingsMigrated |= MigrateWindowLayoutSettings(prefsData);
         settingsMigrated |= MigrateLegacyFileTime(&gSettings->timeOfLastUpdateCheck);
-        // the settings file is still empty: write the restored settings to it
+        // the settings file is still empty or cut short: write the restored settings to it
         settingsMigrated |= usedBackup;
         if (!usedBackup) {
             RememberLastSavedPrefs(prefsData);

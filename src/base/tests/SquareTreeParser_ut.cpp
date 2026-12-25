@@ -7,7 +7,26 @@
 // must be last due to assert() over-write
 #include "base/tests/UtAssert.h"
 
+static bool HasUnclosedBlock(Str s) {
+    bool res = false;
+    SquareTreeNode* root = ParseSquareTree(s, &res);
+    utassert(root && len(root->data) == 1);
+    delete root;
+    return res;
+}
+
+static void UnclosedBlockTest() {
+    utassert(HasUnclosedBlock(StrL("a [")));
+    utassert(HasUnclosedBlock(StrL("a [\n  [\n    key = val")));
+    utassert(HasUnclosedBlock(StrL("a [\n  [\n    key = val\n  ]\n")));
+    utassert(!HasUnclosedBlock(StrL("a [\n  [\n    key = x [y\n  ]\n]")));
+    utassert(!HasUnclosedBlock(StrL("a [ # comment\n  key = val\n] # comment")));
+    utassert(!HasUnclosedBlock(StrL("[section]\nkey = val")));
+    utassert(!HasUnclosedBlock(StrL("key = val")));
+}
+
 void SquareTreeTest() {
+    UnclosedBlockTest();
     static Str keyValueData[] = {
         Str(kUtf8Bom "key = value"),  Str(kUtf8Bom "key = value"),    Str(kUtf8Bom "key=value"),
         Str(kUtf8Bom " key =value "), Str(kUtf8Bom "  key= value  "), Str(kUtf8Bom "key: value"),
