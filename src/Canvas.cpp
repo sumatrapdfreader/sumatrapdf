@@ -5549,10 +5549,11 @@ static void OnTimer(MainWindow* win, HWND hwnd, WPARAM timerId) {
 
 static void GetDropFilesResolved(HDROP hDrop, bool dragFinish, StrVec& files) {
     int nFiles = DragQueryFile(hDrop, DRAGQUERY_NUMFILES, nullptr, 0);
-    WCHAR pathW[MAX_PATH]{};
     for (int i = 0; i < nFiles; i++) {
-        DragQueryFile(hDrop, i, pathW, dimof(pathW));
-        Str path = ToUtf8Temp(pathW);
+        Str path = DragQueryFileTemp(hDrop, i);
+        if (len(path) == 0) {
+            continue;
+        }
         if (str::EndsWithI(path, StrL(".lnk"))) {
             TempStr resolved = ResolveLnkTemp(path);
             if (resolved) {

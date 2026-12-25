@@ -516,8 +516,38 @@ static void DoubleBufferOffsetFlushTest() {
     DeleteObject(redBrush);
 }
 
+// a dropped file's path can be longer than MAX_PATH
+static void DragQueryFileTest() {
+    WCHAR longPath[600]{};
+    for (int i = 0; i < dimofi(longPath) - 1; i++) {
+        longPath[i] = i % 50 == 0 ? L'\\' : L'a';
+    }
+    const WCHAR* shortPath = L"c:\\b.pdf";
+    size_t nLong = dimof(longPath);
+    size_t nShort = wcslen(shortPath) + 1;
+    // DROPFILES, the zero-terminated paths and one more zero
+    size_t size = sizeof(DROPFILES) + ((nLong + nShort + 1) * sizeof(WCHAR));
+    HGLOBAL mem = GlobalAlloc(GHND, size);
+    utassert(mem);
+    auto* df = (DROPFILES*)GlobalLock(mem);
+    df->pFiles = sizeof(DROPFILES);
+    df->fWide = TRUE;
+    WCHAR* s = (WCHAR*)(df + 1);
+    memcpy(s, longPath, nLong * sizeof(WCHAR));
+    memcpy(s + nLong, shortPath, nShort * sizeof(WCHAR));
+    GlobalUnlock(mem);
+
+    HDROP hDrop = (HDROP)mem;
+    utassert(str::Eq(DragQueryFileTemp(hDrop, 0), ToUtf8Temp(longPath)));
+    utassert(str::Eq(DragQueryFileTemp(hDrop, 1), StrL("c:\\b.pdf")));
+    utassert(len(DragQueryFileTemp(hDrop, 2)) == 0);
+    GlobalFree(mem);
+}
+
 void WinUtilTest() {
     ScopedCom comScope;
+
+    DragQueryFileTest();
 
     DoubleBufferOffsetFlushTest();
 

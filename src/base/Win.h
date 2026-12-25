@@ -359,6 +359,8 @@ TempStr GetSpecialFolderTemp(int csidl, bool createIfMissing = false);
 TempStr GetTempDirTemp(int initialCch = MAX_PATH);
 void ChangeCurrDirToDocuments();
 TempStr ResolveLnkTemp(Str path);
+// path of the i-th file of a drop, of any length
+TempStr DragQueryFileTemp(HDROP hDrop, int i);
 bool CreateShortcut(Str shortcutPath, Str exePath, Str args = Str(), Str description = Str(), int iconIndex = 0);
 void AddPathToRecentDocs(Str path);
 

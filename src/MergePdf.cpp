@@ -1405,10 +1405,8 @@ void MergeGrid::StartRendering() {
 
 static void PdfPathsFromHDrop(HDROP hDrop, StrVec& out) {
     int nFiles = DragQueryFileW(hDrop, DRAGQUERY_NUMFILES, nullptr, 0);
-    WCHAR pathW[MAX_PATH]{};
     for (int i = 0; i < nFiles; i++) {
-        DragQueryFileW(hDrop, i, pathW, dimof(pathW));
-        TempStr path = ToUtf8Temp(pathW);
+        TempStr path = DragQueryFileTemp(hDrop, i);
         if (str::EndsWithI(path, StrL(".pdf"))) {
             out.Append(path);
         }

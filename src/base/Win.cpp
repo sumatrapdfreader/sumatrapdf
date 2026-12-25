@@ -2161,6 +2161,19 @@ void ChangeCurrDirToDocuments() {
     SetCurrentDirectoryW(dirW);
 }
 
+TempStr DragQueryFileTemp(HDROP hDrop, int i) {
+    // can be longer than MAX_PATH; a smaller buffer cuts off the end
+    int n = (int)DragQueryFileW(hDrop, (UINT)i, nullptr, 0);
+    if (n <= 0) {
+        return {};
+    }
+    WCHAR* pathW = AllocArrayTemp<WCHAR>(n + 1);
+    if (DragQueryFileW(hDrop, (UINT)i, pathW, (UINT)n + 1) == 0) {
+        return {};
+    }
+    return ToUtf8Temp(pathW);
+}
+
 TempStr ResolveLnkTemp(Str path) {
     TempWStr pathW = ToWStrTemp(path);
     if (!pathW.s) {
