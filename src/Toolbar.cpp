@@ -3233,6 +3233,41 @@ static bool OnCaptionDrag(MainWindow* win, VirtHostNativeMsg* ev) {
     return true;
 }
 
+// right-clicking an empty part of the toolbar offers "Customize Toolbar...".
+// On a button the button owns the right click (it opens its drop-down, if any).
+static bool OnToolbarContextMenu(MainWindow* win, VirtHostNativeMsg* ev) {
+    HWND hwnd = win->hwndToolbar;
+    Point screen{GET_X_LPARAM(ev->lp), GET_Y_LPARAM(ev->lp)};
+    if (screen.x == -1 && screen.y == -1) {
+        return false;
+    }
+    Point pt = HwndScreenToClient(hwnd, screen);
+    UnmirrorRtl(hwnd, pt);
+    VirtCtrl* hit = ToolbarItemFromPoint(win, pt);
+    if (hit && hit->id != 0 && hit->id != PageInfoId) {
+        return false;
+    }
+    HMENU popup = CreatePopupMenu();
+    if (!popup) {
+        return false;
+    }
+    auto* ctx = NewBuildMenuCtx(win->CurrentTab(), Point{0, 0});
+    BuildMenuFromDef(menuDefContextToolbar, popup, ctx);
+    DeleteBuildMenuCtx(ctx);
+    if (GetMenuItemCount(popup) == 0) {
+        DestroyMenu(popup);
+        return false;
+    }
+    HideToolbarHoverDropdown(win);
+    int cmdId = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, win->hwndFrame, nullptr);
+    DestroyMenu(popup);
+    if (cmdId && IsMainWindowValidAndNotClosing(win)) {
+        ToolbarPostCommand(win, cmdId);
+    }
+    ev->res = 0;
+    return true;
+}
+
 static void OnToolbarNativeMsg(MainWindow* win, VirtHostNativeMsg* ev) {
     switch (ev->msg) {
         case WM_COMMAND:
@@ -3245,6 +3280,9 @@ static void OnToolbarNativeMsg(MainWindow* win, VirtHostNativeMsg* ev) {
             if (win->tabsInTitlebar) {
                 ev->didHandle = OnCaptionDrag(win, ev);
             }
+            return;
+        case WM_CONTEXTMENU:
+            ev->didHandle = OnToolbarContextMenu(win, ev);
             return;
     }
 }

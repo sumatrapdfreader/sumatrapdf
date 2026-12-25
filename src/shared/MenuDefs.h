@@ -58,6 +58,7 @@ extern MenuDef menuDefContextImage[];
 extern MenuDef menuDefDocumentAIChat[];
 extern MenuDef menuDefDocumentOperations[];
 extern MenuDef menuDefContextStart[];
+extern MenuDef menuDefContextToolbar[];
 extern MenuDef menuDefContextTab[];
 extern MenuDef menuDefStripGroup[];
 extern MenuDef menuDefContextToc[];

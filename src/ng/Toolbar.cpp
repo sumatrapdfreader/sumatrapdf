@@ -149,6 +149,10 @@ struct ToolbarUI {
     bool inkThicknessInit = false;
     ToolbarSplitState readAloud;
     ToolbarSplitState ocr;
+    // the toolbar's own right-click menu and the rect it is placed against
+    gp::Entity<gp::PopupMenuState> ctxPopup;
+    gp::Bounds ctxBounds{};
+    bool ctxMenuHasItems = false;
 
     ~ToolbarUI();
 };
@@ -165,6 +169,10 @@ struct ToolbarView {
     static void OnPageInput(ToolbarView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnChapterInput(ToolbarView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnButtonUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev, int64_t idx);
+    static void OnItemUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev);
+    static void OnBarDown(ToolbarView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev);
+    static void OnBarUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev);
+    static void OnContextMenuAction(ToolbarView* self, gp::Ctx* cx, const gp::ActionEvent* ev);
     static void OnBarWheel(ToolbarView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev);
     static void OnStripHover(ToolbarView* self, gp::Ctx* cx, const gp::HoverEvent* ev);
     static void OnBarHover(ToolbarView* self, gp::Ctx* cx, const gp::HoverEvent* ev);
@@ -172,6 +180,11 @@ struct ToolbarView {
     static void OnSplitButtonMove(ToolbarView* self, gp::Ctx* cx, const gp::MouseMoveEvent* ev, int64_t cmdId);
     static void OnSplitButtonDown(ToolbarView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev, int64_t cmdId);
 };
+
+static uint32_t ActToolbarMenu() {
+    static uint32_t id = gp::ActionOf(GStrL("sumatra::ToolbarMenu"));
+    return id;
+}
 
 static void FreeHoverItems(ToolbarUI* ui) {
     if (!ui) {
@@ -1155,6 +1168,32 @@ static gpc::PopupMenu* SplitPopupFromModel(MainWindow* win, gp::Ctx* cx, MenuMod
     return menu;
 }
 
+static gpc::PopupMenu* ToolbarContextPopupFromModel(gp::Ctx* cx, MenuModel* model, Str id) {
+    gpc::PopupMenu* menu = gpc::PopupMenu::New(cx, GpuiDup(cx->a, id))->MinW(200);
+    if (!model) {
+        return menu;
+    }
+    int i = -1;
+    for (const MenuItemModel& it : model->items) {
+        i++;
+        if (it.separator) {
+            menu->Separator();
+            continue;
+        }
+        gp::Str label = GpuiDup(cx->a, ParseMenuAccelTextTemp(it.title).display);
+        if (it.submenu) {
+            TempStr subId = fmt("%s-%d", id, i);
+            menu->Submenu(label, ToolbarContextPopupFromModel(cx, it.submenu, subId));
+            menu->Disabled(it.disabled);
+            continue;
+        }
+        menu->MenuWithAction(label, ActToolbarMenu(), (intptr_t)it.cmdId);
+        menu->Disabled(it.disabled);
+        menu->Checked(it.checked);
+    }
+    return menu;
+}
+
 // orig's VirtIconButton::DropdownDx(): the width of the arrow inside the button
 constexpr int kIconBtnDropdownDx = 12;
 
@@ -1243,6 +1282,10 @@ static gp::El* ToolbarButton(MainWindow* win, gp::Ctx* cx, int idx, const Toolba
         b->Cursor(gp::CursorKind::Pointer)
             ->OnClick(gp::ListenTo(ui->view, &ToolbarView::OnButton, (intptr_t)idx))
             ->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnButtonUp, (intptr_t)idx));
+    } else {
+        // a disabled button still owns the right click: it must not open the
+        // toolbar's own context menu
+        b->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnItemUp));
     }
     bool noTranslate = idx >= gLayoutButtonsCount;
     if (bi.isText && bi.cmdId == CmdZoomCustom && !noTranslate) {
@@ -1352,6 +1395,8 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
                                   ->W(editDx)
                                   ->IntoEl(),
                               st, EditLook::Frame);
+        // right-click edits have their own menu, not the toolbar's
+        e->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnItemUp));
         // the Small input's own font unless UIFontSize says otherwise
         return GetUserUiFontSize() > 0 ? e->Font(pageFontPx) : e;
     };
@@ -1473,6 +1518,12 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
     auto* ctx = NewBuildMenuCtx(win->CurrentTab(), Point{0, 0});
     AutoCall delCtx(DeleteBuildMenuCtx, ctx);
 
+    MenuModel* ctxModel = BuildMenuFromDef(menuDefContextToolbar, ctx);
+    ui->ctxMenuHasItems = len(ctxModel->items) > 0;
+    gpc::PopupMenu* ctxPopup = TrackPopup(cx, ToolbarContextPopupFromModel(cx, ctxModel, StrL("tb-ctx-menu")));
+    DeleteMenuModel(ctxModel);
+    ui->ctxPopup = ctxPopup->state;
+
     Vec<bool> hidden;
     for (int i = 0; i < n; i++) {
         const ToolbarButtonInfo& bi = GetToolbarButtonInfoByIdx(i);
@@ -1568,7 +1619,13 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
         // from the canvas with a hairline. Use the document background, not
         // ThemeEdgeColor: on Light that is #c0c0c0 and reads as a dark strip
         // against the page. It is the toolbar's own last row of pixels
-        gp::El* box = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0();
+        gp::El* box = gp::Div(cx->a)
+                          ->FlexCol()
+                          ->W(gp::kFill)
+                          ->Shrink0()
+                          ->BoundsOut(&ui->ctxBounds)
+                          ->OnMouseDown(gp::ListenTo(ui->view, &ToolbarView::OnBarDown), gp::DispatchPhase::Capture)
+                          ->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnBarUp));
         gp::El* line = nullptr;
         if (IsCurrentThemeDefault() && !ThemeColorizeControls()) {
             Color canvasBg;
@@ -1584,21 +1641,29 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
             if (line) {
                 box->Child(line->Top(0));
             }
-            return box;
+        } else {
+            box->Child(row);
+            if (annotRow) {
+                box->Child(annotRow);
+            }
+            if (line) {
+                box->Child(line->Bottom(0));
+            }
         }
-        box->Child(row);
-        if (annotRow) {
-            box->Child(annotRow);
-        }
-        if (line) {
-            box->Child(line->Bottom(0));
-        }
-        return box;
+        // gpui's ContextMenu keeps the popup in the tree; its own right-press
+        // opening is stopped by OnBarDown so the menu opens on release, as orig's
+        gp::El* outer = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Shrink0()->Child(box);
+        gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("tb-ctx"))->Child(outer)->Menu(ctxPopup));
+        body->OnAction(ActToolbarMenu(), gp::ListenTo(ui->view, &ToolbarView::OnContextMenuAction));
+        return body;
     }
     // orig floats the bar at its natural width, centered over the canvas. The
     // container it sits in is transparent and has no listener, so gpui gives it
     // no hit rect and the canvas keeps the mouse beside the bar.
     row->Border(1, th.border);
+    row->BoundsOut(&ui->ctxBounds)
+        ->OnMouseDown(gp::ListenTo(ui->view, &ToolbarView::OnBarDown), gp::DispatchPhase::Capture)
+        ->OnMouseUp(gp::ListenTo(ui->view, &ToolbarView::OnBarUp));
     Rect canvas = win->canvasRc;
     float y = (float)OverlayToolbarY(win);
     gp::El* box = gp::Div(cx->a)
@@ -1609,7 +1674,10 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
                       ->Top(y)
                       ->W((float)canvas.dx)
                       ->H((float)tb->rowDy);
-    box->Child(row);
+    gp::El* outer = gp::Div(cx->a)->FlexRow()->H((float)tb->rowDy)->Shrink0()->Child(row);
+    gp::El* body = BuildContextMenu(gpc::ContextMenu::New(cx, GStrL("tb-ctx"))->Child(outer)->Menu(ctxPopup));
+    body->OnAction(ActToolbarMenu(), gp::ListenTo(ui->view, &ToolbarView::OnContextMenuAction));
+    box->Child(body);
     return box;
 }
 
@@ -1683,6 +1751,10 @@ void ToolbarView::OnButton(ToolbarView* self, gp::Ctx* cx, const gp::ClickEvent*
 // opens the button's drop-down when it has one, anything else runs the command
 void ToolbarView::OnButtonUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev, int64_t idx) {
     bool context = IsContextClick(ev->button, ev->modifiers);
+    if (context) {
+        // the button owns its right click; it must not reach the toolbar's menu
+        gp::WindowStopPropagation(cx);
+    }
     if (!context && ev->button != gp::MouseButton::Middle) {
         return;
     }
@@ -1716,6 +1788,40 @@ void ToolbarView::OnButtonUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEv
     gp::ClickEvent click;
     click.button = ev->button;
     OnButton(self, cx, &click, idx);
+}
+
+void ToolbarView::OnItemUp(ToolbarView*, gp::Ctx* cx, const gp::MouseUpEvent* ev) {
+    if (ev && IsContextClick(ev->button, ev->modifiers)) {
+        gp::WindowStopPropagation(cx);
+    }
+}
+
+// ng: gpui's ContextMenu would open from the right press; orig's menu opens
+// when the button comes up on an empty part of the toolbar
+void ToolbarView::OnBarDown(ToolbarView*, gp::Ctx* cx, const gp::MouseDownEvent* ev) {
+    if (!ev || !IsContextClick(ev->button, ev->modifiers)) {
+        return;
+    }
+    HoverTooltipHide(cx);
+    gp::WindowStopPropagation(cx);
+}
+
+void ToolbarView::OnBarUp(ToolbarView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev) {
+    if (!ev || !IsContextClick(ev->button, ev->modifiers)) {
+        return;
+    }
+    MainWindow* win = self->win;
+    if (!IsMainWindowValidAndNotClosing(win)) {
+        return;
+    }
+    ToolbarUI* ui = Ui(win);
+    if (!ui->ctxMenuHasItems) {
+        return;
+    }
+    HideToolbarHoverDropdown(win);
+    OpenPopupMenuAt(cx, ui->ctxPopup, ev->x - ui->ctxBounds.x, ev->y - ui->ctxBounds.y);
+    AppShellInvalidate(win);
+    gp::Notify(cx);
 }
 
 void ToolbarView::OnButtonHover(ToolbarView* self, gp::Ctx* cx, const gp::HoverEvent* ev, int64_t idx) {
@@ -1821,6 +1927,12 @@ static void RunSplitMenuCmd(SplitMenuCmd* c) {
 
 void ToolbarView::OnSplitMenuItem(ToolbarView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t cmdId) {
     auto* c = new SplitMenuCmd{self->win, (int)cmdId};
+    uitask::Post(MkFunc0<SplitMenuCmd>(RunSplitMenuCmd, c), "SplitMenuCmd");
+    gp::Notify(cx);
+}
+
+void ToolbarView::OnContextMenuAction(ToolbarView* self, gp::Ctx* cx, const gp::ActionEvent* ev) {
+    auto* c = new SplitMenuCmd{self->win, (int)ev->arg};
     uitask::Post(MkFunc0<SplitMenuCmd>(RunSplitMenuCmd, c), "SplitMenuCmd");
     gp::Notify(cx);
 }

@@ -1691,8 +1691,20 @@ MenuDef menuDefContextStart[] = {
         0,
     },
 };
-
 //] ACCESSKEY_GROUP Context Menu (Start)
+
+//[ ACCESSKEY_GROUP Context Menu (Toolbar)
+MenuDef menuDefContextToolbar[] = {
+    {
+        TrN("&Customize Toolbar..."),
+        CmdCustomizeToolbar,
+    },
+    {
+        {},
+        0,
+    },
+};
+//] ACCESSKEY_GROUP Context Menu (Toolbar)
 
 static MenuDef menuDefContextTabDuplicate[] = {
     {
