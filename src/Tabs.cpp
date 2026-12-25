@@ -885,6 +885,11 @@ void TabsOnChangedDoc(MainWindow* win) {
     }
     VerifyWindowTab(win, tab);
     UpdateTabTitle(tab);
+    // a document that took over a lone Home tab added no tab, so nothing has
+    // shown the tab bar that UpdateTabWidth() hides for it (#6464)
+    if (!win->tabsVisible && !tab->IsAboutTab()) {
+        UpdateTabWidth(win);
+    }
 }
 
 // Called when we're closing an entire window (quitting)
