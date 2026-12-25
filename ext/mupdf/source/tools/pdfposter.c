@@ -177,8 +177,8 @@ static void decimatepages(fz_context *ctx, pdf_document *doc)
 			else if (yf == 0)
 				yf = 1;
 
-			xmargin = xf == 1 ? 0 : margin * (margin_is_percent ? .001 * w/xf : 1);
-			ymargin = yf == 1 ? 0 : margin * (margin_is_percent ? .001 * h/yf : 1);
+			xmargin = xf == 1 ? 0 : margin * (margin_is_percent ? .01 * w/xf : 1);
+			ymargin = yf == 1 ? 0 : margin * (margin_is_percent ? .01 * h/yf : 1);
 
 			y0 = (yd > 0) ? 0 : yf-1;
 			y1 = (yd > 0) ? yf : -1;
