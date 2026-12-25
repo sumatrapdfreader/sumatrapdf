@@ -332,6 +332,11 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
     }
     if (win->aiChatSettingsBtn) {
         win->aiChatSettingsBtn->SetIsEnabled(enableInput);
+        win->aiChatSettingsBtn->SetTooltip(Tr("Settings..."));
+        if (win->aiChatModelLabel->IsVisible() && len(win->aiChatModelCombo->items) == 0) {
+            win->aiChatModelLabel->SetText(Tr("No model set"));
+            win->aiChatModelLabel->SetTooltip(Tr("No model set"));
+        }
     }
     if (win->aiChatCheckbox) {
         EnableWindow(win->aiChatCheckbox->hwnd, enableInput);

@@ -1,11 +1,12 @@
 struct AIChatTabState;
 struct CustomAI;
 
-#if OS_WIN && !defined(SUMATRA_NG)
+#if OS_WIN
 TempStr AIChatSavedAPIKeyTemp();
-bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error);
 bool AIChatDeleteAPIKey();
 #endif
+CustomAI AIChatDraftSettings(Str name, Str base, Str model, Str input);
+bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error);
 
 AIChatProvider* GetCustomAIProvider();
 bool AIChatStartAPI(MainWindow* win, Str input, Str model);

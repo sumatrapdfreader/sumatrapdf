@@ -398,21 +398,29 @@ struct APIEndpoint {
 };
 
 #if OS_WIN
-// Credential names are case insensitive. Bind the key to the exact URL, including
-// a case-sensitive path and query, without putting the query in the name.
-static WCHAR* CredentialTargetTemp(Str url) {
+// One credential per settings profile. Replacing the endpoint replaces the
+// credential too. Store the exact endpoint digest in UserName so a settings
+// edit or a restored backup cannot send this key to a different endpoint.
+static TempStr CredentialDigestTemp(Str s) {
     u8 digest[32];
-    CalcSHA2Digest(url, digest);
-    TempStr hash = str::MemToHexTemp(Str((const char*)digest, dimofi(digest)));
-    return CWStrTemp(fmt("SumatraPDF/CustomAI/%s", hash));
+    CalcSHA2Digest(s, digest);
+    return str::MemToHexTemp(Str((const char*)digest, dimofi(digest)));
+}
+
+static WCHAR* CredentialTargetTemp() {
+    TempStr profile = path::NormalizeTemp(GetSettingsPathTemp());
+    return CWStrTemp(fmt("SumatraPDF/CustomAI/%s", CredentialDigestTemp(str::ToLowerInPlace(profile))));
 }
 
 static TempStr ReadAPIKeyTemp(Str url) {
     PCREDENTIALW cred = nullptr;
-    if (!CredReadW(CredentialTargetTemp(url), CRED_TYPE_GENERIC, 0, &cred)) {
+    if (!CredReadW(CredentialTargetTemp(), CRED_TYPE_GENERIC, 0, &cred)) {
         return {};
     }
-    TempStr key = str::DupTemp(Str((const char*)cred->CredentialBlob, (int)cred->CredentialBlobSize));
+    TempStr key{};
+    if (cred->UserName && str::Eq(ToUtf8Temp(cred->UserName), CredentialDigestTemp(url))) {
+        key = str::DupTemp(Str((const char*)cred->CredentialBlob, (int)cred->CredentialBlobSize));
+    }
     SecureZeroMemory(cred->CredentialBlob, cred->CredentialBlobSize);
     CredFree(cred);
     return key;
@@ -471,7 +479,7 @@ static bool ResolveAPIEndpoint(const CustomAI& settings, Str model, APIEndpoint&
     return true;
 }
 
-#if OS_WIN && !defined(SUMATRA_NG)
+#if OS_WIN
 TempStr AIChatSavedAPIKeyTemp() {
     const CustomAI& cfg = gSettings->customAI;
     if (!cfg.useCredentialManager) {
@@ -482,16 +490,60 @@ TempStr AIChatSavedAPIKeyTemp() {
     return ReadAPIKeyTemp(ChatCompletionsURLTemp(base));
 }
 
+bool AIChatDeleteAPIKey() {
+    if (!len(AIChatSavedAPIKeyTemp())) {
+        return false;
+    }
+    // Stay in credential mode. Switching back to legacy authentication here
+    // could silently activate CUSTOM_AI_API_KEY after the next restart.
+    return CredDeleteW(CredentialTargetTemp(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+#endif
+
+static bool SameEndpoint(Str a, Str b) {
+    str::TrimWsBoth(a);
+    str::TrimWsBoth(b);
+    return str::Eq(ChatCompletionsURLTemp(a), ChatCompletionsURLTemp(b));
+}
+
+// Borrow the dialog's strings until the request or settings have copied them.
+CustomAI AIChatDraftSettings(Str name, Str base, Str model, Str input) {
+    CustomAI cfg = gSettings->customAI;
+    str::TrimWsBoth(name);
+    str::TrimWsBoth(base);
+    str::TrimWsBoth(model);
+    str::TrimWsBoth(input);
+    cfg.name = len(name) ? name : StrL("Custom AI");
+    cfg.model = model;
+    bool changed = !SameEndpoint(base, cfg.baseURL);
+    cfg.baseURL = base;
+    if (changed || len(input)) {
+        cfg.allowInsecureHTTP = false;
+        cfg.useCredentialManager = false;
+#if OS_WIN
+        cfg.apiKey = input;
+        cfg.apiKeyEnv = {};
+#else
+        cfg.apiKey = {};
+        cfg.apiKeyEnv = input;
+#endif
+    }
+    return cfg;
+}
+
 bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error) {
     APIEndpoint ep;
     if (!ResolveAPIEndpoint(settings, settings.model, ep, error)) {
         return false;
     }
     CustomAI& dest = gSettings->customAI;
+    bool changed = !SameEndpoint(dest.baseURL, settings.baseURL);
     if (saveKey) {
+#if OS_WIN
         CREDENTIALW cred{};
         cred.Type = CRED_TYPE_GENERIC;
-        cred.TargetName = CredentialTargetTemp(ep.url);
+        cred.TargetName = CredentialTargetTemp();
+        cred.UserName = CWStrTemp(CredentialDigestTemp(ep.url));
         cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
         cred.CredentialBlob = (BYTE*)ep.key.s;
         cred.CredentialBlobSize = (DWORD)len(ep.key);
@@ -500,32 +552,22 @@ bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error) {
             return false;
         }
         dest.useCredentialManager = true;
+#else
+        dest.useCredentialManager = false;
+        str::ReplaceWithCopy(&dest.apiKeyEnv, settings.apiKeyEnv);
+#endif
         str::FreePtr(&dest.apiKey);
-        // Deleting a credential must not enable a previous provider's environment key.
-        if (!str::Eq(dest.baseURL, settings.baseURL)) {
-            str::FreePtr(&dest.apiKeyEnv);
-        }
     }
+    if (changed) {
+        str::FreePtr(&dest.models);
+    }
+    dest.allowInsecureHTTP = settings.allowInsecureHTTP;
     str::ReplaceWithCopy(&dest.name, settings.name);
     str::ReplaceWithCopy(&dest.baseURL, settings.baseURL);
     str::ReplaceWithCopy(&dest.model, settings.model);
     ScheduleSaveSettings();
     return true;
 }
-
-bool AIChatDeleteAPIKey() {
-    CustomAI& settings = gSettings->customAI;
-    Str base = settings.baseURL;
-    str::TrimWsBoth(base);
-    if (!CredDeleteW(CredentialTargetTemp(ChatCompletionsURLTemp(base)), CRED_TYPE_GENERIC, 0) &&
-        GetLastError() != ERROR_NOT_FOUND) {
-        return false;
-    }
-    settings.useCredentialManager = false;
-    ScheduleSaveSettings();
-    return true;
-}
-#endif
 
 static AIChatAPIRequest* NewAPIRequest(const APIEndpoint& ep, Str model, Str history, Str input, Str& error) {
     if (len(history) + len(input) > kAPIHistoryLimit) {

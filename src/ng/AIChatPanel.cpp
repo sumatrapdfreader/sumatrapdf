@@ -39,6 +39,7 @@
 #include "AIChatPanel.h"
 #include "AIChatPanelCommon.h"
 #include "AIChatAPI.h"
+#include "SumatraDialogs.h"
 
 #include "SumatraLog.h"
 
@@ -277,7 +278,8 @@ static void ApplyAIChatSettingsToUI(MainWindow* win) {
     provider->BuildModelsList(models);
     StrVec items;
     for (int i = 0; i < len(models); i++) {
-        items.Append(AIChatModelDisplayNameTemp(models[i], {}));
+        items.Append(provider->backend == AIChatBackend::CustomAPI ? models[i]
+                                                                   : AIChatModelDisplayNameTemp(models[i], {}));
     }
     Str model = AIChatResolveModel(models, provider->GetModel(), provider->defaultModel);
     int modelIdx = std::max(AIChatFindModelInList(models, model), 0);
@@ -306,12 +308,14 @@ void AIChatModelsChanged(AIChatProvider* provider) {
         if (!p || CurrentProvider(win) != provider) {
             continue;
         }
-        TempStr cur = str::DupTemp(p->modelSel.SelText());
+        Str cur =
+            provider->backend == AIChatBackend::CustomAPI ? provider->GetModel() : str::DupTemp(p->modelSel.SelText());
         StrVec models;
         provider->BuildModelsList(models);
         StrVec items;
         for (int i = 0; i < len(models); i++) {
-            items.Append(AIChatModelDisplayNameTemp(models[i], {}));
+            items.Append(provider->backend == AIChatBackend::CustomAPI ? models[i]
+                                                                       : AIChatModelDisplayNameTemp(models[i], {}));
         }
         int idx = AIChatFindModelInList(models, cur);
         if (idx < 0) {
@@ -846,6 +850,7 @@ struct AIChatView {
     static void OnInput(AIChatView* self, gp::Ctx* cx, const gp::InputEvent* ev);
     static void OnLink(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t href);
     static void OnStop(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*);
+    static void OnSettings(AIChatView* self, gp::Ctx*, const gp::ClickEvent*) { ShowCustomAISettings(self->win); }
     static void OnFlag(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnSplitterDrag(AIChatView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev);
     static void OnSplitterUp(AIChatView* self, gp::Ctx* cx, const gp::MouseUpEvent*);
@@ -1176,10 +1181,21 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
 
     // the options row: model, effort / sandbox, the provider's flag
     gp::El* optionsRow = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->ItemsCenter()->Gap(4);
-    optionsRow->Child(
-        gp::Div(cx->a)->Flex1()->MinW(0)->Child(p->modelSel.Build(cx, StrL("aichat-model"), gp::kFill, !enableInput)));
-    optionsRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
-        p->optionSel.Build(cx, StrL("aichat-option"), gp::kFill, !enableInput)));
+    bool custom = provider->backend == AIChatBackend::CustomAPI;
+    if (custom && len(p->modelSel.titles) < 2) {
+        Str model = len(p->modelSel.titles) ? p->modelSel.SelText() : Tr("No model set");
+        optionsRow->Child(gp::TextEl(cx->a, GpuiDup(cx->a, model))->Flex1()->MinW(0)->Truncate()->Fg(th.foreground));
+    } else {
+        optionsRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
+            p->modelSel.Build(cx, StrL("aichat-model"), gp::kFill, !enableInput)));
+    }
+    if (custom && CanConfigureCustomAI()) {
+        optionsRow->Child(DlgGhostButton(cx, GStrL("custom-ai-settings"), Tr("Settings..."),
+                                         gp::ListenTo(gAIChatView, &AIChatView::OnSettings), !enableInput));
+    } else {
+        optionsRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
+            p->optionSel.Build(cx, StrL("aichat-option"), gp::kFill, !enableInput)));
+    }
     col->Child(optionsRow);
     col->Child(gpc::Checkbox::New(cx, GStrL("aichat-flag"))
                    ->Label(ToGpui(Tr(provider->checkboxLabel)))

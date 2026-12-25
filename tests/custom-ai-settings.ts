@@ -1,6 +1,6 @@
 // Windows: configure Custom AI in Translate and use the saved credential in both dialogs.
 // The mock provider gets a fresh loopback port. Never use a real provider or API key.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { cmdId, pollUntil, ROOT, runStandalone, USE_NG, writeAppdata } from "./util.ts";
@@ -75,15 +75,15 @@ export async function testit(): Promise<void> {
   const dir = writeAppdata("custom-ai-settings", "TranslateToLang = Chinese (Simplified)");
   const path = join(dir, "SumatraPDF-settings.txt");
   const pdf = join(ROOT, "docs/test/zlib.3.pdf");
-  const start = (profile = dir) =>
+  const start = (profile = dir, fallback = "") =>
     launchControlled(["-appdata", profile, pdf], {
       saveSettings: true,
-      env: { ...process.env, CUSTOM_AI_API_KEY: "" },
+      env: { ...process.env, CUSTOM_AI_API_KEY: fallback },
     });
   const translate = (client: ControlClient) =>
     client.request(ControlCommand.TestSelectionTranslate, [4, "English", "Chinese (Simplified)", "hello"]);
-  async function expectMissingCredential(settings: string, error: string) {
-    const { proc, client } = await start(writeAppdata("custom-ai-settings-missing", settings));
+  async function expectMissingCredential(profile: string, error: string) {
+    const { proc, client } = await start(profile, secret);
     try {
       const res = await translate(client);
       if (res[0] === 0 || !String(res[1]).includes("No Windows credential")) throw new Error(error);
@@ -119,8 +119,8 @@ export async function testit(): Promise<void> {
     const confirm = await pollUntil(() => findTopWindow(pid, "#32770"), Boolean);
     postMessage(confirm, WM_COMMAND, 6, 0); // IDYES
     await pollUntil(
-      () => readFileSync(path, "utf8"),
-      (s) => !s.includes("UseCredentialManager = true"),
+      () => getControlText(key),
+      (s) => !s,
     );
     if (getControlText(key) || !sendMessage(key, 0x00d2, 0, 0)) throw new Error("Key still visible after deletion");
   }
@@ -166,7 +166,10 @@ export async function testit(): Promise<void> {
     for (const p of [path, path + ".bak"]) {
       if (readFileSync(p, "utf8").includes(secret)) throw new Error("API key in settings");
     }
-    await expectMissingCredential(settings.replace(url, url + "/changed"), "Key followed changed URL");
+    await expectMissingCredential(writeAppdata("custom-ai-settings-copy", settings), "Key followed copied profile");
+    writeFileSync(path, settings.replace(url, url + "/changed"));
+    await expectMissingCredential(dir, "Key followed changed URL");
+    writeFileSync(path, settings);
     const chat = await start();
     try {
       const { client, frame } = chat;
@@ -199,9 +202,11 @@ export async function testit(): Promise<void> {
       chat.client.close();
       await killAndWait(chat.proc);
     }
+    const saved = readFileSync(path, "utf8");
+    writeFileSync(path, saved.replace("Model = chat-model", "Model = chat-model\n Models = old-provider-model"));
     const reopened = await start();
     try {
-      const { client, frame, proc } = reopened;
+      const { client, frame } = reopened;
       await client.waitForRenderIdle();
       await openTranslate(client, frame);
       await click(client, "Settings...");
@@ -223,13 +228,36 @@ export async function testit(): Promise<void> {
       await control(client, "Translate with");
       if ((await translate(client))[0] !== 0) throw new Error("Saving after reveal changed the key");
       await click(client, "Settings...");
-      await removeKey(client, proc.pid!);
+      const replace = (await control(client, "Delete key")).hwnd;
+      const [, newURL, newKey] = children(replace, "Edit");
+      sendText(newURL!, url + "?second");
+      sendText(newKey!, secret);
+      await click(client, "Save");
+      await control(client, "Translate with");
+      await pollUntil(
+        () => readFileSync(path, "utf8"),
+        (s) => s.includes("?second") && !s.includes("old-provider-model"),
+      );
+      if ((await translate(client))[0] !== 0) throw new Error("New endpoint failed");
     } finally {
       reopened.client.close();
       await killAndWait(reopened.proc);
     }
-    // The old profile still requests a credential. It must be gone from Windows too.
-    await expectMissingCredential(settings, "Deleted credential still usable");
+    const updated = readFileSync(path, "utf8");
+    writeFileSync(path, settings);
+    await expectMissingCredential(dir, "Previous endpoint credential survived replacement");
+    writeFileSync(path, updated);
+    const final = await start();
+    try {
+      await final.client.waitForRenderIdle();
+      await openTranslate(final.client, final.frame);
+      await click(final.client, "Settings...");
+      await removeKey(final.client, final.proc.pid!);
+    } finally {
+      final.client.close();
+      await killAndWait(final.proc);
+    }
+    await expectMissingCredential(dir, "Deletion re-enabled the environment key");
   } finally {
     worker.terminate();
   }

@@ -116,6 +116,9 @@ void APISettingsWnd::UpdateKeyStatus(Str hint) {
     } else {
         EditSetCueText(key, Tr("Enter API key"));
     }
+    if (len(hint) == 0 && storedKey && !same) {
+        hint = Tr("Saving a new URL replaces the saved key and clears additional models.");
+    }
     if (len(hint) == 0 && same && !cfg.useCredentialManager && EditGetTextLen(key) == 0) {
         if (hasEnvKey) {
             hint = Tr("Using an environment variable. Enter a new key to replace it.");
@@ -186,31 +189,15 @@ void APISettingsWnd::OnApply(VirtMouseEvent* ev) {
         return;
     }
     HideKey();
-    CustomAI cfg = gSettings->customAI;
-    cfg.name = name->GetTextTemp();
-    str::TrimWsBoth(cfg.name);
-    if (len(cfg.name) == 0) {
-        cfg.name = StrL("Custom AI");
-    }
-    cfg.baseURL = url->GetTextTemp();
-    cfg.model = model->GetTextTemp();
-    str::TrimWsBoth(cfg.baseURL);
-    str::TrimWsBoth(cfg.model);
+    TempStr input = key->GetTextTemp();
+    str::TrimWsBoth(input);
+    CustomAI cfg = AIChatDraftSettings(name->GetTextTemp(), url->GetTextTemp(), model->GetTextTemp(), input);
     if (len(cfg.model) == 0 || len(cfg.baseURL) == 0) {
         MessageBoxWarning(hwnd, Tr("Enter the API URL and model."));
         return;
     }
-    TempStr input = key->GetTextTemp();
-    str::TrimWsBoth(input);
     bool saveKey = len(input) > 0;
-    if (saveKey) {
-        cfg.useCredentialManager = false;
-        // A newly entered key must not inherit a remote HTTP exception.
-        cfg.allowInsecureHTTP = false;
-        cfg.apiKey = input;
-        cfg.apiKeyEnv = {};
-    } else if (!str::Eq(cfg.baseURL, gSettings->customAI.baseURL) ||
-               (!storedKey && len(cfg.apiKey) == 0 && !hasEnvKey)) {
+    if (!saveKey && !cfg.useCredentialManager && len(cfg.apiKey) == 0 && len(cfg.apiKeyEnv) == 0) {
         MessageBoxWarning(hwnd, Tr("Enter an API key for this URL."));
         return;
     }
