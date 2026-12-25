@@ -177,6 +177,11 @@ static CGFloat FullScreenBarsDy(NSWindow* w) {
 @end
 
 static SumatraTitleBarTracker* TitleBarTracker(NSWindow* w) {
+    // AppKit throws when asked for the accessories of a window without a title
+    // bar, and its own helper windows (the text cursor's) close too.
+    if (!(w.styleMask & NSWindowStyleMaskTitled)) {
+        return nil;
+    }
     for (NSTitlebarAccessoryViewController* c in w.titlebarAccessoryViewControllers) {
         if ([c isKindOfClass:[SumatraTitleBarTracker class]]) {
             return (SumatraTitleBarTracker*)c;
