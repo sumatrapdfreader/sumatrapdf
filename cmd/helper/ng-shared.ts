@@ -513,6 +513,7 @@ export const sharedFiles = [
   "src/shared/mupdf/pkcs7-windows.c",
   "src/shared/mupdf/pkcs7-windows.h",
   "src/shared/mupdf/zxing-eci.cpp",
+  "src/mupdf/docx.h",
   "src/shared/tests/AnnotSearch_ut.cpp",
   "src/shared/tests/CachedObjects_ut.cpp",
   "src/shared/tests/ChapterTable_ut.cpp",

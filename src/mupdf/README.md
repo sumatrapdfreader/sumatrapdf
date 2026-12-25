@@ -21,6 +21,10 @@ so the tools we patch inside `ext/mupdf` include them by bare name
   CryptoAPI instead of OpenSSL (patch `0003` makes mupdf's `pdfsign` / `murun`
   call it)
 
+- `docx.c` / `docx.h` - DOCX to HTML + CSS for MuPDF's HTML layout, called at the
+  top of `office.c`'s converter (patch `0131`). It includes the internal
+  `source/fitz/xml-imp.h` to unlink and shorten nodes of the parsed XML: check
+  it when updating mupdf
 - `load-jxl.cpp` / `load-jxl.h` - JPEG XL metadata and pixel decoding through
   jxldec for MuPDF images and PDF `/JXLDecode` streams
 - `zxing-eci.cpp` (in `src/shared/mupdf`) - builds zxing-cpp's `ECI.cpp` under a

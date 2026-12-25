@@ -58,6 +58,9 @@
     <Filter Include="src">
       <UniqueIdentifier>{2DAB880B-99B4-887C-2230-9F7C8E38947C}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\mupdf">
+      <UniqueIdentifier>{788FB2B5-E4F9-662C-2D38-18D299E14481}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\shared">
       <UniqueIdentifier>{D3351079-BFED-51C6-28F5-2A2214CCECB6}</UniqueIdentifier>
     </Filter>
@@ -413,6 +416,9 @@
     </ClInclude>
     <ClInclude Include="..\ext\mupdf\source\pdf\pdf-imp.h">
       <Filter>ext\mupdf\source\pdf</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\mupdf\docx.h">
+      <Filter>src\mupdf</Filter>
     </ClInclude>
     <ClInclude Include="..\src\shared\mupdf\font_common.h">
       <Filter>src\shared\mupdf</Filter>
@@ -1216,6 +1222,9 @@
     </ClCompile>
     <ClCompile Include="..\ext\mupdf\source\xps\xps-zip.c">
       <Filter>ext\mupdf\source\xps</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\mupdf\docx.c">
+      <Filter>src\mupdf</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\mupdf\fonts_map.c">
       <Filter>src\shared\mupdf</Filter>

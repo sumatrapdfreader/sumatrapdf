@@ -29,6 +29,7 @@ float sumatra_ocr_rotation(fz_context*, const fz_pixmap*, int allocatorActive);
 #include "mupdf/pades-revisions.h"
 #include "mupdf/ofd-seal.h"
 #include "mupdf/ofd.h"
+#include "mupdf/docx.h"
 #if OS_WIN
 #include "mupdf/pkcs7-windows.h"
 #elif OS_DARWIN
@@ -666,11 +667,12 @@ static IPageDestination* NewPageDestinationMupdf(EngineMupdf* e, fz_link* link, 
         fz_urldecode(pathNul.s);
         fz_cleanname(pathNul.s);
 
-        path = path::ToOSTemp(pathNul);
+        // decoding shortened the strings: take their lengths again
+        path = path::ToOSTemp(Str(pathNul.s));
         if (destStr) {
             TempStr destNul = str::DupTemp(destStr);
             fz_urldecode(destNul.s);
-            destStr = destNul;
+            destStr = Str(destNul.s);
         }
 
         logf("NewPageDestinationMupdf: path='%s', dest='%s'\n", path, destStr);
@@ -5507,6 +5509,23 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
 
     float ldx = layoutA5DxPt;
     float ldy = layoutA5DyPt;
+    // a DOCX is laid out on its own paper, in points like its text, so nothing
+    // in its layout is scaled for the display
+    float paperDx = 0, paperDy = 0;
+    bool isPaper = false;
+    fz_var(isPaper);
+    fz_try(ctx) {
+        isPaper = docx_page_size(ctx, stm, &paperDx, &paperDy) != 0;
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    int layoutDPI = displayDPI;
+    if (isPaper) {
+        ldx = paperDx;
+        ldy = paperDy;
+        layoutDPI = 96;
+    }
     float lfontDy = layoutFontEm;
     if (!str::EndsWithI(nameHint, StrL(".epub"))) {
         lfontDy = 8.f;
@@ -5549,12 +5568,12 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
         }
         if (s.layoutDy > 100) {
             ldy = s.layoutDy;
-        } else if (gEbookLayoutAspect > 0) {
+        } else if (gEbookLayoutAspect > 0 && !isPaper) {
             // after any LayoutDx override, so the user still sets line length
             ldy = limitValue(ldx * gEbookLayoutAspect, 150.f, 5000.f);
         }
         requestedFontName = EbookFontNameFromSetting(s.fontName);
-        TempStr generated = EbookGeneratedCssTemp(s.fontName, s.margin, s.lineSpacing, displayDPI);
+        TempStr generated = EbookGeneratedCssTemp(s.fontName, s.margin, s.lineSpacing, layoutDPI);
         if (generated) {
             userCss = str::JoinTemp(generated, userCss);
         }
@@ -5596,6 +5615,11 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
         }
     }
     fz_try(ctx) {
+        // docx_to_html puts the pictures here, so the layout reads them by name
+        // instead of from data: URIs in the HTML
+        if (kind == FileType::Docx) {
+            dir = fz_new_tree_archive(ctx, nullptr);
+        }
         if (preserveMarkdownBreaks) {
             _doc = fz_open_markdown_with_hardbreaks(ctx, stm, dir);
         } else if (dir) {
@@ -5607,9 +5631,9 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, Str nameHint, PasswordUI* pwdUI
         // fz_set_use_document_css); must be set before fz_layout_document
         fz_style_document(ctx, _doc, usePublisherCss, userCssZ);
         pdfdoc = pdf_specifics(ctx, _doc);
-        dx = DpiScale(ldx, displayDPI);
-        dy = DpiScale(ldy, displayDPI);
-        fontDy = DpiScale(lfontDy, displayDPI);
+        dx = DpiScale(ldx, layoutDPI);
+        dy = DpiScale(ldy, layoutDPI);
+        fontDy = DpiScale(lfontDy, layoutDPI);
         ebookLayoutW = dx;
         ebookLayoutH = dy;
         ebookLayoutEm = fontDy;

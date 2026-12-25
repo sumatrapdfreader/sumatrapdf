@@ -54,7 +54,8 @@ the tab.
 - `882a24b0` prefer the built-in Symbol font for matrix brackets
 - `ea047261` line breaks in CJK free text use the rich (HTML) layout
 
-**Product decisions:** DOCX rendering (their `office.c` grew by ~6,600 lines), remove PDF
+**Product decisions:** DOCX rendering (their `office.c` grew by ~6,600 lines; now ported as
+`src/mupdf/docx.c`, except for what `docx-rendering-plan.md` says is not taken), remove PDF
 permissions, export pages as images, locate the current chapter, limit on open documents.
 
 **Skip:** branding and update feed, OCR stack, AI bookmarks, online voices, Chinese

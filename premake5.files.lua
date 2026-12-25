@@ -736,6 +736,8 @@ function mupdf_files()
     "src/shared/mupdf/ofd.h",
     "src/shared/mupdf/ofd-seal.c",
     "src/shared/mupdf/ofd-seal.h",
+    "src/mupdf/docx.c",
+    "src/mupdf/docx.h",
   }
 
   files_in_dir("ext/mupdf/source/cbz", {

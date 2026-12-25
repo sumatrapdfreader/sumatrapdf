@@ -80,6 +80,7 @@ EXPORTS
 	fz_open_document_with_stream
 
 	fz_open_document_with_stream_and_dir
+	docx_page_size
 	fz_open_markdown_with_hardbreaks
 
 	fz_authenticate_password
@@ -294,6 +295,7 @@ EXPORTS
 	fz_windows_1252_from_unicode
 
 	fz_new_stext_page
+	fz_new_tree_archive
 
 	fz_drop_stext_page
 

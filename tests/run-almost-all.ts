@@ -156,6 +156,7 @@ import { testit as precisionTouchpadScroll } from "./precision-touchpad-scroll.t
 import { testit as issue3862 } from "./issue-3862.ts";
 import { testit as issue6248 } from "./issue-6248.ts";
 import { testit as officeViewing } from "./office-viewing.ts";
+import { testit as docxRendering } from "./docx-rendering.ts";
 import { testit as issue6256 } from "./issue-6256.ts";
 import { testit as annotNudge } from "./annot-nudge.ts";
 import { testit as textSnippets } from "./text-snippets.ts";
@@ -1065,6 +1066,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-3862", issue3862],
   ["issue-6248", issue6248],
   ["office-viewing", officeViewing],
+  ["docx-rendering", docxRendering],
   ["issue-6256", issue6256],
   ["annot-nudge", annotNudge],
   ["sign-with-image", signWithImage],

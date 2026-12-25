@@ -1472,6 +1472,10 @@ FileType GuessFileTypeFromZipData(Str data) {
 }
 
 static FileType GuessArchiveType(Archive* archive) {
+    // some tools name the entries of a .docx with backslashes
+    if (archive->GetFileId(StrL("word\\document.xml")) >= 0 && archive->GetFileId(StrL("_rels\\.rels")) >= 0) {
+        return FileType::Docx;
+    }
     if (IsXpsArchive(archive)) {
         FileType office = OfficeArchiveType(archive);
         return office != FileType::Unknown ? office : FileType::Xps;

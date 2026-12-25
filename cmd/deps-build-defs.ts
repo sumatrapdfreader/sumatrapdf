@@ -537,6 +537,7 @@ export const mupdf: LibDef = {
   files: [
     // our additions to mupdf (not patches): see src/mupdf/README.md
     { dir: "src/mupdf", patterns: ["mupdf_load_system_font.c"] },
+    { dir: "src/mupdf", patterns: ["docx.c"] },
     {
       dir: "src/shared/mupdf",
       patterns: [

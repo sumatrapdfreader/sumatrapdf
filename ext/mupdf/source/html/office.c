@@ -22,6 +22,7 @@
 
 #include "mupdf/fitz.h"
 #include "html-imp.h"
+#include "docx.h"
 
 #include <limits.h>
 
@@ -1144,6 +1145,10 @@ fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in, 
 	fz_var(buffer_out);
 	fz_var(xml);
 	fz_var(rels);
+
+	buffer_out = docx_to_html(ctx, buffer_in, dir);
+	if (buffer_out)
+		return buffer_out;
 
 	if (opts)
 		info.opts = *opts;

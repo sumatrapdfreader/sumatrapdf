@@ -957,6 +957,7 @@ export const targets: Target[] = [
       // JPEG XL images and PDF /JXLDecode streams through jxldec
       "src/mupdf/load-jxl.cpp",
       "src/mupdf/pades-revisions.cpp",
+      "src/mupdf/docx.c",
       "ext/mupdf/source/cbz/*.c",
       "ext/mupdf/source/fitz/*.c",
       "ext/mupdf/source/html/*.c",
@@ -1002,6 +1003,7 @@ export const targets: Target[] = [
     includes: [
       "src/ng",
       "src/ng/mupdf",
+      "src/mupdf",
       "ext/mupdf/source/fitz",
       "ext/jxldec",
       "ext/mupdf/include",

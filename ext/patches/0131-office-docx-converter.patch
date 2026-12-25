@@ -1,0 +1,29 @@
+office: DOCX is converted by src/mupdf/docx.c
+
+fz_office_to_html hands a DOCX to docx_to_html(), which keeps its styles, fonts,
+paragraph formatting and page margins. XLSX, PPTX and HWPX return NULL from it and
+go through the existing code.
+
+diff --git a/source/html/office.c b/source/html/office.c
+index b53bc1b679..ba4c2a17a9 100644
+--- a/source/html/office.c
++++ b/source/html/office.c
+@@ -22,6 +22,7 @@
+ 
+ #include "mupdf/fitz.h"
+ #include "html-imp.h"
++#include "docx.h"
+ 
+ #include <limits.h>
+ 
+@@ -1145,6 +1146,10 @@ fz_office_to_html(fz_context *ctx, fz_html_font_set *set, fz_buffer *buffer_in,
+ 	fz_var(xml);
+ 	fz_var(rels);
+ 
++	buffer_out = docx_to_html(ctx, buffer_in, dir);
++	if (buffer_out)
++		return buffer_out;
++
+ 	if (opts)
+ 		info.opts = *opts;
+ 
