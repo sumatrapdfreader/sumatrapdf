@@ -3,7 +3,7 @@
 
 // ng: settings round-trip. The settings file format is part of the port's
 // contract (agents.md). cmd/gen-settings.ts generates the golden file in
-// docs/test from orig's defaults. It must survive a load + save unchanged.
+// docs/test from orig's defaults. Account for ng's differences below.
 
 #include "base/Base.h"
 #include "base/File.h"
@@ -24,8 +24,10 @@ void AppSettingsTest() {
     utassert(len(golden) > 0);
     AutoCall freeGolden((void (*)(Str))str::Free, golden);
 
-    // ng has no Windows scrollbars, so that orig default becomes smart
+    // ng maps Windows scrollbars to smart and adds its Linux UI scale
+    // setting on every platform when serializing all fields.
     TempStr expectLoaded = str::ReplaceTemp(golden, StrL("Scrollbars = windows"), StrL("Scrollbars = smart"));
+    expectLoaded = str::ReplaceTemp(expectLoaded, StrL("UIFontSize = "), StrL("UiScalePercent = 100\r\nUIFontSize = "));
     // ng defaults to variable-width tabs and full-page thumbnails. Both
     // settings retain the original app's values when loading its file.
     TempStr expect = str::ReplaceTemp(expectLoaded, StrL("TabsEqualWidth = true"), StrL("TabsEqualWidth = false"));
@@ -39,11 +41,19 @@ void AppSettingsTest() {
     str::Free(serialized);
     DeleteSettings(def);
 
-    // and a load + save of it changes nothing, apart from that scrollbar value
+    // Loading orig's file keeps its explicit values for tabs and thumbnails.
     Settings* loaded = NewSettings(golden);
     utassert(loaded != nullptr);
     Str out = SerializeSettings(loaded, golden, SerializeOpt::All);
     utassert(str::Eq(out, expectLoaded));
+    str::Free(out);
+    DeleteSettings(loaded);
+
+    loaded = NewSettings(StrL("UiScalePercent = 150\n"));
+    out = SerializeSettings(loaded, {}, SerializeOpt::All);
+    DeleteSettings(loaded);
+    loaded = NewSettings(out);
+    utassert(loaded->uiScalePercent == 150);
     str::Free(out);
     DeleteSettings(loaded);
 
