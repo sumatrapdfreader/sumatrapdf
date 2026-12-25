@@ -8,6 +8,8 @@ import { enumWindows, getClassName, getWindowPid, isWindowVisible, sendMessage, 
 
 const WM_ACTIVATE = 0x0006;
 const WA_ACTIVE = 1;
+// MAKEWPARAM(WA_INACTIVE, TRUE): a minimized window is deactivated
+const WA_INACTIVE_MINIMIZED = 0x10000;
 const WM_HOTKEY = 0x0312;
 const kGlobalHotkeyBaseId = 0x6000;
 
@@ -82,6 +84,8 @@ export async function testit(): Promise<void> {
 
     // Activate window 2
     sendMessage(frame2, WM_ACTIVATE, WA_ACTIVE, 0);
+    // deactivating window 1 while it is minimized doesn't make it the active one
+    sendMessage(frame, WM_ACTIVATE, WA_INACTIVE_MINIMIZED, 0);
 
     // Global hotkey should target window 2 (most recently activated)
     sendMessage(frame, WM_HOTKEY, kGlobalHotkeyBaseId, 0);

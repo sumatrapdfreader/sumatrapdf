@@ -738,7 +738,8 @@ static LRESULT CALLBACK ShellSubclass(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         case WM_DDE_TERMINATE:
             return OnDDETerminate(hwnd, wp, lp);
         case WM_ACTIVATE:
-            if (wp != WA_INACTIVE) {
+            // the high word is set when the window is minimized
+            if (LOWORD(wp) != WA_INACTIVE) {
                 GlobalHotkeysOnActivate(hwnd);
             }
             break;
