@@ -3234,6 +3234,10 @@ void AppShellDefaultEsc(MainWindow* win) {
         } else if (win->IsFullScreenOrPresentation()) {
             // orig's OnFrameKeyEsc: Escape leaves the mode it put us in
             ToggleFullScreen(win, win->InPresentation());
+#if OS_DARWIN
+        } else if (AppShellExitNativeFullScreen(win)) {
+            return;
+#endif
         } else if (!win->pdfAnnotationsToolbarEnabled && gSettings->escToExit) {
             // Esc is the cancel key while the Edit PDF toolbar is up, so it
             // must not also quit (issue #6118)

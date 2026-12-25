@@ -190,6 +190,8 @@ void AppShellOpenDocsReady();
 // macOS full screen entered with the green button: hide AppKit's title bar
 // window, which would cover the tabs
 void AppShellHandleFullScreen();
+bool AppShellIsNativeFullScreen(MainWindow* win);
+bool AppShellExitNativeFullScreen(MainWindow* win);
 enum class FullScreenTest {
     State,
     Toggle,

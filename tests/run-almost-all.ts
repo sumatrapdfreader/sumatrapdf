@@ -233,6 +233,7 @@ import { testit as issue6486 } from "./issue-6486.ts";
 import { testit as startupWindowShown } from "./startup-window-shown.ts";
 import { testit as noExternalLaunch } from "./no-external-launch.ts";
 import { testit as homePageMacDelete } from "./home-page-mac-delete.ts";
+import { testit as macNativeFullscreen } from "./mac-native-fullscreen.ts";
 import { testit as closeWindow } from "./close-window.ts";
 import { testit as dialogOwnerClosed } from "./dialog-owner-closed.ts";
 import { testit as pdfStampDialog } from "./pdf-stamp-dialog.ts";
@@ -1521,6 +1522,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["startup-window-shown", startupWindowShown],
   ["no-external-launch", noExternalLaunch],
   ["home-page-mac-delete", homePageMacDelete],
+  ["mac-native-fullscreen", macNativeFullscreen],
   ["close-window", closeWindow],
   ["dialog-owner-closed", dialogOwnerClosed],
   ["pdf-stamp-dialog", pdfStampDialog],

@@ -927,6 +927,9 @@ static void AdaptMenuToMac(MenuModel* menu, BuildMenuCtx* ctx) {
         MenuRemove(menu, cmdId);
     }
     MenuSetText(menu, CmdShowInFolder, Tr("Show in Finder"));
+    if (AppShellIsNativeFullScreen(ctx->win)) {
+        MenuSetText(menu, CmdToggleFullscreen, Tr("Exit Full Screen"));
+    }
     MenuSetText(menu, CmdOpenFileWithOSFilePicker, Tr("Open Using macOS File Picker..."));
     for (MenuItemModel& it : menu->items) {
         if (it.submenu) {
@@ -1082,11 +1085,15 @@ TempStr FavoritesMenuIdsTemp(MainWindow* win) {
 }
 
 // Stable main-menu dump for debug-control parity checks.
-TempStr MainMenuResultTemp(MainWindow* win) {
-    MenuModel* menu = BuildMenu(win);
+TempStr MainMenuResultTemp(MainWindow* win, bool installed) {
+    MenuModel* menu = installed ? win->menu : BuildMenu(win);
     str::Builder out;
-    AppendMenuRows(out, menu, {});
-    DeleteMenuModel(menu);
+    if (menu) {
+        AppendMenuRows(out, menu, {});
+        if (!installed) {
+            DeleteMenuModel(menu);
+        }
+    }
     return ToStrTemp(out);
 }
 

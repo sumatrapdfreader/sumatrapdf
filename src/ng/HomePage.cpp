@@ -2160,8 +2160,17 @@ bool HomePageClearSelection(MainWindow* win) {
         return false;
     }
     auto& selection = win->homePage->selection;
-    if (!selection.dragging && selection.paths.IsEmpty() && selection.explicitSelection) {
-        return false;
+    if (!selection.dragging && selection.paths.IsEmpty()) {
+        if (selection.explicitSelection) {
+            return false;
+        }
+#if OS_DARWIN
+        // Home highlights the first entry by default. Don't consume the Esc
+        // that leaves native full screen just to dismiss that implicit highlight.
+        if (AppShellIsNativeFullScreen(win)) {
+            return false;
+        }
+#endif
     }
     selection.Clear();
     AppShellInvalidate(win);

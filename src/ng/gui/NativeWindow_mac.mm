@@ -77,13 +77,16 @@ static NSWindow* NSWindowOf(MainWindow* win) {
     return view.window;
 }
 
-static bool IsOurWindow(NSWindow* w) {
-    for (MainWindow* win : gWindows) {
-        if (w && NSWindowOf(win) == w) {
-            return true;
-        }
+bool AppShellIsNativeFullScreen(MainWindow* win) {
+    return (NSWindowOf(win).styleMask & NSWindowStyleMaskFullScreen) != 0;
+}
+
+bool AppShellExitNativeFullScreen(MainWindow* win) {
+    if (!AppShellIsNativeFullScreen(win)) {
+        return false;
     }
-    return false;
+    [NSWindowOf(win) toggleFullScreen:nil];
+    return true;
 }
 
 // ng's own full screen covers the monitor (AppShellSetFullScreen), but the
@@ -109,29 +112,35 @@ static void ShowFullScreenTitleBar(NSWindow* w, bool show) {
     barWin.ignoresMouseEvents = !show;
 }
 
-static void OnFullScreenChange(NSNotification* note, bool showTitleBar) {
+static void OnFullScreenChange(NSNotification* note) {
     NSWindow* w = (NSWindow*)note.object;
-    if (IsOurWindow(w)) {
-        ShowFullScreenTitleBar(w, showTitleBar);
+    for (MainWindow* win : gWindows) {
+        if (!w || NSWindowOf(win) != w) {
+            continue;
+        }
+        if ([note.name isEqualToString:NSWindowWillExitFullScreenNotification]) {
+            // Hand the title bar back before AppKit moves it into the window.
+            ShowFullScreenTitleBar(w, true);
+            return;
+        }
+        if ([note.name isEqualToString:NSWindowDidEnterFullScreenNotification]) {
+            ShowFullScreenTitleBar(w, false);
+        }
+        // The style mask reflects the new state after the transition.
+        RebuildMenuBar(win);
+        return;
     }
 }
 
 void AppShellHandleFullScreen() {
     NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
     NSOperationQueue* mainQueue = [NSOperationQueue mainQueue];
-    [nc addObserverForName:NSWindowDidEnterFullScreenNotification
-                    object:nil
-                     queue:mainQueue
-                usingBlock:^(NSNotification* note) {
-                    OnFullScreenChange(note, false);
-                }];
-    // the title bar goes back into the window: hand it over as it was
-    [nc addObserverForName:NSWindowWillExitFullScreenNotification
-                    object:nil
-                     queue:mainQueue
-                usingBlock:^(NSNotification* note) {
-                    OnFullScreenChange(note, true);
-                }];
+    for (NSNotificationName name in @[ NSWindowDidEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
+                                      NSWindowDidExitFullScreenNotification ]) {
+        [nc addObserverForName:name object:nil queue:mainQueue usingBlock:^(NSNotification* note) {
+            OnFullScreenChange(note);
+        }];
+    }
 }
 
 void AppShellTestFullScreen(MainWindow* win, FullScreenTest op) {
@@ -150,11 +159,11 @@ constexpr CGFloat kTabProbeY = 12;
 // TestUiState macfullscreen: the full screen title bar's window, and whether
 // a mouse down on the first tab would reach our window
 TempStr AppShellFullScreenStateTemp(MainWindow* win) {
-    NSWindow* w = NSWindowOf(win);
-    NSWindow* barWin = FullScreenTitleBarWindow(w);
-    if (!barWin) {
+    if (!AppShellIsNativeFullScreen(win)) {
         return str::DupTemp(StrL("fullscreen=0"));
     }
+    NSWindow* w = NSWindowOf(win);
+    NSWindow* barWin = FullScreenTitleBarWindow(w);
     NSPoint tab = NSMakePoint(NSMinX(w.frame) + kTabProbeX, NSMaxY(w.frame) - kTabProbeY);
     bool tabHit = [NSWindow windowNumberAtPoint:tab belowWindowWithWindowNumber:0] == w.windowNumber;
     return fmt("fullscreen=1 titleBarHidden=%d titleBarAlpha=%d tabHit=%d", barWin.contentView.superview.hidden ? 1 : 0,

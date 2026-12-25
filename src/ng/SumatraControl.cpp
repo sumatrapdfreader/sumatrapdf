@@ -3174,7 +3174,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
                 AppendTestResult(req, 0, FileHistoryMenuIdsTemp(win));
                 break;
             }
-            AppendTestResult(req, 0, MainMenuResultTemp(win));
+            bool installed = str::EqI(StringArg(req, 0), StrL("installed"));
+            AppendTestResult(req, 0, MainMenuResultTemp(win, installed));
             break;
         }
 

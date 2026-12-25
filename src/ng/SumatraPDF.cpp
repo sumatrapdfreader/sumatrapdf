@@ -2861,6 +2861,11 @@ void OnDocumentVerticalScrollIntent(MainWindow* win, bool down) {
 // toggle command states that need this app's UI (see ToggleCmdState)
 bool AppToggleCmdState(MainWindow* win, int cmdId, bool& on) {
     switch (cmdId) {
+#if OS_DARWIN
+        case CmdToggleFullscreen:
+            on = win->IsFullScreen() || AppShellIsNativeFullScreen(win);
+            return true;
+#endif
         case CmdToggleSidebar:
             on = IsSidebarVisible(win);
             return true;
@@ -6738,6 +6743,12 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdToggleFullscreen:
+#if OS_DARWIN
+            // The green button enters AppKit's full screen independently of ours.
+            if (AppShellExitNativeFullScreen(win)) {
+                break;
+            }
+#endif
             ToggleFullScreen(win);
             break;
 
