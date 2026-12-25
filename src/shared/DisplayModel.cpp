@@ -3637,7 +3637,7 @@ Point DisplayModel::GetContentStart(int pageNo) const {
     return ToPoint(contentBox.TL());
 }
 
-void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX, bool toBottom) {
+void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX, bool toBottom, PageNotify notify) {
     SyncWithEngineLayout();
     if (!ValidPageNo(pageNo)) {
         logf("DisplayModel::GoToPage: invalid pageNo: %d, nPages: %d\n", pageNo, engine->PageCount());
@@ -3743,7 +3743,9 @@ void DisplayModel::GoToPage(int pageNo, int scrollY, bool addNavPt, int scrollX,
     EnsureTrimEmptyMarginsForVisiblePages();
     RenderVisibleParts();
     cb->UpdateScrollbars(this, canvasSize);
-    cb->PageNoChanged(this, pageNo);
+    if (notify == PageNotify::Now) {
+        cb->PageNoChanged(this, pageNo);
+    }
     RepaintDisplay();
 }
 
@@ -4860,6 +4862,9 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
     restoringExactPan = freePan && pan == RestorePan::Exact;
     defer {
         restoringExactPan = false;
+        // the position is relative to the first visible page, but the page after
+        // it can fill more of the window and be the current one
+        cb->PageNoChanged(this, CurrentPageNo());
     };
     if (st.loc.IsValid() && engine && engine->HasChapters()) {
         st.page = PageNoFromLocation(st.loc);
@@ -4868,7 +4873,7 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
         logf("SetScrollState: page: %d, pos: %d,%d\n", st.page, (int)st.x, (int)st.y);
     }
     // must have both GoToPage() calls
-    GoToPage(st.page, false);
+    GoToPage(st.page, 0, false, -1, false, PageNotify::Defer);
     // With free pan a negative offset is a real position; only the (-1, -1)
     // placeholder means "not scrolled".
     bool notScrolled = freePan ? (st.x == -1 && st.y == -1) : (st.x < 0 && st.y < 0);
@@ -4914,7 +4919,6 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
         EnsureTrimEmptyMarginsForVisiblePages();
         RenderVisibleParts();
         cb->UpdateScrollbars(this, canvasSize);
-        cb->PageNoChanged(this, st.page);
         RepaintDisplay();
         RememberExactScroll(state, pan, st.page);
         return;
@@ -4935,7 +4939,7 @@ void DisplayModel::SetScrollState(const ScrollState& state, RestorePan pan) {
     if (gLogScrollState) {
         logf("  newPt:  %d,%d\n", newPt.x, newPt.y);
     }
-    GoToPage(st.page, newPt.y, false, newPt.x);
+    GoToPage(st.page, newPt.y, false, newPt.x, false, PageNotify::Defer);
     RememberExactScroll(state, pan, st.page);
 }
 
