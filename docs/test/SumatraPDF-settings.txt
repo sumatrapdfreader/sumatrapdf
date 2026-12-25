@@ -2,6 +2,7 @@
 
 DefaultDisplayMode = automatic
 DefaultZoom = fit page
+DefaultFacingStepOne = false
 DisableJavaScript = false
 AllowExternalImages = false
 EnableTeXEnhancements = false

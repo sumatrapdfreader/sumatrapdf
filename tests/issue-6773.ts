@@ -53,11 +53,12 @@ export async function testit(): Promise<void> {
               "count=2",
             ].join("\n"),
       );
-      assert.match(await adv("toggle"), /toggled=DisableJavaScript changed=1/);
+      const toggled = /toggled=(\w+) changed=1/.exec(await adv("toggle"))?.[1];
+      assert(toggled, "no setting toggled");
       assert.equal(await adv("apply"), "changed=0");
       assert.equal(await adv("changed"), "changed=0 banner=0");
       const applied = await adv("nondefault");
-      assert.match(applied, /DisableJavaScript=/);
+      assert(applied.includes(`${toggled}=`), applied);
       assert.match(await adv("toggle"), /changed=1/);
       await adv("cancel");
       await pollUntil(

@@ -1608,6 +1608,14 @@ const globalPrefs: Field[] = [
     "default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like 100%",
   ),
   field(
+    "DefaultFacingStepOne",
+    Bool,
+    false,
+    "if true, documents opened for the first time have Step One Page on: next / previous page moves by one " +
+      "page when two or more pages are shown side by side. Has no effect in single page and continuous layouts, " +
+      "so also set DefaultDisplayMode to e.g. facing. A remembered FileState still wins",
+  ).ver("3.7"),
+  field(
     "DisableJavaScript",
     Bool,
     false,

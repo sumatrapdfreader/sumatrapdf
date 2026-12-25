@@ -10,7 +10,7 @@ import { cmdId, pollUntil, runStandalone, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled, sendCommand, waitToolWindow } from "./win-automation.ts";
 import { postMessage, sleep, VK_DOWN, VK_RETURN, WM_KEYDOWN } from "./winapi.ts";
 
-// ShowFileNavigateHint, DefaultDisplayMode, DefaultZoom, DisableJavaScript
+// ShowFileNavigateHint, DefaultDisplayMode, DefaultZoom, DefaultFacingStepOne
 const DOWNS_TO_BOOL = 4;
 // long enough for a second, wrong toggle to have happened
 const SETTLE_MS = 300;

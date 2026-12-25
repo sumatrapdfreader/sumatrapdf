@@ -14,7 +14,7 @@ import { ControlCommand, type ControlClient } from "./control.ts";
 const kTag = "adv-settings-external-reload";
 // first Bool in the dialog's item order; "toggle 0" reports it, so a
 // reordering fails loudly instead of editing some other setting
-const kBoolName = "DisableJavaScript";
+const kBoolName = "DefaultFacingStepOne";
 const kReloadWaitMs = 10000;
 
 async function adv(client: ControlClient, action: string, arg = 0): Promise<string> {

@@ -2314,6 +2314,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         // ng: gpui lays out in 96-dpi dips and scales the frame itself, so the
         // document model works in dips too
         dm->SetUiDpi(96);
+        dm->SetFacingStepOne(fs ? fs->facingStepOne : gSettings->defaultFacingStepOne);
         if (fs) {
             dm->SetUniformPageWidth(fs->uniformPageWidth);
             // headers first: it implies top and bottom and starts the one scan that is needed
@@ -2325,7 +2326,6 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
             dm->SetAutoScrollSpeed(fs->readingAutoScrollSpeed);
             dm->SetReadColumns(fs->readColumns);
             dm->SetFreePan(fs->freePan);
-            dm->SetFacingStepOne(fs->facingStepOne);
             dm->SetColumns(fs->columns);
             dm->SetAutomaticColumns(fs->automaticColumns);
             dm->SetMirror(fs->mirror);

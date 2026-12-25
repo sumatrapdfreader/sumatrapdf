@@ -37,7 +37,7 @@ const PALETTE_QUERY = clip(75, 50, 400, 28);
 const PALETTE_BOOL_VALUE = clip(620, 120, 70, 16); // AIChat.Bubbles
 const PALETTE_STRING_ROW = 1; // AIChat.FontName: asks for a value
 const ADV_TITLE = clip(30, 35, 150, 18);
-const ADV_BOOL_VALUE = clip(660, 150, 75, 16); // DisableJavaScript
+const ADV_BOOL_VALUE = clip(660, 150, 75, 16); // DefaultFacingStepOne
 const ADV_BOOL_ROW = 2;
 
 async function area(cdp: Cdp, c: Clip): Promise<string> {

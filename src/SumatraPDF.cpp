@@ -2185,6 +2185,7 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
             // WindowMargin / PageSpacing follow the window's dpi, not the
             // (physical-size) CustomScreenDPI used for zoom
             dm->SetUiDpi(win->frameDpi > 0 ? win->frameDpi : DpiGetForHwnd(win->hwndFrame));
+            dm->SetFacingStepOne(fs ? fs->facingStepOne : gSettings->defaultFacingStepOne);
             if (fs) {
                 dm->SetUniformPageWidth(fs->uniformPageWidth);
                 // headers first: it implies top and bottom and starts the one scan that is needed
@@ -2196,7 +2197,6 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
                 dm->SetAutoScrollSpeed(fs->readingAutoScrollSpeed);
                 dm->SetReadColumns(fs->readColumns);
                 dm->SetFreePan(fs->freePan);
-                dm->SetFacingStepOne(fs->facingStepOne);
                 dm->SetColumns(fs->columns);
                 dm->SetAutomaticColumns(fs->automaticColumns);
                 dm->SetMirror(fs->mirror);

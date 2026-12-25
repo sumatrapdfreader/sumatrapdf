@@ -329,6 +329,7 @@ import { testit as issue6570 } from "./issue-6570.ts";
 import { testit as issue6542 } from "./issue-6542.ts";
 import { testit as toggleStateArg } from "./toggle-state-arg.ts";
 import { testit as discussion6543 } from "./discussion-6543.ts";
+import { testit as discussion3023 } from "./discussion-3023.ts";
 import { testit as issue6544 } from "./issue-6544.ts";
 import { testit as issue6549 } from "./issue-6549.ts";
 import { testit as issue6550 } from "./issue-6550.ts";
@@ -1595,6 +1596,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6542", issue6542],
   ["toggle-state-arg", toggleStateArg],
   ["discussion-6543", discussion6543],
+  ["discussion-3023", discussion3023],
   ["issue-6544", issue6544],
   ["issue-6549", issue6549],
   ["issue-6550", issue6550],

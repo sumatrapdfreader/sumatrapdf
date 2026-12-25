@@ -1006,6 +1006,12 @@ struct HtmlUI {
 
 // Preferences are persisted in SumatraPDF-settings.txt
 struct Settings {
+    // if true, documents opened for the first time have Step One Page on:
+    // next / previous page moves by one page when two or more pages are
+    // shown side by side. Has no effect in single page and continuous
+    // layouts, so also set DefaultDisplayMode to e.g. facing. A remembered
+    // FileState still wins
+    bool defaultFacingStepOne;
     // DDE server of an application to tell about text you select and pages
     // you click, with TextSelected and PageClicked DDE commands. Empty:
     // none
