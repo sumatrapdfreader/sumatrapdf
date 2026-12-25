@@ -1029,8 +1029,10 @@ static void InstallRegistryRollbackTest() {
 
     // Wine doesn't implement registry transactions (ERROR_CALL_NOT_IMPLEMENTED)
     // and a hive whose transaction resource manager is down fails them with
-    // ERROR_RM_NOT_ACTIVE: install without one
-    for (LSTATUS err : {(LSTATUS)ERROR_CALL_NOT_IMPLEMENTED, (LSTATUS)ERROR_RM_NOT_ACTIVE}) {
+    // ERROR_RM_NOT_ACTIVE, or ERROR_SHARING_VIOLATION when another program has
+    // its log files open: install without one
+    for (LSTATUS err :
+         {(LSTATUS)ERROR_CALL_NOT_IMPLEMENTED, (LSTATUS)ERROR_RM_NOT_ACTIVE, (LSTATUS)ERROR_SHARING_VIOLATION}) {
         utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
         utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
         utassert(DeleteRegValue(root, uninstallKey, StrL(kRegDesktopShortcut)));

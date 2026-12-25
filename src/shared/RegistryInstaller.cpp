@@ -66,9 +66,11 @@ void InstallRegWriter::Set(Str key, Str name, DWORD type, const void* data, DWOR
     if (transaction) {
         status = CreateKeyTransacted(root, path, transaction, &hkey);
         // Wine, or a hive whose transaction resource manager is down (its
-        // transaction log is damaged). Fails on the first write, so there is
-        // nothing to roll back.
-        if (status == ERROR_CALL_NOT_IMPLEMENTED || status == ERROR_RM_NOT_ACTIVE) {
+        // transaction log is damaged) or can't start (another program has the
+        // log files open). Fails on the first write, so there is nothing to
+        // roll back.
+        if (status == ERROR_CALL_NOT_IMPLEMENTED || status == ERROR_RM_NOT_ACTIVE ||
+            status == ERROR_SHARING_VIOLATION) {
             logf("Installer registry: no transactions (%d), writing without one\n", (int)status);
             transaction = nullptr;
         }
