@@ -197,6 +197,7 @@ import { testit as mouseMode } from "./mouse-mode.ts";
 import { testit as commandNamesLanguage } from "./command-names-language.ts";
 import { testit as toolbarModeSettings } from "./toolbar-mode-settings.ts";
 import { testit as issue6361 } from "./issue-6361.ts";
+import { testit as cadBlacklistedProducer } from "./cad-blacklisted-producer.ts";
 import { testit as issue6362 } from "./issue-6362.ts";
 import { testit as issue6276 } from "./issue-6276.ts";
 import { testit as sumatrapdfToolProxy } from "./sumatrapdf-tool-proxy.ts";
@@ -1297,6 +1298,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("css-invalid-color"),
   parallelTest("epub-pre-wraps"),
   ["issue-6361", issue6361],
+  ["cad-blacklisted-producer", cadBlacklistedProducer],
   ["issue-6362", issue6362],
   ["issue-6280", issue6280],
   parallelTest("issue-6322"),

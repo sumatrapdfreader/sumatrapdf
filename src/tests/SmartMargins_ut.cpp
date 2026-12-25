@@ -60,6 +60,39 @@ static void TestLinesFromCodepoints() {
     utassert(len(none) == 0);
 }
 
+// Boxes that overlap only once their lines are complete, and a space with a box of its own
+static void TestJoinOverlappingLines() {
+    // a URL and, beside it, a two-line notice that starts higher and ends lower
+    const char* text = "ab\ncd\nef gh";
+    Rect coords[11];
+    coords[0] = Rect(0, 100, 8, 10); // body
+    coords[1] = Rect(10, 100, 8, 10);
+    coords[3] = Rect(100, 700, 8, 8); // notice, first line
+    coords[4] = Rect(110, 700, 8, 8);
+    coords[6] = Rect(100, 710, 8, 8); // notice, second line
+    coords[7] = Rect(110, 710, 8, 8);
+    coords[9] = Rect(0, 704, 8, 10); // URL: overlaps both, joins the first
+    coords[10] = Rect(10, 704, 8, 10);
+    Vec<TextLine> lines;
+    LinesFromCodepoints(Str(text), 11, coords, lines);
+    utassert(len(lines) == 2);
+    utassert(lines[1].top == 700.0f && lines[1].bottom == 718.0f);
+    utassert(lines[1].key != 0 && lines[1].nLetters == 6);
+
+    // the same footer on another page has the same key, other wording doesn't
+    Vec<TextLine> again, other;
+    LinesFromCodepoints(Str(text), 11, coords, again);
+    LinesFromCodepoints(Str("ab\ncd\nxy gh"), 11, coords, other);
+    utassert(again[1].key == lines[1].key);
+    utassert(len(other) == 2 && other[1].key != lines[1].key);
+
+    // a space (also a no-break one) with a box is not a line below the footer
+    Rect c2[4] = {Rect(0, 700, 8, 10), Rect(10, 700, 8, 10), Rect(0, 750, 1, 1), Rect(0, 760, 1, 1)};
+    Vec<TextLine> stray;
+    LinesFromCodepoints(Str("ab \xC2\xA0"), 4, c2, stray);
+    utassert(len(stray) == 1);
+}
+
 static void TestBodyLineGap() {
     Vec<TextLine> few;
     AddBody(few, 2);
@@ -238,8 +271,12 @@ static void TestRepeatedEdgeLines() {
     utassert(has4242 && !has99);
     Vec<RepeatedLine> top;
     FindRepeatedEdgeLines(all, starts, false, top);
-    // the first line of every page is the same line at the same height here
-    utassert(len(top) == 1);
+    // the first lines of every page are the same at the same height here; only
+    // the 3 nearest the edge are candidates
+    utassert(len(top) == 3);
+    for (int i = 0; i < len(top); i++) {
+        utassert(top[i].key == 100u + (u32)i);
+    }
 
     Vec<TextLine> one;
     Vec<int> st1;
@@ -286,6 +323,38 @@ static void TestClassify() {
     utassert(ClassifyPageLines(rep, kMedia, 0, 0, noRep, repBottom, &first, &last, &hasH, &hasF));
     utassert(hasF && last == len(rep) - 2);
 
+    // a two-line footer: a URL above a copyright notice
+    Vec<TextLine> two;
+    AddBody(two, 20);
+    float footerTop = VecLast(two).bottom + 2;
+    VecAppend(two, MakeLine(footerTop, footerTop + 12, 4242));
+    VecAppend(two, MakeLine(footerTop + 14, footerTop + 26, 4343));
+    Vec<RepeatedLine> repTwo;
+    VecAppend(repTwo, RepeatedLine{4343, footerTop + 14});
+    VecAppend(repTwo, RepeatedLine{4242, footerTop});
+    utassert(ClassifyPageLines(two, kMedia, 0, 0, noRep, repTwo, &first, &last, &hasH, &hasF));
+    utassert(!hasH && hasF && last == len(two) - 3);
+
+    // lines are only cut from the edge inwards
+    Vec<RepeatedLine> repInner;
+    VecAppend(repInner, RepeatedLine{4242, footerTop});
+    utassert(ClassifyPageLines(two, kMedia, 0, 0, noRep, repInner, &first, &last, &hasH, &hasF));
+    utassert(!hasF && last == len(two) - 1);
+
+    // a page whose every line repeats keeps a body, and loses at most 3 lines per edge
+    Vec<TextLine> form;
+    AddBody(form, 20);
+    Vec<RepeatedLine> repAll;
+    for (int i = 0; i < len(form); i++) {
+        VecAppend(repAll, RepeatedLine{form[i].key, form[i].top});
+    }
+    utassert(ClassifyPageLines(form, kMedia, 0, 0, repAll, repAll, &first, &last, &hasH, &hasF));
+    utassert(first == 3 && last == len(form) - 4);
+    Vec<TextLine> tiny;
+    AddBody(tiny, 2);
+    utassert(ClassifyPageLines(tiny, kMedia, 0, 0, repAll, repAll, &first, &last, &hasH, &hasF));
+    utassert(first == last);
+
     // a page of nothing but header and footer, or a single line, is left alone
     Vec<TextLine> only;
     VecAppend(only, MakeLine(20, 30, 7));
@@ -298,6 +367,7 @@ static void TestClassify() {
 
 void SmartMargins_UnitTests() {
     TestLinesFromCodepoints();
+    TestJoinOverlappingLines();
     TestBodyLineGap();
     TestDetectBands();
     TestLoneEdgeLine();

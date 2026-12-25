@@ -67,7 +67,8 @@ static constexpr SeqStrings kMetadataWeak =
     "cad\0dwg\0plot\0engineering\0layout\0draft\0mechanical\0architect\0screenshot\0screen capture\0"
     "snipaste\0截图\0wps\0";
 
-// Producers that never emit CAD drawings; any match disables detection.
+// Producers that never emit CAD drawings; a match disables detection, except for
+// pages of thousands of hairlines (kBlacklistOverrideStrokes).
 static constexpr SeqStrings kMetadataBlacklist =
     "microsoft word\0libreoffice\0openoffice\0indesign\0itext\0pdflatex\0xelatex\0lualatex\0latex\0"
     " prince\0chrome\0skia/pdf\0mozilla\0calibre\0epub\0powerpoint\0excel\0onenote\0doctotext\0";
@@ -137,7 +138,7 @@ static void ScoreMetadataField(Str field, CadMetadataScore* acc) {
 }
 
 // Score Creator/Producer and the XMP metadata stream against the keyword lists.
-// A blacklist hit returns a large negative score that disables detection.
+// A blacklist hit returns -100.
 static int ScoreMetadata(fz_context* ctx, pdf_document* doc, bool* strongMatchOut) {
     CadMetadataScore acc;
     pdf_obj* trailer = pdf_trailer(ctx, doc);
@@ -356,16 +357,22 @@ static void AnalyzePage(fz_context* ctx, pdf_document* doc, int pageNo, CadPageS
     }
 }
 
+// Strokes on the sampled pages needed for page content to override a
+// blacklisted producer. Text documents with table rules have hundreds, CAD
+// sheets tens of thousands.
+constexpr int kBlacklistOverrideStrokes = 2000;
+
 // Score page content: CAD drawings are dominated by thin, gray, unfilled
 // strokes with little text, often on large pages with OCG layers.
 static int ScoreHeuristic(fz_context* ctx, pdf_document* doc, int pageCount, float maxPageSide, bool* rasterDominantOut,
-                          bool* hairlineVectorOut) {
+                          bool* hairlineVectorOut, int* strokesOut) {
     CadPageStats stats;
     stats.pageArea = maxPageSide * maxPageSide;
     int pages = pageCount > 2 ? 2 : pageCount;
     for (int i = 0; i < pages; i++) {
         AnalyzePage(ctx, doc, i, &stats);
     }
+    *strokesOut = stats.strokes;
 
     int score = 0;
     int strokeFillDenom = stats.strokes + stats.fills;
@@ -469,10 +476,12 @@ CadDetectResult DetectCadPdf(fz_context* ctx, pdf_document* doc) {
 
     bool strongMetadata = false;
     int metadataScore = ScoreMetadata(ctx, doc, &strongMetadata);
-    if (metadataScore <= -100) {
-        return res;
-    }
-    if (strongMetadata) {
+    // A blacklisted producer is not proof of a text document: CAD sheets are
+    // often merged or stamped with a PDF library such as iText. Only page content
+    // can outvote it, not a CAD name in the other field: some of those are PDF
+    // printers (pdfFactory), which print Word documents too.
+    bool blacklisted = metadataScore <= -100;
+    if (strongMetadata && !blacklisted) {
         res.enable = true;
         res.reason = CadEnhanceReason::Metadata;
         res.score = metadataScore;
@@ -504,12 +513,23 @@ CadDetectResult DetectCadPdf(fz_context* ctx, pdf_document* doc) {
     bool rasterDominant = false;
     bool hairlineVector = false;
     int heuristicScore = 0;
+    int strokes = 0;
     fz_var(heuristicScore);
+    fz_var(strokes);
     fz_try(ctx) {
-        heuristicScore = ScoreHeuristic(ctx, doc, pageCount, maxPageSide, &rasterDominant, &hairlineVector);
+        heuristicScore = ScoreHeuristic(ctx, doc, pageCount, maxPageSide, &rasterDominant, &hairlineVector, &strokes);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
+    }
+    if (blacklisted) {
+        if (hairlineVector && strokes >= kBlacklistOverrideStrokes && heuristicScore >= 80) {
+            res.enable = true;
+            res.reason = CadEnhanceReason::Heuristic;
+            res.score = heuristicScore;
+            res.hairlineVector = true;
+        }
+        return res;
     }
     res.score = heuristicScore + metadataScore;
     res.rasterDominant = rasterDominant;

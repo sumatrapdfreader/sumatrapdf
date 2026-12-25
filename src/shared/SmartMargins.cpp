@@ -111,9 +111,16 @@ static bool SameBand(const TextLine& a, const TextLine& b) {
     return fabsf(a.top - b.top) <= kBandTol && fabsf(a.bottom - b.bottom) <= kBandTol;
 }
 
+// also the Unicode spaces; iswspace() differs between platforms
+static bool IsSpaceCodepoint(int c) {
+    return (c > 0 && c <= ' ') || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200B) || c == 0x202F ||
+           c == 0x205F || c == 0x3000;
+}
+
 // Group a page's per-codepoint boxes into lines. Boxes whose vertical spans
-// overlap belong to the same line; boxes with no size (spaces, newlines) are
-// dropped so they do not become a line of their own.
+// overlap belong to the same line. Spaces are dropped so they do not become a
+// line of their own: most have an empty box, but some documents set stray
+// spaces in a tiny font below the footer.
 void LinesFromCodepoints(Str text, int n, const Rect* coords, Vec<TextLine>& out) {
     if (!coords || !text.s) {
         return;
@@ -122,7 +129,7 @@ void LinesFromCodepoints(Str text, int n, const Rect* coords, Vec<TextLine>& out
     for (int i = 0; i < n; i++) {
         int c = byteIdx < text.len ? Utf8CodepointNext(text, byteIdx) : 0;
         Rect r = coords[i];
-        if (r.dy <= 0 || r.dx <= 0) {
+        if (r.dy <= 0 || r.dx <= 0 || IsSpaceCodepoint(c)) {
             continue;
         }
         float top = (float)r.y;
@@ -147,14 +154,32 @@ void LinesFromCodepoints(Str text, int n, const Rect* coords, Vec<TextLine>& out
         }
         AddToLineKey(*into, c);
     }
-    for (int i = 0; i < len(out); i++) {
-        FinishLineKey(out[i]);
-    }
     // sorted top-down, so the first and last entries are the candidate bands
     VecSort(out, [](const TextLine* a, const TextLine* b) -> int {
-        float d = a->top - b->top;
+        float d = a->top != b->top ? a->top - b->top : a->bottom - b->bottom;
         return d < 0 ? -1 : (d > 0 ? 1 : 0);
     });
+    // A line grows after it was created, so two lines can end up overlapping: a
+    // URL beside a two-line copyright notice. The gap above the last one was
+    // then negative and the footer was not found.
+    int nLines = 0;
+    for (int i = 0; i < len(out); i++) {
+        if (nLines > 0 && out[i].top < out[nLines - 1].bottom) {
+            TextLine& into = out[nLines - 1];
+            into.bottom = std::max(into.bottom, out[i].bottom);
+            into.hash = (into.hash * 16777619u) ^ out[i].hash;
+            into.nLetters += out[i].nLetters;
+            into.hasDigit = into.hasDigit || out[i].hasDigit;
+            continue;
+        }
+        out[nLines++] = out[i];
+    }
+    if (nLines < len(out)) {
+        VecRemoveAtN(out, nLines, len(out) - nLines);
+    }
+    for (int i = 0; i < nLines; i++) {
+        FinishLineKey(out[i]);
+    }
 }
 
 // A candidate band has to be separated from the body by a gap noticeably larger
@@ -306,6 +331,10 @@ bool IsLoneEdgeLine(const Vec<TextLine>& lines, int idx, bool atBottom, const Re
 // the pages need not all agree: a quarter of them is enough (and at least
 // two), which also covers footers only on odd or on even pages, and a URL
 // under some hymns of a Menaion but not others.
+// A footer can have more than one line (a URL above a copyright notice), so the
+// few lines nearest the edge are all candidates.
+constexpr int kMaxRepeatedEdgeLines = 3;
+
 void FindRepeatedEdgeLines(const Vec<TextLine>& lines, const Vec<int>& starts, bool atBottom, Vec<RepeatedLine>& out) {
     struct Cand {
         u32 key;
@@ -321,21 +350,24 @@ void FindRepeatedEdgeLines(const Vec<TextLine>& lines, const Vec<int>& starts, b
             continue;
         }
         nPagesWithText++;
-        const TextLine& l = atBottom ? lines[e - 1] : lines[b];
-        if (l.key == 0) {
-            continue;
-        }
-        bool found = false;
-        for (int i = 0; i < len(cands); i++) {
-            Cand& c = cands[i];
-            if (c.key == l.key && fabsf(c.top - l.top) <= kBandTol) {
-                c.count++;
-                found = true;
-                break;
+        int nEdge = std::min(kMaxRepeatedEdgeLines, e - b - 1);
+        for (int k = 0; k < nEdge; k++) {
+            const TextLine& l = atBottom ? lines[e - 1 - k] : lines[b + k];
+            if (l.key == 0) {
+                continue;
             }
-        }
-        if (!found) {
-            VecAppend(cands, Cand{l.key, l.top, 1});
+            bool found = false;
+            for (int i = 0; i < len(cands); i++) {
+                Cand& c = cands[i];
+                if (c.key == l.key && fabsf(c.top - l.top) <= kBandTol) {
+                    c.count++;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                VecAppend(cands, Cand{l.key, l.top, 1});
+            }
         }
     }
     int minPages = std::max(2, (nPagesWithText + 3) / 4);
@@ -394,14 +426,19 @@ bool ClassifyPageLines(const Vec<TextLine>& lines, const RectF& media, float hfT
         }
         last = i;
     }
-    // the lines repeated word for word at the top / bottom of many pages
-    if (!*hasHeader && first == 0 && IsRepeatedLine(lines[0], repTop)) {
-        *hasHeader = true;
-        first++;
+    // the lines repeated word for word at the top / bottom of many pages, from
+    // the edge inwards
+    if (!*hasHeader && first == 0) {
+        while (first < kMaxRepeatedEdgeLines && first < last && IsRepeatedLine(lines[first], repTop)) {
+            *hasHeader = true;
+            first++;
+        }
     }
-    if (!*hasFooter && last == n - 1 && last > first && IsRepeatedLine(lines[last], repBottom)) {
-        *hasFooter = true;
-        last--;
+    if (!*hasFooter && last == n - 1) {
+        while (n - 1 - last < kMaxRepeatedEdgeLines && last > first && IsRepeatedLine(lines[last], repBottom)) {
+            *hasFooter = true;
+            last--;
+        }
     }
     // this page's own lone edge lines, where the document-wide bands did not
     // account for them (or the document has none)
@@ -641,7 +678,8 @@ bool ComputeInkBox(EngineBase* engine, int pageNo, const RectF& media, RectF* ou
 // document's path, size and modification time. Anything that doesn't match is a
 // miss and the scan runs as usual.
 constexpr u32 kTrimCacheMagic = 0x314d5254; // "TRM1"
-constexpr u32 kTrimCacheVersion = 1;
+// 2: finds more headers and footers (overlapping lines, stray spaces, several lines)
+constexpr u32 kTrimCacheVersion = 2;
 
 struct TrimCacheHeader {
     u32 magic;
