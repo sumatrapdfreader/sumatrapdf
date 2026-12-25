@@ -187,8 +187,8 @@ void AppShellToggleDpiOverride();
 #if OS_DARWIN
 void AppShellHandleOpenDocs(gpui::App* app);
 void AppShellOpenDocsReady();
-// macOS full screen entered with the green button: hide AppKit's title bar
-// window, which would cover the tabs
+// macOS full screen entered with the green button: make room for AppKit's
+// title bar while it's over the tabs.
 void AppShellHandleFullScreen();
 bool AppShellIsNativeFullScreen(MainWindow* win);
 bool AppShellExitNativeFullScreen(MainWindow* win);

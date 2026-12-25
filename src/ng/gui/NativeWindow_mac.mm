@@ -101,8 +101,7 @@ static NSWindow* FullScreenTitleBarWindow(NSWindow* w) {
     return barWin != w ? barWin : nil;
 }
 
-// That title bar lands on the tabs, which then cannot be clicked. Hide it for
-// as long as full screen lasts; the menu bar still comes down.
+// Fallback for systems where we can't follow the animation.
 static void ShowFullScreenTitleBar(NSWindow* w, bool show) {
     NSWindow* barWin = FullScreenTitleBarWindow(w);
     if (!barWin) {
@@ -112,19 +111,128 @@ static void ShowFullScreenTitleBar(NSWindow* w, bool show) {
     barWin.ignoresMouseEvents = !show;
 }
 
+// Based on eghammond's PR #6779. AppKit animates this undocumented property
+// on title bar accessories as the pointer reveals the menu and title bars.
+static NSString* const kRevealAmount = @"revealAmount";
+static char gRevealContext;
+
+@interface SumatraTitleBarTracker : NSTitlebarAccessoryViewController
+@property(weak) NSWindow* trackedWindow;
+@property NSRect originalFrame;
+- (void)applyReveal:(CGFloat)amount;
+@end
+
+// Only the portion of the menu bar inside the window needs space. A screen
+// with a camera housing can leave the entire menu bar above the window.
+static CGFloat FullScreenBarsDy(NSWindow* w) {
+    CGFloat title = NSHeight([NSWindow frameRectForContentRect:NSZeroRect styleMask:NSWindowStyleMaskTitled]);
+    // Find the row spanning the window without assuming a fixed number of
+    // ancestors above the button. The animation window itself may be taller.
+    NSButton* button = [w standardWindowButton:NSWindowCloseButton];
+    for (NSView* row = button.superview; row; row = row.superview) {
+        CGFloat height = NSHeight(row.frame);
+        if (NSWidth(row.frame) >= NSWidth(w.contentView.frame) && height >= title && height <= 2 * title) {
+            title = height;
+            break;
+        }
+    }
+    CGFloat gap = w.screen ? MAX(0, NSMaxY(w.screen.frame) - NSMaxY(w.frame)) : 0;
+    return title + MAX(0, NSApp.mainMenu.menuBarHeight - gap);
+}
+
+@implementation SumatraTitleBarTracker
+- (void)loadView {
+    self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+}
+
+- (void)applyReveal:(CGFloat)amount {
+    NSWindow* w = self.trackedWindow;
+    NSWindow* bar = FullScreenTitleBarWindow(w);
+    amount = bar ? std::clamp(amount, (CGFloat)0, (CGFloat)1) : 0;
+    bar.ignoresMouseEvents = amount <= 0;
+    // Keep the bottom edge fixed. GPUI lays out and hit-tests the resized
+    // view, including the toolbar when it's at the bottom of the window.
+    NSRect frame = self.originalFrame;
+    CGFloat dy = amount > 0 ? round(amount * FullScreenBarsDy(w)) : 0;
+    frame.size.height = MAX(1, frame.size.height - dy);
+    if (!NSEqualRects(frame, w.contentView.frame)) {
+        w.contentView.frame = frame;
+        w.contentView.needsDisplay = YES;
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context {
+    if (context != &gRevealContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    NSNumber* amount = change[NSKeyValueChangeNewKey];
+    if ([amount isKindOfClass:[NSNumber class]]) {
+        [self applyReveal:amount.doubleValue];
+    }
+}
+@end
+
+static SumatraTitleBarTracker* TitleBarTracker(NSWindow* w) {
+    for (NSTitlebarAccessoryViewController* c in w.titlebarAccessoryViewControllers) {
+        if ([c isKindOfClass:[SumatraTitleBarTracker class]]) {
+            return (SumatraTitleBarTracker*)c;
+        }
+    }
+    return nil;
+}
+
+static void StartTrackingTitleBar(NSWindow* w) {
+    if (TitleBarTracker(w)) {
+        return;
+    }
+    if (![NSTitlebarAccessoryViewController instancesRespondToSelector:NSSelectorFromString(kRevealAmount)]) {
+        ShowFullScreenTitleBar(w, false);
+        return;
+    }
+    SumatraTitleBarTracker* tracker = [[SumatraTitleBarTracker alloc] init];
+    tracker.trackedWindow = w;
+    tracker.hidden = YES;
+    [w addTitlebarAccessoryViewController:tracker];
+    tracker.originalFrame = w.contentView.frame;
+    [tracker addObserver:tracker forKeyPath:kRevealAmount
+                 options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew
+                 context:&gRevealContext];
+}
+
+static void StopTrackingTitleBar(NSWindow* w) {
+    SumatraTitleBarTracker* tracker = TitleBarTracker(w);
+    if (tracker) {
+        [tracker removeObserver:tracker forKeyPath:kRevealAmount context:&gRevealContext];
+        [tracker applyReveal:0];
+        NSUInteger idx = [w.titlebarAccessoryViewControllers indexOfObjectIdenticalTo:tracker];
+        [w removeTitlebarAccessoryViewControllerAtIndex:idx];
+    }
+    ShowFullScreenTitleBar(w, true);
+}
+
 static void OnFullScreenChange(NSNotification* note) {
     NSWindow* w = (NSWindow*)note.object;
+    if ([note.name isEqualToString:NSWindowWillCloseNotification]) {
+        if (TitleBarTracker(w)) {
+            StopTrackingTitleBar(w);
+        }
+        return;
+    }
     for (MainWindow* win : gWindows) {
         if (!w || NSWindowOf(win) != w) {
             continue;
         }
         if ([note.name isEqualToString:NSWindowWillExitFullScreenNotification]) {
             // Hand the title bar back before AppKit moves it into the window.
-            ShowFullScreenTitleBar(w, true);
+            StopTrackingTitleBar(w);
             return;
         }
         if ([note.name isEqualToString:NSWindowDidEnterFullScreenNotification]) {
-            ShowFullScreenTitleBar(w, false);
+            StartTrackingTitleBar(w);
         }
         // The style mask reflects the new state after the transition.
         RebuildMenuBar(win);
@@ -136,7 +244,7 @@ void AppShellHandleFullScreen() {
     NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
     NSOperationQueue* mainQueue = [NSOperationQueue mainQueue];
     for (NSNotificationName name in @[ NSWindowDidEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
-                                      NSWindowDidExitFullScreenNotification ]) {
+                                      NSWindowDidExitFullScreenNotification, NSWindowWillCloseNotification ]) {
         [nc addObserverForName:name object:nil queue:mainQueue usingBlock:^(NSNotification* note) {
             OnFullScreenChange(note);
         }];
@@ -148,7 +256,7 @@ void AppShellTestFullScreen(MainWindow* win, FullScreenTest op) {
     if (op == FullScreenTest::Toggle) {
         [w toggleFullScreen:nil];
     } else if (op != FullScreenTest::State) {
-        ShowFullScreenTitleBar(w, op == FullScreenTest::ShowTitleBar);
+        [TitleBarTracker(w) applyReveal:op == FullScreenTest::ShowTitleBar ? 1 : 0];
     }
 }
 
@@ -164,10 +272,15 @@ TempStr AppShellFullScreenStateTemp(MainWindow* win) {
     }
     NSWindow* w = NSWindowOf(win);
     NSWindow* barWin = FullScreenTitleBarWindow(w);
-    NSPoint tab = NSMakePoint(NSMinX(w.frame) + kTabProbeX, NSMaxY(w.frame) - kTabProbeY);
+    SumatraTitleBarTracker* tracker = TitleBarTracker(w);
+    NSRect content = [w convertRectToScreen:[w.contentView convertRect:w.contentView.bounds toView:nil]];
+    NSPoint tab = NSMakePoint(NSMinX(content) + kTabProbeX, NSMaxY(content) - kTabProbeY);
     bool tabHit = [NSWindow windowNumberAtPoint:tab belowWindowWithWindowNumber:0] == w.windowNumber;
-    return fmt("fullscreen=1 titleBarHidden=%d titleBarAlpha=%d tabHit=%d", barWin.contentView.superview.hidden ? 1 : 0,
-               (int)lround(barWin.alphaValue * 100), tabHit ? 1 : 0);
+    NSRect frame = w.contentView.frame;
+    NSRect original = tracker ? tracker.originalFrame : frame;
+    return fmt("fullscreen=1 titleBarHidden=%d titleBarAlpha=%d tabHit=%d tracking=%d contentDy=%d bottom=%d",
+               barWin.contentView.superview.hidden ? 1 : 0, (int)lround(barWin.alphaValue * 100), tabHit ? 1 : 0,
+               tracker ? 1 : 0, (int)lround(NSMaxY(original) - NSMaxY(frame)), (int)lround(NSMinY(frame) - NSMinY(original)));
 }
 
 // Tests pass HWND_TOPMOST. Floating level stays above ordinary windows.

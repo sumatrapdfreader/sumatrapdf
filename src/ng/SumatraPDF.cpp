@@ -6745,7 +6745,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdToggleFullscreen:
 #if OS_DARWIN
             // The green button enters AppKit's full screen independently of ours.
-            if (AppShellExitNativeFullScreen(win)) {
+            if (!win->IsFullScreenOrPresentation() && AppShellExitNativeFullScreen(win)) {
                 break;
             }
 #endif
