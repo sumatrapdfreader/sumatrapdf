@@ -1,5 +1,5 @@
 // AppTranslator uses project language codes: "my" is Malay, "am" is Armenian
-// (not Amharic) and "sp-rs" is Serbian in Latin script.
+// (not Amharic), "sr-rs" is Serbian in Cyrillic script and "sp-rs" in Latin.
 import { strict as assert } from "node:assert";
 import { wrongTranslationScript } from "../cmd/trans-dl.ts";
 import { runStandalone } from "./util.ts";
@@ -16,6 +16,11 @@ export async function testit(): Promise<void> {
     ["sp-rs", "&Back", "Назад", true],
     ["sp-rs", "&Back", "&Nazad", false],
     ["sr-rs", "&Back", "Назад", false],
+    ["sr-rs", "Encrypt PDF", "Šifruj PDF", true],
+    ["sr-rs", "Encrypt PDF", "Шифруј PDF", false],
+    ["sr-rs", "Search Favorites", "Претражи омiљене", true],
+    ["sr-rs", "Claude C&ode...", "Claude Code...", false],
+    ["sr-rs", "%s files\\nOpen?", "%sдатотека\\nОтвори?", false],
     ["ku", "Read Aloud", "Bi Deng Bixwîne", true],
     ["ku", "Rotate Page Left in PDF", "zivirandina پەڕە بۆ چەپ لە PDF", true],
     ["ku", "Sort by Name", "rیزکردن بەپێی ناو", true],
