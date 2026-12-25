@@ -458,7 +458,7 @@ void ToolbarUpdateStateForWindow(MainWindow* win, bool setButtonsVisibility) {
     // reposition the floating find bar over the search icon (and hide it if the
     // current document doesn't support find) when toolbar buttons change
     if (setButtonsVisibility) {
-        UpdateToolbarFindText(win);
+        FindBarReposition(win);
     }
 
     // update dirty (unsaved annotations) flag and tooltip on each tab
@@ -809,6 +809,9 @@ void UpdateToolbarPageText(MainWindow* win, int pageCount, bool updateOnly) {
     bool hasChapters = ShowChapterUi(win->ctrl);
     if (tb->pageLabel) {
         tb->pageLabel->SetText(hasChapters ? Tr("Chapter:") : Tr("Page:"));
+    }
+    if (tb->pageLabel2) {
+        tb->pageLabel2->SetText(Tr("Page:"));
     }
     Visibility chapterVis = hasChapters ? Visibility::Visible : Visibility::Collapse;
     bool chapterVisChanged = false;
@@ -2981,7 +2984,7 @@ void CreateToolbar(MainWindow* win) {
         }
         EditSetNumbersOnly(win->pageEdit, !ctrl->HasPageLabels());
     }
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
     ToolbarUpdateStateForWindow(win, true);
 }
 

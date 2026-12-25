@@ -178,6 +178,12 @@ HWND ReadingAutoScrollBar::Create(HWND parentCanvas) {
     return hwnd;
 }
 
+static Str AutoScrollHelp() {
+    return Tr(
+        "\xE2\x86\x91\xE2\x86\x93 speed \xC2\xB7 0-9 \xC2\xB7 \xE2\x88\x92 reverse \xC2\xB7 Space pause "
+        "\xC2\xB7 Esc stop");
+}
+
 void ReadingAutoScrollBar::BuildLayout() {
     PlatformFont* pf = font;
     int gap = DpiScale(kBtnGap);
@@ -232,8 +238,7 @@ void ReadingAutoScrollBar::BuildLayout() {
     });
 
     help = NewVirtText({
-        .s = Tr("\xE2\x86\x91\xE2\x86\x93 speed \xC2\xB7 0-9 \xC2\xB7 \xE2\x88\x92 reverse \xC2\xB7 Space pause "
-                "\xC2\xB7 Esc stop"),
+        .s = AutoScrollHelp(),
         .font = pf,
         .isRtl = IsUIRtl(),
         .ellipsis = true,
@@ -374,6 +379,17 @@ void ReadingAutoScrollBarUpdate(MainWindow* win, bool forceLayout) {
     }
     win->readingAutoScrollBar->UpdateLayout(forceLayout);
     HwndInvalidate(win->readingAutoScrollBar->hwnd);
+}
+
+void ReadingAutoScrollLanguageChanged(MainWindow* win) {
+    auto* bar = win->readingAutoScrollBar;
+    if (bar && bar->help) {
+        bar->btnStop->SetText(Tr("Stop"));
+        bar->btnReverse->SetText(Tr("Reverse"));
+        bar->btnFocus->SetText(Tr("Focus"));
+        bar->help->SetText(AutoScrollHelp());
+        ReadingAutoScrollBarUpdate(win, true);
+    }
 }
 
 void ReadingAutoScrollRelayout(HWND hwndCanvas) {

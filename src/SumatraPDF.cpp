@@ -1895,7 +1895,7 @@ static void UpdateUiForCurrentTab(MainWindow* win) {
 
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 0;
     UpdateToolbarPageText(win, pageCount);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
 
     // Keep / restore page-info tip after reload or tab switch (issue #4454)
     ShowPageInfoIfWanted(win);
@@ -2926,7 +2926,7 @@ static void CreateSidebar(MainWindow* win) {
 
 static void UpdateToolbarSidebarText(MainWindow* win) {
     UpdateToolbarPageText(win, -1);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
     UpdateToolbarButtonsToolTipsForWindow(win);
 
     UpdateSidebarPanelsText(win);
@@ -3167,7 +3167,7 @@ void ShowMainWindow(MainWindow* win, int windowState) {
     RelayoutFrame(win);
     RefreshTocTreeIfNeeded(win);
     UpdateWindow(win->hwndFrame);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
     HwndEnsureOnScreen(win->hwndFrame);
 
     // the `true ||` is deliberate (always foreground); silence /analyze C6286/C6240
@@ -5371,7 +5371,7 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
         SetTocVisibility(win, false);
         ToolbarUpdateStateForWindow(win, true);
         UpdateToolbarPageText(win, 0);
-        UpdateToolbarFindText(win);
+        FindBarReposition(win);
         UpdateFindbox(win);
         UpdateTabWidth(win);
         win->currPageNo = 0;
@@ -8461,10 +8461,21 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         return;
     }
     SetCurrentLang(langCode);
+    HomePageInvalidateLayoutCache();
+    NavFilesLanguageChanged();
 
     for (MainWindow* win : gWindows) {
         RebuildMenuBarForWindow(win);
         UpdateToolbarSidebarText(win);
+        FindBarLanguageChanged(win);
+        FindWindowLanguageChanged(win);
+        HomePageLanguageChanged(win);
+        RefreshSelectionToolbarIcons(win);
+        RefreshAnnotEditToolbar(win);
+        AnnotFilterLanguageChanged(win);
+        AnnotTextPopupLanguageChanged(win);
+        ReadingAutoScrollLanguageChanged(win);
+        ReadAloudLanguageChanged(win);
         AIChatLanguageChanged(win);
         UpdateWindowRtlLayout(win);
     }

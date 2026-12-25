@@ -16,6 +16,9 @@ void HideAnnotationTextPopupFor(MainWindow*, Annotation*);
 bool IsAnnotationTextPopupShown(MainWindow*);
 bool IsAnnotationTextPopupShownFor(MainWindow*, Annotation*);
 void RepositionAnnotationTextPopup(MainWindow*);
+#if !defined(SUMATRA_NG)
+void AnnotTextPopupLanguageChanged(MainWindow*);
+#endif
 void DeleteAnnotationTextPopup(MainWindow*);
 gpui::El* AnnotTextPopupBuild(MainWindow*, gpui::Ctx*);
 

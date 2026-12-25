@@ -58,6 +58,14 @@ function expectState(state: FindUiState, pref: number, compact: number, floating
   }
 }
 
+async function switchLanguage(client: ControlClient, lang: "cn" | "en"): Promise<void> {
+  const state = await findUiRequest(client, "language-" + lang);
+  const cue = lang === "cn" ? "查找" : "Find";
+  if (state.raw.split(`cue=${cue} translated=1`).length !== 3 || state.firstTextLen !== "stale-term".length) {
+    throw new Error(`find-ui-state: language switch to ${lang} failed: ${state.raw.trim()}`);
+  }
+}
+
 export async function testit(): Promise<void> {
   const dir = tmpPath("find-ui-state");
   rmSync(dir, { recursive: true, force: true });
@@ -81,6 +89,9 @@ export async function testit(): Promise<void> {
     if (state.firstTextLen !== "stale-term".length) {
       throw new Error(`find-ui-state: failed to seed floating term: ${state.raw.trim()}`);
     }
+    // Both windows have a detached Find window and a previously used compact bar.
+    await switchLanguage(client, "cn");
+    await switchLanguage(client, "en");
     await findUiRequest(client, "toggle-first");
     state = await findUiRequest(client, "clear-first");
     if (state.firstTextLen !== 0) {
@@ -99,6 +110,8 @@ export async function testit(): Promise<void> {
       throw new Error(`find-ui-state: failed to seed hidden-term test: ${state.raw.trim()}`);
     }
     expectState(await findUiRequest(client, "hide-first"), 0, 1, 0);
+    await switchLanguage(client, "cn");
+    await switchLanguage(client, "en");
     state = await findUiRequest(client, "theme-recreate-first");
     if (state.firstTextLen !== "stale-term".length) {
       throw new Error(`find-ui-state: hidden term was lost during theme recreation: ${state.raw.trim()}`);

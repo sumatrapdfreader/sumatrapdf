@@ -677,6 +677,12 @@ void AttachSidebarViews(MainWindow* win) {
 }
 
 void UpdateSidebarPanelsText(MainWindow* win) {
+    if (win->tocFilterEdit) {
+        EditSetCueText(win->tocFilterEdit, Tr("Search Bookmarks"));
+    }
+    if (win->favFilterEdit) {
+        EditSetCueText(win->favFilterEdit, Tr("Search Favorites"));
+    }
     SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};
     for (SidebarPanel* p : panels) {
         if (!p) {

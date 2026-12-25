@@ -2288,6 +2288,9 @@ void RefreshAnnotEditToolbar(MainWindow* win) {
     if (!tb || !tb->host || !tb->host->IsVisible()) {
         return;
     }
+    if (tb->editingContents && tb->contentsEdit) {
+        LayoutContentsEditor(tb);
+    }
     UpdateAnnotEditToolbar(win);
 }
 

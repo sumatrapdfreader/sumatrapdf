@@ -845,6 +845,50 @@ void ToggleFloatingFindUI(MainWindow* win) {
     }
 }
 
+// Inspect the controls themselves, including hidden ones retained for reuse.
+TempStr FindLanguageStateTemp(MainWindow* win) {
+    WCHAR cue[256]{};
+    bool ok = FindWindowLanguageMatches(win);
+    if (auto* bar = win->findBar) {
+        SendMessageW(bar->edit->hwnd, CB_GETCUEBANNER, (WPARAM)cue, dimof(cue));
+        ok &= str::Eq(ToUtf8Temp(cue), Tr("Find"));
+        for (auto* b : bar->btns) {
+            ok &= str::Eq(b->tooltip, FindBarButtonTooltip(b->id));
+        }
+    }
+    auto matches = [&](Edit* edit, Str expected) {
+        if (!edit) {
+            return true;
+        }
+        SendMessageW(edit->hwnd, EM_GETCUEBANNER, (WPARAM)cue, dimof(cue));
+        return str::Eq(ToUtf8Temp(cue), expected);
+    };
+    ok &= matches(win->tocFilterEdit, Tr("Search Bookmarks"));
+    ok &= matches(win->favFilterEdit, Tr("Search Favorites"));
+    if (win->findEdit) {
+        SendMessageW(win->findEdit->hwnd, CB_GETCUEBANNER, (WPARAM)cue, dimof(cue));
+    }
+    return fmt("cue=%s translated=%d\n", ToUtf8Temp(cue), ok ? 1 : 0);
+}
+
+void FindEditGetSelection(MainWindow* win, int& start, int& end) {
+    start = end = 0;
+    if (win->findEdit) {
+        CbEditGetSelection(win->findEdit, start, end);
+    }
+}
+
+void FindBarLanguageChanged(MainWindow* win) {
+    auto* w = win->findBar;
+    if (!w) {
+        return;
+    }
+    CbSetCueBanner(w->edit, Tr("Find"));
+    for (auto* b : w->btns) {
+        b->SetTooltip(FindBarButtonTooltip(b->id));
+    }
+}
+
 // reposition over the search toolbar icon (no-op if not visible)
 void FindBarReposition(MainWindow* win) {
     if (!IsFindBarVisible(win)) {

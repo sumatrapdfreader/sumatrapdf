@@ -187,6 +187,7 @@ void ReadAloudPlaybackBarHide(MainWindow* win);
 void ReadAloudPlaybackBarForgetTab(MainWindow* win, WindowTab* tab);
 #if !defined(SUMATRA_NG)
 void ReadAloudPlaybackBarRelayout(HWND hwndCanvas);
+void ReadAloudLanguageChanged(MainWindow* win);
 #endif
 void ReadAloudPlaybackBarTick(MainWindow* win);
 

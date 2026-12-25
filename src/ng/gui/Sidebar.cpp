@@ -341,6 +341,25 @@ static void DetachThumbCache(SidebarUI* ui) {
     }
 }
 
+bool SidebarLanguageMatches(MainWindow* win) {
+    SidebarUI* ui = win->sidebar;
+    if (!ui) {
+        return true;
+    }
+    return (!ui->tocFilter || str::Eq(FromGpui(ui->tocFilter->placeholder), Tr("Search Bookmarks"))) &&
+           (!ui->favFilter || str::Eq(FromGpui(ui->favFilter->placeholder), Tr("Search Favorites")));
+}
+
+void SidebarLanguageChanged(MainWindow* win) {
+    SidebarUI* ui = win->sidebar;
+    if (ui && ui->tocFilter) {
+        gp::InputSetPlaceholder(ui->tocFilter, ToGpui(Tr("Search Bookmarks")));
+    }
+    if (ui && ui->favFilter) {
+        gp::InputSetPlaceholder(ui->favFilter, ToGpui(Tr("Search Favorites")));
+    }
+}
+
 void SidebarDelete(MainWindow* win) {
     SidebarUI* ui = win->sidebar;
     if (!ui) {
