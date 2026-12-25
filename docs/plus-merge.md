@@ -55,8 +55,15 @@ the tab.
 - `ea047261` line breaks in CJK free text use the rich (HTML) layout
 
 **Product decisions:** DOCX rendering (their `office.c` grew by ~6,600 lines; now ported as
-`src/mupdf/docx.c`, except for what `docx-rendering-plan.md` says is not taken), remove PDF
-permissions, export pages as images, locate the current chapter, limit on open documents.
+`src/mupdf/docx.c`, except for what `docx-rendering-plan.md` says is not taken).
+
+- Remove PDF permissions: ported as `CmdPdfRemovePermissions`, the Decrypt PDF job under its
+  own name, shown only for a PDF with restrictions
+- Locate the current chapter: `CmdExpandToCurrentPage` had it; added their button in the
+  Bookmarks header and finding the chapter while the bookmarks are filtered
+- Export pages as images: covered by Convert to Images (`CmdConvertPdfToImages`), which has
+  more formats and document types
+- Limit on open documents: not wanted
 
 **Skip:** branding and update feed, OCR stack, AI bookmarks, online voices, Chinese
 dictionary and official-document rules, dark mode image heuristics, dialog / icon polish.

@@ -8141,6 +8141,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowPdfDecryptDialog(win);
             break;
 
+        case CmdPdfRemovePermissions:
+            ShowPdfRemovePermissionsDialog(win);
+            break;
+
         case CmdDocumentExtractText:
             ShowPdfExtractTextDialog(win);
             break;

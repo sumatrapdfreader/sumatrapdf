@@ -18,7 +18,7 @@ enum class SidebarPanelKind {
 // are the window's; each is in one panel at most, and moves between them.
 //
 //   +-----------------------+
-//   | [B] [T] [F]        x  |  header: B selected
+//   | [B] [T] [F]    [o] x  |  header: B selected, [o] locates the current page
 //   | [search bookmarks  ]  |
 //   | tree ...              |  the view
 //   +-----------------------+
@@ -33,6 +33,8 @@ struct SidebarPanel {
     HBox* header = nullptr;
     VirtRoot* root = nullptr;
     VirtIconButton* viewBtns[kSidebarViewCount]{};
+    // with Bookmarks: selects the bookmark of the current page
+    VirtIconButton* locateBtn = nullptr;
     VirtCloseButton* closeBtn = nullptr;
     // stands in for the view while the panel shows none
     ILayout* noView = nullptr;

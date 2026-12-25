@@ -43,6 +43,7 @@ void ExportAnnotations(MainWindow* win);
 TempStr MergePdfResultTemp(Str action, Str arg, int n, int* exitCodeOut);
 void ShowPdfEncryptDialog(MainWindow* win);
 void ShowPdfDecryptDialog(MainWindow* win);
+void ShowPdfRemovePermissionsDialog(MainWindow* win);
 void ShowPdfWatermarkDialog(MainWindow* win);
 void ShowPdfPageNumbersDialog(MainWindow* win);
 void ShowPdfAdjustDialog(MainWindow* win);

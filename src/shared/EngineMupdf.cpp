@@ -6201,6 +6201,12 @@ bool EngineMupdf::FinishLoading() {
     }
     allowsPrinting = fz_has_permission(ctx, _doc, FZ_PERMISSION_PRINT);
     allowsCopyingText = fz_has_permission(ctx, _doc, FZ_PERMISSION_COPY);
+    const fz_permission kPermissions[] = {FZ_PERMISSION_PRINT,    FZ_PERMISSION_COPY,    FZ_PERMISSION_EDIT,
+                                          FZ_PERMISSION_ANNOTATE, FZ_PERMISSION_FORM,    FZ_PERMISSION_ACCESSIBILITY,
+                                          FZ_PERMISSION_ASSEMBLE, FZ_PERMISSION_PRINT_HQ};
+    for (fz_permission p : kPermissions) {
+        hasRestrictions |= !fz_has_permission(ctx, _doc, p);
+    }
 
     if (lazyChapters) {
         InitChapterPagesLazy(this, nCh, 1);
@@ -11830,6 +11836,10 @@ extern const pdf_write_options gPdfDefaultWriteOptions = [] {
 bool EngineMupdfIsEncrypted(EngineBase* engine) {
     EngineMupdf* epdf = AsEngineMupdf(engine);
     return epdf && epdf->pdfdoc && epdf->pdfdoc->crypt;
+}
+
+bool EngineMupdfHasRestrictions(EngineBase* engine) {
+    return EngineMupdfIsEncrypted(engine) && AsEngineMupdf(engine)->hasRestrictions;
 }
 
 constexpr int kPdfCryptKeyLen = 32;

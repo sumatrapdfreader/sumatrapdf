@@ -502,6 +502,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.isPdf = IsPdfDoc(ctx.tab);
         if (ctx.isPdf && engine) {
             ctx.isPdfEncrypted = EngineMupdfIsEncrypted(engine);
+            ctx.isPdfRestricted = EngineMupdfHasRestrictions(engine);
         }
         ctx.canContinueReadAloud = CanContinueReadAloud(ctx.tab);
         ctx.hideAnnotations = ctx.tab->hideAnnotations;

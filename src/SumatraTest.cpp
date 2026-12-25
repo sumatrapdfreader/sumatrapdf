@@ -1266,6 +1266,8 @@ TempStr SidebarThumbnailsResultTemp(int* exitCodeOut) {
         Rect r = thumbs->PageRect(pageNo);
         sb.Append(fmt("%d:%d,%d,%d,%d;", pageNo, r.x, r.y, r.dx, r.dy));
     }
+    Rect locate = win->sidebarTop->locateBtn->IsVisible() ? win->sidebarTop->locateBtn->BoundsInWindow() : Rect{};
+    sb.Append(fmt(" locate=%d,%d,%d,%d", locate.x, locate.y, locate.dx, locate.dy));
     sb.Append(StrL(" selectedPages="));
     for (int page : thumbs->ocrPages) {
         sb.Append(fmt("%d,", page));

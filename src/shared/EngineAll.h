@@ -250,6 +250,7 @@ struct StyledPage {
 // false if the page has no structured text (not a mupdf document, an error)
 bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out);
 bool EngineMupdfIsEncrypted(EngineBase* engine);
+bool EngineMupdfHasRestrictions(EngineBase* engine);
 bool EngineMupdfHeadingTocPending(EngineBase* engine);
 // IfEnabled: only when the AutoGenerateTOC setting is on; Always: on demand
 enum class HeadingTocStart {

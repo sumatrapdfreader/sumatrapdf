@@ -241,11 +241,13 @@ void ExpandTocToCurrentPage(MainWindow* win) {
         return;
     }
     // make sure the bookmarks (table of contents) sidebar is visible
-    if (!win->uiState.tocVisible) {
-        SetTocVisibility(win, true);
+    // the panel that's open can show thumbnails or favorites instead
+    if (!SidebarContentVisible(win, SidebarContent::Bookmarks)) {
+        SidebarToggleBookmarks(win);
     }
-    TocTree* tm = CurrentTocTree(win);
-    if (!win->tocLoaded || !win->uiState.tocVisible || !tm) {
+    WindowTab* tab = win->CurrentTab();
+    TocTree* tm = tab ? tab->currToc : nullptr;
+    if (!win->tocLoaded || !SidebarContentVisible(win, SidebarContent::Bookmarks) || !tm) {
         return;
     }
     int currPageNo = win->ctrl->CurrentPageNo();
@@ -259,6 +261,11 @@ void ExpandTocToCurrentPage(MainWindow* win) {
     }
     if (!item) {
         return;
+    }
+    // a filter can hide the item
+    if (len(SidebarTocFilterTextTemp(win)) > 0) {
+        SidebarSetTocFilterText(win, StrL(""));
+        TocFilterChanged(win);
     }
     SidebarRevealTocItem(win, item);
     SetTocMultiHighlight(win, tm, item);

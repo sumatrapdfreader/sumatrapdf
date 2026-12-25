@@ -506,6 +506,10 @@ static LRESULT CALLBACK WndProcSidebarPanel(HWND hwnd, UINT msg, WPARAM wp, LPAR
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+static void OnLocateClick(SidebarPanel* p, VirtMouseEvent*) {
+    ExpandTocToCurrentPage(p->win);
+}
+
 static void UpdateViewIcons(SidebarPanel* p, int dpi) {
     int sz = RoundUp(DpiScaleByDpi(dpi, kViewIconDx), 4);
     int pad = DpiScaleByDpi(dpi, kViewIconPad);
@@ -524,6 +528,13 @@ static void UpdateViewIcons(SidebarPanel* p, int dpi) {
         }
         b->Invalidate();
     }
+    VirtIconButton* locate = p->locateBtn;
+    locate->pixmap = GetCachedPixmapForSvg(Str(gIconCurrentLocation), sz, sz);
+    locate->pixmapDisabled = GetCachedPixmapForSvg(Str(gIconCurrentLocation), sz, sz, ThemeWindowTextDisabledColor());
+    locate->padding = Insets{pad, pad, pad, pad};
+    locate->SetIsEnabled(IsSidebarViewAvailable(p->win, SidebarView::Bookmarks));
+    locate->SetIsVisible(p->view == SidebarView::Bookmarks && p->hosted);
+    locate->Invalidate();
 }
 
 SidebarPanel* CreateSidebarPanel(MainWindow* win, SidebarPanelKind kind) {
@@ -557,6 +568,9 @@ SidebarPanel* CreateSidebarPanel(MainWindow* win, SidebarPanelKind kind) {
         header->AddChild(b);
     }
     header->AddChild(new Spacer(0, 0), 1);
+    p->locateBtn = new VirtIconButton();
+    p->locateBtn->onClick = MkFunc1(OnLocateClick, p);
+    header->AddChild(p->locateBtn);
     p->closeBtn = new VirtCloseButton();
     p->closeBtn->onClick = MkFunc1(OnCloseClick, p);
     header->AddChild(p->closeBtn);
@@ -705,6 +719,7 @@ void UpdateSidebarPanelsText(MainWindow* win) {
         for (int i = 0; i < kSidebarViewCount; i++) {
             p->viewBtns[i]->SetTooltip(ViewName((SidebarView)i));
         }
+        p->locateBtn->SetTooltip(Tr("Expand to Current Page"));
     }
 }
 

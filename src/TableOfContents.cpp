@@ -299,6 +299,8 @@ void UpdateTocSelection(MainWindow* win, int currPageNo) {
     SetTocMultiHighlight(win, treeView, item);
 }
 
+static bool HasTocFilter(MainWindow* win);
+
 // expand the table of contents tree down to the entry matching the current
 // page, then select and scroll to it (issue #1998, like Explorer's
 // "Expand to current folder")
@@ -312,17 +314,29 @@ void ExpandTocToCurrentPage(MainWindow* win) {
         return;
     }
     TreeView* treeView = win->tocTreeView;
+    WindowTab* tab = win->CurrentTab();
+    TocTree* toc = tab ? tab->currToc : nullptr;
+    if (!toc) {
+        return;
+    }
     int currPageNo = win->ctrl->CurrentPageNo();
     TocItem* item = nullptr;
     if (win->ctrl->HasChapters()) {
         // unresolved chaptered items keep pageNo == -1; match by chapter first
-        item = TreeItemForChapter(treeView->treeModel, win->ctrl->CurrentLocation().chapter, currPageNo);
+        item = TreeItemForChapter(toc, win->ctrl->CurrentLocation().chapter, currPageNo);
     }
     if (!item) {
-        item = TreeItemForPageNo(treeView->treeModel, currPageNo);
+        item = TreeItemForPageNo(toc, currPageNo);
     }
     if (!item) {
         return;
+    }
+    // a filter can hide the item
+    if (HasTocFilter(win)) {
+        win->tocFilterEdit->SetText(StrL(""));
+    }
+    if (treeView->treeModel != toc) {
+        TocFilterChanged(win);
     }
     HTREEITEM hi = treeView->GetHandleByTreeItem((TreeItem)item);
     if (!hi) {

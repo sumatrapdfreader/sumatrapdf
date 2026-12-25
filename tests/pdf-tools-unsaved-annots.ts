@@ -14,7 +14,7 @@ import { enumChildWindows, getClassName, getControlText, sendText, VK_RETURN } f
 const name = "pdf-tools-unsaved-annots";
 const kPassword = "secret";
 
-type Tool = { cmd: string; title: string; ngName: string; action?: string; pages?: string; password?: boolean };
+export type Tool = { cmd: string; title: string; ngName: string; action?: string; pages?: string; password?: boolean };
 
 const tools: Tool[] = [
   { cmd: "CmdPdfCompress", title: "Compress PDF", ngName: "pdfcompress" },
@@ -122,6 +122,16 @@ async function runNgDialog(client: ControlClient, tool: Tool): Promise<void> {
   await ngClick(client, tool, center(enabled ?? button!));
 }
 
+// fills the tool's dialog and starts it
+export async function runToolDialog(pid: number, client: ControlClient, tool: Tool): Promise<void> {
+  if (USE_NG) {
+    await runNgDialog(client, tool);
+    lastNgState = await ngState(client, tool);
+  } else {
+    await runOrigDialog(pid, client, tool);
+  }
+}
+
 function hasStamp(pdf: string, password: string): boolean {
   const plain = `${pdf}.plain.pdf`;
   const args = password ? ["clean", "-p", password, "-d", pdf, plain] : ["clean", "-d", pdf, plain];
@@ -144,12 +154,7 @@ async function runTool(dir: string, src: string, launchArgs: string[], tool: Too
       throw new Error(`${name}: create stamp: ${String(stamp[1] ?? "")}`);
     }
     sendCommand(frame, cmdId(tool.cmd));
-    if (USE_NG) {
-      await runNgDialog(client, tool);
-      lastNgState = await ngState(client, tool);
-    } else {
-      await runOrigDialog(proc.pid!, client, tool);
-    }
+    await runToolDialog(proc.pid!, client, tool);
     const out = await pollUntil(
       () => readdirSync(dir).find((f) => !before.has(f) && f.endsWith(".pdf")),
       (f) => !!f && existsSync(join(dir, f)),

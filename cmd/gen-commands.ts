@@ -478,6 +478,7 @@ const commandsRaw = [
 
     "CmdGoToNextAnnotation", "Next Annotation",
     "CmdGoToPrevAnnotation", "Previous Annotation",
+    "CmdPdfRemovePermissions", "Remove PDF Permissions...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

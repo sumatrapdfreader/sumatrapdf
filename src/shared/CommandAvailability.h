@@ -28,6 +28,7 @@ struct AppCommandCtx {
     int pageCount = 0;
     bool isPdf = false;
     bool isPdfEncrypted = false;
+    bool isPdfRestricted = false;
     bool isChm = false;
     bool isMarkdown = false;
     bool isCbx = false;

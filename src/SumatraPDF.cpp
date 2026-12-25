@@ -12446,6 +12446,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowPdfDecryptDialog(win);
             break;
 
+        case CmdPdfRemovePermissions:
+            ShowPdfRemovePermissionsDialog(win);
+            break;
+
         case CmdDocumentExtractText:
             ShowPdfExtractTextDialog(win);
             break;

@@ -177,6 +177,8 @@ import { testit as issue3472 } from "./issue-3472.ts";
 import { testit as pdfDecryptRememberedKey } from "./pdf-decrypt-remembered-key.ts";
 import { testit as pdfToolsEncrypted } from "./pdf-tools-encrypted.ts";
 import { testit as pdfToolsUnsavedAnnots } from "./pdf-tools-unsaved-annots.ts";
+import { testit as pdfRemovePermissions } from "./pdf-remove-permissions.ts";
+import { testit as tocLocateFiltered } from "./toc-locate-filtered.ts";
 import { testit as passwordDialogReuseInstance } from "./password-dialog-reuse-instance.ts";
 import { testit as pdfOnlyMenuItems } from "./pdf-only-menu-items.ts";
 import { testit as issue2258 } from "./issue-2258.ts";
@@ -1257,6 +1259,8 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-5950", issue5950],
   ["pdf-tools-encrypted", pdfToolsEncrypted],
   ["pdf-tools-unsaved-annots", pdfToolsUnsavedAnnots],
+  ["pdf-remove-permissions", pdfRemovePermissions],
+  ["toc-locate-filtered", tocLocateFiltered],
   ["pdf-decrypt-remembered-key", pdfDecryptRememberedKey],
   ["security-ghsa-p2ph-2rvm-q37m", ghsaP2ph2rvmQ37m],
   ["security-ghsa-5wm7-225j-9qcj", ghsa5wm7225j9qcj],

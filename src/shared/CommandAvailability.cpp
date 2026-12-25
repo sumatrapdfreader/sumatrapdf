@@ -889,6 +889,9 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (ctx.isPdf && !ctx.isPdfEncrypted && cmdId == CmdPdfDecrypt) {
         return CommandVisibility::Hide;
     }
+    if (!ctx.isPdfRestricted && cmdId == CmdPdfRemovePermissions) {
+        return CommandVisibility::Hide;
+    }
 
     if (!ctx.hasToc && (cmdId == CmdDocumentShowOutline || cmdId == CmdExpandToCurrentPage ||
                         cmdId == CmdGoToPrevChapter || cmdId == CmdGoToNextChapter)) {

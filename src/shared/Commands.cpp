@@ -473,6 +473,7 @@ const CommandInfo gCommands[] = {
     {CmdConfigureView, "CmdConfigureView\0", StrL("Configure View...")},
     {CmdGoToNextAnnotation, "CmdGoToNextAnnotation\0", StrL("Next Annotation")},
     {CmdGoToPrevAnnotation, "CmdGoToPrevAnnotation\0", StrL("Previous Annotation")},
+    {CmdPdfRemovePermissions, "CmdPdfRemovePermissions\0", StrL("Remove PDF Permissions...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

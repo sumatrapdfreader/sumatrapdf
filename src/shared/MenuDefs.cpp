@@ -1264,6 +1264,7 @@ MenuDef menuDefEditDocument[] = {
     {TrN("&Decompress PDF..."), CmdPdfDecompress},
     {TrN("&Encrypt PDF..."), CmdPdfEncrypt},
     {TrN("Decr&ypt PDF..."), CmdPdfDecrypt},
+    {TrN("Remo&ve PDF Permissions..."), CmdPdfRemovePermissions},
     {TrN("&Bake PDF..."), CmdPdfBake},
     {StrL(kMenuSeparator), 0},
     {TrN("Save as Searc&hable PDF..."), CmdSaveSearchablePdf},
@@ -1584,6 +1585,10 @@ MenuDef menuDefDocumentOperations[] = {
     {
         TrN("Decrypt PDF..."),
         CmdPdfDecrypt,
+    },
+    {
+        TrN("Remove PDF Permissions..."),
+        CmdPdfRemovePermissions,
     },
     {
         TrN("Bake PDF..."),
