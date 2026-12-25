@@ -180,18 +180,25 @@ static bool MigrateDocumentColorsFollowThemeSetting(Str prefsData) {
     return false;
 }
 
-static constexpr Str kOldMenuBarKey = StrL("ShowMenubarWithTabs");
+static constexpr SeqStrings kObsoleteSettings = "ShowMenubarWithTabs\0SidebarOnRight\0";
 
 // 3.6 had only the ShowToolbar bools. Toolbar and Fullscreen.Toolbar have
 // defaults, so whether the file sets them has to be checked in the file (#6714).
-static bool MigrateMenuAndToolbarSettings(Str prefsData) {
+static bool MigrateWindowLayoutSettings(Str prefsData) {
     SquareTreeNode* root = len(prefsData) > 0 ? ParseSquareTree(prefsData) : nullptr;
     if (!root) {
         return false;
     }
     bool migrated = false;
+    Str oldSide = root->GetValue(StrL("SidebarOnRight"));
+    if (!str::IsNull(oldSide)) {
+        if (str::IsNull(root->GetValue(StrL("SidebarOnOppositeSide")))) {
+            gSettings->sidebarOnOppositeSide = ParseSettingBool(oldSide);
+        }
+        migrated = true;
+    }
     // Keep the 3.7 pre-release preference for the active layout (#6763).
-    Str withTabs = root->GetValue(kOldMenuBarKey);
+    Str withTabs = root->GetValue(StrL("ShowMenubarWithTabs"));
     if (!str::IsNull(withTabs)) {
         if (gSettings->useTabs) {
             gSettings->showMenubar = ParseSettingBool(withTabs);
@@ -743,7 +750,7 @@ bool LoadSettings() {
         ReportIf(!gSettings);
         gprefs = gSettings;
         settingsMigrated = MigrateDocumentColorsFollowThemeSetting(prefsData);
-        settingsMigrated |= MigrateMenuAndToolbarSettings(prefsData);
+        settingsMigrated |= MigrateWindowLayoutSettings(prefsData);
         settingsMigrated |= MigrateLegacyFileTime(&gSettings->timeOfLastUpdateCheck);
         // the settings file is still empty: write the restored settings to it
         settingsMigrated |= usedBackup;
@@ -1747,7 +1754,7 @@ Str SerializeSettings(Settings* prefs, Str prevData, SerializeOpt opt) {
     bool dropHistory = !prefs->rememberOpenedFiles;
 
     if (!dropPerDocState) {
-        return SerializeStruct(&gSettingsInfo, prefs, prevData, opt, kOldMenuBarKey);
+        return SerializeStruct(&gSettingsInfo, prefs, prevData, opt, kObsoleteSettings);
     }
 
     Vec<FileState> states;
@@ -1797,7 +1804,7 @@ Str SerializeSettings(Settings* prefs, Str prevData, SerializeOpt opt) {
             field.value = (intptr_t)&fileInfo;
             StructInfo settingsInfo = gSettingsInfo;
             settingsInfo.fields = VecData(settingsFields);
-            return SerializeStruct(&settingsInfo, &snapshot, prevData, opt, kOldMenuBarKey);
+            return SerializeStruct(&settingsInfo, &snapshot, prevData, opt, kObsoleteSettings);
         }
     }
     ReportIf(true);

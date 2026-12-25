@@ -645,11 +645,10 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
             bool showMenuBarRebar = false;
             bool aiChatVisible = false;
             int aiChatDx = 0;
-            bool sidebarOnRight = false;
+            bool sidebarOnOppositeSide = false;
             bool sidebarAutoHide = false;
         };
-        Layout layout;    // last applied layout state
-        Rect lastFrameRc; // previous frame client size; a change skips WM_SETREDRAW
+        Layout layout; // last applied layout state
         // desired visibility of the sidebar / AI chat panels; applied
         // (HwndSetVisible) by RelayoutFrame
         bool sidebarTopVisible = false;

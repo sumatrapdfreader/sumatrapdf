@@ -275,10 +275,9 @@ int HwndMapChildXForRtlParent(HWND parent, int ltrX, int childDx) {
 }
 
 Rect ChildPosWithinParent(HWND hwnd) {
-    Point pt = HwndClientToScreen(GetParent(hwnd), Point());
-    Rect rc = HwndWindowRect(hwnd);
-    rc.Offset(-pt.x, -pt.y);
-    return rc;
+    // Map both corners so the result uses the parent's SetWindowPos coordinates
+    // even when WS_EX_LAYOUTRTL puts the client origin on the right.
+    return HwndMapRectToWindow(HwndWindowRect(hwnd), nullptr, GetParent(hwnd));
 }
 
 Point HwndMapWindowPoint(HWND hwndFrom, HWND hwndTo, Point p) {

@@ -50,6 +50,7 @@ void CopyAboutInfoToClipboard(MainWindow* win);
 void DrawAboutPage(MainWindow* win, Gfx* gfx);
 void DrawHomePage(MainWindow* win, Gfx* gfx);
 void HomePageCreate(MainWindow* win);
+void HomePageLanguageChanged(MainWindow* win);
 void HomePageRelayout(MainWindow* win);
 void HomePageHideSearch(MainWindow* win);
 void HomePageOnVScroll(MainWindow* win, WPARAM wp);

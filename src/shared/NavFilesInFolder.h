@@ -19,5 +19,8 @@ bool NavDirHasParent(Str dir);
 Str NavEntryBaseName(const NavFileEntry& e);
 void ResetQuickAccessCache();
 
+#if !defined(SUMATRA_NG)
+void NavFilesLanguageChanged();
+#endif
 void ShowNavFilesInFolder(MainWindow* win, Str selectPath = {}, bool skipHistory = false);
 TempStr NavFilesInFolderStateTemp(Str action, int idx, int* exitCodeOut);

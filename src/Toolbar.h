@@ -28,7 +28,6 @@ void ReCreateToolbar(MainWindow* win);
 void DestroyToolbar(MainWindow* win);
 void ToolbarUpdateStateForWindow(MainWindow*, bool setButtonsVisibility);
 void UpdateToolbarButtonsToolTipsForWindow(MainWindow*);
-void UpdateToolbarFindText(MainWindow*);
 void UpdateToolbarPageText(MainWindow*, int pageCount, bool updateOnly = false);
 void UpdateToolbarZoomText(MainWindow*);
 void UpdateFindbox(MainWindow*);

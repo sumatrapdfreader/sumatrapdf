@@ -51,7 +51,21 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
         out.Append(StrL("ERROR no-window\n"));
         return finish(1);
     }
-    if (str::Eq(action, StrL("show-all"))) {
+    if (str::Eq(action, StrL("language-cn")) || str::Eq(action, StrL("language-en"))) {
+        MainWindow* first = gWindows[0];
+        TempStr text = FindEditTextTemp(first);
+        int start, end, newStart, newEnd;
+        FindEditGetSelection(first, start, end);
+        SetCurrentLanguageAndRefreshUI(str::Eq(action, StrL("language-cn")) ? StrL("cn") : StrL("en"));
+        FindEditGetSelection(first, newStart, newEnd);
+        if (!str::Eq(text, FindEditTextTemp(first)) || start != newStart || end != newEnd) {
+            out.Append(StrL("ERROR language switch changed search text or selection"));
+            return finish(1);
+        }
+        for (MainWindow* w : gWindows) {
+            out.Append(FindLanguageStateTemp(w));
+        }
+    } else if (str::Eq(action, StrL("show-all"))) {
         for (MainWindow* w : gWindows) {
             ShowFindBar(w);
         }

@@ -3195,6 +3195,22 @@ void HomePageCreate(MainWindow* win) {
     EnsureHomeSearchCreated(win);
 }
 
+void HomePageLanguageChanged(MainWindow* win) {
+    HomeChromeCtrl* chrome = HomeChrome(win);
+    if (chrome) {
+        chrome->thumbView->SetTooltip(Tr("Show as thumbnails"));
+        chrome->listView->SetTooltip(Tr("Show as list"));
+        for (auto* child : chrome->entries->children) {
+            auto* entry = (HomeEntryCtrl*)child;
+            entry->removeBtn->SetTooltip(Tr("Remove from Frequently Read"));
+        }
+    }
+    if (HomePageShouldShow(win)) {
+        HomePageRelayout(win);
+        HwndInvalidate(win->hwndCanvas);
+    }
+}
+
 void HomePageRelayout(MainWindow* win) {
     if (!win || !win->hwndCanvas) {
         return;

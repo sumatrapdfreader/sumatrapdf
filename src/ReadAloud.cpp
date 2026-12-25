@@ -435,6 +435,15 @@ void ReadAloudPlaybackBarForgetTab(MainWindow* win, WindowTab* tab) {
     }
 }
 
+void ReadAloudLanguageChanged(MainWindow* win) {
+    auto* bar = win->readAloudPlaybackBar;
+    if (bar && bar->btnStop) {
+        bar->btnStop->SetText(Tr("Stop"));
+        bar->UpdateLayout(true);
+        HwndInvalidate(bar->hwnd);
+    }
+}
+
 void ReadAloudPlaybackBarRelayout(HWND hwndCanvas) {
     MainWindow* win = FindMainWindowByHwnd(hwndCanvas);
     if (!win || !win->readAloudPlaybackBar || !win->readAloudPlaybackBar->hwnd) {

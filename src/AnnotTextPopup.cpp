@@ -74,6 +74,7 @@ struct AnnotTextSlot : VirtCustom {
 };
 
 struct AnnotTextPopup {
+    VirtButton* editButton = nullptr;
     MainWindow* win = nullptr;
     VirtHost* host = nullptr;
     Edit* edit = nullptr;
@@ -321,6 +322,7 @@ static ILayout* MakeActionRow(AnnotTextPopup* popup, Annotation* annot) {
     }
     row->AddChild(new Spacer(0, 0), 1);
     auto* edit = new VirtButton(Tr("Edit"), popup->font);
+    popup->editButton = edit;
     SetVirtButtonStyle(edit, VirtButtonStyle::Ghost);
     edit->textPadding = Insets{DpiScale(2), DpiScale(8), DpiScale(2), DpiScale(8)};
     edit->flags &= ~vwfFocusable;
@@ -566,6 +568,7 @@ void HideAnnotationTextPopup(MainWindow* win) {
     }
     popup->host->Show(false);
     // the layout owns the slot, which only borrows the edit's HWND
+    popup->editButton = nullptr;
     popup->host->SetLayout(nullptr);
     delete popup->edit;
     popup->edit = nullptr;
@@ -587,6 +590,16 @@ bool IsAnnotationTextPopupShownFor(MainWindow* win, Annotation* annot) {
     return annot && IsAnnotationTextPopupShown(win) && win->annotTextPopup->annot == annot;
 }
 
+void AnnotTextPopupLanguageChanged(MainWindow* win) {
+    auto* popup = win->annotTextPopup;
+    if (popup && popup->editButton) {
+        popup->editButton->SetText(Tr("Edit"));
+        popup->editButton->SetTooltip(Tr("Edit the comment"));
+        popup->host->Relayout();
+        popup->host->Invalidate(false);
+    }
+}
+
 void RepositionAnnotationTextPopup(MainWindow* win) {
     AnnotTextPopup* popup = win ? win->annotTextPopup : nullptr;
     if (!popup || !popup->host->IsVisible()) {
@@ -605,6 +618,7 @@ void DeleteAnnotationTextPopup(MainWindow* win) {
     }
     win->annotTextPopup = nullptr;
     win->UnregisterOnWindowMoved(&popup->onWindowMoved);
+    popup->editButton = nullptr;
     popup->host->SetLayout(nullptr);
     delete popup->edit;
     delete popup->host;

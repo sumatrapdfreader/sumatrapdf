@@ -981,7 +981,7 @@ static TempStr SidebarLayoutResultTemp(int* exitCodeOut) {
     if (!win) {
         return finish(StrL("NOTREADY no-window"), 2);
     }
-    bool pref = gSettings && gSettings->sidebarOnRight;
+    bool pref = gSettings && gSettings->sidebarOnOppositeSide;
     bool topVis = win->uiState.tocVisible;
     bool bottomVis = win->uiState.favVisible;
     WindowTab* tab = win->CurrentTab();

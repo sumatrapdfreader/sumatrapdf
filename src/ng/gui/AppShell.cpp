@@ -1328,7 +1328,7 @@ void AppShellSyncDirection() {
 }
 
 bool AppShellSidebarOnRight() {
-    return IsUIRtl() || (gSettings && gSettings->sidebarOnRight);
+    return IsUIRtl() != (gSettings && gSettings->sidebarOnOppositeSide);
 }
 
 void AppShellSetApp(gp::App* app) {

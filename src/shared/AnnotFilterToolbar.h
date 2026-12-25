@@ -11,6 +11,9 @@ struct WindowTab;
 
 void DeleteAnnotFilterToolbar(MainWindow*);
 void UpdateAnnotFilterToolbar(MainWindow*);
+#if !defined(SUMATRA_NG)
+void AnnotFilterLanguageChanged(MainWindow*);
+#endif
 void RefreshAnnotFilterAnnotations(MainWindow*);
 // the page being read changed: AnnotationsWindowFollowPage scrolls the list
 void AnnotFilterPageChanged(MainWindow*);

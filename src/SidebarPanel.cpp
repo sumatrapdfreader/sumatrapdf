@@ -543,6 +543,7 @@ SidebarPanel* CreateSidebarPanel(MainWindow* win, SidebarPanelKind kind) {
 
     // [B][T][F] ... [x]; the Favorites tab has only the ✕
     auto* header = new HBox();
+    p->header = header;
     header->alignMain = MainAxisAlign::MainStart;
     header->alignCross = CrossAxisAlign::CrossCenter;
     using ClickFn = void (*)(SidebarPanel*, VirtMouseEvent*);
@@ -676,7 +677,26 @@ void AttachSidebarViews(MainWindow* win) {
     }
 }
 
+void UpdateSidebarPanelsRtl(MainWindow* win, bool rtl) {
+    // Keep virtual controls in physical coordinates for painting and hit testing.
+    // The frame mirrors the panel, and the header reverses its own children.
+    SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};
+    for (SidebarPanel* p : panels) {
+        if (p) {
+            HwndSetRtl(p->hwnd, false);
+            p->header->rtl = rtl;
+            RelayoutSidebarPanel(p);
+        }
+    }
+}
+
 void UpdateSidebarPanelsText(MainWindow* win) {
+    if (win->tocFilterEdit) {
+        EditSetCueText(win->tocFilterEdit, Tr("Search Bookmarks"));
+    }
+    if (win->favFilterEdit) {
+        EditSetCueText(win->favFilterEdit, Tr("Search Favorites"));
+    }
     SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};
     for (SidebarPanel* p : panels) {
         if (!p) {

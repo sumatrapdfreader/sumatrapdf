@@ -1044,6 +1044,38 @@ void FindWindowSetMatchWholeWordChecked(MainWindow* win, bool checked) {
     FindWindowSetBtnChecked(win, kBtnMatchWholeWord, checked);
 }
 
+bool FindWindowLanguageMatches(MainWindow* win) {
+    auto* w = win->findWindow;
+    if (!w) {
+        return true;
+    }
+    WCHAR cue[256]{};
+    SendMessageW(w->edit->hwnd, CB_GETCUEBANNER, (WPARAM)cue, dimof(cue));
+    if (!str::Eq(ToUtf8Temp(cue), Tr("Find")) || !str::Eq(HwndGetTextTemp(w->hwnd), Tr("Find"))) {
+        return false;
+    }
+    for (auto* b : w->btns) {
+        if (!str::Eq(b->tooltip, FindWindowButtonTooltip(b->id))) {
+            return false;
+        }
+    }
+    int n = win->ctrl ? std::max(win->ctrl->PageCount(), 1) : 1;
+    return str::Eq(w->pagesLabel->s, fmt(Tr("Limit to pages 1-%d:").s, n));
+}
+
+void FindWindowLanguageChanged(MainWindow* win) {
+    auto* w = win->findWindow;
+    if (!w) {
+        return;
+    }
+    CbSetCueBanner(w->edit, Tr("Find"));
+    for (auto* b : w->btns) {
+        b->SetTooltip(FindWindowButtonTooltip(b->id));
+    }
+    HwndSetText(w->hwnd, Tr("Find"));
+    FindWindowUpdatePagesLabel(win);
+}
+
 // repopulate the results list from win->findMatches (no-op if not visible).
 // allowNavigation=false for streamed partial updates: don't navigate the
 // document (navigation would cancel the in-flight count scan)

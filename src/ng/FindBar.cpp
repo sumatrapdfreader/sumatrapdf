@@ -38,6 +38,7 @@
 #include "Toolbar.h"
 #include "SvgIcons.h"
 #include "FindBar.h"
+#include "gui/Sidebar.h"
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
 #include "FindWindowCommon.h"
@@ -327,6 +328,26 @@ void RecreateFindBar(MainWindow* win) {
     win->findBar->ui = nullptr;
     if (wasVisible) {
         ShowFindBar(win);
+    }
+}
+
+TempStr FindLanguageStateTemp(MainWindow* win) {
+    auto* edit = win->findEdit;
+    Str cue = edit ? FromGpui(edit->placeholder) : Str{};
+    bool ok = str::Eq(cue, Tr("Find")) && SidebarLanguageMatches(win);
+    return fmt("cue=%s translated=%d\n", cue, ok ? 1 : 0);
+}
+
+void FindEditGetSelection(MainWindow* win, int& start, int& end) {
+    auto sel = win->findEdit ? win->findEdit->selectedRange : gp::Selection{};
+    start = sel.start;
+    end = sel.end;
+}
+
+void FindBarLanguageChanged(MainWindow* win) {
+    // The compact bar and the floating window share this input.
+    if (win->findEdit) {
+        gp::InputSetPlaceholder(win->findEdit, ToGpui(Tr("Find")));
     }
 }
 

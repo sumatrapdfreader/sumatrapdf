@@ -930,6 +930,7 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
     // I could 1. UnmirrorRtl() or 2. make canvas always non-rtl
     // for now chose 2
     HwndSetRtl(win->hwndCanvas, false);
+    UpdateSidebarPanelsRtl(win, isRTL);
     // tabs use LTR hwnd coords for painting/hit-testing; RTL tab order follows parent
     if (win->tabsCtrl) {
         HwndSetRtl(win->tabsCtrl->hwnd, false);
@@ -1389,10 +1390,10 @@ OverlayScrollbar::Mode ScrollbarsOverlayMode() {
     return OverlayScrollbar::Mode::Smart;
 }
 
-// Reverse the content-row HBox so the sidebar is on the right. RTL frames
-// already mirror via WS_EX_LAYOUTRTL, so don't also reverse the HBox.
-static bool SidebarOnRightLayout() {
-    return gSettings && gSettings->sidebarOnRight && !IsUIRtl();
+// Frame coordinates already follow WS_EX_LAYOUTRTL. Reverse the row only
+// when the user requests the opposite of the language's default side.
+static bool SidebarOnOppositeSide() {
+    return gSettings && gSettings->sidebarOnOppositeSide;
 }
 
 void ControllerCallbackHandler::UpdateScrollbars(DisplayModel* dm, Size canvas) {
@@ -1895,7 +1896,7 @@ static void UpdateUiForCurrentTab(MainWindow* win) {
 
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 0;
     UpdateToolbarPageText(win, pageCount);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
 
     // Keep / restore page-info tip after reload or tab switch (issue #4454)
     ShowPageInfoIfWanted(win);
@@ -2712,10 +2713,22 @@ static void SetVis(ILayout* l, bool visible) {
     l->SetVisibility(visible ? Visibility::Visible : Visibility::Collapse);
 }
 
+// The pane layout uses the frame's native (mirrored in RTL) coordinates for
+// child HWNDs. Virtual controls paint and hit-test from the physical left.
+struct FrameSplitter : VirtSplitter {
+    void SetBounds(Rect r) override {
+        HWND hwnd = GetHwnd();
+        if (hwnd) {
+            r.x = HwndMapChildXForRtlParent(hwnd, r.x, r.dx);
+        }
+        VirtSplitter::SetBounds(r);
+    }
+};
+
 // A splitter is a virtual control in the frame's tree: the frame paints it and
 // hands it the mouse. `isLive` false means the panes only move on release
 static VirtSplitter* NewFrameSplitter(SplitterType type, bool isLive) {
-    auto* s = new VirtSplitter();
+    auto* s = new FrameSplitter();
     s->type = type;
     s->isLive = isLive;
     s->SetIsVisible(false); // shown by the relayout when the pane is up
@@ -2926,7 +2939,7 @@ static void CreateSidebar(MainWindow* win) {
 
 static void UpdateToolbarSidebarText(MainWindow* win) {
     UpdateToolbarPageText(win, -1);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
     UpdateToolbarButtonsToolTipsForWindow(win);
 
     UpdateSidebarPanelsText(win);
@@ -3167,7 +3180,7 @@ void ShowMainWindow(MainWindow* win, int windowState) {
     RelayoutFrame(win);
     RefreshTocTreeIfNeeded(win);
     UpdateWindow(win->hwndFrame);
-    UpdateToolbarFindText(win);
+    FindBarReposition(win);
     HwndEnsureOnScreen(win->hwndFrame);
 
     // the `true ||` is deliberate (always foreground); silence /analyze C6286/C6240
@@ -5371,7 +5384,7 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
         SetTocVisibility(win, false);
         ToolbarUpdateStateForWindow(win, true);
         UpdateToolbarPageText(win, 0);
-        UpdateToolbarFindText(win);
+        FindBarReposition(win);
         UpdateFindbox(win);
         UpdateTabWidth(win);
         win->currPageNo = 0;
@@ -7344,7 +7357,7 @@ static bool IsUiLayoutEq(UILayout* s1, UILayout* s2) {
            s1->sidebarMiddleVisible == s2->sidebarMiddleVisible && s1->favoritesAsTab == s2->favoritesAsTab &&
            s1->sigBarVisible == s2->sigBarVisible && s1->pageInfoBar == s2->pageInfoBar &&
            s1->showMenuBarRebar == s2->showMenuBarRebar && s1->aiChatVisible == s2->aiChatVisible &&
-           s1->aiChatDx == s2->aiChatDx && s1->sidebarOnRight == s2->sidebarOnRight &&
+           s1->aiChatDx == s2->aiChatDx && s1->sidebarOnOppositeSide == s2->sidebarOnOppositeSide &&
            s1->sidebarAutoHide == s2->sidebarAutoHide;
 }
 
@@ -7365,40 +7378,6 @@ static void BindSlot(HwndSlot* slot, HWND hwnd, DeferWinPosHelper* dh, bool move
 
 static void ClearSlotDefer(HwndSlot* slot) {
     slot->winPos = nullptr;
-}
-
-// Keep x/width, apply the layout's y/height. Used on a live frame resize so
-// the sidebar is not nudged 1px when the caption-border inset changes.
-// A right sidebar follows the frame's right edge, so it takes x too (#6203).
-static void StretchHwndHeight(DeferWinPosHelper& dh, HWND hwnd, const Rect& want) {
-    if (!hwnd) {
-        return;
-    }
-    Rect cur = ChildPosWithinParent(hwnd);
-    Rect next{cur.x, want.y, cur.dx, want.dy};
-    if (SidebarOnRightLayout()) {
-        next.x = want.x;
-    }
-    if (next != cur) {
-        dh.MoveWindow(hwnd, next);
-    }
-}
-
-// Keep x/y/height, apply a new width. Used on a live sidebar-splitter drag so
-// the TOC (label, filter, tree) is not nudged 1-2px; only the right edge moves.
-// A right sidebar's left edge is the one that moves (#6203).
-static void StretchHwndWidth(DeferWinPosHelper& dh, HWND hwnd, const Rect& want) {
-    if (!hwnd) {
-        return;
-    }
-    Rect cur = ChildPosWithinParent(hwnd);
-    Rect next{cur.x, cur.y, want.dx, cur.dy};
-    if (SidebarOnRightLayout()) {
-        next.x = want.x;
-    }
-    if (next != cur) {
-        dh.MoveWindow(hwnd, next);
-    }
 }
 
 // sizes and shows the caption-tree children for the current mode (single row
@@ -7525,17 +7504,15 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     curState.showMenuBarRebar = IsShowingMenuBarRebar(win);
     curState.aiChatVisible = win->uiState.aiChatVisible;
     curState.aiChatDx = win->aiChatDx;
-    curState.sidebarOnRight = SidebarOnRightLayout();
+    curState.sidebarOnOppositeSide = SidebarOnOppositeSide();
     curState.sidebarAutoHide = SidebarFloats(win);
 
     // A top-level size change is already a live, batched sibling resize.
     // Toggling WM_SETREDRAW on the frame for every step makes Windows discard
     // the visible TOC and repaint the whole tree instead of preserving its
     // unchanged rows, which visibly flashes while dragging the window border.
-    bool isFrameResize = !win->uiState.lastFrameRc.IsEmpty() && !(curState.rc == win->uiState.lastFrameRc);
-    win->uiState.lastFrameRc = curState.rc;
-    const auto& prevLayout = win->uiState.layout;
-    bool prevSidebar = prevLayout.sidebarTopVisible || (prevLayout.sidebarBottomVisible && !prevLayout.favoritesAsTab);
+    const Rect& previous = win->uiState.layout.rc;
+    bool isFrameResize = !previous.IsEmpty() && curState.rc != previous && HwndIsVisible(win->hwndFrame);
 
     // skip redundant relayouts when all layout-affecting state is unchanged
     if (IsUiLayoutEq(&curState, &win->uiState.layout) && updateToolbars && sidebarDx == -1) {
@@ -7724,27 +7701,6 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
         win->sidebarDx = sidebarDxApplied; // remember what's applied
     }
 
-    // A live frame or splitter resize must not nudge the sidebar origin. The
-    // 1px caption-border inset can disagree with the HWND's x. Only pin when
-    // the sidebar is on the left: on the right, side.x is the right pane and
-    // using it as rc.x stacked fav+canvas at the same x (issue-2165).
-    if ((isFrameResize || isSplitterDrag) && laySidebar && prevSidebar && !prevLayout.sidebarAutoHide &&
-        !SidebarOnRightLayout()) {
-        HWND sideHwnd = topVisible ? win->sidebarTop->hwnd : win->sidebarBottom->hwnd;
-        if (sideHwnd) {
-            Rect side = ChildPosWithinParent(sideHwnd);
-            if (!side.IsEmpty()) {
-                int right = rc.x + rc.dx;
-                rc.x = side.x;
-                rc.dx = std::max(0, right - rc.x);
-                if (isFrameResize) {
-                    sidebarDxApplied = side.dx;
-                    win->sidebarDx = side.dx;
-                }
-            }
-        }
-    }
-
     int chromeDy = captionHeight + (showTabsBar ? tabHeight : 0) + menuBarDy + rebarDy + sigBarDy + infoBarDy;
     int contentDy = std::max(rc.dy - chromeDy, 0);
 
@@ -7799,7 +7755,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     win->sidebarBottomSlot->dx = sidebarDxApplied;
     win->aiChatSlot->dx = aiChatDx;
     if (win->frameLayout) {
-        win->frameLayout->rtl = SidebarOnRightLayout();
+        win->frameLayout->rtl = SidebarOnOppositeSide();
     }
 
     // chrome HWNDs only move when updateToolbars (splitter drag skips them)
@@ -7819,9 +7775,11 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     HWND topHwnd = win->sidebarTop->hwnd;
     HWND middleHwnd = win->sidebarMiddle->hwnd;
     HWND bottomHwnd = win->sidebarBottom->hwnd;
-    BindSlot(win->sidebarTopSlot, topHwnd, &dh, layTop && !isFrameResize && !isSplitterDrag);
-    BindSlot(win->sidebarMiddleSlot, middleHwnd, &dh, layMiddle && !isFrameResize && !isSplitterDrag);
-    BindSlot(win->sidebarBottomSlot, bottomHwnd, &dh, layBottom && !isFrameResize && !isSplitterDrag);
+    // Always use the layout's bounds, including on the first resize during
+    // session restore. HwndSlot skips unchanged rectangles to avoid flicker.
+    BindSlot(win->sidebarTopSlot, topHwnd, &dh, layTop);
+    BindSlot(win->sidebarMiddleSlot, middleHwnd, &dh, layMiddle);
+    BindSlot(win->sidebarBottomSlot, bottomHwnd, &dh, layBottom);
     BindSlot(win->favoritesTabSlot, win->favoritesTabPanel->hwnd, &dh, favAsTab);
     BindSlot(win->canvasSlot, win->hwndCanvas, &dh, !discardCanvasBits);
     BindSlot(win->aiChatSlot, win->hwndAiChatBox, &dh, aiChatVisible);
@@ -7831,30 +7789,6 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     if (discardCanvasBits) {
         dh.MoveWindowNoCopyBits(win->hwndCanvas, win->canvasSlot->lastBounds);
     }
-    // Frame resize: keep the sidebar's x/width, only stretch its height.
-    // Splitter drag: keep x/y/height, only stretch its width.
-    if (isFrameResize) {
-        if (layTop) {
-            StretchHwndHeight(dh, topHwnd, win->sidebarTopSlot->lastBounds);
-        }
-        if (layMiddle) {
-            StretchHwndHeight(dh, middleHwnd, win->sidebarMiddleSlot->lastBounds);
-        }
-        if (layBottom) {
-            StretchHwndHeight(dh, bottomHwnd, win->sidebarBottomSlot->lastBounds);
-        }
-    } else if (isSplitterDrag) {
-        if (layTop) {
-            StretchHwndWidth(dh, topHwnd, win->sidebarTopSlot->lastBounds);
-        }
-        if (layMiddle) {
-            StretchHwndWidth(dh, middleHwnd, win->sidebarMiddleSlot->lastBounds);
-        }
-        if (layBottom) {
-            StretchHwndWidth(dh, bottomHwnd, win->sidebarBottomSlot->lastBounds);
-        }
-    }
-
     HwndSlot* chromeSlots[] = {
         win->tabsSlot,         win->menuSlot,    win->toolbarTopSlot, win->toolbarBottomSlot, win->capMenuSlot,
         win->capTabsRow1,      win->capTabsRow2, win->sidebarTopSlot, win->sidebarMiddleSlot, win->sidebarBottomSlot,
@@ -7891,7 +7825,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     if (sidebarFloats) {
         Rect canvasRc = win->canvasSlot->lastBounds;
         int dx = std::min(sidebarDxApplied, canvasRc.dx);
-        int x = SidebarOnRightLayout() ? canvasRc.x + canvasRc.dx - dx : canvasRc.x;
+        int x = SidebarOnOppositeSide() ? canvasRc.x + canvasRc.dx - dx : canvasRc.x;
         win->sidebarOverlayRc = {x, canvasRc.y, dx, canvasRc.dy};
         win->sidebarOverlayTopDy = bottomVisible ? tocDy : canvasRc.dy;
         win->sidebarOverlayMiddleDy = middleDy;
@@ -8461,10 +8395,21 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         return;
     }
     SetCurrentLang(langCode);
+    HomePageInvalidateLayoutCache();
+    NavFilesLanguageChanged();
 
     for (MainWindow* win : gWindows) {
         RebuildMenuBarForWindow(win);
         UpdateToolbarSidebarText(win);
+        FindBarLanguageChanged(win);
+        FindWindowLanguageChanged(win);
+        HomePageLanguageChanged(win);
+        RefreshSelectionToolbarIcons(win);
+        RefreshAnnotEditToolbar(win);
+        AnnotFilterLanguageChanged(win);
+        AnnotTextPopupLanguageChanged(win);
+        ReadingAutoScrollLanguageChanged(win);
+        ReadAloudLanguageChanged(win);
         AIChatLanguageChanged(win);
         UpdateWindowRtlLayout(win);
     }
@@ -9425,7 +9370,7 @@ static void OnSidebarSplitterMove(VirtSplitter::MoveEvent* ev) {
     Point pcur = HwndGetCursorPos(win->hwndFrame);
     Rect rFrame = HwndClientRect(win->hwndFrame);
     int sidebarDx = pcur.x; // without splitter
-    if (SidebarOnRightLayout()) {
+    if (SidebarOnOppositeSide()) {
         sidebarDx = rFrame.dx - pcur.x;
     }
 
@@ -9555,7 +9500,7 @@ static void AdjustFrameForSidebar(MainWindow* win, bool show) {
     HWND hwnd = win->hwndFrame;
     Rect wr = HwndWindowRect(hwnd);
     Rect work = GetWorkAreaRect(wr, hwnd);
-    bool onRight = SidebarOnRightLayout();
+    bool onRight = IsUIRtl() != SidebarOnOppositeSide(); // screen coordinates
 
     if (show) {
         if (win->sidebarGrewFrameDx > 0) {
@@ -14800,11 +14745,11 @@ static void PlaceSidebarOverlay(MainWindow* win) {
         ShowWindow(edge, SW_HIDE);
     } else {
         int edgeDx = std::min(DpiScale(1), col.dx);
-        int edgeX = SidebarOnRightLayout() ? col.x : col.x + col.dx - edgeDx;
+        int edgeX = SidebarOnOppositeSide() ? col.x : col.x + col.dx - edgeDx;
         SetWindowPos(edge, HWND_TOP, edgeX, col.y, edgeDx, col.dy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         HwndInvalidate(edge);
         col.dx -= edgeDx;
-        if (SidebarOnRightLayout()) {
+        if (SidebarOnOppositeSide()) {
             col.x += edgeDx;
         }
     }
@@ -14884,7 +14829,7 @@ void UpdateSidebarOverlay(MainWindow* win, SidebarOverlayUpdate update) {
     Rect col = win->sidebarOverlayRc;
     Rect strip = col;
     strip.dx = std::min(DpiScale(kRevealDx), col.dx);
-    if (SidebarOnRightLayout()) {
+    if (SidebarOnOppositeSide()) {
         strip.x = col.x + col.dx - strip.dx;
     }
     GUITHREADINFO gui{sizeof(gui)};

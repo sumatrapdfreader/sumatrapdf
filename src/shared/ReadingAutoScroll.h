@@ -27,6 +27,9 @@ void ReadingAutoScrollHideBar(MainWindow*);
 void ReadingAutoScrollSyncToTab(WindowTab*);
 void ReadingAutoScrollForgetTab(WindowTab*);
 void ReadingAutoScrollRelayout(HWND hwndCanvas);
+#if !defined(SUMATRA_NG)
+void ReadingAutoScrollLanguageChanged(MainWindow*);
+#endif
 void ReadingAutoScrollDestroy(MainWindow*);
 gpui::El* ReadingAutoScrollBarBuild(MainWindow*, gpui::Ctx*);
 TempStr ReadingAutoScrollBarStateTemp(int* exitCodeOut);

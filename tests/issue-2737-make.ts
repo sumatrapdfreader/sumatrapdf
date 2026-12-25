@@ -57,15 +57,29 @@ function systemRecord(type: number, value: string): Uint8Array {
   return cat(u16le(type), u16le(data.length), data);
 }
 
-function buildChm(): Uint8Array {
+export function buildChm(withBookmarks = false): Uint8Array {
   const blockSize = 0x800;
   const headerSize = 0x60;
-  const system = cat(u32le(3), systemRecord(2, "/index.html"), systemRecord(3, "Issue 2737"));
+  const toc = withBookmarks
+    ? enc.encode(
+        '<html><body><ul><li><object type="text/sitemap"><param name="Name" value="Chapter"><param name="Local" value="index.html"></object></li></ul></body></html>',
+      )
+    : new Uint8Array();
+  const system = cat(
+    u32le(3),
+    withBookmarks ? systemRecord(0, "book.hhc") : new Uint8Array(),
+    systemRecord(2, "/index.html"),
+    systemRecord(3, "Issue 2737"),
+  );
   const html = enc.encode(
     '<html><body><font face="Courier New">CHM font override regression test</font></body></html>',
   );
-  const data = cat(system, html);
-  const entries = cat(pmglEntry("/#SYSTEM", 0, system.length), pmglEntry("/index.html", system.length, html.length));
+  const data = cat(system, toc, html);
+  const entries = cat(
+    pmglEntry("/#SYSTEM", 0, system.length),
+    withBookmarks ? pmglEntry("/book.hhc", system.length, toc.length) : new Uint8Array(),
+    pmglEntry("/index.html", system.length + toc.length, html.length),
+  );
 
   const pmgl = new Uint8Array(blockSize);
   pmgl.set(enc.encode("PMGL"), 0);
@@ -100,6 +114,8 @@ function buildChm(): Uint8Array {
   return cat(itsf, directory, data);
 }
 
-const chm = buildChm();
-writeFileSync(OUT, chm);
-console.log(`wrote ${OUT} (${chm.length} bytes)`);
+if (import.meta.main) {
+  const chm = buildChm();
+  writeFileSync(OUT, chm);
+  console.log(`wrote ${OUT} (${chm.length} bytes)`);
+}

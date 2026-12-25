@@ -1,7 +1,7 @@
 // Test for https://github.com/sumatrapdfreader/sumatrapdf/issues/2165
 //
-// Feature: SidebarOnRight puts the bookmarks / favorites sidebar on the right
-// of the window (left is the default).
+// Keep using the old SidebarOnRight key to exercise its migration to
+// SidebarOnOppositeSide. In English, true puts the sidebar on the right.
 //
 // Run:  bun tests/issue-2165.ts [--no-build]   (or via tests/run-almost-all.ts)
 

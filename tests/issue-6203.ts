@@ -38,7 +38,7 @@ export async function testit(): Promise<void> {
   writeFileSync(
     join(appdata, "SumatraPDF-settings.txt"),
     "CheckForUpdates = false\nRestoreSession = false\nShowStartPage = false\n" +
-      "ShowToc = true\nShowFavorites = true\nSidebarOnRight = true\nSidebarDx = 250\n",
+      "ShowToc = true\nShowFavorites = true\nSidebarOnOppositeSide = true\nSidebarDx = 250\n",
   );
 
   const { proc, client } = await launchControlled(["-appdata", appdata, pdf]);

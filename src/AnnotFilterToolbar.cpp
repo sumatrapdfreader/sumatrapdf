@@ -1357,6 +1357,25 @@ void AnnotFilterWindow::ApplyDarkMode() {
     DarkModeApplyToTitleBar(hwnd);
 }
 
+void AnnotFilterLanguageChanged(MainWindow* win) {
+    auto* f = win->annotFilterToolbar;
+    if (!f || !f->floatWnd) {
+        return;
+    }
+    auto* w = f->floatWnd;
+    HwndSetText(w->hwnd, Tr("Annotations"));
+    UpdateCue(f);
+    UpdateFloatButtons(f);
+    w->btnDiscard->SetText(Tr("Discard changes"));
+    w->btnSave->SetText(Tr("Save changes to existing PDF"));
+    w->btnSaveNew->SetText(Tr("Save changes to a new PDF"));
+    w->btnExpand->SetTooltip(Tr("Show author, date and the whole comment"));
+    w->btnFollow->SetTooltip(Tr("Scroll to the annotations of the current page"));
+    w->btnNote->SetTooltip(Tr("Show the selected annotation's note"));
+    w->btnHelp->SetTooltip(Tr("Search syntax"));
+    w->DoLayout();
+}
+
 void AnnotFilterWindow::UpdateTheme() {
     WindowBase::UpdateTheme();
     auto colBg = ThemeWindowControlBackgroundColor();

@@ -28,6 +28,8 @@ int SidebarIconDy(MainWindow*);
 int SidebarFilterFont(MainWindow*);
 // the same favorites pane, filling the canvas (the Favorites tab)
 gpui::El* SidebarBuildFavTab(MainWindow*, gpui::Ctx*);
+void SidebarLanguageChanged(MainWindow*);
+bool SidebarLanguageMatches(MainWindow*);
 void SidebarDelete(MainWindow*);
 void SidebarRefreshThumbnails(MainWindow*);
 void SidebarRefreshThumbnailPage(MainWindow*, int pageNo);

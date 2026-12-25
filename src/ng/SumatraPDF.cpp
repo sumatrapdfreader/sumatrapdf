@@ -262,8 +262,8 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
     HomePageInvalidateLayoutCache();
     for (MainWindow* win : gWindows) {
         RebuildMenuBar(win);
-        // ng: orig's UpdateToolbarSidebarText sets the text of its win32
-        // controls; every label here is built from Tr() on the next frame
+        FindBarLanguageChanged(win);
+        SidebarLanguageChanged(win);
         AIChatLanguageChanged(win);
         win->RedrawAll();
     }

@@ -50,6 +50,7 @@ void ShowFindBar(MainWindow* win);
 void HideFindBar(MainWindow* win);
 bool IsFindBarVisible(MainWindow* win);
 bool IsFindUIVisible(MainWindow* win);
+void FindBarLanguageChanged(MainWindow* win);
 void FindBarReposition(MainWindow* win);
 void FindBarSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FocusFindEditSelectAll(MainWindow* win);
@@ -58,6 +59,8 @@ gpui::InputState* EnsureFindEdit(MainWindow* win);
 // switch between the compact bar and the floating window (SearchUIFloating)
 void ToggleFloatingFindUI(MainWindow* win);
 void RecreateFindBar(MainWindow* win);
+void FindEditGetSelection(MainWindow* win, int& start, int& end);
+TempStr FindLanguageStateTemp(MainWindow* win);
 TempStr FindUiStateResultTemp(Str action, int* exitCodeOut = nullptr);
 
 // ng: orig talks to the find box through the win32 combo box helpers
