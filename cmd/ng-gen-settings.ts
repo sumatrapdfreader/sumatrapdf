@@ -2446,16 +2446,17 @@ const globalPrefs: Field[] = [
     "ZoomIncrement",
     Float,
     0,
-    "how much a single zoom in / zoom out step changes the zoom, as a percentage of the " +
-      "current zoom level. If 0 or negative, zooming steps through ZoomLevels instead",
+    "how much Zoom In and Zoom Out (Ctrl+=, Ctrl+-, toolbar buttons) change the zoom, as a " +
+      "percentage of the current zoom level. If 0 or negative, they step through ZoomLevels " +
+      "instead. For the mouse wheel, see ZoomWheelIncrement",
   ),
   field(
     "ZoomWheelIncrement",
     Float,
     0,
-    "percentage per Ctrl+wheel or right-button+wheel notch, e.g. 5 or 2.5. " +
-      "If 0 or negative, the wheel uses ZoomLevels when ZoomIncrement is 0 or negative, " +
-      "and 10% otherwise",
+    "how much one mouse wheel notch (with Ctrl or the right button held) changes the zoom, " +
+      "as a percentage of the current zoom level, e.g. 5 or 2.5. If 0 or negative, the wheel " +
+      "steps through ZoomLevels, or by 10% if ZoomIncrement is above 0",
   ).ver("3.7"),
   field(
     "FitWidthPercent",

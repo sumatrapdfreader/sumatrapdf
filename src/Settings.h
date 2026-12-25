@@ -1322,13 +1322,15 @@ struct Settings {
     // default. Drop-down menus and dialogs keep their own size. Not scaled
     // by the display scaling
     int uIFontSize;
-    // how much a single zoom in / zoom out step changes the zoom, as a
-    // percentage of the current zoom level. If 0 or negative, zooming
-    // steps through ZoomLevels instead
+    // how much Zoom In and Zoom Out (Ctrl+=, Ctrl+-, toolbar buttons)
+    // change the zoom, as a percentage of the current zoom level. If 0 or
+    // negative, they step through ZoomLevels instead. For the mouse wheel,
+    // see ZoomWheelIncrement
     float zoomIncrement;
-    // percentage per Ctrl+wheel or right-button+wheel notch, e.g. 5 or
-    // 2.5. If 0 or negative, the wheel uses ZoomLevels when ZoomIncrement
-    // is 0 or negative, and 10% otherwise
+    // how much one mouse wheel notch (with Ctrl or the right button held)
+    // changes the zoom, as a percentage of the current zoom level, e.g. 5
+    // or 2.5. If 0 or negative, the wheel steps through ZoomLevels, or by
+    // 10% if ZoomIncrement is above 0
     float zoomWheelIncrement;
     // Fit Width (and Fit Visible) fit the pages to this percentage of the
     // window's width, centered: e.g. 40 to read in the middle of a wide
