@@ -3490,7 +3490,7 @@ bool SaveAnnotationsToExistingFile(WindowTab* tab) {
         }
     }
     Str path = engine->FilePath();
-    tab->ignoreNextAutoReload = true;
+    BeginOwnSave(tab);
     ShowErrorData data{win, path};
     auto fn = MkFunc1(ShowSaveAnnotationError, &data);
     bool ok = EngineMupdfSaveUpdated(engine, {}, fn);
@@ -3498,6 +3498,7 @@ bool SaveAnnotationsToExistingFile(WindowTab* tab) {
         tab->ignoreNextAutoReload = false;
         return false;
     }
+    EndOwnSave(tab);
     ShowSavedAnnotationsNotification(win, path);
 
     ReloadDocument(win, false);

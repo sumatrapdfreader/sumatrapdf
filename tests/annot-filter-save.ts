@@ -93,9 +93,7 @@ export async function testit(): Promise<void> {
       await waitForList(what, /nAll=10 /);
     }
 
-    // another program writes the file: a reload in the background. The app skips
-    // one change after a save, its own, so wait until it has seen that.
-    await waitForState("after the saves", /ignoreReload=0/);
+    // another program writes the file: a reload in the background
     writeFileSync(pdf, makePdf(12), "latin1");
     await waitForList("changed file", /nAll=12 /);
   } finally {

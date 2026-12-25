@@ -485,6 +485,7 @@ import { testit as annotCopyPaste } from "./annot-copy-paste.ts";
 import { testit as annotFilterCloseTab } from "./annot-filter-close-tab.ts";
 import { testit as annotFilterCloseWindow } from "./annot-filter-close-window.ts";
 import { testit as annotFilterSave } from "./annot-filter-save.ts";
+import { testit as externalChangeAfterSave } from "./external-change-after-save.ts";
 import { testit as issue6136 } from "./issue-6136.ts";
 import { testit as issueTrimMargins } from "./issue-trim-margins.ts";
 import { testit as trimEmptyMarginsRestore } from "./trim-empty-margins-restore.ts";
@@ -1328,6 +1329,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["annot-filter-close-tab", annotFilterCloseTab],
   ["annot-filter-close-window", annotFilterCloseWindow],
   ["annot-filter-save", annotFilterSave],
+  ["external-change-after-save", externalChangeAfterSave],
   ["issue-6136", issue6136],
   parallelTest("issue-1930"),
   ["issue-1106", issue1106],

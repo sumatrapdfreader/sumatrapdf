@@ -863,6 +863,29 @@ void AutoReloadResetFileState(WindowTab* tab) {
     tab->autoReloadStartMs = 0;
 }
 
+// We are about to write the tab's file: skip the auto-reload that causes.
+void BeginOwnSave(WindowTab* tab) {
+    tab->ignoreNextAutoReload = true;
+    tab->ownSaveSize = -1;
+    tab->ownSaveModTime = {};
+}
+
+// Our write is done. Call before reloading the document: a change made by
+// another program from here on is then either loaded by that reload or noticed.
+void EndOwnSave(WindowTab* tab) {
+    tab->ignoreNextAutoReload = true;
+    tab->ownSaveSize = file::GetSize(tab->filePath);
+    tab->ownSaveModTime = file::GetModificationTime(tab->filePath);
+}
+
+static bool FileChangedSinceOwnSave(WindowTab* tab) {
+    if (tab->ownSaveSize < 0) {
+        return false;
+    }
+    return file::GetSize(tab->filePath) != tab->ownSaveSize ||
+           !FileTimeEq(file::GetModificationTime(tab->filePath), tab->ownSaveModTime);
+}
+
 TempStr FormatCursorPositionTemp(EngineBase* engine, PointF pt, MeasurementUnit unit) {
     pt.x = std::max(pt.x, 0.0f);
     pt.y = std::max(pt.y, 0.0f);
@@ -3024,8 +3047,11 @@ AutoReloadAction DecideAutoReload(WindowTab* tab, AutoReloadTrigger trigger) {
     }
     if (tab->ignoreNextAutoReload) {
         tab->ignoreNextAutoReload = false;
-        tab->reloadOnFocus = false;
-        return AutoReloadAction::Nothing;
+        if (!FileChangedSinceOwnSave(tab)) {
+            tab->reloadOnFocus = false;
+            return AutoReloadAction::Nothing;
+        }
+        logf("DecideAutoReload: '%s' changed after our save\n", tab->filePath);
     }
     if (trigger == AutoReloadTrigger::TabFocus) {
         tab->reloadOnFocus = false;

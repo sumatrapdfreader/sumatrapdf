@@ -578,7 +578,7 @@ TempStr ResolveUnsavedChangesResultTemp(Str action, Str path, int* exitCodeOut) 
                 if (discard) {
                     tab->askedToSaveAnnotations = true;
                 } else {
-                    tab->ignoreNextAutoReload = true;
+                    BeginOwnSave(tab);
                     if (!EngineMupdfSaveUpdated(engine, {}, {})) {
                         return fail(fmt("ERROR save of '%s' failed", tab->filePath));
                     }

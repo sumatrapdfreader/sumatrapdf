@@ -253,6 +253,10 @@ struct WindowTab {
     // Skip the next file-watcher auto-reload (e.g. after we save annotations
     // and already call ReloadDocument ourselves). Consumed by kAutoReloadTimerID.
     bool ignoreNextAutoReload = false;
+    // The file as our save left it, -1 while the save is running. When it no
+    // longer matches, another program changed the file and the reload isn't skipped.
+    i64 ownSaveSize = -1;
+    FILETIME ownSaveModTime{};
     // follow the spoken word while reading; disabled when the user scrolls away
     bool readAloudAutoScroll = false;
     AutoScroll autoScroll;
@@ -312,3 +316,5 @@ enum class AutoReloadAction {
     Reload,
 };
 AutoReloadAction DecideAutoReload(WindowTab* tab, AutoReloadTrigger trigger);
+void BeginOwnSave(WindowTab* tab);
+void EndOwnSave(WindowTab* tab);

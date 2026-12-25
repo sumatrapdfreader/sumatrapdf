@@ -5469,7 +5469,7 @@ bool SaveAnnotationsToExistingFile(WindowTab* tab) {
     engine->AddRef();
     AutoCall releaseEngine(SafeEngineRelease<EngineBase>, &engine);
     Str path = engine->FilePath();
-    tab->ignoreNextAutoReload = true;
+    BeginOwnSave(tab);
     ShowErrorData data{tab, path};
     auto fn = MkFunc1(ShowSaveAnnotationError, &data);
     bool ok = EngineMupdfSaveUpdated(engine, {}, fn);
@@ -5480,6 +5480,7 @@ bool SaveAnnotationsToExistingFile(WindowTab* tab) {
         tab->ignoreNextAutoReload = false;
         return false;
     }
+    EndOwnSave(tab);
     ShowSavedAnnotationsNotification(win->hwndCanvas, path);
 
     ReloadDocument(win, false);
@@ -5830,7 +5831,7 @@ bool ResolveUnsavedChanges(WindowTab* tab, UnsavedChangesAction action, Str newP
             tab->askedToSaveAnnotations = true;
             return true;
         case UnsavedChangesAction::SaveExisting:
-            tab->ignoreNextAutoReload = true;
+            BeginOwnSave(tab);
             return EngineMupdfSaveUpdated(engine, {}, {});
         case UnsavedChangesAction::SaveNew:
             return EngineMupdfSaveUpdated(engine, newPath, {});
