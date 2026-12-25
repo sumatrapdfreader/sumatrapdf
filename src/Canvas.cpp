@@ -3253,13 +3253,13 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
     ThemeDocumentColors(colPlaceholder);
     // until the first page of this tab has been painted, use the theme's
     // window background instead: e.g. restoring a session into a maximized
-    // window can take a while to render the first page and a white
-    // placeholder (+ white doc background) flashes in dark themes
+    // window can take a while to render the first page. Only for the page: the
+    // paint that shows the first page can be the last one, and the canvas around
+    // it would keep the wrong color
     bool firstDocPaint = curTab && !curTab->everPaintedPage && !isImage;
     if (firstDocPaint) {
-        colDocBg = ThemeMainWindowBackgroundColor();
         colDocTxt = ThemeWindowTextColor();
-        colPlaceholder = colDocBg;
+        colPlaceholder = ThemeMainWindowBackgroundColor();
     }
 
     // at startup there is no earlier page to keep on screen while the first

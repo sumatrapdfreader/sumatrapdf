@@ -842,11 +842,12 @@ static bool DrawDocument(MainWindow* win, gp::PaintCtx* ctx, Rect rcArea) {
     // placeholder painted where a page's bitmap isn't rendered yet
     Color colPlaceholder;
     ThemeDocumentColors(colPlaceholder);
+    // the theme's color until the first page is painted. Only for the page, so the
+    // canvas around it doesn't change color when the page appears
     bool firstDocPaint = curTab && !curTab->everPaintedPage && !isImage;
     if (firstDocPaint) {
-        colDocBg = ThemeMainWindowBackgroundColor();
         colDocTxt = ThemeWindowTextColor();
-        colPlaceholder = colDocBg;
+        colPlaceholder = ThemeMainWindowBackgroundColor();
     }
 
     bool paintOnBlackWithoutShadow = win->InPresentation() || isImage;
