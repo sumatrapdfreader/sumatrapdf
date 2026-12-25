@@ -375,6 +375,7 @@ import { testit as lazyTabStateAfterSave } from "./lazy-tab-state-after-save.ts"
 import { testit as sessionKeptBySettingsMigration } from "./session-kept-by-settings-migration.ts";
 import { testit as sessionRestoreEmptyWindow } from "./session-restore-empty-window.ts";
 import { testit as lazyTabSelectPaint } from "./lazy-tab-select-paint.ts";
+import { testit as lazyTabSavedPage } from "./lazy-tab-saved-page.ts";
 import { testit as pendingTabFreedSessionState } from "./pending-tab-freed-session-state.ts";
 import { testit as formJsNoStderr } from "./form-js-no-stderr.ts";
 import { testit as closeTabDuringPlacement } from "./close-tab-during-placement.ts";
@@ -1085,6 +1086,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["session-kept-by-settings-migration", sessionKeptBySettingsMigration],
   ["session-restore-empty-window", sessionRestoreEmptyWindow],
   ["lazy-tab-select-paint", lazyTabSelectPaint],
+  ["lazy-tab-saved-page", lazyTabSavedPage],
   ["pending-tab-freed-session-state", pendingTabFreedSessionState],
   ["form-js-throw", formJsThrow],
   ["toggle-zoom-failed-tab", toggleZoomFailedTab],

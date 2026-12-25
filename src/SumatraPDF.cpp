@@ -3737,14 +3737,16 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
     currTab->loadCopyBytesTotal = 0;
     UpdateTabIsError(currTab);
     Str path = currTab->filePath;
-    // when lazy loading: first time remember tab state, second time is
-    // real loading so restore tab state
-    if (!currTab->ctrl && !currTab->tabState) {
-        currTab->tabState = args->tabState;
+    // when lazy loading: first time remember tab state (a new tab already has
+    // it), second time is real loading so restore tab state
+    if (!currTab->ctrl) {
+        if (!currTab->tabState) {
+            currTab->tabState = args->tabState;
+        }
     } else if (currTab->tabState) {
         SetTabState(currTab, currTab->tabState);
         currTab->tabState = nullptr;
-    } else if (currTab->ctrl && args->tabState) {
+    } else if (args->tabState) {
         // a session tab loaded right away (StartLoadDocument finishes here
         // asynchronously, so RestoreTabOnStartup can't do it after the load)
         SetTabState(currTab, args->tabState);
