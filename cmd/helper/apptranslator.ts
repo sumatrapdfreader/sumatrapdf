@@ -46,6 +46,34 @@ export function tryGetTransSecret(): string {
   return s;
 }
 
+const kRetryDelaysMs = [2000, 5000, 15000];
+
+// The body of a request that only reads from the server, so it is safe to
+// repeat: a dropped connection or an overloaded server gets more tries, since
+// one failed download fails a whole release build. Errors never show `uri`: it
+// can hold the upload secret.
+export async function fetchTextWithRetry(
+  uri: string,
+  what: string,
+  delaysMs: number[] = kRetryDelaysMs,
+): Promise<string> {
+  for (let i = 0; ; i++) {
+    let err: Error;
+    try {
+      const resp = await fetch(uri);
+      const body = await resp.text();
+      if (resp.ok) return body;
+      err = new Error(`${what} HTTP ${resp.status}: ${body.slice(0, 200)}`);
+      if (resp.status < 500 && resp.status !== 429) i = delaysMs.length;
+    } catch (e) {
+      err = new Error(`${what}: ${e instanceof Error ? e.message : e}`);
+    }
+    if (i >= delaysMs.length) throw err;
+    console.log(`${err.message}; retrying in ${delaysMs[i]! / 1000}s`);
+    await Bun.sleep(delaysMs[i]!);
+  }
+}
+
 // sets one translation; `user` is what the server's history shows as its author
 export async function submitTranslation(
   server: string,

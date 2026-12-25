@@ -45,6 +45,7 @@ import {
   APP_NAME,
   DEFAULT_SERVER,
   LOCAL_SERVER,
+  fetchTextWithRetry,
   readSecret,
   submitTranslation,
   tryGetTransSecret,
@@ -527,12 +528,7 @@ async function downloadHistory(server: string, secret: string): Promise<ServerHi
   const timeStart = performance.now();
   const app = encodeURIComponent(APP_NAME);
   const uri = `${server}/api/dltranshist?app=${app}&size=0&secret=${encodeURIComponent(secret)}`;
-  const resp = await fetch(uri);
-  if (!resp.ok) {
-    const body = await resp.text();
-    throw new Error(`dltranshist HTTP ${resp.status}: ${body.slice(0, 200)}`);
-  }
-  const text = await resp.text();
+  const text = await fetchTextWithRetry(uri, "dltranshist");
   const hist: ServerHistory = new Map();
   let nEdits = 0;
   for (const rec of parseCsv(text)) {
@@ -907,12 +903,7 @@ function looksLikeBreton(s: string): boolean {
 
 async function latestAuthors(server: string, lang: string): Promise<Map<string, string>> {
   const uri = `${server}/api/transhist?app=${encodeURIComponent(APP_NAME)}&lang=${encodeURIComponent(lang)}`;
-  const resp = await fetch(uri);
-  if (!resp.ok) {
-    const body = await resp.text();
-    throw new Error(`transhist HTTP ${resp.status}: ${body.slice(0, 200)}`);
-  }
-  const raw: unknown = await resp.json();
+  const raw: unknown = JSON.parse(await fetchTextWithRetry(uri, "transhist"));
   const out = new Map<string, string>();
   if (!Array.isArray(raw)) return out;
   for (const entry of raw) {
