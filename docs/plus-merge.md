@@ -39,19 +39,20 @@ fixes were read. Most commits are mixed "Release 3.7.x" commits.
 markup (`d6b3f6ac`), image width percentages applied twice (`51a0bb44`), wheel-up page
 turn in continuous view (`2c1ce458`), Ctrl+S crash with the annotation list open
 (`b6df627e`: `CloseAnnotationUiForTab` empties the list before the engine is freed;
-`tests/annot-filter-save.ts` saves with the list open).
+`tests/annot-filter-save.ts` saves with the list open), hidden window after cancelling
+quit with unsaved annotations (`3fe1ebc7`), taskbar over fullscreen, also after a theme
+change or a fullscreen start (`ce047665`, `6ea44e67`), resize flicker (`b7249bfc`; not
+measured), page number flicker (`f0df716b`, `49f20f15`: our toolbar has no native page
+boxes).
+
+**Different on purpose:** `d9b6a9fe` reloads a changed file when it is opened again. We
+reload it when it changes; with `ReloadModifiedDocuments = false` reopening only selects
+the tab.
 
 **Needs a test file:**
 
 - `882a24b0` prefer the built-in Symbol font for matrix brackets
 - `ea047261` line breaks in CJK free text use the rich (HTML) layout
-
-**Not checked against master:**
-
-- `3fe1ebc7` hidden window after cancelling quit with unsaved annotations
-- `ce047665` / `6ea44e67` taskbar covers fullscreen
-- `d9b6a9fe` reload a changed file when it is opened again
-- `b7249bfc` / `f0df716b` / `49f20f15` resize and page number flicker
 
 **Product decisions:** DOCX rendering (their `office.c` grew by ~6,600 lines), remove PDF
 permissions, export pages as images, locate the current chapter, limit on open documents.
