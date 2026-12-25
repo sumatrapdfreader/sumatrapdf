@@ -45,6 +45,7 @@ extern const char* gIconSigInvalid;
 extern const char* gIconSidebarSignatures;
 extern const char* gIconSidebarLayers;
 extern const char* gIconEye;
+extern const char* gIconSettings;
 extern const char* gIconListDetails;
 extern const char* gIconCurrentLocation;
 extern const char* gIconHelpCircle;

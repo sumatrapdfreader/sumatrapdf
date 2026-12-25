@@ -29,6 +29,8 @@
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "SumatraPDF.h"
+#include "SumatraDialogs.h"
+#include "SvgIcons.h"
 #include "Translations.h"
 #include "Theme.h"
 #include "DarkMode.h"
@@ -209,9 +211,18 @@ static void OnSessionComboChange(MainWindow* win) {
 static void PopulateModelCombo(MainWindow* win, AIChatProvider* p) {
     StrVec models;
     p->BuildModelsList(models);
+    bool isAPI = p->backend == AIChatBackend::CustomAPI;
+    bool showLabel = isAPI && len(models) < 2;
+    win->aiChatModelCombo->SetIsVisible(!showLabel);
+    win->aiChatModelLabel->SetIsVisible(showLabel);
+    if (showLabel) {
+        Str text = len(models) ? models[0] : Tr("No model set");
+        win->aiChatModelLabel->SetText(text);
+        win->aiChatModelLabel->SetTooltip(text);
+    }
     StrVec items;
     for (int i = 0; i < len(models); i++) {
-        items.Append(AIChatModelDisplayNameTemp(models[i], {}));
+        items.Append(isAPI ? models[i] : AIChatModelDisplayNameTemp(models[i], {}));
     }
     win->aiChatModelCombo->SetItems(items);
 }
@@ -252,7 +263,8 @@ void AIChatModelsChanged(AIChatProvider* p) {
         if (!win->aiChatModelCombo || CurrentProvider(win) != p) {
             continue;
         }
-        TempStr cur = HwndGetTextTemp(win->aiChatModelCombo->hwnd);
+        bool isAPI = p->backend == AIChatBackend::CustomAPI;
+        Str cur = isAPI ? p->GetModel() : HwndGetTextTemp(win->aiChatModelCombo->hwnd);
         PopulateModelCombo(win, p);
         StrVec models;
         p->BuildModelsList(models);
@@ -262,6 +274,9 @@ void AIChatModelsChanged(AIChatProvider* p) {
             idx = std::max(AIChatFindModelInList(models, model), 0);
         }
         CbSetCurrentSelection(win->aiChatModelCombo, idx);
+        if (isAPI) {
+            LayoutAIChatBox(win);
+        }
     }
 }
 
@@ -314,6 +329,14 @@ void UpdateAIChatPanelForCurrentTab(MainWindow* win) {
     }
     if (win->aiChatOptionCombo) {
         EnableWindow(win->aiChatOptionCombo->hwnd, enableInput);
+    }
+    if (win->aiChatSettingsBtn) {
+        win->aiChatSettingsBtn->SetIsEnabled(enableInput);
+        win->aiChatSettingsBtn->SetTooltip(Tr("Settings..."));
+        if (win->aiChatModelLabel->IsVisible() && len(win->aiChatModelCombo->items) == 0) {
+            win->aiChatModelLabel->SetText(Tr("No model set"));
+            win->aiChatModelLabel->SetTooltip(Tr("No model set"));
+        }
     }
     if (win->aiChatCheckbox) {
         EnableWindow(win->aiChatCheckbox->hwnd, enableInput);
@@ -848,6 +871,10 @@ static void SetPanelProvider(MainWindow* win, int providerId) {
         return;
     }
     win->aiChatProvider = providerId;
+    // Custom AI has only one protocol. Use its option slot for settings.
+    bool showSettings = p->backend == AIChatBackend::CustomAPI && HasPermission(Perm::SavePreferences);
+    win->aiChatOptionCombo->SetIsVisible(!showSettings);
+    win->aiChatSettingsBtn->SetIsVisible(showSettings);
     if (win->aiChatCheckbox) {
         HwndSetText(win->aiChatCheckbox->hwnd, Tr(p->checkboxLabel));
     }
@@ -874,6 +901,10 @@ void UpdateAIChatTheme(MainWindow* win) {
     }
     Color bgCol = ThemeControlBackgroundColor();
     Color txtCol = ThemeWindowTextColor();
+    if (win->aiChatSettingsBtn) {
+        int dpi = win->frameDpi > 0 ? win->frameDpi : DpiGet();
+        SetDlgButtonIcon(win->aiChatSettingsBtn, Str(gIconSettings), dpi);
+    }
     if (win->aiChatInput) {
         win->aiChatInput->SetColors(txtCol, bgCol);
     }
@@ -944,6 +975,7 @@ void CreateAIChatPanel(MainWindow* win) {
         args.isRtl = IsUIRtl();
         win->aiChatModelCombo = new DropDown();
         win->aiChatModelCombo->Create(args);
+        win->aiChatModelLabel = NewVirtText({.font = font, .isRtl = IsUIRtl(), .ellipsis = true});
     }
 
     // effort / sandbox combo
@@ -954,6 +986,16 @@ void CreateAIChatPanel(MainWindow* win) {
         args.isRtl = IsUIRtl();
         win->aiChatOptionCombo = new DropDown();
         win->aiChatOptionCombo->Create(args);
+    }
+
+    // Custom AI settings replace the option combo.
+    {
+        auto* b = new VirtIconButton();
+        b->name = StrL("custom-ai-settings");
+        b->SetTooltip(Tr("Settings..."));
+        b->SetFlag(vwfPrimaryClickOnly, true);
+        b->onClick = MkFunc0(ShowCustomAISettings, win->hwndFrame);
+        win->aiChatSettingsBtn = b;
     }
 
     // skip-permissions / always-approve / skip-sandbox checkbox
@@ -1004,8 +1046,10 @@ void CreateAIChatPanel(MainWindow* win) {
         auto* optionsRow = new HBox();
         optionsRow->alignCross = CrossAxisAlign::CrossCenter;
         optionsRow->AddChild(win->aiChatModelCombo, 1);
+        optionsRow->AddChild(win->aiChatModelLabel, 1);
         optionsRow->AddChild(new Spacer(2, 0));
         optionsRow->AddChild(win->aiChatOptionCombo, 1);
+        optionsRow->AddChild(win->aiChatSettingsBtn);
         optionsRow->AddChild(new Spacer(8, 0));
         optionsRow->AddChild(win->aiChatCheckbox, 1);
 
@@ -1038,10 +1082,12 @@ void UpdateAIChatDpi(MainWindow* win, int dpi) {
     win->aiChatLabel->font = labelFont;
     win->aiChatSessionCombo->SetFont(font);
     win->aiChatModelCombo->SetFont(font);
+    win->aiChatModelLabel->font = font;
     win->aiChatOptionCombo->SetFont(font);
     win->aiChatCheckbox->SetFont(font);
     win->aiChatInput->SetFont(font);
     win->aiChatStopBtn->font = font;
+    SetDlgButtonIcon(win->aiChatSettingsBtn, Str(gIconSettings), dpi);
     int padY = DpiScaleByDpi(dpi, 5);
     int padX = DpiScaleByDpi(dpi, 12);
     win->aiChatStopBtn->textPadding = Insets{padY, padX, padY, padX};
@@ -1197,9 +1243,11 @@ void DestroyAIChatPanel(MainWindow* win) {
     win->aiChatLabel = nullptr;
     win->aiChatSessionCombo = nullptr;
     win->aiChatModelCombo = nullptr;
+    win->aiChatModelLabel = nullptr;
     win->aiChatOptionCombo = nullptr;
     win->aiChatCheckbox = nullptr;
     win->aiChatStopBtn = nullptr;
+    win->aiChatSettingsBtn = nullptr;
     win->aiChatInput = nullptr;
 
     if (win->aiChatSplitter) {

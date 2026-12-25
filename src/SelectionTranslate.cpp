@@ -40,7 +40,7 @@
 //   Translation                           (once there is one)
 //   the translation
 //   ---------------------------------------------- hairline
-//   Translate with   [Google               v]
+//   Translate with   [Custom AI            v] [Settings...]
 //   From:  [auto     v]   To:  [English     v]
 //                             [Close] [Translate]
 constexpr int kTranslateTextPadDy = 4;
@@ -58,13 +58,14 @@ struct SelectionTranslateWnd : WindowBase {
     VirtText* staticToLabel = nullptr;
     DropDown* dropDstLang = nullptr;
     VirtButton* btnTranslate = nullptr;
+    VirtButton* btnSettings = nullptr;
     VirtButton* btnClose = nullptr;
     VirtText* staticResultLabel = nullptr;
     Edit* editResult = nullptr;
     // the translation's section and the hairline over it, shown with it
     ILayout* resultBox = nullptr;
 
-    // engine pre-selected in the dropdown when the dialog opens
+    // currently selected engine
     TranslateEngine engine = TranslateEngine::Google;
     // AI backend of the in-flight translation (for error formatting)
     AIChatBackend backend = AIChatBackend::Grok;
@@ -80,6 +81,7 @@ struct SelectionTranslateWnd : WindowBase {
     // the label changes width ("Translate" / "Translating..."), so the row is
     // laid out again
     void SetTranslateButtonText(Str);
+    void OnEngineChanged();
     void UpdateTranslateButtonState();
     void ShowTranslationResult(Str text, bool isError);
     void StartTranslation(VirtMouseEvent* ev = nullptr);
@@ -151,11 +153,12 @@ TempStr OsDefaultDestinationLanguageTemp() {
     return StrL("English");
 }
 
-static void PopulateEngineDropDown(DropDown* dd, TranslateEngine selected) {
+static void PopulateEngineDropDown(DropDown* dd, TranslateEngine selected, bool canConfigure) {
     StrVec items;
     int selIdx = 0;
     for (TranslateEngine engine : gAllEngines) {
-        if (!IsEngineAvailable(engine)) {
+        // Make setup reachable even before the first Custom AI URL has been saved.
+        if (!IsEngineAvailable(engine) && !(canConfigure && engine == TranslateEngine::CustomAI)) {
             continue;
         }
         if (engine == selected) {
@@ -218,7 +221,8 @@ TempStr SelectionTranslateResultTemp(int backend, Str srcLang, Str dstLang, Str 
 void SelectionTranslateWnd::UpdateFont() {
     SetFont(DlgUiFont(kToolDlgTextFontPx));
     HwndSetFontForWindowAndItsChildren(hwnd, GetHFont());
-    VirtText* virts[] = {staticPrompt, staticFromLabel, staticToLabel, staticResultLabel, btnTranslate, btnClose};
+    VirtText* virts[] = {staticPrompt, staticFromLabel, staticToLabel, staticResultLabel,
+                         btnTranslate, btnSettings,     btnClose};
     for (VirtText* w : virts) {
         if (w) {
             w->font = font;
@@ -290,6 +294,19 @@ void SelectionTranslateWnd::OnGetMinMaxInfo(WindowBase::GetMinMaxInfoEvent* ev) 
     ev->mmi->ptMinTrackSize.y = r.bottom - r.top;
 }
 
+void SelectionTranslateWnd::OnEngineChanged() {
+    int i = CbGetCurrentSelection(dropEngine);
+    if (i < 0) {
+        return;
+    }
+    engine = EngineFromName(dropEngine->items[i]);
+    if (btnSettings) {
+        btnSettings->SetIsVisible(engine == TranslateEngine::CustomAI);
+        Relayout();
+        HwndInvalidate(hwnd, true);
+    }
+}
+
 void SelectionTranslateWnd::UpdateTranslateButtonState() {
     if (!btnTranslate) {
         return;
@@ -331,6 +348,14 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
     if (translating) {
         return;
     }
+    if (engine == TranslateEngine::CustomAI && !IsEngineAvailable(engine)) {
+        // Read the controls after the modal loop, which may reset temporary strings.
+        HWND owner = hwnd;
+        ShowCustomAISettings(owner);
+        if (!IsWindow(owner) || !IsEngineAvailable(TranslateEngine::CustomAI)) {
+            return;
+        }
+    }
     TempStr srcLang = dropSrcLang ? dropSrcLang->GetTextTemp() : TempStr{};
     TempStr dstLang = dropDstLang ? dropDstLang->GetTextTemp() : TempStr{};
     TempStr text = editSrcText ? editSrcText->GetTextTemp() : TempStr{};
@@ -338,7 +363,7 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
         return;
     }
 
-    TranslateEngine curEngine = ResolveEngine(dropEngine ? EngineFromName(dropEngine->GetTextTemp()) : engine);
+    TranslateEngine curEngine = ResolveEngine(engine);
     MaybeSaveTranslatePrefs(curEngine, srcLang, dstLang);
 
     if (!EngineIsAI(curEngine)) {
@@ -353,6 +378,10 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
 
     backend = BackendFromEngine(curEngine);
     translating = true;
+    dropEngine->SetIsEnabled(false);
+    if (btnSettings) {
+        SetDlgButtonEnabled(btnSettings, DlgButtonStyle::Ghost, false);
+    }
     if (editSrcText) {
         editSrcText->SetIsEnabled(false);
     }
@@ -392,6 +421,10 @@ void SelectionTranslateWnd::StartTranslation(VirtMouseEvent*) {
 
 void SelectionTranslateWnd::OnTranslationFinished(bool ok, Str msg) {
     translating = false;
+    dropEngine->SetIsEnabled(true);
+    if (btnSettings) {
+        SetDlgButtonEnabled(btnSettings, DlgButtonStyle::Ghost, true);
+    }
     if (editSrcText) {
         editSrcText->SetIsEnabled(true);
     }
@@ -569,10 +602,17 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         staticPrompt = label(Tr("Translate with"));
         engineRow->AddChild(staticPrompt);
         dropEngine = newDropDown(false);
-        PopulateEngineDropDown(dropEngine, engine);
+        bool canConfigure = IsAIChatAllowed() && HasPermission(Perm::SavePreferences);
+        PopulateEngineDropDown(dropEngine, engine, canConfigure);
         dropEngine->onSelectionChanged =
-            MkMethod0<SelectionTranslateWnd, &SelectionTranslateWnd::UpdateTranslateButtonState>(this);
+            MkMethod0<SelectionTranslateWnd, &SelectionTranslateWnd::OnEngineChanged>(this);
         engineRow->AddChild(dropEngine, 1);
+        if (canConfigure) {
+            btnSettings = NewDlgButton(hwnd, Tr("Settings..."), font, DlgButtonStyle::Ghost, false);
+            btnSettings->onClick = MkFunc0(ShowCustomAISettings, hwnd);
+            btnSettings->SetIsVisible(engine == TranslateEngine::CustomAI);
+            engineRow->AddChild(btnSettings);
+        }
         box->AddChild(engineRow);
 
         HBox* langRow = NewDlgFieldRow();

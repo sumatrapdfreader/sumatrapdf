@@ -812,6 +812,7 @@ const customAI: Field[] = [
     "",
     "API key stored in this file. Provide a key here or in the variable named by ApiKeyEnv. Crash report settings omit this field",
   ).secret(),
+  field("UseCredentialManager", Bool, false, "use the Windows credential saved for this API endpoint").internal(),
   field("Model", Str, "", "model ID accepted by the provider"),
   field("Models", Str, "", "additional model IDs, comma-separated"),
   field(

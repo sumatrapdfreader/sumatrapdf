@@ -2,6 +2,10 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#if OS_WIN
+#include <wincred.h>
+#include "base/Crypto.h"
+#endif
 #include "base/File.h"
 #include "base/Http.h"
 #include "base/JsonParser.h"
@@ -393,11 +397,41 @@ struct APIEndpoint {
     TempStr key;
 };
 
+#if OS_WIN
+// One credential per settings profile. Replacing the endpoint replaces the
+// credential too. Store the exact endpoint digest in UserName so a settings
+// edit or a restored backup cannot send this key to a different endpoint.
+static TempStr CredentialDigestTemp(Str s) {
+    u8 digest[32];
+    CalcSHA2Digest(s, digest);
+    return str::MemToHexTemp(Str((const char*)digest, dimofi(digest)));
+}
+
+static WCHAR* CredentialTargetTemp() {
+    TempStr profile = path::NormalizeTemp(GetSettingsPathTemp());
+    return CWStrTemp(fmt("SumatraPDF/CustomAI/%s", CredentialDigestTemp(str::ToLowerInPlace(profile))));
+}
+
+static TempStr ReadAPIKeyTemp(Str url) {
+    PCREDENTIALW cred = nullptr;
+    if (!CredReadW(CredentialTargetTemp(), CRED_TYPE_GENERIC, 0, &cred)) {
+        return {};
+    }
+    TempStr key{};
+    if (cred->UserName && str::Eq(ToUtf8Temp(cred->UserName), CredentialDigestTemp(url))) {
+        key = str::DupTemp(Str((const char*)cred->CredentialBlob, (int)cred->CredentialBlobSize));
+    }
+    SecureZeroMemory(cred->CredentialBlob, cred->CredentialBlobSize);
+    CredFree(cred);
+    return key;
+}
+#endif
+
 // validates the CustomAI settings; error is set when it returns false
-static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
-    Str base = gSettings->customAI.baseURL;
+static bool ResolveAPIEndpoint(const CustomAI& settings, Str model, APIEndpoint& ep, Str& error) {
+    Str base = settings.baseURL;
     str::TrimWsBoth(base);
-    if (!ValidAPIURL(base, gSettings->customAI.allowInsecureHTTP)) {
+    if (!ValidAPIURL(base, settings.allowInsecureHTTP)) {
         error =
             str::Dup(StrL("Set CustomAI.BaseURL to a valid HTTPS API base URL. HTTP outside localhost requires "
                           "CustomAI.AllowInsecureHTTP = true and sends the API key and text unencrypted."));
@@ -407,8 +441,23 @@ static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
         error = str::Dup(StrL("Set CustomAI.Model to a model ID accepted by your provider."));
         return false;
     }
-    Str key = gSettings->customAI.apiKey;
-    Str env = gSettings->customAI.apiKeyEnv;
+    ep.url = ChatCompletionsURLTemp(base);
+    Str key = settings.apiKey;
+    Str env = settings.apiKeyEnv;
+    if (settings.useCredentialManager) {
+#if OS_WIN
+        key = ReadAPIKeyTemp(ep.url);
+        if (len(key) == 0) {
+            error = str::Dup(Tr("No Windows credential found for this URL. Enter an API key in Custom AI settings."));
+            return false;
+        }
+        env = {};
+#else
+        error = str::Dup(Tr(
+            "Windows credentials are unavailable. Set CustomAI.UseCredentialManager to false to use a local API key."));
+        return false;
+#endif
+    }
     if (len(env) > 0) {
         TempStr value = GetEnvVariableTemp(env);
         if (!str::IsEmptyOrWhiteSpace(value)) {
@@ -426,8 +475,97 @@ static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
             return false;
         }
     }
-    ep.url = ChatCompletionsURLTemp(base);
-    ep.key = str::DupTemp(key);
+    ep.key = key;
+    return true;
+}
+
+#if OS_WIN
+TempStr AIChatSavedAPIKeyTemp() {
+    const CustomAI& cfg = gSettings->customAI;
+    if (!cfg.useCredentialManager) {
+        return {};
+    }
+    Str base = cfg.baseURL;
+    str::TrimWsBoth(base);
+    return ReadAPIKeyTemp(ChatCompletionsURLTemp(base));
+}
+
+bool AIChatDeleteAPIKey() {
+    if (!len(AIChatSavedAPIKeyTemp())) {
+        return false;
+    }
+    // Stay in credential mode. Switching back to legacy authentication here
+    // could silently activate CUSTOM_AI_API_KEY after the next restart.
+    return CredDeleteW(CredentialTargetTemp(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+#endif
+
+static bool SameEndpoint(Str a, Str b) {
+    str::TrimWsBoth(a);
+    str::TrimWsBoth(b);
+    return str::Eq(ChatCompletionsURLTemp(a), ChatCompletionsURLTemp(b));
+}
+
+// Borrow the dialog's strings until the request or settings have copied them.
+CustomAI AIChatDraftSettings(Str name, Str base, Str model, Str input) {
+    CustomAI cfg = gSettings->customAI;
+    str::TrimWsBoth(name);
+    str::TrimWsBoth(base);
+    str::TrimWsBoth(model);
+    str::TrimWsBoth(input);
+    cfg.name = len(name) ? name : StrL("Custom AI");
+    cfg.model = model;
+    bool changed = !SameEndpoint(base, cfg.baseURL);
+    cfg.baseURL = base;
+    if (changed || len(input)) {
+        cfg.allowInsecureHTTP = false;
+        cfg.useCredentialManager = false;
+#if OS_WIN
+        cfg.apiKey = input;
+        cfg.apiKeyEnv = {};
+#else
+        cfg.apiKey = {};
+        cfg.apiKeyEnv = input;
+#endif
+    }
+    return cfg;
+}
+
+bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error) {
+    APIEndpoint ep;
+    if (!ResolveAPIEndpoint(settings, settings.model, ep, error)) {
+        return false;
+    }
+    CustomAI& dest = gSettings->customAI;
+    bool changed = !SameEndpoint(dest.baseURL, settings.baseURL);
+    if (saveKey) {
+#if OS_WIN
+        CREDENTIALW cred{};
+        cred.Type = CRED_TYPE_GENERIC;
+        cred.TargetName = CredentialTargetTemp();
+        cred.UserName = CWStrTemp(CredentialDigestTemp(ep.url));
+        cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        cred.CredentialBlob = (BYTE*)ep.key.s;
+        cred.CredentialBlobSize = (DWORD)len(ep.key);
+        if (cred.CredentialBlobSize > CRED_MAX_CREDENTIAL_BLOB_SIZE || !CredWriteW(&cred, 0)) {
+            error = str::Dup(Tr("Could not save the API key in Windows Credential Manager."));
+            return false;
+        }
+        dest.useCredentialManager = true;
+#else
+        dest.useCredentialManager = false;
+        str::ReplaceWithCopy(&dest.apiKeyEnv, settings.apiKeyEnv);
+#endif
+        str::FreePtr(&dest.apiKey);
+    }
+    if (changed) {
+        str::FreePtr(&dest.models);
+    }
+    dest.allowInsecureHTTP = settings.allowInsecureHTTP;
+    str::ReplaceWithCopy(&dest.name, settings.name);
+    str::ReplaceWithCopy(&dest.baseURL, settings.baseURL);
+    str::ReplaceWithCopy(&dest.model, settings.model);
+    ScheduleSaveSettings();
     return true;
 }
 
@@ -465,7 +603,7 @@ bool AIChatStartAPI(MainWindow* win, Str input, Str model) {
     }
     Str error;
     APIEndpoint ep;
-    if (!ResolveAPIEndpoint(model, ep, error)) {
+    if (!ResolveAPIEndpoint(gSettings->customAI, model, ep, error)) {
         return ReportAPIError(win, error);
     }
     // a conversation doesn't follow a change of endpoint or credentials
@@ -505,13 +643,13 @@ bool AIChatStartAPI(MainWindow* win, Str input, Str model) {
 
 // one-shot request without a panel. Reads gSettings, so call it on the UI thread;
 // the request keeps its own copies for AIChatRunAPIRequestSync on any thread.
-AIChatAPIRequest* AIChatNewAPIRequestSync(Str message, Str& error) {
+AIChatAPIRequest* AIChatNewAPIRequestSync(Str message, Str& error, const CustomAI* draft) {
     APIEndpoint ep;
-    Str model = gSettings->customAI.model;
-    if (!ResolveAPIEndpoint(model, ep, error)) {
+    const CustomAI& settings = draft ? *draft : gSettings->customAI;
+    if (!ResolveAPIEndpoint(settings, settings.model, ep, error)) {
         return nullptr;
     }
-    return NewAPIRequest(ep, model, {}, message, error);
+    return NewAPIRequest(ep, settings.model, {}, message, error);
 }
 
 // runs and releases a request from AIChatNewAPIRequestSync

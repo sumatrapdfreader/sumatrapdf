@@ -172,7 +172,10 @@ struct TranslateDlg {
 
 static TranslateDlg gTranslate;
 
+static void ShowTranslateSettings(void (*onSaved)() = nullptr);
+
 struct TranslateView {
+    static void OnSettings(TranslateView*, gp::Ctx*, const gp::ClickEvent*) { ShowTranslateSettings(); }
     static void OnTranslate(TranslateView* self, gpui::Ctx* cx, const gpui::ClickEvent*);
     static void OnClose(TranslateView* self, gpui::Ctx* cx, const gpui::ClickEvent*);
 };
@@ -194,6 +197,9 @@ static void TranslateToolShowResult();
 void CloseSelectionTranslateDialog() {
     if (!gTranslate.visible) {
         return;
+    }
+    if (CustomAISettingsIn(gTranslate.tw)) {
+        CloseCustomAISettings();
     }
     gTranslate.visible = false;
     if (gTranslate.tw) {
@@ -303,6 +309,14 @@ static void StartTranslation() {
         return;
     }
 
+    if (DlgEngine() == TranslateEngine::CustomAI && !IsEngineAvailable(TranslateEngine::CustomAI)) {
+        ShowTranslateSettings([] {
+            if (gTranslate.visible && DlgEngine() == TranslateEngine::CustomAI) {
+                StartTranslation();
+            }
+        });
+        return;
+    }
     TranslateEngine curEngine = ResolveEngine(DlgEngine());
     MaybeSaveTranslatePrefs(curEngine, srcLang, dstLang);
 
@@ -374,7 +388,7 @@ static void FillEngineSelect(TranslateEngine selected) {
     VecReset(gTranslate.engines);
     int selIdx = 0;
     for (TranslateEngine engine : gAllEngines) {
-        if (!IsEngineAvailable(engine)) {
+        if (!IsEngineAvailable(engine) && !(engine == TranslateEngine::CustomAI && CanConfigureCustomAI())) {
             continue;
         }
         if (engine == selected) {
@@ -477,13 +491,11 @@ static Str TranslateToolTitle() {
 
 // orig's Relayout(): the window keeps its size, or grows to what the content
 // needs once the result rows are shown
-static void TranslateToolShowResult() {
+static void GrowTranslateTool(Size want) {
     ToolWindow* tw = gTranslate.tw;
     if (!tw) {
         return;
     }
-    Size want = gTranslate.toolClient;
-    want.dy += kTrResultRowsDy;
     ToolWindowSetMinClient(tw, want);
     gp::Window* gw = ToolWindowGpui(tw);
     if (!gw) {
@@ -496,6 +508,20 @@ static void TranslateToolShowResult() {
     }
 }
 
+static void TranslateToolShowResult() {
+    Size want = gTranslate.toolClient;
+    want.dy += kTrResultRowsDy;
+    GrowTranslateTool(want);
+}
+
+static void ShowTranslateSettings(void (*onSaved)()) {
+    ShowCustomAISettings(gTranslate.win, gTranslate.tw, onSaved);
+    if (CustomAISettingsIn(gTranslate.tw)) {
+        // Leave room for four edits, key controls, test status and footer.
+        GrowTranslateTool(Size(std::max(gTranslate.toolClient.dx, 540), kTrBaseDy + kTrResultRowsDy));
+    }
+}
+
 static gp::El* TranslateToolBuild(MainWindow*, gp::Ctx* cx) {
     if (!gTranslate.visible || !gTranslate.tw) {
         return nullptr;
@@ -504,6 +530,9 @@ static gp::El* TranslateToolBuild(MainWindow*, gp::Ctx* cx) {
         gTranslateView = gp::EntityNewState<TranslateView>(cx->app);
     }
     gTranslate.ddEngine.PollChanged(cx->app);
+    if (CustomAISettingsIn(gTranslate.tw)) {
+        return CustomAISettingsBuild(gTranslate.win, cx);
+    }
     if (gTranslate.toolWantsFocus) {
         gTranslate.toolWantsFocus = false;
         gp::InputFocus(gTranslate.editSrcText, cx->app, cx->win);
@@ -556,6 +585,11 @@ static gp::El* TranslateToolBuild(MainWindow*, gp::Ctx* cx) {
     engineRow->Child(DlgFieldLabel(cx, Tr("Translate with"), labelDx));
     engineRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
         gTranslate.ddEngine.Build(cx, StrL("translate-engine"), gp::kFill, busy)));
+    if (DlgEngine() == TranslateEngine::CustomAI && CanConfigureCustomAI()) {
+        engineRow->Child(DlgGhostButton(cx, GStrL("translate-settings"), Tr("Settings..."),
+                                        gp::ListenTo(gTranslateView, &TranslateView::OnSettings),
+                                        gTranslate.translating));
+    }
     controls->Child(engineRow);
     gp::El* langRow = DlgFieldRow(cx);
     langRow->Child(DlgFieldLabel(cx, Tr("From:"), labelDx));
@@ -606,14 +640,18 @@ static bool TranslateToolOnCaptureKey(MainWindow*, gp::Ctx* cx, const gp::KeyEve
     if (!isEsc && !isCtrlW) {
         return false;
     }
-    CloseSelectionTranslateDialog();
+    if (CustomAISettingsIn(gTranslate.tw)) {
+        CloseCustomAISettings();
+    } else {
+        CloseSelectionTranslateDialog();
+    }
     return true;
 }
 
 // Enter is the default button's; a multi-line edit keeps it
 // (WindowBase::ActivateOnEnter)
 static bool TranslateToolOnKey(MainWindow*, gp::Ctx*, const gp::KeyEvent* ev) {
-    if (!gTranslate.visible || ev->vk != VK_RETURN || ev->ctrl || ev->alt) {
+    if (!gTranslate.visible || CustomAISettingsIn(gTranslate.tw) || ev->vk != VK_RETURN || ev->ctrl || ev->alt) {
         return false;
     }
     StartTranslation();
@@ -622,6 +660,9 @@ static bool TranslateToolOnKey(MainWindow*, gp::Ctx*, const gp::KeyEvent* ev) {
 }
 
 static void TranslateToolOnClosed(MainWindow*) {
+    if (CustomAISettingsIn(gTranslate.tw)) {
+        CloseCustomAISettings();
+    }
     gTranslate.tw = nullptr;
     CloseSelectionTranslateDialog();
 }
@@ -711,6 +752,11 @@ gp::El* SelectionTranslateDialogBuild(MainWindow* win, gp::Ctx* cx) {
     engineRow->Child(gp::TextEl(cx->a, ToGpui(Tr("Translate with")))->Font(13)->Fg(th.foreground));
     engineRow->Child(
         gp::Div(cx->a)->Flex1()->MinW(0)->Child(gTranslate.ddEngine.Build(cx, StrL("translate-engine"), gp::kFill)));
+    if (DlgEngine() == TranslateEngine::CustomAI && CanConfigureCustomAI()) {
+        engineRow->Child(DlgGhostButton(cx, GStrL("translate-settings"), Tr("Settings..."),
+                                        gp::ListenTo(gTranslateView, &TranslateView::OnSettings),
+                                        gTranslate.translating));
+    }
     body->Child(engineRow);
 
     gp::El* langRow = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->ItemsCenter()->Gap(6);

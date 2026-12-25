@@ -296,6 +296,7 @@ function sumatrapdf_files()
     "ChangeLanguageDialog.*",
     "ChangeScrollbarDialog.*",
     "ChangeThemeDialog.*",
+    "CustomAISettingsDialog.cpp",
     "CustomZoomDialog.*",
     "ConfigureViewDialog.*",
     "ConfigureViewCommon.*",

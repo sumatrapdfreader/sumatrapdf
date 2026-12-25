@@ -66,6 +66,13 @@ void NativeMsgBoxSetEnabled(bool enabled);
 // ng: a message box raised while a tool window of `win` is the active window
 // is drawn in that window (gui/ToolWindow.cpp asks for it and gives it keys)
 struct ToolWindow;
+
+bool CanConfigureCustomAI();
+void ShowCustomAISettings(MainWindow* win, ToolWindow* translate = nullptr, void (*onSaved)() = nullptr);
+bool CustomAISettingsIn(ToolWindow* tw);
+bool IsCustomAISettingsVisible();
+void CloseCustomAISettings();
+gpui::El* CustomAISettingsBuild(MainWindow* win, gpui::Ctx* cx);
 gpui::El* MsgBoxBuildInToolWindow(ToolWindow* tw, gpui::Ctx* cx);
 bool MsgBoxOnKeyInToolWindow(ToolWindow* tw, int vk, bool ctrl);
 

@@ -71,10 +71,16 @@ export async function testit(): Promise<void> {
       ["-appdata", directKey],
       { env: { ...process.env, SUMATRA_CUSTOM_AI_TEST_KEY: "" } },
     );
-    // Omit credentials so an accepted URL reaches key validation without contacting the LAN.
+    // Use a dummy fallback key only on loopback. Never contact the LAN.
     const missingKey = "CustomAI.ApiKey or set the environment variable named by CustomAI.ApiKeyEnv";
     for (const [name, url, setting, expected] of [
       ["missing-key", `http://127.0.0.1:${server.port}/v1`, "", missingKey],
+      [
+        "missing-credential",
+        `http://127.0.0.1:${server.port}/${crypto.randomUUID()}`,
+        "UseCredentialManager = true\n ApiKey = unused-file-key",
+        "Windows credential",
+      ],
       ["http-default", "http://192.168.31.209:3425/v1", "", "CustomAI.AllowInsecureHTTP"],
       ["http-enabled", "http://192.168.31.209:3425/v1", "AllowInsecureHTTP = true", missingKey],
       ["invalid-scheme", "ftp://example.org/v1", "AllowInsecureHTTP = true", "CustomAI.BaseURL"],

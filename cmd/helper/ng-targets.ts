@@ -1627,6 +1627,7 @@ export const targets: Target[] = [
       "src/ng/AIChatCommon.cpp",
       "src/ng/AIChatAPI.cpp",
       "src/ng/AIChatPanel.cpp",
+      "src/ng/CustomAISettingsDialog.cpp",
       "src/ng/AIChatPanelCommon.cpp",
       "src/ng/AIClaudeCode.cpp",
       "src/ng/AIGrokBuild.cpp",
