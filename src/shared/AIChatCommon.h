@@ -51,6 +51,7 @@ struct AIChatProcessLaunchResult {
 // updates flowing from a provider (reader thread or history parsing)
 // to the chat UI
 enum class AIChatUpdateType {
+    Progress,
     Text,
     Tool,
     Error,

@@ -56,6 +56,7 @@ void HexViewTest();
 void SumatraPDFWebTest();
 void HttpTransferTest();
 void RestrictedUseConfigTest();
+void CustomAIContextSettingsTest();
 void CrashReportSettingsTest();
 void ControlFrameActionTest();
 void OpenDdeCmdTest();
@@ -274,6 +275,7 @@ static void PageAspectViewTest() {
 
 void SumatraPDF_UnitTests() {
     RestrictedUseConfigTest();
+    CustomAIContextSettingsTest();
     CrashReportSettingsTest();
     ControlFrameActionTest();
     OpenDdeCmdTest();

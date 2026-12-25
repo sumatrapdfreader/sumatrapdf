@@ -225,7 +225,7 @@ CustomAI [
 	AllowInsecureHTTP = false
 	ApiKeyEnv = CUSTOM_AI_API_KEY
 	UseCredentialManager = false
-	IncludeCurrentPage = false
+	Context = none
 	BgColor = #ffffff
 ]
 

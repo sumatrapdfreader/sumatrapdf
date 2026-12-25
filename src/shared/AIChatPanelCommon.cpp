@@ -558,6 +558,14 @@ static void ApplyAIChatUpdate(MainWindow* win, AIChatProvider* p, AIChatUpdateDa
             st->chatLog.Append(StrL("flushBlock()\n"));
     }
     switch (data->updateType) {
+        case AIChatUpdateType::Progress:
+            if (st && st->apiRequest) {
+                str::ReplaceWithCopy(&st->apiProgress, data->text);
+                if (isActiveTab) {
+                    UpdateAIChatPanelForCurrentTab(win);
+                }
+            }
+            break;
         case AIChatUpdateType::Text:
             if (st && st->apiRequest) st->apiReply.Append(data->text);
             if (data->text) {

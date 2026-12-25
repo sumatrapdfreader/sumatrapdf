@@ -653,9 +653,16 @@ Str SerializeStruct(const StructInfo* info, const void* strct, Str prevData, Ser
     SquareTreeNode* root = ParseSquareTree(prevData);
     // Preserve unknown fields except for keys the caller has migrated.
     for (Str obsoleteKey = SeqStrFirst(obsoleteKeys); root && len(obsoleteKey); obsoleteKey = SeqStrNext(obsoleteKey)) {
+        SquareTreeNode* node = root;
+        Str key = obsoleteKey;
+        int dot = str::IndexOfChar(obsoleteKey, '.');
+        if (dot >= 0) {
+            node = root->GetChild(Str(obsoleteKey.s, dot));
+            key = Str(obsoleteKey.s + dot + 1, len(obsoleteKey) - dot - 1);
+        }
         int off = 0;
-        while (!str::IsNull(root->GetValue(obsoleteKey, &off))) {
-            root->RemoveDataAt(--off);
+        while (node && !str::IsNull(node->GetValue(key, &off))) {
+            node->RemoveDataAt(--off);
         }
     }
     SerializeStructRec(out, info, strct, root, opt);

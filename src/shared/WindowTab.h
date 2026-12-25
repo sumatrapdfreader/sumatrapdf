@@ -83,6 +83,11 @@ struct AIChatTabState {
     str::Builder apiMessages;
     str::Builder apiReply;
     Str apiIdentity;
+    AIContext apiContext = AIContext::Default;
+    Str apiRange;
+    Str apiProgress;
+    Str apiContextText;
+    int apiContextEngine = 0;
     bool apiFailed = false;
     void* process = nullptr;
     // the running turn, 0 if none: its updates are routed by this

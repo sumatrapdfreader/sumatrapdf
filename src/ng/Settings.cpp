@@ -388,22 +388,21 @@ static const FieldInfo gCustomAIFields[] = {
     {offsetof(CustomAI, useCredentialManager), SettingType::Bool, false, true},
     {offsetof(CustomAI, model), SettingType::String, (intptr_t)""},
     {offsetof(CustomAI, models), SettingType::String, (intptr_t)""},
-    {offsetof(CustomAI, includeCurrentPage), SettingType::Bool, false},
+    {offsetof(CustomAI, context), SettingType::String, (intptr_t)"none"},
     {offsetof(CustomAI, bgColor), SettingType::Color, (intptr_t)"#ffffff"},
 };
 static const StructInfo gCustomAIInfo = {
     sizeof(CustomAI),
     (u16)dimof(gCustomAIFields),
     gCustomAIFields,
-    "Name\0BaseURL\0AllowInsecureHTTP\0ApiKeyEnv\0ApiKey\0UseCredentialManager\0Model\0Models\0IncludeCurrentPage\0BgCo"
-    "lor",
+    "Name\0BaseURL\0AllowInsecureHTTP\0ApiKeyEnv\0ApiKey\0UseCredentialManager\0Model\0Models\0Context\0BgColor",
     "display name of the OpenAI-compatible chat provider\0OpenAI-compatible API base URL, such as "
     "https://api.deepseek.com/v1\0allow HTTP beyond localhost. HTTP sends the API key, chat and document text without "
     "encryption\0name of the environment variable holding the API key. A non-empty value takes precedence over "
     "ApiKey\0API key stored in this file. Provide a key here or in the variable named by ApiKeyEnv. Crash report "
     "settings omit this field\0use the Windows credential saved for this API endpoint\0model ID accepted by the "
-    "provider\0additional model IDs, comma-separated\0send the current page's text to the configured provider with "
-    "each question\0background color of the custom AI chat panel",
+    "provider\0additional model IDs, comma-separated\0text to send with each question: none or current page. Entire "
+    "document and page range are tab-only choices\0background color of the custom AI chat panel",
     false};
 static_assert(dimof(gCustomAIFields) == 10);
 

@@ -3,6 +3,14 @@
 
 constexpr int kAIChatProviderCount = 5;
 
+enum class AIContext {
+    None,
+    CurrentPage,
+    Document,
+    Range,
+    Default
+};
+
 enum class AIChatBackend {
     Claude,
     Grok,

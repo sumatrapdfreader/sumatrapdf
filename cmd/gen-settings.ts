@@ -816,10 +816,10 @@ const customAI: Field[] = [
   field("Model", Str, "", "model ID accepted by the provider"),
   field("Models", Str, "", "additional model IDs, comma-separated"),
   field(
-    "IncludeCurrentPage",
-    Bool,
-    false,
-    "send the current page's text to the configured provider with each question",
+    "Context",
+    Str,
+    "none",
+    "text to send with each question: none or current page. Entire document and page range are tab-only choices",
   ),
   field("BgColor", Color, "#ffffff", "background color of the custom AI chat panel"),
 ];

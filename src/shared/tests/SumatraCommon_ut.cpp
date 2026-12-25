@@ -94,6 +94,22 @@ void RestrictedUseConfigTest() {
     utassert(cfg.items[0].enabled && cfg.items[crashIdx].enabled);
 }
 
+void CustomAIContextSettingsTest() {
+    Str old = StrL("CustomAI [\n IncludeCurrentPage = true\n FutureField = preserved\n]\n");
+    Settings* settings = NewSettings(old);
+    utassert(str::Eq(settings->customAI.context, StrL("current page")));
+    Str saved = SerializeSettings(settings, old, SerializeOpt::All);
+    utassert(!str::Contains(saved, StrL("IncludeCurrentPage")));
+    utassert(str::Contains(saved, StrL("Context = current page")));
+    utassert(str::Contains(saved, StrL("FutureField = preserved")));
+    str::Free(saved);
+    DeleteSettings(settings);
+
+    settings = NewSettings(StrL("CustomAI [\n IncludeCurrentPage = true\n Context = none\n]\n"));
+    utassert(str::Eq(settings->customAI.context, StrL("none")));
+    DeleteSettings(settings);
+}
+
 void CrashReportSettingsTest() {
     Settings* settings =
         NewSettings(StrL("OnlineApiKey = test-web-key\nDefaultPasswords = test-password\n"

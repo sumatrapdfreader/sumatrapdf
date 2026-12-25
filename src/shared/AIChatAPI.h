@@ -1,6 +1,12 @@
 struct AIChatTabState;
 struct CustomAI;
 
+Str AIContextLabel(AIContext mode);
+AIContext GetAIContext(AIChatTabState* state);
+void SetAIContext(AIChatTabState* state, AIContext mode);
+void SetAIPageRange(AIChatTabState* state, Str range);
+TempStr AIChatStopLabel(AIChatTabState* state);
+
 #if OS_WIN
 TempStr AIChatSavedAPIKeyTemp();
 bool AIChatDeleteAPIKey();

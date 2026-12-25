@@ -654,9 +654,9 @@ struct CustomAI {
     Str model;
     // additional model IDs, comma-separated
     Str models;
-    // send the current page's text to the configured provider with each
-    // question
-    bool includeCurrentPage;
+    // text to send with each question: none or current page. Entire
+    // document and page range are tab-only choices
+    Str context;
     // background color of the custom AI chat panel
     ParsedColor bgColor;
 };

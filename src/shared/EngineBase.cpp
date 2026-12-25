@@ -967,6 +967,8 @@ bool EngineBase::Release() {
 }
 
 EngineBase::EngineBase() {
+    static AtomicInt nextId = 0;
+    instanceId = AtomicIntInc(&nextId);
     arena = ArenaNew();
     pageTextCache = new PageTextCache();
 }

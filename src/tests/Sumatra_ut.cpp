@@ -85,6 +85,7 @@ void PrintAdvancedDefaultsTest();
 void ParseFileArgsTest();
 void ParseCommandLineTest();
 void RestrictedUseConfigTest();
+void CustomAIContextSettingsTest();
 void CrashReportSettingsTest();
 void ControlFrameActionTest();
 void HexViewTest();
@@ -1186,6 +1187,7 @@ static void SumatraPDF_UnitTests() {
     StripGroupIconTest();
     OnlineURLAllowedTest();
     RestrictedUseConfigTest();
+    CustomAIContextSettingsTest();
     CrashReportSettingsTest();
     ControlFrameActionTest();
     HexViewTest();

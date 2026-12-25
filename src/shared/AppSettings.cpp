@@ -180,7 +180,7 @@ static bool MigrateDocumentColorsFollowThemeSetting(Str prefsData) {
     return false;
 }
 
-static constexpr SeqStrings kObsoleteSettings = "ShowMenubarWithTabs\0SidebarOnRight\0";
+static constexpr SeqStrings kObsoleteSettings = "ShowMenubarWithTabs\0SidebarOnRight\0CustomAI.IncludeCurrentPage\0";
 
 // 3.6 had only the ShowToolbar bools. Toolbar and Fullscreen.Toolbar have
 // defaults, so whether the file sets them has to be checked in the file (#6714).
@@ -1709,7 +1709,17 @@ void DeleteFavorite(Favorite* fav) {
 }
 
 Settings* NewSettings(Str data) {
-    return (Settings*)DeserializeStruct(&gSettingsInfo, data);
+    auto* settings = (Settings*)DeserializeStruct(&gSettingsInfo, data);
+    if (settings && str::ContainsI(data, StrL("IncludeCurrentPage"))) {
+        SquareTreeNode* root = ParseSquareTree(data);
+        auto* ai = root ? root->GetChild(StrL("CustomAI")) : nullptr;
+        if (ai && str::IsNull(ai->GetValue(StrL("Context"))) &&
+            str::EqI(ai->GetValue(StrL("IncludeCurrentPage")), StrL("true"))) {
+            str::ReplaceWithCopy(&settings->customAI.context, StrL("current page"));
+        }
+        delete root;
+    }
+    return settings;
 }
 
 // With file history turned off the only thing worth keeping about a file is a

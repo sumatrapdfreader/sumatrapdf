@@ -487,6 +487,7 @@ class EngineBase {
     Kind kind = nullptr;
 
     Arena* arena = nullptr;
+    int instanceId = 0;          // distinguish reopened documents even when the allocator reuses an address
     AtomicRefCount refCount = 1; // starts life as acquired
     // the default file extension for a document like
     // the currently loaded one (e.g. L".pdf")
