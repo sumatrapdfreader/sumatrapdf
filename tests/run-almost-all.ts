@@ -302,6 +302,7 @@ import { testit as refhoverFlushleft } from "./refhover-flushleft.ts";
 import { testit as autoReloadBackground } from "./auto-reload-background.ts";
 import { testit as sessionRestoreBrokenFile } from "./session-restore-broken-file.ts";
 import { testit as tabSwitchPresentation } from "./tab-switch-presentation.ts";
+import { testit as macFullscreenExit } from "./mac-fullscreen-exit.ts";
 import { testit as reloadKeepsFullscreenLayout } from "./reload-keeps-fullscreen-layout.ts";
 import { testit as fullscreenDisplayChange } from "./fullscreen-display-change.ts";
 import { testit as dpiDisplayChange } from "./dpi-display-change.ts";
@@ -1552,6 +1553,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["save-prompt-fails", savePromptFails],
   ["session-restore-broken-file", sessionRestoreBrokenFile],
   ["tab-switch-presentation", tabSwitchPresentation],
+  ["mac-fullscreen-exit", macFullscreenExit],
   ["reload-keeps-fullscreen-layout", reloadKeepsFullscreenLayout],
   ["fullscreen-display-change", fullscreenDisplayChange],
   ["dpi-display-change", dpiDisplayChange],

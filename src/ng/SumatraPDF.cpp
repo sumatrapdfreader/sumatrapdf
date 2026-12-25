@@ -6738,6 +6738,13 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdToggleFullscreen:
+#if OS_DARWIN
+            // in the green button's full screen this leaves it, as in other
+            // mac apps
+            if (!win->IsFullScreenOrPresentation() && AppShellExitNativeFullScreen(win)) {
+                break;
+            }
+#endif
             ToggleFullScreen(win);
             break;
 
