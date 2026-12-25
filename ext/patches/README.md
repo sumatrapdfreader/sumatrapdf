@@ -130,6 +130,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0127-pdfposter-percent-margin` | `poster -m 10%` overlaps the tiles by 10% of a tile, not 1% |
 | `0128-css-rgba-alpha` | the alpha of CSS `rgba()` is 0..1, not 0..255; opaque text was invisible |
 | `0129-css-import` | HTML / EPUB style sheets named by `@import` are loaded |
+| `0130-pdf-crop-box-without-area` | a `/CropBox` of `[0 0 0 0]` or off the paper is ignored; the page was blank and US Letter size |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

@@ -1,0 +1,53 @@
+pdf: a crop box without an area is no crop
+
+A /CropBox of [0 0 0 0], or one that misses the MediaBox, made the page US
+Letter and clipped all of its content. Use the MediaBox. (From the
+SumatraPDF Plus fork by dengxibo.)
+
+diff --git a/source/pdf/pdf-page.c b/source/pdf/pdf-page.c
+index 1cdd0a7030..56d91a1da6 100644
+--- a/source/pdf/pdf-page.c
++++ b/source/pdf/pdf-page.c
+@@ -772,6 +772,9 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
+ 		usedbox = fz_intersect_rect(mediabox, pdf_to_rect(ctx, obj));
+ 	}
+ 
++	/* SumatraPDF: a box without an area ([0 0 0 0]) is no crop: use the paper */
++	if (usedbox.x1 - usedbox.x0 < 1 || usedbox.y1 - usedbox.y0 < 1)
++		usedbox = mediabox;
+ 	if (fz_is_empty_rect(usedbox))
+ 		usedbox = fz_make_rect(0, 0, 612, 792);
+ 	usedbox.x0 = fz_min(usedbox.x0, usedbox.x1);
+@@ -808,6 +811,8 @@ pdf_page_obj_transform_box(fz_context *ctx, pdf_obj *pageobj, fz_rect *outbox, f
+ 		obj = pdf_dict_get_inheritable(ctx, pageobj, PDF_NAME(MediaBox));
+ 	cropbox = pdf_to_rect(ctx, obj);
+ 	cropbox = fz_intersect_rect(cropbox, mediabox);
++	if (cropbox.x1 - cropbox.x0 < 1 || cropbox.y1 - cropbox.y0 < 1)
++		cropbox = mediabox;
+ 	if (fz_is_empty_rect(cropbox))
+ 		cropbox = fz_make_rect(0, 0, 612, 792);
+ 	cropbox.x0 = fz_min(cropbox.x0, cropbox.x1);
+diff --git a/source/pdf/pdf-run.c b/source/pdf/pdf-run.c
+index f4a0922e17..d2b2e17618 100644
+--- a/source/pdf/pdf-run.c
++++ b/source/pdf/pdf-run.c
+@@ -91,9 +91,17 @@ pdf_run_annot_with_usage(fz_context *ctx, pdf_document *doc, pdf_page *page, pdf
+ static fz_rect pdf_page_cropbox(fz_context *ctx, pdf_page *page)
+ {
+ 	pdf_obj *obj = pdf_dict_get_inheritable(ctx, page->obj, PDF_NAME(CropBox));
++	fz_rect mediabox = pdf_dict_get_inheritable_rect(ctx, page->obj, PDF_NAME(MediaBox));
++	fz_rect cropbox, visible;
+ 	if (!obj)
+-		obj = pdf_dict_get_inheritable(ctx, page->obj, PDF_NAME(MediaBox));
+-	return pdf_to_rect(ctx, obj);
++		return mediabox;
++	cropbox = pdf_to_rect(ctx, obj);
++	/* SumatraPDF: as in pdf_page_obj_transform_box(), a crop box without an
++	 * area is no crop; clipping to it left the page blank */
++	visible = fz_intersect_rect(cropbox, mediabox);
++	if (visible.x1 - visible.x0 < 1 || visible.y1 - visible.y0 < 1)
++		return mediabox;
++	return cropbox;
+ }
+ 
+ static fz_rect pdf_page_mediabox(fz_context *ctx, pdf_page *page)
