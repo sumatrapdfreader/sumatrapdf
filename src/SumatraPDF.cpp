@@ -4825,7 +4825,6 @@ void LoadModelIntoTab(WindowTab* tab) {
     StripGroupOnSelected(win, tab);
     ReadingAutoScrollHideBar(win);
     CloseMeasurement(win);
-    ExitContentEdit(win);
     ReadingBarCancelDrag(win);
     // Document content is about to change; drop any page-element / about-page tip
     // so it cannot linger over the new document.
@@ -4836,10 +4835,11 @@ void LoadModelIntoTab(WindowTab* tab) {
     StopSelectTextWithKeyboard(win);
     // the tab bar already selected tab but win->ctrl is still the outgoing
     // document; keep CurrentTab() matching win->ctrl until that document is
-    // closed (paints, toolbar updates from cancelled placement)
+    // closed (paints, toolbar updates from cancelled placement or content edit)
     if (win->ctrl) {
         win->currentTabTemp = FindTabByController(win->ctrl);
     }
+    ExitContentEdit(win);
     CloseConfigureView(win);
     if (gSettings->lazyLoading && win->ctrl && !tab->ctrl && !tab->IsNonDocumentTab() &&
         tab->loadState == WindowTab::LoadState::None) {

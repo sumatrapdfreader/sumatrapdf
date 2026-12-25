@@ -382,6 +382,7 @@ import { testit as formJsNoStderr } from "./form-js-no-stderr.ts";
 import { testit as closeTabDuringPlacement } from "./close-tab-during-placement.ts";
 import { testit as migrateTabDuringPlacement } from "./migrate-tab-during-placement.ts";
 import { testit as closeTabDuringContentEdit } from "./close-tab-during-content-edit.ts";
+import { testit as switchTabDuringContentEdit } from "./switch-tab-during-content-edit.ts";
 import { testit as toggleZoomFailedTab } from "./toggle-zoom-failed-tab.ts";
 import { testit as restoreChmMissingTab } from "./restore-chm-missing-tab.ts";
 import { testit as restoreSessionCloseReentry } from "./restore-session-close-reentry.ts";
@@ -873,6 +874,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["close-tab-during-placement", closeTabDuringPlacement],
   ["migrate-tab-during-placement", migrateTabDuringPlacement],
   ["close-tab-during-content-edit", closeTabDuringContentEdit],
+  ["switch-tab-during-content-edit", switchTabDuringContentEdit],
   ["app-unit-tests", appUnitTests],
   parallelTest("jbig2-resize-overflow"),
   // Start the CLI tests with the most work before shorter worker jobs.
