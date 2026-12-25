@@ -18,8 +18,45 @@ Chinese-community fork "Sumatra PDF Plus", GPLv3, same license as upstream).
   their base predates recent gen-code.ts changes, so **regenerate, never take their
   generated `Settings.h/cpp`, `Commands.h/cpp` diffs verbatim**.
 
-**Last reviewed commit on `plus/main`: `c8387b1bb`** ("Bump to 3.7.18…", 2026-07-26).
+**Last reviewed commit on `plus/main`: `428407f303`** ("Release SumatraPDF Plus 3.7.180", 2026-12-26).
 Update this marker after every review pass.
+
+### Review pass 2026-12-25 (`c8387b1bb` → `428407f303`, 430 commits)
+
+Triaged from commit messages and release notes; only the diffs of likely generic
+fixes were read. Most commits are mixed "Release 3.7.x" commits.
+
+**Ported this pass:**
+
+- `f6ae2201` (part) CSS `rgba()` alpha is 0..1; `@import` loads its sheet (own
+  loader, also for `<style>`)
+- `a717971f` (part) a `/CropBox` without an area falls back to the `/MediaBox`
+- `558c4b70` (part) Ctrl+wheel steps one `ZoomLevels` level per notch, not per message
+- `c1f80207` (part) dropped paths longer than `MAX_PATH`; their open dialog hook isn't
+  needed, we use `IFileOpenDialog`
+
+**Already fine in master:** log / arena growth crash (`16bd9f4f`), `BS` errors on text
+markup (`d6b3f6ac`), image width percentages applied twice (`51a0bb44`), wheel-up page
+turn in continuous view (`2c1ce458`).
+
+**Needs a test file:**
+
+- `882a24b0` prefer the built-in Symbol font for matrix brackets
+- `ea047261` line breaks in CJK free text use the rich (HTML) layout
+
+**Not checked against master:**
+
+- `b6df627e` Ctrl+S crash while the annotation sidebar is open
+- `3fe1ebc7` hidden window after cancelling quit with unsaved annotations
+- `ce047665` / `6ea44e67` taskbar covers fullscreen
+- `d9b6a9fe` reload a changed file when it is opened again
+- `b7249bfc` / `f0df716b` / `49f20f15` resize and page number flicker
+
+**Product decisions:** DOCX rendering (their `office.c` grew by ~6,600 lines), remove PDF
+permissions, export pages as images, locate the current chapter, limit on open documents.
+
+**Skip:** branding and update feed, OCR stack, AI bookmarks, online voices, Chinese
+dictionary and official-document rules, dark mode image heuristics, dialog / icon polish.
 
 ### Review pass 2026-07-26 (`37bba7a39` → `c8387b1bb`, 90 commits)
 
