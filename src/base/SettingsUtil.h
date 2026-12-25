@@ -85,6 +85,6 @@ enum class SerializeOpt {
 
 bool ParseSettingBool(Str value);
 Str SerializeStruct(const StructInfo* info, const void* strct, Str prevData = {}, SerializeOpt opt = SerializeOpt::All,
-                    Str obsoleteKey = {});
+                    SeqStrings obsoleteKeys = {});
 void* DeserializeStruct(const StructInfo* info, Str data, void* strct = nullptr);
 void FreeStruct(const StructInfo* info, void* strct);

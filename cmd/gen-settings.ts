@@ -1957,11 +1957,11 @@ const globalPrefs: Field[] = [
       "the sidebar showing page thumbnails",
   ).ver("3.7"),
   field(
-    "SidebarOnRight",
+    "SidebarOnOppositeSide",
     Bool,
     false,
-    "if true, put the bookmarks / favorites sidebar on the right of the window " +
-      "(left is the default; right-to-left UI languages already put it on the right)",
+    "if true, move the sidebar to the opposite side of the window. " +
+      "The default is left for left-to-right languages and right for right-to-left languages.",
   ).ver("3.7"),
   field(
     "SidebarAutoHide",
@@ -2886,7 +2886,7 @@ const globalPrefsLayout = [
   "ShowToc",
   "AlwaysShowSidebar",
   "ShowThumbnailsIfNoToc",
-  "SidebarOnRight",
+  "SidebarOnOppositeSide",
   "SidebarAutoHide",
   "SidebarWindowSize",
   "ShowLinks",

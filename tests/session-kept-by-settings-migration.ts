@@ -10,7 +10,7 @@ import { killAndWait, launchControlled } from "./win-automation.ts";
 
 const name = "session-kept-by-settings-migration";
 
-// ShowMenubarWithTabs is a dropped setting: its presence is what migrates
+// Both obsolete keys should be removed during the same startup migration.
 function seedSettings(path: string, pdf: string): void {
   writeFileSync(
     path,
@@ -21,6 +21,7 @@ RememberOpenedFiles = true
 ReuseInstance = false
 UseTabs = true
 ShowMenubarWithTabs = false
+SidebarOnRight = true
 SessionData [
   [
     TabStates [
@@ -67,7 +68,11 @@ export async function testit(): Promise<void> {
   }
 
   const text = readFileSync(settings, "utf8");
-  if (text.includes("ShowMenubarWithTabs")) {
+  if (
+    text.includes("ShowMenubarWithTabs") ||
+    text.includes("SidebarOnRight") ||
+    !text.includes("SidebarOnOppositeSide = true")
+  ) {
     throw new Error(`${name}: the settings were not migrated`);
   }
   const session = text.slice(text.indexOf("SessionData ["));

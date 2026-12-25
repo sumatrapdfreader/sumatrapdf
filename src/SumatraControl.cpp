@@ -217,7 +217,7 @@ void ControlToggleFullScreen(MainWindow* win) {
     ToggleFullScreen(win, false);
 }
 
-// Reports sidebar vs canvas client x positions so tests can check SidebarOnRight.
+// Reports sidebar vs canvas client x positions so tests can check SidebarOnOppositeSide.
 static TempStr SidebarLayoutResultTemp(int* exitCodeOut) {
     str::Builder out;
     auto finish = [&](Str msg, int code) -> TempStr {
@@ -241,10 +241,12 @@ static TempStr SidebarLayoutResultTemp(int* exitCodeOut) {
         if (!hwnd || !HwndIsVisible(hwnd)) {
             return -1;
         }
-        return HwndScreenToClient(win->hwndFrame, HwndWindowRect(hwnd).TL()).x;
+        // Report the physical left edge in either UI direction, as ng does.
+        Rect frame = HwndMapLtrClientRectToScreen(win->hwndFrame, HwndClientRect(win->hwndFrame));
+        return HwndWindowRect(hwnd).x - frame.x;
     };
 
-    bool pref = gSettings && gSettings->sidebarOnRight;
+    bool pref = gSettings && gSettings->sidebarOnOppositeSide;
     HWND top = win->sidebarTop ? win->sidebarTop->hwnd : nullptr;
     HWND bottom = win->sidebarBottom ? win->sidebarBottom->hwnd : nullptr;
     bool topVis = top && HwndIsVisible(top);

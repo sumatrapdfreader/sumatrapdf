@@ -1235,7 +1235,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, showToc), SettingType::Bool, true},
     {offsetof(Settings, alwaysShowSidebar), SettingType::Bool, false},
     {offsetof(Settings, showThumbnailsIfNoToc), SettingType::Bool, false},
-    {offsetof(Settings, sidebarOnRight), SettingType::Bool, false},
+    {offsetof(Settings, sidebarOnOppositeSide), SettingType::Bool, false},
     {offsetof(Settings, sidebarAutoHide), SettingType::Bool, false},
     {offsetof(Settings, sidebarWindowSize), SettingType::String, (intptr_t)"keep", false, false,
      gEnumSettingsSidebarWindowSize, nullptr},
@@ -1422,27 +1422,27 @@ const StructInfo gSettingsInfo = {
     "PageNumberInTabs\0ShowHomePageReadingProgress\0ShowChaptersInEbooks\0ShowTips\0CustomColors\0ShowToolbar\0Toolbar"
     "\0ToolbarPosition\0PageInfoLocation\0ReadingProgressBarDy\0SearchUIFloating\0ShowFavorites\0SidebarBottomView\0Sho"
     "wSidebarMiddle\0SortFavoritesByName\0FavoritesManualOrder\0ShowToc\0AlwaysShowSidebar\0ShowThumbnailsIfNoToc\0Side"
-    "barOnRight\0SidebarAutoHide\0SidebarWindowSize\0ShowLinks\0ShowDocumentErrors\0HighlightFormFields\0ClickEdgeToTur"
-    "nPage\0DisableLinks\0MouseMode\0ExplorerQuickLook\0RememberViewOffsetOnPageTurn\0PreviousPageAtBottom\0MouseWheelT"
-    "urnsPage\0InvertMouseWheel\0ScrollEdgeTurnsPage\0ShowDocumentFocusIndicator\0ShowAnnotationNotification\0ShowAnnot"
-    "ationWindowOnOpen\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNumbers\0TocWrapText\0AutoGener"
-    "ateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSinglePage\0SmoothScroll\0ScrollLine"
-    "Amount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDestinationZoom\0HighlightLinkDes"
-    "tination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId"
-    "\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0R"
-    "eadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0"
-    "Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomL"
-    "ayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UiScalePercent\0UIFontSize\0DisableAntiAlias"
-    "\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolb"
-    "ar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidthPercent"
-    "\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0"
-    "\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0Transl"
-    "ateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscree"
-    "n\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDe"
-    "tectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0Annotat"
-    "ionsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWindow"
-    "Pos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0"
-    "CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "barOnOppositeSide\0SidebarAutoHide\0SidebarWindowSize\0ShowLinks\0ShowDocumentErrors\0HighlightFormFields\0ClickEd"
+    "geToTurnPage\0DisableLinks\0MouseMode\0ExplorerQuickLook\0RememberViewOffsetOnPageTurn\0PreviousPageAtBottom\0Mous"
+    "eWheelTurnsPage\0InvertMouseWheel\0ScrollEdgeTurnsPage\0ShowDocumentFocusIndicator\0ShowAnnotationNotification\0Sh"
+    "owAnnotationWindowOnOpen\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNumbers\0TocWrapText\0Au"
+    "toGenerateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSinglePage\0SmoothScroll\0Scr"
+    "ollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDestinationZoom\0Highlight"
+    "LinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloud"
+    "VoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScrollS"
+    "peed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqual"
+    "Width\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0Toolbar"
+    "CustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UiScalePercent\0UIFontSize\0DisableAn"
+    "tiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0Selecti"
+    "onToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidth"
+    "Percent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0Grok"
+    "Build\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang"
+    "\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0F"
+    "ullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0"
+    "\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos"
+    "\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0H"
+    "elpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0Pro"
+    "pWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu, PostScript or DVI file uses page "
     "1 — taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content or percent like 100%\0if "
@@ -1512,8 +1512,8 @@ const StructInfo gSettingsInfo = {
     "added at the end; set by moving a favorite there, cleared by Sort By Name\0if true, show the table of contents "
     "(Bookmarks) sidebar when the document has one\0if true, every document with bookmarks opens with the Bookmarks "
     "sidebar, even one that was closed with it hidden\0if true, a document without bookmarks (and with more than one "
-    "page) opens with the sidebar showing page thumbnails\0if true, put the bookmarks / favorites sidebar on the right "
-    "of the window (left is the default; right-to-left UI languages already put it on the right)\0if true, the "
+    "page) opens with the sidebar showing page thumbnails\0if true, move the sidebar to the opposite side of the "
+    "window. The default is left for left-to-right languages and right for right-to-left languages.\0if true, the "
     "bookmarks / favorites sidebar takes no space: it slides over the document when the mouse reaches the window's "
     "edge and hides when the mouse leaves it\0what showing / hiding the bookmarks / favorites sidebar does to the "
     "window: keep (the window keeps its size and position, the document area shrinks), or grow (the window grows by "

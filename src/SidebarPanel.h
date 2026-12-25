@@ -30,6 +30,7 @@ struct SidebarPanel {
     UINT_PTR subclassId = 0;
     // VBox(header, view); the view's layout isn't owned, it's the window's
     VBox* layout = nullptr;
+    HBox* header = nullptr;
     VirtRoot* root = nullptr;
     VirtIconButton* viewBtns[kSidebarViewCount]{};
     VirtCloseButton* closeBtn = nullptr;
@@ -54,6 +55,7 @@ void HideSidebarView(MainWindow*, SidebarView);
 void FocusSidebarPanel(SidebarPanel*);
 HWND SidebarPanelFocusHwnd(SidebarPanel*);
 bool SidebarPanelHasFocus(SidebarPanel*);
+void UpdateSidebarPanelsRtl(MainWindow*, bool rtl);
 void UpdateSidebarPanelsText(MainWindow*);
 void UpdateSidebarPanelsDpi(MainWindow*, int dpi);
 void UpdateSidebarPanelsIcons(MainWindow*);

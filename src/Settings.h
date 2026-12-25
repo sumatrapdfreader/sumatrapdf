@@ -1488,10 +1488,10 @@ struct Settings {
     // if true, a document without bookmarks (and with more than one page)
     // opens with the sidebar showing page thumbnails
     bool showThumbnailsIfNoToc;
-    // if true, put the bookmarks / favorites sidebar on the right of the
-    // window (left is the default; right-to-left UI languages already put
-    // it on the right)
-    bool sidebarOnRight;
+    // if true, move the sidebar to the opposite side of the window. The
+    // default is left for left-to-right languages and right for
+    // right-to-left languages.
+    bool sidebarOnOppositeSide;
     // if true, the bookmarks / favorites sidebar takes no space: it slides
     // over the document when the mouse reaches the window's edge and hides
     // when the mouse leaves it

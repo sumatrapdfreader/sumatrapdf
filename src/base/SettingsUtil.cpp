@@ -644,14 +644,15 @@ static void* DeserializeStructRec(const StructInfo* info, SquareTreeNode* node, 
     return base;
 }
 
-Str SerializeStruct(const StructInfo* info, const void* strct, Str prevData, SerializeOpt opt, Str obsoleteKey) {
+Str SerializeStruct(const StructInfo* info, const void* strct, Str prevData, SerializeOpt opt,
+                    SeqStrings obsoleteKeys) {
     str::Builder out;
     // UTF-8 BOM and CRLF. Windows 7 Notepad only breaks lines on CRLF and
     // only treats the file as UTF-8 when a BOM is present (issue #6264).
     out.Append(StrL(kUtf8Bom));
     SquareTreeNode* root = ParseSquareTree(prevData);
-    // Preserve unknown fields, except for a key the caller has migrated.
-    if (root && len(obsoleteKey) > 0) {
+    // Preserve unknown fields except for keys the caller has migrated.
+    for (Str obsoleteKey = SeqStrFirst(obsoleteKeys); root && len(obsoleteKey); obsoleteKey = SeqStrNext(obsoleteKey)) {
         int off = 0;
         while (!str::IsNull(root->GetValue(obsoleteKey, &off))) {
             root->RemoveDataAt(--off);
