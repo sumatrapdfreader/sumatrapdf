@@ -201,6 +201,7 @@ bool DisplayModel_UnitTestZoomFallback();
 bool EngineEbook_UnitTestUrlLink();
 bool DisplayModel_UnitTestFreePanFirstPage();
 bool DocController_UnitTestDestroyHook();
+bool AdvancedSettings_UnitTestPolicyEdits();
 bool Commands_UnitTestIdLimit();
 bool PathFromFileUriTemp(Str uri, TempStr* pathOut, Str* fragmentOut);
 
@@ -1780,6 +1781,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(EngineEbook_UnitTestUrlLink());
     utassert(DisplayModel_UnitTestFreePanFirstPage());
     utassert(DocController_UnitTestDestroyHook());
+    utassert(AdvancedSettings_UnitTestPolicyEdits());
     utassert(Commands_UnitTestIdLimit());
     ReadAloudHighlight_UnitTests();
 #endif

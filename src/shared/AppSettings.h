@@ -81,7 +81,11 @@ struct SettingField {
     const FieldInfo* field = nullptr;
     int offset = 0;
 };
-void CollectSettingFields(Vec<SettingField>& out);
+void CollectSettingFields(Vec<SettingField>& out, bool forPolicy = false);
+TempStr EnforcedSettingsPathTemp();
+bool IsSettingEnforced(int offset);
+bool IsSettingEnforced(const void* field);
+void RestoreEnforcedSettings();
 u8* SettingFieldPtr(int offset);
 
 FileState* NewFileState(Str);

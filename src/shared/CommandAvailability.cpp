@@ -2,6 +2,9 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#if OS_WIN
+#include "base/Win.h"
+#endif
 
 #include "gui/UIModels.h"
 
@@ -51,6 +54,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdAdvancedSettings,
     CmdOpenSettingsFile,
     CmdConfigureRestrictedUse,
+    CmdConfigureEnforcedSettings,
     CmdChangeLanguage,
     CmdCustomizeToolbar,
     CmdManageStamps,
@@ -149,6 +153,7 @@ static const i32 gHiddenOnWasm[] = {
     CmdOcrLanguageSetup,
     CmdDebugShowCrashMiniDumps,
     CmdConfigureRestrictedUse,
+    CmdConfigureEnforcedSettings,
     // there's one file picker here, the browser's
     CmdToggleFilePicker,
     CmdOpenFileWithSumatraFilePicker,
@@ -506,7 +511,50 @@ bool CmdWorksWithoutDocument(int cmdId) {
     return CmdIdInList(cmdId, gNoDocWhitelist);
 }
 
+// Shared by menu/palette filtering and dispatch (including shortcuts).
+bool CommandChangesEnforcedSetting(int cmdId) {
+    if (!gSettings) {
+        return false;
+    }
+    switch (cmdId) {
+        case CmdToggleMenuBar:
+            return IsSettingEnforced(&gSettings->showMenubar);
+        case CmdToggleLineWeights:
+            return IsSettingEnforced(&gSettings->showLineWeights);
+        case CmdSetMouseMode:
+            return IsSettingEnforced(&gSettings->mouseMode);
+        case CmdChangeLanguage:
+            return IsSettingEnforced(&gSettings->uiLanguage);
+        case CmdSetDocumentColorsFollowTheme:
+            return IsSettingEnforced(&gSettings->documentColorsFollowTheme);
+        case CmdToggleLinks:
+            return IsSettingEnforced(&gSettings->showLinks);
+        case CmdToggleDisableLinks:
+            return IsSettingEnforced(&gSettings->disableLinks);
+        case CmdToggleHighlightFormFields:
+            return IsSettingEnforced(&gSettings->highlightFormFields);
+        case CmdToggleHoverPreview:
+            return IsSettingEnforced(&gSettings->citationHoverDelay);
+        case CmdSetInverseSearch:
+            return IsSettingEnforced(&gSettings->inverseSearchCmdLine);
+        case CmdChangeTheme:
+        case CmdSetTheme:
+        case CmdToggleLightDarkTheme:
+            return IsSettingEnforced(&gSettings->theme);
+        case CmdToggleToolbar:
+        case CmdSetToolbarMode:
+            return IsSettingEnforced(&gSettings->toolbar);
+        case CmdToggleToolbarShowReadAloud:
+            return IsSettingEnforced(&gSettings->toolbarShowReadAloud);
+        default:
+            return false;
+    }
+}
+
 CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, CommandSurface surface) {
+    if (CommandChangesEnforcedSetting(cmdId)) {
+        return CommandVisibility::Hide;
+    }
 #if !OS_WIN
     if (cmdId == CmdToggleCaption) {
         return CommandVisibility::Hide;
@@ -519,6 +567,15 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
 #endif
     if (cmdId <= CmdFirst) {
         return CommandVisibility::Hide;
+    }
+    if (cmdId == CmdConfigureEnforcedSettings) {
+#if OS_WIN && !defined(SUMATRA_NG)
+        if (!IsProcessAdmin() || !CanAccessDisk() || !HasPermission(Perm::SavePreferences)) {
+            return CommandVisibility::Hide;
+        }
+#else
+        return CommandVisibility::Hide;
+#endif
     }
     if (cmdId == CmdInstallPortable) {
 #if OS_WIN

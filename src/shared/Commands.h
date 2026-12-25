@@ -467,8 +467,9 @@ enum {
     CmdGoToNextAnnotation = 663,
     CmdGoToPrevAnnotation = 664,
     CmdPdfRemovePermissions = 665,
+    CmdConfigureEnforcedSettings = 666,
 
-    CmdLast = 665,
+    CmdLast = 666,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

@@ -4036,6 +4036,7 @@ void UpdateSettings(const Flags& i) {
             gSettings->comicBookUI.cbxMangaMode = str::EqI(StrL("true"), param) || str::Eq(StrL("1"), param);
         }
     }
+    RestoreEnforcedSettings();
 }
 
 static void AddUniquePageNo(Vec<int>& pageNos, int pageNo) {

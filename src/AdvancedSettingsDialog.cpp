@@ -14,6 +14,7 @@
 #include "gui/Dpi.h"
 #include "base/UITask.h"
 #include "base/SettingsUtil.h"
+#include "base/SquareTreeParser.h"
 
 #include "gui/UIModels.h"
 #include "gui/Layout.h"
@@ -108,6 +109,10 @@ struct AdvancedSettingsWnd : WindowBase {
     PlatformFont* fontBold = nullptr;
     MainWindow* win = nullptr;
 
+    bool policyEditor = false;
+    Str policyData;
+    bool SavePolicy(bool removeFile);
+
     // the list, the help strip, the hints and the buttons are virtual
     // controls; the filter and the in-place editors are real HWNDs
     Edit* editFilter = nullptr;
@@ -128,8 +133,9 @@ struct AdvancedSettingsWnd : WindowBase {
     VirtText* unsavedText = nullptr;
     Edit* editValue = nullptr;         // in-place value editor, created on demand
     DropDown* dropDownValue = nullptr; // in-place enum editor, created on demand
-    Str dropDownOrigVal;               // value before the drop-down opened (owned), for Esc
-    int editItemIdx = -1;              // index into items of the setting being edited
+    bool dropDownOrigEnforced = false;
+    Str dropDownOrigVal;  // value before the drop-down opened (owned), for Esc
+    int editItemIdx = -1; // index into items of the setting being edited
     // Create/show/focus of the in-place editor can re-enter CancelEditValue
     // (filter EN_CHANGE, selection change) while the local editor pointer is
     // still in use — that was a heap UAF (CloseEnumEdit delete). While set,
@@ -166,7 +172,7 @@ struct AdvancedSettingsWnd : WindowBase {
     int FooterMinDx(bool withHints);
     void FitFooter(int clientDx);
     void UpdateHints();
-    void NoteItemEdited(SettingItem* item);
+    void NoteItemEdited(SettingItem* item, bool enforceChange = true);
     void DrawListBoxItem(VirtListBox::DrawItemEvent* ev);
     void ActivateItem(int lbIdx);
     void OnItemDoubleClicked(Point);
@@ -201,6 +207,7 @@ struct AdvancedSettingsWnd : WindowBase {
 static AdvancedSettingsWnd* gAdvancedSettingsWnd = nullptr;
 
 AdvancedSettingsWnd::~AdvancedSettingsWnd() {
+    str::Free(policyData);
     // editFilter, listBox and commentText are added to the layout; VBox owns
     // and deletes its children, and the base WindowBase::~WindowBase() deletes `layout`, so
     // they must not be deleted here (doing so is a double-free). editValue and
@@ -271,7 +278,15 @@ void AdvancedSettingsWnd::OnSelectionChanged() {
         return;
     }
     SettingItem* item = model->ItemAt(lbSel);
-    commentText->SetText(item ? item->comment : Str(""));
+    if (item && item->enforced && !policyEditor) {
+        commentText->SetText(fmt("%s %s", Tr("Managed by your administrator."), item->comment));
+    } else {
+        commentText->SetText(item ? item->comment : Str(""));
+    }
+    if (policyEditor && btnOpenSettingsFile) {
+        btnOpenSettingsFile->SetText(item && item->enforced ? Tr("Release") : Tr("Enforce"));
+        btnOpenSettingsFile->SetIsEnabled(item != nullptr);
+    }
     helpName->SetText(item ? item->name : Str(""));
     helpDefault->SetText(item ? Str(AdvSettingsDefaultTemp(item)) : Str(""));
     if (layout) {
@@ -395,7 +410,10 @@ void AdvancedSettingsWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     // Weight distinguishes customized values even in high contrast. The dot
     // below marks an unsaved edit, including a reset to the default.
     TempStr val = FormatSettingValueTemp(item);
-    bool customized = SettingDiffersFromDefault(item);
+    if (item->enforced) {
+        val = fmt("%s  %s", Tr("Enforced"), val);
+    }
+    bool customized = policyEditor ? item->enforced : SettingDiffersFromDefault(item);
     if (customized) {
         font = fontBold;
     }
@@ -559,6 +577,7 @@ void AdvancedSettingsWnd::BeginEditEnum(int idx) {
     c->onCloseUp = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnEnumDropDownClosed>(this);
     dropDownValue = c;
     editItemIdx = idx;
+    dropDownOrigEnforced = item->enforced;
     str::ReplaceWithCopy(&dropDownOrigVal, item->strVal);
     SetWindowPos(c->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_SHOWWINDOW);
     HwndSetFocus(c->hwnd);
@@ -648,7 +667,9 @@ void AdvancedSettingsWnd::OnEnumSelectionChanged() {
         str::ReplaceWithCopy(&item->strVal, Str(item->enumValues[sel]));
         NoteItemEdited(item);
         // browsing the list with the arrow keys previews each value in turn
-        PreviewSettingChange(item);
+        if (!policyEditor) {
+            PreviewSettingChange(item);
+        }
         listBox->Invalidate();
     }
     KeepFocus();
@@ -691,8 +712,11 @@ void AdvancedSettingsWnd::CloseEnumEdit(bool keepValue) {
     if (!keepValue) {
         SettingItem* item = items[editItemIdx];
         str::ReplaceWithCopy(&item->strVal, dropDownOrigVal);
-        NoteItemEdited(item);
-        PreviewSettingChange(item);
+        item->enforced = dropDownOrigEnforced;
+        NoteItemEdited(item, false);
+        if (!policyEditor) {
+            PreviewSettingChange(item);
+        }
     }
     editItemIdx = -1;
     delete tmp;
@@ -726,7 +750,9 @@ void AdvancedSettingsWnd::CommitEditValue() {
             break;
     }
     NoteItemEdited(item);
-    PreviewSettingChange(item);
+    if (!policyEditor) {
+        PreviewSettingChange(item);
+    }
     CancelEditValue();
     listBox->Invalidate();
 }
@@ -736,7 +762,7 @@ void AdvancedSettingsWnd::CommitEditValue() {
 // happens on double-click or Enter.
 void AdvancedSettingsWnd::ActivateItem(int lbIdx) {
     SettingItem* item = model->ItemAt(lbIdx);
-    if (!item) {
+    if (!item || (!policyEditor && IsSettingEnforced(item->fieldOffset))) {
         return;
     }
     if (item->type == SettingType::Bool) {
@@ -763,7 +789,7 @@ void AdvancedSettingsWnd::ApplyChangesAndSave() {
     SettingsApplyState before = GetSettingsApplyState();
     bool didChange = false;
     for (SettingItem* item : items) {
-        if (!item->changed) {
+        if (!item->changed || IsSettingEnforced(item->fieldOffset)) {
             continue;
         }
         didChange = true;
@@ -819,12 +845,112 @@ void OpenSettingsFileInEditor() {
     LaunchFileIfExists(path);
 }
 
+static void SerializePolicyEdits(str::Builder& out, Str data, const Vec<SettingItem*>& items) {
+    // Preserve unrecognized keys (e.g. from a newer build) and unedited values.
+    SquareTreeNode* root = ParseSquareTree(data);
+    for (SettingItem* item : items) {
+        if (!item->changed) {
+            continue;
+        }
+        int off = 0;
+        while (root && !str::IsNull(root->GetValue(item->name, &off))) {
+            root->RemoveDataAt(--off);
+        }
+        if (!item->enforced) {
+            continue;
+        }
+        out.Append(item->name);
+        out.Append(StrL(" = "));
+        if (item->type == SettingType::String || item->type == SettingType::Color) {
+            AppendEscapedSetting(out, item->strVal);
+        } else {
+            out.Append(FormatSettingValueTemp(item));
+        }
+        out.Append(StrL("\r\n"));
+    }
+    if (root) {
+        SerializeSquareTreeNode(out, root, StrL("\t"), StrL("\r\n"));
+        delete root;
+    }
+}
+
+#if IS_DEBUG
+bool AdvancedSettings_UnitTestPolicyEdits() {
+    SettingItem add;
+    add.name = str::Dup(StrL("ShowLinks"));
+    add.changed = add.enforced = add.boolVal = true;
+    SettingItem release;
+    release.name = str::Dup(StrL("CheckForUpdates"));
+    release.changed = true;
+    Vec<SettingItem*> edits;
+    VecAppend(edits, &add);
+    VecAppend(edits, &release);
+    str::Builder out;
+    SerializePolicyEdits(out, StrL("showlinks = false\nCheckForUpdates = false\nShowLinks = false\nOther = 17\n"),
+                         edits);
+    return str::Eq(ToStr(out), StrL("ShowLinks = true\r\nOther = 17\r\n"));
+}
+#endif
+
+static bool CanEditPolicy() {
+    return IsProcessAdmin() && CanAccessDisk() && HasPermission(Perm::SavePreferences);
+}
+
+bool AdvancedSettingsWnd::SavePolicy(bool removeFile) {
+    if (!CanEditPolicy()) {
+        return false;
+    }
+    TempStr path = EnforcedSettingsPathTemp();
+    TempStr data = file::ReadFileWithArena(path, GetTempArena());
+    if (!str::Eq(policyData, data) || (!len(data) && file::Exists(path) && file::GetSize(path) != 0)) {
+        MsgBox(hwnd, Tr("The enforced settings file changed or cannot be read. Restart SumatraPDF and try again."),
+               Tr("Enforced Settings"), MB_OK | MB_ICONERROR);
+        return false;
+    }
+    bool ok = false;
+    if (removeFile) {
+        if (MsgBox(hwnd, Tr("Delete SumatraPDF-settings-enforced.txt?"), Tr("Enforced Settings"),
+                   MB_YESNO | MB_ICONQUESTION) != IDYES) {
+            return false;
+        }
+        ok = file::Delete(path);
+    } else {
+        str::Builder out;
+        SerializePolicyEdits(out, data, items);
+        ok = file::WriteFileAtomic(path, ToStr(out));
+    }
+    if (!ok) {
+        MsgBox(hwnd, fmt(Tr("Could not update %s").s, path), Tr("Enforced Settings"), MB_OK | MB_ICONERROR);
+        return false;
+    }
+    ForceReloadSettings();
+    MsgBox(hwnd, Tr("Restart SumatraPDF to apply all changes, including to open documents."), Tr("Enforced Settings"),
+           MB_OK | MB_ICONINFORMATION);
+    return true;
+}
+
 void AdvancedSettingsWnd::OnOpenSettingsFile(VirtMouseEvent*) {
+    if (policyEditor) {
+        CommitEditValue();
+        CloseEnumEdit(true);
+        SettingItem* item = model->ItemAt(listBox->GetCurrentSelection());
+        if (item) {
+            item->enforced = !item->enforced;
+            SetItemChanged(item);
+            item->changed = item->enforced != IsSettingEnforced(item->fieldOffset) || (item->enforced && item->changed);
+            OnSelectionChanged();
+            UpdateUnsavedRow();
+            listBox->Invalidate();
+        }
+        return;
+    }
     OpenSettingsFileInEditor();
 }
 
 void AdvancedSettingsWnd::OnHelp(VirtMouseEvent*) {
-    SumatraLaunchBrowser(Str(kSettingsDocsUrl));
+    SumatraLaunchBrowser(
+        policyEditor ? StrL("https://www.sumatrapdfreader.org/docs/Configure-for-restricted-use#enforce-settings")
+                     : Str(kSettingsDocsUrl));
 }
 
 void AdvancedSettingsWnd::OnCancel(VirtMouseEvent*) {
@@ -832,12 +958,21 @@ void AdvancedSettingsWnd::OnCancel(VirtMouseEvent*) {
 }
 
 void AdvancedSettingsWnd::UpdateApplyButton() {
+    if (policyEditor) {
+        return;
+    }
     bool editing =
         editValue && editItemIdx >= 0 && !str::Eq(editValue->GetTextTemp(), FormatSettingValueTemp(items[editItemIdx]));
     btnApply->SetIsEnabled(editing || CountChangedSettings() > 0);
 }
 
 void AdvancedSettingsWnd::OnApply(VirtMouseEvent*) {
+    if (policyEditor) {
+        if (SavePolicy(true)) {
+            ScheduleDelete();
+        }
+        return;
+    }
     CommitEditValue();
     CloseEnumEdit(true);
     if (!CountChangedSettings()) {
@@ -857,6 +992,13 @@ void AdvancedSettingsWnd::OnApply(VirtMouseEvent*) {
 
 void AdvancedSettingsWnd::OnSave(VirtMouseEvent*) {
     CommitEditValue();
+    if (policyEditor) {
+        CloseEnumEdit(true);
+        if (!CountChangedSettings() || SavePolicy(false)) {
+            ScheduleDelete();
+        }
+        return;
+    }
     // queue the dialog teardown first: ApplyChangesAndSave() may post a tabs
     // transition that closes/recreates windows (including this dialog's owner),
     // and uitask runs FIFO, so the delete must be enqueued before it
@@ -922,13 +1064,13 @@ bool AdvancedSettingsWnd::RestoreSelectedDefault(bool isEditingValue, bool isEdi
     }
     int lbIdx = listBox->GetCurrentSelection();
     SettingItem* item = model->ItemAt(lbIdx);
-    if (!item) {
+    if (!item || (!policyEditor && IsSettingEnforced(item->fieldOffset))) {
         return false;
     }
     if (isEditingEnum) {
         CloseEnumEdit(false);
     }
-    RestoreSettingDefault(item);
+    RestoreSettingDefault(item, !policyEditor);
     NoteItemEdited(item);
     listBox->Invalidate();
     return true;
@@ -1142,8 +1284,15 @@ void AdvancedSettingsWnd::FitFooter(int clientDx) {
     ShowFooterGroup(hintRow, fits);
 }
 
-void AdvancedSettingsWnd::NoteItemEdited(SettingItem* item) {
+void AdvancedSettingsWnd::NoteItemEdited(SettingItem* item, bool enforceChange) {
     SetItemChanged(item);
+    if (policyEditor) {
+        if (item->changed && enforceChange) {
+            item->enforced = true;
+        }
+        item->changed |= item->enforced != IsSettingEnforced(item->fieldOffset);
+        btnOpenSettingsFile->SetText(item->enforced ? Tr("Release") : Tr("Enforce"));
+    }
     UpdateUnsavedRow();
 }
 
@@ -1166,11 +1315,14 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
     win = mainWin;
     // OnSize repositions in-place editors after DoLayout; skip the generic path
     autoLayout = false;
-    CollectSettings(items, sections);
+    CollectSettings(items, sections, policyEditor);
+    if (policyEditor) {
+        policyData = file::ReadFile(EnforcedSettingsPathTemp());
+    }
 
     {
         CreateCustomArgs args;
-        args.title = Tr("Advanced Settings");
+        args.title = policyEditor ? Tr("Configure Enforced Settings") : Tr("Advanced Settings");
         args.visible = false;
         args.style = WS_POPUPWINDOW | WS_CAPTION | WS_THICKFRAME;
         args.font = GetFont();
@@ -1290,7 +1442,8 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         UpdateHints();
 
         PlatformFont* btnFont = DlgUiFont(kAdvTextFontPx);
-        btnOpenSettingsFile = NewDlgButton(hwnd, Tr("Open Settings File"), btnFont, DlgButtonStyle::Ghost, false);
+        btnOpenSettingsFile = NewDlgButton(hwnd, policyEditor ? Tr("Enforce") : Tr("Open Settings File"), btnFont,
+                                           DlgButtonStyle::Ghost, false);
         btnOpenSettingsFile->onClick =
             MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnOpenSettingsFile>(this);
         row->AddChild(btnOpenSettingsFile);
@@ -1320,8 +1473,9 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         btnCancel = NewDlgButton(hwnd, Tr("Cancel"), btnFont, DlgButtonStyle::Outline, false);
         btnCancel->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnCancel>(this);
         row->AddChild(btnCancel);
-        btnApply = NewDlgButton(hwnd, Tr("Apply"), btnFont, DlgButtonStyle::Outline, false);
-        btnApply->SetIsEnabled(false);
+        btnApply =
+            NewDlgButton(hwnd, policyEditor ? Tr("Delete File") : Tr("Apply"), btnFont, DlgButtonStyle::Outline, false);
+        btnApply->SetIsEnabled(policyEditor && file::Exists(EnforcedSettingsPathTemp()));
         btnApply->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnApply>(this);
         row->AddChild(btnApply);
         btnSave = NewDlgButton(hwnd, Tr("Save"), btnFont, DlgButtonStyle::Filled, true);
@@ -1622,8 +1776,8 @@ TempStr AdvSettingsRowsResultTemp(Str action, int arg, int* exitCodeOut) {
     return finish(0);
 }
 
-void ShowAdvancedSettingsDialog(MainWindow* win) {
-    if (!HasPermission(Perm::SavePreferences)) {
+void ShowAdvancedSettingsDialog(MainWindow* win, bool policyEditor) {
+    if (!HasPermission(Perm::SavePreferences) || (policyEditor && !CanEditPolicy())) {
         return;
     }
     if (gAdvancedSettingsWnd) {
@@ -1631,6 +1785,7 @@ void ShowAdvancedSettingsDialog(MainWindow* win) {
         return;
     }
     auto* wnd = new AdvancedSettingsWnd();
+    wnd->policyEditor = policyEditor;
     wnd->onBeforeDelete = MkFunc0Void(ClearAdvancedSettingsWnd);
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnDestroy);

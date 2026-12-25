@@ -778,6 +778,12 @@ MenuDef menuDefSettings[] = {
         TrN("Configure &Restricted Use..."),
         CmdConfigureRestrictedUse,
     },
+#if OS_WIN && !defined(SUMATRA_NG)
+    {
+        TrN("Configure Enforced Settings..."),
+        CmdConfigureEnforcedSettings,
+    },
+#endif
     {
         TrN("Change Language..."),
         CmdChangeLanguage,

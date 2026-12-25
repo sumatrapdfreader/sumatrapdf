@@ -66,6 +66,14 @@ static void EscapeStr(str::Builder& out, Str s) {
     }
 }
 
+void AppendEscapedSetting(str::Builder& out, Str value) {
+    if (NeedsEscaping(value)) {
+        EscapeStr(out, value);
+    } else {
+        out.Append(value);
+    }
+}
+
 static Str UnescapeStr(Str s) {
     if (str::IsNull(s)) {
         return {};
@@ -251,11 +259,7 @@ static bool SerializeField(str::Builder& out, const u8* base, const FieldInfo& f
             if (len(str) == 0) {
                 return false; // skip empty strings
             }
-            if (!NeedsEscaping(str)) {
-                out.Append(str);
-            } else {
-                EscapeStr(out, str);
-            }
+            AppendEscapedSetting(out, str);
             return true;
         }
         case SettingType::Compact:
@@ -329,7 +333,7 @@ static bool ParseSettingsFloat(Str s, float* value) {
     return true;
 }
 
-static void deserializeField(const FieldInfo& field, u8* base, Str value) {
+void DeserializeSettingField(const FieldInfo& field, u8* base, Str value) {
     u8* fieldPtr = base + field.offset;
 
     switch (field.type) {
@@ -402,7 +406,7 @@ static void deserializeField(const FieldInfo& field, u8* base, Str value) {
                         token = off < end ? Str(value.s + off, end - off) : Str{};
                         off = end;
                     }
-                    deserializeField(GetSubstruct(field)->fields[i], fieldPtr, token);
+                    DeserializeSettingField(GetSubstruct(field)->fields[i], fieldPtr, token);
                 }
             }
             break;
@@ -637,7 +641,7 @@ static void* DeserializeStructRec(const StructInfo* info, SquareTreeNode* node, 
         } else if (field.type != SettingType::Comment) {
             Str value = node ? node->GetValue(fieldNameStr) : Str{};
             if (useDefaults || !str::IsNull(value)) {
-                deserializeField(field, base, value);
+                DeserializeSettingField(field, base, value);
             }
         }
     }

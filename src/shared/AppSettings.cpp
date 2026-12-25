@@ -614,6 +614,7 @@ void (*gRememberSessionStateFn)() = nullptr;
 
 // Session state and string forms of parsed values, ready to serialize.
 static void SyncSettingsForSerialize() {
+    RestoreEnforcedSettings();
     // Advanced Settings and the command palette change only the modes
     SyncLegacyToolbarSettings();
 #if defined(SUMATRA_NG)
@@ -723,6 +724,7 @@ static void SaveSettingsPosted() {
 }
 
 void ScheduleSaveSettings() {
+    RestoreEnforcedSettings();
     if (gSaveSettingsPending || gForTesting || gDontSaveSettings) {
         return;
     }
@@ -748,6 +750,118 @@ void FlushScheduledSaveSettings() {
 // the session, into the file. Still honors -for-testing and restricted use.
 void SaveSettingsNow() {
     SaveSettings();
+}
+
+// An installation policy is independent of the writable settings directory.
+// Keep only offsets across reloads: the collected names are temporary strings.
+struct EnforcedField {
+    int offset;
+    SettingType type;
+};
+
+static Vec<EnforcedField> gEnforcedFields;
+static Settings* gPersonalValues = nullptr;
+static Settings* gPolicyValues = nullptr;
+
+TempStr EnforcedSettingsPathTemp() {
+    return GetPathInExeDirTemp(StrL("SumatraPDF-settings-enforced.txt"));
+}
+
+bool IsSettingEnforced(int offset) {
+    for (const auto& field : gEnforcedFields) {
+        if (field.offset == offset) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IsSettingEnforced(const void* ptr) {
+    return gSettings && ptr && IsSettingEnforced((int)((const u8*)ptr - (const u8*)gSettings));
+}
+
+// Only a serialization snapshot borrows strings. The two persistent copies
+// own their strings independently of the live settings and of one another.
+static void CopyPolicyFields(Settings* dst, const Settings* src, bool borrow = false) {
+    for (const auto& field : gEnforcedFields) {
+        u8* d = (u8*)dst + field.offset;
+        const u8* s = (const u8*)src + field.offset;
+        switch (field.type) {
+            case SettingType::Bool:
+                *(bool*)d = *(const bool*)s;
+                break;
+            case SettingType::Float:
+                *(float*)d = *(const float*)s;
+                break;
+            case SettingType::Int:
+                *(int*)d = *(const int*)s;
+                break;
+            case SettingType::String:
+            case SettingType::Color: {
+                Str* value = field.type == SettingType::Color ? &((ParsedColor*)d)->s : (Str*)d;
+                Str from = field.type == SettingType::Color ? ((const ParsedColor*)s)->s : *(const Str*)s;
+                if (borrow) {
+                    *value = from;
+                } else if (!str::Eq(*value, from)) {
+                    str::ReplaceWithCopy(value, from);
+                    if (field.type == SettingType::Color) {
+                        ((ParsedColor*)d)->wasParsed = false;
+                    }
+                }
+                break;
+            }
+            default:
+                ReportIf(true);
+        }
+    }
+}
+
+void RestoreEnforcedSettings() {
+    if (gPolicyValues && gSettings) {
+        CopyPolicyFields(gSettings, gPolicyValues);
+    }
+}
+
+static void ClearEnforcedSettings() {
+    VecReset(gEnforcedFields);
+    DeleteSettings(gPersonalValues);
+    DeleteSettings(gPolicyValues);
+    gPersonalValues = gPolicyValues = nullptr;
+}
+
+static void LoadEnforcedSettings() {
+#if OS_WIN && !defined(SUMATRA_NG)
+    TempStr data = file::ReadFileWithArena(EnforcedSettingsPathTemp(), GetTempArena());
+    if (!len(data)) {
+        return;
+    }
+    SquareTreeNode* root = ParseSquareTree(data);
+    if (!root) {
+        return;
+    }
+    Vec<SettingField> fields;
+    CollectSettingFields(fields, true);
+    for (const auto& sf : fields) {
+        if (sf.field->type == SettingType::Compact) {
+            continue;
+        }
+        Str value = root->GetValue(sf.path);
+        if (str::IsNull(value)) {
+            continue;
+        }
+        if (!gPolicyValues) {
+            gPolicyValues = NewSettings({});
+            gPersonalValues = NewSettings({});
+        }
+        VecAppend(gEnforcedFields, EnforcedField{sf.offset, sf.field->type});
+        DeserializeSettingField(*sf.field, (u8*)gPolicyValues + sf.offset - sf.field->offset, value);
+    }
+    delete root;
+    if (gPolicyValues) {
+        CopyPolicyFields(gPersonalValues, gSettings);
+        RestoreEnforcedSettings();
+    }
+#endif
 }
 
 bool LoadSettings() {
@@ -776,6 +890,7 @@ bool LoadSettings() {
         }
         str::Free(prefsData);
     }
+    LoadEnforcedSettings();
     if (MigrateRenamedThemeNames()) {
         // the file still named a theme we dropped; save so it stops doing that
         settingsMigrated = true;
@@ -930,6 +1045,11 @@ bool LoadSettings() {
     ApplySettingsToOpenWindows();
     bool readAloudVoiceCleared = ApplyReadAloudVoiceFromSettings();
 
+    if (gPolicyValues) {
+        // Keep validated values, including normalized zoom and language.
+        CopyPolicyFields(gPolicyValues, gSettings);
+    }
+
     bool needsSave = !file::Exists(settingsPath) || readAloudVoiceCleared || settingsMigrated;
     if (needsSave) {
         SaveSettings();
@@ -1041,6 +1161,7 @@ static void ReloadSettings(bool force = false) {
 }
 
 void CleanUpSettings() {
+    ClearEnforcedSettings();
     DeleteSettings(gSettings);
     gSettings = nullptr;
 }
@@ -1474,7 +1595,8 @@ Settings* gSettings = nullptr;
 
 // leaves a user can edit by path: the scalar types and compact structs.
 // Arrays, pointer sub-structs and internal fields are skipped
-static void CollectSettingFieldsInStruct(Vec<SettingField>& out, const StructInfo* info, int baseOffset, Str prefix) {
+static void CollectSettingFieldsInStruct(Vec<SettingField>& out, const StructInfo* info, int baseOffset, Str prefix,
+                                         bool forPolicy) {
     const char* fieldName = info->fieldNames;
     const char* fieldComment = info->fieldComments; // parallel to fieldNames
     for (u16 i = 0; i < info->fieldCount; i++) {
@@ -1486,14 +1608,16 @@ static void CollectSettingFieldsInStruct(Vec<SettingField>& out, const StructInf
             comment = Str(fieldComment);
             fieldComment += len(comment) + 1;
         }
-        if (field.internal || field.secret || field.type == SettingType::Comment || field.offset == (size_t)-1) {
+        bool includeUpdateCheck = forPolicy && !len(prefix) && str::Eq(fname, StrL("CheckForUpdates"));
+        if ((field.internal && !includeUpdateCheck) || field.secret || field.type == SettingType::Comment ||
+            field.offset == (size_t)-1) {
             continue;
         }
         int offset = baseOffset + (int)field.offset;
         TempStr path = len(prefix) > 0 ? fmt("%s.%s", prefix, fname) : str::DupTemp(fname);
         switch (field.type) {
             case SettingType::Struct:
-                CollectSettingFieldsInStruct(out, (const StructInfo*)field.value, offset, path);
+                CollectSettingFieldsInStruct(out, (const StructInfo*)field.value, offset, path, forPolicy);
                 break;
             case SettingType::Bool:
             case SettingType::Int:
@@ -1515,11 +1639,11 @@ static void CollectSettingFieldsInStruct(Vec<SettingField>& out, const StructInf
     }
 }
 
-void CollectSettingFields(Vec<SettingField>& out) {
+void CollectSettingFields(Vec<SettingField>& out, bool forPolicy) {
     if (!gSettings) {
         return;
     }
-    CollectSettingFieldsInStruct(out, &gSettingsInfo, 0, {});
+    CollectSettingFieldsInStruct(out, &gSettingsInfo, 0, {}, forPolicy);
 }
 
 // the layout is fixed at compile time, so an offset stays valid across the
@@ -1572,7 +1696,7 @@ bool* FindSettingsBoolSetting(Str name) {
 }
 
 void ToggleSettingsBool(bool* p) {
-    if (!p) {
+    if (!p || IsSettingEnforced(p)) {
         return;
     }
     *p = !*p;
@@ -1634,7 +1758,7 @@ bool SetSettingsValueFromStr(Str path, Str value) {
     if (!gSettings || len(path) == 0) {
         return false;
     }
-    if (!FindSettingInStruct(&gSettingsInfo, (u8*)gSettings, {}, path, &type, &p)) {
+    if (!FindSettingInStruct(&gSettingsInfo, (u8*)gSettings, {}, path, &type, &p) || IsSettingEnforced(p)) {
         return false;
     }
     // snapshot the settings that need an explicit apply (tabs, menu bar, ...)
@@ -1780,6 +1904,14 @@ Str SerializeSettings(Settings* prefs, Str prevData, SerializeOpt opt) {
     bool dropPerDocState = !prefs->rememberStatePerDocument || !prefs->rememberOpenedFiles;
     bool dropHistory = !prefs->rememberOpenedFiles;
 
+    // History filtering uses the effective permissions above. Only the
+    // serialized preference values come from the user's unmodified settings.
+    Settings personal;
+    if (prefs == gSettings && gPersonalValues && opt == SerializeOpt::All) {
+        personal = *prefs;
+        CopyPolicyFields(&personal, gPersonalValues, true);
+        prefs = &personal;
+    }
     if (!dropPerDocState) {
         return SerializeStruct(&gSettingsInfo, prefs, prevData, opt, kObsoleteSettings);
     }

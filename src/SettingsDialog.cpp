@@ -181,7 +181,7 @@ void SettingsWnd::OnRememberOpenedChanged() {
         return;
     }
     bool on = chkRememberOpened && chkRememberOpened->IsChecked();
-    chkRememberState->SetIsEnabled(on);
+    chkRememberState->SetIsEnabled(on && !IsSettingEnforced(&gSettings->rememberStatePerDocument));
 }
 
 void SettingsWnd::OnCancel(VirtMouseEvent*) {
@@ -194,7 +194,7 @@ void SettingsWnd::OnOk(VirtMouseEvent*) {
         return;
     }
     SettingsApplyState before = GetSettingsApplyState();
-    int layoutIdx = CbGetCurrentSelection(dropLayout);
+    int layoutIdx = IsSettingEnforced(&gSettings->defaultDisplayMode) ? -1 : CbGetCurrentSelection(dropLayout);
     int nLayout = dropLayout ? len(dropLayout->items) : 0;
     if (layoutIdx >= 0 && nLayout > 0 && layoutIdx == nLayout - 1) {
         str::ReplaceWithCopy(&gSettings->defaultDisplayMode, StrL("page aspect"));
@@ -203,23 +203,25 @@ void SettingsWnd::OnOk(VirtMouseEvent*) {
         gSettings->defaultDisplayModeEnum = (DisplayMode)(layoutIdx + (int)DisplayMode::Automatic);
         str::ReplaceWithCopy(&gSettings->defaultDisplayMode, DisplayModeToString(gSettings->defaultDisplayModeEnum));
     }
-    gSettings->defaultZoomFloat = SelectedZoom();
-    if (chkShowToc) {
+    if (!IsSettingEnforced(&gSettings->defaultZoom)) {
+        gSettings->defaultZoomFloat = SelectedZoom();
+    }
+    if (chkShowToc && !IsSettingEnforced(&gSettings->showToc)) {
         gSettings->showToc = chkShowToc->IsChecked();
     }
-    if (chkRememberState) {
+    if (chkRememberState && !IsSettingEnforced(&gSettings->rememberStatePerDocument)) {
         gSettings->rememberStatePerDocument = chkRememberState->IsChecked();
     }
-    if (chkUseTabs) {
+    if (chkUseTabs && !IsSettingEnforced(&gSettings->useTabs)) {
         gSettings->useTabs = chkUseTabs->IsChecked();
     }
-    if (chkCheckUpdates) {
+    if (chkCheckUpdates && !IsSettingEnforced(&gSettings->checkForUpdates)) {
         gSettings->checkForUpdates = chkCheckUpdates->IsChecked();
     }
-    if (chkRememberOpened) {
+    if (chkRememberOpened && !IsSettingEnforced(&gSettings->rememberOpenedFiles)) {
         gSettings->rememberOpenedFiles = chkRememberOpened->IsChecked();
     }
-    if (showInverseSearch && dropInverse) {
+    if (showInverseSearch && dropInverse && !IsSettingEnforced(&gSettings->inverseSearchCmdLine)) {
         TempStr tmp = dropInverse->GetTextTemp();
         str::ReplaceWithCopy(&gSettings->inverseSearchCmdLine, tmp);
     }
@@ -355,6 +357,30 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
         inverse->AddChild(new Padding(dropInverse, DpiScaledInsets(0, 0, kToolDlgFilesPadDy, 0)));
         vbox->AddChild(NewDlgSection(inverse));
         FillInverse();
+    }
+    if (sett && chkRememberState && IsSettingEnforced(&gSettings->rememberStatePerDocument)) {
+        chkRememberState->SetIsEnabled(false);
+    }
+    if (sett && chkRememberOpened && IsSettingEnforced(&gSettings->rememberOpenedFiles)) {
+        chkRememberOpened->SetIsEnabled(false);
+    }
+    if (sett && chkUseTabs && IsSettingEnforced(&gSettings->useTabs)) {
+        chkUseTabs->SetIsEnabled(false);
+    }
+    if (sett && chkShowToc && IsSettingEnforced(&gSettings->showToc)) {
+        chkShowToc->SetIsEnabled(false);
+    }
+    if (sett && chkCheckUpdates && IsSettingEnforced(&gSettings->checkForUpdates)) {
+        chkCheckUpdates->SetIsEnabled(false);
+    }
+    if (sett && dropLayout && IsSettingEnforced(&gSettings->defaultDisplayMode)) {
+        EnableWindow(dropLayout->hwnd, FALSE);
+    }
+    if (sett && dropZoom && IsSettingEnforced(&gSettings->defaultZoom)) {
+        EnableWindow(dropZoom->hwnd, FALSE);
+    }
+    if (sett && dropInverse && IsSettingEnforced(&gSettings->inverseSearchCmdLine)) {
+        EnableWindow(dropInverse->hwnd, FALSE);
     }
     //] ACCESSKEY_GROUP Settings Dialog
 

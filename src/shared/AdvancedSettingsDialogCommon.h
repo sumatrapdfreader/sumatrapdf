@@ -12,6 +12,7 @@ struct SettingItem {
     Str comment; // doc comment describing the setting, owned
     SettingType type = SettingType::Bool;
     int fieldOffset = 0;
+    bool enforced = false;
     int sectionIdx = -1;               // the struct the setting is in ("FixedPageUI"), -1 at the top level
     const char** enumValues = nullptr; // non-null for enum (string) settings
 
@@ -81,8 +82,8 @@ TempStr FormatSettingDefaultTemp(SettingItem* item);
 void PreviewSettingChange(SettingItem* item);
 void EndPreviewSettingChange();
 void SetItemChanged(SettingItem* item);
-void RestoreSettingDefault(SettingItem* item);
-void CollectSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections);
+void RestoreSettingDefault(SettingItem* item, bool preview = true);
+void CollectSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections, bool forPolicy = false);
 void CollectFilteredSettings(Vec<SettingItem*>& items, const StrVec& words, Vec<SettingRow>& rows);
 int CountSettingRows(const Vec<SettingRow>& rows);
 int FindSettingRow(const Vec<SettingRow>& rows, int itemIdx);

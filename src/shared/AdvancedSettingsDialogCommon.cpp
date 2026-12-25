@@ -155,7 +155,7 @@ void EndPreviewSettingChange() {
 }
 
 // the pending value goes back to the default from the settings metadata
-void RestoreSettingDefault(SettingItem* item) {
+void RestoreSettingDefault(SettingItem* item, bool preview) {
     switch (item->type) {
         case SettingType::Bool:
             item->boolVal = item->defBool;
@@ -171,7 +171,9 @@ void RestoreSettingDefault(SettingItem* item) {
             break;
     }
     SetItemChanged(item);
-    PreviewSettingChange(item);
+    if (preview) {
+        PreviewSettingChange(item);
+    }
 }
 
 void SetItemChanged(SettingItem* item) {
@@ -250,13 +252,16 @@ static int SectionIdxForPath(Vec<SettingSection*>& sections, Str path) {
 }
 
 // one dialog item per editable setting, seeded with the current value
-void CollectSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections) {
+void CollectSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections, bool forPolicy) {
     Vec<SettingField> fields;
-    CollectSettingFields(fields);
+    CollectSettingFields(fields, forPolicy);
     for (const SettingField& sf : fields) {
         const FieldInfo& field = *sf.field;
         u8* fieldPtr = SettingFieldPtr(sf.offset);
         if (field.type == SettingType::Compact) {
+            if (forPolicy) {
+                continue;
+            }
             // only all-int compact structs; the "Open Settings File" button
             // covers the rest
             const auto* sub = (const StructInfo*)field.value;
@@ -282,6 +287,7 @@ void CollectSettings(Vec<SettingItem*>& items, Vec<SettingSection*>& sections) {
         item->type = field.type;
         item->fieldOffset = sf.offset;
         item->sectionIdx = SectionIdxForPath(sections, sf.path);
+        item->enforced = IsSettingEnforced(sf.offset);
         // field.value holds the default: the value itself for Bool/Int,
         // a string pointer for Float/String/Color (null == empty). It's
         // NOT a valid pointer for Bool/Int, so only deref it for the

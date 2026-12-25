@@ -83,7 +83,9 @@ void InverseSearchWnd::OnCancel(VirtMouseEvent*) {
 void InverseSearchWnd::OnOk(VirtMouseEvent*) {
     TempStr tmp = dropDown ? dropDown->GetTextTemp() : Str{};
     str::ReplaceWithCopy(&gSettings->inverseSearchCmdLine, tmp);
-    gSettings->enableTeXEnhancements = true;
+    if (!IsSettingEnforced(&gSettings->enableTeXEnhancements)) {
+        gSettings->enableTeXEnhancements = true;
+    }
     ScheduleSaveSettings();
     ScheduleDelete();
 }

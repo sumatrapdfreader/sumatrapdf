@@ -82,6 +82,7 @@
 #include "ImageReplace.h"
 #include "resource.h"
 #include "Commands.h"
+#include "CommandAvailability.h"
 #include "Flags.h"
 #include "AppSettings.h"
 #include "AppTools.h"
@@ -10976,7 +10977,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
     if (cmd != nullptr) {
         cmdId = cmd->origId;
     }
-    if (ToggleCmdIsNoOp(win, cmd, cmdId)) {
+    if (CommandChangesEnforcedSetting(cmdId) || ToggleCmdIsNoOp(win, cmd, cmdId)) {
         return 0;
     }
 
@@ -12307,6 +12308,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdRunPDFScript:
             ShowPDFScriptDialog(win);
+            break;
+
+        case CmdConfigureEnforcedSettings:
+            ShowAdvancedSettingsDialog(win, true);
             break;
 
         case CmdConfigureRestrictedUse:

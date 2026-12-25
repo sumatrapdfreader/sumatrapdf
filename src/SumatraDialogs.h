@@ -16,7 +16,7 @@ enum class VirtButtonStyle;
 void ShowAddFavoriteDialog(MainWindow* win, Str filePath, int pageNo, Str pageLabel, Str name);
 void AddFavoriteOnSettingsReloaded();
 void ShowEditFavoritesDialog(MainWindow* win);
-void ShowAdvancedSettingsDialog(MainWindow* win);
+void ShowAdvancedSettingsDialog(MainWindow* win, bool policyEditor = false);
 void ShowCustomAISettings(HWND owner);
 void ShowConfigureRestrictedUseDialog(MainWindow* win);
 void OpenSettingsFileInEditor();

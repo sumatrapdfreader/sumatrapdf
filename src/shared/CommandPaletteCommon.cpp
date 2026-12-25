@@ -235,7 +235,7 @@ void CollectSettingRows(StrVecCP& out) {
     Vec<SettingField> fields;
     CollectSettingFields(fields);
     for (const SettingField& sf : fields) {
-        if (!IsPaletteSettingType(sf.field->type) || len(sf.path) == 0) {
+        if (IsSettingEnforced(sf.offset) || !IsPaletteSettingType(sf.field->type) || len(sf.path) == 0) {
             continue;
         }
         ItemDataCP data;
