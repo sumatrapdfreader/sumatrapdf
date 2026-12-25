@@ -890,6 +890,9 @@
     <ClCompile Include="..\src\ContentEdit.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\CustomAISettingsDialog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\CustomZoomDialog.cpp">
       <Filter>src</Filter>
     </ClCompile>

@@ -31,6 +31,7 @@ import { setTestWindowLayout } from "./winapi.ts";
 import { beginSharedControlledSession, endSharedControlledSession } from "./win-automation.ts";
 import { testit as customAIUI } from "./custom-ai-ui.ts";
 import { testit as customAI } from "./custom-ai.ts";
+import { testit as customAISettings } from "./custom-ai-settings.ts";
 import { testit as customAITranslate } from "./custom-ai-translate.ts";
 import { testit as translateTargetLanguage } from "./translate-target-language.ts";
 import { testit as translateTooltip } from "./translate-tooltip.ts";
@@ -1600,6 +1601,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["find-ui-one-at-a-time", findUiOneAtATime],
   ["custom-ai", customAI],
   ["custom-ai-ui", customAIUI],
+  ["custom-ai-settings", customAISettings],
   ["custom-ai-translate", customAITranslate],
   ["translate-target-language", translateTargetLanguage],
   ["translate-tooltip", translateTooltip],

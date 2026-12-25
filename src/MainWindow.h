@@ -42,6 +42,7 @@ struct VirtCaptionButton;
 struct DropDown;
 struct Checkbox;
 struct VirtButton;
+struct VirtIconButton;
 struct TabsCtrl;
 struct TocTree;
 struct TocItem;
@@ -355,9 +356,11 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     VirtRoot* aiChatRoot = nullptr;
     DropDown* aiChatSessionCombo = nullptr;
     DropDown* aiChatModelCombo = nullptr;
+    VirtText* aiChatModelLabel = nullptr;
     DropDown* aiChatOptionCombo = nullptr; // effort / sandbox
     Checkbox* aiChatCheckbox = nullptr;    // skip permissions / always approve / skip sandbox
     VirtButton* aiChatStopBtn = nullptr;
+    VirtIconButton* aiChatSettingsBtn = nullptr;
     Edit* aiChatInput = nullptr;
     WebviewWnd* aiChatWebView = nullptr;
     bool aiChatWebViewReady = false;

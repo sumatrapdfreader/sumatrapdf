@@ -42,6 +42,8 @@ export async function testit(): Promise<void> {
         { timeoutMs: 10000, error: "Custom AI input did not appear" },
       );
       await client.waitForRenderIdle();
+      if (!(await client.virtTree()).some((c) => c.text === "No model set"))
+        throw new Error("Custom AI should explain the missing model");
     },
     ["-appdata", appdata, join(ROOT, "ext/a-zlib/zlib.3.pdf")],
   );

@@ -19,6 +19,7 @@
 #include "SumatraPDF.h"
 #include "resource.h"
 #include "Translations.h"
+#include "SvgIcons.h"
 #include "Theme.h"
 #include "DarkMode.h"
 #include "base/Pixmap.h"
@@ -109,6 +110,14 @@ VirtButton* NewDlgButton(HWND hwndForDpi, Str text, PlatformFont* font, DlgButto
     b->cornerRadius = DpiScale(kDlgBtnRadius);
     SetVirtButtonStyle(b, style);
     return b;
+}
+
+void SetDlgButtonIcon(VirtIconButton* button, Str svg, int dpi) {
+    int size = RoundUp(DpiScaleByDpi(dpi, 16), 4);
+    int pad = DpiScaleByDpi(dpi, 4);
+    button->padding = Insets{pad, pad, pad, pad};
+    button->pixmap = GetCachedPixmapForSvg(svg, size, size);
+    button->pixmapDisabled = GetCachedPixmapForSvg(svg, size, size, ThemeWindowDarkerTextColor());
 }
 
 constexpr int kDlgBtnDisabledShift = 28;
@@ -272,12 +281,15 @@ ILayout* NewDlgListBox(VirtListBox* lb) {
     return new Padding(lb, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx - kDlgListInsetDx));
 }
 
-// a bare field in the dialog's colors; the caller underlines it
-Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars) {
+// A field in the dialog's colors. Callers normally add an underline unless framed.
+Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars, bool withFrame) {
     Edit::CreateArgs args;
     args.parent = parent;
     args.font = font;
-    args.withBorder = false;
+    args.withFrame = withFrame;
+    if (withFrame) {
+        args.marginLeft = args.marginRight = DpiScale(2);
+    }
     args.isRtl = IsUIRtl();
     args.text = text;
     args.idealWidthChars = idealChars;

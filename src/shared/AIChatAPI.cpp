@@ -2,6 +2,10 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#if OS_WIN
+#include <wincred.h>
+#include "base/Crypto.h"
+#endif
 #include "base/File.h"
 #include "base/Http.h"
 #include "base/JsonParser.h"
@@ -393,11 +397,33 @@ struct APIEndpoint {
     TempStr key;
 };
 
+#if OS_WIN
+// Credential names are case insensitive. Bind the key to the exact URL, including
+// a case-sensitive path and query, without putting the query in the name.
+static WCHAR* CredentialTargetTemp(Str url) {
+    u8 digest[32];
+    CalcSHA2Digest(url, digest);
+    TempStr hash = str::MemToHexTemp(Str((const char*)digest, dimofi(digest)));
+    return CWStrTemp(fmt("SumatraPDF/CustomAI/%s", hash));
+}
+
+static TempStr ReadAPIKeyTemp(Str url) {
+    PCREDENTIALW cred = nullptr;
+    if (!CredReadW(CredentialTargetTemp(url), CRED_TYPE_GENERIC, 0, &cred)) {
+        return {};
+    }
+    TempStr key = str::DupTemp(Str((const char*)cred->CredentialBlob, (int)cred->CredentialBlobSize));
+    SecureZeroMemory(cred->CredentialBlob, cred->CredentialBlobSize);
+    CredFree(cred);
+    return key;
+}
+#endif
+
 // validates the CustomAI settings; error is set when it returns false
-static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
-    Str base = gSettings->customAI.baseURL;
+static bool ResolveAPIEndpoint(const CustomAI& settings, Str model, APIEndpoint& ep, Str& error) {
+    Str base = settings.baseURL;
     str::TrimWsBoth(base);
-    if (!ValidAPIURL(base, gSettings->customAI.allowInsecureHTTP)) {
+    if (!ValidAPIURL(base, settings.allowInsecureHTTP)) {
         error =
             str::Dup(StrL("Set CustomAI.BaseURL to a valid HTTPS API base URL. HTTP outside localhost requires "
                           "CustomAI.AllowInsecureHTTP = true and sends the API key and text unencrypted."));
@@ -407,8 +433,23 @@ static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
         error = str::Dup(StrL("Set CustomAI.Model to a model ID accepted by your provider."));
         return false;
     }
-    Str key = gSettings->customAI.apiKey;
-    Str env = gSettings->customAI.apiKeyEnv;
+    ep.url = ChatCompletionsURLTemp(base);
+    Str key = settings.apiKey;
+    Str env = settings.apiKeyEnv;
+    if (settings.useCredentialManager) {
+#if OS_WIN
+        key = ReadAPIKeyTemp(ep.url);
+        if (len(key) == 0) {
+            error = str::Dup(Tr("No Windows credential found for this URL. Enter an API key in Custom AI settings."));
+            return false;
+        }
+        env = {};
+#else
+        error = str::Dup(Tr(
+            "Windows credentials are unavailable. Set CustomAI.UseCredentialManager to false to use a local API key."));
+        return false;
+#endif
+    }
     if (len(env) > 0) {
         TempStr value = GetEnvVariableTemp(env);
         if (!str::IsEmptyOrWhiteSpace(value)) {
@@ -426,10 +467,65 @@ static bool ResolveAPIEndpoint(Str model, APIEndpoint& ep, Str& error) {
             return false;
         }
     }
-    ep.url = ChatCompletionsURLTemp(base);
-    ep.key = str::DupTemp(key);
+    ep.key = key;
     return true;
 }
+
+#if OS_WIN && !defined(SUMATRA_NG)
+TempStr AIChatSavedAPIKeyTemp() {
+    const CustomAI& cfg = gSettings->customAI;
+    if (!cfg.useCredentialManager) {
+        return {};
+    }
+    Str base = cfg.baseURL;
+    str::TrimWsBoth(base);
+    return ReadAPIKeyTemp(ChatCompletionsURLTemp(base));
+}
+
+bool AIChatSaveAPISettings(const CustomAI& settings, bool saveKey, Str& error) {
+    APIEndpoint ep;
+    if (!ResolveAPIEndpoint(settings, settings.model, ep, error)) {
+        return false;
+    }
+    CustomAI& dest = gSettings->customAI;
+    if (saveKey) {
+        CREDENTIALW cred{};
+        cred.Type = CRED_TYPE_GENERIC;
+        cred.TargetName = CredentialTargetTemp(ep.url);
+        cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        cred.CredentialBlob = (BYTE*)ep.key.s;
+        cred.CredentialBlobSize = (DWORD)len(ep.key);
+        if (cred.CredentialBlobSize > CRED_MAX_CREDENTIAL_BLOB_SIZE || !CredWriteW(&cred, 0)) {
+            error = str::Dup(Tr("Could not save the API key in Windows Credential Manager."));
+            return false;
+        }
+        dest.useCredentialManager = true;
+        str::FreePtr(&dest.apiKey);
+        // Deleting a credential must not enable a previous provider's environment key.
+        if (!str::Eq(dest.baseURL, settings.baseURL)) {
+            str::FreePtr(&dest.apiKeyEnv);
+        }
+    }
+    str::ReplaceWithCopy(&dest.name, settings.name);
+    str::ReplaceWithCopy(&dest.baseURL, settings.baseURL);
+    str::ReplaceWithCopy(&dest.model, settings.model);
+    ScheduleSaveSettings();
+    return true;
+}
+
+bool AIChatDeleteAPIKey() {
+    CustomAI& settings = gSettings->customAI;
+    Str base = settings.baseURL;
+    str::TrimWsBoth(base);
+    if (!CredDeleteW(CredentialTargetTemp(ChatCompletionsURLTemp(base)), CRED_TYPE_GENERIC, 0) &&
+        GetLastError() != ERROR_NOT_FOUND) {
+        return false;
+    }
+    settings.useCredentialManager = false;
+    ScheduleSaveSettings();
+    return true;
+}
+#endif
 
 static AIChatAPIRequest* NewAPIRequest(const APIEndpoint& ep, Str model, Str history, Str input, Str& error) {
     if (len(history) + len(input) > kAPIHistoryLimit) {
@@ -465,7 +561,7 @@ bool AIChatStartAPI(MainWindow* win, Str input, Str model) {
     }
     Str error;
     APIEndpoint ep;
-    if (!ResolveAPIEndpoint(model, ep, error)) {
+    if (!ResolveAPIEndpoint(gSettings->customAI, model, ep, error)) {
         return ReportAPIError(win, error);
     }
     // a conversation doesn't follow a change of endpoint or credentials
@@ -505,13 +601,13 @@ bool AIChatStartAPI(MainWindow* win, Str input, Str model) {
 
 // one-shot request without a panel. Reads gSettings, so call it on the UI thread;
 // the request keeps its own copies for AIChatRunAPIRequestSync on any thread.
-AIChatAPIRequest* AIChatNewAPIRequestSync(Str message, Str& error) {
+AIChatAPIRequest* AIChatNewAPIRequestSync(Str message, Str& error, const CustomAI* draft) {
     APIEndpoint ep;
-    Str model = gSettings->customAI.model;
-    if (!ResolveAPIEndpoint(model, ep, error)) {
+    const CustomAI& settings = draft ? *draft : gSettings->customAI;
+    if (!ResolveAPIEndpoint(settings, settings.model, ep, error)) {
         return nullptr;
     }
-    return NewAPIRequest(ep, model, {}, message, error);
+    return NewAPIRequest(ep, settings.model, {}, message, error);
 }
 
 // runs and releases a request from AIChatNewAPIRequestSync

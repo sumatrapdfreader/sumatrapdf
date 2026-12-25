@@ -4,6 +4,7 @@
 struct MainWindow;
 struct WindowTab;
 struct VirtButton;
+struct VirtIconButton;
 struct VirtListBox;
 struct Edit;
 struct Gfx;
@@ -16,6 +17,7 @@ void ShowAddFavoriteDialog(MainWindow* win, Str filePath, int pageNo, Str pageLa
 void AddFavoriteOnSettingsReloaded();
 void ShowEditFavoritesDialog(MainWindow* win);
 void ShowAdvancedSettingsDialog(MainWindow* win);
+void ShowCustomAISettings(HWND owner);
 void ShowConfigureRestrictedUseDialog(MainWindow* win);
 void OpenSettingsFileInEditor();
 TempStr AdvSettingsRowsResultTemp(Str action, int arg, int* exitCodeOut);
@@ -147,6 +149,7 @@ TempStr PDFScriptTestTemp(Str action, int idx, int* exitCodeOut);
 // color, Cancel outlined, the quiet ones plain words that fill on hover
 using DlgButtonStyle = VirtButtonStyle;
 VirtButton* NewDlgButton(HWND hwndForDpi, Str text, PlatformFont* font, DlgButtonStyle style, bool isDefault);
+void SetDlgButtonIcon(VirtIconButton* button, Str svg, int dpi);
 // a filled button goes pale while disabled
 void SetDlgButtonEnabled(VirtButton* b, DlgButtonStyle style, bool enabled);
 // the dialogs' UI font at `px`
@@ -162,7 +165,7 @@ VirtListBox* NewDlgList(int dpi, PlatformFont* font);
 void SetDlgListColors(VirtListBox* lb);
 ILayout* NewDlgListBox(VirtListBox* lb);
 void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text, Str meta);
-Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars);
+Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars, bool withFrame = false);
 Checkbox* NewDlgCheckbox(HWND parent, Str text, PlatformFont* font, bool checked);
 Checkbox* NewDlgRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool groupStart);
 HBox* NewDlgFieldRow();

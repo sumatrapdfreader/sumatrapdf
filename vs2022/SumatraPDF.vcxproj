@@ -1699,6 +1699,7 @@
     <ClCompile Include="..\src\CommandPalette.cpp" />
     <ClCompile Include="..\src\ConfigureViewDialog.cpp" />
     <ClCompile Include="..\src\ContentEdit.cpp" />
+    <ClCompile Include="..\src\CustomAISettingsDialog.cpp" />
     <ClCompile Include="..\src\CustomZoomDialog.cpp" />
     <ClCompile Include="..\src\CustomizeToolbarDialog.cpp" />
     <ClCompile Include="..\src\DarkMode.cpp" />

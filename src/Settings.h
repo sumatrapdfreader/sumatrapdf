@@ -652,6 +652,8 @@ struct CustomAI {
     // API key stored in this file. Provide a key here or in the variable
     // named by ApiKeyEnv. Crash report settings omit this field
     Str apiKey;
+    // use the Windows credential saved for this API endpoint
+    bool useCredentialManager;
     // model ID accepted by the provider
     Str model;
     // additional model IDs, comma-separated
