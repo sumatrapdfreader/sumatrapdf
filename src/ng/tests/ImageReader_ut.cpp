@@ -36,6 +36,62 @@ static void WriteTiffIfd(ByteWriterLE& w, u32 nextIfd, u32 pixelOffset) {
     entry(279, kLong, 1);           // StripByteCounts
     w.Write32(nextIfd);
 }
+
+// A 4x1 icon with one uncompressed 32-bit frame. The last pixel is in the AND mask.
+static Pixmap* DecodeIco32(const u8* bgra) {
+    constexpr int kDx = 4;
+    constexpr u32 kFrameSize = 40 + kDx * 4 + 4;
+    ByteWriterLE w(6 + 16 + kFrameSize);
+    w.Write16(0);
+    w.Write16(1); // icon
+    w.Write16(1); // number of frames
+    w.Write8x2(kDx, 1);
+    w.Write8x2(0, 0);
+    w.Write16(1);
+    w.Write16(32);
+    w.Write32(kFrameSize);
+    w.Write32(6 + 16);
+    // BITMAPINFOHEADER; the height counts the AND mask too
+    w.Write32(40);
+    w.Write32(kDx);
+    w.Write32(2);
+    w.Write16(1);
+    w.Write16(32);
+    for (int i = 0; i < 6; i++) {
+        w.Write32(0);
+    }
+    for (int i = 0; i < kDx * 4; i++) {
+        w.Write8(bgra[i]);
+    }
+    w.Write8(0x10);
+    w.Write8(0);
+    w.Write16(0);
+    Vec<Pixmap*> frames = PixmapsFromData(w.AsByteSlice());
+    utassert(len(frames) == 1);
+    return len(frames) == 1 ? frames[0] : nullptr;
+}
+
+static void CheckIcoPixels(const u8* bgra, const u8* want) {
+    Pixmap* px = DecodeIco32(bgra);
+    utassert(px && px->width == 4 && px->height == 1 && px->hasAlpha && px->premultiplied);
+    if (!px) {
+        return;
+    }
+    utassert(px->format == PixmapFormat::BGRA8);
+    utassert(MemEq(px->data, want, 16));
+    FreePixmap(px);
+}
+
+static void IcoAlphaTest() {
+    // opaque, half transparent, transparent, masked
+    const u8 withAlpha[] = {0, 0, 255, 255, 200, 100, 0, 128, 255, 255, 255, 0, 0, 255, 0, 255};
+    const u8 wantAlpha[] = {0, 0, 255, 255, 100, 50, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0};
+    CheckIcoPixels(withAlpha, wantAlpha);
+    // old icons leave all of the alpha at 0: only the mask counts
+    const u8 noAlpha[] = {0, 0, 255, 0, 200, 100, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0};
+    const u8 wantNoAlpha[] = {0, 0, 255, 255, 200, 100, 0, 255, 255, 255, 255, 255, 0, 0, 0, 0};
+    CheckIcoPixels(noAlpha, wantNoAlpha);
+}
 #endif
 
 void ImageReader_UnitTests() {
@@ -144,6 +200,8 @@ void ImageReader_UnitTests() {
     for (Pixmap* frame : frames) {
         FreePixmap(frame);
     }
+
+    IcoAlphaTest();
 
     Str icoData = file::ReadFile(TestDocPathTemp(StrL("src/shared/gfx/SumatraPDF-smaller.ico")));
     FileTypeInfo icoInfo = GuessFileInfoFromData(icoData);

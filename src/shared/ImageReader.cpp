@@ -1298,9 +1298,13 @@ static Vec<Pixmap*> PixmapsFromIcoData(Str data) {
                 i64 maskStride = ((i64)width + 31) / 32 * 4;
                 i64 maskOffset = dibPixelOffset + xorStride * iconHeight;
                 bool hasMask = maskOffset >= 0 && maskStride > 0 && maskOffset + maskStride * iconHeight <= imageBytes;
+                // Take uncompressed 32-bit pixels from the icon: a BMP's 4th byte is
+                // unused, so image decoders ignore it or report the frame as opaque
+                bool rawPixels = bpp == 32 && compression == 0 && dibPixelOffset >= 0 &&
+                                 dibPixelOffset + xorStride * iconHeight <= imageBytes;
+                // an old icon leaves it 0 everywhere and relies on the mask
                 bool usePixelAlpha = false;
-                if (frame && !frame->hasAlpha && bpp == 32 && compression == 0 && dibPixelOffset >= 0 &&
-                    dibPixelOffset + xorStride * iconHeight <= imageBytes) {
+                if (frame && rawPixels) {
                     for (int y = 0; y < iconHeight && !usePixelAlpha; y++) {
                         const u8* src = (const u8*)imageData.s + dibPixelOffset + y * xorStride;
                         for (int x = 0; x < width; x++) {
@@ -1313,15 +1317,19 @@ static Vec<Pixmap*> PixmapsFromIcoData(Str data) {
                 }
                 bool hasTransparency = false;
                 if (frame && frame->format == PixmapFormat::BGRA8 && frame->width == width &&
-                    frame->height == iconHeight && (hasMask || usePixelAlpha)) {
+                    frame->height == iconHeight && (hasMask || rawPixels)) {
                     for (int y = 0; y < iconHeight; y++) {
                         int srcY = iconHeight - y - 1;
-                        const u8* alphaRow = (const u8*)imageData.s + dibPixelOffset + srcY * xorStride;
+                        const u8* src = (const u8*)imageData.s + dibPixelOffset + srcY * xorStride;
                         const u8* maskRow = hasMask ? (const u8*)imageData.s + maskOffset + srcY * maskStride : nullptr;
                         u8* dst = frame->data + y * frame->stride;
                         for (int x = 0; x < width; x++, dst += 4) {
                             bool masked = hasMask && (maskRow[x / 8] & (0x80 >> (x % 8)));
-                            u8 alpha = usePixelAlpha ? alphaRow[x * 4 + 3] : 255;
+                            u8 alpha = usePixelAlpha ? src[x * 4 + 3] : 255;
+                            if (rawPixels) {
+                                memcpy(dst, src + x * 4, 3);
+                                dst[3] = 255;
+                            }
                             if (masked) {
                                 alpha = 0;
                             }
