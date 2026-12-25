@@ -8,7 +8,7 @@ import { EXE, makePdf, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, wri
 
 const kCmdZoomCustom = 293;
 
-type ZoomState = { text: string; shown: boolean; zoomInX: number; raw: string };
+type ZoomState = { text: string; tip: string; shown: boolean; zoomInX: number; raw: string };
 
 async function request(client: ControlClient, cmd: ControlCommand, args: (string | number)[] = []): Promise<string> {
   const [code, output] = await client.request(cmd, args);
@@ -25,12 +25,13 @@ async function invoke(client: ControlClient, name: string): Promise<void> {
 async function zoomState(client: ControlClient): Promise<ZoomState> {
   const raw = await request(client, ControlCommand.TestToolbarButtons);
   const text = /^zoomText=(.*)$/m.exec(raw)?.[1]?.trim() ?? "";
+  const tip = /^zoomTip=(.*)$/m.exec(raw)?.[1]?.trim() ?? "";
   const lines = raw.split(/\r?\n/).filter((l) => l.startsWith("idx="));
   const at = lines.findIndex((l) => l.includes(` cmd=${kCmdZoomCustom} `));
   const shown = at >= 0 && / hidden=0 rect=(\d+),\d+,(\d+),/.test(lines[at]!) && !/rect=0,0,0,0/.test(lines[at]!);
   const next = at >= 0 ? lines[at + 1] : undefined;
   const zoomInX = next ? +(/rect=(-?\d+),/.exec(next)?.[1] ?? -1) : -1;
-  return { text, shown, zoomInX, raw };
+  return { text, tip, shown, zoomInX, raw };
 }
 
 async function waitZoom(client: ControlClient, pred: (s: ZoomState) => boolean, what: string): Promise<ZoomState> {
@@ -80,6 +81,17 @@ export async function testit(): Promise<void> {
       await waitZoom(client, (s) => s.text === fit.text, `toggling the sidebar back did not show ${fit.text} again`);
     },
     ["-appdata", appdata, "-view", "continuous", "-zoom", "100", pdf],
+  );
+
+  // the tooltip of the zoom is translated
+  const german = writeAppdata("toolbar-zoom-text-de", "UiLanguage = de\nRestoreSession = false\n");
+  await withControlledSumatra(
+    EXE,
+    async (client) => {
+      await client.waitForRenderIdle();
+      await waitZoom(client, (s) => s.tip.startsWith("Benutzerdefinierter Zoom"), "the tooltip is not in German");
+    },
+    ["-appdata", german, "-view", "continuous", "-zoom", "100", pdf],
   );
 
   console.log("toolbar-zoom-text: OK");

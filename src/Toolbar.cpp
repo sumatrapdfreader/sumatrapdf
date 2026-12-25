@@ -267,7 +267,7 @@ void UpdateToolbarButtonsToolTipsForWindow(MainWindow* win) {
     }
     for (int i = 0; i < gLayoutButtonsCount; i++) {
         const ToolbarButtonInfo& bi = gLayoutButtons[i];
-        if (len(bi.toolTip) == 0 || bi.isText) {
+        if (len(bi.toolTip) == 0 || (bi.isText && bi.cmdId != CmdZoomCustom)) {
             continue;
         }
         VirtCtrl* w = ToolbarItemAt(win, i);
@@ -1055,6 +1055,7 @@ TempStr ToolbarButtonsResultTemp(int* exitCodeOut) {
     // the zoom text as painted
     VirtButton* zoomText = win->toolbarVirt ? win->toolbarVirt->zoomText : nullptr;
     out.Append(fmt("zoomText=%s\n", zoomText ? zoomText->s : StrL("")));
+    out.Append(fmt("zoomTip=%s\n", zoomText ? zoomText->tooltip : StrL("")));
     int toolIdx = 0;
     for (int i = 0; i < n; i++) {
         VirtCtrl* w = tb->items[i];
@@ -2840,7 +2841,7 @@ static void BuildToolbarLayout(MainWindow* win) {
         ApplyToolbarItemColors(w);
         w->id = bi.cmdId;
         if (bi.toolTip) {
-            bool translate = !noTranslate && !bi.isText;
+            bool translate = !noTranslate && (!bi.isText || bi.cmdId == CmdZoomCustom);
             w->SetTooltip(ToolbarTipTemp(bi.cmdId, bi.toolTip, translate));
         }
         if (bi.cmdId != 0 && bi.cmdId != PageInfoId) {
