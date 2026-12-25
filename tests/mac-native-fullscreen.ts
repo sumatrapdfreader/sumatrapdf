@@ -1,5 +1,5 @@
 // #6778: the green button enters AppKit full screen, even on Home.
-// Run on an unlocked Mac with bun tests/mac-native-fullscreen.ts
+// Only the Space transitions require an unlocked Mac.
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { IS_MAC } from "./host.ts";
 import { EXE, pollUntil, runStandalone, writeAppdata } from "./util.ts";
@@ -13,8 +13,8 @@ async function nativeState(client: ControlClient, op = 0): Promise<string> {
 }
 
 async function waitForMode(client: ControlClient, native: boolean, app = false) {
-  // AppKit sets the style mask before the animation ends. Wait for the
-  // notification to update the existing menu too, without building a new one.
+  // Wait for AppKit's completion notification and the existing menu to
+  // update, without building a new one.
   return pollUntil(
     async () => {
       const state = await nativeState(client);
@@ -36,6 +36,20 @@ async function waitForMode(client: ControlClient, native: boolean, app = false) 
   );
 }
 
+// macOS can ignore a second toggle just after the completion notification.
+// Space the requests at least 1.5 s apart, even with reduced motion (#6780).
+async function waitForTransition(client: ControlClient, native: boolean) {
+  const start = performance.now();
+  const mode = await waitForMode(client, native);
+  await Bun.sleep(Math.max(250, 1500 - (performance.now() - start)));
+  return mode;
+}
+
+async function enterNative(client: ControlClient) {
+  await nativeState(client, 1);
+  return waitForTransition(client, true);
+}
+
 // Exercise the two endpoints without moving the system pointer.
 async function checkReveal(client: ControlClient, shown: boolean) {
   const s = await nativeState(client, shown ? 2 : 3);
@@ -53,6 +67,8 @@ export async function testit(): Promise<void> {
     EXE,
     async (client, proc) => {
       const before = await waitForMode(client, false);
+      // #6780: closing an unrelated borderless window must not throw.
+      await nativeState(client, 4);
       // Outside a native Space the command still toggles our fullscreen.
       for (const on of [true, false]) {
         await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFullscreen"]);
@@ -65,9 +81,10 @@ export async function testit(): Promise<void> {
         return;
       }
       for (const key of ["shortcut", "escape", "menu"]) {
-        await nativeState(client, 1);
-        const { state } = await waitForMode(client, true);
+        const { state } = await enterNative(client);
         if (state.includes("tracking=1")) {
+          // A helper closing must leave the main window's tracker intact.
+          await nativeState(client, 4);
           await checkReveal(client, true);
           if (key !== "menu") await checkReveal(client, false);
         } else if (!state.includes("titleBarHidden=1")) {
@@ -80,11 +97,10 @@ export async function testit(): Promise<void> {
         } else {
           await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFullscreen"]);
         }
-        const after = await waitForMode(client, false);
+        const after = await waitForTransition(client, false);
         if (!before.rect || after.rect !== before.rect) throw new Error(`${key}: ${before.rect} became ${after.rect}`);
       }
-      await nativeState(client, 1);
-      await waitForMode(client, true);
+      await enterNative(client);
       await client.request(ControlCommand.TestInvokeCommand, ["WM_CLOSE"]);
       if (!(await waitForExit(proc)) || proc.exitCode !== 0) {
         throw new Error(`closing in native fullscreen failed: ${proc.exitCode} ${proc.signalCode}`);

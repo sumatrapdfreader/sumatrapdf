@@ -120,6 +120,8 @@ static char gRevealContext;
 @property(weak) NSWindow* trackedWindow;
 @property NSRect originalFrame;
 - (void)applyReveal:(CGFloat)amount;
+- (void)stopTracking;
+- (void)windowWillClose:(NSNotification*)note;
 @end
 
 // Only the portion of the menu bar inside the window needs space. A screen
@@ -143,6 +145,24 @@ static CGFloat FullScreenBarsDy(NSWindow* w) {
 @implementation SumatraTitleBarTracker
 - (void)loadView {
     self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+}
+
+- (void)windowWillClose:(NSNotification*)note {
+    // The main window may already have been removed from gWindows.
+    [self stopTracking];
+}
+
+- (void)stopTracking {
+    NSWindow* w = self.trackedWindow;
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowWillCloseNotification object:w];
+    [self removeObserver:self forKeyPath:kRevealAmount context:&gRevealContext];
+    [self applyReveal:0];
+    if (w.styleMask & NSWindowStyleMaskTitled) {
+        NSUInteger idx = [w.titlebarAccessoryViewControllers indexOfObjectIdenticalTo:self];
+        if (idx != NSNotFound) {
+            [w removeTitlebarAccessoryViewControllerAtIndex:idx];
+        }
+    }
 }
 
 - (void)applyReveal:(CGFloat)amount {
@@ -177,6 +197,10 @@ static CGFloat FullScreenBarsDy(NSWindow* w) {
 @end
 
 static SumatraTitleBarTracker* TitleBarTracker(NSWindow* w) {
+    // AppKit throws for windows without a title bar (eghammond, PR #6780).
+    if (!(w.styleMask & NSWindowStyleMaskTitled)) {
+        return nil;
+    }
     for (NSTitlebarAccessoryViewController* c in w.titlebarAccessoryViewControllers) {
         if ([c isKindOfClass:[SumatraTitleBarTracker class]]) {
             return (SumatraTitleBarTracker*)c;
@@ -186,7 +210,7 @@ static SumatraTitleBarTracker* TitleBarTracker(NSWindow* w) {
 }
 
 static void StartTrackingTitleBar(NSWindow* w) {
-    if (TitleBarTracker(w)) {
+    if (!(w.styleMask & NSWindowStyleMaskTitled) || TitleBarTracker(w)) {
         return;
     }
     if (![NSTitlebarAccessoryViewController instancesRespondToSelector:NSSelectorFromString(kRevealAmount)]) {
@@ -201,34 +225,22 @@ static void StartTrackingTitleBar(NSWindow* w) {
     [tracker addObserver:tracker forKeyPath:kRevealAmount
                  options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew
                  context:&gRevealContext];
-}
-
-static void StopTrackingTitleBar(NSWindow* w) {
-    SumatraTitleBarTracker* tracker = TitleBarTracker(w);
-    if (tracker) {
-        [tracker removeObserver:tracker forKeyPath:kRevealAmount context:&gRevealContext];
-        [tracker applyReveal:0];
-        NSUInteger idx = [w.titlebarAccessoryViewControllers indexOfObjectIdenticalTo:tracker];
-        [w removeTitlebarAccessoryViewControllerAtIndex:idx];
-    }
-    ShowFullScreenTitleBar(w, true);
+    [[NSNotificationCenter defaultCenter] addObserver:tracker
+                                             selector:@selector(windowWillClose:)
+                                                 name:NSWindowWillCloseNotification
+                                               object:w];
 }
 
 static void OnFullScreenChange(NSNotification* note) {
     NSWindow* w = (NSWindow*)note.object;
-    if ([note.name isEqualToString:NSWindowWillCloseNotification]) {
-        if (TitleBarTracker(w)) {
-            StopTrackingTitleBar(w);
-        }
-        return;
-    }
     for (MainWindow* win : gWindows) {
         if (!w || NSWindowOf(win) != w) {
             continue;
         }
         if ([note.name isEqualToString:NSWindowWillExitFullScreenNotification]) {
             // Hand the title bar back before AppKit moves it into the window.
-            StopTrackingTitleBar(w);
+            [TitleBarTracker(w) stopTracking];
+            ShowFullScreenTitleBar(w, true);
             return;
         }
         if ([note.name isEqualToString:NSWindowDidEnterFullScreenNotification]) {
@@ -244,7 +256,7 @@ void AppShellHandleFullScreen() {
     NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
     NSOperationQueue* mainQueue = [NSOperationQueue mainQueue];
     for (NSNotificationName name in @[ NSWindowDidEnterFullScreenNotification, NSWindowWillExitFullScreenNotification,
-                                      NSWindowDidExitFullScreenNotification, NSWindowWillCloseNotification ]) {
+                                      NSWindowDidExitFullScreenNotification ]) {
         [nc addObserverForName:name object:nil queue:mainQueue usingBlock:^(NSNotification* note) {
             OnFullScreenChange(note);
         }];
@@ -253,7 +265,18 @@ void AppShellHandleFullScreen() {
 
 void AppShellTestFullScreen(MainWindow* win, FullScreenTest op) {
     NSWindow* w = NSWindowOf(win);
-    if (op == FullScreenTest::Toggle) {
+    if (op == FullScreenTest::CloseBorderless) {
+        // Like AppKit's helper window for the text cursor (#6780).
+#pragma push_macro("defer")
+#undef defer
+        NSWindow* helper = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 16, 16)
+                                                     styleMask:NSWindowStyleMaskBorderless
+                                                       backing:NSBackingStoreBuffered
+                                                         defer:NO];
+#pragma pop_macro("defer")
+        helper.releasedWhenClosed = NO;
+        [helper close];
+    } else if (op == FullScreenTest::Toggle) {
         [w toggleFullScreen:nil];
     } else if (op != FullScreenTest::State) {
         [TitleBarTracker(w) applyReveal:op == FullScreenTest::ShowTitleBar ? 1 : 0];
@@ -267,7 +290,13 @@ constexpr CGFloat kTabProbeY = 12;
 // TestUiState macfullscreen: the full screen title bar's window, and whether
 // a mouse down on the first tab would reach our window
 TempStr AppShellFullScreenStateTemp(MainWindow* win) {
-    if (!AppShellIsNativeFullScreen(win)) {
+    // The style mask changes first. GPUI updates fullScreen from AppKit's
+    // windowDidEnterFullScreen / windowDidExitFullScreen notifications.
+    bool native = AppShellIsNativeFullScreen(win);
+    if (win && win->gpuiWin && win->gpuiWin->fullScreen != native) {
+        return str::DupTemp(StrL("transitioning"));
+    }
+    if (!native) {
         return str::DupTemp(StrL("fullscreen=0"));
     }
     NSWindow* w = NSWindowOf(win);

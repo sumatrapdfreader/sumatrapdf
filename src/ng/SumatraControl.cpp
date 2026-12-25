@@ -3321,7 +3321,7 @@ static void ExecuteControlRequest(ControlRequest* req) {
                     break;
                 }
 #if OS_DARWIN
-                // arg: FullScreenTest (0 state, 1 toggle, 2 show / 3 hide the title bar)
+                // arg: FullScreenTest (0 state, 1 toggle, 2 show / 3 hide the title bar, 4 close borderless)
                 if (str::Eq(op, StrL("macfullscreen"))) {
                     AppShellTestFullScreen(FirstWindow(), (FullScreenTest)arg);
                     AppendTestResult(req, 0, AppShellFullScreenStateTemp(FirstWindow()));

@@ -196,7 +196,8 @@ enum class FullScreenTest {
     State,
     Toggle,
     ShowTitleBar,
-    HideTitleBar
+    HideTitleBar,
+    CloseBorderless
 };
 void AppShellTestFullScreen(MainWindow* win, FullScreenTest op);
 TempStr AppShellFullScreenStateTemp(MainWindow* win);
