@@ -1827,12 +1827,125 @@ static void gen2_children(fz_context *ctx, struct genstate *g, fz_html_box *root
 	}
 }
 
+/* SumatraPDF: @import. The css parser skips the rule, so the sheets it names
+ * are loaded here, before the sheet that imports them. */
+
+#define MAX_CSS_IMPORTS 64
+#define MAX_CSS_IMPORT_DEPTH 8
+
+/* the sheets being loaded, innermost first: one that imports itself is skipped */
+typedef struct css_import_chain
+{
+	const char *path;
+	const struct css_import_chain *up;
+} css_import_chain;
+
+static void html_load_css_file(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, const char *href, const css_import_chain *up, int *budget);
+
+static const char *
+skip_css_space(const char *s)
+{
+	while (1)
+	{
+		while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n' || *s == '\f')
+			s++;
+		if (s[0] != '/' || s[1] != '*')
+			return s;
+		s = strstr(s + 2, "*/");
+		if (!s)
+			return "";
+		s += 2;
+	}
+}
+
+/* Parse the part of an @import rule after the keyword. Returns the text after
+ * the rule. href is empty if the rule is malformed or for other media; like
+ * @media, those are ignored. */
+static const char *
+parse_css_import(const char *s, char *href, size_t size)
+{
+	const char *end, *media;
+	size_t n;
+	int is_url, quote = 0;
+
+	href[0] = 0;
+	s = skip_css_space(s);
+	is_url = !fz_strncasecmp(s, "url(", 4);
+	if (is_url)
+		s = skip_css_space(s + 4);
+	if (*s == '"' || *s == '\'')
+		quote = *s++;
+	else if (!is_url)
+		return strchr(s, ';') ? strchr(s, ';') + 1 : "";
+
+	/* a ';' inside the url doesn't end the rule */
+	end = quote ? strchr(s, quote) : s + strcspn(s, ") \t\r\n\f");
+	if (!end || !*end)
+		return "";
+	n = end - s;
+	media = skip_css_space(quote ? end + 1 : end);
+	if (is_url)
+	{
+		if (*media != ')')
+			return strchr(media, ';') ? strchr(media, ';') + 1 : "";
+		media = skip_css_space(media + 1);
+	}
+	if (!fz_strncasecmp(media, "screen", 6))
+		media = skip_css_space(media + 6);
+	else if (!fz_strncasecmp(media, "all", 3))
+		media = skip_css_space(media + 3);
+	if ((*media == ';' || *media == 0) && n < size)
+	{
+		memcpy(href, s, n);
+		href[n] = 0;
+	}
+	end = strchr(media, ';');
+	return end ? end + 1 : "";
+}
+
+/* Parse a style sheet's text, with the sheets it imports before it. */
 static void
-html_load_css_link(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, fz_xml *root, const char *href)
+html_parse_css(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, const char *source, const char *file, const css_import_chain *up, int *budget)
+{
+	const char *s = source;
+	char href[2048];
+
+	if (!strncmp(s, "\xEF\xBB\xBF", 3))
+		s += 3;
+	/* only @charset can come before @import */
+	while (1)
+	{
+		s = skip_css_space(s);
+		if (!fz_strncasecmp(s, "@charset", 8))
+		{
+			s = strchr(s, ';');
+			if (!s)
+				break;
+			s++;
+		}
+		else if (!fz_strncasecmp(s, "@import", 7))
+		{
+			s = parse_css_import(s + 7, href, sizeof href);
+			if (href[0] && !strstr(href, "://") && strncmp(href, "//", 2))
+				html_load_css_file(ctx, set, zip, base_uri, css, href, up, budget);
+		}
+		else
+			break;
+	}
+
+	fz_parse_css(ctx, css, source, file);
+	fz_add_css_font_faces(ctx, set, zip, base_uri, css, 1);
+}
+
+static void
+html_load_css_file(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, const char *href, const css_import_chain *up, int *budget)
 {
 	char path[2048];
 	char css_base_uri[2048];
+	css_import_chain chain;
+	const css_import_chain *c;
 	fz_buffer *buf;
+	int depth = 0;
 
 	fz_var(buf);
 
@@ -1842,14 +1955,21 @@ html_load_css_link(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, cons
 	fz_urldecode(path);
 	fz_cleanname(path);
 
+	for (c = up; c; c = c->up, depth++)
+		if (!strcmp(c->path, path))
+			return;
+	if (depth > MAX_CSS_IMPORT_DEPTH || (up && --*budget < 0))
+		return;
+	chain.path = path;
+	chain.up = up;
+
 	fz_dirname(css_base_uri, path, sizeof css_base_uri);
 
 	buf = NULL;
 	fz_try(ctx)
 	{
 		buf = fz_read_archive_entry(ctx, zip, path);
-		fz_parse_css(ctx, css, fz_string_from_buffer(ctx, buf), path);
-		fz_add_css_font_faces(ctx, set, zip, css_base_uri, css, 1);
+		html_parse_css(ctx, set, zip, css_base_uri, css, fz_string_from_buffer(ctx, buf), path, &chain, budget);
 	}
 	fz_always(ctx)
 		fz_drop_buffer(ctx, buf);
@@ -1865,6 +1985,8 @@ static void
 html_load_css(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const char *base_uri, fz_css *css, fz_xml *root)
 {
 	fz_xml *html, *head, *node;
+	css_import_chain chain = { "<style>", NULL };
+	int budget = MAX_CSS_IMPORTS;
 
 	html = fz_xml_find(root, "html");
 	head = fz_xml_find_down(html, "head");
@@ -1881,7 +2003,7 @@ html_load_css(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const cha
 					char *href = fz_xml_att(node, "href");
 					if (href)
 					{
-						html_load_css_link(ctx, set, zip, base_uri, css, root, href);
+						html_load_css_file(ctx, set, zip, base_uri, css, href, NULL, &budget);
 					}
 				}
 			}
@@ -1891,8 +2013,7 @@ html_load_css(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, const cha
 			char *s = fz_new_text_from_xml(ctx, node);
 			fz_try(ctx)
 			{
-				fz_parse_css(ctx, css, s, "<style>");
-				fz_add_css_font_faces(ctx, set, zip, base_uri, css, 1);
+				html_parse_css(ctx, set, zip, base_uri, css, s, "<style>", &chain, &budget);
 			}
 			fz_always(ctx)
 				fz_free(ctx, s);

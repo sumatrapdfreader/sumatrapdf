@@ -128,6 +128,8 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0125-html-svg-fit-css-box` | an inline `<svg>` with a percentage size takes its shape from the `viewBox` and is fitted into its CSS box (`preserveAspectRatio`); it was drawn on a letter page and stretched, squashing the pictures of fixed-layout EPUBs; after `0044` / `0056` / `0110` (#6725) |
 | `0126-pdf-repair-xref-without-catalog` | an xref whose `/Root` names an object it doesn't have (it numbers objects 0..11, the file's are 24..34) is repaired; the document had no pages (ACDSee slide shows) |
 | `0127-pdfposter-percent-margin` | `poster -m 10%` overlaps the tiles by 10% of a tile, not 1% |
+| `0128-css-rgba-alpha` | the alpha of CSS `rgba()` is 0..1, not 0..255; opaque text was invisible |
+| `0129-css-import` | HTML / EPUB style sheets named by `@import` are loaded |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

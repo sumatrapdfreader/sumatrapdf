@@ -1298,6 +1298,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("issue-1293"),
   parallelTest("epub-first-page-image"),
   parallelTest("css-invalid-color"),
+  parallelTest("css-rgba-import"),
   parallelTest("epub-pre-wraps"),
   ["issue-6361", issue6361],
   ["cad-blacklisted-producer", cadBlacklistedProducer],

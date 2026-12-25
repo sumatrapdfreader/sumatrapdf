@@ -1,0 +1,33 @@
+css: the alpha of rgba() is 0..1 or a percentage, not 0..255
+
+rgba(255,0,0,1) got alpha byte 1, so opaque text and backgrounds were
+invisible. (From the SumatraPDF Plus fork by dengxibo.)
+
+diff --git a/source/html/css-apply.c b/source/html/css-apply.c
+index 364c79653f..898b3e1891 100644
+--- a/source/html/css-apply.c
++++ b/source/html/css-apply.c
+@@ -1689,6 +1689,14 @@ is_hex_color(const char *data)
+ 	return data[n] == 0 && (n == 3 || n == 4 || n == 6 || n == 8);
+ }
+ 
++/* SumatraPDF: alpha is 0..1 or a percentage, not 0..255: rgba(0,0,0,1) was invisible */
++static int
++alpha_from_value(fz_css_value *value)
++{
++	float a = fz_from_css_number(number_from_value(value, 1, N_NUMBER), 1, 1, 1);
++	return (int)(fz_clamp(a, 0, 1) * 255 + 0.5f);
++}
++
+ static fz_css_color
+ color_from_value(fz_css_value *value, fz_css_color initial)
+ {
+@@ -1725,7 +1733,7 @@ hex_color:
+ 		r = fz_from_css_number(number_from_value(vr, 0, N_NUMBER), 255, 255, 0);
+ 		g = fz_from_css_number(number_from_value(vg, 0, N_NUMBER), 255, 255, 0);
+ 		b = fz_from_css_number(number_from_value(vb, 0, N_NUMBER), 255, 255, 0);
+-		a = fz_from_css_number(number_from_value(va, 0, N_NUMBER), 255, 255, 255);
++		a = alpha_from_value(va);
+ 		return make_color(r, g, b, a);
+ 	}
+ 
