@@ -1125,6 +1125,13 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
             return fmt("ERROR no-link x=%d y=%d", x, y);
         }
     }
+    // "move": the pointer moves to a page point; is a popup due there? Answered
+    // at once, before the leave event of a cursor that isn't there cancels it.
+    if (str::Eq(action, StrL("move")) && dm && dm->ValidPageNo(pageNo) && dm->PageVisible(pageNo)) {
+        Point pt = dm->CvtToScreen(pageNo, PointF((float)x, (float)y));
+        SendMessageW(win->hwndCanvas, WM_MOUSEMOVE, 0, MAKELPARAM(pt.x, pt.y));
+        return fmt("OK pending=%d", win->refHover && win->refHover->pending.destPage > 0 ? 1 : 0);
+    }
     // canvas point of the current page's x-th EPUB footnote link, to click
     if (str::Eq(action, StrL("noteref")) && dm) {
         pageNo = dm->CurrentPageNo();

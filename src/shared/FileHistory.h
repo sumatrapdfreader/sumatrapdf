@@ -10,7 +10,7 @@ constexpr int kFileHistoryMaxRecent = 10;
 Vec<FileState*>* FileHistoryStates();
 void FileHistorySetStates(Vec<FileState*>* states);
 
-void FileHistoryClear(bool keepFavorites);
+void FileHistoryClear(bool favoritesOnly);
 void FileHistoryAppend(FileState* fs);
 void FileHistoryRemove(FileState* fs);
 FileState* FileHistoryGet(int index);

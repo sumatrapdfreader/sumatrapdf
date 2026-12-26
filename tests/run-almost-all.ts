@@ -97,6 +97,7 @@ import { testit as customizeToolbar } from "./customize-toolbar.ts";
 import { testit as customStamps } from "./custom-stamps.ts";
 import { testit as addComment } from "./add-comment.ts";
 import { testit as commentHover } from "./comment-hover.ts";
+import { testit as commentHoverCitation } from "./comment-hover-citation.ts";
 import { testit as commentEditorScrollbar } from "./comment-editor-scrollbar.ts";
 import { testit as annotMarkLines } from "./annot-mark-lines.ts";
 import { testit as issue5751 } from "./issue-5751.ts";
@@ -533,6 +534,7 @@ import { testit as thumbnailLastRead } from "./thumbnail-last-read.ts";
 import { testit as reuseInstanceSettingsFlags } from "./reuse-instance-settings-flags.ts";
 import { testit as toolbarTooltipDeactivate } from "./toolbar-tooltip-deactivate.ts";
 import { testit as homeSortByClosed } from "./home-sort-by-closed.ts";
+import { testit as clearHistoryFavorites } from "./clear-history-favorites.ts";
 import { testit as synctexPageBreak } from "./synctex-page-break.ts";
 import { testit as discussion3446Fitr } from "./discussion-3446-fitr.ts";
 import { testit as discussion3446Eplan } from "./discussion-3446-eplan.ts";
@@ -1181,6 +1183,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["reuse-instance-settings-flags", reuseInstanceSettingsFlags],
   ["toolbar-tooltip-deactivate", toolbarTooltipDeactivate],
   ["home-sort-by-closed", homeSortByClosed],
+  ["clear-history-favorites", clearHistoryFavorites],
   ["synctex-page-break", synctexPageBreak],
   ["discussion-3446-fitr", discussion3446Fitr],
   ["discussion-3446-eplan", discussion3446Eplan],
@@ -1291,6 +1294,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["custom-stamps", customStamps],
   ["add-comment", addComment],
   ["comment-hover", commentHover],
+  ["comment-hover-citation", commentHoverCitation],
   ["comment-editor-scrollbar", commentEditorScrollbar],
   ["annot-mark-lines", annotMarkLines],
   ["issue-3731", issue3731],

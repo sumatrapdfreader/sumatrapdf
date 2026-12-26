@@ -30,6 +30,7 @@ bool IsAnnotationTextPopupFromHover(MainWindow*);
 bool IsMouseOverAnnotationTextPopup(MainWindow*);
 Annotation* AnnotationTextPopupAnnot(MainWindow*);
 bool IsCommentHoverTarget(MainWindow*, Annotation*);
+bool AnnotationTakesHover(MainWindow*);
 void CommentHoverTick(MainWindow*, int elapsedMs);
 bool CommentHoverNeedsTick(MainWindow*);
 // orig: starts the canvas timer that ticks the hover; ng ticks every frame

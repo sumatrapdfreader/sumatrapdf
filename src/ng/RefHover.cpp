@@ -246,7 +246,8 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
         if (!el && dm->ValidPageNo(srcPage)) {
             el = EngineMupdfElementAtPosWait(dm->GetEngine(), srcPage, dm->CvtFromScreen(doc, srcPage));
         }
-        RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, doc.x, doc.y, el, srcPage, 0);
+        RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, doc.x, doc.y, el, srcPage, 0,
+                                  false);
         RefHoverState* s = win->refHover;
         if (!s || (!s->showTimer.IsArmed() && !s->visible)) {
             if (exitCodeOut) {
@@ -257,6 +258,12 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
         if (s->showTimer.IsArmed()) {
             RefHoverTick(win, 1000);
         }
+    }
+    // "move": the pointer moves to a page point; is a popup due there?
+    if (str::Eq(action, StrL("move")) && dm && dm->ValidPageNo(pageNo) && dm->PageVisible(pageNo)) {
+        Point pt = dm->CvtToScreen(pageNo, PointF((float)x, (float)y));
+        DocCanvasMouseMove(win, pt.x, pt.y);
+        return fmt("OK pending=%d", win->refHover && win->refHover->showTimer.IsArmed() ? 1 : 0);
     }
     // frame point of the current page's x-th EPUB footnote link, to click
     if (str::Eq(action, StrL("noteref")) && dm) {

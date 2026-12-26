@@ -84,8 +84,16 @@ static bool IsRepeatedMove(MainWindow* win, int x, int y) {
 }
 
 void RefHoverOnCanvasMouseMove(RefHoverState*& s, MainWindow* win, DocController* ctrl, ILinkHandler* linkHandler,
-                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs) {
-    if (IsRepeatedMove(win, x, y)) {
+                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs,
+                               bool annotationTakesHover) {
+    // Record the move even when the annotation wins, so returning to the
+    // previous link at the same pixel can open its preview again.
+    bool repeated = IsRepeatedMove(win, x, y);
+    if (annotationTakesHover) {
+        RefHoverHide(s);
+        return;
+    }
+    if (repeated) {
         return;
     }
     if (hoverDelayMs < 0) {

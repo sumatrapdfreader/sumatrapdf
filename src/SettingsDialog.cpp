@@ -227,7 +227,7 @@ void SettingsWnd::OnOk(VirtMouseEvent*) {
     }
 
     if (!SettingsRememberOpenedFiles()) {
-        FileHistoryClear(true);
+        FileHistoryClear(false);
         EmptyThumbnailCacheDirectory();
     }
     UpdateDocumentColors();

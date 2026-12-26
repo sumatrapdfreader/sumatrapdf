@@ -45,20 +45,30 @@ void FileHistoryRemove(FileState* fs) {
     VecRemove(*gStates, fs);
 }
 
-void FileHistoryClear(bool keepFavorites) {
+// Files with favorites stay. favoritesOnly: nothing else is remembered about
+// them, and they're hidden (isMissing) until opened again.
+void FileHistoryClear(bool favoritesOnly) {
     if (!gStates) {
         return;
     }
     HomePageInvalidateLayoutCache();
     int kept = 0;
     for (FileState* fs : *gStates) {
-        if (keepFavorites && len(*fs->favorites) > 0) {
-            fs->openCount = 0;
-            fs->lastClosedTime = {};
-            (*gStates)[kept++] = fs;
+        if (len(*fs->favorites) == 0) {
+            DeleteFileState(fs);
             continue;
         }
-        DeleteFileState(fs);
+        if (favoritesOnly) {
+            FileState* fresh = NewFileState(fs->filePath);
+            std::swap(fresh->favorites, fs->favorites);
+            fresh->useDefaultState = true;
+            fresh->isMissing = true;
+            DeleteFileState(fs);
+            fs = fresh;
+        }
+        fs->openCount = 0;
+        fs->lastClosedTime = {};
+        (*gStates)[kept++] = fs;
     }
     VecResize(*gStates, kept);
 }

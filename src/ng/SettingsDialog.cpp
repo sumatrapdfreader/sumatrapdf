@@ -240,7 +240,7 @@ static void SettingsOk() {
          gSettings->defaultZoomFloat, (int)gSettings->showToc, (int)gSettings->useTabs);
 
     if (!SettingsRememberOpenedFiles()) {
-        FileHistoryClear(true);
+        FileHistoryClear(false);
         EmptyThumbnailCacheDirectory();
     }
     UpdateDocumentColors();

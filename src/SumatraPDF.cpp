@@ -10296,13 +10296,13 @@ static void ClearHistory(MainWindow* win) {
     // there is no separate storage: FileHistoryStates() *is* gSettings->fileStates.
     // LoadSettings() hands the vector to FileHistorySetStates() and the FileHistory*()
     // functions are just an API over it, so FileHistoryClear() deletes the FileStates
-    // and empties that same vector -- gSettings->fileStates ends up empty too.
+    // from that same vector -- gSettings->fileStates keeps only those with favorites.
     // Don't free/replace the vector here: gSettings owns it and the history holds
     // the pointer. gSettings->sessionData is deliberately left alone -- it describes
     // the currently open windows, not history, and SaveSettings() rebuilds it anyway.
     Vec<FileState*>* states = FileHistoryStates();
     int nFiles = states ? len(*states) : 0;
-    FileHistoryClear(false);
+    FileHistoryClear(true);
 
     ScheduleSaveSettings();
 
