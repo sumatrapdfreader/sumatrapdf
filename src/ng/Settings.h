@@ -362,6 +362,8 @@ struct FileState {
     int index;
     // index of the file's shell icon in Himl, -1 if not loaded yet
     int iconIdx;
+    // layout and position of the second view of this document
+    Str splitView;
     // how far this document has been scrolled (in x and y direction)
     PointF scrollPos;
     // default position (can be on any monitor)
@@ -438,6 +440,8 @@ struct TabState {
     Str zoom;
     // how far pages have been rotated as a multiple of 90 degrees
     int rotation;
+    // layout and position of the second view of this document
+    Str splitView;
     // how far this document has been scrolled (in x and y direction)
     PointF scrollPos;
     // if true, the table of contents was shown when the document was
@@ -1677,7 +1681,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[45];
+extern const FieldInfo gFileStateFields[46];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

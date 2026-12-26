@@ -54,6 +54,7 @@
 #include "TextSearch.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "ContentEditCommon.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
@@ -1936,6 +1937,10 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
             return true;
         case CmdToggleAutomaticallyScroll:
             on = ReadingAutoScrollIsOn(win);
+            return true;
+        case CmdToggleSplitView:
+        case CmdToggleStackedSplit:
+            on = SplitChecked(win, cmdId);
             return true;
         case CmdToggleReadMode:
             on = tab && tab->IsReadMode();

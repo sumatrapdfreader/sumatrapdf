@@ -281,6 +281,7 @@ struct MainWindow {
     bool isToolbarVisible = false;
     bool isToolbarOverlay = false;
 
+    Rect splitFullRc;
     Rect canvasRc; // size of the canvas (excluding any scroll bars)
     // orig's tabsInTitlebar: the tab strip and the caption buttons are drawn
     // in a caption of the port's own (Windows; set when UseTabs is on)

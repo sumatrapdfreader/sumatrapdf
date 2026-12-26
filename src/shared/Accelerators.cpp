@@ -88,6 +88,8 @@ static Accel gBuiltInAccelerators[] = {
     {{kShift | kCtrl | kVirt, 'Z'}, CmdRedo},
     {{kCtrl | kVirt, 'D'}, CmdProperties},
     {{kCtrl | kVirt, 'F'}, CmdFindFirst},
+    {{kCtrl | kVirt, VK_OEM_5}, CmdToggleSplitView},
+    {{kCtrl | kShift | kVirt, VK_OEM_5}, CmdToggleStackedSplit},
 #if !OS_DARWIN
     {{kShift | kCtrl | kVirt, 'F'}, CmdFindInFiles},
     // a Mac has this for scrolling a page, see gPlatformAccelerators

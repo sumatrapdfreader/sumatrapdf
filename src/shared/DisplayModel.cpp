@@ -962,6 +962,12 @@ void DisplayModel::SyncWithEngineLayout() {
 // pages have no Location that survives it: the caller has dropped whatever held
 // page numbers (selection, renders) and says where to scroll to
 void DisplayModel::ReloadPages(const ScrollState& ss) {
+    if (splitCopy) {
+        // The engine may already have removed the page the other pane
+        // was on. Its old page coordinates no longer refer to that page.
+        ScrollState pos(splitCopy->CurrentPageNo(), -1, -1);
+        splitCopy->ReloadPages(pos);
+    }
     VecReset(remapOldLocs);
     BuildPagesInfo();
     Relayout(zoomVirtual, rotation);
@@ -1030,6 +1036,9 @@ static void SyncEngineLayoutOnUIThread(DisplayModel* dm) {
         return;
     }
     dm->SyncWithEngineLayout();
+    if (dm->splitCopy) {
+        dm->splitCopy->SyncWithEngineLayout();
+    }
 }
 
 // engine->onLayoutChanged: fires on whatever thread laid out a chapter (a
@@ -1152,6 +1161,7 @@ void DisplayModel::GetDisplayState(FileState* fs) {
     SetFileStatePath(fs, fileNameA);
 
     fs->useDefaultState = !gSettings->rememberStatePerDocument;
+    str::ReplaceWithCopy(&fs->splitView, SplitStateTemp());
 
     DisplayMode savedMode = GetDisplayMode();
     float savedZoom = zoomVirtual;
@@ -1678,7 +1688,7 @@ DisplayModel* DisplayModel::Create(EngineBase* engine, DocControllerCallback* cb
 }
 
 // must call SetInitialViewSettings() after creation
-DisplayModel::DisplayModel(EngineBase* engine, DocControllerCallback* cb) : DocController(cb) {
+DisplayModel::DisplayModel(EngineBase* engine, DocControllerCallback* cb, bool preview) : DocController(cb) {
     this->engine = engine;
     engineType = engine->kind;
     VecAppend(gLiveDisplayModels, this);
@@ -1688,6 +1698,10 @@ DisplayModel::DisplayModel(EngineBase* engine, DocControllerCallback* cb) : DocC
     textSelection = new TextSelection(engine);
     textSearch = new TextSearch(engine);
 
+    splitPreview = preview;
+    if (preview) {
+        return;
+    }
     engine->SetOnLayoutChanged(MkFunc0(OnEngineLayoutChanged, this));
     engine->SetOnChapterLayoutProgress(MkFunc1(OnChapterLayoutProgress, this));
 
@@ -1734,6 +1748,7 @@ void DisplayModel::SetUiDpi(int dpi) {
 // callback dies with the window, so UI tasks posted for the model (chapter
 // layout progress, render finished, ...) must stop running on it.
 void DisplayModel::Retire() {
+    CloseSplit();
     VecRemove(gLiveDisplayModels, this);
     CancelTrimScan();
     pauseRendering = true;
@@ -1741,14 +1756,143 @@ void DisplayModel::Retire() {
     EngineMupdfCancelLoadAllAnnotations(engine);
 }
 
+// The tab's controller stays bound to its UI, search, PDF scripts and
+// engine callbacks. A second layout of the same engine only renders pages.
+struct PanePosition {
+    ScrollState scroll;
+    float zoom = kZoomFitPage;
+    int rotation = 0;
+    DisplayMode mode = DisplayMode::Continuous;
+    int columns = 0;
+    bool automatic = false;
+};
+
+static PanePosition PanePositionOf(DisplayModel* dm) {
+    return {dm->GetScrollState(), dm->GetZoomVirtual(), dm->GetRotation(),
+            dm->GetDisplayMode(), dm->pageColumns,      dm->automaticColumns};
+}
+
+static void ApplyPanePosition(DisplayModel* dm, const PanePosition& view) {
+    dm->SetPageLayout(view.mode, view.columns, view.automatic);
+    dm->Relayout(view.zoom, view.rotation);
+    if (dm->pendingRelayout) {
+        dm->pendingScroll = view.scroll;
+        dm->hasPendingScroll = true;
+    } else {
+        dm->SetScrollState(view.scroll);
+    }
+}
+
+bool DisplayModel::CanSplit() const {
+    // Reflowable books can repaginate the shared engine when the width changes.
+    return !splitPreview && !engine->isReflowable && !engine->HasChapters() && PageCount() > 0;
+}
+
+void DisplayModel::CloseSplit() {
+    DisplayModel* other = splitCopy;
+    splitCopy = nullptr;
+    splitPeer = 0;
+    splitSecond = false;
+    splitStacked = false;
+    splitRatio = 500;
+    if (other) {
+        other->pauseRendering = true;
+        if (gRenderCache) {
+            gRenderCache->CancelRenderingBlocking(other);
+            gRenderCache->FreeForDisplayModel(other);
+        }
+        other->cb = nullptr;
+        delete other;
+    }
+}
+
+void DisplayModel::OpenSplit(bool stacked) {
+    if (splitCopy || !CanSplit()) {
+        return;
+    }
+    splitStacked = stacked;
+    engine->AddRef();
+    auto* other = new DisplayModel(engine, cb, true);
+    other->SetUiDpi(uiDpi);
+    other->renderScale = renderScale;
+    other->brightness = brightness;
+    other->contrast = contrast;
+    other->pageColumns = pageColumns;
+    other->automaticColumns = automaticColumns;
+    other->SetInitialViewSettings(GetDisplayMode(), CurrentPageNo(), totalViewPortSize, 96);
+    other->dpiFactor = dpiFactor;
+    other->displayR2L = displayR2L;
+    other->Relayout(zoomVirtual, rotation);
+    if (!pendingRelayout) {
+        other->SetScrollState(GetScrollState());
+    }
+    splitCopy = other;
+}
+
+// Exchange navigation state rather than rebinding the controller that owns
+// selection, async callbacks, and the engine's background work.
+void DisplayModel::SwitchSplit() {
+    if (!splitCopy) {
+        return;
+    }
+    auto old = PanePositionOf(this);
+    auto next = PanePositionOf(splitCopy);
+    splitSecond = !splitSecond;
+    // Restore each position at its own pane size so an uneven split
+    // doesn't clamp the scroll offset to the other pane's bounds.
+    std::swap(totalViewPortSize, splitCopy->totalViewPortSize);
+    std::swap(navHistory, splitCopy->navHistory);
+    std::swap(navHistoryIdx, splitCopy->navHistoryIdx);
+    ApplyPanePosition(splitCopy, old);
+    ApplyPanePosition(this, next);
+    cb->PageNoChanged(this, CurrentPageNo());
+    cb->ZoomChanged(this, GetZoomVirtual());
+}
+
+TempStr DisplayModel::SplitStateTemp() {
+    // The usual file and session fields describe the active view. Tab pairs
+    // are temporary and do not open additional files on session restore.
+    if (!splitCopy) {
+        return {};
+    }
+    auto view = PanePositionOf(splitCopy);
+    return fmt("%d %d %d %d %.3f %.3f %.4f %d %d %d %d", (int)splitStacked, splitRatio, (int)splitSecond,
+               view.scroll.page, view.scroll.x, view.scroll.y, (double)view.zoom, view.rotation, (int)view.mode,
+               view.columns, (int)view.automatic);
+}
+
+void DisplayModel::RestoreSplit(Str value) {
+    if (!len(value) || !CanSplit()) {
+        return;
+    }
+    int stacked, ratio, second, page, rotation, mode, columns, automatic;
+    float x, y, zoom;
+    if (str::IsNull(str::Parse(value, "%d %d %d %d %f %f %f %d %d %d %d%$", &stacked, &ratio, &second, &page, &x, &y,
+                               &zoom, &rotation, &mode, &columns, &automatic)) ||
+        !IsValidZoom(zoom) || !isfinite(x) || !isfinite(y) || fabsf(x) > 1e8f || fabsf(y) > 1e8f || rotation < 0 ||
+        rotation >= 360 || rotation % 90 || mode < (int)DisplayMode::SinglePage ||
+        mode > (int)DisplayMode::ContinuousBookView || columns < 0 || columns > kMaxPageColumns) {
+        return;
+    }
+    OpenSplit(stacked != 0);
+    splitStacked = stacked != 0;
+    splitSecond = second != 0;
+    splitRatio = limitValue(ratio, 100, 900);
+    ApplyPanePosition(splitCopy, {ScrollState(limitValue(page, 1, PageCount()), x, y), zoom, rotation,
+                                  (DisplayMode)mode, columns, automatic != 0});
+}
+
 DisplayModel::~DisplayModel() {
+    CloseSplit();
     logf("~DisplayModel: 0x%p\n", this);
     VecRemove(gLiveDisplayModels, this);
     trimScanRunning = false; // nothing to notify: the tab is going away
     CancelTrimScan();
     pauseRendering = true;
-    EngineMupdfCancelHeadingToc(engine);
-    EngineMupdfCancelLoadAllAnnotations(engine);
+    if (!splitPreview) {
+        EngineMupdfCancelHeadingToc(engine);
+        EngineMupdfCancelLoadAllAnnotations(engine);
+    }
     if (cb) {
         cb->CleanUp(this);
     }
@@ -1756,7 +1900,7 @@ DisplayModel::~DisplayModel() {
     delete pdfSync;
     delete textSearch;
     delete textSelection;
-    if (engine) {
+    if (engine && !splitPreview) {
         engine->CancelBackgroundChapterLayout();
         engine->SetOnChapterLayoutProgress({});
         engine->SetOnLayoutChanged(Func0{});

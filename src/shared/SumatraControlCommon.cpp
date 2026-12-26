@@ -22,6 +22,7 @@
 #include "SumatraTest.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -134,6 +135,23 @@ void DispatchWindowMcp(WindowMcpRequest& req) {
     WindowMcpTask task{&req};
     uitask::Post(MkFunc0(HandleWindowMcp, &task), "WindowMcp");
     task.done.Wait();
+}
+
+void TestSplitView(ControlRequest* req) {
+    auto* win = len(gWindows) ? gWindows[0] : nullptr;
+    auto* other = SplitOther(win);
+    if (!other) {
+        AppendTestResult(req, 0, StrL("closed"));
+        return;
+    }
+    auto* dm = win->AsFixed();
+    auto size = dm->totalViewPortSize;
+    auto size2 = other->totalViewPortSize;
+    AppendTestResult(
+        req, 0,
+        fmt("%d %d %d %d %d %d %d %d %d %d %d", dm->CurrentPageNo(), other->CurrentPageNo(), (int)dm->splitStacked,
+            (int)dm->splitSecond, (int)(dm->GetEngine() == other->GetEngine()), size.dx, size.dy, size2.dx, size2.dy,
+            (int)dm->GetZoomVirtual(), (int)other->GetZoomVirtual()));
 }
 
 void TestFindInFiles(ControlRequest* req) {

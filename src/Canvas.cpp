@@ -52,6 +52,7 @@
 #include "AnnotFilterToolbar.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "SidebarPanel.h"
 #include "AnnotPlacement.h"
 #include "Menu.h"
@@ -2216,7 +2217,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
             return;
         }
 
-        win->ctrl->HandleLink(dest, win->linkHandler);
+        if (!FollowSplitLink(win, dest)) {
+            win->ctrl->HandleLink(dest, win->linkHandler);
+        }
         // win->linkHandler->GotoLink(dest);
         return;
     }
@@ -3214,11 +3217,11 @@ static void PaintMarginGaps(MainWindow* win, Gfx* gfx) {
     }
 }
 
-static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
+static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea, DisplayModel* preview = nullptr) {
     if (ReportIf(!win->AsFixed())) {
         return false;
     }
-    DisplayModel* dm = win->AsFixed();
+    DisplayModel* dm = preview ? preview : win->AsFixed();
     // logf("DrawDocument RenderCache:\n");
 
     auto* engine = dm->GetEngine();
@@ -3239,7 +3242,7 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
     }
 
     // per-document background color from FileState overrides everything
-    WindowTab* curTab = win->CurrentTab();
+    WindowTab* curTab = preview && !preview->splitPreview ? SplitPeer(win) : win->CurrentTab();
     if (curTab && curTab->bgColorCheckered) {
         colDocBg = kColorUnset;
     } else if (curTab && curTab->bgColor != kColorUnset) {
@@ -3463,6 +3466,9 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea) {
         DeleteDC(bmpDC);
     }
 
+    if (preview) {
+        return shouldPaint;
+    }
     WindowTab* tab = win->CurrentTab();
     PaintAnnotationPlacement(win, hdc, dm);
     PaintContentEditOverlay(win, hdc);
@@ -3598,7 +3604,131 @@ void InvalidateCanvasKeyboardFocus(MainWindow* win) {
     HwndInvalidate(win->hwndCanvas);
 }
 
+static SplitRects CanvasPanes(MainWindow* win) {
+    return LayoutSplit(win, win->splitFullRc, DpiScale(kSplitGap));
+}
+
+static LRESULT CALLBACK WndProcSplit(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* win = (MainWindow*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (!win || !IsMainWindowValid(win) || !SplitOther(win)) {
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    auto panes = CanvasPanes(win);
+    auto* dm = win->AsFixed();
+    bool stacked = dm->splitStacked;
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            Rect r = HwndClientRect(hwnd);
+            if (!r.IsEmpty()) {
+                DoubleBuffer buffer(hwnd, r);
+                HDC hdc = buffer.GetDC();
+                Rect bar = panes.divider;
+                bar.x = dm->splitSecond ? panes.other.dx : 0;
+                bar.y = dm->splitSecond ? panes.other.dy : 0;
+                if (stacked) {
+                    bar.x = 0;
+                } else {
+                    bar.y = 0;
+                }
+                HdcFillRect(hdc, bar, GetSysColorBrush(COLOR_3DFACE));
+                int edge = DpiScale(2);
+                if (stacked) {
+                    bar.y += dm->splitSecond ? bar.dy - edge : 0;
+                    bar.dy = edge;
+                } else {
+                    bar.x += dm->splitSecond ? bar.dx - edge : 0;
+                    bar.dx = edge;
+                }
+                HdcFillRect(hdc, bar, GetSysColorBrush(COLOR_HIGHLIGHT));
+                int x = !stacked && !dm->splitSecond ? panes.divider.dx : 0;
+                int y = stacked && !dm->splitSecond ? panes.divider.dy : 0;
+                int saved = SaveDC(hdc);
+                SetViewportOrgEx(hdc, x, y, nullptr);
+                IntersectClipRect(hdc, 0, 0, panes.other.dx, panes.other.dy);
+                DrawDocument(win, hdc, Rect(0, 0, panes.other.dx, panes.other.dy), SplitOther(win));
+                RestoreDC(hdc, saved);
+                buffer.Flush(dc);
+            }
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (panes.divider.Contains(HwndGetCursorPos(win->hwndFrame))) {
+                SetCursor(LoadCursorW(nullptr, stacked ? IDC_SIZENS : IDC_SIZEWE));
+                return TRUE;
+            }
+            break;
+        case WM_LBUTTONDOWN:
+            if (panes.divider.Contains(
+                    HwndMapWindowPoint(hwnd, win->hwndFrame, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))) {
+                win->draggingSplit = true;
+                SetCapture(hwnd);
+            } else {
+                PostMessageW(win->hwndFrame, WM_COMMAND, CmdSwitchSplitPane, 0);
+            }
+            return 0;
+        case WM_MOUSEMOVE:
+            if (win->draggingSplit) {
+                ResizeSplit(win, HwndMapWindowPoint(hwnd, win->hwndFrame, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}));
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (win->draggingSplit) {
+                ReleaseCapture();
+            }
+            return 0;
+        case WM_CAPTURECHANGED:
+            win->draggingSplit = false;
+            return 0;
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL: {
+            int amount = DpiScale(ScrollLineAmount(gSettings->scrollLineAmount)) * 3;
+            int delta = MulDiv(GET_WHEEL_DELTA_WPARAM(wp), amount, WHEEL_DELTA);
+            ScrollSplit(win, msg == WM_MOUSEWHEEL ? -delta : delta, (wp & MK_CONTROL) != 0,
+                        msg == WM_MOUSEHWHEEL || (wp & MK_SHIFT));
+            HwndInvalidate(hwnd);
+            return 0;
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+Rect LayoutSplitCanvas(MainWindow* win, Rect full) {
+    auto* other = SplitOther(win);
+    if (!other) {
+        if (win->hwndSplit) {
+            ShowWindow(win->hwndSplit, SW_HIDE);
+        }
+        return full;
+    }
+    if (!win->hwndSplit) {
+        WNDCLASSW wc{};
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpfnWndProc = WndProcSplit;
+        wc.lpszClassName = L"SUMATRA_PDF_SPLIT";
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        RegisterClassW(&wc);
+        win->hwndSplit = CreateWindowExW(0, wc.lpszClassName, nullptr, WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 0, 0,
+                                         win->hwndFrame, nullptr, wc.hInstance, nullptr);
+        SetWindowLongPtrW(win->hwndSplit, GWLP_USERDATA, (LONG_PTR)win);
+    }
+    win->splitFullRc = full;
+    auto panes = CanvasPanes(win);
+    PrepareSplitPane(win, other, panes.other);
+    Rect r = panes.other.Union(panes.divider);
+    SetWindowPos(win->hwndSplit, HWND_BOTTOM, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+    HwndInvalidate(win->hwndSplit);
+    return panes.active;
+}
+
 static void OnPaintDocument(MainWindow* win) {
+    if (win->hwndSplit && SplitOther(win)) {
+        HwndInvalidate(win->hwndSplit);
+    }
     auto t = TimeGet();
     PAINTSTRUCT ps;
     HDC hdc = BeginPaint(win->hwndCanvas, &ps);
@@ -3983,6 +4113,9 @@ static WPARAM MaybeInvertWheel(WPARAM wp) {
 }
 
 static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp) {
+    if (win->hwndSplit && SplitOther(win) && HwndIsCursorOverWindow(win->hwndSplit)) {
+        return SendMessageW(win->hwndSplit, msg, wp, lp);
+    }
     // Scroll the ToC sidebar, if it's visible and the cursor is in it
     if (IsSidebarViewShown(win, SidebarView::Bookmarks) && HwndIsCursorOverWindow(win->tocTreeView->hwnd) &&
         !gWheelMsgRedirect) {
@@ -4284,6 +4417,9 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
 }
 
 static LRESULT CanvasOnMouseHWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM lp) {
+    if (win->hwndSplit && SplitOther(win) && HwndIsCursorOverWindow(win->hwndSplit)) {
+        return SendMessageW(win->hwndSplit, msg, wp, lp);
+    }
     // Scroll the ToC sidebar, if it's visible and the cursor is in it
     if (IsSidebarViewShown(win, SidebarView::Bookmarks) && HwndIsCursorOverWindow(win->tocTreeView->hwnd) &&
         !gWheelMsgRedirect) {

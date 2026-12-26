@@ -28,6 +28,7 @@
 #include "SumatraConfig.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "ReadingBar.h"
@@ -858,6 +859,13 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == CmdToggleAutomaticallyScroll) {
             it.checked = ReadingAutoScrollIsOn(win);
+            continue;
+        }
+        if (it.cmdId >= CmdToggleSplitView && it.cmdId <= CmdCloseSplitView) {
+            it.disabled = !CanSplitCommand(win, it.cmdId);
+        }
+        if (it.cmdId == CmdToggleSplitView || it.cmdId == CmdToggleStackedSplit) {
+            it.checked = SplitChecked(win, it.cmdId);
             continue;
         }
         if (it.cmdId == CmdToggleReadMode) {

@@ -166,6 +166,7 @@ struct WindowTab {
     // why the load failed, shown under the error message (owned; empty if we
     // couldn't tell). See FileLoadErrorReasonTemp()
     Str loadErrorReason;
+    u64 pendingSplitSource = 0;
     Str pendingFindText;
     // A Find in Files result selected while a restored tab is still loading.
     struct {

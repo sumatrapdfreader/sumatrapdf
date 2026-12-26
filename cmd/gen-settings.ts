@@ -1317,6 +1317,7 @@ const fileState: Field[] = [
   )
     .enum(kDisplayModes)
     .doc("layout of pages"),
+  field("SplitView", Str, null, "layout and position of the second view of this document").ver("3.7"),
   compactStruct("ScrollPos", scrollPos, "how far this document has been scrolled (in x and y direction)").structName(
     "PointF",
   ),
@@ -1509,6 +1510,7 @@ const fileStateLayout = [
   "SidebarDx",
   "Index",
   "IconIdx",
+  "SplitView",
   "ScrollPos",
   "WindowPos",
   "IsPinned",
@@ -1549,6 +1551,7 @@ const tabState: Field[] = [
     "zoom (in %) or one of those values: fit page, fit width, fit height, fit content, fit visible",
   ),
   field("Rotation", Int, 0, "how far pages have been rotated as a multiple of 90 degrees"),
+  field("SplitView", Str, null, "layout and position of the second view of this document").ver("3.7"),
   compactStruct("ScrollPos", scrollPos, "how far this document has been scrolled (in x and y direction)").structName(
     "PointF",
   ),

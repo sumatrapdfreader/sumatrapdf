@@ -491,6 +491,11 @@ const commandsRaw = [
     "CmdExportExcel", "Export to Excel...",
     "CmdToggleReadMode", "Read Mode",
     "CmdFindInFiles", "Find in Files...",
+    "CmdToggleSplitView", "Split View Side by Side",
+    "CmdToggleStackedSplit", "Split View Top and Bottom",
+    "CmdSplitWithNextTab", "Split with Next Tab",
+    "CmdSwitchSplitPane", "Switch Split Pane",
+    "CmdCloseSplitView", "Close Split View",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

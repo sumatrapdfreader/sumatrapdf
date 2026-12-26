@@ -1,6 +1,7 @@
 /* Copyright 2022 the SumatraPDF project authors (see AUTHORS file).
    License: GPLv3 */
 
+Rect LayoutSplitCanvas(MainWindow* win, Rect full);
 void UpdateDeltaPerLine();
 
 // home page paints since start, read by -dbg-control WaitHomePainted

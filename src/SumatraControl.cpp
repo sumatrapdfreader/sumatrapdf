@@ -1898,6 +1898,9 @@ static void ExecuteControlRequest(ControlRequest* req) {
             break;
         }
 
+        case ControlCmd::TestSplitView:
+            TestSplitView(req);
+            break;
         case ControlCmd::TestFindInFiles:
             TestFindInFiles(req);
             break;

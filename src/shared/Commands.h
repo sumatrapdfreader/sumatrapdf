@@ -479,8 +479,13 @@ enum {
     CmdExportExcel = 675,
     CmdToggleReadMode = 676,
     CmdFindInFiles = 677,
+    CmdToggleSplitView = 678,
+    CmdToggleStackedSplit = 679,
+    CmdSplitWithNextTab = 680,
+    CmdSwitchSplitPane = 681,
+    CmdCloseSplitView = 682,
 
-    CmdLast = 677,
+    CmdLast = 682,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

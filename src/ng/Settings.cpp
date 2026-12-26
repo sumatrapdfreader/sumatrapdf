@@ -968,6 +968,7 @@ const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, contrast), SettingType::Int, 0},
     {offsetof(FileState, windowState), SettingType::Int, 0},
     {offsetof(FileState, sidebarDx), SettingType::Int, 0},
+    {offsetof(FileState, splitView), SettingType::String, 0},
     {offsetof(FileState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_1_Info},
     {offsetof(FileState, windowPos), SettingType::Compact, (intptr_t)&gRect_4_Info},
     {offsetof(FileState, isPinned), SettingType::Bool, false},
@@ -996,9 +997,9 @@ StructInfo gFileStateInfo = {
     gFileStateFields,
     "Favorites\0EBookUI\0TocState\0FilePath\0DecryptionKey\0SidebarView\0DisplayMode\0Zoom\0BgCol\0TabCol\0LayerStates"
     "\0MeasurementUnit\0ContentSha1\0MeasurementScale\0OpenCount\0LastClosedTime\0PageNo\0PageCount\0FlatPageNo\0Rotati"
-    "on\0Brightness\0Contrast\0WindowState\0SidebarDx\0ScrollPos\0WindowPos\0IsPinned\0IsMissing\0UseDefaultState\0Show"
-    "Toc\0DisplayR2L\0UniformPageWidth\0TrimEmptyMargins\0UserCrop\0FreePan\0FacingStepOne\0Mirror\0ReadingAutoScrollSp"
-    "eed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBottom\0Columns\0AutomaticColumns",
+    "on\0Brightness\0Contrast\0WindowState\0SidebarDx\0SplitView\0ScrollPos\0WindowPos\0IsPinned\0IsMissing\0UseDefault"
+    "State\0ShowToc\0DisplayR2L\0UniformPageWidth\0TrimEmptyMargins\0UserCrop\0FreePan\0FacingStepOne\0Mirror\0ReadingA"
+    "utoScrollSpeed\0ReadColumns\0TrimTopBottom\0TrimHeadersFooters\0TrimTop\0TrimBottom\0Columns\0AutomaticColumns",
     "pages of this document bookmarked in the Favorites menu\0reflowable (ebook) settings for just this document. The "
     "block is absent until you add it; a field left empty or 0 uses the global EBookUI value. The global section's "
     "WindowBgCol and DefaultDisplayMode are already per-document as BgCol and DisplayMode below\0data required to "
@@ -1016,26 +1017,27 @@ StructInfo gFileStateInfo = {
     "was incomplete\0how far pages have been rotated as a multiple of 90 degrees\0brightness of rendered pages, -100 "
     "to 100; 0 leaves them unchanged. Set with CmdAdjustBrightness\0contrast of rendered pages, -100 to 100; 0 leaves "
     "them unchanged. Set with CmdAdjustContrast\0state of the window. 1 is normal, 2 is maximized, 3 is fullscreen, 4 "
-    "is minimized\0width of the bookmarks / favorites sidebar in screen pixels, as last resized\0how far this document "
-    "has been scrolled (in x and y direction)\0default position (can be on any monitor)\0if true, the document is "
-    "\"pinned\" to the Frequently Read list, so that recently opened documents don't displace it\0if true, the file is "
-    "considered missing and won't be shown in any list\0if true, this document opens with the global defaults instead "
-    "of the values below\0if true, show the table of contents (Bookmarks) sidebar when the document has one\0if true, "
-    "the document is displayed right-to-left in facing and book view modes\0if true, percentage zoom scales every page "
-    "to the width page 1 has at that zoom level\0if true, empty margins around page content are trimmed from "
-    "display\0part of every page that is shown, set with CmdTrimPagesToSelection; all zeros shows whole pages\0if "
-    "true, the view can be panned past the page edges, so any part of a page can be brought to the center of the "
-    "window\0if true, facing and book view move one page at a time: pages 1-2, then 2-3, then 3-4\0if true, pages are "
-    "shown (and printed) mirrored left to right\0Automatically Scroll speed for this document, in pixels per second; 0 "
-    "uses the global ReadingAutoScrollSpeed\0if true, scrolling reads a two-column page down its left column, then its "
-    "right one (View / Read Columns)\0if true, the empty space above and below each page's content is trimmed from "
-    "display\0if true, running headers and footers are trimmed from display too\0fraction of every page's height "
-    "trimmed off its top by hand (0 to 0.45)\0fraction of every page's height trimmed off its bottom by hand (0 to "
-    "0.45)\0number of pages shown side by side in facing / multi-column layouts: 0 uses the mode default (1 single "
-    "page, 2 facing), 2 to 8 is an explicit column count (View / Columns)\0if true, show as many pages side by side as "
-    "fit in the window at the current zoom (View / Columns)",
+    "is minimized\0width of the bookmarks / favorites sidebar in screen pixels, as last resized\0layout and position "
+    "of the second view of this document\0how far this document has been scrolled (in x and y direction)\0default "
+    "position (can be on any monitor)\0if true, the document is \"pinned\" to the Frequently Read list, so that "
+    "recently opened documents don't displace it\0if true, the file is considered missing and won't be shown in any "
+    "list\0if true, this document opens with the global defaults instead of the values below\0if true, show the table "
+    "of contents (Bookmarks) sidebar when the document has one\0if true, the document is displayed right-to-left in "
+    "facing and book view modes\0if true, percentage zoom scales every page to the width page 1 has at that zoom "
+    "level\0if true, empty margins around page content are trimmed from display\0part of every page that is shown, set "
+    "with CmdTrimPagesToSelection; all zeros shows whole pages\0if true, the view can be panned past the page edges, "
+    "so any part of a page can be brought to the center of the window\0if true, facing and book view move one page at "
+    "a time: pages 1-2, then 2-3, then 3-4\0if true, pages are shown (and printed) mirrored left to "
+    "right\0Automatically Scroll speed for this document, in pixels per second; 0 uses the global "
+    "ReadingAutoScrollSpeed\0if true, scrolling reads a two-column page down its left column, then its right one (View "
+    "/ Read Columns)\0if true, the empty space above and below each page's content is trimmed from display\0if true, "
+    "running headers and footers are trimmed from display too\0fraction of every page's height trimmed off its top by "
+    "hand (0 to 0.45)\0fraction of every page's height trimmed off its bottom by hand (0 to 0.45)\0number of pages "
+    "shown side by side in facing / multi-column layouts: 0 uses the mode default (1 single page, 2 facing), 2 to 8 is "
+    "an explicit column count (View / Columns)\0if true, show as many pages side by side as fit in the window at the "
+    "current zoom (View / Columns)",
     false};
-static_assert(dimof(gFileStateFields) == 45);
+static_assert(dimof(gFileStateFields) == 46);
 
 static const FieldInfo gPointF_2_Fields[] = {
     {offsetof(PointF, x), SettingType::Float, (intptr_t)"0"},
@@ -1061,6 +1063,7 @@ static const FieldInfo gTabStateFields[] = {
     {offsetof(TabState, pageNo), SettingType::String, (intptr_t)"1"},
     {offsetof(TabState, zoom), SettingType::String, (intptr_t)"fit page"},
     {offsetof(TabState, rotation), SettingType::Int, 0},
+    {offsetof(TabState, splitView), SettingType::String, 0},
     {offsetof(TabState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_2_Info},
     {offsetof(TabState, showToc), SettingType::Bool, true},
     {offsetof(TabState, sidebarView), SettingType::String, 0, false, false, gEnumTabStateSidebarView, "bookmarks"},
@@ -1076,19 +1079,19 @@ const StructInfo gTabStateInfo = {
     sizeof(TabState),
     (u16)dimof(gTabStateFields),
     gTabStateFields,
-    "FilePath\0DisplayMode\0PageNo\0Zoom\0Rotation\0ScrollPos\0ShowToc\0SidebarView\0TocState\0Group\0GroupName\0GroupC"
-    "olor\0GroupCollapsed\0Columns\0AutomaticColumns",
+    "FilePath\0DisplayMode\0PageNo\0Zoom\0Rotation\0SplitView\0ScrollPos\0ShowToc\0SidebarView\0TocState\0Group\0GroupN"
+    "ame\0GroupColor\0GroupCollapsed\0Columns\0AutomaticColumns",
     "path of the document\0layout of pages in this tab\0number of the last read page, or `bm:<bookmark>` for documents "
     "with chapters (see PagePosition.cpp)\0zoom (in %) or one of those values: fit page, fit width, fit height, fit "
-    "content\0how far pages have been rotated as a multiple of 90 degrees\0how far this document has been scrolled (in "
-    "x and y direction)\0if true, the table of contents was shown when the document was closed\0what the sidebar's top "
-    "panel showed: bookmarks or thumbnails\0which table of contents items were expanded (see FileStates -> "
-    "TocState)\0tabs with the same number form a group in the tab strip; 0 if the tab is in none\0name of the tab's "
-    "group\0color of the tab's group\0if true, the tab's group was collapsed\0number of pages shown side by side (see "
-    "FileStates -> Columns)\0if true, the number of columns follows the window and zoom (see FileStates -> "
-    "AutomaticColumns)",
+    "content\0how far pages have been rotated as a multiple of 90 degrees\0layout and position of the second view of "
+    "this document\0how far this document has been scrolled (in x and y direction)\0if true, the table of contents was "
+    "shown when the document was closed\0what the sidebar's top panel showed: bookmarks or thumbnails\0which table of "
+    "contents items were expanded (see FileStates -> TocState)\0tabs with the same number form a group in the tab "
+    "strip; 0 if the tab is in none\0name of the tab's group\0color of the tab's group\0if true, the tab's group was "
+    "collapsed\0number of pages shown side by side (see FileStates -> Columns)\0if true, the number of columns follows "
+    "the window and zoom (see FileStates -> AutomaticColumns)",
     false};
-static_assert(dimof(gTabStateFields) == 15);
+static_assert(dimof(gTabStateFields) == 16);
 
 static const FieldInfo gRect_5_Fields[] = {
     {offsetof(Rect, x), SettingType::Int, 0},

@@ -34,6 +34,7 @@
 #include "SumatraPDF.h"
 #include "Canvas.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "AIChatTypes.h"
@@ -899,6 +900,11 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     }
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
+    for (int cmd = CmdToggleSplitView; cmd <= CmdCloseSplitView; cmd++) {
+        MenuSetEnabled(win->menu, cmd, CanSplitCommand(win, cmd));
+    }
+    MenuSetChecked(win->menu, CmdToggleSplitView, SplitChecked(win, CmdToggleSplitView));
+    MenuSetChecked(win->menu, CmdToggleStackedSplit, SplitChecked(win, CmdToggleStackedSplit));
     MenuSetChecked(win->menu, CmdToggleReadMode, win->CurrentTab() && win->CurrentTab()->IsReadMode());
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);

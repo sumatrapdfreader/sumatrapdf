@@ -13,6 +13,7 @@
 #include "ProgressUpdateUI.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "AppHelpersCommon.h"
@@ -290,6 +291,11 @@ void SetTabState(WindowTab* tab, TabState* state) {
     }
 
     if (dm) {
+        if (dm->splitCopy || len(state->splitView)) {
+            dm->CloseSplit();
+            dm->RestoreSplit(state->splitView);
+            RefreshSplit(win);
+        }
         ScrollState scrollState = {pageNo, state->scrollPos.x, state->scrollPos.y};
         if (storedPos.bookmark) {
             // legacy plain int stays flat by design; only a bookmark restores by Location

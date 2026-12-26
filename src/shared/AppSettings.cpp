@@ -587,6 +587,7 @@ TabState* CloneTabState(const TabState* src) {
     str::ReplaceWithCopy(&dst->zoom, src->zoom);
     dst->rotation = src->rotation;
     dst->scrollPos = src->scrollPos;
+    str::ReplaceWithCopy(&dst->splitView, src->splitView);
     dst->showToc = src->showToc;
     str::ReplaceWithCopy(&dst->sidebarView, src->sidebarView);
     dst->tocState = new Vec<int>(*src->tocState);
@@ -1994,6 +1995,7 @@ TabState* NewTabState(FileState* fs) {
     str::ReplaceWithCopy(&state->zoom, fs->zoom);
     state->rotation = fs->rotation;
     state->scrollPos = fs->scrollPos;
+    str::ReplaceWithCopy(&state->splitView, fs->splitView);
     state->showToc = fs->showToc;
     str::ReplaceWithCopy(&state->sidebarView, fs->sidebarView);
     *state->tocState = *fs->tocState;

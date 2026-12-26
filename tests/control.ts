@@ -234,6 +234,7 @@ export enum ControlCommand {
   // select page idx | selrect | state
   TestContentEdit = 203,
   TestFindInFiles = 204,
+  TestSplitView = 205,
 }
 
 export type ControlArg = number | string | Uint8Array | ControlArg[];

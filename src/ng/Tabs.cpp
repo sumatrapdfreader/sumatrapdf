@@ -31,6 +31,7 @@
 #include "Menu.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "ContentEditCommon.h"
 #include "ReadingBar.h"
 #include "ReadingAutoScroll.h"
@@ -138,6 +139,9 @@ void SaveCurrentWindowTab(MainWindow* win) {
     CloseConfigureView(win);
     if (DisplayModel* dm = win->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, true);
+        if (auto* other = SplitOther(win)) {
+            AtomicBoolSet(&other->backgroundTab, true);
+        }
     }
     HideSelectionToolbar(win);
     ReadingAutoScrollHideBar(win);

@@ -71,6 +71,7 @@ import { testit as issue6194 } from "./issue-6194.ts";
 import { testit as inkAnnotationBounds } from "./ink-annotation-bounds.ts";
 import { testit as issue6197 } from "./issue-6197.ts";
 import { testit as findMatchSelect } from "./issue-find-match-select.ts";
+import { testit as splitView } from "./issue-2810.ts";
 import { testit as findInFiles } from "./find-in-files.ts";
 import { testit as findResultsSorted } from "./find-results-sorted.ts";
 import { testit as findScrollbarMarkers } from "./find-scrollbar-markers.ts";
@@ -1231,6 +1232,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["ink-annotation-bounds", inkAnnotationBounds],
   ["issue-6197", issue6197],
   ["issue-find-match-select", findMatchSelect],
+  ["issue-2810", splitView],
   ["find-in-files", findInFiles],
   ["find-results-sorted", findResultsSorted],
   ["find-scrollbar-markers", findScrollbarMarkers],

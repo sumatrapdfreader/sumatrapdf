@@ -43,6 +43,7 @@ enum class ScrollMsg {
     PageRight,
 };
 
+gpui::El* DocCanvasSplit(MainWindow* win, gpui::Ctx* cx, gpui::El* active);
 gpui::El* DocCanvasBuild(MainWindow* win, gpui::Ctx* cx);
 // orig's WM_CONTEXTMENU from the keyboard (the Apps key, Shift + F10): the
 // page context menu at the mouse position

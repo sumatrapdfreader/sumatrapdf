@@ -74,6 +74,7 @@
 #include "TextSearch.h"
 #include "Notifications.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -2350,6 +2351,10 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     if (dm) {
         dm->pauseRendering = true;
         dm->Relayout(zoomVirtual, rotation);
+        if (fs && len(fs->splitView)) {
+            dm->RestoreSplit(fs->splitView);
+            RefreshSplit(win);
+        }
     } else if (win && win->ctrl && win->IsDocLoaded()) {
         win->ctrl->SetZoomVirtual(zoomVirtual, nullptr);
     }
@@ -3779,6 +3784,7 @@ MainWindow* LoadDocumentFinish(LoadArgs* args) {
         // asynchronously, so RestoreTabOnStartup can't do it after the load)
         SetTabState(currTab, args->tabState);
     }
+    FinishPendingSplit(currTab);
     // forceReuse / targetTab loads skip CloseDocumentInCurrentTab, so the
     // previous document's watcher can still be set (e.g. open next file in
     // folder, multi-file open). Always drop it before re-subscribing.
@@ -7389,7 +7395,7 @@ static bool IsUiLayoutEq(UILayout* s1, UILayout* s2) {
            s1->sigBarVisible == s2->sigBarVisible && s1->pageInfoBar == s2->pageInfoBar &&
            s1->showMenuBarRebar == s2->showMenuBarRebar && s1->aiChatVisible == s2->aiChatVisible &&
            s1->aiChatDx == s2->aiChatDx && s1->sidebarOnOppositeSide == s2->sidebarOnOppositeSide &&
-           s1->sidebarAutoHide == s2->sidebarAutoHide;
+           s1->sidebarAutoHide == s2->sidebarAutoHide && s1->splitVisible == s2->splitVisible;
 }
 
 // Favorites-only must not reserve a tab row (issue #5861)
@@ -7528,6 +7534,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     // skips RelayoutFrame (otherwise the canvas stays hidden until another tab switch)
     curState.sidebarBottomVisible = win->uiState.sidebarBottomVisible || favAsTabNow;
     curState.favoritesAsTab = favAsTabNow;
+    curState.splitVisible = SplitOther(win) != nullptr;
     curState.sigBarVisible = !favAsTabNow && SigBarWanted(win);
     if (!favAsTabNow && PageInfoBarShown(win)) {
         curState.pageInfoBar = 1 + (int)GetPageInfoBarMode();
@@ -7812,13 +7819,15 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     BindSlot(win->sidebarMiddleSlot, middleHwnd, &dh, layMiddle);
     BindSlot(win->sidebarBottomSlot, bottomHwnd, &dh, layBottom);
     BindSlot(win->favoritesTabSlot, win->favoritesTabPanel->hwnd, &dh, favAsTab);
-    BindSlot(win->canvasSlot, win->hwndCanvas, &dh, !discardCanvasBits);
+    bool splitChanged = curState.splitVisible || (win->hwndSplit && HwndIsVisible(win->hwndSplit));
+    BindSlot(win->canvasSlot, win->hwndCanvas, &dh, !discardCanvasBits && !splitChanged);
     BindSlot(win->aiChatSlot, win->hwndAiChatBox, &dh, aiChatVisible);
 
     win->chromeLayout->Layout(Tight({rc.dx, rc.dy}));
     win->chromeLayout->SetBounds(rc);
-    if (discardCanvasBits) {
-        dh.MoveWindowNoCopyBits(win->hwndCanvas, win->canvasSlot->lastBounds);
+    if (splitChanged || discardCanvasBits) {
+        Rect bounds = LayoutSplitCanvas(win, win->canvasSlot->lastBounds);
+        dh.MoveWindowNoCopyBits(win->hwndCanvas, bounds);
     }
     HwndSlot* chromeSlots[] = {
         win->tabsSlot,         win->menuSlot,    win->toolbarTopSlot, win->toolbarBottomSlot, win->capMenuSlot,
@@ -11978,6 +11987,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdAutomaticallyScrollSlower:
             ReadingAutoScrollSlower(win);
+            break;
+
+        case CmdToggleSplitView:
+        case CmdToggleStackedSplit:
+        case CmdSplitWithNextTab:
+        case CmdSwitchSplitPane:
+        case CmdCloseSplitView:
+            SplitCommand(win, cmdId);
             break;
 
         case CmdToggleReadMode:

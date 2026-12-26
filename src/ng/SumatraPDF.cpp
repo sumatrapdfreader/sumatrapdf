@@ -75,6 +75,7 @@
 #include "PdfScriptEvents.h"
 #include "SumatraLog.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "ImageReplace.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -2398,6 +2399,10 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
 
     if (dm) {
         dm->Relayout(zoomVirtual, rotation);
+        if (fs && len(fs->splitView)) {
+            dm->RestoreSplit(fs->splitView);
+            RefreshSplit(win);
+        }
         // canvas not sized yet: the first real layout applies this (orig does the same)
         if (dm->pendingRelayout) {
             dm->pendingScroll = ss;
@@ -2503,6 +2508,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
         ScheduleSaveSettings();
     }
     StartPendingSearch(win);
+    FinishPendingSplit(tab);
     AppShellInvalidate(win);
     if (!reloading) {
         StartAutoOpenAnnotList(tab);
@@ -6800,6 +6806,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdAutomaticallyScrollSlower:
             ReadingAutoScrollSlower(win);
+            break;
+
+        case CmdToggleSplitView:
+        case CmdToggleStackedSplit:
+        case CmdSplitWithNextTab:
+        case CmdSwitchSplitPane:
+        case CmdCloseSplitView:
+            SplitCommand(win, cmdId);
             break;
 
         case CmdToggleReadMode:

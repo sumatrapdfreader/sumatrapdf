@@ -103,7 +103,7 @@ enum class HeadingTocStart;
 
 struct DisplayModel : DocController {
   private:
-    DisplayModel(EngineBase* engine, DocControllerCallback* cb);
+    DisplayModel(EngineBase* engine, DocControllerCallback* cb, bool preview = false);
 
   public:
     static DisplayModel* Create(EngineBase* engine, DocControllerCallback* cb);
@@ -112,6 +112,19 @@ struct DisplayModel : DocController {
 
     ~DisplayModel() override;
     void Retire();
+
+    DisplayModel* splitCopy = nullptr; // owned second view, sharing this document's engine
+    u64 splitPeer = 0;                 // alternatively, the lifetimeId of the other tab
+    bool splitPreview = false;
+    bool splitStacked = false;
+    bool splitSecond = false; // active canvas is on the right or bottom
+    int splitRatio = 500;     // first pane's share in thousandths
+    bool CanSplit() const;
+    void OpenSplit(bool stacked);
+    void CloseSplit();
+    void SwitchSplit();
+    TempStr SplitStateTemp();
+    void RestoreSplit(Str value);
 
     // meta data
     Str GetFilePath() const override;

@@ -486,6 +486,11 @@ const CommandInfo gCommands[] = {
     {CmdExportExcel, "CmdExportExcel\0", StrL("Export to Excel...")},
     {CmdToggleReadMode, "CmdToggleReadMode\0", StrL("Read Mode")},
     {CmdFindInFiles, "CmdFindInFiles\0", StrL("Find in Files...")},
+    {CmdToggleSplitView, "CmdToggleSplitView\0", StrL("Split View Side by Side")},
+    {CmdToggleStackedSplit, "CmdToggleStackedSplit\0", StrL("Split View Top and Bottom")},
+    {CmdSplitWithNextTab, "CmdSplitWithNextTab\0", StrL("Split with Next Tab")},
+    {CmdSwitchSplitPane, "CmdSwitchSplitPane\0", StrL("Switch Split Pane")},
+    {CmdCloseSplitView, "CmdCloseSplitView\0", StrL("Close Split View")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -625,6 +630,8 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleEditContent, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAutomaticColumns, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleReadMode, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleSplitView, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleStackedSplit, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

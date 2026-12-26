@@ -29,6 +29,7 @@
 #include "Installer.h"
 #endif
 #include "CommandAvailability.h"
+#include "SplitView.h"
 #if OS_DARWIN && defined(SUMATRA_NG)
 #include "FileAssociations.h"
 #endif
@@ -804,6 +805,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
+    if (cmdId >= CmdToggleSplitView && cmdId <= CmdCloseSplitView) {
+        return CanSplitCommand(ctx.win, cmdId) ? CommandVisibility::Show
+                                               : MapForSurface(CommandVisibility::Disable, surface);
+    }
     if (cmdId == CmdToggleReadMode) {
         return ctx.canToggleReadMode ? CommandVisibility::Show : CommandVisibility::Hide;
     }

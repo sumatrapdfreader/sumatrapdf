@@ -1,7 +1,15 @@
 # Plan: split view (issue #2810)
 
-Status: not started. Each phase must build (`bun cmd/build.ts -dbg`) before the
-next starts. Never commit; the user commits.
+Split view is implemented in both desktop apps. The original plan below
+describes the design options considered. The implementation in
+`src/shared/SplitView.cpp` also supports stacked panes and pairing two tabs.
+
+For a single document, the tab keeps its controller and owns a second
+`DisplayModel` sharing the engine. Switching panes exchanges view positions
+and navigation histories. Search, editing and the toolbar stay connected
+to the tab's controller. Two different documents keep their own controllers
+and use tab lifetime IDs to find each other. Only same-document splits are
+saved. See `tests/issue-2810.ts` for the end-to-end test.
 
 ## Goal
 

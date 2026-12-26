@@ -847,6 +847,9 @@ void RenderCache::RekeyForLayoutChange(DisplayModel* dm) {
 
 // marks all tiles containing rect of pageNo as out of date
 void RenderCache::Invalidate(DisplayModel* dm, int pageNo, RectF rect) {
+    if (dm->splitCopy && dm->splitCopy->ValidPageNo(pageNo)) {
+        Invalidate(dm->splitCopy, pageNo, rect);
+    }
     ScopedRecursiveMutex scopeReq(&requestAccess);
 
     ClearQueueForDisplayModel(dm, pageNo);
@@ -871,6 +874,11 @@ void RenderCache::Invalidate(DisplayModel* dm, int pageNo, RectF rect) {
 // Re-render all of dm's pages, e.g. after a brightness change. Unlike
 // FreeForDisplayModel, the stale bitmaps stay on screen until replaced.
 void RenderCache::InvalidateAll(DisplayModel* dm) {
+    if (dm->splitCopy) {
+        dm->splitCopy->brightness = dm->brightness;
+        dm->splitCopy->contrast = dm->contrast;
+        InvalidateAll(dm->splitCopy);
+    }
     ScopedRecursiveMutex scopeReq(&requestAccess);
     AbortRendering(dm);
 

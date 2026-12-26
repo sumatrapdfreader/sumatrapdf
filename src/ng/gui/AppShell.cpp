@@ -42,6 +42,7 @@
 #include "Notifications.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "Tabs.h"
@@ -2567,6 +2568,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
         box->Child(gp::Div(cx->a)->Absolute()->Left(0)->Right(0)->Bottom(0)->Child(BuildPageInfoBar(win, cx)));
         canvas = box;
     }
+    canvas = DocCanvasSplit(win, cx, canvas);
     gp::El* sidebar = SidebarBuild(win, cx);
     bool floats = sidebar && AppShellSidebarFloats(win);
     if (!floats) {
@@ -4240,7 +4242,8 @@ Rect AppShellPredictCanvasRc(MainWindow* win, CanvasPredict predict) {
     bool wasMaximized = win->isMaximized;
     win->isMaximized = maximized;
     bool menuBarShown = win->isMenuBarVisible && !gp::AppHasMenuBar();
-    Rect canvas = CanvasRcForFrame(win, frameDx, frameDy, menuBarShown, tabsVisible);
+    Rect full = CanvasRcForFrame(win, frameDx, frameDy, menuBarShown, tabsVisible);
+    Rect canvas = LayoutSplit(win, full, kSplitGap).active;
     win->isMaximized = wasMaximized;
 #if OS_WASM
     // Home has no toolbar, the document about to replace it does
@@ -4329,7 +4332,8 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     }
     int border = AppShellFrameBorder(win);
     bool tbAtBottom = ToolbarAtBottom();
-    win->canvasRc = CanvasRcForFrame(win, win->frameRc.dx, win->frameRc.dy, menuBarShown, TabsAreVisible(win));
+    win->splitFullRc = CanvasRcForFrame(win, win->frameRc.dx, win->frameRc.dy, menuBarShown, TabsAreVisible(win));
+    win->canvasRc = LayoutSplit(win, win->splitFullRc, kSplitGap).active;
     ApplyRenderScale(win);
     // only when it really changed: SetViewPortSize relayouts, which repaints,
     // which would come straight back here

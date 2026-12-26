@@ -33,6 +33,7 @@
 #include "Notifications.h"
 #include "SumatraPDF.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "gui/AppShell.h"
@@ -811,8 +812,8 @@ static void DebugShowFitContentArea(DisplayModel* dm, gp::PaintCtx* ctx) {
     }
 }
 
-static bool DrawDocument(MainWindow* win, gp::PaintCtx* ctx, Rect rcArea) {
-    DisplayModel* dm = win->AsFixed();
+static bool DrawDocument(MainWindow* win, gp::PaintCtx* ctx, Rect rcArea, DisplayModel* preview = nullptr) {
+    DisplayModel* dm = preview ? preview : win->AsFixed();
     if (!dm) {
         return false;
     }
@@ -832,7 +833,7 @@ static bool DrawDocument(MainWindow* win, gp::PaintCtx* ctx, Rect rcArea) {
     }
 
     // per-document background color from FileState overrides everything
-    WindowTab* curTab = win->CurrentTab();
+    WindowTab* curTab = preview && !preview->splitPreview ? SplitPeer(win) : win->CurrentTab();
     if (curTab && curTab->bgColorCheckered) {
         colDocBg = kColorUnset;
     } else if (curTab && curTab->bgColor != kColorUnset) {
@@ -3502,7 +3503,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
             return;
         }
 
-        win->ctrl->HandleLink(dest, win->linkHandler);
+        if (!FollowSplitLink(win, dest)) {
+            win->ctrl->HandleLink(dest, win->linkHandler);
+        }
         AppShellInvalidate(win);
         return;
     }
@@ -4962,6 +4965,89 @@ static gpc::PopupMenu* CanvasPopupFromModel(gp::Ctx* cx, MenuModel* model, Str i
         menu->Checked(it.checked);
     }
     return menu;
+}
+
+static void PaintSplitPane(gp::PaintCtx* ctx, gp::El* e, void* user) {
+    auto* win = (MainWindow*)user;
+    auto* other = IsMainWindowValid(win) ? SplitOther(win) : nullptr;
+    if (!other) {
+        return;
+    }
+    gp::Bounds b = e->Bounds();
+    gFrame.ctx = ctx;
+    gFrame.x0 = b.x;
+    gFrame.y0 = b.y;
+    gFrame.k = CanvasScale(win);
+    gp::CanvasPushClip(ctx, b.x, b.y, b.w, b.h);
+    Size vp = other->totalViewPortSize;
+    DrawDocument(win, ctx, Rect(0, 0, vp.dx, vp.dy), other);
+    gp::CanvasPopClip(ctx);
+    gFrame.ctx = nullptr;
+}
+
+static void OnSplitDown(DocCanvasView* self, gp::Ctx*, const gp::MouseDownEvent*) {
+    SplitCommand(self->win, CmdSwitchSplitPane);
+}
+
+static void OnSplitWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {
+    float notch = std::max(1.0f, gp::WheelNotchPixels(cx->app));
+    float raw = ev->deltaY != 0 ? ev->deltaY : ev->deltaX;
+    int amount = ev->precise ? (int)-raw : (int)(-raw * 3 * ScrollLineAmount(gSettings->scrollLineAmount) / notch);
+    ScrollSplit(self->win, amount, ev->modifiers.control || ev->modifiers.platform,
+                ev->modifiers.shift || ev->deltaY == 0);
+    AppShellInvalidate(self->win);
+}
+
+static void OnSplitDrag(DocCanvasView* self, gp::Ctx*, const gp::DragMoveEvent* ev) {
+    ResizeSplit(self->win, Point((int)ev->event.x, (int)ev->event.y));
+}
+
+gp::El* DocCanvasSplit(MainWindow* win, gp::Ctx* cx, gp::El* active) {
+    auto* other = SplitOther(win);
+    if (!other) {
+        return active;
+    }
+    auto* dm = win->AsFixed();
+    bool stacked = dm->splitStacked;
+    auto panes = LayoutSplit(win, win->splitFullRc, kSplitGap);
+    Size size = panes.other.Size();
+    PrepareSplitPane(win, other, panes.other);
+    auto view = Ui(win)->view;
+    gp::El* preview = gp::Div(cx->a)
+                          ->W((float)size.dx)
+                          ->H((float)size.dy)
+                          ->Shrink0()
+                          ->ClipX()
+                          ->ClipY()
+                          ->PathClick(GStrL("split-preview"))
+                          ->OnMouseDown(gp::ListenTo(view, &OnSplitDown))
+                          ->OnScrollWheel(gp::ListenTo(view, &OnSplitWheel));
+    preview->customPaint = &PaintSplitPane;
+    preview->customUser = win;
+    const auto& th = gp::ThemeNow(cx->app);
+    auto* bar = gp::Div(cx->a)
+                    ->W((float)panes.divider.dx)
+                    ->H((float)panes.divider.dy)
+                    ->Shrink0()
+                    ->Bg(th.border)
+                    ->Cursor(stacked ? gp::CursorKind::RowResize : gp::CursorKind::ColResize)
+                    ->PathClick(GStrL("split-divider"))
+                    ->OnDrag(GStrL("sumatra-split-divider"))
+                    ->OnDragMove(gp::ListenTo(view, &OnSplitDrag));
+    auto* line = gp::Div(cx->a)->Absolute()->Bg(th.tokens.info);
+    if (stacked) {
+        line->Left(0)->Right(0)->H(2);
+        dm->splitSecond ? line->Bottom(0) : line->Top(0);
+    } else {
+        line->Top(0)->Bottom(0)->W(2);
+        dm->splitSecond ? line->Right(0) : line->Left(0);
+    }
+    bar->Child(line);
+    auto* box = gp::Div(cx->a)->Flex1()->W(gp::kFill)->MinH(0);
+    stacked ? box->FlexCol() : box->FlexRow();
+    auto* pane =
+        gp::Div(cx->a)->FlexCol()->W((float)panes.active.dx)->H((float)panes.active.dy)->Shrink0()->Child(active);
+    return box->Child(dm->splitSecond ? preview : pane)->Child(bar)->Child(dm->splitSecond ? pane : preview);
 }
 
 gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {

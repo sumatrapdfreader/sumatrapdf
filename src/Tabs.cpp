@@ -26,6 +26,7 @@
 #include "RenderCache.h"
 #include "DocumentProperties.h"
 #include "MainWindow.h"
+#include "SplitView.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "Commands.h"
@@ -719,6 +720,9 @@ void SaveCurrentWindowTab(MainWindow* win) {
     CloseConfigureView(win);
     if (DisplayModel* dm = win->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, true);
+        if (auto* other = SplitOther(win)) {
+            AtomicBoolSet(&other->backgroundTab, true);
+        }
     }
     HideSelectionToolbar(win);
     ReadingAutoScrollHideBar(win);

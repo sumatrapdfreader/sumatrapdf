@@ -512,6 +512,11 @@ MenuDef menuDefView[] = {
         CmdToggleAutomaticallyScroll,
     },
     {TrN("Read Mode"), CmdToggleReadMode},
+    {TrN("Split View Side by Side"), CmdToggleSplitView},
+    {TrN("Split View Top and Bottom"), CmdToggleStackedSplit},
+    {TrN("Split with Next Tab"), CmdSplitWithNextTab},
+    {TrN("Switch Split Pane"), CmdSwitchSplitPane},
+    {TrN("Close Split View"), CmdCloseSplitView},
     {
         TrN("Read&ing Bar"),
         CmdToggleReadingBar,
