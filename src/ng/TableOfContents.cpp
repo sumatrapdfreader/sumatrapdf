@@ -110,6 +110,7 @@ void TocTreeItemSelectedByKey(MainWindow* win, TocItem* tocItem) {
     if (!win || !tocItem) {
         return;
     }
+    ClearPdfBookmarkSelection(win);
     SidebarSetTocSelection(win, tocItem);
     GoToTocTreeItem(win, tocItem, false);
 }
@@ -127,6 +128,7 @@ TocTree* CurrentTocTree(MainWindow* win) {
 }
 
 void ClearTocBox(MainWindow* win) {
+    ClearPdfBookmarkSelection(win);
     if (!win->tocLoaded) {
         return;
     }
@@ -693,6 +695,7 @@ void RefreshTocFavorites(MainWindow* win) {
 // --- the bookmark filter ----------------------------------------------------
 
 static void ApplyTocFilter(MainWindow* win, Str filter) {
+    ClearPdfBookmarkSelection(win);
     if (!win->tocLoaded) {
         return;
     }

@@ -1431,6 +1431,30 @@ static void PdfBookmark_UnitTest() {
         utassert(false);
     }
 
+    // The second bookmark has a child. Selecting both removes two entries
+    // once, and undo restores the entire subtree.
+    utassert(EnginePdfBookmarkCount(engine) == 3);
+    Vec<u8> selected;
+    VecResize(selected, 4);
+    selected[1] = 0;
+    selected[2] = selected[3] = 1;
+    utassert(EnginePdfBookmarkCount(engine, &selected) == 2);
+    utassert(EngineDeletePdfBookmarks(engine, selected));
+    EngineRefreshPdfBookmarks(engine, {});
+    utassert(EnginePdfBookmarkCount(engine) == 1);
+    utassert(EngineUndoRedo(engine, UndoDir::Undo, removed));
+    EngineRefreshPdfBookmarks(engine, {});
+    utassert(EnginePdfBookmarkCount(engine) == 3);
+    // Delete a sibling and the only child of the remaining parent.
+    selected[1] = 1;
+    selected[2] = 0;
+    utassert(EngineDeletePdfBookmarks(engine, selected));
+    EngineRefreshPdfBookmarks(engine, {});
+    first = engine->GetToc()->root->child;
+    utassert(first && str::Eq(first->title, StrL("First heading")) && !first->child && !first->next);
+    utassert(EngineUndoRedo(engine, UndoDir::Undo, removed));
+    EngineRefreshPdfBookmarks(engine, {});
+
     TempStr path = GetTempFilePathTemp(StrL("bookmark"));
     defer {
         file::Delete(path);

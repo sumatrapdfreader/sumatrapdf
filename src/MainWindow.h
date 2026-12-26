@@ -332,6 +332,9 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     // plus ancestors). Used when gShowAllMatchingTOC to multi-highlight; the
     // tree still has a single selection (the best match). Cleared with the TOC.
     Vec<TocItem*> tocMatchingItems;
+    // Explicit PDF bookmark selection, separate from current-page highlights.
+    Vec<u8> tocBookmarkSelection;
+    int tocBookmarkAnchor = 0;
     // width of the toc/favorites sidebar; the source of truth for layout
     // (the toc box window can be hidden and its rect stale, e.g. when only
     // favorites are showing). 0 = not laid out yet

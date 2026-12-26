@@ -3495,7 +3495,7 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
             return;
         }
     }
-    if (SidebarOnKeyDown(win, ev->vk, ev->ctrl, ev->shift, ev->alt)) {
+    if (SidebarOnKeyDown(win, ev->vk, ev->ctrl || ev->platform, ev->shift, ev->alt, ev->held)) {
         mut->propagate = false;
         gp::Notify(cx);
         return;

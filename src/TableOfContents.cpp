@@ -183,6 +183,7 @@ void GoToTocLink(GoToTocLinkData* d) {
 }
 
 void ClearTocBox(MainWindow* win) {
+    ClearPdfBookmarkSelection(win);
     if (!win->tocLoaded) {
         return;
     }
@@ -529,6 +530,10 @@ static void TocContextMenu(ContextMenuEvent* ev) {
     }
     int pageNo = 0;
     TocItem* dti = (TocItem*)ti;
+    if (len(win->tocBookmarkSelection) && !IsPdfBookmarkSelected(win, dti)) {
+        ClearPdfBookmarkSelection(win);
+        InvalidateRect(win->tocTreeView->hwnd, nullptr, FALSE);
+    }
     IPageDestination* dest = dti ? dti->dest : nullptr;
     if (dest) {
         pageNo = PageDestGetPageNo(dti->dest);
@@ -924,6 +929,9 @@ static void DrawTocItemPostPaint(TreeView::CustomDrawEvent* ev, MainWindow* win)
         HTREEITEM hItem = tv->GetHandleByTreeItem(ev->treeItem);
         isTreeSelected = hSel && hItem && hSel == hItem;
     }
+    if (len(win->tocBookmarkSelection)) {
+        isTreeSelected = IsPdfBookmarkSelected(win, tocItem);
+    }
     bool isMultiMatch = TocItemIsMultiHighlight(win, tocItem);
     // Treat multi-match rows like selected for fill/text colors so every
     // current bookmark is visible, not only the TreeView selection.
@@ -1066,6 +1074,10 @@ void OnTocCustomDraw(TreeView::CustomDrawEvent* ev) {
             HTREEITEM hItem = tv->GetHandleByTreeItem(ev->treeItem);
             isTreeSelected = hSel && hItem && hSel == hItem;
         }
+        if (win && len(win->tocBookmarkSelection)) {
+            cd->uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS);
+            isTreeSelected = IsPdfBookmarkSelected(win, tocItem);
+        }
         bool isMultiMatch = TocItemIsMultiHighlight(win, tocItem);
         bool isSelected = isTreeSelected || isMultiMatch;
         bool hasFocus = isTreeSelected && (GetFocus() == tv->hwnd);
@@ -1143,6 +1155,10 @@ static void TocTreeSelectionChanged(TreeView::SelectionChangedEvent* ev) {
     bool shouldHandle = ev->byKeyboard || ev->byMouse;
     if (!shouldHandle) {
         return;
+    }
+    if (len(win->tocBookmarkSelection)) {
+        ClearPdfBookmarkSelection(win);
+        InvalidateRect(ev->treeView->hwnd, nullptr, FALSE);
     }
     if (ev->byMouse) {
         // remember that this click already navigated, so the following
@@ -1226,6 +1242,7 @@ void TocTreeKeyDown2(TreeView::KeyDownEvent* ev) {
 }
 
 static void ApplyTocFilter(MainWindow* win, Str filter) {
+    ClearPdfBookmarkSelection(win);
     if (!win->tocLoaded) {
         return;
     }
@@ -1382,19 +1399,62 @@ static LRESULT CALLBACK BookmarkDragProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(hwnd, BookmarkDragProc, id);
         delete drag;
-    } else if (msg == WM_LBUTTONDOWN && !HasTocFilter(win) && !(wp & (MK_SHIFT | MK_CONTROL))) {
+    } else if (msg == WM_KEYDOWN && !drag->source && !IsAltPressed()) {
+        if (wp == 'A' && IsCtrlPressed() && !IsShiftPressed() && !HasTocFilter(win) && SelectAllPdfBookmarks(win)) {
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (wp == VK_DELETE && !IsCtrlPressed() && !IsShiftPressed() &&
+            ((lp & (1 << 30)) || DeletePdfBookmarkSelection(win, (TocItem*)win->tocTreeView->GetSelection()))) {
+            return 0;
+        }
+        if (len(win->tocBookmarkSelection) && (wp == VK_ESCAPE || (wp >= VK_PRIOR && wp <= VK_DOWN))) {
+            ClearPdfBookmarkSelection(win);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (wp == VK_ESCAPE) {
+                return 0;
+            }
+        }
+    } else if (msg == WM_LBUTTONDOWN && !HasTocFilter(win)) {
         TVHITTESTINFO hit{};
         hit.pt = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         auto h = TreeView_HitTest(hwnd, &hit);
         if (h && (hit.flags & (TVHT_ONITEM | TVHT_ONITEMRIGHT))) {
             auto* item = (TocItem*)win->tocTreeView->GetTreeItemByHandle(h);
+            if (wp & (MK_SHIFT | MK_CONTROL)) {
+                auto* tv = win->tocTreeView;
+                Vec<int> visible;
+                if (wp & MK_SHIFT) {
+                    for (auto row = TreeView_GetRoot(hwnd); row; row = TreeView_GetNextVisible(hwnd, row)) {
+                        auto* entry = (TocItem*)tv->GetTreeItemByHandle(row);
+                        if (entry) {
+                            VecAppend(visible, entry->id);
+                        }
+                    }
+                }
+                if (SelectPdfBookmarks(win, (TocItem*)tv->GetSelection(), item, (wp & MK_CONTROL) != 0,
+                                       (wp & MK_SHIFT) ? &visible : nullptr)) {
+                    SetFocus(hwnd);
+                    TreeView_SelectItem(hwnd, h);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
             if (CanDragPdfBookmark(win, item)) {
+                if (len(win->tocBookmarkSelection)) {
+                    ClearPdfBookmarkSelection(win);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
                 SetFocus(hwnd);
                 drag->source = h;
                 drag->start = hit.pt;
                 SetCapture(hwnd);
                 return 0;
             }
+        }
+        if (len(win->tocBookmarkSelection)) {
+            ClearPdfBookmarkSelection(win);
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
     } else if (drag->source) {
         if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == TVM_DELETEITEM ||

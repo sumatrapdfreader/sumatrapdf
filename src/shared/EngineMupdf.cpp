@@ -7542,8 +7542,54 @@ static bool ApplyPdfBookmarkEdit(fz_context* ctx, EngineMupdf* e, fz_outline_ite
     }
 }
 
-bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos,
-                           int targetId) {
+// Walk the cached outline in BuildTocTree order. Without an iterator this
+// counts the affected rows for the confirmation, including collapsed children.
+// With an iterator it also deletes each selected subtree once. The cached
+// outline stays intact until refresh, so IDs never shift during the walk.
+static int WalkBookmarkDeletion(fz_context* ctx, fz_outline_iterator* iter, fz_outline* item, const Vec<u8>* selection,
+                                int& id, int depth) {
+    if (depth >= 64) {
+        return 0;
+    }
+    int count = 0;
+    for (; item; item = item->next) {
+        id++;
+        if (!selection || (id < len(*selection) && (*selection)[id])) {
+            count += 1 + WalkBookmarkDeletion(ctx, nullptr, item->down, nullptr, id, depth + 1);
+            // Delete advances to the next sibling, if there is one.
+            if (iter && fz_outline_iterator_delete(ctx, iter) < 0) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "cannot delete bookmark");
+            }
+            continue;
+        }
+        if (item->down) {
+            if (iter && fz_outline_iterator_down(ctx, iter) != 0) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid bookmark child");
+            }
+            count += WalkBookmarkDeletion(ctx, iter, item->down, selection, id, depth + 1);
+            if (iter && fz_outline_iterator_up(ctx, iter) != 0) {
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid bookmark parent");
+            }
+        }
+        if (iter && item->next && fz_outline_iterator_next(ctx, iter) != 0) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid bookmark sibling");
+        }
+    }
+    return count;
+}
+
+int EnginePdfBookmarkCount(EngineBase* engine, const Vec<u8>* selection) {
+    if (!EngineMupdfIsPdf(engine)) {
+        return 0;
+    }
+    auto* e = AsEngineMupdf(engine);
+    ScopedRecursiveMutex scope(&e->docLock);
+    int id = 0;
+    return WalkBookmarkDeletion(e->Ctx(), nullptr, e->outline, selection, id, 0);
+}
+
+static bool EditPdfBookmarks(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos,
+                             int targetId, const Vec<u8>* selection) {
     if (!EngineMupdfIsPdf(engine)) {
         return false;
     }
@@ -7555,7 +7601,8 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
     ScopedRecursiveMutex scope(&e->docLock);
     int ordinal = 0;
     Vec<int> path;
-    if (edit != PdfBookmarkEdit::Add && (id <= 0 || !FindPdfBookmarkPath(e->outline, id, ordinal, path, 0))) {
+    if (!selection && edit != PdfBookmarkEdit::Add &&
+        (id <= 0 || !FindPdfBookmarkPath(e->outline, id, ordinal, path, 0))) {
         return false;
     }
     Vec<int> targetPath;
@@ -7591,7 +7638,11 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
         if (edit == PdfBookmarkEdit::Add || edit == PdfBookmarkEdit::AddChild || edit == PdfBookmarkEdit::Delete) {
             iter = fz_new_outline_iterator(ctx, e->_doc);
         }
-        if (len(targetPath)) {
+        if (selection) {
+            int current = 0;
+            ok = iter && WalkBookmarkDeletion(ctx, iter, e->outline, selection, current, 0) > 0 &&
+                 current + 1 == len(*selection);
+        } else if (len(targetPath)) {
             auto* obj = PdfBookmarkAt(ctx, e->pdfdoc, path);
             auto* target = PdfBookmarkAt(ctx, e->pdfdoc, targetPath);
             ok = obj && MovePdfBookmark(ctx, e->pdfdoc, obj, target, edit);
@@ -7620,6 +7671,15 @@ bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str
         e->pdfBookmarkRevision++;
     }
     return ok;
+}
+
+bool EngineEditPdfBookmark(EngineBase* engine, int id, PdfBookmarkEdit edit, Str title, int pageNo, PointF pos,
+                           int targetId) {
+    return EditPdfBookmarks(engine, id, edit, title, pageNo, pos, targetId, nullptr);
+}
+
+bool EngineDeletePdfBookmarks(EngineBase* engine, const Vec<u8>& selection) {
+    return EditPdfBookmarks(engine, 0, PdfBookmarkEdit::Delete, {}, 0, {}, 0, &selection);
 }
 
 int EnginePdfBookmarkRevision(EngineBase* engine) {

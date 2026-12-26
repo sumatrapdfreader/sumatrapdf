@@ -670,6 +670,13 @@ static bool ShownSlot(MainWindow* win, SidebarContent content, SidebarSlot* slot
     return false;
 }
 
+void SidebarFocusBookmarks(MainWindow* win) {
+    SidebarSlot slot;
+    if (win->sidebar && ShownSlot(win, SidebarContent::Bookmarks, &slot)) {
+        SidebarFocusPanel(win, slot);
+    }
+}
+
 bool SidebarContentVisible(MainWindow* win, SidebarContent content) {
     if (!win) {
         return false;
@@ -1004,10 +1011,10 @@ static bool FavTreeExpandKey(SidebarUI* ui, FavTreeItem* item, int vkey, bool sh
 
 // the keys the focused tree keeps (orig's tree accelerator table leaves the
 // navigation keys without Ctrl / Alt to the control, Shift or not)
-bool SidebarOnKeyDown(MainWindow* win, int vkey, bool ctrl, bool shift, bool alt) {
+bool SidebarOnKeyDown(MainWindow* win, int vkey, bool ctrl, bool shift, bool alt, bool held) {
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     SidebarUI* ui = win ? win->sidebar : nullptr;
-    if (!tab || !ui || ctrl || alt) {
+    if (!tab || !ui || alt) {
         return false;
     }
     SidebarSlot focused;
@@ -1015,6 +1022,21 @@ bool SidebarOnKeyDown(MainWindow* win, int vkey, bool ctrl, bool shift, bool alt
         return false;
     }
     SidebarContent content = SlotContent(win, focused);
+    if (content == SidebarContent::Bookmarks && !shift && !SidebarFilterHasFocus(win, content)) {
+        if (ctrl && vkey == 'A' && len(SidebarTocFilterTextTemp(win)) == 0 && SelectAllPdfBookmarks(win)) {
+            return true;
+        }
+        if (!ctrl && (vkey == VK_DELETE || (OS_DARWIN && vkey == VK_BACK))) {
+            return held || DeletePdfBookmarkSelection(win, ui->tocSel);
+        }
+        if (!ctrl && vkey == VK_ESCAPE && len(win->tocBookmarkSelection)) {
+            ClearPdfBookmarkSelection(win);
+            return true;
+        }
+    }
+    if (ctrl) {
+        return false;
+    }
     if (content == SidebarContent::Layers) {
         return LayersOnKeyDown(win, ui, vkey);
     }
@@ -1670,6 +1692,21 @@ void SidebarView::OnTocRowClick(SidebarView* self, gp::Ctx* cx, const gp::ClickE
         return;
     }
     TocItem* item = ui->tocRows[(int)rowIdx].item;
+    if (ev->modifiers.Secondary() || ev->modifiers.shift) {
+        Vec<int> visible;
+        if (ev->modifiers.shift) {
+            for (const auto& row : ui->tocRows) {
+                VecAppend(visible, row.item->id);
+            }
+        }
+        if (SelectPdfBookmarks(win, ui->tocSel, item, ev->modifiers.Secondary(),
+                               ev->modifiers.shift ? &visible : nullptr)) {
+            SidebarSetTocSelection(win, item);
+            gp::Notify(cx);
+            return;
+        }
+    }
+    ClearPdfBookmarkSelection(win);
     if (item->child && ClickOnChevron(ev, ui->tocRows[(int)rowIdx].depth, ui->tocRtl)) {
         item->isOpenToggled = !item->isOpenToggled;
         logf("TocToggle: '%s' expanded %d\n", item->title, (int)item->IsExpanded());
@@ -1727,6 +1764,9 @@ void SidebarView::OnTreeUp(SidebarView* self, gp::Ctx* cx, const gp::MouseUpEven
     MainWindow* win = self->win;
     SidebarUI* ui = Ui(win);
     if (isToc) {
+        if (!IsPdfBookmarkSelected(win, ui->tocRightClick)) {
+            ClearPdfBookmarkSelection(win);
+        }
         if (ui->tocRightClick) {
             SidebarSetTocSelection(win, ui->tocRightClick);
             ui->tocReveal = nullptr;
@@ -2702,7 +2742,7 @@ static gp::El* TocListRow(void* user, gp::Ctx* cx, int i) {
     int depth = ui->tocRows[i].depth;
     float rowDy = ui->tocRows[i].dy;
     bool isWrapped = rowDy > TreeRowDy();
-    bool isSel = item == ui->tocSel;
+    bool isSel = len(win->tocBookmarkSelection) ? IsPdfBookmarkSelected(win, item) : item == ui->tocSel;
     bool isMatch = TocItemIsMultiHighlight(win, item);
     gp::El* row = TreeRow(cx, depth, ui->tocRtl)
                       ->H(rowDy)
@@ -2845,7 +2885,8 @@ static gp::El* BuildTocPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
     rows->down = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowDown, 0);
     rows->hover = gp::ListenTo(Ui(win)->view, &SidebarView::OnTocRowHover, 0);
     auto* tab = win->CurrentTab();
-    if (tab && !win->tocFilteredTree && CanAccessDisk() && EngineMupdfIsPdf(tab->GetEngine())) {
+    if (tab && !win->tocFilteredTree && !len(win->tocBookmarkSelection) && CanAccessDisk() &&
+        EngineMupdfIsPdf(tab->GetEngine())) {
         rows->drag = gp::ListenTo(ui->view, &SidebarView::OnBookmarkDrag);
         rows->drop = gp::ListenTo(ui->view, &SidebarView::OnBookmarkDrop, 0);
         auto* drag = gp::WindowActiveDrag(cx);

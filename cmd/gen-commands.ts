@@ -480,6 +480,8 @@ const commandsRaw = [
     "CmdGoToPrevAnnotation", "Previous Annotation",
     "CmdPdfRemovePermissions", "Remove PDF Permissions...",
     "CmdConfigureEnforcedSettings", "Configure Enforced Settings...",
+    "CmdDeleteSelectedPdfBookmarks", "Delete Selected Bookmarks...",
+    "CmdDeleteAllPdfBookmarks", "Delete All Bookmarks...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

@@ -468,8 +468,10 @@ enum {
     CmdGoToPrevAnnotation = 664,
     CmdPdfRemovePermissions = 665,
     CmdConfigureEnforcedSettings = 666,
+    CmdDeleteSelectedPdfBookmarks = 667,
+    CmdDeleteAllPdfBookmarks = 668,
 
-    CmdLast = 666,
+    CmdLast = 668,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

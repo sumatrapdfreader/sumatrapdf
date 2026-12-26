@@ -4,6 +4,9 @@
 #include "base/Base.h"
 #include "base/File.h"
 #include "base/UITask.h"
+#if !defined(SUMATRA_NG)
+#include "base/Win.h"
+#endif
 #include "gui/UIModels.h"
 #include "Settings.h"
 #include "AppSettings.h"
@@ -30,6 +33,9 @@
 #include "SumatraDialogs.h"
 #include "Toolbar.h"
 #include "Notifications.h"
+#if defined(SUMATRA_NG)
+#include "gui/Sidebar.h"
+#endif
 
 // When true, multi-highlight every TOC item that matches the current page
 // (issue #4642). Easy to flip for comparison with single-selection behavior.
@@ -99,8 +105,9 @@ static PdfBookmarkEdit BookmarkEditForCommand(int cmd) {
 }
 
 const int gPdfBookmarkCmds[] = {
-    CmdAddPdfBookmark,    CmdAddPdfBookmarkChild, CmdRenamePdfBookmark, CmdDeletePdfBookmark,  CmdSetPdfBookmarkPage,
-    CmdMovePdfBookmarkUp, CmdMovePdfBookmarkDown, CmdIndentPdfBookmark, CmdOutdentPdfBookmark,
+    CmdAddPdfBookmark,     CmdAddPdfBookmarkChild,        CmdRenamePdfBookmark,     CmdDeletePdfBookmark,
+    CmdSetPdfBookmarkPage, CmdMovePdfBookmarkUp,          CmdMovePdfBookmarkDown,   CmdIndentPdfBookmark,
+    CmdOutdentPdfBookmark, CmdDeleteSelectedPdfBookmarks, CmdDeleteAllPdfBookmarks,
 };
 const int gPdfBookmarkCmdsCount = dimofi(gPdfBookmarkCmds);
 
@@ -113,9 +120,89 @@ bool IsPdfBookmarkCommand(int cmd) {
     return false;
 }
 
+void ClearPdfBookmarkSelection(MainWindow* win) {
+    VecReset(win->tocBookmarkSelection);
+    win->tocBookmarkAnchor = 0;
+}
+
+bool IsPdfBookmarkSelected(MainWindow* win, TocItem* item) {
+    return item && item->id > 0 && item->id < len(win->tocBookmarkSelection) && win->tocBookmarkSelection[item->id];
+}
+
+// Only the embedded outline has IDs 1..n. Favorites, attachments and
+// temporary headings can share the pane but are never part of a batch.
+static int SelectableBookmarkCount(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    return tab && !win->tocFilteredTree && CanAccessDisk() ? EnginePdfBookmarkCount(tab->GetEngine()) : 0;
+}
+
+static bool InitBookmarkSelection(Vec<u8>& selected, int count, bool all) {
+    if (count < 1 || !VecResize(selected, count + 1)) {
+        return false;
+    }
+    selected[0] = 0;
+    memset(selected.els + 1, all ? 1 : 0, count);
+    return true;
+}
+
+bool SelectAllPdfBookmarks(MainWindow* win) {
+    if (!InitBookmarkSelection(win->tocBookmarkSelection, SelectableBookmarkCount(win), true)) {
+        return false;
+    }
+    win->tocBookmarkAnchor = 1;
+    return true;
+}
+
+// Shift spans expanded rows in the pane. Ctrl toggles a row or adds a range.
+bool SelectPdfBookmarks(MainWindow* win, TocItem* current, TocItem* clicked, bool toggle, const Vec<int>* visible) {
+    auto& selected = win->tocBookmarkSelection;
+    int n = len(selected) ? len(selected) - 1 : SelectableBookmarkCount(win);
+    if (!clicked || clicked->id <= 0 || clicked->id > n) {
+        return false;
+    }
+    if (!len(selected)) {
+        if (!InitBookmarkSelection(selected, n, false)) {
+            return false;
+        }
+        if (current && current->id > 0 && current->id <= n) {
+            win->tocBookmarkAnchor = current->id;
+            selected[current->id] = 1;
+        }
+    }
+    if (!visible) {
+        win->tocBookmarkAnchor = clicked->id;
+        selected[clicked->id] ^= 1;
+        return true;
+    }
+    if (!toggle) {
+        memset(selected.els, 0, n + 1);
+    }
+    if (!win->tocBookmarkAnchor || !VecContains(*visible, win->tocBookmarkAnchor)) {
+        win->tocBookmarkAnchor = clicked->id;
+    }
+    int first = std::min(win->tocBookmarkAnchor, clicked->id);
+    int last = std::max(win->tocBookmarkAnchor, clicked->id);
+    for (int id : *visible) {
+        if (id >= first && id <= last) {
+            selected[id] = 1;
+        }
+    }
+    return true;
+}
+
 bool CanEditPdfBookmark(MainWindow* win, TocItem* item, int cmd) {
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     int id = item && !IsTocFavorite(item) ? item->id : 0;
+    if (cmd == CmdDeleteAllPdfBookmarks) {
+        return tab && !win->tocFilteredTree && CanAccessDisk() &&
+               EngineCanEditBookmark(tab->GetEngine(), id, PdfBookmarkEdit::Delete);
+    }
+    if (cmd == CmdDeleteSelectedPdfBookmarks) {
+        return tab && CanAccessDisk() && IsPdfBookmarkSelected(win, item);
+    }
+    if (win && len(win->tocBookmarkSelection) && cmd != CmdAddPdfBookmark) {
+        return false;
+    }
     return tab && CanAccessDisk() && EngineCanEditBookmark(tab->GetEngine(), id, BookmarkEditForCommand(cmd));
 }
 
@@ -129,6 +216,7 @@ struct PdfBookmarkInput {
     PointF pos;
     int revision;
     int targetId = 0;
+    Vec<u8> selection{};
     ~PdfBookmarkInput() { SafeEngineRelease(&engine); }
 };
 
@@ -145,7 +233,10 @@ static void ApplyPdfBookmarkInput(PdfBookmarkInput* data, Str title) {
         return;
     }
     MainWindow* win = tab->win;
-    if (!EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page, data->pos, data->targetId)) {
+    bool ok = len(data->selection)
+                  ? EngineDeletePdfBookmarks(data->engine, data->selection)
+                  : EngineEditPdfBookmark(data->engine, data->id, edit, title, data->page, data->pos, data->targetId);
+    if (!ok) {
         ShowTemporaryNotification(win, Tr("Could not edit bookmark"), kNotif5SecsTimeOut);
         return;
     }
@@ -209,8 +300,72 @@ static PointF PdfBookmarkViewPos(WindowTab* tab, int page) {
     return PointF(x, y);
 }
 
+static void OnDeleteBookmarksAnswer(PdfBookmarkInput* data, int answer) {
+#if defined(SUMATRA_NG)
+    WindowTab* tab = data->tab;
+    if (IsWindowTabValid(tab) && tab->win && tab == tab->win->CurrentTab()) {
+        SidebarFocusBookmarks(tab->win);
+    }
+    bool yes = answer == MbRetYes;
+#else
+    bool yes = answer == IDYES;
+#endif
+    if (yes) {
+        ApplyPdfBookmarkInput(data, {});
+    } else {
+        delete data;
+    }
+}
+
+static void ConfirmDeleteBookmarks(MainWindow* win, bool all) {
+    WindowTab* tab = win->CurrentTab();
+    auto* engine = tab->GetEngine();
+    auto* data =
+        new PdfBookmarkInput{tab, engine, PdfBookmarkEdit::Delete, 0, 0, {}, EnginePdfBookmarkRevision(engine)};
+    engine->AddRef();
+    if (all) {
+        if (!InitBookmarkSelection(data->selection, EnginePdfBookmarkCount(engine), true)) {
+            delete data;
+            return;
+        }
+    } else {
+        data->selection = win->tocBookmarkSelection;
+    }
+    int count = EnginePdfBookmarkCount(engine, &data->selection);
+    if (!count) {
+        delete data;
+        return;
+    }
+    Str title = all ? Tr("Delete All Bookmarks") : Tr("Delete Selected Bookmarks");
+    Str msg = count == 1 ? Tr("Delete this bookmark?") : fmt(Tr("Delete %d bookmarks from this PDF?").s, count);
+#if defined(SUMATRA_NG)
+    MsgBox(win, msg, title, MbYesNo | MbIconQuestion, MkFunc1(OnDeleteBookmarksAnswer, data));
+#else
+    OnDeleteBookmarksAnswer(
+        data, MsgBox(win->hwndFrame, msg, title, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MbRtlReadingMaybe()));
+#endif
+}
+
+bool DeletePdfBookmarkSelection(MainWindow* win, TocItem* current) {
+    if (len(win->tocBookmarkSelection)) {
+        if (CanAccessDisk() && win->CurrentTab()) {
+            ConfirmDeleteBookmarks(win, false);
+        }
+        return true;
+    }
+    if (!CanEditPdfBookmark(win, current, CmdDeletePdfBookmark)) {
+        return false;
+    }
+    RunPdfBookmarkCommand(win, current, CmdDeletePdfBookmark);
+    return true;
+}
+
 void RunPdfBookmarkCommand(MainWindow* win, TocItem* item, int cmd) {
     if (!CanEditPdfBookmark(win, item, cmd)) {
+        return;
+    }
+    if (cmd == CmdDeleteAllPdfBookmarks || cmd == CmdDeleteSelectedPdfBookmarks) {
+        ConfirmDeleteBookmarks(win, cmd == CmdDeleteAllPdfBookmarks);
         return;
     }
     WindowTab* tab = win->CurrentTab();
@@ -556,7 +711,7 @@ bool TocMatchingItemsEq(const Vec<TocItem*>& a, const Vec<TocItem*>& b) {
 }
 
 bool TocItemIsMultiHighlight(MainWindow* win, TocItem* item) {
-    if (!gShowAllMatchingTOC || !win || !item) {
+    if (!gShowAllMatchingTOC || !win || !item || len(win->tocBookmarkSelection)) {
         return false;
     }
     return TocMatchingItemsContains(win->tocMatchingItems, item);

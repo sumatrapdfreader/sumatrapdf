@@ -50,13 +50,14 @@ void SidebarSetFavModel(MainWindow*, FavTreeModel*);
 FavTreeModel* SidebarFavModel(MainWindow*);
 TempStr SidebarFavFilterTextTemp(MainWindow*);
 void SidebarFocusFavorites(MainWindow*);
+void SidebarFocusBookmarks(MainWindow*);
 void SidebarFocusTop(MainWindow*);
 void SidebarToggleThumbnails(MainWindow*);
 void SidebarToggleBookmarks(MainWindow*);
 void SidebarToggleFavorites(MainWindow*);
 void SidebarToggleLayers(MainWindow*);
 bool SidebarHasLayers(MainWindow*);
-bool SidebarOnKeyDown(MainWindow*, int vkey, bool ctrl, bool shift, bool alt);
+bool SidebarOnKeyDown(MainWindow*, int vkey, bool ctrl, bool shift, bool alt, bool held);
 // a typed character while a tree has the keyboard: the native tree's type-ahead
 bool SidebarOnChar(MainWindow*, u32 ch);
 // orig's WM_CONTEXTMENU from the keyboard while a tree has the focus: the

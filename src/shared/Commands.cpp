@@ -475,6 +475,8 @@ const CommandInfo gCommands[] = {
     {CmdGoToPrevAnnotation, "CmdGoToPrevAnnotation\0", StrL("Previous Annotation")},
     {CmdPdfRemovePermissions, "CmdPdfRemovePermissions\0", StrL("Remove PDF Permissions...")},
     {CmdConfigureEnforcedSettings, "CmdConfigureEnforcedSettings\0", StrL("Configure Enforced Settings...")},
+    {CmdDeleteSelectedPdfBookmarks, "CmdDeleteSelectedPdfBookmarks\0", StrL("Delete Selected Bookmarks...")},
+    {CmdDeleteAllPdfBookmarks, "CmdDeleteAllPdfBookmarks\0", StrL("Delete All Bookmarks...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

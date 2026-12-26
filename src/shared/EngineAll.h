@@ -296,6 +296,9 @@ enum class PdfBookmarkEdit {
     MoveInto
 };
 bool EngineCanEditBookmark(EngineBase*, int bookmarkId, PdfBookmarkEdit);
+// Indexed by the one-based outline IDs. Selecting a parent includes its subtree.
+int EnginePdfBookmarkCount(EngineBase*, const Vec<u8>* selection = nullptr);
+bool EngineDeletePdfBookmarks(EngineBase*, const Vec<u8>& selection);
 // pos: where on pageNo the bookmark goes to (page coordinates); a negative x
 // or y leaves that one unset (keep the reader's horizontal position / the
 // page top)

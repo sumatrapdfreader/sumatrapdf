@@ -1919,6 +1919,8 @@ MenuDef menuDefContextToc[] = {
     {TrN("Indent Bookmark"), CmdIndentPdfBookmark},
     {TrN("Outdent Bookmark"), CmdOutdentPdfBookmark},
     {TrN("Delete Bookmark"), CmdDeletePdfBookmark},
+    {TrN("Delete Selected Bookmarks..."), CmdDeleteSelectedPdfBookmarks},
+    {TrN("Delete All Bookmarks..."), CmdDeleteAllPdfBookmarks},
     {
         {},
         0,

@@ -5,11 +5,10 @@ import { rmSync, writeFileSync } from "node:fs";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { assemblePdf, EXE, pollUntil, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
 
-// 4 pages; bookmarks A, B, C, D to pages 1..4, all at the top level
-export function makePdf(): string {
-  const n = 4;
+// One top-level bookmark per page. By default, A, B, C, D to pages 1..4.
+export function makePdf(n = 4): string {
   const objs: string[] = [];
-  const pageObj = (i: number) => 8 + i;
+  const pageObj = (i: number) => 4 + n + i;
   const bookmarkObj = (i: number) => 4 + i;
   objs[1] = "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>";
   objs[2] = `<< /Type /Pages /Count ${n} /Kids [${Array.from({ length: n }, (_, i) => `${pageObj(i)} 0 R`).join(" ")}] >>`;
@@ -17,7 +16,7 @@ export function makePdf(): string {
   for (let i = 0; i < n; i++) {
     const prev = i > 0 ? ` /Prev ${bookmarkObj(i - 1)} 0 R` : "";
     const next = i < n - 1 ? ` /Next ${bookmarkObj(i + 1)} 0 R` : "";
-    const title = String.fromCharCode(65 + i);
+    const title = n <= 26 ? String.fromCharCode(65 + i) : `Page ${i + 1}`;
     objs[bookmarkObj(i)] = `<< /Title (${title}) /Parent 3 0 R${prev}${next} /Dest [${pageObj(i)} 0 R /Fit] >>`;
     objs[pageObj(i)] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>";
   }

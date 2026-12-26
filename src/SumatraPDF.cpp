@@ -16120,6 +16120,17 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
         }
     }
 
+    // Let the bookmarks tree handle these before document accelerators.
+    if (msg.message == WM_KEYDOWN && !IsAltPressed() && !IsShiftPressed() &&
+        ((msg.wParam == 'A' && IsCtrlPressed()) || (msg.wParam == VK_DELETE && !IsCtrlPressed()) ||
+         msg.wParam == VK_ESCAPE)) {
+        MainWindow* win = FindMainWindowByHwnd(msg.hwnd);
+        if (win && win->tocTreeView && win->tocTreeView->hwnd == msg.hwnd &&
+            (msg.wParam != VK_ESCAPE || len(win->tocBookmarkSelection))) {
+            return false;
+        }
+    }
+
     // Up / Down in the focused thumbnails panel go through its pages
     if (msg.message == WM_KEYDOWN && ThumbnailsTakeKey(FindMainWindowByHwnd(msg.hwnd), msg.hwnd, msg.wParam)) {
         return false;

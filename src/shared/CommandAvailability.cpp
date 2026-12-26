@@ -1134,7 +1134,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
                                               : MapForSurface(CommandVisibility::Disable, surface);
     }
     if ((cmdId >= CmdAddPdfBookmark && cmdId <= CmdMovePdfBookmarkDown) || cmdId == CmdIndentPdfBookmark ||
-        cmdId == CmdOutdentPdfBookmark) {
+        cmdId == CmdOutdentPdfBookmark || cmdId == CmdDeleteSelectedPdfBookmarks || cmdId == CmdDeleteAllPdfBookmarks) {
         return cmdId == CmdAddPdfBookmark && ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show
                                                                                           : CommandVisibility::Hide;
     }
