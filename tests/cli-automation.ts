@@ -172,6 +172,25 @@ export async function testit(): Promise<void> {
   for (const reply of extraCalls) assert.equal(reply.result?.isError, false, JSON.stringify(reply));
   assert.equal(extraCalls[1].result.structuredContent.pageSize.width, 100);
   assert.equal(extraCalls[4].result.structuredContent.count, 0);
+  const layout = run(mcp, [
+    call(1, "nup", { file, per_sheet: 2, sheet: "letter", landscape: true, gutter: 8, output: "grid.pdf" }),
+    call(2, "info", { file: "grid.pdf" }),
+    call(3, "booklet", { file, rtl: true, output: "booklet.pdf" }),
+    call(4, "resize", { file, size: "300x500", fit: "scale", output: "small.pdf" }),
+    call(5, "margins", { file: "small.pdf", all: 12, left: 36, output: "wide.pdf" }),
+    call(6, "replace_pages", { base: file, revised: "wide.pdf", dry_run: true }),
+    call(7, "replace_pages", { base: file, revised: "wide.pdf", match: "index", output: "revised.pdf" }),
+    call(8, "info", { file: "revised.pdf" }),
+    call(9, "replace_pages", { base: file, revised: join(other, file), output: "denied.pdf" }),
+    call(10, "booklet", { file, output: "grid.pdf" }),
+  ]);
+  for (const reply of layout.slice(0, 8)) assert.equal(reply.result?.isError, false, JSON.stringify(reply));
+  assert.equal(layout[1].result.structuredContent.pageSize.width, 792);
+  assert.equal(layout[2].result.structuredContent.pages, 2);
+  assert.equal(layout[5].result.structuredContent.matched, 1);
+  assert.equal(layout[6].result.structuredContent.matched, 1);
+  assert.deepEqual(layout[7].result.structuredContent.pageSize, { width: 348, height: 524 });
+  for (const reply of layout.slice(8)) assert.equal(reply.error.code, -32602);
   const replies = run(mcp, [
     request("init", "initialize", { protocolVersion: "2025-06-18", capabilities: {} }),
     { jsonrpc: "2.0", method: "notifications/initialized" },
@@ -300,6 +319,9 @@ export async function testit(): Promise<void> {
     [request(1, "tools/list"), call(2, "render", { file, output: "no.png" })],
   );
   assert.ok(listed.result.tools.every((t: any) => t.annotations.readOnlyHint));
+  assert.ok(
+    !listed.result.tools.some((t: any) => ["nup", "booklet", "resize", "margins", "replace_pages"].includes(t.name)),
+  );
   assert.equal(failed.error.code, -32602);
   const [preview] = run([...mcp, "--read-only"], [call(1, "render", { file, dpi: 72 })]);
   assert.equal(preview.result.content[1].mimeType, "image/png");

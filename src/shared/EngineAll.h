@@ -193,6 +193,32 @@ struct PdfMergePage {
 };
 bool EngineMupdfMergePdfs(const Vec<PdfMergeSource>& srcs, const Vec<PdfMergePage>& pages, Str destPath);
 
+struct PdfSheetLayout {
+    SizeF size;
+    int columns = 1;
+    int rows = 1;
+    float margin = 0;
+    float gutter = 0;
+    bool autoRotate = false;
+};
+// Cells are in reading order, left to right then top to bottom. Zero leaves a cell blank.
+bool EngineMupdfImpose(const PdfMergeSource&, const Vec<int>& cells, const PdfSheetLayout&, Str destPath);
+
+struct PdfPageResize {
+    SizeF size; // empty to grow the visible page by the four margins
+    float left = 0, top = 0, right = 0, bottom = 0;
+    bool center = false;
+};
+bool EngineMupdfResizePages(EngineBase*, const Vec<int>& pages, const PdfPageResize&, Str destPath);
+
+struct PdfReplacement {
+    int basePage = 0; // 1-based, zero appends a page
+    int revisedPage = 0;
+    Str label;
+};
+bool EngineMupdfReplacePages(const PdfMergeSource& base, const PdfMergeSource& revised, const Vec<PdfReplacement>&,
+                             Str destPath);
+
 bool EngineMupdfIsPdf(EngineBase* engine);
 
 // text drawn on a page of a PDF over its content: a watermark (Diagonal: across
@@ -263,6 +289,7 @@ TempStr EngineMupdfToolPasswordTemp(EngineBase* engine, Str srcPath);
 bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& showErrorFunc);
 bool EngineMupdfSetInfo(EngineBase*, Str key, Str value);
 bool EngineMupdfSetPageLabels(EngineBase*, int firstPage, Str prefix, int start);
+void EngineMupdfIncludeCustomPageLabels(EngineBase*);
 bool EngineMupdfAddLink(EngineBase*, int pageNo, RectF box, Str uri);
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path);
 bool EngineMupdfSaveCropped(EngineBase* engine, Str path, const Vec<RectF>& cropBoxes);

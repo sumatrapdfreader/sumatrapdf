@@ -898,6 +898,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("jbig2-resize-overflow"),
   // Start the CLI tests with the most work before shorter worker jobs.
   parallelTest("cli-pdf-tools"),
+  parallelTest("cli-layout"),
   parallelTest("cli-markdown-cases"),
   parallelTest("cli-stamp"),
   parallelTest("cli-read"),

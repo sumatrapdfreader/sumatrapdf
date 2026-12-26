@@ -4226,7 +4226,7 @@ static void BuildPageLabelRec(fz_context* ctx, pdf_obj* node, int pageCount, Vec
     }
 }
 
-static StrVec* BuildPageLabelVec(Arena* arena, fz_context* ctx, pdf_obj* root, int pageCount) {
+static StrVec* BuildPageLabelVec(Arena* arena, fz_context* ctx, pdf_obj* root, int pageCount, bool includeCustom) {
     Vec<PageLabelInfo> data;
     BuildPageLabelRec(ctx, root, pageCount, data, 0);
     VecSort(data, CmpPageLabelInfo);
@@ -4241,7 +4241,7 @@ static StrVec* BuildPageLabelVec(Arena* arena, fz_context* ctx, pdf_obj* root, i
         // this is the default case, no need for special treatment
         return nullptr;
     }
-    if (IsPerPagePrefixOnlyLabels(data, pageCount)) {
+    if (!includeCustom && IsPerPagePrefixOnlyLabels(data, pageCount)) {
         return nullptr;
     }
 
@@ -6103,7 +6103,7 @@ static void LoadPdfPageMediaboxes(EngineMupdf* e, const ScopedRecursiveMutex& sc
     }
 }
 
-static void LoadPdfPageLabels(EngineMupdf* e, const ScopedRecursiveMutex& scope) {
+static void LoadPdfPageLabels(EngineMupdf* e, const ScopedRecursiveMutex& scope, bool includeCustom = false) {
     RequireLock(scope, &e->docLock);
     auto* ctx = e->Ctx();
     if (e->pageLabels) {
@@ -6116,7 +6116,7 @@ static void LoadPdfPageLabels(EngineMupdf* e, const ScopedRecursiveMutex& scope)
     fz_try(ctx) {
         labels = pdf_dict_getp(ctx, pdf_trailer(ctx, e->pdfdoc), "Root/PageLabels");
         if (labels) {
-            e->pageLabels = BuildPageLabelVec(e->arena, ctx, labels, e->PageCount());
+            e->pageLabels = BuildPageLabelVec(e->arena, ctx, labels, e->PageCount(), includeCustom);
         }
     }
     fz_catch(ctx) {
@@ -12513,6 +12513,16 @@ bool EngineMupdfSetInfo(EngineBase* engine, Str key, Str value) {
     return true;
 }
 
+// A set of drawings often uses one custom prefix per page. The toolbar
+// hides those labels, but they identify sheets across revisions.
+void EngineMupdfIncludeCustomPageLabels(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    if (e && e->pdfdoc && !e->pageLabels) {
+        ScopedRecursiveMutex scope(&e->docLock);
+        LoadPdfPageLabels(e, scope, true);
+    }
+}
+
 bool EngineMupdfSetPageLabels(EngineBase* engine, int firstPage, Str prefix, int start) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc || firstPage < 1 || firstPage > e->PageCount() || start < 1) {
@@ -14868,9 +14878,32 @@ struct AdjustedPdfPage {
     fz_rect source;
 };
 
-static AdjustedPdfPage AdjustPdfPage(fz_context* ctx, pdf_document* doc, int index, PdfPageAdjustment adjustment) {
+static AdjustedPdfPage TransformPageAnnotations(fz_context* ctx, pdf_document* doc, pdf_obj* page, fz_matrix transform,
+                                                fz_rect source) {
+    auto* annots = pdf_dict_get(ctx, page, PDF_NAME(Annots));
+    int n = pdf_array_len(ctx, annots);
+    for (int i = 0; i < n; i++) {
+        TransformPdfAnnotation(ctx, doc, pdf_array_get(ctx, annots, i), transform, source);
+    }
+    return {pdf_to_num(ctx, page), transform, source};
+}
+
+static PdfAdjustmentGeometry ResizeGeometry(fz_rect visible, const PdfPageResize& resize) {
+    float w = visible.x1 - visible.x0;
+    float h = visible.y1 - visible.y0;
+    bool margins = resize.size.IsEmpty();
+    float width = margins ? w + resize.left + resize.right : resize.size.dx;
+    float height = margins ? h + resize.top + resize.bottom : resize.size.dy;
+    float scale = margins || resize.center ? 1.f : std::min(width / w, height / h);
+    float x = margins && !resize.center ? resize.left : (width - w * scale) / 2;
+    float y = margins && !resize.center ? resize.top : (height - h * scale) / 2;
+    return {{scale, 0, 0, scale, x - visible.x0 * scale, y - visible.y0 * scale}, {0, 0, width, height}};
+}
+
+static AdjustedPdfPage AdjustPdfPage(fz_context* ctx, pdf_document* doc, int index, PdfPageAdjustment adjustment,
+                                     const PdfPageResize* resize = nullptr) {
     float quarter = roundf(adjustment.angle / 90.f);
-    if (adjustment.flip == PdfPageFlip::None && adjustment.angle == quarter * 90.f) {
+    if (!resize && adjustment.flip == PdfPageFlip::None && adjustment.angle == quarter * 90.f) {
         RotatePdfPage(ctx, doc, index, (int)quarter * 90);
         return {};
     }
@@ -14878,7 +14911,8 @@ static AdjustedPdfPage AdjustPdfPage(fz_context* ctx, pdf_document* doc, int ind
     fz_rect source{};
     fz_matrix pageTransform{};
     pdf_page_obj_transform(ctx, page, &source, &pageTransform);
-    auto geometry = PageAdjustmentGeometry(fz_transform_rect(source, pageTransform), adjustment);
+    auto visible = fz_transform_rect(source, pageTransform);
+    auto geometry = resize ? ResizeGeometry(visible, *resize) : PageAdjustmentGeometry(visible, adjustment);
     auto* unitObj = pdf_dict_get(ctx, page, PDF_NAME(UserUnit));
     float unit = unitObj ? pdf_to_real(ctx, unitObj) : 1.f;
     if (!(unit > 0) || !isfinite(unit)) {
@@ -14904,12 +14938,7 @@ static AdjustedPdfPage AdjustPdfPage(fz_context* ctx, pdf_document* doc, int ind
     pdf_dict_put_rect(ctx, page, PDF_NAME(MediaBox), bounds);
     pdf_dict_put_rect(ctx, page, PDF_NAME(CropBox), bounds);
     pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), 0);
-    auto* annots = pdf_dict_get(ctx, page, PDF_NAME(Annots));
-    int n = pdf_array_len(ctx, annots);
-    for (int i = 0; i < n; i++) {
-        TransformPdfAnnotation(ctx, doc, pdf_array_get(ctx, annots, i), transform, source);
-    }
-    return {pdf_to_num(ctx, page), transform, source};
+    return TransformPageAnnotations(ctx, doc, page, transform, source);
 }
 
 static pdf_obj* AdjustPdfDestination(fz_context* ctx, pdf_document* doc, pdf_obj* dest,
@@ -15129,7 +15158,8 @@ static void AdjustPdfDestinations(fz_context* ctx, pdf_document* doc, const Vec<
     }
 }
 
-bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustment adjustment, Str destPath) {
+static bool SaveTransformedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustment adjustment,
+                               const PdfPageResize* resize, Str destPath) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !EngineMupdfIsPdf(engine) || !len(pages) || !len(destPath) || path::IsSame(destPath, e->FilePath()) ||
         !isfinite(adjustment.angle) || fabsf(adjustment.angle) > 180.f) {
@@ -15157,7 +15187,7 @@ bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustmen
         copy = CopyPdfForPageEdit(ctx, e->pdfdoc);
         for (int i = 0; i < len(selected); i++) {
             if (selected[i]) {
-                auto page = AdjustPdfPage(ctx, copy, i, adjustment);
+                auto page = AdjustPdfPage(ctx, copy, i, adjustment, resize);
                 if (page.objectNo) {
                     VecAppend(adjusted, page);
                 }
@@ -15176,11 +15206,257 @@ bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustmen
         pdf_drop_document(ctx, copy);
     }
     fz_catch(ctx) {
-        logf("SaveAdjustedPdf: '%s': %s\n", destPath, Str(fz_caught_message(ctx)));
+        logf("SaveTransformedPdf: '%s': %s\n", destPath, Str(fz_caught_message(ctx)));
     }
     if (!ok) {
         file::Delete(tmpPath);
     }
+    return ok;
+}
+
+bool SaveAdjustedPdf(EngineBase* engine, const Vec<int>& pages, PdfPageAdjustment adjustment, Str destPath) {
+    return SaveTransformedPdf(engine, pages, adjustment, nullptr, destPath);
+}
+
+bool EngineMupdfResizePages(EngineBase* engine, const Vec<int>& pages, const PdfPageResize& resize, Str destPath) {
+    return SaveTransformedPdf(engine, pages, {}, &resize, destPath);
+}
+
+// A form isolates each cell's resources and clips it to its original CropBox.
+// Work in displayed points until the final flip into the sheet's PDF space.
+static void PlaceSheetCell(fz_context* ctx, pdf_document* dest, pdf_graft_map* map, pdf_document* src, pdf_obj* objects,
+                           fz_buffer* commands, int pageNo, int slot, const PdfSheetLayout& sheet) {
+    auto* page = pdf_lookup_page_obj(ctx, src, pageNo - 1);
+    auto* contents = pdf_dict_get(ctx, page, PDF_NAME(Contents));
+    if (!contents) {
+        return;
+    }
+    fz_rect box{};
+    fz_matrix ctm{};
+    pdf_page_obj_transform(ctx, page, &box, &ctm);
+    float pitchX = (sheet.size.dx - 2 * sheet.margin + sheet.gutter) / sheet.columns;
+    float pitchY = (sheet.size.dy - 2 * sheet.margin + sheet.gutter) / sheet.rows;
+    float width = pitchX - sheet.gutter;
+    float height = pitchY - sheet.gutter;
+    fz_rect visible = fz_transform_rect(box, ctm);
+    float w = visible.x1 - visible.x0;
+    float h = visible.y1 - visible.y0;
+    float scale = std::min(width / w, height / h);
+    float turned = std::min(width / h, height / w);
+    if (sheet.autoRotate && turned > scale) {
+        ctm = fz_concat(ctm, fz_rotate(90));
+        visible = fz_transform_rect(box, ctm);
+        std::swap(w, h);
+        scale = turned;
+    }
+    if (!isfinite(scale) || scale <= 0) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid sheet dimensions");
+    }
+    float x = sheet.margin + (slot % sheet.columns) * pitchX + (width - w * scale) / 2;
+    float y = sheet.margin + (slot / sheet.columns) * pitchY + (height - h * scale) / 2;
+    fz_matrix place = {scale, 0, 0, -scale, x - visible.x0 * scale, sheet.size.dy - y + visible.y0 * scale};
+    fz_stream* stm = nullptr;
+    fz_buffer* data = nullptr;
+    pdf_obj* resources = nullptr;
+    pdf_obj* form = nullptr;
+    fz_var(stm);
+    fz_var(data);
+    fz_var(resources);
+    fz_var(form);
+    fz_try(ctx) {
+        stm = pdf_open_contents_stream(ctx, src, contents);
+        data = fz_read_all(ctx, stm, 1024);
+        auto* res = pdf_dict_get_inheritable(ctx, page, PDF_NAME(Resources));
+        resources = pdf_graft_mapped_object(ctx, map, res);
+        form = pdf_new_xobject(ctx, dest, box, fz_concat(ctm, place), resources, data);
+        if (auto* group = pdf_dict_get(ctx, page, PDF_NAME(Group))) {
+            pdf_dict_put_drop(ctx, form, PDF_NAME(Group), pdf_graft_mapped_object(ctx, map, group));
+        }
+        char name[16];
+        snprintf(name, sizeof(name), "P%d", slot);
+        pdf_dict_puts(ctx, objects, name, form);
+        fz_append_printf(ctx, commands, "q /%s Do Q\n", name);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, form);
+        pdf_drop_obj(ctx, resources);
+        fz_drop_buffer(ctx, data);
+        fz_drop_stream(ctx, stm);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+static void AddSheet(fz_context* ctx, pdf_document* dest, pdf_graft_map* map, pdf_document* src, const int* cells,
+                     const PdfSheetLayout& sheet) {
+    pdf_obj* res = nullptr;
+    pdf_obj* page = nullptr;
+    fz_buffer* commands = nullptr;
+    fz_var(res);
+    fz_var(page);
+    fz_var(commands);
+    fz_try(ctx) {
+        int n = sheet.columns * sheet.rows;
+        res = pdf_new_dict(ctx, dest, 1);
+        auto* objects = pdf_dict_put_dict(ctx, res, PDF_NAME(XObject), n);
+        commands = fz_new_buffer(ctx, 128);
+        for (int i = 0; i < n; i++) {
+            if (cells[i]) {
+                PlaceSheetCell(ctx, dest, map, src, objects, commands, cells[i], i, sheet);
+            }
+        }
+        page = pdf_add_page(ctx, dest, {0, 0, sheet.size.dx, sheet.size.dy}, 0, res, commands);
+        pdf_insert_page(ctx, dest, -1, page);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, res);
+        pdf_drop_obj(ctx, page);
+        fz_drop_buffer(ctx, commands);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+bool EngineMupdfImpose(const PdfMergeSource& source, const Vec<int>& cells, const PdfSheetLayout& sheet, Str destPath) {
+    int perSheet = sheet.columns * sheet.rows;
+    if (perSheet < 1 || !len(cells) || len(cells) % perSheet != 0 || path::IsSame(destPath, source.path)) {
+        return false;
+    }
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    if (!ctx) {
+        return false;
+    }
+    pdf_document* src = nullptr;
+    pdf_document* dest = nullptr;
+    pdf_graft_map* map = nullptr;
+    bool ok = false;
+    fz_var(src);
+    fz_var(dest);
+    fz_var(map);
+    fz_var(ok);
+    fz_try(ctx) {
+        src = OpenPdfForMerge(ctx, source);
+        pdf_bake_document(ctx, src, 1, 1);
+        dest = pdf_create_document(ctx);
+        map = pdf_new_graft_map(ctx, dest);
+        for (int i = 0; i < len(cells); i += perSheet) {
+            AddSheet(ctx, dest, map, src, &cells[i], sheet);
+        }
+        pdf_write_options opts = gPdfDefaultWriteOptions;
+        opts.do_compress = 1;
+        pdf_save_document(ctx, dest, CStrTemp(destPath), &opts);
+        ok = true;
+    }
+    fz_always(ctx) {
+        pdf_drop_graft_map(ctx, map);
+        pdf_drop_document(ctx, dest);
+        pdf_drop_document(ctx, src);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    fz_drop_context(ctx);
+    return ok;
+}
+
+// Keep the base page object, so references from links, outlines and form fields
+// still point at it. Map its annotations through the two displayed page sizes.
+static AdjustedPdfPage ReplacePageContents(fz_context* ctx, pdf_document* base, pdf_obj* page, pdf_obj* revised,
+                                           pdf_graft_map* map) {
+    fz_rect oldBox{}, newBox{};
+    fz_matrix oldCtm{}, newCtm{};
+    pdf_page_obj_transform(ctx, page, &oldBox, &oldCtm);
+    pdf_page_obj_transform(ctx, revised, &newBox, &newCtm);
+    fz_rect before = fz_transform_rect(oldBox, oldCtm);
+    fz_rect after = fz_transform_rect(newBox, newCtm);
+    float sx = (after.x1 - after.x0) / (before.x1 - before.x0);
+    float sy = (after.y1 - after.y0) / (before.y1 - before.y0);
+    if (!isfinite(sx) || !isfinite(sy) || sx <= 0 || sy <= 0) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid replacement page size");
+    }
+    fz_matrix transform = fz_concat(fz_concat(oldCtm, fz_scale(sx, sy)), fz_invert_matrix(newCtm));
+    // Explicit defaults prevent the old page tree's inherited boxes, rotation
+    // and resources from being applied to the new content.
+    for (auto* key : {PDF_NAME(Contents), PDF_NAME(Group), PDF_NAME(UserUnit)}) {
+        if (auto* obj = pdf_dict_get(ctx, revised, key)) {
+            pdf_dict_put_drop(ctx, page, key, pdf_graft_mapped_object(ctx, map, obj));
+        } else {
+            pdf_dict_del(ctx, page, key);
+        }
+    }
+    auto* resources = pdf_dict_get_inheritable(ctx, revised, PDF_NAME(Resources));
+    pdf_dict_put_drop(ctx, page, PDF_NAME(Resources),
+                      resources ? pdf_graft_mapped_object(ctx, map, resources) : pdf_new_dict(ctx, base, 1));
+    auto* rotate = pdf_dict_get_inheritable(ctx, revised, PDF_NAME(Rotate));
+    pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), pdf_to_int(ctx, rotate));
+    for (auto* key : {PDF_NAME(MediaBox), PDF_NAME(CropBox), PDF_NAME(BleedBox), PDF_NAME(TrimBox), PDF_NAME(ArtBox)}) {
+        auto* box = pdf_dict_get_inheritable(ctx, revised, key);
+        pdf_dict_put_rect(ctx, page, key, box ? pdf_to_rect(ctx, box) : newBox);
+    }
+    return TransformPageAnnotations(ctx, base, page, transform, oldBox);
+}
+
+bool EngineMupdfReplacePages(const PdfMergeSource& base, const PdfMergeSource& revised, const Vec<PdfReplacement>& plan,
+                             Str destPath) {
+    if (!len(plan) || path::IsSame(base.path, destPath) || path::IsSame(revised.path, destPath)) {
+        return false;
+    }
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    if (!ctx) {
+        return false;
+    }
+    pdf_document* doc = nullptr;
+    pdf_document* src = nullptr;
+    pdf_graft_map* map = nullptr;
+    Vec<AdjustedPdfPage> adjusted;
+    bool ok = false;
+    fz_var(doc);
+    fz_var(src);
+    fz_var(map);
+    fz_var(adjusted);
+    fz_var(ok);
+    fz_try(ctx) {
+        doc = OpenPdfForMerge(ctx, base);
+        src = OpenPdfForMerge(ctx, revised);
+        pdf_bake_document(ctx, src, 1, 1);
+        map = pdf_new_graft_map(ctx, doc);
+        for (auto& item : plan) {
+            auto* incoming = pdf_lookup_page_obj(ctx, src, item.revisedPage - 1);
+            if (!item.basePage) {
+                pdf_graft_mapped_page(ctx, map, -1, src, item.revisedPage - 1);
+                int index = pdf_count_pages(ctx, doc) - 1;
+                if (auto* group = pdf_dict_get(ctx, incoming, PDF_NAME(Group))) {
+                    pdf_dict_put_drop(ctx, pdf_lookup_page_obj(ctx, doc, index), PDF_NAME(Group),
+                                      pdf_graft_mapped_object(ctx, map, group));
+                }
+                pdf_set_page_labels(ctx, doc, index, PDF_PAGE_LABEL_NONE, CStrTemp(item.label), 1);
+                continue;
+            }
+            auto* target = pdf_lookup_page_obj(ctx, doc, item.basePage - 1);
+            auto result = ReplacePageContents(ctx, doc, target, incoming, map);
+            VecAppend(adjusted, result);
+        }
+        if (len(adjusted)) {
+            AdjustPdfDestinations(ctx, doc, adjusted);
+        }
+        pdf_write_options opts = gPdfDefaultWriteOptions;
+        opts.do_compress = 1;
+        opts.do_garbage = 3;
+        opts.do_incremental = 0;
+        pdf_save_document(ctx, doc, CStrTemp(destPath), &opts);
+        ok = true;
+    }
+    fz_always(ctx) {
+        pdf_drop_graft_map(ctx, map);
+        pdf_drop_document(ctx, doc);
+        pdf_drop_document(ctx, src);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    fz_drop_context(ctx);
     return ok;
 }
 

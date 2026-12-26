@@ -1336,6 +1336,7 @@ EXPORTS
 
 
 	pdf_load_stream
+	pdf_open_contents_stream
 
 	pdf_load_stream_or_string_as_utf8
 

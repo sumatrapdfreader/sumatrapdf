@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/Dict.h"
 #include "base/File.h"
 #include "base/GuessFileType.h"
 #include "base/JsonParser.h"
@@ -179,6 +180,17 @@ static bool OptTakesValue(Str name) {
                                   "--position",
                                   "--start",
                                   "--margin",
+                                  "--gutter",
+                                  "--sheet",
+                                  "--per-sheet",
+                                  "--order",
+                                  "--fit",
+                                  "--all",
+                                  "--left",
+                                  "--right",
+                                  "--top",
+                                  "--bottom",
+                                  "--match",
                                   "--every",
                                   "--ranges",
                                   "--text",
@@ -3385,6 +3397,9 @@ static int CmdInspect(CliCtx& cx) {
         SafeEngineRelease(&engine);
     };
     Inspection result{cx, engine};
+    if (str::Eq(name, StrL("labels"))) {
+        EngineMupdfIncludeCustomPageLabels(engine);
+    }
     if (str::Eq(name, StrL("fonts"))) {
         StrVec fonts;
         Split(&fonts, engine->GetPropertyTemp(DocProp::FontList), StrL("\n"), true);
@@ -3684,6 +3699,333 @@ static int CmdRotate(CliCtx& cx) {
     args.Append(cx.positional[1]);
     cx.positional = args;
     return CmdPages(cx);
+}
+
+// Named paper sizes and custom dimensions in displayed points.
+static bool LayoutSize(Str value, bool landscape, SizeF& size) {
+    constexpr float mm = 72.f / 25.4f;
+    if (str::EqI(value, StrL("a4"))) {
+        size = {210 * mm, 297 * mm};
+    } else if (str::EqI(value, StrL("a3"))) {
+        size = {297 * mm, 420 * mm};
+    } else if (str::EqI(value, StrL("a5"))) {
+        size = {148 * mm, 210 * mm};
+    } else if (str::EqI(value, StrL("letter"))) {
+        size = {612, 792};
+    } else if (str::EqI(value, StrL("legal"))) {
+        size = {612, 1008};
+    } else if (len(value)) {
+        char* end = nullptr;
+        float width = strtof(CStrTemp(value), &end);
+        if (*end != 'x' && *end != 'X') {
+            return false;
+        }
+        float height = strtof(end + 1, &end);
+        Str suffix(end);
+        float unit = 1;
+        if (str::EqI(suffix, StrL("mm"))) {
+            unit = mm;
+        } else if (str::EqI(suffix, StrL("cm"))) {
+            unit = 10 * mm;
+        } else if (str::EqI(suffix, StrL("in"))) {
+            unit = 72;
+        } else if (len(suffix) && !str::EqI(suffix, StrL("pt"))) {
+            return false;
+        }
+        size = {width * unit, height * unit};
+    } else {
+        return false;
+    }
+    if (landscape && size.dy > size.dx) {
+        std::swap(size.dx, size.dy);
+    }
+    return size.dx >= 1 && size.dy >= 1 && size.dx <= 14400 && size.dy <= 14400;
+}
+
+static int CmdResize(CliCtx& cx) {
+    if (len(cx.positional) != 1) {
+        return Fail(cx, kCliUsage, StrL("give one PDF"));
+    }
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    PdfPageResize resize;
+    if (str::Eq(Str(cx.cmd->name), StrL("margins"))) {
+        float all = 0;
+        if (!FloatOpt(cx, StrL("--all"), 0, 0, 14400, &all, &code) ||
+            !FloatOpt(cx, StrL("--left"), all, 0, 14400, &resize.left, &code) ||
+            !FloatOpt(cx, StrL("--right"), all, 0, 14400, &resize.right, &code) ||
+            !FloatOpt(cx, StrL("--top"), all, 0, 14400, &resize.top, &code) ||
+            !FloatOpt(cx, StrL("--bottom"), all, 0, 14400, &resize.bottom, &code)) {
+            return code;
+        }
+        if (resize.left + resize.right + resize.top + resize.bottom == 0) {
+            return Fail(cx, kCliUsage, StrL("give at least one positive margin in points"));
+        }
+        resize.center = HasOpt(cx, StrL("--centre")) || HasOpt(cx, StrL("--center"));
+    } else {
+        if (!LayoutSize(OptValue(cx, StrL("--size")), HasOpt(cx, StrL("--landscape")), resize.size)) {
+            return Fail(cx, kCliUsage,
+                        StrL("give --size A3, A4, A5, letter, legal or WxH (e.g. 612x792 or 210x297mm)"));
+        }
+        Str fit = OptValue(cx, StrL("--fit"));
+        resize.center = str::Eq(fit, StrL("center")) || str::Eq(fit, StrL("centre"));
+        if (len(fit) && !resize.center && !str::Eq(fit, StrL("scale"))) {
+            return Fail(cx, kCliUsage, StrL("use --fit scale or center"));
+        }
+    }
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    if (!EngineMupdfIsPdf(engine)) {
+        return Fail(cx, kCliNotSupported, StrL("give a PDF"));
+    }
+    Vec<int> pages;
+    if (!PagesArg(cx, engine, pages, &code)) {
+        return code;
+    }
+    dir::CreateForFile(dest);
+    if (!EngineMupdfResizePages(engine, pages, resize, dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't resize the PDF pages"));
+    }
+    return ReportPdfWritten(cx, dest, engine->PageCount());
+}
+
+// A sheet has two sides. Work inwards from the covers, padding the end
+// of the document with blank pages to a multiple of four.
+static void BookletCells(const Vec<int>& pages, bool rtl, Vec<int>& cells) {
+    int count = (len(pages) + 3) / 4 * 4;
+    for (int i = 0; i < count / 2; i++) {
+        int nearPage = i < len(pages) ? pages[i] : 0;
+        int farIndex = count - i - 1;
+        int farPage = farIndex < len(pages) ? pages[farIndex] : 0;
+        bool nearLeft = (i % 2 == 1) != rtl;
+        VecAppend(cells, nearLeft ? nearPage : farPage);
+        VecAppend(cells, nearLeft ? farPage : nearPage);
+    }
+}
+
+static int CmdImpose(CliCtx& cx) {
+    if (len(cx.positional) != 1) {
+        return Fail(cx, kCliUsage, StrL("give one PDF"));
+    }
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    bool booklet = str::Eq(Str(cx.cmd->name), StrL("booklet"));
+    PdfSheetLayout sheet;
+    Str paper = HasOpt(cx, StrL("--sheet")) ? OptValue(cx, StrL("--sheet")) : StrL("A4");
+    if (!LayoutSize(paper, booklet || HasOpt(cx, StrL("--landscape")), sheet.size)) {
+        return Fail(cx, kCliUsage, StrL("use --sheet A3, A4, A5, letter, legal or WxH (e.g. 612x792 or 210x297mm)"));
+    }
+    if (!FloatOpt(cx, StrL("--margin"), 24, 0, 14400, &sheet.margin, &code) ||
+        !FloatOpt(cx, StrL("--gutter"), 12, 0, 14400, &sheet.gutter, &code)) {
+        return code;
+    }
+    int perSheet = 2;
+    bool column = false, rtl = false;
+    if (!booklet) {
+        Str count = HasOpt(cx, StrL("--per-sheet")) ? OptValue(cx, StrL("--per-sheet")) : StrL("4");
+        perSheet = ParseInt(count);
+        if (!str::Eq(count, fmt("%d", perSheet)) ||
+            (perSheet != 2 && perSheet != 4 && perSheet != 6 && perSheet != 9 && perSheet != 16)) {
+            return Fail(cx, kCliUsage, StrL("use --per-sheet 2, 4, 6, 9 or 16"));
+        }
+        Str order = OptValue(cx, StrL("--order"));
+        column = str::Eq(order, StrL("col")) || str::Eq(order, StrL("col-ltr"));
+        rtl = str::Eq(order, StrL("rtl")) || str::Eq(order, StrL("row-rtl"));
+        if (len(order) && !column && !rtl && !str::Eq(order, StrL("row")) && !str::Eq(order, StrL("row-ltr"))) {
+            return Fail(cx, kCliUsage, StrL("use --order row, col or rtl"));
+        }
+        sheet.autoRotate = !HasOpt(cx, StrL("--no-auto-rotate"));
+    }
+    sheet.columns = booklet ? 2 : (int)sqrt((double)perSheet);
+    sheet.rows = perSheet / sheet.columns;
+    if (!booklet && sheet.size.dx > sheet.size.dy) {
+        std::swap(sheet.columns, sheet.rows);
+    }
+    if (2 * sheet.margin + (sheet.columns - 1) * sheet.gutter >= sheet.size.dx ||
+        2 * sheet.margin + (sheet.rows - 1) * sheet.gutter >= sheet.size.dy) {
+        return Fail(cx, kCliUsage, StrL("margins and gutters leave no space on the sheet"));
+    }
+    Str path = cx.positional[0];
+    int n = CheckPdf(cx, path, &code);
+    if (!n) {
+        return code;
+    }
+    Vec<int> pages, cells;
+    Str range = OptValue(cx, StrL("--pages"));
+    if (!len(range) || str::Eq(range, StrL("all"))) {
+        range = StrL("1-N");
+    }
+    if (!ParsePageOrder(range, n, pages)) {
+        return Fail(cx, kCliUsage, StrL("give a page range or list such as 1-3,7,10-N"));
+    }
+    if (booklet) {
+        BookletCells(pages, HasOpt(cx, StrL("--rtl")), cells);
+    } else {
+        VecAppendBlanks(cells, ((len(pages) + perSheet - 1) / perSheet) * perSheet);
+        for (int i = 0; i < len(pages); i++) {
+            int k = i % perSheet;
+            int row = column ? k % sheet.rows : k / sheet.columns;
+            int col = column ? k / sheet.rows : k % sheet.columns;
+            if (rtl) {
+                col = sheet.columns - 1 - col;
+            }
+            cells[i - k + row * sheet.columns + col] = pages[i];
+        }
+    }
+    dir::CreateForFile(dest);
+    if (!EngineMupdfImpose({path, cx.password}, cells, sheet, dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't lay out the selected pages"));
+    }
+    return ReportPdfWritten(cx, dest, len(cells) / perSheet);
+}
+
+static TempStr MatchLabelTemp(EngineBase* engine, int page) {
+    TempStr key = str::DupTemp(engine->GetPageLabelTemp(page));
+    str::TrimWSInPlace(key, str::TrimOpt::Both);
+    str::Builder folded;
+    for (int i = 0; i < len(key);) {
+        char bytes[4];
+        int n = 0;
+        str::Utf8Encode(bytes, n, FoldCaseRune(Utf8CodepointNext(key, i)));
+        folded.Append(Str(bytes, n));
+    }
+    return ToStrTemp(folded);
+}
+
+// Queue equal labels in page order. A revised page may only be used once.
+static void PlanReplacements(EngineBase* base, EngineBase* revised, bool byIndex, bool append,
+                             Vec<PdfReplacement>& plan) {
+    int count = revised->PageCount();
+    Vec<int> next;
+    VecAppendBlanks(next, count + 1);
+    dict::StrToInt first;
+    EngineMupdfIncludeCustomPageLabels(revised);
+    if (!byIndex) {
+        EngineMupdfIncludeCustomPageLabels(base);
+        for (int i = count; i > 0; i--) {
+            AutoArenaSavepoint scratch;
+            Str label = MatchLabelTemp(revised, i);
+            if (len(label)) {
+                first.Remove(label, &next[i]);
+                first.Insert(label, i);
+            }
+        }
+    }
+    Vec<u8> used;
+    VecAppendBlanks(used, count + 1);
+    for (int i = 1; i <= base->PageCount(); i++) {
+        int j = 0;
+        if (byIndex) {
+            if (i > count) {
+                break;
+            }
+            j = i;
+        } else {
+            AutoArenaSavepoint scratch;
+            Str label = MatchLabelTemp(base, i);
+            if (!first.Remove(label, &j)) {
+                continue;
+            }
+            if (next[j]) {
+                first.Insert(label, next[j]);
+            }
+        }
+        used[j] = 1;
+        VecAppend(plan, PdfReplacement{i, j, revised->GetPageLabelTemp(j)});
+    }
+    if (append) {
+        for (int j = 1; j <= count; j++) {
+            if (!used[j]) {
+                VecAppend(plan, PdfReplacement{0, j, revised->GetPageLabelTemp(j)});
+            }
+        }
+    }
+}
+
+static int CmdReplacePages(CliCtx& cx) {
+    if (len(cx.positional) != 2) {
+        return Fail(cx, kCliUsage, StrL("give a base PDF and a revised PDF"));
+    }
+    bool dry = HasOpt(cx, StrL("--dry-run"));
+    if (dry && len(OutputArg(cx))) {
+        return Fail(cx, kCliUsage, StrL("omit -o for --dry-run"));
+    }
+    int code = 0;
+    Str dest = dry ? Str{} : PdfOutputArg(cx, cx.positional, &code);
+    if (!dry && !len(dest)) {
+        return code;
+    }
+    Str match = OptValue(cx, StrL("--match"));
+    bool byIndex = str::Eq(match, StrL("index")) || str::Eq(match, StrL("number"));
+    if (len(match) && !byIndex && !str::Eq(match, StrL("label"))) {
+        return Fail(cx, kCliUsage, StrL("use --match label or index"));
+    }
+    Str a = cx.positional[0], b = cx.positional[1];
+    EngineBase* base = OpenDoc(cx, a, &code);
+    if (!base) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&base);
+    };
+    EngineBase* revised = OpenDoc(cx, b, &code);
+    if (!revised) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&revised);
+    };
+    if (!EngineMupdfIsPdf(base) || !EngineMupdfIsPdf(revised)) {
+        return Fail(cx, kCliNotSupported, StrL("both inputs must be PDFs"));
+    }
+    Vec<PdfReplacement> plan;
+    PlanReplacements(base, revised, byIndex, HasOpt(cx, StrL("--append-unmatched")), plan);
+    int matched = 0;
+    str::Builder rows;
+    for (auto& item : plan) {
+        if (item.basePage) {
+            matched++;
+        }
+        if (cx.json) {
+            rows.Append(fmt("%s{\"base\":%s,\"revised\":%d,\"label\":%s}", len(rows) ? StrL(",") : StrL(""),
+                            item.basePage ? fmt("%d", item.basePage) : StrL("null"), item.revisedPage,
+                            JStr(item.label)));
+        } else if (dry) {
+            Str action = item.basePage ? fmt("replace page %d with", item.basePage) : StrL("append");
+            rows.Append(fmt("%s revised page %d (%s)\n", action, item.revisedPage, item.label));
+        }
+    }
+    int appended = len(plan) - matched;
+    int pages = base->PageCount() + appended;
+    if (!dry) {
+        if (!len(plan)) {
+            return Fail(cx, kCliUsage, StrL("no matching pages, try --match index or --append-unmatched"));
+        }
+        dir::CreateForFile(dest);
+        if (!EngineMupdfReplacePages({a, cx.password}, {b, cx.password}, plan, dest)) {
+            return Fail(cx, kCliFailed, StrL("couldn't replace the PDF pages"));
+        }
+    }
+    if (cx.json) {
+        Str written = dry ? Str{} : fmt(",\"file\":%s,\"bytes\":%lld", JStr(dest), (long long)file::GetSize(dest));
+        cx.Out(fmt("{\"pages\":%d,\"matched\":%d,\"appended\":%d,\"changes\":[%s]%s}\n", pages, matched, appended,
+                   ToStr(rows), written));
+    } else {
+        cx.Out(fmt("%s%s%d matched, %d appended, %d pages\n", ToStr(rows), dry ? StrL("Plan: ") : fmt("%s: ", dest),
+                   matched, appended, pages));
+    }
+    return kCliOk;
 }
 
 static int CmdCrop(CliCtx& cx) {
@@ -4264,6 +4606,35 @@ static const CliCmd gCmds[] = {
     {"crop", "<file.pdf> --rect x,y,w,h -o <out.pdf>", "crop PDF pages to a rectangle (this only hides the margins)",
      "--rect x,y,w,h   points from the top left\n--pages <range>  only these pages",
      "crop in.pdf --rect 20,20,400,600 -o out.pdf", CmdCrop},
+    {"nup", "<file.pdf> -o <out.pdf>", "place several PDF pages on each sheet, retaining text and vectors",
+     "--per-sheet <n>  2, 4 (default), 6, 9 or 16\n--sheet <size>  A4 (default), A3, A5, letter, legal or WxH in "
+     "points, mm, cm or in\n"
+     "--landscape  use a landscape sheet\n--order <order>  row (default), col or rtl\n--no-auto-rotate  keep source "
+     "orientation\n"
+     "--margin <pt>  outer space (default 24)\n--gutter <pt>  space between cells (default 12)\n--pages <range>  pages "
+     "in order",
+     "nup slides.pdf --per-sheet 6 --landscape -o handout.pdf", CmdImpose},
+    {"booklet", "<file.pdf> -o <out.pdf>", "arrange pairs of pages for double-sided printing and folding",
+     "--sheet <size>  landscape A4 (default), A3, A5, letter, legal or WxH in points, mm, cm or in\n--rtl  bind on the "
+     "right\n"
+     "--margin <pt>  outer space (default 24)\n--gutter <pt>  space at the fold (default 12)\n--pages <range>  pages "
+     "in order",
+     "booklet book.pdf --sheet letter -o folded.pdf", CmdImpose},
+    {"resize", "<file.pdf> --size <size> -o <out.pdf>", "resize PDF pages and reposition annotations",
+     "--size <size>  A3, A4, A5, letter, legal or WxH in points, mm, cm or in\n--landscape  turn the paper landscape\n"
+     "--fit <mode>  scale proportionally (default) or center at original size, clipping overflow\n--pages <range>  "
+     "only resize these pages",
+     "resize book.pdf --size A4 -o a4.pdf\nresize book.pdf --size 8.5x11in --fit center -o letter.pdf", CmdResize},
+    {"margins", "<file.pdf> -o <out.pdf>", "add blank space around PDF pages without scaling",
+     "--all <pt>  add to each side\n--left, --top, --right, --bottom <pt>  override a side\n--center  center content "
+     "in the expanded page\n--pages <range>  only expand these pages",
+     "margins book.pdf --all 18 --left 54 -o binding.pdf", CmdResize},
+    {"replace-pages", "<base.pdf> <revised.pdf> [-o <out.pdf> | --dry-run]",
+     "replace matching pages, retaining base annotations and bookmarks",
+     "--match <mode>  label (default) or index (page number)\n--append-unmatched  append remaining revised "
+     "pages\n--dry-run  show matches without writing a file",
+     "replace-pages base.pdf new.pdf --dry-run\nreplace-pages base.pdf new.pdf --match index -o updated.pdf",
+     CmdReplacePages},
     {"repair", "<file.pdf> -o <out.pdf>", "rewrite a readable PDF, rebuilding its cross-reference table", "",
      "repair in.pdf -o out.pdf", CmdRepair},
     {"optimize", "<file.pdf> -o <out.pdf>", "compress a PDF (same as compress)",

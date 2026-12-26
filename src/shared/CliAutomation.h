@@ -45,6 +45,13 @@ static constexpr ToolArg kText = {"text", ArgKind::String, nullptr, true};
 static constexpr ToolArg kMatchCase = {"match_case", ArgKind::Flag, "--match-case"};
 static constexpr ToolArg kColor = {"color", ArgKind::String, "--color", false, "#rrggbb"};
 static constexpr ToolArg kSize = {"size", ArgKind::Number, "--size", false, "Size in points"};
+static constexpr ToolArg kSheet = {"sheet", ArgKind::String, "--sheet", false,
+                                   "A4 (default), A3, A5, letter, legal or WxH e.g. 210x297mm"};
+static constexpr ToolArg kSheetMargin = {"margin", ArgKind::Number, "--margin", false,
+                                         "Outer margin in points (default 24)"};
+static constexpr ToolArg kGutter = {"gutter", ArgKind::Number, "--gutter", false,
+                                    "Gap between pages in points (default 12)"};
+static constexpr ToolArg kLandscape = {"landscape", ArgKind::Flag, "--landscape"};
 
 // This is also the allowlist. No tool can install skills, change server
 // options, choose a signing key, or ask for an environment variable.
@@ -63,6 +70,49 @@ static constexpr CliTool kTools[] = {
     {"rotate", {kInput, {"degrees", ArgKind::Integer, nullptr, true}, kPages, kOutput}},
     {"crop",
      {kInput, {"rect", ArgKind::String, "--rect", true, "x,y,width,height in points from top left"}, kPages, kOutput}},
+    {"nup",
+     {kInput,
+      kOutput,
+      kPages,
+      kSheet,
+      kLandscape,
+      kSheetMargin,
+      kGutter,
+      {"per_sheet", ArgKind::Integer, "--per-sheet", false, "2, 4 (default), 6, 9 or 16"},
+      {"order", ArgKind::String, "--order", false, "row (default), col or rtl"},
+      {"no_auto_rotate", ArgKind::Flag, "--no-auto-rotate"}}},
+    {"booklet",
+     {kInput,
+      kOutput,
+      kPages,
+      kSheet,
+      kSheetMargin,
+      kGutter,
+      {"rtl", ArgKind::Flag, "--rtl", false, "Bind on the right"}}},
+    {"resize",
+     {kInput,
+      kOutput,
+      kPages,
+      kLandscape,
+      {"size", ArgKind::String, "--size", true, "A3, A4, A5, letter, legal or WxH e.g. 612x792"},
+      {"fit", ArgKind::String, "--fit", false, "scale (default) or center at original size, clipping overflow"}}},
+    {"margins",
+     {kInput,
+      kOutput,
+      kPages,
+      {"all", ArgKind::Number, "--all", false, "Points per side, overridden by individual sides"},
+      {"left", ArgKind::Number, "--left"},
+      {"right", ArgKind::Number, "--right"},
+      {"top", ArgKind::Number, "--top"},
+      {"bottom", ArgKind::Number, "--bottom"},
+      {"center", ArgKind::Flag, "--center"}}},
+    {"replace-pages",
+     {{"base", ArgKind::File, nullptr, true},
+      {"revised", ArgKind::File, nullptr, true},
+      {"output", ArgKind::Output, "-o", false, "New PDF, required unless dry_run is true"},
+      {"match", ArgKind::String, "--match", false, "label (default) or index"},
+      {"append_unmatched", ArgKind::Flag, "--append-unmatched"},
+      {"dry_run", ArgKind::Flag, "--dry-run", false, "Preview the matches without writing a file"}}},
     {"repair", {kInput, kOutput}},
     {"ocr",
      {kInput,
@@ -373,6 +423,10 @@ static Str ResultSchema(const CliCmd& cmd) {
     }
     if (fn == CmdVerify) {
         return StrL(R"({"count":{"type":"integer"},"valid":{"type":"boolean"},"signatures":{"type":"array"}})");
+    }
+    if (fn == CmdReplacePages) {
+        return StrL(
+            R"({"file":{"type":"string"},"bytes":{"type":"integer"},"pages":{"type":"integer"},"matched":{"type":"integer"},"appended":{"type":"integer"},"changes":{"type":"array"}})");
     }
     if (fn == CmdSplit) {
         return StrL(R"({"files":{"type":"array"}})");
