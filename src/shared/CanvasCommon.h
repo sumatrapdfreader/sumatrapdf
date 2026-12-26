@@ -7,6 +7,7 @@ extern bool gLaserPointer;
 extern bool gDisableInteractiveInverseSearch;
 bool IsPointInSelection(MainWindow* win, Point pt);
 int ScrollLineAmount(int configuredAmount);
+float MiddleClickScrollSpeed(int delta, int extent, int acceleration);
 
 // One per document canvas. Reset at the end of a precision touchpad gesture.
 struct TouchpadScroll {

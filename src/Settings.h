@@ -1038,6 +1038,9 @@ struct Settings {
     // headings of its chapters (Generate Table of Contents command does it
     // on demand)
     bool autoGenerateTOC;
+    // middle-click scrolling speed multiplier doubles this many times per
+    // canvas width or height (0 to 4; 0 keeps linear scrolling)
+    int middleClickScrollAcceleration;
     // on Windows, allow Office automation to open DOC, WPS, PPT and DPS
     // files and to preserve slide layout when opening PPTX files. Uses
     // installed Microsoft Office or WPS Office. PPTX still opens with

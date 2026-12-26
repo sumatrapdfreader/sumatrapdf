@@ -1275,6 +1275,7 @@ static const FieldInfo gSettingsFields[] = {
      nullptr},
     {offsetof(Settings, scrollbarInSinglePage), SettingType::Bool, false},
     {offsetof(Settings, smoothScroll), SettingType::Bool, true},
+    {offsetof(Settings, middleClickScrollAcceleration), SettingType::Int, 0},
     {offsetof(Settings, scrollLineAmount), SettingType::Int, 16},
     {offsetof(Settings, saveMemory), SettingType::Int, 50},
     {offsetof(Settings, paddingAfterLastPage), SettingType::Bool, false},
@@ -1434,22 +1435,22 @@ const StructInfo gSettingsInfo = {
     "iousPageAtBottom\0MouseWheelTurnsPage\0InvertMouseWheel\0ScrollEdgeTurnsPage\0ShowDocumentFocusIndicator\0ShowAnno"
     "tationNotification\0ShowAnnotationWindowOnOpen\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNu"
     "mbers\0TocWrapText\0AutoGenerateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSingleP"
-    "age\0SmoothScroll\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDest"
-    "inationZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0"
-    "OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordCol"
-    "or\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscree"
-    "n\0TabWidth\0TabsEqualWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0Si"
-    "debarMiddleDy\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UIFontSize\0Dis"
-    "ableAntiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0S"
-    "electionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0Fi"
-    "tWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0"
-    "\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFro"
-    "mLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults"
-    "\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenD"
-    "PI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindo"
-    "wPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLine"
-    "s\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek"
-    "\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "age\0SmoothScroll\0MiddleClickScrollAcceleration\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousSc"
+    "rollFollowsRotation\0IgnoreDestinationZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUs"
+    "eExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloud"
+    "SentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScr"
+    "ollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0Docum"
+    "entColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName"
+    "\0TreeFontSize\0UIFontSize\0DisableAntiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0DisableAutoLinks\0UseSys"
+    "Colors\0UseTabs\0ShowCaption\0SelectionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIn"
+    "crement\0ZoomWheelIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0Markd"
+    "ownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0"
+    "\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0F"
+    "orwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Theme"
+    "s\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0Window"
+    "State\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollow"
+    "Page\0AnnotationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOf"
+    "LastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu or PostScript file uses page 1 — "
     "taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like "
@@ -1564,17 +1565,18 @@ const StructInfo gSettingsInfo = {
     "default)\0scrollbar mode: windows (standard Windows scrollbar), smart (overlay scrollbar with auto-hide), overlay "
     "(always visible overlay scrollbar), hidden (no scrollbars)\0if true, show a scrollbar in single page mode as "
     "well\0if true, smooth mouse-wheel and arrow-key scrolling (exponential chase of the target; continuous input "
-    "stays fluid)\0distance, in screen pixels at 96 DPI, scrolled by an arrow-key press or one mouse-wheel line; "
-    "values below 1 use 16\0how hard to free unused page and image caches to save RAM (0 to 100). 0 keeps them until "
-    "an allocation fails; 100 drops them as soon as a page is off-screen\0if true, continuous view has extra scroll "
-    "room after the last page so you can scroll the end of the document to the top of the window\0if true, continuous "
-    "view stacks the next page where the bottom of a rotated page points: left after Rotate Right, right after Rotate "
-    "Left, up after a half turn. Off, the next page stays below\0if true, going to a destination (clicking a bookmark "
-    "or a link inside the document) keeps the current zoom instead of applying the zoom the destination asks for; it "
-    "still goes to the page and the position. Same as Adobe Reader's 'forbid the change of the current zoom factor "
-    "during execution of Go to Destination actions'\0if true, following an internal link or bookmark flashes a "
-    "highlight at the destination so you can see where you landed (a bibliography entry, figure, or named "
-    "destination). The color and fade match ForwardSearch. Off when the destination is only a page with no "
+    "stays fluid)\0middle-click scrolling speed multiplier doubles this many times per canvas width or height (0 to 4; "
+    "0 keeps linear scrolling)\0distance, in screen pixels at 96 DPI, scrolled by an arrow-key press or one "
+    "mouse-wheel line; values below 1 use 16\0how hard to free unused page and image caches to save RAM (0 to 100). 0 "
+    "keeps them until an allocation fails; 100 drops them as soon as a page is off-screen\0if true, continuous view "
+    "has extra scroll room after the last page so you can scroll the end of the document to the top of the window\0if "
+    "true, continuous view stacks the next page where the bottom of a rotated page points: left after Rotate Right, "
+    "right after Rotate Left, up after a half turn. Off, the next page stays below\0if true, going to a destination "
+    "(clicking a bookmark or a link inside the document) keeps the current zoom instead of applying the zoom the "
+    "destination asks for; it still goes to the page and the position. Same as Adobe Reader's 'forbid the change of "
+    "the current zoom factor during execution of Go to Destination actions'\0if true, following an internal link or "
+    "bookmark flashes a highlight at the destination so you can see where you landed (a bibliography entry, figure, or "
+    "named destination). The color and fade match ForwardSearch. Off when the destination is only a page with no "
     "position\0how many times Find Next / Find Previous blinks a ring around the found text, so it's easy to spot on a "
     "busy page; 0 turns it off. The color matches ForwardSearch\0how long an internal-document link has to be hovered, "
     "in milliseconds, before a popup rendering the destination region (citation entry, figure, footnote) appears. -1 "
@@ -1683,7 +1685,7 @@ const StructInfo gSettingsInfo = {
     "Set from File / Link SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF "
     "Web site. The dialog does not edit it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 221);
+static_assert(dimof(gSettingsFields) == 222);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

@@ -202,6 +202,16 @@ int ScrollLineAmount(int configuredAmount) {
     return configuredAmount > 0 ? configuredAmount : 16;
 }
 
+float MiddleClickScrollSpeed(int delta, int extent, int acceleration) {
+    float speed = (float)delta / kSelectSmoothScrollSlowDownFactor;
+    if (acceleration <= 0 || extent <= 0) {
+        return speed;
+    }
+    // Limit the multiplier when the captured mouse moves outside the canvas.
+    float distance = std::min(fabsf((float)delta) / (float)extent, 1.f);
+    return speed * exp2f(distance * (float)std::min(acceleration, 4));
+}
+
 bool IsLineEndpointHandle(ResizeHandle handle) {
     return handle == ResizeHandle::LineStart || handle == ResizeHandle::LineEnd;
 }

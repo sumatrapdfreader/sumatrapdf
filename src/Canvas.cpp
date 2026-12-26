@@ -1455,8 +1455,10 @@ static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
         case MouseAction::Scrolling: {
             win->annotationUnderCursor = nullptr;
             HideAnnotationHoverOverlay(win);
-            win->yScrollSpeed = (float)(y - win->dragStart.y) / kSelectSmoothScrollSlowDownFactor;
-            win->xScrollSpeed = (float)(x - win->dragStart.x) / kSelectSmoothScrollSlowDownFactor;
+            win->yScrollSpeed = MiddleClickScrollSpeed(y - win->dragStart.y, win->canvasRc.dy,
+                                                       gSettings->middleClickScrollAcceleration);
+            win->xScrollSpeed = MiddleClickScrollSpeed(x - win->dragStart.x, win->canvasRc.dx,
+                                                       gSettings->middleClickScrollAcceleration);
             break;
         }
         case MouseAction::SelectingText:

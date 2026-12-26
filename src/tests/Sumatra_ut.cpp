@@ -175,6 +175,7 @@ bool DocumentLayout_UnitTestColumns();
 bool ExternalViewers_UnitTestPDFXChangePaths();
 bool ExternalViewers_UnitTestExtInList();
 bool Canvas_UnitTestScrollLineAmount();
+float MiddleClickScrollSpeed(int delta, int extent, int acceleration);
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
 bool EngineMupdf_UnitTestEbookLineSpacingCss();
 bool EngineMupdf_UnitTestFormatUnixTime();
@@ -1679,6 +1680,16 @@ static void SetupForAi() {
     SetUnhandledExceptionFilter(ForAiCrashHandler);
 }
 
+static void MiddleClickScrollSpeedTest() {
+    utassert(MiddleClickScrollSpeed(25, 100, 0) == 2.5f);
+    utassert(MiddleClickScrollSpeed(25, 100, -1) == 2.5f);
+    utassert(MiddleClickScrollSpeed(0, 100, 2) == 0);
+    utassert(MiddleClickScrollSpeed(50, 100, 2) == 10);
+    utassert(MiddleClickScrollSpeed(-100, 100, 2) == -40);
+    utassert(MiddleClickScrollSpeed(50, 0, 2) == 5);
+    utassert(MiddleClickScrollSpeed(200, 100, 99) == 320);
+}
+
 static void SmoothScrollMotionTest() {
     // the same motion at 60 and 240 Hz
     double pos60 = 0, vel60 = 0, pos240 = 0, vel240 = 0;
@@ -1796,6 +1807,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(ExternalViewers_UnitTestPDFXChangePaths());
     utassert(ExternalViewers_UnitTestExtInList());
     utassert(Canvas_UnitTestScrollLineAmount());
+    MiddleClickScrollSpeedTest();
     SmoothScrollMotionTest();
     utassert(EngineMupdf_UnitTestEbookLineSpacingCss());
     utassert(EngineMupdf_UnitTestFormatUnixTime());
