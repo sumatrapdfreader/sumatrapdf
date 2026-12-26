@@ -1497,6 +1497,162 @@ static bool IsUnicodeHyphenRune(int c) {
     return c == '-' || c == 0xAD || c == 0x2010 || c == 0x2011;
 }
 
+// First non-space character of line, 0 if it has none.
+static int FirstRune(const fz_stext_line* line) {
+    for (fz_stext_char* c = line->first_char; c; c = c->next) {
+        if (c->c != ' ' && c->c != '\t') {
+            return c->c;
+        }
+    }
+    return 0;
+}
+
+// Chinese and Japanese put no spaces between words, so a wrap in their text
+// stands for nothing. Korean does use spaces.
+static bool IsUnspacedCjk(int c) {
+    bool isHangul = (c >= 0x3130 && c <= 0x318F) || (c >= 0xFFA0 && c <= 0xFFDC);
+    bool isCjk = (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) ||
+                 (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x20000 && c <= 0x3FFFF);
+    return isCjk && !isHangul;
+}
+
+// The invisible text of a scan: ours (output-pdfocr.c) and Tesseract's PDFs
+// both use this font.
+static bool IsOcrLine(const fz_stext_line* line) {
+    const fz_stext_char* c = line->first_char;
+    bool isHorizontal = line->wmode == 0 && line->dir.x > 0.99f;
+    return c && c->font && isHorizontal && str::Contains(Str(c->font->name), StrL("GlyphLessFont"));
+}
+
+static bool StartsListItem(const fz_stext_line* line) {
+    int digits = 0;
+    for (fz_stext_char* c = line->first_char; c; c = c->next) {
+        int r = c->c;
+        if (digits == 0 && (r == ' ' || r == '\t')) {
+            continue;
+        }
+        if (r >= '0' && r <= '9') {
+            digits++;
+            continue;
+        }
+        bool isBullet = r == 0x2022 || r == 0x25CF || r == 0x25A0 || r == '-' || r == '*';
+        bool isMark = digits > 0 ? (r == '.' || r == ')') : isBullet;
+        return isMark && c->next && c->next->c == ' ';
+    }
+    return false;
+}
+
+// A line of a scan that wraps into next.
+struct OcrWrap {
+    const fz_stext_line* line = nullptr;
+    const fz_stext_line* next = nullptr;
+};
+
+static void CollectOcrLines(const fz_stext_block* block, Vec<const fz_stext_line*>& lines) {
+    for (; block; block = block->next) {
+        if (block->type == FZ_STEXT_BLOCK_STRUCT && block->u.s.down) {
+            CollectOcrLines(block->u.s.down->first_block, lines);
+        }
+        if (block->type != FZ_STEXT_BLOCK_TEXT) {
+            continue;
+        }
+        for (const fz_stext_line* l = block->u.t.first_line; l; l = l->next) {
+            if (IsOcrLine(l)) {
+                VecAppend(lines, l);
+            }
+        }
+    }
+}
+
+static float MedianOf(Vec<float>& v) {
+    int n = len(v);
+    if (n == 0) {
+        return 0;
+    }
+    std::sort(v.begin(), v.end());
+    return v[n / 2];
+}
+
+static float LineCenterY(const fz_stext_line* line) {
+    return (line->bbox.y0 + line->bbox.y1) / 2;
+}
+
+// OCR sizes a line by its ink: without descenders it is a quarter lower, so
+// MuPDF and IsSoftLineBreak take the space around it for a paragraph gap.
+// Compare the distance between lines with the usual one on the page instead.
+static void FindOcrWraps(const fz_stext_block* first, Vec<OcrWrap>& wraps) {
+    Vec<const fz_stext_line*> lines;
+    CollectOcrLines(first, lines);
+    int n = len(lines);
+    if (n < 2) {
+        return;
+    }
+    Vec<float> sizes;
+    for (const fz_stext_line* l : lines) {
+        VecAppend(sizes, StextLineHeight(l));
+    }
+    float em = MedianOf(sizes);
+    constexpr float kMinStep = 0.6f;
+    constexpr float kMaxStep = 2.4f;
+    Vec<float> steps;
+    for (int i = 1; i < n; i++) {
+        float step = LineCenterY(lines[i]) - LineCenterY(lines[i - 1]);
+        if (step > em * kMinStep && step < em * kMaxStep) {
+            VecAppend(steps, step);
+        }
+    }
+    float pitch = MedianOf(steps);
+    if (pitch <= 0) {
+        return;
+    }
+
+    auto follows = [&](const fz_stext_line* a, const fz_stext_line* b) {
+        float step = LineCenterY(b) - LineCenterY(a);
+        if (step < pitch * 0.7f || step > pitch * 1.3f) {
+            return false;
+        }
+        float ha = StextLineHeight(a);
+        float hb = StextLineHeight(b);
+        if (std::max(ha, hb) > std::min(ha, hb) * 1.6f) {
+            return false;
+        }
+        // b may start left of a, which is a paragraph's indented first line,
+        // but not right of it: that starts a paragraph
+        float dx = b->bbox.x0 - a->bbox.x0;
+        return dx <= em * 0.6f && dx >= -em * 4 && !StartsListItem(b);
+    };
+
+    int i = 0;
+    while (i < n) {
+        // [i, end) are evenly spaced lines of one column
+        int end = i + 1;
+        float left = lines[i]->bbox.x0;
+        float right = lines[i]->bbox.x1;
+        while (end < n && follows(lines[end - 1], lines[end])) {
+            left = std::min(left, lines[end]->bbox.x0);
+            right = std::max(right, lines[end]->bbox.x1);
+            end++;
+        }
+        for (; i + 1 < end; i++) {
+            const fz_stext_line* line = lines[i];
+            const fz_stext_line* next = lines[i + 1];
+            bool isFull = line->bbox.x1 - left >= (right - left) * 0.82f;
+            if (!isFull) {
+                // ragged right, see IsSoftLineBreak. A capital more likely
+                // starts a list entry or a sentence of its own
+                float room = right - line->bbox.x1;
+                bool nextWordFits = room > FirstWordWidth(next) + em * 0.3f;
+                int rune = FirstRune(next);
+                if (nextWordFits || EndsSentence(line) || fz_tolower(rune) != rune) {
+                    continue;
+                }
+            }
+            VecAppend(wraps, OcrWrap{line, next});
+        }
+        i = end;
+    }
+}
+
 // Drop a trailing hyphen used for line wrapping before joining the next line
 // so "some-\\nthing" becomes "something" (#5793, #1189). Handles multi-byte
 // UTF-8 hyphens (U+00AD soft hyphen, U+2010/U+2011), not just ASCII '-'.
@@ -1551,7 +1707,8 @@ static fz_stext_char* MovedSpaceAfter(const fz_stext_line* line) {
 }
 
 static void AppendStextTextBlock(const fz_stext_block* block, str::Builder& content, Vec<GlyphBox>& boxes,
-                                 Vec<SeenGlyph>& seen, Str hardLineSep, Str softLineSep) {
+                                 Vec<SeenGlyph>& seen, Str hardLineSep, Str softLineSep, const Vec<OcrWrap>& ocrWraps,
+                                 int& nextOcrWrap) {
     fz_stext_line* line = block->u.t.first_line;
     while (line) {
         fz_stext_char* spaceAfter = MovedSpaceAfter(line);
@@ -1603,7 +1760,13 @@ static void AppendStextTextBlock(const fz_stext_block* block, str::Builder& cont
         // drop the hyphen and join with no separator so "hyphen-\\nated"
         // becomes searchable as "hyphenated". Plain soft wraps still get a
         // space.
-        fz_stext_line* nextLine = line->next;
+        const fz_stext_line* nextLine = line->next;
+        // the wraps are in page order; the next line can be in the next block
+        bool ocrWrap = nextOcrWrap < len(ocrWraps) && ocrWraps[nextOcrWrap].line == line;
+        if (ocrWrap) {
+            nextLine = ocrWraps[nextOcrWrap].next;
+            nextOcrWrap++;
+        }
         bool dehyphen = nextLine && (line->flags & FZ_STEXT_LINE_FLAGS_JOINED) != 0;
         int reflow = line->flags & (FZ_STEXT_LINE_FLAGS_REFLOW_JOIN | FZ_STEXT_LINE_FLAGS_REFLOW_SPACE |
                                     FZ_STEXT_LINE_FLAGS_REFLOW_HARD);
@@ -1611,19 +1774,21 @@ static void AppendStextTextBlock(const fz_stext_block* block, str::Builder& cont
             if (reflow != FZ_STEXT_LINE_FLAGS_REFLOW_JOIN) {
                 AddLineSepUtf8(content, boxes, reflow == FZ_STEXT_LINE_FLAGS_REFLOW_SPACE ? softLineSep : hardLineSep);
             }
-        } else if (dehyphen || (nextLine && IsSoftLineBreak(line, nextLine, block))) {
-            bool hadHyphen = false;
+        } else if (dehyphen || ocrWrap || (nextLine && IsSoftLineBreak(line, nextLine, block))) {
+            int last = 0;
             {
                 Str cur = ToStr(content);
                 if (cur && cur.len > 0) {
                     int bi = cur.len;
-                    int last = Utf8CodepointPrev(cur, bi);
-                    hadHyphen = IsUnicodeHyphenRune(last);
+                    last = Utf8CodepointPrev(cur, bi);
                 }
             }
+            bool hadHyphen = IsUnicodeHyphenRune(last);
             if (dehyphen || hadHyphen) {
                 MaybeDropTrailingSoftHyphen(content, boxes);
                 // no separator: dehyphenated word continues on next line
+            } else if (IsUnspacedCjk(last) || IsUnspacedCjk(FirstRune(nextLine))) {
+                // no separator: Chinese and Japanese wrap between any two characters
             } else {
                 AddLineSepUtf8(content, boxes, softLineSep);
             }
@@ -1637,14 +1802,15 @@ static void AppendStextTextBlock(const fz_stext_block* block, str::Builder& cont
 }
 
 static void AppendStextBlocks(fz_stext_block* block, str::Builder& content, Vec<GlyphBox>& boxes, Vec<SeenGlyph>& seen,
-                              Str hardLineSep, Str softLineSep) {
+                              Str hardLineSep, Str softLineSep, const Vec<OcrWrap>& ocrWraps, int& nextOcrWrap) {
     while (block) {
         if (block->type == FZ_STEXT_BLOCK_TEXT) {
-            AppendStextTextBlock(block, content, boxes, seen, hardLineSep, softLineSep);
+            AppendStextTextBlock(block, content, boxes, seen, hardLineSep, softLineSep, ocrWraps, nextOcrWrap);
         } else if (block->type == FZ_STEXT_BLOCK_STRUCT && block->u.s.down) {
             // Tagged-PDF structure nodes; MuPDF's do_as_text walks these too.
             // They only appear when FZ_STEXT_COLLECT_STRUCTURE is set (#4859).
-            AppendStextBlocks(block->u.s.down->first_block, content, boxes, seen, hardLineSep, softLineSep);
+            AppendStextBlocks(block->u.s.down->first_block, content, boxes, seen, hardLineSep, softLineSep, ocrWraps,
+                              nextOcrWrap);
         }
         block = block->next;
     }
@@ -1658,7 +1824,10 @@ static Str FzTextPageToUtf8(fz_stext_page* text, Rect** coordsOut, QuadF** quads
     Vec<GlyphBox> boxes;
     Vec<SeenGlyph> seen;
 
-    AppendStextBlocks(text->first_block, content, boxes, seen, hardLineSep, softLineSep);
+    Vec<OcrWrap> ocrWraps;
+    FindOcrWraps(text->first_block, ocrWraps);
+    int nextOcrWrap = 0;
+    AppendStextBlocks(text->first_block, content, boxes, seen, hardLineSep, softLineSep, ocrWraps, nextOcrWrap);
 
     if (ReportIf(Utf8CodepointCount(ToStr(content)) != len(boxes))) {
         if (coordsOut) {
