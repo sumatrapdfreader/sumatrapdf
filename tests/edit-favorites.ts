@@ -22,6 +22,7 @@ import {
   sendText,
   sleep,
   VK_DOWN,
+  VK_HOME,
   WM_LBUTTONDOWN,
   WM_LBUTTONUP,
   WM_MOUSEMOVE,
@@ -123,14 +124,14 @@ export function origDriver(client: ControlClient, frame: number, pid: number, di
       dlg = await waitForDialog(pid, title);
       captureWindowToPng(dlg, join(dir, `${cmd}.png`));
     },
-    // click the first row, which gives the list the keys, then go down
+    // Focus the list, then navigate from a known row regardless of selection.
     async selectRow(idx) {
       const list = (await virt()).find((r) => r.kind.includes("List"))?.rect;
       if (!list) {
         throw new Error("edit-favorites: no list");
       }
       clickDlg(dlg, list.x + (list.dx >> 1), list.y + 4);
-      await sleep(200);
+      await pressKey(dlg, VK_HOME);
       for (let i = 0; i < idx; i++) {
         await pressKey(dlg, VK_DOWN);
       }

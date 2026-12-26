@@ -608,13 +608,13 @@ export function testWindowPos(): WindowPos {
   return { x: wa.left + dx, y: wa.top, dx, dy };
 }
 
-// -window-pos for the "rightHalf" layout whatever the runner asks for: for a
-// test whose Fit Page / Fit Visible zoom must stay in the range it was written for
+// Bound the viewport for tests that need scrollable pages or a fit zoom below
+// the zoom cap. Half a 4K desktop is still wider than a 200% Letter page.
 export function localWindowPosArg(): string {
   const wa = getWorkArea();
-  const dx = Math.floor((wa.right - wa.left) / 2);
-  const dy = Math.floor(((wa.bottom - wa.top) * 3) / 4);
-  return `${dx}x${dy}@${wa.left + dx}x${wa.top}`;
+  const dx = Math.min(1280, Math.floor((wa.right - wa.left) / 2));
+  const dy = Math.min(900, Math.floor(((wa.bottom - wa.top) * 3) / 4));
+  return `${dx}x${dy}@${wa.right - dx}x${wa.top}`;
 }
 
 export function sleep(ms: number): Promise<void> {

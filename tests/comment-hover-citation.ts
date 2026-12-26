@@ -56,10 +56,24 @@ async function previewDue(client: ControlClient, y: number): Promise<boolean> {
 // one visible until CitationHoverDelay expires, overlapping the annotation.
 async function checkOpenPreview(client: ControlClient, y: number): Promise<void> {
   const state = async () => String((await client.request(ControlCommand.TestRefHover, []))[1]);
-  await client.request(ControlCommand.TestRefHover, ["showat", kLinkX, kPageDy - kPlainY - 4, 1]);
-  await pollUntil(state, (s) => s.includes("visible=1"), {
-    error: (s) => `comment-hover-citation: plain citation preview did not open: ${s}`,
-  });
+  // A real mouse-leave from the preceding simulated move can cancel the
+  // scheduled preview. Reopen it until we have a visible card to dismiss.
+  await pollUntil(
+    async () => {
+      const [code, result] = await client.request(ControlCommand.TestRefHover, [
+        "showat",
+        kLinkX,
+        kPageDy - kPlainY - 4,
+        1,
+      ]);
+      if (code !== 0) return String(result);
+      return state();
+    },
+    (s) => s.includes("visible=1"),
+    {
+      error: (s) => `comment-hover-citation: plain citation preview did not open before y=${y}: ${s}`,
+    },
+  );
   if ((await previewDue(client, y)) || !(await state()).includes("visible=0")) {
     throw new Error(`comment-hover-citation: citation preview still active over highlight at y=${y}`);
   }
@@ -102,6 +116,7 @@ export async function testit(): Promise<void> {
 
     // In Edit PDF the highlight without a comment has a metadata card.
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleEditPDF"]);
+    await client.waitForRenderIdle();
     await checkOpenPreview(client, kUncommentedY);
   } finally {
     client.close();

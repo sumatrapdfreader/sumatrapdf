@@ -3,6 +3,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { EXE, makeTopBottomPdf, pollUntil, runStandalone, tmpPath, writeAppdata } from "./util.ts";
+import { localWindowPosArg } from "./winapi.ts";
 
 const kTitle = "Mid page";
 
@@ -41,7 +42,7 @@ async function checkBookmark(rotate: number): Promise<void> {
     `issue-6678-${rotate}`,
     ["RestoreSession = false", "UiLanguage = en", "AutoGenerateTOC = false"].join("\n"),
   );
-  const args = ["-appdata", settings, "-view", "continuous", "-zoom", "200", pdf];
+  const args = ["-appdata", settings, "-window-pos", localWindowPosArg(), "-view", "continuous", "-zoom", "200", pdf];
 
   let saved = { page: 0, top: 0 };
   await withControlledSumatra(

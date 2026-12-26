@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { IS_WIN } from "./host.ts";
 import { EXE, makeBlankPdf, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import { localWindowPosArg } from "./winapi.ts";
 
 export async function testit(): Promise<void> {
   if (!IS_WIN || USE_NG) return;
@@ -28,7 +29,7 @@ export async function testit(): Promise<void> {
           await update(3, 5, "OK dx=0 dy=0");
         }
       },
-      ["-appdata", appdata, "-view", view, "-zoom", "200%", pdf],
+      ["-appdata", appdata, "-window-pos", localWindowPosArg(), "-view", view, "-zoom", "200%", pdf],
     );
   }
 }

@@ -11,6 +11,7 @@ import { findCanvas, launchControlled, killAndWait, ensureModifierKeysUp, ngInpu
 import {
   clientToScreen,
   getClientRect,
+  localWindowPosArg,
   ngInputTarget,
   packCoords,
   sendMessage,
@@ -68,6 +69,8 @@ export async function testComicWheelBurst(mode: "fit-page" | "edge"): Promise<vo
   const { proc, client, frame } = await launchControlled([
     "-appdata",
     appdata,
+    "-window-pos",
+    localWindowPosArg(),
     "-view",
     "single page",
     "-zoom",

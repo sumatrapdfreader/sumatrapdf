@@ -62,19 +62,21 @@ export async function testit(): Promise<void> {
     }
   }
 
-  // zoomed in: the first step up is at the top edge and turns the page; a
-  // step down from there scrolls within the new page
+  // Zoomed in, scroll within the page first. Crossing the top lands at
+  // the bottom of the previous page (#6733), so down then turns back.
   {
     const args = ["-view", "single page", "-zoom", "200", "-page", String(START_PAGE), pdf];
     const { proc, client, frame } = await launchControlled(args);
     try {
       await sleep(1000);
+      expectPage("200%, half-page down scrolls", await halfPage(frame, client, "CmdScrollDownHalfPage"), START_PAGE);
+      const [, state] = await client.request(ControlCommand.TestScrollState, []);
+      if (!(Number(/\by=([\d.]+)/.exec(String(state))?.[1]) > 0)) {
+        throw new Error(`#3862: expected to scroll within the page: ${state}`);
+      }
+      expectPage("200%, half-page up scrolls", await halfPage(frame, client, "CmdScrollUpHalfPage"), START_PAGE);
       expectPage("200%, half-page up at top", await halfPage(frame, client, "CmdScrollUpHalfPage"), START_PAGE - 1);
-      expectPage(
-        "200%, half-page down scrolls",
-        await halfPage(frame, client, "CmdScrollDownHalfPage"),
-        START_PAGE - 1,
-      );
+      expectPage("200%, half-page down at bottom", await halfPage(frame, client, "CmdScrollDownHalfPage"), START_PAGE);
     } finally {
       await client.quit().catch(() => {});
       await killAndWait(proc);

@@ -59,7 +59,8 @@ export async function testit(): Promise<void> {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const pdf = join(dir, "doc.pdf");
-  writeFileSync(pdf, makePdf(12, 601, 3, 0), "latin1");
+  // On a large desktop the sidebar can fit three columns and eight rows.
+  writeFileSync(pdf, makePdf(36, 601, 3, 0), "latin1");
 
   // zoomed in, so the document can scroll both ways
   const { proc, client, frame } = await launchControlled(["-zoom", "400", pdf]);
@@ -103,7 +104,7 @@ export async function testit(): Promise<void> {
     docMoved("a horizontal wheel");
 
     // at the end of the list, more wheel stays in it
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 90; i++) {
       wheel(t.hwnd, WM_MOUSEWHEEL, -WHEEL_DELTA, spot.x, spot.y);
     }
     await sleep(200);

@@ -94,6 +94,8 @@ export async function testit(): Promise<void> {
     await client.waitForRenderIdle();
     await client.setNotificationsEnabled(false);
     sendCommandSync(frame, cmdId("CmdToggleEditPDF"));
+    // Fit Page recomputes the icon's screen coordinates when the toolbar opens.
+    await client.waitForRenderIdle();
 
     // select the attachment, which shows its toolbar
     const m = /type=FileAttachment page=1 .*screen=(-?\d+),(-?\d+),(\d+),(\d+)/.exec(await markupDump(client));

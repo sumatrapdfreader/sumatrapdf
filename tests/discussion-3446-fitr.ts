@@ -13,6 +13,7 @@ import { writeFileSync } from "node:fs";
 import { ControlCommand } from "./control.ts";
 import { assemblePdf, runStandalone, tmpPath } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
+import { localWindowPosArg } from "./winapi.ts";
 
 function makePdf(): string {
   const content = "BT /F1 15 Tf 72 720 Td (First Page) Tj ET";
@@ -32,7 +33,8 @@ export async function testit(): Promise<void> {
   const pdf = tmpPath("discussion-3446-fitr.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
 
-  const { proc, client } = await launchControlled([pdf]);
+  // The target can only scroll to the top if the page overflows even at 100%.
+  const { proc, client } = await launchControlled(["-window-pos", localWindowPosArg(), pdf]);
   try {
     await client.waitForRenderIdle(30000);
     for (const zoom of [100, 150, 200, 400]) {

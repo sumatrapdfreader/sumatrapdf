@@ -15,19 +15,13 @@ import { spawn } from "node:child_process";
 import { windowPosArgs } from "./win-automation.ts";
 import { killAndWait } from "./winapi.ts";
 
-// the OneDrive copy is a Windows exe (a Mac syncs it too)
-const mutoolCandidates = [...(IS_WIN ? [oneDrivePath("bin/mupdf-1.27.0/mutool.exe")] : []), "mutool"];
-
-async function whichMutool(): Promise<string | null> {
-  for (const c of mutoolCandidates) {
-    if (c === "mutool") {
-      continue;
-    }
-    if (existsSync(c)) {
-      return c;
-    }
+function whichMutool(): string | null {
+  // The OneDrive copy is a Windows exe (a Mac syncs it too).
+  if (IS_WIN) {
+    const path = oneDrivePath("bin/mupdf-1.27.0/mutool.exe");
+    if (existsSync(path)) return path;
   }
-  return null;
+  return Bun.which("mutool");
 }
 
 function run(cmd: string, args: string[]): Promise<void> {
@@ -47,7 +41,7 @@ async function ensurePasswordPdfs(dir: string): Promise<{ a: string; b: string }
   if (existsSync(aPwd) && existsSync(bPwd)) {
     return { a: aPwd, b: bPwd };
   }
-  const mutool = await whichMutool();
+  const mutool = whichMutool();
   if (!mutool) {
     console.log("skip issue-4576: mutool not found (need it to create password PDFs)");
     return { a: "", b: "" };

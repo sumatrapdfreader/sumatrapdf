@@ -589,6 +589,27 @@ TempStr GoToFindMatchResultTemp(Str word, Str typed, int* exitCodeOut) {
     return ToStrTemp(out);
 }
 
+static Rect FirstPageWordBounds(DisplayModel* dm, Str word) {
+    Rect* coords = nullptr;
+    int textLen = 0;
+    Str text = dm->GetEngine()->GetTextForPage(1, &textLen, &coords);
+    int n = Utf8CodepointCount(word);
+    if (len(text) == 0 || !coords || n == 0) {
+        return {};
+    }
+    for (int i = 0; i + n <= textLen; i++) {
+        if (!str::Eq(Utf8SliceByCodepoints(text, i, n), word)) {
+            continue;
+        }
+        Rect box;
+        for (int k = i; k < i + n; k++) {
+            box = box.IsEmpty() ? coords[k] : box.Union(coords[k]);
+        }
+        return box;
+    }
+    return {};
+}
+
 // Simulates Ctrl+drag around a word or at explicit page coordinates.
 TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut) {
     auto finish = [&](Str msg, int code) -> TempStr {
@@ -607,13 +628,12 @@ TempStr DrawRectSelectionResultTemp(Str word, int* exitCodeOut) {
     if (!str::IsNull(str::Parse(word, "rect %d %d %d %d%$", &bounds.x, &bounds.y, &bounds.dx, &bounds.dy))) {
         bounds = dm->CvtToScreen(pageNo, ToRectF(bounds));
     } else {
-        double wx = 0, wy = 0;
-        if (!FindWordCenter(dm->GetEngine(), pageNo, word, &wx, &wy)) {
+        Rect box = FirstPageWordBounds(dm, word);
+        if (box.IsEmpty()) {
             return finish(StrL("ERROR word-not-found"), 1);
         }
-        Point center = dm->CvtToScreen(pageNo, PointF((float)wx, (float)wy));
-        const int half = 40;
-        bounds = {center.x - half, center.y - half / 2, 2 * half, half};
+        bounds = dm->CvtToScreen(pageNo, ToRectF(box));
+        bounds.Inflate(2, 2);
     }
 #if defined(SUMATRA_NG)
     OnSelectionStart(win, bounds.x, bounds.y, true);
@@ -2212,30 +2232,13 @@ TempStr HiddenTabGoToPageResultTemp(int* exitCodeOut) {
 }
 
 bool WordCenterOnScreen(DisplayModel* dm, Str word, Point* ptOut) {
-    const int pageNo = 1;
-    Rect* coords = nullptr;
-    int textLen = 0;
-    Str text = dm->GetEngine()->GetTextForPage(pageNo, &textLen, &coords);
-    int n = Utf8CodepointCount(word);
-    if (len(text) == 0 || !coords || n == 0) {
+    Rect box = FirstPageWordBounds(dm, word);
+    if (box.IsEmpty()) {
         return false;
     }
-    for (int i = 0; i + n <= textLen; i++) {
-        if (!str::Eq(Utf8SliceByCodepoints(text, i, n), word)) {
-            continue;
-        }
-        Rect box;
-        for (int k = i; k < i + n; k++) {
-            box = box.IsEmpty() ? coords[k] : box.Union(coords[k]);
-        }
-        if (box.IsEmpty()) {
-            return false;
-        }
-        PointF center{(float)box.x + ((float)box.dx / 2.f), (float)box.y + ((float)box.dy / 2.f)};
-        *ptOut = dm->CvtToScreen(pageNo, center);
-        return true;
-    }
-    return false;
+    PointF center{(float)box.x + ((float)box.dx / 2.f), (float)box.y + ((float)box.dy / 2.f)};
+    *ptOut = dm->CvtToScreen(1, center);
+    return true;
 }
 
 TempStr CtrlDoubleClickWordsResultTemp(Str word1, Str word2, int* exitCodeOut) {

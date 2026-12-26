@@ -32,6 +32,7 @@ import {
   waitForExit,
 } from "./win-automation.ts";
 import {
+  clientToScreen,
   enumChildWindows,
   getClassName,
   MK_LBUTTON,
@@ -40,6 +41,7 @@ import {
   postKeyWithModifier,
   postMessage,
   setClipboardText,
+  setCursorPos,
   setProcessDpiAware,
   sleep,
   VK_CONTROL,
@@ -288,6 +290,11 @@ export async function testit(): Promise<void> {
     check((await state()).includes("sel=0:-1"), "Esc did not clear the selection");
     check((await state()).includes("on=1"), "one Esc left the mode");
 
+    // Capture and cursor updates also generate moves at the real pointer.
+    if (!USE_NG) {
+      const screen = clientToScreen(canvas, cx + box.x, cy + box.y);
+      setCursorPos(screen.x, screen.y);
+    }
     await mouse(WM_MOUSEMOVE, cx, cy);
     await sleep(300);
     check((await state()).includes(`hover=1:${two}`), `hover not on the line: ${await state()}`);
@@ -300,13 +307,13 @@ export async function testit(): Promise<void> {
 
     // drag by 60,30 px (not a double-click with the press before)
     await sleep(800);
+    // Queue the complete Win32 drag together. When the queue drains after
+    // SetCapture, Windows synthesizes a move with the physical button up,
+    // which correctly cancels a drag before the next posted move.
     await mouse(WM_LBUTTONDOWN, cx, cy, MK_LBUTTON);
-    await sleep(80);
     for (let i = 1; i <= 6; i++) {
       await mouse(WM_MOUSEMOVE, cx + i * 10, cy + i * 5, MK_LBUTTON);
-      await sleep(40);
     }
-    await sleep(200);
     await mouse(WM_LBUTTONUP, cx + 60, cy + 30);
     await sleep(500);
     await client.waitForRenderIdle();
