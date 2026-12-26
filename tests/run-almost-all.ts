@@ -97,6 +97,7 @@ import { testit as customizeToolbar } from "./customize-toolbar.ts";
 import { testit as customStamps } from "./custom-stamps.ts";
 import { testit as addComment } from "./add-comment.ts";
 import { testit as commentHover } from "./comment-hover.ts";
+import { testit as commentEditorScrollbar } from "./comment-editor-scrollbar.ts";
 import { testit as annotMarkLines } from "./annot-mark-lines.ts";
 import { testit as issue5751 } from "./issue-5751.ts";
 import { testit as issue5780 } from "./issue-5780.ts";
@@ -1290,6 +1291,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["custom-stamps", customStamps],
   ["add-comment", addComment],
   ["comment-hover", commentHover],
+  ["comment-editor-scrollbar", commentEditorScrollbar],
   ["annot-mark-lines", annotMarkLines],
   ["issue-3731", issue3731],
   ["issue-5751", issue5751],

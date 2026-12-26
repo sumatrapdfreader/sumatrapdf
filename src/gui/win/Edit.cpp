@@ -204,7 +204,10 @@ HWND Edit::Create(const CreateArgs& args) {
     if (!hwnd) {
         return nullptr;
     }
-    if (args.noTheme || createdWithFrame) {
+    // an unthemed scrollbar is painted at the system DPI, so on a monitor scaled
+    // differently it doesn't fill its strip: keep the theme when there is one
+    bool hasScrollBar = bit::IsMaskSet(cargs.style, (DWORD)WS_VSCROLL);
+    if ((args.noTheme || createdWithFrame) && !hasScrollBar) {
         // strip the Win11 CFD/fluent style so it cannot draw a blue accent
         SetWindowTheme(hwnd, L"", L"");
     }
