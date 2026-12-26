@@ -1750,6 +1750,12 @@ bool IsCommentHoverTarget(MainWindow* win, Annotation* annot) {
     return h->checkedHasText;
 }
 
+// The annotation under the pointer shows its own card, so nothing else may pop
+// up there (the citation preview of the text below it).
+bool AnnotationTakesHover(MainWindow* win) {
+    return IsCommentHoverTarget(win, win->annotationUnderCursor) || IsAnnotationHoverOverlayVisible(win);
+}
+
 bool CommentHoverNeedsTick(MainWindow* win) {
     if (!win) {
         return false;

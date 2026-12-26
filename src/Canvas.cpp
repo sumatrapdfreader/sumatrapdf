@@ -1448,7 +1448,7 @@ static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
             }
 
             RefHoverOnCanvasMouseMove(win->refHover, win->hwndCanvas, win->ctrl, win->linkHandler, dm, x, y, el,
-                                      srcPageNo, hoverDelayMs);
+                                      srcPageNo, hoverDelayMs, AnnotationTakesHover(win));
             break;
         }
 
