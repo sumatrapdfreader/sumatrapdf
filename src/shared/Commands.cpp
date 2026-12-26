@@ -491,6 +491,17 @@ const CommandInfo gCommands[] = {
     {CmdSplitWithNextTab, "CmdSplitWithNextTab\0", StrL("Split with Next Tab")},
     {CmdSwitchSplitPane, "CmdSwitchSplitPane\0", StrL("Switch Split Pane")},
     {CmdCloseSplitView, "CmdCloseSplitView\0", StrL("Close Split View")},
+    {CmdComparePdfs, "CmdComparePdfs\0", StrL("Compare PDFs")},
+    {CmdCompareWithFile, "CmdCompareWithFile\0", StrL("Compare with PDF...")},
+    {CmdNextPdfChange, "CmdNextPdfChange\0", StrL("Next Change")},
+    {CmdPrevPdfChange, "CmdPrevPdfChange\0", StrL("Previous Change")},
+    {CmdRevisionOverlay, "CmdRevisionOverlay\0", StrL("Revision Overlay")},
+    {CmdIncreaseOverlayOpacity, "CmdIncreaseOverlayOpacity\0", StrL("Increase Overlay Opacity")},
+    {CmdDecreaseOverlayOpacity, "CmdDecreaseOverlayOpacity\0", StrL("Decrease Overlay Opacity")},
+    {CmdAlignOverlay, "CmdAlignOverlay\0", StrL("Align Revisions")},
+    {CmdResetOverlay, "CmdResetOverlay\0", StrL("Reset Alignment")},
+    {CmdSaveOverlay, "CmdSaveOverlay\0", StrL("Save Overlay as PDF...")},
+    {CmdCloseComparison, "CmdCloseComparison\0", StrL("Close Comparison")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

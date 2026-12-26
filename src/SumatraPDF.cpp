@@ -75,6 +75,7 @@
 #include "Notifications.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -1428,6 +1429,7 @@ void ControllerCallbackHandler::UpdateScrollbars(DisplayModel* dm, Size canvas) 
         return;
     }
 
+    SyncComparison(dm);
     // called on every viewport change, so this is where scrolling is noticed;
     // the recompute itself is debounced
     KeyboardLinkFollowingViewportChanged(win);
@@ -11987,6 +11989,20 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdAutomaticallyScrollSlower:
             ReadingAutoScrollSlower(win);
+            break;
+
+        case CmdCompareWithFile:
+        case CmdComparePdfs:
+        case CmdNextPdfChange:
+        case CmdPrevPdfChange:
+        case CmdRevisionOverlay:
+        case CmdIncreaseOverlayOpacity:
+        case CmdDecreaseOverlayOpacity:
+        case CmdAlignOverlay:
+        case CmdResetOverlay:
+        case CmdSaveOverlay:
+        case CmdCloseComparison:
+            CompareCommand(win, cmdId);
             break;
 
         case CmdToggleSplitView:

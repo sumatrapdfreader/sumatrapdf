@@ -484,8 +484,19 @@ enum {
     CmdSplitWithNextTab = 680,
     CmdSwitchSplitPane = 681,
     CmdCloseSplitView = 682,
+    CmdComparePdfs = 683,
+    CmdCompareWithFile = 684,
+    CmdNextPdfChange = 685,
+    CmdPrevPdfChange = 686,
+    CmdRevisionOverlay = 687,
+    CmdIncreaseOverlayOpacity = 688,
+    CmdDecreaseOverlayOpacity = 689,
+    CmdAlignOverlay = 690,
+    CmdResetOverlay = 691,
+    CmdSaveOverlay = 692,
+    CmdCloseComparison = 693,
 
-    CmdLast = 682,
+    CmdLast = 693,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

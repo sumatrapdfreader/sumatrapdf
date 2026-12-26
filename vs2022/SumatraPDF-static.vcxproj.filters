@@ -357,6 +357,9 @@
     <ClInclude Include="..\src\shared\Commands.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\ComparePdf.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\ConfigureViewDialog.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -1362,6 +1365,9 @@
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\Commands.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\ComparePdf.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\ConfigureViewCommon.cpp">

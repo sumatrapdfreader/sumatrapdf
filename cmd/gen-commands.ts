@@ -496,6 +496,17 @@ const commandsRaw = [
     "CmdSplitWithNextTab", "Split with Next Tab",
     "CmdSwitchSplitPane", "Switch Split Pane",
     "CmdCloseSplitView", "Close Split View",
+    "CmdComparePdfs", "Compare PDFs",
+    "CmdCompareWithFile", "Compare with PDF...",
+    "CmdNextPdfChange", "Next Change",
+    "CmdPrevPdfChange", "Previous Change",
+    "CmdRevisionOverlay", "Revision Overlay",
+    "CmdIncreaseOverlayOpacity", "Increase Overlay Opacity",
+    "CmdDecreaseOverlayOpacity", "Decrease Overlay Opacity",
+    "CmdAlignOverlay", "Align Revisions",
+    "CmdResetOverlay", "Reset Alignment",
+    "CmdSaveOverlay", "Save Overlay as PDF...",
+    "CmdCloseComparison", "Close Comparison",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

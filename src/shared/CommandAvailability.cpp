@@ -30,6 +30,7 @@
 #endif
 #include "CommandAvailability.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #if OS_DARWIN && defined(SUMATRA_NG)
 #include "FileAssociations.h"
 #endif
@@ -805,6 +806,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
+    if (cmdId >= CmdComparePdfs && cmdId <= CmdCloseComparison) {
+        return CanCompareCommand(ctx.win, cmdId) ? CommandVisibility::Show
+                                                 : MapForSurface(CommandVisibility::Disable, surface);
+    }
     if (cmdId >= CmdToggleSplitView && cmdId <= CmdCloseSplitView) {
         return CanSplitCommand(ctx.win, cmdId) ? CommandVisibility::Show
                                                : MapForSurface(CommandVisibility::Disable, surface);

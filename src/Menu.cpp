@@ -35,6 +35,7 @@
 #include "Canvas.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "AIChatTypes.h"
@@ -900,6 +901,10 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     }
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
+    for (int cmd = CmdComparePdfs; cmd <= CmdCloseComparison; cmd++) {
+        MenuSetEnabled(win->menu, cmd, CanCompareCommand(win, cmd));
+    }
+    MenuSetChecked(win->menu, CmdRevisionOverlay, ShowingRevisionOverlay(win));
     for (int cmd = CmdToggleSplitView; cmd <= CmdCloseSplitView; cmd++) {
         MenuSetEnabled(win->menu, cmd, CanSplitCommand(win, cmd));
     }

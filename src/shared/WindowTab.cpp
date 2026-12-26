@@ -78,6 +78,7 @@ void WindowTab::SetFilePath(Str path) {
         str::FreePtr(&pendingFindText);
         pendingFileMatch = {};
         pendingSplitSource = 0;
+        pendingCompareCommand = 0;
     }
     str::ReplaceWithCopy(&filePath, path);
     tooltipFileSize = kTabFileSizeUnknown;

@@ -142,6 +142,8 @@ static Accel gBuiltInAccelerators[] = {
     {{kCtrl | kVirt, VK_F4}, CmdClose},
     {{kVirt, VK_F6}, CmdMoveFrameFocus},
     {{kVirt, VK_F7}, CmdSelectTextViaKeyboard},
+    {{kCtrl | kVirt, VK_F7}, CmdNextPdfChange},
+    {{kCtrl | kShift | kVirt, VK_F7}, CmdPrevPdfChange},
     {{kVirt, VK_F8}, CmdToggleToolbar},
     {{kShift | kVirt, VK_F8}, CmdToggleCaption},
     {{kVirt, VK_F9}, CmdToggleMenuBar},

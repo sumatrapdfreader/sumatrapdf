@@ -101,6 +101,8 @@ struct Synchronizer;
    API and re-displaying things based on new display information */
 enum class HeadingTocStart;
 
+struct PdfComparison;
+
 struct DisplayModel : DocController {
   private:
     DisplayModel(EngineBase* engine, DocControllerCallback* cb, bool preview = false);
@@ -113,6 +115,7 @@ struct DisplayModel : DocController {
     ~DisplayModel() override;
     void Retire();
 
+    PdfComparison* comparison = nullptr;
     DisplayModel* splitCopy = nullptr; // owned second view, sharing this document's engine
     u64 splitPeer = 0;                 // alternatively, the lifetimeId of the other tab
     bool splitPreview = false;

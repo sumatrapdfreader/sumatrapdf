@@ -466,6 +466,23 @@ MenuDef menuDefTrim[] = {
 //] ACCESSKEY_GROUP Trim Menu
 
 //[ ACCESSKEY_GROUP View Menu
+static MenuDef menuDefCompare[] = {
+    {TrN("Compare with PDF..."), CmdCompareWithFile},
+    {TrN("Compare PDFs"), CmdComparePdfs},
+    {TrN("Next Change"), CmdNextPdfChange},
+    {TrN("Previous Change"), CmdPrevPdfChange},
+    {StrL(kMenuSeparator), 0},
+    {TrN("Revision Overlay"), CmdRevisionOverlay},
+    {TrN("Increase Overlay Opacity"), CmdIncreaseOverlayOpacity},
+    {TrN("Decrease Overlay Opacity"), CmdDecreaseOverlayOpacity},
+    {TrN("Align Revisions"), CmdAlignOverlay},
+    {TrN("Reset Alignment"), CmdResetOverlay},
+    {TrN("Save Overlay as PDF..."), CmdSaveOverlay},
+    {StrL(kMenuSeparator), 0},
+    {TrN("Close Comparison"), CmdCloseComparison},
+    {{}, 0},
+};
+
 MenuDef menuDefView[] = {
     {
         TrN("Command Palette"),
@@ -517,6 +534,7 @@ MenuDef menuDefView[] = {
     {TrN("Split with Next Tab"), CmdSplitWithNextTab},
     {TrN("Switch Split Pane"), CmdSwitchSplitPane},
     {TrN("Close Split View"), CmdCloseSplitView},
+    {TrN("Compare"), menuDefCompare},
     {
         TrN("Read&ing Bar"),
         CmdToggleReadingBar,

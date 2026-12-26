@@ -1477,6 +1477,7 @@
     <ClInclude Include="..\src\shared\CommandPalette.h" />
     <ClInclude Include="..\src\shared\CommandPaletteCommon.h" />
     <ClInclude Include="..\src\shared\Commands.h" />
+    <ClInclude Include="..\src\shared\ComparePdf.h" />
     <ClInclude Include="..\src\shared\ConfigureViewDialog.h" />
     <ClInclude Include="..\src\shared\ContentEditCommon.h" />
     <ClInclude Include="..\src\shared\ContentHash.h" />
@@ -2169,6 +2170,7 @@
     <ClCompile Include="..\src\shared\CommandAvailability.cpp" />
     <ClCompile Include="..\src\shared\CommandPaletteCommon.cpp" />
     <ClCompile Include="..\src\shared\Commands.cpp" />
+    <ClCompile Include="..\src\shared\ComparePdf.cpp" />
     <ClCompile Include="..\src\shared\ConfigureViewCommon.cpp" />
     <ClCompile Include="..\src\shared\ContentEditCommon.cpp" />
     <ClCompile Include="..\src\shared\ContentHash.cpp" />

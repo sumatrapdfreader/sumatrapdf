@@ -33,6 +33,7 @@
 #include "ImageReader.h"
 #include "PngOptimizer.h"
 #include "DisplayModel.h"
+#include "ComparePdf.h"
 #include "MainWindow.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -5508,6 +5509,43 @@ gp::El* PdfToolDialogBuild(MainWindow* win, gp::Ctx* cx) {
 
 // the images picked, while the Save As question is up
 static StrVec gImagesToPdfPaths;
+
+static void OnComparePdfPicked(SavePathArgs* args) {
+    CompareWithPdfPath(args->win, args->path);
+}
+
+void PromptComparePdf(MainWindow* win) {
+    StrVec files;
+    if (TakeTestOpenFileNames(files) && len(files)) {
+        CompareWithPdfPath(win, files[0]);
+        return;
+    }
+    auto* args = new SavePathArgs();
+    args->win = win;
+    args->openExisting = true;
+    args->title = str::Dup(Tr("Compare with PDF..."));
+    args->initialPath = str::Dup(win->CurrentTab()->filePath);
+    args->filter = str::Dup(StrL("PDF documents\1*.pdf\1"));
+    args->onDone = MkFunc1Void<SavePathArgs*>(OnComparePdfPicked);
+    ShowSavePathDialog(args);
+}
+
+static void OnSaveOverlayPicked(SavePathArgs* args) {
+    if (IsMainWindowValidAndNotClosing(args->win)) {
+        SaveComparisonOverlay(args->win, args->path);
+    }
+}
+
+void PromptSaveOverlay(MainWindow* win) {
+    auto* args = new SavePathArgs();
+    args->win = win;
+    args->title = str::Dup(Tr("Save Overlay as PDF..."));
+    args->initialPath = str::Dup(StrL("overlay.pdf"));
+    args->defExt = str::Dup(StrL(".pdf"));
+    args->filter = str::Dup(StrL("PDF documents\1*.pdf\1"));
+    args->onDone = MkFunc1Void<SavePathArgs*>(OnSaveOverlayPicked);
+    ShowSavePathDialog(args);
+}
 
 static void OnImagesToPdfDest(SavePathArgs* args) {
     MainWindow* win = args->win;

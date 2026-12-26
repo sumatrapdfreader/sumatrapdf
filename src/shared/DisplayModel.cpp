@@ -68,6 +68,7 @@
 #include "SumatraConfig.h"
 #include "PagePosition.h"
 #include "DisplayModel.h"
+#include "ComparePdf.h"
 #include "Translations.h"
 
 // if true, we pre-render the pages right before and after the visible pages
@@ -962,6 +963,7 @@ void DisplayModel::SyncWithEngineLayout() {
 // pages have no Location that survives it: the caller has dropped whatever held
 // page numbers (selection, renders) and says where to scroll to
 void DisplayModel::ReloadPages(const ScrollState& ss) {
+    EndComparison(this);
     if (splitCopy) {
         // The engine may already have removed the page the other pane
         // was on. Its old page coordinates no longer refer to that page.
@@ -1789,6 +1791,7 @@ bool DisplayModel::CanSplit() const {
 }
 
 void DisplayModel::CloseSplit() {
+    EndComparison(this);
     DisplayModel* other = splitCopy;
     splitCopy = nullptr;
     splitPeer = 0;

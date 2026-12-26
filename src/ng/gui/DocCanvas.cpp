@@ -34,6 +34,7 @@
 #include "SumatraPDF.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
 #include "gui/AppShell.h"
@@ -978,6 +979,21 @@ static bool DrawDocument(MainWindow* win, gp::PaintCtx* ctx, Rect rcArea, Displa
         }
     }
 
+    if (dm->comparison) {
+        ComparePaint paint;
+        GetComparisonPaint(win, dm, paint);
+        if (paint.overlay) {
+            auto* img = RenderImageFromPixmap(ctx->pa, paint.overlay);
+            if (img) {
+                gp::Bounds r = ToCanvas(paint.bounds);
+                gp::RenderImageDraw(ctx, img, r, r, 0, 0, false);
+                gp::RenderImageRelease(img);
+            }
+        }
+        for (auto& mark : paint.marks) {
+            CanvasFillRects(ctx, &mark.rect, 1, mark.color, mark.current ? 72 : 40, mark.current ? 2 : 0);
+        }
+    }
     // Empty viewport (narrow page on a canvas sized by a wider one): the last
     // frame is stale after a reload or jump. Flush the background. Issue #6136.
     if (!anyPageVisible) {
@@ -995,6 +1011,7 @@ void CanvasUpdateScrollbars(MainWindow* win, DisplayModel* dm, Size canvas) {
     if (!win || win->AsFixed() != dm) {
         return;
     }
+    SyncComparison(dm);
     // every viewport change; the hint recompute waits until scrolling stops
     KeyboardLinkFollowingViewportChanged(win, -1);
     bool hideScrollbar = ScrollbarsAreHidden();
@@ -4609,6 +4626,10 @@ void DocCanvasView::OnDown(DocCanvasView* self, gp::Ctx* cx, const gp::MouseDown
     if (!ToDoc(win, ev->x, ev->y, &pt)) {
         return;
     }
+    if (ev->button == gp::MouseButton::Left && AlignComparisonClick(win, win->AsFixed(), pt)) {
+        gp::WindowStopPropagation(cx);
+        return;
+    }
     SetCanvasModifiers(ev->modifiers);
     if (TouchSwallowsMouseDown(win)) {
         logf("touch: swallowing a mouse press made from the touch\n");
@@ -4985,8 +5006,14 @@ static void PaintSplitPane(gp::PaintCtx* ctx, gp::El* e, void* user) {
     gFrame.ctx = nullptr;
 }
 
-static void OnSplitDown(DocCanvasView* self, gp::Ctx*, const gp::MouseDownEvent*) {
-    SplitCommand(self->win, CmdSwitchSplitPane);
+static void OnSplitDown(DocCanvasView* self, gp::Ctx*, const gp::MouseDownEvent* ev) {
+    auto* win = self->win;
+    Rect r = LayoutSplit(win, win->splitFullRc, kSplitGap).other;
+    float scale = CanvasScale(win);
+    Point pt((int)((ev->x - r.x) / scale), (int)((ev->y - r.y) / scale));
+    if (!AlignComparisonClick(win, SplitOther(win), pt)) {
+        SplitCommand(win, CmdSwitchSplitPane);
+    }
 }
 
 static void OnSplitWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* ev) {

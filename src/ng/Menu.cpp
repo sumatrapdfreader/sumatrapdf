@@ -29,6 +29,7 @@
 #include "SumatraPDF.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "ContentEditCommon.h"
 #include "ImageReplace.h"
 #include "ReadingBar.h"
@@ -859,6 +860,11 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == CmdToggleAutomaticallyScroll) {
             it.checked = ReadingAutoScrollIsOn(win);
+            continue;
+        }
+        if (it.cmdId >= CmdComparePdfs && it.cmdId <= CmdCloseComparison) {
+            it.disabled = !CanCompareCommand(win, it.cmdId);
+            it.checked = it.cmdId == CmdRevisionOverlay && ShowingRevisionOverlay(win);
             continue;
         }
         if (it.cmdId >= CmdToggleSplitView && it.cmdId <= CmdCloseSplitView) {

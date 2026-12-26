@@ -15,6 +15,7 @@
 #include "WindowTab.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #if defined(SUMATRA_NG)
 #include "gui/AppShell.h"
 #endif
@@ -44,7 +45,7 @@ DisplayModel* SplitOther(MainWindow* win) {
     return peer ? peer->AsFixed() : nullptr;
 }
 
-static WindowTab* NextSplitTab(MainWindow* win) {
+static WindowTab* NextSplitTab(MainWindow* win, bool pdfOnly) {
     auto tabs = win->Tabs();
     int n = (int)len(tabs);
     int idx = 0;
@@ -56,6 +57,9 @@ static WindowTab* NextSplitTab(MainWindow* win) {
         auto* dm = tab->AsFixed();
         bool pending = !tab->ctrl && !tab->IsNonDocumentTab() && len(tab->filePath) &&
                        tab->loadState != WindowTab::LoadState::Error;
+        if (pdfOnly && (pending ? !str::EndsWithI(tab->filePath, StrL(".pdf")) : !IsPdfDoc(tab))) {
+            continue;
+        }
         if (pending || (dm && dm->CanSplit())) {
             return tab;
         }
@@ -63,12 +67,12 @@ static WindowTab* NextSplitTab(MainWindow* win) {
     return nullptr;
 }
 
-bool CanSplitCommand(MainWindow* win, int cmdId) {
+bool CanSplitCommand(MainWindow* win, int cmdId, bool pdfOnly) {
     if (!win || win->IsFullScreenOrPresentation() || !win->AsFixed() || !win->AsFixed()->CanSplit()) {
         return false;
     }
     if (cmdId == CmdSplitWithNextTab) {
-        return NextSplitTab(win) != nullptr;
+        return NextSplitTab(win, pdfOnly) != nullptr;
     }
     return cmdId == CmdToggleSplitView || cmdId == CmdToggleStackedSplit || SplitOther(win);
 }
@@ -102,6 +106,10 @@ static void PairTabs(WindowTab* source, WindowTab* next) {
 // attached. Let normal tab selection finish that work before pairing.
 static void PairAfterLoad(WindowTab* next) {
     u64 sourceId = std::exchange(next->pendingSplitSource, 0);
+    int compareCommand = std::exchange(next->pendingCompareCommand, 0);
+    if (compareCommand && !IsPdfDoc(next)) {
+        return;
+    }
     auto* win = next->win;
     if (!sourceId || !IsCurrentTab(win, next) || !next->AsFixed() || !next->AsFixed()->CanSplit()) {
         return;
@@ -111,6 +119,9 @@ static void PairAfterLoad(WindowTab* next) {
             PairTabs(tab, next);
             SelectTabInWindow(tab);
             RefreshSplit(win);
+            if (compareCommand) {
+                CompareCommand(win, compareCommand);
+            }
             return;
         }
     }
@@ -122,8 +133,8 @@ void FinishPendingSplit(WindowTab* tab) {
     }
 }
 
-void SplitCommand(MainWindow* win, int cmdId) {
-    if (!CanSplitCommand(win, cmdId)) {
+void SplitCommand(MainWindow* win, int cmdId, int compareCommand) {
+    if (!CanSplitCommand(win, cmdId, compareCommand != 0)) {
         return;
     }
     auto* dm = win->AsFixed();
@@ -138,13 +149,17 @@ void SplitCommand(MainWindow* win, int cmdId) {
             dm->SwitchSplit();
         }
     } else if (cmdId == CmdSplitWithNextTab) {
-        auto* next = NextSplitTab(win);
+        auto* next = NextSplitTab(win, compareCommand != 0);
         if (!next->AsFixed()) {
+            next->pendingCompareCommand = compareCommand;
             next->pendingSplitSource = win->CurrentTab()->lifetimeId;
             SelectTabInWindow(next);
             return;
         }
         PairTabs(win->CurrentTab(), next);
+        if (compareCommand) {
+            CompareCommand(win, compareCommand);
+        }
     } else if (cmdId == CmdCloseSplitView || SplitChecked(win, cmdId)) {
         if (peer) {
             peer->AsFixed()->CloseSplit();
@@ -263,4 +278,5 @@ void ScrollSplit(MainWindow* win, int delta, bool zoom, bool horizontal) {
     } else {
         other->ScrollContentBy(delta, true);
     }
+    SyncComparison(other);
 }

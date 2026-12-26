@@ -76,6 +76,7 @@
 #include "SumatraLog.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "ImageReplace.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -6806,6 +6807,20 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdAutomaticallyScrollSlower:
             ReadingAutoScrollSlower(win);
+            break;
+
+        case CmdCompareWithFile:
+        case CmdComparePdfs:
+        case CmdNextPdfChange:
+        case CmdPrevPdfChange:
+        case CmdRevisionOverlay:
+        case CmdIncreaseOverlayOpacity:
+        case CmdDecreaseOverlayOpacity:
+        case CmdAlignOverlay:
+        case CmdResetOverlay:
+        case CmdSaveOverlay:
+        case CmdCloseComparison:
+            CompareCommand(win, cmdId);
             break;
 
         case CmdToggleSplitView:

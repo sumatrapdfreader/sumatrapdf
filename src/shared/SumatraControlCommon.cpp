@@ -23,6 +23,7 @@
 #include "SumatraPDF.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "AnnotPlacement.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
@@ -139,6 +140,10 @@ void DispatchWindowMcp(WindowMcpRequest& req) {
 
 void TestSplitView(ControlRequest* req) {
     auto* win = len(gWindows) ? gWindows[0] : nullptr;
+    if (str::Eq(StringArg(req, 0), StrL("compare"))) {
+        AppendTestResult(req, 0, ComparisonStatusTemp(win));
+        return;
+    }
     auto* other = SplitOther(win);
     if (!other) {
         AppendTestResult(req, 0, StrL("closed"));

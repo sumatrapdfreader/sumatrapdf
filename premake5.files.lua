@@ -396,6 +396,7 @@ function sumatrapdf_files()
     "FindInFiles.*",
     "FindInFilesCommon.*",
     "SplitView.*",
+    "ComparePdf.*",
     "FormFields.*",
     "FormFieldsCommon.*",
     "ImageReader.h",

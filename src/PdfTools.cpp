@@ -36,6 +36,7 @@
 #include "ExternalViewers.h"
 #include "Flags.h"
 #include "DisplayModel.h"
+#include "ComparePdf.h"
 #include "Selection.h"
 #include "Theme.h"
 #include "Notifications.h"
@@ -2757,6 +2758,30 @@ void MakePdfFromImages(MainWindow* win) {
     }
     LoadArgs args(dest, win);
     StartLoadDocument(&args);
+}
+
+void PromptComparePdf(MainWindow* win) {
+    auto* tab = win->CurrentTab();
+    StrVec files;
+    Str path = TakeTestOpenFileNames(files) && len(files) ? files[0] : PickPdfFilePathTemp(win->hwndFrame);
+    if (IsMainWindowValidAndNotClosing(win) && win->CurrentTab() == tab) {
+        CompareWithPdfPath(win, path);
+    }
+}
+
+void PromptSaveOverlay(MainWindow* win) {
+    WCHAR name[MAX_PATH + 1] = L"overlay.pdf";
+    OPENFILENAME ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = win->hwndFrame;
+    ofn.lpstrFile = name;
+    ofn.nMaxFile = dimof(name);
+    ofn.lpstrFilter = L"PDF\0*.pdf\0";
+    ofn.lpstrDefExt = L"pdf";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (ShowSaveFileDialog(&ofn) && IsMainWindowValidAndNotClosing(win)) {
+        SaveComparisonOverlay(win, ToUtf8Temp(name));
+    }
 }
 
 // Export Annotations (CmdExportAnnotations): the PDF's annotations, unsaved

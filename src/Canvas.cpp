@@ -53,6 +53,7 @@
 #include "Notifications.h"
 #include "MainWindow.h"
 #include "SplitView.h"
+#include "ComparePdf.h"
 #include "SidebarPanel.h"
 #include "AnnotPlacement.h"
 #include "Menu.h"
@@ -3466,6 +3467,32 @@ static bool DrawDocument(MainWindow* win, HDC hdc, Rect rcArea, DisplayModel* pr
         DeleteDC(bmpDC);
     }
 
+    if (dm->comparison) {
+        ComparePaint paint;
+        GetComparisonPaint(win, dm, paint);
+        Gdiplus::Graphics gs(hdc);
+        if (paint.overlay) {
+            // Borrow the cached pixels for this paint. The comparison owns them.
+            Pixmap* px = paint.overlay;
+            Gdiplus::Bitmap image(px->width, px->height, px->stride, PixelFormat32bppRGB, px->data);
+            Rect r = paint.bounds;
+            gs.DrawImage(&image, r.x, r.y, r.dx, r.dy);
+            shouldPaint = true;
+        }
+        for (auto& mark : paint.marks) {
+            Rect r = mark.rect;
+            Color col = mark.color;
+            Gdiplus::Color color(mark.current ? 72 : 40, GetRValue(col), GetGValue(col), GetBValue(col));
+            Gdiplus::SolidBrush fill(color);
+            gs.FillRectangle(&fill, r.x, r.y, r.dx, r.dy);
+            if (mark.current) {
+                color.SetFromCOLORREF(col);
+                Gdiplus::Pen outline(color, 2.f);
+                gs.DrawRectangle(&outline, r.x, r.y, r.dx, r.dy);
+            }
+        }
+    }
+
     if (preview) {
         return shouldPaint;
     }
@@ -3668,7 +3695,12 @@ static LRESULT CALLBACK WndProcSplit(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 win->draggingSplit = true;
                 SetCapture(hwnd);
             } else {
-                PostMessageW(win->hwndFrame, WM_COMMAND, CmdSwitchSplitPane, 0);
+                Point pt = HwndMapWindowPoint(hwnd, win->hwndFrame, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+                pt.x -= panes.other.x;
+                pt.y -= panes.other.y;
+                if (!AlignComparisonClick(win, SplitOther(win), pt)) {
+                    PostMessageW(win->hwndFrame, WM_COMMAND, CmdSwitchSplitPane, 0);
+                }
             }
             return 0;
         case WM_MOUSEMOVE:
@@ -5169,7 +5201,9 @@ static LRESULT WndProcCanvasFixedPageUI(MainWindow* win, HWND hwnd, UINT msg, WP
             return 0;
 
         case WM_LBUTTONDOWN:
-            OnMouseLeftButtonDown(win, x, y, wp);
+            if (!AlignComparisonClick(win, win->AsFixed(), Point(x, y))) {
+                OnMouseLeftButtonDown(win, x, y, wp);
+            }
             return 0;
 
         case WM_LBUTTONUP:
