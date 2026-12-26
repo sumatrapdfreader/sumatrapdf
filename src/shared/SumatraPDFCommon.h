@@ -20,6 +20,7 @@ void RestrictPolicies(Perm revokePermission);
 extern bool gForceRtl;
 bool ShouldSaveThumbnail(FileState* ds);
 TempStr BuildZoomString(float zoomLevel);
+void ToggleReadMode(MainWindow* win);
 void UpdatePageInfoHelper(MainWindow* win, NotificationWnd* wnd, int pageNo);
 
 // PageInfoLocation

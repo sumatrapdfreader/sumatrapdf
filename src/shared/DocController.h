@@ -224,6 +224,7 @@ struct BrowserDocController : DocController, BrowserViewCallback {
     void GoToPageWithFind(int pageNo, Str term, bool matchCase, bool wholeWord, int idx, int gen) override;
     void FindClear() override;
 
+    bool allowsPrinting = true;
     void PrintCurrentPage(bool showUI) const;
     void FindInCurrentPage() const;
     void SelectAll() const;
@@ -271,10 +272,11 @@ struct BrowserDocController : DocController, BrowserViewCallback {
 
     virtual BrowserView* CreateView(MainWindow* win, HWND hwndParent);
 
+  protected:
+    void ClearDataCache();
+
   private:
     struct CacheEntry;
-
-    void ClearDataCache();
 
     virtual Str BrowserVirtualHost() const { return {}; }
     virtual bool OpenLinkedDocument(Str) { return false; }

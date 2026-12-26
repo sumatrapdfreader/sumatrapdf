@@ -808,6 +808,9 @@ void PageView::OnWheel(PageView* self, gp::Ctx* cx, const gp::ScrollWheelEvent* 
 // the document's folder. Pictures on the web are gpui's to fetch.
 static gp::ImageSource ImageFor(gp::Str gpuiUri, void* data) {
     auto* v = (MarkdownView*)data;
+    if (!v->cb->AllowMarkdownImages()) {
+        return {};
+    }
     Str uri = FromGpui(gpuiUri);
     if (str::StartsWithI(uri, StrL("data:")) || str::StartsWithI(uri, StrL("https://")) ||
         str::StartsWithI(uri, StrL("http://"))) {

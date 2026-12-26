@@ -593,6 +593,7 @@ import { testit as nextFileAtEnd } from "./next-file-at-end.ts";
 import { testit as notifOverPageInfoBar } from "./notif-over-page-info-bar.ts";
 import { testit as exportMarkdown } from "./export-markdown.ts";
 import { testit as exportOffice } from "./export-office.ts";
+import { testit as readMode } from "./read-mode.ts";
 import { testit as chapterNav } from "./chapter-nav.ts";
 import { testit as mouseButtonShortcuts } from "./mouse-button-shortcuts.ts";
 import { testit as issue6572 } from "./issue-6572.ts";
@@ -1566,6 +1567,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["notif-over-page-info-bar", notifOverPageInfoBar],
   ["export-markdown", exportMarkdown],
   ["export-office", exportOffice],
+  ["read-mode", readMode],
   parallelTest("free-text-valign"),
   parallelTest("cli-annotate"),
   parallelTest("vertical-text-markup"),

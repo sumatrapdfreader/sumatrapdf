@@ -820,6 +820,9 @@ static void MenuUpdatePrintItem(MainWindow* win, HMENU menu, bool disableOnly = 
 #else
     bool filePrintAllowed = !filePrintEnabled || !win->AsFixed() || win->AsFixed()->GetEngine()->AllowsPrinting();
 #endif
+    if (auto* browser = win->AsBrowser()) {
+        filePrintAllowed = browser->allowsPrinting;
+    }
 
     for (MenuDef* defp = menuDefFile; len(defp->title) > 0; defp++) {
         MenuDef& def = *defp;
@@ -896,6 +899,7 @@ static void MenuUpdateDisplayMode(MainWindow* win) {
     }
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
     MenuSetChecked(win->menu, CmdToggleAutomaticallyScroll, ReadingAutoScrollIsOn(win));
+    MenuSetChecked(win->menu, CmdToggleReadMode, win->CurrentTab() && win->CurrentTab()->IsReadMode());
     MenuSetChecked(win->menu, CmdToggleReadingBar, ReadingBarIsOn(win));
     MenuSetChecked(win->menu, CmdToggleReadingBarInvert, gSettings && gSettings->readingBar.invert);
     MenuSetChecked(win->menu, CmdToggleNightLight, gSettings && gSettings->fixedPageUI.nightLight);

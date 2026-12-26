@@ -860,6 +860,11 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = ReadingAutoScrollIsOn(win);
             continue;
         }
+        if (it.cmdId == CmdToggleReadMode) {
+            auto* tab = win->CurrentTab();
+            it.checked = tab && tab->IsReadMode();
+            continue;
+        }
         if (it.cmdId == CmdToggleReadingBar) {
             it.checked = ReadingBarIsOn(win);
             continue;

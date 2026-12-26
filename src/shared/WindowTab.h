@@ -286,6 +286,8 @@ struct WindowTab {
 
     ChmModel* AsChm() const;
     MarkdownModel* AsMarkdown() const;
+    bool IsReadMode() const;
+    bool CanToggleReadMode() const;
     BrowserDocController* AsBrowser() const;
 
     Str GetTabTitle() const;

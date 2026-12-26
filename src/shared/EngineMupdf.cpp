@@ -16373,7 +16373,7 @@ StyledPage::~StyledPage() {
 // ornament or a rule, not worth a file
 constexpr int kStyledImageMinPx = 24;
 
-bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out) {
+bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, bool includeImages) {
     EngineMupdf* e = AsEngineMupdf(engine);
     if (!e) {
         return false;
@@ -16388,7 +16388,7 @@ bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out) {
     fz_stext_page* stext = nullptr;
     fz_var(stext);
     // contents only: annotations and form fields aren't the document's text
-    fz_stext_options opts = NewTextPageOptions(FZ_STEXT_PRESERVE_IMAGES);
+    fz_stext_options opts = NewTextPageOptions(includeImages ? FZ_STEXT_PRESERVE_IMAGES : 0);
     fz_try(ctx) {
         stext = NewStextPage(ctx, pageInfo->page, &opts, nullptr, StextRun::Contents);
     }

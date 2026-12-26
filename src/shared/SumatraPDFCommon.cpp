@@ -1937,6 +1937,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleAutomaticallyScroll:
             on = ReadingAutoScrollIsOn(win);
             return true;
+        case CmdToggleReadMode:
+            on = tab && tab->IsReadMode();
+            return true;
         case CmdToggleReadingBar:
             on = ReadingBarIsOn(win);
             return true;
@@ -2330,6 +2333,73 @@ void SelectTabInWindow(WindowTab* tab) {
         return;
     }
     TabsSelect(win, win->GetTabIdx(tab));
+}
+
+// The PDF stays open with its selection, zoom and any unsaved edits. A reader
+// identifies its source by tab lifetime as well as engine (a reload replaces it).
+void ToggleReadMode(MainWindow* win) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    if (!tab || !tab->CanToggleReadMode()) {
+        return;
+    }
+    int page = tab->ctrl->CurrentPageNo();
+    if (tab->IsReadMode()) {
+        auto* md = tab->AsMarkdown();
+        for (auto* source : win->Tabs()) {
+            if (source->lifetimeId == md->readSourceTabId && source->GetEngine() == md->readSource) {
+                SelectTabInWindow(source);
+                if (IsMainWindowValidAndNotClosing(win) && win->CurrentTab() == source && source->ctrl &&
+                    source->ctrl->ValidPageNo(page) && source->ctrl->CurrentPageNo() != page) {
+                    source->ctrl->GoToPage(page, true);
+                }
+                break;
+            }
+        }
+        if (IsWindowTabValid(tab)) {
+            CloseTab(tab, false);
+        }
+        return;
+    }
+
+    auto* engine = tab->GetEngine();
+    if (!engine || !tab->ctrl->ValidPageNo(page)) {
+        return;
+    }
+    for (auto* other : win->Tabs()) {
+        auto* md = other->AsMarkdown();
+        if (md && md->readSourceTabId == tab->lifetimeId && md->readSource == engine) {
+            SelectTabInWindow(other);
+            if (IsMainWindowValidAndNotClosing(win) && win->ctrl == md) {
+                md->RefreshReadMode(page);
+            }
+            return;
+        }
+    }
+
+    auto* reader = MarkdownModel::CreateReadMode(engine, tab->lifetimeId, page, win->cbHandler);
+#ifndef SUMATRA_NG
+    // Creating WebView2 can pump messages. Check that the source is still current.
+    bool ready = reader->SetParentWindow(win, win->hwndCanvas);
+    if (!IsMainWindowValidAndNotClosing(win) || win->CurrentTab() != tab || tab->GetEngine() != engine) {
+        delete reader;
+        return;
+    }
+    if (!ready) {
+        delete reader;
+        ShowWarningNotification(win, Tr("Read Mode requires WebView2."), kNotif5SecsTimeOut);
+        return;
+    }
+    reader->RemoveParentWindow();
+#endif
+    Str title = fmt("%s - %s", Tr("Read Mode"), tab->GetTabTitle());
+    SaveCurrentWindowTab(win);
+    auto* view = new WindowTab(win);
+    view->SetFilePath({});
+    view->SetDisplayName(title);
+    view->skipHistory = true;
+    view->ctrl = reader;
+    AddTabToWindow(win, view);
+    LoadModelIntoTab(view);
 }
 
 // True while a tab is mid-load (async open). Used so we don't treat a plain

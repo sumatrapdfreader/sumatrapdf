@@ -20,6 +20,7 @@
 #include "MarkdownModel.h"
 #include "DisplayModel.h"
 #include "SumatraPDF.h"
+#include "SumatraConfig.h"
 #include "MainWindow.h"
 #include "Selection.h"
 #include "ReadAloud.h"
@@ -262,6 +263,20 @@ ChmModel* WindowTab::AsChm() const {
 
 MarkdownModel* WindowTab::AsMarkdown() const {
     return ctrl ? ctrl->AsMarkdown() : nullptr;
+}
+
+bool WindowTab::IsReadMode() const {
+    MarkdownModel* md = AsMarkdown();
+    return md && md->readSource;
+}
+
+bool WindowTab::CanToggleReadMode() const {
+    if (IsReadMode()) {
+        return true;
+    }
+    EngineBase* engine = GetEngine();
+    return !OS_WASM && engine && EngineMupdfIsPdf(engine) && HasPermission(Perm::CopySelection) &&
+           (gDisableDocumentRestrictions || engine->allowsCopyingText);
 }
 
 BrowserDocController* WindowTab::AsBrowser() const {

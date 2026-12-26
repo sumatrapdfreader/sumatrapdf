@@ -25,6 +25,7 @@ struct WindowMcpRequest {
 void DispatchWindowMcp(WindowMcpRequest&);
 void RunWindowRead(WindowMcpRequest&, EngineBase*);
 #endif
+TempStr ReadModeMarkdownTemp(EngineBase*, int pageNo);
 struct MarkdownOpts {
     // <!-- page N --> before each page
     bool pageMarkers = true;

@@ -1892,10 +1892,9 @@ static void StyledPageToMarkdown(MdDoc& d, StyledPage& p, int pageNo, MdImages& 
 
 // a page of a document without styles (DjVu, comics, ...): its text, a
 // paragraph per run of lines
-static void PlainPageToMarkdown(EngineBase* engine, int pageNo, MdChunks& out) {
-    PageText pt = engine->ExtractPageText(pageNo);
+static void PlainPageToMarkdown(Str text, MdChunks& out) {
     StrVec lines;
-    Split(&lines, pt.text, StrL("\n"), false);
+    Split(&lines, text, StrL("\n"), false);
     str::Builder para;
     auto flush = [&]() {
         if (len(para) > 0) {
@@ -1915,7 +1914,6 @@ static void PlainPageToMarkdown(EngineBase* engine, int pageNo, MdChunks& out) {
         para.Append(l);
     }
     flush();
-    FreePageText(&pt);
 }
 
 // the font size most text is in, and the larger ones that are rare enough to
@@ -2576,7 +2574,9 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
         if (haveStyles) {
             StyledPageToMarkdown(d, *styled[k], pages[k], imgs, out);
         } else {
-            PlainPageToMarkdown(engine, pages[k], out);
+            PageText pt = engine->ExtractPageText(pages[k]);
+            PlainPageToMarkdown(pt.text, out);
+            FreePageText(&pt);
         }
     }
     for (StyledPage* p : styled) {
@@ -2586,6 +2586,24 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
         for (Str s : imgs.written) {
             imagesOut->Append(s);
         }
+    }
+    return JoinChunksTemp(out);
+}
+
+// Read Mode keeps PDF page numbers and only lays out the page being read.
+// In particular, don't decode full-page scans into PNGs just to discard them.
+TempStr ReadModeMarkdownTemp(EngineBase* engine, int pageNo) {
+    MdChunks out;
+    StyledPage page;
+    if (!engine->HasOcrText(pageNo) && EngineMupdfGetStyledPage(engine, pageNo, page, false) && len(page.spans)) {
+        MdDoc doc;
+        Vec<StyledPage*> pages;
+        VecAppend(pages, &page);
+        FindSizes(doc, pages);
+        MdImages images;
+        StyledPageToMarkdown(doc, page, pageNo, images, out);
+    } else {
+        PlainPageToMarkdown(engine->GetTextForPage(pageNo), out);
     }
     return JoinChunksTemp(out);
 }

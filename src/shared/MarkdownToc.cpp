@@ -1004,6 +1004,53 @@ TempStr BrowserTypographyCssTemp(const WebDocStyle& style) {
     return str::DupTemp(ToStr(css));
 }
 
+// PDF text is data, not a Markdown file with scripts, diagrams or resources.
+// Allow the two inline tags the text extractor emits for footnote markers
+// and subscripts. Use cmark's safe renderer for everything else.
+Str ReadModeHtmlPage(Str markdown) {
+    auto* parser = CreateMarkdownParser(markdown);
+    auto* doc = cmark_parser_finish(parser);
+    if (!doc) {
+        cmark_parser_free(parser);
+        return {};
+    }
+    Vec<cmark_node*> tags;
+    VisitMarkdownNodes(doc, CMARK_NODE_HTML_INLINE, [&](cmark_node* n) { VecAppend(tags, n); });
+    for (auto* node : tags) {
+        Str tag = CmarkLiteral(node);
+        if (str::Eq(tag, StrL("<sup>")) || str::Eq(tag, StrL("</sup>")) || str::Eq(tag, StrL("<sub>")) ||
+            str::Eq(tag, StrL("</sub>"))) {
+            auto* literal = cmark_node_new(CMARK_NODE_CUSTOM_INLINE);
+            if (cmark_node_set_on_enter(literal, CStrTemp(tag)) && cmark_node_insert_before(node, literal)) {
+                cmark_node_free(node);
+            } else {
+                cmark_node_free(literal);
+            }
+        }
+    }
+    auto* body = cmark_render_html(doc, CMARK_OPT_DEFAULT, cmark_parser_get_syntax_extensions(parser));
+    cmark_node_free(doc);
+    cmark_parser_free(parser);
+    if (!body) {
+        return {};
+    }
+    str::Builder html;
+    html.Append(
+        StrL("<!doctype html><html><head><meta charset=\"utf-8\">"
+             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+             "<style>"));
+    html.Append(MarkdownPageCssTemp());
+    html.Append(
+        StrL("body {max-width: 68ch; margin: auto; line-height: 1.6; overflow-wrap: anywhere}"
+             "pre {white-space: pre-wrap} table {display: block; overflow-x: auto}"));
+    html.Append(BrowserTypographyCssTemp(GetWebDocStyle(FileType::Markdown)));
+    html.Append(StrL("</style></head><body>"));
+    html.Append(Str(body));
+    cmark_get_default_mem_allocator()->free(body);
+    html.Append(StrL("</body></html>"));
+    return html.TakeStr();
+}
+
 // Convert Markdown to a full HTML page around the cmark-gfm-rendered body.
 Str MarkdownToHtmlPage(Str markdown) {
     // raw HTML is kept; tagfilter and kMarkdownCsp keep it from running script

@@ -877,6 +877,13 @@ TempStr MarkdownServedResultTemp(int* exitCodeOut) {
     if (!mm) {
         return str::DupTemp(StrL("NOTREADY no-markdown\n"));
     }
+    if (mm->readSource) {
+        int page = mm->CurrentPageNo();
+        Str url = mm->ScrollUrlForPageTemp(page);
+        ScopedMutex scope(&mm->docAccess);
+        Str content = mm->GetCachedData(url);
+        return fmt("page=%d/%d\n%s", page, mm->PageCount(), content);
+    }
     StrVec urls;
     mm->GetCachedUrls(urls);
     str::Builder out;

@@ -274,7 +274,7 @@ struct StyledPage {
     ~StyledPage();
 };
 // false if the page has no structured text (not a mupdf document, an error)
-bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out);
+bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, bool includeImages = true);
 bool EngineMupdfIsEncrypted(EngineBase* engine);
 bool EngineMupdfHasRestrictions(EngineBase* engine);
 bool EngineMupdfHeadingTocPending(EngineBase* engine);

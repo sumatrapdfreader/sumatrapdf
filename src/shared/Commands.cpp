@@ -484,6 +484,7 @@ const CommandInfo gCommands[] = {
     {CmdPdfReplacePages, "CmdPdfReplacePages\0", StrL("Replace Pages from PDF...")},
     {CmdExportWord, "CmdExportWord\0", StrL("Export to Word...")},
     {CmdExportExcel, "CmdExportExcel\0", StrL("Export to Excel...")},
+    {CmdToggleReadMode, "CmdToggleReadMode\0", StrL("Read Mode")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -494,6 +495,7 @@ const CommandInfo gCommandAltDescs[] = {
     {CmdPdfNup, "CmdPdfNup\0", StrL("N-up...")},
     {CmdExportWord, "CmdExportWord\0", StrL("Export DOCX...")},
     {CmdExportExcel, "CmdExportExcel\0", StrL("Export Tables to XLSX...")},
+    {CmdToggleReadMode, "CmdToggleReadMode\0", StrL("Reflow PDF Text")},
 };
 const int gCommandAltDescsCount = dimofi(gCommandAltDescs);
 // clang-format on
@@ -620,6 +622,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleTrimHeadersFooters, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleEditContent, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleAutomaticColumns, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleReadMode, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

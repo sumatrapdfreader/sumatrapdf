@@ -253,7 +253,9 @@ float BrowserDocController::GetNextZoomStep(float towardsLevel) const {
 }
 
 void BrowserDocController::PrintCurrentPage(bool showUI) const {
-    BrowserViewPrint(docView, showUI);
+    if (allowsPrinting) {
+        BrowserViewPrint(docView, showUI);
+    }
 }
 
 void BrowserDocController::FindInCurrentPage() const {

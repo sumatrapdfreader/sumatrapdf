@@ -11979,6 +11979,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ReadingAutoScrollSlower(win);
             break;
 
+        case CmdToggleReadMode:
+            ToggleReadMode(win);
+            break;
+
         case CmdToggleReadingBar:
             ReadingBarToggle(win);
             break;

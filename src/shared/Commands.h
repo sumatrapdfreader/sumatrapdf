@@ -477,8 +477,9 @@ enum {
     CmdPdfReplacePages = 673,
     CmdExportWord = 674,
     CmdExportExcel = 675,
+    CmdToggleReadMode = 676,
 
-    CmdLast = 675,
+    CmdLast = 676,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

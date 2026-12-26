@@ -800,6 +800,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
+    if (cmdId == CmdToggleReadMode) {
+        return ctx.canToggleReadMode ? CommandVisibility::Show : CommandVisibility::Hide;
+    }
+
     // works on a failed load too: that is when looking at the bytes helps
     if (cmdId == CmdViewAsHex) {
         bool canView = !ctx.isHexTab && len(ctx.filePath) > 0 && CanAccessDisk();

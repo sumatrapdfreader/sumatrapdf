@@ -27,6 +27,7 @@ void CollectMarkdownFiles(Str baseDir, Str openedFile, bool htmlMode, StrVec& fi
 void ParseMarkdownTocsParallel(StrVec& files, bool htmlMode, Vec<MarkdownFileToc>& tocsOut);
 
 Str MarkdownToHtmlPage(Str markdown);
+Str ReadModeHtmlPage(Str markdown);
 // what a Markdown page is drawn with: black on white, or the document colors
 struct MarkdownColors {
     Color bg = 0;

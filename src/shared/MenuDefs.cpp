@@ -511,6 +511,7 @@ MenuDef menuDefView[] = {
         TrN("&Automatically Scroll"),
         CmdToggleAutomaticallyScroll,
     },
+    {TrN("Read Mode"), CmdToggleReadMode},
     {
         TrN("Read&ing Bar"),
         CmdToggleReadingBar,
@@ -1576,6 +1577,7 @@ MenuDef menuDefDocumentOperations[] = {
         TrN("Extract Text from Document..."),
         CmdDocumentExtractText,
     },
+    {TrN("Read Mode"), CmdToggleReadMode},
     {
         TrN("Export as Markdown..."),
         CmdExportMarkdown,

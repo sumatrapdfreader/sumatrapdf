@@ -23,6 +23,10 @@ struct MarkdownModel : BrowserDocController {
     MarkdownModel* AsMarkdown() override;
 
     static MarkdownModel* Create(Str fileName, DocControllerCallback* cb = nullptr);
+    static MarkdownModel* CreateReadMode(EngineBase*, u64 tabId, int pageNo, DocControllerCallback*);
+    EngineBase* readSource = nullptr; // held until the reader closes
+    u64 readSourceTabId = 0;
+    void RefreshReadMode(int pageNo);
     static bool IsSupportedFileType(FileType);
     // a subset of IsSupportedFileType: .html/.htm rendered raw in the browser view
     static bool IsHtmlFileType(FileType);
@@ -34,6 +38,7 @@ struct MarkdownModel : BrowserDocController {
     Str GetDataForUrl(Str url) override;
 #if defined(SUMATRA_NG)
     Str GetMarkdownForUrl(Str url) override;
+    bool AllowMarkdownImages() const override { return !readSource; }
     BrowserView* CreateView(MainWindow* win, HWND hwndParent) override;
     // ng: the shown Markdown file laid out as pages, for printing: elements
     // can't go to a printer. Null for HTML. The caller releases it
@@ -65,5 +70,6 @@ struct MarkdownModel : BrowserDocController {
     TempStr FileToVirtualUrlTemp(Str filePath) const;
     TempStr VirtualUrlToFileTemp(Str url) const;
     TempStr LinkedDocPathTemp(Str url) const;
+    Str ReadPageTemp(int pageNo) const;
     bool OpenLinkedDocument(Str url) override;
 };

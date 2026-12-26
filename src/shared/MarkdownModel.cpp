@@ -24,6 +24,9 @@
 #include "FileThumbnails.h"
 #include "PagePosition.h"
 #include "MarkdownModel.h"
+#include "Cli.h"
+#include "SumatraConfig.h"
+#include "Translations.h"
 
 constexpr const char* kMdVirtualHost = SUMATRA_MARKDOWN_HOST;
 constexpr int kMdVirtualHostLen = LenL(SUMATRA_MARKDOWN_HOST);
@@ -198,6 +201,7 @@ MarkdownModel::~MarkdownModel() {
         launchTask = nullptr;
     }
     CloseBrowser();
+    SafeEngineRelease(&readSource);
     DestroyOwnedTocTree(tocTree);
     ArenaDelete(poolAlloc);
     str::Free(fileName);
@@ -248,10 +252,16 @@ static TempStr FileToVirtualUrlTemp(Str filePath, Str baseDir, bool isHtml) {
 }
 
 TempStr MarkdownModel::FileToVirtualUrlTemp(Str filePath) const {
+    if (readSource) {
+        return str::DupTemp(filePath);
+    }
     return ::FileToVirtualUrlTemp(filePath, baseDir, isHtml);
 }
 
 TempStr MarkdownModel::VirtualUrlToFileTemp(Str url) const {
+    if (readSource) {
+        return NormalizeMarkdownUrlTemp(url);
+    }
     if (len(url) == 0 || !str::TrimPrefix(url, Str(kMdVirtualHost))) {
         return {};
     }
@@ -352,6 +362,9 @@ static void MarkdownLaunchDoc(MarkdownLaunchTask* task) {
 // Deferred to a uitask: opening the document selects a new tab, which tears this
 // model's webview down, and we may be called from inside one of its callbacks.
 bool MarkdownModel::OpenLinkedDocument(Str url) {
+    if (readSource) {
+        return false;
+    }
     if (!cb) {
         return false;
     }
@@ -378,6 +391,9 @@ bool MarkdownModel::DisplayPage(Str pageUrl) {
         return false;
     }
     pageUrl = str::DupTemp(pageUrl);
+    if (readSource && pages.Find(NormalizeMarkdownUrlTemp(pageUrl)) < 0) {
+        return false;
+    }
     if (IsMarkdownExternalUrl(pageUrl)) {
         if (cb) {
             auto* item = NewBrowserTocItem(nullptr, {}, 1, pageUrl, BrowserUrlType::External);
@@ -432,6 +448,9 @@ TempStr MarkdownModel::ScrollUrlForPageTemp(int pageNo) const {
 }
 
 bool MarkdownModel::OnBeforeNavigate(Str url, bool newWindow) {
+    if (readSource && pages.Find(NormalizeMarkdownUrlTemp(url)) < 0) {
+        return false;
+    }
     if (skipNextBeforeNavigateScrollSave) {
         skipNextBeforeNavigateScrollSave = false;
     } else {
@@ -513,7 +532,7 @@ void MarkdownModel::OnDocumentComplete(Str url) {
     currentPageNo = pageNo;
     str::ReplaceWithCopy(&currentPageUrl, plainUrl);
     // Keep GetFilePath() on the currently shown .md (folder multi-file model).
-    if (ValidPageNo(pageNo)) {
+    if (!readSource && ValidPageNo(pageNo)) {
         str::ReplaceWithCopy(&this->fileName, pages[pageNo - 1]);
     }
 
@@ -559,6 +578,17 @@ static Str PageScriptData(Str url) {
     return {};
 }
 
+Str MarkdownModel::ReadPageTemp(int pageNo) const {
+    if (pageNo < 1 || pageNo > readSource->PageCount()) {
+        return {};
+    }
+    Str text = ReadModeMarkdownTemp(readSource, pageNo);
+    if (len(text)) {
+        return text;
+    }
+    return Tr("No text on this page. Try recognizing text in the original PDF.");
+}
+
 Str MarkdownModel::GetDataForUrl(Str url) {
     ScopedMutex scope(&docAccess);
     TempStr plainUrl = NormalizeMarkdownUrlTemp(url);
@@ -567,6 +597,17 @@ Str MarkdownModel::GetDataForUrl(Str url) {
         return cached;
     }
 
+    if (readSource) {
+        Str md = ReadPageTemp(pages.Find(plainUrl) + 1);
+        if (!len(md)) {
+            return {};
+        }
+#if defined(SUMATRA_NG)
+        return CacheData(plainUrl, str::Dup(md));
+#else
+        return CacheData(plainUrl, ReadModeHtmlPage(md));
+#endif
+    }
     Str data = PageScriptData(plainUrl);
     if (len(data) == 0) {
         TempStr filePath = VirtualUrlToFileTemp(plainUrl);
@@ -604,10 +645,16 @@ BrowserView* MarkdownModel::CreateView(MainWindow* win, HWND hwndParent) {
 }
 
 EngineBase* MarkdownModel::OpenAsPages() const {
+    if (readSource) {
+        return nullptr;
+    }
     return isHtml ? nullptr : CreateEngineFromFile(fileName, nullptr, true);
 }
 
 Str MarkdownModel::GetMarkdownForUrl(Str url) {
+    if (readSource) {
+        return str::Dup(GetDataForUrl(url));
+    }
     TempStr filePath = VirtualUrlToFileTemp(NormalizeMarkdownUrlTemp(url));
     if (len(filePath) == 0 || !file::Exists(filePath)) {
         return {};
@@ -840,6 +887,39 @@ bool MarkdownModel::Load(Str fileName) {
     currentPageNo = openedIdx >= 0 ? openedIdx + 1 : 1;
     currentPageUrl = {};
     return true;
+}
+
+// Each page is a private URL. No directory scan, file-backed navigation,
+// image requests or generated Markdown files for this model.
+MarkdownModel* MarkdownModel::CreateReadMode(EngineBase* source, u64 tabId, int pageNo, DocControllerCallback* cb) {
+    auto* md = new MarkdownModel(cb);
+    source->AddRef();
+    md->readSource = source;
+    md->readSourceTabId = tabId;
+    md->RefreshReadMode(pageNo);
+    return md;
+}
+
+// OCR and page edits in the original tab can change even a previously visited page.
+void MarkdownModel::RefreshReadMode(int pageNo) {
+#if defined(SUMATRA_NG)
+    // The native Markdown viewer prints via a file, which the reader doesn't have.
+    allowsPrinting = false;
+#else
+    allowsPrinting = gDisableDocumentRestrictions || readSource->AllowsPrinting();
+#endif
+    {
+        ScopedMutex scope(&docAccess);
+        ClearDataCache();
+        int count = readSource->PageCount();
+        if (count != PageCount()) {
+            pages.Reset();
+            for (int i = 1; i <= count; i++) {
+                pages.Append(fmt("%sread-%d.html", Str(kMdVirtualHost), i));
+            }
+        }
+    }
+    GoToPage(pageNo, true);
 }
 
 MarkdownModel* MarkdownModel::Create(Str fileName, DocControllerCallback* cb) {

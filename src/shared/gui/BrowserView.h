@@ -30,6 +30,7 @@ struct BrowserViewCallback {
     // ng: the Markdown source of a page, for a view made with
     // BrowserViewCreateMarkdown(). The caller frees it; null when there is none.
     virtual Str GetMarkdownForUrl(Str /*url*/) { return {}; }
+    virtual bool AllowMarkdownImages() const { return true; }
 
     // called when left mouse button is clicked in the web control window.
     // we use it to maintain proper focus (since it's stolen by left click)
