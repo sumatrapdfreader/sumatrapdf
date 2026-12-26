@@ -99,6 +99,7 @@
 #include "TextSearch.h"
 #include "AppTools.h"
 #include "SearchAndDDE.h"
+#include "FindInFilesCommon.h"
 #include "ReuseInstance.h"
 #include "FindBar.h"
 #include "Toolbar.h"
@@ -7419,6 +7420,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdToggleKeyboardLinkFollowing:
             ToggleKeyboardLinkFollowing(win);
+            break;
+
+        case CmdFindInFiles:
+            ShowFindInFiles(win);
             break;
 
         case CmdFindHistory:

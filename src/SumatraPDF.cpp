@@ -126,6 +126,7 @@
 #include "SvgIcons.h"
 #include "FindBar.h"
 #include "FindWindow.h"
+#include "FindInFilesCommon.h"
 #include "Translations.h"
 #include "uia/Provider.h"
 #include "SumatraConfig.h"
@@ -12221,6 +12222,10 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             if (dm) {
                 dm->RotateBy(90);
             }
+            break;
+
+        case CmdFindInFiles:
+            ShowFindInFiles(win);
             break;
 
         case CmdFindHistory:

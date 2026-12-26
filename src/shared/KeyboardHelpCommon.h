@@ -34,7 +34,7 @@ static const int kSecDoc[] = {
 };
 
 static const int kSecFind[] = {
-    CmdFindFirst, CmdFindNext, CmdFindPrev,
+    CmdFindFirst, CmdFindInFiles, CmdFindNext, CmdFindPrev,
     CmdSelectAll, CmdCopySelection, CmdSelectTextViaKeyboard,
     CmdToggleKeyboardLinkFollowing, 0,
 };
@@ -87,7 +87,8 @@ static const struct {
     {CmdOpenFile, "Ctrl + O"}, {CmdSaveAs, "Ctrl + S"},
     {CmdPrint, "Ctrl + P"}, {CmdReloadDocument, "R"}, {CmdClose, "Ctrl + W"}, {CmdNewWindow, "Ctrl + N"},
     {CmdOpenNextFileInFolder, "Ctrl + Shift + Right"}, {CmdOpenPrevFileInFolder, "Ctrl + Shift + Left"},
-    {CmdRenameFile, "F2"}, {CmdProperties, "Ctrl + D"}, {CmdFindFirst, "Ctrl + F"}, {CmdFindNext, "F3"},
+    {CmdRenameFile, "F2"}, {CmdProperties, "Ctrl + D"}, {CmdFindFirst, "Ctrl + F"}, {CmdFindInFiles, "Ctrl + Shift + F"},
+    {CmdFindNext, "F3"},
     {CmdFindPrev, "Shift + F3"}, {CmdSelectAll, "Ctrl + A"}, {CmdCopySelection, "Ctrl + C"},
     {CmdSelectTextViaKeyboard, "F7"}, {CmdToggleKeyboardLinkFollowing, "Shift + F"}, {CmdNextTabSmart, "Ctrl + Tab"},
     {CmdNextTab, "Ctrl + Page Down"}, {CmdPrevTab, "Ctrl + Page Up"}, {CmdMoveTabLeft, "Ctrl + Shift + Page Up"},

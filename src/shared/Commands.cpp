@@ -485,6 +485,7 @@ const CommandInfo gCommands[] = {
     {CmdExportWord, "CmdExportWord\0", StrL("Export to Word...")},
     {CmdExportExcel, "CmdExportExcel\0", StrL("Export to Excel...")},
     {CmdToggleReadMode, "CmdToggleReadMode\0", StrL("Read Mode")},
+    {CmdFindInFiles, "CmdFindInFiles\0", StrL("Find in Files...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -496,6 +497,7 @@ const CommandInfo gCommandAltDescs[] = {
     {CmdExportWord, "CmdExportWord\0", StrL("Export DOCX...")},
     {CmdExportExcel, "CmdExportExcel\0", StrL("Export Tables to XLSX...")},
     {CmdToggleReadMode, "CmdToggleReadMode\0", StrL("Reflow PDF Text")},
+    {CmdFindInFiles, "CmdFindInFiles\0", StrL("Search Folder or Open Tabs...")},
 };
 const int gCommandAltDescsCount = dimofi(gCommandAltDescs);
 // clang-format on

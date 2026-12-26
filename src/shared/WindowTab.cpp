@@ -76,6 +76,7 @@ void WindowTab::SetFilePath(Str path) {
         DeleteOpenCacheCopyOf(this, filePath);
         temporaryFileNotified = false;
         str::FreePtr(&pendingFindText);
+        pendingFileMatch = {};
     }
     str::ReplaceWithCopy(&filePath, path);
     tooltipFileSize = kTabFileSizeUnknown;

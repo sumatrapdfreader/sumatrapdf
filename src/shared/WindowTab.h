@@ -167,6 +167,12 @@ struct WindowTab {
     // couldn't tell). See FileLoadErrorReasonTemp()
     Str loadErrorReason;
     Str pendingFindText;
+    // A Find in Files result selected while a restored tab is still loading.
+    struct {
+        int page = 0;
+        int start = 0;
+        int end = 0;
+    } pendingFileMatch;
     bool searchScannedPages = false;
     bool autoOcr = false;
     u64 autoOcrRevision = 0;

@@ -1538,6 +1538,8 @@ export const targets: Target[] = [
       "src/ng/FindBar.cpp",
       "src/ng/FindBarCommon.cpp",
       "src/ng/FindWindow.cpp",
+      "src/ng/FindInFiles.cpp",
+      "src/ng/FindInFilesCommon.cpp",
       "src/ng/Toolbar.cpp",
       "src/ng/ToolbarCommon.cpp",
       "src/ng/OverlayScrollbar.cpp",

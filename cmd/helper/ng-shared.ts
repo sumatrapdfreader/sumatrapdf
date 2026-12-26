@@ -159,6 +159,8 @@ export const sharedFiles = [
   "src/shared/FileThumbnailsCommon.h",
   "src/shared/FindBarCommon.cpp",
   "src/shared/FindWindowCommon.h",
+  "src/shared/FindInFilesCommon.cpp",
+  "src/shared/FindInFilesCommon.h",
   "src/shared/FormFieldsCommon.cpp",
   "src/shared/GlobalHotkeysCommon.h",
   "src/shared/GlobalHotkeysCommon_win.cpp",

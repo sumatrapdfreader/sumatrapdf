@@ -478,8 +478,9 @@ enum {
     CmdExportWord = 674,
     CmdExportExcel = 675,
     CmdToggleReadMode = 676,
+    CmdFindInFiles = 677,
 
-    CmdLast = 676,
+    CmdLast = 677,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

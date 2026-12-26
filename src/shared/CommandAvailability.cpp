@@ -36,6 +36,7 @@
 // clang-format off
 
 static const i32 gNoDocWhitelist[] = {
+    CmdFindInFiles,
     CmdOpenFile,
     CmdOpenFileNoHistory,
     CmdOpenFileWithOSFilePicker,
@@ -125,6 +126,7 @@ static const i32 gNoDocWhitelist[] = {
 // No meaning in a browser tab: hidden from menus and the palette rather than
 // showing "not supported" (docs/wasm-browser-plan.md).
 static const i32 gHiddenOnWasm[] = {
+    CmdFindInFiles,
     CmdRunPDFScript,
     CmdLocateFile,
     CmdImagesToPdf,
@@ -282,6 +284,7 @@ static const i32 removeIfNoPrefsPerms[] = {
 };
 
 static const i32 removeIfNoCopyPerms[] = {
+    CmdFindInFiles,
     CmdTranslateSelection,
     CmdTranslateSelectionTooltip,
     CmdShowSelectedText,
@@ -317,6 +320,7 @@ static const i32 removeIfNoCopyPerms[] = {
 };
 
 static const i32 removeIfNoDiskAccessPerm[] = {
+    CmdFindInFiles,
     CmdRunPDFScript,
     CmdLocateFile,
     CmdImagesToPdf,

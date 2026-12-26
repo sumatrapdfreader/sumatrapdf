@@ -89,6 +89,7 @@ static Accel gBuiltInAccelerators[] = {
     {{kCtrl | kVirt, 'D'}, CmdProperties},
     {{kCtrl | kVirt, 'F'}, CmdFindFirst},
 #if !OS_DARWIN
+    {{kShift | kCtrl | kVirt, 'F'}, CmdFindInFiles},
     // a Mac has this for scrolling a page, see gPlatformAccelerators
     {{kAlt | kVirt, VK_DOWN}, CmdFindHistory},
 #endif
@@ -228,6 +229,8 @@ static Accel gPlatformAccelerators[] = {
 
     {{kCtrl | kCmd | kVirt, 'F'}, CmdToggleFullscreen},
     {{kShift | kCmd | kVirt, 'F'}, CmdTogglePresentationMode},
+    // Keep Control here since Command+Shift+F starts presentation mode.
+    {{kShift | kCtrl | kVirt, 'F'}, CmdFindInFiles},
     {{kCtrl | kCmd | kVirt, 'S'}, CmdToggleBookmarks},
     {{kAlt | kCmd | kVirt, 'T'}, CmdToggleToolbar},
 

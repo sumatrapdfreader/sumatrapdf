@@ -208,6 +208,10 @@ TempStr CustomizeToolbarDialogTestTemp(Str action, int arg);
 void CloseCustomizeToolbarDialog();
 bool IsCustomizeToolbarDialogVisible();
 gpui::El* CustomizeToolbarDialogBuild(MainWindow* win, gpui::Ctx* cx);
+void CloseFindInFiles();
+bool IsFindInFilesVisible();
+gpui::El* FindInFilesBuild(MainWindow* win, gpui::Ctx* cx);
+
 void ShowManageStampsDialog(MainWindow* win);
 TempStr ManageStampsDialogTestTemp(Str action, Str arg1, Str arg2);
 void CloseManageStampsDialog();

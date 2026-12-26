@@ -474,12 +474,34 @@ void EnsureFindSnippets(MainWindow* win) {
     UpdateMatchCount(win, text);
 }
 
-// Consume a command-line search once its target tab is current and loaded.
+static void OpenPendingFileMatch(MainWindow* win) {
+    if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
+        return;
+    }
+    auto* tab = win->CurrentTab();
+    auto hit = tab->pendingFileMatch;
+    tab->pendingFileMatch = {};
+    if (hit.page && win->ctrl->ValidPageNo(hit.page)) {
+        GoToFindMatch(win, hit.page, hit.start, hit.page, hit.end);
+    }
+}
+
+// Consume a pending search once its target tab is current and loaded.
 void StartPendingSearch(MainWindow* win) {
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
         return;
     }
     WindowTab* tab = win->CurrentTab();
+    if (tab && tab->pendingFileMatch.page) {
+        // A lazy load still has to restore the saved scroll position after
+        // installing the controller. Navigate once that restore has finished.
+        if (tab->tabState) {
+            uitask::Post(MkFunc0(OpenPendingFileMatch, win), "OpenPendingFileMatch");
+        } else {
+            OpenPendingFileMatch(win);
+        }
+        return;
+    }
     if (!tab || len(tab->pendingFindText) == 0) {
         return;
     }
@@ -1109,6 +1131,7 @@ void StartSearchFromCommandLine(MainWindow* win, Str text) {
     if (!win->IsDocLoaded()) {
         WindowTab* tab = win->CurrentTab();
         if (tab && tab->type == WindowTab::Type::Document) {
+            tab->pendingFileMatch = {};
             str::ReplaceWithCopy(&tab->pendingFindText, text);
         }
         return;

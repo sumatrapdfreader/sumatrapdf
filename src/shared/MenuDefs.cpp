@@ -598,6 +598,10 @@ MenuDef menuDefGoTo[] = {
         CmdFindFirst,
     },
     {
+        TrN("Find in Files..."),
+        CmdFindInFiles,
+    },
+    {
         TrN("Auto OCR"),
         CmdToggleAutoOcr,
     },

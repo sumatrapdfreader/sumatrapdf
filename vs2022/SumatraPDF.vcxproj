@@ -1521,6 +1521,7 @@
     <ClInclude Include="..\src\shared\FilterHighlightDraw.h" />
     <ClInclude Include="..\src\shared\FilterUtil.h" />
     <ClInclude Include="..\src\shared\FindBar.h" />
+    <ClInclude Include="..\src\shared\FindInFilesCommon.h" />
     <ClInclude Include="..\src\shared\Flags.h" />
     <ClInclude Include="..\src\shared\FormFields.h" />
     <ClInclude Include="..\src\shared\GlobalHotkeys.h" />
@@ -1709,6 +1710,7 @@
     <ClCompile Include="..\src\FileThumbnails.cpp" />
     <ClCompile Include="..\src\FilterHighlightDraw.cpp" />
     <ClCompile Include="..\src\FindBar.cpp" />
+    <ClCompile Include="..\src\FindInFiles.cpp" />
     <ClCompile Include="..\src\FindWindow.cpp" />
     <ClCompile Include="..\src\FormFields.cpp" />
     <ClCompile Include="..\src\GetPasswordDialog.cpp" />
@@ -2221,6 +2223,7 @@
     <ClCompile Include="..\src\shared\FileThumbnailsCommon.cpp" />
     <ClCompile Include="..\src\shared\FilterUtil.cpp" />
     <ClCompile Include="..\src\shared\FindBarCommon.cpp" />
+    <ClCompile Include="..\src\shared\FindInFilesCommon.cpp" />
     <ClCompile Include="..\src\shared\Flags.cpp" />
     <ClCompile Include="..\src\shared\FormFieldsCommon.cpp" />
     <ClCompile Include="..\src\shared\GlobalHotkeysCommon_win.cpp" />

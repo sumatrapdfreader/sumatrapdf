@@ -490,6 +490,7 @@ const commandsRaw = [
     "CmdExportWord", "Export to Word...",
     "CmdExportExcel", "Export to Excel...",
     "CmdToggleReadMode", "Read Mode",
+    "CmdFindInFiles", "Find in Files...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
@@ -506,6 +507,7 @@ export const commandAltDescs: [string, string][] = [
     ["CmdExportWord", "Export DOCX..."],
     ["CmdExportExcel", "Export Tables to XLSX..."],
     ["CmdToggleReadMode", "Reflow PDF Text"],
+    ["CmdFindInFiles", "Search Folder or Open Tabs..."],
 ];
 
 // Commands that switch something on and off. They take an optional bool

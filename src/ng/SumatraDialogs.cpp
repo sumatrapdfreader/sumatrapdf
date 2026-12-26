@@ -782,6 +782,9 @@ gp::El* DialogsBuild(MainWindow* win, gp::Ctx* cx) {
     if (gp::El* e = CustomizeToolbarDialogBuild(win, cx)) {
         return e;
     }
+    if (gp::El* e = FindInFilesBuild(win, cx)) {
+        return e;
+    }
     if (gp::El* e = ManageStampsDialogBuild(win, cx)) {
         return e;
     }
@@ -983,17 +986,18 @@ DialogAccels DialogsAccelTable(MainWindow* win) {
     }
     bool any = IsMsgBoxVisible() || IsManualOverlayVisible() || IsAIChatNotInstalledDialogVisible() ||
                IsSelectionTranslateDialogVisible() || IsAboutWindowVisible() || IsAddFavoriteDialogVisible() ||
-               IsCustomizeToolbarDialogVisible() || IsManageStampsDialogVisible() || IsOpenFromUrlDialogVisible() ||
-               IsSumatraPDFWebDialogVisible() || IsGoToPageDialogVisible() || IsTabGroupsDialogVisible() ||
-               IsCustomAISettingsVisible() || IsGetPasswordDialogVisible() || IsCustomZoomDialogVisible() ||
-               IsConfigureViewDialogVisible() || IsChangeScrollbarDialogVisible() || IsChangeLanguageDialogVisible() ||
-               IsChangeThemeDialogVisible() || IsChangeColorDialogVisible() || IsBrightnessContrastDialogVisible() ||
-               IsSignatureDialogVisible() || IsPDFScriptDialogVisible() || IsInverseSearchDialogVisible() ||
-               IsSignDocumentDialogVisible() || IsPdfToolDialogVisible() || IsImageEditWindowVisible() ||
-               IsSetScreenshotHotkeyDialogVisible() || IsEbookSettingsDialogVisible() || IsSettingsDialogVisible() ||
-               IsAdvancedSettingsDialogVisible() || IsConfigureRestrictedUseDialogVisible() ||
-               IsPageGridDialogVisible() || IsKeyboardHelpVisible() || IsUnsavedAnnotationsDialogVisible() ||
-               IsSavePathDialogVisible() || IsRenameStripGroupDialogVisible() || IsCaj2pdfDownloadDialogVisible();
+               IsCustomizeToolbarDialogVisible() || IsFindInFilesVisible() || IsManageStampsDialogVisible() ||
+               IsOpenFromUrlDialogVisible() || IsSumatraPDFWebDialogVisible() || IsGoToPageDialogVisible() ||
+               IsTabGroupsDialogVisible() || IsCustomAISettingsVisible() || IsGetPasswordDialogVisible() ||
+               IsCustomZoomDialogVisible() || IsConfigureViewDialogVisible() || IsChangeScrollbarDialogVisible() ||
+               IsChangeLanguageDialogVisible() || IsChangeThemeDialogVisible() || IsChangeColorDialogVisible() ||
+               IsBrightnessContrastDialogVisible() || IsSignatureDialogVisible() || IsPDFScriptDialogVisible() ||
+               IsInverseSearchDialogVisible() || IsSignDocumentDialogVisible() || IsPdfToolDialogVisible() ||
+               IsImageEditWindowVisible() || IsSetScreenshotHotkeyDialogVisible() || IsEbookSettingsDialogVisible() ||
+               IsSettingsDialogVisible() || IsAdvancedSettingsDialogVisible() ||
+               IsConfigureRestrictedUseDialogVisible() || IsPageGridDialogVisible() || IsKeyboardHelpVisible() ||
+               IsUnsavedAnnotationsDialogVisible() || IsSavePathDialogVisible() || IsRenameStripGroupDialogVisible() ||
+               IsCaj2pdfDownloadDialogVisible();
 #if OS_DARWIN
     any = any || IsFileAssociationsDialogVisible();
 #endif
@@ -1382,6 +1386,10 @@ bool DialogsOnEscape(MainWindow* win) {
     }
     if (IsCustomizeToolbarDialogVisible()) {
         CloseCustomizeToolbarDialog();
+        return true;
+    }
+    if (IsFindInFilesVisible()) {
+        CloseFindInFiles();
         return true;
     }
     if (IsManageStampsDialogVisible()) {

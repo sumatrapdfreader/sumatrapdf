@@ -126,6 +126,9 @@ EXPORTS
 
 
 	fz_register_document_handlers
+	fz_regcomp
+	fz_regexec
+	fz_regfree
 
 	fz_count_chapters
 

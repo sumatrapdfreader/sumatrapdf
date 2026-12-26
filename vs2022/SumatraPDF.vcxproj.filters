@@ -444,6 +444,9 @@
     <ClInclude Include="..\src\shared\FindBar.h">
       <Filter>src\shared</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\shared\FindInFilesCommon.h">
+      <Filter>src\shared</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\shared\Flags.h">
       <Filter>src\shared</Filter>
     </ClInclude>
@@ -918,6 +921,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\FindBar.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\FindInFiles.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\FindWindow.cpp">
@@ -1452,6 +1458,9 @@
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\FindBarCommon.cpp">
+      <Filter>src\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\shared\FindInFilesCommon.cpp">
       <Filter>src\shared</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\Flags.cpp">
