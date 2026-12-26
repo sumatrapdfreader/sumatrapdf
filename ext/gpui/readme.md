@@ -65,7 +65,7 @@ extras/              the ported library crates as standalone amalgams, one
                      0.16.1. Also inside gpui.cpp — this copy is
                      for using the library without gpui
   markdown/          the CommonMark + GFM parser, crate markdown
-                     1.0.0. Also inside gpui.cpp — this copy
+                     1.1.0. Also inside gpui.cpp — this copy
                      is for using the parser without gpui
   markdown-mini/     a smaller parser implementing the same markdown.h
                      API (not an upstream crate); inside gpui.cpp only
@@ -236,7 +236,7 @@ authorization of the copyright holder.
 
 ## This copy
 
-Amalgamated from gpui-kit-cpp [`2631fe90e799cddcc798fe832f4288adb985cbb9`](https://github.com/kjk/gpui-kit-cpp/commit/2631fe90e799cddcc798fe832f4288adb985cbb9).
+Amalgamated from gpui-kit-cpp [`fb0633eed4524a398d7bd200fde2206d312f4840`](https://github.com/kjk/gpui-kit-cpp/commit/fb0633eed4524a398d7bd200fde2206d312f4840).
 
-[What has changed in gpui-kit-cpp since](https://github.com/kjk/gpui-kit-cpp/compare/2631fe90e799cddcc798fe832f4288adb985cbb9...main)
+[What has changed in gpui-kit-cpp since](https://github.com/kjk/gpui-kit-cpp/compare/fb0633eed4524a398d7bd200fde2206d312f4840...main)
 shows every commit this copy is behind by; if that page is empty, it is current.
