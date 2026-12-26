@@ -2332,6 +2332,14 @@ static void RunScanRegion(ScanRegionJob* job) {
 }
 #endif
 
+#if OS_WASM
+TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
+    ocr.language = language;
+    ocr.backend = backend;
+    return str::DupTemp(StrL("OCR isn't available in the browser."));
+}
+#endif
+
 void CopyScannedRegionText(MainWindow* win, Str language) {
 #if !OS_WASM
     if (!win || !HasPermission(Perm::CopySelection) || !IsDrawnRectSelection(win)) {

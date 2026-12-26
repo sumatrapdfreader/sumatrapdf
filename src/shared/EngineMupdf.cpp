@@ -16186,6 +16186,13 @@ PdfOcrResult SaveSearchablePdf(EngineBase* engine, const Vec<int>& pages, const 
 }
 #endif
 
+#if OS_WASM
+PdfOcrResult SaveSearchablePdf(EngineBase*, const Vec<int>&, const OcrEngine&, PdfOcrText, Str, AtomicInt*,
+                               const Func1<int>&) {
+    return PdfOcrResult::Failed;
+}
+#endif
+
 // Write the pages, in order, to destPath, which must not be one of the sources.
 // srcs[0] is the base: its pages keep annotations, links and bookmarks. Pages of
 // the others are grafted, with annotations and form fields flattened (grafting
