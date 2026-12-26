@@ -1220,11 +1220,14 @@ pdf_write_highlight_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
 			mquad[UR].x, mquad[UR].y,
 			mquad[LR].x, mquad[LR].y,
 			quad[LR].x, quad[LR].y);
-		fz_append_printf(ctx, buf, "f\n");
+		fz_append_string(ctx, buf, "h\n");
 
 		union_quad(rect, quad, h/16);
 		union_quad(rect, mquad, 0);
 	}
+	/* SumatraPDF: fill all quads together so Multiply and opacity apply
+	 * only once where lines of the same highlight overlap (#4545). */
+	fz_append_string(ctx, buf, "f\n");
 }
 
 static void

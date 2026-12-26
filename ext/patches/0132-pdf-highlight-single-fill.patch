@@ -1,0 +1,28 @@
+pdf: fill the quads of each highlight together (#4545)
+
+Closely spaced lines can overlap within one highlight. Filling each quad
+separately applied Multiply and opacity again in the overlap, leaving a
+dark band even at full opacity. Close each rounded subpath and fill the
+compound path once with the nonzero winding rule. Separate annotations
+still blend with one another.
+
+diff --git a/source/pdf/pdf-appearance.c b/source/pdf/pdf-appearance.c
+index 32a8237cc3..33e11ea9d3 100644
+--- a/source/pdf/pdf-appearance.c
++++ b/source/pdf/pdf-appearance.c
+@@ -1220,11 +1220,14 @@ pdf_write_highlight_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf
+ 			mquad[UR].x, mquad[UR].y,
+ 			mquad[LR].x, mquad[LR].y,
+ 			quad[LR].x, quad[LR].y);
+-		fz_append_printf(ctx, buf, "f\n");
++		fz_append_string(ctx, buf, "h\n");
+ 
+ 		union_quad(rect, quad, h/16);
+ 		union_quad(rect, mquad, 0);
+ 	}
++	/* SumatraPDF: fill all quads together so Multiply and opacity apply
++	 * only once where lines of the same highlight overlap (#4545). */
++	fz_append_string(ctx, buf, "f\n");
+ }
+ 
+ static void

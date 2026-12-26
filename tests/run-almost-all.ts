@@ -442,6 +442,7 @@ import { testit as issue1998 } from "./issue-1998.ts";
 import { testit as issue2199 } from "./issue-2199.ts";
 import { testit as issue3560 } from "./issue-3560.ts";
 import { testit as issue3591 } from "./issue-3591.ts";
+import { testit as issue4545 } from "./issue-4545.ts";
 import { testit as issue4576 } from "./issue-4576.ts";
 import { testit as issue5850 } from "./issue-5850.ts";
 
@@ -1359,6 +1360,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("issue-906"),
   ["issue-3560", issue3560],
   ["issue-3591", issue3591],
+  ["issue-4545", issue4545],
   ["issue-4576", issue4576],
   ["issue-5850", issue5850],
   ["issue-6028", issue6028],
