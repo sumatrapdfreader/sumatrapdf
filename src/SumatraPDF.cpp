@@ -12496,7 +12496,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdExportMarkdown:
-            ShowExportMarkdownDialog(win);
+        case CmdExportWord:
+        case CmdExportExcel:
+            ShowDocumentExportDialog(win, cmdId);
             break;
 
         case CmdExportAnnotations:

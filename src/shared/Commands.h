@@ -475,8 +475,10 @@ enum {
     CmdPdfResizePages = 671,
     CmdPdfAddMargins = 672,
     CmdPdfReplacePages = 673,
+    CmdExportWord = 674,
+    CmdExportExcel = 675,
 
-    CmdLast = 673,
+    CmdLast = 675,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

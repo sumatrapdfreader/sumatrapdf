@@ -787,31 +787,47 @@ void ShowPdfExtractTextDialog(MainWindow* win) {
     }
 }
 
-// --- Export as Markdown dialog ---
+// --- Export as Markdown / to Word / to Excel ---
 
-struct PdfExportMarkdownDialog : PdfPagesDialog {
-    bool Create(MainWindow* win, WindowTab* tab);
+struct DocumentExportDialog : PdfPagesDialog {
+    int cmdId = 0;
+
+    bool Create(MainWindow* win, WindowTab* tab, int cmd);
+    void Refresh();
     void DoIt(VirtMouseEvent* ev = nullptr) override;
+    void JobEnded() override { Refresh(); }
 };
 
-// the pages picked as Markdown next to the document, as `cli markdown` writes
-// them (pictures in <name>_images)
-void PdfExportMarkdownDialog::DoIt(VirtMouseEvent*) {
+void DocumentExportDialog::Refresh() {
+    UpdatePages();
+    Str dest = destEdit->GetTextTemp();
+    if (!DocumentExportPathOk(cmdId, dest)) {
+        SetActionEnabled(false);
+    }
+    hintText->SetText(DocumentExportHint(cmdId, dest));
+    DoLayout();
+}
+
+void DocumentExportDialog::DoIt(VirtMouseEvent*) {
     TempStr destPath = destEdit->GetTextTemp();
     Vec<int> pages;
-    if (len(destPath) == 0 || !PageRangeOk(pagesEdit->GetTextTemp(), pageCount, true, pages)) {
+    if (!DocumentExportPathOk(cmdId, destPath) || !PageRangeOk(pagesEdit->GetTextTemp(), pageCount, true, pages)) {
         return;
     }
     WindowTab* tab = SrcTab();
+    if (cmdId != CmdExportMarkdown) {
+        if (auto* work = NewOfficeExportJob(tab, cmdId, pages, destPath)) {
+            RunJob(work);
+        }
+        return;
+    }
     EngineBase* engine = tab ? tab->GetEngine() : nullptr;
     if (!engine) {
         return;
     }
-    logf("PdfExportMarkdownDoIt: %d pages of '%s' to '%s'\n", len(pages), srcPath, destPath);
     TempStr md = DocumentToMarkdownTemp(engine, pages, destPath, MarkdownOpts{}, nullptr);
     if (!file::WriteFile(destPath, md)) {
-        logf("PdfExportMarkdownDoIt: failed to write '%s'\n", destPath);
-        MessageBoxWarning(hwnd, Tr("Failed to save a file"), Tr("Export as Markdown"));
+        MessageBoxWarning(hwnd, Tr("Failed to save a file"), DocumentExportTitle(cmdId));
         return;
     }
     TempStr path = str::DupTemp(destPath);
@@ -819,33 +835,38 @@ void PdfExportMarkdownDialog::DoIt(VirtMouseEvent*) {
     ShowToolOutput(path);
 }
 
-bool PdfExportMarkdownDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Export as Markdown"))) {
+bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
+    cmdId = cmd;
+    if (!CreateToolDialog(w, tab, DocumentExportTitle(cmdId))) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
     AddPagesLine(fmt("1-%d", pageCount));
-    TempStr mdPath = str::JoinTemp(path::GetPathNoExtTemp(srcPath), StrL(".md"));
-    AddFilesBlock(MakeUniqueFilePathTemp(mdPath), L"Markdown Files\0*.md\0All Files\0*.*\0", L"md");
-    AddFooter(Tr("Export"), PageRangeHint());
+    Str ext = DocumentExportExt(cmdId);
+    Str dest = MakeUniqueFilePathTemp(str::JoinTemp(path::GetPathNoExtTemp(srcPath), ext));
+    if (cmdId == CmdExportWord) {
+        AddFilesBlock(dest, L"Word Documents\0*.docx\0All Files\0*.*\0", L"docx");
+    } else if (cmdId == CmdExportExcel) {
+        AddFilesBlock(dest, L"Excel Workbooks\0*.xlsx\0All Files\0*.*\0", L"xlsx");
+    } else {
+        AddFilesBlock(dest, L"Markdown Files\0*.md\0All Files\0*.*\0", L"md");
+    }
+    AddFooter(Tr("Export"), DocumentExportHint(cmdId, dest));
     FinishDialog(pagesEdit);
-    pagesEdit->onTextChanged = MkMethod0<PdfPagesDialog, &PdfPagesDialog::UpdatePages>(this);
-    UpdatePages();
+    auto refresh = MkMethod0<DocumentExportDialog, &DocumentExportDialog::Refresh>(this);
+    pagesEdit->onTextChanged = refresh;
+    destEdit->onTextChanged = refresh;
+    Refresh();
     return true;
 }
 
-void ShowExportMarkdownDialog(MainWindow* win) {
-    if (!win || !win->IsDocLoaded()) {
+void ShowDocumentExportDialog(MainWindow* win, int cmdId) {
+    WindowTab* tab = win && win->IsDocLoaded() ? win->CurrentTab() : nullptr;
+    if (!tab || !len(tab->filePath) || (cmdId != CmdExportMarkdown && !CanExportOffice(tab))) {
         return;
     }
-    WindowTab* tab = win->CurrentTab();
-    if (!tab || len(tab->filePath) == 0) {
-        return;
-    }
-    logf("ShowExportMarkdownDialog: opening for '%s'\n", tab->filePath);
-
-    auto* dlg = new PdfExportMarkdownDialog();
-    if (!dlg->Create(win, tab)) {
+    auto* dlg = new DocumentExportDialog();
+    if (!dlg->Create(win, tab, cmdId)) {
         delete dlg;
     }
 }

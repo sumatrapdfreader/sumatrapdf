@@ -33,6 +33,7 @@ struct AppCommandCtx {
     bool isMarkdown = false;
     bool isCbx = false;
     bool isImageCollection = false;
+    bool canExportOffice = false;
     bool hasRecognizedImageText = false;
     bool isEpub = false;
     bool isOfd = false;

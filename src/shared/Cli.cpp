@@ -3979,7 +3979,7 @@ static int CmdCreate(CliCtx& cx) {
 
 // Use the same grid detection as Markdown. Inline strings keep leading
 // zeros and prevent a document from supplying spreadsheet formulas.
-static bool ExportTables(EngineBase* engine, const Vec<int>& pages, Str dest) {
+TableExportResult ExportTablesToXlsx(EngineBase* engine, const Vec<int>& pages, Str dest) {
     str::Builder sheet;
     sheet.Append(StrL(R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>)"));
     int rows = 0;
@@ -4000,7 +4000,7 @@ static bool ExportTables(EngineBase* engine, const Vec<int>& pages, Str dest) {
                 sheet.Append(StrL("<row/>"));
             }
             if (t->nRows > 1048576 - rows || t->nCols > 16384) {
-                return false;
+                return TableExportResult::Failed;
             }
             rows += t->nRows;
             for (int i = 0; i < t->nRows; i++) {
@@ -4032,7 +4032,7 @@ static bool ExportTables(EngineBase* engine, const Vec<int>& pages, Str dest) {
         }
     }
     if (!rows) {
-        return false;
+        return TableExportResult::NoTables;
     }
     sheet.Append(StrL("</sheetData></worksheet>"));
     const Str types = StrL(R"(<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -4051,12 +4051,14 @@ static bool ExportTables(EngineBase* engine, const Vec<int>& pages, Str dest) {
     };
     str::Builder data;
     ZipCreator zip(data);
-    return zip.AddFileData(StrL("[Content_Types].xml"), types) &&
-           zip.AddFileData(StrL("_rels/.rels"), rel(StrL("officeDocument"), StrL("xl/workbook.xml"))) &&
-           zip.AddFileData(StrL("xl/workbook.xml"), book) &&
-           zip.AddFileData(StrL("xl/_rels/workbook.xml.rels"), rel(StrL("worksheet"), StrL("worksheets/sheet1.xml"))) &&
-           zip.AddFileData(StrL("xl/worksheets/sheet1.xml"), ToStr(sheet)) && zip.Finish() &&
-           file::WriteFile(dest, ToStr(data));
+    bool ok =
+        zip.AddFileData(StrL("[Content_Types].xml"), types) &&
+        zip.AddFileData(StrL("_rels/.rels"), rel(StrL("officeDocument"), StrL("xl/workbook.xml"))) &&
+        zip.AddFileData(StrL("xl/workbook.xml"), book) &&
+        zip.AddFileData(StrL("xl/_rels/workbook.xml.rels"), rel(StrL("worksheet"), StrL("worksheets/sheet1.xml"))) &&
+        zip.AddFileData(StrL("xl/worksheets/sheet1.xml"), ToStr(sheet)) && zip.Finish() &&
+        file::WriteFile(dest, ToStr(data));
+    return ok ? TableExportResult::Ok : TableExportResult::Failed;
 }
 
 static int CmdExport(CliCtx& cx) {
@@ -4092,10 +4094,11 @@ static int CmdExport(CliCtx& cx) {
     if (str::EqI(ext, StrL(".docx"))) {
         ok = EngineMupdfSaveAsDocx(engine, pages, dest);
     } else if (str::EqI(ext, StrL(".xlsx"))) {
-        if (!ExportTables(engine, pages, dest)) {
-            return Fail(cx, kCliFailed, StrL("no tables found or couldn't write spreadsheet"));
+        auto result = ExportTablesToXlsx(engine, pages, dest);
+        if (result == TableExportResult::NoTables) {
+            return Fail(cx, kCliFailed, StrL("no tables found on the selected pages"));
         }
-        ok = true;
+        ok = result == TableExportResult::Ok;
     } else if (str::EqI(ext, StrL(".txt"))) {
         str::Builder text;
         for (int page : pages) {

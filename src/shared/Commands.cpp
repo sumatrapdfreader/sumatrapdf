@@ -482,6 +482,8 @@ const CommandInfo gCommands[] = {
     {CmdPdfResizePages, "CmdPdfResizePages\0", StrL("Resize PDF Pages...")},
     {CmdPdfAddMargins, "CmdPdfAddMargins\0", StrL("Add PDF Margins...")},
     {CmdPdfReplacePages, "CmdPdfReplacePages\0", StrL("Replace Pages from PDF...")},
+    {CmdExportWord, "CmdExportWord\0", StrL("Export to Word...")},
+    {CmdExportExcel, "CmdExportExcel\0", StrL("Export to Excel...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -490,6 +492,8 @@ const CommandInfo gCommandAltDescs[] = {
     {CmdAdvancedSettings, "CmdAdvancedSettings\0", StrL("Advanced Options...")},
     {CmdRecognizeTextOnPage, "CmdRecognizeTextOnPage\0", StrL("OCR This Page")},
     {CmdPdfNup, "CmdPdfNup\0", StrL("N-up...")},
+    {CmdExportWord, "CmdExportWord\0", StrL("Export DOCX...")},
+    {CmdExportExcel, "CmdExportExcel\0", StrL("Export Tables to XLSX...")},
 };
 const int gCommandAltDescsCount = dimofi(gCommandAltDescs);
 // clang-format on

@@ -133,6 +133,8 @@ enum class PdfToolKind {
     Bake,
     ExtractText,
     ExportMarkdown,
+    ExportWord,
+    ExportExcel,
     Compress,
     Decompress,
     DeletePages,
@@ -466,6 +468,19 @@ static bool HasFormatDropDown() {
     return gTool.kind == PdfToolKind::ConvertToImages || gTool.kind == PdfToolKind::SaveSelectionAsImage;
 }
 
+static int DocumentExportCommand(PdfToolKind kind) {
+    switch (kind) {
+        case PdfToolKind::ExportWord:
+            return CmdExportWord;
+        case PdfToolKind::ExportExcel:
+            return CmdExportExcel;
+        case PdfToolKind::ExportMarkdown:
+            return CmdExportMarkdown;
+        default:
+            return 0;
+    }
+}
+
 static Str ToolTitleFor(PdfToolKind kind) {
     switch (kind) {
         case PdfToolKind::Bake:
@@ -473,7 +488,9 @@ static Str ToolTitleFor(PdfToolKind kind) {
         case PdfToolKind::ExtractText:
             return Tr("Extract Text From Document");
         case PdfToolKind::ExportMarkdown:
-            return Tr("Export as Markdown");
+        case PdfToolKind::ExportWord:
+        case PdfToolKind::ExportExcel:
+            return DocumentExportTitle(DocumentExportCommand(kind));
         case PdfToolKind::Compress:
             return Tr("Compress PDF");
         case PdfToolKind::Decompress:
@@ -537,6 +554,10 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::ExtractText>;
         case PdfToolKind::ExportMarkdown:
             return ToolTitleOf<PdfToolKind::ExportMarkdown>;
+        case PdfToolKind::ExportWord:
+            return ToolTitleOf<PdfToolKind::ExportWord>;
+        case PdfToolKind::ExportExcel:
+            return ToolTitleOf<PdfToolKind::ExportExcel>;
         case PdfToolKind::Compress:
             return ToolTitleOf<PdfToolKind::Compress>;
         case PdfToolKind::Decompress:
@@ -600,6 +621,8 @@ static Str ToolActionText() {
         case PdfToolKind::ExtractText:
             return Tr("Extract Text");
         case PdfToolKind::ExportMarkdown:
+        case PdfToolKind::ExportWord:
+        case PdfToolKind::ExportExcel:
             return Tr("Export");
         case PdfToolKind::DeletePages:
             return Tr("Delete Pages");
@@ -1002,15 +1025,20 @@ static void PdfExtractTextDoIt() {
     MessageBoxWarning(win, Tr("Failed to extract text."), Tr("Extract Text"));
 }
 
-// the pages picked as Markdown next to the document, as `cli markdown` writes
-static void ExportMarkdownDoIt() {
+static void DocumentExportDoIt() {
     TempStr destPath = DestPathTemp();
     Vec<int> pages;
     if (len(destPath) == 0 || !PageRangeOk(InputTextTemp(gTool.pagesEdit), gTool.pageCount, true, pages)) {
         return;
     }
+    WindowTab* tab = ToolSrcTab();
+    if (gTool.kind != PdfToolKind::ExportMarkdown) {
+        if (auto* job = NewOfficeExportJob(tab, DocumentExportCommand(gTool.kind), pages, destPath)) {
+            RunToolJob(job);
+        }
+        return;
+    }
     MainWindow* win = gTool.win;
-    WindowTab* tab = FindTabByFilePath(gTool.srcPath);
     EngineBase* engine = tab ? tab->GetEngine() : nullptr;
     if (!engine) {
         return;
@@ -2642,7 +2670,11 @@ static bool ActionEnabled() {
         (!CanRecognizePages(ToolSrcTab()) || path::IsSame(gTool.srcPath, DestPathTemp()))) {
         return false;
     }
-    if (IsPageRangeTool() || gTool.kind == PdfToolKind::ExtractText || gTool.kind == PdfToolKind::ExportMarkdown) {
+    int exportCmd = DocumentExportCommand(gTool.kind);
+    if (exportCmd && !DocumentExportPathOk(exportCmd, DestPathTemp())) {
+        return false;
+    }
+    if (IsPageRangeTool() || gTool.kind == PdfToolKind::ExtractText || exportCmd) {
         Vec<int> parsed;
         bool isExtract = gTool.kind != PdfToolKind::DeletePages;
         return PageRangeOk(InputTextTemp(gTool.pagesEdit), gTool.pageCount, isExtract, parsed);
@@ -2719,7 +2751,9 @@ static void PdfToolDoIt() {
             PdfExtractTextDoIt();
             break;
         case PdfToolKind::ExportMarkdown:
-            ExportMarkdownDoIt();
+        case PdfToolKind::ExportWord:
+        case PdfToolKind::ExportExcel:
+            DocumentExportDoIt();
             break;
         case PdfToolKind::Compress:
             PdfCleanDoIt(false);
@@ -2833,8 +2867,8 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
         gp::Notify(cx);
         return;
     }
-    if (gTool.layout || gTool.kind == PdfToolKind::AdjustPages || gTool.kind == PdfToolKind::SearchablePdf ||
-        IsInPlaceOcr(gTool.kind)) {
+    if (gTool.layout || DocumentExportCommand(gTool.kind) || gTool.kind == PdfToolKind::AdjustPages ||
+        gTool.kind == PdfToolKind::SearchablePdf || IsInPlaceOcr(gTool.kind)) {
         gp::Notify(cx);
     }
     if (ev->kind != gp::InputEventKind::PressEnter) {
@@ -3463,6 +3497,10 @@ void PdfToolView::OnBrowse(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
         args->filter = str::Dup(StrL("Text Files\1*.txt\1All Files\1*.*\1"));
     } else if (gTool.kind == PdfToolKind::ExportMarkdown) {
         args->filter = str::Dup(StrL("Markdown Files\1*.md\1All Files\1*.*\1"));
+    } else if (gTool.kind == PdfToolKind::ExportWord) {
+        args->filter = str::Dup(StrL("Word Documents\1*.docx\1All Files\1*.*\1"));
+    } else if (gTool.kind == PdfToolKind::ExportExcel) {
+        args->filter = str::Dup(StrL("Excel Workbooks\1*.xlsx\1All Files\1*.*\1"));
     } else {
         args->filter = str::Dup(StrL("PDF Files\1*.pdf\1All Files\1*.*\1"));
     }
@@ -3550,6 +3588,10 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfextracttext";
         case PdfToolKind::ExportMarkdown:
             return "pdfexportmarkdown";
+        case PdfToolKind::ExportWord:
+            return "pdfexportword";
+        case PdfToolKind::ExportExcel:
+            return "pdfexportexcel";
         case PdfToolKind::Compress:
             return "pdfcompress";
         case PdfToolKind::Decompress:
@@ -3712,15 +3754,20 @@ void ShowPdfExtractTextDialog(MainWindow* win) {
     AppShellInvalidate(win);
 }
 
-void ShowExportMarkdownDialog(MainWindow* win) {
+void ShowDocumentExportDialog(MainWindow* win, int cmdId) {
     ToolScope scope;
-    if (!CanShowToolDialog(win, false)) {
+    if (!CanShowToolDialog(win, false) || (cmdId != CmdExportMarkdown && !CanExportOffice(win->CurrentTab()))) {
         return;
     }
-    Str srcPath = win->CurrentTab()->filePath;
-    logf("ShowExportMarkdownDialog: opening for '%s'\n", srcPath);
-    TempStr mdPath = str::JoinTemp(path::GetPathNoExtTemp(srcPath), StrL(".md"));
-    if (!StartToolDialog(win, PdfToolKind::ExportMarkdown, MakeUniqueFilePathTemp(mdPath), StrL(".md"))) {
+    auto kind = PdfToolKind::ExportMarkdown;
+    if (cmdId == CmdExportWord) {
+        kind = PdfToolKind::ExportWord;
+    } else if (cmdId == CmdExportExcel) {
+        kind = PdfToolKind::ExportExcel;
+    }
+    Str ext = DocumentExportExt(cmdId);
+    Str path = str::JoinTemp(path::GetPathNoExtTemp(win->CurrentTab()->filePath), ext);
+    if (!StartToolDialog(win, kind, MakeUniqueFilePathTemp(path), ext)) {
         return;
     }
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 1;
@@ -5167,6 +5214,12 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
             hint = PageRangeHint();
             break;
         case PdfToolKind::ExportMarkdown:
+        case PdfToolKind::ExportWord:
+        case PdfToolKind::ExportExcel:
+            col->Child(ToolPagesLine(cx, true));
+            nLines++;
+            hint = DocumentExportHint(DocumentExportCommand(gTool.kind), DestPathTemp());
+            break;
         case PdfToolKind::DeletePages:
         case PdfToolKind::ExtractPages:
             col->Child(ToolPagesLine(cx, gTool.kind != PdfToolKind::DeletePages));

@@ -35,7 +35,7 @@ function runsAt(x: number, y: number, runs: [string, string][], size = 10): stri
 }
 
 // a PDF with a page per content stream, US Letter
-function pdfOf(pages: string[]): string {
+export function pdfOf(pages: string[]): string {
   const n = pages.length;
   const objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
   const kids: string[] = [];
@@ -208,7 +208,7 @@ function testEscaping(): void {
 
 // grid_becomes_a_table: a header in bold, prices flush right, an empty cell
 // and a | in a cell
-function testGridTable(): void {
+export function gridPage(): string {
   // Helvetica digits are 0.556 em and the point 0.278 em, so prices can be
   // set flush right at x = 300 like a real price column
   const right = (s: string) => 300 - [...s].reduce((w, ch) => w + (ch === "." ? 0.278 : 0.556), 0) * 10;
@@ -230,6 +230,11 @@ function testGridTable(): void {
     c += textAt("F1", right(price!), y, price!);
   });
   c += textAt("F1", 72, 600, "Prices are per kilo and change often.");
+  return c;
+}
+
+function testGridTable(): void {
+  const c = gridPage();
   const md = markdownOf([c]);
   const table =
     "| **Name** | **Qty** | **Price** |\n| --- | --- | --- |\n| Apple | 3 | 1.50 |\n" +

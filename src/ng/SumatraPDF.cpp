@@ -8163,7 +8163,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdExportMarkdown:
-            ShowExportMarkdownDialog(win);
+        case CmdExportWord:
+        case CmdExportExcel:
+            ShowDocumentExportDialog(win, cmdId);
             break;
 
         case CmdExportAnnotations:

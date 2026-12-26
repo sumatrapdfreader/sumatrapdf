@@ -487,6 +487,8 @@ const commandsRaw = [
     "CmdPdfResizePages", "Resize PDF Pages...",
     "CmdPdfAddMargins", "Add PDF Margins...",
     "CmdPdfReplacePages", "Replace Pages from PDF...",
+    "CmdExportWord", "Export to Word...",
+    "CmdExportExcel", "Export to Excel...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
@@ -500,6 +502,8 @@ export const commandAltDescs: [string, string][] = [
     ["CmdAdvancedSettings", "Advanced Options..."],
     ["CmdRecognizeTextOnPage", "OCR This Page"],
     ["CmdPdfNup", "N-up..."],
+    ["CmdExportWord", "Export DOCX..."],
+    ["CmdExportExcel", "Export Tables to XLSX..."],
 ];
 
 // Commands that switch something on and off. They take an optional bool

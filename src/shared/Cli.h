@@ -33,3 +33,9 @@ struct MarkdownOpts {
 };
 TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str dest, MarkdownOpts opts,
                                StrVec* imagesOut);
+enum class TableExportResult {
+    Ok,
+    NoTables,
+    Failed
+};
+TableExportResult ExportTablesToXlsx(EngineBase*, const Vec<int>& pages, Str dest);

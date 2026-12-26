@@ -979,6 +979,10 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
+    if ((cmdId == CmdExportWord || cmdId == CmdExportExcel) && !ctx.canExportOffice) {
+        return CommandVisibility::Hide;
+    }
+
     // the Markdown export of `cli markdown`; wasm has no files to write it to
     if (cmdId == CmdExportMarkdown) {
 #if OS_WASM

@@ -127,6 +127,8 @@ MenuDef menuDefFile[] = {
         TrN("Convert to PDF..."),
         CmdConvertToPDF,
     },
+    {TrN("Export to Word..."), CmdExportWord},
+    {TrN("Export to Excel..."), CmdExportExcel},
 //[ ACCESSKEY_ALTERNATIVE // only one of these two will be shown
 #ifdef ENABLE_SAVE_SHORTCUT
     {
@@ -1578,6 +1580,8 @@ MenuDef menuDefDocumentOperations[] = {
         TrN("Export as Markdown..."),
         CmdExportMarkdown,
     },
+    {TrN("Export to Word..."), CmdExportWord},
+    {TrN("Export to Excel..."), CmdExportExcel},
     {
         TrN("Export Annotations..."),
         CmdExportAnnotations,

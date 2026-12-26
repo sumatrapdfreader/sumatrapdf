@@ -491,6 +491,7 @@ AppCommandCtx NewAppCommandCtx(MainWindow* win, Point cursorPos) {
         ctx.isImageCollection = engine && engine->isImageCollection;
         ctx.hasRecognizedImageText = ctx.isImageCollection && engine->CanSelectPageText();
         ctx.canRecognizePages = CanRecognizePages(ctx.tab);
+        ctx.canExportOffice = CanExportOffice(ctx.tab);
         ctx.ocrSearchEnabled = ctx.canRecognizePages && ctx.tab->searchScannedPages;
         ctx.isEpub = IsEpubDoc(ctx.tab);
         ctx.isReflowable = engine && engine->isReflowable;

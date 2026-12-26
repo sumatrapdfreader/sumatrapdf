@@ -44,6 +44,7 @@
 #include "OcrCache.h"
 #include "PdfTools.h"
 #include "PdfToolsCommon.h"
+#include "Cli.h"
 #include "SumatraPDFCommon.h"
 
 Kind kNotifSaveSelectionAsImage = "notifSaveSelectionAsImage";
@@ -1151,6 +1152,85 @@ static void InitJob(PdfToolJob* job, Str logName, Str destPath, Str failMsg, Str
     job->destPath = str::Dup(destPath);
     job->failMsg = str::Dup(failMsg);
     job->failTitle = str::Dup(failTitle);
+}
+
+bool CanExportOffice(WindowTab* tab) {
+    auto* engine = tab ? tab->GetEngine() : nullptr;
+    return !OS_WASM && engine && engine->kind == kindEngineMupdf && !engine->isImageCollection &&
+           HasPermission(Perm::DiskAccess | Perm::CopySelection) &&
+           (gDisableDocumentRestrictions || engine->allowsCopyingText);
+}
+
+Str DocumentExportTitle(int cmdId) {
+    if (cmdId == CmdExportWord) {
+        return Tr("Export to Word");
+    }
+    return cmdId == CmdExportExcel ? Tr("Export to Excel") : Tr("Export as Markdown");
+}
+
+Str DocumentExportExt(int cmdId) {
+    if (cmdId == CmdExportWord) {
+        return StrL(".docx");
+    }
+    return cmdId == CmdExportExcel ? StrL(".xlsx") : StrL(".md");
+}
+
+bool DocumentExportPathOk(int cmdId, Str dest) {
+    return len(dest) && (cmdId == CmdExportMarkdown || str::EqI(path::GetExtTemp(dest), DocumentExportExt(cmdId)));
+}
+
+Str DocumentExportHint(int cmdId, Str dest) {
+    if (!DocumentExportPathOk(cmdId, dest) && cmdId != CmdExportMarkdown) {
+        return cmdId == CmdExportWord ? Tr("Choose a .docx file.") : Tr("Choose an .xlsx file.");
+    }
+    return cmdId == CmdExportExcel ? Tr("Exports detected tables only.") : PageRangeHint();
+}
+
+struct OfficeExportJob : PdfToolJob {
+    EngineBase* engine = nullptr;
+    Vec<int> pages;
+    bool excel = false;
+
+    ~OfficeExportJob() override { SafeEngineRelease(&engine); }
+
+    int Run() override {
+        if (file::Exists(destPath)) {
+            str::ReplaceWithCopy(&failMsg, Tr("Choose a new file name for the export."));
+            return 1;
+        }
+        // A writer can fail halfway through a document. Only publish a complete file.
+        tmpPath = str::Dup(GetTempFilePathTemp(StrL("exp")));
+        if (!len(tmpPath)) {
+            return 1;
+        }
+        if (excel) {
+            auto result = ExportTablesToXlsx(engine, pages, tmpPath);
+            if (result == TableExportResult::NoTables) {
+                str::ReplaceWithCopy(&failMsg, Tr("No tables found on the selected pages."));
+            }
+            if (result != TableExportResult::Ok) {
+                return 1;
+            }
+        } else if (!EngineMupdfSaveAsDocx(engine, pages, tmpPath)) {
+            return 1;
+        }
+        return file::Copy(destPath, tmpPath, true) ? 0 : 1;
+    }
+};
+
+PdfToolJob* NewOfficeExportJob(WindowTab* tab, int cmdId, const Vec<int>& pages, Str dest) {
+    if (!CanExportOffice(tab) || !DocumentExportPathOk(cmdId, dest)) {
+        return nullptr;
+    }
+    auto* job = new OfficeExportJob();
+    job->excel = cmdId == CmdExportExcel;
+    Str error = job->excel ? Tr("Couldn't save the Excel workbook.") : Tr("Couldn't save the Word document.");
+    InitJob(job, StrL("OfficeExport"), dest, error, DocumentExportTitle(cmdId));
+    job->engine = tab->GetEngine();
+    job->engine->AddRef();
+    job->pages = pages;
+    job->done = PdfToolDone::ShowDest;
+    return job;
 }
 
 // stamps a clone of the document: cloning off the UI thread is safe
