@@ -245,6 +245,7 @@ import { testit as macNativeFullscreen } from "./mac-native-fullscreen.ts";
 import { testit as closeWindow } from "./close-window.ts";
 import { testit as dialogOwnerClosed } from "./dialog-owner-closed.ts";
 import { testit as pdfStampDialog } from "./pdf-stamp-dialog.ts";
+import { testit as pdfLayoutDialog } from "./pdf-layout-dialog.ts";
 import { testit as issue4184 } from "./issue-4184.ts";
 import { testit as issue4184Automatic } from "./issue-4184-automatic.ts";
 import { testit as issue4184Layout } from "./issue-4184-layout.ts";
@@ -1575,6 +1576,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["close-window", closeWindow],
   ["dialog-owner-closed", dialogOwnerClosed],
   ["pdf-stamp-dialog", pdfStampDialog],
+  ["pdf-layout-dialog", pdfLayoutDialog],
   ["issue-4184", issue4184],
   ["issue-4184-automatic", issue4184Automatic],
   ["issue-4184-layout", issue4184Layout],

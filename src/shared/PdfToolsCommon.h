@@ -6,6 +6,13 @@
 char* PdfToolPasswordTemp(MainWindow* win, Str srcPath);
 TempStr PdfToolInputTemp(EngineBase* engine, Str srcPath, TempStr* tmpPath);
 bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete);
+struct PdfReplacement;
+struct PdfSheetLayout;
+bool ParsePdfPageOrder(Str s, int pageCount, Vec<int>& pages);
+bool ParsePdfLayoutSize(Str value, bool landscape, SizeF& size);
+bool SetPdfSheetGrid(PdfSheetLayout&, bool booklet, int perSheet);
+void PdfSheetCells(const PdfSheetLayout&, const Vec<int>& pages, bool booklet, bool column, bool rtl, Vec<int>& cells);
+void PlanPdfReplacements(EngineBase* base, EngineBase* revised, bool byIndex, bool append, Vec<PdfReplacement>& plan);
 bool PageRangeOk(Str s, int pageCount, bool isExtract, Vec<int>& pages);
 TempStr PageRangeCountTemp(Str s, int pageCount, bool isExtract);
 TempStr PageCountTextTemp(int nPages, int pageCount);
@@ -318,6 +325,36 @@ void PdfAdjustFlipLabels(StrVec& items);
 void PdfAdjustCornerLabels(StrVec& items);
 float DetectPdfPageSkew(EngineBase* engine, int pageNo);
 PdfToolJob* NewPdfAdjustJob(EngineBase*, const Vec<int>& pages, PdfPageAdjustment, Str destPath);
+
+// Both apps build the same rows. Text is borrowed from the controls for
+// validation only. A background job owns everything it needs after that.
+struct PdfLayoutField {
+    Str label;
+    Str text;
+    Str note;
+    StrVec choices;
+    int sel = 0;
+};
+
+struct PdfLayoutJob;
+struct PdfLayoutForm {
+    int cmdId = 0;
+    PdfLayoutField pages, paper, orientation, count, order, rotation, margin, gap;
+    PdfLayoutField left, top, right, bottom, fit, revised, match, unmatched;
+    PdfLayoutField* rows[8]{};
+    int n = 0;
+    bool encrypted = false;
+
+    void Init(int cmd, EngineBase*);
+    Str Hint() const;
+    Str Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save = nullptr);
+    PdfToolJob* NewJob(EngineBase*, Str src, Str dest);
+
+  private:
+    void Add(PdfLayoutField&, Str label, Str text = {}, Str note = {});
+};
+Str PdfLayoutTitle(int cmdId);
+
 enum class OcrBackend;
 struct OcrEngine;
 TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr);

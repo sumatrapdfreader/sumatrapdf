@@ -477,6 +477,11 @@ const CommandInfo gCommands[] = {
     {CmdConfigureEnforcedSettings, "CmdConfigureEnforcedSettings\0", StrL("Configure Enforced Settings...")},
     {CmdDeleteSelectedPdfBookmarks, "CmdDeleteSelectedPdfBookmarks\0", StrL("Delete Selected Bookmarks...")},
     {CmdDeleteAllPdfBookmarks, "CmdDeleteAllPdfBookmarks\0", StrL("Delete All Bookmarks...")},
+    {CmdPdfNup, "CmdPdfNup\0", StrL("Multiple PDF Pages per Sheet...")},
+    {CmdPdfBooklet, "CmdPdfBooklet\0", StrL("Create PDF Booklet...")},
+    {CmdPdfResizePages, "CmdPdfResizePages\0", StrL("Resize PDF Pages...")},
+    {CmdPdfAddMargins, "CmdPdfAddMargins\0", StrL("Add PDF Margins...")},
+    {CmdPdfReplacePages, "CmdPdfReplacePages\0", StrL("Replace Pages from PDF...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -484,6 +489,7 @@ const CommandInfo gCommandAltDescs[] = {
     {CmdNavigateFilesInFolder, "CmdNavigateFilesInFolder\0", StrL("Browse Files In Folder...")},
     {CmdAdvancedSettings, "CmdAdvancedSettings\0", StrL("Advanced Options...")},
     {CmdRecognizeTextOnPage, "CmdRecognizeTextOnPage\0", StrL("OCR This Page")},
+    {CmdPdfNup, "CmdPdfNup\0", StrL("N-up...")},
 };
 const int gCommandAltDescsCount = dimofi(gCommandAltDescs);
 // clang-format on

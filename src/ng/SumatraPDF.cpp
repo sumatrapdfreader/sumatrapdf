@@ -8094,6 +8094,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowPdfCompressDialog(win);
             break;
 
+        case CmdPdfNup:
+        case CmdPdfBooklet:
+        case CmdPdfResizePages:
+        case CmdPdfAddMargins:
+        case CmdPdfReplacePages:
+            ShowPdfLayoutDialog(win, cmdId);
+            break;
+
         case CmdAdjustPdfPages:
             ShowPdfAdjustDialog(win);
             break;

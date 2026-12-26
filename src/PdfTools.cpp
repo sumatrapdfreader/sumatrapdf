@@ -154,6 +154,7 @@ struct PdfToolDialog : WindowBase {
     Edit* NewEdit(Str text, PlatformFont* font, bool isPassword = false);
     HBox* AddLine(Str label);
     Edit* AddLineEdit(Str text, bool isPassword = false);
+    DropDown* AddOptions(Str label, StrVec& items);
     VirtText* AddLineMeta();
     void SetMeta(Str s, bool ok);
     void AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool withFormat = false);
@@ -1242,6 +1243,97 @@ void ShowPdfEncryptDialog(MainWindow* win) {
     }
 }
 
+struct PdfLayoutDialog : PdfToolDialog {
+    PdfLayoutForm form;
+    Edit* edits[dimofi(form.rows)]{};
+    DropDown* drops[dimofi(form.rows)]{};
+    int pageCount = 0;
+
+    void BrowseRevision(VirtMouseEvent*) {
+        HWND owner = hwnd;
+        Str path = PickPdfFilePathTemp(owner);
+        if (IsWindow(owner) && len(path)) {
+            edits[0]->SetText(path);
+        }
+    }
+
+    void Refresh() {
+        for (int i = 0; i < form.n; i++) {
+            if (edits[i]) {
+                form.rows[i]->text = edits[i]->GetTextTemp();
+            } else {
+                form.rows[i]->sel = std::max(0, CbGetCurrentSelection(drops[i]));
+            }
+        }
+        Str error = form.Validate(pageCount, srcPath, destEdit->GetTextTemp());
+        hintText->SetText(len(error) ? error : form.Hint());
+        SetActionEnabled(!len(error));
+        DoLayout();
+    }
+
+    void JobEnded() override { Refresh(); }
+
+    void DoIt(VirtMouseEvent*) override {
+        Refresh();
+        auto* tab = SrcTab();
+        auto* work = form.NewJob(tab ? tab->GetEngine() : nullptr, srcPath, destEdit->GetTextTemp());
+        if (work) {
+            RunJob(work);
+        }
+    }
+
+    bool Create(MainWindow* w, WindowTab* tab, int cmdId) {
+        if (!CreateToolDialog(w, tab, PdfLayoutTitle(cmdId))) {
+            return false;
+        }
+        pageCount = tab->GetEngine()->PageCount();
+        form.Init(cmdId, tab->GetEngine());
+        for (int i = 0; i < form.n; i++) {
+            auto* field = form.rows[i];
+            if (len(field->choices)) {
+                drops[i] = AddOptions(field->label, field->choices);
+                CbSetCurrentSelection(drops[i], field->sel);
+                continue;
+            }
+            auto* row = AddLine(field->label);
+            edits[i] = AddLineEdit(field->text);
+            if (len(field->note)) {
+                row->AddChild(NewLabel(field->note, fontMeta, colMuted));
+            }
+            if (field == &form.revised) {
+                auto* btn = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
+                btn->onClick = MkMethod1<PdfLayoutDialog, VirtMouseEvent*, &PdfLayoutDialog::BrowseRevision>(this);
+                row->AddChild(btn);
+            }
+        }
+        AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
+        AddFooter(Tr("Save PDF"), form.Hint());
+        FinishDialog(edits[0]);
+        auto refresh = MkMethod0<PdfLayoutDialog, &PdfLayoutDialog::Refresh>(this);
+        destEdit->onTextChanged = refresh;
+        for (int i = 0; i < form.n; i++) {
+            if (edits[i]) {
+                edits[i]->onTextChanged = refresh;
+            } else {
+                drops[i]->onSelectionChanged = refresh;
+            }
+        }
+        Refresh();
+        return true;
+    }
+};
+
+void ShowPdfLayoutDialog(MainWindow* win, int cmdId) {
+    auto* tab = win ? win->CurrentTab() : nullptr;
+    if (!tab || !len(tab->filePath) || !IsPdfDoc(tab) || !HasPermission(Perm::DiskAccess)) {
+        return;
+    }
+    auto* dlg = new PdfLayoutDialog();
+    if (!dlg->Create(win, tab, cmdId)) {
+        delete dlg;
+    }
+}
+
 // --- Add Watermark / Add Page Numbers dialogs ---
 
 // text on the pages of a copy of the PDF: a watermark across them, or page
@@ -1375,7 +1467,6 @@ struct PdfAdjustDialog : PdfPagesDialog {
     EngineBase* PreviewEngine();
     bool ReadInput(Vec<int>& pages, PdfPageAdjustment& adjustment);
     bool CanSave(PdfPageAdjustment adjustment, Str dest);
-    DropDown* AddOptions(Str label, StrVec& items);
     void Refresh();
     void Detect(VirtMouseEvent*);
     void DoIt(VirtMouseEvent*) override;
@@ -1453,7 +1544,7 @@ void PdfAdjustDialog::DoIt(VirtMouseEvent*) {
     }
 }
 
-DropDown* PdfAdjustDialog::AddOptions(Str label, StrVec& items) {
+DropDown* PdfToolDialog::AddOptions(Str label, StrVec& items) {
     auto* row = AddLine(label);
     auto* dd = new DropDown();
     DropDown::CreateArgs args;

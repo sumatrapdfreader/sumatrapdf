@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/Dict.h"
 #include "base/UITask.h"
 #include "gui/Dpi.h"
 #include "base/File.h"
@@ -94,10 +95,9 @@ Str PageRangeHint() {
     return StrL("Ranges: 2, 5-7, 13-");
 }
 
-// Parse delete page ranges like "1,3-8,13-N" where N means last page.
-// Returns a sorted list of unique 1-based page numbers to delete.
-// Returns false if the syntax is invalid or any page is out of range.
-bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete) {
+// "3,1-2,3,5-N" in the order given, including repeats. Dialogs can check
+// the syntax and bounds without expanding every range on each keystroke.
+static bool ParsePdfRange(Str s, int pageCount, Vec<int>* pages) {
     if (len(s) == 0) {
         return false;
     }
@@ -136,8 +136,10 @@ bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete) {
             if (start < 1 || start > pageCount || end < 1 || end > pageCount || start > end) {
                 return false;
             }
-            for (int i = start; i <= end; i++) {
-                VecAppend(pagesToDelete, i);
+            if (pages) {
+                for (int i = start; i <= end; i++) {
+                    VecAppend(*pages, i);
+                }
             }
         } else {
             // single page
@@ -150,10 +152,21 @@ bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete) {
             if (page < 1 || page > pageCount) {
                 return false;
             }
-            VecAppend(pagesToDelete, page);
+            if (pages) {
+                VecAppend(*pages, page);
+            }
         }
     }
-    if (len(pagesToDelete) == 0) {
+    return true;
+}
+
+bool ParsePdfPageOrder(Str s, int pageCount, Vec<int>& pages) {
+    return ParsePdfRange(s, pageCount, &pages);
+}
+
+// Return a sorted list of unique 1-based page numbers.
+bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete) {
+    if (!ParsePdfPageOrder(s, pageCount, pagesToDelete)) {
         return false;
     }
     // sort and deduplicate
@@ -1322,6 +1335,409 @@ PdfToolJob* NewPdfAdjustJob(EngineBase* engine, const Vec<int>& pages, PdfPageAd
     job->engine = engine;
     job->pages = pages;
     job->adjustment = adjustment;
+    return job;
+}
+
+// Named paper sizes and custom dimensions in displayed points.
+bool ParsePdfLayoutSize(Str value, bool landscape, SizeF& size) {
+    str::TrimWsBoth(value);
+    constexpr float mm = 72.f / 25.4f;
+    if (str::EqI(value, StrL("a4"))) {
+        size = {210 * mm, 297 * mm};
+    } else if (str::EqI(value, StrL("a3"))) {
+        size = {297 * mm, 420 * mm};
+    } else if (str::EqI(value, StrL("a5"))) {
+        size = {148 * mm, 210 * mm};
+    } else if (str::EqI(value, StrL("letter"))) {
+        size = {612, 792};
+    } else if (str::EqI(value, StrL("legal"))) {
+        size = {612, 1008};
+    } else if (len(value)) {
+        char* end = nullptr;
+        float width = strtof(CStrTemp(value), &end);
+        if (*end != 'x' && *end != 'X') {
+            return false;
+        }
+        float height = strtof(end + 1, &end);
+        Str suffix(end);
+        float unit = 1;
+        if (str::EqI(suffix, StrL("mm"))) {
+            unit = mm;
+        } else if (str::EqI(suffix, StrL("cm"))) {
+            unit = 10 * mm;
+        } else if (str::EqI(suffix, StrL("in"))) {
+            unit = 72;
+        } else if (len(suffix) && !str::EqI(suffix, StrL("pt"))) {
+            return false;
+        }
+        size = {width * unit, height * unit};
+    } else {
+        return false;
+    }
+    if (landscape && size.dy > size.dx) {
+        std::swap(size.dx, size.dy);
+    }
+    return size.dx >= 1 && size.dy >= 1 && size.dx <= 14400 && size.dy <= 14400;
+}
+
+// A sheet has two sides. Work inwards from the covers, padding the end
+// of the document with blank pages to a multiple of four.
+static void BookletCells(const Vec<int>& pages, bool rtl, Vec<int>& cells) {
+    int count = (len(pages) + 3) / 4 * 4;
+    for (int i = 0; i < count / 2; i++) {
+        int nearPage = i < len(pages) ? pages[i] : 0;
+        int farIndex = count - i - 1;
+        int farPage = farIndex < len(pages) ? pages[farIndex] : 0;
+        bool nearLeft = (i % 2 == 1) != rtl;
+        VecAppend(cells, nearLeft ? nearPage : farPage);
+        VecAppend(cells, nearLeft ? farPage : nearPage);
+    }
+}
+
+bool SetPdfSheetGrid(PdfSheetLayout& sheet, bool booklet, int perSheet) {
+    sheet.columns = booklet ? 2 : (int)sqrt((double)perSheet);
+    sheet.rows = perSheet / sheet.columns;
+    if (!booklet && sheet.size.dx > sheet.size.dy) {
+        std::swap(sheet.columns, sheet.rows);
+    }
+    return 2 * sheet.margin + (sheet.columns - 1) * sheet.gutter < sheet.size.dx &&
+           2 * sheet.margin + (sheet.rows - 1) * sheet.gutter < sheet.size.dy;
+}
+
+void PdfSheetCells(const PdfSheetLayout& sheet, const Vec<int>& pages, bool booklet, bool column, bool rtl,
+                   Vec<int>& cells) {
+    int perSheet = sheet.columns * sheet.rows;
+    if (booklet) {
+        BookletCells(pages, rtl, cells);
+    } else {
+        VecAppendBlanks(cells, ((len(pages) + perSheet - 1) / perSheet) * perSheet);
+        for (int i = 0; i < len(pages); i++) {
+            int k = i % perSheet;
+            int row = column ? k % sheet.rows : k / sheet.columns;
+            int col = column ? k / sheet.rows : k % sheet.columns;
+            if (rtl) {
+                col = sheet.columns - 1 - col;
+            }
+            cells[i - k + row * sheet.columns + col] = pages[i];
+        }
+    }
+}
+
+static TempStr MatchLabelTemp(EngineBase* engine, int page) {
+    TempStr key = str::DupTemp(engine->GetPageLabelTemp(page));
+    str::TrimWSInPlace(key, str::TrimOpt::Both);
+    str::Builder folded;
+    for (int i = 0; i < len(key);) {
+        char bytes[4];
+        int n = 0;
+        str::Utf8Encode(bytes, n, FoldCaseRune(Utf8CodepointNext(key, i)));
+        folded.Append(Str(bytes, n));
+    }
+    return ToStrTemp(folded);
+}
+
+// Queue equal labels in page order. A revised page may only be used once.
+void PlanPdfReplacements(EngineBase* base, EngineBase* revised, bool byIndex, bool append, Vec<PdfReplacement>& plan) {
+    int count = revised->PageCount();
+    Vec<int> next;
+    VecAppendBlanks(next, count + 1);
+    dict::StrToInt first;
+    EngineMupdfIncludeCustomPageLabels(revised);
+    if (!byIndex) {
+        EngineMupdfIncludeCustomPageLabels(base);
+        for (int i = count; i > 0; i--) {
+            AutoArenaSavepoint scratch;
+            Str label = MatchLabelTemp(revised, i);
+            if (len(label)) {
+                first.Remove(label, &next[i]);
+                first.Insert(label, i);
+            }
+        }
+    }
+    Vec<u8> used;
+    VecAppendBlanks(used, count + 1);
+    for (int i = 1; i <= base->PageCount(); i++) {
+        int j = 0;
+        if (byIndex) {
+            if (i > count) {
+                break;
+            }
+            j = i;
+        } else {
+            AutoArenaSavepoint scratch;
+            Str label = MatchLabelTemp(base, i);
+            if (!first.Remove(label, &j)) {
+                continue;
+            }
+            if (next[j]) {
+                first.Insert(label, next[j]);
+            }
+        }
+        used[j] = 1;
+        VecAppend(plan, PdfReplacement{i, j, revised->GetPageLabelTemp(j)});
+    }
+    if (append) {
+        for (int j = 1; j <= count; j++) {
+            if (!used[j]) {
+                VecAppend(plan, PdfReplacement{0, j, revised->GetPageLabelTemp(j)});
+            }
+        }
+    }
+}
+
+Str PdfLayoutTitle(int cmdId) {
+    switch (cmdId) {
+        case CmdPdfNup:
+            return Tr("Multiple Pages per Sheet");
+        case CmdPdfBooklet:
+            return Tr("Create Booklet");
+        case CmdPdfResizePages:
+            return Tr("Resize Pages");
+        case CmdPdfAddMargins:
+            return Tr("Add Margins");
+        case CmdPdfReplacePages:
+            return Tr("Replace Pages from PDF");
+    }
+    return {};
+}
+
+void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
+    field.label = label;
+    field.text = text;
+    field.note = note;
+    rows[n++] = &field;
+}
+
+void PdfLayoutForm::Init(int cmd, EngineBase* engine) {
+    cmdId = cmd;
+    encrypted = EngineMupdfIsEncrypted(engine);
+    if (cmd == CmdPdfReplacePages) {
+        Add(revised, Tr("Revised"));
+        Add(match, Tr("Match by"));
+        match.choices.Append(Tr("Page label"));
+        match.choices.Append(Tr("Page number"));
+        Add(unmatched, Tr("Extra pages"));
+        unmatched.choices.Append(Tr("Ignore"));
+        unmatched.choices.Append(Tr("Append at the end"));
+        return;
+    }
+    Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHint());
+    if (cmd == CmdPdfAddMargins) {
+        Add(left, Tr("Left"), StrL("18"), StrL("pt"));
+        Add(top, Tr("Top"), StrL("18"), StrL("pt"));
+        Add(right, Tr("Right"), StrL("18"), StrL("pt"));
+        Add(bottom, Tr("Bottom"), StrL("18"), StrL("pt"));
+        Add(fit, Tr("Content"));
+        fit.choices.Append(Tr("Keep specified margins"));
+        fit.choices.Append(Tr("Center on page"));
+        return;
+    }
+    Add(paper, Tr("Paper"), StrL("A4"), StrL("A3, A4, A5, Letter, Legal, 210x297mm"));
+    if (cmd != CmdPdfBooklet) {
+        Add(orientation, Tr("Layout"));
+        orientation.choices.Append(Tr("As specified"));
+        orientation.choices.Append(Tr("Landscape"));
+    }
+    if (cmd == CmdPdfResizePages) {
+        Add(fit, Tr("Content"));
+        fit.choices.Append(Tr("Scale to fit"));
+        fit.choices.Append(Tr("Center at original size"));
+        return;
+    }
+    if (cmd == CmdPdfNup) {
+        Add(count, Tr("Per sheet"));
+        for (int value : {2, 4, 6, 9, 16}) {
+            count.choices.Append(fmt("%d", value));
+        }
+        count.sel = 1;
+        Add(order, Tr("Order"));
+        order.choices.Append(Tr("By row"));
+        order.choices.Append(Tr("By column"));
+        order.choices.Append(Tr("Right to left"));
+        Add(rotation, Tr("Rotation"));
+        rotation.choices.Append(Tr("Rotate to fit"));
+        rotation.choices.Append(Tr("Keep orientation"));
+    } else {
+        Add(order, Tr("Binding"));
+        order.choices.Append(Tr("Left edge"));
+        order.choices.Append(Tr("Right edge"));
+    }
+    Add(margin, Tr("Margin"), StrL("24"), StrL("pt"));
+    Add(gap, Tr("Gutter"), StrL("12"), StrL("pt"));
+}
+
+Str PdfLayoutForm::Hint() const {
+    if (encrypted && (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet)) {
+        return Tr("The new PDF will be unencrypted.");
+    }
+    switch (cmdId) {
+        case CmdPdfBooklet:
+            return Tr("Print double-sided, flip on short edge.");
+        case CmdPdfNup:
+            return Tr("Pages are placed in the order entered.");
+        case CmdPdfResizePages:
+            return fit.sel ? Tr("Larger content may be clipped.") : Tr("Preserves proportions.");
+        case CmdPdfAddMargins:
+            return Tr("72 points = 1 inch");
+        case CmdPdfReplacePages:
+            return Tr("Unmatched original pages are kept.");
+    }
+    return {};
+}
+
+struct PdfLayoutJob : PdfToolJob {
+    EngineBase* engine = nullptr;
+    EngineBase* revision = nullptr;
+    Str src, revised;
+    Vec<int> pages, cells;
+    PdfSheetLayout sheet;
+    PdfPageResize resize;
+    bool byIndex = false;
+    bool append = false;
+
+    ~PdfLayoutJob() override {
+        SafeEngineRelease(&engine);
+        SafeEngineRelease(&revision);
+        str::Free(src);
+        str::Free(revised);
+    }
+
+    int Fail(Str msg) {
+        str::ReplaceWithCopy(&failMsg, msg);
+        return 1;
+    }
+
+    int Run() override {
+        if (file::Exists(destPath) || path::IsSame(src, destPath) ||
+            (len(revised) && path::IsSame(revised, destPath))) {
+            return Fail(Tr("Choose a new file name for the output PDF."));
+        }
+        if (!len(cells) && !len(revised)) {
+            return EngineMupdfResizePages(engine, pages, resize, destPath) ? 0 : 1;
+        }
+        TempStr tmp;
+        Str path = PdfToolInputTemp(engine, src, &tmp);
+        if (!len(path)) {
+            return 1;
+        }
+        tmpPath = str::Dup(tmp);
+        PdfMergeSource base{path, EngineMupdfToolPasswordTemp(engine, src)};
+        if (len(cells)) {
+            return EngineMupdfImpose(base, cells, sheet, destPath) ? 0 : 1;
+        }
+        // Load custom labels on private copies so the toolbar's page labels don't change.
+        EngineBase* a = engine->Clone();
+        EngineBase* b = revision ? revision->Clone() : CreateEngineMupdfFromFile(revised, FileType::PDF, 96);
+        defer {
+            SafeEngineRelease(&a);
+            SafeEngineRelease(&b);
+        };
+        if (!a || !b || !EngineMupdfIsPdf(b)) {
+            return Fail(Tr("Could not read the PDFs. Open password-protected files first."));
+        }
+        Vec<PdfReplacement> plan;
+        PlanPdfReplacements(a, b, byIndex, append, plan);
+        if (!len(plan)) {
+            return Fail(Tr("No matching pages. Try matching by page number."));
+        }
+        TempStr tmpRevision;
+        Str input = PdfToolInputTemp(revision, revised, &tmpRevision);
+        defer {
+            if (len(tmpRevision)) {
+                file::Delete(tmpRevision);
+            }
+        };
+        PdfMergeSource other{input, EngineMupdfToolPasswordTemp(revision, revised)};
+        return len(input) && EngineMupdfReplacePages(base, other, plan, destPath) ? 0 : 1;
+    }
+};
+
+static bool LayoutPoints(Str text, float& value) {
+    str::TrimWsBoth(text);
+    return !str::IsNull(str::Parse(text, "%f%$", &value)) && value >= 0 && value <= 14400;
+}
+
+// Empty means valid. Collect the parsed options only when starting the job.
+Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save) {
+    if (!len(dest) || str::EqI(src, dest) || str::EqI(revised.text, dest)) {
+        return Tr("Choose a new output file.");
+    }
+    if (cmdId == CmdPdfReplacePages) {
+        if (!len(revised.text) || str::EqI(revised.text, src)) {
+            return Tr("Choose a revised PDF.");
+        }
+        if (save) {
+            save->revised = str::Dup(revised.text);
+            save->byIndex = match.sel == 1;
+            save->append = unmatched.sel == 1;
+        }
+        return {};
+    }
+    bool booklet = cmdId == CmdPdfBooklet;
+    bool impose = booklet || cmdId == CmdPdfNup;
+    Vec<int> selected;
+    bool valid;
+    if (!save) {
+        valid = ParsePdfRange(pages.text, pageCount, nullptr);
+    } else if (impose) {
+        valid = ParsePdfPageOrder(pages.text, pageCount, selected);
+    } else {
+        valid = ParseDeletePages(pages.text, pageCount, selected);
+    }
+    if (!valid) {
+        return Tr("Invalid page range.");
+    }
+    PdfPageResize resize;
+    if (cmdId == CmdPdfAddMargins) {
+        if (!LayoutPoints(left.text, resize.left) || !LayoutPoints(top.text, resize.top) ||
+            !LayoutPoints(right.text, resize.right) || !LayoutPoints(bottom.text, resize.bottom) ||
+            resize.left + resize.top + resize.right + resize.bottom == 0) {
+            return Tr("Check margins. At least one must be positive.");
+        }
+    } else if (!ParsePdfLayoutSize(paper.text, booklet || orientation.sel == 1, resize.size)) {
+        return Tr("Invalid paper size.");
+    }
+    if (impose) {
+        PdfSheetLayout sheet;
+        sheet.size = resize.size;
+        sheet.autoRotate = !booklet && rotation.sel == 0;
+        int perSheet = booklet ? 2 : ParseInt(count.choices[count.sel]);
+        if (!LayoutPoints(margin.text, sheet.margin) || !LayoutPoints(gap.text, sheet.gutter) ||
+            !SetPdfSheetGrid(sheet, booklet, perSheet)) {
+            return Tr("Check the margin and gutter.");
+        }
+        if (save) {
+            save->sheet = sheet;
+            PdfSheetCells(sheet, selected, booklet, order.sel == 1, order.sel == (booklet ? 1 : 2), save->cells);
+        }
+    } else if (save) {
+        resize.center = fit.sel == 1;
+        save->resize = resize;
+        save->pages = selected;
+    }
+    return {};
+}
+
+PdfToolJob* PdfLayoutForm::NewJob(EngineBase* engine, Str src, Str dest) {
+    if (!engine || !EngineMupdfIsPdf(engine)) {
+        return nullptr;
+    }
+    auto* job = new PdfLayoutJob();
+    if (len(Validate(engine->PageCount(), src, dest, job))) {
+        delete job;
+        return nullptr;
+    }
+    InitJob(job, StrL("PdfLayout"), dest, Tr("Couldn't save the PDF."), PdfLayoutTitle(cmdId));
+    engine->AddRef();
+    job->engine = engine;
+    job->src = str::Dup(src);
+    if (len(job->revised)) {
+        auto* tab = FindTabByFilePath(job->revised);
+        if (tab && tab->GetEngine()) {
+            job->revision = tab->GetEngine();
+            job->revision->AddRef();
+        }
+    }
     return job;
 }
 

@@ -470,8 +470,13 @@ enum {
     CmdConfigureEnforcedSettings = 666,
     CmdDeleteSelectedPdfBookmarks = 667,
     CmdDeleteAllPdfBookmarks = 668,
+    CmdPdfNup = 669,
+    CmdPdfBooklet = 670,
+    CmdPdfResizePages = 671,
+    CmdPdfAddMargins = 672,
+    CmdPdfReplacePages = 673,
 
-    CmdLast = 668,
+    CmdLast = 673,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

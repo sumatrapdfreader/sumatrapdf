@@ -148,6 +148,7 @@ enum class PdfToolKind {
     ConvertCajToPdf,
     Watermark,
     PageNumbers,
+    Layout,
     AdjustPages,
     SearchablePdf,
     RecognizePages,
@@ -257,7 +258,13 @@ enum class MergeInsertAt {
     AfterPage,
 };
 
+struct LayoutControls : PdfLayoutForm {
+    gpui::InputState* edits[dimofi(rows)]{};
+    DialogSelect drops[dimofi(rows)];
+};
+
 struct PdfToolDlg {
+    LayoutControls* layout = nullptr;
     MainWindow* win = nullptr;
     bool visible = false;
     PdfToolKind kind = PdfToolKind::Bake;
@@ -422,6 +429,7 @@ struct PdfToolView {
     static void OnAction(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnCancel(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnBrowse(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
+    static void OnBrowseRevision(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnUseNewNames(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnPagesMode(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t mode);
     static void OnMergeAdd(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
@@ -496,6 +504,8 @@ static Str ToolTitleFor(PdfToolKind kind) {
             return Tr("Add Watermark");
         case PdfToolKind::PageNumbers:
             return Tr("Add Page Numbers");
+        case PdfToolKind::Layout:
+            return PdfLayoutTitle(gTool.layout->cmdId);
         case PdfToolKind::AdjustPages:
             return Tr("Adjust PDF Pages");
         case PdfToolKind::SearchablePdf:
@@ -553,6 +563,20 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::Watermark>;
         case PdfToolKind::PageNumbers:
             return ToolTitleOf<PdfToolKind::PageNumbers>;
+        case PdfToolKind::Layout:
+            switch (gTool.layout->cmdId) {
+                case CmdPdfNup:
+                    return [] { return PdfLayoutTitle(CmdPdfNup); };
+                case CmdPdfBooklet:
+                    return [] { return PdfLayoutTitle(CmdPdfBooklet); };
+                case CmdPdfResizePages:
+                    return [] { return PdfLayoutTitle(CmdPdfResizePages); };
+                case CmdPdfAddMargins:
+                    return [] { return PdfLayoutTitle(CmdPdfAddMargins); };
+                case CmdPdfReplacePages:
+                    return [] { return PdfLayoutTitle(CmdPdfReplacePages); };
+            }
+            break;
         case PdfToolKind::AdjustPages:
             return ToolTitleOf<PdfToolKind::AdjustPages>;
         case PdfToolKind::SearchablePdf:
@@ -585,6 +609,7 @@ static Str ToolActionText() {
             return ExistingImageCount() > 0 ? Tr("Overwrite") : Tr("Convert");
         case PdfToolKind::SaveSelectionAsImage:
             return Tr("Save");
+        case PdfToolKind::Layout:
         case PdfToolKind::AdjustPages:
         case PdfToolKind::SearchablePdf:
             return Tr("Save PDF");
@@ -706,6 +731,14 @@ static void FreeToolState(gp::Window* toolWin) {
     };
     for (auto* edit : edits) {
         dropEdit(edit);
+    }
+    if (auto* form = gTool.layout) {
+        for (int i = 0; i < form->n; i++) {
+            dropEdit(form->edits[i]);
+            form->drops[i].Free();
+        }
+        delete form;
+        gTool.layout = nullptr;
     }
     for (auto* edit : gTool.ocrReportEdits) {
         dropEdit(edit);
@@ -2578,6 +2611,18 @@ static void PdfOcrDoIt() {
 }
 
 // orig's UpdateButton(): what makes the action button clickable
+static Str LayoutError() {
+    auto* form = gTool.layout;
+    for (int i = 0; i < form->n; i++) {
+        if (form->edits[i]) {
+            form->rows[i]->text = InputTextTemp(form->edits[i]);
+        } else {
+            form->rows[i]->sel = std::max(0, form->drops[i].sel);
+        }
+    }
+    return form->Validate(gTool.pageCount, gTool.srcPath, DestPathTemp());
+}
+
 static bool ActionEnabled() {
     if (IsInPlaceOcr(gTool.kind)) {
         Vec<int> pages;
@@ -2589,6 +2634,9 @@ static bool ActionEnabled() {
     }
     if (gTool.job || len(DestPathTemp()) == 0) {
         return false;
+    }
+    if (gTool.layout) {
+        return ToolSrcDm() && !len(LayoutError());
     }
     if (gTool.kind == PdfToolKind::ExtractText && gTool.extractOcr &&
         (!CanRecognizePages(ToolSrcTab()) || path::IsSame(gTool.srcPath, DestPathTemp()))) {
@@ -2712,6 +2760,16 @@ static void PdfToolDoIt() {
         case PdfToolKind::PageNumbers:
             PdfStampDoIt();
             break;
+        case PdfToolKind::Layout: {
+            auto* dm = ToolSrcDm();
+            if (dm) {
+                auto* job = gTool.layout->NewJob(dm->GetEngine(), gTool.srcPath, DestPathTemp());
+                if (job) {
+                    RunToolJob(job);
+                }
+            }
+            break;
+        }
         case PdfToolKind::AdjustPages:
             PdfAdjustDoIt();
             break;
@@ -2775,7 +2833,7 @@ void PdfToolView::OnInput(PdfToolView*, gp::Ctx* cx, const gp::InputEvent* ev) {
         gp::Notify(cx);
         return;
     }
-    if (gTool.kind == PdfToolKind::AdjustPages || gTool.kind == PdfToolKind::SearchablePdf ||
+    if (gTool.layout || gTool.kind == PdfToolKind::AdjustPages || gTool.kind == PdfToolKind::SearchablePdf ||
         IsInPlaceOcr(gTool.kind)) {
         gp::Notify(cx);
     }
@@ -3353,6 +3411,33 @@ void PdfToolView::OnUseNewNames(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*
     ToolWindowInvalidate(gTool.dlgTw);
 }
 
+static bool IsReplacementDialog(PdfToolDlg* tool) {
+    return (tool == &gMainTool || IsWinTool(tool)) && tool->visible && tool->layout &&
+           tool->layout->cmdId == CmdPdfReplacePages && IsMainWindowValidAndNotClosing(tool->win);
+}
+
+static void OnRevisionPicked(PdfToolDlg* tool, Str path) {
+    if (IsReplacementDialog(tool) && len(path)) {
+        gp::InputSetValue(tool->layout->edits[0], ToGpui(path));
+        AppShellInvalidate(tool->win);
+        ToolWindowInvalidate(tool->dlgTw);
+    }
+}
+
+static void PickRevision(PdfToolDlg* tool) {
+    if (!IsReplacementDialog(tool)) {
+        return;
+    }
+    Str filter = StrL("PDF documents\1*.pdf\1");
+    if (!AppShellPickFileAsync(tool->win, Tr("Open"), filter, MkFunc1(OnRevisionPicked, tool))) {
+        OnRevisionPicked(tool, AppShellPromptForPathTemp(tool->win, Tr("Open"), filter));
+    }
+}
+
+void PdfToolView::OnBrowseRevision(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    uitask::Post(MkFunc0(PickRevision, ToolForCx(cx)), "PickRevision");
+}
+
 void PdfToolView::OnBrowse(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
     ToolScope scope(ToolForCx(cx));
     gp::Notify(cx);
@@ -3493,6 +3578,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfwatermark";
         case PdfToolKind::PageNumbers:
             return "pdfpagenumbers";
+        case PdfToolKind::Layout:
+            return "pdflayout";
         case PdfToolKind::AdjustPages:
             return "pdfadjustpages";
         case PdfToolKind::SearchablePdf:
@@ -3509,7 +3596,7 @@ static const char* ToolWindowName(PdfToolKind kind) {
 
 // orig's CreateToolDialog + AddPathRow + AddDestRow: every tool dialog starts
 // with the source path and a destination seeded with a unique file name
-static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str defExt) {
+static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str defExt, int layoutCmd = 0) {
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     if (!tab) {
         return false;
@@ -3534,6 +3621,20 @@ static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str
     gTool.srcPath = str::Dup(tab->filePath);
     gTool.browseExt = str::Dup(defExt);
     gTool.pageCount = win->ctrl ? win->ctrl->PageCount() : 0;
+    if (kind == PdfToolKind::Layout) {
+        auto* form = new LayoutControls();
+        gTool.layout = form;
+        form->Init(layoutCmd, tab->GetEngine());
+        for (int i = 0; i < form->n; i++) {
+            auto* field = form->rows[i];
+            if (len(field->choices)) {
+                form->drops[i].Init(win->gpuiWin ? win->gpuiWin->app : nullptr);
+                form->drops[i].SetItems(field->choices, field->sel);
+            } else {
+                form->edits[i] = NewInput(win, field->text);
+            }
+        }
+    }
     gTool.pagesMode = PagesMode::All;
     gTool.destEdit = NewInput(win, destPath);
     gTool.pagesEdit = nullptr;
@@ -3780,6 +3881,17 @@ static void ShowPdfStampDialog(MainWindow* win, PdfToolKind kind) {
         gTool.ddPosition.SetItems(items, 0);
     }
     AppShellInvalidate(win);
+}
+
+void ShowPdfLayoutDialog(MainWindow* win, int cmdId) {
+    ToolScope scope;
+    if (!CanShowToolDialog(win, true) || !CanAccessDisk() || OS_WASM) {
+        return;
+    }
+    auto dest = MakeUniqueFilePathTemp(win->CurrentTab()->filePath);
+    if (StartToolDialog(win, PdfToolKind::Layout, dest, StrL(".pdf"), cmdId)) {
+        AppShellInvalidate(win);
+    }
 }
 
 void ShowPdfWatermarkDialog(MainWindow* win) {
@@ -5141,6 +5253,36 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                 }
             }
             break;
+        case PdfToolKind::Layout: {
+            auto* form = gTool.layout;
+            for (int i = 0; i < form->n; i++) {
+                auto* field = form->rows[i];
+                auto* line = ToolLine(cx, field->label);
+                Str id = fmt("pdftool-layout-%d", i);
+                if (form->edits[i]) {
+                    line->Child(ToolLineInput(cx, GpuiDup(cx->a, id), form->edits[i]));
+                } else {
+                    line->Child(gp::Div(cx->a)
+                                    ->W(kCompressQualityDx)
+                                    ->Shrink0()
+                                    ->Child(form->drops[i].Build(cx, id, kCompressQualityDx)));
+                }
+                if (len(field->note)) {
+                    line->Child(ToolMeta(cx, field->note, true));
+                }
+                if (field == &form->revised) {
+                    line->Child(DlgGhostButton(cx, GStrL("pdftool-revised"), Tr("Browse..."),
+                                               gp::ListenTo(gToolView, &PdfToolView::OnBrowseRevision)));
+                }
+                col->Child(line);
+                nLines++;
+            }
+            hint = LayoutError();
+            if (!len(hint)) {
+                hint = form->Hint();
+            }
+            break;
+        }
         case PdfToolKind::AdjustPages: {
             col->Child(ToolPagesLine(cx, true));
             AddAdjustControls(col, cx);
@@ -5198,6 +5340,9 @@ static void PdfToolFocusFirst(gp::Ctx* cx) {
     }
     gTool.wantFocus = false;
     gp::InputState* focusOn = gTool.focusPages && gTool.pagesEdit ? gTool.pagesEdit : gTool.destEdit;
+    if (gTool.layout) {
+        focusOn = gTool.layout->edits[0];
+    }
     if (gTool.kind == PdfToolKind::Encrypt) {
         focusOn = gTool.passwordEdit;
     }
@@ -5236,6 +5381,15 @@ static gp::El* PdfToolBuildCurrent(MainWindow* win, gp::Ctx* cx) {
     }
     if (gTool.kind == PdfToolKind::PageNumbers) {
         gTool.ddPosition.PollChanged(cx->app);
+    }
+    if (auto* form = gTool.layout) {
+        for (int i = 0; i < form->n; i++) {
+            if (form->edits[i]) {
+                form->edits[i]->onChange = gp::ListenTo(gToolView, &PdfToolView::OnInput);
+            } else {
+                form->drops[i].PollChanged(cx->app);
+            }
+        }
     }
     if (gTool.kind == PdfToolKind::AdjustPages) {
         gTool.ddFlip.PollChanged(cx->app);

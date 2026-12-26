@@ -1121,6 +1121,11 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdInsertPdfPages && !HasPermission(Perm::DiskAccess)) {
         return CommandVisibility::Hide;
     }
+    if (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet || cmdId == CmdPdfResizePages || cmdId == CmdPdfAddMargins ||
+        cmdId == CmdPdfReplacePages) {
+        return ctx.isPdf && HasPermission(Perm::DiskAccess) && !OS_WASM ? CommandVisibility::Show
+                                                                        : CommandVisibility::Hide;
+    }
     if (cmdId == CmdAdjustPdfPages) {
         return ctx.isPdf && HasPermission(Perm::DiskAccess) ? CommandVisibility::Show : CommandVisibility::Hide;
     }

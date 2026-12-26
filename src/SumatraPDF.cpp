@@ -10800,7 +10800,7 @@ static TempStr PickImageFilePathTemp(HWND hwnd) {
     return ToUtf8Temp(pathW);
 }
 
-static TempStr PickPdfFilePathTemp(HWND hwnd) {
+TempStr PickPdfFilePathTemp(HWND hwnd) {
     WCHAR pathW[MAX_PATH + 1]{};
     TempStr filter = fmt("%s\1*.pdf\1%s\1*.*\1", Tr("PDF documents"), Tr("All files"));
     str::TransCharsInPlace(filter, StrL("\1"), StrL("\0"));
@@ -12433,6 +12433,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdPdfCompress:
             ShowPdfCompressDialog(win);
+            break;
+
+        case CmdPdfNup:
+        case CmdPdfBooklet:
+        case CmdPdfResizePages:
+        case CmdPdfAddMargins:
+        case CmdPdfReplacePages:
+            ShowPdfLayoutDialog(win, cmdId);
             break;
 
         case CmdAdjustPdfPages:

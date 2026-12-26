@@ -6,7 +6,7 @@ import { assemblePdf, EXE, loadPng, pngPixel, runStandalone, tmpPath } from "./u
 
 // Inherited resources, a nonzero crop origin, an outline pointing at the
 // first page and a square on that page.
-function pdf(
+export function pdf(
   texts: string[],
   labels: string[],
   width = 200,
@@ -41,11 +41,11 @@ function cli(args: string[], expected = 0) {
   return JSON.parse(r.stdout.toString());
 }
 
-function pageText(path: string) {
+export function pageText(path: string): string[] {
   return cli(["text", path]).pages.map((p: any) => p.text.trim().replace(/\s+/g, " "));
 }
 
-function size(path: string, w: number, h: number) {
+export function size(path: string, w: number, h: number) {
   const { width, height } = cli(["info", path]).pageSize;
   assert.ok(Math.abs(width - w) < 0.2 && Math.abs(height - h) < 0.2, JSON.stringify({ path, width, height, w, h }));
 }

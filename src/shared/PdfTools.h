@@ -47,6 +47,7 @@ void ShowPdfRemovePermissionsDialog(MainWindow* win);
 void ShowPdfWatermarkDialog(MainWindow* win);
 void ShowPdfPageNumbersDialog(MainWindow* win);
 void ShowPdfAdjustDialog(MainWindow* win);
+void ShowPdfLayoutDialog(MainWindow* win, int cmdId);
 void ShowSearchablePdfDialog(MainWindow* win);
 void CopyScannedRegionText(MainWindow* win, Str language);
 bool HasScannedRegionText(MainWindow* win);

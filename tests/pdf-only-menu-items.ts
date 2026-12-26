@@ -8,6 +8,8 @@ import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { cmdId, EXE, runStandalone } from "./util.ts";
 import { sendCommandSync, waitForFrame } from "./win-automation.ts";
 
+const kLayoutCmds = ["CmdPdfNup", "CmdPdfBooklet", "CmdPdfResizePages", "CmdPdfAddMargins", "CmdPdfReplacePages"];
+
 const kPdfCmds = [
   "CmdPdfShowInfo",
   "CmdPdfCompress",
@@ -15,10 +17,11 @@ const kPdfCmds = [
   "CmdPdfEncrypt",
   "CmdPdfWatermark",
   "CmdPdfAddPageNumbers",
+  ...kLayoutCmds,
 ];
 
-async function vis(client: { request: Function }, cmd: string): Promise<string> {
-  const res = await client.request(ControlCommand.TestCommandVisibility, [cmd, "menu"]);
+async function vis(client: { request: Function }, cmd: string, surface = "menu"): Promise<string> {
+  const res = await client.request(ControlCommand.TestCommandVisibility, [cmd, surface]);
   const raw = String(res[1] ?? "");
   if (res[0] !== 0) {
     throw new Error(`pdf-only-menu-items: ${cmd}: ${raw.trim()}`);
@@ -37,6 +40,13 @@ export async function testit(): Promise<void> {
         const shown = [];
         for (const cmd of kPdfCmds) {
           const v = await vis(client, cmd);
+          if (kLayoutCmds.includes(cmd)) {
+            const palette = await vis(client, cmd, "palette");
+            const expected = type === "pdf" ? "show" : "hide";
+            if (v !== expected || palette !== expected) {
+              throw new Error(`pdf-only-menu-items: ${type} ${cmd} menu=${v} palette=${palette}, want ${expected}`);
+            }
+          }
           if (v === "show") {
             shown.push(cmd);
           }

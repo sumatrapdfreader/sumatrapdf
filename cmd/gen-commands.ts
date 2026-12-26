@@ -482,6 +482,11 @@ const commandsRaw = [
     "CmdConfigureEnforcedSettings", "Configure Enforced Settings...",
     "CmdDeleteSelectedPdfBookmarks", "Delete Selected Bookmarks...",
     "CmdDeleteAllPdfBookmarks", "Delete All Bookmarks...",
+    "CmdPdfNup", "Multiple PDF Pages per Sheet...",
+    "CmdPdfBooklet", "Create PDF Booklet...",
+    "CmdPdfResizePages", "Resize PDF Pages...",
+    "CmdPdfAddMargins", "Add PDF Margins...",
+    "CmdPdfReplacePages", "Replace Pages from PDF...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
@@ -494,6 +499,7 @@ export const commandAltDescs: [string, string][] = [
     ["CmdNavigateFilesInFolder", "Browse Files In Folder..."],
     ["CmdAdvancedSettings", "Advanced Options..."],
     ["CmdRecognizeTextOnPage", "OCR This Page"],
+    ["CmdPdfNup", "N-up..."],
 ];
 
 // Commands that switch something on and off. They take an optional bool

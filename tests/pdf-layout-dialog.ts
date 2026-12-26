@@ -1,0 +1,81 @@
+// Exercise the real edit controls, Enter and the background save in both apps.
+// Run: bun tests/pdf-layout-dialog.ts [--no-build] [-ng]
+import { strict as assert } from "node:assert";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pageText, pdf, size } from "./cli-layout.ts";
+import { ControlCommand } from "./control.ts";
+import { cmdId, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { killAndWait, launchControlled, pressEnter, sendCommand, waitToolWindow } from "./win-automation.ts";
+import { enumChildWindows, getClassName, getControlText, sendText } from "./winapi.ts";
+
+async function save(cmd: string, title: string, input = "") {
+  const dir = mkdtempSync(tmpPath("layout-"));
+  const src = join(dir, "base.pdf");
+  const original = pdf(["One", "Two", "Three", "Four", "Five"], ["A", "B", "C", "D", "E"]);
+  writeFileSync(src, original);
+  if (cmd === "CmdPdfReplacePages") {
+    input = join(dir, "revision.pdf");
+    writeFileSync(input, pdf(["Updated"], ["B"]));
+  }
+  const { client, proc, frame } = await launchControlled([src]);
+  try {
+    await client.waitForRenderIdle();
+    if (USE_NG) {
+      await client.request(ControlCommand.TestInvokeCommand, [cmd]);
+      const tool = async (args: (string | number)[]) =>
+        String((await client.request(ControlCommand.TestToolWindow, args))[1] ?? "");
+      await pollUntil(
+        () => tool(["layout", "pdflayout"]),
+        (s) => s.includes("label='Cancel'"),
+        {
+          error: (s) => cmd + " never drew: " + s,
+        },
+      );
+      for (const ch of input) {
+        await tool(["input", "pdflayout", "char", ch.charCodeAt(0), 0, 0, 0]);
+      }
+      await tool(["input", "pdflayout", "key", 13, 0, 0, 0]);
+    } else {
+      sendCommand(frame, cmdId(cmd));
+      const dlg = await waitToolWindow(client, proc.pid!, "pdftool", { title });
+      assert.ok(dlg, title);
+      const edits: number[] = [];
+      enumChildWindows(dlg, (hwnd) => {
+        if (getClassName(hwnd) === "Edit") edits.push(hwnd);
+        return true;
+      });
+      const first = edits.find((h) => getControlText(h) === (cmd === "CmdPdfReplacePages" ? "" : "1-5"));
+      assert.ok(first, cmd);
+      if (input) sendText(first, input);
+      await pressEnter(first);
+    }
+    const files = await pollUntil(
+      () => readdirSync(dir).filter((f) => f.endsWith(".pdf") && !["base.pdf", "revision.pdf"].includes(f)),
+      (list) => list.length === 1 && readFileSync(join(dir, list[0]!)).includes("%%EOF"),
+      { timeoutMs: 10000, error: (list) => cmd + " failed: " + list },
+    );
+    assert.deepEqual(readFileSync(src), original);
+    return join(dir, files[0]!);
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
+export async function testit(): Promise<void> {
+  const nup = await save("CmdPdfNup", "Multiple Pages per Sheet", "5,2-3");
+  assert.deepEqual(pageText(nup), ["Five Two Three"]);
+  const booklet = await save("CmdPdfBooklet", "Create Booklet");
+  assert.deepEqual(pageText(booklet), ["One", "Two", "Three", "Four Five"]);
+  size(booklet, 841.89, 595.28);
+  size(await save("CmdPdfResizePages", "Resize Pages"), 595.28, 841.89);
+  size(await save("CmdPdfAddMargins", "Add Margins"), 236, 336);
+  const updated = await save("CmdPdfReplacePages", "Replace Pages from PDF");
+  assert.deepEqual(pageText(updated), ["One", "Updated", "Three", "Four", "Five"]);
+  console.log("pdf-layout-dialog: OK");
+}
+
+if (import.meta.main) {
+  await runStandalone(testit);
+}

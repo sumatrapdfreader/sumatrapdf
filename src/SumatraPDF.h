@@ -113,6 +113,7 @@ void CrashHandlerSetSettings(const Settings* settings);
 void InitializePolicies(bool restrict);
 bool HasPermission(Perm permission);
 bool CanAccessDisk();
+TempStr PickPdfFilePathTemp(HWND hwnd);
 TempStr AskForFolderTemp(HWND owner, Str title, Str startDir);
 bool AnnotationsAreDisabled();
 bool IsUIRtl();
