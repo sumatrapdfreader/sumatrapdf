@@ -388,8 +388,7 @@ static void BuildPopup(AnnotTextPopup* popup, Annotation* annot) {
     int maxLines = lineDy > 0 ? std::max(maxTextDy / lineDy, kMinLines) : kMinLines;
     popup->edit->idealSizeLines = std::max(kMinLines, std::min(nLines, maxLines));
     int textDy = std::min(popup->edit->GetIdealSize().dy, maxTextDy);
-    // a multi-line edit always has WS_VSCROLL; show the bar only when the
-    // comment really is taller than the card
+    // Show the scrollbar only when the comment is taller than the card.
     bool scrolls = nLines > maxLines;
     ShowScrollBar(popup->edit->hwnd, SB_VERT, scrolls);
     // the bar takes its width from the text: widen so lines wrap as counted
@@ -470,11 +469,6 @@ static bool ShowPopup(MainWindow* win, Annotation* annot, bool fromHover) {
     Edit::CreateArgs args;
     args.parent = popup->host->native;
     args.isMultiLine = true;
-    // no frame and the card's own background: this is a comment to read, not
-    // a text field to type into
-    args.withFrame = false;
-    // the themed edit draws its own border; we want bare text
-    args.noTheme = true;
     args.idealSizeLines = 6;
     args.textPadding = 0;
     args.font = popup->font;
