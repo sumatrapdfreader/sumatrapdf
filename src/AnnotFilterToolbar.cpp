@@ -1286,7 +1286,6 @@ bool AnnotFilterWindow::Create(MainWindow* mainWin) {
         args.font = GetAppFont();
         args.isRtl = IsUIRtl();
         args.withFrame = true;
-        args.noTheme = true;
         args.selectAllOnFocus = true;
         args.centerTextVert = true;
         args.marginLeft = UiEdgeDx();

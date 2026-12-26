@@ -3149,9 +3149,7 @@ static Edit* ToolbarCreateLocationEdit(MainWindow* win, PlatformFont* font, int 
     args.parent = win->hwndToolbar;
     args.font = font;
     args.isRtl = IsUIRtl();
-    // no WS_EX_CLIENTEDGE: a themed edit draws a blue bottom accent (Win11)
     args.withFrame = true;
-    args.noTheme = true;
     args.numbersOnly = true;
     args.alignRight = true;
     args.selectAllOnFocus = true;

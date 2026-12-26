@@ -667,7 +667,6 @@ struct Edit : ControlBase {
         bool isPassword = false;
         bool alignRight = false;
         bool selectAllOnFocus = false;
-        bool noTheme = false;
         Str cueText;
         Str text;
         int idealSizeLines = 1;

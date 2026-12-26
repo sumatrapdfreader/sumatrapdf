@@ -204,8 +204,10 @@ HWND Edit::Create(const CreateArgs& args) {
     if (!hwnd) {
         return nullptr;
     }
-    if (args.noTheme || createdWithFrame) {
-        // strip the Win11 CFD/fluent style so it cannot draw a blue accent
+    // Avoid the Windows 11 blue accent on framed edits. Keep the theme for
+    // scrollbars because Windows paints unthemed ones at the system DPI,
+    // leaving a gap on monitors with a higher scale.
+    if (createdWithFrame && !bit::IsMaskSet(cargs.style, (DWORD)WS_VSCROLL)) {
         SetWindowTheme(hwnd, L"", L"");
     }
     // character-based ideal/max width (needs hwnd + font for measurement)
