@@ -199,6 +199,8 @@ void ThemeApplyPlatformColors() {
     gColsRichText[kColRichBg] = ctlBg;
 
     gColsTab[kColTabText] = text;
+    gColsTab[kColTabActiveText] = ThemeActiveTabTextColor();
+    gColsTab[kColTabBarBg] = ThemeTabBarBackgroundColor();
     gColsTab[kColTabBg] = ThemeActiveTabBackgroundColor();
     gColsTab[kColTabInactiveBg] = ThemeInactiveTabBackgroundColor();
 

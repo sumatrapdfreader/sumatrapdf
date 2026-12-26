@@ -39,6 +39,8 @@ Color SysHighlightBgColor();
 Color SysHighlightTextColor();
 Color ThemeWindowDarkerTextColor();
 Color ThemeWindowControlBackgroundColor();
+Color ThemeTabBarBackgroundColor();
+Color ThemeActiveTabTextColor();
 Color ThemeActiveTabBackgroundColor();
 Color ThemeInactiveTabBackgroundColor();
 Color ThemeWindowLinkColor();

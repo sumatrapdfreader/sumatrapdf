@@ -230,7 +230,8 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     HWND hwnd = GetHwnd();
     Rect r = ctx.bounds;
     Color tabBgCol = BgColor();
-    Color textColor = TabTextColorForBackground(GetColor(kColTabText), tabBgCol);
+    Color activeText = IsSelected() ? GetColor(kColTabActiveText) : kColorUnset;
+    Color textColor = TabTextColorForBackground(GetColor(kColTabText), tabBgCol, activeText);
     if (ti->isError) {
         // a tab whose document failed to load shows its title in red, shaded
         // to stay readable on light and dark tab backgrounds
@@ -385,7 +386,7 @@ Size TabsPlusBtn::GetIdealSize() {
 void TabsPlusBtn::Paint(VirtPaintCtx& ctx) {
     Gfx* gfx = ctx.gfx;
     Rect r = ctx.bounds;
-    Color bgCol = GetColor(kColTabBg);
+    Color bgCol = GetColor(kColTabBarBg);
     if (HasFlag(vwfHovered)) {
         bgCol = AccentColor(GetColor(kColTabInactiveBg), 10);
         gfx->FillRect(r, bgCol);
@@ -889,8 +890,8 @@ HBITMAP TabsCtrl::RenderForDragging(int idx) {
     sfPage.SetTrimming(Gdiplus::StringTrimmingNone);
 
     // the drag image is the tab as it looks while selected
-    Color bgCol = GetColor(kColTabBg);
-    Color textCol = TabTextColorForBackground(GetColor(kColTabText), bgCol);
+    Color bgCol = IsSpecialColor(ti->tabColor) ? GetColor(kColTabBg) : ti->tabColor;
+    Color textCol = TabTextColorForBackground(GetColor(kColTabText), bgCol, GetColor(kColTabActiveText));
 
     SolidBrush br(GdiRgbFromColor(bgCol));
     Gdiplus::Rect gr(0, 0, r.dx, r.dy);
@@ -1361,7 +1362,7 @@ LRESULT TabsCtrl::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (clientRc.IsEmpty()) {
                 return 0;
             }
-            Color bgCol = GetColor(kColTabBg);
+            Color bgCol = GetColor(kColTabBarBg);
             if (vroot) {
                 PaintVirtTree(vroot, hdc, clientRc, bgCol);
             } else {

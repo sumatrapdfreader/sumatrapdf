@@ -429,6 +429,7 @@ import { testit as issue6737 } from "./issue-6737.ts";
 import { testit as issue6738 } from "./issue-6738.ts";
 import { testit as issue6790 } from "./issue-6790.ts";
 import { testit as issue6745 } from "./issue-6745.ts";
+import { testit as issue6747 } from "./issue-6747.ts";
 import { testit as issue6748 } from "./issue-6748.ts";
 import { testit as issue6749 } from "./issue-6749.ts";
 import { testit as issue6752 } from "./issue-6752.ts";
@@ -1508,6 +1509,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("tool-merge"),
   parallelTest("tool-grep"),
   ["issue-6745", issue6745],
+  ["issue-6747", issue6747],
   ["issue-6748", issue6748],
   ["issue-6749", issue6749],
   ["issue-6752", issue6752],

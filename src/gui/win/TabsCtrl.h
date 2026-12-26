@@ -166,9 +166,6 @@ struct TabsCtrl : VirtCtrl {
     // must not change the tabs directly: that deletes the button being clicked
     Func0 onPlusClick;
 
-    // colors: kColTab* (the unselected and hovered shades are derived from
-    // kColTabBg; a tab with a TabInfo::tabColor of its own overrides it)
-
     Size tabSize{-1, -1};
 
     TabsCtrl();

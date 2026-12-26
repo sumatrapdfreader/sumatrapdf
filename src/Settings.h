@@ -160,6 +160,12 @@ struct Theme {
     ParsedColor backgroundColor;
     // background color of toolbar, tabs, sidebars and dialogs
     ParsedColor controlBackgroundColor;
+    // background of the tab bar behind the tabs and new tab button.
+    // Defaults to ControlBackgroundColor
+    ParsedColor tabBarBackgroundColor;
+    // text color of the active tab. Leave empty to adjust TextColor for
+    // contrast against the tab background
+    ParsedColor activeTabTextColor;
     // background color of the active tab; if empty, uses
     // ControlBackgroundColor
     ParsedColor activeTabBackgroundColor;

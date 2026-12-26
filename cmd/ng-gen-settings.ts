@@ -273,6 +273,18 @@ const theme: Field[] = [
   field("BackgroundColor", Color, "", "background color of the window around the document"),
   field("ControlBackgroundColor", Color, "", "background color of toolbar, tabs, sidebars and dialogs"),
   field(
+    "TabBarBackgroundColor",
+    Color,
+    "",
+    "background of the tab bar behind the tabs and new tab button. Defaults to ControlBackgroundColor",
+  ).ver("3.7"),
+  field(
+    "ActiveTabTextColor",
+    Color,
+    "",
+    "text color of the active tab. Leave empty to adjust TextColor for contrast against the tab background",
+  ).ver("3.7"),
+  field(
     "ActiveTabBackgroundColor",
     Color,
     "",

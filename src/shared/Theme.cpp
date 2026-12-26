@@ -1092,6 +1092,16 @@ Color ThemeWindowControlBackgroundColor() {
     return ThemeControlBackgroundColor();
 }
 
+Color ThemeTabBarBackgroundColor() {
+    return gUseHighContrast ? SysWindowBgColor()
+                            : GetThemeCol(gCurrentTheme->tabBarBackgroundColor, ThemeWindowControlBackgroundColor());
+}
+
+// An unset color lets each tab choose readable text against its actual background.
+Color ThemeActiveTabTextColor() {
+    return gUseHighContrast ? kColorUnset : GetThemeCol(gCurrentTheme->activeTabTextColor, kColorUnset);
+}
+
 Color ThemeActiveTabBackgroundColor() {
     return gUseHighContrast ? SysWindowBgColor()
                             : GetThemeCol(gCurrentTheme->activeTabBackgroundColor, ThemeWindowControlBackgroundColor());

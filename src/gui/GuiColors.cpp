@@ -117,6 +117,8 @@ void GuiSetDefaultColorsFromSystem() {
     gColsRichText[kColRichBg] = winBg;
 
     gColsTab[kColTabText] = winText;
+    gColsTab[kColTabActiveText] = kColorUnset;
+    gColsTab[kColTabBarBg] = ctlBg;
     gColsTab[kColTabBg] = ctlBg;
     gColsTab[kColTabInactiveBg] = AccentColor(ctlBg, 15);
 

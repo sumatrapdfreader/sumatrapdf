@@ -18,6 +18,7 @@
 #include "MainWindow.h"
 #include "gui/AppShell.h"
 #include "gui/GpuiTheme.h"
+#include "gui/TabColors.h"
 
 static gp::Rgba Col(Color c) {
     return ToGpui(c);
@@ -77,12 +78,12 @@ static void FillTheme(gp::Theme* t) {
     t->statusBar = Col(ctlBg);
     t->statusBarBorder = Col(edge);
 
-    // gColsTab; the strip itself carries the window background, as orig's does
-    t->tabBar = Col(winBg);
+    // gColsTab
+    t->tabBar = Col(ThemeTabBarBackgroundColor());
     t->tab = Col(winBg);
     t->tabBarSegmented = Accent(ctlBg, 14);
     t->tabActiveBg = Col(ThemeActiveTabBackgroundColor());
-    t->tabActiveFg = Col(text);
+    t->tabActiveFg = Col(TabTextColorForBackground(text, ThemeActiveTabBackgroundColor(), ThemeActiveTabTextColor()));
     t->tabFg = Col(text);
 
     t->tableBg = Col(ctlBg);
