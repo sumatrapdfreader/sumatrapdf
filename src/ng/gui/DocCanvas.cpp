@@ -3748,14 +3748,11 @@ static void OnMouseMove(MainWindow* win, int x, int y) {
     switch (win->mouseAction) {
         case MouseAction::None: {
             OnSetCursor(win, pos);
-            // orig calls this from the same WM_MOUSEMOVE branch (Canvas.cpp)
             int hoverPageNo = 0;
             IPageElement* hoverEl = dm->GetElementAtPos(pos, &hoverPageNo);
             if (hoverEl && hoverEl->Is(kindPageElementDest) && gSettings->disableLinks) {
                 hoverEl = nullptr;
             }
-            RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, x, y, hoverEl, pageNo,
-                                      gSettings->citationHoverDelay);
             // the highlighter only selects text: annotations get no hover
             bool editPdf = win->pdfAnnotationsToolbarEnabled && !IsPlacingHighlighterAnnotation(win);
             if (editPdf) {
@@ -3763,6 +3760,13 @@ static void OnMouseMove(MainWindow* win, int x, int y) {
             } else {
                 HideAnnotationHoverOverlay(win);
             }
+            if (AnnotationTakesHover(win)) {
+                hoverEl = nullptr;
+                pageNo = -1;
+            }
+            // orig calls this from the same WM_MOUSEMOVE branch (Canvas.cpp)
+            RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, x, y, hoverEl, pageNo,
+                                      gSettings->citationHoverDelay);
             break;
         }
         case MouseAction::Scrolling:
