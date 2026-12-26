@@ -18,6 +18,12 @@
 #include "EmbeddedResources.h"
 #include "Installer.h"
 #include "SumatraPDF.h"
+#include "Cli.h"
+
+// The engine test tools link MarkdownModel without the CLI or a reader UI.
+TempStr ReadModeMarkdownTemp(EngineBase*, int) {
+    return {};
+}
 
 // EngineMupdf asks the app how the user configured ebook rendering
 struct EBookUI;
