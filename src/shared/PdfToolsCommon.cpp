@@ -1162,6 +1162,7 @@ bool CanExportOffice(WindowTab* tab) {
 }
 
 Str DocumentExportTitle(int cmdId) {
+    if (cmdId == CmdExportJson) return Tr("Export as Structured JSON");
     if (cmdId == CmdExportWord) {
         return Tr("Export to Word");
     }
@@ -1169,6 +1170,7 @@ Str DocumentExportTitle(int cmdId) {
 }
 
 Str DocumentExportExt(int cmdId) {
+    if (cmdId == CmdExportJson) return StrL(".json");
     if (cmdId == CmdExportWord) {
         return StrL(".docx");
     }
@@ -1181,6 +1183,7 @@ bool DocumentExportPathOk(int cmdId, Str dest) {
 
 Str DocumentExportHint(int cmdId, Str dest) {
     if (!DocumentExportPathOk(cmdId, dest) && cmdId != CmdExportMarkdown) {
+        if (cmdId == CmdExportJson) return Tr("Choose a .json file.");
         return cmdId == CmdExportWord ? Tr("Choose a .docx file.") : Tr("Choose an .xlsx file.");
     }
     return cmdId == CmdExportExcel ? Tr("Exports detected tables only.") : PageRangeHint();
@@ -1189,7 +1192,7 @@ Str DocumentExportHint(int cmdId, Str dest) {
 struct OfficeExportJob : PdfToolJob {
     EngineBase* engine = nullptr;
     Vec<int> pages;
-    bool excel = false;
+    int cmdId = 0;
 
     ~OfficeExportJob() override { SafeEngineRelease(&engine); }
 
@@ -1203,7 +1206,9 @@ struct OfficeExportJob : PdfToolJob {
         if (!len(tmpPath)) {
             return 1;
         }
-        if (excel) {
+        if (cmdId == CmdExportJson) {
+            if (!ExportStructuredJson(engine, pages, tmpPath)) return 1;
+        } else if (cmdId == CmdExportExcel) {
             auto result = ExportTablesToXlsx(engine, pages, tmpPath);
             if (result == TableExportResult::NoTables) {
                 str::ReplaceWithCopy(&failMsg, Tr("No tables found on the selected pages."));
@@ -1223,8 +1228,10 @@ PdfToolJob* NewOfficeExportJob(WindowTab* tab, int cmdId, const Vec<int>& pages,
         return nullptr;
     }
     auto* job = new OfficeExportJob();
-    job->excel = cmdId == CmdExportExcel;
-    Str error = job->excel ? Tr("Couldn't save the Excel workbook.") : Tr("Couldn't save the Word document.");
+    job->cmdId = cmdId;
+    Str error = cmdId == CmdExportJson    ? Tr("Couldn't save the JSON file.")
+                : cmdId == CmdExportExcel ? Tr("Couldn't save the Excel workbook.")
+                                          : Tr("Couldn't save the Word document.");
     InitJob(job, StrL("OfficeExport"), dest, error, DocumentExportTitle(cmdId));
     job->engine = tab->GetEngine();
     job->engine->AddRef();
@@ -1565,8 +1572,41 @@ void PlanPdfReplacements(EngineBase* base, EngineBase* revised, bool byIndex, bo
     }
 }
 
+static int LabelNumber(Str s) {
+    str::TrimWsBoth(s);
+    int n = ParseInt(s);
+    return n > 0 && str::Eq(s, fmt("%d", n)) ? n : 0;
+}
+
+Str ParseLabelRange(PdfLabelRange& range, int count, Str pages, Str start, bool singleToEnd) {
+    int dash = str::IndexOfChar(pages, '-');
+    range.first = LabelNumber(dash < 0 ? pages : Str(pages.s, dash));
+    range.last =
+        dash < 0 ? (singleToEnd ? 0 : range.first) : LabelNumber(Str(pages.s + dash + 1, len(pages) - dash - 1));
+    if (range.first < 1 || range.first > count || (dash >= 0 && (range.last < range.first || range.last > count))) {
+        return Tr("Enter one page or a range such as 2-5.");
+    }
+    if (range.style == '-') {
+        range.prefix = {};
+        range.start = range.first;
+    } else if (!range.style) {
+        range.start = 1;
+        if (!len(range.prefix)) return Tr("Enter a prefix for the label.");
+    } else {
+        range.start = LabelNumber(start);
+        if (!range.start || range.start > INT_MAX - count) return Tr("Enter a positive starting number.");
+        if (range.style != 'D' && range.start > 100000) return Tr("Choose a smaller starting number.");
+    }
+    if (range.restart && !range.last) return Tr("Specify the last page before restarting numbering.");
+    return {};
+}
+
+static constexpr char kLabelStyles[] = {'D', 'r', 'R', 'a', 'A', 0, '-'};
+
 Str PdfLayoutTitle(int cmdId) {
     switch (cmdId) {
+        case CmdPdfEditPageLabels:
+            return Tr("Edit Page Labels");
         case CmdPdfNup:
             return Tr("Multiple Pages per Sheet");
         case CmdPdfBooklet:
@@ -1588,9 +1628,30 @@ void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
     rows[n++] = &field;
 }
 
-void PdfLayoutForm::Init(int cmd, EngineBase* engine) {
+void PdfLayoutForm::Init(int cmd, EngineBase* engine, int currentPage) {
     cmdId = cmd;
     encrypted = EngineMupdfIsEncrypted(engine);
+    if (cmd == CmdPdfEditPageLabels) {
+        auto range = EngineMupdfLabelRangeTemp(engine, currentPage);
+        Str section = range.first == range.last ? fmt("%d", range.first) : fmt("%d-%d", range.first, range.last);
+        Add(pages, Tr("Pages"), section, Tr("Physical page numbers"));
+        Add(labelStyle, Tr("Style"));
+        for (Str label : {StrL("1, 2, 3"), StrL("i, ii, iii"), StrL("I, II, III"), StrL("a, b, c"), StrL("A, B, C"),
+                          Tr("Prefix only"), Tr("Reset to page numbers")}) {
+            labelStyle.choices.Append(label);
+        }
+        for (int i = 0; i < dimofi(kLabelStyles); i++) {
+            if (range.style == kLabelStyles[i]) labelStyle.sel = i;
+        }
+        Add(prefix, Tr("Prefix"), range.prefix);
+        Add(start, Tr("Start at"), fmt("%d", range.start));
+        Add(following, Tr("After range"));
+        following.choices.Append(Tr("Keep existing labels"));
+        following.choices.Append(Tr("Restart at 1"));
+        // The Windows dialog creates its footer before the first validation.
+        preview = Tr("Preview");
+        return;
+    }
     if (cmd == CmdPdfReplacePages) {
         Add(revised, Tr("Revised"));
         Add(match, Tr("Match by"));
@@ -1647,6 +1708,7 @@ void PdfLayoutForm::Init(int cmd, EngineBase* engine) {
 }
 
 Str PdfLayoutForm::Hint() const {
+    if (cmdId == CmdPdfEditPageLabels) return preview;
     if (encrypted && (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet)) {
         return Tr("The new PDF will be unencrypted.");
     }
@@ -1669,6 +1731,7 @@ struct PdfLayoutJob : PdfToolJob {
     EngineBase* engine = nullptr;
     EngineBase* revision = nullptr;
     Str src, revised;
+    PdfLabelRange labels;
     Vec<int> pages, cells;
     PdfSheetLayout sheet;
     PdfPageResize resize;
@@ -1680,6 +1743,7 @@ struct PdfLayoutJob : PdfToolJob {
         SafeEngineRelease(&revision);
         str::Free(src);
         str::Free(revised);
+        str::Free(labels.prefix);
     }
 
     int Fail(Str msg) {
@@ -1691,6 +1755,13 @@ struct PdfLayoutJob : PdfToolJob {
         if (file::Exists(destPath) || path::IsSame(src, destPath) ||
             (len(revised) && path::IsSame(revised, destPath))) {
             return Fail(Tr("Choose a new file name for the output PDF."));
+        }
+        if (labels.last) {
+            auto* copy = engine->Clone();
+            defer {
+                SafeEngineRelease(&copy);
+            };
+            return copy && EngineMupdfSetPageLabels(copy, labels) && EngineMupdfSaveCopy(copy, destPath) ? 0 : 1;
         }
         if (!len(cells) && !len(revised)) {
             return EngineMupdfResizePages(engine, pages, resize, destPath) ? 0 : 1;
@@ -1741,6 +1812,23 @@ static bool LayoutPoints(Str text, float& value) {
 Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save) {
     if (!len(dest) || str::EqI(src, dest) || str::EqI(revised.text, dest)) {
         return Tr("Choose a new output file.");
+    }
+    if (cmdId == CmdPdfEditPageLabels) {
+        PdfLabelRange range;
+        range.style = kLabelStyles[labelStyle.sel];
+        range.prefix = prefix.text;
+        range.restart = following.sel == 1;
+        Str error = ParseLabelRange(range, pageCount, pages.text, start.text, false);
+        if (len(error)) return error;
+        auto first = PdfPageLabelTemp(range, range.first);
+        auto last = PdfPageLabelTemp(range, range.last);
+        preview = fmt("%s   %s", Tr("Preview"),
+                      range.first == range.last || !range.style ? first : fmt("%s ... %s", first, last));
+        if (save) {
+            save->labels = range;
+            save->labels.prefix = str::Dup(range.prefix);
+        }
+        return {};
     }
     if (cmdId == CmdPdfReplacePages) {
         if (!len(revised.text) || str::EqI(revised.text, src)) {

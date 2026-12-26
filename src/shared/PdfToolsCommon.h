@@ -6,6 +6,8 @@
 char* PdfToolPasswordTemp(MainWindow* win, Str srcPath);
 TempStr PdfToolInputTemp(EngineBase* engine, Str srcPath, TempStr* tmpPath);
 bool ParseDeletePages(Str s, int pageCount, Vec<int>& pagesToDelete);
+struct PdfLabelRange;
+Str ParseLabelRange(PdfLabelRange&, int pageCount, Str pages, Str start, bool singleToEnd);
 struct PdfReplacement;
 struct PdfSheetLayout;
 bool ParsePdfPageOrder(Str s, int pageCount, Vec<int>& pages);
@@ -346,11 +348,13 @@ struct PdfLayoutForm {
     int cmdId = 0;
     PdfLayoutField pages, paper, orientation, count, order, rotation, margin, gap;
     PdfLayoutField left, top, right, bottom, fit, revised, match, unmatched;
+    PdfLayoutField labelStyle, prefix, start, following;
+    Str preview;
     PdfLayoutField* rows[8]{};
     int n = 0;
     bool encrypted = false;
 
-    void Init(int cmd, EngineBase*);
+    void Init(int cmd, EngineBase*, int currentPage);
     Str Hint() const;
     Str Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save = nullptr);
     PdfToolJob* NewJob(EngineBase*, Str src, Str dest);

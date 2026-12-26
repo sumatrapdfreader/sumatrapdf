@@ -847,6 +847,8 @@ bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
     Str dest = MakeUniqueFilePathTemp(str::JoinTemp(path::GetPathNoExtTemp(srcPath), ext));
     if (cmdId == CmdExportWord) {
         AddFilesBlock(dest, L"Word Documents\0*.docx\0All Files\0*.*\0", L"docx");
+    } else if (cmdId == CmdExportJson) {
+        AddFilesBlock(dest, L"JSON Files\0*.json\0All Files\0*.*\0", L"json");
     } else if (cmdId == CmdExportExcel) {
         AddFilesBlock(dest, L"Excel Workbooks\0*.xlsx\0All Files\0*.*\0", L"xlsx");
     } else {
@@ -1309,7 +1311,7 @@ struct PdfLayoutDialog : PdfToolDialog {
             return false;
         }
         pageCount = tab->GetEngine()->PageCount();
-        form.Init(cmdId, tab->GetEngine());
+        form.Init(cmdId, tab->GetEngine(), w->ctrl->CurrentPageNo());
         for (int i = 0; i < form.n; i++) {
             auto* field = form.rows[i];
             if (len(field->choices)) {

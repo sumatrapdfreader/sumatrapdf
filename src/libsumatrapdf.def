@@ -1036,6 +1036,7 @@ EXPORTS
 	pdf_create_annot
 
 	pdf_delete_annot
+	pdf_delete_page_labels
 
 	pdf_run_annot
 

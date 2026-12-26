@@ -178,6 +178,7 @@ static bool OptTakesValue(Str name) {
                                   "--to",
                                   "--position",
                                   "--start",
+                                  "--style",
                                   "--margin",
                                   "--gutter",
                                   "--sheet",
@@ -1756,7 +1757,7 @@ static void AppendImage(MdImages& imgs, const StyledImage& im, int pageNo, MdChu
     out.Add(MdKind::Image, fmt("![](%s/%s)", imgs.dirRel, name));
 }
 
-// one page of a mupdf document as markdown
+// Blocks in reading order for Markdown and structured JSON.
 struct MdTable;
 static void FindTables(const StyledPage& p, Vec<MdTable*>& tables);
 static TempStr TableMarkdownTemp(const StyledPage& p, const MdTable& t);
@@ -1764,7 +1765,94 @@ static int TableFirstSpan(const MdTable* t);
 static bool TableHasSpan(const MdTable* t, int span);
 static void FreeTables(Vec<MdTable*>& tables);
 
-static void StyledPageToMarkdown(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs, MdChunks& out) {
+// JSON keeps source geometry and inline styles. Use the same reading order,
+// heading classification and table detection as the Markdown writer.
+static TempStr FlowRect(RectF r) {
+    if (!isfinite(r.x) || !isfinite(r.y) || !isfinite(r.x + r.dx) || !isfinite(r.y + r.dy)) return StrL("null");
+    return fmt("[%.2f,%.2f,%.2f,%.2f]", r.x, r.y, r.x + r.dx, r.y + r.dy);
+}
+
+struct JsonFlow {
+    str::Builder data;
+    int page = 0;
+
+    void Page(EngineBase* engine, int number, const StyledPage& p) {
+        data.Append(fmt("%s\n{\"kind\":\"page\",\"page\":%d,\"label\":%s,\"rect\":%s,\"empty\":%s,\"links\":[",
+                        page ? StrL(",") : StrL(""), number, JStr(engine->GetPageLabelTemp(number)),
+                        FlowRect(p.mediabox), len(p.spans) || len(p.images) ? StrL("false") : StrL("true")));
+        bool first = true;
+        // Structured text alone doesn't populate the page's link annotations.
+        engine->BenchLoadPage(number);
+        for (auto* el : engine->GetElements(number)) {
+            auto* link = el->AsLink();
+            if (!link) continue;
+            if (!first) data.AppendChar(',');
+            first = false;
+            data.Append(fmt("{\"rect\":%s,\"targetPage\":%d,\"value\":%s}", FlowRect(el->GetRect()),
+                            PageDestGetPageNo(link), JStr(link->GetValue())));
+        }
+        data.Append(StrL("]}"));
+        page = number;
+    }
+
+    void Figure(RectF box) {
+        data.Append(fmt(",\n{\"kind\":\"figure\",\"region\":{\"page\":%d,\"rect\":%s}}", page, FlowRect(box)));
+    }
+
+    void Table(const StyledPage& p, const MdTable& t);
+
+    void Spans(const StyledPage& p, int from, int to) {
+        data.Append(StrL("\"spans\":["));
+        for (int i = from; i < to; i++) {
+            const auto& s = p.spans[i];
+            data.Append(fmt("%s{\"text\":%s,\"size\":%.2f,\"line\":%d,\"rect\":%s", i == from ? StrL("") : StrL(","),
+                            JStr(s.text), isfinite(s.size) ? s.size : 0, s.line, FlowRect(s.box)));
+            if (s.bold) data.Append(StrL(",\"bold\":true"));
+            if (s.italic) data.Append(StrL(",\"italic\":true"));
+            if (s.mono) data.Append(StrL(",\"code\":true"));
+            if (int shift = SpanShift(p, i)) data.Append(shift > 0 ? StrL(",\"sup\":true") : StrL(",\"sub\":true"));
+            data.AppendChar('}');
+        }
+        data.AppendChar(']');
+    }
+
+    void Text(const StyledPage& p, int from, int to, int level, bool code, Str text) {
+        bool bullet = false;
+        int skip = 0;
+        bool list = !level && !code && LineListMarker(p, from, &bullet, &skip);
+        Str kind = level ? StrL("heading") : code ? StrL("code") : list ? StrL("list") : StrL("para");
+        data.Append(
+            fmt(",\n{\"kind\":%s,\"text\":%s,\"source\":[{\"page\":%d,\"rects\":[", JStr(kind), JStr(text), page));
+        for (int i = from; i < to; i++) {
+            if (i == from || p.spans[i].line != p.spans[i - 1].line) {
+                if (i != from) data.AppendChar(',');
+                data.Append(FlowRect(p.spans[i].lineBox));
+            }
+        }
+        data.Append(StrL("]}],"));
+        if (level) data.Append(fmt("\"level\":%d,", level));
+        if (list) {
+            data.Append(fmt("\"ordered\":%s,\"items\":[", bullet ? StrL("false") : StrL("true")));
+            int start = from;
+            for (int i = from + 1; i <= to; i++) {
+                if (i == to || (p.spans[i].line != p.spans[i - 1].line && LineListMarker(p, i, &bullet, &skip))) {
+                    if (start != from) data.AppendChar(',');
+                    data.AppendChar('{');
+                    Spans(p, start, i);
+                    data.AppendChar('}');
+                    start = i;
+                }
+            }
+            data.AppendChar(']');
+        } else {
+            Spans(p, from, to);
+        }
+        data.AppendChar('}');
+    }
+};
+
+static void WriteStyledPage(MdDoc& d, StyledPage& p, int pageNo, MdImages& imgs, MdChunks& out,
+                            JsonFlow* flow = nullptr) {
     int nSpans = len(p.spans);
     // tables first: their lines are neither headings nor paragraphs
     Vec<MdTable*> tables;
@@ -1783,7 +1871,11 @@ static void StyledPageToMarkdown(MdDoc& d, StyledPage& p, int pageNo, MdImages& 
         int block = i < nSpans ? p.spans[i].block : INT_MAX;
         // pictures come where they are in the reading order
         if (img < len(p.images) && p.images[img].block < block) {
-            AppendImage(imgs, p.images[img], pageNo, out);
+            if (flow) {
+                flow->Figure(p.images[img].box);
+            } else {
+                AppendImage(imgs, p.images[img], pageNo, out);
+            }
             img++;
             continue;
         }
@@ -1791,7 +1883,11 @@ static void StyledPageToMarkdown(MdDoc& d, StyledPage& p, int pageNo, MdImages& 
             // the table where its first span is, its other spans skipped
             MdTable* t = tables[inTable[i]];
             if (TableFirstSpan(t) == i) {
-                out.Add(MdKind::Table, TableMarkdownTemp(p, *t));
+                if (flow) {
+                    flow->Table(p, *t);
+                } else {
+                    out.Add(MdKind::Table, TableMarkdownTemp(p, *t));
+                }
             }
             i++;
             continue;
@@ -1844,7 +1940,9 @@ static void StyledPageToMarkdown(MdDoc& d, StyledPage& p, int pageNo, MdImages& 
         if (level == 0 && nLines == 1 && nBold == nChars && len(plain) < 80) {
             level = std::min(d.nHeadingLevels + 1, 4);
         }
-        if (level > 0) {
+        if (flow) {
+            flow->Text(p, i, end, level, nMono * 10 >= nChars * 9, plain);
+        } else if (level > 0) {
             Str text = plain;
             str::TrimWSInPlace(text, str::TrimOpt::Both);
             str::Builder h;
@@ -2534,6 +2632,58 @@ static TempStr TableMarkdownTemp(const StyledPage& p, const MdTable& t) {
     return ToStrTemp(out);
 }
 
+void JsonFlow::Table(const StyledPage& p, const MdTable& t) {
+    data.Append(StrL(",\n{\"kind\":\"table\",\"rows\":["));
+    RectF box;
+    for (int r = 0; r < t.nRows; r++) {
+        if (r) data.AppendChar(',');
+        data.AppendChar('[');
+        for (int col = 0; col < t.nCols; col++) {
+            if (col) data.AppendChar(',');
+            const auto& cell = t.grid[r * t.nCols + col];
+            data.Append(JStr(cell.from < 0 ? StrL("") : CellPlainTemp(p, cell)));
+            for (int i = cell.from; i >= 0 && i < cell.to; i++) {
+                RectF b = p.spans[i].box;
+                box = box.IsEmpty() ? b : box.Union(b);
+            }
+        }
+        data.AppendChar(']');
+    }
+    data.Append(fmt("],\"region\":{\"page\":%d,\"rect\":%s}}", page, FlowRect(box)));
+}
+
+bool ExportStructuredJson(EngineBase* engine, const Vec<int>& pages, Str dest) {
+    if (len(pages) == 0 || (!gDisableDocumentRestrictions && !engine->allowsCopyingText)) {
+        return false;
+    }
+    Vec<StyledPage*> styled;
+    defer {
+        for (auto* p : styled) delete p;
+    };
+    for (int page : pages) {
+        auto* p = new StyledPage();
+        VecAppend(styled, p);
+        if (!EngineMupdfGetStyledPage(engine, page, *p, StyledImages::Bounds)) {
+            return false;
+        }
+    }
+    MdDoc d;
+    FindSizes(d, styled);
+    JsonFlow flow;
+    flow.data.Append(fmt("{\"schema\":\"sumatra.flow/1\",\"first_page\":%d,\"page_count\":%d", pages[0], len(pages)));
+    if (d.bodySize > 0 && isfinite(d.bodySize)) flow.data.Append(fmt(",\"body_size\":%.2f", d.bodySize));
+    flow.data.Append(StrL(",\"blocks\":["));
+    for (int i = 0; i < len(pages); i++) {
+        AutoArenaSavepoint scratch;
+        MdImages imgs;
+        MdChunks chunks;
+        flow.Page(engine, pages[i], *styled[i]);
+        WriteStyledPage(d, *styled[i], pages[i], imgs, chunks, &flow);
+    }
+    flow.data.Append(StrL("\n]}\n"));
+    return file::WriteFile(dest, ToStr(flow.data));
+}
+
 // The pages of a document as Markdown: headings from the fonts, lists, tables,
 // running headers and page numbers left out. With `dest`, its pictures are
 // written next to it in <name>_images and *imagesOut lists them.
@@ -2572,7 +2722,7 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
             out.Add(MdKind::Marker, fmt("<!-- page %d -->", pages[k]));
         }
         if (haveStyles) {
-            StyledPageToMarkdown(d, *styled[k], pages[k], imgs, out);
+            WriteStyledPage(d, *styled[k], pages[k], imgs, out);
         } else {
             PageText pt = engine->ExtractPageText(pages[k]);
             PlainPageToMarkdown(pt.text, out);
@@ -2595,13 +2745,14 @@ TempStr DocumentToMarkdownTemp(EngineBase* engine, const Vec<int>& pages, Str de
 TempStr ReadModeMarkdownTemp(EngineBase* engine, int pageNo) {
     MdChunks out;
     StyledPage page;
-    if (!engine->HasOcrText(pageNo) && EngineMupdfGetStyledPage(engine, pageNo, page, false) && len(page.spans)) {
+    if (!engine->HasOcrText(pageNo) && EngineMupdfGetStyledPage(engine, pageNo, page, StyledImages::None) &&
+        len(page.spans)) {
         MdDoc doc;
         Vec<StyledPage*> pages;
         VecAppend(pages, &page);
         FindSizes(doc, pages);
         MdImages images;
-        StyledPageToMarkdown(doc, page, pageNo, images, out);
+        WriteStyledPage(doc, page, pageNo, images, out);
     } else {
         PlainPageToMarkdown(engine->GetTextForPage(pageNo), out);
     }
@@ -4087,8 +4238,8 @@ static int CmdExport(CliCtx& cx) {
         return Fail(cx, kCliUsage, StrL("give one input and a different -o filename matching --to"));
     }
     if (!str::EqI(ext, StrL(".pdf")) && !str::EqI(ext, StrL(".docx")) && !str::EqI(ext, StrL(".xlsx")) &&
-        !str::EqI(ext, StrL(".md")) && !str::EqI(ext, StrL(".txt"))) {
-        return Fail(cx, kCliUsage, StrL("give -o with a .pdf, .docx, .xlsx, .md or .txt extension"));
+        !str::EqI(ext, StrL(".md")) && !str::EqI(ext, StrL(".json")) && !str::EqI(ext, StrL(".txt"))) {
+        return Fail(cx, kCliUsage, StrL("give -o with a .pdf, .docx, .xlsx, .md, .json or .txt extension"));
     }
     if (str::EqI(ext, StrL(".md"))) {
         cx.optNames.Append(StrL("--no-images"));
@@ -4109,7 +4260,10 @@ static int CmdExport(CliCtx& cx) {
     }
     dir::CreateForFile(dest);
     bool ok = false;
-    if (str::EqI(ext, StrL(".docx"))) {
+    if (str::EqI(ext, StrL(".json"))) {
+        EngineMupdfIncludeCustomPageLabels(engine);
+        ok = ExportStructuredJson(engine, pages, dest);
+    } else if (str::EqI(ext, StrL(".docx"))) {
         ok = EngineMupdfSaveAsDocx(engine, pages, dest);
     } else if (str::EqI(ext, StrL(".xlsx"))) {
         auto result = ExportTablesToXlsx(engine, pages, dest);
@@ -4355,7 +4509,8 @@ static int CmdPdfProperties(CliCtx& cx) {
     Str name(cx.cmd->name);
     Str pages = OptValue(cx, StrL("--pages"));
     int page = len(pages) ? ParseInt(pages) : 1;
-    if (page < 1 || page > engine->PageCount() || (len(pages) && !str::Eq(pages, fmt("%d", page)))) {
+    if (!str::Eq(name, StrL("page-labels")) &&
+        (page < 1 || page > engine->PageCount() || (len(pages) && !str::Eq(pages, fmt("%d", page))))) {
         return Fail(cx, kCliUsage, StrL("give one page number"));
     }
     if (str::Eq(name, StrL("metadata"))) {
@@ -4383,8 +4538,24 @@ static int CmdPdfProperties(CliCtx& cx) {
             return Fail(cx, kCliUsage, StrL("give --title, --author, --subject or --keywords"));
         }
     } else if (str::Eq(name, StrL("page-labels"))) {
-        int start = HasOpt(cx, StrL("--start")) ? ParseInt(OptValue(cx, StrL("--start"))) : 1;
-        if (!EngineMupdfSetPageLabels(engine, page, OptValue(cx, StrL("--prefix")), start)) {
+        PdfLabelRange range;
+        Str style = OptValue(cx, StrL("--style"));
+        if (len(style)) {
+            if (str::Eq(style, StrL("none")))
+                range.style = 0;
+            else if (str::Eq(style, StrL("reset")))
+                range.style = '-';
+            else if (len(style) == 1 && str::IndexOfChar(StrL("DrRaA"), style.s[0]) >= 0)
+                range.style = style.s[0];
+            else
+                return Fail(cx, kCliUsage, StrL("give --style D, r, R, a, A, none or reset"));
+        }
+        range.prefix = OptValue(cx, StrL("--prefix"));
+        range.restart = HasOpt(cx, StrL("--restart"));
+        Str start = HasOpt(cx, StrL("--start")) ? OptValue(cx, StrL("--start")) : StrL("1");
+        Str error = ParseLabelRange(range, engine->PageCount(), len(pages) ? pages : StrL("1"), start, true);
+        if (len(error)) return Fail(cx, kCliUsage, error);
+        if (!EngineMupdfSetPageLabels(engine, range)) {
             return Fail(cx, kCliFailed, StrL("couldn't set page labels"));
         }
     } else if (str::Eq(name, StrL("link"))) {
@@ -4512,8 +4683,10 @@ static const CliCmd gCmds[] = {
     {"create", "-o <out.pdf>", "create a blank PDF",
      "--count <n>  pages, default 1\n--width <pt>  default 612\n--height <pt>  default 792",
      "create --count 2 -o out.pdf", CmdCreate},
-    {"export", "<file> -o <output>", "export selected pages as PDF, Word, Markdown, plain text or tables in Excel",
-     "--pages <range>  export only these pages\n--to <format>  pdf, docx, md, txt or xlsx (default: output extension)",
+    {"export", "<file> -o <output>",
+     "export selected pages as PDF, Word, structured JSON, Markdown, plain text or Excel",
+     "--pages <range>  export only these pages\n--to <format>  pdf, docx, json, md, txt or xlsx (default: output "
+     "extension)",
      "export book.epub -o out.pdf\nexport report.pdf --to docx -o report.docx\nexport tables.pdf -o tables.xlsx",
      CmdExport},
     {"redact", "<file.pdf> -o <out.pdf>", "apply text or rectangular redactions, including existing redaction marks",
@@ -4555,9 +4728,10 @@ static const CliCmd gCmds[] = {
     {"metadata", "<file.pdf> -o <out.pdf>", "set PDF document information",
      "--title <text>\n--author <text>\n--subject <text>\n--keywords <text>", "metadata in.pdf --title Art -o out.pdf",
      CmdPdfProperties},
-    {"page-labels", "<file.pdf> -o <out.pdf>", "set decimal page labels starting on one page",
-     "--pages <n>  first page, default 1\n--prefix <text>  before each number\n--start <n>  first label number, "
-     "default 1",
+    {"page-labels", "<file.pdf> -o <out.pdf>", "edit page labels without changing page content",
+     "--pages <range>  first page (default 1) or inclusive range N-M\n--style <style>  D (decimal), r/R (Roman), a/A "
+     "(letters), none (prefix only), reset (physical numbers)\n--prefix <text>  before each number\n--start <n>  first "
+     "label number, default 1\n--restart  restart decimal numbering at 1 after the range",
      "page-labels in.pdf --prefix A- --start 10 -o out.pdf", CmdPdfProperties},
     {"link", "<file.pdf> --url <url> --rect x,y,w,h -o <out.pdf>", "add a web link",
      "--pages <n>  page number, default 1\n--rect x,y,w,h  points from top left\n--url <url>  HTTP or HTTPS address",

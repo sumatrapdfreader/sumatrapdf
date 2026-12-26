@@ -273,8 +273,13 @@ struct StyledPage {
     Vec<StyledImage> images;
     ~StyledPage();
 };
+enum class StyledImages {
+    None,
+    Bounds,
+    Png
+};
 // false if the page has no structured text (not a mupdf document, an error)
-bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, bool includeImages = true);
+bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, StyledImages images = StyledImages::Png);
 bool EngineMupdfIsEncrypted(EngineBase* engine);
 bool EngineMupdfHasRestrictions(EngineBase* engine);
 bool EngineMupdfHeadingTocPending(EngineBase* engine);
@@ -288,7 +293,18 @@ void EngineMupdfCancelHeadingToc(EngineBase* engine);
 TempStr EngineMupdfToolPasswordTemp(EngineBase* engine, Str srcPath);
 bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& showErrorFunc);
 bool EngineMupdfSetInfo(EngineBase*, Str key, Str value);
-bool EngineMupdfSetPageLabels(EngineBase*, int firstPage, Str prefix, int start);
+// Page numbers are one-based. The prefix is borrowed (temporary on read).
+struct PdfLabelRange {
+    int first = 1;
+    int last = 0; // zero keeps the next existing section boundary
+    int start = 1;
+    char style = 'D'; // PDF /S, zero for prefix only, '-' to reset
+    Str prefix;
+    bool restart = false;
+};
+PdfLabelRange EngineMupdfLabelRangeTemp(EngineBase*, int page);
+bool EngineMupdfSetPageLabels(EngineBase*, const PdfLabelRange&);
+TempStr PdfPageLabelTemp(const PdfLabelRange&, int page);
 void EngineMupdfIncludeCustomPageLabels(EngineBase*);
 bool EngineMupdfAddLink(EngineBase*, int pageNo, RectF box, Str uri);
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path);

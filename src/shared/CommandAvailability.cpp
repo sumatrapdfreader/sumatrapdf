@@ -997,7 +997,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
 
-    if ((cmdId == CmdExportWord || cmdId == CmdExportExcel) && !ctx.canExportOffice) {
+    if ((cmdId == CmdExportWord || cmdId == CmdExportExcel || cmdId == CmdExportJson) && !ctx.canExportOffice) {
         return CommandVisibility::Hide;
     }
 
@@ -1144,7 +1144,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
     if (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet || cmdId == CmdPdfResizePages || cmdId == CmdPdfAddMargins ||
-        cmdId == CmdPdfReplacePages) {
+        cmdId == CmdPdfReplacePages || cmdId == CmdPdfEditPageLabels) {
         return ctx.isPdf && HasPermission(Perm::DiskAccess) && !OS_WASM ? CommandVisibility::Show
                                                                         : CommandVisibility::Hide;
     }

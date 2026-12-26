@@ -136,6 +136,7 @@ enum class PdfToolKind {
     ExportMarkdown,
     ExportWord,
     ExportExcel,
+    ExportJson,
     Compress,
     Decompress,
     DeletePages,
@@ -475,6 +476,8 @@ static int DocumentExportCommand(PdfToolKind kind) {
             return CmdExportWord;
         case PdfToolKind::ExportExcel:
             return CmdExportExcel;
+        case PdfToolKind::ExportJson:
+            return CmdExportJson;
         case PdfToolKind::ExportMarkdown:
             return CmdExportMarkdown;
         default:
@@ -491,6 +494,7 @@ static Str ToolTitleFor(PdfToolKind kind) {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportJson:
             return DocumentExportTitle(DocumentExportCommand(kind));
         case PdfToolKind::Compress:
             return Tr("Compress PDF");
@@ -559,6 +563,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::ExportWord>;
         case PdfToolKind::ExportExcel:
             return ToolTitleOf<PdfToolKind::ExportExcel>;
+        case PdfToolKind::ExportJson:
+            return ToolTitleOf<PdfToolKind::ExportJson>;
         case PdfToolKind::Compress:
             return ToolTitleOf<PdfToolKind::Compress>;
         case PdfToolKind::Decompress:
@@ -595,6 +601,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
                     return [] { return PdfLayoutTitle(CmdPdfResizePages); };
                 case CmdPdfAddMargins:
                     return [] { return PdfLayoutTitle(CmdPdfAddMargins); };
+                case CmdPdfEditPageLabels:
+                    return [] { return PdfLayoutTitle(CmdPdfEditPageLabels); };
                 case CmdPdfReplacePages:
                     return [] { return PdfLayoutTitle(CmdPdfReplacePages); };
             }
@@ -624,6 +632,7 @@ static Str ToolActionText() {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportJson:
             return Tr("Export");
         case PdfToolKind::DeletePages:
             return Tr("Delete Pages");
@@ -2754,6 +2763,7 @@ static void PdfToolDoIt() {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportJson:
             DocumentExportDoIt();
             break;
         case PdfToolKind::Compress:
@@ -3502,6 +3512,8 @@ void PdfToolView::OnBrowse(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
         args->filter = str::Dup(StrL("Word Documents\1*.docx\1All Files\1*.*\1"));
     } else if (gTool.kind == PdfToolKind::ExportExcel) {
         args->filter = str::Dup(StrL("Excel Workbooks\1*.xlsx\1All Files\1*.*\1"));
+    } else if (gTool.kind == PdfToolKind::ExportJson) {
+        args->filter = str::Dup(StrL("JSON Files\1*.json\1All Files\1*.*\1"));
     } else {
         args->filter = str::Dup(StrL("PDF Files\1*.pdf\1All Files\1*.*\1"));
     }
@@ -3593,6 +3605,8 @@ static const char* ToolWindowName(PdfToolKind kind) {
             return "pdfexportword";
         case PdfToolKind::ExportExcel:
             return "pdfexportexcel";
+        case PdfToolKind::ExportJson:
+            return "pdfexportjson";
         case PdfToolKind::Compress:
             return "pdfcompress";
         case PdfToolKind::Decompress:
@@ -3667,7 +3681,7 @@ static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str
     if (kind == PdfToolKind::Layout) {
         auto* form = new LayoutControls();
         gTool.layout = form;
-        form->Init(layoutCmd, tab->GetEngine());
+        form->Init(layoutCmd, tab->GetEngine(), win->ctrl->CurrentPageNo());
         for (int i = 0; i < form->n; i++) {
             auto* field = form->rows[i];
             if (len(field->choices)) {
@@ -3765,6 +3779,8 @@ void ShowDocumentExportDialog(MainWindow* win, int cmdId) {
         kind = PdfToolKind::ExportWord;
     } else if (cmdId == CmdExportExcel) {
         kind = PdfToolKind::ExportExcel;
+    } else if (cmdId == CmdExportJson) {
+        kind = PdfToolKind::ExportJson;
     }
     Str ext = DocumentExportExt(cmdId);
     Str path = str::JoinTemp(path::GetPathNoExtTemp(win->CurrentTab()->filePath), ext);
@@ -5217,6 +5233,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
         case PdfToolKind::ExportExcel:
+        case PdfToolKind::ExportJson:
             col->Child(ToolPagesLine(cx, true));
             nLines++;
             hint = DocumentExportHint(DocumentExportCommand(gTool.kind), DestPathTemp());

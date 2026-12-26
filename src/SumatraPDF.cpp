@@ -12481,6 +12481,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdPdfBooklet:
         case CmdPdfResizePages:
         case CmdPdfAddMargins:
+        case CmdPdfEditPageLabels:
         case CmdPdfReplacePages:
             ShowPdfLayoutDialog(win, cmdId);
             break;
@@ -12539,6 +12540,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdExportMarkdown:
         case CmdExportWord:
+        case CmdExportJson:
         case CmdExportExcel:
             ShowDocumentExportDialog(win, cmdId);
             break;

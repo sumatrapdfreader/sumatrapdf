@@ -12523,15 +12523,96 @@ void EngineMupdfIncludeCustomPageLabels(EngineBase* engine) {
     }
 }
 
-bool EngineMupdfSetPageLabels(EngineBase* engine, int firstPage, Str prefix, int start) {
+static void ReadLabelSections(fz_context* ctx, EngineMupdf* e, Vec<PageLabelInfo>& sections) {
+    auto* tree = pdf_dict_getp(ctx, pdf_trailer(ctx, e->pdfdoc), "Root/PageLabels");
+    BuildPageLabelRec(ctx, tree, e->PageCount(), sections, 0);
+    VecSort(sections, CmpPageLabelInfo);
+}
+
+static PdfLabelRange LabelSectionTemp(fz_context* ctx, const Vec<PageLabelInfo>& sections, int page, int count) {
+    PdfLabelRange range;
+    range.last = count;
+    pdf_obj* prefix = nullptr;
+    for (const auto& section : sections) {
+        if (section.startAt > page) {
+            range.last = section.startAt - 1;
+            break;
+        }
+        range.first = section.startAt;
+        range.start = section.countFrom;
+        range.style = len(section.type) ? section.type.s[0] : 0;
+        prefix = section.prefix;
+    }
+    range.prefix = PdfToUtf8Temp(ctx, prefix);
+    return range;
+}
+
+PdfLabelRange EngineMupdfLabelRangeTemp(EngineBase* engine, int page) {
     auto* e = AsEngineMupdf(engine);
-    if (!e || !e->pdfdoc || firstPage < 1 || firstPage > e->PageCount() || start < 1) {
+    if (!e || !e->pdfdoc) return {};
+    ScopedRecursiveMutex scope(&e->docLock);
+    auto* ctx = e->Ctx();
+    Vec<PageLabelInfo> sections;
+    PdfLabelRange range;
+    fz_try(ctx) {
+        ReadLabelSections(ctx, e, sections);
+        range = LabelSectionTemp(ctx, sections, page, e->PageCount());
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return {};
+    }
+    return range;
+}
+
+TempStr PdfPageLabelTemp(const PdfLabelRange& range, int page) {
+    if (range.style == '-') return fmt("%d", page);
+    return FormatPageLabelTemp(Str(&range.style, 1), range.start + (page - range.first), range.prefix);
+}
+
+bool EngineMupdfSetPageLabels(EngineBase* engine, const PdfLabelRange& range) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || range.first < 1 || range.first > e->PageCount() || range.last > e->PageCount() ||
+        range.start < 1) {
         return false;
     }
-    auto* ctx = e->Ctx();
     ScopedRecursiveMutex scope(&e->docLock);
+    auto* ctx = e->Ctx();
+    auto* doc = e->pdfdoc;
+    Vec<PageLabelInfo> sections;
     fz_try(ctx) {
-        pdf_set_page_labels(ctx, e->pdfdoc, firstPage - 1, PDF_PAGE_LABEL_DECIMAL, CStrTemp(prefix), start);
+        if (range.style == '-' && range.first == 1 && range.last == e->PageCount()) {
+            pdf_begin_operation(ctx, doc, "Reset page labels");
+            fz_try(ctx) {
+                pdf_dict_del(ctx, pdf_dict_get(ctx, pdf_trailer(ctx, doc), PDF_NAME(Root)), PDF_NAME(PageLabels));
+                pdf_end_operation(ctx, doc);
+            }
+            fz_catch(ctx) {
+                pdf_abandon_operation(ctx, doc);
+                fz_rethrow(ctx);
+            }
+        } else {
+            if (range.last) {
+                ReadLabelSections(ctx, e, sections);
+                // Install the continuation before replacing its original rule.
+                if (range.last < e->PageCount()) {
+                    auto after = LabelSectionTemp(ctx, sections, range.last + 1, e->PageCount());
+                    if (range.restart) {
+                        pdf_set_page_labels(ctx, doc, range.last, PDF_PAGE_LABEL_DECIMAL, nullptr, 1);
+                    } else if (after.first <= range.last) {
+                        int start = after.start + (range.last + 1 - after.first);
+                        pdf_set_page_labels(ctx, doc, range.last, (pdf_page_label_style)after.style,
+                                            CStrTemp(after.prefix), start);
+                    }
+                }
+                for (int i = len(sections) - 1; i >= 0; i--) {
+                    int page = sections[i].startAt;
+                    if (page > range.first && page <= range.last) pdf_delete_page_labels(ctx, doc, page - 1);
+                }
+            }
+            auto style = range.style == '-' ? PDF_PAGE_LABEL_DECIMAL : (pdf_page_label_style)range.style;
+            pdf_set_page_labels(ctx, doc, range.first - 1, style, CStrTemp(range.prefix), range.start);
+        }
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
@@ -16380,7 +16461,7 @@ StyledPage::~StyledPage() {
 // ornament or a rule, not worth a file
 constexpr int kStyledImageMinPx = 24;
 
-bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, bool includeImages) {
+bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, StyledImages images) {
     EngineMupdf* e = AsEngineMupdf(engine);
     if (!e) {
         return false;
@@ -16395,7 +16476,7 @@ bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, b
     fz_stext_page* stext = nullptr;
     fz_var(stext);
     // contents only: annotations and form fields aren't the document's text
-    fz_stext_options opts = NewTextPageOptions(includeImages ? FZ_STEXT_PRESERVE_IMAGES : 0);
+    fz_stext_options opts = NewTextPageOptions(images != StyledImages::None ? FZ_STEXT_PRESERVE_IMAGES : 0);
     fz_try(ctx) {
         stext = NewStextPage(ctx, pageInfo->page, &opts, nullptr, StextRun::Contents);
     }
@@ -16413,6 +16494,10 @@ bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, b
         if (b->type == FZ_STEXT_BLOCK_IMAGE) {
             fz_image* img = b->u.i.image;
             if (!img || img->w < kStyledImageMinPx || img->h < kStyledImageMinPx) {
+                continue;
+            }
+            if (images == StyledImages::Bounds) {
+                VecAppend(out.images, StyledImage{blockNo, ToRectF(b->bbox), {}});
                 continue;
             }
             fz_buffer* buf = nullptr;

@@ -129,6 +129,7 @@ MenuDef menuDefFile[] = {
     },
     {TrN("Export to Word..."), CmdExportWord},
     {TrN("Export to Excel..."), CmdExportExcel},
+    {TrN("Export as Structured JSON..."), CmdExportJson},
 //[ ACCESSKEY_ALTERNATIVE // only one of these two will be shown
 #ifdef ENABLE_SAVE_SHORTCUT
     {
@@ -1275,6 +1276,7 @@ MenuDef menuDefEditPages[] = {
     {TrN("&Crop This Page to Selection"), CmdCropCurrentPage},
     {TrN("Crop &Pages to Selection..."), CmdBatchCropPages},
     {StrL(kMenuSeparator), 0},
+    {TrN("Edit Page Labels..."), CmdPdfEditPageLabels},
     {TrN("Add Page &Numbers..."), CmdPdfAddPageNumbers},
     {TrN("Add &Watermark..."), CmdPdfWatermark},
     {{}, 0},
@@ -1611,6 +1613,7 @@ MenuDef menuDefDocumentOperations[] = {
     },
     {TrN("Export to Word..."), CmdExportWord},
     {TrN("Export to Excel..."), CmdExportExcel},
+    {TrN("Export as Structured JSON..."), CmdExportJson},
     {
         TrN("Export Annotations..."),
         CmdExportAnnotations,
@@ -1656,6 +1659,7 @@ MenuDef menuDefDocumentOperations[] = {
     {TrN("Resize Pages..."), CmdPdfResizePages},
     {TrN("Add Margins..."), CmdPdfAddMargins},
     {TrN("Replace Pages from PDF..."), CmdPdfReplacePages},
+    {TrN("Edit Page Labels..."), CmdPdfEditPageLabels},
     {
         TrN("Insert Blank Page"),
         CmdInsertBlankPage,

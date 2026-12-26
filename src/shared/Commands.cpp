@@ -502,6 +502,8 @@ const CommandInfo gCommands[] = {
     {CmdResetOverlay, "CmdResetOverlay\0", StrL("Reset Alignment")},
     {CmdSaveOverlay, "CmdSaveOverlay\0", StrL("Save Overlay as PDF...")},
     {CmdCloseComparison, "CmdCloseComparison\0", StrL("Close Comparison")},
+    {CmdExportJson, "CmdExportJson\0", StrL("Export as Structured JSON...")},
+    {CmdPdfEditPageLabels, "CmdPdfEditPageLabels\0", StrL("Edit Page Labels...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

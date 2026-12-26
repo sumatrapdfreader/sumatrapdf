@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pageText, pdf, size } from "./cli-layout.ts";
+import { pageLabels, pageText, pdf, size } from "./cli-layout.ts";
 import { ControlCommand } from "./control.ts";
 import { cmdId, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled, pressEnter, sendCommand, waitToolWindow } from "./win-automation.ts";
@@ -45,8 +45,10 @@ async function save(cmd: string, title: string, input = "") {
         if (getClassName(hwnd) === "Edit") edits.push(hwnd);
         return true;
       });
-      const first = edits.find((h) => getControlText(h) === (cmd === "CmdPdfReplacePages" ? "" : "1-5"));
-      assert.ok(first, cmd);
+      const first = edits.find(
+        (h) => getControlText(h) === (cmd === "CmdPdfReplacePages" ? "" : cmd === "CmdPdfEditPageLabels" ? "1" : "1-5"),
+      );
+      assert.ok(first, cmd + JSON.stringify(edits.map((h) => getControlText(h))));
       if (input) sendText(first, input);
       await pressEnter(first);
     }
@@ -73,6 +75,9 @@ export async function testit(): Promise<void> {
   size(await save("CmdPdfAddMargins", "Add Margins"), 236, 336);
   const updated = await save("CmdPdfReplacePages", "Replace Pages from PDF");
   assert.deepEqual(pageText(updated), ["One", "Updated", "Three", "Four", "Five"]);
+  const labeled = await save("CmdPdfEditPageLabels", "Edit Page Labels", "2-4");
+  assert.deepEqual(pageLabels(labeled), ["A1", "A1", "A2", "A3", "E1"]);
+  assert.deepEqual(pageText(labeled), ["One", "Two", "Three", "Four", "Five"]);
   console.log("pdf-layout-dialog: OK");
 }
 

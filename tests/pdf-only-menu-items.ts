@@ -8,7 +8,14 @@ import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { cmdId, EXE, runStandalone } from "./util.ts";
 import { sendCommandSync, waitForFrame } from "./win-automation.ts";
 
-const kLayoutCmds = ["CmdPdfNup", "CmdPdfBooklet", "CmdPdfResizePages", "CmdPdfAddMargins", "CmdPdfReplacePages"];
+const kLayoutCmds = [
+  "CmdPdfNup",
+  "CmdPdfBooklet",
+  "CmdPdfResizePages",
+  "CmdPdfAddMargins",
+  "CmdPdfReplacePages",
+  "CmdPdfEditPageLabels",
+];
 
 const kPdfCmds = [
   "CmdPdfShowInfo",

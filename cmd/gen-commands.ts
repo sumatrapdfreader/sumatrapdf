@@ -507,6 +507,8 @@ const commandsRaw = [
     "CmdResetOverlay", "Reset Alignment",
     "CmdSaveOverlay", "Save Overlay as PDF...",
     "CmdCloseComparison", "Close Comparison",
+    "CmdExportJson", "Export as Structured JSON...",
+    "CmdPdfEditPageLabels", "Edit Page Labels...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

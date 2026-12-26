@@ -64,6 +64,10 @@ function checkSquare(path: string, x: number, y: number) {
   assert.deepEqual(pngPixel(png, 5, 5), [255, 255, 255], path);
 }
 
+export function pageLabels(path: string): string[] {
+  return cli(["labels", path]).labels.map((p: { label: string }) => p.label);
+}
+
 export function testit() {
   const root = mkdtempSync(tmpPath("cli-layout-"));
   const file = (name: string) => join(root, name + ".pdf");
@@ -82,6 +86,29 @@ export function testit() {
   writeFileSync(rev, pdf(["NewB", "NewA", "NewZ"], ["b", "A", "Z"], 400, 600));
   assert.deepEqual(rect(src), [20, 60, 40, 40]);
 
+  const roman = file("roman");
+  cli(["page-labels", src, "--pages", "2-5", "--style", "r", "--prefix", "Sec-", "--start", "4", "-o", roman]);
+  assert.deepEqual(pageLabels(roman), ["A1", "Sec-iv", "Sec-v", "Sec-vi", "Sec-vii", "F1", "G1", "H1"]);
+  assert.deepEqual(pageText(roman), pageText(src));
+  assert.deepEqual(rect(roman), rect(src));
+  const cover = file("cover");
+  cli(["page-labels", roman, "--pages", "3-3", "--style", "none", "--prefix", "Cover", "-o", cover]);
+  assert.deepEqual(pageLabels(cover), ["A1", "Sec-iv", "Cover", "Sec-vi", "Sec-vii", "F1", "G1", "H1"]);
+  const reset = file("reset");
+  cli(["page-labels", cover, "--pages", "1-8", "--style", "reset", "-o", reset]);
+  assert.deepEqual(
+    pageLabels(reset),
+    labels.map((_, i) => String(i + 1)),
+  );
+  const letter = file("letter");
+  cli(["page-labels", reset, "--pages", "1-3", "--style", "A", "--start", "26", "--restart", "-o", letter]);
+  assert.deepEqual(pageLabels(letter), ["Z", "AA", "BB", "1", "2", "3", "4", "5"]);
+  const legacy = file("legacy");
+  cli(["page-labels", letter, "--pages", "5", "--prefix", "A-", "--start", "10", "-o", legacy]);
+  assert.deepEqual(pageLabels(legacy), ["Z", "AA", "BB", "1", "A-10", "A-11", "A-12", "A-13"]);
+  const json = join(root, "flow.json");
+  cli(["export", roman, "--pages", "3", "-o", json]);
+  assert.equal(JSON.parse(readFileSync(json, "utf8")).blocks[0].label, "Sec-v");
   const handout = file("handout");
   cli(["nup", src, "--sheet", "400x600", "--margin", "0", "--gutter", "0", "-o", handout]);
   size(handout, 400, 600);
@@ -205,6 +232,13 @@ export function testit() {
     ["margins", src, "--top", "-5"],
     ["replace-pages", src, rev, "--dry-run"],
     ["nup", src, "--pages", "10"],
+    ["page-labels", src, "--pages", "3-2"],
+    ["page-labels", src, "--pages", "0"],
+    ["page-labels", src, "--pages", "2-"],
+    ["page-labels", src, "--style", "abc"],
+    ["page-labels", src, "--style", "none"],
+    ["page-labels", src, "--start", "0"],
+    ["page-labels", src, "--start", "123abc"],
   ]) {
     cli([...args, "-o", bad], 2);
   }

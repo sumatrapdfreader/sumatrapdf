@@ -8136,6 +8136,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdPdfBooklet:
         case CmdPdfResizePages:
         case CmdPdfAddMargins:
+        case CmdPdfEditPageLabels:
         case CmdPdfReplacePages:
             ShowPdfLayoutDialog(win, cmdId);
             break;
@@ -8202,6 +8203,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
 
         case CmdExportMarkdown:
         case CmdExportWord:
+        case CmdExportJson:
         case CmdExportExcel:
             ShowDocumentExportDialog(win, cmdId);
             break;

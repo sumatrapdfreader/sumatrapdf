@@ -137,9 +137,14 @@ export async function testit(): Promise<void> {
     call(2, "export", { file, to: "md", output: "book.md" }),
     call(3, "export", { file, output: "book.txt" }),
     call(4, "export", { file, to: "txt", output: "bad.exe" }),
+    call(5, "export", { file, to: "json", output: "book.json" }),
   ]);
   for (const reply of exported.slice(0, 3)) assert.equal(reply.result.isError, false, JSON.stringify(reply));
   assert.equal(exported[3].result.isError, true);
+  assert.equal(exported[4].result.isError, false);
+  const flow = JSON.parse(readFileSync(join(root, "book.json"), "utf8"));
+  assert.equal(flow.schema, "sumatra.flow/1");
+  assert.ok(flow.blocks.some((b: { text?: string }) => b.text?.includes("hello")));
   assert.ok(!existsSync(join(root, "bad.exe")));
   const document = readZip(readFileSync(join(root, "book.docx"))).find((e) => e.name === "word/document.xml");
   assert.ok(new TextDecoder().decode(document?.data).includes("hello"));
@@ -259,6 +264,9 @@ export async function testit(): Promise<void> {
     call(6, "attach", { file, attachment: "form.pdf", output: "attachments.pdf" }),
     call(7, "attachments", { file: "attachments.pdf" }),
     call(8, "signatures", { file }),
+    call(9, "page_labels", { file: "blank.pdf", pages: "1-1", style: "R", restart: true, output: "foreword.pdf" }),
+    call(10, "labels", { file: "foreword.pdf" }),
+    call(11, "export", { file: "linked.pdf", output: "links.json" }),
   ]);
   for (const reply of props) assert.equal(reply.result?.isError, false, JSON.stringify(reply));
   assert.equal(props[1].result.structuredContent.title, "Report");
@@ -267,6 +275,10 @@ export async function testit(): Promise<void> {
   assert.equal(props[5].result.structuredContent.links[0].text, "https://example.com/");
   assert.equal(props[7].result.structuredContent.attachments[0].name, "form.pdf");
   assert.equal(props[8].result.structuredContent.count, 0);
+  assert.equal(props[10].result.structuredContent.labels[0].label, "I");
+  assert.equal(props[10].result.structuredContent.labels[1].label, "1");
+  const linked = JSON.parse(readFileSync(join(root, "links.json"), "utf8"));
+  assert.equal(linked.blocks[0].links[0].value, "https://example.com/");
   const visual = run(mcp, [
     call(0, "diff", { before: file, after: file }),
     call(1, "diff", { before: file, after: "redacted.pdf" }),
