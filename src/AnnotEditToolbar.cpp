@@ -1144,7 +1144,8 @@ static void LayoutToolbar(AnnotEditToolbar* tb, const Vec<AnnotEditItem>& items)
     VecReset(tb->chips);
     auto* box = new HBox();
     box->alignCross = CrossAxisAlign::Stretch;
-    bool isFirst = true;
+    box->gap = gap;
+    box->rtl = IsUIRtl();
     for (const AnnotEditItem& item : items) {
         auto* chip = new AnnotEditChip();
         chip->tb = tb;
@@ -1155,12 +1156,7 @@ static void LayoutToolbar(AnnotEditToolbar* tb, const Vec<AnnotEditItem>& items)
         chip->onClick = MkFunc1(OnChipClick, chip);
         VecAppend(tb->kinds, item.kind);
         VecAppend(tb->chips, chip);
-        ILayout* child = chip;
-        if (!isFirst) {
-            child = new Padding(chip, Insets{0, 0, 0, gap});
-        }
-        isFirst = false;
-        box->AddChild(child);
+        box->AddChild(chip);
     }
     auto* content = new Padding(box, Insets{margin, margin, margin, margin});
     tb->size = tb->host->SetLayoutSizedToContent(content);
@@ -1519,6 +1515,7 @@ static ButtonWithKbd* NewButtonWithKbd(HWND hwndForDpi, Str label, Str shortcut,
     b->textPadding = DpiScaledInsets(2, 10);
     auto* rich = new VirtRichText();
     rich->font = font;
+    rich->SetRtl(IsUIRtl());
     ParseTipInto(rich, fmt("%s (Kbd/%s)", label, shortcut));
     b->kbdLabel = rich;
     return b;
@@ -1543,6 +1540,7 @@ static void LayoutContentsEditor(AnnotEditToolbar* tb) {
     buttons->alignMain = MainAxisAlign::MainStart;
     buttons->alignCross = CrossAxisAlign::CrossCenter;
     buttons->gap = gap;
+    buttons->rtl = IsUIRtl();
     auto* btnAccept = NewButtonWithKbd(tb->host->native, Tr("Accept"), StrL("Ctrl + Enter"), tb->font, true);
     btnAccept->onClick = MkFunc1(OnAcceptContentsClick, tb);
     auto* btnCancel = NewButtonWithKbd(tb->host->native, Tr("Cancel"), StrL("Esc"), tb->font, false);

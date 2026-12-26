@@ -210,6 +210,7 @@ bool AnnotationsAreDisabled();
 bool IsUIRtl();
 
 void SetCurrentLanguageAndRefreshUI(Str langCode);
+void RefreshUIForLanguage();
 #if OS_WIN
 // SumatraPDFCommon.cpp: a reused instance gets the launch's settings options
 void ApplySettingsFlagsFromCmdLine(WStr cmdLine);

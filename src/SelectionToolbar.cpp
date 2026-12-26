@@ -262,7 +262,8 @@ static void LayoutToolbar(SelectionToolbar* tb) {
 
     auto* box = new HBox();
     box->alignCross = CrossAxisAlign::Stretch;
-    bool isFirst = true;
+    box->gap = gap;
+    box->rtl = IsUIRtl();
     for (SelectionToolbarButton& b : tb->buttons) {
         VirtCtrl* w;
         if (b.cmdId == 0) {
@@ -290,12 +291,7 @@ static void LayoutToolbar(SelectionToolbar* tb) {
         if (b.cmdId != 0) {
             w->SetIsEnabled(b.enabled);
         }
-        ILayout* child = w;
-        if (!isFirst) {
-            child = new Padding(w, Insets{0, 0, 0, gap});
-        }
-        isFirst = false;
-        box->AddChild(child);
+        box->AddChild(w);
     }
     auto* content = new Padding(box, Insets{margin, margin, margin, margin});
     tb->size = tb->host->SetLayoutSizedToContent(content);

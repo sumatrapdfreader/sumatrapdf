@@ -311,6 +311,7 @@ bool PdfToolDialog::CreateToolDialog(HWND owner, Str title) {
     cargs.style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
     cargs.visible = false;
     cargs.bgColor = colBg;
+    cargs.isRtl = IsUIRtl();
     onGetMinMaxInfo = MkMethod1<PdfToolDialog, WindowBase::GetMinMaxInfoEvent*, &PdfToolDialog::OnGetMinMaxInfo>(this);
     onSize = MkMethod1<PdfToolDialog, WindowBase::SizeEvent*, &PdfToolDialog::OnSize>(this);
     CreateCustom(cargs);
@@ -344,7 +345,7 @@ VirtText* PdfToolDialog::NewLabel(Str s, PlatformFont* font, Color col, int dy, 
     }
     if (dx > 0) {
         int textDx = PlatformFontMeasureText(font, s).dx;
-        t->padding.right = std::max(0, DpiScale(dx) - textDx);
+        t->PadEnd(std::max(0, DpiScale(dx) - textDx));
     }
     return t;
 }

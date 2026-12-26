@@ -1961,6 +1961,7 @@ static Str PaletteToolTitle() {
 static ToolWindowDesc PaletteToolDesc() {
     ToolWindowDesc desc;
     desc.name = "palette";
+    desc.handlesRtl = true;
     desc.title = PaletteToolTitle;
     desc.frame = ToolWinFrame::None;
     desc.style = ToolWinStyle::Tool;

@@ -5006,18 +5006,18 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
     if (tip) {
         root->Child(tip);
     }
-    if (gp::El* translateTip = TranslateTipBuild(win, cx)) {
+    if (gp::El* translateTip = BuildForDirection(TranslateTipBuild, win, cx)) {
         root->Child(translateTip);
     }
-    gp::El* selBar = SelectionToolbarBuild(win, cx);
+    gp::El* selBar = BuildForDirection(SelectionToolbarBuild, win, cx);
     if (selBar) {
         root->Child(selBar);
     }
-    gp::El* autoBar = ReadingAutoScrollBarBuild(win, cx);
+    gp::El* autoBar = BuildForDirection(ReadingAutoScrollBarBuild, win, cx);
     if (autoBar) {
         root->Child(autoBar);
     }
-    if (gp::El* readAloudBar = ReadAloudPlaybackBarBuild(win, cx)) {
+    if (gp::El* readAloudBar = BuildForDirection(ReadAloudPlaybackBarBuild, win, cx)) {
         root->Child(readAloudBar);
     }
     if (gp::El* formEdit = FormFieldEditBuild(win, cx)) {
@@ -5029,13 +5029,13 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
     if (gp::El* freeText = FreeTextInPlaceEditBuild(win, cx)) {
         root->Child(freeText);
     }
-    if (gp::El* annotBar = AnnotEditToolbarBuild(win, cx)) {
+    if (gp::El* annotBar = BuildForDirection(AnnotEditToolbarBuild, win, cx)) {
         root->Child(annotBar);
     }
-    if (gp::El* annotPopup = AnnotTextPopupBuild(win, cx)) {
+    if (gp::El* annotPopup = BuildForDirection(AnnotTextPopupBuild, win, cx)) {
         root->Child(annotPopup);
     }
-    if (gp::El* annotHover = AnnotationHoverOverlayBuild(win, cx)) {
+    if (gp::El* annotHover = BuildForDirection(AnnotationHoverOverlayBuild, win, cx)) {
         root->Child(annotHover);
     }
     if (gp::El* refPopup = RefHoverBuild(win, cx)) {

@@ -72,6 +72,8 @@ struct ToolWindowDesc {
     void (*onDropFiles)(MainWindow* owner, const Str* paths, int n, PointF pt) = nullptr;
     // the content; fills the window
     gpui::El* (*build)(MainWindow* owner, gpui::Ctx* cx) = nullptr;
+    // the content follows the UI direction by itself; else it is mirrored for it
+    bool handlesRtl = false;
     // a key the content's own listeners did not take; true when handled
     bool (*onKey)(MainWindow* owner, gpui::Ctx* cx, const gpui::KeyEvent* ev) = nullptr;
     // a key before the focused element (a text field) sees it; true to take it

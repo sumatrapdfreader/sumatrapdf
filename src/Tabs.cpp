@@ -79,6 +79,18 @@ static void UpdateTabTitle(WindowTab* tab) {
     UpdateTabPageText(tab);
 }
 
+// the Home tab is labeled in the UI language
+void TabsLanguageChanged(MainWindow* win) {
+    if (!win->tabsCtrl) {
+        return;
+    }
+    for (WindowTab* tab : win->Tabs()) {
+        if (tab->IsAboutTab()) {
+            UpdateTabTitle(tab);
+        }
+    }
+}
+
 int GetTabbarHeight(HWND hwnd, float factor) {
     DpiSetFromHwnd(hwnd);
     PlatformFont* font = GetAppFont();

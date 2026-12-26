@@ -95,6 +95,13 @@ gpui::El* VirtualRows(gpui::Ctx* cx, gpui::Str id, int count, float rowH, float 
 
 // the height a FlexCol list of `nRows` rows gets between MinH and MaxH, less
 // its border
+// An element with TextDirection(Ltr) stays as it is, with all in it
+void MirrorDialogForRtl(gpui::El* el);
+// whether the rows of the lists built from here on are mirrored too
+void MirrorDialogRows(bool mirror);
+// builds a dialog, bar or panel of the frame, mirrored in a right-to-left UI
+struct MainWindow;
+gpui::El* BuildForDirection(gpui::El* (*build)(MainWindow*, gpui::Ctx*), MainWindow* win, gpui::Ctx* cx);
 float DialogListViewDy(int nRows, float rowDy, float minDy, float maxDy, float borderDy = 1);
 
 // orig's dialog access keys (the '&' in a dialog template's labels). A dialog

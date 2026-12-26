@@ -257,6 +257,12 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         return;
     }
     SetCurrentLang(langCode);
+    RefreshUIForLanguage();
+    ScheduleSaveSettings();
+}
+
+// the current language changed: update everything that shows text
+void RefreshUIForLanguage() {
     AppShellSyncDirection();
     // the home page caches its laid-out rows, which carry translated labels
     HomePageInvalidateLayoutCache();
@@ -267,7 +273,6 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         AIChatLanguageChanged(win);
         win->RedrawAll();
     }
-    ScheduleSaveSettings();
 }
 
 // orig's: the render cache's two colors plus the dark-mode options that also

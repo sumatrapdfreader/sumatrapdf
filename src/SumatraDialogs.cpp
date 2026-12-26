@@ -343,6 +343,6 @@ void AlignDlgLabels(const Vec<VirtText*>& labels) {
         dx = std::max(dx, t->GetIdealSize().dx);
     }
     for (VirtText* t : labels) {
-        t->padding.right += dx - t->GetIdealSize().dx;
+        t->PadEnd(dx - t->GetIdealSize().dx);
     }
 }

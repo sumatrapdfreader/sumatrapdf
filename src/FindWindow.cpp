@@ -335,6 +335,7 @@ void FindWindowWnd::BuildLayout() {
     auto* tools = new HBox();
     toolsLayout = tools;
     tools->alignCross = CrossAxisAlign::CrossCenter;
+    tools->rtl = IsUIRtl();
     tools->gap = status->font->averageCharWidth;
     statusBox = new MinDxBox(status, FindStatusDx(status->font, 0, false));
     tools->AddChild(statusBox);
@@ -347,11 +348,13 @@ void FindWindowWnd::BuildLayout() {
     header->alignCross = CrossAxisAlign::CrossCenter;
     header->colGap = gap;
     header->rowGap = gap;
+    header->rtl = IsUIRtl();
     header->AddChild(edit, 1);
     header->AddChild(tools);
 
     auto* pagesRow = new HBox();
     pagesRow->alignCross = CrossAxisAlign::CrossCenter;
+    pagesRow->rtl = IsUIRtl();
     pagesRow->AddChild(pagesLabel);
     pagesLabelGap = new Spacer(gap, 0);
     pagesRow->AddChild(pagesLabelGap);
@@ -1073,6 +1076,7 @@ void FindWindowLanguageChanged(MainWindow* win) {
         b->SetTooltip(FindWindowButtonTooltip(b->id));
     }
     HwndSetText(w->hwnd, Tr("Find"));
+    WindowSetRtl(w, IsUIRtl());
     FindWindowUpdatePagesLabel(win);
 }
 

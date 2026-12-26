@@ -907,9 +907,33 @@ void MessageBoxWarning(HWND hwnd, Str msg, Str title) {
     MsgBox(hwnd, msg, title, type);
 }
 
-static BOOL CALLBACK SetRtlCallback(HWND hwnd, LPARAM lParam) {
-    HwndSetRtl(hwnd, (bool)lParam);
+static BOOL CALLBACK CollectChildrenCallback(HWND hwnd, LPARAM lp) {
+    VecAppend(*(Vec<HWND>*)lp, hwnd);
     return TRUE;
+}
+
+// Changes the direction of the frame's children that follow the UI language.
+static void SetFrameChildrenRtl(MainWindow* win, bool isRtl) {
+    // What the canvas holds is not ours to mirror: a browser that shows the
+    // document positions its own windows, and once they were mirrored it ended up
+    // over the rest of the frame after a resize (#6785). The AI chat panel has a
+    // browser too. The bookmarks tree follows the document's language.
+    HWND skip[] = {win->hwndCanvas, win->hwndAiChatBox, win->tocTreeView ? win->tocTreeView->hwnd : nullptr};
+    Vec<HWND> children;
+    EnumChildWindows(win->hwndFrame, CollectChildrenCallback, (LPARAM)&children);
+    for (HWND hwnd : children) {
+        bool skipIt = false;
+        for (HWND h : skip) {
+            skipIt = skipIt || (h && (h == hwnd || IsChild(h, hwnd)));
+        }
+        if (!skipIt) {
+            HwndSetRtl(hwnd, isRtl);
+        }
+    }
+    if (win->homeSearch) {
+        HwndSetRtl(win->homeSearch->hwnd, isRtl);
+    }
+    UpdateAIChatPanelRtl(win, isRtl);
 }
 
 // updates the layout for a window to either left-to-right or right-to-left
@@ -923,7 +947,7 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
 
     // https://www.microsoft.com/middleeast/msdn/mirror.aspx
     HwndSetRtl(win->hwndFrame, isRTL);
-    EnumChildWindows(win->hwndFrame, SetRtlCallback, (LPARAM)isRTL);
+    SetFrameChildrenRtl(win, isRTL);
 
     // https://github.com/sumatrapdfreader/sumatrapdf/issues/5326
     // Rtl reverses mouse positions on x-axis which messes up
@@ -936,9 +960,8 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
     if (win->tabsCtrl) {
         HwndSetRtl(win->tabsCtrl->hwnd, false);
     }
-    // Setting WS_EX_LAYOUTRTL on the canvas (EnumChildWindows above) can
-    // recreate the double-buffer from an RTL DC. Rebuild it now that the
-    // canvas is LTR again, or the page stays mirrored after leaving RTL.
+    // The double-buffer can have been created from an RTL DC. Rebuild it, or
+    // the page stays mirrored after leaving RTL.
     if (win->buffer) {
         delete win->buffer;
         win->buffer = nullptr;
@@ -8402,6 +8425,12 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         return;
     }
     SetCurrentLang(langCode);
+    RefreshUIForLanguage();
+    ScheduleSaveSettings();
+}
+
+// the current language changed: update everything that shows text
+void RefreshUIForLanguage() {
     HomePageInvalidateLayoutCache();
     NavFilesLanguageChanged();
 
@@ -8418,10 +8447,9 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
         ReadingAutoScrollLanguageChanged(win);
         ReadAloudLanguageChanged(win);
         AIChatLanguageChanged(win);
+        TabsLanguageChanged(win);
         UpdateWindowRtlLayout(win);
     }
-
-    ScheduleSaveSettings();
 }
 
 // cycle the toolbar mode show -> overlay -> hide -> show
@@ -14164,7 +14192,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
                 RECT rcCaption = ToRECT(captionArea);
                 ExcludeClipRect(hdc, rcCaption.left, rcCaption.top, rcCaption.right, rcCaption.bottom);
                 HBRUSH brBorder = CreateSolidBrush(ThemeControlBackgroundColor());
-                HdcFillRect(hdc, ToRect(ps.rcPaint), brBorder);
+                HdcFillRect(hdc, HwndMirrorRtlRect(hwnd, ToRect(ps.rcPaint)), brBorder);
                 DeleteObject(brBorder);
                 // a hidden caption leaves the edge's row out of the buffer above
                 PaintFrameTopEdge(win, hdc);
@@ -14172,7 +14200,7 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
             // the splitters are virtual controls of this window
             if (win->frameRoot) {
                 GfxHdc gfx(hdc);
-                win->frameRoot->Paint(&gfx, ToRect(ps.rcPaint));
+                win->frameRoot->Paint(&gfx, HwndMirrorRtlRect(hwnd, ToRect(ps.rcPaint)));
             }
 
             EndPaint(hwnd, &ps);
@@ -14984,8 +15012,10 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             // splitters on top (the custom-caption path paints its own)
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
+            // their bounds are measured from the physical left edge
+            SetLayout(hdc, 0);
             GfxHdc gfx(hdc);
-            win->frameRoot->Paint(&gfx, ToRect(ps.rcPaint));
+            win->frameRoot->Paint(&gfx, HwndMirrorRtlRect(hwnd, ToRect(ps.rcPaint)));
             EndPaint(hwnd, &ps);
             return 0;
         }

@@ -74,7 +74,10 @@ gp::El* FilterHighlightText(gp::Ctx* cx, Str text, const StrVec& filterWords, gp
                             int boldOffset, int boldLen) {
     Vec<u8> marks;
     MarkFilterHighlights(text, filterWords, marks);
-    gp::El* row = gp::Div(cx->a)->FlexRow()->ItemsCenter()->MinW(0);
+    gp::El* row = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->MinW(0);
+    // in a right-to-left UI the pieces go right-to-left only if the text does
+    bool reversed = gp::LayoutIsRtl(cx->app) && GuessTextDirection(text) != TextDirection::Rtl;
+    Vec<gp::El*> spans;
     int n = len(text);
     int i = 0;
     while (i < n) {
@@ -98,8 +101,11 @@ gp::El* FilterHighlightText(gp::Ctx* cx, Str text, const StrVec& filterWords, gp
             Color bg = IsCurrentThemeDefault() ? kColYellow : kFilterMatchBg;
             span->Bg(ToGpui(bg))->Fg(ToGpui(kColBlack));
         }
-        row->Child(span);
+        VecAppend(spans, span);
         i = j;
+    }
+    for (int k = 0; k < len(spans); k++) {
+        row->Child(spans[reversed ? len(spans) - 1 - k : k]);
     }
     return row;
 }

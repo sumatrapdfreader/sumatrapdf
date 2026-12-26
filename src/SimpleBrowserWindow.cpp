@@ -181,8 +181,11 @@ HWND SimpleBrowserWindow::Create(const SimpleBrowserCreateArgs& args) {
         // Build the child host before exposing the frame; otherwise the white
         // window-class brush can be presented before either window paints.
         cargs.visible = false;
+        cargs.isRtl = IsUIRtl();
         frameHwnd = CreateCustom(cargs);
         ReportIf(!frameHwnd);
+        // also keeps the browser from inheriting it: it positions its own windows
+        HwndSetRtl(frameHwnd, IsUIRtl());
     }
 
     font = GetDefaultGuiFont();
@@ -204,12 +207,13 @@ HWND SimpleBrowserWindow::Create(const SimpleBrowserCreateArgs& args) {
         });
 
         int pad = DpiScale(kNavRowPadding);
-        Insets gap = DpiScaledInsets(0, 0, 0, kNavBtnGap);
         auto* row = new HBox();
         row->alignCross = CrossAxisAlign::CrossCenter;
+        row->gap = DpiScale(kNavBtnGap);
+        row->rtl = IsUIRtl();
         row->AddChild(btnBack);
-        row->AddChild(new Padding(btnForward, gap));
-        row->AddChild(new Padding(urlText, gap), 1);
+        row->AddChild(btnForward);
+        row->AddChild(urlText, 1);
         layout = new Padding(row, Insets{pad, pad, pad, pad});
     }
 

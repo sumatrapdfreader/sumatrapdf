@@ -602,7 +602,7 @@ static void WindowBaseDefaultPaint(WindowBase* w, HDC hdc, PAINTSTRUCT* ps) {
         Rect rc = HwndClientRect(w->hwnd);
         Gfx* gfx = GfxCreateWithDoubleBuffer(w, hdc);
         gfx->FillRect(rc, bg);
-        w->vroot->Paint(gfx, ToRect(ps->rcPaint));
+        w->vroot->Paint(gfx, HwndMirrorRtlRect(w->hwnd, ToRect(ps->rcPaint)));
         delete gfx;
         return;
     }
@@ -1603,7 +1603,10 @@ void ControlBase::SetBounds(Rect bounds) {
     bounds.dx -= (insets.right + insets.left);
     bounds.dy -= (insets.bottom + insets.top);
 
-    if (mapRtlX && hwnd) {
+    // Layouts arrange controls from the physical left edge, a right-to-left
+    // parent positions its children from the right one. Without this an edit
+    // landed on the opposite side of its row, over the buttons (#6785).
+    if (hwnd) {
         bounds.x = HwndMapChildXForRtlParent(GetParent(hwnd), bounds.x, bounds.dx);
     }
     // Skip a no-op MoveWindow (it still sends WM_WINDOWPOSCHANGED and flashes
@@ -1948,6 +1951,20 @@ void ReapplyEditFont(Edit* edit, PlatformFont* font) {
     if (edit && font) {
         edit->SetFont(font);
     }
+}
+
+// Changes the direction of a window that outlives a change of the UI language.
+// Returns false if it already has it; otherwise the caller must lay it out.
+bool WindowSetRtl(WindowBase* w, bool rtl) {
+    if (!w || !w->hwnd || HwndIsRtl(w->hwnd) == rtl) {
+        return false;
+    }
+    HwndSetRtlTree(w->hwnd, rtl);
+    LayoutSetRtl(w->layout, rtl);
+    uint flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(w->hwnd, nullptr, 0, 0, 0, 0, flags);
+    HwndInvalidate(w->hwnd, true);
+    return true;
 }
 
 // Double-buffered paint of a popup bar: background, virtual controls, 1px border.

@@ -353,7 +353,8 @@ static void MeasureKbHelp(MainWindow* win, const KbSection* sections, int nSecti
             Split(&tokens, sec.keys.At(row), StrL(", "), false, 4);
             float dx = 0;
             for (Str token : tokens) {
-                dx += (dx > 0 ? spaceDx : 0) + KbTextDx(win, token, kKbRowFontPx) + 2 * kKbCapPadX;
+                dx +=
+                    (dx > 0 ? spaceDx : 0) + KbTextDx(win, token, kKbRowFontPx) + 2 * kKbCapPadX + 2; // and the border
             }
             keysDx = std::max(keysDx, dx);
             descDx = std::max(descDx, KbTextDx(win, sec.descriptions.At(row), kKbRowFontPx));

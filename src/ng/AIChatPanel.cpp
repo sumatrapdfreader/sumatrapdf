@@ -1075,7 +1075,7 @@ void AIChatView::OnSplitterDrag(AIChatView* self, gp::Ctx* cx, const gp::DragMov
     if (!IsMainWindowValidAndNotClosing(win)) {
         return;
     }
-    int dx = win->frameRc.dx - (int)ev->event.x;
+    int dx = IsUIRtl() ? (int)ev->event.x : win->frameRc.dx - (int)ev->event.x;
     int maxDx = std::max(kAIChatMinDx, win->frameRc.dx / 2);
     dx = limitValue(dx, kAIChatMinDx, maxDx);
     if (dx == win->aiChatDx) {
@@ -1251,6 +1251,7 @@ gp::El* AIChatPanelBuild(MainWindow* win, gp::Ctx* cx) {
     }
 
     // the splitter goes on the left edge: the panel is on the right of the frame
+    // (both are the other way round in a right-to-left UI)
     gp::El* row = gp::Div(cx->a)->FlexRow()->H(gp::kFill)->W((float)AIChatPanelDx(win))->Shrink0();
     row->Child(gp::Div(cx->a)
                    ->W((float)kSplitterDx)

@@ -27,6 +27,7 @@ VirtButton* NewThemedButton(HWND hwndForDpi, Str text, PlatformFont* font, bool 
     auto* b = new VirtButton(text, font);
     b->SetIsDefault(isDefault);
     b->textPadding = DpiScaledInsets(5, 12);
+    b->isRtl = HwndIsRtl(hwndForDpi);
     return b;
 }
 
@@ -907,7 +908,8 @@ void VirtRoot::Invalidate(Rect rWindow) {
     if (!hwnd || rWindow.IsEmpty()) {
         return;
     }
-    HwndInvalidateRect(hwnd, rWindow, false);
+    // our rects are physical, a right-to-left window measures from the right (#6785)
+    HwndInvalidateLtrRect(hwnd, rWindow, false);
 }
 
 void VirtRoot::SetFocus(VirtCtrl* w) {
@@ -2730,6 +2732,14 @@ Size VirtText::GetIdealSize(bool onlyIfEmpty) {
     return sz;
 }
 
+void VirtText::PadEnd(int dx) {
+    if (isRtl) {
+        padding.left += dx;
+    } else {
+        padding.right += dx;
+    }
+}
+
 void VirtText::Paint(VirtPaintCtx& ctx) {
     PaintText(ctx, GetColor(kColText));
 }
@@ -2755,9 +2765,10 @@ void VirtText::PaintText(VirtPaintCtx& ctx, Color textColor) {
             fmt |= gfxTextCenter | gfxTextVCenter;
             break;
         case VirtTextAlign::Right:
-            fmt |= gfxTextRight;
+            fmt |= isRtl ? gfxTextLeft : gfxTextRight;
             break;
         case VirtTextAlign::Left:
+            fmt |= isRtl ? gfxTextRight : gfxTextLeft;
             break;
     }
     AccelPrefix pref;
@@ -2791,7 +2802,11 @@ void VirtText::PaintText(VirtPaintCtx& ctx, Color textColor) {
     }
     if (withUnderline) {
         GetIdealSize(true);
-        Rect lineRect = {r.x, r.y + sz.dy + underlineOffsetY, sz.dx, 0};
+        int x = r.x;
+        if (fmt & gfxTextRight) {
+            x = r.x + r.dx - std::min(sz.dx, r.dx);
+        }
+        Rect lineRect = {x, r.y + sz.dy + underlineOffsetY, sz.dx, 0};
         Color col = underlineColor == kColorUnset ? textColor : underlineColor;
         ctx.gfx->DrawLine(lineRect, col);
     }
@@ -3083,27 +3098,18 @@ void VirtCloseButton::Paint(VirtPaintCtx& ctx) {
     // than the ✕ itself (the tab bar's close gutter)
     Rect r = ctx.content;
     Gfx* gfx = ctx.gfx;
-    // the tree paints into an unmirrored buffer that is flipped as a whole for a
-    // right-to-left window, so the glyph is placed as if it had been mirrored
-    HWND hwnd = GetHwnd();
-    int mirrorDx = HwndIsRtl(hwnd) ? HwndClientRect(hwnd).dx : 0;
-    auto mirrorX = [mirrorDx](int x) { return mirrorDx ? mirrorDx - x : x; };
 
     // slightly translucent when it sits on content it doesn't own
     u8 a = (withCircle && !isHover) ? 215 : 255;
     Color circle = GetColor(isHover ? kColCloseCircleHover : kColCloseCircle);
     if (isHover || withCircle) {
-        Rect er = r;
-        if (mirrorDx) {
-            er.x = mirrorX(r.x + r.dx - 1);
-        }
-        gfx->FillEllipse(er, circle, a);
+        gfx->FillEllipse(r, circle, a);
     }
 
     Color xcol = GetColor(isHover ? kColCloseXHover : kColCloseX);
     int pad = r.dx / 3;
-    gfx->DrawLineAA({mirrorX(r.x + pad), r.y + pad}, {mirrorX(r.x + r.dx - pad), r.y + r.dy - pad}, xcol, 2.0f, a);
-    gfx->DrawLineAA({mirrorX(r.x + r.dx - pad), r.y + pad}, {mirrorX(r.x + pad), r.y + r.dy - pad}, xcol, 2.0f, a);
+    gfx->DrawLineAA({r.x + pad, r.y + pad}, {r.x + r.dx - pad, r.y + r.dy - pad}, xcol, 2.0f, a);
+    gfx->DrawLineAA({r.x + r.dx - pad, r.y + pad}, {r.x + pad, r.y + r.dy - pad}, xcol, 2.0f, a);
 }
 
 void VirtCloseButton::OnMouseEnter() {
@@ -3633,6 +3639,7 @@ void LayoutTreeToSize(HWND hwnd, ILayout* layout, Size size, VirtRoot** rootInOu
     }
 }
 
+// clip is in the window's own coordinates, like PAINTSTRUCT::rcPaint
 void PaintVirtTree(VirtRoot* root, HDC hdc, Rect clip, Color bg) {
     if (!root || len(root->tops) == 0) {
         return;
@@ -3644,7 +3651,7 @@ void PaintVirtTree(VirtRoot* root, HDC hdc, Rect clip, Color bg) {
     }
     Gfx* gfx = GfxCreateWithDoubleBuffer(hwnd, hdc, root->gfxBuf);
     gfx->FillRect(rc, bg);
-    root->Paint(gfx, clip);
+    root->Paint(gfx, HwndMirrorRtlRect(hwnd, clip));
     delete gfx;
 }
 
@@ -4238,6 +4245,43 @@ void ParseTipInto(VirtRichText* tipIn, Str s) {
     }
 }
 
+static TextDirection TipWordDir(TipWord* w) {
+    // "Ctrl + F" reads left-to-right in every language
+    return w->isKbd ? TextDirection::Ltr : GuessTextDirection(w->text);
+}
+
+// the words of a line, placed left-to-right, from the right edge `dx` on: runs
+// of left-to-right words keep their order
+static void MirrorTipLine(TipWord* first, TipWord* end, int dx) {
+    for (TipWord* w = first; w != end;) {
+        TipWord* last = w;
+        if (TipWordDir(w) == TextDirection::Ltr) {
+            for (TipWord* t = w->next; t != end; t = t->next) {
+                TextDirection dir = TipWordDir(t);
+                if (dir == TextDirection::Rtl) {
+                    break;
+                }
+                if (dir == TextDirection::Ltr) {
+                    last = t;
+                }
+            }
+        }
+        TipWord* next = last->next;
+        int shift = dx - (last->x + last->dx) - w->x;
+        for (TipWord* t = w; t != next; t = t->next) {
+            t->x += shift;
+        }
+        w = next;
+    }
+}
+
+void VirtRichText::SetRtl(bool v) {
+    if (isRtl != v) {
+        isRtl = v;
+        layoutDx = -1;
+    }
+}
+
 // measures every word and wraps them into areaWidth. Positions are relative to
 // the control's content origin, so they survive the control being moved
 void VirtRichText::LayoutText(int areaWidth) {
@@ -4279,6 +4323,7 @@ void VirtRichText::LayoutText(int areaWidth) {
     int lineHeight = 0;
     int spaceWidth = measuredSpaceWidth;
     int maxX = startX;
+    int line = 0;
     for (TipWord* w = words.next; w; w = w->next) {
         // space goes before the word, so words abutting the previous token
         // (noSpaceBefore, e.g. the ':' in "**foo**:") draw flush against it
@@ -4289,10 +4334,12 @@ void VirtRichText::LayoutText(int areaWidth) {
             y += lineHeight + 2;
             lineHeight = 0;
             space = 0;
+            line++;
         }
         x += space;
         w->x = x;
         w->y = y;
+        w->line = line;
         x += w->dx;
         maxX = std::max(x, maxX);
         lineHeight = std::max(w->dy, lineHeight);
@@ -4310,6 +4357,9 @@ void VirtRichText::LayoutText(int areaWidth) {
         TipWord* nextLine = lineEnd->next;
         for (TipWord* t = w; t != nextLine; t = t->next) {
             t->y = lineY + ((lineH - t->dy) / 2);
+        }
+        if (isRtl) {
+            MirrorTipLine(w, nextLine, maxX);
         }
         w = nextLine;
     }
@@ -4362,6 +4412,11 @@ void VirtRichText::WrapToBounds() {
     }
 }
 
+// where the words' x starts: a right-to-left text is at the right of its box
+int VirtRichText::WordsOffX(int contentDx) {
+    return isRtl ? std::max(contentDx - totalDx, 0) : 0;
+}
+
 // how far above a word's bottom its link underline is: low enough to clear descenders
 constexpr int kTipLinkUnderlineInset = 1;
 
@@ -4372,18 +4427,23 @@ void TipLinkUnderlines(TipLink* link, Vec<Rect>& out) {
     if (!lineStart || !last) {
         return;
     }
+    int left = lineStart->x;
+    int right = left;
     for (TipWord* w = lineStart; w; w = w->next) {
-        // a wrapped word starts back at the left (y differs within a line: VCenter)
-        bool lineEnds = w == last || !w->next || w->next->x <= w->x;
+        left = std::min(left, w->x);
+        right = std::max(right, w->x + w->dx);
+        bool lineEnds = w == last || !w->next || w->next->line != w->line;
         if (!lineEnds) {
             continue;
         }
         int y = lineStart->y + lineStart->dy - kTipLinkUnderlineInset;
-        VecAppend(out, Rect(lineStart->x, y, w->x + w->dx - lineStart->x, 0));
+        VecAppend(out, Rect(left, y, right - left, 0));
         if (w == last) {
             break;
         }
         lineStart = w->next;
+        left = lineStart->x;
+        right = left;
     }
 }
 
@@ -4407,7 +4467,7 @@ void VirtRichText::Paint(VirtPaintCtx& ctx) {
     Color capBorder = AccentColor(bgCol, 40);
     int rad = DpiScale(5);
     // words are laid out at (0, 0); shift them to where we are
-    int offX = ctx.content.x;
+    int offX = ctx.content.x + WordsOffX(ctx.content.dx);
     int offY = ctx.content.y;
 
     // same VCenter box for key-caps and body so they share a baseline
@@ -4423,7 +4483,8 @@ void VirtRichText::Paint(VirtPaintCtx& ctx) {
             boldFont = GetBoldPlatformFont(font);
         }
         PlatformFont* use = (w->isBold && boldFont) ? boldFont : font;
-        gfx->DrawText(w->text, rc, wordFmt | gfxTextLeft, use, w->isLink ? linkCol : textCol);
+        u32 dirFmt = (isRtl && TipWordDir(w) != TextDirection::Ltr) ? gfxTextRtl : 0;
+        gfx->DrawText(w->text, rc, wordFmt | gfxTextLeft | dirFmt, use, w->isLink ? linkCol : textCol);
     }
     // underline each link
     Vec<Rect> lines;
@@ -4440,7 +4501,7 @@ void VirtRichText::Paint(VirtPaintCtx& ctx) {
 // the link under a point in our own coordinates, or null
 TipLink* VirtRichText::LinkAt(Point ptLocal) {
     WrapToBounds();
-    int x = ptLocal.x - padding.left;
+    int x = ptLocal.x - padding.left - WordsOffX(lastBounds.dx - padding.left - padding.right);
     int y = ptLocal.y - padding.top;
     for (TipWord* w = words.next; w; w = w->next) {
         if (!w->isLink) {

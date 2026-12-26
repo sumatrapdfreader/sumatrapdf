@@ -1145,7 +1145,8 @@ static void ReloadSettings(bool force = false) {
     ReportIf(!ok || !gSettings);
 
     if (!str::Eq(uiLanguage, gSettings->uiLanguage)) {
-        SetCurrentLanguageAndRefreshUI(gSettings->uiLanguage);
+        // LoadSettings() already made it the current language
+        RefreshUIForLanguage();
     }
 
     ReloadSettingsUpdateWindows();

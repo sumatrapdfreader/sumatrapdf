@@ -18,6 +18,7 @@
 #include "MainWindow.h"
 #include "SumatraConfig.h"
 #include "Theme.h"
+#include "SumatraPDF.h"
 #include "Translations.h"
 #include "SumatraDialogs.h"
 #include "shared/PdfToolsCommon.h"
@@ -139,8 +140,10 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
     logFile = NewDlgCheckbox(hwnd, Tr("Log file"), font, true);
     settings = NewDlgCheckbox(hwnd, Tr("Settings"), font, true);
     auto* row = new HBox();
+    row->rtl = IsUIRtl();
+    row->gap = DpiScale(kToolDlgGapDx);
     row->AddChild(logFile);
-    row->AddChild(new Padding(settings, DpiScaledInsets(0, 0, 0, kToolDlgGapDx)));
+    row->AddChild(settings);
     col->AddChild(new Padding(row, DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx)));
     for (int i = 0; i < len(form.docs); i++) {
         auto label = str::ReplaceTemp(path::GetBaseNameTemp(form.docs[i]), StrL("&"), StrL("&&"));

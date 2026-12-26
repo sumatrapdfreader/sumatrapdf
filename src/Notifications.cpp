@@ -219,6 +219,13 @@ void RelayoutNotifications(HWND hwndCanvas) {
     if (nWnds == 0) {
         return;
     }
+    for (int i = 0; i < nWnds; i++) {
+        NotificationWnd* wnd = wnds[i];
+        // the UI language changed while it was up
+        if (WindowSetRtl(wnd, IsUIRtl())) {
+            wnd->Layout(HwndGetTextTemp(wnd->hwnd));
+        }
+    }
 
     Rect frame = HwndClientRect(hwndCanvas);
     // Canvas can be empty during early startup / DeferWindowPos; nothing to
@@ -532,9 +539,9 @@ void NotificationWnd::Layout(Str message) {
         bool drawRich = parsed && (parsed == richMsg || parsed->HasRichContent());
 
         if (drawRich) {
-            // rich text: the words lay themselves out (links included). Note: no
-            // RTL word reordering, same as the home page tips.
+            // rich text: the words lay themselves out (links included)
             txtCtrl->txtFmt = gfxTextLeft;
+            parsed->SetRtl(IsUIRtl());
             parsed->font = font;
             // link commands go to the top-level window (the main frame)
             parsed->hwndForCmds = GetAncestor(hwnd, GA_ROOT);

@@ -160,6 +160,23 @@ static void LayoutAIChatBox(MainWindow* win) {
     }
 }
 
+// The panel itself stays left-to-right, like the sidebar's: it holds a browser,
+// and its rows reverse their own children.
+void UpdateAIChatPanelRtl(MainWindow* win, bool rtl) {
+    if (!win->hwndAiChatBox) {
+        return;
+    }
+    HwndSetRtl(win->hwndAiChatBox, false);
+    HWND browser = win->aiChatWebView ? win->aiChatWebView->hwnd : nullptr;
+    for (HWND h = GetWindow(win->hwndAiChatBox, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT)) {
+        if (h != browser) {
+            HwndSetRtlTree(h, rtl);
+        }
+    }
+    LayoutSetRtl(win->aiChatLayout, rtl);
+    LayoutAIChatBox(win);
+}
+
 // --- Session combo ---
 
 void AIChatSetSessionItems(MainWindow* win, StrVec& items, int sel) {
@@ -1125,6 +1142,7 @@ void CreateAIChatPanel(MainWindow* win) {
         vbox->AddChild(win->aiChatRange);
         win->aiChatLayout = vbox;
     }
+    UpdateAIChatPanelRtl(win, IsUIRtl());
 
     // initialize provider-specific parts (default: Claude)
     win->aiChatProvider = -1;

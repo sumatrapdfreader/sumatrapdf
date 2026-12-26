@@ -18,6 +18,8 @@
 #include "DocController.h"
 #include "MainWindow.h"
 #include "Accelerators.h"
+#include "EngineBase.h"
+#include "SumatraPDF.h"
 #include "Translations.h"
 
 #include "Commands.h"
@@ -204,6 +206,7 @@ static ILayout* BuildKeyboardHelpLayout(KeyboardHelpDataSource* ds, Str title, S
     VBox* columns[2] = {new VBox(), new VBox()};
     for (VBox* column : columns) {
         column->gap = sectionGap;
+        column->alignCross = IsUIRtl() ? CrossAxisAlign::CrossEnd : CrossAxisAlign::CrossStart;
     }
 
     for (const KbSectionDef& definition : kSections) {
@@ -225,6 +228,7 @@ static ILayout* BuildKeyboardHelpLayout(KeyboardHelpDataSource* ds, Str title, S
         }
         auto* section = new VBox();
         section->gap = rowGap;
+        section->alignCross = IsUIRtl() ? CrossAxisAlign::CrossEnd : CrossAxisAlign::CrossStart;
         section->AddChild(new VirtText(ds->Translate(Str(definition.title)), fontHeader));
 
         auto* table = new Table();
@@ -283,6 +287,7 @@ static ILayout* BuildKeyboardHelpLayout(KeyboardHelpDataSource* ds, Str title, S
         if (nRows > 0) {
             auto* section = new VBox();
             section->gap = rowGap;
+            section->alignCross = IsUIRtl() ? CrossAxisAlign::CrossEnd : CrossAxisAlign::CrossStart;
             section->AddChild(new VirtText(ds->Translate(StrL("Custom")), fontHeader));
             auto* table = new Table();
             table->SetSize(nRows, 2);
@@ -337,7 +342,9 @@ static ILayout* BuildKeyboardHelpLayout(KeyboardHelpDataSource* ds, Str title, S
     root->AddChild(scroll, 1);
 
     int pad = DpiScale(20);
-    return new Padding(root, Insets{pad, pad, pad, pad});
+    auto* padded = new Padding(root, Insets{pad, pad, pad, pad});
+    LayoutSetRtl(padded, IsUIRtl());
+    return padded;
 }
 
 bool KeyboardHelpWnd::Create(const KeyboardHelpArgs& helpArgs) {
@@ -364,6 +371,7 @@ bool KeyboardHelpWnd::Create(const KeyboardHelpArgs& helpArgs) {
     args.title = title;
     args.style = style;
     args.exStyle = WS_EX_TOOLWINDOW;
+    args.isRtl = IsUIRtl();
     args.visible = false;
     onDpiChanged = MkMethod1<KeyboardHelpWnd, WindowBase::DpiChangedEvent*, &KeyboardHelpWnd::OnDpiChanged>(this);
     CreateCustom(args);

@@ -1338,11 +1338,21 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
     // the group stands in for the page box when a rect is asked for
     int idx = len(ui->btnCmds);
     VecAppend(ui->btnCmds, PageInfoId);
-    gp::El* group =
-        gp::Div(cx->a)->FlexRow()->H((float)tb->rowDy)->Shrink0()->ItemsCenter()->BoundsOut(&ui->btnBounds[idx]);
+    gp::El* group = gp::Div(cx->a)
+                        ->FlexRowDir(cx->app)
+                        ->H((float)tb->rowDy)
+                        ->Shrink0()
+                        ->ItemsCenter()
+                        ->BoundsOut(&ui->btnBounds[idx]);
 
-    auto text = [&](Str s, float padL, float padR) {
-        return gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(pageFontPx)->Fg(ToGpui(fg))->PadL(padL)->PadR(padR);
+    // " / 12" too reads right-to-left there: 12 /
+    bool isRtl = IsUIRtl();
+    auto text = [&](Str s, float padStart, float padEnd) {
+        gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, s))->Font(pageFontPx)->Fg(ToGpui(fg));
+        if (isRtl) {
+            el->TextDirection(gp::TextDir::Rtl)->TextRight();
+        }
+        return el->PadS(padStart, cx->app)->PadE(padEnd, cx->app);
     };
     auto edit = [&](gp::Str id, gp::InputState* st) {
         gp::El* e = EditStyle(cx,
@@ -1377,7 +1387,8 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
         }
         float numberDx = tb->pageTotalDigits * ui->pageDigitDx;
         float padL = hasPrefix ? 0 : pageGap;
-        group->Child(text(tb->pageTotalNumber, padL, 0)->W(numberDx + padL)->Shrink0()->TextRight());
+        gp::El* number = text(tb->pageTotalNumber, padL, 0)->W(numberDx + padL)->Shrink0();
+        group->Child(isRtl ? number : number->TextRight());
         group->Child(text(tb->pageTotal, 0, smallGap));
     }
     row->Child(group);

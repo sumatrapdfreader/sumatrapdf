@@ -947,7 +947,8 @@ static gp::El* AdvHelpStrip(gp::Ctx* cx) {
 
 // the footer's width without the stretch between its halves, as laid out last frame
 static float AdvFooterContentDx() {
-    return gAdv.footSave.Right() + kAdvPadDx - gAdv.footRow.x - gAdv.footSpacer.w;
+    float dx = IsUIRtl() ? gAdv.footRow.Right() - gAdv.footSave.x : gAdv.footSave.Right() - gAdv.footRow.x;
+    return dx + kAdvPadDx - gAdv.footSpacer.w;
 }
 
 // the key hints go first when the footer is too narrow: Cancel, Apply and Save must
@@ -958,7 +959,8 @@ static void AdvFitFooter(gp::Ctx* cx) {
         return;
     }
     bool hide = gAdv.hideHints;
-    if (gAdv.footHadHints && gAdv.footSave.Right() > gAdv.footRow.Right() - kAdvPadDx + 0.5f) {
+    float saveInset = IsUIRtl() ? gAdv.footSave.x - gAdv.footRow.x : gAdv.footRow.Right() - gAdv.footSave.Right();
+    if (gAdv.footHadHints && saveInset < kAdvPadDx - 0.5f) {
         hide = true;
         gAdv.hintsDx = gAdv.footHints.w + kAdvGapDx;
     } else if (!gAdv.footHadHints && gAdv.footSpacer.w >= gAdv.hintsDx) {

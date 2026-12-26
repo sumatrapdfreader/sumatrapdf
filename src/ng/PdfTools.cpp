@@ -4904,9 +4904,14 @@ static gp::El* ToolFilesBlock(gp::Ctx* cx) {
     gp::El* from = row(Tr("From"));
     Str name = path::GetBaseNameTemp(gTool.srcPath);
     Str dir = Str(gTool.srcPath.s, len(gTool.srcPath) - len(name));
-    gp::El* path = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Flex1()->MinW(0)->PadL(kToolDlgInputPadDx);
-    path->Child(ToolText(cx, dir, kToolDlgTextFontPx, colMuted)->Truncate()->MinW(0));
-    path->Child(ToolText(cx, name, kToolDlgTextFontPx, colText)->Shrink0());
+    gp::El* path = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Flex1()->MinW(0);
+    path->PadS(kToolDlgInputPadDx, cx->app);
+    gp::El* dirEl = ToolText(cx, dir, kToolDlgTextFontPx, colMuted)->Truncate()->MinW(0);
+    gp::El* nameEl = ToolText(cx, name, kToolDlgTextFontPx, colText)->Shrink0();
+    // a path reads left-to-right in a right-to-left UI too
+    bool isRtl = IsUIRtl();
+    path->Child(isRtl ? nameEl : dirEl);
+    path->Child(isRtl ? dirEl : nameEl);
     from->Child(path);
 
     gp::El* save = row(Tr("Save as"));

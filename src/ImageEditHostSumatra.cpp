@@ -95,6 +95,7 @@ void InitImageEditHost() {
     gImageEditHost.Translate = TranslateStr;
     gImageEditHost.ApplyDarkMode = ApplyDarkMode;
     gImageEditHost.GetFont = GetAppFont;
+    gImageEditHost.IsRtl = IsUIRtl;
     gImageEditHost.GetOwnerHwnd = GetOwnerHwnd;
     gImageEditHost.appIconId = GetAppIconID();
     gImageEditHost.EscToExit = EscToExit;

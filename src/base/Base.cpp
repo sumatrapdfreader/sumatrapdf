@@ -4209,6 +4209,35 @@ Str Utf8SliceByCodepoints(Str s, int startCodepoint, int nCodepoints) {
     return Str(s.s + startByte, endByte - startByte);
 }
 
+bool HasRtlLetter(Str s) {
+    int i = 0;
+    while (i < s.len) {
+        int c = Utf8CodepointNext(s, i);
+        if (IsRtlCodepoint(c) && c != 0xfeff) {
+            return true;
+        }
+    }
+    return false;
+}
+
+TextDirection GuessTextDirection(Str s) {
+    int i = 0;
+    while (i < s.len) {
+        int c = Utf8CodepointNext(s, i);
+        if (IsRtlCodepoint(c) && c != 0xfeff) {
+            return TextDirection::Rtl;
+        }
+        bool isAscii = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        // above the Latin-1 signs, except for the punctuation and symbols
+        bool isLetter = c >= 0xc0 && c != 0xd7 && c != 0xf7 && !(c >= 0x2000 && c <= 0x2bff) &&
+                        !(c >= 0x3000 && c <= 0x303f) && !(c >= 0xfe00 && c <= 0xfe0f) && c != 0xfeff && c != 0xfffd;
+        if (isAscii || isLetter) {
+            return TextDirection::Ltr;
+        }
+    }
+    return TextDirection::Neutral;
+}
+
 static bool IsWordSpace(int c) {
     if (c <= ' ') {
         return true;

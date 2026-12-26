@@ -388,6 +388,7 @@ void ReadingAutoScrollLanguageChanged(MainWindow* win) {
         bar->btnReverse->SetText(Tr("Reverse"));
         bar->btnFocus->SetText(Tr("Focus"));
         bar->help->SetText(AutoScrollHelp());
+        WindowSetRtl(bar, IsUIRtl());
         ReadingAutoScrollBarUpdate(win, true);
     }
 }

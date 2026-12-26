@@ -2572,7 +2572,7 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     if (!floats) {
         win->sidebarOverlayShown = false;
     }
-    gp::El* aiChat = AIChatPanelBuild(win, cx);
+    gp::El* aiChat = BuildForDirection(AIChatPanelBuild, win, cx);
     // orig docks the folder picker's window beside the frame; here it is the
     // frame's last column
     gp::El* navFiles = NavFilesUIBuild(win, cx);
@@ -2581,6 +2581,11 @@ static gp::El* BuildBody(ShellView* self, gp::Ctx* cx, bool overlayUp) {
     }
     const gp::Theme& th = gp::ThemeNow(cx->app);
     gp::El* row = gp::Div(cx->a)->FlexRow()->Flex1()->W(gp::kFill)->MinH(0);
+    // the AI chat is on the trailing side
+    if (aiChat && IsUIRtl()) {
+        row->Child(aiChat);
+        aiChat = nullptr;
+    }
     gp::El* sidebarBox = nullptr;
     gp::El* splitter = nullptr;
     if (sidebar && !floats) {
@@ -2679,9 +2684,17 @@ static gp::El* BuildNotifSpans(gp::Ctx* cx, NotificationWnd* n, Color colText, C
         return row;
     }
     const Vec<TipSpan>& spans = *n->spans;
+    // punctuation next to a link takes the direction of the message
+    bool rtlMsg = false;
+    for (const TipSpan& sp : spans) {
+        rtlMsg = rtlMsg || (gp::LayoutIsRtl(cx->app) && HasRtlLetter(sp.text));
+    }
     for (int i = 0; i < len(spans); i++) {
         const TipSpan& sp = spans[i];
         gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(14)->Fg(ToGpui(colText));
+        if (rtlMsg && GuessTextDirection(sp.text) != TextDirection::Ltr) {
+            el->TextDirection(gp::TextDir::Rtl)->TextRight();
+        }
         switch (sp.kind) {
             case TipSpanKind::Text:
                 break;
@@ -3037,6 +3050,9 @@ void ShellView::OnSidebarResize(ShellView* self, gp::Ctx* cx, const gp::DragMove
     gOverlayScrollbarSuppressThick = true;
     int border = AppShellFrameBorder(win);
     int sidebarDx = (AppShellSidebarOnRight() ? win->frameRc.dx - (int)ev->event.x : (int)ev->event.x) - border;
+    if (AppShellSidebarOnRight() != IsUIRtl()) {
+        sidebarDx -= AIChatPanelDx(win); // it is between the sidebar and the edge
+    }
     // note: without the min/max(..., curDx), the sidebar will be
     //       stuck at its width if it accidentally got too wide or too narrow
     int curDx = win->sidebarDx;
@@ -4167,7 +4183,7 @@ static Rect CanvasRcForFrame(MainWindow* win, int frameDx, int frameDy, bool men
     int navFilesDx = NavFilesPanelDx(win);
     int bodyDx = frameDx - 2 * border;
     bool sidebarOnRight = AppShellSidebarOnRight();
-    int canvasX = border + (sidebarOnRight ? 0 : sidebarDx);
+    int canvasX = border + (sidebarOnRight ? 0 : sidebarDx) + (IsUIRtl() ? aiChatDx : 0);
     return Rect{canvasX, border + chromeDy, bodyDx - sidebarDx - aiChatDx - navFilesDx, bodyDy};
 }
 
@@ -4380,9 +4396,9 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     }
     // what sits over the canvas is built first: a browser-hosted document is a
     // native child window, so the canvas has to know it must step aside
-    gp::El* dlg = DialogsBuild(win, cx);
+    gp::El* dlg = BuildForDirection(DialogsBuild, win, cx);
     gp::El* palette = CommandPaletteBuild(win, cx);
-    gp::El* annotList = AnnotFilterListBuild(win, cx);
+    gp::El* annotList = BuildForDirection(AnnotFilterListBuild, win, cx);
     self->overlayUp = dlg || palette || annotList;
     bool dialogWasUp = self->dialogUp;
     self->dialogUp = dlg != nullptr;
@@ -4391,7 +4407,7 @@ gp::El* ShellView::Render(ShellView* self, gp::Ctx* cx) {
     if (dialogWasUp && !self->overlayUp && win->shell && IsDialogTrapFocused(cx->win)) {
         gp::FocusHandleFocus(cx->win, win->shell->frameFocus);
     }
-    if (gp::El* sigBar = SigBarBuild(win, cx)) {
+    if (gp::El* sigBar = BuildForDirection(SigBarBuild, win, cx)) {
         root->Child(sigBar);
     }
     root->Child(BuildBody(self, cx, self->overlayUp));

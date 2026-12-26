@@ -404,6 +404,7 @@ struct WindowBase : HwndBase {
 
 void ReapplyEditFont(Edit* edit, PlatformFont* font);
 void PaintBorderedBar(HwndBase* w, HDC hdc, Color colBg, Color colBorder);
+bool WindowSetRtl(WindowBase* w, bool rtl);
 bool ApplyDpiChangedRect(HWND hwnd, WindowBase::DpiChangedEvent* ev, bool ready);
 
 // for a window with `layout` and UpdateDpi(int)
@@ -532,11 +533,6 @@ struct ControlBase : ILayout, HwndBase {
 
     Insets insets{};
     Size childSize;
-
-    // like HwndSlot::mapRtlX: SetBounds() x is an offset from the physical
-    // left even when the parent is RTL (a control inside a tree that already
-    // arranged itself right-to-left, like the toolbar's page box)
-    bool mapRtlX = false;
 
     // if false, WM_ERASEBKGND returns TRUE without painting (WM_PAINT covers).
     // default true: native subclassed controls keep system erase

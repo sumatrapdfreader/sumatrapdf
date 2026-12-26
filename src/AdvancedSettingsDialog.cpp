@@ -327,6 +327,10 @@ static void AdvSettingsItemColumns(const Rect& rc, Rect& rcName, Rect& rcVal) {
     rcVal = rc;
     rcVal.x += rcVal.dx - pad - valW;
     rcVal.dx = valW;
+    if (IsUIRtl()) {
+        rcName.x = rc.x + rc.Right() - rcName.Right();
+        rcVal.x = rc.x + rc.Right() - rcVal.Right();
+    }
 }
 
 // a header row: the section's name with its comment fainter after it, set
@@ -502,6 +506,7 @@ void AdvancedSettingsWnd::BeginEditValue(int idx) {
     editItemIdx = idx;
     c->onTextChanged = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::UpdateApplyButton>(this);
     c->onKillFocus = MkMethod0<AdvancedSettingsWnd, &AdvancedSettingsWnd::OnEditValueKillFocus>(this);
+    r = HwndMirrorRtlRect(hwnd, r);
     SetWindowPos(c->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_SHOWWINDOW);
     EditSelectAll(c);
     EditSetFocus(c);
@@ -579,6 +584,7 @@ void AdvancedSettingsWnd::BeginEditEnum(int idx) {
     editItemIdx = idx;
     dropDownOrigEnforced = item->enforced;
     str::ReplaceWithCopy(&dropDownOrigVal, item->strVal);
+    r = HwndMirrorRtlRect(hwnd, r);
     SetWindowPos(c->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_SHOWWINDOW);
     HwndSetFocus(c->hwnd);
     SendMessageW(c->hwnd, CB_SHOWDROPDOWN, TRUE, 0);
@@ -624,6 +630,7 @@ void AdvancedSettingsWnd::RelayoutInPlaceEditor() {
         h = dropDownValue->hwnd;
     }
     if (h) {
+        r = HwndMirrorRtlRect(hwnd, r);
         SetWindowPos(h, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE);
     }
 }
@@ -1238,7 +1245,9 @@ void AdvancedSettingsWnd::UpdateHints() {
     AdvHint hints[kAdvMaxHints];
     int n = AdvSettingsHints(state, hints);
     for (int i = 0; i < n; i++) {
-        hintRow->AddChild(NewKeyHint(DlgUiFont(kAdvHintFontPx), hints[i].key, hints[i].desc, colMuted, colBg));
+        VirtRichText* t = NewKeyHint(DlgUiFont(kAdvHintFontPx), hints[i].key, hints[i].desc, colMuted, colBg);
+        t->SetRtl(IsUIRtl());
+        hintRow->AddChild(t);
     }
     if (hwnd && layout) {
         FitFooter(HwndClientRect(hwnd).dx);
@@ -1326,6 +1335,7 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         args.visible = false;
         args.style = WS_POPUPWINDOW | WS_CAPTION | WS_THICKFRAME;
         args.font = GetFont();
+        args.isRtl = IsUIRtl();
         CreateCustom(args);
     }
     if (!hwnd) {
@@ -1887,11 +1897,15 @@ void RestrictedUseWnd::DrawItem(VirtListBox::DrawItemEvent* ev) {
 
     int boxDx = DpiScale(13);
     int pad = DpiScale(5);
-    Rect box{row.Right() - pad - boxDx, row.y + (row.dy - boxDx) / 2, boxDx, boxDx};
+    bool isRtl = IsUIRtl();
+    int boxX = isRtl ? row.x + pad : row.Right() - pad - boxDx;
+    Rect box{boxX, row.y + (row.dy - boxDx) / 2, boxDx, boxDx};
     Rect name = row;
-    name.SubLR(pad, pad + boxDx + pad);
+    int boxSide = pad + boxDx + pad;
+    name.SubLR(isRtl ? boxSide : pad, isRtl ? pad : boxSide);
+    u32 nameFmt = gfxTextVCenter | gfxTextEllipsis | (isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
     PlatformFont* itemFont = config.items[idx].changed ? fontBold : GetFont();
-    gfx->DrawText(RestrictedUseFeatureName(idx), name, gfxTextLeft | gfxTextVCenter | gfxTextEllipsis, itemFont, text);
+    gfx->DrawText(RestrictedUseFeatureName(idx), name, nameFmt, itemFont, text);
     gfx->DrawRect(box, text);
     if (config.items[idx].enabled) {
         Point p1{box.x + 2, box.y + box.dy / 2};
@@ -1951,6 +1965,7 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
     args.visible = false;
     args.style = WS_POPUPWINDOW | WS_CAPTION;
     args.font = GetFont();
+    args.isRtl = IsUIRtl();
     CreateCustom(args);
     if (!hwnd) {
         return false;
@@ -2009,6 +2024,7 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(buttons);
 
     layout = new Padding(vbox, DpiScaledInsets(4, 8));
+    LayoutSetRtl(layout, IsUIRtl());
     UpdateButtons();
     SizeToLayout(this, layout, DpiScale(520), 0, win ? win->hwndFrame : nullptr);
     UpdateTheme();

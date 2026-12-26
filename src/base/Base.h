@@ -2399,6 +2399,15 @@ int Utf8CodepointPrev(Str s, int& byteIdx);
 int Utf8CodepointToByteIndex(Str s, int codepointIdx);
 Str Utf8SliceByCodepoints(Str s, int startCodepoint, int nCodepoints);
 
+enum class TextDirection {
+    Neutral, // no letters
+    Ltr,
+    Rtl
+};
+// the direction of the first letter
+TextDirection GuessTextDirection(Str s);
+bool HasRtlLetter(Str s);
+
 struct WordCount {
     int words = 0;
     int chars = 0; // without spaces

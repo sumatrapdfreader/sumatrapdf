@@ -791,7 +791,9 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
         AppendMenuW(menu, flags, (UINT)it.id, ToWStrTemp(it.title).s);
     }
 
-    Point pt = HwndClientToScreen(w->hwnd, ev->ptWindow);
+    Point pt = ev->ptWindow;
+    UnmirrorRtl(w->hwnd, pt);
+    pt = HwndClientToScreen(w->hwnd, pt);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w->hwnd, nullptr);
     DestroyMenu(menu);
 
@@ -1373,6 +1375,7 @@ void AnnotFilterLanguageChanged(MainWindow* win) {
     w->btnFollow->SetTooltip(Tr("Scroll to the annotations of the current page"));
     w->btnNote->SetTooltip(Tr("Show the selected annotation's note"));
     w->btnHelp->SetTooltip(Tr("Search syntax"));
+    WindowSetRtl(w, IsUIRtl());
     w->DoLayout();
 }
 

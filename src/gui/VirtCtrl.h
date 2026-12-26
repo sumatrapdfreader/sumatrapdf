@@ -581,6 +581,8 @@ struct VirtCustom : VirtCtrl {
 
 //--- controls
 
+// where the text starts and ends: in a right-to-left text (isRtl) Left is the
+// right edge and Right the left one
 enum class VirtTextAlign {
     Left,
     Center,
@@ -636,6 +638,9 @@ struct VirtText : VirtCtrl {
 
     Size GetIdealSize(bool onlyIfEmpty);
     void SetText(Str);
+    void SetRtl(bool v) override { isRtl = v; }
+    // adds space after the text: a label's gap to its field
+    void PadEnd(int dx);
 
     void Paint(VirtPaintCtx&) override;
     // the drawing, in a color the caller picks (a disabled button's text)
@@ -858,6 +863,7 @@ struct TipWord {
     // relative to the control's content origin, set by LayoutText()
     int x = 0;
     int y = 0;
+    int line = 0;
     bool isLink = false;
     bool isBold = false;
     // (Kbd/...) — drawn as a key-cap like the keyboard-shortcuts help sheet
@@ -901,6 +907,8 @@ struct VirtRichText : VirtCtrl {
     int measuredSpaceWidth = 0;
 
     PlatformFont* font = nullptr; // not owned
+    // lines start at the right and their words go right-to-left
+    bool isRtl = false;
     // colors: kColRich*
     // link commands are sent to this window
     HWND hwndForCmds = nullptr;
@@ -915,6 +923,8 @@ struct VirtRichText : VirtCtrl {
     void AddPlainLink(Str text, Str cmd);
     void LayoutText(int areaWidth);
     void WrapToBounds();
+    int WordsOffX(int contentDx);
+    void SetRtl(bool v) override;
     bool HasRichContent();
     TempStr PlainTextTemp();
     TipLink* LinkAt(Point ptLocal);

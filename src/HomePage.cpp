@@ -1171,6 +1171,7 @@ static void EnsureHomeSearchCreated(MainWindow* win) {
     Edit::CreateArgs args;
     args.parent = parent;
     args.font = font;
+    args.isRtl = IsUIRtl();
     // the home page draws the box around it, so the edit has no border of its own
     auto* e = new HomeSearchEdit();
     e->win = win;
@@ -2352,6 +2353,7 @@ void HomeTipCtrl::SetTipLine(Str line, PlatformFont* font) {
     }
     rich = ParseTip(line);
     rich->font = font;
+    rich->SetRtl(IsUIRtl());
     rich->hwndForCmds = hwndForCmds;
     AddChild(rich);
 }

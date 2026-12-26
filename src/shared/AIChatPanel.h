@@ -35,6 +35,7 @@ void AIChatLanguageChanged(MainWindow* win);
 void UpdateAIChatTheme(MainWindow* win);
 void UpdateAIChatDpi(MainWindow* win, int dpi);
 void RelayoutAIChatPanel(MainWindow* win);
+void UpdateAIChatPanelRtl(MainWindow* win, bool rtl);
 
 gpui::El* AIChatPanelBuild(MainWindow* win, gpui::Ctx* cx);
 void AIChatTick(MainWindow* win, int elapsedMs);

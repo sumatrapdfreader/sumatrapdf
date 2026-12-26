@@ -893,6 +893,7 @@ void CommandPaletteWnd::FillSwitchRow() {
         auto* t = new PaletteSwitchCtrl();
         InitKeyHint(t, PaletteFont(kPaletteMetaFontPx), sw.prefix, PaletteSwitchLabel(sw.label, sw.prefix),
                     active ? colTxt : colMuted, colBg);
+        t->SetRtl(IsUIRtl());
         t->wnd = this;
         t->prefix = sw.prefix;
         t->onClick = MkFunc1Void(OnPaletteSwitchClicked);
@@ -937,7 +938,9 @@ void CommandPaletteWnd::UpdateHelpRow() {
     PaletteHint hints[kPaletteMaxHints];
     int nHelp = PaletteHelpHints(kind, hints);
     for (int i = 0; i < nHelp; i++) {
-        helpRow->AddChild(NewKeyHint(PaletteFont(kPaletteHintFontPx), hints[i].key, hints[i].desc, colMuted, colBg));
+        VirtRichText* t = NewKeyHint(PaletteFont(kPaletteHintFontPx), hints[i].key, hints[i].desc, colMuted, colBg);
+        t->SetRtl(IsUIRtl());
+        helpRow->AddChild(t);
     }
     // the count at the right end
     helpRow->AddChild(new Spacer(0, 0), 1);

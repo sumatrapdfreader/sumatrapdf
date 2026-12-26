@@ -179,6 +179,7 @@ struct SigBar {
     int builtDpi = 0;
     Color builtBg = 0;
     Color builtText = 0;
+    bool builtRtl = false;
 };
 
 static void OnSigBarClose(MainWindow* win) {
@@ -261,13 +262,16 @@ void SigBarUpdate(MainWindow* win) {
     SigBarColors(verdict, &bg, &txt);
     Str msg = OverallSigMessage(res->sum);
     SigBar* bar = win->sigBar;
-    if (bar->builtMsg == msg.s && bar->builtDpi == dpi && bar->builtBg == bg && bar->builtText == txt) {
+    bool isRtl = IsUIRtl();
+    if (bar->builtMsg == msg.s && bar->builtDpi == dpi && bar->builtBg == bg && bar->builtText == txt &&
+        bar->builtRtl == isRtl) {
         return;
     }
     bar->builtMsg = msg.s;
     bar->builtDpi = dpi;
     bar->builtBg = bg;
     bar->builtText = txt;
+    bar->builtRtl = isRtl;
     host->bgColor = bg;
 
     PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
@@ -277,6 +281,7 @@ void SigBarUpdate(MainWindow* win) {
     auto* row = new HBox();
     row->alignCross = CrossAxisAlign::CrossCenter;
     row->gap = pad;
+    row->rtl = isRtl;
     auto* icon = new VirtIconButton();
     icon->pixmap = VerdictPixmap(verdict, iconDx);
     row->AddChild(icon);
@@ -358,6 +363,7 @@ bool SignatureWnd::Create(MainWindow* w, const PdfSigEntry* e) {
     auto* head = new HBox();
     head->alignCross = CrossAxisAlign::CrossCenter;
     head->gap = DpiScale(kSigBarPadDx);
+    head->rtl = isRtl;
     auto* icon = new VirtIconButton();
     icon->pixmap = VerdictPixmap(e->verdict, DpiScale(kSigBarIconDx + 6));
     head->AddChild(icon);

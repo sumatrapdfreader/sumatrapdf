@@ -2324,6 +2324,14 @@ void ShowImageEditWindow(HWND parent, ImageEditMode mode, Str filePath, Rendered
         }
 
         ew->controlLayout = new Padding(vbox, DpiScaledInsets(kStripPadDy, kButtonPadding));
+        // only the controls: the image is not mirrored, so neither is the window
+        bool isRtl = gImageEditHost.IsRtl && gImageEditHost.IsRtl();
+        LayoutSetRtl(ew->controlLayout, isRtl);
+        if (isRtl) {
+            // "640 x 480" reads left-to-right
+            ew->staticInfoLabel->isRtl = false;
+            ew->staticInfoLabel->align = VirtTextAlign::Right;
+        }
         // WindowBase owns and tab-navigates `layout`; it is the same tree
         ew->layout = ew->controlLayout;
     }

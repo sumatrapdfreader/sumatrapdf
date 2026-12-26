@@ -13,6 +13,9 @@
 #include "DarkMode.h"
 #include "SumatraConfig.h"
 #include "base/Win.h"
+#include "Settings.h"
+#include "EngineBase.h"
+#include "SumatraPDF.h"
 
 struct TextViewWnd : WindowBase {
     Edit* edit = nullptr;
@@ -62,11 +65,14 @@ bool TextViewWnd::Create(Str title, Str text, const TextWindowOption* option) {
         args.title = title;
         args.visible = false;
         args.style = WS_OVERLAPPEDWINDOW;
+        args.isRtl = IsUIRtl();
         CreateCustom(args);
     }
     if (!hwnd) {
         return false;
     }
+    // the text isn't in the UI language, so it doesn't follow its direction
+    HwndSetRtl(hwnd, IsUIRtl());
 
     Edit::CreateArgs args;
     args.parent = hwnd;
@@ -100,6 +106,7 @@ bool TextViewWnd::Create(Str title, Str text, const TextWindowOption* option) {
         cbArgs.parent = hwnd;
         cbArgs.text = option->label;
         cbArgs.font = GetDefaultGuiFont();
+        cbArgs.isRtl = IsUIRtl();
         cbArgs.initialState = option->checked ? Checkbox::State::Checked : Checkbox::State::Unchecked;
         optionCheck = new Checkbox();
         optionCheck->Create(cbArgs);

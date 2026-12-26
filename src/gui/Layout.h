@@ -64,6 +64,8 @@ struct ILayout {
     virtual int MinIntrinsicWidth(int height) = 0;
     virtual Size Layout(Constraints bc) = 0;
     virtual void SetBounds(Rect);
+    // for the ones that arrange their children or text by direction; see LayoutSetRtl()
+    virtual void SetRtl(bool) {}
 
     // walking a layout tree: containers return their children, leaves nothing.
     // Lets code find things in a tree it didn't build (see CollectVirtCtrls())
@@ -77,6 +79,7 @@ struct ILayout {
 };
 
 bool IsCollapsed(ILayout*);
+void LayoutSetRtl(ILayout* root, bool rtl);
 
 // padding.go
 
@@ -195,6 +198,7 @@ struct HBox : ILayout {
 
     void SetBoundsForChild(int i, ILayout* v, int posX, int posY, int posX2, int posY2) const;
 
+    void SetRtl(bool v) override { rtl = v; }
     int LayoutChildCount() override;
     ILayout* LayoutChildAt(int) override;
 
@@ -290,6 +294,7 @@ struct Wrap : ILayout {
     int MinIntrinsicWidth(int height) override;
     void SetBounds(Rect) override;
 
+    void SetRtl(bool v) override { rtl = v; }
     int LayoutChildCount() override;
     ILayout* LayoutChildAt(int) override;
 
@@ -335,6 +340,8 @@ struct Table : ILayout {
     // space between adjacent columns / rows
     int colGap = 0;
     int rowGap = 0;
+    // the first column is the rightmost one, and cells align from the right
+    bool rtl = false;
     Insets padding{};
 
     Table();
@@ -345,6 +352,7 @@ struct Table : ILayout {
     Size Layout(Constraints bc) override;
     void SetBounds(Rect) override;
 
+    void SetRtl(bool v) override { rtl = v; }
     int LayoutChildCount() override;
     ILayout* LayoutChildAt(int) override;
 

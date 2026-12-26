@@ -18,9 +18,98 @@ float DialogScrollToRow(float scrollY, int row, int nRows, float rowDy, float vi
     return std::max(0.f, std::min(scrollY, maxY));
 }
 
+// a dialog's content is being built that will go through MirrorDialogForRtl()
+static bool gMirrorRows = false;
+
+static void MirrorEl(gp::El* el, bool parentMirrored) {
+    if (el->input) {
+        return; // aligns its text itself
+    }
+    if (el->lifecycle && el->lifecycle->fontRanges.dir == gp::TextDir::Ltr) {
+        return; // reads left-to-right in any language, like a logo
+    }
+    gp::Style& st = el->style;
+    bool isRow = st.display == gp::Display::Flex && st.dir == gp::FlexDir::Row && el->first;
+    bool isAware = st.display == gp::Display::Flex && st.dir == gp::FlexDir::RowReverse;
+    if (!isAware && (isRow || parentMirrored)) {
+        std::swap(st.pad.left, st.pad.right);
+        std::swap(st.margin.left, st.margin.right);
+    }
+    if (isRow) {
+        st.dir = gp::FlexDir::RowReverse;
+        // Start and End are edges, not ends of the reversed row
+        if (st.justify == gp::Justify::End) {
+            st.justify = gp::Justify::Start;
+        } else if (st.justify == gp::Justify::Start) {
+            st.justify = gp::Justify::Normal;
+        }
+    } else if (st.display == gp::Display::Flex && st.dir == gp::FlexDir::Col) {
+        if (st.align == gp::FlexAlign::Start) {
+            st.align = gp::FlexAlign::End;
+        } else if (st.align == gp::FlexAlign::End) {
+            st.align = gp::FlexAlign::Start;
+        }
+    }
+    if (el->kind == gp::ElKind::Text) {
+        if (st.textAlign == 0) {
+            el->TextRight();
+        }
+        if (HasRtlLetter(FromGpui(el->text))) {
+            el->TextDirection(gp::TextDir::Rtl);
+        }
+    }
+    for (gp::El* c = el->first; c; c = c->next) {
+        MirrorEl(c, isRow);
+    }
+}
+
+// Turns a dialog's tree, built left-to-right, right-to-left (#6785): orig's
+// LayoutSetRtl. gpui's own controls and rows made with FlexRowDir() already are,
+// and what is placed by coordinates stays where it is.
+void MirrorDialogForRtl(gp::El* el) {
+    MirrorEl(el, false);
+}
+
+void MirrorDialogRows(bool mirror) {
+    gMirrorRows = mirror;
+}
+
+gp::El* BuildForDirection(gp::El* (*build)(MainWindow*, gp::Ctx*), MainWindow* win, gp::Ctx* cx) {
+    bool mirror = gp::LayoutIsRtl(cx->app);
+    MirrorDialogRows(mirror);
+    gp::El* el = build(win, cx);
+    MirrorDialogRows(false);
+    if (el && mirror) {
+        MirrorDialogForRtl(el);
+    }
+    return el;
+}
+
+// a list builds its rows after the dialog's tree was mirrored
+struct MirroredRows {
+    gp::VirtualRowFn row;
+    void* user;
+};
+
+static gp::El* MirroredRow(void* user, gp::Ctx* cx, int i) {
+    auto* rows = (MirroredRows*)user;
+    gp::El* el = rows->row(rows->user, cx, i);
+    if (el) {
+        MirrorEl(el, false);
+    }
+    return el;
+}
+
 // viewH of 0 fills the parent. sizes is per-row height when the rows are not all rowH.
 gp::El* VirtualRows(gp::Ctx* cx, gp::Str id, int count, float rowH, float viewH, float scrollY, gp::VirtualRowFn row,
                     void* user, const float* sizes) {
+    if (gMirrorRows) {
+        auto* rows = gp::ArenaNew<MirroredRows>(cx->a);
+        rows->row = row;
+        rows->user = user;
+        row = MirroredRow;
+        user = rows;
+    }
     gp::VirtualListOpts o;
     o.count = count;
     o.rowH = rowH;
@@ -636,11 +725,11 @@ gp::El* DialogSelect::BuildCombo(gp::Ctx* cx, Str id, gp::InputState* edit, floa
                              ->WithSize(gp::UiSize::Small)
                              ->Disabled(disabled || len(titles) == 0)
                              ->OnClick(gp::ListenTo(view, &DialogComboView::OnArrow));
-    // drawn inside the field's right end
+    // drawn inside the field's far end
     float arrowDy = comboBounds.h > 2 ? comboBounds.h - 2 : 22;
     box->Child(gp::Div(cx->a)
                    ->Absolute()
-                   ->Right(1)
+                   ->InsetE(1, cx->app)
                    ->Top(1)
                    ->H(arrowDy)
                    ->FlexRow()

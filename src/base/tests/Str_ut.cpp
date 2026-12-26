@@ -685,8 +685,26 @@ static void AllocStrTempTest() {
     utassert(one.s != nullptr && one.len == 1 && one.s[1] == 0);
 }
 
+static void TextDirectionTest() {
+    // "Tools" in Arabic and in Hebrew
+    Str ar = StrL("\xd8\xa3\xd8\xaf\xd9\x88\xd8\xa7\xd8\xaa");
+    Str he = StrL("\xd7\x9b\xd7\x9c\xd7\x99\xd7\x9d");
+    utassert(GuessTextDirection(ar) == TextDirection::Rtl);
+    utassert(GuessTextDirection(he) == TextDirection::Rtl);
+    utassert(GuessTextDirection(StrL("Ctrl + K")) == TextDirection::Ltr);
+    utassert(GuessTextDirection(StrL("\xd0\x9f\xd0\xb0")) == TextDirection::Ltr);
+    utassert(GuessTextDirection(StrL("12 (3) \xe2\x80\xa6")) == TextDirection::Neutral);
+    utassert(GuessTextDirection(Str{}) == TextDirection::Neutral);
+    // the first letter decides, wherever it is
+    utassert(GuessTextDirection(str::JoinTemp(StrL("1. "), ar, StrL(" PDF"))) == TextDirection::Rtl);
+    utassert(GuessTextDirection(str::JoinTemp(StrL("PDF "), ar)) == TextDirection::Ltr);
+    utassert(HasRtlLetter(str::JoinTemp(StrL("PDF "), ar)));
+    utassert(!HasRtlLetter(StrL("PDF 12")));
+}
+
 void StrTest() {
     AllocStrTempTest();
+    TextDirectionTest();
 
     char buf[32];
     Str str = StrL("a string");

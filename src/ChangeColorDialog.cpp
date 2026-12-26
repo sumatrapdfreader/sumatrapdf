@@ -839,6 +839,7 @@ static HBox* SwatchRow(VirtCustom** items, int n, int gap) {
     row->alignMain = MainAxisAlign::MainStart;
     row->alignCross = CrossAxisAlign::CrossCenter;
     row->gap = gap;
+    row->rtl = IsUIRtl();
     for (int i = 0; i < n; i++) {
         row->AddChild(items[i]);
     }

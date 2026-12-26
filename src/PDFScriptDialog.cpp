@@ -160,7 +160,7 @@ VirtText* PDFScriptWnd::NewLabel(Str s, PlatformFont* font, Color col, int dy, i
     }
     if (dx > 0) {
         int textDx = PlatformFontMeasureText(font, s).dx;
-        t->padding.right = std::max(0, DpiScale(dx) - textDx);
+        t->PadEnd(std::max(0, DpiScale(dx) - textDx));
     }
     return t;
 }
@@ -204,8 +204,9 @@ void PDFScriptWnd::SetArgLabel(ScriptArgRow* row, int idx, Str hint) {
     s = FitTextTemp(fontText, s, DpiScale(kScriptLabelMaxDx));
     row->label->SetText(s);
     int textDx = PlatformFontMeasureText(fontText, s).dx;
-    row->label->padding.right = std::max(0, DpiScale(kScriptLabelDx) - textDx);
+    row->label->padding.right = 0;
     row->label->padding.left = 0;
+    row->label->PadEnd(std::max(0, DpiScale(kScriptLabelDx) - textDx));
     EditSetCueText(row->edit, hint);
 }
 
@@ -472,7 +473,9 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
     footer->alignCross = CrossAxisAlign::CrossCenter;
     footer->rtl = isRtl;
     footer->gap = DpiScale(kToolDlgGapDx);
-    footer->AddChild(NewKeyHint(fontMeta, StrL("Ctrl+Enter"), Tr("Run Script"), colMuted, colBg));
+    auto* runHint = NewKeyHint(fontMeta, StrL("Ctrl+Enter"), Tr("Run Script"), colMuted, colBg);
+    runHint->isRtl = IsUIRtl();
+    footer->AddChild(runHint);
     auto* showExamples = NewDlgButton(hwnd, Tr("Example Scripts"), fontText, DlgButtonStyle::Ghost, false);
     showExamples->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnExamples>(this);
     footer->AddChild(showExamples);

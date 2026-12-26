@@ -439,6 +439,7 @@ void ReadAloudLanguageChanged(MainWindow* win) {
     auto* bar = win->readAloudPlaybackBar;
     if (bar && bar->btnStop) {
         bar->btnStop->SetText(Tr("Stop"));
+        WindowSetRtl(bar, IsUIRtl());
         bar->UpdateLayout(true);
         HwndInvalidate(bar->hwnd);
     }

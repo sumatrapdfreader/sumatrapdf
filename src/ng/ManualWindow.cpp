@@ -702,6 +702,7 @@ gp::El* ManualBuild::Content() const {
         body->Child(gp::Div(cx->a)->Flex1()->MinW(0)->H(gp::kFill)->Child(MarkdownViewBuild(gManual.view, cx)));
     }
     gp::El* below = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Flex1()->MinH(0)->Bg(ToGpui(col.bg));
+    below->TextDirection(gp::TextDir::Ltr); // the manual is in English
     below->Child(Bar(wide))->Child(body);
     return gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Flex1()->MinH(0)->Child(NavRow())->Child(below);
 }

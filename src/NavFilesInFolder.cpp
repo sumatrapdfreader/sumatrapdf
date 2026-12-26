@@ -873,6 +873,7 @@ void NavFilesLanguageChanged() {
     EditSetCueText(w->filterEdit, Tr("Search"));
     UpdateNavTips(w);
     UpdateNavHints(w->keyHints);
+    WindowSetRtl(w, IsUIRtl());
     w->DoLayout();
 }
 
@@ -1198,6 +1199,7 @@ bool NavFilesInFolderWnd::Create(MainWindow* mainWin, Str filePath) {
         PlatformFont* helpFont = GetUserGuiFont({}, std::max(GetAppFontSize() - 2, 8));
         auto* k = new VirtRichText();
         keyHints = k;
+        k->SetRtl(IsUIRtl());
         UpdateNavHints(k);
         k->font = helpFont;
         k->SetColor(kColRichText, colTxt);

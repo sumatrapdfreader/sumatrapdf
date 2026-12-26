@@ -267,6 +267,7 @@ static void TipLinkUnderlines_Test() {
         utassert(i < dimofi(pos));
         w->x = pos[i][0];
         w->y = pos[i][1];
+        w->line = pos[i][1] / 20;
         w->dx = 25;
         w->dy = 16;
     }
@@ -371,9 +372,63 @@ static void RtlScreenCoords_Test() {
     DestroyWindow(hwnd);
 }
 
+// #6785: controls are laid out in left-to-right coordinates, so the rect to
+// repaint in an RTL window is the mirrored one
+static void RtlInvalidate_Test() {
+    HWND hwnd = CreateWindowExW(WS_EX_LAYOUTRTL, L"STATIC", nullptr, WS_POPUP, 100, 100, 200, 100, nullptr, nullptr,
+                                GetModuleHandleW(nullptr), nullptr);
+    utassert(hwnd != nullptr);
+    if (!hwnd) {
+        return;
+    }
+    utassert(HwndMirrorRtlRect(hwnd, {10, 5, 30, 20}) == Rect(160, 5, 30, 20));
+    HwndSetRtl(hwnd, false);
+    utassert(HwndMirrorRtlRect(hwnd, {10, 5, 30, 20}) == Rect(10, 5, 30, 20));
+    DestroyWindow(hwnd);
+}
+
+// #6785: an edit replaces the layout style with styles of its own, which used
+// to stay after a switch back to a left-to-right language
+static void RtlEditStyles_Test() {
+    HWND parent = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 200, 100, nullptr, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr);
+    HWND edit = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | ES_AUTOHSCROLL, 0, 0, 100, 20, parent, nullptr,
+                                GetModuleHandleW(nullptr), nullptr);
+    utassert(edit != nullptr);
+    LONG style = GetWindowLongW(edit, GWL_STYLE);
+    LONG exStyle = GetWindowLongW(edit, GWL_EXSTYLE);
+    HwndSetRtl(edit, true);
+    utassert(GetWindowLongW(edit, GWL_EXSTYLE) != exStyle);
+    HwndSetRtl(edit, false);
+    utassert(GetWindowLongW(edit, GWL_STYLE) == style);
+    utassert(GetWindowLongW(edit, GWL_EXSTYLE) == exStyle);
+    DestroyWindow(parent);
+}
+
+// #6785
+static void TableRtl_Test() {
+    auto* t = new Table();
+    t->SetSize(1, 2);
+    t->colGap = 10;
+    auto* label = new VirtSpacer(40, 20);
+    auto* value = new VirtSpacer(60, 20);
+    t->SetCell(0, 0, label);
+    t->SetCell(0, 1, value);
+    LayoutSetRtl(t, true);
+    Size sz = t->Layout(ExpandInf());
+    utassert(sz.dx == 110);
+    t->SetBounds({0, 0, sz.dx, sz.dy});
+    utassert(label->lastBounds.x == 70);
+    utassert(value->lastBounds.x == 0);
+    delete t;
+}
+
 void VirtCtrl_UnitTests() {
     LayoutDpiThreadTest();
     RtlScreenCoords_Test();
+    RtlInvalidate_Test();
+    RtlEditStyles_Test();
+    TableRtl_Test();
     Slider_HaloFitsTest();
     TipLinkUnderlines_Test();
     Table_TestGrid();

@@ -722,8 +722,15 @@ gp::El* ToolRootView::Render(ToolRootView* self, gp::Ctx* cx) {
     if (tw->desc.onDropFiles) {
         root->OnDrop(GStrL("ExternalPaths"), gp::Listen(cx, &ToolRootView::OnDropFiles));
     }
-    if (gp::El* el = tw->desc.build(tw->owner, cx)) {
-        root->Child(el);
+    bool mirror = IsUIRtl() && !tw->desc.handlesRtl;
+    MirrorDialogRows(mirror);
+    gp::El* content = tw->desc.build(tw->owner, cx);
+    MirrorDialogRows(false);
+    if (content) {
+        if (mirror) {
+            MirrorDialogForRtl(content);
+        }
+        root->Child(content);
     }
     // ng: with nothing focused gpui calls a key listener only when a listener
     // is registered below it (DispatchKeyChain wants the anchor inside the

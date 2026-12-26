@@ -1229,6 +1229,9 @@ static gp::El* AboutPageBuild(MainWindow* win, gp::Ctx* cx) {
     Color colBg = ThemeMainWindowBackgroundColor();
     gp::El* root = gp::Div(cx->a)->FlexCol()->SizeFull()->ItemsCenter()->JustifyCenter()->Bg(ToGpui(colBg));
     root->Child(AboutBoxEl(win, cx, false));
+    if (IsUIRtl()) {
+        MirrorDialogForRtl(root);
+    }
 
     bool showLink = HasPermission(Perm::SavePreferences | Perm::DiskAccess) && SettingsRememberOpenedFiles();
     if (!showLink) {
@@ -1240,10 +1243,10 @@ static gp::El* AboutPageBuild(MainWindow* win, gp::Ctx* cx) {
                        ->Fg(ToGpui(ThemeWindowTextColor()))
                        ->Cursor(gp::CursorKind::Pointer)
                        ->Absolute()
-                       ->Right((float)kInnerPadding)
                        ->Bottom((float)kInnerPadding)
                        ->PathClick(GStrL("home-show-freq-read"))
                        ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnShowFreqRead));
+    IsUIRtl() ? link->Left((float)kInnerPadding) : link->Right((float)kInnerPadding);
     root->Child(link);
     return root;
 }
@@ -1263,6 +1266,7 @@ static int HomeBrandStripesDx() {
 static gp::El* HomeBrandEl(gp::Ctx* cx, Str name, float fontPx) {
     static Color cols[] = {kCol1, kCol2, kCol3, kCol4, kCol5};
     gp::El* row = gp::Div(cx->a)->FlexRow()->ItemsCenter()->Shrink0()->Gap((float)kHomeBrandGap);
+    row->TextDirection(gp::TextDir::Ltr);
     gp::El* stripes = gp::Div(cx->a)->FlexRow()->Shrink0()->Gap((float)kHomeBrandStripeGap);
     for (Color c : cols) {
         stripes->Child(gp::Div(cx->a)->W((float)kHomeBrandStripeDx)->H((float)kHomeBrandStripeDy)->Bg(ToGpui(c)));
@@ -1403,7 +1407,10 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
                         ->Tooltip(ToGpui(Tr("Remove from Frequently Read")))
                         ->OnClick(gp::ListenTo(Ui(win)->view, &HomeView::OnEntryForget, idx))
                         ->IntoEl();
-    close->Absolute()->Right(5)->Top(5)->GroupHoverVisible();
+    // the corners swap in a right-to-left UI
+    bool isRtl = IsUIRtl();
+    close->Absolute()->Top(5)->GroupHoverVisible();
+    isRtl ? close->Left(5) : close->Right(5);
     // orig's UpdateCloseBtnVisibility
     // a server-only file has no history entry to remove
     bool serverOnly = IsServerOnlyFile(fs->filePath);
@@ -1413,18 +1420,21 @@ static gp::El* HomeThumbnailEl(MainWindow* win, gp::Ctx* cx, int idx, bool isSel
     // ng: the website puts it top-right, where orig's ✕ is
     ServerFileState srv = GetServerFileState(fs->filePath, GetHomeFileSize(fs->filePath));
     if (srv != ServerFileState::None) {
-        page->Child(ServerBadgeEl(cx, srv, m)->Absolute()->Left(4)->Top(4));
+        gp::El* badge = ServerBadgeEl(cx, srv, m)->Absolute()->Top(4);
+        isRtl ? badge->Right(4) : badge->Left(4);
+        page->Child(badge);
     }
     float progress = 0;
     TempStr meta = HomeThumbnailMetaTemp(fs, &progress);
     if (progress > 0) {
-        page->Child(gp::Div(cx->a)
-                        ->Absolute()
-                        ->Left(0)
-                        ->Bottom(0)
-                        ->W((float)drawn.dx * progress)
-                        ->H((float)kThumbsProgressDy)
-                        ->Bg(ToGpui(ThemeAccentColor())));
+        gp::El* bar = gp::Div(cx->a)
+                          ->Absolute()
+                          ->Bottom(0)
+                          ->W((float)drawn.dx * progress)
+                          ->H((float)kThumbsProgressDy)
+                          ->Bg(ToGpui(ThemeAccentColor()));
+        isRtl ? bar->Right(0) : bar->Left(0);
+        page->Child(bar);
     }
     cell->Child(slot);
 
@@ -1556,6 +1566,7 @@ static gp::El* HomeTipBandEl(MainWindow* win, gp::Ctx* cx, float padL, float pad
         return nullptr;
     }
     TipSpansParse(spans, line);
+    bool rtlTip = gp::LayoutIsRtl(cx->app) && HasRtlLetter(line);
 
     const gp::Theme& th = gp::ThemeNow(cx->app);
     Color colText = ThemeWindowTextColor();
@@ -1573,6 +1584,10 @@ static gp::El* HomeTipBandEl(MainWindow* win, gp::Ctx* cx, float padL, float pad
     for (int i = 0; i < len(spans); i++) {
         const TipSpan& sp = spans[i];
         gp::El* el = gp::TextEl(cx->a, GpuiDup(cx->a, sp.text))->Font(m.Font(kHomeMetaFontPx));
+        // punctuation next to a link takes the direction of the tip
+        if (rtlTip && GuessTextDirection(sp.text) != TextDirection::Ltr) {
+            el->TextDirection(gp::TextDir::Rtl);
+        }
         switch (sp.kind) {
             case TipSpanKind::Text:
                 el->Fg(ToGpui(colText));
@@ -1874,7 +1889,8 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     // beyond the thumbnail columns.
     float startX = (float)(listView ? hdrRow.rowX : thumbsStartX);
     float width = (float)(listView ? hdrRow.rowDx : contentDx);
-    gp::El* content = gp::Div(cx->a)->FlexCol()->W(startX + width)->PadL(startX)->PadT(contentPadTop)->PadB(12);
+    gp::El* content = gp::Div(cx->a)->FlexCol()->W(startX + width)->PadT(contentPadTop)->PadB(12);
+    content->PadS(startX, cx->app);
     if (listView) {
         content->Gap(0);
         for (int i = 0; i < nFiles; i++) {
@@ -1911,6 +1927,7 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
                     ->ScrollFromPath()
                     // orig has no bar here but its overlay one (below)
                     ->HideScrollbar()
+                    ->ItemsStart()
                     ->OnScroll(gp::ListenTo(Ui(win)->view, &HomeView::OnScroll))
                     ->OnScrollWheel(gp::ListenTo(Ui(win)->view, &HomeView::OnWheel))
                     ->OnDragMove(gp::ListenTo(Ui(win)->view, &HomeView::OnPageDrag))
@@ -1927,6 +1944,9 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
     if (tip) {
         tip->BoundsOut(&h->tipBounds);
         root->Child(tip);
+    }
+    if (IsUIRtl()) {
+        MirrorDialogForRtl(root);
     }
     gp::El* wrap = gp::Div(cx->a)
                        ->SizeFull()

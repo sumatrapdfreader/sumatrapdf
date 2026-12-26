@@ -60,6 +60,18 @@ bool IsCollapsed(ILayout* l) {
     return l->GetVisibility() == Visibility::Collapse;
 }
 
+// sets the reading direction of a whole tree; takes effect on the next layout
+void LayoutSetRtl(ILayout* root, bool rtl) {
+    if (!root) {
+        return;
+    }
+    root->SetRtl(rtl);
+    int n = root->LayoutChildCount();
+    for (int i = 0; i < n; i++) {
+        LayoutSetRtl(root->LayoutChildAt(i), rtl);
+    }
+}
+
 // A layout tree is a tree, not a graph: adding a child that (directly or
 // through wrappers) is the parent again makes every measuring pass recurse
 // until the stack is gone - e.g. box->AddChild(new Padding(box, ...)) instead
@@ -1323,6 +1335,9 @@ Rect Table::CellRect(int row, int col) {
     int y = content.y + TracksStart(rowHeights, row, rowGap);
     int dx = TracksSize(colWidths, col, cell->colSpan, colGap);
     int dy = TracksSize(rowHeights, row, cell->rowSpan, rowGap);
+    if (rtl) {
+        x = content.x + content.Right() - (x + dx);
+    }
     return {x, y, dx, dy};
 }
 
@@ -1373,7 +1388,11 @@ void Table::SetBounds(Rect r) {
             int dx = cell.colSpan == 1 ? colWidths[col] : TracksSize(colWidths, col, cell.colSpan, colGap);
             int dy = cell.rowSpan == 1 ? rowHeights[row] : TracksSize(rowHeights, row, cell.rowSpan, rowGap);
             Rect cellRc{x, y, dx, dy};
-            cell.child->SetBounds(AlignInCell(cellRc, cell.childSize, cell.alignH, cell.alignV));
+            Rect rc = AlignInCell(cellRc, cell.childSize, cell.alignH, cell.alignV);
+            if (rtl) {
+                rc.x = content.x + content.Right() - rc.Right();
+            }
+            cell.child->SetBounds(rc);
         }
     }
     if (cols > 0) {

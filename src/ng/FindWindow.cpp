@@ -643,6 +643,7 @@ static void FindWindowOpenToolWindow(MainWindow* win) {
     }
     ToolWindowDesc desc;
     desc.name = "find";
+    desc.handlesRtl = true;
     desc.title = FindToolTitle;
     desc.frame = ToolWinFrame::Caption;
     desc.resize = ToolWinResize::Resizable;

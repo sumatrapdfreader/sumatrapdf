@@ -50,6 +50,7 @@ struct PageInfoBar {
     int builtDpi = 0;
     Color builtBg = 0;
     Color builtText = 0;
+    bool builtRtl = false;
 
     ~PageInfoBar() {
         str::Free(builtLeft);
@@ -143,8 +144,9 @@ void PageInfoBarUpdate(MainWindow* win) {
     int dpi = DpiGetForHwnd(win->hwndFrame);
     Color bg = ThemeControlBackgroundColor();
     Color txt = ThemeWindowTextColor();
+    bool isRtl = IsUIRtl();
     bool same = str::Eq(bar->builtLeft, left) && str::Eq(bar->builtRight, right) && bar->builtDpi == dpi &&
-                bar->builtBg == bg && bar->builtText == txt;
+                bar->builtBg == bg && bar->builtText == txt && bar->builtRtl == isRtl;
     if (same) {
         return;
     }
@@ -153,6 +155,7 @@ void PageInfoBarUpdate(MainWindow* win) {
     bar->builtDpi = dpi;
     bar->builtBg = bg;
     bar->builtText = txt;
+    bar->builtRtl = isRtl;
 
     VirtHost* host = bar->host;
     host->bgColor = bg;
@@ -161,10 +164,11 @@ void PageInfoBarUpdate(MainWindow* win) {
     auto* row = new HBox();
     row->alignCross = CrossAxisAlign::CrossCenter;
     row->gap = pad * 2;
+    row->rtl = isRtl;
     row->AddChild(NewVirtText({.s = left, .font = font, .textColor = txt, .isRtl = IsUIRtl(), .ellipsis = true}), 1);
     // right-aligned: what the measured width misses spills into the gap, not off the bar
     row->AddChild(
-        NewVirtText({.s = right, .font = font, .textColor = txt, .align = VirtTextAlign::Right, .isRtl = IsUIRtl()}));
+        NewVirtText({.s = right, .font = font, .textColor = txt, .align = VirtTextAlign::Right, .isRtl = isRtl}));
     host->SetLayout(new Padding(row, Insets{0, pad, 0, pad}));
     host->Invalidate();
 }

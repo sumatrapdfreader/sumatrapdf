@@ -149,6 +149,7 @@ void SetTocVisibility(MainWindow* win, bool tocVisible, SidebarResizeFrame = Sid
 void RememberFavTreeExpansionState(MainWindow* win);
 void AdvanceFocus(MainWindow* win);
 void SetCurrentLanguageAndRefreshUI(Str langCode);
+void RefreshUIForLanguage();
 #if OS_WIN
 // SumatraPDFCommon.cpp: a reused instance gets the launch's settings options
 void ApplySettingsFlagsFromCmdLine(WStr cmdLine);

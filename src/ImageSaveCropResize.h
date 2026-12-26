@@ -26,6 +26,8 @@ struct ImageEditHost {
     PlatformFont* (*GetFont)() = nullptr;
     // Window the editor falls back to as a parent (used by the headless test).
     HWND (*GetOwnerHwnd)() = nullptr;
+    // whether the host's UI language is right-to-left
+    bool (*IsRtl)() = nullptr;
     // Icon resource id for the editor window; 0 leaves it without one.
     int appIconId = 0;
     // whether Esc closes the editor from its save mode; read when it opens

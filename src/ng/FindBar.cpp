@@ -400,16 +400,26 @@ static int FindBarEditDx(FindBar* bar) {
     return bar->editDx > 0 ? bar->editDx : DpiScale(kFindBarDefaultEditDx);
 }
 
+// The bar goes to the far end of the window: the right edge, or the left one for
+// a right-to-left UI, unless the sidebar is there (#6785)
+static bool FindBarOnLeft(MainWindow* win) {
+    const auto& ui = win->uiState;
+    if (ui.tocVisible || ui.middleVisible || ui.favVisible) {
+        return AppShellSidebarOnRight();
+    }
+    return IsUIRtl();
+}
+
 void FindBarView::OnGripDown(FindBarView* self, gp::Ctx*, const gp::MouseDownEvent* ev) {
     MainWindow* win = self->win;
     if (!IsMainWindowValidAndNotClosing(win) || !win->findBar || !win->findBar->ui) {
         return;
     }
     FindBarUI* ui = win->findBar->ui;
-    ui->gripGrabDx = IsUIRtl() ? ui->cardBounds.Right() - ev->x : ev->x - ui->cardBounds.x;
+    ui->gripGrabDx = FindBarOnLeft(win) ? ui->cardBounds.Right() - ev->x : ev->x - ui->cardBounds.x;
 }
 
-// The bar is pinned to the trailing edge. Drag its leading edge to resize.
+// One end of the bar is pinned to the frame. Drag the other to resize.
 void FindBarView::OnGripDrag(FindBarView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev) {
     MainWindow* win = self->win;
     if (!IsMainWindowValidAndNotClosing(win) || !win->findBar || !win->findBar->ui) {
@@ -421,8 +431,9 @@ void FindBarView::OnGripDrag(FindBarView* self, gp::Ctx* cx, const gp::DragMoveE
         return;
     }
     int currDx = FindBarEditDx(bar);
-    float space = IsUIRtl() ? win->frameRc.dx - ui->cardBounds.Right() : ui->cardBounds.x;
-    float mouse = IsUIRtl() ? win->frameRc.dx - ev->event.x : ev->event.x;
+    bool onLeft = FindBarOnLeft(win);
+    float space = onLeft ? win->frameRc.dx - ui->cardBounds.Right() : ui->cardBounds.x;
+    float mouse = onLeft ? win->frameRc.dx - ev->event.x : ev->event.x;
     int dx = currDx + (int)(space - mouse + ui->gripGrabDx);
     int maxDx = currDx + (int)space;
     dx = limitValue(dx, DpiScale(kFindBarMinEditDx), std::max(DpiScale(kFindBarMinEditDx), maxDx));
@@ -637,7 +648,7 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
     card->Child(
         BarButton(bar, cx, StrL("find-close"), gp::IconName::Close, {}, Tr("Close"), kFindBarCloseCmdId, false, rowPx));
 
-    // orig's PositionFindBar: the right edge of the frame's client area, and
+    // orig's PositionFindBar: an edge of the frame's client area, and
     // vertically centered on the toolbar's search button when there is one
     float top = (float)win->canvasRc.y + pad;
     Rect btn = GetToolbarButtonRect(win, CmdFindFirst);
@@ -646,9 +657,15 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
         float barDy = (float)bar->ui->barDy;
         top = (float)btn.y + ((float)btn.dy / 2) - (barDy / 2);
     }
-    card->Absolute()->InsetE(pad, cx->app)->Top(top)->BoundsOut(&bar->ui->cardBounds);
+    bool onLeft = FindBarOnLeft(win);
+    card->Absolute()->Top(top)->BoundsOut(&bar->ui->cardBounds);
+    if (onLeft) {
+        card->Left(pad);
+    } else {
+        card->Right(pad);
+    }
 
-    // orig's HTLEFT strip: the left edge is a sizing border
+    // orig's HTLEFT / HTRIGHT strip: the edge that isn't pinned is a sizing border
     gp::El* grip = gp::Div(cx->a)
                        ->W((float)AppShellDpiPx(win, kFindBarResizeGripDx))
                        ->H(gp::kFill)
@@ -657,7 +674,12 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
                        ->OnMouseDown(gp::ListenTo(bar->ui->view, &FindBarView::OnGripDown))
                        ->OnDrag(GStrL("sumatra-find-grip"))
                        ->OnDragMove(gp::ListenTo(bar->ui->view, &FindBarView::OnGripDrag));
-    grip->Absolute()->InsetS(0, cx->app)->Top(0);
+    grip->Absolute()->Top(0);
+    if (onLeft) {
+        grip->Right(0);
+    } else {
+        grip->Left(0);
+    }
     card->Child(grip);
 
     if (bar->wantFocus) {

@@ -1,0 +1,326 @@
+// The UI in a right-to-left language: rows went blank when hovered, a language
+// switch left half of the window as it was and dialogs weren't mirrored.
+import { strict as assert } from "node:assert";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildChm } from "./issue-2737-make.ts";
+import { cmdId, makePdf, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
+import {
+  findCanvas,
+  killAndWait,
+  launchControlled,
+  ngKey,
+  sendCommand,
+  sendCommandSync,
+  waitFindOpen,
+} from "./win-automation.ts";
+import {
+  captureWindowDCRegionPixels,
+  captureWindowPixels,
+  clientToScreen,
+  enumChildWindows,
+  enumWindows,
+  getClassName,
+  getWindowLong,
+  getWindowPid,
+  getWindowRect,
+  isWindowVisible,
+  packCoords,
+  postMessage,
+  repaintWindow,
+  sendMessage,
+  sendText,
+  setCursorPos,
+  setWindowPos,
+  sleep,
+  VK_ESCAPE,
+  VK_RETURN,
+  WM_KEYDOWN,
+  WM_MOUSEMOVE,
+} from "./winapi.ts";
+
+const GWL_EXSTYLE = -20;
+const WS_EX_LAYOUTRTL = 0x400000;
+// what an edit control turns WS_EX_LAYOUTRTL into
+const kEditRtl = 0x7000;
+
+type App = Awaited<ReturnType<typeof launchControlled>> & { dir: string };
+
+async function open(lang: string, file: string, settings = ""): Promise<App> {
+  const dir = writeAppdata(
+    "issue-6785",
+    `UiLanguage = ${lang}
+CheckForUpdates = false
+RestoreSession = false
+ShowToc = true
+AlwaysShowSidebar = true
+SidebarDx = 230
+SearchUIFloating = false
+${settings}`,
+  );
+  const app = await launchControlled(["-appdata", dir, file]);
+  await app.client.waitForRenderIdle();
+  await app.client.setNotificationsEnabled(false);
+  setWindowPos(app.frame, 100, 100, 1100, 750);
+  await app.client.waitForRenderIdle();
+  return { ...app, dir };
+}
+
+async function close(app: App) {
+  app.client.close();
+  await killAndWait(app.proc);
+}
+
+const isRtl = (hwnd: number) => (getWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) !== 0;
+
+function topWindows(app: App): number[] {
+  const found: number[] = [];
+  enumWindows((h) => {
+    const rc = getWindowRect(h);
+    const isBig = rc.right - rc.left > 60 && rc.bottom - rc.top > 20;
+    if (h !== app.frame && isBig && isWindowVisible(h) && getWindowPid(h) === app.proc.pid) found.push(h);
+    return true;
+  });
+  return found;
+}
+
+function edits(root: number): number[] {
+  const found: number[] = [];
+  enumChildWindows(root, (h) => {
+    if (getClassName(h) === "Edit") found.push(h);
+    return true;
+  });
+  return found;
+}
+
+// the app reloads the settings file when it changes
+async function switchLanguage(app: App, lang: string) {
+  const path = join(app.dir, "SumatraPDF-settings.txt");
+  writeFileSync(path, readFileSync(path, "utf8").replace(/UiLanguage = .*/, `UiLanguage = ${lang}`));
+  await waitSidebar(app, lang === "ar");
+}
+
+async function waitSidebar(app: App, onRight: boolean) {
+  await pollUntil(
+    () => app.client.layout(),
+    (l) => {
+      // Win32's frame coordinates are mirrored in RTL. GPUI reports physical positions.
+      if (!USE_NG) return isRtl(app.frame) === onRight;
+      const side = l.items.sidebarTop;
+      return side?.visible && side.rect.x > l.items.canvas.rect.x === onRight;
+    },
+    { error: (l) => `the sidebar should be on the ${onRight ? "right" : "left"}\n${l.raw}` },
+  );
+}
+
+// the find bar's box, in window coordinates of the screen (original app) or of
+// the frame's client area (ng)
+async function checkFindBar(app: App, rtl: boolean) {
+  if (USE_NG) {
+    // the card has no window: find it by its frame, as what changes when it closes
+    const strip = () => {
+      const shot = captureWindowPixels(app.frame)!;
+      return { w: shot.w, data: shot.data.slice(shot.w * 4 * 35, shot.w * 4 * 72) };
+    };
+    const shown = strip();
+    await ngKey(app.client, VK_ESCAPE);
+    await app.client.waitForRenderIdle();
+    await sleep(300);
+    const hidden = strip();
+    let left = shown.w;
+    let right = 0;
+    for (let i = 0; i < shown.data.length; i += 4) {
+      if (Math.abs(shown.data[i]! - hidden.data[i]!) < 24) continue;
+      const x = (i / 4) % shown.w;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }
+    assert(right > left, "the find bar didn't show");
+    const onLeft = left < shown.w - right;
+    assert.equal(onLeft, rtl, `find bar at ${left}..${right} of ${shown.w}, rtl=${rtl}`);
+    return;
+  }
+  const canvas = getWindowRect(findCanvas(app.frame));
+  const bar = topWindows(app).find((h) => edits(h).length > 0);
+  assert(bar, "the find bar isn't open");
+  const box = getWindowRect(bar);
+  // away from the sidebar
+  const onLeft = box.left - canvas.left < canvas.right - box.right;
+  assert.equal(onLeft, rtl, `find bar ${JSON.stringify(box)} canvas ${JSON.stringify(canvas)} rtl=${rtl}`);
+  assert.equal(isRtl(bar), rtl, "find bar has the wrong direction");
+  // the edit starts the row
+  const edit = getWindowRect(edits(bar)[0]!);
+  assert(edit.left >= box.left && edit.right <= box.right, "the edit is outside of the find bar");
+  assert.equal(
+    edit.left - box.left > box.right - edit.right,
+    rtl,
+    `edit ${JSON.stringify(edit)} in ${JSON.stringify(box)}`,
+  );
+  if (rtl) return;
+  for (const h of [...edits(app.frame), ...edits(bar)]) {
+    const style = getWindowLong(h, GWL_EXSTYLE) & kEditRtl;
+    assert.equal(style, 0, `edit styles 0x${style.toString(16)} left after a switch`);
+  }
+}
+
+async function openFind(app: App) {
+  sendCommandSync(app.frame, cmdId("CmdFindFirst"));
+  if (USE_NG) await waitFindOpen(app.client);
+  await sleep(300);
+}
+
+async function checkSwitch(from: string, to: string) {
+  const pdf = tmpPath("issue-6785.pdf");
+  writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
+  const app = await open(from, pdf);
+  try {
+    await waitSidebar(app, from === "ar");
+    for (const lang of [from, to, from]) {
+      await openFind(app);
+      await switchLanguage(app, lang); // with the find bar open
+      await sleep(300);
+      await checkFindBar(app, lang === "ar");
+    }
+  } finally {
+    await close(app);
+  }
+}
+
+async function openDialog(app: App, cmd: string): Promise<number> {
+  const before = new Set(topWindows(app));
+  sendCommand(app.frame, cmdId(cmd));
+  const dlg = await pollUntil(
+    async () => topWindows(app).find((h) => !before.has(h)) ?? 0,
+    (h) => h !== 0,
+    { error: () => `${cmd} opened no window` },
+  );
+  await sleep(500);
+  return dlg;
+}
+
+// What the screen shows. PrintWindow flips a right-to-left window's picture.
+function capture(hwnd: number): { w: number; h: number; data: Uint8Array } {
+  if (USE_NG) return captureWindowPixels(hwnd, "window")!;
+  const rc = getWindowRect(hwnd);
+  const w = rc.right - rc.left;
+  const h = rc.bottom - rc.top;
+  return { w, h, data: captureWindowDCRegionPixels(hwnd, 0, 0, w, h)! };
+}
+
+// the filled default button is last in the row: at the right, or at the left
+// in a right-to-left language
+async function checkDialog(lang: string) {
+  const pdf = tmpPath("issue-6785.pdf");
+  writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
+  const app = await open(lang, pdf);
+  try {
+    for (const cmd of ["CmdOptions", "CmdCustomizeToolbar"]) {
+      const { w, h, data } = capture(await openDialog(app, cmd));
+      let sum = 0;
+      let n = 0;
+      for (let y = h - 50; y < h - 10; y++) {
+        for (let x = 12; x < w - 12; x++) {
+          const at = (y * w + x) * 4;
+          if (data[at]! + data[at + 1]! + data[at + 2]! < 90) {
+            sum += x;
+            n++;
+          }
+        }
+      }
+      assert(n > 200, `${cmd}: no filled button`);
+      assert.equal(sum / n < w / 2, lang === "ar", `${cmd}: the default button is on the wrong side, lang=${lang}`);
+    }
+  } finally {
+    await close(app);
+  }
+}
+
+// hovering a row repainted the mirrored place and left the row blank
+async function checkHover() {
+  const pdf = tmpPath("issue-6785.pdf");
+  writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
+  const app = await open("ar", pdf);
+  try {
+    const dlg = await openDialog(app, "CmdCustomizeToolbar");
+    const box = getWindowRect(dlg);
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
+    // the client x of a right-to-left window grows to the left
+    const origin = clientToScreen(dlg, 0, 0);
+    for (let y = box.top + 60; y < box.bottom - 10; y += 22) {
+      for (const at of [0.1, 0.25, 0.4, 0.5, 0.6, 0.8]) {
+        const x = box.left + Math.round(width * at);
+        setCursorPos(x, y);
+        sendMessage(dlg, WM_MOUSEMOVE, 0, packCoords(origin.x - x, y - origin.y));
+        await sleep(20);
+      }
+    }
+    await sleep(200);
+    // what is on the screen against a full repaint
+    const shown = capture(dlg).data;
+    repaintWindow(dlg);
+    await sleep(200);
+    const fresh = capture(dlg).data;
+    let nDiff = 0;
+    for (let y = 60; y < height - 10; y++) {
+      for (let x = 12; x < width - 12; x++) {
+        const i = (y * width + x) * 4;
+        if (Math.abs(shown[i]! - fresh[i]!) > 48) nDiff++;
+      }
+    }
+    assert(nDiff < 100, `${nDiff} pixels weren't repainted after hovering`);
+  } finally {
+    await close(app);
+  }
+}
+
+// WebView2 lays out its own windows, so they stay left-to-right
+async function checkBrowser(app: App, width: number) {
+  setWindowPos(app.frame, 100, 100, width, 650);
+  await sleep(500);
+  const rc = getWindowRect(findCanvas(app.frame));
+  let nBrowser = 0;
+  enumChildWindows(app.frame, (h) => {
+    if (!getClassName(h).startsWith("Chrome_")) return true;
+    nBrowser++;
+    assert(!isRtl(h), `${getClassName(h)} was made right-to-left`);
+    if (!isWindowVisible(h)) return true;
+    const r = getWindowRect(h);
+    const fits = r.left >= rc.left - 2 && r.right <= rc.right + 2 && r.right - r.left > (rc.right - rc.left) / 2;
+    assert(fits, `browser ${JSON.stringify(r)} canvas ${JSON.stringify(rc)}`);
+    return true;
+  });
+  assert(nBrowser > 0, "no browser window");
+}
+
+async function checkChm(from: string, to: string) {
+  const chm = tmpPath("issue-6785.chm");
+  writeFileSync(chm, buildChm(true));
+  const app = await open(from, chm);
+  try {
+    await waitSidebar(app, from === "ar");
+    await checkBrowser(app, 1000);
+    const dlg = await openDialog(app, "CmdChangeLanguage");
+    const filter = edits(dlg)[0]!;
+    sendText(filter, to === "ar" ? "Arabic" : "English");
+    await sleep(200);
+    postMessage(filter, WM_KEYDOWN, VK_RETURN, 0);
+    await waitSidebar(app, to === "ar");
+    await checkBrowser(app, 900);
+  } finally {
+    await close(app);
+  }
+}
+
+export async function testit(): Promise<void> {
+  await checkSwitch("ar", "en");
+  await checkSwitch("en", "ar");
+  await checkDialog("en");
+  await checkDialog("ar");
+  if (USE_NG) return;
+  await checkHover();
+  await checkChm("en", "ar");
+  await checkChm("ar", "en");
+}
+
+if (import.meta.main) await runStandalone(testit);
