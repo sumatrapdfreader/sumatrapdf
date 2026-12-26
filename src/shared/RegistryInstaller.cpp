@@ -21,19 +21,47 @@
 // All registry manipulation needed for installer / uninstaller
 
 LSTATUS gTestRegTransactionError = ERROR_SUCCESS;
+Str gTestRegTransactionErrorKey;
 
-static LSTATUS CreateKeyTransacted(HKEY root, const WCHAR* path, HANDLE transaction, HKEY* hkey) {
-    if (gTestRegTransactionError != ERROR_SUCCESS) {
-        return gTestRegTransactionError;
+static LSTATUS TestTransactionError(Str key) {
+    if (len(gTestRegTransactionErrorKey) > 0 && !str::StartsWithI(key, gTestRegTransactionErrorKey)) {
+        return ERROR_SUCCESS;
     }
-    return RegCreateKeyTransactedW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, hkey, nullptr, transaction,
-                                   nullptr);
+    return gTestRegTransactionError;
+}
+
+static LSTATUS CreateKeyTransacted(HKEY root, Str key, HANDLE transaction, HKEY* hkey) {
+    LSTATUS status = TestTransactionError(key);
+    if (status != ERROR_SUCCESS) {
+        return status;
+    }
+    return RegCreateKeyTransactedW(root, CWStrTemp(key), 0, nullptr, 0, KEY_SET_VALUE, nullptr, hkey, nullptr,
+                                   transaction, nullptr);
+}
+
+static LSTATUS OpenKeyTransacted(HKEY root, Str key, HANDLE transaction, HKEY* hkey) {
+    LSTATUS status = TestTransactionError(key);
+    if (status != ERROR_SUCCESS) {
+        return status;
+    }
+    return RegOpenKeyTransactedW(root, CWStrTemp(key), 0, KEY_SET_VALUE, hkey, transaction, nullptr);
+}
+
+// The transaction can't be used, but plain writes can work: Wine, or a hive
+// whose transaction resource manager is down (its transaction log is damaged)
+// or can't start (another program has the log files open).
+// ERROR_BAD_IMPERSONATION_LEVEL was seen for HKEY_CURRENT_USER\Software\Classes.
+static bool IsTransactionUnusable(LSTATUS status) {
+    return status == ERROR_CALL_NOT_IMPLEMENTED || status == ERROR_RM_NOT_ACTIVE || status == ERROR_SHARING_VIOLATION ||
+           status == ERROR_BAD_IMPERSONATION_LEVEL;
 }
 
 struct InstallRegWriter {
     HKEY root;
     HANDLE transaction = nullptr;
     bool ok = true;
+    // everything has to be written again, without a transaction
+    bool transactionUnusable = false;
     // for keys shared with other apps, which can be locked down (access
     // denied): a failed write only loses that value
     bool bestEffort = false;
@@ -44,7 +72,19 @@ struct InstallRegWriter {
     void None(Str key, Str name);
     void Delete(Str key, Str name);
     void Record(Str key, Str name, LSTATUS status);
+    bool CheckTransaction(LSTATUS status);
 };
+
+// false if the transaction can't be used. The next writes are then skipped.
+bool InstallRegWriter::CheckTransaction(LSTATUS status) {
+    if (!transaction || !IsTransactionUnusable(status)) {
+        return true;
+    }
+    logf("Installer registry: no transactions (%d)\n", (int)status);
+    transactionUnusable = true;
+    ok = false;
+    return false;
+}
 
 void InstallRegWriter::Record(Str key, Str name, LSTATUS status) {
     if (status != ERROR_SUCCESS && !bestEffort) {
@@ -61,22 +101,14 @@ void InstallRegWriter::Set(Str key, Str name, DWORD type, const void* data, DWOR
         return;
     }
     HKEY hkey = nullptr;
-    WCHAR* path = CWStrTemp(key);
-    LSTATUS status = ERROR_CALL_NOT_IMPLEMENTED;
+    LSTATUS status;
     if (transaction) {
-        status = CreateKeyTransacted(root, path, transaction, &hkey);
-        // Wine, or a hive whose transaction resource manager is down (its
-        // transaction log is damaged) or can't start (another program has the
-        // log files open). Fails on the first write, so there is nothing to
-        // roll back.
-        if (status == ERROR_CALL_NOT_IMPLEMENTED || status == ERROR_RM_NOT_ACTIVE ||
-            status == ERROR_SHARING_VIOLATION) {
-            logf("Installer registry: no transactions (%d), writing without one\n", (int)status);
-            transaction = nullptr;
-        }
+        status = CreateKeyTransacted(root, key, transaction, &hkey);
+    } else {
+        status = RegCreateKeyExW(root, CWStrTemp(key), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkey, nullptr);
     }
-    if (!transaction) {
-        status = RegCreateKeyExW(root, path, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hkey, nullptr);
+    if (!CheckTransaction(status)) {
+        return;
     }
     if (status == ERROR_SUCCESS) {
         status = RegSetValueExW(hkey, CWStrTemp(name), 0, type, (const BYTE*)data, size);
@@ -104,9 +136,11 @@ void InstallRegWriter::Delete(Str key, Str name) {
         return;
     }
     HKEY hkey;
-    WCHAR* path = CWStrTemp(key);
-    LSTATUS status = transaction ? RegOpenKeyTransactedW(root, path, 0, KEY_SET_VALUE, &hkey, transaction, nullptr)
-                                 : RegOpenKeyExW(root, path, 0, KEY_SET_VALUE, &hkey);
+    LSTATUS status = transaction ? OpenKeyTransacted(root, key, transaction, &hkey)
+                                 : RegOpenKeyExW(root, CWStrTemp(key), 0, KEY_SET_VALUE, &hkey);
+    if (!CheckTransaction(status)) {
+        return;
+    }
     if (status == ERROR_SUCCESS) {
         status = RegDeleteValueW(hkey, CWStrTemp(name));
         RegCloseKey(hkey);
@@ -365,15 +399,7 @@ static TempStr GetRegClassesAppsTemp(Str appName) {
     return str::JoinTemp(StrL("Software\\Classes\\Applications\\"), appName, StrL(".exe"));
 }
 
-InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut shortcut) {
-    // Closing the transaction without a commit rolls back all of its changes.
-    AutoCloseHandle transaction(CreateTransaction(nullptr, nullptr, TRANSACTION_DO_NOT_PROMOTE, 0, 0, 0, nullptr));
-    if (!transaction.IsValid()) {
-        LogLastError();
-        return InstallRegResult::UninstallInfoFailed;
-    }
-
-    InstallRegWriter reg{root, transaction};
+static InstallRegResult WriteInstallRegistry(InstallRegWriter& reg, Str installDir, DesktopShortcut shortcut) {
     WriteUninstallerInfo(reg, installDir, shortcut);
     if (!reg.ok) {
         return InstallRegResult::UninstallInfoFailed;
@@ -399,6 +425,25 @@ InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut 
     }
 
     return InstallRegResult::Complete;
+}
+
+InstallRegResult InstallRegistryInfo(HKEY root, Str installDir, DesktopShortcut shortcut) {
+    {
+        // Closing the transaction without a commit rolls back all of its changes.
+        AutoCloseHandle transaction(CreateTransaction(nullptr, nullptr, TRANSACTION_DO_NOT_PROMOTE, 0, 0, 0, nullptr));
+        if (!transaction.IsValid()) {
+            LogLastError();
+            return InstallRegResult::UninstallInfoFailed;
+        }
+        InstallRegWriter reg{root, transaction};
+        InstallRegResult result = WriteInstallRegistry(reg, installDir, shortcut);
+        if (!reg.transactionUnusable) {
+            return result;
+        }
+    }
+    log(StrL("Installer registry: writing without a transaction\n"));
+    InstallRegWriter reg{root};
+    return WriteInstallRegistry(reg, installDir, shortcut);
 }
 
 // Checks access without changing anything. A process can say it's elevated and

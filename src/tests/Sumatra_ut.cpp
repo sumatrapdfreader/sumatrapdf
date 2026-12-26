@@ -1031,16 +1031,32 @@ static void InstallRegistryRollbackTest() {
     // Wine doesn't implement registry transactions (ERROR_CALL_NOT_IMPLEMENTED)
     // and a hive whose transaction resource manager is down fails them with
     // ERROR_RM_NOT_ACTIVE, or ERROR_SHARING_VIOLATION when another program has
-    // its log files open: install without one
-    for (LSTATUS err :
-         {(LSTATUS)ERROR_CALL_NOT_IMPLEMENTED, (LSTATUS)ERROR_RM_NOT_ACTIVE, (LSTATUS)ERROR_SHARING_VIOLATION}) {
+    // its log files open: install without one.
+    // HKEY_CURRENT_USER\Software\Classes is a hive of its own, so it can fail
+    // (seen with ERROR_BAD_IMPERSONATION_LEVEL) after the uninstall info was
+    // written: that must not be lost
+    const struct {
+        LSTATUS err;
+        Str key;
+    } txErrors[] = {
+        {ERROR_CALL_NOT_IMPLEMENTED, {}},
+        {ERROR_RM_NOT_ACTIVE, {}},
+        {ERROR_SHARING_VIOLATION, {}},
+        {ERROR_RM_NOT_ACTIVE, StrL("Software\\Classes")},
+        {ERROR_BAD_IMPERSONATION_LEVEL, StrL("Software\\Classes")},
+    };
+    for (const auto& txError : txErrors) {
+        utassert(WriteRegStr(root, pdfProgId, {}, friendlyName));
         utassert(WriteRegStr(root, uninstallKey, valueName, previousDir));
         utassert(WriteRegStr(root, mimeKey, StrL("Extension"), previousExt));
         utassert(DeleteRegValue(root, uninstallKey, StrL(kRegDesktopShortcut)));
-        gTestRegTransactionError = err;
+        gTestRegTransactionError = txError.err;
+        gTestRegTransactionErrorKey = txError.key;
         auto noTxResult = InstallRegistryInfo(root, installDir, DesktopShortcut::Create);
         gTestRegTransactionError = ERROR_SUCCESS;
+        gTestRegTransactionErrorKey = {};
         utassert(noTxResult == InstallRegResult::Complete);
+        utassert(!str::Eq(ReadRegStrTemp(root, pdfProgId, {}), friendlyName));
         utassert(str::Eq(ReadRegStrTemp(root, uninstallKey, valueName), installDir));
         utassert(ReadRegDWORD(root, uninstallKey, StrL(kRegDesktopShortcut), shortcut) && shortcut == 1);
         utassert(str::Eq(ReadRegStrTemp(root, mimeKey, StrL("Extension")), StrL(".pdf")));
