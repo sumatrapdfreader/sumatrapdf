@@ -3760,13 +3760,9 @@ static void OnMouseMove(MainWindow* win, int x, int y) {
             } else {
                 HideAnnotationHoverOverlay(win);
             }
-            if (AnnotationTakesHover(win)) {
-                hoverEl = nullptr;
-                pageNo = -1;
-            }
             // orig calls this from the same WM_MOUSEMOVE branch (Canvas.cpp)
             RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, x, y, hoverEl, pageNo,
-                                      gSettings->citationHoverDelay);
+                                      gSettings->citationHoverDelay, AnnotationTakesHover(win));
             break;
         }
         case MouseAction::Scrolling:

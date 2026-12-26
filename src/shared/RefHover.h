@@ -170,7 +170,8 @@ bool RefHoverIsInternalLink(IPageElement* el, DisplayModel* dm);
 #if defined(SUMATRA_NG)
 RefHoverState* RefHoverCreate(MainWindow* win);
 void RefHoverOnCanvasMouseMove(RefHoverState*& s, MainWindow* win, DocController* ctrl, ILinkHandler* linkHandler,
-                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs);
+                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs,
+                               bool annotationTakesHover);
 void RefHoverOnCanvasMouseLeave(RefHoverState* s, int hoverDelayMs);
 void RefHoverOnCanvasLeftButtonDown(RefHoverState* s);
 bool RefHoverShowNoteRef(RefHoverState*& s, MainWindow* win, DocController* ctrl, ILinkHandler* linkHandler,
@@ -195,7 +196,8 @@ bool RefHoverScheduleAt(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, int
 bool RefHoverShowNoteRef(RefHoverState*& s, HWND hwndCanvas, DocController* ctrl, ILinkHandler* linkHandler,
                          DisplayModel* dm, int x, int y, IPageElement* el);
 void RefHoverOnCanvasMouseMove(RefHoverState*& s, HWND hwndCanvas, DocController* ctrl, ILinkHandler* linkHandler,
-                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs);
+                               DisplayModel* dm, int x, int y, IPageElement* el, int srcPageNo, int hoverDelayMs,
+                               bool annotationTakesHover);
 void RefHoverOnCanvasMouseLeave(RefHoverState* s, HWND hwndCanvas, int hoverDelayMs);
 void RefHoverOnCanvasLeftButtonDown(RefHoverState* s, HWND hwndCanvas);
 bool RefHoverOnCanvasTimer(RefHoverState* s, HWND hwndCanvas, DisplayModel* dm, UINT_PTR timerId);

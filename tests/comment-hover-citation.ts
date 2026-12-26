@@ -52,6 +52,19 @@ async function previewDue(client: ControlClient, y: number): Promise<boolean> {
   return raw.includes("pending=1");
 }
 
+// Start with an open preview. Merely cancelling the next preview leaves this
+// one visible until CitationHoverDelay expires, overlapping the annotation.
+async function checkOpenPreview(client: ControlClient, y: number): Promise<void> {
+  const state = async () => String((await client.request(ControlCommand.TestRefHover, []))[1]);
+  await client.request(ControlCommand.TestRefHover, ["showat", kLinkX, kPageDy - kPlainY - 4, 1]);
+  await pollUntil(state, (s) => s.includes("visible=1"), {
+    error: (s) => `comment-hover-citation: plain citation preview did not open: ${s}`,
+  });
+  if ((await previewDue(client, y)) || !(await state()).includes("visible=0")) {
+    throw new Error(`comment-hover-citation: citation preview still active over highlight at y=${y}`);
+  }
+}
+
 export async function testit(): Promise<void> {
   const dir = tmpPath("comment-hover-citation");
   rmSync(dir, { recursive: true, force: true });
@@ -85,6 +98,11 @@ export async function testit(): Promise<void> {
     if (!(await previewDue(client, kUncommentedY))) {
       throw new Error("comment-hover-citation: no preview for a citation under a highlight without a comment");
     }
+    await checkOpenPreview(client, kCommentedY);
+
+    // In Edit PDF the highlight without a comment has a metadata card.
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleEditPDF"]);
+    await checkOpenPreview(client, kUncommentedY);
   } finally {
     client.close();
     await killAndWait(proc);

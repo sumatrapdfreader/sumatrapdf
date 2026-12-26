@@ -246,7 +246,8 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
         if (!el && dm->ValidPageNo(srcPage)) {
             el = EngineMupdfElementAtPosWait(dm->GetEngine(), srcPage, dm->CvtFromScreen(doc, srcPage));
         }
-        RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, doc.x, doc.y, el, srcPage, 0);
+        RefHoverOnCanvasMouseMove(win->refHover, win, win->ctrl, win->linkHandler, dm, doc.x, doc.y, el, srcPage, 0,
+                                  false);
         RefHoverState* s = win->refHover;
         if (!s || (!s->showTimer.IsArmed() && !s->visible)) {
             if (exitCodeOut) {
