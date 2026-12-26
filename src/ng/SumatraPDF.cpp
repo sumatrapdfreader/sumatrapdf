@@ -7785,7 +7785,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdClearHistory: {
             Vec<FileState*>* states = FileHistoryStates();
             int nFiles = states ? len(*states) : 0;
-            FileHistoryClear(false);
+            FileHistoryClear(true);
             EmptyThumbnailCacheDirectory();
             ScheduleSaveSettings();
             MaybeRedrawHomePage();
