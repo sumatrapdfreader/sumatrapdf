@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/File.h"
 #include "base/UITask.h"
 #include "base/Pixmap.h"
 #include "gui/UIModels.h"
@@ -61,6 +62,7 @@
 #include "PdfToolsCommon.h"
 #include "SumatraPDFCommon.h"
 #include "SumatraControl.h"
+#include "Cli.h"
 #include "SumatraControlCommon.h"
 #include "MarginGaps.h"
 
@@ -77,6 +79,59 @@ void LayoutProbeNote(MainWindow* win) {
 // Parts of the -dbg-control channel that orig and ng have in common. ng has no
 // listener thread on wasm, so nothing calls them there.
 #if !OS_WASM
+
+// Window MCP has no general control or file API. While the stdio thread
+// waits, use the UI's document and selection only on the UI thread.
+struct WindowMcpTask {
+    WindowMcpRequest* request;
+    DoneEvent done;
+};
+
+static void HandleWindowMcp(WindowMcpTask* task) {
+    defer {
+        task->done.Set();
+    };
+    auto& req = *task->request;
+    MainWindow* win = len(gWindows) ? gWindows[0] : nullptr;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    EngineBase* engine = tab ? tab->GetEngine() : nullptr;
+    if (!engine || !tab->ctrl || !str::Eq(path::NormalizeTemp(tab->filePath), req.document)) {
+        req.error = StrL("the shared document must be loaded and selected in the original window");
+        return;
+    }
+    if (!HasPermission(Perm::DiskAccess | Perm::CopySelection) || !engine->allowsCopyingText) {
+        req.error = StrL("copying from this document is disabled");
+        return;
+    }
+    if (str::Eq(req.tool, StrL("go_to_page"))) {
+        if (!tab->ctrl->ValidPageNo(req.page)) {
+            req.error = StrL("page outside the document");
+            return;
+        }
+        tab->ctrl->GoToPage(req.page, true);
+    } else if (str::Eq(req.tool, StrL("selection"))) {
+        bool textOnly = false;
+        req.selection.Append(GetSelectedTextTemp(tab, StrL("\n"), textOnly));
+    } else if (str::Eq(req.tool, StrL("highlight_selection"))) {
+        AnnotCreateArgs args{AnnotationType::Highlight};
+        if (!EngineMupdfIsPdf(engine) || !win->showSelection || !tab->selectionOnPage ||
+            !MakeAnnotationsFromSelection(tab, &args)) {
+            req.error = StrL("select text or an area in an editable PDF first");
+            return;
+        }
+        RefreshAnnotationLists(tab);
+        MainWindowRerender(win);
+    } else if (req.command) {
+        RunWindowRead(req, engine);
+    }
+    req.page = tab->ctrl->CurrentPageNo();
+}
+
+void DispatchWindowMcp(WindowMcpRequest& req) {
+    WindowMcpTask task{&req};
+    uitask::Post(MkFunc0(HandleWindowMcp, &task), "WindowMcp");
+    task.done.Wait();
+}
 
 void TestPdfAdjustment(ControlRequest* req) {
     WindowTab* tab = len(gWindows) ? gWindows[0]->CurrentTab() : nullptr;

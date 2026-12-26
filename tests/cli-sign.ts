@@ -112,6 +112,45 @@ export async function testit(): Promise<void> {
   expect("a missing key is 3", r.code === 3, r);
   r = cli(["sign", src, "-o", join(dir, "x.pdf")]);
   expect("no --key is 2", r.code === 2, r);
+  if (process.platform === "win32") {
+    const root = join(dir, "shared");
+    mkdirSync(root);
+    writeFileSync(join(root, "in.pdf"), readFileSync(src));
+    const password = join(dir, "password.txt");
+    writeFileSync(password, "pw\n");
+    const identity = ["--sign-p12", pfx, "--sign-password-file", password];
+    const certs = cli(["certs", ...identity, "--json"]);
+    expect("read certificate", certs.code === 0, certs);
+    const pin = JSON.parse(certs.out).sha256;
+    expect("SHA-256", /^[0-9a-f]{64}$/.test(pin), certs);
+    const server = ["mcp", "--root", root, ...identity, "--allow-signing"];
+    r = cli([...server, "0".repeat(64)]);
+    expect("wrong signing fingerprint refused", r.code === 2, r);
+    r = cli([...server, pin, "--root", dir]);
+    expect("signing credentials in a shared folder refused", r.code === 2, r);
+    const sign = (id: number, args: object) =>
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "sign", arguments: { file: "in.pdf", output: "out.pdf", ...args } },
+      });
+    const child = Bun.spawnSync([EXE, "cli", ...server, pin], {
+      stdin: Buffer.from([sign(0, { key: pfx }), sign(1, { reason: "Test" })].join("\n") + "\n"),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const out = child.stdout.toString();
+    expect("MCP signing", child.exitCode === 0, child.stderr.toString());
+    const [rejected, accepted] = out
+      .trim()
+      .split(/\r?\n/)
+      .map((s) => JSON.parse(s));
+    expect("caller can't pick key", rejected.error?.code === -32602, out);
+    expect("configured key", accepted.result?.isError === false, out);
+    r = cli(["verify", join(root, "out.pdf"), "--json"]);
+    expect("signed by configured identity", JSON.parse(r.out).signatures[0].digestOk === true, r);
+  }
   console.log(`${name}: OK`);
 }
 

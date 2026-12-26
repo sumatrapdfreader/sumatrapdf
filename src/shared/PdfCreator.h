@@ -22,6 +22,7 @@ class PdfCreator {
     PdfCreator();
     ~PdfCreator();
 
+    bool AddBlankPage(float width, float height) const;
     bool AddPageFromFzImage(fz_image* image, float imgDpi = 0) const;
 #if OS_WIN
     bool AddPageFromGdiplusBitmap(Gdiplus::Bitmap* bmp, float imgDpi = 0);

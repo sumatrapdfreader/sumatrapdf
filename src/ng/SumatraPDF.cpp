@@ -8463,7 +8463,7 @@ static bool ForwardToExistingInstance(Flags& flags, HANDLE* hMutex) {
 
     HWND existingHwnd = nullptr;
     bool pluginOrStress = flags.hwndPluginParent || len(flags.stressTestPath) > 0;
-    if (flags.printDialog || pluginOrStress || flags.configureRestrictedUse || gForTesting) {
+    if (flags.mcp || flags.printDialog || pluginOrStress || flags.configureRestrictedUse || gForTesting) {
         // the print dialog, a plugin, a stress test and the test runs always use this process
     } else if (flags.reuseDdeInstance || flags.dde) {
         Vec<HWND> hwnds;
@@ -8649,6 +8649,11 @@ static int MaybeRunCliTool(int argc, char** argv) {
     Str name(argv[1]);
     // `SumatraPDF cli <command>`: src/shared/Cli.cpp
     if (str::Eq(name, StrL("cli"))) {
+#if OS_WIN
+        // The CLI runs before the GUI initializes WIC and GDI+ image decoding.
+        ScopedOle ole;
+        ScopedGdiPlus gdiPlus(true);
+#endif
         fz_redirect_io_to_existing_console();
         InstallEmbeddedFontLoader();
         return CliMain(argc - 2, argv + 2);
@@ -8828,6 +8833,15 @@ int GpuiMain(int argc, char** argv) {
 
     gFlags = new Flags();
     ParseCommandLine(*gFlags, argc, argv);
+    if (gFlags->mcp && len(gFlags->fileNames) != 1) {
+        fprintf(stderr, "--mcp requires exactly one document\n");
+        uitask::Destroy();
+        return 2;
+    }
+    if (gFlags->mcp) {
+        // A client-launched window must leave the user's saved session alone.
+        gDontSaveSettings = true;
+    }
     SetSendMeAFileOverrides(gFlags->sendMeAFileUrl, gFlags->sendMeAFileApiKey);
 #if OS_WASM
     // a page has no command line; `?file=` names a document in MEMFS
@@ -9110,7 +9124,7 @@ int GpuiMain(int argc, char** argv) {
     gIsStartup = true;
 #endif
     bool restoredSession = false;
-    bool canRestore = !gFlags->configureRestrictedUse && !gOtherInstanceRunning;
+    bool canRestore = !gFlags->mcp && !gFlags->configureRestrictedUse && !gOtherInstanceRunning;
     if (canRestore && (len(gFlags->fileNames) == 0 || SettingsUseTabs())) {
         MainWindow* startWin = nullptr;
         restoredSession = RestoreSession(win, &startWin);
@@ -9132,6 +9146,11 @@ int GpuiMain(int argc, char** argv) {
 #endif
     }
     StartSumatraControl(gFlags->controlPipeName);
+#if !OS_WASM
+    if (gFlags->mcp) {
+        StartWindowMcp(gFlags->fileNames[0]);
+    }
+#endif
 
 #if OS_WIN
     bool detectInPreview = gIsPreReleaseBuild && gSettings->debugDetectBlockedUI;

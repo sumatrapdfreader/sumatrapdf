@@ -261,6 +261,9 @@ void EngineMupdfStartHeadingToc(EngineBase* engine, const Func0& onDone, Heading
 void EngineMupdfCancelHeadingToc(EngineBase* engine);
 TempStr EngineMupdfToolPasswordTemp(EngineBase* engine, Str srcPath);
 bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& showErrorFunc);
+bool EngineMupdfSetInfo(EngineBase*, Str key, Str value);
+bool EngineMupdfSetPageLabels(EngineBase*, int firstPage, Str prefix, int start);
+bool EngineMupdfAddLink(EngineBase*, int pageNo, RectF box, Str uri);
 bool EngineMupdfSaveCopy(EngineBase* engine, Str path);
 bool EngineMupdfSaveCropped(EngineBase* engine, Str path, const Vec<RectF>& cropBoxes);
 Pixmap* RenderPdfAdjustment(EngineBase*, int pageNo, PdfPageAdjustment, int maxSize);
@@ -318,6 +321,7 @@ constexpr int kPdfSignDefaultAppearance =
     kPdfSignShowLabels | kPdfSignShowDN | kPdfSignShowDate | kPdfSignShowTextName | kPdfSignShowGraphicName;
 
 struct PdfSignArgs {
+    Str requiredSha256;       // MCP: fingerprint of the only certificate authorized to sign
     Str certPath;             // .pfx / .p12 holding the certificate + private key
     Str certPassword;         // password protecting it, may be empty
     Str certThumbprint;       // SHA-1 of a CurrentUser\MY cert; if set, used instead of certPath
@@ -348,8 +352,12 @@ int EngineMupdfCountSignedSignatures(EngineBase*);
 bool EngineMupdfHasOfdSignatures(EngineBase*);
 bool EngineMupdfIsOfd(EngineBase*);
 bool EngineMupdfSaveAsPdf(EngineBase*, Str destPath);
+bool EngineMupdfSaveAsDocx(EngineBase*, const Vec<int>& pages, Str destPath);
 bool EngineMupdfExtractPagesToPdf(EngineBase*, const Vec<int>& pages, Str destPath);
 bool IsUnsignedSignatureWidget(Annotation*, TempStr* fieldNameOut);
+#if OS_WIN
+TempStr SigningCertificateSha256Temp(Str path, Str password);
+#endif
 bool EngineMupdfSignDocument(EngineBase*, const PdfSignArgs&, Str* errOut);
 // a signature field's check, for `cli verify`
 struct PdfSigCheck {

@@ -517,6 +517,18 @@ void ParseCommandLineTest() {
 
     {
         Flags i;
+        ParseFlags(GetPermArena(), WStrL(L"SumatraPDF.exe --mcp book.pdf"), i);
+        utassert(i.mcp && len(i.fileNames) == 1 && str::Eq(i.fileNames[0], StrL("book.pdf")));
+    }
+
+    {
+        Flags i;
+        ParseFlags(GetPermArena(), WStrL(L"SumatraPDF.exe -mcp book.pdf"), i);
+        utassert(i.mcp && len(i.fileNames) == 1);
+    }
+
+    {
+        Flags i;
         ParseFlags(GetPermArena(), WStrL(L"SumatraPDF.exe -sendmeafile-api-key -for-testing -sendmeafile-url"), i);
         utassert(i.forTesting);
         utassert(len(i.sendMeAFileApiKey) == 0 && len(i.sendMeAFileUrl) == 0);

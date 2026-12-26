@@ -234,6 +234,7 @@ bool Reader::StepValue() {
         char c = data.s[off];
         if (c == '{' || c == '[') {
             bool isObject = c == '{';
+            onContainer.Call({path.head, isObject});
             off = SkipWS(data, off + 1);
             if (off < data.len && data.s[off] == (isObject ? '}' : ']')) {
                 off++;

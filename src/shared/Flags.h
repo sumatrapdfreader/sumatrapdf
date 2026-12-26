@@ -45,6 +45,7 @@ struct Flags {
     Str stressTestFilter;
     Str stressTestRanges;
     Str controlPipeName; // -dbg-control <named-pipe>
+    bool mcp = false;    // serve the command-line document in this window over stdio
     Str upgradeFrom;
     Str dde;
     Str lang;

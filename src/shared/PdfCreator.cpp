@@ -158,6 +158,30 @@ PdfCreator::~PdfCreator() {
     fz_drop_context_windows(ctx);
 }
 
+bool PdfCreator::AddBlankPage(float width, float height) const {
+    if (!ctx || !doc) {
+        return false;
+    }
+    pdf_obj* page = nullptr;
+    pdf_obj* resources = nullptr;
+    fz_var(page);
+    fz_var(resources);
+    fz_try(ctx) {
+        resources = pdf_new_dict(ctx, doc, 0);
+        page = pdf_add_page(ctx, doc, {0, 0, width, height}, 0, resources, nullptr);
+        pdf_insert_page(ctx, doc, -1, page);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, resources);
+        pdf_drop_obj(ctx, page);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return false;
+    }
+    return true;
+}
+
 // based on create_page in pdfcreate.c
 bool PdfCreator::AddPageFromFzImage(fz_image* image, float imgDpi) const {
     ReportIf(!ctx || !doc);

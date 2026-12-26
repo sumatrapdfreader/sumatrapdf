@@ -39,6 +39,36 @@ extern "C" {
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
 #include "EngineMupdf.h"
+#include "ImageReader.h"
+
+#if OS_WIN
+static TempStr SignerSha256Temp(pdf_pkcs7_signer* signer) {
+    u8 hash[32];
+    if (!pkcs7_windows_signer_sha256(signer, hash)) {
+        return {};
+    }
+    return str::MemToHexTemp(Str((char*)hash, sizeofi(hash)));
+}
+
+TempStr SigningCertificateSha256Temp(Str path, Str password) {
+    auto* ctx = fz_new_context_windows(kFzStoreUnlimited);
+    if (!ctx) {
+        return {};
+    }
+    pdf_pkcs7_signer* signer = nullptr;
+    fz_var(signer);
+    fz_try(ctx) {
+        signer = pkcs7_windows_read_pfx(ctx, CStrTemp(path), CStrTemp(password));
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    TempStr result = SignerSha256Temp(signer);
+    pdf_drop_signer(ctx, signer);
+    fz_drop_context_windows(ctx);
+    return result;
+}
+#endif
 
 // True when this widget is a signature field the document's author left for
 // someone to sign, i.e. a signature field with no signature in it yet. Its
@@ -275,7 +305,15 @@ bool EngineMupdfSignDocument(EngineBase* engine, const PdfSignArgs& args, Str* e
         } else {
             signer = pkcs7_windows_read_pfx(ctx, CStrTemp(args.certPath), CStrTemp(args.certPassword));
         }
+        // Check the signer we actually use, even if the configured file was
+        // replaced after the server started.
+        if (len(args.requiredSha256) && !str::EqI(args.requiredSha256, SignerSha256Temp(signer))) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "unauthorized signing certificate");
+        }
 #else
+        if (len(args.requiredSha256)) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "certificate pinning unavailable");
+        }
         if (args.certThumbprint) {
             fz_throw(ctx, FZ_ERROR_ARGUMENT, "the system certificate store is unavailable");
         }

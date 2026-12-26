@@ -18,6 +18,7 @@ extern "C" {
 
 pdf_pkcs7_verifier* pkcs7_windows_new_verifier(fz_context* ctx);
 
+int pkcs7_windows_signer_sha256(pdf_pkcs7_signer* signer, unsigned char hash[32]);
 pdf_pkcs7_signer* pkcs7_windows_read_pfx(fz_context* ctx, const char* pfile, const char* pw);
 pdf_pkcs7_signer* pkcs7_windows_read_pfx_from_buffer(fz_context* ctx, fz_buffer* buf, const char* pw);
 pdf_pkcs7_signer* pkcs7_windows_read_store(fz_context* ctx, const char* thumbprint_hex);

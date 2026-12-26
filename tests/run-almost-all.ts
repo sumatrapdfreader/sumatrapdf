@@ -40,6 +40,7 @@ import { testit as issue6468 } from "./issue-6468.ts";
 import { testit as ngEmbedded } from "./ng-embedded.ts";
 import { testit as formJsThrow } from "./form-js-throw.ts";
 import { testit as appUnitTests } from "./app-unit-tests.ts";
+import { testit as cliAutomation } from "./cli-automation.ts";
 import { testit as issue5844 } from "./issue-5844.ts";
 import { testit as issue1809 } from "./issue-1809.ts";
 import { testit as issue4398 } from "./issue-4398.ts";
@@ -893,6 +894,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["close-tab-during-content-edit", closeTabDuringContentEdit],
   ["switch-tab-during-content-edit", switchTabDuringContentEdit],
   ["app-unit-tests", appUnitTests],
+  ["cli-automation", cliAutomation],
   parallelTest("jbig2-resize-overflow"),
   // Start the CLI tests with the most work before shorter worker jobs.
   parallelTest("cli-pdf-tools"),

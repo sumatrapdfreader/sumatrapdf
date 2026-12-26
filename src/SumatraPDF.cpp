@@ -17872,10 +17872,16 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     }
 
     ParseFlags(GetPermArena(), AppCommandLine(), flags, Str(gToolNames));
+    if (flags.mcp && len(flags.fileNames) != 1) {
+        fprintf(stderr, "--mcp requires exactly one document\n");
+        uitask::Destroy();
+        return 2;
+    }
     gCli = &flags;
     SetSendMeAFileOverrides(flags.sendMeAFileUrl, flags.sendMeAFileApiKey);
     gForTesting = flags.forTesting;
-    if (gDrivenByTool) {
+    // A client-launched window must leave the user's saved session alone.
+    if (gDrivenByTool || flags.mcp) {
         gDontSaveSettings = true;
     }
     if (flags.perfLogFile) {
@@ -17929,7 +17935,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     // the console so it doesn't contaminate the tool's stdout (issue #5677)
     bool isTool = IsRunningTool();
     // driven by sumatrapdf-tool, stdout is the tool's
-    if (!IsDebuggerPresent() && !isTool && !gDrivenByTool) {
+    if (!IsDebuggerPresent() && !isTool && !gDrivenByTool && !flags.mcp) {
         // VSCode shows both debugger output and console out which doubles the logging
         // TODO: only if AttachConsole() succeeds?
         gLogToConsole = true;
@@ -18272,8 +18278,8 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE /*hPrevIns
     }
 
     // driven by sumatrapdf-tool: a fresh instance, unless -dde asks for the running one
-    if (flags.printDialog || flags.stressTestPath || flags.configureRestrictedUse || gPluginMode || gForTesting ||
-        (gDrivenByTool && len(flags.dde) == 0)) {
+    if (flags.mcp || flags.printDialog || flags.stressTestPath || flags.configureRestrictedUse || gPluginMode ||
+        gForTesting || (gDrivenByTool && len(flags.dde) == 0)) {
         // TODO: pass print request through to previous instance?
     } else if (flags.reuseDdeInstance || flags.dde) {
         existingHwnd = FindWindowW(kFrameClassName, nullptr);
@@ -18367,8 +18373,8 @@ ContinueOpenWindow:
     gInitialSessionData = gSettings->sessionData;
     gSettings->sessionData = new Vec<SessionData*>();
 
-    restoreSession = SettingsRestoreSession() && (len(*gInitialSessionData) > 0) && !NeedsWindowEmbeddingHacks() &&
-                     !flags.quickLook && !flags.configureRestrictedUse;
+    restoreSession = !flags.mcp && SettingsRestoreSession() && (len(*gInitialSessionData) > 0) &&
+                     !NeedsWindowEmbeddingHacks() && !flags.quickLook && !flags.configureRestrictedUse;
     if (existingInstanceHwnd != nullptr) {
         // the session belongs to the running instance; restoring it would duplicate its documents (#6350)
         restoreSession = false;
@@ -18697,6 +18703,9 @@ ContinueOpenWindow:
     }
 
     StartSumatraControl(flags.controlPipeName);
+    if (flags.mcp) {
+        StartWindowMcp(flags.fileNames[0]);
+    }
 
     // Tests drive us with posted messages, which carry their own MK_CONTROL etc.
     // but don't touch the key state. A new thread inherits the machine's key

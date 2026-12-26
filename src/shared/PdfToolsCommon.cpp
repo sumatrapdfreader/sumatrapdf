@@ -1677,7 +1677,7 @@ static void SetOcrSetupFailure(PdfToolJob& job, Str message, Str language) {
     job.fail = PdfToolFail::Notification;
 }
 
-static TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
+TempStr ConfigureOcr(OcrBackend backend, Str language, OcrEngine& ocr) {
     ocr.language = language;
     ocr.backend = backend;
     if (IsExternalOcr(backend)) {

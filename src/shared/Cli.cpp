@@ -5,7 +5,9 @@
 #include "base/File.h"
 #include "base/GuessFileType.h"
 #include "base/JsonParser.h"
+#include "base/Zip.h"
 #include "gui/UIModels.h"
+#include "gui/Dpi.h"
 #include "Settings.h"
 #include "AppSettings.h"
 #include "DocProperties.h"
@@ -22,7 +24,17 @@ struct WindowTab;
 #include "FileHistory.h"
 #include "base/Pixmap.h"
 #include "Cli.h"
+#include "Ocr.h"
+#include "PdfContentEdit.h"
+#include "PngOptimizer.h"
+#if OS_WIN
+#include "Print.h"
+#include "Permissions.h"
+#include <winspool.h>
+bool HasPermission(Perm);
+#endif
 
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <wctype.h>
@@ -55,10 +67,31 @@ struct CliCmd {
     CliCmdFn fn;
 };
 
+// A stream often asks for several views of the same PDF. Keep one read-only
+// engine across consecutive requests, never an edited document.
+struct CliReadCache {
+    EngineBase* engine = nullptr;
+    Str path;
+    file::ReadStamp stamp;
+
+    void Clear() {
+        SafeEngineRelease(&engine);
+        str::Free(path);
+        path = {};
+    }
+    ~CliReadCache() { Clear(); }
+};
+
 struct CliCtx {
     const CliCmd* cmd = nullptr;
     bool json = false;
     Str password;
+    str::Builder* capture = nullptr;
+    str::Builder* image = nullptr;
+    bool mcp = false;
+    EngineBase* windowEngine = nullptr;
+    CliReadCache* cache = nullptr;
+    void Out(Str s);
     StrVec positional;
     // --name value and --flag (value "1"), in order
     StrVec optNames;
@@ -67,9 +100,17 @@ struct CliCtx {
 
 //--- output
 
-static void Out(Str s) {
+static void WriteCliOutput(Str s) {
     if (len(s) > 0) {
         fwrite(s.s, 1, (size_t)len(s), stdout);
+    }
+}
+
+void CliCtx::Out(Str s) {
+    if (capture) {
+        capture->Append(s);
+    } else {
+        WriteCliOutput(s);
     }
 }
 
@@ -88,7 +129,7 @@ static TempStr JStr(Str s) {
 // output: {"error": {"code": <exit code>, "message": ...}}
 static int Fail(CliCtx& cx, int code, Str msg) {
     if (cx.json) {
-        Out(fmt("{\"error\":{\"code\":%d,\"message\":%s}}\n", code, JStr(msg)));
+        cx.Out(fmt("{\"error\":{\"code\":%d,\"message\":%s}}\n", code, JStr(msg)));
     } else {
         TempStr who = cx.cmd ? fmt("SumatraPDF cli %s", Str(cx.cmd->name)) : str::DupTemp(StrL("SumatraPDF cli"));
         Err(fmt("%s: %s\n", who, msg));
@@ -120,12 +161,55 @@ static Str OptValue(CliCtx& cx, Str name) {
 
 // the options that take a value; any other --name is a flag
 static bool OptTakesValue(Str name) {
-    static const char* names[] = {"--pages",  "--password", "--password-env", "--new-password", "--new-password-env",
-                                  "-o",       "--output",   "--dpi",          "--install",      "--opacity",
-                                  "--color",  "--size",     "--format",       "--position",     "--start",
-                                  "--margin", "--every",    "--ranges",       "--text",         "--contents",
-                                  "--at",     "--rect",     "--key",          "--key-password", "--key-password-env",
-                                  "--field",  "--reason",   "--location",     "--quality"};
+    static const char* names[] = {"--pages",
+                                  "--password",
+                                  "--password-env",
+                                  "--new-password",
+                                  "--new-password-env",
+                                  "-o",
+                                  "--output",
+                                  "--dpi",
+                                  "--printer",
+                                  "--install",
+                                  "--opacity",
+                                  "--color",
+                                  "--size",
+                                  "--format",
+                                  "--to",
+                                  "--position",
+                                  "--start",
+                                  "--margin",
+                                  "--every",
+                                  "--ranges",
+                                  "--text",
+                                  "--contents",
+                                  "--at",
+                                  "--rect",
+                                  "--key",
+                                  "--key-password",
+                                  "--key-password-env",
+                                  "--field",
+                                  "--reason",
+                                  "--location",
+                                  "--quality",
+                                  "--root",
+                                  "--allow-signing",
+                                  "--sign-p12",
+                                  "--sign-password-file",
+                                  "--password-file",
+                                  "--language",
+                                  "--width",
+                                  "--height",
+                                  "--count",
+                                  "--index",
+                                  "--by",
+                                  "--value",
+                                  "--title",
+                                  "--author",
+                                  "--subject",
+                                  "--keywords",
+                                  "--prefix",
+                                  "--url"};
     for (const char* n : names) {
         if (str::Eq(name, Str(n))) {
             return true;
@@ -149,7 +233,7 @@ static bool FloatOpt(CliCtx& cx, Str name, float def, float lo, float hi, float*
     }
     char* end = nullptr;
     double d = strtod(CStrTemp(v), &end);
-    if (!end || *end != 0 || d < lo || d > hi) {
+    if (!end || *end != 0 || !std::isfinite(d) || d < lo || d > hi) {
         *code = Fail(cx, kCliUsage, fmt("%s %s: use a number from %g to %g", name, v, (double)lo, (double)hi));
         return false;
     }
@@ -178,13 +262,39 @@ struct CliPasswordUI : PasswordUI {
 // documents (EPUB, ...) are laid out in full, so page numbers mean what the
 // window shows.
 static EngineBase* OpenDoc(CliCtx& cx, Str path, int* code) {
+    if (cx.windowEngine) {
+        cx.windowEngine->AddRef();
+        return cx.windowEngine;
+    }
+    CliReadCache* cache = cx.cache;
+    if (cache && cache->engine) {
+        if (!len(cx.password) && str::Eq(cache->path, path) && file::ReadStampMatchesPath(path, cache->stamp)) {
+            cache->engine->AddRef();
+            return cache->engine;
+        }
+        cache->Clear();
+    }
     if (!file::Exists(path)) {
         *code = Fail(cx, kCliCantOpen, fmt("'%s' doesn't exist", path));
         return nullptr;
     }
     CliPasswordUI pwdUI;
     pwdUI.password = cx.password;
-    EngineBase* engine = CreateEngineFromFile(path, &pwdUI, true);
+    EngineBase* engine = nullptr;
+    if (cx.mcp && GuessFileTypeFromName(path, true) == FileType::PDF) {
+        engine = CreateEngineMupdfFromFile(path, FileType::PDF, DpiGet(), &pwdUI);
+    } else if (cx.mcp) {
+        // Avoid external converters and resolving relative resources on disk.
+        // Use the reader for self-contained documents, with no base directory.
+        Str data = file::ReadFile(path);
+        engine = CreateEngineFromData(data, path::GetBaseNameTemp(path), &pwdUI);
+        str::Free(data);
+        if (engine) {
+            engine->SetFilePath(path);
+        }
+    } else {
+        engine = CreateEngineFromFile(path, &pwdUI, true);
+    }
     if (!engine) {
         if (pwdUI.asked) {
             Str why = len(cx.password) > 0 ? StrL("the password is wrong") : StrL("encrypted: give --password");
@@ -195,6 +305,17 @@ static EngineBase* OpenDoc(CliCtx& cx, Str path, int* code) {
         return nullptr;
     }
     EnsureFullLayout(engine);
+    if (cache && !len(cx.password) && EngineMupdfIsPdf(engine) && !EngineMupdfIsEncrypted(engine)) {
+        FILE* file = file::OpenFILE(path);
+        if (file) {
+            if (file::GetReadStamp(file, cache->stamp)) {
+                cache->engine = engine;
+                engine->AddRef();
+                cache->path = str::Dup(path);
+            }
+            fclose(file);
+        }
+    }
     return engine;
 }
 
@@ -319,7 +440,7 @@ static int CmdInfo(CliCtx& cx) {
         out.Append(
             fmt("pageSize:   %.1f x %.1f pt\ntoc:        %s\n", box.dx, box.dy, hasToc ? StrL("yes") : StrL("no")));
     }
-    Out(ToStr(out));
+    cx.Out(ToStr(out));
     SafeEngineRelease(&engine);
     return kCliOk;
 }
@@ -338,27 +459,27 @@ static int CmdText(CliCtx& cx) {
         return code;
     }
     if (cx.json) {
-        Out(StrL("{\"pages\":["));
+        cx.Out(StrL("{\"pages\":["));
     }
     for (int i = 0; i < len(pages); i++) {
         PageText pt = engine->ExtractPageText(pages[i]);
         Str text = pt.text;
         if (cx.json) {
-            Out(fmt("%s{%s,\"text\":%s}", i > 0 ? StrL(",") : StrL(""), JPage(engine, pages[i]), JStr(text)));
+            cx.Out(fmt("%s{%s,\"text\":%s}", i > 0 ? StrL(",") : StrL(""), JPage(engine, pages[i]), JStr(text)));
         } else {
             // pages are separated by a form feed, as pdftotext does
             if (i > 0) {
-                Out(StrL("\f"));
+                cx.Out(StrL("\f"));
             }
-            Out(text);
+            cx.Out(text);
             if (len(text) > 0 && text.s[len(text) - 1] != '\n') {
-                Out(StrL("\n"));
+                cx.Out(StrL("\n"));
             }
         }
         FreePageText(&pt);
     }
     if (cx.json) {
-        Out(StrL("]}\n"));
+        cx.Out(StrL("]}\n"));
     }
     SafeEngineRelease(&engine);
     return kCliOk;
@@ -479,9 +600,9 @@ static int CmdSearch(CliCtx& cx) {
         FreePageText(&pt);
     }
     if (cx.json) {
-        Out(fmt("{\"query\":%s,\"count\":%d,\"hits\":[%s]}\n", JStr(query), nHits, ToStr(out)));
+        cx.Out(fmt("{\"query\":%s,\"count\":%d,\"hits\":[%s]}\n", JStr(query), nHits, ToStr(out)));
     } else {
-        Out(ToStr(out));
+        cx.Out(ToStr(out));
         Err(fmt("%d hits\n", nHits));
     }
     SafeEngineRelease(&engine);
@@ -537,7 +658,7 @@ static int CmdToc(CliCtx& cx) {
     } else {
         TocText(first, 0, out);
     }
-    Out(ToStr(out));
+    cx.Out(ToStr(out));
     SafeEngineRelease(&engine);
     return kCliOk;
 }
@@ -600,9 +721,9 @@ static int CmdAnnotations(CliCtx& cx) {
         n++;
     }
     if (cx.json) {
-        Out(fmt("{\"count\":%d,\"annotations\":[%s]}\n", n, ToStr(out)));
+        cx.Out(fmt("{\"count\":%d,\"annotations\":[%s]}\n", n, ToStr(out)));
     } else {
-        Out(ToStr(out));
+        cx.Out(ToStr(out));
     }
     SafeEngineRelease(&engine);
     return kCliOk;
@@ -698,16 +819,19 @@ static int CmdImages(CliCtx& cx) {
             nImages++;
         }
     }
-    Out(cx.json ? fmt("{\"count\":%d,\"images\":[%s]}\n", nImages, ToStr(out)) : ToStrTemp(out));
+    cx.Out(cx.json ? fmt("{\"count\":%d,\"images\":[%s]}\n", nImages, ToStr(out)) : ToStrTemp(out));
     SafeEngineRelease(&engine);
     return kCliOk;
 }
 
 //--- render
 
+static bool NewLeaf(Str path);
+
 static int CmdRender(CliCtx& cx) {
     Str dest = OutputArg(cx);
-    if (len(dest) == 0) {
+    bool inlinePng = cx.image && !len(dest);
+    if (!inlinePng && !len(dest)) {
         return Fail(cx, kCliUsage, StrL("needs -o <file.png> (.png, .jpg, .bmp or .gif)"));
     }
     Str dpiStr = OptValue(cx, StrL("--dpi"));
@@ -715,8 +839,8 @@ static int CmdRender(CliCtx& cx) {
     if (dpi < 10 || dpi > 2400) {
         return Fail(cx, kCliUsage, fmt("--dpi %s: use 10 to 2400", dpiStr));
     }
-    TempStr withExt = WithDefaultImageExtTemp(dest);
-    if (len(withExt) == 0) {
+    TempStr withExt = inlinePng ? TempStr{} : WithDefaultImageExtTemp(dest);
+    if (!inlinePng && len(withExt) == 0) {
         return Fail(cx, kCliUsage, fmt("can't write images as '%s'", path::GetExtTemp(dest)));
     }
     int code = kCliOk;
@@ -732,9 +856,56 @@ static int CmdRender(CliCtx& cx) {
         SafeEngineRelease(&engine);
         return code;
     }
+    float zoom = SaveSelectionZoom(engine, (float)dpi);
+    if (inlinePng) {
+        defer {
+            SafeEngineRelease(&engine);
+        };
+        if (len(pages) != 1) {
+            return Fail(cx, kCliUsage, StrL("request one page at a time for an inline image"));
+        }
+        int page = pages[0];
+        RectF box = engine->PageMediabox(page);
+        if (box.dx * zoom > 8192 || box.dy * zoom > 8192 || box.dx * zoom * box.dy * zoom > 16000000) {
+            return Fail(cx, kCliUsage, StrL("page too large for an inline image, lower dpi"));
+        }
+        RenderPageArgs args(page, zoom, 0, nullptr, RenderTarget::Export);
+        Pixmap* px = PixmapToBgra(engine->RenderPage(args));
+        if (!px) {
+            return Fail(cx, kCliFailed, StrL("couldn't render this page"));
+        }
+        if (!px->hasAlpha) {
+            for (int y = 0; y < px->height; y++) {
+                u8* row = px->data + (size_t)y * px->stride;
+                for (int x = 0; x < px->width; x++) {
+                    row[4 * x + 3] = 255;
+                }
+            }
+        }
+        Str png = EncodePngFromPixmap(px);
+        defer {
+            str::Free(png);
+            FreePixmap(px);
+        };
+        if (!len(png) || len(png) > 8 * 1024 * 1024) {
+            return Fail(cx, kCliFailed, StrL("couldn't encode an inline PNG under 8 MiB, lower dpi"));
+        }
+        str::AppendBase64(*cx.image, (const u8*)png.s, (size_t)len(png));
+        cx.Out(fmt("{\"dpi\":%d,\"images\":[{\"page\":%d,\"width\":%d,\"height\":%d}]}", dpi, page, px->width,
+                   px->height));
+        return kCliOk;
+    }
     // several pages: <N> in the name is the page number, else -<N> is added
     TempStr templ = EnsurePagePlaceholderTemp(withExt, len(pages) > 1);
-    float zoom = SaveSelectionZoom(engine, (float)dpi);
+    if (cx.mcp) {
+        for (int pageNo : pages) {
+            Str destPage = str::ReplaceTemp(templ, StrL("<N>"), fmt("%d", pageNo));
+            if (str::Contains(path::GetDirTemp(templ), StrL("<N>")) || !NewLeaf(destPage)) {
+                SafeEngineRelease(&engine);
+                return Fail(cx, kCliUsage, StrL("give a new image name for every page"));
+            }
+        }
+    }
     str::Builder out;
     int nOk = 0;
     for (int pageNo : pages) {
@@ -765,9 +936,9 @@ static int CmdRender(CliCtx& cx) {
         nOk++;
     }
     if (cx.json) {
-        Out(fmt("{\"dpi\":%d,\"images\":[%s]}\n", dpi, ToStr(out)));
+        cx.Out(fmt("{\"dpi\":%d,\"images\":[%s]}\n", dpi, ToStr(out)));
     } else {
-        Out(ToStr(out));
+        cx.Out(ToStr(out));
     }
     SafeEngineRelease(&engine);
     return kCliOk;
@@ -834,9 +1005,10 @@ static int ReportPdfWritten(CliCtx& cx, Str dest, int nPages, i64 inputBytes = -
         if (grew) {
             extra = fmt("%s,\"warning\":\"The compressed PDF is larger than the original.\"", extra);
         }
-        Out(fmt("{\"file\":%s,\"pages\":%d,\"bytes\":%lld%s}\n", JStr(dest), nPages, (long long)size, extra));
+        cx.Out(fmt("{\"file\":%s,\"pages\":%d,\"bytes\":%lld%s}\n", JStr(dest), nPages, (long long)size, extra));
     } else {
-        Out(fmt("%s: %d %s, %lld bytes\n", dest, nPages, nPages == 1 ? StrL("page") : StrL("pages"), (long long)size));
+        cx.Out(
+            fmt("%s: %d %s, %lld bytes\n", dest, nPages, nPages == 1 ? StrL("page") : StrL("pages"), (long long)size));
         if (grew) {
             Err(StrL("Warning: The compressed PDF is larger than the original.\n"));
         }
@@ -1010,7 +1182,7 @@ static int CmdSplit(CliCtx& cx) {
             out.Append(fmt("%s: %d %s\n", dest, to - from, to - from == 1 ? StrL("page") : StrL("pages")));
         }
     }
-    Out(cx.json ? fmt("{\"files\":[%s]}\n", ToStr(out)) : ToStrTemp(out));
+    cx.Out(cx.json ? fmt("{\"files\":[%s]}\n", ToStr(out)) : ToStrTemp(out));
     return kCliOk;
 }
 
@@ -2467,11 +2639,11 @@ static int CmdMarkdown(CliCtx& cx) {
         } else {
             j.Append(fmt(",\"markdown\":%s}\n", JStr(md)));
         }
-        Out(ToStr(j));
+        cx.Out(ToStr(j));
     } else if (len(dest) > 0) {
-        Out(fmt("%s: %d pages, %d images\n", dest, len(pages), len(written)));
+        cx.Out(fmt("%s: %d pages, %d images\n", dest, len(pages), len(written)));
     } else {
-        Out(md);
+        cx.Out(md);
     }
     SafeEngineRelease(&engine);
     return kCliOk;
@@ -2659,7 +2831,7 @@ static bool ParseFloats(Str s, float* out, int n) {
         TempStr part = str::DupTemp(parts[i]);
         str::TrimWSInPlace(part, str::TrimOpt::Both);
         out[i] = strtof(CStrTemp(part), &end);
-        if (!end || *end != 0 || len(part) == 0) {
+        if (!end || *end != 0 || len(part) == 0 || !std::isfinite(out[i])) {
             return false;
         }
     }
@@ -2837,14 +3009,39 @@ static int CmdAnnotate(CliCtx& cx) {
         return Fail(cx, kCliFailed, fmt("couldn't write '%s'", dest));
     }
     if (cx.json) {
-        Out(fmt("{\"file\":%s,\"count\":%d,\"annotations\":[%s]}\n", JStr(dest), n, ToStr(out)));
+        cx.Out(fmt("{\"file\":%s,\"count\":%d,\"annotations\":[%s]}\n", JStr(dest), n, ToStr(out)));
     } else {
-        Out(fmt("%s%s: %d annotations\n", ToStr(out), dest, n));
+        cx.Out(fmt("%s%s: %d annotations\n", ToStr(out), dest, n));
     }
     return kCliOk;
 }
 
 //--- sign, verify
+
+static Str FirstLineTemp(Str path) {
+    Str data = file::ReadFileWithArena(path, GetTempArena());
+    int n = 0;
+    while (n < len(data) && data.s[n] != '\r' && data.s[n] != '\n') {
+        n++;
+    }
+    return n ? str::DupTemp(Str(data.s, n)) : Str{};
+}
+
+#if OS_WIN
+static int CmdCerts(CliCtx& cx) {
+    Str key = OptValue(cx, StrL("--sign-p12"));
+    Str pw = OptValue(cx, StrL("--sign-password-file"));
+    if (!len(key)) {
+        return Fail(cx, kCliUsage, StrL("give --sign-p12 <key.pfx>"));
+    }
+    Str hash = SigningCertificateSha256Temp(key, len(pw) ? FirstLineTemp(pw) : Str{});
+    if (!len(hash)) {
+        return Fail(cx, kCliFailed, StrL("couldn't read the signing certificate"));
+    }
+    cx.Out(cx.json ? fmt("{\"sha256\":%s}\n", JStr(hash)) : fmt("%s\n", hash));
+    return kCliOk;
+}
+#endif
 
 // a copy of the PDF signed with the certificate and key in a .pfx / .p12
 static int CmdSign(CliCtx& cx) {
@@ -2890,6 +3087,7 @@ static int CmdSign(CliCtx& cx) {
         return code;
     }
     PdfSignArgs args;
+    args.requiredSha256 = OptValue(cx, StrL("--allow-signing"));
     args.certPath = key;
     args.certPassword = keyPassword;
     args.fieldName = OptValue(cx, StrL("--field"));
@@ -2966,11 +3164,12 @@ static int CmdVerify(CliCtx& cx) {
     DeleteVecMembers(checks);
     bool ok = n > 0 && allValid;
     if (cx.json) {
-        Out(fmt("{\"count\":%d,\"valid\":%s,\"signatures\":[%s]}\n", n, ok ? StrL("true") : StrL("false"), ToStr(out)));
+        cx.Out(
+            fmt("{\"count\":%d,\"valid\":%s,\"signatures\":[%s]}\n", n, ok ? StrL("true") : StrL("false"), ToStr(out)));
     } else {
-        Out(n > 0 ? ToStrTemp(out) : str::DupTemp(StrL("no signatures\n")));
+        cx.Out(n > 0 ? ToStrTemp(out) : str::DupTemp(StrL("no signatures\n")));
     }
-    return ok ? kCliOk : kCliFailed;
+    return ok || str::Eq(Str(cx.cmd->name), StrL("signatures")) ? kCliOk : kCliFailed;
 }
 
 //--- agent-skill
@@ -2986,9 +3185,12 @@ description: Read and convert documents with the SumatraPDF command line - PDF, 
 
 Run: `"<EXE>" cli <command> [options]`
 
-Add `--json` to every command: the output is then one JSON object on stdout.
+Add `--json` to a document command to get one JSON object on stdout.
 On an error that object is `{"error": {"code": <exit code>, "message": "..."}}`.
 `"<EXE>" cli <command> --help` shows a command's options and examples.
+Discover commands with `commands --json` and inspect one with `schema search`.
+For repeated calls, pipe one JSON array of arguments per line to `batch`,
+such as `["info","book.pdf"]`. Read the exit code and records from each reply.
 
 The cli never changes the files it is given: the commands that make a file
 need `-o <output>` and refuse to write over an input.
@@ -3000,6 +3202,9 @@ need `-o <output>` and refuse to write over an input.
   `<!-- page N -->` before each page. Far fewer tokens than page images: read
   this first. With -o, pictures go to `out_images/` next to it
 - `text <file> [--pages 3-5]`: plain text, page by page
+- `words <file>` or `blocks <file>` for text with bounding boxes
+- `textdiff <before> <after>` to find pages with different text
+- `ocr <scan.pdf> -o searchable.pdf` to add text to scanned pages
 - `search <file> "words" [--whole-word] [--match-case]`: every hit with its
   page number and some context; then read those pages with `text --pages`
 - `toc <file>`: the table of contents with page numbers
@@ -3049,9 +3254,9 @@ static int CmdAgentSkill(CliCtx& cx) {
     Str where = OptValue(cx, StrL("--install"));
     if (len(where) == 0) {
         if (cx.json) {
-            Out(fmt("{\"skill\":%s}\n", JStr(md)));
+            cx.Out(fmt("{\"skill\":%s}\n", JStr(md)));
         } else {
-            Out(md);
+            cx.Out(md);
         }
         return kCliOk;
     }
@@ -3076,16 +3281,1072 @@ static int CmdAgentSkill(CliCtx& cx) {
         return Fail(cx, kCliFailed, fmt("couldn't write '%s'", path));
     }
     if (cx.json) {
-        Out(fmt("{\"file\":%s}\n", JStr(path)));
+        cx.Out(fmt("{\"file\":%s}\n", JStr(path)));
     } else {
-        Out(fmt("installed %s\n", path));
+        cx.Out(fmt("installed %s\n", path));
     }
     return kCliOk;
 }
 
-//--- the command table and help
+//--- structured document inspection
+
+struct Inspection {
+    CliCtx& cx;
+    EngineBase* engine;
+    str::Builder rows;
+    int count = 0;
+
+    void Add(Str text, Str fields) {
+        if (cx.json) {
+            rows.Append(fmt("%s{%s}", count ? StrL(",") : StrL(""), fields));
+        } else {
+            rows.Append(fmt("%s\n", text));
+        }
+        count++;
+    }
+
+    void AddBox(int page, RectF box, Str text, Str extra = {}) {
+        Add(fmt("%d  %.1f,%.1f,%.1f,%.1f  %s", page, box.x, box.y, box.dx, box.dy, text),
+            fmt("%s,\"rect\":[%.1f,%.1f,%.1f,%.1f],\"text\":%s%s", JPage(engine, page), box.x, box.y, box.dx, box.dy,
+                JStr(text), extra));
+    }
+
+    void Characters(int page, bool words) {
+        PageText pt = engine->ExtractPageText(page);
+        Codepoints t;
+        DecodeText(pt.text, t);
+        int n = len(t.cps);
+        for (int i = 0; i < n;) {
+            int start = i;
+            bool space = t.cps[i] <= 0xffff && iswspace((wint_t)t.cps[i]);
+            i++;
+            if (words && space) {
+                continue;
+            }
+            while (words && i < n && (t.cps[i] > 0xffff || !iswspace((wint_t)t.cps[i]))) {
+                i++;
+            }
+            Rect box;
+            for (int j = start; pt.coords && j < i && j < pt.nCodepoints; j++) {
+                Rect c = pt.coords[j];
+                if (!c.IsEmpty()) {
+                    box = box.IsEmpty() ? c : box.Union(c);
+                }
+            }
+            AddBox(page, RectF((float)box.x, (float)box.y, (float)box.dx, (float)box.dy),
+                   Str(pt.text.s + t.offsets[start], t.offsets[i] - t.offsets[start]));
+        }
+        FreePageText(&pt);
+    }
+
+    bool Spans(int page, bool blocks) {
+        StyledPage p;
+        if (!EngineMupdfGetStyledPage(engine, page, p)) {
+            return false;
+        }
+        for (int i = 0; i < len(p.spans);) {
+            const StyledSpan& s = p.spans[i];
+            int end = i + 1;
+            RectF box = s.box;
+            if (blocks) {
+                while (end < len(p.spans) && p.spans[end].block == s.block) {
+                    box = box.Union(p.spans[end++].box);
+                }
+                AddBox(page, box, BlockPlainTemp(p, i, end));
+            } else {
+                AddBox(page, box, s.text,
+                       fmt(",\"size\":%.2f,\"bold\":%s,\"italic\":%s,\"line\":%d,\"block\":%d", s.size,
+                           s.bold ? StrL("true") : StrL("false"), s.italic ? StrL("true") : StrL("false"), s.line,
+                           s.block));
+            }
+            i = end;
+        }
+        return true;
+    }
+
+    void Attachments(TocItem* item) {
+        for (; item; item = item->next) {
+            if (item->dest && item->dest->GetKind() == kindDestinationAttachment) {
+                Add(item->title, fmt("\"name\":%s", JStr(item->title)));
+            }
+            Attachments(item->child);
+        }
+    }
+};
+
+static int CmdInspect(CliCtx& cx) {
+    Str name(cx.cmd->name);
+    int code = 0;
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    Inspection result{cx, engine};
+    if (str::Eq(name, StrL("fonts"))) {
+        StrVec fonts;
+        Split(&fonts, engine->GetPropertyTemp(DocProp::FontList), StrL("\n"), true);
+        for (Str font : fonts) {
+            result.Add(font, fmt("\"name\":%s", JStr(font)));
+        }
+    } else if (str::Eq(name, StrL("layers"))) {
+        Vec<PdfLayerRow*> layers;
+        EngineMupdfGetLayerRows(engine, layers);
+        for (auto* layer : layers) {
+            result.Add(layer->text,
+                       fmt("\"name\":%s,\"depth\":%d,\"visible\":%s,\"locked\":%s", JStr(layer->text), layer->depth,
+                           layer->on ? StrL("true") : StrL("false"), layer->locked ? StrL("true") : StrL("false")));
+        }
+        DeleteVecMembers(layers);
+    } else if (str::Eq(name, StrL("attachments"))) {
+        TocTree* toc = engine->HasToc() ? engine->GetToc() : nullptr;
+        result.Attachments(toc ? toc->root : nullptr);
+        Vec<Annotation*> annots;
+        for (int page = 1; page <= engine->PageCount(); page++) {
+            EngineMupdfGetPageAnnotations(engine, page, annots);
+            for (auto* a : annots) {
+                if (a->type == AnnotationType::FileAttachment && HasEmbeddedFile(a)) {
+                    Str file = EmbeddedFileNameTemp(a);
+                    result.Add(file, fmt("\"page\":%d,\"name\":%s", page, JStr(file)));
+                }
+            }
+        }
+    } else {
+        Vec<int> pages;
+        if (!PagesArg(cx, engine, pages, &code)) {
+            return code;
+        }
+        for (int page : pages) {
+            AutoArenaSavepoint scratch;
+            if (str::Eq(name, StrL("labels"))) {
+                Str label = engine->GetPageLabelTemp(page);
+                if (!len(label)) {
+                    label = fmt("%d", page);
+                }
+                result.Add(fmt("%d  %s", page, label), fmt("\"page\":%d,\"label\":%s", page, JStr(label)));
+            } else if (str::Eq(name, StrL("links"))) {
+                engine->BenchLoadPage(page);
+                Vec<IPageElement*> elements = engine->GetElements(page);
+                for (auto* el : elements) {
+                    if (auto* dest = el->AsLink()) {
+                        result.AddBox(page, el->GetRect(), dest->GetValue(),
+                                      fmt(",\"targetPage\":%d", PageDestGetPageNo(dest)));
+                    }
+                }
+            } else if (str::Eq(name, StrL("forms"))) {
+                Vec<Annotation*> fields;
+                EngineMupdfGetPageWidgets(engine, page, fields);
+                for (int i = 0; i < len(fields); i++) {
+                    Annotation* field = fields[i];
+                    result.AddBox(page, GetRect(field), GetWidgetValue(field),
+                                  fmt(",\"index\":%d,\"type\":%d,\"flags\":%d", i + 1, GetWidgetType(field),
+                                      GetWidgetFieldFlags(field)));
+                }
+            } else if (str::Eq(name, StrL("words")) || str::Eq(name, StrL("chars"))) {
+                result.Characters(page, str::Eq(name, StrL("words")));
+            } else if (!result.Spans(page, str::Eq(name, StrL("blocks")))) {
+                return Fail(cx, kCliNotSupported, fmt("no structured text for page %d", page));
+            }
+        }
+    }
+    cx.Out(cx.json ? fmt("{\"count\":%d,\"%s\":[%s]}\n", result.count, name, ToStr(result.rows))
+                   : ToStrTemp(result.rows));
+    return kCliOk;
+}
+
+static int CmdTextDiff(CliCtx& cx) {
+    if (len(cx.positional) != 2) {
+        return Fail(cx, kCliUsage, StrL("give two documents to compare"));
+    }
+    int code = 0;
+    EngineBase* a = OpenDoc(cx, cx.positional[0], &code);
+    if (!a) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&a);
+    };
+    EngineBase* b = OpenDoc(cx, cx.positional[1], &code);
+    if (!b) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&b);
+    };
+    str::Builder rows;
+    int count = 0;
+    for (int i = 1; i <= std::max(a->PageCount(), b->PageCount()); i++) {
+        AutoArenaSavepoint scratch;
+        PageText before = i <= a->PageCount() ? a->ExtractPageText(i) : PageText{};
+        PageText after = i <= b->PageCount() ? b->ExtractPageText(i) : PageText{};
+        if (i > a->PageCount() || i > b->PageCount() || !str::Eq(before.text, after.text)) {
+            if (cx.json) {
+                rows.Append(fmt("%s{\"page\":%d,\"before\":%s,\"after\":%s}", count ? StrL(",") : StrL(""), i,
+                                i <= a->PageCount() ? JStr(before.text) : StrL("null"),
+                                i <= b->PageCount() ? JStr(after.text) : StrL("null")));
+            } else {
+                rows.Append(fmt("page %d\n- %s\n+ %s\n", i, before.text, after.text));
+            }
+            count++;
+        }
+        FreePageText(&before);
+        FreePageText(&after);
+    }
+    cx.Out(cx.json ? fmt("{\"count\":%d,\"changes\":[%s]}\n", count, ToStr(rows)) : ToStrTemp(rows));
+    return kCliOk;
+}
+
+// Compare rendered pages at a common resolution. Overlay and greyscale
+// deliberately produce flat image PDFs, without the sources' live content.
+#if OS_WIN
+// Check the installed queues before opening a printer. An MCP caller must
+// never supply an arbitrary network address to the spooler.
+static bool PrinterNames(StrVec& names) {
+    if (!HasPermission(Perm::PrinterAccess)) {
+        return false;
+    }
+    DWORD flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+    DWORD size = 0, count = 0;
+    if (EnumPrintersW(flags, nullptr, 4, nullptr, 0, &size, &count)) {
+        return true;
+    }
+    if (!size || GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+        return false;
+    }
+    auto* buf = AllocArrayTemp<BYTE>((int)size);
+    if (!EnumPrintersW(flags, nullptr, 4, buf, size, &size, &count)) {
+        return false;
+    }
+    auto* queues = (PRINTER_INFO_4W*)buf;
+    for (DWORD i = 0; i < count; i++) {
+        names.Append(ToUtf8Temp(WStr(queues[i].pPrinterName)));
+    }
+    return true;
+}
+
+static int CmdPrinters(CliCtx& cx) {
+    StrVec names;
+    if (!PrinterNames(names)) {
+        return Fail(cx, kCliFailed, StrL("couldn't enumerate printers"));
+    }
+    str::Builder list;
+    for (Str name : names) {
+        if (cx.json && len(list)) {
+            list.AppendChar(',');
+        }
+        list.Append(cx.json ? JStr(name) : fmt("%s\n", name));
+    }
+    cx.Out(cx.json ? fmt("{\"printers\":[%s]}\n", ToStr(list)) : ToStrTemp(list));
+    return kCliOk;
+}
+#endif
+
+static int CmdVisual(CliCtx& cx) {
+    bool print = str::Eq(Str(cx.cmd->name), StrL("print"));
+    bool grey = str::Eq(Str(cx.cmd->name), StrL("greyscale"));
+    bool diff = str::Eq(Str(cx.cmd->name), StrL("diff"));
+    bool single = grey || print;
+    if (len(cx.positional) != (single ? 1 : 2)) {
+        return Fail(cx, kCliUsage, single ? StrL("give one document") : StrL("give two documents"));
+    }
+    int code = 0;
+    Str printer = OptValue(cx, StrL("--printer"));
+    Str dest;
+    if (len(printer)) {
+#if OS_WIN
+        StrVec names;
+        if (!print || len(OutputArg(cx)) || HasOpt(cx, StrL("--dpi")) || !PrinterNames(names) ||
+            !names.Contains(printer)) {
+            return Fail(cx, kCliUsage, StrL("use --printer with an installed printer name and no -o or --dpi"));
+        }
+#else
+        return Fail(cx, kCliNotSupported, StrL("--printer requires Windows"));
+#endif
+    } else if (!diff) {
+        dest = PdfOutputArg(cx, cx.positional, &code);
+        if (!len(dest)) {
+            return code;
+        }
+    }
+    float dpi;
+    if (!FloatOpt(cx, StrL("--dpi"), 96, 10, 600, &dpi, &code)) {
+        return code;
+    }
+    EngineBase* a = OpenDoc(cx, cx.positional[0], &code);
+    if (!a) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&a);
+    };
+    EngineBase* b = single ? nullptr : OpenDoc(cx, cx.positional[1], &code);
+    if (!single && !b) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&b);
+    };
+    Vec<int> pages;
+    if (!PagesArg(cx, b && b->PageCount() > a->PageCount() ? b : a, pages, &code)) {
+        return code;
+    }
+#if OS_WIN
+    if (len(printer)) {
+        Str settings = fmt("ignore-pdf-print-settings,%s", FormatPageRangeTemp(pages));
+        if (PrintFile2(a, printer, false, settings) != PrintResult::Ok) {
+            return Fail(cx, kCliFailed, StrL("couldn't print document"));
+        }
+        cx.Out(cx.json ? fmt("{\"printer\":%s,\"pages\":%d}\n", JStr(printer), len(pages))
+                       : fmt("sent %d pages to %s\n", len(pages), printer));
+        return kCliOk;
+    }
+#endif
+    auto render = [dpi, print](EngineBase* engine, int page) -> Pixmap* {
+        if (!engine || page > engine->PageCount()) {
+            return nullptr;
+        }
+        RenderPageArgs args(page, SaveSelectionZoom(engine, dpi), 0, nullptr,
+                            print ? RenderTarget::Print : RenderTarget::Export);
+        return PixmapToBgra(engine->RenderPage(args));
+    };
+    PdfCreator pdf;
+    str::Builder rows;
+    int count = 0;
+    for (int page : pages) {
+        Pixmap* p = render(a, page);
+        Pixmap* q = render(b, page);
+        defer {
+            FreePixmap(p);
+            FreePixmap(q);
+        };
+        if ((!p && page <= a->PageCount()) || (b && !q && page <= b->PageCount())) {
+            return Fail(cx, kCliFailed, fmt("couldn't render page %d", page));
+        }
+        bool sameSize = single || (p && q && p->width == q->width && p->height == q->height);
+        if (!sameSize && !diff) {
+            return Fail(cx, kCliUsage, fmt("overlay needs matching page sizes and counts (page %d)", page));
+        }
+        i64 changed = 0;
+        if (sameSize && !print) {
+            for (int y = 0; y < p->height; y++) {
+                u8* row = p->data + (size_t)y * p->stride;
+                const u8* other = q ? q->data + (size_t)y * q->stride : nullptr;
+                for (int x = 0; x < p->width; x++, row += 4) {
+                    if (grey) {
+                        row[0] = row[1] = row[2] = (u8)((29 * row[0] + 150 * row[1] + 77 * row[2] + 128) >> 8);
+                    } else if (diff) {
+                        changed += memcmp(row, other + 4 * x, 3) != 0;
+                    } else {
+                        for (int i = 0; i < 3; i++) {
+                            row[i] = (u8)((row[i] + other[4 * x + i]) / 2);
+                        }
+                    }
+                }
+            }
+        }
+        if (!diff) {
+            if (!pdf.AddPageFromPixmap(p, dpi)) {
+                return Fail(cx, kCliFailed, fmt("couldn't write page %d", page));
+            }
+        } else if (changed || !sameSize) {
+            Str pixels = sameSize ? fmt("%lld", (long long)changed) : StrL("null");
+            if (cx.json) {
+                rows.Append(fmt("%s{\"page\":%d,\"changedPixels\":%s}", count ? StrL(",") : StrL(""), page, pixels));
+            } else {
+                rows.Append(fmt("page %d: %s\n", page,
+                                sameSize ? fmt("%s changed pixels", pixels) : StrL("different size or missing")));
+            }
+            count++;
+        }
+    }
+    if (diff) {
+        cx.Out(cx.json ? fmt("{\"count\":%d,\"changes\":[%s]}\n", count, ToStr(rows)) : ToStrTemp(rows));
+        return kCliOk;
+    }
+    dir::CreateForFile(dest);
+    if (!pdf.SaveToFile(dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't save the PDF"));
+    }
+    return ReportPdfWritten(cx, dest, len(pages));
+}
+
+static int CmdRotate(CliCtx& cx) {
+    if (len(cx.positional) != 2) {
+        return Fail(cx, kCliUsage, StrL("give a PDF and the clockwise rotation in degrees"));
+    }
+    Str range = OptValue(cx, StrL("--pages"));
+    StrVec args;
+    args.Append(StrL("rotate"));
+    args.Append(cx.positional[0]);
+    args.Append(len(range) ? range : StrL("1-N"));
+    args.Append(cx.positional[1]);
+    cx.positional = args;
+    return CmdPages(cx);
+}
+
+static int CmdCrop(CliCtx& cx) {
+    float xywh[4];
+    if (!ParseFloats(OptValue(cx, StrL("--rect")), xywh, 4) || xywh[2] <= 0 || xywh[3] <= 0) {
+        return Fail(cx, kCliUsage, StrL("give --rect x,y,width,height in points"));
+    }
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    Vec<int> pages;
+    if (!PagesArg(cx, engine, pages, &code)) {
+        return code;
+    }
+    Vec<RectF> boxes;
+    for (int page = 1; page <= engine->PageCount(); page++) {
+        VecAppend(boxes, RectF{});
+    }
+    for (int page : pages) {
+        RectF crop(xywh[0], xywh[1], xywh[2], xywh[3]);
+        boxes[page - 1] = crop.Intersect(engine->PageMediabox(page));
+        if (boxes[page - 1].IsEmpty()) {
+            return Fail(cx, kCliUsage, fmt("crop outside page %d", page));
+        }
+    }
+    dir::CreateForFile(dest);
+    if (!EngineMupdfSaveCropped(engine, dest, boxes)) {
+        return Fail(cx, kCliFailed, StrL("couldn't crop the PDF"));
+    }
+    return ReportPdfWritten(cx, dest, engine->PageCount());
+}
+
+static int CmdOcr(CliCtx& cx) {
+    Str language = OptValue(cx, StrL("--language"));
+    if (!len(language)) {
+        language = StrL("eng");
+    }
+    if (!PdfOcrLanguageOk(language)) {
+        return Fail(cx, kCliUsage, StrL("use a language code, e.g. eng"));
+    }
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    Vec<int> pages;
+    if (!PagesArg(cx, engine, pages, &code)) {
+        return code;
+    }
+    OcrEngine ocr;
+    Str error = ConfigureOcr(OcrBackend::Auto, language, ocr);
+    if (len(error)) {
+        return Fail(cx, kCliNotSupported, error);
+    }
+    dir::CreateForFile(dest);
+    AtomicInt cancelled = 0;
+    auto result = SaveSearchablePdf(engine, pages, ocr, PdfOcrText::Keep, dest, &cancelled, {});
+    if (result != PdfOcrResult::Saved) {
+        return Fail(cx, kCliFailed,
+                    result == PdfOcrResult::NoText ? StrL("no new text recognized") : StrL("couldn't OCR the PDF"));
+    }
+    return ReportPdfWritten(cx, dest, engine->PageCount());
+}
+
+static int CmdCreate(CliCtx& cx) {
+    Str dest = OutputArg(cx);
+    int count = HasOpt(cx, StrL("--count")) ? ParseInt(OptValue(cx, StrL("--count"))) : 1;
+    if (!len(dest) || count < 1 || count > 10000) {
+        return Fail(cx, kCliUsage, StrL("give -o <out.pdf> and a page count from 1 to 10000"));
+    }
+    int code = 0;
+    float width, height;
+    if (!FloatOpt(cx, StrL("--width"), 612, 1, 14400, &width, &code) ||
+        !FloatOpt(cx, StrL("--height"), 792, 1, 14400, &height, &code)) {
+        return code;
+    }
+    PdfCreator pdf;
+    for (int i = 0; i < count; i++) {
+        if (!pdf.AddBlankPage(width, height)) {
+            return Fail(cx, kCliFailed, StrL("couldn't add blank page"));
+        }
+    }
+    dir::CreateForFile(dest);
+    if (!pdf.SaveToFile(dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't create PDF"));
+    }
+    return ReportPdfWritten(cx, dest, count);
+}
+
+// Use the same grid detection as Markdown. Inline strings keep leading
+// zeros and prevent a document from supplying spreadsheet formulas.
+static bool ExportTables(EngineBase* engine, const Vec<int>& pages, Str dest) {
+    str::Builder sheet;
+    sheet.Append(StrL(R"(<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>)"));
+    int rows = 0;
+    for (int page : pages) {
+        AutoArenaSavepoint scratch;
+        StyledPage p;
+        if (!EngineMupdfGetStyledPage(engine, page, p)) {
+            continue;
+        }
+        Vec<MdTable*> tables;
+        FindTables(p, tables);
+        defer {
+            FreeTables(tables);
+        };
+        for (auto* t : tables) {
+            if (rows) {
+                rows++;
+                sheet.Append(StrL("<row/>"));
+            }
+            if (t->nRows > 1048576 - rows || t->nCols > 16384) {
+                return false;
+            }
+            rows += t->nRows;
+            for (int i = 0; i < t->nRows; i++) {
+                sheet.Append(StrL("<row>"));
+                for (int j = 0; j < t->nCols; j++) {
+                    const MdCell& cell = t->grid[i * t->nCols + j];
+                    if (cell.from < 0) {
+                        sheet.Append(StrL("<c/>"));
+                        continue;
+                    }
+                    sheet.Append(StrL(R"(<c t="inlineStr"><is><t xml:space="preserve">)"));
+                    Str text = CellPlainTemp(p, cell);
+                    for (int k = 0; k < len(text); k++) {
+                        char ch = text.s[k];
+                        if (ch == '&') {
+                            sheet.Append(StrL("&amp;"));
+                        } else if (ch == '<') {
+                            sheet.Append(StrL("&lt;"));
+                        } else if (ch == '>') {
+                            sheet.Append(StrL("&gt;"));
+                        } else if ((u8)ch >= 32 || ch == '\t' || ch == '\n') {
+                            sheet.AppendChar(ch);
+                        }
+                    }
+                    sheet.Append(StrL("</t></is></c>"));
+                }
+                sheet.Append(StrL("</row>"));
+            }
+        }
+    }
+    if (!rows) {
+        return false;
+    }
+    sheet.Append(StrL("</sheetData></worksheet>"));
+    const Str types = StrL(R"(<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>)");
+    const Str book = StrL(R"(<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Tables" sheetId="1" r:id="rId1"/></sheets></workbook>)");
+    auto rel = [](Str type, Str target) {
+        return fmt(R"(<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="%s"/>
+</Relationships>)",
+                   type, target);
+    };
+    str::Builder data;
+    ZipCreator zip(data);
+    return zip.AddFileData(StrL("[Content_Types].xml"), types) &&
+           zip.AddFileData(StrL("_rels/.rels"), rel(StrL("officeDocument"), StrL("xl/workbook.xml"))) &&
+           zip.AddFileData(StrL("xl/workbook.xml"), book) &&
+           zip.AddFileData(StrL("xl/_rels/workbook.xml.rels"), rel(StrL("worksheet"), StrL("worksheets/sheet1.xml"))) &&
+           zip.AddFileData(StrL("xl/worksheets/sheet1.xml"), ToStr(sheet)) && zip.Finish() &&
+           file::WriteFile(dest, ToStr(data));
+}
+
+static int CmdExport(CliCtx& cx) {
+    Str dest = OutputArg(cx);
+    Str ext = path::GetExtTemp(dest);
+    Str to = OptValue(cx, StrL("--to"));
+    if (len(cx.positional) != 1 || SamePath(cx.positional[0], dest) || (len(to) && !str::EqI(ext, fmt(".%s", to)))) {
+        return Fail(cx, kCliUsage, StrL("give one input and a different -o filename matching --to"));
+    }
+    if (!str::EqI(ext, StrL(".pdf")) && !str::EqI(ext, StrL(".docx")) && !str::EqI(ext, StrL(".xlsx")) &&
+        !str::EqI(ext, StrL(".md")) && !str::EqI(ext, StrL(".txt"))) {
+        return Fail(cx, kCliUsage, StrL("give -o with a .pdf, .docx, .xlsx, .md or .txt extension"));
+    }
+    if (str::EqI(ext, StrL(".md"))) {
+        cx.optNames.Append(StrL("--no-images"));
+        cx.optValues.Append(StrL("1"));
+        return CmdMarkdown(cx);
+    }
+    int code = 0;
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    Vec<int> pages;
+    if (!PagesArg(cx, engine, pages, &code)) {
+        return code;
+    }
+    dir::CreateForFile(dest);
+    bool ok = false;
+    if (str::EqI(ext, StrL(".docx"))) {
+        ok = EngineMupdfSaveAsDocx(engine, pages, dest);
+    } else if (str::EqI(ext, StrL(".xlsx"))) {
+        if (!ExportTables(engine, pages, dest)) {
+            return Fail(cx, kCliFailed, StrL("no tables found or couldn't write spreadsheet"));
+        }
+        ok = true;
+    } else if (str::EqI(ext, StrL(".txt"))) {
+        str::Builder text;
+        for (int page : pages) {
+            if (page != pages[0]) {
+                text.AppendChar('\f');
+            }
+            PageText pt = engine->ExtractPageText(page);
+            text.Append(pt.text);
+            FreePageText(&pt);
+        }
+        ok = file::WriteFile(dest, ToStr(text));
+    } else if (EngineMupdfIsPdf(engine)) {
+        Vec<PdfMergeSource> sources;
+        VecAppend(sources, PdfMergeSource{cx.positional[0], cx.password});
+        Vec<PdfMergePage> selected;
+        for (int page : pages) {
+            VecAppend(selected, PdfMergePage{0, page});
+        }
+        ok = EngineMupdfMergePdfs(sources, selected, dest);
+    } else {
+        ok = EngineMupdfExtractPagesToPdf(engine, pages, dest);
+    }
+    return ok ? ReportPdfWritten(cx, dest, len(pages))
+              : Fail(cx, kCliFailed, StrL("couldn't export the selected pages"));
+}
+
+static int CmdEdit(CliCtx& cx) {
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    Vec<int> pages;
+    if (!PagesArg(cx, engine, pages, &code)) {
+        return code;
+    }
+    Str name(cx.cmd->name);
+    if (!EngineMupdfIsPdf(engine)) {
+        return Fail(cx, kCliNotSupported, StrL("give a PDF"));
+    }
+    bool form = str::Eq(name, StrL("form"));
+    bool image = str::Eq(name, StrL("edit-image"));
+    bool move = str::Eq(name, StrL("move-text"));
+    bool replace = str::Eq(name, StrL("replace"));
+    bool redact = str::Eq(name, StrL("redact"));
+    Str needle = OptValue(cx, StrL("--text"));
+    Str value = OptValue(cx, StrL("--value"));
+    float offset[2]{};
+    int changed = 0;
+    bool addImage = str::Eq(name, StrL("add-image"));
+    if (addImage || str::Eq(name, StrL("add-text"))) {
+        float xy[2]{};
+        if (len(cx.positional) != 2 || !ParseFloats(OptValue(cx, StrL("--at")), xy, 2)) {
+            return Fail(cx, kCliUsage, StrL("give a PDF, the image or text and --at x,y"));
+        }
+        AnnotCreateArgs args{addImage ? AnnotationType::Stamp : AnnotationType::FreeText};
+        if (addImage) {
+            Str data = file::ReadFile(cx.positional[1]);
+            args.stampImage = PixmapFromData(data);
+            str::Free(data);
+            if (!args.stampImage) {
+                return Fail(cx, kCliCantOpen, StrL("couldn't load the image"));
+            }
+        } else {
+            args.content = cx.positional[1];
+        }
+        defer {
+            FreePixmap(args.stampImage);
+        };
+        for (int page : pages) {
+            if (!EngineMupdfCreateAnnotation(engine, page, PointF(xy[0], xy[1]), &args)) {
+                return Fail(cx, kCliFailed, fmt("couldn't add annotation on page %d", page));
+            }
+            changed++;
+            if (!HasOpt(cx, StrL("--pages"))) {
+                break;
+            }
+        }
+    } else if (form || image) {
+        int page = pages[0];
+        int idx = ParseInt(OptValue(cx, StrL("--index")));
+        if (idx < 1 || (len(pages) > 1 && HasOpt(cx, StrL("--pages")))) {
+            return Fail(cx, kCliUsage, StrL("give one page and an --index starting at 1"));
+        }
+        if (image) {
+            if (len(cx.positional) != 2) {
+                return Fail(cx, kCliUsage, StrL("give a PDF and a replacement image"));
+            }
+            Str data = file::ReadFile(cx.positional[1]);
+            bool ok = EngineMupdfReplaceImage(engine, page, idx - 1, data);
+            str::Free(data);
+            if (!ok) {
+                return Fail(cx, kCliFailed, StrL("couldn't replace that image"));
+            }
+        } else {
+            Vec<Annotation*> fields;
+            EngineMupdfGetPageWidgets(engine, page, fields);
+            if (idx > len(fields)) {
+                return Fail(cx, kCliUsage, StrL("no such widget on that page"));
+            }
+            Annotation* field = fields[idx - 1];
+            WidgetCursorKind kind = GetWidgetCursorKind(field);
+            bool ok = false;
+            if (kind == WidgetCursorKind::Button && HasOpt(cx, StrL("--toggle"))) {
+                ok = ToggleFormButton(field);
+            } else if (kind == WidgetCursorKind::Text && HasOpt(cx, StrL("--value"))) {
+                StrVec choices;
+                GetWidgetChoiceOptions(field, choices);
+                ok = len(choices) ? SetWidgetChoiceValue(field, value) : SetWidgetTextValue(field, value);
+            }
+            if (!ok) {
+                return Fail(cx, kCliUsage,
+                            StrL("use --value for text or choice fields and --toggle for checkboxes or radio buttons"));
+            }
+        }
+        changed++;
+    } else if (redact) {
+        float xywh[4]{};
+        if (len(needle) ? HasOpt(cx, StrL("--rect"))
+                        : (!ParseFloats(OptValue(cx, StrL("--rect")), xywh, 4) || xywh[2] <= 0 || xywh[3] <= 0)) {
+            return Fail(cx, kCliUsage, StrL("give either --text or --rect x,y,width,height"));
+        }
+        for (int page : pages) {
+            Vec<Vec<RectF>*> places;
+            if (len(needle)) {
+                FindTextBoxes(engine, page, needle, HasOpt(cx, StrL("--match-case")), places);
+            } else {
+                auto* rects = new Vec<RectF>();
+                VecAppend(*rects, RectF(xywh[0], xywh[1], xywh[2], xywh[3]));
+                VecAppend(places, rects);
+            }
+            defer {
+                DeleteVecMembers(places);
+            };
+            for (auto* rects : places) {
+                for (RectF box : *rects) {
+                    AnnotCreateArgs args{AnnotationType::Redact};
+                    args.hasRect = true;
+                    args.rect = box.Intersect(engine->PageMediabox(page));
+                    if (args.rect.IsEmpty() ||
+                        !EngineMupdfCreateAnnotation(engine, page, PointF(box.x, box.y), &args)) {
+                        return Fail(cx, kCliFailed, fmt("couldn't mark a redaction on page %d", page));
+                    }
+                    changed++;
+                }
+            }
+        }
+        if (changed) {
+            Vec<Annotation*> removed;
+            bool ok = EngineMupdfApplyRedactions(engine, removed);
+            DeleteVecMembers(removed);
+            if (!ok || EngineHasRedactMarks(engine)) {
+                return Fail(cx, kCliFailed, StrL("couldn't apply all redactions"));
+            }
+        }
+    } else {
+        if (!len(needle) ||
+            (move ? !ParseFloats(OptValue(cx, StrL("--by")), offset, 2) : !HasOpt(cx, StrL("--value")))) {
+            return Fail(cx, kCliUsage, StrL("give --text and either --value or, for move-text, --by dx,dy"));
+        }
+        for (int page : pages) {
+            PdfPageContent* content = PdfContentLoad(engine, page);
+            defer {
+                PdfContentFree(content);
+            };
+            if (!content) {
+                return Fail(cx, kCliFailed, fmt("couldn't read page %d", page));
+            }
+            // Work backwards and reload after each edit. A successful edit
+            // invalidates the element list and may change its length.
+            for (int i = PdfContentCount(content) - 1; i >= 0; i--) {
+                PdfElem* elem = PdfContentElem(content, i);
+                if (!elem || elem->kind != PdfElemKind::Text ||
+                    !(replace ? str::Contains(elem->text, needle) : str::Eq(elem->text, needle))) {
+                    continue;
+                }
+                const char* why = nullptr;
+                bool ok = false;
+                if (move) {
+                    PdfEditMatrix transform;
+                    transform.e = offset[0];
+                    transform.f = offset[1];
+                    ok = PdfContentTransformElem(engine, content, i, transform);
+                } else {
+                    Str updated = replace ? str::ReplaceTemp(elem->text, needle, value) : value;
+                    ok = len(updated) ? PdfContentSetText(engine, content, i, updated, &why)
+                                      : PdfContentDeleteElem(engine, content, i);
+                }
+                if (!ok) {
+                    return Fail(cx, kCliFailed, why ? Str(why) : fmt("couldn't edit text on page %d", page));
+                }
+                changed++;
+                if (i > 0) {
+                    PdfContentFree(content);
+                    content = PdfContentLoad(engine, page);
+                    if (!content) {
+                        return Fail(cx, kCliFailed, fmt("couldn't reload page %d", page));
+                    }
+                }
+            }
+        }
+    }
+    if (!changed) {
+        return Fail(cx, kCliUsage, StrL("no matching content on the selected pages"));
+    }
+    dir::CreateForFile(dest);
+    if (!EngineMupdfSaveCopy(engine, dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't write the PDF copy"));
+    }
+    return ReportPdfWritten(cx, dest, engine->PageCount());
+}
+
+static int CmdPdfProperties(CliCtx& cx) {
+    int code = 0;
+    Str dest = PdfOutputArg(cx, cx.positional, &code);
+    if (!len(dest)) {
+        return code;
+    }
+    EngineBase* engine = OpenDoc(cx, cx.positional[0], &code);
+    if (!engine) {
+        return code;
+    }
+    defer {
+        SafeEngineRelease(&engine);
+    };
+    if (!EngineMupdfIsPdf(engine)) {
+        return Fail(cx, kCliNotSupported, StrL("give a PDF"));
+    }
+    Str name(cx.cmd->name);
+    Str pages = OptValue(cx, StrL("--pages"));
+    int page = len(pages) ? ParseInt(pages) : 1;
+    if (page < 1 || page > engine->PageCount() || (len(pages) && !str::Eq(pages, fmt("%d", page)))) {
+        return Fail(cx, kCliUsage, StrL("give one page number"));
+    }
+    if (str::Eq(name, StrL("metadata"))) {
+        struct Field {
+            const char* option;
+            const char* key;
+        };
+        static const Field fields[] = {
+            {"--title", "info:Title"},
+            {"--author", "info:Author"},
+            {"--subject", "info:Subject"},
+            {"--keywords", "info:Keywords"},
+        };
+        bool changed = false;
+        for (auto& field : fields) {
+            Str opt(field.option);
+            if (HasOpt(cx, opt)) {
+                if (!EngineMupdfSetInfo(engine, Str(field.key), OptValue(cx, opt))) {
+                    return Fail(cx, kCliFailed, fmt("couldn't set %s", opt));
+                }
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return Fail(cx, kCliUsage, StrL("give --title, --author, --subject or --keywords"));
+        }
+    } else if (str::Eq(name, StrL("page-labels"))) {
+        int start = HasOpt(cx, StrL("--start")) ? ParseInt(OptValue(cx, StrL("--start"))) : 1;
+        if (!EngineMupdfSetPageLabels(engine, page, OptValue(cx, StrL("--prefix")), start)) {
+            return Fail(cx, kCliFailed, StrL("couldn't set page labels"));
+        }
+    } else if (str::Eq(name, StrL("link"))) {
+        float a[4]{};
+        Str url = OptValue(cx, StrL("--url"));
+        if (!ParseFloats(OptValue(cx, StrL("--rect")), a, 4) || a[2] <= 0 || a[3] <= 0 ||
+            (!str::StartsWithI(url, StrL("https://")) && !str::StartsWithI(url, StrL("http://")))) {
+            return Fail(cx, kCliUsage, StrL("give --rect x,y,width,height and --url with an HTTP or HTTPS address"));
+        }
+        if (!EngineMupdfAddLink(engine, page, RectF(a[0], a[1], a[2], a[3]), url)) {
+            return Fail(cx, kCliFailed, StrL("couldn't create the link"));
+        }
+    } else {
+        float xy[2] = {36, 36};
+        if (len(cx.positional) != 2 || (HasOpt(cx, StrL("--at")) && !ParseFloats(OptValue(cx, StrL("--at")), xy, 2))) {
+            return Fail(cx, kCliUsage, StrL("give the PDF, the file to attach and optionally --at x,y"));
+        }
+        AnnotCreateArgs args{AnnotationType::FileAttachment};
+        auto* annot = EngineMupdfCreateAnnotation(engine, page, PointF(xy[0], xy[1]), &args);
+        if (!annot || !SetEmbeddedFileFromPath(annot, cx.positional[1])) {
+            return Fail(cx, kCliFailed, StrL("couldn't attach this file"));
+        }
+    }
+    dir::CreateForFile(dest);
+    if (!EngineMupdfSaveCopy(engine, dest)) {
+        return Fail(cx, kCliFailed, StrL("couldn't write the PDF copy"));
+    }
+    return ReportPdfWritten(cx, dest, engine->PageCount());
+}
+
+static int CmdRepair(CliCtx& cx) {
+    return RunClean(cx, nullptr, 0);
+}
+
+static int CmdCommands(CliCtx&);
+static int CmdSchema(CliCtx&);
+static int CmdBatch(CliCtx&);
+static int CmdMcp(CliCtx&);
 
 static const CliCmd gCmds[] = {
+    {"commands", "", "list commands, their arguments and versioned schema names", "", "commands --json", CmdCommands},
+    {"schema", "<command>", "describe a command and its structured arguments", "",
+     "schema info\nschema sumatrapdf.search/1", CmdSchema},
+    {"batch", "[--fail-fast]", "read one JSON job per line from stdin and write one JSON result per line",
+     "--fail-fast       stop after the first error", "batch < jobs.jsonl", CmdBatch},
+#if OS_WIN
+    {"certs", "--sign-p12 <key.pfx>", "show the SHA-256 fingerprint of the signing certificate",
+     "--sign-password-file <file>  password for the key", "certs --sign-p12 me.pfx --sign-password-file pw.txt",
+     CmdCerts},
+#endif
+    {"mcp", "[--root <folder> ...] [--read-only]",
+     "serve document tools over the Model Context Protocol on stdin and stdout",
+     "--root <folder>   allow this folder (repeatable, default: client roots or current directory)\n"
+     "--read-only       only offer tools that read documents\n--password-file <file>  document password on the first "
+     "line"
+#if OS_WIN
+     "\n--allow-printing  enable installed printers and sending print jobs"
+     "\n--sign-p12 <file>  PKCS#12 key outside the roots\n--sign-password-file <path>  its password outside the "
+     "roots\n--allow-signing <sha256>  allow this certificate only with explicit roots"
+#endif
+     ,
+     "mcp --root C:/Docs --read-only", CmdMcp},
+    {"words", "<file>", "words with their bounding boxes", "--pages <range>  only these pages", "words book.pdf --json",
+     CmdInspect},
+    {"chars", "<file>", "Unicode characters with their bounding boxes", "--pages <range>  only these pages",
+     "chars book.pdf --json", CmdInspect},
+    {"blocks", "<file>", "text blocks and their positions", "--pages <range>  only these pages",
+     "blocks book.pdf --json", CmdInspect},
+    {"runs", "<file>", "styled text spans, including font size, bold and italic", "--pages <range>  only these pages",
+     "runs book.pdf --json", CmdInspect},
+    {"links", "<file>", "links, target pages and bounding boxes", "--pages <range>  only these pages",
+     "links book.pdf --json", CmdInspect},
+    {"labels", "<file>", "page numbers and their display labels", "--pages <range>  only these pages",
+     "labels book.pdf --json", CmdInspect},
+    {"forms", "<file>", "PDF form widgets with values, field flags and positions", "--pages <range>  only these pages",
+     "forms book.pdf --json", CmdInspect},
+    {"fonts", "<file>", "fonts used in a document", "", "fonts book.pdf --json", CmdInspect},
+    {"layers", "<file>", "PDF layers, nesting and visibility", "", "layers book.pdf --json", CmdInspect},
+    {"attachments", "<file>", "embedded file names from the document outline", "", "attachments book.pdf --json",
+     CmdInspect},
+    {"outline", "<file>", "bookmarks with their page numbers (same as toc)", "", "outline book.pdf --json", CmdToc},
+    {"textdiff", "<before> <after>", "compare text by page, showing both versions of changed pages", "",
+     "textdiff a.pdf b.pdf --json", CmdTextDiff},
+    {"rotate", "<file.pdf> <degrees> -o <out.pdf>", "rotate pages clockwise in multiples of 90 degrees",
+     "--pages <range>  only these pages", "rotate in.pdf 90 --pages 2-4 -o out.pdf", CmdRotate},
+    {"crop", "<file.pdf> --rect x,y,w,h -o <out.pdf>", "crop PDF pages to a rectangle (this only hides the margins)",
+     "--rect x,y,w,h   points from the top left\n--pages <range>  only these pages",
+     "crop in.pdf --rect 20,20,400,600 -o out.pdf", CmdCrop},
+    {"repair", "<file.pdf> -o <out.pdf>", "rewrite a readable PDF, rebuilding its cross-reference table", "",
+     "repair in.pdf -o out.pdf", CmdRepair},
+    {"optimize", "<file.pdf> -o <out.pdf>", "compress a PDF (same as compress)",
+     "--quality <q>    same, balanced or smallest", "optimize in.pdf -o out.pdf", CmdCompress},
+    {"ocr", "<file.pdf> -o <out.pdf>", "make a scanned PDF searchable using installed OCR languages",
+     "--language <code>  default eng\n--pages <range>  only these pages", "ocr scan.pdf --language eng -o out.pdf",
+     CmdOcr},
+    {"create", "-o <out.pdf>", "create a blank PDF",
+     "--count <n>  pages, default 1\n--width <pt>  default 612\n--height <pt>  default 792",
+     "create --count 2 -o out.pdf", CmdCreate},
+    {"export", "<file> -o <output>", "export selected pages as PDF, Word, Markdown, plain text or tables in Excel",
+     "--pages <range>  export only these pages\n--to <format>  pdf, docx, md, txt or xlsx (default: output extension)",
+     "export book.epub -o out.pdf\nexport report.pdf --to docx -o report.docx\nexport tables.pdf -o tables.xlsx",
+     CmdExport},
+    {"redact", "<file.pdf> -o <out.pdf>", "apply text or rectangular redactions, including existing redaction marks",
+     "--text <text>  mark matching text\n--match-case  use exact case\n--rect x,y,w,h  mark this rectangle instead, in "
+     "points from the top left\n--pages <range>  mark only these pages",
+     "redact in.pdf --text secret -o out.pdf", CmdEdit},
+    {"edit-image", "<file.pdf> <image> -o <out.pdf>",
+     "replace a PDF image (including other uses of the same image object)",
+     "--pages <n>  page number (default 1)\n--index <n>  image number on that page, starting at 1",
+     "edit-image in.pdf logo.png --pages 1 --index 1 -o out.pdf", CmdEdit},
+    {"form", "<file.pdf> -o <out.pdf>", "fill a field by its one-based index from forms",
+     "--pages <n>  page number (default 1)\n--index <n>  widget number on this page\n--value <text>  text or "
+     "choice\n--toggle  toggle a checkbox or radio button",
+     "form in.pdf --pages 1 --index 1 --value Alice -o out.pdf", CmdEdit},
+    {"edit-text", "<file.pdf> -o <out.pdf>", "rewrite matching PDF text lines",
+     "--text <text>  entire line, case sensitive\n--value <text>  replacement text\n--pages <range>  only these pages",
+     "edit-text in.pdf --text Draft --value Final -o out.pdf", CmdEdit},
+    {"move-text", "<file.pdf> -o <out.pdf>", "move matching PDF text lines",
+     "--text <text>  entire line, case sensitive\n--by dx,dy  offset in points\n--pages <range>  only these pages",
+     "move-text in.pdf --text Draft --by 10,20 -o out.pdf", CmdEdit},
+    {"replace", "<file.pdf> -o <out.pdf>", "replace text within PDF text lines",
+     "--text <text>  literal substring, case sensitive\n--value <text>  replacement text\n--pages <range>  only these "
+     "pages",
+     "replace in.pdf --text Draft --value Final -o out.pdf", CmdEdit},
+    {"stamp", "<file.pdf> <text> -o <out.pdf>", "stamp diagonal text on pages (same as watermark)",
+     "--pages <range>  selected pages\n--opacity <n>  from 0 to 1\n--size <pt>  font size\n--color <#rgb>  text color",
+     "stamp in.pdf DRAFT -o out.pdf", CmdWatermark},
+    {"header-footer", "<file.pdf> --format <text> -o <out.pdf>",
+     "place text and optional page numbers in a header or footer",
+     "--format <text>  may include {n} and {total}\n--position <where>  top-left through bottom-right, as for "
+     "number\n--pages <range>  selected pages",
+     "header-footer in.pdf --format Draft --position top-left -o out.pdf", CmdNumber},
+    {"add-image", "<file.pdf> <image> --at x,y -o <out.pdf>", "add an image stamp annotation",
+     "--at x,y  points from top left\n--pages <range>  default 1", "add-image in.pdf logo.png --at 50,50 -o out.pdf",
+     CmdEdit},
+    {"add-text", "<file.pdf> <text> --at x,y -o <out.pdf>", "add a free text annotation",
+     "--at x,y  points from top left\n--pages <range>  default 1", "add-text in.pdf Draft --at 50,50 -o out.pdf",
+     CmdEdit},
+    {"metadata", "<file.pdf> -o <out.pdf>", "set PDF document information",
+     "--title <text>\n--author <text>\n--subject <text>\n--keywords <text>", "metadata in.pdf --title Art -o out.pdf",
+     CmdPdfProperties},
+    {"page-labels", "<file.pdf> -o <out.pdf>", "set decimal page labels starting on one page",
+     "--pages <n>  first page, default 1\n--prefix <text>  before each number\n--start <n>  first label number, "
+     "default 1",
+     "page-labels in.pdf --prefix A- --start 10 -o out.pdf", CmdPdfProperties},
+    {"link", "<file.pdf> --url <url> --rect x,y,w,h -o <out.pdf>", "add a web link",
+     "--pages <n>  page number, default 1\n--rect x,y,w,h  points from top left\n--url <url>  HTTP or HTTPS address",
+     "link in.pdf --url https://example.com --rect 10,10,100,20 -o out.pdf", CmdPdfProperties},
+    {"attach", "<file.pdf> <attachment> -o <out.pdf>", "embed a file as an attachment annotation",
+     "--pages <n>  page number, default 1\n--at x,y  points from top left, default 36,36",
+     "attach in.pdf source.txt -o out.pdf", CmdPdfProperties},
+    {"signatures", "<file.pdf>", "list signatures and their status, including an empty list for unsigned PDFs", "",
+     "signatures in.pdf --json", CmdVerify},
+    {"diff", "<before> <after>", "compare pages pixel by pixel and report changed pages",
+     "--pages <range>  only these pages\n--dpi <n>  resolution (default 96)", "diff a.pdf b.pdf --json", CmdVisual},
+    {"overlay", "<before> <after> -o <out.pdf>", "blend matching pages equally into a flat image PDF",
+     "--pages <range>  only these pages\n--dpi <n>  resolution (default 96)", "overlay a.pdf b.pdf -o out.pdf",
+     CmdVisual},
+#if OS_WIN
+    {"printers", "", "list installed printers", "", "printers --json", CmdPrinters},
+#endif
+    {"print", "<file> -o <out.pdf>", "render selected pages to a print-ready image PDF",
+     "--pages <range>  only these pages\n--dpi <n>  resolution (default 96)"
+#if OS_WIN
+     "\n--printer <name>  send to an installed printer instead of using -o and --dpi"
+#endif
+     ,
+     "print book.pdf --pages 1-3 --dpi 150 -o print.pdf", CmdVisual},
+    {"greyscale", "<file> -o <out.pdf>", "render pages into a flat greyscale image PDF",
+     "--pages <range>  only these pages\n--dpi <n>  resolution (default 96)", "greyscale book.pdf -o out.pdf",
+     CmdVisual},
     {"info", "<file>", "the document's format, page count, size and metadata", "",
      "info book.epub\ninfo report.pdf --json", CmdInfo},
     {"text", "<file>", "the text of the document, page by page (pages are separated by a form feed)",
@@ -3203,14 +4464,24 @@ static void PrintCmdHelp(const CliCmd& c) {
             out.Append(fmt("  %s\n", l));
         }
     }
-    out.Append(StrL("  --json           machine-readable output\n"));
-    out.Append(StrL("  --password <pw>  for an encrypted document (or --password-env <NAME>)\n\nexamples:\n"));
+    if (c.fn != CmdMcp && c.fn != CmdBatch) {
+        out.Append(StrL("  --json           machine-readable output\n"));
+        if (c.fn != CmdAgentSkill && c.fn != CmdCommands && c.fn != CmdSchema && c.fn != CmdCreate
+#if OS_WIN
+            && c.fn != CmdCerts && c.fn != CmdPrinters
+#endif
+        ) {
+            out.Append(StrL(
+                "  --password <pw>  for an encrypted document (or --password-env <NAME> or --password-file <path>)\n"));
+        }
+    }
+    out.Append(StrL("\nexamples:\n"));
     StrVec lines;
     Split(&lines, Str(c.examples), StrL("\n"), true);
     for (Str l : lines) {
         out.Append(fmt("  SumatraPDF cli %s\n", l));
     }
-    Out(ToStr(out));
+    WriteCliOutput(ToStr(out));
 }
 
 static void PrintHelp() {
@@ -3223,16 +4494,15 @@ static void PrintHelp() {
         out.Append(fmt("  %-12s %s\n", Str(c.name), Str(c.summary)));
     }
     out.Append(
-        StrL("\nEvery command takes --json and --help.\n\nexit codes:\n"
+        StrL("\nUse --help for examples and --json for machine-readable document results.\n\nexit codes:\n"
              "  0  success\n  1  the command failed\n  2  wrong command line\n"
              "  3  the document doesn't exist or can't be opened\n"
              "  4  the document is encrypted: no password or a wrong one\n"
              "  5  the command doesn't apply to this kind of document\n"));
-    Out(ToStr(out));
+    WriteCliOutput(ToStr(out));
 }
 
-int CliMain(int argc, char** argv) {
-    CliCtx cx;
+static int RunCli(CliCtx& cx, int argc, char** argv) {
     if (argc < 1 || str::Eq(Str(argv[0]), StrL("--help")) || str::Eq(Str(argv[0]), StrL("-h")) ||
         str::Eq(Str(argv[0]), StrL("help"))) {
         if (argc >= 2 && str::Eq(Str(argv[0]), StrL("help")) && FindCmd(Str(argv[1]))) {
@@ -3276,6 +4546,16 @@ int CliMain(int argc, char** argv) {
         cx.positional.Append(a);
     }
     cx.password = OptValue(cx, StrL("--password"));
+    Str pwdFile = OptValue(cx, StrL("--password-file"));
+    if (HasOpt(cx, StrL("--password-file"))) {
+        if (HasOpt(cx, StrL("--password")) || HasOpt(cx, StrL("--password-env"))) {
+            return Fail(cx, kCliUsage, StrL("give only one password source"));
+        }
+        cx.password = FirstLineTemp(pwdFile);
+        if (!len(cx.password)) {
+            return Fail(cx, kCliUsage, StrL("couldn't read --password-file or it is empty"));
+        }
+    }
     Str pwdEnv = OptValue(cx, StrL("--password-env"));
     if (len(pwdEnv) > 0) {
         const char* v = getenv(CStrTemp(pwdEnv));
@@ -3285,7 +4565,7 @@ int CliMain(int argc, char** argv) {
         cx.password = Str(v);
     }
     // "[...]": the arguments are optional
-    if (len(cx.positional) < 1 && *cx.cmd->args && cx.cmd->args[0] != '[') {
+    if (len(cx.positional) < 1 && *cx.cmd->args && cx.cmd->args[0] != '[' && cx.cmd->args[0] != '-') {
         return Fail(cx, kCliUsage, fmt("usage: SumatraPDF cli %s %s", Str(cx.cmd->name), Str(cx.cmd->args)));
     }
     // the engines read a few settings (ebook font, ...): the defaults, without
@@ -3304,3 +4584,10 @@ int CliMain(int argc, char** argv) {
     fflush(stderr);
     return res;
 }
+
+int CliMain(int argc, char** argv) {
+    CliCtx cx;
+    return RunCli(cx, argc, argv);
+}
+
+#include "CliAutomation.h"

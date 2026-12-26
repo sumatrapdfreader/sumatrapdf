@@ -100,6 +100,8 @@ const args = [
     "InstallFromPortable", "install-from-portable",
     "ApplyShellOptions", "apply-shell-options",
     "CrashFiles", "crash-files",
+    "Mcp", "mcp",
+    "McpLong", "-mcp",
 ];
 
 function generateCode(): string {

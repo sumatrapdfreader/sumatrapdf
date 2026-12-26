@@ -174,6 +174,8 @@ EXPORTS
 
 	pdf_save_document
 	pdf_set_page_box
+	pdf_set_page_labels
+	fz_set_metadata
 
 	pdf_redact_page
 
@@ -211,6 +213,7 @@ EXPORTS
 
 
 	fz_new_pdf_writer
+	fz_new_docx_writer
 
 	fz_close_document_writer
 
@@ -1670,6 +1673,7 @@ EXPORTS
 ; signature field
 
 	pkcs7_windows_read_pfx
+	pkcs7_windows_signer_sha256
 	pkcs7_windows_read_store
 	pdf_drop_signer
 	pdf_sign_signature

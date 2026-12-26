@@ -36,6 +36,13 @@ struct Value {
 // the rest of the input unvalidated.
 struct Reader {
     Value value; // the current one, after Next() returned true
+    // Optional notification at the start of each object and array, including
+    // empty ones which have no primitive values to iterate.
+    struct Container {
+        StrNode* path;
+        bool isObject;
+    };
+    Func1<Container> onContainer;
 
     explicit Reader(Str data);
     Reader(const Reader&) = delete;

@@ -2,13 +2,29 @@
    License: GPLv3 */
 
 // `SumatraPDF cli <command>`: read and convert documents from a terminal, a
-// script or an AI agent. Every command takes --json, has --help with examples
-// and never changes the files it is given. See CliMain() for the exit codes.
+// script or an AI agent. Includes batch and MCP over stdio. Each command
+// has --help with examples. See Cli.cpp for the exit codes.
 
 // argv[0] is the command (argv after "cli"). Returns the process exit code.
 int CliMain(int argc, char** argv);
 
 class EngineBase;
+#if !OS_WASM
+void StartWindowMcp(Str document);
+
+struct CliCtx;
+struct WindowMcpRequest {
+    Str document;
+    Str tool;
+    int page = 0;
+    CliCtx* command = nullptr;
+    int code = 0;
+    str::Builder selection;
+    Str error; // literal, shared with the stdio thread
+};
+void DispatchWindowMcp(WindowMcpRequest&);
+void RunWindowRead(WindowMcpRequest&, EngineBase*);
+#endif
 struct MarkdownOpts {
     // <!-- page N --> before each page
     bool pageMarkers = true;

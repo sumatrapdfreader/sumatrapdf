@@ -6,8 +6,8 @@
 //
 // Run: bun tests/cli-markdown-cases.ts [--no-build]
 
-import { writeFileSync } from "node:fs";
-import { assemblePdf, EXE, makeZip, runStandalone, tmpPath } from "./util.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { assemblePdf, EXE, makeZip, readZip, runStandalone, tmpPath } from "./util.ts";
 
 const name = "cli-markdown-cases";
 
@@ -235,6 +235,15 @@ function testGridTable(): void {
     "| **Name** | **Qty** | **Price** |\n| --- | --- | --- |\n| Apple | 3 | 1.50 |\n" +
     "| Kiwi\\|Gold | 12 | 12.00 |\n| Pear | | 3.25 |";
   expect("the table", md.includes(table), md);
+  const input = tmpPath("cli-table.pdf");
+  const output = tmpPath("cli-table.xlsx");
+  writeFileSync(input, pdfOf([c.replace("Kiwi|Gold", "=A1&B2")]), "latin1");
+  const result = Bun.spawnSync([EXE, "cli", "export", input, "--to", "xlsx", "-o", output]);
+  expect("xlsx export", result.exitCode === 0, result.stderr.toString());
+  const cellData = readZip(readFileSync(output)).find((e) => e.name === "xl/worksheets/sheet1.xml");
+  const sheet = new TextDecoder().decode(cellData?.data);
+  expect("spreadsheet table", sheet.includes("Apple") && sheet.includes("3.25"), sheet);
+  expect("cell text is never a formula", sheet.includes("=A1&amp;B2") && !sheet.includes("<f>"), sheet);
   expect("the paragraph before it", md.startsWith("Fruit and what each one costs this week.\n\n|"), md);
   expect("the paragraph after it", md.endsWith("|\n\nPrices are per kilo and change often.\n"), md);
 }

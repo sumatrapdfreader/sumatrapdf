@@ -12496,6 +12496,57 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, Str path, const ShowErrorCb& sho
     return ok;
 }
 
+bool EngineMupdfSetInfo(EngineBase* engine, Str key, Str value) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_try(ctx) {
+        fz_set_metadata(ctx, e->_doc, CStrTemp(key), CStrTemp(value));
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return false;
+    }
+    return true;
+}
+
+bool EngineMupdfSetPageLabels(EngineBase* engine, int firstPage, Str prefix, int start) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || firstPage < 1 || firstPage > e->PageCount() || start < 1) {
+        return false;
+    }
+    auto* ctx = e->Ctx();
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_try(ctx) {
+        pdf_set_page_labels(ctx, e->pdfdoc, firstPage - 1, PDF_PAGE_LABEL_DECIMAL, CStrTemp(prefix), start);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return false;
+    }
+    return true;
+}
+
+bool EngineMupdfAddLink(EngineBase* engine, int pageNo, RectF box, Str uri) {
+    struct Link {
+        RectF box;
+        Str uri;
+    } link{box, uri};
+    auto add = [](fz_context* ctx, pdf_page* page, void* data) {
+        auto* l = (Link*)data;
+        fz_link* created = pdf_create_link(ctx, page, ToFzRect(l->box), CStrTemp(l->uri));
+        if (!created) {
+            return false;
+        }
+        fz_drop_link(ctx, created);
+        return true;
+    };
+    return EngineMupdfWithPdfPage(engine, pageNo, "Add link", add, &link);
+}
+
 // Write a standalone (non-incremental) copy of the live PDF, including
 // unsaved annotations, without marking the document clean. Used so tools
 // that re-open the file from disk (bake) see the current session (issue #5977).
@@ -12513,6 +12564,9 @@ bool EngineMupdfSaveCopy(EngineBase* engine, Str path) {
     save_opts = gPdfDefaultWriteOptions;
     save_opts.do_incremental = 0;
     save_opts.do_compress = 1;
+    if (epdf->pdfdoc->redacted) {
+        save_opts.do_garbage = 1;
+    }
     bool ok = false;
     fz_try(ctx) {
         pdf_save_document(ctx, epdf->pdfdoc, CStrTemp(path), &save_opts);
@@ -16182,8 +16236,8 @@ bool EngineMupdfIsOfd(EngineBase* engine) {
     return str::Eq(Str(format), StrL("OFD"));
 }
 
-// Writes every page to a new PDF as vector content, keeping text and paths (OFD to PDF)
-bool EngineMupdfSaveAsPdf(EngineBase* engine, Str destPath) {
+static bool SaveWithWriter(EngineBase* engine, Str destPath, const Vec<int>* pages,
+                           decltype(&fz_new_pdf_writer) newWriter) {
     EngineMupdf* e = AsEngineMupdf(engine);
     if (!e || !e->_doc) {
         return false;
@@ -16198,10 +16252,10 @@ bool EngineMupdfSaveAsPdf(EngineBase* engine, Str destPath) {
     fz_var(page);
     fz_var(ok);
     fz_try(ctx) {
-        writer = fz_new_pdf_writer(ctx, CStrTemp(destPath), nullptr);
-        int n = fz_count_pages(ctx, e->_doc);
+        writer = newWriter(ctx, CStrTemp(destPath), nullptr);
+        int n = pages ? len(*pages) : fz_count_pages(ctx, e->_doc);
         for (int i = 0; i < n; i++) {
-            page = fz_load_page(ctx, e->_doc, i);
+            page = fz_load_page(ctx, e->_doc, pages ? (*pages)[i] - 1 : i);
             fz_device* dev = fz_begin_page(ctx, writer, fz_bound_page(ctx, page));
             fz_run_page(ctx, page, dev, fz_identity, nullptr);
             fz_end_page(ctx, writer);
@@ -16217,9 +16271,18 @@ bool EngineMupdfSaveAsPdf(EngineBase* engine, Str destPath) {
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
-        logf("EngineMupdfSaveAsPdf: failed for '%s'\n", destPath);
+        logf("SaveWithWriter: failed for '%s'\n", destPath);
     }
     return ok;
+}
+
+// Writes every page to a new PDF as vector content, keeping text and paths (OFD to PDF)
+bool EngineMupdfSaveAsPdf(EngineBase* engine, Str destPath) {
+    return SaveWithWriter(engine, destPath, nullptr, fz_new_pdf_writer);
+}
+
+bool EngineMupdfSaveAsDocx(EngineBase* engine, const Vec<int>& pages, Str destPath) {
+    return SaveWithWriter(engine, destPath, &pages, fz_new_docx_writer);
 }
 
 bool EngineMupdfHasOfdSignatures(EngineBase* engine) {

@@ -673,6 +673,13 @@ static pdf_pkcs7_signer* pkcs7_windows_read_pfx_imp(fz_context* ctx, const char*
     return &signer->base;
 }
 
+int pkcs7_windows_signer_sha256(pdf_pkcs7_signer* signer, unsigned char hash[32]) {
+    windows_signer* s = (windows_signer*)signer;
+    DWORD len = 32;
+    return s && s->cert && CertGetCertificateContextProperty(s->cert, CERT_SHA256_HASH_PROP_ID, hash, &len) &&
+           len == 32;
+}
+
 pdf_pkcs7_signer* pkcs7_windows_read_pfx(fz_context* ctx, const char* pfile, const char* pw) {
     return pkcs7_windows_read_pfx_imp(ctx, pfile, NULL, pw);
 }
