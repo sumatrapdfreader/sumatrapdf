@@ -306,6 +306,7 @@ struct PdfToolDlg {
     MergeThumb adjustPreview;
     // Compress PDF: what happens to the pictures (PdfCompressQuality)
     DialogSelect ddQuality;
+    PdfSizeBreakdown sizes;
     // Merge PDF as orig's window, where the platform can have one
     // (gui/ToolWindow.h); null: a dialog in the frame
     ToolWindow* tw = nullptr;
@@ -3832,6 +3833,7 @@ void ShowPdfCompressDialog(MainWindow* win) {
                          StrL(".pdf"))) {
         return;
     }
+    if (!EngineMupdfSizeBreakdown(win->CurrentTab()->GetEngine(), gTool.sizes)) gTool.sizes = {};
     gTool.ddQuality.Init(win->gpuiWin ? win->gpuiWin->app : nullptr);
     StrVec items;
     PdfCompressQualityLabels(items);
@@ -5277,7 +5279,13 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
             nLines++;
             hint = PageRangeHint();
             break;
-        case PdfToolKind::Compress:
+        case PdfToolKind::Compress: {
+            StrVec lines;
+            PdfSizeLines(gTool.sizes, lines);
+            for (Str line : lines) {
+                col->Child(ToolLine(cx, {})->Child(ToolText(cx, line, kToolDlgTextFontPx, ThemeWindowTextColor())));
+                nLines++;
+            }
             col->Child(
                 ToolLine(cx, Tr("Pictures"))
                     ->Child(gp::Div(cx->a)
@@ -5286,6 +5294,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                                 ->Child(gTool.ddQuality.Build(cx, StrL("pdftool-quality"), kCompressQualityDx))));
             nLines++;
             break;
+        }
         case PdfToolKind::Encrypt:
             col->Child(
                 ToolLine(cx, Tr("Password"))->Child(ToolLineInput(cx, GStrL("pdftool-pwd"), gTool.passwordEdit, true)));

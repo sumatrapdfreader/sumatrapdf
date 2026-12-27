@@ -342,6 +342,23 @@ void PageNumberPositionLabels(StrVec& out) {
     }
 }
 
+void PdfSizeLines(const PdfSizeBreakdown& sizes, StrVec& lines) {
+    if (!sizes.total) {
+        lines.Append(Tr("Size breakdown unavailable"));
+        return;
+    }
+    lines.Append(fmt("%s   %s", Tr("Original file"), FormatFileSizeTransTemp(sizes.total)));
+    auto line = [&](Str label, i64 bytes) {
+        lines.Append(
+            fmt("%s   %s   (%.1f%%)", label, FormatFileSizeShortTransTemp(bytes), 100.0 * bytes / sizes.total));
+    };
+    line(Tr("Images"), sizes.images);
+    line(Tr("Embedded fonts"), sizes.fonts);
+    line(Tr("Page content"), sizes.content);
+    line(Tr("Attachments"), sizes.attachments);
+    line(Tr("Other data"), sizes.other);
+}
+
 void PdfCompressQualityLabels(StrVec& out) {
     for (Str label : {Tr("Same quality"), Tr("Balanced (150 dpi pictures)"), Tr("Smallest (75 dpi pictures)")}) {
         out.Append(label);

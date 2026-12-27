@@ -882,6 +882,13 @@ TempStr ContentEditTestResultTemp(Str op, Str pageArg, Str idxArg, Str a, Str b,
         *exitCodeOut = 0;
         return fmt("OK %s", ReviewLabel(GetReviewStatus(annot)));
     }
+    if (str::Eq(op, StrL("pdf-size"))) {
+        PdfSizeBreakdown sizes;
+        if (!EngineMupdfSizeBreakdown(dm->GetEngine(), sizes)) return fmt("ERR unavailable");
+        *exitCodeOut = 0;
+        return fmt("%lld %lld %lld %lld %lld %lld", sizes.total, sizes.images, sizes.fonts, sizes.content,
+                   sizes.attachments, sizes.other);
+    }
     // Drive the same fields, validation and action as both PDF tool dialogs.
     if (str::Eq(op, StrL("pdf-tool"))) {
         int cmd = GetCommandIdByName(pageArg);

@@ -919,6 +919,11 @@ bool PdfCompressDialog::Create(MainWindow* w, WindowTab* tab) {
     if (!CreateToolDialog(w, tab, Tr("Compress PDF"))) {
         return false;
     }
+    PdfSizeBreakdown sizes;
+    if (!EngineMupdfSizeBreakdown(tab->GetEngine(), sizes)) sizes = {};
+    StrVec lines;
+    PdfSizeLines(sizes, lines);
+    for (Str line : lines) AddLine({})->AddChild(NewLabel(line, fontText, colTxt));
     AddLine(Tr("Pictures"));
     auto* dd = new DropDown();
     DropDown::CreateArgs args;

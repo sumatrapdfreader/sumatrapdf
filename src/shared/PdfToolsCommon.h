@@ -183,6 +183,8 @@ enum class PdfCompressQuality {
     Balanced,
     Smallest,
 };
+struct PdfSizeBreakdown;
+void PdfSizeLines(const PdfSizeBreakdown&, StrVec& lines);
 void PdfCompressQualityLabels(StrVec& out);
 bool PdfCompressQualityFromName(Str name, PdfCompressQuality& out);
 void AppendPdfCompressArgs(Vec<char*>& argv, PdfCompressQuality quality);

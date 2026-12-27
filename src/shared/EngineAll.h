@@ -280,6 +280,10 @@ enum class StyledImages {
 };
 // false if the page has no structured text (not a mupdf document, an error)
 bool EngineMupdfGetStyledPage(EngineBase* engine, int pageNo, StyledPage& out, StyledImages images = StyledImages::Png);
+struct PdfSizeBreakdown {
+    i64 total = 0, images = 0, fonts = 0, content = 0, attachments = 0, other = 0;
+};
+bool EngineMupdfSizeBreakdown(EngineBase*, PdfSizeBreakdown&);
 bool EngineMupdfIsEncrypted(EngineBase* engine);
 bool EngineMupdfHasRestrictions(EngineBase* engine);
 bool EngineMupdfHeadingTocPending(EngineBase* engine);

@@ -222,6 +222,10 @@ EXPORTS
 
 	fz_drop_document_writer
 
+	pdf_cache_object
+	pdf_count_objects
+	pdf_dict_get_int64
+	pdf_object_exists
 	pdf_obj_num_is_stream
 
 	pdf_dict_get_inheritable

@@ -12062,6 +12062,97 @@ extern const pdf_write_options gPdfDefaultWriteOptions = [] {
     return opts;
 }();
 
+// Count encoded bytes once per stream, including streams shared by pages.
+// Classify by reference as font and page content streams can have no Type.
+bool EngineMupdfSizeBreakdown(EngineBase* engine, PdfSizeBreakdown& result) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->fileSizeAtLoad <= 0) return false;
+    auto* ctx = e->Ctx();
+    ScopedRecursiveMutex lock(&e->docLock);
+    auto* doc = e->pdfdoc;
+    enum class Kind : u8 {
+        Other,
+        Image,
+        Font,
+        Content,
+        Attachment
+    };
+    struct StreamInfo {
+        i64 size = 0;
+        Kind kind = Kind::Other;
+    };
+    Vec<StreamInfo> streams;
+    fz_try(ctx) {
+        int n = pdf_count_objects(ctx, doc);
+        if (!VecResize(streams, n)) fz_throw(ctx, FZ_ERROR_SYSTEM, "out of memory");
+        for (auto& info : streams) info = {};
+        auto mark = [&](pdf_obj* ref, Kind kind) {
+            int num = pdf_to_num(ctx, ref);
+            if (num > 0 && num < n) streams[num].kind = kind;
+        };
+        for (int i = 1; i < n; i++) {
+            if (!pdf_object_exists(ctx, doc, i)) continue;
+            auto* entry = pdf_cache_object(ctx, doc, i);
+            if (!entry) continue;
+            auto* obj = entry->obj;
+            if (!pdf_is_dict(ctx, obj)) continue;
+            bool stream = entry->stm_ofs > 0 || entry->stm_buf;
+            auto* type = pdf_dict_get(ctx, obj, PDF_NAME(Type));
+            if (stream) {
+                streams[i].size = pdf_dict_get_int64(ctx, obj, PDF_NAME(Length));
+                auto* subtype = pdf_dict_get(ctx, obj, PDF_NAME(Subtype));
+                if (pdf_name_eq(ctx, type, PDF_NAME(EmbeddedFile)))
+                    streams[i].kind = Kind::Attachment;
+                else if (pdf_name_eq(ctx, subtype, PDF_NAME(Image)))
+                    streams[i].kind = Kind::Image;
+                else if (pdf_name_eq(ctx, subtype, PDF_NAME(Form)))
+                    streams[i].kind = Kind::Content;
+            } else if (pdf_name_eq(ctx, type, PDF_NAME(Page))) {
+                auto* c = pdf_dict_get(ctx, obj, PDF_NAME(Contents));
+                if (pdf_is_array(ctx, c)) {
+                    int count = pdf_array_len(ctx, c);
+                    for (int j = 0; j < count; j++) mark(pdf_array_get(ctx, c, j), Kind::Content);
+                } else
+                    mark(c, Kind::Content);
+            } else {
+                for (auto* key : {PDF_NAME(FontFile), PDF_NAME(FontFile2), PDF_NAME(FontFile3)})
+                    mark(pdf_dict_get(ctx, obj, key), Kind::Font);
+                auto* files = pdf_dict_get(ctx, obj, PDF_NAME(EF));
+                int count = pdf_dict_len(ctx, files);
+                for (int j = 0; j < count; j++) mark(pdf_dict_get_val(ctx, files, j), Kind::Attachment);
+            }
+        }
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        return false;
+    }
+    result = {};
+    result.total = result.other = e->fileSizeAtLoad;
+    for (const auto& stream : streams) {
+        if (stream.kind == Kind::Other) continue;
+        if (stream.size < 0 || stream.size > result.other) return false;
+        result.other -= stream.size;
+        switch (stream.kind) {
+            case Kind::Image:
+                result.images += stream.size;
+                break;
+            case Kind::Font:
+                result.fonts += stream.size;
+                break;
+            case Kind::Content:
+                result.content += stream.size;
+                break;
+            case Kind::Attachment:
+                result.attachments += stream.size;
+                break;
+            default:
+                break;
+        }
+    }
+    return true;
+}
+
 bool EngineMupdfIsEncrypted(EngineBase* engine) {
     EngineMupdf* epdf = AsEngineMupdf(engine);
     return epdf && epdf->pdfdoc && epdf->pdfdoc->crypt;
