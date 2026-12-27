@@ -22,7 +22,7 @@ Rect GetArrowTopRect(OverlayScrollbar* sb);
 Rect GetArrowBottomRect(OverlayScrollbar* sb);
 void ShowScrollbarWindow(OverlayScrollbar* sb, bool thick);
 // Idle: the auto-hide timeout or the mouse leaving, which find markers outlast.
-// Away: the owner isn't active or is going away.
+// Away: the document is closing.
 enum class HideReason {
     Idle,
     Away

@@ -54,17 +54,6 @@ static Rect GetScrollbarScreenRect(OverlayScrollbar* sb) {
     return {ownerRc.x, ownerRc.y + ownerRc.dy - scrollW, ownerRc.dx, scrollW};
 }
 
-// Check if hwnd is the same as or an ancestor of child
-static bool IsOrIsParentOf(HWND hwnd, HWND child) {
-    while (child) {
-        if (child == hwnd) {
-            return true;
-        }
-        child = GetParent(child);
-    }
-    return false;
-}
-
 // Sit just above the owner frame, so the bar is seen but doesn't cover the
 // windows floating over the canvas (the annotation property row, the command
 // palette). SetWindowPos inserts *after* the window it is given, so that is
@@ -391,8 +380,6 @@ static void CALLBACK MouseTrackTimerProc(HWND /*hwnd*/, UINT /*msg*/, UINT_PTR /
     bool mouseMoved = (pt.x != gLastMousePos.x || pt.y != gLastMousePos.y);
     gLastMousePos = pt;
 
-    HWND hwndForeground = GetForegroundWindow();
-
     for (auto* sb : gAllScrollbars) {
         if (!sb->hwnd || !sb->hwndOwner) {
             continue;
@@ -402,20 +389,8 @@ static void CALLBACK MouseTrackTimerProc(HWND /*hwnd*/, UINT /*msg*/, UINT_PTR /
             continue;
         }
 
-        // Only process scrollbars whose owner is in the active window hierarchy
-        bool ownerActive = IsOrIsParentOf(hwndForeground, sb->hwndOwner);
-        if (!ownerActive) {
-            // If we were showing, hide
-            if (IsVisible(sb)) {
-                if (!sb->isDragging) {
-                    HideScrollbarWindow(sb, HideReason::Away);
-                }
-            }
-            continue;
-        }
-
-        // Check if mouse is over the owner window's client area, and not over a
-        // different top-level window covering it (edit annotations, etc.)
+        // An inactive document can still scroll under the pointer (#6795).
+        // Only an exposed part of its canvas or scrollbar responds to hover.
         bool overOwner = MouseOverOwnerSurface(sb, pt);
 
         // Is the mouse over the band the thick scrollbar occupies? Being merely

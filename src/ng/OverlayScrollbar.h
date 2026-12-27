@@ -118,9 +118,6 @@ void OverlayScrollbarSetFindMarkers(OverlayScrollbar* sb, const Vec<float>& mark
 void OverlayScrollbarOnMouse(OverlayScrollbar* sb, bool overCanvas, bool overBand, bool mouseMoved);
 // the document scrolled without the mouse moving (wheel, keys): reveal the bar
 void OverlayScrollbarNotifyScroll(OverlayScrollbar* sb);
-// auto-hide and auto-repeat; false `ownerActive` hides a smart bar (orig's poll)
-// returns true when the bar has to be drawn again
-bool OverlayScrollbarTick(OverlayScrollbar* sb, int elapsedMs, bool ownerActive);
 void OverlayScrollbarHide(OverlayScrollbar* sb);
 bool IsOverlayScrollbarVisible(OverlayScrollbar* sb);
 bool IsOverlayScrollbarThick(OverlayScrollbar* sb);
