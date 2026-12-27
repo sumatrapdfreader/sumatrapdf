@@ -2495,6 +2495,13 @@ const globalPrefs: Field[] = [
       "Line Weights turned off. Only on screen. Toggle with CmdToggleLineWeights",
   ).ver("3.7"),
   field(
+    "LineWeightLevel",
+    Int,
+    10,
+    "on-screen stroke width when ShowLineWeights is true. 1 draws one-pixel lines, 10 keeps the original " +
+      "widths and 2 to 9 blend the two. Printing and export keep the original widths",
+  ).ver("3.7"),
+  field(
     "DisableAutoLinks",
     Bool,
     false,

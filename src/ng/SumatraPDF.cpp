@@ -7314,7 +7314,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdToggleLineWeights:
-            ToggleLineWeights();
+        case CmdIncreaseLineWeight:
+        case CmdDecreaseLineWeight:
+            ChangeLineWeight(win, cmdId);
             break;
 
         case CmdToggleEngineeringDrawingEnhance:

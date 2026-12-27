@@ -4918,16 +4918,43 @@ void OnTemporaryFileNotifClosed(NotificationClosedEvent* ev) {
     RemoveNotification(ev->wnd);
 }
 
-// CmdToggleLineWeights: lines at their width, or all one pixel wide
-void ToggleLineWeights() {
-    gSettings->showLineWeights = !gSettings->showLineWeights;
-    SetShowLineWeights(gSettings->showLineWeights);
-    // pages cached in any tab were drawn the other way
+// Called on settings reload as well as by the line weight commands.
+void ApplyLineWeightSettings() {
+    setMinMax(gSettings->lineWeightLevel, 1, 10);
+    int level = gSettings->showLineWeights ? gSettings->lineWeightLevel : 1;
+    if (level == GetLineWeightLevel()) {
+        return;
+    }
+    SetLineWeightLevel(level);
+    // Invalidate pages cached in background tabs too.
     if (gRenderCache) {
         gRenderCache->BumpDarkModeEpoch();
     }
     for (MainWindow* win : gWindows) {
         MainWindowRerender(win);
     }
+}
+
+void ChangeLineWeight(MainWindow* win, int cmdId) {
+    if (cmdId == CmdToggleLineWeights) {
+        gSettings->showLineWeights = !gSettings->showLineWeights;
+    } else {
+        // With weights hidden the visible level is 1. Increase starts at 2.
+        int level = GetLineWeightLevel();
+        int delta = cmdId == CmdIncreaseLineWeight ? 1 : -1;
+        int next = std::clamp(level + delta, 1, 10);
+        NotificationCreateArgs args;
+        args.groupId = kNotifZoomOrView;
+        args.timeoutMs = 2000;
+        args.win = win;
+        args.msg = fmt(Tr("Line weight %d / 10").s, next);
+        ShowNotification(args);
+        if (next == level) {
+            return;
+        }
+        gSettings->showLineWeights = true;
+        gSettings->lineWeightLevel = next;
+    }
+    ApplyLineWeightSettings();
     ScheduleSaveSettings();
 }

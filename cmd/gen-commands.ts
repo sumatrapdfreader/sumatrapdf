@@ -517,6 +517,8 @@ const commandsRaw = [
     "CmdUseAnnotationPreset", "Use Annotation Preset...",
     "CmdReviewAnnotations", "Review Annotations...",
     "CmdAllTools", "All Tools...",
+    "CmdIncreaseLineWeight", "Increase Line Weight",
+    "CmdDecreaseLineWeight", "Decrease Line Weight",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

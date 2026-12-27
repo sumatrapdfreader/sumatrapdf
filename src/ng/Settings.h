@@ -1079,6 +1079,10 @@ struct Settings {
     // their width, like Acrobat's Line Weights turned off. Only on screen.
     // Toggle with CmdToggleLineWeights
     bool showLineWeights;
+    // on-screen stroke width when ShowLineWeights is true. 1 draws
+    // one-pixel lines, 10 keeps the original widths and 2 to 9 blend the
+    // two. Printing and export keep the original widths
+    int lineWeightLevel;
     // list of handlers for selected text, shown in context menu when text
     // selection is active. See [docs for more
     // information](https://www.sumatrapdfreader.org/docs/Customize-search-translation-services)

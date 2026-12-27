@@ -125,6 +125,8 @@ void UpdateFixedPageScrollbarsVisibility() {}
 
 void ApplySettingsToWindowsUi() {}
 
+void ApplyLineWeightSettings() {}
+
 void ReloadSettingsUpdateWindows() {}
 
 void MaybeRedrawHomePage() {}

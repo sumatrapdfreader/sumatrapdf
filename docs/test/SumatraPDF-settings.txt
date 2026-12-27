@@ -119,6 +119,7 @@ UIFontSize = 0
 DisableAntiAlias = false
 EngineeringDrawingEnhance = off
 ShowLineWeights = true
+LineWeightLevel = 10
 DisableAutoLinks = false
 UseSysColors = false
 UseTabs = true

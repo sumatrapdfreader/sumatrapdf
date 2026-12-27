@@ -13070,7 +13070,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         }
 
         case CmdToggleLineWeights:
-            ToggleLineWeights();
+        case CmdIncreaseLineWeight:
+        case CmdDecreaseLineWeight:
+            ChangeLineWeight(win, cmdId);
             break;
 
         case CmdToggleEngineeringDrawingEnhance: {

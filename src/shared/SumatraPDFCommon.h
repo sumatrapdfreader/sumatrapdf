@@ -255,6 +255,6 @@ extern Kind kNotifDocErrors;
 extern Kind kNotifDefaultApp;
 extern Kind kNotifThumbnailProgress;
 int SidebarNativeDx(MainWindow* win);
-void ToggleLineWeights();
+void ChangeLineWeight(MainWindow* win, int cmdId);
 
 int SidebarExtraDx(MainWindow* win);

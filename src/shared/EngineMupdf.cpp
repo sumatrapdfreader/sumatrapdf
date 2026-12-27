@@ -9268,9 +9268,9 @@ void EngineMupdf::RunCadDetection() {
     cadHairlineVector = res.hairlineVector;
     cadDetectDone = true;
     if (cadDetectEnable) {
-        logf("CAD enhance detect: score=%d reason=%s raster=%d hairline=%d showLineWeights=%d\n", cadDetectScore,
+        logf("CAD enhance detect: score=%d reason=%s raster=%d hairline=%d lineWeightLevel=%d\n", cadDetectScore,
              Str(CadEnhanceReasonName(res.reason)), (int)cadRasterDominant, (int)cadHairlineVector,
-             (int)GetShowLineWeights());
+             GetLineWeightLevel());
     } else if (cadDetectScore >= 30) {
         logf("CAD enhance not enabled: score=%d hairline=%d (auto threshold 60, or metadata+45)\n", cadDetectScore,
              (int)cadHairlineVector);
@@ -9382,8 +9382,10 @@ Pixmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
     auto zoom = args.zoom;
     auto rotation = args.rotation;
 
-    // like the AA level, min line width is per-thread-context state
-    CadMinLineWidthScope cadMinLineWidth(ctx, zoom, CadEnhanceActive(), cadHairlineVector);
+    int lineWeightLevel = args.target == RenderTarget::View ? GetLineWeightLevel() : 10;
+    // The CAD minimum can exceed one pixel when zoomed out. Keep level 1
+    // pixel-aligned while still applying CAD color enhancement.
+    CadMinLineWidthScope cadMinLineWidth(ctx, zoom, lineWeightLevel != 1 && CadEnhanceActive(), cadHairlineVector);
 
     // The "View" rendering (no Print, no hideAnnotations) is what
     // fz_new_display_list_from_page produces; safe to cache and re-run lock-free.
@@ -9462,8 +9464,8 @@ Pixmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
             if (CadEnhanceActive()) {
                 dev = PdfCadEnhanceWrapDevice(ctx, dev);
             }
-            if (args.target == RenderTarget::View && !GetShowLineWeights()) {
-                dev = PdfHairlineWrapDevice(ctx, dev, &ctm.a);
+            if (lineWeightLevel < 10) {
+                dev = PdfLineWeightWrapDevice(ctx, dev, &ctm.a, lineWeightLevel);
             }
             fz_run_display_list(ctx, keptList, dev, fz_identity, pRect, fzcookie);
             if (RenderAborted(fzcookie)) {
@@ -9523,8 +9525,8 @@ Pixmap* EngineMupdf::RenderPage(RenderPageArgs& args) {
             if (disableAntiAlias) {
                 fz_enable_device_hints(ctx, dev, FZ_DONT_INTERPOLATE_IMAGES);
             }
-            if (args.target == RenderTarget::View && !GetShowLineWeights()) {
-                dev = PdfHairlineWrapDevice(ctx, dev, &ctm.a);
+            if (lineWeightLevel < 10) {
+                dev = PdfLineWeightWrapDevice(ctx, dev, &ctm.a, lineWeightLevel);
             }
             if (hideAnnotations) {
                 pdf_run_page_contents_with_usage(ctx, pdfpage, dev, fz_identity, usageZ, fzcookie);

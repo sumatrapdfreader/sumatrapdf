@@ -97,6 +97,8 @@ static const i32 gNoDocWhitelist[] = {
     CmdToggleGrayscale,
     CmdToggleNightLight,
     CmdToggleLineWeights,
+    CmdIncreaseLineWeight,
+    CmdDecreaseLineWeight,
     CmdFavoriteToggle,
     CmdFavoriteShowInTab,
     CmdEditFavorites,
@@ -529,6 +531,10 @@ bool CommandChangesEnforcedSetting(int cmdId) {
             return IsSettingEnforced(&gSettings->verticalTabs);
         case CmdToggleMenuBar:
             return IsSettingEnforced(&gSettings->showMenubar);
+        case CmdIncreaseLineWeight:
+        case CmdDecreaseLineWeight:
+            return IsSettingEnforced(&gSettings->lineWeightLevel) ||
+                   (!gSettings->showLineWeights && IsSettingEnforced(&gSettings->showLineWeights));
         case CmdToggleLineWeights:
             return IsSettingEnforced(&gSettings->showLineWeights);
         case CmdSetMouseMode:

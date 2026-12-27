@@ -676,22 +676,21 @@ fz_device* PdfCadEnhanceWrapDevice(fz_context* ctx, fz_device* inner) {
     return dev;
 }
 
-// ShowLineWeights; false draws every stroke one pixel wide (on screen only)
-static bool gShowLineWeights = true;
+// Render threads take one snapshot per page. ShowLineWeights off overrides
+// the saved level without losing it.
+static AtomicInt gLineWeightLevel = 10;
 
-void SetShowLineWeights(bool show) {
-    if (show != gShowLineWeights) {
-        logf("SetShowLineWeights: %d\n", (int)show);
-    }
-    gShowLineWeights = show;
+void SetLineWeightLevel(int level) {
+    AtomicIntSet(&gLineWeightLevel, level);
 }
 
-bool GetShowLineWeights() {
-    return gShowLineWeights;
+int GetLineWeightLevel() {
+    return AtomicIntGet(&gLineWeightLevel);
 }
 
-struct HairlineDevice {
+struct LineWeightDevice {
     fz_device super;
+    float weight;
     // the draw device's transform: page space to device pixels
     fz_matrix deviceCtm;
     fz_matrix deviceInv;
@@ -739,20 +738,12 @@ static void hairline_closepath(fz_context* ctx, void* arg) {
     fz_closepath(ctx, ((HairlineSnap*)arg)->out);
 }
 
-// one device pixel wide, on the pixel grid like Acrobat's Line Weights off: a
-// width of 0 draws thinner, too faint with anti-aliasing
-static void hairline_stroke_path(fz_context* ctx, fz_device* dev, const fz_path* path, const fz_stroke_state* stroke,
-                                 fz_matrix ctm, fz_colorspace* colorspace, const float* color, float alpha,
-                                 fz_color_params color_params) {
-    auto* hdev = (HairlineDevice*)dev;
-    fz_matrix toDevice = fz_concat(ctm, hdev->deviceCtm);
+static void line_weight_stroke_path(fz_context* ctx, fz_device* dev, const fz_path* path, const fz_stroke_state* stroke,
+                                    fz_matrix ctm, fz_colorspace* colorspace, const float* color, float alpha,
+                                    fz_color_params color_params) {
+    auto* ldev = (LineWeightDevice*)dev;
+    fz_matrix toDevice = fz_concat(ctm, ldev->deviceCtm);
     float expansion = fz_matrix_expansion(toDevice);
-
-    fz_path_walker walker{};
-    walker.moveto = hairline_moveto;
-    walker.lineto = hairline_lineto;
-    walker.curveto = hairline_curveto;
-    walker.closepath = hairline_closepath;
 
     fz_stroke_state* thin = nullptr;
     fz_path* snapped = nullptr;
@@ -760,19 +751,35 @@ static void hairline_stroke_path(fz_context* ctx, fz_device* dev, const fz_path*
     fz_var(snapped);
     fz_try(ctx) {
         thin = fz_clone_stroke_state(ctx, stroke);
-        thin->linewidth = 1.f;
-        // ends on pixel centers: a square cap reaches the pixel edge, a butt cap stops half a pixel short
-        thin->start_cap = thin->end_cap = thin->dash_cap = FZ_LINECAP_SQUARE;
-        // dashes were in the path's units, the path is now in pixels
-        for (int i = 0; i < thin->dash_len; i++) {
-            thin->dash_list[i] *= expansion;
+        if (ldev->weight > 0) {
+            // Blend one device pixel with the PDF width in path units. Keep
+            // the original geometry, caps, joins and dash pattern.
+            if (expansion >= FLT_EPSILON) {
+                thin->linewidth = (1.f - ldev->weight) / expansion + ldev->weight * stroke->linewidth;
+            }
+            fz_stroke_path(ctx, dev->passthrough, path, thin, ctm, colorspace, color, alpha, color_params);
+        } else {
+            // Level 1 snaps to the pixel grid so a line fills one solid row.
+            thin->linewidth = 1.f;
+            // ends on pixel centers: a square cap reaches the pixel edge, a butt cap stops half a pixel short
+            thin->start_cap = thin->end_cap = thin->dash_cap = FZ_LINECAP_SQUARE;
+            // dashes were in the path's units, the path is now in pixels
+            for (int i = 0; i < thin->dash_len; i++) {
+                thin->dash_list[i] *= expansion;
+            }
+            thin->dash_phase *= expansion;
+            fz_path_walker walker{};
+            walker.moveto = hairline_moveto;
+            walker.lineto = hairline_lineto;
+            walker.curveto = hairline_curveto;
+            walker.closepath = hairline_closepath;
+            snapped = fz_new_path(ctx);
+            HairlineSnap snap{snapped, toDevice};
+            fz_walk_path(ctx, path, &walker, &snap);
+            // the draw device applies deviceCtm: undo it so the snapped points stay put
+            fz_stroke_path(ctx, dev->passthrough, snapped, thin, ldev->deviceInv, colorspace, color, alpha,
+                           color_params);
         }
-        thin->dash_phase *= expansion;
-        snapped = fz_new_path(ctx);
-        HairlineSnap snap{snapped, toDevice};
-        fz_walk_path(ctx, path, &walker, &snap);
-        // the draw device applies deviceCtm: undo it so the snapped points stay put
-        fz_stroke_path(ctx, dev->passthrough, snapped, thin, hdev->deviceInv, colorspace, color, alpha, color_params);
     }
     fz_always(ctx) {
         fz_drop_path(ctx, snapped);
@@ -783,19 +790,19 @@ static void hairline_stroke_path(fz_context* ctx, fz_device* dev, const fz_path*
     }
 }
 
-// Wrap <inner> so that strokes ignore their width, like Acrobat's Line Weights
-// turned off. Takes ownership of <inner>: dropping the wrapper drops it.
+// Levels 1-9 adjust stroke widths for display. Takes ownership of <inner>.
 // <deviceCtm> is the draw device's fz_matrix (zoom, rotation) as 6 floats, which
 // is not in the per-call CTM when running a display list with fz_identity.
 // Floats because fz_matrix can't be forward-declared in PdfCad.h.
-fz_device* PdfHairlineWrapDevice(fz_context* ctx, fz_device* inner, const float* deviceCtm) {
-    auto* hdev = (HairlineDevice*)fz_new_passthrough_device_of_size(ctx, inner, sizeof(HairlineDevice));
+fz_device* PdfLineWeightWrapDevice(fz_context* ctx, fz_device* inner, const float* deviceCtm, int level) {
+    auto* ldev = (LineWeightDevice*)fz_new_passthrough_device_of_size(ctx, inner, sizeof(LineWeightDevice));
     fz_drop_device(ctx, inner);
     const float* m = deviceCtm;
-    hdev->deviceCtm = fz_make_matrix(m[0], m[1], m[2], m[3], m[4], m[5]);
-    hdev->deviceInv = fz_invert_matrix(hdev->deviceCtm);
-    hdev->super.stroke_path = hairline_stroke_path;
-    return &hdev->super;
+    ldev->weight = (level - 1) / 9.f;
+    ldev->deviceCtm = fz_make_matrix(m[0], m[1], m[2], m[3], m[4], m[5]);
+    ldev->deviceInv = fz_invert_matrix(ldev->deviceCtm);
+    ldev->super.stroke_path = line_weight_stroke_path;
+    return &ldev->super;
 }
 
 static unsigned char CadClampByte(float v) {

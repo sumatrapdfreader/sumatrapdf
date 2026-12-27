@@ -512,6 +512,8 @@ const CommandInfo gCommands[] = {
     {CmdUseAnnotationPreset, "CmdUseAnnotationPreset\0", StrL("Use Annotation Preset...")},
     {CmdReviewAnnotations, "CmdReviewAnnotations\0", StrL("Review Annotations...")},
     {CmdAllTools, "CmdAllTools\0", StrL("All Tools...")},
+    {CmdIncreaseLineWeight, "CmdIncreaseLineWeight\0", StrL("Increase Line Weight")},
+    {CmdDecreaseLineWeight, "CmdDecreaseLineWeight\0", StrL("Decrease Line Weight")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

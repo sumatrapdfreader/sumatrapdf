@@ -547,6 +547,7 @@ void ApplySettingsToOpenWindows() {
     if (gSettings) {
         setMinMax(gSettings->saveMemory, 0, 100);
         AtomicIntSet(&gSaveMemory, gSettings->saveMemory);
+        ApplyLineWeightSettings();
     }
 #if !defined(SUMATRA_NG)
     for (MainWindow* win : gWindows) {
@@ -905,7 +906,6 @@ bool LoadSettings() {
         gSettings->showAnnotationAuthorInTooltip ? AnnotAuthorVisibility::Show : AnnotAuthorVisibility::Hide;
     EngineMupdfSetAnnotAuthorInTooltip(authorVisibility);
     SetEngineeringDrawingEnhanceMode(gSettings->engineeringDrawingEnhance);
-    SetShowLineWeights(gSettings->showLineWeights);
     ExplorerQuickLookApplyFromSettings();
 
     if (trans::ValidateLangCode(gprefs->uiLanguage)) {
