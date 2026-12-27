@@ -3,6 +3,8 @@
 
 #include "base/Base.h"
 
+#include <float.h>
+
 extern "C" {
 #include <mupdf/fitz.h>
 #include <mupdf/pdf.h>
