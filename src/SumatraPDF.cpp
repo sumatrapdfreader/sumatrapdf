@@ -6856,15 +6856,12 @@ static bool TabDisplayR2L(WindowTab* tab) {
 }
 
 void DuplicateTabInNewWindow(WindowTab* tab) {
-    if (!tab || tab->IsAboutTab()) {
+    // Read Mode and Favorites tabs show no file
+    if (!tab || tab->IsAboutTab() || len(tab->filePath) == 0) {
         return;
     }
 
     Str path = tab->filePath;
-    ReportIf(len(path) == 0);
-    if (len(path) == 0) {
-        return;
-    }
     TabState* state = NewTabStateFromTab(tab);
 
     MainWindow* newWin = CreateAndShowMainWindow(nullptr);

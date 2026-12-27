@@ -592,6 +592,7 @@ import { testit as issue5890 } from "./issue-5890.ts";
 import { testit as wheelWhileClosing } from "./wheel-while-closing.ts";
 import { testit as hwheelHome } from "./hwheel-home.ts";
 import { testit as tabMenuClose } from "./tab-menu-close.ts";
+import { testit as tabDuplicateNoFile } from "./tab-duplicate-no-file.ts";
 import { testit as tabDragToWindow } from "./tab-drag-to-window.ts";
 import { testit as pdfCompressQuality } from "./pdf-compress-quality.ts";
 import { testit as nextFileAtEnd } from "./next-file-at-end.ts";
@@ -1411,6 +1412,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["wheel-while-closing", wheelWhileClosing],
   ["hwheel-home", hwheelHome],
   ["tab-menu-close", tabMenuClose],
+  ["tab-duplicate-no-file", tabDuplicateNoFile],
   ["chapter-nav", chapterNav],
   ["mouse-button-shortcuts", mouseButtonShortcuts],
   parallelTest("issue-6483"),

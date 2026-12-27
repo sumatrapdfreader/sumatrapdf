@@ -495,6 +495,11 @@ static void TabsContextMenu(TabsCtrl* tabsCtrl, VirtMouseEvent* ev) {
     if (!tabUnderMouse->ctrl) {
         MenuSetEnabled(popup, CmdSetTabColor, false);
     }
+    // Read Mode and Favorites tabs show no file
+    if (len(tabUnderMouse->filePath) == 0) {
+        MenuSetEnabled(popup, CmdDuplicateInNewWindow, false);
+        MenuSetEnabled(popup, CmdDuplicateInNewTab, false);
+    }
     // the save/discard items only make sense when the document has unsaved
     // changes (e.g. filled form fields, added annotations); otherwise remove
     // them, then clean up the separator they leave behind
