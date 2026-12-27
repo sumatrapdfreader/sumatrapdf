@@ -36,6 +36,7 @@
  */
 
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from "node:fs";
+import { glossaryPrompt } from "./helper/translation-glossary.ts";
 import { gLangs } from "./regenerate-translation-languages.ts";
 import { join, extname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -425,7 +426,7 @@ function clonePerLang(src: Map<string, Map<string, string>>): Map<string, Map<st
   return out;
 }
 
-function parseTranslations(d: string): ParsedTranslations {
+export function parseTranslations(d: string): ParsedTranslations {
   // d is full download (with header) or body-only; skip AppTranslator / sha1 lines
   const lines = d.split("\n");
   let start = 0;
@@ -524,7 +525,7 @@ const kHistoryRecordFields = 6; // t, time, user, lang, english, translation
 
 // GET /api/dltranshist returns the whole edits log, oldest first, so the
 // last edit of a (lang, english) pair wins
-async function downloadHistory(server: string, secret: string): Promise<ServerHistory> {
+export async function downloadHistory(server: string, secret: string): Promise<ServerHistory> {
   const timeStart = performance.now();
   const app = encodeURIComponent(APP_NAME);
   const uri = `${server}/api/dltranshist?app=${app}&size=0&secret=${encodeURIComponent(secret)}`;
@@ -1087,7 +1088,11 @@ const kAiBatchSize = 12;
 // (e.g. Chinese 按"取消" …). Models routinely emit invalid JSON for those.
 const kTransMarker = (i: number) => `<<<${i}>>>`;
 
-function buildTranslatePrompt(stringsToTranslate: string[], langCode: string): string {
+export function buildTranslatePrompt(
+  stringsToTranslate: string[],
+  langCode: string,
+  translations: Map<string, string>,
+): string {
   const n = stringsToTranslate.length;
   const targets: Record<string, string> = {
     my: "Malay (Bahasa Melayu, Latin script, not Burmese)",
@@ -1112,7 +1117,7 @@ Keep placeholders like %s, %d, %1 unchanged.
 Some strings have markup: in [text](target) translate only the text and keep (target) as is; keep (Kbd/...) and (Key/...) unchanged.
 Keep access-key ampersands if present (e.g. "&File" → localized with & before the hotkey letter).
 A string that starts with one of > @ # $ % & * = and a space (e.g. "& Thumbnails") is a command palette mode: keep that character and space at the start and translate the rest ("& Miniaturen").
-No markdown fences. No explanation before or after.
+${glossaryPrompt(langCode, stringsToTranslate, translations)}No markdown fences. No explanation before or after.
 
 Input:
 ${inputBlocks}
@@ -1267,9 +1272,14 @@ function translationInput(s: string): string {
   return s.startsWith("& ") ? s : s.replaceAll("&", "");
 }
 
-async function translateWithClaude(apiKey: string, strings: string[], langCode: string): Promise<Map<string, string>> {
+async function translateWithClaude(
+  apiKey: string,
+  strings: string[],
+  langCode: string,
+  translations: Map<string, string>,
+): Promise<Map<string, string>> {
   const stringsToTranslate = strings.map(translationInput);
-  const prompt = buildTranslatePrompt(stringsToTranslate, langCode);
+  const prompt = buildTranslatePrompt(stringsToTranslate, langCode, translations);
 
   const resp = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -1301,9 +1311,14 @@ async function translateWithClaude(apiKey: string, strings: string[], langCode: 
   return parseAiTranslations(text, strings, stringsToTranslate, langCode);
 }
 
-async function translateWithGrok(apiKey: string, strings: string[], langCode: string): Promise<Map<string, string>> {
+async function translateWithGrok(
+  apiKey: string,
+  strings: string[],
+  langCode: string,
+  translations: Map<string, string>,
+): Promise<Map<string, string>> {
   const stringsToTranslate = strings.map(translationInput);
-  const prompt = buildTranslatePrompt(stringsToTranslate, langCode);
+  const prompt = buildTranslatePrompt(stringsToTranslate, langCode, translations);
 
   const resp = await fetch("https://api.x.ai/v1/chat/completions", {
     method: "POST",
@@ -1340,20 +1355,21 @@ async function translateBatchWithRetry(
   apiKey: string,
   strings: string[],
   langCode: string,
+  translations: Map<string, string>,
 ): Promise<Map<string, string>> {
   if (strings.length === 0) return new Map();
   const run =
     ai === "grok"
-      ? () => translateWithGrok(apiKey, strings, langCode)
-      : () => translateWithClaude(apiKey, strings, langCode);
+      ? () => translateWithGrok(apiKey, strings, langCode, translations)
+      : () => translateWithClaude(apiKey, strings, langCode, translations);
   try {
     return await run();
   } catch (e) {
     if (strings.length <= 1) throw e;
     const mid = Math.ceil(strings.length / 2);
     console.log(`  retry ${langCode}: split batch of ${strings.length} → ${mid}+${strings.length - mid} (${e})`);
-    const left = await translateBatchWithRetry(ai, apiKey, strings.slice(0, mid), langCode);
-    const right = await translateBatchWithRetry(ai, apiKey, strings.slice(mid), langCode);
+    const left = await translateBatchWithRetry(ai, apiKey, strings.slice(0, mid), langCode, translations);
+    const right = await translateBatchWithRetry(ai, apiKey, strings.slice(mid), langCode, translations);
     for (const [k, v] of right) left.set(k, v);
     return left;
   }
@@ -1427,7 +1443,13 @@ async function fillMissingWithAiAndSubmit(
         `  translating ${batch.length} strings to ${lang} (${i + 1}-${Math.min(i + batch.length, currentMissing.length)} of ${currentMissing.length}) with ${args.ai}...`,
       );
       try {
-        const translated = await translateBatchWithRetry(args.ai, apiKey, batch, lang);
+        const translated = await translateBatchWithRetry(
+          args.ai,
+          apiKey,
+          batch,
+          lang,
+          pt.perLang.get(lang) ?? new Map(),
+        );
         if (translated.size === 0) {
           console.log(`  no translations returned for batch`);
           continue;

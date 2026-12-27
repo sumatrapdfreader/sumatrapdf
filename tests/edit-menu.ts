@@ -93,7 +93,7 @@ async function checkPdf(): Promise<void> {
       throw new Error(`${name}: a PDF has no Edit menu`);
     }
     // the submenus and the commands that were only in the palette
-    for (const t of ["Add Annotation", "Annotation", "Pages", "Bookmarks", "Document", "Insert Blank Page"]) {
+    for (const t of ["Add Annotation", "Annotations", "Pages", "Bookmarks", "Document", "Insert Blank Page"]) {
       row(rows, t);
     }
     for (const t of ["Undo", "Redo", "Save Changes", "Delete Annotation", "Add Comment..."]) {

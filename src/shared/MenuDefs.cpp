@@ -1245,7 +1245,7 @@ MenuDef menuDefEditAddAnnot[] = {
 };
 //] ACCESSKEY_GROUP Edit Menu (Add Annotation)
 
-//[ ACCESSKEY_GROUP Edit Menu (Annotation)
+//[ ACCESSKEY_GROUP Edit Menu (Annotations)
 // the selected annotation, and all of them
 MenuDef menuDefEditAnnot[] = {
     {TrN("&Edit Annotation Text"), CmdEditAnnotationText},
@@ -1265,7 +1265,7 @@ MenuDef menuDefEditAnnot[] = {
     {TrN("E&xport Annotations..."), CmdExportAnnotations},
     {{}, 0},
 };
-//] ACCESSKEY_GROUP Edit Menu (Annotation)
+//] ACCESSKEY_GROUP Edit Menu (Annotations)
 
 //[ ACCESSKEY_GROUP Edit Menu (Pages)
 MenuDef menuDefEditPages[] = {
@@ -1340,7 +1340,7 @@ MenuDef menuDefEdit[] = {
     {TrN("Find and Replace..."), CmdFindReplace},
     {StrL(kMenuSeparator), 0},
     {TrN("&Add Annotation"), menuDefEditAddAnnot},
-    {TrN("A&nnotation"), menuDefEditAnnot},
+    {TrN("A&nnotations"), menuDefEditAnnot},
     {StrL(kMenuSeparator), 0},
     {TrN("&Pages"), menuDefEditPages},
     {TrN("&Bookmarks"), menuDefEditBookmarks},

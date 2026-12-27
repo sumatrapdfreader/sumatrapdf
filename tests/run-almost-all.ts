@@ -506,6 +506,7 @@ import { testit as issue6136 } from "./issue-6136.ts";
 import { testit as issueTrimMargins } from "./issue-trim-margins.ts";
 import { testit as trimEmptyMarginsRestore } from "./trim-empty-margins-restore.ts";
 import { testit as transDlRetry } from "./trans-dl-retry.ts";
+import { testit as translationConsistency } from "./translation-consistency.ts";
 import { testit as trimTopBottom } from "./trim-top-bottom.ts";
 import { testit as editContent } from "./edit-content.ts";
 import { testit as trimDialog } from "./trim-dialog.ts";
@@ -1523,6 +1524,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-trim-margins", issueTrimMargins],
   ["trim-empty-margins-restore", trimEmptyMarginsRestore],
   ["trans-dl-retry", transDlRetry],
+  ["translation-consistency", translationConsistency],
   ["trim-top-bottom", trimTopBottom],
   ["edit-content", editContent],
   ["trim-dialog", trimDialog],
