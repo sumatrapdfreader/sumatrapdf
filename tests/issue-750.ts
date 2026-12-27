@@ -82,6 +82,49 @@ async function testTools(): Promise<void> {
     near(st, "scale", 1);
     if (!st.includes("unit=pt")) throw new Error(`issue-750: Reset scale kept the unit: ${st}`);
 
+    near(await measure(client, "preset", 4), "scale", 2.54 / 72);
+    near(await measure(client, "preset", 9), "scale", 4 / 72);
+    await measure(client, "reset");
+    for (const tool of ["polygon", "perimeter", "volume"]) {
+      await measure(client, tool);
+      if (tool === "volume") {
+        await measure(client, "depth", "0");
+        if (!(await measure(client, "click", 1, 100, 100)).includes("complete=1"))
+          throw new Error("accepted zero depth");
+        await measure(client, "depth", "3");
+      }
+      for (const [x, y] of [
+        [100, 100],
+        [200, 100],
+        [200, 150],
+        [100, 150],
+        [100, 100],
+      ] as const) {
+        st = await measure(client, "click", 1, x, y);
+      }
+      if (!st.includes("complete=1")) throw new Error("unclosed polygon: " + st);
+    }
+    await measure(client, "count");
+    await measure(client, "click", 1, 40, 40);
+    st = await measure(client, "click", 1, 70, 70);
+    if (count(st) !== 5) throw new Error("count points: " + st);
+    const csv = await measure(client, "csv");
+    for (const [tool, value] of [
+      ["polygon", 5000],
+      ["perimeter", 300],
+      ["volume", 15000],
+    ] as const) {
+      const row = csv.split("\n").find((r) => r.startsWith("1," + tool + ","));
+      near("value=" + row?.split(",")[2], "value", value);
+    }
+    if (!csv.includes(',"pt³",3') || csv.split("1,count,1").length !== 3) throw new Error("CSV: " + csv);
+    if (
+      count(await measure(client, "erase", 1, 40, 40)) !== 4 ||
+      count(await measure(client, "erase", 1, 150, 100)) !== 3
+    )
+      throw new Error("erase failed");
+    await measure(client, "clear");
+
     // Esc drops the measurement being clicked, then closes the tool
     const esc = async () => {
       if (USE_NG) {
@@ -169,6 +212,14 @@ export async function testit(): Promise<void> {
       }
     }
     if (red < 100) throw new Error(`issue-750: measurement overlay is missing (${red} red pixels)`);
+    await measure(client, "polygon");
+    for (const [x, y] of [
+      [50, 50],
+      [150, 50],
+      [150, 150],
+      [50, 50],
+    ] as const)
+      await measure(client, "click", 1, x, y);
     await measure(client, "length");
     await measure(client, "click", 1, 50, 50);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdGoToNextPage"]);
@@ -194,6 +245,9 @@ export async function testit(): Promise<void> {
     await reopened.client.request(ControlCommand.TestInvokeCommand, ["CmdMeasure"]);
     const state = await measure(reopened.client);
     near(state, "scale", 0.1);
+    if (count(state) !== 3) throw new Error("measurements not restored: " + state);
+    const restored = await measure(reopened.client, "csv");
+    if (!restored.includes("polygon,")) throw new Error("polygon not restored: " + restored);
     if (!state.includes("unit=m")) throw new Error(`issue-750: units not restored: ${state}`);
     await reopened.client.request(ControlCommand.TestInvokeCommand, ["CmdGoToHomePage"]);
     if (!(await measure(reopened.client)).includes("show=0"))

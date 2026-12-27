@@ -11,7 +11,12 @@ enum class MeasureTool {
     Radius,
     Guide,
     Calibrate,
+    Polygon,
+    Perimeter,
+    Volume,
+    Count,
 };
+constexpr int kMaxMeasurePoints = 128;
 
 constexpr double kPointsPerInch = 72;
 // how near (in screen pixels) a click must be to snap to a point or hit a measurement
@@ -26,7 +31,10 @@ static const Color kColGuide = MkRgb(120, 120, 120);
 struct Measurement {
     MeasureTool tool = MeasureTool::Length;
     int pageNo = 0;
-    PointF pts[3];
+    int n = 0;
+    int number = 0;
+    float depth = 1;
+    PointF pts[kMaxMeasurePoints];
 };
 
 // what the Measure window knows apart from its controls
@@ -34,6 +42,7 @@ struct MeasurementState {
     MeasureTool tool = MeasureTool::Length;
 
     Vec<Measurement> done;
+    int counts = 0;
     // the one being clicked: its first nPts points are set
     Measurement cur;
     int nPts = 0;
@@ -52,6 +61,13 @@ struct MeasurementState {
     Str unit;
 };
 
+bool IsPolygonTool(MeasureTool);
+void ListScalePresets(StrVec&);
+bool SetScalePreset(MeasurementState*, int index, double defaultScale);
+void LoadMeasurements(MeasurementState*, FileState*, int pages);
+void SaveMeasurements(MeasurementState*, FileState*);
+bool AddMeasurementPoint(MeasurementState*, int pageNo, PointF p, double tolerance, Str depth);
+TempStr MeasurementsCsvTemp(MeasurementState*);
 int PointsNeeded(MeasureTool tool);
 double Dist(PointF a, PointF b);
 bool Circle(PointF a, PointF b, PointF c, PointF* center, double* r);

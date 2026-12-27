@@ -324,6 +324,8 @@ struct FileState {
     Str layerStates;
     // unit name for calibrated measurements
     Str measurementUnit;
+    // finished measurements in page coordinates
+    Str measurements;
     // sha1 of the file's content, then its size and modification time when
     // hashed, to match SumatraPDF Web files
     Str contentSha1;
@@ -1686,7 +1688,7 @@ struct FieldInfo;
 struct StructInfo;
 extern const StructInfo gFavoriteInfo;
 extern const StructInfo gFileEBookUIInfo;
-extern const FieldInfo gFileStateFields[46];
+extern const FieldInfo gFileStateFields[47];
 extern StructInfo gFileStateInfo;
 extern const StructInfo gTabStateInfo;
 extern const StructInfo gSessionDataInfo;

@@ -1441,6 +1441,7 @@ const fileState: Field[] = [
   ).ver("3.7"),
   field("MeasurementScale", Float, 0, "calibrated measurement units per document coordinate; 0 uses points"),
   field("MeasurementUnit", Str, null, "unit name for calibrated measurements"),
+  field("Measurements", Str, null, "finished measurements in page coordinates"),
   field(
     "ContentSha1",
     Str,
@@ -1488,6 +1489,7 @@ const fileStateLayout = [
   "TabCol",
   "LayerStates",
   "MeasurementUnit",
+  "Measurements",
   "ContentSha1",
   "MeasurementScale",
   "OpenCount",

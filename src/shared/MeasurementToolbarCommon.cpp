@@ -6,6 +6,8 @@
 #include "gui/Dpi.h"
 #include "gui/UIModels.h"
 #include "Settings.h"
+#include "AppSettings.h"
+#include "Translations.h"
 #include "DisplayMode.h"
 #include "DocController.h"
 #include "EngineBase.h"
@@ -13,6 +15,8 @@
 #include "MeasurementToolbarCommon.h"
 
 int PointsNeeded(MeasureTool tool) {
+    if (IsPolygonTool(tool)) return kMaxMeasurePoints;
+    if (tool == MeasureTool::Count) return 1;
     return tool == MeasureTool::Radius ? 3 : 2;
 }
 
@@ -42,7 +46,7 @@ bool Circle(PointF a, PointF b, PointF c, PointF* center, double* r) {
 // the points of m that are set, with the cursor as the next one while it's
 // being clicked
 int MeasurementPoints(MeasurementState* bar, const Measurement& m, bool inProgress, PointF* pts) {
-    int n = PointsNeeded(m.tool);
+    int n = inProgress ? PointsNeeded(m.tool) : m.n;
     if (!inProgress) {
         for (int i = 0; i < n; i++) {
             pts[i] = m.pts[i];
@@ -142,9 +146,173 @@ bool EvalLength(Str text, double* out) {
     return true;
 }
 
+bool IsPolygonTool(MeasureTool tool) {
+    return tool == MeasureTool::Polygon || tool == MeasureTool::Perimeter || tool == MeasureTool::Volume;
+}
+
+struct ScalePreset {
+    const char* label;
+    double unitsPerInch;
+    const char* unit;
+};
+static const ScalePreset kScalePresets[] = {
+    {"1:10", 0.254, "m"},       {"1:20", 0.508, "m"},       {"1:50", 1.27, "m"},          {"1:100", 2.54, "m"},
+    {"1:200", 5.08, "m"},       {"1:500", 12.7, "m"},       {"1/16 in = 1 ft", 16, "ft"}, {"1/8 in = 1 ft", 8, "ft"},
+    {"1/4 in = 1 ft", 4, "ft"}, {"1/2 in = 1 ft", 2, "ft"}, {"1 in = 1 ft", 1, "ft"},
+};
+void ListScalePresets(StrVec& items) {
+    items.Append(Tr("Current scale"));
+    for (auto& preset : kScalePresets) items.Append(Str(preset.label));
+}
+bool SetScalePreset(MeasurementState* bar, int index, double defaultScale) {
+    if (index < 1 || index > dimofi(kScalePresets)) return false;
+    auto& preset = kScalePresets[index - 1];
+    bar->scale = defaultScale * preset.unitsPerInch / kPointsPerInch;
+    str::ReplaceWithCopy(&bar->unit, Str(preset.unit));
+    return true;
+}
+
+static double PolygonValue(MeasureTool tool, const PointF* pts, int n, double scale, double depth) {
+    double sum = 0;
+    for (int i = 0; i < n; i++) {
+        PointF a = pts[i], b = pts[(i + 1) % n];
+        if (tool == MeasureTool::Perimeter)
+            sum += Dist(a, b);
+        else
+            sum += (double)a.x * b.y - (double)a.y * b.x;
+    }
+    if (tool == MeasureTool::Perimeter) return sum * scale;
+    return fabs(sum) * 0.5 * scale * scale * (tool == MeasureTool::Volume ? depth : 1);
+}
+
+// Close a polygon by clicking its first vertex. A depth belongs to the
+// footprint being drawn, so subsequent edits don't change completed volumes.
+bool AddMeasurementPoint(MeasurementState* bar, int pageNo, PointF p, double tolerance, Str depth) {
+    Measurement& m = bar->cur;
+    if (!bar->nPts) {
+        m = {};
+        m.tool = bar->tool;
+        m.pageNo = pageNo;
+        if (m.tool == MeasureTool::Volume) {
+            double d = 0;
+            if (!EvalLength(depth, &d) || !isfinite(d) || d <= 0 || d > FLT_MAX || (float)d == 0) return false;
+            m.depth = (float)d;
+        }
+    }
+    bool close = IsPolygonTool(m.tool) && bar->nPts >= 3 && Dist(m.pts[0], p) <= tolerance;
+    if (!close) m.pts[bar->nPts++] = p;
+    bar->hover = p;
+    bar->haveHover = true;
+    if (!close && bar->nPts < PointsNeeded(m.tool)) return true;
+    m.n = bar->nPts;
+    bar->nPts = 0;
+    if (m.tool == MeasureTool::Calibrate) {
+        bar->calib = m;
+        bar->haveCalib = true;
+    } else {
+        if (m.tool == MeasureTool::Count) m.number = ++bar->counts;
+        VecAppend(bar->done, m);
+    }
+    return true;
+}
+
+// One record per finished measurement. Only store page coordinates, so a
+// changed calibration recalculates all the labels consistently.
+void SaveMeasurements(MeasurementState* bar, FileState* fs) {
+    if (!fs) return;
+    str::Builder out;
+    for (auto& m : bar->done) {
+        if (len(out)) out.AppendChar(';');
+        out.Append(fmt("%d,%d,%.9g", m.pageNo, (int)m.tool, m.depth));
+        for (int i = 0; i < m.n; i++) out.Append(fmt(" %.9g,%.9g", m.pts[i].x, m.pts[i].y));
+    }
+    str::ReplaceWithCopy(&fs->measurements, ToStr(out));
+    ScheduleSaveSettings();
+}
+
+void LoadMeasurements(MeasurementState* bar, FileState* fs, int pages) {
+    if (!fs || !len(fs->measurements)) return;
+    StrVec records;
+    Split(&records, fs->measurements, StrL(";"), true);
+    for (Str record : records) {
+        StrVec fields;
+        Split(&fields, record, StrL(" "), true);
+        int n = len(fields) - 1;
+        if (n < 1 || n > kMaxMeasurePoints) continue;
+        Measurement m;
+        int tool = 0;
+        if (str::IsNull(str::Parse(fields[0], "%d,%d,%f%$", &m.pageNo, &tool, &m.depth)) || m.pageNo < 1 ||
+            m.pageNo > pages || tool < 0 || tool > (int)MeasureTool::Count || tool == (int)MeasureTool::Calibrate ||
+            !isfinite(m.depth) || m.depth <= 0)
+            continue;
+        m.tool = (MeasureTool)tool;
+        if (IsPolygonTool(m.tool) ? n < 3 : n != PointsNeeded(m.tool)) continue;
+        for (int i = 0; i < n; i++) {
+            auto& p = m.pts[i];
+            if (str::IsNull(str::Parse(fields[i + 1], "%f,%f%$", &p.x, &p.y)) || !isfinite(p.x) || !isfinite(p.y) ||
+                fabs(p.x) > 1e8 || fabs(p.y) > 1e8)
+                break;
+            m.n++;
+        }
+        if (m.n != n) continue;
+        if (m.tool == MeasureTool::Count) m.number = ++bar->counts;
+        VecAppend(bar->done, m);
+    }
+}
+
+TempStr MeasurementsCsvTemp(MeasurementState* bar) {
+    str::Builder out;
+    out.Append(StrL("\xEF\xBB\xBFpage,type,value,unit,depth\r\n"));
+    double s = bar->scale;
+    const char* names[] = {"length", "area", "radius", "guide", "calibrate", "polygon", "perimeter", "volume", "count"};
+    for (auto& m : bar->done) {
+        out.Append(fmt("%d,%s,", m.pageNo, Str(names[(int)m.tool])));
+        if (m.tool == MeasureTool::Count) {
+            out.Append(StrL("1,,\r\n"));
+            continue;
+        }
+        auto* p = m.pts;
+        double v = 0;
+        if (IsPolygonTool(m.tool))
+            v = PolygonValue(m.tool, p, m.n, s, m.depth);
+        else if (m.tool == MeasureTool::Length)
+            v = Dist(p[0], p[1]) * s;
+        else if (m.tool == MeasureTool::Area)
+            v = fabs((double)(p[1].x - p[0].x) * (p[1].y - p[0].y)) * s * s;
+        else {
+            PointF center;
+            if (m.tool == MeasureTool::Guide || !Circle(p[0], p[1], p[2], &center, &v)) {
+                out.Append(StrL(",,\r\n"));
+                continue;
+            }
+            v *= s;
+        }
+        out.Append(fmt("%.9g,\"", v));
+        Str unit = bar->unit;
+        str::TrimWsBoth(unit);
+        if (len(unit) && strchr("=+-@", unit.s[0])) out.AppendChar('\'');
+        out.Append(str::ReplaceTemp(unit, StrL("\""), StrL("\"\"")));
+        if (m.tool == MeasureTool::Area || m.tool == MeasureTool::Polygon) out.Append(StrL("\xC2\xB2"));
+        if (m.tool == MeasureTool::Volume) out.Append(StrL("\xC2\xB3"));
+        out.Append(StrL("\","));
+        if (m.tool == MeasureTool::Volume) out.Append(fmt("%.9g", m.depth));
+        out.Append(StrL("\r\n"));
+    }
+    return str::DupTemp(ToStr(out));
+}
+
 TempStr MeasurementTextTemp(MeasurementState* bar, const Measurement& m, int n, const PointF* pts) {
     double s = bar->scale;
     Str u = bar->unit;
+    if (m.tool == MeasureTool::Count) return fmt("#%d", m.number);
+    if (IsPolygonTool(m.tool)) {
+        if (n < 3) return {};
+        double v = PolygonValue(m.tool, pts, n, s, m.depth);
+        const char* suffix = m.tool == MeasureTool::Volume    ? "\xC2\xB3"
+                             : m.tool == MeasureTool::Polygon ? "\xC2\xB2"
+                                                              : "";
+        return fmt("%.5g %s%s", v, u, Str(suffix));
+    }
     // nothing to say yet about a measurement whose points are the same
     if (n < 2 || Dist(pts[0], pts[1]) <= 0) {
         return {};
@@ -169,7 +337,7 @@ TempStr MeasurementTextTemp(MeasurementState* bar, const Measurement& m, int n, 
             }
             return fmt("R %.4g %s", r * s, u);
         }
-        case MeasureTool::Guide:
+        default:
             return {};
     }
     return {};
@@ -199,6 +367,12 @@ static double DistToSegment(PointF p, PointF a, PointF b) {
 // how far p is from what m draws
 static double DistToMeasurement(PointF p, const Measurement& m) {
     const PointF* q = m.pts;
+    if (m.tool == MeasureTool::Count) return Dist(p, q[0]);
+    if (IsPolygonTool(m.tool)) {
+        double nearest = DBL_MAX;
+        for (int i = 0; i < m.n; i++) nearest = std::min(nearest, DistToSegment(p, q[i], q[(i + 1) % m.n]));
+        return nearest;
+    }
     switch (m.tool) {
         case MeasureTool::Area: {
             PointF c1(q[1].x, q[0].y);
@@ -250,6 +424,9 @@ bool EraseAt(MeasurementState* bar, DisplayModel* dm, int pageNo, Point pt) {
         return false;
     }
     VecRemoveAt(bar->done, found);
+    bar->counts = 0;
+    for (auto& m : bar->done)
+        if (m.tool == MeasureTool::Count) m.number = ++bar->counts;
     return true;
 }
 
@@ -270,7 +447,7 @@ TempStr MeasurementTestStateTemp(MeasurementState* bar) {
     double lengthV = 0, area = 0, radius = 0;
     int page = 0;
     if (m) {
-        PointF pts[3];
+        PointF pts[kMaxMeasurePoints];
         int n = MeasurementPoints(bar, *m, inProgress, pts);
         page = m->pageNo;
         if (n >= 2) {

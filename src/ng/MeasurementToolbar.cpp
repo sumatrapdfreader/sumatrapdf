@@ -54,7 +54,7 @@ constexpr float kLabelFontPx = 12;
 struct MeasurementToolbar : MeasurementState {
     MainWindow* win = nullptr;
     ToolWindow* tw = nullptr;
-    DialogSelect mode;
+    DialogSelect mode, preset;
     gp::InputState* knownLength = nullptr;
     gp::InputState* unitEdit = nullptr;
     bool snap = true;
@@ -70,6 +70,7 @@ struct MeasurementToolbar : MeasurementState {
         str::Free(result);
     }
     void SetMode();
+    void ChoosePreset();
     void Update();
     void Calibrate();
     void Clear();
@@ -81,6 +82,7 @@ struct MeasurementToolbar : MeasurementState {
 struct MeasureView {
     static void OnSnap(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnApply(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
+    static void OnExport(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnClear(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnReset(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnClose(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*);
@@ -117,10 +119,12 @@ void MeasurementToolbar::SaveScale() {
 }
 
 void MeasurementToolbar::Update() {
-    applyEnabled = haveCalib && Dist(calib.pts[0], calib.pts[1]) > 0;
-    PointF pts[3];
+    applyEnabled = tool == MeasureTool::Calibrate && haveCalib && Dist(calib.pts[0], calib.pts[1]) > 0;
+    PointF pts[kMaxMeasurePoints];
     TempStr text;
-    if (nPts > 0) {
+    if (tool == MeasureTool::Count) {
+        text = fmt(Tr("Count: %d").s, counts);
+    } else if (nPts > 0) {
         int n = MeasurementPoints(this, cur, true, pts);
         text = MeasurementTextTemp(this, cur, n, pts);
     } else if (tool == MeasureTool::Calibrate && haveCalib) {
@@ -132,7 +136,12 @@ void MeasurementToolbar::Update() {
     }
     str::ReplaceWithCopy(&result, len(text) > 0 ? Str(text) : Str(fmt(Tr("Units: %s").s, unit)));
 
-    if (nPts == 0) {
+    if (IsPolygonTool(tool)) {
+        status = tool == MeasureTool::Volume && nPts == 0 ? Tr("Enter depth in current units, then click the corners.")
+                                                          : Tr("Click corners, then the first point to close.");
+    } else if (tool == MeasureTool::Count) {
+        status = Tr("Click each item to count it. Ctrl+click removes it.");
+    } else if (nPts == 0) {
         status = tool == MeasureTool::Calibrate && haveCalib
                      ? Tr("Enter the known length and units, then apply.")
                      : Tr("Click the start point. Ctrl+click deletes a measurement.");
@@ -151,6 +160,14 @@ void MeasurementToolbar::Update() {
     if (win) {
         AppShellInvalidate(win);
     }
+}
+
+void MeasurementToolbar::ChoosePreset() {
+    if (!SetScalePreset(this, preset.sel, DefaultScale())) return;
+    gp::InputSetValue(unitEdit, ToGpui(unit));
+    preset.SetSel(win->gpuiWin->app, 0);
+    SaveScale();
+    Update();
 }
 
 void MeasurementToolbar::SetMode() {
@@ -192,6 +209,8 @@ void MeasurementToolbar::Calibrate() {
 
 void MeasurementToolbar::Clear() {
     VecReset(done);
+    counts = 0;
+    SaveMeasurements(this, FileHistoryFindByPath(win->CurrentTab()->filePath));
     haveCalib = false;
     nPts = 0;
     Update();
@@ -216,6 +235,11 @@ void MeasureView::OnApply(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*) {
     if (gMeasure) {
         gMeasure->Calibrate();
     }
+    gp::Notify(cx);
+}
+
+void MeasureView::OnExport(MeasureView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    if (gMeasure) SaveDataToFile(gMeasure->win, StrL("measurements.csv"), MeasurementsCsvTemp(gMeasure));
     gp::Notify(cx);
 }
 
@@ -271,12 +295,14 @@ static gp::El* MeasureBuild(MainWindow* win, gp::Ctx* cx) {
     if (bar->mode.PollChanged(cx->app)) {
         bar->SetMode();
     }
+    if (bar->preset.PollChanged(cx->app)) bar->ChoosePreset();
     bool calibrating = bar->tool == MeasureTool::Calibrate;
     Color colEdge = ThemeEdgeColor();
 
-    Str toolLabel = Tr("Tool:"), lengthLabel = Tr("Known length:"), unitsLabel = Tr("Units:");
+    Str toolLabel = Tr("Tool:"), lengthLabel = bar->tool == MeasureTool::Volume ? Tr("Depth:") : Tr("Known length:"),
+        unitsLabel = Tr("Units:");
     float labelDx = 0;
-    for (Str l : {toolLabel, lengthLabel, unitsLabel}) {
+    for (Str l : {toolLabel, lengthLabel, unitsLabel, Tr("Scale:")}) {
         labelDx = std::max(labelDx, DlgFieldLabelDx(cx, l));
     }
     auto row = [&](Str label, gp::El* ctrl) {
@@ -286,13 +312,16 @@ static gp::El* MeasureBuild(MainWindow* win, gp::Ctx* cx) {
         return gp::Div(cx->a)
             ->W(kMeasureEditDx)
             ->Shrink0()
-            ->Child(DlgUnderlineInput(cx, id, st, kToolDlgTextFontPx, colEdge, false, !calibrating));
+            ->Child(DlgUnderlineInput(cx, id, st, kToolDlgTextFontPx, colEdge, false,
+                                      !calibrating && !(bar->tool == MeasureTool::Volume && st == bar->knownLength)));
     };
 
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill);
     gp::El* fields = DlgSection(cx);
     fields->Child(
         row(toolLabel, gp::Div(cx->a)->Flex1()->MinW(0)->Child(bar->mode.Build(cx, StrL("measure-tool"), gp::kFill))));
+    fields->Child(row(Tr("Scale:"), gp::Div(cx->a)->Flex1()->MinW(0)->Child(
+                                        bar->preset.Build(cx, StrL("measure-scale"), gp::kFill))));
     fields->Child(row(lengthLabel, edit(GStrL("measure-length"), bar->knownLength)));
     fields->Child(row(unitsLabel, edit(GStrL("measure-unit"), bar->unitEdit)));
     fields->Child(DlgFieldRow(cx)->Child(DlgCheck(cx, StrL("measure-snap"), Tr("&Snap to lines in the drawing"),
@@ -306,6 +335,8 @@ static gp::El* MeasureBuild(MainWindow* win, gp::Ctx* cx) {
     buttons->Child(MeasureButton(cx, GStrL("measure-reset"), Tr("Reset scale"),
                                  gp::ListenTo(gMeasureView, &MeasureView::OnReset), bar->resetEnabled));
     fields->Child(buttons);
+    fields->Child(MeasureButton(cx, GStrL("measure-csv"), Tr("Export CSV..."),
+                                gp::ListenTo(gMeasureView, &MeasureView::OnExport), len(bar->done) > 0));
 
     Color colText = ThemeWindowTextColor();
     fields->Child(gp::TextEl(cx->a, GpuiDup(cx->a, bar->result))->Font(kToolDlgQueryFontPx)->Fg(ToGpui(colText)));
@@ -333,6 +364,7 @@ static void DeleteMeasurementToolbar(MeasurementToolbar* bar) {
         delete e;
     }
     bar->mode.Free();
+    bar->preset.Free();
     delete bar;
 }
 
@@ -362,6 +394,10 @@ void ToggleMeasurement(MainWindow* win) {
     bar->unitEdit = new gp::InputState();
     bar->unitEdit->focus = gp::FocusHandleNew(app);
     gp::InputSetValue(bar->knownLength, ToGpui(StrL("1")));
+    bar->preset.Init(app);
+    StrVec presets;
+    ListScalePresets(presets);
+    bar->preset.SetItems(presets, 0);
     bar->mode.Init(app);
     // in MeasureTool order
     StrVec items;
@@ -370,11 +406,16 @@ void ToggleMeasurement(MainWindow* win) {
     items.Append(Tr("Radius"));
     items.Append(Tr("Guide line"));
     items.Append(Tr("Calibrate"));
+    items.Append(Tr("Polygon area"));
+    items.Append(Tr("Perimeter"));
+    items.Append(Tr("Volume"));
+    items.Append(Tr("Count"));
     bar->mode.SetItems(items, (int)bar->tool);
 
     bar->scale = bar->DefaultScale();
     str::ReplaceWithCopy(&bar->unit, StrL("pt"));
     FileState* fs = FileHistoryFindByPath(win->CurrentTab()->filePath);
+    LoadMeasurements(bar, fs, win->AsFixed()->PageCount());
     if (fs && isfinite(fs->measurementScale) && fs->measurementScale > 0 && len(fs->measurementUnit) > 0) {
         bar->scale = fs->measurementScale;
         str::ReplaceWithCopy(&bar->unit, fs->measurementUnit);
@@ -471,7 +512,7 @@ bool MeasurementOnClick(MainWindow* win, Point pt, bool ctrl) {
     }
     FocusFrame(win);
     if (ctrl) {
-        EraseAt(bar, dm, pageNo, pt);
+        if (EraseAt(bar, dm, pageNo, pt)) SaveMeasurements(bar, FileHistoryFindByPath(win->CurrentTab()->filePath));
         bar->Update();
         return true;
     }
@@ -481,23 +522,14 @@ bool MeasurementOnClick(MainWindow* win, Point pt, bool ctrl) {
     }
     PointF p = SnappedPoint(bar, dm, pageNo, pt);
     bar->lastPt = p;
-    if (bar->nPts == 0) {
-        bar->cur = {};
-        bar->cur.tool = bar->tool;
-        bar->cur.pageNo = pageNo;
+    Str depth = InputTextTemp(bar->knownLength);
+    if (!AddMeasurementPoint(bar, pageNo, p, ScreenToPageDist(dm, pageNo, pt, DpiScale(kSnapPx)), depth)) {
+        bar->status = Tr("Enter a positive depth.");
+        if (bar->tw) ToolWindowInvalidate(bar->tw);
+        return true;
     }
-    bar->cur.pts[bar->nPts++] = p;
-    bar->hover = p;
-    bar->haveHover = true;
-    if (bar->nPts == PointsNeeded(bar->tool)) {
-        if (bar->tool == MeasureTool::Calibrate) {
-            bar->calib = bar->cur;
-            bar->haveCalib = true;
-        } else {
-            VecAppend(bar->done, bar->cur);
-        }
-        bar->nPts = 0;
-    }
+    if (!bar->nPts && bar->tool != MeasureTool::Calibrate)
+        SaveMeasurements(bar, FileHistoryFindByPath(win->CurrentTab()->filePath));
     bar->Update();
     return true;
 }
@@ -563,13 +595,19 @@ static Color WithAlpha(Color col, u8 alpha) {
 
 static void PaintOne(MeasurementToolbar* bar, DisplayModel* dm, gp::PaintCtx* ctx, const Measurement& m,
                      bool inProgress) {
-    PointF pts[3];
+    PointF pts[kMaxMeasurePoints];
     int n = MeasurementPoints(bar, m, inProgress, pts);
     int pageNo = m.pageNo;
     float w = (float)DpiScale(2);
     auto toScreen = [&](PointF p) { return dm->CvtToScreen(pageNo, p); };
     for (int i = 0; i < n; i++) {
         DrawCross(dm, ctx, pageNo, pts[i]);
+    }
+    if (m.tool == MeasureTool::Count && n) {
+        Point at = toScreen(pts[0]);
+        at.y -= DpiScale(14);
+        DrawLabel(ctx, MeasurementTextTemp(bar, m, n, pts), at);
+        return;
     }
     if (n < 2) {
         return;
@@ -578,6 +616,16 @@ static void PaintOne(MeasurementToolbar* bar, DisplayModel* dm, gp::PaintCtx* ct
     Point b = toScreen(pts[1]);
     TempStr text = MeasurementTextTemp(bar, m, n, pts);
     switch (m.tool) {
+        case MeasureTool::Count:
+            break;
+        case MeasureTool::Polygon:
+        case MeasureTool::Perimeter:
+        case MeasureTool::Volume:
+            for (int i = 0; i < n; i++) {
+                CanvasDrawLine(ctx, toScreen(pts[i]), toScreen(pts[(i + 1) % n]), kColMeasure, w);
+            }
+            if (len(text)) DrawLabel(ctx, text, Point{(a.x + b.x) / 2, (a.y + b.y) / 2 - DpiScale(14)});
+            break;
         case MeasureTool::Length:
         case MeasureTool::Calibrate:
             CanvasDrawLine(ctx, a, b, kColMeasure, w);
@@ -687,6 +735,13 @@ TempStr TestMeasurement(MainWindow* win, Str action, int pageNo, PointF pt, Str 
             CanvasSetKeyModifiers(false, false, false);
             DocCanvasClick(win, p.x, p.y);
         }
+    } else if (str::Eq(action, StrL("csv"))) {
+        return MeasurementsCsvTemp(bar);
+    } else if (str::Eq(action, StrL("depth"))) {
+        gp::InputSetValue(bar->knownLength, ToGpui(length));
+    } else if (str::Eq(action, StrL("preset"))) {
+        bar->preset.SetSel(win->gpuiWin->app, pageNo);
+        bar->ChoosePreset();
     } else if (str::Eq(action, StrL("apply"))) {
         gp::InputSetValue(bar->knownLength, ToGpui(length));
         gp::InputSetValue(bar->unitEdit, ToGpui(unit));
@@ -702,7 +757,8 @@ TempStr TestMeasurement(MainWindow* win, Str action, int pageNo, PointF pt, Str 
         }
     } else if (!str::Eq(action, StrL("state"))) {
         MeasureTool tool = MeasureTool::Length;
-        const char* names[] = {"length", "area", "radius", "guide", "calibrate"};
+        const char* names[] = {"length",  "area",      "radius", "guide", "calibrate",
+                               "polygon", "perimeter", "volume", "count"};
         for (int i = 0; i < dimofi(names); i++) {
             if (str::Eq(action, Str(names[i]))) {
                 tool = (MeasureTool)i;
