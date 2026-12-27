@@ -12,7 +12,23 @@ function makeTestDocument() {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
   for (let i = 1; i <= 5; i++) {
-    const text = "BT /F1 14 Tf 50 700 Td (Sheet" + i + " Draft Draft) Tj 0 -35 Td (DRAFT Drafting) Tj ET\n";
+    const samples =
+      i === 5
+        ? [
+            "Contact: test+tag@example.org.",
+            "Phone: +1 \\(415\\) 555-0123",
+            "IBAN: DE89370400440532013000",
+            "Invalid: DE88370400440532013000",
+            "Card: 4111-1111-1111-1111",
+            "Invalid: 4111-1111-1111-1112",
+          ]
+        : [];
+    const text =
+      "BT /F1 14 Tf 50 700 Td (Sheet" +
+      i +
+      " Draft Draft) Tj 0 -35 Td (DRAFT Drafting) Tj" +
+      samples.map((s) => " 0 -25 Td (" + s + ") Tj").join("") +
+      " ET\n";
     objs.push(
       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] " +
         (i === 1 ? "/Annots [14 0 R 15 0 R]" : "") +
@@ -70,6 +86,12 @@ export async function testit(): Promise<void> {
     await command("Undo");
     assert.equal(await page(1), original);
     assert.doesNotMatch(await page(2), /Final/);
+    for (const mode of [4, 5, 6, 7]) {
+      assert.match(await tool("FindRedact", ["", "5", mode, 2]), /text: 1$/);
+      assert.match(await tool("FindRedact", ["ignored", "5", mode, 0], "", "next"), /1 of 1, page 5/);
+      assert.match(await tool("FindRedact", ["", "5", mode, 1]), /marks added: 1/);
+      await command("Undo");
+    }
     const interleaved = tmpPath("duplex.pdf");
     await tool("PdfInterleave", ["1-5", 0, 1], interleaved);
     assert.deepEqual(extractPageText(interleaved).match(/Sheet\d/g), [

@@ -14,7 +14,15 @@ struct PdfTextMatch {
     int start, end;
 };
 void FindPdfLineMatches(Str line, Str text, bool matchCase, bool whole, Vec<PdfTextMatch>&);
-void FindTextBoxes(EngineBase*, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>&, bool whole = false);
+enum class SearchPattern {
+    Literal,
+    Email,
+    Phone,
+    Iban,
+    Card
+};
+void FindTextBoxes(EngineBase*, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>&, bool whole = false,
+                   SearchPattern pattern = SearchPattern::Literal);
 #if !OS_WASM
 void StartWindowMcp(Str document);
 

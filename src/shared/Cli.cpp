@@ -3023,19 +3023,109 @@ void FindPdfLineMatches(Str line, Str text, bool matchCase, bool whole, Vec<PdfT
     }
 }
 
+// Match a single candidate on a line. Keep offsets in codepoints so the
+// preview, redaction boxes and subsequent verification use the same spans.
+static int SensitiveMatchLength(const Vec<u32>& s, int start, SearchPattern pattern) {
+    auto at = [&](int i) -> int {
+        int pos = start + i;
+        return pos >= 0 && pos < len(s) ? (int)s[pos] : 0;
+    };
+    auto digit = [](int c) { return c >= '0' && c <= '9'; };
+    auto alpha = [](int c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+    auto space = [](int c) { return c == ' ' || c == 0xa0 || c == 0x202f; };
+    int i = 0;
+    if (pattern == SearchPattern::Email) {
+        auto local = [&](int c) { return alpha(c) || digit(c) || (c > 0 && c < 128 && strchr("._%+-'", c)); };
+        if (local(at(-1)) || !local(at(0))) return 0;
+        while (local(at(i))) i++;
+        if (at(i++) != '@') return 0;
+        int labels = 0;
+        int last = i;
+        do {
+            if (labels) i++;
+            last = i;
+            if (!alpha(at(i)) && !digit(at(i))) return 0;
+            while (alpha(at(i)) || digit(at(i)) || at(i) == '-') i++;
+            if (at(i - 1) == '-') return 0;
+            labels++;
+        } while (at(i) == '.' && (alpha(at(i + 1)) || digit(at(i + 1))));
+        return labels >= 2 && i - last >= 2 ? i : 0;
+    }
+    if (IsWordChar(at(-1))) return 0;
+    if (pattern == SearchPattern::Iban) {
+        if (!alpha(at(0)) || !alpha(at(1)) || !digit(at(2)) || !digit(at(3))) return 0;
+        // Move the country code and check digits to the end for MOD 97.
+        auto append = [&](int rem, int c) {
+            return (digit(c) ? rem * 10 + c - '0' : rem * 100 + (c | 32) - 'a' + 10) % 97;
+        };
+        int rem = 0, end = 0;
+        i = 4;
+        for (int n = 5; n <= 34; n++) {
+            if (space(at(i)) || at(i) == '-') i++;
+            if (!alpha(at(i)) && !digit(at(i))) break;
+            rem = append(rem, at(i++));
+            if (n < 15 || IsWordChar(at(i))) continue;
+            int check = rem;
+            for (int j = 0; j < 4; j++) check = append(check, at(j));
+            if (check == 1) end = i;
+        }
+        return end;
+    }
+    // Never recognize the tail of a longer grouped number.
+    if ((space(at(-1)) || at(-1) == '-' || at(-1) == '.') && digit(at(-2)) && digit(at(0))) return 0;
+    if (pattern == SearchPattern::Card) {
+        int digits[19];
+        int n = 0;
+        while (digit(at(i))) {
+            if (n == 19) return 0;
+            digits[n++] = at(i++) - '0';
+            if ((space(at(i)) || at(i) == '-') && digit(at(i + 1))) i++;
+        }
+        if (n < 13 || IsWordChar(at(i))) return 0;
+        int sum = 0;
+        for (int j = n - 1; j >= 0; j--) {
+            int d = digits[j];
+            if ((n - j) % 2 == 0) d *= 2;
+            sum += d > 9 ? d - 9 : d;
+        }
+        return sum && sum % 10 == 0 ? i : 0;
+    }
+    if (at(i) == '+') i++;
+    if (at(i) != '(' && !digit(at(i))) return 0;
+    int n = 0, end = 0;
+    bool paren = false;
+    for (; i < 40; i++) {
+        int c = at(i);
+        if (digit(c)) {
+            n++;
+            end = i + 1;
+        } else if (c == '(' && !paren && digit(at(i + 1))) {
+            paren = true;
+        } else if (c == ')' && paren) {
+            paren = false;
+        } else if (!space(c) && c != '-' && c != '.')
+            break;
+    }
+    return n >= 7 && n <= 15 && !IsWordChar(at(end)) ? end : 0;
+}
+
 // the boxes of every place `text` is on a page, a box per line it is on
-void FindTextBoxes(EngineBase* engine, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>& out, bool whole) {
+void FindTextBoxes(EngineBase* engine, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>& out, bool whole,
+                   SearchPattern pattern) {
     PageText pt = engine->ExtractPageText(pageNo);
     Codepoints t, q;
     DecodeText(pt.text, t);
     DecodeText(text, q);
     int n = len(t.cps), nq = len(q.cps);
-    for (int i = 0; nq > 0 && i + nq <= n && pt.coords; i++) {
-        if (!PdfTextMatches(t, q, i, matchCase, whole)) {
+    for (int i = 0; i < n; i++) {
+        if (pattern != SearchPattern::Literal) {
+            nq = SensitiveMatchLength(t.cps, i, pattern);
+            if (!nq) continue;
+        } else if (!nq || i + nq > n || !PdfTextMatches(t, q, i, matchCase, whole)) {
             continue;
         }
         auto* rects = new Vec<RectF>();
-        for (int j = i; j < i + nq && j < pt.nCodepoints; j++) {
+        for (int j = i; pt.coords && j < i + nq && j < pt.nCodepoints; j++) {
             Rect c = pt.coords[j];
             if (c.IsEmpty()) {
                 continue;

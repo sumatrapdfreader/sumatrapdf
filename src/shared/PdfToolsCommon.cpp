@@ -1783,6 +1783,10 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         Add(matchMode, Tr("Match"));
         for (Str label : {Tr("Any case"), Tr("Match case"), Tr("Whole words"), Tr("Whole words, match case")})
             matchMode.choices.Append(label);
+        if (cmd == CmdFindRedact) {
+            for (Str label : {Tr("Email addresses"), Tr("Phone numbers"), Tr("IBANs"), Tr("Credit card numbers")})
+                matchMode.choices.Append(label);
+        }
         matchMode.sel = (win->findMatchCase ? 1 : 0) + (win->findMatchWholeWord ? 2 : 0);
         Add(scope, Tr("Apply to"));
         scope.choices.Append(Tr("Selected match"));
@@ -1946,7 +1950,10 @@ void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
     }
     if (!IsSearch()) return;
     Vec<int> selected;
-    if (!len(query.text) || !ParseDeletePages(pages.text, engine->PageCount(), selected)) return;
+    SearchPattern pattern = matchMode.sel >= 4 ? (SearchPattern)(matchMode.sel - 3) : SearchPattern::Literal;
+    if ((!len(query.text) && pattern == SearchPattern::Literal) ||
+        !ParseDeletePages(pages.text, engine->PageCount(), selected))
+        return;
     AbortFinding(win, true);
     if (!str::Eq(lastQuery, query.text) || !str::Eq(lastRange, pages.text) || lastMode != matchMode.sel) {
         str::ReplaceWithCopy(&lastQuery, query.text);
@@ -1982,7 +1989,7 @@ void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
         EngineMupdfBeginOperation(engine, redact ? "Mark search results" : "Replace text");
     }
     for (int page : selected) {
-        if (check) {
+        if (check && pattern == SearchPattern::Literal) {
             // Verification counts extractable text even if a glyph has no box.
             PageText text = engine->ExtractPageText(page);
             Vec<PdfTextMatch> matches;
@@ -1993,7 +2000,7 @@ void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
         }
         if (redact) {
             Vec<Vec<RectF>*> places;
-            FindTextBoxes(engine, page, query.text, matchCase, places, whole);
+            FindTextBoxes(engine, page, query.text, matchCase, places, whole, pattern);
             defer {
                 DeleteVecMembers(places);
             };
@@ -2097,6 +2104,7 @@ Str PdfLayoutForm::Hint() const {
     if (cmdId == CmdUseAnnotationPreset) return Tr("Start a new annotation with this style.");
     if (cmdId == CmdReviewAnnotations) return Tr("Export Annotations uses this order and status filter.");
     if (cmdId == CmdFindReplace) return Tr("Editable PDF lines only. Empty replacement deletes text.");
+    if (cmdId == CmdFindRedact && matchMode.sel >= 4) return Tr("Pattern ignores Find text. Review each match.");
     if (cmdId == CmdFindRedact) return Tr("Review the marks before applying redactions.");
     if (cmdId == CmdPdfEditPageLabels || cmdId == CmdPdfInterleave) return preview;
     if (encrypted && (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet)) {
@@ -2214,7 +2222,7 @@ Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save
         return {};
     }
     if (IsSearch()) {
-        if (!len(query.text)) return Tr("Enter text to find.");
+        if (!len(query.text) && matchMode.sel < 4) return Tr("Enter text to find.");
         if (!ParsePdfRange(pages.text, pageCount, nullptr)) return Tr("Invalid page range.");
         return {};
     }
