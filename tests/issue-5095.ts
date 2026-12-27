@@ -153,7 +153,15 @@ export async function testit(): Promise<void> {
     }
   }
   // optional buttons: not in the standard layout, on the toolbar when listed
-  const optionalCmds = ["CmdGoToPrevChapter", "CmdGoToNextChapter", "CmdToggleSidebar"];
+  const optionalCmds = [
+    "CmdGoToPrevChapter",
+    "CmdGoToNextChapter",
+    "CmdToggleSidebar",
+    "CmdAllTools",
+    "CmdFindReplace",
+    "CmdFindRedact",
+    "CmdReviewAnnotations",
+  ];
   writeSettings(appdata, "");
   const stdOptional = await readToolbar(appdata, pdf, optionalCmds);
   writeSettings(appdata, `${optionalCmds.join(" ")} | PageInfo`);

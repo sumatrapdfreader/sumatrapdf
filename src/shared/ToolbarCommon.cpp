@@ -489,6 +489,10 @@ constexpr int kButtonsCount = dimof(gToolbarButtons);
 
 // built-in buttons that are only on the toolbar when ToolbarCustomLayout lists them
 static ToolbarButtonInfo gOptionalToolbarButtons[] = {
+    {gIconHomeThumbnails, CmdAllTools, TrN("All Tools")},
+    {gIconMatchCase, CmdFindReplace, TrN("Find and Replace")},
+    {gIconAnnotRedact, CmdFindRedact, TrN("Find and Redact")},
+    {gIconListDetails, CmdReviewAnnotations, TrN("Review Annotations")},
     {gIconChapterPrev, CmdGoToPrevChapter, TrN("Previous Chapter")},
     {gIconChapterNext, CmdGoToNextChapter, TrN("Next Chapter")},
     {gIconSidebar, CmdToggleSidebar, TrN("Toggle Sidebar")},

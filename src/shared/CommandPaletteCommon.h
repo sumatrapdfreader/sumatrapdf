@@ -24,6 +24,7 @@ enum {
 constexpr const char* kPaletteSettingValueSep = "=";
 struct ItemDataCP {
     i32 cmdId = 0;
+    int toolGroup = 0;
     // a "Debug: ..." command; those are listed after all the others
     bool isDebug = false;
     WindowTab* tab = nullptr;
@@ -67,7 +68,10 @@ void AppendTab(StrVecCP& tabs, WindowTab* tab, WindowTab* currTab, int& currTabI
 
 // what the palette filters: the rows of each mode, and the words of the query
 // the list underlays in the rows it shows
+int ToolCategory(Str query);
+void CollectToolCatalog(StrVecCP&, const AppCommandCtx&);
 struct PaletteSources {
+    bool toolsOnly = false;
     StrVecCP tabs;
     StrVecCP fileHistory;
     StrVecCP commands;

@@ -12,7 +12,7 @@ struct WindowTab;
 // smartTabAdvance != 0 opens the tab list in orig's "smart tab" mode: the
 // selection starts that many steps away from the current tab and releasing
 // Ctrl commits it
-void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance);
+void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance, bool toolsOnly = false);
 void CloseCommandPalette();
 bool IsCommandPaletteVisible();
 // the window the open palette belongs to, or null

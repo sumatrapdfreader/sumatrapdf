@@ -208,6 +208,12 @@ bool SettingDiffersFromDefault(const ItemDataCP* d) {
 // The color a "= settings" row shows a swatch of: a color setting's value, or
 // the value typed for one in the value stage
 bool PaletteRowColor(const ItemDataCP* d, Str rowText, Color* colOut) {
+    if (d->toolGroup) {
+        static const Color colors[] = {MkRgb(69, 127, 204), MkRgb(152, 101, 196), MkRgb(25, 151, 145),
+                                       MkRgb(220, 137, 48), MkRgb(65, 154, 84),   MkRgb(198, 82, 111)};
+        *colOut = colors[d->toolGroup - 1];
+        return true;
+    }
     if (!IsSettingRow(d) || d->settingType != SettingType::Color) {
         return false;
     }
@@ -387,8 +393,145 @@ void FillSettingValueRows(PaletteSources& src, Str path, Str value, StrVecCP& ou
 }
 
 // the rows the query selects, and the words to underlay in them
+// The same command IDs, translations and availability rules as the command
+// palette, grouped by task. Only the canonical names are displayed.
+enum ToolGroup {
+    ToolsAll,
+    ToolsFile,
+    ToolsEdit,
+    ToolsPages,
+    ToolsReview,
+    ToolsExport,
+    ToolsOcr
+};
+static const char* toolKeys[] = {"1", "2", "3", "4", "5", "6", "7"};
+static Str ToolGroupLabel(int group) {
+    switch (group) {
+        case ToolsFile:
+            return Tr("File");
+        case ToolsEdit:
+            return Tr("Edit");
+        case ToolsPages:
+            return Tr("Pages");
+        case ToolsReview:
+            return Tr("Review");
+        case ToolsExport:
+            return Tr("Export");
+        case ToolsOcr:
+            return Tr("OCR");
+        default:
+            return Tr("All Tools");
+    }
+}
+int ToolCategory(Str query) {
+    if (len(query) && query.s[0] >= '1' && query.s[0] <= '7') return query.s[0] - '1';
+    return ToolsAll;
+}
+
+void CollectToolCatalog(StrVecCP& rows, const AppCommandCtx& ctx) {
+    rows.Reset();
+    auto add = [&](int group, int cmd) {
+        if (!AllowCommand(ctx, cmd)) return;
+        ItemDataCP data;
+        data.cmdId = cmd;
+        data.toolGroup = group;
+        rows.Append(trans::GetTranslation(GetCommandDescription(cmd)), data);
+    };
+    for (int id : {CmdCustomizeToolbar,
+                   CmdOpenFile,
+                   CmdSaveAs,
+                   CmdPrint,
+                   CmdProperties,
+                   CmdPdfShowInfo,
+                   CmdPdfCompress,
+                   CmdPdfDecompress,
+                   CmdPdfEncrypt,
+                   CmdPdfDecrypt,
+                   CmdPdfRemovePermissions,
+                   CmdPdfBake,
+                   CmdSignDocument,
+                   CmdSignWithImage,
+                   CmdShowSignatures,
+                   CmdRunPDFScript,
+                   CmdImagesToPdf,
+                   CmdConvertToPDF,
+                   CmdConvertImageToPdf,
+                   CmdConvertEpubToPdf,
+                   CmdConvertCajToPDF})
+        add(ToolsFile, id);
+    for (int id : {CmdToggleEditPDF,
+                   CmdToggleEditContent,
+                   CmdFindFirst,
+                   CmdFindInFiles,
+                   CmdFindReplace,
+                   CmdFindRedact,
+                   CmdApplyRedactions,
+                   CmdInsertImage,
+                   CmdReplaceImage,
+                   CmdEditImageExternally,
+                   CmdCropImage,
+                   CmdResizeImage,
+                   CmdAddPdfBookmark,
+                   CmdAddPdfBookmarkChild,
+                   CmdRenamePdfBookmark,
+                   CmdSetPdfBookmarkPage,
+                   CmdDeletePdfBookmark,
+                   CmdDeleteSelectedPdfBookmarks,
+                   CmdDeleteAllPdfBookmarks,
+                   CmdToggleHighlightFormFields,
+                   CmdToggleLayers})
+        add(ToolsEdit, id);
+    for (int id : {CmdMergePDF,          CmdPdfExtractPages,    CmdPdfDeletePages,    CmdInsertBlankPage,
+                   CmdInsertPdfPages,    CmdPdfReplacePages,    CmdPdfEditPageLabels, CmdPdfInterleave,
+                   CmdRotatePdfPageLeft, CmdRotatePdfPageRight, CmdAdjustPdfPages,    CmdBatchCropPages,
+                   CmdCropCurrentPage,   CmdPdfResizePages,     CmdPdfAddMargins,     CmdPdfNup,
+                   CmdPdfBooklet,        CmdPdfWatermark,       CmdPdfAddPageNumbers, CmdTrimHeadersFootersDialog,
+                   CmdSaveTrimmedPagesAs})
+        add(ToolsPages, id);
+    for (int id : {CmdMeasure,         CmdReviewAnnotations,    CmdShowAnnotations,     CmdFindAnnotation,
+                   CmdAddComment,      CmdSaveAnnotationPreset, CmdUseAnnotationPreset, CmdAnnotationHighlightBrush,
+                   CmdInsertTextStamp, CmdManageStamps,         CmdCompareWithFile,     CmdComparePdfs,
+                   CmdRevisionOverlay, CmdAlignOverlay,         CmdResetOverlay,        CmdNextPdfChange,
+                   CmdPrevPdfChange,   CmdToggleSplitView,      CmdToggleStackedSplit,  CmdSplitWithNextTab,
+                   CmdToggleReadMode})
+        add(ToolsReview, id);
+    for (int id = CmdCreateAnnotFirst; id <= CmdCreateAnnotLast; id++) add(ToolsReview, id);
+    for (int id : {CmdExportWord, CmdExportExcel, CmdExportJson, CmdExportMarkdown, CmdDocumentExtractText,
+                   CmdConvertPdfToImages, CmdExportAnnotations, CmdSaveOverlay, CmdSaveSelectionAsImage, CmdSaveImage,
+                   CmdSaveAnnotationsNewFile})
+        add(ToolsExport, id);
+    for (int id : {CmdSaveSearchablePdf, CmdRecognizeTextOnPage, CmdRecognizeTextRange, CmdSearchScannedPages,
+                   CmdCopyTextFromScannedRegion, CmdShowScannedRegionText, CmdShowOcrResults, CmdRedoPageOcr,
+                   CmdChooseOcrEngine, CmdChooseOcrLanguage, CmdOcrLanguageSetup, CmdToggleAutoOcr, CmdCancelPageOcr})
+        add(ToolsOcr, id);
+}
+
+static void FilterTools(PaletteSources& src, Str filter, StrVecCP& out) {
+    int group = ToolCategory(filter);
+    if (len(filter) && filter.s[0] == '1' + group) filter = Str(filter.s + 1, len(filter) - 1);
+    src.filterWords.Reset();
+    SplitFilterToWords(filter, src.filterWords);
+    for (int i = 0; i < len(src.commands); i++) {
+        ItemDataCP* row = src.commands.AtData(i);
+        if (group && row->toolGroup != group) continue;
+        bool match = FilterMatches(src.commands[i], src.filterWords);
+        if (!match) {
+            for (int j = 0; j < gCommandAltDescsCount; j++) {
+                if (gCommandAltDescs[j].id == row->cmdId &&
+                    FilterMatches(trans::GetTranslation(gCommandAltDescs[j].description), src.filterWords)) {
+                    match = true;
+                    break;
+                }
+            }
+        }
+        if (match || FilterMatches(CommandPaletteShortcutTemp(row->cmdId), src.filterWords))
+            out.AppendFrom(&src.commands, i);
+    }
+}
+
 void FilterPaletteStrings(PaletteSources& src, Str filter, StrVecCP& out) {
     out.Reset();
+    if (src.toolsOnly) return FilterTools(src, filter, out);
     if (len(filter) == 0) {
         filter = StrL("");
     }
@@ -461,6 +604,7 @@ void FilterPaletteStrings(PaletteSources& src, Str filter, StrVecCP& out) {
 
 // how many rows the query's mode has before filtering, for "26 of 212"
 int PaletteSourceCount(PaletteSources& src, Str filter) {
+    if (src.toolsOnly) return len(src.commands);
     PaletteMode mode = ParsePaletteMode(filter);
     switch (mode) {
         case PaletteMode::Tabs:
@@ -498,6 +642,11 @@ TempStr PaletteCountTemp(int shown, int total) {
 // the switches a palette offers: the modes with rows, in orig's order
 int PaletteSwitches(PaletteSources& src, bool hasPageThumbnails, PaletteSwitch* out) {
     int n = 0;
+    if (src.toolsOnly) {
+        static_assert(dimofi(toolKeys) <= kPaletteMaxSwitches);
+        for (int i = 0; i < dimofi(toolKeys); i++) out[n++] = {ToolGroupLabel(i), Str(toolKeys[i])};
+        return n;
+    }
     out[n++] = {Tr("> Commands"), Str(kPalettePrefixCommands)};
     out[n++] = {Tr("@ Tabs"), Str(kPalettePrefixTabs)};
     out[n++] = {Tr("# History"), Str(kPalettePrefixFileHistory)};
@@ -520,6 +669,7 @@ int PaletteSwitches(PaletteSources& src, bool hasPageThumbnails, PaletteSwitch* 
 
 // the switch of the mode the query is in; an empty query lists commands
 bool PaletteSwitchIsActive(Str filter, Str prefix) {
+    if (len(prefix) && str::IsDigit(prefix.s[0])) return prefix.s[0] == '1' + ToolCategory(filter);
     if (len(filter) == 0) {
         return str::Eq(prefix, Str(kPalettePrefixCommands));
     }
@@ -606,6 +756,10 @@ int PaletteHelpHints(int kind, PaletteHint* out) {
 // what a row shows on its right: the shortcut, a setting's value, the page or
 // chapter a toc entry or annotation goes to, a file's directory
 TempStr PaletteRightColumnTemp(ItemDataCP* data) {
+    if (data->toolGroup) {
+        Str shortcut = CommandPaletteShortcutTemp(data->cmdId);
+        return fmt("%s%s%s", ToolGroupLabel(data->toolGroup), len(shortcut) ? StrL("   ") : StrL(""), shortcut);
+    }
     if (data->cmdId != 0) {
         return CommandPaletteShortcutTemp(data->cmdId);
     }

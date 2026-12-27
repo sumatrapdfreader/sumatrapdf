@@ -11376,6 +11376,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             CopyLocationToClipboard(tab);
             break;
 
+        case CmdAllTools:
+            RunCommandPalette(win, {}, 0, true);
+            break;
         case CmdCommandPalette: {
             Str mode = {};
             if (cmd) {

@@ -93,6 +93,7 @@ struct CommandPaletteWnd : WindowBase, PaletteSources {
     // "26 of 212" at the right end of the help row
     VirtText* countText = nullptr;
     int helpKind = -1;
+    int toolCategory = -1;
     // the selected setting's doc comment, shown under the list in "= settings"
     ILayout* settingHelpBox = nullptr;
     VirtFixedLinesText* settingHelp = nullptr;
@@ -920,12 +921,14 @@ void CommandPaletteWnd::UpdateHelpRow() {
     if (editQuery) {
         filter = CommandPaletteSkipWS(Str(editQuery->GetTextTemp()));
     }
-    int kind = PaletteHelpKind(filter, smartTabMode);
-    if (helpRow->ChildrenCount() > 0 && kind == helpKind) {
+    int kind = toolsOnly ? kHelpCommands : PaletteHelpKind(filter, smartTabMode);
+    int category = toolsOnly ? ToolCategory(filter) : -1;
+    if (helpRow->ChildrenCount() > 0 && kind == helpKind && category == toolCategory) {
         UpdateCount();
         return;
     }
     helpKind = kind;
+    toolCategory = category;
 
     for (auto& c : helpRow->children) {
         delete c.layout;
@@ -1060,7 +1063,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         args.parent = hwnd;
         args.isMultiLine = false;
         args.withBorder = false;
-        args.cueText = Tr("Type a command");
+        args.cueText = toolsOnly ? Tr("Search tools") : Tr("Type a command");
         args.text = prefix;
         args.font = PaletteFont(kPaletteQueryFontPx);
         args.isRtl = IsUIRtl();
@@ -1069,6 +1072,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         c->maxDx = 150;
         HWND ok = c->Create(args);
         ReportIf(!ok);
+        if (toolsOnly) SendMessageW(c->hwnd, EM_SETCUEBANNER, TRUE, (LPARAM)CWStrTemp(args.cueText));
         c->onTextChanged = MkMethod0<CommandPaletteWnd, &CommandPaletteWnd::QueryChanged>(this);
         editQuery = c;
         vbox->AddChild(new Padding(c, DpiScaledInsets(kPaletteQueryPadDy, kPalettePadDx)));
@@ -1165,6 +1169,8 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
         int nItems = listBox->model->ItemsCount();
         int tabToSelect = (currTabIdx + nItems + smartTabAdvance) % nItems;
         CommandPaletteSetCurrentSelection(this, tabToSelect);
+    } else if (toolsOnly && listBox->model->ItemsCount() > 0) {
+        CommandPaletteSetCurrentSelection(this, 0);
     } else if (tocMode) {
         int nItems = listBox->model->ItemsCount();
         if (currTocIdx >= 0 && currTocIdx < nItems) {
@@ -1177,7 +1183,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
     return true;
 }
 
-void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance) {
+void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance, bool toolsOnly) {
     if (gCommandPaletteWnd) {
         CommandPaletteWnd* prev = gCommandPaletteWnd;
         bool alive = prev->hwnd && IsWindow(prev->hwnd) && !prev->deleteScheduled;
@@ -1198,6 +1204,7 @@ void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance) {
     }
 
     auto* wnd = new CommandPaletteWnd();
+    wnd->toolsOnly = toolsOnly;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnDestroy);
     wnd->onActivate = MkMethod1<CommandPaletteWnd, WindowBase::ActivateEvent*, &CommandPaletteWnd::OnActivate>(wnd);
@@ -1608,6 +1615,7 @@ void CommandPaletteWnd::CollectSettings() {
 void CommandPaletteWnd::CollectStrings(MainWindow* mainWin) {
     Point cursorPos = HwndGetCursorPos(mainWin->hwndCanvas);
     AppCommandCtx ctx = NewAppCommandCtx(mainWin, cursorPos);
+    if (toolsOnly) return CollectToolCatalog(commands, ctx);
 
     if (smartTabMode && gSettings->tabsMru) {
         CollectTabsMru(mainWin, ctx.tab);
@@ -1883,7 +1891,7 @@ void CommandPaletteWnd::ResizeToFitList() {
 
 void CommandPaletteWnd::QueryChanged() {
     Str filter = CommandPaletteSkipWS(Str(editQuery->GetTextTemp()));
-    if (win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
+    if (!toolsOnly && win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(ThumbnailMode::Enabled);
         UpdateHelpRow();
         return;

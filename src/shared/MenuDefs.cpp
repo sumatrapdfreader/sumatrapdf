@@ -489,6 +489,7 @@ MenuDef menuDefView[] = {
         TrN("Command Palette"),
         CmdCommandPalette,
     },
+    {TrN("All Tools..."), CmdAllTools},
     {
         StrL(kMenuSeparator),
         0,

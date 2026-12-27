@@ -25,8 +25,12 @@ RestoreSession = false
 RememberOpenedFiles = false
 `;
 
-async function openPalette(client: ControlClient, frame: number): Promise<{ palette: number; edit: number }> {
-  sendCommand(frame, cmdId("CmdCommandPalette"));
+async function openPalette(
+  client: ControlClient,
+  frame: number,
+  tools = false,
+): Promise<{ palette: number; edit: number }> {
+  sendCommand(frame, cmdId(tools ? "CmdAllTools" : "CmdCommandPalette"));
   const deadline = Date.now() + 8_000;
   while (Date.now() < deadline) {
     if (IS_MAC) {
@@ -45,8 +49,8 @@ async function openPalette(client: ControlClient, frame: number): Promise<{ pale
 }
 
 // types query into a freshly opened palette and returns the selected command
-async function queryPalette(client: ControlClient, frame: number, query: string): Promise<PaletteState> {
-  const handles = await openPalette(client, frame);
+async function queryPalette(client: ControlClient, frame: number, query: string, tools = false): Promise<PaletteState> {
+  const handles = await openPalette(client, frame, tools);
   await paletteSetText(client, handles, query);
   const deadline = Date.now() + 3_000;
   let state: PaletteState | null = null;
@@ -81,6 +85,20 @@ export async function testit(): Promise<void> {
   const { proc, client, frame } = await launchControlled(["-appdata", appdata, pdf]);
   try {
     await client.waitForRenderIdle();
+    for (const [query, cmd] of [
+      ["4interleave", "CmdPdfInterleave"],
+      ["find redact", "CmdFindRedact"],
+      ["6docx", "CmdExportWord"],
+      ["5measure", "CmdMeasure"],
+      ["customize toolbar", "CmdCustomizeToolbar"],
+    ] as const) {
+      const state = await queryPalette(client, frame, query, true);
+      if (state.cmd !== cmdId(cmd)) throw new Error("All Tools " + query + ": " + JSON.stringify(state));
+    }
+    for (const query of ["3interleave", "exit application"]) {
+      const state = await queryPalette(client, frame, query, true);
+      if (state.items) throw new Error("All Tools category filter: " + query);
+    }
     const cases: [string, string[]][] = [
       ["CmdNavigateFilesInFolder", ["Browse Files In Folder...", "Navigate Files in Folder..."]],
       ["CmdAdvancedSettings", ["Advanced Options...", "Advanced Settings..."]],

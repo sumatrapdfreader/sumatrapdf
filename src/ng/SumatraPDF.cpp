@@ -6317,6 +6317,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             TabsOnCtrlTab(win, cmdId == CmdPrevTab);
             break;
 
+        case CmdAllTools:
+            RunCommandPalette(win, {}, 0, true);
+            break;
         case CmdCommandPalette: {
             Str mode = GetCommandStringArg(cmd, kCmdArgMode, {});
             RunCommandPalette(win, mode, 0);

@@ -1191,6 +1191,7 @@ static void CollectSettings() {
 static void CollectStrings(MainWindow* mainWin) {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
     AppCommandCtx ctx = NewAppCommandCtx(mainWin);
+    if (wnd->toolsOnly) return CollectToolCatalog(wnd->commands, ctx);
 
     CollectTabs(mainWin, wnd->smartTabMode && gSettings->tabsMru);
     CollectToc(mainWin);
@@ -1374,7 +1375,7 @@ bool CommandPaletteSetText(MainWindow* win, const WCHAR* text) {
 static void QueryChanged() {
     CommandPaletteWnd* wnd = gCommandPaletteWnd;
     TempStr filter = CommandPaletteSkipWS(QueryTemp());
-    if (wnd->win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
+    if (!wnd->toolsOnly && wnd->win->AsFixed() && str::StartsWith(filter, Str(kPalettePrefixThumbnails))) {
         SetThumbnailMode(true);
         AppShellInvalidate(wnd->win);
         return;
@@ -1409,12 +1410,13 @@ static void QueryChanged() {
 
 static void PaletteOpenToolWindow(MainWindow* win, CommandPaletteWnd* wnd);
 
-void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance) {
+void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance, bool toolsOnly) {
     if (!IsMainWindowValidAndNotClosing(win)) {
         return;
     }
     CloseCommandPalette();
     auto* wnd = new CommandPaletteWnd();
+    wnd->toolsOnly = toolsOnly;
     gCommandPaletteWnd = wnd;
     wnd->win = win;
     wnd->visible = true;
@@ -1424,7 +1426,7 @@ void RunCommandPalette(MainWindow* win, Str prefix, int smartTabAdvance) {
 
     auto* s = new gp::InputState();
     s->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
-    gp::InputSetPlaceholder(s, GStrL("enter search term"));
+    gp::InputSetPlaceholder(s, toolsOnly ? ToGpui(Tr("Search tools")) : GStrL("enter search term"));
     gp::InputSetValue(s, ToGpui(prefix));
     wnd->editQuery = s;
     wnd->wantFocus = true;
@@ -1480,8 +1482,21 @@ void PaletteView::OnRowClick(PaletteView*, gp::Ctx* cx, const gp::ClickEvent* ev
 }
 
 static const char* gSwitchPrefixes[] = {
-    kPalettePrefixCommands, kPalettePrefixTabs,       kPalettePrefixFileHistory, kPalettePrefixFavorites,
-    kPalettePrefixTOC,      kPalettePrefixThumbnails, kPalettePrefixAnnotations, kPalettePrefixBoolSettings,
+    kPalettePrefixCommands,
+    kPalettePrefixTabs,
+    kPalettePrefixFileHistory,
+    kPalettePrefixFavorites,
+    kPalettePrefixTOC,
+    kPalettePrefixThumbnails,
+    kPalettePrefixAnnotations,
+    kPalettePrefixBoolSettings,
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
 };
 
 void PaletteView::OnSwitchClick(PaletteView*, gp::Ctx* cx, const gp::ClickEvent*, int64_t prefixIdx) {
@@ -1788,7 +1803,7 @@ static gp::El* BuildSwitchRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
 static gp::El* BuildHelpRow(CommandPaletteWnd* wnd, gp::Ctx* cx) {
     Color colMuted = ThemeWindowTextDisabledColor();
     TempStr filter = CommandPaletteSkipWS(QueryTemp());
-    int kind = PaletteHelpKind(filter, wnd->smartTabMode);
+    int kind = wnd->toolsOnly ? kHelpCommands : PaletteHelpKind(filter, wnd->smartTabMode);
     PaletteHint hints[kPaletteMaxHints];
     int nHelp = PaletteHelpHints(kind, hints);
     gp::El* row = gp::Div(cx->a)
@@ -1820,7 +1835,7 @@ constexpr float kPaletteGapDy = 6;
 
 static bool ShowsSettingHelp(CommandPaletteWnd* wnd) {
     TempStr filter = CommandPaletteSkipWS(QueryTemp());
-    int kind = PaletteHelpKind(filter, wnd->smartTabMode);
+    int kind = wnd->toolsOnly ? kHelpCommands : PaletteHelpKind(filter, wnd->smartTabMode);
     return kind == kHelpSettings || kind == kHelpSettingValue;
 }
 
@@ -1955,7 +1970,7 @@ static void PaletteToolOnClosed(MainWindow*) {
 }
 
 static Str PaletteToolTitle() {
-    return Tr("Command Palette");
+    return gCommandPaletteWnd && gCommandPaletteWnd->toolsOnly ? Tr("All Tools") : Tr("Command Palette");
 }
 
 static ToolWindowDesc PaletteToolDesc() {

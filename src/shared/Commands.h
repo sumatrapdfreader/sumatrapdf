@@ -504,8 +504,9 @@ enum {
     CmdSaveAnnotationPreset = 700,
     CmdUseAnnotationPreset = 701,
     CmdReviewAnnotations = 702,
+    CmdAllTools = 703,
 
-    CmdLast = 702,
+    CmdLast = 703,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

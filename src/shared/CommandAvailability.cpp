@@ -38,6 +38,7 @@
 // clang-format off
 
 static const i32 gNoDocWhitelist[] = {
+    CmdAllTools,
     CmdFindInFiles,
     CmdOpenFile,
     CmdOpenFileNoHistory,
