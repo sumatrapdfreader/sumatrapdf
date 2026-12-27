@@ -26,8 +26,6 @@
 
 #if OS_WIN
 EXTERN_C IMAGE_DOS_HEADER __ImageBase;
-
-static LoadedDataResource gEmbeddedData{};
 #else
 extern "C" const u8 gEmbeddedLzsa[];
 extern "C" const u8 gEmbeddedLzsaEnd[];
@@ -38,27 +36,15 @@ static bool gEmbeddedTried = false;
 // render threads load fonts from it while the ui thread reads other files
 static Mutex gEmbeddedMutex;
 
-#if OS_WIN
-// PdfPreview.dll, PdfFilter.dll and sumatrapdf-tool.exe carry no archive of
-// their own: they read the one in SumatraPDF.exe installed next to them.
-static HMODULE GetArchiveModule() {
-    HMODULE self = (HMODULE)&__ImageBase;
-    if (FindResourceW(self, MAKEINTRESOURCEW(IDR_EMBEDDED_PAK), RT_RCDATA)) {
-        return self;
-    }
-    TempStr path = GetPathInExeDirTemp(StrL("SumatraPDF.exe"));
-    WStr wpath = ToWStrTemp(path);
-    return LoadLibraryExW(wpath.s, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-}
-#endif
-
-// Returns a read-only view valid for the lifetime of the executable.
+// Only our own module can provide a view valid for the module's lifetime.
 Str GetEmbeddedLzsa() {
 #if OS_WIN
-    if (!gEmbeddedData.data && !LockDataResource(IDR_EMBEDDED_PAK, &gEmbeddedData, GetArchiveModule())) {
-        return {};
-    }
-    return Str((char*)gEmbeddedData.data, gEmbeddedData.dataSize);
+    static const LoadedDataResource data = []() {
+        LoadedDataResource res{};
+        LockDataResource(IDR_EMBEDDED_PAK, &res, (HMODULE)&__ImageBase);
+        return res;
+    }();
+    return data.data ? Str((char*)data.data, data.dataSize) : Str();
 #else
     return Str((char*)gEmbeddedLzsa, (int)((uintptr_t)gEmbeddedLzsaEnd - (uintptr_t)gEmbeddedLzsa));
 #endif
@@ -90,24 +76,59 @@ lzma::SimpleArchive* GetEmbeddedArchive() {
     return &gEmbeddedArchive;
 }
 
+static u8* ExtractEmbeddedFile(lzma::SimpleArchive* archive, Str name, int* outSize) {
+    int idx = lzma::GetIdxFromName(archive, name);
+    u8* data = lzma::GetFileDataByIdx(archive, idx, nullptr);
+    if (data && outSize) {
+        *outSize = (int)archive->files[idx].uncompressedSize;
+    }
+    return data;
+}
+
+#if OS_WIN
+// PdfPreview.dll, PdfFilter.dll and sumatrapdf-tool.exe use the adjacent EXE.
+// The parsed archive borrows pointers into the mapped resource. Keep it local
+// and return only the extracted bytes, or dllhost can pin the EXE even after
+// unloading PdfPreview.dll. The font cache owns the extracted fonts.
+static u8* ExtractFromInstalledExe(Str name, int* outSize) {
+    TempStr path = GetPathInExeDirTemp(StrL("SumatraPDF.exe"));
+    HMODULE module =
+        LoadLibraryExW(CWStrTemp(path), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (!module) {
+        return nullptr;
+    }
+    defer {
+        FreeLibrary(module);
+    };
+    LoadedDataResource res{};
+    lzma::SimpleArchive archive{};
+    if (!LockDataResource(IDR_EMBEDDED_PAK, &res, module) || !res.data ||
+        !lzma::ParseSimpleArchive(res.data, res.dataSize, &archive)) {
+        return nullptr;
+    }
+    return ExtractEmbeddedFile(&archive, name, outSize);
+}
+#endif
+
 // Returns malloc'd, NUL-terminated data; the caller frees it.
 u8* GetEmbeddedFileData(Str name, int* outSize) {
     if (outSize) {
         *outSize = 0;
     }
-    if (len(name) == 0 || !EnsureEmbeddedArchiveLoaded()) {
+    if (len(name) == 0) {
         return nullptr;
     }
     if (str::Contains(name, StrL("/"))) {
         name = str::DupTemp(name);
         str::TransCharsInPlace(name, StrL("/"), StrL("\\"));
     }
-    int idx = lzma::GetIdxFromName(&gEmbeddedArchive, name);
-    u8* data = lzma::GetFileDataByIdx(&gEmbeddedArchive, idx, nullptr);
-    if (data && outSize) {
-        *outSize = (int)gEmbeddedArchive.files[idx].uncompressedSize;
+#if OS_WIN
+    if (len(GetEmbeddedLzsa()) == 0) {
+        return ExtractFromInstalledExe(name, outSize);
     }
-    return data;
+#endif
+    auto* archive = GetEmbeddedArchive();
+    return archive ? ExtractEmbeddedFile(archive, name, outSize) : nullptr;
 }
 
 // loadMutex is held while the font loads (maybe downloads), so only callers
