@@ -2169,6 +2169,12 @@ const globalPrefs: Field[] = [
     "if true, smooth mouse-wheel and arrow-key scrolling (exponential chase of the target; continuous input stays fluid)",
   ).ver("3.6"),
   field(
+    "MiddleClickScrollAcceleration",
+    Float,
+    0,
+    "middle-click auto-scroll acceleration from 0 to 10. Use 0 for linear scrolling, 2.5 for moderate acceleration or 8 for fast scrolling. The speed multiplier doubles this many times per canvas width or height, up to 16x.",
+  ).ver("3.7"),
+  field(
     "ScrollLineAmount",
     Int,
     16,
@@ -2851,6 +2857,7 @@ const globalPrefsLayout = [
   "FixedPageUI",
   "Annotations",
   "SidebarDx",
+  "MiddleClickScrollAcceleration",
   "ScrollLineAmount",
   "SaveMemory",
   "CitationHoverDelay",

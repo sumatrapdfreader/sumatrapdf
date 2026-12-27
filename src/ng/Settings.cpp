@@ -1279,6 +1279,7 @@ static const FieldInfo gSettingsFields[] = {
      nullptr},
     {offsetof(Settings, scrollbarInSinglePage), SettingType::Bool, false},
     {offsetof(Settings, smoothScroll), SettingType::Bool, true},
+    {offsetof(Settings, middleClickScrollAcceleration), SettingType::Float, (intptr_t)"0"},
     {offsetof(Settings, scrollLineAmount), SettingType::Int, 16},
     {offsetof(Settings, saveMemory), SettingType::Int, 50},
     {offsetof(Settings, paddingAfterLastPage), SettingType::Bool, false},
@@ -1441,22 +1442,23 @@ const StructInfo gSettingsInfo = {
     "iousPageAtBottom\0MouseWheelTurnsPage\0InvertMouseWheel\0ScrollEdgeTurnsPage\0ShowDocumentFocusIndicator\0ShowAnno"
     "tationNotification\0ShowAnnotationWindowOnOpen\0ShowFileNavigateHint\0ShowAnnotationAuthorInTooltip\0ShowTocPageNu"
     "mbers\0TocWrapText\0AutoGenerateTOC\0ShowStartPage\0DisableCrashReports\0SidebarDx\0Scrollbars\0ScrollbarInSingleP"
-    "age\0SmoothScroll\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousScrollFollowsRotation\0IgnoreDest"
-    "inationZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUseExternalConverter\0OcrEngine\0"
-    "OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloudSentenceColor\0ReadAloudWordCol"
-    "or\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScrollbar\0PreventSleepInFullscree"
-    "n\0TabWidth\0TabsEqualWidth\0VerticalTabs\0VerticalTabsWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0Doc"
-    "umentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontNa"
-    "me\0TreeFontSize\0UiScalePercent\0UIFontSize\0DisableAntiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0Disabl"
-    "eAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0"
-    "ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI"
-    "\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0"
-    "\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0E"
-    "xternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0"
-    "\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0V"
-    "ersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0Ann"
-    "otationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData"
-    "\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "age\0SmoothScroll\0MiddleClickScrollAcceleration\0ScrollLineAmount\0SaveMemory\0PaddingAfterLastPage\0ContinuousSc"
+    "rollFollowsRotation\0IgnoreDestinationZoom\0HighlightLinkDestination\0FlashFindMatch\0CitationHoverDelay\0OfficeUs"
+    "eExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpubNarration\0ReadAloud"
+    "SentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBar\0FastScrollOverScr"
+    "ollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0VerticalTabs\0VerticalTabsWidth\0Theme\0HelpTheme\0Las"
+    "tLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomLayout\0ToolbarShowRea"
+    "dAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UiScalePercent\0UIFontSize\0DisableAntiAlias\0EngineeringDrawingE"
+    "nhance\0ShowLineWeights\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaption\0SelectionToolbar\0SelectionToolbarL"
+    "ayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EB"
+    "ookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiG"
+    "ravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang\0TranslateEngine\0TranslateC"
+    "laudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandler"
+    "s\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0De"
+    "faultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0A"
+    "nnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindo"
+    "wPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0Onli"
+    "neApiKey\0OnlineServer\0\0",
     "\0\0default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu, PostScript or DVI file uses page "
     "1 — taller than wide is continuous + fit width, wider than tall is single page + fit page; a remembered FileState "
     "still wins\0default zoom. valid values: fit page, fit width, fit height, fit content or percent like 100%\0if "
@@ -1569,11 +1571,13 @@ const StructInfo gSettingsInfo = {
     "uploads\0width of the favorites / bookmarks sidebar in screen pixels, as last resized (0 means the "
     "default)\0scrollbar mode: smart (overlay scrollbar with auto-hide), overlay (always visible overlay scrollbar), "
     "hidden (no scrollbars)\0if true, show a scrollbar in single page mode as well\0if true, smooth mouse-wheel and "
-    "arrow-key scrolling (exponential chase of the target; continuous input stays fluid)\0distance, in screen pixels "
-    "at 96 DPI, scrolled by an arrow-key press or one mouse-wheel line; values below 1 use 16\0how hard to free unused "
-    "page and image caches to save RAM (0 to 100). 0 keeps them until an allocation fails; 100 drops them as soon as a "
-    "page is off-screen\0if true, continuous view has extra scroll room after the last page so you can scroll the end "
-    "of the document to the top of the window\0if true, continuous view stacks the next page where the bottom of a "
+    "arrow-key scrolling (exponential chase of the target; continuous input stays fluid)\0middle-click auto-scroll "
+    "acceleration from 0 to 10. Use 0 for linear scrolling, 2.5 for moderate acceleration or 8 for fast scrolling. The "
+    "speed multiplier doubles this many times per canvas width or height, up to 16x.\0distance, in screen pixels at 96 "
+    "DPI, scrolled by an arrow-key press or one mouse-wheel line; values below 1 use 16\0how hard to free unused page "
+    "and image caches to save RAM (0 to 100). 0 keeps them until an allocation fails; 100 drops them as soon as a page "
+    "is off-screen\0if true, continuous view has extra scroll room after the last page so you can scroll the end of "
+    "the document to the top of the window\0if true, continuous view stacks the next page where the bottom of a "
     "rotated page points: left after Rotate Right, right after Rotate Left, up after a half turn. Off, the next page "
     "stays below\0if true, going to a destination (clicking a bookmark or a link inside the document) keeps the "
     "current zoom instead of applying the zoom the destination asks for; it still goes to the page and the position. "
@@ -1689,7 +1693,7 @@ const StructInfo gSettingsInfo = {
     "empty value means the public SumatraPDF Web site. The dialog does not edit it.\0\0Settings below are not "
     "recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 224);
+static_assert(dimof(gSettingsFields) == 225);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

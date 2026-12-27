@@ -1283,6 +1283,11 @@ struct Settings {
     // width of the favorites / bookmarks sidebar in screen pixels, as last
     // resized (0 means the default)
     int sidebarDx;
+    // middle-click auto-scroll acceleration from 0 to 10. Use 0 for linear
+    // scrolling, 2.5 for moderate acceleration or 8 for fast scrolling.
+    // The speed multiplier doubles this many times per canvas width or
+    // height, up to 16x.
+    float middleClickScrollAcceleration;
     // distance, in screen pixels at 96 DPI, scrolled by an arrow-key press
     // or one mouse-wheel line; values below 1 use 16
     int scrollLineAmount;

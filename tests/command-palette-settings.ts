@@ -171,6 +171,7 @@ export async function testit(): Promise<void> {
       ["=ToolbarPosition = bottom", "ToolbarPosition"],
       ["=Units = cm", "FixedPageUI.PageGrid.Units"],
       ["=FixedPageUI.TextColor = #112233", "FixedPageUI.TextColor"],
+      ["=MiddleClickScrollAcceleration = 2.5", "MiddleClickScrollAcceleration"],
       ["=SmoothScroll", "SmoothScroll"],
     ]) {
       await typeQuery(client, frame, q, 1);
@@ -186,6 +187,7 @@ export async function testit(): Promise<void> {
       ToolbarPosition: "bottom",
       "FixedPageUI.PageGrid.Units": "cm",
       "FixedPageUI.TextColor": "#112233",
+      MiddleClickScrollAcceleration: "2.5",
       SmoothScroll: "false",
     };
     const got = await nonDefaultSettings(client, frame);

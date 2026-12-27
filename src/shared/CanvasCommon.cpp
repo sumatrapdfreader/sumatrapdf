@@ -202,6 +202,34 @@ int ScrollLineAmount(int configuredAmount) {
     return configuredAmount > 0 ? configuredAmount : 16;
 }
 
+static float MiddleClickScrollSpeed(int delta, int extent, float acceleration) {
+    float speed = (float)delta / kSelectSmoothScrollSlowDownFactor;
+    if (extent <= 0 || acceleration <= 0 || !isfinite(acceleration)) {
+        return speed;
+    }
+    // A full canvas spans 'acceleration' doublings. Stop increasing the
+    // multiplier outside the canvas or after four doublings (16x).
+    float distance = std::min(fabsf((float)delta) / (float)extent, 1.f);
+    float exponent = std::min(distance * std::min(acceleration, 10.f), 4.f);
+    return speed * exp2f(exponent);
+}
+
+void UpdateMiddleClickScrollSpeed(MainWindow* win, Point cursor) {
+    float acceleration = gSettings->middleClickScrollAcceleration;
+    win->xScrollSpeed = MiddleClickScrollSpeed(cursor.x - win->dragStart.x, win->canvasRc.dx, acceleration);
+    win->yScrollSpeed = MiddleClickScrollSpeed(cursor.y - win->dragStart.y, win->canvasRc.dy, acceleration);
+}
+
+#if IS_DEBUG && !defined(SUMATRA_NG)
+bool Canvas_UnitTestMiddleClickScrollSpeed() {
+    return MiddleClickScrollSpeed(9, 100, 0) == 0.9f && MiddleClickScrollSpeed(-25, 100, -1) == -2.5f &&
+           MiddleClickScrollSpeed(0, 100, 8) == 0 && MiddleClickScrollSpeed(50, 0, 2) == 5 &&
+           MiddleClickScrollSpeed(40, 100, 2.5f) == 8 && MiddleClickScrollSpeed(-40, 100, 2.5f) == -8 &&
+           MiddleClickScrollSpeed(50, 100, 8) == 80 && MiddleClickScrollSpeed(100, 100, 10) == 160 &&
+           MiddleClickScrollSpeed(10, 100, 99) == 2 && MiddleClickScrollSpeed(200, 100, 2) == 80;
+}
+#endif
+
 bool IsLineEndpointHandle(ResizeHandle handle) {
     return handle == ResizeHandle::LineStart || handle == ResizeHandle::LineEnd;
 }

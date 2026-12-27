@@ -176,6 +176,7 @@ bool DocumentLayout_UnitTestColumns();
 bool ExternalViewers_UnitTestPDFXChangePaths();
 bool ExternalViewers_UnitTestExtInList();
 bool Canvas_UnitTestScrollLineAmount();
+bool Canvas_UnitTestMiddleClickScrollSpeed();
 void SmoothScrollMotion(double& pos, double& velocity, double target, double dtMs);
 bool EngineMupdf_UnitTestEbookLineSpacingCss();
 bool EngineMupdf_UnitTestFormatUnixTime();
@@ -1811,6 +1812,7 @@ int RunAppUnitTests(bool forAi) {
     utassert(ExternalViewers_UnitTestPDFXChangePaths());
     utassert(ExternalViewers_UnitTestExtInList());
     utassert(Canvas_UnitTestScrollLineAmount());
+    utassert(Canvas_UnitTestMiddleClickScrollSpeed());
     SmoothScrollMotionTest();
     utassert(EngineMupdf_UnitTestEbookLineSpacingCss());
     utassert(EngineMupdf_UnitTestFormatUnixTime());
