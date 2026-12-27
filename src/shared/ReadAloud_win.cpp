@@ -734,7 +734,8 @@ static void SapiProcessEvents() {
     ULONG fetched = 0;
 
     while (eventSource->GetEvents(1, &eventItem, &fetched) == S_OK && fetched > 0) {
-        if (eventItem.eEventId == SPEI_END_INPUT_STREAM && eventItem.ulStreamNum == gSapiStreamNum) {
+        bool current = gSapiStreamNum != 0 && eventItem.ulStreamNum == gSapiStreamNum;
+        if (current && eventItem.eEventId == SPEI_END_INPUT_STREAM) {
             dbgtts("sapi-end stream=%u\n", (u32)eventItem.ulStreamNum);
             if (gSapiQueuedStreamNum) {
                 gSapiStreamNum = gSapiQueuedStreamNum;
@@ -752,7 +753,7 @@ static void SapiProcessEvents() {
             }
         }
 
-        if (eventItem.eEventId == SPEI_WORD_BOUNDARY && eventItem.ulStreamNum == gSapiStreamNum) {
+        if (current && eventItem.eEventId == SPEI_WORD_BOUNDARY) {
             // lParam is the character position of the word in the spoken text
             gSapiLastWordPos = (ULONG)eventItem.lParam;
             dbgtts("sapi-word pos=%u\n", (u32)gSapiLastWordPos);
@@ -815,6 +816,10 @@ static void SapiStop() {
         // synchronous: SPF_ASYNC returns while the old audio is still playing,
         // and the new highlight was then drawn against that audio (issue #6692)
         gSapiVoice->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);
+        // SAPI reuses stream numbers after a purge. Drain events while no
+        // stream is active so a stale end event can't skip the first
+        // chunk of the next reading (#6797).
+        SapiProcessEvents();
     }
 }
 
