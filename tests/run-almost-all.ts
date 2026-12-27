@@ -225,6 +225,7 @@ import { testit as issue6385 } from "./issue-6385.ts";
 import { testit as issue6469 } from "./issue-6469.ts";
 import { testit as issue6470 } from "./issue-6470.ts";
 import { testit as issue6474 } from "./issue-6474.ts";
+import { testit as verticalTabs } from "./vertical-tabs.ts";
 import { testit as issue6476 } from "./issue-6476.ts";
 import { testit as issue6462 } from "./issue-6462.ts";
 import { testit as issue6480 } from "./issue-6480.ts";
@@ -950,6 +951,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-1909", issue1909],
   ["issue-6474", issue6474],
   ["issue-6476", issue6476],
+  ["vertical-tabs", verticalTabs],
   ["issue-6477", issue6477],
   ["password-dialog-reuse-instance", passwordDialogReuseInstance],
   ["issue-6269", issue6269],

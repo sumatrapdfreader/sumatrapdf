@@ -509,6 +509,7 @@ const commandsRaw = [
     "CmdCloseComparison", "Close Comparison",
     "CmdExportJson", "Export as Structured JSON...",
     "CmdPdfEditPageLabels", "Edit Page Labels...",
+    "CmdToggleVerticalTabs", "Toggle Vertical Tabs",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

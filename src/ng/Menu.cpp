@@ -874,6 +874,10 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
             it.checked = SplitChecked(win, it.cmdId);
             continue;
         }
+        if (it.cmdId == CmdToggleVerticalTabs) {
+            it.checked = gSettings->verticalTabs;
+            continue;
+        }
         if (it.cmdId == CmdToggleReadMode) {
             auto* tab = win->CurrentTab();
             it.checked = tab && tab->IsReadMode();

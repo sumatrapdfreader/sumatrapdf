@@ -484,6 +484,7 @@ static void TabsContextMenu(TabsCtrl* tabsCtrl, VirtMouseEvent* ev) {
     StripGroupSetFlags(*ctx);
 
     HMENU popup = BuildMenuFromDef(menuDefContextTab, CreatePopupMenu(), ctx);
+    MenuSetChecked(popup, CmdToggleVerticalTabs, UseVerticalTabs());
     if (ctx->tabCanGroup) {
         Vec<StripGroupMenuItem> items;
         StripGroupAddToItems(win, tabUnderMouse, items);

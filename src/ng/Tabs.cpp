@@ -86,7 +86,8 @@ bool TabIsDirty(WindowTab* tab) {
 // even when it is the only tab left. On wasm Home has no toolbar, so the strip
 // stays for its menu button.
 bool TabsAreVisible(MainWindow* win) {
-    if (win->isQuickLook || (win->tabsInTitlebar && !gSettings->showCaption && !win->captionOverlayShown)) {
+    if (win->isQuickLook ||
+        (!UseVerticalTabs() && win->tabsInTitlebar && !gSettings->showCaption && !win->captionOverlayShown)) {
         return false;
     }
     // orig's showTabsBar: fullscreen and presentation hide the strip
@@ -617,6 +618,7 @@ MenuModel* BuildTabContextMenu(MainWindow* win, WindowTab* tabUnderMouse) {
     StripGroupSetFlags(*ctx);
 
     MenuModel* menu = BuildMenuFromDef(menuDefContextTab, ctx);
+    MenuSetChecked(menu, CmdToggleVerticalTabs, UseVerticalTabs());
     if (ctx->tabCanGroup) {
         Vec<StripGroupMenuItem> items;
         StripGroupAddToItems(win, tabUnderMouse, items);

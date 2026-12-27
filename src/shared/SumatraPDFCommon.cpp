@@ -1851,6 +1851,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdToggleToolbar:
             on = win->IsFullScreen() ? FullscreenToolbarModeFromPrefs() != kToolbarHide : !ToolbarModeIsHidden();
             return true;
+        case CmdToggleVerticalTabs:
+            on = UseVerticalTabs();
+            return true;
         case CmdToggleCaption:
             on = gSettings->showCaption;
             return true;

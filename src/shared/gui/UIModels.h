@@ -6,6 +6,44 @@ Data models for UI controls.
 Don't depend on UI subsystem because they are used in non-gui code e.g. engines.
 */
 
+// The vertical tab strip scrolls in whole rows, including group headings
+// and the final New Tab button. Reveal a new selection, but let the user
+// scroll away from it without snapping back on every paint.
+struct TabColumn {
+    int first = 0;
+    int rows = 0;
+    int visible = 0;
+    int active = -1;
+    float remainder = 0;
+
+    void Layout(int count, int capacity, int selected) {
+        capacity = std::max(1, capacity);
+        if (selected >= 0 && (active != selected || capacity != visible)) {
+            if (selected < first) first = selected;
+            if (selected >= first + capacity) first = selected - capacity + 1;
+        }
+        active = selected;
+        rows = count;
+        visible = capacity;
+        first = limitValue(first, 0, std::max(0, rows - visible));
+    }
+
+    bool Contains(int row) const { return row >= first && row < first + visible; }
+
+    void Scroll(float delta) {
+        remainder += delta;
+        int steps = (int)remainder;
+        remainder -= steps;
+        first = limitValue(first - steps, 0, std::max(0, rows - visible));
+    }
+
+    Rect Thumb(int dx, int dy, bool rtl) const {
+        if (rows <= visible || dy <= 0) return {};
+        int size = std::min(dy, std::max(12, dy * visible / rows));
+        return {rtl ? 0 : dx - 3, (dy - size) * first / (rows - visible), 3, size};
+    }
+};
+
 // The keys the UI reacts to by name, so it doesn't compare against the
 // platform's key constants. The values are the control characters those keys
 // produce, which is what a character event carries.

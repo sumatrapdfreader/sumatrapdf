@@ -881,7 +881,7 @@ export function getScrollPos(hwnd: number, bar: number = SB_VERT): number {
 const WM_RBUTTONDBLCLK = 0x0206;
 export const WM_MBUTTONUP = 0x0208;
 const WM_MBUTTONDBLCLK = 0x0209;
-const WM_MOUSEWHEEL = 0x020a;
+export const WM_MOUSEWHEEL = 0x020a;
 const WM_MOUSEHWHEEL = 0x020e;
 const NG_INPUT_MSGS = new Set([
   WM_MOUSEMOVE,

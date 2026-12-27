@@ -504,6 +504,7 @@ const CommandInfo gCommands[] = {
     {CmdCloseComparison, "CmdCloseComparison\0", StrL("Close Comparison")},
     {CmdExportJson, "CmdExportJson\0", StrL("Export as Structured JSON...")},
     {CmdPdfEditPageLabels, "CmdPdfEditPageLabels\0", StrL("Edit Page Labels...")},
+    {CmdToggleVerticalTabs, "CmdToggleVerticalTabs\0", StrL("Toggle Vertical Tabs")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -645,6 +646,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleReadMode, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleSplitView, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleStackedSplit, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleVerticalTabs, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default

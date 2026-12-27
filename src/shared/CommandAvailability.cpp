@@ -101,6 +101,7 @@ static const i32 gNoDocWhitelist[] = {
     CmdEditFavorites,
     CmdGoToHomePage,
     CmdNewTab,
+    CmdToggleVerticalTabs,
     CmdShowLog,
     CmdDebugShowCrashMiniDumps,
     CmdDebugSaveSettings,
@@ -523,6 +524,8 @@ bool CommandChangesEnforcedSetting(int cmdId) {
         return false;
     }
     switch (cmdId) {
+        case CmdToggleVerticalTabs:
+            return IsSettingEnforced(&gSettings->verticalTabs);
         case CmdToggleMenuBar:
             return IsSettingEnforced(&gSettings->showMenubar);
         case CmdToggleLineWeights:
@@ -772,7 +775,7 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         }
         return ctx.hasOpenDocuments ? CommandVisibility::Show : CommandVisibility::Disable;
     }
-    if (cmdId == CmdGoToHomePage || cmdId == CmdNewTab) {
+    if (cmdId == CmdGoToHomePage || cmdId == CmdNewTab || cmdId == CmdToggleVerticalTabs) {
         return SettingsUseTabs() ? CommandVisibility::Show : CommandVisibility::Hide;
     }
     if (cmdId == CmdNextTab || cmdId == CmdPrevTab || cmdId == CmdNextTabSmart || cmdId == CmdPrevTabSmart ||

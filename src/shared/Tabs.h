@@ -2,6 +2,11 @@
    License: GPLv3 */
 
 constexpr int kTabBarDy = 24;
+constexpr int kVerticalTabsMinDx = 120;
+constexpr int kVerticalTabsMaxDx = 600;
+bool UseVerticalTabs();
+int VerticalTabsWidth();
+void ToggleVerticalTabs();
 
 struct MenuModel;
 

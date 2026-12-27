@@ -564,6 +564,8 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     HwndSlot* canvasSlot = nullptr;
     HwndSlot* aiChatSlot = nullptr;
     HwndSlot* tabsSlot = nullptr;
+    HwndSlot* tabColumnSlot = nullptr;
+    VirtSplitter* tabColumnSplitter = nullptr;
     HwndSlot* menuSlot = nullptr;
     HwndSlot* toolbarTopSlot = nullptr;
     HwndSlot* toolbarBottomSlot = nullptr;
@@ -640,6 +642,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
             WindowMode windowMode = WindowMode::Normal;
             bool tabsInTitlebar = false;
             bool tabsVisible = false;
+            int tabColumnDx = 0;
             bool isToolbarVisible = false;
             bool isToolbarOverlay = false;
             bool sidebarTopVisible = false;

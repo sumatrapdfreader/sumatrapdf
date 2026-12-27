@@ -1319,6 +1319,11 @@ struct Settings {
     // if true, all tabs are equally wide. If false, a tab is as wide as
     // its file name needs, up to TabWidth
     bool tabsEqualWidth;
+    // show tabs in a scrollable column beside the document
+    bool verticalTabs;
+    // width of the vertical tab column in pixels at 100% display scaling
+    // (120 to 600)
+    int verticalTabsWidth;
     // if both the favorites and the bookmarks part of the sidebar are
     // visible, this is the height of the bookmarks (table of contents)
     // part, in screen pixels

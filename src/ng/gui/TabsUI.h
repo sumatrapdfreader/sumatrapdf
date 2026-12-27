@@ -16,11 +16,12 @@ struct MainWindow;
 struct TabsUI;
 
 // barDy: the strip is taller in the caption (orig gives it 2 px more there)
-gpui::El* TabsUIBuild(MainWindow*, gpui::Ctx*, int barDy);
+gpui::El* TabsUIBuild(MainWindow*, gpui::Ctx*, int barDy, int columnDx = 0);
 // the menu button alone, for a caption that has no tab strip
 gpui::El* TabsUIMenuButton(MainWindow*, gpui::Ctx*, bool onTabBar = false);
 void TabsUIDelete(MainWindow*);
 // tabs were added, removed or reordered: drop the hover / drag state
 void TabsUIOnTabsChanged(MainWindow*);
 TempStr TabsUIWidthsTemp(MainWindow*);
+Rect TabsUIBounds(MainWindow*);
 extern int gTabTextMeasureCount;

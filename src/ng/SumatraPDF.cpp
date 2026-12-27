@@ -6831,6 +6831,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             SplitCommand(win, cmdId);
             break;
 
+        case CmdToggleVerticalTabs:
+            ToggleVerticalTabs();
+            break;
         case CmdToggleReadMode:
             ToggleReadMode(win);
             break;

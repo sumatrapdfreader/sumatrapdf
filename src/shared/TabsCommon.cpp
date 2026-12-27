@@ -34,6 +34,32 @@
 #include "Tabs.h"
 #include "TabsCommon.h"
 #include "StripGroups.h"
+#if defined(SUMATRA_NG)
+#include "gui/AppShell.h"
+#include "gui/TabsUI.h"
+#endif
+
+bool UseVerticalTabs() {
+    return gSettings && gSettings->verticalTabs && SettingsUseTabs();
+}
+
+int VerticalTabsWidth() {
+    return limitValue(gSettings->verticalTabsWidth, kVerticalTabsMinDx, kVerticalTabsMaxDx);
+}
+
+void ToggleVerticalTabs() {
+    if (!SettingsUseTabs()) return;
+    gSettings->verticalTabs = !gSettings->verticalTabs;
+    for (auto* win : gWindows) {
+#if defined(SUMATRA_NG)
+        TabsUIOnTabsChanged(win);
+        AppShellSyncCanvasSize(win);
+#else
+        ScheduleUiUpdate(win, kUiForceRelayout | kUiTabsDirty);
+#endif
+    }
+    ScheduleSaveSettings();
+}
 
 int gTabTooltipSizeLookups = 0;
 
