@@ -228,12 +228,12 @@ static gpc::SelectState* OpenTrackedSelect(gp::Ctx* cx) {
     return nullptr;
 }
 
-// GPUI positions RTL menus from a window point. When we open a popup
+// GPUI positions context menus from a window point. When we open a popup
 // ourselves (after selecting the clicked item), we only have local coordinates.
 gp::El* BuildContextMenu(gpc::ContextMenu* context) {
     gp::Ctx* cx = context->cx;
     auto* menu = context->menu;
-    if (gp::LayoutIsRtl(cx->app) && menu && gFitPopup.id == menu->state.id) {
+    if (menu && gFitPopup.id == menu->state.id) {
         gFitPopup = {};
         auto* popup = menu->state.Get(cx);
         auto* state = context->state.Get(cx);

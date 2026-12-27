@@ -3,6 +3,8 @@
 
 // one annotation as `SumatraPDF cli annotations` and Export Annotations show it
 struct AnnotRow {
+    Annotation* annot = nullptr;
+    ReviewStatus status = ReviewStatus::None;
     int pageNo = 0;
     AnnotationType type = AnnotationType::Unknown;
     RectF rect;
@@ -22,3 +24,5 @@ TempStr AnnotListRowTextTemp(Annotation* annot);
 void CollectAnnotRows(EngineBase* engine, const Vec<int>& pages, Vec<AnnotRow>& rows);
 TempStr AnnotationsMarkdownTemp(const Vec<AnnotRow>& rows, Str docName);
 TempStr AnnotationsCsvTemp(const Vec<AnnotRow>& rows);
+void OrderReviewRows(Vec<AnnotRow>& rows, int sort, bool descending, int filter);
+TempStr AnnotationReportHtmlTemp(const Vec<AnnotRow>& rows, Str docName);

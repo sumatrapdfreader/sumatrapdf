@@ -493,3 +493,57 @@ ImagesPdfResult PdfCreator::SaveImagesAsPdf(const StrVec& paths, Str dest, int* 
     dir::CreateForFile(dest);
     return c.SaveToFile(dest) ? ImagesPdfResult::Ok : ImagesPdfResult::WriteFailed;
 }
+
+// Let MuPDF lay out and embed the fonts, including fallbacks for non-Latin notes.
+// Finish the writer before replacing a report the user may have open.
+bool SaveHtmlReportPdf(Str html, Str dest) {
+    TempStr tmp = GetTempFilePathTemp(StrL("review"));
+    if (!len(tmp)) return false;
+    defer {
+        file::Delete(tmp);
+    };
+    PdfCreator creator;
+    auto* ctx = creator.ctx;
+    if (!ctx) return false;
+    fz_document_writer* writer = nullptr;
+    fz_story* story = nullptr;
+    fz_buffer* buf = nullptr;
+    bool ok = false;
+    fz_var(writer);
+    fz_var(story);
+    fz_var(buf);
+    fz_var(ok);
+    fz_try(ctx) {
+        buf = fz_new_buffer_from_copied_data(ctx, (const unsigned char*)html.s, len(html));
+        const char* css =
+            "body{font-family:sans-serif;color:#222;} h1{font-size:16pt;color:#164769;}"
+            "div{border-top:1pt solid #abc;padding:8pt 0;} b{color:#164769;} p{margin:4pt 0;}";
+        story = fz_new_story(ctx, buf, css, 10, nullptr);
+        writer = fz_new_pdf_writer(ctx, CStrTemp(tmp), nullptr);
+        int more = 1;
+        while (more) {
+            fz_rect used{};
+            more = fz_place_story(ctx, story, fz_make_rect(40, 40, 555, 802), &used);
+            if (more && fz_is_empty_rect(used)) fz_throw(ctx, FZ_ERROR_GENERIC, "could not fit report");
+            auto* dev = fz_begin_page(ctx, writer, fz_make_rect(0, 0, 595, 842));
+            fz_draw_story(ctx, story, dev, fz_identity);
+            fz_end_page(ctx, writer);
+        }
+        fz_close_document_writer(ctx, writer);
+        ok = true;
+    }
+    fz_always(ctx) {
+        fz_drop_document_writer(ctx, writer);
+        fz_drop_story(ctx, story);
+        fz_drop_buffer(ctx, buf);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    if (!ok) return false;
+    Str data = file::ReadFile(tmp);
+    defer {
+        str::Free(data);
+    };
+    return len(data) && file::WriteFileAtomic(dest, data);
+}

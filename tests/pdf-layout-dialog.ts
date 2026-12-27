@@ -73,6 +73,8 @@ export async function testit(): Promise<void> {
   size(booklet, 841.89, 595.28);
   size(await save("CmdPdfResizePages", "Resize Pages"), 595.28, 841.89);
   size(await save("CmdPdfAddMargins", "Add Margins"), 236, 336);
+  const duplex = await save("CmdPdfInterleave", "Interleave Pages");
+  assert.deepEqual(pageText(duplex), ["One", "Four", "Two", "Five", "Three"]);
   const updated = await save("CmdPdfReplacePages", "Replace Pages from PDF");
   assert.deepEqual(pageText(updated), ["One", "Updated", "Three", "Four", "Five"]);
   const labeled = await save("CmdPdfEditPageLabels", "Edit Page Labels", "2-4");

@@ -14,6 +14,8 @@ enum class ImagesPdfResult {
     WriteFailed,
 };
 
+bool SaveHtmlReportPdf(Str html, Str dest);
+
 class PdfCreator {
   public:
     fz_context* ctx = nullptr;

@@ -451,6 +451,44 @@ static Str MupdfCStrTemp(const char* s) {
 }
 
 // AnnotEditToolbar.cpp
+// The standard State entry belongs to text annotations. Store our review
+// flag separately so changing a shape doesn't overwrite an existing thread.
+static const char* const kReviewStates[] = {"", "Accepted", "Rejected", "Completed", "Cancelled"};
+static_assert(dimofi(kReviewStates) == (int)ReviewStatus::Count);
+Str ReviewLabel(ReviewStatus state) {
+    switch (state) {
+        case ReviewStatus::Accepted:
+            return Tr("Accepted");
+        case ReviewStatus::Rejected:
+            return Tr("Rejected");
+        case ReviewStatus::Completed:
+            return Tr("Completed");
+        case ReviewStatus::Cancelled:
+            return Tr("Cancelled");
+        default:
+            return Tr("Unreviewed");
+    }
+}
+ReviewStatus GetReviewStatus(Annotation* annot) {
+    return ReadAnnot(annot, ReviewStatus::None, [](fz_context* ctx, pdf_annot* a) {
+        auto* value = pdf_dict_gets(ctx, pdf_annot_obj(ctx, a), "SumatraReviewState");
+        if (value) {
+            Str name = MupdfCStrTemp(pdf_to_text_string(ctx, value));
+            for (int i = 1; i < dimofi(kReviewStates); i++)
+                if (str::Eq(name, Str(kReviewStates[i]))) return (ReviewStatus)i;
+        }
+        return ReviewStatus::None;
+    });
+}
+bool SetReviewStatus(Annotation* annot, ReviewStatus status) {
+    if ((unsigned)status >= dimof(kReviewStates) || GetReviewStatus(annot) == status) return false;
+    ScopedEngineOperation op(AnnotationEngine(annot), "Set review status");
+    return UpdateAnnot(annot, [status](fz_context* ctx, pdf_annot* a) {
+        pdf_dict_puts_drop(ctx, pdf_annot_obj(ctx, a), "SumatraReviewState",
+                           pdf_new_text_string(ctx, kReviewStates[(int)status]));
+    });
+}
+
 Str Author(Annotation* annot) {
     return ReadAnnot(annot, Str{},
                      [](fz_context* ctx, pdf_annot* a) { return MupdfCStrTemp(pdf_annot_author(ctx, a)); });

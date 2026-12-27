@@ -88,6 +88,7 @@ static Accel gBuiltInAccelerators[] = {
     {{kShift | kCtrl | kVirt, 'Z'}, CmdRedo},
     {{kCtrl | kVirt, 'D'}, CmdProperties},
     {{kCtrl | kVirt, 'F'}, CmdFindFirst},
+    {{kCtrl | kVirt, 'H'}, CmdFindReplace},
     {{kCtrl | kVirt, VK_OEM_5}, CmdToggleSplitView},
     {{kCtrl | kShift | kVirt, VK_OEM_5}, CmdToggleStackedSplit},
 #if !OS_DARWIN

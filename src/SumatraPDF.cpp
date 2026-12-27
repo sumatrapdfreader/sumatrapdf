@@ -12548,6 +12548,12 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
         case CmdPdfBooklet:
         case CmdPdfResizePages:
         case CmdPdfAddMargins:
+        case CmdFindReplace:
+        case CmdFindRedact:
+        case CmdPdfInterleave:
+        case CmdSaveAnnotationPreset:
+        case CmdUseAnnotationPreset:
+        case CmdReviewAnnotations:
         case CmdPdfEditPageLabels:
         case CmdPdfReplacePages:
             ShowPdfLayoutDialog(win, cmdId);

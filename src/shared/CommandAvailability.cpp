@@ -1146,8 +1146,13 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdInsertPdfPages && !HasPermission(Perm::DiskAccess)) {
         return CommandVisibility::Hide;
     }
+    if (cmdId == CmdSaveAnnotationPreset && (!ctx.selectedAnnotation || !HasPermission(Perm::SavePreferences))) {
+        return MapForSurface(CommandVisibility::Disable, surface);
+    }
     if (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet || cmdId == CmdPdfResizePages || cmdId == CmdPdfAddMargins ||
-        cmdId == CmdPdfReplacePages || cmdId == CmdPdfEditPageLabels) {
+        cmdId == CmdPdfReplacePages || cmdId == CmdPdfEditPageLabels || cmdId == CmdPdfInterleave ||
+        cmdId == CmdFindReplace || cmdId == CmdFindRedact || cmdId == CmdReviewAnnotations ||
+        cmdId == CmdSaveAnnotationPreset || cmdId == CmdUseAnnotationPreset) {
         return ctx.isPdf && HasPermission(Perm::DiskAccess) && !OS_WASM ? CommandVisibility::Show
                                                                         : CommandVisibility::Hide;
     }

@@ -430,6 +430,7 @@ static bool IsWinTool(PdfToolDlg* tool) {
 }
 
 struct PdfToolView {
+    static void OnFindNext(PdfToolView*, gp::Ctx*, const gp::ClickEvent*);
     static void OnAction(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnCancel(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
     static void OnBrowse(PdfToolView* self, gp::Ctx* cx, const gp::ClickEvent*);
@@ -601,6 +602,18 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
                     return [] { return PdfLayoutTitle(CmdPdfResizePages); };
                 case CmdPdfAddMargins:
                     return [] { return PdfLayoutTitle(CmdPdfAddMargins); };
+                case CmdFindReplace:
+                    return [] { return PdfLayoutTitle(CmdFindReplace); };
+                case CmdFindRedact:
+                    return [] { return PdfLayoutTitle(CmdFindRedact); };
+                case CmdPdfInterleave:
+                    return [] { return PdfLayoutTitle(CmdPdfInterleave); };
+                case CmdSaveAnnotationPreset:
+                    return [] { return PdfLayoutTitle(CmdSaveAnnotationPreset); };
+                case CmdUseAnnotationPreset:
+                    return [] { return PdfLayoutTitle(CmdUseAnnotationPreset); };
+                case CmdReviewAnnotations:
+                    return [] { return PdfLayoutTitle(CmdReviewAnnotations); };
                 case CmdPdfEditPageLabels:
                     return [] { return PdfLayoutTitle(CmdPdfEditPageLabels); };
                 case CmdPdfReplacePages:
@@ -643,6 +656,7 @@ static Str ToolActionText() {
         case PdfToolKind::SaveSelectionAsImage:
             return Tr("Save");
         case PdfToolKind::Layout:
+            return gTool.layout->ActionText();
         case PdfToolKind::AdjustPages:
         case PdfToolKind::SearchablePdf:
             return Tr("Save PDF");
@@ -2807,7 +2821,16 @@ static void PdfToolDoIt() {
             break;
         case PdfToolKind::Layout: {
             auto* dm = ToolSrcDm();
-            if (dm) {
+            if (gTool.layout->InPlace()) {
+                if (!len(LayoutError())) gTool.layout->RunInPlace(ToolSrcTab());
+                if (gTool.layout->done) {
+                    int command = gTool.layout->presetCommand;
+                    auto* win = gTool.win;
+                    ClosePdfToolDialog();
+                    if (command) ExecuteCmd(win, command);
+                    return;
+                }
+            } else if (dm) {
                 auto* job = gTool.layout->NewJob(dm->GetEngine(), gTool.srcPath, DestPathTemp());
                 if (job) {
                     RunToolJob(job);
@@ -2856,6 +2879,12 @@ bool PdfToolDialogOnEnter() {
 }
 
 // --- events -----------------------------------------------------------------
+
+void PdfToolView::OnFindNext(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
+    ToolScope scope(ToolForCx(cx));
+    if (gTool.layout && !len(LayoutError())) gTool.layout->RunInPlace(ToolSrcTab(), true);
+    gp::Notify(cx);
+}
 
 void PdfToolView::OnAction(PdfToolView*, gp::Ctx* cx, const gp::ClickEvent*) {
     ToolScope scope(ToolForCx(cx));
@@ -3681,7 +3710,7 @@ static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str
     if (kind == PdfToolKind::Layout) {
         auto* form = new LayoutControls();
         gTool.layout = form;
-        form->Init(layoutCmd, tab->GetEngine(), win->ctrl->CurrentPageNo());
+        form->Init(layoutCmd, tab, win->ctrl->CurrentPageNo());
         for (int i = 0; i < form->n; i++) {
             auto* field = form->rows[i];
             if (len(field->choices)) {
@@ -5128,6 +5157,10 @@ static gp::El* ToolDlgFooter(gp::Ctx* cx, Str hint) {
         row->Child(ToolText(cx, hint, kToolDlgMetaFontPx, ThemeWindowTextDisabledColor()));
     }
     row->Child(gp::Div(cx->a)->Flex1());
+    if (gTool.layout && gTool.layout->IsSearch()) {
+        row->Child(DlgGhostButton(cx, GStrL("pdftool-find-next"), Tr("Find Next"),
+                                  gp::ListenTo(gToolView, &PdfToolView::OnFindNext)));
+    }
     row->Child(gpc::Button::New(cx, GStrL("pdftool-cancel"))
                    ->Label(ToGpui(Tr("Cancel")))
                    ->Outline()
@@ -5397,7 +5430,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
     if (nLines > 0) {
         col->Child(DlgHairline(cx));
     }
-    if (!IsInPlaceOcr(gTool.kind)) {
+    if (!IsInPlaceOcr(gTool.kind) && !(gTool.layout && gTool.layout->InPlace())) {
         col->Child(ToolFilesBlock(cx));
     }
     col->Child(ToolDlgFooter(cx, hint));
@@ -5420,8 +5453,10 @@ static void PdfToolFocusFirst(gp::Ctx* cx) {
     if (gTool.textEdit && !IsInPlaceOcr(gTool.kind)) {
         focusOn = gTool.textEdit;
     }
-    gp::InputFocus(focusOn, cx->app, cx->win);
-    gp::InputSelectAll(focusOn, cx->app, cx->win);
+    if (focusOn) {
+        gp::InputFocus(focusOn, cx->app, cx->win);
+        gp::InputSelectAll(focusOn, cx->app, cx->win);
+    }
     logf("PdfTool: %s\n", PdfToolStateTemp());
 }
 
@@ -5623,7 +5658,7 @@ static void OnAnnotationsExportDest(SavePathArgs* args) {
     if (!engine) {
         return;
     }
-    TempStr err = ExportAnnotationsTemp(engine, tab->filePath, dest);
+    TempStr err = ExportAnnotationsTemp(tab, dest);
     if (len(err) > 0) {
         ShowWarningNotification(win, err, kNotif5SecsTimeOut);
         return;
@@ -5643,7 +5678,7 @@ void ExportAnnotations(MainWindow* win) {
     args->title = str::Dup(Tr("Save As"));
     args->initialPath = str::Dup(AnnotationsExportDestTemp(tab->filePath));
     args->defExt = str::Dup(StrL(".md"));
-    args->filter = str::Dup(StrL("Markdown\1*.md\1CSV\1*.csv\1"));
+    args->filter = str::Dup(StrL("Markdown\1*.md\1CSV\1*.csv\1PDF\1*.pdf\1"));
     args->onDone = MkFunc1Void<SavePathArgs*>(OnAnnotationsExportDest);
     ShowSavePathDialog(args);
 }

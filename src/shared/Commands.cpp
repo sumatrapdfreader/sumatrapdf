@@ -505,6 +505,12 @@ const CommandInfo gCommands[] = {
     {CmdExportJson, "CmdExportJson\0", StrL("Export as Structured JSON...")},
     {CmdPdfEditPageLabels, "CmdPdfEditPageLabels\0", StrL("Edit Page Labels...")},
     {CmdToggleVerticalTabs, "CmdToggleVerticalTabs\0", StrL("Toggle Vertical Tabs")},
+    {CmdFindReplace, "CmdFindReplace\0", StrL("Find and Replace...")},
+    {CmdFindRedact, "CmdFindRedact\0", StrL("Find and Redact...")},
+    {CmdPdfInterleave, "CmdPdfInterleave\0", StrL("Interleave Pages...")},
+    {CmdSaveAnnotationPreset, "CmdSaveAnnotationPreset\0", StrL("Save Annotation Preset...")},
+    {CmdUseAnnotationPreset, "CmdUseAnnotationPreset\0", StrL("Use Annotation Preset...")},
+    {CmdReviewAnnotations, "CmdReviewAnnotations\0", StrL("Review Annotations...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

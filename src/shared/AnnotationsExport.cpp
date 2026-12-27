@@ -98,7 +98,7 @@ Str AnnotMarkedText(Annotation* annot) {
 
 // What an Annotations window row shows after the type: the comment, or for
 // a highlight (underline, ...) with no comment the text it marks, in quotes
-TempStr AnnotListRowTextTemp(Annotation* annot) {
+static TempStr AnnotListTextTemp(Annotation* annot) {
     Str contents = Contents(annot);
     if (!str::IsEmptyOrWhiteSpace(contents)) {
         return str::DupTemp(contents);
@@ -108,6 +108,13 @@ TempStr AnnotListRowTextTemp(Annotation* annot) {
         return {};
     }
     return fmt("\"%s\"", marked);
+}
+
+TempStr AnnotListRowTextTemp(Annotation* annot) {
+    TempStr text = AnnotListTextTemp(annot);
+    ReviewStatus status = GetReviewStatus(annot);
+    if (status == ReviewStatus::None) return text;
+    return fmt("[%s] %s", ReviewLabel(status), text);
 }
 
 // The annotations on pages, in page order. Popups (another annotation's note
@@ -131,6 +138,8 @@ void CollectAnnotRows(EngineBase* engine, const Vec<int>& pages, Vec<AnnotRow>& 
                 continue;
             }
             AnnotRow row;
+            row.annot = a;
+            row.status = GetReviewStatus(a);
             row.pageNo = pageNo;
             row.type = tp;
             row.rect = GetRect(a);
@@ -170,6 +179,7 @@ TempStr AnnotationsMarkdownTemp(const Vec<AnnotRow>& rows, Str docName) {
             lastPage = r.pageNo;
         }
         out.Append(fmt("- **%s**", AnnotationTypeName(r.type)));
+        if (r.status != ReviewStatus::None) out.Append(fmt(" [%s]", ReviewLabel(r.status)));
         if (len(r.marked) > 0) {
             out.Append(fmt(": \"%s\"", r.marked));
         }
@@ -207,7 +217,12 @@ static void AppendCsvField(str::Builder& out, Str s) {
 // reads it as UTF-8
 TempStr AnnotationsCsvTemp(const Vec<AnnotRow>& rows) {
     str::Builder out;
-    out.Append(StrL("\xEF\xBB\xBFpage,type,text,note,author,color,modified\r\n"));
+    bool statuses = false;
+    for (const auto& row : rows)
+        if (row.status != ReviewStatus::None) statuses = true;
+    out.Append(StrL("\xEF\xBB\xBFpage,type,text,note,author,color,modified"));
+    if (statuses) out.Append(StrL(",status"));
+    out.Append(StrL("\r\n"));
     for (const AnnotRow& r : rows) {
         out.Append(fmt("%d,", r.pageNo));
         AppendCsvField(out, AnnotationTypeName(r.type));
@@ -221,7 +236,92 @@ TempStr AnnotationsCsvTemp(const Vec<AnnotRow>& rows) {
         AppendCsvField(out, r.color);
         out.AppendChar(',');
         AppendCsvField(out, r.modified);
+        if (statuses) {
+            out.AppendChar(',');
+            AppendCsvField(out, ReviewLabel(r.status));
+        }
         out.Append(StrL("\r\n"));
     }
+    return ToStrTemp(out);
+}
+
+void OrderReviewRows(Vec<AnnotRow>& rows, int sort, bool descending, int filter) {
+    if (filter) {
+        int n = 0;
+        for (auto& row : rows)
+            if ((int)row.status + 1 == filter) rows[n++] = row;
+        VecResize(rows, n);
+    }
+    if (len(rows) < 2 || (!sort && !descending)) return;
+    if (sort == 3)
+        for (auto& row : rows) row.modified = IsoTimeTemp(ModificationDate(row.annot));
+    std::stable_sort(rows.begin(), rows.end(), [&](const AnnotRow& a, const AnnotRow& b) {
+        int cmp = 0;
+        switch (sort) {
+            case 1:
+                cmp = str::CmpI(AnnotationTypeName(a.type), AnnotationTypeName(b.type));
+                break;
+            case 2:
+                cmp = str::CmpI(a.author, b.author);
+                break;
+            case 3:
+                cmp = str::Cmp(a.modified, b.modified);
+                break;
+            case 4:
+                cmp = (int)a.status - (int)b.status;
+                break;
+        }
+        if (!cmp) cmp = a.pageNo - b.pageNo;
+        return descending ? cmp > 0 : cmp < 0;
+    });
+}
+
+static void AppendReportText(str::Builder& out, Str text) {
+    for (int i = 0; i < len(text); i++) {
+        char c = text.s[i];
+        if (c == '<')
+            out.Append(StrL("&lt;"));
+        else if (c == '>')
+            out.Append(StrL("&gt;"));
+        else if (c == '&')
+            out.Append(StrL("&amp;"));
+        else if (c == '\n')
+            out.Append(StrL("<br>"));
+        else if (c != '\r')
+            out.AppendChar(c);
+    }
+}
+
+TempStr AnnotationReportHtmlTemp(const Vec<AnnotRow>& rows, Str docName) {
+    str::Builder out;
+    out.Append(StrL("<html><body><h1>"));
+    AppendReportText(out, docName);
+    out.Append(fmt("</h1><p>Annotations: %d</p>", len(rows)));
+    for (auto& row : rows) {
+        out.Append(fmt("<div><b>Page %d &nbsp; ", row.pageNo));
+        AppendReportText(out, AnnotationTypeName(row.type));
+        out.Append(StrL("</b> &nbsp; "));
+        AppendReportText(out, ReviewLabel(row.status));
+        if (len(row.author)) {
+            out.Append(StrL(" &nbsp; "));
+            AppendReportText(out, row.author);
+        }
+        if (len(row.modified)) {
+            out.Append(StrL(" &nbsp; "));
+            AppendReportText(out, row.modified);
+        }
+        if (len(row.marked)) {
+            out.Append(StrL("<p><i>"));
+            AppendReportText(out, row.marked);
+            out.Append(StrL("</i></p>"));
+        }
+        if (len(row.contents)) {
+            out.Append(StrL("<p>"));
+            AppendReportText(out, row.contents);
+            out.Append(StrL("</p>"));
+        }
+        out.Append(StrL("</div>"));
+    }
+    out.Append(StrL("</body></html>"));
     return ToStrTemp(out);
 }

@@ -510,6 +510,12 @@ const commandsRaw = [
     "CmdExportJson", "Export as Structured JSON...",
     "CmdPdfEditPageLabels", "Edit Page Labels...",
     "CmdToggleVerticalTabs", "Toggle Vertical Tabs",
+    "CmdFindReplace", "Find and Replace...",
+    "CmdFindRedact", "Find and Redact...",
+    "CmdPdfInterleave", "Interleave Pages...",
+    "CmdSaveAnnotationPreset", "Save Annotation Preset...",
+    "CmdUseAnnotationPreset", "Use Annotation Preset...",
+    "CmdReviewAnnotations", "Review Annotations...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

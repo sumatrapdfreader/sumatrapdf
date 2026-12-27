@@ -8139,6 +8139,12 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdPdfBooklet:
         case CmdPdfResizePages:
         case CmdPdfAddMargins:
+        case CmdFindReplace:
+        case CmdFindRedact:
+        case CmdPdfInterleave:
+        case CmdSaveAnnotationPreset:
+        case CmdUseAnnotationPreset:
+        case CmdReviewAnnotations:
         case CmdPdfEditPageLabels:
         case CmdPdfReplacePages:
             ShowPdfLayoutDialog(win, cmdId);

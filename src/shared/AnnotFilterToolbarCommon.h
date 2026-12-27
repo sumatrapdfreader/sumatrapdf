@@ -25,7 +25,13 @@ enum class AnnotListMenu {
     CopyComment = 1,
     Edit,
     Delete,
+    Unreviewed,
+    Accepted,
+    Rejected,
+    Completed,
+    Cancelled,
 };
+bool RunReviewMenu(WindowTab*, Annotation*, AnnotListMenu);
 
 struct AnnotListMenuItem {
     AnnotListMenu id = AnnotListMenu::CopyComment;

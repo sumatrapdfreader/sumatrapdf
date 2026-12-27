@@ -3002,19 +3002,36 @@ static bool ParseFloats(Str s, float* out, int n) {
     return true;
 }
 
+static bool PdfTextMatches(const Codepoints& t, const Codepoints& q, int i, bool matchCase, bool whole) {
+    int end = i + len(q.cps);
+    if (whole && ((i && IsWordChar(t.cps[i - 1])) || (end < len(t.cps) && IsWordChar(t.cps[end])))) return false;
+    for (int j = 0; j < len(q.cps); j++) {
+        if (FoldCase(t.cps[i + j], matchCase) != FoldCase(q.cps[j], matchCase)) return false;
+    }
+    return true;
+}
+
+void FindPdfLineMatches(Str line, Str text, bool matchCase, bool whole, Vec<PdfTextMatch>& out) {
+    Codepoints t, q;
+    DecodeText(line, t);
+    DecodeText(text, q);
+    int nq = len(q.cps);
+    for (int i = 0; nq > 0 && i + nq <= len(t.cps); i++) {
+        if (!PdfTextMatches(t, q, i, matchCase, whole)) continue;
+        VecAppend(out, PdfTextMatch{t.offsets[i], t.offsets[i + nq]});
+        i += nq - 1;
+    }
+}
+
 // the boxes of every place `text` is on a page, a box per line it is on
-static void FindTextBoxes(EngineBase* engine, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>& out) {
+void FindTextBoxes(EngineBase* engine, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>& out, bool whole) {
     PageText pt = engine->ExtractPageText(pageNo);
     Codepoints t, q;
     DecodeText(pt.text, t);
     DecodeText(text, q);
     int n = len(t.cps), nq = len(q.cps);
     for (int i = 0; nq > 0 && i + nq <= n && pt.coords; i++) {
-        bool match = true;
-        for (int j = 0; j < nq && match; j++) {
-            match = FoldCase(t.cps[i + j], matchCase) == FoldCase(q.cps[j], matchCase);
-        }
-        if (!match) {
+        if (!PdfTextMatches(t, q, i, matchCase, whole)) {
             continue;
         }
         auto* rects = new Vec<RectF>();

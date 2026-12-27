@@ -41,6 +41,7 @@
 #include "gui/Sidebar.h"
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
+#include "PdfTools.h"
 #include "FindWindowCommon.h"
 
 #include "SumatraLog.h"
@@ -498,6 +499,10 @@ void FindBarView::OnCmd(FindBarView* self, gp::Ctx* cx, const gp::ClickEvent*, i
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindReplace:
+        case CmdFindRedact:
+            ShowPdfLayoutDialog(win, (int)cmdId);
+            break;
         case kFindBarPinCmdId:
             ToggleFloatingFindUI(win);
             break;
@@ -643,6 +648,13 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
     card->Child(BarButton(bar, cx, StrL("find-word"), gp::IconName::None, {},
                           AppendCmdAccel(Tr("Match Whole Word"), CmdFindToggleMatchWholeWord),
                           CmdFindToggleMatchWholeWord, win->findMatchWholeWord, rowPx, gIconMatchWholeWord));
+    if (!OS_WASM && win->CurrentTab() && IsPdfDoc(win->CurrentTab())) {
+        card->Child(BarButton(bar, cx, StrL("find-replace"), gp::IconName::None, {},
+                              AppendCmdAccel(Tr("Find and Replace"), CmdFindReplace), CmdFindReplace, false, rowPx,
+                              gIconEditAnnotations));
+        card->Child(BarButton(bar, cx, StrL("find-redact"), gp::IconName::None, {}, Tr("Find and Redact"),
+                              CmdFindRedact, false, rowPx, gIconAnnotRedact));
+    }
     card->Child(BarButton(bar, cx, StrL("find-pin"), gp::IconName::ExternalLink, {}, Tr("Open in a window"),
                           kFindBarPinCmdId, false, rowPx));
     card->Child(

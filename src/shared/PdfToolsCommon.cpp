@@ -46,6 +46,14 @@
 #include "PdfToolsCommon.h"
 #include "Cli.h"
 #include "SumatraPDFCommon.h"
+#include "ProgressUpdateUI.h"
+#include "TextSearch.h"
+#include "SearchAndDDE.h"
+#include "FindBar.h"
+#include "PdfContentEdit.h"
+#include "ContentEditCommon.h"
+#include "AnnotEditToolbar.h"
+#include "AnnotFilterToolbar.h"
 
 Kind kNotifSaveSelectionAsImage = "notifSaveSelectionAsImage";
 
@@ -473,13 +481,22 @@ TempStr AnnotationsExportDestTemp(Str docPath) {
 
 // Writes the document's annotations (unsaved ones too) to dest: CSV for a .csv
 // file, else Markdown. Empty when it worked, else what to tell the user.
-TempStr ExportAnnotationsTemp(EngineBase* engine, Str docPath, Str dest) {
+TempStr ExportAnnotationsTemp(WindowTab* tab, Str dest) {
+    Str docPath = tab->filePath;
+    auto* engine = tab->GetEngine();
+    if (path::IsSame(docPath, dest) || str::EqI(docPath, dest)) return str::DupTemp(Tr("Choose another output file."));
     Vec<int> pages;
     for (int i = 1; i <= engine->PageCount(); i++) {
         VecAppend(pages, i);
     }
     Vec<AnnotRow> rows;
     CollectAnnotRows(engine, pages, rows);
+    OrderReviewRows(rows, tab->reviewSort, tab->reviewDescending, tab->reviewFilter);
+    if (str::EndsWithI(dest, StrL(".pdf"))) {
+        TempStr html = AnnotationReportHtmlTemp(rows, path::GetBaseNameTemp(docPath));
+        if (!SaveHtmlReportPdf(html, dest)) return fmt(Tr("Couldn't save '%s'").s, dest);
+        return {};
+    }
     bool csv = str::EndsWithI(dest, StrL(".csv"));
     TempStr data = csv ? AnnotationsCsvTemp(rows) : AnnotationsMarkdownTemp(rows, path::GetBaseNameTemp(docPath));
     if (!file::WriteFile(dest, data)) {
@@ -1603,8 +1620,84 @@ Str ParseLabelRange(PdfLabelRange& range, int count, Str pages, Str start, bool 
 
 static constexpr char kLabelStyles[] = {'D', 'r', 'R', 'a', 'A', 0, '-'};
 
+// Presets are regular named annotation commands, so they also work in
+// the command palette and can be assigned a key or toolbar button.
+static int PresetCmd(Annotation* a) {
+    if (!a) return 0;
+    auto type = Type(a);
+    if (type == AnnotationType::Redact || type == AnnotationType::Stamp || type == AnnotationType::Link ||
+        type == AnnotationType::FileAttachment || type == AnnotationType::Popup)
+        return 0;
+    for (int cmd = CmdCreateAnnotFirst; cmd <= CmdCreateAnnotLast; cmd++) {
+        if (CmdIdToAnnotationType(cmd) == type) return cmd;
+    }
+    return 0;
+}
+
+static void AppendPresetColor(str::Builder& s, Str arg, PdfColor color) {
+    if (color == (PdfColor)kColorUnset || !color) return;
+    u8 r, g, b, a;
+    UnpackPdfColor(color, r, g, b, a);
+    s.Append(fmt(" %s=#%02x%02x%02x", arg, r, g, b));
+}
+
+static TempStr PresetDefinition(Annotation* a) {
+    int id = PresetCmd(a);
+    if (!id) return {};
+    auto tp = Type(a);
+    str::Builder s;
+    s.Append(GetCommandName(id));
+    if (tp == AnnotationType::FreeText) {
+        AppendPresetColor(s, kCmdArgColor, DefaultAppearanceTextColor(a));
+        AppendPresetColor(s, kCmdArgBgColor, GetColor(a));
+        s.Append(fmt(" textsize=%d", DefaultAppearanceTextSize(a)));
+    } else if (AnnotationSupportsColor(tp))
+        AppendPresetColor(s, kCmdArgColor, GetColor(a));
+    if (AnnotationSupportsInteriorColor(tp)) AppendPresetColor(s, kCmdArgInteriorColor, InteriorColor(a));
+    if (AnnotationSupportsBorder(tp)) s.Append(fmt(" borderwidth=%d", BorderWidth(a)));
+    if (AnnotationSupportsOpacity(tp)) s.Append(fmt(" opacity=%d", (Opacity(a) * 100 + 127) / 255));
+    return ToStrTemp(s);
+}
+
+static bool IsPreset(Shortcut* sc) {
+    if (!len(sc->name)) return false;
+    auto* cmd = FindCustomCommand(sc->cmdId);
+    return cmd && cmd->origId >= CmdCreateAnnotFirst && cmd->origId <= CmdCreateAnnotLast;
+}
+
+static Str SavePreset(WindowTab* tab, Str name) {
+    auto def = PresetDefinition(tab->selectedAnnotation);
+    if (!len(def)) return Tr("Select a text note, markup or shape first.");
+    str::TrimWsBoth(name);
+    if (!len(name)) return Tr("Enter a preset name.");
+    for (auto* sc : *gSettings->shortcuts) {
+        if (str::EqI(name, sc->name)) return Tr("That name is already in use.");
+    }
+    auto* base = CreateCommandFromDefinition(def);
+    if (!base) return Tr("Could not save this preset.");
+    auto* sc = AllocStruct<Shortcut>();
+    sc->name = str::Dup(name);
+    sc->cmd = str::Dup(def);
+    sc->cmdId = CloneCustomCommand(base, name, {})->id;
+    VecAppend(*gSettings->shortcuts, sc);
+    ScheduleSaveSettings();
+    return {};
+}
+
 Str PdfLayoutTitle(int cmdId) {
     switch (cmdId) {
+        case CmdFindReplace:
+            return Tr("Find and Replace");
+        case CmdFindRedact:
+            return Tr("Find and Redact");
+        case CmdPdfInterleave:
+            return Tr("Interleave Pages");
+        case CmdSaveAnnotationPreset:
+            return Tr("Save Annotation Preset");
+        case CmdUseAnnotationPreset:
+            return Tr("Use Annotation Preset");
+        case CmdReviewAnnotations:
+            return Tr("Review Annotations");
         case CmdPdfEditPageLabels:
             return Tr("Edit Page Labels");
         case CmdPdfNup:
@@ -1628,9 +1721,86 @@ void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
     rows[n++] = &field;
 }
 
-void PdfLayoutForm::Init(int cmd, EngineBase* engine, int currentPage) {
+PdfLayoutForm::~PdfLayoutForm() {
+    str::Free(report);
+    str::Free(lastQuery);
+    str::Free(lastRange);
+}
+
+bool PdfLayoutForm::IsSearch() const {
+    return cmdId == CmdFindReplace || cmdId == CmdFindRedact;
+}
+bool PdfLayoutForm::InPlace() const {
+    return IsSearch() || cmdId == CmdSaveAnnotationPreset || cmdId == CmdUseAnnotationPreset ||
+           cmdId == CmdReviewAnnotations;
+}
+Str PdfLayoutForm::ActionText() const {
+    if (cmdId == CmdFindReplace) return scope.sel ? Tr("Replace All") : Tr("Replace");
+    if (cmdId == CmdFindRedact) return scope.sel == 2 ? Tr("Check") : scope.sel ? Tr("Mark All") : Tr("Mark");
+    if (cmdId == CmdSaveAnnotationPreset) return Tr("Save Preset");
+    if (cmdId == CmdUseAnnotationPreset) return Tr("Use Preset");
+    if (cmdId == CmdReviewAnnotations) return Tr("Show Annotations");
+    return Tr("Save PDF");
+}
+
+void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
+    auto* engine = tab->GetEngine();
     cmdId = cmd;
     encrypted = EngineMupdfIsEncrypted(engine);
+    if (cmd == CmdSaveAnnotationPreset) {
+        Add(query, Tr("Name"));
+        return;
+    }
+    if (cmd == CmdUseAnnotationPreset) {
+        Add(matchMode, Tr("Preset"));
+        for (auto* sc : *gSettings->shortcuts) {
+            if (IsPreset(sc)) matchMode.choices.Append(sc->name);
+        }
+        noPresets = !len(matchMode.choices);
+        if (noPresets) matchMode.choices.Append(Tr("No saved presets"));
+        return;
+    }
+    if (cmd == CmdReviewAnnotations) {
+        Add(matchMode, Tr("Sort by"));
+        for (Str s : {Tr("Page"), Tr("Type"), Tr("Author"), Tr("Modified"), Tr("Review status")})
+            matchMode.choices.Append(s);
+        matchMode.sel = tab->reviewSort;
+        Add(order, Tr("Order"));
+        order.choices.Append(Tr("Ascending"));
+        order.choices.Append(Tr("Descending"));
+        order.sel = tab->reviewDescending ? 1 : 0;
+        Add(scope, Tr("Status"));
+        scope.choices.Append(Tr("All"));
+        for (int i = 0; i < (int)ReviewStatus::Count; i++) scope.choices.Append(ReviewLabel((ReviewStatus)i));
+        scope.sel = tab->reviewFilter;
+        return;
+    }
+    if (IsSearch()) {
+        auto* win = tab->win;
+        Add(query, Tr("Find"), FindEditTextTemp(win));
+        if (cmd == CmdFindReplace) Add(replacement, Tr("Replace with"));
+        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHint());
+        Add(matchMode, Tr("Match"));
+        for (Str label : {Tr("Any case"), Tr("Match case"), Tr("Whole words"), Tr("Whole words, match case")})
+            matchMode.choices.Append(label);
+        matchMode.sel = (win->findMatchCase ? 1 : 0) + (win->findMatchWholeWord ? 2 : 0);
+        Add(scope, Tr("Apply to"));
+        scope.choices.Append(Tr("Selected match"));
+        scope.choices.Append(Tr("All matches"));
+        if (cmd == CmdFindRedact) scope.choices.Append(Tr("Check remaining text"));
+        return;
+    }
+    if (cmd == CmdPdfInterleave) {
+        preview = Tr("Preview");
+        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), Tr("One range, e.g. 1-10"));
+        Add(order, Tr("Action"));
+        order.choices.Append(Tr("Interleave"));
+        order.choices.Append(Tr("Deinterleave"));
+        Add(following, Tr("Back pages"));
+        following.choices.Append(Tr("Same order"));
+        following.choices.Append(Tr("Reverse order"));
+        return;
+    }
     if (cmd == CmdPdfEditPageLabels) {
         auto range = EngineMupdfLabelRangeTemp(engine, currentPage);
         Str section = range.first == range.last ? fmt("%d", range.first) : fmt("%d-%d", range.first, range.last);
@@ -1707,8 +1877,228 @@ void PdfLayoutForm::Init(int cmd, EngineBase* engine, int currentPage) {
     Add(gap, Tr("Gutter"), StrL("12"), StrL("pt"));
 }
 
+// A line edit rewrites the PDF content stream. Process lines in reverse,
+// reloading after each edit, and never search newly inserted text in this pass.
+static bool ReplacePdfLine(EngineBase* engine, PdfPageContent* content, int idx, Str line,
+                           const Vec<PdfTextMatch>& hits, int only, Str replacement, const char** why) {
+    str::Builder output;
+    int pos = 0;
+    for (int i = 0; i < len(hits); i++) {
+        if (only >= 0 && only != i) continue;
+        auto hit = hits[i];
+        output.Append(Str(line.s + pos, hit.start - pos));
+        output.Append(replacement);
+        pos = hit.end;
+    }
+    output.Append(Str(line.s + pos, len(line) - pos));
+    Str updated = ToStr(output);
+    if (str::Eq(line, updated)) return false;
+    return len(updated) ? PdfContentSetText(engine, content, idx, updated, why)
+                        : PdfContentDeleteElem(engine, content, idx);
+}
+
+static void PreviewPdfHit(WindowTab* tab, int page, RectF rect) {
+    MainWindow* win = tab->win;
+    auto* dm = tab->AsFixed();
+    DeleteOldSelectionInfo(win, true);
+    dm->GoToPage(page, true);
+    if (!rect.IsEmpty()) {
+        tab->selectionOnPage = new Vec<SelectionOnPage>();
+        VecAppend(*tab->selectionOnPage, SelectionOnPage(page, &rect));
+        win->showSelection = true;
+        dm->ScrollScreenToRect(page, dm->CvtToScreen(page, rect));
+    }
+    ScheduleRepaint(win, 0);
+}
+
+void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
+    if (!tab || tab != tab->win->CurrentTab() || !tab->AsFixed() || !IsPdfDoc(tab)) {
+        str::ReplaceWithCopy(&report, Tr("Return to the original PDF."));
+        return;
+    }
+    auto* win = tab->win;
+    auto* engine = tab->GetEngine();
+    if (cmdId == CmdSaveAnnotationPreset) {
+        Str err = SavePreset(tab, query.text);
+        done = !len(err);
+        str::ReplaceWithCopy(&report, err);
+        return;
+    }
+    if (cmdId == CmdUseAnnotationPreset) {
+        for (auto* sc : *gSettings->shortcuts) {
+            if (IsPreset(sc) && str::Eq(sc->name, matchMode.choices[matchMode.sel])) {
+                presetCommand = sc->cmdId;
+                done = true;
+                return;
+            }
+        }
+        str::ReplaceWithCopy(&report, Tr("No saved presets."));
+        return;
+    }
+    if (cmdId == CmdReviewAnnotations) {
+        tab->reviewSort = matchMode.sel;
+        tab->reviewDescending = order.sel != 0;
+        tab->reviewFilter = scope.sel;
+        if (!IsFloatingAnnotListVisible(win)) ToggleFloatingAnnotList(win);
+        RefreshAnnotFilterAnnotations(win);
+        done = true;
+        return;
+    }
+    if (!IsSearch()) return;
+    Vec<int> selected;
+    if (!len(query.text) || !ParseDeletePages(pages.text, engine->PageCount(), selected)) return;
+    AbortFinding(win, true);
+    if (!str::Eq(lastQuery, query.text) || !str::Eq(lastRange, pages.text) || lastMode != matchMode.sel) {
+        str::ReplaceWithCopy(&lastQuery, query.text);
+        str::ReplaceWithCopy(&lastRange, pages.text);
+        lastMode = matchMode.sel;
+        selectedMatch = -1;
+        matchPreviewed = false;
+    }
+    bool redact = cmdId == CmdFindRedact;
+    bool check = redact && scope.sel == 2 && !findNext;
+    bool all = scope.sel == 1 && !findNext;
+    bool matchCase = (matchMode.sel & 1) != 0;
+    bool whole = (matchMode.sel & 2) != 0;
+    int wanted = findNext && matchPreviewed ? selectedMatch + 1 : std::max(0, selectedMatch);
+    int total = 0, changed = 0, failed = 0, hitPage = 0, firstPage = 0;
+    RectF hitRect, firstRect;
+    const char* why = nullptr;
+    auto hit = [&](int page, RectF r) {
+        if (total == 0) {
+            firstRect = r;
+            firstPage = page;
+        }
+        if (total == wanted) {
+            hitRect = r;
+            hitPage = page;
+        }
+        total++;
+    };
+    bool modify = !findNext && !check;
+    if (modify) {
+        ContentEditForgetPages(win);
+        SetSelectedAnnotation(tab, nullptr);
+        EngineMupdfBeginOperation(engine, redact ? "Mark search results" : "Replace text");
+    }
+    for (int page : selected) {
+        if (check) {
+            // Verification counts extractable text even if a glyph has no box.
+            PageText text = engine->ExtractPageText(page);
+            Vec<PdfTextMatch> matches;
+            if (len(text.text)) FindPdfLineMatches(text.text, query.text, matchCase, whole, matches);
+            total += len(matches);
+            FreePageText(&text);
+            continue;
+        }
+        if (redact) {
+            Vec<Vec<RectF>*> places;
+            FindTextBoxes(engine, page, query.text, matchCase, places, whole);
+            defer {
+                DeleteVecMembers(places);
+            };
+            for (auto* boxes : places) {
+                bool edit = modify && (all || wanted == total);
+                hit(page, len(*boxes) ? (*boxes)[0] : RectF{});
+                if (!edit) continue;
+                if (!len(*boxes)) failed++;
+                for (RectF r : *boxes) {
+                    AnnotCreateArgs args{AnnotationType::Redact};
+                    args.rect = r.Intersect(engine->PageMediabox(page));
+                    args.hasRect = true;
+                    if (!args.rect.IsEmpty() && EngineMupdfCreateAnnotation(engine, page, PointF(r.x, r.y), &args))
+                        changed++;
+                    else
+                        failed++;
+                }
+            }
+            continue;
+        }
+        auto* content = PdfContentLoad(engine, page);
+        defer {
+            PdfContentFree(content);
+        };
+        if (!content) {
+            failed++;
+            continue;
+        }
+        struct Line {
+            int idx, only;
+        };
+        Vec<Line> lines;
+        for (int i = 0; i < PdfContentCount(content); i++) {
+            auto* elem = PdfContentElem(content, i);
+            if (!elem || elem->kind != PdfElemKind::Text || !len(elem->text)) continue;
+            Vec<PdfTextMatch> matches;
+            FindPdfLineMatches(elem->text, query.text, matchCase, whole, matches);
+            int only = wanted - total;
+            if (modify && len(matches) && (all || (only >= 0 && only < len(matches))))
+                VecAppend(lines, Line{i, all ? -1 : only});
+            for (int j = 0; j < len(matches); j++) hit(page, elem->bbox);
+        }
+        for (int k = len(lines) - 1; k >= 0; k--) {
+            auto line = lines[k];
+            auto* elem = PdfContentElem(content, line.idx);
+            if (!elem || elem->kind != PdfElemKind::Text) {
+                failed += k + 1;
+                break;
+            }
+            Vec<PdfTextMatch> matches;
+            FindPdfLineMatches(elem->text, query.text, matchCase, whole, matches);
+            if (!len(matches) || line.only >= len(matches) ||
+                !ReplacePdfLine(engine, content, line.idx, elem->text, matches, line.only, replacement.text, &why)) {
+                failed++;
+                continue;
+            }
+            changed += all ? len(matches) : 1;
+            if (k > 0) {
+                PdfContentFree(content);
+                content = PdfContentLoad(engine, page);
+                if (!content) {
+                    failed += k;
+                    break;
+                }
+            }
+        }
+    }
+    if (modify) {
+        EngineMupdfEndOperation(engine);
+        if (changed) {
+            ClearFindMatches(win);
+            matchPreviewed = false;
+            ContentEditRefreshAfterEdit(win);
+            RefreshAnnotationLists(tab);
+        }
+    }
+    Str msg;
+    if (check) {
+        msg = fmt(Tr("Matches in extractable text: %d").s, total);
+    } else if (findNext && total) {
+        selectedMatch = hitPage ? wanted : 0;
+        matchPreviewed = true;
+        PreviewPdfHit(tab, hitPage ? hitPage : firstPage, hitPage ? hitRect : firstRect);
+        msg = fmt(Tr("Match %d of %d, page %d").s, selectedMatch + 1, total, hitPage ? hitPage : firstPage);
+    } else if (failed) {
+        msg = fmt(Tr("Changed: %d. Skipped: %d.").s, changed, failed);
+        if (why) ShowWarningNotification(win, Str(why), kNotif5SecsTimeOut);
+    } else if (!changed) {
+        msg = Tr("No matching text found.");
+        selectedMatch = -1;
+    } else {
+        msg = redact ? fmt(Tr("Redaction marks added: %d").s, changed) : fmt(Tr("Replacements: %d").s, changed);
+        selectedMatch = all ? -1 : (redact ? wanted + 1 : wanted);
+    }
+    str::ReplaceWithCopy(&report, msg);
+}
+
 Str PdfLayoutForm::Hint() const {
-    if (cmdId == CmdPdfEditPageLabels) return preview;
+    if (len(report)) return report;
+    if (cmdId == CmdSaveAnnotationPreset) return Tr("Save the style of the selected annotation.");
+    if (cmdId == CmdUseAnnotationPreset) return Tr("Start a new annotation with this style.");
+    if (cmdId == CmdReviewAnnotations) return Tr("Export Annotations uses this order and status filter.");
+    if (cmdId == CmdFindReplace) return Tr("Editable PDF lines only. Empty replacement deletes text.");
+    if (cmdId == CmdFindRedact) return Tr("Review the marks before applying redactions.");
+    if (cmdId == CmdPdfEditPageLabels || cmdId == CmdPdfInterleave) return preview;
     if (encrypted && (cmdId == CmdPdfNup || cmdId == CmdPdfBooklet)) {
         return Tr("The new PDF will be unencrypted.");
     }
@@ -1736,6 +2126,7 @@ struct PdfLayoutJob : PdfToolJob {
     PdfSheetLayout sheet;
     PdfPageResize resize;
     bool byIndex = false;
+    bool interleave = false;
     bool append = false;
 
     ~PdfLayoutJob() override {
@@ -1763,7 +2154,7 @@ struct PdfLayoutJob : PdfToolJob {
             };
             return copy && EngineMupdfSetPageLabels(copy, labels) && EngineMupdfSaveCopy(copy, destPath) ? 0 : 1;
         }
-        if (!len(cells) && !len(revised)) {
+        if (!interleave && !len(cells) && !len(revised)) {
             return EngineMupdfResizePages(engine, pages, resize, destPath) ? 0 : 1;
         }
         TempStr tmp;
@@ -1773,6 +2164,13 @@ struct PdfLayoutJob : PdfToolJob {
         }
         tmpPath = str::Dup(tmp);
         PdfMergeSource base{path, EngineMupdfToolPasswordTemp(engine, src)};
+        if (interleave) {
+            Vec<PdfMergeSource> sources;
+            VecAppend(sources, base);
+            Vec<PdfMergePage> selected;
+            for (int page : pages) VecAppend(selected, PdfMergePage{0, page});
+            return EngineMupdfMergePdfs(sources, selected, destPath) ? 0 : 1;
+        }
         if (len(cells)) {
             return EngineMupdfImpose(base, cells, sheet, destPath) ? 0 : 1;
         }
@@ -1810,8 +2208,45 @@ static bool LayoutPoints(Str text, float& value) {
 
 // Empty means valid. Collect the parsed options only when starting the job.
 Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save) {
+    if (InPlace() && !IsSearch()) {
+        if (noPresets) return Tr("Save a preset from a selected annotation first.");
+        if (cmdId == CmdSaveAnnotationPreset && str::IsEmptyOrWhiteSpace(query.text)) return Tr("Enter a preset name.");
+        return {};
+    }
+    if (IsSearch()) {
+        if (!len(query.text)) return Tr("Enter text to find.");
+        if (!ParsePdfRange(pages.text, pageCount, nullptr)) return Tr("Invalid page range.");
+        return {};
+    }
     if (!len(dest) || str::EqI(src, dest) || str::EqI(revised.text, dest)) {
         return Tr("Choose a new output file.");
+    }
+    if (cmdId == CmdPdfInterleave) {
+        Vec<int> selected;
+        if (!ParseDeletePages(pages.text, pageCount, selected) || len(selected) < 2 ||
+            selected[len(selected) - 1] - selected[0] + 1 != len(selected))
+            return Tr("Select a continuous range of at least two pages.");
+        int n = len(selected), fronts = (n + 1) / 2;
+        int first = selected[0];
+        str::Builder sample;
+        if (save) save->interleave = true;
+        // Drawing the preview only needs the first few entries.
+        int last = save ? pageCount : first + std::min(n, 8) - 1;
+        for (int page = save ? 1 : first; page <= last; page++) {
+            int i = page - first, mapped = page;
+            if (i >= 0 && i < n) {
+                if (order.sel == 0) {
+                    mapped = first + ((i % 2 == 0) ? i / 2 : (following.sel ? n - 1 - i / 2 : fronts + i / 2));
+                } else {
+                    mapped = first + (i < fronts ? 2 * i : 2 * (following.sel ? n - 1 - i : i - fronts) + 1);
+                }
+                if (i < 8) sample.Append(fmt("%s%d", i ? StrL(", ") : Str{}, mapped));
+            }
+            if (save) VecAppend(save->pages, mapped);
+        }
+        if (n > 8) sample.Append(StrL(", ..."));
+        preview = ToStrTemp(sample);
+        return {};
     }
     if (cmdId == CmdPdfEditPageLabels) {
         PdfLabelRange range;

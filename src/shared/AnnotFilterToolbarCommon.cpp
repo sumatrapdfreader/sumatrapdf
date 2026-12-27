@@ -43,6 +43,20 @@ void LoadAnnotations(AnnotFilterToolbarBase* f) {
         return;
     }
     EngineMupdfGetLoadedAnnotations(engine, f->annotations);
+    if (!tab->reviewSort && !tab->reviewDescending && !tab->reviewFilter) return;
+    Vec<AnnotRow> rows;
+    for (auto* a : f->annotations) {
+        AnnotRow row;
+        row.annot = a;
+        row.status = GetReviewStatus(a);
+        row.type = Type(a);
+        row.pageNo = PageNo(a);
+        if (tab->reviewSort == 2) row.author = Author(a);
+        VecAppend(rows, row);
+    }
+    OrderReviewRows(rows, tab->reviewSort, tab->reviewDescending, tab->reviewFilter);
+    VecReset(f->annotations);
+    for (const auto& row : rows) VecAppend(f->annotations, row.annot);
 }
 
 Annotation* VisibleAnnotAt(AnnotFilterToolbarBase* f, int idx) {
@@ -77,6 +91,27 @@ void AnnotListMenuItems(MainWindow* win, Annotation* annot, int nSel, Vec<AnnotL
     del.id = AnnotListMenu::Delete;
     del.title = nSel > 1 ? fmt(Tr("Delete %d Annotations").s, nSel) : Tr("Delete Annotation");
     VecAppend(out, del);
+
+    if (nSel == 1 && type != AnnotationType::Widget && type != AnnotationType::Popup) {
+        for (int i = 0; i < (int)ReviewStatus::Count; i++) {
+            AnnotListMenuItem state;
+            state.id = (AnnotListMenu)((int)AnnotListMenu::Unreviewed + i);
+            state.title = fmt(Tr("Mark as %s").s, ReviewLabel((ReviewStatus)i));
+            state.disabled = GetReviewStatus(annot) == (ReviewStatus)i;
+            VecAppend(out, state);
+        }
+    }
+}
+
+bool RunReviewMenu(WindowTab* tab, Annotation* annot, AnnotListMenu id) {
+    int index = (int)id - (int)AnnotListMenu::Unreviewed;
+    if (index < 0 || index >= (int)ReviewStatus::Count) return false;
+    if (SetReviewStatus(annot, (ReviewStatus)index)) {
+        NotifyAnnotationsChanged(tab);
+        RefreshAnnotationLists(tab);
+        ToolbarUpdateStateForWindow(tab->win, true);
+    }
+    return true;
 }
 
 // the Save button's label names the file. A long name is cut in the middle so

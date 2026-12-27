@@ -523,7 +523,7 @@ void PdfToolDialog::FinishDialog(Edit* focusOn) {
     HwndCenterDialog(hwnd, GetWindow(hwnd, GW_OWNER));
     UpdateTheme();
     SetIsVisible(true);
-    EditSetFocus(focusOn);
+    if (focusOn) EditSetFocus(focusOn);
 }
 
 // stays disabled while the tool runs
@@ -1273,6 +1273,12 @@ struct PdfLayoutDialog : PdfToolDialog {
     DropDown* drops[dimofi(form.rows)]{};
     int pageCount = 0;
 
+    void FindNextMatch(VirtMouseEvent*) {
+        Refresh();
+        form.RunInPlace(SrcTab(), true);
+        Refresh();
+    }
+
     void BrowseRevision(VirtMouseEvent*) {
         HWND owner = hwnd;
         Str path = PickPdfFilePathTemp(owner);
@@ -1289,7 +1295,9 @@ struct PdfLayoutDialog : PdfToolDialog {
                 form.rows[i]->sel = std::max(0, CbGetCurrentSelection(drops[i]));
             }
         }
-        Str error = form.Validate(pageCount, srcPath, destEdit->GetTextTemp());
+        Str error = form.Validate(pageCount, srcPath, destEdit ? destEdit->GetTextTemp() : TempStr{});
+        actionBtn->SetText(form.ActionText());
+        if (footerBtn) SetDlgButtonEnabled(footerBtn, DlgButtonStyle::Ghost, !len(error));
         hintText->SetText(len(error) ? error : form.Hint());
         SetActionEnabled(!len(error));
         DoLayout();
@@ -1300,6 +1308,18 @@ struct PdfLayoutDialog : PdfToolDialog {
     void DoIt(VirtMouseEvent*) override {
         Refresh();
         auto* tab = SrcTab();
+        if (form.InPlace()) {
+            if (!len(form.Validate(pageCount, srcPath, {}))) form.RunInPlace(tab);
+            if (form.done) {
+                int command = form.presetCommand;
+                HWND frame = win->hwndFrame;
+                OnCancel();
+                if (command) HwndPostCommand(frame, command);
+                return;
+            }
+            Refresh();
+            return;
+        }
         auto* work = form.NewJob(tab ? tab->GetEngine() : nullptr, srcPath, destEdit->GetTextTemp());
         if (work) {
             RunJob(work);
@@ -1311,7 +1331,7 @@ struct PdfLayoutDialog : PdfToolDialog {
             return false;
         }
         pageCount = tab->GetEngine()->PageCount();
-        form.Init(cmdId, tab->GetEngine(), w->ctrl->CurrentPageNo());
+        form.Init(cmdId, tab, w->ctrl->CurrentPageNo());
         for (int i = 0; i < form.n; i++) {
             auto* field = form.rows[i];
             if (len(field->choices)) {
@@ -1330,11 +1350,16 @@ struct PdfLayoutDialog : PdfToolDialog {
                 row->AddChild(btn);
             }
         }
-        AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-        AddFooter(Tr("Save PDF"), form.Hint());
+        if (!form.InPlace())
+            AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
+        AddFooter(form.ActionText(), form.Hint(), form.IsSearch() ? Tr("Find Next") : Str{});
+        if (footerBtn) {
+            footerBtn->SetIsVisible(true);
+            footerBtn->onClick = MkMethod1<PdfLayoutDialog, VirtMouseEvent*, &PdfLayoutDialog::FindNextMatch>(this);
+        }
         FinishDialog(edits[0]);
         auto refresh = MkMethod0<PdfLayoutDialog, &PdfLayoutDialog::Refresh>(this);
-        destEdit->onTextChanged = refresh;
+        if (destEdit) destEdit->onTextChanged = refresh;
         for (int i = 0; i < form.n; i++) {
             if (edits[i]) {
                 edits[i]->onTextChanged = refresh;
@@ -2801,13 +2826,13 @@ void ExportAnnotations(MainWindow* win) {
     ofn.hwndOwner = win->hwndFrame;
     ofn.lpstrFile = dstFileName;
     ofn.nMaxFile = dimof(dstFileName);
-    ofn.lpstrFilter = L"Markdown\0*.md\0CSV\0*.csv\0";
+    ofn.lpstrFilter = L"Markdown\0*.md\0CSV\0*.csv\0PDF\0*.pdf\0";
     ofn.lpstrDefExt = L"md";
     if (!ShowSaveFileDialog(&ofn)) {
         return;
     }
     TempStr dest = ToUtf8Temp(dstFileName);
-    TempStr err = ExportAnnotationsTemp(engine, tab->filePath, dest);
+    TempStr err = ExportAnnotationsTemp(tab, dest);
     if (len(err) > 0) {
         ShowWarningNotification(win, err, kNotif5SecsTimeOut);
         return;

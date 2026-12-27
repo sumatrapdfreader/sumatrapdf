@@ -498,8 +498,14 @@ enum {
     CmdExportJson = 694,
     CmdPdfEditPageLabels = 695,
     CmdToggleVerticalTabs = 696,
+    CmdFindReplace = 697,
+    CmdFindRedact = 698,
+    CmdPdfInterleave = 699,
+    CmdSaveAnnotationPreset = 700,
+    CmdUseAnnotationPreset = 701,
+    CmdReviewAnnotations = 702,
 
-    CmdLast = 696,
+    CmdLast = 702,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

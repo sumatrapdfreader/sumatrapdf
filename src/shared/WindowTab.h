@@ -135,6 +135,9 @@ struct WindowTab {
     TocTree* sidebarToc = nullptr; // owned sidebar copy
     TabState* tabState = nullptr;  // when lazy loading
     Annotation* selectedAnnotation = nullptr;
+    int reviewSort = 0;
+    int reviewFilter = 0;
+    bool reviewDescending = false;
     // selected from the Annotations list: no property row over the page, it
     // would cover the text being read (#6675). A canvas click brings it back.
     bool selectedFromList = false;

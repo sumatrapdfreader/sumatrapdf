@@ -36,12 +36,13 @@
 #include "DarkMode.h"
 #include "FindBar.h"
 #include "AppHelpersCommon.h"
+#include "AIChatTypes.h"
+#include "WindowTab.h"
 #include "FindWindowCommon.h"
 
 // the bar's buttons, in order; btns[], the icons and these must line up
-constexpr int kFindBarBtnCmds[] = {
-    CmdFindPrev,      CmdFindNext,       CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord,
-    kFindBarPinCmdId, kFindBarCloseCmdId};
+constexpr int kFindBarBtnCmds[] = {CmdFindPrev,    CmdFindNext,   CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord,
+                                   CmdFindReplace, CmdFindRedact, kFindBarPinCmdId,       kFindBarCloseCmdId};
 constexpr int kFindBarBtnCount = dimof(kFindBarBtnCmds);
 
 // width of the "n / m" status slot, wide enough for the largest count it will
@@ -123,6 +124,10 @@ static TempStr FindBarButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Match Case"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
+        case CmdFindReplace:
+            return AppendCmdAccel(Tr("Find and Replace"), cmd);
+        case CmdFindRedact:
+            return Tr("Find and Redact");
         case kFindBarPinCmdId:
             return Tr("Open in a window");
         case kFindBarCloseCmdId:
@@ -141,8 +146,8 @@ FindBarWnd::~FindBarWnd() {
 // the icons come from the shared cache, which renders them for the current
 // theme and size
 void FindBarWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {gIconChevronUp,      gIconChevronDown,    gIconMatchCase,
-                                  gIconMatchWholeWord, gIconArrowsDiagonal, gIconClose};
+    static const char* icons[] = {gIconChevronUp,       gIconChevronDown, gIconMatchCase,      gIconMatchWholeWord,
+                                  gIconEditAnnotations, gIconAnnotRedact, gIconArrowsDiagonal, gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -286,6 +291,10 @@ void FindBarWnd::Layout(int forceBarDx) {
     // WM_SIZE can arrive from CreateCustom, before the tree exists
     if (!layout) {
         return;
+    }
+    for (auto* b : btns) {
+        if (b && (b->id == CmdFindReplace || b->id == CmdFindRedact))
+            b->SetIsVisible(win->CurrentTab() && IsPdfDoc(win->CurrentTab()));
     }
     if (forceBarDx > 0) {
         Rect wr = HwndWindowRect(hwnd);
@@ -536,6 +545,10 @@ void FindBarWnd::OnCommand(WindowBase::CommandEvent* ev) {
             break;
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
+            break;
+        case CmdFindReplace:
+        case CmdFindRedact:
+            HwndPostCommand(win->hwndFrame, cmd);
             break;
         case kFindBarPinCmdId:
             ToggleFloatingFindUI(win); // pop out into the floating window

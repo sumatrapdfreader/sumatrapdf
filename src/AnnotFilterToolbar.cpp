@@ -797,6 +797,7 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pt.x, pt.y, 0, w->hwnd, nullptr);
     DestroyMenu(menu);
 
+    if (RunReviewMenu(tab, annot, (AnnotListMenu)cmd)) return;
     switch ((AnnotListMenu)cmd) {
         case AnnotListMenu::CopyComment:
             CopyTextToClipboard(Contents(annot));

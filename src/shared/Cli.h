@@ -9,6 +9,12 @@
 int CliMain(int argc, char** argv);
 
 class EngineBase;
+// Match offsets are bytes in the original UTF-8 line. Boxes use page coordinates.
+struct PdfTextMatch {
+    int start, end;
+};
+void FindPdfLineMatches(Str line, Str text, bool matchCase, bool whole, Vec<PdfTextMatch>&);
+void FindTextBoxes(EngineBase*, int pageNo, Str text, bool matchCase, Vec<Vec<RectF>*>&, bool whole = false);
 #if !OS_WASM
 void StartWindowMcp(Str document);
 

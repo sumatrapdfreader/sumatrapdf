@@ -138,6 +138,17 @@ void SetQuadPointsAsRect(Annotation*, const Vec<RectF>&);
 Vec<RectF> GetQuadPointsAsRect(Annotation*);
 
 Str Author(Annotation*);
+enum class ReviewStatus {
+    None,
+    Accepted,
+    Rejected,
+    Completed,
+    Cancelled,
+    Count
+};
+Str ReviewLabel(ReviewStatus);
+ReviewStatus GetReviewStatus(Annotation*);
+bool SetReviewStatus(Annotation*, ReviewStatus);
 bool SetAuthor(Annotation*, Str);
 time_t ModificationDate(Annotation*);
 bool SetModificationDate(Annotation*, time_t);

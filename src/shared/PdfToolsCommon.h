@@ -163,7 +163,7 @@ Str ImagesToPdfFilter();
 TempStr ImagesToPdfDestTemp(Str firstImage);
 TempStr MakePdfFromImagesTemp(const StrVec& paths, Str dest);
 TempStr AnnotationsExportDestTemp(Str docPath);
-TempStr ExportAnnotationsTemp(EngineBase* engine, Str docPath, Str dest);
+TempStr ExportAnnotationsTemp(WindowTab*, Str dest);
 
 // Add Watermark / Add Page Numbers (and `cli watermark`, `cli number`)
 struct PdfStamp;
@@ -349,12 +349,25 @@ struct PdfLayoutForm {
     PdfLayoutField pages, paper, orientation, count, order, rotation, margin, gap;
     PdfLayoutField left, top, right, bottom, fit, revised, match, unmatched;
     PdfLayoutField labelStyle, prefix, start, following;
+    PdfLayoutField query, replacement, matchMode, scope;
+    Str report, lastQuery, lastRange;
+    int selectedMatch = -1;
+    bool matchPreviewed = false;
+    bool noPresets = false;
+    int lastMode = -1;
+    int presetCommand = 0;
+    bool done = false;
+    ~PdfLayoutForm();
+    bool IsSearch() const;
+    bool InPlace() const;
+    Str ActionText() const;
+    void RunInPlace(WindowTab*, bool findNext = false);
     Str preview;
     PdfLayoutField* rows[8]{};
     int n = 0;
     bool encrypted = false;
 
-    void Init(int cmd, EngineBase*, int currentPage);
+    void Init(int cmd, WindowTab*, int currentPage);
     Str Hint() const;
     Str Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save = nullptr);
     PdfToolJob* NewJob(EngineBase*, Str src, Str dest);

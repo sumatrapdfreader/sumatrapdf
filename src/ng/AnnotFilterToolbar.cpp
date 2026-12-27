@@ -1102,6 +1102,7 @@ static void RunAnnotListMenuCmd(AnnotListMenuCmd* c) {
     if (!tab || !annot) {
         return;
     }
+    if (RunReviewMenu(tab, annot, (AnnotListMenu)cmdId)) return;
     switch ((AnnotListMenu)cmdId) {
         case AnnotListMenu::CopyComment:
             CopyTextToClipboard(win, Contents(annot));

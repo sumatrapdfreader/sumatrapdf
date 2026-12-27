@@ -862,6 +862,56 @@ TempStr ContentEditTestResultTemp(Str op, Str pageArg, Str idxArg, Str a, Str b,
     if (!dm) {
         return fmt("NOTREADY no-doc\n");
     }
+    if (str::Eq(op, StrL("export-review"))) {
+        Str err = ExportAnnotationsTemp(win->CurrentTab(), pageArg);
+        *exitCodeOut = len(err) ? 2 : 0;
+        return fmt("%s", len(err) ? err : StrL("OK"));
+    }
+    if (str::Eq(op, StrL("review"))) {
+        Vec<Annotation*> annots;
+        auto* engine = dm->GetEngine();
+        int page = ParseInt(pageArg);
+        if (page < 1 || page > dm->PageCount()) return fmt("ERR bad page");
+        EngineMupdfLoadAnnotsForPage(engine, page);
+        EngineMupdfGetPageAnnotations(engine, page, annots);
+        int index = ParseInt(idxArg);
+        if (!VecIsValidIndex(annots, index)) return fmt("ERR bad annotation");
+        auto* annot = annots[index];
+        SetSelectedAnnotation(win->CurrentTab(), annot);
+        if (len(a)) SetReviewStatus(annot, (ReviewStatus)ParseInt(a));
+        *exitCodeOut = 0;
+        return fmt("OK %s", ReviewLabel(GetReviewStatus(annot)));
+    }
+    // Drive the same fields, validation and action as both PDF tool dialogs.
+    if (str::Eq(op, StrL("pdf-tool"))) {
+        int cmd = GetCommandIdByName(pageArg);
+        auto* tab = win->CurrentTab();
+        if (!IsPdfDoc(tab) || !len(PdfLayoutTitle(cmd))) return fmt("ERR not a PDF tool");
+        PdfLayoutForm form;
+        form.Init(cmd, tab, dm->CurrentPageNo());
+        StrVec fields;
+        Split(&fields, idxArg, StrL("\t"), false);
+        if (len(fields) != form.n) return fmt("ERR expected %d fields, got %d", form.n, len(fields));
+        for (int i = 0; i < form.n; i++) {
+            auto* field = form.rows[i];
+            if (len(field->choices)) {
+                field->sel = ParseInt(fields[i]);
+                if (field->sel < 0 || field->sel >= len(field->choices)) return fmt("ERR bad choice");
+            } else
+                field->text = fields[i];
+        }
+        Str err = form.Validate(dm->PageCount(), tab->filePath, a);
+        if (len(err)) return fmt("ERR %s", err);
+        if (form.InPlace())
+            form.RunInPlace(tab, str::Eq(b, StrL("next")));
+        else {
+            auto* job = form.NewJob(dm->GetEngine(), tab->filePath, a);
+            if (!job || RunPdfToolJobNow(job) != 0) return fmt("ERR save failed");
+        }
+        *exitCodeOut = 0;
+        if (form.presetCommand) return fmt("OK %s", FindCustomCommand(form.presetCommand)->definition);
+        return fmt("OK %s", form.Hint());
+    }
     if (str::Eq(op, StrL("mode"))) {
         bool want = str::Eq(pageArg, StrL("on"));
         if (want != IsContentEditOn(win)) {

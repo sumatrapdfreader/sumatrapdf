@@ -27,7 +27,16 @@ import { killAndWait, launchControlled, openContextMenu, waitForContextMenu } fr
 
 const FLOAT_CLASS = "SUMATRA_ANNOT_FILTER_WND";
 const NOTE = "first note";
-const MENU = ["Copy Comment", "Edit Note", "Delete Annotation"];
+const MENU = [
+  "Copy Comment",
+  "Edit Note",
+  "Delete Annotation",
+  "Mark as Unreviewed",
+  "Mark as Accepted",
+  "Mark as Rejected",
+  "Mark as Completed",
+  "Mark as Cancelled",
+];
 
 function makePdf(): string {
   return assemblePdf([
@@ -160,9 +169,19 @@ function ngMenu(client: ControlClient): RowMenu {
       await input("key", VK_RETURN, 0, 0);
       await sleep(150);
     },
-    // the menu opens with its top left at the click; rows are 28 dips apart
+    // The popup moves up to fit the window when the list is short.
     async click(pos: number) {
-      await input("click", at.x + 90, at.y + 18 + pos * 28, 0);
+      const layout = String((await client.request(ControlCommand.TestToolWindow, ["layout", "annotlist"]))[1]);
+      const row = Array.from(layout.matchAll(/node rect=(-?\d+),(-?\d+),(\d+),(\d+) role=\d+ label='([^']+)'/g)).find(
+        (m) => m[5] === MENU[pos],
+      );
+      if (!row) throw new Error("Missing menu row " + MENU[pos] + "\n" + layout);
+      await input(
+        "click",
+        Number(row[1]) + Math.floor(Number(row[3]) / 2),
+        Number(row[2]) + Math.floor(Number(row[4]) / 2),
+        0,
+      );
       await sleep(150);
     },
     close() {},
