@@ -5,6 +5,7 @@
 //
 // Run: bun tests/context-menu-parity.ts [-ng] [--no-build]
 
+import { strict as assert } from "node:assert";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
 import { IS_WIN } from "./host.ts";
@@ -144,6 +145,23 @@ export async function testit(): Promise<void> {
       await client.request(ControlCommand.TestInvokeCommand, ["CmdSearchScannedPages"]);
       await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutoOcr"]);
     }
+
+    // #6796: fullscreen also has a copy under Menu > Edit.
+    const editChecks = (rs: Row[]) => rs.filter((r) => r.title === "Edit Page Content").map((r) => r.checked);
+    assert.deepEqual(editChecks(rows), [false]);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleEditContent"]);
+    assert.deepEqual(editChecks(await contextMenuRows(client, frame)), [true]);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFullscreen"]);
+    try {
+      await client.waitForRenderIdle();
+      assert.deepEqual(editChecks(await contextMenuRows(client, frame)), [true, true]);
+      await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleEditContent"]);
+      assert.deepEqual(editChecks(await contextMenuRows(client, frame)), [false, false]);
+    } finally {
+      await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFullscreen"]);
+      await client.waitForRenderIdle();
+    }
+    assert.deepEqual(editChecks(await contextMenuRows(client, frame)), [false]);
 
     const isChecked = (rs: Row[], title: string) => submenu(rs, "Show").find((r) => r.title === title)?.checked;
     // no client title bar off Windows, so CmdToggleCaption is not in the menu

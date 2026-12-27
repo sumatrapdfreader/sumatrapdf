@@ -1225,6 +1225,7 @@ MenuModel* BuildWindowContextMenu(MainWindow* win, Point cursorPos) {
     ctx->isPageContextMenu = false;
     // before the fullscreen menu bar goes in front: MenuSetChecked sets the first match
     SetShowMenuChecks(popup, win);
+    MenuSetChecked(popup, CmdToggleEditContent, IsContentEditOn(win));
 
     // in fullscreen, add "Menu" as first item containing the full menu bar
     bool isFullScreen = win->IsFullScreenOrPresentation();
