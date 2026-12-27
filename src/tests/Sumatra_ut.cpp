@@ -49,6 +49,7 @@
 #include "CommandAvailability.h"
 #include "CommandPalette.h"
 #include "CommandPaletteCommon.h"
+#include "FilterHighlightDraw.h"
 #include "SvgIcons.h"
 #include "StripGroups.h"
 #include "AppUnitTests.h"
@@ -1695,6 +1696,54 @@ static void SetupForAi() {
     SetUnhandledExceptionFilter(ForAiCrashHandler);
 }
 
+// #6785: logical prefix widths put the highlight over a different word in
+// bidirectional text. Paint white on white so only the match is visible.
+static void FilterHighlightPositionTest() {
+    HDC dc = CreateCompatibleDC(nullptr);
+    Rect row{0, 0, 480, 40};
+    HBITMAP bmp = CreateMemoryBitmap(row.Size());
+    HGDIOBJ prev = SelectObject(dc, bmp);
+    PlatformFont* font = GetPlatformFont(StrL("Segoe UI"), 12, PlatformFontStyle::Regular);
+    auto matchX = [&](bool d2d, Str text, Str query, bool rtl) {
+        StrVec words;
+        words.Append(query);
+        Vec<u8> mask;
+        Gfx* gfx = d2d ? (Gfx*)new GfxDirect2D(dc) : (Gfx*)new GfxGdiplus(dc);
+        gfx->FillRect(row, kColWhite);
+        u32 flags = gfxTextVCenter | gfxTextEllipsis;
+        if (rtl) {
+            flags |= gfxTextRtl | gfxTextRight;
+        }
+        DrawMaybeHighlightedText(gfx, row, text, words, mask, kColWhite, false, flags, font, kColWhite);
+        delete gfx; // flush before reading the bitmap
+        for (int x = 0; x < row.dx; x++) {
+            if (GetPixel(dc, x, row.dy / 2) != kColWhite) {
+                return x;
+            }
+        }
+        utassert(false);
+        return -1;
+    };
+    for (bool d2d : {false, true}) {
+        if (d2d && !Direct2DAvailable()) {
+            continue;
+        }
+        Str text = StrL("تصحيح الأخطاء: إظهار ملفات Minidumps للأعطال");
+        int mini = matchX(d2d, text, StrL("mini"), true);
+        int dumps = matchX(d2d, text, StrL("dumps"), true);
+        utassert(matchX(d2d, text, StrL("للأعطال"), true) < mini);
+        utassert(mini < dumps);
+        utassert(dumps < matchX(d2d, text, StrL("تصحيح"), true));
+        Str arabic = StrL("إظهار ملفات");
+        utassert(matchX(d2d, arabic, StrL("ملفات"), true) < matchX(d2d, arabic, StrL("إظهار"), true));
+        Str english = StrL("Show Crash Minidumps");
+        utassert(matchX(d2d, english, StrL("show"), false) < matchX(d2d, english, StrL("minidumps"), false));
+    }
+    SelectObject(dc, prev);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
 static void SmoothScrollMotionTest() {
     // the same motion at 60 and 240 Hz
     double pos60 = 0, vel60 = 0, pos240 = 0, vel240 = 0;
@@ -1783,6 +1832,7 @@ int RunAppUnitTests(bool forAi) {
     Layout_UnitTests();
     LayoutWin_UnitTests();
     VirtCtrl_UnitTests();
+    FilterHighlightPositionTest();
     utassert(TableOfContents_UnitTestSnapshotNamedDest());
     utassert(TableOfContents_UnitTestFavoriteTooltip());
     utassert(Translations_UnitTestUnescape());

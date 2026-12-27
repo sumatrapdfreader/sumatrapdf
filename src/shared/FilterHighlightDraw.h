@@ -17,8 +17,7 @@ template <typename T>
 struct Vec;
 
 void DrawMaybeHighlightedText(Gfx* gfx, Rect rc, Str text, const StrVec& filterWords, Vec<u8>& highlighted, Color colBg,
-                              bool isRtl, bool matchWholeWord, u32 drawFlags, PlatformFont* font,
-                              Color colText = kColorUnset);
+                              bool matchWholeWord, u32 drawFlags, PlatformFont* font, Color colText = kColorUnset);
 void DrawTreeItemFilterHighlight(Gfx* gfx, Rect labelRect, Str text, const StrVec& filterWords, Color bgCol,
                                  Color txtCol, PlatformFont* font, bool clearLabel, int boldTextOffset = -1,
                                  int boldTextLen = 0);

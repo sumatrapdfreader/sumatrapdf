@@ -1831,8 +1831,8 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     {
         u32 drawFmt = gfxTextEllipsis | gfxTextVCenter;
         drawFmt |= isRtl ? (gfxTextRight | gfxTextRtl) : gfxTextLeft;
-        DrawMaybeHighlightedText(gfx, rcText, itemText, filterWords, highlighted, colBg, isRtl, false, drawFmt,
-                                 lb->font, colText);
+        DrawMaybeHighlightedText(gfx, rcText, itemText, filterWords, highlighted, colBg, false, drawFmt, lb->font,
+                                 colText);
     }
 
     if (hasRight) {
@@ -1847,7 +1847,7 @@ void CommandPaletteWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
             rightFmt |= gfxTextRight;
         }
         if (data->cmdId != 0) {
-            DrawMaybeHighlightedText(gfx, rcRight, rightStr, filterWords, highlighted, colBg, false, false, rightFmt,
+            DrawMaybeHighlightedText(gfx, rcRight, rightStr, filterWords, highlighted, colBg, false, rightFmt,
                                      rightFont, rightCol);
         } else {
             if (data->filePath) {

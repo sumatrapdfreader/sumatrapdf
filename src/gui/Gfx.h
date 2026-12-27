@@ -68,6 +68,18 @@ inline bool GfxTextAlignToReadingStart(u32 flags) {
     return rtl == right;
 }
 
+// Ranges in UTF-16 code units within the string passed to DrawText.
+// A logical match may cover several disjoint runs in the shaped line.
+struct GfxTextHighlights {
+    struct Range {
+        int start;
+        int length;
+    };
+    Range ranges[16];
+    int count = 0;
+    Color color;
+};
+
 struct Gfx {
     Gfx() = default;
     virtual ~Gfx();
@@ -92,7 +104,8 @@ struct Gfx {
     virtual void DrawLineAA(Point, Point, Color, float thickness = 1.0f, u8 alpha = 255) = 0;
     virtual void DrawFocusRect(const Rect&) = 0;
 
-    virtual void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset) = 0;
+    virtual void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset,
+                          const GfxTextHighlights* = nullptr) = 0;
     // the point is the top-left of the text (alignment flags don't apply)
     virtual void DrawTextAt(Str, Point, u32 flags, PlatformFont*, Color = kColorUnset) = 0;
     virtual Size MeasureText(Str, PlatformFont*) = 0;
@@ -132,7 +145,8 @@ struct GfxHdc : Gfx {
     void DrawLine(const Rect&, Color, int thickness = 1) override;
     void DrawLineAA(Point, Point, Color, float thickness = 1.0f, u8 alpha = 255) override;
     void DrawFocusRect(const Rect&) override;
-    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset) override;
+    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset,
+                  const GfxTextHighlights* = nullptr) override;
     void DrawTextAt(Str, Point, u32 flags, PlatformFont*, Color = kColorUnset) override;
     Size MeasureText(Str, PlatformFont*) override;
     void DrawPixmap(Pixmap*, const Rect&) override;
@@ -165,7 +179,8 @@ struct GfxGdiplus : Gfx {
     void DrawLine(const Rect&, Color, int thickness = 1) override;
     void DrawLineAA(Point, Point, Color, float thickness = 1.0f, u8 alpha = 255) override;
     void DrawFocusRect(const Rect&) override;
-    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset) override;
+    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset,
+                  const GfxTextHighlights* = nullptr) override;
     void DrawTextAt(Str, Point, u32 flags, PlatformFont*, Color = kColorUnset) override;
     Size MeasureText(Str, PlatformFont*) override;
     void DrawPixmap(Pixmap*, const Rect&) override;
@@ -209,7 +224,8 @@ struct GfxDirect2D : Gfx {
     void DrawLine(const Rect&, Color, int thickness = 1) override;
     void DrawLineAA(Point, Point, Color, float thickness = 1.0f, u8 alpha = 255) override;
     void DrawFocusRect(const Rect&) override;
-    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset) override;
+    void DrawText(Str, const Rect&, u32 flags, PlatformFont*, Color = kColorUnset,
+                  const GfxTextHighlights* = nullptr) override;
     void DrawTextAt(Str, Point, u32 flags, PlatformFont*, Color = kColorUnset) override;
     Size MeasureText(Str, PlatformFont*) override;
     void DrawPixmap(Pixmap*, const Rect&) override;

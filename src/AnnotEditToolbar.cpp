@@ -2414,7 +2414,7 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
         TempStr oneLine = str::NormalizeWSTemp(contents);
         if (oneLine) {
             gfx->PushClip(rcText);
-            DrawMaybeHighlightedText(gfx, rcText, oneLine, filterWords, hlScratch, colBg, rtl, false, start, font,
+            DrawMaybeHighlightedText(gfx, rcText, oneLine, filterWords, hlScratch, colBg, false, start, font,
                                      EnsureContrast(ThemeWindowDarkerTextColor(), colBg));
             gfx->PopClip();
         }
@@ -2568,8 +2568,7 @@ void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation*
         y += DpiScale(kExpandedTextGap);
         for (Str line : lines) {
             Rect rcLine = {r.x, y, r.dx, lineDy};
-            DrawMaybeHighlightedText(gfx, rcLine, line, filterWords, hlScratch, colBg, rtl, false, start, font,
-                                     colText);
+            DrawMaybeHighlightedText(gfx, rcLine, line, filterWords, hlScratch, colBg, false, start, font, colText);
             y += lineDy;
         }
     }

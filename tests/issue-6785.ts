@@ -24,6 +24,7 @@ import {
   enumWindows,
   findChildWindow,
   getClassName,
+  getDpiForWindow,
   getParentWindow,
   getWindowLong,
   getWindowPid,
@@ -246,6 +247,31 @@ async function checkScrollbar(app: App, rtl: boolean) {
   assert.equal(rtl ? bar.left : bar.right, rtl ? c.left : c.right, "overlay scrollbar is on the wrong side");
 }
 
+// The page label and total should leave the same 10-dip gap on the two
+// sides of the edit, including when the toolbar wraps its children in RTL.
+function checkPageSpacing(app: App) {
+  const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
+  const edit = edits(tb).find((h) => isWindowVisible(h));
+  assert(edit, "page number edit missing");
+  const box = getWindowRect(edit);
+  const bar = getWindowRect(tb);
+  const { w, data } = capture(tb);
+  const dpi = getDpiForWindow(tb);
+  for (const side of [-1, 1]) {
+    const edge = (side === -1 ? box.left - 1 : box.right) - bar.left;
+    let gap = 0;
+    outer: for (; gap < (30 * dpi) / 96; gap++) {
+      const x = edge + side * gap;
+      for (let y = box.top - bar.top; y < box.bottom - bar.top; y++) {
+        const at = (y * w + x) * 4;
+        if (data[at]! + data[at + 1]! + data[at + 2]! < 480) break outer;
+      }
+    }
+    const dips = (gap * 96) / dpi;
+    assert(dips >= 7 && dips <= 18, `page edit gap on side ${side} is ${dips} dip`);
+  }
+}
+
 async function checkViewPopup(app: App) {
   const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
   const raw = String((await app.client.request(ControlCommand.TestToolbarButtons, []))[1]);
@@ -282,6 +308,7 @@ async function checkDialog(lang: string) {
       const canvas = findCanvas(app.frame);
       const origin = clientToScreen(canvas, 0, 0);
       assert.equal(origin.x > getWindowRect(canvas).left, lang === "ar", "native scrollbar is on the wrong side");
+      checkPageSpacing(app);
       await checkViewPopup(app);
     }
     for (const cmd of ["CmdOptions", "CmdCustomizeToolbar"]) {

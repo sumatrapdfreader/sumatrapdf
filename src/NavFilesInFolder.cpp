@@ -971,8 +971,8 @@ void NavFilesInFolderWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
         u32 drawFmt = gfxTextEllipsis | gfxTextVCenter;
         drawFmt |= isRtl ? (gfxTextRight | gfxTextRtl) : gfxTextLeft;
         PlatformFont* font = e.isDir ? GetBoldPlatformFont(lb->font) : lb->font;
-        DrawMaybeHighlightedText(gfx, rcText, NavEntryBaseName(e), filterWords, highlighted, colBg, isRtl, false,
-                                 drawFmt, font, colText);
+        DrawMaybeHighlightedText(gfx, rcText, NavEntryBaseName(e), filterWords, highlighted, colBg, false, drawFmt,
+                                 font, colText);
     }
 
     if (sizeStr) {

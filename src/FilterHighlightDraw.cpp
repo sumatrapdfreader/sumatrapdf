@@ -36,7 +36,7 @@ static bool IsWordByte(u8 b) {
 }
 
 void DrawMaybeHighlightedText(Gfx* gfx, Rect rc, Str text, const StrVec& filterWords, Vec<u8>& highlighted, Color colBg,
-                              bool isRtl, bool matchWholeWord, u32 drawFlags, PlatformFont* font, Color colText) {
+                              bool matchWholeWord, u32 drawFlags, PlatformFont* font, Color colText) {
     int nWords = len(filterWords);
     if (nWords == 0) {
         gfx->DrawText(text, rc, drawFlags, font, colText);
@@ -80,64 +80,24 @@ void DrawMaybeHighlightedText(Gfx* gfx, Rect rc, Str text, const StrVec& filterW
         }
     }
 
-    // collect contiguous highlighted ranges (up to 16)
-    struct ByteRange {
-        int start;
-        int end;
-    };
-    ByteRange byteRanges[16];
-    int nRanges = 0;
-    {
-        int pos = 0;
-        while (pos < textLen && nRanges < 16) {
-            if (hl[pos]) {
-                int start = pos;
-                while (pos < textLen && hl[pos]) {
-                    pos++;
-                }
-                byteRanges[nRanges++] = {start, pos};
-            } else {
-                pos++;
-            }
+    // Map the UTF-8 match mask to the indices used by DirectWrite and GDI+.
+    // Measure ranges in the final layout: the logical prefix of a match
+    // need not be to its left (or even contiguous) in bidirectional text.
+    GfxTextHighlights matches;
+    matches.color = FilterMatchBgColor(colBg);
+    int pos = 0;
+    int units = 0;
+    while (pos < textLen && matches.count < dimof(matches.ranges)) {
+        bool hit = hl[pos] != 0;
+        int start = units;
+        do {
+            units += Utf8CodepointNext(text, pos) > 0xffff ? 2 : 1;
+        } while (pos < textLen && (hl[pos] != 0) == hit);
+        if (hit) {
+            matches.ranges[matches.count++] = {start, units - start};
         }
     }
-
-    // measure the string for RTL positioning and the underlay's height
-    Size sizeTotal = gfx->MeasureText(text, font);
-    int strOriginX = rc.x;
-    if (isRtl) {
-        strOriginX = rc.x + rc.dx - sizeTotal.dx;
-    }
-    // the underlay covers the text's line, not the whole row
-    int hlY = rc.y;
-    int hlDy = rc.dy;
-    if ((drawFlags & gfxTextVCenter) && sizeTotal.dy < rc.dy) {
-        hlY = rc.y + ((rc.dy - sizeTotal.dy) / 2);
-        hlDy = sizeTotal.dy;
-    }
-
-    // compute pixel rectangles for each highlighted range
-    Rect highlightRects[16];
-    for (int i = 0; i < nRanges; i++) {
-        Size sizeStart = gfx->MeasureText(Str(text.s, byteRanges[i].start), font);
-        Size sizeEnd = gfx->MeasureText(Str(text.s, byteRanges[i].end), font);
-        highlightRects[i] = {strOriginX + sizeStart.dx, hlY, sizeEnd.dx - sizeStart.dx, hlDy};
-    }
-
-    // draw highlight background rectangles for matches
-    Color highlightCol = FilterMatchBgColor(colBg);
-    for (int i = 0; i < nRanges; i++) {
-        // highlightRects are computed from the full (untruncated) string, but
-        // the text is drawn clipped/ellipsized to rc. Clip to rc so a match
-        // in the truncated-away tail doesn't paint a stray box outside the label.
-        Rect clipped = highlightRects[i].Intersect(rc);
-        if (!clipped.IsEmpty()) {
-            gfx->FillRect(clipped, highlightCol);
-        }
-    }
-
-    // draw the whole string at once over the highlights
-    gfx->DrawText(text, rc, drawFlags, font, colText);
+    gfx->DrawText(text, rc, drawFlags, font, colText, matches.count ? &matches : nullptr);
 }
 
 // Horizontal scrolling can move text into the indent, so use the tree's configured background.

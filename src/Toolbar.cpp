@@ -2769,10 +2769,15 @@ static void BuildToolbarLayout(MainWindow* win) {
             // Old toolbar: label HWND was text + kTextPaddingRight + kButtonSpacingX
             // (10dpi) so "Page:" and "/ N" were not flush against the edit.
             int pageGap = DpiScale(kTextPaddingRight) + DpiScale(kButtonSpacingX);
+            Insets beforeEdit = {0, pageGap, 0, DpiScale(4)};
+            Insets afterEdit = {0, DpiScale(4), 0, pageGap};
+            if (box->rtl) {
+                std::swap(beforeEdit, afterEdit);
+            }
             auto* label = new VirtText(Tr("Page:"), tb->platformFont);
             label->isRtl = box->rtl;
             label->SetColor(kColText, fg);
-            label->padding = {0, pageGap, 0, DpiScale(4)};
+            label->padding = beforeEdit;
             label->id = PageInfoId;
             tb->pageLabel = label;
             box->AddChild(label);
@@ -2786,7 +2791,7 @@ static void BuildToolbarLayout(MainWindow* win) {
             auto* chapterTotal = new VirtText(StrL(" "), tb->platformFont);
             chapterTotal->isRtl = box->rtl;
             chapterTotal->SetColor(kColText, fg);
-            chapterTotal->padding = {0, DpiScale(4), 0, pageGap};
+            chapterTotal->padding = afterEdit;
             chapterTotal->id = PageInfoId;
             chapterTotal->SetVisibility(Visibility::Collapse);
             tb->chapterTotal = chapterTotal;
@@ -2796,7 +2801,7 @@ static void BuildToolbarLayout(MainWindow* win) {
             auto* label2 = new VirtText(Tr("Page:"), tb->platformFont);
             label2->isRtl = box->rtl;
             label2->SetColor(kColText, fg);
-            label2->padding = {0, pageGap, 0, DpiScale(4)};
+            label2->padding = beforeEdit;
             label2->id = PageInfoId;
             label2->SetVisibility(Visibility::Collapse);
             tb->pageLabel2 = label2;
@@ -2809,7 +2814,7 @@ static void BuildToolbarLayout(MainWindow* win) {
             auto* total = new ToolbarPageTotal(StrL(" "), tb->platformFont);
             total->isRtl = box->rtl;
             total->SetColor(kColText, fg);
-            total->padding = {0, DpiScale(4), 0, pageGap};
+            total->padding = afterEdit;
             total->id = PageInfoId;
             tb->pageTotal = total;
             box->AddChild(total);

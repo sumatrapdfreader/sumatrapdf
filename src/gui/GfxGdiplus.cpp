@@ -265,7 +265,8 @@ Gdiplus::Font* GfxGdiplus::GetGdiplusFont(PlatformFont* font, bool* owned) {
     return f;
 }
 
-void GfxGdiplus::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col) {
+void GfxGdiplus::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col,
+                          const GfxTextHighlights* highlights) {
     if (r.IsEmpty() || len(s) == 0) {
         return;
     }
@@ -291,6 +292,24 @@ void GfxGdiplus::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, C
     }
 
     SolidBrush br(ToGdipColor(col == kColorUnset ? textColor : col));
+    if (highlights) {
+        Gdiplus::CharacterRange ranges[dimof(highlights->ranges)];
+        Gdiplus::Region regions[dimof(highlights->ranges)];
+        int n = highlights->count;
+        for (int i = 0; i < n; i++) {
+            auto range = highlights->ranges[i];
+            ranges[i] = Gdiplus::CharacterRange(range.start, range.length);
+        }
+        if (sf.SetMeasurableCharacterRanges(n, ranges) == Gdiplus::Ok &&
+            gfx->MeasureCharacterRanges(ws.s, ws.len, f, ToGdipRectF(r), &sf, n, regions) == Gdiplus::Ok) {
+            SolidBrush bg(ToGdipColor(highlights->color));
+            PushClip(r);
+            for (int i = 0; i < n; i++) {
+                gfx->FillRegion(&bg, &regions[i]);
+            }
+            PopClip();
+        }
+    }
     gfx->DrawString(ws.s, ws.len, f, ToGdipRectF(r), &sf, &br);
     if (ownsFont) {
         delete f;

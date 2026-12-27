@@ -542,8 +542,8 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
         // number column when the floating window is narrow (issue #5736); it
         // nests, so the outer row clip stays in effect afterwards
         gfx->PushClip(rcSnippet);
-        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, filterWords, hlScratch, colBg, rtl,
-                                 win->findMatchWholeWord, drawFmt, lb->font, colText);
+        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, filterWords, hlScratch, colBg, win->findMatchWholeWord,
+                                 drawFmt, lb->font, colText);
         gfx->PopClip();
     }
 

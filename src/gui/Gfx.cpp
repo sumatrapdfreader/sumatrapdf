@@ -299,8 +299,14 @@ struct AutoRestoreTextState {
     }
 };
 
-void GfxHdc::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col) {
+void GfxHdc::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col,
+                      const GfxTextHighlights* highlights) {
     if (r.IsEmpty() || len(s) == 0) {
+        return;
+    }
+    if (highlights) {
+        GfxGdiplus surface(hdc);
+        surface.DrawText(s, r, flags, font, col, highlights);
         return;
     }
     AutoRestoreTextState st(hdc, col);

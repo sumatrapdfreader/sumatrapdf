@@ -1985,8 +1985,8 @@ static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filt
     Str path = fs->filePath;
     TempStr fileName = path::GetBaseNameTemp(path);
     u32 nameFmt = gfxTextEllipsis | gfxTextVCenter | (isRtl ? gfxTextRight : gfxTextLeft);
-    DrawMaybeHighlightedText(gfx, thumb.rcListFileName, fileName, filterWords, highlighted, backgroundColor, isRtl,
-                             false, nameFmt, fontText, ThemeWindowTextColor());
+    DrawMaybeHighlightedText(gfx, thumb.rcListFileName, fileName, filterWords, highlighted, backgroundColor, false,
+                             nameFmt, fontText, ThemeWindowTextColor());
     DrawHomeServerBadge(gfx, thumb.rcListBadge, HomeServerState(thumb));
 
     // directory path, right-aligned and muted, in the space the file name doesn't need.
@@ -2091,8 +2091,8 @@ static void DrawHomeThumbnail(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& fi
     Str path = fs->filePath;
     TempStr fileName = path::GetBaseNameTemp(path);
     u32 fmt = gfxTextEllipsis | (isRtl ? gfxTextRight : gfxTextLeft);
-    DrawMaybeHighlightedText(gfx, rcName, fileName, filterWords, highlighted, backgroundColor, isRtl, false, fmt,
-                             fontText, ThemeWindowTextColor());
+    DrawMaybeHighlightedText(gfx, rcName, fileName, filterWords, highlighted, backgroundColor, false, fmt, fontText,
+                             ThemeWindowTextColor());
     if (len(meta) > 0) {
         Rect rcMeta(rcName.x, rcName.y + rcName.dy, rcName.dx, thumb.rcText.dy - rcName.dy);
         gfx->DrawText(meta, rcMeta, fmt, HomePageFont(12), ThemeWindowDarkerTextColor());

@@ -788,7 +788,37 @@ static TempStr CompactPathForD2D(Str s, PlatformFont* font, int maxDx) {
     return str::DupTemp(s);
 }
 
-void GfxDirect2D::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col) {
+static void DrawMatchBackgrounds(GfxDirect2D* gfx, IDWriteTextLayout* layout, const Rect& r,
+                                 const GfxTextHighlights& matches) {
+    for (int i = 0; i < matches.count; i++) {
+        auto range = matches.ranges[i];
+        DWRITE_HIT_TEST_METRICS local[8];
+        auto* hits = local;
+        UINT32 count = 0;
+        HRESULT hr =
+            layout->HitTestTextRange(range.start, range.length, (float)r.x, (float)r.y, hits, dimof(local), &count);
+        if (hr == E_NOT_SUFFICIENT_BUFFER) {
+            hits = AllocArrayTemp<DWRITE_HIT_TEST_METRICS>(count);
+            hr = layout->HitTestTextRange(range.start, range.length, (float)r.x, (float)r.y, hits, count, &count);
+        }
+        if (FAILED(hr)) {
+            continue;
+        }
+        for (UINT32 j = 0; j < count; j++) {
+            const auto& hit = hits[j];
+            if (!hit.isText || hit.isTrimmed || hit.width <= 0) {
+                continue;
+            }
+            int x = (int)floorf(hit.left);
+            int y = (int)floorf(hit.top);
+            Rect box{x, y, (int)ceilf(hit.left + hit.width) - x, (int)ceilf(hit.top + hit.height) - y};
+            gfx->FillRect(box.Intersect(r), matches.color);
+        }
+    }
+}
+
+void GfxDirect2D::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, Color col,
+                           const GfxTextHighlights* highlights) {
     if (!target || r.IsEmpty() || len(s) == 0) {
         return;
     }
@@ -825,6 +855,18 @@ void GfxDirect2D::DrawText(Str s, const Rect& r, u32 flags, PlatformFont* font, 
     auto opts = noClip ? D2D1_DRAW_TEXT_OPTIONS_NONE : D2D1_DRAW_TEXT_OPTIONS_CLIP;
     if (D2DColorFonts()) {
         opts |= D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+    }
+    if (highlights) {
+        IDWriteTextLayout* layout = nullptr;
+        HRESULT hr = gDWriteFactory->CreateTextLayout(ws.s, (UINT32)ws.len, format, (float)r.dx, (float)r.dy, &layout);
+        if (SUCCEEDED(hr)) {
+            DrawMatchBackgrounds(this, layout, r, *highlights);
+            // FillRect changes the color of our shared brush.
+            br = GetBrush(col == kColorUnset ? textColor : col);
+            target->DrawTextLayout(D2D1::Point2F((float)r.x, (float)r.y), layout, br, opts);
+            layout->Release();
+            return;
+        }
     }
     target->DrawText(ws.s, (UINT32)ws.len, format, ToD2DRect(r), br, opts);
 }
