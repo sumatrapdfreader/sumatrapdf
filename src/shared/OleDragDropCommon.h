@@ -3,128 +3,14 @@
 
 // --- shared by OleDragDropCommon_win.cpp and orig's Canvas.cpp ---
 
-void FinishDragDrop(IDataObject* dataObj);
+// Takes ownership of dataObj and the optional thumbnail.
+void DoCanvasDragDrop(IDataObject* dataObj, HBITMAP thumbnail = nullptr, SIZE size = {}, POINT hot = {});
 HGLOBAL EncodeBitmapToPngGlobal(HBITMAP hbmp);
-HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge);
-HIMAGELIST CreateDragImageList(HBITMAP hbmp);
+HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge, SIZE& size);
 TempStr GetTextFromDataObject(IDataObject* dataObj);
 TempStr GetUrlFromDataObject(IDataObject* dataObj);
 bool DataObjectHasFiles(IDataObject* dataObj);
 bool DataObjectHasUrl(IDataObject* dataObj);
-
-// OLE drag-drop support for dragging selected text out of the window
-class TextDropSource : public IDropSource {
-    AtomicInt refCount = 1;
-
-  public:
-    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-        if (riid == IID_IUnknown || riid == IID_IDropSource) {
-            *ppv = this;
-            AddRef();
-            return S_OK;
-        }
-        *ppv = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return AtomicIntInc(&refCount); }
-    ULONG STDMETHODCALLTYPE Release() override {
-        LONG r = InterlockedDecrement(&refCount);
-        if (r == 0) {
-            delete this;
-        }
-        return r;
-    }
-    STDMETHODIMP QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override {
-        if (fEscapePressed) {
-            return DRAGDROP_S_CANCEL;
-        }
-        if (!(grfKeyState & MK_LBUTTON)) {
-            return DRAGDROP_S_DROP;
-        }
-        return S_OK;
-    }
-    STDMETHODIMP GiveFeedback(__unused DWORD dwEffect) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
-};
-
-// Drop source that paints a proportional thumbnail via ImageList_BeginDrag
-// (IDragSourceHelper does not show a drag image for our custom IDataObject).
-class ImageDropSource : public IDropSource {
-    AtomicInt refCount = 1;
-    HIMAGELIST himl = nullptr;
-    bool dragStarted = false;
-
-  public:
-    explicit ImageDropSource(HIMAGELIST list) : himl(list) {}
-    ~ImageDropSource() {
-        EndImageListDrag();
-        if (himl) {
-            ImageList_Destroy(himl);
-            himl = nullptr;
-        }
-    }
-
-    bool BeginImageListDrag(int hotX, int hotY) {
-        if (!himl) {
-            return false;
-        }
-        if (!ImageList_BeginDrag(himl, 0, hotX, hotY)) {
-            return false;
-        }
-        Point pt = GetCursorPosition();
-        // Desktop HWND so the drag image is not clipped to our canvas
-        if (!ImageList_DragEnter(GetDesktopWindow(), pt.x, pt.y)) {
-            ImageList_EndDrag();
-            return false;
-        }
-        dragStarted = true;
-        return true;
-    }
-
-    void EndImageListDrag() {
-        if (!dragStarted) {
-            return;
-        }
-        ImageList_DragLeave(GetDesktopWindow());
-        ImageList_EndDrag();
-        dragStarted = false;
-    }
-
-    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
-        if (riid == IID_IUnknown || riid == IID_IDropSource) {
-            *ppv = this;
-            AddRef();
-            return S_OK;
-        }
-        *ppv = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return AtomicIntInc(&refCount); }
-    ULONG STDMETHODCALLTYPE Release() override {
-        LONG r = InterlockedDecrement(&refCount);
-        if (r == 0) {
-            delete this;
-        }
-        return r;
-    }
-    STDMETHODIMP QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override {
-        if (fEscapePressed) {
-            return DRAGDROP_S_CANCEL;
-        }
-        if (!(grfKeyState & MK_LBUTTON)) {
-            return DRAGDROP_S_DROP;
-        }
-        return S_OK;
-    }
-    STDMETHODIMP GiveFeedback(__unused DWORD dwEffect) override {
-        if (dragStarted) {
-            Point pt = GetCursorPosition();
-            ImageList_DragMove(pt.x, pt.y);
-            // S_OK: we supply the drag visual via ImageList (not the OLE default cursor)
-            return S_OK;
-        }
-        return DRAGDROP_S_USEDEFAULTCURSORS;
-    }
-};
 
 class SimpleEnumFormatEtc : public IEnumFORMATETC {
     AtomicInt refCount = 1;

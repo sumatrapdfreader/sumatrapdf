@@ -20,7 +20,7 @@
 #include <directmanipulation.h>
 #pragma pop_macro("NTDDI_VERSION")
 #include <dwmapi.h>
-#include <shlobj.h> // IDragSourceHelper for image drag thumbnails
+#include <shlobj.h>
 
 #include "gui/UIModels.h"
 #include "gui/Gfx.h"
@@ -356,12 +356,7 @@ static void StartTextDragDrop(MainWindow* win) {
         return;
     }
     TempWStr wtext = ToWStrTemp(text);
-    TextDataObject* dataObj = new TextDataObject(wtext);
-    TextDropSource* dropSrc = new TextDropSource();
-    DWORD dwEffect = 0;
-    DoDragDrop(dataObj, dropSrc, DROPEFFECT_COPY, &dwEffect);
-    dropSrc->Release();
-    FinishDragDrop(dataObj);
+    DoCanvasDragDrop(new TextDataObject(wtext));
 }
 
 // Longest edge of the proportional drag-out thumbnail (logical px; DPI-scaled).
@@ -393,50 +388,21 @@ static void StartImageDragDrop(MainWindow* win) {
         return;
     }
 
-    ImageDataObject* dataObj = new ImageDataObject(hPng);
-
     int maxEdge = DpiScale(kDragImageThumbnailSize);
-    POINT hot{0, 0};
-    HIMAGELIST himl = nullptr;
-    HBITMAP thumb = CreateProportionalDragThumbnail(srcBmp, maxEdge);
-    if (thumb) {
-        BITMAP tbm{};
-        GetObject(thumb, sizeof(tbm), &tbm);
-        hot.x = tbm.bmWidth / 2;
-        hot.y = tbm.bmHeight / 2;
-        if (win->imageDragPageNo > 0 && tbm.bmWidth > 0 && tbm.bmHeight > 0) {
-            Rect screenRc = dm->CvtToScreen(win->imageDragPageNo, el->GetRect());
-            if (screenRc.dx > 0 && screenRc.dy > 0) {
-                int relX = win->dragStart.x - screenRc.x;
-                int relY = win->dragStart.y - screenRc.y;
-                relX = limitValue(relX, 0, screenRc.dx);
-                relY = limitValue(relY, 0, screenRc.dy);
-                hot.x = (int)((i64)relX * tbm.bmWidth / screenRc.dx);
-                hot.y = (int)((i64)relY * tbm.bmHeight / screenRc.dy);
-            }
-        }
-        himl = CreateDragImageList(thumb); // takes ownership of thumb
-    }
+    SIZE size{};
+    HBITMAP thumb = CreateProportionalDragThumbnail(srcBmp, maxEdge, size);
     delete rb;
-
-    ImageDropSource* dropSrc = himl ? new ImageDropSource(himl) : nullptr;
-    TextDropSource* plainSrc = dropSrc ? nullptr : new TextDropSource();
-    IDropSource* src = dropSrc ? (IDropSource*)dropSrc : (IDropSource*)plainSrc;
-
-    if (dropSrc) {
-        dropSrc->BeginImageListDrag(hot.x, hot.y);
+    POINT hot{size.cx / 2, size.cy / 2};
+    if (thumb && win->imageDragPageNo > 0) {
+        Rect screenRc = dm->CvtToScreen(win->imageDragPageNo, el->GetRect());
+        if (screenRc.dx > 0 && screenRc.dy > 0) {
+            int relX = limitValue(win->dragStart.x - screenRc.x, 0, screenRc.dx);
+            int relY = limitValue(win->dragStart.y - screenRc.y, 0, screenRc.dy);
+            hot.x = (int)((i64)relX * size.cx / screenRc.dx);
+            hot.y = (int)((i64)relY * size.cy / screenRc.dy);
+        }
     }
-
-    DWORD dwEffect = 0;
-    DoDragDrop(dataObj, src, DROPEFFECT_COPY, &dwEffect);
-
-    if (dropSrc) {
-        dropSrc->EndImageListDrag();
-        dropSrc->Release();
-    } else {
-        plainSrc->Release();
-    }
-    FinishDragDrop(dataObj);
+    DoCanvasDragDrop(new ImageDataObject(hPng), thumb, size, hot);
 }
 
 // these can be global, as the mouse wheel can't affect more than one window at once

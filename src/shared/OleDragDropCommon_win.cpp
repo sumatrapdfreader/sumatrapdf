@@ -12,7 +12,6 @@
 #include "base/GuessFileType.h"
 
 #include <shlobj.h>
-#include <commctrl.h>
 
 #include "gui/UIModels.h"
 #include "Settings.h"
@@ -56,11 +55,6 @@ void DisconnectLastDragDataObject() {
     gLastDragDataObj = nullptr;
 }
 
-void FinishDragDrop(IDataObject* dataObj) {
-    DisconnectLastDragDataObject();
-    gLastDragDataObj = dataObj; // transfers our reference
-}
-
 // encode HBITMAP to PNG in memory using GDI+ IStream
 HGLOBAL EncodeBitmapToPngGlobal(HBITMAP hbmp) {
     Gdiplus::Bitmap gdipBmp(hbmp, nullptr);
@@ -89,7 +83,7 @@ HGLOBAL EncodeBitmapToPngGlobal(HBITMAP hbmp) {
 // Proportional drag thumbnail (longest edge capped), Chrome-like.
 // GDI+ scales the source (StretchBlt on some DIB/mapped bitmaps leaves pure white).
 // Top-down 32bpp DIB with a 1px border so light pages stay visible. Caller owns HBITMAP.
-HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge) {
+HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge, SIZE& size) {
     if (!src || maxEdge < 16) {
         return nullptr;
     }
@@ -171,32 +165,106 @@ HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge) {
         }
     }
     scaled.UnlockBits(&bd);
+    size = {dw, dh};
     return dib;
 }
 
-// Build an imagelist from the thumbnail for ImageList_BeginDrag.
-// Takes ownership of hbmp (always destroyed before return).
-HIMAGELIST CreateDragImageList(HBITMAP hbmp) {
-    if (!hbmp) {
+// ImageList_DragMove posts a separate window message for every position.
+// OLE can deliver many moves before those messages run, leaving the preview
+// replaying old positions. Upload the bitmap once and move the window directly.
+static HWND ShowDragOutPreview(HBITMAP bitmap, SIZE size, POINT hot) {
+    POINT pt{};
+    if (!GetCursorPos(&pt)) {
         return nullptr;
     }
-    BITMAP bm{};
-    if (!GetObject(hbmp, sizeof(bm), &bm) || bm.bmWidth <= 0 || bm.bmHeight <= 0) {
-        DeleteObject(hbmp);
+    pt.x -= hot.x;
+    pt.y -= hot.y;
+    DWORD style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+    HWND preview = CreateWindowExW(style, L"STATIC", L"", WS_POPUP, pt.x, pt.y, size.cx, size.cy, nullptr, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+    if (!preview) {
         return nullptr;
     }
-    HIMAGELIST himl = ImageList_Create(bm.bmWidth, bm.bmHeight, ILC_COLOR32, 1, 1);
-    if (!himl) {
-        DeleteObject(hbmp);
+    HDC dc = CreateCompatibleDC(nullptr);
+    HGDIOBJ prev = dc ? SelectObject(dc, bitmap) : nullptr;
+    POINT origin{};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 128, 0};
+    bool ok = prev && UpdateLayeredWindow(preview, nullptr, &pt, &size, dc, &origin, 0, &blend, ULW_ALPHA);
+    if (prev) {
+        SelectObject(dc, prev);
+    }
+    if (dc) {
+        DeleteDC(dc);
+    }
+    if (!ok) {
+        DestroyWindow(preview);
         return nullptr;
     }
-    int idx = ImageList_Add(himl, hbmp, nullptr);
-    DeleteObject(hbmp);
-    if (idx < 0) {
-        ImageList_Destroy(himl);
-        return nullptr;
+    ShowWindow(preview, SW_SHOWNOACTIVATE);
+    return preview;
+}
+
+class CanvasDropSource : public IDropSource {
+    AtomicInt refCount = 1;
+
+  public:
+    HWND preview = nullptr;
+    POINT hot{};
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+        if (riid == IID_IUnknown || riid == IID_IDropSource) {
+            *ppv = this;
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
     }
-    return himl;
+    ULONG STDMETHODCALLTYPE AddRef() override { return AtomicIntInc(&refCount); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        LONG r = InterlockedDecrement(&refCount);
+        if (r == 0) {
+            delete this;
+        }
+        return r;
+    }
+    STDMETHODIMP QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override {
+        if (fEscapePressed) {
+            return DRAGDROP_S_CANCEL;
+        }
+        if (!(grfKeyState & MK_LBUTTON)) {
+            return DRAGDROP_S_DROP;
+        }
+        return S_OK;
+    }
+    STDMETHODIMP GiveFeedback(__unused DWORD dwEffect) override {
+        if (!preview) {
+            return DRAGDROP_S_USEDEFAULTCURSORS;
+        }
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            SetWindowPos(preview, nullptr, pt.x - hot.x, pt.y - hot.y, 0, 0,
+                         SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+        }
+        return S_OK;
+    }
+};
+
+void DoCanvasDragDrop(IDataObject* dataObj, HBITMAP thumbnail, SIZE size, POINT hot) {
+    auto* src = new CanvasDropSource();
+    if (thumbnail) {
+        src->preview = ShowDragOutPreview(thumbnail, size, hot);
+        src->hot = hot;
+        DeleteObject(thumbnail);
+    }
+    DWORD effect = DROPEFFECT_NONE;
+    DoDragDrop(dataObj, src, DROPEFFECT_COPY, &effect);
+    if (src->preview) {
+        DestroyWindow(src->preview);
+    }
+    src->Release();
+    DisconnectLastDragDataObject();
+    gLastDragDataObj = dataObj; // transfers our reference
 }
 
 // returns true if url looks like it could be an image URL
