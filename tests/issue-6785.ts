@@ -3,12 +3,14 @@
 import { strict as assert } from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ControlCommand } from "./control.ts";
 import { buildChm } from "./issue-2737-make.ts";
 import { cmdId, makePdf, pollUntil, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import {
   findCanvas,
   killAndWait,
   launchControlled,
+  ngInput,
   ngKey,
   sendCommand,
   sendCommandSync,
@@ -20,7 +22,9 @@ import {
   clientToScreen,
   enumChildWindows,
   enumWindows,
+  findChildWindow,
   getClassName,
+  getParentWindow,
   getWindowLong,
   getWindowPid,
   getWindowRect,
@@ -41,6 +45,9 @@ import {
 
 const GWL_EXSTYLE = -20;
 const WS_EX_LAYOUTRTL = 0x400000;
+const WS_EX_LEFTSCROLLBAR = 0x4000;
+const GWL_STYLE = -16;
+const ES_RIGHT = 2;
 // what an edit control turns WS_EX_LAYOUTRTL into
 const kEditRtl = 0x7000;
 
@@ -172,7 +179,7 @@ async function openFind(app: App) {
 async function checkSwitch(from: string, to: string) {
   const pdf = tmpPath("issue-6785.pdf");
   writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
-  const app = await open(from, pdf);
+  const app = await open(from, pdf, "Scrollbars = smart");
   try {
     await waitSidebar(app, from === "ar");
     for (const lang of [from, to, from]) {
@@ -180,6 +187,7 @@ async function checkSwitch(from: string, to: string) {
       await switchLanguage(app, lang); // with the find bar open
       await sleep(300);
       await checkFindBar(app, lang === "ar");
+      await checkScrollbar(app, lang === "ar");
     }
   } finally {
     await close(app);
@@ -207,15 +215,83 @@ function capture(hwnd: number): { w: number; h: number; data: Uint8Array } {
   return { w, h, data: captureWindowDCRegionPixels(hwnd, 0, 0, w, h)! };
 }
 
+async function checkScrollbar(app: App, rtl: boolean) {
+  if (USE_NG) {
+    const c = (await app.client.layout()).items.canvas.rect;
+    const move = (x: number) => ngInput(app.client, ["move", x, c.y + 180, 0, 0]);
+    await move(c.x + 120);
+    await move(rtl ? c.x + 6 : c.x + c.dx - 6);
+    // SmartThick means the hover band moved with the scrollbar.
+    await pollUntil(
+      async () => String((await app.client.request(ControlCommand.TestUiState, []))[1]),
+      (s) => s.includes("sbV=3/"),
+      { error: (s) => `no thick scrollbar on hover, rtl=${rtl}: ${s}` },
+    );
+    return;
+  }
+  const canvas = findCanvas(app.frame);
+  assert(!isRtl(canvas), "the document itself must stay unmirrored");
+  assert.equal(!!(getWindowLong(canvas, GWL_EXSTYLE) & WS_EX_LEFTSCROLLBAR), rtl);
+  const c = getWindowRect(canvas);
+  let vertical = 0;
+  enumWindows((h) => {
+    if (getWindowPid(h) === app.proc.pid && getClassName(h) === "SUMATRA_OVERLAY_SCROLLBAR") {
+      const r = getWindowRect(h);
+      if (r.bottom - r.top > r.right - r.left) vertical = h;
+    }
+    return true;
+  });
+  assert(vertical, "no vertical scrollbar");
+  const bar = getWindowRect(vertical);
+  assert.equal(rtl ? bar.left : bar.right, rtl ? c.left : c.right, "overlay scrollbar is on the wrong side");
+}
+
+async function checkViewPopup(app: App) {
+  const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
+  const raw = String((await app.client.request(ControlCommand.TestToolbarButtons, []))[1]);
+  const cmd = cmdId("CmdZoomFitWidthAndContinuous");
+  const m = raw.match(new RegExp(`^idx=\\d+ cmd=${cmd} hidden=0 rect=(\\d+),(\\d+),(\\d+),(\\d+)`, "m"));
+  assert(m, "Fit Width button missing");
+  // Toolbar button bounds are measured from the physical left, even in RTL.
+  const rect = getWindowRect(tb);
+  const x = rect.left + Math.floor((+m[1]! + +m[3]!) / 2);
+  const y = rect.top + Math.floor((+m[2]! + +m[4]!) / 2);
+  const popup = () => topWindows(app).find((h) => getClassName(h) === "SumatraConfigureViewDropdown");
+  setCursorPos(240, 480);
+  await sleep(100);
+  setCursorPos(x, y);
+  const origin = clientToScreen(tb, 0, 0);
+  sendMessage(tb, WM_MOUSEMOVE, 0, packCoords(Math.abs(x - origin.x), y - origin.y));
+  const h = await pollUntil(popup, Boolean, { error: () => "no Fit Width popup" });
+  const box = getWindowRect(h!);
+  assert(Math.abs((box.left + box.right) / 2 - x) <= 1, "popup isn't centered on its button");
+  await sleep(700);
+  assert.equal(popup(), h, "popup flickered with the cursor still over the button");
+  setCursorPos(240, 480);
+  await pollUntil(() => !popup(), Boolean, { error: () => "popup stayed open" });
+}
+
 // the filled default button is last in the row: at the right, or at the left
 // in a right-to-left language
 async function checkDialog(lang: string) {
   const pdf = tmpPath("issue-6785.pdf");
   writeFileSync(pdf, makePdf(2, 612, 792, 0), "latin1");
-  const app = await open(lang, pdf);
+  const app = await open(lang, pdf, "Scrollbars = windows\nDefaultZoom = 200");
   try {
+    if (!USE_NG) {
+      const canvas = findCanvas(app.frame);
+      const origin = clientToScreen(canvas, 0, 0);
+      assert.equal(origin.x > getWindowRect(canvas).left, lang === "ar", "native scrollbar is on the wrong side");
+      await checkViewPopup(app);
+    }
     for (const cmd of ["CmdOptions", "CmdCustomizeToolbar"]) {
-      const { w, h, data } = capture(await openDialog(app, cmd));
+      const dlg = await openDialog(app, cmd);
+      if (!USE_NG && cmd === "CmdOptions") {
+        const zoom = edits(dlg).find((e) => getClassName(getParentWindow(e)) === "ComboBox");
+        assert(zoom, "no editable zoom combo");
+        assert.equal(!!(getWindowLong(zoom, GWL_STYLE) & ES_RIGHT), lang === "ar", "zoom edit alignment");
+      }
+      const { w, h, data } = capture(dlg);
       let sum = 0;
       let n = 0;
       for (let y = h - 50; y < h - 10; y++) {

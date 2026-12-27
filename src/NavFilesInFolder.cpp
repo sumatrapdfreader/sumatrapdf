@@ -1180,7 +1180,7 @@ bool NavFilesInFolderWnd::Create(MainWindow* mainWin, Str filePath) {
     }
 
     {
-        auto* c = new VirtListBox();
+        auto* c = new VirtListBox(IsUIRtl());
         c->dpi = GetDpi();
         c->font = font;
         c->padding = DpiScaledInsets(4, 0);

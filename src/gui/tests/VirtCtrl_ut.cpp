@@ -405,6 +405,38 @@ static void RtlEditStyles_Test() {
     DestroyWindow(parent);
 }
 
+// #6785: the combo's popup isn't in the window tree and its edit has
+// separate alignment flags. Check both directions after a language change.
+static void RtlCombo_Test() {
+    HWND parent = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 200, 100, nullptr, nullptr,
+                                  GetModuleHandleW(nullptr), nullptr);
+    HWND combo = CreateWindowExW(WS_EX_LAYOUTRTL, L"ComboBox", nullptr, WS_CHILD | CBS_DROPDOWN | WS_VSCROLL, 0, 0, 100,
+                                 100, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    COMBOBOXINFO info{sizeof(info)};
+    bool ok = GetComboBoxInfo(combo, &info) && info.hwndItem && info.hwndList;
+    utassert(ok);
+    if (ok) {
+        for (bool rtl : {false, true, false}) {
+            HwndSetRtlTree(parent, rtl);
+            utassert(HwndIsWindowStyleSet(info.hwndItem, ES_RIGHT) == rtl);
+            utassert(HwndIsRtl(info.hwndList) == rtl);
+        }
+    }
+    DestroyWindow(parent);
+}
+
+static void RtlListColumns_Test() {
+    Rect row{10, 4, 200, 20};
+    Rect page = VirtListBox::TakeColumn(row, 20, 10, true);
+    Rect type = VirtListBox::TakeColumn(row, 40, 8, false);
+    utassert(page == Rect(10, 4, 20, 20));
+    utassert(type == Rect(170, 4, 40, 20));
+    utassert(row == Rect(40, 4, 122, 20));
+    Rect clipped = VirtListBox::TakeColumn(row, 200, 10, false);
+    utassert(clipped == Rect(40, 4, 122, 20));
+    utassert(row.dx == 0);
+}
+
 // #6785
 static void TableRtl_Test() {
     auto* t = new Table();
@@ -428,6 +460,8 @@ void VirtCtrl_UnitTests() {
     RtlScreenCoords_Test();
     RtlInvalidate_Test();
     RtlEditStyles_Test();
+    RtlCombo_Test();
+    RtlListColumns_Test();
     TableRtl_Test();
     Slider_HaloFitsTest();
     TipLinkUnderlines_Test();

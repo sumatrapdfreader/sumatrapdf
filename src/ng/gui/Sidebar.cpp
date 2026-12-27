@@ -3153,6 +3153,7 @@ static gp::El* BuildLayersPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slot) {
         Str text = layer->text;
         if (layer->kind == PdfLayerKind::Label) {
             row->Child(gp::TextEl(cx->a, GpuiDup(cx->a, text))
+                           ->TextStart(cx->app)
                            ->Font(TreeFontPx())
                            ->Fg(ToGpui(txtCol))
                            ->Flex1()
@@ -3377,11 +3378,13 @@ static gp::El* BuildSignaturesPane(MainWindow* win, gp::Ctx* cx, SidebarSlot slo
         Str signer = len(e->signer) > 0 ? e->signer : Tr("Unknown signer");
         gp::El* text = gp::Div(cx->a)->FlexCol()->Flex1()->MinW(0)->Gap(2);
         text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, signer))
+                        ->TextStart(cx->app)
                         ->Font(TreeFontPx())
                         ->Fg(ToGpui(txtCol))
                         ->W(gp::kFill)
                         ->Truncate());
         text->Child(gp::TextEl(cx->a, GpuiDup(cx->a, Tr(e->status)))
+                        ->TextStart(cx->app)
                         ->Font(TreeFontPx())
                         ->Fg(ToGpui(AccentColor(txtCol, 40)))
                         ->W(gp::kFill)

@@ -1645,7 +1645,7 @@ void ScrollBox::UpdateScrollbar() {
 
 static Kind kindVirtCtrlListBox = "virtCtrlListBox";
 
-VirtListBox::VirtListBox() {
+VirtListBox::VirtListBox(bool rtl) : isRtl(rtl) {
     onMouseDown = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseDown>(this);
     onMouseUp = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseUp>(this);
     onMouseMove = MkMethod1<VirtListBox, VirtMouseEvent*, &VirtListBox::OnMouseMove>(this);
@@ -1799,10 +1799,19 @@ Rect VirtListBox::ContentRectLocal() {
     return r;
 }
 
+// Take a column and the gap beside it from either edge of a list row.
+Rect VirtListBox::TakeColumn(Rect& row, int width, int gap, bool left) {
+    int dx = std::min(width, std::max(0, row.dx));
+    Rect col{left ? row.x : row.Right() - dx, row.y, dx, row.dy};
+    int used = std::min(row.dx, dx + gap);
+    row.SubLR(left ? used : 0, left ? 0 : used);
+    return col;
+}
+
 // the content minus the strip the scrollbar sits in
 Rect VirtListBox::ItemsRectLocal() {
     Rect r = ContentRectLocal();
-    r.dx -= ScrollbarDx();
+    TakeColumn(r, ScrollbarDx(), 0, isRtl);
     return r;
 }
 
@@ -1812,7 +1821,7 @@ Rect VirtListBox::ScrollbarRectLocal() {
         return {};
     }
     Rect r = ContentRectLocal();
-    return {r.Right() - dx, r.y, dx, r.dy};
+    return TakeColumn(r, dx, 0, isRtl);
 }
 
 // null when there is nothing to scroll
@@ -2120,9 +2129,11 @@ Rect VirtListBox::ItemRect(int idx) {
     if (idx < 0 || idx >= ItemsCount()) {
         return {};
     }
-    Rect content = ContentRectInWindow();
+    Rect content = ItemsRectLocal();
+    Rect boundsInWindow = BoundsInWindow();
+    content.Offset(boundsInWindow.x, boundsInWindow.y);
     content.dy = UsableDy();
-    Rect r = {content.x, content.y + RowTop(idx) - scrollY, content.dx - ScrollbarDx(), RowDy(idx)};
+    Rect r = {content.x, content.y + RowTop(idx) - scrollY, content.dx, RowDy(idx)};
     if ((!wholeRows || HasVarRows()) && r.Bottom() > content.y && r.y < content.Bottom()) {
         return r; // shown, maybe cut by an edge
     }
@@ -2143,10 +2154,8 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
     }
 
     if (n > 0) {
-        // ctx.content is our bounds minus padding, so the items area only differs
-        // from it by the strip the scrollbar takes on the right
-        Rect items = ctx.content;
-        items.dx -= ScrollbarDx();
+        Rect items = ItemsRectLocal();
+        items.Offset(ctx.bounds.x, ctx.bounds.y);
         // whole rows only unless !wholeRows: the strip below the last one stays background
         items.dy = UsableDy();
         if (items.dy <= 0 || items.dx <= 0) {
@@ -2181,8 +2190,9 @@ void VirtListBox::Paint(VirtPaintCtx& ctx) {
                     ctx.gfx->FillRect(r, colSel);
                 }
                 Rect rt = r;
-                rt.SubLR(padX, 0);
-                ctx.gfx->DrawText(model->Item(i), rt, gfxTextEllipsis | gfxTextVCenter, font, GetColor(kColListText));
+                rt.SubLR(isRtl ? 0 : padX, isRtl ? padX : 0);
+                u32 flags = gfxTextEllipsis | gfxTextVCenter | (isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
+                ctx.gfx->DrawText(model->Item(i), rt, flags, font, GetColor(kColListText));
             }
         }
         ctx.gfx->PopClip();

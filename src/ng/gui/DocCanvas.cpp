@@ -5189,7 +5189,8 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
         int siblingInset = bothThick ? OverlayScrollbarWidth(sbH) : 0;
         gp::Listener onWheel = gp::ListenTo(Ui(win)->view, &DocCanvasView::OnWheelOverScrollbar);
         gp::El* bar = OverlayScrollbarBuild(cx, sbV, StrL("doc-scroll-v"), canvasDy - siblingInset, k, &onWheel);
-        root->Child(bar->Absolute()->Right(0)->Top(0));
+        IsUIRtl() ? bar->Left(0) : bar->Right(0);
+        root->Child(bar->Absolute()->Top(0));
     }
     if (showH) {
         const CanvasScrollInfo& si = win->scrollH;
@@ -5197,7 +5198,7 @@ gp::El* DocCanvasBuild(MainWindow* win, gp::Ctx* cx) {
         int siblingInset = bothThick ? OverlayScrollbarWidth(sbV) : 0;
         gp::Listener onWheel = gp::ListenTo(Ui(win)->view, &DocCanvasView::OnWheelOverHScrollbar);
         gp::El* bar = OverlayScrollbarBuild(cx, sbH, StrL("doc-scroll-h"), canvasDx - siblingInset, k, &onWheel);
-        root->Child(bar->Absolute()->Left(0)->Bottom(0));
+        root->Child(bar->Absolute()->Left(IsUIRtl() ? (float)siblingInset : 0)->Bottom(0));
     }
     return root;
 }

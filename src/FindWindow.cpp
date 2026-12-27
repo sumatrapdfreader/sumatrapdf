@@ -303,7 +303,7 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
     CreateButtons();
 
     {
-        auto* c = new VirtListBox();
+        auto* c = new VirtListBox(IsUIRtl());
         c->dpi = GetDpi();
         c->font = platformFont;
         c->onDrawItem = MkMethod1<FindWindowWnd, VirtListBox::DrawItemEvent*, &FindWindowWnd::DrawResultItem>(this);
@@ -498,7 +498,6 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
         return;
     }
     Gfx* gfx = ev->gfx;
-    HWND hwndList = lb->GetHwnd();
     Rect rc = ev->itemRect;
 
     // clip the whole row so a partially visible last item (LBS_NOINTEGRALHEIGHT)
@@ -524,7 +523,7 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
     rcText.x += pad;
     rcText.dx -= 2 * pad;
 
-    // Fixed-width page column (room for multi-digit labels) so the right edge
+    // Fixed-width page column (room for multi-digit labels) so the trailing edge
     // stays stable while the window is resized; long snippets ellipsize into it
     // instead of fighting a per-row measured width (#5692 / #5796).
     const FindMatch& fm = win->findMatches[ev->itemIndex];
@@ -534,27 +533,23 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
     int pageColDx = DpiScale(40);
     Size pageSize = gfx->MeasureText(pageStr, lb->font);
     pageColDx = std::max(pageSize.dx + DpiScale(4), pageColDx);
-    Rect rcPage = rcText;
-    rcPage.x = std::max(rcText.x, rcText.x + rcText.dx - pageColDx);
-    rcPage.dx = rcText.x + rcText.dx - rcPage.x;
-
-    // snippet on the left, with the matched term highlighted
+    bool rtl = lb->isRtl;
     Rect rcSnippet = rcText;
-    rcSnippet.dx = std::max(0, rcPage.x - pageGap - rcSnippet.x);
+    Rect rcPage = VirtListBox::TakeColumn(rcSnippet, pageColDx, pageGap, rtl);
     if (rcSnippet.dx > 0) {
-        u32 drawFmt = gfxTextEllipsis | gfxTextVCenter | gfxTextLeft;
+        u32 drawFmt = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
         // clip snippet drawing so match highlights cannot bleed into the page
         // number column when the floating window is narrow (issue #5736); it
         // nests, so the outer row clip stays in effect afterwards
         gfx->PushClip(rcSnippet);
-        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, filterWords, hlScratch, colBg, false,
+        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, filterWords, hlScratch, colBg, rtl,
                                  win->findMatchWholeWord, drawFmt, lb->font, colText);
         gfx->PopClip();
     }
 
     // repaint the page column on top in case a prior draw left stray pixels
     gfx->FillRect(rcPage, colBg);
-    u32 pageFmt = gfxTextEllipsis | gfxTextVCenter | gfxTextRight;
+    u32 pageFmt = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextLeft : gfxTextRight);
     gfx->DrawText(pageStr, rcPage, pageFmt, lb->font, AccentColor(colText, 80));
 
     gfx->PopClip();

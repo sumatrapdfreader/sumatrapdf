@@ -4339,7 +4339,7 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
         // scroll faster if the cursor is over the scroll bar
         if (HwndIsCursorOverWindow(win->hwndCanvas)) {
             Point pt = HwndGetCursorPos(win->hwndCanvas);
-            if (pt.x > win->canvasRc.dx) {
+            if (pt.x < 0 || pt.x >= win->canvasRc.dx) {
                 wp = (delta > 0) ? kSbHalfPageUp : kSbHalfPageDown;
                 SendMessageW(win->hwndCanvas, WM_VSCROLL, wp, 0);
                 return 0;

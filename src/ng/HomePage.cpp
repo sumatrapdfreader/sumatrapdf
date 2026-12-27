@@ -1992,7 +1992,8 @@ gp::El* HomePageBuild(MainWindow* win, gp::Ctx* cx) {
         float k = CanvasScale(win);
         int barLen = (int)((float)win->canvasRc.dy / k);
         gp::El* bar = OverlayScrollbarBuild(cx, sb, StrL("home-scroll-v"), barLen, k, &onWheel);
-        wrap->Child(bar->Absolute()->Right(0)->Top(0));
+        IsUIRtl() ? bar->Left(0) : bar->Right(0);
+        wrap->Child(bar->Absolute()->Top(0));
     }
     gpc::PopupMenu* popup = TrackPopup(cx, HomePopupFromModel(cx, h->menu, StrL("home-ctx-menu")));
     h->menuPopup = popup->state;

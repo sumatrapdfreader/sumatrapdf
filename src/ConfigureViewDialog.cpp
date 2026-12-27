@@ -205,6 +205,7 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     step->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::Preview>(this);
     manga->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::Preview>(this);
     auto* layoutOptions = new VBox();
+    layoutOptions->alignCross = CrossAxisAlign::Stretch;
     layoutOptions->AddChild(header(Tr("Layout:")));
     for (Checkbox* check : {continuous, automatic, step, book, manga}) {
         auto* field = NewDlgFieldRow();
@@ -212,6 +213,7 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
         layoutOptions->AddChild(field);
     }
     auto* zoomOptions = new VBox();
+    zoomOptions->alignCross = CrossAxisAlign::Stretch;
     zoomOptions->AddChild(header(Tr("Zoom:")));
     for (int i = 0; i < dimof(zooms); i++) {
         zooms[i] = NewDlgRadio(hwnd, ZoomLevelStr(kViewZoomLevels[i]), font, false, i == 0);

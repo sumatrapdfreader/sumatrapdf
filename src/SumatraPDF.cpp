@@ -953,12 +953,11 @@ static void UpdateWindowRtlLayout(MainWindow* win) {
     HwndSetRtl(win->hwndFrame, isRTL);
     SetFrameChildrenRtl(win, isRTL);
 
-    // https://github.com/sumatrapdfreader/sumatrapdf/issues/5326
-    // Rtl reverses mouse positions on x-axis which messes up
-    // identification of elements on page
-    // I could 1. UnmirrorRtl() or 2. make canvas always non-rtl
-    // for now chose 2
+    // Move the scrollbar without mirroring the document or its mouse coordinates (#5326, #6785).
     HwndSetRtl(win->hwndCanvas, false);
+    HwndSetWindowExStyle(win->hwndCanvas, WS_EX_LEFTSCROLLBAR, isRTL);
+    SetWindowPos(win->hwndCanvas, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
     UpdateSidebarPanelsRtl(win, isRTL);
     // tabs use LTR hwnd coords for painting/hit-testing; RTL tab order follows parent
     if (win->tabsCtrl) {

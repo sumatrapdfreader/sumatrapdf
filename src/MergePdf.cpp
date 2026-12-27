@@ -416,7 +416,7 @@ static void RenderBatchAsync(MergeRenderBatch* batch) {
 
 //--- MergeGrid
 
-MergeGrid::MergeGrid(MergePdfWnd* wnd, MergeSources* sources, PlatformFont* font, int dpi) {
+MergeGrid::MergeGrid(MergePdfWnd* wnd, MergeSources* sources, PlatformFont* font, int dpi) : VirtListBox(IsUIRtl()) {
     this->wnd = wnd;
     this->sources = sources;
     this->font = font;

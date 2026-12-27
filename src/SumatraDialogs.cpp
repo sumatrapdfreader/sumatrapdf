@@ -261,7 +261,7 @@ static void DrawDlgListRow(VirtListBox::DrawItemEvent* ev) {
 
 // a list on the dialog's background, its rows drawn by DrawDlgListRow
 VirtListBox* NewDlgList(int dpi, PlatformFont* font) {
-    auto* lb = new VirtListBox();
+    auto* lb = new VirtListBox(IsUIRtl());
     lb->dpi = dpi;
     lb->font = font;
     lb->itemDy = DpiScaleByDpi(dpi, kDlgListRowDy);

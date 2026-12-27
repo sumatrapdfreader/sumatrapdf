@@ -40,14 +40,16 @@ static UINT ScrollMsgForType(OverlayScrollbar* sb) {
     return IsVert(sb) ? WM_VSCROLL : WM_HSCROLL;
 }
 
-// The band the scrollbar occupies when thick, in screen coordinates. The mouse
-// being in it is what turns a smart scrollbar thick, so it is always the thick
-// width, whatever width the scrollbar is drawn at right now
+static bool ScrollbarOnLeft(OverlayScrollbar* sb) {
+    return (GetWindowLongW(sb->hwndOwner, GWL_EXSTYLE) & WS_EX_LEFTSCROLLBAR) != 0;
+}
+
+// Use the full hover band even when the scrollbar is thin or hidden.
 static Rect GetScrollbarScreenRect(OverlayScrollbar* sb) {
     Rect ownerRc = HwndWindowRect(sb->hwndOwner);
     int scrollW = ScaledWidth(sb, true);
     if (IsVert(sb)) {
-        return {ownerRc.x + ownerRc.dx - scrollW, ownerRc.y, scrollW, ownerRc.dy};
+        return {ScrollbarOnLeft(sb) ? ownerRc.x : ownerRc.Right() - scrollW, ownerRc.y, scrollW, ownerRc.dy};
     }
     return {ownerRc.x, ownerRc.y + ownerRc.dy - scrollW, ownerRc.dx, scrollW};
 }
@@ -663,7 +665,7 @@ static LRESULT CALLBACK WndProcOverlayScrollbar(HWND hwnd, UINT msg, WPARAM wp, 
             return MA_NOACTIVATE;
 
         case WM_NCHITTEST: {
-            // pass through the rightmost 2px of a vertical scrollbar so the
+            // pass through the outermost 2px of a vertical scrollbar so the
             // frame can be resized there, but only when the canvas below passes
             // it on to the frame too. Maximized, that's the screen edge the
             // mouse is pushed against: the press would go to the canvas and
@@ -671,7 +673,8 @@ static LRESULT CALLBACK WndProcOverlayScrollbar(HWND hwnd, UINT msg, WPARAM wp, 
             if (IsVert(sb)) {
                 int x = GET_X_LPARAM(lp);
                 Rect rc = HwndWindowRect(hwnd);
-                if ((rc.x + rc.dx - x) <= 2 && SendMessageW(sb->hwndOwner, WM_NCHITTEST, 0, lp) == HTTRANSPARENT) {
+                bool edge = ScrollbarOnLeft(sb) ? x < rc.x + 2 : x >= rc.Right() - 2;
+                if (edge && SendMessageW(sb->hwndOwner, WM_NCHITTEST, 0, lp) == HTTRANSPARENT) {
                     return HTTRANSPARENT;
                 }
             }
@@ -835,12 +838,12 @@ void OverlayScrollbarUpdatePos(OverlayScrollbar* sb) {
 
     if (IsVert(sb)) {
         int inset = std::clamp(sb->topInset, 0, ownerRc.dy / 2);
-        x = ownerRc.x + ownerRc.dx - scrollW;
+        x = ScrollbarOnLeft(sb) ? ownerRc.x : ownerRc.Right() - scrollW;
         y = ownerRc.y + inset;
         w = scrollW;
         h = ownerRc.dy - siblingInset - inset;
     } else {
-        x = ownerRc.x;
+        x = ownerRc.x + (ScrollbarOnLeft(sb) ? siblingInset : 0);
         y = ownerRc.y + ownerRc.dy - scrollW;
         w = ownerRc.dx - siblingInset;
         h = scrollW;

@@ -2400,41 +2400,29 @@ void DrawAnnotationListRow(Gfx* gfx, PlatformFont* font, Rect rc, Annotation* an
     }
 
     TempStr pageStr = fmt("%d", annot->pageNo);
-    int pageGap = DpiScale(10);
-    int pageColDx = gfx->MeasureText(pageStr, font).dx;
-    Rect rcPage = rcText;
-    rcPage.x = std::max(rcText.x, rcText.x + rcText.dx - pageColDx);
-    rcPage.dx = rcText.x + rcText.dx - rcPage.x;
-
+    bool rtl = IsUIRtl();
+    u32 start = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
+    Rect rcPage = VirtListBox::TakeColumn(rcText, gfx->MeasureText(pageStr, font).dx, DpiScale(10), rtl);
     Str typeName = AnnotationReadableNameTemp(annot->type);
-    int typeDx = gfx->MeasureText(typeName, font).dx;
-    int typeMaxDx = std::max(0, rcPage.x - pageGap - rcText.x);
-    Rect rcType = rcText;
-    rcType.dx = std::min(typeDx, typeMaxDx);
+    Rect rcType = VirtListBox::TakeColumn(rcText, gfx->MeasureText(typeName, font).dx, DpiScale(8), !rtl);
     if (rcType.dx > 0) {
-        gfx->DrawText(typeName, rcType, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
+        gfx->DrawText(typeName, rcType, start, font, colText);
     }
 
     Str contents = AnnotListRowTextTemp(annot);
-    if (contents && rcType.dx > 0) {
+    if (contents && rcText.dx > 0) {
         TempStr oneLine = str::NormalizeWSTemp(contents);
         if (oneLine) {
-            int typeContentsGap = DpiScale(8);
-            Rect rcContents = rcText;
-            rcContents.x = rcType.x + rcType.dx + typeContentsGap;
-            rcContents.dx = rcPage.x - pageGap - rcContents.x;
-            if (rcContents.dx > 0) {
-                gfx->PushClip(rcContents);
-                DrawMaybeHighlightedText(gfx, rcContents, oneLine, filterWords, hlScratch, colBg, false, false,
-                                         gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font,
-                                         EnsureContrast(ThemeWindowDarkerTextColor(), colBg));
-                gfx->PopClip();
-            }
+            gfx->PushClip(rcText);
+            DrawMaybeHighlightedText(gfx, rcText, oneLine, filterWords, hlScratch, colBg, rtl, false, start, font,
+                                     EnsureContrast(ThemeWindowDarkerTextColor(), colBg));
+            gfx->PopClip();
         }
     }
 
     gfx->FillRect(rcPage, colBg);
-    gfx->DrawText(pageStr, rcPage, gfxTextEllipsis | gfxTextVCenter | gfxTextRight, font, colText);
+    u32 end = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextLeft : gfxTextRight);
+    gfx->DrawText(pageStr, rcPage, end, font, colText);
 }
 
 // --- the expanded annotation list rows (AnnotationsWindowExpanded) ----------
@@ -2553,22 +2541,23 @@ void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation*
     int y = r.y;
 
     TempStr pageStr = fmt("%d", annot->pageNo);
-    int pageDx = gfx->MeasureText(pageStr, font).dx;
-    Rect rcPage = {r.x + r.dx - pageDx, y, pageDx, lineDy};
-    gfx->DrawText(pageStr, rcPage, gfxTextRight | gfxTextVCenter, font, colMuted);
+    bool rtl = IsUIRtl();
+    u32 start = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
+    u32 end = gfxTextVCenter | (rtl ? gfxTextLeft : gfxTextRight);
+    Rect rcType = {r.x, y, r.dx, lineDy};
+    Rect rcPage = VirtListBox::TakeColumn(rcType, gfx->MeasureText(pageStr, font).dx, DpiScale(10), rtl);
+    gfx->DrawText(pageStr, rcPage, end, font, colMuted);
     Str typeName = AnnotationReadableNameTemp(annot->type);
-    Rect rcType = {r.x, y, std::max(0, rcPage.x - DpiScale(10) - r.x), lineDy};
-    gfx->DrawText(typeName, rcType, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
+    gfx->DrawText(typeName, rcType, start, font, colText);
     y += lineDy;
 
     Str author = Author(annot);
     TempStr date = AnnotDateTemp(annot);
     if (len(author) > 0 || len(date) > 0) {
-        int dateDx = gfx->MeasureText(date, font).dx;
-        Rect rcDate = {r.x + r.dx - dateDx, y, dateDx, lineDy};
-        gfx->DrawText(date, rcDate, gfxTextRight | gfxTextVCenter, font, colMuted);
-        Rect rcAuthor = {r.x, y, std::max(0, rcDate.x - DpiScale(10) - r.x), lineDy};
-        gfx->DrawText(author, rcAuthor, gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colMuted);
+        Rect rcAuthor = {r.x, y, r.dx, lineDy};
+        Rect rcDate = VirtListBox::TakeColumn(rcAuthor, gfx->MeasureText(date, font).dx, DpiScale(10), rtl);
+        gfx->DrawText(date, rcDate, end, font, colMuted);
+        gfx->DrawText(author, rcAuthor, start, font, colMuted);
         y += lineDy;
     }
 
@@ -2579,8 +2568,8 @@ void DrawAnnotListRowExpanded(Gfx* gfx, PlatformFont* font, Rect rc, Annotation*
         y += DpiScale(kExpandedTextGap);
         for (Str line : lines) {
             Rect rcLine = {r.x, y, r.dx, lineDy};
-            DrawMaybeHighlightedText(gfx, rcLine, line, filterWords, hlScratch, colBg, false, false,
-                                     gfxTextEllipsis | gfxTextVCenter | gfxTextLeft, font, colText);
+            DrawMaybeHighlightedText(gfx, rcLine, line, filterWords, hlScratch, colBg, rtl, false, start, font,
+                                     colText);
             y += lineDy;
         }
     }

@@ -1089,7 +1089,7 @@ bool CommandPaletteWnd::Create(MainWindow* win, Str prefix, int smartTabAdvance)
 
     {
         auto* overlay = new Overlay();
-        auto* c = new VirtListBox();
+        auto* c = new VirtListBox(IsUIRtl());
         // the query edit owns the keyboard here (the palette turns the arrow
         // keys into selection changes itself), so the list doesn't take the
         // focus and doesn't show a focus ring

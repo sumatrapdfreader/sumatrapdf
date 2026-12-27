@@ -89,16 +89,18 @@ void SignaturesCtrl::DrawRow(DrawItemEvent* ev) {
     }
     int pad = DpiScaleByDpi(dpi, kSigRowPadDx);
     int iconDx = DpiScaleByDpi(dpi, kSigRowIconDx);
-    Rect rcIcon = {r.x + pad, r.y + ((r.dy - iconDx) / 2), iconDx, iconDx};
+    r.SubLR(pad, pad);
+    Rect rcIcon = TakeColumn(r, iconDx, pad, !isRtl);
+    rcIcon.y += (rcIcon.dy - iconDx) / 2;
+    rcIcon.dy = iconDx;
     gfx->DrawPixmap(VerdictPixmap(e->verdict, iconDx), rcIcon);
 
-    int textX = rcIcon.Right() + pad;
-    Rect rcText = {textX, r.y, r.Right() - pad - textX, r.dy / 2};
-    Rect rcStatus = {textX, r.y + (r.dy / 2), rcText.dx, r.dy / 2};
+    Rect rcText = {r.x, r.y, r.dx, r.dy / 2};
+    Rect rcStatus = {r.x, r.y + (r.dy / 2), r.dx, r.dy / 2};
     Color col = GetColor(kColListText);
-    gfx->DrawText(len(e->signer) > 0 ? e->signer : Tr("Unknown signer"), rcText, gfxTextEllipsis | gfxTextVCenter, font,
-                  col);
-    gfx->DrawText(Tr(e->status), rcStatus, gfxTextEllipsis | gfxTextVCenter, font, AccentColor(col, 40));
+    u32 flags = gfxTextEllipsis | gfxTextVCenter | (isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
+    gfx->DrawText(len(e->signer) > 0 ? e->signer : Tr("Unknown signer"), rcText, flags, font, col);
+    gfx->DrawText(Tr(e->status), rcStatus, flags, font, AccentColor(col, 40));
 }
 
 void SignaturesCtrl::OnSelected() {
@@ -118,6 +120,7 @@ void SignaturesCtrl::OnOpen(Point) {
 
 void CreateSignaturesCtrl(MainWindow* win) {
     auto* c = new SignaturesCtrl();
+    c->SetRtl(IsUIRtl());
     c->win = win;
     c->rows = new SigRowsModel();
     c->rows->win = win;

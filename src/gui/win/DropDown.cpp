@@ -198,7 +198,8 @@ HWND DropDown::Create(const CreateArgs& args) {
     colorSwatches = args.colorSwatches;
     CreateControlArgs cargs;
     cargs.parent = args.parent;
-    cargs.isRtl = args.isRtl;
+    // Let the combo's edit and popup list inherit its direction.
+    cargs.exStyle = args.isRtl ? WS_EX_LAYOUTRTL : 0;
     cargs.visible = args.visible;
     cargs.style = WS_CHILD | WS_VISIBLE | WS_TABSTOP;
     if (args.isEditable) {

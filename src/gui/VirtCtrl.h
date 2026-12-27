@@ -379,6 +379,7 @@ struct ScrollBox : VirtCtrl {
 // ListBox, minus the win32 listbox's habits (it doesn't steal the keyboard
 // focus when clicked, and it repaints as one piece instead of scrolling pixels)
 struct VirtListBox : VirtCtrl {
+    static Rect TakeColumn(Rect& row, int width, int gap, bool left);
     struct DrawItemEvent {
         VirtListBox* listBox = nullptr;
         Gfx* gfx = nullptr;
@@ -435,7 +436,9 @@ struct VirtListBox : VirtCtrl {
     // false: rows cut by the viewport's edges are shown too
     bool wholeRows = true;
 
-    VirtListBox();
+    bool isRtl = false;
+    void SetRtl(bool v) override { isRtl = v; }
+    explicit VirtListBox(bool rtl = false);
     ~VirtListBox() override;
 
     Size GetIdealSize() override;

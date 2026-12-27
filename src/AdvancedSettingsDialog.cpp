@@ -1384,6 +1384,7 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
 
     {
         auto* c = new AdvSettingsListBox();
+        c->SetRtl(isRtl);
         c->dpi = GetDpi();
         c->font = DlgUiFont(kAdvTextFontPx);
         c->itemDy = DpiScale(kAdvRowDy);

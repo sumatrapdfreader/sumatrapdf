@@ -692,6 +692,12 @@ void AttachSidebarViews(MainWindow* win) {
 }
 
 void UpdateSidebarPanelsRtl(MainWindow* win, bool rtl) {
+    VirtCtrl* lists[] = {win->pageThumbs, SignaturesView(win), LayersView(win)};
+    for (auto* list : lists) {
+        if (list) {
+            list->SetRtl(rtl);
+        }
+    }
     // Keep virtual controls in physical coordinates for painting and hit testing.
     // The frame mirrors the panel, and the header reverses its own children.
     SidebarPanel* panels[] = {win->sidebarTop, win->sidebarMiddle, win->sidebarBottom, win->favoritesTabPanel};

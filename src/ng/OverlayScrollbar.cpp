@@ -750,7 +750,7 @@ void OverlayScrollbarsOnMouse(MainWindow* win, int x, int y, bool onCanvas) {
     OverlayScrollbar* v = win->overlayScrollV;
     OverlayScrollbar* h = win->overlayScrollH;
     // orig's GetScrollbarScreenRect: the proximity band is always thick wide
-    bool overV = onCanvas && x >= canvasDx - v->thickWidth;
+    bool overV = onCanvas && (IsUIRtl() ? x < v->thickWidth : x >= canvasDx - v->thickWidth);
     bool overH = onCanvas && y >= canvasDy - h->thickWidth;
     OverlayScrollbarOnMouse(v, onCanvas, overV, true);
     OverlayScrollbarOnMouse(h, onCanvas, overH, true);

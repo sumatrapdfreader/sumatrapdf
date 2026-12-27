@@ -496,7 +496,7 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
 
     // the list of the included scripts, past a vertical hairline; hidden
     // until Example Scripts
-    examples = new VirtListBox();
+    examples = new VirtListBox(IsUIRtl());
     examples->font = fontText;
     examples->dpi = GetDpi();
     examples->itemDy = DpiScale(kScriptListRowDy);

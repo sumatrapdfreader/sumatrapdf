@@ -311,6 +311,13 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
         }
         fmt = gfxTextEllipsis | gfxTextVCenter | gfxTextCenter;
     }
+    // Reserve room before ellipsizing so the dot never covers a glyph.
+    int dotRadius = DpiScale(3);
+    int dotRoom = 3 * dotRadius;
+    bool showDot = ti->isDirty && rFile.dx >= dotRoom;
+    if (showDot) {
+        rFile.SubLR(isRtl ? dotRoom : 0, isRtl ? 0 : dotRoom);
+    }
     gfx->DrawText(ti->text, rFile, fmt, font, textColor);
     if (pageDx > 0) {
         Color pageCol = AccentColor(textColor, 40);
@@ -319,14 +326,10 @@ void TabCtrl::Paint(VirtPaintCtx& ctx) {
     }
 
     // draw red dot after tab text for dirty (unsaved) tabs
-    if (ti->isDirty) {
-        int dotRadius = DpiScale(3);
-        // the text may have been ellipsized, so the dot goes after whichever is
-        // narrower: the text or the room it had
+    if (showDot) {
         int textDx = std::min(gfx->MeasureText(ti->text, font).dx, rFile.dx);
-        int textEnd = isRtl ? rFile.Right() : rFile.x + textDx;
-        int maxX = rFile.Right() - (dotRadius * 2);
-        int dotX = std::min(textEnd + dotRadius, maxX);
+        int inset = (fmt & gfxTextCenter) ? (rFile.dx - textDx) / 2 : 0;
+        int dotX = isRtl ? rFile.Right() - inset - textDx - dotRoom : rFile.x + inset + textDx + dotRadius;
         int dotY = r.y + ((r.dy - (dotRadius * 2)) / 2);
         gfx->FillEllipse({dotX, dotY, dotRadius * 2, dotRadius * 2}, MkRgb(0xEE, 0x22, 0x22));
     }
@@ -657,7 +660,7 @@ static int FitToNameDx(TabsCtrl* tabs, TabInfo* ti, int tabDy) {
         dx += PlatformFontMeasureText(pageFont ? pageFont : font, ti->pageText).dx;
     }
     if (ti->isDirty) {
-        dx += DpiScale(9); // the red dot
+        dx += 3 * DpiScale(3); // the red dot
     }
     dx += CloseRoomDx(tabDy);
     return std::min(dx, tabs->tabDefaultDx);

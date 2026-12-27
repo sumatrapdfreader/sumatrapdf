@@ -273,11 +273,12 @@ Rect VirtHost::ScreenRect() const {
 }
 
 Point VirtHost::FromScreen(Point pt) const {
-    return HwndScreenToClient(native, pt);
+    Point p = HwndScreenToClient(native, pt);
+    return UnmirrorRtl(native, p);
 }
 
 Rect VirtHost::ToScreen(Rect r) const {
-    return HwndMapRectToWindow(r, native, HWND_DESKTOP);
+    return HwndMapLtrClientRectToScreen(native, r);
 }
 
 void VirtHost::SetPos(Rect r, bool visible) {

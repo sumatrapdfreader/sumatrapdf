@@ -115,19 +115,22 @@ void LayersCtrl::DrawRow(DrawItemEvent* ev) {
         col = AccentColor(col, 60);
     }
     int pad = DpiScaleByDpi(dpi, kLayerPadDx);
-    int x = r.x + pad + (row->depth * DpiScaleByDpi(dpi, kLayerIndentDx));
+    int indent = row->depth * DpiScaleByDpi(dpi, kLayerIndentDx);
+    r.SubLR(pad, pad);
+    TakeColumn(r, indent, 0, !isRtl);
     if (row->kind != PdfLayerKind::Label) {
         int boxDx = DpiScaleByDpi(dpi, kLayerBoxDx);
-        Rect box = {x, r.y + ((r.dy - boxDx) / 2), boxDx, boxDx};
+        Rect box = TakeColumn(r, boxDx, pad, !isRtl);
+        box.y += (box.dy - boxDx) / 2;
+        box.dy = boxDx;
         if (row->kind == PdfLayerKind::Radio) {
             DrawRadio(gfx, box, row->on, col, bg);
         } else {
             DrawCheckbox(gfx, box, row->on, col);
         }
-        x = box.Right() + pad;
     }
-    Rect rcText = {x, r.y, r.Right() - pad - x, r.dy};
-    gfx->DrawText(row->text, rcText, gfxTextEllipsis | gfxTextVCenter, font, col);
+    u32 flags = gfxTextEllipsis | gfxTextVCenter | (isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft);
+    gfx->DrawText(row->text, r, flags, font, col);
 }
 
 // a click on a row turns its layer on or off
@@ -151,6 +154,7 @@ void LayersCtrl::OnLayersKeyDown(VirtKeyEvent* ev) {
 
 void CreateLayersCtrl(MainWindow* win) {
     auto* c = new LayersCtrl();
+    c->SetRtl(IsUIRtl());
     c->win = win;
     c->rows = new LayerRowsModel();
     c->SetModel(c->rows);

@@ -509,20 +509,33 @@ bool HwndIsRtl(HWND hwnd) {
     return bit::IsMaskSet<DWORD>(style, WS_EX_LAYOUTRTL);
 }
 
-static void HwndSetWindowExStyle(HWND hwnd, DWORD flags, bool enable) {
+void HwndSetWindowExStyle(HWND hwnd, DWORD flags, bool enable) {
     HwndSetWindowStyle(hwnd, flags, enable, GWL_EXSTYLE);
 }
 
 void HwndSetRtl(HWND hwnd, bool isRtl) {
     HwndSetWindowExStyle(hwnd, WS_EX_LAYOUTRTL | WS_EX_NOINHERITLAYOUT, isRtl);
+    WCHAR cls[16]{};
+    GetClassNameW(hwnd, cls, dimof(cls));
+    if (_wcsicmp(cls, L"ComboBox") == 0) {
+        // The popup list isn't a child, so EnumChildWindows misses it.
+        COMBOBOXINFO info{sizeof(info)};
+        if (GetComboBoxInfo(hwnd, &info)) {
+            if (info.hwndList) {
+                HwndSetRtl(info.hwndList, isRtl);
+            }
+            // The combo clears the edit's extended styles itself, leaving ES_RIGHT.
+            if (!isRtl && info.hwndItem && info.hwndItem != hwnd) {
+                HwndSetWindowStyle(info.hwndItem, ES_RIGHT, false);
+            }
+        }
+    }
     if (isRtl) {
         return;
     }
     // An edit control replaces WS_EX_LAYOUTRTL with these styles and flips
     // ES_RIGHT, so clearing the layout style alone leaves its text and cue on
     // the right (#6785)
-    WCHAR cls[16]{};
-    GetClassNameW(hwnd, cls, dimof(cls));
     if (_wcsicmp(cls, L"Edit") != 0) {
         return;
     }

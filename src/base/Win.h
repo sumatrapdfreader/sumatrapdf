@@ -75,6 +75,7 @@ void HwndToForeground(HWND hwnd);
 
 bool HwndIsWindowStyleSet(HWND hwnd, DWORD flags);
 void HwndSetWindowStyle(HWND hwnd, DWORD flags, bool enable);
+void HwndSetWindowExStyle(HWND hwnd, DWORD flags, bool enable);
 bool HwndIsRtl(HWND hwnd);
 void HwndSetRtl(HWND hwnd, bool isRtl);
 void HwndSetRtlTree(HWND hwnd, bool isRtl);

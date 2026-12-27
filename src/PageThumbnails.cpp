@@ -238,7 +238,8 @@ static DisplayModel* CurrentDoc(PageThumbnailsCtrl* c) {
     return c->tab->AsFixed();
 }
 
-PageThumbnailsCtrl::PageThumbnailsCtrl(MainWindow* win, PlatformFont* font, int dpi, ThumbnailsHost host) {
+PageThumbnailsCtrl::PageThumbnailsCtrl(MainWindow* win, PlatformFont* font, int dpi, ThumbnailsHost host)
+    : VirtListBox(IsUIRtl()) {
     this->host = host;
     this->win = win;
     this->font = font;
