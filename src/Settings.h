@@ -41,14 +41,14 @@ struct SelectionHandler {
     // ${userlang} the UI language (e.g. 'de'), ${selectionPosition} the
     // selection's screen rect as x,y,dx,dy
     Str url;
-    // name shown in context menu
+    // Name shown in the context menu when text is selected.
     Str name;
     // keyboard shortcut
     Str key;
-    // command line of a program to run instead of opening a URL. Use
-    // ${selectionfile} to pass the selection as a temporary utf-8 file,
-    // which has no length limit, and ${selectionPosition} for the
-    // selection's screen rect (x,y,dx,dy). If set, URL is ignored
+    // Command line to run instead of opening URL. Use ${selectionfile} for
+    // the path to a temporary UTF-8 file containing the selection, or
+    // ${selectionPosition} for its screen coordinates and size
+    // (x,y,width,height).
     Str exe;
     // how to send the selection. GET (default) puts it in the URL, which
     // limits how much text fits. POST sends it in the request body with no
@@ -123,12 +123,12 @@ struct ExternalViewer {
     // separate multiple entries using ';' and don't include any spaces
     // (e.g. *.pdf;*.xps for all PDF and XPS documents)
     Str filter;
-    // optional: keyboard shortcut e.g. Alt + 7
+    // Optional keyboard shortcut, for example Alt+7.
     Str key;
-    // if given, shows in toolbar
+    // Text for an optional button on the main toolbar.
     Str toolbarText;
-    // optional SVG icon for toolbar button; if both ToolbarSvgIcon and
-    // ToolbarText are set, the icon is used
+    // SVG icon for the main toolbar button. If set, the icon takes
+    // precedence over ToolbarText.
     Str toolbarSvgIcon;
 };
 
@@ -139,12 +139,12 @@ struct Shortcut {
     Str cmd;
     // keyboard shortcut (e.g. Ctrl-Alt-F)
     Str key;
-    // name shown in command palette
+    // Name to show in the command palette.
     Str name;
-    // if given, shows in toolbar
+    // Text for an optional button on the main toolbar.
     Str toolbarText;
-    // optional SVG icon for toolbar button; if both ToolbarSvgIcon and
-    // ToolbarText are set, the icon is used
+    // SVG icon for the main toolbar button. If set, the icon takes
+    // precedence over ToolbarText.
     Str toolbarSvgIcon;
     // command id
     int cmdId;
@@ -236,8 +236,8 @@ struct TabGroup {
 struct Favorite {
     // name of this favorite as shown in the menu
     Str name;
-    // number of the bookmarked page, or `bm:<bookmark>` for documents with
-    // chapters (see PagePosition.cpp)
+    // Bookmarked page number, or bm:<bookmark> for a location in a book
+    // with chapters.
     Str pageNo;
     // label for this page (only present if logical and physical page
     // numbers are not the same)
@@ -245,15 +245,13 @@ struct Favorite {
     // position on the page when the favorite was added (document units; -1
     // if not stored)
     PointF scrollPos;
-    // session-only favorite; omitted when serializing array elements
+    // If true, this favorite lasts only for the current session.
     bool isTemporary;
 };
 
-// reflowable (ebook) settings for just this document. The block is
-// absent until you add it; a field left empty or 0 uses the global
-// EBookUI value. The global section's WindowBgCol and
-// DefaultDisplayMode are already per-document as BgCol and DisplayMode
-// below
+// Ebook preferences for this document. Empty or zero values inherit the
+// corresponding EBookUI settings. Use FileStates.BgCol and
+// FileStates.DisplayMode for the canvas color and layout.
 struct FileEBookUI {
     // font family for this document (e.g. Segoe UI, Microsoft YaHei);
     // empty uses EBookUI.FontName
@@ -280,16 +278,14 @@ struct FileEBookUI {
     Str customCSS;
 };
 
-// history of opened files, most recently used first. A closed file
-// stays here until it drops off the list or the history is cleared
+// Document history, most recently opened first. Closing a file leaves
+// it in the history until it is removed or the history is cleared.
 struct FileState {
     // pages of this document bookmarked in the Favorites menu
     Vec<Favorite*>* favorites;
-    // reflowable (ebook) settings for just this document. The block is
-    // absent until you add it; a field left empty or 0 uses the global
-    // EBookUI value. The global section's WindowBgCol and
-    // DefaultDisplayMode are already per-document as BgCol and DisplayMode
-    // below
+    // Ebook preferences for this document. Empty or zero values inherit
+    // the corresponding EBookUI settings. Use FileStates.BgCol and
+    // FileStates.DisplayMode for the canvas color and layout.
     FileEBookUI* eBookUI;
     // tocState is an array of ids for ToC items that have been toggled by
     // the user (i.e. aren't in their default expansion state). - Note: We
@@ -313,10 +309,12 @@ struct FileState {
     // persisted form of DisplayModel::displayMode, so it's parsed after
     // deserialization and written back before serialization
     Str displayMode;
-    // zoom (in %) or one of those values: fit page, fit width, fit height,
-    // fit content, fit visible
+    // Saved zoom. Use fit page, fit width, fit height, fit content, fit
+    // visible, shrink to fit, fit by orientation, or a percentage such as
+    // 125%.
     Str zoom;
-    // if given, overrides the background color for this document
+    // Background color around the pages of this document. Leave empty to
+    // use the usual canvas color.
     ParsedColor bgCol;
     // if given, overrides the tab color for this document
     ParsedColor tabCol;
@@ -338,8 +336,8 @@ struct FileState {
     int openCount;
     // when this document was last closed; zero if never
     FILETIME lastClosedTime;
-    // number of the last read page, or `bm:<bookmark>` for documents with
-    // chapters (folds in ReparseIdx; see PagePosition.cpp)
+    // Last page read, or bm:<bookmark> for a location in a book with
+    // chapters.
     Str pageNo;
     // number of pages in the document when it was last open; 0 if unknown.
     // Used to show reading progress on the home page
@@ -355,8 +353,8 @@ struct FileState {
     // contrast of rendered pages, -100 to 100; 0 leaves them unchanged.
     // Set with CmdAdjustContrast
     int contrast;
-    // state of the window. 1 is normal, 2 is maximized, 3 is fullscreen, 4
-    // is minimized
+    // Saved window state. 0 means unset, 1 normal, 2 maximized, 3
+    // fullscreen and 4 minimized.
     int windowState;
     // width of the bookmarks / favorites sidebar in screen pixels, as last
     // resized
@@ -367,18 +365,19 @@ struct FileState {
     int iconIdx;
     // layout and position of the second view of this document
     Str splitView;
-    // how far this document has been scrolled (in x and y direction)
+    // Horizontal and vertical position on the page in document units.
     PointF scrollPos;
-    // default position (can be on any monitor)
+    // Saved window position and size in screen pixels. The window can be
+    // on any monitor.
     Rect windowPos;
-    // if true, the document is "pinned" to the Frequently Read list, so
-    // that recently opened documents don't displace it
+    // If true, keep this document pinned on the home page as other files
+    // are opened.
     bool isPinned;
     // if true, the document can no longer be found. State worth keeping is
     // still remembered, so the entry is hidden rather than removed
     bool isMissing;
-    // if true, this document opens with the global defaults instead of the
-    // values below
+    // If true, use the default view when opening this document. The saved
+    // page, zoom and layout are ignored.
     bool useDefaultState;
     // if true, show the table of contents (Bookmarks) sidebar when the
     // document has one
@@ -391,14 +390,15 @@ struct FileState {
     bool uniformPageWidth;
     // if true, empty margins around page content are trimmed from display
     bool trimEmptyMargins;
-    // part of every page that is shown, set with CmdTrimPagesToSelection;
-    // all zeros shows whole pages
+    // Visible area of each page, set with CmdTrimPagesToSelection. The
+    // four values are left, top, width and height as fractions of the page
+    // dimensions. All zeros show the entire page.
     RectF userCrop;
     // if true, the view can be panned past the page edges, so any part of
     // a page can be brought to the center of the window
     bool freePan;
-    // if true, facing and book view move one page at a time: pages 1-2,
-    // then 2-3, then 3-4
+    // If true, move one page at a time when displaying multiple columns.
+    // For example, pages 1 and 2 are followed by pages 2 and 3.
     bool facingStepOne;
     // if true, pages are shown (and printed) mirrored left to right
     bool mirror;
@@ -435,17 +435,18 @@ struct TabState {
     Str filePath;
     // layout of pages in this tab
     Str displayMode;
-    // number of the last read page, or `bm:<bookmark>` for documents with
-    // chapters (see PagePosition.cpp)
+    // Last page read, or bm:<bookmark> for a location in a book with
+    // chapters.
     Str pageNo;
-    // zoom (in %) or one of those values: fit page, fit width, fit height,
-    // fit content, fit visible
+    // Saved zoom. Use fit page, fit width, fit height, fit content, fit
+    // visible, shrink to fit, fit by orientation, or a percentage such as
+    // 125%.
     Str zoom;
     // how far pages have been rotated as a multiple of 90 degrees
     int rotation;
     // layout and position of the second view of this document
     Str splitView;
-    // how far this document has been scrolled (in x and y direction)
+    // Horizontal and vertical position on the page in document units.
     PointF scrollPos;
     // if true, the table of contents was shown when the document was
     // closed
@@ -472,32 +473,32 @@ struct TabState {
     bool automaticColumns;
 };
 
-// windows and tabs still open when SumatraPDF was last closed; reopened
-// at startup if RestoreSession is true
+// Windows and tabs open when SumatraPDF last closed. RestoreSession
+// controls whether they reopen at startup.
 struct SessionData {
     // a subset of FileState required for restoring the state of a single
     // tab (required for handling documents being opened twice)
     Vec<TabState*>* tabStates;
     // index of the currently selected tab (1-based)
     int tabIndex;
-    // state of the window. 1 is normal, 2 is maximized, 3 is fullscreen, 4
-    // is minimized
+    // Saved window state. 0 means unset, 1 normal, 2 maximized, 3
+    // fullscreen and 4 minimized.
     int windowState;
-    // position of the window (can be on any monitor)
+    // Saved window position and size in screen pixels. The window can be
+    // on any monitor.
     Rect windowPos;
-    // width of the favorites / bookmarks sidebar in screen pixels (0 if it
-    // wasn't shown)
+    // Saved sidebar width in screen pixels. A value of 0 uses the default
+    // width.
     int sidebarDx;
     // GUID of the virtual desktop the window was on; the window is
     // restored there (Windows 10+)
     Str virtualDesktopId;
 };
 
-// customization options for CHM UI. UseFixedPageUI switches to the
-// PDF-style view; FontName applies to that view
+// Viewer and font options for compiled HTML Help files.
 struct ChmUI {
-    // if true, the UI used for PDF documents will be used for CHM
-    // documents as well
+    // If true, display CHM files as fixed pages. The fixed-page view is
+    // also used when the browser view is unavailable.
     bool useFixedPageUI;
     // font family for the CHM fixed-page view (e.g. Segoe UI, Georgia,
     // Microsoft YaHei). empty uses EBookUI.FontName or the engine default.
@@ -508,10 +509,11 @@ struct ChmUI {
 
 // these override the default settings in the Print dialog
 struct PrinterDefaults {
-    // default value for scaling (shrink, fit, none)
+    // Use shrink to reduce oversized pages, fit to enlarge or reduce pages
+    // to the printable area, or none to print at actual size.
     Str printScale;
-    // default value for collate in the print dialog (default, collate,
-    // nocollate)
+    // Order of multiple copies. collate prints complete sets, nocollate
+    // groups copies of each page, and default uses the printer setting.
     Str collate;
     // resolution to assume for the document when printing at original size
     // (e.g. 300 for a 300 dpi scan whose file doesn't say); 0 uses the
@@ -563,12 +565,13 @@ struct Fullscreen {
     Str displayMode;
 };
 
-// customization options for image files UI
+// Display options for image files.
 struct ImageUI {
     // if given, sets the canvas background color for image files
     ParsedColor windowBgCol;
-    // default zoom for image files. valid values: fit page, fit width, fit
-    // height, fit content, fit visible, shrink to fit or percent like 100%
+    // Default zoom for images. Use fit page, fit width, fit height, fit
+    // content, fit visible, shrink to fit, fit by orientation, or a
+    // percentage such as 125%.
     Str defaultZoom;
     // value of DefaultZoom for internal usage
     float defaultZoomFloat;
@@ -661,8 +664,9 @@ struct CustomAI {
     // name of the environment variable holding the API key. A non-empty
     // value takes precedence over ApiKey
     Str apiKeyEnv;
-    // API key stored in this file. Provide a key here or in the variable
-    // named by ApiKeyEnv. Crash report settings omit this field
+    // API key stored in plain text in this file. To keep it out of the
+    // file, use the environment variable named by ApiKeyEnv. Crash reports
+    // omit this field.
     Str apiKey;
     // use the Windows credential saved for this API endpoint
     bool useCredentialManager;
@@ -681,12 +685,14 @@ struct CustomAI {
 struct AIChat {
     // font of the chat messages; empty uses Segoe UI
     Str fontName;
-    // font size of the chat messages in pixels; 0 means the default (13)
+    // Chat text size in pixels, from 6 to 72. Set to 0 for the default of
+    // 13.
     int fontSize;
     // line-height multiplier for chat text (e.g. 1.6); 0 means the default
     // (1.5). values from 1 to 3 are accepted
     float lineSpacing;
-    // space inside a message box in pixels; -1 means the default (8)
+    // Space inside each chat bubble in pixels, from 0 to 64. Use -1 for
+    // the default of 8.
     int messagePadding;
     // if true, your questions and the replies are shown in message boxes;
     // if false, as plain text separated by lines
@@ -705,7 +711,9 @@ struct EBookUI {
     // name that can't be loaded is reported with a notification when the
     // document opens
     Str fontName;
-    // font size in points; 0 means the default (8.0)
+    // Base font size in points. Use a value greater than 6 and less than
+    // 256. At 0, the default is 11 for EPUB and 8 for other reflowable
+    // formats.
     float fontSize;
     // white space around the text, in points (not screen pixels), like
     // LayoutDx. one number sets all four sides, two are top/bottom and
@@ -717,14 +725,15 @@ struct EBookUI {
     // line-height multiplier for ebook text (e.g. 1.5); 0 keeps the
     // document or engine default. values from 0.5 to 5 are accepted
     float lineSpacing;
-    // width of the page the ebook is laid out into, in points (not screen
-    // pixels); 0 means the default (420)
+    // Page width for ebook layout in points. Values up to 100 use the
+    // default width of 420 points.
     float layoutDx;
-    // height of the page the ebook is laid out into, in points (not screen
-    // pixels); 0 derives it from the window's shape when the document is
-    // opened, so Fit Width shows a whole page
+    // Page height for ebook layout in points. Set a value above 100 for a
+    // fixed height. Otherwise the height follows the window proportions at
+    // opening, with a fallback of 595 points.
     float layoutDy;
-    // if true, the CSS in the ebook is ignored and only CustomCSS applies
+    // If true, ignore the publisher's style sheets. Ebook font, margin and
+    // line spacing settings and CustomCSS still apply.
     bool ignoreDocumentCSS;
     // additional CSS applied to ebooks; set IgnoreDocumentCSS = true if
     // the document's own CSS overrides it
@@ -732,13 +741,13 @@ struct EBookUI {
     // if given, sets the canvas background color for ebook documents
     // (epub, mobi etc.)
     ParsedColor windowBgCol;
-    // default page layout for ebooks; empty uses the global
-    // DefaultDisplayMode
+    // Page layout for ebooks without a saved view. An empty value or page
+    // aspect uses the global layout.
     Str defaultDisplayMode;
 };
 
-// top, right, bottom and left margin (in that order) between window and
-// document
+// Space around the document in pixels at 100% display scaling. Enter
+// four nonnegative values in top, right, bottom, left order.
 struct WindowMargin {
     // space between the top of the window and the document, in pixels at
     // 100% display scaling
@@ -754,13 +763,14 @@ struct WindowMargin {
     int left;
 };
 
-// customization options for Comic Book UI
+// Page layout and display options for comic books.
 struct ComicBookUI {
-    // top, right, bottom and left margin (in that order) between window
-    // and document
+    // Space around the document in pixels at 100% display scaling. Enter
+    // four nonnegative values in top, right, bottom, left order.
     WindowMargin windowMargin;
-    // horizontal and vertical gap between pages (between columns in
-    // facing/book view, between rows in continuous view)
+    // Horizontal gap between columns and vertical gap between rows of
+    // pages. Enter two nonnegative values in pixels at 100% display
+    // scaling.
     Size pageSpacing;
     // if true, documents that don't state their own reading direction
     // default to manga mode, i.e. right to left. A document that states a
@@ -783,12 +793,12 @@ struct ComicBookUI {
     // the document rotated 90 degrees the spread shows upright (issue
     // #6305)
     bool autoRotateWidePages;
-    // default page layout for comic books; empty uses the global
-    // DefaultDisplayMode
+    // Page layout for comic books and image folders without a saved view.
+    // An empty value or page aspect uses the global layout.
     Str defaultDisplayMode;
-    // default zoom for comic books; empty uses fit page. valid values: fit
-    // page, fit width, fit height, fit content, fit visible, shrink to fit
-    // or percent like 100%
+    // Default zoom for comic books. Leave empty for fit page. Use fit
+    // page, fit width, fit height, fit content, fit visible, shrink to
+    // fit, fit by orientation, or a percentage such as 125%.
     Str defaultZoom;
     // value of DefaultZoom for internal usage
     float defaultZoomFloat;
@@ -809,25 +819,30 @@ struct PageGrid {
     float width;
     // distance between major horizontal grid lines, in PDF points
     float height;
-    // minor lines per major cell
+    // Number of equal intervals along each side of a major grid cell. For
+    // example, 4 gives three minor lines between major lines. Use 1 for
+    // major lines only.
     int subdivisions;
     // horizontal origin offset from the left of the page, in PDF points
     float offsetX;
     // vertical origin offset from the bottom of the page, in PDF points
     float offsetY;
-    // angle of the vertical grid lines from the rightward horizontal, in
-    // degrees. 90 is upright; 52 to 60 leans right for calligraphy
+    // Angle of the grid's vertical lines in degrees from the rightward
+    // horizontal, from 15 to 165. Use 90 for upright lines or 52 to 60 for
+    // a rightward slant.
     float slant;
     // color of the page grid overlay
     ParsedColor color;
     // grid overlay style: dots (marks at intersections), dotted (dotted
     // lines), or solid
     Str style;
-    // units shown in the Configure Page Grid dialog: pt, in, mm, or cm
+    // Display units in Configure Page Grid. Width, height and offsets are
+    // always stored in PDF points.
     Str units;
 };
 
-// customization options for PDF, XPS, DjVu and PostScript UI
+// Page colors, margins, spacing and rendering options for fixed-page
+// documents. Some settings also apply to ebooks.
 struct FixedPageUI {
     // if true, render document pages in grayscale. Toggle with
     // CmdToggleGrayscale
@@ -837,27 +852,27 @@ struct FixedPageUI {
     bool nightLight;
     // how warm the night light makes pages, from 0 (not at all) to 100
     int nightLightStrength;
-    // color used instead of black for the document's text, also in ebooks
+    // Replaces black in rendered pages, including ebooks. A custom text or
+    // background color takes precedence over the theme's page colors.
     ParsedColor textColor;
-    // color used instead of white for the document's page background, also
-    // in ebooks
+    // Replaces white in rendered pages, including ebooks. A custom text or
+    // background color takes precedence over the theme's page colors.
     ParsedColor backgroundColor;
     // color value for the text selection rectangle (also used to highlight
     // found text). Use an #aarrggbb value to control opacity: a smaller
     // alpha (e.g. #40ffff00) makes the selection more transparent so the
     // selected text stays crisp; #rrggbb uses the default opacity
     ParsedColor selectionColor;
-    // top, right, bottom and left margin (in that order) between window
-    // and document
+    // Space around the document in pixels at 100% display scaling. Enter
+    // four nonnegative values in top, right, bottom, left order.
     WindowMargin windowMargin;
-    // horizontal and vertical gap between pages (between columns in
-    // facing/book view, between rows in continuous view)
+    // Horizontal gap between columns and vertical gap between rows of
+    // pages. Enter two nonnegative values in pixels at 100% display
+    // scaling.
     Size pageSpacing;
-    // experimental: instead of a single background color, fade through
-    // these colors from the top of the document to the bottom (stops are
-    // spread evenly, at most 3 colors). The shifting background is meant
-    // to give a subconscious sense of reading progress. Suggested values:
-    // #2828aa #28aa28 #aa2828
+    // Up to three space-separated colors for the background around the
+    // pages, for example #2828aa #28aa28 #aa2828. The background changes
+    // as you scroll through the document.
     Vec<Str>* gradientColors;
     // if given, sets the canvas background color for PDF, DjVu and XPS
     // files
@@ -898,9 +913,8 @@ struct Annotations {
     int freeTextSize;
     // border width of free text annotations, in points
     int freeTextBorderWidth;
-    // how text is aligned in newly created free text annotations (Text
-    // Alignment in the compact property row): left, center or right.
-    // Right-to-left scripts (Arabic, Hebrew, Persian) want right
+    // Horizontal alignment of text in new free text annotations. Choose
+    // right for right-aligned text, including Arabic, Hebrew or Persian.
     Str freeTextAlignment;
     // colors offered by the drop-down on the annotation toolbar's buttons,
     // separated by space. Picking one sets the color of new annotations of
@@ -951,9 +965,8 @@ struct Annotations {
     // insert, key, new paragraph, note or paragraph. If not set, note is
     // used
     Str textIconType;
-    // author recorded on newly created annotations. If not set, the
-    // Windows user name is used; set it to (none) to leave the author out
-    // entirely
+    // Author of new annotations. Leave empty to use the current user name
+    // or enter (none) to omit the author.
     Str defaultAuthor;
     // image (e.g. a transparent .png of your signature) that Sign with
     // Image stamps on the page. If not set, or the file is missing, Sign
@@ -980,49 +993,47 @@ struct ReadingBar {
     int height;
 };
 
-// customization options for Markdown UI. If UseFixedPageUI is true,
-// MuPDF is used; otherwise WebView2 browser view is used when available
+// Text formatting and choice of viewer for Markdown files.
 struct MarkdownUI {
     // maximum browser reading width in CSS pixels; 0 uses the default
     // (980)
     int maxContentWidth;
     // font family for Markdown prose
     Str fontName;
-    // base text size in points; 0 keeps the viewer or document default
+    // Base text size in points. Enter a positive value below 256 or use 0
+    // for the viewer or document default.
     float fontSize;
     // prose line-height multiplier from 0.5 to 5; 0 keeps the viewer or
     // document default
     float lineSpacing;
-    // if true, use MuPDF (cmark-gfm) to render markdown; if false, use
-    // WebView2 browser view when available
+    // If true, render Markdown as fixed pages with MuPDF. If false, use
+    // the scrolling view when available.
     bool useFixedPageUI;
     // if true, preserve source line breaks in Markdown; false uses
     // standard Markdown paragraph wrapping
     bool preserveLineBreaks;
 };
 
-// customization options for HTML UI. If UseFixedPageUI is true, MuPDF
-// is used; otherwise WebView2 browser view is used when available
+// Text formatting and choice of viewer for HTML files.
 struct HtmlUI {
     // font family for HTML prose
     Str fontName;
-    // base text size in points; 0 keeps the viewer or document default
+    // Base text size in points. Enter a positive value below 256 or use 0
+    // for the viewer or document default.
     float fontSize;
     // prose line-height multiplier from 0.5 to 5; 0 keeps the viewer or
     // document default
     float lineSpacing;
-    // if true, use MuPDF to render HTML; if false, use WebView2 browser
-    // view when available
+    // If true, render HTML as fixed pages with MuPDF. If false, use the
+    // browser view when available.
     bool useFixedPageUI;
 };
 
 // Preferences are persisted in SumatraPDF-settings.txt
 struct Settings {
-    // if true, documents opened for the first time have Step One Page on:
-    // next / previous page moves by one page when two or more pages are
-    // shown side by side. Has no effect in single page and continuous
-    // layouts, so also set DefaultDisplayMode to e.g. facing. A remembered
-    // FileState still wins
+    // If true, Next Page and Previous Page move by one page even when
+    // several pages appear side by side. Applies to documents without a
+    // saved view.
     bool defaultFacingStepOne;
     // DDE server of an application to tell about text you select and pages
     // you click, with TextSelected and PageClicked DDE commands. Empty:
@@ -1036,8 +1047,8 @@ struct Settings {
     // what the sidebar's bottom panel shows: favorites (the default),
     // bookmarks or thumbnails
     Str sidebarBottomView;
-    // if false, opening a document with errors doesn't show the Errors in
-    // document notification. Show Errors stays in the context menu
+    // If true, show a notification when a document opens with errors. Show
+    // Errors remains available in the context menu either way.
     bool showDocumentErrors;
     // if true, a PDF without an outline gets a table of contents built
     // from numbered headings in its text, and an EPUB without one from the
@@ -1093,10 +1104,9 @@ struct Settings {
     // height of the note preview under the Annotations window's list, in
     // text lines; drag its top edge to change it
     int annotationsWindowNoteLines;
-    // zoom levels which zooming steps through in addition to Fit Page and
-    // Fit Width. The largest value is also the highest zoom that can be
-    // set at all, so listing levels above 6400 (up to 1000000) is how you
-    // zoom further into e.g. a large map
+    // Space-separated zoom percentages for Zoom In and Zoom Out, from 8.33
+    // to 1000000. Leave empty for the built-in steps. Adding a value above
+    // 6400 raises the maximum zoom to the largest value listed.
     Vec<float>* zoomLevels;
     // command id assigned to each entry of ZoomLevels
     Vec<int>* zoomLevelsCmdIds;
@@ -1112,11 +1122,11 @@ struct Settings {
     Vec<TabGroup*>* tabGroups;
     // passwords to try when opening a password protected document
     Vec<Str>* defaultPasswords;
-    // history of opened files, most recently used first. A closed file
-    // stays here until it drops off the list or the history is cleared
+    // Document history, most recently opened first. Closing a file leaves
+    // it in the history until it is removed or the history is cleared.
     Vec<FileState*>* fileStates;
-    // windows and tabs still open when SumatraPDF was last closed;
-    // reopened at startup if RestoreSession is true
+    // Windows and tabs open when SumatraPDF last closed. RestoreSession
+    // controls whether they reopen at startup.
     Vec<SessionData*>* sessionData;
     // a list of paths for files to be reopened at the next start or the
     // string "SessionData" if this data is saved in SessionData (needed
@@ -1126,29 +1136,29 @@ struct Settings {
     // of DefaultDisplayModeEnum, so it's parsed after deserialization and
     // written back before serialization
     Str defaultDisplayMode;
-    // default zoom. valid values: fit page, fit width, fit height, fit
-    // content, fit visible or percent like 100%
+    // Default zoom for documents. Use fit page, fit width, fit height, fit
+    // content, fit visible, shrink to fit, fit by orientation, or a
+    // percentage such as 125%.
     Str defaultZoom;
     // pattern used to launch the LaTeX editor when doing inverse search
     Str inverseSearchCmdLine;
-    // how the home page shows the document history: thumbnails (a grid of
-    // page previews) or list (one row per file)
+    // Show the document history as a grid of page previews (thumbnails) or
+    // one row per file (list).
     Str homePageViewMode;
-    // how the home page thumbnail is made from a document's first page:
-    // legacy (the top of the page, cropped to a 212x150 frame), full (the
-    // whole page, scaled to fit a 150x212 frame) or lastread (like full,
-    // but of the page the document was last read at, updated when it is
-    // closed). Changing it re-creates the thumbnails of the files that
-    // still exist in a background process
+    // Home page previews. legacy crops the top of the first page to 212 by
+    // 150 pixels. full fits the first page into 150 by 212 pixels.
+    // lastread fits the last page viewed and updates it when you close the
+    // document. Changing this setting rebuilds previews for available
+    // files in the background.
     Str thumbnailsType;
     // directory for the home page thumbnails. Empty uses sumatrapdfcache
     // in the directory of the settings file. A relative path is relative
     // to that directory. Clearing the cache deletes only thumbnail files
     // from it
     Str thumbnailCacheDir;
-    // file open dialog used by Open File: os (standard Windows file
-    // picker), or sumatrapdf (Navigate Files in Folder). Toggled by
-    // Settings / SumatraPDF File Picker
+    // Choose os for the system file picker or sumatrapdf for Navigate
+    // Files in Folder. You can also switch with Settings > SumatraPDF File
+    // Picker.
     Str filePicker;
     // up to 13 custom colors for the background color picker, separated by
     // space (e.g. '#ff0000 #00ff00 #0000ff')
@@ -1157,8 +1167,7 @@ struct Settings {
     // floats over the page, sized to its natural width and centered, only
     // shown when the mouse is near it)
     Str toolbar;
-    // where the toolbar is placed: top or bottom (applies to both show and
-    // overlay modes)
+    // Position of the pinned or floating toolbar.
     Str toolbarPosition;
     // where Toggle Page Info (i) shows the page information: notification
     // (or legacy), a tip over the document; bottom, a bar below the
@@ -1169,17 +1178,16 @@ struct Settings {
     // scrollbar with auto-hide), overlay (always visible overlay
     // scrollbar), hidden (no scrollbars)
     Str scrollbars;
-    // voice id for Read Aloud text-to-speech; empty or unset means system
-    // default. Voice ids match those used internally by the Read Aloud
-    // Voice menu (WinRT voice id or SAPI token id)
+    // Voice identifier for Read Aloud, saved when you select a voice from
+    // the menu. Leave empty for the system default.
     Str readAloudVoiceId;
-    // the name of the theme to use. System follows the Windows light/dark
-    // app mode and switches between LastLightTheme and LastDarkTheme.
-    // Built-in themes: Light, Dark, Light Warm, Dark from 3.5, Charcoal,
-    // Solarized Light, Solarized Dark, Dracula, Nebula, Greeny, Choco,
-    // Purpy, One Dark, Monokai, Nord, GitHub Dark, Catppuccin Mocha, Tokyo
-    // Night, Gruvbox, Night Owl, Ayu, Palenight, System (custom Themes[]
-    // entries can add more)
+    // Choose a custom theme from Themes or a built-in theme. System
+    // follows the operating system's light or dark appearance using
+    // LastLightTheme and LastDarkTheme. Built-in themes include Light,
+    // Dark, Light Warm, Dark from 3.5, Charcoal, Solarized Light,
+    // Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark,
+    // Monokai, Nord, GitHub Dark, Catppuccin Mocha, Tokyo Night, Gruvbox,
+    // Night Owl, Ayu and Palenight.
     Str theme;
     // the light theme the light/dark toggle and the System theme switch to
     Str lastLightTheme;
@@ -1189,15 +1197,11 @@ struct Settings {
     // light or dark. The switch in the manual's top-right corner changes
     // it
     Str helpTheme;
-    // how MuPDF-rendered documents (PDF, XPS, DjVu, EPUB, MOBI, FB2, CBZ,
-    // images, etc.) use UI / FixedPageUI colors for the page. Values: off
-    // (document's own colors; default); smart (recolor text and page
-    // background, keep photos/images as-is — best for dark reading);
-    // legacy (also recolor images; pre-3.7 invert-style). Does not change
-    // menus/toolbars — use Theme for UI chrome. Settings / Theme and the
-    // CmdSetDocumentColorsFollowTheme command set all three values.
-    // Shift+I (Invert Colors) is separate: it swaps the page colors for
-    // the session whatever this is set to
+    // Use off to keep the document's colors, smart to recolor text and
+    // backgrounds while preserving images, or legacy to recolor images
+    // too. Custom FixedPageUI text and background colors take precedence
+    // over theme colors. Invert Colors (Shift+I) swaps the page colors for
+    // the current session.
     Str documentColorsFollowTheme;
     // the toolbar's built-in buttons, in the order you want them, e.g.
     // CmdOpenFile CmdPrint PageInfo | CmdFindFirst. Leave a button out to
@@ -1235,8 +1239,7 @@ struct Settings {
     Str uiLanguage;
     // SumatraPDF won't offer to update to this version again
     Str versionToSkip;
-    // customization options for CHM UI. UseFixedPageUI switches to the
-    // PDF-style view; FontName applies to that view
+    // Viewer and font options for compiled HTML Help files.
     ChmUI chmUI;
     // background color of the area around the document, traditionally
     // yellow. Only applies to the Light theme; the default #80fff200 is a
@@ -1257,7 +1260,7 @@ struct Settings {
     ForwardSearch forwardSearch;
     // options for fullscreen mode
     Fullscreen fullscreen;
-    // customization options for image files UI
+    // Display options for image files.
     ImageUI imageUI;
     // settings for the Claude Code chat sidebar
     ClaudeCode claudeCode;
@@ -1275,14 +1278,15 @@ struct Settings {
     // plain text). text and page colors are FixedPageUI.TextColor and
     // BackgroundColor
     EBookUI eBookUI;
-    // customization options for Comic Book UI
+    // Page layout and display options for comic books.
     ComicBookUI comicBookUI;
-    // customization options for PDF, XPS, DjVu and PostScript UI
+    // Page colors, margins, spacing and rendering options for fixed-page
+    // documents. Some settings also apply to ebooks.
     FixedPageUI fixedPageUI;
     // default values for annotations in PDF documents
     Annotations annotations;
-    // width of the favorites / bookmarks sidebar in screen pixels, as last
-    // resized (0 means the default)
+    // Last width of the sidebar in screen pixels. A value of 0 uses the
+    // default width.
     int sidebarDx;
     // middle-click auto-scroll acceleration from 0 to 10. Use 0 for linear
     // scrolling, 2.5 for moderate acceleration or 8 for fast scrolling.
@@ -1296,13 +1300,12 @@ struct Settings {
     // 100). 0 keeps them until an allocation fails; 100 drops them as soon
     // as a page is off-screen
     int saveMemory;
-    // how long an internal-document link has to be hovered, in
-    // milliseconds, before a popup rendering the destination region
-    // (citation entry, figure, footnote) appears. -1 (the default)
-    // disables the popup; set a positive value like 300 to enable it
+    // How long to hover over an internal link before seeing a preview of
+    // its destination, in milliseconds. Use a negative value to disable
+    // previews or 300 for a short delay.
     int citationHoverDelay;
-    // playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal
-    // speed; can also be changed from the Read Aloud playback bar
+    // Read Aloud playback speed from 0.5 to 3.5 times normal speed. Use 1
+    // for normal speed.
     float readAloudSpeed;
     // color of the line Read Aloud draws under the sentence being read
     // (beside it in vertical text)
@@ -1320,26 +1323,25 @@ struct Settings {
     // reading bar (View menu): a horizontal band on the page to keep your
     // place. Highlight fills the band; Invert dims everything else
     ReadingBar readingBar;
-    // maximum width of a single tab, in pixels at 100% display scaling (at
-    // least 60)
+    // Maximum width of a horizontal tab in pixels at 100% display scaling.
+    // The minimum setting is 60. Use VerticalTabsWidth for vertical tabs.
     int tabWidth;
-    // if true, all tabs are equally wide. If false, a tab is as wide as
-    // its file name needs, up to TabWidth
+    // If true, horizontal tabs have equal widths. If false, each tab fits
+    // its file name up to TabWidth.
     bool tabsEqualWidth;
     // show tabs in a scrollable column beside the document
     bool verticalTabs;
     // width of the vertical tab column in pixels at 100% display scaling
     // (120 to 600)
     int verticalTabsWidth;
-    // if both the favorites and the bookmarks part of the sidebar are
-    // visible, this is the height of the bookmarks (table of contents)
-    // part, in screen pixels
+    // Height of the top sidebar panel in screen pixels when both top and
+    // bottom panels are visible.
     int tocDy;
     // if the sidebar's middle panel is visible, this is its height, in
     // screen pixels
     int sidebarMiddleDy;
-    // size of the toolbar icons in pixels at 100% display scaling (8-64);
-    // the toolbar itself is a few pixels taller
+    // Toolbar icon size in pixels at 100% display scaling, from 8 to 64.
+    // Use 0 for the default of 18.
     int toolbarSize;
     // font size for bookmarks and favorites tree views, in pixels; 0 means
     // UIFontSize, else the Windows default. Not scaled by the display
@@ -1350,10 +1352,9 @@ struct Settings {
     // default. Drop-down menus and dialogs keep their own size. Not scaled
     // by the display scaling
     int uIFontSize;
-    // how much Zoom In and Zoom Out (Ctrl+=, Ctrl+-, toolbar buttons)
-    // change the zoom, as a percentage of the current zoom level. If 0 or
-    // negative, they step through ZoomLevels instead. For the mouse wheel,
-    // see ZoomWheelIncrement
+    // Percentage of the current zoom added by Zoom In. Zoom Out reverses
+    // that change. Set to 0 or less to step through ZoomLevels. For mouse
+    // wheel zoom, see ZoomWheelIncrement.
     float zoomIncrement;
     // how much one mouse wheel notch (with Ctrl or the right button held)
     // changes the zoom, as a percentage of the current zoom level, e.g. 5
@@ -1364,12 +1365,12 @@ struct Settings {
     // window's width, centered: e.g. 40 to read in the middle of a wide
     // screen. 20 to 100
     int fitWidthPercent;
-    // width of the AI chat sidebar (0 = use default); shared by Claude
-    // Code, Grok Build, and OpenAI Codex (internal)
+    // Width of the chat sidebar in pixels, shared by all AI providers. Set
+    // to 0 for the default.
     int aiChatSidebarDx;
-    // actual resolution of the main screen in DPI, used to show documents
-    // at their physical size; if 0 or negative, the resolution reported by
-    // Windows is used
+    // Screen resolution in dots per inch used to display pages at their
+    // physical size at 100% zoom. Set to 0 to use the system's reported
+    // resolution.
     int customScreenDPI;
     // default state of new windows (same as the last closed)
     int windowState;
@@ -1386,7 +1387,8 @@ struct Settings {
     FILETIME lastPrefUpdate;
     // position of the document properties window
     Point propWinPos;
-    // default position (can be on any monitor)
+    // Saved window position and size in screen pixels. The window can be
+    // on any monitor.
     Rect windowPos;
     // position/size of the floating find window (see SearchUIFloating)
     Rect searchUIWindowPos;
@@ -1405,29 +1407,29 @@ struct Settings {
     // Settings..., so a double-click in the document can jump to the
     // matching line in a LaTeX editor
     bool enableTeXEnhancements;
-    // if true, Esc key closes SumatraPDF. In presentation or fullscreen
-    // mode, Esc leaves that mode first
+    // If true, Esc closes the current window when there is nothing to
+    // cancel. In presentation or fullscreen mode, Esc leaves that mode
+    // first.
     bool escToExit;
     // if true, show the full path to the document in the title bar
     bool fullPathInTitle;
     // if true, restoring a session delays loading each document, and any
     // access to its file, until its tab is selected
     bool lazyLoading;
-    // if true, doesn't open Home tab
+    // If true, omit the Home tab from the tab bar.
     bool noHomeTab;
     // if true, doesn't offer to download the caj2pdf converter. CAJ files
     // open only if it's already downloaded
     bool noCaj2pdfConverterDownload;
-    // if true, the home page lists documents by how often they've been
-    // opened (the pre-3.6 behavior); if false, the most recently opened
-    // come first
+    // If true, sort the home page by how often files are opened, giving
+    // more weight to recent opens. If false, use HomePageSortBy.
     bool homePageSortByFrequentlyRead;
-    // the order of the home page's documents: opened (the most recently
-    // opened first) or closed (the most recently closed first).
-    // HomePageSortByFrequentlyRead takes precedence
+    // Sort the home page by the most recent opening (opened) or closing
+    // (closed) of each file. HomePageSortByFrequentlyRead takes
+    // precedence.
     Str homePageSortBy;
-    // if true, a document will be reloaded automatically whenever it's
-    // changed (currently doesn't work for documents shown in the ebook UI)
+    // If true, automatically reload an open document when its file changes
+    // on disk.
     bool reloadModifiedDocuments;
     // if true, opening a digitally signed PDF shows whether its signatures
     // are valid
@@ -1449,15 +1451,17 @@ struct Settings {
     // if true and TemporaryFileDestDir is set, a file from a temporary
     // folder is copied there when it opens, and opened from there
     bool temporaryFileAutoMove;
-    // if true, keep a history of opened documents and their display
-    // settings (FileStates); closing a document doesn't remove it from the
-    // history. Also required for saving SessionData
+    // If true, keep a history of opened documents. Required to save the
+    // session. RememberStatePerDocument controls whether the history
+    // includes each document's view settings.
     bool rememberOpenedFiles;
-    // if true, store display settings for each document separately (i.e.
-    // everything after UseDefaultState in FileStates)
+    // If true, save each document's page, zoom, layout and other view
+    // settings in FileStates. Turning this off keeps the file history,
+    // favorites and per-document ebook preferences when
+    // RememberOpenedFiles is enabled.
     bool rememberStatePerDocument;
-    // if true, documents that were still open when the last window was
-    // closed (SessionData) are reopened at startup
+    // If true, reopen the windows and tabs saved in SessionData at
+    // startup. Saving a session requires RememberOpenedFiles.
     bool restoreSession;
     // if true, a document of the restored session that no longer exists
     // keeps its tab, which shows that the file is missing; if false, its
@@ -1497,8 +1501,8 @@ struct Settings {
     // if true, the find UI is a floating, movable window with a results
     // list instead of the compact toolbar overlay
     bool searchUIFloating;
-    // if true, show the sidebar's bottom panel: Favorites, unless
-    // SidebarBottomView says otherwise
+    // If true, show the bottom sidebar panel. SidebarBottomView selects
+    // its contents.
     bool showFavorites;
     // if true, and the sidebar's top and bottom panels are visible, show a
     // middle panel between them with the view neither of them shows
@@ -1524,9 +1528,9 @@ struct Settings {
     // default is left for left-to-right languages and right for
     // right-to-left languages.
     bool sidebarOnOppositeSide;
-    // if true, the bookmarks / favorites sidebar takes no space: it slides
-    // over the document when the mouse reaches the window's edge and hides
-    // when the mouse leaves it
+    // If true, the sidebar slides over the document when the pointer
+    // reaches the window edge and hides when the pointer leaves the
+    // sidebar.
     bool sidebarAutoHide;
     // what showing / hiding the bookmarks / favorites sidebar does to the
     // window: keep (the window keeps its size and position, the document
@@ -1605,8 +1609,9 @@ struct Settings {
     // if true, long bookmark / table-of-contents entries wrap to the
     // sidebar's width instead of being cut off
     bool tocWrapText;
-    // if true, show a list of frequently read documents when no document
-    // is loaded
+    // If true, show the document history on the home page when
+    // RememberOpenedFiles is enabled. HomePageViewMode controls the layout
+    // and HomePageSortBy controls the order.
     bool showStartPage;
     // keep crash reports local and disable automatic diagnostic uploads
     bool disableCrashReports;
@@ -1622,11 +1627,8 @@ struct Settings {
     // rotated page points: left after Rotate Right, right after Rotate
     // Left, up after a half turn. Off, the next page stays below
     bool continuousScrollFollowsRotation;
-    // if true, going to a destination (clicking a bookmark or a link
-    // inside the document) keeps the current zoom instead of applying the
-    // zoom the destination asks for; it still goes to the page and the
-    // position. Same as Adobe Reader's 'forbid the change of the current
-    // zoom factor during execution of Go to Destination actions'
+    // If true, following a bookmark or internal link keeps the current
+    // zoom while moving to the specified page and position.
     bool ignoreDestinationZoom;
     // if true, following an internal link or bookmark flashes a highlight
     // at the destination so you can see where you landed (a bibliography
@@ -1634,9 +1636,9 @@ struct Settings {
     // ForwardSearch. Off when the destination is only a page with no
     // position
     bool highlightLinkDestination;
-    // how many times Find Next / Find Previous blinks a ring around the
-    // found text, so it's easy to spot on a busy page; 0 turns it off. The
-    // color matches ForwardSearch
+    // Number of times Find Next or Find Previous flashes a ring around the
+    // match, from 0 to 10. Set to 0 to disable the flash. The ring uses
+    // ForwardSearch.HighlightColor.
     int flashFindMatch;
     // if true, mouse wheel scrolling is faster when mouse is over a
     // scrollbar
@@ -1654,8 +1656,9 @@ struct Settings {
     // if true, disables auto-linking of URLs and email addresses found in
     // PDF text
     bool disableAutoLinks;
-    // if true, use the Windows system colors for the document background
-    // and text. Overrides other color settings
+    // On Windows, refresh document colors when the system colors change.
+    // Set page colors with FixedPageUI.TextColor,
+    // FixedPageUI.BackgroundColor or DocumentColorsFollowTheme.
     bool useSysColors;
     // if true, documents are opened in tabs instead of new windows
     bool useTabs;
@@ -1666,19 +1669,16 @@ struct Settings {
     // aloud, highlight etc.) pops up after selecting text. Set to false to
     // disable it
     bool selectionToolbar;
-    // if true, Ctrl+Tab and Ctrl+Shift+Tab show the tab switcher in most
-    // recently used order instead of tab-strip order
+    // If true, Ctrl+Tab and Ctrl+Shift+Tab list tabs in most recently used
+    // order. CtrlTabSimple bypasses the switcher and uses tab order.
     bool tabsMru;
     // if true, Ctrl+Tab and Ctrl+Shift+Tab immediately switch to the next
     // / previous tab in tab-strip order (the behavior before version 3.6)
     // instead of showing the tab switcher
     bool ctrlTabSimple;
-    // customization options for Markdown UI. If UseFixedPageUI is true,
-    // MuPDF is used; otherwise WebView2 browser view is used when
-    // available
+    // Text formatting and choice of viewer for Markdown files.
     MarkdownUI markdownUI;
-    // customization options for HTML UI. If UseFixedPageUI is true, MuPDF
-    // is used; otherwise WebView2 browser view is used when available
+    // Text formatting and choice of viewer for HTML files.
     HtmlUI htmlUI;
     // if true, check once a day whether an update is available
     bool checkForUpdates;

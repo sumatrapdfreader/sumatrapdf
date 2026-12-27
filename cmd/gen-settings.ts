@@ -2,6 +2,7 @@
 // Generates src/Settings.h, src/Settings.cpp, the default settings fixture, and website docs.
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { zoomValues } from "./helper/settings-descriptions";
 import { gLangs } from "./regenerate-translation-languages.ts";
 import { join, dirname, resolve } from "node:path";
 import { extractSumatraVersion, clangFormatFiles, runLogged, isGitClean, websiteDocsDir } from "./util";
@@ -213,7 +214,13 @@ const ebookUI: Field[] = [
       "fonts. wrapping quotes are stripped. a name that can't be loaded is " +
       "reported with a notification when the document opens",
   ).ver("3.7"),
-  field("FontSize", Float, 0, "font size in points; 0 means the default (8.0)"),
+  field(
+    "FontSize",
+    Float,
+    0,
+    "Base font size in points. Use a value greater than 6 and less than 256. At 0, the default is 11 " +
+      "for EPUB and 8 for other reflowable formats.",
+  ),
   compactArray(
     "Margin",
     Float,
@@ -235,16 +242,22 @@ const ebookUI: Field[] = [
     "LayoutDx",
     Float,
     0,
-    "width of the page the ebook is laid out into, in points (not screen pixels); 0 means the default (420)",
+    "Page width for ebook layout in points. Values up to 100 use the default width of 420 points.",
   ),
   field(
     "LayoutDy",
     Float,
     0,
-    "height of the page the ebook is laid out into, in points (not screen pixels); 0 derives it " +
-      "from the window's shape when the document is opened, so Fit Width shows a whole page",
+    "Page height for ebook layout in points. Set a value above 100 for a fixed height. Otherwise the " +
+      "height follows the window proportions at opening, with a fallback of 595 points.",
   ),
-  field("IgnoreDocumentCSS", Bool, false, "if true, the CSS in the ebook is ignored and only CustomCSS applies"),
+  field(
+    "IgnoreDocumentCSS",
+    Bool,
+    false,
+    "If true, ignore the publisher's style sheets. Ebook font, margin and line spacing settings and " +
+      "CustomCSS still apply.",
+  ),
   field(
     "CustomCSS",
     Str,
@@ -257,7 +270,12 @@ const ebookUI: Field[] = [
     "",
     "if given, sets the canvas background color for ebook documents (epub, mobi etc.)",
   ).ver("3.7"),
-  field("DefaultDisplayMode", Str, "", "default page layout for ebooks; empty uses the global DefaultDisplayMode")
+  field(
+    "DefaultDisplayMode",
+    Str,
+    "",
+    "Page layout for ebooks without a saved view. An empty value or page aspect uses the global " + "layout.",
+  )
     .enum(kDefaultDisplayModes)
     .emptyMeans("the global DefaultDisplayMode")
     .ver("3.7"),
@@ -409,13 +427,13 @@ const keyboardShortcut: Field[] = [
     "command to run, e.g. CmdOpenFile. See [the list of commands](https://www.sumatrapdfreader.org/docs/Commands)",
   ),
   field("Key", Str, "", "keyboard shortcut (e.g. Ctrl-Alt-F)"),
-  field("Name", Str, null, "name shown in command palette").ver("3.6"),
-  field("ToolbarText", Str, null, "if given, shows in toolbar").ver("3.6"),
+  field("Name", Str, null, "Name to show in the command palette.").ver("3.6"),
+  field("ToolbarText", Str, null, "Text for an optional button on the main toolbar.").ver("3.6"),
   field(
     "ToolbarSvgIcon",
     Str,
     null,
-    "optional SVG icon for toolbar button; if both ToolbarSvgIcon and ToolbarText are set, the icon is used",
+    "SVG icon for the main toolbar button. If set, the icon takes precedence over ToolbarText.",
   ).ver("3.7"),
   field("CmdId", Int, null, "command id").ver("3.6").notSaved(),
 ];
@@ -448,8 +466,20 @@ const fileTime: Field[] = [
 ];
 
 const printerDefaults: Field[] = [
-  field("PrintScale", Str, "shrink", "default value for scaling (shrink, fit, none)").enum(["shrink", "fit", "none"]),
-  field("Collate", Str, "default", "default value for collate in the print dialog (default, collate, nocollate)")
+  field(
+    "PrintScale",
+    Str,
+    "shrink",
+    "Use shrink to reduce oversized pages, fit to enlarge or reduce pages to the printable area, or " +
+      "none to print at actual size.",
+  ).enum(["shrink", "fit", "none"]),
+  field(
+    "Collate",
+    Str,
+    "default",
+    "Order of multiple copies. collate prints complete sets, nocollate groups copies of each page, " +
+      "and default uses the printer setting.",
+  )
     .enum(["default", "collate", "nocollate"])
     .ver("3.7"),
   field(
@@ -524,20 +554,32 @@ const pageSpacing: Field[] = [
 const pageGrid: Field[] = [
   field("Width", Float, 72, "distance between major vertical grid lines, in PDF points (1/72 inch)").ver("3.7"),
   field("Height", Float, 72, "distance between major horizontal grid lines, in PDF points").ver("3.7"),
-  field("Subdivisions", Int, 4, "minor lines per major cell").ver("3.7"),
+  field(
+    "Subdivisions",
+    Int,
+    4,
+    "Number of equal intervals along each side of a major grid cell. For example, 4 gives three " +
+      "minor lines between major lines. Use 1 for major lines only.",
+  ).ver("3.7"),
   field("OffsetX", Float, 0, "horizontal origin offset from the left of the page, in PDF points").ver("3.7"),
   field("OffsetY", Float, 0, "vertical origin offset from the bottom of the page, in PDF points").ver("3.7"),
   field(
     "Slant",
     Float,
     90,
-    "angle of the vertical grid lines from the rightward horizontal, in degrees. 90 is upright; 52 to 60 leans right for calligraphy",
+    "Angle of the grid's vertical lines in degrees from the rightward horizontal, from 15 to 165. " +
+      "Use 90 for upright lines or 52 to 60 for a rightward slant.",
   ).ver("3.7"),
   field("Color", Color, rgb(128, 128, 255), "color of the page grid overlay").ver("3.7"),
   field("Style", Str, "dots", "grid overlay style: dots (marks at intersections), dotted (dotted lines), or solid")
     .enum(["dots", "dotted", "solid"])
     .ver("3.7"),
-  field("Units", Str, "in", "units shown in the Configure Page Grid dialog: pt, in, mm, or cm")
+  field(
+    "Units",
+    Str,
+    "in",
+    "Display units in Configure Page Grid. Width, height and offsets are always stored in PDF " + "points.",
+  )
     .enum(["pt", "in", "mm", "cm"])
     .ver("3.7"),
 ];
@@ -557,13 +599,15 @@ const fixedPageUI: Field[] = [
     "TextColor",
     Color,
     rgb(0x00, 0x00, 0x00),
-    "color used instead of black for the document's text, also in ebooks",
+    "Replaces black in rendered pages, including ebooks. A custom text or background color takes " +
+      "precedence over the theme's page colors.",
   ),
   field(
     "BackgroundColor",
     Color,
     rgb(0xff, 0xff, 0xff),
-    "color used instead of white for the document's page background, also in ebooks",
+    "Replaces white in rendered pages, including ebooks. A custom text or background color takes " +
+      "precedence over the theme's page colors.",
   ),
   field(
     "SelectionColor",
@@ -576,21 +620,21 @@ const fixedPageUI: Field[] = [
   compactStruct(
     "WindowMargin",
     windowMarginFixedPageUI,
-    "top, right, bottom and left margin (in that order) between window and document",
+    "Space around the document in pixels at 100% display scaling. Enter four nonnegative values in " +
+      "top, right, bottom, left order.",
   ),
   compactStruct(
     "PageSpacing",
     pageSpacing,
-    "horizontal and vertical gap between pages (between columns in facing/book view, between rows in continuous view)",
+    "Horizontal gap between columns and vertical gap between rows of pages. Enter two nonnegative " +
+      "values in pixels at 100% display scaling.",
   ).structName("Size"),
   compactArray(
     "GradientColors",
     Color,
     null,
-    "experimental: instead of a single background color, fade through these colors from the top " +
-      "of the document to the bottom (stops are spread evenly, at most 3 colors). The shifting " +
-      "background is meant to give a subconscious sense of reading progress. " +
-      "Suggested values: #2828aa #28aa28 #aa2828",
+    "Up to three space-separated colors for the background around the pages, for example #2828aa " +
+      "#28aa28 #aa2828. The background changes as you scroll through the document.",
   ),
   field("WindowBgCol", Color, "", "if given, sets the canvas background color for PDF, DjVu and XPS files").ver("3.7"),
   struct(
@@ -604,12 +648,14 @@ const comicBookUI: Field[] = [
   compactStruct(
     "WindowMargin",
     windowMarginComicBookUI,
-    "top, right, bottom and left margin (in that order) between window and document",
+    "Space around the document in pixels at 100% display scaling. Enter four nonnegative values in " +
+      "top, right, bottom, left order.",
   ),
   compactStruct(
     "PageSpacing",
     pageSpacing,
-    "horizontal and vertical gap between pages (between columns in facing/book view, between rows in continuous view)",
+    "Horizontal gap between columns and vertical gap between rows of pages. Enter two nonnegative " +
+      "values in pixels at 100% display scaling.",
   ).structName("Size"),
   field(
     "CbxMangaMode",
@@ -639,17 +685,17 @@ const comicBookUI: Field[] = [
       "its long side follows the window's, and Fit Page shows it as large as the other pages. " +
       "With the document rotated 90 degrees the spread shows upright (issue #6305)",
   ).ver("3.7"),
-  field("DefaultDisplayMode", Str, "", "default page layout for comic books; empty uses the global DefaultDisplayMode")
+  field(
+    "DefaultDisplayMode",
+    Str,
+    "",
+    "Page layout for comic books and image folders without a saved view. An empty value or page " +
+      "aspect uses the global layout.",
+  )
     .enum(kDefaultDisplayModes)
     .emptyMeans("the global DefaultDisplayMode")
     .ver("3.7"),
-  field(
-    "DefaultZoom",
-    Str,
-    "",
-    "default zoom for comic books; empty uses fit page. " +
-      "valid values: fit page, fit width, fit height, fit content, fit visible, shrink to fit or percent like 100%",
-  ).ver("3.7"),
+  field("DefaultZoom", Str, "", "Default zoom for comic books. Leave empty for fit page. " + zoomValues).ver("3.7"),
   field("DefaultZoomFloat", Float, 0, "value of DefaultZoom for internal usage").notSaved(),
   field(
     "LandscapeAsSpread",
@@ -663,12 +709,7 @@ const comicBookUI: Field[] = [
 
 const imageUI: Field[] = [
   field("WindowBgCol", Color, "", "if given, sets the canvas background color for image files").ver("3.7"),
-  field(
-    "DefaultZoom",
-    Str,
-    "shrink to fit",
-    "default zoom for image files. valid values: fit page, fit width, fit height, fit content, fit visible, shrink to fit or percent like 100%",
-  ).ver("3.7"),
+  field("DefaultZoom", Str, "shrink to fit", "Default zoom for images. " + zoomValues).ver("3.7"),
   field("DefaultZoomFloat", Float, 0, "value of DefaultZoom for internal usage").notSaved(),
   field(
     "LimitToWindowWidth",
@@ -693,7 +734,13 @@ const imageUI: Field[] = [
 ];
 
 const chmUI: Field[] = [
-  field("UseFixedPageUI", Bool, false, "if true, the UI used for PDF documents will be used for CHM documents as well"),
+  field(
+    "UseFixedPageUI",
+    Bool,
+    false,
+    "If true, display CHM files as fixed pages. The fixed-page view is also used when the browser " +
+      "view is unavailable.",
+  ),
   field(
     "FontName",
     Str,
@@ -707,7 +754,12 @@ const chmUI: Field[] = [
 const markdownUI: Field[] = [
   field("MaxContentWidth", Int, 0, "maximum browser reading width in CSS pixels; 0 uses the default (980)").ver("3.7"),
   field("FontName", Str, "", "font family for Markdown prose").emptyMeans("the viewer default").ver("3.7"),
-  field("FontSize", Float, 0, "base text size in points; 0 keeps the viewer or document default").ver("3.7"),
+  field(
+    "FontSize",
+    Float,
+    0,
+    "Base text size in points. Enter a positive value below 256 or use 0 for the viewer or document " + "default.",
+  ).ver("3.7"),
   field(
     "LineSpacing",
     Float,
@@ -718,7 +770,7 @@ const markdownUI: Field[] = [
     "UseFixedPageUI",
     Bool,
     false,
-    "if true, use MuPDF (cmark-gfm) to render markdown; if false, use WebView2 browser view when available",
+    "If true, render Markdown as fixed pages with MuPDF. If false, use the scrolling view when " + "available.",
   ),
   field(
     "PreserveLineBreaks",
@@ -730,7 +782,12 @@ const markdownUI: Field[] = [
 
 const htmlUI: Field[] = [
   field("FontName", Str, "", "font family for HTML prose").emptyMeans("the viewer default").ver("3.7"),
-  field("FontSize", Float, 0, "base text size in points; 0 keeps the viewer or document default").ver("3.7"),
+  field(
+    "FontSize",
+    Float,
+    0,
+    "Base text size in points. Enter a positive value below 256 or use 0 for the viewer or document " + "default.",
+  ).ver("3.7"),
   field(
     "LineSpacing",
     Float,
@@ -741,7 +798,7 @@ const htmlUI: Field[] = [
     "UseFixedPageUI",
     Bool,
     false,
-    "if true, use MuPDF to render HTML; if false, use WebView2 browser view when available",
+    "If true, render HTML as fixed pages with MuPDF. If false, use the browser view when available.",
   ),
 ];
 
@@ -822,7 +879,8 @@ const customAI: Field[] = [
     "ApiKey",
     Str,
     "",
-    "API key stored in this file. Provide a key here or in the variable named by ApiKeyEnv. Crash report settings omit this field",
+    "API key stored in plain text in this file. To keep it out of the file, use the environment " +
+      "variable named by ApiKeyEnv. Crash reports omit this field.",
   ).secret(),
   field("UseCredentialManager", Bool, false, "use the Windows credential saved for this API endpoint").internal(),
   field("Model", Str, "", "model ID accepted by the provider"),
@@ -838,14 +896,19 @@ const customAI: Field[] = [
 
 const aiChat: Field[] = [
   field("FontName", Str, "", "font of the chat messages; empty uses Segoe UI"),
-  field("FontSize", Int, 0, "font size of the chat messages in pixels; 0 means the default (13)"),
+  field("FontSize", Int, 0, "Chat text size in pixels, from 6 to 72. Set to 0 for the default of 13."),
   field(
     "LineSpacing",
     Float,
     0,
     "line-height multiplier for chat text (e.g. 1.6); 0 means the default (1.5). values from 1 to 3 are accepted",
   ),
-  field("MessagePadding", Int, -1, "space inside a message box in pixels; -1 means the default (8)"),
+  field(
+    "MessagePadding",
+    Int,
+    -1,
+    "Space inside each chat bubble in pixels, from 0 to 64. Use -1 for the default of 8.",
+  ),
   field(
     "Bubbles",
     Bool,
@@ -924,13 +987,13 @@ const externalViewer: Field[] = [
     null,
     "optional filter for which file types the menu item is to be shown; separate multiple entries using ';' and don't include any spaces (e.g. *.pdf;*.xps for all PDF and XPS documents)",
   ),
-  field("Key", Str, null, "optional: keyboard shortcut e.g. Alt + 7").ver("3.6"),
-  field("ToolbarText", Str, null, "if given, shows in toolbar").ver("3.7"),
+  field("Key", Str, null, "Optional keyboard shortcut, for example Alt+7.").ver("3.6"),
+  field("ToolbarText", Str, null, "Text for an optional button on the main toolbar.").ver("3.7"),
   field(
     "ToolbarSvgIcon",
     Str,
     null,
-    "optional SVG icon for toolbar button; if both ToolbarSvgIcon and ToolbarText are set, the icon is used",
+    "SVG icon for the main toolbar button. If set, the icon takes precedence over ToolbarText.",
   ).ver("3.7"),
 ];
 
@@ -958,15 +1021,15 @@ const selectionHandler: Field[] = [
     null,
     "url to invoke for the selection. ${selection} is the selected text, ${userlang} the UI language (e.g. 'de'), ${selectionPosition} the selection's screen rect as x,y,dx,dy",
   ),
-  field("Name", Str, null, "name shown in context menu"),
+  field("Name", Str, null, "Name shown in the context menu when text is selected."),
   field("Key", Str, null, "keyboard shortcut").ver("3.6"),
   field(
     "Exe",
     Str,
     null,
-    "command line of a program to run instead of opening a URL. Use ${selectionfile} to pass " +
-      "the selection as a temporary utf-8 file, which has no length limit, and ${selectionPosition} " +
-      "for the selection's screen rect (x,y,dx,dy). If set, URL is ignored",
+    "Command line to run instead of opening URL. Use ${selectionfile} for the path to a temporary " +
+      "UTF-8 file containing the selection, or ${selectionPosition} for its screen coordinates and " +
+      "size (x,y,width,height).",
   ).ver("3.7"),
   field(
     "Method",
@@ -1071,8 +1134,8 @@ const annotations: Field[] = [
     "FreeTextAlignment",
     Str,
     "left",
-    "how text is aligned in newly created free text annotations (Text Alignment in the compact " +
-      "property row): left, center or right. Right-to-left scripts (Arabic, Hebrew, Persian) want right",
+    "Horizontal alignment of text in new free text annotations. Choose right for right-aligned text, " +
+      "including Arabic, Hebrew or Persian.",
   )
     .enum(["left", "center", "right"])
     .ver("3.7"),
@@ -1166,8 +1229,7 @@ const annotations: Field[] = [
     "DefaultAuthor",
     Str,
     "",
-    "author recorded on newly created annotations. If not set, the Windows user name is used; " +
-      "set it to (none) to leave the author out entirely",
+    "Author of new annotations. Leave empty to use the current user name or enter (none) to omit the " + "author.",
   ).ver("3.4"),
   field(
     "SignatureImage",
@@ -1187,12 +1249,7 @@ const annotations: Field[] = [
 
 const favorite: Field[] = [
   field("Name", Str, null, "name of this favorite as shown in the menu"),
-  field(
-    "PageNo",
-    Str,
-    "1",
-    "number of the bookmarked page, or `bm:<bookmark>` for documents with chapters (see PagePosition.cpp)",
-  ),
+  field("PageNo", Str, "1", "Bookmarked page number, or bm:<bookmark> for a location in a book with chapters."),
   field(
     "PageLabel",
     Str,
@@ -1209,9 +1266,7 @@ const favorite: Field[] = [
   // search-start mark ("/") from Find; session-only. Field is in metadata so
   // SerializeStruct can skip array elements with IsTemporary=true; the field
   // itself is never written (SettingsUtil) (issue #5862)
-  field("IsTemporary", Bool, false, "session-only favorite; omitted when serializing array elements")
-    .internal()
-    .ver("3.7"),
+  field("IsTemporary", Bool, false, "If true, this favorite lasts only for the current session.").internal().ver("3.7"),
 ];
 
 // per-document version of the EBookUI section. Every field means "unset" when
@@ -1259,27 +1314,23 @@ const fileEBookUI: Field[] = [
 const fileState: Field[] = [
   field("FilePath", Str, null, "path of the document"),
   array("Favorites", favorite, "pages of this document bookmarked in the Favorites menu"),
-  field(
-    "IsPinned",
-    Bool,
-    false,
-    'if true, the document is "pinned" to the Frequently Read list, so that ' +
-      "recently opened documents don't displace it",
-  ),
+  field("IsPinned", Bool, false, "If true, keep this document pinned on the home page as other files are opened."),
   field(
     "IsMissing",
     Bool,
     false,
     "if true, the document can no longer be found. State worth keeping is still " +
       "remembered, so the entry is hidden rather than removed",
-  ).doc("if true, the file is considered missing and won't be shown in any list"),
+  ).doc("If true, hide the missing file from the document history while retaining its saved information."),
   field(
     "OpenCount",
     Int,
     0,
     "how often the document was opened, halved every week so that the Frequently Read " +
       "list reflects what's relevant now instead of what used to be opened a lot",
-  ).doc("number of times this document has been opened recently"),
+  ).doc(
+    "Number of times the file was opened, halved each week so recent opens count more when sorting " + "by frequency.",
+  ),
   compactStruct("LastClosedTime", fileTime, "when this document was last closed; zero if never")
     .structName("FILETIME")
     .ver("3.7"),
@@ -1291,21 +1342,22 @@ const fileState: Field[] = [
       "crypt key (64 chars); only applies to PDF documents",
   )
     .secret()
-    .doc("data required to open a password protected document without having to " + "ask for the password again"),
+    .doc(
+      "Saved key for reopening a protected PDF without entering its password again. Keep the settings " +
+        "file private.",
+    ),
   structPtr(
     "EBookUI",
     "FileEBookUI",
     fileEBookUI,
-    "reflowable (ebook) settings for just this document. The block is absent " +
-      "until you add it; a field left empty or 0 uses the global EBookUI value. " +
-      "The global section's WindowBgCol and DefaultDisplayMode are already " +
-      "per-document as BgCol and DisplayMode below",
+    "Ebook preferences for this document. Empty or zero values inherit the corresponding EBookUI " +
+      "settings. Use FileStates.BgCol and FileStates.DisplayMode for the canvas color and layout.",
   ).ver("3.7"),
   field(
     "UseDefaultState",
     Bool,
     false,
-    "if true, this document opens with the global defaults instead of the values below",
+    "If true, use the default view when opening this document. The saved page, zoom and layout are " + "ignored.",
   ),
   field(
     "DisplayMode",
@@ -1318,15 +1370,10 @@ const fileState: Field[] = [
     .enum(kDisplayModes)
     .doc("layout of pages"),
   field("SplitView", Str, null, "layout and position of the second view of this document").ver("3.7"),
-  compactStruct("ScrollPos", scrollPos, "how far this document has been scrolled (in x and y direction)").structName(
+  compactStruct("ScrollPos", scrollPos, "Horizontal and vertical position on the page in document units.").structName(
     "PointF",
   ),
-  field(
-    "PageNo",
-    Str,
-    "1",
-    "number of the last read page, or `bm:<bookmark>` for documents with chapters (folds in ReparseIdx; see PagePosition.cpp)",
-  ),
+  field("PageNo", Str, "1", "Last page read, or bm:<bookmark> for a location in a book with chapters."),
   field(
     "PageCount",
     Int,
@@ -1334,20 +1381,19 @@ const fileState: Field[] = [
     "number of pages in the document when it was last open; 0 if unknown. Used to show reading progress on the home page",
   ).ver("3.7"),
   field("FlatPageNo", Int, 0, "last whole-book page for a chapter bookmark, or 0 if pagination was incomplete"),
-  field(
-    "Zoom",
-    Str,
-    "fit page",
-    "zoom (in %) or one of those values: fit page, fit width, fit height, fit content, fit visible",
-  ),
+  field("Zoom", Str, "fit page", "Saved zoom. " + zoomValues),
   field("Rotation", Int, 0, "how far pages have been rotated as a multiple of 90 degrees"),
   field(
     "WindowState",
     Int,
     0,
-    "state of the window. 1 is normal, 2 is maximized, " + "3 is fullscreen, 4 is minimized",
+    "Saved window state. 0 means unset, 1 normal, 2 maximized, 3 fullscreen and 4 minimized.",
   ),
-  compactStruct("WindowPos", windowPos, "default position (can be on any monitor)").structName("Rect"),
+  compactStruct(
+    "WindowPos",
+    windowPos,
+    "Saved window position and size in screen pixels. The window can be on any monitor.",
+  ).structName("Rect"),
   field("ShowToc", Bool, true, "if true, show the table of contents (Bookmarks) sidebar when the document has one"),
   field(
     "SidebarView",
@@ -1398,7 +1444,8 @@ const fileState: Field[] = [
   compactStruct(
     "UserCrop",
     userCrop,
-    "part of every page that is shown, set with CmdTrimPagesToSelection; all zeros shows whole pages",
+    "Visible area of each page, set with CmdTrimPagesToSelection. The four values are left, top, " +
+      "width and height as fractions of the page dimensions. All zeros show the entire page.",
   )
     .structName("RectF")
     .ver("3.7"),
@@ -1412,7 +1459,8 @@ const fileState: Field[] = [
     "FacingStepOne",
     Bool,
     false,
-    "if true, facing and book view move one page at a time: pages 1-2, then 2-3, then 3-4",
+    "If true, move one page at a time when displaying multiple columns. For example, pages 1 and 2 " +
+      "are followed by pages 2 and 3.",
   ).ver("3.7"),
   field("Mirror", Bool, false, "if true, pages are shown (and printed) mirrored left to right").ver("3.7"),
   field(
@@ -1439,7 +1487,12 @@ const fileState: Field[] = [
     0,
     "contrast of rendered pages, -100 to 100; 0 leaves them unchanged. Set with CmdAdjustContrast",
   ).ver("3.7"),
-  field("BgCol", Color, "", "if given, overrides the background color for this document").ver("3.7"),
+  field(
+    "BgCol",
+    Color,
+    "",
+    "Background color around the pages of this document. Leave empty to use the usual canvas color.",
+  ).ver("3.7"),
   field("TabCol", Color, "", "if given, overrides the tab color for this document").ver("3.7"),
   field(
     "LayerStates",
@@ -1468,7 +1521,7 @@ const fileState: Field[] = [
       "Note: We intentionally track toggle state as opposed to expansion state " +
       "so that only a diff has to be saved instead of all states for the whole " +
       "tree (which can be quite large) (internal)",
-  ).doc("data required to determine which parts of the table of contents have been expanded"),
+  ).doc("Saved expansion state of the document's bookmarks."),
   field(
     "Thumbnail",
     { name: "", ctype: "Pixmap *" },
@@ -1540,21 +1593,11 @@ fileState.sort((a, b) => fileStateLayout.indexOf(a.Name) - fileStateLayout.index
 const tabState: Field[] = [
   field("FilePath", Str, null, "path of the document"),
   field("DisplayMode", Str, "automatic", "layout of pages in this tab").enum(kDisplayModes),
-  field(
-    "PageNo",
-    Str,
-    "1",
-    "number of the last read page, or `bm:<bookmark>` for documents with chapters (see PagePosition.cpp)",
-  ),
-  field(
-    "Zoom",
-    Str,
-    "fit page",
-    "zoom (in %) or one of those values: fit page, fit width, fit height, fit content, fit visible",
-  ),
+  field("PageNo", Str, "1", "Last page read, or bm:<bookmark> for a location in a book with chapters."),
+  field("Zoom", Str, "fit page", "Saved zoom. " + zoomValues),
   field("Rotation", Int, 0, "how far pages have been rotated as a multiple of 90 degrees"),
   field("SplitView", Str, null, "layout and position of the second view of this document").ver("3.7"),
-  compactStruct("ScrollPos", scrollPos, "how far this document has been scrolled (in x and y direction)").structName(
+  compactStruct("ScrollPos", scrollPos, "Horizontal and vertical position on the page in document units.").structName(
     "PointF",
   ),
   field("ShowToc", Bool, true, "if true, the table of contents was shown when the document was closed"),
@@ -1587,11 +1630,20 @@ const sessionData: Field[] = [
     tabState,
     "a subset of FileState required for restoring the state of a single tab " +
       "(required for handling documents being opened twice)",
-  ).doc("data required for restoring the view state of a single tab"),
+  ).doc("Saved view for each tab in this window."),
   field("TabIndex", Int, 1, "index of the currently selected tab (1-based)"),
-  field("WindowState", Int, 0, "state of the window. 1 is normal, 2 is maximized, 3 is fullscreen, 4 is minimized"),
-  compactStruct("WindowPos", windowPos, "position of the window (can be on any monitor)").structName("Rect"),
-  field("SidebarDx", Int, 0, "width of the favorites / bookmarks sidebar in screen pixels (0 if it wasn't shown)"),
+  field(
+    "WindowState",
+    Int,
+    0,
+    "Saved window state. 0 means unset, 1 normal, 2 maximized, 3 fullscreen and 4 minimized.",
+  ),
+  compactStruct(
+    "WindowPos",
+    windowPos,
+    "Saved window position and size in screen pixels. The window can be on any monitor.",
+  ).structName("Rect"),
+  field("SidebarDx", Int, 0, "Saved sidebar width in screen pixels. A value of 0 uses the default width."),
   field(
     "VirtualDesktopId",
     Str,
@@ -1614,23 +1666,17 @@ const globalPrefs: Field[] = [
   )
     .enum(kDefaultDisplayModes)
     .doc(
-      "default layout of pages. page aspect (3.7+): first open of a PDF, XPS, DjVu or PostScript file " +
-        "uses page 1 — taller than wide is continuous + fit width, wider than tall " +
-        "is single page + fit page; a remembered FileState still wins",
+      "Default page layout. With page aspect, the first page of a PDF, XPS, DjVu, PostScript, DVI, " +
+        "CAJ or OFD file sets the layout and zoom. Landscape uses single page and fit page. Portrait " +
+        "or square uses continuous and fit width. Saved views take precedence.",
     ),
-  field(
-    "DefaultZoom",
-    Str,
-    "fit page",
-    "default zoom. valid values: fit page, fit width, fit height, fit content, fit visible or percent like 100%",
-  ),
+  field("DefaultZoom", Str, "fit page", "Default zoom for documents. " + zoomValues),
   field(
     "DefaultFacingStepOne",
     Bool,
     false,
-    "if true, documents opened for the first time have Step One Page on: next / previous page moves by one " +
-      "page when two or more pages are shown side by side. Has no effect in single page and continuous layouts, " +
-      "so also set DefaultDisplayMode to e.g. facing. A remembered FileState still wins",
+    "If true, Next Page and Previous Page move by one page even when several pages appear side by " +
+      "side. Applies to documents without a saved view.",
   ).ver("3.7"),
   field(
     "DisableJavaScript",
@@ -1656,7 +1702,8 @@ const globalPrefs: Field[] = [
     "EscToExit",
     Bool,
     false,
-    "if true, Esc key closes SumatraPDF. In presentation or fullscreen mode, Esc leaves that mode first",
+    "If true, Esc closes the current window when there is nothing to cancel. In presentation or " +
+      "fullscreen mode, Esc leaves that mode first.",
   ),
   field("FullPathInTitle", Bool, false, "if true, show the full path to the document in the title bar").ver("3.0"),
   field(
@@ -1681,7 +1728,7 @@ const globalPrefs: Field[] = [
       'Light theme; the default #80fff200 is a marker meaning "use the theme\'s color", so setting ' +
       "any other value also colorizes the toolbar and sidebars",
   ),
-  field("NoHomeTab", Bool, false, "if true, doesn't open Home tab"),
+  field("NoHomeTab", Bool, false, "If true, omit the Home tab from the tab bar."),
   field(
     "NoCaj2pdfConverterDownload",
     Bool,
@@ -1692,15 +1739,15 @@ const globalPrefs: Field[] = [
     "HomePageSortByFrequentlyRead",
     Bool,
     false,
-    "if true, the home page lists documents by how often they've been opened (the pre-3.6 " +
-      "behavior); if false, the most recently opened come first",
+    "If true, sort the home page by how often files are opened, giving more weight to recent opens. " +
+      "If false, use HomePageSortBy.",
   ),
   field(
     "HomePageSortBy",
     Str,
     "opened",
-    "the order of the home page's documents: opened (the most recently opened first) or closed " +
-      "(the most recently closed first). HomePageSortByFrequentlyRead takes precedence",
+    "Sort the home page by the most recent opening (opened) or closing (closed) of each file. " +
+      "HomePageSortByFrequentlyRead takes precedence.",
   )
     .enum(["opened", "closed"])
     .ver("3.7"),
@@ -1708,7 +1755,7 @@ const globalPrefs: Field[] = [
     "HomePageViewMode",
     Str,
     "thumbnails",
-    "how the home page shows the document history: thumbnails (a grid of page previews) or list (one row per file)",
+    "Show the document history as a grid of page previews (thumbnails) or one row per file (list).",
   )
     .enum(["thumbnails", "list"])
     .ver("3.7"),
@@ -1716,10 +1763,10 @@ const globalPrefs: Field[] = [
     "ThumbnailsType",
     Str,
     "legacy",
-    "how the home page thumbnail is made from a document's first page: legacy (the top of the page, " +
-      "cropped to a 212x150 frame), full (the whole page, scaled to fit a 150x212 frame) or lastread " +
-      "(like full, but of the page the document was last read at, updated when it is closed). Changing it " +
-      "re-creates the thumbnails of the files that still exist in a background process",
+    "Home page previews. legacy crops the top of the first page to 212 by 150 pixels. full fits the " +
+      "first page into 150 by 212 pixels. lastread fits the last page viewed and updates it when you " +
+      "close the document. Changing this setting rebuilds previews for available files in the " +
+      "background.",
   )
     .enum(["legacy", "full", "lastread"])
     .ver("3.7"),
@@ -1735,8 +1782,8 @@ const globalPrefs: Field[] = [
     "FilePicker",
     Str,
     "os",
-    "file open dialog used by Open File: os (standard Windows file picker), " +
-      "or sumatrapdf (Navigate Files in Folder). Toggled by Settings / SumatraPDF File Picker",
+    "Choose os for the system file picker or sumatrapdf for Navigate Files in Folder. You can also " +
+      "switch with Settings > SumatraPDF File Picker.",
   )
     .enum(["os", "sumatrapdf"])
     .ver("3.7"),
@@ -1756,8 +1803,7 @@ const globalPrefs: Field[] = [
     "ReloadModifiedDocuments",
     Bool,
     true,
-    "if true, a document will be reloaded automatically whenever it's changed " +
-      "(currently doesn't work for documents shown in the ebook UI)",
+    "If true, automatically reload an open document when its file changes on disk.",
   ).ver("2.5"),
   field(
     "ShowSignatureStatus",
@@ -1808,23 +1854,23 @@ const globalPrefs: Field[] = [
     "RememberOpenedFiles",
     Bool,
     true,
-    "if true, keep a history of opened documents and their display settings " +
-      "(FileStates); closing a document doesn't remove it from the history. " +
-      "Also required for saving SessionData",
+    "If true, keep a history of opened documents. Required to save the session. " +
+      "RememberStatePerDocument controls whether the history includes each document's view settings.",
   ),
   field(
     "RememberStatePerDocument",
     Bool,
     true,
-    "if true, store display settings for each document separately (i.e. everything " +
-      "after UseDefaultState in FileStates)",
+    "If true, save each document's page, zoom, layout and other view settings in FileStates. Turning " +
+      "this off keeps the file history, favorites and per-document ebook preferences when " +
+      "RememberOpenedFiles is enabled.",
   ),
   field(
     "RestoreSession",
     Bool,
     true,
-    "if true, documents that were still open when the last window was closed " +
-      "(SessionData) are reopened at startup",
+    "If true, reopen the windows and tabs saved in SessionData at startup. Saving a session requires " +
+      "RememberOpenedFiles.",
   ),
   field(
     "KeepMissingSessionTabs",
@@ -1900,12 +1946,7 @@ const globalPrefs: Field[] = [
   )
     .enum(kToolbarModes)
     .ver("3.7"),
-  field(
-    "ToolbarPosition",
-    Str,
-    "top",
-    "where the toolbar is placed: top or bottom (applies to both show and overlay modes)",
-  )
+  field("ToolbarPosition", Str, "top", "Position of the pinned or floating toolbar.")
     .enum(["top", "bottom"])
     .ver("3.7"),
   field(
@@ -1936,7 +1977,7 @@ const globalPrefs: Field[] = [
     "ShowFavorites",
     Bool,
     false,
-    "if true, show the sidebar's bottom panel: Favorites, unless SidebarBottomView says otherwise",
+    "If true, show the bottom sidebar panel. SidebarBottomView selects its contents.",
   ),
   field(
     "SidebarBottomView",
@@ -1993,8 +2034,8 @@ const globalPrefs: Field[] = [
     "SidebarAutoHide",
     Bool,
     false,
-    "if true, the bookmarks / favorites sidebar takes no space: it slides over the document " +
-      "when the mouse reaches the window's edge and hides when the mouse leaves it",
+    "If true, the sidebar slides over the document when the pointer reaches the window edge and " +
+      "hides when the pointer leaves the sidebar.",
   ).ver("3.7"),
   field(
     "SidebarWindowSize",
@@ -2011,8 +2052,8 @@ const globalPrefs: Field[] = [
     "ShowDocumentErrors",
     Bool,
     true,
-    "if false, opening a document with errors doesn't show the Errors in document notification. " +
-      "Show Errors stays in the context menu",
+    "If true, show a notification when a document opens with errors. Show Errors remains available " +
+      "in the context menu either way.",
   ).ver("3.7"),
   field(
     "HighlightFormFields",
@@ -2143,7 +2184,13 @@ const globalPrefs: Field[] = [
     false,
     "if true, a PDF without an outline gets a table of contents built from numbered headings in its text, and an EPUB without one from the headings of its chapters (Generate Table of Contents command does it on demand)",
   ).ver("3.7"),
-  field("ShowStartPage", Bool, true, "if true, show a list of frequently read documents when no document is loaded"),
+  field(
+    "ShowStartPage",
+    Bool,
+    true,
+    "If true, show the document history on the home page when RememberOpenedFiles is enabled. " +
+      "HomePageViewMode controls the layout and HomePageSortBy controls the order.",
+  ),
   field("DisableCrashReports", Bool, false, "keep crash reports local and disable automatic diagnostic uploads").ver(
     "3.7",
   ),
@@ -2151,7 +2198,7 @@ const globalPrefs: Field[] = [
     "SidebarDx",
     Int,
     0,
-    "width of the favorites / bookmarks sidebar in screen pixels, as last resized (0 means the default)",
+    "Last width of the sidebar in screen pixels. A value of 0 uses the default width.",
   ).internal(),
   field(
     "Scrollbars",
@@ -2202,10 +2249,8 @@ const globalPrefs: Field[] = [
     "IgnoreDestinationZoom",
     Bool,
     false,
-    "if true, going to a destination (clicking a bookmark or a link inside the document) keeps " +
-      "the current zoom instead of applying the zoom the destination asks for; it still goes to " +
-      "the page and the position. Same as Adobe Reader's 'forbid the change of the current zoom " +
-      "factor during execution of Go to Destination actions'",
+    "If true, following a bookmark or internal link keeps the current zoom while moving to the " +
+      "specified page and position.",
   ).ver("3.7"),
   field(
     "HighlightLinkDestination",
@@ -2220,16 +2265,15 @@ const globalPrefs: Field[] = [
     "FlashFindMatch",
     Int,
     1,
-    "how many times Find Next / Find Previous blinks a ring around the found text, " +
-      "so it's easy to spot on a busy page; 0 turns it off. The color matches ForwardSearch",
+    "Number of times Find Next or Find Previous flashes a ring around the match, from 0 to 10. Set " +
+      "to 0 to disable the flash. The ring uses ForwardSearch.HighlightColor.",
   ).ver("3.7"),
   field(
     "CitationHoverDelay",
     Int,
     -1,
-    "how long an internal-document link has to be hovered, in milliseconds, before a popup " +
-      "rendering the destination region (citation entry, figure, footnote) appears. -1 (the " +
-      "default) disables the popup; set a positive value like 300 to enable it",
+    "How long to hover over an internal link before seeing a preview of its destination, in " +
+      "milliseconds. Use a negative value to disable previews or 300 for a short delay.",
   ).ver("3.7"),
   field(
     "OfficeUseExternalConverter",
@@ -2255,13 +2299,14 @@ const globalPrefs: Field[] = [
     "ReadAloudVoiceId",
     Str,
     null,
-    "voice id for Read Aloud text-to-speech; empty or unset means system default. Voice ids match those used internally by the Read Aloud Voice menu (WinRT voice id or SAPI token id)",
+    "Voice identifier for Read Aloud, saved when you select a voice from the menu. Leave empty for " +
+      "the system default.",
   ).ver("3.7"),
   field(
     "ReadAloudSpeed",
     Float,
     1,
-    "playback speed multiplier for Read Aloud (0.5 to 3.5), 1 is normal speed; can also be changed from the Read Aloud playback bar",
+    "Read Aloud playback speed from 0.5 to 3.5 times normal speed. Use 1 for normal speed.",
   ).ver("3.7"),
   field(
     "ReadAloudUseEpubNarration",
@@ -2310,12 +2355,18 @@ const globalPrefs: Field[] = [
     true,
     "if true, prevents the screen from turning off when in fullscreen or presentation mode",
   ),
-  field("TabWidth", Int, 300, "maximum width of a single tab, in pixels at 100% display scaling (at least 60)"),
+  field(
+    "TabWidth",
+    Int,
+    300,
+    "Maximum width of a horizontal tab in pixels at 100% display scaling. The minimum setting is 60. " +
+      "Use VerticalTabsWidth for vertical tabs.",
+  ),
   field(
     "TabsEqualWidth",
     Bool,
     true,
-    "if true, all tabs are equally wide. If false, a tab is as wide as its file name needs, up to TabWidth",
+    "If true, horizontal tabs have equal widths. If false, each tab fits its file name up to " + "TabWidth.",
   ).ver("3.7"),
   field("VerticalTabs", Bool, false, "show tabs in a scrollable column beside the document").ver("3.7"),
   field(
@@ -2324,24 +2375,17 @@ const globalPrefs: Field[] = [
     220,
     "width of the vertical tab column in pixels at 100% display scaling (120 to 600)",
   ).ver("3.7"),
-  // Built-in names must stay in sync with themesTxt in src/Theme.cpp (plus System)
+  // Built-in names must stay in sync with themesTxt in src/shared/Theme.cpp (plus System)
   field(
     "Theme",
     Str,
     "Light",
-    "the name of the theme to use. System follows the Windows light/dark app mode " +
-      "and switches between LastLightTheme and LastDarkTheme. Built-in themes: " +
-      "Light, Dark, Light Warm, Dark from 3.5, Charcoal, Solarized Light, " +
-      "Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, " +
-      "Nord, GitHub Dark, Catppuccin Mocha, Tokyo Night, Gruvbox, Night Owl, Ayu, " +
-      "Palenight, System (custom Themes[] entries can add more)",
-  )
-    .ver("3.5")
-    .doc(
-      "valid themes: Light, Dark, Light Warm, Dark from 3.5, Charcoal, Solarized Light, " +
-        "Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, Nord, " +
-        "GitHub Dark, Catppuccin Mocha, Tokyo Night, Gruvbox, Night Owl, Ayu, Palenight, System",
-    ),
+    "Choose a custom theme from Themes or a built-in theme. System follows the operating system's light " +
+      "or dark appearance using LastLightTheme and LastDarkTheme. Built-in themes include Light, Dark, " +
+      "Light Warm, Dark from 3.5, Charcoal, Solarized Light, " +
+      "Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, Nord, " +
+      "GitHub Dark, Catppuccin Mocha, Tokyo Night, Gruvbox, Night Owl, Ayu and Palenight.",
+  ).ver("3.5"),
   field(
     "HelpTheme",
     Str,
@@ -2364,13 +2408,10 @@ const globalPrefs: Field[] = [
     "DocumentColorsFollowTheme",
     Str,
     "off",
-    "how MuPDF-rendered documents (PDF, XPS, DjVu, EPUB, MOBI, FB2, CBZ, images, etc.) " +
-      "use UI / FixedPageUI colors for the page. Values: off (document's own colors; default); " +
-      "smart (recolor text and page background, keep photos/images as-is — best for dark reading); " +
-      "legacy (also recolor images; pre-3.7 invert-style). Does not change menus/toolbars — use Theme " +
-      "for UI chrome. Settings / Theme and the CmdSetDocumentColorsFollowTheme command set " +
-      "all three values. Shift+I (Invert Colors) is separate: it swaps the page colors for " +
-      "the session whatever this is set to",
+    "Use off to keep the document's colors, smart to recolor text and backgrounds while preserving " +
+      "images, or legacy to recolor images too. Custom FixedPageUI text and background colors take " +
+      "precedence over theme colors. Invert Colors (Shift+I) swaps the page colors for the current " +
+      "session.",
   )
     .enum(["off", "smart", "legacy"])
     .ver("3.7"),
@@ -2378,8 +2419,7 @@ const globalPrefs: Field[] = [
     "TocDy",
     Int,
     0,
-    "if both the favorites and the bookmarks part of the sidebar are visible, this is " +
-      "the height of the bookmarks (table of contents) part, in screen pixels",
+    "Height of the top sidebar panel in screen pixels when both top and bottom panels are visible.",
   ).internal(),
   field(
     "SidebarMiddleDy",
@@ -2407,8 +2447,7 @@ const globalPrefs: Field[] = [
     "ToolbarSize",
     Int,
     18,
-    "size of the toolbar icons in pixels at 100% display scaling (8-64); the toolbar itself " +
-      "is a few pixels taller",
+    "Toolbar icon size in pixels at 100% display scaling, from 8 to 64. Use 0 for the default of 18.",
   ).ver("3.4"),
   field(
     "TreeFontName",
@@ -2465,7 +2504,8 @@ const globalPrefs: Field[] = [
     "UseSysColors",
     Bool,
     false,
-    "if true, use the Windows system colors for the document background and text. Overrides other color settings",
+    "On Windows, refresh document colors when the system colors change. Set page colors with " +
+      "FixedPageUI.TextColor, FixedPageUI.BackgroundColor or DocumentColorsFollowTheme.",
   ),
   field("UseTabs", Bool, true, "if true, documents are opened in tabs instead of new windows").ver("3.0"),
   field(
@@ -2493,7 +2533,8 @@ const globalPrefs: Field[] = [
     "TabsMru",
     Bool,
     false,
-    "if true, Ctrl+Tab and Ctrl+Shift+Tab show the tab switcher in most recently used order instead of tab-strip order",
+    "If true, Ctrl+Tab and Ctrl+Shift+Tab list tabs in most recently used order. CtrlTabSimple " +
+      "bypasses the switcher and uses tab order.",
   ).ver("3.7"),
   field(
     "CtrlTabSimple",
@@ -2506,21 +2547,17 @@ const globalPrefs: Field[] = [
     "ZoomLevels",
     Float,
     "",
-    "zoom levels which zooming steps through in addition to Fit Page and Fit Width. " +
-      "The largest value is also the highest zoom that can be set at all, so listing " +
-      "levels above 6400 (up to 1000000) is how you zoom further into e.g. a large map",
-  ).doc(
-    "sequence of zoom levels when zooming in/out; values must lie between 8.33 and 1000000 " +
-      "(the largest one becomes the maximum zoom, which is 6400 by default)",
+    "Space-separated zoom percentages for Zoom In and Zoom Out, from 8.33 to 1000000. Leave empty " +
+      "for the built-in steps. Adding a value above 6400 raises the maximum zoom to the largest value " +
+      "listed.",
   ),
   compactArray("ZoomLevelsCmdIds", Int, "", "command id assigned to each entry of ZoomLevels").notSaved(),
   field(
     "ZoomIncrement",
     Float,
     0,
-    "how much Zoom In and Zoom Out (Ctrl+=, Ctrl+-, toolbar buttons) change the zoom, as a " +
-      "percentage of the current zoom level. If 0 or negative, they step through ZoomLevels " +
-      "instead. For the mouse wheel, see ZoomWheelIncrement",
+    "Percentage of the current zoom added by Zoom In. Zoom Out reverses that change. Set to 0 or " +
+      "less to step through ZoomLevels. For mouse wheel zoom, see ZoomWheelIncrement.",
   ),
   field(
     "ZoomWheelIncrement",
@@ -2540,7 +2577,12 @@ const globalPrefs: Field[] = [
 
   emptyLine(),
 
-  struct("FixedPageUI", fixedPageUI, "customization options for PDF, XPS, DjVu and PostScript UI"),
+  struct(
+    "FixedPageUI",
+    fixedPageUI,
+    "Page colors, margins, spacing and rendering options for fixed-page documents. Some settings " +
+      "also apply to ebooks.",
+  ),
   emptyLine(),
   struct(
     "EBookUI",
@@ -2549,27 +2591,15 @@ const globalPrefs: Field[] = [
       "text and page colors are FixedPageUI.TextColor and BackgroundColor",
   ),
   emptyLine(),
-  struct("ComicBookUI", comicBookUI, "customization options for Comic Book UI"),
+  struct("ComicBookUI", comicBookUI, "Page layout and display options for comic books."),
   emptyLine(),
-  struct("ImageUI", imageUI, "customization options for image files UI"),
+  struct("ImageUI", imageUI, "Display options for image files."),
   emptyLine(),
-  struct(
-    "ChmUI",
-    chmUI,
-    "customization options for CHM UI. UseFixedPageUI switches to the PDF-style view; FontName applies to that view",
-  ),
+  struct("ChmUI", chmUI, "Viewer and font options for compiled HTML Help files."),
   emptyLine(),
-  struct(
-    "MarkdownUI",
-    markdownUI,
-    "customization options for Markdown UI. If UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when available",
-  ),
+  struct("MarkdownUI", markdownUI, "Text formatting and choice of viewer for Markdown files."),
   emptyLine(),
-  struct(
-    "HtmlUI",
-    htmlUI,
-    "customization options for HTML UI. If UseFixedPageUI is true, MuPDF is used; otherwise WebView2 browser view is used when available",
-  ).ver("3.7"),
+  struct("HtmlUI", htmlUI, "Text formatting and choice of viewer for HTML files.").ver("3.7"),
   emptyLine(),
   struct("ClaudeCode", claudeCode, "settings for the Claude Code chat sidebar").ver("3.7"),
   emptyLine(),
@@ -2587,7 +2617,7 @@ const globalPrefs: Field[] = [
     "AIChatSidebarDx",
     Int,
     0,
-    "width of the AI chat sidebar (0 = use default); shared by Claude Code, Grok Build, and OpenAI Codex (internal)",
+    "Width of the chat sidebar in pixels, shared by all AI providers. Set to 0 for the default.",
   )
     .internal()
     .ver("3.7"),
@@ -2670,8 +2700,8 @@ const globalPrefs: Field[] = [
     "CustomScreenDPI",
     Int,
     0,
-    "actual resolution of the main screen in DPI, used to show documents at their physical " +
-      "size; if 0 or negative, the resolution reported by Windows is used",
+    "Screen resolution in dots per inch used to display pages at their physical size at 100% zoom. " +
+      "Set to 0 to use the system's reported resolution.",
   ).ver("2.5"),
   emptyLine(),
 
@@ -2688,17 +2718,21 @@ const globalPrefs: Field[] = [
     .secret()
     .ver("2.4")
     .doc(
-      "a whitespace separated list of passwords to try when opening a password protected document " +
-        "(passwords containing spaces must be quoted)",
+      "Space-separated passwords to try when opening protected documents. Quote passwords containing " +
+        "spaces. These passwords are stored in plain text in the settings file.",
     ),
   field("UiLanguage", Str, null, "SumatraPDF language code for the user interface").doc(
-    "[SumatraPDF language code](langs.html) for the user interface",
+    "Language code for the user interface, such as en for English or de for German.",
   ),
   field("VersionToSkip", Str, null, "SumatraPDF won't offer to update to this version again"),
   field("WindowState", Int, 1, "default state of new windows (same as the last closed)").doc(
     "default state of the window. 1 is normal, 2 is maximized, " + "3 is fullscreen, 4 is minimized",
   ),
-  compactStruct("WindowPos", windowPos, "default position (can be on any monitor)")
+  compactStruct(
+    "WindowPos",
+    windowPos,
+    "Saved window position and size in screen pixels. The window can be on any monitor.",
+  )
     .structName("Rect")
     .doc("default position (x, y) and size (width, height) of the window"),
   compactStruct(
@@ -2742,13 +2776,13 @@ const globalPrefs: Field[] = [
   array(
     "FileStates",
     fileState,
-    "history of opened files, most recently used first. A closed file stays " +
-      "here until it drops off the list or the history is cleared",
+    "Document history, most recently opened first. Closing a file leaves it in the history until it " +
+      "is removed or the history is cleared.",
   ),
   array(
     "SessionData",
     sessionData,
-    "windows and tabs still open when SumatraPDF was last closed; " + "reopened at startup if RestoreSession is true",
+    "Windows and tabs open when SumatraPDF last closed. RestoreSession controls whether they reopen " + "at startup.",
   ).ver("3.1"),
 
   compactArray(
@@ -2760,13 +2794,13 @@ const globalPrefs: Field[] = [
       "(needed for auto-updating)",
   )
     .ver("3.0")
-    .doc("data required for reloading documents after an auto-update"),
+    .doc("Files to reopen once after an automatic update."),
   compactStruct("TimeOfLastUpdateCheck", fileTime, "timestamp of the last update check")
     .structName("FILETIME")
-    .doc("data required to determine when SumatraPDF last checked for updates"),
+    .doc("Time of the last update check, stored as the high and low parts of a Windows FILETIME."),
 
   field("OpenCountWeek", Int, 0, 'week count since 2011-01-01 needed to "age" openCount values in file history').doc(
-    "value required to determine recency for the OpenCount value in FileStates",
+    "Week when the file history's open counts were last adjusted. Each elapsed week halves the " + "counts.",
   ),
   compactStruct("LastPrefUpdate", fileTime, "modification time of the preferences file when it was last read")
     .structName("FILETIME")
@@ -3025,9 +3059,9 @@ function enumDoc(field: Field): string {
   if (!field.EnumValues) {
     return "";
   }
-  let s = `valid values: ${field.EnumValues.join(", ")}`;
+  let s = `Valid values are ${field.EnumValues.join(", ")}.`;
   if (field.EnumEmpty !== null) {
-    s += `; empty means ${field.EnumEmpty}`;
+    s += ` An empty value means ${field.EnumEmpty}.`;
   }
   return s;
 }
@@ -3037,7 +3071,11 @@ function docWithEnum(field: Field): string {
   if (e === "") {
     return field.DocComment;
   }
-  return field.DocComment ? `${field.DocComment}. ${e}` : e;
+  const doc = field.DocComment;
+  if (!doc) {
+    return e;
+  }
+  return doc + (doc.endsWith(".") ? " " : ". ") + e;
 }
 
 // escape a string so it can be embedded in a C string literal

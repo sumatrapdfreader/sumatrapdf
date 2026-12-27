@@ -3,6 +3,7 @@
 
 #include "base/Base.h"
 #include "base/File.h"
+#include "base/SettingsUtil.h"
 
 #include "Settings.h"
 #include "DisplayMode.h"
@@ -167,7 +168,36 @@ void ZoomToString(Str* dst, float zoom, FileState* fileState) {
 }
 
 #if IS_DEBUG
+// Check the help emitted by both settings generators against the parser.
+static int CountDocumentedZoomFields(const StructInfo* info) {
+    const char* names = info->fieldNames;
+    const char* comments = info->fieldComments;
+    int count = 0;
+    for (u16 i = 0; i < info->fieldCount; i++) {
+        Str name(names);
+        Str comment(comments);
+        names += len(name) + 1;
+        comments += len(comment) + 1;
+        const FieldInfo& field = info->fields[i];
+        if (field.type == SettingType::Struct || field.type == SettingType::Array) {
+            count += CountDocumentedZoomFields((const StructInfo*)field.value);
+        } else if (str::Eq(name, StrL("Zoom")) || str::Eq(name, StrL("DefaultZoom"))) {
+            for (const auto& mode : zoomModes) {
+                if (!str::Contains(comment, mode.name)) {
+                    return -1;
+                }
+            }
+            count++;
+        }
+    }
+    return count;
+}
+
 bool DisplayMode_UnitTestZoom() {
+    // Global, comic book, image, file state and session tab.
+    if (CountDocumentedZoomFields(&gSettingsInfo) != 5) {
+        return false;
+    }
     const float values[] = {kZoomFitPage,    kZoomFitWidth,    kZoomFitHeight,       kZoomFitContent,
                             kZoomFitVisible, kZoomShrinkToFit, kZoomFitByOrientation};
     for (float value : values) {
