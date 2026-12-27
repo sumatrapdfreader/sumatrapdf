@@ -722,6 +722,7 @@ import { testit as issue6203 } from "./issue-6203.ts";
 import { testit as issue6205 } from "./issue-6205.ts";
 import { testit as advSettingsEnter } from "./adv-settings-enter.ts";
 import { testit as comClassObject } from "./com-class-object.ts";
+import { testit as thumbnailExeLock } from "./thumbnail-exe-lock.ts";
 import { testit as ngManual } from "./ng-manual.ts";
 import { testit as ngMarkdownView } from "./ng-markdown-view.ts";
 import { testit as aichatSessions } from "./aichat-sessions.ts";
@@ -1518,6 +1519,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["toc-show-on-open", tocShowOnOpen],
   ["toc-selection-visible", tocSelectionVisible],
   ["com-class-object", comClassObject],
+  ["thumbnail-exe-lock", thumbnailExeLock],
   ["issue-6132", issue6132],
   ["toolbar-tab-switch-pos", toolbarTabSwitchPos],
   ["facing-fit-tiny-viewport", facingFitTinyViewport],
