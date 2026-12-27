@@ -254,6 +254,9 @@ static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt)
         str::Free(displayName);
     };
 
+    if (IsCurrentTab(oldWin, tab)) {
+        SaveTabFind(oldWin);
+    }
     RemoveTab(tab);
     if (engine) {
         // with no render in flight ~WindowTab deletes the controller right away
@@ -718,11 +721,7 @@ void SaveCurrentWindowTab(MainWindow* win) {
     if (!win->tabsCtrl) {
         return;
     }
-    // the find UI (compact bar or floating window) belongs to the previous tab's
-    // search; close it when leaving the tab (HideFindBar also drops the cached
-    // results so the next tab can't show or navigate into the old document's
-    // matches)
-    HideFindBar(win);
+    SaveTabFind(win);
     CloseConfigureView(win);
     if (DisplayModel* dm = win->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, true);

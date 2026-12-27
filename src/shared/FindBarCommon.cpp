@@ -71,6 +71,15 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
         }
     } else if (str::Eq(action, StrL("toggle-first"))) {
         ToggleFloatingFindUI(gWindows[0]);
+    } else if (str::StartsWith(action, StrL("pages:"))) {
+        SetTabFindInputs(gWindows[0], FindEditTextTemp(gWindows[0]), Str(action.s + 6, action.len - 6));
+    } else if (str::StartsWith(action, StrL("type:"))) {
+        MainWindow* win = gWindows[0];
+        FindEditSetText(win, Str(action.s + 5, action.len - 5));
+        FindEditSetModified(win, true);
+        OnFindBarTextChanged(win);
+    } else if (str::StartsWith(action, StrL("search:"))) {
+        StartSearchFromCommandLine(gWindows[0], Str(action.s + 7, action.len - 7));
     } else if (str::Eq(action, StrL("set-first-text"))) {
         FindEditSetText(gWindows[0], StrL("stale-term"));
     } else if (str::Eq(action, StrL("clear-first"))) {
@@ -99,7 +108,7 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
     int matches = len(first->findMatches);
     int hitPage = 0;
     DisplayModel* dm = first->AsFixed();
-    if (dm && dm->textSearch && len(dm->textSearch->result) > 0) {
+    if (!first->findThread && dm && dm->textSearch && len(dm->textSearch->result) > 0) {
         hitPage = dm->textSearch->result[0].pageNo;
     }
     bool busy = first->findThread || first->findCountThread || FindDebouncePending(first);
@@ -109,5 +118,8 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
             "busy=%d page=%d historyOpen=%d\n",
             len(gWindows), docs, gSettings->searchUIFloating ? 1 : 0, compact, floating, firstTextLen, matches, hitPage,
             busy ? 1 : 0, page, IsFindHistoryOpen(first) ? 1 : 0));
+    out.Append(fmt("case=%d whole=%d index=%d range=%s term=%s\n", (int)first->findMatchCase,
+                   (int)first->findMatchWholeWord, first->findThread ? -1 : FindCurrentMatchIndex(first),
+                   FindPagesEditTextTemp(first), FindEditTextTemp(first)));
     return finish(0);
 }

@@ -95,8 +95,7 @@ void EnsureFindSnippets(MainWindow* win);
 bool HasFindCountFor(MainWindow* win, Str text);
 
 struct DropDown;
-void RememberFindQuery(Str);
-void ApplyFindHistory(DropDown*);
+void ApplyFindHistory(MainWindow*, DropDown*);
 TempStr FindHistoryResultTemp(int* exitCodeOut);
 extern bool gIsStartup;
 extern StrVec gDdeOpenOnStartup;

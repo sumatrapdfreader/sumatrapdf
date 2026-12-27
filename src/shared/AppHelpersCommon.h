@@ -46,7 +46,7 @@ Color PopupRuleColor();
 // --- shared by AppHelpersCommon.cpp and each app's FindBar.cpp ---
 
 // implemented by each app
-void ShowCompactBar(MainWindow* win);
+void ShowCompactBar(MainWindow* win, bool focus);
 
 // --- shared by AppHelpersCommon.cpp and each app's ImageEditHostSumatra.cpp ---
 

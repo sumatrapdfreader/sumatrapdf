@@ -104,6 +104,7 @@
 #include "FindInFilesCommon.h"
 #include "ReuseInstance.h"
 #include "FindBar.h"
+#include "FindWindow.h"
 #include "Toolbar.h"
 #include "ReadingBar.h"
 #include "ReadingAutoScroll.h"
@@ -403,6 +404,8 @@ void ReloadSettingsUpdateWindows() {
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
+        FindBarSyncHistory(win);
+        FindWindowSyncHistory(win);
         // does nothing if the mode didn't change
         ShowOrHideToolbar(win);
         AppShellSyncCanvasSize(win);
@@ -4469,7 +4472,9 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
     }
     CloseAnnotationUiForTab(tab);
 
-    AbortFinding(win, true);
+    if (IsCurrentTab(win, tab)) {
+        AbortFinding(win, true);
+    }
     if (!TabStillInWindow(win, tab)) {
         return;
     }
@@ -4477,6 +4482,7 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
     // toolbar, which would otherwise stay on screen after the tab is gone
     if (IsCurrentTab(win, tab)) {
         HideFindBar(win);
+        ResetTabFind(win);
         HideSelectionToolbar(win);
     }
     // Stop eventual TTS reading. The full reset (rather than just

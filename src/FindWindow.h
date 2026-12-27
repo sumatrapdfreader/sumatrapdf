@@ -7,8 +7,9 @@ struct DropDown;
 
 FindWindowWnd* CreateFindWindow(MainWindow* win);
 void DeleteFindWindow(MainWindow* win);
-void ShowFindWindow(MainWindow* win);
-void HideFindWindow(MainWindow* win);
+void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages);
+void ShowFindWindow(MainWindow* win, bool focus = true);
+void HideFindWindow(MainWindow* win, bool switchingTab = false);
 bool IsFindWindowVisible(MainWindow* win);
 void FindWindowSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FindWindowSetMatchCaseChecked(MainWindow* win, bool checked);

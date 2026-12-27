@@ -1044,6 +1044,10 @@ struct Settings {
     // height in points of a thin bar along the bottom of the document that
     // shows how far into it the current page is; 0 or less means no bar
     float readingProgressBarDy;
+    // if true, each tab has its own list of the last 10 searches. By
+    // default all tabs and windows share this list. Search history is
+    // never saved to disk
+    bool findHistoryPerTab;
     // what the sidebar's bottom panel shows: favorites (the default),
     // bookmarks or thumbnails
     Str sidebarBottomView;

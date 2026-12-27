@@ -45,15 +45,22 @@
 #include "SearchAndDDE.h"
 #include "SearchAndDDECommon.h"
 
-StrVec gFindHistory;
+StrVec& FindHistory(MainWindow* win) {
+    static StrVec shared;
+    WindowTab* tab = win ? win->CurrentTab() : nullptr;
+    return tab && gSettings->findHistoryPerTab ? tab->findHistory : shared;
+}
+
+static void RememberFindQuery(MainWindow* win, Str q);
 
 TempStr FindHistoryResultTemp(int* exitCodeOut) {
     str::Builder out;
-    for (int i = 0; i < len(gFindHistory); i++) {
+    const auto& history = FindHistory(len(gWindows) ? gWindows[0] : nullptr);
+    for (int i = 0; i < len(history); i++) {
         if (i > 0) {
             out.AppendChar('\n');
         }
-        out.Append(gFindHistory[i]);
+        out.Append(history[i]);
     }
     if (exitCodeOut) {
         *exitCodeOut = 0;
@@ -486,12 +493,128 @@ static void OpenPendingFileMatch(MainWindow* win) {
     }
 }
 
+// A tab switch suspends Find. An explicit close (Esc) also clears the
+// active match in TextSearch, which is what F3 uses to resume a search.
+void ResetTabFind(MainWindow* win) {
+    win->searchStartMarked = false;
+    win->browserFindGen++;
+    str::FreePtr(&win->browserFindTerm);
+    str::FreePtr(&win->findPageRangeText);
+    win->findMatchCase = false;
+    win->findMatchWholeWord = false;
+    SetTabFindInputs(win, {}, {});
+    FindEditSetModified(win, false);
+    FindBarSetStatus(win, {});
+}
+
+void SaveTabFind(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    bool pending = FindDebouncePending(win) || win->findThread;
+    // Stop both workers before transferring their results. Queued updates
+    // are rejected by the thread and epoch checks.
+    AbortFinding(win, true);
+    bool visible = IsFindUIVisible(win);
+    TempStr pages = FindPagesEditTextTemp(win);
+    if (tab && !tab->savedFind && win->ctrl && tab->ctrl == win->ctrl &&
+        (visible || HasFindText(win) || win->findMatchCase || win->findMatchWholeWord || len(pages) > 0)) {
+        auto* state = new TabFindState();
+        tab->savedFind = state;
+        state->visible = visible;
+        state->pending = pending;
+        state->text = str::Dup(FindEditTextTemp(win));
+        state->pages = str::Dup(pages);
+        state->matchCase = win->findMatchCase;
+        state->wholeWord = win->findMatchWholeWord;
+        state->startMarked = win->searchStartMarked;
+        state->modified = FindEditIsModified(win);
+        if (visible && !pending && HasFindCountFor(win, state->text) && str::Eq(state->pages, win->findPageRangeText)) {
+            state->engine = win->findCountEngine;
+            state->revision = tab->GetEngine()->TextCacheRevision();
+            state->capped = win->findCountCapped;
+            state->snippets = win->findCountHasSnippets;
+            VecTransferAppend(state->positions, win->findCountPositions);
+            VecTransferAppend(state->matches, win->findMatches);
+        } else if (visible && BrowserFindCtrl(win) && str::Eq(state->text, win->browserFindTerm)) {
+            state->browserPage = win->ctrl->CurrentPageNo();
+            state->browserHit = win->browserFindPageCurrent;
+        }
+    }
+    HideFindBar(win, true);
+    ResetTabFind(win);
+}
+
+static void RestoreTabFind(MainWindow* win, WindowTab* tab) {
+    FindBarSyncHistory(win);
+    FindWindowSyncHistory(win);
+    if (!tab->savedFind) {
+        return;
+    }
+    AutoDelete state(std::exchange(tab->savedFind, nullptr));
+    win->findMatchCase = state->matchCase;
+    win->findMatchWholeWord = state->wholeWord;
+    win->searchStartMarked = state->startMarked;
+    if (state->visible && NeedsFindUI(win)) {
+        ShowFindBar(win, false);
+    }
+    SetTabFindInputs(win, state->text, state->pages);
+    FindEditSetModified(win, state->modified);
+    if (!IsFindUIVisible(win)) {
+        return;
+    }
+    FindBarSetStatus(win, {});
+    if (len(state->text) == 0) {
+        return;
+    }
+    if (state->pending) {
+        // The text may have changed just before the user switched tabs.
+        // Finish that search on this document, including its first hit.
+        FindEditSetModified(win, true);
+        StartIncrementalFind(win);
+        return;
+    }
+    if (DisplayModel* dm = win->AsFixed()) {
+        ApplyFindPageRange(win);
+        // A reload or a change of find UI can invalidate the saved positions
+        // or require snippets that weren't built in the compact bar.
+        if (state->engine && state->engine == dm->GetEngine() &&
+            state->revision == dm->GetEngine()->TextCacheRevision() && str::Eq(state->pages, win->findPageRangeText) &&
+            (!IsFindWindowVisible(win) || state->snippets)) {
+            win->findCountValid = true;
+            win->findCountEngine = state->engine;
+            win->findCountCapped = state->capped;
+            win->findCountHasSnippets = state->snippets;
+            win->findCountMatchCase = state->matchCase;
+            win->findCountMatchWholeWord = state->wholeWord;
+            str::ReplaceWithCopy(&win->findCountText, state->text);
+            str::ReplaceWithCopy(&win->findCountRangeText, state->pages);
+            VecTransferAppend(win->findCountPositions, state->positions);
+            VecTransferAppend(win->findMatches, state->matches);
+            ShowMatchCount(win);
+            FindWindowRefreshResults(win, false);
+            ScheduleRepaint(win, 0);
+        } else {
+            StartFindCount(win, state->text, state->matchCase, state->wholeWord);
+        }
+    } else if (DocController* md = BrowserFindCtrl(win)) {
+        str::ReplaceWithCopy(&win->browserFindTerm, state->text);
+        int gen = ++win->browserFindGen;
+        md->FindStart(state->text, state->matchCase, state->wholeWord, gen);
+        if (state->browserHit > 0 && state->browserPage == md->CurrentPageNo()) {
+            md->FindGoto(state->browserHit - 1);
+        }
+        md->FindAllPages(state->text, state->matchCase, state->wholeWord, gen);
+    }
+}
+
 // Consume a pending search once its target tab is current and loaded.
 void StartPendingSearch(MainWindow* win) {
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
         return;
     }
     WindowTab* tab = win->CurrentTab();
+    if (tab) {
+        RestoreTabFind(win, tab);
+    }
     if (tab && tab->pendingFileMatch.page) {
         // A lazy load still has to restore the saved scroll position after
         // installing the controller. Navigate once that restore has finished.
@@ -953,7 +1076,7 @@ void BrowserFindStartSearch(MainWindow* win, DocController* md) {
     if (len(term) == 0) {
         return;
     }
-    RememberFindQuery(term);
+    RememberFindQuery(win, term);
     MarkSearchStart(win);
     str::ReplaceWithCopy(&win->browserFindTerm, term);
     ClearFindMatches(win); // also resets browserFindPageCurrent / browserFindCurrent / browserFindTotal
@@ -1453,7 +1576,8 @@ static Str HandleSyncCmd(Str cmd, bool* ack) {
 // last 10 find queries, newest first. Session-only (issue #893).
 constexpr int kFindHistoryMax = 10;
 
-void RememberFindQuery(Str q) {
+static void RememberFindQuery(MainWindow* win, Str q) {
+    auto& history = FindHistory(win);
     if (len(q) == 0) {
         return;
     }
@@ -1462,20 +1586,22 @@ void RememberFindQuery(Str q) {
     if (len(trimmed) == 0) {
         return;
     }
-    int existing = gFindHistory.Find(trimmed);
+    int existing = history.Find(trimmed);
     if (existing == 0) {
         return; // already the most recent
     }
     if (existing > 0) {
-        gFindHistory.RemoveAt(existing);
+        history.RemoveAt(existing);
     }
-    gFindHistory.InsertAt(0, trimmed);
-    while (len(gFindHistory) > kFindHistoryMax) {
-        gFindHistory.RemoveAt(len(gFindHistory) - 1);
+    history.InsertAt(0, trimmed);
+    while (len(history) > kFindHistoryMax) {
+        history.RemoveAt(len(history) - 1);
     }
     for (MainWindow* w : gWindows) {
-        FindBarSyncHistory(w);
-        FindWindowSyncHistory(w);
+        if (w == win || !gSettings->findHistoryPerTab) {
+            FindBarSyncHistory(w);
+            FindWindowSyncHistory(w);
+        }
     }
 }
 
@@ -2367,7 +2493,7 @@ void FindTextOnThread(MainWindow* win, TextSearch::Direction direction, Str text
     // FindThread runs on a worker thread and can't touch DisplayModel; do
     // the layout and the resync it needs here, before it starts
     EnsureFullLayout(dm);
-    RememberFindQuery(text);
+    RememberFindQuery(win, text);
     if (ApplyFindPageRange(win)) {
         wasModified = true;
     }
@@ -3009,8 +3135,6 @@ void FindTextOnThread(MainWindow* win, TextSearch::Direction direction, bool sho
     bool wasModified = FindEditIsModified(win);
     if (!wasModified) {
         // check if the find text differs from the current tab's cached search text
-        // this happens when switching tabs: the find edit box shows the current text
-        // but the per-tab textSearch still has the old search text cached
         DisplayModel* dm = win->AsFixed();
         if (dm && dm->textSearch) {
             // compare with lastText, not findText: SetText strips a trailing

@@ -40,6 +40,14 @@
 #include "WindowTab.h"
 #include "FileThumbnails.h"
 
+TabFindState::~TabFindState() {
+    str::Free(text);
+    str::Free(pages);
+    for (auto& match : matches) {
+        str::Free(match.snippet);
+    }
+}
+
 WindowTab::WindowTab(MainWindow* win) {
     static u64 nextLifetimeId = 0;
     lifetimeId = ++nextLifetimeId;
@@ -75,6 +83,9 @@ void WindowTab::SetFilePath(Str path) {
 #endif
         DeleteOpenCacheCopyOf(this, filePath);
         temporaryFileNotified = false;
+        delete savedFind;
+        savedFind = nullptr;
+        findHistory.Reset();
         str::FreePtr(&pendingFindText);
         pendingFileMatch = {};
         pendingSplitSource = 0;
@@ -235,6 +246,7 @@ WindowTab::~WindowTab() {
     frameTitle = {};
     str::Free(loadErrorReason);
     loadErrorReason = {};
+    delete savedFind;
     str::Free(pendingFindText);
     pendingFindText = {};
     str::Free(readAloudText);

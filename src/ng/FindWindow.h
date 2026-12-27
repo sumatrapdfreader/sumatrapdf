@@ -41,8 +41,8 @@ struct FindWindowWnd {
 };
 
 void DeleteFindWindow(MainWindow* win);
-void ShowFindWindow(MainWindow* win);
-void HideFindWindow(MainWindow* win);
+void ShowFindWindow(MainWindow* win, bool focus = true);
+void HideFindWindow(MainWindow* win, bool switchingTab = false);
 bool IsFindWindowVisible(MainWindow* win);
 void FindWindowSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FindWindowRefreshResults(MainWindow* win, bool allowNavigation = true);

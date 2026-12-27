@@ -133,10 +133,7 @@ void SaveCurrentWindowTab(MainWindow* win) {
     if (!win) {
         return;
     }
-    // the find UI belongs to the previous tab's search; close it when leaving
-    // the tab (HideFindBar also drops the cached results so the next tab can't
-    // show or navigate into the old document's matches)
-    HideFindBar(win);
+    SaveTabFind(win);
     CloseConfigureView(win);
     if (DisplayModel* dm = win->AsFixed()) {
         AtomicBoolSet(&dm->backgroundTab, true);
@@ -215,8 +212,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     // the bookmarks tree belongs to the tab we are leaving
     ClearTocBox(win);
     win->currPageNo = tab->ctrl ? tab->ctrl->CurrentPageNo() : 0;
-    // find matches / count cache are for the previous tab's document; keeps the
-    // find box text (#5308) and rebuilds the highlights if find is still open
+    // StartPendingSearch restores the incoming tab's Find session once loaded.
     InvalidateFindForDocumentChange(win);
     FindBarReposition(win);
     // orig's LoadModelIntoTab: presentation mode has a sidebar state of its own
@@ -437,6 +433,9 @@ void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     Str path = str::Dup(tab->filePath);
     Str displayName = str::Dup(tab->displayName);
     TabState* state = NewTabStateFromTab(tab);
+    if (IsCurrentTab(oldWin, tab)) {
+        SaveTabFind(oldWin);
+    }
     RemoveTab(tab);
     // the new tab takes the file: don't let ~WindowTab delete an open-cache copy
     str::FreePtr(&tab->filePath);

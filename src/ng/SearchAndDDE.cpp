@@ -57,10 +57,6 @@
 
 #include "SumatraLog.h"
 
-const StrVec& FindHistory() {
-    return gFindHistory;
-}
-
 // update the find bar's "n / m" status from the current in-page match and the
 // all-pages sweep
 // ng's results list reads the current match on every frame

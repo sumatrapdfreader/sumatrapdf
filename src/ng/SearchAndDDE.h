@@ -65,10 +65,7 @@ TempStr LinkDestHighlightResultTemp(int* exitCodeOut);
 // from and open it in the configured editor. true if it handled the click.
 bool OnInverseSearch(MainWindow* win, int x, int y);
 
-void RememberFindQuery(Str);
 TempStr FindHistoryResultTemp(int* exitCodeOut);
-// the remembered find terms, newest first
-const StrVec& FindHistory();
 // what the find state is, for the scripted tests
 TempStr FindStateResultTemp(MainWindow* win);
 

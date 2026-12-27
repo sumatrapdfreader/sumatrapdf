@@ -4,8 +4,7 @@
 // ng: orig's FindBar.cpp is a WS_POPUP window owned by the frame, with a
 // DropDown, a VirtText status slot and six VirtIconButtons. Here the bar is an
 // absolutely positioned gpui card at the top right of the canvas, built every
-// frame from this state. The floating find window (orig FindWindow.cpp, the
-// SearchUIFloating variant with the results list) is not ported.
+// frame from this state. The floating results list lives in FindWindow.cpp.
 
 namespace gpui {
 struct Ctx;
@@ -46,8 +45,12 @@ struct FindBar {
 gpui::El* FindBarBuild(MainWindow* win, gpui::Ctx* cx);
 
 void DeleteFindBar(MainWindow* win);
-void ShowFindBar(MainWindow* win);
-void HideFindBar(MainWindow* win);
+void ShowFindBar(MainWindow* win, bool focus = true);
+void HideFindBar(MainWindow* win, bool switchingTab = false);
+void SaveTabFind(MainWindow* win);
+void ResetTabFind(MainWindow* win);
+void SetTabFindInputs(MainWindow* win, Str text, Str pages);
+StrVec& FindHistory(MainWindow* win);
 bool IsFindBarVisible(MainWindow* win);
 bool IsFindUIVisible(MainWindow* win);
 void FindBarLanguageChanged(MainWindow* win);

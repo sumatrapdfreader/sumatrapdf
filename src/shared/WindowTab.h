@@ -22,6 +22,29 @@ struct ReadAloudHighlightMap;
 
 struct PdfSigResult;
 struct OcrBatchReport;
+struct FindMatch;
+
+// Only while this tab is in the background. The active match itself stays
+// in the document's TextSearch. The window owns the controls and workers.
+struct TabFindState {
+    Str text;
+    Str pages;
+    bool visible = false;
+    bool matchCase = false;
+    bool wholeWord = false;
+    bool startMarked = false;
+    bool pending = false;
+    int browserPage = 0;
+    int browserHit = 0;
+    bool modified = false;
+    bool capped = false;
+    bool snippets = false;
+    u64 revision = 0;
+    void* engine = nullptr; // identity of a completed count, never dereferenced
+    Vec<u64> positions;
+    Vec<FindMatch> matches;
+    ~TabFindState();
+};
 
 #if defined(SUMATRA_NG)
 enum class SidebarContent {
@@ -171,6 +194,8 @@ struct WindowTab {
     Str loadErrorReason;
     u64 pendingSplitSource = 0;
     int pendingCompareCommand = 0;
+    TabFindState* savedFind = nullptr;
+    StrVec findHistory;
     Str pendingFindText;
     // A Find in Files result selected while a restored tab is still loading.
     struct {

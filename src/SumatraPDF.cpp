@@ -3400,6 +3400,8 @@ void ReloadSettingsUpdateWindows() {
     CommandPaletteOnSettingsReloaded();
     AddFavoriteOnSettingsReloaded();
     for (MainWindow* win : gWindows) {
+        FindBarSyncHistory(win);
+        FindWindowSyncHistory(win);
         // does nothing if the mode didn't change
         ShowOrHideToolbar(win);
         UpdateFavoritesTree(win);
@@ -4953,9 +4955,8 @@ void LoadModelIntoTab(WindowTab* tab) {
         return;
     }
 
-    // Find matches / count cache are for the previous tab's document. Drop them
-    // before paint (UpdateWindow below). Keeps find box text (#5308); rebuilds
-    // all-match highlights if find UI is still open.
+    // Drop the previous document's results before paint (UpdateWindow below).
+    // StartPendingSearch restores the incoming tab's Find session once loaded.
     InvalidateFindForDocumentChange(win);
 
     bool isBrowserTab = win->AsBrowser() != nullptr;
@@ -5893,17 +5894,19 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
     logf("CloseTab: tab: 0x%p win: 0x%p, hwndFrame: 0x%x, quitIfLast: %d, dm: 0x%p\n", tab, win, win->hwndFrame,
          (int)quitIfLast, tab->AsFixed());
 
-    AbortFinding(win, true);
+    if (IsCurrentTab(win, tab)) {
+        AbortFinding(win, true);
+    }
     if (!TabStillInWindow(win, tab)) {
         return;
     }
     // Dismiss find UI when closing the active tab so floating results from that
     // document cannot be clicked after a different tab is shown (issue #5807).
-    // Tab switches already call HideFindBar via SaveCurrentWindowTab.
     // Same for the floating selection/highlight toolbar: it holds a tab*
     // and would otherwise stay on screen after the tab is gone.
     if (IsCurrentTab(win, tab)) {
         HideFindBar(win);
+        ResetTabFind(win);
         HideSelectionToolbar(win);
         HideAnnotationHoverOverlay(win);
         // cancel now, while win->ctrl still matches this tab: RemoveTab nulls

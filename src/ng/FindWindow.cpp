@@ -435,7 +435,20 @@ static gp::InputState* EnsurePagesEdit(MainWindow* win) {
     return s;
 }
 
-void ShowFindWindow(MainWindow* win) {
+void SetTabFindInputs(MainWindow* win, Str text, Str pages) {
+    if (win->findEdit || len(text) > 0) {
+        gp::InputSetValue(EnsureFindEdit(win), ToGpui(text));
+    }
+    if (win->findPagesEdit || len(pages) > 0) {
+        gp::InputSetValue(EnsurePagesEdit(win), ToGpui(pages));
+    }
+    win->findHistoryWantOpen = false;
+    if (auto* w = Wnd(win)) {
+        w->savedSelPage = -1;
+    }
+}
+
+void ShowFindWindow(MainWindow* win, bool focus) {
     // hiding the bar aborts a running search or count (e.g. -search); restart below
     bool wasFinding = win->findThread != nullptr;
     bool wasCounting = win->findCountThread != nullptr;
@@ -457,10 +470,17 @@ void ShowFindWindow(MainWindow* win) {
         gp::InputSetValue(win->findEdit, ToGpui(term));
     }
     w->visible = true;
-    w->wantFocus = true;
-    w->wantSelectAll = true;
+    w->wantFocus = focus;
+    w->wantSelectAll = focus;
     FindWindowOpenToolWindow(win);
+    if (!focus && w->tw) {
+        AppShellFocusFrame(win);
+    }
     AppShellInvalidate(win);
+    if (!focus) {
+        // Restoring a tab: its cached rows and selection are installed next.
+        return;
+    }
     // populate the results list: show what's cached, and (re)run the search for
     // the current term so snippets get built now that the window is visible
     FindWindowRefreshResults(win);
@@ -482,7 +502,7 @@ void ShowFindWindow(MainWindow* win) {
     }
 }
 
-void HideFindWindow(MainWindow* win) {
+void HideFindWindow(MainWindow* win, bool) {
     FindWindowWnd* w = Wnd(win);
     if (!w || !w->visible) {
         return;
@@ -953,7 +973,7 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     }
     // orig's ApplyFindHistory
     FindWindowUI* ui = w->ui;
-    const StrVec& history = FindHistory();
+    const StrVec& history = FindHistory(win);
     Str first = len(history) > 0 ? history[0] : Str{};
     if (!ui->ddHistory.app) {
         ui->ddHistory.Init(cx->app);
@@ -1152,4 +1172,8 @@ TempStr FindWindowContentsResultTemp(int maxRows, int* exitCodeOut) {
 }
 
 // see FindBarSyncHistory()
-void FindWindowSyncHistory(MainWindow*) {}
+void FindWindowSyncHistory(MainWindow* win) {
+    if (win->findWindow && win->findWindow->ui) {
+        win->findWindow->ui->historyLen = -1;
+    }
+}

@@ -279,12 +279,12 @@ Color PopupRuleColor() {
 
 // "ShowFindBar" is the entry point used by FindFirst/Ctrl+F; it shows whichever
 // find UI the user has chosen (compact overlay or floating window)
-void ShowFindBar(MainWindow* win) {
+void ShowFindBar(MainWindow* win, bool focus) {
     if (gSettings->searchUIFloating) {
-        ShowFindWindow(win);
+        ShowFindWindow(win, focus);
         return;
     }
-    ShowCompactBar(win);
+    ShowCompactBar(win, focus);
 }
 
 // true if either the compact bar or the floating find window is visible

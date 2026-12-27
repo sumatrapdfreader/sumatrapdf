@@ -1967,6 +1967,13 @@ const globalPrefs: Field[] = [
       "current page is; 0 or less means no bar",
   ).ver("3.7"),
   field(
+    "FindHistoryPerTab",
+    Bool,
+    false,
+    "if true, each tab has its own list of the last 10 searches. By default all tabs and windows " +
+      "share this list. Search history is never saved to disk",
+  ).ver("3.7"),
+  field(
     "SearchUIFloating",
     Bool,
     false,

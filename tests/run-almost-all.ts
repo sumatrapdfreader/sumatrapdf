@@ -737,6 +737,7 @@ import { testit as advSettingsFreshDefaults } from "./adv-settings-fresh-default
 import { testit as issue6773 } from "./issue-6773.ts";
 import { testit as issue6782 } from "./issue-6782.ts";
 import { testit as issue6785 } from "./issue-6785.ts";
+import { testit as issue6789 } from "./issue-6789.ts";
 import { testit as issue6795 } from "./issue-6795.ts";
 import { testit as issue6137AdvSettings } from "./issue-6137-adv-settings.ts";
 import { testit as advSettingsHomeReload } from "./adv-settings-home-reload.ts";
@@ -1511,6 +1512,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6773", issue6773],
   ["issue-6782", issue6782],
   ["issue-6785", issue6785],
+  ["issue-6789", issue6789],
   ["issue-6795", issue6795],
   ["issue-6137-adv-settings", issue6137AdvSettings],
   ["adv-settings-home-reload", advSettingsHomeReload],

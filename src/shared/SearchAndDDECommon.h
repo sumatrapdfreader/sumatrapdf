@@ -3,7 +3,6 @@
 
 // --- shared by SearchAndDDECommon.cpp and each app's SearchAndDDE.cpp ---
 
-extern StrVec gFindHistory;
 struct FindMatchPaintPageRect {
     int pageNo = 0;
     Rect rect;

@@ -269,7 +269,7 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         CbSetCueBanner(edit, Tr("Find"));
         edit->onTextChanged = MkMethod0<FindWindowWnd, &FindWindowWnd::OnTextChanged>(this);
         edit->onCloseUp = MkMethod0<FindWindowWnd, &FindWindowWnd::OnHistoryCommitted>(this);
-        ApplyFindHistory(edit);
+        ApplyFindHistory(win, edit);
     }
 
     {
@@ -912,7 +912,17 @@ static void PositionFindWindow(FindWindowWnd* w) {
     SetWindowPos(w->hwnd, HWND_TOP, r.x, r.y, r.dx, r.dy, SWP_NOACTIVATE);
 }
 
-void ShowFindWindow(MainWindow* win) {
+void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages) {
+    if (auto* w = win->findWindow) {
+        w->suppressTextChanged = true;
+        w->edit->SetText(text);
+        w->editPages->SetText(pages);
+        w->suppressTextChanged = false;
+        w->savedSelPage = -1;
+    }
+}
+
+void ShowFindWindow(MainWindow* win, bool focus) {
     // hiding the bar aborts a running search or count (e.g. -search); restart below
     bool wasFinding = win->findThread != nullptr;
     bool wasCounting = win->findCountThread != nullptr;
@@ -947,9 +957,15 @@ void ShowFindWindow(MainWindow* win) {
     Rect wr = HwndWindowRect(w->hwnd);
     w->UpdateDpi(DpiGetForPoint(wr.x + (wr.dx / 2), wr.y + (wr.dy / 2)));
     w->Layout();
-    ShowWindow(w->hwnd, SW_SHOW);
-    win->findEdit->SetFocus();
-    CbEditSelectAll(win->findEdit);
+    ShowWindow(w->hwnd, focus ? SW_SHOW : SW_SHOWNOACTIVATE);
+    if (focus) {
+        win->findEdit->SetFocus();
+        CbEditSelectAll(win->findEdit);
+    }
+    if (!focus) {
+        // Restoring a tab: its cached rows and selection are installed next.
+        return;
+    }
     // populate the results list: show what's cached, and (re)run the search for
     // the current term so snippets get built now that the window is visible
     w->RefreshResults();
@@ -973,7 +989,7 @@ void ShowFindWindow(MainWindow* win) {
     }
 }
 
-void HideFindWindow(MainWindow* win) {
+void HideFindWindow(MainWindow* win, bool switchingTab) {
     if (!win->findWindow) {
         return;
     }
@@ -984,7 +1000,7 @@ void HideFindWindow(MainWindow* win) {
     ClearFindMatches(win);
     // drop the active TextSearch hit so closing find clears the highlight;
     // F3 still works (FindNext re-searches) and paints the new hit (#5802)
-    if (DisplayModel* dm = win->AsFixed()) {
+    if (DisplayModel* dm = win->AsFixed(); dm && !switchingTab) {
         if (dm->textSearch) {
             dm->textSearch->Reset();
         }
@@ -1118,7 +1134,7 @@ int FindWindowFontHeight(MainWindow* win) {
 
 void FindWindowSyncHistory(MainWindow* win) {
     if (win && win->findWindow && win->findWindow->edit) {
-        ApplyFindHistory(win->findWindow->edit);
+        ApplyFindHistory(win, win->findWindow->edit);
     }
 }
 

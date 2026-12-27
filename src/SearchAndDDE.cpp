@@ -42,9 +42,9 @@
 #include "SearchAndDDE.h"
 #include "SearchAndDDECommon.h"
 
-void ApplyFindHistory(DropDown* dd) {
+void ApplyFindHistory(MainWindow* win, DropDown* dd) {
     if (dd) {
-        dd->SetItemsKeepText(gFindHistory);
+        dd->SetItemsKeepText(FindHistory(win));
     }
 }
 

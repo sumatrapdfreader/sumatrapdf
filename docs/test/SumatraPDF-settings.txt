@@ -39,6 +39,7 @@ Toolbar = show
 ToolbarPosition = top
 PageInfoLocation = notification
 ReadingProgressBarDy = 0
+FindHistoryPerTab = false
 SearchUIFloating = false
 ShowFavorites = false
 SidebarBottomView = favorites

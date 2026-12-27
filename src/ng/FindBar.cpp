@@ -200,7 +200,7 @@ void DeleteFindBar(MainWindow* win) {
 }
 
 // the compact overlay half of ShowFindBar
-void ShowCompactBar(MainWindow* win) {
+void ShowCompactBar(MainWindow* win, bool focus) {
     // one find UI at a time: SearchUIFloating can change while the window is up
     if (IsFindWindowVisible(win)) {
         HideFindWindow(win);
@@ -216,12 +216,12 @@ void ShowCompactBar(MainWindow* win) {
         gp::InputSetValue(win->findEdit, ToGpui(term));
     }
     win->findBar->visible = true;
-    win->findBar->wantFocus = true;
-    win->findBar->wantSelectAll = true;
+    win->findBar->wantFocus = focus;
+    win->findBar->wantSelectAll = focus;
     AppShellInvalidate(win);
 }
 
-void HideFindBar(MainWindow* win) {
+void HideFindBar(MainWindow* win, bool switchingTab) {
     win->searchStartMarked = false;
     // drop the cached results: they belong to this search/document and must not
     // be shown or navigated into after the find UI is reopened (e.g. on another
@@ -233,13 +233,13 @@ void HideFindBar(MainWindow* win) {
     }
     // drop the active TextSearch hit so closing find clears the highlight;
     // F3 still works (FindNext re-searches) and paints the new hit (#5802)
-    if (DisplayModel* dm = win->AsFixed()) {
+    if (DisplayModel* dm = win->AsFixed(); dm && !switchingTab) {
         if (dm->textSearch) {
             dm->textSearch->Reset();
         }
     }
     if (IsFindWindowVisible(win)) {
-        HideFindWindow(win);
+        HideFindWindow(win, switchingTab);
         return;
     }
     if (!win->findBar || !win->findBar->visible) {
@@ -608,7 +608,7 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
 
     // orig's ApplyFindHistory
     FindBarUI* ui = bar->ui;
-    const StrVec& history = FindHistory();
+    const StrVec& history = FindHistory(win);
     Str first = len(history) > 0 ? history[0] : Str{};
     if (!ui->ddHistory.app) {
         ui->ddHistory.Init(cx->app);
@@ -723,4 +723,8 @@ bool IsFindHistoryOpen(MainWindow* win) {
     return FindWindowHistoryOpen(win);
 }
 
-void FindBarSyncHistory(MainWindow*) {}
+void FindBarSyncHistory(MainWindow* win) {
+    if (win->findBar && win->findBar->ui) {
+        win->findBar->ui->historyLen = -1;
+    }
+}
