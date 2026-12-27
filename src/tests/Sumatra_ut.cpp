@@ -35,6 +35,7 @@
 #include "Settings.h"
 #include "DocController.h"
 #include "DocProperties.h"
+#include "PdfDate.h"
 #include "EngineBase.h"
 #include "EngineAll.h"
 #include "AppSettings.h"
@@ -957,6 +958,19 @@ static void UnregisterShellOptionsTest(HKEY root) {
     utassert(str::EqI(ReadRegStrTemp(root, kPdfPreview, {}), StrL(kPdfPreviewClsid)));
 }
 
+static void ParsePdfDateLocalTimeTest() {
+    time_t t = 1;
+    // what the date editor in the Annotations window gives when cleared
+    utassert(!ParsePdfDateLocalTime({}, &t));
+    utassert(!ParsePdfDateLocalTime(StrL(""), &t));
+    utassert(!ParsePdfDateLocalTime(StrL("yesterday"), &t));
+    utassert(!ParsePdfDateLocalTime(StrL("2026-13-01 10:00"), &t));
+    utassert(t == 1);
+    Str date = StrL("2026-12-26 23:58");
+    utassert(ParsePdfDateLocalTime(date, &t));
+    utassert(str::Eq(FormatPdfDateLocalTimeTemp(t), date));
+}
+
 static void InstallRegistryRollbackTest() {
     TempStr testPath = fmt("Software\\SumatraPDF-unit-test-%u-%llu", (uint)GetCurrentProcessId(), GetTickCount64());
     HKEY root;
@@ -1214,6 +1228,7 @@ static void SumatraPDF_UnitTests() {
     HttpTransferTest();
     OpenDdeCmdTest();
     InstallRegistryRollbackTest();
+    ParsePdfDateLocalTimeTest();
     BlockComClassTest();
     utassert(PlatformTextCache_UnitTest());
     UpdateCheckDecisionTest();

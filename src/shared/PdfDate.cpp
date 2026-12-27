@@ -8,6 +8,10 @@
 // "YYYY-MM-DD HH:MM[:SS]" in local time, the format FormatPdfDateLocalTimeTemp
 // shows; false when the text is not such a date
 bool ParsePdfDateLocalTime(Str s, time_t* out) {
+    if (len(s) == 0) {
+        // CStrTemp() is null then, which sscanf doesn't take
+        return false;
+    }
     int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
     int n = sscanf(CStrTemp(s), "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &se);
     if (n < 5) {
