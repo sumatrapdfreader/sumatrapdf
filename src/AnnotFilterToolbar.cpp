@@ -1157,7 +1157,7 @@ static void OnNoteSplitterMove(AnnotFilterWindow* w, VirtSplitter::MoveEvent* ev
     }
     Rect npb = np->BoundsInWindow();
     Rect lbb = lb->BoundsInWindow();
-    Point cur = HwndGetCursorPos(w->hwnd);
+    Point cur = ev->ClientPos();
     int gap = DpiScaleByDpi(w->GetDpi(), kFloatWinGap);
     int pad = np->padding.top + np->padding.bottom;
     // FixedDy = n*(lineDy+2) - 2 + pad, so one line costs (FixedDy - pad + 2) / n

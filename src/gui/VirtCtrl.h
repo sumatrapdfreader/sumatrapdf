@@ -525,7 +525,8 @@ enum class SplitterType {
 struct VirtSplitter : VirtCtrl {
     struct MoveEvent {
         VirtSplitter* w = nullptr;
-        Point ptWindow; // position of the drag in tree coordinates
+        Point ptWindow;          // position of the drag in tree coordinates
+        Point ClientPos() const; // mirrored in RTL windows
         bool finishedDragging = false;
         // SetCursor asks whether this position is allowed (IDC_NO) without
         // moving the panes. A live onMove that relayouts here shimmers.
@@ -568,7 +569,7 @@ struct VirtSplitter : VirtCtrl {
     bool isDragging = false;
     Point lastDragPos{-1, -1};
 
-    void UpdateOverlay();
+    void UpdateOverlay(Point pos);
     void HideOverlay();
 };
 

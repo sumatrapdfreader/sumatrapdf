@@ -4,7 +4,7 @@
 
 import { writeFileSync } from "node:fs";
 import { ControlClient, ControlCommand } from "./control";
-import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util";
+import { assemblePdf, cmdId, runStandalone, SLOW_BUILD_FACTOR, tmpPath, USE_NG } from "./util";
 import {
   clientToScreen,
   getClassName,
@@ -124,7 +124,7 @@ export async function testit(): Promise<void> {
     const downScreen = clientToScreen(floatWnd, x, downY);
     setCursorPos(downScreen.x, downScreen.y);
     const cur = getCursorPos();
-    if (Math.abs(cur.x - downScreen.x) > 2 || Math.abs(cur.y - downScreen.y) > 2) {
+    if (USE_NG && (Math.abs(cur.x - downScreen.x) > 2 || Math.abs(cur.y - downScreen.y) > 2)) {
       console.log("annot-note-splitter: SetCursorPos has no effect on this session, skipping the drag check");
       console.log("annot-note-splitter: OK (partial)");
       return;

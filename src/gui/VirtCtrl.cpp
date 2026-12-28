@@ -2438,8 +2438,13 @@ void VirtSplitter::HideOverlay() {
     }
 }
 
+Point VirtSplitter::MoveEvent::ClientPos() const {
+    Point pos = ptWindow;
+    return UnmirrorRtl(w->GetHwnd(), pos);
+}
+
 // a thin dotted bar where the split would land, following the cursor
-void VirtSplitter::UpdateOverlay() {
+void VirtSplitter::UpdateOverlay(Point pos) {
     HWND hwnd = GetHwnd();
     if (!hwnd) {
         return;
@@ -2462,8 +2467,6 @@ void VirtSplitter::UpdateOverlay() {
     }
 
     // tree coordinates: x = 0 is the left edge, also in an RTL window
-    Point pos = HwndGetCursorPos(hwnd);
-    UnmirrorRtl(hwnd, pos);
     Rect b = BoundsInWindow();
 
     Rect r;
@@ -2504,7 +2507,7 @@ void VirtSplitter::OnMouseDown(VirtMouseEvent* ev) {
     isDragging = true;
     lastDragPos = {-1, -1};
     if (!isLive) {
-        UpdateOverlay();
+        UpdateOverlay(ev->ptWindow);
     }
     ev->didHandle = true;
     return;
@@ -2527,7 +2530,7 @@ void VirtSplitter::OnMouseMove(VirtMouseEvent* ev) {
     mev.finishedDragging = false;
     onMove.Call(&mev);
     if (mev.resizeAllowed && !isLive) {
-        UpdateOverlay();
+        UpdateOverlay(ev->ptWindow);
     }
     ev->didHandle = true;
 }

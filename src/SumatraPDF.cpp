@@ -9456,9 +9456,7 @@ static void OnTabColumnResize(VirtSplitter::MoveEvent* ev) {
     auto* win = FindMainWindowByHwnd(ev->w->GetHwnd());
     if (!win || ev->queryOnly) return;
     DpiSetFromHwnd(win->hwndFrame);
-    Point pos = ev->ptWindow;
-    UnmirrorRtl(win->hwndFrame, pos);
-    int x = pos.x;
+    int x = ev->ClientPos().x;
     int width = limitValue(MulDiv(std::min(x, HwndClientRect(win->hwndFrame).dx / 2), 96, DpiScale(96)),
                            kVerticalTabsMinDx, kVerticalTabsMaxDx);
     if (width != gSettings->verticalTabsWidth || ev->finishedDragging) {
@@ -9476,7 +9474,7 @@ static void OnSidebarSplitterMove(VirtSplitter::MoveEvent* ev) {
         return;
     }
 
-    Point pcur = HwndGetCursorPos(win->hwndFrame);
+    Point pcur = ev->ClientPos();
     Rect rFrame = HwndClientRect(win->hwndFrame);
     int columnDx =
         win->tabsCtrl && win->tabsCtrl->rowDy && win->tabsCtrl->IsVisible() ? win->tabColumnSlot->dx + kSplitterDx : 0;
@@ -9512,7 +9510,7 @@ static void OnPanelsSplitterMove(VirtSplitter::MoveEvent* ev) {
         return;
     }
 
-    Point pcur = HwndGetCursorPos(win->hwndCanvas);
+    Point pcur = HwndMapWindowPoint(win->hwndFrame, win->hwndCanvas, ev->ClientPos());
     int tocDy = pcur.y; // without splitter
 
     // make sure to keep this in sync with the calculations in RelayoutFrame.
@@ -9546,7 +9544,7 @@ static void OnMiddleSplitterMove(VirtSplitter::MoveEvent* ev) {
     Rect rTop = HwndClientRect(win->sidebarTop->hwnd);
     Rect rMiddle = HwndClientRect(win->sidebarMiddle->hwnd);
     Rect rBottom = HwndClientRect(win->sidebarBottom->hwnd);
-    Point pcur = HwndGetCursorPos(win->hwndCanvas);
+    Point pcur = HwndMapWindowPoint(win->hwndFrame, win->hwndCanvas, ev->ClientPos());
     int middleDy = pcur.y - rTop.dy - kSplitterDy;
 
     int minDy = std::min(kTocMinDy, rMiddle.dy);

@@ -779,7 +779,7 @@ static void OnAIChatSplitterMove(VirtSplitter::MoveEvent* ev) {
     if (!win) {
         return;
     }
-    Point pcur = HwndGetCursorPos(win->hwndFrame);
+    Point pcur = ev->ClientPos();
     Rect rFrame = HwndClientRect(win->hwndFrame);
     int dx = gSettings->sidebarOnOppositeSide ? pcur.x : rFrame.dx - pcur.x;
     if (dx < kAIChatMinDx || dx > rFrame.dx / 2) {
