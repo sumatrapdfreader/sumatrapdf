@@ -9,6 +9,7 @@ import { cmdId, EXE, runStandalone } from "./util.ts";
 import { sendCommandSync, waitForFrame } from "./win-automation.ts";
 
 const kLayoutCmds = [
+  "CmdPdfHeadersFooters",
   "CmdPdfNup",
   "CmdPdfBooklet",
   "CmdPdfResizePages",

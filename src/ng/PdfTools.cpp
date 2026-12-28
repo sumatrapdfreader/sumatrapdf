@@ -595,6 +595,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             return ToolTitleOf<PdfToolKind::PageNumbers>;
         case PdfToolKind::Layout:
             switch (gTool.layout->cmdId) {
+                case CmdPdfHeadersFooters:
+                    return [] { return PdfLayoutTitle(CmdPdfHeadersFooters); };
                 case CmdPdfNup:
                     return [] { return PdfLayoutTitle(CmdPdfNup); };
                 case CmdPdfBooklet:

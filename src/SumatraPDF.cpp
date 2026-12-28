@@ -12563,6 +12563,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowPdfCompressDialog(win);
             break;
 
+        case CmdPdfHeadersFooters:
         case CmdPdfNup:
         case CmdPdfBooklet:
         case CmdPdfResizePages:

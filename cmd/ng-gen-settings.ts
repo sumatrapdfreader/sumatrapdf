@@ -465,6 +465,22 @@ const fileTime: Field[] = [
   field("DwLowDateTime", Int, 0, "low 32 bits of the FILETIME"),
 ];
 
+const pdfHeadersFooters: Field[] = [
+  field(
+    "HeaderLeft",
+    Str,
+    null,
+    "Text at the top left. Use %date, %user, %file, %page or %lastpage in any of the six fields.",
+  ),
+  field("HeaderCenter", Str, null, "Text at the top center."),
+  field("HeaderRight", Str, null, "Text at the top right."),
+  field("FooterLeft", Str, null, "Text at the bottom left."),
+  field("FooterCenter", Str, "%page / %lastpage", "Text at the bottom center."),
+  field("FooterRight", Str, null, "Text at the bottom right."),
+  field("FontSize", Float, 10, "Text size in points."),
+  field("Margin", Float, 30, "Distance from the edge of the page in points."),
+];
+
 const printerDefaults: Field[] = [
   field(
     "PrinterName",
@@ -2717,6 +2733,7 @@ const globalPrefs: Field[] = [
     "customization options for how forward search results are shown (used from LaTeX editors)",
   ),
   emptyLine(),
+  struct("PdfHeadersFooters", pdfHeadersFooters, "Last values used in Add Headers and Footers").ver("3.7"),
   struct("PrinterDefaults", printerDefaults, "these override the default settings in the Print dialog"),
   emptyLine(),
   struct("Fullscreen", fullscreen, "options for fullscreen mode").ver("3.7"),
@@ -2927,6 +2944,7 @@ const globalPrefsLayout = [
   "ChmUI",
   "MainWindowBackground",
   "PrinterUI",
+  "PdfHeadersFooters",
   "PrinterDefaults",
   "ForwardSearch",
   "Fullscreen",

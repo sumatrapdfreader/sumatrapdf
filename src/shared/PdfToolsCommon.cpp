@@ -1723,6 +1723,8 @@ Str PdfLayoutTitle(int cmdId) {
             return Tr("Review Annotations");
         case CmdPdfEditPageLabels:
             return Tr("Edit Page Labels");
+        case CmdPdfHeadersFooters:
+            return Tr("Add Headers and Footers");
         case CmdPdfNup:
             return Tr("Multiple Pages per Sheet");
         case CmdPdfBooklet:
@@ -1864,6 +1866,18 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         return;
     }
     Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHintTemp());
+    if (cmd == CmdPdfHeadersFooters) {
+        auto& defaults = gSettings->pdfHeadersFooters;
+        Add(headerFooter[0], Tr("Header left"), defaults.headerLeft);
+        Add(headerFooter[1], Tr("Header center"), defaults.headerCenter);
+        Add(headerFooter[2], Tr("Header right"), defaults.headerRight);
+        Add(headerFooter[3], Tr("Footer left"), defaults.footerLeft);
+        Add(headerFooter[4], Tr("Footer center"), defaults.footerCenter);
+        Add(headerFooter[5], Tr("Footer right"), defaults.footerRight);
+        Add(fontSize, Tr("Font size"), fmt("%g", defaults.fontSize), StrL("pt"));
+        Add(margin, Tr("Margin"), fmt("%g", defaults.margin), StrL("pt"));
+        return;
+    }
     if (cmd == CmdPdfAddMargins) {
         Add(left, Tr("Left"), StrL("18"), StrL("pt"));
         Add(top, Tr("Top"), StrL("18"), StrL("pt"));
@@ -2126,6 +2140,7 @@ void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
 }
 
 Str PdfLayoutForm::Hint() const {
+    if (cmdId == CmdPdfHeadersFooters) return StrL("%date   %user   %file   %page   %lastpage   {n}   {total}");
     if (len(report)) return report;
     if (cmdId == CmdSaveAnnotationPreset) return Tr("Save the style of the selected annotation.");
     if (cmdId == CmdUseAnnotationPreset) return Tr("Start a new annotation with this style.");
@@ -2152,10 +2167,37 @@ Str PdfLayoutForm::Hint() const {
     return {};
 }
 
+// Expand the template once. A filename containing "%page" stays literal.
+static TempStr HeaderFooterTextTemp(Str text, Str date, Str user, Str file, int page, int last, int index, int total) {
+    str::Builder result;
+    for (int i = 0; i < len(text);) {
+        Str rest(text.s + i, len(text) - i);
+        auto replace = [&](Str key, Str value) {
+            if (!str::StartsWith(rest, key)) {
+                return false;
+            }
+            result.Append(value);
+            i += len(key);
+            return true;
+        };
+        if (text.s[i] == '%' &&
+            (replace(StrL("%date"), date) || replace(StrL("%user"), user) || replace(StrL("%file"), file) ||
+             replace(StrL("%page"), fmt("%d", page)) || replace(StrL("%lastpage"), fmt("%d", last))))
+            continue;
+        if (text.s[i] == '{' && (replace(StrL("{n}"), fmt("%d", index)) || replace(StrL("{total}"), fmt("%d", total))))
+            continue;
+        result.AppendChar(text.s[i++]);
+    }
+    return ToStrTemp(result);
+}
+
 struct PdfLayoutJob : PdfToolJob {
     EngineBase* engine = nullptr;
     EngineBase* revision = nullptr;
     Str src, revised;
+    Str headerFooter[6]{};
+    float fontSize = 0;
+    float margin = 0;
     PdfLabelRange labels;
     Vec<int> pages, cells;
     PdfSheetLayout sheet;
@@ -2169,6 +2211,7 @@ struct PdfLayoutJob : PdfToolJob {
         SafeEngineRelease(&revision);
         str::Free(src);
         str::Free(revised);
+        for (auto& text : headerFooter) str::Free(text);
         str::Free(labels.prefix);
     }
 
@@ -2181,6 +2224,36 @@ struct PdfLayoutJob : PdfToolJob {
         if (file::Exists(destPath) || path::IsSame(src, destPath) ||
             (len(revised) && path::IsSame(revised, destPath))) {
             return Fail(Tr("Choose a new file name for the output PDF."));
+        }
+        if (fontSize > 0) {
+            char date[32]{};
+            struct tm tm;
+            if (LocalTime(time(nullptr), &tm)) {
+                strftime(date, sizeof date, "%Y-%m-%d", &tm);
+            }
+            TempStr user = GetEnvVariableTemp(StrL("USER"));
+            if (!len(user)) user = GetEnvVariableTemp(StrL("USERNAME"));
+            TempStr file = path::GetBaseNameTemp(src);
+            const PdfStampPos positions[] = {PdfStampPos::TopLeft,      PdfStampPos::TopCenter,
+                                             PdfStampPos::TopRight,     PdfStampPos::BottomLeft,
+                                             PdfStampPos::BottomCenter, PdfStampPos::BottomRight};
+            Vec<PdfStamp> stamps;
+            for (int i = 0; i < len(pages); i++) {
+                for (int j = 0; j < dimofi(headerFooter); j++) {
+                    if (str::IsEmptyOrWhiteSpace(headerFooter[j])) continue;
+                    PdfStamp stamp;
+                    stamp.pageNo = pages[i];
+                    stamp.pos = positions[j];
+                    stamp.size = fontSize;
+                    stamp.margin = margin;
+                    stamp.text = HeaderFooterTextTemp(headerFooter[j], Str(date), user, file, pages[i],
+                                                      engine->PageCount(), i + 1, len(pages));
+                    if (len(stamp.text)) VecAppend(stamps, stamp);
+                }
+            }
+            Str err;
+            if (!len(stamps)) return Fail(Tr("Enter header or footer text."));
+            return StampPdfToFile(engine, stamps, destPath, &err) ? 0 : Fail(err);
         }
         if (labels.last) {
             auto* copy = engine->Clone();
@@ -2324,6 +2397,33 @@ Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save
     }
     if (!valid) {
         return Tr("Invalid page range.");
+    }
+    if (cmdId == CmdPdfHeadersFooters) {
+        bool any = false;
+        for (auto& field : headerFooter) {
+            if (!str::IsEmptyOrWhiteSpace(field.text)) any = true;
+        }
+        if (!any) return Tr("Enter header or footer text.");
+        float size, inset;
+        if (!LayoutPoints(fontSize.text, size) || size <= 0 || !LayoutPoints(margin.text, inset)) {
+            return Tr("Use a positive font size and a non-negative margin.");
+        }
+        if (save) {
+            save->pages = selected;
+            save->fontSize = size;
+            save->margin = inset;
+            auto& defaults = gSettings->pdfHeadersFooters;
+            Str* fields[] = {&defaults.headerLeft, &defaults.headerCenter, &defaults.headerRight,
+                             &defaults.footerLeft, &defaults.footerCenter, &defaults.footerRight};
+            for (int i = 0; i < dimofi(fields); i++) {
+                save->headerFooter[i] = str::Dup(headerFooter[i].text);
+                str::ReplaceWithCopy(fields[i], headerFooter[i].text);
+            }
+            defaults.fontSize = size;
+            defaults.margin = inset;
+            ScheduleSaveSettings();
+        }
+        return {};
     }
     PdfPageResize resize;
     if (cmdId == CmdPdfAddMargins) {

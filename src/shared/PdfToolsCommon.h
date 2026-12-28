@@ -365,7 +365,8 @@ struct PdfLayoutForm {
     Str ActionText() const;
     void RunInPlace(WindowTab*, bool findNext = false);
     Str preview;
-    PdfLayoutField* rows[8]{};
+    PdfLayoutField headerFooter[6], fontSize;
+    PdfLayoutField* rows[9]{};
     int n = 0;
     bool encrypted = false;
 

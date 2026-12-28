@@ -550,6 +550,27 @@ static const StructInfo gForwardSearchInfo = {
     false};
 static_assert(dimof(gForwardSearchFields) == 4);
 
+static const FieldInfo gPdfHeadersFootersFields[] = {
+    {offsetof(PdfHeadersFooters, headerLeft), SettingType::String, 0},
+    {offsetof(PdfHeadersFooters, headerCenter), SettingType::String, 0},
+    {offsetof(PdfHeadersFooters, headerRight), SettingType::String, 0},
+    {offsetof(PdfHeadersFooters, footerLeft), SettingType::String, 0},
+    {offsetof(PdfHeadersFooters, footerCenter), SettingType::String, (intptr_t)"%page / %lastpage"},
+    {offsetof(PdfHeadersFooters, footerRight), SettingType::String, 0},
+    {offsetof(PdfHeadersFooters, fontSize), SettingType::Float, (intptr_t)"10"},
+    {offsetof(PdfHeadersFooters, margin), SettingType::Float, (intptr_t)"30"},
+};
+static const StructInfo gPdfHeadersFootersInfo = {
+    sizeof(PdfHeadersFooters),
+    (u16)dimof(gPdfHeadersFootersFields),
+    gPdfHeadersFootersFields,
+    "HeaderLeft\0HeaderCenter\0HeaderRight\0FooterLeft\0FooterCenter\0FooterRight\0FontSize\0Margin",
+    "Text at the top left. Use %date, %user, %file, %page or %lastpage in any of the six fields.\0Text at the top "
+    "center.\0Text at the top right.\0Text at the bottom left.\0Text at the bottom center.\0Text at the bottom "
+    "right.\0Text size in points.\0Distance from the edge of the page in points.",
+    false};
+static_assert(dimof(gPdfHeadersFootersFields) == 8);
+
 static const char* gEnumPrinterDefaultsPrintScale[] = {"shrink", "fit", "none", nullptr};
 static const char* gEnumPrinterDefaultsCollate[] = {"default", "collate", "nocollate", nullptr};
 static const char* gEnumPrinterDefaultsPageAlign[] = {"center", "top", "topleft", nullptr};
@@ -1395,6 +1416,7 @@ static const FieldInfo gSettingsFields[] = {
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, forwardSearch), SettingType::Struct, (intptr_t)&gForwardSearchInfo, OS_WASM != 0},
     {(size_t)-1, SettingType::Comment, 0},
+    {offsetof(Settings, pdfHeadersFooters), SettingType::Struct, (intptr_t)&gPdfHeadersFootersInfo},
     {offsetof(Settings, printerDefaults), SettingType::Struct, (intptr_t)&gPrinterDefaultsInfo, OS_WASM != 0},
     {(size_t)-1, SettingType::Comment, 0},
     {offsetof(Settings, fullscreen), SettingType::Struct, (intptr_t)&gFullscreenInfo},
@@ -1470,12 +1492,12 @@ const StructInfo gSettingsInfo = {
     "ionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement\0FitWidt"
     "hPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCode\0\0Gro"
     "kBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0TranslateFromLang"
-    "\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefaults\0\0F"
-    "ullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScreenDPI\0"
-    "\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIWindowPos"
-    "\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNoteLines\0H"
-    "elpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountWeek\0Pro"
-    "pWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PdfHeadersFooters\0P"
+    "rinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0"
+    "\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos"
+    "\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0Annotation"
+    "sWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck"
+    "\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0Default page layout. With page aspect, the first page of a PDF, XPS, DjVu, PostScript, DVI, CAJ or OFD file "
     "sets the layout and zoom. Landscape uses single page and fit page. Portrait or square uses continuous and fit "
     "width. Saved views take precedence.\0Default zoom for documents. Use fit page, fit width, fit height, fit "
@@ -1690,9 +1712,9 @@ const StructInfo gSettingsInfo = {
     "AI chat panel uses ClaudeCode.Model\0\0default values for annotations in PDF documents\0\0list of additional "
     "external viewers for various file types. See [docs for more "
     "information](https://www.sumatrapdfreader.org/docs/Customize-external-viewers)\0\0customization options for how "
-    "forward search results are shown (used from LaTeX editors)\0\0these override the default settings in the Print "
-    "dialog\0\0options for fullscreen mode\0\0list of handlers for selected text, shown in context menu when text "
-    "selection is active. See [docs for more "
+    "forward search results are shown (used from LaTeX editors)\0\0Last values used in Add Headers and Footers\0these "
+    "override the default settings in the Print dialog\0\0options for fullscreen mode\0\0list of handlers for selected "
+    "text, shown in context menu when text selection is active. See [docs for more "
     "information](https://www.sumatrapdfreader.org/docs/Customize-search-translation-services)\0\0predefined text "
     "inserted as a free text annotation from the context menu or the command palette\0\0custom text stamps, placed "
     "from the context menu or the command palette. Edit them with Manage Stamps\0\0custom keyboard shortcuts\0\0color "
@@ -1717,7 +1739,7 @@ const StructInfo gSettingsInfo = {
     "SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF Web site. The dialog "
     "does not edit it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 232);
+static_assert(dimof(gSettingsFields) == 233);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

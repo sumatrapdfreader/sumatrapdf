@@ -507,6 +507,27 @@ struct ChmUI {
     Str fontName;
 };
 
+// Last values used in Add Headers and Footers
+struct PdfHeadersFooters {
+    // Text at the top left. Use %date, %user, %file, %page or %lastpage in
+    // any of the six fields.
+    Str headerLeft;
+    // Text at the top center.
+    Str headerCenter;
+    // Text at the top right.
+    Str headerRight;
+    // Text at the bottom left.
+    Str footerLeft;
+    // Text at the bottom center.
+    Str footerCenter;
+    // Text at the bottom right.
+    Str footerRight;
+    // Text size in points.
+    float fontSize;
+    // Distance from the edge of the page in points.
+    float margin;
+};
+
 // these override the default settings in the Print dialog
 struct PrinterDefaults {
     // Printer to select in the classic Windows print dialog. Enter its
@@ -1270,6 +1291,8 @@ struct Settings {
     // property sheet). modern falls back to the classic dialog when
     // Windows can't show the modern one
     Str printerUI;
+    // Last values used in Add Headers and Footers
+    PdfHeadersFooters pdfHeadersFooters;
     // these override the default settings in the Print dialog
     PrinterDefaults printerDefaults;
     // customization options for how forward search results are shown (used

@@ -18,7 +18,13 @@ async function save(cmd: string, title: string, input = "") {
     input = join(dir, "revision.pdf");
     writeFileSync(input, pdf(["Updated"], ["B"]));
   }
-  const { client, proc, frame } = await launchControlled([src]);
+  if (cmd === "CmdPdfHeadersFooters") {
+    writeFileSync(
+      join(dir, "SumatraPDF-settings.txt"),
+      "UiLanguage = en\nPdfHeadersFooters [\n HeaderLeft = %file\n HeaderRight = %date\n FooterLeft = {n}-{total}\n]\n",
+    );
+  }
+  const { client, proc, frame } = await launchControlled(["-appdata", dir, src]);
   try {
     await client.waitForRenderIdle();
     if (USE_NG) {
@@ -66,6 +72,14 @@ async function save(cmd: string, title: string, input = "") {
 }
 
 export async function testit(): Promise<void> {
+  const stamped = pageText(await save("CmdPdfHeadersFooters", "Add Headers and Footers", "2,4"));
+  assert.deepEqual([stamped[0], stamped[2], stamped[4]], ["One", "Three", "Five"]);
+  for (const [index, page] of [2, 4].entries()) {
+    const text = stamped[page - 1]!;
+    assert.match(text, /base\.pdf/);
+    assert.match(text, /\d{4}-\d{2}-\d{2}/);
+    assert.ok(text.includes(page + " / 5") && text.includes(index + 1 + "-2"), text);
+  }
   const nup = await save("CmdPdfNup", "Multiple Pages per Sheet", "5,2-3");
   assert.deepEqual(pageText(nup), ["Five Two Three"]);
   const booklet = await save("CmdPdfBooklet", "Create Booklet");

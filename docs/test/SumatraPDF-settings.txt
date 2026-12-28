@@ -279,6 +279,11 @@ ForwardSearch [
 	HighlightPermanent = false
 ]
 
+PdfHeadersFooters [
+	FooterCenter = %page / %lastpage
+	FontSize = 10
+	Margin = 30
+]
 PrinterDefaults [
 	PrintScale = shrink
 	Collate = default

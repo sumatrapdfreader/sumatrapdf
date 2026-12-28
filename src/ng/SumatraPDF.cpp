@@ -8176,6 +8176,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowPdfCompressDialog(win);
             break;
 
+        case CmdPdfHeadersFooters:
         case CmdPdfNup:
         case CmdPdfBooklet:
         case CmdPdfResizePages:
