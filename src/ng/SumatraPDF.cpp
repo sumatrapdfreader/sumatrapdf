@@ -8400,6 +8400,13 @@ void ExecuteCmdAtPoint(MainWindow* win, int cmdId, Point pt) {
 
 // --- startup ----------------------------------------------------------------
 
+// The same file arguments should open the same way on a fresh launch
+// and when forwarded to a running instance. -new-window-tabs explicitly
+// groups them even if the user's default is separate windows.
+static bool OpenEachFileInNewWindow(const Flags& flags) {
+    return !flags.inNewWindowTabs && (flags.inNewWindow || (len(flags.fileNames) > 1 && !SettingsUseTabs()));
+}
+
 static void ParseCommandLine(Flags& flags, int argc, char** argv) {
     // the perm arena, as orig does: the flags outlive every frame and the
     // temp arena is reset on each one
@@ -8566,7 +8573,7 @@ static bool ForwardToExistingInstance(Flags& flags, HANDLE* hMutex) {
     bool reuseInNewWindow = openInNewWindow && (existingHwnd == existingInstanceHwnd);
     // -new-window: each file in its own window. -new-window-tabs: one new
     // window, remaining files as tabs in that window (issue #5044).
-    bool userNewWindowEach = flags.inNewWindow && !flags.inNewWindowTabs;
+    bool userNewWindowEach = OpenEachFileInNewWindow(flags);
     bool userNewWindowTabs = flags.inNewWindowTabs;
     bool canBatchOpen = nFiles > 1 && !flags.reuseDdeInstance && IsSimpleOpenCase(flags, true) && !userNewWindowEach;
     if (canBatchOpen) {
@@ -8787,9 +8794,7 @@ static void DeleteStaleWinCachesAsync() {
 // files, apply the view flags and kick off background work.
 static void RunStartupActions(MainWindow* win, bool restoredSession) {
     // Command-line order is the tab order. The last file stays current, as orig.
-    // -new-window: each file in its own window. -new-window-tabs keeps them
-    // as tabs of the first window.
-    bool newWindowEach = gFlags->inNewWindow && !gFlags->inNewWindowTabs;
+    bool newWindowEach = OpenEachFileInNewWindow(*gFlags);
     MainWindow* docWin = win;
     gApplyCliViewToEbookLayout = true;
     for (Str path : gFlags->fileNames) {
@@ -8799,7 +8804,7 @@ static void RunStartupActions(MainWindow* win, bool restoredSession) {
             docWin = existing;
             continue;
         }
-        if (newWindowEach && docWin->IsDocLoaded()) {
+        if (newWindowEach && HasOpenedDocuments(docWin)) {
             MainWindow* next = CreateAndShowMainWindow(nullptr);
             if (next) {
                 docWin = next;
