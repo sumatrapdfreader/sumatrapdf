@@ -2989,6 +2989,13 @@ void ShellView::OnExternalDrop(ShellView* self, gp::Ctx*, const gp::DropEvent* e
     if (!self || !self->win || !ev) {
         return;
     }
+    // an image dragged out of a canvas is a file too: letting it go over a
+    // canvas must not open that file
+    for (MainWindow* win : gWindows) {
+        if (win->gpuiWin && win->gpuiWin->dragOut) {
+            return;
+        }
+    }
     constexpr int kMaxDropped = 64;
     Str paths[kMaxDropped];
     int n = SplitDroppedPaths(FromGpui(ev->externalPaths), paths, kMaxDropped);

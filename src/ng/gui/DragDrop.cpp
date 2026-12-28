@@ -101,8 +101,16 @@ void StartImageDragDrop(MainWindow* win) {
     Str png = ImageDragPng(win);
     if (len(png) > 0) {
         gp::DragOutData data;
-        data.imageBytes = (const uint8_t*)png.s;
-        data.imageBytesLen = len(png);
+        // an image that is a file on disk is dragged as that file, which is all
+        // that e.g. a terminal accepts
+        TempStr path = EngineImagesGetPageFilePathTemp(win->AsFixed()->GetEngine(), win->imageDragPageNo);
+        data.paths = ToGpui(path);
+        // on Windows the png is another format of the same thing and makes the
+        // preview; on macOS it would be a second dropped file
+        if (OS_WIN || len(path) == 0) {
+            data.imageBytes = (const uint8_t*)png.s;
+            data.imageBytesLen = len(png);
+        }
         data.previewMaxEdge = kDragImageThumbnailSize;
         ImageDragHotSpot(win, &data.previewHotX, &data.previewHotY);
         bool ok = gp::WindowStartDragOut(win->gpuiWin, data);

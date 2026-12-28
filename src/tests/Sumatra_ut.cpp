@@ -66,6 +66,7 @@
 #include "UpdateCheckCommon.h"
 #include "ExplorerQuickLook.h"
 #include "shared/PdfToolsCommon.h"
+#include "OleDragDropCommon.h"
 #include "Ocr.h"
 #include "SumatraLog.h"
 #include "AnnotFilterToolbarCommon.h"
@@ -1633,6 +1634,81 @@ static void CrashHandler_UnitTests() {
     SetUnhandledExceptionFilter(saved);
 }
 
+static TempStr DroppedFileTemp(IDataObject* obj) {
+    FORMATETC fmt = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    if (obj->QueryGetData(&fmt) != S_OK) {
+        return {};
+    }
+    STGMEDIUM medium{};
+    utassert(obj->GetData(&fmt, &medium) == S_OK);
+    HDROP hDrop = (HDROP)medium.hGlobal;
+    utassert(DragQueryFileW(hDrop, 0xFFFFFFFF, nullptr, 0) == 1);
+    TempStr res = DragQueryFileTemp(hDrop, 0);
+    ReleaseStgMedium(&medium);
+    return res;
+}
+
+static void CheckImageDrag(EngineBase* engine, int pageNo, Str wantPath) {
+    TempStr path = EngineImagesGetPageFilePathTemp(engine, pageNo);
+    utassert(str::Eq(path, wantPath));
+    auto* obj = new ImageDataObject(GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 16), path);
+    utassert(str::Eq(DroppedFileTemp(obj), wantPath));
+    // the virtual file is there either way
+    CLIPFORMAT cf = (CLIPFORMAT)RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW);
+    FORMATETC fmt = {cf, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    utassert(obj->QueryGetData(&fmt) == S_OK);
+    obj->Release();
+}
+
+// an image that is a file on disk is dragged as that file (a terminal takes
+// nothing else), a page of a comic book only as a virtual file
+static void ImageDataObjectTest() {
+    // clang-format off
+    static const u8 gif[] = {
+        'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff,
+        0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b,
+    };
+    // clang-format on
+    TempStr dir = GetTempFilePathTemp(StrL("imgdrag"));
+    file::Delete(dir);
+    utassert(dir::Create(dir));
+    defer {
+        dir::RemoveAll(dir);
+    };
+    TempStr first = path::JoinTemp(dir, StrL("page 1 za\xc5\xbc.gif"));
+    TempStr second = path::JoinTemp(dir, StrL("page 2.gif"));
+    Str data((char*)gif, (int)sizeof(gif));
+    utassert(file::WriteFile(first, data));
+    utassert(file::WriteFile(second, data));
+
+    EngineBase* engine = CreateEngineImageFromFile(first);
+    utassert(engine);
+    if (engine) {
+        CheckImageDrag(engine, 1, first);
+        CheckImageDrag(engine, 2, {});
+        SafeEngineRelease(&engine);
+    }
+
+    engine = CreateEngineImageDirFromFile(dir);
+    utassert(engine);
+    if (engine) {
+        CheckImageDrag(engine, 1, first);
+        CheckImageDrag(engine, 2, second);
+        utassert(file::Delete(second));
+        CheckImageDrag(engine, 2, {});
+        SafeEngineRelease(&engine);
+    }
+
+    Str zip = ZipDirToData(dir);
+    engine = CreateEngineCbxFromData(zip);
+    str::Free(zip);
+    utassert(engine);
+    if (engine) {
+        CheckImageDrag(engine, 1, {});
+        SafeEngineRelease(&engine);
+    }
+}
+
 // a tool main run in-process must not read the previous run's argv: those
 // strings are gone (they were in the job thread's temp arena)
 static void PdfToolRerunTest() {
@@ -1852,6 +1928,7 @@ int RunAppUnitTests(bool forAi) {
     StrVecTest();
     VecTest();
     WinUtilTest();
+    ImageDataObjectTest();
     PdfToolRerunTest();
 
     ChapterTable_UnitTests();

@@ -80,6 +80,25 @@ HGLOBAL EncodeBitmapToPngGlobal(HBITMAP hbmp) {
     return hMem;
 }
 
+// CF_HDROP data: DROPFILES, the zero-terminated path and one more zero
+HGLOBAL CreateHDropForPath(Str path) {
+    TempWStr ws = ToWStrTemp(path);
+    size_t cb = sizeof(DROPFILES) + ((size_t)len(ws) + 2) * sizeof(WCHAR);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, cb);
+    auto* df = h ? (DROPFILES*)GlobalLock(h) : nullptr;
+    if (!df) {
+        if (h) {
+            GlobalFree(h);
+        }
+        return nullptr;
+    }
+    df->pFiles = sizeof(DROPFILES);
+    df->fWide = TRUE;
+    memcpy(df + 1, ws.s, (size_t)len(ws) * sizeof(WCHAR));
+    GlobalUnlock(h);
+    return h;
+}
+
 // Proportional drag thumbnail (longest edge capped), Chrome-like.
 // GDI+ scales the source (StretchBlt on some DIB/mapped bitmaps leaves pure white).
 // Top-down 32bpp DIB with a 1px border so light pages stay visible. Caller owns HBITMAP.
@@ -250,6 +269,8 @@ class CanvasDropSource : public IDropSource {
     }
 };
 
+bool gInCanvasDragDrop = false;
+
 void DoCanvasDragDrop(IDataObject* dataObj, HBITMAP thumbnail, SIZE size, POINT hot) {
     auto* src = new CanvasDropSource();
     if (thumbnail) {
@@ -258,7 +279,9 @@ void DoCanvasDragDrop(IDataObject* dataObj, HBITMAP thumbnail, SIZE size, POINT 
         DeleteObject(thumbnail);
     }
     DWORD effect = DROPEFFECT_NONE;
+    gInCanvasDragDrop = true;
     DoDragDrop(dataObj, src, DROPEFFECT_COPY, &effect);
+    gInCanvasDragDrop = false;
     if (src->preview) {
         DestroyWindow(src->preview);
     }

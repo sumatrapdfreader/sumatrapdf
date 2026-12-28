@@ -3143,6 +3143,22 @@ bool EngineImagesGetPageFileInfo(EngineBase* engine, int pageNo, TempStr* nameOu
     return true;
 }
 
+// The file on disk that is exactly this page: an image file with one page or a
+// file in an image folder. Empty e.g. for a page of a comic book or of a
+// multi-page TIFF.
+TempStr EngineImagesGetPageFilePathTemp(EngineBase* engine, int pageNo) {
+    if (!engine || pageNo < 1 || pageNo > engine->PageCount()) {
+        return {};
+    }
+    TempStr path;
+    if (engine->kind == kindEngineImage && engine->PageCount() == 1) {
+        path = str::DupTemp(engine->FilePath());
+    } else if (engine->kind == kindEngineImageDir) {
+        path = ((EngineImages*)engine)->GetImagePathTemp(pageNo);
+    }
+    return len(path) > 0 && file::Exists(path) ? path : TempStr{};
+}
+
 Str EngineImagesGetImageData(EngineBase* engine, int pageNo) {
     if (!IsEngineImages(engine) || pageNo < 1 || pageNo > engine->PageCount()) {
         return {};

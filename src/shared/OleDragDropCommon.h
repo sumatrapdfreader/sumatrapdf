@@ -3,9 +3,12 @@
 
 // --- shared by OleDragDropCommon_win.cpp and orig's Canvas.cpp ---
 
+// true while something dragged out of one of our canvases is not dropped yet
+extern bool gInCanvasDragDrop;
 // Takes ownership of dataObj and the optional thumbnail.
 void DoCanvasDragDrop(IDataObject* dataObj, HBITMAP thumbnail = nullptr, SIZE size = {}, POINT hot = {});
 HGLOBAL EncodeBitmapToPngGlobal(HBITMAP hbmp);
+HGLOBAL CreateHDropForPath(Str path);
 HBITMAP CreateProportionalDragThumbnail(HBITMAP src, int maxEdge, SIZE& size);
 TempStr GetTextFromDataObject(IDataObject* dataObj);
 TempStr GetUrlFromDataObject(IDataObject* dataObj);
@@ -186,15 +189,17 @@ class TextDataObject : public IDataObject {
 };
 
 // IDataObject that provides an image as a virtual file (CFSTR_FILEDESCRIPTOR + CFSTR_FILECONTENTS)
-// without creating any temporary files on disk.
+// without creating any temporary files on disk. If the image is a file on disk, also as that
+// file (CF_HDROP), which is all that e.g. a terminal accepts.
 class ImageDataObject : public IDataObject {
     AtomicInt refCount = 1;
     HGLOBAL hPngData = nullptr; // PNG-encoded image data
     size_t pngSize = 0;
+    Str path; // optional
     UINT cfFileDescriptor = 0;
     UINT cfFileContents = 0;
     UINT cfPreferredDropEffect = 0;
-    FORMATETC fmts[3]{};
+    FORMATETC fmts[4]{};
     ULONG fmtCount = 0;
 
     bool QueryFormatSupported(FORMATETC* pFE) const {
@@ -214,22 +219,28 @@ class ImageDataObject : public IDataObject {
     }
 
   public:
-    explicit ImageDataObject(HGLOBAL hPng) {
+    // Takes ownership of hPng.
+    ImageDataObject(HGLOBAL hPng, Str filePath) {
         hPngData = hPng;
+        path = str::Dup(filePath);
         pngSize = GlobalSize(hPng);
         cfFileDescriptor = RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW);
         cfFileContents = RegisterClipboardFormatW(CFSTR_FILECONTENTS);
         cfPreferredDropEffect = RegisterClipboardFormatW(L"Preferred DropEffect");
 
-        fmts[0] = {(CLIPFORMAT)cfFileDescriptor, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-        fmts[1] = {(CLIPFORMAT)cfFileContents, nullptr, DVASPECT_CONTENT, 0, TYMED_ISTREAM | TYMED_HGLOBAL};
-        fmts[2] = {(CLIPFORMAT)cfPreferredDropEffect, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-        fmtCount = 3;
+        // the file goes first: targets take the first format they know
+        if (len(path) > 0) {
+            fmts[fmtCount++] = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        }
+        fmts[fmtCount++] = {(CLIPFORMAT)cfFileDescriptor, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        fmts[fmtCount++] = {(CLIPFORMAT)cfFileContents, nullptr, DVASPECT_CONTENT, 0, TYMED_ISTREAM | TYMED_HGLOBAL};
+        fmts[fmtCount++] = {(CLIPFORMAT)cfPreferredDropEffect, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
     }
     ~ImageDataObject() {
         if (hPngData) {
             GlobalFree(hPngData);
         }
+        str::Free(path);
     }
 
     STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
@@ -253,6 +264,17 @@ class ImageDataObject : public IDataObject {
     STDMETHODIMP GetData(FORMATETC* pFE, STGMEDIUM* pMedium) override {
         if (!hPngData) {
             return E_UNEXPECTED;
+        }
+
+        if (pFE->cfFormat == CF_HDROP && len(path) > 0 && (pFE->tymed & TYMED_HGLOBAL)) {
+            HGLOBAL h = CreateHDropForPath(path);
+            if (!h) {
+                return E_OUTOFMEMORY;
+            }
+            pMedium->tymed = TYMED_HGLOBAL;
+            pMedium->hGlobal = h;
+            pMedium->pUnkForRelease = nullptr;
+            return S_OK;
         }
 
         // CFSTR_FILEDESCRIPTORW: describe one virtual file "image.png"

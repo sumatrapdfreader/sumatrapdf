@@ -107,6 +107,7 @@ bool EngineImagesGetPageFileInfo(EngineBase*, int pageNo, TempStr* nameOut, i64*
 // Non-owning raw image bytes for a page (valid until engine is destroyed). Empty if
 // not an image-collection engine or the page has no extractable file data.
 Str EngineImagesGetImageData(EngineBase*, int pageNo);
+TempStr EngineImagesGetPageFilePathTemp(EngineBase*, int pageNo);
 
 /* EngineMupdf.cpp */
 

@@ -402,7 +402,8 @@ static void StartImageDragDrop(MainWindow* win) {
             hot.y = (int)((i64)relY * size.cy / screenRc.dy);
         }
     }
-    DoCanvasDragDrop(new ImageDataObject(hPng), thumb, size, hot);
+    TempStr path = EngineImagesGetPageFilePathTemp(dm->GetEngine(), win->imageDragPageNo);
+    DoCanvasDragDrop(new ImageDataObject(hPng, path), thumb, size, hot);
 }
 
 // these can be global, as the mouse wheel can't affect more than one window at once
@@ -5759,6 +5760,7 @@ void OpenDownloadedPath(Str* path) {
 class CanvasDropTarget : public IDropTarget {
     AtomicInt refCount = 1;
     HWND hwnd = nullptr;
+    DWORD effect = DROPEFFECT_NONE; // for the drag that is over the canvas
 
   public:
     explicit CanvasDropTarget(HWND h) : hwnd(h) {}
@@ -5783,8 +5785,12 @@ class CanvasDropTarget : public IDropTarget {
 
     STDMETHODIMP DragEnter(IDataObject* dataObj, __unused DWORD grfKeyState, __unused POINTL pt,
                            DWORD* pdwEffect) override {
+        // an image dragged out of a canvas is a file too: letting it go over a
+        // canvas must not open that file
+        bool isOwnImage = gInCanvasDragDrop && DataObjectHasFiles(dataObj);
+        effect = isOwnImage ? DROPEFFECT_NONE : DROPEFFECT_COPY;
         if (DataObjectHasFiles(dataObj) || DataObjectHasUrl(dataObj)) {
-            *pdwEffect = DROPEFFECT_COPY;
+            *pdwEffect = effect;
         } else {
             *pdwEffect = DROPEFFECT_NONE;
         }
@@ -5792,14 +5798,17 @@ class CanvasDropTarget : public IDropTarget {
     }
 
     STDMETHODIMP DragOver(__unused DWORD grfKeyState, __unused POINTL pt, DWORD* pdwEffect) override {
-        *pdwEffect = DROPEFFECT_COPY;
+        *pdwEffect = effect;
         return S_OK;
     }
 
     STDMETHODIMP DragLeave() override { return S_OK; }
 
     STDMETHODIMP Drop(IDataObject* dataObj, DWORD /*grfKeyState*/, __unused POINTL pt, DWORD* pdwEffect) override {
-        *pdwEffect = DROPEFFECT_COPY;
+        *pdwEffect = effect;
+        if (effect == DROPEFFECT_NONE) {
+            return S_OK;
+        }
 
         // first try file drops (CF_HDROP)
         FORMATETC fmtHDrop = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
