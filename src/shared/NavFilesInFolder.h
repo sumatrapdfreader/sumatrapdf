@@ -21,6 +21,8 @@ void ResetQuickAccessCache();
 
 #if !defined(SUMATRA_NG)
 void NavFilesLanguageChanged();
+u32 NavFileNameFlags(Str name, bool rtl);
+u32 NavFileSizeFlags(bool rtl);
 #endif
 void ShowNavFilesInFolder(MainWindow* win, Str selectPath = {}, bool skipHistory = false);
 TempStr NavFilesInFolderStateTemp(Str action, int idx, int* exitCodeOut);

@@ -914,6 +914,20 @@ void NavFilesInFolderWnd::OnFocus(WindowBase::FocusEvent*) {
     }
 }
 
+// Mirror the columns, but let the filename determine its reading direction.
+// The size always reads left-to-right, with the number before the unit (#6785).
+u32 NavFileNameFlags(Str name, bool rtl) {
+    u32 flags = gfxTextEllipsis | gfxTextVCenter | (rtl ? gfxTextRight : gfxTextLeft);
+    if (GuessTextDirection(name) == TextDirection::Rtl) {
+        flags |= gfxTextRtl;
+    }
+    return flags;
+}
+
+u32 NavFileSizeFlags(bool rtl) {
+    return gfxTextVCenter | (rtl ? gfxTextLeft : gfxTextRight);
+}
+
 void NavFilesInFolderWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     VirtListBox* lb = ev->listBox;
     auto* m = (ListBoxModelNav*)lb->model;
@@ -950,43 +964,18 @@ void NavFilesInFolderWnd::DrawListBoxItem(VirtListBox::DrawItemEvent* ev) {
     rc.x += padX;
     rc.dx -= 2 * padX;
 
-    // human readable file size on the right (files only; include 0-byte files)
-    Rect rcText = rc;
-    TempStr sizeStr;
-    int rightDx = 0;
     if (!e.isDir) {
-        sizeStr = str::FormatSizeShortTemp(e.size);
-        rightDx = gfx->MeasureText(sizeStr, lb->font).dx;
-        int gap = DpiScale(8);
-        if (isRtl) {
-            rcText.x += rightDx + gap;
-            rcText.dx -= rightDx + gap;
-        } else {
-            rcText.dx -= rightDx + gap;
-        }
+        TempStr size = str::FormatSizeShortTemp(e.size);
+        int dx = gfx->MeasureText(size, lb->font).dx;
+        Rect sizeRect = VirtListBox::TakeColumn(rc, dx, DpiScale(8), isRtl);
+        gfx->DrawText(size, sizeRect, NavFileSizeFlags(isRtl), lb->font, AccentColor(colText, 80));
     }
 
-    {
-        // directories in bold, without the trailing "\"; filter matches highlighted
-        u32 drawFmt = gfxTextEllipsis | gfxTextVCenter;
-        drawFmt |= isRtl ? (gfxTextRight | gfxTextRtl) : gfxTextLeft;
+    if (rc.dx > 0) {
+        Str name = NavEntryBaseName(e);
         PlatformFont* font = e.isDir ? GetBoldPlatformFont(lb->font) : lb->font;
-        DrawMaybeHighlightedText(gfx, rcText, NavEntryBaseName(e), filterWords, highlighted, colBg, false, drawFmt,
+        DrawMaybeHighlightedText(gfx, rc, name, filterWords, highlighted, colBg, false, NavFileNameFlags(name, isRtl),
                                  font, colText);
-    }
-
-    if (sizeStr) {
-        Rect rcRight = rc;
-        u32 drawFmt = gfxTextVCenter;
-        if (isRtl) {
-            rcRight.dx = rightDx;
-            drawFmt |= gfxTextLeft | gfxTextRtl;
-        } else {
-            rcRight.x = rc.x + rc.dx - rightDx;
-            rcRight.dx = rightDx;
-            drawFmt |= gfxTextRight;
-        }
-        gfx->DrawText(sizeStr, rcRight, drawFmt, lb->font, AccentColor(colText, 80));
     }
 
     if (isRtl) {

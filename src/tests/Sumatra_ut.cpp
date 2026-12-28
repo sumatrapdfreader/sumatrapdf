@@ -50,6 +50,8 @@
 #include "CommandPalette.h"
 #include "CommandPaletteCommon.h"
 #include "FilterHighlightDraw.h"
+#include "NavFilesInFolder.h"
+#include "Translations.h"
 #include "SvgIcons.h"
 #include "StripGroups.h"
 #include "AppUnitTests.h"
@@ -1721,16 +1723,12 @@ static void FilterHighlightPositionTest() {
     HBITMAP bmp = CreateMemoryBitmap(row.Size());
     HGDIOBJ prev = SelectObject(dc, bmp);
     PlatformFont* font = GetPlatformFont(StrL("Segoe UI"), 12, PlatformFontStyle::Regular);
-    auto matchX = [&](bool d2d, Str text, Str query, bool rtl) {
+    auto highlightX = [&](bool d2d, Str text, Str query, u32 flags) {
         StrVec words;
         words.Append(query);
         Vec<u8> mask;
         Gfx* gfx = d2d ? (Gfx*)new GfxDirect2D(dc) : (Gfx*)new GfxGdiplus(dc);
         gfx->FillRect(row, kColWhite);
-        u32 flags = gfxTextVCenter | gfxTextEllipsis;
-        if (rtl) {
-            flags |= gfxTextRtl | gfxTextRight;
-        }
         DrawMaybeHighlightedText(gfx, row, text, words, mask, kColWhite, false, flags, font, kColWhite);
         delete gfx; // flush before reading the bitmap
         for (int x = 0; x < row.dx; x++) {
@@ -1740,6 +1738,18 @@ static void FilterHighlightPositionTest() {
         }
         utassert(false);
         return -1;
+    };
+    auto matchX = [&](bool d2d, Str text, Str query, bool rtl) {
+        u32 flags = gfxTextVCenter | gfxTextEllipsis;
+        if (rtl) {
+            flags |= gfxTextRtl | gfxTextRight;
+        }
+        return highlightX(d2d, text, query, flags);
+    };
+    Str lang = trans::GetCurrentLangCode();
+    trans::SetCurrentLangByCode(StrL("ar"));
+    defer {
+        trans::SetCurrentLangByCode(lang);
     };
     for (bool d2d : {false, true}) {
         if (d2d && !Direct2DAvailable()) {
@@ -1755,6 +1765,25 @@ static void FilterHighlightPositionTest() {
         utassert(matchX(d2d, arabic, StrL("ملفات"), true) < matchX(d2d, arabic, StrL("إظهار"), true));
         Str english = StrL("Show Crash Minidumps");
         utassert(matchX(d2d, english, StrL("show"), false) < matchX(d2d, english, StrL("minidumps"), false));
+
+        Str file = StrL("1.pdf");
+        u32 flags = NavFileNameFlags(file, true);
+        int digit = highlightX(d2d, file, StrL("1"), flags);
+        utassert(digit > row.dx / 2 && digit < highlightX(d2d, file, StrL("pdf"), flags));
+        Str mixed = StrL("ملف.pdf");
+        utassert(NavFileNameFlags(mixed, true) & gfxTextRtl);
+        Str size = StrL("64.99 KB");
+        flags = NavFileSizeFlags(true);
+        utassert(highlightX(d2d, size, StrL("64"), flags) < highlightX(d2d, size, StrL("KB"), flags));
+
+        // Builds without an embedded translation catalog fall back to English.
+        if (trans::IsCurrLangRtl()) {
+            TempStr hint = PageRangeHintTemp();
+            utassert(str::StartsWith(hint, Tr("Page range")));
+            int last = matchX(d2d, hint, StrL("13"), true);
+            utassert(matchX(d2d, hint, StrL("2"), true) < last);
+            utassert(matchX(d2d, hint, StrL("13-"), true) == last);
+        }
     }
     SelectObject(dc, prev);
     DeleteObject(bmp);

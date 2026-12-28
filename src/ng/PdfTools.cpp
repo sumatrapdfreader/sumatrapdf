@@ -4614,7 +4614,7 @@ static gp::El* MergeRangeDialogBuild(gp::Ctx* cx) {
     gp::El* body = gp::Div(cx->a)->FlexCol()->W(gp::kFill)->Gap(kToolDlgGapDx);
     body->Child(gp::TextEl(cx->a, GpuiDup(cx->a, fmt(Tr("Thumbnail positions (1-%d)").s, len(gTool.mergePages)))));
     body->Child(DlgUnderlineInput(cx, GStrL("merge-range-input"), edit, kToolDlgTextFontPx, ThemeEdgeColor()));
-    body->Child(gp::TextEl(cx->a, ToGpui(PageRangeHint()))->Fg(ToGpui(ThemeWindowTextDisabledColor())));
+    body->Child(gp::TextEl(cx->a, GpuiDup(cx->a, PageRangeHintTemp()))->Fg(ToGpui(ThemeWindowTextDisabledColor())));
     gp::El* footer = gp::Div(cx->a)->FlexRow()->ItemsCenter()->W(gp::kFill)->Gap(kToolDlgGapDx);
     footer->Child(gp::Div(cx->a)->Flex1());
     footer->Child(gpc::Button::New(cx, GStrL("merge-range-cancel"))
@@ -5263,7 +5263,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                                                        ->IntoEl()));
                 nLines++;
             }
-            hint = PageRangeHint();
+            hint = PageRangeHintTemp();
             break;
         case PdfToolKind::ExportMarkdown:
         case PdfToolKind::ExportWord:
@@ -5271,13 +5271,13 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
         case PdfToolKind::ExportJson:
             col->Child(ToolPagesLine(cx, true));
             nLines++;
-            hint = DocumentExportHint(DocumentExportCommand(gTool.kind), DestPathTemp());
+            hint = DocumentExportHintTemp(DocumentExportCommand(gTool.kind), DestPathTemp());
             break;
         case PdfToolKind::DeletePages:
         case PdfToolKind::ExtractPages:
             col->Child(ToolPagesLine(cx, gTool.kind != PdfToolKind::DeletePages));
             nLines++;
-            hint = PageRangeHint();
+            hint = PageRangeHintTemp();
             break;
         case PdfToolKind::Compress: {
             StrVec lines;

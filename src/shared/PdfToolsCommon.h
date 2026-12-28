@@ -18,7 +18,7 @@ void PlanPdfReplacements(EngineBase* base, EngineBase* revised, bool byIndex, bo
 bool PageRangeOk(Str s, int pageCount, bool isExtract, Vec<int>& pages);
 TempStr PageRangeCountTemp(Str s, int pageCount, bool isExtract);
 TempStr PageCountTextTemp(int nPages, int pageCount);
-Str PageRangeHint();
+TempStr PageRangeHintTemp();
 
 // Select by one-based grid position, including dimmed thumbnails. Return the
 // first selected index, or -1 and leave the selection alone on invalid input.
@@ -316,7 +316,7 @@ void FreePdfToolJob(PdfToolJob* job);
 int RunPdfToolJobNow(PdfToolJob* job);
 Str DocumentExportTitle(int cmdId);
 Str DocumentExportExt(int cmdId);
-Str DocumentExportHint(int cmdId, Str dest);
+TempStr DocumentExportHintTemp(int cmdId, Str dest);
 bool DocumentExportPathOk(int cmdId, Str dest);
 PdfToolJob* NewOfficeExportJob(WindowTab*, int cmdId, const Vec<int>& pages, Str dest);
 PdfToolJob* NewStampJob(EngineBase* engine, bool watermark, Str text, const Vec<int>& pages, int posIdx, Str destPath);

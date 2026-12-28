@@ -100,8 +100,14 @@ TempStr PageCountTextTemp(int nPages, int pageCount) {
     return fmt(Tr("%d of %d pages").s, nPages, pageCount);
 }
 
-Str PageRangeHint() {
-    return StrL("Ranges: 2, 5-7, 13-");
+TempStr PageRangeHintTemp() {
+    // Embed the example left-to-right, including its trailing hyphen. The
+    // Windows renderers ignore LRI/PDI here, so use LRE/PDF (#6785).
+    Str example = StrL("2, 5-7, 13-");
+    if (IsUIRtl()) {
+        example = str::JoinTemp(StrL("\u202A"), example, StrL("\u202C"));
+    }
+    return str::JoinTemp(Tr("Page range"), StrL(": "), example);
 }
 
 // "3,1-2,3,5-N" in the order given, including repeats. Dialogs can check
@@ -1215,12 +1221,12 @@ bool DocumentExportPathOk(int cmdId, Str dest) {
     return len(dest) && (cmdId == CmdExportMarkdown || str::EqI(path::GetExtTemp(dest), DocumentExportExt(cmdId)));
 }
 
-Str DocumentExportHint(int cmdId, Str dest) {
+TempStr DocumentExportHintTemp(int cmdId, Str dest) {
     if (!DocumentExportPathOk(cmdId, dest) && cmdId != CmdExportMarkdown) {
         if (cmdId == CmdExportJson) return Tr("Choose a .json file.");
         return cmdId == CmdExportWord ? Tr("Choose a .docx file.") : Tr("Choose an .xlsx file.");
     }
-    return cmdId == CmdExportExcel ? Tr("Exports detected tables only.") : PageRangeHint();
+    return cmdId == CmdExportExcel ? Tr("Exports detected tables only.") : PageRangeHintTemp();
 }
 
 struct OfficeExportJob : PdfToolJob {
@@ -1734,11 +1740,15 @@ Str PdfLayoutTitle(int cmdId) {
 void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
     field.label = label;
     field.text = text;
-    field.note = note;
+    // NG draws the note on every frame, after temporary strings have expired.
+    field.note = str::Dup(note);
     rows[n++] = &field;
 }
 
 PdfLayoutForm::~PdfLayoutForm() {
+    for (int i = 0; i < n; i++) {
+        str::Free(rows[i]->note);
+    }
     str::Free(report);
     str::Free(lastQuery);
     str::Free(lastRange);
@@ -1796,7 +1806,7 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         auto* win = tab->win;
         Add(query, Tr("Find"), FindEditTextTemp(win));
         if (cmd == CmdFindReplace) Add(replacement, Tr("Replace with"));
-        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHint());
+        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHintTemp());
         Add(matchMode, Tr("Match"));
         for (Str label : {Tr("Any case"), Tr("Match case"), Tr("Whole words"), Tr("Whole words, match case")})
             matchMode.choices.Append(label);
@@ -1853,7 +1863,7 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         unmatched.choices.Append(Tr("Append at the end"));
         return;
     }
-    Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHint());
+    Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHintTemp());
     if (cmd == CmdPdfAddMargins) {
         Add(left, Tr("Left"), StrL("18"), StrL("pt"));
         Add(top, Tr("Top"), StrL("18"), StrL("pt"));

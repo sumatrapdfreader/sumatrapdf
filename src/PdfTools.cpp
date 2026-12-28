@@ -755,7 +755,7 @@ bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
     TempStr noExt = path::GetPathNoExtTemp(srcPath);
     TempStr txtPath = str::JoinTemp(noExt, StrL(".txt"));
     AddFilesBlock(MakeUniqueFilePathTemp(txtPath), L"Text Files\0*.txt\0All Files\0*.*\0", L"txt");
-    AddFooter(Tr("Extract Text"), PageRangeHint());
+    AddFooter(Tr("Extract Text"), PageRangeHintTemp());
     FinishDialog(pagesEdit);
     pagesEdit->onTextChanged = MkMethod0<PdfPagesDialog, &PdfPagesDialog::UpdatePages>(this);
     UpdatePages();
@@ -763,7 +763,7 @@ bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
 }
 
 void PdfExtractTextDialog::JobEnded() {
-    hintText->SetText(PageRangeHint());
+    hintText->SetText(PageRangeHintTemp());
     UpdatePages();
 }
 
@@ -805,7 +805,7 @@ void DocumentExportDialog::Refresh() {
     if (!DocumentExportPathOk(cmdId, dest)) {
         SetActionEnabled(false);
     }
-    hintText->SetText(DocumentExportHint(cmdId, dest));
+    hintText->SetText(DocumentExportHintTemp(cmdId, dest));
     DoLayout();
 }
 
@@ -854,7 +854,7 @@ bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
     } else {
         AddFilesBlock(dest, L"Markdown Files\0*.md\0All Files\0*.*\0", L"md");
     }
-    AddFooter(Tr("Export"), DocumentExportHint(cmdId, dest));
+    AddFooter(Tr("Export"), DocumentExportHintTemp(cmdId, dest));
     FinishDialog(pagesEdit);
     auto refresh = MkMethod0<DocumentExportDialog, &DocumentExportDialog::Refresh>(this);
     pagesEdit->onTextChanged = refresh;
@@ -1149,7 +1149,7 @@ bool PdfDeletePageDialog::Create(MainWindow* w, WindowTab* tab, bool isExtractAr
     AddFilesBlock(destPath, L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
 
     Str actionText = isExtract ? Tr("Extract Pages") : Tr("Delete Pages");
-    AddFooter(actionText, PageRangeHint());
+    AddFooter(actionText, PageRangeHintTemp());
     onPreTranslate =
         MkMethod1<PdfDeletePageDialog, WindowBase::PreTranslateEvent*, &PdfDeletePageDialog::PreTranslate>(this);
     FinishDialog(pagesEdit);

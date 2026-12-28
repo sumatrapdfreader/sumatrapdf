@@ -2015,7 +2015,7 @@ bool MergeRangeWnd::Create(HWND owner) {
     edit = new Edit();
     edit->SetColors(fg, bg);
     edit->Create(editArgs);
-    EditSetCueText(edit, PageRangeHint());
+    EditSetCueText(edit, PageRangeHintTemp());
 
     auto* content = new VBox();
     content->alignCross = CrossAxisAlign::Stretch;
