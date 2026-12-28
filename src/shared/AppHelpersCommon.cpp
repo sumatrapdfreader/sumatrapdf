@@ -29,6 +29,7 @@
 #include "AppTools.h"
 #include "AnnotFilterToolbar.h"
 #include "FindBar.h"
+#include "SearchAndDDE.h"
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
 
@@ -281,18 +282,44 @@ Color PopupRuleColor() {
 // find UI the user has chosen (compact overlay or floating window)
 void ShowFindBar(MainWindow* win, bool focus) {
     using Mode = WindowTab::FindMode;
-    Mode mode = gSettings->searchUIFloating ? Mode::Floating : Mode::Compact;
+    Mode mode = gSettings->searchUISidebar    ? Mode::Sidebar
+                : gSettings->searchUIFloating ? Mode::Floating
+                                              : Mode::Compact;
     if (WindowTab* tab = win->CurrentTab()) {
         if (tab->findMode == Mode::Default) {
             tab->findMode = mode;
         }
         mode = tab->findMode;
     }
-    if (mode == Mode::Floating) {
+    if (mode == Mode::Floating || mode == Mode::Sidebar) {
         ShowFindWindow(win, focus);
         return;
     }
     ShowCompactBar(win, focus);
+}
+
+bool FindInSidebar(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    return tab && tab->findMode == WindowTab::FindMode::Sidebar;
+}
+
+void DockFindOnLeft(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || !win->ctrl) {
+        return;
+    }
+    TempStr term = FindEditTextTemp(win);
+    if (IsFindUIVisible(win)) {
+        HideFindBar(win);
+    }
+    tab->findMode = WindowTab::FindMode::Sidebar;
+    gSettings->searchUISidebar = true;
+    ScheduleSaveSettings();
+    ShowFindBar(win);
+    FindEditSetText(win, term);
+    if (len(term) > 0) {
+        OnFindBarTextChanged(win);
+    }
 }
 
 void SwitchFindUI(MainWindow* win) {
@@ -301,6 +328,7 @@ void SwitchFindUI(MainWindow* win) {
     if (WindowTab* tab = win->CurrentTab()) {
         tab->findMode = floating ? WindowTab::FindMode::Floating : WindowTab::FindMode::Compact;
     }
+    gSettings->searchUISidebar = false;
     gSettings->searchUIFloating = floating;
     ScheduleSaveSettings();
     ShowFindBar(win);

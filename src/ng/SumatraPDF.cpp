@@ -7493,6 +7493,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             ShowFindInFiles(win);
             break;
 
+        case CmdFindSidebar:
+            DockFindOnLeft(win);
+            break;
         case CmdFindHistory:
         case CmdFindFirst:
             // orig: Ctrl+F on the start page filters the file list instead

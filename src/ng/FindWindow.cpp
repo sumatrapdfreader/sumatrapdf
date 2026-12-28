@@ -471,7 +471,9 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     w->visible = true;
     w->wantFocus = focus;
     w->wantSelectAll = focus;
-    FindWindowOpenToolWindow(win);
+    if (!FindInSidebar(win)) {
+        FindWindowOpenToolWindow(win);
+    }
     if (!focus && w->tw) {
         AppShellFocusFrame(win);
     }
@@ -920,7 +922,7 @@ gp::El* FindWindowBuild(MainWindow* win, gp::Ctx* cx) {
     if (!w || !w->visible || w->tw) {
         return nullptr;
     }
-    return FindWindowContentEl(win, cx, false);
+    return FindWindowContentEl(win, cx, FindInSidebar(win));
 }
 
 // the find window's content: a card floating in the frame, or what fills a
@@ -1007,7 +1009,12 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     }
     ui->ddHistory.TakeComboPicked();
     FindWindowApplyDpi(win);
-    header->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
+    auto* inputRow = header;
+    if (FindInSidebar(win)) {
+        inputRow = gp::Div(cx->a)->FlexRowDir(cx->app)->W(gp::kFill)->Shrink0();
+        card->Child(inputRow);
+    }
+    inputRow->Child(gp::Div(cx->a)->Flex1()->MinW(0)->Child(
         ui->ddHistory.BuildCombo(cx, StrL("find-win-edit"), edit, gp::kFill, false, 0, (float)ui->editFontPx)));
     header->Child(gp::Div(cx->a)
                       ->W(FindStatusSlotDx(w->statusTotalHits, w->statusCapped))
@@ -1029,7 +1036,7 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     }
     header->Child(
         WinButton(w, cx, StrL("find-win-pin"), gp::IconName::Minimize, {}, Tr("Find"), kFindWinPinCmdId, true));
-    if (!ownWindow) {
+    if (!ownWindow || FindInSidebar(win)) {
         // in a window of its own the caption has the close box
         header->Child(
             WinButton(w, cx, StrL("find-win-close"), gp::IconName::Close, {}, Tr("Close"), kFindWinCloseCmdId, false));

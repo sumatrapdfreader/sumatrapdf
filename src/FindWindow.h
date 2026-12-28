@@ -6,6 +6,7 @@ struct FindWindowWnd;
 struct DropDown;
 
 FindWindowWnd* CreateFindWindow(MainWindow* win);
+HWND FindSidebarHwnd(MainWindow* win);
 void DeleteFindWindow(MainWindow* win);
 void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages);
 void ShowFindWindow(MainWindow* win, bool focus = true);

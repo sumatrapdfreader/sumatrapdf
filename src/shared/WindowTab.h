@@ -147,6 +147,7 @@ struct WindowTab {
         Default,
         Compact,
         Floating,
+        Sidebar,
     };
     enum class LoadState {
         None,

@@ -872,7 +872,8 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         return CommandVisibility::Hide;
     }
     // search has nothing to scan; the item stays, greyed, as in the Go To menu
-    if ((cmdId == CmdFindFirst || cmdId == CmdFindHistory) && imageWithoutText && !ctx.ocrSearchEnabled) {
+    if ((cmdId == CmdFindFirst || cmdId == CmdFindSidebar || cmdId == CmdFindHistory) && imageWithoutText &&
+        !ctx.ocrSearchEnabled) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
 

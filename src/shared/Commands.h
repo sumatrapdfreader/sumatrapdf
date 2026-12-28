@@ -510,8 +510,9 @@ enum {
     CmdFindToggleWildcards = 706,
     CmdInkHighlighter = 707,
     CmdToggleInkHighlight = 708,
+    CmdFindSidebar = 709,
 
-    CmdLast = 708,
+    CmdLast = 709,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

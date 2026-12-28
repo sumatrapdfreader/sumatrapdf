@@ -79,7 +79,8 @@ struct FindWindowWnd : WindowBase {
     Padding* rootPadding = nullptr;
     int layoutDpi = 96;
     // prev / next / match-case / match-whole-word / unpin(dock)
-    VirtIconButton* btns[6]{};
+    bool docked = false;
+    VirtIconButton* btns[7]{};
     VirtListBox* results = nullptr;
     StrVec filterWords; // search term(s) to highlight in snippets
     Vec<u8> hlScratch;  // reused highlight mask for DrawMaybeHighlightedText
@@ -160,6 +161,8 @@ static TempStr FindWindowButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Use Wildcards"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
+        case kFindWinCloseCmdId:
+            return Tr("Close");
         case kFindWinPinCmdId:
             return Tr("Dock to toolbar");
     }
@@ -174,14 +177,15 @@ FindWindowWnd::~FindWindowWnd() {
 // theme and size
 // the window's buttons, in order; btns[], the icons and these must line up
 constexpr int kFindWinBtnCmds[] = {
-    CmdFindPrev,     CmdFindNext, CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
-    kFindWinPinCmdId};
+    CmdFindPrev,      CmdFindNext,       CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
+    kFindWinPinCmdId, kFindWinCloseCmdId};
 constexpr int kFindWinBtnCount = dimof(kFindWinBtnCmds);
 static_assert(dimof(FindWindowWnd::btns) == kFindWinBtnCount);
 
 void FindWindowWnd::UpdateButtonIcons(int dpi) {
     static const char* icons[] = {gIconChevronUp,      gIconChevronDown, gIconMatchCase,
-                                  gIconMatchWholeWord, gIconWildcards,   gIconArrowsDiagonalMinimize};
+                                  gIconMatchWholeWord, gIconWildcards,   gIconArrowsDiagonalMinimize,
+                                  gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -208,6 +212,9 @@ void FindWindowWnd::CreateButtons() {
     for (int i = 0; i < kFindWinBtnCount; i++) {
         auto* b = new VirtIconButton();
         b->id = cmds[i];
+        if (cmds[i] == kFindWinCloseCmdId) {
+            b->SetIsVisible(docked);
+        }
         if (cmds[i] == CmdFindToggleWildcards) {
             b->SetIsVisible(win->AsFixed() != nullptr);
         }
@@ -237,6 +244,7 @@ static Rect FindWindowPlacementRect(MainWindow* win) {
 
 bool FindWindowWnd::Create(MainWindow* mainWin) {
     win = mainWin;
+    docked = FindInSidebar(win);
 
     auto colBg = ThemeWindowControlBackgroundColor();
     auto colTxt = ThemeWindowTextColor();
@@ -253,13 +261,20 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         args.exStyle = WS_EX_TOOLWINDOW; // small caption, off the taskbar
         args.isRtl = IsUIRtl();
         args.pos = FindWindowPlacementRect(win);
+        if (docked) {
+            args.parent = win->hwndFrame;
+            args.style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_BORDER;
+            args.exStyle = 0;
+            args.pos = Rect(0, 0, DpiScale(360), DpiScale(400));
+        }
         CreateCustom(args);
     }
     if (!hwnd) {
         return false;
     }
-    // owned by the frame so it groups/minimizes with it but isn't a child
-    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)win->hwndFrame);
+    if (!docked) {
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, (LONG_PTR)win->hwndFrame);
+    }
     SetColors(colTxt, colBg);
     DarkModeApplyToTitleBar(hwnd);
 
@@ -694,7 +709,7 @@ void FindWindowWnd::UpdatePagesLabel() {
 }
 
 void FindWindowWnd::SavePos() {
-    if (!HwndIsVisible(hwnd)) {
+    if (docked || !HwndIsVisible(hwnd)) {
         return;
     }
     SaveFindWindowPos(win, HwndWindowRect(hwnd));
@@ -868,6 +883,9 @@ void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
         case CmdFindToggleWildcards:
             FindToggleWildcards(win);
             break;
+        case kFindWinCloseCmdId:
+            HideFindWindow(win);
+            break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win); // dock back to the compact toolbar bar
             break;
@@ -932,6 +950,11 @@ void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages) {
     }
 }
 
+HWND FindSidebarHwnd(MainWindow* win) {
+    auto* w = win->findWindow;
+    return w && w->docked && (GetWindowLongW(w->hwnd, GWL_STYLE) & WS_VISIBLE) ? w->hwnd : nullptr;
+}
+
 void ShowFindWindow(MainWindow* win, bool focus) {
     // hiding the bar aborts a running search or count (e.g. -search); restart below
     bool wasFinding = win->findThread != nullptr;
@@ -943,6 +966,13 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     // CLI -search writes the term into the hidden compact bar; without this the
     // floating window opens with a blank box and empty result rows (#6055).
     TempStr term = CurrentFindTermTemp(win);
+    // Recreate only when crossing between an owned popup and a frame child.
+    bool rehost = win->findWindow && win->findWindow->docked != FindInSidebar(win);
+    TempStr pages{};
+    if (rehost) {
+        pages = win->findWindow->editPages->GetTextTemp();
+        DeleteFindWindow(win);
+    }
     if (!win->findWindow) {
         win->findWindow = CreateFindWindow(win);
     }
@@ -952,6 +982,9 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     FindWindowWnd* w = win->findWindow;
     win->findEdit = w->edit; // make this the active find edit
     win->findPagesEdit = w->editPages;
+    if (rehost) {
+        SetTabFindWindowInputs(win, term, pages);
+    }
     if (len(term) > 0 && CbGetTextLen(win->findEdit) == 0) {
         w->suppressTextChanged = true;
         win->findEdit->SetText(term);
@@ -961,13 +994,18 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     FindWindowSetMatchCaseChecked(win, win->findMatchCase);
     FindWindowSetMatchWholeWordChecked(win, win->findMatchWholeWord);
     FindWindowSetWildcardsChecked(win, win->findWildcards);
-    PositionFindWindow(w);
+    if (!w->docked) {
+        PositionFindWindow(w);
+    }
     // Hidden-window DPI queries keep the caller's scale; use the monitor we
     // actually placed the window on (issue #5998).
     Rect wr = HwndWindowRect(w->hwnd);
     w->UpdateDpi(DpiGetForPoint(wr.x + (wr.dx / 2), wr.y + (wr.dy / 2)));
     w->Layout();
     ShowWindow(w->hwnd, focus ? SW_SHOW : SW_SHOWNOACTIVATE);
+    if (w->docked) {
+        ScheduleUiUpdate(win, kUiForceRelayout);
+    }
     if (focus) {
         win->findEdit->SetFocus();
         CbEditSelectAll(win->findEdit);
@@ -1017,6 +1055,9 @@ void HideFindWindow(MainWindow* win, bool switchingTab) {
     }
     AbortFinding(win, true);
     ShowWindow(win->findWindow->hwnd, SW_HIDE);
+    if (win->findWindow->docked) {
+        ScheduleUiUpdate(win, kUiForceRelayout);
+    }
     HwndSetFocus(win->hwndFrame);
     ScheduleRepaint(win, 0);
 }

@@ -522,6 +522,7 @@ const commandsRaw = [
     "CmdFindToggleWildcards", "Find: Toggle Wildcards",
     "CmdInkHighlighter", "Freehand Highlighter",
     "CmdToggleInkHighlight", "Toggle Ink Highlight",
+    "CmdFindSidebar", "Dock Find on Left",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

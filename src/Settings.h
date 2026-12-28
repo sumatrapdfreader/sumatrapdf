@@ -1527,6 +1527,9 @@ struct Settings {
     // legacy bool for toolbar, only read from a settings file without
     // Toolbar (internal; use Toolbar instead)
     bool showToolbar;
+    // Open Find with the results docked to the left of the document. Takes
+    // precedence over SearchUIFloating. Each tab remembers its own choice.
+    bool searchUISidebar;
     // If true, Find opens in a floating window with a results list by
     // default. Each tab remembers its own choice.
     bool searchUIFloating;

@@ -462,6 +462,7 @@ void CollectToolCatalog(StrVecCP& rows, const AppCommandCtx& ctx) {
     for (int id : {CmdToggleEditPDF,
                    CmdToggleEditContent,
                    CmdFindFirst,
+                   CmdFindSidebar,
                    CmdFindInFiles,
                    CmdFindReplace,
                    CmdFindRedact,

@@ -562,6 +562,7 @@ struct MainWindow { // NOLINT(clang-analyzer-optin.performance.Padding)
     // favoritesTabPanel; shown instead of the canvas when the Favorites tab is
     // selected
     HwndSlot* favoritesTabSlot = nullptr;
+    HwndSlot* findSidebarSlot = nullptr;
     HwndSlot* canvasSlot = nullptr;
     HwndSlot* aiChatSlot = nullptr;
     HwndSlot* tabsSlot = nullptr;

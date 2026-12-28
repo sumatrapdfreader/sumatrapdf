@@ -2884,6 +2884,7 @@ static void CreateFrameLayout(MainWindow* win) {
     win->sidebarMiddleSlot = new HwndSlot();
     win->sidebarBottomSlot = new HwndSlot();
     win->favoritesTabSlot = new HwndSlot();
+    win->findSidebarSlot = new HwndSlot();
     win->canvasSlot = new HwndSlot();
     win->aiChatSlot = new HwndSlot();
     win->tabsSlot = new HwndSlot();
@@ -2922,6 +2923,7 @@ static void CreateFrameLayout(MainWindow* win) {
     row->alignCross = CrossAxisAlign::Stretch;
     row->AddChild(sidebar);
     row->AddChild(win->sidebarSplitter);
+    row->AddChild(win->findSidebarSlot);
     row->AddChild(content, 1);
     row->AddChild(win->aiChatSplitter);
     row->AddChild(win->aiChatSlot);
@@ -7760,6 +7762,11 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     SetVis(win->pageInfoBarSlot, infoBarRow);
     win->pageInfoBarSlot->dy = infoBarDy;
 
+    HWND findSidebar = FindSidebarHwnd(win);
+    SetVis(win->findSidebarSlot, findSidebar != nullptr);
+    int findDx = findSidebar ? std::min(DpiScale(360), bodyDx / 2) : 0;
+    win->findSidebarSlot->dx = findDx;
+    bodyDx -= findDx;
     int sidebarDxApplied = 0;
     if (sidebarVisible) {
         if (sidebarDx > 0) {
@@ -7779,7 +7786,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
         int maxSidebarDx = std::max(kSidebarMinDx, bodyDx - kMinDocCanvasDx);
         sidebarDxApplied = limitValue(sidebarDxApplied, kSidebarMinDx, maxSidebarDx);
         // A temporary squeeze by the tab column shouldn't change the saved sidebar width.
-        if (!showColumn || win->sidebarDx <= sidebarDxApplied) win->sidebarDx = sidebarDxApplied;
+        if ((!showColumn && !findSidebar) || win->sidebarDx <= sidebarDxApplied) win->sidebarDx = sidebarDxApplied;
     }
 
     int chromeDy = captionHeight + (showTabsBar ? tabHeight : 0) + menuBarDy + rebarDy + sigBarDy + infoBarDy;
@@ -7864,6 +7871,7 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     BindSlot(win->sidebarBottomSlot, bottomHwnd, &dh, layBottom);
     BindSlot(win->favoritesTabSlot, win->favoritesTabPanel->hwnd, &dh, favAsTab);
     bool splitChanged = curState.splitVisible || (win->hwndSplit && HwndIsVisible(win->hwndSplit));
+    BindSlot(win->findSidebarSlot, findSidebar, &dh, findSidebar != nullptr);
     BindSlot(win->canvasSlot, win->hwndCanvas, &dh, !discardCanvasBits && !splitChanged);
     BindSlot(win->aiChatSlot, win->hwndAiChatBox, &dh, aiChatVisible);
 
@@ -7873,11 +7881,12 @@ static bool RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
         Rect bounds = LayoutSplitCanvas(win, win->canvasSlot->lastBounds);
         dh.MoveWindowNoCopyBits(win->hwndCanvas, bounds);
     }
-    HwndSlot* chromeSlots[] = {
-        win->tabColumnSlot,     win->tabsSlot,          win->menuSlot,          win->toolbarTopSlot,
-        win->toolbarBottomSlot, win->capMenuSlot,       win->capTabsRow1,       win->capTabsRow2,
-        win->sidebarTopSlot,    win->sidebarMiddleSlot, win->sidebarBottomSlot, win->favoritesTabSlot,
-        win->canvasSlot,        win->aiChatSlot,        win->sigBarSlot,        win->pageInfoBarSlot};
+    HwndSlot* chromeSlots[] = {win->tabColumnSlot,     win->tabsSlot,          win->menuSlot,
+                               win->toolbarTopSlot,    win->toolbarBottomSlot, win->capMenuSlot,
+                               win->capTabsRow1,       win->capTabsRow2,       win->sidebarTopSlot,
+                               win->sidebarMiddleSlot, win->sidebarBottomSlot, win->favoritesTabSlot,
+                               win->findSidebarSlot,   win->canvasSlot,        win->aiChatSlot,
+                               win->sigBarSlot,        win->pageInfoBarSlot};
     for (HwndSlot* s : chromeSlots) {
         ClearSlotDefer(s);
     }
@@ -12332,6 +12341,9 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowFindInFiles(win);
             break;
 
+        case CmdFindSidebar:
+            DockFindOnLeft(win);
+            break;
         case CmdFindHistory:
         case CmdFindFirst:
             if (win->IsCurrentTabAbout()) {

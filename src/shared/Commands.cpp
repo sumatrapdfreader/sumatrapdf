@@ -517,6 +517,7 @@ const CommandInfo gCommands[] = {
     {CmdFindToggleWildcards, "CmdFindToggleWildcards\0", StrL("Find: Toggle Wildcards")},
     {CmdInkHighlighter, "CmdInkHighlighter\0", StrL("Freehand Highlighter")},
     {CmdToggleInkHighlight, "CmdToggleInkHighlight\0", StrL("Toggle Ink Highlight")},
+    {CmdFindSidebar, "CmdFindSidebar\0", StrL("Dock Find on Left")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

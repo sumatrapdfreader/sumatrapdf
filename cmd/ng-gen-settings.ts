@@ -1976,6 +1976,12 @@ const globalPrefs: Field[] = [
       "share this list. Search history is never saved to disk",
   ).ver("3.7"),
   field(
+    "SearchUISidebar",
+    Bool,
+    false,
+    "Open Find with the results docked to the left of the document. Takes precedence over SearchUIFloating. Each tab remembers its own choice.",
+  ).ver("3.7"),
+  field(
     "SearchUIFloating",
     Bool,
     false,
@@ -3002,6 +3008,7 @@ const globalPrefsLayout = [
   "ShowChaptersInEbooks",
   "ShowTips",
   "ShowToolbar",
+  "SearchUISidebar",
   "SearchUIFloating",
   "ShowFavorites",
   "ShowSidebarMiddle",

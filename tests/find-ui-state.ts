@@ -118,6 +118,31 @@ export async function testit(): Promise<void> {
     if (state.firstTextLen !== "stale-term".length) {
       throw new Error(`find-ui-state: hidden term was lost during theme recreation: ${state.raw.trim()}`);
     }
+    sendCommandSync(frame, cmdId("CmdFindSidebar"));
+    state = await findUiRequest(client, "state");
+    if (!state.raw.includes("sidebar=1") || state.firstTextLen !== "stale-term".length) {
+      throw new Error("find-ui-state: docking lost term or panel " + state.raw);
+    }
+    await findUiRequest(client, "type:zlib");
+    const deadline = Date.now() + 8000;
+    do {
+      await Bun.sleep(50);
+      state = await findUiRequest(client, "state");
+    } while (Date.now() < deadline && !/matches=[1-9]/.test(state.raw));
+    if (!/matches=[1-9]/.test(state.raw)) {
+      throw new Error("find-ui-state: docked search returned no matches " + state.raw);
+    }
+    await findUiRequest(client, "hide-first");
+    state = await findUiRequest(client, "show-all");
+    if (!state.raw.includes("sidebar=1") || state.compact !== 1) {
+      throw new Error("find-ui-state: docking changed another window or was forgotten " + state.raw);
+    }
+    expectState(await findUiRequest(client, "toggle-first"), 0, 2, 0);
+    state = await findUiRequest(client, "toggle-first");
+    expectState(state, 1, 1, 1);
+    if (!state.raw.includes("sidebar=0") || state.firstTextLen !== "zlib".length) {
+      throw new Error("find-ui-state: unable to return to floating Find " + state.raw);
+    }
     console.log("find-ui-state: OK");
   } finally {
     client.close();
