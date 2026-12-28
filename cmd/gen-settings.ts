@@ -467,6 +467,13 @@ const fileTime: Field[] = [
 
 const printerDefaults: Field[] = [
   field(
+    "PrinterName",
+    Str,
+    null,
+    "Printer to select in the classic Windows print dialog. Enter its full Windows name. " +
+      "If unavailable, the Windows default is used. Leave blank to remember the last printer used during this session.",
+  ).ver("3.7"),
+  field(
     "PrintScale",
     Str,
     "shrink",

@@ -1855,26 +1855,32 @@ static void PrintCurrentFileCont(MainWindow* win, bool waitForCompletion, bool s
 
     PrintData* pd = nullptr;
     DEVMODE* devMode = nullptr;
-    // restore remembered settings
+    // A configured printer takes priority over the last job. Open it each
+    // time so a printer removed during this session falls back to Windows.
+    Str preferred = gSettings->printerDefaults.printerName;
     TempStr devModePrinter;
-    if (defaultDevMode) {
+    if (defaultDevMode && !len(preferred)) {
         DEVMODE* p = defaultDevMode.Get();
         pdex.hDevMode = GlobalMemDup(p, p->dmSize + p->dmDriverExtra);
         devModePrinter = gDefaultDevModePrinter;
     }
 
-    // Always hand PrintDlgEx a DEVMODE: seed one from the default printer when
-    // there's no remembered one. This also seeds the Collate checkbox from the
-    // PrinterDefaults.Collate setting (issue #1558). Crucially, starting from a
-    // null hDevMode/hDevNames makes PrintDlgEx GlobalLock a null handle
-    // internally, which crashes under ASan's GlobalLock interceptor.
+    // Always seed the dialog with a DEVMODE when possible. This also seeds
+    // Collate (#1558) and avoids GlobalLock(nullptr) inside PrintDlgEx under ASan.
     if (!pdex.hDevMode) {
-        TempStr defName = GetDefaultPrinterNameTemp();
-        Printer* seed = defName ? NewPrinter(defName) : nullptr;
+        TempStr name = preferred;
+        Printer* seed = len(name) ? NewPrinter(name) : nullptr;
+        if (!seed) {
+            name = GetDefaultPrinterNameTemp();
+            seed = len(name) ? NewPrinter(name) : nullptr;
+        }
         if (seed && seed->devMode) {
-            auto* p = seed->devMode;
+            DEVMODE* p = seed->devMode;
+            if (defaultDevMode && str::EqI(name, gDefaultDevModePrinter)) {
+                p = defaultDevMode.Get();
+            }
             pdex.hDevMode = GlobalMemDup(p, p->dmSize + p->dmDriverExtra);
-            devModePrinter = defName;
+            devModePrinter = name;
         }
         delete seed;
     }

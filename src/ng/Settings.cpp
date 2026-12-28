@@ -554,6 +554,7 @@ static const char* gEnumPrinterDefaultsPrintScale[] = {"shrink", "fit", "none", 
 static const char* gEnumPrinterDefaultsCollate[] = {"default", "collate", "nocollate", nullptr};
 static const char* gEnumPrinterDefaultsPageAlign[] = {"center", "top", "topleft", nullptr};
 static const FieldInfo gPrinterDefaultsFields[] = {
+    {offsetof(PrinterDefaults, printerName), SettingType::String, 0},
     {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t)"shrink", false, false,
      gEnumPrinterDefaultsPrintScale, nullptr},
     {offsetof(PrinterDefaults, collate), SettingType::String, (intptr_t)"default", false, false,
@@ -567,16 +568,18 @@ static const StructInfo gPrinterDefaultsInfo = {
     sizeof(PrinterDefaults),
     (u16)dimof(gPrinterDefaultsFields),
     gPrinterDefaultsFields,
-    "PrintScale\0Collate\0PrintDpi\0AutoRotate\0PageAlign",
-    "Use shrink to reduce oversized pages, fit to enlarge or reduce pages to the printable area, or none to print at "
-    "actual size.\0Order of multiple copies. collate prints complete sets, nocollate groups copies of each page, and "
-    "default uses the printer setting.\0resolution to assume for the document when printing at original size (e.g. 300 "
-    "for a 300 dpi scan whose file doesn't say); 0 uses the resolution recorded in the file\0default for the Print "
-    "dialog's Rotate wide pages to fit the paper: if true, a page wider than it is tall is turned 90° to fill the "
-    "paper\0where a page smaller than the paper is printed: centered, at the top (centered horizontally) or in the top "
-    "left corner. Not used when PrintScale is none",
+    "PrinterName\0PrintScale\0Collate\0PrintDpi\0AutoRotate\0PageAlign",
+    "Printer to select in the classic Windows print dialog. Enter its full Windows name. If unavailable, the Windows "
+    "default is used. Leave blank to remember the last printer used during this session.\0Use shrink to reduce "
+    "oversized pages, fit to enlarge or reduce pages to the printable area, or none to print at actual size.\0Order of "
+    "multiple copies. collate prints complete sets, nocollate groups copies of each page, and default uses the printer "
+    "setting.\0resolution to assume for the document when printing at original size (e.g. 300 for a 300 dpi scan whose "
+    "file doesn't say); 0 uses the resolution recorded in the file\0default for the Print dialog's Rotate wide pages "
+    "to fit the paper: if true, a page wider than it is tall is turned 90° to fill the paper\0where a page smaller "
+    "than the paper is printed: centered, at the top (centered horizontally) or in the top left corner. Not used when "
+    "PrintScale is none",
     false};
-static_assert(dimof(gPrinterDefaultsFields) == 5);
+static_assert(dimof(gPrinterDefaultsFields) == 6);
 
 static const char* gEnumFullscreenToolbar[] = {"", "show", "hide", "overlay", nullptr};
 static const char* gEnumFullscreenDisplayMode[] = {

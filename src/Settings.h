@@ -509,6 +509,10 @@ struct ChmUI {
 
 // these override the default settings in the Print dialog
 struct PrinterDefaults {
+    // Printer to select in the classic Windows print dialog. Enter its
+    // full Windows name. If unavailable, the Windows default is used.
+    // Leave blank to remember the last printer used during this session.
+    Str printerName;
     // Use shrink to reduce oversized pages, fit to enlarge or reduce pages
     // to the printable area, or none to print at actual size.
     Str printScale;

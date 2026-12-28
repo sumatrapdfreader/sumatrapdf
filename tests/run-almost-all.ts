@@ -614,6 +614,7 @@ import { testit as chapterNav } from "./chapter-nav.ts";
 import { testit as mouseButtonShortcuts } from "./mouse-button-shortcuts.ts";
 import { testit as issue6572 } from "./issue-6572.ts";
 import { testit as issue6575 } from "./issue-6575.ts";
+import { testit as printPreferredPrinter } from "./print-preferred-printer.ts";
 import { testit as printDialogMultiFile } from "./print-dialog-multi-file.ts";
 import { testit as issue6259 } from "./issue-6259.ts";
 import { testit as fullscreenSessionRestore } from "./fullscreen-session-restore.ts";
@@ -1446,6 +1447,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("issue-6500"),
   parallelTest("font-download"),
   parallelTest("font-system-substitutes"),
+  ["print-preferred-printer", printPreferredPrinter],
   ["print-dialog-multi-file", printDialogMultiFile],
   ["fullscreen-session-restore", fullscreenSessionRestore],
   ["stamp-edit-toolbar-name", stampEditToolbarName],
