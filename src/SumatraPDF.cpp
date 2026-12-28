@@ -230,7 +230,7 @@ HBITMAP gBitmapReloadingCue;
 RenderCache* gRenderCache;
 HCURSOR gCursorDrag;
 
-// set after mouse shortcuts involving the Alt key (so that the menu bar isn't activated)
+// Suppress the menu on Alt release after a mouse or tab shortcut.
 bool gSupressNextAltMenuTrigger = false;
 
 static bool gCrashOnOpen = false;
@@ -9448,20 +9448,6 @@ static void FrameOnChar(MainWindow* win, WPARAM key, LPARAM info = 0) {
     }
 }
 
-static bool FrameOnSysChar(MainWindow* win, WPARAM key) {
-    // use Alt+1 to Alt+8 for selecting the first 8 tabs and Alt+9 for the last tab
-    if (SettingsUseTabs() && win->TabCount() > 0 && ('1' <= key && key <= '9')) {
-        TabsSelect(win, key < '9' ? (int)(key - '1') : win->TabCount() - 1);
-        return true;
-    }
-    // Alt + Space opens a sys menu
-    if (key == ' ') {
-        OpenSystemMenu(win);
-        return true;
-    }
-    return false;
-}
-
 static void OnTabColumnResize(VirtSplitter::MoveEvent* ev) {
     if (IsSettingEnforced(&gSettings->verticalTabsWidth)) {
         ev->resizeAllowed = false;
@@ -15355,6 +15341,9 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             break;
 
         case WM_SYSKEYDOWN:
+            if (wp == VK_MENU && !(lp & (1L << 30))) {
+                gSupressNextAltMenuTrigger = false;
+            }
             // Windows hides the underlines of access keys until the keyboard is
             // used. A native menu bar shows them on Alt by itself, the toolbar
             // used as one with tabs has to be told (#6705).
@@ -15364,9 +15353,6 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_SYSKEYUP: {
-            // pressing and releasing the Alt key focuses the menu even if
-            // the wheel has been used for scrolling horizontally, so we
-            // have to suppress that effect explicitly in this situation
             LRESULT keyRes = 0;
             if (VK_MENU == wp && gSupressNextAltMenuTrigger) {
                 gSupressNextAltMenuTrigger = false;
@@ -15392,7 +15378,8 @@ static LRESULT CALLBACK WndProcSumatraFrame(HWND hwnd, UINT msg, WPARAM wp, LPAR
             return DefWindowProc(hwnd, msg, wp, lp);
 
         case WM_SYSCHAR:
-            if (win && FrameOnSysChar(win, wp)) {
+            if (win && wp == ' ') {
+                OpenSystemMenu(win);
                 return 0;
             }
             return DefWindowProc(hwnd, msg, wp, lp);
@@ -16374,6 +16361,16 @@ static bool MaybeTranslateAccelerator(MSG& msg) {
     }
     if (TranslateAcceleratorW(hwndAccel, accels, &msg)) {
         return true;
+    }
+    // Let custom shortcuts win, then handle Alt+digits before TranslateMessage
+    // turns the key into a menu mnemonic (e.g. '&' for 1 on French AZERTY).
+    // Bit 29 means Alt is down. Ctrl+Alt can be AltGr.
+    if (msg.message == WM_SYSKEYDOWN && (msg.lParam & (1L << 29)) && !IsCtrlPressed()) {
+        MainWindow* win = FindMainWindowByHwnd(hwndAccel);
+        if (win && hwndAccel == win->hwndFrame && TabsOnAltDigit(win, (int)msg.wParam)) {
+            gSupressNextAltMenuTrigger = true;
+            return true;
+        }
     }
     if (isChordKey) {
         gIgnoreRepeatKey = 0;

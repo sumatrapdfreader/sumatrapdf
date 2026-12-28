@@ -1312,19 +1312,25 @@ export function postKeyWithModifier(hwnd: number, vk: number, modVk: number): ()
     macPostKeyWithModifier(vk, modVk);
     return () => {};
   }
+  const release = holdModifiers(hwnd, modVk);
+  user32.symbols.PostMessageW(hwnd, WM_KEYDOWN, vk, 1);
+  return release;
+}
+
+// Windows only. Keep the modifiers down while posting a system key or chord.
+export function holdModifiers(hwnd: number, ...mods: number[]): () => void {
   const appThread = user32.symbols.GetWindowThreadProcessId(hwnd, null);
   const ourThread = kernel32.symbols.GetCurrentThreadId();
   if (!user32.symbols.AttachThreadInput(ourThread, appThread, true)) {
-    throw new Error("postKeyWithModifier: AttachThreadInput failed");
+    throw new Error("holdModifiers: AttachThreadInput failed");
   }
   const keys = new Uint8Array(256);
   const setMod = (down: boolean) => {
     user32.symbols.GetKeyboardState(ptr(keys));
-    keys[modVk] = down ? kKeyDown : 0;
+    for (const mod of mods) keys[mod] = down ? kKeyDown : 0;
     user32.symbols.SetKeyboardState(ptr(keys));
   };
   setMod(true);
-  user32.symbols.PostMessageW(hwnd, WM_KEYDOWN, vk, 1);
   return () => {
     setMod(false);
     user32.symbols.AttachThreadInput(ourThread, appThread, false);

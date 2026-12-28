@@ -39,6 +39,20 @@
 #include "gui/TabsUI.h"
 #endif
 
+// Match the top-row virtual keys, including on layouts where typing a digit
+// requires Shift. Leave the numeric keypad for Windows Alt codes.
+bool TabsOnAltDigit(MainWindow* win, int vk) {
+    if (vk < '1' || vk > '9' || !SettingsUseTabs() || win->TabCount() == 0) {
+        return false;
+    }
+    int idx = vk == '9' ? win->TabCount() - 1 : vk - '1';
+    // Consume a missing number too, without activating the menu or tab 1.
+    if (idx < win->TabCount()) {
+        TabsSelect(win, idx);
+    }
+    return true;
+}
+
 bool UseVerticalTabs() {
     return gSettings && gSettings->verticalTabs && SettingsUseTabs();
 }

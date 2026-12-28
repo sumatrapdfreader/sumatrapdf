@@ -3723,8 +3723,9 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
         gp::Notify(cx);
         return;
     }
-    // orig's FrameOnSysChar: Alt + 1..9 select a tab
-    if (ev->alt && !ev->ctrl && FrameOnSysChar(win, (int)ev->vk)) {
+    // Leave custom Alt+digit shortcuts to the keymap.
+    if (ev->alt && !ev->ctrl && !ev->platform && AcceleratorCmd((u16)ev->vk, false, ev->shift, true) == 0 &&
+        TabsOnAltDigit(win, (int)ev->vk)) {
         mut->propagate = false;
         gp::Notify(cx);
         return;

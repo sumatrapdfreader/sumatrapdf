@@ -5873,7 +5873,7 @@ void ExitFullScreen(MainWindow* win) {
     win->RedrawAll(true);
 }
 
-// --- orig's FrameOnKeydown / FrameOnChar / FrameOnSysChar: the keys that are
+// --- orig's FrameOnKeydown / FrameOnChar: the keys that are
 // not accelerators. ng: the modifier state comes with the gpui key event
 // instead of GetKeyState()
 
@@ -6064,18 +6064,6 @@ bool FrameOnChar(MainWindow* win, u32 key, bool isShift) {
         case 'b':
             OnFrameKeyB(win, isShift);
             return true;
-    }
-    return false;
-}
-
-bool FrameOnSysChar(MainWindow* win, int key) {
-    // use Alt+1 to Alt+8 for selecting the first 8 tabs and Alt+9 for the last tab
-    if (gSettings->useTabs && ('1' <= key && key <= '9')) {
-        int idx = key < '9' ? (int)(key - '1') : win->TabCount() - 1;
-        if (idx >= 0 && idx < win->TabCount()) {
-            TabsSelect(win, idx);
-        }
-        return true;
     }
     return false;
 }

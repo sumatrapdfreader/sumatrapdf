@@ -26,6 +26,7 @@ WindowTab* AddTabToWindow(MainWindow* win, WindowTab* tab, bool deferUpdate = fa
 void TabsOnCloseWindow(MainWindow*);
 void TabsOnChangedDoc(MainWindow*);
 void TabsSelect(MainWindow* win, int tabIndex);
+bool TabsOnAltDigit(MainWindow* win, int vk);
 void GoToHomeTab(MainWindow*);
 void AddExtraHomeTab(MainWindow*);
 void AddStartupHomeTab(MainWindow*);
