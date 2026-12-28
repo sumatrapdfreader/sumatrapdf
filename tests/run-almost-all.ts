@@ -123,6 +123,7 @@ import { testit as issue6244 } from "./issue-6244.ts";
 import { testit as issue6246 } from "./issue-6246.ts";
 import { testit as issue6247 } from "./issue-6247.ts";
 import { testit as issue6250 } from "./issue-6250.ts";
+import { testit as citationHoverSize } from "./citation-hover-size.ts";
 import { testit as issue6252 } from "./issue-6252.ts";
 import { testit as issue6429 } from "./issue-6429.ts";
 import { testit as issue6431 } from "./issue-6431.ts";
@@ -981,6 +982,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6230", issue6230],
   ["issue-6360", issue6360],
   ["issue-5819", issue5819],
+  ["citation-hover-size", citationHoverSize],
   ["issue-6252", issue6252],
   ["ng-embedded", ngEmbedded],
   ["issue-5924", issue5924],

@@ -216,6 +216,7 @@ void RefHoverOnWheel(RefHoverState* s, EngineBase* engine, UINT msg, WPARAM wp, 
 
 void RefHoverHandlePopupClick(RefHoverState* s, IPageDestination* dest);
 void RefHoverOnTimer(RefHoverState* s, EngineBase* engine, float pageZoom);
+Size RefHoverPopupLimits();
 int RefHoverPopupWidthCap(RefHoverState* s, int minWidth);
 // a RefHoverWheelZoom anchor off the popup: zoom around the content's center
 const Point kRefHoverNoAnchor{-1, -1};

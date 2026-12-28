@@ -1159,8 +1159,10 @@ TempStr RefHoverResultTemp(Str action, int x, int y, int pageNo, int* exitCodeOu
         return fmt("OK visible=0");
     }
     auto& d = s->displayed;
-    return fmt("OK visible=1 hwnd=%d page=%d y=%d zoom=%d x=%d w=%d h=%d", (int)(INT_PTR)s->hwndPopup, d.destPage,
-               (int)d.region.y, (int)(d.userZoom * 100), (int)d.region.x, (int)d.region.dx, (int)d.region.dy);
+    Size popup = HwndClientRect(s->hwndPopup).Size();
+    return fmt("OK visible=1 hwnd=%d page=%d y=%d zoom=%d x=%d w=%d h=%d popup=%d,%d", (int)(INT_PTR)s->hwndPopup,
+               d.destPage, (int)d.region.y, (int)(d.userZoom * 100), (int)d.region.x, (int)d.region.dx,
+               (int)d.region.dy, popup.dx, popup.dy);
 }
 
 // The current document: from a temporary folder?, is the notification about

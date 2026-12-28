@@ -2283,6 +2283,18 @@ const globalPrefs: Field[] = [
       "milliseconds. Use a negative value to disable previews or 300 for a short delay.",
   ).ver("3.7"),
   field(
+    "CitationHoverMaxWidth",
+    Int,
+    0,
+    "Maximum width of citation previews in DPI-scaled pixels (64 to 8192). Use 0 for automatic sizing.",
+  ).ver("3.7"),
+  field(
+    "CitationHoverMaxHeight",
+    Int,
+    0,
+    "Maximum height of citation previews in DPI-scaled pixels (64 to 8192). Use 0 for automatic sizing.",
+  ).ver("3.7"),
+  field(
     "OfficeUseExternalConverter",
     Bool,
     false,
@@ -2924,6 +2936,8 @@ const globalPrefsLayout = [
   "ScrollLineAmount",
   "SaveMemory",
   "CitationHoverDelay",
+  "CitationHoverMaxWidth",
+  "CitationHoverMaxHeight",
   "ReadAloudSpeed",
   "ReadAloudSentenceColor",
   "ReadAloudWordColor",

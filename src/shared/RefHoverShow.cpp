@@ -5,10 +5,18 @@
 #include "gui/Dpi.h"
 
 #include "gui/UIModels.h"
+#include "Settings.h"
+#include "AppSettings.h"
 
 #include "DocController.h"
 #include "EngineBase.h"
 #include "RefHover.h"
+
+// Zero leaves that axis under automatic control.
+Size RefHoverPopupLimits() {
+    auto pixels = [](int v) { return v > 0 ? DpiScale(limitValue(v, 64, 8192)) : 0; };
+    return Size(pixels(gSettings->citationHoverMaxWidth), pixels(gSettings->citationHoverMaxHeight));
+}
 
 enum class MissingEntry {
     Empty,
@@ -214,6 +222,13 @@ void RefHoverOnTimer(RefHoverState* s, EngineBase* engine, float pageZoom) {
             int pageBased = s->pending.pageScreenRect.dy * 45 / 100;
             popupHCap = std::min(pageBased, popupHCap);
         }
+    }
+    Size limits = RefHoverPopupLimits();
+    if (limits.dx) {
+        popupWCap = limits.dx;
+    }
+    if (limits.dy) {
+        popupHCap = limits.dy;
     }
     int border = DpiScale(kRefHoverBorder);
     float availH = (float)(popupHCap - (2 * border));

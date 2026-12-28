@@ -68,6 +68,13 @@ void RefHoverShowPopup(RefHoverState* s, Point screenPt) {
     }
     int boundW = rightBound - leftBound;
     int boundH = bottomBound - topBound;
+    Size limits = RefHoverPopupLimits();
+    if (limits.dx) {
+        popupW = std::min(popupW, limits.dx);
+    }
+    if (limits.dy) {
+        popupH = std::min(popupH, limits.dy);
+    }
     popupW = std::min(popupW, boundW);
     popupH = std::min(popupH, boundH);
 

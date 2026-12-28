@@ -1317,6 +1317,12 @@ struct Settings {
     // its destination, in milliseconds. Use a negative value to disable
     // previews or 300 for a short delay.
     int citationHoverDelay;
+    // Maximum width of citation previews in DPI-scaled pixels (64 to
+    // 8192). Use 0 for automatic sizing.
+    int citationHoverMaxWidth;
+    // Maximum height of citation previews in DPI-scaled pixels (64 to
+    // 8192). Use 0 for automatic sizing.
+    int citationHoverMaxHeight;
     // Read Aloud playback speed from 0.5 to 3.5 times normal speed. Use 1
     // for normal speed.
     float readAloudSpeed;
