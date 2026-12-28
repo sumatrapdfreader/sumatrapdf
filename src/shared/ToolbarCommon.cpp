@@ -924,6 +924,8 @@ bool IsCmdAvailable(MainWindow* win, int cmdId, AppCommandCtx* ctx) {
         case CmdFindToggleMatchCase:
         case CmdFindToggleMatchWholeWord:
             return NeedsFindUI(win);
+        case CmdFindToggleWildcards:
+            return win->AsFixed() && NeedsFindUI(win);
         case CmdToggleReadAloud:
             // opt-in: the button and its drop-down only show if asked for
             return TtsIsAvailable() && gSettings->toolbarShowReadAloud;

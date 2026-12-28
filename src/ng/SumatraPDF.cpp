@@ -7504,6 +7504,9 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindToggleWildcards:
+            FindToggleWildcards(win);
+            break;
 
         case CmdFindNextSel:
             FindSelection(win, TextSearch::Direction::Forward);

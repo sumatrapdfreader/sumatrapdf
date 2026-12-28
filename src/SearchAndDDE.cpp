@@ -173,6 +173,7 @@ void FindSetToolbarBusy(MainWindow* win, bool busy) {
     SetToolbarButtonEnableState(win, CmdFindNext, !busy);
     SetToolbarButtonEnableState(win, CmdFindToggleMatchCase, !busy);
     SetToolbarButtonEnableState(win, CmdFindToggleMatchWholeWord, !busy);
+    SetToolbarButtonEnableState(win, CmdFindToggleWildcards, !busy && win->AsFixed());
 }
 
 void FindWindowDocChanged(MainWindow* win) {

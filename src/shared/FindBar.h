@@ -110,6 +110,7 @@ void StartPickedFindTerm(MainWindow* win, Str term);
 #endif
 void FindBarSetMatchCaseChecked(MainWindow* win, bool checked);
 void FindBarSetMatchWholeWordChecked(MainWindow* win, bool checked);
+void FindBarSetWildcardsChecked(MainWindow* win, bool checked);
 void FindBarSyncHistory(MainWindow* win);
 
 constexpr int kFindBarPadding = 6;

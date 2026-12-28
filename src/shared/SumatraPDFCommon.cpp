@@ -1920,6 +1920,9 @@ bool ToggleCmdState(MainWindow* win, CustomCommand* cmd, int cmdId, bool& on) {
         case CmdFindToggleMatchCase:
             on = win->findMatchCase;
             return true;
+        case CmdFindToggleWildcards:
+            on = win->findWildcards;
+            return dm != nullptr;
         case CmdFindToggleMatchWholeWord:
             on = win->findMatchWholeWord;
             return true;

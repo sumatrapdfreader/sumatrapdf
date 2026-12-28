@@ -6,7 +6,7 @@ import { ControlCommand } from "./control.ts";
 import { assemblePdf, pollUntil, runStandalone, tmpPath, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 
-function pdf(name: string, lines: string[]): string {
+export function pdf(name: string, lines: string[]): string {
   const path = tmpPath(`issue-6789-${name}.pdf`);
   const pages = lines.map((_, i) => `${4 + i * 2} 0 R`);
   const data = assemblePdf([

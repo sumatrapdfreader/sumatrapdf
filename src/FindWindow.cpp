@@ -79,7 +79,7 @@ struct FindWindowWnd : WindowBase {
     Padding* rootPadding = nullptr;
     int layoutDpi = 96;
     // prev / next / match-case / match-whole-word / unpin(dock)
-    VirtIconButton* btns[5]{};
+    VirtIconButton* btns[6]{};
     VirtListBox* results = nullptr;
     StrVec filterWords; // search term(s) to highlight in snippets
     Vec<u8> hlScratch;  // reused highlight mask for DrawMaybeHighlightedText
@@ -156,6 +156,8 @@ static TempStr FindWindowButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Find Next"), cmd);
         case CmdFindToggleMatchCase:
             return AppendCmdAccel(Tr("Match Case"), cmd);
+        case CmdFindToggleWildcards:
+            return AppendCmdAccel(Tr("Use Wildcards"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
         case kFindWinPinCmdId:
@@ -171,14 +173,15 @@ FindWindowWnd::~FindWindowWnd() {
 // the pixmaps belong to the icon cache, which re-renders them for the current
 // theme and size
 // the window's buttons, in order; btns[], the icons and these must line up
-constexpr int kFindWinBtnCmds[] = {CmdFindPrev, CmdFindNext, CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord,
-                                   kFindWinPinCmdId};
+constexpr int kFindWinBtnCmds[] = {
+    CmdFindPrev,     CmdFindNext, CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
+    kFindWinPinCmdId};
 constexpr int kFindWinBtnCount = dimof(kFindWinBtnCmds);
 static_assert(dimof(FindWindowWnd::btns) == kFindWinBtnCount);
 
 void FindWindowWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {gIconChevronUp, gIconChevronDown, gIconMatchCase, gIconMatchWholeWord,
-                                  gIconArrowsDiagonalMinimize};
+    static const char* icons[] = {gIconChevronUp,      gIconChevronDown, gIconMatchCase,
+                                  gIconMatchWholeWord, gIconWildcards,   gIconArrowsDiagonalMinimize};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -205,6 +208,9 @@ void FindWindowWnd::CreateButtons() {
     for (int i = 0; i < kFindWinBtnCount; i++) {
         auto* b = new VirtIconButton();
         b->id = cmds[i];
+        if (cmds[i] == CmdFindToggleWildcards) {
+            b->SetIsVisible(win->AsFixed() != nullptr);
+        }
         b->padding = Insets{pad, pad, pad, pad};
         b->SetTooltip(FindWindowButtonTooltip(cmds[i]));
         b->onClick = MkFunc1(FindWindowButtonClicked, this);
@@ -542,8 +548,10 @@ void FindWindowWnd::DrawResultItem(VirtListBox::DrawItemEvent* ev) {
         // number column when the floating window is narrow (issue #5736); it
         // nests, so the outer row clip stays in effect afterwards
         gfx->PushClip(rcSnippet);
-        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, filterWords, hlScratch, colBg, win->findMatchWholeWord,
-                                 drawFmt, lb->font, colText);
+        StrVec hit;
+        hit.AppendNonEmpty(fm.wildcardHit);
+        DrawMaybeHighlightedText(gfx, rcSnippet, fm.snippet, fm.wildcardHit ? hit : filterWords, hlScratch, colBg,
+                                 win->findMatchWholeWord, drawFmt, lb->font, colText);
         gfx->PopClip();
     }
 
@@ -857,6 +865,9 @@ void FindWindowWnd::OnCommand(WindowBase::CommandEvent* ev) {
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindToggleWildcards:
+            FindToggleWildcards(win);
+            break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win); // dock back to the compact toolbar bar
             break;
@@ -949,6 +960,7 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     w->UpdatePagesLabel();
     FindWindowSetMatchCaseChecked(win, win->findMatchCase);
     FindWindowSetMatchWholeWordChecked(win, win->findMatchWholeWord);
+    FindWindowSetWildcardsChecked(win, win->findWildcards);
     PositionFindWindow(w);
     // Hidden-window DPI queries keep the caller's scale; use the monitor we
     // actually placed the window on (issue #5998).
@@ -1033,6 +1045,7 @@ void FindWindowSetStatus(MainWindow* win, Str s, int totalHits) {
 // idx into FindWindowWnd::btns
 constexpr int kBtnMatchCase = 2;
 constexpr int kBtnMatchWholeWord = 3;
+constexpr int kBtnWildcards = 4;
 static_assert(kFindWinBtnCmds[kBtnMatchCase] == CmdFindToggleMatchCase);
 static_assert(kFindWinBtnCmds[kBtnMatchWholeWord] == CmdFindToggleMatchWholeWord);
 
@@ -1054,6 +1067,10 @@ void FindWindowSetMatchCaseChecked(MainWindow* win, bool checked) {
 
 void FindWindowSetMatchWholeWordChecked(MainWindow* win, bool checked) {
     FindWindowSetBtnChecked(win, kBtnMatchWholeWord, checked);
+}
+
+void FindWindowSetWildcardsChecked(MainWindow* win, bool checked) {
+    FindWindowSetBtnChecked(win, kBtnWildcards, checked);
 }
 
 bool FindWindowLanguageMatches(MainWindow* win) {

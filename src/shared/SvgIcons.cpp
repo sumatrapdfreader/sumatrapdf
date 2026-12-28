@@ -89,6 +89,9 @@ const char* gIconMatchCase =
   <line x1="5" y1="14" x2="11" y2="14" />
 </svg>)";
 
+const char* gIconWildcards =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><path d="M12 4v16M5 8l14 8M5 16l14-8"/></svg>)";
+
 // "match whole word": lowercase "ab" over an underline bracketed at both ends,
 // suggesting a complete word delimited by word boundaries (like VS Code's
 // whole-word toggle). Custom icon drawn in the tabler stroke style.

@@ -519,6 +519,7 @@ const commandsRaw = [
     "CmdAllTools", "All Tools...",
     "CmdIncreaseLineWeight", "Increase Line Weight",
     "CmdDecreaseLineWeight", "Decrease Line Weight",
+    "CmdFindToggleWildcards", "Find: Toggle Wildcards",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them
@@ -549,7 +550,7 @@ const notToggles = new Set([
 ]);
 // prettier-ignore
 const extraToggles = [
-    "CmdFavoriteToggle", "CmdFindToggleMatchCase", "CmdFindToggleMatchWholeWord",
+    "CmdFavoriteToggle", "CmdFindToggleMatchCase", "CmdFindToggleMatchWholeWord", "CmdFindToggleWildcards",
     "CmdInvertColors", "CmdSelectTextViaKeyboard",
 ];
 export const toggleCommands: string[] = [

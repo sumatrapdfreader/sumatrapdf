@@ -32,6 +32,7 @@ struct TabFindState {
     bool visible = false;
     bool matchCase = false;
     bool wholeWord = false;
+    bool wildcards = false;
     bool startMarked = false;
     bool pending = false;
     int browserPage = 0;

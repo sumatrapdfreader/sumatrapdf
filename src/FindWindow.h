@@ -14,6 +14,7 @@ bool IsFindWindowVisible(MainWindow* win);
 void FindWindowSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FindWindowSetMatchCaseChecked(MainWindow* win, bool checked);
 void FindWindowSetMatchWholeWordChecked(MainWindow* win, bool checked);
+void FindWindowSetWildcardsChecked(MainWindow* win, bool checked);
 void FindWindowRefreshResults(MainWindow* win, bool allowNavigation = true);
 bool FindWindowLanguageMatches(MainWindow* win);
 void FindWindowLanguageChanged(MainWindow* win);

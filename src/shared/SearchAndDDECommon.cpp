@@ -395,6 +395,7 @@ void ClearFindMatches(MainWindow* win) {
     int n = len(win->findMatches);
     for (int i = 0; i < n; i++) {
         str::Free(win->findMatches[i].snippet);
+        str::Free(win->findMatches[i].wildcardHit);
     }
     VecReset(win->findMatches);
     win->findCountHasSnippets = false;
@@ -408,7 +409,7 @@ void ClearFindMatches(MainWindow* win) {
 }
 
 // build a one-line "...context match context..." snippet (UTF-8) around a match
-static TempStr BuildSnippet(EngineBase* engine, const FindMatch& m) {
+static TempStr BuildSnippet(EngineBase* engine, FindMatch& m, bool wildcards) {
     int textLen = 0;
     Str pageText = engine->GetTextForPage(m.startPage, &textLen);
     if (len(pageText) == 0) {
@@ -417,6 +418,11 @@ static TempStr BuildSnippet(EngineBase* engine, const FindMatch& m) {
     int mStart = limitValue(m.startGlyph, 0, textLen);
     int mEnd = (m.endPage == m.startPage) ? m.endGlyph : textLen;
     mEnd = limitValue(mEnd, mStart, textLen);
+    if (wildcards) {
+        TempStr hit = str::DupTemp(Utf8SliceByCodepoints(pageText, mStart, mEnd - mStart));
+        hit.len -= str::NormalizeWSInPlace(hit);
+        m.wildcardHit = str::Dup(hit);
+    }
     const int kCtx = 40;
     int from = std::max(0, mStart - kCtx);
     int to = std::min(textLen, mEnd + kCtx);
@@ -431,6 +437,7 @@ void FreeMatchSnippets(Vec<FindMatch>* matches) {
     }
     for (int i = 0; i < len(*matches); i++) {
         str::Free((*matches)[i].snippet);
+        str::Free((*matches)[i].wildcardHit);
     }
 }
 
@@ -463,6 +470,7 @@ static Vec<FindMatch>* CloneMatchesRange(Vec<FindMatch>* matches, int from, int 
     for (int i = from; i < to; i++) {
         FindMatch fm = (*matches)[i];
         fm.snippet = str::Dup(fm.snippet);
+        fm.wildcardHit = str::Dup(fm.wildcardHit);
         VecAppend(*res, fm);
     }
     return res;
@@ -502,6 +510,7 @@ void ResetTabFind(MainWindow* win) {
     str::FreePtr(&win->findPageRangeText);
     win->findMatchCase = false;
     win->findMatchWholeWord = false;
+    win->findWildcards = false;
     SetTabFindInputs(win, {}, {});
     FindEditSetModified(win, false);
     FindBarSetStatus(win, {});
@@ -516,7 +525,8 @@ void SaveTabFind(MainWindow* win) {
     bool visible = IsFindUIVisible(win);
     TempStr pages = FindPagesEditTextTemp(win);
     if (tab && !tab->savedFind && win->ctrl && tab->ctrl == win->ctrl &&
-        (visible || HasFindText(win) || win->findMatchCase || win->findMatchWholeWord || len(pages) > 0)) {
+        (visible || HasFindText(win) || win->findMatchCase || win->findMatchWholeWord || win->findWildcards ||
+         len(pages) > 0)) {
         auto* state = new TabFindState();
         tab->savedFind = state;
         state->visible = visible;
@@ -525,6 +535,7 @@ void SaveTabFind(MainWindow* win) {
         state->pages = str::Dup(pages);
         state->matchCase = win->findMatchCase;
         state->wholeWord = win->findMatchWholeWord;
+        state->wildcards = win->findWildcards;
         state->startMarked = win->searchStartMarked;
         state->modified = FindEditIsModified(win);
         if (visible && !pending && HasFindCountFor(win, state->text) && str::Eq(state->pages, win->findPageRangeText)) {
@@ -552,6 +563,7 @@ static void RestoreTabFind(MainWindow* win, WindowTab* tab) {
     AutoDelete state(std::exchange(tab->savedFind, nullptr));
     win->findMatchCase = state->matchCase;
     win->findMatchWholeWord = state->wholeWord;
+    win->findWildcards = state->wildcards;
     win->searchStartMarked = state->startMarked;
     if (state->visible && NeedsFindUI(win)) {
         ShowFindBar(win, false);
@@ -585,6 +597,7 @@ static void RestoreTabFind(MainWindow* win, WindowTab* tab) {
             win->findCountHasSnippets = state->snippets;
             win->findCountMatchCase = state->matchCase;
             win->findCountMatchWholeWord = state->wholeWord;
+            win->findCountWildcards = state->wildcards;
             str::ReplaceWithCopy(&win->findCountText, state->text);
             str::ReplaceWithCopy(&win->findCountRangeText, state->pages);
             VecTransferAppend(win->findCountPositions, state->positions);
@@ -1422,7 +1435,8 @@ bool HasFindCountFor(MainWindow* win, Str text) {
     void* engine = dm ? (void*)dm->GetEngine() : nullptr;
     return win->findCountValid && win->findCountText && str::Eq(win->findCountText, text) &&
            win->findCountMatchCase == win->findMatchCase && win->findCountMatchWholeWord == win->findMatchWholeWord &&
-           win->findCountEngine == engine && str::Eq(win->findCountRangeText, win->findPageRangeText);
+           win->findCountWildcards == win->findWildcards && win->findCountEngine == engine &&
+           str::Eq(win->findCountRangeText, win->findPageRangeText);
 }
 
 void UpdateMatchCount(MainWindow* win, Str text) {
@@ -1614,11 +1628,6 @@ void FindToggleMatchCase(MainWindow* win) {
         return;
     }
     win->findMatchCase = !win->findMatchCase;
-    if (win->AsFixed()) {
-        // the find thread drives textSearch; it is re-run below anyway
-        JoinFindThread(win, false);
-        win->AsFixed()->textSearch->SetMatchCase(win->findMatchCase);
-    }
     FindBarSetMatchCaseChecked(win, win->findMatchCase);
     FindEditSetModified(win, true);
     // re-run the search with the new match-case setting
@@ -1640,11 +1649,6 @@ void FindToggleMatchWholeWord(MainWindow* win) {
         return;
     }
     win->findMatchWholeWord = !win->findMatchWholeWord;
-    if (win->AsFixed()) {
-        // the find thread drives textSearch; it is re-run below anyway
-        JoinFindThread(win, false);
-        win->AsFixed()->textSearch->SetMatchWholeWord(win->findMatchWholeWord);
-    }
     FindBarSetMatchWholeWordChecked(win, win->findMatchWholeWord);
     FindEditSetModified(win, true);
     // re-run the search with the new whole-word setting
@@ -1654,6 +1658,18 @@ void FindToggleMatchWholeWord(MainWindow* win) {
         } else {
             FindTextOnThread(win, TextSearch::Direction::Forward, true);
         }
+    }
+}
+
+void FindToggleWildcards(MainWindow* win) {
+    if (!win->AsFixed() || !NeedsFindUI(win)) {
+        return;
+    }
+    win->findWildcards = !win->findWildcards;
+    FindBarSetWildcardsChecked(win, win->findWildcards);
+    FindEditSetModified(win, true);
+    if (HasFindText(win)) {
+        FindTextOnThread(win, TextSearch::Direction::Forward, true);
     }
 }
 
@@ -1817,6 +1833,7 @@ struct CountThreadData {
     Str text;
     bool matchCase = false;
     bool matchWholeWord = false;
+    bool wildcards = false;
     bool wantMatchList = false; // build findMatches (for all-match painting or the results list)
     bool wantSnippets = false;  // build per-match snippet strings for the results list
     int startPage = 1;          // scan from here (the current page), wrapping around
@@ -1856,6 +1873,7 @@ struct CountThreadData {
         this->text = str::Dup(textIn);
         this->matchCase = matchCaseIn;
         this->matchWholeWord = matchWholeWordIn;
+        this->wildcards = winIn->findWildcards;
         this->wantMatchList = wantMatchListIn;
         this->wantSnippets = wantSnippetsIn;
         this->startPage = startPageIn;
@@ -1920,6 +1938,7 @@ static void CountEndTask(CountEndTaskData* d) {
         ctd->text = {};
         win->findCountMatchCase = ctd->matchCase;
         win->findCountMatchWholeWord = ctd->matchWholeWord;
+        win->findCountWildcards = ctd->wildcards;
         str::ReplaceWithCopy(&win->findCountRangeText, ctd->rangeSpec);
         win->findCountEngine = ctd->engine;
         win->findCountPositions = *d->positions;
@@ -1932,7 +1951,7 @@ static void CountEndTask(CountEndTaskData* d) {
             ClearFindMatches(win);
             win->findMatches = *d->matches;
             for (int i = 0; i < len(*d->matches); i++) {
-                (*d->matches)[i].snippet = Str(); // transferred to win->findMatches
+                (*d->matches)[i] = {}; // transferred to win->findMatches
             }
             VecSort(win->findMatches, CmpFindMatchByPos);
             win->findCountHasSnippets = ctd->wantSnippets;
@@ -2039,7 +2058,7 @@ static void CountPartialTask(CountPartialTaskData* d) {
         }
         for (int i = 0; i < len(*d->matches); i++) {
             VecAppend(win->findMatches, (*d->matches)[i]);
-            (*d->matches)[i].snippet = Str(); // transferred to win->findMatches
+            (*d->matches)[i] = {}; // transferred to win->findMatches
         }
         VecSort(win->findMatches, CmpFindMatchByPos);
         win->findCountHasSnippets = true;
@@ -2070,6 +2089,7 @@ static bool CountScan(CountThreadData* d) {
         d->ts = new TextSearch(engine);
         d->ts->SetMatchCase(d->matchCase);
         d->ts->SetMatchWholeWord(d->matchWholeWord);
+        d->ts->SetWildcards(d->wildcards);
         Vec<bool> allowed;
         if (!ParseFindPageRange(d->rangeSpec, engine->PageCount(), allowed)) {
             VecReset(allowed);
@@ -2131,7 +2151,7 @@ static bool CountScan(CountThreadData* d) {
             fm.endPage = ts.endPage;
             fm.endGlyph = ts.endGlyph;
             if (d->wantSnippets) {
-                str::ReplaceWithCopy(&fm.snippet, BuildSnippet(engine, fm));
+                str::ReplaceWithCopy(&fm.snippet, BuildSnippet(engine, fm, d->wildcards));
             }
             VecAppend(*matches, fm);
         }
@@ -2495,6 +2515,16 @@ void FindTextOnThread(MainWindow* win, TextSearch::Direction direction, Str text
     EnsureFullLayout(dm);
     RememberFindQuery(win, text);
     if (ApplyFindPageRange(win)) {
+        wasModified = true;
+    }
+    // Synchronize all options after joining the previous worker. The floating
+    // window may have no compact edit to hold its modified flag.
+    auto* ts = dm->textSearch;
+    if (ts->wildcards != win->findWildcards || ts->matchCase != win->findMatchCase ||
+        ts->matchWholeWord != win->findMatchWholeWord) {
+        ts->SetWildcards(win->findWildcards);
+        ts->SetMatchCase(win->findMatchCase);
+        ts->SetMatchWholeWord(win->findMatchWholeWord);
         wasModified = true;
     }
     // Match SetText()'s normalization: strip one leading space (word-start)

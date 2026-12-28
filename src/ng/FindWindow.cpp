@@ -745,6 +745,9 @@ void FindWindowView::OnCmd(FindWindowView* self, gp::Ctx* cx, const gp::ClickEve
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindToggleWildcards:
+            FindToggleWildcards(win);
+            break;
         case kFindWinPinCmdId:
             ToggleFloatingFindUI(win);
             break;
@@ -859,8 +862,12 @@ static gp::El* FindResultRow(void* user, gp::Ctx* cx, int i) {
     }
     const gp::Theme& th = gp::ThemeNow(cx->app);
     StrVec words;
-    ResultHighlightWords(win, words);
     const FindMatch& fm = win->findMatches[i];
+    if (fm.wildcardHit) {
+        words.Append(fm.wildcardHit);
+    } else {
+        ResultHighlightWords(win, words);
+    }
     gp::El* row = gp::Div(cx->a)
                       ->FlexRowDir(cx->app)
                       ->W(gp::kFill)
@@ -1016,6 +1023,10 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
                             CmdFindToggleMatchCase, win->findMatchCase, gIconMatchCase));
     header->Child(WinButton(w, cx, StrL("find-win-word"), gp::IconName::None, {}, Tr("Match Whole Word"),
                             CmdFindToggleMatchWholeWord, win->findMatchWholeWord, gIconMatchWholeWord));
+    if (win->AsFixed()) {
+        header->Child(WinButton(w, cx, StrL("find-win-wildcards"), gp::IconName::None, {}, Tr("Use Wildcards"),
+                                CmdFindToggleWildcards, win->findWildcards, gIconWildcards));
+    }
     header->Child(
         WinButton(w, cx, StrL("find-win-pin"), gp::IconName::Minimize, {}, Tr("Find"), kFindWinPinCmdId, true));
     if (!ownWindow) {

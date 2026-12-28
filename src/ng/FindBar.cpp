@@ -450,6 +450,9 @@ void FindBarView::OnCmd(FindBarView* self, gp::Ctx* cx, const gp::ClickEvent*, i
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindToggleWildcards:
+            FindToggleWildcards(win);
+            break;
         case CmdFindReplace:
         case CmdFindRedact:
             ShowPdfLayoutDialog(win, (int)cmdId);
@@ -599,6 +602,11 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
     card->Child(BarButton(bar, cx, StrL("find-word"), gp::IconName::None, {},
                           AppendCmdAccel(Tr("Match Whole Word"), CmdFindToggleMatchWholeWord),
                           CmdFindToggleMatchWholeWord, win->findMatchWholeWord, rowPx, gIconMatchWholeWord));
+    if (win->AsFixed()) {
+        card->Child(BarButton(bar, cx, StrL("find-wildcards"), gp::IconName::None, {},
+                              AppendCmdAccel(Tr("Use Wildcards"), CmdFindToggleWildcards), CmdFindToggleWildcards,
+                              win->findWildcards, rowPx, gIconWildcards));
+    }
     if (!OS_WASM && win->CurrentTab() && IsPdfDoc(win->CurrentTab())) {
         card->Child(BarButton(bar, cx, StrL("find-replace"), gp::IconName::None, {},
                               AppendCmdAccel(Tr("Find and Replace"), CmdFindReplace), CmdFindReplace, false, rowPx,
@@ -661,6 +669,7 @@ gp::El* FindBarBuild(MainWindow* win, gp::Ctx* cx) {
 void FindBarSetMatchCaseChecked(MainWindow*, bool) {}
 
 void FindBarSetMatchWholeWordChecked(MainWindow*, bool) {}
+void FindBarSetWildcardsChecked(MainWindow*, bool) {}
 
 void FindEditShowHistory(MainWindow* win) {
     win->findHistoryWantOpen = true;

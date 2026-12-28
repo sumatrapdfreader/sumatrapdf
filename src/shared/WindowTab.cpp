@@ -46,6 +46,7 @@ TabFindState::~TabFindState() {
     str::Free(pages);
     for (auto& match : matches) {
         str::Free(match.snippet);
+        str::Free(match.wildcardHit);
     }
 }
 

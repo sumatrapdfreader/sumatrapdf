@@ -46,7 +46,8 @@ struct FindMatch {
     int startGlyph = 0;
     int endPage = 0;
     int endGlyph = 0;
-    Str snippet; // UTF-8, owned (freed when findMatches is rebuilt)
+    Str snippet;     // UTF-8, owned (freed when findMatches is rebuilt)
+    Str wildcardHit; // actual text to highlight in the snippet, owned
 };
 
 // One mode at a time: fullscreen and presentation used to be two fields, so
@@ -437,6 +438,7 @@ struct MainWindow {
     AtomicBool findCancelled = 0;
     bool findMatchCase = false;
     bool findMatchWholeWord = false;
+    bool findWildcards = false;
     // find-as-you-type is debounced: orig arms a WM_TIMER on hwndFrame, here
     // the shell's tick counts this down and fires the deferred search.
     Countdown findDebounce;
@@ -453,6 +455,7 @@ struct MainWindow {
     Str findCountRangeText;
     bool findCountMatchCase = false;
     bool findCountMatchWholeWord = false;
+    bool findCountWildcards = false;
     bool findCountValid = false;
     bool findCountCapped = false;
     void* findCountEngine = nullptr; // engine the cache was built for (compared, never deref'd)

@@ -70,6 +70,7 @@ import { testit as issue6201 } from "./issue-6201.ts";
 import { testit as issue6194 } from "./issue-6194.ts";
 import { testit as inkAnnotationBounds } from "./ink-annotation-bounds.ts";
 import { testit as issue6197 } from "./issue-6197.ts";
+import { testit as findWildcards } from "./find-wildcards.ts";
 import { testit as findMatchSelect } from "./issue-find-match-select.ts";
 import { testit as comparePdf } from "./compare-pdf.ts";
 import { testit as splitView } from "./issue-2810.ts";
@@ -1252,6 +1253,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6194", issue6194],
   ["ink-annotation-bounds", inkAnnotationBounds],
   ["issue-6197", issue6197],
+  ["find-wildcards", findWildcards],
   ["issue-find-match-select", findMatchSelect],
   ["issue-2810", splitView],
   ["compare-pdf", comparePdf],

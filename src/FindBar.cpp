@@ -41,8 +41,9 @@
 #include "FindWindowCommon.h"
 
 // the bar's buttons, in order; btns[], the icons and these must line up
-constexpr int kFindBarBtnCmds[] = {CmdFindPrev,    CmdFindNext,   CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord,
-                                   CmdFindReplace, CmdFindRedact, kFindBarPinCmdId,       kFindBarCloseCmdId};
+constexpr int kFindBarBtnCmds[] = {
+    CmdFindPrev,    CmdFindNext,   CmdFindToggleMatchCase, CmdFindToggleMatchWholeWord, CmdFindToggleWildcards,
+    CmdFindReplace, CmdFindRedact, kFindBarPinCmdId,       kFindBarCloseCmdId};
 constexpr int kFindBarBtnCount = dimof(kFindBarBtnCmds);
 
 // width of the "n / m" status slot, wide enough for the largest count it will
@@ -122,6 +123,8 @@ static TempStr FindBarButtonTooltip(int cmd) {
             return AppendCmdAccel(Tr("Find Next"), cmd);
         case CmdFindToggleMatchCase:
             return AppendCmdAccel(Tr("Match Case"), cmd);
+        case CmdFindToggleWildcards:
+            return AppendCmdAccel(Tr("Use Wildcards"), cmd);
         case CmdFindToggleMatchWholeWord:
             return AppendCmdAccel(Tr("Match Whole Word"), cmd);
         case CmdFindReplace:
@@ -146,8 +149,9 @@ FindBarWnd::~FindBarWnd() {
 // the icons come from the shared cache, which renders them for the current
 // theme and size
 void FindBarWnd::UpdateButtonIcons(int dpi) {
-    static const char* icons[] = {gIconChevronUp,       gIconChevronDown, gIconMatchCase,      gIconMatchWholeWord,
-                                  gIconEditAnnotations, gIconAnnotRedact, gIconArrowsDiagonal, gIconClose};
+    static const char* icons[] = {gIconChevronUp,      gIconChevronDown,    gIconMatchCase,
+                                  gIconMatchWholeWord, gIconWildcards,      gIconEditAnnotations,
+                                  gIconAnnotRedact,    gIconArrowsDiagonal, gIconClose};
     if (dpi <= 0) {
         dpi = GetDpi();
     }
@@ -293,6 +297,9 @@ void FindBarWnd::Layout(int forceBarDx) {
         return;
     }
     for (auto* b : btns) {
+        if (b && b->id == CmdFindToggleWildcards) {
+            b->SetIsVisible(win->AsFixed() != nullptr);
+        }
         if (b && (b->id == CmdFindReplace || b->id == CmdFindRedact))
             b->SetIsVisible(win->CurrentTab() && IsPdfDoc(win->CurrentTab()));
     }
@@ -551,6 +558,9 @@ void FindBarWnd::OnCommand(WindowBase::CommandEvent* ev) {
         case CmdFindToggleMatchWholeWord:
             FindToggleMatchWholeWord(win);
             break;
+        case CmdFindToggleWildcards:
+            FindToggleWildcards(win);
+            break;
         case CmdFindReplace:
         case CmdFindRedact:
             HwndPostCommand(win->hwndFrame, cmd);
@@ -708,6 +718,7 @@ void ShowCompactBar(MainWindow* win, bool focus) {
     // reflect the current match-case / whole-word state on the toggle buttons
     FindBarSetMatchCaseChecked(win, win->findMatchCase);
     FindBarSetMatchWholeWordChecked(win, win->findMatchWholeWord);
+    FindBarSetWildcardsChecked(win, win->findWildcards);
     PositionFindBar(bar);
     ShowWindow(bar->hwnd, focus ? SW_SHOW : SW_SHOWNOACTIVATE);
     if (focus) {
@@ -950,6 +961,7 @@ void FindBarSetStatus(MainWindow* win, Str s, int totalHits) {
 // idx into FindBarWnd::btns
 constexpr int kBtnMatchCase = 2;
 constexpr int kBtnMatchWholeWord = 3;
+constexpr int kBtnWildcards = 4;
 static_assert(kFindBarBtnCmds[kBtnMatchCase] == CmdFindToggleMatchCase);
 static_assert(kFindBarBtnCmds[kBtnMatchWholeWord] == CmdFindToggleMatchWholeWord);
 
@@ -981,4 +993,12 @@ void FindBarSetMatchWholeWordChecked(MainWindow* win, bool checked) {
         return;
     }
     FindBarSetBtnChecked(win, kBtnMatchWholeWord, checked);
+}
+
+void FindBarSetWildcardsChecked(MainWindow* win, bool checked) {
+    if (IsFindWindowVisible(win)) {
+        FindWindowSetWildcardsChecked(win, checked);
+        return;
+    }
+    FindBarSetBtnChecked(win, kBtnWildcards, checked);
 }

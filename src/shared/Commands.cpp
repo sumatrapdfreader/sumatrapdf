@@ -514,6 +514,7 @@ const CommandInfo gCommands[] = {
     {CmdAllTools, "CmdAllTools\0", StrL("All Tools...")},
     {CmdIncreaseLineWeight, "CmdIncreaseLineWeight\0", StrL("Increase Line Weight")},
     {CmdDecreaseLineWeight, "CmdDecreaseLineWeight\0", StrL("Decrease Line Weight")},
+    {CmdFindToggleWildcards, "CmdFindToggleWildcards\0", StrL("Find: Toggle Wildcards")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -659,6 +660,7 @@ static const ArgSpec argSpecs[] = {
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdFindToggleWildcards, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdInvertColors, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdSelectTextViaKeyboard, kCmdArgState, CommandArg::Type::Bool}, // default
 // @gen-end cmd-toggle-args

@@ -19,6 +19,7 @@ void FindNext(MainWindow* win);
 void FindFirst(MainWindow* win);
 void FindToggleMatchCase(MainWindow* win);
 void FindToggleMatchWholeWord(MainWindow* win);
+void FindToggleWildcards(MainWindow* win);
 void OnFindBarTextChanged(MainWindow* win);
 bool ParseFindPageRange(Str s, int nPages, Vec<bool>& allowedOut);
 // ng: orig arms a WM_TIMER for the find-as-you-type debounce; the shell's tick

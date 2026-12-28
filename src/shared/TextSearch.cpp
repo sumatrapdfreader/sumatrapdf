@@ -59,6 +59,8 @@ TextSearch::~TextSearch() {
 }
 
 void TextSearch::Clear() {
+    VecReset(wildcardPattern);
+    VecReset(wildcardEnds);
     findText = {};
     anchor = {};
     str::FreePtr(&lastText);
@@ -132,6 +134,9 @@ void TextSearch::SetText(Str text) {
         this->findTextLen--;
     }
 
+    if (wildcards) {
+        ParseWildcards();
+    }
     markAllPagesNonSkip(pagesToSkip);
 }
 
@@ -140,8 +145,17 @@ void TextSearch::SetMatchCase(bool newMatchCase) {
         return;
     }
     this->matchCase = newMatchCase;
+    VecClear(wildcardEnds);
 
     markAllPagesNonSkip(pagesToSkip);
+}
+
+void TextSearch::SetWildcards(bool enabled) {
+    if (wildcards != enabled) {
+        wildcards = enabled;
+        Clear();
+        markAllPagesNonSkip(pagesToSkip);
+    }
 }
 
 void TextSearch::SetMatchWholeWord(bool newMatchWholeWord) {
@@ -193,6 +207,11 @@ void TextSearch::SetDirection(TextSearch::Direction direction) {
         return;
     }
     forward = fwd;
+    if (len(wildcardPattern) && startPage == findPage && endPage == findPage && startGlyph >= 0) {
+        // The matched glyph range can be longer or shorter than the pattern.
+        findIndex = fwd ? endGlyph : startGlyph;
+        return;
+    }
     if (findText) {
         int n = findTextLen;
         if (fwd) {
@@ -206,9 +225,12 @@ void TextSearch::SetDirection(TextSearch::Direction direction) {
 void TextSearch::SetLastResult(TextSelection* sel) {
     CopySelection(sel);
 
-    TempStr selection = ExtractTextTemp(StrL(" "));
-    selection.len -= str::NormalizeWSInPlace(selection);
-    SetText(selection);
+    // Selecting a result in the floating window must preserve the typed pattern.
+    if (sel != this || !wildcards) {
+        TempStr selection = ExtractTextTemp(StrL(" "));
+        selection.len -= str::NormalizeWSInPlace(selection);
+        SetText(selection);
+    }
 
     findPage = std::max(startPage, endPage);
     findIndex = (findPage == endPage ? endGlyph : startGlyph);
@@ -287,6 +309,7 @@ void TextSearch::ResetByteIdx() const {
 // is for the same page: fetching a page again gives the same text.
 void TextSearch::SetPageText(int pageNo, Str text, int textLen) {
     if (pageNo != pageTextPageNo) {
+        VecClear(wildcardEnds);
         ResetByteIdx();
     }
     pageTextPageNo = pageNo;
@@ -374,6 +397,107 @@ int TextSearch::FindAnchor() const {
 static bool InsideWordAtByte(Str text, int byteIdx) {
     int prevIdx = byteIdx;
     return isWordChar(Utf8CodepointPrev(text, prevIdx)) && isWordChar(Utf8CodepointAtByte(text, byteIdx));
+}
+
+enum {
+    kAnyChar = -1,
+    kStar = -2,
+    kSpace = -3
+};
+
+void TextSearch::ParseWildcards() {
+    // Keep literal queries on the normal fast path, including cross-page matches.
+    if (!str::Contains(findText, StrL("*")) && !str::Contains(findText, StrL("?")) &&
+        !str::Contains(findText, StrL("\\"))) {
+        return;
+    }
+    int byte = 0;
+    while (byte < len(findText)) {
+        int c = Utf8CodepointNext(findText, byte);
+        if (c == '\\' && byte < len(findText) && strchr("*?\\", findText.s[byte])) {
+            c = Utf8CodepointNext(findText, byte);
+        } else if (c == '*') {
+            c = kStar;
+        } else if (c == '?') {
+            c = kAnyChar;
+        } else if (IsWsCodepoint(c)) {
+            c = kSpace;
+        }
+        if ((c == kStar || c == kSpace) && len(wildcardPattern) && wildcardPattern[len(wildcardPattern) - 1] == c) {
+            continue;
+        }
+        VecAppend(wildcardPattern, c);
+    }
+}
+
+// Compute the end of the longest match starting at each glyph. Walk the
+// pattern backwards, reusing one row for each suffix. No recursive backtracking
+// for patterns like *a*a*a*b. Both directions use the same non-overlapping hits.
+bool TextSearch::MatchWildcards() {
+    if (len(wildcardEnds)) {
+        return true;
+    }
+    int n = pageTextLen;
+    Vec<int> chars;
+    VecResize(chars, n);
+    VecResize(wildcardEnds, n + 1);
+    int byte = 0;
+    for (int i = 0; i < n; i++) {
+        int c = Utf8CodepointNext(pageText, byte);
+        chars[i] = matchCase ? c : FoldCaseForSearch(c);
+    }
+    for (int i = 0; i <= n; i++) {
+        bool inside = i > 0 && i < n && isWordChar(chars[i - 1]) && isWordChar(chars[i]);
+        wildcardEnds[i] = matchWordEnd && inside ? -1 : i;
+    }
+    for (int j = len(wildcardPattern) - 1; j >= 0; j--) {
+        if (WasCanceled(progressCb)) {
+            VecClear(wildcardEnds);
+            return false;
+        }
+        int token = wildcardPattern[j];
+        if (token == kStar) {
+            // Zero characters, or one more character of this word.
+            for (int i = n - 1; i >= 0; i--) {
+                if (!IsWsCodepoint(chars[i])) {
+                    wildcardEnds[i] = std::max(wildcardEnds[i], wildcardEnds[i + 1]);
+                }
+            }
+        } else if (token == kSpace) {
+            // A space in the query also matches a line break and indentation.
+            int end = -1;
+            int next = wildcardEnds[n];
+            for (int i = n - 1; i >= 0; i--) {
+                if (IsWsCodepoint(chars[i])) {
+                    end = std::max(end, next);
+                } else {
+                    end = -1;
+                }
+                next = wildcardEnds[i];
+                wildcardEnds[i] = end;
+            }
+            wildcardEnds[n] = -1;
+        } else {
+            if (token >= 0 && !matchCase) {
+                token = FoldCaseForSearch(token);
+            }
+            for (int i = 0; i < n; i++) {
+                bool matches = token == kAnyChar ? !IsWsCodepoint(chars[i]) : token == chars[i];
+                wildcardEnds[i] = matches ? wildcardEnds[i + 1] : -1;
+            }
+            wildcardEnds[n] = -1;
+        }
+    }
+    int next = 0;
+    for (int i = 0; i < n; i++) {
+        bool inside = i > 0 && isWordChar(chars[i - 1]) && isWordChar(chars[i]);
+        if (i < next || wildcardEnds[i] <= i || (matchWordStart && inside)) {
+            wildcardEnds[i] = -1;
+        } else {
+            next = wildcardEnds[i];
+        }
+    }
+    return true;
 }
 
 // try to match "findText" from "start" with whitespace tolerance
@@ -497,17 +621,24 @@ bool TextSearch::FindTextInPage(int pageNo, TextSearch::PageAndOffset* finalGlyp
         pageNo = findPage;
     }
     findPage = pageNo;
+    bool pattern = len(wildcardPattern) > 0;
+    if (pattern && !MatchWildcards()) {
+        return false;
+    }
 
     for (;;) {
         if (WasCanceled(progressCb)) {
             return false;
         }
-        int found = len(anchor) == 0 ? GetNextIndex(pageTextLen, findIndex, forward) : FindAnchor();
+        int found = pattern || len(anchor) == 0 ? GetNextIndex(pageTextLen, findIndex, forward) : FindAnchor();
         if (found < 0) {
             return false;
         }
         findIndex = found + (forward ? 1 : 0);
-        PageAndOffset fg = MatchEnd(found);
+        if (pattern && wildcardEnds[found] < 0) {
+            continue;
+        }
+        PageAndOffset fg = pattern ? PageAndOffset{pageNo, wildcardEnds[found]} : MatchEnd(found);
         if (fg.page <= 0) {
             continue;
         }

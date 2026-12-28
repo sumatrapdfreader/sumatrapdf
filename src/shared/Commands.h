@@ -507,8 +507,9 @@ enum {
     CmdAllTools = 703,
     CmdIncreaseLineWeight = 704,
     CmdDecreaseLineWeight = 705,
+    CmdFindToggleWildcards = 706,
 
-    CmdLast = 705,
+    CmdLast = 706,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering
