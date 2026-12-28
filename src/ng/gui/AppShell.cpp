@@ -1224,6 +1224,23 @@ Rect AppShellCanvasScreenRect(MainWindow* win) {
     return Rect{content.x + c.x, content.y + c.y, c.dx, c.dy};
 }
 
+void AppShellExpectFrame(MainWindow* win, Rect r) {
+    if (!win || !win->gpuiWin || r.IsEmpty()) {
+        return;
+    }
+    Rect frame = FromGpui(gp::WindowFrameBounds(win->gpuiWin));
+    Rect content = FromGpui(gp::WindowContentBounds(win->gpuiWin));
+    if (frame.IsEmpty() || content.IsEmpty()) {
+        return;
+    }
+    // the decorations around the client stay the same when the frame moves
+    int dx = r.dx - (frame.dx - content.dx);
+    int dy = r.dy - (frame.dy - content.dy);
+    if (dx > 0 && dy > 0) {
+        win->frameRc = Rect{0, 0, dx, dy};
+    }
+}
+
 bool AppShellPlaceWindow(MainWindow* win, Rect r, bool maximize) {
     gp::Window* gw = win ? win->gpuiWin : nullptr;
     if (!gw) {

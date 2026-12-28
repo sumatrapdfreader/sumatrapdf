@@ -159,6 +159,9 @@ Rect AppShellDipsToScreen(gpui::Window* gw, float x, float y, float dx, float dy
 // moves / sizes the frame to `r` (outer rectangle, screen pixels; empty: leave
 // it) and maximizes it. False on wasm.
 bool AppShellPlaceWindow(MainWindow* win, Rect r, bool maximize);
+// macOS, Linux: frameRc becomes the client size the frame will have once it is
+// placed at `r` (outer rectangle), for layout that runs before that (#3472)
+void AppShellExpectFrame(MainWindow* win, Rect r);
 // Current: the canvas as the frame is now. DocumentTab: a document tab is
 // about to exist, so a UseTabs strip counts before the tab does.
 enum class CanvasPredict {
