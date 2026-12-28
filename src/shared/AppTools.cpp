@@ -535,6 +535,11 @@ Str BuildIdOfAppExe() {
 TempStr GetWebViewDataDirTemp() {
     TempStr dir = GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA, false);
     if (len(dir) == 0) {
+        // no such folder, e.g. started with a different USERPROFILE.
+        // WebView2 can't be used without a profile folder.
+        dir = GetTempDirTemp();
+    }
+    if (len(dir) == 0) {
         return {};
     }
     dir = path::JoinTemp(dir, StrL("SumatraPDF-data"));
