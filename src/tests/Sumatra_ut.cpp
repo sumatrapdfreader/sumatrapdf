@@ -769,6 +769,22 @@ static void AIChatPermissionsTest() {
     }
 }
 
+static void AIChatLocalPathTest() {
+    auto check = [](Str href, Str expected) { utassert(str::Eq(AIChatLocalPathTemp(href), expected)); };
+    check(StrL("file:///C:/My%20Notes/results.PDF#page=2"), StrL("C:\\My Notes\\results.PDF"));
+    check(StrL("file://localhost/D:/out.png"), StrL("D:\\out.png"));
+    check(StrL("/C:/work/out.md"), StrL("C:\\work\\out.md"));
+    check(StrL("C:%5Cwork%5Cout.txt"), StrL("C:\\work\\out.txt"));
+    check(StrL("results/plot%231.png"), StrL("results\\plot#1.png"));
+    check(StrL("data.csv"), StrL("data.csv"));
+    for (Str href : {StrL("https://example.com/doc.pdf"), StrL("file://server/share/doc.pdf"),
+                     StrL("//server/share/doc.pdf"), StrL("%5c%5cserver%5cdoc.pdf"), StrL("file:////server/doc.pdf"),
+                     StrL("file:///C:/run.cmd"), StrL("out.pdf.lnk"), StrL("x.exe%00.pdf"), StrL("C:out.pdf"),
+                     StrL("javascript:out.pdf"), StrL("run.bat:note.txt"), StrL("run.exe?x.pdf"), StrL("#anchor")}) {
+        utassert(!len(AIChatLocalPathTemp(href)));
+    }
+}
+
 static void AIChatProviderTest() {
     // Go's encoder escapes <, > and &; a surrogate pair is one code point
     TempStr v = AIChatJsonStrTemp(StrL(R"({"c":"\u003cb\u003e x\u00e9 \ud83d\ude00 \/ \"q\""})"), StrL("c"));
@@ -1245,6 +1261,7 @@ static void SumatraPDF_UnitTests() {
     ServerPromoTest();
     AIChatReadUntilExitTest();
     AIChatPermissionsTest();
+    AIChatLocalPathTest();
     AIChatProviderTest();
     GhostButtonDisabledTest();
     PageLinkColorTest();

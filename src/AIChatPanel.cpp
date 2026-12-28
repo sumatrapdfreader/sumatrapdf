@@ -413,11 +413,11 @@ void OnAIChatFinished(MainWindow* win, AIChatProvider* p, AIChatTabState* st, bo
             GetExitCodeProcess(st->process, &exitCode);
             AIChatLog(p->logger, StrL("exit"), fmt("%lu", exitCode));
         }
-        AIChatCloseProcess(&st->process, p->terminateOnFinish);
+        st->CloseProcess(p->terminateOnFinish);
     }
     if (isActiveTab) {
         WebViewFlushBlock(win);
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         ScanAIChatSessions(win, AIChatScanMode::Populate);
     }
 }
@@ -630,7 +630,6 @@ static void SendAIChatMessage(MainWindow* win) {
     HwndSetText(hwndInput, StrL(""));
 
     WebViewAddUser(win, input);
-    SetAIChatWorking(win, true);
 
     bool isNewSession = len(st->sessionId) == 0;
     if (isNewSession && p->generatesSessionId) {
@@ -660,7 +659,7 @@ static void SendAIChatMessage(MainWindow* win) {
     if (len(exePath) == 0) {
         AIChatLog(p->logger, StrL("error"), fmt("Cannot find %s executable", p->exeName));
         WebViewAddError(win, fmt(Tr("Cannot find %s. Is %s installed?").s, p->exeName, p->name));
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         return;
     }
 
@@ -687,14 +686,15 @@ static void SendAIChatMessage(MainWindow* win) {
     AIChatLog(p->logger, StrL(">>> cmd"), cmdLine);
 
     AIChatProcessLaunchResult launch;
-    if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch)) {
+    if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch, st)) {
         AIChatLog(p->logger, StrL("error"), fmt("Failed to launch %s process", p->exeName));
         WebViewAddError(win, fmt(Tr("Failed to launch %s. Is it installed and in PATH?").s, p->exeName));
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         return;
     }
 
     st->process = launch.hProcess;
+    UpdateAIChatPanelForCurrentTab(win);
     AIChatLog(p->logger, StrL(">>> start"), fmt("pid %lu", launch.processId));
 
     auto* ctx = new AIChatReadThreadCtx();
@@ -705,6 +705,11 @@ static void SendAIChatMessage(MainWindow* win) {
     st->turnId = AIChatNewTurnId();
     ctx->stream.turnId = st->turnId;
     RunAsync(MkFunc0(AIChatReadThread, ctx), StrL("AIChatReadThread"));
+}
+
+static void OnStopAIChat(MainWindow* win) {
+    StopAIChat(win);
+    EditSetFocus(win->aiChatInput);
 }
 
 // --- WndProcs ---
@@ -863,6 +868,15 @@ static void OnAIChatWebViewNavigated(void* ctx, Str, bool) {
     OnAIChatTabChanged(win);
 }
 
+// Only the embedded chat page can post link clicks to the host.
+struct AIChatWebView : WebviewWnd {
+    void OnBrowserMessage(Str msg) override {
+        if (str::TrimPrefix(msg, StrL("chatLink:"))) {
+            OpenAIChatLink((MainWindow*)events.ctx, msg);
+        }
+    }
+};
+
 static void EnsureWebViewReady(MainWindow* win) {
     if (win->aiChatWebView) {
         return;
@@ -874,8 +888,11 @@ static void EnsureWebViewReady(MainWindow* win) {
     if (!p) {
         return;
     }
-    auto* webView = new WebviewWnd();
+    auto* webView = new AIChatWebView();
     webView->events.ctx = win;
+    webView->events.navigationStarting = [](void*, Str url, bool newWindow) {
+        return !newWindow && AIChatPathIs(url, StrL("index.html"));
+    };
     webView->events.navigationCompleted = OnAIChatWebViewNavigated;
     TempStr localAppData = GetSpecialFolderTemp(CSIDL_LOCAL_APPDATA);
     // use unique data dir per process to avoid locking conflicts
@@ -1083,7 +1100,7 @@ void CreateAIChatPanel(MainWindow* win) {
     // stop button (hidden by default, shown when agent is working)
     {
         auto* b = NewThemedButton(win->hwndAiChatBox, Tr("Stop"), font, false);
-        b->onClick = MkFunc0(StopAIChat, win);
+        b->onClick = MkFunc0(OnStopAIChat, win);
         b->SetIsVisible(false);
         win->aiChatStopBtn = b;
     }
@@ -1282,9 +1299,6 @@ void OnAIChatTabChanged(MainWindow* win) {
     if (!st) {
         return;
     }
-
-    // update working state for this tab
-    SetAIChatWorking(win, (st->process != nullptr || st->apiRequest != nullptr));
 
     // if tab has in-memory chat log, replay it (fast, includes current session)
     if (len(st->chatLog) > 0) {

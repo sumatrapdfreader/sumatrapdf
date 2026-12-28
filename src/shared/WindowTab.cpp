@@ -260,7 +260,7 @@ WindowTab::~WindowTab() {
     for (AIChatTabState& st : aiChat) {
         str::Free(st.sessionId);
         st.sessionId = {};
-        AIChatCloseProcess(&st.process, true);
+        st.CloseProcess(true);
     }
 }
 

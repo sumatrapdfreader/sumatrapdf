@@ -51,6 +51,66 @@
 
 #include "SumatraLog.h"
 
+// Markdown links from an agent are untrusted. Decode once, before checking
+// the scheme, path and extension. Don't probe the file system while rendering.
+TempStr AIChatLocalPathTemp(Str href) {
+    int pos = str::IndexOfChar(href, '#');
+    if (pos >= 0) {
+        href = Str(href.s, pos);
+    }
+    TempStr path = url::DecodeTemp(href);
+    if (!len(path)) {
+        return {};
+    }
+    for (int i = 0; i < len(path); i++) {
+        char c = path.s[i];
+        if ((u8)c < 32 || c == '?' || c == '*' || c == '"') {
+            return {};
+        }
+        if (c == '\\') {
+            path.s[i] = '/';
+        }
+    }
+    Str name = path;
+    if (str::TrimPrefixI(name, StrL("file:"))) {
+        if (str::StartsWith(name, StrL("///"))) {
+            str::TrimPrefix(name, StrL("//"));
+        } else {
+            str::TrimPrefixI(name, StrL("//localhost"));
+        }
+        if (!str::StartsWith(name, StrL("/"))) {
+            return {};
+        }
+    }
+    if (str::StartsWith(name, StrL("//"))) {
+        return {}; // UNC, device paths and protocol-relative URLs
+    }
+#if OS_WIN
+    // Codex emits both C:/dir/file and /C:/dir/file.
+    bool rooted = str::TrimPrefix(name, StrL("/")) != 0;
+    bool drive =
+        len(name) >= 3 && (name.s[0] | 32) >= 'a' && (name.s[0] | 32) <= 'z' && name.s[1] == ':' && name.s[2] == '/';
+    if (rooted && !drive) {
+        return {};
+    }
+    Str rest = drive ? Str(name.s + 2, len(name) - 2) : name;
+#else
+    Str rest = name;
+#endif
+    // Reject other URI schemes and NTFS alternate data streams.
+    if (str::IndexOfChar(rest, ':') >= 0) {
+        return {};
+    }
+    static SeqStrings documents =
+        ".pdf\0.xps\0.epub\0.txt\0.md\0.rtf\0.csv\0.tsv\0.json\0.html\0.htm\0"
+        ".docx\0.xlsx\0.pptx\0.odt\0.ods\0.odp\0.png\0.jpg\0.jpeg\0.gif\0"
+        ".webp\0.bmp\0.tif\0.tiff\0";
+    if (SeqStrIndexI(documents, path::GetExtTemp(name)) < 0) {
+        return {};
+    }
+    return path::ToOSTemp(name);
+}
+
 // sumatrapdfrestrict.ini: the AIChat policy, which also needs the internet
 // (the agents talk to their services) and the disk (they run as processes)
 bool IsAIChatAllowed() {
@@ -721,6 +781,18 @@ var currentBlock = null;
 var currentRaw = '';
 // raw HTML stays text; bare URLs become links, like GitHub
 var md = typeof markdownit === 'function' ? markdownit({ linkify: true }) : null;
+// Let markdown-it parse file: links. Only a user click is handed to
+// the app, which checks the local path and file type before opening it.
+if (md) {
+  var validateLink = md.validateLink;
+  md.validateLink = function(url) { return /^file:/i.test(url) || validateLink(url); };
+}
+chatDiv.addEventListener('click', function(e) {
+  var a = e.target.closest('a[href]');
+  if (!a) return;
+  e.preventDefault();
+  if (e.isTrusted) window.chrome.webview.postMessage('chatLink:' + a.getAttribute('href'));
+});
 // Tokenize before markdown-it consumes \( and \[ as punctuation escapes.
 // The Markdown parser handles code spans, fences and link destinations itself.
 function inlineMath(state, silent) {
@@ -882,8 +954,11 @@ function sanitizedMarkdown(markdown) {
     }
     if (el.tagName === 'A' && el.hasAttribute('href')) {
       try {
-        var u = new URL(el.getAttribute('href'), location.href);
-        if (!['http:', 'https:', 'mailto:'].includes(u.protocol)) el.removeAttribute('href');
+        var href = el.getAttribute('href');
+        var u = new URL(href, location.href);
+        if (!['http:', 'https:', 'mailto:', 'file:'].includes(u.protocol) && !/^[a-z]:/i.test(href)) {
+          el.removeAttribute('href');
+        }
       } catch (_) {
         el.removeAttribute('href');
       }
@@ -1024,7 +1099,20 @@ Str AIChatStyleSnapshot() {
     return str::Dup(res);
 }
 
-#if !defined(SUMATRA_NG)
+void AIChatTabState::CloseProcess(bool terminate) {
+#if OS_WIN
+    if (processJob) {
+        if (terminate) {
+            TerminateJobObject(processJob, 0);
+        }
+        CloseHandle(processJob);
+        processJob = nullptr;
+    }
+#endif
+    AIChatCloseProcess(&process, terminate);
+}
+
+#if OS_WIN
 void AIChatCloseProcess(HANDLE* processHandle, bool terminateIfRunning) {
     if (!processHandle || !*processHandle) {
         return;
@@ -1037,7 +1125,7 @@ void AIChatCloseProcess(HANDLE* processHandle, bool terminateIfRunning) {
     CloseHandle(h);
 }
 
-bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out) {
+bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out, AIChatTabState* turn) {
     if (!out || len(cmdLine) == 0) {
         return false;
     }
@@ -1066,6 +1154,9 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
     WCHAR* dirW = cwd ? CWStrTemp(cwd) : nullptr;
 
     DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+    if (turn) {
+        flags |= CREATE_SUSPENDED;
+    }
     BOOL ok = CreateProcessW(nullptr, cmdLineW, nullptr, nullptr, TRUE, flags, AIChatChildEnvBlockTemp(),
                              cwd ? dirW : nullptr, &si, &pi);
     CloseHandle(hWritePipe);
@@ -1075,6 +1166,26 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
         return false;
     }
 
+    // A tool spawned by the CLI can keep running and hold the pipe open
+    // after Stop. Put each interactive turn in its own job before it runs.
+    if (turn) {
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        if (job && !AssignProcessToJobObject(job, pi.hProcess)) {
+            CloseHandle(job);
+            job = nullptr; // enclosing job disallows nesting; still stop the CLI
+        }
+        if (ResumeThread(pi.hThread) == (DWORD)-1) {
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            CloseHandle(hReadPipe);
+            if (job) {
+                CloseHandle(job);
+            }
+            return false;
+        }
+        turn->processJob = job;
+    }
     CloseHandle(pi.hThread);
     out->ok = true;
     out->hProcess = pi.hProcess;
@@ -1083,6 +1194,9 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
     return true;
 }
 
+#endif
+
+#if !defined(SUMATRA_NG)
 constexpr int kAIChatMaxCaptureBytes = 1024 * 1024;
 
 // Run cmdLine and collect its stdout and stderr into out. Stops after

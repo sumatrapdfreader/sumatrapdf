@@ -727,7 +727,7 @@ static void RunAPIRequest(AIChatAPIRequest* request) {
 static bool ReportAPIError(MainWindow* win, Str error) {
     WebViewAddError(win, error);
     str::Free(error);
-    SetAIChatWorking(win, false);
+    UpdateAIChatPanelForCurrentTab(win);
     return false;
 }
 
@@ -770,7 +770,7 @@ bool AIChatStartAPI(MainWindow* win, Str input, Str model) {
     state->turnId = AIChatNewTurnId();
     request->stream.turnId = state->turnId;
     state->apiRequest = request;
-    SetAIChatWorking(win, true);
+    UpdateAIChatPanelForCurrentTab(win);
     AtomicRefCountAdd(&request->refs);
     RunAsync(MkFunc0(RunAPIRequest, request), StrL("CustomAIRequest"));
     return true;

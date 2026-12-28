@@ -369,11 +369,11 @@ void OnAIChatFinished(MainWindow* win, AIChatProvider* p, AIChatTabState* st, bo
         if (AIChatWaitForProcess(st->process, 0)) {
             AIChatLog(p->logger, StrL("exit"), StrL("(process ended)"));
         }
-        AIChatCloseProcess(&st->process, p->terminateOnFinish);
+        st->CloseProcess(p->terminateOnFinish);
     }
     if (isActiveTab) {
         WebViewFlushBlock(win);
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         ScanAIChatSessions(win, AIChatScanMode::Populate);
     }
 }
@@ -575,7 +575,6 @@ static void SendAIChatMessage(MainWindow* win) {
     gp::InputSetValue(p->input, GStrL(""));
 
     WebViewAddUser(win, input);
-    SetAIChatWorking(win, true);
 
     bool isNewSession = len(st->sessionId) == 0;
     if (isNewSession && provider->generatesSessionId) {
@@ -605,7 +604,7 @@ static void SendAIChatMessage(MainWindow* win) {
     if (len(exePath) == 0) {
         AIChatLog(provider->logger, StrL("error"), fmt("Cannot find %s executable", provider->exeName));
         WebViewAddError(win, fmt(Tr("Cannot find %s. Is %s installed?").s, provider->exeName, provider->name));
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         return;
     }
 
@@ -632,14 +631,15 @@ static void SendAIChatMessage(MainWindow* win) {
     AIChatLog(provider->logger, StrL(">>> cmd"), cmdLine);
 
     AIChatProcessLaunchResult launch;
-    if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch)) {
+    if (!AIChatLaunchProcessWithStdoutPipe(cmdLine, dir, &launch, st)) {
         AIChatLog(provider->logger, StrL("error"), fmt("Failed to launch %s process", provider->exeName));
         WebViewAddError(win, fmt(Tr("Failed to launch %s. Is it installed and in PATH?").s, provider->exeName));
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
         return;
     }
 
     st->process = launch.hProcess;
+    UpdateAIChatPanelForCurrentTab(win);
     AIChatLog(provider->logger, StrL(">>> start"), fmt("pid %d", (int)launch.processId));
 
     auto* ctx = new AIChatReadThreadCtx();
@@ -811,9 +811,6 @@ void OnAIChatTabChanged(MainWindow* win) {
         return;
     }
 
-    // update working state for this tab
-    SetAIChatWorking(win, (st->process != nullptr || st->apiRequest != nullptr));
-
     // if tab has in-memory chat log, replay it (fast, includes current session)
     if (len(st->chatLog) > 0) {
         ReplayChatLog(win, st);
@@ -892,6 +889,7 @@ void AIChatView::OnInput(AIChatView* self, gp::Ctx* cx, const gp::InputEvent* ev
 
 void AIChatView::OnStop(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*) {
     StopAIChat(self->win);
+    gp::InputFocus(PanelOf(self->win)->input, cx->app, cx->win);
     gp::Notify(cx);
 }
 
@@ -906,18 +904,8 @@ void AIChatView::OnFlag(AIChatView* self, gp::Ctx* cx, const gp::ClickEvent*) {
     gp::Notify(cx);
 }
 
-// the schemes orig's sanitizedMarkdown() lets through
-static bool IsChatLink(Str url) {
-    return str::StartsWithI(url, StrL("https://")) || str::StartsWithI(url, StrL("http://")) ||
-           str::StartsWithI(url, StrL("mailto:"));
-}
-
-// a link in an answer opens in the user's browser
-void AIChatView::OnLink(AIChatView*, gp::Ctx*, const gp::ClickEvent*, int64_t href) {
-    Str url((char*)href);
-    if (IsChatLink(url)) {
-        SumatraLaunchBrowser(url);
-    }
+void AIChatView::OnLink(AIChatView* self, gp::Ctx*, const gp::ClickEvent*, int64_t href) {
+    OpenAIChatLink(self->win, Str((char*)href));
 }
 
 // --- drawing the messages: the css of orig's chat page (kAIChatHtmlFmt) -------
@@ -977,7 +965,7 @@ static gp::El* BuildReply(gp::Ctx* cx, ChatMsg* m, gp::Str id, const AIChatLook*
             // raw HTML stays text and pictures are not fetched
             ->MarkdownRawHtml(false)
             ->ImageSource([](gp::Str, void*) -> gp::ImageSource { return {}; })
-            ->Link([](gp::TextViewLink* link, const gp::App*, void*) { return IsChatLink(FromGpui(link->url)); })
+            ->Link([](gp::TextViewLink* link, const gp::App*, void*) { return IsAIChatLink(FromGpui(link->url)); })
             ->OnLink(gp::ListenTo(gAIChatView, &AIChatView::OnLink, (int64_t)0));
     view->codeFont = font * 0.92f;
     return view->IntoEl()->Id(id)->W(gp::kFill)->MinW(0);

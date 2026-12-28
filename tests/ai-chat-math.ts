@@ -17,6 +17,7 @@ const reply = [
   "~~~\n\\(x\\)\n~~~",
   "    $$x$$",
   "<script>alert(1)</script> [bad](javascript:alert(1))",
+  "[notes](file:///C:/Work/My%20Notes.md) [chart](out/plot.png) [report](C:/Work/report.pdf)",
   "Invalid $\\frac{a}{$ end",
 ].join("\n\n");
 
@@ -58,6 +59,9 @@ export async function testit(): Promise<void> {
         assert.ok(html.includes("$\\frac{a}{$"));
         assert.ok(html.includes("&lt;script&gt;"));
         assert.doesNotMatch(html, /<script|href="javascript:/i);
+        for (const href of ["file:///C:/Work/My%20Notes.md", "out/plot.png", "C:/Work/report.pdf"]) {
+          assert.ok(html.includes('href="' + href + '"'), html);
+        }
 
         assert.equal((await replay("Stream", "\\(\\frac{1}", "stream"))[0], 0);
         checkMath(await snapshot("\\(\\frac{1}"), 0);

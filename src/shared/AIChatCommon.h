@@ -9,6 +9,7 @@ struct El;
 struct MainWindow;
 struct PlatformFont;
 struct WindowTab;
+struct AIChatTabState;
 struct WebViewResourceResult;
 
 struct AIChatSessionInfo {
@@ -146,6 +147,7 @@ struct AIChatProvider {
     virtual bool IsInstalled() { return len(FindExecutableTemp()) > 0; }
 };
 
+TempStr AIChatLocalPathTemp(Str href);
 bool IsAIChatAllowed();
 bool IsAIChatAvailable();
 bool IsBackendInstalled(AIChatBackend backend);
@@ -262,7 +264,8 @@ TempStr AIChatFormatChatHtmlTemp(Str virtualHost, Str bgColor);
 Str AIChatStyleSnapshot();
 
 void AIChatCloseProcess(void** processHandle, bool terminateIfRunning);
-bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out);
+bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out,
+                                       AIChatTabState* turn = nullptr);
 bool AIChatRunCapture(Str cmdLine, int timeoutMs, str::Builder& out);
 int AIChatReadPipeChunk(void* hReadPipe, char* buf, int size);
 void AIChatCloseReadPipe(void* hReadPipe);

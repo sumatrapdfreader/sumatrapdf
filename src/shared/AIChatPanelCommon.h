@@ -15,7 +15,8 @@ void WebViewAddError(MainWindow* win, Str text);
 void WebViewFlushBlock(MainWindow* win);
 void WebViewClearChat(MainWindow* win);
 void WebViewShowUnsupportedFileType(MainWindow* win);
-void SetAIChatWorking(MainWindow* win, bool /*working*/);
+bool IsAIChatLink(Str href);
+void OpenAIChatLink(MainWindow* win, Str href);
 WindowTab* FindAIChatUpdateTab(MainWindow* win, int pid, int turnId);
 int AIChatNewTurnId();
 

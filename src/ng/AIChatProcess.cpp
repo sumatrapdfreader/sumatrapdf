@@ -50,57 +50,6 @@ TempStr AIChatFindExecutableTemp(const StrVec& fullPathCandidates, Str searchExe
 
 #if OS_WIN
 
-void AIChatCloseProcess(void** processHandle, bool terminateIfRunning) {
-    if (!processHandle || !*processHandle) {
-        return;
-    }
-    HANDLE h = (HANDLE)*processHandle;
-    *processHandle = nullptr;
-    if (terminateIfRunning && WaitForSingleObject(h, 0) == WAIT_TIMEOUT) {
-        TerminateProcess(h, 0);
-    }
-    CloseHandle(h);
-}
-
-bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out) {
-    if (!out || len(cmdLine) == 0) {
-        return false;
-    }
-    *out = {};
-
-    SECURITY_ATTRIBUTES sa = {sizeof(sa), nullptr, TRUE};
-    HANDLE hReadPipe;
-    HANDLE hWritePipe;
-    if (!CreatePipe(&hReadPipe, &hWritePipe, &sa, 0)) {
-        return false;
-    }
-    SetHandleInformation(hReadPipe, HANDLE_FLAG_INHERIT, 0);
-
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    si.hStdOutput = hWritePipe;
-    si.hStdError = hWritePipe;
-    si.dwFlags = STARTF_USESTDHANDLES;
-
-    PROCESS_INFORMATION pi = {};
-    WCHAR* dirW = len(cwd) > 0 ? CWStrTemp(cwd) : nullptr;
-    DWORD flags = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
-    BOOL ok = CreateProcessW(nullptr, CWStrTemp(cmdLine), nullptr, nullptr, TRUE, flags, AIChatChildEnvBlockTemp(),
-                             dirW, &si, &pi);
-    CloseHandle(hWritePipe);
-    if (!ok) {
-        CloseHandle(hReadPipe);
-        return false;
-    }
-
-    CloseHandle(pi.hThread);
-    out->ok = true;
-    out->hProcess = pi.hProcess;
-    out->hReadPipe = hReadPipe;
-    out->processId = (u32)pi.dwProcessId;
-    return true;
-}
-
 int AIChatReadPipeChunk(void* hReadPipe, char* buf, int size) {
     DWORD bytesRead = 0;
     if (!ReadFile((HANDLE)hReadPipe, buf, (DWORD)size, &bytesRead, nullptr)) {
@@ -163,6 +112,7 @@ struct AIChatPosixProcess {
     pid_t pid = -1;
     bool exited = false;
     bool terminated = false;
+    bool ownGroup = false;
 };
 
 // Parses the quoting produced by QuoteCmdLineArgTemp without involving a
@@ -245,7 +195,9 @@ void AIChatCloseProcess(void** processHandle, bool terminateIfRunning) {
     auto* process = (AIChatPosixProcess*)*processHandle;
     *processHandle = nullptr;
     if (!ReapPosixProcess(process, WNOHANG) && terminateIfRunning) {
-        kill(process->pid, SIGKILL);
+        if (!process->ownGroup || kill(-process->pid, SIGKILL) != 0) {
+            kill(process->pid, SIGKILL);
+        }
         process->terminated = true;
     }
     if (process->terminated) {
@@ -254,7 +206,7 @@ void AIChatCloseProcess(void** processHandle, bool terminateIfRunning) {
     delete process;
 }
 
-bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out) {
+bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunchResult* out, AIChatTabState* turn) {
     if (!out || len(cmdLine) == 0) {
         return false;
     }
@@ -290,6 +242,10 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
         return false;
     }
     if (pid == 0) {
+        // Keep a turn's CLI and tools together so Stop can signal them all.
+        if (turn && setpgid(0, 0) != 0) {
+            _exit(126);
+        }
         close(fds[0]);
         if (dup2(fds[1], STDOUT_FILENO) < 0 || dup2(fds[1], STDERR_FILENO) < 0) {
             _exit(126);
@@ -306,6 +262,7 @@ bool AIChatLaunchProcessWithStdoutPipe(Str cmdLine, Str cwd, AIChatProcessLaunch
 
     close(fds[1]);
     auto* process = new AIChatPosixProcess{pid};
+    process->ownGroup = turn != nullptr;
     out->ok = true;
     out->hProcess = process;
     out->hReadPipe = new int(fds[0]);
@@ -448,7 +405,7 @@ void AIChatCloseProcess(void** processHandle, bool) {
     }
 }
 
-bool AIChatLaunchProcessWithStdoutPipe(Str, Str, AIChatProcessLaunchResult* out) {
+bool AIChatLaunchProcessWithStdoutPipe(Str, Str, AIChatProcessLaunchResult* out, AIChatTabState*) {
     if (out) {
         *out = {};
     }

@@ -4,6 +4,11 @@
 #include "base/Base.h"
 #include "base/CmdLineArgs.h"
 #include "base/File.h"
+#if OS_WIN
+#include "base/Win.h"
+#else
+#include "base/Launch.h"
+#endif
 #include "base/UITask.h"
 #include "gui/Dpi.h"
 #include "gui/UIModels.h"
@@ -17,6 +22,7 @@
 #include "SumatraPDF.h"
 #include "Translations.h"
 #include "Theme.h"
+#include "Notifications.h"
 #include "EmbeddedResources.h"
 #include "BrowserViewCommon.h"
 #include "AIChatCommon.h"
@@ -30,6 +36,47 @@ bool AIChatPathIs(Str path, Str name) {
         return true;
     }
     return path.len > 0 && path.s[0] == '/' && str::EqI(Str(path.s + 1, path.len - 1), name);
+}
+
+static bool IsAIChatWebLink(Str href) {
+    return str::StartsWithI(href, StrL("https://")) || str::StartsWithI(href, StrL("http://")) ||
+           str::StartsWithI(href, StrL("mailto:"));
+}
+
+bool IsAIChatLink(Str href) {
+    return IsAIChatWebLink(href) || len(AIChatLocalPathTemp(href)) > 0;
+}
+
+void OpenAIChatLink(MainWindow* win, Str href) {
+    if (IsAIChatWebLink(href)) {
+        SumatraLaunchBrowser(href);
+        return;
+    }
+    WindowTab* tab = win->CurrentTab();
+    if (!tab || !len(tab->filePath) || !CanAccessDisk() || gPluginMode) {
+        return;
+    }
+    TempStr filePath = AIChatLocalPathTemp(href);
+    if (!len(filePath)) {
+        return;
+    }
+    if (!path::IsAbsolute(filePath)) {
+        filePath = path::JoinTemp(path::GetDirTemp(tab->filePath), filePath);
+    }
+    if (!path::IsOnNetworkDrive(filePath) && file::Exists(filePath)) {
+        bool opened = HasPermission(Perm::RestrictedUse) ? OpenFileExternally(filePath)
+                                                         : LaunchFileShell(filePath, {}, StrL("open"));
+        if (opened) {
+            return;
+        }
+    }
+    NotificationCreateArgs args;
+    SetNotifWindow(args, win);
+    args.tab = tab;
+    args.warning = true;
+    args.plainText = true;
+    args.msg = fmt(Tr("Could not open file '%s'.").s, filePath);
+    ShowNotification(args);
 }
 
 // providerId is an AIChatBackend value
@@ -163,10 +210,6 @@ void AIChatHistoryFlushBlock(MainWindow* win) {
     WebViewFlushBlock(win);
 }
 
-void SetAIChatWorking(MainWindow* win, bool /*working*/) {
-    UpdateAIChatPanelForCurrentTab(win);
-}
-
 // Each turn gets a unique id, so a turn's updates reach its tab only. Routing
 // by session id mixed up two new sessions (both "pending" until the provider
 // names them) and kept delivering a stopped turn's output.
@@ -273,7 +316,7 @@ void ShutdownAIChatForMainWindow(MainWindow* win) {
         }
         for (AIChatTabState& chat : tab->aiChat) {
             AIChatCancelAPI(&chat);
-            AIChatCloseProcess(&chat.process, true);
+            chat.CloseProcess(true);
         }
     }
     AIChatWaitForTabProcessesToFinish(win, AIChatTabHasRunningProcess);
@@ -521,10 +564,10 @@ void StopAIChat(MainWindow* win) {
     if (provider && st && (st->process || st->apiRequest)) {
         AIChatLog(provider->logger, StrL("stop"), st->sessionId ? st->sessionId : StrL("(no session)"));
         AIChatCancelAPI(st);
-        AIChatCloseProcess(&st->process, true);
+        st->CloseProcess(true);
         st->turnId = 0;
         WebViewAddError(win, Tr("Stopped by user."));
-        SetAIChatWorking(win, false);
+        UpdateAIChatPanelForCurrentTab(win);
     }
 }
 

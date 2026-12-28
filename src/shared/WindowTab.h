@@ -113,6 +113,10 @@ struct AIChatTabState {
     int apiContextEngine = 0;
     bool apiFailed = false;
     void* process = nullptr;
+#if OS_WIN
+    void* processJob = nullptr;
+#endif
+    void CloseProcess(bool terminate);
     // the running turn, 0 if none: its updates are routed by this
     int turnId = 0;
 };
