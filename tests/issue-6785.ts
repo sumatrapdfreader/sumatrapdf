@@ -251,6 +251,8 @@ function checkPageSpacing(app: App) {
   assert(edit, "page number edit missing");
   const box = getWindowRect(edit);
   const bar = getWindowRect(tb);
+  // waitForRenderIdle checks document tiles. Paint the resized toolbar before sampling its labels.
+  repaintWindow(tb);
   const { w, data } = capture(tb);
   const dpi = getDpiForWindow(tb);
   for (const side of [-1, 1]) {
