@@ -102,7 +102,7 @@ void DrawAnnotationListRow(Gfx*, PlatformFont*, Rect, Annotation*, const StrVec&
 int MeasureAnnotListRowExpanded(PlatformFont*, int dx, Annotation*);
 void DrawAnnotListRowExpanded(Gfx*, PlatformFont*, Rect, Annotation*, const StrVec& filterWords, Vec<u8>& hlScratch,
                               Color colBg, Color colText, bool selected);
-void UpdateAnnotationHoverOverlay(MainWindow*);
+void UpdateAnnotationHoverOverlay(MainWindow*, const Point* mousePos = nullptr);
 void RepositionAnnotationHoverOverlay(MainWindow*);
 #endif
 TempStr AnnotEditorLayoutResultTemp(int* exitCodeOut = nullptr);

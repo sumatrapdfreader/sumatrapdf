@@ -2754,7 +2754,7 @@ void HideAnnotationHoverOverlay(MainWindow* win) {
     overlay->rowsDump = {};
 }
 
-void UpdateAnnotationHoverOverlay(MainWindow* win) {
+void UpdateAnnotationHoverOverlay(MainWindow* win, const Point* mousePos) {
     Annotation* annot = win ? win->annotationUnderCursor : nullptr;
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     if (!win || !win->pdfAnnotationsToolbarEnabled || win->mouseAction != MouseAction::None ||
@@ -2775,12 +2775,16 @@ void UpdateAnnotationHoverOverlay(MainWindow* win) {
     bool appearing = overlay->annot != annot || !IsCurrentTab(win, overlay->tab) || !overlay->host->IsVisible();
     if (appearing) {
         overlay->hasMouseAnchor = false;
-        POINT cursor;
         DisplayModel* dm = win->AsFixed();
-        if (dm && AnnotationIsTextMarkup(annot->type) && GetCursorPos(&cursor) &&
-            ScreenToClient(win->hwndCanvas, &cursor)) {
-            overlay->mouseAnchor = dm->CvtFromScreen(Point(cursor.x, cursor.y), PageNo(annot));
-            overlay->hasMouseAnchor = true;
+        if (dm && AnnotationIsTextMarkup(annot->type)) {
+            // Anchor to the move that hit the highlight. A toolbar toggle or
+            // refresh can also open a card without a mouse event.
+            POINT cursor;
+            if (mousePos || (GetCursorPos(&cursor) && ScreenToClient(win->hwndCanvas, &cursor))) {
+                Point pos = mousePos ? *mousePos : Point(cursor.x, cursor.y);
+                overlay->mouseAnchor = dm->CvtFromScreen(pos, PageNo(annot));
+                overlay->hasMouseAnchor = true;
+            }
         }
     }
     bool rebuild = appearing || !SameRectF(bounds, overlay->annotBounds);

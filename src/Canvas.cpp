@@ -1410,7 +1410,7 @@ static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
                 CommentHoverArmTimer(win);
             }
             if (editPdf) {
-                UpdateAnnotationHoverOverlay(win);
+                UpdateAnnotationHoverOverlay(win, &pos);
             } else {
                 HideAnnotationHoverOverlay(win);
             }
