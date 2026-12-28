@@ -10,6 +10,7 @@ import {
   getClientRect,
   getDpiForWindow,
   packCoords,
+  raiseProcessWindows,
   sendMessage,
   setCursorPos,
   WM_LBUTTONDOWN,
@@ -37,6 +38,8 @@ async function check(width: number, always: boolean, vertical = false, equalWidt
   const { proc, client, frame } = await launchControlled(["-appdata", dir, ...files]);
   try {
     await client.waitForRenderIdle();
+    // A window covering the tab strip can cause WM_MOUSELEAVE between move and press.
+    if (!USE_NG) raiseProcessWindows(proc.pid);
     const tabs = async () => String((await client.request(C.TestTabWidths, []))[1]);
     const current = async () => String((await client.request(C.TestCurrentTab, []))[1]);
     await pollUntil(current, (s) => s.includes("hover-current.pdf"), { error: "last tab not selected" });
