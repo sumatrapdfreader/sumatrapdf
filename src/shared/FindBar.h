@@ -52,6 +52,9 @@ void ResetTabFind(MainWindow* win);
 void SetTabFindInputs(MainWindow* win, Str text, Str pages);
 StrVec& FindHistory(MainWindow* win);
 bool IsFindBarVisible(MainWindow* win);
+#if defined(SUMATRA_NG)
+Rect FindBarBounds(MainWindow* win);
+#endif
 bool IsFindUIVisible(MainWindow* win);
 void FindBarLanguageChanged(MainWindow* win);
 void FindBarReposition(MainWindow* win);

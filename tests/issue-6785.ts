@@ -125,27 +125,23 @@ async function waitSidebar(app: App, onRight: boolean) {
 // the frame's client area (ng)
 async function checkFindBar(app: App, rtl: boolean) {
   if (USE_NG) {
-    // the card has no window: find it by its frame, as what changes when it closes
-    const strip = () => {
-      const shot = captureWindowPixels(app.frame)!;
-      return { w: shot.w, data: shot.data.slice(shot.w * 4 * 35, shot.w * 4 * 72) };
-    };
-    const shown = strip();
+    // Read the bounds measured by GPUI. A window capture can still show the
+    // same frame after closing the card on a disconnected desktop.
+    const layout = await pollUntil(
+      () => app.client.layout(),
+      (l) => l.items.findBar?.visible,
+      { error: (l) => `the find bar didn't show: ${l.raw}` },
+    );
+    const box = layout.items.findBar.rect;
+    const width = layout.items.frame.rect.dx;
+    const onLeft = box.x < width - box.x - box.dx;
+    assert.equal(onLeft, rtl, `find bar at ${box.x}..${box.x + box.dx} of ${width}, rtl=${rtl}`);
     await ngKey(app.client, VK_ESCAPE);
-    await app.client.waitForRenderIdle();
-    await sleep(300);
-    const hidden = strip();
-    let left = shown.w;
-    let right = 0;
-    for (let i = 0; i < shown.data.length; i += 4) {
-      if (Math.abs(shown.data[i]! - hidden.data[i]!) < 24) continue;
-      const x = (i / 4) % shown.w;
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-    }
-    assert(right > left, "the find bar didn't show");
-    const onLeft = left < shown.w - right;
-    assert.equal(onLeft, rtl, `find bar at ${left}..${right} of ${shown.w}, rtl=${rtl}`);
+    await pollUntil(
+      () => app.client.layout(),
+      (l) => !l.items.findBar.visible,
+      { error: "the find bar didn't close" },
+    );
     return;
   }
   const canvas = getWindowRect(findCanvas(app.frame));

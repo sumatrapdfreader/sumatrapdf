@@ -2878,6 +2878,8 @@ static void ExecuteControlRequest(ControlRequest* req) {
             int sidebarDx = (win->uiState.tocVisible || win->uiState.favVisible) ? win->sidebarDx : 0;
             AppendLayoutRect(out, StrL("frame"), true, frame);
             AppendLayoutRect(out, StrL("canvas"), true, canvas);
+            Rect findBar = FindBarBounds(win);
+            AppendLayoutRect(out, StrL("findBar"), !findBar.IsEmpty(), findBar);
             Rect menuRc{0, 0, frame.dx, menuDy};
             Rect tabsRc{0, menuDy, frame.dx, tabsDy};
             int topDy = menuDy + tabsDy;

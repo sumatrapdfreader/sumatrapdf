@@ -257,6 +257,10 @@ bool IsFindBarVisible(MainWindow* win) {
     return win && win->findBar && win->findBar->visible;
 }
 
+Rect FindBarBounds(MainWindow* win) {
+    return IsFindBarVisible(win) && win->findBar->ui ? FromGpui(win->findBar->ui->cardBounds) : Rect{};
+}
+
 void ToggleFloatingFindUI(MainWindow* win) {
     // Both views use the same input. Rebuild the results cleared on hide.
     SwitchFindUI(win);
