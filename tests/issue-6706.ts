@@ -54,6 +54,15 @@ export async function testit(): Promise<void> {
     await client.waitForRenderIdle();
     sendCommand(frame, cmdId("CmdFindFirst"));
     await waitFindOpen(client);
+    // the bar is open before its box has the keyboard: under load an 'n'
+    // typed then went to the document and turned the page
+    const focusDeadline = Date.now() + 4000 * SLOW_BUILD_FACTOR;
+    while (!/focused=1/.test(await findState(client))) {
+      if (Date.now() > focusDeadline) {
+        throw new Error(`issue-6706: find box not focused: ${(await findState(client)).trim()}`);
+      }
+      await sleep(50);
+    }
     await typeN(client);
     await typeN(client);
     const deadline = Date.now() + 4000 * SLOW_BUILD_FACTOR;
