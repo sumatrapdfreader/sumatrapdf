@@ -77,8 +77,12 @@ async function withPdf(
 
 export async function testit(): Promise<void> {
   await withPdf("type-page-number-on", kSettings + "TypePageNumber = true\n", async (client, frame) => {
+    // G selects the current page. After Esc the first digit matches the
+    // existing 1, but the second digit must append to it.
+    await pressKey(frame, "G".charCodeAt(0));
+    await pressKey(frame, VK_ESCAPE);
     await typeKeys(frame, "12");
-    await expectPage(client, 12, "12 Enter with the toolbar");
+    await expectPage(client, 12, "G Esc 12 Enter with the toolbar");
     await typeKeys(frame, "");
     await expectPage(client, 13, "Enter alone");
     await typeKeys(frame, "5", VK_ESCAPE);
@@ -92,6 +96,15 @@ export async function testit(): Promise<void> {
     await expectPage(client, 14, "14 Enter in a presentation");
     await typeKeys(frame, "");
     await expectPage(client, 15, "Enter alone in a presentation");
+  });
+
+  const noBox = kSettings + "TypePageNumber = true\nToolbarCustomLayout = CmdOpenFile CmdPrint\n";
+  await withPdf("type-page-number-no-box", noBox, async (client, frame) => {
+    await typeKeys(frame, "12");
+    await expectPage(client, 12, "12 Enter without PageInfo");
+    await pressKey(frame, "G".charCodeAt(0));
+    await typeKeys(frame, "7");
+    await expectPage(client, 7, "G 7 Enter without PageInfo");
   });
 
   await withPdf("type-page-number-off", kSettings, async (client, frame) => {

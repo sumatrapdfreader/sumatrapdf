@@ -1570,10 +1570,6 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
         row->Child(gp::Div(cx->a)->Flex1()->H((float)tb->rowDy)->Click(gp::ClickWinCaption));
     }
 
-    if (tb->wantPageFocus) {
-        tb->wantPageFocus = false;
-        gp::InputFocus(tb->pageEdit, cx->app, cx->win);
-    }
     if (tb->wantSelectAll) {
         gp::InputState* edit = tb->wantSelectAll;
         tb->wantSelectAll = nullptr;
@@ -2144,8 +2140,17 @@ bool IsToolbarPageBoxFocused(MainWindow* win) {
     return tb->chapterEdit && gp::FocusHandleIsFocused(win->gpuiWin, tb->chapterEdit->focus);
 }
 
-// orig's OnMenuGoToPage: with the toolbar up, Ctrl+G moves the focus into the
-// page box instead of opening the dialog
+// The input states exist even if Customize Toolbar removed PageInfo.
+bool ToolbarHasPageBox() {
+    PopulateToolbarLayout();
+    for (int i = 0; i < gLayoutButtonsCount; i++) {
+        if (gLayoutButtons[i].cmdId == PageInfoId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool ToolbarHasChapterBox(MainWindow* win) {
     Toolbar* tb = win ? win->toolbar : nullptr;
     return tb && tb->hasChapters && tb->chapterEdit;
@@ -2173,26 +2178,25 @@ void ToolbarFocusLocationBox(MainWindow* win, bool chapter) {
     AppShellInvalidate(win);
 }
 
-bool ToolbarFocusPageBox(MainWindow* win) {
-    if (!win->isToolbarVisible && !win->isToolbarOverlay) {
+bool ToolbarFocusPageBox(MainWindow* win, Str typed) {
+    if ((!win->isToolbarVisible && !win->isToolbarOverlay) || !ToolbarHasPageBox() || !win->gpuiWin) {
         return false;
     }
-    RevealOverlayToolbar(win);
-    Tb(win)->wantPageFocus = true;
-    AppShellInvalidate(win);
-    return true;
-}
-
-// TypePageNumber: the digit replaces the box's number and the next ones follow
-bool ToolbarTypeInPageBox(MainWindow* win, Str typed) {
+    // An overlay may not have been drawn yet. Initialize both fields before
+    // focus prevents SyncLocationEdits from updating them.
     Toolbar* tb = Tb(win);
-    if ((!win->isToolbarVisible && !win->isToolbarOverlay) || !tb->pageEdit) {
-        return false;
-    }
-    bool chapter = ToolbarHasChapterBox(win);
+    EnsureLocationEdit(win, &tb->pageEdit);
+    EnsureLocationEdit(win, &tb->chapterEdit);
+    tb->hasChapters = ShowChapterUi(win->ctrl);
+    SyncLocationEdits(win);
+    bool chapter = tb->hasChapters;
     ToolbarFocusLocationBox(win, chapter);
-    SetEditText(chapter ? tb->chapterEdit : tb->pageEdit, typed);
-    tb->wantSelectAll = nullptr;
+    if (len(typed) > 0) {
+        // Even when the digit matches the current value, clear any selection
+        // left by a previous Ctrl+G so the next digit appends.
+        gp::InputSetValue(chapter ? tb->chapterEdit : tb->pageEdit, ToGpui(typed));
+        tb->wantSelectAll = nullptr;
+    }
     return true;
 }
 
