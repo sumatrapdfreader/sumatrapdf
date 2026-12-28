@@ -56,6 +56,7 @@ ReuseInstance = false
       if (restore) await client.waitForSessionRestored();
       await client.waitForRenderIdle();
       async function invoke(cmd: string) {
+        step = cmd;
         const [code, msg] = await client.request(ControlCommand.TestInvokeCommand, [cmd]);
         assert.equal(code, 0, cmd + " " + msg);
         await client.waitForRenderIdle();
@@ -65,9 +66,11 @@ ReuseInstance = false
         assert.equal(code, 0, String(data));
         return String(data).trim();
       }
+      // the step is in the error: it failed only in the full Mac suite
+      let step = "start";
       async function check(prefix: string) {
         const text = await pollUntil(state, (s) => s === prefix || s.startsWith(prefix + " "), {
-          error: (s) => "expected " + prefix + ", got " + s,
+          error: (s) => step + ": expected " + prefix + ", got " + s,
         });
         return text.split(" ").map(Number);
       }
@@ -83,6 +86,7 @@ ReuseInstance = false
         const x = USE_NG ? box.x + box.w + 3 : 3;
         const y = USE_NG ? box.y + 100 : 100;
         async function input(type: "down" | "up" | "move" | "wheel", pos: number, delta = 0) {
+          step = `${type} at ${pos},${y}${delta ? ` delta ${delta}` : ""}`;
           if (USE_NG) {
             const [code, msg] = await client.request(ControlCommand.TestInput, [
               type,
@@ -98,6 +102,7 @@ ReuseInstance = false
             sendMessage(hwnd, msg, wp, packCoords(pos, y));
           }
         }
+        step = "click in the active pane";
         await clickAt(findCanvas(frame), box.x + Math.floor(box.w / 2), box.y + Math.floor(box.h / 2));
         await check("1 2 0 0 1");
         await input("wheel", x + 80, 120);
