@@ -227,6 +227,119 @@ void CloseMissingFileTabs(MainWindow* win) {
     CloseCollectedTabs(win, toClose);
 }
 
+void TabsClearSelection(MainWindow* win) {
+    bool changed = false;
+    for (WindowTab* t : win->Tabs()) {
+        if (t->multiSelected) {
+            t->multiSelected = false;
+            changed = true;
+        }
+    }
+    if (changed) {
+        TabsSelectionChanged(win);
+    }
+}
+
+// The active document anchors Shift-click. A plain press on a member can
+// start a drag, so collapse that selection only on a click (button up).
+bool TabsHandlePress(MainWindow* win, int idx, bool ctrl, bool shift) {
+    WindowTab* tab = win->GetTab(idx);
+    WindowTab* active = win->CurrentTab();
+    if (!tab || !active || tab->IsNonDocumentTab() || active->IsNonDocumentTab() || (!ctrl && !shift)) {
+        if (!tab || !tab->multiSelected) {
+            TabsClearSelection(win);
+        }
+        return false;
+    }
+    auto tabs = win->Tabs();
+    int anchor = win->GetTabIdx(active);
+    if (shift) {
+        for (int i = 0; i < len(tabs); i++) {
+            WindowTab* t = tabs[i];
+            bool inRange = i >= std::min(anchor, idx) && i <= std::max(anchor, idx);
+            t->multiSelected =
+                (inRange || (ctrl && t->multiSelected)) && !t->IsNonDocumentTab() && !StripGroupIsHidden(win, t);
+        }
+    } else {
+        active->multiSelected = true;
+        tab->multiSelected = !tab->multiSelected;
+    }
+    int first = -1;
+    int count = 0;
+    for (int i = 0; i < len(tabs); i++) {
+        if (tabs[i]->multiSelected) {
+            if (first < 0) {
+                first = i;
+            }
+            count++;
+        }
+    }
+    bool activateFirst = !active->multiSelected && first >= 0;
+    if (count == 1) {
+        tabs[first]->multiSelected = false;
+    }
+    TabsSelectionChanged(win);
+    if (activateFirst) {
+        TabsSelect(win, first);
+    }
+    return true;
+}
+
+static Vec<WindowTab*> SelectedTabs(WindowTab* tab) {
+    Vec<WindowTab*> result;
+    for (WindowTab* t : tab->win->Tabs()) {
+        if (t == tab || (tab->multiSelected && t->multiSelected)) {
+            VecAppend(result, t);
+        }
+    }
+    return result;
+}
+
+void CloseTabSelection(WindowTab* tab) {
+    if (tab) {
+        CloseCollectedTabs(tab->win, SelectedTabs(tab));
+    }
+}
+
+void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
+    if (!tab || tab->win == newWin || tab->IsNonDocumentTab()) {
+        return;
+    }
+    MainWindow* win = tab->win;
+    auto moving = SelectedTabs(tab);
+    // Migration reopens each file by path. Keep the selection together
+    // when an embedded attachment has no path to reopen.
+    for (WindowTab* t : moving) {
+        if (len(t->filePath) == 0) {
+            return;
+        }
+    }
+    // Moving the entire window into a new one would leave no documents.
+    if (!newWin) {
+        int docs = 0;
+        for (WindowTab* t : win->Tabs()) {
+            if (!t->IsNonDocumentTab()) {
+                docs++;
+            }
+        }
+        if (len(moving) >= docs) {
+            return;
+        }
+    }
+    for (WindowTab* t : moving) {
+        if (!IsMainWindowValid(win) || win->isBeingClosed || (newWin && !IsMainWindowValid(newWin))) {
+            return;
+        }
+        if (win->GetTabIdx(t) < 0) {
+            continue;
+        }
+        newWin = MigrateOneTab(t, newWin, releasePt);
+        if (!newWin || newWin == win) {
+            return;
+        }
+    }
+}
+
 void CloseCollectedTabs(MainWindow* win, const Vec<WindowTab*>& toClose) {
     // CloseTab can pump (DDE, SaveSettings, dialogs). A nested close may have
     // already freed some of these pointers; GetTabIdx is pointer identity and

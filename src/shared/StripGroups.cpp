@@ -303,6 +303,7 @@ void StripGroupSetCollapsed(MainWindow* win, int id, bool collapsed) {
     if (!g || g->collapsed == collapsed) {
         return;
     }
+    TabsClearSelection(win);
     g->collapsed = collapsed;
     WindowTab* cur = win->CurrentTab();
     if (collapsed && cur && cur->stripGroupId == id) {
@@ -445,17 +446,32 @@ void StripGroupDropTab(MainWindow* win, int from, int to, int groupId) {
     if (!StripGroupCanHold(tab) || !StripGroupFind(win, groupId)) {
         groupId = 0;
     }
-    bool inPlace = (to == from) || (to == from + 1);
-    if (inPlace && tab->stripGroupId == groupId) {
+    if (!tab->multiSelected && (to == from || to == from + 1) && tab->stripGroupId == groupId) {
         return;
     }
-    Vec<WindowTab*> tabs = win->Tabs();
-    VecRemoveAt(tabs, from);
-    if (from < to) {
-        to--;
+    // Count the unselected tabs before the drop point. This handles a
+    // disjoint selection spanning the target without reversing the block.
+    Vec<WindowTab*> tabs;
+    Vec<WindowTab*> moving;
+    int insert = 0;
+    for (int i = 0; i < n; i++) {
+        WindowTab* t = win->GetTab(i);
+        if (t == tab || (tab->multiSelected && t->multiSelected)) {
+            t->stripGroupId = groupId;
+            VecAppend(moving, t);
+        } else {
+            VecAppend(tabs, t);
+            if (i < to) {
+                insert++;
+            }
+        }
     }
-    VecInsertAt(tabs, to, tab);
-    tab->stripGroupId = groupId;
+    for (WindowTab* t : moving) {
+        VecInsertAt(tabs, insert++, t);
+    }
+    if (tab->multiSelected) {
+        tab = win->CurrentTab();
+    }
     TabsSetOrder(win, tabs);
     StripGroupsFix(win);
     TabsSelect(win, win->GetTabIdx(tab));
@@ -511,6 +527,9 @@ void StripGroupMoveTab(MainWindow* win, int dir) {
 
 // a tab can't be selected inside a collapsed group
 void StripGroupOnSelected(MainWindow* win, WindowTab* tab) {
+    if (!tab || !tab->multiSelected) {
+        TabsClearSelection(win);
+    }
     StripGroup* g = StripGroupOf(win, tab);
     if (!g || !g->collapsed) {
         return;
@@ -521,6 +540,7 @@ void StripGroupOnSelected(MainWindow* win, WindowTab* tab) {
 
 // a tab moved in from another window brings its group id, which means nothing here
 void StripGroupOnTabAdded(MainWindow* win, WindowTab* tab) {
+    TabsClearSelection(win);
     if (tab && !StripGroupFind(win, tab->stripGroupId)) {
         tab->stripGroupId = 0;
     }

@@ -35,7 +35,12 @@ const TABS_CLASS = "SumatraTabsCtrlClass";
 type TabRow = { win: number; tab: number; ctrl: boolean; dirty: boolean; path: string };
 
 // tabIdx < 0 only lists every window's tabs
-async function migrate(client: ControlClient, srcWin: number, tabIdx: number, dstWin: number): Promise<TabRow[]> {
+export async function migrate(
+  client: ControlClient,
+  srcWin: number,
+  tabIdx: number,
+  dstWin: number,
+): Promise<TabRow[]> {
   const res = await client.request(ControlCommand.TestMigrateTab, [srcWin, tabIdx, dstWin]);
   const out = String(res[1] ?? "");
   if (res[0] !== 0) {
@@ -62,7 +67,7 @@ function describe(rows: TabRow[]): string {
   return [...wins].map((w, i) => `win${i}: ${(w ?? []).join(" ")}`).join(" | ");
 }
 
-async function waitFor(client: ControlClient, want: string, what: string): Promise<void> {
+export async function waitFor(client: ControlClient, want: string, what: string): Promise<void> {
   await pollUntil(
     async () => describe(await migrate(client, 0, -1, 0)),
     (got) => got === want,
@@ -88,7 +93,7 @@ function otherFrame(pid: number, frame: number): number {
 
 // where to press on the tab named `name`: the window that gets the mouse
 // messages and the point in its client pixels
-async function tabPoint(
+export async function tabPoint(
   client: ControlClient,
   frame: number,
   name: string,
@@ -100,7 +105,7 @@ async function tabPoint(
     for (const m of raw.matchAll(/^dx=(\d+) text=(.*)\n {2}at x=(-?\d+) y=(-?\d+) dy=(\d+)$/gm)) {
       if (m[2]!.trim() === name) {
         const x = +m[3]! + Math.floor(+m[1]! / 3);
-        const y = +m[4]! + Math.floor(+m[5]! / 2);
+        const y = +m[4]! + Math.floor(+m[5]! / 3);
         return { hwnd: frame, x: Math.round(x * scale), y: Math.round(y * scale) };
       }
     }
@@ -110,6 +115,14 @@ async function tabPoint(
   const tabs = findChildByClass(frame, TABS_CLASS);
   if (!tabs) {
     throw new Error("tab-drag-to-window: no tab bar");
+  }
+  // Vertical tab bounds are in frame coordinates.
+  for (const m of raw.matchAll(/^dx=(\d+) text=(.*)\n {2}at x=(-?\d+) y=(-?\d+) dy=(\d+)$/gm)) {
+    if (m[2]!.trim() === name) {
+      const pt = clientToScreen(frame, +m[3]! + 30, +m[4]! + Math.floor(+m[5]! / 3));
+      const origin = clientToScreen(tabs, 0, 0);
+      return { hwnd: tabs, x: pt.x - origin.x, y: pt.y - origin.y };
+    }
   }
   let x = 0;
   for (const m of raw.matchAll(/^dx=(\d+) text=(.*)$/gm)) {

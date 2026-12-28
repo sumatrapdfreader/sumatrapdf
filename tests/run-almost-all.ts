@@ -602,6 +602,7 @@ import { testit as hwheelHome } from "./hwheel-home.ts";
 import { testit as tabMenuClose } from "./tab-menu-close.ts";
 import { testit as tabDuplicateNoFile } from "./tab-duplicate-no-file.ts";
 import { testit as webviewNoLocalAppData } from "./webview-no-local-app-data.ts";
+import { testit as tabSelection } from "./tab-selection.ts";
 import { testit as tabDragToWindow } from "./tab-drag-to-window.ts";
 import { testit as pdfCompressQuality } from "./pdf-compress-quality.ts";
 import { testit as nextFileAtEnd } from "./next-file-at-end.ts";
@@ -930,6 +931,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6359", issue6359],
   ["touch-long-press-select", touchLongPressSelect],
   ["pen-input", penInput],
+  ["tab-selection", tabSelection],
   ["tab-drag-to-window", tabDragToWindow],
   ["issue-6270", issue6270],
   ["issue-5938", issue5938],

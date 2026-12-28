@@ -162,6 +162,9 @@ void RemoveTab(WindowTab* tab) {
         // nested close already took this tab out of the strip (DDE CloseAllTabs)
         return;
     }
+    if (tab->multiSelected) {
+        TabsClearSelection(win);
+    }
     if (IsCurrentTab(win, tab)) {
         CloseConfigureView(win);
     }
@@ -214,28 +217,8 @@ void RemoveTab(WindowTab* tab) {
     }
 }
 
-static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
+MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     MainWindow* oldWin = tab->win;
-
-    // Home / Favorites tabs stay in their window
-    if (tab->IsNonDocumentTab()) {
-        return;
-    }
-
-    // don't migrate if it's only one document tab and not
-    // dragging over a window
-    int nDocTabs = 0;
-    for (auto& t : oldWin->Tabs()) {
-        if (t->IsNonDocumentTab()) continue;
-        nDocTabs++;
-    }
-    if (nDocTabs == 1 && !newWin) return;
-
-    // migration reloads by path; a document opened from memory (an embedded
-    // attachment) has none
-    if (len(tab->filePath) == 0) {
-        return;
-    }
 
     if (IsCurrentTab(oldWin, tab)) {
         FinishAnnotFilterEdit(oldWin);
@@ -337,10 +320,7 @@ static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt)
     }
 
     CloseWindowIfNoDocuments(oldWin);
-}
-
-void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
-    MaybeMigrateTab(tab, newWin, Point{});
+    return newWin;
 }
 
 // Selects the given tab (0-based index)
@@ -536,7 +516,7 @@ static void TabsContextMenu(TabsCtrl* tabsCtrl, VirtMouseEvent* ev) {
     }
     switch (cmdId) {
         case CmdClose: {
-            CloseTab(tabUnderMouse, false);
+            CloseTabSelection(tabUnderMouse);
             return;
         }
 
@@ -604,10 +584,17 @@ static void TabsContextMenu(TabsCtrl* tabsCtrl, VirtMouseEvent* ev) {
 static void MainWindowTabClosed(MainWindow* win, TabsCtrl::ClosedEvent* ev) {
     int closedTabIdx = ev->tabIdx;
     WindowTab* tab = win->GetTab(closedTabIdx);
-    CloseTab(tab, false);
+    CloseTabSelection(tab);
 }
 
 static void MainWindowTabSelectionChanging(MainWindow* win, TabsCtrl::SelectionChangingEvent* ev) {
+    if (TabsHandlePress(win, ev->tabIdx, ev->ctrl, ev->shift)) {
+        ev->preventChanging = true;
+        return;
+    }
+    if (win->tabsCtrl->GetSelected() == ev->tabIdx) {
+        return;
+    }
     // TODO: Should we allow the switch of the tab if we are in process of printing?
     SaveCurrentWindowTab(win);
     ev->preventChanging = false;
@@ -675,6 +662,7 @@ void CreateTabbar(MainWindow* win) {
 
     TabsCtrl* tabsCtrl = new TabsCtrl();
     tabsCtrl->onTabClosed = MkFunc1(MainWindowTabClosed, win);
+    tabsCtrl->onPlainTabClick = MkFunc0(TabsClearSelection, win);
     tabsCtrl->onSelectionChanging = MkFunc1(MainWindowTabSelectionChanging, win);
     tabsCtrl->onSelectionChanged = MkFunc1(MainWindowTabSelectionChanged, win);
     tabsCtrl->onContextMenu = MkFunc1(TabsContextMenu, tabsCtrl);
@@ -980,6 +968,18 @@ void TabsSetOrder(MainWindow* win, const Vec<WindowTab*>& order) {
     tabsCtrl->tabs = infos;
     tabsCtrl->selectedIdx = selected ? VecFind(tabsCtrl->tabs, selected) : -1;
     TabsStripGroupsChanged(win);
+}
+
+void TabsSelectionChanged(MainWindow* win) {
+    TabsCtrl* ctrl = win->tabsCtrl;
+    if (!ctrl) {
+        return;
+    }
+    for (int i = 0; i < ctrl->TabCount(); i++) {
+        WindowTab* tab = win->GetTab(i);
+        ctrl->GetTab(i)->multiSelected = tab && tab->multiSelected;
+    }
+    ctrl->ScheduleRepaint();
 }
 
 // pushes the window's strip groups into the tab control, which paints them

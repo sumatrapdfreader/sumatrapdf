@@ -362,6 +362,9 @@ void RemoveTab(WindowTab* tab) {
         // a nested close already took this tab out of the strip
         return;
     }
+    if (tab->multiSelected) {
+        TabsClearSelection(win);
+    }
     if (IsCurrentTab(win, tab)) {
         CloseConfigureView(win);
     }
@@ -397,27 +400,12 @@ void RemoveTab(WindowTab* tab) {
     }
 }
 
-// orig's MaybeMigrateTab: a tab dropped outside its strip moves to `newWin`,
-// or to a window of its own when there is none.
-void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
+MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     MainWindow* oldWin = tab->win;
-    if (tab->IsNonDocumentTab()) {
-        return;
-    }
     // wasm has one window: there is nowhere for the tab to go, and it must not
     // be removed below
     if (OS_WASM && !newWin) {
-        return;
-    }
-    // don't migrate a lone document tab unless it is dropped on another window
-    int nDocTabs = 0;
-    for (WindowTab* t : oldWin->Tabs()) {
-        if (!t->IsNonDocumentTab()) {
-            nDocTabs++;
-        }
-    }
-    if (nDocTabs == 1 && !newWin) {
-        return;
+        return nullptr;
     }
     // Migration re-opens the document in the new window. Unsaved annotations
     // live only in the open engine, so hand that engine over instead of reading
@@ -495,6 +483,7 @@ void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin) {
     str::Free(path);
     str::Free(displayName);
     CloseWindowIfNoDocuments(oldWin);
+    return newWin;
 }
 
 void CloseAllTabs(MainWindow* win) {
@@ -534,6 +523,10 @@ void TabsSetOrder(MainWindow* win, const Vec<WindowTab*>& order) {
     }
     win->tabs = order;
     TabsStripGroupsChanged(win);
+}
+
+void TabsSelectionChanged(MainWindow* win) {
+    win->RedrawAll();
 }
 
 void TabsStripGroupsChanged(MainWindow* win) {
@@ -655,7 +648,7 @@ void TabContextMenuCommand(MainWindow* win, WindowTab* tabUnderMouse, int cmdId)
     }
     switch (cmdId) {
         case CmdClose:
-            CloseTab(tabUnderMouse, false);
+            CloseTabSelection(tabUnderMouse);
             return;
         case CmdCloseAllTabs:
             CloseAllTabs(win);

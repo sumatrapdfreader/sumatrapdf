@@ -6277,6 +6277,10 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdClose:
+            if (win->CurrentTab() && win->CurrentTab()->multiSelected) {
+                CloseTabSelection(win->CurrentTab());
+                break;
+            }
             CloseCurrentTab(win, false);
             break;
 

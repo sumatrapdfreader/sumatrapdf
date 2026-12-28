@@ -26,6 +26,10 @@ WindowTab* AddTabToWindow(MainWindow* win, WindowTab* tab, bool deferUpdate = fa
 void TabsOnCloseWindow(MainWindow*);
 void TabsOnChangedDoc(MainWindow*);
 void TabsSelect(MainWindow* win, int tabIndex);
+bool TabsHandlePress(MainWindow*, int idx, bool ctrl, bool shift);
+void TabsClearSelection(MainWindow*);
+void TabsSelectionChanged(MainWindow*);
+void CloseTabSelection(WindowTab*);
 bool TabsOnAltDigit(MainWindow* win, int vk);
 void GoToHomeTab(MainWindow*);
 void AddExtraHomeTab(MainWindow*);
@@ -57,7 +61,8 @@ bool TabIsDirty(WindowTab* tab);
 // is the tab bar shown at all (orig's UpdateTabWidth)
 bool TabsAreVisible(MainWindow* win);
 // a tab dropped outside the strip moves to `newWin`, or into a new window
-void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin);
+void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt = {});
+MainWindow* MigrateOneTab(WindowTab*, MainWindow*, Point releasePt);
 
 void CollectTabsToClose(MainWindow* win, WindowTab* currTab, Vec<WindowTab*>& toCloseOther,
                         Vec<WindowTab*>& toCloseRight, Vec<WindowTab*>& toCloseLeft);
