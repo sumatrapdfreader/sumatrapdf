@@ -9456,7 +9456,9 @@ static void OnTabColumnResize(VirtSplitter::MoveEvent* ev) {
     auto* win = FindMainWindowByHwnd(ev->w->GetHwnd());
     if (!win || ev->queryOnly) return;
     DpiSetFromHwnd(win->hwndFrame);
-    int x = HwndGetCursorPos(win->hwndFrame).x;
+    Point pos = ev->ptWindow;
+    UnmirrorRtl(win->hwndFrame, pos);
+    int x = pos.x;
     int width = limitValue(MulDiv(std::min(x, HwndClientRect(win->hwndFrame).dx / 2), 96, DpiScale(96)),
                            kVerticalTabsMinDx, kVerticalTabsMaxDx);
     if (width != gSettings->verticalTabsWidth || ev->finishedDragging) {
