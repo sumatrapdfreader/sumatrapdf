@@ -8043,7 +8043,6 @@ static void EndFrameRedrawSuppression(MainWindow* win) {
     if (!win->suppressFrameRedraw) {
         return;
     }
-    win->suppressFrameRedraw = false;
     if (win->frameRedrawSuppressSent) {
         SendMessageW(win->hwndFrame, WM_SETREDRAW, TRUE, 0);
         win->frameRedrawSuppressSent = false;
@@ -8054,6 +8053,7 @@ static void EndFrameRedrawSuppression(MainWindow* win) {
     // still defer the result and briefly present the copied pre-transition surface.
     RedrawWindow(win->hwndFrame, nullptr, nullptr,
                  RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+    win->suppressFrameRedraw = false;
     GdiFlush();
     DwmFlush();
 }
