@@ -481,11 +481,11 @@ void EnsureFindSnippets(MainWindow* win) {
     UpdateMatchCount(win, text);
 }
 
-static void OpenPendingFileMatch(MainWindow* win) {
-    if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
+static void OpenPendingFileMatch(WindowTab* tab) {
+    auto* win = tab->win;
+    if (!IsMainWindowValidAndNotClosing(win) || !IsCurrentTab(win, tab) || !win->IsDocLoaded()) {
         return;
     }
-    auto* tab = win->CurrentTab();
     auto hit = tab->pendingFileMatch;
     tab->pendingFileMatch = {};
     if (hit.page && win->ctrl->ValidPageNo(hit.page)) {
@@ -619,9 +619,9 @@ void StartPendingSearch(MainWindow* win) {
         // A lazy load still has to restore the saved scroll position after
         // installing the controller. Navigate once that restore has finished.
         if (tab->tabState) {
-            uitask::Post(MkFunc0(OpenPendingFileMatch, win), "OpenPendingFileMatch");
+            PostForTab(tab, OpenPendingFileMatch, "OpenPendingFileMatch");
         } else {
-            OpenPendingFileMatch(win);
+            OpenPendingFileMatch(tab);
         }
         return;
     }
