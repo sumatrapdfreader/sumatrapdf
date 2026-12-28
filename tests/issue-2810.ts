@@ -82,7 +82,13 @@ ReuseInstance = false
         // Input in the second pane must not change the active page or focus.
         const hwnd = USE_NG ? frame : findChildByClass(frame, "SUMATRA_PDF_SPLIT");
         assert.ok(hwnd);
-        const box = await canvasBox(client, findCanvas(frame));
+        // the layout is the last painted frame: until the split is painted the
+        // canvas is the whole width, and input "in the second pane" missed the window
+        const box = await pollUntil(
+          () => canvasBox(client, findCanvas(frame)),
+          (b) => !USE_NG || Math.abs(b.w - side[5]!) <= 1,
+          { error: (b) => `canvas not split: ${JSON.stringify(b)}, pane ${side[5]}` },
+        );
         const x = USE_NG ? box.x + box.w + 3 : 3;
         const y = USE_NG ? box.y + 100 : 100;
         async function input(type: "down" | "up" | "move" | "wheel", pos: number, delta = 0) {
