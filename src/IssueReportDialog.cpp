@@ -31,6 +31,7 @@ struct IssueReportWnd : WindowBase {
     IssueReportForm form;
     Edit* subject = nullptr;
     Edit* body = nullptr;
+    Edit* email = nullptr;
     Checkbox* logFile = nullptr;
     Checkbox* settings = nullptr;
     Checkbox* docs[kIssueReportDocLimit]{};
@@ -94,7 +95,8 @@ void IssueReportWnd::Submit(VirtMouseEvent*) {
     }
     auto* serial = new u64(session);
     TempStr description = str::ReplaceTemp(body->GetTextTemp(), StrL("\r\n"), StrL("\n"));
-    TempStr error = StartIssueReport(form, subject->GetTextTemp(), description, MkFunc1(IssueSubmitDone, serial));
+    TempStr error = StartIssueReport(form, subject->GetTextTemp(), description, email->GetTextTemp(),
+                                     MkFunc1(IssueSubmitDone, serial));
     if (error) {
         delete serial;
         SetStatus(error);
@@ -136,6 +138,8 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
     col->AddChild(NewDlgCaption(form.Prompt(), font, textColor));
     subject = AddEdit(col, font, 1);
     body = AddEdit(col, font, kIssueDescriptionLines);
+    col->AddChild(NewDlgCaption(form.EmailPrompt(), font, textColor));
+    email = AddEdit(col, font, 1);
 
     logFile = NewDlgCheckbox(hwnd, Tr("Log file"), font, true);
     settings = NewDlgCheckbox(hwnd, Tr("Settings"), font, true);
@@ -218,6 +222,11 @@ TempStr IssueReportDialogTestTemp(Str action, Str arg1, Str arg2, Str arg3) {
             }
         }
         gIssueWnd->Submit();
+    } else if (str::Eq(action, StrL("email"))) {
+        gIssueWnd->email->SetText(arg1);
+    } else if (str::Eq(action, StrL("no-files"))) {
+        gIssueWnd->logFile->SetIsChecked(false);
+        gIssueWnd->settings->SetIsChecked(false);
     } else if (str::Eq(action, StrL("close"))) {
         gIssueWnd->ScheduleDelete();
     } else if (str::Eq(action, StrL("state"))) {

@@ -21,6 +21,7 @@ struct IssueReportForm {
     void Init(MainWindow*, IssueReportKind);
     Str Title() const;
     Str Prompt() const;
+    static Str EmailPrompt();
 };
 
 struct IssueReportResult {
@@ -29,7 +30,9 @@ struct IssueReportResult {
 };
 
 bool CanReportIssue();
-TempStr StartIssueReport(const IssueReportForm&, Str subject, Str body, const Func1<const IssueReportResult*>&);
+// email is optional: where to send a response. It goes only to the upload server, never to the public issue.
+TempStr StartIssueReport(const IssueReportForm&, Str subject, Str body, Str email,
+                         const Func1<const IssueReportResult*>&);
 bool OpenIssueReportUrl(Str url);
 Str LastIssueReportUrlForTest();
 

@@ -57,6 +57,11 @@ HttpRsp* HttpDeleteWithHeaders(Str url, Str extraHeaders) {
     return rsp;
 }
 
+Str HttpUrlForLog(Str url, HttpPostTarget target) {
+    int query = target == HttpPostTarget::ConfiguredServer ? str::IndexOfChar(url, '?') : -1;
+    return query >= 0 ? Str(url.s, query) : url;
+}
+
 HttpRsp* HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body, HttpPostTarget target) {
     HttpRsp* rsp = NewHttpRsp(url);
     rsp->ok = HttpPostUrlNoRedirectInto(url, contentType, extraHeaders, body, rsp, target);
@@ -328,7 +333,7 @@ bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str extraHeaders, Str b
     WCHAR* urlW = CWStrTemp(url);
     if (!WinHttpCrackUrl(urlW, 0, 0, &uc)) {
         rspOut->error = GetLastError();
-        logf("HttpPostUrlNoRedirect: url: '%s' status: %d\n", url, -1);
+        logf("HttpPostUrlNoRedirect: url: '%s' status: %d\n", HttpUrlForLog(url, target), -1);
         return false;
     }
 
@@ -424,7 +429,7 @@ bool HttpPostUrlNoRedirectInto(Str url, Str contentType, Str extraHeaders, Str b
     }
 
 ExitPost:
-    logf("HttpPostUrlNoRedirect: url: '%s' status: %d\n", url, (int)rspOut->httpStatusCode);
+    logf("HttpPostUrlNoRedirect: url: '%s' status: %d\n", HttpUrlForLog(url, target), (int)rspOut->httpStatusCode);
     if (hRequest) {
         WinHttpCloseHandle(hRequest);
     }

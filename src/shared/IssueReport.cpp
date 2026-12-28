@@ -45,6 +45,10 @@ Str IssueReportForm::Prompt() const {
     return kind == IssueReportKind::Bug ? Tr("Describe bug:") : Tr("Describe feature:");
 }
 
+Str IssueReportForm::EmailPrompt() {
+    return Tr("Email (optional, if you want a response):");
+}
+
 #if OS_WIN
 static BOOL CALLBACK AppendDisplayInfo(HMONITOR hmon, HDC, LPRECT, LPARAM data) {
     TempStr* out = (TempStr*)data;
@@ -141,6 +145,8 @@ struct IssueReportJob {
     Str key;
     // Shown by the upload server for the whole group of files.
     Str groupNote;
+    // Optional, for responding to the report.
+    Str email;
     Vec<IssueAttachment> files;
     IssueReportResult result;
     Func1<const IssueReportResult*> done;
@@ -257,6 +263,8 @@ static TempStr UnescapeResultTemp(Str value) {
 
 // The server keeps 512 bytes of a group note; encoded, a byte takes up to 3 characters.
 constexpr int kMaxGroupNoteEncodedLen = 3 * 512;
+// It keeps 254 bytes of an email.
+constexpr int kMaxEmailEncodedLen = 3 * 254;
 
 static Str IssueGroupNote(Arena* arena, IssueReportKind kind, Str description) {
     Str label = kind == IssueReportKind::Bug ? StrL("Bug report") : StrL("Feature request");
@@ -313,6 +321,9 @@ static TempStr UploadIssueFilesTemp(IssueReportJob* job, Str& link) {
                               operation, slot);
         TempStr url = fmt("%s/api/upload?name=%s&groupNote=%s", job->server, URLEncodeMayTruncateTemp(f.name),
                           URLEncodeMayTruncateTemp(job->groupNote, kMaxGroupNoteEncodedLen));
+        if (job->email) {
+            url = str::JoinTemp(url, StrL("&email="), URLEncodeMayTruncateTemp(job->email, kMaxEmailEncodedLen));
+        }
         HttpRsp* response = HttpPostUrlNoRedirect(url, StrL("application/octet-stream"), headers, data,
                                                   HttpPostTarget::ConfiguredServer);
         defer {
@@ -366,7 +377,7 @@ static bool LaunchIssueUpload(IssueReportJob* job) {
     return true;
 }
 
-TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
+TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body, Str email,
                          const Func1<const IssueReportResult*>& done) {
     if (!CanReportIssue()) {
         return Tr("Report submission is unavailable.");
@@ -374,7 +385,9 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
     if (str::IsEmptyOrWhiteSpace(subject) || str::IsEmptyOrWhiteSpace(body)) {
         return Tr("Enter a subject and a description.");
     }
-    bool haveFiles = form.attachLog || form.attachSettings;
+    str::TrimWsBoth(email);
+    // the email is sent with an upload, so it needs one (report.txt) even with no files selected
+    bool haveFiles = len(email) > 0 || form.attachLog || form.attachSettings;
     for (int i = 0; i < len(form.docs); i++) {
         haveFiles |= form.attachDoc[i];
     }
@@ -385,6 +398,9 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
         server = ReportServerTemp();
         key = SendMeAFileUploadKeyTemp();
         if (len(server) == 0 || !SafeToken(key)) {
+            if (len(email) > 0) {
+                return Tr("Uploads are unavailable. Uncheck the files and clear the email to continue.");
+            }
             return Tr("Attachment uploads are unavailable. Uncheck the files to continue.");
         }
         char* token = AllocArrayTemp<char>(160);
@@ -402,6 +418,7 @@ TempStr StartIssueReport(const IssueReportForm& form, Str subject, Str body,
     job->server = str::Dup(job->arena, server);
     job->key = str::Dup(job->arena, key);
     job->groupNote = IssueGroupNote(job->arena, form.kind, body);
+    job->email = str::Dup(job->arena, email);
     if (haveFiles) {
         // first, so the description arrives even if the user never posts the issue
         Str report = str::Format(job->arena, "%s\n\n%s", subject, body);

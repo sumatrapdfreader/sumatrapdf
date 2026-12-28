@@ -37,6 +37,9 @@ enum class HttpPostTarget {
     SumatraWeb,
     ConfiguredServer
 };
+// url as it can be logged: without the query for ConfiguredServer, whose uploads carry
+// what the user typed (a description, an email)
+Str HttpUrlForLog(Str url, HttpPostTarget target);
 HttpRsp* HttpPostUrlNoRedirect(Str url, Str contentType, Str extraHeaders, Str body,
                                HttpPostTarget target = HttpPostTarget::SumatraWeb);
 HttpRsp* HttpDownloadWithHeaders(Str url, Str extraHeaders, Str destPath);

@@ -26,6 +26,7 @@ struct IssueReportDialog {
     gp::InputState info;
     gp::InputState subject;
     gp::InputState body;
+    gp::InputState email;
     Str status;
     u64 session = 0;
     bool uploading = false;
@@ -59,7 +60,8 @@ static void CloseIssueDialog() {
     }
     gIssueDialog = nullptr;
     gp::Window* host = dlg->tool ? ToolWindowGpui(dlg->tool) : dlg->win->gpuiWin;
-    if (host && (host->input == &dlg->subject || host->input == &dlg->body || host->input == &dlg->info)) {
+    if (host && (host->input == &dlg->subject || host->input == &dlg->body || host->input == &dlg->email ||
+                 host->input == &dlg->info)) {
         gp::InputBlur(host->input, host->app, host);
     }
     DlgWindowClose(&dlg->tool);
@@ -94,8 +96,9 @@ static void SubmitIssueDialog() {
         return;
     }
     auto* serial = new u64(dlg->session);
-    TempStr error = StartIssueReport(dlg->form, FromGpui(gp::InputValue(&dlg->subject)),
-                                     FromGpui(gp::InputValue(&dlg->body)), MkFunc1(IssueSubmitDone, serial));
+    TempStr error =
+        StartIssueReport(dlg->form, FromGpui(gp::InputValue(&dlg->subject)), FromGpui(gp::InputValue(&dlg->body)),
+                         FromGpui(gp::InputValue(&dlg->email)), MkFunc1(IssueSubmitDone, serial));
     if (error) {
         delete serial;
         str::ReplaceWithCopy(&dlg->status, error);
@@ -142,6 +145,9 @@ gp::El* IssueReportDialogBuild(MainWindow* win, gp::Ctx* cx) {
     field(DlgUnderlineInput(cx, GStrL("issue-subject"), &dlg->subject, kToolDlgTextFontPx, ThemeEdgeColor(), false,
                             dlg->uploading));
     field(gpc::Textarea::New(cx, GStrL("issue-description"), &dlg->body)->H(7 * kIssueLineHeight + 8)->IntoEl());
+    col->Child(DlgCaption(cx, dlg->form.EmailPrompt()));
+    field(DlgUnderlineInput(cx, GStrL("issue-email"), &dlg->email, kToolDlgTextFontPx, ThemeEdgeColor(), false,
+                            dlg->uploading));
 
     auto check = [&](Str id, Str text, bool checked, int64_t index) {
         return DlgCheck(cx, id, text, checked, gp::ListenTo(gIssueView, &IssueReportView::Toggle, index),
@@ -183,6 +189,8 @@ void ShowIssueReportDialog(MainWindow* win, IssueReportKind kind) {
     dlg->subject.focus = gp::FocusHandleNew(app);
     dlg->body.kind = gp::InputKind::Textarea;
     dlg->body.focus = gp::FocusHandleNew(app);
+    dlg->email.kind = gp::InputKind::Input;
+    dlg->email.focus = gp::FocusHandleNew(app);
     gIssueDialog = dlg;
     DialogsTrackFrameDialog(IssueDialogInFrame, [] { return gIssueDialog->win; }, CloseIssueDialog);
     DlgWindowSpec spec;
@@ -214,6 +222,11 @@ TempStr IssueReportDialogTestTemp(Str action, Str arg1, Str arg2, Str arg3) {
             }
         }
         SubmitIssueDialog();
+    } else if (str::Eq(action, StrL("email"))) {
+        gp::InputSetValue(&dlg->email, ToGpui(arg1));
+    } else if (str::Eq(action, StrL("no-files"))) {
+        dlg->form.attachLog = false;
+        dlg->form.attachSettings = false;
     } else if (str::Eq(action, StrL("close"))) {
         CloseIssueDialog();
     } else if (str::Eq(action, StrL("state"))) {

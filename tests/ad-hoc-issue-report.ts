@@ -5,7 +5,7 @@ import { ControlCommand, withControlledSumatra } from "./control.ts";
 import { EXE, makeOneLinePdf, runStandalone, tmpPath } from "./util.ts";
 
 type UploadPage = { UploadPageURL: string; APIKeys: { Key: string }[] };
-type UploadedFile = { ID: string; UploadID: string; Name: string };
+type UploadedFile = { ID: string; UploadID: string; Name: string; Email?: string };
 
 async function buildServer(src: string, exe: string) {
   for (const command of [
@@ -88,7 +88,8 @@ export async function testit(): Promise<void> {
     for (const path of paths) await writeFile(path, makeOneLinePdf(basename(path)));
     const subject = "Report café & issue #1";
     const description = "Steps to reproduce:\n1. Open a file.\n2. Look at it.";
-    const { draft, currentPath } = await withControlledSumatra(
+    const email = "first+tag&last@example.com";
+    const { draft, emailDraft, currentPath } = await withControlledSumatra(
       EXE,
       async (client) => {
         const dialog = async (...args: string[]) =>
@@ -105,9 +106,24 @@ export async function testit(): Promise<void> {
           await Bun.sleep(100);
         }
         assert.ok(currentPath, "no document finished loading");
+        const waitForDraft = async (previous: string) => {
+          const uploadDeadline = Date.now() + 30_000;
+          while (Date.now() < uploadDeadline) {
+            const draft = await dialog("result");
+            if (draft && draft !== previous) return draft;
+            const status = (await dialog("status")).trim();
+            if (status && !status.startsWith("Preparing issue")) throw new Error(status);
+            await Bun.sleep(100);
+          }
+          throw new Error("GitHub draft did not open after uploading");
+        };
         await client.request(ControlCommand.TestInvokeCommand, ["CmdRequestFeature"]);
         assert.match(await dialog("state"), /^Request Feature\n1 1\n0 /);
-        await dialog("close");
+        // an email with no files selected is still sent, with report.txt
+        await dialog("no-files");
+        await dialog("email", email);
+        await dialog("submit", subject, description);
+        const emailDraft = await waitForDraft("");
         for (let i = 0; i < 30 && (await dialog("state")); i++) await Bun.sleep(20);
 
         await client.request(ControlCommand.TestInvokeCommand, ["CmdReportBug"]);
@@ -119,16 +135,10 @@ export async function testit(): Promise<void> {
 
         await dialog("submit", subject, "x".repeat(9000), "0");
         assert.match(await dialog("status"), /too long/);
+        await dialog("email", ` ${email} `);
         await dialog("submit", subject, description, "0");
-        const uploadDeadline = Date.now() + 30_000;
-        while (Date.now() < uploadDeadline) {
-          const draft = await dialog("result");
-          if (draft) return { draft, currentPath };
-          const status = (await dialog("status")).trim();
-          if (status && !status.startsWith("Preparing issue")) throw new Error(status);
-          await Bun.sleep(100);
-        }
-        throw new Error("GitHub draft did not open after uploading");
+        const draft = await waitForDraft(emailDraft);
+        return { draft, emailDraft, currentPath };
       },
       [
         "-appdata",
@@ -154,13 +164,23 @@ export async function testit(): Promise<void> {
     const link = /\[Private attachments\]\(([^)]+)\)/.exec(body)?.[1];
     assert.ok(link?.startsWith(server + "/uploads/"));
     const receipt = link!.split("/").at(-1);
-    const uploads = (await (
+    const allUploads = (await (
       await checked(
         await fetch(server + "/api/get_upload_page_uploads?pageURL=" + page.UploadPageURL, {
           headers: { Cookie: cookie },
         }),
       )
     ).json()) as UploadedFile[];
+    for (const file of allUploads) assert.equal(file.Email, email, `${file.Name} has the wrong email`);
+    for (const text of [draft, emailDraft]) {
+      assert.ok(!decodeURIComponent(text).includes(email), "the public issue shows the email");
+    }
+    const emailOnly = allUploads.filter((file) => file.UploadID !== receipt);
+    assert.deepEqual(
+      emailOnly.map((file) => file.Name),
+      ["report.txt"],
+    );
+    const uploads = allUploads.filter((file) => file.UploadID === receipt);
     assert.deepEqual(
       uploads.map((file) => file.Name).sort(),
       ["report.txt", "SumatraPDF-log.txt", "SumatraPDF-settings.txt", basename(currentPath)].sort(),
@@ -184,6 +204,7 @@ export async function testit(): Promise<void> {
         const text = await contents.text();
         assert.ok(text.length > 10, `${file.Name} was empty`);
         assert.ok(!text.includes("issue-report-test-secret"), `${file.Name} leaked a settings credential`);
+        assert.ok(!text.includes(encodeURIComponent(email)), `${file.Name} has the email`);
       }
     }
   } finally {
