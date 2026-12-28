@@ -19,11 +19,29 @@ import {
   topLevelWindowFromPoint,
 } from "./winapi.ts";
 
-async function waitLayout(client: ControlClient, what: string, ready: (layout: LayoutInfo) => boolean) {
+async function hoverUntil(
+  client: ControlClient,
+  frame: number,
+  x: number,
+  y: number,
+  what: string,
+  ready: (layout: LayoutInfo) => boolean,
+) {
+  const pt = clientToScreen(frame, x, y);
+  if (topLevelWindowFromPoint(pt.x, pt.y) !== frame) {
+    throw new Error("issue-6593: another window covers the hover point");
+  }
   const deadline = Date.now() + 3000 * SLOW_BUILD_FACTOR;
+  if (!setCursorPos(pt.x, pt.y)) throw new Error("issue-6593: could not move the cursor");
   for (;;) {
     const layout = await client.layout();
-    if (ready(layout)) return;
+    // The hide timer checks the real pointer again half a second after leaving the strip.
+    const at = getCursorPos();
+    if (at.x !== pt.x || at.y !== pt.y) {
+      if (!setCursorPos(pt.x, pt.y)) throw new Error("issue-6593: could not move the cursor");
+    } else if (ready(layout)) {
+      return;
+    }
     if (Date.now() >= deadline) throw new Error(`issue-6593: ${what}\n${layout.raw}`);
     await sleep(40);
   }
@@ -43,13 +61,6 @@ async function checkCaption(dir: string, doc: string, caption: "pinned" | "auto-
     if (!setWindowPos(frame, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE, HWND_TOPMOST)) {
       throw new Error("issue-6593: could not raise the test window");
     }
-    const hover = (x: number, y: number) => {
-      const pt = clientToScreen(frame, x, y);
-      if (topLevelWindowFromPoint(pt.x, pt.y) !== frame) {
-        throw new Error("issue-6593: another window covers the hover point");
-      }
-      if (!setCursorPos(pt.x, pt.y)) throw new Error("issue-6593: could not move the cursor");
-    };
     const { canvas, toolbar } = (await client.layout()).items;
     const { x, y, dx, dy } = canvas.rect;
     const left = Math.floor((x + toolbar.rect.x) / 2);
@@ -61,21 +72,27 @@ async function checkCaption(dir: string, doc: string, caption: "pinned" | "auto-
       ["left", left],
       ["right", right],
     ] as const) {
-      hover(center, y + Math.floor(dy / 2));
-      await waitLayout(
+      await hoverUntil(
         client,
+        frame,
+        center,
+        y + Math.floor(dy / 2),
         "toolbar or overlay caption still visible over the page",
         ({ items }) => !items.toolbar.visible && !items.captionOverlay.visible,
       );
-      hover(hoverX, y + 20);
-      await waitLayout(
+      await hoverUntil(
         client,
+        frame,
+        hoverX,
+        y + 20,
         `toolbar did not reveal at the ${side} of the page`,
         ({ items }) => items.toolbar.visible,
       );
-      hover(hoverX, captionY);
-      await waitLayout(
+      await hoverUntil(
         client,
+        frame,
+        hoverX,
+        captionY,
         `toolbar stayed visible over the ${side} of the ${caption} caption`,
         ({ items }) => !items.toolbar.visible && (pinned || items.captionOverlay.visible),
       );
