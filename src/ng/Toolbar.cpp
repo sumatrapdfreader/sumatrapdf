@@ -1455,6 +1455,12 @@ gp::El* ToolbarBuild(MainWindow* win, gp::Ctx* cx) {
     if (tb->rowDy == 0) {
         CreateToolbar(win);
     }
+    if (tb->wantPageBlur) {
+        tb->wantPageBlur = false;
+        gp::InputBlur(tb->pageEdit, cx->app, cx->win);
+        gp::InputBlur(tb->chapterEdit, cx->app, cx->win);
+        UpdateOverlayToolbarForMouse(win, Point{});
+    }
     bool floating = win->isToolbarOverlay;
     if (!win->isToolbarVisible && !floating) {
         return nullptr;
@@ -2054,9 +2060,8 @@ static void OnLocationInput(MainWindow* win, gp::Ctx* cx, const gp::InputEvent* 
         }
         ctrl->GoToPage(newPageNo, true);
     }
-    gp::InputBlur(tb->pageEdit, cx->app, cx->win);
-    gp::InputBlur(tb->chapterEdit, cx->app, cx->win);
-    UpdateOverlayToolbarForMouse(win, Point{});
+    // on the next frame: without the focus this Enter would also turn the page
+    tb->wantPageBlur = true;
     gp::Notify(cx);
 }
 

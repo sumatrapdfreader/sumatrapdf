@@ -48,6 +48,7 @@ struct Toolbar {
     // the page box should take the focus on the next frame (Ctrl+G), or select
     // all of its text (orig creates it with selectAllOnFocus)
     bool wantPageFocus = false;
+    bool wantPageBlur = false;
     gpui::InputState* wantSelectAll = nullptr;
 
     // overlay mode: whether the floating bar is up and the hide countdown
