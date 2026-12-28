@@ -15446,13 +15446,128 @@ static void PlaceSheetCell(fz_context* ctx, pdf_document* dest, pdf_graft_map* m
         char name[16];
         snprintf(name, sizeof(name), "P%d", slot);
         pdf_dict_puts(ctx, objects, name, form);
-        fz_append_printf(ctx, commands, "q /%s Do Q\n", name);
+        if (commands) fz_append_printf(ctx, commands, "q /%s Do Q\n", name);
     }
     fz_always(ctx) {
         pdf_drop_obj(ctx, form);
         pdf_drop_obj(ctx, resources);
         fz_drop_buffer(ctx, data);
         fz_drop_stream(ctx, stm);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// Poster pitch is the printable area less the strip repeated on both sheets.
+// Use the same calculation in the live preview and when writing the PDF.
+bool PdfPosterGridForPage(SizeF page, const PdfSheetLayout& s, PdfPosterGrid& g) {
+    g.stepX = s.size.dx - 2 * s.margin - s.overlap;
+    g.stepY = s.size.dy - 2 * s.margin - s.overlap;
+    if (!(page.dx > 0 && page.dy > 0 && g.stepX > 0 && g.stepY > 0 && s.overlap >= 0)) return false;
+    g.columns = s.columns;
+    g.rows = s.rows;
+    g.scale = s.posterScale;
+    if (g.scale > 0) {
+        float nx = ceilf((page.dx * g.scale - s.overlap) / g.stepX);
+        float ny = ceilf((page.dy * g.scale - s.overlap) / g.stepY);
+        if (!isfinite(nx) || !isfinite(ny) || nx > 100 || ny > 100) return false;
+        g.columns = std::max(1, (int)nx);
+        g.rows = std::max(1, (int)ny);
+    }
+    if (g.columns < 1 || g.rows < 1 || g.columns > 100 || g.rows > 100) return false;
+    float w = g.stepX * g.columns + s.overlap;
+    float h = g.stepY * g.rows + s.overlap;
+    if (g.scale == 0) g.scale = std::min(w / page.dx, h / page.dy);
+    if (!isfinite(g.scale) || g.scale <= 0) return false;
+    g.offsetX = (w - page.dx * g.scale) / 2;
+    g.offsetY = (h - page.dy * g.scale) / 2;
+    return true;
+}
+
+static void AddPosterTile(fz_context* ctx, pdf_document* dest, pdf_obj* res, int pageNo, const PdfSheetLayout& s,
+                          const PdfPosterGrid& g, int col, int row, float pageHeight) {
+    fz_buffer* cmd = nullptr;
+    pdf_obj* page = nullptr;
+    fz_var(cmd);
+    fz_var(page);
+    fz_try(ctx) {
+        cmd = fz_new_buffer(ctx, 256);
+        float w = s.size.dx, h = s.size.dy, m = s.margin;
+        float x = m + g.offsetX - col * g.stepX;
+        float y = h - m - g.offsetY + row * g.stepY - pageHeight * g.scale;
+        auto* objects = pdf_dict_get(ctx, res, PDF_NAME(XObject));
+        if (pdf_dict_gets(ctx, objects, "P0")) {
+            fz_append_printf(ctx, cmd, "q %g %g %g %g re W n %g 0 0 %g %g %g cm /P0 Do Q\n", m, m, w - 2 * m, h - 2 * m,
+                             g.scale, g.scale, x, y);
+        }
+        if (s.cutMarks) {
+            // Trim halfway across each shared strip. Marks stay outside the artwork.
+            float half = s.overlap / 2;
+            fz_append_printf(ctx, cmd, "q 0 G 0.4 w\n");
+            for (float dx : {m + (col ? half : 0), w - m - (col + 1 < g.columns ? half : 0)}) {
+                fz_append_printf(ctx, cmd, "%g %g m %g %g l %g %g m %g %g l\n", dx, m - 9, dx, m - 1, dx, h - m + 1, dx,
+                                 h - m + 9);
+            }
+            for (float dy : {m + (row + 1 < g.rows ? half : 0), h - m - (row ? half : 0)}) {
+                fz_append_printf(ctx, cmd, "%g %g m %g %g l %g %g m %g %g l\n", m - 9, dy, m - 1, dy, w - m + 1, dy,
+                                 w - m + 9, dy);
+            }
+            fz_append_printf(ctx, cmd, "S Q\n");
+        }
+        if (s.labels) {
+            fz_append_printf(ctx, cmd, "BT /F1 8 Tf %g 10 Td (Page %d   Row %d/%d   Column %d/%d) Tj ET\n", m + 12,
+                             pageNo, row + 1, g.rows, col + 1, g.columns);
+        }
+        page = pdf_add_page(ctx, dest, {0, 0, w, h}, 0, res, cmd);
+        pdf_insert_page(ctx, dest, -1, page);
+    }
+    fz_always(ctx) {
+        pdf_drop_obj(ctx, page);
+        fz_drop_buffer(ctx, cmd);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+// One vector form per source page, shared by every tile including its overlap.
+static void AddPoster(fz_context* ctx, pdf_document* dest, pdf_graft_map* map, pdf_document* src, int pageNo,
+                      const PdfSheetLayout& sheet) {
+    auto* obj = pdf_lookup_page_obj(ctx, src, pageNo - 1);
+    fz_rect box{};
+    fz_matrix ctm{};
+    pdf_page_obj_transform(ctx, obj, &box, &ctm);
+    box = fz_transform_rect(box, ctm);
+    PdfSheetLayout full;
+    full.size = {box.x1 - box.x0, box.y1 - box.y0};
+    PdfPosterGrid grid;
+    if (!PdfPosterGridForPage(full.size, sheet, grid) ||
+        pdf_count_pages(ctx, dest) + grid.rows * grid.columns > 10000) {
+        fz_throw(ctx, FZ_ERROR_ARGUMENT, "invalid poster dimensions");
+    }
+    pdf_obj* res = nullptr;
+    fz_font* font = nullptr;
+    fz_var(res);
+    fz_var(font);
+    fz_try(ctx) {
+        res = pdf_new_dict(ctx, dest, 2);
+        auto* objects = pdf_dict_put_dict(ctx, res, PDF_NAME(XObject), 1);
+        PlaceSheetCell(ctx, dest, map, src, objects, nullptr, pageNo, 0, full);
+        if (sheet.labels) {
+            auto* fonts = pdf_dict_put_dict(ctx, res, PDF_NAME(Font), 1);
+            font = fz_new_base14_font(ctx, "Helvetica");
+            pdf_dict_puts_drop(ctx, fonts, "F1", pdf_add_simple_font(ctx, dest, font, PDF_SIMPLE_ENCODING_LATIN));
+        }
+        for (int row = 0; row < grid.rows; row++) {
+            for (int col = 0; col < grid.columns; col++) {
+                AddPosterTile(ctx, dest, res, pageNo, sheet, grid, col, row, full.size.dy);
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_font(ctx, font);
+        pdf_drop_obj(ctx, res);
     }
     fz_catch(ctx) {
         fz_rethrow(ctx);
@@ -15491,7 +15606,7 @@ static void AddSheet(fz_context* ctx, pdf_document* dest, pdf_graft_map* map, pd
 }
 
 bool EngineMupdfImpose(const PdfMergeSource& source, const Vec<int>& cells, const PdfSheetLayout& sheet, Str destPath) {
-    int perSheet = sheet.columns * sheet.rows;
+    int perSheet = sheet.poster ? 1 : sheet.columns * sheet.rows;
     if (perSheet < 1 || !len(cells) || len(cells) % perSheet != 0 || path::IsSame(destPath, source.path)) {
         return false;
     }
@@ -15513,7 +15628,11 @@ bool EngineMupdfImpose(const PdfMergeSource& source, const Vec<int>& cells, cons
         dest = pdf_create_document(ctx);
         map = pdf_new_graft_map(ctx, dest);
         for (int i = 0; i < len(cells); i += perSheet) {
-            AddSheet(ctx, dest, map, src, &cells[i], sheet);
+            if (sheet.poster) {
+                AddPoster(ctx, dest, map, src, cells[i], sheet);
+            } else {
+                AddSheet(ctx, dest, map, src, &cells[i], sheet);
+            }
         }
         pdf_write_options opts = gPdfDefaultWriteOptions;
         opts.do_compress = 1;

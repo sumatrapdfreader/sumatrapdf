@@ -10,6 +10,7 @@ import { sendCommandSync, waitForFrame } from "./win-automation.ts";
 
 const kLayoutCmds = [
   "CmdPdfHeadersFooters",
+  "CmdPdfPoster",
   "CmdPdfNup",
   "CmdPdfBooklet",
   "CmdPdfResizePages",

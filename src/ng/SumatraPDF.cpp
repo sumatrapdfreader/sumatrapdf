@@ -8177,6 +8177,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdPdfHeadersFooters:
+        case CmdPdfPoster:
         case CmdPdfNup:
         case CmdPdfBooklet:
         case CmdPdfResizePages:

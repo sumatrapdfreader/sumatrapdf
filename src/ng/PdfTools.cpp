@@ -597,6 +597,8 @@ static Str (*ToolTitleFn(PdfToolKind kind))() {
             switch (gTool.layout->cmdId) {
                 case CmdPdfHeadersFooters:
                     return [] { return PdfLayoutTitle(CmdPdfHeadersFooters); };
+                case CmdPdfPoster:
+                    return [] { return PdfLayoutTitle(CmdPdfPoster); };
                 case CmdPdfNup:
                     return [] { return PdfLayoutTitle(CmdPdfNup); };
                 case CmdPdfBooklet:
@@ -927,6 +929,17 @@ void FinishPdfToolJob(PdfToolJob* job) {
     }
     if (job->done == PdfToolDone::ReloadDest) {
         MergeAfterSave(job->destPath);
+        return;
+    }
+    if (job->done == PdfToolDone::PrintDest) {
+        TempStr path = str::DupTemp(job->destPath);
+        ClosePdfToolDialog();
+        if (IsMainWindowValidAndNotClosing(win)) {
+            MainWindow* loaded = LoadDocument(win, path);
+            if (loaded && loaded->IsDocLoaded() && path::IsSame(loaded->CurrentTab()->filePath, path)) {
+                ExecuteCmd(loaded, CmdPrint);
+            }
+        }
         return;
     }
     if (job->done == PdfToolDone::LoadDest) {

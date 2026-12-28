@@ -1165,10 +1165,14 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
     if (cmdId == CmdSaveAnnotationPreset && (!ctx.selectedAnnotation || !HasPermission(Perm::SavePreferences))) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }
-    if (cmdId == CmdPdfHeadersFooters || cmdId == CmdPdfNup || cmdId == CmdPdfBooklet || cmdId == CmdPdfResizePages ||
-        cmdId == CmdPdfAddMargins || cmdId == CmdPdfReplacePages || cmdId == CmdPdfEditPageLabels ||
-        cmdId == CmdPdfInterleave || cmdId == CmdFindReplace || cmdId == CmdFindRedact ||
-        cmdId == CmdReviewAnnotations || cmdId == CmdSaveAnnotationPreset || cmdId == CmdUseAnnotationPreset) {
+    if (cmdId == CmdPdfPoster && ctx.isPdf && (!ctx.allowsPrinting || !HasPermission(Perm::PrinterAccess))) {
+        return MapForSurface(CommandVisibility::Disable, surface);
+    }
+    if (cmdId == CmdPdfHeadersFooters || cmdId == CmdPdfPoster || cmdId == CmdPdfNup || cmdId == CmdPdfBooklet ||
+        cmdId == CmdPdfResizePages || cmdId == CmdPdfAddMargins || cmdId == CmdPdfReplacePages ||
+        cmdId == CmdPdfEditPageLabels || cmdId == CmdPdfInterleave || cmdId == CmdFindReplace ||
+        cmdId == CmdFindRedact || cmdId == CmdReviewAnnotations || cmdId == CmdSaveAnnotationPreset ||
+        cmdId == CmdUseAnnotationPreset) {
         return ctx.isPdf && HasPermission(Perm::DiskAccess) && !OS_WASM ? CommandVisibility::Show
                                                                         : CommandVisibility::Hide;
     }

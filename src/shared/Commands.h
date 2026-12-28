@@ -512,8 +512,9 @@ enum {
     CmdToggleInkHighlight = 708,
     CmdFindSidebar = 709,
     CmdPdfHeadersFooters = 710,
+    CmdPdfPoster = 711,
 
-    CmdLast = 710,
+    CmdLast = 711,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

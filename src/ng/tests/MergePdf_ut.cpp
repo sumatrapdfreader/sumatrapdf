@@ -15,7 +15,34 @@
 
 TempStr TestDocPathTemp(Str relPath);
 
+static void PosterGridTests() {
+    PdfSheetLayout s;
+    s.poster = true;
+    s.size = {600, 800};
+    s.margin = 20;
+    s.overlap = 20;
+    s.posterScale = 1.5f;
+    PdfPosterGrid g;
+    utassert(PdfPosterGridForPage({720, 600}, s, g));
+    utassert(g.columns == 2 && g.rows == 2);
+    utassert(g.stepX == 540 && g.stepY == 740);
+    utassert(g.offsetX == 10 && g.offsetY == 300);
+    s.posterScale = 1;
+    utassert(PdfPosterGridForPage({560, 760}, s, g));
+    utassert(g.columns == 1 && g.rows == 1);
+    utassert(PdfPosterGridForPage({561, 760}, s, g));
+    utassert(g.columns == 2 && g.rows == 1);
+    s.posterScale = 0;
+    s.columns = 2;
+    s.rows = 3;
+    utassert(PdfPosterGridForPage({550, 900}, s, g));
+    utassert(g.scale == 2 && g.offsetX == 0 && g.offsetY == 220);
+    s.overlap = 560;
+    utassert(!PdfPosterGridForPage({550, 900}, s, g));
+}
+
 void MergePdf_UnitTests() {
+    PosterGridTests();
     TempStr basePath = TestDocPathTemp(StrL("docs/test/zlib.3.pdf"));
     TempStr addPath = TestDocPathTemp(StrL("docs/test/bookmarks.pdf"));
     TempStr destPath = GetTempFilePathTemp(StrL("merge-pdf-test"));

@@ -5,14 +5,17 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pageLabels, pageText, pdf, size } from "./cli-layout.ts";
 import { ControlCommand } from "./control.ts";
-import { cmdId, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
+import { cmdId, EXE, loadPng, pngPixel, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled, pressEnter, sendCommand, waitToolWindow } from "./win-automation.ts";
 import { enumChildWindows, getClassName, getControlText, sendText } from "./winapi.ts";
 
 async function save(cmd: string, title: string, input = "") {
   const dir = mkdtempSync(tmpPath("layout-"));
   const src = join(dir, "base.pdf");
-  const original = pdf(["One", "Two", "Three", "Four", "Five"], ["A", "B", "C", "D", "E"]);
+  const original =
+    cmd === "CmdPdfPoster"
+      ? pdf(["One", "Two"], ["A", "B"], 80, 300, 0, true)
+      : pdf(["One", "Two", "Three", "Four", "Five"], ["A", "B", "C", "D", "E"]);
   writeFileSync(src, original);
   if (cmd === "CmdPdfReplacePages") {
     input = join(dir, "revision.pdf");
@@ -52,7 +55,9 @@ async function save(cmd: string, title: string, input = "") {
         return true;
       });
       const first = edits.find(
-        (h) => getControlText(h) === (cmd === "CmdPdfReplacePages" ? "" : cmd === "CmdPdfEditPageLabels" ? "1" : "1-5"),
+        (h) =>
+          getControlText(h) ===
+          (cmd === "CmdPdfReplacePages" ? "" : cmd === "CmdPdfEditPageLabels" || cmd === "CmdPdfPoster" ? "1" : "1-5"),
       );
       assert.ok(first, cmd + JSON.stringify(edits.map((h) => getControlText(h))));
       if (input) sendText(first, input);
@@ -72,6 +77,27 @@ async function save(cmd: string, title: string, input = "") {
 }
 
 export async function testit(): Promise<void> {
+  const poster = await save("CmdPdfPoster", "Poster Printing", "1");
+  size(poster, 595.28, 841.89);
+  const tiles = pageText(poster);
+  assert.equal(tiles.length, 4);
+  assert.ok(tiles[0]!.includes("One"), tiles[0]);
+  for (const [i, text] of tiles.entries()) {
+    assert.ok(text.includes("Page 1 Row " + (1 + Math.floor(i / 2)) + "/2 Column " + (1 + (i % 2)) + "/2"), text);
+  }
+  // The source annotation straddles the vertical seam. The shared strip is
+  // visible on both sheets, but must stop before the 24 pt printer margin.
+  for (const [page, seam, margin] of [
+    [1, 562, 580],
+    [2, 33, 12],
+  ] as const) {
+    const path = poster + page + ".png";
+    const render = Bun.spawnSync([EXE, "cli", "render", poster, "--pages", String(page), "--dpi", "72", "-o", path]);
+    assert.equal(render.exitCode, 0, render.stderr.toString());
+    const image = loadPng(path);
+    assert.deepEqual(pngPixel(image, seam, 440), [255, 0, 0]);
+    assert.deepEqual(pngPixel(image, margin, 440), [255, 255, 255]);
+  }
   const stamped = pageText(await save("CmdPdfHeadersFooters", "Add Headers and Footers", "2,4"));
   assert.deepEqual([stamped[0], stamped[2], stamped[4]], ["One", "Three", "Five"]);
   for (const [index, page] of [2, 4].entries()) {

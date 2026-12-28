@@ -152,6 +152,7 @@ MenuDef menuDefFile[] = {
         TrN("&Print..."),
         CmdPrint,
     },
+    {TrN("Poster Printing..."), CmdPdfPoster},
     {
         TrN("Lin&k SumatraPDF Web..."),
         CmdSumatraPDFWeb,
@@ -1284,6 +1285,7 @@ MenuDef menuDefEditPages[] = {
     {TrN("&Adjust PDF Pages..."), CmdAdjustPdfPages},
     {StrL(kMenuSeparator), 0},
     {TrN("Add Headers and Footers..."), CmdPdfHeadersFooters},
+    {TrN("Poster Printing..."), CmdPdfPoster},
     {TrN("Multiple Pages per &Sheet..."), CmdPdfNup},
     {TrN("Create Boo&klet..."), CmdPdfBooklet},
     {TrN("Resi&ze Pages..."), CmdPdfResizePages},
@@ -1676,6 +1678,7 @@ MenuDef menuDefDocumentOperations[] = {
         CmdAdjustPdfPages,
     },
     {TrN("Add Headers and Footers..."), CmdPdfHeadersFooters},
+    {TrN("Poster Printing..."), CmdPdfPoster},
     {TrN("Multiple Pages per Sheet..."), CmdPdfNup},
     {TrN("Create Booklet..."), CmdPdfBooklet},
     {TrN("Resize Pages..."), CmdPdfResizePages},

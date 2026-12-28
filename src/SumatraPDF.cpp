@@ -12564,6 +12564,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdPdfHeadersFooters:
+        case CmdPdfPoster:
         case CmdPdfNup:
         case CmdPdfBooklet:
         case CmdPdfResizePages:

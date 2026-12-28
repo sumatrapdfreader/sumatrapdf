@@ -1725,6 +1725,8 @@ Str PdfLayoutTitle(int cmdId) {
             return Tr("Edit Page Labels");
         case CmdPdfHeadersFooters:
             return Tr("Add Headers and Footers");
+        case CmdPdfPoster:
+            return Tr("Poster Printing");
         case CmdPdfNup:
             return Tr("Multiple Pages per Sheet");
         case CmdPdfBooklet:
@@ -1748,6 +1750,7 @@ void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
 }
 
 PdfLayoutForm::~PdfLayoutForm() {
+    SafeEngineRelease(&posterEngine);
     for (int i = 0; i < n; i++) {
         str::Free(rows[i]->note);
     }
@@ -1764,6 +1767,7 @@ bool PdfLayoutForm::InPlace() const {
            cmdId == CmdReviewAnnotations;
 }
 Str PdfLayoutForm::ActionText() const {
+    if (cmdId == CmdPdfPoster && output.sel) return Tr("Save and Print...");
     if (cmdId == CmdFindReplace) return scope.sel ? Tr("Replace All") : Tr("Replace");
     if (cmdId == CmdFindRedact) return scope.sel == 2 ? Tr("Check") : scope.sel ? Tr("Mark All") : Tr("Mark");
     if (cmdId == CmdSaveAnnotationPreset) return Tr("Save Preset");
@@ -1865,7 +1869,8 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         unmatched.choices.Append(Tr("Append at the end"));
         return;
     }
-    Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHintTemp());
+    Add(pages, Tr("Pages"), cmd == CmdPdfPoster ? fmt("%d", currentPage) : fmt("1-%d", engine->PageCount()),
+        PageRangeHintTemp());
     if (cmd == CmdPdfHeadersFooters) {
         auto& defaults = gSettings->pdfHeadersFooters;
         Add(headerFooter[0], Tr("Header left"), defaults.headerLeft);
@@ -1893,6 +1898,22 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
         Add(orientation, Tr("Layout"));
         orientation.choices.Append(Tr("As specified"));
         orientation.choices.Append(Tr("Landscape"));
+    }
+    if (cmd == CmdPdfPoster) {
+        posterEngine = engine;
+        engine->AddRef();
+        Add(posterSize, Tr("Grid or scale"), StrL("2x2"), Tr("Columns x rows or 150%"));
+        Add(overlap, Tr("Overlap"), StrL("18"), StrL("pt"));
+        Add(margin, Tr("Margin"), StrL("24"), StrL("pt"));
+        Add(marks, Tr("Guides"));
+        for (auto label : {Tr("Cut marks and labels"), Tr("Cut marks"), Tr("Labels"), Tr("None")}) {
+            marks.choices.Append(label);
+        }
+        Add(output, Tr("Output"));
+        output.choices.Append(Tr("Save PDF"));
+        output.choices.Append(Tr("Save and Print..."));
+        preview = Tr("Preview");
+        return;
     }
     if (cmd == CmdPdfResizePages) {
         Add(fit, Tr("Content"));
@@ -2140,6 +2161,7 @@ void PdfLayoutForm::RunInPlace(WindowTab* tab, bool findNext) {
 }
 
 Str PdfLayoutForm::Hint() const {
+    if (cmdId == CmdPdfPoster) return preview;
     if (cmdId == CmdPdfHeadersFooters) return StrL("%date   %user   %file   %page   %lastpage   {n}   {total}");
     if (len(report)) return report;
     if (cmdId == CmdSaveAnnotationPreset) return Tr("Save the style of the selected annotation.");
@@ -2381,6 +2403,45 @@ Str PdfLayoutForm::Validate(int pageCount, Str src, Str dest, PdfLayoutJob* save
             save->revised = str::Dup(revised.text);
             save->byIndex = match.sel == 1;
             save->append = unmatched.sel == 1;
+        }
+        return {};
+    }
+    if (cmdId == CmdPdfPoster) {
+        if (!posterEngine || !posterEngine->AllowsPrinting() || !HasPermission(Perm::PrinterAccess)) {
+            return Tr("Printing is not allowed.");
+        }
+        Vec<int> selected;
+        if (!ParseDeletePages(pages.text, pageCount, selected) || !len(selected)) return Tr("Invalid page range.");
+        PdfSheetLayout sheet;
+        sheet.poster = true;
+        if (!ParsePdfLayoutSize(paper.text, orientation.sel == 1, sheet.size)) return Tr("Invalid paper size.");
+        sheet.cutMarks = marks.sel == 0 || marks.sel == 1;
+        sheet.labels = marks.sel == 0 || marks.sel == 2;
+        if (!LayoutPoints(margin.text, sheet.margin) || !LayoutPoints(overlap.text, sheet.overlap)) {
+            return Tr("Check the margin and overlap.");
+        }
+        if ((sheet.cutMarks || sheet.labels) && sheet.margin < 18) return Tr("Guides need a margin of at least 18 pt.");
+        Str spec = posterSize.text;
+        str::TrimWsBoth(spec);
+        if (str::EndsWith(spec, StrL("%"))) {
+            spec.len--;
+            if (!LayoutPoints(spec, sheet.posterScale) || sheet.posterScale <= 0) return Tr("Invalid scale.");
+            sheet.posterScale /= 100;
+        } else if (str::IsNull(str::Parse(spec, "%dx%d%$", &sheet.columns, &sheet.rows))) {
+            return Tr("Enter a grid like 2x3 or a scale like 150%.");
+        }
+        PdfPosterGrid grid;
+        auto page = posterEngine->PageMediabox(selected[0]);
+        if (!PdfPosterGridForPage(page.Size(), sheet, grid) || len(selected) > 10000 / (grid.columns * grid.rows)) {
+            return Tr("Check the grid, paper size, margin and overlap.");
+        }
+        preview = fmt(Tr("Page %d: %d x %d sheets at %.1f%%").s, selected[0], grid.columns, grid.rows,
+                      (double)grid.scale * 100);
+        if (encrypted) preview = fmt("%s   %s", preview, Tr("The new PDF will be unencrypted."));
+        if (save) {
+            save->cells = selected;
+            save->sheet = sheet;
+            if (output.sel) save->done = PdfToolDone::PrintDest;
         }
         return {};
     }

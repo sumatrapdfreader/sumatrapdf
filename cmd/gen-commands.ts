@@ -524,6 +524,7 @@ const commandsRaw = [
     "CmdToggleInkHighlight", "Toggle Ink Highlight",
     "CmdFindSidebar", "Dock Find on Left",
     "CmdPdfHeadersFooters", "Add Headers and Footers...",
+    "CmdPdfPoster", "Poster Printing...",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

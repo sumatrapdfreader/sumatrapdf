@@ -201,7 +201,19 @@ struct PdfSheetLayout {
     float margin = 0;
     float gutter = 0;
     bool autoRotate = false;
+    bool poster = false;
+    float posterScale = 0; // 0 fits the specified grid, otherwise compute the grid at this scale
+    float overlap = 0;
+    bool cutMarks = false;
+    bool labels = false;
 };
+struct PdfPosterGrid {
+    int columns = 0, rows = 0;
+    float scale = 0;
+    float stepX = 0, stepY = 0;
+    float offsetX = 0, offsetY = 0;
+};
+bool PdfPosterGridForPage(SizeF page, const PdfSheetLayout& sheet, PdfPosterGrid& grid);
 // Cells are in reading order, left to right then top to bottom. Zero leaves a cell blank.
 bool EngineMupdfImpose(const PdfMergeSource&, const Vec<int>& cells, const PdfSheetLayout&, Str destPath);
 

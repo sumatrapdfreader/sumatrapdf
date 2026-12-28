@@ -257,6 +257,13 @@ void FinishPdfToolJob(PdfToolJob* job) {
         return;
     }
     if (IsMainWindowValidAndNotClosing(w)) {
+        if (job->done == PdfToolDone::PrintDest) {
+            MainWindow* loaded = LoadDocument(w, path);
+            if (loaded && loaded->IsDocLoaded() && path::IsSame(loaded->CurrentTab()->filePath, path)) {
+                ExecuteCmd(loaded, CmdPrint);
+            }
+            return;
+        }
         LoadArgs args(path, w);
         StartLoadDocument(&args);
         Str warning = job->CompressionWarning();

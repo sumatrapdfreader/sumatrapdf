@@ -519,6 +519,7 @@ const CommandInfo gCommands[] = {
     {CmdToggleInkHighlight, "CmdToggleInkHighlight\0", StrL("Toggle Ink Highlight")},
     {CmdFindSidebar, "CmdFindSidebar\0", StrL("Dock Find on Left")},
     {CmdPdfHeadersFooters, "CmdPdfHeadersFooters\0", StrL("Add Headers and Footers...")},
+    {CmdPdfPoster, "CmdPdfPoster\0", StrL("Poster Printing...")},
 };
 const int gCommandsCount = dimofi(gCommands);
 

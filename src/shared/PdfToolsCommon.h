@@ -271,6 +271,7 @@ int RunPdfToolMain(PdfToolMain toolMain, int argc, char** argv);
 // what a dialog does once its tool succeeded
 enum class PdfToolDone {
     LoadDest,
+    PrintDest,
     ShowDest,
     KeepOpen,
     // reloads destPath where it's open, else loads it (Merge)
@@ -366,6 +367,8 @@ struct PdfLayoutForm {
     void RunInPlace(WindowTab*, bool findNext = false);
     Str preview;
     PdfLayoutField headerFooter[6], fontSize;
+    PdfLayoutField posterSize, overlap, marks, output;
+    EngineBase* posterEngine = nullptr;
     PdfLayoutField* rows[9]{};
     int n = 0;
     bool encrypted = false;
