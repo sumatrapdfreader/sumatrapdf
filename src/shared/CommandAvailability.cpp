@@ -394,6 +394,8 @@ static const i32 removeIfAnnotsNotSupported[] = {
     CmdInsertImage,
     CmdSignWithImage,
     CmdAnnotationHighlightBrush,
+    CmdInkHighlighter,
+    CmdToggleInkHighlight,
     CmdInkEraser,
     CmdInsertBlankPage,
     CmdRotatePdfPageLeft,
@@ -1120,6 +1122,12 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
         }
     }
 
+    if (cmdId == CmdToggleInkHighlight) {
+        auto* a = ctx.annotationUnderCursor ? ctx.annotationUnderCursor : ctx.selectedAnnotation;
+        if (!AnnotationIsLive(a) || a->type != AnnotationType::Ink) {
+            return MapForSurface(CommandVisibility::Disable, surface);
+        }
+    }
     if (cmdId == CmdDeleteAnnotation && !ctx.annotationUnderCursor && !ctx.selectedAnnotation) {
         return MapForSurface(CommandVisibility::Disable, surface);
     }

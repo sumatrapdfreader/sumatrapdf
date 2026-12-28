@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
-import { cmdId, pollUntil, runStandalone, tmpPath, SLOW_BUILD_FACTOR, USE_NG, makeBlankPdf } from "./util.ts";
+import { EXE, cmdId, pollUntil, runStandalone, tmpPath, SLOW_BUILD_FACTOR, USE_NG, makeBlankPdf } from "./util.ts";
 import {
   clientToScreen,
   getClientRect,
@@ -310,6 +310,22 @@ export async function testit(): Promise<void> {
       throw new Error(
         `ink-annotation-placement: a supplied context point did not place immediately\n${state?.raw ?? "NOTREADY"}`,
       );
+    }
+
+    sendCommand(frame, cmdId("CmdInkHighlighter"));
+    await waitForPlacement(client, true, "freehand highlighter");
+    await drawStroke(client, canvas, stroke2);
+    await pressEscape(frame);
+    await waitForPlacement(client, false, "finish highlight");
+    sendCommandSync(frame, cmdId("CmdSaveAnnotations"));
+    const show = (path: string) => {
+      const result = Bun.spawnSync([EXE, "show", pdf, "pages/1/Annots/*/" + path]);
+      return result.stdout.toString();
+    };
+    const intents = show("IT");
+    const blends = show("AP/N/Resources/ExtGState/*");
+    if (intents.split("/InkHighlight").length !== 2 || blends.split("/Multiply").length !== 2) {
+      throw new Error("expected only the freehand highlighter stroke to multiply\n" + intents + blends);
     }
   } finally {
     client.close();

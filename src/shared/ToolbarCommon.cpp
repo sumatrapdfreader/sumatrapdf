@@ -358,6 +358,7 @@ ParsedColor* AnnotPresetColorSetting(int cmdId) {
             return &a.circleColor;
         case CmdCreateAnnotPolygon:
             return &a.polygonColor;
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:
             return &a.inkColor;
         case CmdCreateAnnotStamp:
@@ -388,6 +389,7 @@ static Color AnnotDefaultColor(int cmdId) {
         case CmdCreateAnnotPolygon:
         case CmdCreateAnnotStamp:
             return MkRgb(0xff, 0, 0);
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:
             // 40% yellow, Annotations.InkColor's default
             return 0x6600ffff;
@@ -402,7 +404,7 @@ Str* AnnotPresetColorList(int cmdId) {
         return nullptr;
     }
     Annotations& a = gSettings->annotations;
-    return (cmdId == CmdCreateAnnotInk) ? &a.inkColors : &a.presetColors;
+    return (cmdId == CmdCreateAnnotInk || cmdId == CmdInkHighlighter) ? &a.inkColors : &a.presetColors;
 }
 
 // the color the button's next annotation is made in
@@ -868,6 +870,7 @@ void EnsureAnnotPresetColor(int cmdId, Color col) {
 
 ToolbarButtonInfo gPdfAnnotationButtons[] = {
     {gIconAnnotHighlightBrush, CmdAnnotationHighlightBrush, TrN("Highlighter: select text to highlight it")},
+    {gIconInkMarker, CmdInkHighlighter, TrN("Freehand Highlighter")},
     {gIconAnnotInk, CmdCreateAnnotInk, TrN("Ink")},
     {gIconInkEraser, CmdInkEraser, TrN("Ink Eraser")},
     {gIconAnnotHighlight, CmdCreateAnnotHighlight, TrN("Highlight Selection")},

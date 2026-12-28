@@ -1753,6 +1753,27 @@ void SetVertices(Annotation* annot, const Vec<PointF>& points) {
     MarkNotificationAsModified(e, annot);
 }
 
+static bool IsInkHighlight(Annotation* annot) {
+    return Type(annot) == AnnotationType::Ink && ReadAnnot(annot, false, [](fz_context* ctx, pdf_annot* a) {
+               return str::Eq(Str(pdf_dict_get_name(ctx, pdf_annot_obj(ctx, a), PDF_NAME(IT))), StrL("InkHighlight"));
+           });
+}
+
+bool ToggleInkHighlight(Annotation* annot) {
+    if (Type(annot) != AnnotationType::Ink) {
+        return false;
+    }
+    return UpdateAnnot(annot, [](fz_context* ctx, pdf_annot* a) {
+        pdf_obj* obj = pdf_annot_obj(ctx, a);
+        if (str::Eq(Str(pdf_dict_get_name(ctx, obj, PDF_NAME(IT))), StrL("InkHighlight"))) {
+            pdf_dict_del(ctx, obj, PDF_NAME(IT));
+        } else {
+            pdf_dict_put_name(ctx, obj, PDF_NAME(IT), "InkHighlight");
+        }
+        pdf_dirty_annot(ctx, a);
+    });
+}
+
 void GetInkList(Annotation* annot, Vec<int>& strokeCounts, Vec<PointF>& points) {
     VecReset(strokeCounts);
     VecReset(points);
@@ -2198,6 +2219,9 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
                 } break;
                 case AnnotationType::Ink: {
                     if (hasInkList) {
+                        if (args->inkHighlight) {
+                            pdf_dict_put_name(ctx, pdf_annot_obj(ctx, annot), PDF_NAME(IT), "InkHighlight");
+                        }
                         pdf_set_annot_ink_list(ctx, annot, len(inkStrokeCounts), inkStrokeCounts.els, inkPoints.els);
                     } else {
                         fz_point points[] = {
@@ -2379,6 +2403,7 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
 }
 
 struct AnnotationClipboard {
+    bool inkHighlight = false;
     bool valid = false;
     AnnotationType type = AnnotationType::Unknown;
     // the annotation's /Rect, not GetBounds(): the bound is expanded by the
@@ -2655,6 +2680,7 @@ bool CopyAnnotation(Annotation* annot) {
     gAnnotClipboard.hasLine = GetLinePoints(annot, gAnnotClipboard.lineStart, gAnnotClipboard.lineEnd);
     gAnnotClipboard.vertices = GetVertices(annot);
     gAnnotClipboard.quads = GetQuadPoints(annot);
+    gAnnotClipboard.inkHighlight = IsInkHighlight(annot);
     GetInkList(annot, gAnnotClipboard.inkStrokeCounts, gAnnotClipboard.inkPoints);
     gAnnotClipboard.stampImage = GetStampImage(annot);
     return true;
@@ -2724,6 +2750,7 @@ Annotation* PasteCopiedAnnotation(EngineBase* engine, int pageNo, PointF topLeft
     }
     if (len(clip.inkStrokeCounts) > 0) {
         args.inkStrokeCounts = &clip.inkStrokeCounts;
+        args.inkHighlight = clip.inkHighlight;
         args.inkPoints = &inkPoints;
     }
     bool useRect = clip.type == AnnotationType::Square || clip.type == AnnotationType::Circle ||
@@ -2813,6 +2840,7 @@ AnnotationType CmdIdToAnnotationType(int cmdId) {
         case CmdCreateAnnotRedact:         return AnnotationType::Redact;
         case CmdCreateAnnotStamp:          return AnnotationType::Stamp;
         case CmdCreateAnnotCaret:          return AnnotationType::Caret;
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:            return AnnotationType::Ink;
         case CmdAnnotationHighlightBrush:  return AnnotationType::Highlight;
         case CmdCreateAnnotPopup:          return AnnotationType::Popup;

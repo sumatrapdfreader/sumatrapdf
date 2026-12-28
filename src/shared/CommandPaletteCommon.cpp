@@ -488,11 +488,28 @@ void CollectToolCatalog(StrVecCP& rows, const AppCommandCtx& ctx) {
                    CmdPdfBooklet,        CmdPdfWatermark,       CmdPdfAddPageNumbers, CmdTrimHeadersFootersDialog,
                    CmdSaveTrimmedPagesAs})
         add(ToolsPages, id);
-    for (int id : {CmdMeasure,         CmdReviewAnnotations,    CmdShowAnnotations,     CmdFindAnnotation,
-                   CmdAddComment,      CmdSaveAnnotationPreset, CmdUseAnnotationPreset, CmdAnnotationHighlightBrush,
-                   CmdInsertTextStamp, CmdManageStamps,         CmdCompareWithFile,     CmdComparePdfs,
-                   CmdRevisionOverlay, CmdAlignOverlay,         CmdResetOverlay,        CmdNextPdfChange,
-                   CmdPrevPdfChange,   CmdToggleSplitView,      CmdToggleStackedSplit,  CmdSplitWithNextTab,
+    for (int id : {CmdMeasure,
+                   CmdReviewAnnotations,
+                   CmdShowAnnotations,
+                   CmdFindAnnotation,
+                   CmdAddComment,
+                   CmdSaveAnnotationPreset,
+                   CmdUseAnnotationPreset,
+                   CmdAnnotationHighlightBrush,
+                   CmdInkHighlighter,
+                   CmdToggleInkHighlight,
+                   CmdInsertTextStamp,
+                   CmdManageStamps,
+                   CmdCompareWithFile,
+                   CmdComparePdfs,
+                   CmdRevisionOverlay,
+                   CmdAlignOverlay,
+                   CmdResetOverlay,
+                   CmdNextPdfChange,
+                   CmdPrevPdfChange,
+                   CmdToggleSplitView,
+                   CmdToggleStackedSplit,
+                   CmdSplitWithNextTab,
                    CmdToggleReadMode})
         add(ToolsReview, id);
     for (int id = CmdCreateAnnotFirst; id <= CmdCreateAnnotLast; id++) add(ToolsReview, id);

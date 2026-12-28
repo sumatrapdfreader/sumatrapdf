@@ -264,7 +264,7 @@ bool CommandUsesContextMenuPoint(int cmdId) {
     if (cmd && (cmd->origId == CmdInsertTextSnippet || cmd->origId == CmdInsertTextStamp)) {
         return true;
     }
-    if (cmdId == CmdAnnotationHighlightBrush) {
+    if (cmdId == CmdAnnotationHighlightBrush || cmdId == CmdInkHighlighter) {
         // a mode that highlights the text selected next, not an annotation
         // placed at a point: dispatch it without one
         return false;
@@ -272,9 +272,10 @@ bool CommandUsesContextMenuPoint(int cmdId) {
     if (CmdIdToAnnotationType(cmdId) != AnnotationType::Unknown) {
         return true;
     }
-    return cmdId == CmdDeleteAnnotation || cmdId == CmdCreateAnnotImageFromClipboard || cmdId == CmdInsertImage ||
-           cmdId == CmdSignWithImage || cmdId == CmdPasteAnnotation || cmdId == CmdCopyAnnotation ||
-           cmdId == CmdCutAnnotation || cmdId == CmdEditAnnotationText;
+    return cmdId == CmdDeleteAnnotation || cmdId == CmdToggleInkHighlight ||
+           cmdId == CmdCreateAnnotImageFromClipboard || cmdId == CmdInsertImage || cmdId == CmdSignWithImage ||
+           cmdId == CmdPasteAnnotation || cmdId == CmdCopyAnnotation || cmdId == CmdCutAnnotation ||
+           cmdId == CmdEditAnnotationText;
 }
 
 // note: IDM_VIEW_SINGLE_PAGE - IDM_VIEW_CONTINUOUS and also

@@ -998,7 +998,7 @@ static gp::El* BuildAnnotColorStrip(MainWindow* win, gp::Ctx* cx) {
         return nullptr;
     }
     ToolbarUI* ui = Ui(win);
-    bool hasThickness = cmdId == CmdCreateAnnotInk;
+    bool hasThickness = cmdId == CmdCreateAnnotInk || cmdId == CmdInkHighlighter;
     int width = 0;
     if (hasThickness) {
         width = limitValue(gSettings->annotations.inkBorderWidth, kInkThicknessMin, kInkThicknessMax);

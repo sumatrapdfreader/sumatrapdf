@@ -508,8 +508,10 @@ enum {
     CmdIncreaseLineWeight = 704,
     CmdDecreaseLineWeight = 705,
     CmdFindToggleWildcards = 706,
+    CmdInkHighlighter = 707,
+    CmdToggleInkHighlight = 708,
 
-    CmdLast = 706,
+    CmdLast = 708,
     CmdFirstCustom = CmdLast + 100,
 
     // aliases, at the end to not mess ordering

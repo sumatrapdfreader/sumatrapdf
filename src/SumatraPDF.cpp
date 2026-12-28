@@ -13213,6 +13213,19 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             return 0;
         }
 
+        case CmdToggleInkHighlight: {
+            if (tab) {
+                Annotation* a = PointerAnnotation(tab, lp);
+                if (!a) {
+                    a = tab->selectedAnnotation;
+                }
+                if (ToggleInkHighlight(a)) {
+                    RerenderTabPage(tab, PageNo(a));
+                    ToolbarUpdateStateForWindow(win, true);
+                }
+            }
+            break;
+        }
         case CmdDeleteAnnotation: {
             if (!tab) {
                 return 0;
@@ -13340,6 +13353,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             [[fallthrough]];
         case CmdCreateAnnotPolyLine:
             [[fallthrough]];
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:
             [[fallthrough]];
         case CmdCreateAnnotRedact:

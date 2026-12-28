@@ -514,6 +514,8 @@ const char* gIconAnnotPolyLine =
   <circle cx="20" cy="6" r="1.2" />
 </svg>)";
 
+const char* gIconInkMarker =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7 11 17H6v-5L16 2zM6 14l-3 3v1h4l2-2M3 22h18"/></svg>)";
 const char* gIconAnnotInk =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <path d="M4 17c4 -8 5 -11 7 -11c3 0 -2 10 0 10c1.5 0 3 -6 4.5 -6c2.5 0 -1 6 1 6c1 0 2 -2 3.5 -3" />

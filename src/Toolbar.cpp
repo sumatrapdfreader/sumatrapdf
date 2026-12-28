@@ -2014,10 +2014,23 @@ constexpr int kAnnotColorsPad = 10;
 // the buttons that offer the preset colors
 // Redact is left out: its color is the box that covers the text, not a choice
 static const int kAnnotColorCmds[] = {
-    CmdAnnotationHighlightBrush, CmdCreateAnnotHighlight, CmdCreateAnnotUnderline, CmdCreateAnnotSquiggly,
-    CmdCreateAnnotStrikeOut,     CmdCreateAnnotText,      CmdCreateAnnotFreeText,  CmdCreateAnnotLine,
-    CmdCreateAnnotPolyLine,      CmdCreateAnnotSquare,    CmdCreateAnnotCircle,    CmdCreateAnnotPolygon,
-    CmdCreateAnnotInk,           CmdCreateAnnotStamp,     CmdCreateAnnotCaret,     CmdCreateAnnotFileAttachment,
+    CmdAnnotationHighlightBrush,
+    CmdCreateAnnotHighlight,
+    CmdCreateAnnotUnderline,
+    CmdCreateAnnotSquiggly,
+    CmdCreateAnnotStrikeOut,
+    CmdCreateAnnotText,
+    CmdCreateAnnotFreeText,
+    CmdCreateAnnotLine,
+    CmdCreateAnnotPolyLine,
+    CmdCreateAnnotSquare,
+    CmdCreateAnnotCircle,
+    CmdCreateAnnotPolygon,
+    CmdInkHighlighter,
+    CmdCreateAnnotInk,
+    CmdCreateAnnotStamp,
+    CmdCreateAnnotCaret,
+    CmdCreateAnnotFileAttachment,
 };
 
 static bool IsAnnotColorCmd(int cmdId) {
@@ -2409,7 +2422,7 @@ static void BuildAnnotColorsHoverMenu(MainWindow* win, ToolbarHoverBuildEvent* e
     EnsureAnnotPresetColor(ev->cmdId, current);
     // ink is the one annotation whose width is a choice too
     InkThicknessSlider* slider = nullptr;
-    ILayout* extra = (ev->cmdId == CmdCreateAnnotInk)
+    ILayout* extra = (ev->cmdId == CmdCreateAnnotInk || ev->cmdId == CmdInkHighlighter)
                          ? MakeInkThicknessPanel(win, current, -1, {}, Tr("Thickness"), kInkThicknessMin, &slider)
                          : nullptr;
     // a note's color fills its icon, behind the note

@@ -150,6 +150,7 @@ AnnotPlacementKind PlacementKindFromCommand(int cmdId) {
         case CmdCreateAnnotCircle:
         case CmdCreateAnnotRedact:
             return AnnotPlacementKind::Shape;
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:
             return AnnotPlacementKind::Ink;
         case CmdAnnotationHighlightBrush:
@@ -380,6 +381,7 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
             }
             ptOnPage = p.points[0];
             pt = dm->CvtToScreen(pageNo, VecLast(p.points));
+            args.inkHighlight = OrigCommandId(p.cmdId) == CmdInkHighlighter;
             args.inkGroupId = p.inkGroupId;
             args.inkStrokeCounts = &p.strokeCounts;
             args.inkPoints = &p.points;
@@ -821,7 +823,7 @@ void AnnotationPlacementInkHoldElapsed(MainWindow* win) {
         return;
     }
     AnnotPlacement& p = win->annotPlacement;
-    if (!p.mouseDown || p.inkShape != 0 || !dm->ValidPageNo(p.pageNo)) {
+    if (!p.mouseDown || p.inkShape != 0 || OrigCommandId(p.cmdId) == CmdInkHighlighter || !dm->ValidPageNo(p.pageNo)) {
         return;
     }
     Vec<PointF> stroke;

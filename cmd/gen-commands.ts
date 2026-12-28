@@ -520,6 +520,8 @@ const commandsRaw = [
     "CmdIncreaseLineWeight", "Increase Line Weight",
     "CmdDecreaseLineWeight", "Decrease Line Weight",
     "CmdFindToggleWildcards", "Find: Toggle Wildcards",
+    "CmdInkHighlighter", "Freehand Highlighter",
+    "CmdToggleInkHighlight", "Toggle Ink Highlight",
 ];
 
 // removed slots are dropped: nothing outside the generators should see them

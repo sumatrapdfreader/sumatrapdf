@@ -6640,6 +6640,19 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
         }
 
+        case CmdToggleInkHighlight: {
+            if (tab) {
+                Annotation* a = PointerAnnotation(win);
+                if (!a) {
+                    a = tab->selectedAnnotation;
+                }
+                if (ToggleInkHighlight(a)) {
+                    RerenderTabPage(tab, PageNo(a));
+                    ToolbarUpdateStateForWindow(win, true);
+                }
+            }
+            break;
+        }
         case CmdDeleteAnnotation:
             // A dialog owns the keyboard. As orig: the annotation under the
             // cursor (or the caret), else the selected one.
@@ -6666,6 +6679,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
         case CmdCreateAnnotCircle:
         case CmdCreateAnnotPolygon:
         case CmdCreateAnnotPolyLine:
+        case CmdInkHighlighter:
         case CmdCreateAnnotInk:
         case CmdCreateAnnotRedact:
         case CmdCreateAnnotFileAttachment:

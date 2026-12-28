@@ -1055,7 +1055,9 @@ pdf_write_ink_appearance(fz_context *ctx, pdf_annot *annot, fz_buffer *buf, fz_r
 	fz_point p;
 	int sc;
 
-	pdf_write_opacity(ctx, annot, buf, res);
+	/* SumatraPDF #6700: retain Acrobat's freehand marker intent on edits. */
+	int marker = !strcmp(pdf_dict_get_name(ctx, annot->obj, PDF_NAME(IT)), "InkHighlight");
+	pdf_write_opacity_blend_mode(ctx, annot, buf, res, marker ? FZ_BLEND_MULTIPLY : FZ_BLEND_NORMAL);
 	pdf_write_dash_pattern(ctx, annot, buf, res);
 	lw = pdf_write_border_appearance(ctx, annot, buf);
 	sc = pdf_write_stroke_color_appearance(ctx, annot, buf);

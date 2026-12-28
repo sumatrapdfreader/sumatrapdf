@@ -231,6 +231,8 @@ EXPORTS
 	pdf_dict_get_inheritable
 	pdf_dict_get_int
 	pdf_dict_put_int
+	pdf_dict_put_name
+	pdf_dirty_annot
 	pdf_dict_put_dict
 	pdf_dict_put_array
 	pdf_dict_put_rect

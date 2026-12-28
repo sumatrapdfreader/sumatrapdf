@@ -124,6 +124,7 @@ struct AnnotCreateArgs {
     const Vec<PointF>* polyLinePoints = nullptr;
     bool hasRect = false;
     RectF rect;
+    bool inkHighlight = false;
     u64 inkGroupId = 0; // only freehand placement can join strokes
     const Vec<int>* inkStrokeCounts = nullptr;
     const Vec<PointF>* inkPoints = nullptr;
@@ -198,6 +199,7 @@ bool GetLinePoints(Annotation*, PointF& start, PointF& end);
 void SetLinePoints(Annotation*, PointF start, PointF end);
 Vec<PointF> GetVertices(Annotation*);
 void SetVertices(Annotation*, const Vec<PointF>&);
+bool ToggleInkHighlight(Annotation*);
 void GetInkList(Annotation*, Vec<int>&, Vec<PointF>&);
 bool EraseInkStrokes(Vec<int>&, Vec<PointF>&, PointF, float);
 InkEraseResult EraseAnnotationInk(Annotation*, PointF, float);

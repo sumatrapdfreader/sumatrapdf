@@ -1230,6 +1230,7 @@ MenuDef menuDefEditAddAnnot[] = {
     {TrN("&Circle"), CmdCreateAnnotCircle},
     {TrN("&Polygon"), CmdCreateAnnotPolygon},
     {StrL(kMenuSeparator), 0},
+    {TrN("Freehand Highlighter"), CmdInkHighlighter},
     {TrN("&Ink"), CmdCreateAnnotInk},
     {TrN("Hi&ghlighter"), CmdAnnotationHighlightBrush},
     {TrN("Ink &Eraser"), CmdInkEraser},
@@ -1252,6 +1253,7 @@ MenuDef menuDefEditAnnot[] = {
     {TrN("Cu&t Annotation"), CmdCutAnnotation},
     {TrN("&Copy Annotation"), CmdCopyAnnotation},
     {TrN("&Paste Annotation"), CmdPasteAnnotation},
+    {TrN("Toggle Ink Highlight"), CmdToggleInkHighlight},
     {TrN("&Delete Annotation"), CmdDeleteAnnotation},
     {StrL(kMenuSeparator), 0},
     {TrN("&Find Annotation"), CmdFindAnnotation},
@@ -1471,6 +1473,10 @@ MenuDef menuDefContextAnnotations[] = {
     {
         TrN("Paste Annotation"),
         CmdPasteAnnotation,
+    },
+    {
+        TrN("Toggle Ink Highlight"),
+        CmdToggleInkHighlight,
     },
     {
         TrN("Delete Annotation"),

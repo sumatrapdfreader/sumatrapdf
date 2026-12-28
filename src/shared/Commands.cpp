@@ -515,6 +515,8 @@ const CommandInfo gCommands[] = {
     {CmdIncreaseLineWeight, "CmdIncreaseLineWeight\0", StrL("Increase Line Weight")},
     {CmdDecreaseLineWeight, "CmdDecreaseLineWeight\0", StrL("Decrease Line Weight")},
     {CmdFindToggleWildcards, "CmdFindToggleWildcards\0", StrL("Find: Toggle Wildcards")},
+    {CmdInkHighlighter, "CmdInkHighlighter\0", StrL("Freehand Highlighter")},
+    {CmdToggleInkHighlight, "CmdToggleInkHighlight\0", StrL("Toggle Ink Highlight")},
 };
 const int gCommandsCount = dimofi(gCommands);
 
@@ -657,6 +659,7 @@ static const ArgSpec argSpecs[] = {
     {CmdToggleSplitView, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleStackedSplit, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdToggleVerticalTabs, kCmdArgState, CommandArg::Type::Bool}, // default
+    {CmdToggleInkHighlight, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFavoriteToggle, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchCase, kCmdArgState, CommandArg::Type::Bool}, // default
     {CmdFindToggleMatchWholeWord, kCmdArgState, CommandArg::Type::Bool}, // default
