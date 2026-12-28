@@ -18511,7 +18511,8 @@ ContinueOpenWindow:
     gSettings->sessionData = new Vec<SessionData*>();
 
     restoreSession = !flags.mcp && SettingsRestoreSession() && (len(*gInitialSessionData) > 0) &&
-                     !NeedsWindowEmbeddingHacks() && !flags.quickLook && !flags.configureRestrictedUse;
+                     !NeedsWindowEmbeddingHacks() && !flags.quickLook && !flags.configureRestrictedUse &&
+                     (len(flags.fileNames) == 0 || SettingsUseTabs());
     if (existingInstanceHwnd != nullptr) {
         // the session belongs to the running instance; restoring it would duplicate its documents (#6350)
         restoreSession = false;

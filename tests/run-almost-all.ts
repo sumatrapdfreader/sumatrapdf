@@ -740,6 +740,7 @@ import { testit as issue6785 } from "./issue-6785.ts";
 import { testit as issue6789 } from "./issue-6789.ts";
 import { testit as issue6795 } from "./issue-6795.ts";
 import { testit as issue6797 } from "./issue-6797.ts";
+import { testit as issue6800 } from "./issue-6800.ts";
 import { testit as issue6137AdvSettings } from "./issue-6137-adv-settings.ts";
 import { testit as advSettingsHomeReload } from "./adv-settings-home-reload.ts";
 import { testit as advSettingsExternalReload } from "./adv-settings-external-reload.ts";
@@ -1516,6 +1517,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-6789", issue6789],
   ["issue-6795", issue6795],
   ["issue-6797", issue6797],
+  ["issue-6800", issue6800],
   ["issue-6137-adv-settings", issue6137AdvSettings],
   ["adv-settings-home-reload", advSettingsHomeReload],
   ["adv-settings-external-reload", advSettingsExternalReload],

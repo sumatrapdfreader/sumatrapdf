@@ -1861,8 +1861,9 @@ const globalPrefs: Field[] = [
     "RestoreSession",
     Bool,
     true,
-    "If true, reopen the windows and tabs saved in SessionData at startup. Saving a session requires " +
-      "RememberOpenedFiles.",
+    "If true, reopen the windows and tabs saved in SessionData at startup. With UseTabs = false, " +
+      "SumatraPDF restores the previous session only when you start it without opening a file. " +
+      "Saving a session requires RememberOpenedFiles.",
   ),
   field(
     "KeepMissingSessionTabs",
