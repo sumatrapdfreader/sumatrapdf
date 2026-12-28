@@ -227,6 +227,9 @@ void LoadModelIntoTab(WindowTab* tab) {
     RemoveNotificationsForGroup(win, kNotifZoomOrView);
     // keep / restore the page-info tip after a tab switch (issue #4454)
     ShowPageInfoIfWanted(win);
+    // the next paint would size the incoming document. A Find Next before it
+    // saw no visible page and started over at the first match
+    AppShellSyncCanvasSize(win);
     win->RedrawAll();
     LoadLazyTabIfNeeded(tab);
     LoadPendingTab(tab);
