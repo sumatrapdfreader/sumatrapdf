@@ -63,6 +63,7 @@ struct GoToPageWnd : WindowBase {
     Color colBg = kColorUnset;
     Color colMuted = kColorUnset;
     Vec<VirtText*> labels;
+    WCHAR typed = 0;
 
     bool Create(MainWindow* win);
     Edit* AddLine(VBox* vbox, Str label, VirtText** ofOut);
@@ -246,6 +247,10 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     Edit* focusTarget = hasChapters && editChapter ? editChapter : editPage;
     EditSelectAll(focusTarget);
     EditSetFocus(focusTarget);
+    if (typed) {
+        // after the select all that focusing the edit posted
+        PostMessageW(focusTarget->hwnd, WM_CHAR, typed, 0);
+    }
     return true;
 }
 
@@ -263,7 +268,8 @@ static void OpenGoToPageWnd(MainWindow* win, GoToPageWnd* wnd) {
     RunModalWindow(wnd->hwnd, win ? win->hwndFrame : nullptr);
 }
 
-void ShowGoToPageDialog(MainWindow* win) {
+// typed: the digit that opened the dialog, entered into its first field
+void ShowGoToPageDialog(MainWindow* win, WCHAR typed) {
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded()) {
         return;
     }
@@ -285,7 +291,9 @@ void ShowGoToPageDialog(MainWindow* win) {
         EditSetFocus(focusTarget);
         return;
     }
-    OpenGoToPageWnd(win, new GoToPageWnd());
+    auto* wnd = new GoToPageWnd();
+    wnd->typed = typed;
+    OpenGoToPageWnd(win, wnd);
 }
 
 void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone) {

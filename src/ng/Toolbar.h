@@ -45,9 +45,8 @@ struct Toolbar {
     int pageTotalDigits = 0;
     Str chapterTotal;
     bool hasChapters = false;
-    // the page box should take the focus on the next frame (Ctrl+G), or select
-    // all of its text (orig creates it with selectAllOnFocus)
-    bool wantPageFocus = false;
+    // Apply after the current key or mouse event finishes.
+    bool wantPageBlur = false;
     gpui::InputState* wantSelectAll = nullptr;
 
     // overlay mode: whether the floating bar is up and the hide countdown
@@ -110,9 +109,8 @@ Rect GetToolbarButtonRect(MainWindow*, int cmdId);
 TempStr ToolbarButtonsResultTemp(int* exitCodeOut);
 // the overlay's hide countdown and the drop-down's open delay
 void ToolbarTick(MainWindow*, int elapsedMs);
-// Ctrl+G: focus the page box when the toolbar is up, else say so and let the
-// caller open the Go To Page dialog
-bool ToolbarFocusPageBox(MainWindow*);
+bool ToolbarHasPageBox();
+bool ToolbarFocusPageBox(MainWindow*, Str typed);
 bool IsToolbarPageBoxFocused(MainWindow*);
 TempStr ToolbarPageBoxTextTemp(MainWindow*);
 void ClearToolbarLocationEdits(MainWindow*);

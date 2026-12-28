@@ -5899,7 +5899,8 @@ static bool TryExtendTextSelectionFromKey(MainWindow* win, int key, bool isCtrl,
 void AdvanceFocus(MainWindow* win, bool isShift) {
     // Tab order: Frame -> Chapter -> Page -> ToC -> Favorites -> Frame -> ...
 
-    bool hasToolbar = !win->IsFullScreenOrPresentation() && gSettings->showToolbar && win->IsDocLoaded();
+    bool hasToolbar =
+        !win->IsFullScreenOrPresentation() && gSettings->showToolbar && win->IsDocLoaded() && ToolbarHasPageBox();
     int direction = isShift ? -1 : 1;
 
     // ng: orig's tabOrder is an array of HWNDs
@@ -6013,6 +6014,24 @@ bool FrameOnKeydown(MainWindow* win, int key, bool isCtrl, bool isShift, bool is
     } else {
         return false;
     }
+    return true;
+}
+
+static void OnMenuGoToPage(MainWindow* win, Str typed = {}) {
+    if (!win->IsDocLoaded()) {
+        return;
+    }
+    if (win->InPresentation() || !ToolbarFocusPageBox(win, typed)) {
+        ShowGoToPageDialog(win, typed);
+    }
+}
+
+// TypePageNumber: a digit starts Go To Page with itself typed in
+bool TypePageNumber(MainWindow* win, u32 key) {
+    if (!gSettings->typePageNumber || key < '0' || key > '9' || !win->IsDocLoaded() || ReadingAutoScrollIsOn(win)) {
+        return false;
+    }
+    OnMenuGoToPage(win, fmt("%c", (char)key));
     return true;
 }
 
@@ -6952,11 +6971,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdGoToPage:
-            // orig's OnMenuGoToPage: with the toolbar up the page box takes the
-            // focus, otherwise the dialog opens
-            if (!ToolbarFocusPageBox(win)) {
-                ShowGoToPageDialog(win);
-            }
+            OnMenuGoToPage(win);
             break;
 
         case CmdScrollUp:

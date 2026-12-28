@@ -3759,7 +3759,8 @@ void ShellView::OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev) 
             gp::Notify(cx);
             return;
         }
-        if (SidebarOnChar(win, ev->ch) || FrameOnChar(win, ev->ch, ev->shift)) {
+        if (SidebarOnChar(win, ev->ch) || (frameKeys && TypePageNumber(win, ev->ch)) ||
+            FrameOnChar(win, ev->ch, ev->shift)) {
             mut->propagate = false;
             gp::Notify(cx);
         }

@@ -1309,6 +1309,7 @@ static const FieldInfo gSettingsFields[] = {
     {offsetof(Settings, readingBar), SettingType::Struct, (intptr_t)&gReadingBarInfo},
     {offsetof(Settings, fastScrollOverScrollbar), SettingType::Bool, false},
     {offsetof(Settings, preventSleepInFullscreen), SettingType::Bool, true},
+    {offsetof(Settings, typePageNumber), SettingType::Bool, false},
     {offsetof(Settings, tabWidth), SettingType::Int, 300},
     {offsetof(Settings, tabsEqualWidth), SettingType::Bool, false},
     {offsetof(Settings, verticalTabs), SettingType::Bool, false},
@@ -1454,19 +1455,19 @@ const StructInfo gSettingsInfo = {
     "stPage\0ContinuousScrollFollowsRotation\0IgnoreDestinationZoom\0HighlightLinkDestination\0FlashFindMatch\0Citation"
     "HoverDelay\0OfficeUseExternalConverter\0OcrEngine\0OcrLanguage\0ReadAloudVoiceId\0ReadAloudSpeed\0ReadAloudUseEpub"
     "Narration\0ReadAloudSentenceColor\0ReadAloudWordColor\0ReadingAutoScrollSpeed\0ReadingAutoScrollMinutes\0ReadingBa"
-    "r\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TabWidth\0TabsEqualWidth\0VerticalTabs\0VerticalTabsWidth\0T"
-    "heme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy\0ToolbarCustomLa"
-    "yout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UiScalePercent\0UIFontSize\0DisableAntiAlias"
-    "\0EngineeringDrawingEnhance\0ShowLineWeights\0LineWeightLevel\0DisableAutoLinks\0UseSysColors\0UseTabs\0ShowCaptio"
-    "n\0SelectionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0ZoomWheelIncrement"
-    "\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0HtmlUI\0\0ClaudeCo"
-    "de\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0TranslateToLang\0Translat"
-    "eFromLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearch\0\0PrinterDefa"
-    "ults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGroups\0\0CustomScr"
-    "eenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0WindowPos\0SearchUIW"
-    "indowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0AnnotationsWindowNote"
-    "Lines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0OpenCountW"
-    "eek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
+    "r\0FastScrollOverScrollbar\0PreventSleepInFullscreen\0TypePageNumber\0TabWidth\0TabsEqualWidth\0VerticalTabs\0Vert"
+    "icalTabsWidth\0Theme\0HelpTheme\0LastLightTheme\0LastDarkTheme\0DocumentColorsFollowTheme\0TocDy\0SidebarMiddleDy"
+    "\0ToolbarCustomLayout\0ToolbarShowReadAloud\0ToolbarSize\0TreeFontName\0TreeFontSize\0UiScalePercent\0UIFontSize\0"
+    "DisableAntiAlias\0EngineeringDrawingEnhance\0ShowLineWeights\0LineWeightLevel\0DisableAutoLinks\0UseSysColors\0Use"
+    "Tabs\0ShowCaption\0SelectionToolbar\0SelectionToolbarLayout\0TabsMru\0CtrlTabSimple\0ZoomLevels\0ZoomIncrement\0Zo"
+    "omWheelIncrement\0FitWidthPercent\0\0FixedPageUI\0\0EBookUI\0\0ComicBookUI\0\0ImageUI\0\0ChmUI\0\0MarkdownUI\0\0Ht"
+    "mlUI\0\0ClaudeCode\0\0GrokBuild\0\0CodexBuild\0\0AntiGravity\0\0CustomAI\0\0AIChat\0\0AIChatSidebarDx\0\0Translate"
+    "ToLang\0TranslateFromLang\0TranslateEngine\0TranslateClaudeModel\0\0Annotations\0\0ExternalViewers\0\0ForwardSearc"
+    "h\0\0PrinterDefaults\0\0Fullscreen\0\0SelectionHandlers\0\0TextSnippets\0\0Stamps\0\0Shortcuts\0\0Themes\0\0TabGro"
+    "ups\0\0CustomScreenDPI\0\0DebugDetectBlockedUI\0\0\0DefaultPasswords\0UiLanguage\0VersionToSkip\0WindowState\0Wind"
+    "owPos\0SearchUIWindowPos\0AnnotationsWindowShowNote\0AnnotationsWindowExpanded\0AnnotationsWindowFollowPage\0Annot"
+    "ationsWindowNoteLines\0HelpWindowPos\0AnnotationsWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateC"
+    "heck\0OpenCountWeek\0PropWinPos\0CheckForUpdates\0OnlineApiKey\0OnlineServer\0\0",
     "\0\0Default page layout. With page aspect, the first page of a PDF, XPS, DjVu, PostScript, DVI, CAJ or OFD file "
     "sets the layout and zoom. Landscape uses single page and fit page. Portrait or square uses continuous and fit "
     "width. Saved views take precedence.\0Default zoom for documents. Use fit page, fit width, fit height, fit "
@@ -1613,10 +1614,12 @@ const StructInfo gSettingsInfo = {
     "scrolling this many minutes; 0 scrolls until the end of the document\0reading bar (View menu): a horizontal band "
     "on the page to keep your place. Highlight fills the band; Invert dims everything else\0if true, mouse wheel "
     "scrolling is faster when mouse is over a scrollbar\0if true, prevents the screen from turning off when in "
-    "fullscreen or presentation mode\0Maximum width of a horizontal tab in pixels at 100% display scaling. The minimum "
-    "setting is 60. Use VerticalTabsWidth for vertical tabs.\0If true, horizontal tabs have equal widths. If false, "
-    "each tab fits its file name up to TabWidth.\0show tabs in a scrollable column beside the document\0width of the "
-    "vertical tab column in pixels at 100% display scaling (120 to 600)\0Choose a custom theme from Themes or a "
+    "fullscreen or presentation mode\0If true, type a page number and press Enter to go to that page without pressing "
+    "G first. The first digit goes into the toolbar's page box or the Go To Page dialog. With ShowChaptersInEbooks "
+    "enabled, type the chapter number first.\0Maximum width of a horizontal tab in pixels at 100% display scaling. The "
+    "minimum setting is 60. Use VerticalTabsWidth for vertical tabs.\0If true, horizontal tabs have equal widths. If "
+    "false, each tab fits its file name up to TabWidth.\0show tabs in a scrollable column beside the document\0width "
+    "of the vertical tab column in pixels at 100% display scaling (120 to 600)\0Choose a custom theme from Themes or a "
     "built-in theme. System follows the operating system's light or dark appearance using LastLightTheme and "
     "LastDarkTheme. Built-in themes include Light, Dark, Light Warm, Dark from 3.5, Charcoal, Solarized Light, "
     "Solarized Dark, Dracula, Nebula, Greeny, Choco, Purpy, One Dark, Monokai, Nord, GitHub Dark, Catppuccin Mocha, "
@@ -1701,7 +1704,7 @@ const StructInfo gSettingsInfo = {
     "SumatraPDF Web. Do not share the settings file.\0an empty value means the public SumatraPDF Web site. The dialog "
     "does not edit it.\0\0Settings below are not recognized by the current version",
     false};
-static_assert(dimof(gSettingsFields) == 227);
+static_assert(dimof(gSettingsFields) == 228);
 static const FieldInfo gTheme_1_Fields[] = {
     {offsetof(Theme, name), SettingType::String, (intptr_t)""},
     {offsetof(Theme, textColor), SettingType::Color, (intptr_t)""},

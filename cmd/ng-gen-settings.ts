@@ -2359,6 +2359,14 @@ const globalPrefs: Field[] = [
     "if true, prevents the screen from turning off when in fullscreen or presentation mode",
   ),
   field(
+    "TypePageNumber",
+    Bool,
+    false,
+    "If true, type a page number and press Enter to go to that page without pressing G first. " +
+      "The first digit goes into the toolbar's page box or the Go To Page dialog. " +
+      "With ShowChaptersInEbooks enabled, type the chapter number first.",
+  ).ver("3.7"),
+  field(
     "TabWidth",
     Int,
     300,

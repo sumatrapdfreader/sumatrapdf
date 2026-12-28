@@ -70,7 +70,7 @@ void CloseSignDocumentDialog(MainWindow* win);
 bool FinishSignaturePlacement(MainWindow* win, int x, int y, bool aborted);
 void ShowEbookSettingsDialog(MainWindow* win);
 Str ShowGetPasswordDialog(HWND hwndParent, Str fileName, bool* rememberPassword, bool* showPassword);
-void ShowGoToPageDialog(MainWindow* win);
+void ShowGoToPageDialog(MainWindow* win, WCHAR typed = 0);
 void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, Func1<Str> onDone);
 void SetTestDocumentText(Str);
 bool TakeTestDocumentText(Str&);
