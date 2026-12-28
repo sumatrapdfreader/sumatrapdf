@@ -65,6 +65,74 @@ static void SetRectMoveKeepsSize() {
     }
 }
 
+static void CheckRect(RectF got, RectF want) {
+    utassert(fabsf(got.x - want.x) < 0.01f);
+    utassert(fabsf(got.y - want.y) < 0.01f);
+    utassert(fabsf(got.dx - want.dx) < 0.01f);
+    utassert(fabsf(got.dy - want.dy) < 0.01f);
+}
+
+// a free text annotation is upright in the view it was made in, and more text
+// makes its box higher there (#5191)
+static void FreeTextFollowsViewRotation() {
+    Settings* prevSettings = gSettings;
+    if (!gSettings) {
+        gSettings = NewSettings({});
+    }
+    TempStr path = TestDocPathTemp(StrL("docs/test/zlib.3.pdf"));
+    EngineBase* engine = CreateEngineFromFile(path, nullptr, true);
+    utassert(engine);
+    if (!engine) {
+        return;
+    }
+    struct {
+        int rotation;
+        RectF rect;
+        RectF grown;
+    } tests[] = {
+        {0, {300, 400, 80, 20}, {300, 400, 80, 50}},
+        {90, {300, 320, 20, 80}, {300, 320, 50, 80}},
+        {180, {220, 380, 80, 20}, {220, 350, 80, 50}},
+        {270, {280, 400, 20, 80}, {250, 400, 50, 80}},
+    };
+    PointF pos(300, 400);
+    for (auto& test : tests) {
+        CheckRect(RectPlacedInView(pos, SizeF(80, 20), test.rotation), test.rect);
+        CheckRect(RectPlacedInView(pos, SizeF(80, 20), test.rotation - 360), test.rect);
+        AnnotCreateArgs args;
+        args.annotType = AnnotationType::FreeText;
+        args.viewRotation = test.rotation;
+        args.hasRect = true;
+        args.rect = test.rect;
+        Annotation* annot = EngineMupdfCreateAnnotation(engine, 1, pos, &args);
+        utassert(annot);
+        if (!annot) {
+            continue;
+        }
+        utassert(FreeTextViewRotation(annot) == test.rotation);
+        CheckRect(GetRect(annot), test.rect);
+        utassert(fabsf(FreeTextBoxSize(annot).dx - 80) < 0.01f);
+        utassert(fabsf(FreeTextBoxSize(annot).dy - 20) < 0.01f);
+        GrowFreeTextBox(annot, 10);
+        CheckRect(GetRect(annot), test.rect);
+        GrowFreeTextBox(annot, 50);
+        CheckRect(GetRect(annot), test.grown);
+
+        utassert(CopyAnnotation(annot));
+        Annotation* pasted = PasteCopiedAnnotation(engine, 1, PointF(100, 100));
+        utassert(pasted);
+        utassert(FreeTextViewRotation(pasted) == test.rotation);
+        CheckRect(GetRect(pasted), {100, 100, test.grown.dx, test.grown.dy});
+    }
+    FreeAnnotationClipboard();
+    SafeEngineRelease(&engine);
+    if (!prevSettings) {
+        DeleteSettings(gSettings);
+        gSettings = nullptr;
+    }
+}
+
 void Annotation_UnitTests() {
     SetRectMoveKeepsSize();
+    FreeTextFollowsViewRotation();
 }

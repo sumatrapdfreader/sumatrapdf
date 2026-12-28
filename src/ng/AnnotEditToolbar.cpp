@@ -488,8 +488,8 @@ static float MeasureInPlaceHeight(Annotation* annot, Str text, float scale, int 
     return MeasureFreeTextHeight(annot, text, DefaultAppearanceTextSize(annot), scale, width);
 }
 
-static int InPlaceEditorHeight(MainWindow* win, Annotation* annot, RectF pageRect, Rect rc) {
-    float scale = pageRect.dy > 0 ? (float)rc.dy / pageRect.dy : 1.f;
+static int InPlaceEditorHeight(MainWindow* win, Annotation* annot, Rect rc) {
+    float scale = FreeTextScale(win->AsFixed(), annot);
     Str text = FromGpui(gp::InputValue(gInPlace.edit));
     int height = (int)ceilf(MeasureInPlaceHeight(annot, text, scale, rc.dx) * scale);
     int canvasHeight = (int)((float)win->canvasRc.dy / CanvasScale(win));
@@ -508,9 +508,8 @@ TempStr FreeTextInPlaceEditStateTemp(MainWindow* win) {
         s = 1.f;
     }
     if (dm && annot) {
-        RectF pageRect = GetRect(annot);
-        r = dm->CvtToScreen(PageNo(annot), pageRect);
-        r.dy = InPlaceEditorHeight(win, annot, pageRect, r);
+        r = dm->CvtToScreen(PageNo(annot), GetRect(annot));
+        r.dy = InPlaceEditorHeight(win, annot, r);
         r.x += (int)((float)win->canvasRc.x / s);
         r.y += (int)((float)win->canvasRc.y / s);
     }
@@ -549,16 +548,15 @@ void EndFreeTextInPlaceEdit(bool accept) {
         DisplayModel* dm = winOk ? win->AsFixed() : nullptr;
         int pageNo = PageNo(annot);
         if (dm && dm->ValidPageNo(pageNo)) {
-            RectF rect = GetRect(annot);
-            Rect screen = dm->CvtToScreen(pageNo, rect);
-            float scale = rect.dy > 0 ? (float)screen.dy / rect.dy : 1.f;
+            SizeF box = FreeTextBoxSize(annot);
+            float scale = FreeTextScale(dm, annot);
+            int width = (int)lroundf(box.dx * scale);
             Str oldText = Contents(annot);
             if (scale > 0 && !str::Eq(oldText, text)) {
-                float oldHeight = MeasureInPlaceHeight(annot, oldText, scale, screen.dx);
-                float newHeight = MeasureInPlaceHeight(annot, text, scale, screen.dx);
-                if (newHeight > oldHeight && newHeight > rect.dy) {
-                    rect.dy = newHeight;
-                    SetRect(annot, rect);
+                float oldHeight = MeasureInPlaceHeight(annot, oldText, scale, width);
+                float newHeight = MeasureInPlaceHeight(annot, text, scale, width);
+                if (newHeight > oldHeight) {
+                    GrowFreeTextBox(annot, newHeight);
                 }
             }
         }
@@ -1775,18 +1773,16 @@ gp::El* FreeTextInPlaceEditBuild(MainWindow* win, gp::Ctx* cx) {
     auto* view = (AnnotEditView*)gp::EntityGet(cx->app, gAnnotEditView.id);
     view->win = win;
 
-    RectF pageRect = GetRect(annot);
-    Rect rc = dm->CvtToScreen(pageNo, pageRect);
+    Rect rc = dm->CvtToScreen(pageNo, GetRect(annot));
     float k = CanvasScale(win);
-    // screen pixels per PDF point, so the box matches the rendered text
-    float scale = pageRect.dy > 0 ? ((float)rc.dy / pageRect.dy) : 1.f;
+    float scale = FreeTextScale(dm, annot);
     int textSize = DefaultAppearanceTextSize(annot);
     if (textSize <= 0) {
         textSize = 12;
     }
     float fontPx = std::max(6.f, roundf((float)textSize * scale)) * k;
     float pad = FreeTextPadding(BorderWidth(annot)) * scale * k;
-    gInPlace.layoutHeight = InPlaceEditorHeight(win, annot, pageRect, rc);
+    gInPlace.layoutHeight = InPlaceEditorHeight(win, annot, rc);
     float height = (float)gInPlace.layoutHeight * k;
     // the annotation's text color on its background, or on the page under the
     // box (the annotation is left out of rendering while edited), as orig's

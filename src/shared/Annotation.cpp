@@ -506,6 +506,71 @@ int Quadding(Annotation* annot) {
     return ReadAnnot(annot, 0, pdf_annot_quadding);
 }
 
+// The rotation of the view in which the text of a free text annotation is
+// upright. /Rotate includes the rotation of the page.
+static int FreeTextViewRotationLocked(fz_context* ctx, pdf_annot* a) {
+    pdf_obj* obj = pdf_annot_obj(ctx, a);
+    int rotate = pdf_dict_get_int(ctx, obj, PDF_NAME(Rotate));
+    int pageRotate = pdf_to_int(ctx, pdf_dict_get_inheritable(ctx, pdf_annot_page(ctx, a)->obj, PDF_NAME(Rotate)));
+    return NormalizeRotation(rotate - pageRotate);
+}
+
+int FreeTextViewRotation(Annotation* annot) {
+    if (!annot || Type(annot) != AnnotationType::FreeText) {
+        return 0;
+    }
+    return ReadAnnot(annot, 0, FreeTextViewRotationLocked);
+}
+
+// The rect in page coordinates that a view with this rotation shows with this
+// size and top-left corner. size is in page units.
+RectF RectPlacedInView(PointF topLeft, SizeF size, int viewRotation) {
+    switch (NormalizeRotation(viewRotation)) {
+        case 90:
+            return {topLeft.x, topLeft.y - size.dx, size.dy, size.dx};
+        case 180:
+            return {topLeft.x - size.dx, topLeft.y - size.dy, size.dx, size.dy};
+        case 270:
+            return {topLeft.x - size.dy, topLeft.y, size.dy, size.dx};
+    }
+    return {topLeft.x, topLeft.y, size.dx, size.dy};
+}
+
+// The size of the box along and across the lines of its text.
+SizeF FreeTextBoxSize(Annotation* annot) {
+    RectF r = GetRect(annot);
+    if (FreeTextViewRotation(annot) % 180 != 0) {
+        return {r.dy, r.dx};
+    }
+    return {r.dx, r.dy};
+}
+
+// Makes the box higher at the end of its text, the first line stays in place.
+void GrowFreeTextBox(Annotation* annot, float height) {
+    RectF r = GetRect(annot);
+    float grow = height - FreeTextBoxSize(annot).dy;
+    if (grow <= 0) {
+        return;
+    }
+    switch (FreeTextViewRotation(annot)) {
+        case 90:
+            r.dx += grow;
+            break;
+        case 180:
+            r.y -= grow;
+            r.dy += grow;
+            break;
+        case 270:
+            r.x -= grow;
+            r.dx += grow;
+            break;
+        default:
+            r.dy += grow;
+            break;
+    }
+    SetRect(annot, r);
+}
+
 static bool IsValidQuadding(int i) {
     return i >= 0 && i <= 2;
 }
@@ -2170,6 +2235,11 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
                     }
                     fz_rect trect = pdf_annot_rect(ctx, annot);
                     float dx = trect.x1 - trect.x0;
+                    if (typ == AnnotationType::FreeText) {
+                        SizeF size(dx, trect.y1 - trect.y0);
+                        pdf_set_annot_rect(ctx, annot, ToFzRect(RectPlacedInView(pos, size, args->viewRotation)));
+                        break;
+                    }
                     trect.x0 = pos.x;
                     trect.x1 = trect.x0 + dx;
                     float dy = trect.y1 - trect.y0;
@@ -2301,6 +2371,12 @@ Annotation* EngineMupdfCreateAnnotation(EngineBase* engine, int pageNo, PointF p
                 pdf_set_annot_border_width(ctx, annot, (float)args->borderWidth);
             }
             if (typ == AnnotationType::FreeText) {
+                if (args->viewRotation != 0) {
+                    // MuPDF already set /Rotate to the rotation of the page
+                    pdf_obj* obj = pdf_annot_obj(ctx, annot);
+                    int rotate = pdf_dict_get_int(ctx, obj, PDF_NAME(Rotate));
+                    pdf_dict_put_int(ctx, obj, PDF_NAME(Rotate), NormalizeRotation(rotate + args->viewRotation));
+                }
                 // left is MuPDF's default; leave /Q out of the file for it
                 if (args->quadding > kQuaddingLeft) {
                     pdf_set_annot_quadding(ctx, annot, args->quadding);
@@ -2425,6 +2501,7 @@ struct AnnotationClipboard {
     int borderWidth = -1;
     int quadding = -1;
     int textSize = -1;
+    int viewRotation = 0;
     int lineStartStyle = 0;
     int lineEndStyle = 0;
     bool hasLine = false;
@@ -2661,6 +2738,7 @@ bool CopyAnnotation(Annotation* annot) {
     }
     if (annot->type == AnnotationType::FreeText) {
         gAnnotClipboard.quadding = Quadding(annot);
+        gAnnotClipboard.viewRotation = FreeTextViewRotation(annot);
         gAnnotClipboard.textSize = DefaultAppearanceTextSize(annot);
         gAnnotClipboard.fontFamily = str::Dup(FreeTextFontFamily(annot));
         gAnnotClipboard.fontStyle = FreeTextFontStyle(annot);
@@ -2732,6 +2810,7 @@ Annotation* PasteCopiedAnnotation(EngineBase* engine, int pageNo, PointF topLeft
         args.textSize = clip.textSize;
         args.borderWidth = clip.borderWidth;
         args.quadding = clip.quadding;
+        args.viewRotation = clip.viewRotation;
     } else if (clip.hasColor) {
         args.col.parsedOk = true;
         args.col.pdfCol = clip.color;

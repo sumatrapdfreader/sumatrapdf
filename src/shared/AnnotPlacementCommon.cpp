@@ -343,7 +343,25 @@ Rect FreeTextPlacementScreenRect(MainWindow* win, DisplayModel* dm) {
         return {};
     }
     PointF pagePt = dm->CvtFromScreen(p.pos, pageNo);
-    return PlacementPreviewScreenRect(dm, pageNo, p.pos, pagePt, RectF{pagePt.x, pagePt.y, p.rect.dx, p.rect.dy});
+    RectF pageRect = RectPlacedInView(pagePt, p.rect.Size(), dm->PageRotation(pageNo));
+    return PlacementPreviewScreenRect(dm, pageNo, p.pos, pagePt, pageRect);
+}
+
+// The box and the text of a new free text annotation are upright in the view.
+void SetFreeTextBox(AnnotCreateArgs& args, DisplayModel* dm, int pageNo, PointF ptOnPage, SizeF size) {
+    args.viewRotation = NormalizeRotation(dm->PageRotation(pageNo));
+    args.hasRect = true;
+    args.rect = RectPlacedInView(ptOnPage, size, args.viewRotation);
+}
+
+// Screen pixels per PDF point, so an edit box matches the rendered text.
+float FreeTextScale(DisplayModel* dm, Annotation* annot) {
+    int pageNo = PageNo(annot);
+    RectF pageRect = GetRect(annot);
+    Rect rc = dm->CvtToScreen(pageNo, pageRect);
+    bool sideways = NormalizeRotation(dm->PageRotation(pageNo)) % 180 != 0;
+    float dy = sideways ? pageRect.dx : pageRect.dy;
+    return dy > 0 ? (float)rc.dy / dy : 1.f;
 }
 
 // A shape snapped from an ink stroke looks like the stroke it replaces: the
@@ -471,8 +489,7 @@ bool AnnotationPlacementFillCreate(MainWindow* win, AnnotationType type, Point& 
     ptOnPage = dm->CvtFromScreen(pt, pageNo);
     if (p.kind == AnnotPlacementKind::FreeText && p.rect.dx > 0 && p.rect.dy > 0) {
         // create the annotation exactly as big as the previewed box
-        args.hasRect = true;
-        args.rect = {ptOnPage.x, ptOnPage.y, p.rect.dx, p.rect.dy};
+        SetFreeTextBox(args, dm, pageNo, ptOnPage, p.rect.Size());
     }
     return dm->ValidPageNo(pageNo);
 }

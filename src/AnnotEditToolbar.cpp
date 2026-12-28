@@ -1750,9 +1750,8 @@ static int InPlaceMinHeight() {
 
 // Font and box metrics for the annotation drawn `rc` big on screen. Called
 // again when a zoom changes that size under an open box.
-static bool SetInPlaceEditScale(Annotation* annot, RectF pageRect, Rect rc) {
-    // screen pixels per PDF point, so the box matches the rendered text
-    float scale = pageRect.dy > 0 ? ((float)rc.dy / pageRect.dy) : 1.f;
+static bool SetInPlaceEditScale(DisplayModel* dm, Annotation* annot, Rect rc) {
+    float scale = FreeTextScale(dm, annot);
     int textSize = DefaultAppearanceTextSize(annot);
     if (textSize <= 0) {
         textSize = 12;
@@ -1862,13 +1861,12 @@ void RepositionFreeTextInPlaceEdit(MainWindow* win) {
     if (!dm || !AnnotationIsLive(annot) || !dm->PageVisible(PageNo(annot))) {
         return;
     }
-    RectF pageRect = GetRect(annot);
-    Rect r = dm->CvtToScreen(PageNo(annot), pageRect);
+    Rect r = dm->CvtToScreen(PageNo(annot), GetRect(annot));
     Rect cur = ChildPosWithinParent(gInPlace.hwnd);
     if (r.Size() != gInPlace.minSize && !r.IsEmpty()) {
         // a zoom changed the size: the box and its font follow, or accepting
         // the box would grow the annotation to its old pixel size
-        if (!SetInPlaceEditScale(annot, pageRect, r)) {
+        if (!SetInPlaceEditScale(dm, annot, r)) {
             return;
         }
         gInPlace.size.dy = InPlaceMinHeight();
@@ -1903,6 +1901,13 @@ void EndFreeTextInPlaceEdit(bool accept) {
             int lines = InPlaceLineCount();
             if (lines > gInPlace.originalLines && !str::Eq(Contents(annot), text)) {
                 height = FreeTextWrappedHeight(lines, gInPlace.textSize, gInPlace.borderWidth);
+                DisplayModel* dm = win ? win->AsFixed() : nullptr;
+                int viewRotation = dm ? dm->PageRotation(PageNo(annot)) : 0;
+                if ((viewRotation - FreeTextViewRotation(annot)) % 180 != 0) {
+                    // the box was as wide as the annotation is high
+                    int width = (int)lroundf(FreeTextBoxSize(annot).dx * gInPlace.scale);
+                    height = MeasureFreeTextHeight(annot, text, gInPlace.textSize, gInPlace.scale, width);
+                }
             }
         }
     }
@@ -1933,12 +1938,8 @@ void EndFreeTextInPlaceEdit(bool accept) {
     if (accept && AnnotationIsLive(annot)) {
         // the box may be enlarged and the text set: one undo step
         ScopedEngineOperation op(annot->engine, "Edit text");
-        // Grow downward in page units to make room for the new lines.
-        RectF r = GetRect(annot);
-        if (height > r.dy) {
-            r.dy = height;
-            SetRect(annot, r);
-        }
+        // Make room for the new lines.
+        GrowFreeTextBox(annot, height);
         SetContents(annot, text);
         AnnotChanged(tab);
     } else if (winOk) {
@@ -2076,8 +2077,7 @@ bool StartFreeTextInPlaceEdit(MainWindow* win, Annotation* annot) {
     if (!dm || !dm->ValidPageNo(pageNo) || !dm->PageVisible(pageNo)) {
         return false;
     }
-    RectF pageRect = GetRect(annot);
-    Rect rc = dm->CvtToScreen(pageNo, pageRect);
+    Rect rc = dm->CvtToScreen(pageNo, GetRect(annot));
     if (rc.IsEmpty()) {
         return false;
     }
@@ -2092,7 +2092,7 @@ bool StartFreeTextInPlaceEdit(MainWindow* win, Annotation* annot) {
         return false;
     }
     gInPlace.hwnd = hwnd;
-    if (!SetInPlaceEditScale(annot, pageRect, rc)) {
+    if (!SetInPlaceEditScale(dm, annot, rc)) {
         gInPlace = {};
         DestroyWindow(hwnd);
         return false;

@@ -561,6 +561,7 @@ import { testit as shortcutTab } from "./shortcut-tab.ts";
 import { testit as shortcutInFindBox } from "./shortcut-in-find-box.ts";
 import { testit as exitEditPdfDeselects } from "./exit-edit-pdf-deselects.ts";
 import { testit as freeTextInPlaceEdit } from "./free-text-in-place-edit.ts";
+import { testit as freeTextRotatedView } from "./free-text-rotated-view.ts";
 import { testit as issue6387 } from "./issue-6387.ts";
 import { testit as issue6604 } from "./issue-6604.ts";
 import { testit as annotMoveableTypes } from "./annot-moveable-types.ts";
@@ -900,6 +901,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["open-slow-drive", openSlowDrive],
   ["issue-6604", issue6604],
   ["free-text-in-place-edit", freeTextInPlaceEdit],
+  ["free-text-rotated-view", freeTextRotatedView],
   ["issue-6551", issue6551],
   ["issue-6603", issue6603],
   ["issue-6602", issue6602],

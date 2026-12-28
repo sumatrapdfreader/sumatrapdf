@@ -13408,6 +13408,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                     }
                 }
                 ptOnPage = dm->CvtFromScreen(pt, pageNoUnderCursor);
+                args.viewRotation = NormalizeRotation(dm->PageRotation(pageNoUnderCursor));
             }
             lastCreatedAnnot = EngineMupdfCreateAnnotation(engine, pageNoUnderCursor, ptOnPage, &args);
         } break;
@@ -13435,9 +13436,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             AnnotCreateArgs args;
             SetInsertTextCreateArgs(args, cmd);
             if (args.annotType == AnnotationType::FreeText) {
-                SizeF sz = FreeTextPlacementPageSize(args);
-                args.hasRect = true;
-                args.rect = {ptOnPage.x, ptOnPage.y, sz.dx, sz.dy};
+                SetFreeTextBox(args, dm, pageNo, ptOnPage, FreeTextPlacementPageSize(args));
             }
             lastCreatedAnnot = EngineMupdfCreateAnnotation(engine, pageNo, ptOnPage, &args);
         } break;

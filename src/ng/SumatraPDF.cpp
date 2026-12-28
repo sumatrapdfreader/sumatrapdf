@@ -3434,6 +3434,7 @@ void ExecuteAnnotCreateCmd(MainWindow* win, int invokedCmdId, bool isPlacementCo
                     return;
                 }
                 ptOnPage = dm->CvtFromScreen(pt, pageNoUnderCursor);
+                args.viewRotation = NormalizeRotation(dm->PageRotation(pageNoUnderCursor));
             }
             lastCreatedAnnot = EngineMupdfCreateAnnotation(engine, pageNoUnderCursor, ptOnPage, &args);
         }
@@ -5390,9 +5391,7 @@ static void InsertTextSnippet(MainWindow* win, CustomCommand* cmd, Point pt) {
     AnnotCreateArgs args;
     SetInsertTextCreateArgs(args, cmd);
     if (args.annotType == AnnotationType::FreeText) {
-        SizeF size = FreeTextPlacementPageSize(args);
-        args.hasRect = true;
-        args.rect = {ptOnPage.x, ptOnPage.y, size.dx, size.dy};
+        SetFreeTextBox(args, dm, pageNo, ptOnPage, FreeTextPlacementPageSize(args));
     }
     Annotation* annot = EngineMupdfCreateAnnotation(engine, pageNo, ptOnPage, &args);
     if (!annot) {

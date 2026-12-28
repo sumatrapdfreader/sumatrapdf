@@ -116,6 +116,8 @@ struct AnnotCreateArgs {
     int borderWidth = -1;
     // for free text, PDF /Q text alignment, < 0 means not given (MuPDF's left)
     int quadding = -1;
+    // for free text, the rotation of the view the text should be upright in
+    int viewRotation = 0;
     bool setContentToSelection = false;
     Str content;
     Pixmap* stampImage = nullptr;
@@ -135,6 +137,10 @@ EngineBase* AnnotationEngine(Annotation*);
 RectF GetBounds(Annotation*);
 RectF GetRect(Annotation*);
 void SetRect(Annotation*, RectF);
+int FreeTextViewRotation(Annotation*);
+RectF RectPlacedInView(PointF topLeft, SizeF size, int viewRotation);
+SizeF FreeTextBoxSize(Annotation*);
+void GrowFreeTextBox(Annotation*, float height);
 void SetQuadPointsAsRect(Annotation*, const Vec<RectF>&);
 Vec<RectF> GetQuadPointsAsRect(Annotation*);
 

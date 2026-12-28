@@ -1063,15 +1063,12 @@ void ChipTextSizePicked(AnnotEditToolbarBase* tb, int size) {
         SetDefaultAppearanceTextSize(annot, size);
         Str text = Contents(annot);
         if (Type(annot) == AnnotationType::FreeText && text && size > (oldSize > 0 ? oldSize : 12)) {
-            RectF box = GetRect(annot);
+            SizeF box = FreeTextBoxSize(annot);
             // Measure at a fixed scale so the page height does not depend on zoom.
             constexpr float pixelsPerPoint = 4.f;
             int width = (int)ceilf(box.dx * pixelsPerPoint);
             float height = MeasureFreeTextHeight(annot, text, size, pixelsPerPoint, width);
-            if (height > box.dy) {
-                box.dy = height;
-                SetRect(annot, box);
-            }
+            GrowFreeTextBox(annot, height);
         }
     }
     AnnotChanged(tab);
