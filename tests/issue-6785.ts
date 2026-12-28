@@ -24,6 +24,7 @@ import {
   enumWindows,
   findChildWindow,
   getClassName,
+  getCursorPos,
   getDpiForWindow,
   getParentWindow,
   getWindowLong,
@@ -283,14 +284,35 @@ async function checkViewPopup(app: App) {
   const popup = () => topWindows(app).find((h) => getClassName(h) === "SumatraConfigureViewDropdown");
   setCursorPos(240, 480);
   await sleep(100);
-  setCursorPos(x, y);
   const origin = clientToScreen(tb, 0, 0);
-  sendMessage(tb, WM_MOUSEMOVE, 0, packCoords(Math.abs(x - origin.x), y - origin.y));
-  const h = await pollUntil(popup, Boolean, { error: () => "no Fit Width popup" });
-  const box = getWindowRect(h!);
-  assert(Math.abs((box.left + box.right) / 2 - x) <= 1, "popup isn't centered on its button");
-  await sleep(700);
-  assert.equal(popup(), h, "popup flickered with the cursor still over the button");
+  let shown: number | undefined;
+  let since = 0;
+  await pollUntil(
+    () => {
+      const pt = getCursorPos();
+      if (pt.x !== x || pt.y !== y) {
+        // A real mouse move can dismiss the popup. Start a fresh uninterrupted hover.
+        shown = undefined;
+        setCursorPos(x, y);
+        sendMessage(tb, WM_MOUSEMOVE, 0, packCoords(Math.abs(x - origin.x), y - origin.y));
+        return false;
+      }
+      const h = popup();
+      if (shown) {
+        assert.equal(h, shown, "popup flickered with the cursor still over the button");
+        return Date.now() - since >= 700;
+      }
+      if (h) {
+        const box = getWindowRect(h);
+        assert(Math.abs((box.left + box.right) / 2 - x) <= 1, "popup isn't centered on its button");
+        shown = h;
+        since = Date.now();
+      }
+      return false;
+    },
+    Boolean,
+    { error: "no stable Fit Width popup" },
+  );
   setCursorPos(240, 480);
   await pollUntil(() => !popup(), Boolean, { error: () => "popup stayed open" });
 }
