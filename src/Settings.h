@@ -1079,6 +1079,10 @@ struct Settings {
     // Set to false to use text-to-speech for the whole book. Reading a
     // selection always uses text-to-speech.
     bool readAloudUseEpubNarration;
+    // if true, typing a number and pressing Enter goes to that page, like
+    // in PowerPoint. The first digit opens the page box or the Go To Page
+    // dialog, as the G shortcut does
+    bool typePageNumber;
     // if false, lines in documents are drawn one pixel wide, whatever
     // their width, like Acrobat's Line Weights turned off. Only on screen.
     // Toggle with CmdToggleLineWeights

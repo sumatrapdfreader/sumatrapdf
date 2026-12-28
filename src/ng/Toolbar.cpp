@@ -2183,6 +2183,19 @@ bool ToolbarFocusPageBox(MainWindow* win) {
     return true;
 }
 
+// TypePageNumber: the digit replaces the box's number and the next ones follow
+bool ToolbarTypeInPageBox(MainWindow* win, Str typed) {
+    Toolbar* tb = Tb(win);
+    if ((!win->isToolbarVisible && !win->isToolbarOverlay) || !tb->pageEdit) {
+        return false;
+    }
+    bool chapter = ToolbarHasChapterBox(win);
+    ToolbarFocusLocationBox(win, chapter);
+    SetEditText(chapter ? tb->chapterEdit : tb->pageEdit, typed);
+    tb->wantSelectAll = nullptr;
+    return true;
+}
+
 // Escape leaves the page box; the shell asks before it does anything else
 bool ToolbarOnEscape(MainWindow* win) {
     // orig's OnFrameKeyEsc: Esc closes an open hover drop-down first

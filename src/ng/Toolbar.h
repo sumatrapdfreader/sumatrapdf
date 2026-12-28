@@ -114,6 +114,7 @@ void ToolbarTick(MainWindow*, int elapsedMs);
 // Ctrl+G: focus the page box when the toolbar is up, else say so and let the
 // caller open the Go To Page dialog
 bool ToolbarFocusPageBox(MainWindow*);
+bool ToolbarTypeInPageBox(MainWindow*, Str typed);
 bool IsToolbarPageBoxFocused(MainWindow*);
 TempStr ToolbarPageBoxTextTemp(MainWindow*);
 void ClearToolbarLocationEdits(MainWindow*);

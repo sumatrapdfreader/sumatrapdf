@@ -44,6 +44,8 @@ struct GoToPageDlg {
     gpui::InputState* editPage = nullptr;
     gpui::InputState* editChapter = nullptr;
     bool wantFocus = false;
+    // opened by typing a digit: the field holds it, nothing to select
+    bool keepText = false;
     // orig's modal window, where the platform can have one; null: a dialog in
     // the frame
     ToolWindow* tw = nullptr;
@@ -174,7 +176,8 @@ static void OpenGoToPageDialog(MainWindow* win) {
     AppShellInvalidate(win);
 }
 
-void ShowGoToPageDialog(MainWindow* win) {
+// typed: the digit that opened the dialog, entered into its first field
+void ShowGoToPageDialog(MainWindow* win, Str typed) {
     if (!IsMainWindowValidAndNotClosing(win) || !win->IsDocLoaded() || !win->ctrl) {
         return;
     }
@@ -197,6 +200,10 @@ void ShowGoToPageDialog(MainWindow* win) {
         gGoToPage.pageCount = ctrl->PageCount();
         gGoToPage.editPage = NewNumberInput(app, ctrl->GetPageLabelTemp(ctrl->CurrentPageNo()));
     }
+    gGoToPage.keepText = len(typed) > 0;
+    if (gGoToPage.keepText) {
+        gp::InputSetValue(gGoToPage.hasChapters ? gGoToPage.editChapter : gGoToPage.editPage, ToGpui(typed));
+    }
     OpenGoToPageDialog(win);
 }
 
@@ -214,6 +221,7 @@ void ShowDocumentTextDialog(MainWindow* win, Str title, Str label, Str initial, 
     gGoToPage.win = win;
     gGoToPage.hasChapters = false;
     gGoToPage.onTextDone = onDone;
+    gGoToPage.keepText = false;
     gGoToPage.promptTitle = str::Dup(title);
     gGoToPage.promptLabel = str::Dup(label);
     gGoToPage.editPage = NewNumberInput(win->gpuiWin->app, initial);
@@ -269,7 +277,9 @@ gp::El* GoToPageDialogBuild(MainWindow* win, gp::Ctx* cx) {
         gp::InputState* focusTarget =
             (gGoToPage.hasChapters && gGoToPage.editChapter) ? gGoToPage.editChapter : gGoToPage.editPage;
         gp::InputFocus(focusTarget, cx->app, cx->win);
-        gp::InputSelectAll(focusTarget, cx->app, cx->win);
+        if (!gGoToPage.keepText) {
+            gp::InputSelectAll(focusTarget, cx->app, cx->win);
+        }
         gGoToPage.wantFocus = cx->win->input != focusTarget;
     }
     return content;

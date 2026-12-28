@@ -103,6 +103,7 @@ ReadingBar [
 ]
 FastScrollOverScrollbar = false
 PreventSleepInFullscreen = true
+TypePageNumber = false
 TabWidth = 300
 TabsEqualWidth = true
 VerticalTabs = false

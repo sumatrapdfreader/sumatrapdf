@@ -6014,6 +6014,18 @@ bool FrameOnKeydown(MainWindow* win, int key, bool isCtrl, bool isShift, bool is
     return true;
 }
 
+// TypePageNumber: a digit starts Go To Page with itself typed in
+bool TypePageNumber(MainWindow* win, u32 key) {
+    if (!gSettings->typePageNumber || key < '0' || key > '9' || !win->IsDocLoaded() || ReadingAutoScrollIsOn(win)) {
+        return false;
+    }
+    TempStr typed = fmt("%c", (char)key);
+    if (!ToolbarTypeInPageBox(win, typed)) {
+        ShowGoToPageDialog(win, typed);
+    }
+    return true;
+}
+
 // the characters orig's FrameOnChar acts on after the link-hint and caret
 // modes had their turn; true when `key` was one of them
 bool FrameOnChar(MainWindow* win, u32 key, bool isShift) {

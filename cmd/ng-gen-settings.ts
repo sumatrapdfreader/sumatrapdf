@@ -2359,6 +2359,13 @@ const globalPrefs: Field[] = [
     "if true, prevents the screen from turning off when in fullscreen or presentation mode",
   ),
   field(
+    "TypePageNumber",
+    Bool,
+    false,
+    "if true, typing a number and pressing Enter goes to that page, like in PowerPoint. The first digit " +
+      "opens the page box or the Go To Page dialog, as the G shortcut does",
+  ).ver("3.7"),
+  field(
     "TabWidth",
     Int,
     300,
