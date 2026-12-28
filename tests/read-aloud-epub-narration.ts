@@ -1,6 +1,7 @@
 // Generate an EPUB with two SMIL files and one shared PCM audio track.
 // Run: bun tests/read-aloud-epub-narration.ts [--no-build] [-exe <exe>]
 
+import { dlopen, FFIType } from "bun:ffi";
 import { writeFileSync } from "node:fs";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { IS_WIN } from "./host.ts";
@@ -97,11 +98,25 @@ async function waitForState(client: ControlClient, description: string, matches:
   }
 }
 
+function hasAudioOutput(): boolean {
+  const winmm = dlopen("winmm.dll", { waveOutGetNumDevs: { args: [], returns: FFIType.u32 } });
+  try {
+    return winmm.symbols.waveOutGetNumDevs() > 0;
+  } finally {
+    winmm.close();
+  }
+}
+
+function hasSpeechMap(state: string): boolean {
+  return /narration=0/.test(state) && /map start=1:1 end=2:1/.test(state);
+}
+
 export async function testit(): Promise<void> {
   if (!IS_WIN) {
     return;
   }
   const epub = tmpPath("read-aloud-epub-narration.epub");
+  const canPlay = hasAudioOutput();
   writeFileSync(epub, makeNarratedEpub());
   const appdata = writeAppdata(
     "read-aloud-epub-narration",
@@ -112,6 +127,14 @@ export async function testit(): Promise<void> {
     async (client) => {
       await client.waitForRenderIdle();
       await invoke(client, "CmdReadAloudFromTopPage");
+      if (!canPlay) {
+        // A disconnected session can have voices but no playback endpoint.
+        // Check that the clips load before Media Foundation falls back to speech.
+        await waitForState(client, "both narration clips to load", (state) => /narration=2 /.test(state));
+        await waitForState(client, "speech fallback without an audio device", hasSpeechMap);
+        console.log("No audio output device. Verified speech fallback, skipped playback timing.");
+        return;
+      }
       await waitForState(client, "the first clip to start near two seconds", (state) =>
         /narration=2 clip=0 positionMs=[23]\d{3} chapter=1 rects=[1-9]/.test(state),
       );
@@ -149,11 +172,7 @@ export async function testit(): Promise<void> {
     async (client) => {
       await client.waitForRenderIdle();
       await invoke(client, "CmdReadAloudFromTopPage");
-      await waitForState(
-        client,
-        "text-to-speech when recorded narration is disabled",
-        (state) => /narration=0/.test(state) && /map start=1:1 end=2:1/.test(state),
-      );
+      await waitForState(client, "text-to-speech when recorded narration is disabled", hasSpeechMap);
     },
     ["-appdata", speechAppdata, "-view", "single page", epub],
   );
