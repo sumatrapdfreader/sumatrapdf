@@ -2927,6 +2927,10 @@ static void ExecuteControlRequest(ControlRequest* req) {
             DisplayModel* dm = win->AsFixed();
             if (dm) {
                 out.Append(fmt("renderScale=%.3f\n", (double)dm->renderScale));
+                if (auto* current = win->CurrentTab(); current && current->preview.image) {
+                    Rect r = current->preview.Bounds(dm->GetViewPort().Size());
+                    out.Append(fmt("epubPreview=%d,%d,%d,%d\n", r.x, r.y, r.dx, r.dy));
+                }
                 out.Append(
                     fmt("pages count=%d spacing=%d,%d\n", dm->PageCount(), dm->pageSpacing.dx, dm->pageSpacing.dy));
                 int n = dm->PageCount() < 8 ? dm->PageCount() : 8;

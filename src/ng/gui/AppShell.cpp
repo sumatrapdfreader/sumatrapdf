@@ -45,6 +45,7 @@
 #include "SplitView.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
+#include "CanvasCommon.h"
 #include "Tabs.h"
 #include "HexView.h"
 #include "gui/NativeFileDlg.h"
@@ -3254,6 +3255,9 @@ void ShellView::OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEve
 }
 
 void AppShellDefaultEsc(MainWindow* win) {
+    if (CloseEpubPreview(win)) {
+        return;
+    }
     if (win->InBlankPresentation()) {
         win->ChangePresentationMode(WindowMode::Presentation);
         return;

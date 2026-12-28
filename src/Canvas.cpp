@@ -1245,6 +1245,9 @@ static void UpdateDraggedLineOrVertex(MainWindow* win, DisplayModel* dm, int x, 
 }
 
 static void OnMouseMove(MainWindow* win, int x, int y, WPARAM key) {
+    if (EpubPreviewMove(win, {x, y})) {
+        return;
+    }
     if (LaserTrailOnMouseMove(win, x, y)) {
         return;
     }
@@ -1647,6 +1650,9 @@ static void StartMarqueeZoom(MainWindow* win, int x, int y, WPARAM key, bool isC
 }
 
 static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
+    if (EpubPreviewDown(win, {x, y})) {
+        return;
+    }
     if (MeasurementOnClick(win, Point{x, y}, (key & MK_CONTROL) != 0)) {
         return;
     }
@@ -1972,6 +1978,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
 }
 
 static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
+    if (EpubPreviewUp(win, {x, y})) {
+        return;
+    }
     if (LaserTrailOnLeftUp(win, x, y, key)) {
         return;
     }
@@ -2022,13 +2031,16 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
         return;
     }
 
-    // click on image without dragging: just cancel
+    // A click on an EPUB illustration opens a preview. A drag still exports it.
     if (win->imageDragPending) {
         win->imageDragPending = false;
         win->imageDragElement = nullptr;
         win->imageDragPageNo = -1;
         win->dragStartPending = false;
         CanvasSetCapture(win, false);
+        if (!IsDragDistance(x, win->dragStart.x, y, win->dragStart.y)) {
+            OpenEpubPreview(win, {x, y});
+        }
         return;
     }
 
@@ -2102,6 +2114,10 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
     if (win->InBlankPresentation()) {
         /* return from white/black screens in presentation mode */
         win->ChangePresentationMode(WindowMode::Presentation);
+        return;
+    }
+    // Full-page images pan on drag. A stationary click can still enlarge them.
+    if (!link && !win->marqueeZoomPending && !MouseHasCtrl(key) && !(key & MK_SHIFT) && OpenEpubPreview(win, pt)) {
         return;
     }
     DdeNotifyPageClicked(win, pageNo, ptPage);
@@ -2256,6 +2272,9 @@ static void OnMouseLeftButtonUp(MainWindow* win, int x, int y, WPARAM key) {
 }
 
 static void OnMouseLeftButtonDblClk(MainWindow* win, int x, int y, WPARAM key) {
+    if (EpubPreviewDown(win, {x, y})) {
+        return;
+    }
     if (MeasurementOnClick(win, Point{x, y}, (key & MK_CONTROL) != 0)) {
         return;
     }
@@ -3736,6 +3755,12 @@ static void OnPaintDocument(MainWindow* win) {
         HdcFillRect(hdc, ToRect(ps.rcPaint), GetStockBrush(BLACK_BRUSH));
     } else if (win->windowMode == WindowMode::PresentationWhite) {
         HdcFillRect(hdc, ToRect(ps.rcPaint), GetStockBrush(WHITE_BRUSH));
+    } else if (auto* tab = win->CurrentTab(); tab && tab->preview.image) {
+        Rect canvas = HwndClientRect(win->hwndCanvas);
+        HDC buffer = win->buffer->GetDC();
+        HdcFillRect(buffer, canvas, kColBlack);
+        BlitPixmap(tab->preview.image, buffer, tab->preview.Bounds(canvas.Size()));
+        win->buffer->Flush(hdc);
     } else {
         bool shouldPaint = DrawDocument(win, win->buffer->GetDC(), ToRect(ps.rcPaint));
         // the in-place free text box shows the page under it
@@ -4130,6 +4155,11 @@ static LRESULT CanvasOnMouseWheel(MainWindow* win, UINT msg, WPARAM wp, LPARAM l
     defer {
         gInMouseWheelScroll = wasInMouseWheelScroll;
     };
+
+    if (EpubPreviewWheel(win, HwndScreenToClient(win->hwndCanvas, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}),
+                         GET_WHEEL_DELTA_WPARAM(wp))) {
+        return 0;
+    }
 
     if (RefHoverTakesWheel(win, msg, wp, lp)) {
         return 0;

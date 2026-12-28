@@ -350,6 +350,10 @@ static TempStr LayoutInfoResultTemp(Str action, int* exitCodeOut) {
 
     DisplayModel* dm = win->AsFixed();
     if (dm) {
+        if (auto* current = win->CurrentTab(); current && current->preview.image) {
+            Rect r = current->preview.Bounds(dm->GetViewPort().Size());
+            out.Append(fmt("epubPreview=%d,%d,%d,%d\n", r.x, r.y, r.dx, r.dy));
+        }
         out.Append(fmt("pages count=%d spacing=%d,%d\n", dm->PageCount(), dm->pageSpacing.dx, dm->pageSpacing.dy));
         int n = std::min(dm->PageCount(), 8);
         for (int pageNo = 1; pageNo <= n; pageNo++) {

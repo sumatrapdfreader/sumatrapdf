@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/Pixmap.h"
 #include "base/GuessFileType.h"
 #include "base/Timer.h"
 
@@ -24,6 +25,117 @@
 #include "CanvasCommon.h"
 
 #include "SumatraLog.h"
+
+// A tab owns its preview pixels. Moving or zooming the preview never changes
+// the ebook layout, scroll position or navigation history.
+Rect EpubImagePreview::Bounds(Size vp) {
+    float fit = std::min((float)vp.dx / image->width, (float)vp.dy / image->height);
+    int w = std::max(1, (int)roundf(image->width * fit * 0.96f * zoom));
+    int h = std::max(1, (int)roundf(image->height * fit * 0.96f * zoom));
+    int maxX = std::max(0, (w - vp.dx) / 2);
+    int maxY = std::max(0, (h - vp.dy) / 2);
+    pan.x = limitValue(pan.x, -maxX, maxX);
+    pan.y = limitValue(pan.y, -maxY, maxY);
+    return {(vp.dx - w) / 2 + pan.x, (vp.dy - h) / 2 + pan.y, w, h};
+}
+
+bool OpenEpubPreview(MainWindow* win, Point pt) {
+    WindowTab* tab = win->CurrentTab();
+    if (!IsEpubDoc(tab) || !win->AsFixed() || tab->preview.image) {
+        return false;
+    }
+    DisplayModel* dm = win->AsFixed();
+    // Hit-test again on release. A link around an illustration takes precedence.
+    IPageElement* el = dm->GetElementAtPos(pt, nullptr);
+    if (!el || !el->Is(kindPageElementImage)) {
+        return false;
+    }
+    tab->preview.image = PageElementImagePixmap(dm->GetEngine(), el);
+    if (!tab->preview.image) {
+        return false;
+    }
+    ScheduleRepaint(win, 0);
+    return true;
+}
+
+static EpubImagePreview* ActivePreview(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    return tab && tab->preview.image ? &tab->preview : nullptr;
+}
+
+bool CloseEpubPreview(MainWindow* win) {
+    auto* p = ActivePreview(win);
+    if (!p) {
+        return false;
+    }
+    bool pressed = p->pressed;
+    FreePixmap(p->image);
+    *p = {};
+    if (pressed) {
+        CanvasSetCapture(win, false);
+    }
+    ScheduleRepaint(win, 0);
+    return true;
+}
+
+bool EpubPreviewDown(MainWindow* win, Point pt) {
+    auto* p = ActivePreview(win);
+    if (!p) {
+        return false;
+    }
+    p->pressed = true;
+    p->dragged = false;
+    p->start = p->last = pt;
+    CanvasSetCapture(win, true);
+    return true;
+}
+
+bool EpubPreviewMove(MainWindow* win, Point pt) {
+    auto* p = ActivePreview(win);
+    if (!p) {
+        return false;
+    }
+    if (p->pressed && (p->dragged || abs(pt.x - p->start.x) > 3 || abs(pt.y - p->start.y) > 3)) {
+        p->dragged = true;
+        p->pan.x += pt.x - p->last.x;
+        p->pan.y += pt.y - p->last.y;
+        p->last = pt;
+        ScheduleRepaint(win, 0);
+    }
+    return true;
+}
+
+bool EpubPreviewUp(MainWindow* win, Point pt) {
+    auto* p = ActivePreview(win);
+    if (!p) {
+        return false;
+    }
+    if (p->pressed) {
+        EpubPreviewMove(win, pt);
+        if (!p->dragged) {
+            return CloseEpubPreview(win);
+        }
+        p->pressed = false;
+        CanvasSetCapture(win, false);
+    }
+    return true;
+}
+
+bool EpubPreviewWheel(MainWindow* win, Point pt, int delta) {
+    auto* p = ActivePreview(win);
+    if (!p) {
+        return false;
+    }
+    Size vp = win->AsFixed()->GetViewPort().Size();
+    float next = limitValue(p->zoom * powf(1.2f, delta / 120.f), 1.f, 16.f);
+    float scale = next / p->zoom;
+    p->pan.x += (int)roundf((pt.x - vp.dx / 2 - p->pan.x) * (1 - scale));
+    p->pan.y += (int)roundf((pt.y - vp.dy / 2 - p->pan.y) * (1 - scale));
+    p->zoom = next;
+    p->Bounds(vp);
+    ScheduleRepaint(win, 0);
+    return true;
+}
 
 // Canvas logic that orig's Canvas.cpp and ng's gui/DocCanvas.cpp share: hit
 // testing annotation resize handles and polygon vertices, the resized

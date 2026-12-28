@@ -2,6 +2,7 @@
    License: GPLv3 */
 
 #include "base/Base.h"
+#include "base/Pixmap.h"
 #include "base/File.h"
 #include "base/FileWatcher.h"
 #include "base/GuessFileType.h"
@@ -177,6 +178,7 @@ void WindowTab::DropPendingLoad() {
 #endif
 
 WindowTab::~WindowTab() {
+    FreePixmap(preview.image);
 #if OS_WIN && !defined(SUMATRA_NG)
     TrackCrashOpenFile(crashOpenFile, {});
 #endif

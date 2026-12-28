@@ -3,6 +3,13 @@
 
 // --- shared by CanvasCommon.cpp, orig's Canvas.cpp and ng's gui/DocCanvas.cpp ---
 
+bool OpenEpubPreview(MainWindow*, Point);
+bool CloseEpubPreview(MainWindow*);
+bool EpubPreviewDown(MainWindow*, Point);
+bool EpubPreviewMove(MainWindow*, Point);
+bool EpubPreviewUp(MainWindow*, Point);
+bool EpubPreviewWheel(MainWindow*, Point, int delta);
+
 extern bool gLaserPointer;
 extern bool gDisableInteractiveInverseSearch;
 bool IsPointInSelection(MainWindow* win, Point pt);

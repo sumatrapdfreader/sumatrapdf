@@ -2803,6 +2803,9 @@ static void StartMarqueeZoom(MainWindow* win, int x, int y, bool isCtrl) {
 }
 
 static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
+    if (EpubPreviewDown(win, {x, y})) {
+        return;
+    }
     if (win->measurementToolbar && MeasurementOnClick(win, Point{x, y}, CanvasCtrlPressed())) {
         return;
     }
@@ -3097,6 +3100,9 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
 // orig's OnMouseLeftButtonDblClk. False when the press was not a double-click
 // action, so the caller can still treat it as an ordinary click.
 static bool OnMouseLeftButtonDblClk(MainWindow* win, int x, int y) {
+    if (EpubPreviewDown(win, {x, y})) {
+        return true;
+    }
     if (win->measurementToolbar && MeasurementOnClick(win, Point{x, y}, CanvasCtrlPressed())) {
         return true;
     }
@@ -3288,6 +3294,9 @@ static bool RunJsMenuItem(MainWindow* win, int cmdId) {
 // forward-search branches. cx is null for a click from -dbg-control, which then
 // can't show a JavaScript menu
 static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
+    if (EpubPreviewUp(win, {x, y})) {
+        return;
+    }
     if (LaserTrailOnLeftUp(win, cx, x, y)) {
         return;
     }
@@ -3329,13 +3338,16 @@ static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
         return;
     }
 
-    // click on image without dragging: just cancel
+    // A click on an EPUB illustration opens a preview. A drag still exports it.
     if (win->imageDragPending) {
         win->imageDragPending = false;
         win->imageDragElement = nullptr;
         win->imageDragPageNo = -1;
         win->dragStartPending = false;
         CanvasSetCapture(win, false);
+        if (!IsDragDistance(x, win->dragStart.x, y, win->dragStart.y)) {
+            OpenEpubPreview(win, {x, y});
+        }
         return;
     }
 
@@ -3420,6 +3432,11 @@ static void OnMouseLeftButtonUp(MainWindow* win, gp::Ctx* cx, int x, int y) {
     if (win->InBlankPresentation()) {
         /* return from white/black screens in presentation mode */
         win->ChangePresentationMode(WindowMode::Presentation);
+        return;
+    }
+    // Full-page images pan on drag. A stationary click can still enlarge them.
+    if (!link && !win->marqueeZoomPending && !CanvasCtrlPressed() && !CanvasShiftPressed() &&
+        OpenEpubPreview(win, pt)) {
         return;
     }
     DdeNotifyPageClicked(win, pageNo, ptPage);
@@ -3646,6 +3663,9 @@ void CanvasCancelDrag(MainWindow* win) {
 constexpr int kHideCursorDelayInMs = 3000;
 
 static void OnMouseMove(MainWindow* win, int x, int y) {
+    if (EpubPreviewMove(win, {x, y})) {
+        return;
+    }
     if (LaserTrailOnMouseMove(win, x, y)) {
         return;
     }
@@ -3972,6 +3992,18 @@ void DocCanvasView::OnPaint(gp::PaintCtx* ctx, gp::El* e, void* user) {
         gFrame.ctx = nullptr;
         return;
     }
+    if (auto* tab = win->CurrentTab(); tab && tab->preview.image) {
+        FillRect(ctx, Rect(0, 0, vp.dx, vp.dy), kColBlack);
+        auto* img = RenderImageFromPixmap(ctx->pa, tab->preview.image);
+        if (img) {
+            gp::Bounds r = ToCanvas(tab->preview.Bounds(vp));
+            gp::RenderImageDraw(ctx, img, r, b, 0, 0, false);
+            gp::RenderImageRelease(img);
+        }
+        gp::CanvasPopClip(ctx);
+        gFrame.ctx = nullptr;
+        return;
+    }
     DrawDocument(win, ctx, Rect(0, 0, vp.dx, vp.dy));
     if (PageGridCovers(win)) {
         PaintPageGrid(win->AsFixed(), ctx);
@@ -4073,6 +4105,9 @@ void DocCanvasView::OnWheel(DocCanvasView* self, gp::Ctx* cx, const gp::ScrollWh
     }
     Point pt;
     ToDoc(win, ev->x, ev->y, &pt);
+    if (EpubPreviewWheel(win, pt, delta)) {
+        return;
+    }
     gInMouseWheelScroll = true;
     // orig's CanvasOnMouseHWheel scrolls sideways whatever the modifiers:
     // Ctrl + a horizontal wheel does not zoom

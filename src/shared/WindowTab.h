@@ -121,12 +121,27 @@ struct AIChatTabState {
     int turnId = 0;
 };
 
+struct Pixmap;
+
+struct EpubImagePreview {
+    Pixmap* image = nullptr;
+    float zoom = 1;
+    Point pan{};
+    Point start{};
+    Point last{};
+    bool pressed = false;
+    bool dragged = false;
+
+    Rect Bounds(Size viewport);
+};
+
 constexpr i64 kTabFileSizeUnknown = -2;
 
 /* Data related to a single document loaded into a tab/window */
 /* (none of these depend on MainWindow, so that a WindowTab could
    be moved between windows once this is supported) */
 struct WindowTab {
+    EpubImagePreview preview;
     enum class FindMode {
         Default,
         Compact,

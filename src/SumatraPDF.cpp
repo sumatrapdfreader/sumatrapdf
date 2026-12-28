@@ -9246,6 +9246,9 @@ static WCHAR SingleCharLowerW(WCHAR c) {
 }
 
 static void OnFrameKeyEsc(MainWindow* win) {
+    if (CloseEpubPreview(win)) {
+        return;
+    }
     if (win->isQuickLook) {
         CloseWindow(win, true, false);
         return;
