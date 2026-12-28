@@ -2034,6 +2034,16 @@ export function hasInteractiveDesktop(): boolean {
   return user32.symbols.SetCursorPos(at.x, at.y);
 }
 
+// Windows can enumerate speech voices even without a playback device.
+export function hasAudioOutput(): boolean {
+  const winmm = dlopen("winmm.dll", { waveOutGetNumDevs: { args: [], returns: FFIType.u32 } });
+  try {
+    return winmm.symbols.waveOutGetNumDevs() > 0;
+  } finally {
+    winmm.close();
+  }
+}
+
 // Taskbar auto-hide, via SHAppBarMessage. Takes effect immediately (no Explorer
 // restart). Worth toggling in a test because auto-hide makes the monitor work
 // area equal the whole screen, so a MAXIMIZED window's client rect matches a

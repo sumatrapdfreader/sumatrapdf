@@ -1,12 +1,11 @@
 // Generate an EPUB with two SMIL files and one shared PCM audio track.
 // Run: bun tests/read-aloud-epub-narration.ts [--no-build] [-exe <exe>]
 
-import { dlopen, FFIType } from "bun:ffi";
 import { writeFileSync } from "node:fs";
 import { ControlClient, ControlCommand, withControlledSumatra } from "./control.ts";
 import { IS_WIN } from "./host.ts";
 import { EXE, makeZip, runStandalone, SLOW_BUILD_FACTOR, tmpPath, writeAppdata } from "./util.ts";
-import { sleep } from "./winapi.ts";
+import { hasAudioOutput, sleep } from "./winapi.ts";
 
 function makeWave(): Buffer {
   const rate = 16000;
@@ -95,15 +94,6 @@ async function waitForState(client: ControlClient, description: string, matches:
       throw new Error(`Expected ${description}. Last state:\n${state}`);
     }
     await sleep(60);
-  }
-}
-
-function hasAudioOutput(): boolean {
-  const winmm = dlopen("winmm.dll", { waveOutGetNumDevs: { args: [], returns: FFIType.u32 } });
-  try {
-    return winmm.symbols.waveOutGetNumDevs() > 0;
-  } finally {
-    winmm.close();
   }
 }
 

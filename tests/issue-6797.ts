@@ -8,7 +8,7 @@ import { ControlCommand } from "./control.ts";
 import { IS_WIN } from "./host.ts";
 import { cmdId, makeLinesPdf, runStandalone, tmpPath, USE_NG, writeAppdata } from "./util.ts";
 import { findCanvas, killAndWait, launchControlled } from "./win-automation.ts";
-import { clientToScreen, packCoords, sendMessage, sleep, WM_COMMAND, WM_MOUSEMOVE } from "./winapi.ts";
+import { clientToScreen, hasAudioOutput, packCoords, sendMessage, sleep, WM_COMMAND, WM_MOUSEMOVE } from "./winapi.ts";
 
 export async function testit(): Promise<void> {
   if (!IS_WIN) return;
@@ -27,6 +27,7 @@ export async function testit(): Promise<void> {
       console.log("SKIP issue-6797: no SAPI voices");
       return;
     }
+    const canPlay = hasAudioOutput();
     const canvas = findCanvas(frame);
     for (const word of ["little", "dog", "brown"]) {
       const [, pos] = await client.request(ControlCommand.TestTouchSel, ["word", word]);
@@ -41,8 +42,17 @@ export async function testit(): Promise<void> {
       // Let the speech notifications from both the purge and restart run.
       await sleep(500);
       const s = await state();
+      if (!canPlay) {
+        // SAPI can't open a stream. The failed start must leave the UI idle.
+        assert.match(s, /speaking=0/, s);
+        assert.match(s, /NOTREADY no-bar/, s);
+        continue;
+      }
       assert.match(s, /speaking=1/, s);
       assert.match(s, /progress page=1 /, `Restart at '${word}' jumped ahead: ${s}`);
+    }
+    if (!canPlay) {
+      console.log("SKIP issue-6797: no audio output for SAPI restart. Verified failed-start cleanup.");
     }
   } finally {
     client.close();
