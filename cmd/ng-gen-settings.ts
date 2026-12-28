@@ -2379,6 +2379,13 @@ const globalPrefs: Field[] = [
     false,
     "If true, horizontal tabs have equal widths. If false, each tab fits its file name up to " + "TabWidth.",
   ).ver("3.7"),
+  field(
+    "TabAlwaysShowCloseOnHover",
+    Bool,
+    false,
+    "By default, hovering over an inactive tab shows its close button only if the tab is wider than " +
+      "64 pixels at 100% display scaling. Set this to true to show it on hover even on narrow tabs.",
+  ).ver("3.7"),
   field("VerticalTabs", Bool, false, "show tabs in a scrollable column beside the document").ver("3.7"),
   field(
     "VerticalTabsWidth",
@@ -2922,6 +2929,7 @@ const globalPrefsLayout = [
   "ReadingBar",
   "TabWidth",
   "TabsEqualWidth",
+  "TabAlwaysShowCloseOnHover",
   "VerticalTabs",
   "VerticalTabsWidth",
   "TocDy",

@@ -6,7 +6,7 @@
 // WindowTab list. What is ported is the behaviour: the tab width rule and the
 // width freeze after a close, the selected / inactive / hovered / custom tab
 // colors, the red title of a failed load, the dirty dot, the page-number
-// suffix, the ✕ on the selected tab, middle-click close, drag reorder with
+// suffix, the ✕ on selected and hovered tabs, middle-click close, drag reorder with
 // orig's "right half means after" drop rule, and the tab context menu.
 
 #include "gui/GpuiBridge.h"
@@ -90,6 +90,12 @@ struct TabsView {
     static void OnTabHover(TabsView* self, gp::Ctx* cx, const gp::HoverEvent* ev, int64_t idx);
     static void OnTabDrop(TabsView* self, gp::Ctx* cx, const gp::DropEvent* ev, int64_t idx);
     static void OnTabDragMove(TabsView* self, gp::Ctx* cx, const gp::DragMoveEvent* ev);
+    static void OnCloseDown(TabsView*, gp::Ctx* cx, const gp::MouseDownEvent* ev) {
+        // Don't let OnTabDown select a background tab before the click closes it.
+        if (ev->button == gp::MouseButton::Left) {
+            gp::WindowStopPropagation(cx);
+        }
+    }
     static void OnTabClose(TabsView* self, gp::Ctx* cx, const gp::ClickEvent*, int64_t idx);
     static void OnBarLeave(TabsView* self, gp::Ctx* cx, const gp::HoverEvent* ev);
     static void OnBarUpOut(TabsView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev);
@@ -686,6 +692,7 @@ static gp::El* CloseButton(MainWindow* win, gp::Ctx* cx, int idx) {
         ->WithSize(gp::UiSize::XSmall)
         ->OnClick(gp::ListenTo(Ui(win)->view, &TabsView::OnTabClose, (intptr_t)idx))
         ->IntoEl()
+        ->OnMouseDown(gp::ListenTo(Ui(win)->view, &TabsView::OnCloseDown))
         ->W(kTabCloseDx)
         ->Shrink0();
 }
@@ -746,12 +753,15 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     bool isPinnedHome = IsPinnedTab(tab);
     // a tab sized by its label keeps the ✕'s room, so selecting it doesn't resize it
     bool keepsCloseRoom = isHome || !gSettings->tabsEqualWidth;
-    float padR = isSelected ? 2.f : 8.f;
-    if (isPinnedHome) {
-        padR = TabFontPx();
-    } else if (keepsCloseRoom) {
-        padR = 2.f;
+    // For label-sized tabs tabDx is a cap, so use the laid-out width that
+    // the pointer hit. The spacer below keeps it stable on hover.
+    float width = (float)tabDx;
+    if (!UseVerticalTabs() && keepsCloseRoom) {
+        width = isHome ? ui->tabBounds[idx].w : std::min(width, ui->tabBounds[idx].w);
     }
+    bool hoverClose = isUnderMouse && (gSettings->tabAlwaysShowCloseOnHover || width > kTabCloseHoverThreshold);
+    bool showClose = !isPinnedHome && (isSelected || hoverClose);
+    float padR = isPinnedHome ? TabFontPx() : (showClose || keepsCloseRoom ? 2.f : 8.f);
     gp::El* el = gp::Div(cx->a)
                      ->FlexRowDir(cx->app)
                      ->H(gp::kFill)
@@ -804,9 +814,7 @@ static gp::El* BuildTab(MainWindow* win, gp::Ctx* cx, int idx, int tabDx) {
     if (TabIsDirty(tab)) {
         el->Child(gp::Div(cx->a)->W(6)->H(6)->Radius(3)->Shrink0()->Bg(ToGpui(MkRgb(0xEE, 0x22, 0x22))));
     }
-    // like Chrome: only the selected tab shows its ✕, so a click on another
-    // tab always selects it and can't accidentally close it
-    if (isSelected && !isPinnedHome) {
+    if (showClose) {
         el->Child(CloseButton(win, cx, idx));
     } else if (keepsCloseRoom && !isPinnedHome) {
         // the label stays where it is when the tab is selected
@@ -910,9 +918,10 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy, int columnDx) {
         WindowTab* tab = win->GetTab(i);
         StripGroup* g = StripGroupOf(win, tab);
         bool startsGroup = g && (i == 0 || win->GetTab(i - 1)->stripGroupId != g->id);
-        ui->tabBounds[i] = {};
         if (startsGroup) VecAppend(cells, Cell{i, g});
-        if (!StripGroupIsHidden(win, tab)) {
+        if (StripGroupIsHidden(win, tab)) {
+            ui->tabBounds[i] = {};
+        } else {
             if (tab == active) selected = len(cells);
             VecAppend(cells, Cell{i, nullptr});
         }
@@ -924,8 +933,11 @@ gp::El* TabsUIBuild(MainWindow* win, gp::Ctx* cx, int barDy, int columnDx) {
         column = {};
     }
     for (int row = 0; row < len(cells); row++) {
-        if (vertical && !column.Contains(row)) continue;
         auto& cell = cells[row];
+        if (vertical && !column.Contains(row)) {
+            if (!cell.header) ui->tabBounds[cell.tab] = {};
+            continue;
+        }
         auto* item = cell.header ? BuildChip(win, cx, cell.header) : BuildTab(win, cx, cell.tab, tabDx);
         if (vertical) item->H((float)barDy);
         bar->Child(item);

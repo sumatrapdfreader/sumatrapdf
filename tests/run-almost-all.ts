@@ -229,6 +229,7 @@ import { testit as pdfSize } from "./pdf-size.ts";
 import { testit as pdfEditTools } from "./pdf-edit-tools.ts";
 import { testit as verticalTabs } from "./vertical-tabs.ts";
 import { testit as issue6476 } from "./issue-6476.ts";
+import { testit as issue6803 } from "./issue-6803.ts";
 import { testit as issue6462 } from "./issue-6462.ts";
 import { testit as issue6480 } from "./issue-6480.ts";
 import { testit as issue6481 } from "./issue-6481.ts";
@@ -962,6 +963,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["issue-1909", issue1909],
   ["issue-6474", issue6474],
   ["issue-6476", issue6476],
+  ["issue-6803", issue6803],
   ["vertical-tabs", verticalTabs],
   ["pdf-size", pdfSize],
   ["pdf-edit-tools", pdfEditTools],

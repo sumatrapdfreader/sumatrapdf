@@ -6,6 +6,9 @@ Data models for UI controls.
 Don't depend on UI subsystem because they are used in non-gui code e.g. engines.
 */
 
+// At or below this width (in DIPs), leave inactive tabs safe to select or drag.
+constexpr int kTabCloseHoverThreshold = 64;
+
 // The vertical tab strip scrolls in whole rows, including group headings
 // and the final New Tab button. Reveal a new selection, but let the user
 // scroll away from it without snapping back on every paint.

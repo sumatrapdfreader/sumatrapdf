@@ -106,6 +106,7 @@ PreventSleepInFullscreen = true
 TypePageNumber = false
 TabWidth = 300
 TabsEqualWidth = true
+TabAlwaysShowCloseOnHover = false
 VerticalTabs = false
 VerticalTabsWidth = 220
 Theme = Light

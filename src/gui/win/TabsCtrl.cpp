@@ -117,19 +117,14 @@ int TabCtrl::Idx() {
 }
 
 bool TabCtrl::IsSelected() {
-    int idx = Idx();
-    if (idx < 0) {
-        return false;
-    }
     TabsCtrl* tc = tabsCtrl;
-    if (tc->IsValidIdx(tc->tabForceShowSelected)) {
-        return idx == tc->tabForceShowSelected;
-    }
-    return idx == tc->selectedIdx;
+    if (!tc) return false;
+    int idx = tc->IsValidIdx(tc->tabForceShowSelected) ? tc->tabForceShowSelected : tc->selectedIdx;
+    return tc->GetTab(idx) == ti;
 }
 
 bool TabCtrl::IsUnderMouse() {
-    return tabsCtrl && tabsCtrl->tabHighlighted == Idx();
+    return tabsCtrl && tabsCtrl->GetTab(tabsCtrl->tabHighlighted) == ti;
 }
 
 Color TabCtrl::BgColor() {
@@ -215,14 +210,18 @@ void TabCtrl::SetBounds(Rect r) {
     closeBtn->padding.right = hit.Right() - rClose.Right();
     closeBtn->padding.bottom = hit.Bottom() - rClose.Bottom();
     closeBtn->SetBounds(hit);
+    // Resizing can cross the hover threshold without a mouse move.
+    closeBtn->visibility = CloseVisible() ? Visibility::Visible : Visibility::Collapse;
 }
 
-// like Chrome: only the selected tab shows (and hit-tests) its ✕, so a click
-// on a non-selected tab always selects it and can't accidentally close it.
-// The pinned Home tab has no room for one
 bool TabCtrl::CloseVisible() {
-    bool hasRoom = !ti->fitToLabel || !ti->isPinned;
-    return ti->canClose && hasRoom && IsSelected();
+    if (!ti->canClose || (ti->fitToLabel && ti->isPinned)) {
+        return false;
+    }
+    if (IsSelected()) {
+        return true;
+    }
+    return IsUnderMouse() && (tabsCtrl->alwaysShowCloseOnHover || bounds.dx > DpiScale(kTabCloseHoverThreshold));
 }
 
 void TabCtrl::Paint(VirtPaintCtx& ctx) {
@@ -1457,6 +1456,7 @@ HWND TabsCtrl::Create(TabsCtrl::CreateArgs& args) {
     withToolTips = args.withToolTips;
     tabDefaultDx = args.tabDefaultDx;
     equalWidth = args.equalWidth;
+    alwaysShowCloseOnHover = args.alwaysShowCloseOnHover;
     font = args.font;
     ctrlID = args.ctrlID;
 

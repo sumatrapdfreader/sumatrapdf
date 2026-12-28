@@ -1342,6 +1342,10 @@ struct Settings {
     // If true, horizontal tabs have equal widths. If false, each tab fits
     // its file name up to TabWidth.
     bool tabsEqualWidth;
+    // By default, hovering over an inactive tab shows its close button
+    // only if the tab is wider than 64 pixels at 100% display scaling. Set
+    // this to true to show it on hover even on narrow tabs.
+    bool tabAlwaysShowCloseOnHover;
     // show tabs in a scrollable column beside the document
     bool verticalTabs;
     // width of the vertical tab column in pixels at 100% display scaling

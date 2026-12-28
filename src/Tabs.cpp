@@ -129,6 +129,7 @@ void UpdateTabWidth(MainWindow* win) {
     if (win->tabsCtrl) {
         win->tabsCtrl->tabDefaultDx = DpiScale(gSettings->tabWidth);
         win->tabsCtrl->equalWidth = gSettings->tabsEqualWidth;
+        win->tabsCtrl->alwaysShowCloseOnHover = gSettings->tabAlwaysShowCloseOnHover;
     }
     // Lay out only when the bar stays visible. Hiding it right after
     // TabCtrl_SetItemSize invalidated the control leaves a pending WM_PAINT for
@@ -669,6 +670,7 @@ void CreateTabbar(MainWindow* win) {
     // logical TabWidth → physical (see UpdateTabWidth / issue #3850)
     args.tabDefaultDx = DpiScale(gSettings->tabWidth);
     args.equalWidth = gSettings->tabsEqualWidth;
+    args.alwaysShowCloseOnHover = gSettings->tabAlwaysShowCloseOnHover;
     args.isRtl = false; // LTR hwnd; RTL tab order follows parent frame (see UpdateWindowRtlLayout)
 
     TabsCtrl* tabsCtrl = new TabsCtrl();
