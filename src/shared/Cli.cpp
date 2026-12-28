@@ -37,7 +37,6 @@ bool HasPermission(Perm);
 #include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
-#include <wctype.h>
 
 // exit codes, the same for every command
 constexpr int kCliOk = 0;
@@ -531,14 +530,11 @@ static void DecodeText(Str s, Codepoints& out) {
 }
 
 static u32 FoldCase(u32 cp, bool matchCase) {
-    if (matchCase || cp > 0xffff) {
-        return cp;
-    }
-    return (u32)towlower((wint_t)cp);
+    return matchCase ? cp : (u32)FoldCaseRune((int)cp);
 }
 
 static bool IsWordChar(u32 cp) {
-    return cp > 0x7f || iswalnum((wint_t)cp) || cp == '_';
+    return cp > 0x7f || wstr::IsAlNum((WCHAR)cp) || cp == '_';
 }
 
 static int CmdSearch(CliCtx& cx) {
@@ -1539,7 +1535,7 @@ static bool IsLowerStart(Str s) {
     }
     Codepoints cp;
     DecodeText(Str(s.s, std::min(len(s), 4)), cp);
-    return len(cp.cps) > 0 && iswlower((wint_t)cp.cps[0]);
+    return len(cp.cps) > 0 && cp.cps[0] <= 0xffff && wstr::IsLower((WCHAR)cp.cps[0]);
 }
 
 // "exam-" + "ple": a word broken across lines, which loses its hyphen. Before
@@ -3589,12 +3585,12 @@ struct Inspection {
         int n = len(t.cps);
         for (int i = 0; i < n;) {
             int start = i;
-            bool space = t.cps[i] <= 0xffff && iswspace((wint_t)t.cps[i]);
+            bool space = t.cps[i] <= 0xffff && wstr::IsWs((WCHAR)t.cps[i]);
             i++;
             if (words && space) {
                 continue;
             }
-            while (words && i < n && (t.cps[i] > 0xffff || !iswspace((wint_t)t.cps[i]))) {
+            while (words && i < n && (t.cps[i] > 0xffff || !wstr::IsWs((WCHAR)t.cps[i]))) {
                 i++;
             }
             Rect box;

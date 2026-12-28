@@ -6,11 +6,6 @@
 #if !OS_WIN
 #include <errno.h>
 #include <iconv.h>
-#include <locale.h>
-#include <wctype.h>
-#if OS_DARWIN
-#include <xlocale.h>
-#endif
 #endif
 
 // if > 1 we won't crash when memory allocation fails
@@ -1636,92 +1631,91 @@ int NormalizeWSInPlace(WStr s) {
 #define _strnicmp strncasecmp
 #endif
 
-// Unicode lowercase for one BMP code unit. ASCII is a fast path; Windows uses
-// CharLowerW, other platforms a Latin/Cyrillic/Greek table then towlower.
-wchar_t WCharToLower(wchar_t c) {
-#if OS_WIN
-    if (c < 0x80) {
-        if (c >= 'A' && c <= 'Z') {
-            return c + ('a' - 'A');
+struct CharRange {
+    u16 first;
+    u16 last;
+};
+struct LowerRun {
+    u16 first;
+    u16 last;
+    u16 delta;
+    u16 step;
+};
+#include "base/CharClassData.inc"
+
+// index of the only range that can have c, n if there is none; T is sorted
+template <typename T>
+static int FindCharRange(const T* ranges, int n, int c) {
+    int lo = 0;
+    int hi = n;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (ranges[mid].last < c) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
+    }
+    return lo < n && c >= ranges[lo].first ? lo : n;
+}
+
+static bool InCharRanges(const CharRange* ranges, int n, int c) {
+    return FindCharRange(ranges, n, c) < n;
+}
+
+// Unicode lowercase for one BMP code unit: what CharLowerW() says on Windows, on
+// every platform and in any locale. İ (U+0130) is always 'i', which CharLowerW()
+// says only under a Turkish locale (issue #5597).
+wchar_t WCharToLower(wchar_t c) {
+    if (c < 0x80) {
+        return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+    }
+    int n = dimofi(kLowerRuns);
+    int i = FindCharRange(kLowerRuns, n, c);
+    if (i == n || (c - kLowerRuns[i].first) % kLowerRuns[i].step != 0) {
         return c;
     }
-    return (wchar_t)(uintptr_t)CharLowerW((LPWSTR)(uintptr_t)c);
-#else
-    if (c >= L'A' && c <= L'Z') {
-        return c + 32;
-    }
-    if (c >= 0x00C0 && c <= 0x00DE && c != 0x00D7) {
-        return c + 32;
-    }
-    // Latin Extended-A: upper/lower alternate, with the parity flipping twice
-    if (c >= 0x0100 && c <= 0x0137) {
-        return (c & 1) ? c : c + 1;
-    }
-    if (c >= 0x0139 && c <= 0x0148) {
-        return (c & 1) ? c + 1 : c;
-    }
-    if (c >= 0x014A && c <= 0x0177) {
-        return (c & 1) ? c : c + 1;
-    }
-    if (c == 0x0178) {
-        return 0x00FF;
-    }
-    if (c >= 0x0179 && c <= 0x017E) {
-        return (c & 1) ? c + 1 : c;
-    }
-    if (c >= 0x0410 && c <= 0x042F) {
-        return c + 32;
-    }
-    if (c == 0x0401) {
-        return 0x0451;
-    }
-    if ((c >= 0x0391 && c <= 0x03A1) || (c >= 0x03A3 && c <= 0x03AB)) {
-        return c + 32;
-    }
-    return (wchar_t)towlower((wint_t)c);
-#endif
+    return (wchar_t)(u16)(c + kLowerRuns[i].delta);
 }
 
-#if !OS_WIN
-// iswalnum() follows the process locale, and under "C" (what a process starts
-// in, until something calls setlocale) nothing outside ASCII is a letter: é,
-// Cyrillic and Han text was not alphanumeric until e.g. opening an archive
-// switched the locale. Classify with a fixed UTF-8 locale instead.
-static locale_t Utf8CtypeLocale() {
-    static locale_t loc = [] {
-        const char* names[] = {"C.UTF-8", "C.utf8", "en_US.UTF-8", "UTF-8"};
-        for (const char* name : names) {
-            locale_t l = newlocale(LC_CTYPE_MASK, name, (locale_t)0);
-            if (l) {
-                return l;
-            }
-        }
-        return (locale_t)0;
-    }();
-    return loc;
+// The kana, which Windows' IsCharAlphaNumericW() doesn't count and iswalnum() does.
+static bool IsKana(int c) {
+    return (c >= 0x3031 && c <= 0x3035) || (c >= 0x3041 && c <= 0x3096) || (c >= 0x309d && c <= 0x309f) ||
+           (c >= 0x30a1 && c <= 0x30fa) || (c >= 0x30fc && c <= 0x30ff) || (c >= 0x31f0 && c <= 0x31ff) ||
+           (c >= 0xff66 && c <= 0xff9f);
 }
-#endif
 
-// a Unicode letter or digit, whatever the process locale
+// a Unicode letter or digit other than kana: what IsCharAlphaNumericW() says on
+// Windows, on every platform and in any locale
 bool IsAlNumW(int c) {
-#if OS_WIN
-    return IsCharAlphaNumericW((WCHAR)c) != 0;
-#else
-    locale_t loc = Utf8CtypeLocale();
-    if (loc) {
-        return iswalnum_l((wint_t)c, loc) != 0;
-    }
-    return iswalnum((wint_t)c) != 0;
-#endif
+    return c >= 0 && c <= 0xffff && wstr::IsAlNum((WCHAR)c) && !IsKana(c);
 }
+
+namespace wstr {
+
+// What iswalpha(), iswupper(), iswlower() and iswalnum() say on Windows. The CRT functions
+// depend on the platform and the locale: in the "C" locale on posix only ASCII
+// letters are letters.
+bool IsAlpha(WCHAR c) {
+    return InCharRanges(kAlphaRanges, dimofi(kAlphaRanges), c);
+}
+
+bool IsUpper(WCHAR c) {
+    return InCharRanges(kUpperRanges, dimofi(kUpperRanges), c);
+}
+
+bool IsLower(WCHAR c) {
+    return InCharRanges(kLowerRanges, dimofi(kLowerRanges), c);
+}
+
+bool IsAlNum(WCHAR c) {
+    return IsAlpha(c) || InCharRanges(kDigitRanges, dimofi(kDigitRanges), c);
+}
+
+} // namespace wstr
 
 // locale-independent lowercase of a codepoint for case-insensitive matching
 int FoldCaseRune(int c) {
-    // CharLowerW maps İ (U+0130) to 'i' only under Turkish locale (issue #5597)
-    if (c == 0x0130) {
-        return 'i';
-    }
     if (c > 0 && c <= 0xffff) {
         return WCharToLower((wchar_t)c);
     }
@@ -1855,18 +1849,9 @@ int FoldDiacriticsRune(int c) {
 
 // Locale-independent Unicode lowercase folding for case-insensitive matching.
 static void FoldCaseWInPlace(WStr s) {
-#if OS_WIN
-    CharLowerBuffW(s.s, (DWORD)s.len);
     for (int i = 0; i < s.len; i++) {
-        if (s.s[i] == 0x0130) {
-            s.s[i] = L'i';
-        }
+        s.s[i] = WCharToLower(s.s[i]);
     }
-#else
-    for (int i = 0; i < s.len; i++) {
-        s.s[i] = s.s[i] == 0x0130 ? L'i' : WCharToLower(s.s[i]);
-    }
-#endif
 }
 
 static int Utf8ByteOffsetForWCharOffset(Str s, int wcharOff) {
@@ -3310,8 +3295,28 @@ bool str::Contains(const str::Builder& b, Str sub) {
 
 namespace wstr {
 
+// What iswspace() says on Windows. The CRT function depends on the platform and
+// the locale: elsewhere it leaves out e.g. the no-break spaces.
 bool IsWs(WCHAR c) {
-    return iswspace(c);
+    if (c < 0x80) {
+        return c == ' ' || (c >= '\t' && c <= '\r');
+    }
+    if (c >= 0x2000 && c <= 0x200a) {
+        return true;
+    }
+    switch (c) {
+        case 0x85:
+        case 0xa0:
+        case 0x1680:
+        case 0x180e:
+        case 0x2028:
+        case 0x2029:
+        case 0x202f:
+        case 0x205f:
+        case 0x3000:
+            return true;
+    }
+    return false;
 }
 
 bool IsDigit(WCHAR c) {

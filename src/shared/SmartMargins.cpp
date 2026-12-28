@@ -111,7 +111,7 @@ static bool SameBand(const TextLine& a, const TextLine& b) {
     return fabsf(a.top - b.top) <= kBandTol && fabsf(a.bottom - b.bottom) <= kBandTol;
 }
 
-// also the Unicode spaces; iswspace() differs between platforms
+// more than wstr::IsWs(): also control characters and the zero-width space
 static bool IsSpaceCodepoint(int c) {
     return (c > 0 && c <= ' ') || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200B) || c == 0x202F ||
            c == 0x205F || c == 0x3000;

@@ -2247,7 +2247,12 @@ int IndexOfChar(WStr s, WCHAR c);
 bool ContainsChar(WStr s, WCHAR c);
 WStr SliceFromChar(WStr str, WCHAR c);
 bool IsWs(WCHAR c);
+// only 0-9, so that c - '0' is its value
 bool IsDigit(WCHAR c);
+bool IsAlpha(WCHAR c);
+bool IsUpper(WCHAR c);
+bool IsLower(WCHAR c);
+bool IsAlNum(WCHAR c);
 bool IsNonCharacter(WCHAR c);
 void TransCharsInPlace(WStr& str, WStr oldChars, WStr newChars);
 

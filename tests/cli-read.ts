@@ -52,6 +52,12 @@ export async function testit(): Promise<void> {
   const s = json("search", r);
   expect(`search count=${s.count}`, r.code === 0 && s.count === 2 && s.hits[0].page === 1, r);
   expect("search rect", Array.isArray(s.hits[0].rect) && s.hits[0].rect[2] > 0, r);
+  const accents = tmpPath("cli-read-accents.txt");
+  writeFileSync(accents, "CAFÉ МОСКВА");
+  for (const word of ["café", "москва"]) {
+    r = cli(["search", accents, word, "--json"]);
+    expect(`search ignores the case of ${word}`, json("search", r).count === 1, r);
+  }
   r = cli(["search", text, "HELLO", "--match-case", "--json"]);
   expect("search --match-case finds nothing", json("search", r).count === 0, r);
   r = cli(["search", text, "hell", "--whole-word", "--json"]);

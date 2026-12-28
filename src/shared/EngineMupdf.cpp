@@ -1975,10 +1975,7 @@ static bool IsAlphaNumRune(int c) {
 }
 
 static bool IsWhitespaceRune(int c) {
-    if (c >= 0 && c <= 0x7f) {
-        return str::IsWs((char)c);
-    }
-    return c <= 0xffff && iswspace((wint_t)c);
+    return c >= 0 && c <= 0xffff && wstr::IsWs((WCHAR)c);
 }
 
 // True when the glyph at posOff is a newline that continues a URL started at

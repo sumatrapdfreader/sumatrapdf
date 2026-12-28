@@ -66,7 +66,7 @@ static Rect CitationSpanBounds(const Rect* coords, int textLen, const Vec<int>& 
 }
 
 static bool IsNamePrefix(WStr word) {
-    if (len(word) == 0 || !iswlower(word.s[0])) {
+    if (len(word) == 0 || !wstr::IsLower(word.s[0])) {
         return false;
     }
     for (WStr prefix : kNamePrefixes) {
@@ -82,7 +82,7 @@ static WStr ReadNameBack(WStr s, int& idx) {
         idx--;
     }
     int end = idx + 1;
-    while (idx >= 0 && (iswalpha(s.s[idx]) || s.s[idx] == L'\'' || s.s[idx] == L'-')) {
+    while (idx >= 0 && (wstr::IsAlpha(s.s[idx]) || s.s[idx] == L'\'' || s.s[idx] == L'-')) {
         idx--;
     }
     return WStr(s.s + idx + 1, end - idx - 1);
@@ -176,13 +176,14 @@ bool DetectCitationInPageText(WStr text, const Rect* coords, int textLen, Point 
         if (i + 4 > slen) {
             return -1;
         }
-        if (!iswdigit(s.s[i]) || !iswdigit(s.s[i + 1]) || !iswdigit(s.s[i + 2]) || !iswdigit(s.s[i + 3])) {
+        if (!wstr::IsDigit(s.s[i]) || !wstr::IsDigit(s.s[i + 1]) || !wstr::IsDigit(s.s[i + 2]) ||
+            !wstr::IsDigit(s.s[i + 3])) {
             return -1;
         }
-        if (i + 4 < slen && iswdigit(s.s[i + 4])) {
+        if (i + 4 < slen && wstr::IsDigit(s.s[i + 4])) {
             return -1;
         }
-        if (i > 0 && iswdigit(s.s[i - 1])) {
+        if (i > 0 && wstr::IsDigit(s.s[i - 1])) {
             return -1;
         }
         int y =
@@ -259,7 +260,7 @@ bool DetectCitationInPageText(WStr text, const Rect* coords, int textLen, Point 
     int surnameEnd = p + 1; // exclusive
     while (p >= 0) {
         WCHAR c = s.s[p];
-        if (iswalpha(c) || c == L'-' || c == L'\'') {
+        if (wstr::IsAlpha(c) || c == L'-' || c == L'\'') {
             p--;
         } else if (c == L' ') {
             // Look at the word before this space.
@@ -268,8 +269,8 @@ bool DetectCitationInPageText(WStr text, const Rect* coords, int textLen, Point 
             if (len(word) == 0) {
                 break;
             }
-            bool isLower = iswlower(word.s[0]);
-            bool isUpper = iswupper(word.s[0]);
+            bool isLower = wstr::IsLower(word.s[0]);
+            bool isUpper = wstr::IsUpper(word.s[0]);
             // Stop on connectors like "and", "&", or non-name words.
             if (isLower && !IsNamePrefix(word)) {
                 // Keep short lowercase fragments between capitalized words:
@@ -278,7 +279,7 @@ bool DetectCitationInPageText(WStr text, const Rect* coords, int textLen, Point 
                 if (len(word) <= 2) {
                     int peek = wordPos;
                     WStr previous = ReadNameBack(s, peek);
-                    peekCap = len(previous) > 0 && iswupper(previous.s[0]);
+                    peekCap = len(previous) > 0 && wstr::IsUpper(previous.s[0]);
                 }
                 if (!peekCap) {
                     break;
@@ -294,7 +295,7 @@ bool DetectCitationInPageText(WStr text, const Rect* coords, int textLen, Point 
         }
     }
     int surnameStart = p + 1;
-    if (surnameEnd - surnameStart < 2 || !iswupper(s.s[surnameStart])) {
+    if (surnameEnd - surnameStart < 2 || !wstr::IsUpper(s.s[surnameStart])) {
         return false;
     }
 
@@ -368,7 +369,7 @@ bool FindSurnameInPageText(WStr text, const Rect* coords, int textLen, WStr surn
                 }
                 if (wstr::StartsWithI(WStr(text.s + k, textLen - k), surnameW)) {
                     // Require token boundary (not preceded by another letter).
-                    if (iswalpha(text.s[k - 1])) {
+                    if (wstr::IsAlpha(text.s[k - 1])) {
                         continue;
                     }
                     matchAt = k;
@@ -386,10 +387,10 @@ bool FindSurnameInPageText(WStr text, const Rect* coords, int textLen, WStr surn
         for (int j = matchAt + surnameLen; j + 4 <= scanEnd; j++) {
             if (text.s[j] == yearStr[0] && text.s[j + 1] == yearStr[1] && text.s[j + 2] == yearStr[2] &&
                 text.s[j + 3] == yearStr[3]) {
-                if (j > 0 && iswdigit(text.s[j - 1])) {
+                if (j > 0 && wstr::IsDigit(text.s[j - 1])) {
                     continue;
                 }
-                if (j + 4 < scanEnd && iswdigit(text.s[j + 4])) {
+                if (j + 4 < scanEnd && wstr::IsDigit(text.s[j + 4])) {
                     continue;
                 }
                 yearFound = true;
@@ -430,8 +431,8 @@ bool DetectNumericCitationInPageText(WStr text, const Rect* coords, int textLen,
     }
     // Accept typographic dashes and minus signs in ranges such as "9–14".
     auto isListChar = [](WCHAR c) {
-        return iswdigit(c) || c == L' ' || c == L'\t' || c == L',' || c == L'-' || c == L'\x2012' || c == L'\x2013' ||
-               c == L'\x2014' || c == L'\x2212';
+        return wstr::IsDigit(c) || c == L' ' || c == L'\t' || c == L',' || c == L'-' || c == L'\x2012' ||
+               c == L'\x2013' || c == L'\x2014' || c == L'\x2212';
     };
 
     int blTol = (lineTol / 2 > 3) ? lineTol / 2 : 3;
@@ -565,13 +566,13 @@ bool DetectNumericCitationInPageText(WStr text, const Rect* coords, int textLen,
     int bestTokDist = INT_MAX;
     int k = openPos + 1;
     while (k < closePos) {
-        if (!iswdigit(text.s[seq[k]])) {
+        if (!wstr::IsDigit(text.s[seq[k]])) {
             k++;
             continue;
         }
         int start = k;
         int val = 0;
-        while (k < closePos && iswdigit(text.s[seq[k]])) {
+        while (k < closePos && wstr::IsDigit(text.s[seq[k]])) {
             val = (val * 10) + (text.s[seq[k]] - L'0');
             val = std::min(val, 99999); // guard against pathological runs
             k++;
@@ -622,7 +623,7 @@ bool FindNumericReferenceInPageText(WStr text, const Rect* coords, int textLen, 
         }
         int j = i + 1;
         int val = 0;
-        while (j < textLen && iswdigit(text.s[j])) {
+        while (j < textLen && wstr::IsDigit(text.s[j])) {
             val = (val * 10) + (text.s[j] - L'0');
             j++;
         }

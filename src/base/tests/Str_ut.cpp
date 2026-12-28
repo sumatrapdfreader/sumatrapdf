@@ -923,12 +923,9 @@ void StrTest() {
     }
 
     utassert(str::IsDigit('0') && str::IsDigit(TEXT('5')) && str::IsDigit(L'9'));
-#if OS_WIN
-    utassert(iswdigit(L'\u0660') && !str::IsDigit(L'\xB2'));
-#else
-    // wchar_t is 4 bytes here, so name the narrow overload explicitly
-    utassert(!str::IsDigit((char)L'\xB2'));
-#endif
+    utassert(!str::IsDigit('\xB2'));
+    // digits of other scripts are no digits: callers compute c - '0'
+    utassert(wstr::IsDigit('0') && wstr::IsDigit('9') && !wstr::IsDigit(0xB2) && !wstr::IsDigit(0x0660));
 
     utassert(str::CmpNatural(StrL(".hg"), StrL("2.pdf")) < 0);
     utassert(str::CmpNatural(StrL("100.pdf"), StrL("2.pdf")) > 0);
@@ -1138,10 +1135,60 @@ void StrTest() {
         for (int c = 0x00; c < 0x100; c++) {
             utassert(!!isspace((u8)c) == str::IsWs((char)c));
         }
-        for (int c = 0x00; c < 0x10000; c++) {
-            utassert(!!iswspace((WCHAR)c) == wstr::IsWs((WCHAR)c));
-        }
         setlocale(LC_CTYPE, CStrTemp(saved));
+    }
+
+    {
+        // the sets of iswalpha(), iswupper(), iswlower(), iswalnum() and
+        // IsCharAlphaNumericW() on Windows, on every platform: their size and a hash of their members
+        auto check = [](bool (*isIn)(int), int wantCount, u32 wantHash) {
+            int count = 0;
+            u32 hash = 2166136261u;
+            for (int c = 0; c < 0x10000; c++) {
+                if (isIn(c)) {
+                    count++;
+                    hash = (hash ^ (u32)c) * 16777619u;
+                }
+            }
+            utassert(count == wantCount);
+            utassert(hash == wantHash);
+        };
+        check([](int c) { return wstr::IsAlpha((WCHAR)c); }, 47717, 0xdacfdd48);
+        check([](int c) { return wstr::IsUpper((WCHAR)c); }, 968, 0xf97e8435);
+        check([](int c) { return wstr::IsLower((WCHAR)c); }, 1247, 0x67df976a);
+        check([](int c) { return wstr::IsAlNum((WCHAR)c); }, 48030, 0xb0c5a701);
+        check(IsAlNumW, 47768, 0x5cca0503);
+        utassert(!IsAlNumW(-1) && !IsAlNumW(0x10041));
+    }
+
+    {
+        // likewise the characters CharLowerW() changes, each with its lowercase
+        int nChanged = 0;
+        u32 hash = 2166136261u;
+        for (int c = 0; c < 0x10000; c++) {
+            int lower = WCharToLower((wchar_t)c);
+            if (lower != c) {
+                nChanged++;
+                hash = (hash ^ (u32)c) * 16777619u;
+                hash = (hash ^ (u32)lower) * 16777619u;
+            }
+        }
+        utassert(nChanged == 974);
+        utassert(hash == 0xc5fc6fd8);
+    }
+
+    {
+        // the same set on every platform, in any locale
+        const WCHAR spaces[] = {0x09,   0x0a,   0x0b,   0x0c,   0x0d,   0x20,   0x85,   0xa0,   0x1680,
+                                0x180e, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007,
+                                0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000};
+        int next = 0;
+        for (int c = 0; c < 0x10000; c++) {
+            bool expected = next < dimofi(spaces) && spaces[next] == (WCHAR)c;
+            utassert(wstr::IsWs((WCHAR)c) == expected);
+            next += expected ? 1 : 0;
+        }
+        utassert(next == dimofi(spaces));
     }
 
     CountWordsTest();

@@ -36,7 +36,7 @@ HRESULT TeXFilter::OnInit() {
     return S_OK;
 }
 
-#define iscmdchar(c) (iswalnum(c) || (c) == '_')
+#define iscmdchar(c) (wstr::IsAlNum(c) || (c) == '_')
 #define skipspace(pc) for (; wstr::IsWs(*(pc)) && *(pc) != '\n'; (pc)++)
 #define skipcomment(pc) while (*(pc) && *(pc)++ != '\n')
 

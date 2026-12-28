@@ -10,6 +10,7 @@ export const sharedFiles = [
   "src/base/Base_posix.cpp",
   "src/base/ByteReaderWriter.cpp",
   "src/base/ByteReaderWriter.h",
+  "src/base/CharClassData.inc",
   "src/base/CmdLineArgs.cpp",
   "src/base/CmdLineArgs.h",
   "src/base/CrashHandler.cpp",

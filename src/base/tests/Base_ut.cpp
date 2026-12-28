@@ -563,8 +563,8 @@ static void LocalTimeTest() {
 
 static void IsAlNumWTest() {
 #if !OS_WIN
-    // the "C" locale a process starts in: posix iswalnum says no to all of
-    // the non-ASCII letters below
+    // the "C" locale a process starts in must not matter: there, posix
+    // iswalnum says no to all of the non-ASCII letters below
     TempStr saved = str::DupTemp(Str(setlocale(LC_CTYPE, nullptr)));
     setlocale(LC_CTYPE, "C");
 #endif
