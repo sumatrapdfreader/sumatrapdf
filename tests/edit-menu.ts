@@ -8,6 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
+import { IS_MAC } from "./host.ts";
 import { cmdId, makeBlankPdf, ROOT, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { packCoords, sendMessage, WM_COMMAND } from "./winapi.ts";
 import type { MenuItem } from "./winapi.ts";
@@ -127,7 +128,15 @@ async function checkNoEditMenu(args: string[], what: string): Promise<void> {
   const { proc, client, frame } = await launchControlled(args);
   try {
     await client.request(ControlCommand.WaitRenderIdle, []);
-    if (await editMenuRows(client, frame)) {
+    const rows = await editMenuRows(client, frame);
+    // macOS always has the standard Edit menu (Undo, Cut, Copy, Paste, Select
+    // All): there only the PDF's editing commands must be missing
+    if (IS_MAC && rows) {
+      const pdfOnly = rows.filter((r) => ["Edit PDF", "Save Changes", "Annotations", "Pages"].includes(r.title));
+      if (pdfOnly.length > 0) {
+        throw new Error(`${name}: ${what} has PDF commands in Edit: ${pdfOnly.map((r) => r.title).join(", ")}`);
+      }
+    } else if (rows) {
       throw new Error(`${name}: ${what} has an Edit menu`);
     }
   } finally {
