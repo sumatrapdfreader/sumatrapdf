@@ -1244,7 +1244,7 @@ LRESULT TabsCtrl::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_MOUSEMOVE: {
-            TrackMouseLeave(hwnd);
+            // VirtRoot tracks mouse leave when the physical cursor is inside the strip.
             bool isDragging = (GetCapture() == hwnd);
             int hl = tabHighlighted;
             if (isDragging && beyondDragThreshold) {
