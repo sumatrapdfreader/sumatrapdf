@@ -11,6 +11,7 @@
 // Run: bun tests/issue-6715.ts [-ng] [--no-build]
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { IS_MAC } from "./host";
 import { ROOT, runStandalone, tmpPath } from "./util";
 import { captureWindowPixels, sleep } from "./winapi";
 import { killAndWait, launchControlled } from "./win-automation";
@@ -80,7 +81,8 @@ export async function testit(): Promise<void> {
     for (let i = 0; i < 20; i++) {
       const colors = screenColors(frame);
       missing = ICONS.filter((ic) => (colors.get(ic.color) ?? 0) < 50).map((ic) => ic.name);
-      if ((colors.get(MENU_TEXT) ?? 0) < 10) missing.push("menu bar titles");
+      // macOS uses the system menu bar: the window draws no titles
+      if (!IS_MAC && (colors.get(MENU_TEXT) ?? 0) < 10) missing.push("menu bar titles");
       if (missing.length === 0) break;
       await sleep(100);
     }
