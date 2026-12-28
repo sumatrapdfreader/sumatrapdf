@@ -134,6 +134,26 @@ TempStr AnnotSaveLabelTemp(WindowTab* tab) {
     return fmt(Tr("Save changes to %s").s, name);
 }
 
+// Closing a document frees the cached annotations before the next tab is
+// known. Clear them now and refresh once the close has finished.
+void ClearAnnotFilterAnnotations(MainWindow* win) {
+    if (win && win->annotFilterToolbar) {
+        ResetAnnotFilterList(win);
+        PostForWindow(win, PostedRefreshAnnots, "RefreshAnnotFilterAnnots");
+    }
+}
+
+void AnnotFilterTabChanged(MainWindow* win) {
+    if (!IsFloatingAnnotListVisible(win)) {
+        return;
+    }
+    // Keep the filter and the window, but no selection or pending action
+    // from the previous document. Already loaded pages may have no callback.
+    ResetAnnotFilterList(win);
+    StartLoadingAnnotationsForUi(win->CurrentTab());
+    RefreshAnnotFilterAnnotations(win);
+}
+
 void ToggleFloatingAnnotList(MainWindow* win) {
     if (!win) {
         return;

@@ -2167,6 +2167,7 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     // or replace). Find UI text is kept; count restarts against the new engine
     // if find is still open. Must run after win->ctrl points at the new document.
     InvalidateFindForDocumentChange(win);
+    AnnotFilterTabChanged(win);
 
     EngineBase* engine = tab->GetEngine();
     if (engine) {
@@ -4931,6 +4932,8 @@ void LoadModelIntoTab(WindowTab* tab) {
             return;
         }
     }
+
+    AnnotFilterTabChanged(win);
 
     // Favorites tab: no document, no viewport — full-area tree via RelayoutFrame
     if (tab->IsFavoritesTab()) {

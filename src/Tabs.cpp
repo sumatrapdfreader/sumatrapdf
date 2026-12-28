@@ -49,6 +49,7 @@
 #include "TabsCommon.h"
 #include "StripGroups.h"
 #include "AnnotPlacement.h"
+#include "AnnotFilterToolbar.h"
 #include "ContentEditCommon.h"
 
 void UpdateTabPageText(WindowTab* tab) {
@@ -235,6 +236,9 @@ static void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt)
         return;
     }
 
+    if (IsCurrentTab(oldWin, tab)) {
+        FinishAnnotFilterEdit(oldWin);
+    }
     // Migration re-opens the document in the new window. Unsaved annotations
     // live only in the open engine, so hand that engine over instead of reading
     // the file again (#6711, #4740). The old tab must be gone first: its
@@ -721,6 +725,8 @@ void SaveCurrentWindowTab(MainWindow* win) {
     if (!win->tabsCtrl) {
         return;
     }
+    // A pending focus-loss callback would commit the edit against the next tab.
+    FinishAnnotFilterEdit(win);
     SaveTabFind(win);
     CloseConfigureView(win);
     if (DisplayModel* dm = win->AsFixed()) {

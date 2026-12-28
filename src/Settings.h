@@ -1398,7 +1398,7 @@ struct Settings {
     // Saved window position and size in screen pixels. The window can be
     // on any monitor.
     Rect windowPos;
-    // position/size of the floating find window (see SearchUIFloating)
+    // Default position and size of the floating Find window in a tab.
     Rect searchUIWindowPos;
     // position/size of the in-app Help: Manual window
     Rect helpWindowPos;
@@ -1508,8 +1508,8 @@ struct Settings {
     // legacy bool for toolbar, only read from a settings file without
     // Toolbar (internal; use Toolbar instead)
     bool showToolbar;
-    // if true, the find UI is a floating, movable window with a results
-    // list instead of the compact toolbar overlay
+    // If true, Find opens in a floating window with a results list by
+    // default. Each tab remembers its own choice.
     bool searchUIFloating;
     // If true, show the bottom sidebar panel. SidebarBottomView selects
     // its contents.

@@ -397,11 +397,10 @@ static TempStr AnnotAuthorDateLineTemp(Annotation* annot) {
     return len(author) > 0 ? str::DupTemp(author) : date;
 }
 
-static void PostedStartInlineEdit(MainWindow* win) {
-    if (!IsMainWindowValidAndNotClosing(win)) {
-        return;
+static void PostedStartInlineEdit(WindowTab* tab) {
+    if (IsCurrentTab(tab->win, tab)) {
+        StartInlineEdit(tab->win->annotFilterToolbar);
     }
-    StartInlineEdit(win->annotFilterToolbar);
 }
 
 // a double-click selects; on an expanded row it also opens the in-place
@@ -433,7 +432,9 @@ static void OnListDoubleClick(AnnotFilterToolbar* f, Point pt) {
     if (w) {
         w->pendingField = field;
     }
-    uitask::Post(MkFunc0(PostedStartInlineEdit, f->win), "StartAnnotInlineEdit");
+    if (WindowTab* tab = FilterTab(f)) {
+        PostForTab(tab, PostedStartInlineEdit, "StartAnnotInlineEdit");
+    }
 }
 
 static void OnListDrawItem(AnnotFilterToolbar* f, VirtListBox::DrawItemEvent* ev) {
@@ -815,9 +816,13 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
 
 // --- the in-place comment editor over an expanded row -----------------------
 
+void FinishAnnotFilterEdit(MainWindow* win) {
+    EndInlineEdit(win->annotFilterToolbar, true);
+}
+
 static void PostedAcceptInlineEdit(MainWindow* win) {
     if (IsMainWindowValid(win)) {
-        EndInlineEdit(win->annotFilterToolbar, true);
+        FinishAnnotFilterEdit(win);
     }
 }
 
@@ -1678,16 +1683,11 @@ void UpdateAnnotFilterToolbar(MainWindow* win) {
     UpdateFloatButtons(f);
 }
 
-// The cached Annotation* belong to an engine the caller is about to destroy.
-// Drop them now - a paint between here and the refresh below would otherwise
-// read freed annotations - and re-read from whatever tab is current once the
-// close has finished.
-void ClearAnnotFilterAnnotations(MainWindow* win) {
+void ResetAnnotFilterList(MainWindow* win) {
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     if (!f) {
         return;
     }
-    // the annotations are about to be freed with their engine
     EndInlineEdit(f, false);
     CancelPendingSelection(f);
     VecReset(f->annotations);
@@ -1701,7 +1701,6 @@ void ClearAnnotFilterAnnotations(MainWindow* win) {
     }
     UpdateCue(f);
     UpdateFloatButtons(f);
-    PostForWindow(win, PostedRefreshAnnots, "RefreshAnnotFilterAnnots");
 }
 
 void RefreshAnnotFilterAnnotations(MainWindow* win) {

@@ -829,10 +829,7 @@ void UpdateAnnotFilterToolbar(MainWindow* win) {
     }
 }
 
-// The cached Annotation* belong to an engine the caller is about to destroy.
-// Drop them now - a paint between here and the refresh below would otherwise
-// read freed annotations - and re-read once the close has finished.
-void ClearAnnotFilterAnnotations(MainWindow* win) {
+void ResetAnnotFilterList(MainWindow* win) {
     AnnotFilterToolbar* f = win ? win->annotFilterToolbar : nullptr;
     if (!f) {
         return;
@@ -844,7 +841,6 @@ void ClearAnnotFilterAnnotations(MainWindow* win) {
     // another document's list: the refresh follows its page
     f->followedPage = 0;
     f->followedScrollY = f->scrollY;
-    PostForWindow(win, PostedRefreshAnnots, "RefreshAnnotFilterAnnots");
 }
 
 void RefreshAnnotFilterAnnotations(MainWindow* win) {

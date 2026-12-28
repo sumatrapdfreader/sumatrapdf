@@ -1426,7 +1426,7 @@ bool HasFindCountFor(MainWindow* win, Str text) {
 }
 
 void UpdateMatchCount(MainWindow* win, Str text) {
-    bool wantSnippets = gSettings->searchUIFloating && IsFindWindowVisible(win);
+    bool wantSnippets = IsFindWindowVisible(win);
     bool wantMatchList = true;
     ApplyFindPageRange(win);
     bool cacheHit = HasFindCountFor(win, text) &&
@@ -2276,7 +2276,7 @@ void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWo
     ApplyFindPageRange(win);
     // always build the match list so PaintAllFindMatches can highlight every hit;
     // snippets only when the floating results list is showing
-    bool wantSnippets = gSettings->searchUIFloating && IsFindWindowVisible(win);
+    bool wantSnippets = IsFindWindowVisible(win);
     bool wantMatchList = true;
     int epoch = AtomicIntInc(&win->findCountEpoch);
     int startPage = win->ctrl ? win->ctrl->CurrentPageNo() : 1;

@@ -214,6 +214,7 @@ void LoadModelIntoTab(WindowTab* tab) {
     win->currPageNo = tab->ctrl ? tab->ctrl->CurrentPageNo() : 0;
     // StartPendingSearch restores the incoming tab's Find session once loaded.
     InvalidateFindForDocumentChange(win);
+    AnnotFilterTabChanged(win);
     FindBarReposition(win);
     // orig's LoadModelIntoTab: presentation mode has a sidebar state of its own
     bool showToc = win->InPresentation() ? tab->showTocPresentation : tab->showToc;

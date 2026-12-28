@@ -1972,8 +1972,7 @@ const globalPrefs: Field[] = [
     "SearchUIFloating",
     Bool,
     false,
-    "if true, the find UI is a floating, movable window with a results list " +
-      "instead of the compact toolbar overlay",
+    "If true, Find opens in a floating window with a results list by default. Each tab remembers its own choice.",
   ).ver("3.7"),
   field(
     "ShowFavorites",
@@ -2749,7 +2748,7 @@ const globalPrefs: Field[] = [
   compactStruct(
     "SearchUIWindowPos",
     windowPos,
-    "position/size of the floating find window (see SearchUIFloating)",
+    "Default position and size of the floating Find window in a tab.",
   ).structName("Rect"),
   field(
     "AnnotationsWindowShowNote",

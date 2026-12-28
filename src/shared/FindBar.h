@@ -59,8 +59,11 @@ void FindBarSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FocusFindEditSelectAll(MainWindow* win);
 // the find text field, shared by the compact bar and the floating window
 gpui::InputState* EnsureFindEdit(MainWindow* win);
-// switch between the compact bar and the floating window (SearchUIFloating)
+// Switch the current tab and remember the choice for tabs opening Find for the first time.
 void ToggleFloatingFindUI(MainWindow* win);
+void SwitchFindUI(MainWindow* win);
+Rect SavedFindWindowPos(MainWindow* win);
+void SaveFindWindowPos(MainWindow* win, Rect pos);
 void RecreateFindBar(MainWindow* win);
 void FindEditGetSelection(MainWindow* win, int& start, int& end);
 TempStr FindLanguageStateTemp(MainWindow* win);

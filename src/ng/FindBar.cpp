@@ -201,7 +201,6 @@ void DeleteFindBar(MainWindow* win) {
 
 // the compact overlay half of ShowFindBar
 void ShowCompactBar(MainWindow* win, bool focus) {
-    // one find UI at a time: SearchUIFloating can change while the window is up
     if (IsFindWindowVisible(win)) {
         HideFindWindow(win);
     }
@@ -258,63 +257,11 @@ bool IsFindBarVisible(MainWindow* win) {
     return win && win->findBar && win->findBar->visible;
 }
 
-// switch the find UI between the compact overlay and the floating window
-// (persists the choice in gSettings->searchUIFloating). orig carries the text,
-// the selection and the page range across for every window that has find open.
 void ToggleFloatingFindUI(MainWindow* win) {
-    struct FindUiSwitchState {
-        MainWindow* win = nullptr;
-        Str text;
-        Str pages;
-        bool hasText = false;
-    };
-    Vec<FindUiSwitchState> states;
-    for (MainWindow* w : gWindows) {
-        if (!IsFindUIVisible(w)) {
-            continue;
-        }
-        FindUiSwitchState state;
-        state.win = w;
-        if (w->findEdit) {
-            state.hasText = true;
-            state.text = str::Dup(FindEditTextTemp(w));
-        }
-        if (w->findPagesEdit) {
-            state.pages = str::Dup(FromGpui(gp::InputValue(w->findPagesEdit)));
-        }
-        VecAppend(states, state);
-    }
-
-    for (FindUiSwitchState& state : states) {
-        HideFindBar(state.win); // dispatches: hides whichever find UI is up
-    }
-
-    gSettings->searchUIFloating = !gSettings->searchUIFloating;
-    ScheduleSaveSettings();
-
-    auto restore = [](FindUiSwitchState& state) {
-        MainWindow* w = state.win;
-        ShowFindBar(w); // shows the now-active UI
-        if (state.hasText && w->findEdit) {
-            FindEditSetText(w, state.text); // restores the text, re-runs the search
-        }
-        if (len(state.pages) > 0 && w->findPagesEdit) {
-            gp::InputSetValue(w->findPagesEdit, ToGpui(state.pages));
-        }
-    };
-    // Restore the initiating window last so switching another window does not
-    // steal focus from it.
-    for (FindUiSwitchState& state : states) {
-        if (state.win != win) {
-            restore(state);
-        }
-    }
-    for (FindUiSwitchState& state : states) {
-        if (state.win == win) {
-            restore(state);
-        }
-        str::Free(state.text);
-        str::Free(state.pages);
+    // Both views use the same input. Rebuild the results cleared on hide.
+    SwitchFindUI(win);
+    if (FindEditTextLen(win) > 0) {
+        OnFindBarTextChanged(win);
     }
 }
 

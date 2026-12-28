@@ -218,7 +218,7 @@ void FindWindowWnd::CreateButtons() {
 // CW_USEDEFAULT parks a hidden popup on the primary and Per-Monitor V2 then
 // sends WM_DPICHANGED at the primary's DPI before our children exist (#5998).
 static Rect FindWindowPlacementRect(MainWindow* win) {
-    Rect r = gSettings->searchUIWindowPos;
+    Rect r = SavedFindWindowPos(win);
     if (r.IsEmpty()) {
         Rect fr = HwndWindowRect(win->hwndFrame);
         int dpi = DpiGetForHwnd(win->hwndFrame);
@@ -689,8 +689,7 @@ void FindWindowWnd::SavePos() {
     if (!HwndIsVisible(hwnd)) {
         return;
     }
-    Rect r = HwndWindowRect(hwnd);
-    gSettings->searchUIWindowPos = r;
+    SaveFindWindowPos(win, HwndWindowRect(hwnd));
 }
 
 // re-apply theme colors after the user switches themes. The toolbar icons are
@@ -926,7 +925,6 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     // hiding the bar aborts a running search or count (e.g. -search); restart below
     bool wasFinding = win->findThread != nullptr;
     bool wasCounting = win->findCountThread != nullptr;
-    // one find UI at a time: SearchUIFloating can change while the bar is up
     if (IsFindBarVisible(win)) {
         HideFindBar(win);
     }

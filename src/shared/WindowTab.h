@@ -127,6 +127,11 @@ constexpr i64 kTabFileSizeUnknown = -2;
 /* (none of these depend on MainWindow, so that a WindowTab could
    be moved between windows once this is supported) */
 struct WindowTab {
+    enum class FindMode {
+        Default,
+        Compact,
+        Floating,
+    };
     enum class LoadState {
         None,
         Loading,
@@ -198,6 +203,10 @@ struct WindowTab {
     Str loadErrorReason;
     u64 pendingSplitSource = 0;
     int pendingCompareCommand = 0;
+    // Keep the presentation even while Find is closed. New searches in other
+    // tabs may change the defaults before this tab is shown again.
+    FindMode findMode = FindMode::Default;
+    Rect findWindowPos;
     TabFindState* savedFind = nullptr;
     StrVec findHistory;
     Str pendingFindText;

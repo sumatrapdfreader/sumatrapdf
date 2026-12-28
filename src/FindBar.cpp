@@ -687,7 +687,6 @@ static void PositionFindBar(FindBarWnd* bar) {
 }
 
 void ShowCompactBar(MainWindow* win, bool focus) {
-    // one find UI at a time: SearchUIFloating can change while the window is up
     if (IsFindWindowVisible(win)) {
         HideFindWindow(win);
     }
@@ -827,70 +826,19 @@ void FindBarSyncHistory(MainWindow* win) {
     }
 }
 
-// switch the find UI between the compact toolbar overlay and the floating
-// window (persists the choice in gSettings->searchUIFloating)
+// Each UI has its own edit. Carry the query and caret over to the other one.
 void ToggleFloatingFindUI(MainWindow* win) {
-    struct FindUiSwitchState {
-        MainWindow* win = nullptr;
-        Str text;
-        Str pages;
-        int selStart = 0;
-        int selEnd = 0;
-        bool hasText = false;
+    Str text = str::Dup(FindEditTextTemp(win));
+    defer {
+        str::Free(text);
     };
-    Vec<FindUiSwitchState> states;
-    for (MainWindow* w : gWindows) {
-        if (!IsFindUIVisible(w)) {
-            continue;
-        }
-        FindUiSwitchState state;
-        state.win = w;
-        if (w->findEdit) {
-            state.hasText = true;
-            state.text = str::Dup(w->findEdit->GetTextTemp());
-            CbEditGetSelection(w->findEdit, state.selStart, state.selEnd);
-        }
-        if (w->findPagesEdit) {
-            state.pages = str::Dup(w->findPagesEdit->GetTextTemp());
-        }
-        VecAppend(states, state);
-    }
-
-    for (FindUiSwitchState& state : states) {
-        HideFindBar(state.win); // dispatches: hides whichever find UI is currently visible
-    }
-
-    gSettings->searchUIFloating = !gSettings->searchUIFloating;
-    ScheduleSaveSettings();
-
-    auto restore = [](FindUiSwitchState& state) {
-        MainWindow* w = state.win;
-        ShowFindBar(w); // shows the now-active UI and repoints win->findEdit
-        if (state.hasText && w->findEdit) {
-            w->findEdit->SetText(state.text); // restore text (re-runs the search)
-        }
-        if (len(state.pages) > 0 && w->findPagesEdit) {
-            w->findPagesEdit->SetText(state.pages);
-        }
-        if (w->findEdit) {
-            w->findEdit->SetFocus();
-            // restore the caret/selection last, after Show/SetText reset it
-            CbEditSelectText(w->findEdit, state.selStart, state.selEnd);
-        }
-    };
-    // Restore the initiating window last so switching another window does not
-    // steal focus from it.
-    for (FindUiSwitchState& state : states) {
-        if (state.win != win) {
-            restore(state);
-        }
-    }
-    for (FindUiSwitchState& state : states) {
-        if (state.win == win) {
-            restore(state);
-        }
-        str::Free(state.text);
-        str::Free(state.pages);
+    int start, end;
+    FindEditGetSelection(win, start, end);
+    SwitchFindUI(win);
+    if (win->findEdit) {
+        FindEditSetText(win, text);
+        win->findEdit->SetFocus();
+        CbEditSelectText(win->findEdit, start, end);
     }
 }
 
@@ -976,7 +924,7 @@ bool FindBarWnd::UpdateStatusWidth(int totalHits, bool capped) {
 
 // show n/m or "No matches" style status in the bar
 void FindBarSetStatus(MainWindow* win, Str s, int totalHits) {
-    if (gSettings->searchUIFloating) {
+    if (IsFindWindowVisible(win)) {
         FindWindowSetStatus(win, s, totalHits);
         return;
     }
@@ -1019,7 +967,7 @@ static void FindBarSetBtnChecked(MainWindow* win, int idx, bool checked) {
 
 // reflect match-case toggle state on the bar's button
 void FindBarSetMatchCaseChecked(MainWindow* win, bool checked) {
-    if (gSettings->searchUIFloating) {
+    if (IsFindWindowVisible(win)) {
         FindWindowSetMatchCaseChecked(win, checked);
         return;
     }
@@ -1028,7 +976,7 @@ void FindBarSetMatchCaseChecked(MainWindow* win, bool checked) {
 
 // reflect match-whole-word toggle state on the bar's button
 void FindBarSetMatchWholeWordChecked(MainWindow* win, bool checked) {
-    if (gSettings->searchUIFloating) {
+    if (IsFindWindowVisible(win)) {
         FindWindowSetMatchWholeWordChecked(win, checked);
         return;
     }

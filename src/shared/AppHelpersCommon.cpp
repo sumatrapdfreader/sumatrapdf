@@ -280,11 +280,42 @@ Color PopupRuleColor() {
 // "ShowFindBar" is the entry point used by FindFirst/Ctrl+F; it shows whichever
 // find UI the user has chosen (compact overlay or floating window)
 void ShowFindBar(MainWindow* win, bool focus) {
-    if (gSettings->searchUIFloating) {
+    using Mode = WindowTab::FindMode;
+    Mode mode = gSettings->searchUIFloating ? Mode::Floating : Mode::Compact;
+    if (WindowTab* tab = win->CurrentTab()) {
+        if (tab->findMode == Mode::Default) {
+            tab->findMode = mode;
+        }
+        mode = tab->findMode;
+    }
+    if (mode == Mode::Floating) {
         ShowFindWindow(win, focus);
         return;
     }
     ShowCompactBar(win, focus);
+}
+
+void SwitchFindUI(MainWindow* win) {
+    bool floating = !IsFindWindowVisible(win);
+    HideFindBar(win);
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->findMode = floating ? WindowTab::FindMode::Floating : WindowTab::FindMode::Compact;
+    }
+    gSettings->searchUIFloating = floating;
+    ScheduleSaveSettings();
+    ShowFindBar(win);
+}
+
+Rect SavedFindWindowPos(MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    return tab && !tab->findWindowPos.IsEmpty() ? tab->findWindowPos : gSettings->searchUIWindowPos;
+}
+
+void SaveFindWindowPos(MainWindow* win, Rect pos) {
+    if (WindowTab* tab = win->CurrentTab()) {
+        tab->findWindowPos = pos;
+    }
+    gSettings->searchUIWindowPos = pos;
 }
 
 // true if either the compact bar or the floating find window is visible

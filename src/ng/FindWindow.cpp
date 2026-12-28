@@ -6,7 +6,7 @@
 // owned WS_POPUP | WS_CAPTION | WS_THICKFRAME tool window with a DropDown, a
 // pages Edit and a VirtListBox. On wasm it is a gpui card inside the frame,
 // dragged by its header; elsewhere it is that tool window. Position is
-// remembered in gSettings->searchUIWindowPos. Same
+// remembered per tab, with SearchUIWindowPos as the default. Same
 // contents and order: find box, "n / m" status, previous, next, match case,
 // match whole word, dock, close, the "Limit to pages 1-N:" row and the
 // snippet results list with the matched term highlighted and the page label in
@@ -452,7 +452,6 @@ void ShowFindWindow(MainWindow* win, bool focus) {
     // hiding the bar aborts a running search or count (e.g. -search); restart below
     bool wasFinding = win->findThread != nullptr;
     bool wasCounting = win->findCountThread != nullptr;
-    // one find UI at a time: SearchUIFloating can change while the bar is up
     if (IsFindBarVisible(win)) {
         HideFindBar(win);
     }
@@ -519,12 +518,16 @@ void HideFindWindow(MainWindow* win, bool) {
         // orig's SavePos + ShowWindow(SW_HIDE) + HwndSetFocus(frame)
         Rect r = ToolWindowRect(w->tw);
         if (!r.IsEmpty()) {
-            gSettings->searchUIWindowPos = r;
+            SaveFindWindowPos(win, r);
             ScheduleSaveSettings();
         }
         ToolWindowClose(w->tw);
         w->tw = nullptr;
         AppShellFocusFrame(win);
+    } else if (!ToolWindowsAvailable() && !w->pos.IsEmpty()) {
+        SaveFindWindowPos(win, w->pos);
+        w->pos = {};
+        w->dragging = false;
     }
     AppShellInvalidate(win);
 }
@@ -632,14 +635,14 @@ static void FindToolOnMoved(MainWindow* win, Rect outer) {
     if (!w || !w->visible || !w->tw) {
         return;
     }
-    gSettings->searchUIWindowPos = outer;
+    SaveFindWindowPos(win, outer);
     ScheduleSaveSettings();
 }
 
 // orig's FindWindowPlacementRect: the saved position, or a default size near
 // the top-right of the frame
 static Rect FindWindowPlacementRect(MainWindow* win) {
-    Rect r = gSettings->searchUIWindowPos;
+    Rect r = SavedFindWindowPos(win);
     if (r.IsEmpty()) {
         Rect fr = AppShellWindowScreenRect(win);
         int dpi = std::max(AppShellWindowDpi(win), 96);
@@ -803,7 +806,7 @@ void FindWindowView::OnHeaderUp(FindWindowView* self, gp::Ctx* cx, const gp::Mou
         return;
     }
     w->dragging = false;
-    gSettings->searchUIWindowPos = w->pos;
+    SaveFindWindowPos(self->win, w->pos);
     ScheduleSaveSettings();
     FindNotify(self->win, cx);
 }
@@ -934,7 +937,7 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     // first show: orig's PositionFindWindow centers it on the frame unless the
     // settings remember a place for it
     if (!ownWindow && w->pos.dx <= 0) {
-        Rect saved = gSettings->searchUIWindowPos;
+        Rect saved = SavedFindWindowPos(win);
         w->pos.dx = saved.dx > 0 ? saved.dx : DpiScale(kFindWinDefaultDx);
         w->pos.dy = saved.dy > 0 ? saved.dy : DpiScale(kFindWinDefaultDy);
         w->pos.dx = limitValue(w->pos.dx, DpiScale(kFindWinMinDx), std::max(win->frameRc.dx, DpiScale(kFindWinMinDx)));

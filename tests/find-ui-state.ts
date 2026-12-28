@@ -1,5 +1,5 @@
-// Switching the global find-UI mode must migrate every visible find UI, not
-// leave compact and floating variants mixed across multiple windows.
+// Switching Find changes the default for new searches, but another window's
+// open Find bar keeps its own mode (#6801).
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlCommand, type ControlClient } from "./control.ts";
@@ -83,13 +83,14 @@ export async function testit(): Promise<void> {
     await waitForTwoDocuments(client);
 
     expectState(await findUiRequest(client, "show-all"), 0, 2, 0);
-    expectState(await findUiRequest(client, "toggle-first"), 1, 0, 2);
+    expectState(await findUiRequest(client, "toggle-first"), 1, 1, 1);
+    expectState(await findUiRequest(client, "show-all"), 1, 1, 1);
 
     let state = await findUiRequest(client, "set-first-text");
     if (state.firstTextLen !== "stale-term".length) {
       throw new Error(`find-ui-state: failed to seed floating term: ${state.raw.trim()}`);
     }
-    // Both windows have a detached Find window and a previously used compact bar.
+    // Both variants must pick up the language change.
     await switchLanguage(client, "cn");
     await switchLanguage(client, "en");
     await findUiRequest(client, "toggle-first");
@@ -98,6 +99,7 @@ export async function testit(): Promise<void> {
       throw new Error(`find-ui-state: failed to clear compact term: ${state.raw.trim()}`);
     }
     state = await findUiRequest(client, "toggle-first");
+    expectState(state, 1, 1, 1);
     if (state.firstTextLen !== 0) {
       throw new Error(`find-ui-state: empty term was replaced after switching: ${state.raw.trim()}`);
     }

@@ -1879,6 +1879,7 @@ static WindowTab* ShowDocumentlessTab(MainWindow* win, Str fullPath, LoadReuse r
     win->currPageNo = 0;
     ClearTocBox(win);
     InvalidateFindForDocumentChange(win);
+    AnnotFilterTabChanged(win);
     UpdateWindowTitle(win);
     RebuildMenuBar(win);
     TabsUIOnTabsChanged(win);
@@ -2260,6 +2261,7 @@ static MainWindow* LoadDocumentFinish(MainWindow* win, Str fullPath, DocControll
     // win->ctrl points at the new one
     ClearTocBox(win);
     InvalidateFindForDocumentChange(win);
+    AnnotFilterTabChanged(win);
 
     // Never load settings from a preexisting state if the user doesn't wish to
     FileState* fs = nullptr;

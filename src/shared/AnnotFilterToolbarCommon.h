@@ -14,6 +14,7 @@ struct AnnotFilterToolbarBase {
 // implemented by each app
 void ShowAnnotFilterWindow(MainWindow* win);
 void HideAnnotFilterWindow(MainWindow* win);
+void ResetAnnotFilterList(MainWindow* win);
 
 WindowTab* FilterTab(AnnotFilterToolbarBase* f);
 void LoadAnnotations(AnnotFilterToolbarBase* f);
