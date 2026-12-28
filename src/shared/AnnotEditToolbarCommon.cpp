@@ -929,7 +929,8 @@ void CollectPriorityAnnotPages(WindowTab* tab, Annotation* extra, Vec<int>& page
         curr = 1;
     }
     AddAnnotPage(pages, curr, n);
-    AddAnnotPage(pages, dm->FirstVisiblePageNo(), n);
+    // The annotation window can follow a tab before its first layout (#6644).
+    // PageVisible safely returns false until the page info is ready.
     for (int i = 1; i <= n; i++) {
         if (dm->PageVisible(i)) {
             AddAnnotPage(pages, i, n);
