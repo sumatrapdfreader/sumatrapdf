@@ -1,21 +1,19 @@
 pdf: reinterpret identity-Latin ToUnicode as CP-1251 for Cyrillic Type1 fonts (#5873)
 
-Acrobat Distiller emits Type1 ToUnicode CMaps that identity-map
-0xC0-0xFF to U+00C0-U+00FF from Latin Encoding glyph names. Russian
-CP1251 Type1 faces (Literaturnaya, Academy, ...) put Cyrillic glyphs
-at those codes under the same names, so extraction produced mojibake.
-
-When Encoding names identity-map the high bytes and the font name or
-document title/author looks Cyrillic, drop ToUnicode and use
-Windows-1251.
+Acrobat Distiller sometimes derives ToUnicode from Latin glyph names
+even though a Type1 font uses Windows-1251. Require a Cyrillic hint
+and at least 32 identity mappings in 0xC0-0xFF. When ToUnicode exists,
+count only its mapped codes and keep it if it differs from the glyph
+names. This protects custom encodings such as FineReader's, where the
+unused high codes retain WinAnsi names.
 
 Fixes https://github.com/sumatrapdfreader/sumatrapdf/issues/5873
 ---
-diff --git a/source/pdf/pdf-unicode.c b/source/pdf/pdf-unicode.c
-index bbed290..6631cf3 100644
---- a/source/pdf/pdf-unicode.c
-+++ b/source/pdf/pdf-unicode.c
-@@ -157,6 +157,54 @@ unicode_from_coded_glyph_name(const char *name)
+diff --git a/source/pdf/pdf-font.c b/source/pdf/pdf-font.c
+index 30acc47118..6fece9e505 100644
+--- a/source/pdf/pdf-font.c
++++ b/source/pdf/pdf-font.c
+@@ -785,6 +785,94 @@ static int use_s22pdf_workaround(fz_context *ctx, pdf_obj *dict, pdf_obj *descri
  	return 0;
  }
  
@@ -67,44 +65,55 @@ index bbed290..6631cf3 100644
 +	return 0;
 +}
 +
- void
- pdf_load_to_unicode(fz_context *ctx, pdf_document *doc, pdf_font_desc *font,
- 	const char **strings, char *collection, pdf_obj *cmapstm)
-@@ -202,6 +250,7 @@ pdf_load_to_unicode(fz_context *ctx, pdf_document *doc, pdf_font_desc *font,
- 	if (strings)
- 	{
- 		/* TODO one-to-many mappings */
-+		int n_high = 0, n_id = 0;
- 
- 		font->cid_to_ucs = Memento_label(fz_malloc_array(ctx, 256, unsigned short), "cid_to_ucs");
- 		font->cid_to_ucs_len = 256;
-@@ -222,6 +271,29 @@ pdf_load_to_unicode(fz_context *ctx, pdf_document *doc, pdf_font_desc *font,
- 			}
- 			else
- 				font->cid_to_ucs[cpt] = FZ_REPLACEMENT_CHARACTER;
++/* Distiller copied Latin glyph names into ToUnicode for some CP1251
++ * Type 1 fonts (#5873). Unused WinAnsi codes can also look Latin in the
++ * encoding, so check the actual map before replacing it. */
++static void
++fix_type1_cp1251(fz_context *ctx, pdf_document *doc, pdf_font_desc *font)
++{
++	int c, ucs[PDF_MRANGE_CAP], n_identity = 0;
 +
-+			if (cpt >= 0xC0 && font->cid_to_ucs[cpt] != 0 &&
-+				font->cid_to_ucs[cpt] != FZ_REPLACEMENT_CHARACTER)
-+			{
-+				n_high++;
-+				if (font->cid_to_ucs[cpt] == cpt)
-+					n_id++;
-+			}
-+		}
-+
-+		/* Encoding names mapped 0xC0-0xFF to U+00C0-U+00FF. Distiller's
-+		 * ToUnicode does the same, which is wrong for CP1251 Type1 faces. */
-+		if (n_high >= 32 && n_id * 4 >= n_high * 3 &&
-+			pdf_simple_font_looks_cp1251(ctx, doc, font))
++	for (c = 0; c < 256; c++)
++	{
++		int u = font->cid_to_ucs[c];
++		if (font->to_unicode)
 +		{
-+			if (font->to_unicode)
-+			{
-+				font->size -= pdf_cmap_size(ctx, font->to_unicode);
-+				pdf_drop_cmap(ctx, font->to_unicode);
-+				font->to_unicode = NULL;
-+			}
-+			for (cpt = 0; cpt < 256; cpt++)
-+				font->cid_to_ucs[cpt] = fz_unicode_from_windows_1251[cpt];
++			int n = pdf_lookup_cmap_full(font->to_unicode, c, ucs);
++			if (!n)
++				continue;
++			if (n != 1 || ucs[0] != u)
++				return;
++		}
++		if (c >= 0xC0 && u != 0 && u != FZ_REPLACEMENT_CHARACTER)
++		{
++			if (u != c)
++				return;
++			n_identity++;
++		}
++	}
++	if (n_identity < 32 || !pdf_simple_font_looks_cp1251(ctx, doc, font))
++		return;
++
++	if (font->to_unicode)
++	{
++		font->size -= pdf_cmap_size(ctx, font->to_unicode);
++		pdf_drop_cmap(ctx, font->to_unicode);
++		font->to_unicode = NULL;
++	}
++	for (c = 0; c < 256; c++)
++		if (font->cid_to_ucs[c] == c)
++			font->cid_to_ucs[c] = fz_unicode_from_windows_1251[c];
++}
++
+ static pdf_font_desc *
+ pdf_load_simple_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj *fftype)
+ {
+@@ -1049,6 +1137,8 @@ pdf_load_simple_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj
+ 		fz_try(ctx)
+ 		{
+ 			pdf_load_to_unicode(ctx, doc, fontdesc, estrings, NULL, pdf_dict_get(ctx, dict, PDF_NAME(ToUnicode)));
++			if (pdf_name_eq(ctx, subtype, PDF_NAME(Type1)))
++				fix_type1_cp1251(ctx, doc, fontdesc);
  		}
- 	}
- 
+ 		fz_catch(ctx)
+ 		{

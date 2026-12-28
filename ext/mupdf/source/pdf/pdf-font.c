@@ -785,6 +785,94 @@ static int use_s22pdf_workaround(fz_context *ctx, pdf_obj *dict, pdf_obj *descri
 	return 0;
 }
 
+/* ASCII-only: fz_strncasecmp asserts on the UTF-8 in a CJK font name. */
+static int
+name_has_prefix(const char *s, const char *lower_prefix)
+{
+	for (; *lower_prefix; s++, lower_prefix++)
+		if (fz_tolower((unsigned char)*s) != *lower_prefix)
+			return 0;
+	return 1;
+}
+
+/* Distiller Type1 ToUnicode is often identity Latin-1 even for CP1251
+ * faces that reuse Latin Encoding names. Treat the font as CP1251 when
+ * the name is a known family / has a Cyrillic tag, or the document
+ * title/author is Cyrillic. (issue #5873) */
+static int
+pdf_simple_font_looks_cp1251(fz_context *ctx, pdf_document *doc, pdf_font_desc *font)
+{
+	const char *name = font->font ? fz_font_name(ctx, font->font) : "";
+	char buf[1024];
+	int i, k;
+	static const char *keys[] = { FZ_META_INFO_TITLE, FZ_META_INFO_AUTHOR, NULL };
+
+	if (strlen(name) > 7 && name[6] == '+')
+		name += 7;
+
+	if (name_has_prefix(name, "literaturnaya"))
+		return 1;
+	/* "Academy" / "Academy-Bold", but not "AcademyEngraved". */
+	if (name_has_prefix(name, "academy") && (name[7] == 0 || name[7] == '-'))
+		return 1;
+	for (i = 0; name[i]; i++)
+		if (name_has_prefix(name + i, "cyr") || name_has_prefix(name + i, "1251"))
+			return 1;
+
+	if (!doc)
+		return 0;
+	for (k = 0; keys[k]; k++)
+	{
+		if (pdf_lookup_metadata(ctx, doc, keys[k], buf, sizeof buf) <= 0)
+			continue;
+		/* UTF-8 Cyrillic (U+0400-U+047F) starts with D0/D1. */
+		for (i = 0; buf[i]; i++)
+			if ((unsigned char)buf[i] == 0xD0 || (unsigned char)buf[i] == 0xD1)
+				return 1;
+	}
+	return 0;
+}
+
+/* Distiller copied Latin glyph names into ToUnicode for some CP1251
+ * Type 1 fonts (#5873). Unused WinAnsi codes can also look Latin in the
+ * encoding, so check the actual map before replacing it. */
+static void
+fix_type1_cp1251(fz_context *ctx, pdf_document *doc, pdf_font_desc *font)
+{
+	int c, ucs[PDF_MRANGE_CAP], n_identity = 0;
+
+	for (c = 0; c < 256; c++)
+	{
+		int u = font->cid_to_ucs[c];
+		if (font->to_unicode)
+		{
+			int n = pdf_lookup_cmap_full(font->to_unicode, c, ucs);
+			if (!n)
+				continue;
+			if (n != 1 || ucs[0] != u)
+				return;
+		}
+		if (c >= 0xC0 && u != 0 && u != FZ_REPLACEMENT_CHARACTER)
+		{
+			if (u != c)
+				return;
+			n_identity++;
+		}
+	}
+	if (n_identity < 32 || !pdf_simple_font_looks_cp1251(ctx, doc, font))
+		return;
+
+	if (font->to_unicode)
+	{
+		font->size -= pdf_cmap_size(ctx, font->to_unicode);
+		pdf_drop_cmap(ctx, font->to_unicode);
+		font->to_unicode = NULL;
+	}
+	for (c = 0; c < 256; c++)
+		if (font->cid_to_ucs[c] == c)
+			font->cid_to_ucs[c] = fz_unicode_from_windows_1251[c];
+}
+
 static pdf_font_desc *
 pdf_load_simple_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj *fftype)
 {
@@ -1049,6 +1137,8 @@ pdf_load_simple_font(fz_context *ctx, pdf_document *doc, pdf_obj *dict, pdf_obj 
 		fz_try(ctx)
 		{
 			pdf_load_to_unicode(ctx, doc, fontdesc, estrings, NULL, pdf_dict_get(ctx, dict, PDF_NAME(ToUnicode)));
+			if (pdf_name_eq(ctx, subtype, PDF_NAME(Type1)))
+				fix_type1_cp1251(ctx, doc, fontdesc);
 		}
 		fz_catch(ctx)
 		{
