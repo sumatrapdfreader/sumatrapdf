@@ -77,38 +77,6 @@ function zlib_files()
   })
 end
 
-function zlib_ng_files()
-  files_in_dir("ext/zlib-ng", {
-    "adler32.c",
-    "chunkset.c",
-    "compare258.c",
-    "compress.c",
-    "crc32.c",
-    "crc32_comb.c",
-    "deflate.c",
-    "deflate_fast.c",
-    "deflate_medium.c",
-    "deflate_quick.c",
-    "deflate_slow.c",
-    "functable.c",
-    "gzlib.c",
-    "gzread.c",
-    "gzwrite.c",
-    "infback.c",
-    "inffast.c",
-    "inflate.c",
-    "inftrees.c",
-    "insert_string.c",
-    "trees.c",
-    "uncompr.c",
-    "zutil.c",
-  })
-
-  files_in_dir("ext/zlib-ng/arch/x86", {
-    "*.c",
-  })
-end
-
 -- x64 only: avx2 NASM SIMD + shared helpers. Not used for 32-bit (HAVE_ASM=0).
 -- SSE/AVX-512 *.asm omitted; x86/*_sumatra.h only wires avx2 symbols.
 function dav1d_x64_files()

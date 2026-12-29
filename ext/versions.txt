@@ -126,9 +126,9 @@ UnRAR           7.3.3
 zlib            1.4
   https://www.zlib.net/
 
-zlib-ng         2.0.6      2021-12-24
+zlib-ng         2.3.3      2026-02-03  (unused)
   https://github.com/zlib-ng/zlib-ng
-  https://github.com/zlib-ng/zlib-ng/tree/2.0.x
+  https://github.com/zlib-ng/zlib-ng/releases/tag/2.3.3
 
 extract         3f9aa0a4
   https://github.com/ArtifexSoftware/extract

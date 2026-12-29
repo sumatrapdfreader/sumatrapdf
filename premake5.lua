@@ -268,7 +268,6 @@ end
 
 -- add to a project that links zlib
 function links_zlib()
-  -- links { "zlib-ng" }
   links { "a-zlib" }
 end
 
@@ -281,7 +280,6 @@ end
 
 -- add to a project that needs to see zlib headers
 function uses_zlib()
-  --zlib_ng_defines()
   zlib_defines()
 end
 
