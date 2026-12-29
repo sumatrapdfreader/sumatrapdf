@@ -10,12 +10,12 @@ ddf157bc55ed6dec9541e4af796294d666cd0926 ext/a-bzip2/LICENSE
 47d0159c54096272b77029c94314b6b3f02bd996 ext/a-bzip2/bzip2.c
 f17363f5c505e7bebfcffcf965a8aae423e9ad70 ext/a-bzip2/bzlib.h
 f35690a2bd79e88bd308d08861ecdabab03920ff ext/a-bzip2/version.txt
-c9a03594c2efa70855c73d4971d3df31bcc1d8af ext/a-extract/extract.c
+416ac81270ca1ded814e67212cb35a3e4f6658f3 ext/a-extract/extract.c
 ecc0e201afed159b7b9a5e86b436467306de2c3c ext/a-extract/extract/alloc.h
 47d7884f0fd295f772979f653946a087482df1f4 ext/a-extract/extract/buffer.h
 da1117f9dbf1ce93670a9a3193204b4b08322e91 ext/a-extract/extract/extract.h
 eec74d451d4308339e6d76b8af8eda12b476d9ea ext/a-extract/memento.h
-62211f02b6fc572d71685838eda7b2bafef3189f ext/a-extract/version.txt
+f1882bd9516892c18a3995f9d7b4b90d7c4c870f ext/a-extract/version.txt
 68b724c4b6160a7a0d6d42880780f0008aeb4663 ext/a-freetype/LICENSE.TXT
 e3cdb20da9897a97e8b5493560c0cdbef5bd12b0 ext/a-freetype/docs/FTL.TXT
 dac7127c82749e3107b53530289e1cd548860868 ext/a-freetype/docs/GPLv2.TXT

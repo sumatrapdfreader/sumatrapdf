@@ -1099,8 +1099,6 @@ void extract_outf_verbose_set(int verbose);
 
 #endif
 
-#define DEBUG_WRITE_AS_PS
-
 typedef struct boxer_s boxer_t;
 
 typedef struct {
@@ -1271,6 +1269,8 @@ static int boxer_feed(boxer_t *boxer, rect_t *bbox)
 	return 0;
 }
 
+#ifdef DEBUG_WRITE_AS_PS
+
 static int
 compare_areas(const void *a_, const void *b_)
 {
@@ -1297,6 +1297,8 @@ static int boxer_results(boxer_t *boxer, rect_t **list)
 	*list = boxer->list->list;
 	return boxer->list->len;
 }
+
+#endif
 
 static void boxer_destroy(boxer_t *boxer)
 {
@@ -9492,10 +9494,7 @@ int extract_strdup(extract_alloc_t *alloc, const char *s, char **o_out)
 	return 0;
 }
 
-// When extract is compiled into the mupdf static lib, mupdf already provides
-// memento.obj. Skip this amalgamated memento.c body to avoid LNK4006.
 #ifndef EXTRACT_NO_OWN_MEMENTO
-
 #define MEMENTO_DETAILS
 
 #define MEMENTO_FREELIST_MAX_SINGLE_BLOCK (MEMENTO_FREELIST_MAX/4)
@@ -15284,6 +15283,7 @@ s_write_compressed(
 			outf("deflate() failed ze=%i", ze);
 			errno = EIO;
 			zip->errno_ = errno;
+            (void)deflateEnd(&zstream);
 			return -1;
 		}
 		{
@@ -15299,6 +15299,7 @@ s_write_compressed(
 				if (e == -1)    zip->errno_ = errno;
 				if (e ==  +1)   zip->eof = 1;
 				outf("extract_buffer_write() failed e=%i errno=%i", e, errno);
+                (void)deflateEnd(&zstream);
 				return e;
 			}
 		}

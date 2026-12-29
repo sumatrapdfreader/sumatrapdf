@@ -130,8 +130,9 @@ zlib-ng         2.0.6      2021-12-24
   https://github.com/zlib-ng/zlib-ng
   https://github.com/zlib-ng/zlib-ng/tree/2.0.x
 
-extract         trunk
+extract         3f9aa0a4
   https://github.com/ArtifexSoftware/extract
+  commit 3f9aa0a4d58d6ad3fc9bba27d7e25b3d0462776a
 
 dav1d           1.6.0      2026-12-22
   https://code.videolan.org/videolan/dav1d

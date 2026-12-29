@@ -1624,7 +1624,7 @@ const libs: Lib[] = [
     name: "extract",
     homepage: "https://github.com/ArtifexSoftware/extract",
     repo: "https://github.com/ArtifexSoftware/extract",
-    rev: "8750ac39c30a0d65119b426b5a491c5b8e8bf674",
+    rev: "3f9aa0a4d58d6ad3fc9bba27d7e25b3d0462776a",
     writes: "extract/*.h, memento.h, extract.c",
     generate: genExtract,
     compile: {
