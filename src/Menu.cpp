@@ -25,6 +25,7 @@
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
 #include "FileHistory.h"
 #include "Theme.h"
 #include "Annotation.h"
@@ -1056,6 +1057,8 @@ static void MenuUpdateStateForWindow(MainWindow* win) {
     MenuSetChecked(win->menu, CmdMeasure, win->measurementToolbar != nullptr);
     MenuSetChecked(win->menu, CmdToggleImages, ShowImageOutlines());
     MenuSetChecked(win->menu, CmdDebugShowFitContentArea, ShowFitContentArea());
+    MenuSetChecked(win->menu, CmdDebugToggleRenderInfo, IsRenderInfoWindowVisible());
+    MenuSetChecked(win->menu, CmdDebugToggleCacheInfo, IsCacheInfoWindowVisible());
     MenuSetEnabled(win->menu, CmdTabGroupSave, HasOpenedDocuments(win));
     MenuSetChecked(win->menu, CmdToggleFilePicker, gSettings && str::EqI(gSettings->filePicker, StrL("sumatrapdf")));
 }

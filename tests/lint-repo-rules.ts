@@ -74,6 +74,9 @@ function checkCpp(out: string[]): void {
     if (/\bShowTextInWindow(?:Dialog)?\(\s*(?:(?:win|nullptr)\s*,\s*)?StrL\("[A-Za-z]/.test(text)) {
       out.push(`${f}: translate the ShowTextInWindow title with Tr()`);
     }
+    if (f === "src/shared/RenderCache.cpp" && /->Create\(\s*StrL\("[A-Za-z]/.test(text)) {
+      out.push(`${f}: translate the DebugTextWnd title with Tr()`);
+    }
 
     const first = incs[0]!;
     if (incs.includes("gui/GpuiBridge.h") && first !== "gui/GpuiBridge.h") {

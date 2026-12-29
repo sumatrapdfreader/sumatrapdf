@@ -21,6 +21,7 @@
 #include "Cli.h"
 #include "SplitView.h"
 #include "ComparePdf.h"
+#include "TextViewWnd.h"
 
 // The tools link CommandAvailability and DisplayModel without a viewer
 // window. Split and comparison commands are unavailable, and no comparison
@@ -165,15 +166,12 @@ bool ShowTransparencyGrid() {
 void GetPrintersInfo(str::Builder&) {}
 
 void ShowTextInWindowDialog(Str, Str) {}
-void ShowTextInWindow(MainWindow*, Str, Str, const TextWindowOption*) {}
+void ShowTextInWindow(MainWindow*, Str, Str, const TextWindowOption*, TextViewKind) {}
 void SetTextViewWindowText(Str) {}
-bool IsTextViewWindowTitle(Str) {
+bool IsTextViewWindowVisible(TextViewKind) {
     return false;
 }
 void CloseTextViewWindow() {}
-bool IsTextViewWindowVisible() {
-    return false;
-}
 
 // Menu.cpp (step 6)
 int CmdIdFromVirtualZoom(float) {

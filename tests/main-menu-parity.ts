@@ -55,6 +55,16 @@ function checkStepOne(rows: Row[], checked: boolean): void {
   }
 }
 
+// #6811: Help uses the window titles, with a check mark while each window is open.
+function checkInfoWindows(rows: Row[], open: string) {
+  for (const title of ["Render Queue Info", "Cache Info"]) {
+    const item = rows.find((r) => r.title === title);
+    if (!item || item.disabled || item.checked !== (title === open)) {
+      throw new Error(`main-menu-parity: expected ${title} enabled, checked=${title === open}\n${dump(rows)}`);
+    }
+  }
+}
+
 function checkColumns(menu: Row[], selected: string) {
   const start = menu.findIndex((r) => r.title === "Columns");
   const items = menu
@@ -96,7 +106,9 @@ async function checkPdf(): Promise<void> {
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleFacingStepOne"]);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdSetColumns 6"]);
     await client.waitForRenderIdle();
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdDebugToggleRenderInfo"]);
     const rows = await menuRows(client, frame);
+    checkInfoWindows(rows, "Render Queue Info");
     checkStepOne(rows, true);
     if (
       rows.some((r) => ["Three Columns", "Four Columns", "Automatic Columns", "Configure View..."].includes(r.title))
@@ -125,7 +137,9 @@ async function checkComic(): Promise<void> {
   try {
     await client.request(ControlCommand.WaitRenderIdle, []);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleAutomaticColumns"]);
+    await client.request(ControlCommand.TestInvokeCommand, ["CmdDebugToggleCacheInfo"]);
     const rows = await menuRows(client, frame);
+    checkInfoWindows(rows, "Cache Info");
     checkColumns(rows, "Automatic");
     checkStepOne(rows, false);
     if (rows.some((r) => r.title === FIND_ANNOTATION)) {

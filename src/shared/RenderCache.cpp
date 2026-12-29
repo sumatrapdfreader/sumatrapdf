@@ -23,6 +23,7 @@
 
 #include "Settings.h"
 #include "AppSettings.h"
+#include "Translations.h"
 #include "Theme.h"
 #if !defined(SUMATRA_NG)
 #include "DarkMode.h"
@@ -2037,17 +2038,14 @@ bool IsRenderInfoWindowVisible() {
 
 #else
 
-constexpr Str kRenderInfoTitle = StrL("Render Queue Info");
-constexpr Str kCacheInfoTitle = StrL("Cache Info");
-
 void UpdateCacheInfo();
 
 bool IsRenderInfoWindowVisible() {
-    return IsTextViewWindowTitle(kRenderInfoTitle);
+    return IsTextViewWindowVisible(TextViewKind::RenderQueue);
 }
 
 bool IsCacheInfoWindowVisible() {
-    return IsTextViewWindowTitle(kCacheInfoTitle);
+    return IsTextViewWindowVisible(TextViewKind::Cache);
 }
 
 void ToggleRenderInfoWindow() {
@@ -2060,7 +2058,7 @@ void ToggleRenderInfoWindow() {
     if (gRenderCache) {
         gRenderCache->SerializeQueueState(s);
     }
-    ShowTextInWindow(nullptr, kRenderInfoTitle, ToStr(s));
+    ShowTextInWindow(nullptr, Tr("Render Queue Info"), ToStr(s), nullptr, TextViewKind::RenderQueue);
 }
 
 void ToggleCacheInfoWindow() {
@@ -2071,7 +2069,7 @@ void ToggleCacheInfoWindow() {
     }
     str::Builder s;
     SerializeCachedObjects(s);
-    ShowTextInWindow(nullptr, kCacheInfoTitle, ToStr(s));
+    ShowTextInWindow(nullptr, Tr("Cache Info"), ToStr(s), nullptr, TextViewKind::Cache);
     gOnCachedObjectsChanged = UpdateCacheInfo;
 }
 
@@ -2210,7 +2208,7 @@ static void CreateRenderInfoWindow() {
     wnd->closeOnEsc = gSettings->escToExit;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnRenderInfoClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnRenderInfoDestroy);
-    if (!wnd->Create(StrL("Render Queue Info"), 12)) {
+    if (!wnd->Create(Tr("Render Queue Info"), 12)) {
         delete wnd;
         return;
     }
@@ -2259,7 +2257,7 @@ static void CreateCacheInfoWindow() {
     wnd->closeOnEsc = gSettings->escToExit;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnCacheInfoClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnCacheInfoDestroy);
-    if (!wnd->Create(StrL("Cache Info"), 12)) {
+    if (!wnd->Create(Tr("Cache Info"), 12)) {
         delete wnd;
         return;
     }
@@ -2278,8 +2276,12 @@ void ToggleCacheInfoWindow() {
 
 #else
 
+template <TextViewKind kind>
 static void SetDebugTextOnUI(Str* s) {
-    SetTextViewWindowText(*s);
+    // A different text window may have opened since this update was posted.
+    if (IsTextViewWindowVisible(kind)) {
+        SetTextViewWindowText(*s);
+    }
     str::Free(*s);
     delete s;
 }
@@ -2290,7 +2292,7 @@ void RenderCache::UpdateRenderInfo() {
     }
     str::Builder s;
     SerializeQueueState(s);
-    uitask::Post(MkFunc0<Str>(SetDebugTextOnUI, new Str(str::Dup(ToStr(s)))), "RenderInfo");
+    uitask::Post(MkFunc0<Str>(SetDebugTextOnUI<TextViewKind::RenderQueue>, new Str(str::Dup(ToStr(s)))), "RenderInfo");
 }
 
 void UpdateCacheInfo() {
@@ -2299,7 +2301,7 @@ void UpdateCacheInfo() {
     }
     str::Builder s;
     SerializeCachedObjects(s);
-    uitask::Post(MkFunc0<Str>(SetDebugTextOnUI, new Str(str::Dup(ToStr(s)))), "CacheInfo");
+    uitask::Post(MkFunc0<Str>(SetDebugTextOnUI<TextViewKind::Cache>, new Str(str::Dup(ToStr(s)))), "CacheInfo");
 }
 
 #endif

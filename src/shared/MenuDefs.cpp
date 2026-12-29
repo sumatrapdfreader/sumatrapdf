@@ -934,11 +934,11 @@ MenuDef menuDefHelp[] = {
     {TrN("Request Feature"), CmdRequestFeature},
 #endif
     {
-        TrN("Toggle Render Queue Info"),
+        TrN("Render Queue Info"),
         CmdDebugToggleRenderInfo,
     },
     {
-        TrN("Toggle Cache Info"),
+        TrN("Cache Info"),
         CmdDebugToggleCacheInfo,
     },
     {

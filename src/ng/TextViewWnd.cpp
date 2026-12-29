@@ -6,6 +6,8 @@
 // window containing a read-only multi-line editor.
 
 #include "gui/GpuiBridge.h"
+#include "base/UITask.h"
+#include <atomic>
 
 #include "MainWindow.h"
 #include "gui/AppShell.h"
@@ -30,9 +32,8 @@ struct TextViewView {
 
 static gp::Entity<TextViewView> gTextViewView;
 static gp::Window* gTextViewWin = nullptr;
-static Str gTextViewTitle;
-// it shows Show Selected Text's text
-static bool gTextViewIsSelectedText = false;
+// Render threads can check the active view without touching the GPUI window.
+static std::atomic<TextViewKind> gTextViewKind{TextViewKind::Closed};
 
 enum class TextViewReset {
     KeepWindow,
@@ -43,8 +44,7 @@ static void ResetTextView(TextViewReset reset) {
     gp::Window* window = gTextViewWin;
     gp::App* app = window ? window->app : AppShellGetApp();
     gTextViewWin = nullptr;
-    gTextViewIsSelectedText = false;
-    str::FreePtr(&gTextViewTitle);
+    gTextViewKind = TextViewKind::Closed;
     if (reset == TextViewReset::CloseWindow && window && window->running) {
         gp::AppQuit(window);
     }
@@ -54,7 +54,7 @@ static void ResetTextView(TextViewReset reset) {
     gTextViewView = {};
 }
 
-bool IsTextViewWindowVisible() {
+static bool IsTextViewWindowVisible() {
     if (gTextViewWin && gTextViewWin->running) {
         return true;
     }
@@ -62,8 +62,8 @@ bool IsTextViewWindowVisible() {
     return false;
 }
 
-bool IsTextViewWindowTitle(Str title) {
-    return IsTextViewWindowVisible() && str::Eq(gTextViewTitle, title);
+bool IsTextViewWindowVisible(TextViewKind kind) {
+    return gTextViewKind == kind && (!uitask::IsMainUIThread() || IsTextViewWindowVisible());
 }
 
 void SetTextViewWindowText(Str text) {
@@ -124,7 +124,7 @@ void TextViewView::OnKey(TextViewView*, gp::Ctx* cx, const gp::KeyEvent* ev) {
     }
 }
 
-void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option) {
+void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option, TextViewKind kind) {
     if (win && !IsMainWindowValidAndNotClosing(win)) {
         return;
     }
@@ -154,7 +154,7 @@ void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOpti
         ResetTextView(TextViewReset::KeepWindow);
         return;
     }
-    gTextViewTitle = str::Dup(title);
+    gTextViewKind = kind;
     gp::WindowOnKey(gTextViewWin, gp::ListenTo(gTextViewView, &TextViewView::OnKey));
     logf("ShowTextInWindow: '%s', %d bytes\n", title, len(text));
 }
@@ -164,20 +164,18 @@ void ShowTextInWindowDialog(Str title, Str text) {
 }
 
 void ShowSelectedTextWindow(MainWindow* win, Str title, Str text) {
-    if (gTextViewIsSelectedText && IsTextViewWindowVisible()) {
+    if (IsTextViewWindowVisible(TextViewKind::SelectedText)) {
         SetTextViewWindowText(text);
         // the same window shows selected and recognized text
         gp::AppSetTitle(gTextViewWin, ToGpui(title));
-        str::ReplaceWithCopy(&gTextViewTitle, title);
         gp::WindowActivateInApp(gTextViewWin);
         return;
     }
-    ShowTextInWindow(win, title, text);
-    gTextViewIsSelectedText = gTextViewWin != nullptr;
+    ShowTextInWindow(win, title, text, nullptr, TextViewKind::SelectedText);
 }
 
 TempStr SelectedTextWindowTextTemp() {
-    if (!gTextViewIsSelectedText || !IsTextViewWindowVisible()) {
+    if (!IsTextViewWindowVisible(TextViewKind::SelectedText)) {
         return {};
     }
     TextViewView* view = gTextViewView.Get(gTextViewWin->app);

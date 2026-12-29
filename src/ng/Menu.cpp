@@ -22,6 +22,7 @@
 #include "base/GuessFileType.h"
 #include "EngineAll.h"
 #include "DisplayModel.h"
+#include "RenderCache.h"
 #include "PagePosition.h"
 #include "FileHistory.h"
 #include "Theme.h"
@@ -856,6 +857,14 @@ static void SetMenuChecks(MenuModel* menu, MainWindow* win) {
         }
         if (it.cmdId == CmdDebugShowFitContentArea) {
             it.checked = ShowFitContentArea();
+            continue;
+        }
+        if (it.cmdId == CmdDebugToggleRenderInfo) {
+            it.checked = IsRenderInfoWindowVisible();
+            continue;
+        }
+        if (it.cmdId == CmdDebugToggleCacheInfo) {
+            it.checked = IsCacheInfoWindowVisible();
             continue;
         }
         if (it.cmdId == CmdToggleAutomaticallyScroll) {

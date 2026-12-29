@@ -3,9 +3,17 @@
 
 struct MainWindow;
 
+enum class TextViewKind {
+    Closed,
+    Generic,
+    SelectedText,
+    RenderQueue,
+    Cache
+};
+
 // A top-level window with a read-only, scrollable multi-line text editor.
-void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option = nullptr);
+void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option = nullptr,
+                      TextViewKind kind = TextViewKind::Generic);
 void SetTextViewWindowText(Str text);
-bool IsTextViewWindowTitle(Str title);
+bool IsTextViewWindowVisible(TextViewKind kind);
 void CloseTextViewWindow();
-bool IsTextViewWindowVisible();

@@ -82,13 +82,13 @@ async function check(
   );
 }
 
-// #6811: the notification and checkbox were translated, but the window title stayed "Errors".
-async function checkErrorsTitle(pdf: string, lang: string, expected: string) {
+// #6811: the Errors and Help menu windows used hardcoded English titles.
+async function checkWindowTitles(pdf: string, lang: string, translations: Map<string, string>) {
   const dir = writeAppdata(`issue-6811-${lang}`, `UiLanguage = ${lang}`);
   const { client, proc, frame } = await launchControlled(["-appdata", dir, pdf]);
-  try {
-    await settled(client, true);
-    sendCommand(frame, cmdId("CmdShowErrors"));
+  async function check(cmd: string, title: string, visible = true) {
+    const expected = translations.get(title) || title;
+    sendCommand(frame, cmdId(cmd));
     await pollUntil(
       () => {
         const titles: string[] = [];
@@ -98,9 +98,20 @@ async function checkErrorsTitle(pdf: string, lang: string, expected: string) {
         });
         return titles;
       },
-      (titles) => titles.includes(expected),
-      { error: (titles) => `issue-6811: expected "${expected}", got ${JSON.stringify(titles)}` },
+      (titles) => (visible ? titles.includes(expected) : !titles.includes(expected) && !titles.includes(title)),
+      { error: (titles) => `issue-6811: "${expected}" visible=${visible}, got ${JSON.stringify(titles)}` },
     );
+  }
+  try {
+    await settled(client, true);
+    await check("CmdDebugToggleRenderInfo", "Render Queue Info");
+    await check("CmdDebugToggleRenderInfo", "Render Queue Info", false);
+    await check("CmdDebugToggleCacheInfo", "Cache Info");
+    // The active window must still close after its translated title changes.
+    if (lang === "cn") await client.request(ControlCommand.TestFindUiState, ["language-en"]);
+    await check("CmdDebugToggleCacheInfo", "Cache Info", false);
+    if (lang === "cn") await client.request(ControlCommand.TestFindUiState, ["language-cn"]);
+    await check("CmdShowErrors", "Errors");
   } finally {
     client.close();
     await killAndWait(proc);
@@ -128,9 +139,11 @@ export async function testit(): Promise<void> {
     }
     const { perLang } = parseTranslations(await catalog.text());
     for (const lang of ["cn", "fr"]) {
-      const title = perLang.get(lang)?.get("Errors");
-      if (!title || title === "Errors") throw new Error(`issue-6811: missing Errors translation for ${lang}`);
-      await checkErrorsTitle(broken, lang, title);
+      const translations = perLang.get(lang);
+      const title = translations?.get("Errors");
+      if (!translations || !title || title === "Errors")
+        throw new Error(`issue-6811: missing Errors translation for ${lang}`);
+      await checkWindowTitles(broken, lang, translations);
     }
   }
 }
