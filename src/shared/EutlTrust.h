@@ -25,6 +25,7 @@ bool EutlNeedsUpdate();
 TempStr EutlCacheInfoTemp();
 // cancel: set from another thread to stop it, leaving the cache as it was
 bool EutlUpdate(Str* errOut, AtomicBool* cancel = nullptr);
+void EutlStopUpdates();
 // called on the updating thread as each national list is fetched
 void EutlSetOnProgress(void (*fn)());
 // the running update's national lists: total is 0 before it knows, or when none runs

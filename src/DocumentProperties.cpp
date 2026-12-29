@@ -319,8 +319,7 @@ void PropertiesWnd::UpdateEutl(VirtMouseEvent*) {
     job->hwnd = hwnd;
     eutlJob = job;
     SyncEutlButton();
-    auto fn = MkFunc0<EutlUpdateJob>(EutlUpdateThread, job);
-    RunAsync(fn, StrL("EutlUpdate"));
+    StartEutlUpdateJob(job);
 }
 
 // the job finishes on its own: OnEutlUpdateDone() puts the button back
@@ -578,7 +577,7 @@ void ShowProperties(HWND parent, DocController* ctrl) {
         job->update = EutlNeedsUpdate();
         job->engine = engine;
         engine->AddRef();
-        RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, job), StrL("SigOnlineChecks"));
+        StartEutlUpdateJob(job);
     }
     GetPropsText(ctrl, wnd->propsText);
     AppendCertsText(wnd->propsText, wnd->certs);

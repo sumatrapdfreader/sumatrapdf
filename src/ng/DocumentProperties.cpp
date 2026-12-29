@@ -318,7 +318,7 @@ static void StartEutlUpdate() {
     auto* job = new EutlUpdateJob;
     job->win = gProps.win;
     gProps.eutlJob = job;
-    RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, job), StrL("EutlUpdate"));
+    StartEutlUpdateJob(job);
 }
 
 // the job finishes on its own: OnEutlUpdateDone() puts the button back
@@ -421,7 +421,7 @@ void ShowProperties(MainWindow* win, DocController* ctrl) {
             eutlJob->update = EutlNeedsUpdate();
             eutlJob->engine = engine;
             engine->AddRef();
-            RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, eutlJob), StrL("SigOnlineChecks"));
+            StartEutlUpdateJob(eutlJob);
         }
         if (gProps.certs) {
             StrVec labels;

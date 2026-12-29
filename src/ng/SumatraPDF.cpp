@@ -119,6 +119,7 @@
 #include "gui/Sidebar.h"
 #include "SignatureUICommon.h"
 #include "SignatureUI.h"
+#include "EutlTrust.h"
 #include "FileThumbnails.h"
 #include "HomePage.h"
 #include "ServerFiles.h"
@@ -4746,6 +4747,7 @@ void CloseWindow(MainWindow* win, bool quitIfLast) {
     bool lastWindow = len(gWindows) == 1;
     if (lastWindow && quitIfLast) {
         gAppQuitting = true;
+        StopThumbnailBatch();
     }
     if (!gDontSaveSettings && lastWindow) {
         ScheduleSaveSettings();
@@ -9268,6 +9270,8 @@ int GpuiMain(int argc, char** argv) {
 #endif
     StopUiHangDetector();
     StopOcrDiscovery();
+    StopThumbnailBatch();
+    EutlStopUpdates();
     SavePerfLog();
     UnregisterSettingsForFileChanges();
     ShutdownWin11Printing();

@@ -269,8 +269,15 @@ static bool IsXmlTslUrl(Str url) {
     return str::EndsWithI(url, StrL("xml")) || str::EndsWithI(url, StrL("xtsl"));
 }
 
+// set at exit: stops every update
+static AtomicBool gUpdatesStopped = false;
+
+void EutlStopUpdates() {
+    AtomicBoolSet(&gUpdatesStopped, true);
+}
+
 static bool IsCanceled(AtomicBool* cancel) {
-    return cancel && AtomicBoolGet(cancel);
+    return AtomicBoolGet(&gUpdatesStopped) || (cancel && AtomicBoolGet(cancel));
 }
 
 // Through a temp file, not HttpGet(): that stops at 1 MB and still says it
@@ -529,6 +536,9 @@ static bool FailUpdate(Str* errOut, Str msg) {
 }
 
 bool EutlUpdate(Str* errOut, AtomicBool* cancel) {
+    if (!cancel) {
+        cancel = &gUpdatesStopped;
+    }
     int gen = AtomicIntGet(&gUpdateGen);
     // not a plain Lock(): one waiting behind another update can still be canceled
     while (!gUpdateMu.TryLock()) {

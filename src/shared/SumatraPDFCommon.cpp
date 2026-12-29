@@ -4582,6 +4582,7 @@ bool AreThumbnailThreadsActive() {
 
 static void ThumbnailThreadStarted() {
     gThumbnailThreadsActive++;
+    AtomicIntInc(&gDangerousThreadCount);
 }
 
 static void ThumbnailThreadFinished() {
@@ -4603,6 +4604,7 @@ static void CreateThumbnailFromFileThread(CreateThumbnailFromFileData* d) {
     d->bmp = RenderFileThumbnail(d);
     auto fn = MkFunc0<CreateThumbnailFromFileData>(CreateThumbnailFromFileDone, d);
     uitask::Post(fn, "SetThumbnailFromFile");
+    AtomicIntDec(&gDangerousThreadCount);
 }
 
 // create a thumbnail by loading the file with a temporary engine
@@ -4643,6 +4645,11 @@ static AtomicInt gThumbnailBatchGen = 0;
 
 static bool IsThumbnailBatchStale(int gen) {
     return gen != 0 && gen != AtomicIntGet(&gThumbnailBatchGen);
+}
+
+// at exit: the batch stops after the file it's at
+void StopThumbnailBatch() {
+    AtomicIntInc(&gThumbnailBatchGen);
 }
 
 // The history entries, in the order the home page shows them. Only copies: the
@@ -4703,7 +4710,7 @@ static void DropCachedThumbnailFiles(RegenerateThumbnailsData* data) {
     }
     Vec<CreateThumbnailFromFileData*> missing;
     for (CreateThumbnailFromFileData* d : data->files) {
-        if (HasCachedThumbnail(d->filePath)) {
+        if (IsThumbnailBatchStale(data->gen) || HasCachedThumbnail(d->filePath)) {
             delete d;
         } else {
             VecAppend(missing, d);
@@ -4776,6 +4783,7 @@ static void RegenerateThumbnailsThread(RegenerateThumbnailsData* data) {
     uitask::Post(MkFunc0Void(RegenerateThumbnailsDone), "ThumbnailProgressDone");
     delete data;
     DestroyTempArena();
+    AtomicIntDec(&gDangerousThreadCount);
 }
 
 // a batch started here supersedes the one still running

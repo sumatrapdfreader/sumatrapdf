@@ -40,7 +40,7 @@ struct EutlUpdateJob {
     // set on the ui thread by the Cancel link, read by the downloads
     AtomicBool cancel = 0;
 };
-void EutlUpdateThread(EutlUpdateJob* job);
+void StartEutlUpdateJob(EutlUpdateJob* job);
 // implemented by each app
 void OnEutlUpdateDone(EutlUpdateJob* job);
 // on the ui thread, as an update fetches the national lists: refresh the label

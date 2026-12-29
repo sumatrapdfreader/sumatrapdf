@@ -792,7 +792,7 @@ void EutlUpdateCancel(EutlUpdateJob* job) {
     }
 }
 
-void EutlUpdateThread(EutlUpdateJob* job) {
+static void EutlUpdateThread(EutlUpdateJob* job) {
     EutlSetOnProgress(PostEutlProgress);
     Str err;
     if (job->update) {
@@ -809,6 +809,12 @@ void EutlUpdateThread(EutlUpdateJob* job) {
     str::Free(err);
     auto fn = MkFunc0<EutlUpdateJob>(OnEutlUpdateDone, job);
     uitask::Post(fn, "EutlUpdateDone");
+    AtomicIntDec(&gDangerousThreadCount);
+}
+
+void StartEutlUpdateJob(EutlUpdateJob* job) {
+    AtomicIntInc(&gDangerousThreadCount);
+    RunAsync(MkFunc0<EutlUpdateJob>(EutlUpdateThread, job), StrL("EutlUpdate"));
 }
 #endif
 

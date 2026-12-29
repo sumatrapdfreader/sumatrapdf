@@ -245,6 +245,7 @@ static void SigStatusThread(SigStatusJob* job) {
     }
     job->res = EngineMupdfCheckSignatures(job->engine, &trusted);
     uitask::Post(MkFunc0<SigStatusJob>(OnSigStatusDone, job), "SigStatusDone");
+    AtomicIntDec(&gDangerousThreadCount);
 }
 #endif
 
@@ -274,6 +275,7 @@ void CheckTabSignatures(WindowTab* tab) {
         }
     }
     engine->AddRef();
+    AtomicIntInc(&gDangerousThreadCount);
     RunAsync(MkFunc0<SigStatusJob>(SigStatusThread, job), StrL("SigStatus"));
 #else
     (void)tab;

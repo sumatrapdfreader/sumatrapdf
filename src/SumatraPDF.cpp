@@ -6121,6 +6121,7 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
     bool lastWindow = (1 == len(gWindows));
     if (lastWindow && quitIfLast) {
         gAppQuitting = true;
+        StopThumbnailBatch();
     }
     // if not the last window, save after the window is removed from gWindows
     // (so its now-closed state isn't re-saved); via defer so it also runs on the
@@ -18907,6 +18908,8 @@ ContinueOpenWindow:
 
 Exit:
     StopOcrDiscovery();
+    StopThumbnailBatch();
+    EutlStopUpdates();
     SavePerfLog();
     // logf("Exiting with exit code: %d\n", exitCode);
     UnregisterSettingsForFileChanges();

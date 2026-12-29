@@ -23,6 +23,7 @@ bool ThumbnailSizeMatchesType(Size sz);
 Size PngSizeFromData(Str data);
 void OnThumbnailsTypeChanged();
 void RegenerateMissingThumbnails();
+void StopThumbnailBatch();
 
 Pixmap* LoadThumbnail(FileState* fs);
 bool HasThumbnail(FileState* fs);
