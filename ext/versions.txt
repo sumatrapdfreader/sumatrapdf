@@ -54,9 +54,9 @@ freetype        2.15.0
 gumbo           ???
   https://github.com/ArtifexSoftware/thirdparty-gumbo-parser/tree/artifex
 
-harfbuzz        13.0.1
+harfbuzz        15.2.0
   https://harfbuzz.org
-  mupdf thirdparty submodule, commit c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb
+  tag 15.2.0, commit ed51d202cfd0c29372d3ee056eb0dc715688a410
   amalgamated into ext/a-harfbuzz by cmd/amalgam.ts -harfbuzz, see ext/a-harfbuzz/version.txt
 
 jbig2dec        0.20

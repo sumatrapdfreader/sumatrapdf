@@ -33,8 +33,6 @@
 #ifndef HB_COMMON_H
 #define HB_COMMON_H
 
-#include "hb-rename.h"
-
 #ifndef HB_EXTERN
 #define HB_EXTERN extern
 #endif
@@ -95,6 +93,25 @@ HB_BEGIN_DECLS
  *
  **/
 typedef int hb_bool_t;
+
+/**
+ * HB_BUDGET_DEFAULT:
+ *
+ * Use the implementation's finite default work budget.
+ *
+ * Since: 14.5.0
+ **/
+#define HB_BUDGET_DEFAULT ((int64_t) (-0x7FFFFFFFFFFFFFFF - 1))
+
+/**
+ * HB_BUDGET_UNLIMITED:
+ *
+ * Use an effectively unlimited work budget. Structural safety limits remain
+ * active.
+ *
+ * Since: 14.5.0
+ **/
+#define HB_BUDGET_UNLIMITED ((int64_t) 0x7FFFFFFFFFFFFFFF)
 
 /**
  * hb_codepoint_t:
@@ -481,19 +498,19 @@ typedef uint32_t hb_color_t;
 
 HB_EXTERN uint8_t
 hb_color_get_alpha (hb_color_t color);
-#define hb_color_get_alpha_macro(color)	((color) & 0xFF)
+#define hb_color_get_alpha(color)	((color) & 0xFF)
 
 HB_EXTERN uint8_t
 hb_color_get_red (hb_color_t color);
-#define hb_color_get_red_macro(color)		(((color) >> 8) & 0xFF)
+#define hb_color_get_red(color)		(((color) >> 8) & 0xFF)
 
 HB_EXTERN uint8_t
 hb_color_get_green (hb_color_t color);
-#define hb_color_get_green_macro(color)	(((color) >> 16) & 0xFF)
+#define hb_color_get_green(color)	(((color) >> 16) & 0xFF)
 
 HB_EXTERN uint8_t
 hb_color_get_blue (hb_color_t color);
-#define hb_color_get_blue_macro(color)	(((color) >> 24) & 0xFF)
+#define hb_color_get_blue(color)	(((color) >> 24) & 0xFF)
 
 /**
  * hb_glyph_extents_t:

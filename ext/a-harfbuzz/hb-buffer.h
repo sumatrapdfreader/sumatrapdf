@@ -168,7 +168,7 @@ typedef enum { /*< flags >*/
 HB_EXTERN hb_glyph_flags_t
 hb_glyph_info_get_glyph_flags (const hb_glyph_info_t *info);
 
-#define hb_glyph_info_get_glyph_flags_macro(info) \
+#define hb_glyph_info_get_glyph_flags(info) \
 	((hb_glyph_flags_t) ((unsigned int) (info)->mask & HB_GLYPH_FLAG_DEFINED))
 
 
@@ -768,6 +768,21 @@ hb_buffer_deserialize_unicode (hb_buffer_t *buffer,
 			       int buf_len,
 			       const char **end_ptr,
 			       hb_buffer_serialize_format_t format);
+
+HB_EXTERN hb_bool_t
+hb_buffer_deserialize_glyphs2 (hb_buffer_t *buffer,
+			       const char *buf,
+			       int buf_len,
+			       unsigned int *buf_consumed,
+			       hb_font_t *font,
+			       hb_buffer_serialize_format_t format);
+
+HB_EXTERN hb_bool_t
+hb_buffer_deserialize_unicode2 (hb_buffer_t *buffer,
+				const char *buf,
+				int buf_len,
+				unsigned int *buf_consumed,
+				hb_buffer_serialize_format_t format);
 
 
 

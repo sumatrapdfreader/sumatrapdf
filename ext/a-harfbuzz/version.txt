@@ -1,6 +1,6 @@
 project_homepage: https://harfbuzz.org/
 repo_url: https://github.com/ArtifexSoftware/thirdparty-harfbuzz
-revision: c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb
-commit_sha1: c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb
+revision: 15.2.0
+commit_sha1: ed51d202cfd0c29372d3ee056eb0dc715688a410
 github_url: https://github.com/ArtifexSoftware/thirdparty-harfbuzz
-github_commit_url: https://github.com/ArtifexSoftware/thirdparty-harfbuzz/commit/c28ba35a1e6dc4b6b32e2b1d11fd2a408f6c86bb
+github_commit_url: https://github.com/ArtifexSoftware/thirdparty-harfbuzz/commit/ed51d202cfd0c29372d3ee056eb0dc715688a410

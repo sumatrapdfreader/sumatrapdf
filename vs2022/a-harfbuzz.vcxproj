@@ -1158,6 +1158,7 @@
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-cff1-std-str.hh" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-color.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-deprecated.h" />
+    <ClInclude Include="..\ext\a-harfbuzz\hb-ot-fetch.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-font.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-layout.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-math.h" />
@@ -1170,12 +1171,12 @@
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot-var.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-ot.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-paint.h" />
-    <ClInclude Include="..\ext\a-harfbuzz\hb-rename.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-script-list.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-set.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-shape-plan.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-shape.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-style.h" />
+    <ClInclude Include="..\ext\a-harfbuzz\hb-subset-depend.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-subset-serialize.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-subset.h" />
     <ClInclude Include="..\ext\a-harfbuzz\hb-unicode.h" />
