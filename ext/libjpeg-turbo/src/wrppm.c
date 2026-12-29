@@ -100,7 +100,7 @@ static INLINE boolean is_big_endian(void)
  * output buffer is physically the same as the fwrite buffer.
  */
 
-#ifndef DJPEG_MULTILINE
+#ifndef DJPEG_SCANLINES
 
 METHODDEF(void)
 put_pixel_rows(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
@@ -130,7 +130,7 @@ copy_pixel_rows(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
   register _JSAMPROW ptr;
   register JDIMENSION row = 0, col;
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = dest->pub._buffer[row];
@@ -139,7 +139,7 @@ copy_pixel_rows(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
       PUTPPMSAMPLE(bufferptr, *ptr++);
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -161,7 +161,7 @@ put_rgb(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo, JDIMENSION rows_supplied)
   register int bindex = rgb_blue[cinfo->out_color_space];
   register int ps = rgb_pixelsize[cinfo->out_color_space];
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = dest->pub._buffer[row];
@@ -173,7 +173,7 @@ put_rgb(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo, JDIMENSION rows_supplied)
       ptr += ps;
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -195,7 +195,7 @@ put_rgb565(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
   register JDIMENSION row = 0, col;
   boolean big_endian = is_big_endian();
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = (unsigned short *)dest->pub._buffer[row];
@@ -214,7 +214,7 @@ put_rgb565(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
       ptr++;
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -235,7 +235,7 @@ put_cmyk(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
   register _JSAMPROW ptr;
   register JDIMENSION row = 0, col;
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = dest->pub._buffer[row];
@@ -248,7 +248,7 @@ put_cmyk(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
       PUTPPMSAMPLE(bufferptr, b);
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -275,7 +275,7 @@ put_demapped_rgb(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
     ((_JSAMPARRAY)cinfo->colormap)[rgb_blue[cinfo->out_color_space]];
   register JDIMENSION row = 0, col;
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = dest->pub._buffer[row];
@@ -287,7 +287,7 @@ put_demapped_rgb(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
       PUTPPMSAMPLE(bufferptr, color_map2[pixval]);
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -303,7 +303,7 @@ put_demapped_gray(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
   register _JSAMPROW color_map = ((_JSAMPARRAY)cinfo->colormap)[0];
   register JDIMENSION row = 0, col;
 
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   for (row = 0; row < MIN(dest->pub.buffer_height, rows_supplied); row++) {
 #endif
     ptr = dest->pub._buffer[row];
@@ -312,7 +312,7 @@ put_demapped_gray(j_decompress_ptr cinfo, djpeg_dest_ptr dinfo,
       PUTPPMSAMPLE(bufferptr, color_map[*ptr++]);
     }
     fwrite(dest->iobuffer, 1, dest->buffer_width, dest->pub.output_file);
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
   }
 #endif
 }
@@ -436,7 +436,7 @@ _jinit_write_ppm(j_decompress_ptr cinfo)
   dest->iobuffer = (char *)(*cinfo->mem->alloc_small)
     ((j_common_ptr)cinfo, JPOOL_IMAGE, dest->buffer_width);
 
-#if BITS_IN_JSAMPLE == 8 && !defined(DJPEG_MULTILINE)
+#if BITS_IN_JSAMPLE == 8 && !defined(DJPEG_SCANLINES)
   if (cinfo->quantize_colors ||
       (cinfo->out_color_space != JCS_EXT_RGB &&
 #if RGB_RED == 0 && RGB_GREEN == 1 && RGB_BLUE == 2 && RGB_PIXELSIZE == 3
@@ -449,20 +449,23 @@ _jinit_write_ppm(j_decompress_ptr cinfo)
      * that's separate from the physical I/O buffer.  We also need a
      * separate buffer if pixel format translation must take place.
      */
-#if BITS_IN_JSAMPLE == 8 && defined(DJPEG_MULTILINE)
+#if defined(DJPEG_SCANLINES)
     /* Allocate the sample array manually to ensure that the rows are
      * contiguous in memory, which further exercises esoteric code paths in the
      * library.
      */
     JDIMENSION row_width = cinfo->output_width * cinfo->output_components;
-    dest->pub._buffer = (JSAMPARRAY)(*cinfo->mem->alloc_small)
-      ((j_common_ptr)cinfo, JPOOL_IMAGE, 4 * sizeof(JSAMPROW));
-    dest->pub._buffer[0] = (JSAMPROW)(*cinfo->mem->alloc_small)
-      ((j_common_ptr)cinfo, JPOOL_IMAGE, row_width * 4);
+    dest->pub._buffer = (_JSAMPARRAY)(*cinfo->mem->alloc_small)
+      ((j_common_ptr)cinfo, JPOOL_IMAGE, DJPEG_SCANLINES * sizeof(_JSAMPROW));
+    dest->pub._buffer[0] = (_JSAMPROW)(*cinfo->mem->alloc_small)
+      ((j_common_ptr)cinfo, JPOOL_IMAGE,
+       row_width * DJPEG_SCANLINES * sizeof(_JSAMPLE));
     dest->pub._buffer[1] = dest->pub._buffer[0] + row_width;
+#if DJPEG_SCANLINES == 4
     dest->pub._buffer[2] = dest->pub._buffer[1] + row_width;
     dest->pub._buffer[3] = dest->pub._buffer[2] + row_width;
-    dest->pub.buffer_height = 4;
+#endif
+    dest->pub.buffer_height = DJPEG_SCANLINES;
 #else
     dest->pub._buffer = (_JSAMPARRAY)(*cinfo->mem->alloc_sarray)
       ((j_common_ptr)cinfo, JPOOL_IMAGE,
@@ -485,7 +488,7 @@ _jinit_write_ppm(j_decompress_ptr cinfo)
     else
       dest->pub.put_pixel_rows = put_demapped_rgb;
   }
-#if BITS_IN_JSAMPLE == 8 && !defined(DJPEG_MULTILINE)
+#if BITS_IN_JSAMPLE == 8 && !defined(DJPEG_SCANLINES)
   else {
     /* We will fwrite() directly from decompressor output buffer. */
     /* Synthesize a _JSAMPARRAY pointer structure */

@@ -4,7 +4,7 @@
  * This file was part of the Independent JPEG Group's software:
  * Copyright (C) 1994-1996, Thomas G. Lane.
  * libjpeg-turbo Modifications:
- * Copyright (C) 2022-2024, D. R. Commander.
+ * Copyright (C) 2022-2024, 2026, D. R. Commander.
  * For conditions of distribution and use, see the accompanying README.ijg
  * file.
  *
@@ -237,7 +237,7 @@ post_process_2pass(j_decompress_ptr cinfo, _JSAMPIMAGE input_buf,
   if (num_rows > max_rows)
     num_rows = max_rows;
   /* We have to check bottom of image here, can't depend on upsampler. */
-  max_rows = cinfo->output_height - post->starting_row;
+  max_rows = cinfo->output_height - (post->starting_row + post->next_row);
   if (num_rows > max_rows)
     num_rows = max_rows;
 

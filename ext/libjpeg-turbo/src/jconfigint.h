@@ -34,7 +34,7 @@
 #define PACKAGE_NAME  "libjpeg-turbo"
 
 /* Version number of package */
-#define VERSION  "3.2.1"
+#define VERSION  "3.2.2"
 
 /* The size of `size_t', as computed by sizeof. */
 #ifdef _WIN64

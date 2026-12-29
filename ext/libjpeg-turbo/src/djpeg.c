@@ -809,7 +809,7 @@ main(int argc, char **argv)
       /* Process data */
       while (cinfo.output_scanline < skip_start) {
         JDIMENSION max_lines = dest_mgr->buffer_height;
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
         max_lines = MIN(max_lines, skip_start - cinfo.output_scanline);
 #endif
         num_scanlines = jpeg_read_scanlines(&cinfo, dest_mgr->buffer,
@@ -831,7 +831,7 @@ main(int argc, char **argv)
       /* Process data */
       while (cinfo.output_scanline < skip_start) {
         JDIMENSION max_lines = dest_mgr->buffer_height;
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
         max_lines = MIN(max_lines, skip_start - cinfo.output_scanline);
 #endif
         num_scanlines = jpeg12_read_scanlines(&cinfo, dest_mgr->buffer12,
@@ -894,7 +894,7 @@ main(int argc, char **argv)
       }
       while (cinfo.output_scanline < crop_y + crop_height) {
         JDIMENSION max_lines = dest_mgr->buffer_height;
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
         max_lines = MIN(max_lines,
                         crop_y + crop_height - cinfo.output_scanline);
 #endif
@@ -919,7 +919,7 @@ main(int argc, char **argv)
       }
       while (cinfo.output_scanline < crop_y + crop_height) {
         JDIMENSION max_lines = dest_mgr->buffer_height;
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
         max_lines = MIN(max_lines,
                         crop_y + crop_height - cinfo.output_scanline);
 #endif

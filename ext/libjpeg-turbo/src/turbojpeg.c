@@ -45,6 +45,7 @@
 #include "tjutil.h"
 #include "transupp.h"
 #include "jpegapicomp.h"
+#include "jconfigint.h"
 #include "cdjpeg.h"
 
 #undef tj3Init
@@ -264,6 +265,7 @@ static int cs2pf[JPEG_NUMCS] = {
   SNPRINTF(this->errStr, JMSG_LENGTH_MAX, "%s(): %s\n%s", FUNCTION_NAME, m, \
            strerrorBuf); \
   this->isInstanceError = TRUE; \
+  this->jerr.warning = FALSE; \
   SNPRINTF(errStr, JMSG_LENGTH_MAX, "%s(): %s\n%s", FUNCTION_NAME, m, \
            strerrorBuf); \
   retval = -1;  goto bailout; \
@@ -273,6 +275,7 @@ static int cs2pf[JPEG_NUMCS] = {
   SNPRINTF(this->errStr, JMSG_LENGTH_MAX, "%s(): %s\n%s", FUNCTION_NAME, m, \
            strerror(errno)); \
   this->isInstanceError = TRUE; \
+  this->jerr.warning = FALSE; \
   SNPRINTF(errStr, JMSG_LENGTH_MAX, "%s(): %s\n%s", FUNCTION_NAME, m, \
            strerror(errno)); \
   retval = -1;  goto bailout; \
@@ -280,13 +283,16 @@ static int cs2pf[JPEG_NUMCS] = {
 #endif
 #define THROWRV(m, rv) { \
   SNPRINTF(this->errStr, JMSG_LENGTH_MAX, "%s(): %s", FUNCTION_NAME, m); \
-  this->isInstanceError = TRUE;  THROWG(m, rv) \
+  this->isInstanceError = TRUE; \
+  this->jerr.warning = FALSE; \
+  THROWG(m, rv) \
 }
 #define THROW(m)  THROWRV(m, -1)
 #define THROWI(format, val1, val2) { \
   SNPRINTF(this->errStr, JMSG_LENGTH_MAX, "%s(): " format, FUNCTION_NAME, \
            val1, val2); \
   this->isInstanceError = TRUE; \
+  this->jerr.warning = FALSE; \
   SNPRINTF(errStr, JMSG_LENGTH_MAX, "%s(): " format, FUNCTION_NAME, val1, \
            val2); \
   retval = -1;  goto bailout; \
@@ -709,10 +715,9 @@ DLLEXPORT char *tj3GetErrorStr(tjhandle handle)
 {
   tjinstance *this = (tjinstance *)handle;
 
-  if (this && this->isInstanceError) {
-    this->isInstanceError = FALSE;
+  if (this && this->isInstanceError)
     return this->errStr;
-  } else
+  else
     return errStr;
 }
 
@@ -1009,8 +1014,8 @@ DLLEXPORT size_t tj3JPEGBufSize(int width, int height, int jpegSubsamp)
   chromasf = jpegSubsamp == TJSAMP_GRAY ? 0 : 4 * 64 / (mcuw * mcuh);
   retval = (unsigned long long)PAD(width, mcuw) * PAD(height, mcuh) *
            (2ULL + chromasf) + 2048ULL;
-#if ULLONG_MAX > ULONG_MAX
-  if (retval > (unsigned long long)((unsigned long)-1))
+#if SIZEOF_SIZE_T != 8
+  if (retval > (unsigned long long)((size_t)-1))
     THROWG("Image is too large", 0);
 #endif
 
@@ -1022,12 +1027,16 @@ bailout:
 DLLEXPORT unsigned long tjBufSize(int width, int height, int jpegSubsamp)
 {
   static const char FUNCTION_NAME[] = "tjBufSize";
-  size_t retval;
+  unsigned long long retval;
 
   if (jpegSubsamp < 0)
     THROWG("Invalid argument", 0);
 
   retval = tj3JPEGBufSize(width, height, jpegSubsamp);
+#if ULLONG_MAX > ULONG_MAX
+  if (retval > (unsigned long long)((unsigned long)-1))
+    THROWG("Image is too large", 0);
+#endif
 
 bailout:
   return (retval == 0) ? (unsigned long)-1 : (unsigned long)retval;
@@ -1077,8 +1086,8 @@ DLLEXPORT size_t tj3YUVBufSize(int width, int align, int height, int subsamp)
     if (pw == 0 || ph == 0) return 0;
     else retval += stride * ph;
   }
-#if ULLONG_MAX > ULONG_MAX
-  if (retval > (unsigned long long)((unsigned long)-1))
+#if SIZEOF_SIZE_T != 8
+  if (retval > (unsigned long long)((size_t)-1))
     THROWG("Image is too large", 0);
 #endif
 
@@ -1090,7 +1099,15 @@ bailout:
 DLLEXPORT unsigned long tjBufSizeYUV2(int width, int align, int height,
                                       int subsamp)
 {
-  size_t retval = tj3YUVBufSize(width, align, height, subsamp);
+  unsigned long long retval = tj3YUVBufSize(width, align, height, subsamp);
+#if ULLONG_MAX > ULONG_MAX
+  static const char FUNCTION_NAME[] = "tjBufSizeYUV2";
+
+  if (retval > (unsigned long long)((unsigned long)-1))
+    THROWG("Image is too large", 0);
+
+bailout:
+#endif
   return (retval == 0) ? (unsigned long)-1 : (unsigned long)retval;
 }
 
@@ -1126,8 +1143,8 @@ DLLEXPORT size_t tj3YUVPlaneSize(int componentID, int width, int stride,
   else stride = abs(stride);
 
   retval = (unsigned long long)stride * (ph - 1) + pw;
-#if ULLONG_MAX > ULONG_MAX
-  if (retval > (unsigned long long)((unsigned long)-1))
+#if SIZEOF_SIZE_T != 8
+  if (retval > (unsigned long long)((size_t)-1))
     THROWG("Image is too large", 0);
 #endif
 
@@ -1139,8 +1156,17 @@ bailout:
 DLLEXPORT unsigned long tjPlaneSizeYUV(int componentID, int width, int stride,
                                        int height, int subsamp)
 {
-  size_t retval = tj3YUVPlaneSize(componentID, width, stride, height, subsamp);
-  return (retval == 0) ? -1 : (unsigned long)retval;
+  unsigned long long retval =
+    tj3YUVPlaneSize(componentID, width, stride, height, subsamp);
+#if ULLONG_MAX > ULONG_MAX
+  static const char FUNCTION_NAME[] = "tjPlaneSizeYUV";
+
+  if (retval > (unsigned long long)((unsigned long)-1))
+    THROWG("Image is too large", 0);
+
+bailout:
+#endif
+  return (retval == 0) ? (unsigned long)-1 : (unsigned long)retval;
 }
 
 
@@ -2289,7 +2315,7 @@ DLLEXPORT int tj3DecompressToYUVPlanes8(tjhandle handle,
   static const char FUNCTION_NAME[] = "tj3DecompressToYUVPlanes8";
   int i, row, retval = 0;
   int pw[MAX_COMPONENTS], ph[MAX_COMPONENTS], iw[MAX_COMPONENTS],
-    tmpbufsize = 0, usetmpbuf = 0, th[MAX_COMPONENTS];
+    ih[MAX_COMPONENTS], tmpbufsize = 0, usetmpbuf = 0, th[MAX_COMPONENTS];
   JSAMPLE *_tmpbuf = NULL, *ptr;
   JSAMPROW *outbuf[MAX_COMPONENTS], *tmpbuf[MAX_COMPONENTS];
   int dctsize;
@@ -2345,15 +2371,14 @@ DLLEXPORT int tj3DecompressToYUVPlanes8(tjhandle handle,
 
   for (i = 0; i < dinfo->num_components; i++) {
     jpeg_component_info *compptr = &dinfo->comp_info[i];
-    int ih;
 
     iw[i] = compptr->width_in_blocks * dctsize;
-    ih = compptr->height_in_blocks * dctsize;
+    ih[i] = compptr->height_in_blocks * dctsize;
     pw[i] = tj3YUVPlaneWidth(i, dinfo->output_width, this->subsamp);
     if (strides && strides[i] != 0 && strides[i] < pw[i])
       THROW("Invalid argument");
     ph[i] = tj3YUVPlaneHeight(i, dinfo->output_height, this->subsamp);
-    if (iw[i] != pw[i] || ih != ph[i]) usetmpbuf = 1;
+    if (iw[i] != pw[i] || ih[i] != ph[i]) usetmpbuf = 1;
     th[i] = compptr->v_samp_factor * dctsize;
     tmpbufsize += iw[i] * th[i];
     if ((outbuf[i] = (JSAMPROW *)malloc(sizeof(JSAMPROW) * ph[i])) == NULL)
@@ -2431,9 +2456,28 @@ DLLEXPORT int tj3DecompressToYUVPlanes8(tjhandle handle,
       int j;
 
       for (i = 0; i < dinfo->num_components; i++) {
-        for (j = 0; j < MIN(th[i], ph[i] - crow[i]); j++) {
-          memcpy(outbuf[i][crow[i] + j], tmpbuf[i][j], pw[i]);
+        /* With very narrow or short JPEG images, certain scaling factor and
+           sampling factor combinations may cause the "external" luminance
+           plane width/height (which is padded to the nearest multiple of the
+           horizontal/vertical sampling factor, per digital video format
+           conventions) to exceed the "internal" luminance plane width/height
+           (which is padded to the nearest multiple of the scaled DCT block
+           size.)  In such cases, we copy only the components initialized by
+           jpeg_read_raw_data() and set each unused/uninitialized component (in
+           the padding) to the value of the nearest initialized component.  (It
+           would also be correct to leave those components uninitialized, since
+           their values are undefined.) */
+        int rows_to_copy = MIN(th[i], MIN(ph[i], ih[i]) - crow[i]);
+        int output_rows = MIN(th[i], ph[i] - crow[i]);
+
+        for (j = 0; j < rows_to_copy; j++) {
+          memcpy(outbuf[i][crow[i] + j], tmpbuf[i][j], MIN(pw[i], iw[i]));
+          if (pw[i] > iw[i])
+            memset(&outbuf[i][crow[i] + j][iw[i]], tmpbuf[i][j][iw[i] - 1],
+                   pw[i] - iw[i]);
         }
+        for (j = rows_to_copy; j < output_rows; j++)
+          memcpy(outbuf[i][crow[i] + j], outbuf[i][rows_to_copy - 1], pw[i]);
       }
     }
   }
@@ -3015,9 +3059,12 @@ DLLEXPORT size_t tj3TransformBufSize(tjhandle handle,
 
   if ((this->saveMarkers == 2 || this->saveMarkers == 4) &&
       !(transform->options & TJXOPT_COPYNONE))
-    retval += (this->decompICCSize ? this->decompICCSize + 18 : 0);
+    retval += (this->decompICCSize ?
+               this->decompICCSize +
+               18 * jdiv_round_up(this->decompICCSize, 65519L) : 0);
   else
-    retval += (this->iccSize ? this->iccSize + 18 : 0);
+    retval += (this->iccSize ?
+               this->iccSize + 18 * jdiv_round_up(this->iccSize, 65519L) : 0);
 
   if ((this->saveMarkers == 2 || this->saveMarkers == 3) &&
       !(transform->options & TJXOPT_COPYNONE))

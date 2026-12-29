@@ -2,7 +2,7 @@
  * jcicc.c
  *
  * Copyright (C) 1997-1998, Thomas G. Lane, Todd Newman.
- * Copyright (C) 2017, D. R. Commander.
+ * Copyright (C) 2017, 2026, D. R. Commander.
  * For conditions of distribution and use, see the accompanying README.ijg
  * file.
  *
@@ -34,7 +34,9 @@
 
 #define ICC_MARKER  (JPEG_APP0 + 2)     /* JPEG marker code for ICC */
 #define ICC_OVERHEAD_LEN  14            /* size of non-profile data in APP2 */
-#define MAX_BYTES_IN_MARKER  65533      /* maximum data len of a JPEG marker */
+#define MAX_BYTES_IN_MARKER  65533      /* maximum data len of a JPEG marker
+                                           (maximum value of 2-byte length
+                                           field - size of length field) */
 #define MAX_DATA_BYTES_IN_MARKER  (MAX_BYTES_IN_MARKER - ICC_OVERHEAD_LEN)
 
 
@@ -62,6 +64,14 @@ jpeg_write_icc_profile(j_compress_ptr cinfo, const JOCTET *icc_data_ptr,
   num_markers = icc_data_len / MAX_DATA_BYTES_IN_MARKER;
   if (num_markers * MAX_DATA_BYTES_IN_MARKER != icc_data_len)
     num_markers++;
+  /* A single APP2 marker segment can store MAX_BYTES_IN_MARKER -
+   * ICC_OVERHEAD_LEN = 65,519 bytes of ICC profile data, so ICC profiles
+   * larger than 65,519 bytes are split into multiple segments ("chunks.")  The
+   * number of chunks is stored in a single byte, so it cannot exceed 255.
+   * Thus, the maximum ICC profile size is 65,519 * 255 = 16,707,345 bytes.
+   */
+  if (num_markers > 255)
+    ERREXIT(cinfo, JERR_BAD_LENGTH);
 
   while (icc_data_len > 0) {
     /* length of profile to put in this marker */

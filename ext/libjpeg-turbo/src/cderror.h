@@ -76,6 +76,7 @@ JMESSAGE(JERR_PNG_BADDEPTH,
          "Only 8- and 16-bit-per-channel PNG files are supported")
 JMESSAGE(JERR_PNG_COLORSPACE,
          "PNG output must be grayscale, truecolor, or indexed-color")
+JMESSAGE(JERR_PNG_INTERLACED, "Sorry, interlaced PNGs not yet supported")
 JMESSAGE(JERR_PNG_LIBSPNG, "libspng error: %s")
 JMESSAGE(JERR_PNG_OUTOFRANGE, "Numeric value out of range in PNG file")
 JMESSAGE(JTRC_PNG_GRAYSCALE, "%ux%u %u-bit-per-channel grayscale PNG image")

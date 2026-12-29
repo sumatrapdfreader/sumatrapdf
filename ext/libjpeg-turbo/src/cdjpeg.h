@@ -15,13 +15,17 @@
 
 /* Uncomment this to make djpeg process more than one scanline at a time when
  * writing PBMPLUS (PPM/PGM) files, which exercises esoteric code paths in the
- * library that would otherwise be difficult to test.
+ * library that would otherwise be difficult to test.  Valid values are 2 and
+ * 4.
  *
-#define DJPEG_MULTILINE
+#define DJPEG_SCANLINES  4
  */
 
 #define JPEG_CJPEG_DJPEG        /* define proper options in jconfig.h */
-#ifdef DJPEG_MULTILINE
+#ifdef DJPEG_SCANLINES
+#if DJPEG_SCANLINES != 2 && DJPEG_SCANLINES != 4
+#error DJPEG_SCANLINES must be 2 or 4
+#endif
 #define JPEG_INTERNALS
 #else
 #define JPEG_INTERNAL_OPTIONS   /* cjpeg.c,djpeg.c need to see xxx_SUPPORTED */

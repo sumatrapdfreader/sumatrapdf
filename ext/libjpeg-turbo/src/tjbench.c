@@ -98,7 +98,7 @@ static int stopOnWarning = 0, bottomUp = 0, noRealloc = 1, precision = 8,
   fastUpsample = 0, fastDCT = 0, optimize = 0, progressive = 0, maxScans = 0,
   arithmetic = 0, lossless = 0, restartIntervalBlocks = 0,
   restartIntervalRows = 0, maxMemory = 0, maxPixels = 0, noICC = 0;
-static char *ext = "ppm";
+static const char *ext = "ppm";
 static int sampleSize, compOnly = 0, decompOnly = 0, doWrite = 1,
   pf = TJPF_BGR, quiet = 0, doTile = 0, doYUV = 0, yuvAlign = 1;
 static size_t iccSize = 0;
@@ -389,13 +389,15 @@ static int fullTest(tjhandle handle, void *srcBuf, int w, int h, int subsamp,
   int ntilesw = 1, ntilesh = 1, pitch = w * ps;
   const char *pfStr = pixFormatStr[pf];
 
+  if (doTile) {
 #if ULLONG_MAX > SIZE_MAX
-  if ((unsigned long long)pitch * (unsigned long long)h *
-      (unsigned long long)sampleSize > (unsigned long long)((size_t)-1))
-    THROW("allocating temporary image buffer", "Image is too large");
+    if ((unsigned long long)pitch * (unsigned long long)h *
+        (unsigned long long)sampleSize > (unsigned long long)((size_t)-1))
+      THROW("allocating temporary image buffer", "Image is too large");
 #endif
-  if ((tmpBuf = malloc((size_t)pitch * h * sampleSize)) == NULL)
-    THROW_UNIX("allocating temporary image buffer");
+    if ((tmpBuf = malloc((size_t)pitch * h * sampleSize)) == NULL)
+      THROW_UNIX("allocating temporary image buffer");
+  }
 
   if (!quiet)
     printf(">>>>>  %s (%s) <--> %d-bit JPEG (%s %s%d)  <<<<<\n", pfStr,
@@ -438,15 +440,6 @@ static int fullTest(tjhandle handle, void *srcBuf, int w, int h, int subsamp,
     if (quiet == 1)
       printf("%-4s(%s)  %-2d/%-6s %-3d   ", pfStr, bottomUp ? "BU" : "TD",
              precision, lossless ? "LOSSLS" : subNameLong[subsamp], jpegQual);
-    if (precision <= 8) {
-      for (i = 0; i < h; i++)
-        memcpy(&((unsigned char *)tmpBuf)[pitch * i],
-               &((unsigned char *)srcBuf)[w * ps * i], w * ps);
-    } else {
-      for (i = 0; i < h; i++)
-        memcpy(&((unsigned short *)tmpBuf)[pitch * i],
-               &((unsigned short *)srcBuf)[w * ps * i], w * ps * sampleSize);
-    }
 
     if (tj3Set(handle, TJPARAM_NOREALLOC, noRealloc) == -1)
       THROW_TJ();
@@ -855,22 +848,23 @@ static int decompTest(char *fileName)
 
       if (quiet) {
         printf("%-6s%s%-6s%s",
-               sigfig((double)(w * h) / 1000000. / elapsed, 4, tempStr, 80),
+               sigfig((double)(w * h) / 1000000. * (double)iter / elapsed, 4,
+                      tempStr, 80),
                quiet == 2 ? "\n" : "  ",
                sigfig((double)(w * h * ps) / (double)totalJpegSize, 4,
                       tempStr2, 80),
                quiet == 2 ? "\n" : "  ");
       } else {
         printf("Transform     --> Frame rate:         %f fps\n",
-               1.0 / elapsed);
+               (double)iter / elapsed);
         printf("                  Output image size:  %lu bytes\n",
                (unsigned long)totalJpegSize);
         printf("                  Compression ratio:  %f:1\n",
                (double)(w * h * ps) / (double)totalJpegSize);
         printf("                  Throughput:         %f Megapixels/sec\n",
-               (double)(w * h) / 1000000. / elapsed);
+               (double)(w * h) / 1000000. * (double)iter / elapsed);
         printf("                  Output bit stream:  %f Megabits/sec\n",
-               (double)totalJpegSize * 8. / 1000000. / elapsed);
+               (double)totalJpegSize * 8. / 1000000. * (double)iter / elapsed);
       }
     } else {  /* if (doTransform) */
       if (quiet == 1) printf("N/A     N/A     ");
