@@ -447,20 +447,45 @@ void SetThreadName(Str threadName, ThreadId threadId) {
 
 #if OS_WIN
 
+struct ThreadStart {
+    Func0 fn;
+    HMODULE dll = nullptr;
+};
+
 static DWORD WINAPI ThreadFunc0(void* data) {
-    auto* fn = (Func0*)data;
-    fn->Call();
-    delete fn;
+    auto* start = (ThreadStart*)data;
+    HMODULE dll = start->dll;
+    start->fn.Call();
+    delete start;
     DestroyTempArena();
+    if (dll) {
+        FreeLibraryAndExitThread(dll, 0);
+    }
     return 0;
 }
 
+// When this code is in a DLL (PdfPreview.dll), the host can unload it while a
+// detached thread still runs: each thread holds a reference until it exits.
+static HMODULE AddRefOwnDll() {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&ThreadFunc0, &self)) {
+        return nullptr;
+    }
+    if (self == GetModuleHandleW(nullptr)) {
+        return nullptr; // an exe is never unloaded
+    }
+    return self;
+}
+
 ThreadHandle StartThread(const Func0& fn, Str threadName) {
-    auto* fp = new Func0(fn);
+    auto* start = new ThreadStart{fn, AddRefOwnDll()};
     ThreadId threadId = 0;
-    ThreadHandle hThread = CreateThread(nullptr, 0, ThreadFunc0, (void*)fp, 0, &threadId);
+    ThreadHandle hThread = CreateThread(nullptr, 0, ThreadFunc0, (void*)start, 0, &threadId);
     if (!hThread) {
-        delete fp;
+        if (start->dll) {
+            FreeLibrary(start->dll);
+        }
+        delete start;
         return nullptr;
     }
     if (threadName) {
