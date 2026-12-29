@@ -177,10 +177,10 @@ e92e35b19603d50dce8e5ab6bec12f8df394b4c6 ext/a-harfbuzz/version.txt
 e05e2a57a92ed88ae14bfe043c3ddb89f4da6049 ext/a-lcms2/lcms2mt_plugin.h
 48194dc722f21313184f845a5c0cd353fbeb9e90 ext/a-lcms2/version.txt
 2cf583f9e3e617e0e005a7294d0acf55367a864a ext/a-libarchive/COPYING
-57f880985540ecfb26efb2e3c27b21a8e8c76a5e ext/a-libarchive/libarchive.c
-76e06774f9a0136e1b2c427beeaadbe7d80355b9 ext/a-libarchive/libarchive/archive.h
-cf02b8d0792fa92912097cd3e003eea2ed36781d ext/a-libarchive/libarchive/archive_entry.h
-f90244629f6803fab1305ed1dcdaee34dab60b54 ext/a-libarchive/version.txt
+1843e494921cbd4d4fed52f2459c9de25d4271d1 ext/a-libarchive/libarchive.c
+af825b80403cdc683e22466fadfd3aa718d3696a ext/a-libarchive/libarchive/archive.h
+bb0b91d2a69e7cf00ed0195853a619dd5a2ed73f ext/a-libarchive/libarchive/archive_entry.h
+d187fda9210691ac6359ac32ed26e62041674279 ext/a-libarchive/version.txt
 51f6a4e987fc9609055267cb7da371f4f1d1f60c ext/a-libwebp/AUTHORS
 59cd938fcbd6735b1ef91781280d6eb6c4b7c5d9 ext/a-libwebp/COPYING
 0337e3b325c62ff52a0362695afa2fb9b97ce1f0 ext/a-libwebp/PATENTS

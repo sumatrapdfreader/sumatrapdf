@@ -147,6 +147,7 @@ typedef struct stat la_seek_stat_t;
 #endif
 #define	waitpid		__la_waitpid
 #define	write		__la_write
+#define	HAVE_WAITPID	1
 
 #if !defined(__WATCOMC__)
 
@@ -476,7 +477,9 @@ WINBASEAPI BOOL WINAPI GetVolumePathNameW(
 #define ARCHIVE_ACL_PRIVATE_H_INCLUDED
 
 #ifndef __LIBARCHIVE_BUILD
+#ifndef __LIBARCHIVE_TEST
 #error This header is only to be used internally to libarchive.
+#endif
 #endif
 
 #ifndef ARCHIVE_STRING_H_INCLUDED
@@ -644,6 +647,8 @@ int     archive_mstring_update_utf8(struct archive *, struct archive_mstring *ae
 
 #endif
 
+#define	ARCHIVE_ACL_MAX_ENTRIES	16384
+
 struct archive_acl_entry {
 	struct archive_acl_entry *next;
 	int	type;
@@ -656,7 +661,9 @@ struct archive_acl_entry {
 struct archive_acl {
 	mode_t		mode;
 	struct archive_acl_entry	*acl_head;
+	struct archive_acl_entry	*acl_tail;
 	struct archive_acl_entry	*acl_p;
+	size_t		 acl_entry_count;
 	int		 acl_state;
 	wchar_t		*acl_text_w;
 	char		*acl_text;
@@ -730,12 +737,22 @@ int archive_acl_from_text_nl(struct archive_acl *, const char * ,
 #define	ARCHIVE_READ_DISK_MAGIC (0xbadb0c5U)
 #define	ARCHIVE_MATCH_MAGIC	(0xcad11c9U)
 
-#define	ARCHIVE_STATE_NEW	1U
-#define	ARCHIVE_STATE_HEADER	2U
-#define	ARCHIVE_STATE_DATA	4U
-#define	ARCHIVE_STATE_EOF	0x10U
-#define	ARCHIVE_STATE_CLOSED	0x20U
+#define	ARCHIVE_STATE_NEW	0x01U
+
+#define	ARCHIVE_STATE_OPEN	0x02U
+
+#define	ARCHIVE_STATE_HEADER	0x04U
+
+#define	ARCHIVE_STATE_DATA	0x08U
+
+#define	ARCHIVE_STATE_DATA_RECOVERY	0x10U
+
+#define	ARCHIVE_STATE_EOF	0x20U
+
+#define	ARCHIVE_STATE_CLOSED	0x40U
+
 #define	ARCHIVE_STATE_FATAL	0x8000U
+
 #define	ARCHIVE_STATE_ANY	(0xFFFFU & ~ARCHIVE_STATE_FATAL)
 
 struct archive_vtable {
@@ -828,6 +845,8 @@ void __archive_reset_read_data(struct archive *);
 # define	ARCHIVE_LITERAL_LL(x)	x##ll
 # define	ARCHIVE_LITERAL_ULL(x)	x##ull
 #endif
+
+uint32_t __archive_crc32(uint32_t crc, const void *p, size_t len);
 
 #endif
 
@@ -931,6 +950,8 @@ archive_acl_clear(struct archive_acl *acl)
 	free(acl->acl_text);
 	acl->acl_text = NULL;
 	acl->acl_p = NULL;
+	acl->acl_tail = NULL;
+	acl->acl_entry_count = 0;
 	acl->acl_types = 0;
 	acl->acl_state = 0;
 }
@@ -1049,7 +1070,7 @@ static struct archive_acl_entry *
 acl_new_entry(struct archive_acl *acl,
     int type, int permset, int tag, int id)
 {
-	struct archive_acl_entry *ap, *aq;
+	struct archive_acl_entry *ap;
 
 	switch (type) {
 	case ARCHIVE_ENTRY_ACL_TYPE_ACCESS:
@@ -1113,28 +1134,30 @@ acl_new_entry(struct archive_acl *acl,
 	free(acl->acl_text);
 	acl->acl_text = NULL;
 
-	ap = acl->acl_head;
-	aq = NULL;
-	while (ap != NULL) {
-		if (((type & ARCHIVE_ENTRY_ACL_TYPE_NFS4) == 0) &&
-		    ap->type == type && ap->tag == tag && ap->id == id) {
-			if (id != -1 || (tag != ARCHIVE_ENTRY_ACL_USER &&
-			    tag != ARCHIVE_ENTRY_ACL_GROUP)) {
+	if ((type & ARCHIVE_ENTRY_ACL_TYPE_NFS4) == 0 &&
+	    (id != -1 || (tag != ARCHIVE_ENTRY_ACL_USER &&
+	    tag != ARCHIVE_ENTRY_ACL_GROUP))) {
+		ap = acl->acl_head;
+		while (ap != NULL) {
+			if (ap->type == type && ap->tag == tag && ap->id == id) {
 				ap->permset = permset;
 				return (ap);
 			}
+			ap = ap->next;
 		}
-		aq = ap;
-		ap = ap->next;
 	}
 
+	if (acl->acl_entry_count >= ARCHIVE_ACL_MAX_ENTRIES)
+		return (NULL);
 	ap = calloc(1, sizeof(*ap));
 	if (ap == NULL)
 		return (NULL);
-	if (aq == NULL)
+	if (acl->acl_tail == NULL)
 		acl->acl_head = ap;
 	else
-		aq->next = ap;
+		acl->acl_tail->next = ap;
+	acl->acl_tail = ap;
+	acl->acl_entry_count++;
 	ap->type = type;
 	ap->tag = tag;
 	ap->id = id;
@@ -1944,6 +1967,11 @@ archive_acl_from_text_w(struct archive_acl *acl, const wchar_t *text,
 			}
 		}
 
+		if (acl->acl_entry_count >= ARCHIVE_ACL_MAX_ENTRIES) {
+			ret = ARCHIVE_WARN;
+			break;
+		}
+
 		r = archive_acl_add_entry_w_len(acl, type, permset,
 		    tag, id, name.start, name.end - name.start);
 		if (r < ARCHIVE_WARN)
@@ -2158,7 +2186,7 @@ archive_acl_from_text_nl(struct archive_acl *acl, const char *text,
 		const char *end;
 	} field[6], name;
 
-	const char *s, *st;
+	const char *s, *st, *text_end;
 	int numfields, fields, n, r, sol, ret;
 	int type, types, tag, permset, id;
 	size_t len;
@@ -2181,6 +2209,7 @@ archive_acl_from_text_nl(struct archive_acl *acl, const char *text,
 
 	ret = ARCHIVE_OK;
 	types = 0;
+	text_end = (text == NULL) ? text : text + length;
 
 	while (text != NULL && length > 0 && *text != '\0') {
 
@@ -2201,6 +2230,12 @@ archive_acl_from_text_nl(struct archive_acl *acl, const char *text,
 		if (field[0].start == NULL || field[0].end == NULL) {
 
 			return (ARCHIVE_FATAL);
+		}
+
+		if (field[0].start == text_end) {
+
+			ret = ARCHIVE_WARN;
+			continue;
 		}
 
 		if (*(field[0].start) == '#') {
@@ -2396,6 +2431,11 @@ archive_acl_from_text_nl(struct archive_acl *acl, const char *text,
 				ret = ARCHIVE_WARN;
 				continue;
 			}
+		}
+
+		if (acl->acl_entry_count >= ARCHIVE_ACL_MAX_ENTRIES) {
+			ret = ARCHIVE_WARN;
+			break;
 		}
 
 		r = archive_acl_add_entry_len_l(acl, type, permset,
@@ -2658,8 +2698,10 @@ state_name(unsigned s)
 {
 	switch (s) {
 	case ARCHIVE_STATE_NEW:		return ("new");
+	case ARCHIVE_STATE_OPEN:	return ("open");
 	case ARCHIVE_STATE_HEADER:	return ("header");
 	case ARCHIVE_STATE_DATA:	return ("data");
+	case ARCHIVE_STATE_DATA_RECOVERY: return ("data_recovery");
 	case ARCHIVE_STATE_EOF:		return ("eof");
 	case ARCHIVE_STATE_CLOSED:	return ("closed");
 	case ARCHIVE_STATE_FATAL:	return ("fatal");
@@ -2929,6 +2971,153 @@ __archive_cmdline_free(struct archive_cmdline *data)
 	return (ARCHIVE_OK);
 }
 
+#if defined(HAVE_ZLIB_H)
+#include <zlib.h>
+#endif
+
+#if (defined(__aarch64__) || defined(_M_ARM64)) && \
+    defined(__ARM_FEATURE_CRC32) && !defined(__ARM_BIG_ENDIAN) && \
+    !defined(__AARCH64EB__)
+
+#if defined(_MSC_VER)
+#include <arm64_acle.h>
+#elif defined(__GNUC__) || defined(__clang__)
+#include <arm_acle.h>
+#endif
+#include <stdint.h>
+
+uint32_t
+__archive_crc32(uint32_t crc, const void *_p, size_t len)
+{
+	const uint8_t *p = _p;
+	uint32_t c = crc ^ 0xffffffffU;
+
+	if (p == NULL)
+		return (0);
+
+	while (len > 0 && ((uintptr_t)p & 7)) {
+		c = __crc32b(c, *p++);
+		len--;
+	}
+
+	while (len >= 64) {
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		c = __crc32d(c, *(const uint64_t *)p); p += 8;
+		len -= 64;
+	}
+
+	while (len >= 8) {
+		c = __crc32d(c, *(const uint64_t *)p);
+		p += 8;
+		len -= 8;
+	}
+
+	while (len > 0) {
+		c = __crc32b(c, *p++);
+		len--;
+	}
+
+	return (c ^ 0xffffffffU);
+}
+
+#elif defined(HAVE_ZLIB_H)
+
+uint32_t
+__archive_crc32(uint32_t crc, const void *_p, size_t len)
+{
+	if (_p == NULL)
+		return (0);
+	return (uint32_t)crc32((uLong)crc, _p, (uInt)len);
+}
+
+#else
+
+uint32_t
+__archive_crc32(uint32_t crc, const void *_p, size_t len)
+{
+	const uint8_t *p = _p;
+	static const uint32_t crc_tbl[256] = {
+		0x00000000U, 0x77073096U, 0xee0e612cU, 0x990951baU, 0x076dc419U,
+		0x706af48fU, 0xe963a535U, 0x9e6495a3U, 0x0edb8832U, 0x79dcb8a4U,
+		0xe0d5e91eU, 0x97d2d988U, 0x09b64c2bU, 0x7eb17cbdU, 0xe7b82d07U,
+		0x90bf1d91U, 0x1db71064U, 0x6ab020f2U, 0xf3b97148U, 0x84be41deU,
+		0x1adad47dU, 0x6ddde4ebU, 0xf4d4b551U, 0x83d385c7U, 0x136c9856U,
+		0x646ba8c0U, 0xfd62f97aU, 0x8a65c9ecU, 0x14015c4fU, 0x63066cd9U,
+		0xfa0f3d63U, 0x8d080df5U, 0x3b6e20c8U, 0x4c69105eU, 0xd56041e4U,
+		0xa2677172U, 0x3c03e4d1U, 0x4b04d447U, 0xd20d85fdU, 0xa50ab56bU,
+		0x35b5a8faU, 0x42b2986cU, 0xdbbbc9d6U, 0xacbcf940U, 0x32d86ce3U,
+		0x45df5c75U, 0xdcd60dcfU, 0xabd13d59U, 0x26d930acU, 0x51de003aU,
+		0xc8d75180U, 0xbfd06116U, 0x21b4f4b5U, 0x56b3c423U, 0xcfba9599U,
+		0xb8bda50fU, 0x2802b89eU, 0x5f058808U, 0xc60cd9b2U, 0xb10be924U,
+		0x2f6f7c87U, 0x58684c11U, 0xc1611dabU, 0xb6662d3dU, 0x76dc4190U,
+		0x01db7106U, 0x98d220bcU, 0xefd5102aU, 0x71b18589U, 0x06b6b51fU,
+		0x9fbfe4a5U, 0xe8b8d433U, 0x7807c9a2U, 0x0f00f934U, 0x9609a88eU,
+		0xe10e9818U, 0x7f6a0dbbU, 0x086d3d2dU, 0x91646c97U, 0xe6635c01U,
+		0x6b6b51f4U, 0x1c6c6162U, 0x856530d8U, 0xf262004eU, 0x6c0695edU,
+		0x1b01a57bU, 0x8208f4c1U, 0xf50fc457U, 0x65b0d9c6U, 0x12b7e950U,
+		0x8bbeb8eaU, 0xfcb9887cU, 0x62dd1ddfU, 0x15da2d49U, 0x8cd37cf3U,
+		0xfbd44c65U, 0x4db26158U, 0x3ab551ceU, 0xa3bc0074U, 0xd4bb30e2U,
+		0x4adfa541U, 0x3dd895d7U, 0xa4d1c46dU, 0xd3d6f4fbU, 0x4369e96aU,
+		0x346ed9fcU, 0xad678846U, 0xda60b8d0U, 0x44042d73U, 0x33031de5U,
+		0xaa0a4c5fU, 0xdd0d7cc9U, 0x5005713cU, 0x270241aaU, 0xbe0b1010U,
+		0xc90c2086U, 0x5768b525U, 0x206f85b3U, 0xb966d409U, 0xce61e49fU,
+		0x5edef90eU, 0x29d9c998U, 0xb0d09822U, 0xc7d7a8b4U, 0x59b33d17U,
+		0x2eb40d81U, 0xb7bd5c3bU, 0xc0ba6cadU, 0xedb88320U, 0x9abfb3b6U,
+		0x03b6e20cU, 0x74b1d29aU, 0xead54739U, 0x9dd277afU, 0x04db2615U,
+		0x73dc1683U, 0xe3630b12U, 0x94643b84U, 0x0d6d6a3eU, 0x7a6a5aa8U,
+		0xe40ecf0bU, 0x9309ff9dU, 0x0a00ae27U, 0x7d079eb1U, 0xf00f9344U,
+		0x8708a3d2U, 0x1e01f268U, 0x6906c2feU, 0xf762575dU, 0x806567cbU,
+		0x196c3671U, 0x6e6b06e7U, 0xfed41b76U, 0x89d32be0U, 0x10da7a5aU,
+		0x67dd4accU, 0xf9b9df6fU, 0x8ebeeff9U, 0x17b7be43U, 0x60b08ed5U,
+		0xd6d6a3e8U, 0xa1d1937eU, 0x38d8c2c4U, 0x4fdff252U, 0xd1bb67f1U,
+		0xa6bc5767U, 0x3fb506ddU, 0x48b2364bU, 0xd80d2bdaU, 0xaf0a1b4cU,
+		0x36034af6U, 0x41047a60U, 0xdf60efc3U, 0xa867df55U, 0x316e8eefU,
+		0x4669be79U, 0xcb61b38cU, 0xbc66831aU, 0x256fd2a0U, 0x5268e236U,
+		0xcc0c7795U, 0xbb0b4703U, 0x220216b9U, 0x5505262fU, 0xc5ba3bbeU,
+		0xb2bd0b28U, 0x2bb45a92U, 0x5cb36a04U, 0xc2d7ffa7U, 0xb5d0cf31U,
+		0x2cd99e8bU, 0x5bdeae1dU, 0x9b64c2b0U, 0xec63f226U, 0x756aa39cU,
+		0x026d930aU, 0x9c0906a9U, 0xeb0e363fU, 0x72076785U, 0x05005713U,
+		0x95bf4a82U, 0xe2b87a14U, 0x7bb12baeU, 0x0cb61b38U, 0x92d28e9bU,
+		0xe5d5be0dU, 0x7cdcefb7U, 0x0bdbdf21U, 0x86d3d2d4U, 0xf1d4e242U,
+		0x68ddb3f8U, 0x1fda836eU, 0x81be16cdU, 0xf6b9265bU, 0x6fb077e1U,
+		0x18b74777U, 0x88085ae6U, 0xff0f6a70U, 0x66063bcaU, 0x11010b5cU,
+		0x8f659effU, 0xf862ae69U, 0x616bffd3U, 0x166ccf45U, 0xa00ae278U,
+		0xd70dd2eeU, 0x4e048354U, 0x3903b3c2U, 0xa7672661U, 0xd06016f7U,
+		0x4969474dU, 0x3e6e77dbU, 0xaed16a4aU, 0xd9d65adcU, 0x40df0b66U,
+		0x37d83bf0U, 0xa9bcae53U, 0xdebb9ec5U, 0x47b2cf7fU, 0x30b5ffe9U,
+		0xbdbdf21cU, 0xcabac28aU, 0x53b39330U, 0x24b4a3a6U, 0xbad03605U,
+		0xcdd70693U, 0x54de5729U, 0x23d967bfU, 0xb3667a2eU, 0xc4614ab8U,
+		0x5d681b02U, 0x2a6f2b94U, 0xb40bbe37U, 0xc30c8ea1U, 0x5a05df1bU,
+		0x2d02ef8dU
+	};
+
+	if (_p == NULL)
+		return (0);
+
+	crc = crc ^ 0xffffffffU;
+	for (;len >= 8; len -= 8) {
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+	}
+	while (len--)
+		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+	return (crc ^ 0xffffffffU);
+}
+
+#endif
+
 #ifdef HAVE_STRING_H
 #include <string.h>
 #endif
@@ -2940,8 +3129,6 @@ __archive_cmdline_free(struct archive_cmdline *data)
 #ifndef __LIBARCHIVE_BUILD
 #error This header is only to be used internally to libarchive.
 #endif
-
-int __libarchive_cryptor_build_hack(void);
 
 #ifdef __APPLE__
 # include <AvailabilityMacros.h>
@@ -2965,7 +3152,7 @@ typedef struct {
 	size_t		encr_pos;
 } archive_crypto_ctx;
 
-#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(HAVE_BCRYPT_H)
+#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(ARCHIVE_CRYPTO_WIN)
 #include <bcrypt.h>
 #define	ARCHIVE_CRYPTOR_USE_CNG 1
 
@@ -3126,10 +3313,6 @@ extern const struct archive_cryptor __archive_cryptor;
 
 #endif
 
-int __libarchive_cryptor_build_hack(void) {
-	return 0;
-}
-
 #ifdef ARCHIVE_CRYPTOR_USE_Apple_CommonCrypto
 
 static int
@@ -3143,7 +3326,7 @@ pbkdf2_sha1(const char *pw, size_t pw_len, const uint8_t *salt,
 	return 0;
 }
 
-#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(HAVE_BCRYPT_H)
+#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(ARCHIVE_CRYPTO_WIN)
 #ifdef _MSC_VER
 #pragma comment(lib, "Bcrypt.lib")
 #endif
@@ -3282,7 +3465,7 @@ aes_ctr_release(archive_crypto_ctx *ctx)
 	return 0;
 }
 
-#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(HAVE_BCRYPT_H)
+#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(ARCHIVE_CRYPTO_WIN)
 
 static int
 aes_ctr_init(archive_crypto_ctx *ctx, const uint8_t *key, size_t key_len)
@@ -3625,9 +3808,6 @@ const struct archive_cryptor __archive_cryptor =
 #ifndef __LIBARCHIVE_BUILD
 #error This header is only to be used internally to libarchive.
 #endif
-#ifndef __LIBARCHIVE_CONFIG_H_INCLUDED
-#error "Should have include config.h first!"
-#endif
 
 #if defined(ARCHIVE_CRYPTO_MD5_LIBC)
 #include <md5.h>
@@ -3700,6 +3880,9 @@ const struct archive_cryptor __archive_cryptor =
 #include <mbedtls/sha512.h>
 #endif
 
+#if defined(HAVE_NETTLE_VERSION_H)
+#include <nettle/version.h>
+#endif
 #if defined(ARCHIVE_CRYPTO_MD5_NETTLE)
 #include <nettle/md5.h>
 #endif
@@ -3710,7 +3893,18 @@ const struct archive_cryptor __archive_cryptor =
   defined(ARCHIVE_CRYPTO_SHA256_NETTLE) ||\
   defined(ARCHIVE_CRYPTO_SHA384_NETTLE) ||\
   defined(ARCHIVE_CRYPTO_SHA512_NETTLE)
+#if NETTLE_VERSION_MAJOR < 4
+#if defined(HAVE_NETTLE_SHA_H)
 #include <nettle/sha.h>
+#endif
+#else
+#if defined(HAVE_NETTLE_SHA1_H)
+#include <nettle/sha1.h>
+#endif
+#if defined(HAVE_NETTLE_SHA2_H)
+#include <nettle/sha2.h>
+#endif
+#endif
 #endif
 
 #if defined(ARCHIVE_CRYPTO_MD5_OPENSSL) ||\
@@ -3727,7 +3921,6 @@ const struct archive_cryptor __archive_cryptor =
   defined(ARCHIVE_CRYPTO_SHA256_WIN) ||\
   defined(ARCHIVE_CRYPTO_SHA384_WIN) ||\
   defined(ARCHIVE_CRYPTO_SHA512_WIN)
-#if defined(HAVE_BCRYPT_H)
 #include <bcrypt.h>
 #define	ARCHIVE_CRYPTO_CNG 1
 typedef struct {
@@ -3735,7 +3928,6 @@ typedef struct {
   BCRYPT_ALG_HANDLE  hAlg;
   BCRYPT_HASH_HANDLE hHash;
 } Digest_CTX;
-#endif
 #endif
 
 #if defined(ARCHIVE_CRYPTO_MD5_LIBC)
@@ -3997,7 +4189,7 @@ extern const struct archive_digest __archive_digest;
 #define BCRYPT_SUCCESS(r) ((NTSTATUS)(r) == STATUS_SUCCESS)
 #endif
 
-#if defined(HAVE_BCRYPT_H)
+#if defined(ARCHIVE_CRYPTO_WIN)
 
 static int
 win_crypto_init(Digest_CTX *ctx, const WCHAR *algo)
@@ -4154,7 +4346,7 @@ static int
 __archive_md5init(archive_md5_ctx *ctx)
 {
   mbedtls_md5_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_md5_starts(ctx) == 0)
 #else
   if (mbedtls_md5_starts_ret(ctx) == 0)
@@ -4168,7 +4360,7 @@ static int
 __archive_md5update(archive_md5_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_md5_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_md5_update_ret(ctx, indata, insize) == 0)
@@ -4181,7 +4373,7 @@ __archive_md5update(archive_md5_ctx *ctx, const void *indata,
 static int
 __archive_md5final(archive_md5_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_md5_finish(ctx, md) == 0) {
 #else
   if (mbedtls_md5_finish_ret(ctx, md) == 0) {
@@ -4214,7 +4406,11 @@ __archive_md5update(archive_md5_ctx *ctx, const void *indata,
 static int
 __archive_md5final(archive_md5_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   md5_digest(ctx, MD5_DIGEST_SIZE, md);
+#else
+  md5_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -4333,7 +4529,7 @@ static int
 __archive_ripemd160init(archive_rmd160_ctx *ctx)
 {
   mbedtls_ripemd160_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_ripemd160_starts(ctx) == 0)
 #else
   if (mbedtls_ripemd160_starts_ret(ctx) == 0)
@@ -4347,7 +4543,7 @@ static int
 __archive_ripemd160update(archive_rmd160_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_ripemd160_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_ripemd160_update_ret(ctx, indata, insize) == 0)
@@ -4360,7 +4556,7 @@ __archive_ripemd160update(archive_rmd160_ctx *ctx, const void *indata,
 static int
 __archive_ripemd160final(archive_rmd160_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_ripemd160_finish(ctx, md) == 0) {
 #else
   if (mbedtls_ripemd160_finish_ret(ctx, md) == 0) {
@@ -4393,7 +4589,11 @@ __archive_ripemd160update(archive_rmd160_ctx *ctx, const void *indata,
 static int
 __archive_ripemd160final(archive_rmd160_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   ripemd160_digest(ctx, RIPEMD160_DIGEST_SIZE, md);
+#else
+  ripemd160_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -4556,7 +4756,7 @@ static int
 __archive_sha1init(archive_sha1_ctx *ctx)
 {
   mbedtls_sha1_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha1_starts(ctx) == 0)
 #else
   if (mbedtls_sha1_starts_ret(ctx) == 0)
@@ -4570,7 +4770,7 @@ static int
 __archive_sha1update(archive_sha1_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha1_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_sha1_update_ret(ctx, indata, insize) == 0)
@@ -4583,7 +4783,7 @@ __archive_sha1update(archive_sha1_ctx *ctx, const void *indata,
 static int
 __archive_sha1final(archive_sha1_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha1_finish(ctx, md) == 0) {
 #else
   if (mbedtls_sha1_finish_ret(ctx, md) == 0) {
@@ -4616,7 +4816,11 @@ __archive_sha1update(archive_sha1_ctx *ctx, const void *indata,
 static int
 __archive_sha1final(archive_sha1_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   sha1_digest(ctx, SHA1_DIGEST_SIZE, md);
+#else
+  sha1_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -4828,7 +5032,7 @@ static int
 __archive_sha256init(archive_sha256_ctx *ctx)
 {
   mbedtls_sha256_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha256_starts(ctx, 0) == 0)
 #else
   if (mbedtls_sha256_starts_ret(ctx, 0) == 0)
@@ -4842,7 +5046,7 @@ static int
 __archive_sha256update(archive_sha256_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha256_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_sha256_update_ret(ctx, indata, insize) == 0)
@@ -4855,7 +5059,7 @@ __archive_sha256update(archive_sha256_ctx *ctx, const void *indata,
 static int
 __archive_sha256final(archive_sha256_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha256_finish(ctx, md) == 0) {
 #else
   if (mbedtls_sha256_finish_ret(ctx, md) == 0) {
@@ -4888,7 +5092,11 @@ __archive_sha256update(archive_sha256_ctx *ctx, const void *indata,
 static int
 __archive_sha256final(archive_sha256_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   sha256_digest(ctx, SHA256_DIGEST_SIZE, md);
+#else
+  sha256_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -5075,7 +5283,7 @@ static int
 __archive_sha384init(archive_sha384_ctx *ctx)
 {
   mbedtls_sha512_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_starts(ctx, 1) == 0)
 #else
   if (mbedtls_sha512_starts_ret(ctx, 1) == 0)
@@ -5089,7 +5297,7 @@ static int
 __archive_sha384update(archive_sha384_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_sha512_update_ret(ctx, indata, insize) == 0)
@@ -5102,7 +5310,7 @@ __archive_sha384update(archive_sha384_ctx *ctx, const void *indata,
 static int
 __archive_sha384final(archive_sha384_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_finish(ctx, md) == 0) {
 #else
   if (mbedtls_sha512_finish_ret(ctx, md) == 0) {
@@ -5135,7 +5343,11 @@ __archive_sha384update(archive_sha384_ctx *ctx, const void *indata,
 static int
 __archive_sha384final(archive_sha384_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   sha384_digest(ctx, SHA384_DIGEST_SIZE, md);
+#else
+  sha384_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -5346,7 +5558,7 @@ static int
 __archive_sha512init(archive_sha512_ctx *ctx)
 {
   mbedtls_sha512_init(ctx);
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_starts(ctx, 0) == 0)
 #else
   if (mbedtls_sha512_starts_ret(ctx, 0) == 0)
@@ -5360,7 +5572,7 @@ static int
 __archive_sha512update(archive_sha512_ctx *ctx, const void *indata,
     size_t insize)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_update(ctx, indata, insize) == 0)
 #else
   if (mbedtls_sha512_update_ret(ctx, indata, insize) == 0)
@@ -5373,7 +5585,7 @@ __archive_sha512update(archive_sha512_ctx *ctx, const void *indata,
 static int
 __archive_sha512final(archive_sha512_ctx *ctx, void *md)
 {
-#if MBEDTLS_VERSION_NUMBER > 0x03000000
+#if MBEDTLS_VERSION_NUMBER >= 0x03000000
   if (mbedtls_sha512_finish(ctx, md) == 0) {
 #else
   if (mbedtls_sha512_finish_ret(ctx, md) == 0) {
@@ -5406,7 +5618,11 @@ __archive_sha512update(archive_sha512_ctx *ctx, const void *indata,
 static int
 __archive_sha512final(archive_sha512_ctx *ctx, void *md)
 {
+#if NETTLE_VERSION_MAJOR < 4
   sha512_digest(ctx, SHA512_DIGEST_SIZE, md);
+#else
+  sha512_digest(ctx, md);
+#endif
   return (ARCHIVE_OK);
 }
 
@@ -5552,47 +5768,47 @@ const struct archive_digest __archive_digest =
 struct archive_entry;
 struct archive_string_conv;
 
-#define archive_entry_gname_l	_archive_entry_gname_l
-int _archive_entry_gname_l(struct archive_entry *,
+#define archive_entry_gname_l	__archive_entry_gname_l
+int archive_entry_gname_l(struct archive_entry *,
     const char **, size_t *, struct archive_string_conv *);
-#define archive_entry_hardlink_l	_archive_entry_hardlink_l
-int _archive_entry_hardlink_l(struct archive_entry *,
+#define archive_entry_hardlink_l	__archive_entry_hardlink_l
+int archive_entry_hardlink_l(struct archive_entry *,
     const char **, size_t *, struct archive_string_conv *);
-#define archive_entry_pathname_l	_archive_entry_pathname_l
-int _archive_entry_pathname_l(struct archive_entry *,
+#define archive_entry_pathname_l	__archive_entry_pathname_l
+int archive_entry_pathname_l(struct archive_entry *,
     const char **, size_t *, struct archive_string_conv *);
-#define archive_entry_symlink_l	_archive_entry_symlink_l
-int _archive_entry_symlink_l(struct archive_entry *,
+#define archive_entry_symlink_l	__archive_entry_symlink_l
+int archive_entry_symlink_l(struct archive_entry *,
     const char **, size_t *, struct archive_string_conv *);
-#define archive_entry_uname_l	_archive_entry_uname_l
-int _archive_entry_uname_l(struct archive_entry *,
+#define archive_entry_uname_l	__archive_entry_uname_l
+int archive_entry_uname_l(struct archive_entry *,
     const char **, size_t *, struct archive_string_conv *);
-#define archive_entry_acl_text_l _archive_entry_acl_text_l
-int _archive_entry_acl_text_l(struct archive_entry *, int,
-const char **, size_t *, struct archive_string_conv *) __LA_DEPRECATED;
-#define archive_entry_acl_to_text_l _archive_entry_acl_to_text_l
-char *_archive_entry_acl_to_text_l(struct archive_entry *, ssize_t *, int,
+#define archive_entry_acl_text_l __archive_entry_acl_text_l
+int archive_entry_acl_text_l(struct archive_entry *, int,
+    const char **, size_t *, struct archive_string_conv *) __LA_DEPRECATED;
+#define archive_entry_acl_to_text_l __archive_entry_acl_to_text_l
+char *archive_entry_acl_to_text_l(struct archive_entry *, ssize_t *, int,
     struct archive_string_conv *);
-#define archive_entry_acl_from_text_l _archive_entry_acl_from_text_l
-int _archive_entry_acl_from_text_l(struct archive_entry *, const char* text,
+#define archive_entry_acl_from_text_l __archive_entry_acl_from_text_l
+int archive_entry_acl_from_text_l(struct archive_entry *, const char* text,
     int type, struct archive_string_conv *);
-#define archive_entry_copy_gname_l	_archive_entry_copy_gname_l
-int _archive_entry_copy_gname_l(struct archive_entry *,
+#define archive_entry_copy_gname_l	__archive_entry_copy_gname_l
+int archive_entry_copy_gname_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
-#define archive_entry_copy_hardlink_l	_archive_entry_copy_hardlink_l
-int _archive_entry_copy_hardlink_l(struct archive_entry *,
+#define archive_entry_copy_hardlink_l	__archive_entry_copy_hardlink_l
+int archive_entry_copy_hardlink_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
-#define archive_entry_copy_link_l	_archive_entry_copy_link_l
-int _archive_entry_copy_link_l(struct archive_entry *,
+#define archive_entry_copy_link_l	__archive_entry_copy_link_l
+int archive_entry_copy_link_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
-#define archive_entry_copy_pathname_l	_archive_entry_copy_pathname_l
-int _archive_entry_copy_pathname_l(struct archive_entry *,
+#define archive_entry_copy_pathname_l	__archive_entry_copy_pathname_l
+int archive_entry_copy_pathname_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
-#define archive_entry_copy_symlink_l	_archive_entry_copy_symlink_l
-int _archive_entry_copy_symlink_l(struct archive_entry *,
+#define archive_entry_copy_symlink_l	__archive_entry_copy_symlink_l
+int archive_entry_copy_symlink_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
-#define archive_entry_copy_uname_l	_archive_entry_copy_uname_l
-int _archive_entry_copy_uname_l(struct archive_entry *,
+#define archive_entry_copy_uname_l	__archive_entry_copy_uname_l
+int archive_entry_copy_uname_l(struct archive_entry *,
     const char *, size_t, struct archive_string_conv *);
 
 #endif
@@ -5753,15 +5969,6 @@ static const wchar_t	*ae_wcstofflags(const wchar_t *stringp,
 static const char	*ae_strtofflags(const char *stringp, size_t length,
 		    unsigned long *setp, unsigned long *clrp);
 
-#ifndef HAVE_WCSCPY
-static wchar_t * wcscpy(wchar_t *s1, const wchar_t *s2)
-{
-	wchar_t *dest = s1;
-	while ((*s1 = *s2) != L'\0')
-		++s1, ++s2;
-	return dest;
-}
-#endif
 #ifndef HAVE_WCSLEN
 static size_t wcslen(const wchar_t *s)
 {
@@ -5792,7 +5999,6 @@ archive_entry_clear(struct archive_entry *entry)
 	archive_entry_xattr_clear(entry);
 	archive_entry_sparse_clear(entry);
 	free(entry->stat);
-	entry->ae_symlink_type = AE_SYMLINK_TYPE_UNDEFINED;
 	memset(entry, 0, sizeof(*entry));
 	return entry;
 }
@@ -5881,7 +6087,6 @@ archive_entry_new2(struct archive *a)
 	if (entry == NULL)
 		return (NULL);
 	entry->archive = a;
-	entry->ae_symlink_type = AE_SYMLINK_TYPE_UNDEFINED;
 	return (entry);
 }
 
@@ -6069,7 +6274,7 @@ archive_entry_gname_w(struct archive_entry *entry)
 }
 
 int
-_archive_entry_gname_l(struct archive_entry *entry,
+archive_entry_gname_l(struct archive_entry *entry,
     const char **p, size_t *len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_get_mbs_l(entry->archive, &entry->ae_gname, p, len, sc));
@@ -6133,7 +6338,7 @@ archive_entry_hardlink_is_set(struct archive_entry *entry)
 }
 
 int
-_archive_entry_hardlink_l(struct archive_entry *entry,
+archive_entry_hardlink_l(struct archive_entry *entry,
     const char **p, size_t *len, struct archive_string_conv *sc)
 {
 	if ((entry->ae_set & AE_SET_HARDLINK) == 0) {
@@ -6236,7 +6441,7 @@ archive_entry_pathname_w(struct archive_entry *entry)
 }
 
 int
-_archive_entry_pathname_l(struct archive_entry *entry,
+archive_entry_pathname_l(struct archive_entry *entry,
     const char **p, size_t *len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_get_mbs_l(entry->archive, &entry->ae_pathname, p, len, sc));
@@ -6392,7 +6597,7 @@ archive_entry_symlink_w(struct archive_entry *entry)
 }
 
 int
-_archive_entry_symlink_l(struct archive_entry *entry,
+archive_entry_symlink_l(struct archive_entry *entry,
     const char **p, size_t *len, struct archive_string_conv *sc)
 {
 	if ((entry->ae_set & AE_SET_SYMLINK) == 0) {
@@ -6449,7 +6654,7 @@ archive_entry_uname_w(struct archive_entry *entry)
 }
 
 int
-_archive_entry_uname_l(struct archive_entry *entry,
+archive_entry_uname_l(struct archive_entry *entry,
     const char **p, size_t *len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_get_mbs_l(entry->archive, &entry->ae_uname, p, len, sc));
@@ -6563,7 +6768,7 @@ archive_entry_update_gname_utf8(struct archive_entry *entry, const char *name)
 }
 
 int
-_archive_entry_copy_gname_l(struct archive_entry *entry,
+archive_entry_copy_gname_l(struct archive_entry *entry,
     const char *name, size_t len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_copy_mbs_len_l(&entry->ae_gname, name, len, sc));
@@ -6616,9 +6821,10 @@ archive_entry_set_hardlink_utf8(struct archive_entry *entry, const char *target)
 	if (target == NULL && (entry->ae_set & AE_SET_SYMLINK))
 		return;
 	archive_mstring_copy_utf8(&entry->ae_linkname, target);
-	if (target != NULL)
+	if (target != NULL) {
 		entry->ae_set |= AE_SET_HARDLINK;
-	else
+		entry->ae_set &= ~AE_SET_SYMLINK;
+	} else
 		entry->ae_set &= ~AE_SET_HARDLINK;
 }
 
@@ -6628,9 +6834,10 @@ archive_entry_copy_hardlink(struct archive_entry *entry, const char *target)
 	if (target == NULL && (entry->ae_set & AE_SET_SYMLINK))
 		return;
 	archive_mstring_copy_mbs(&entry->ae_linkname, target);
-	if (target != NULL)
+	if (target != NULL) {
 		entry->ae_set |= AE_SET_HARDLINK;
-	else
+		entry->ae_set &= ~AE_SET_SYMLINK;
+	} else
 		entry->ae_set &= ~AE_SET_HARDLINK;
 }
 
@@ -6640,9 +6847,10 @@ archive_entry_copy_hardlink_w(struct archive_entry *entry, const wchar_t *target
 	if (target == NULL && (entry->ae_set & AE_SET_SYMLINK))
 		return;
 	archive_mstring_copy_wcs(&entry->ae_linkname, target);
-	if (target != NULL)
+	if (target != NULL) {
 		entry->ae_set |= AE_SET_HARDLINK;
-	else
+		entry->ae_set &= ~AE_SET_SYMLINK;
+	} else
 		entry->ae_set &= ~AE_SET_HARDLINK;
 }
 
@@ -6651,9 +6859,10 @@ archive_entry_update_hardlink_utf8(struct archive_entry *entry, const char *targ
 {
 	if (target == NULL && (entry->ae_set & AE_SET_SYMLINK))
 		return (0);
-	if (target != NULL)
+	if (target != NULL) {
 		entry->ae_set |= AE_SET_HARDLINK;
-	else
+		entry->ae_set &= ~AE_SET_SYMLINK;
+	} else
 		entry->ae_set &= ~AE_SET_HARDLINK;
 	if (archive_mstring_update_utf8(entry->archive,
 	    &entry->ae_linkname, target) == 0)
@@ -6664,7 +6873,7 @@ archive_entry_update_hardlink_utf8(struct archive_entry *entry, const char *targ
 }
 
 int
-_archive_entry_copy_hardlink_l(struct archive_entry *entry,
+archive_entry_copy_hardlink_l(struct archive_entry *entry,
     const char *target, size_t len, struct archive_string_conv *sc)
 {
 	int r;
@@ -6673,9 +6882,10 @@ _archive_entry_copy_hardlink_l(struct archive_entry *entry,
 		return (0);
 	r = archive_mstring_copy_mbs_len_l(&entry->ae_linkname,
 	    target, len, sc);
-	if (target != NULL && r == 0)
+	if (target != NULL && r == 0) {
 		entry->ae_set |= AE_SET_HARDLINK;
-	else
+		entry->ae_set &= ~AE_SET_SYMLINK;
+	} else
 		entry->ae_set &= ~AE_SET_HARDLINK;
 	return (r);
 }
@@ -6811,7 +7021,7 @@ archive_entry_update_link_utf8(struct archive_entry *entry, const char *target)
 }
 
 int
-_archive_entry_copy_link_l(struct archive_entry *entry,
+archive_entry_copy_link_l(struct archive_entry *entry,
     const char *target, size_t len, struct archive_string_conv *sc)
 {
 	int r;
@@ -6892,7 +7102,7 @@ archive_entry_update_pathname_utf8(struct archive_entry *entry, const char *name
 }
 
 int
-_archive_entry_copy_pathname_l(struct archive_entry *entry,
+archive_entry_copy_pathname_l(struct archive_entry *entry,
     const char *name, size_t len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_copy_mbs_len_l(&entry->ae_pathname,
@@ -7046,7 +7256,7 @@ archive_entry_update_symlink_utf8(struct archive_entry *entry, const char *linkn
 }
 
 int
-_archive_entry_copy_symlink_l(struct archive_entry *entry,
+archive_entry_copy_symlink_l(struct archive_entry *entry,
     const char *linkname, size_t len, struct archive_string_conv *sc)
 {
 	int r;
@@ -7130,7 +7340,7 @@ archive_entry_set_is_metadata_encrypted(struct archive_entry *entry, char is_enc
 }
 
 int
-_archive_entry_copy_uname_l(struct archive_entry *entry,
+archive_entry_copy_uname_l(struct archive_entry *entry,
     const char *name, size_t len, struct archive_string_conv *sc)
 {
 	return (archive_mstring_copy_mbs_len_l(&entry->ae_uname,
@@ -7148,17 +7358,21 @@ void
 archive_entry_copy_mac_metadata(struct archive_entry *entry,
     const void *p, size_t s)
 {
-  free(entry->mac_metadata);
-  if (p == NULL || s == 0) {
-    entry->mac_metadata = NULL;
-    entry->mac_metadata_size = 0;
-  } else {
-    entry->mac_metadata_size = s;
-    entry->mac_metadata = malloc(s);
-    if (entry->mac_metadata == NULL)
-      abort();
-    memcpy(entry->mac_metadata, p, s);
-  }
+	void *metadata;
+
+	if (p == NULL || s == 0) {
+		free(entry->mac_metadata);
+		entry->mac_metadata = NULL;
+		entry->mac_metadata_size = 0;
+	} else {
+		metadata = malloc(s);
+		if (metadata == NULL)
+			abort();
+		memcpy(metadata, p, s);
+		free(entry->mac_metadata);
+		entry->mac_metadata = metadata;
+		entry->mac_metadata_size = s;
+	}
 }
 
 const unsigned char *
@@ -7295,7 +7509,7 @@ archive_entry_acl_to_text(struct archive_entry *entry, la_ssize_t *len,
 }
 
 char *
-_archive_entry_acl_to_text_l(struct archive_entry *entry, ssize_t *len,
+archive_entry_acl_to_text_l(struct archive_entry *entry, ssize_t *len,
    int flags, struct archive_string_conv *sc)
 {
 	return (archive_acl_to_text_l(&entry->acl, len, flags, sc));
@@ -7316,7 +7530,7 @@ archive_entry_acl_from_text(struct archive_entry *entry,
 }
 
 int
-_archive_entry_acl_from_text_l(struct archive_entry *entry, const char *text,
+archive_entry_acl_from_text_l(struct archive_entry *entry, const char *text,
     int type, struct archive_string_conv *sc)
 {
 	return (archive_acl_from_text_l(&entry->acl, text, type, sc));
@@ -7363,7 +7577,7 @@ archive_entry_acl_text(struct archive_entry *entry, int flags)
 }
 
 int
-_archive_entry_acl_text_l(struct archive_entry *entry, int flags,
+archive_entry_acl_text_l(struct archive_entry *entry, int flags,
     const char **acl_text, size_t *len, struct archive_string_conv *sc)
 {
 	free(entry->acl.acl_text);
@@ -7733,18 +7947,18 @@ main(int argc, char **argv)
 #endif
 #include <stdint.h>
 
-void ntfs_to_unix(uint64_t ntfs, int64_t* secs, uint32_t* nsecs);
+void __archive_ntfs_to_unix(uint64_t ntfs, int64_t* secs, uint32_t* nsecs);
 
-int64_t dos_to_unix(uint32_t dos);
+int64_t __archive_dos_to_unix(uint32_t dos);
 
-uint64_t unix_to_ntfs(int64_t secs, uint32_t nsecs);
+uint64_t __archive_unix_to_ntfs(int64_t secs, uint32_t nsecs);
 
-uint32_t unix_to_dos(int64_t secs);
+uint32_t __archive_unix_to_dos(int64_t secs);
 #if defined(_WIN32) && !defined(__CYGWIN__)
 #include <windef.h>
 #include <winbase.h>
 
-uint64_t FILETIME_to_ntfs(const FILETIME* filetime);
+uint64_t __archive_FILETIME_to_ntfs(const FILETIME* filetime);
 #endif
 #endif
 
@@ -7759,11 +7973,11 @@ archive_entry_copy_bhfi(struct archive_entry *entry,
 	int64_t secs;
 	uint32_t nsecs;
 
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftLastAccessTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftLastAccessTime), &secs, &nsecs);
 	archive_entry_set_atime(entry, secs, nsecs);
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftLastWriteTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftLastWriteTime), &secs, &nsecs);
 	archive_entry_set_mtime(entry, secs, nsecs);
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftCreationTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftCreationTime), &secs, &nsecs);
 	archive_entry_set_birthtime(entry, secs, nsecs);
 	archive_entry_set_ctime(entry, secs, nsecs);
 	archive_entry_set_dev(entry, bhfi->dwVolumeSerialNumber);
@@ -7848,6 +8062,228 @@ archive_entry_copy_stat(struct archive_entry *entry, const struct stat *st)
 
 #include "archive.h"
 #include "archive_entry.h"
+
+#ifndef ARCHIVE_INTEGER_H_INCLUDED
+#define ARCHIVE_INTEGER_H_INCLUDED
+
+#ifndef __LIBARCHIVE_BUILD
+#error This header is only to be used internally to libarchive.
+#endif
+
+#ifdef HAVE_INTSAFE_H
+#define ENABLE_INTSAFE_SIGNED_FUNCTIONS
+#include <intsafe.h>
+#endif
+#ifdef HAVE_LIMITS_H
+#include <limits.h>
+#endif
+#ifdef HAVE_STDCKDINT_H
+#include <stdckdint.h>
+#endif
+#ifdef HAVE_STDINT_H
+#include <stdint.h>
+#endif
+#ifdef HAVE_TIME_H
+#include <time.h>
+#endif
+#ifdef HAVE_UNISTD_H
+#include <unistd.h>
+#endif
+
+#ifndef __has_builtin
+#define __has_builtin(x) 0
+#endif
+
+#ifdef HAVE_STDCKDINT_H
+#define USE_STDCKDINT 1
+#elif (__GNUC__ >= 5 && !defined(__INTEL_COMPILER))
+#define USE_BUILTIN 1
+#elif __has_builtin(__builtin_add_overflow)
+#define USE_BUILTIN 1
+#elif defined HAVE_INTSAFE_H
+#define USE_INTSAFE 1
+#endif
+
+#if defined(__WATCOMC__) || defined(__sgi) || defined(__hpux) || defined(__BORLANDC__)
+#define	inline
+#elif defined(__IBMC__) && __IBMC__ < 700
+#define	inline
+#elif defined(__SUNPRO_C) && __SUNPRO_C < 0x590
+#define inline
+#elif defined(_MSC_VER) || defined(__osf__)
+#define inline __inline
+#endif
+
+static inline int
+archive_ckd_add_i64(int64_t *result, int64_t a, int64_t b)
+{
+#if USE_STDCKDINT
+	return ckd_add(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_add_overflow(a, b, result);
+#elif USE_INTSAFE
+	LONGLONG res;
+	int ret;
+
+	ret = LongLongAdd(a, b, &res);
+	*result = (int64_t)res;
+	return ret;
+#else
+	if ((b > 0 && a > INT64_MAX - b) ||
+	    (b < 0 && a < INT64_MIN - b))
+		return 1;
+
+	*result = a + b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_add_size(size_t *result, size_t a, size_t b)
+{
+#if USE_STDCKDINT
+	return ckd_add(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_add_overflow(a, b, result);
+#elif USE_INTSAFE
+	return SizeTAdd(a, b, result);
+#else
+	if (a > SIZE_MAX - b)
+		return 1;
+	*result = a + b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_add_u64(uint64_t *result, uint64_t a, uint64_t b)
+{
+#if USE_STDCKDINT
+	return ckd_add(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_add_overflow(a, b, result);
+#elif USE_INTSAFE
+	ULONGLONG res;
+	int ret;
+
+	ret = ULongLongAdd(a, b, &res);
+	*result = (uint64_t)res;
+	return ret;
+#else
+	if (a > UINT64_MAX - b)
+		return 1;
+	*result = a + b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_mul_i64(int64_t *result, int64_t a, int64_t b)
+{
+#if USE_STDCKDINT
+	return ckd_mul(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_mul_overflow(a, b, result);
+#elif USE_INTSAFE
+	LONGLONG res;
+	int ret;
+
+	ret = LongLongMult(a, b, &res);
+	*result = (int64_t)res;
+	return ret;
+#else
+	if ((a > 0 && b > 0 && a > INT64_MAX / b) ||
+	    (a < 0 && b > 0 && a < INT64_MIN / b) ||
+	    (a > 0 && b < 0 && b < INT64_MIN / a) ||
+	    (a < 0 && b < 0 && a < INT64_MAX / b))
+		return 1;
+
+	*result = a * b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_mul_size(size_t *result, size_t a, size_t b)
+{
+#if USE_STDCKDINT
+	return ckd_mul(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_mul_overflow(a, b, result);
+#elif USE_INTSAFE
+	return SizeTMult(a, b, result);
+#else
+	if (b != 0 && a > SIZE_MAX / b)
+		return 1;
+	*result = a * b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_mul_u64(uint64_t *result, uint64_t a, uint64_t b)
+{
+#if USE_STDCKDINT
+	return ckd_mul(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_mul_overflow(a, b, result);
+#elif USE_INTSAFE
+	ULONGLONG res;
+	int ret;
+
+	ret = ULongLongMult(a, b, &res);
+	*result = (uint64_t)res;
+	return ret;
+#else
+	if (b != 0 && a > UINT64_MAX / b)
+		return 1;
+	*result = a * b;
+	return 0;
+#endif
+}
+
+static inline int
+archive_ckd_sub_i64(int64_t *result, int64_t a, int64_t b)
+{
+#if USE_STDCKDINT
+	return ckd_sub(result, a, b);
+#elif USE_BUILTIN
+	return __builtin_sub_overflow(a, b, result);
+#elif USE_INTSAFE
+	LONGLONG res;
+	int ret;
+
+	ret = LongLongSub(a, b, &res);
+	*result = (int64_t)res;
+	return ret;
+#else
+	if ((b > 0 && a < INT64_MIN + b) ||
+	    (b < 0 && a > INT64_MAX + b))
+		return 1;
+
+	*result = a - b;
+	return 0;
+#endif
+}
+
+#if !defined(TIME_MAX)
+#define TIME_MAX (((time_t)0 < (time_t)-1) ? (time_t)~0 :		\
+	    sizeof(time_t) == sizeof(long long) ? (time_t)LLONG_MAX :	\
+	    sizeof(time_t) == sizeof(long) ? (time_t)LONG_MAX :		\
+	    sizeof(time_t) == sizeof(int) ? (time_t)INT_MAX :		\
+	    sizeof(time_t) == sizeof(short) ? (time_t)SHRT_MAX :	\
+	    1 )
+#endif
+#if !defined(TIME_MIN)
+#define TIME_MIN (((time_t)0 < (time_t)-1) ? (time_t)0 :		\
+	    sizeof(time_t) == sizeof(long long) ? (time_t)LLONG_MIN :	\
+	    sizeof(time_t) == sizeof(long) ? (time_t)LONG_MIN :		\
+	    sizeof(time_t) == sizeof(int) ? (time_t)INT_MIN :		\
+	    sizeof(time_t) == sizeof(short) ? (time_t)SHRT_MIN :	\
+	    -1 )
+#endif
+
+#endif
 
 #define ARCHIVE_ENTRY_LINKIFY_LIKE_TAR	0
 #define ARCHIVE_ENTRY_LINKIFY_LIKE_MTREE 1
@@ -8157,7 +8593,7 @@ insert_entry(struct archive_entry_linkresolver *res,
 		return (NULL);
 	}
 
-	if (res->number_entries > res->number_buckets * 2)
+	if (res->number_entries / 2 > res->number_buckets)
 		grow_hash(res);
 
 	hash = (size_t)(archive_entry_dev(entry) ^ archive_entry_ino64(entry));
@@ -8181,8 +8617,7 @@ grow_hash(struct archive_entry_linkresolver *res)
 	size_t new_size;
 	size_t i, bucket;
 
-	new_size = res->number_buckets * 2;
-	if (new_size < res->number_buckets)
+	if (archive_ckd_mul_size(&new_size, res->number_buckets, 2))
 		return;
 	new_buckets = calloc(new_size, sizeof(struct links_entry *));
 
@@ -8524,11 +8959,11 @@ archive_entry_xattr_add_entry(struct archive_entry *entry,
 	if ((xp->name = strdup(name)) == NULL)
 		__archive_errx(1, "Out of memory");
 
-	if ((xp->value = malloc(size)) != NULL) {
-		memcpy(xp->value, value, size);
-		xp->size = size;
-	} else
-		xp->size = 0;
+	if ((xp->value = malloc(size)) == NULL)
+		__archive_errx(1, "Out of memory");
+
+	memcpy(xp->value, value, size);
+	xp->size = size;
 
 	xp->next = entry->xattr_head;
 	entry->xattr_head = xp;
@@ -8586,8 +9021,6 @@ archive_entry_xattr_next(struct archive_entry * entry,
 #error This header is only to be used internally to libarchive.
 #endif
 
-int __libarchive_hmac_build_hack(void);
-
 #ifdef __APPLE__
 # include <AvailabilityMacros.h>
 # if MAC_OS_X_VERSION_MAX_ALLOWED >= 1060
@@ -8600,7 +9033,7 @@ int __libarchive_hmac_build_hack(void);
 
 typedef	CCHmacContext archive_hmac_sha1_ctx;
 
-#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(HAVE_BCRYPT_H)
+#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(ARCHIVE_CRYPTO_WIN)
 #include <bcrypt.h>
 
 typedef struct {
@@ -8692,10 +9125,6 @@ struct archive_hmac {
 extern const struct archive_hmac __archive_hmac;
 #endif
 
-int __libarchive_hmac_build_hack(void) {
-	return 0;
-}
-
 #ifdef ARCHIVE_HMAC_USE_Apple_CommonCrypto
 
 static int
@@ -8725,7 +9154,7 @@ __hmac_sha1_cleanup(archive_hmac_sha1_ctx *ctx)
 	memset(ctx, 0, sizeof(*ctx));
 }
 
-#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(HAVE_BCRYPT_H)
+#elif defined(_WIN32) && !defined(__CYGWIN__) && defined(ARCHIVE_CRYPTO_WIN)
 
 #ifndef BCRYPT_HASH_REUSABLE_FLAG
 # define BCRYPT_HASH_REUSABLE_FLAG 0x00000020
@@ -9008,209 +9437,6 @@ const struct archive_hmac __archive_hmac = {
 #endif
 
 #include "archive.h"
-
-#ifndef ARCHIVE_INTEGER_H_INCLUDED
-#define ARCHIVE_INTEGER_H_INCLUDED
-
-#ifndef __LIBARCHIVE_BUILD
-#error This header is only to be used internally to libarchive.
-#endif
-
-#ifdef HAVE_INTSAFE_H
-#define ENABLE_INTSAFE_SIGNED_FUNCTIONS
-#include <intsafe.h>
-#endif
-#ifdef HAVE_LIMITS_H
-#include <limits.h>
-#endif
-#ifdef HAVE_STDCKDINT_H
-#include <stdckdint.h>
-#endif
-#ifdef HAVE_STDINT_H
-#include <stdint.h>
-#endif
-#ifdef HAVE_UNISTD_H
-#include <unistd.h>
-#endif
-
-#ifndef __has_builtin
-#define __has_builtin(x) 0
-#endif
-
-#ifdef HAVE_STDCKDINT_H
-#define USE_STDCKDINT 1
-#elif (__GNUC__ >= 5 && !defined(__INTEL_COMPILER))
-#define USE_BUILTIN 1
-#elif __has_builtin(__builtin_add_overflow)
-#define USE_BUILTIN 1
-#elif defined HAVE_INTSAFE_H
-#define USE_INTSAFE 1
-#endif
-
-#if defined(__WATCOMC__) || defined(__sgi) || defined(__hpux) || defined(__BORLANDC__)
-#define	inline
-#elif defined(__IBMC__) && __IBMC__ < 700
-#define	inline
-#elif defined(__SUNPRO_C) && __SUNPRO_C < 0x590
-#define inline
-#elif defined(_MSC_VER) || defined(__osf__)
-#define inline __inline
-#endif
-
-static inline int
-archive_ckd_add_i64(int64_t *result, int64_t a, int64_t b)
-{
-#if USE_STDCKDINT
-	return ckd_add(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_add_overflow(a, b, result);
-#elif USE_INTSAFE
-	LONGLONG res;
-	int ret;
-
-	ret = LongLongAdd(a, b, &res);
-	*result = (int64_t)res;
-	return ret;
-#else
-	if ((b > 0 && a > INT64_MAX - b) ||
-	    (b < 0 && a < INT64_MIN - b))
-		return 1;
-
-	*result = a + b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_add_size(size_t *result, size_t a, size_t b)
-{
-#if USE_STDCKDINT
-	return ckd_add(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_add_overflow(a, b, result);
-#elif USE_INTSAFE
-	return SizeTAdd(a, b, result);
-#else
-	if (a > SIZE_MAX - b)
-		return 1;
-	*result = a + b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_add_u64(uint64_t *result, uint64_t a, uint64_t b)
-{
-#if USE_STDCKDINT
-	return ckd_add(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_add_overflow(a, b, result);
-#elif USE_INTSAFE
-	ULONGLONG res;
-	int ret;
-
-	ret = ULongLongAdd(a, b, &res);
-	*result = (uint64_t)res;
-	return ret;
-#else
-	if (a > UINT64_MAX - b)
-		return 1;
-	*result = a + b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_mul_i64(int64_t *result, int64_t a, int64_t b)
-{
-#if USE_STDCKDINT
-	return ckd_mul(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_mul_overflow(a, b, result);
-#elif USE_INTSAFE
-	LONGLONG res;
-	int ret;
-
-	ret = LongLongMult(a, b, &res);
-	*result = (int64_t)res;
-	return ret;
-#else
-	if ((a > 0 && b > 0 && a > INT64_MAX / b) ||
-	    (a < 0 && b > 0 && a < INT64_MIN / b) ||
-	    (a > 0 && b < 0 && b < INT64_MIN / a) ||
-	    (a < 0 && b < 0 && a < INT64_MAX / b))
-		return 1;
-
-	*result = a * b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_mul_size(size_t *result, size_t a, size_t b)
-{
-#if USE_STDCKDINT
-	return ckd_mul(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_mul_overflow(a, b, result);
-#elif USE_INTSAFE
-	return SizeTMult(a, b, result);
-#else
-	if (b != 0 && a > SIZE_MAX / b)
-		return 1;
-	*result = a * b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_mul_u64(uint64_t *result, uint64_t a, uint64_t b)
-{
-#if USE_STDCKDINT
-	return ckd_mul(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_mul_overflow(a, b, result);
-#elif USE_INTSAFE
-	ULONGLONG res;
-	int ret;
-
-	ret = ULongLongMult(a, b, &res);
-	*result = (uint64_t)res;
-	return ret;
-#else
-	if (b != 0 && a > UINT64_MAX / b)
-		return 1;
-	*result = a * b;
-	return 0;
-#endif
-}
-
-static inline int
-archive_ckd_sub_i64(int64_t *result, int64_t a, int64_t b)
-{
-#if USE_STDCKDINT
-	return ckd_sub(result, a, b);
-#elif USE_BUILTIN
-	return __builtin_sub_overflow(a, b, result);
-#elif USE_INTSAFE
-	LONGLONG res;
-	int ret;
-
-	ret = LongLongSub(a, b, &res);
-	*result = (int64_t)res;
-	return ret;
-#else
-	if ((b > 0 && a < INT64_MIN + b) ||
-	    (b < 0 && a > INT64_MAX + b))
-		return 1;
-
-	*result = a - b;
-	return 0;
-#endif
-}
-
-#endif
-
 #include "archive_entry.h"
 
 #ifndef ARCHIVE_PATHMATCH_H
@@ -9496,6 +9722,7 @@ archive_match_free(struct archive *_a)
 	free(a->inclusion_gids.ids);
 	match_list_free(&(a->inclusion_unames));
 	match_list_free(&(a->inclusion_gnames));
+	archive_string_free(&a->archive.error_string);
 	free(a);
 	return (ARCHIVE_OK);
 }
@@ -10322,8 +10549,8 @@ set_timefilter_find_data(struct archive_match *a, int timetype,
 	time_t ctime_sec, mtime_sec;
 	uint32_t ctime_ns, mtime_ns;
 
-	ntfs_to_unix(FILETIME_to_ntfs(ftLastWriteTime), &mtime_sec, &mtime_ns);
-	ntfs_to_unix(FILETIME_to_ntfs(ftCreationTime), &ctime_sec, &ctime_ns);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(ftLastWriteTime), &mtime_sec, &mtime_ns);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(ftCreationTime), &ctime_sec, &ctime_ns);
 	return set_timefilter(a, timetype,
 			mtime_sec, mtime_ns, ctime_sec, ctime_ns);
 }
@@ -11009,7 +11236,7 @@ _archive_set_either_option(struct archive *a,
 
 static char *
 parse_option(char **str,
-    char **mod, char **opt, char **val);
+    const char **mod, const char **opt, const char **val);
 
 int
 _archive_set_option(struct archive *a,
@@ -11078,8 +11305,8 @@ _archive_set_options(struct archive *a, const char *options,
     unsigned int magic, const char *fn, option_handler use_option)
 {
 	int allok = 1, anyok = 0, ignore_mod_err = 0, r;
-	char *data;
-	char *s, *mod, *opt, *val;
+	char *data, *s;
+	const char *mod, *opt, *val;
 
 	archive_check_magic(a, magic, ARCHIVE_STATE_NEW, fn);
 
@@ -11144,10 +11371,10 @@ _archive_set_options(struct archive *a, const char *options,
 }
 
 static char *
-parse_option(char **s, char **m, char **o, char **v)
+parse_option(char **s, const char **m, const char **o, const char **v)
 {
-	char *end, *mod, *opt, *val;
-	char *p;
+	const char *mod, *val;
+	char *end, *eq, *opt, *p;
 
 	end = NULL;
 	mod = NULL;
@@ -11169,6 +11396,12 @@ parse_option(char **s, char **m, char **o, char **v)
 		return end;
 	}
 
+	eq = strchr(opt, '=');
+	if (eq != NULL) {
+		*eq = '\0';
+		val = eq + 1;
+	}
+
 	p = strchr(opt, ':');
 	if (p != NULL) {
 		*p = '\0';
@@ -11176,11 +11409,7 @@ parse_option(char **s, char **m, char **o, char **v)
 		opt = ++p;
 	}
 
-	p = strchr(opt, '=');
-	if (p != NULL) {
-		*p = '\0';
-		val = ++p;
-	} else if (opt[0] == '!') {
+	if (eq == NULL && opt[0] == '!') {
 		++opt;
 		val = NULL;
 	}
@@ -11226,8 +11455,7 @@ parse_option(char **s, char **m, char **o, char **v)
 
 typedef	dev_t pack_t(int, unsigned long [], const char **);
 
-pack_t	*pack_find(const char *);
-pack_t	 pack_native;
+pack_t	*__archive_pack_find(const char *);
 
 #define	major_netbsd(x)		((int32_t)((((x) & 0x000fff00) >>  8)))
 #define	minor_netbsd(x)		((int32_t)((((x) & 0xfff00000) >> 12) | \
@@ -11273,7 +11501,7 @@ static const char tooManyFields[] = "too many fields for format";
 #define apd_makedev(maj, min) makedev((maj), (min))
 #endif
 
-dev_t
+static dev_t
 pack_native(int n, unsigned long numbers[], const char **error)
 {
 	dev_t dev = 0;
@@ -11477,7 +11705,7 @@ compare_format(const void *key, const void *element)
 }
 
 pack_t *
-pack_find(const char *name)
+__archive_pack_find(const char *name)
 {
 	const struct format	*format;
 
@@ -11760,7 +11988,7 @@ pm_w(const wchar_t *p, const wchar_t *s, int flags, int depth)
 			}
 			if (*end == L']') {
 
-				if (!pm_list_w(p + 1, end, *s, flags))
+				if (*s == L'\0' || !pm_list_w(p + 1, end, *s, flags))
 					return (0);
 				p = end;
 				break;
@@ -11936,8 +12164,6 @@ struct archive_read_filter_bidder_vtable {
 struct archive_read_filter_bidder {
 
 	void *data;
-
-	const char *name;
 	const struct archive_read_filter_bidder_vtable *vtable;
 };
 
@@ -11945,9 +12171,9 @@ struct archive_read_filter_vtable {
 
 	ssize_t (*read)(struct archive_read_filter *, const void **);
 
-	int (*close)(struct archive_read_filter *self);
+	int (*close)(struct archive_read_filter *);
 
-	int (*read_header)(struct archive_read_filter *self, struct archive_entry *entry);
+	int (*read_header)(struct archive_read_filter *, struct archive_entry *);
 };
 
 struct archive_read_filter {
@@ -12026,8 +12252,7 @@ struct archive_read {
 
 	int64_t		  header_position;
 
-	unsigned int data_start_node;
-	unsigned int data_end_node;
+	int64_t		  entry_bytes_declared;
 
 	struct archive_format_descriptor {
 		void	 *data;
@@ -12072,7 +12297,6 @@ int	__archive_read_register_format(struct archive_read *a,
 
 int __archive_read_register_bidder(struct archive_read *a,
 		void *bidder_data,
-		const char *name,
 		const struct archive_read_filter_bidder_vtable *vtable);
 
 const void *__archive_read_ahead(struct archive_read *, size_t, ssize_t *);
@@ -14971,12 +15195,16 @@ archive_random(void *buf, size_t nbytes)
 	BCRYPT_ALG_HANDLE hAlg;
 
 	status = BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_RNG_ALGORITHM, NULL, 0);
-	if (!BCRYPT_SUCCESS(status))
+	if (!BCRYPT_SUCCESS(status)) {
+		la_dosmaperr(GetLastError());
 		return ARCHIVE_FAILED;
+	}
 	status = BCryptGenRandom(hAlg, buf, (ULONG)nbytes, 0);
 	BCryptCloseAlgorithmProvider(hAlg, 0);
-	if (!BCRYPT_SUCCESS(status))
+	if (!BCRYPT_SUCCESS(status)) {
+		la_dosmaperr(GetLastError());
 		return ARCHIVE_FAILED;
+	}
 
 	return ARCHIVE_OK;
 #elif !defined(HAVE_ARC4RANDOM_BUF) && (!defined(_WIN32) || defined(__CYGWIN__))
@@ -15242,7 +15470,7 @@ __archive_rb_tree_find_node_leq(struct archive_rb_tree *rbt, const void *key)
 
 	return last;
 }
-
+
 int
 __archive_rb_tree_insert_node(struct archive_rb_tree *rbt,
     struct archive_rb_node *self)
@@ -15287,7 +15515,6 @@ __archive_rb_tree_insert_node(struct archive_rb_tree *rbt,
 
 	return T;
 }
-
 
 static void
 __archive_rb_tree_reparent_nodes(
@@ -15318,7 +15545,7 @@ __archive_rb_tree_reparent_nodes(
 	}
 
 }
-
+
 static void
 __archive_rb_tree_insert_rebalance(struct archive_rb_tree *rbt,
     struct archive_rb_node *self)
@@ -15363,7 +15590,7 @@ __archive_rb_tree_insert_rebalance(struct archive_rb_tree *rbt,
 
 	RB_MARK_BLACK(rbt->rbt_root);
 }
-
+
 static void
 __archive_rb_tree_prune_node(struct archive_rb_tree *rbt,
     struct archive_rb_node *self, int rebalance)
@@ -15376,7 +15603,6 @@ __archive_rb_tree_prune_node(struct archive_rb_tree *rbt,
 	if (rebalance)
 		__archive_rb_tree_removal_rebalance(rbt, father, which);
 }
-
 
 static void
 __archive_rb_tree_swap_prune_and_rebalance(struct archive_rb_tree *rbt,
@@ -16701,17 +16927,47 @@ static const struct unicode_composition_table u_composition_table[] = {
 	{ 0x030F1 , 0x03099 , 0x030F9 },
 	{ 0x030F2 , 0x03099 , 0x030FA },
 	{ 0x030FD , 0x03099 , 0x030FE },
+	{ 0x105D2 , 0x0307 , 0x105C9 },
+	{ 0x105DA , 0x0307 , 0x105E4 },
 	{ 0x11099 , 0x110BA , 0x1109A },
 	{ 0x1109B , 0x110BA , 0x1109C },
 	{ 0x110A5 , 0x110BA , 0x110AB },
+	{ 0x11131 , 0x11127 , 0x1112E },
+	{ 0x11132 , 0x11127 , 0x1112F },
+	{ 0x11347 , 0x1133E , 0x1134B },
+	{ 0x11347 , 0x11357 , 0x1134C },
+	{ 0x11382 , 0x113C9 , 0x11383 },
+	{ 0x11384 , 0x113BB , 0x11385 },
+	{ 0x1138B , 0x113C2 , 0x1138E },
+	{ 0x11390 , 0x113C9 , 0x11391 },
+	{ 0x113C2 , 0x113B8 , 0x113C7 },
+	{ 0x113C2 , 0x113C2 , 0x113C5 },
+	{ 0x113C2 , 0x113C9 , 0x113C8 },
+	{ 0x114B9 , 0x114B0 , 0x114BC },
+	{ 0x114B9 , 0x114BA , 0x114BB },
+	{ 0x114B9 , 0x114BD , 0x114BE },
+	{ 0x115B8 , 0x115AF , 0x115BA },
+	{ 0x115B9 , 0x115AF , 0x115BB },
+	{ 0x11935 , 0x11930 , 0x11938 },
+	{ 0x1611E , 0x1611E , 0x16121 },
+	{ 0x1611E , 0x1611F , 0x16123 },
+	{ 0x1611E , 0x16120 , 0x16125 },
+	{ 0x1611E , 0x16129 , 0x16122 },
+	{ 0x16121 , 0x1611F , 0x16126 },
+	{ 0x16121 , 0x16120 , 0x16128 },
+	{ 0x16122 , 0x1611F , 0x16127 },
+	{ 0x16129 , 0x1611F , 0x16124 },
+	{ 0x16D63 , 0x16D67 , 0x16D69 },
+	{ 0x16D67 , 0x16D67 , 0x16D68 },
+	{ 0x16D69 , 0x16D67 , 0x16D6A },
 };
 
 #define CANONICAL_CLASS_MIN	0x0300
-#define CANONICAL_CLASS_MAX	0x1D244
+#define CANONICAL_CLASS_MAX	0x1E94A
 
 #define IS_DECOMPOSABLE_BLOCK(uc)	\
-	(((uc)>>8) <= 0x1D2 && u_decomposable_blocks[(uc)>>8])
-static const char u_decomposable_blocks[0x1D2+1] = {
+	(((uc)>>8) <= 0x1E9 && u_decomposable_blocks[(uc)>>8])
+static const char u_decomposable_blocks[0x1E9+1] = {
 	0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,0,0,1,1,1,1,1,1,1,0,0,
 	1,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -16720,17 +16976,18 @@ static const char u_decomposable_blocks[0x1D2+1] = {
 	0,0,0,0,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
 	1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,
 	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,
-	0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+	0,1,1,1,0,0,0,0,0,0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,0,1,
 	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+	0,1,0,0,0,0,0,0,0,0,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,
+	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,
+	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,
+	1,1,1,0,1,1,1,0,1,1,
 };
 
 #define CCC(uc)	\
-	(((uc) > 0x1D244)?0:\
+	(((uc) > 0x1E94A)?0:\
 	ccc_val[ccc_val_index[ccc_index[(uc)>>8]][((uc)>>4)&0x0F]][(uc)&0x0F])
 
 static const unsigned char ccc_val[][16] = {
@@ -16759,7 +17016,7 @@ static const unsigned char ccc_val[][16] = {
 
  {10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 0, 23 },
 
- {0, 24, 25, 0, 230, 220, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0 },
+ {0, 24, 25, 0, 230, 220, 0, 18, 10, 21, 0, 0, 0, 0, 0, 0 },
 
  {230, 230, 230, 230, 230, 230, 230, 230, 30, 31, 32, 0, 0, 0, 0, 0 },
 
@@ -16781,13 +17038,23 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 230 },
 
- {230, 230, 220, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ {230, 230, 220, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 220, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 0, 230, 230, 230, 230, 230 },
 
  {230, 230, 230, 230, 0, 230, 230, 230, 0, 230, 230, 230, 230, 230, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 220, 220, 220, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 230, 230, 220, 220, 220, 230, 230, 230, 230 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 230, 220 },
+
+ {220, 220, 220, 220, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230 },
+
+ {230, 230, 0, 220, 230, 230, 220, 230, 230, 220, 230, 230, 230, 220, 220, 220 },
+
+ {27, 28, 29, 230, 230, 230, 220, 230, 230, 220, 220, 230, 230, 230, 230, 230 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0 },
 
@@ -16799,9 +17066,7 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
- {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0 },
-
- {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0 },
 
@@ -16811,7 +17076,13 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0 },
+
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
@@ -16821,6 +17092,8 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0, 0, 0 },
+
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0 },
@@ -16829,7 +17102,7 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 107, 107, 107, 107, 0, 0, 0, 0 },
 
- {0, 0, 0, 0, 0, 0, 0, 0, 118, 118, 0, 0, 0, 0, 0, 0 },
+ {0, 0, 0, 0, 0, 0, 0, 0, 118, 118, 9, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 122, 122, 122, 122, 0, 0, 0, 0 },
 
@@ -16849,7 +17122,7 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230 },
 
- {0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ {0, 0, 0, 0, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
@@ -16865,6 +17138,16 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 230, 230, 230, 230, 230, 230, 230, 230, 0, 0, 220 },
 
+ {230, 230, 230, 230, 230, 220, 220, 220, 220, 220, 220, 230, 230, 220, 0, 220 },
+
+ {220, 230, 230, 220, 220, 230, 230, 230, 230, 230, 220, 230, 230, 230, 230, 230 },
+
+ {230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 220, 230, 230 },
+
+ {230, 230, 230, 230, 230, 230, 220, 230, 230, 230, 230, 234, 230, 230, 220, 220 },
+
+ {230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
  {0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -16873,7 +17156,7 @@ static const unsigned char ccc_val[][16] = {
 
  {230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0 },
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
@@ -16885,13 +17168,15 @@ static const unsigned char ccc_val[][16] = {
 
  {230, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 220, 0, 0 },
 
+ {0, 0, 0, 0, 230, 0, 0, 0, 230, 230, 0, 0, 0, 0, 0, 0 },
+
  {230, 230, 220, 230, 230, 230, 230, 230, 230, 230, 220, 230, 230, 234, 214, 220 },
 
  {202, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230 },
 
- {230, 230, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ {230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230 },
 
- {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 233, 220, 230, 220 },
+ {230, 230, 230, 230, 230, 230, 232, 228, 228, 220, 218, 230, 233, 220, 230, 220 },
 
  {230, 230, 1, 1, 230, 230, 230, 230, 1, 1, 1, 230, 230, 0, 0, 0 },
 
@@ -16915,11 +17200,15 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230 },
 
- {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 0, 0 },
+ {0, 0, 0, 0, 230, 230, 230, 230, 230, 230, 230, 230, 230, 230, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230 },
 
  {230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0 },
 
  {0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
@@ -16939,21 +17228,121 @@ static const unsigned char ccc_val[][16] = {
 
  {0, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
+ {0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 26, 0 },
 
- {230, 230, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ {230, 230, 230, 230, 230, 230, 230, 220, 220, 220, 220, 220, 220, 220, 230, 230 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 220, 0, 0 },
+
+ {220, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 220, 0, 230 },
 
  {0, 0, 0, 0, 0, 0, 0, 0, 230, 1, 220, 0, 0, 0, 0, 9 },
 
+ {0, 0, 0, 0, 0, 230, 220, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 230, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 220, 220, 230, 230 },
+
+ {220, 220, 220, 230, 220, 230, 220, 230, 230, 230, 220, 220, 0, 220, 220, 220 },
+
+ {0, 0, 0, 0, 0, 0, 220, 220, 230, 230, 230, 220, 230, 220, 220, 220 },
+
+ {220, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 230, 220, 230, 220, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
  {0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
+ {9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 },
+
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 7, 0, 0, 0, 0, 0 },
+
+ {230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 9, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 9, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 230, 230, 230, 0, 0, 0 },
+
+ {230, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9 },
+
+ {9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 9, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 0 },
+
+ {0, 0, 9, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 },
+
+ {7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 },
+
+ {0, 0, 0, 0, 0, 0, 9, 7, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 7, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 0 },
+
+ {0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 },
+
+ {0, 0, 7, 0, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 9, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9 },
+
+ {1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {230, 230, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 220, 220, 0, 0, 0, 0, 0, 0, 0 },
 
  {0, 0, 0, 0, 0, 216, 216, 1, 1, 1, 0, 0, 0, 226, 216, 216 },
 
@@ -16964,6 +17353,36 @@ static const unsigned char ccc_val[][16] = {
  {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230, 230, 0, 0 },
 
  {0, 0, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {216, 216, 216, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 216 },
+
+ {216, 216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {230, 230, 230, 230, 230, 230, 230, 0, 230, 230, 230, 230, 230, 230, 230, 230 },
+
+ {230, 230, 230, 230, 230, 230, 230, 230, 230, 0, 0, 230, 230, 230, 230, 230 },
+
+ {230, 230, 0, 230, 230, 0, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230 },
+
+ {230, 230, 230, 230, 230, 230, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 0 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 230, 230, 230 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 232, 232, 220, 230 },
+
+ {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 230, 220 },
+
+ {0, 0, 0, 230, 0, 0, 230, 0, 0, 0, 0, 0, 0, 0, 230, 230 },
+
+ {0, 0, 0, 0, 0, 230, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {220, 220, 220, 220, 220, 220, 220, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ {0, 0, 0, 0, 230, 230, 230, 230, 230, 230, 7, 0, 0, 0, 0, 0 },
 };
 
 static const unsigned char ccc_val_index[][16] = {
@@ -16980,71 +17399,133 @@ static const unsigned char ccc_val_index[][16] = {
 
  { 0,19, 0,20,21, 0, 0, 0, 0, 0, 0, 0, 0, 0,22,23 },
 
- { 0,24,25, 0, 0,26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0,24,25, 0, 0,26, 0, 0, 0,27, 0, 0,28,29,30,31 },
 
- { 0, 0, 0,27,28,29, 0, 0, 0, 0, 0,30,31, 0, 0, 0 },
+ { 0, 0, 0,32,33,34, 0, 0, 0, 0, 0,35,36, 0, 0,37 },
 
- { 0, 0, 0,32,33, 0, 0, 0, 0, 0, 0,34,35, 0, 0, 0 },
+ { 0, 0, 0,38,39, 0, 0, 0, 0, 0, 0,40,41, 0, 0, 0 },
 
- { 0, 0, 0,36,37, 0, 0, 0, 0, 0, 0, 0,38, 0, 0, 0 },
+ { 0, 0, 0,42,43, 0, 0, 0, 0, 0, 0, 0,44, 0, 0, 0 },
 
- { 0, 0, 0, 0,39,40, 0, 0, 0, 0, 0,41,42, 0, 0, 0 },
+ { 0, 0, 0,45,46,47, 0, 0, 0, 0, 0,48,49, 0, 0, 0 },
 
- { 0, 0, 0, 0,43, 0, 0, 0, 0, 0, 0, 0,44, 0, 0, 0 },
+ { 0, 0, 0,50,51, 0, 0, 0, 0, 0, 0, 0,52, 0, 0, 0 },
 
- { 0, 0, 0,45,46, 0, 0, 0, 0, 0, 0,47,48, 0, 0, 0 },
+ { 0, 0, 0,53,54, 0, 0, 0, 0, 0, 0,55,56, 0, 0, 0 },
 
- { 0,49, 0,50, 0, 0, 0,51,52, 0, 0, 0,53, 0, 0, 0 },
+ { 0,57, 0,58, 0, 0, 0,59,60, 0, 0, 0,61, 0, 0, 0 },
 
- { 0, 0, 0,54, 0, 0, 0, 0,55, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0, 0,62, 0, 0, 0, 0,63, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0, 0, 0, 0, 0,56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0, 0, 0, 0,64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0,57, 0,58, 0, 0, 0, 0, 0, 0, 0, 0, 0,59, 0, 0 },
+ { 0,65, 0,66, 0, 0, 0, 0, 0, 0, 0, 0, 0,67, 0, 0 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,60, 0, 0, 0, 0, 0 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,68, 0, 0, 0, 0, 0 },
 
- { 0, 0, 0,61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0, 0,69, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0,62, 0, 0, 0, 0,63,64, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0,70, 0, 0, 0, 0,71,72, 0, 0, 0,73,74,75,76,77 },
 
- { 0, 0, 0,65,66, 0,67,68, 0, 0,69, 0, 0, 0,70,71 },
+ { 0, 0, 0,78,79, 0,80,81, 0, 0,82, 0, 0, 0,83,84 },
 
- { 0, 0, 0,72, 0, 0, 0, 0, 0, 0, 0, 0, 0,73,74, 0 },
+ { 0, 0, 0,85, 0, 0, 0, 0, 0, 0, 0, 0, 0,86,87,88 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,75,76,77,78 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,89,90,91,92 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,79,80,81 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,93,94,95 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,82,83 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,96,97 },
 
- { 0, 0, 0, 0, 0, 0, 0,84, 0, 0, 0, 0, 0, 0,85,86 },
+ { 0, 0, 0, 0, 0, 0, 0,98, 0, 0, 0, 0, 0, 0,99,100 },
 
- { 0, 0,87, 0, 0, 0, 0, 0, 0,88, 0, 0, 0, 0, 0, 0 },
+ { 0, 0,101, 0, 0, 0, 0, 0, 0,102, 0, 0, 0, 0, 0, 0 },
 
- { 0, 0, 0, 0, 0, 0,89,90, 0, 0, 0, 0, 0, 0, 0,91 },
+ { 0, 0, 0, 0, 0, 0,103,104, 0,105, 0, 0, 0, 0, 0,106 },
 
- {92, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,93, 0,94,95 },
+ {107, 0,108, 0, 0, 0, 0, 0, 0, 0, 0, 0,109, 0,110,111 },
 
- { 0, 0,96, 0, 0,97, 0, 0, 0, 0, 0,98,99, 0, 0, 0 },
+ { 0, 0,112, 0, 0,113, 0, 0, 0, 0, 0,114,115, 0, 0, 0 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,100,101, 0, 0, 0 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,116,117, 0, 0,118 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,102, 0 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,119, 0 },
 
- { 0,103, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0,120, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0, 0,104, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0,121, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,105 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,122 },
 
- {106, 0, 0,107, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,123, 0 },
 
- { 0, 0, 0, 0,108, 0, 0, 0, 0, 0, 0,109, 0, 0, 0, 0 },
+ { 0, 0, 0, 0, 0, 0, 0,124, 0, 0, 0, 0, 0, 0, 0, 0 },
 
- { 0, 0, 0, 0, 0, 0,110,111,112, 0,113, 0, 0, 0, 0, 0 },
+ {125, 0, 0,126, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,127, 0 },
 
- { 0, 0, 0, 0,114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+ { 0, 0,128, 0, 0, 0,129, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,130, 0,131, 0, 0,132 },
+
+ { 0, 0, 0, 0,133,134, 0, 0,135, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0,136, 0, 0,137, 0, 0, 0,138, 0, 0, 0, 0 },
+
+ {139, 0, 0,140, 0, 0, 0,141, 0, 0, 0, 0,142, 0, 0, 0 },
+
+ { 0, 0, 0,143, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,144, 0 },
+
+ { 0, 0, 0,145,146, 0,147,148, 0, 0, 0, 0,149,150, 0, 0 },
+
+ { 0, 0, 0, 0,151,152, 0, 0, 0, 0, 0, 0,153, 0, 0, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,154,155, 0, 0, 0 },
+
+ { 0, 0, 0,156, 0, 0, 0, 0, 0, 0, 0,157, 0, 0, 0, 0 },
+
+ { 0, 0,158, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0,159, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0,160,161, 0, 0, 0, 0, 0, 0, 0, 0, 0,162, 0 },
+
+ { 0, 0, 0,163,164, 0, 0, 0, 0,165, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0,166, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0,167, 0, 0, 0, 0,168, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0,169, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0,170, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,171 },
+
+ { 0, 0, 0,172, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,173 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0,174, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0,175, 0, 0, 0,176,177,178, 0,179, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0,180,181, 0, 0,182, 0, 0, 0, 0, 0, 0, 0 },
+
+ {183,184,185, 0, 0, 0, 0, 0,186, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0,187, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,188, 0, 0, 0,189, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,190, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,191, 0 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,192,193 },
+
+ { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,194, 0, 0 },
+
+ { 0, 0, 0, 0,195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static const unsigned char ccc_index[] = {
@@ -17058,16 +17539,17 @@ static const unsigned char ccc_index[] = {
  28,29,30,31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,32, 0, 0,33, 0, 0,34, 0, 0, 0, 0, 0, 0,
-  0, 0,35, 0, 0, 0, 0, 0,36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,32, 0, 0,33, 0, 0,34,35,36, 0, 0, 0, 0,
+  0, 0,37, 0, 0,38,39,40,41,42,43,44,45,46,47,48,49,50,51, 0,52,53, 0,54,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,55, 0, 0, 0, 0, 0, 0,
+  0, 0,56,57, 0, 0, 0,58, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0,37,38,};
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,59, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0,60,61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+ 62,63,64, 0,65,66,67, 0,68,69,};
 
 struct unicode_decomposition_table {
 	uint32_t nfc;
@@ -18004,9 +18486,39 @@ static const struct unicode_decomposition_table u_decomposition_table[] = {
 	{ 0x030F9 , 0x030F1 , 0x03099 },
 	{ 0x030FA , 0x030F2 , 0x03099 },
 	{ 0x030FE , 0x030FD , 0x03099 },
+	{ 0x105C9 , 0x105D2 , 0x0307 },
+	{ 0x105E4 , 0x105DA , 0x0307 },
 	{ 0x1109A , 0x11099 , 0x110BA },
 	{ 0x1109C , 0x1109B , 0x110BA },
 	{ 0x110AB , 0x110A5 , 0x110BA },
+	{ 0x1112E , 0x11131 , 0x11127 },
+	{ 0x1112F , 0x11132 , 0x11127 },
+	{ 0x1134B , 0x11347 , 0x1133E },
+	{ 0x1134C , 0x11347 , 0x11357 },
+	{ 0x11383 , 0x11382 , 0x113C9 },
+	{ 0x11385 , 0x11384 , 0x113BB },
+	{ 0x1138E , 0x1138B , 0x113C2 },
+	{ 0x11391 , 0x11390 , 0x113C9 },
+	{ 0x113C5 , 0x113C2 , 0x113C2 },
+	{ 0x113C7 , 0x113C2 , 0x113B8 },
+	{ 0x113C8 , 0x113C2 , 0x113C9 },
+	{ 0x114BB , 0x114B9 , 0x114BA },
+	{ 0x114BC , 0x114B9 , 0x114B0 },
+	{ 0x114BE , 0x114B9 , 0x114BD },
+	{ 0x115BA , 0x115B8 , 0x115AF },
+	{ 0x115BB , 0x115B9 , 0x115AF },
+	{ 0x11938 , 0x11935 , 0x11930 },
+	{ 0x16121 , 0x1611E , 0x1611E },
+	{ 0x16122 , 0x1611E , 0x16129 },
+	{ 0x16123 , 0x1611E , 0x1611F },
+	{ 0x16124 , 0x16129 , 0x1611F },
+	{ 0x16125 , 0x1611E , 0x16120 },
+	{ 0x16126 , 0x16121 , 0x1611F },
+	{ 0x16127 , 0x16122 , 0x1611F },
+	{ 0x16128 , 0x16121 , 0x16120 },
+	{ 0x16D68 , 0x16D67 , 0x16D67 },
+	{ 0x16D69 , 0x16D63 , 0x16D67 },
+	{ 0x16D6A , 0x16D69 , 0x16D67 },
 };
 
 #endif
@@ -18229,9 +18741,17 @@ archive_wstring_free(struct archive_wstring *as)
 struct archive_wstring *
 archive_wstring_ensure(struct archive_wstring *as, size_t s)
 {
+	size_t ws;
+
+	if (archive_ckd_mul_size(&ws, s, sizeof(wchar_t))) {
+
+		archive_wstring_free(as);
+		errno = ENOMEM;
+		return (NULL);
+	}
+
 	return (struct archive_wstring *)
-		archive_string_ensure((struct archive_string *)as,
-					s * sizeof(wchar_t));
+		archive_string_ensure((struct archive_string *)as, ws);
 }
 
 struct archive_string *
@@ -18251,9 +18771,8 @@ archive_string_ensure(struct archive_string *as, size_t s)
 		new_length = as->buffer_length + as->buffer_length;
 	else {
 
-		new_length = as->buffer_length + as->buffer_length / 4;
-
-		if (new_length < as->buffer_length) {
+		if (archive_ckd_add_size(&new_length,
+		    as->buffer_length, as->buffer_length / 4)) {
 
 			archive_string_free(as);
 			errno = ENOMEM;
@@ -18347,11 +18866,13 @@ static const char *
 default_iconv_charset(const char *charset) {
 	if (charset != NULL && charset[0] != '\0')
 		return charset;
-#if HAVE_LOCALE_CHARSET && !defined(__APPLE__)
+#if HAVE_LOCALE_CHARSET && HAVE_LOCALCHARSET_H && !defined(__APPLE__)
 
 	return locale_charset();
 #elif HAVE_NL_LANGINFO
 	return nl_langinfo(CODESET);
+#elif defined(__BIONIC__)
+	return "UTF-8";
 #else
 	return "";
 #endif
@@ -18554,7 +19075,6 @@ static int
 archive_string_append_from_wcs_in_codepage(struct archive_string *as,
     const wchar_t *ws, size_t len, struct archive_string_conv *sc)
 {
-	BOOL defchar_used, *dp;
 	int ret = 0;
 	UINT to_cp;
 	size_t count, wslen = len;
@@ -18574,12 +19094,12 @@ archive_string_append_from_wcs_in_codepage(struct archive_string *as,
 			return (-1);
 		p = as->s + as->length;
 		count = 0;
-		defchar_used = 0;
 		while (count < wslen && *wp) {
 			if (*wp > 255) {
 				*p++ = '?';
 				wp++;
-				defchar_used = 1;
+				errno = EILSEQ;
+				ret = -1;
 			} else
 				*p++ = (char)*wp++;
 			count++;
@@ -18587,12 +19107,17 @@ archive_string_append_from_wcs_in_codepage(struct archive_string *as,
 	} else if (sc != NULL && (sc->flag & SCONV_TO_UTF16)) {
 		uint16_t *u16;
 
-		if (NULL ==
-		    archive_string_ensure(as, as->length + len * 2 + 2))
+		{
+		size_t required;
+		if (archive_ckd_mul_size(&required, len, 2) ||
+		    archive_ckd_add_size(&required, required, as->length) ||
+		    archive_ckd_add_size(&required, required, 2))
 			return (-1);
+		if (NULL == archive_string_ensure(as, required))
+			return (-1);
+	}
 		u16 = (uint16_t *)(as->s + as->length);
 		count = 0;
-		defchar_used = 0;
 		if (sc->flag & SCONV_TO_UTF16BE) {
 			while (count < len && *ws) {
 				archive_be16enc(u16+count, *ws);
@@ -18609,11 +19134,18 @@ archive_string_append_from_wcs_in_codepage(struct archive_string *as,
 		count <<= 1;
 	} else {
 
-		if (NULL ==
-		    archive_string_ensure(as, as->length + len * 2 + 1))
+		{
+		size_t required;
+		if (archive_ckd_mul_size(&required, len, 2) ||
+		    archive_ckd_add_size(&required, required, as->length) ||
+		    archive_ckd_add_size(&required, required, 1))
 			return (-1);
+		if (NULL == archive_string_ensure(as, required))
+			return (-1);
+	}
 		do {
 			int r;
+			BOOL defchar_used, *dp;
 
 			defchar_used = 0;
 			if (to_cp == CP_UTF8)
@@ -18627,6 +19159,10 @@ archive_string_append_from_wcs_in_codepage(struct archive_string *as,
 			r = WideCharToMultiByte(to_cp, 0, ws, (int)wslen,
 			    as->s + as->length,
 			    (int)(as->buffer_length - as->length - 1), NULL, dp);
+			if (r == 0 && wslen == 0) {
+				count = 0;
+				break;
+			}
 			if (r == 0 &&
 			    GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
 
@@ -18635,15 +19171,17 @@ archive_string_append_from_wcs_in_codepage(struct archive_string *as,
 					return (-1);
 				continue;
 			}
-			if (r == 0)
+			if (r == 0 || defchar_used) {
+				errno = EILSEQ;
 				ret = -1;
+			}
 			count = (size_t)r;
 			break;
 		} while (1);
 	}
 	as->length += count;
 	as->s[as->length] = '\0';
-	return (defchar_used?-1:ret);
+	return (ret);
 }
 
 #elif defined(HAVE_WCTOMB) || defined(HAVE_WCRTOMB)
@@ -19042,12 +19580,7 @@ create_sconv_object(const char *fc, const char *tc,
 			else if (strcmp(fc, "CP932") == 0)
 				sc->cd = iconv_open(tc, "SJIS");
 		}
-#if defined(__FreeBSD__) && !defined(HAVE_LIBICONV)
-
-		int v = 1;
-
-		(void)iconvctl(sc->cd, ICONV_SET_ILSEQ_INVALID, &v);
-#elif defined(_WIN32) && !defined(__CYGWIN__)
+#if defined(_WIN32) && !defined(__CYGWIN__)
 
 		if (flag & SCONV_FROM_CHARSET) {
 			sc->cd_w = iconv_open("UTF-8", fc);
@@ -19287,9 +19820,15 @@ static struct {
 	unsigned ocp;
 	const char *locale;
 } acp_ocp_map[] = {
-	{  950,  950, "Chinese_Taiwan" },
+	{  950,  950, "Chinese_Hong Kong S.A.R." },
+	{  950,  950, "Chinese_Macau S.A.R." },
 	{  936,  936, "Chinese_People's Republic of China" },
+	{  936,  936, "Chinese (Simplified)_China" },
+	{  936,  936, "Chinese (Simplified)_People's Republic of China" },
 	{  950,  950, "Chinese_Taiwan" },
+	{  950,  950, "Chinese (Traditional)_Hong Kong SAR" },
+	{  950,  950, "Chinese (Traditional)_Macau SAR" },
+	{  950,  950, "Chinese (Traditional)_Taiwan" },
 	{ 1250,  852, "Czech_Czech Republic" },
 	{ 1252,  850, "Danish_Denmark" },
 	{ 1252,  850, "Dutch_Netherlands" },
@@ -19315,14 +19854,20 @@ static struct {
 	{ 1252,  850, "Italian_Switzerland" },
 	{  932,  932, "Japanese_Japan" },
 	{  949,  949, "Korean_Korea" },
+	{  949,  949, "Korean_South Korea" },
+	{  949,  949, "Korean (Unified)_Korea" },
+	{ 1252,  850, "Norwegian (Bokmål)_Norway" },
 	{ 1252,  850, "Norwegian (BokmOl)_Norway" },
-	{ 1252,  850, "Norwegian (BokmOl)_Norway" },
+	{ 1252,  850, "Norwegian (Nynorsk)_Norway" },
 	{ 1252,  850, "Norwegian-Nynorsk_Norway" },
 	{ 1250,  852, "Polish_Poland" },
-	{ 1252,  850, "Portuguese_Portugal" },
 	{ 1252,  850, "Portuguese_Brazil" },
+	{ 1252,  850, "Portuguese_Portugal" },
+	{ 1252,  850, "Portuguese (Brazil)_Brazil" },
+	{ 1252,  850, "Portuguese (Portugal)_Portugal" },
 	{ 1251,  866, "Russian_Russia" },
 	{ 1250,  852, "Slovak_Slovakia" },
+	{ 1250,  852, "Slovak_Slovak Republic" },
 	{ 1252,  850, "Spanish_Spain" },
 	{ 1252,  850, "Spanish_Mexico" },
 	{ 1252,  850, "Spanish_Spain" },
@@ -19729,8 +20274,15 @@ iconv_strncat_in_locale(struct archive_string *as, const void *_p,
 	else
 		from_size = 1;
 
-	if (archive_string_ensure(as, as->length + length*2+to_size) == NULL)
+	{
+	size_t required;
+	if (archive_ckd_mul_size(&required, length, 2) ||
+	    archive_ckd_add_size(&required, required, as->length) ||
+	    archive_ckd_add_size(&required, required, to_size))
 		return (-1);
+	if (archive_string_ensure(as, required) == NULL)
+		return (-1);
+	}
 
 	cd = sc->cd;
 	itp = (char *)(uintptr_t)_p;
@@ -19740,8 +20292,13 @@ iconv_strncat_in_locale(struct archive_string *as, const void *_p,
 	while (remaining >= from_size) {
 		size_t result = iconv(cd, &itp, &remaining, &outp, &avail);
 
-		if (result != (size_t)-1)
+		if (result == 0)
 			break;
+		if (result != (size_t)-1) {
+
+			return_value = -1;
+			break;
+		}
 
 		if (errno == EILSEQ || errno == EINVAL) {
 
@@ -19773,6 +20330,17 @@ iconv_strncat_in_locale(struct archive_string *as, const void *_p,
 				avail -= rbytes;
 			} else {
 
+				if (avail < 1) {
+					as->length = outp - as->s;
+					bs = as->buffer_length +
+					    (remaining * to_size) + 1;
+					if (NULL ==
+					    archive_string_ensure(as, bs))
+						return (-1);
+					outp = as->s + as->length;
+					avail = as->buffer_length
+					    - as->length - to_size;
+				}
 				*outp++ = '?';
 				avail--;
 			}
@@ -19907,7 +20475,7 @@ best_effort_strncat_in_locale(struct archive_string *as, const void *_p,
 
 	remaining = length;
 	itp = (const uint8_t *)_p;
-	while (*itp && remaining > 0) {
+	while (remaining > 0 && *itp) {
 		if (*itp > 127) {
 
 			if (sc->flag & SCONV_TO_UTF8) {
@@ -19922,6 +20490,7 @@ best_effort_strncat_in_locale(struct archive_string *as, const void *_p,
 			archive_strappend_char(as, *itp);
 		}
 		++itp;
+		--remaining;
 	}
 	return (return_value);
 }
@@ -20341,8 +20910,15 @@ archive_string_append_unicode(struct archive_string *as, const void *_p,
 		tm = ts;
 	}
 
-	if (archive_string_ensure(as, as->length + len * tm + ts) == NULL)
+	{
+	size_t required;
+	if (archive_ckd_mul_size(&required, len, tm) ||
+	    archive_ckd_add_size(&required, required, as->length) ||
+	    archive_ckd_add_size(&required, required, ts))
 		return (-1);
+	if (archive_string_ensure(as, required) == NULL)
+		return (-1);
+	}
 
 	s = (const char *)_p;
 	p = as->s + as->length;
@@ -20536,8 +21112,15 @@ archive_string_normalize_C(struct archive_string *as, const void *_p,
 		spair = 6;
 	}
 
-	if (archive_string_ensure(as, as->length + len * tm + ts) == NULL)
+	{
+	size_t required;
+	if (archive_ckd_mul_size(&required, len, tm) ||
+	    archive_ckd_add_size(&required, required, as->length) ||
+	    archive_ckd_add_size(&required, required, ts))
 		return (-1);
+	if (archive_string_ensure(as, required) == NULL)
+		return (-1);
+	}
 
 	p = as->s + as->length;
 	endp = as->s + as->buffer_length - ts;
@@ -20777,8 +21360,15 @@ archive_string_normalize_D(struct archive_string *as, const void *_p,
 		spair = 6;
 	}
 
-	if (archive_string_ensure(as, as->length + len * tm + ts) == NULL)
+	{
+	size_t required;
+	if (archive_ckd_mul_size(&required, len, tm) ||
+	    archive_ckd_add_size(&required, required, as->length) ||
+	    archive_ckd_add_size(&required, required, ts))
 		return (-1);
+	if (archive_string_ensure(as, required) == NULL)
+		return (-1);
+	}
 
 	p = as->s + as->length;
 	endp = as->s + as->buffer_length - ts;
@@ -21108,9 +21698,15 @@ win_strncat_to_utf16(struct archive_string *as16, const void *_p,
 		r = MultiByteToWideChar(sc->from_cp,
 		    MB_PRECOMPOSED, s, (int)length, NULL, 0);
 		count = (size_t)r;
-		if (archive_string_ensure(as16, (count +1) * 2)
+		{
+		size_t required;
+		if (archive_ckd_add_size(&required, count, 1) ||
+		    archive_ckd_mul_size(&required, required, 2))
+			return (-1);
+		if (archive_string_ensure(as16, required)
 		    == NULL)
 			return (-1);
+		}
 		u16 = as16->s + as16->length;
 		avail = as16->buffer_length - 2;
 	} while (1);
@@ -21681,11 +22277,15 @@ archive_mstring_update_utf8(struct archive *a, struct archive_mstring *aes,
 #include <stdio.h>
 
 static void
-append_uint(struct archive_string *as, uintmax_t d, unsigned base)
+append_uint(struct archive_string *as, uintmax_t d, unsigned base,
+    int upper)
 {
-	static const char digits[] = "0123456789abcdef";
+	static const char digits_lower[] = "0123456789abcdef";
+	static const char digits_upper[] = "0123456789ABCDEF";
+	const char *digits = upper ? digits_upper : digits_lower;
+
 	if (d >= base)
-		append_uint(as, d/base, base);
+		append_uint(as, d/base, base, upper);
 	archive_strappend_char(as, digits[d % base]);
 }
 
@@ -21699,7 +22299,7 @@ append_int(struct archive_string *as, intmax_t d, unsigned base)
 		ud = (d == INTMAX_MIN) ? (uintmax_t)(INTMAX_MAX) + 1 : (uintmax_t)(-d);
 	} else
 		ud = d;
-	append_uint(as, ud, base);
+	append_uint(as, ud, base, 0);
 }
 
 void
@@ -21812,9 +22412,10 @@ archive_string_vsprintf(struct archive_string *as, const char *fmt,
 			}
 
 			switch (*p) {
-			case 'o': append_uint(as, u, 8); break;
-			case 'u': append_uint(as, u, 10); break;
-			default: append_uint(as, u, 16); break;
+			case 'o': append_uint(as, u, 8, 0); break;
+			case 'u': append_uint(as, u, 10, 0); break;
+			case 'x': append_uint(as, u, 16, 0); break;
+			case 'X': append_uint(as, u, 16, 1); break;
 			}
 			break;
 		default:
@@ -21845,7 +22446,7 @@ archive_string_vsprintf(struct archive_string *as, const char *fmt,
 #include <winnt.h>
 
 uint64_t
-FILETIME_to_ntfs(const FILETIME* filetime)
+__archive_FILETIME_to_ntfs(const FILETIME* filetime)
 {
 	ULARGE_INTEGER utc;
 	utc.HighPart = filetime->dwHighDateTime;
@@ -21855,7 +22456,7 @@ FILETIME_to_ntfs(const FILETIME* filetime)
 #endif
 
 int64_t
-dos_to_unix(uint32_t dos_time)
+__archive_dos_to_unix(uint32_t dos_time)
 {
 	uint16_t msTime, msDate;
 	struct tm ts;
@@ -21877,7 +22478,7 @@ dos_to_unix(uint32_t dos_time)
 }
 
 uint32_t
-unix_to_dos(int64_t unix_time)
+__archive_unix_to_dos(int64_t unix_time)
 {
 	struct tm *t;
 	uint32_t dt;
@@ -21925,7 +22526,7 @@ unix_to_dos(int64_t unix_time)
 }
 
 void
-ntfs_to_unix(uint64_t ntfs, int64_t* secs, uint32_t* nsecs)
+__archive_ntfs_to_unix(uint64_t ntfs, int64_t* secs, uint32_t* nsecs)
 {
 	if (ntfs > INT64_MAX) {
 		ntfs -= NTFS_EPOC_TICKS;
@@ -21937,21 +22538,25 @@ ntfs_to_unix(uint64_t ntfs, int64_t* secs, uint32_t* nsecs)
 		int64_t value = (int64_t)ntfs - (int64_t)NTFS_EPOC_TICKS;
 
 		tdiv = lldiv(value, NTFS_TICKS);
+		if (tdiv.rem < 0) {
+			tdiv.quot -= 1;
+			tdiv.rem += NTFS_TICKS;
+		}
 		*secs = tdiv.quot;
 		*nsecs = (uint32_t)(tdiv.rem * 100);
 	}
 }
 
 uint64_t
-unix_to_ntfs(int64_t secs, uint32_t nsecs)
+__archive_unix_to_ntfs(int64_t secs, uint32_t nsecs)
 {
 	uint64_t ntfs;
 
 	if (secs < -(int64_t)NTFS_EPOC_TIME)
 		return 0;
 
-	if (archive_ckd_add_u64(&ntfs, secs, NTFS_EPOC_TIME) ||
-	    archive_ckd_mul_u64(&ntfs, ntfs, NTFS_TICKS) ||
+	ntfs = (uint64_t)secs + NTFS_EPOC_TIME;
+	if (archive_ckd_mul_u64(&ntfs, ntfs, NTFS_TICKS) ||
 	    archive_ckd_add_u64(&ntfs, ntfs, nsecs / 100))
 		return UINT64_MAX;
 
@@ -21972,13 +22577,6 @@ unix_to_ntfs(int64_t secs, uint32_t nsecs)
 #endif
 #ifdef HAVE_STRING_H
 #include <string.h>
-#endif
-#if defined(_WIN32) && !defined(__CYGWIN__)
-#include <bcrypt.h>
-
-#ifndef BCRYPT_SUCCESS
-#define BCRYPT_SUCCESS(r) ((NTSTATUS)(r) == STATUS_SUCCESS)
-#endif
 #endif
 #ifdef HAVE_ZLIB_H
 #include <zlib.h>
@@ -22151,7 +22749,6 @@ __archive_mktempx(const char *tmpdir, wchar_t *template)
 	DWORD attr;
 	wchar_t *xp, *ep;
 	int fd;
-	BCRYPT_ALG_HANDLE hAlg = NULL;
 	fd = -1;
 	ws = NULL;
 	archive_string_init(&temp_name);
@@ -22235,12 +22832,6 @@ __archive_mktempx(const char *tmpdir, wchar_t *template)
 			abort();
 	}
 
-	if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_RNG_ALGORITHM,
-		NULL, 0))) {
-		la_dosmaperr(GetLastError());
-		goto exit_tmpfile;
-	}
-
 	for (;;) {
 		wchar_t *p;
 		HANDLE h;
@@ -22249,11 +22840,8 @@ __archive_mktempx(const char *tmpdir, wchar_t *template)
 #endif
 
 		p = xp;
-		if (!BCRYPT_SUCCESS(BCryptGenRandom(hAlg, (PUCHAR)p,
-		    (DWORD)(ep - p)*sizeof(wchar_t), 0))) {
-			la_dosmaperr(GetLastError());
+		if (archive_random(p, (ep - p)*sizeof(wchar_t)) != ARCHIVE_OK)
 			goto exit_tmpfile;
-		}
 		for (; p < ep; p++)
 			*p = num[((DWORD)*p) % (sizeof(num)/sizeof(num[0]))];
 
@@ -22306,8 +22894,6 @@ __archive_mktempx(const char *tmpdir, wchar_t *template)
 			break;
 	}
 exit_tmpfile:
-	if (hAlg != NULL)
-		BCryptCloseAlgorithmProvider(hAlg, 0);
 	free(ws);
 	if (template == temp_name.s)
 		archive_wstring_free(&temp_name);
@@ -22604,6 +23190,53 @@ archive_utility_string_sort(char **strings)
 
 #include "archive.h"
 
+#ifndef ARCHIVE_XML_PRIVATE_H_INCLUDED
+#define ARCHIVE_XML_PRIVATE_H_INCLUDED
+
+#ifndef __LIBARCHIVE_BUILD
+#error This header is only to be used internally to libarchive.
+#endif
+
+#if HAVE_LIBXML_XMLREADER_H && HAVE_LIBXML2
+#include <libxml/xmlreader.h>
+#define ARCHIVE_XML_READ 1
+#define ARCHIVE_XML_READER_XML2 1
+#define ARCHIVE_XML_USE_XML2 1
+#elif HAVE_XMLLITE_H && HAVE_LIBXMLLITE
+#include <objidl.h>
+#include <initguid.h>
+#include <xmllite.h>
+#define ARCHIVE_XML_READ 1
+#define ARCHIVE_XML_READER_XMLLITE 1
+#define ARCHIVE_XML_USE_XMLLITE 1
+#elif HAVE_EXPAT_H && HAVE_LIBEXPAT
+#include <expat.h>
+#define ARCHIVE_XML_READ 1
+#define ARCHIVE_XML_READER_EXPAT 1
+#define ARCHIVE_XML_USE_EXPAT 1
+#elif HAVE_BSDXML_H
+#include <bsdxml.h>
+#define ARCHIVE_XML_READ 1
+#define ARCHIVE_XML_READER_BSDXML 1
+#define ARCHIVE_XML_USE_BSDXML 1
+#endif
+
+#if HAVE_LIBXML_XMLWRITER_H && HAVE_LIBXML2
+#include <libxml/xmlwriter.h>
+#define ARCHIVE_XML_WRITE 1
+#define ARCHIVE_XML_WRITER_XML2 1
+#define ARCHIVE_XML_USE_XML2 1
+#elif HAVE_XMLLITE_H && HAVE_LIBXMLLITE
+#include <objidl.h>
+#include <initguid.h>
+#include <xmllite.h>
+#define ARCHIVE_XML_WRITE 1
+#define ARCHIVE_XML_WRITER_XMLLITE 1
+#define ARCHIVE_XML_USE_XMLLITE 1
+#endif
+
+#endif
+
 static void
 archive_regex_version(struct archive_string* str)
 {
@@ -22621,13 +23254,16 @@ archive_regex_version(struct archive_string* str)
 static void
 archive_xml_version(struct archive_string* str)
 {
-#if HAVE_LIBXML_XMLVERSION_H && HAVE_LIBXML2
+#if defined(ARCHIVE_XML_USE_XML2)
 	archive_strcat(str, " libxml2/");
 	archive_strcat(str, archive_libxml2_version());
-#elif HAVE_BSDXML_H && HAVE_LIBBSDXML
+#elif defined(ARCHIVE_XML_USE_XMLLITE)
+	archive_strcat(str, " xmllite/");
+	archive_strcat(str, archive_xmllite_version());
+#elif defined(ARCHIVE_XML_USE_BSDXML)
 	archive_strcat(str, " bsdxml/");
 	archive_strcat(str, archive_libbsdxml_version());
-#elif HAVE_EXPAT_H && HAVE_LIBEXPAT
+#elif defined(ARCHIVE_XML_USE_EXPAT)
 	archive_strcat(str, " expat/");
 	archive_strcat(str, archive_libexpat_version());
 #else
@@ -22839,7 +23475,7 @@ archive_liblzo2_version(void)
 const char *
 archive_libbsdxml_version(void)
 {
-#if HAVE_BSDXML_H && HAVE_LIBBSDXML
+#if defined(ARCHIVE_XML_USE_BSDXML)
 	return XML_ExpatVersion();
 #else
 	return NULL;
@@ -22849,7 +23485,7 @@ archive_libbsdxml_version(void)
 const char *
 archive_libxml2_version(void)
 {
-#if HAVE_LIBXML_XMLVERSION_H && HAVE_LIBXML2
+#if defined(ARCHIVE_XML_USE_XML2)
 	return LIBXML_DOTTED_VERSION;
 #else
 	return NULL;
@@ -22859,8 +23495,18 @@ archive_libxml2_version(void)
 const char *
 archive_libexpat_version(void)
 {
-#if HAVE_EXPAT_H && HAVE_LIBEXPAT
+#if defined(ARCHIVE_XML_USE_EXPAT)
 	return XML_ExpatVersion();
+#else
+	return NULL;
+#endif
+}
+
+const char *
+archive_xmllite_version(void)
+{
+#if defined(ARCHIVE_XML_USE_XMLLITE)
+	return "system";
 #else
 	return NULL;
 #endif
@@ -23679,9 +24325,9 @@ __hstat(HANDLE handle, struct ustat *st)
 		mode |= S_IFREG;
 	st->st_mode = mode;
 
-	ntfs_to_unix(FILETIME_to_ntfs(&info.ftLastAccessTime), &st->st_atime, &st->st_atime_nsec);
-	ntfs_to_unix(FILETIME_to_ntfs(&info.ftLastWriteTime), &st->st_mtime, &st->st_mtime_nsec);
-	ntfs_to_unix(FILETIME_to_ntfs(&info.ftCreationTime), &st->st_ctime, &st->st_ctime_nsec);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&info.ftLastAccessTime), &st->st_atime, &st->st_atime_nsec);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&info.ftLastWriteTime), &st->st_mtime, &st->st_mtime_nsec);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&info.ftCreationTime), &st->st_ctime, &st->st_ctime_nsec);
 	st->st_size =
 	    ((int64_t)(info.nFileSizeHigh) * ((int64_t)MAXDWORD + 1))
 		+ (int64_t)(info.nFileSizeLow);
@@ -24064,6 +24710,18 @@ __la_dosmaperr(unsigned long e)
 
 #include <stddef.h>
 #include <stdint.h>
+
+#define blake2s __archive_blake2s
+#define blake2s_final __archive_blake2s_final
+#define blake2s_init __archive_blake2s_init
+#define blake2s_init_key __archive_blake2s_init_key
+#define blake2s_init_param __archive_blake2s_init_param
+#define blake2sp __archive_blake2sp
+#define blake2sp_final __archive_blake2sp_final
+#define blake2sp_init __archive_blake2sp_init
+#define blake2sp_init_key __archive_blake2sp_init_key
+#define blake2sp_update __archive_blake2sp_update
+#define blake2s_update __archive_blake2s_update
 
 #if defined(_MSC_VER)
 #define BLAKE2_PACKED(x) __pragma(pack(push, 1)) x __pragma(pack(pop))
@@ -25068,6 +25726,7 @@ fail:
 
 #define minimum(a, b) (a < b ? a : b)
 
+static int	bid_format(struct archive_read *, int);
 static int	choose_filters(struct archive_read *);
 static int	choose_format(struct archive_read *);
 static int	close_filters(struct archive_read *);
@@ -25110,7 +25769,12 @@ archive_read_new(void)
 
 	a->archive.state = ARCHIVE_STATE_NEW;
 	a->entry = archive_entry_new2(&a->archive);
+	if (a->entry == NULL) {
+		free(a);
+		return (NULL);
+	}
 	a->archive.vtable = &archive_read_vtable;
+	a->entry_bytes_declared = -1;
 
 	a->passphrases.last = &a->passphrases.first;
 
@@ -25136,11 +25800,14 @@ archive_read_open(struct archive *a, void *client_data,
     archive_open_callback *client_opener, archive_read_callback *client_reader,
     archive_close_callback *client_closer)
 {
+	int r;
 
 	archive_read_set_open_callback(a, client_opener);
 	archive_read_set_read_callback(a, client_reader);
 	archive_read_set_close_callback(a, client_closer);
-	archive_read_set_callback_data(a, client_data);
+	r = archive_read_set_callback_data(a, client_data);
+	if (r < 0)
+		return (r);
 	return archive_read_open1(a);
 }
 
@@ -25151,8 +25818,11 @@ archive_read_open2(struct archive *a, void *client_data,
     archive_skip_callback *client_skipper,
     archive_close_callback *client_closer)
 {
+	int r;
 
-	archive_read_set_callback_data(a, client_data);
+	r = archive_read_set_callback_data(a, client_data);
+	if (r < 0)
+		return (r);
 	archive_read_set_open_callback(a, client_opener);
 	archive_read_set_read_callback(a, client_reader);
 	archive_read_set_skip_callback(a, client_skipper);
@@ -25160,65 +25830,81 @@ archive_read_open2(struct archive *a, void *client_data,
 	return archive_read_open1(a);
 }
 
+static int
+client_switch_proxy(struct archive_read_filter *f, unsigned int iindex)
+{
+	struct archive_read *a;
+	int r1 = ARCHIVE_OK, r2 = ARCHIVE_OK;
+	void *data2;
+
+	a = f->archive;
+
+	if (a->client.cursor == iindex)
+		return (ARCHIVE_OK);
+
+	a->client.cursor = iindex;
+	data2 = a->client.dataset[a->client.cursor].data;
+	if (a->client.switcher != NULL)
+	{
+		r1 = r2 = (a->client.switcher)
+			((struct archive *)a, f->data, data2);
+		f->data = data2;
+	}
+	else
+	{
+
+		if (a->client.closer != NULL)
+			r1 = (a->client.closer)
+				((struct archive *)a, f->data);
+		f->data = data2;
+		if (a->client.opener != NULL)
+			r2 = (a->client.opener)
+				((struct archive *)a, f->data);
+	}
+	f->client_total = f->client_avail = 0;
+	return (r1 < r2) ? r1 : r2;
+}
+
 static ssize_t
-client_read_proxy(struct archive_read_filter *self, const void **buff)
+client_read_proxy(struct archive_read_filter *f, const void **buff)
 {
-	ssize_t r;
-	r = (self->archive->client.reader)(&self->archive->archive,
-	    self->data, buff);
-	return (r);
-}
+	ssize_t bytes_read = 0;
 
-static int64_t
-client_skip_proxy(struct archive_read_filter *self, int64_t request)
-{
-	if (request < 0)
-		__archive_errx(1, "Negative skip requested");
-	if (request == 0)
-		return 0;
+	for (;;) {
+		bytes_read = (f->archive->client.reader)(&f->archive->archive,
+		    f->data, buff);
+		if (bytes_read == 0) {
+			unsigned int cursor = f->archive->client.cursor;
 
-	if (self->archive->client.skipper != NULL) {
-		int64_t total = 0;
-		for (;;) {
-			int64_t get, ask = request;
-			get = (self->archive->client.skipper)
-				(&self->archive->archive, self->data, ask);
-			total += get;
-			if (get == 0 || get == request)
-				return (total);
-			if (get > request)
-				return ARCHIVE_FATAL;
-			request -= get;
+			if (cursor != f->archive->client.nodes - 1 &&
+			    client_switch_proxy(f, cursor + 1) == ARCHIVE_OK)
+				continue;
 		}
-	} else if (self->archive->client.seeker != NULL
-		&& request > 64 * 1024) {
-
-		int64_t before = self->position;
-		int64_t after = (self->archive->client.seeker)
-		    (&self->archive->archive, self->data, request, SEEK_CUR);
-		if (after != before + request)
-			return ARCHIVE_FATAL;
-		return after - before;
+		break;
 	}
-	return 0;
+
+	return (bytes_read);
 }
 
 static int64_t
-client_seek_proxy(struct archive_read_filter *self, int64_t offset, int whence)
+client_skip_proxy(struct archive_read_filter *f, int64_t request)
+{
+	return (f->archive->client.skipper)(&f->archive->archive,
+	    f->data, request);
+}
+
+static int64_t
+client_seek_proxy(struct archive_read_filter *f, int64_t offset, int whence)
 {
 
-	if (self->archive->client.seeker == NULL) {
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
-		    "Current client reader does not support seeking a device");
-		return (ARCHIVE_FAILED);
-	}
-	return (self->archive->client.seeker)(&self->archive->archive,
-	    self->data, offset, whence);
+	return (f->archive->client.seeker)(&f->archive->archive,
+	    f->data, offset, whence);
 }
 
 static int
-read_client_close_proxy(struct archive_read *a)
+client_close_proxy(struct archive_read_filter *f)
 {
+	struct archive_read *a = f->archive;
 	int r = ARCHIVE_OK, r2;
 	unsigned int i;
 
@@ -25232,48 +25918,6 @@ read_client_close_proxy(struct archive_read *a)
 			r = r2;
 	}
 	return (r);
-}
-
-static int
-client_close_proxy(struct archive_read_filter *self)
-{
-	return read_client_close_proxy(self->archive);
-}
-
-static int
-client_switch_proxy(struct archive_read_filter *self, unsigned int iindex)
-{
-	struct archive_read *a;
-	int r1 = ARCHIVE_OK, r2 = ARCHIVE_OK;
-	void *data2;
-
-	while (self->upstream != NULL)
-		self = self->upstream;
-	a = self->archive;
-
-	if (a->client.cursor == iindex)
-		return (ARCHIVE_OK);
-
-	a->client.cursor = iindex;
-	data2 = a->client.dataset[a->client.cursor].data;
-	if (a->client.switcher != NULL)
-	{
-		r1 = r2 = (a->client.switcher)
-			((struct archive *)a, self->data, data2);
-		self->data = data2;
-	}
-	else
-	{
-
-		if (a->client.closer != NULL)
-			r1 = (a->client.closer)
-				((struct archive *)a, self->data);
-		self->data = data2;
-		if (a->client.opener != NULL)
-			r2 = (a->client.opener)
-				((struct archive *)a, self->data);
-	}
-	return (r1 < r2) ? r1 : r2;
 }
 
 int
@@ -25376,7 +26020,7 @@ archive_read_set_callback_data2(struct archive *_a, void *client_data,
 		return ARCHIVE_FATAL;
 	}
 	a->client.dataset[iindex].data = client_data;
-	a->client.dataset[iindex].begin_position = -1;
+	a->client.dataset[iindex].begin_position = 0;
 	a->client.dataset[iindex].total_size = -1;
 	return ARCHIVE_OK;
 }
@@ -25420,11 +26064,11 @@ archive_read_add_callback_data(struct archive *_a, void *client_data,
 
 	for (i = a->client.nodes - 1; i > iindex; i--) {
 		a->client.dataset[i].data = a->client.dataset[i-1].data;
-		a->client.dataset[i].begin_position = -1;
+		a->client.dataset[i].begin_position = 0;
 		a->client.dataset[i].total_size = -1;
 	}
 	a->client.dataset[iindex].data = client_data;
-	a->client.dataset[iindex].begin_position = -1;
+	a->client.dataset[iindex].begin_position = 0;
 	a->client.dataset[iindex].total_size = -1;
 	return ARCHIVE_OK;
 }
@@ -25452,7 +26096,7 @@ int
 archive_read_open1(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
-	struct archive_read_filter *filter, *tmp;
+	struct archive_read_filter *f;
 	int slot, e = ARCHIVE_OK;
 
 	archive_check_magic(_a, ARCHIVE_READ_MAGIC, ARCHIVE_STATE_NEW,
@@ -25466,32 +26110,38 @@ archive_read_open1(struct archive *_a)
 		return (ARCHIVE_FATAL);
 	}
 
+	a->archive.state = ARCHIVE_STATE_OPEN;
+
+	f = calloc(1, sizeof(*f));
+	if (f == NULL) {
+		a->archive.state = ARCHIVE_STATE_FATAL;
+		return (ARCHIVE_FATAL);
+	}
+	f->bidder = NULL;
+	f->upstream = NULL;
+	f->archive = a;
+	f->data = a->client.dataset[0].data;
+	f->vtable = &none_reader_vtable;
+	f->name = "none";
+	f->code = ARCHIVE_FILTER_NONE;
+	f->can_skip = a->client.skipper != NULL;
+	f->can_seek = a->client.seeker != NULL;
+
 	if (a->client.opener != NULL) {
 		e = (a->client.opener)(&a->archive, a->client.dataset[0].data);
-		if (e != 0) {
+		if (e != ARCHIVE_OK) {
 
-			read_client_close_proxy(a);
+			client_close_proxy(f);
+			free(f);
+			a->archive.state = ARCHIVE_STATE_FATAL;
 			return (e);
 		}
 	}
 
-	filter = calloc(1, sizeof(*filter));
-	if (filter == NULL)
-		return (ARCHIVE_FATAL);
-	filter->bidder = NULL;
-	filter->upstream = NULL;
-	filter->archive = a;
-	filter->data = a->client.dataset[0].data;
-	filter->vtable = &none_reader_vtable;
-	filter->name = "none";
-	filter->code = ARCHIVE_FILTER_NONE;
-	filter->can_skip = 1;
-	filter->can_seek = 1;
-
 	a->client.dataset[0].begin_position = 0;
 	if (!a->filter || !a->bypass_filter_bidding)
 	{
-		a->filter = filter;
+		a->filter = f;
 
 		e = choose_filters(a);
 		if (e < ARCHIVE_WARN) {
@@ -25501,11 +26151,40 @@ archive_read_open1(struct archive *_a)
 	}
 	else
 	{
+		size_t count;
+		struct archive_read_filter *f2;
 
-		tmp = a->filter;
-		while (tmp->upstream)
-			tmp = tmp->upstream;
-		tmp->upstream = filter;
+		count = 1;
+		for (f2 = a->filter; f2->upstream != NULL; f2 = f2->upstream)
+			count++;
+		f2->upstream = f;
+
+		while (count-- > 0) {
+			struct archive_read_filter_bidder *bidder;
+			size_t i;
+			int r;
+
+			f2 = a->filter;
+			for (i = 0; i < count; i++)
+				f2 = f2->upstream;
+			bidder = f2->bidder;
+
+			r = (bidder->vtable->bid)(bidder, f2->upstream);
+			if (r < 0) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_FILE_FORMAT,
+				    "Registered filter does not match");
+				close_filters(a);
+				a->archive.state = ARCHIVE_STATE_FATAL;
+				return (ARCHIVE_FATAL);
+			}
+			r = (bidder->vtable->init)(f2);
+			if (r != ARCHIVE_OK) {
+				close_filters(a);
+				a->archive.state = ARCHIVE_STATE_FATAL;
+				return (ARCHIVE_FATAL);
+			}
+		}
 	}
 
 	if (!a->format)
@@ -25513,15 +26192,26 @@ archive_read_open1(struct archive *_a)
 		slot = choose_format(a);
 		if (slot < 0) {
 			close_filters(a);
+			a->format = NULL;
 			a->archive.state = ARCHIVE_STATE_FATAL;
 			return (ARCHIVE_FATAL);
 		}
 		a->format = &(a->formats[slot]);
 	}
+	else if (a->format->bid != NULL)
+	{
+		if (bid_format(a, -1) < 0) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Registered format does not match");
+			close_filters(a);
+			a->archive.state = ARCHIVE_STATE_FATAL;
+			return (ARCHIVE_FATAL);
+		}
+	}
 
 	a->archive.state = ARCHIVE_STATE_HEADER;
 
-	client_switch_proxy(a->filter, 0);
 	return (e);
 }
 
@@ -25532,7 +26222,7 @@ choose_filters(struct archive_read *a)
 {
 	int number_bidders, i, bid, best_bid, number_filters;
 	struct archive_read_filter_bidder *bidder, *best_bidder;
-	struct archive_read_filter *filter;
+	struct archive_read_filter *f;
 	ssize_t avail;
 	int r;
 
@@ -25563,13 +26253,13 @@ choose_filters(struct archive_read *a)
 			return (ARCHIVE_OK);
 		}
 
-		filter = calloc(1, sizeof(*filter));
-		if (filter == NULL)
+		f = calloc(1, sizeof(*f));
+		if (f == NULL)
 			return (ARCHIVE_FATAL);
-		filter->bidder = best_bidder;
-		filter->archive = a;
-		filter->upstream = a->filter;
-		a->filter = filter;
+		f->bidder = best_bidder;
+		f->archive = a;
+		f->upstream = a->filter;
+		a->filter = f;
 		r = (best_bidder->vtable->init)(a->filter);
 		if (r != ARCHIVE_OK) {
 			__archive_read_free_filters(a);
@@ -25596,13 +26286,15 @@ _archive_read_next_header2(struct archive *_a, struct archive_entry *entry)
 	int r1 = ARCHIVE_OK, r2;
 
 	archive_check_magic(_a, ARCHIVE_READ_MAGIC,
-	    ARCHIVE_STATE_HEADER | ARCHIVE_STATE_DATA,
+	    ARCHIVE_STATE_HEADER | ARCHIVE_STATE_DATA |
+	    ARCHIVE_STATE_DATA_RECOVERY,
 	    "archive_read_next_header");
 
 	archive_entry_clear(entry);
 	archive_clear_error(&a->archive);
 
-	if (a->archive.state == ARCHIVE_STATE_DATA) {
+	if (a->archive.state == ARCHIVE_STATE_DATA ||
+	    a->archive.state == ARCHIVE_STATE_DATA_RECOVERY) {
 		r1 = archive_read_data_skip(&a->archive);
 		if (r1 == ARCHIVE_EOF)
 			archive_set_error(&a->archive, EIO,
@@ -25634,11 +26326,19 @@ _archive_read_next_header2(struct archive *_a, struct archive_entry *entry)
 	case ARCHIVE_FATAL:
 		a->archive.state = ARCHIVE_STATE_FATAL;
 		break;
+	case ARCHIVE_FAILED:
+
+		a->archive.state = ARCHIVE_STATE_DATA_RECOVERY;
+		break;
 	}
 
-	__archive_reset_read_data(&a->archive);
+	if (r2 == ARCHIVE_OK || r2 == ARCHIVE_WARN)
+		a->entry_bytes_declared = archive_entry_size_is_set(entry)
+		    ? archive_entry_size(entry) : -1;
+	else
+		a->entry_bytes_declared = -1;
 
-	a->data_start_node = a->client.cursor;
+	__archive_reset_read_data(&a->archive);
 
 	return (r2 < r1 || r2 == ARCHIVE_EOF) ? r2 : r1;
 }
@@ -25652,6 +26352,21 @@ _archive_read_next_header(struct archive *_a, struct archive_entry **entryp)
 	ret = _archive_read_next_header2(_a, a->entry);
 	*entryp = a->entry;
 	return ret;
+}
+
+static int
+bid_format(struct archive_read *a, int best_bid)
+{
+	int bid;
+
+	bid = (a->format->bid)(a, best_bid);
+	if (bid == ARCHIVE_FATAL)
+		return (ARCHIVE_FATAL);
+	if (a->filter->position != 0 &&
+	    __archive_read_seek(a, 0, SEEK_SET) < 0)
+		return (ARCHIVE_FATAL);
+
+	return (bid);
 }
 
 static int
@@ -25669,11 +26384,9 @@ choose_format(struct archive_read *a)
 	a->format = &(a->formats[0]);
 	for (i = 0; i < slots; i++, a->format++) {
 		if (a->format->bid) {
-			bid = (a->format->bid)(a, best_bid);
+			bid = bid_format(a, best_bid);
 			if (bid == ARCHIVE_FATAL)
 				return (ARCHIVE_FATAL);
-			if (a->filter->position != 0)
-				__archive_read_seek(a, 0, SEEK_SET);
 			if ((bid > best_bid) || (best_bid_slot < 0)) {
 				best_bid = bid;
 				best_bid_slot = i;
@@ -25828,7 +26541,8 @@ archive_read_data_skip(struct archive *_a)
 	size_t size;
 	int64_t offset;
 
-	archive_check_magic(_a, ARCHIVE_READ_MAGIC, ARCHIVE_STATE_DATA,
+	archive_check_magic(_a, ARCHIVE_READ_MAGIC,
+	    ARCHIVE_STATE_DATA | ARCHIVE_STATE_DATA_RECOVERY,
 	    "archive_read_data_skip");
 
 	if (a->format->read_data_skip != NULL)
@@ -25860,11 +26574,9 @@ archive_seek_data(struct archive *_a, int64_t offset, int whence)
 	    "archive_seek_data_block");
 
 	if (a->format->seek_data == NULL) {
-		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
-		    "Internal error: "
-		    "No format_seek_data_block function registered");
-		a->archive.state = ARCHIVE_STATE_FATAL;
-		return (ARCHIVE_FATAL);
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Cannot seek data with this format");
+		return (ARCHIVE_FAILED);
 	}
 
 	r = (a->format->seek_data)(a, offset, whence);
@@ -26114,7 +26826,6 @@ __archive_read_register_format(struct archive_read *a,
 int
 __archive_read_register_bidder(struct archive_read *a,
 	void *bidder_data,
-	const char *name,
 	const struct archive_read_filter_bidder_vtable *vtable)
 {
 	struct archive_read_filter_bidder *bidder;
@@ -26131,7 +26842,6 @@ __archive_read_register_bidder(struct archive_read *a,
 		memset(a->bidders + i, 0, sizeof(a->bidders[0]));
 		bidder = (a->bidders + i);
 		bidder->data = bidder_data;
-		bidder->name = name;
 		bidder->vtable = vtable;
 		if (bidder->vtable->bid == NULL || bidder->vtable->init == NULL) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
@@ -26148,6 +26858,32 @@ __archive_read_register_bidder(struct archive_read *a,
 	return (ARCHIVE_FATAL);
 }
 
+static ssize_t
+read_client_data(struct archive_read_filter *f)
+{
+	ssize_t bytes_read;
+
+	if (f->end_of_file)
+		return (0);
+
+	bytes_read = (f->vtable->read)(f, &f->client_buff);
+	if (bytes_read < 0) {
+		f->client_total = f->client_avail = 0;
+		f->client_next = f->client_buff = NULL;
+		f->fatal = 1;
+	} else if (bytes_read == 0) {
+		f->client_total = f->client_avail = 0;
+		f->client_next = f->client_buff = NULL;
+		f->end_of_file = 1;
+	} else {
+		f->client_total = bytes_read;
+		f->client_avail = f->client_total;
+		f->client_next = f->client_buff;
+	}
+
+	return (bytes_read);
+}
+
 const void *
 __archive_read_ahead(struct archive_read *a, size_t min, ssize_t *avail)
 {
@@ -26155,147 +26891,124 @@ __archive_read_ahead(struct archive_read *a, size_t min, ssize_t *avail)
 }
 
 const void *
-__archive_read_filter_ahead(struct archive_read_filter *filter,
-    size_t min, ssize_t *avail)
+__archive_read_filter_ahead(struct archive_read_filter *f,
+    size_t request, ssize_t *avail)
 {
 	ssize_t bytes_read;
-	size_t tocopy;
+	size_t min, tocopy;
 
-	if (filter->fatal) {
+	if (f->fatal) {
 		if (avail)
 			*avail = ARCHIVE_FATAL;
 		return (NULL);
 	}
 
+	min = request == 0 ? 1 : request;
+
 	for (;;) {
 
-		if (filter->avail >= min && filter->avail > 0) {
-			if (avail != NULL)
-				*avail = filter->avail;
-			return (filter->next);
-		}
+		if (f->client_total >= f->client_avail + f->avail
+		    && f->client_avail + f->avail >= min) {
 
-		if (filter->client_total >= filter->client_avail + filter->avail
-		    && filter->client_avail + filter->avail >= min) {
+			f->client_avail += f->avail;
+			f->client_next -= f->avail;
 
-			filter->client_avail += filter->avail;
-			filter->client_next -= filter->avail;
-
-			filter->avail = 0;
-			filter->next = filter->buffer;
+			f->avail = 0;
+			f->next = f->buffer;
 
 			if (avail != NULL)
-				*avail = filter->client_avail;
-			return (filter->client_next);
+				*avail = f->client_avail;
+			return (f->client_next);
 		}
 
-		if (filter->next > filter->buffer &&
-		    min > filter->buffer_size - (filter->next - filter->buffer)) {
-			if (filter->avail > 0)
-				memmove(filter->buffer, filter->next,
-				    filter->avail);
-			filter->next = filter->buffer;
+		if (f->avail >= min) {
+			if (avail != NULL)
+				*avail = f->avail;
+			return (f->next);
 		}
 
-		if (filter->client_avail <= 0) {
-			if (filter->end_of_file) {
-				if (avail != NULL)
-					*avail = filter->avail;
-				return (NULL);
-			}
-			bytes_read = (filter->vtable->read)(filter,
-			    &filter->client_buff);
+		if (f->client_avail <= 0) {
+			bytes_read = read_client_data(f);
 			if (bytes_read < 0) {
-				filter->client_total = filter->client_avail = 0;
-				filter->client_next =
-				    filter->client_buff = NULL;
-				filter->fatal = 1;
+
 				if (avail != NULL)
 					*avail = ARCHIVE_FATAL;
 				return (NULL);
 			}
 			if (bytes_read == 0) {
-
-				if (filter->archive->client.cursor !=
-				      filter->archive->client.nodes - 1) {
-					if (client_switch_proxy(filter,
-					    filter->archive->client.cursor + 1)
-					    == ARCHIVE_OK)
-						continue;
-				}
-
-				filter->client_total = filter->client_avail = 0;
-				filter->client_next =
-				    filter->client_buff = NULL;
-				filter->end_of_file = 1;
+				static const char *empty = "";
+				const char *eof;
 
 				if (avail != NULL)
-					*avail = filter->avail;
-				return (NULL);
+					*avail = f->avail;
+				if (request == 0)
+					eof = f->avail == 0 ? empty : f->next;
+				else
+				 	eof = NULL;
+				return (eof);
 			}
-			filter->client_total = bytes_read;
-			filter->client_avail = filter->client_total;
-			filter->client_next = filter->client_buff;
 		} else {
 
-			if (min > filter->buffer_size) {
-				size_t s, t;
+			if (min > f->buffer_size) {
+				size_t s;
 				char *p;
 
-				s = t = filter->buffer_size;
+				s = f->buffer_size;
 				if (s == 0)
 					s = min;
 				while (s < min) {
-					t *= 2;
-					if (t <= s) {
+					if (archive_ckd_mul_size(&s, s, 2)) {
+
 						archive_set_error(
-						    &filter->archive->archive,
+						    &f->archive->archive,
 						    ENOMEM,
 						    "Unable to allocate copy"
 						    " buffer");
-						filter->fatal = 1;
+						f->fatal = 1;
 						if (avail != NULL)
 							*avail = ARCHIVE_FATAL;
 						return (NULL);
 					}
-					s = t;
 				}
 
 				p = malloc(s);
 				if (p == NULL) {
 					archive_set_error(
-						&filter->archive->archive,
+						&f->archive->archive,
 						ENOMEM,
 					    "Unable to allocate copy buffer");
-					filter->fatal = 1;
+					f->fatal = 1;
 					if (avail != NULL)
 						*avail = ARCHIVE_FATAL;
 					return (NULL);
 				}
 
-				if (filter->avail > 0)
-					memmove(p, filter->next, filter->avail);
-				free(filter->buffer);
-				filter->next = filter->buffer = p;
-				filter->buffer_size = s;
+				if (f->avail > 0)
+					memcpy(p, f->next, f->avail);
+				free(f->buffer);
+				f->next = f->buffer = p;
+				f->buffer_size = s;
+			} else if (f->next > f->buffer &&
+			    min > f->buffer_size - (f->next - f->buffer)) {
+
+				if (f->avail > 0)
+					memmove(f->buffer, f->next,
+					    f->avail);
+				f->next = f->buffer;
 			}
 
-			tocopy = (filter->buffer + filter->buffer_size)
-			    - (filter->next + filter->avail);
+			tocopy = min - f->avail;
 
-			if (tocopy + filter->avail > min)
-				tocopy = min - filter->avail;
+			if (tocopy > f->client_avail)
+				tocopy = f->client_avail;
 
-			if (tocopy > filter->client_avail)
-				tocopy = filter->client_avail;
+			memcpy(f->next + f->avail,
+			    f->client_next, tocopy);
 
-			memcpy(filter->next + filter->avail,
-			    filter->client_next, tocopy);
+			f->client_next += tocopy;
+			f->client_avail -= tocopy;
 
-			filter->client_next += tocopy;
-			filter->client_avail -= tocopy;
-
-			filter->avail += tocopy;
+			f->avail += tocopy;
 		}
 	}
 }
@@ -26307,7 +27020,7 @@ __archive_read_consume(struct archive_read *a, int64_t request)
 }
 
 int64_t
-__archive_read_filter_consume(struct archive_read_filter * filter,
+__archive_read_filter_consume(struct archive_read_filter *f,
     int64_t request)
 {
 	int64_t skipped;
@@ -26317,13 +27030,13 @@ __archive_read_filter_consume(struct archive_read_filter * filter,
 	if (request == 0)
 		return 0;
 
-	skipped = advance_file_pointer(filter, request);
+	skipped = advance_file_pointer(f, request);
 	if (skipped == request)
 		return (skipped);
 
 	if (skipped < 0)
 		skipped = 0;
-	archive_set_error(&filter->archive->archive,
+	archive_set_error(&f->archive->archive,
 	    ARCHIVE_ERRNO_MISC,
 	    "Truncated input file (needed %jd bytes, only %jd available)",
 	    (intmax_t)request, (intmax_t)skipped);
@@ -26331,42 +27044,59 @@ __archive_read_filter_consume(struct archive_read_filter * filter,
 }
 
 static int64_t
-advance_file_pointer(struct archive_read_filter *filter, int64_t request)
+advance_file_pointer(struct archive_read_filter *f, int64_t request)
 {
-	int64_t bytes_skipped, total_bytes_skipped = 0;
-	ssize_t bytes_read;
-	size_t min;
+	int64_t total_bytes_skipped = 0;
 
-	if (filter->fatal)
+	if (f->fatal)
 		return (-1);
 
-	if (filter->avail > 0) {
-		min = (size_t)minimum(request, (int64_t)filter->avail);
-		filter->next += min;
-		filter->avail -= min;
+	if (f->avail > 0) {
+		size_t min = (size_t)minimum(request, (int64_t)f->avail);
+		f->next += min;
+		f->avail -= min;
 		request -= min;
-		filter->position += min;
+		f->position += min;
 		total_bytes_skipped += min;
 	}
 
-	if (filter->client_avail > 0) {
-		min = (size_t)minimum(request, (int64_t)filter->client_avail);
-		filter->client_next += min;
-		filter->client_avail -= min;
+	if (f->client_avail > 0) {
+		size_t min = (size_t)minimum(request, (int64_t)f->client_avail);
+		f->client_next += min;
+		f->client_avail -= min;
 		request -= min;
-		filter->position += min;
+		f->position += min;
 		total_bytes_skipped += min;
 	}
 	if (request == 0)
 		return (total_bytes_skipped);
 
-	if (filter->can_skip != 0) {
-		bytes_skipped = client_skip_proxy(filter, request);
-		if (bytes_skipped < 0) {
-			filter->fatal = 1;
-			return (bytes_skipped);
+	if (f->can_skip != 0) {
+		while (request > 0) {
+			int64_t get = client_skip_proxy(f, request);
+			if (get < 0 || get > request) {
+				f->fatal = 1;
+				return (ARCHIVE_FATAL);
+			}
+			if (get == 0)
+				break;
+			f->position += get;
+			total_bytes_skipped += get;
+			request -= get;
 		}
-		filter->position += bytes_skipped;
+		if (request == 0)
+			return (total_bytes_skipped);
+	} else if (f->can_seek != 0 && request > 64 * 1024) {
+
+		int64_t bytes_skipped;
+		int64_t before = f->position;
+		int64_t after = __archive_read_filter_seek(f,
+		    request, SEEK_CUR);
+		if (after != before + request) {
+			f->fatal = 1;
+			return (ARCHIVE_FATAL);
+		}
+		bytes_skipped = after - before;
 		total_bytes_skipped += bytes_skipped;
 		request -= bytes_skipped;
 		if (request == 0)
@@ -26374,40 +27104,61 @@ advance_file_pointer(struct archive_read_filter *filter, int64_t request)
 	}
 
 	for (;;) {
-		bytes_read = (filter->vtable->read)(filter, &filter->client_buff);
-		if (bytes_read < 0) {
-			filter->client_buff = NULL;
-			filter->fatal = 1;
+		ssize_t bytes_read = read_client_data(f);
+		if (bytes_read < 0)
 			return (bytes_read);
-		}
 
-		if (bytes_read == 0) {
-			if (filter->archive->client.cursor !=
-			      filter->archive->client.nodes - 1) {
-				if (client_switch_proxy(filter,
-				    filter->archive->client.cursor + 1)
-				    == ARCHIVE_OK)
-					continue;
-			}
-			filter->client_buff = NULL;
-			filter->end_of_file = 1;
+		if (bytes_read == 0)
 			return (total_bytes_skipped);
-		}
 
 		if (bytes_read >= request) {
-			filter->client_next =
-			    ((const char *)filter->client_buff) + request;
-			filter->client_avail = (size_t)(bytes_read - request);
-			filter->client_total = bytes_read;
+			f->client_next += request;
+			f->client_avail -= request;
 			total_bytes_skipped += request;
-			filter->position += request;
+			f->position += request;
 			return (total_bytes_skipped);
 		}
 
-		filter->position += bytes_read;
+		f->position += bytes_read;
 		total_bytes_skipped += bytes_read;
 		request -= bytes_read;
 	}
+}
+
+static int64_t
+get_archive_size(struct archive_read_filter *f)
+{
+	struct archive_read_client *client = &(f->archive->client);
+	int64_t size;
+	unsigned int cursor;
+
+	size = 0;
+	for (cursor = 0; cursor < client->nodes; cursor++) {
+		int64_t total_size = client->dataset[cursor].total_size;
+
+		if (total_size < 0)
+			break;
+		if (archive_ckd_add_i64(&size, size, total_size))
+			return (ARCHIVE_FATAL);
+	}
+
+	for (; cursor < client->nodes; cursor++) {
+		int64_t r;
+
+		client->dataset[cursor].begin_position = size;
+		r = client_switch_proxy(f, cursor);
+		if (r != ARCHIVE_OK)
+			return (r);
+		r = client_seek_proxy(f, 0, SEEK_END);
+		if (r < 0)
+			return (r);
+		client->dataset[cursor].total_size = r;
+		if (archive_ckd_add_i64(&size, size, r))
+			return (ARCHIVE_FATAL);
+		f->position = size;
+	}
+
+	return (size);
 }
 
 int64_t
@@ -26417,32 +27168,34 @@ __archive_read_seek(struct archive_read *a, int64_t offset, int whence)
 }
 
 int64_t
-__archive_read_filter_seek(struct archive_read_filter *filter, int64_t offset,
+__archive_read_filter_seek(struct archive_read_filter *f, int64_t offset,
     int whence)
 {
 	struct archive_read_client *client;
-	int64_t r;
-	unsigned int cursor;
+	int64_t old_position, r;
+	unsigned int cursor, old_cursor;
 
-	if (filter->closed || filter->fatal)
+	if (f->closed || f->fatal)
 		return (ARCHIVE_FATAL);
-	if (filter->can_seek == 0)
+	if (f->can_seek == 0)
 		return (ARCHIVE_FAILED);
 
-	client = &(filter->archive->client);
+	client = &(f->archive->client);
+	old_cursor = client->cursor;
+	old_position = f->position;
+
 	switch (whence) {
 	case SEEK_CUR:
 
-		offset += filter->position;
+		offset += f->position;
 		__LA_FALLTHROUGH;
 	case SEEK_SET:
 		cursor = 0;
 		while (1)
 		{
-			if (client->dataset[cursor].begin_position < 0 ||
-			    client->dataset[cursor].total_size < 0 ||
+			if (client->dataset[cursor].total_size < 0 ||
 			    client->dataset[cursor].begin_position +
-			      client->dataset[cursor].total_size - 1 > offset ||
+			      client->dataset[cursor].total_size > offset ||
 			    cursor + 1 >= client->nodes)
 				break;
 			r = client->dataset[cursor].begin_position +
@@ -26450,14 +27203,19 @@ __archive_read_filter_seek(struct archive_read_filter *filter, int64_t offset,
 			client->dataset[++cursor].begin_position = r;
 		}
 		while (1) {
-			r = client_switch_proxy(filter, cursor);
+			r = client_switch_proxy(f, cursor);
 			if (r != ARCHIVE_OK)
-				return r;
-			if ((r = client_seek_proxy(filter, 0, SEEK_END)) < 0)
-				return r;
-			client->dataset[cursor].total_size = r;
+				goto clear_buffer;
+			if (client->dataset[cursor].total_size < 0) {
+				if ((r = client_seek_proxy(f,
+				    0, SEEK_END)) < 0)
+					goto clear_buffer;
+				client->dataset[cursor].total_size = r;
+				f->position = r +
+				    client->dataset[cursor].begin_position;
+			}
 			if (client->dataset[cursor].begin_position +
-			    client->dataset[cursor].total_size - 1 > offset ||
+			    client->dataset[cursor].total_size > offset ||
 			    cursor + 1 >= client->nodes)
 				break;
 			r = client->dataset[cursor].begin_position +
@@ -26466,36 +27224,22 @@ __archive_read_filter_seek(struct archive_read_filter *filter, int64_t offset,
 		}
 		offset -= client->dataset[cursor].begin_position;
 		if (offset < 0
-		    || offset > client->dataset[cursor].total_size)
-			return ARCHIVE_FATAL;
-		if ((r = client_seek_proxy(filter, offset, SEEK_SET)) < 0)
-			return r;
+		    || offset > client->dataset[cursor].total_size) {
+			archive_set_error(&f->archive->archive,
+			    ARCHIVE_ERRNO_MISC,
+			    "Seek position is outside the input");
+			r = ARCHIVE_FATAL;
+			goto clear_buffer;
+		}
+		if ((r = client_seek_proxy(f, offset, SEEK_SET)) < 0)
+			goto clear_buffer;
 		break;
 
 	case SEEK_END:
-		cursor = 0;
-		while (1) {
-			if (client->dataset[cursor].begin_position < 0 ||
-			    client->dataset[cursor].total_size < 0 ||
-			    cursor + 1 >= client->nodes)
-				break;
-			r = client->dataset[cursor].begin_position +
-				client->dataset[cursor].total_size;
-			client->dataset[++cursor].begin_position = r;
-		}
-		while (1) {
-			r = client_switch_proxy(filter, cursor);
-			if (r != ARCHIVE_OK)
-				return r;
-			if ((r = client_seek_proxy(filter, 0, SEEK_END)) < 0)
-				return r;
-			client->dataset[cursor].total_size = r;
-			r = client->dataset[cursor].begin_position +
-				client->dataset[cursor].total_size;
-			if (cursor + 1 >= client->nodes)
-				break;
-			client->dataset[++cursor].begin_position = r;
-		}
+		r = get_archive_size(f);
+		if (r < 0)
+			goto clear_buffer;
+		cursor = client->nodes - 1;
 		while (1) {
 			if (r + offset >=
 			    client->dataset[cursor].begin_position)
@@ -26508,25 +27252,35 @@ __archive_read_filter_seek(struct archive_read_filter *filter, int64_t offset,
 				client->dataset[cursor].total_size;
 		}
 		offset = (r + offset) - client->dataset[cursor].begin_position;
-		if ((r = client_switch_proxy(filter, cursor)) != ARCHIVE_OK)
-			return r;
-		r = client_seek_proxy(filter, offset, SEEK_SET);
+		if ((r = client_switch_proxy(f, cursor)) != ARCHIVE_OK)
+			goto clear_buffer;
+		r = client_seek_proxy(f, offset, SEEK_SET);
 		if (r < ARCHIVE_OK)
-			return r;
+			goto clear_buffer;
 		break;
 
 	default:
 		return (ARCHIVE_FATAL);
 	}
 	r += client->dataset[cursor].begin_position;
+	f->position = r;
 
-	if (r >= 0) {
+clear_buffer:
+	if (r == ARCHIVE_FAILED &&
+	    old_cursor == client->cursor && old_position == f->position) {
 
-		filter->avail = filter->client_avail = 0;
-		filter->next = filter->buffer;
-		filter->position = r;
-		filter->end_of_file = 0;
+		return (r);
 	}
+
+	f->avail = f->client_avail = 0;
+	f->next = f->buffer;
+	if (r >= 0)
+		f->end_of_file = 0;
+	else {
+		f->position = -1;
+		f->fatal = 1;
+	}
+
 	return r;
 }
 
@@ -26689,14 +27443,47 @@ __archive_read_next_passphrase(struct archive_read *a)
 
 #include "archive.h"
 
+static struct archive_read_filter_bidder *
+get_last_bidder(struct archive_read *a)
+{
+  size_t i;
+
+  for (i = 0; i < sizeof(a->bidders) / sizeof(a->bidders[0]); i++)
+  {
+    if (a->bidders[i].vtable == NULL)
+      break;
+  }
+
+  return a->bidders + (i - 1);
+}
+
+static int
+archive_read_append_filter_last_bidder(struct archive *_a)
+{
+  struct archive_read *a = (struct archive_read *)_a;
+  struct archive_read_filter_bidder *b;
+  struct archive_read_filter *f;
+
+  f = calloc(1, sizeof(*f));
+  if (f == NULL)
+  {
+    archive_set_error(&a->archive, ENOMEM, "Out of memory");
+    return (ARCHIVE_FATAL);
+  }
+  b = get_last_bidder(a);
+  f->bidder = b;
+  f->archive = a;
+  f->upstream = a->filter;
+  a->filter = f;
+  a->bypass_filter_bidding = 1;
+  return (ARCHIVE_OK);
+}
+
 int
 archive_read_append_filter(struct archive *_a, int code)
 {
-  int r1, r2, number_bidders, i;
-  const char *str;
-  struct archive_read_filter_bidder *bidder;
-  struct archive_read_filter *filter;
   struct archive_read *a = (struct archive_read *)_a;
+  int r1, r2;
 
   r2 = (ARCHIVE_OK);
   switch (code)
@@ -26706,15 +27493,12 @@ archive_read_append_filter(struct archive *_a, int code)
       r1 = (ARCHIVE_OK);
       break;
     case ARCHIVE_FILTER_GZIP:
-      str = "gzip";
       r1 = archive_read_support_filter_gzip(_a);
       break;
     case ARCHIVE_FILTER_BZIP2:
-      str = "bzip2";
       r1 = archive_read_support_filter_bzip2(_a);
       break;
     case ARCHIVE_FILTER_COMPRESS:
-      str = "compress (.Z)";
       r1 = archive_read_support_filter_compress(_a);
       break;
     case ARCHIVE_FILTER_PROGRAM:
@@ -26722,43 +27506,34 @@ archive_read_append_filter(struct archive *_a, int code)
           "Cannot append program filter using archive_read_append_filter");
       return (ARCHIVE_FATAL);
     case ARCHIVE_FILTER_LZMA:
-      str = "lzma";
       r1 = archive_read_support_filter_lzma(_a);
       break;
     case ARCHIVE_FILTER_XZ:
-      str = "xz";
       r1 = archive_read_support_filter_xz(_a);
       break;
+    case ARCHIVE_FILTER_B64:
     case ARCHIVE_FILTER_UU:
-      str = "uu";
       r1 = archive_read_support_filter_uu(_a);
       break;
     case ARCHIVE_FILTER_RPM:
-      str = "rpm";
       r1 = archive_read_support_filter_rpm(_a);
       break;
     case ARCHIVE_FILTER_LZ4:
-      str = "lz4";
       r1 = archive_read_support_filter_lz4(_a);
       break;
     case ARCHIVE_FILTER_ZSTD:
-      str = "zstd";
       r1 = archive_read_support_filter_zstd(_a);
       break;
     case ARCHIVE_FILTER_LZIP:
-      str = "lzip";
       r1 = archive_read_support_filter_lzip(_a);
       break;
     case ARCHIVE_FILTER_LZOP:
-      str = "lzop";
       r1 = archive_read_support_filter_lzop(_a);
       break;
     case ARCHIVE_FILTER_LRZIP:
-      str = "lrzip";
       r1 = archive_read_support_filter_lrzip(_a);
       break;
     case ARCHIVE_FILTER_GRZIP:
-      str = "grzip";
       r1 = archive_read_support_filter_grzip(_a);
       break;
     default:
@@ -26767,41 +27542,11 @@ archive_read_append_filter(struct archive *_a, int code)
       return (ARCHIVE_FATAL);
   }
 
-  if (code != ARCHIVE_FILTER_NONE)
+  if (r1 > ARCHIVE_FATAL && code != ARCHIVE_FILTER_NONE)
   {
-    number_bidders = sizeof(a->bidders) / sizeof(a->bidders[0]);
-
-    bidder = a->bidders;
-    for (i = 1; i < number_bidders; i++, bidder++)
-    {
-      if (!bidder->name || !strcmp(bidder->name, str))
-        break;
-    }
-    if (!bidder->name || strcmp(bidder->name, str))
-    {
-      archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
-          "Internal error: Unable to append filter");
-      return (ARCHIVE_FATAL);
-    }
-
-    filter = calloc(1, sizeof(*filter));
-    if (filter == NULL)
-    {
-      archive_set_error(&a->archive, ENOMEM, "Out of memory");
-      return (ARCHIVE_FATAL);
-    }
-    filter->bidder = bidder;
-    filter->archive = a;
-    filter->upstream = a->filter;
-    a->filter = filter;
-    r2 = (bidder->vtable->init)(a->filter);
-    if (r2 != ARCHIVE_OK) {
-      __archive_read_free_filters(a);
-      return (ARCHIVE_FATAL);
-    }
+    r2 = archive_read_append_filter_last_bidder(_a);
   }
 
-  a->bypass_filter_bidding = 1;
   return (r1 < r2) ? r1 : r2;
 }
 
@@ -26815,50 +27560,11 @@ int
 archive_read_append_filter_program_signature(struct archive *_a,
   const char *cmd, const void *signature, size_t signature_len)
 {
-  int r, number_bidders, i;
-  struct archive_read_filter_bidder *bidder;
-  struct archive_read_filter *filter;
-  struct archive_read *a = (struct archive_read *)_a;
-
   if (archive_read_support_filter_program_signature(_a, cmd, signature,
     signature_len) != (ARCHIVE_OK))
     return (ARCHIVE_FATAL);
 
-  number_bidders = sizeof(a->bidders) / sizeof(a->bidders[0]);
-
-  bidder = a->bidders;
-  for (i = 0; i < number_bidders; i++, bidder++)
-  {
-
-    if (bidder->data && !bidder->name)
-      break;
-  }
-  if (!bidder->data)
-  {
-    archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
-        "Internal error: Unable to append program filter");
-    return (ARCHIVE_FATAL);
-  }
-
-  filter = calloc(1, sizeof(*filter));
-  if (filter == NULL)
-  {
-    archive_set_error(&a->archive, ENOMEM, "Out of memory");
-    return (ARCHIVE_FATAL);
-  }
-  filter->bidder = bidder;
-  filter->archive = a;
-  filter->upstream = a->filter;
-  a->filter = filter;
-  r = (bidder->vtable->init)(a->filter);
-  if (r != ARCHIVE_OK) {
-    __archive_read_free_filters(a);
-    return (ARCHIVE_FATAL);
-  }
-  bidder->name = a->filter->name;
-
-  a->bypass_filter_bidding = 1;
-  return r;
+  return (archive_read_append_filter_last_bidder(_a));
 }
 
 #ifdef HAVE_SYS_TYPES_H
@@ -26866,6 +27572,9 @@ archive_read_append_filter_program_signature(struct archive *_a,
 #endif
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
+#endif
+#ifdef HAVE_FCNTL_H
+#include <fcntl.h>
 #endif
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
@@ -26916,24 +27625,45 @@ pad_to(struct archive *a, int fd, int can_lseek,
 	return (ARCHIVE_OK);
 }
 
+static int
+lseek_available(int fd)
+{
+	struct stat st;
+	int ret;
+
+	ret = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+#ifdef HAVE_FCNTL
+	if (ret) {
+		int flags = fcntl(fd, F_GETFL);
+
+		if (flags != -1 && flags & O_APPEND)
+			ret = 0;
+	}
+#endif
+
+	return (ret);
+}
+
 int
 archive_read_data_into_fd(struct archive *a, int fd)
 {
-	struct stat st;
 	int r, r2;
 	const void *buff;
 	size_t size, bytes_to_write;
 	ssize_t bytes_written;
 	int64_t fd_offset;
-	int64_t target_offset;
+	int64_t target_offset = 0;
 	int64_t actual_offset = 0;
+	int64_t declared_size;
 	int can_lseek;
 	char *nulls = NULL;
 
 	archive_check_magic(a, ARCHIVE_READ_MAGIC, ARCHIVE_STATE_DATA,
 	    "archive_read_data_into_fd");
 
-	can_lseek = (fstat(fd, &st) == 0) && S_ISREG(st.st_mode);
+	declared_size = ((struct archive_read *)a)->entry_bytes_declared;
+
+	can_lseek = lseek_available(fd);
 	if (can_lseek) {
 		fd_offset = lseek(fd, 0, SEEK_CUR);
 		if (fd_offset == -1)
@@ -26943,6 +27673,23 @@ archive_read_data_into_fd(struct archive *a, int fd)
 	while ((r = archive_read_data_block(a, &buff, &size, &target_offset)) ==
 	    ARCHIVE_OK) {
 		const char *p = buff;
+		int overran = 0;
+
+		if (declared_size >= 0) {
+
+			if (target_offset > declared_size) {
+
+				target_offset = declared_size;
+				size = 0;
+				overran = 1;
+			} else if (size > (uint64_t)(declared_size - target_offset)) {
+
+				size = (size_t)(declared_size - target_offset);
+				overran = 1;
+			}
+
+		}
+
 		if (target_offset > actual_offset) {
 			r = pad_to(a, fd, can_lseek, &nulls,
 			    target_offset, actual_offset);
@@ -26964,13 +27711,37 @@ archive_read_data_into_fd(struct archive *a, int fd)
 			p += bytes_written;
 			size -= bytes_written;
 		}
+		if (overran) {
+			archive_set_error(a, ARCHIVE_ERRNO_MISC,
+			    "Actual entry size exceeds the declared size "
+			    "(%jd); truncated output at the declared size",
+			    (intmax_t)declared_size);
+			r = ARCHIVE_FAILED;
+			goto cleanup;
+		}
 	}
 
 	if (r == ARCHIVE_EOF && target_offset > actual_offset) {
-		r2 = pad_to(a, fd, can_lseek, &nulls,
-		    target_offset, actual_offset);
-		if (r2 != ARCHIVE_OK)
-			r = r2;
+		int trailing_hole_overran =
+		    declared_size >= 0 && target_offset > declared_size;
+		if (trailing_hole_overran)
+			target_offset = declared_size;
+		if (target_offset > actual_offset) {
+			r2 = pad_to(a, fd, can_lseek, &nulls,
+			    target_offset, actual_offset);
+			if (r2 != ARCHIVE_OK)
+				r = r2;
+			else
+				actual_offset = target_offset;
+		}
+		if (trailing_hole_overran) {
+			archive_set_error(a, ARCHIVE_ERRNO_MISC,
+			    "Actual entry size exceeds the declared size "
+			    "(%jd); truncated output at the declared size",
+			    (intmax_t)declared_size);
+			r = ARCHIVE_FAILED;
+			goto cleanup;
+		}
 	}
 
 cleanup:
@@ -27033,6 +27804,7 @@ archive_read_open_fd(struct archive *a, int fd, size_t block_size)
 	la_seek_stat_t st;
 	struct read_fd_data *mine;
 	void *b;
+	int r;
 
 	archive_clear_error(a);
 	if (la_seek_fstat(fd, &st) != 0) {
@@ -27065,7 +27837,12 @@ archive_read_open_fd(struct archive *a, int fd, size_t block_size)
 	archive_read_set_skip_callback(a, file_skip);
 	archive_read_set_seek_callback(a, file_seek);
 	archive_read_set_close_callback(a, file_close);
-	archive_read_set_callback_data(a, mine);
+	r = archive_read_set_callback_data(a, mine);
+	if (r < 0) {
+		free(mine->buffer);
+		free(mine);
+		return (r);
+	}
 	return (archive_read_open1(a));
 }
 
@@ -27219,6 +27996,7 @@ archive_read_open_FILE(struct archive *a, FILE *f)
 	struct read_FILE_data *mine;
 	size_t block_size = 128 * 1024;
 	void *b;
+	int r;
 
 	archive_clear_error(a);
 	mine = calloc(1, sizeof(*mine));
@@ -27248,7 +28026,12 @@ archive_read_open_FILE(struct archive *a, FILE *f)
 	archive_read_set_skip_callback(a, FILE_skip);
 	archive_read_set_seek_callback(a, FILE_seek);
 	archive_read_set_close_callback(a, FILE_close);
-	archive_read_set_callback_data(a, mine);
+	r = archive_read_set_callback_data(a, mine);
+	if (r < 0) {
+		free(mine->buffer);
+		free(mine);
+		return (r);
+	}
 	return (archive_read_open1(a));
 }
 
@@ -27863,7 +28646,7 @@ err:
 	else
 		archive_set_error(a, errno, "Error seeking in '%ls'",
 		    mine->filename.w);
-	return (ARCHIVE_FATAL);
+	return (ARCHIVE_FAILED);
 }
 
 static int
@@ -27945,6 +28728,7 @@ archive_read_open_memory2(struct archive *a, const void *buff,
     size_t size, size_t read_size)
 {
 	struct read_memory_data *mine;
+	int r;
 
 	mine = calloc(1, sizeof(*mine));
 	if (mine == NULL) {
@@ -27959,7 +28743,11 @@ archive_read_open_memory2(struct archive *a, const void *buff,
 	archive_read_set_seek_callback(a, memory_read_seek);
 	archive_read_set_skip_callback(a, memory_read_skip);
 	archive_read_set_close_callback(a, memory_read_close);
-	archive_read_set_callback_data(a, mine);
+	r = archive_read_set_callback_data(a, mine);
+	if (r < 0) {
+		free(mine);
+		return (r);
+	}
 	return (archive_read_open1(a));
 }
 
@@ -28005,29 +28793,27 @@ static int64_t
 memory_read_seek(struct archive *a, void *client_data, int64_t offset, int whence)
 {
 	struct read_memory_data *mine = (struct read_memory_data *)client_data;
+	const unsigned char *p;
 
 	(void)a;
 	switch (whence) {
 	case SEEK_SET:
-		mine->p = mine->start + offset;
+		p = mine->start + offset;
 		break;
 	case SEEK_CUR:
-		mine->p += offset;
+		p = mine->p + offset;
 		break;
 	case SEEK_END:
-		mine->p = mine->end + offset;
+		p = mine->end + offset;
 		break;
 	default:
-		return ARCHIVE_FATAL;
-	}
-	if (mine->p < mine->start) {
-		mine->p = mine->start;
 		return ARCHIVE_FAILED;
 	}
-	if (mine->p > mine->end) {
-		mine->p = mine->end;
+	if (p < mine->start)
 		return ARCHIVE_FAILED;
-	}
+	if (p > mine->end)
+		return ARCHIVE_FAILED;
+	mine->p = p;
 	return (mine->p - mine->start);
 }
 
@@ -28296,6 +29082,7 @@ archive_read_support_filter_by_code(struct archive *a, int filter_code)
 		return archive_read_support_filter_lzma(a);
 	case ARCHIVE_FILTER_XZ:
 		return archive_read_support_filter_xz(a);
+	case ARCHIVE_FILTER_B64:
 	case ARCHIVE_FILTER_UU:
 		return archive_read_support_filter_uu(a);
 	case ARCHIVE_FILTER_RPM:
@@ -28339,7 +29126,7 @@ archive_read_support_filter_by_code(struct archive *a, int filter_code)
 #include "archive.h"
 
 #if defined(HAVE_BZLIB_H) && defined(BZ_CONFIG_ERROR)
-struct private_data {
+struct bzip2 {
 	bz_stream	 stream;
 	char		*out_block;
 	size_t		 out_block_size;
@@ -28374,7 +29161,7 @@ archive_read_support_filter_bzip2(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "bzip2",
+	if (__archive_read_register_bidder(a, NULL,
 				&bzip2_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -28388,14 +29175,14 @@ archive_read_support_filter_bzip2(struct archive *_a)
 }
 
 static int
-bzip2_reader_bid(struct archive_read_filter_bidder *self, struct archive_read_filter *filter)
+bzip2_reader_bid(struct archive_read_filter_bidder *b, struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	int bits_checked;
 
-	(void)self;
+	(void)b;
 
-	buffer = __archive_read_filter_ahead(filter, 14, NULL);
+	buffer = __archive_read_filter_ahead(f, 14, NULL);
 	if (buffer == NULL)
 		return (0);
 
@@ -28421,14 +29208,14 @@ bzip2_reader_bid(struct archive_read_filter_bidder *self, struct archive_read_fi
 #if !defined(HAVE_BZLIB_H) || !defined(BZ_CONFIG_ERROR)
 
 static int
-bzip2_reader_init(struct archive_read_filter *self)
+bzip2_reader_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "bzip2 -d");
+	r = __archive_read_program(f, "bzip2 -d");
 
-	self->code = ARCHIVE_FILTER_BZIP2;
-	self->name = "bzip2";
+	f->code = ARCHIVE_FILTER_BZIP2;
+	f->name = "bzip2";
 	return (r);
 }
 
@@ -28441,69 +29228,67 @@ bzip2_reader_vtable = {
 };
 
 static int
-bzip2_reader_init(struct archive_read_filter *self)
+bzip2_reader_init(struct archive_read_filter *f)
 {
 	static const size_t out_block_size = 64 * 1024;
 	void *out_block;
-	struct private_data *state;
+	struct bzip2 *bzip2;
 
-	self->code = ARCHIVE_FILTER_BZIP2;
-	self->name = "bzip2";
+	f->code = ARCHIVE_FILTER_BZIP2;
+	f->name = "bzip2";
 
-	state = calloc(1, sizeof(*state));
+	bzip2 = calloc(1, sizeof(*bzip2));
 	out_block = malloc(out_block_size);
-	if (state == NULL || out_block == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	if (bzip2 == NULL || out_block == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for bzip2 decompression");
 		free(out_block);
-		free(state);
+		free(bzip2);
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	state->out_block_size = out_block_size;
-	state->out_block = out_block;
-	self->vtable = &bzip2_reader_vtable;
+	f->data = bzip2;
+	bzip2->out_block_size = out_block_size;
+	bzip2->out_block = out_block;
+	f->vtable = &bzip2_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-bzip2_filter_read(struct archive_read_filter *self, const void **p)
+bzip2_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state;
+	struct bzip2 *bzip2 = f->data;
 	size_t decompressed;
 	const char *read_buf;
 	ssize_t ret;
 
-	state = (struct private_data *)self->data;
-
-	if (state->eof) {
+	if (bzip2->eof) {
 		*p = NULL;
 		return (0);
 	}
 
-	state->stream.next_out = state->out_block;
-	state->stream.avail_out = (uint32_t)state->out_block_size;
+	bzip2->stream.next_out = bzip2->out_block;
+	bzip2->stream.avail_out = (uint32_t)bzip2->out_block_size;
 
 	for (;;) {
 		ssize_t max_in;
 
-		if (!state->valid) {
-			if (bzip2_reader_bid(self->bidder, self->upstream) == 0) {
-				state->eof = 1;
-				*p = state->out_block;
-				decompressed = state->stream.next_out
-				    - state->out_block;
+		if (!bzip2->valid) {
+			if (bzip2_reader_bid(f->bidder, f->upstream) == 0) {
+				bzip2->eof = 1;
+				*p = bzip2->out_block;
+				decompressed = bzip2->stream.next_out
+				    - bzip2->out_block;
 				return (decompressed);
 			}
 
-			ret = BZ2_bzDecompressInit(&(state->stream),
+			ret = BZ2_bzDecompressInit(&(bzip2->stream),
 					   0 ,
 					   0 );
 
 			if (ret == BZ_MEM_ERROR)
-				ret = BZ2_bzDecompressInit(&(state->stream),
+				ret = BZ2_bzDecompressInit(&(bzip2->stream),
 					   0 ,
 					   1 );
 
@@ -28522,60 +29307,60 @@ bzip2_filter_read(struct archive_read_filter *self, const void **p)
 					detail = "mis-compiled library";
 					break;
 				}
-				archive_set_error(&self->archive->archive, err,
+				archive_set_error(&f->archive->archive, err,
 				    "Internal error initializing decompressor%s%s",
 				    detail == NULL ? "" : ": ",
 				    detail);
 				return (ARCHIVE_FATAL);
 			}
-			state->valid = 1;
+			bzip2->valid = 1;
 		}
 
 		read_buf =
-		    __archive_read_filter_ahead(self->upstream, 1, &ret);
+		    __archive_read_filter_ahead(f->upstream, 1, &ret);
 		if (read_buf == NULL) {
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "truncated bzip2 input");
 			return (ARCHIVE_FATAL);
 		}
-		state->stream.next_in = (char *)(uintptr_t)read_buf;
+		bzip2->stream.next_in = (char *)(uintptr_t)read_buf;
 		if (UINT_MAX >= SSIZE_MAX)
 			max_in = SSIZE_MAX;
 		else
 			max_in = UINT_MAX;
 		if (ret > max_in)
 			ret = max_in;
-		state->stream.avail_in = (uint32_t)ret;
+		bzip2->stream.avail_in = (uint32_t)ret;
 
-		ret = BZ2_bzDecompress(&(state->stream));
-		__archive_read_filter_consume(self->upstream,
-		    state->stream.next_in - read_buf);
+		ret = BZ2_bzDecompress(&(bzip2->stream));
+		__archive_read_filter_consume(f->upstream,
+		    bzip2->stream.next_in - read_buf);
 
 		switch (ret) {
 		case BZ_STREAM_END:
-			switch (BZ2_bzDecompressEnd(&(state->stream))) {
+			switch (BZ2_bzDecompressEnd(&(bzip2->stream))) {
 			case BZ_OK:
 				break;
 			default:
-				archive_set_error(&(self->archive->archive),
+				archive_set_error(&(f->archive->archive),
 					  ARCHIVE_ERRNO_MISC,
 					  "Failed to clean up decompressor");
 				return (ARCHIVE_FATAL);
 			}
-			state->valid = 0;
+			bzip2->valid = 0;
 
 		case BZ_OK:
 
-			if (state->stream.avail_out == 0) {
-				*p = state->out_block;
-				decompressed = state->stream.next_out
-				    - state->out_block;
+			if (bzip2->stream.avail_out == 0) {
+				*p = bzip2->out_block;
+				decompressed = bzip2->stream.next_out
+				    - bzip2->out_block;
 				return (decompressed);
 			}
 			break;
 		default:
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC, "bzip decompression failed");
 			return (ARCHIVE_FATAL);
 		}
@@ -28583,28 +29368,26 @@ bzip2_filter_read(struct archive_read_filter *self, const void **p)
 }
 
 static int
-bzip2_filter_close(struct archive_read_filter *self)
+bzip2_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct bzip2 *bzip2 = f->data;
 	int ret = ARCHIVE_OK;
 
-	state = (struct private_data *)self->data;
-
-	if (state->valid) {
-		switch (BZ2_bzDecompressEnd(&state->stream)) {
+	if (bzip2->valid) {
+		switch (BZ2_bzDecompressEnd(&bzip2->stream)) {
 		case BZ_OK:
 			break;
 		default:
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 					  ARCHIVE_ERRNO_MISC,
 					  "Failed to clean up decompressor");
 			ret = ARCHIVE_FATAL;
 		}
-		state->valid = 0;
+		bzip2->valid = 0;
 	}
 
-	free(state->out_block);
-	free(state);
+	free(bzip2->out_block);
+	free(bzip2);
 	return (ret);
 }
 
@@ -28626,7 +29409,7 @@ bzip2_filter_close(struct archive_read_filter *self)
 
 #include "archive.h"
 
-struct private_data {
+struct compress {
 
 	const unsigned char	*next_in;
 	size_t			 avail_in;
@@ -28685,20 +29468,20 @@ archive_read_support_filter_compress(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	return __archive_read_register_bidder(a, NULL, "compress (.Z)",
+	return __archive_read_register_bidder(a, NULL,
 			&compress_bidder_vtable);
 }
 
 static int
-compress_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+compress_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	int bits_checked;
 
-	(void)self;
+	(void)b;
 
-	buffer = __archive_read_filter_ahead(filter, 3, NULL);
+	buffer = __archive_read_filter_ahead(f, 3, NULL);
 
 	if (buffer == NULL)
 		return (0);
@@ -28724,98 +29507,97 @@ compress_reader_vtable = {
 };
 
 static int
-compress_bidder_init(struct archive_read_filter *self)
+compress_bidder_init(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct compress *compress;
 	static const size_t out_block_size = 64 * 1024;
 	void *out_block;
 
-	self->code = ARCHIVE_FILTER_COMPRESS;
-	self->name = "compress (.Z)";
+	f->code = ARCHIVE_FILTER_COMPRESS;
+	f->name = "compress (.Z)";
 
-	state = calloc(1, sizeof(*state));
+	compress = calloc(1, sizeof(*compress));
 	out_block = malloc(out_block_size);
-	if (state == NULL || out_block == NULL) {
+	if (compress == NULL || out_block == NULL) {
 		free(out_block);
-		free(state);
-		archive_set_error(&self->archive->archive, ENOMEM,
+		free(compress);
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for %s decompression",
-		    self->name);
+		    f->name);
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	state->out_block_size = out_block_size;
-	state->out_block = out_block;
-	self->vtable = &compress_reader_vtable;
+	f->data = compress;
+	compress->out_block_size = out_block_size;
+	compress->out_block = out_block;
+	f->vtable = &compress_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static int
-compress_filter_init(struct archive_read_filter *self)
+compress_filter_init(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct compress *compress = f->data;
 	int code;
 
-	state->initialized = 1;
+	compress->initialized = 1;
 
-	(void)getbits(self, 8);
-	(void)getbits(self, 8);
+	(void)getbits(f, 8);
+	(void)getbits(f, 8);
 
-	code = getbits(self, 8);
+	code = getbits(f, 8);
 	if (code < 0 || (code & 0x1f) > 16) {
-		archive_set_error(&self->archive->archive, -1,
+		archive_set_error(&f->archive->archive, -1,
 		    "Invalid compressed data");
 		return (ARCHIVE_FATAL);
 	}
-	state->maxcode_bits = code & 0x1f;
-	state->maxcode = (1 << state->maxcode_bits);
-	state->use_reset_code = code & 0x80;
+	compress->maxcode_bits = code & 0x1f;
+	compress->maxcode = (1 << compress->maxcode_bits);
+	compress->use_reset_code = code & 0x80;
 
-	state->free_ent = 256;
-	state->stackp = state->stack;
-	if (state->use_reset_code)
-		state->free_ent++;
-	state->bits = 9;
-	state->section_end_code = (1<<state->bits) - 1;
-	state->oldcode = -1;
+	compress->free_ent = 256;
+	compress->stackp = compress->stack;
+	if (compress->use_reset_code)
+		compress->free_ent++;
+	compress->bits = 9;
+	compress->section_end_code = (1<<compress->bits) - 1;
+	compress->oldcode = -1;
 	for (code = 255; code >= 0; code--) {
-		state->prefix[code] = 0;
-		state->suffix[code] = code;
+		compress->prefix[code] = 0;
+		compress->suffix[code] = code;
 	}
-	next_code(self);
+	next_code(f);
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-compress_filter_read(struct archive_read_filter *self, const void **pblock)
+compress_filter_read(struct archive_read_filter *f, const void **pblock)
 {
-	struct private_data *state;
+	struct compress *compress = f->data;
 	unsigned char *p, *start, *end;
 	int ret;
 
-	state = (struct private_data *)self->data;
-	if (!state->initialized) {
-		ret = compress_filter_init(self);
+	if (!compress->initialized) {
+		ret = compress_filter_init(f);
 		if (ret != ARCHIVE_OK)
 			return (ret);
 	}
-	if (state->end_of_stream) {
+	if (compress->end_of_stream) {
 		*pblock = NULL;
 		return (0);
 	}
-	p = start = (unsigned char *)state->out_block;
-	end = start + state->out_block_size;
+	p = start = (unsigned char *)compress->out_block;
+	end = start + compress->out_block_size;
 
-	while (p < end && !state->end_of_stream) {
-		if (state->stackp > state->stack) {
-			*p++ = *--state->stackp;
+	while (p < end && !compress->end_of_stream) {
+		if (compress->stackp > compress->stack) {
+			*p++ = *--compress->stackp;
 		} else {
-			ret = next_code(self);
+			ret = next_code(f);
 			if (ret == -1)
-				state->end_of_stream = ret;
+				compress->end_of_stream = ret;
 			else if (ret != ARCHIVE_OK)
 				return (ret);
 		}
@@ -28826,88 +29608,88 @@ compress_filter_read(struct archive_read_filter *self, const void **pblock)
 }
 
 static int
-compress_filter_close(struct archive_read_filter *self)
+compress_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct compress *compress = f->data;
 
-	free(state->out_block);
-	free(state);
+	free(compress->out_block);
+	free(compress);
 	return (ARCHIVE_OK);
 }
 
 static int
-next_code(struct archive_read_filter *self)
+next_code(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct compress *compress = f->data;
 	int code, newcode;
 
 again:
-	code = newcode = getbits(self, state->bits);
+	code = newcode = getbits(f, compress->bits);
 	if (code < 0)
 		return (code);
 
-	if ((code == 256) && state->use_reset_code) {
+	if ((code == 256) && compress->use_reset_code) {
 
-		int skip_bytes =  state->bits -
-		    (state->bytes_in_section % state->bits);
-		skip_bytes %= state->bits;
-		state->bits_avail = 0;
+		int skip_bytes =  compress->bits -
+		    (compress->bytes_in_section % compress->bits);
+		skip_bytes %= compress->bits;
+		compress->bits_avail = 0;
 		while (skip_bytes-- > 0) {
-			code = getbits(self, 8);
+			code = getbits(f, 8);
 			if (code < 0)
 				return (code);
 		}
 
-		state->bytes_in_section = 0;
-		state->bits = 9;
-		state->section_end_code = (1 << state->bits) - 1;
-		state->free_ent = 257;
-		state->oldcode = -1;
+		compress->bytes_in_section = 0;
+		compress->bits = 9;
+		compress->section_end_code = (1 << compress->bits) - 1;
+		compress->free_ent = 257;
+		compress->oldcode = -1;
 		goto again;
 	}
 
-	if (code > state->free_ent
-	    || (code == state->free_ent && state->oldcode < 0)) {
+	if (code > compress->free_ent
+	    || (code == compress->free_ent && compress->oldcode < 0)) {
 
-		archive_set_error(&(self->archive->archive), -1,
+		archive_set_error(&(f->archive->archive), -1,
 		    "Invalid compressed data");
 		return (ARCHIVE_FATAL);
 	}
 
-	if (code >= state->free_ent) {
-		*state->stackp++ = state->finbyte;
-		code = state->oldcode;
+	if (code >= compress->free_ent) {
+		*compress->stackp++ = compress->finbyte;
+		code = compress->oldcode;
 	}
 
 	while (code >= 256) {
-		*state->stackp++ = state->suffix[code];
-		code = state->prefix[code];
+		*compress->stackp++ = compress->suffix[code];
+		code = compress->prefix[code];
 	}
-	*state->stackp++ = state->finbyte = code;
+	*compress->stackp++ = compress->finbyte = code;
 
-	code = state->free_ent;
-	if (code < state->maxcode && state->oldcode >= 0) {
-		state->prefix[code] = state->oldcode;
-		state->suffix[code] = state->finbyte;
-		++state->free_ent;
+	code = compress->free_ent;
+	if (code < compress->maxcode && compress->oldcode >= 0) {
+		compress->prefix[code] = compress->oldcode;
+		compress->suffix[code] = compress->finbyte;
+		++compress->free_ent;
 	}
-	if (state->free_ent > state->section_end_code) {
-		state->bits++;
-		state->bytes_in_section = 0;
-		if (state->bits == state->maxcode_bits)
-			state->section_end_code = state->maxcode;
+	if (compress->free_ent > compress->section_end_code) {
+		compress->bits++;
+		compress->bytes_in_section = 0;
+		if (compress->bits == compress->maxcode_bits)
+			compress->section_end_code = compress->maxcode;
 		else
-			state->section_end_code = (1 << state->bits) - 1;
+			compress->section_end_code = (1 << compress->bits) - 1;
 	}
 
-	state->oldcode = newcode;
+	compress->oldcode = newcode;
 	return (ARCHIVE_OK);
 }
 
 static int
-getbits(struct archive_read_filter *self, int n)
+getbits(struct archive_read_filter *f, int n)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct compress *compress = f->data;
 	int code;
 	ssize_t ret;
 	static const int mask[] = {
@@ -28915,31 +29697,31 @@ getbits(struct archive_read_filter *self, int n)
 		0x1ff, 0x3ff, 0x7ff, 0xfff, 0x1fff, 0x3fff, 0x7fff, 0xffff
 	};
 
-	while (state->bits_avail < n) {
-		if (state->avail_in <= 0) {
-			if (state->consume_unnotified) {
-				__archive_read_filter_consume(self->upstream,
-					state->consume_unnotified);
-				state->consume_unnotified = 0;
+	while (compress->bits_avail < n) {
+		if (compress->avail_in <= 0) {
+			if (compress->consume_unnotified) {
+				__archive_read_filter_consume(f->upstream,
+					compress->consume_unnotified);
+				compress->consume_unnotified = 0;
 			}
-			state->next_in
-			    = __archive_read_filter_ahead(self->upstream,
+			compress->next_in
+			    = __archive_read_filter_ahead(f->upstream,
 				1, &ret);
 			if (ret == 0)
 				return (-1);
-			if (state->next_in == NULL)
+			if (compress->next_in == NULL)
 				return (ARCHIVE_FATAL);
-			state->consume_unnotified = state->avail_in = ret;
+			compress->consume_unnotified = compress->avail_in = ret;
 		}
-		state->bit_buffer |= *state->next_in++ << state->bits_avail;
-		state->avail_in--;
-		state->bits_avail += 8;
-		state->bytes_in_section++;
+		compress->bit_buffer |= *compress->next_in++ << compress->bits_avail;
+		compress->avail_in--;
+		compress->bits_avail += 8;
+		compress->bytes_in_section++;
 	}
 
-	code = state->bit_buffer;
-	state->bit_buffer >>= n;
-	state->bits_avail -= n;
+	code = compress->bit_buffer;
+	compress->bit_buffer >>= n;
+	compress->bits_avail -= n;
 
 	return (code & mask[n]);
 }
@@ -28980,7 +29762,7 @@ archive_read_support_filter_grzip(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "grzip",
+	if (__archive_read_register_bidder(a, NULL,
 				&grzip_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -28990,14 +29772,14 @@ archive_read_support_filter_grzip(struct archive *_a)
 }
 
 static int
-grzip_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+grzip_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *p;
 
-	(void)self;
+	(void)b;
 
-	p = __archive_read_filter_ahead(filter, sizeof(grzip_magic), NULL);
+	p = __archive_read_filter_ahead(f, sizeof(grzip_magic), NULL);
 	if (p == NULL)
 		return (0);
 
@@ -29008,14 +29790,14 @@ grzip_bidder_bid(struct archive_read_filter_bidder *self,
 }
 
 static int
-grzip_bidder_init(struct archive_read_filter *self)
+grzip_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "grzip -d");
+	r = __archive_read_program(f, "grzip -d");
 
-	self->code = ARCHIVE_FILTER_GRZIP;
-	self->name = "grzip";
+	f->code = ARCHIVE_FILTER_GRZIP;
+	f->name = "grzip";
 	return (r);
 }
 
@@ -29043,12 +29825,13 @@ grzip_bidder_init(struct archive_read_filter *self)
 #include "archive_entry.h"
 
 #ifdef HAVE_ZLIB_H
-struct private_data {
+struct gzip {
 	z_stream	 stream;
 	char		 in_stream;
 	unsigned char	*out_block;
 	size_t		 out_block_size;
-	unsigned long	 crc;
+	uint32_t	 crc;
+	uint32_t	 isize;
 	uint32_t	 mtime;
 	char		*name;
 	char		 eof;
@@ -29082,7 +29865,7 @@ archive_read_support_filter_gzip(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "gzip",
+	if (__archive_read_register_bidder(a, NULL,
 				&gzip_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -29098,9 +29881,9 @@ archive_read_support_filter_gzip(struct archive *_a)
 #define MAX_FILENAME_LENGTH (1024 * 1024L)
 #define MAX_COMMENT_LENGTH (1024 * 1024L)
 static ssize_t
-peek_at_header(struct archive_read_filter *filter, int *pbits,
+peek_at_header(struct archive_read_filter *f, int *pbits,
 #ifdef HAVE_ZLIB_H
-	       struct private_data *state
+	       struct gzip *gzip
 #else
 	       void *state
 #endif
@@ -29115,7 +29898,7 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 #endif
 
 	len = 10;
-	p = __archive_read_filter_ahead(filter, len, &avail);
+	p = __archive_read_filter_ahead(f, len, &avail);
 	if (p == NULL)
 		return (0);
 
@@ -29128,12 +29911,12 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 	header_flags = p[3];
 
 #ifdef HAVE_ZLIB_H
-	if (state)
-		state->mtime = archive_le32dec(p + 4);
+	if (gzip)
+		gzip->mtime = archive_le32dec(p + 4);
 #endif
 
 	if (header_flags & 4) {
-		p = __archive_read_filter_ahead(filter, len + 2, &avail);
+		p = __archive_read_filter_ahead(f, len + 2, &avail);
 		if (p == NULL)
 			return (0);
 		len += archive_le16dec(p + len);
@@ -29150,7 +29933,7 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 				if (avail > MAX_FILENAME_LENGTH) {
 					return (0);
 				}
-				p = __archive_read_filter_ahead(filter,
+				p = __archive_read_filter_ahead(f,
 				    len, &avail);
 			}
 			if (p == NULL)
@@ -29158,10 +29941,10 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 		} while (p[len - 1] != 0);
 
 #ifdef HAVE_ZLIB_H
-		if (state) {
+		if (gzip) {
 
-			free(state->name);
-			state->name = strdup((const char *)&p[file_start]);
+			free(gzip->name);
+			gzip->name = strdup((const char *)&p[file_start]);
 		}
 #endif
 	}
@@ -29173,7 +29956,7 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 				if (avail > MAX_COMMENT_LENGTH) {
 					return (0);
 				}
-				p = __archive_read_filter_ahead(filter,
+				p = __archive_read_filter_ahead(f,
 				    len, &avail);
 			}
 			if (p == NULL)
@@ -29182,7 +29965,7 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 	}
 
 	if ((header_flags & 2)) {
-		p = __archive_read_filter_ahead(filter, len + 2, &avail);
+		p = __archive_read_filter_ahead(f, len + 2, &avail);
 		if (p == NULL)
 			return (0);
 #if 0
@@ -29201,14 +29984,14 @@ peek_at_header(struct archive_read_filter *filter, int *pbits,
 }
 
 static int
-gzip_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+gzip_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	int bits_checked;
 
-	(void)self;
+	(void)b;
 
-	if (peek_at_header(filter, &bits_checked, NULL))
+	if (peek_at_header(f, &bits_checked, NULL))
 		return (bits_checked);
 	return (0);
 }
@@ -29216,31 +29999,29 @@ gzip_bidder_bid(struct archive_read_filter_bidder *self,
 #ifndef HAVE_ZLIB_H
 
 static int
-gzip_bidder_init(struct archive_read_filter *self)
+gzip_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "gzip -d");
+	r = __archive_read_program(f, "gzip -d");
 
-	self->code = ARCHIVE_FILTER_GZIP;
-	self->name = "gzip";
+	f->code = ARCHIVE_FILTER_GZIP;
+	f->name = "gzip";
 	return (r);
 }
 
 #else
 
 static int
-gzip_read_header(struct archive_read_filter *self, struct archive_entry *entry)
+gzip_read_header(struct archive_read_filter *f, struct archive_entry *entry)
 {
-	struct private_data *state;
+	struct gzip *gzip = f->data;
 
-	state = (struct private_data *)self->data;
+	if (gzip->mtime != 0)
+		archive_entry_set_mtime(entry, gzip->mtime, 0);
 
-	if (state->mtime != 0)
-		archive_entry_set_mtime(entry, state->mtime, 0);
-
-	if (state->name)
-		archive_entry_set_pathname(entry, state->name);
+	if (gzip->name)
+		archive_entry_set_pathname(entry, gzip->name);
 
 	return (ARCHIVE_OK);
 }
@@ -29255,56 +30036,55 @@ gzip_reader_vtable = {
 };
 
 static int
-gzip_bidder_init(struct archive_read_filter *self)
+gzip_bidder_init(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct gzip *gzip;
 	static const size_t out_block_size = 64 * 1024;
 	void *out_block;
 
-	self->code = ARCHIVE_FILTER_GZIP;
-	self->name = "gzip";
+	f->code = ARCHIVE_FILTER_GZIP;
+	f->name = "gzip";
 
-	state = calloc(1, sizeof(*state));
+	gzip = calloc(1, sizeof(*gzip));
 	out_block = malloc(out_block_size);
-	if (state == NULL || out_block == NULL) {
+	if (gzip == NULL || out_block == NULL) {
 		free(out_block);
-		free(state);
-		archive_set_error(&self->archive->archive, ENOMEM,
+		free(gzip);
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for gzip decompression");
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	state->out_block_size = out_block_size;
-	state->out_block = out_block;
-	self->vtable = &gzip_reader_vtable;
+	f->data = gzip;
+	gzip->out_block_size = out_block_size;
+	gzip->out_block = out_block;
+	f->vtable = &gzip_reader_vtable;
 
-	state->in_stream = 0;
+	gzip->in_stream = 0;
 
 	return (ARCHIVE_OK);
 }
 
 static int
-consume_header(struct archive_read_filter *self)
+consume_header(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct gzip *gzip = f->data;
 	ssize_t avail, max_in;
 	size_t len;
 	int ret;
 
-	state = (struct private_data *)self->data;
-
-	len = peek_at_header(self->upstream, NULL, state);
+	len = peek_at_header(f->upstream, NULL, gzip);
 	if (len == 0)
 		return (ARCHIVE_EOF);
-	__archive_read_filter_consume(self->upstream, len);
+	__archive_read_filter_consume(f->upstream, len);
 
-	state->crc = crc32(0L, NULL, 0);
+	gzip->crc = __archive_crc32(0L, NULL, 0);
+	gzip->isize = 0;
 
-	state->stream.next_in = (unsigned char *)(uintptr_t)
-	    __archive_read_filter_ahead(self->upstream, 1, &avail);
+	gzip->stream.next_in = (unsigned char *)(uintptr_t)
+	    __archive_read_filter_ahead(f->upstream, 1, &avail);
 	if (avail < 0) {
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Failed to read gzip input");
 		return (ARCHIVE_FATAL);
@@ -29315,33 +30095,33 @@ consume_header(struct archive_read_filter *self)
 		max_in = UINT_MAX;
 	if (avail > max_in)
 		avail = max_in;
-	state->stream.avail_in = (uInt)avail;
-	ret = inflateInit2(&(state->stream),
+	gzip->stream.avail_in = (uInt)avail;
+	ret = inflateInit2(&(gzip->stream),
 	    -15 );
 
 	switch (ret) {
 	case Z_OK:
-		state->in_stream = 1;
+		gzip->in_stream = 1;
 		return (ARCHIVE_OK);
 	case Z_STREAM_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Internal error initializing compression library: "
 		    "invalid setup parameter");
 		break;
 	case Z_MEM_ERROR:
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Internal error initializing compression library: "
 		    "out of memory");
 		break;
 	case Z_VERSION_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Internal error initializing compression library: "
 		    "invalid library version");
 		break;
 	default:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Internal error initializing compression library: "
 		    " Zlib error %d", ret);
@@ -29351,62 +30131,76 @@ consume_header(struct archive_read_filter *self)
 }
 
 static int
-consume_trailer(struct archive_read_filter *self)
+consume_trailer(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct gzip *gzip = f->data;
 	const unsigned char *p;
 
-	state = (struct private_data *)self->data;
-
-	state->in_stream = 0;
-	switch (inflateEnd(&(state->stream))) {
+	gzip->in_stream = 0;
+	switch (inflateEnd(&(gzip->stream))) {
 	case Z_OK:
 		break;
 	default:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Failed to clean up gzip decompressor");
 		return (ARCHIVE_FATAL);
 	}
 
-	p = __archive_read_filter_ahead(self->upstream, 8, NULL);
-	if (p == NULL)
+	p = __archive_read_filter_ahead(f->upstream, 8, NULL);
+	if (p == NULL) {
+		archive_set_error(&f->archive->archive,
+		    ARCHIVE_ERRNO_MISC,
+		    "Truncated gzip input");
 		return (ARCHIVE_FATAL);
+	}
 
-	__archive_read_filter_consume(self->upstream, 8);
+	if (gzip->crc != archive_le32dec(p)) {
+#ifndef DONT_FAIL_ON_CRC_ERROR
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
+		    "Gzip: CRC32 error");
+		return (ARCHIVE_FATAL);
+#endif
+	}
+	if (gzip->isize != archive_le32dec(p + 4)) {
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
+		    "Gzip: Uncompressed size error");
+		return (ARCHIVE_FATAL);
+	}
+
+	__archive_read_filter_consume(f->upstream, 8);
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-gzip_filter_read(struct archive_read_filter *self, const void **p)
+gzip_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state;
-	size_t decompressed;
+	struct gzip *gzip = f->data;
+	size_t decompressed, produced;
 	ssize_t avail_in, max_in;
+	unsigned char *out;
 	int ret;
 
-	state = (struct private_data *)self->data;
+	gzip->stream.next_out = gzip->out_block;
+	gzip->stream.avail_out = (uInt)gzip->out_block_size;
 
-	state->stream.next_out = state->out_block;
-	state->stream.avail_out = (uInt)state->out_block_size;
+	while (gzip->stream.avail_out > 0 && !gzip->eof) {
 
-	while (state->stream.avail_out > 0 && !state->eof) {
-
-		if (!state->in_stream) {
-			ret = consume_header(self);
+		if (!gzip->in_stream) {
+			ret = consume_header(f);
 			if (ret == ARCHIVE_EOF) {
-				state->eof = 1;
+				gzip->eof = 1;
 				break;
 			}
 			if (ret < ARCHIVE_OK)
 				return (ret);
 		}
 
-		state->stream.next_in = (unsigned char *)(uintptr_t)
-		    __archive_read_filter_ahead(self->upstream, 1, &avail_in);
-		if (state->stream.next_in == NULL) {
-			archive_set_error(&self->archive->archive,
+		gzip->stream.next_in = (unsigned char *)(uintptr_t)
+		    __archive_read_filter_ahead(f->upstream, 1, &avail_in);
+		if (gzip->stream.next_in == NULL) {
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "truncated gzip input");
 			return (ARCHIVE_FATAL);
@@ -29417,63 +30211,69 @@ gzip_filter_read(struct archive_read_filter *self, const void **p)
 			max_in = UINT_MAX;
 		if (avail_in > max_in)
 			avail_in = max_in;
-		state->stream.avail_in = (uInt)avail_in;
+		gzip->stream.avail_in = (uInt)avail_in;
 
-		ret = inflate(&(state->stream), 0);
+		out = gzip->stream.next_out;
+		ret = inflate(&(gzip->stream), 0);
+		if (ret == Z_OK || ret == Z_STREAM_END) {
+
+			produced = gzip->stream.next_out - out;
+			gzip->crc = __archive_crc32(gzip->crc, out, produced);
+			gzip->isize += (uint32_t)produced;
+		}
 		switch (ret) {
 		case Z_OK:
-			__archive_read_filter_consume(self->upstream,
-			    avail_in - state->stream.avail_in);
+			__archive_read_filter_consume(f->upstream,
+			    avail_in - gzip->stream.avail_in);
 			break;
 		case Z_STREAM_END:
-			__archive_read_filter_consume(self->upstream,
-			    avail_in - state->stream.avail_in);
+			__archive_read_filter_consume(f->upstream,
+			    avail_in - gzip->stream.avail_in);
 
-			ret = consume_trailer(self);
+			ret = consume_trailer(f);
 			if (ret < ARCHIVE_OK)
 				return (ret);
 			break;
 		default:
 
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "gzip decompression failed");
 			return (ARCHIVE_FATAL);
 		}
 	}
 
-	decompressed = state->stream.next_out - state->out_block;
+	decompressed = gzip->stream.next_out - gzip->out_block;
 	if (decompressed == 0)
 		*p = NULL;
 	else
-		*p = state->out_block;
+		*p = gzip->out_block;
 	return (decompressed);
 }
 
 static int
-gzip_filter_close(struct archive_read_filter *self)
+gzip_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct gzip *gzip = f->data;
 	int ret;
 
-	state = (struct private_data *)self->data;
 	ret = ARCHIVE_OK;
 
-	if (state->in_stream) {
-		switch (inflateEnd(&(state->stream))) {
+	if (gzip->in_stream) {
+		switch (inflateEnd(&(gzip->stream))) {
 		case Z_OK:
 			break;
 		default:
-			archive_set_error(&(self->archive->archive),
+			archive_set_error(&(f->archive->archive),
 			    ARCHIVE_ERRNO_MISC,
 			    "Failed to clean up gzip compressor");
 			ret = ARCHIVE_FATAL;
 		}
 	}
 
-	free(state->name);
-	free(state->out_block);
-	free(state);
+	free(gzip->name);
+	free(gzip->out_block);
+	free(gzip);
 	return (ret);
 }
 
@@ -29514,7 +30314,7 @@ archive_read_support_filter_lrzip(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "lrzip",
+	if (__archive_read_register_bidder(a, NULL,
 				&lrzip_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -29524,17 +30324,15 @@ archive_read_support_filter_lrzip(struct archive *_a)
 }
 
 static int
-lrzip_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+lrzip_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *p;
-	ssize_t len;
 	int i;
 
-	(void)self;
+	(void)b;
 
-	len = 6;
-	p = __archive_read_filter_ahead(filter, len, NULL);
+	p = __archive_read_filter_ahead(f, 6, NULL);
 	if (p == NULL)
 		return (0);
 
@@ -29548,18 +30346,18 @@ lrzip_bidder_bid(struct archive_read_filter_bidder *self,
 	if ((i < 6) || (i > 10))
 		return 0;
 
-	return (int)len;
+	return (48);
 }
 
 static int
-lrzip_bidder_init(struct archive_read_filter *self)
+lrzip_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "lrzip -d -q");
+	r = __archive_read_program(f, "lrzip -d -q");
 
-	self->code = ARCHIVE_FILTER_LRZIP;
-	self->name = "lrzip";
+	f->code = ARCHIVE_FILTER_LRZIP;
+	f->name = "lrzip";
 	return (r);
 }
 
@@ -29612,7 +30410,7 @@ extern const struct archive_xxhash __archive_xxhash;
 #define LZ4_SKIPPABLE_MASK 0xFFFFFFF0
 
 #if defined(HAVE_LIBLZ4)
-struct private_data {
+struct lz4 {
 	enum {  SELECT_STREAM,
 		READ_DEFAULT_STREAM,
 		READ_DEFAULT_BLOCK,
@@ -29628,7 +30426,6 @@ struct private_data {
 		int	 block_maximum_size;
 	} flags;
 	int64_t		 stream_size;
-	uint32_t	 dict_id;
 	char		*out_block;
 	size_t		 out_block_size;
 
@@ -29636,7 +30433,6 @@ struct private_data {
 	size_t		 decoded_size;
 	void		*xxh32_state;
 
-	char		 valid;
 	char		 eof;
 };
 
@@ -29666,7 +30462,7 @@ archive_read_support_filter_lz4(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "lz4",
+	if (__archive_read_register_bidder(a, NULL,
 				&lz4_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -29680,8 +30476,8 @@ archive_read_support_filter_lz4(struct archive *_a)
 }
 
 static int
-lz4_reader_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+lz4_reader_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	ssize_t avail;
@@ -29694,9 +30490,9 @@ lz4_reader_bid(struct archive_read_filter_bidder *self,
 	const size_t max_lookahead = 64 * 1024;
 	uint32_t magic_number;
 
-	(void)self;
+	(void)b;
 
-	buffer = __archive_read_filter_ahead(filter, min_lz4_archive_size,
+	buffer = __archive_read_filter_ahead(f, min_lz4_archive_size,
 	    &avail);
 	if (buffer == NULL)
 		return (0);
@@ -29707,10 +30503,11 @@ lz4_reader_bid(struct archive_read_filter_bidder *self,
 		size_t min;
 		uint32_t frame_data_size;
 
+		bits_checked += 28;
 		offset_in_buffer += 4;
 
 		if (offset_in_buffer + 4 > (size_t)avail) {
-			buffer = __archive_read_filter_ahead(filter,
+			buffer = __archive_read_filter_ahead(f,
 			    offset_in_buffer + 4, &avail);
 			if (buffer == NULL)
 				return (0);
@@ -29725,14 +30522,12 @@ lz4_reader_bid(struct archive_read_filter_bidder *self,
 			return (0);
 
 		if (archive_ckd_add_size(&min,
-		    offset_in_buffer, min_lz4_frame_size))
+		    offset_in_buffer, min_lz4_frame_size) ||
+		    min > max_lookahead)
 			return (0);
 
 		if (min > (size_t)avail) {
-			if (min > max_lookahead)
-				return (0);
-
-			buffer = __archive_read_filter_ahead(filter,
+			buffer = __archive_read_filter_ahead(f,
 			    min, &avail);
 			if (buffer == NULL)
 				return (0);
@@ -29741,7 +30536,6 @@ lz4_reader_bid(struct archive_read_filter_bidder *self,
 		magic_number = archive_le32dec(buffer + offset_in_buffer);
 	}
 
-	bits_checked = offset_in_buffer;
 	buffer = buffer + offset_in_buffer;
 
 	if (magic_number == LZ4_MAGICNUMBER) {
@@ -29780,14 +30574,14 @@ lz4_reader_bid(struct archive_read_filter_bidder *self,
 #if !defined(HAVE_LIBLZ4)
 
 static int
-lz4_reader_init(struct archive_read_filter *self)
+lz4_reader_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "lz4 -d -q");
+	r = __archive_read_program(f, "lz4 -d -q");
 
-	self->code = ARCHIVE_FILTER_LZ4;
-	self->name = "lz4";
+	f->code = ARCHIVE_FILTER_LZ4;
+	f->name = "lz4";
 	return (r);
 }
 
@@ -29800,177 +30594,177 @@ lz4_reader_vtable = {
 };
 
 static int
-lz4_reader_init(struct archive_read_filter *self)
+lz4_reader_init(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct lz4 *lz4;
 
-	self->code = ARCHIVE_FILTER_LZ4;
-	self->name = "lz4";
+	f->code = ARCHIVE_FILTER_LZ4;
+	f->name = "lz4";
 
-	state = calloc(1, sizeof(*state));
-	if (state == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	lz4 = calloc(1, sizeof(*lz4));
+	if (lz4 == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for lz4 decompression");
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	state->stage = SELECT_STREAM;
-	self->vtable = &lz4_reader_vtable;
+	f->data = lz4;
+	lz4->stage = SELECT_STREAM;
+	f->vtable = &lz4_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static int
-lz4_allocate_out_block(struct archive_read_filter *self)
+lz4_allocate_out_block(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
-	size_t out_block_size = state->flags.block_maximum_size;
+	struct lz4 *lz4 = f->data;
+	size_t out_block_size = lz4->flags.block_maximum_size;
 	void *out_block;
 
-	if (!state->flags.block_independence)
+	if (!lz4->flags.block_independence)
 		out_block_size += 64 * 1024;
-	if (state->out_block_size < out_block_size) {
-		free(state->out_block);
-		state->out_block = NULL;
+	if (lz4->out_block_size < out_block_size) {
+		free(lz4->out_block);
+		lz4->out_block = NULL;
 		out_block = malloc(out_block_size);
 		if (out_block == NULL) {
-			state->out_block_size = 0;
-			archive_set_error(&self->archive->archive, ENOMEM,
+			lz4->out_block_size = 0;
+			archive_set_error(&f->archive->archive, ENOMEM,
 			    "Can't allocate data for lz4 decompression");
 			return (ARCHIVE_FATAL);
 		}
-		state->out_block_size = out_block_size;
-		state->out_block = out_block;
+		lz4->out_block_size = out_block_size;
+		lz4->out_block = out_block;
 	}
-	if (!state->flags.block_independence)
-		memset(state->out_block, 0, 64 * 1024);
+	if (!lz4->flags.block_independence)
+		memset(lz4->out_block, 0, 64 * 1024);
 	return (ARCHIVE_OK);
 }
 
 static int
-lz4_allocate_out_block_for_legacy(struct archive_read_filter *self)
+lz4_allocate_out_block_for_legacy(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	size_t out_block_size = LEGACY_BLOCK_SIZE;
 	void *out_block;
 
-	if (state->out_block_size < out_block_size) {
-		free(state->out_block);
-		state->out_block = NULL;
+	if (lz4->out_block_size < out_block_size) {
+		free(lz4->out_block);
+		lz4->out_block = NULL;
 		out_block = malloc(out_block_size);
 		if (out_block == NULL) {
-			state->out_block_size = 0;
-			archive_set_error(&self->archive->archive, ENOMEM,
+			lz4->out_block_size = 0;
+			archive_set_error(&f->archive->archive, ENOMEM,
 			    "Can't allocate data for lz4 decompression");
 			return (ARCHIVE_FATAL);
 		}
-		state->out_block_size = out_block_size;
-		state->out_block = out_block;
+		lz4->out_block_size = out_block_size;
+		lz4->out_block = out_block;
 	}
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-lz4_filter_read(struct archive_read_filter *self, const void **p)
+lz4_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	ssize_t ret;
 
-	if (state->eof) {
+	if (lz4->eof) {
 		*p = NULL;
 		return (0);
 	}
 
-	__archive_read_filter_consume(self->upstream, state->unconsumed);
-	state->unconsumed = 0;
+	__archive_read_filter_consume(f->upstream, lz4->unconsumed);
+	lz4->unconsumed = 0;
 
-	switch (state->stage) {
+	switch (lz4->stage) {
 	case SELECT_STREAM:
 		break;
 	case READ_DEFAULT_STREAM:
 	case READ_LEGACY_STREAM:
 
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC, "Invalid sequence");
 		return (ARCHIVE_FATAL);
 	case READ_DEFAULT_BLOCK:
-		ret = lz4_filter_read_default_stream(self, p);
-		if (ret != 0 || state->stage != SELECT_STREAM)
+		ret = lz4_filter_read_default_stream(f, p);
+		if (ret != 0 || lz4->stage != SELECT_STREAM)
 			return ret;
 		break;
 	case READ_LEGACY_BLOCK:
-		ret = lz4_filter_read_legacy_stream(self, p);
-		if (ret != 0 || state->stage != SELECT_STREAM)
+		ret = lz4_filter_read_legacy_stream(f, p);
+		if (ret != 0 || lz4->stage != SELECT_STREAM)
 			return ret;
 		break;
 	default:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC, "Program error");
 		return (ARCHIVE_FATAL);
 	}
 
-	while (state->stage == SELECT_STREAM) {
+	while (lz4->stage == SELECT_STREAM) {
 		const char *read_buf;
 
-		read_buf = __archive_read_filter_ahead(self->upstream, 4,
+		read_buf = __archive_read_filter_ahead(f->upstream, 4,
 				NULL);
 		if (read_buf == NULL) {
-			state->eof = 1;
+			lz4->eof = 1;
 			*p = NULL;
 			return (0);
 		}
 		uint32_t number = archive_le32dec(read_buf);
-		__archive_read_filter_consume(self->upstream, 4);
+		__archive_read_filter_consume(f->upstream, 4);
 		if (number == LZ4_MAGICNUMBER)
-			return lz4_filter_read_default_stream(self, p);
+			return lz4_filter_read_default_stream(f, p);
 		else if (number == LZ4_LEGACY)
-			return lz4_filter_read_legacy_stream(self, p);
+			return lz4_filter_read_legacy_stream(f, p);
 		else if ((number & LZ4_SKIPPABLE_MASK) == LZ4_SKIPPABLE_START) {
 			read_buf = __archive_read_filter_ahead(
-				self->upstream, 4, NULL);
+				f->upstream, 4, NULL);
 			if (read_buf == NULL) {
 				archive_set_error(
-				    &self->archive->archive,
+				    &f->archive->archive,
 		    		    ARCHIVE_ERRNO_MISC,
 				    "Malformed lz4 data");
 				return (ARCHIVE_FATAL);
 			}
 			int64_t skip_bytes = archive_le32dec(read_buf);
-			if (__archive_read_filter_consume(self->upstream,
+			if (__archive_read_filter_consume(f->upstream,
 			    4 + skip_bytes) < 0) {
 				archive_set_error(
-				    &self->archive->archive,
+				    &f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Malformed lz4 data");
 				return (ARCHIVE_FATAL);
 			}
 		} else {
 
-			state->eof = 1;
+			lz4->eof = 1;
 			*p = NULL;
 			return (0);
 		}
 	}
-	state->eof = 1;
+	lz4->eof = 1;
 	*p = NULL;
 	return (0);
 }
 
 static int
-lz4_filter_read_descriptor(struct archive_read_filter *self)
+lz4_filter_read_descriptor(struct archive_read_filter *f)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	const char *read_buf;
 	ssize_t bytes_remaining;
 	ssize_t descriptor_bytes;
 	unsigned char flag, bd;
 	unsigned int chsum, chsum_verifier;
 
-	read_buf = __archive_read_filter_ahead(self->upstream, 2,
+	read_buf = __archive_read_filter_ahead(f->upstream, 2,
 	    &bytes_remaining);
 	if (read_buf == NULL) {
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "truncated lz4 input");
 		return (ARCHIVE_FATAL);
@@ -29983,11 +30777,11 @@ lz4_filter_read_descriptor(struct archive_read_filter *self)
 
 	if (flag & 0x02)
 		goto malformed_error;
-	state->flags.block_independence = (flag & 0x20) != 0;
-	state->flags.block_checksum = (flag & 0x10)?4:0;
-	state->flags.stream_size = (flag & 0x08) != 0;
-	state->flags.stream_checksum = (flag & 0x04) != 0;
-	state->flags.preset_dictionary = (flag & 0x01) != 0;
+	lz4->flags.block_independence = (flag & 0x20) != 0;
+	lz4->flags.block_checksum = (flag & 0x10)?4:0;
+	lz4->flags.stream_size = (flag & 0x08) != 0;
+	lz4->flags.stream_checksum = (flag & 0x04) != 0;
+	lz4->flags.preset_dictionary = (flag & 0x01) != 0;
 
 	bd = (unsigned char)read_buf[1];
 
@@ -29996,31 +30790,31 @@ lz4_filter_read_descriptor(struct archive_read_filter *self)
 
 	switch (read_buf[1] >> 4) {
 	case 4:
-		state->flags.block_maximum_size = 64 * 1024;
+		lz4->flags.block_maximum_size = 64 * 1024;
 		break;
 	case 5:
-		state->flags.block_maximum_size = 256 * 1024;
+		lz4->flags.block_maximum_size = 256 * 1024;
 		break;
 	case 6:
-		state->flags.block_maximum_size = 1024 * 1024;
+		lz4->flags.block_maximum_size = 1024 * 1024;
 		break;
 	case 7:
-		state->flags.block_maximum_size = 4 * 1024 * 1024;
+		lz4->flags.block_maximum_size = 4 * 1024 * 1024;
 		break;
 	default:
 		goto malformed_error;
 	}
 
 	descriptor_bytes = 3;
-	if (state->flags.stream_size)
+	if (lz4->flags.stream_size)
 		descriptor_bytes += 8;
-	if (state->flags.preset_dictionary)
+	if (lz4->flags.preset_dictionary)
 		descriptor_bytes += 4;
 	if (bytes_remaining < descriptor_bytes) {
-		read_buf = __archive_read_filter_ahead(self->upstream,
+		read_buf = __archive_read_filter_ahead(f->upstream,
 		    descriptor_bytes, &bytes_remaining);
 		if (read_buf == NULL) {
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "truncated lz4 input");
 			return (ARCHIVE_FATAL);
@@ -30035,29 +30829,29 @@ lz4_filter_read_descriptor(struct archive_read_filter *self)
 		goto malformed_error;
 #endif
 
-	__archive_read_filter_consume(self->upstream, descriptor_bytes);
+	__archive_read_filter_consume(f->upstream, descriptor_bytes);
 
-	if (lz4_allocate_out_block(self) != ARCHIVE_OK)
+	if (lz4_allocate_out_block(f) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
-	if (state->flags.stream_checksum) {
-		state->xxh32_state = __archive_xxhash.XXH32_init(0);
-		if (state->xxh32_state == NULL)
+	if (lz4->flags.stream_checksum) {
+		lz4->xxh32_state = __archive_xxhash.XXH32_init(0);
+		if (lz4->xxh32_state == NULL)
 			return (ARCHIVE_FATAL);
 	}
 
-	state->decoded_size = 0;
+	lz4->decoded_size = 0;
 
 	return (ARCHIVE_OK);
 malformed_error:
-	archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 	    "malformed lz4 data");
 	return (ARCHIVE_FATAL);
 }
 
 static ssize_t
-lz4_filter_read_data_block(struct archive_read_filter *self, const void **p)
+lz4_filter_read_data_block(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	ssize_t compressed_size;
 	const char *read_buf;
 	int checksum_size;
@@ -30066,19 +30860,19 @@ lz4_filter_read_data_block(struct archive_read_filter *self, const void **p)
 
 	*p = NULL;
 
-	read_buf = __archive_read_filter_ahead(self->upstream, 4, NULL);
+	read_buf = __archive_read_filter_ahead(f->upstream, 4, NULL);
 	if (read_buf == NULL)
 		goto truncated_error;
 	compressed_size = archive_le32dec(read_buf);
-	if ((compressed_size & 0x7fffffff) > state->flags.block_maximum_size)
+	if ((compressed_size & 0x7fffffff) > lz4->flags.block_maximum_size)
 		goto malformed_error;
 
 	if (compressed_size == 0) {
-		__archive_read_filter_consume(self->upstream, 4);
+		__archive_read_filter_consume(f->upstream, 4);
 		return 0;
 	}
 
-	checksum_size = state->flags.block_checksum;
+	checksum_size = lz4->flags.block_checksum;
 
 	if (compressed_size & 0x80000000U) {
 		compressed_size &= 0x7fffffff;
@@ -30086,7 +30880,7 @@ lz4_filter_read_data_block(struct archive_read_filter *self, const void **p)
 	} else
 		uncompressed_size = 0;
 
-	read_buf = __archive_read_filter_ahead(self->upstream,
+	read_buf = __archive_read_filter_ahead(f->upstream,
 	    4 + compressed_size + checksum_size, NULL);
 	if (read_buf == NULL)
 		goto truncated_error;
@@ -30104,197 +30898,196 @@ lz4_filter_read_data_block(struct archive_read_filter *self, const void **p)
 
 	if (uncompressed_size) {
 
-		if (!state->flags.block_independence) {
+		if (!lz4->flags.block_independence) {
 			prefix64k = 64 * 1024;
 			if (uncompressed_size < (ssize_t)prefix64k) {
-				memcpy(state->out_block
+				memcpy(lz4->out_block
 					+ prefix64k - uncompressed_size,
 				    read_buf + 4,
 				    uncompressed_size);
-				memset(state->out_block, 0,
+				memset(lz4->out_block, 0,
 				    prefix64k - uncompressed_size);
 			} else {
-				memcpy(state->out_block,
+				memcpy(lz4->out_block,
 				    read_buf + 4
 					+ uncompressed_size - prefix64k,
 				    prefix64k);
 			}
-			state->decoded_size = 0;
+			lz4->decoded_size = 0;
 		}
-		state->unconsumed = 4 + uncompressed_size + checksum_size;
+		lz4->unconsumed = 4 + uncompressed_size + checksum_size;
 		*p = read_buf + 4;
 		return uncompressed_size;
 	}
 
-	if (state->flags.block_independence) {
+	if (lz4->flags.block_independence) {
 		prefix64k = 0;
 		uncompressed_size = LZ4_decompress_safe(read_buf + 4,
-		    state->out_block, (int)compressed_size,
-		    state->flags.block_maximum_size);
+		    lz4->out_block, (int)compressed_size,
+		    lz4->flags.block_maximum_size);
 	} else {
 		prefix64k = 64 * 1024;
-		if (state->decoded_size) {
-			if (state->decoded_size < prefix64k) {
-				memmove(state->out_block
-					+ prefix64k - state->decoded_size,
-				    state->out_block + prefix64k,
-				    state->decoded_size);
-				memset(state->out_block, 0,
-				    prefix64k - state->decoded_size);
+		if (lz4->decoded_size) {
+			if (lz4->decoded_size < prefix64k) {
+				memmove(lz4->out_block
+					+ prefix64k - lz4->decoded_size,
+				    lz4->out_block + prefix64k,
+				    lz4->decoded_size);
+				memset(lz4->out_block, 0,
+				    prefix64k - lz4->decoded_size);
 			} else {
-				memmove(state->out_block,
-				    state->out_block + state->decoded_size,
+				memmove(lz4->out_block,
+				    lz4->out_block + lz4->decoded_size,
 				    prefix64k);
 			}
 		}
 #if LZ4_VERSION_MAJOR >= 1 && LZ4_VERSION_MINOR >= 7
 		uncompressed_size = LZ4_decompress_safe_usingDict(
 		    read_buf + 4,
-		    state->out_block + prefix64k, (int)compressed_size,
-		    state->flags.block_maximum_size,
-		    state->out_block,
+		    lz4->out_block + prefix64k, (int)compressed_size,
+		    lz4->flags.block_maximum_size,
+		    lz4->out_block,
 		    (int)prefix64k);
 #else
 		uncompressed_size = LZ4_decompress_safe_withPrefix64k(
 		    read_buf + 4,
-		    state->out_block + prefix64k, (int)compressed_size,
-		    state->flags.block_maximum_size);
+		    lz4->out_block + prefix64k, (int)compressed_size,
+		    lz4->flags.block_maximum_size);
 #endif
 	}
 
 	if (uncompressed_size < 0) {
-		archive_set_error(&(self->archive->archive),
+		archive_set_error(&(f->archive->archive),
 		    ARCHIVE_ERRNO_MISC, "lz4 decompression failed");
 		return (ARCHIVE_FATAL);
 	}
 
-	state->unconsumed = 4 + compressed_size + checksum_size;
-	*p = state->out_block + prefix64k;
-	state->decoded_size = uncompressed_size;
+	lz4->unconsumed = 4 + compressed_size + checksum_size;
+	*p = lz4->out_block + prefix64k;
+	lz4->decoded_size = uncompressed_size;
 	return uncompressed_size;
 
 malformed_error:
-	archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 	    "malformed lz4 data");
 	return (ARCHIVE_FATAL);
 truncated_error:
-	archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 	    "truncated lz4 input");
 	return (ARCHIVE_FATAL);
 }
 
 static ssize_t
-lz4_filter_read_default_stream(struct archive_read_filter *self, const void **p)
+lz4_filter_read_default_stream(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	const char *read_buf;
 	ssize_t ret;
 
-	if (state->stage == SELECT_STREAM) {
-		state->stage = READ_DEFAULT_STREAM;
+	if (lz4->stage == SELECT_STREAM) {
+		lz4->stage = READ_DEFAULT_STREAM;
 
-		if((ret = lz4_filter_read_descriptor(self)) != ARCHIVE_OK)
+		if((ret = lz4_filter_read_descriptor(f)) != ARCHIVE_OK)
 			return (ret);
-		state->stage = READ_DEFAULT_BLOCK;
+		lz4->stage = READ_DEFAULT_BLOCK;
 	}
 
-	ret = lz4_filter_read_data_block(self, p);
+	ret = lz4_filter_read_data_block(f, p);
 
 	if (ret == 0 && *p == NULL)
-		state->stage = SELECT_STREAM;
+		lz4->stage = SELECT_STREAM;
 
-	if (state->flags.stream_checksum) {
-		if (state->stage == SELECT_STREAM) {
+	if (lz4->flags.stream_checksum) {
+		if (lz4->stage == SELECT_STREAM) {
 			unsigned int checksum;
 			unsigned int checksum_stream;
-			read_buf = __archive_read_filter_ahead(self->upstream,
+			read_buf = __archive_read_filter_ahead(f->upstream,
 			    4, NULL);
 			if (read_buf == NULL) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC, "truncated lz4 input");
 				return (ARCHIVE_FATAL);
 			}
 			checksum = archive_le32dec(read_buf);
-			__archive_read_filter_consume(self->upstream, 4);
+			__archive_read_filter_consume(f->upstream, 4);
 			checksum_stream = __archive_xxhash.XXH32_digest(
-			    state->xxh32_state);
-			state->xxh32_state = NULL;
+			    lz4->xxh32_state);
+			lz4->xxh32_state = NULL;
 			if (checksum != checksum_stream) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "lz4 stream checksum error");
 				return (ARCHIVE_FATAL);
 #endif
 			}
 		} else if (ret > 0)
-			__archive_xxhash.XXH32_update(state->xxh32_state,
+			__archive_xxhash.XXH32_update(lz4->xxh32_state,
 			    *p, (int)ret);
 	}
 	return (ret);
 }
 
 static ssize_t
-lz4_filter_read_legacy_stream(struct archive_read_filter *self, const void **p)
+lz4_filter_read_legacy_stream(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state = (struct private_data *)self->data;
+	struct lz4 *lz4 = f->data;
 	uint32_t compressed;
 	const char *read_buf;
 	ssize_t ret;
 
 	*p = NULL;
-	ret = lz4_allocate_out_block_for_legacy(self);
+	ret = lz4_allocate_out_block_for_legacy(f);
 	if (ret != ARCHIVE_OK)
 		return ret;
 
-	read_buf = __archive_read_filter_ahead(self->upstream, 4, NULL);
+	read_buf = __archive_read_filter_ahead(f->upstream, 4, NULL);
 	if (read_buf == NULL) {
-		if (state->stage == SELECT_STREAM) {
-			state->stage = READ_LEGACY_STREAM;
-			archive_set_error(&self->archive->archive,
+		if (lz4->stage == SELECT_STREAM) {
+			lz4->stage = READ_LEGACY_STREAM;
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "truncated lz4 input");
 			return (ARCHIVE_FATAL);
 		}
-		state->stage = SELECT_STREAM;
+		lz4->stage = SELECT_STREAM;
 		return 0;
 	}
-	state->stage = READ_LEGACY_BLOCK;
+	lz4->stage = READ_LEGACY_BLOCK;
 	compressed = archive_le32dec(read_buf);
 	if (compressed > LZ4_COMPRESSBOUND(LEGACY_BLOCK_SIZE)) {
-		state->stage = SELECT_STREAM;
+		lz4->stage = SELECT_STREAM;
 		return 0;
 	}
 
-	read_buf = __archive_read_filter_ahead(self->upstream,
+	read_buf = __archive_read_filter_ahead(f->upstream,
 	    4 + compressed, NULL);
 	if (read_buf == NULL) {
-		archive_set_error(&(self->archive->archive),
+		archive_set_error(&(f->archive->archive),
 		    ARCHIVE_ERRNO_MISC, "truncated lz4 input");
 		return (ARCHIVE_FATAL);
 	}
-	ret = LZ4_decompress_safe(read_buf + 4, state->out_block,
-	    compressed, (int)state->out_block_size);
+	ret = LZ4_decompress_safe(read_buf + 4, lz4->out_block,
+	    compressed, (int)lz4->out_block_size);
 	if (ret < 0) {
-		archive_set_error(&(self->archive->archive),
+		archive_set_error(&(f->archive->archive),
 		    ARCHIVE_ERRNO_MISC, "lz4 decompression failed");
 		return (ARCHIVE_FATAL);
 	}
-	*p = state->out_block;
-	state->unconsumed = 4 + compressed;
+	*p = lz4->out_block;
+	lz4->unconsumed = 4 + compressed;
 	return ret;
 }
 
 static int
-lz4_filter_close(struct archive_read_filter *self)
+lz4_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct lz4 *lz4 = f->data;
 	int ret = ARCHIVE_OK;
 
-	state = (struct private_data *)self->data;
-	free(state->xxh32_state);
-	free(state->out_block);
-	free(state);
+	free(lz4->xxh32_state);
+	free(lz4->out_block);
+	free(lz4);
 	return (ret);
 }
 
@@ -30331,97 +31124,7 @@ lz4_filter_close(struct archive_read_filter *self)
 #include "archive.h"
 #if !defined(HAVE_ZLIB_H) &&\
      defined(HAVE_LZO_LZOCONF_H) && defined(HAVE_LZO_LZO1X_H)
-
-#ifndef ARCHIVE_CRC32_H
-#define ARCHIVE_CRC32_H
-
-#ifndef __LIBARCHIVE_BUILD
-#error This header is only to be used internally to libarchive.
-#endif
-
-#include <stddef.h>
-
-static unsigned long
-crc32(unsigned long crc, const void *_p, size_t len)
-{
-	const unsigned char *p = _p;
-	static const unsigned long crc_tbl[256] = {
-		0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419,
-		0x706af48f, 0xe963a535, 0x9e6495a3, 0x0edb8832, 0x79dcb8a4,
-		0xe0d5e91e, 0x97d2d988, 0x09b64c2b, 0x7eb17cbd, 0xe7b82d07,
-		0x90bf1d91, 0x1db71064, 0x6ab020f2, 0xf3b97148, 0x84be41de,
-		0x1adad47d, 0x6ddde4eb, 0xf4d4b551, 0x83d385c7, 0x136c9856,
-		0x646ba8c0, 0xfd62f97a, 0x8a65c9ec, 0x14015c4f, 0x63066cd9,
-		0xfa0f3d63, 0x8d080df5, 0x3b6e20c8, 0x4c69105e, 0xd56041e4,
-		0xa2677172, 0x3c03e4d1, 0x4b04d447, 0xd20d85fd, 0xa50ab56b,
-		0x35b5a8fa, 0x42b2986c, 0xdbbbc9d6, 0xacbcf940, 0x32d86ce3,
-		0x45df5c75, 0xdcd60dcf, 0xabd13d59, 0x26d930ac, 0x51de003a,
-		0xc8d75180, 0xbfd06116, 0x21b4f4b5, 0x56b3c423, 0xcfba9599,
-		0xb8bda50f, 0x2802b89e, 0x5f058808, 0xc60cd9b2, 0xb10be924,
-		0x2f6f7c87, 0x58684c11, 0xc1611dab, 0xb6662d3d, 0x76dc4190,
-		0x01db7106, 0x98d220bc, 0xefd5102a, 0x71b18589, 0x06b6b51f,
-		0x9fbfe4a5, 0xe8b8d433, 0x7807c9a2, 0x0f00f934, 0x9609a88e,
-		0xe10e9818, 0x7f6a0dbb, 0x086d3d2d, 0x91646c97, 0xe6635c01,
-		0x6b6b51f4, 0x1c6c6162, 0x856530d8, 0xf262004e, 0x6c0695ed,
-		0x1b01a57b, 0x8208f4c1, 0xf50fc457, 0x65b0d9c6, 0x12b7e950,
-		0x8bbeb8ea, 0xfcb9887c, 0x62dd1ddf, 0x15da2d49, 0x8cd37cf3,
-		0xfbd44c65, 0x4db26158, 0x3ab551ce, 0xa3bc0074, 0xd4bb30e2,
-		0x4adfa541, 0x3dd895d7, 0xa4d1c46d, 0xd3d6f4fb, 0x4369e96a,
-		0x346ed9fc, 0xad678846, 0xda60b8d0, 0x44042d73, 0x33031de5,
-		0xaa0a4c5f, 0xdd0d7cc9, 0x5005713c, 0x270241aa, 0xbe0b1010,
-		0xc90c2086, 0x5768b525, 0x206f85b3, 0xb966d409, 0xce61e49f,
-		0x5edef90e, 0x29d9c998, 0xb0d09822, 0xc7d7a8b4, 0x59b33d17,
-		0x2eb40d81, 0xb7bd5c3b, 0xc0ba6cad, 0xedb88320, 0x9abfb3b6,
-		0x03b6e20c, 0x74b1d29a, 0xead54739, 0x9dd277af, 0x04db2615,
-		0x73dc1683, 0xe3630b12, 0x94643b84, 0x0d6d6a3e, 0x7a6a5aa8,
-		0xe40ecf0b, 0x9309ff9d, 0x0a00ae27, 0x7d079eb1, 0xf00f9344,
-		0x8708a3d2, 0x1e01f268, 0x6906c2fe, 0xf762575d, 0x806567cb,
-		0x196c3671, 0x6e6b06e7, 0xfed41b76, 0x89d32be0, 0x10da7a5a,
-		0x67dd4acc, 0xf9b9df6f, 0x8ebeeff9, 0x17b7be43, 0x60b08ed5,
-		0xd6d6a3e8, 0xa1d1937e, 0x38d8c2c4, 0x4fdff252, 0xd1bb67f1,
-		0xa6bc5767, 0x3fb506dd, 0x48b2364b, 0xd80d2bda, 0xaf0a1b4c,
-		0x36034af6, 0x41047a60, 0xdf60efc3, 0xa867df55, 0x316e8eef,
-		0x4669be79, 0xcb61b38c, 0xbc66831a, 0x256fd2a0, 0x5268e236,
-		0xcc0c7795, 0xbb0b4703, 0x220216b9, 0x5505262f, 0xc5ba3bbe,
-		0xb2bd0b28, 0x2bb45a92, 0x5cb36a04, 0xc2d7ffa7, 0xb5d0cf31,
-		0x2cd99e8b, 0x5bdeae1d, 0x9b64c2b0, 0xec63f226, 0x756aa39c,
-		0x026d930a, 0x9c0906a9, 0xeb0e363f, 0x72076785, 0x05005713,
-		0x95bf4a82, 0xe2b87a14, 0x7bb12bae, 0x0cb61b38, 0x92d28e9b,
-		0xe5d5be0d, 0x7cdcefb7, 0x0bdbdf21, 0x86d3d2d4, 0xf1d4e242,
-		0x68ddb3f8, 0x1fda836e, 0x81be16cd, 0xf6b9265b, 0x6fb077e1,
-		0x18b74777, 0x88085ae6, 0xff0f6a70, 0x66063bca, 0x11010b5c,
-		0x8f659eff, 0xf862ae69, 0x616bffd3, 0x166ccf45, 0xa00ae278,
-		0xd70dd2ee, 0x4e048354, 0x3903b3c2, 0xa7672661, 0xd06016f7,
-		0x4969474d, 0x3e6e77db, 0xaed16a4a, 0xd9d65adc, 0x40df0b66,
-		0x37d83bf0, 0xa9bcae53, 0xdebb9ec5, 0x47b2cf7f, 0x30b5ffe9,
-		0xbdbdf21c, 0xcabac28a, 0x53b39330, 0x24b4a3a6, 0xbad03605,
-		0xcdd70693, 0x54de5729, 0x23d967bf, 0xb3667a2e, 0xc4614ab8,
-		0x5d681b02, 0x2a6f2b94, 0xb40bbe37, 0xc30c8ea1, 0x5a05df1b,
-		0x2d02ef8d
-	};
-
-	if (_p == NULL)
-		return (0);
-
-	crc = crc ^ 0xffffffffUL;
-
-	for (;len >= 8; len -= 8) {
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-	}
-	while (len--)
-		crc = crc_tbl[(crc ^ *p++) & 0xff] ^ (crc >> 8);
-	return (crc ^ 0xffffffffUL);
-}
-
-#endif
-
+#include "archive_crc32.h"
 #endif
 
 #ifndef HAVE_ZLIB_H
@@ -30432,7 +31135,7 @@ crc32(unsigned long crc, const void *_p, size_t len)
 #define LZOP_HEADER_MAGIC_LEN 9
 
 #if defined(HAVE_LZO_LZOCONF_H) && defined(HAVE_LZO_LZO1X_H)
-struct read_lzop {
+struct lzop {
 	unsigned char	*out_block;
 	size_t		 out_block_size;
 	int		 flags;
@@ -30473,7 +31176,7 @@ archive_read_support_filter_lzop(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "lzop",
+	if (__archive_read_register_bidder(a, NULL,
 				&lzop_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -30487,14 +31190,14 @@ archive_read_support_filter_lzop(struct archive *_a)
 }
 
 static int
-lzop_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+lzop_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *p;
 
-	(void)self;
+	(void)b;
 
-	p = __archive_read_filter_ahead(filter, LZOP_HEADER_MAGIC_LEN, NULL);
+	p = __archive_read_filter_ahead(f, LZOP_HEADER_MAGIC_LEN, NULL);
 	if (p == NULL)
 		return (0);
 
@@ -30507,14 +31210,14 @@ lzop_bidder_bid(struct archive_read_filter_bidder *self,
 #if !defined(HAVE_LZO_LZOCONF_H) || !defined(HAVE_LZO_LZO1X_H)
 
 static int
-lzop_bidder_init(struct archive_read_filter *self)
+lzop_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "lzop -d");
+	r = __archive_read_program(f, "lzop -d");
 
-	self->code = ARCHIVE_FILTER_LZOP;
-	self->name = "lzop";
+	f->code = ARCHIVE_FILTER_LZOP;
+	f->name = "lzop";
 	return (r);
 }
 #else
@@ -30526,44 +31229,44 @@ lzop_reader_vtable = {
 };
 
 static int
-lzop_bidder_init(struct archive_read_filter *self)
+lzop_bidder_init(struct archive_read_filter *f)
 {
-	struct read_lzop *state;
+	struct lzop *lzop;
 
-	self->code = ARCHIVE_FILTER_LZOP;
-	self->name = "lzop";
+	f->code = ARCHIVE_FILTER_LZOP;
+	f->name = "lzop";
 
-	state = calloc(1, sizeof(*state));
-	if (state == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	lzop = calloc(1, sizeof(*lzop));
+	if (lzop == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for lzop decompression");
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	self->vtable = &lzop_reader_vtable;
+	f->data = lzop;
+	f->vtable = &lzop_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static int
-consume_header(struct archive_read_filter *self)
+consume_header(struct archive_read_filter *f)
 {
-	struct read_lzop *state = (struct read_lzop *)self->data;
+	struct lzop *lzop = f->data;
 	const unsigned char *p, *_p;
 	unsigned checksum, flags, len, method, version;
 
-	p = __archive_read_filter_ahead(self->upstream,
+	p = __archive_read_filter_ahead(f->upstream,
 		LZOP_HEADER_MAGIC_LEN, NULL);
 	if (p == NULL)
 		return (ARCHIVE_EOF);
 
 	if (memcmp(p, LZOP_HEADER_MAGIC, LZOP_HEADER_MAGIC_LEN))
 		return (ARCHIVE_EOF);
-	__archive_read_filter_consume(self->upstream,
+	__archive_read_filter_consume(f->upstream,
 	    LZOP_HEADER_MAGIC_LEN);
 
-	p = __archive_read_filter_ahead(self->upstream, 29, NULL);
+	p = __archive_read_filter_ahead(f->upstream, 29, NULL);
 	if (p == NULL)
 		goto truncated;
 	_p = p;
@@ -30573,7 +31276,7 @@ consume_header(struct archive_read_filter *self)
 	if (version >= 0x940) {
 		unsigned reqversion = archive_be16dec(p); p += 2;
 		if (reqversion < 0x900) {
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC, "Invalid required version");
 			return (ARCHIVE_FAILED);
 		}
@@ -30581,7 +31284,7 @@ consume_header(struct archive_read_filter *self)
 
 	method = *p++;
 	if (method < 1 || method > 3) {
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Unsupported method");
 		return (ARCHIVE_FAILED);
 	}
@@ -30600,7 +31303,7 @@ consume_header(struct archive_read_filter *self)
 			;
 #endif
 		else if (level > 9) {
-			archive_set_error(&self->archive->archive,
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC, "Invalid level");
 			return (ARCHIVE_FAILED);
 		}
@@ -30618,213 +31321,213 @@ consume_header(struct archive_read_filter *self)
 	len = *p++;
 	len += p - _p;
 
-	p = __archive_read_filter_ahead(self->upstream, len + 4, NULL);
+	p = __archive_read_filter_ahead(f->upstream, len + 4, NULL);
 	if (p == NULL)
 		goto truncated;
 	if (flags & CRC32_HEADER)
-		checksum = crc32(crc32(0, NULL, 0), p, len);
+		checksum = __archive_crc32(__archive_crc32(0, NULL, 0), p, len);
 	else
 		checksum = adler32(adler32(0, NULL, 0), p, len);
 #ifndef DONT_FAIL_ON_CRC_ERROR
 	if (archive_be32dec(p + len) != checksum)
 		goto corrupted;
 #endif
-	__archive_read_filter_consume(self->upstream, len + 4);
+	__archive_read_filter_consume(f->upstream, len + 4);
 	if (flags & EXTRA_FIELD) {
 
-		p = __archive_read_filter_ahead(self->upstream, 4, NULL);
+		p = __archive_read_filter_ahead(f->upstream, 4, NULL);
 		if (p == NULL)
 			goto truncated;
 		len = archive_be32dec(p);
-		__archive_read_filter_consume(self->upstream,
+		__archive_read_filter_consume(f->upstream,
 		    (int64_t)len + 4 + 4);
 	}
-	state->flags = flags;
-	state->in_stream = 1;
+	lzop->flags = flags;
+	lzop->in_stream = 1;
 	return (ARCHIVE_OK);
 truncated:
-	archive_set_error(&self->archive->archive,
+	archive_set_error(&f->archive->archive,
 	    ARCHIVE_ERRNO_FILE_FORMAT, "Truncated lzop data");
 	return (ARCHIVE_FAILED);
 corrupted:
-	archive_set_error(&self->archive->archive,
+	archive_set_error(&f->archive->archive,
 	    ARCHIVE_ERRNO_FILE_FORMAT, "Corrupted lzop header");
 	return (ARCHIVE_FAILED);
 }
 
 static int
-consume_block_info(struct archive_read_filter *self)
+consume_block_info(struct archive_read_filter *f)
 {
-	struct read_lzop *state = (struct read_lzop *)self->data;
+	struct lzop *lzop = f->data;
 	const unsigned char *p;
-	unsigned flags = state->flags;
+	unsigned flags = lzop->flags;
 
-	p = __archive_read_filter_ahead(self->upstream, 4, NULL);
+	p = __archive_read_filter_ahead(f->upstream, 4, NULL);
 	if (p == NULL)
 		goto truncated;
-	state->uncompressed_size = archive_be32dec(p);
-	__archive_read_filter_consume(self->upstream, 4);
-	if (state->uncompressed_size == 0)
+	lzop->uncompressed_size = archive_be32dec(p);
+	__archive_read_filter_consume(f->upstream, 4);
+	if (lzop->uncompressed_size == 0)
 		return (ARCHIVE_EOF);
-	if (state->uncompressed_size > MAX_BLOCK_SIZE)
+	if (lzop->uncompressed_size > MAX_BLOCK_SIZE)
 		goto corrupted;
 
-	p = __archive_read_filter_ahead(self->upstream, 4, NULL);
+	p = __archive_read_filter_ahead(f->upstream, 4, NULL);
 	if (p == NULL)
 		goto truncated;
-	state->compressed_size = archive_be32dec(p);
-	__archive_read_filter_consume(self->upstream, 4);
-	if (state->compressed_size > state->uncompressed_size)
+	lzop->compressed_size = archive_be32dec(p);
+	__archive_read_filter_consume(f->upstream, 4);
+	if (lzop->compressed_size > lzop->uncompressed_size)
 		goto corrupted;
 
 	if (flags & (CRC32_UNCOMPRESSED | ADLER32_UNCOMPRESSED)) {
-		p = __archive_read_filter_ahead(self->upstream, 4, NULL);
+		p = __archive_read_filter_ahead(f->upstream, 4, NULL);
 		if (p == NULL)
 			goto truncated;
-		state->compressed_cksum = state->uncompressed_cksum =
+		lzop->compressed_cksum = lzop->uncompressed_cksum =
 		    archive_be32dec(p);
-		__archive_read_filter_consume(self->upstream, 4);
+		__archive_read_filter_consume(f->upstream, 4);
 	}
 	if ((flags & (CRC32_COMPRESSED | ADLER32_COMPRESSED)) &&
-	    state->compressed_size < state->uncompressed_size) {
-		p = __archive_read_filter_ahead(self->upstream, 4, NULL);
+	    lzop->compressed_size < lzop->uncompressed_size) {
+		p = __archive_read_filter_ahead(f->upstream, 4, NULL);
 		if (p == NULL)
 			goto truncated;
-		state->compressed_cksum = archive_be32dec(p);
-		__archive_read_filter_consume(self->upstream, 4);
+		lzop->compressed_cksum = archive_be32dec(p);
+		__archive_read_filter_consume(f->upstream, 4);
 	}
 	return (ARCHIVE_OK);
 truncated:
-	archive_set_error(&self->archive->archive,
+	archive_set_error(&f->archive->archive,
 	    ARCHIVE_ERRNO_FILE_FORMAT, "Truncated lzop data");
 	return (ARCHIVE_FAILED);
 corrupted:
-	archive_set_error(&self->archive->archive,
+	archive_set_error(&f->archive->archive,
 	    ARCHIVE_ERRNO_FILE_FORMAT, "Corrupted lzop header");
 	return (ARCHIVE_FAILED);
 }
 
 static ssize_t
-lzop_filter_read(struct archive_read_filter *self, const void **p)
+lzop_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct read_lzop *state = (struct read_lzop *)self->data;
+	struct lzop *lzop = f->data;
 	const void *b;
 	lzo_uint out_size;
 	uint32_t cksum;
 	int ret, r;
 
-	if (state->unconsumed_bytes) {
-		__archive_read_filter_consume(self->upstream,
-		    state->unconsumed_bytes);
-		state->unconsumed_bytes = 0;
+	if (lzop->unconsumed_bytes) {
+		__archive_read_filter_consume(f->upstream,
+		    lzop->unconsumed_bytes);
+		lzop->unconsumed_bytes = 0;
 	}
-	if (state->eof)
+	if (lzop->eof)
 		return (0);
 
 	for (;;) {
-		if (!state->in_stream) {
-			ret = consume_header(self);
+		if (!lzop->in_stream) {
+			ret = consume_header(f);
 			if (ret < ARCHIVE_OK)
 				return (ret);
 			if (ret == ARCHIVE_EOF) {
-				state->eof = 1;
+				lzop->eof = 1;
 				return (0);
 			}
 		}
-		ret = consume_block_info(self);
+		ret = consume_block_info(f);
 		if (ret < ARCHIVE_OK)
 			return (ret);
 		if (ret == ARCHIVE_EOF)
-			state->in_stream = 0;
+			lzop->in_stream = 0;
 		else
 			break;
 	}
 
-	if (state->out_block == NULL ||
-	    state->out_block_size < state->uncompressed_size) {
+	if (lzop->out_block == NULL ||
+	    lzop->out_block_size < lzop->uncompressed_size) {
 		void *new_block;
 
-		new_block = realloc(state->out_block, state->uncompressed_size);
+		new_block = realloc(lzop->out_block, lzop->uncompressed_size);
 		if (new_block == NULL) {
-			archive_set_error(&self->archive->archive, ENOMEM,
+			archive_set_error(&f->archive->archive, ENOMEM,
 			    "Can't allocate data for lzop decompression");
 			return (ARCHIVE_FATAL);
 		}
-		state->out_block = new_block;
-		state->out_block_size = state->uncompressed_size;
+		lzop->out_block = new_block;
+		lzop->out_block_size = lzop->uncompressed_size;
 	}
 
-	b = __archive_read_filter_ahead(self->upstream,
-		state->compressed_size, NULL);
+	b = __archive_read_filter_ahead(f->upstream,
+		lzop->compressed_size, NULL);
 	if (b == NULL) {
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_FILE_FORMAT, "Truncated lzop data");
 		return (ARCHIVE_FATAL);
 	}
-	if (state->flags & CRC32_COMPRESSED)
-		cksum = crc32(crc32(0, NULL, 0), b, state->compressed_size);
-	else if (state->flags & ADLER32_COMPRESSED)
-		cksum = adler32(adler32(0, NULL, 0), b, state->compressed_size);
+	if (lzop->flags & CRC32_COMPRESSED)
+		cksum = __archive_crc32(__archive_crc32(0, NULL, 0), b, lzop->compressed_size);
+	else if (lzop->flags & ADLER32_COMPRESSED)
+		cksum = adler32(adler32(0, NULL, 0), b, lzop->compressed_size);
 	else
-		cksum = state->compressed_cksum;
-	if (cksum != state->compressed_cksum) {
-		archive_set_error(&self->archive->archive,
+		cksum = lzop->compressed_cksum;
+	if (cksum != lzop->compressed_cksum) {
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC, "Corrupted data");
 		return (ARCHIVE_FATAL);
 	}
 
-	if (state->uncompressed_size == state->compressed_size) {
+	if (lzop->uncompressed_size == lzop->compressed_size) {
 		*p = b;
-		state->unconsumed_bytes = state->compressed_size;
-		return ((ssize_t)state->uncompressed_size);
+		lzop->unconsumed_bytes = lzop->compressed_size;
+		return ((ssize_t)lzop->uncompressed_size);
 	}
 
-	out_size = (lzo_uint)state->uncompressed_size;
-	r = lzo1x_decompress_safe(b, (lzo_uint)state->compressed_size,
-		state->out_block, &out_size, NULL);
+	out_size = (lzo_uint)lzop->uncompressed_size;
+	r = lzo1x_decompress_safe(b, (lzo_uint)lzop->compressed_size,
+		lzop->out_block, &out_size, NULL);
 	switch (r) {
 	case LZO_E_OK:
-		if (out_size == state->uncompressed_size)
+		if (out_size == lzop->uncompressed_size)
 			break;
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC, "Corrupted data");
 		return (ARCHIVE_FATAL);
 	case LZO_E_OUT_OF_MEMORY:
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "lzop decompression failed: out of memory");
 		return (ARCHIVE_FATAL);
 	default:
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "lzop decompression failed: %d", r);
 		return (ARCHIVE_FATAL);
 	}
 
-	if (state->flags & CRC32_UNCOMPRESSED)
-		cksum = crc32(crc32(0, NULL, 0), state->out_block,
-		    state->uncompressed_size);
-	else if (state->flags & ADLER32_UNCOMPRESSED)
-		cksum = adler32(adler32(0, NULL, 0), state->out_block,
-		    state->uncompressed_size);
+	if (lzop->flags & CRC32_UNCOMPRESSED)
+		cksum = __archive_crc32(__archive_crc32(0, NULL, 0), lzop->out_block,
+		    lzop->uncompressed_size);
+	else if (lzop->flags & ADLER32_UNCOMPRESSED)
+		cksum = adler32(adler32(0, NULL, 0), lzop->out_block,
+		    lzop->uncompressed_size);
 	else
-		cksum = state->uncompressed_cksum;
-	if (cksum != state->uncompressed_cksum) {
-		archive_set_error(&self->archive->archive,
+		cksum = lzop->uncompressed_cksum;
+	if (cksum != lzop->uncompressed_cksum) {
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC, "Corrupted data");
 		return (ARCHIVE_FATAL);
 	}
 
-	__archive_read_filter_consume(self->upstream, state->compressed_size);
-	*p = state->out_block;
+	__archive_read_filter_consume(f->upstream, lzop->compressed_size);
+	*p = lzop->out_block;
 	return ((ssize_t)out_size);
 }
 
 static int
-lzop_filter_close(struct archive_read_filter *self)
+lzop_filter_close(struct archive_read_filter *f)
 {
-	struct read_lzop *state = (struct read_lzop *)self->data;
+	struct lzop *lzop = f->data;
 
-	free(state->out_block);
-	free(state);
+	free(lzop->out_block);
+	free(lzop);
 	return (ARCHIVE_OK);
 }
 
@@ -30922,8 +31625,10 @@ archive_read_support_filter_program(struct archive *a, const char *cmd)
 	return (archive_read_support_filter_program_signature(a, cmd, NULL, 0));
 }
 
+#ifdef HAVE_WAITPID
+
 struct program_bidder {
-	char *description;
+	struct archive_string description;
 	char *cmd;
 	void *signature;
 	size_t signature_len;
@@ -30935,7 +31640,7 @@ static int	program_bidder_bid(struct archive_read_filter_bidder *,
 static int	program_bidder_init(struct archive_read_filter *);
 static void	program_bidder_free(struct archive_read_filter_bidder *);
 
-struct program_filter {
+struct program {
 	struct archive_string description;
 #if defined(_WIN32) && !defined(__CYGWIN__)
 	HANDLE		 child;
@@ -30975,8 +31680,15 @@ archive_read_support_filter_program_signature(struct archive *_a,
 	state->cmd = strdup(cmd);
 	if (state->cmd == NULL)
 		goto memerr;
+	archive_strcpy(&state->description, "Program: ");
+	archive_strcat(&state->description, cmd);
 
 	if (signature != NULL && signature_len > 0) {
+		if (signature_len > (size_t)INT_MAX / 8) {
+			free_state(state);
+			archive_set_error(_a, EINVAL, "Signature too large");
+			return (ARCHIVE_FATAL);
+		}
 		state->signature_len = signature_len;
 		state->signature = malloc(signature_len);
 		if (state->signature == NULL)
@@ -30984,7 +31696,7 @@ archive_read_support_filter_program_signature(struct archive *_a,
 		memcpy(state->signature, signature, signature_len);
 	}
 
-	if (__archive_read_register_bidder(a, state, NULL,
+	if (__archive_read_register_bidder(a, state,
 				&program_bidder_vtable) != ARCHIVE_OK) {
 		free_state(state);
 		return (ARCHIVE_FATAL);
@@ -30998,9 +31710,9 @@ memerr:
 }
 
 static void
-program_bidder_free(struct archive_read_filter_bidder *self)
+program_bidder_free(struct archive_read_filter_bidder *b)
 {
-	struct program_bidder *state = (struct program_bidder *)self->data;
+	struct program_bidder *state = (struct program_bidder *)b->data;
 
 	free_state(state);
 }
@@ -31010,6 +31722,7 @@ free_state(struct program_bidder *state)
 {
 
 	if (state) {
+		archive_string_free(&state->description);
 		free(state->cmd);
 		free(state->signature);
 		free(state);
@@ -31017,14 +31730,14 @@ free_state(struct program_bidder *state)
 }
 
 static int
-program_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *upstream)
+program_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
-	struct program_bidder *state = self->data;
+	struct program_bidder *state = b->data;
 	const char *p;
 
 	if (state->signature_len > 0) {
-		p = __archive_read_filter_ahead(upstream,
+		p = __archive_read_filter_ahead(f,
 		    state->signature_len, NULL);
 		if (p == NULL)
 			return (0);
@@ -31041,56 +31754,56 @@ program_bidder_bid(struct archive_read_filter_bidder *self,
 }
 
 static int
-child_stop(struct archive_read_filter *self, struct program_filter *state)
+child_stop(struct archive_read_filter *f, struct program *program)
 {
 
-	if (state->child_stdin != -1) {
-		close(state->child_stdin);
-		state->child_stdin = -1;
+	if (program->child_stdin != -1) {
+		close(program->child_stdin);
+		program->child_stdin = -1;
 	}
-	if (state->child_stdout != -1) {
-		close(state->child_stdout);
-		state->child_stdout = -1;
+	if (program->child_stdout != -1) {
+		close(program->child_stdout);
+		program->child_stdout = -1;
 	}
 
-	if (state->child != 0) {
+	if (program->child != 0) {
 
 		do {
-			state->waitpid_return
-			    = waitpid(state->child, &state->exit_status, 0);
-		} while (state->waitpid_return == -1 && errno == EINTR);
-		state->child = 0;
+			program->waitpid_return
+			    = waitpid(program->child, &program->exit_status, 0);
+		} while (program->waitpid_return == -1 && errno == EINTR);
+		program->child = 0;
 	}
 
-	if (state->waitpid_return < 0) {
+	if (program->waitpid_return < 0) {
 
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Error closing child process");
 		return (ARCHIVE_WARN);
 	}
 
-#if !defined(_WIN32) || defined(__CYGWIN__)
-	if (WIFSIGNALED(state->exit_status)) {
+#ifdef WIFSIGNALED
+	if (WIFSIGNALED(program->exit_status)) {
 #ifdef SIGPIPE
 
-		if (WTERMSIG(state->exit_status) == SIGPIPE)
+		if (WTERMSIG(program->exit_status) == SIGPIPE)
 			return (ARCHIVE_OK);
 #endif
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Child process exited with signal %d",
-		    WTERMSIG(state->exit_status));
+		    WTERMSIG(program->exit_status));
 		return (ARCHIVE_WARN);
 	}
 #endif
 
-	if (WIFEXITED(state->exit_status)) {
-		if (WEXITSTATUS(state->exit_status) == 0)
+	if (WIFEXITED(program->exit_status)) {
+		if (WEXITSTATUS(program->exit_status) == 0)
 			return (ARCHIVE_OK);
 
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Child process exited with status %d",
-		    WEXITSTATUS(state->exit_status));
+		    WEXITSTATUS(program->exit_status));
 		return (ARCHIVE_WARN);
 	}
 
@@ -31098,13 +31811,13 @@ child_stop(struct archive_read_filter *self, struct program_filter *state)
 }
 
 static ssize_t
-child_read(struct archive_read_filter *self, char *buf, size_t buf_len)
+child_read(struct archive_read_filter *f, char *buf, size_t buf_len)
 {
-	struct program_filter *state = self->data;
+	struct program *program = f->data;
 	ssize_t ret, requested, avail;
 	const char *p;
 #if defined(_WIN32) && !defined(__CYGWIN__)
-	HANDLE handle = (HANDLE)_get_osfhandle(state->child_stdout);
+	HANDLE handle = (HANDLE)_get_osfhandle(program->child_stdout);
 #endif
 
 	requested = buf_len > SSIZE_MAX ? SSIZE_MAX : buf_len;
@@ -31126,50 +31839,50 @@ child_read(struct archive_read_filter *self, char *buf, size_t buf_len)
 				break;
 			}
 #endif
-			ret = read(state->child_stdout, buf, requested);
+			ret = read(program->child_stdout, buf, requested);
 		} while (ret == -1 && errno == EINTR);
 
 		if (ret > 0)
 			return (ret);
 		if (ret == 0 || (ret == -1 && errno == EPIPE))
 
-			return (child_stop(self, state));
+			return (child_stop(f, program));
 		if (ret == -1 && errno != EAGAIN)
 			return (-1);
 
-		if (state->child_stdin == -1) {
+		if (program->child_stdin == -1) {
 
-			__archive_check_child(state->child_stdin,
-			    state->child_stdout);
+			__archive_check_child(program->child_stdin,
+			    program->child_stdout);
 			continue;
 		}
 
-		p = __archive_read_filter_ahead(self->upstream, 1, &avail);
+		p = __archive_read_filter_ahead(f->upstream, 1, &avail);
 		if (p == NULL) {
-			close(state->child_stdin);
-			state->child_stdin = -1;
-			fcntl(state->child_stdout, F_SETFL, 0);
+			close(program->child_stdin);
+			program->child_stdin = -1;
+			fcntl(program->child_stdout, F_SETFL, 0);
 			if (avail < 0)
 				return (avail);
 			continue;
 		}
 
 		do {
-			ret = write(state->child_stdin, p, avail);
+			ret = write(program->child_stdin, p, avail);
 		} while (ret == -1 && errno == EINTR);
 
 		if (ret > 0) {
 
-			__archive_read_filter_consume(self->upstream, ret);
+			__archive_read_filter_consume(f->upstream, ret);
 		} else if (ret == -1 && errno == EAGAIN) {
 
-			__archive_check_child(state->child_stdin,
-			    state->child_stdout);
+			__archive_check_child(program->child_stdin,
+			    program->child_stdout);
 		} else {
 
-			close(state->child_stdin);
-			state->child_stdin = -1;
-			fcntl(state->child_stdout, F_SETFL, 0);
+			close(program->child_stdin);
+			program->child_stdin = -1;
+			fcntl(program->child_stdout, F_SETFL, 0);
 
 			if (ret == -1 && errno != EPIPE)
 				return (-1);
@@ -31184,9 +31897,9 @@ program_reader_vtable = {
 };
 
 int
-__archive_read_program(struct archive_read_filter *self, const char *cmd)
+__archive_read_program(struct archive_read_filter *f, const char *cmd)
 {
-	struct program_filter	*state;
+	struct program *program;
 	static const size_t out_buf_len = 65536;
 	char *out_buf;
 	const char *prefix = "Program: ";
@@ -31194,69 +31907,70 @@ __archive_read_program(struct archive_read_filter *self, const char *cmd)
 	size_t l;
 
 	l = strlen(prefix) + strlen(cmd) + 1;
-	state = calloc(1, sizeof(*state));
+	program = calloc(1, sizeof(*program));
 	out_buf = malloc(out_buf_len);
-	if (state == NULL || out_buf == NULL ||
-	    archive_string_ensure(&state->description, l) == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	if (program == NULL || out_buf == NULL ||
+	    archive_string_ensure(&program->description, l) == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate input data");
-		if (state != NULL) {
-			archive_string_free(&state->description);
-			free(state);
+		if (program != NULL) {
+			archive_string_free(&program->description);
+			free(program);
 		}
 		free(out_buf);
 		return (ARCHIVE_FATAL);
 	}
-	archive_strcpy(&state->description, prefix);
-	archive_strcat(&state->description, cmd);
+	archive_strcpy(&program->description, prefix);
+	archive_strcat(&program->description, cmd);
 
-	self->code = ARCHIVE_FILTER_PROGRAM;
-	self->name = state->description.s;
+	f->code = ARCHIVE_FILTER_PROGRAM;
+	f->name = program->description.s;
 
-	state->out_buf = out_buf;
-	state->out_buf_len = out_buf_len;
+	program->out_buf = out_buf;
+	program->out_buf_len = out_buf_len;
 
-	ret = __archive_create_child(cmd, &state->child_stdin,
-	    &state->child_stdout, &state->child);
+	ret = __archive_create_child(cmd, &program->child_stdin,
+	    &program->child_stdout, &program->child);
 	if (ret != ARCHIVE_OK) {
-		free(state->out_buf);
-		archive_string_free(&state->description);
-		free(state);
-		archive_set_error(&self->archive->archive, EINVAL,
+		free(program->out_buf);
+		archive_string_free(&program->description);
+		free(program);
+		archive_set_error(&f->archive->archive, EINVAL,
 		    "Can't initialize filter; unable to run program \"%s\"",
 		    cmd);
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	self->vtable = &program_reader_vtable;
+	f->data = program;
+	f->vtable = &program_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static int
-program_bidder_init(struct archive_read_filter *self)
+program_bidder_init(struct archive_read_filter *f)
 {
 	struct program_bidder   *bidder_state;
+	int r;
 
-	bidder_state = (struct program_bidder *)self->bidder->data;
-	return (__archive_read_program(self, bidder_state->cmd));
+	bidder_state = (struct program_bidder *)f->bidder->data;
+	r = __archive_read_program(f, bidder_state->cmd);
+	f->name = bidder_state->description.s;
+	return (r);
 }
 
 static ssize_t
-program_filter_read(struct archive_read_filter *self, const void **buff)
+program_filter_read(struct archive_read_filter *f, const void **buff)
 {
-	struct program_filter *state;
+	struct program *program = f->data;
 	ssize_t bytes;
 	size_t total;
 	char *p;
 
-	state = (struct program_filter *)self->data;
-
 	total = 0;
-	p = state->out_buf;
-	while (state->child_stdout != -1 && total < state->out_buf_len) {
-		bytes = child_read(self, p, state->out_buf_len - total);
+	p = program->out_buf;
+	while (program->child_stdout != -1 && total < program->out_buf_len) {
+		bytes = child_read(f, p, program->out_buf_len - total);
 		if (bytes < 0)
 
 			return (ARCHIVE_FATAL);
@@ -31267,25 +31981,47 @@ program_filter_read(struct archive_read_filter *self, const void **buff)
 		p += bytes;
 	}
 
-	*buff = state->out_buf;
+	*buff = program->out_buf;
 	return (total);
 }
 
 static int
-program_filter_close(struct archive_read_filter *self)
+program_filter_close(struct archive_read_filter *f)
 {
-	struct program_filter	*state;
+	struct program *program = f->data;
 	int e;
 
-	state = (struct program_filter *)self->data;
-	e = child_stop(self, state);
+	e = child_stop(f, program);
 
-	free(state->out_buf);
-	archive_string_free(&state->description);
-	free(state);
+	free(program->out_buf);
+	archive_string_free(&program->description);
+	free(program);
 
 	return (e);
 }
+
+#else
+
+int
+archive_read_support_filter_program_signature(struct archive *a,
+    const char *cmd, const void *signature, size_t signature_len)
+{
+	(void)cmd;
+	(void)signature;
+	(void)signature_len;
+	archive_set_error(a, ENOSYS, "Processes not supported");
+	return (ARCHIVE_FATAL);
+}
+
+int
+__archive_read_program(struct archive_read_filter *f, const char *cmd)
+{
+	(void)f;
+	(void)cmd;
+	return (ARCHIVE_FATAL);
+}
+
+#endif
 
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
@@ -31330,37 +32066,37 @@ archive_read_support_filter_rpm(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	return __archive_read_register_bidder(a, NULL, "rpm",
+	return __archive_read_register_bidder(a, NULL,
 			&rpm_bidder_vtable);
 }
 
 static int
-rpm_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+rpm_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
-	const unsigned char *b;
+	const unsigned char *p;
 	int bits_checked;
 
-	(void)self;
+	(void)b;
 
-	b = __archive_read_filter_ahead(filter, 8, NULL);
-	if (b == NULL)
+	p = __archive_read_filter_ahead(f, 8, NULL);
+	if (p == NULL)
 		return (0);
 
 	bits_checked = 0;
 
-	if (memcmp(b, "\xED\xAB\xEE\xDB", 4) != 0)
+	if (memcmp(p, "\xED\xAB\xEE\xDB", 4) != 0)
 		return (0);
 	bits_checked += 32;
 
-	if (b[4] != 3 && b[4] != 4)
+	if (p[4] != 3 && p[4] != 4)
 		return (0);
 	bits_checked += 8;
 
-	if (b[6] != 0)
+	if (p[6] != 0)
 		return (0);
 	bits_checked += 8;
-	if (b[7] != 0 && b[7] != 1)
+	if (p[7] != 0 && p[7] != 1)
 		return (0);
 	bits_checked += 8;
 
@@ -31374,40 +32110,44 @@ rpm_reader_vtable = {
 };
 
 static int
-rpm_bidder_init(struct archive_read_filter *self)
+rpm_bidder_init(struct archive_read_filter *f)
 {
 	struct rpm   *rpm;
 
-	self->code = ARCHIVE_FILTER_RPM;
-	self->name = "rpm";
+	f->code = ARCHIVE_FILTER_RPM;
+	f->name = "rpm";
 
 	rpm = calloc(1, sizeof(*rpm));
 	if (rpm == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for rpm");
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = rpm;
+	f->data = rpm;
 	rpm->data_reached = 0;
-	self->vtable = &rpm_reader_vtable;
+	f->vtable = &rpm_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-skip_padding(struct archive_read_filter *self)
+skip_padding(struct archive_read_filter *f)
 {
 	const unsigned char *h;
 	ssize_t avail, count, r;
 
 	do {
-		h = __archive_read_filter_ahead(self->upstream, 1, &avail);
-		if (h == NULL)
+		h = __archive_read_filter_ahead(f->upstream, 1, &avail);
+		if (h == NULL) {
+			archive_set_error(&f->archive->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated rpm file");
 			return (ARCHIVE_FATAL);
+		}
 		for (count = 0; count < avail && *h++ == '\0'; count++)
 			;
-		r = __archive_read_filter_consume(self->upstream, count);
+		r = __archive_read_filter_consume(f->upstream, count);
 		if (r < 0)
 			return (r);
 	} while (count == avail);
@@ -31416,22 +32156,26 @@ skip_padding(struct archive_read_filter *self)
 }
 
 static ssize_t
-skip_prologue(struct archive_read_filter *self)
+skip_prologue(struct archive_read_filter *f)
 {
 	const unsigned char *h;
 	ssize_t r;
 	int header, seen_header = 0;
 
-	r = __archive_read_filter_consume(self->upstream, RPM_LEAD_SIZE);
+	r = __archive_read_filter_consume(f->upstream, RPM_LEAD_SIZE);
 	if (r < 0)
 		return (r);
 
 	do {
 
-		h = __archive_read_filter_ahead(self->upstream,
+		h = __archive_read_filter_ahead(f->upstream,
 		    RPM_MIN_HEAD_SIZE, NULL);
-		if (h == NULL)
+		if (h == NULL) {
+			archive_set_error(&f->archive->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated rpm file");
 			return (ARCHIVE_FATAL);
+		}
 
 		header = (memcmp(h, "\x8E\xAD\xE8\x01", 4) == 0);
 		if (header) {
@@ -31443,12 +32187,12 @@ skip_prologue(struct archive_read_filter *self)
 			bytes = archive_be32dec(h + 12);
 			length = RPM_MIN_HEAD_SIZE + section * 16 + bytes;
 
-			r = __archive_read_filter_consume(self->upstream,
+			r = __archive_read_filter_consume(f->upstream,
 			     length);
 			if (r < 0)
 				return (r);
 
-			r = skip_padding(self);
+			r = skip_padding(f);
 			if (r != ARCHIVE_OK)
 				return (r);
 		}
@@ -31456,7 +32200,7 @@ skip_prologue(struct archive_read_filter *self)
 
 	if (!seen_header) {
 		archive_set_error(
-		    &self->archive->archive,
+		    &f->archive->archive,
 		    ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Unrecognized rpm header");
 		return (ARCHIVE_FATAL);
@@ -31466,33 +32210,30 @@ skip_prologue(struct archive_read_filter *self)
 }
 
 static ssize_t
-rpm_filter_read(struct archive_read_filter *self, const void **buff)
+rpm_filter_read(struct archive_read_filter *f, const void **buff)
 {
-	struct rpm *rpm;
+	struct rpm *rpm = f->data;
 	ssize_t r;
 
-	rpm = (struct rpm *)self->data;
-
 	if (!rpm->data_reached) {
-		r = skip_prologue(self);
+		r = skip_prologue(f);
 		if (r != ARCHIVE_OK)
 			return (r);
 		rpm->data_reached = 1;
 	}
 
-	*buff = __archive_read_filter_ahead(self->upstream, 1, &r);
+	*buff = __archive_read_filter_ahead(f->upstream, 1, &r);
 	if (r > 0)
-		__archive_read_filter_consume(self->upstream, r);
+		__archive_read_filter_consume(f->upstream, r);
 
 	return r;
 }
 
 static int
-rpm_filter_close(struct archive_read_filter *self)
+rpm_filter_close(struct archive_read_filter *f)
 {
-	struct rpm *rpm;
+	struct rpm *rpm = f->data;
 
-	rpm = (struct rpm *)self->data;
 	free(rpm);
 
 	return (ARCHIVE_OK);
@@ -31511,14 +32252,14 @@ rpm_filter_close(struct archive_read_filter *self)
 #include "archive.h"
 #include "archive_entry.h"
 
-#define UUENCODE_BID_MAX_READ 128*1024
+#define MAX_LINE_LENGTH 128*1024
 
-struct uudecode {
-	int64_t		 total;
-	unsigned char	*in_buff;
-#define IN_BUFF_SIZE	(1024)
-	ssize_t		 in_cnt;
-	size_t		 in_allocated;
+struct uu_bidder {
+	int		code;
+	const char	*name;
+};
+
+struct uu {
 	unsigned char	*out_buff;
 #define OUT_BUFF_SIZE	(64 * 1024)
 	int		 state;
@@ -31533,8 +32274,9 @@ struct uudecode {
 };
 
 static int	uudecode_bidder_bid(struct archive_read_filter_bidder *,
-		    struct archive_read_filter *filter);
+		    struct archive_read_filter *f);
 static int	uudecode_bidder_init(struct archive_read_filter *);
+static void	uudecode_bidder_free(struct archive_read_filter_bidder *);
 
 static int	uudecode_read_header(struct archive_read_filter *,
 		    struct archive_entry *entry);
@@ -31555,35 +32297,28 @@ static const struct archive_read_filter_bidder_vtable
 uudecode_bidder_vtable = {
 	.bid = uudecode_bidder_bid,
 	.init = uudecode_bidder_init,
+	.free = uudecode_bidder_free
 };
 
 int
 archive_read_support_filter_uu(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
+	struct uu_bidder *data;
 
-	return __archive_read_register_bidder(a, NULL, "uu",
-			&uudecode_bidder_vtable);
+	data = calloc(1, sizeof(*data));
+	if (data == NULL) {
+		archive_set_error(_a, ENOMEM, "Can't allocate memory");
+		return ARCHIVE_FATAL;
+	}
+
+	if (__archive_read_register_bidder(a, data,
+			&uudecode_bidder_vtable) != ARCHIVE_OK) {
+		free(data);
+		return (ARCHIVE_FATAL);
+	}
+	return (ARCHIVE_OK);
 }
-
-static const unsigned char ascii[256] = {
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '\n', 0, 0, '\r', 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-};
 
 static const unsigned char uuchar[256] = {
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -31642,179 +32377,241 @@ static const int base64num[128] = {
 	49, 50, 51,  0,  0,  0,  0,  0,
 };
 
-static ssize_t
-get_line(const unsigned char *b, ssize_t avail, ssize_t *nlsize)
+static const unsigned char *
+read_line_ahead(struct archive_read_filter *f, ssize_t parsed,
+    size_t offset, size_t *len, ssize_t *unconsumed)
 {
-	ssize_t len;
 
-	len = 0;
-	while (len < avail) {
-		switch (ascii[*b]) {
-		case 0:
-			if (nlsize != NULL)
-				*nlsize = 0;
-			return (-1);
-		case '\r':
-			if (avail-len > 1 && b[1] == '\n') {
-				if (nlsize != NULL)
-					*nlsize = 2;
-				return (len+2);
+	size_t step = 160;
+	const unsigned char *line;
+	ssize_t avail;
+	size_t request, start;
+
+	start = offset;
+	line = NULL;
+	*len = 0;
+	*unconsumed = 0;
+	request = offset == 0 ? 1 : offset + step;
+	do {
+		size_t remaining, nl = 1;
+		const unsigned char *b, *p;
+
+		b = __archive_read_filter_ahead(f, request, &avail);
+		if (avail > MAX_LINE_LENGTH)
+			avail = MAX_LINE_LENGTH;
+		*unconsumed = avail;
+		if (b == NULL) {
+			if (avail > 0 && (size_t)avail > offset)
+				b = __archive_read_filter_ahead(f, avail,
+				    &avail);
+			if (b == NULL)
+				break;
+		}
+		remaining = avail - offset;
+
+		p = memchr(b + offset, '\n', remaining);
+		if (p == NULL) {
+			p = memchr(b + offset, '\r', remaining);
+			if (p == b + avail - 1 && step > 1) {
+
+				p = NULL;
+				step = 1;
 			}
+		} else if (p > b + start && p[-1] == '\r') {
 
-		case '\n':
-			if (nlsize != NULL)
-				*nlsize = 1;
-			return (len+1);
-		case 1:
-			b++;
-			len++;
-			break;
+			nl++;
+			--p;
 		}
-	}
-	if (nlsize != NULL)
-		*nlsize = 0;
-	return (avail);
-}
 
-static ssize_t
-bid_get_line(struct archive_read_filter *filter,
-    const unsigned char **b, ssize_t *avail, ssize_t *ravail,
-    ssize_t *nl, size_t* nbytes_read)
-{
-	ssize_t len;
-	int quit;
+		if (p != NULL) {
+			line = b + start;
+			*len = p - line;
+			*unconsumed = *len + nl;
 
-	quit = 0;
-	if (*avail == 0) {
-		*nl = 0;
-		len = 0;
-	} else
-		len = get_line(*b, *avail, nl);
+			while (p > line) {
+				unsigned char c = *--p;
 
-	while (*nl == 0 && len == *avail && !quit &&
-	    *nbytes_read < UUENCODE_BID_MAX_READ) {
-		ssize_t diff = *ravail - *avail;
-		size_t nbytes_req = (*ravail+1023) & ~1023U;
-		ssize_t tested;
+				if (c < 0x20 || c > 0x7F) {
+					*len = 0;
+					*unconsumed = 0;
+					return (NULL);
+				}
+			}
+		} else {
 
-		if (nbytes_req < (size_t)*ravail + 160)
-			nbytes_req <<= 1;
-
-		*b = __archive_read_filter_ahead(filter, nbytes_req, avail);
-		if (*b == NULL) {
-			if (*ravail >= *avail)
-				return (0);
-
-			*b = __archive_read_filter_ahead(filter, *avail, avail);
-			quit = 1;
+			if (step != 1)
+				offset = avail;
+			if (archive_ckd_add_size(&request, avail, step))
+				break;
+			if (request > MAX_LINE_LENGTH)
+				request = MAX_LINE_LENGTH;
 		}
-		*nbytes_read = *avail;
-		*ravail = *avail;
-		*b += diff;
-		*avail -= diff;
-		tested = len;
-		len = get_line(*b + tested, *avail - tested, nl);
-		if (len >= 0)
-			len += tested;
-	}
-	return (len);
+	} while (line == NULL && avail < MAX_LINE_LENGTH && !parsed);
+
+	return line;
 }
 
 #define UUDECODE(c) (((c) - 0x20) & 0x3f)
 
 static int
-uudecode_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+parse_header(const unsigned char *p, size_t len, mode_t *mode,
+    size_t *name_offset, int *encoded_name)
 {
-	const unsigned char *b;
-	ssize_t avail, ravail;
-	ssize_t len, nl;
-	int l;
-	int firstline;
-	size_t nbytes_read;
+	size_t i, l;
+	mode_t m;
+	int state = ST_READ_UU;
+	int encoded = 0;
 
-	(void)self;
+	if (len < 6 || memcmp(p, "begin", 5) != 0)
+		return (0);
+	l = 5;
+	if (len - l >= 7 && memcmp(p + l, "-base64", 7) == 0) {
+		state = ST_READ_BASE64;
+		l += 7;
+	}
+	if (len - l >= 8 && memcmp(p + l, "-encoded", 8) == 0) {
+		encoded = 1;
+		l += 8;
+	}
+	if (l >= len || p[l] != ' ')
+		return (0);
+	++l;
 
-	b = __archive_read_filter_ahead(filter, 1, &avail);
-	if (b == NULL)
+	m = 0;
+	for (i = l; i < len && p[i] >= '0' && p[i] <= '7'; i++)
+		m = ((m << 3) | (p[i] - '0')) & 0777;
+
+	if (i - l < 3 || i + 1 >= len || p[i] != ' ')
 		return (0);
 
-	firstline = 20;
-	ravail = avail;
-	nbytes_read = avail;
-	for (;;) {
-		len = bid_get_line(filter, &b, &avail, &ravail, &nl, &nbytes_read);
-		if (len < 0 || nl == 0)
+	if (mode != NULL)
+		*mode = m;
+	if (name_offset != NULL)
+		*name_offset = i + 1;
+	if (encoded_name != NULL)
+		*encoded_name = encoded;
+	return (state);
+}
+
+static int
+decode_name(char *name, size_t len)
+{
+	unsigned char *p = (unsigned char *)name;
+	unsigned char *out = p;
+	unsigned int value = 0;
+	int bits = 0;
+	size_t i;
+
+	if (len == 0 || len % 4 != 0)
+		return (0);
+	if (p[len - 1] == '=') {
+		--len;
+		if (p[len - 1] == '=')
+			--len;
+	}
+	for (i = 0; i < len; ++i) {
+		if (p[i] > 127 || !base64[p[i]] || p[i] == '=')
 			return (0);
-		if (len - nl >= 11 && memcmp(b, "begin ", 6) == 0)
-			l = 6;
-		else if (len -nl >= 18 && memcmp(b, "begin-base64 ", 13) == 0)
-			l = 13;
-		else
-			l = 0;
+		value = (value << 6) | base64num[p[i]];
+		bits += 6;
+		if (bits >= 8) {
+			bits -= 8;
+			*out = (unsigned char)(value >> bits);
+			value &= (1U << bits) - 1;
 
-		if (l > 0 && (b[l] < '0' || b[l] > '7' ||
-		    b[l+1] < '0' || b[l+1] > '7' ||
-		    b[l+2] < '0' || b[l+2] > '7' || b[l+3] != ' '))
-			l = 0;
+			if (*out++ == '\0')
+				return (0);
+		}
+	}
+	*out = '\0';
+	return (1);
+}
 
-		b += len;
-		avail -= len;
-		if (l)
+static int
+uudecode_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
+{
+	struct uu_bidder *data = b->data;
+	const unsigned char *p;
+	size_t l;
+	int firstline, state;
+	size_t len, offset;
+	ssize_t unconsumed;
+
+	(void)b;
+
+	offset = 0;
+	firstline = 20;
+	for (;;) {
+		p = read_line_ahead(f, 0, offset, &len, &unconsumed);
+		if (p == NULL)
+			return (0);
+		offset += unconsumed;
+
+		state = parse_header(p, len, NULL, NULL, NULL);
+		if (state != 0)
 			break;
 		firstline = 0;
-
-		if (nbytes_read >= UUENCODE_BID_MAX_READ)
-			return (0);
 	}
-	if (!avail)
+	p = read_line_ahead(f, 0, offset, &len, &unconsumed);
+	if (p == NULL)
 		return (0);
-	len = bid_get_line(filter, &b, &avail, &ravail, &nl, &nbytes_read);
-	if (len < 0 || nl == 0)
-		return (0);
-	avail -= len;
 
-	if (l == 6) {
+	if (state == ST_READ_UU) {
 
-		if (!uuchar[*b])
+		if (!uuchar[*p])
 			return (0);
 
-		l = UUDECODE(*b++); len--;
+		l = UUDECODE(*p++); len--;
+		if (l == 0)
+
+			return (firstline+30);
 		if (l > 45)
 
 			return (0);
-		if (l > len - nl)
+		if (l > len)
 			return (0);
 		while (l) {
-			if (!uuchar[*b++])
+			if (!uuchar[*p++])
 				return (0);
 			--len;
 			--l;
 		}
-		if (len-nl == 1 &&
-		    (uuchar[*b] ||
-		     (*b >= 'a' && *b <= 'z'))) {
-			++b;
+		if (len == 1 &&
+		    (uuchar[*p] ||
+		     (*p >= 'a' && *p <= 'z'))) {
+			++p;
 			--len;
 		}
-		b += nl;
-		if (avail && uuchar[*b])
+		offset += unconsumed;
+		p = read_line_ahead(f, 0, offset, &len, &unconsumed);
+		if (p != NULL && uuchar[*p]) {
+			data->code = ARCHIVE_FILTER_UU;
+			data->name = "uu";
 			return (firstline+30);
-	} else if (l == 13) {
+		}
+	} else if (state == ST_READ_BASE64) {
+		int bid = 0;
 
-		while (len-nl > 0) {
-			if (!base64[*b++])
+		while (len > 0) {
+			if (!base64[*p++])
 				return (0);
-			--len;
+			len--;
 		}
-		b += nl;
-
-		if (avail >= 5 && memcmp(b, "====\n", 5) == 0)
-			return (firstline+40);
-		if (avail >= 6 && memcmp(b, "====\r\n", 6) == 0)
-			return (firstline+40);
-		if (avail > 0 && base64[*b])
-			return (firstline+30);
+		if (len == 0)
+			bid = firstline + 30;
+		if (len == 4 && memcmp(p, "====", 4) == 0)
+			bid = firstline + 40;
+		if (bid > 0) {
+#if ARCHIVE_VERSION_NUMBER < 4000000
+			data->code = ARCHIVE_FILTER_UU;
+			data->name = "uu";
+#else
+			data->code = ARCHIVE_FILTER_B64;
+			data->name = "b64";
+#endif
+			return (bid);
+		}
 	}
 
 	return (0);
@@ -31828,241 +32625,141 @@ uudecode_reader_vtable = {
 };
 
 static int
-uudecode_bidder_init(struct archive_read_filter *self)
+uudecode_bidder_init(struct archive_read_filter *f)
 {
-	struct uudecode   *uudecode;
+	struct uu_bidder *data = f->bidder->data;
+	struct uu *uu;
 	void *out_buff;
-	void *in_buff;
 
-	self->code = ARCHIVE_FILTER_UU;
-	self->name = "uu";
+	f->code = data->code;
+	f->name = data->name;
 
-	uudecode = calloc(1, sizeof(*uudecode));
+	uu = calloc(1, sizeof(*uu));
 	out_buff = malloc(OUT_BUFF_SIZE);
-	in_buff = malloc(IN_BUFF_SIZE);
-	if (uudecode == NULL || out_buff == NULL || in_buff == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	if (uu == NULL || out_buff == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for uudecode");
-		free(uudecode);
+		free(uu);
 		free(out_buff);
-		free(in_buff);
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = uudecode;
-	uudecode->in_buff = in_buff;
-	uudecode->in_cnt = 0;
-	uudecode->in_allocated = IN_BUFF_SIZE;
-	uudecode->out_buff = out_buff;
-	uudecode->state = ST_FIND_HEAD;
-	uudecode->mode_set = 0;
-	uudecode->name = NULL;
-	self->vtable = &uudecode_reader_vtable;
+	f->data = uu;
+	uu->out_buff = out_buff;
+	uu->state = ST_FIND_HEAD;
+	uu->mode_set = 0;
+	uu->name = NULL;
+	f->vtable = &uudecode_reader_vtable;
 
 	return (ARCHIVE_OK);
 }
 
-static int
-ensure_in_buff_size(struct archive_read_filter *self,
-    struct uudecode *uudecode, size_t size)
+static void
+uudecode_bidder_free(struct archive_read_filter_bidder *b)
 {
-
-	if (size > uudecode->in_allocated) {
-		unsigned char *ptr;
-		size_t newsize;
-
-		newsize = uudecode->in_allocated;
-		do {
-			if (newsize < IN_BUFF_SIZE*32)
-				newsize <<= 1;
-			else
-				newsize += IN_BUFF_SIZE;
-		} while (size > newsize);
-
-		ptr = malloc(newsize);
-		if (ptr == NULL) {
-			archive_set_error(&self->archive->archive,
-			    ENOMEM,
-    			    "Can't allocate data for uudecode");
-			return (ARCHIVE_FATAL);
-		}
-
-		if (uudecode->in_cnt)
-			memmove(ptr, uudecode->in_buff, uudecode->in_cnt);
-
-		free(uudecode->in_buff);
-		uudecode->in_buff = ptr;
-		uudecode->in_allocated = newsize;
-	}
-	return (ARCHIVE_OK);
+	free(b->data);
+	b->data = NULL;
 }
 
 static int
-uudecode_read_header(struct archive_read_filter *self, struct archive_entry *entry)
+uudecode_read_header(struct archive_read_filter *f, struct archive_entry *entry)
 {
+	struct uu *uu = f->data;
 
-	struct uudecode *uudecode;
-	uudecode = (struct uudecode *)self->data;
+	if (uu->mode_set != 0)
+		archive_entry_set_mode(entry, S_IFREG | uu->mode);
 
-	if (uudecode->mode_set != 0)
-		archive_entry_set_mode(entry, S_IFREG | uudecode->mode);
-
-	if (uudecode->name != NULL)
-		archive_entry_set_pathname(entry, uudecode->name);
+	if (uu->name != NULL)
+		archive_entry_set_pathname(entry, uu->name);
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-uudecode_filter_read(struct archive_read_filter *self, const void **buff)
+uudecode_filter_read(struct archive_read_filter *f, const void **buff)
 {
-	struct uudecode *uudecode;
-	const unsigned char *b, *d;
+	struct uu *uu = f->data;
 	unsigned char *out;
-	ssize_t avail_in, ravail;
-	ssize_t used;
 	ssize_t total;
-	ssize_t len, llen, nl, namelen;
 
-	uudecode = (struct uudecode *)self->data;
-
-read_more:
-	d = __archive_read_filter_ahead(self->upstream, 1, &avail_in);
-	if (d == NULL && avail_in < 0)
-		return (ARCHIVE_FATAL);
-
-	if (d == NULL)
-		avail_in = 0;
-	used = 0;
+	out = uu->out_buff;
 	total = 0;
-	out = uudecode->out_buff;
-	if (avail_in > 2 * UUENCODE_BID_MAX_READ)
-		avail_in = 2 * UUENCODE_BID_MAX_READ;
-	ravail = avail_in;
-	if (uudecode->state == ST_IGNORE) {
-		used = avail_in;
-		goto finish;
-	}
-	if (uudecode->in_cnt) {
-		if (uudecode->in_cnt > UUENCODE_BID_MAX_READ) {
-			archive_set_error(&self->archive->archive,
-			    ARCHIVE_ERRNO_FILE_FORMAT,
-			    "Invalid format data");
-			return (ARCHIVE_FATAL);
-		}
 
-		if (ensure_in_buff_size(self, uudecode,
-		    avail_in + uudecode->in_cnt) != ARCHIVE_OK)
-			return (ARCHIVE_FATAL);
-		memcpy(uudecode->in_buff + uudecode->in_cnt,
-		    d, avail_in);
-		d = uudecode->in_buff;
-		avail_in += uudecode->in_cnt;
-		uudecode->in_cnt = 0;
-	}
-	for (;used < avail_in; d += llen, used += llen) {
+	while (uu->state != ST_IGNORE) {
+		const unsigned char *b;
+		ssize_t unconsumed;
 		ssize_t l, body;
+		ssize_t namelen;
+		size_t len, name_offset;
+		mode_t mode;
+		int state, encoded_name;
 
-		b = d;
-		len = get_line(b, avail_in - used, &nl);
-		if (len < 0) {
-
-			if (uudecode->state == ST_FIND_HEAD &&
-			    (uudecode->total > 0 || total > 0)) {
-				uudecode->state = ST_IGNORE;
-				used = avail_in;
-				goto finish;
-			}
-			archive_set_error(&self->archive->archive,
-			    ARCHIVE_ERRNO_MISC,
-			    "Insufficient compressed data");
-			return (ARCHIVE_FATAL);
-		}
-		if (len > UUENCODE_BID_MAX_READ) {
-			archive_set_error(&self->archive->archive,
-			    ARCHIVE_ERRNO_FILE_FORMAT,
-			    "Invalid format data");
-			return (ARCHIVE_FATAL);
-		}
-		llen = len;
-		if ((nl == 0) && (uudecode->state != ST_UUEND)) {
-			if (total == 0 && ravail <= 0) {
-
-				archive_set_error(&self->archive->archive,
-				    ARCHIVE_ERRNO_FILE_FORMAT,
-				    "Missing format data");
+		b = read_line_ahead(f->upstream, total, 0,
+		    &len, &unconsumed);
+		if (b == NULL) {
+			if (unconsumed < 0)
 				return (ARCHIVE_FATAL);
-			}
-
-			if (ensure_in_buff_size(self, uudecode, len)
-			    != ARCHIVE_OK)
-				return (ARCHIVE_FATAL);
-			if (uudecode->in_buff != b)
-				memmove(uudecode->in_buff, b, len);
-			uudecode->in_cnt = len;
-			if (total == 0) {
-
-				__archive_read_filter_consume(
-				    self->upstream, ravail);
-				goto read_more;
-			}
-			used += len;
-			break;
-		}
-		switch (uudecode->state) {
-		default:
-		case ST_FIND_HEAD:
-
-			if (total + len >= UUENCODE_BID_MAX_READ) {
-				archive_set_error(&self->archive->archive,
+			if (unconsumed == MAX_LINE_LENGTH) {
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_FILE_FORMAT,
 				    "Invalid format data");
 				return (ARCHIVE_FATAL);
 			}
-			if (len - nl >= 11 && memcmp(b, "begin ", 6) == 0)
-				l = 6;
-			else if (len - nl >= 18 &&
-			    memcmp(b, "begin-base64 ", 13) == 0)
-				l = 13;
-			else
-				l = 0;
-			if (l != 0 && b[l] >= '0' && b[l] <= '7' &&
-			    b[l+1] >= '0' && b[l+1] <= '7' &&
-			    b[l+2] >= '0' && b[l+2] <= '7' && b[l+3] == ' ') {
-				if (l == 6)
-					uudecode->state = ST_READ_UU;
-				else
-					uudecode->state = ST_READ_BASE64;
-				uudecode->mode = (mode_t)(
-				    ((int)(b[l] - '0') * 64) +
-				    ((int)(b[l+1] - '0') * 8) +
-				     (int)(b[l+2] - '0'));
-				uudecode->mode_set = 1;
-				namelen = len - nl - 4 - l;
-				if (namelen > 1) {
-					if (uudecode->name != NULL)
-						free(uudecode->name);
-					uudecode->name = malloc(namelen + 1);
-					if (uudecode->name == NULL) {
+			if (total != 0)
+				break;
+			if (uu->state != ST_FIND_HEAD) {
+				archive_set_error(&f->archive->archive,
+				    ARCHIVE_ERRNO_MISC,
+				    "Insufficient compressed data");
+				return (ARCHIVE_FATAL);
+			}
+
+			uu->state = ST_IGNORE;
+		}
+
+		switch (uu->state) {
+		case ST_IGNORE:
+		default:
+			break;
+		case ST_FIND_HEAD:
+			state = parse_header(b, len, &mode, &name_offset,
+			    &encoded_name);
+			if (state != 0) {
+				uu->state = state;
+				uu->mode = mode;
+				uu->mode_set = 1;
+				namelen = len - name_offset;
+				if (namelen > 0) {
+					free(uu->name);
+					uu->name = malloc(namelen + 1);
+					if (uu->name == NULL) {
 						archive_set_error(
-						    &self->archive->archive,
+						    &f->archive->archive,
 						    ENOMEM,
 						    "Can't allocate data for uudecode");
 						return (ARCHIVE_FATAL);
 					}
-					strncpy(uudecode->name,
-					    (const char *)(b + l + 4),
+					strncpy(uu->name,
+					    (const char *)(b + name_offset),
 					    namelen);
-					uudecode->name[namelen] = '\0';
+					uu->name[namelen] = '\0';
+					if (encoded_name &&
+					    !decode_name(uu->name, namelen)) {
+						archive_set_error(
+						    &f->archive->archive,
+						    ARCHIVE_ERRNO_FILE_FORMAT,
+						    "Invalid base64-encoded filename");
+						return (ARCHIVE_FATAL);
+					}
 				}
 			}
 			break;
 		case ST_READ_UU:
 			if (total + len * 2 > OUT_BUFF_SIZE)
 				goto finish;
-			body = len - nl;
+			body = len;
 			if (!uuchar[*b] || body <= 0) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Insufficient compressed data");
 				return (ARCHIVE_FATAL);
@@ -32071,13 +32768,13 @@ read_more:
 			l = UUDECODE(*b++);
 			body--;
 			if (l > body) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Insufficient compressed data");
 				return (ARCHIVE_FATAL);
 			}
 			if (l == 0) {
-				uudecode->state = ST_UUEND;
+				uu->state = ST_UUEND;
 				break;
 			}
 			while (l > 0) {
@@ -32106,17 +32803,17 @@ read_more:
 				}
 			}
 			if (l) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Insufficient compressed data");
 				return (ARCHIVE_FATAL);
 			}
 			break;
 		case ST_UUEND:
-			if (len - nl == 3 && memcmp(b, "end ", 3) == 0)
-				uudecode->state = ST_FIND_HEAD;
+			if (len == 3 && memcmp(b, "end", 3) == 0)
+				uu->state = ST_IGNORE;
 			else {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Insufficient compressed data");
 				return (ARCHIVE_FATAL);
@@ -32125,10 +32822,10 @@ read_more:
 		case ST_READ_BASE64:
 			if (total + len * 2 > OUT_BUFF_SIZE)
 				goto finish;
-			l = len - nl;
+			l = len;
 			if (l >= 3 && b[0] == '=' && b[1] == '=' &&
 			    b[2] == '=') {
-				uudecode->state = ST_FIND_HEAD;
+				uu->state = ST_IGNORE;
 				break;
 			}
 			while (l > 0) {
@@ -32161,34 +32858,28 @@ read_more:
 				}
 			}
 			if (l && *b != '=') {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Insufficient compressed data");
 				return (ARCHIVE_FATAL);
 			}
 			break;
 		}
+		__archive_read_filter_consume(f->upstream, unconsumed);
 	}
 finish:
-	if (ravail < avail_in)
-		used -= avail_in - ravail;
-	__archive_read_filter_consume(self->upstream, used);
-
-	*buff = uudecode->out_buff;
-	uudecode->total += total;
+	*buff = uu->out_buff;
 	return (total);
 }
 
 static int
-uudecode_filter_close(struct archive_read_filter *self)
+uudecode_filter_close(struct archive_read_filter *f)
 {
-	struct uudecode *uudecode;
+	struct uu *uu = f->data;
 
-	uudecode = (struct uudecode *)self->data;
-	free(uudecode->in_buff);
-	free(uudecode->out_buff);
-	free(uudecode->name);
-	free(uudecode);
+	free(uu->out_buff);
+	free(uu->name);
+	free(uu);
 
 	return (ARCHIVE_OK);
 }
@@ -32215,7 +32906,7 @@ uudecode_filter_close(struct archive_read_filter *self)
 
 #if HAVE_LZMA_H && HAVE_LIBLZMA
 
-struct private_data {
+struct xz {
 	lzma_stream	 stream;
 	unsigned char	*out_block;
 	size_t		 out_block_size;
@@ -32228,13 +32919,7 @@ struct private_data {
 	int64_t		 member_out;
 };
 
-#if LZMA_VERSION_MAJOR >= 5
-
-#define LZMA_MEMLIMIT	UINT64_MAX
-#else
-
 #define LZMA_MEMLIMIT	(1U << 30)
-#endif
 
 static ssize_t	xz_filter_read(struct archive_read_filter *, const void **);
 static int	xz_filter_close(struct archive_read_filter *);
@@ -32273,7 +32958,7 @@ archive_read_support_filter_xz(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "xz",
+	if (__archive_read_register_bidder(a, NULL,
 				&xz_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -32305,7 +32990,7 @@ archive_read_support_filter_lzma(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "lzma",
+	if (__archive_read_register_bidder(a, NULL,
 				&lzma_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -32337,7 +33022,7 @@ archive_read_support_filter_lzip(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "lzip",
+	if (__archive_read_register_bidder(a, NULL,
 				&lzip_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -32351,14 +33036,14 @@ archive_read_support_filter_lzip(struct archive *_a)
 }
 
 static int
-xz_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+xz_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 
-	(void)self;
+	(void)b;
 
-	buffer = __archive_read_filter_ahead(filter, 6, NULL);
+	buffer = __archive_read_filter_ahead(f, 6, NULL);
 	if (buffer == NULL)
 		return (0);
 
@@ -32369,17 +33054,17 @@ xz_bidder_bid(struct archive_read_filter_bidder *self,
 }
 
 static int
-lzma_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+lzma_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	uint32_t dicsize;
 	uint64_t uncompressed_size;
 	int bits_checked;
 
-	(void)self;
+	(void)b;
 
-	buffer = __archive_read_filter_ahead(filter, 14, NULL);
+	buffer = __archive_read_filter_ahead(f, 14, NULL);
 	if (buffer == NULL)
 		return (0);
 
@@ -32439,13 +33124,13 @@ lzma_bidder_bid(struct archive_read_filter_bidder *self,
 }
 
 static int
-lzip_has_member(struct archive_read_filter *filter)
+lzip_has_member(struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	int bits_checked;
 	int log2dic;
 
-	buffer = __archive_read_filter_ahead(filter, 6, NULL);
+	buffer = __archive_read_filter_ahead(f, 6, NULL);
 	if (buffer == NULL)
 		return (0);
 
@@ -32467,42 +33152,42 @@ lzip_has_member(struct archive_read_filter *filter)
 }
 
 static int
-lzip_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+lzip_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 
-	(void)self;
-	return (lzip_has_member(filter));
+	(void)b;
+	return (lzip_has_member(f));
 }
 
 #if HAVE_LZMA_H && HAVE_LIBLZMA
 
 static int
-xz_bidder_init(struct archive_read_filter *self)
+xz_bidder_init(struct archive_read_filter *f)
 {
-	self->code = ARCHIVE_FILTER_XZ;
-	self->name = "xz";
-	return (xz_lzma_bidder_init(self));
+	f->code = ARCHIVE_FILTER_XZ;
+	f->name = "xz";
+	return (xz_lzma_bidder_init(f));
 }
 
 static int
-lzma_bidder_init(struct archive_read_filter *self)
+lzma_bidder_init(struct archive_read_filter *f)
 {
-	self->code = ARCHIVE_FILTER_LZMA;
-	self->name = "lzma";
-	return (xz_lzma_bidder_init(self));
+	f->code = ARCHIVE_FILTER_LZMA;
+	f->name = "lzma";
+	return (xz_lzma_bidder_init(f));
 }
 
 static int
-lzip_bidder_init(struct archive_read_filter *self)
+lzip_bidder_init(struct archive_read_filter *f)
 {
-	self->code = ARCHIVE_FILTER_LZIP;
-	self->name = "lzip";
-	return (xz_lzma_bidder_init(self));
+	f->code = ARCHIVE_FILTER_LZIP;
+	f->name = "lzip";
+	return (xz_lzma_bidder_init(f));
 }
 
 static void
-set_error(struct archive_read_filter *self, int ret)
+set_error(struct archive_read_filter *f, int ret)
 {
 
 	switch (ret) {
@@ -32510,36 +33195,36 @@ set_error(struct archive_read_filter *self, int ret)
 	case LZMA_OK:
 		break;
 	case LZMA_MEM_ERROR:
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Lzma library error: Cannot allocate memory");
 		break;
 	case LZMA_MEMLIMIT_ERROR:
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Lzma library error: Out of memory");
 		break;
 	case LZMA_FORMAT_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Lzma library error: format not recognized");
 		break;
 	case LZMA_OPTIONS_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Lzma library error: Invalid options");
 		break;
 	case LZMA_DATA_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Lzma library error: Corrupted input data");
 		break;
 	case LZMA_BUF_ERROR:
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Lzma library error:  No progress is possible");
 		break;
 	default:
 
-		archive_set_error(&self->archive->archive,
+		archive_set_error(&f->archive->archive,
 		    ARCHIVE_ERRNO_MISC,
 		    "Lzma decompression failed:  Unknown error");
 		break;
@@ -32553,77 +33238,76 @@ xz_lzma_reader_vtable = {
 };
 
 static int
-xz_lzma_bidder_init(struct archive_read_filter *self)
+xz_lzma_bidder_init(struct archive_read_filter *f)
 {
 	static const size_t out_block_size = 64 * 1024;
 	void *out_block;
-	struct private_data *state;
+	struct xz *xz;
 	int ret;
 
-	state = calloc(1, sizeof(*state));
+	xz = calloc(1, sizeof(*xz));
 	out_block = malloc(out_block_size);
-	if (state == NULL || out_block == NULL) {
-		archive_set_error(&self->archive->archive, ENOMEM,
+	if (xz == NULL || out_block == NULL) {
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for xz decompression");
 		free(out_block);
-		free(state);
+		free(xz);
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
-	state->out_block_size = out_block_size;
-	state->out_block = out_block;
-	self->vtable = &xz_lzma_reader_vtable;
+	f->data = xz;
+	xz->out_block_size = out_block_size;
+	xz->out_block = out_block;
+	f->vtable = &xz_lzma_reader_vtable;
 
-	state->stream.avail_in = 0;
+	xz->stream.avail_in = 0;
 
-	state->stream.next_out = state->out_block;
-	state->stream.avail_out = state->out_block_size;
+	xz->stream.next_out = xz->out_block;
+	xz->stream.avail_out = xz->out_block_size;
 
-	state->crc32 = 0;
-	if (self->code == ARCHIVE_FILTER_LZIP) {
+	xz->crc32 = 0;
+	if (f->code == ARCHIVE_FILTER_LZIP) {
 
-		state->in_stream = 0;
+		xz->in_stream = 0;
 		return (ARCHIVE_OK);
 	} else
-		state->in_stream = 1;
+		xz->in_stream = 1;
 
-	if (self->code == ARCHIVE_FILTER_XZ)
-		ret = lzma_stream_decoder(&(state->stream),
+	if (f->code == ARCHIVE_FILTER_XZ)
+		ret = lzma_stream_decoder(&(xz->stream),
 		    LZMA_MEMLIMIT,
 		    LZMA_CONCATENATED);
 	else
-		ret = lzma_alone_decoder(&(state->stream),
+		ret = lzma_alone_decoder(&(xz->stream),
 		    LZMA_MEMLIMIT);
 
 	if (ret == LZMA_OK)
 		return (ARCHIVE_OK);
 
-	set_error(self, ret);
+	set_error(f, ret);
 
-	free(state->out_block);
-	free(state);
-	self->data = NULL;
-	self->vtable = NULL;
+	free(xz->out_block);
+	free(xz);
+	f->data = NULL;
+	f->vtable = NULL;
 	return (ARCHIVE_FATAL);
 }
 
 static int
-lzip_init(struct archive_read_filter *self)
+lzip_init(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct xz *xz = f->data;
 	const unsigned char *h;
 	lzma_filter filters[2];
 	unsigned char props[5];
 	uint32_t dicsize;
 	int log2dic, ret;
 
-	state = (struct private_data *)self->data;
-	h = __archive_read_filter_ahead(self->upstream, 6, NULL);
+	h = __archive_read_filter_ahead(f->upstream, 6, NULL);
 	if (h == NULL)
 		return (ARCHIVE_FATAL);
 
-	state->lzip_ver = h[4];
+	xz->lzip_ver = h[4];
 
 	props[0] = 0x5d;
 
@@ -32635,8 +33319,8 @@ lzip_init(struct archive_read_filter *self)
 		dicsize -= (dicsize / 16) * (h[5] >> 5);
 	archive_le32enc(props+1, dicsize);
 
-	__archive_read_filter_consume(self->upstream, 6);
-	state->member_in = 6;
+	__archive_read_filter_consume(f->upstream, 6);
+	xz->member_in = 6;
 
 	filters[0].id = LZMA_FILTER_LZMA1;
 	filters[0].options = NULL;
@@ -32645,145 +33329,142 @@ lzip_init(struct archive_read_filter *self)
 
 	ret = lzma_properties_decode(&filters[0], NULL, props, sizeof(props));
 	if (ret != LZMA_OK) {
-		set_error(self, ret);
+		set_error(f, ret);
 		return (ARCHIVE_FATAL);
 	}
-	ret = lzma_raw_decoder(&(state->stream), filters);
+	ret = lzma_raw_decoder(&(xz->stream), filters);
 	free(filters[0].options);
 	if (ret != LZMA_OK) {
-		set_error(self, ret);
+		set_error(f, ret);
 		return (ARCHIVE_FATAL);
 	}
 	return (ARCHIVE_OK);
 }
 
 static int
-lzip_tail(struct archive_read_filter *self)
+lzip_tail(struct archive_read_filter *f)
 {
-	struct private_data *state;
-	const unsigned char *f;
+	struct xz *xz = f->data;
+	const unsigned char *p;
 	ssize_t avail_in;
 	int tail;
 
-	state = (struct private_data *)self->data;
-	if (state->lzip_ver == 0)
+	if (xz->lzip_ver == 0)
 		tail = 12;
 	else
 		tail = 20;
-	f = __archive_read_filter_ahead(self->upstream, tail, &avail_in);
-	if (f == NULL && avail_in < 0)
+	p = __archive_read_filter_ahead(f->upstream, tail, &avail_in);
+	if (p == NULL && avail_in < 0)
 		return (ARCHIVE_FATAL);
-	if (f == NULL || avail_in < tail) {
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	if (p == NULL || avail_in < tail) {
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Lzip: Remaining data is less bytes");
 		return (ARCHIVE_FAILED);
 	}
 
-	if (state->crc32 != archive_le32dec(f)) {
+	if (xz->crc32 != archive_le32dec(p)) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Lzip: CRC32 error");
 		return (ARCHIVE_FAILED);
 #endif
 	}
 
-	if ((uint64_t)state->member_out != archive_le64dec(f + 4)) {
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	if ((uint64_t)xz->member_out != archive_le64dec(p + 4)) {
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Lzip: Uncompressed size error");
 		return (ARCHIVE_FAILED);
 	}
 
-	if (state->lzip_ver == 1 &&
-	    (uint64_t)state->member_in + tail != archive_le64dec(f + 12)) {
-		archive_set_error(&self->archive->archive, ARCHIVE_ERRNO_MISC,
+	if (xz->lzip_ver == 1 &&
+	    (uint64_t)xz->member_in + tail != archive_le64dec(p + 12)) {
+		archive_set_error(&f->archive->archive, ARCHIVE_ERRNO_MISC,
 		    "Lzip: Member size error");
 		return (ARCHIVE_FAILED);
 	}
-	__archive_read_filter_consume(self->upstream, tail);
+	__archive_read_filter_consume(f->upstream, tail);
 
-	if (lzip_has_member(self->upstream) != 0) {
-		state->in_stream = 0;
-		state->crc32 = 0;
-		state->member_out = 0;
-		state->member_in = 0;
-		state->eof = 0;
+	if (lzip_has_member(f->upstream) != 0) {
+		xz->in_stream = 0;
+		xz->crc32 = 0;
+		xz->member_out = 0;
+		xz->member_in = 0;
+		xz->eof = 0;
 	}
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-xz_filter_read(struct archive_read_filter *self, const void **p)
+xz_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state;
+	struct xz *xz = f->data;
 	size_t decompressed;
 	ssize_t avail_in;
 	int64_t member_in;
 	int ret;
 
-	state = (struct private_data *)self->data;
-
 	redo:
 
-	state->stream.next_out = state->out_block;
-	state->stream.avail_out = state->out_block_size;
-	member_in = state->member_in;
+	xz->stream.next_out = xz->out_block;
+	xz->stream.avail_out = xz->out_block_size;
+	member_in = xz->member_in;
 
-	while (state->stream.avail_out > 0 && !state->eof) {
-		if (!state->in_stream) {
+	while (xz->stream.avail_out > 0 && !xz->eof) {
+		if (!xz->in_stream) {
 
-			ret = lzip_init(self);
+			ret = lzip_init(f);
 			if (ret != ARCHIVE_OK)
 				return (ret);
-			state->in_stream = 1;
+			xz->in_stream = 1;
 		}
-		state->stream.next_in =
-		    __archive_read_filter_ahead(self->upstream, 1, &avail_in);
-		if (state->stream.next_in == NULL && avail_in < 0) {
-			archive_set_error(&self->archive->archive,
+		xz->stream.next_in =
+		    __archive_read_filter_ahead(f->upstream, 1, &avail_in);
+		if (xz->stream.next_in == NULL && avail_in < 0) {
+			archive_set_error(&f->archive->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "truncated input");
 			return (ARCHIVE_FATAL);
 		}
-		state->stream.avail_in = avail_in;
+		xz->stream.avail_in = avail_in;
 
-		ret = lzma_code(&(state->stream),
-		    (state->stream.avail_in == 0)? LZMA_FINISH: LZMA_RUN);
+		ret = lzma_code(&(xz->stream),
+		    (xz->stream.avail_in == 0)? LZMA_FINISH: LZMA_RUN);
 		switch (ret) {
 		case LZMA_STREAM_END:
-			state->eof = 1;
+			xz->eof = 1;
 
 		case LZMA_OK:
-			__archive_read_filter_consume(self->upstream,
-			    avail_in - state->stream.avail_in);
-			state->member_in +=
-			    avail_in - state->stream.avail_in;
+			__archive_read_filter_consume(f->upstream,
+			    avail_in - xz->stream.avail_in);
+			xz->member_in +=
+			    avail_in - xz->stream.avail_in;
 			break;
 		default:
-			set_error(self, ret);
+			set_error(f, ret);
 			return (ARCHIVE_FATAL);
 		}
 	}
 
-	decompressed = state->stream.next_out - state->out_block;
-	state->member_out += decompressed;
+	decompressed = xz->stream.next_out - xz->out_block;
+	xz->member_out += decompressed;
 	if (decompressed == 0) {
-		if (member_in != state->member_in &&
-		    self->code == ARCHIVE_FILTER_LZIP &&
-		    state->eof) {
-			ret = lzip_tail(self);
+		if (member_in != xz->member_in &&
+		    f->code == ARCHIVE_FILTER_LZIP &&
+		    xz->eof) {
+			ret = lzip_tail(f);
 			if (ret != ARCHIVE_OK)
 				return (ret);
-			if (!state->eof)
+			if (!xz->eof)
 				goto redo;
 		}
 		*p = NULL;
 	} else {
-		*p = state->out_block;
-		if (self->code == ARCHIVE_FILTER_LZIP) {
-			state->crc32 = lzma_crc32(state->out_block,
-			    decompressed, state->crc32);
-			if (state->eof) {
-				ret = lzip_tail(self);
+		*p = xz->out_block;
+		if (f->code == ARCHIVE_FILTER_LZIP) {
+			xz->crc32 = lzma_crc32(xz->out_block,
+			    decompressed, xz->crc32);
+			if (xz->eof) {
+				ret = lzip_tail(f);
 				if (ret != ARCHIVE_OK)
 					return (ret);
 			}
@@ -32793,52 +33474,51 @@ xz_filter_read(struct archive_read_filter *self, const void **p)
 }
 
 static int
-xz_filter_close(struct archive_read_filter *self)
+xz_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct xz *xz = f->data;
 
-	state = (struct private_data *)self->data;
-	lzma_end(&(state->stream));
-	free(state->out_block);
-	free(state);
+	lzma_end(&(xz->stream));
+	free(xz->out_block);
+	free(xz);
 	return (ARCHIVE_OK);
 }
 
 #else
 
 static int
-lzma_bidder_init(struct archive_read_filter *self)
+lzma_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "lzma -d -qq");
+	r = __archive_read_program(f, "lzma -d -qq");
 
-	self->code = ARCHIVE_FILTER_LZMA;
-	self->name = "lzma";
+	f->code = ARCHIVE_FILTER_LZMA;
+	f->name = "lzma";
 	return (r);
 }
 
 static int
-xz_bidder_init(struct archive_read_filter *self)
+xz_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "xz -d -qq");
+	r = __archive_read_program(f, "xz -d -qq");
 
-	self->code = ARCHIVE_FILTER_XZ;
-	self->name = "xz";
+	f->code = ARCHIVE_FILTER_XZ;
+	f->name = "xz";
 	return (r);
 }
 
 static int
-lzip_bidder_init(struct archive_read_filter *self)
+lzip_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "lzip -d -q");
+	r = __archive_read_program(f, "lzip -d -q");
 
-	self->code = ARCHIVE_FILTER_LZIP;
-	self->name = "lzip";
+	f->code = ARCHIVE_FILTER_LZIP;
+	f->name = "lzip";
 	return (r);
 }
 
@@ -32847,10 +33527,6 @@ lzip_bidder_init(struct archive_read_filter *self)
 #undef private_data
 
 #define private_data archive_read_support_filter_zstd_private_data
-#ifdef HAVE_ERRNO_H
-#include <errno.h>
-#endif
-
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
 #endif
@@ -32872,7 +33548,7 @@ lzip_bidder_init(struct archive_read_filter *self)
 
 #if HAVE_ZSTD_H && HAVE_LIBZSTD
 
-struct private_data {
+struct zstd {
 	ZSTD_DStream	*dstream;
 	unsigned char	*out_block;
 	size_t		 out_block_size;
@@ -32899,7 +33575,7 @@ archive_read_support_filter_zstd(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
 
-	if (__archive_read_register_bidder(a, NULL, "zstd",
+	if (__archive_read_register_bidder(a, NULL,
 				&zstd_bidder_vtable) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -32913,11 +33589,12 @@ archive_read_support_filter_zstd(struct archive *_a)
 }
 
 static int
-zstd_bidder_bid(struct archive_read_filter_bidder *self,
-    struct archive_read_filter *filter)
+zstd_bidder_bid(struct archive_read_filter_bidder *b,
+    struct archive_read_filter *f)
 {
 	const unsigned char *buffer;
 	ssize_t avail;
+	int bits_checked = 0;
 
 	const size_t min_zstd_frame_size = 8;
 
@@ -32930,9 +33607,9 @@ zstd_bidder_bid(struct archive_read_filter_bidder *self,
 	const uint32_t zstd_magic_skippable_start = 0x184D2A50;
 	const uint32_t zstd_magic_skippable_mask  = 0xFFFFFFF0;
 
-	(void) self;
+	(void) b;
 
-	buffer = __archive_read_filter_ahead(filter, min_zstd_frame_size,
+	buffer = __archive_read_filter_ahead(f, min_zstd_frame_size,
 	    &avail);
 	if (buffer == NULL)
 		return (0);
@@ -32944,10 +33621,11 @@ zstd_bidder_bid(struct archive_read_filter_bidder *self,
 		size_t min;
 		uint32_t frame_data_size;
 
+		bits_checked += 28;
 		offset_in_buffer += 4;
 
 		if (offset_in_buffer + 4 > (size_t)avail) {
-			buffer = __archive_read_filter_ahead(filter,
+			buffer = __archive_read_filter_ahead(f,
 			    offset_in_buffer + 4, &avail);
 			if (buffer == NULL)
 				return (0);
@@ -32962,13 +33640,11 @@ zstd_bidder_bid(struct archive_read_filter_bidder *self,
 			return (0);
 
 		if (archive_ckd_add_size(&min,
-		    offset_in_buffer, min_zstd_frame_size))
+		    offset_in_buffer, min_zstd_frame_size) ||
+		    min > max_lookahead)
 			return (0);
 		if (min > (size_t)avail) {
-			if (min > max_lookahead)
-				return (0);
-
-			buffer = __archive_read_filter_ahead(filter,
+			buffer = __archive_read_filter_ahead(f,
 			    min, &avail);
 			if (buffer == NULL)
 				return (0);
@@ -32978,7 +33654,7 @@ zstd_bidder_bid(struct archive_read_filter_bidder *self,
 	}
 
 	if (magic_number == zstd_magic)
-		return (offset_in_buffer + 4);
+		return (bits_checked + 32);
 
 	return (0);
 }
@@ -32986,14 +33662,14 @@ zstd_bidder_bid(struct archive_read_filter_bidder *self,
 #if !(HAVE_ZSTD_H && HAVE_LIBZSTD)
 
 static int
-zstd_bidder_init(struct archive_read_filter *self)
+zstd_bidder_init(struct archive_read_filter *f)
 {
 	int r;
 
-	r = __archive_read_program(self, "zstd -d -qq");
+	r = __archive_read_program(f, "zstd -d -qq");
 
-	self->code = ARCHIVE_FILTER_ZSTD;
-	self->name = "zstd";
+	f->code = ARCHIVE_FILTER_ZSTD;
+	f->name = "zstd";
 	return (r);
 }
 
@@ -33006,79 +33682,77 @@ zstd_reader_vtable = {
 };
 
 static int
-zstd_bidder_init(struct archive_read_filter *self)
+zstd_bidder_init(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct zstd *zstd;
 	size_t out_block_size = ZSTD_DStreamOutSize();
 	void *out_block;
 	ZSTD_DStream *dstream;
 
-	self->code = ARCHIVE_FILTER_ZSTD;
-	self->name = "zstd";
+	f->code = ARCHIVE_FILTER_ZSTD;
+	f->name = "zstd";
 
-	state = calloc(1, sizeof(*state));
+	zstd = calloc(1, sizeof(*zstd));
 	out_block = malloc(out_block_size);
 	dstream = ZSTD_createDStream();
 
-	if (state == NULL || out_block == NULL || dstream == NULL) {
+	if (zstd == NULL || out_block == NULL || dstream == NULL) {
 		free(out_block);
-		free(state);
+		free(zstd);
 		ZSTD_freeDStream(dstream);
-		archive_set_error(&self->archive->archive, ENOMEM,
+		archive_set_error(&f->archive->archive, ENOMEM,
 		    "Can't allocate data for zstd decompression");
 		return (ARCHIVE_FATAL);
 	}
 
-	self->data = state;
+	f->data = zstd;
 
-	state->out_block_size = out_block_size;
-	state->out_block = out_block;
-	state->dstream = dstream;
-	self->vtable = &zstd_reader_vtable;
+	zstd->out_block_size = out_block_size;
+	zstd->out_block = out_block;
+	zstd->dstream = dstream;
+	f->vtable = &zstd_reader_vtable;
 
-	state->eof = 0;
-	state->in_frame = 0;
+	zstd->eof = 0;
+	zstd->in_frame = 0;
 
 	return (ARCHIVE_OK);
 }
 
 static ssize_t
-zstd_filter_read(struct archive_read_filter *self, const void **p)
+zstd_filter_read(struct archive_read_filter *f, const void **p)
 {
-	struct private_data *state;
+	struct zstd *zstd = f->data;
 	size_t decompressed;
 	ssize_t avail_in;
 	ZSTD_outBuffer out;
 	ZSTD_inBuffer in;
 	size_t ret;
 
-	state = (struct private_data *)self->data;
+	out = (ZSTD_outBuffer) { zstd->out_block, zstd->out_block_size, 0 };
 
-	out = (ZSTD_outBuffer) { state->out_block, state->out_block_size, 0 };
-
-	while (out.pos < out.size && !state->eof) {
-		if (!state->in_frame) {
-			ret = ZSTD_initDStream(state->dstream);
+	while (out.pos < out.size && !zstd->eof) {
+		if (!zstd->in_frame) {
+			ret = ZSTD_initDStream(zstd->dstream);
 			if (ZSTD_isError(ret)) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Error initializing zstd decompressor: %s",
 				    ZSTD_getErrorName(ret));
 				return (ARCHIVE_FATAL);
 			}
 		}
-		in.src = __archive_read_filter_ahead(self->upstream, 1,
+		in.src = __archive_read_filter_ahead(f->upstream, 1,
 		    &avail_in);
 		if (avail_in < 0) {
 			return avail_in;
 		}
 		if (in.src == NULL && avail_in == 0) {
-			if (!state->in_frame) {
+			if (!zstd->in_frame) {
 
-				state->eof = 1;
+				zstd->eof = 1;
 				break;
 			} else {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Truncated zstd input");
 				return (ARCHIVE_FATAL);
@@ -33088,19 +33762,19 @@ zstd_filter_read(struct archive_read_filter *self, const void **p)
 		in.pos = 0;
 
 		{
-			ret = ZSTD_decompressStream(state->dstream, &out, &in);
+			ret = ZSTD_decompressStream(zstd->dstream, &out, &in);
 
 			if (ZSTD_isError(ret)) {
-				archive_set_error(&self->archive->archive,
+				archive_set_error(&f->archive->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Zstd decompression failed: %s",
 				    ZSTD_getErrorName(ret));
 				return (ARCHIVE_FATAL);
 			}
 
-			__archive_read_filter_consume(self->upstream, in.pos);
+			__archive_read_filter_consume(f->upstream, in.pos);
 
-			state->in_frame = (ret != 0);
+			zstd->in_frame = (ret != 0);
 		}
 	}
 
@@ -33108,20 +33782,18 @@ zstd_filter_read(struct archive_read_filter *self, const void **p)
 	if (decompressed == 0)
 		*p = NULL;
 	else
-		*p = state->out_block;
+		*p = zstd->out_block;
 	return (decompressed);
 }
 
 static int
-zstd_filter_close(struct archive_read_filter *self)
+zstd_filter_close(struct archive_read_filter *f)
 {
-	struct private_data *state;
+	struct zstd *zstd = f->data;
 
-	state = (struct private_data *)self->data;
-
-	ZSTD_freeDStream(state->dstream);
-	free(state->out_block);
-	free(state);
+	ZSTD_freeDStream(zstd->dstream);
+	free(zstd->out_block);
+	free(zstd);
 
 	return (ARCHIVE_OK);
 }
@@ -33159,21 +33831,20 @@ zstd_filter_close(struct archive_read_filter *self)
 #include "archive.h"
 #include "archive_entry.h"
 
-#ifndef HAVE_ZLIB_H
-#endif
-
 #define _7ZIP_SIGNATURE	"7z\xBC\xAF\x27\x1C"
 #define SFX_MIN_ADDR	0x27000
-#define SFX_MAX_ADDR	0x60000
+#define SFX_MAX_ADDR	0x80000
 #define SFX_MAX_OFFSET	(SFX_MAX_ADDR - SFX_MIN_ADDR)
 #define SFX_MAX_SEEK	0x800000
 
-#define PE_DOS_HDR_LEN				0x40
+#define MAX_DECODER_SIZE	(576 * 1024 * 1024)
+
+#define PE_DOS_HDR_LEN			0x40
 #define PE_DOS_HDR_ELFANEW_OFFSET	0x3c
-#define PE_COFF_HDR_LEN				0x18
+#define PE_COFF_HDR_LEN			0x18
 #define PE_COFF_HDR_SEC_CNT_OFFSET	0x6
 #define PE_COFF_HDR_OPT_SZ_OFFSET	0x14
-#define PE_SEC_HDR_LEN 				0x28
+#define PE_SEC_HDR_LEN 			0x28
 #define PE_SEC_HDR_RAW_ADDR_OFFSET	0x14
 #define PE_SEC_HDR_RAW_SZ_OFFSET	0x10
 
@@ -33188,8 +33859,8 @@ zstd_filter_close(struct archive_read_filter *self)
 #define _7Z_BZ2		0x040202
 #define _7Z_PPMD	0x030401
 #define _7Z_DELTA	0x03
-#define _7Z_CRYPTO_MAIN_ZIP			0x06F10101
-#define _7Z_CRYPTO_RAR_29			0x06F10303
+#define _7Z_CRYPTO_MAIN_ZIP		0x06F10101
+#define _7Z_CRYPTO_RAR_29		0x06F10303
 #define _7Z_CRYPTO_AES_256_SHA_256	0x06F10701
 
 #define _7Z_X86		0x03030103
@@ -33253,50 +33924,48 @@ struct _7z_digests {
 };
 
 struct _7z_folder {
-	uint64_t		 numCoders;
+	size_t			 numCoders;
 	struct _7z_coder {
-		uint64_t	 codec;
-		uint64_t	 numInStreams;
-		uint64_t	 numOutStreams;
-		uint64_t	 propertiesSize;
+		int64_t		 codec;
+		size_t		 numInStreams;
+		size_t		 numOutStreams;
+		size_t		 propertiesSize;
 		unsigned char	*properties;
 	} *coders;
-	uint64_t		 numBindPairs;
+	size_t			 numBindPairs;
 	struct {
-		uint64_t	 inIndex;
-		uint64_t	 outIndex;
+		size_t		 inIndex;
+		size_t		 outIndex;
 	} *bindPairs;
-	uint64_t		 numPackedStreams;
-	uint64_t		*packedStreams;
-	uint64_t		 numInStreams;
-	uint64_t		 numOutStreams;
-	uint64_t		*unPackSize;
+	size_t			 numPackedStreams;
+	size_t			 numInStreams;
+	size_t			 numOutStreams;
+	int64_t			*unPackSize;
 	unsigned char		 digest_defined;
 	uint32_t		 digest;
-	uint64_t		 numUnpackStreams;
-	uint32_t		 packIndex;
+	size_t			 numUnpackStreams;
+	size_t			 packIndex;
 
-	uint64_t		 skipped_bytes;
+	int64_t			 skipped_bytes;
 };
 
 struct _7z_coders_info {
-	uint64_t		 numFolders;
+	size_t			 numFolders;
 	struct _7z_folder	*folders;
-	uint64_t		 dataStreamIndex;
 };
 
 struct _7z_pack_info {
-	uint64_t		 pos;
-	uint64_t		 numPackStreams;
-	uint64_t		*sizes;
+	int64_t			 pos;
+	size_t			 numPackStreams;
+	int64_t			*sizes;
 	struct _7z_digests	 digest;
 
-	uint64_t		*positions;
+	int64_t			*positions;
 };
 
 struct _7z_substream_info {
 	size_t			 unpack_streams;
-	uint64_t		*unpackSizes;
+	int64_t			*unpackSizes;
 	unsigned char		*digestsDefined;
 	uint32_t		*digests;
 };
@@ -33308,8 +33977,6 @@ struct _7z_stream_info {
 };
 
 struct _7z_header_info {
-	uint64_t		 dataIndex;
-
 	unsigned char		*emptyStreamBools;
 	unsigned char		*emptyFileBools;
 	unsigned char		*antiBools;
@@ -33322,8 +33989,8 @@ struct _7zip_entry {
 #if defined(_WIN32) && !defined(__CYGWIN__) && defined(_DEBUG)
 	const wchar_t		*wname;
 #endif
-	uint32_t		 folderIndex;
-	uint32_t		 ssIndex;
+	size_t			 folderIndex;
+	size_t			 ssIndex;
 	unsigned		 flg;
 #define MTIME_IS_SET	(1<<0)
 #define ATIME_IS_SET	(1<<1)
@@ -33347,23 +34014,23 @@ struct _7zip {
 
 	int			 header_is_being_read;
 	int			 header_is_encoded;
-	uint64_t		 header_bytes_remaining;
-	unsigned long		 header_crc32;
+	int64_t			 header_bytes_remaining;
+	uint32_t		 header_crc32;
 
-	uint64_t		 header_offset;
+	int64_t			 header_offset;
 
-	uint64_t		 seek_base;
+	int64_t			 seek_base;
 
 	size_t			 entries_remaining;
-	uint64_t		 numFiles;
+	size_t			 numFiles;
 	struct _7zip_entry	*entries;
 	struct _7zip_entry	*entry;
 	unsigned char		*entry_names;
 
 	int64_t			 entry_offset;
-	uint64_t		 entry_bytes_remaining;
+	int64_t			 entry_bytes_remaining;
 
-	unsigned long		 entry_crc32;
+	uint32_t		 entry_crc32;
 
 	char			 end_of_entry;
 
@@ -33375,15 +34042,15 @@ struct _7zip {
 
 	int64_t			 stream_offset;
 
-	unsigned		 folder_index;
-	uint64_t		 folder_outbytes_remaining;
-	unsigned		 pack_stream_index;
-	unsigned		 pack_stream_remaining;
-	uint64_t		 pack_stream_inbytes_remaining;
-	size_t			 pack_stream_bytes_unconsumed;
+	size_t			 folder_index;
+	int64_t			 folder_outbytes_remaining;
+	size_t			 pack_stream_index;
+	size_t			 pack_stream_remaining;
+	int64_t			 pack_stream_inbytes_remaining;
+	int64_t			 pack_stream_bytes_unconsumed;
 
-	unsigned long		 codec;
-	unsigned long		 codec2;
+	int64_t			 codec;
+	int64_t			 codec2;
 
 #ifdef HAVE_LZMA_H
 	lzma_stream		 lzstream;
@@ -33421,13 +34088,18 @@ struct _7zip {
 
 	uint32_t		 bcj_state;
 	size_t			 odd_bcj_size;
-	unsigned char		 odd_bcj[4];
+
+	unsigned char		 odd_bcj[16];
 
 	size_t			 bcj_prevPosT;
 	uint32_t		 bcj_prevMask;
 	uint32_t		 bcj_ip;
 
-	size_t			 main_stream_bytes_remaining;
+	unsigned		 delta_dist;
+	uint8_t			 delta_pos;
+	uint8_t			 delta_history[256];
+
+	int64_t			 main_stream_bytes_remaining;
 	unsigned char		*sub_stream_buff[3];
 	size_t			 sub_stream_size[3];
 	size_t			 sub_stream_bytes_remaining[3];
@@ -33444,36 +34116,20 @@ struct _7zip {
 	uint8_t			 bcj2_prevByte;
 	uint32_t		 bcj2_range;
 	uint32_t		 bcj2_code;
-	uint64_t		 bcj2_outPos;
+	size_t			 bcj2_outPos;
 
 	struct archive_string_conv *sconv;
-
-	char			 format_name[64];
 
 	int			 has_encrypted_entries;
 };
 
-#define UMAX_ENTRY	ARCHIVE_LITERAL_ULL(100000000)
+#define UMAX_ENTRY	ARCHIVE_LITERAL_LL(100000000)
 
-static int
-files_info_numfiles_is_sane(const struct _7zip *zip)
-{
-	uint64_t empty_stream_map_bytes;
+#define MAX_READ	16 * 1024 * 1024
 
-	if (zip->numFiles > UMAX_ENTRY)
-		return (0);
-	if (zip->numFiles > SIZE_MAX / sizeof(*zip->entries))
-		return (0);
-
-	if (zip->numFiles <= zip->si.ss.unpack_streams)
-		return (1);
-
-	empty_stream_map_bytes = (zip->numFiles + 7) / 8;
-	return (empty_stream_map_bytes <= zip->header_bytes_remaining);
-}
-
+static size_t	align_size(size_t);
 static int	archive_read_format_7zip_has_encrypted_entries(struct archive_read *);
-static int	archive_read_support_format_7zip_capabilities(struct archive_read *a);
+static int	archive_read_support_format_7zip_capabilities(struct archive_read *);
 static int	archive_read_format_7zip_bid(struct archive_read *, int);
 static int	archive_read_format_7zip_cleanup(struct archive_read *);
 static int	archive_read_format_7zip_read_data(struct archive_read *,
@@ -33481,14 +34137,15 @@ static int	archive_read_format_7zip_read_data(struct archive_read *,
 static int	archive_read_format_7zip_read_data_skip(struct archive_read *);
 static int	archive_read_format_7zip_read_header(struct archive_read *,
 		    struct archive_entry *);
-static int	check_7zip_header_in_sfx(const unsigned char *);
-static int	decode_codec_id(const unsigned char *, size_t, uint64_t *);
+static size_t	check_7zip_header_in_sfx(const unsigned char *);
+static int	decode_codec_id(const unsigned char *, size_t, int64_t *);
 static int	decode_encoded_header_info(struct archive_read *,
 		    struct _7z_stream_info *);
 static int	decompress(struct archive_read *, struct _7zip *,
 		    void *, size_t *, const void *, size_t *);
 static ssize_t	extract_pack_stream(struct archive_read *, size_t);
-static uint64_t folder_uncompressed_size(struct _7z_folder *);
+static int	files_info_numfiles_is_sane(const struct _7zip *);
+static int64_t	folder_uncompressed_size(struct _7z_folder *);
 static void	free_CodersInfo(struct _7z_coders_info *);
 static void	free_Digest(struct _7z_digests *);
 static void	free_Folder(struct _7z_folder *);
@@ -33499,10 +34156,11 @@ static void	free_SubStreamsInfo(struct _7z_substream_info *);
 static int	free_decompression(struct archive_read *, struct _7zip *);
 static ssize_t	get_uncompressed_data(struct archive_read *, const void **,
 		    size_t, size_t);
-static const unsigned char * header_bytes(struct archive_read *, size_t);
+static const unsigned char *header_bytes(struct archive_read *, size_t);
 static int	init_decompression(struct archive_read *, struct _7zip *,
 		    const struct _7z_coder *, const struct _7z_coder *);
-static int	parse_7zip_uint64(struct archive_read *, uint64_t *);
+static int	parse_7zip_size(struct archive_read *, size_t *);
+static int	parse_7zip_int64(struct archive_read *, int64_t *);
 static int	read_Bools(struct archive_read *, unsigned char *, size_t);
 static int	read_CodersInfo(struct archive_read *,
 		    struct _7z_coders_info *);
@@ -33516,13 +34174,12 @@ static int	read_StreamsInfo(struct archive_read *,
 		    struct _7z_stream_info *);
 static int	read_SubStreamsInfo(struct archive_read *,
 		    struct _7z_substream_info *, struct _7z_folder *, size_t);
-static int	read_Times(struct archive_read *, struct _7z_header_info *,
-		    int);
-static void	read_consume(struct archive_read *);
+static int	read_Times(struct archive_read *, int);
+static int	read_consume(struct archive_read *);
 static ssize_t	read_stream(struct archive_read *, const void **, size_t,
 		    size_t);
 static int	seek_pack(struct archive_read *);
-static int64_t	skip_stream(struct archive_read *, size_t);
+static int	skip_stream(struct archive_read *, int64_t);
 static int	get_data_offset(struct archive_read *, int64_t *, int);
 static int	get_pe_sfx_offset(struct archive_read *, int64_t *);
 static int	get_elf_sfx_offset(struct archive_read *, int64_t *, int);
@@ -33534,10 +34191,17 @@ static void	x86_Init(struct _7zip *);
 static size_t	x86_Convert(struct _7zip *, uint8_t *, size_t);
 static void	arm_Init(struct _7zip *);
 static size_t	arm_Convert(struct _7zip *, uint8_t *, size_t);
+static void	armthumb_Init(struct _7zip *);
+static size_t	armthumb_Convert(struct _7zip *, uint8_t *, size_t);
 static size_t	arm64_Convert(struct _7zip *, uint8_t *, size_t);
-static ssize_t		Bcj2_Decode(struct _7zip *, uint8_t *, size_t);
+static ssize_t	Bcj2_Decode(struct _7zip *, uint8_t *, size_t);
 static size_t	sparc_Convert(struct _7zip *, uint8_t *, size_t);
 static size_t	powerpc_Convert(struct _7zip *, uint8_t *, size_t);
+static size_t	riscv_Convert(struct _7zip *, uint8_t *, size_t);
+static size_t	ia64_Convert(struct _7zip *, uint8_t *, size_t);
+static void	delta_Init(struct _7zip *, unsigned);
+static void	delta_Decode(struct _7zip *, uint8_t *, size_t);
+static size_t	bcj_lookahead(int64_t);
 static int64_t	seek_compat(struct archive_read *, int64_t, int, int);
 
 int
@@ -33552,8 +34216,7 @@ archive_read_support_format_7zip(struct archive *_a)
 
 	zip = calloc(1, sizeof(*zip));
 	if (zip == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate 7zip data");
+		archive_set_error(_a, ENOMEM, "Can't allocate 7zip data");
 		return (ARCHIVE_FATAL);
 	}
 
@@ -33574,11 +34237,11 @@ archive_read_support_format_7zip(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(zip);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
-archive_read_support_format_7zip_capabilities(struct archive_read * a)
+archive_read_support_format_7zip_capabilities(struct archive_read *a)
 {
 	(void)a;
 	return (ARCHIVE_READ_FORMAT_CAPS_ENCRYPT_DATA |
@@ -33586,10 +34249,10 @@ archive_read_support_format_7zip_capabilities(struct archive_read * a)
 }
 
 static int
-archive_read_format_7zip_has_encrypted_entries(struct archive_read *_a)
+archive_read_format_7zip_has_encrypted_entries(struct archive_read *a)
 {
-	if (_a && _a->format) {
-		struct _7zip * zip = (struct _7zip *)_a->format->data;
+	if (a && a->format) {
+		struct _7zip *zip = a->format->data;
 		if (zip) {
 			return zip->has_encrypted_entries;
 		}
@@ -33600,24 +34263,24 @@ archive_read_format_7zip_has_encrypted_entries(struct archive_read *_a)
 static int
 get_data_offset(struct archive_read *a, int64_t *data_offset, int compat)
 {
-	const unsigned char *p;
+	const unsigned char *h;
 	int64_t offset, sfx_offset;
 	int r, window;
 
-	if ((p = __archive_read_ahead(a, 6, NULL)) == NULL) {
+	if ((h = __archive_read_ahead(a, 6, NULL)) == NULL) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated 7-Zip file body");
 		return (ARCHIVE_FATAL);
 	}
 
-	if (memcmp(p, _7ZIP_SIGNATURE, 6) == 0) {
+	if (memcmp(h, _7ZIP_SIGNATURE, 6) == 0) {
 		*data_offset = 0;
 		return (ARCHIVE_OK);
 	}
 
-	if ((p[0] == 'M' && p[1] == 'Z'))
+	if ((h[0] == 'M' && h[1] == 'Z'))
 		r = get_pe_sfx_offset(a, &sfx_offset);
-	else if (memcmp(p, "\x7F\x45LF", 4) == 0)
+	else if (memcmp(h, "\x7F\x45LF", 4) == 0)
 		r = get_elf_sfx_offset(a, &sfx_offset, compat);
 	else
 		r = ARCHIVE_FATAL;
@@ -33626,27 +34289,29 @@ get_data_offset(struct archive_read *a, int64_t *data_offset, int compat)
 
 	offset = sfx_offset;
 	window = 4096;
-	while (offset + window <= (sfx_offset + SFX_MAX_OFFSET)) {
+#define SFX_MAX_READAHEAD	(sfx_offset + SFX_MAX_OFFSET)
+	while (offset + window <= SFX_MAX_READAHEAD) {
 		ssize_t bytes_avail;
-		const unsigned char *buff = __archive_read_ahead(a,
-				offset + window, &bytes_avail);
-		if (buff == NULL) {
 
-			window >>= 1;
-			if (window < 0x40)
-				goto fail;
-			continue;
+		h = __archive_read_ahead(a, offset + window, &bytes_avail);
+		if (h == NULL) {
+			if (bytes_avail >= offset + 32) {
+
+				window = bytes_avail - offset;
+				continue;
+			}
+			goto fail;
 		}
-		p = buff + offset;
-		while (p + 32 < buff + bytes_avail) {
-			int step = check_7zip_header_in_sfx(p);
+		if (bytes_avail > SFX_MAX_READAHEAD)
+			bytes_avail = SFX_MAX_READAHEAD;
+		while (offset <= bytes_avail - 32) {
+			size_t step = check_7zip_header_in_sfx(h + offset);
 			if (step == 0) {
-				*data_offset = p - buff;
+				*data_offset = offset;
 				return (ARCHIVE_OK);
 			}
-			p += step;
+			offset += step;
 		}
-		offset = p - buff;
 	}
 fail:
 	archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -33659,7 +34324,7 @@ archive_read_format_7zip_bid(struct archive_read *a, int best_bid)
 {
 	int64_t data_offset;
 
-	if (best_bid > 32)
+	if (best_bid > 48)
 		return (-1);
 
 	if (get_data_offset(a, &data_offset, 0) < 0)
@@ -33668,7 +34333,7 @@ archive_read_format_7zip_bid(struct archive_read *a, int best_bid)
 	return (48);
 }
 
-static int
+static size_t
 check_7zip_header_in_sfx(const unsigned char *p)
 {
 	switch (p[5]) {
@@ -33676,7 +34341,7 @@ check_7zip_header_in_sfx(const unsigned char *p)
 		if (memcmp(p, _7ZIP_SIGNATURE, 6) != 0)
 			return (6);
 
-		if (crc32(0, p + 12, 20) != archive_le32dec(p + 8))
+		if (__archive_crc32(0, p + 12, 20) != archive_le32dec(p + 8))
 			return (6);
 
 		return (0);
@@ -33807,7 +34472,7 @@ get_elf_sfx_offset(struct archive_read *a, int64_t *sfx_offset, int compat)
 			e_shentsize = (*dec16)(h + 0x3A);
 			e_shnum = (*dec16)(h + 0x3C);
 			e_shstrndx = (*dec16)(h + 0x3E);
-			if (e_shnum < e_shstrndx || e_shentsize < 0x28)
+			if (e_shnum <= e_shstrndx || e_shentsize < 0x28)
 				break;
 
 		} else {
@@ -33815,7 +34480,7 @@ get_elf_sfx_offset(struct archive_read *a, int64_t *sfx_offset, int compat)
 			e_shentsize = (*dec16)(h + 0x2E);
 			e_shnum = (*dec16)(h + 0x30);
 			e_shstrndx = (*dec16)(h + 0x32);
-			if (e_shnum < e_shstrndx || e_shentsize < 0x18)
+			if (e_shnum <= e_shstrndx || e_shentsize < 0x18)
 				break;
 		}
 
@@ -33863,7 +34528,7 @@ get_elf_sfx_offset(struct archive_read *a, int64_t *sfx_offset, int compat)
 			return (ARCHIVE_FATAL);
 		}
 		size_t data_sym_offset = strtab_size;
-		for (size_t offset = 0; offset < strtab_size - 6; offset++) {
+		for (size_t offset = 0; offset + 6 <= strtab_size; offset++) {
 			if (memcmp(h + offset, ".data\00", 6) == 0) {
 				data_sym_offset = offset;
 				break;
@@ -33916,19 +34581,17 @@ static int
 archive_read_format_7zip_read_header(struct archive_read *a,
 	struct archive_entry *entry)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	struct _7zip_entry *zip_entry;
 	int r, ret = ARCHIVE_OK;
 	struct _7z_folder *folder = 0;
-	uint64_t fidx = 0;
 
 	if (zip->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
 		zip->has_encrypted_entries = 0;
 	}
 
 	a->archive.archive_format = ARCHIVE_FORMAT_7ZIP;
-	if (a->archive.archive_format_name == NULL)
-		a->archive.archive_format_name = "7-Zip";
+	a->archive.archive_format_name = "7-Zip";
 
 	if (zip->entries == NULL) {
 		struct _7z_header_info header;
@@ -33938,20 +34601,20 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 		free_Header(&header);
 		if (r != ARCHIVE_OK)
 			return (r);
-		zip->entries_remaining = (size_t)zip->numFiles;
+		zip->entries_remaining = zip->numFiles;
 		zip->entry = zip->entries;
 	} else {
 		++zip->entry;
 	}
 	zip_entry = zip->entry;
 
-	if (zip->entries_remaining <= 0 || zip_entry == NULL)
+	if (zip->entries_remaining == 0 || zip_entry == NULL)
 		return ARCHIVE_EOF;
 	--zip->entries_remaining;
 
 	zip->entry_offset = 0;
 	zip->end_of_entry = 0;
-	zip->entry_crc32 = crc32(0, NULL, 0);
+	zip->entry_crc32 = 0;
 
 	if (zip->sconv == NULL) {
 		zip->sconv = archive_string_conversion_from_charset(
@@ -33960,9 +34623,11 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 			return (ARCHIVE_FATAL);
 	}
 
-	if (zip_entry && zip_entry->folderIndex < zip->si.ci.numFolders) {
+	if (zip_entry->folderIndex < zip->si.ci.numFolders) {
+		size_t fidx = 0;
+
 		folder = &(zip->si.ci.folders[zip_entry->folderIndex]);
-		for (fidx=0; folder && fidx<folder->numCoders; fidx++) {
+		for (fidx = 0; fidx < folder->numCoders; fidx++) {
 			switch(folder->coders[fidx].codec) {
 				case _7Z_CRYPTO_MAIN_ZIP:
 				case _7Z_CRYPTO_RAR_29:
@@ -33975,11 +34640,10 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 		}
 	}
 
-	if (zip->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
-		zip->has_encrypted_entries = 0;
-	}
+	if (zip_entry->utf16name == NULL) {
 
-	if (archive_entry_copy_pathname_l(entry,
+		archive_entry_set_pathname(entry, "data");
+	} else if (archive_entry_copy_pathname_l(entry,
 	    (const char *)zip_entry->utf16name,
 	    zip_entry->name_len, zip->sconv) != 0) {
 		if (errno == ENOMEM) {
@@ -34005,7 +34669,7 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 	if (zip_entry->flg & ATIME_IS_SET)
 		archive_entry_set_atime(entry, zip_entry->atime,
 		    zip_entry->atime_ns);
-	if (zip_entry->ssIndex != (uint32_t)-1) {
+	if (zip_entry->ssIndex != (size_t)-1) {
 		zip->entry_bytes_remaining =
 		    zip->si.ss.unpackSizes[zip_entry->ssIndex];
 		archive_entry_set_size(entry, zip->entry_bytes_remaining);
@@ -34018,8 +34682,8 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 
 	if (zip_entry->attr & supported_attrs) {
 		char buf[sizeof(",rdonly,hidden,system")];
-		char *fflags[3] = { "", "", "" };
-		char **flag = fflags;
+		const char *fflags[3] = { "", "", "" };
+		const char **flag = fflags;
 
 		if (zip_entry->attr & FILE_ATTRIBUTE_READONLY)
 			*flag++ = ",rdonly";
@@ -34093,9 +34757,6 @@ archive_read_format_7zip_read_header(struct archive_read *a,
 		archive_entry_set_size(entry, 0);
 	}
 
-	snprintf(zip->format_name, sizeof(zip->format_name), "7-Zip");
-	a->archive.archive_format_name = zip->format_name;
-
 	return (ret);
 }
 
@@ -34103,11 +34764,9 @@ static int
 archive_read_format_7zip_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct _7zip *zip;
+	struct _7zip *zip = a->format->data;
 	ssize_t bytes;
 	int ret = ARCHIVE_OK;
-
-	zip = (struct _7zip *)(a->format->data);
 
 	if (zip->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
 		zip->has_encrypted_entries = 0;
@@ -34123,8 +34782,8 @@ archive_read_format_7zip_read_data(struct archive_read *a,
 	if (zip->end_of_entry)
 		return (ARCHIVE_EOF);
 
-	size_t bytes_to_read = 16 * 1024 * 1024;
-	if ((uint64_t)bytes_to_read > zip->entry_bytes_remaining) {
+	size_t bytes_to_read = MAX_READ;
+	if ((int64_t)bytes_to_read > zip->entry_bytes_remaining) {
 		bytes_to_read = (size_t)zip->entry_bytes_remaining;
 	}
 	bytes = read_stream(a, buff, bytes_to_read, 0);
@@ -34141,8 +34800,8 @@ archive_read_format_7zip_read_data(struct archive_read *a,
 		zip->end_of_entry = 1;
 
 	if ((zip->entry->flg & CRC32_IS_SET) && bytes)
-		zip->entry_crc32 = crc32(zip->entry_crc32, *buff,
-		    (unsigned)bytes);
+		zip->entry_crc32 = __archive_crc32(zip->entry_crc32, *buff,
+		    bytes);
 
 	if (zip->end_of_entry) {
 
@@ -34150,10 +34809,9 @@ archive_read_format_7zip_read_data(struct archive_read *a,
 			zip->si.ss.digests[zip->entry->ssIndex] !=
 		    zip->entry_crc32) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-			    "7-Zip bad CRC: 0x%lx should be 0x%lx",
-			    (unsigned long)zip->entry_crc32,
-			    (unsigned long)zip->si.ss.digests[
-			    		zip->entry->ssIndex]);
+			    "7-Zip bad CRC: 0x%x should be 0x%x",
+			    zip->entry_crc32,
+			    zip->si.ss.digests[zip->entry->ssIndex]);
 			ret = ARCHIVE_WARN;
 		}
 	}
@@ -34168,10 +34826,8 @@ archive_read_format_7zip_read_data(struct archive_read *a,
 static int
 archive_read_format_7zip_read_data_skip(struct archive_read *a)
 {
-	struct _7zip *zip;
-	int64_t bytes_skipped;
-
-	zip = (struct _7zip *)(a->format->data);
+	struct _7zip *zip = a->format->data;
+	int r;
 
 	if (zip->pack_stream_bytes_unconsumed)
 		read_consume(a);
@@ -34179,9 +34835,9 @@ archive_read_format_7zip_read_data_skip(struct archive_read *a)
 	if (zip->end_of_entry)
 		return (ARCHIVE_OK);
 
-	bytes_skipped = skip_stream(a, (size_t)zip->entry_bytes_remaining);
-	if (bytes_skipped < 0)
-		return ((int)bytes_skipped);
+	r = skip_stream(a, zip->entry_bytes_remaining);
+	if (r < 0)
+		return (r);
 	zip->entry_bytes_remaining = 0;
 
 	zip->end_of_entry = 1;
@@ -34191,9 +34847,8 @@ archive_read_format_7zip_read_data_skip(struct archive_read *a)
 static int
 archive_read_format_7zip_cleanup(struct archive_read *a)
 {
-	struct _7zip *zip;
+	struct _7zip *zip = a->format->data;
 
-	zip = (struct _7zip *)(a->format->data);
 	free_StreamsInfo(&(zip->si));
 	free(zip->entries);
 	free(zip->entry_names);
@@ -34204,20 +34859,27 @@ archive_read_format_7zip_cleanup(struct archive_read *a)
 	free(zip->sub_stream_buff[2]);
 	free(zip->tmp_stream_buff);
 	free(zip);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
-static void
+static int
 read_consume(struct archive_read *a)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 
 	if (zip->pack_stream_bytes_unconsumed) {
-		__archive_read_consume(a, zip->pack_stream_bytes_unconsumed);
+		int64_t r;
+
+		if ((r = __archive_read_consume(a,
+		    zip->pack_stream_bytes_unconsumed)) < 0)
+			return ((int)r);
+
 		zip->stream_offset += zip->pack_stream_bytes_unconsumed;
 		zip->pack_stream_bytes_unconsumed = 0;
 	}
+
+	return (ARCHIVE_OK);
 }
 
 #ifdef HAVE_LZMA_H
@@ -34266,22 +34928,19 @@ set_error(struct archive_read *a, int ret)
 		break;
 	}
 }
-
 #endif
 
 static int
-decode_codec_id(const unsigned char *codecId, size_t id_size, uint64_t *id)
+decode_codec_id(const unsigned char *codecId, size_t id_size, int64_t *id)
 {
-	unsigned i;
-	uint64_t v = 0;
+	size_t i;
 
+	*id = 0;
 	for (i = 0; i < id_size; i++) {
-		if (v > (uint64_t)INT64_MAX / 256)
+		if (archive_ckd_mul_i64(id, *id, 256) ||
+		    archive_ckd_add_i64(id, *id, codecId[i]))
 			return (-1);
-		v <<= 8;
-		v += codecId[i];
 	}
-	*id = v;
 	return (0);
 }
 
@@ -34289,12 +34948,21 @@ static Byte
 ppmd_read(void *p)
 {
 	struct archive_read *a = ((IByteIn*)p)->a;
-	struct _7zip *zip = (struct _7zip *)(a->format->data);
+	struct _7zip *zip = a->format->data;
 	Byte b;
 
 	if (zip->ppstream.avail_in == 0) {
 
-		const uint8_t* data = __archive_read_ahead(a,
+		if (zip->pack_stream_inbytes_remaining <= 0 ||
+		    zip->ppstream.stream_in >=
+		    (uint64_t)zip->pack_stream_inbytes_remaining) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated 7z file data");
+			zip->ppstream.overconsumed = 1;
+			return (0);
+		}
+		const uint8_t *data = __archive_read_ahead(a,
 		    zip->ppstream.stream_in + 1, NULL);
 		if (data == NULL) {
 			archive_set_error(&a->archive,
@@ -34331,14 +34999,25 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 			if (coder2->codec != _7Z_X86 &&
 			    coder2->codec != _7Z_X86_BCJ2 &&
 			    coder2->codec != _7Z_ARM &&
+			    coder2->codec != _7Z_ARMTHUMB &&
 			    coder2->codec != _7Z_ARM64 &&
+			    coder2->codec != _7Z_IA64 &&
 			    coder2->codec != _7Z_POWERPC &&
-			    coder2->codec != _7Z_SPARC) {
+			    coder2->codec != _7Z_RISCV &&
+			    coder2->codec != _7Z_SPARC &&
+			    coder2->codec != _7Z_DELTA) {
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_MISC,
 				    "Unsupported filter %jx for %jx",
 				    (uintmax_t)coder2->codec,
 				    (uintmax_t)coder1->codec);
+				return (ARCHIVE_FAILED);
+			}
+			if (coder2->codec == _7Z_DELTA &&
+			    coder2->propertiesSize != 1) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_MISC,
+				    "Invalid Delta parameter");
 				return (ARCHIVE_FAILED);
 			}
 			zip->codec2 = coder2->codec;
@@ -34347,6 +35026,16 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 				x86_Init(zip);
 			else if (coder2->codec == _7Z_ARM)
 				arm_Init(zip);
+			else if (coder2->codec == _7Z_ARMTHUMB)
+				armthumb_Init(zip);
+			else if (coder2->codec == _7Z_ARM64 ||
+			    coder2->codec == _7Z_IA64 ||
+			    coder2->codec == _7Z_POWERPC ||
+			    coder2->codec == _7Z_RISCV ||
+			    coder2->codec == _7Z_SPARC)
+				zip->bcj_ip = 0;
+			else if (coder2->codec == _7Z_DELTA)
+				delta_Init(zip, coder2->properties[0] + 1);
 		}
 		break;
 	default:
@@ -34359,13 +35048,6 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 
 	case _7Z_LZMA: case _7Z_LZMA2:
 #ifdef HAVE_LZMA_H
-#if LZMA_VERSION_MAJOR >= 5
-
-#define LZMA_MEMLIMIT   UINT64_MAX
-#else
-
-#define LZMA_MEMLIMIT   (1U << 30)
-#endif
 	{
 		lzma_options_delta delta_opt;
 		lzma_filter filters[LZMA_FILTERS_MAX], *ff;
@@ -34380,72 +35062,83 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 			zip->codec2 = coder2->codec;
 
 			filters[fi].options = NULL;
-			switch (zip->codec2) {
-			case _7Z_X86:
-				if (zip->codec == _7Z_LZMA2) {
+
+			if (zip->codec != _7Z_LZMA2 &&
+			    bcj_lookahead(zip->codec2) != 0) {
+
+				if (zip->codec2 == _7Z_X86)
+					x86_Init(zip);
+				else if (zip->codec2 == _7Z_ARM)
+					arm_Init(zip);
+				else if (zip->codec2 == _7Z_ARMTHUMB)
+					armthumb_Init(zip);
+				else
+					zip->bcj_ip = 0;
+			} else {
+				switch (zip->codec2) {
+				case _7Z_X86:
 					filters[fi].id = LZMA_FILTER_X86;
 					fi++;
-				} else
+					break;
+				case _7Z_X86_BCJ2:
 
-					x86_Init(zip);
-				break;
-			case _7Z_X86_BCJ2:
+					zip->bcj_state = 0;
+					break;
+				case _7Z_DELTA:
+					if (coder2->propertiesSize != 1) {
+						archive_set_error(&a->archive,
+						    ARCHIVE_ERRNO_MISC,
+						    "Invalid Delta parameter");
+						return (ARCHIVE_FAILED);
+					}
+					filters[fi].id = LZMA_FILTER_DELTA;
+					memset(&delta_opt, 0, sizeof(delta_opt));
+					delta_opt.type = LZMA_DELTA_TYPE_BYTE;
+					delta_opt.dist =
+					    coder2->properties[0] + 1;
+					filters[fi].options = &delta_opt;
+					fi++;
+					break;
 
-				zip->bcj_state = 0;
-				break;
-			case _7Z_DELTA:
-				if (coder2->propertiesSize != 1) {
-					archive_set_error(&a->archive,
-					    ARCHIVE_ERRNO_MISC,
-					    "Invalid Delta parameter");
-					return (ARCHIVE_FAILED);
-				}
-				filters[fi].id = LZMA_FILTER_DELTA;
-				memset(&delta_opt, 0, sizeof(delta_opt));
-				delta_opt.type = LZMA_DELTA_TYPE_BYTE;
-				delta_opt.dist =
-				    (uint32_t)coder2->properties[0] + 1;
-				filters[fi].options = &delta_opt;
-				fi++;
-				break;
-
-			case _7Z_POWERPC:
-				filters[fi].id = LZMA_FILTER_POWERPC;
-				fi++;
-				break;
-			case _7Z_IA64:
-				filters[fi].id = LZMA_FILTER_IA64;
-				fi++;
-				break;
-			case _7Z_ARM:
-				filters[fi].id = LZMA_FILTER_ARM;
-				fi++;
-				break;
-			case _7Z_ARMTHUMB:
-				filters[fi].id = LZMA_FILTER_ARMTHUMB;
-				fi++;
-				break;
+				case _7Z_POWERPC:
+					filters[fi].id = LZMA_FILTER_POWERPC;
+					fi++;
+					break;
+				case _7Z_IA64:
+					filters[fi].id = LZMA_FILTER_IA64;
+					fi++;
+					break;
+				case _7Z_ARM:
+					filters[fi].id = LZMA_FILTER_ARM;
+					fi++;
+					break;
+				case _7Z_ARMTHUMB:
+					filters[fi].id = LZMA_FILTER_ARMTHUMB;
+					fi++;
+					break;
 #ifdef LZMA_FILTER_ARM64
-			case _7Z_ARM64:
-				filters[fi].id = LZMA_FILTER_ARM64;
-				fi++;
-				break;
+				case _7Z_ARM64:
+					filters[fi].id = LZMA_FILTER_ARM64;
+					fi++;
+					break;
 #endif
 #ifdef LZMA_FILTER_RISCV
-			case _7Z_RISCV:
-				filters[fi].id = LZMA_FILTER_RISCV;
-				fi++;
-				break;
+				case _7Z_RISCV:
+					filters[fi].id = LZMA_FILTER_RISCV;
+					fi++;
+					break;
 #endif
-			case _7Z_SPARC:
-				filters[fi].id = LZMA_FILTER_SPARC;
-				fi++;
-				break;
-			default:
-				archive_set_error(&a->archive,
-				    ARCHIVE_ERRNO_MISC,
-				    "Unexpected codec ID: %lX", zip->codec2);
-				return (ARCHIVE_FAILED);
+				case _7Z_SPARC:
+					filters[fi].id = LZMA_FILTER_SPARC;
+					fi++;
+					break;
+				default:
+					archive_set_error(&a->archive,
+					    ARCHIVE_ERRNO_MISC,
+					    "Unexpected codec ID: %jX",
+					    (uintmax_t)zip->codec2);
+					return (ARCHIVE_FAILED);
+				}
 			}
 		}
 
@@ -34456,9 +35149,17 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 		filters[fi].options = NULL;
 		ff = &filters[fi];
 		r = lzma_properties_decode(&filters[fi], NULL,
-		    coder1->properties, (size_t)coder1->propertiesSize);
+		    coder1->properties, coder1->propertiesSize);
 		if (r != LZMA_OK) {
 			set_error(a, r);
+			return (ARCHIVE_FAILED);
+		}
+
+		if (((lzma_options_lzma *)ff->options)->dict_size >
+		    (uint32_t)1 << 30) {
+			free(ff->options);
+			archive_set_error(&a->archive, ENOMEM,
+			    "LZMA dictionary size exceeds limit");
 			return (ARCHIVE_FAILED);
 		}
 		fi++;
@@ -34583,6 +35284,12 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 			    "Malformed PPMd parameter");
 			return (ARCHIVE_FAILED);
 		}
+
+		if (msize > MAX_DECODER_SIZE) {
+			archive_set_error(&a->archive, ENOMEM,
+			    "PPMd dictionary exceeds decoder memory limit");
+			return (ARCHIVE_FATAL);
+		}
 		__archive_ppmd7_functions.Ppmd7_Construct(&zip->ppmd7_context);
 		r = __archive_ppmd7_functions.Ppmd7_Alloc(
 			&zip->ppmd7_context, msize);
@@ -34611,7 +35318,7 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 	case _7Z_SPARC:
 	case _7Z_DELTA:
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-		    "Unexpected codec ID: %lX", zip->codec);
+		    "Unexpected codec ID: %jX", (uintmax_t)zip->codec);
 		return (ARCHIVE_FAILED);
 	case _7Z_CRYPTO_MAIN_ZIP:
 	case _7Z_CRYPTO_RAR_29:
@@ -34622,11 +35329,12 @@ init_decompression(struct archive_read *a, struct _7zip *zip,
 			zip->has_encrypted_entries = 1;
 		}
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-		    "Crypto codec not supported yet (ID: 0x%lX)", zip->codec);
+		    "Crypto codec not supported yet (ID: 0x%jX)",
+		    (uintmax_t)zip->codec);
 		return (ARCHIVE_FAILED);
 	default:
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-		    "Unknown codec ID: %lX", zip->codec);
+		    "Unknown codec ID: %jX", (uintmax_t)zip->codec);
 		return (ARCHIVE_FAILED);
 	}
 
@@ -34643,6 +35351,7 @@ decompress(struct archive_read *a, struct _7zip *zip,
 	size_t t_avail_in, t_avail_out;
 	uint8_t *bcj2_next_out;
 	size_t bcj2_avail_out;
+	size_t odd_bcj_out = 0;
 	int r, ret = ARCHIVE_OK;
 
 	t_avail_in = o_avail_in = *used;
@@ -34650,10 +35359,12 @@ decompress(struct archive_read *a, struct _7zip *zip,
 	t_next_in = b;
 	t_next_out = buff;
 
-	if (zip->codec != _7Z_LZMA2 && zip->codec2 == _7Z_X86) {
+	if (zip->codec != _7Z_LZMA2 && bcj_lookahead(zip->codec2) != 0) {
 		int i;
+		size_t min_out = bcj_lookahead(zip->codec2);
 
-		if (o_avail_in != 0 && t_avail_out < 5 && zip->odd_bcj_size) {
+		if (o_avail_in != 0 && t_avail_out < min_out &&
+		    zip->odd_bcj_size) {
 			*used = 0;
 			*outbytes = 0;
 			return (ret);
@@ -34662,8 +35373,11 @@ decompress(struct archive_read *a, struct _7zip *zip,
 			*t_next_out++ = zip->odd_bcj[i];
 			t_avail_out--;
 			zip->odd_bcj_size--;
+			odd_bcj_out++;
 		}
-		if (o_avail_in == 0 || t_avail_out == 0) {
+
+		if ((o_avail_in == 0 && zip->codec != _7Z_PPMD) ||
+		    t_avail_out == 0) {
 			*used = o_avail_in - t_avail_in;
 			*outbytes = o_avail_out - t_avail_out;
 			if (o_avail_in == 0)
@@ -34708,8 +35422,8 @@ decompress(struct archive_read *a, struct _7zip *zip,
 	switch (zip->codec) {
 	case _7Z_COPY:
 	{
-		size_t bytes =
-		    (t_avail_in > t_avail_out)?t_avail_out:t_avail_in;
+		size_t bytes = (t_avail_in > t_avail_out) ?
+		    t_avail_out : t_avail_in;
 
 		memcpy(t_next_out, t_next_in, bytes);
 		t_avail_in -= bytes;
@@ -34747,10 +35461,14 @@ decompress(struct archive_read *a, struct _7zip *zip,
 #endif
 #if defined(HAVE_BZLIB_H) && defined(BZ_CONFIG_ERROR)
 	case _7Z_BZ2:
+		if (t_avail_in > UINT_MAX)
+			t_avail_in = UINT_MAX;
+		if (t_avail_out > UINT_MAX)
+			t_avail_out = UINT_MAX;
 		zip->bzstream.next_in = (char *)(uintptr_t)t_next_in;
-		zip->bzstream.avail_in = (uint32_t)t_avail_in;
+		zip->bzstream.avail_in = (unsigned int)t_avail_in;
 		zip->bzstream.next_out = (char *)(uintptr_t)t_next_out;
-		zip->bzstream.avail_out = (uint32_t)t_avail_out;
+		zip->bzstream.avail_out = (unsigned int)t_avail_out;
 		r = BZ2_bzDecompress(&(zip->bzstream));
 		switch (r) {
 		case BZ_STREAM_END:
@@ -34780,6 +35498,10 @@ decompress(struct archive_read *a, struct _7zip *zip,
 #endif
 #ifdef HAVE_ZLIB_H
 	case _7Z_DEFLATE:
+		if (t_avail_in > UINT_MAX)
+			t_avail_in = UINT_MAX;
+		if (t_avail_out > UINT_MAX)
+			t_avail_out = UINT_MAX;
 		zip->stream.next_in = (Bytef *)(uintptr_t)t_next_in;
 		zip->stream.avail_in = (uInt)t_avail_in;
 		zip->stream.next_out = t_next_out;
@@ -34803,12 +35525,17 @@ decompress(struct archive_read *a, struct _7zip *zip,
 #if HAVE_ZSTD_H && HAVE_LIBZSTD
 	case _7Z_ZSTD:
 	{
+
 		ZSTD_inBuffer input = { t_next_in, t_avail_in, 0 };
+
 		ZSTD_outBuffer output = { t_next_out, t_avail_out, 0 };
 
-		size_t const zret = ZSTD_decompressStream(zip->zstd_dstream, &output, &input);
+		size_t const zret = ZSTD_decompressStream(zip->zstd_dstream,
+		    &output, &input);
 		if (ZSTD_isError(zret)) {
-			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Zstd decompression failed: %s", ZSTD_getErrorName(zret));
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Zstd decompression failed: %s",
+			    ZSTD_getErrorName(zret));
 			return ARCHIVE_FAILED;
 		}
 		t_avail_in -= input.pos;
@@ -34818,7 +35545,7 @@ decompress(struct archive_read *a, struct _7zip *zip,
 #endif
 	case _7Z_PPMD:
 	{
-		uint64_t flush_bytes;
+		int64_t flush_bytes;
 
 		if (!zip->ppmd7_valid || zip->ppmd7_stat < 0 ||
 		    t_avail_out <= 0) {
@@ -34852,10 +35579,14 @@ decompress(struct archive_read *a, struct _7zip *zip,
 			zip->ppmd7_stat = 1;
 		}
 
-		if (t_avail_in == 0)
+		if (t_avail_in == 0) {
 
-			flush_bytes = zip->folder_outbytes_remaining;
-		else
+			flush_bytes = zip->folder_outbytes_remaining -
+			    (int64_t)odd_bcj_out;
+
+			if (flush_bytes <= 0)
+				break;
+		} else
 			flush_bytes = 0;
 
 		do {
@@ -34876,7 +35607,7 @@ decompress(struct archive_read *a, struct _7zip *zip,
 			}
 			*zip->ppstream.next_out++ = (unsigned char)sym;
 			zip->ppstream.avail_out--;
-			if (flush_bytes)
+			if (flush_bytes > 0)
 				flush_bytes--;
 		} while (zip->ppstream.avail_out &&
 			(zip->ppstream.avail_in || flush_bytes));
@@ -34893,30 +35624,57 @@ decompress(struct archive_read *a, struct _7zip *zip,
 	if (ret != ARCHIVE_OK && ret != ARCHIVE_EOF)
 		return (ret);
 
-	*used = o_avail_in - t_avail_in;
+	if (zip->codec == _7Z_PPMD)
+		*used = zip->ppstream.stream_in;
+	else
+		*used = o_avail_in - t_avail_in;
 	*outbytes = o_avail_out - t_avail_out;
 
-	if (zip->codec != _7Z_LZMA2) {
-		if (zip->codec2 == _7Z_X86) {
-			size_t l = x86_Convert(zip, buff, *outbytes);
+	if (zip->codec != _7Z_LZMA2 && bcj_lookahead(zip->codec2) != 0) {
+		size_t l;
 
-			zip->odd_bcj_size = *outbytes - l;
-			if (zip->odd_bcj_size > 0 && zip->odd_bcj_size <= 4 &&
-		    	o_avail_in && ret != ARCHIVE_EOF) {
-				memcpy(zip->odd_bcj, ((unsigned char *)buff) + l,
-			    	zip->odd_bcj_size);
-				*outbytes = l;
-			} else
-				zip->odd_bcj_size = 0;
-		} else if (zip->codec2 == _7Z_ARM) {
-			*outbytes = arm_Convert(zip, buff, *outbytes);
-		} else if (zip->codec2 == _7Z_ARM64) {
-			*outbytes = arm64_Convert(zip, buff, *outbytes);
-		} else if (zip->codec2 == _7Z_SPARC) {
-			*outbytes = sparc_Convert(zip, buff, *outbytes);
-		} else if (zip->codec2 == _7Z_POWERPC) {
-			*outbytes = powerpc_Convert(zip, buff, *outbytes);
+		switch (zip->codec2) {
+		case _7Z_X86:
+			l = x86_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_ARM:
+			l = arm_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_ARMTHUMB:
+			l = armthumb_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_ARM64:
+			l = arm64_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_SPARC:
+			l = sparc_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_POWERPC:
+			l = powerpc_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_RISCV:
+			l = riscv_Convert(zip, buff, *outbytes);
+			break;
+		case _7Z_IA64:
+			l = ia64_Convert(zip, buff, *outbytes);
+			break;
+		default:
+
+			archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
+			    "BCJ filter internal error");
+			return (ARCHIVE_FAILED);
 		}
+
+		zip->odd_bcj_size = *outbytes - l;
+		if (zip->odd_bcj_size > 0 &&
+		    zip->odd_bcj_size <= sizeof(zip->odd_bcj) &&
+		    o_avail_in && ret != ARCHIVE_EOF) {
+			memcpy(zip->odd_bcj,
+			    ((unsigned char *)buff) + l,
+			    zip->odd_bcj_size);
+			*outbytes = l;
+		} else
+			zip->odd_bcj_size = 0;
 	}
 
 	if (zip->codec2 == _7Z_X86_BCJ2) {
@@ -34925,7 +35683,7 @@ decompress(struct archive_read *a, struct _7zip *zip,
 		zip->tmp_stream_bytes_avail =
 		    zip->tmp_stream_buff_size - t_avail_out;
 		if (zip->tmp_stream_bytes_avail >
-		      zip->main_stream_bytes_remaining)
+		      (uint64_t)zip->main_stream_bytes_remaining)
 			zip->tmp_stream_bytes_avail =
 			    zip->main_stream_bytes_remaining;
 		zip->tmp_stream_bytes_remaining = zip->tmp_stream_bytes_avail;
@@ -34941,6 +35699,10 @@ decompress(struct archive_read *a, struct _7zip *zip,
 		bcj2_avail_out -= bytes;
 		*outbytes = o_avail_out - bcj2_avail_out;
 	}
+
+	if (zip->codec2 == _7Z_DELTA &&
+	    zip->codec != _7Z_LZMA && zip->codec != _7Z_LZMA2)
+		delta_Decode(zip, buff, *outbytes);
 
 	return (ret);
 }
@@ -34993,8 +35755,21 @@ free_decompression(struct archive_read *a, struct _7zip *zip)
 }
 
 static int
-parse_7zip_uint64(struct archive_read *a, uint64_t *val)
+parse_7zip_size(struct archive_read *a, size_t *val)
 {
+	int64_t v;
+
+	if (parse_7zip_int64(a, &v) < 0 || v > UMAX_ENTRY)
+		return (-1);
+
+	*val = (size_t)v;
+	return (0);
+}
+
+static int
+parse_7zip_int64(struct archive_read *a, int64_t *val)
+{
+	uint64_t v;
 	const unsigned char *p;
 	unsigned char avail, mask;
 	int i;
@@ -35003,18 +35778,21 @@ parse_7zip_uint64(struct archive_read *a, uint64_t *val)
 		return (-1);
 	avail = *p;
 	mask = 0x80;
-	*val = 0;
+	v = 0;
 	for (i = 0; i < 8; i++) {
 		if (avail & mask) {
 			if ((p = header_bytes(a, 1)) == NULL)
 				return (-1);
-			*val |= ((uint64_t)*p) << (8 * i);
+			v |= ((uint64_t)*p) << (8 * i);
 			mask >>= 1;
 			continue;
 		}
-		*val += ((uint64_t)(avail & (mask -1))) << (8 * i);
+		v += ((uint64_t)(avail & (mask - 1))) << (8 * i);
 		break;
 	}
+	if (v > (uint64_t)INT64_MAX)
+		return (-1);
+	*val = (int64_t)v;
 	return (0);
 }
 
@@ -35022,7 +35800,8 @@ static int
 read_Bools(struct archive_read *a, unsigned char *data, size_t num)
 {
 	const unsigned char *p;
-	unsigned i, mask = 0, avail = 0;
+	size_t i;
+	unsigned mask = 0, avail = 0;
 
 	for (i = 0; i < num; i++) {
 		if (mask == 0) {
@@ -35031,7 +35810,7 @@ read_Bools(struct archive_read *a, unsigned char *data, size_t num)
 			avail = *p;
 			mask = 0x80;
 		}
-		data[i] = (avail & mask)?1:0;
+		data[i] = (avail & mask) ? 1 : 0;
 		mask >>= 1;
 	}
 	return (0);
@@ -35048,7 +35827,7 @@ static int
 read_Digests(struct archive_read *a, struct _7z_digests *d, size_t num)
 {
 	const unsigned char *p;
-	unsigned i;
+	size_t i;
 
 	if (num == 0)
 		return (-1);
@@ -35092,19 +35871,18 @@ free_PackInfo(struct _7z_pack_info *pi)
 static int
 read_PackInfo(struct archive_read *a, struct _7z_pack_info *pi)
 {
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
-	unsigned i;
+	size_t i;
 
 	memset(pi, 0, sizeof(*pi));
 
-	if (parse_7zip_uint64(a, &(pi->pos)) < 0)
+	if (parse_7zip_int64(a, &(pi->pos)) < 0)
 		return (-1);
 
-	if (parse_7zip_uint64(a, &(pi->numPackStreams)) < 0)
+	if (parse_7zip_size(a, &(pi->numPackStreams)) < 0)
 		return (-1);
 	if (pi->numPackStreams == 0)
-		return (-1);
-	if (UMAX_ENTRY < pi->numPackStreams)
 		return (-1);
 
 	if ((p = header_bytes(a, 1)) == NULL)
@@ -35114,13 +35892,17 @@ read_PackInfo(struct archive_read *a, struct _7z_pack_info *pi)
 		return (0);
 	if (*p != kSize)
 		return (-1);
-	pi->sizes = calloc((size_t)pi->numPackStreams, sizeof(uint64_t));
-	pi->positions = calloc((size_t)pi->numPackStreams, sizeof(uint64_t));
+
+	if (zip->header_bytes_remaining < 0 ||
+	    pi->numPackStreams > (uint64_t)zip->header_bytes_remaining)
+		return (-1);
+	pi->sizes = calloc(pi->numPackStreams, sizeof(int64_t));
+	pi->positions = calloc(pi->numPackStreams, sizeof(int64_t));
 	if (pi->sizes == NULL || pi->positions == NULL)
 		return (-1);
 
 	for (i = 0; i < pi->numPackStreams; i++) {
-		if (parse_7zip_uint64(a, &(pi->sizes[i])) < 0)
+		if (parse_7zip_int64(a, &(pi->sizes[i])) < 0)
 			return (-1);
 	}
 
@@ -35129,9 +35911,9 @@ read_PackInfo(struct archive_read *a, struct _7z_pack_info *pi)
 	if (*p == kEnd) {
 
 		pi->digest.defineds =
-		    calloc((size_t)pi->numPackStreams, sizeof(*pi->digest.defineds));
+		    calloc(pi->numPackStreams, sizeof(*pi->digest.defineds));
 		pi->digest.digests =
-		    calloc((size_t)pi->numPackStreams, sizeof(*pi->digest.digests));
+		    calloc(pi->numPackStreams, sizeof(*pi->digest.digests));
 		if (pi->digest.defineds == NULL || pi->digest.digests == NULL)
 			return (-1);
 		return (0);
@@ -35140,7 +35922,7 @@ read_PackInfo(struct archive_read *a, struct _7z_pack_info *pi)
 	if (*p != kCRC)
 		return (-1);
 
-	if (read_Digests(a, &(pi->digest), (size_t)pi->numPackStreams) < 0)
+	if (read_Digests(a, &(pi->digest), pi->numPackStreams) < 0)
 		return (-1);
 
 	if ((p = header_bytes(a, 1)) == NULL)
@@ -35153,37 +35935,36 @@ read_PackInfo(struct archive_read *a, struct _7z_pack_info *pi)
 static void
 free_Folder(struct _7z_folder *f)
 {
-	unsigned i;
-
 	if (f->coders) {
+		size_t i;
+
 		for (i = 0; i< f->numCoders; i++) {
 			free(f->coders[i].properties);
 		}
 		free(f->coders);
 	}
 	free(f->bindPairs);
-	free(f->packedStreams);
 	free(f->unPackSize);
 }
 
 static int
 read_Folder(struct archive_read *a, struct _7z_folder *f)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
-	uint64_t numInStreamsTotal = 0;
-	uint64_t numOutStreamsTotal = 0;
-	unsigned i;
+	size_t numInStreamsTotal = 0;
+	size_t numOutStreamsTotal = 0;
+	size_t i;
 
 	memset(f, 0, sizeof(*f));
 
-	if (parse_7zip_uint64(a, &(f->numCoders)) < 0)
+	if (parse_7zip_size(a, &(f->numCoders)) < 0)
 		return (-1);
 	if (f->numCoders > 4)
 
 		return (-1);
 
-	f->coders = calloc((size_t)f->numCoders, sizeof(*f->coders));
+	f->coders = calloc(f->numCoders, sizeof(*f->coders));
 	if (f->coders == NULL)
 		return (-1);
 	for (i = 0; i< f->numCoders; i++) {
@@ -35194,7 +35975,7 @@ read_Folder(struct archive_read *a, struct _7z_folder *f)
 			return (-1);
 
 		codec_size = *p & 0xf;
-		simple = (*p & 0x10)?0:1;
+		simple = (*p & 0x10) ? 0 : 1;
 		attr = *p & 0x20;
 		if (*p & 0x80)
 			return (-1);
@@ -35209,37 +35990,34 @@ read_Folder(struct archive_read *a, struct _7z_folder *f)
 			f->coders[i].numInStreams = 1;
 			f->coders[i].numOutStreams = 1;
 		} else {
-			if (parse_7zip_uint64(
+			if (parse_7zip_size(
 			    a, &(f->coders[i].numInStreams)) < 0)
 				return (-1);
-			if (UMAX_ENTRY < f->coders[i].numInStreams)
-				return (-1);
-			if (parse_7zip_uint64(
+			if (parse_7zip_size(
 			    a, &(f->coders[i].numOutStreams)) < 0)
-				return (-1);
-			if (UMAX_ENTRY < f->coders[i].numOutStreams)
 				return (-1);
 		}
 
 		if (attr) {
-			if (parse_7zip_uint64(
+			if (parse_7zip_size(
 			    a, &(f->coders[i].propertiesSize)) < 0)
 				return (-1);
-			if (UMAX_ENTRY < f->coders[i].propertiesSize)
-				return (-1);
 			if ((p = header_bytes(
-			    a, (size_t)f->coders[i].propertiesSize)) == NULL)
+			    a, f->coders[i].propertiesSize)) == NULL)
 				return (-1);
 			f->coders[i].properties =
-			    malloc((size_t)f->coders[i].propertiesSize);
+			    malloc(f->coders[i].propertiesSize);
 			if (f->coders[i].properties == NULL)
 				return (-1);
 			memcpy(f->coders[i].properties, p,
-			    (size_t)f->coders[i].propertiesSize);
+			    f->coders[i].propertiesSize);
 		}
 
-		numInStreamsTotal += f->coders[i].numInStreams;
-		numOutStreamsTotal += f->coders[i].numOutStreams;
+		if (archive_ckd_add_size(&numInStreamsTotal,
+		    numInStreamsTotal, f->coders[i].numInStreams) ||
+		    archive_ckd_add_size(&numOutStreamsTotal,
+		    numOutStreamsTotal, f->coders[i].numOutStreams))
+			return (-1);
 	}
 
 	if (numOutStreamsTotal == 0 ||
@@ -35247,34 +36025,27 @@ read_Folder(struct archive_read *a, struct _7z_folder *f)
 		return (-1);
 
 	f->numBindPairs = numOutStreamsTotal - 1;
-	if (zip->header_bytes_remaining < f->numBindPairs)
+	if ((uint64_t)zip->header_bytes_remaining < f->numBindPairs)
 			return (-1);
 	if (f->numBindPairs > 0) {
 		f->bindPairs =
-			calloc((size_t)f->numBindPairs, sizeof(*f->bindPairs));
+			calloc(f->numBindPairs, sizeof(*f->bindPairs));
 		if (f->bindPairs == NULL)
 			return (-1);
 	} else
 		f->bindPairs = NULL;
 	for (i = 0; i < f->numBindPairs; i++) {
-		if (parse_7zip_uint64(a, &(f->bindPairs[i].inIndex)) < 0)
+		if (parse_7zip_size(a, &(f->bindPairs[i].inIndex)) < 0)
 			return (-1);
-		if (UMAX_ENTRY < f->bindPairs[i].inIndex)
-			return (-1);
-		if (parse_7zip_uint64(a, &(f->bindPairs[i].outIndex)) < 0)
-			return (-1);
-		if (UMAX_ENTRY < f->bindPairs[i].outIndex)
+		if (parse_7zip_size(a, &(f->bindPairs[i].outIndex)) < 0)
 			return (-1);
 	}
 
 	f->numPackedStreams = numInStreamsTotal - f->numBindPairs;
-	f->packedStreams =
-	    calloc((size_t)f->numPackedStreams, sizeof(*f->packedStreams));
-	if (f->packedStreams == NULL)
-		return (-1);
+
 	if (f->numPackedStreams == 1) {
 		for (i = 0; i < numInStreamsTotal; i++) {
-			unsigned j;
+			size_t j;
 			for (j = 0; j < f->numBindPairs; j++) {
 				if (f->bindPairs[j].inIndex == i)
 					break;
@@ -35284,12 +36055,10 @@ read_Folder(struct archive_read *a, struct _7z_folder *f)
 		}
 		if (i == numInStreamsTotal)
 			return (-1);
-		f->packedStreams[0] = i;
 	} else {
 		for (i = 0; i < f->numPackedStreams; i++) {
-			if (parse_7zip_uint64(a, &(f->packedStreams[i])) < 0)
-				return (-1);
-			if (UMAX_ENTRY < f->packedStreams[i])
+			size_t packedStream;
+			if (parse_7zip_size(a, &packedStream) < 0)
 				return (-1);
 		}
 	}
@@ -35302,7 +36071,7 @@ read_Folder(struct archive_read *a, struct _7z_folder *f)
 static void
 free_CodersInfo(struct _7z_coders_info *ci)
 {
-	unsigned i;
+	size_t i;
 
 	if (ci->folders) {
 		for (i = 0; i < ci->numFolders; i++)
@@ -35314,9 +36083,10 @@ free_CodersInfo(struct _7z_coders_info *ci)
 static int
 read_CodersInfo(struct archive_read *a, struct _7z_coders_info *ci)
 {
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
 	struct _7z_digests digest;
-	unsigned i;
+	size_t dataStreamIndex, i;
 
 	memset(ci, 0, sizeof(*ci));
 	memset(&digest, 0, sizeof(digest));
@@ -35326,17 +36096,18 @@ read_CodersInfo(struct archive_read *a, struct _7z_coders_info *ci)
 	if (*p != kFolder)
 		goto failed;
 
-	if (parse_7zip_uint64(a, &(ci->numFolders)) < 0)
+	if (parse_7zip_size(a, &(ci->numFolders)) < 0)
 		goto failed;
-	if (UMAX_ENTRY < ci->numFolders)
-		return (-1);
+
+	if (ci->numFolders > (uint64_t)zip->header_bytes_remaining)
+		goto failed;
 
 	if ((p = header_bytes(a, 1)) == NULL)
 		goto failed;
 	switch (*p) {
 	case 0:
 		ci->folders =
-			calloc((size_t)ci->numFolders, sizeof(*ci->folders));
+			calloc(ci->numFolders, sizeof(*ci->folders));
 		if (ci->folders == NULL)
 			return (-1);
 		for (i = 0; i < ci->numFolders; i++) {
@@ -35345,9 +36116,7 @@ read_CodersInfo(struct archive_read *a, struct _7z_coders_info *ci)
 		}
 		break;
 	case 1:
-		if (parse_7zip_uint64(a, &(ci->dataStreamIndex)) < 0)
-			return (-1);
-		if (UMAX_ENTRY < ci->dataStreamIndex)
+		if (parse_7zip_size(a, &dataStreamIndex) < 0)
 			return (-1);
 		if (ci->numFolders > 0) {
 			archive_set_error(&a->archive, -1,
@@ -35368,14 +36137,14 @@ read_CodersInfo(struct archive_read *a, struct _7z_coders_info *ci)
 
 	for (i = 0; i < ci->numFolders; i++) {
 		struct _7z_folder *folder = &(ci->folders[i]);
-		unsigned j;
+		size_t j;
 
 		folder->unPackSize =
-		    calloc((size_t)folder->numOutStreams, sizeof(*folder->unPackSize));
+		    calloc(folder->numOutStreams, sizeof(*folder->unPackSize));
 		if (folder->unPackSize == NULL)
 			goto failed;
 		for (j = 0; j < folder->numOutStreams; j++) {
-			if (parse_7zip_uint64(a, &(folder->unPackSize[j])) < 0)
+			if (parse_7zip_int64(a, &(folder->unPackSize[j])) < 0)
 				goto failed;
 		}
 	}
@@ -35386,7 +36155,7 @@ read_CodersInfo(struct archive_read *a, struct _7z_coders_info *ci)
 		return (0);
 	if (*p != kCRC)
 		goto failed;
-	if (read_Digests(a, &digest, (size_t)ci->numFolders) < 0)
+	if (read_Digests(a, &digest, ci->numFolders) < 0)
 		goto failed;
 	for (i = 0; i < ci->numFolders; i++) {
 		ci->folders[i].digest_defined = digest.defineds[i];
@@ -35404,16 +36173,16 @@ failed:
 	return (-1);
 }
 
-static uint64_t
+static int64_t
 folder_uncompressed_size(struct _7z_folder *f)
 {
-	int n = (int)f->numOutStreams;
-	unsigned pairs = (unsigned)f->numBindPairs;
+	size_t n = f->numOutStreams;
+	size_t pairs = f->numBindPairs;
 
-	while (--n >= 0) {
-		unsigned i;
+	while (n-- > 0) {
+		size_t i;
 		for (i = 0; i < pairs; i++) {
-			if (f->bindPairs[i].outIndex == (uint64_t)n)
+			if (f->bindPairs[i].outIndex == n)
 				break;
 		}
 		if (i >= pairs)
@@ -35434,12 +36203,13 @@ static int
 read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
     struct _7z_folder *f, size_t numFolders)
 {
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
-	uint64_t *usizes;
+	int64_t *usizes;
+	size_t numDigests;
 	size_t unpack_streams;
+	size_t i;
 	int type;
-	unsigned i;
-	uint32_t numDigests;
 
 	memset(ss, 0, sizeof(*ss));
 
@@ -35453,19 +36223,25 @@ read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
 	if (type == kNumUnPackStream) {
 		unpack_streams = 0;
 		for (i = 0; i < numFolders; i++) {
-			if (parse_7zip_uint64(a, &(f[i].numUnpackStreams)) < 0)
+			if (parse_7zip_size(a, &(f[i].numUnpackStreams)) < 0)
 				return (-1);
-			if (f[i].numUnpackStreams >
-			    UMAX_ENTRY - unpack_streams) {
+			if (archive_ckd_add_size(&unpack_streams,
+			    unpack_streams, f[i].numUnpackStreams))
 				return (-1);
-			}
-			unpack_streams += (size_t)f[i].numUnpackStreams;
 		}
 		if ((p = header_bytes(a, 1)) == NULL)
 			return (-1);
 		type = *p;
 	} else
 		unpack_streams = numFolders;
+
+	if (unpack_streams > UMAX_ENTRY)
+		return (-1);
+
+	if (unpack_streams > numFolders &&
+	    unpack_streams - numFolders >
+	    (uint64_t)zip->header_bytes_remaining)
+		return (-1);
 
 	if (type != kSize) {
 		for (i = 0; i < numFolders; i++) {
@@ -35489,8 +36265,8 @@ read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
 
 	usizes = ss->unpackSizes;
 	for (i = 0; i < numFolders; i++) {
-		unsigned pack;
-		uint64_t size, sum;
+		int64_t size, sum;
+		size_t pack;
 
 		if (f[i].numUnpackStreams == 0)
 			continue;
@@ -35498,11 +36274,10 @@ read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
 		sum = 0;
 		if (type == kSize) {
 			for (pack = 1; pack < f[i].numUnpackStreams; pack++) {
-				if (parse_7zip_uint64(a, usizes) < 0)
+				if (parse_7zip_int64(a, usizes) < 0)
 					return (-1);
-				if (*usizes > UINT64_MAX - sum)
+				if (archive_ckd_add_i64(&sum, sum, *usizes++))
 					return (-1);
-				sum += *usizes++;
 			}
 		}
 		size = folder_uncompressed_size(&f[i]);
@@ -35520,14 +36295,18 @@ read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
 	numDigests = 0;
 	for (i = 0; i < numFolders; i++) {
 		if (f[i].numUnpackStreams != 1 || !f[i].digest_defined)
-			numDigests += (uint32_t)f[i].numUnpackStreams;
+			if (archive_ckd_add_size(&numDigests,
+			    numDigests, f[i].numUnpackStreams)) {
+				errno = ENOMEM;
+				return (-1);
+			}
 	}
 
 	if (type == kCRC) {
 		struct _7z_digests tmpDigests;
 		unsigned char *digestsDefined = ss->digestsDefined;
-		uint32_t * digests = ss->digests;
-		int di = 0;
+		uint32_t *digests = ss->digests;
+		size_t di = 0;
 
 		memset(&tmpDigests, 0, sizeof(tmpDigests));
 		if (read_Digests(a, &(tmpDigests), numDigests) < 0) {
@@ -35539,7 +36318,7 @@ read_SubStreamsInfo(struct archive_read *a, struct _7z_substream_info *ss,
 				*digestsDefined++ = 1;
 				*digests++ = f[i].digest;
 			} else {
-				unsigned j;
+				size_t j;
 
 				for (j = 0; j < f[i].numUnpackStreams;
 				    j++, di++) {
@@ -35572,16 +36351,16 @@ free_StreamsInfo(struct _7z_stream_info *si)
 static int
 read_StreamsInfo(struct archive_read *a, struct _7z_stream_info *si)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
-	unsigned i;
+	size_t i;
 
 	memset(si, 0, sizeof(*si));
 
 	if ((p = header_bytes(a, 1)) == NULL)
 		return (-1);
 	if (*p == kPackInfo) {
-		uint64_t packPos;
+		int64_t packPos;
 
 		if (read_PackInfo(a, &(si->pi)) < 0)
 			return (-1);
@@ -35592,9 +36371,9 @@ read_StreamsInfo(struct archive_read *a, struct _7z_stream_info *si)
 		packPos = si->pi.pos;
 		for (i = 0; i < si->pi.numPackStreams; i++) {
 			si->pi.positions[i] = packPos;
-			if (packPos > UINT64_MAX - si->pi.sizes[i])
+			if (archive_ckd_add_i64(&packPos,
+			    packPos, si->pi.sizes[i]))
 				return (-1);
-			packPos += si->pi.sizes[i];
 			if (packPos > zip->header_offset)
 				return (-1);
 		}
@@ -35602,7 +36381,7 @@ read_StreamsInfo(struct archive_read *a, struct _7z_stream_info *si)
 			return (-1);
 	}
 	if (*p == kUnPackInfo) {
-		uint32_t packIndex;
+		size_t packIndex;
 		struct _7z_folder *f;
 
 		if (read_CodersInfo(a, &(si->ci)) < 0)
@@ -35612,12 +36391,9 @@ read_StreamsInfo(struct archive_read *a, struct _7z_stream_info *si)
 		f = si->ci.folders;
 		for (i = 0; i < si->ci.numFolders; i++) {
 			f[i].packIndex = packIndex;
-			if (f[i].numPackedStreams > UINT32_MAX)
-				return (-1);
-			if (packIndex > UINT32_MAX - (uint32_t)f[i].numPackedStreams)
-				return (-1);
-			packIndex += (uint32_t)f[i].numPackedStreams;
-			if (packIndex > si->pi.numPackStreams)
+			if (archive_ckd_add_size(&packIndex,
+			    packIndex, f[i].numPackedStreams) ||
+			    packIndex > si->pi.numPackStreams)
 				return (-1);
 		}
 		if ((p = header_bytes(a, 1)) == NULL)
@@ -35626,7 +36402,7 @@ read_StreamsInfo(struct archive_read *a, struct _7z_stream_info *si)
 
 	if (*p == kSubStreamsInfo) {
 		if (read_SubStreamsInfo(a, &(si->ss),
-		    si->ci.folders, (size_t)si->ci.numFolders) < 0)
+		    si->ci.folders, si->ci.numFolders) < 0)
 			return (-1);
 		if ((p = header_bytes(a, 1)) == NULL)
 			return (-1);
@@ -35647,17 +36423,33 @@ free_Header(struct _7z_header_info *h)
 }
 
 static int
+files_info_numfiles_is_sane(const struct _7zip *zip)
+{
+	int64_t empty_stream_map_bytes;
+
+	if (zip->numFiles > SIZE_MAX / sizeof(*zip->entries))
+		return (0);
+
+	if (zip->numFiles <= zip->si.ss.unpack_streams)
+		return (1);
+
+	empty_stream_map_bytes = (zip->numFiles + 7) / 8;
+	return (empty_stream_map_bytes <= zip->header_bytes_remaining);
+}
+
+static int
 read_Header(struct archive_read *a, struct _7z_header_info *h,
     int check_header_id)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
 	struct _7z_folder *folders;
 	struct _7z_stream_info *si = &(zip->si);
 	struct _7zip_entry *entries;
-	uint32_t folderIndex, indexInFolder;
-	unsigned i;
-	int eindex, empty_streams, sindex;
+	size_t folderIndex, indexInFolder;
+	size_t i;
+	size_t eindex, empty_streams, sindex;
+	int attr_seen = 0;
 
 	if (check_header_id) {
 
@@ -35671,13 +36463,25 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 		return (-1);
 	if (*p == kArchiveProperties) {
 		for (;;) {
-			uint64_t size;
+			int64_t size;
 			if ((p = header_bytes(a, 1)) == NULL)
 				return (-1);
-			if (*p == 0)
+			if (*p == kEnd)
 				break;
-			if (parse_7zip_uint64(a, &size) < 0)
+			if (parse_7zip_int64(a, &size) < 0)
 				return (-1);
+			if (size < 0 || zip->header_bytes_remaining < size)
+				return (-1);
+
+			while (size > 0) {
+				int64_t skip = size;
+
+				if (skip > UBUFF_SIZE)
+					skip = UBUFF_SIZE;
+				if (header_bytes(a, (size_t)skip) == NULL)
+					return (-1);
+				size -= skip;
+			}
 		}
 		if ((p = header_bytes(a, 1)) == NULL)
 			return (-1);
@@ -35695,12 +36499,12 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 	if (*p != kFilesInfo)
 		return (-1);
 
-	if (parse_7zip_uint64(a, &(zip->numFiles)) < 0)
+	if (parse_7zip_size(a, &(zip->numFiles)) < 0)
 		return (-1);
 	if (!files_info_numfiles_is_sane(zip))
 		return (-1);
 
-	zip->entries = calloc((size_t)zip->numFiles, sizeof(*zip->entries));
+	zip->entries = calloc(zip->numFiles, sizeof(*zip->entries));
 	if (zip->entries == NULL)
 		return (-1);
 	entries = zip->entries;
@@ -35708,7 +36512,7 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 	empty_streams = 0;
 	for (;;) {
 		int type;
-		uint64_t size;
+		int64_t size;
 		size_t ll;
 
 		if ((p = header_bytes(a, 1)) == NULL)
@@ -35717,9 +36521,10 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 		if (type == kEnd)
 			break;
 
-		if (parse_7zip_uint64(a, &size) < 0)
+		if (parse_7zip_int64(a, &size) < 0)
 			return (-1);
-		if (zip->header_bytes_remaining < size || size > SIZE_MAX / 4)
+		if (zip->header_bytes_remaining < size ||
+		    size > (int64_t)(SIZE_MAX / 4))
 			return (-1);
 		ll = (size_t)size;
 
@@ -35727,12 +36532,12 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 		case kEmptyStream:
 			if (h->emptyStreamBools != NULL)
 				return (-1);
-			h->emptyStreamBools = calloc((size_t)zip->numFiles,
+			h->emptyStreamBools = calloc(zip->numFiles,
 			    sizeof(*h->emptyStreamBools));
 			if (h->emptyStreamBools == NULL)
 				return (-1);
 			if (read_Bools(
-			    a, h->emptyStreamBools, (size_t)zip->numFiles) < 0)
+			    a, h->emptyStreamBools, zip->numFiles) < 0)
 				return (-1);
 			empty_streams = 0;
 			for (i = 0; i < zip->numFiles; i++) {
@@ -35775,7 +36580,7 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 		case kCTime:
 		case kATime:
 		case kMTime:
-			if (read_Times(a, h, type) < 0)
+			if (read_Times(a, type) < 0)
 				return (-1);
 			break;
 		case kName:
@@ -35838,21 +36643,20 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 			if ((p = header_bytes(a, 2)) == NULL)
 				return (-1);
 			allAreDefined = *p;
-			if (h->attrBools != NULL)
+			if (attr_seen)
 				return (-1);
-			h->attrBools = calloc((size_t)zip->numFiles,
-			    sizeof(*h->attrBools));
-			if (h->attrBools == NULL)
-				return (-1);
-			if (allAreDefined)
-				memset(h->attrBools, 1, (size_t)zip->numFiles);
-			else {
+			attr_seen = 1;
+			if (!allAreDefined) {
+				h->attrBools = calloc(zip->numFiles,
+				    sizeof(*h->attrBools));
+				if (h->attrBools == NULL)
+					return (-1);
 				if (read_Bools(a, h->attrBools,
-				      (size_t)zip->numFiles) < 0)
+				    zip->numFiles) < 0)
 					return (-1);
 			}
 			for (i = 0; i < zip->numFiles; i++) {
-				if (h->attrBools[i]) {
+				if (allAreDefined || h->attrBools[i]) {
 					if ((p = header_bytes(a, 4)) == NULL)
 						return (-1);
 					entries[i].attr = archive_le32dec(p);
@@ -35900,7 +36704,7 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 		}
 
 		if (entries[i].flg & HAS_STREAM) {
-			if ((size_t)sindex >= si->ss.unpack_streams)
+			if (sindex >= si->ss.unpack_streams)
 				return (-1);
 			if (entries[i].mode == 0)
 				entries[i].mode = AE_IFREG | 0666;
@@ -35909,14 +36713,10 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 			entries[i].ssIndex = sindex;
 			sindex++;
 		} else {
-			int dir;
-			if (h->emptyFileBools == NULL)
-				dir = 1;
-			else {
-				if (h->emptyFileBools[eindex])
-					dir = 0;
-				else
-					dir = 1;
+			int dir = 1;
+
+			if (h->emptyFileBools != NULL) {
+				dir = !h->emptyFileBools[eindex];
 				eindex++;
 			}
 			if (entries[i].mode == 0) {
@@ -35970,58 +36770,54 @@ read_Header(struct archive_read *a, struct _7z_header_info *h,
 }
 
 static int
-read_Times(struct archive_read *a, struct _7z_header_info *h, int type)
+read_Times(struct archive_read *a, int type)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
 	struct _7zip_entry *entries = zip->entries;
-	unsigned char *timeBools;
+	unsigned char *timeBools = NULL;
 	int allAreDefined;
-	unsigned i;
-
-	timeBools = calloc((size_t)zip->numFiles, sizeof(*timeBools));
-	if (timeBools == NULL)
-		return (-1);
+	size_t dataIndex, i;
 
 	if ((p = header_bytes(a, 1)) == NULL)
 		goto failed;
 	allAreDefined = *p;
-	if (allAreDefined)
-		memset(timeBools, 1, (size_t)zip->numFiles);
-	else {
-		if (read_Bools(a, timeBools, (size_t)zip->numFiles) < 0)
+
+	if (!allAreDefined) {
+		timeBools = calloc(zip->numFiles, sizeof(*timeBools));
+		if (timeBools == NULL)
+			goto failed;
+		if (read_Bools(a, timeBools, zip->numFiles) < 0)
 			goto failed;
 	}
 
 	if ((p = header_bytes(a, 1)) == NULL)
 		goto failed;
 	if (*p) {
-		if (parse_7zip_uint64(a, &(h->dataIndex)) < 0)
-			goto failed;
-		if (UMAX_ENTRY < h->dataIndex)
+		if (parse_7zip_size(a, &dataIndex) < 0)
 			goto failed;
 	}
 
 	for (i = 0; i < zip->numFiles; i++) {
-		if (!timeBools[i])
+		if (!allAreDefined && !timeBools[i])
 			continue;
 		if ((p = header_bytes(a, 8)) == NULL)
 			goto failed;
 		switch (type) {
 		case kCTime:
-			ntfs_to_unix(archive_le64dec(p),
+			__archive_ntfs_to_unix(archive_le64dec(p),
 			    &(entries[i].ctime),
 			    &(entries[i].ctime_ns));
 			entries[i].flg |= CTIME_IS_SET;
 			break;
 		case kATime:
-			ntfs_to_unix(archive_le64dec(p),
+			__archive_ntfs_to_unix(archive_le64dec(p),
 			    &(entries[i].atime),
 			    &(entries[i].atime_ns));
 			entries[i].flg |= ATIME_IS_SET;
 			break;
 		case kMTime:
-			ntfs_to_unix(archive_le64dec(p),
+			__archive_ntfs_to_unix(archive_le64dec(p),
 			    &(entries[i].mtime),
 			    &(entries[i].mtime_ns));
 			entries[i].flg |= MTIME_IS_SET;
@@ -36039,7 +36835,8 @@ failed:
 static int
 decode_encoded_header_info(struct archive_read *a, struct _7z_stream_info *si)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
+	int64_t pi_end;
 
 	errno = 0;
 	if (read_StreamsInfo(a, si) < 0) {
@@ -36057,9 +36854,12 @@ decode_encoded_header_info(struct archive_read *a, struct _7z_stream_info *si)
 		return (ARCHIVE_FATAL);
 	}
 
-	if (zip->header_offset < si->pi.pos + si->pi.sizes[0] ||
-	    (int64_t)(si->pi.pos + si->pi.sizes[0]) < 0 ||
-	    si->pi.sizes[0] == 0 || (int64_t)si->pi.pos < 0) {
+	if (archive_ckd_add_i64(&pi_end, si->pi.pos, si->pi.sizes[0])) {
+		archive_set_error(&a->archive, -1, "Malformed 7-Zip archive");
+		return (ARCHIVE_FATAL);
+	}
+
+	if (zip->header_offset < pi_end) {
 		archive_set_error(&a->archive, -1, "Malformed Header offset");
 		return (ARCHIVE_FATAL);
 	}
@@ -36070,10 +36870,10 @@ decode_encoded_header_info(struct archive_read *a, struct _7z_stream_info *si)
 static const unsigned char *
 header_bytes(struct archive_read *a, size_t rbytes)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const unsigned char *p;
 
-	if (zip->header_bytes_remaining < rbytes)
+	if ((uint64_t)zip->header_bytes_remaining < rbytes)
 		return (NULL);
 	if (zip->pack_stream_bytes_unconsumed)
 		read_consume(a);
@@ -36095,7 +36895,7 @@ header_bytes(struct archive_read *a, size_t rbytes)
 		p = buff;
 	}
 
-	zip->header_crc32 = crc32(zip->header_crc32, p, (unsigned)rbytes);
+	zip->header_crc32 = __archive_crc32(zip->header_crc32, p, rbytes);
 	return (p);
 }
 
@@ -36104,8 +36904,8 @@ slurp_central_directory(struct archive_read *a, struct _7zip *zip,
     struct _7z_header_info *header)
 {
 	const unsigned char *p;
-	uint64_t next_header_offset;
-	uint64_t next_header_size;
+	int64_t next_header_offset;
+	int64_t next_header_size;
 	uint32_t next_header_crc;
 	ssize_t bytes_avail;
 	int64_t data_offset;
@@ -36123,15 +36923,17 @@ slurp_central_directory(struct archive_read *a, struct _7zip *zip,
 		return (ARCHIVE_FATAL);
 	}
 
-	zip->seek_base = (uint64_t)data_offset + 32;
+	if (archive_ckd_add_i64(&zip->seek_base, data_offset, 32)) {
+		archive_set_error(&a->archive, -1, "Malformed 7-Zip archive");
+		return (ARCHIVE_FATAL);
+	}
 
 	if (memcmp(p, _7ZIP_SIGNATURE, 6) != 0) {
 		archive_set_error(&a->archive, -1, "Not 7-Zip archive file");
 		return (ARCHIVE_FATAL);
 	}
 
-	if (crc32(0, p + 12, 20)
-	    != archive_le32dec(p + 8)) {
+	if (__archive_crc32(0, p + 12, 20) != archive_le32dec(p + 8)) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
 		archive_set_error(&a->archive, -1, "Header CRC error");
 		return (ARCHIVE_FATAL);
@@ -36139,25 +36941,35 @@ slurp_central_directory(struct archive_read *a, struct _7zip *zip,
 	}
 
 	next_header_offset = archive_le64dec(p + 12);
+	if (next_header_offset < 0) {
+		archive_set_error(&a->archive, -1, "Malformed 7-Zip archive");
+		return (ARCHIVE_FATAL);
+	}
 	next_header_size = archive_le64dec(p + 20);
+	if (next_header_size < 0) {
+		archive_set_error(&a->archive, -1, "Malformed 7-Zip archive");
+		return (ARCHIVE_FATAL);
+	}
 	next_header_crc = archive_le32dec(p + 28);
 
 	if (next_header_size == 0)
 
 		return (ARCHIVE_EOF);
 
-	if (((int64_t)next_header_offset) < 0) {
-		archive_set_error(&a->archive, -1, "Malformed 7-Zip archive");
-		return (ARCHIVE_FATAL);
-	}
 	__archive_read_consume(a, 32);
 	if (next_header_offset != 0) {
-		if (bytes_avail >= (ssize_t)next_header_offset)
+		if (bytes_avail >= next_header_offset)
 			__archive_read_consume(a, next_header_offset);
-		else if (seek_compat(a,
-		    next_header_offset + zip->seek_base, SEEK_SET, 1) < 0) {
-			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Seek error");
-			return (ARCHIVE_FATAL);
+		else {
+			int64_t target;
+
+			if (archive_ckd_add_i64(&target,
+			    zip->seek_base, next_header_offset) ||
+			    seek_compat(a, target, SEEK_SET, 1) < 0) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_MISC, "Seek error");
+				return (ARCHIVE_FATAL);
+			}
 		}
 	}
 	zip->stream_offset = next_header_offset;
@@ -36258,10 +37070,10 @@ static ssize_t
 get_uncompressed_data(struct archive_read *a, const void **buff, size_t size,
     size_t minimum)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	ssize_t bytes_avail;
 
-	if (zip->codec == _7Z_COPY && zip->codec2 == (unsigned long)-1) {
+	if (zip->codec == _7Z_COPY && zip->codec2 == -1) {
 
 		*buff = __archive_read_ahead(a, minimum, &bytes_avail);
 		if (*buff == NULL) {
@@ -36302,14 +37114,25 @@ get_uncompressed_data(struct archive_read *a, const void **buff, size_t size,
 	return (bytes_avail);
 }
 
+static size_t
+align_size(size_t s)
+{
+	size_t r;
+
+	if (archive_ckd_add_size(&r, s, 1023))
+		return (s);
+	r &= ~0x3ff;
+	return (r);
+}
+
 static ssize_t
 extract_pack_stream(struct archive_read *a, size_t minimum)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	ssize_t bytes_avail;
 	int r;
 
-	if (zip->codec == _7Z_COPY && zip->codec2 == (unsigned long)-1) {
+	if (zip->codec == _7Z_COPY && zip->codec2 == -1) {
 		if (minimum == 0)
 			minimum = 1;
 		if (__archive_read_ahead(a, minimum, &bytes_avail) == NULL
@@ -36319,10 +37142,10 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 			    "Truncated 7-Zip file body");
 			return (ARCHIVE_FATAL);
 		}
-		if ((uint64_t)bytes_avail > zip->pack_stream_inbytes_remaining)
+		if (bytes_avail > zip->pack_stream_inbytes_remaining)
 			bytes_avail = (ssize_t)zip->pack_stream_inbytes_remaining;
 		zip->pack_stream_inbytes_remaining -= bytes_avail;
-		if ((uint64_t)bytes_avail > zip->folder_outbytes_remaining)
+		if (bytes_avail > zip->folder_outbytes_remaining)
 			bytes_avail = (ssize_t)zip->folder_outbytes_remaining;
 		zip->folder_outbytes_remaining -= bytes_avail;
 		zip->uncompressed_buffer_bytes_remaining = bytes_avail;
@@ -36330,18 +37153,17 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 	}
 
 	if (zip->uncompressed_buffer == NULL) {
-		zip->uncompressed_buffer_size = UBUFF_SIZE;
-		if (zip->uncompressed_buffer_size < minimum) {
-			zip->uncompressed_buffer_size = minimum + 1023;
-			zip->uncompressed_buffer_size &= ~0x3ff;
-		}
-		zip->uncompressed_buffer =
-		    malloc(zip->uncompressed_buffer_size);
+		size_t new_size = UBUFF_SIZE;
+
+		if (new_size < minimum)
+		    new_size = align_size(minimum);
+		zip->uncompressed_buffer = malloc(new_size);
 		if (zip->uncompressed_buffer == NULL) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "No memory for 7-Zip decompression");
 			return (ARCHIVE_FATAL);
 		}
+		zip->uncompressed_buffer_size = new_size;
 		zip->uncompressed_buffer_bytes_remaining = 0;
 	} else if (zip->uncompressed_buffer_size < minimum ||
 	    zip->uncompressed_buffer_bytes_remaining < minimum) {
@@ -36355,10 +37177,8 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 		if (zip->uncompressed_buffer_size < minimum) {
 
 			void *p;
-			size_t new_size;
+			size_t new_size = align_size(minimum);
 
-			new_size = minimum + 1023;
-			new_size &= ~0x3ff;
 			p = realloc(zip->uncompressed_buffer, new_size);
 			if (p == NULL) {
 				archive_set_error(&a->archive, ENOMEM,
@@ -36396,7 +37216,7 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 		bytes_out = zip->uncompressed_buffer_size
 			- zip->uncompressed_buffer_bytes_remaining;
 		bytes_in = bytes_avail;
-		if (bytes_in > zip->pack_stream_inbytes_remaining)
+		if (bytes_in > (uint64_t)zip->pack_stream_inbytes_remaining)
 			bytes_in = (size_t)zip->pack_stream_inbytes_remaining;
 
 		r = decompress(a, zip, buff_out, &bytes_out,
@@ -36412,7 +37232,7 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 			return (ARCHIVE_FATAL);
 		}
 		zip->pack_stream_inbytes_remaining -= bytes_in;
-		if (bytes_out > zip->folder_outbytes_remaining)
+		if (bytes_out > (uint64_t)zip->folder_outbytes_remaining)
 			bytes_out = (size_t)zip->folder_outbytes_remaining;
 		zip->folder_outbytes_remaining -= bytes_out;
 		zip->uncompressed_buffer_bytes_remaining += bytes_out;
@@ -36421,8 +37241,9 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 		if (zip->uncompressed_buffer_bytes_remaining ==
 		    zip->uncompressed_buffer_size)
 			break;
-		if (zip->codec2 == _7Z_X86 && zip->odd_bcj_size &&
-		    zip->uncompressed_buffer_bytes_remaining + 5 >
+		if (zip->odd_bcj_size &&
+		    zip->uncompressed_buffer_bytes_remaining +
+		    bcj_lookahead(zip->codec2) >
 		    zip->uncompressed_buffer_size)
 			break;
 		if (zip->pack_stream_inbytes_remaining == 0 &&
@@ -36447,10 +37268,10 @@ extract_pack_stream(struct archive_read *a, size_t minimum)
 static int
 seek_pack(struct archive_read *a)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	int64_t pack_offset;
 
-	if (zip->pack_stream_remaining <= 0) {
+	if (zip->pack_stream_remaining == 0) {
 		archive_set_error(&(a->archive),
 		    ARCHIVE_ERRNO_MISC, "Damaged 7-Zip archive");
 		return (ARCHIVE_FATAL);
@@ -36459,8 +37280,11 @@ seek_pack(struct archive_read *a)
 	    zip->si.pi.sizes[zip->pack_stream_index];
 	pack_offset = zip->si.pi.positions[zip->pack_stream_index];
 	if (zip->stream_offset != pack_offset) {
-		if (0 > seek_compat(a, pack_offset + zip->seek_base,
-		    SEEK_SET, 1)) {
+		int64_t target;
+
+		if (archive_ckd_add_i64(&target,
+		    zip->seek_base, pack_offset) ||
+		    0 > seek_compat(a, target, SEEK_SET, 1)) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Seek error");
 			return (ARCHIVE_FATAL);
 		}
@@ -36475,8 +37299,8 @@ static ssize_t
 read_stream(struct archive_read *a, const void **buff, size_t size,
     size_t minimum)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
-	uint64_t skip_bytes = 0;
+	struct _7zip *zip = a->format->data;
+	int64_t skip_bytes = 0;
 	ssize_t r;
 
 	if (zip->uncompressed_buffer_bytes_remaining == 0) {
@@ -36533,6 +37357,7 @@ read_stream(struct archive_read *a, const void **buff, size_t size,
 		return (r);
 
 	while (1) {
+		size_t request;
 		ssize_t skipped;
 
 		if (zip->uncompressed_buffer_bytes_remaining == 0) {
@@ -36556,8 +37381,12 @@ read_stream(struct archive_read *a, const void **buff, size_t size,
 		if (!skip_bytes)
 			break;
 
-		skipped = get_uncompressed_data(
-			a, buff, (size_t)skip_bytes, 0);
+		if (skip_bytes > MAX_READ)
+			request = MAX_READ;
+		else
+			request = (size_t)skip_bytes;
+
+		skipped = get_uncompressed_data(a, buff, request, 0);
 		if (skipped < 0)
 			return (skipped);
 		skip_bytes -= skipped;
@@ -36568,14 +37397,29 @@ read_stream(struct archive_read *a, const void **buff, size_t size,
 	return (get_uncompressed_data(a, buff, size, minimum));
 }
 
+static const char *
+compressor_name(int64_t codec)
+{
+	switch (codec) {
+	case _7Z_COPY:    return ("Copy");
+	case _7Z_LZMA:    return ("LZMA");
+	case _7Z_LZMA2:   return ("LZMA2");
+	case _7Z_DEFLATE: return ("Deflate");
+	case _7Z_BZ2:     return ("BZip2");
+	case _7Z_PPMD:    return ("PPMd");
+	case _7Z_ZSTD:    return ("Zstd");
+	default:          return (NULL);
+	}
+}
+
 static int
 setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
     int header)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const struct _7z_coder *coder1, *coder2;
 	const char *cname = (header)?"archive header":"file content";
-	unsigned i;
+	size_t i;
 	int r, found_bcj2 = 0;
 
 	for (i = 0; i < 3; i++) {
@@ -36619,8 +37463,20 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 		return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
 	}
 
-	zip->pack_stream_remaining = (unsigned)folder->numPackedStreams;
-	zip->pack_stream_index = (unsigned)folder->packIndex;
+	if (folder->numCoders == 2 && !found_bcj2 &&
+	    compressor_name(folder->coders[0].codec) != NULL &&
+	    compressor_name(folder->coders[1].codec) != NULL) {
+		archive_set_error(&(a->archive),
+		    ARCHIVE_ERRNO_MISC,
+		    "The %s is compressed twice with chained compressors "
+		    "(%s and %s), which is not supported", cname,
+		    compressor_name(folder->coders[0].codec),
+		    compressor_name(folder->coders[1].codec));
+		return (header ? ARCHIVE_FATAL : ARCHIVE_FAILED);
+	}
+
+	zip->pack_stream_remaining = folder->numPackedStreams;
+	zip->pack_stream_index = folder->packIndex;
 	zip->folder_outbytes_remaining = folder_uncompressed_size(folder);
 	zip->uncompressed_buffer_bytes_remaining = 0;
 	coder1 = &(folder->coders[0]);
@@ -36638,8 +37494,8 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 		const void *buff;
 		ssize_t bytes;
 		unsigned char *b[3] = {NULL, NULL, NULL};
-		uint64_t sunpack[3] ={-1, -1, -1};
-		uint64_t remaining;
+		int64_t sunpack[3] ={-1, -1, -1};
+		int64_t remaining;
 		size_t s[3] = {0, 0, 0};
 		int idx[3] = {0, 1, 2};
 
@@ -36675,15 +37531,11 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 				}
 			}
 			coder2 = &(fc[3]);
-			zip->main_stream_bytes_remaining =
-				(size_t)folder->unPackSize[2];
 			remaining = folder->unPackSize[2];
 		} else if (coder2 != NULL && coder2->codec == _7Z_X86_BCJ2 &&
 		    zip->pack_stream_remaining == 4 &&
 		    folder->numInStreams == 5 && folder->numOutStreams == 2) {
 
-			zip->main_stream_bytes_remaining =
-				(size_t)folder->unPackSize[0];
 			remaining = folder->unPackSize[0];
 		} else {
 
@@ -36692,20 +37544,14 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 			    "Unsupported form of BCJ2 streams");
 			return (ARCHIVE_FATAL);
 		}
-		if (remaining > SIZE_MAX) {
-			archive_set_error(&(a->archive),
-			    ARCHIVE_ERRNO_MISC,
-			    "7-Zip sub-stream size exceeds "
-			    "platform maximum");
-			return (ARCHIVE_FATAL);
-		}
 		zip->main_stream_bytes_remaining = remaining;
 
 		if ((r = seek_pack(a)) < 0)
 			return (r);
 		zip->pack_stream_bytes_unconsumed =
-		    (size_t)zip->pack_stream_inbytes_remaining;
-		read_consume(a);
+		    zip->pack_stream_inbytes_remaining;
+		if ((r = read_consume(a)) < 0)
+			return (r);
 
 		for (i = 0; i < 3; i++) {
 			const struct _7z_coder *coder = scoder[i];
@@ -36715,7 +37561,7 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 				return (r);
 			}
 
-			if (sunpack[i] == (uint64_t)-1)
+			if (sunpack[i] == -1)
 				zip->folder_outbytes_remaining =
 				    zip->pack_stream_inbytes_remaining;
 			else
@@ -36727,7 +37573,7 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 				return (ARCHIVE_FATAL);
 			}
 
-			if (zip->folder_outbytes_remaining > SIZE_MAX) {
+			if ((uint64_t)zip->folder_outbytes_remaining > SIZE_MAX) {
 				free(b[0]); free(b[1]); free(b[2]);
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_MISC,
@@ -36785,7 +37631,7 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 		zip->bcj2_outPos = 0;
 
 		zip->pack_stream_remaining = 1;
-		zip->pack_stream_index = (unsigned)folder->packIndex;
+		zip->pack_stream_index = folder->packIndex;
 		zip->folder_outbytes_remaining =
 		    folder_uncompressed_size(folder);
 		zip->uncompressed_buffer_bytes_remaining = 0;
@@ -36797,23 +37643,36 @@ setup_decode_folder(struct archive_read *a, struct _7z_folder *folder,
 	return (ARCHIVE_OK);
 }
 
-static int64_t
-skip_stream(struct archive_read *a, size_t skip_bytes)
+static int
+skip_stream(struct archive_read *a, int64_t skip_bytes)
 {
-	struct _7zip *zip = (struct _7zip *)a->format->data;
+	struct _7zip *zip = a->format->data;
 	const void *p;
 	int64_t skipped_bytes;
-	size_t bytes = skip_bytes;
+	int64_t bytes = skip_bytes;
 
 	if (zip->folder_index == 0) {
+		int64_t *v;
 
-		zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes
-		    += skip_bytes;
-		return (skip_bytes);
+		v = &zip->si.ci.folders[zip->entry->folderIndex].skipped_bytes;
+		if (archive_ckd_add_i64(v, *v, skip_bytes)) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Too many bytes to skip");
+			return (ARCHIVE_FATAL);
+		}
+		return (ARCHIVE_OK);
 	}
 
 	while (bytes) {
-		skipped_bytes = read_stream(a, &p, bytes, 0);
+		size_t request;
+
+		if (bytes > MAX_READ)
+			request = MAX_READ;
+		else
+			request = (size_t)bytes;
+
+		skipped_bytes = read_stream(a, &p, request, 0);
 		if (skipped_bytes < 0)
 			return (skipped_bytes);
 		if (skipped_bytes == 0) {
@@ -36822,11 +37681,11 @@ skip_stream(struct archive_read *a, size_t skip_bytes)
 			    "Truncated 7-Zip file body");
 			return (ARCHIVE_FATAL);
 		}
-		bytes -= (size_t)skipped_bytes;
+		bytes -= skipped_bytes;
 		if (zip->pack_stream_bytes_unconsumed)
 			read_consume(a);
 	}
-	return (skip_bytes);
+	return (ARCHIVE_OK);
 }
 
 #define Test86MSByte(b) ((b) == 0 || (b) == 0xFF)
@@ -36867,7 +37726,7 @@ x86_Convert(struct _7zip *zip, uint8_t *data, size_t size)
 		if (p >= limit)
 			break;
 		prevPosT = bufferPos - prevPosT;
-		if (prevPosT > 3)
+		if (prevPosT == 0 || prevPosT > 3)
 			prevMask = 0;
 		else {
 			prevMask = (prevMask << ((int)prevPosT - 1)) & 0x7;
@@ -36939,6 +37798,42 @@ arm_Convert(struct _7zip *zip, uint8_t *buf, size_t size)
 			addr >>= 2;
 
 			archive_le24enc(buf + i, addr);
+		}
+	}
+
+	zip->bcj_ip += (uint32_t)i;
+
+	return i;
+}
+
+static void
+armthumb_Init(struct _7zip *zip)
+{
+	zip->bcj_ip = 4;
+}
+
+static size_t
+armthumb_Convert(struct _7zip *zip, uint8_t *buf, size_t size)
+{
+
+	size_t i;
+	uint32_t addr;
+
+	for (i = 0; i + 4 <= size; i += 2) {
+		if ((buf[i + 1] & 0xF8) == 0xF0
+		    && (buf[i + 3] & 0xF8) == 0xF8) {
+			addr = (((uint32_t)buf[i + 1] & 0x07) << 19)
+			    | ((uint32_t)buf[i] << 11)
+			    | (((uint32_t)buf[i + 3] & 0x07) << 8)
+			    | (uint32_t)buf[i + 2];
+			addr <<= 1;
+			addr -= zip->bcj_ip + (uint32_t)i;
+			addr >>= 1;
+			buf[i + 1] = (uint8_t)(0xF0 | ((addr >> 19) & 0x07));
+			buf[i] = (uint8_t)(addr >> 11);
+			buf[i + 3] = (uint8_t)(0xF8 | ((addr >> 8) & 0x07));
+			buf[i + 2] = (uint8_t)addr;
+			i += 2;
 		}
 	}
 
@@ -37048,6 +37943,209 @@ powerpc_Convert(struct _7zip *zip, uint8_t *buf, size_t size)
 	return i;
 }
 
+static size_t
+riscv_Convert(struct _7zip *zip, uint8_t *buf, size_t size)
+{
+
+	if (size < 8)
+		return 0;
+	size -= 8;
+
+	size_t i;
+	for (i = 0; i <= size; i += 2) {
+		uint32_t inst = buf[i];
+
+		if (inst == 0xEF) {
+
+			const uint32_t b1 = buf[i + 1];
+
+			if ((b1 & 0x0D) != 0)
+				continue;
+
+			const uint32_t b2 = buf[i + 2];
+			const uint32_t b3 = buf[i + 3];
+
+			uint32_t addr = ((b1 & 0xF0) << 13)
+					| (b2 << 9) | (b3 << 1);
+			addr -= zip->bcj_ip + (uint32_t)i;
+
+			buf[i + 1] = (uint8_t)((b1 & 0x0F)
+					| ((addr >> 8) & 0xF0));
+			buf[i + 2] = (uint8_t)(((addr >> 16) & 0x0F)
+					| ((addr >> 7) & 0x10)
+					| ((addr << 4) & 0xE0));
+			buf[i + 3] = (uint8_t)(((addr >> 4) & 0x7F)
+					| ((addr >> 13) & 0x80));
+
+			i += 4 - 2;
+		} else if ((inst & 0x7F) == 0x17) {
+
+			uint32_t inst2;
+
+			inst |= (uint32_t)buf[i + 1] << 8;
+			inst |= (uint32_t)buf[i + 2] << 16;
+			inst |= (uint32_t)buf[i + 3] << 24;
+
+			if (inst & 0xE80) {
+
+				inst2 = archive_le32dec(buf + i + 4);
+
+				if (((inst << 8) ^ (inst2 - 3)) & 0xF8003) {
+					i += 6 - 2;
+					continue;
+				}
+
+				uint32_t addr = (inst & 0xFFFFF000)
+						+ (inst2 >> 20);
+
+				inst = 0x17 | (2 << 7) | (inst2 << 12);
+				inst2 = addr;
+			} else {
+
+				const uint32_t inst2_rs1 = inst >> 27;
+
+				if ((uint32_t)((inst - 0x3117) << 18)
+						>= (inst2_rs1 & 0x1D)) {
+					i += 4 - 2;
+					continue;
+				}
+
+				uint32_t addr = archive_be32dec(buf + i + 4);
+				addr -= zip->bcj_ip + (uint32_t)i;
+
+				inst2 = (inst >> 12) | (addr << 20);
+				inst = 0x17 | (inst2_rs1 << 7)
+					| ((addr + 0x800) & 0xFFFFF000);
+			}
+
+			archive_le32enc(buf + i, inst);
+			archive_le32enc(buf + i + 4, inst2);
+
+			i += 8 - 2;
+		}
+	}
+
+	zip->bcj_ip += (uint32_t)i;
+
+	return i;
+}
+
+static size_t
+ia64_Convert(struct _7zip *zip, uint8_t *buf, size_t size)
+{
+
+	static const uint8_t branch_table[32] = {
+		0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 0, 0, 0, 0, 0,
+		4, 4, 6, 6, 0, 0, 7, 7,
+		4, 4, 0, 0, 4, 4, 0, 0
+	};
+
+	size_t i;
+	size_t j;
+
+	uint32_t slot;
+
+	uint32_t bit_pos;
+
+	uint32_t byte_pos;
+	uint32_t bit_res;
+
+	uint32_t addr;
+
+	uint32_t mask;
+
+	uint64_t instr;
+
+	uint64_t norm;
+
+	size &= ~(size_t)15;
+
+	for (i = 0; i < size; i += 16) {
+		mask = branch_table[buf[i] & 0x1F];
+		for (slot = 0, bit_pos = 5; slot < 3; ++slot, bit_pos += 41) {
+			if (((mask >> slot) & 1) == 0)
+				continue;
+
+			byte_pos = bit_pos >> 3;
+			bit_res = bit_pos & 7;
+			instr = 0;
+			for (j = 0; j < 6; ++j)
+				instr |= (uint64_t)(buf[i + j + byte_pos])
+				    << (8 * j);
+
+			norm = instr >> bit_res;
+
+			if (((norm >> 37) & 0x0F) == 0x05
+			    && ((norm >> 9) & 0x07) == 0) {
+				addr = (norm >> 13) & 0x0FFFFF;
+				addr |= ((uint32_t)(norm >> 36) & 1) << 20;
+				addr <<= 4;
+				addr -= zip->bcj_ip + (uint32_t)i;
+				addr >>= 4;
+
+				norm &= ~((uint64_t)0x8FFFFF << 13);
+				norm |= (uint64_t)(addr & 0x0FFFFF) << 13;
+				norm |= (uint64_t)(addr & 0x100000)
+				    << (36 - 20);
+
+				instr &= (1U << bit_res) - 1;
+				instr |= norm << bit_res;
+
+				for (j = 0; j < 6; j++)
+					buf[i + j + byte_pos]
+					    = (uint8_t)(instr >> (8 * j));
+			}
+		}
+	}
+
+	zip->bcj_ip += (uint32_t)i;
+
+	return i;
+}
+
+static void
+delta_Init(struct _7zip *zip, unsigned dist)
+{
+	zip->delta_dist = dist;
+	zip->delta_pos = 0;
+	memset(zip->delta_history, 0, sizeof(zip->delta_history));
+}
+
+static void
+delta_Decode(struct _7zip *zip, uint8_t *buf, size_t size)
+{
+
+	size_t i;
+
+	for (i = 0; i < size; i++) {
+		buf[i] += zip->delta_history[
+			(zip->delta_dist + zip->delta_pos) & 0xFF];
+		zip->delta_history[zip->delta_pos--] = buf[i];
+	}
+}
+
+static size_t
+bcj_lookahead(int64_t codec2)
+{
+	switch (codec2) {
+	case _7Z_X86:
+		return (5);
+	case _7Z_RISCV:
+		return (8);
+	case _7Z_IA64:
+		return (16);
+	case _7Z_ARM:
+	case _7Z_ARMTHUMB:
+	case _7Z_ARM64:
+	case _7Z_POWERPC:
+	case _7Z_SPARC:
+		return (4);
+	default:
+		return (0);
+	}
+}
+
 #define SZ_ERROR_DATA	 ARCHIVE_FAILED
 
 #define IsJcc(b0, b1) ((b0) == 0x0F && ((b1) & 0xF0) == 0x80)
@@ -37087,7 +38185,7 @@ Bcj2_Decode(struct _7zip *zip, uint8_t *outBuf, size_t outSize)
 	const uint8_t *buf0, *buf1, *buf2, *buf3;
 	size_t size0, size1, size2, size3;
 	const uint8_t *buffer, *bufferLim;
-	unsigned int i, j;
+	size_t i, j;
 
 	size0 = zip->tmp_stream_bytes_remaining;
 	buf0 = zip->tmp_stream_buff + zip->tmp_stream_bytes_avail - size0;
@@ -37181,7 +38279,7 @@ Bcj2_Decode(struct _7zip *zip, uint8_t *outBuf, size_t outSize)
 				size2 -= 4;
 			}
 			dest = archive_be32dec(v) -
-			    ((uint32_t)zip->bcj2_outPos + (uint32_t)outPos + 4);
+			    (zip->bcj2_outPos + outPos + 4);
 			archive_le32enc(out, dest);
 			zip->bcj2_prevByte = out[3];
 
@@ -37189,7 +38287,7 @@ Bcj2_Decode(struct _7zip *zip, uint8_t *outBuf, size_t outSize)
 				outBuf[outPos++] = out[i];
 			if (i < 4) {
 
-				zip->odd_bcj_size = 4 -i;
+				zip->odd_bcj_size = 4 - i;
 				for (; i < 4; i++) {
 					j = i - 4 + (unsigned)zip->odd_bcj_size;
 					zip->odd_bcj[j] = out[i];
@@ -37236,6 +38334,7 @@ seek_compat(struct archive_read *a, int64_t offset, int whence, int compat)
 #undef ATIME_IS_SET
 #undef CTIME_IS_SET
 #undef MTIME_IS_SET
+#undef SFX_MAX_READAHEAD
 
 #undef set_error
 
@@ -37290,7 +38389,7 @@ archive_read_support_format_all(struct archive *a)
 struct ar {
 	int64_t	 entry_bytes_remaining;
 
-	size_t   entry_bytes_unconsumed;
+	int64_t  entry_bytes_unconsumed;
 	int64_t	 entry_offset;
 	int64_t	 entry_padding;
 	char	*strtab;
@@ -37313,18 +38412,18 @@ struct ar {
 #define AR_fmag_offset 58
 #define AR_fmag_size 2
 
-static int	archive_read_format_ar_bid(struct archive_read *a, int);
-static int	archive_read_format_ar_cleanup(struct archive_read *a);
-static int	archive_read_format_ar_read_data(struct archive_read *a,
-		    const void **buff, size_t *size, int64_t *offset);
-static int	archive_read_format_ar_skip(struct archive_read *a);
-static int	archive_read_format_ar_read_header(struct archive_read *a,
-		    struct archive_entry *e);
-static uint64_t	ar_atol8(const char *p, unsigned char_cnt);
-static uint64_t	ar_atol10(const char *p, unsigned char_cnt);
-static int	ar_parse_gnu_filename_table(struct archive_read *a);
-static int	ar_parse_common_header(struct ar *ar, struct archive_entry *,
-		    const char *h);
+static int	archive_read_format_ar_bid(struct archive_read *, int);
+static int	archive_read_format_ar_cleanup(struct archive_read *);
+static int	archive_read_format_ar_read_data(struct archive_read *,
+		    const void **, size_t *, int64_t *);
+static int	archive_read_format_ar_skip(struct archive_read *);
+static int	archive_read_format_ar_read_header(struct archive_read *,
+		    struct archive_entry *);
+static uint64_t	ar_atol8(const char *, size_t);
+static uint64_t	ar_atol10(const char *, size_t);
+static int	ar_parse_gnu_filename_table(struct archive_read *);
+static void	ar_parse_common_header(struct ar *, struct archive_entry *,
+		    const char *);
 
 int
 archive_read_support_format_ar(struct archive *_a)
@@ -37338,8 +38437,7 @@ archive_read_support_format_ar(struct archive *_a)
 
 	ar = calloc(1, sizeof(*ar));
 	if (ar == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate ar data");
+		archive_set_error(_a, ENOMEM, "Can't allocate ar data");
 		return (ARCHIVE_FATAL);
 	}
 	ar->strtab = NULL;
@@ -37357,22 +38455,20 @@ archive_read_support_format_ar(struct archive *_a)
 	    NULL,
 	    NULL);
 
-	if (r != ARCHIVE_OK) {
+	if (r != ARCHIVE_OK)
 		free(ar);
-		return (r);
-	}
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
 archive_read_format_ar_cleanup(struct archive_read *a)
 {
-	struct ar *ar;
+	struct ar *ar = a->format->data;
 
-	ar = (struct ar *)(a->format->data);
 	free(ar->strtab);
 	free(ar);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
+
 	return (ARCHIVE_OK);
 }
 
@@ -37393,14 +38489,12 @@ archive_read_format_ar_bid(struct archive_read *a, int best_bid)
 
 static int
 _ar_read_header(struct archive_read *a, struct archive_entry *entry,
-	struct ar *ar, const char *h, size_t *unconsumed)
+	struct ar *ar, const char *h, int64_t *unconsumed)
 {
 	char filename[AR_name_size + 1];
 	uint64_t number;
-	size_t bsd_name_length, entry_size;
-	char *p, *st;
+	char *p;
 	const void *b;
-	int r;
 
 	if (strncmp(h + AR_fmag_offset, "`\n", 2) != 0) {
 		archive_set_error(&a->archive, EINVAL,
@@ -37445,51 +38539,58 @@ _ar_read_header(struct archive_read *a, struct archive_entry *entry,
 		return (ARCHIVE_FATAL);
 	}
 
+	ar_parse_common_header(ar, entry, h);
+
+	if (strcmp(filename, "/") == 0) {
+
+		archive_entry_copy_pathname(entry, NULL);
+
+		return (archive_read_format_ar_skip(a));
+	}
+
 	if (strcmp(filename, "//") == 0) {
+		char *st;
+		int64_t entry_size;
+		size_t strtab_size;
 
-		ar_parse_common_header(ar, entry, h);
-		archive_entry_copy_pathname(entry, filename);
-		archive_entry_set_filetype(entry, AE_IFREG);
+		archive_entry_copy_pathname(entry, NULL);
 
-		number = ar_atol10(h + AR_size_offset, AR_size_size);
-		if (number > SIZE_MAX || number > 1024 * 1024 * 1024) {
+		entry_size = archive_entry_size(entry);
+		if (entry_size == 0 || entry_size > 1024 * 1024 * 1024) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-			    "Filename table too large");
+			    "Invalid filename table size");
 			return (ARCHIVE_FATAL);
 		}
-		entry_size = (size_t)number;
-		if (entry_size == 0) {
-			archive_set_error(&a->archive, EINVAL,
-			    "Invalid string table");
-			return (ARCHIVE_FATAL);
-		}
+		strtab_size = (size_t)entry_size;
 		if (ar->strtab != NULL) {
 			archive_set_error(&a->archive, EINVAL,
-			    "More than one string table exists");
+			    "More than one filename table exists");
 			return (ARCHIVE_FATAL);
 		}
 
-		st = malloc(entry_size);
+		st = malloc(strtab_size);
 		if (st == NULL) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate filename table buffer");
 			return (ARCHIVE_FATAL);
 		}
 		ar->strtab = st;
-		ar->strtab_size = entry_size;
+		ar->strtab_size = strtab_size;
 
 		if (*unconsumed) {
 			__archive_read_consume(a, *unconsumed);
 			*unconsumed = 0;
 		}
 
-		if ((b = __archive_read_ahead(a, entry_size, NULL)) == NULL)
+		if ((b = __archive_read_ahead(a, strtab_size, NULL)) == NULL) {
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Truncated input file");
 			return (ARCHIVE_FATAL);
-		memcpy(st, b, entry_size);
-		__archive_read_consume(a, entry_size);
+		}
+		memcpy(st, b, strtab_size);
 
-		ar->entry_bytes_remaining = 0;
-		archive_entry_set_size(entry, ar->entry_bytes_remaining);
+		if (archive_read_format_ar_skip(a) != ARCHIVE_OK)
+			return (ARCHIVE_FATAL);
 
 		return (ar_parse_gnu_filename_table(a));
 	}
@@ -37500,26 +38601,21 @@ _ar_read_header(struct archive_read *a, struct archive_entry *entry,
 		if (ar->strtab == NULL || number >= ar->strtab_size) {
 			archive_set_error(&a->archive, EINVAL,
 			    "Can't find long filename for GNU/SVR4 archive entry");
-			archive_entry_copy_pathname(entry, filename);
-
-			ar_parse_common_header(ar, entry, h);
 			return (ARCHIVE_FATAL);
 		}
 
 		archive_entry_copy_pathname(entry, &ar->strtab[(size_t)number]);
-
-		return (ar_parse_common_header(ar, entry, h));
+		return (ARCHIVE_OK);
 	}
 
 	if (strncmp(filename, "#1/", 3) == 0) {
-
-		ar_parse_common_header(ar, entry, h);
+		size_t bsd_name_length;
 
 		number = ar_atol10(h + AR_name_offset + 3, AR_name_size - 3);
 
 		if (number > SIZE_MAX - 1
 		    || number > 1024 * 1024
-		    || (int64_t)number > ar->entry_bytes_remaining) {
+		    || number > (uint64_t)ar->entry_bytes_remaining) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
 			    "Bad input file size");
 			return (ARCHIVE_FATAL);
@@ -37556,31 +38652,16 @@ _ar_read_header(struct archive_read *a, struct archive_entry *entry,
 		return (ARCHIVE_OK);
 	}
 
-	if (strcmp(filename, "/") == 0 || strcmp(filename, "/SYM64/") == 0) {
-		archive_entry_copy_pathname(entry, filename);
-
-		r = ar_parse_common_header(ar, entry, h);
-
-		archive_entry_set_filetype(entry, AE_IFREG);
-		return (r);
-	}
-
-	if (strcmp(filename, "__.SYMDEF") == 0) {
-		archive_entry_copy_pathname(entry, filename);
-
-		return (ar_parse_common_header(ar, entry, h));
-	}
-
 	archive_entry_copy_pathname(entry, filename);
-	return (ar_parse_common_header(ar, entry, h));
+	return (ARCHIVE_OK);
 }
 
 static int
 archive_read_format_ar_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct ar *ar = (struct ar*)(a->format->data);
-	size_t unconsumed;
+	struct ar *ar = a->format->data;
+	int64_t unconsumed;
 	const void *header_data;
 	int ret;
 
@@ -37592,25 +38673,29 @@ archive_read_format_ar_read_header(struct archive_read *a,
 		a->archive.archive_format = ARCHIVE_FORMAT_AR;
 	}
 
-	if ((header_data = __archive_read_ahead(a, 60, NULL)) == NULL)
+	do {
 
-		return (ARCHIVE_EOF);
+		if ((header_data = __archive_read_ahead(a, 60, NULL)) == NULL)
 
-	unconsumed = 60;
+			return (ARCHIVE_EOF);
 
-	ret = _ar_read_header(a, entry, ar, (const char *)header_data, &unconsumed);
+		unconsumed = 60;
 
-	if (unconsumed)
-		__archive_read_consume(a, unconsumed);
+		ret = _ar_read_header(a, entry, ar, (const char *)header_data,
+		    &unconsumed);
+
+		if (unconsumed)
+			__archive_read_consume(a, unconsumed);
+	} while (ret == ARCHIVE_OK && archive_entry_pathname(entry) == NULL);
 
 	return ret;
 }
 
-static int
+static void
 ar_parse_common_header(struct ar *ar, struct archive_entry *entry,
     const char *h)
 {
-	uint64_t n;
+	int64_t n;
 
 	archive_entry_set_mtime(entry,
 	    (time_t)ar_atol10(h + AR_date_offset, AR_date_size), 0L);
@@ -37621,23 +38706,20 @@ ar_parse_common_header(struct ar *ar, struct archive_entry *entry,
 	archive_entry_set_mode(entry,
 	    (mode_t)ar_atol8(h + AR_mode_offset, AR_mode_size));
 	archive_entry_set_filetype(entry, AE_IFREG);
-	n = ar_atol10(h + AR_size_offset, AR_size_size);
+	n = (int64_t)ar_atol10(h + AR_size_offset, AR_size_size);
 
 	ar->entry_offset = 0;
 	ar->entry_padding = n % 2;
 	archive_entry_set_size(entry, n);
 	ar->entry_bytes_remaining = n;
-	return (ARCHIVE_OK);
 }
 
 static int
 archive_read_format_ar_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
+	struct ar *ar = a->format->data;
 	ssize_t bytes_read;
-	struct ar *ar;
-
-	ar = (struct ar *)(a->format->data);
 
 	if (ar->entry_bytes_unconsumed) {
 		__archive_read_consume(a, ar->entry_bytes_unconsumed);
@@ -37662,17 +38744,9 @@ archive_read_format_ar_read_data(struct archive_read *a,
 		ar->entry_bytes_remaining -= bytes_read;
 		return (ARCHIVE_OK);
 	} else {
-		int64_t skipped = __archive_read_consume(a, ar->entry_padding);
-		if (skipped >= 0) {
-			ar->entry_padding -= skipped;
-		}
-		if (ar->entry_padding) {
-			if (skipped >= 0) {
-				archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-					"Truncated ar archive - failed consuming padding");
-			}
+		if (__archive_read_consume(a, ar->entry_padding) < 0)
 			return (ARCHIVE_FATAL);
-		}
+		ar->entry_padding = 0;
 		*buff = NULL;
 		*size = 0;
 		*offset = ar->entry_offset;
@@ -37683,15 +38757,11 @@ archive_read_format_ar_read_data(struct archive_read *a,
 static int
 archive_read_format_ar_skip(struct archive_read *a)
 {
-	int64_t bytes_skipped;
-	struct ar* ar;
+	struct ar *ar = a->format->data;
 
-	ar = (struct ar *)(a->format->data);
-
-	bytes_skipped = __archive_read_consume(a,
-	    ar->entry_bytes_remaining + ar->entry_padding
-	    + ar->entry_bytes_unconsumed);
-	if (bytes_skipped < 0)
+	if (__archive_read_consume(a,
+	    ar->entry_bytes_remaining + ar->entry_padding +
+	    ar->entry_bytes_unconsumed) < 0)
 		return (ARCHIVE_FATAL);
 
 	ar->entry_bytes_remaining = 0;
@@ -37704,23 +38774,23 @@ archive_read_format_ar_skip(struct archive_read *a)
 static int
 ar_parse_gnu_filename_table(struct archive_read *a)
 {
-	struct ar *ar;
+	struct ar *ar = a->format->data;
 	char *p;
 	size_t size;
 
-	ar = (struct ar*)(a->format->data);
 	size = ar->strtab_size;
 
 	for (p = ar->strtab; p < ar->strtab + size - 1; ++p) {
-		if (*p == '/') {
+
+		if (*p == '\\')
+			*p = '/';
+		if (*p == '/' && *(p + 1) == '\n') {
 			*p++ = '\0';
-			if (*p != '\n')
-				goto bad_string_table;
 			*p = '\0';
 		}
 	}
 
-	if (p != ar->strtab + size && *p != '\n' && *p != '`')
+	if (p != ar->strtab + size && *p != '\n' && *p != '`' && *p != '\0')
 		goto bad_string_table;
 
 	ar->strtab[size - 1] = '\0';
@@ -37736,7 +38806,7 @@ bad_string_table:
 }
 
 static uint64_t
-ar_atol8(const char *p, unsigned char_cnt)
+ar_atol8(const char *p, size_t char_cnt)
 {
 	uint64_t l;
 	unsigned int digit, base;
@@ -37760,7 +38830,7 @@ ar_atol8(const char *p, unsigned char_cnt)
 }
 
 static uint64_t
-ar_atol10(const char *p, unsigned char_cnt)
+ar_atol10(const char *p, size_t char_cnt)
 {
 	uint64_t l;
 	unsigned int base, digit;
@@ -37850,70 +38920,107 @@ archive_read_support_format_by_code(struct archive *a, int format_code)
 #include "archive.h"
 #include "archive_entry.h"
 
+struct huffman {
+
+	uint16_t	 symbol_count;
+
+	uint16_t	 freq[17];
+
+	uint8_t		*bitlen;
+
+	uint8_t		 lookup_bits;
+
+	uint8_t		 tbl_bits;
+
+	uint16_t	*tbl;
+};
+
+struct lzx_br {
+#define CACHE_TYPE		uint64_t
+#define CACHE_BITS		(8 * sizeof(CACHE_TYPE))
+
+	CACHE_TYPE	 cache_buffer;
+
+	size_t		 cache_avail;
+	uint8_t		 odd;
+	int		 have_odd;
+};
+
+struct lzx_pos_tbl {
+	uint32_t	 base;
+	uint8_t		 footer_bits;
+};
+
 struct lzx_dec {
 
 	int     		 state;
+#define ST_RD_TRANSLATION	0
+#define ST_RD_TRANSLATION_SIZE	1
+#define ST_RD_BLOCK_TYPE	2
+#define ST_RD_BLOCK_SIZE	3
+#define ST_RD_ALIGNMENT		4
+#define ST_RD_R0		5
+#define ST_RD_R1		6
+#define ST_RD_R2		7
+#define ST_COPY_UNCOMP1		8
+#define ST_COPY_UNCOMP2		9
+#define ST_RD_ALIGNED_OFFSET	10
+#define ST_RD_VERBATIM		11
+#define ST_RD_PRE_MAIN_TREE_256	12
+#define ST_MAIN_TREE_256	13
+#define ST_RD_PRE_MAIN_TREE_REM	14
+#define ST_MAIN_TREE_REM	15
+#define ST_RD_PRE_LENGTH_TREE	16
+#define ST_LENGTH_TREE		17
+#define ST_MAIN			18
+#define ST_LENGTH		19
+#define ST_OFFSET		20
+#define ST_REAL_POS		21
+#define ST_COPY			22
 
-	int			 w_size;
-	int			 w_mask;
+	size_t			 w_size;
+	size_t			 w_mask;
 
-	unsigned char		*w_buff;
+	uint8_t			*w_buff;
 
-	int			 w_pos;
+	size_t			 w_pos;
 
-	int     		 copy_pos;
+	size_t			 w_filled;
 
-	int     		 copy_len;
+	size_t			 copy_pos;
 
-	uint32_t		 translation_size;
-	char			 translation;
-	char			 block_type;
+	size_t			 copy_len;
+
+	int32_t			 translation_size;
+	int			 translation;
+	uint8_t			 block_type;
 #define VERBATIM_BLOCK		1
 #define ALIGNED_OFFSET_BLOCK	2
 #define UNCOMPRESSED_BLOCK	3
 	size_t			 block_size;
 	size_t			 block_bytes_avail;
 
-	int			 r0, r1, r2;
-	unsigned char		 rbytes[4];
-	int			 rbytes_avail;
-	int			 length_header;
-	int			 position_slot;
-	int			 offset_bits;
+	size_t			 r0, r1, r2;
+	uint8_t			 rbytes[4];
+	size_t			 rbytes_avail;
+	uint8_t			 length_header;
+	uint16_t		 position_slot;
+	uint8_t			 offset_bits;
 
-	struct lzx_pos_tbl {
-		int		 base;
-		int		 footer_bits;
-	}			*pos_tbl;
+	struct lzx_pos_tbl 	*pos_tbl;
 
-	struct lzx_br {
-#define CACHE_TYPE		uint64_t
-#define CACHE_BITS		(8 * sizeof(CACHE_TYPE))
+	struct lzx_br		 br;
 
-		CACHE_TYPE	 cache_buffer;
+	struct huffman		 at;
+	struct huffman		 lt;
+	struct huffman		 mt;
+	struct huffman		 pt;
 
-		int		 cache_avail;
-		unsigned char	 odd;
-		char		 have_odd;
-	} br;
-
-	struct huffman {
-		int		 len_size;
-		int		 freq[17];
-		unsigned char	*bitlen;
-
-		int		 max_bits;
-		int		 tbl_bits;
-		int		 tree_used;
-
-		uint16_t	*tbl;
-	}			 at, lt, mt, pt;
-
-	int			 loop;
+	uint16_t		 loop;
 	int			 error;
 };
 
-static const int slots[] = {
+static const size_t slots[] = {
 	30, 32, 34, 36, 38, 42, 50, 66, 98, 162, 290
 };
 #define SLOT_BASE	15
@@ -37921,11 +39028,11 @@ static const int slots[] = {
 
 struct lzx_stream {
 	const unsigned char	*next_in;
-	int64_t			 avail_in;
-	int64_t			 total_in;
+	size_t			 avail_in;
+	size_t			 total_in;
 	unsigned char		*next_out;
-	int64_t			 avail_out;
-	int64_t			 total_out;
+	size_t			 avail_out;
+	size_t			 total_out;
 	struct lzx_dec		*ds;
 };
 
@@ -37957,6 +39064,11 @@ struct lzx_stream {
 #define CFDATA_csum		0
 #define CFDATA_cbData		4
 #define CFDATA_cbUncomp		6
+
+#define MAX_UNCOMPRESS_SIZE	0x8000
+#define MAX_FILE_SIZE		(UINT16_MAX * MAX_UNCOMPRESS_SIZE)
+#define MAX_E8_TRANSLATION	(0x8000 * MAX_UNCOMPRESS_SIZE)
+#define SFX_MAX_READAHEAD	(1024 * 512)
 
 static const char * const compression_name[] = {
 	"NONE",
@@ -38019,8 +39131,6 @@ struct cffile {
 };
 
 struct cfheader {
-
-	uint32_t		 total_bytes;
 	uint32_t		 files_offset;
 	uint16_t		 folder_count;
 	uint16_t		 file_count;
@@ -38028,7 +39138,6 @@ struct cfheader {
 #define PREV_CABINET	0x0001
 #define NEXT_CABINET	0x0002
 #define RESERVE_PRESENT	0x0004
-	uint16_t		 setid;
 	uint16_t		 cabinet;
 
 	unsigned char		 major;
@@ -38047,8 +39156,6 @@ struct cab {
 	int64_t			 entry_offset;
 	int64_t			 entry_bytes_remaining;
 	int64_t			 entry_unconsumed;
-	int64_t			 entry_compressed_bytes_read;
-	int64_t			 entry_uncompressed_bytes_read;
 	struct cffolder		*entry_cffolder;
 	struct cffile		*entry_cffile;
 	struct cfdata		*entry_cfdata;
@@ -38091,7 +39198,7 @@ static int	archive_read_format_cab_read_data_skip(struct archive_read *);
 static int	archive_read_format_cab_cleanup(struct archive_read *);
 
 static int	cab_skip_sfx(struct archive_read *);
-static time_t	cab_dos_time(const unsigned char *);
+static time_t	cab_dos_time(const char *);
 static int	cab_read_data(struct archive_read *, const void **,
 		    size_t *, int64_t *);
 static int	cab_read_header(struct archive_read *);
@@ -38112,15 +39219,15 @@ static int	lzx_decode_init(struct lzx_stream *, int);
 static int	lzx_read_blocks(struct lzx_stream *, int);
 static int	lzx_decode_blocks(struct lzx_stream *, int);
 static void	lzx_decode_free(struct lzx_stream *);
-static void	lzx_translation(struct lzx_stream *, void *, size_t, uint32_t);
+static void	lzx_translation(struct lzx_stream *, unsigned char *, size_t, int32_t);
 static void	lzx_cleanup_bitstream(struct lzx_stream *);
 static int	lzx_decode(struct lzx_stream *, int);
 static int	lzx_read_pre_tree(struct lzx_stream *);
-static int	lzx_read_bitlen(struct lzx_stream *, struct huffman *, int);
-static int	lzx_huffman_init(struct huffman *, size_t, int);
+static int	lzx_read_bitlen(struct lzx_stream *, struct huffman *, uint16_t);
+static int	lzx_huffman_init(struct huffman *, uint16_t, uint8_t);
 static void	lzx_huffman_free(struct huffman *);
 static int	lzx_make_huffman_table(struct huffman *);
-static inline int lzx_decode_huffman(struct huffman *, unsigned);
+static uint16_t	lzx_decode_huffman(struct huffman *, uint16_t);
 
 int
 archive_read_support_format_cab(struct archive *_a)
@@ -38134,14 +39241,13 @@ archive_read_support_format_cab(struct archive *_a)
 
 	cab = calloc(1, sizeof(*cab));
 	if (cab == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
+		archive_set_error(_a, ENOMEM,
 		    "Can't allocate CAB data");
 		return (ARCHIVE_FATAL);
 	}
 	archive_string_init(&cab->ws);
 	if (archive_wstring_ensure(&cab->ws, 256) == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate memory");
+		archive_set_error(_a, ENOMEM, "Can't allocate memory");
 		free(cab);
 		return (ARCHIVE_FATAL);
 	}
@@ -38163,10 +39269,10 @@ archive_read_support_format_cab(struct archive *_a)
 		archive_wstring_free(&cab->ws);
 		free(cab);
 	}
-	return (ARCHIVE_OK);
+	return (r);
 }
 
-static int
+static size_t
 find_cab_magic(const char *p)
 {
 	switch (p[4]) {
@@ -38186,39 +39292,47 @@ find_cab_magic(const char *p)
 static int
 archive_read_format_cab_bid(struct archive_read *a, int best_bid)
 {
-	const char *p;
-	ssize_t bytes_avail, offset, window;
+	const char *h;
 
 	if (best_bid > 64)
 		return (-1);
 
-	if ((p = __archive_read_ahead(a, 8, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, 16, NULL)) == NULL)
 		return (-1);
 
-	if (memcmp(p, "MSCF\0\0\0\0", 8) == 0)
-		return (64);
+	if (memcmp(h, "MSCF", 4) == 0) {
+		if (memcmp(h + 4, "\0\0\0\0", 4) == 0)
+			return (64);
 
-	if (p[0] == 'M' && p[1] == 'Z') {
+		if (memcmp(h + 12, "\0\0\0\0", 4) == 0)
+			return (32);
+	}
+
+	if (h[0] == 'M' && h[1] == 'Z') {
+		ssize_t bytes_avail;
+		ssize_t offset, window;
+
 		offset = 0;
 		window = 4096;
-		while (offset < (1024 * 128)) {
-			const char *h = __archive_read_ahead(a, offset + window,
+		while (offset + window <= SFX_MAX_READAHEAD) {
+			h = __archive_read_ahead(a, offset + window,
 			    &bytes_avail);
 			if (h == NULL) {
+				if (bytes_avail >= offset + 8) {
 
-				window >>= 1;
-				if (window < 128)
-					return (0);
-				continue;
+					window = bytes_avail - offset;
+					continue;
+				}
+				return (0);
 			}
-			p = h + offset;
-			while (p + 8 < h + bytes_avail) {
-				int next;
-				if ((next = find_cab_magic(p)) == 0)
+			if (bytes_avail > SFX_MAX_READAHEAD)
+				bytes_avail = SFX_MAX_READAHEAD;
+			while (offset <= bytes_avail - 8) {
+				size_t next = find_cab_magic(h + offset);
+				if (next == 0)
 					return (64);
-				p += next;
+				offset += next;
 			}
-			offset = p - h;
 		}
 	}
 	return (0);
@@ -38228,10 +39342,9 @@ static int
 archive_read_format_cab_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct cab *cab;
+	struct cab *cab = a->format->data;
 	int ret = ARCHIVE_FAILED;
 
-	cab = (struct cab *)(a->format->data);
 	if (strcmp(key, "hdrcharset")  == 0) {
 		if (val == NULL || val[0] == 0)
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
@@ -38275,8 +39388,8 @@ cab_skip_sfx(struct archive_read *a)
 		q = p + bytes;
 
 		while (p + 8 < q) {
-			int next;
-			if ((next = find_cab_magic(p)) == 0) {
+			size_t next = find_cab_magic(p);
+			if (next == 0) {
 				skip = p - h;
 				__archive_read_consume(a, skip);
 				return (ARCHIVE_OK);
@@ -38296,19 +39409,21 @@ truncated_error(struct archive_read *a)
 	return (ARCHIVE_FATAL);
 }
 
-static ssize_t
-cab_strnlen(const unsigned char *p, size_t maxlen)
+#ifdef HAVE_STRNLEN
+#define cab_strnlen(a,b) strnlen(a,b)
+#else
+static size_t
+cab_strnlen(const char *p, size_t maxlen)
 {
 	size_t i;
 
-	for (i = 0; i <= maxlen; i++) {
+	for (i = 0; i < maxlen; i++) {
 		if (p[i] == 0)
 			break;
 	}
-	if (i > maxlen)
-		return (-1);
-	return ((ssize_t)i);
+	return (i);
 }
+#endif
 
 static const void *
 cab_read_ahead_remaining(struct archive_read *a, size_t max, ssize_t *avail)
@@ -38367,11 +39482,11 @@ cab_convert_path_separator_2(struct cab *cab, struct archive_entry *entry)
 static int
 cab_read_header(struct archive_read *a)
 {
-	const unsigned char *p;
-	struct cab *cab;
+	struct cab *cab = a->format->data;
+	const char *p;
 	struct cfheader *hd;
-	size_t bytes, used;
-	ssize_t avail, len;
+	size_t bytes, len, maxlen, used;
+	ssize_t avail;
 	int64_t skip;
 	int err, i;
 	int cur_folder, prev_folder;
@@ -38384,7 +39499,6 @@ cab_read_header(struct archive_read *a)
 	if ((p = __archive_read_ahead(a, 42, NULL)) == NULL)
 		return (truncated_error(a));
 
-	cab = (struct cab *)(a->format->data);
 	if (cab->found_header == 0 &&
 	    p[0] == 'M' && p[1] == 'Z') {
 
@@ -38405,7 +39519,6 @@ cab_read_header(struct archive_read *a)
 		    "Couldn't find out CAB header");
 		return (ARCHIVE_FATAL);
 	}
-	hd->total_bytes = archive_le32dec(p + CFHEADER_cbCabinet);
 	hd->files_offset = archive_le32dec(p + CFHEADER_coffFiles);
 	hd->minor = p[CFHEADER_versionMinor];
 	hd->major = p[CFHEADER_versionMajor];
@@ -38416,7 +39529,6 @@ cab_read_header(struct archive_read *a)
 	if (hd->file_count == 0)
 		goto invalid;
 	hd->flags = archive_le16dec(p + CFHEADER_flags);
-	hd->setid = archive_le16dec(p + CFHEADER_setID);
 	hd->cabinet = archive_le16dec(p + CFHEADER_iCabinet);
 	used = CFHEADER_iCabinet + 2;
 	if (hd->flags & RESERVE_PRESENT) {
@@ -38435,7 +39547,9 @@ cab_read_header(struct archive_read *a)
 		if ((p = cab_read_ahead_remaining(a, used + 256,
 		    &avail)) == NULL || (size_t)avail <= used)
 			return (truncated_error(a));
-		if ((len = cab_strnlen(p + used, avail - used - 1)) <= 0) {
+		maxlen = avail - used;
+		len = cab_strnlen(p + used, maxlen);
+		if (len == 0 || len == maxlen) {
 			goto invalid;
 		}
 		used += len + 1;
@@ -38443,7 +39557,9 @@ cab_read_header(struct archive_read *a)
 		if ((p = cab_read_ahead_remaining(a, used + 256,
 		    &avail)) == NULL || (size_t)avail <= used)
 			return (truncated_error(a));
-		if ((len = cab_strnlen(p + used, avail - used - 1)) < 0)
+		maxlen = avail - used;
+		len = cab_strnlen(p + used, maxlen);
+		if (len == maxlen)
 			goto invalid;
 		used += len + 1;
 	}
@@ -38452,14 +39568,18 @@ cab_read_header(struct archive_read *a)
 		if ((p = cab_read_ahead_remaining(a, used + 256,
 		    &avail)) == NULL || (size_t)avail <= used)
 			return (truncated_error(a));
-		if ((len = cab_strnlen(p + used, avail - used - 1)) <= 0)
+		maxlen = avail - used;
+		len = cab_strnlen(p + used, maxlen);
+		if (len == 0 || len == maxlen)
 			goto invalid;
 		used += len + 1;
 
 		if ((p = cab_read_ahead_remaining(a, used + 256,
 		    &avail)) == NULL || (size_t)avail <= used)
 			return (truncated_error(a));
-		if ((len = cab_strnlen(p + used, avail - used - 1)) < 0)
+		maxlen = avail - used;
+		len = cab_strnlen(p + used, maxlen);
+		if (len == maxlen)
 			goto invalid;
 		used += len + 1;
 	}
@@ -38518,7 +39638,8 @@ cab_read_header(struct archive_read *a)
 		return (ARCHIVE_FATAL);
 	}
 	if (skip) {
-		__archive_read_consume(a, skip);
+		if (__archive_read_consume(a, skip) < 0)
+			return (truncated_error(a));
 		cab->cab_offset += skip;
 	}
 
@@ -38543,7 +39664,9 @@ cab_read_header(struct archive_read *a)
 		cab->cab_offset += 16;
 		if ((p = cab_read_ahead_remaining(a, 256, &avail)) == NULL)
 			return (truncated_error(a));
-		if ((len = cab_strnlen(p, avail-1)) <= 0)
+		maxlen = avail;
+		len = cab_strnlen(p, maxlen);
+		if (len == 0 || len == maxlen)
 			goto invalid;
 
 		archive_string_init(&(file->pathname));
@@ -38551,10 +39674,10 @@ cab_read_header(struct archive_read *a)
 		__archive_read_consume(a, len + 1);
 		cab->cab_offset += len + 1;
 
-		if (file->uncompressed_size > 0x7FFF8000)
+		if (file->uncompressed_size > MAX_FILE_SIZE)
 			goto invalid;
 		if ((int64_t)file->offset + (int64_t)file->uncompressed_size
-		    > ARCHIVE_LITERAL_LL(0x7FFF8000))
+		    > (int64_t)MAX_FILE_SIZE)
 			goto invalid;
 		switch (file->folder) {
 		case iFoldCONTINUED_TO_NEXT:
@@ -38617,14 +39740,13 @@ static int
 archive_read_format_cab_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct cab *cab;
+	struct cab *cab = a->format->data;
 	struct cfheader *hd;
 	struct cffolder *prev_folder;
 	struct cffile *file;
 	struct archive_string_conv *sconv;
 	int err = ARCHIVE_OK, r;
 
-	cab = (struct cab *)(a->format->data);
 	if (cab->found_header == 0) {
 		err = cab_read_header(a);
 		if (err < ARCHIVE_WARN)
@@ -38642,8 +39764,6 @@ archive_read_format_cab_read_header(struct archive_read *a,
 
 	cab->end_of_entry = 0;
 	cab->end_of_entry_cleanup = 0;
-	cab->entry_compressed_bytes_read = 0;
-	cab->entry_uncompressed_bytes_read = 0;
 	cab->entry_unconsumed = 0;
 	cab->entry_cffile = file;
 
@@ -38661,8 +39781,11 @@ archive_read_format_cab_read_header(struct archive_read *a,
 		break;
 	}
 
-	if (prev_folder != cab->entry_cffolder)
+	if (prev_folder != cab->entry_cffolder) {
 		cab->entry_cfdata = NULL;
+
+		cab->bytes_skipped = 0;
+	}
 
 	if (file->attr & ATTR_NAME_IS_UTF) {
 		if (cab->sconv_utf8 == NULL) {
@@ -38731,7 +39854,7 @@ static int
 archive_read_format_cab_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	int r;
 
 	switch (cab->entry_cffile->folder) {
@@ -38831,7 +39954,7 @@ cab_checksum_cfdata(const void *p, size_t bytes, uint32_t seed)
 static void
 cab_checksum_update(struct archive_read *a, size_t bytes)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata = cab->entry_cfdata;
 	const unsigned char *p;
 	size_t sumbytes;
@@ -38868,7 +39991,7 @@ cab_checksum_update(struct archive_read *a, size_t bytes)
 static int
 cab_checksum_finish(struct archive_read *a)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata = cab->entry_cfdata;
 	int l;
 
@@ -38906,7 +40029,7 @@ cab_checksum_finish(struct archive_read *a)
 static int
 cab_next_cfdata(struct archive_read *a)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata = cab->entry_cfdata;
 
 	if (cfdata != NULL && cfdata->uncompressed_bytes_remaining > 0)
@@ -38976,9 +40099,9 @@ cab_next_cfdata(struct archive_read *a)
 		cfdata->unconsumed = 0;
 
 		if (cfdata->compressed_size == 0 ||
-		    cfdata->compressed_size > (0x8000+6144))
+		    cfdata->compressed_size > (MAX_UNCOMPRESS_SIZE + 6144))
 			goto invalid;
-		if (cfdata->uncompressed_size > 0x8000)
+		if (cfdata->uncompressed_size > MAX_UNCOMPRESS_SIZE)
 			goto invalid;
 		if (cfdata->uncompressed_size == 0) {
 			switch (cab->entry_cffile->folder) {
@@ -38993,7 +40116,7 @@ cab_next_cfdata(struct archive_read *a)
 
 		if ((cab->entry_cffolder->cfdata_index <
 		     cab->entry_cffolder->cfdata_count) &&
-		       cfdata->uncompressed_size != 0x8000)
+		       cfdata->uncompressed_size != MAX_UNCOMPRESS_SIZE)
 			goto invalid;
 
 		if (cab->entry_cffolder->comptype == COMPTYPE_NONE &&
@@ -39028,10 +40151,6 @@ cab_next_cfdata(struct archive_read *a)
 	}
 	return (ARCHIVE_OK);
 invalid:
-	cfdata->compressed_size = 0;
-	cfdata->compressed_bytes_remaining = 0;
-	cfdata->uncompressed_size = 0;
-	cfdata->uncompressed_bytes_remaining = 0;
 	archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 	    "Invalid CFDATA");
 	return (ARCHIVE_FATAL);
@@ -39040,7 +40159,7 @@ invalid:
 static const void *
 cab_read_ahead_cfdata(struct archive_read *a, ssize_t *avail)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	int err;
 
 	err = cab_next_cfdata(a);
@@ -39068,7 +40187,7 @@ cab_read_ahead_cfdata(struct archive_read *a, ssize_t *avail)
 static const void *
 cab_read_ahead_cfdata_none(struct archive_read *a, ssize_t *avail)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata;
 	const void *d;
 
@@ -39091,7 +40210,7 @@ cab_read_ahead_cfdata_none(struct archive_read *a, ssize_t *avail)
 static const void *
 cab_read_ahead_cfdata_deflate(struct archive_read *a, ssize_t *avail)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata;
 	const void *d;
 	int r, mszip;
@@ -39101,7 +40220,7 @@ cab_read_ahead_cfdata_deflate(struct archive_read *a, ssize_t *avail)
 	cfdata = cab->entry_cfdata;
 
 	if (cab->uncompressed_buffer == NULL) {
-		cab->uncompressed_buffer_size = 0x8000;
+		cab->uncompressed_buffer_size = MAX_UNCOMPRESS_SIZE;
 		cab->uncompressed_buffer
 		    = malloc(cab->uncompressed_buffer_size);
 		if (cab->uncompressed_buffer == NULL) {
@@ -39157,14 +40276,6 @@ cab_read_ahead_cfdata_deflate(struct archive_read *a, ssize_t *avail)
 		    cab->uncompressed_buffer + cab->stream.total_out;
 		cab->stream.avail_out =
 		    cfdata->uncompressed_size - cab->stream.total_out;
-		if ((size_t)cfdata->uncompressed_size >
-		    cab->uncompressed_buffer_size) {
-			archive_set_error(&a->archive,
-			    ARCHIVE_ERRNO_FILE_FORMAT,
-			    "Invalid CFDATA uncompressed size");
-			*avail = ARCHIVE_FATAL;
-			return (NULL);
-		}
 
 		d = __archive_read_ahead(a, 1, &bytes_avail);
 		if (bytes_avail <= 0) {
@@ -39306,7 +40417,7 @@ cab_read_ahead_cfdata_deflate(struct archive_read *a, ssize_t *avail)
 static const void *
 cab_read_ahead_cfdata_lzx(struct archive_read *a, ssize_t *avail)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata;
 	const void *d;
 	int r;
@@ -39315,7 +40426,7 @@ cab_read_ahead_cfdata_lzx(struct archive_read *a, ssize_t *avail)
 	cfdata = cab->entry_cfdata;
 
 	if (cab->uncompressed_buffer == NULL) {
-		cab->uncompressed_buffer_size = 0x8000;
+		cab->uncompressed_buffer_size = MAX_UNCOMPRESS_SIZE;
 		cab->uncompressed_buffer
 		    = malloc(cab->uncompressed_buffer_size);
 		if (cab->uncompressed_buffer == NULL) {
@@ -39355,13 +40466,6 @@ cab_read_ahead_cfdata_lzx(struct archive_read *a, ssize_t *avail)
 		    cab->uncompressed_buffer + cab->xstrm.total_out;
 		cab->xstrm.avail_out =
 		    cfdata->uncompressed_size - cab->xstrm.total_out;
-
-		if ((size_t)cfdata->uncompressed_size > cab->uncompressed_buffer_size) {
-			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-				"Invalid CFDATA uncompressed size");
-			*avail = ARCHIVE_FATAL;
-			return (NULL);
-		}
 
 		d = __archive_read_ahead(a, 1, &bytes_avail);
 		if (d == NULL) {
@@ -39416,7 +40520,7 @@ cab_read_ahead_cfdata_lzx(struct archive_read *a, ssize_t *avail)
 
 	lzx_translation(&cab->xstrm, cab->uncompressed_buffer,
 	    cfdata->uncompressed_size,
-	    (cab->entry_cffolder->cfdata_index-1) * 0x8000);
+	    (cab->entry_cffolder->cfdata_index - 1) * MAX_UNCOMPRESS_SIZE);
 
 	d = cab->uncompressed_buffer + cfdata->read_offset;
 	*avail = uavail - cfdata->read_offset;
@@ -39428,7 +40532,7 @@ cab_read_ahead_cfdata_lzx(struct archive_read *a, ssize_t *avail)
 static int64_t
 cab_consume_cfdata(struct archive_read *a, int64_t consumed_bytes)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata;
 	int64_t cbytes, rbytes;
 	int err;
@@ -39517,7 +40621,7 @@ cab_consume_cfdata(struct archive_read *a, int64_t consumed_bytes)
 static int64_t
 cab_minimum_consume_cfdata(struct archive_read *a, int64_t consumed_bytes)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfdata *cfdata;
 	int64_t cbytes, rbytes;
 	int err;
@@ -39569,7 +40673,7 @@ static int
 cab_read_data(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	ssize_t bytes_avail;
 
 	if (cab->entry_bytes_remaining == 0) {
@@ -39615,11 +40719,9 @@ cab_read_data(struct archive_read *a, const void **buff,
 static int
 archive_read_format_cab_read_data_skip(struct archive_read *a)
 {
-	struct cab *cab;
+	struct cab *cab = a->format->data;
 	int64_t bytes_skipped;
 	int r;
-
-	cab = (struct cab *)(a->format->data);
 
 	if (cab->end_of_archive)
 		return (ARCHIVE_EOF);
@@ -39662,9 +40764,9 @@ archive_read_format_cab_read_data_skip(struct archive_read *a)
 static int
 archive_read_format_cab_cleanup(struct archive_read *a)
 {
-	struct cab *cab = (struct cab *)(a->format->data);
+	struct cab *cab = a->format->data;
 	struct cfheader *hd = &cab->cfheader;
-	int i;
+	uint16_t i;
 
 	if (hd->folder_array != NULL) {
 		for (i = 0; i < hd->folder_count; i++)
@@ -39684,12 +40786,12 @@ archive_read_format_cab_cleanup(struct archive_read *a)
 	archive_wstring_free(&cab->ws);
 	free(cab->uncompressed_buffer);
 	free(cab);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
 static time_t
-cab_dos_time(const unsigned char *p)
+cab_dos_time(const char *p)
 {
 	int msTime, msDate;
 	struct tm ts;
@@ -39711,10 +40813,12 @@ cab_dos_time(const unsigned char *p)
 static int
 lzx_decode_init(struct lzx_stream *strm, int w_bits)
 {
-	struct lzx_dec *ds;
-	int slot, w_size, w_slot;
-	int base, footer;
 	int base_inc[18];
+	struct lzx_dec *ds;
+	uint32_t base;
+	uint16_t slot, w_slot;
+	size_t w_size;
+	uint8_t footer;
 
 	if (strm->ds == NULL) {
 		strm->ds = calloc(1, sizeof(*strm->ds));
@@ -39731,8 +40835,8 @@ lzx_decode_init(struct lzx_stream *strm, int w_bits)
 
 	w_size = ds->w_size;
 	w_slot = slots[w_bits - SLOT_BASE];
-	ds->w_size = 1U << w_bits;
-	ds->w_mask = ds->w_size -1;
+	ds->w_size = (size_t)1 << w_bits;
+	ds->w_mask = ds->w_size - 1;
 	if (ds->w_buff == NULL || w_size != ds->w_size) {
 		free(ds->w_buff);
 		ds->w_buff = malloc(ds->w_size);
@@ -39754,18 +40858,21 @@ lzx_decode_init(struct lzx_stream *strm, int w_bits)
 		else
 			base += base_inc[footer];
 		if (footer < 17) {
-			footer = -2;
+			footer = 0;
 			for (n = base; n; n >>= 1)
 				footer++;
-			if (footer <= 0)
+			if (footer <= 2)
 				footer = 0;
+			else
+				footer -= 2;
 		}
 		ds->pos_tbl[slot].base = base;
 		ds->pos_tbl[slot].footer_bits = footer;
 	}
 
 	ds->w_pos = 0;
-	ds->state = 0;
+	ds->w_filled = 0;
+	ds->state = ST_RD_TRANSLATION;
 	ds->br.cache_buffer = 0;
 	ds->br.cache_avail = 0;
 	ds->r0 = ds->r1 = ds->r2 = 1;
@@ -39776,7 +40883,7 @@ lzx_decode_init(struct lzx_stream *strm, int w_bits)
 	if (lzx_huffman_init(&(ds->pt), 20, 10) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
-	if (lzx_huffman_init(&(ds->mt), 256+(w_slot<<3), 16)
+	if (lzx_huffman_init(&(ds->mt), 256 + (w_slot << 3), 16)
 	    != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
 
@@ -39805,43 +40912,50 @@ lzx_decode_free(struct lzx_stream *strm)
 }
 
 static void
-lzx_translation(struct lzx_stream *strm, void *p, size_t size, uint32_t offset)
+lzx_translation(struct lzx_stream *strm, unsigned char *buffer, size_t size,
+    int32_t offset)
 {
 	struct lzx_dec *ds = strm->ds;
-	unsigned char *b, *end;
+	unsigned char *p, *end;
 
-	if (!ds->translation || size <= 10)
+	if (!ds->translation || offset >= MAX_E8_TRANSLATION || size <= 10)
 		return;
-	b = p;
-	end = b + size - 10;
-	while (b < end && (b = memchr(b, 0xE8, end - b)) != NULL) {
-		size_t i = b - (unsigned char *)p;
-		int32_t cp, displacement, value;
 
-		cp = (int32_t)(offset + (uint32_t)i);
-		value = archive_le32dec(&b[1]);
-		if (value >= -cp && value < (int32_t)ds->translation_size) {
-			if (value >= 0)
-				displacement = value - cp;
+	p = buffer;
+	end = buffer + size - 10;
+
+	while (p < end && (p = memchr(p, 0xE8, end - p)) != NULL) {
+		int32_t address, position;
+
+		address = archive_le32dec(p + 1);
+		position = offset + (p - buffer);
+
+		if (address >= -position && address < ds->translation_size) {
+			uint32_t relative;
+
+			if (address >= 0)
+				relative = address - position;
 			else
-				displacement = value + ds->translation_size;
-			archive_le32enc(&b[1], (uint32_t)displacement);
+				relative = address + ds->translation_size;
+
+			archive_le32enc(p + 1, relative);
 		}
-		b += 5;
+
+		p += 5;
 	}
 }
 
 #define lzx_br_has(br, n)	((br)->cache_avail >= n)
 
 #define lzx_br_bits(br, n)				\
-	(((uint32_t)((br)->cache_buffer >>		\
-		((br)->cache_avail - (n)))) & cache_masks[n])
+	((n) == 0 ? 0U : (((uint32_t)((br)->cache_buffer >> \
+		((br)->cache_avail - (n)))) & cache_masks[n]))
 #define lzx_br_bits_forced(br, n)			\
 	(((uint32_t)((br)->cache_buffer <<		\
 		((n) - (br)->cache_avail))) & cache_masks[n])
 
 #define lzx_br_read_ahead_0(strm, br, n)	\
-	(lzx_br_has((br), (n)) || lzx_br_fillup(strm, br))
+	(lzx_br_has((br), (n)) || lzx_br_fillup(strm, br) == ARCHIVE_OK)
 
 #define lzx_br_read_ahead(strm, br, n)	\
 	(lzx_br_read_ahead_0((strm), (br), (n)) || lzx_br_has((br), (n)))
@@ -39867,7 +40981,7 @@ static int
 lzx_br_fillup(struct lzx_stream *strm, struct lzx_br *br)
 {
 
-	int n = CACHE_BITS - br->cache_avail;
+	ssize_t n = CACHE_BITS - br->cache_avail;
 
 	for (;;) {
 		switch (n >> 4) {
@@ -39885,7 +40999,7 @@ lzx_br_fillup(struct lzx_stream *strm, struct lzx_br *br)
 				strm->next_in += 8;
 				strm->avail_in -= 8;
 				br->cache_avail += 8 * 8;
-				return (1);
+				return (ARCHIVE_OK);
 			}
 			break;
 		case 3:
@@ -39901,12 +41015,12 @@ lzx_br_fillup(struct lzx_stream *strm, struct lzx_br *br)
 				strm->next_in += 6;
 				strm->avail_in -= 6;
 				br->cache_avail += 6 * 8;
-				return (1);
+				return (ARCHIVE_OK);
 			}
 			break;
 		case 0:
 
-			return (1);
+			return (ARCHIVE_EOF);
 		default:
 			break;
 		}
@@ -39917,7 +41031,7 @@ lzx_br_fillup(struct lzx_stream *strm, struct lzx_br *br)
 				strm->avail_in--;
 				br->have_odd = 1;
 			}
-			return (0);
+			return (ARCHIVE_EOF);
 		}
 		br->cache_buffer =
 		   (br->cache_buffer << 16) |
@@ -39932,7 +41046,7 @@ lzx_br_fillup(struct lzx_stream *strm, struct lzx_br *br)
 static void
 lzx_br_fixup(struct lzx_stream *strm, struct lzx_br *br)
 {
-	int n = CACHE_BITS - br->cache_avail;
+	ssize_t n = CACHE_BITS - br->cache_avail;
 
 	if (br->have_odd && n >= 16 && strm->avail_in > 0) {
 		br->cache_buffer =
@@ -39952,35 +41066,11 @@ lzx_cleanup_bitstream(struct lzx_stream *strm)
 	strm->ds->br.have_odd = 0;
 }
 
-#define ST_RD_TRANSLATION	0
-#define ST_RD_TRANSLATION_SIZE	1
-#define ST_RD_BLOCK_TYPE	2
-#define ST_RD_BLOCK_SIZE	3
-#define ST_RD_ALIGNMENT		4
-#define ST_RD_R0		5
-#define ST_RD_R1		6
-#define ST_RD_R2		7
-#define ST_COPY_UNCOMP1		8
-#define ST_COPY_UNCOMP2		9
-#define ST_RD_ALIGNED_OFFSET	10
-#define ST_RD_VERBATIM		11
-#define ST_RD_PRE_MAIN_TREE_256	12
-#define ST_MAIN_TREE_256	13
-#define ST_RD_PRE_MAIN_TREE_REM	14
-#define ST_MAIN_TREE_REM	15
-#define ST_RD_PRE_LENGTH_TREE	16
-#define ST_LENGTH_TREE		17
-#define ST_MAIN			18
-#define ST_LENGTH		19
-#define ST_OFFSET		20
-#define ST_REAL_POS		21
-#define ST_COPY			22
-
 static int
 lzx_decode(struct lzx_stream *strm, int last)
 {
 	struct lzx_dec *ds = strm->ds;
-	int64_t avail_in;
+	size_t avail_in;
 	int r;
 
 	if (ds->error)
@@ -39992,7 +41082,8 @@ lzx_decode(struct lzx_stream *strm, int last)
 		if (ds->state < ST_MAIN)
 			r = lzx_read_blocks(strm, last);
 		else {
-			int64_t bytes_written = strm->avail_out;
+			size_t bytes_written = strm->avail_out;
+
 			r = lzx_decode_blocks(strm, last);
 			bytes_written -= strm->avail_out;
 			strm->next_out += bytes_written;
@@ -40008,7 +41099,8 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 {
 	struct lzx_dec *ds = strm->ds;
 	struct lzx_br *br = &(ds->br);
-	int i, r;
+	int r;
+	uint16_t i;
 
 	for (;;) {
 		switch (ds->state) {
@@ -40024,16 +41116,21 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 
 		case ST_RD_TRANSLATION_SIZE:
 			if (ds->translation) {
+				uint32_t v;
+
 				if (!lzx_br_read_ahead(strm, br, 32)) {
 					ds->state = ST_RD_TRANSLATION_SIZE;
 					if (last)
 						goto failed;
 					return (ARCHIVE_OK);
 				}
-				ds->translation_size = lzx_br_bits(br, 16);
+				v = lzx_br_bits(br, 16);
 				lzx_br_consume(br, 16);
-				ds->translation_size <<= 16;
-				ds->translation_size |= lzx_br_bits(br, 16);
+				v <<= 16;
+				v |= lzx_br_bits(br, 16);
+				if (v > MAX_FILE_SIZE)
+					goto failed;
+				ds->translation_size = (int32_t)v;
 				lzx_br_consume(br, 16);
 			}
 
@@ -40135,17 +41232,17 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 				ds->rbytes_avail = 0;
 				if (ds->state == ST_RD_R0) {
 					ds->r0 = archive_le32dec(ds->rbytes);
-					if (ds->r0 < 0)
+					if (ds->r0 > (size_t)INT32_MAX)
 						goto failed;
 					ds->state = ST_RD_R1;
 				} else if (ds->state == ST_RD_R1) {
 					ds->r1 = archive_le32dec(ds->rbytes);
-					if (ds->r1 < 0)
+					if (ds->r1 > (size_t)INT32_MAX)
 						goto failed;
 					ds->state = ST_RD_R2;
 				} else if (ds->state == ST_RD_R2) {
 					ds->r2 = archive_le32dec(ds->rbytes);
-					if (ds->r2 < 0)
+					if (ds->r2 > (size_t)INT32_MAX)
 						goto failed;
 
 					ds->state = ST_COPY_UNCOMP1;
@@ -40155,7 +41252,7 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 		case ST_COPY_UNCOMP1:
 
 			while (ds->block_bytes_avail) {
-				int l;
+				size_t l;
 
 				if (strm->avail_out <= 0)
 
@@ -40166,13 +41263,13 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 						goto failed;
 					return (ARCHIVE_OK);
 				}
-				l = (int)ds->block_bytes_avail;
+				l = ds->block_bytes_avail;
 				if (l > ds->w_size - ds->w_pos)
 					l = ds->w_size - ds->w_pos;
 				if (l > strm->avail_out)
-					l = (int)strm->avail_out;
+					l = strm->avail_out;
 				if (l > strm->avail_in)
-					l = (int)strm->avail_in;
+					l = strm->avail_in;
 				memcpy(strm->next_out, strm->next_in, l);
 				memcpy(&(ds->w_buff[ds->w_pos]),
 				    strm->next_in, l);
@@ -40182,6 +41279,11 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 				strm->avail_out -= l;
 				strm->total_out += l;
 				ds->w_pos = (ds->w_pos + l) & ds->w_mask;
+				if (ds->w_filled < ds->w_size) {
+					ds->w_filled += l;
+					if (ds->w_filled > ds->w_size)
+						ds->w_filled = ds->w_size;
+				}
 				ds->block_bytes_avail -= l;
 			}
 
@@ -40204,19 +41306,19 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 
 		case ST_RD_ALIGNED_OFFSET:
 
-			if (!lzx_br_read_ahead(strm, br, 3 * ds->at.len_size)) {
+			if (!lzx_br_read_ahead(strm, br, 3 * ds->at.symbol_count)) {
 				ds->state = ST_RD_ALIGNED_OFFSET;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
 			}
 			memset(ds->at.freq, 0, sizeof(ds->at.freq));
-			for (i = 0; i < ds->at.len_size; i++) {
+			for (i = 0; i < ds->at.symbol_count; i++) {
 				ds->at.bitlen[i] = lzx_br_bits(br, 3);
 				ds->at.freq[ds->at.bitlen[i]]++;
 				lzx_br_consume(br, 3);
 			}
-			if (!lzx_make_huffman_table(&ds->at))
+			if (lzx_make_huffman_table(&ds->at) < 0)
 				goto failed;
 
 		case ST_RD_VERBATIM:
@@ -40224,80 +41326,78 @@ lzx_read_blocks(struct lzx_stream *strm, int last)
 
 		case ST_RD_PRE_MAIN_TREE_256:
 
-			if (!lzx_read_pre_tree(strm)) {
+			if (lzx_read_pre_tree(strm) == ARCHIVE_EOF) {
 				ds->state = ST_RD_PRE_MAIN_TREE_256;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
 			}
-			if (!lzx_make_huffman_table(&ds->pt))
+			if (lzx_make_huffman_table(&ds->pt) < 0)
 				goto failed;
 			ds->loop = 0;
 
 		case ST_MAIN_TREE_256:
 
 			r = lzx_read_bitlen(strm, &ds->mt, 256);
-			if (r < 0)
-				goto failed;
-			else if (!r) {
+			if (r == ARCHIVE_EOF) {
 				ds->state = ST_MAIN_TREE_256;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
-			}
+			} else if (r < 0)
+				goto failed;
 			ds->loop = 0;
 
 		case ST_RD_PRE_MAIN_TREE_REM:
 
-			if (!lzx_read_pre_tree(strm)) {
+			if (lzx_read_pre_tree(strm) == ARCHIVE_EOF) {
 				ds->state = ST_RD_PRE_MAIN_TREE_REM;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
 			}
-			if (!lzx_make_huffman_table(&ds->pt))
+			if (lzx_make_huffman_table(&ds->pt) < 0)
 				goto failed;
 			ds->loop = 256;
 
 		case ST_MAIN_TREE_REM:
 
-			r = lzx_read_bitlen(strm, &ds->mt, -1);
-			if (r < 0)
-				goto failed;
-			else if (!r) {
+			r = lzx_read_bitlen(strm, &ds->mt, 0);
+			if (r == ARCHIVE_EOF) {
 				ds->state = ST_MAIN_TREE_REM;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
-			}
-			if (!lzx_make_huffman_table(&ds->mt))
+			} else if (r < 0)
+				goto failed;
+			if (lzx_make_huffman_table(&ds->mt) < 0 ||
+			    ds->mt.lookup_bits == 0)
 				goto failed;
 			ds->loop = 0;
 
 		case ST_RD_PRE_LENGTH_TREE:
 
-			if (!lzx_read_pre_tree(strm)) {
+			if (lzx_read_pre_tree(strm) == ARCHIVE_EOF) {
 				ds->state = ST_RD_PRE_LENGTH_TREE;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
 			}
-			if (!lzx_make_huffman_table(&ds->pt))
+			if (lzx_make_huffman_table(&ds->pt) < 0)
 				goto failed;
 			ds->loop = 0;
 
 		case ST_LENGTH_TREE:
 
-			r = lzx_read_bitlen(strm, &ds->lt, -1);
-			if (r < 0)
-				goto failed;
-			else if (!r) {
+			r = lzx_read_bitlen(strm, &ds->lt, 0);
+			if (r == ARCHIVE_EOF) {
 				ds->state = ST_LENGTH_TREE;
 				if (last)
 					goto failed;
 				return (ARCHIVE_OK);
-			}
-			if (!lzx_make_huffman_table(&ds->lt))
+			} else if (r < 0)
+				goto failed;
+			if (lzx_make_huffman_table(&ds->lt) < 0)
 				goto failed;
 			ds->state = ST_MAIN;
 			return (100);
@@ -40316,22 +41416,24 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 	const struct lzx_pos_tbl *pos_tbl = ds->pos_tbl;
 	unsigned char *noutp = strm->next_out;
 	unsigned char *endp = noutp + strm->avail_out;
-	unsigned char *w_buff = ds->w_buff;
-	unsigned char *at_bitlen = at->bitlen;
-	unsigned char *lt_bitlen = lt->bitlen;
-	unsigned char *mt_bitlen = mt->bitlen;
+	uint8_t *w_buff = ds->w_buff;
+	uint8_t *at_bitlen = at->bitlen;
+	uint8_t *lt_bitlen = lt->bitlen;
+	uint8_t *mt_bitlen = mt->bitlen;
 	size_t block_bytes_avail = ds->block_bytes_avail;
-	int at_max_bits = at->max_bits;
-	int lt_max_bits = lt->max_bits;
-	int mt_max_bits = mt->max_bits;
-	int c, copy_len = ds->copy_len, copy_pos = ds->copy_pos;
-	int w_pos = ds->w_pos, w_mask = ds->w_mask, w_size = ds->w_size;
-	int length_header = ds->length_header;
-	int offset_bits = ds->offset_bits;
-	int position_slot = ds->position_slot;
-	int r0 = ds->r0, r1 = ds->r1, r2 = ds->r2;
+	uint8_t at_lookup_bits = at->lookup_bits;
+	uint8_t lt_lookup_bits = lt->lookup_bits;
+	uint8_t mt_lookup_bits = mt->lookup_bits;
+	size_t copy_len = ds->copy_len, copy_pos = ds->copy_pos;
+	size_t w_pos = ds->w_pos, w_mask = ds->w_mask, w_size = ds->w_size;
+	size_t w_filled = ds->w_filled;
+	uint8_t length_header = ds->length_header;
+	uint8_t offset_bits = ds->offset_bits;
+	uint16_t position_slot = ds->position_slot;
+	size_t r0 = ds->r0, r1 = ds->r1, r2 = ds->r2;
 	int state = ds->state;
-	char block_type = ds->block_type;
+	uint16_t c;
+	uint8_t block_type = ds->block_type;
 
 	for (;;) {
 		switch (state) {
@@ -40349,6 +41451,7 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 					ds->position_slot = position_slot;
 					ds->r0 = r0; ds->r1 = r1; ds->r2 = r2;
 					ds->w_pos = w_pos;
+					ds->w_filled = w_filled;
 					strm->avail_out = endp - noutp;
 					return (ARCHIVE_EOF);
 				}
@@ -40357,26 +41460,28 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 					goto next_data;
 
 				if (!lzx_br_read_ahead(strm, &bre,
-				    mt_max_bits)) {
+				    mt_lookup_bits)) {
 					if (!last)
 						goto next_data;
 
 					c = lzx_decode_huffman(mt,
 					      lzx_br_bits_forced(
-				 	        &bre, mt_max_bits));
-					lzx_br_consume(&bre, mt_bitlen[c]);
-					if (!lzx_br_has(&bre, 0))
+					        &bre, mt_lookup_bits));
+					if (!lzx_br_has(&bre, mt_bitlen[c]))
 						goto failed;
+					lzx_br_consume(&bre, mt_bitlen[c]);
 				} else {
 					c = lzx_decode_huffman(mt,
-					      lzx_br_bits(&bre, mt_max_bits));
+					      lzx_br_bits(&bre, mt_lookup_bits));
 					lzx_br_consume(&bre, mt_bitlen[c]);
 				}
-				if ((unsigned int)c > UCHAR_MAX)
+				if (c > UCHAR_MAX)
 					break;
 
 				w_buff[w_pos] = c;
 				w_pos = (w_pos + 1) & w_mask;
+				if (w_filled < w_size)
+					w_filled++;
 
 				*noutp++ = c;
 				block_bytes_avail--;
@@ -40389,27 +41494,29 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 		case ST_LENGTH:
 
 			if (length_header == 7) {
+				if (lt_lookup_bits == 0)
+					goto failed;
 				if (!lzx_br_read_ahead(strm, &bre,
-				    lt_max_bits)) {
+				    lt_lookup_bits)) {
 					if (!last) {
 						state = ST_LENGTH;
 						goto next_data;
 					}
 					c = lzx_decode_huffman(lt,
 					      lzx_br_bits_forced(
-					        &bre, lt_max_bits));
-					lzx_br_consume(&bre, lt_bitlen[c]);
-					if (!lzx_br_has(&bre, 0))
+					        &bre, lt_lookup_bits));
+					if (!lzx_br_has(&bre, lt_bitlen[c]))
 						goto failed;
+					lzx_br_consume(&bre, lt_bitlen[c]);
 				} else {
 					c = lzx_decode_huffman(lt,
-					    lzx_br_bits(&bre, lt_max_bits));
+					    lzx_br_bits(&bre, lt_lookup_bits));
 					lzx_br_consume(&bre, lt_bitlen[c]);
 				}
 				copy_len = c + 7 + 2;
 			} else
 				copy_len = length_header + 2;
-			if ((size_t)copy_len > block_bytes_avail)
+			if (copy_len > block_bytes_avail)
 				goto failed;
 
 			switch (position_slot) {
@@ -40441,8 +41548,10 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 
 			if (block_type == ALIGNED_OFFSET_BLOCK &&
 			    offset_bits >= 3) {
-				int offbits = offset_bits - 3;
+				unsigned offbits = offset_bits - 3;
 
+				if (at_lookup_bits == 0)
+					goto failed;
 				if (!lzx_br_read_ahead(strm, &bre, offbits)) {
 					state = ST_OFFSET;
 					if (last)
@@ -40452,7 +41561,7 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 				copy_pos = lzx_br_bits(&bre, offbits) << 3;
 
 				if (!lzx_br_read_ahead(strm, &bre,
-				    offbits + at_max_bits)) {
+				    offbits + at_lookup_bits)) {
 					if (!last) {
 						state = ST_OFFSET;
 						goto next_data;
@@ -40460,14 +41569,14 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 					lzx_br_consume(&bre, offbits);
 					c = lzx_decode_huffman(at,
 					      lzx_br_bits_forced(&bre,
-					        at_max_bits));
-					lzx_br_consume(&bre, at_bitlen[c]);
-					if (!lzx_br_has(&bre, 0))
+					        at_lookup_bits));
+					if (!lzx_br_has(&bre, at_bitlen[c]))
 						goto failed;
+					lzx_br_consume(&bre, at_bitlen[c]);
 				} else {
 					lzx_br_consume(&bre, offbits);
 					c = lzx_decode_huffman(at,
-					      lzx_br_bits(&bre, at_max_bits));
+					      lzx_br_bits(&bre, at_lookup_bits));
 					lzx_br_consume(&bre, at_bitlen[c]);
 				}
 
@@ -40483,7 +41592,7 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 				copy_pos = lzx_br_bits(&bre, offset_bits);
 				lzx_br_consume(&bre, offset_bits);
 			}
-			copy_pos += pos_tbl[position_slot].base -2;
+			copy_pos += pos_tbl[position_slot].base - 2;
 
 			r2 = r1;
 			r1 = r0;
@@ -40491,13 +41600,15 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 
 		case ST_REAL_POS:
 
+			if (copy_pos == 0 || copy_pos > w_filled)
+				goto failed;
 			copy_pos = (w_pos - copy_pos) & w_mask;
 
 		case ST_COPY:
 
 			for (;;) {
-				const unsigned char *s;
-				int l;
+				const uint8_t *s;
+				size_t l;
 
 				l = copy_len;
 				if (copy_pos > w_pos) {
@@ -40508,15 +41619,15 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 						l = w_size - w_pos;
 				}
 				if (noutp + l >= endp)
-					l = (int)(endp - noutp);
+					l = endp - noutp;
 				s = w_buff + copy_pos;
 				if (l >= 8 && ((copy_pos + l < w_pos)
 				  || (w_pos + l < copy_pos))) {
 					memcpy(w_buff + w_pos, s, l);
 					memcpy(noutp, s, l);
 				} else {
-					unsigned char *d;
-					int li;
+					uint8_t *d;
+					size_t li;
 
 					d = w_buff + w_pos;
 					for (li = 0; li < l; li++)
@@ -40525,6 +41636,11 @@ lzx_decode_blocks(struct lzx_stream *strm, int last)
 				noutp += l;
 				copy_pos = (copy_pos + l) & w_mask;
 				w_pos = (w_pos + l) & w_mask;
+				if (w_filled < w_size) {
+					w_filled += l;
+					if (w_filled > w_size)
+						w_filled = w_size;
+				}
 				block_bytes_avail -= l;
 				if (copy_len <= l)
 
@@ -40553,6 +41669,7 @@ next_data:
 	ds->r0 = r0; ds->r1 = r1; ds->r2 = r2;
 	ds->state = state;
 	ds->w_pos = w_pos;
+	ds->w_filled = w_filled;
 	strm->avail_out = endp - noutp;
 	return (ARCHIVE_OK);
 }
@@ -40562,119 +41679,124 @@ lzx_read_pre_tree(struct lzx_stream *strm)
 {
 	struct lzx_dec *ds = strm->ds;
 	struct lzx_br *br = &(ds->br);
-	int i;
+	uint16_t i;
 
 	if (ds->loop == 0)
 		memset(ds->pt.freq, 0, sizeof(ds->pt.freq));
-	for (i = ds->loop; i < ds->pt.len_size; i++) {
+	for (i = ds->loop; i < ds->pt.symbol_count; i++) {
 		if (!lzx_br_read_ahead(strm, br, 4)) {
 			ds->loop = i;
-			return (0);
+			return (ARCHIVE_EOF);
 		}
 		ds->pt.bitlen[i] = lzx_br_bits(br, 4);
 		ds->pt.freq[ds->pt.bitlen[i]]++;
 		lzx_br_consume(br, 4);
 	}
 	ds->loop = i;
-	return (1);
+	return (ARCHIVE_OK);
 }
 
 static int
-lzx_read_bitlen(struct lzx_stream *strm, struct huffman *d, int end)
+lzx_read_bitlen(struct lzx_stream *strm, struct huffman *d, uint16_t end)
 {
 	struct lzx_dec *ds = strm->ds;
 	struct lzx_br *br = &(ds->br);
-	int c, i, j, ret, same;
-	unsigned rbits;
+	int ret;
+	uint16_t c, i, j, rbits, same;
 
 	i = ds->loop;
 	if (i == 0)
 		memset(d->freq, 0, sizeof(d->freq));
-	ret = 0;
-	if (end < 0)
-		end = d->len_size;
+	ret = ARCHIVE_EOF;
+	if (end == 0)
+		end = d->symbol_count;
+	if (ds->pt.lookup_bits == 0)
+		return (ARCHIVE_FATAL);
 	while (i < end) {
 		ds->loop = i;
-		if (!lzx_br_read_ahead(strm, br, ds->pt.max_bits))
+		if (!lzx_br_read_ahead(strm, br, (unsigned)ds->pt.lookup_bits))
 			goto getdata;
-		rbits = lzx_br_bits(br, ds->pt.max_bits);
+		rbits = lzx_br_bits(br, ds->pt.lookup_bits);
 		c = lzx_decode_huffman(&(ds->pt), rbits);
 		switch (c) {
 		case 17:
-			if (!lzx_br_read_ahead(strm, br, ds->pt.bitlen[c]+4))
+			if (!lzx_br_read_ahead(strm, br, ds->pt.bitlen[c] + 4U))
 				goto getdata;
 			lzx_br_consume(br, ds->pt.bitlen[c]);
 			same = lzx_br_bits(br, 4) + 4;
-			if (i + same > end)
-				return (-1);
+			if (same > end - i)
+				return (ARCHIVE_FATAL);
 			lzx_br_consume(br, 4);
 			for (j = 0; j < same; j++)
 				d->bitlen[i++] = 0;
 			break;
 		case 18:
-			if (!lzx_br_read_ahead(strm, br, ds->pt.bitlen[c]+5))
+			if (!lzx_br_read_ahead(strm, br, ds->pt.bitlen[c] + 5U))
 				goto getdata;
 			lzx_br_consume(br, ds->pt.bitlen[c]);
 			same = lzx_br_bits(br, 5) + 20;
-			if (i + same > end)
-				return (-1);
+			if (same > end - i)
+				return (ARCHIVE_FATAL);
 			lzx_br_consume(br, 5);
 			memset(d->bitlen + i, 0, same);
 			i += same;
 			break;
 		case 19:
 			if (!lzx_br_read_ahead(strm, br,
-			    ds->pt.bitlen[c]+1+ds->pt.max_bits))
+			    ds->pt.bitlen[c] + 1U + ds->pt.lookup_bits))
 				goto getdata;
 			lzx_br_consume(br, ds->pt.bitlen[c]);
 			same = lzx_br_bits(br, 1) + 4;
-			if (i + same > end)
-				return (-1);
+			if (same > end - i)
+				return (ARCHIVE_FATAL);
 			lzx_br_consume(br, 1);
-			rbits = lzx_br_bits(br, ds->pt.max_bits);
+			rbits = lzx_br_bits(br, ds->pt.lookup_bits);
 			c = lzx_decode_huffman(&(ds->pt), rbits);
 			lzx_br_consume(br, ds->pt.bitlen[c]);
-			c = (d->bitlen[i] - c + 17) % 17;
-			if (c < 0)
-				return (-1);
+			if (c > d->bitlen[i] + 17)
+				return (ARCHIVE_FATAL);
+			c = (d->bitlen[i] + 17 - c) % 17;
 			for (j = 0; j < same; j++)
 				d->bitlen[i++] = c;
 			d->freq[c] += same;
 			break;
 		default:
 			lzx_br_consume(br, ds->pt.bitlen[c]);
-			c = (d->bitlen[i] - c + 17) % 17;
-			if (c < 0)
-				return (-1);
+			if (c > d->bitlen[i] + 17)
+				return (ARCHIVE_FATAL);
+			c = (d->bitlen[i] + 17 - c) % 17;
 			d->freq[c]++;
 			d->bitlen[i++] = c;
 			break;
 		}
 	}
-	ret = 1;
+	ret = ARCHIVE_OK;
 getdata:
 	ds->loop = i;
 	return (ret);
 }
 
 static int
-lzx_huffman_init(struct huffman *hf, size_t len_size, int tbl_bits)
+lzx_huffman_init(struct huffman *hf, uint16_t symbol_count, uint8_t tbl_bits)
 {
+	size_t tbl_size = (size_t)1 << tbl_bits;
 
-	if (hf->bitlen == NULL || hf->len_size != (int)len_size) {
+	if (hf->bitlen == NULL || hf->symbol_count != symbol_count) {
 		free(hf->bitlen);
-		hf->bitlen = calloc(len_size,  sizeof(hf->bitlen[0]));
+		hf->bitlen = calloc(symbol_count, sizeof(hf->bitlen[0]));
 		if (hf->bitlen == NULL)
 			return (ARCHIVE_FATAL);
-		hf->len_size = (int)len_size;
+		hf->symbol_count = symbol_count;
 	} else
-		memset(hf->bitlen, 0, len_size *  sizeof(hf->bitlen[0]));
+		memset(hf->bitlen, 0, symbol_count * sizeof(hf->bitlen[0]));
 	if (hf->tbl == NULL) {
-		hf->tbl = malloc(((size_t)1 << tbl_bits) * sizeof(hf->tbl[0]));
+		hf->tbl = calloc(tbl_size, sizeof(hf->tbl[0]));
 		if (hf->tbl == NULL)
 			return (ARCHIVE_FATAL);
 		hf->tbl_bits = tbl_bits;
-	}
+	} else
+		memset(hf->tbl, 0,
+		    ((size_t)1 << hf->tbl_bits) * sizeof(hf->tbl[0]));
 	return (ARCHIVE_OK);
 }
 
@@ -40688,11 +41810,12 @@ lzx_huffman_free(struct huffman *hf)
 static int
 lzx_make_huffman_table(struct huffman *hf)
 {
+	uint16_t bitptn[17], weight[17];
 	uint16_t *tbl;
-	const unsigned char *bitlen;
-	int bitptn[17], weight[17];
-	int i, maxbits = 0, ptn, tbl_size, w;
-	int len_avail;
+	const uint8_t *bitlen;
+	uint8_t maxbits = 0;
+	uint32_t ptn;
+	uint16_t i, symbol_count, w;
 
 	ptn = 0;
 	for (i = 1, w = 1 << 15; i <= 16; i++, w >>= 1) {
@@ -40703,59 +41826,66 @@ lzx_make_huffman_table(struct huffman *hf)
 			maxbits = i;
 		}
 	}
-	if ((ptn & 0xffff) != 0 || maxbits > hf->tbl_bits)
-		return (0);
 
-	hf->max_bits = maxbits;
+	if (ptn != 0 && ptn != 0x10000)
+		return (ARCHIVE_FATAL);
+	if (ptn == 0) {
+		hf->lookup_bits = 0;
+		hf->tbl[0] = 0;
+		return (ARCHIVE_OK);
+	}
 
 	if (maxbits < 16) {
-		int ebits = 16 - maxbits;
+		uint8_t ebits = 16 - maxbits;
 		for (i = 1; i <= maxbits; i++) {
 			bitptn[i] >>= ebits;
 			weight[i] >>= ebits;
 		}
 	}
 
-	tbl_size = 1 << hf->tbl_bits;
+	if (maxbits > hf->tbl_bits) {
+		size_t tbl_size;
+
+		hf->tbl_bits = 16;
+		tbl_size = (size_t)1 << hf->tbl_bits;
+
+		free(hf->tbl);
+		hf->tbl = calloc(tbl_size, sizeof(hf->tbl[0]));
+		if (hf->tbl == NULL)
+			return (ARCHIVE_FATAL);
+	}
+	hf->lookup_bits = maxbits;
+
 	tbl = hf->tbl;
 	bitlen = hf->bitlen;
-	len_avail = hf->len_size;
-	hf->tree_used = 0;
-
-	for (i = 0; i < tbl_size; i++) {
-		tbl[i] = (uint16_t)hf->len_size;
-	}
-	for (i = 0; i < len_avail; i++) {
+	symbol_count = hf->symbol_count;
+	for (i = 0; i < symbol_count; i++) {
 		uint16_t *p;
-		int len, cnt;
+		uint16_t cnt;
+		uint8_t len;
 
 		if (bitlen[i] == 0)
 			continue;
 
 		len = bitlen[i];
-		if (len > tbl_size)
-			return (0);
+		if (len > maxbits)
+			return (ARCHIVE_FATAL);
 		ptn = bitptn[len];
 		cnt = weight[len];
 
-		if ((bitptn[len] = ptn + cnt) > tbl_size)
-			return (0);
+		bitptn[len] = ptn + cnt;
 
-		p = &(tbl[ptn]);
-		while (--cnt >= 0)
-			p[cnt] = (uint16_t)i;
+		p = tbl + ptn;
+		while (cnt-- > 0)
+			*p++ = i;
 	}
-	return (1);
+	return (ARCHIVE_OK);
 }
 
-static inline int
-lzx_decode_huffman(struct huffman *hf, unsigned rbits)
+static uint16_t
+lzx_decode_huffman(struct huffman *hf, uint16_t rbits)
 {
-	int c;
-	c = hf->tbl[rbits];
-	if (c < hf->len_size)
-		return (c);
-	return (0);
+	return hf->tbl[rbits];
 }
 
 #define links_entry archive_read_support_format_cpio_links_entry
@@ -40894,9 +42024,7 @@ struct links_entry {
         char                    *name;
 };
 
-#define	CPIO_MAGIC   0x13141516
 struct cpio {
-	int			  magic;
 	int			(*read_header)(struct archive_read *, struct cpio *,
 				     struct archive_entry *, size_t *, size_t *);
 	struct links_entry	 *links_head;
@@ -40955,10 +42083,9 @@ archive_read_support_format_cpio(struct archive *_a)
 
 	cpio = calloc(1, sizeof(*cpio));
 	if (cpio == NULL) {
-		archive_set_error(&a->archive, ENOMEM, "Can't allocate cpio data");
+		archive_set_error(_a, ENOMEM, "Can't allocate cpio data");
 		return (ARCHIVE_FATAL);
 	}
-	cpio->magic = CPIO_MAGIC;
 
 	r = __archive_read_register_format(a,
 	    cpio,
@@ -40975,50 +42102,48 @@ archive_read_support_format_cpio(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(cpio);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
 archive_read_format_cpio_bid(struct archive_read *a, int best_bid)
 {
-	const unsigned char *p;
-	struct cpio *cpio;
+	struct cpio *cpio = a->format->data;
+	const void *h;
 	int bid;
 
 	(void)best_bid;
 
-	cpio = (struct cpio *)(a->format->data);
-
-	if ((p = __archive_read_ahead(a, 6, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, 6, NULL)) == NULL)
 		return (-1);
 
 	bid = 0;
-	if (memcmp(p, "070707", 6) == 0) {
+	if (memcmp(h, "070707", 6) == 0) {
 
 		cpio->read_header = header_odc;
 		bid += 48;
 
-	} else if (memcmp(p, "070727", 6) == 0) {
+	} else if (memcmp(h, "070727", 6) == 0) {
 
 		cpio->read_header = header_odc;
 		bid += 48;
 
-	} else if (memcmp(p, "070701", 6) == 0) {
+	} else if (memcmp(h, "070701", 6) == 0) {
 
 		cpio->read_header = header_newc;
 		bid += 48;
 
-	} else if (memcmp(p, "070702", 6) == 0) {
+	} else if (memcmp(h, "070702", 6) == 0) {
 
 		cpio->read_header = header_newc;
 		bid += 48;
 
-	} else if (archive_be16dec(p) == 070707) {
+	} else if (archive_be16dec(h) == 070707) {
 
 		cpio->read_header = header_bin_be;
 		bid += 16;
 
-	} else if (archive_le16dec(p) == 070707) {
+	} else if (archive_le16dec(h) == 070707) {
 
 		cpio->read_header = header_bin_le;
 		bid += 16;
@@ -41033,10 +42158,9 @@ static int
 archive_read_format_cpio_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct cpio *cpio;
+	struct cpio *cpio = a->format->data;
 	int ret = ARCHIVE_FAILED;
 
-	cpio = (struct cpio *)(a->format->data);
 	if (strcmp(key, "compat-2x")  == 0) {
 
 		cpio->init_default_conversion = (val != NULL)?1:0;
@@ -41068,14 +42192,14 @@ static int
 archive_read_format_cpio_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct cpio *cpio;
+	struct cpio *cpio = a->format->data;
 	const void *h, *hl;
 	struct archive_string_conv *sconv;
 	size_t namelength;
 	size_t name_pad;
+	int is_trailer;
 	int r;
 
-	cpio = (struct cpio *)(a->format->data);
 	sconv = cpio->opt_sconv;
 	if (sconv == NULL) {
 		if (!cpio->init_default_conversion) {
@@ -41099,9 +42223,12 @@ archive_read_format_cpio_read_header(struct archive_read *a,
 		return (ARCHIVE_FATAL);
 	}
 
-	h = __archive_read_ahead(a, namelength, NULL);
-	if (h == NULL)
-	    return (ARCHIVE_FATAL);
+	h = __archive_read_ahead(a, namelength + name_pad, NULL);
+	if (h == NULL) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Truncated cpio file name");
+		return (ARCHIVE_FATAL);
+	}
 	if (archive_entry_copy_pathname_l(entry,
 	    (const char *)h, namelength, sconv) != 0) {
 		if (errno == ENOMEM) {
@@ -41114,10 +42241,12 @@ archive_read_format_cpio_read_header(struct archive_read *a,
 		    archive_string_conversion_charset_name(sconv));
 		r = ARCHIVE_WARN;
 	}
+
+	is_trailer = (namelength == 11 &&
+	    memcmp((const char *)h, "TRAILER!!!", 10) == 0);
 	cpio->entry_offset = 0;
 
-	__archive_read_consume(a, namelength);
-	__archive_read_consume(a, name_pad);
+	__archive_read_consume(a, namelength + name_pad);
 
 	if (archive_entry_filetype(entry) == AE_IFLNK) {
 		if (cpio->entry_bytes_remaining > 1024 * 1024) {
@@ -41127,8 +42256,12 @@ archive_read_format_cpio_read_header(struct archive_read *a,
 		}
 		hl = __archive_read_ahead(a,
 			(size_t)cpio->entry_bytes_remaining, NULL);
-		if (hl == NULL)
+		if (hl == NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated cpio symlink target");
 			return (ARCHIVE_FATAL);
+		}
 		if (archive_entry_copy_symlink_l(entry, (const char *)hl,
 		    (size_t)cpio->entry_bytes_remaining, sconv) != 0) {
 			if (errno == ENOMEM) {
@@ -41147,8 +42280,7 @@ archive_read_format_cpio_read_header(struct archive_read *a,
 		cpio->entry_bytes_remaining = 0;
 	}
 
-	if (namelength == 11 && strncmp((const char *)h, "TRAILER!!!",
-	    10) == 0) {
+	if (is_trailer) {
 
 		archive_clear_error(&a->archive);
 		return (ARCHIVE_EOF);
@@ -41165,10 +42297,8 @@ static int
 archive_read_format_cpio_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
+	struct cpio *cpio = a->format->data;
 	ssize_t bytes_read;
-	struct cpio *cpio;
-
-	cpio = (struct cpio *)(a->format->data);
 
 	if (cpio->entry_bytes_unconsumed) {
 		__archive_read_consume(a, cpio->entry_bytes_unconsumed);
@@ -41177,8 +42307,12 @@ archive_read_format_cpio_read_data(struct archive_read *a,
 
 	if (cpio->entry_bytes_remaining > 0) {
 		*buff = __archive_read_ahead(a, 1, &bytes_read);
-		if (bytes_read <= 0)
+		if (bytes_read <= 0) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated cpio file data");
 			return (ARCHIVE_FATAL);
+		}
 		if (bytes_read > cpio->entry_bytes_remaining)
 			bytes_read = (ssize_t)cpio->entry_bytes_remaining;
 		*size = bytes_read;
@@ -41203,7 +42337,7 @@ archive_read_format_cpio_read_data(struct archive_read *a,
 static int
 archive_read_format_cpio_skip(struct archive_read *a)
 {
-	struct cpio *cpio = (struct cpio *)(a->format->data);
+	struct cpio *cpio = a->format->data;
 	int64_t to_skip = cpio->entry_bytes_remaining + cpio->entry_padding +
 		cpio->entry_bytes_unconsumed;
 
@@ -41235,13 +42369,18 @@ find_newc_header(struct archive_read *a)
 {
 	const void *h;
 	const char *p, *q;
-	size_t skip, skipped = 0;
+	int64_t skip;
+	uintmax_t skipped = 0;
 	ssize_t bytes;
 
 	for (;;) {
 		h = __archive_read_ahead(a, newc_header_size, &bytes);
-		if (h == NULL)
+		if (h == NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "End of file trying to read next cpio header");
 			return (ARCHIVE_FATAL);
+		}
 		p = h;
 		q = p + bytes;
 
@@ -41261,14 +42400,18 @@ find_newc_header(struct archive_read *a)
 					skipped += skip;
 					if (skipped > 0) {
 						archive_set_error(&a->archive,
-						    0,
-						    "Skipped %d bytes before "
+						    ARCHIVE_ERRNO_FILE_FORMAT,
+						    "Skipped %ju bytes before "
 						    "finding valid header",
-						    (int)skipped);
+						    skipped);
 						return (ARCHIVE_WARN);
 					}
 					return (ARCHIVE_OK);
 				}
+				p += 2;
+				break;
+			case '7':
+
 				p += 2;
 				break;
 			case '0':
@@ -41298,8 +42441,11 @@ header_newc(struct archive_read *a, struct cpio *cpio,
 		return (r);
 
 	h = __archive_read_ahead(a, newc_header_size, NULL);
-	if (h == NULL)
-	    return (ARCHIVE_FATAL);
+	if (h == NULL) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "End of file trying to read next cpio header");
+		return (ARCHIVE_FATAL);
+	}
 
 	header = (const char *)h;
 
@@ -41400,8 +42546,12 @@ find_odc_header(struct archive_read *a)
 				h = __archive_read_ahead(a, odc_header_size,
 				    &bytes);
 			}
-			if (h == NULL)
+			if (h == NULL) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_FILE_FORMAT,
+				    "End of file trying to read next cpio header");
 				return (ARCHIVE_FATAL);
+			}
 		}
 		p = h;
 		q = p + bytes;
@@ -41428,7 +42578,7 @@ find_odc_header(struct archive_read *a)
 						    ARCHIVE_FORMAT_CPIO_AFIO_LARGE;
 					if (skipped > 0) {
 						archive_set_error(&a->archive,
-						    0,
+						    ARCHIVE_ERRNO_FILE_FORMAT,
 						    "Skipped %ju bytes before "
 						    "finding valid header",
 						    skipped);
@@ -41476,8 +42626,11 @@ header_odc(struct archive_read *a, struct cpio *cpio,
 	}
 
 	h = __archive_read_ahead(a, odc_header_size, NULL);
-	if (h == NULL)
-	    return (ARCHIVE_FATAL);
+	if (h == NULL) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "End of file trying to read next cpio header");
+		return (ARCHIVE_FATAL);
+	}
 
 	header = (const char *)h;
 
@@ -41517,8 +42670,11 @@ header_afiol(struct archive_read *a, struct cpio *cpio,
 	a->archive.archive_format_name = "afio large ASCII";
 
 	h = __archive_read_ahead(a, afiol_header_size, NULL);
-	if (h == NULL)
-	    return (ARCHIVE_FATAL);
+	if (h == NULL) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "End of file trying to read next cpio header");
+		return (ARCHIVE_FATAL);
+	}
 
 	header = (const char *)h;
 
@@ -41644,9 +42800,7 @@ header_bin_be(struct archive_read *a, struct cpio *cpio,
 static int
 archive_read_format_cpio_cleanup(struct archive_read *a)
 {
-	struct cpio *cpio;
-
-	cpio = (struct cpio *)(a->format->data);
+	struct cpio *cpio = a->format->data;
 
         while (cpio->links_head != NULL) {
                 struct links_entry *lp = cpio->links_head->next;
@@ -41656,7 +42810,7 @@ archive_read_format_cpio_cleanup(struct archive_read *a)
                 cpio->links_head = lp;
         }
 	free(cpio);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
@@ -41850,9 +43004,10 @@ archive_read_format_empty_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
 	(void)a;
-	(void)buff;
-	(void)size;
-	(void)offset;
+
+	*buff = NULL;
+	*size = 0;
+	*offset = 0;
 
 	return (ARCHIVE_EOF);
 }
@@ -42098,14 +43253,11 @@ struct file_info {
 
 struct heap_queue {
 	struct file_info **files;
-	int		 allocated;
-	int		 used;
+	size_t		 allocated;
+	size_t		 used;
 };
 
 struct iso9660 {
-	int	magic;
-#define ISO9660_MAGIC   0x96609660
-
 	int opt_support_joliet;
 	int opt_support_rockridge;
 
@@ -42121,8 +43273,8 @@ struct iso9660 {
 			uint64_t	 offset;
 			struct file_info *file;
 		}		*reqs;
-		int		 cnt;
-		int		 allocated;
+		size_t		 cnt;
+		size_t		 allocated;
 	}	read_ce_req;
 
 	int64_t		previous_number;
@@ -42161,8 +43313,6 @@ struct iso9660 {
 	size_t		 utf16be_path_len;
 	unsigned char *utf16be_previous_path;
 	size_t		 utf16be_previous_path_len;
-
-	unsigned char	 null[2048];
 };
 
 static int	archive_read_format_iso9660_bid(struct archive_read *, int);
@@ -42174,9 +43324,9 @@ static int	archive_read_format_iso9660_read_data(struct archive_read *,
 static int	archive_read_format_iso9660_read_data_skip(struct archive_read *);
 static int	archive_read_format_iso9660_read_header(struct archive_read *,
 		    struct archive_entry *);
-static const char *build_pathname(struct archive_string *, struct file_info *, int);
+static int	build_pathname(struct archive_string *, struct file_info *, int);
 static int	build_pathname_utf16be(unsigned char *, size_t, size_t *,
-		    struct file_info *);
+		    struct file_info *, int);
 #if DEBUG
 static void	dump_isodirrec(FILE *, const unsigned char *isodirrec);
 #endif
@@ -42185,12 +43335,12 @@ static time_t	isodate17(const unsigned char *);
 static int	isodate17_valid(const unsigned char *);
 static time_t	isodate7(const unsigned char *);
 static int	isodate7_valid(const unsigned char *);
-static int	isBootRecord(struct iso9660 *, const unsigned char *);
+static int	isBootRecord(const unsigned char *);
 static int	isVolumePartition(struct iso9660 *, const unsigned char *);
-static int	isVDSetTerminator(struct iso9660 *, const unsigned char *);
+static int	isVDSetTerminator(const unsigned char *);
 static int	isJolietSVD(struct iso9660 *, const unsigned char *);
-static int	isSVD(struct iso9660 *, const unsigned char *);
-static int	isEVD(struct iso9660 *, const unsigned char *);
+static int	isSVD(const unsigned char *);
+static int	isEVD(const unsigned char *);
 static int	isPVD(struct iso9660 *, const unsigned char *);
 static int	isRootDirectoryRecord(const unsigned char *);
 static int	isValid723Integer(const unsigned char *);
@@ -42206,7 +43356,7 @@ static struct file_info *
 static int	parse_rockridge(struct archive_read *a,
 		    struct file_info *file, const unsigned char *start,
 		    const unsigned char *end);
-static int	register_CE(struct archive_read *a, int32_t location,
+static int	register_CE(struct archive_read *a, uint32_t location,
 		    struct file_info *file);
 static int	read_CE(struct archive_read *a, struct iso9660 *iso9660);
 static void	parse_rockridge_NM1(struct file_info *,
@@ -42218,6 +43368,7 @@ static void	parse_rockridge_TF1(struct file_info *,
 static void	parse_rockridge_ZF1(struct file_info *,
 		    const unsigned char *, int);
 static void	register_file(struct iso9660 *, struct file_info *);
+static void	release_file(struct file_info *);
 static void	release_files(struct iso9660 *);
 static inline void re_add_entry(struct iso9660 *, struct file_info *);
 static inline struct file_info * re_get_entry(struct iso9660 *);
@@ -42247,11 +43398,9 @@ archive_read_support_format_iso9660(struct archive *_a)
 
 	iso9660 = calloc(1, sizeof(*iso9660));
 	if (iso9660 == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate iso9660 data");
+		archive_set_error(_a, ENOMEM, "Can't allocate iso9660 data");
 		return (ARCHIVE_FATAL);
 	}
-	iso9660->magic = ISO9660_MAGIC;
 	iso9660->cache_files.first = NULL;
 	iso9660->cache_files.last = &(iso9660->cache_files.first);
 	iso9660->re_files.first = NULL;
@@ -42274,60 +43423,56 @@ archive_read_support_format_iso9660(struct archive *_a)
 	    NULL,
 	    NULL);
 
-	if (r != ARCHIVE_OK) {
+	if (r != ARCHIVE_OK)
 		free(iso9660);
-		return (r);
-	}
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
 archive_read_format_iso9660_bid(struct archive_read *a, int best_bid)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	ssize_t bytes_read;
-	const unsigned char *p;
+	const unsigned char *h;
 	int seenTerminator;
 
 	if (best_bid > 48)
 		return (-1);
 
-	iso9660 = (struct iso9660 *)(a->format->data);
-
 #define RESERVED_AREA	(SYSTEM_AREA_BLOCK * LOGICAL_BLOCK_SIZE)
-	p = __archive_read_ahead(a,
+	h = __archive_read_ahead(a,
 	    RESERVED_AREA + 8 * LOGICAL_BLOCK_SIZE,
 	    &bytes_read);
-	if (p == NULL)
+	if (h == NULL)
 	    return (-1);
 
 	bytes_read -= RESERVED_AREA;
-	p += RESERVED_AREA;
+	h += RESERVED_AREA;
 
 	seenTerminator = 0;
 	for (; bytes_read > LOGICAL_BLOCK_SIZE;
-	    bytes_read -= LOGICAL_BLOCK_SIZE, p += LOGICAL_BLOCK_SIZE) {
+	    bytes_read -= LOGICAL_BLOCK_SIZE, h += LOGICAL_BLOCK_SIZE) {
 
-		if (p[0] >= 4 && p[0] <= 254)
+		if (h[0] >= 4 && h[0] <= 254)
 			return (0);
 
-		if (memcmp(p + 1, "CD001", 5) != 0)
+		if (memcmp(h + 1, "CD001", 5) != 0)
 			return (0);
-		if (isPVD(iso9660, p))
+		if (isPVD(iso9660, h))
 			continue;
 		if (!iso9660->joliet.location) {
-			if (isJolietSVD(iso9660, p))
+			if (isJolietSVD(iso9660, h))
 				continue;
 		}
-		if (isBootRecord(iso9660, p))
+		if (isBootRecord(h))
 			continue;
-		if (isEVD(iso9660, p))
+		if (isEVD(h))
 			continue;
-		if (isSVD(iso9660, p))
+		if (isSVD(h))
 			continue;
-		if (isVolumePartition(iso9660, p))
+		if (isVolumePartition(iso9660, h))
 			continue;
-		if (isVDSetTerminator(iso9660, p)) {
+		if (isVDSetTerminator(h)) {
 			seenTerminator = 1;
 			break;
 		}
@@ -42344,9 +43489,7 @@ static int
 archive_read_format_iso9660_options(struct archive_read *a,
 		const char *key, const char *val)
 {
-	struct iso9660 *iso9660;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
+	struct iso9660 *iso9660 = a->format->data;
 
 	if (strcmp(key, "joliet") == 0) {
 		if (val == NULL || strcmp(val, "off") == 0 ||
@@ -42368,26 +43511,19 @@ archive_read_format_iso9660_options(struct archive_read *a,
 }
 
 static int
-isNull(struct iso9660 *iso9660, const unsigned char *h, unsigned offset,
-unsigned bytes)
+isNull(const unsigned char *h, unsigned offset, unsigned bytes)
 {
-
-	while (bytes >= sizeof(iso9660->null)) {
-		if (!memcmp(iso9660->null, h + offset, sizeof(iso9660->null)))
-			return (0);
-		offset += sizeof(iso9660->null);
-		bytes -= sizeof(iso9660->null);
-	}
-	if (bytes)
-		return memcmp(iso9660->null, h + offset, bytes) == 0;
-	else
+	if (bytes == 0)
 		return (1);
+
+	return (h[offset] == 0 &&
+	    (bytes == 1 ||
+	    memcmp(h + offset, h + offset + 1, bytes - 1) == 0));
 }
 
 static int
-isBootRecord(struct iso9660 *iso9660, const unsigned char *h)
+isBootRecord(const unsigned char *h)
 {
-	(void)iso9660;
 
 	if (h[0] != 0)
 		return (0);
@@ -42423,9 +43559,8 @@ isVolumePartition(struct iso9660 *iso9660, const unsigned char *h)
 }
 
 static int
-isVDSetTerminator(struct iso9660 *iso9660, const unsigned char *h)
+isVDSetTerminator(const unsigned char *h)
 {
-	(void)iso9660;
 
 	if (h[0] != 255)
 		return (0);
@@ -42433,10 +43568,17 @@ isVDSetTerminator(struct iso9660 *iso9660, const unsigned char *h)
 	if (h[6] != 1)
 		return (0);
 
-	if (!isNull(iso9660, h, 7, 2048-7))
+	if (!isNull(h, 7, 2048-7))
 		return (0);
 
 	return (1);
+}
+
+static int
+isValidLogicalBlockSize(ssize_t logical_block_size)
+{
+	return (logical_block_size == 512 || logical_block_size == 1024
+	    || logical_block_size == 2048);
 }
 
 static int
@@ -42446,7 +43588,7 @@ isJolietSVD(struct iso9660 *iso9660, const unsigned char *h)
 	ssize_t logical_block_size;
 	int32_t volume_block;
 
-	if (!isSVD(iso9660, h))
+	if (!isSVD(h))
 		return (0);
 
 	p = h + SVD_escape_sequences_offset;
@@ -42484,23 +43626,21 @@ isJolietSVD(struct iso9660 *iso9660, const unsigned char *h)
 }
 
 static int
-isSVD(struct iso9660 *iso9660, const unsigned char *h)
+isSVD(const unsigned char *h)
 {
 	const unsigned char *p;
 	ssize_t logical_block_size;
 	int32_t volume_block;
 	int32_t location;
 
-	(void)iso9660;
-
 	if (h[SVD_type_offset] != 2)
 		return (0);
 
-	if (!isNull(iso9660, h, SVD_reserved1_offset, SVD_reserved1_size))
+	if (!isNull(h, SVD_reserved1_offset, SVD_reserved1_size))
 		return (0);
-	if (!isNull(iso9660, h, SVD_reserved2_offset, SVD_reserved2_size))
+	if (!isNull(h, SVD_reserved2_offset, SVD_reserved2_size))
 		return (0);
-	if (!isNull(iso9660, h, SVD_reserved3_offset, SVD_reserved3_size))
+	if (!isNull(h, SVD_reserved3_offset, SVD_reserved3_size))
 		return (0);
 
 	if (h[SVD_file_structure_version_offset] != 1)
@@ -42508,7 +43648,7 @@ isSVD(struct iso9660 *iso9660, const unsigned char *h)
 
 	logical_block_size =
 	    archive_le16dec(h + SVD_logical_block_size_offset);
-	if (logical_block_size <= 0)
+	if (!isValidLogicalBlockSize(logical_block_size))
 		return (0);
 
 	volume_block = archive_le32dec(h + SVD_volume_space_size_offset);
@@ -42533,14 +43673,12 @@ isSVD(struct iso9660 *iso9660, const unsigned char *h)
 }
 
 static int
-isEVD(struct iso9660 *iso9660, const unsigned char *h)
+isEVD(const unsigned char *h)
 {
 	const unsigned char *p;
 	ssize_t logical_block_size;
 	int32_t volume_block;
 	int32_t location;
-
-	(void)iso9660;
 
 	if (h[PVD_type_offset] != 2)
 		return (0);
@@ -42551,15 +43689,15 @@ isEVD(struct iso9660 *iso9660, const unsigned char *h)
 	if (h[PVD_reserved1_offset] != 0)
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved2_offset, PVD_reserved2_size))
+	if (!isNull(h, PVD_reserved2_offset, PVD_reserved2_size))
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved3_offset, PVD_reserved3_size))
+	if (!isNull(h, PVD_reserved3_offset, PVD_reserved3_size))
 		return (0);
 
 	logical_block_size =
 	    archive_le16dec(h + PVD_logical_block_size_offset);
-	if (logical_block_size <= 0)
+	if (!isValidLogicalBlockSize(logical_block_size))
 		return (0);
 
 	volume_block =
@@ -42579,10 +43717,10 @@ isEVD(struct iso9660 *iso9660, const unsigned char *h)
 	    || location >= volume_block)
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved4_offset, PVD_reserved4_size))
+	if (!isNull(h, PVD_reserved4_offset, PVD_reserved4_size))
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved5_offset, PVD_reserved5_size))
+	if (!isNull(h, PVD_reserved5_offset, PVD_reserved5_size))
 		return (0);
 
 	p = h + PVD_root_directory_record_offset;
@@ -42611,7 +43749,7 @@ isPVD(struct iso9660 *iso9660, const unsigned char *h)
 	if (h[PVD_reserved1_offset] != 0)
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved2_offset, PVD_reserved2_size))
+	if (!isNull(h, PVD_reserved2_offset, PVD_reserved2_size))
 		return (0);
 
 	if (!isValid733Integer(h + PVD_volume_space_size_offset)) {
@@ -42621,7 +43759,7 @@ isPVD(struct iso9660 *iso9660, const unsigned char *h)
 	if (volume_block <= SYSTEM_AREA_BLOCK+4)
 		return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved3_offset, PVD_reserved3_size))
+	if (!isNull(h, PVD_reserved3_offset, PVD_reserved3_size))
 		return (0);
 
 	if (!isValid723Integer(h + PVD_volume_set_size_offset)) {
@@ -42637,7 +43775,7 @@ isPVD(struct iso9660 *iso9660, const unsigned char *h)
 	}
 	logical_block_size =
 	    archive_le16dec(h + PVD_logical_block_size_offset);
-	if (logical_block_size <= 0)
+	if (!isValidLogicalBlockSize(logical_block_size))
 		return (0);
 
 	if (!isValid733Integer(h + PVD_path_table_size_offset)) {
@@ -42661,7 +43799,7 @@ isPVD(struct iso9660 *iso9660, const unsigned char *h)
 		    && h[PVD_reserved4_offset + i] != 0x20)
 			return (0);
 
-	if (!isNull(iso9660, h, PVD_reserved5_offset, PVD_reserved5_size))
+	if (!isNull(h, PVD_reserved5_offset, PVD_reserved5_size))
 		return (0);
 
 	p = h + PVD_root_directory_record_offset;
@@ -42717,12 +43855,10 @@ isRootDirectoryRecord(const unsigned char *p) {
 static int
 read_children(struct archive_read *a, struct file_info *parent)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	const unsigned char *b, *p;
 	struct file_info *multi;
 	size_t step, skip_size;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
 
 	if (iso9660->entry_bytes_unconsumed) {
 		__archive_read_consume(a, iso9660->entry_bytes_unconsumed);
@@ -42752,8 +43888,14 @@ read_children(struct archive_read *a, struct file_info *parent)
 		iso9660->current_position = parent->offset;
 	}
 
-	step = (size_t)(((parent->size + iso9660->logical_block_size -1) /
-	    iso9660->logical_block_size) * iso9660->logical_block_size);
+	if (parent->size > SIZE_MAX
+	    || archive_ckd_add_size(&step, (size_t)parent->size,
+		iso9660->logical_block_size - 1)) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Directory is too large: %s", parent->name.s);
+		return (ARCHIVE_FATAL);
+	}
+	step &= ~((size_t)iso9660->logical_block_size - 1);
 	b = __archive_read_ahead(a, step, NULL);
 	if (b == NULL) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
@@ -42768,7 +43910,7 @@ read_children(struct archive_read *a, struct file_info *parent)
 		p = b;
 		b += iso9660->logical_block_size;
 		step -= iso9660->logical_block_size;
-		for (; *p != 0 && p + DR_name_offset < b && p + *p <= b;
+		for (; p < b && b - p > DR_name_offset && *p != 0 && *p <= b - p;
 			p += *p) {
 			struct file_info *child;
 
@@ -42847,7 +43989,7 @@ choose_volume(struct archive_read *a, struct iso9660 *iso9660)
 
 		vd = &(iso9660->joliet);
 
-	skipsize = LOGICAL_BLOCK_SIZE * (int64_t)vd->location;
+	skipsize = iso9660->logical_block_size * (int64_t)vd->location;
 	skipsize = __archive_read_consume(a, skipsize);
 	if (skipsize < 0)
 		return ((int)skipsize);
@@ -42876,7 +44018,7 @@ choose_volume(struct archive_read *a, struct iso9660 *iso9660)
 	    && iso9660->seenJoliet) {
 
 		vd = &(iso9660->joliet);
-		skipsize = LOGICAL_BLOCK_SIZE * (int64_t)vd->location;
+		skipsize = iso9660->logical_block_size * (int64_t)vd->location;
 		skipsize -= iso9660->current_position;
 		skipsize = __archive_read_consume(a, skipsize);
 		if (skipsize < 0)
@@ -42912,11 +44054,9 @@ static int
 archive_read_format_iso9660_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	struct file_info *file;
 	int r, rd_r = ARCHIVE_OK;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
 
 	if (!a->archive.archive_format) {
 		a->archive.archive_format = ARCHIVE_FORMAT_ISO9660;
@@ -42963,8 +44103,9 @@ archive_read_format_iso9660_read_header(struct archive_read *a,
 		}
 
 		iso9660->utf16be_path_len = 0;
-		if (build_pathname_utf16be(iso9660->utf16be_path,
-		    UTF16_NAME_MAX, &(iso9660->utf16be_path_len), file) != 0) {
+		r = build_pathname_utf16be(iso9660->utf16be_path,
+		    UTF16_NAME_MAX, &(iso9660->utf16be_path_len), file, 0);
+		if (r != ARCHIVE_OK) {
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Pathname is too long");
@@ -42991,16 +44132,15 @@ archive_read_format_iso9660_read_header(struct archive_read *a,
 			rd_r = ARCHIVE_WARN;
 		}
 	} else {
-		const char *path = build_pathname(&iso9660->pathname, file, 0);
-		if (path == NULL) {
+		archive_string_empty(&iso9660->pathname);
+		r = build_pathname(&iso9660->pathname, file, 0);
+		if (r != ARCHIVE_OK) {
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Pathname is too long");
 			return (ARCHIVE_FATAL);
-		} else {
-			archive_string_empty(&iso9660->pathname);
-			archive_entry_set_pathname(entry, path);
 		}
+		archive_entry_set_pathname(entry, iso9660->pathname.s);
 	}
 
 	iso9660->entry_bytes_remaining = file->size;
@@ -43145,7 +44285,7 @@ static int
 zisofs_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	struct zisofs  *zisofs;
 	const unsigned char *p;
 	size_t avail;
@@ -43153,7 +44293,6 @@ zisofs_read_data(struct archive_read *a,
 	size_t uncompressed_size;
 	int r;
 
-	iso9660 = (struct iso9660 *)(a->format->data);
 	zisofs = &iso9660->entry_zisofs;
 
 	p = __archive_read_ahead(a, 1, &bytes_read);
@@ -43177,8 +44316,7 @@ zisofs_read_data(struct archive_read *a,
 		if (zisofs->block_pointers_alloc < xsize) {
 			size_t alloc;
 
-			if (zisofs->block_pointers != NULL)
-				free(zisofs->block_pointers);
+			free(zisofs->block_pointers);
 			alloc = ((xsize >> 10) + 1) << 10;
 			zisofs->block_pointers = malloc(alloc);
 			if (zisofs->block_pointers == NULL) {
@@ -43192,8 +44330,7 @@ zisofs_read_data(struct archive_read *a,
 
 		xsize = (size_t)1UL << zisofs->pz_log2_bs;
 		if (zisofs->uncompressed_buffer_size < xsize) {
-			if (zisofs->uncompressed_buffer != NULL)
-				free(zisofs->uncompressed_buffer);
+			free(zisofs->uncompressed_buffer);
 			zisofs->uncompressed_buffer = malloc(xsize);
 			if (zisofs->uncompressed_buffer == NULL) {
 				archive_set_error(&a->archive, ENOMEM,
@@ -43332,6 +44469,13 @@ zisofs_read_data(struct archive_read *a,
 		    zisofs->uncompressed_buffer_size - zisofs->stream.avail_out;
 		avail -= zisofs->stream.next_in - p;
 		zisofs->block_avail -= (uint32_t)(zisofs->stream.next_in - p);
+		if (zisofs->block_avail == 0 && r != Z_STREAM_END) {
+
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated zisofs block");
+			return (ARCHIVE_FATAL);
+		}
 	}
 next_data:
 	bytes_read -= avail;
@@ -43368,10 +44512,8 @@ static int
 archive_read_format_iso9660_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
+	struct iso9660 *iso9660 = a->format->data;
 	ssize_t bytes_read;
-	struct iso9660 *iso9660;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
 
 	if (iso9660->entry_bytes_unconsumed) {
 		__archive_read_consume(a, iso9660->entry_bytes_unconsumed);
@@ -43435,10 +44577,9 @@ archive_read_format_iso9660_read_data(struct archive_read *a,
 static int
 archive_read_format_iso9660_cleanup(struct archive_read *a)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	int r = ARCHIVE_OK;
 
-	iso9660 = (struct iso9660 *)(a->format->data);
 	release_files(iso9660);
 	free(iso9660->read_ce_req.reqs);
 	archive_string_free(&iso9660->pathname);
@@ -43458,7 +44599,7 @@ archive_read_format_iso9660_cleanup(struct archive_read *a)
 	free(iso9660->utf16be_path);
 	free(iso9660->utf16be_previous_path);
 	free(iso9660);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (r);
 }
 
@@ -43466,7 +44607,7 @@ static struct file_info *
 parse_file_info(struct archive_read *a, struct file_info *parent,
     const unsigned char *isodirrec, size_t reclen)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	struct file_info *file, *filep;
 	size_t name_len;
 	const unsigned char *rr_start, *rr_end;
@@ -43475,8 +44616,6 @@ parse_file_info(struct archive_read *a, struct file_info *parent,
 	uint64_t fsize, offset;
 	int32_t location;
 	int flags;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
 
 	if (reclen != 0)
 		dr_len = (size_t)isodirrec[DR_length_offset];
@@ -43544,8 +44683,6 @@ parse_file_info(struct archive_read *a, struct file_info *parent,
 
 	if (iso9660->seenJoliet) {
 
-		if (name_len > 206)
-			name_len = 206;
 		name_len &= ~1;
 
 		if (name_len > 4 && p[name_len-4] == 0 && p[name_len-3] == ';'
@@ -43732,8 +44869,7 @@ parse_file_info(struct archive_read *a, struct file_info *parent,
 	register_file(iso9660, file);
 	return (file);
 fail:
-	archive_string_free(&file->name);
-	free(file);
+	release_file(file);
 	return (NULL);
 }
 
@@ -43741,10 +44877,8 @@ static int
 parse_rockridge(struct archive_read *a, struct file_info *file,
     const unsigned char *p, const unsigned char *end)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	int entry_seen = 0;
-
-	iso9660 = (struct iso9660 *)(a->format->data);
 
 	while (p + 4 <= end
 	    && p[0] >= 'A' && p[0] <= 'Z'
@@ -43760,7 +44894,7 @@ parse_rockridge(struct archive_read *a, struct file_info *file,
 			if (p[1] == 'E') {
 				if (version == 1 && data_length == 24) {
 
-					int32_t location =
+					uint32_t location =
 					    archive_le32dec(data);
 					file->ce_offset =
 					    archive_le32dec(data+8);
@@ -43881,24 +45015,24 @@ parse_rockridge(struct archive_read *a, struct file_info *file,
 }
 
 static int
-register_CE(struct archive_read *a, int32_t location,
+register_CE(struct archive_read *a, uint32_t location,
     struct file_info *file)
 {
-	struct iso9660 *iso9660;
+	struct iso9660 *iso9660 = a->format->data;
 	struct read_ce_queue *heap;
-	struct read_ce_req *p;
-	uint64_t offset, parent_offset;
-	int hole, parent;
+	uint64_t offset, parent_offset, ce_end;
+	size_t hole, parent;
 
-	iso9660 = (struct iso9660 *)(a->format->data);
-	offset = ((uint64_t)location) * (uint64_t)iso9660->logical_block_size;
-	if (((file->mode & AE_IFMT) == AE_IFREG &&
+	if (archive_ckd_mul_u64(&offset, (uint64_t)location,
+	      (uint64_t)iso9660->logical_block_size) ||
+	    archive_ckd_add_u64(&ce_end, offset,
+	      ((uint64_t)file->ce_offset) + file->ce_size) ||
+	    ((file->mode & AE_IFMT) == AE_IFREG &&
 	    offset >= file->offset) ||
 	    offset < iso9660->current_position ||
 	    (((uint64_t)file->ce_offset) + file->ce_size)
 	      > (uint64_t)iso9660->logical_block_size ||
-	    offset + file->ce_offset + file->ce_size
-		  > iso9660->volume_size) {
+	    ce_end > iso9660->volume_size) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
 		    "Invalid parameter in SUSP \"CE\" extension");
 		return (ARCHIVE_FATAL);
@@ -43906,14 +45040,13 @@ register_CE(struct archive_read *a, int32_t location,
 
 	heap = &(iso9660->read_ce_req);
 	if (heap->cnt >= heap->allocated) {
-		int new_size;
+		struct read_ce_req *p;
+		size_t new_size;
 
 		if (heap->allocated < 16)
 			new_size = 16;
-		else
-			new_size = heap->allocated * 2;
+		else if (archive_ckd_mul_size(&new_size, heap->allocated, 2)) {
 
-		if (new_size <= heap->allocated) {
 			archive_set_error(&a->archive, ENOMEM, "Out of memory");
 			return (ARCHIVE_FATAL);
 		}
@@ -43952,7 +45085,7 @@ static void
 next_CE(struct read_ce_queue *heap)
 {
 	uint64_t a_offset, b_offset, c_offset;
-	int a, b, c;
+	size_t a, b, c;
 	struct read_ce_req tmp;
 
 	if (heap->cnt < 1)
@@ -44236,7 +45369,7 @@ parse_rockridge_ZF1(struct file_info *file, const unsigned char *data,
     int data_length)
 {
 
-	if (data[0] == 0x70 && data[1] == 0x7a && data_length == 12) {
+	if (data_length == 12 && data[0] == 0x70 && data[1] == 0x7a) {
 
         file->pz = 1;
         file->pz_log2_bs = data[3];
@@ -44258,25 +45391,31 @@ register_file(struct iso9660 *iso9660, struct file_info *file)
 }
 
 static void
-release_files(struct iso9660 *iso9660)
+release_file(struct file_info *file)
 {
 	struct content *con, *connext;
+
+	archive_string_free(&file->name);
+	archive_string_free(&file->symlink);
+	free(file->utf16be_name);
+	con = file->contents.first;
+	while (con != NULL) {
+		connext = con->next;
+		free(con);
+		con = connext;
+	}
+	free(file);
+}
+
+static void
+release_files(struct iso9660 *iso9660)
+{
 	struct file_info *file;
 
 	file = iso9660->use_files;
 	while (file != NULL) {
 		struct file_info *next = file->use_next;
-
-		archive_string_free(&file->name);
-		archive_string_free(&file->symlink);
-		free(file->utf16be_name);
-		con = file->contents.first;
-		while (con != NULL) {
-			connext = con->next;
-			free(con);
-			con = connext;
-		}
-		free(file);
+		release_file(file);
 		file = next;
 	}
 }
@@ -44504,11 +45643,19 @@ re_get_entry(struct iso9660 *iso9660)
 static inline int
 rede_add_entry(struct file_info *file)
 {
-	struct file_info *re;
+	struct file_info *re, *slow;
+	int slow_turn = 0;
 
-	re = file->parent;
-	while (re != NULL && !re->re)
+	re = slow = file->parent;
+	while (re != NULL && !re->re) {
 		re = re->parent;
+		if (slow_turn) {
+			slow = slow->parent;
+			if (re == slow)
+				return (-1);
+		}
+		slow_turn = !slow_turn;
+	}
 	if (re == NULL)
 		return (-1);
 
@@ -44559,19 +45706,19 @@ heap_add_entry(struct archive_read *a, struct heap_queue *heap,
     struct file_info *file, uint64_t key)
 {
 	uint64_t file_key, parent_key;
-	int hole, parent;
+	size_t hole, parent;
 
 	key <<= 16;
 	key += heap->used & 0xFFFF;
 
 	if (heap->used >= heap->allocated) {
 		struct file_info **new_pending_files;
-		int new_size = heap->allocated * 2;
+		size_t new_size;
 
 		if (heap->allocated < 1024)
 			new_size = 1024;
+		else if (archive_ckd_mul_size(&new_size, heap->allocated, 2)) {
 
-		if (new_size <= heap->allocated) {
 			archive_set_error(&a->archive,
 			    ENOMEM, "Out of memory");
 			return (ARCHIVE_FATAL);
@@ -44595,7 +45742,7 @@ heap_add_entry(struct archive_read *a, struct heap_queue *heap,
 
 	hole = heap->used++;
 	while (hole > 0) {
-		parent = (hole - 1)/2;
+		parent = (hole - 1) / 2;
 		parent_key = heap->files[parent]->key;
 		if (file_key >= parent_key) {
 			heap->files[hole] = file;
@@ -44614,7 +45761,7 @@ static struct file_info *
 heap_get_entry(struct heap_queue *heap)
 {
 	uint64_t a_key, b_key, c_key;
-	int a, b, c;
+	size_t a, b, c;
 	struct file_info *r, *tmp;
 
 	if (heap->used < 1)
@@ -44833,52 +45980,56 @@ time_from_tm(struct tm *t)
 #endif
 }
 
-static const char *
+static int
 build_pathname(struct archive_string *as, struct file_info *file, int depth)
 {
 
-	if (depth > 1000) {
-		return NULL;
-	}
+	if (depth > 1000)
+		return (ARCHIVE_FATAL);
 	if (file->parent != NULL && archive_strlen(&file->parent->name) > 0) {
-		if (build_pathname(as, file->parent, depth + 1) == NULL) {
-			return NULL;
-		}
+		int r = build_pathname(as, file->parent, depth + 1);
+
+		if (r != ARCHIVE_OK)
+			return (r);
 		archive_strcat(as, "/");
 	}
 	if (archive_strlen(&file->name) == 0)
 		archive_strcat(as, ".");
 	else
 		archive_string_concat(as, &file->name);
-	return (as->s);
+	return (ARCHIVE_OK);
 }
 
 static int
 build_pathname_utf16be(unsigned char *p, size_t max, size_t *len,
-    struct file_info *file)
+    struct file_info *file, int depth)
 {
+
+	if (depth > 1000)
+		return (ARCHIVE_FATAL);
 	if (file->parent != NULL && file->parent->utf16be_bytes > 0) {
-		if (build_pathname_utf16be(p, max, len, file->parent) != 0)
-			return (-1);
+		if (build_pathname_utf16be(p, max, len, file->parent,
+		    depth + 1) != ARCHIVE_OK)
+			return (ARCHIVE_FATAL);
 		if (*len + 2 > max)
-			return (-1);
+			return (ARCHIVE_FATAL);
 		p[*len] = 0;
 		p[*len + 1] = '/';
 		*len += 2;
 	}
 	if (file->utf16be_bytes == 0) {
 		if (*len + 2 > max)
-			return (-1);
+			return (ARCHIVE_FATAL);
 		p[*len] = 0;
 		p[*len + 1] = '.';
 		*len += 2;
 	} else {
 		if (*len + file->utf16be_bytes > max)
-			return (-1);
+			return (ARCHIVE_FATAL);
 		memcpy(p + *len, file->utf16be_name, file->utf16be_bytes);
 		*len += file->utf16be_bytes;
 	}
-	return (0);
+	return (ARCHIVE_OK);
 }
 
 #if DEBUG
@@ -45065,6 +46216,8 @@ struct lha {
 #define H_LEVEL_OFFSET	20
 #define H_SIZE		22
 
+#define SFX_MAX_READAHEAD	(1024 * 512)
+
 static int      archive_read_format_lha_bid(struct archive_read *, int);
 static int      archive_read_format_lha_options(struct archive_read *,
 		    const char *, const char *);
@@ -45083,7 +46236,7 @@ static int	lha_read_file_header_2(struct archive_read *, struct lha *);
 static int	lha_read_file_header_3(struct archive_read *, struct lha *);
 static int	lha_read_file_extended_header(struct archive_read *,
 		    struct lha *, uint16_t *, int, uint64_t, size_t *);
-static size_t	lha_check_header_format(const void *);
+static size_t	lha_check_header_format(const char *);
 static int	lha_skip_sfx(struct archive_read *);
 static unsigned char	lha_calcsum(unsigned char, const void *,
 		    int, size_t);
@@ -45118,8 +46271,7 @@ archive_read_support_format_lha(struct archive *_a)
 
 	lha = calloc(1, sizeof(*lha));
 	if (lha == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate lha data");
+		archive_set_error(_a, ENOMEM, "Can't allocate lha data");
 		return (ARCHIVE_FATAL);
 	}
 	archive_string_init(&lha->ws);
@@ -45139,16 +46291,15 @@ archive_read_support_format_lha(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(lha);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static size_t
-lha_check_header_format(const void *h)
+lha_check_header_format(const char *h)
 {
-	const unsigned char *p = h;
 	size_t next_skip_bytes;
 
-	switch (p[H_METHOD_OFFSET+3]) {
+	switch (h[H_METHOD_OFFSET + 3]) {
 
 	case '0': case '1': case '2': case '3':
 	case '4': case '5': case '6': case '7':
@@ -45156,28 +46307,26 @@ lha_check_header_format(const void *h)
 	case 's':
 		next_skip_bytes = 4;
 
-		if (p[0] == 0)
+		if (h[0] == 0)
 			break;
-		if (p[H_METHOD_OFFSET] != '-' || p[H_METHOD_OFFSET+1] != 'l'
-		    ||  p[H_METHOD_OFFSET+4] != '-')
+		if (h[H_METHOD_OFFSET] != '-' || h[H_METHOD_OFFSET + 1] != 'l'
+		    ||  h[H_METHOD_OFFSET + 4] != '-')
 			break;
 
-		if (p[H_METHOD_OFFSET+2] == 'h') {
+		if (h[H_METHOD_OFFSET + 2] == 'h') {
 
-			if (p[H_METHOD_OFFSET+3] == 's')
+			if (h[H_METHOD_OFFSET + 3] == 's')
 				break;
-			if (p[H_LEVEL_OFFSET] == 0)
-				return (0);
-			if (p[H_LEVEL_OFFSET] <= 3 && p[H_ATTR_OFFSET] == 0x20)
+			if (h[H_LEVEL_OFFSET] <= 3)
 				return (0);
 		}
-		if (p[H_METHOD_OFFSET+2] == 'z') {
+		if (h[H_METHOD_OFFSET + 2] == 'z') {
 
-			if (p[H_LEVEL_OFFSET] != 0)
+			if (h[H_LEVEL_OFFSET] != 0)
 				break;
-			if (p[H_METHOD_OFFSET+3] == 's'
-			    || p[H_METHOD_OFFSET+3] == '4'
-			    || p[H_METHOD_OFFSET+3] == '5')
+			if (h[H_METHOD_OFFSET + 3] == 's'
+			    || h[H_METHOD_OFFSET + 3] == '4'
+			    || h[H_METHOD_OFFSET + 3] == '5')
 				return (0);
 		}
 		break;
@@ -45194,41 +46343,43 @@ lha_check_header_format(const void *h)
 static int
 archive_read_format_lha_bid(struct archive_read *a, int best_bid)
 {
-	const char *p;
-	const void *buff;
-	ssize_t bytes_avail, offset, window;
-	size_t next;
+	const char *h;
 
 	if (best_bid > 30)
 		return (-1);
 
-	if ((p = __archive_read_ahead(a, H_SIZE, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, H_SIZE, NULL)) == NULL)
 		return (-1);
 
-	if (lha_check_header_format(p) == 0)
+	if (lha_check_header_format(h) == 0)
 		return (30);
 
-	if (p[0] == 'M' && p[1] == 'Z') {
+	if (h[0] == 'M' && h[1] == 'Z') {
+		ssize_t offset, window;
 
 		offset = 0;
 		window = 4096;
-		while (offset < (1024 * 20)) {
-			buff = __archive_read_ahead(a, offset + window,
-			    &bytes_avail);
-			if (buff == NULL) {
+		while (offset + window <= SFX_MAX_READAHEAD) {
+			ssize_t bytes_avail;
 
-				window >>= 1;
-				if (window < (H_SIZE + 3))
-					return (0);
-				continue;
+			h = __archive_read_ahead(a, offset + window,
+			    &bytes_avail);
+			if (h == NULL) {
+				if (bytes_avail >= offset + H_SIZE) {
+
+					window = bytes_avail - offset;
+					continue;
+				}
+				return (0);
 			}
-			p = (const char *)buff + offset;
-			while (p + H_SIZE < (const char *)buff + bytes_avail) {
-				if ((next = lha_check_header_format(p)) == 0)
+			if (bytes_avail > SFX_MAX_READAHEAD)
+				bytes_avail = SFX_MAX_READAHEAD;
+			while (offset <= bytes_avail - H_SIZE) {
+				size_t next = lha_check_header_format(h + offset);
+				if (next == 0)
 					return (30);
-				p += next;
+				offset += next;
 			}
-			offset = p - (const char *)buff;
 		}
 	}
 	return (0);
@@ -45238,10 +46389,9 @@ static int
 archive_read_format_lha_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct lha *lha;
+	struct lha *lha = a->format->data;
 	int ret = ARCHIVE_FAILED;
 
-	lha = (struct lha *)(a->format->data);
 	if (strcmp(key, "hdrcharset")  == 0) {
 		if (val == NULL || val[0] == 0)
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
@@ -45313,10 +46463,10 @@ static int
 archive_read_format_lha_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
+	struct lha *lha = a->format->data;
 	struct archive_wstring linkname;
 	struct archive_wstring pathname;
-	struct lha *lha;
-	const unsigned char *p;
+	const char *p;
 	const char *signature;
 	int err;
 	struct archive_mstring conv_buffer;
@@ -45326,7 +46476,6 @@ archive_read_format_lha_read_header(struct archive_read *a,
 	if (a->archive.archive_format_name == NULL)
 		a->archive.archive_format_name = "lha";
 
-	lha = (struct lha *)(a->format->data);
 	lha->decompress_init = 0;
 	lha->end_of_entry = 0;
 	lha->end_of_entry_cleanup = 0;
@@ -45340,7 +46489,7 @@ archive_read_format_lha_read_header(struct archive_read *a,
 		return (truncated_error(a));
 	}
 
-	signature = (const char *)p;
+	signature = p;
 	if (lha->found_first_header == 0 &&
 	    signature[0] == 'M' && signature[1] == 'Z') {
 
@@ -45350,7 +46499,7 @@ archive_read_format_lha_read_header(struct archive_read *a,
 
 		if ((p = __archive_read_ahead(a, sizeof(*p), NULL)) == NULL)
 			return (truncated_error(a));
-		signature = (const char *)p;
+		signature = p;
 	}
 
 	if (signature[0] == 0)
@@ -45425,6 +46574,10 @@ archive_read_format_lha_read_header(struct archive_read *a,
 		return (err);
 
 	if (!lha->directory && archive_strlen(&lha->filename) == 0)
+		if (memcmp(lha->method, "lh0", 3) == 0 && archive_strlen(&lha->dirname) > 0)
+			lha->directory = 1;
+
+	if (!lha->directory && archive_strlen(&lha->filename) == 0)
 
 		return (truncated_error(a));
 
@@ -45434,15 +46587,15 @@ archive_read_format_lha_read_header(struct archive_read *a,
 	archive_string_init(&conv_buffer.aes_mbs_in_locale);
 	archive_string_init(&conv_buffer.aes_utf8);
 	archive_string_init(&conv_buffer.aes_wcs);
-	if (0 != archive_mstring_copy_mbs_len_l(&conv_buffer, lha->dirname.s, lha->dirname.length, lha->sconv_dir)) {
+	if (0 != archive_mstring_copy_mbs_len_l(&conv_buffer, lha->dirname.s, lha->dirname.length, lha->sconv_dir) ||
+	    0 != archive_mstring_get_wcs(&a->archive, &conv_buffer, &conv_buffer_p)) {
 		archive_set_error(&a->archive,
 			ARCHIVE_ERRNO_FILE_FORMAT,
 			"Pathname cannot be converted "
 			"from %s to Unicode",
 			archive_string_conversion_charset_name(lha->sconv_dir));
 		err = ARCHIVE_FATAL;
-	} else if (0 != archive_mstring_get_wcs(&a->archive, &conv_buffer, &conv_buffer_p))
-		err = ARCHIVE_FATAL;
+	}
 	if (err == ARCHIVE_FATAL) {
 		archive_mstring_clean(&conv_buffer);
 		archive_wstring_free(&pathname);
@@ -45455,7 +46608,8 @@ archive_read_format_lha_read_header(struct archive_read *a,
 	archive_string_empty(&conv_buffer.aes_mbs_in_locale);
 	archive_string_empty(&conv_buffer.aes_utf8);
 	archive_wstring_empty(&conv_buffer.aes_wcs);
-	if (0 != archive_mstring_copy_mbs_len_l(&conv_buffer, lha->filename.s, lha->filename.length, lha->sconv_fname)) {
+	if (0 != archive_mstring_copy_mbs_len_l(&conv_buffer, lha->filename.s, lha->filename.length, lha->sconv_fname) ||
+	    0 != archive_mstring_get_wcs(&a->archive, &conv_buffer, &conv_buffer_p)) {
 		archive_set_error(&a->archive,
 			ARCHIVE_ERRNO_FILE_FORMAT,
 			"Pathname cannot be converted "
@@ -45463,8 +46617,6 @@ archive_read_format_lha_read_header(struct archive_read *a,
 			archive_string_conversion_charset_name(lha->sconv_fname));
 		err = ARCHIVE_FATAL;
 	}
-	else if (0 != archive_mstring_get_wcs(&a->archive, &conv_buffer, &conv_buffer_p))
-		err = ARCHIVE_FATAL;
 	if (err == ARCHIVE_FATAL) {
 		archive_mstring_clean(&conv_buffer);
 		archive_wstring_free(&pathname);
@@ -45598,7 +46750,7 @@ lha_read_file_header_0(struct archive_read *a, struct lha *lha)
 	headersum = p[H0_HEADER_SUM_OFFSET];
 	lha->compsize = archive_le32dec(p + H0_COMP_SIZE_OFFSET);
 	lha->origsize = archive_le32dec(p + H0_ORIG_SIZE_OFFSET);
-	lha->mtime = dos_to_unix(archive_le32dec(p + H0_DOS_TIME_OFFSET));
+	lha->mtime = __archive_dos_to_unix(archive_le32dec(p + H0_DOS_TIME_OFFSET));
 	namelen = p[H0_NAME_LEN_OFFSET];
 	extdsize = (int)lha->header_size - H0_FIXED_SIZE - namelen;
 	if ((namelen > 221 || extdsize < 0) && extdsize != -2) {
@@ -45653,7 +46805,7 @@ lha_read_file_header_1(struct archive_read *a, struct lha *lha)
 {
 	const unsigned char *p;
 	size_t extdsize;
-	int i, err, err2;
+	int err, err2;
 	int namelen, padding;
 	unsigned char headersum, sum_calculated;
 
@@ -45667,7 +46819,7 @@ lha_read_file_header_1(struct archive_read *a, struct lha *lha)
 
 	lha->compsize = archive_le32dec(p + H1_COMP_SIZE_OFFSET);
 	lha->origsize = archive_le32dec(p + H1_ORIG_SIZE_OFFSET);
-	lha->mtime = dos_to_unix(archive_le32dec(p + H1_DOS_TIME_OFFSET));
+	lha->mtime = __archive_dos_to_unix(archive_le32dec(p + H1_DOS_TIME_OFFSET));
 	namelen = p[H1_NAME_LEN_OFFSET];
 
 	padding = ((int)lha->header_size) - H1_FIXED_SIZE - namelen;
@@ -45678,10 +46830,9 @@ lha_read_file_header_1(struct archive_read *a, struct lha *lha)
 	if ((p = __archive_read_ahead(a, lha->header_size, NULL)) == NULL)
 		return (truncated_error(a));
 
-	for (i = 0; i < namelen; i++) {
-		if (p[i + H1_FILE_NAME_OFFSET] == 0xff)
-			goto invalid;
-	}
+	if (memchr(p + H1_FILE_NAME_OFFSET, 0xff,
+	    (size_t)namelen) != NULL)
+		goto invalid;
 	archive_strncpy(&lha->filename, p + H1_FILE_NAME_OFFSET, namelen);
 	lha->crc = archive_le16dec(p + H1_FILE_NAME_OFFSET + namelen);
 	lha->setflag |= CRC_IS_SET;
@@ -46006,15 +47157,15 @@ lha_read_file_extended_header(struct archive_read *a, struct lha *lha,
 			break;
 		case EXT_TIMESTAMP:
 			if (datasize == (sizeof(uint64_t) * 3)) {
-				ntfs_to_unix(archive_le64dec(extdheader),
+				__archive_ntfs_to_unix(archive_le64dec(extdheader),
 					&lha->birthtime,
 				    &lha->birthtime_tv_nsec);
 				extdheader += sizeof(uint64_t);
-				ntfs_to_unix(archive_le64dec(extdheader),
+				__archive_ntfs_to_unix(archive_le64dec(extdheader),
 					&lha->mtime,
 				    &lha->mtime_tv_nsec);
 				extdheader += sizeof(uint64_t);
-				ntfs_to_unix(archive_le64dec(extdheader),
+				__archive_ntfs_to_unix(archive_le64dec(extdheader),
 					&lha->atime,
 				    &lha->atime_tv_nsec);
 				lha->setflag |= BIRTHTIME_IS_SET |
@@ -46023,11 +47174,16 @@ lha_read_file_extended_header(struct archive_read *a, struct lha *lha,
 			break;
 		case EXT_FILESIZE:
 			if (datasize == sizeof(uint64_t) * 2) {
-				lha->compsize = archive_le64dec(extdheader);
+				uint64_t compsize, origsize;
+
+				compsize = archive_le64dec(extdheader);
 				extdheader += sizeof(uint64_t);
-				lha->origsize = archive_le64dec(extdheader);
-				if (lha->compsize < 0 || lha->origsize < 0)
+				origsize = archive_le64dec(extdheader);
+				if (compsize > INT64_MAX ||
+				    origsize > INT64_MAX)
 					goto invalid;
+				lha->compsize = (int64_t)compsize;
+				lha->origsize = (int64_t)origsize;
 			}
 			break;
 		case EXT_CODEPAGE:
@@ -46128,7 +47284,7 @@ invalid:
 static int
 lha_end_of_entry(struct archive_read *a)
 {
-	struct lha *lha = (struct lha *)(a->format->data);
+	struct lha *lha = a->format->data;
 	int r = ARCHIVE_EOF;
 
 	if (!lha->end_of_entry_cleanup) {
@@ -46148,7 +47304,7 @@ static int
 archive_read_format_lha_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct lha *lha = (struct lha *)(a->format->data);
+	struct lha *lha = a->format->data;
 	int r;
 
 	if (lha->entry_unconsumed) {
@@ -46175,7 +47331,7 @@ static int
 lha_read_data_none(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct lha *lha = (struct lha *)(a->format->data);
+	struct lha *lha = a->format->data;
 	ssize_t bytes_avail;
 
 	if (lha->entry_bytes_remaining == 0) {
@@ -46210,8 +47366,8 @@ static int
 lha_read_data_lzh(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct lha *lha = (struct lha *)(a->format->data);
-	ssize_t bytes_avail;
+	struct lha *lha = a->format->data;
+	ssize_t bytes_avail, max_in;
 	int r;
 
 	if (!lha->decompress_init) {
@@ -46250,6 +47406,13 @@ lha_read_data_lzh(struct archive_read *a, const void **buff,
 	}
 	if (bytes_avail > lha->entry_bytes_remaining)
 		bytes_avail = (ssize_t)lha->entry_bytes_remaining;
+
+	if (INT_MAX >= SSIZE_MAX)
+		max_in = SSIZE_MAX;
+	else
+		max_in = INT_MAX;
+	if (bytes_avail > max_in)
+		bytes_avail = max_in;
 
 	lha->strm.avail_in = (int)bytes_avail;
 	lha->strm.total_in = 0;
@@ -46290,10 +47453,8 @@ lha_read_data_lzh(struct archive_read *a, const void **buff,
 static int
 archive_read_format_lha_read_data_skip(struct archive_read *a)
 {
-	struct lha *lha;
+	struct lha *lha = a->format->data;
 	int64_t bytes_skipped;
-
-	lha = (struct lha *)(a->format->data);
 
 	if (lha->entry_unconsumed) {
 
@@ -46315,7 +47476,7 @@ archive_read_format_lha_read_data_skip(struct archive_read *a)
 static int
 archive_read_format_lha_cleanup(struct archive_read *a)
 {
-	struct lha *lha = (struct lha *)(a->format->data);
+	struct lha *lha = a->format->data;
 
 	lzh_decode_free(&(lha->strm));
 	archive_string_free(&(lha->dirname));
@@ -46324,7 +47485,7 @@ archive_read_format_lha_cleanup(struct archive_read *a)
 	archive_string_free(&(lha->gname));
 	archive_wstring_free(&(lha->ws));
 	free(lha);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
@@ -47488,6 +48649,7 @@ struct mtree_option {
 struct mtree_entry {
 	struct archive_rb_node rbnode;
 	struct mtree_entry *next_dup;
+	struct mtree_entry *last_dup;
 	struct mtree_entry *next;
 	struct mtree_option *options;
 	char *name;
@@ -47505,7 +48667,6 @@ struct mtree {
 	const char		*archive_format_name;
 	struct mtree_entry	*entries;
 	struct mtree_entry	*this_entry;
-	struct archive_rb_tree	 entry_rbtree;
 	struct archive_string	 current_dir;
 	struct archive_string	 contents_name;
 
@@ -47538,47 +48699,6 @@ static int64_t	mtree_atol(char **, int base);
 static size_t	mtree_strnlen(const char *, size_t);
 #endif
 
-static int64_t
-get_time_t_max(void)
-{
-#if defined(TIME_T_MAX)
-	return TIME_T_MAX;
-#else
-
-	if (((time_t)0) < ((time_t)-1)) {
-
-		return (~(time_t)0);
-	} else {
-
-		if (sizeof(time_t) == sizeof(int64_t)) {
-			return (time_t)INT64_MAX;
-		} else {
-			return (time_t)INT32_MAX;
-		}
-	}
-#endif
-}
-
-static int64_t
-get_time_t_min(void)
-{
-#if defined(TIME_T_MIN)
-	return TIME_T_MIN;
-#else
-	if (((time_t)0) < ((time_t)-1)) {
-
-		return (time_t)0;
-	} else {
-
-		if (sizeof(time_t) == sizeof(int64_t)) {
-			return (time_t)INT64_MIN;
-		} else {
-			return (time_t)INT32_MIN;
-		}
-	}
-#endif
-}
-
 #ifdef HAVE_STRNLEN
 #define mtree_strnlen(a,b) strnlen(a,b)
 #else
@@ -47587,12 +48707,10 @@ mtree_strnlen(const char *p, size_t maxlen)
 {
 	size_t i;
 
-	for (i = 0; i <= maxlen; i++) {
+	for (i = 0; i < maxlen; i++) {
 		if (p[i] == 0)
 			break;
 	}
-	if (i > maxlen)
-		return (-1);
 	return (i);
 }
 #endif
@@ -47601,9 +48719,8 @@ static int
 archive_read_format_mtree_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct mtree *mtree;
+	struct mtree *mtree = a->format->data;
 
-	mtree = (struct mtree *)(a->format->data);
 	if (strcmp(key, "checkfs")  == 0) {
 
 		if (val == NULL || val[0] == 0) {
@@ -47662,8 +48779,7 @@ archive_read_support_format_mtree(struct archive *_a)
 
 	mtree = calloc(1, sizeof(*mtree));
 	if (mtree == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate mtree data");
+		archive_set_error(_a, ENOMEM, "Can't allocate mtree data");
 		return (ARCHIVE_FATAL);
 	}
 	mtree->checkfs = 0;
@@ -47671,21 +48787,29 @@ archive_read_support_format_mtree(struct archive *_a)
 
 	__archive_rb_tree_init(&mtree->rbtree, &rb_ops);
 
-	r = __archive_read_register_format(a, mtree, "mtree",
-           mtree_bid, archive_read_format_mtree_options, read_header, read_data, skip, NULL, cleanup, NULL, NULL);
+	r = __archive_read_register_format(a,
+	    mtree,
+	    "mtree",
+	    mtree_bid,
+	    archive_read_format_mtree_options,
+	    read_header,
+	    read_data,
+	    skip,
+	    NULL,
+	    cleanup,
+	    NULL,
+	    NULL);
 
 	if (r != ARCHIVE_OK)
 		free(mtree);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
 cleanup(struct archive_read *a)
 {
-	struct mtree *mtree;
+	struct mtree *mtree = a->format->data;
 	struct mtree_entry *p, *q;
-
-	mtree = (struct mtree *)(a->format->data);
 
     if (mtree->fd >= 0) {
         close(mtree->fd);
@@ -47706,7 +48830,7 @@ cleanup(struct archive_read *a)
 
 	free(mtree->buff);
 	free(mtree);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
@@ -47760,7 +48884,7 @@ next_line(struct archive_read *a,
 
 	while (*nl == 0 && len == *avail && !quit) {
 		ssize_t diff = *ravail - *avail;
-		size_t nbytes_req = (*ravail+1023) & ~1023U;
+		size_t nbytes_req = ((size_t)*ravail + 1023) & ~1023U;
 		ssize_t tested;
 
 		if (len >= MAX_LINE_LEN)
@@ -48012,15 +49136,15 @@ static int
 mtree_bid(struct archive_read *a, int best_bid)
 {
 	const char *signature = "#mtree";
-	const char *p;
+	const void *h;
 
 	(void)best_bid;
 
-	p = __archive_read_ahead(a, strlen(signature), NULL);
-	if (p == NULL)
+	h = __archive_read_ahead(a, strlen(signature), NULL);
+	if (h == NULL)
 		return (-1);
 
-	if (memcmp(p, signature, strlen(signature)) == 0)
+	if (memcmp(h, signature, strlen(signature)) == 0)
 		return (8 * (int)strlen(signature));
 
 	return (detect_form(a, NULL));
@@ -48189,7 +49313,7 @@ process_global_set(struct archive_read *a,
 		line = next;
 		next = line + strcspn(line, " \t\r\n");
 		eq = strchr(line, '=');
-		if (eq > next)
+		if (eq == NULL || eq > next)
 			len = next - line;
 		else
 			len = eq - line;
@@ -48304,15 +49428,15 @@ process_add_entry(struct archive_read *a, struct mtree *mtree,
 	parse_escapes(entry->name, entry);
 
 	entry->next_dup = NULL;
+	entry->last_dup = entry;
 	if (entry->full) {
 		if (!__archive_rb_tree_insert_node(&mtree->rbtree, &entry->rbnode)) {
 			struct mtree_entry *alt;
 			alt = (struct mtree_entry *)__archive_rb_tree_find_node(
 			    &mtree->rbtree, entry->name);
 			if (alt != NULL) {
-				while (alt->next_dup)
-					alt = alt->next_dup;
-				alt->next_dup = entry;
+				alt->last_dup->next_dup = entry;
+				alt->last_dup = entry;
 			}
 		}
 	}
@@ -48426,11 +49550,8 @@ read_mtree(struct archive_read *a, struct mtree *mtree)
 static int
 read_header(struct archive_read *a, struct archive_entry *entry)
 {
-	struct mtree *mtree;
-	char *p;
+	struct mtree *mtree = a->format->data;
 	int r, use_next;
-
-	mtree = (struct mtree *)(a->format->data);
 
 	if (mtree->fd >= 0) {
 		close(mtree->fd);
@@ -48458,14 +49579,9 @@ read_header(struct archive_read *a, struct archive_entry *entry)
 			mtree->this_entry->used = 1;
 			if (archive_strlen(&mtree->current_dir) > 0) {
 
-				p = mtree->current_dir.s
-				    + mtree->current_dir.length - 1;
-				while (p >= mtree->current_dir.s && *p != '/')
-					--p;
-				if (p >= mtree->current_dir.s)
-					--p;
-				mtree->current_dir.length
-				    = p - mtree->current_dir.s + 1;
+				archive_string_dirname(&mtree->current_dir);
+				if (strcmp(mtree->current_dir.s, ".") == 0)
+					archive_string_empty(&mtree->current_dir);
 			}
 		}
 		if (!mtree->this_entry->used) {
@@ -48728,7 +49844,7 @@ parse_device(dev_t *pdev, struct archive *a, char *val)
 	if ((dev = strchr(val, ',')) != NULL) {
 
 		*dev++ = '\0';
-		if ((pack = pack_find(val)) == NULL) {
+		if ((pack = __archive_pack_find(val)) == NULL) {
 			archive_set_error(a, ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Unknown format `%s'", val);
 			return ARCHIVE_WARN;
@@ -48999,6 +50115,7 @@ parse_keyword(struct archive_read *a, struct mtree *mtree,
 			    ARCHIVE_ENTRY_DIGEST_SHA512);
 		}
 		if (strcmp(key, "size") == 0) {
+			*parsed_kws |= MTREE_HAS_SIZE;
 			archive_entry_set_size(entry, mtree_atol(&val, 10));
 			return (ARCHIVE_OK);
 		}
@@ -49010,8 +50127,6 @@ parse_keyword(struct archive_read *a, struct mtree *mtree,
 		}
 		if (strcmp(key, "time") == 0) {
 			int64_t m;
-			int64_t my_time_t_max = get_time_t_max();
-			int64_t my_time_t_min = get_time_t_min();
 			long ns = 0;
 
 			*parsed_kws |= MTREE_HAS_MTIME;
@@ -49029,10 +50144,10 @@ parse_keyword(struct archive_read *a, struct mtree *mtree,
 				else
 					ns = (long)v;
 			}
-			if (m > my_time_t_max)
-				m = my_time_t_max;
-			else if (m < my_time_t_min)
-				m = my_time_t_min;
+			if (m > TIME_MAX)
+				m = TIME_MAX;
+			else if (m < TIME_MIN)
+				m = TIME_MIN;
 			archive_entry_set_mtime(entry, (time_t)m, ns);
 			return (ARCHIVE_OK);
 		}
@@ -49119,11 +50234,10 @@ static int
 read_data(struct archive_read *a, const void **buff, size_t *size,
     int64_t *offset)
 {
+	struct mtree *mtree = a->format->data;
 	size_t bytes_to_read;
 	ssize_t bytes_read;
-	struct mtree *mtree;
 
-	mtree = (struct mtree *)(a->format->data);
 	if (mtree->fd < 0) {
 		*buff = NULL;
 		*offset = 0;
@@ -49163,9 +50277,8 @@ read_data(struct archive_read *a, const void **buff, size_t *size,
 static int
 skip(struct archive_read *a)
 {
-	struct mtree *mtree;
+	struct mtree *mtree = a->format->data;
 
-	mtree = (struct mtree *)(a->format->data);
 	if (mtree->fd >= 0) {
 		close(mtree->fd);
 		mtree->fd = -1;
@@ -49317,10 +50430,23 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 	for (;;) {
 
 		t = __archive_read_ahead(a, 1, &bytes_read);
-		if (t == NULL)
-			return (0);
 		if (bytes_read < 0)
 			return (ARCHIVE_FATAL);
+		if (t == NULL) {
+			if (total_size == 0)
+				return (0);
+
+			if (archive_string_ensure(&mtree->line,
+				total_size + 2) == NULL) {
+				archive_set_error(&a->archive, ENOMEM,
+				    "Can't allocate working buffer");
+				return (ARCHIVE_FATAL);
+			}
+			mtree->line.s[total_size++] = '\n';
+			mtree->line.s[total_size] = '\0';
+			*start = mtree->line.s;
+			return total_size;
+		}
 		nl = memchr(t, '\n', bytes_read);
 
 		if (nl != NULL) {
@@ -49398,8 +50524,7 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 #endif
 
 #include "archive.h"
-#ifndef HAVE_ZLIB_H
-#endif
+
 #include "archive_entry.h"
 
 #define RAR_SIGNATURE "\x52\x61\x72\x21\x1A\x07\x00"
@@ -49440,6 +50565,8 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 #define FHD_VERSION      0x0800
 #define FHD_EXTTIME      0x1000
 #define FHD_EXTFLAGS     0x2000
+
+#define RAR_MAX_SYMLINK_SIZE (1024 * 1024)
 
 #define DICTIONARY_SIZE_64   0x00
 #define DICTIONARY_SIZE_128  0x20
@@ -49482,6 +50609,8 @@ readline(struct archive_read *a, struct mtree *mtree, char **start,
 
 #define MAX_SYMBOL_LENGTH 0xF
 #define MAX_SYMBOLS       20
+
+#define SFX_MAX_READAHEAD (1024 * 512)
 
 #define VM_MEMORY_SIZE 0x40000
 #define VM_MEMORY_MASK (VM_MEMORY_SIZE - 1)
@@ -49538,8 +50667,8 @@ struct huffman_table_entry
 struct huffman_code
 {
   struct huffman_tree_node *tree;
-  int numentries;
-  int numallocatedentries;
+  size_t numentries;
+  size_t numallocatedentries;
   int minlength;
   int maxlength;
   int tablesize;
@@ -49564,8 +50693,6 @@ struct rar_program_code
 {
   uint8_t *staticdata;
   uint32_t staticdatalen;
-  uint8_t *globalbackup;
-  uint32_t globalbackuplen;
   uint64_t fingerprint;
   uint32_t usagecount;
   uint32_t oldfilterlength;
@@ -49627,7 +50754,7 @@ struct rar
 {
 
   unsigned main_flags;
-  unsigned long file_crc;
+  uint32_t file_crc;
   char reserved1[2];
   char reserved2[4];
   char encryptver;
@@ -49663,9 +50790,8 @@ struct rar
   unsigned int unp_buffer_size;
   unsigned char *unp_buffer;
   unsigned int dictionary_size;
-  char start_new_block;
   char entry_eof;
-  unsigned long crc_calculated;
+  uint32_t crc_calculated;
   int found_first_header;
   char has_endarc_header;
   struct data_block_offsets *dbo;
@@ -49806,7 +50932,7 @@ static const uint32_t cache_masks[] = {
 static int
 rar_br_fillup(struct archive_read *a, struct rar_br *br)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   int n = CACHE_BITS - br->cache_avail;
 
   for (;;) {
@@ -49899,7 +51025,7 @@ rar_br_fillup(struct archive_read *a, struct rar_br *br)
 static int
 rar_br_preparation(struct archive_read *a, struct rar_br *br)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
 
   if (rar->bytes_remaining > 0) {
     br->next_in = rar_read_ahead(a, 1, &(br->avail_in));
@@ -50012,7 +51138,7 @@ static Byte
 ppmd_read(void *p)
 {
   struct archive_read *a = ((IByteIn*)p)->a;
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   struct rar_br *br = &(rar->br);
   Byte b;
   if (!rar_br_read_ahead(a, br, 8))
@@ -50040,24 +51166,24 @@ archive_read_support_format_rar(struct archive *_a)
   rar = calloc(1, sizeof(*rar));
   if (rar == NULL)
   {
-    archive_set_error(&a->archive, ENOMEM, "Can't allocate rar data");
+    archive_set_error(_a, ENOMEM, "Can't allocate rar data");
     return (ARCHIVE_FATAL);
   }
 
   rar->has_encrypted_entries = ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW;
 
   r = __archive_read_register_format(a,
-                                     rar,
-                                     "rar",
-                                     archive_read_format_rar_bid,
-                                     archive_read_format_rar_options,
-                                     archive_read_format_rar_read_header,
-                                     archive_read_format_rar_read_data,
-                                     archive_read_format_rar_read_data_skip,
-                                     archive_read_format_rar_seek_data,
-                                     archive_read_format_rar_cleanup,
-                                     archive_read_support_format_rar_capabilities,
-                                     archive_read_format_rar_has_encrypted_entries);
+      rar,
+      "rar",
+      archive_read_format_rar_bid,
+      archive_read_format_rar_options,
+      archive_read_format_rar_read_header,
+      archive_read_format_rar_read_data,
+      archive_read_format_rar_read_data_skip,
+      archive_read_format_rar_seek_data,
+      archive_read_format_rar_cleanup,
+      archive_read_support_format_rar_capabilities,
+      archive_read_format_rar_has_encrypted_entries);
 
   if (r != ARCHIVE_OK)
     free(rar);
@@ -50076,7 +51202,7 @@ static int
 archive_read_format_rar_has_encrypted_entries(struct archive_read *_a)
 {
   if (_a && _a->format) {
-    struct rar * rar = (struct rar *)_a->format->data;
+    struct rar *rar = _a->format->data;
     if (rar) {
       return rar->has_encrypted_entries;
     }
@@ -50087,38 +51213,40 @@ archive_read_format_rar_has_encrypted_entries(struct archive_read *_a)
 static int
 archive_read_format_rar_bid(struct archive_read *a, int best_bid)
 {
-  const char *p;
+  const char *h;
 
   if (best_bid > 30)
     return (-1);
 
-  if ((p = __archive_read_ahead(a, 7, NULL)) == NULL)
+  if ((h = __archive_read_ahead(a, 7, NULL)) == NULL)
     return (-1);
 
-  if (memcmp(p, RAR_SIGNATURE, 7) == 0)
+  if (memcmp(h, RAR_SIGNATURE, 7) == 0)
     return (30);
 
-  if ((p[0] == 'M' && p[1] == 'Z') || memcmp(p, "\x7F\x45LF", 4) == 0) {
+  if ((h[0] == 'M' && h[1] == 'Z') || memcmp(h, "\x7F\x45LF", 4) == 0) {
 
     ssize_t offset = 0x10000;
     ssize_t window = 4096;
     ssize_t bytes_avail;
-    while (offset + window <= (1024 * 128)) {
-      const char *buff = __archive_read_ahead(a, offset + window, &bytes_avail);
-      if (buff == NULL) {
 
-        window >>= 1;
-        if (window < 0x40)
-          return (0);
-        continue;
+    while (offset + window <= SFX_MAX_READAHEAD) {
+      h = __archive_read_ahead(a, offset + window, &bytes_avail);
+      if (h == NULL) {
+        if (bytes_avail >= offset + 0x10) {
+
+          window = bytes_avail - offset;
+          continue;
+        }
+        return (0);
       }
-      p = buff + offset;
-      while (p + 7 < buff + bytes_avail) {
-        if (memcmp(p, RAR_SIGNATURE, 7) == 0)
+      if (bytes_avail > SFX_MAX_READAHEAD)
+        bytes_avail = SFX_MAX_READAHEAD;
+      while (offset <= bytes_avail - 7) {
+        if (memcmp(h + offset, RAR_SIGNATURE, 7) == 0)
           return (30);
-        p += 0x10;
+        offset += 0x10;
       }
-      offset = p - buff;
     }
   }
   return (0);
@@ -50134,7 +51262,7 @@ skip_sfx(struct archive_read *a)
 
   total = 0;
   window = 4096;
-  while (total + window <= (1024 * 128)) {
+  while (total + window <= SFX_MAX_READAHEAD) {
     h = __archive_read_ahead(a, window, &bytes);
     if (h == NULL) {
 
@@ -50170,10 +51298,9 @@ static int
 archive_read_format_rar_options(struct archive_read *a,
     const char *key, const char *val)
 {
-  struct rar *rar;
+  struct rar *rar = a->format->data;
   int ret = ARCHIVE_FAILED;
 
-  rar = (struct rar *)(a->format->data);
   if (strcmp(key, "hdrcharset")  == 0) {
     if (val == NULL || val[0] == 0)
       archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
@@ -50197,20 +51324,18 @@ static int
 archive_read_format_rar_read_header(struct archive_read *a,
                                     struct archive_entry *entry)
 {
+  struct rar *rar = a->format->data;
   const void *h;
   const char *p;
-  struct rar *rar;
   int64_t skip;
   char head_type;
   int ret;
   unsigned flags;
-  unsigned long crc32_expected;
+  uint32_t crc32_expected;
 
   a->archive.archive_format = ARCHIVE_FORMAT_RAR;
   if (a->archive.archive_format_name == NULL)
     a->archive.archive_format_name = "RAR";
-
-  rar = (struct rar *)(a->format->data);
 
   if (rar->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
     rar->has_encrypted_entries = 0;
@@ -50231,7 +51356,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
 
   while (1)
   {
-    unsigned long crc32_val;
+    uint32_t crc32_val;
 
     if ((h = __archive_read_ahead(a, 7, NULL)) == NULL) {
       archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -50260,8 +51385,11 @@ archive_read_format_rar_read_header(struct archive_read *a,
           "Invalid header size");
         return (ARCHIVE_FATAL);
       }
-      if ((h = __archive_read_ahead(a, skip, NULL)) == NULL)
+      if ((h = __archive_read_ahead(a, skip, NULL)) == NULL) {
+        archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+          "Truncated RAR file header");
         return (ARCHIVE_FATAL);
+      }
       p = h;
       memcpy(rar->reserved1, p + 7, sizeof(rar->reserved1));
       memcpy(rar->reserved2, p + 7 + sizeof(rar->reserved1),
@@ -50287,7 +51415,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
         return (ARCHIVE_FATAL);
       }
 
-      crc32_val = crc32(0, (const unsigned char *)p + 2, (unsigned)skip - 2);
+      crc32_val = __archive_crc32(0, p + 2, skip - 2);
       if ((crc32_val & 0xffff) != archive_le16dec(p)) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
         archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -50321,8 +51449,11 @@ archive_read_format_rar_read_header(struct archive_read *a,
             "Invalid header size too small");
           return (ARCHIVE_FATAL);
         }
-        if ((h = __archive_read_ahead(a, skip, NULL)) == NULL)
+        if ((h = __archive_read_ahead(a, skip, NULL)) == NULL) {
+          archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+            "Truncated RAR file header");
           return (ARCHIVE_FATAL);
+        }
         p = h;
         skip += archive_le32dec(p + 7);
       }
@@ -50344,7 +51475,7 @@ archive_read_format_rar_read_header(struct archive_read *a,
           return (ARCHIVE_FATAL);
         }
         p = h;
-        crc32_val = crc32(crc32_val, (const unsigned char *)p, to_read);
+        crc32_val = __archive_crc32(crc32_val, p, to_read);
         __archive_read_consume(a, to_read);
         skip -= to_read;
       }
@@ -50376,7 +51507,7 @@ static int
 archive_read_format_rar_read_data(struct archive_read *a, const void **buff,
                                   size_t *size, int64_t *offset)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   int ret;
 
   if (rar->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
@@ -50427,11 +51558,9 @@ archive_read_format_rar_read_data(struct archive_read *a, const void **buff,
 static int
 archive_read_format_rar_read_data_skip(struct archive_read *a)
 {
-  struct rar *rar;
+  struct rar *rar = a->format->data;
   int64_t bytes_skipped;
   int ret;
-
-  rar = (struct rar *)(a->format->data);
 
   if (rar->bytes_unconsumed > 0) {
 
@@ -50462,9 +51591,9 @@ static int64_t
 archive_read_format_rar_seek_data(struct archive_read *a, int64_t offset,
     int whence)
 {
+  struct rar *rar = a->format->data;
   int64_t client_offset, ret;
   size_t i;
-  struct rar *rar = (struct rar *)(a->format->data);
 
   if (rar->compression_method == COMPRESS_METHOD_STORE)
   {
@@ -50564,6 +51693,12 @@ archive_read_format_rar_seek_data(struct archive_read *a, int64_t offset,
               "Error during seek of RAR file");
             return (ARCHIVE_FAILED);
           }
+          if (rar->cursor == 0)
+          {
+            archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+              "Invalid RAR seek cursor state");
+            return (ARCHIVE_FAILED);
+          }
           client_offset += rar->dbo[rar->cursor].start_offset -
             rar->dbo[rar->cursor-1].end_offset;
           continue;
@@ -50606,9 +51741,8 @@ archive_read_format_rar_seek_data(struct archive_read *a, int64_t offset,
 static int
 archive_read_format_rar_cleanup(struct archive_read *a)
 {
-  struct rar *rar;
+  struct rar *rar = a->format->data;
 
-  rar = (struct rar *)(a->format->data);
   free_codes(a);
   clear_filters(&rar->filters);
   free(rar->filename);
@@ -50618,7 +51752,7 @@ archive_read_format_rar_cleanup(struct archive_read *a)
   free(rar->lzss.window);
   __archive_ppmd7_functions.Ppmd7_Free(&rar->ppmd7_context);
   free(rar);
-  (a->format->data) = NULL;
+  a->format->data = NULL;
   return (ARCHIVE_OK);
 }
 
@@ -50626,9 +51760,9 @@ static int
 read_header(struct archive_read *a, struct archive_entry *entry,
             char head_type)
 {
+  struct rar *rar = a->format->data;
   const void *h;
   const char *p, *endp;
-  struct rar *rar;
   struct rar_header rar_header;
   struct rar_file_header file_header;
   int64_t header_size;
@@ -50643,8 +51777,6 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   int ret = (ARCHIVE_OK), ret2;
   char *newptr;
   size_t newsize;
-
-  rar = (struct rar *)(a->format->data);
 
   sconv = rar->opt_sconv;
   if (sconv == NULL) {
@@ -50668,7 +51800,7 @@ read_header(struct archive_read *a, struct archive_entry *entry,
       "Invalid header size");
     return (ARCHIVE_FATAL);
   }
-  crc32_computed = crc32(0, (const unsigned char *)p + 2, 7 - 2);
+  crc32_computed = __archive_crc32(0, p + 2, 7 - 2);
   __archive_read_consume(a, 7);
 
   if (!(rar->file_flags & FHD_SOLID))
@@ -50705,7 +51837,7 @@ read_header(struct archive_read *a, struct archive_entry *entry,
     return (ARCHIVE_FATAL);
   }
 
-  crc32_computed = crc32(crc32_computed, h, (unsigned)(header_size - 7));
+  crc32_computed = __archive_crc32(crc32_computed, h, header_size - 7);
   crc32_read = archive_le16dec(rar_header.crc);
   if ((crc32_computed & 0xffff) != crc32_read) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
@@ -50768,12 +51900,14 @@ read_header(struct archive_read *a, struct archive_entry *entry,
   rar->bytes_remaining = rar->packed_size;
 
   if (head_type == NEWSUB_HEAD) {
-    if (rar->packed_size > INT64_MAX - header_size) {
+    int64_t skip;
+    if (archive_ckd_add_i64(&skip, rar->packed_size, header_size) ||
+        skip < 7) {
       archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
                         "Invalid RAR file: Overlarge extended header");
       return (ARCHIVE_FATAL);
     }
-    if (__archive_read_consume(a, header_size + rar->packed_size - 7) < 0) {
+    if (__archive_read_consume(a, skip - 7) < 0) {
       archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
                         "Invalid RAR file: Cannot read extended header data");
       return (ARCHIVE_FATAL);
@@ -50909,16 +52043,18 @@ read_header(struct archive_read *a, struct archive_entry *entry,
           return (ARCHIVE_FATAL);
       }
       fn_sconv = rar->sconv_utf8;
-      while ((strp = strchr(filename, '\\')) != NULL)
-        *strp = '/';
+      strp = filename;
+      while ((strp = strchr(strp, '\\')) != NULL)
+        *strp++ = '/';
       p += filename_size;
     }
   }
   else
   {
     fn_sconv = sconv;
-    while ((strp = strchr(filename, '\\')) != NULL)
-      *strp = '/';
+    strp = filename;
+    while ((strp = strchr(strp, '\\')) != NULL)
+      *strp++ = '/';
     p += filename_size;
   }
 
@@ -51105,7 +52241,7 @@ read_header(struct archive_read *a, struct archive_entry *entry,
 static time_t
 get_time(int ttime)
 {
-  struct tm tm;
+  struct tm tm = { 0 };
   tm.tm_sec = 2 * (ttime & 0x1f);
   tm.tm_min = (ttime >> 5) & 0x3f;
   tm.tm_hour = (ttime >> 11) & 0x1f;
@@ -51200,13 +52336,12 @@ static int
 read_symlink_stored(struct archive_read *a, struct archive_entry *entry,
                     struct archive_string_conv *sconv)
 {
+  struct rar *rar = a->format->data;
   const void *h;
   const char *p;
-  struct rar *rar;
   int ret = (ARCHIVE_OK);
 
-  rar = (struct rar *)(a->format->data);
-  if ((uintmax_t)rar->packed_size > SIZE_MAX)
+  if (rar->packed_size > RAR_MAX_SYMLINK_SIZE)
   {
     archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
                       "Unable to read link");
@@ -51242,10 +52377,9 @@ static int
 read_data_stored(struct archive_read *a, const void **buff, size_t *size,
                  int64_t *offset)
 {
-  struct rar *rar;
+  struct rar *rar = a->format->data;
   ssize_t bytes_avail;
 
-  rar = (struct rar *)(a->format->data);
   if (rar->bytes_remaining == 0 &&
     !(rar->main_flags & MHD_VOLUME && rar->file_flags & FHD_SPLIT_AFTER))
   {
@@ -51278,8 +52412,8 @@ read_data_stored(struct archive_read *a, const void **buff, size_t *size,
   rar->bytes_remaining -= bytes_avail;
   rar->bytes_unconsumed = bytes_avail;
 
-  rar->crc_calculated = crc32(rar->crc_calculated, *buff,
-    (unsigned)bytes_avail);
+  rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff,
+    bytes_avail);
   return (ARCHIVE_OK);
 }
 
@@ -51290,12 +52424,10 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
   if (looper++ > MAX_COMPRESS_DEPTH)
     return (ARCHIVE_FAILED);
 
-  struct rar *rar;
+  struct rar *rar = a->format->data;
   int64_t start, end;
   size_t bs;
   int ret = (ARCHIVE_OK), sym, code, lzss_offset, length, i;
-
-  rar = (struct rar *)(a->format->data);
 
   do {
     if (!rar->valid)
@@ -51337,8 +52469,8 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
         *offset = rar->offset_outgoing;
         rar->offset_outgoing += *size;
 
-        rar->crc_calculated = crc32(rar->crc_calculated, *buff,
-          (unsigned)*size);
+        rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff,
+	    *size);
         rar->unp_offset = 0;
         return (ARCHIVE_OK);
       }
@@ -51373,8 +52505,8 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
         *offset = rar->offset_outgoing;
         rar->offset_outgoing += *size;
 
-        rar->crc_calculated = crc32(rar->crc_calculated, *buff,
-          (unsigned)*size);
+        rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff,
+          *size);
         return (ret);
       }
       continue;
@@ -51518,18 +52650,18 @@ read_data_compressed(struct archive_read *a, const void **buff, size_t *size,
   rar->offset_outgoing += *size;
 ending_block:
 
-  rar->crc_calculated = crc32(rar->crc_calculated, *buff, (unsigned)*size);
+  rar->crc_calculated = __archive_crc32(rar->crc_calculated, *buff, *size);
   return ret;
 }
 
 static int
 parse_codes(struct archive_read *a)
 {
+  struct rar *rar = a->format->data;
   int i, j, val, n, r;
   unsigned char bitlengths[MAX_SYMBOLS], zerocount, ppmd_flags;
   unsigned int maxorder;
   struct huffman_code precode;
-  struct rar *rar = (struct rar *)(a->format->data);
   struct rar_br *br = &(rar->br);
 
   free_codes(a);
@@ -51799,7 +52931,7 @@ truncated_data:
 static void
 free_codes(struct archive_read *a)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   free(rar->maincode.tree);
   free(rar->offsetcode.tree);
   free(rar->lowoffsetcode.tree);
@@ -51817,10 +52949,10 @@ free_codes(struct archive_read *a)
 static int
 read_next_symbol(struct archive_read *a, struct huffman_code *code)
 {
+  struct rar *rar = a->format->data;
   unsigned char bit;
   unsigned int bits;
   int length, value, node;
-  struct rar *rar;
   struct rar_br *br;
 
   if (!code->table)
@@ -51829,7 +52961,6 @@ read_next_symbol(struct archive_read *a, struct huffman_code *code)
       return -1;
   }
 
-  rar = (struct rar *)(a->format->data);
   br = &(rar->br);
 
   if (!rar_br_read_ahead(a, br, code->tablesize)) {
@@ -51978,11 +53109,16 @@ new_node(struct huffman_code *code)
 {
   void *new_tree;
   if (code->numallocatedentries == code->numentries) {
-    int new_num_entries = 256;
-    if (code->numentries > 0) {
-        new_num_entries = code->numentries * 2;
-    }
-    new_tree = realloc(code->tree, new_num_entries * sizeof(*code->tree));
+    size_t size, new_num_entries;
+
+    if (code->numentries == 0)
+        new_num_entries = 256;
+    else if (archive_ckd_mul_size(&new_num_entries, code->numentries, 2)
+      || new_num_entries > INT_MAX)
+        return -1;
+    if (archive_ckd_mul_size(&size, new_num_entries, sizeof(*code->tree)))
+        return -1;
+    new_tree = realloc(code->tree, size);
     if (new_tree == NULL)
         return (-1);
     code->tree = (struct huffman_tree_node *)new_tree;
@@ -52023,7 +53159,7 @@ make_table_recurse(struct archive_read *a, struct huffman_code *code, int node,
                       "Huffman tree was not created");
     return (ARCHIVE_FAILED);
   }
-  if (node < 0 || node >= code->numentries)
+  if (node < 0 || (size_t)node >= code->numentries)
   {
     archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
                       "Invalid location to Huffman tree specified");
@@ -52103,9 +53239,9 @@ expand(struct archive_read *a, int64_t *end)
   static const unsigned char shortbits[] =
     { 2, 2, 3, 4, 5, 6, 6, 6 };
 
+  struct rar *rar = a->format->data;
   int symbol, offs, len, offsindex, lensymbol, i, offssymbol, lowoffsetsymbol;
   unsigned char newfile;
-  struct rar *rar = (struct rar *)(a->format->data);
   struct rar_br *br = &(rar->br);
 
   if (rar->filters.filterstart < *end)
@@ -52139,7 +53275,6 @@ expand(struct archive_read *a, int64_t *end)
 
       if(newfile)
       {
-        rar->start_new_block = 1;
         if (!rar_br_read_ahead(a, br, 1))
           goto truncated_data;
         rar->start_new_table = rar_br_bits(br, 1);
@@ -52293,8 +53428,8 @@ static int
 copy_from_lzss_window(struct archive_read *a, uint8_t *buffer,
                       int64_t startpos, int length)
 {
+  struct rar *rar = a->format->data;
   int windowoffs, firstpart;
-  struct rar *rar = (struct rar *)(a->format->data);
 
   windowoffs = lzss_offset_for_position(&rar->lzss, startpos);
   firstpart = lzss_size(&rar->lzss) - windowoffs;
@@ -52321,8 +53456,8 @@ static int
 copy_from_lzss_window_to_unp(struct archive_read *a, const void **buffer,
                              int64_t startpos, size_t length)
 {
+  struct rar *rar = a->format->data;
   int windowoffs, firstpart;
-  struct rar *rar = (struct rar *)(a->format->data);
 
   if (length > rar->unp_buffer_size)
   {
@@ -52378,7 +53513,7 @@ fatal:
 static const void *
 rar_read_ahead(struct archive_read *a, size_t min, ssize_t *avail)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   const void *h;
   int ret;
 
@@ -52415,7 +53550,7 @@ again:
 static int
 parse_filter(struct archive_read *a, const uint8_t *bytes, uint16_t length, uint8_t flags)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   struct rar_filters *filters = &rar->filters;
 
   struct memory_bit_reader br = { 0 };
@@ -52583,7 +53718,7 @@ create_filter(struct rar_program_code *prog, const uint8_t *globaldata, uint32_t
 static int
 run_filters(struct archive_read *a)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   struct rar_filters *filters = &rar->filters;
   struct rar_filter *filter = filters->stack;
   struct rar_filter *f;
@@ -52622,8 +53757,11 @@ run_filters(struct archive_read *a)
   if (tend < 0)
     return 0;
   end = (size_t)tend;
-  if (end != start + filter->blocklength)
+  if (end != start + filter->blocklength) {
+    archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+      "Bad RAR file data: filter block was not fully decompressed");
     return 0;
+  }
 
   if (!filters->vm)
   {
@@ -52699,7 +53837,7 @@ compile_program(const uint8_t *bytes, size_t length)
   prog = calloc(1, sizeof(*prog));
   if (!prog)
     return NULL;
-  prog->fingerprint = crc32(0, bytes, (unsigned int)length) | ((uint64_t)length << 32);
+  prog->fingerprint = (uint64_t)length << 32 | __archive_crc32(0, bytes, length);
 
   if (membr_bits(&br, 1))
   {
@@ -52750,7 +53888,6 @@ delete_program_code(struct rar_program_code *prog)
   {
     struct rar_program_code *next = prog->next;
     free(prog->staticdata);
-    free(prog->globalbackup);
     free(prog);
     prog = next;
   }
@@ -52803,7 +53940,7 @@ membr_fill(struct memory_bit_reader *br, int bits)
 static int
 read_filter(struct archive_read *a, int64_t *end)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   uint8_t flags, val, *code;
   uint16_t length, i;
 
@@ -52858,7 +53995,9 @@ execute_filter_delta(struct rar_filter *filter, struct rar_virtual_machine *vm)
   uint8_t *src, *dst;
   uint32_t i, idx;
 
-  if (length > PROGRAM_WORK_SIZE / 2)
+  if (length > PROGRAM_WORK_SIZE / 2 ||
+      numchannels == 0 ||
+      numchannels > 128)
     return 0;
 
   src = &vm->memory[0];
@@ -52967,7 +54106,9 @@ execute_filter_audio(struct rar_filter *filter, struct rar_virtual_machine *vm)
   uint8_t *src, *dst;
   uint32_t i, j;
 
-  if (length > PROGRAM_WORK_SIZE / 2)
+  if (length > PROGRAM_WORK_SIZE / 2 ||
+      numchannels == 0 ||
+      numchannels > 128)
     return 0;
 
   src = &vm->memory[0];
@@ -52990,7 +54131,7 @@ execute_filter_audio(struct rar_filter *filter, struct rar_virtual_machine *vm)
       state.delta[0] = state.lastdelta;
       predbyte = ((8 * state.lastbyte + state.weight[0] * state.delta[0] + state.weight[1] * state.delta[1] + state.weight[2] * state.delta[2]) >> 3) & 0xFF;
       byte = (predbyte - delta) & 0xFF;
-      prederror = delta << 3;
+      prederror = delta * 8;
       state.error[0] += abs(prederror);
       state.error[1] += abs(prederror - state.delta[0]); state.error[2] += abs(prederror + state.delta[0]);
       state.error[3] += abs(prederror - state.delta[1]); state.error[4] += abs(prederror + state.delta[1]);
@@ -53046,7 +54187,7 @@ execute_filter(struct archive_read *a, struct rar_filter *filter, struct rar_vir
 static int
 rar_decode_byte(struct archive_read *a, uint8_t *byte)
 {
-  struct rar *rar = (struct rar *)(a->format->data);
+  struct rar *rar = a->format->data;
   struct rar_br *br = &(rar->br);
   if (!rar_br_read_ahead(a, br, 8))
     return 0;
@@ -53084,8 +54225,6 @@ vm_read_32(struct rar_virtual_machine* vm, size_t offset)
 #endif
 
 #include "archive.h"
-#ifndef HAVE_ZLIB_H
-#endif
 
 #include "archive_entry.h"
 
@@ -53110,8 +54249,12 @@ static const unsigned char rar5_signature_xor[] = {
 };
 static const size_t g_unpack_window_size = 0x20000;
 
+#define RAR5_SIGNATURE_BID ((int)(8 * sizeof(rar5_signature_xor)))
+
 #define MAX_NAME_IN_CHARS 2048
 #define MAX_NAME_IN_BYTES (4 * MAX_NAME_IN_CHARS)
+
+#define MAX_HEADER_SIZE (2 * 1024 * 1024)
 
 struct file_header {
 	ssize_t bytes_remaining;
@@ -53123,6 +54266,7 @@ struct file_header {
 	uint8_t service : 1;
 	uint8_t eof : 1;
 	uint8_t dir : 1;
+	uint8_t failed : 1;
 
 	int64_t e_mtime;
 	int64_t e_ctime;
@@ -53139,8 +54283,6 @@ struct file_header {
 
 	uint64_t redir_type;
 	uint64_t redir_flags;
-
-	ssize_t solid_window_size;
 };
 
 enum EXTRA {
@@ -53170,6 +54312,8 @@ enum REDIR_TYPE {
 #define	OWNER_GROUP_GID		0x08
 #define	OWNER_MAXNAMELEN	256
 
+#define	SFX_MAX_READAHEAD	(1024 * 512)
+
 enum FILTER_TYPE {
 	FILTER_DELTA = 0,
 	FILTER_E8    = 1,
@@ -53186,11 +54330,9 @@ enum FILTER_TYPE {
 struct filter_info {
 	int type;
 	int channels;
-	int pos_r;
 
 	int64_t block_start;
 	ssize_t block_length;
-	uint16_t width;
 };
 
 struct data_ready {
@@ -53237,6 +54379,8 @@ struct comp_state {
 	int version;
 	ssize_t window_size;
 	uint8_t* window_buf;
+
+	size_t window_buf_size;
 
 	uint8_t* filtered_buf;
 	const uint8_t* block_buf;
@@ -53337,10 +54481,10 @@ struct rar5 {
 static void rar5_signature(char *buf);
 static int verify_global_checksums(struct archive_read* a);
 static int rar5_read_data_skip(struct archive_read *a);
-static int push_data_ready(struct archive_read* a, struct rar5* rar,
+static int push_data_ready(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* buf, size_t size, int64_t offset);
-static void clear_data_ready_stack(struct rar5* rar);
-static void rar5_deinit(struct rar5* rar);
+static void clear_data_ready_stack(struct rar5 *rar5);
+static void rar5_deinit(struct rar5 *rar5);
 
 enum CDE_RETURN_VALUES {
 	CDE_OK, CDE_ALLOC, CDE_PARAM, CDE_OUT_OF_BOUNDS,
@@ -53363,7 +54507,7 @@ static int cdeque_init(struct cdeque* d, int max_capacity_power_of_2) {
 		return CDE_PARAM;
 
 	cdeque_clear(d);
-	d->arr = malloc(sizeof(void*) * max_capacity_power_of_2);
+	d->arr = malloc(sizeof(size_t*) * max_capacity_power_of_2);
 
 	return d->arr ? CDE_OK : CDE_ALLOC;
 }
@@ -53458,10 +54602,6 @@ uint8_t bf_is_last_block(const struct compressed_block_header* hdr) {
 	return (hdr->block_flags_u8 >> 6) & 1;
 }
 
-static inline struct rar5* get_context(struct archive_read* a) {
-	return (struct rar5*) a->format->data;
-}
-
 static void circular_memcpy(uint8_t* dst, uint8_t* window, const ssize_t mask,
     int64_t start, int64_t end)
 {
@@ -53476,27 +54616,27 @@ static void circular_memcpy(uint8_t* dst, uint8_t* window, const ssize_t mask,
 	}
 }
 
-static uint32_t read_filter_data(struct rar5* rar, uint32_t offset) {
+static uint32_t read_filter_data(struct rar5 *rar5, uint32_t offset) {
 	uint8_t linear_buf[4];
-	circular_memcpy(linear_buf, rar->cstate.window_buf,
-	    rar->cstate.window_mask, offset, offset + 4);
+	circular_memcpy(linear_buf, rar5->cstate.window_buf,
+	    rar5->cstate.window_mask, offset, offset + 4);
 	return archive_le32dec(linear_buf);
 }
 
-static void write_filter_data(struct rar5* rar, uint32_t offset,
+static void write_filter_data(struct rar5 *rar5, uint32_t offset,
     uint32_t value)
 {
-	archive_le32enc(&rar->cstate.filtered_buf[offset], value);
+	archive_le32enc(&rar5->cstate.filtered_buf[offset], value);
 }
 
-static struct filter_info* add_new_filter(struct rar5* rar) {
+static struct filter_info* add_new_filter(struct rar5 *rar5) {
 	struct filter_info* f = calloc(1, sizeof(*f));
 
 	if(!f) {
 		return NULL;
 	}
 
-	if (CDE_OK != cdeque_push_back(&rar->cstate.filters, cdeque_filter(f))) {
+	if (CDE_OK != cdeque_push_back(&rar5->cstate.filters, cdeque_filter(f))) {
 		free(f);
 		return NULL;
 	}
@@ -53504,7 +54644,7 @@ static struct filter_info* add_new_filter(struct rar5* rar) {
 	return f;
 }
 
-static int run_delta_filter(struct rar5* rar, struct filter_info* flt) {
+static int run_delta_filter(struct rar5 *rar5, struct filter_info* flt) {
 	int i;
 	ssize_t dest_pos, src_pos = 0;
 
@@ -53516,12 +54656,12 @@ static int run_delta_filter(struct rar5* rar, struct filter_info* flt) {
 		{
 			uint8_t byte;
 
-			byte = rar->cstate.window_buf[
-			    (rar->cstate.solid_offset + flt->block_start +
-			    src_pos) & rar->cstate.window_mask];
+			byte = rar5->cstate.window_buf[
+			    (rar5->cstate.solid_offset + flt->block_start +
+			    src_pos) & rar5->cstate.window_mask];
 
 			prev_byte -= byte;
-			rar->cstate.filtered_buf[dest_pos] = prev_byte;
+			rar5->cstate.filtered_buf[dest_pos] = prev_byte;
 			src_pos++;
 		}
 	}
@@ -53529,40 +54669,40 @@ static int run_delta_filter(struct rar5* rar, struct filter_info* flt) {
 	return ARCHIVE_OK;
 }
 
-static int run_e8e9_filter(struct rar5* rar, struct filter_info* flt,
+static int run_e8e9_filter(struct rar5 *rar5, struct filter_info* flt,
 		int extended)
 {
 	const uint32_t file_size = 0x1000000;
 	ssize_t i;
 
-	circular_memcpy(rar->cstate.filtered_buf,
-	    rar->cstate.window_buf, rar->cstate.window_mask,
-	    rar->cstate.solid_offset + flt->block_start,
-	    rar->cstate.solid_offset + flt->block_start + flt->block_length);
+	circular_memcpy(rar5->cstate.filtered_buf,
+	    rar5->cstate.window_buf, rar5->cstate.window_mask,
+	    rar5->cstate.solid_offset + flt->block_start,
+	    rar5->cstate.solid_offset + flt->block_start + flt->block_length);
 
 	for(i = 0; i < flt->block_length - 4;) {
-		uint8_t b = rar->cstate.window_buf[
-		    (rar->cstate.solid_offset + flt->block_start +
-		    i++) & rar->cstate.window_mask];
+		uint8_t b = rar5->cstate.window_buf[
+		    (rar5->cstate.solid_offset + flt->block_start +
+		    i++) & rar5->cstate.window_mask];
 
 		if(b == 0xE8 || (extended && b == 0xE9)) {
 
 			uint32_t addr;
 			uint32_t offset = (i + flt->block_start) % file_size;
 
-			addr = read_filter_data(rar,
-			    (uint32_t)(rar->cstate.solid_offset +
-			    flt->block_start + i) & rar->cstate.window_mask);
+			addr = read_filter_data(rar5,
+			    (uint32_t)(rar5->cstate.solid_offset +
+			    flt->block_start + i) & rar5->cstate.window_mask);
 
 			if(addr & 0x80000000) {
 				if(((addr + offset) & 0x80000000) == 0) {
-					write_filter_data(rar, (uint32_t)i,
+					write_filter_data(rar5, (uint32_t)i,
 					    addr + file_size);
 				}
 			} else {
 				if((addr - file_size) & 0x80000000) {
 					uint32_t naddr = addr - offset;
-					write_filter_data(rar, (uint32_t)i,
+					write_filter_data(rar5, (uint32_t)i,
 					    naddr);
 				}
 			}
@@ -53574,29 +54714,29 @@ static int run_e8e9_filter(struct rar5* rar, struct filter_info* flt,
 	return ARCHIVE_OK;
 }
 
-static int run_arm_filter(struct rar5* rar, struct filter_info* flt) {
+static int run_arm_filter(struct rar5 *rar5, struct filter_info* flt) {
 	ssize_t i = 0;
 	uint32_t offset;
 
-	circular_memcpy(rar->cstate.filtered_buf,
-	    rar->cstate.window_buf, rar->cstate.window_mask,
-	    rar->cstate.solid_offset + flt->block_start,
-	    rar->cstate.solid_offset + flt->block_start + flt->block_length);
+	circular_memcpy(rar5->cstate.filtered_buf,
+	    rar5->cstate.window_buf, rar5->cstate.window_mask,
+	    rar5->cstate.solid_offset + flt->block_start,
+	    rar5->cstate.solid_offset + flt->block_start + flt->block_length);
 
 	for(i = 0; i < flt->block_length - 3; i += 4) {
-		uint8_t* b = &rar->cstate.window_buf[
-		    (rar->cstate.solid_offset +
-		    flt->block_start + i + 3) & rar->cstate.window_mask];
+		uint8_t* b = &rar5->cstate.window_buf[
+		    (rar5->cstate.solid_offset +
+		    flt->block_start + i + 3) & rar5->cstate.window_mask];
 
 		if(*b == 0xEB) {
 
-			offset = read_filter_data(rar,
-			    (rar->cstate.solid_offset + flt->block_start + i) &
-			     (uint32_t)rar->cstate.window_mask) & 0x00ffffff;
+			offset = read_filter_data(rar5,
+			    (rar5->cstate.solid_offset + flt->block_start + i) &
+			     (uint32_t)rar5->cstate.window_mask) & 0x00ffffff;
 
 			offset -= (uint32_t) ((i + flt->block_start) / 4);
 			offset = (offset & 0x00ffffff) | 0xeb000000;
-			write_filter_data(rar, (uint32_t)i, offset);
+			write_filter_data(rar5, (uint32_t)i, offset);
 		}
 	}
 
@@ -53604,14 +54744,14 @@ static int run_arm_filter(struct rar5* rar, struct filter_info* flt) {
 }
 
 static int run_filter(struct archive_read* a, struct filter_info* flt) {
+	struct rar5 *rar5 = a->format->data;
 	int ret;
-	struct rar5* rar = get_context(a);
 
-	clear_data_ready_stack(rar);
-	free(rar->cstate.filtered_buf);
+	clear_data_ready_stack(rar5);
+	free(rar5->cstate.filtered_buf);
 
-	rar->cstate.filtered_buf = malloc(flt->block_length);
-	if(!rar->cstate.filtered_buf) {
+	rar5->cstate.filtered_buf = malloc(flt->block_length);
+	if(!rar5->cstate.filtered_buf) {
 		archive_set_error(&a->archive, ENOMEM,
 		    "Can't allocate memory for filter data");
 		return ARCHIVE_FATAL;
@@ -53619,18 +54759,18 @@ static int run_filter(struct archive_read* a, struct filter_info* flt) {
 
 	switch(flt->type) {
 		case FILTER_DELTA:
-			ret = run_delta_filter(rar, flt);
+			ret = run_delta_filter(rar5, flt);
 			break;
 
 		case FILTER_E8:
 
 		case FILTER_E8E9:
-			ret = run_e8e9_filter(rar, flt,
+			ret = run_e8e9_filter(rar5, flt,
 			    flt->type == FILTER_E8E9);
 			break;
 
 		case FILTER_ARM:
-			ret = run_arm_filter(rar, flt);
+			ret = run_arm_filter(rar5, flt);
 			break;
 
 		default:
@@ -53646,8 +54786,8 @@ static int run_filter(struct archive_read* a, struct filter_info* flt) {
 		return ret;
 	}
 
-	if(ARCHIVE_OK != push_data_ready(a, rar, rar->cstate.filtered_buf,
-	    flt->block_length, rar->cstate.last_write_ptr))
+	if(ARCHIVE_OK != push_data_ready(a, rar5, rar5->cstate.filtered_buf,
+	    flt->block_length, rar5->cstate.last_write_ptr))
 	{
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
 		    "Stack overflow when submitting unpacked data");
@@ -53655,64 +54795,64 @@ static int run_filter(struct archive_read* a, struct filter_info* flt) {
 		return ARCHIVE_FATAL;
 	}
 
-	rar->cstate.last_write_ptr += flt->block_length;
+	rar5->cstate.last_write_ptr += flt->block_length;
 	return ARCHIVE_OK;
 }
 
-static void push_data(struct archive_read* a, struct rar5* rar,
+static void push_data(struct archive_read* a, struct rar5 *rar5,
     const uint8_t* buf, int64_t idx_begin, int64_t idx_end)
 {
-	const ssize_t wmask = rar->cstate.window_mask;
-	const ssize_t solid_write_ptr = (rar->cstate.solid_offset +
-	    rar->cstate.last_write_ptr) & wmask;
+	const ssize_t wmask = rar5->cstate.window_mask;
+	const ssize_t solid_write_ptr = (rar5->cstate.solid_offset +
+	    rar5->cstate.last_write_ptr) & wmask;
 
-	idx_begin += rar->cstate.solid_offset;
-	idx_end += rar->cstate.solid_offset;
+	idx_begin += rar5->cstate.solid_offset;
+	idx_end += rar5->cstate.solid_offset;
 
 	if((idx_begin & wmask) > (idx_end & wmask)) {
 
-		const ssize_t frag1_size = rar->cstate.window_size -
+		const ssize_t frag1_size = rar5->cstate.window_size -
 		    (idx_begin & wmask);
 		const ssize_t frag2_size = idx_end & wmask;
 
-		push_data_ready(a, rar, buf + solid_write_ptr, frag1_size,
-		    rar->cstate.last_write_ptr);
+		push_data_ready(a, rar5, buf + solid_write_ptr, frag1_size,
+		    rar5->cstate.last_write_ptr);
 
-		push_data_ready(a, rar, buf, frag2_size,
-		    rar->cstate.last_write_ptr + frag1_size);
+		push_data_ready(a, rar5, buf, frag2_size,
+		    rar5->cstate.last_write_ptr + frag1_size);
 
-		rar->cstate.last_write_ptr += frag1_size + frag2_size;
+		rar5->cstate.last_write_ptr += frag1_size + frag2_size;
 	} else {
 
-		push_data_ready(a, rar,
+		push_data_ready(a, rar5,
 		    buf + solid_write_ptr, (idx_end - idx_begin) & wmask,
-		    rar->cstate.last_write_ptr);
+		    rar5->cstate.last_write_ptr);
 
-		rar->cstate.last_write_ptr += idx_end - idx_begin;
+		rar5->cstate.last_write_ptr += idx_end - idx_begin;
 	}
 }
 
-static void push_window_data(struct archive_read* a, struct rar5* rar,
+static void push_window_data(struct archive_read* a, struct rar5 *rar5,
     int64_t idx_begin, int64_t idx_end)
 {
-	push_data(a, rar, rar->cstate.window_buf, idx_begin, idx_end);
+	push_data(a, rar5, rar5->cstate.window_buf, idx_begin, idx_end);
 }
 
 static int apply_filters(struct archive_read* a) {
+	struct rar5 *rar5 = a->format->data;
 	struct filter_info* flt;
-	struct rar5* rar = get_context(a);
 	int ret;
 
-	rar->cstate.all_filters_applied = 0;
+	rar5->cstate.all_filters_applied = 0;
 
-	if(CDE_OK == cdeque_front(&rar->cstate.filters,
+	if(CDE_OK == cdeque_front(&rar5->cstate.filters,
 	    cdeque_filter_p(&flt))) {
 
-		if(rar->cstate.write_ptr > flt->block_start &&
-		    rar->cstate.write_ptr >= flt->block_start +
+		if(rar5->cstate.write_ptr > flt->block_start &&
+		    rar5->cstate.write_ptr >= flt->block_start +
 		    flt->block_length) {
 
-			if(rar->cstate.last_write_ptr == flt->block_start) {
+			if(rar5->cstate.last_write_ptr == flt->block_start) {
 
 				ret = run_filter(a, flt);
 				if(ret != ARCHIVE_OK) {
@@ -53720,14 +54860,14 @@ static int apply_filters(struct archive_read* a) {
 					return ret;
 				}
 
-				(void) cdeque_pop_front(&rar->cstate.filters,
+				(void) cdeque_pop_front(&rar5->cstate.filters,
 				    cdeque_filter_p(&flt));
 
 				free(flt);
 			} else {
 
-				push_window_data(a, rar,
-				    rar->cstate.last_write_ptr,
+				push_window_data(a, rar5,
+				    rar5->cstate.last_write_ptr,
 				    flt->block_start);
 			}
 
@@ -53735,12 +54875,12 @@ static int apply_filters(struct archive_read* a) {
 		}
 	}
 
-	rar->cstate.all_filters_applied = 1;
+	rar5->cstate.all_filters_applied = 1;
 	return ARCHIVE_OK;
 }
 
-static void dist_cache_push(struct rar5* rar, int value) {
-	int* q = rar->cstate.dist_cache;
+static void dist_cache_push(struct rar5 *rar5, int value) {
+	int* q = rar5->cstate.dist_cache;
 
 	q[3] = q[2];
 	q[2] = q[1];
@@ -53748,8 +54888,8 @@ static void dist_cache_push(struct rar5* rar, int value) {
 	q[0] = value;
 }
 
-static int dist_cache_touch(struct rar5* rar, int idx) {
-	int* q = rar->cstate.dist_cache;
+static int dist_cache_touch(struct rar5 *rar5, int idx) {
+	int* q = rar5->cstate.dist_cache;
 	int i, dist = q[idx];
 
 	for(i = idx; i > 0; i--)
@@ -53759,8 +54899,8 @@ static int dist_cache_touch(struct rar5* rar, int idx) {
 	return dist;
 }
 
-static void free_filters(struct rar5* rar) {
-	struct cdeque* d = &rar->cstate.filters;
+static void free_filters(struct rar5 *rar5) {
+	struct cdeque* d = &rar5->cstate.filters;
 
 	while(cdeque_size(d) > 0) {
 		struct filter_info* f = NULL;
@@ -53771,38 +54911,28 @@ static void free_filters(struct rar5* rar) {
 
 	cdeque_clear(d);
 
-	rar->cstate.last_block_start = 0;
-	rar->cstate.last_block_length = 0;
+	rar5->cstate.last_block_start = 0;
+	rar5->cstate.last_block_length = 0;
 }
 
-static void reset_file_context(struct rar5* rar) {
-	memset(&rar->file, 0, sizeof(rar->file));
-	blake2sp_init(&rar->file.b2state, 32);
+static void reset_file_context(struct rar5 *rar5) {
+	memset(&rar5->file, 0, sizeof(rar5->file));
+	blake2sp_init(&rar5->file.b2state, 32);
 
-	if(rar->main.solid) {
-		rar->cstate.solid_offset += rar->cstate.write_ptr;
+	if(rar5->main.solid) {
+		rar5->cstate.solid_offset += rar5->cstate.write_ptr;
 	} else {
-		rar->cstate.solid_offset = 0;
+		rar5->cstate.solid_offset = 0;
 	}
 
-	rar->cstate.write_ptr = 0;
-	rar->cstate.last_write_ptr = 0;
-	rar->cstate.last_unstore_ptr = 0;
+	rar5->cstate.write_ptr = 0;
+	rar5->cstate.last_write_ptr = 0;
+	rar5->cstate.last_unstore_ptr = 0;
 
-	rar->file.redir_type = REDIR_TYPE_NONE;
-	rar->file.redir_flags = 0;
+	rar5->file.redir_type = REDIR_TYPE_NONE;
+	rar5->file.redir_flags = 0;
 
-	free_filters(rar);
-}
-
-static inline int get_archive_read(struct archive* a,
-    struct archive_read** ar)
-{
-	*ar = (struct archive_read*) a;
-	archive_check_magic(a, ARCHIVE_READ_MAGIC, ARCHIVE_STATE_NEW,
-	    "archive_read_support_format_rar5");
-
-	return ARCHIVE_OK;
+	free_filters(rar5);
 }
 
 static int read_ahead(struct archive_read* a, size_t how_many,
@@ -53820,30 +54950,47 @@ static int read_ahead(struct archive_read* a, size_t how_many,
 }
 
 static int consume(struct archive_read* a, int64_t how_many) {
-	int ret;
+	if(__archive_read_consume(a, how_many) < 0)
+		return (ARCHIVE_FATAL);
 
-	ret = how_many == __archive_read_consume(a, how_many)
-		? ARCHIVE_OK
-		: ARCHIVE_FATAL;
-
-	return ret;
+	return (ARCHIVE_OK);
 }
 
 static int read_var(struct archive_read* a, uint64_t* pvalue,
     uint64_t* pvalue_len)
 {
+	uint64_t multiplier;
 	uint64_t result = 0;
-	size_t shift, i;
+	size_t i, max_bytes;
+	ssize_t avail;
 	const uint8_t* p;
-	uint8_t b;
 
-	if(!read_ahead(a, 8, &p))
-		return 0;
+	max_bytes = 10;
+	p = __archive_read_ahead(a, max_bytes, &avail);
+	if(p == NULL) {
+		if(avail == 0)
+			return ARCHIVE_EOF;
+		if(avail < 1)
+			return ARCHIVE_FATAL;
+		max_bytes = (size_t)avail;
+		p = __archive_read_ahead(a, max_bytes, NULL);
+		if(p == NULL)
+			return ARCHIVE_FATAL;
+	}
 
-	for(shift = 0, i = 0; i < 8; i++, shift += 7) {
+	for(multiplier = 1, i = 0; i < max_bytes; i++, multiplier *= 128) {
+		uint64_t val;
+		uint8_t b;
+
 		b = p[i];
 
-		result += (b & (uint64_t)0x7F) << shift;
+		if(archive_ckd_mul_u64(&val, b & 0x7F, multiplier) ||
+		   archive_ckd_add_u64(&result, result, val)) {
+
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT, "Number too large");
+			return ARCHIVE_FATAL;
+		}
 
 		if((b & 0x80) == 0) {
 			if(pvalue) {
@@ -53855,27 +55002,17 @@ static int read_var(struct archive_read* a, uint64_t* pvalue,
 			} else {
 
 				if(ARCHIVE_OK != consume(a, 1 + i)) {
-					return 0;
+					return ARCHIVE_FATAL;
 				}
 			}
 
-			return 1;
+			return ARCHIVE_OK;
 		}
 	}
 
-	if(pvalue) {
-		*pvalue = result;
-	}
-
-	if(pvalue_len) {
-		*pvalue_len = 9;
-	} else {
-		if(ARCHIVE_OK != consume(a, 9)) {
-			return 0;
-		}
-	}
-
-	return 1;
+	archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+	    "Truncated or invalid number");
+	return ARCHIVE_FATAL;
 }
 
 static int read_var_sized(struct archive_read* a, size_t* pvalue,
@@ -53884,10 +55021,17 @@ static int read_var_sized(struct archive_read* a, size_t* pvalue,
 	uint64_t v;
 	uint64_t v_size = 0;
 
-	const int ret = pvalue_len ? read_var(a, &v, &v_size)
-				   : read_var(a, &v, NULL);
+	int ret = pvalue_len ? read_var(a, &v, &v_size)
+			     : read_var(a, &v, NULL);
+#if UINT64_MAX > SIZE_MAX
+	if(ret == ARCHIVE_OK && v > SIZE_MAX) {
+		archive_set_error(&a->archive,
+		    ARCHIVE_ERRNO_FILE_FORMAT, "Number too large");
+		ret = ARCHIVE_FATAL;
+	}
+#endif
 
-	if(ret == 1 && pvalue) {
+	if(ret == ARCHIVE_OK && pvalue) {
 		*pvalue = (size_t) v;
 	}
 
@@ -53899,46 +55043,46 @@ static int read_var_sized(struct archive_read* a, size_t* pvalue,
 	return ret;
 }
 
-static int read_bits_32(struct archive_read* a, struct rar5* rar,
+static int read_bits_32(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* p, uint32_t* value)
 {
-	if(rar->bits.in_addr >= rar->cstate.cur_block_size) {
+	if(rar5->bits.in_addr >= rar5->cstate.cur_block_size) {
 		archive_set_error(&a->archive,
 			ARCHIVE_ERRNO_PROGRAMMER,
 			"Premature end of stream during extraction of data (#1)");
 		return ARCHIVE_FATAL;
 	}
 
-	uint32_t bits = archive_be32dec(p + rar->bits.in_addr);
-	bits <<= rar->bits.bit_addr;
-	bits |= p[rar->bits.in_addr + 4] >> (8 - rar->bits.bit_addr);
+	uint32_t bits = archive_be32dec(p + rar5->bits.in_addr);
+	bits <<= rar5->bits.bit_addr;
+	bits |= p[rar5->bits.in_addr + 4] >> (8 - rar5->bits.bit_addr);
 	*value = bits;
 	return ARCHIVE_OK;
 }
 
-static int read_bits_16(struct archive_read* a, struct rar5* rar,
+static int read_bits_16(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* p, uint16_t* value)
 {
-	if(rar->bits.in_addr >= rar->cstate.cur_block_size) {
+	if(rar5->bits.in_addr >= rar5->cstate.cur_block_size) {
 		archive_set_error(&a->archive,
 			ARCHIVE_ERRNO_PROGRAMMER,
 			"Premature end of stream during extraction of data (#2)");
 		return ARCHIVE_FATAL;
 	}
 
-	uint32_t bits = archive_be24dec(p + (unsigned)rar->bits.in_addr);
-	bits >>= (8 - rar->bits.bit_addr);
+	uint32_t bits = archive_be24dec(p + (unsigned)rar5->bits.in_addr);
+	bits >>= (8 - rar5->bits.bit_addr);
 	*value = bits & 0xffff;
 	return ARCHIVE_OK;
 }
 
-static void skip_bits(struct rar5* rar, int bits) {
-	const int new_bits = rar->bits.bit_addr + bits;
-	rar->bits.in_addr += new_bits >> 3;
-	rar->bits.bit_addr = new_bits & 7;
+static void skip_bits(struct rar5 *rar5, int bits) {
+	const int new_bits = rar5->bits.bit_addr + bits;
+	rar5->bits.in_addr += new_bits >> 3;
+	rar5->bits.bit_addr = new_bits & 7;
 }
 
-static int read_consume_bits(struct archive_read* a, struct rar5* rar,
+static int read_consume_bits(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* p, int n, int* value)
 {
 	uint16_t v;
@@ -53949,14 +55093,14 @@ static int read_consume_bits(struct archive_read* a, struct rar5* rar,
 		return ARCHIVE_FATAL;
 	}
 
-	ret = read_bits_16(a, rar, p, &v);
+	ret = read_bits_16(a, rar5, p, &v);
 	if(ret != ARCHIVE_OK)
 		return ret;
 
 	num = (int) v;
 	num >>= 16 - n;
 
-	skip_bits(rar, n);
+	skip_bits(rar5, n);
 
 	if(value)
 		*value = num;
@@ -53983,52 +55127,55 @@ static char read_u64(struct archive_read* a, uint64_t* pvalue) {
 }
 
 static int bid_standard(struct archive_read* a) {
-	const uint8_t* p;
+	const uint8_t* h;
 	char signature[sizeof(rar5_signature_xor)];
 
 	rar5_signature(signature);
 
-	if(!read_ahead(a, sizeof(rar5_signature_xor), &p))
+	if(!read_ahead(a, sizeof(rar5_signature_xor), &h))
 		return -1;
 
-	if(!memcmp(signature, p, sizeof(rar5_signature_xor)))
-		return 30;
+	if(!memcmp(h, signature, sizeof(rar5_signature_xor)))
+		return RAR5_SIGNATURE_BID;
 
 	return -1;
 }
 
 static int bid_sfx(struct archive_read *a)
 {
-	const char *p;
+	const char *h;
 
-	if ((p = __archive_read_ahead(a, 7, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, 7, NULL)) == NULL)
 		return -1;
 
-	if ((p[0] == 'M' && p[1] == 'Z') || memcmp(p, "\x7F\x45LF", 4) == 0) {
+	if ((h[0] == 'M' && h[1] == 'Z') || memcmp(h, "\x7F\x45LF", 4) == 0) {
 
 		char signature[sizeof(rar5_signature_xor)];
 		ssize_t offset = 0x10000;
 		ssize_t window = 4096;
-		ssize_t bytes_avail;
 
 		rar5_signature(signature);
 
-		while (offset + window <= (1024 * 512)) {
-			const char *buff = __archive_read_ahead(a, offset + window, &bytes_avail);
-			if (buff == NULL) {
+		while (offset + window <= SFX_MAX_READAHEAD) {
+			ssize_t bytes_avail;
 
-				window >>= 1;
-				if (window < 0x40)
-					return 0;
-				continue;
+			h = __archive_read_ahead(a, offset + window, &bytes_avail);
+			if (h == NULL) {
+				if (bytes_avail >= offset + 0x10) {
+
+					window = bytes_avail - offset;
+					continue;
+				}
+				return 0;
 			}
-			p = buff + offset;
-			while (p + 8 < buff + bytes_avail) {
-				if (memcmp(p, signature, sizeof(signature)) == 0)
+			if (bytes_avail > SFX_MAX_READAHEAD)
+				bytes_avail = SFX_MAX_READAHEAD;
+			while (offset <= bytes_avail - 8) {
+				if (memcmp(h + offset, signature,
+				    sizeof(signature)) == 0)
 					return 30;
-				p += 0x10;
+				offset += 0x10;
 			}
-			offset = p - buff;
 		}
 	}
 
@@ -54038,7 +55185,7 @@ static int bid_sfx(struct archive_read *a)
 static int rar5_bid(struct archive_read* a, int best_bid) {
 	int my_bid;
 
-	if(best_bid > 30)
+	if(best_bid >= RAR5_SIGNATURE_BID)
 		return -1;
 
 	my_bid = bid_standard(a);
@@ -54067,11 +55214,11 @@ static void init_header(struct archive_read* a) {
 	a->archive.archive_format_name = "RAR5";
 }
 
-static void init_window_mask(struct rar5* rar) {
-	if (rar->cstate.window_size)
-		rar->cstate.window_mask = rar->cstate.window_size - 1;
+static void init_window_mask(struct rar5 *rar5) {
+	if (rar5->cstate.window_size)
+		rar5->cstate.window_mask = rar5->cstate.window_size - 1;
 	else
-		rar->cstate.window_mask = 0;
+		rar5->cstate.window_mask = 0;
 }
 
 enum HEADER_FLAGS {
@@ -54085,28 +55232,32 @@ enum HEADER_FLAGS {
 };
 
 static int process_main_locator_extra_block(struct archive_read* a,
-    struct rar5* rar)
+    struct rar5 *rar5)
 {
 	uint64_t locator_flags;
+	int r;
 
 	enum LOCATOR_FLAGS {
 		QLIST = 0x01, RECOVERY = 0x02,
 	};
 
-	if(!read_var(a, &locator_flags, NULL)) {
-		return ARCHIVE_EOF;
+	r = read_var(a, &locator_flags, NULL);
+	if(r != ARCHIVE_OK) {
+		return r;
 	}
 
 	if(locator_flags & QLIST) {
-		if(!read_var(a, &rar->qlist_offset, NULL)) {
-			return ARCHIVE_EOF;
+		r = read_var(a, &rar5->qlist_offset, NULL);
+		if(r != ARCHIVE_OK) {
+			return r;
 		}
 
 	}
 
 	if(locator_flags & RECOVERY) {
-		if(!read_var(a, &rar->rr_offset, NULL)) {
-			return ARCHIVE_EOF;
+		r = read_var(a, &rar5->rr_offset, NULL);
+		if(r != ARCHIVE_OK) {
+			return r;
 		}
 
 	}
@@ -54114,18 +55265,20 @@ static int process_main_locator_extra_block(struct archive_read* a,
 	return ARCHIVE_OK;
 }
 
-static int parse_file_extra_hash(struct archive_read* a, struct rar5* rar,
-    int64_t* extra_data_size)
+static int parse_file_extra_hash(struct archive_read* a, struct rar5 *rar5,
+    int64_t* extra_data_size, int64_t extra_field_size)
 {
 	size_t hash_type = 0;
 	size_t value_len;
+	int r;
 
 	enum HASH_TYPE {
 		BLAKE2sp = 0x00
 	};
 
-	if(!read_var_sized(a, &hash_type, &value_len))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &hash_type, &value_len);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	*extra_data_size -= value_len;
 	if(ARCHIVE_OK != consume(a, value_len)) {
@@ -54134,13 +55287,21 @@ static int parse_file_extra_hash(struct archive_read* a, struct rar5* rar,
 
 	if(hash_type == BLAKE2sp) {
 		const uint8_t* p;
-		const int hash_size = sizeof(rar->file.blake2sp);
+		const int hash_size = sizeof(rar5->file.blake2sp);
+
+		if(extra_field_size >= 0 &&
+		    (int64_t)(value_len + hash_size) > extra_field_size) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Extra data size is too small for file hash");
+			return rar5->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+		}
 
 		if(!read_ahead(a, hash_size, &p))
 			return ARCHIVE_EOF;
 
-		rar->file.has_blake2 = 1;
-		memcpy(&rar->file.blake2sp, p, hash_size);
+		rar5->file.has_blake2 = 1;
+		memcpy(&rar5->file.blake2sp, p, hash_size);
 
 		if(ARCHIVE_OK != consume(a, hash_size)) {
 			return ARCHIVE_EOF;
@@ -54171,7 +55332,7 @@ static int parse_htime_item(struct archive_read* a, char unix_time,
 		if(!read_u64(a, &windows_time))
 			return ARCHIVE_EOF;
 
-		ntfs_to_unix(windows_time, sec, nsec);
+		__archive_ntfs_to_unix(windows_time, sec, nsec);
 		*extra_data_size -= 8;
 	}
 
@@ -54187,16 +55348,19 @@ static int parse_file_extra_version(struct archive_read* a,
 	struct archive_string version_string;
 	struct archive_string name_utf8_string;
 	const char* cur_filename;
+	int r;
 
-	if(!read_var_sized(a, &flags, &value_len))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &flags, &value_len);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	*extra_data_size -= value_len;
 	if(ARCHIVE_OK != consume(a, value_len))
 		return ARCHIVE_EOF;
 
-	if(!read_var_sized(a, &version, &value_len))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &version, &value_len);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	*extra_data_size -= value_len;
 	if(ARCHIVE_OK != consume(a, value_len))
@@ -54225,11 +55389,14 @@ static int parse_file_extra_version(struct archive_read* a,
 }
 
 static int parse_file_extra_htime(struct archive_read* a,
-    struct archive_entry* e, struct rar5* rar, int64_t* extra_data_size)
+    struct archive_entry* e, struct rar5 *rar5, int64_t* extra_data_size,
+    int64_t extra_field_size)
 {
 	char unix_time, has_unix_ns, has_mtime, has_ctime, has_atime;
 	size_t flags = 0;
 	size_t value_len;
+	int64_t needed;
+	int ret;
 
 	enum HTIME_FLAGS {
 		IS_UNIX       = 0x01,
@@ -54239,8 +55406,9 @@ static int parse_file_extra_htime(struct archive_read* a,
 		HAS_UNIX_NS   = 0x10,
 	};
 
-	if(!read_var_sized(a, &flags, &value_len))
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &flags, &value_len);
+	if(ret != ARCHIVE_OK)
+		return ret;
 
 	*extra_data_size -= value_len;
 	if(ARCHIVE_OK != consume(a, value_len)) {
@@ -54252,82 +55420,116 @@ static int parse_file_extra_htime(struct archive_read* a,
 	has_mtime = flags & HAS_MTIME;
 	has_atime = flags & HAS_ATIME;
 	has_ctime = flags & HAS_CTIME;
-	rar->file.e_atime_ns = rar->file.e_ctime_ns = rar->file.e_mtime_ns = 0;
+	rar5->file.e_atime_ns = rar5->file.e_ctime_ns = rar5->file.e_mtime_ns = 0;
+
+	needed = (int64_t) value_len;
+	if(has_mtime)
+		needed += unix_time ? 4 : 8;
+	if(has_ctime)
+		needed += unix_time ? 4 : 8;
+	if(has_atime)
+		needed += unix_time ? 4 : 8;
+	if(has_unix_ns) {
+		if(has_mtime)
+			needed += 4;
+		if(has_ctime)
+			needed += 4;
+		if(has_atime)
+			needed += 4;
+	}
+
+	if(extra_field_size >= 0 && needed > extra_field_size) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Extra data size is too small for file times");
+		return rar5->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+	}
 
 	if(has_mtime) {
-		parse_htime_item(a, unix_time, &rar->file.e_mtime,
-		    &rar->file.e_mtime_ns, extra_data_size);
+		ret = parse_htime_item(a, unix_time, &rar5->file.e_mtime,
+		    &rar5->file.e_mtime_ns, extra_data_size);
+		if(ret != ARCHIVE_OK)
+			return ret;
 	}
 
 	if(has_ctime) {
-		parse_htime_item(a, unix_time, &rar->file.e_ctime,
-		    &rar->file.e_ctime_ns, extra_data_size);
+		ret = parse_htime_item(a, unix_time, &rar5->file.e_ctime,
+		    &rar5->file.e_ctime_ns, extra_data_size);
+		if(ret != ARCHIVE_OK)
+			return ret;
 	}
 
 	if(has_atime) {
-		parse_htime_item(a, unix_time, &rar->file.e_atime,
-		    &rar->file.e_atime_ns, extra_data_size);
+		ret = parse_htime_item(a, unix_time, &rar5->file.e_atime,
+		    &rar5->file.e_atime_ns, extra_data_size);
+		if(ret != ARCHIVE_OK)
+			return ret;
 	}
 
 	if(has_mtime && has_unix_ns) {
-		if(!read_u32(a, &rar->file.e_mtime_ns))
+		if(!read_u32(a, &rar5->file.e_mtime_ns))
 			return ARCHIVE_EOF;
 
 		*extra_data_size -= 4;
 	}
 
 	if(has_ctime && has_unix_ns) {
-		if(!read_u32(a, &rar->file.e_ctime_ns))
+		if(!read_u32(a, &rar5->file.e_ctime_ns))
 			return ARCHIVE_EOF;
 
 		*extra_data_size -= 4;
 	}
 
 	if(has_atime && has_unix_ns) {
-		if(!read_u32(a, &rar->file.e_atime_ns))
+		if(!read_u32(a, &rar5->file.e_atime_ns))
 			return ARCHIVE_EOF;
 
 		*extra_data_size -= 4;
 	}
 
 	if(has_mtime) {
-		archive_entry_set_mtime(e, rar->file.e_mtime, rar->file.e_mtime_ns);
+		archive_entry_set_mtime(e, rar5->file.e_mtime, rar5->file.e_mtime_ns);
 	}
 
 	if(has_ctime) {
-		archive_entry_set_ctime(e, rar->file.e_ctime, rar->file.e_ctime_ns);
+		archive_entry_set_ctime(e, rar5->file.e_ctime, rar5->file.e_ctime_ns);
 	}
 
 	if(has_atime) {
-		archive_entry_set_atime(e, rar->file.e_atime, rar->file.e_atime_ns);
+		archive_entry_set_atime(e, rar5->file.e_atime, rar5->file.e_atime_ns);
 	}
 
 	return ARCHIVE_OK;
 }
 
 static int parse_file_extra_redir(struct archive_read* a,
-    struct archive_entry* e, struct rar5* rar, int64_t* extra_data_size)
+    struct archive_entry* e, struct rar5 *rar5, int64_t* extra_data_size)
 {
 	uint64_t value_size = 0;
+	size_t varint_len = 0;
 	size_t target_size = 0;
 	char target_utf8_buf[MAX_NAME_IN_BYTES];
 	const uint8_t* p;
+	int r;
 
-	if(!read_var(a, &rar->file.redir_type, &value_size))
-		return ARCHIVE_EOF;
+	r = read_var(a, &rar5->file.redir_type, &value_size);
+	if(r != ARCHIVE_OK)
+		return r;
 	if(ARCHIVE_OK != consume(a, (int64_t)value_size))
 		return ARCHIVE_EOF;
 	*extra_data_size -= value_size;
 
-	if(!read_var(a, &rar->file.redir_flags, &value_size))
-		return ARCHIVE_EOF;
+	r = read_var(a, &rar5->file.redir_flags, &value_size);
+	if(r != ARCHIVE_OK)
+		return r;
 	if(ARCHIVE_OK != consume(a, (int64_t)value_size))
 		return ARCHIVE_EOF;
 	*extra_data_size -= value_size;
 
-	if(!read_var_sized(a, &target_size, NULL))
+	r = read_var_sized(a, &target_size, &varint_len);
+	if(r != ARCHIVE_OK)
+		return r;
+	if(ARCHIVE_OK != consume(a, (int64_t)varint_len))
 		return ARCHIVE_EOF;
-	*extra_data_size -= target_size + 1;
 
 	if(target_size > (MAX_NAME_IN_CHARS - 1)) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -54341,6 +55543,14 @@ static int parse_file_extra_redir(struct archive_read* a,
 		return ARCHIVE_FATAL;
 	}
 
+	if((int64_t)(target_size + varint_len) > *extra_data_size) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Extra data size is too small for link target");
+		return ARCHIVE_FATAL;
+	}
+
+	*extra_data_size -= (int64_t)(target_size + varint_len);
+
 	if(!read_ahead(a, target_size, &p))
 		return ARCHIVE_EOF;
 
@@ -54350,12 +55560,12 @@ static int parse_file_extra_redir(struct archive_read* a,
 	if(ARCHIVE_OK != consume(a, (int64_t)target_size))
 		return ARCHIVE_EOF;
 
-	switch(rar->file.redir_type) {
+	switch(rar5->file.redir_type) {
 		case REDIR_TYPE_UNIXSYMLINK:
 		case REDIR_TYPE_WINSYMLINK:
 			archive_entry_set_filetype(e, AE_IFLNK);
 			archive_entry_update_symlink_utf8(e, target_utf8_buf);
-			if (rar->file.redir_flags & REDIR_SYMLINK_IS_DIR) {
+			if (rar5->file.redir_flags & REDIR_SYMLINK_IS_DIR) {
 				archive_entry_set_symlink_type(e,
 					AE_SYMLINK_TYPE_DIRECTORY);
 			} else {
@@ -54384,19 +55594,32 @@ static int parse_file_extra_owner(struct archive_read* a,
 	uint64_t id = 0;
 	size_t name_len = 0;
 	size_t name_size = 0;
+	size_t varint_len = 0;
 	char namebuf[OWNER_MAXNAMELEN];
 	const uint8_t* p;
+	int r;
 
-	if(!read_var(a, &flags, &value_size))
-		return ARCHIVE_EOF;
+	r = read_var(a, &flags, &value_size);
+	if(r != ARCHIVE_OK)
+		return r;
 	if(ARCHIVE_OK != consume(a, (int64_t)value_size))
 		return ARCHIVE_EOF;
 	*extra_data_size -= value_size;
 
 	if ((flags & OWNER_USER_NAME) != 0) {
-		if(!read_var_sized(a, &name_size, NULL))
+		r = read_var_sized(a, &name_size, &varint_len);
+		if(r != ARCHIVE_OK)
+			return r;
+
+		if(*extra_data_size < 0 ||
+		    name_size > (uint64_t)*extra_data_size) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT, "Owner name is too long");
+			return ARCHIVE_FATAL;
+		}
+		if(ARCHIVE_OK != consume(a, (int64_t)varint_len))
 			return ARCHIVE_EOF;
-		*extra_data_size -= name_size + 1;
+		*extra_data_size -= (int64_t)(name_size + varint_len);
 
 		if(!read_ahead(a, name_size, &p))
 			return ARCHIVE_EOF;
@@ -54415,9 +55638,19 @@ static int parse_file_extra_owner(struct archive_read* a,
 		archive_entry_set_uname(e, namebuf);
 	}
 	if ((flags & OWNER_GROUP_NAME) != 0) {
-		if(!read_var_sized(a, &name_size, NULL))
+		r = read_var_sized(a, &name_size, &varint_len);
+		if(r != ARCHIVE_OK)
+			return r;
+
+		if(*extra_data_size < 0 ||
+		    name_size > (uint64_t)*extra_data_size) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT, "Group name is too long");
+			return ARCHIVE_FATAL;
+		}
+		if(ARCHIVE_OK != consume(a, (int64_t)varint_len))
 			return ARCHIVE_EOF;
-		*extra_data_size -= name_size + 1;
+		*extra_data_size -= (int64_t)(name_size + varint_len);
 
 		if(!read_ahead(a, name_size, &p))
 			return ARCHIVE_EOF;
@@ -54436,8 +55669,9 @@ static int parse_file_extra_owner(struct archive_read* a,
 		archive_entry_set_gname(e, namebuf);
 	}
 	if ((flags & OWNER_USER_UID) != 0) {
-		if(!read_var(a, &id, &value_size))
-			return ARCHIVE_EOF;
+		r = read_var(a, &id, &value_size);
+		if(r != ARCHIVE_OK)
+			return r;
 		if(ARCHIVE_OK != consume(a, (int64_t)value_size))
 			return ARCHIVE_EOF;
 		*extra_data_size -= value_size;
@@ -54445,8 +55679,9 @@ static int parse_file_extra_owner(struct archive_read* a,
 		archive_entry_set_uid(e, (la_int64_t)id);
 	}
 	if ((flags & OWNER_GROUP_GID) != 0) {
-		if(!read_var(a, &id, &value_size))
-			return ARCHIVE_EOF;
+		r = read_var(a, &id, &value_size);
+		if(r != ARCHIVE_OK)
+			return r;
 		if(ARCHIVE_OK != consume(a, (int64_t)value_size))
 			return ARCHIVE_EOF;
 		*extra_data_size -= value_size;
@@ -54457,26 +55692,29 @@ static int parse_file_extra_owner(struct archive_read* a,
 }
 
 static int process_head_file_extra(struct archive_read* a,
-    struct archive_entry* e, struct rar5* rar, int64_t extra_data_size)
+    struct archive_entry* e, struct rar5 *rar5, int64_t extra_data_size)
 {
 	uint64_t extra_field_size;
 	uint64_t extra_field_id = 0;
 	uint64_t var_size;
 
 	while(extra_data_size > 0) {
+		int r;
 
 		int ret = ARCHIVE_OK;
 
-		if(!read_var(a, &extra_field_size, &var_size))
-			return ARCHIVE_EOF;
+		r = read_var(a, &extra_field_size, &var_size);
+		if(r != ARCHIVE_OK)
+			return r;
 
 		extra_data_size -= var_size;
 		if(ARCHIVE_OK != consume(a, var_size)) {
 			return ARCHIVE_EOF;
 		}
 
-		if(!read_var(a, &extra_field_id, &var_size))
-			return ARCHIVE_EOF;
+		r = read_var(a, &extra_field_id, &var_size);
+		if(r != ARCHIVE_OK)
+			return r;
 
 		extra_field_size -= var_size;
 		extra_data_size -= var_size;
@@ -54486,15 +55724,17 @@ static int process_head_file_extra(struct archive_read* a,
 
 		switch(extra_field_id) {
 			case EX_HASH:
-				ret = parse_file_extra_hash(a, rar,
-				    &extra_data_size);
+				ret = parse_file_extra_hash(a, rar5,
+				    &extra_data_size,
+				    (int64_t)extra_field_size);
 				break;
 			case EX_HTIME:
-				ret = parse_file_extra_htime(a, e, rar,
-				    &extra_data_size);
+				ret = parse_file_extra_htime(a, e, rar5,
+				    &extra_data_size,
+				    (int64_t)extra_field_size);
 				break;
 			case EX_REDIR:
-				ret = parse_file_extra_redir(a, e, rar,
+				ret = parse_file_extra_redir(a, e, rar5,
 				    &extra_data_size);
 				break;
 			case EX_UOWNER:
@@ -54508,13 +55748,19 @@ static int process_head_file_extra(struct archive_read* a,
 			case EX_CRYPT:
 
 				archive_entry_set_is_data_encrypted(e, 1);
-				rar->has_encrypted_entries = 1;
-				rar->cstate.data_encrypted = 1;
+				rar5->has_encrypted_entries = 1;
+				rar5->cstate.data_encrypted = 1;
 
 			case EX_SUBDATA:
 
 			default:
 
+				if (extra_field_size > (uint64_t)extra_data_size) {
+					archive_set_error(&a->archive,
+					    ARCHIVE_ERRNO_FILE_FORMAT,
+					    "RAR5 extra-field size exceeds remaining extra-field data");
+					return ARCHIVE_FATAL;
+				}
 				extra_data_size -= extra_field_size;
 				if (ARCHIVE_OK != consume(a, extra_field_size)) {
 					return ARCHIVE_EOF;
@@ -54525,6 +55771,10 @@ static int process_head_file_extra(struct archive_read* a,
 
 		if (ret != ARCHIVE_OK) {
 
+			if (ret == ARCHIVE_FAILED && extra_data_size > 0) {
+				if (ARCHIVE_OK != consume(a, extra_data_size))
+					return ARCHIVE_FATAL;
+			}
 			return ret;
 		}
 	}
@@ -54564,7 +55814,7 @@ static int file_entry_sanity_checks(struct archive_read* a,
 	return ARCHIVE_OK;
 }
 
-static int process_head_file(struct archive_read* a, struct rar5* rar,
+static int process_head_file(struct archive_read* a, struct rar5 *rar5,
     struct archive_entry* entry, size_t block_flags)
 {
 	int64_t extra_data_size = 0;
@@ -54580,6 +55830,7 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	char name_utf8_buf[MAX_NAME_IN_BYTES];
 	const uint8_t* p;
 	int sanity_ret;
+	int r;
 
 	enum FILE_FLAGS {
 		DIRECTORY = 0x0001, UTIME = 0x0002, CRC32 = 0x0004,
@@ -54602,21 +55853,30 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 
 	archive_entry_clear(entry);
 
-	if(!rar->cstate.switch_multivolume) {
-		reset_file_context(rar);
+	if(!rar5->cstate.switch_multivolume) {
+		reset_file_context(rar5);
 	}
 
 	if(block_flags & HFL_EXTRA_DATA) {
 		uint64_t edata_size = 0;
-		if(!read_var(a, &edata_size, NULL))
-			return ARCHIVE_EOF;
+		r = read_var(a, &edata_size, NULL);
+		if(r != ARCHIVE_OK)
+			return r;
+
+		if(edata_size > MAX_HEADER_SIZE) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "File extra data size is too large");
+			return ARCHIVE_FATAL;
+		}
 
 		extra_data_size = (int64_t) edata_size;
 	}
 
 	if(block_flags & HFL_DATA) {
-		if(!read_var_sized(a, &data_size, NULL))
-			return ARCHIVE_EOF;
+		r = read_var_sized(a, &data_size, NULL);
+		if(r != ARCHIVE_OK)
+			return r;
 
 		if(data_size > SSIZE_MAX) {
 			archive_set_error(&a->archive,
@@ -54625,16 +55885,18 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 			return ARCHIVE_FATAL;
 		}
 
-		rar->file.bytes_remaining = data_size;
+		rar5->file.bytes_remaining = data_size;
 	} else {
-		rar->file.bytes_remaining = 0;
+		rar5->file.bytes_remaining = 0;
 	}
 
-	if(!read_var_sized(a, &file_flags, NULL))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &file_flags, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
-	if(!read_var(a, &unpacked_size, NULL))
-		return ARCHIVE_EOF;
+	r = read_var(a, &unpacked_size, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	if(file_flags & UNKNOWN_UNPACKED_SIZE) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
@@ -54642,17 +55904,18 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 		return ARCHIVE_FATAL;
 	}
 
-	rar->file.dir = (uint8_t) ((file_flags & DIRECTORY) > 0);
+	rar5->file.dir = (uint8_t) ((file_flags & DIRECTORY) > 0);
 
-	sanity_ret = file_entry_sanity_checks(a, block_flags, rar->file.dir,
+	sanity_ret = file_entry_sanity_checks(a, block_flags, rar5->file.dir,
 		unpacked_size, data_size);
 
 	if (sanity_ret != ARCHIVE_OK) {
 		return sanity_ret;
 	}
 
-	if(!read_var_sized(a, &file_attr, NULL))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &file_attr, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	if(file_flags & UTIME) {
 		if(!read_u32(a, &mtime))
@@ -54664,21 +55927,22 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 			return ARCHIVE_EOF;
 	}
 
-	if(!read_var_sized(a, &compression_info, NULL))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &compression_info, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	c_method = (int) (compression_info >> 7) & 0x7;
 	c_version = (int) (compression_info & 0x3f);
 
-	window_size = (rar->file.dir > 0) ?
+	window_size = (rar5->file.dir > 0) ?
 		0 :
 		g_unpack_window_size << ((compression_info >> 10) & 15);
-	rar->cstate.method = c_method;
-	rar->cstate.version = c_version + 50;
-	rar->file.solid = (compression_info & SOLID) > 0;
+	rar5->cstate.method = c_method;
+	rar5->cstate.version = c_version + 50;
+	rar5->file.solid = (compression_info & SOLID) > 0;
 
-	if(rar->file.solid > 0 && rar->cstate.data_encrypted == 0 &&
-	    rar->cstate.window_buf == NULL) {
+	if(rar5->file.solid > 0 && rar5->cstate.data_encrypted == 0 &&
+	    rar5->cstate.window_buf == NULL) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 				  "Declared solid file, but no window buffer "
 				  "initialized yet");
@@ -54686,59 +55950,64 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	}
 
 	if(window_size > (64 * 1024 * 1024) ||
-	    (rar->file.dir == 0 && window_size == 0))
+	    (rar5->file.dir == 0 && window_size == 0))
 	{
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Declared dictionary size is not supported");
 		return ARCHIVE_FATAL;
 	}
 
-	if(rar->file.solid > 0) {
+	if(rar5->file.solid == 0)
+		rar5->cstate.data_encrypted = 0;
 
-		if(rar->file.solid_window_size > 0 &&
-		    rar->file.solid_window_size != (ssize_t) window_size)
-		{
-			archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-			    "Window size for this solid file doesn't match "
-			    "the window size used in previous solid file");
-			return ARCHIVE_FATAL;
-		}
-	}
-	else
-		rar->cstate.data_encrypted = 0;
+	if(rar5->main.solid && rar5->cstate.window_buf &&
+	    window_size < rar5->cstate.window_buf_size)
+		window_size = rar5->cstate.window_buf_size;
 
-	if(rar->cstate.window_size < (ssize_t) window_size &&
-	    rar->cstate.window_buf)
+	if(rar5->cstate.window_buf_size < (size_t) window_size &&
+	    rar5->cstate.window_buf)
 	{
+		uint8_t* new_window_buf;
 
-		clear_data_ready_stack(rar);
+		clear_data_ready_stack(rar5);
 
-		uint8_t* new_window_buf =
-			realloc(rar->cstate.window_buf, (size_t) window_size);
-
+		new_window_buf = calloc(1, (size_t) window_size);
 		if(!new_window_buf) {
-			archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
-				"Not enough memory when trying to realloc the window "
+			archive_set_error(&a->archive, ENOMEM,
+				"Not enough memory when trying to grow the window "
 				"buffer");
 			return ARCHIVE_FATAL;
 		}
 
-		rar->cstate.window_buf = new_window_buf;
+		if(rar5->main.solid) {
+
+			const uint64_t pos = (uint64_t) rar5->cstate.solid_offset
+			    + (uint64_t) rar5->cstate.write_ptr;
+			const uint64_t old_mask =
+			    rar5->cstate.window_buf_size - 1;
+			const uint64_t new_mask = window_size - 1;
+			uint64_t i;
+
+			for(i = 1; i <= rar5->cstate.window_buf_size; i++) {
+				new_window_buf[(pos - i) & new_mask] =
+				    rar5->cstate.window_buf[(pos - i) & old_mask];
+			}
+		}
+
+		free(rar5->cstate.window_buf);
+		rar5->cstate.window_buf = new_window_buf;
+		rar5->cstate.window_buf_size = (size_t) window_size;
 	}
 
-	rar->cstate.window_size = (ssize_t) window_size;
+	rar5->cstate.window_size = (ssize_t) window_size;
 
-	if(rar->file.solid > 0 && rar->file.solid_window_size == 0) {
+	init_window_mask(rar5);
 
-		rar->file.solid_window_size = rar->cstate.window_size;
-	}
+	rar5->file.service = 0;
 
-	init_window_mask(rar);
-
-	rar->file.service = 0;
-
-	if(!read_var_sized(a, &host_os, NULL))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &host_os, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	if(host_os == HOST_WINDOWS) {
 
@@ -54762,8 +56031,8 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 
 		if (file_attr & (ATTR_READONLY | ATTR_HIDDEN | ATTR_SYSTEM)) {
 			char buf[sizeof(",rdonly,hidden,system")];
-			char *fflags[3] = { "", "", "" };
-			char **flag = fflags;
+			const char *fflags[3] = { "", "", "" };
+			const char **flag = fflags;
 
 			if (file_attr & ATTR_READONLY)
 				*flag++ = ",rdonly";
@@ -54788,8 +56057,9 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 		return ARCHIVE_FATAL;
 	}
 
-	if(!read_var_sized(a, &name_size, NULL))
-		return ARCHIVE_EOF;
+	r = read_var_sized(a, &name_size, NULL);
+	if(r != ARCHIVE_OK)
+		return r;
 
 	if(name_size > (MAX_NAME_IN_CHARS - 1)) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -54817,7 +56087,7 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	archive_entry_update_pathname_utf8(entry, name_utf8_buf);
 
 	if(extra_data_size > 0) {
-		int ret = process_head_file_extra(a, entry, rar,
+		int ret = process_head_file_extra(a, entry, rar5,
 		    extra_data_size);
 
 		if(ret != ARCHIVE_OK)
@@ -54825,8 +56095,8 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	}
 
 	if((file_flags & UNKNOWN_UNPACKED_SIZE) == 0) {
-		rar->file.unpacked_size = (ssize_t) unpacked_size;
-		if(rar->file.redir_type == REDIR_TYPE_NONE)
+		rar5->file.unpacked_size = (ssize_t) unpacked_size;
+		if(rar5->file.redir_type == REDIR_TYPE_NONE)
 			archive_entry_set_size(entry, unpacked_size);
 	}
 
@@ -54835,17 +56105,17 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	}
 
 	if(file_flags & CRC32) {
-		rar->file.stored_crc32 = crc;
+		rar5->file.stored_crc32 = crc;
 	}
 
-	if(!rar->cstate.switch_multivolume) {
+	if(!rar5->cstate.switch_multivolume) {
 
-		rar->cstate.block_parsing_finished = 1;
-		rar->cstate.all_filters_applied = 1;
-		rar->cstate.initialized = 0;
+		rar5->cstate.block_parsing_finished = 1;
+		rar5->cstate.all_filters_applied = 1;
+		rar5->cstate.initialized = 0;
 	}
 
-	if(rar->generic.split_before > 0) {
+	if(rar5->generic.split_before > 0) {
 
 		return ARCHIVE_RETRY;
 	} else {
@@ -54853,15 +56123,15 @@ static int process_head_file(struct archive_read* a, struct rar5* rar,
 	}
 }
 
-static int process_head_service(struct archive_read* a, struct rar5* rar,
+static int process_head_service(struct archive_read* a, struct rar5 *rar5,
     struct archive_entry* entry, size_t block_flags)
 {
 
-	int ret = process_head_file(a, rar, entry, block_flags);
+	int ret = process_head_file(a, rar5, entry, block_flags);
 	if(ret != ARCHIVE_OK)
 		return ret;
 
-	rar->file.service = 1;
+	rar5->file.service = 1;
 
 	ret = rar5_read_data_skip(a);
 	if(ret != ARCHIVE_OK)
@@ -54870,7 +56140,7 @@ static int process_head_service(struct archive_read* a, struct rar5* rar,
 	return ARCHIVE_RETRY;
 }
 
-static int process_head_main(struct archive_read* a, struct rar5* rar,
+static int process_head_main(struct archive_read* a, struct rar5 *rar5,
     struct archive_entry* entry, size_t block_flags)
 {
 	int ret;
@@ -54896,23 +56166,27 @@ static int process_head_main(struct archive_read* a, struct rar5* rar,
 	(void) entry;
 
 	if(block_flags & HFL_EXTRA_DATA) {
-		if(!read_var(a, &extra_data_size, NULL))
-			return ARCHIVE_EOF;
+		int r;
+		r = read_var(a, &extra_data_size, NULL);
+		if(r != ARCHIVE_OK)
+			return r;
 	} else {
 		extra_data_size = 0;
 	}
 
-	if(!read_var_sized(a, &archive_flags, NULL)) {
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &archive_flags, NULL);
+	if(ret != ARCHIVE_OK) {
+		return ret;
 	}
 
-	rar->main.volume = (archive_flags & VOLUME) > 0;
-	rar->main.solid = (archive_flags & SOLID) > 0;
+	rar5->main.volume = (archive_flags & VOLUME) > 0;
+	rar5->main.solid = (archive_flags & SOLID) > 0;
 
 	if(archive_flags & VOLUME_NUMBER) {
 		size_t v = 0;
-		if(!read_var_sized(a, &v, NULL)) {
-			return ARCHIVE_EOF;
+		ret = read_var_sized(a, &v, NULL);
+		if(ret != ARCHIVE_OK) {
+			return ret;
 		}
 
 		if (v > UINT_MAX) {
@@ -54922,13 +56196,13 @@ static int process_head_main(struct archive_read* a, struct rar5* rar,
 			return ARCHIVE_FATAL;
 		}
 
-		rar->main.vol_no = (unsigned int) v;
+		rar5->main.vol_no = (unsigned int) v;
 	} else {
-		rar->main.vol_no = 0;
+		rar5->main.vol_no = 0;
 	}
 
-	if(rar->vol.expected_vol_no > 0 &&
-		rar->main.vol_no != rar->vol.expected_vol_no)
+	if(rar5->vol.expected_vol_no > 0 &&
+		rar5->main.vol_no != rar5->vol.expected_vol_no)
 	{
 
 		return ARCHIVE_EOF;
@@ -54939,12 +56213,14 @@ static int process_head_main(struct archive_read* a, struct rar5* rar,
 		return ARCHIVE_OK;
 	}
 
-	if(!read_var_sized(a, &extra_field_size, NULL)) {
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &extra_field_size, NULL);
+	if(ret != ARCHIVE_OK) {
+		return ret;
 	}
 
-	if(!read_var_sized(a, &extra_field_id, NULL)) {
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &extra_field_id, NULL);
+	if(ret != ARCHIVE_OK) {
+		return ret;
 	}
 
 	if(extra_field_size == 0) {
@@ -54955,7 +56231,7 @@ static int process_head_main(struct archive_read* a, struct rar5* rar,
 
 	switch(extra_field_id) {
 		case LOCATOR:
-			ret = process_main_locator_extra_block(a, rar);
+			ret = process_main_locator_extra_block(a, rar5);
 			if(ret != ARCHIVE_OK) {
 
 				return ret;
@@ -54974,18 +56250,18 @@ static int process_head_main(struct archive_read* a, struct rar5* rar,
 }
 
 static int skip_unprocessed_bytes(struct archive_read* a) {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	int ret;
 
-	if(rar->file.bytes_remaining) {
+	if(rar5->file.bytes_remaining) {
 
-		if(rar->merge_mode) {
+		if(rar5->merge_mode) {
 
-			ret = consume(a, rar->file.bytes_remaining);
+			ret = consume(a, rar5->file.bytes_remaining);
 			if(ret != ARCHIVE_OK) {
 				return ret;
 			}
-			rar->file.bytes_remaining = 0;
+			rar5->file.bytes_remaining = 0;
 		} else {
 
 			ret = rar5_read_data_skip(a);
@@ -55019,7 +56295,7 @@ static int process_base_block(struct archive_read* a,
 {
 	const size_t SMALLEST_RAR5_BLOCK_SIZE = 3;
 
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	uint32_t hdr_crc, computed_crc;
 	size_t raw_hdr_size = 0, hdr_size_len, hdr_size;
 	size_t header_id = 0;
@@ -55042,18 +56318,19 @@ static int process_base_block(struct archive_read* a,
 		return ARCHIVE_EOF;
 	}
 
-	if(!read_var_sized(a, &raw_hdr_size, &hdr_size_len)) {
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &raw_hdr_size, &hdr_size_len);
+	if(ret != ARCHIVE_OK) {
+		return ret;
 	}
 
-	hdr_size = raw_hdr_size + hdr_size_len;
-
-	if(hdr_size > (2 * 1024 * 1024)) {
+	if(raw_hdr_size > MAX_HEADER_SIZE - hdr_size_len) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Base block header is too large");
 
 		return ARCHIVE_FATAL;
 	}
+
+	hdr_size = raw_hdr_size + hdr_size_len;
 
 	if(raw_hdr_size == 0 || hdr_size_len == 0 ||
 		hdr_size < SMALLEST_RAR5_BLOCK_SIZE)
@@ -55069,7 +56346,7 @@ static int process_base_block(struct archive_read* a,
 		return ARCHIVE_EOF;
 	}
 
-	computed_crc = (uint32_t) crc32(0, p, (int) hdr_size);
+	computed_crc = __archive_crc32(0, p, hdr_size);
 	if(computed_crc != hdr_crc) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
@@ -55085,21 +56362,23 @@ static int process_base_block(struct archive_read* a,
 		return ARCHIVE_EOF;
 	}
 
-	if(!read_var_sized(a, &header_id, NULL))
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &header_id, NULL);
+	if(ret != ARCHIVE_OK)
+		return ret;
 
-	if(!read_var_sized(a, &header_flags, NULL))
-		return ARCHIVE_EOF;
+	ret = read_var_sized(a, &header_flags, NULL);
+	if(ret != ARCHIVE_OK)
+		return ret;
 
-	rar->generic.split_after = (header_flags & HFL_SPLIT_AFTER) > 0;
-	rar->generic.split_before = (header_flags & HFL_SPLIT_BEFORE) > 0;
-	rar->generic.size = (int)hdr_size;
-	rar->generic.last_header_id = (int)header_id;
-	rar->main.endarc = 0;
+	rar5->generic.split_after = (header_flags & HFL_SPLIT_AFTER) > 0;
+	rar5->generic.split_before = (header_flags & HFL_SPLIT_BEFORE) > 0;
+	rar5->generic.size = (int)hdr_size;
+	rar5->generic.last_header_id = (int)header_id;
+	rar5->main.endarc = 0;
 
 	switch(header_id) {
 		case HEAD_MAIN:
-			ret = process_head_main(a, rar, entry, header_flags);
+			ret = process_head_main(a, rar5, entry, header_flags);
 
 			if(ret == ARCHIVE_OK) {
 				rar5_skip_remaining_block(a, body_start,
@@ -55109,30 +56388,30 @@ static int process_base_block(struct archive_read* a,
 
 			return ret;
 		case HEAD_SERVICE:
-			ret = process_head_service(a, rar, entry, header_flags);
+			ret = process_head_service(a, rar5, entry, header_flags);
 			return ret;
 		case HEAD_FILE:
-			ret = process_head_file(a, rar, entry, header_flags);
+			ret = process_head_file(a, rar5, entry, header_flags);
 			return ret;
 		case HEAD_CRYPT:
 			archive_entry_set_is_metadata_encrypted(entry, 1);
 			archive_entry_set_is_data_encrypted(entry, 1);
-			rar->has_encrypted_entries = 1;
-			rar->headers_are_encrypted = 1;
+			rar5->has_encrypted_entries = 1;
+			rar5->headers_are_encrypted = 1;
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Encryption is not supported");
 			return ARCHIVE_FATAL;
 		case HEAD_ENDARC:
-			rar->main.endarc = 1;
+			rar5->main.endarc = 1;
 
-			if(rar->main.volume) {
+			if(rar5->main.volume) {
 
 				ret = scan_for_signature(a);
 				if(ret == ARCHIVE_FATAL) {
 					return ARCHIVE_EOF;
 				} else {
-					if(rar->vol.expected_vol_no ==
+					if(rar5->vol.expected_vol_no ==
 					    UINT_MAX) {
 						archive_set_error(&a->archive,
 						    ARCHIVE_ERRNO_FILE_FORMAT,
@@ -55140,8 +56419,8 @@ static int process_base_block(struct archive_read* a,
 							return ARCHIVE_FATAL;
 					}
 
-					rar->vol.expected_vol_no =
-					    rar->main.vol_no + 1;
+					rar5->vol.expected_vol_no =
+					    rar5->main.vol_no + 1;
 					return ARCHIVE_OK;
 				}
 			} else {
@@ -55172,17 +56451,20 @@ static int process_base_block(struct archive_read* a,
 }
 
 static int skip_base_block(struct archive_read* a) {
+	struct rar5 *rar5 = a->format->data;
 	int ret;
-	struct rar5* rar = get_context(a);
 
 	struct archive_entry* entry = archive_entry_new();
+	if (entry == NULL)
+		return ARCHIVE_FATAL;
+
 	ret = process_base_block(a, entry);
 
 	archive_entry_free(entry);
 	if(ret == ARCHIVE_FATAL)
 		return ret;
 
-	if(rar->generic.last_header_id == 2 && rar->generic.split_before > 0)
+	if(rar5->generic.last_header_id == 2 && rar5->generic.split_before > 0)
 		return ARCHIVE_OK;
 
 	if(ret == ARCHIVE_OK)
@@ -55208,7 +56490,7 @@ static int try_skip_sfx(struct archive_read *a)
 
 		rar5_signature(signature);
 
-		while (total + window <= (1024 * 512)) {
+		while (total + window <= SFX_MAX_READAHEAD) {
 			h = __archive_read_ahead(a, window, &bytes);
 			if (h == NULL) {
 
@@ -55246,72 +56528,76 @@ fatal:
 static int rar5_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	int ret;
 
-	if (rar->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
-		rar->has_encrypted_entries = 0;
+	if (rar5->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
+		rar5->has_encrypted_entries = 0;
 	}
 
-	if(rar->header_initialized == 0) {
+	if(rar5->header_initialized == 0) {
 		init_header(a);
 		if ((ret = try_skip_sfx(a)) < ARCHIVE_WARN)
 			return ret;
-		rar->header_initialized = 1;
+		rar5->header_initialized = 1;
 	}
 
-	if(rar->skipped_magic == 0) {
+	if(rar5->skipped_magic == 0) {
 		if(ARCHIVE_OK != consume(a, sizeof(rar5_signature_xor))) {
 			return ARCHIVE_EOF;
 		}
 
-		rar->skipped_magic = 1;
+		rar5->skipped_magic = 1;
 	}
 
 	do {
 		ret = process_base_block(a, entry);
 	} while(ret == ARCHIVE_RETRY ||
-			(rar->main.endarc > 0 && ret == ARCHIVE_OK));
+			(rar5->main.endarc > 0 && ret == ARCHIVE_OK));
 
 	return ret;
 }
 
-static int init_unpack(struct rar5* rar) {
-	rar->file.calculated_crc32 = 0;
-	init_window_mask(rar);
+static int init_unpack(struct rar5 *rar5) {
+	rar5->file.calculated_crc32 = 0;
+	init_window_mask(rar5);
 
-	free(rar->cstate.window_buf);
-	free(rar->cstate.filtered_buf);
+	free(rar5->cstate.window_buf);
+	free(rar5->cstate.filtered_buf);
 
-	rar->cstate.window_buf = NULL;
-	rar->cstate.filtered_buf = NULL;
+	rar5->cstate.window_buf = NULL;
+	rar5->cstate.window_buf_size = 0;
+	rar5->cstate.filtered_buf = NULL;
 
-	if(rar->cstate.window_size > 0) {
-		rar->cstate.window_buf = calloc(1, rar->cstate.window_size);
-		if(rar->cstate.window_buf == NULL)
+	if(rar5->cstate.window_size > 0) {
+		rar5->cstate.window_buf = calloc(1, rar5->cstate.window_size);
+		if(rar5->cstate.window_buf == NULL)
 			return ARCHIVE_FATAL;
-		rar->cstate.filtered_buf = calloc(1, rar->cstate.window_size);
-		if(rar->cstate.filtered_buf == NULL)
+		rar5->cstate.window_buf_size =
+		    (size_t) rar5->cstate.window_size;
+		rar5->cstate.filtered_buf = calloc(1,
+		    rar5->cstate.window_size);
+		if(rar5->cstate.filtered_buf == NULL)
 			return ARCHIVE_FATAL;
 	}
 
-	clear_data_ready_stack(rar);
+	clear_data_ready_stack(rar5);
 
-	rar->cstate.write_ptr = 0;
-	rar->cstate.last_write_ptr = 0;
+	rar5->cstate.write_ptr = 0;
+	rar5->cstate.last_write_ptr = 0;
 
-	memset(&rar->cstate.bd, 0, sizeof(rar->cstate.bd));
-	memset(&rar->cstate.ld, 0, sizeof(rar->cstate.ld));
-	memset(&rar->cstate.dd, 0, sizeof(rar->cstate.dd));
-	memset(&rar->cstate.ldd, 0, sizeof(rar->cstate.ldd));
-	memset(&rar->cstate.rd, 0, sizeof(rar->cstate.rd));
+	memset(&rar5->cstate.bd, 0, sizeof(rar5->cstate.bd));
+	memset(&rar5->cstate.ld, 0, sizeof(rar5->cstate.ld));
+	memset(&rar5->cstate.dd, 0, sizeof(rar5->cstate.dd));
+	memset(&rar5->cstate.ldd, 0, sizeof(rar5->cstate.ldd));
+	memset(&rar5->cstate.rd, 0, sizeof(rar5->cstate.rd));
 	return ARCHIVE_OK;
 }
 
-static void update_crc(struct rar5* rar, const uint8_t* p, size_t to_read) {
+static void update_crc(struct rar5 *rar5, const uint8_t* p, size_t to_read) {
     int verify_crc;
 
-	if(rar->skip_mode) {
+	if(rar5->skip_mode) {
 #if defined CHECK_CRC_ON_SOLID_SKIP
 		verify_crc = 1;
 #else
@@ -55322,14 +56608,16 @@ static void update_crc(struct rar5* rar, const uint8_t* p, size_t to_read) {
 
 	if(verify_crc) {
 
-		if(rar->file.stored_crc32 > 0) {
-			rar->file.calculated_crc32 =
-				crc32(rar->file.calculated_crc32, p, (unsigned int)to_read);
+		if(rar5->file.stored_crc32 > 0) {
+			rar5->file.calculated_crc32 =
+				__archive_crc32(rar5->file.calculated_crc32, p,
+				    (unsigned int)to_read);
 		}
 
-		if(rar->file.has_blake2 > 0) {
+		if(rar5->file.has_blake2 > 0) {
 
-			(void) blake2sp_update(&rar->file.b2state, p, to_read);
+			(void) blake2sp_update(&rar5->file.b2state, p,
+			    to_read);
 		}
 	}
 }
@@ -55342,15 +56630,24 @@ static int create_decode_tables(uint8_t* bit_length,
 	ssize_t cur_len, quick_data_size;
 
 	memset(&lc, 0, sizeof(lc));
-	memset(table->decode_num, 0, sizeof(table->decode_num));
-	table->size = size;
-	table->quick_bits = size == HUFF_NC ? 10 : 7;
 
 	for(i = 0; i < size; i++) {
 		lc[bit_length[i] & 15]++;
 	}
 
 	lc[0] = 0;
+
+	for(i = 1; i < 16; i++) {
+		upper_limit = (upper_limit + lc[i]) << 1;
+	}
+	if(upper_limit > 65536) {
+		return ARCHIVE_FAILED;
+	}
+	upper_limit = 0;
+
+	memset(table->decode_num, 0, sizeof(table->decode_num));
+	table->size = size;
+	table->quick_bits = size == HUFF_NC ? 10 : 7;
 	table->decode_pos[0] = 0;
 	table->decode_len[0] = 0;
 
@@ -55361,10 +56658,6 @@ static int create_decode_tables(uint8_t* bit_length,
 		table->decode_pos[i] = table->decode_pos[i - 1] + lc[i - 1];
 
 		upper_limit <<= 1;
-	}
-
-	if(upper_limit > 65536) {
-		return ARCHIVE_FAILED;
 	}
 
 	memcpy(decode_pos_clone, table->decode_pos, sizeof(decode_pos_clone));
@@ -55408,12 +56701,12 @@ static int create_decode_tables(uint8_t* bit_length,
 static int decode_number(struct archive_read* a, struct decode_table* table,
     const uint8_t* p, uint16_t* num)
 {
+	struct rar5 *rar5 = a->format->data;
 	int i, bits, dist, ret;
 	uint16_t bitfield;
 	uint32_t pos;
-	struct rar5* rar = get_context(a);
 
-	if(ARCHIVE_OK != (ret = read_bits_16(a, rar, p, &bitfield))) {
+	if(ARCHIVE_OK != (ret = read_bits_16(a, rar5, p, &bitfield))) {
 		return ret;
 	}
 
@@ -55421,7 +56714,7 @@ static int decode_number(struct archive_read* a, struct decode_table* table,
 
 	if(bitfield < table->decode_len[table->quick_bits]) {
 		int code = bitfield >> (16 - table->quick_bits);
-		skip_bits(rar, table->quick_len[code]);
+		skip_bits(rar5, table->quick_len[code]);
 		*num = table->quick_num[code];
 		return ARCHIVE_OK;
 	}
@@ -55435,7 +56728,7 @@ static int decode_number(struct archive_read* a, struct decode_table* table,
 		}
 	}
 
-	skip_bits(rar, bits);
+	skip_bits(rar5, bits);
 
 	dist = bitfield - table->decode_len[bits - 1];
 	dist >>= (16 - bits);
@@ -55448,7 +56741,7 @@ static int decode_number(struct archive_read* a, struct decode_table* table,
 	return ARCHIVE_OK;
 }
 
-static int parse_tables(struct archive_read* a, struct rar5* rar,
+static int parse_tables(struct archive_read* a, struct rar5 *rar5,
     const uint8_t* p)
 {
 	int ret, value, i, w, idx = 0;
@@ -55460,7 +56753,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 	enum { ESCAPE = 15 };
 
 	for(w = 0, i = 0; w < HUFF_BC;) {
-		if(i >= rar->cstate.cur_block_size) {
+		if(i >= rar5->cstate.cur_block_size) {
 
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
@@ -55499,10 +56792,10 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 		}
 	}
 
-	rar->bits.in_addr = i;
-	rar->bits.bit_addr = nibble_shift ^ 4;
+	rar5->bits.in_addr = i;
+	rar5->bits.bit_addr = nibble_shift ^ 4;
 
-	ret = create_decode_tables(bit_length, &rar->cstate.bd, HUFF_BC);
+	ret = create_decode_tables(bit_length, &rar5->cstate.bd, HUFF_BC);
 	if(ret != ARCHIVE_OK) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Decoding huffman tables failed");
@@ -55512,7 +56805,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 	for(i = 0; i < HUFF_TABLE_SIZE;) {
 		uint16_t num;
 
-		ret = decode_number(a, &rar->cstate.bd, p, &num);
+		ret = decode_number(a, &rar5->cstate.bd, p, &num);
 		if(ret != ARCHIVE_OK) {
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
@@ -55528,17 +56821,17 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 
 			uint16_t n;
 
-			if(ARCHIVE_OK != (ret = read_bits_16(a, rar, p, &n)))
+			if(ARCHIVE_OK != (ret = read_bits_16(a, rar5, p, &n)))
 				return ret;
 
 			if(num == 16) {
 				n >>= 13;
 				n += 3;
-				skip_bits(rar, 3);
+				skip_bits(rar5, 3);
 			} else {
 				n >>= 9;
 				n += 11;
-				skip_bits(rar, 7);
+				skip_bits(rar5, 7);
 			}
 
 			if(i > 0) {
@@ -55557,17 +56850,17 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 
 			uint16_t n;
 
-			if(ARCHIVE_OK != (ret = read_bits_16(a, rar, p, &n)))
+			if(ARCHIVE_OK != (ret = read_bits_16(a, rar5, p, &n)))
 				return ret;
 
 			if(num == 18) {
 				n >>= 13;
 				n += 3;
-				skip_bits(rar, 3);
+				skip_bits(rar5, 3);
 			} else {
 				n >>= 9;
 				n += 11;
-				skip_bits(rar, 7);
+				skip_bits(rar5, 7);
 			}
 
 			while(n-- > 0 && i < HUFF_TABLE_SIZE)
@@ -55575,7 +56868,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 		}
 	}
 
-	ret = create_decode_tables(&table[idx], &rar->cstate.ld, HUFF_NC);
+	ret = create_decode_tables(&table[idx], &rar5->cstate.ld, HUFF_NC);
 	if(ret != ARCHIVE_OK) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		     "Failed to create literal table");
@@ -55584,7 +56877,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 
 	idx += HUFF_NC;
 
-	ret = create_decode_tables(&table[idx], &rar->cstate.dd, HUFF_DC);
+	ret = create_decode_tables(&table[idx], &rar5->cstate.dd, HUFF_DC);
 	if(ret != ARCHIVE_OK) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Failed to create distance table");
@@ -55593,7 +56886,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 
 	idx += HUFF_DC;
 
-	ret = create_decode_tables(&table[idx], &rar->cstate.ldd, HUFF_LDC);
+	ret = create_decode_tables(&table[idx], &rar5->cstate.ldd, HUFF_LDC);
 	if(ret != ARCHIVE_OK) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Failed to create lower bits of distances table");
@@ -55602,7 +56895,7 @@ static int parse_tables(struct archive_read* a, struct rar5* rar,
 
 	idx += HUFF_LDC;
 
-	ret = create_decode_tables(&table[idx], &rar->cstate.rd, HUFF_RC);
+	ret = create_decode_tables(&table[idx], &rar5->cstate.rd, HUFF_RC);
 	if(ret != ARCHIVE_OK) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Failed to create repeating distances table");
@@ -55664,13 +56957,13 @@ static int parse_block_header(struct archive_read* a, const uint8_t* p,
 	return ARCHIVE_OK;
 }
 
-static int parse_filter_data(struct archive_read* a, struct rar5* rar,
+static int parse_filter_data(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* p, uint32_t* filter_data)
 {
 	int i, bytes, ret;
 	uint32_t data = 0;
 
-	if(ARCHIVE_OK != (ret = read_consume_bits(a, rar, p, 2, &bytes)))
+	if(ARCHIVE_OK != (ret = read_consume_bits(a, rar5, p, 2, &bytes)))
 		return ret;
 
 	bytes++;
@@ -55678,24 +56971,24 @@ static int parse_filter_data(struct archive_read* a, struct rar5* rar,
 	for(i = 0; i < bytes; i++) {
 		uint16_t byte;
 
-		if(ARCHIVE_OK != (ret = read_bits_16(a, rar, p, &byte))) {
+		if(ARCHIVE_OK != (ret = read_bits_16(a, rar5, p, &byte))) {
 			return ret;
 		}
 
 		data += ((uint32_t) byte >> 8) << (i * 8);
-		skip_bits(rar, 8);
+		skip_bits(rar5, 8);
 	}
 
 	*filter_data = data;
 	return ARCHIVE_OK;
 }
 
-static int is_valid_filter_block_start(struct rar5* rar,
+static int is_valid_filter_block_start(struct rar5 *rar5,
     uint32_t start)
 {
-	const int64_t block_start = (ssize_t) start + rar->cstate.write_ptr;
-	const int64_t last_bs = rar->cstate.last_block_start;
-	const ssize_t last_bl = rar->cstate.last_block_length;
+	const int64_t block_start = (ssize_t) start + rar5->cstate.write_ptr;
+	const int64_t last_bs = rar5->cstate.last_block_start;
+	const ssize_t last_bl = rar5->cstate.last_block_length;
 
 	if(last_bs == 0 || last_bl == 0) {
 
@@ -55711,36 +57004,36 @@ static int is_valid_filter_block_start(struct rar5* rar,
 }
 
 static int parse_filter(struct archive_read* ar, const uint8_t* p) {
+	struct rar5 *rar5 = ar->format->data;
 	uint32_t block_start, block_length;
 	uint16_t filter_type;
 	struct filter_info* filt = NULL;
-	struct rar5* rar = get_context(ar);
 	int ret;
 
-	if(ARCHIVE_OK != (ret = parse_filter_data(ar, rar, p, &block_start)))
+	if(ARCHIVE_OK != (ret = parse_filter_data(ar, rar5, p, &block_start)))
 		return ret;
 
-	if(ARCHIVE_OK != (ret = parse_filter_data(ar, rar, p, &block_length)))
+	if(ARCHIVE_OK != (ret = parse_filter_data(ar, rar5, p, &block_length)))
 		return ret;
 
-	if(ARCHIVE_OK != (ret = read_bits_16(ar, rar, p, &filter_type)))
+	if(ARCHIVE_OK != (ret = read_bits_16(ar, rar5, p, &filter_type)))
 		return ret;
 
 	filter_type >>= 13;
-	skip_bits(rar, 3);
+	skip_bits(rar5, 3);
 
 	if(block_length < 4 ||
 	    block_length > 0x400000 ||
-	    !is_valid_filter_block_start(rar, block_start) ||
-	    (rar->cstate.window_size > 0 &&
-	     (ssize_t)block_length > rar->cstate.window_size >> 1))
+	    !is_valid_filter_block_start(rar5, block_start) ||
+	    (rar5->cstate.window_size > 0 &&
+	     (ssize_t)block_length > rar5->cstate.window_size >> 1))
 	{
 		archive_set_error(&ar->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Invalid filter encountered");
 		return ARCHIVE_FAILED;
 	}
 
-	filt = add_new_filter(rar);
+	filt = add_new_filter(rar5);
 	if(filt == NULL) {
 		archive_set_error(&ar->archive, ENOMEM,
 		    "Can't allocate memory for a filter descriptor");
@@ -55748,16 +57041,16 @@ static int parse_filter(struct archive_read* ar, const uint8_t* p) {
 	}
 
 	filt->type = filter_type;
-	filt->block_start = rar->cstate.write_ptr + block_start;
+	filt->block_start = rar5->cstate.write_ptr + block_start;
 	filt->block_length = block_length;
 
-	rar->cstate.last_block_start = filt->block_start;
-	rar->cstate.last_block_length = filt->block_length;
+	rar5->cstate.last_block_start = filt->block_start;
+	rar5->cstate.last_block_length = filt->block_length;
 
 	if(filter_type == FILTER_DELTA) {
 		int channels;
 
-		if(ARCHIVE_OK != (ret = read_consume_bits(ar, rar, p, 5, &channels)))
+		if(ARCHIVE_OK != (ret = read_consume_bits(ar, rar5, p, 5, &channels)))
 			return ret;
 
 		filt->channels = channels + 1;
@@ -55766,7 +57059,7 @@ static int parse_filter(struct archive_read* ar, const uint8_t* p) {
 	return ARCHIVE_OK;
 }
 
-static int decode_code_length(struct archive_read* a, struct rar5* rar,
+static int decode_code_length(struct archive_read* a, struct rar5 *rar5,
 	const uint8_t* p, uint16_t code)
 {
 	int lbits, length = 2;
@@ -55782,7 +57075,7 @@ static int decode_code_length(struct archive_read* a, struct rar5* rar,
 	if(lbits > 0) {
 		int add;
 
-		if(ARCHIVE_OK != read_consume_bits(a, rar, p, lbits, &add))
+		if(ARCHIVE_OK != read_consume_bits(a, rar5, p, lbits, &add))
 			return -1;
 
 		length += add;
@@ -55792,66 +57085,82 @@ static int decode_code_length(struct archive_read* a, struct rar5* rar,
 }
 
 static int copy_string(struct archive_read* a, int len, int dist) {
-	struct rar5* rar = get_context(a);
-	const ssize_t cmask = rar->cstate.window_mask;
-	const uint64_t write_ptr = rar->cstate.write_ptr +
-	    rar->cstate.solid_offset;
+	struct rar5 *rar5 = a->format->data;
+	const ssize_t cmask = rar5->cstate.window_mask;
+	const uint64_t write_ptr = rar5->cstate.write_ptr +
+	    rar5->cstate.solid_offset;
 	int i;
 
-	if (rar->cstate.window_buf == NULL)
+	if (rar5->cstate.window_buf == NULL)
 		return ARCHIVE_FATAL;
+
+	if (rar5->cstate.write_ptr > rar5->file.unpacked_size ||
+	    len > rar5->file.unpacked_size - rar5->cstate.write_ptr) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Uncompressed data exceeds declared size");
+		return ARCHIVE_FAILED;
+	}
 
 	for(i = 0; i < len; i++) {
 		const ssize_t write_idx = (write_ptr + i) & cmask;
 		const ssize_t read_idx = (write_ptr + i - dist) & cmask;
-		rar->cstate.window_buf[write_idx] =
-		    rar->cstate.window_buf[read_idx];
+		rar5->cstate.window_buf[write_idx] =
+		    rar5->cstate.window_buf[read_idx];
 	}
 
-	rar->cstate.write_ptr += len;
+	rar5->cstate.write_ptr += len;
 	return ARCHIVE_OK;
 }
 
 static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	uint16_t num;
 	int ret;
 
-	const uint64_t cmask = rar->cstate.window_mask;
-	const struct compressed_block_header* hdr = &rar->last_block_hdr;
+	const uint64_t cmask = rar5->cstate.window_mask;
+	const struct compressed_block_header* hdr = &rar5->last_block_hdr;
 	const uint8_t bit_size = 1 + bf_bit_size(hdr);
 
 	while(1) {
-		if(rar->cstate.write_ptr - rar->cstate.last_write_ptr >
-		    (rar->cstate.window_size >> 1)) {
+		if(rar5->cstate.write_ptr - rar5->cstate.last_write_ptr >
+		    (rar5->cstate.window_size >> 1)) {
 
 			break;
 		}
 
-		if(rar->bits.in_addr > rar->cstate.cur_block_size - 1 ||
-		    (rar->bits.in_addr == rar->cstate.cur_block_size - 1 &&
-		    rar->bits.bit_addr >= bit_size))
+		if(rar5->bits.in_addr > rar5->cstate.cur_block_size - 1 ||
+		    (rar5->bits.in_addr == rar5->cstate.cur_block_size - 1 &&
+		    rar5->bits.bit_addr >= bit_size))
 		{
 
-			rar->cstate.block_parsing_finished = 1;
+			rar5->cstate.block_parsing_finished = 1;
 			break;
 		}
 
-		if(ARCHIVE_OK != decode_number(a, &rar->cstate.ld, p, &num)) {
+		if(ARCHIVE_OK != decode_number(a, &rar5->cstate.ld, p, &num)) {
 			return ARCHIVE_EOF;
 		}
 
 		if(num < 256) {
 
-			int64_t write_idx = rar->cstate.solid_offset +
-			    rar->cstate.write_ptr++;
+			int64_t write_idx;
 
-			rar->cstate.window_buf[write_idx & cmask] =
+			if(rar5->cstate.write_ptr >= rar5->file.unpacked_size) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_FILE_FORMAT,
+				    "Uncompressed data exceeds declared size");
+				return ARCHIVE_FAILED;
+			}
+
+			write_idx = rar5->cstate.solid_offset +
+			    rar5->cstate.write_ptr++;
+
+			rar5->cstate.window_buf[write_idx & cmask] =
 			    (uint8_t) num;
 			continue;
 		} else if(num >= 262) {
 			uint16_t dist_slot;
-			int len = decode_code_length(a, rar, p, num - 262),
+			int len = decode_code_length(a, rar5, p, num - 262),
 				dbits,
 				dist = 1;
 
@@ -55860,17 +57169,17 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 				    ARCHIVE_ERRNO_PROGRAMMER,
 				    "Failed to decode the code length");
 
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+				return ARCHIVE_FAILED;
 			}
 
-			if(ARCHIVE_OK != decode_number(a, &rar->cstate.dd, p,
+			if(ARCHIVE_OK != decode_number(a, &rar5->cstate.dd, p,
 			    &dist_slot))
 			{
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_PROGRAMMER,
 				    "Failed to decode the distance slot");
 
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+				return ARCHIVE_FAILED;
 			}
 
 			if(dist_slot < 4) {
@@ -55890,26 +57199,26 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 
 					if(dbits > 4) {
 						if(ARCHIVE_OK != (ret = read_bits_32(
-						    a, rar, p, &add))) {
+						    a, rar5, p, &add))) {
 
 							return ret;
 						}
 
-						skip_bits(rar, dbits - 4);
+						skip_bits(rar5, dbits - 4);
 						add = (add >> (
 						    36 - dbits)) << 4;
 						dist += add;
 					}
 
 					if(ARCHIVE_OK != decode_number(a,
-					    &rar->cstate.ldd, p, &low_dist))
+					    &rar5->cstate.ldd, p, &low_dist))
 					{
 						archive_set_error(&a->archive,
 						    ARCHIVE_ERRNO_PROGRAMMER,
 						    "Failed to decode the "
 						    "distance slot");
 
-						return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+						return ARCHIVE_FAILED;
 					}
 
 					if(dist >= INT_MAX - low_dist - 1) {
@@ -55918,7 +57227,7 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 						    ARCHIVE_ERRNO_FILE_FORMAT,
 						    "Distance pointer "
 						    "overflow");
-						return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+						return ARCHIVE_FAILED;
 					}
 
 					dist += low_dist;
@@ -55926,7 +57235,7 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 
 					int add;
 
-					if(ARCHIVE_OK != (ret = read_consume_bits(a, rar,
+					if(ARCHIVE_OK != (ret = read_consume_bits(a, rar5,
 					     p, dbits, &add))) {
 
 						return ret;
@@ -55948,11 +57257,12 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 				}
 			}
 
-			dist_cache_push(rar, dist);
-			rar->cstate.last_len = len;
+			dist_cache_push(rar5, dist);
+			rar5->cstate.last_len = len;
 
-			if(ARCHIVE_OK != copy_string(a, len, dist))
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+			ret = copy_string(a, len, dist);
+			if(ret != ARCHIVE_OK)
+				return ret;
 
 			continue;
 		} else if(num == 256) {
@@ -55963,38 +57273,38 @@ static int do_uncompress_block(struct archive_read* a, const uint8_t* p) {
 
 			continue;
 		} else if(num == 257) {
-			if(rar->cstate.last_len != 0) {
-				if(ARCHIVE_OK != copy_string(a,
-				    rar->cstate.last_len,
-				    rar->cstate.dist_cache[0]))
-				{
-					return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
-				}
+			if(rar5->cstate.last_len != 0) {
+				ret = copy_string(a,
+				    rar5->cstate.last_len,
+				    rar5->cstate.dist_cache[0]);
+				if(ret != ARCHIVE_OK)
+					return ret;
 			}
 
 			continue;
 		} else {
 
 			const int idx = num - 258;
-			const int dist = dist_cache_touch(rar, idx);
+			const int dist = dist_cache_touch(rar5, idx);
 
 			uint16_t len_slot;
 			int len;
 
-			if(ARCHIVE_OK != decode_number(a, &rar->cstate.rd, p,
+			if(ARCHIVE_OK != decode_number(a, &rar5->cstate.rd, p,
 			    &len_slot)) {
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+				return ARCHIVE_FAILED;
 			}
 
-			len = decode_code_length(a, rar, p, len_slot);
+			len = decode_code_length(a, rar5, p, len_slot);
 			if (len == -1) {
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+				return ARCHIVE_FAILED;
 			}
 
-			rar->cstate.last_len = len;
+			rar5->cstate.last_len = len;
 
-			if(ARCHIVE_OK != copy_string(a, len, dist))
-				return rar->main.solid ? ARCHIVE_FATAL : ARCHIVE_FAILED;
+			ret = copy_string(a, len, dist);
+			if(ret != ARCHIVE_OK)
+				return ret;
 
 			continue;
 		}
@@ -56032,15 +57342,22 @@ static int scan_for_signature(struct archive_read* a) {
 	return ARCHIVE_FATAL;
 }
 
+static int truncated_multivolume_error(struct archive_read* a) {
+	archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+	    "Truncated RAR5 archive: file continues in a subsequent volume "
+	    "that is not available");
+	return ARCHIVE_FATAL;
+}
+
 static int advance_multivolume(struct archive_read* a) {
+	struct rar5 *rar5 = a->format->data;
 	int lret;
-	struct rar5* rar = get_context(a);
 
 	while(1) {
-		if(rar->main.endarc == 1) {
+		if(rar5->main.endarc == 1) {
 			int looping = 1;
 
-			rar->main.endarc = 0;
+			rar5->main.endarc = 0;
 
 			while(looping) {
 				lret = skip_base_block(a);
@@ -56067,7 +57384,7 @@ static int advance_multivolume(struct archive_read* a) {
 
 			if(lret != ARCHIVE_RETRY) {
 
-				if(rar->main.endarc == 0) {
+				if(rar5->main.endarc == 0) {
 					return lret;
 				} else {
 					continue;
@@ -56082,36 +57399,35 @@ static int advance_multivolume(struct archive_read* a) {
 static int merge_block(struct archive_read* a, ssize_t block_size,
     const uint8_t** p)
 {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	ssize_t cur_block_size, partial_offset = 0;
 	const uint8_t* lp;
 	int ret;
 
-	if(rar->merge_mode) {
+	if(rar5->merge_mode) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
 		    "Recursive merge is not allowed");
 
 		return ARCHIVE_FATAL;
 	}
 
-	rar->cstate.switch_multivolume = 1;
+	rar5->cstate.switch_multivolume = 1;
 
-	if(rar->vol.push_buf)
-		free((void*) rar->vol.push_buf);
+	free(rar5->vol.push_buf);
 
-	rar->vol.push_buf = malloc(block_size + 8);
-	if(!rar->vol.push_buf) {
+	rar5->vol.push_buf = malloc(block_size + 8);
+	if(!rar5->vol.push_buf) {
 		archive_set_error(&a->archive, ENOMEM,
 		    "Can't allocate memory for a merge block buffer");
-		rar->cstate.switch_multivolume = 0;
+		rar5->cstate.switch_multivolume = 0;
 		return ARCHIVE_FATAL;
 	}
 
-	memset(&rar->vol.push_buf[block_size], 0, 8);
+	memset(&rar5->vol.push_buf[block_size], 0, 8);
 
 	while(1) {
 
-		cur_block_size = rar5_min(rar->file.bytes_remaining,
+		cur_block_size = rar5_min(rar5->file.bytes_remaining,
 		    block_size - partial_offset);
 
 		if(cur_block_size < 1) {
@@ -56119,66 +57435,77 @@ static int merge_block(struct archive_read* a, ssize_t block_size,
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Encountered invalid block size during block merge");
-			rar->cstate.switch_multivolume = 0;
+			rar5->cstate.switch_multivolume = 0;
 			return ARCHIVE_FATAL;
 		}
 
 		if(!read_ahead(a, cur_block_size, &lp)) {
-			rar->cstate.switch_multivolume = 0;
-			return ARCHIVE_EOF;
+
+			rar5->cstate.switch_multivolume = 0;
+			return truncated_multivolume_error(a);
 		}
 
 		if(partial_offset + cur_block_size > block_size) {
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_PROGRAMMER,
 			    "Consumed too much data when merging blocks");
-			rar->cstate.switch_multivolume = 0;
+			rar5->cstate.switch_multivolume = 0;
 			return ARCHIVE_FATAL;
 		}
 
-		memcpy(&rar->vol.push_buf[partial_offset], lp, cur_block_size);
+		memcpy(&rar5->vol.push_buf[partial_offset], lp, cur_block_size);
 
 		if(ARCHIVE_OK != consume(a, cur_block_size)) {
 
-			rar->cstate.switch_multivolume = 0;
+			rar5->cstate.switch_multivolume = 0;
 			return ARCHIVE_FATAL;
 		}
 
 		partial_offset += cur_block_size;
-		rar->file.bytes_remaining -= cur_block_size;
+		rar5->file.bytes_remaining -= cur_block_size;
 
 		if(partial_offset == block_size) {
 			break;
 		}
 
-		if(rar->file.bytes_remaining == 0) {
-			rar->merge_mode++;
+		if(rar5->file.bytes_remaining == 0) {
+			rar5->merge_mode++;
 			ret = advance_multivolume(a);
-			rar->merge_mode--;
-			if(ret != ARCHIVE_OK) {
-				rar->cstate.switch_multivolume = 0;
+			rar5->merge_mode--;
+			if(ret == ARCHIVE_EOF) {
+
+				rar5->cstate.switch_multivolume = 0;
+				return truncated_multivolume_error(a);
+			} else if(ret != ARCHIVE_OK) {
+				rar5->cstate.switch_multivolume = 0;
 				return ret;
 			}
 		}
 	}
 
-	*p = rar->vol.push_buf;
+	*p = rar5->vol.push_buf;
 
 	return ARCHIVE_OK;
 }
 
 static int process_block(struct archive_read* a) {
+	struct rar5 *rar5 = a->format->data;
 	const uint8_t* p;
-	struct rar5* rar = get_context(a);
 	int ret;
 
-	if(rar->main.volume && rar->file.bytes_remaining == 0) {
+	if(rar5->main.volume && rar5->file.bytes_remaining == 0) {
+
+		int split_after = rar5->generic.split_after > 0;
 		ret = advance_multivolume(a);
+		if(ret == ARCHIVE_EOF && split_after) {
+
+			return truncated_multivolume_error(a);
+		}
 		if(ret != ARCHIVE_OK)
 			return ret;
 	}
 
-	if(rar->cstate.block_parsing_finished) {
+	if(rar5->cstate.block_parsing_finished) {
 		ssize_t block_size;
 		ssize_t to_skip;
 		ssize_t cur_block_size;
@@ -56189,15 +57516,15 @@ static int process_block(struct archive_read* a) {
 		}
 
 		ret = parse_block_header(a, p, &block_size,
-		    &rar->last_block_hdr);
+		    &rar5->last_block_hdr);
 		if(ret != ARCHIVE_OK) {
 			return ret;
 		}
 
 		to_skip = sizeof(struct compressed_block_header) +
-			bf_byte_count(&rar->last_block_hdr) + 1;
+			bf_byte_count(&rar5->last_block_hdr) + 1;
 
-		if(to_skip > rar->file.bytes_remaining) {
+		if(to_skip > rar5->file.bytes_remaining) {
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_FILE_FORMAT,
 			    "Block header size exceeds remaining file data");
@@ -56207,12 +57534,12 @@ static int process_block(struct archive_read* a) {
 		if(ARCHIVE_OK != consume(a, to_skip))
 			return ARCHIVE_EOF;
 
-		rar->file.bytes_remaining -= to_skip;
+		rar5->file.bytes_remaining -= to_skip;
 
 		cur_block_size =
-			rar5_min(rar->file.bytes_remaining, block_size);
+			rar5_min(rar5->file.bytes_remaining, block_size);
 
-		if(block_size > rar->file.bytes_remaining) {
+		if(block_size > rar5->file.bytes_remaining) {
 
 			ret = merge_block(a, block_size, &p);
 			if(ret != ARCHIVE_OK) {
@@ -56222,7 +57549,7 @@ static int process_block(struct archive_read* a) {
 			cur_block_size = block_size;
 
 		} else {
-			rar->cstate.switch_multivolume = 0;
+			rar5->cstate.switch_multivolume = 0;
 
 			if(!read_ahead(a, 4 + cur_block_size, &p)) {
 
@@ -56230,16 +57557,16 @@ static int process_block(struct archive_read* a) {
 			}
 		}
 
-		rar->cstate.block_buf = p;
-		rar->cstate.cur_block_size = cur_block_size;
-		rar->cstate.block_parsing_finished = 0;
+		rar5->cstate.block_buf = p;
+		rar5->cstate.cur_block_size = cur_block_size;
+		rar5->cstate.block_parsing_finished = 0;
 
-		rar->bits.in_addr = 0;
-		rar->bits.bit_addr = 0;
+		rar5->bits.in_addr = 0;
+		rar5->bits.bit_addr = 0;
 
-		if(bf_is_table_present(&rar->last_block_hdr)) {
+		if(bf_is_table_present(&rar5->last_block_hdr)) {
 
-			ret = parse_tables(a, rar, p);
+			ret = parse_tables(a, rar5, p);
 			if(ret != ARCHIVE_OK) {
 
 				return ret;
@@ -56247,7 +57574,7 @@ static int process_block(struct archive_read* a) {
 		}
 	} else {
 
-		p = rar->cstate.block_buf;
+		p = rar5->cstate.block_buf;
 	}
 
 	ret = do_uncompress_block(a, p);
@@ -56255,30 +57582,30 @@ static int process_block(struct archive_read* a) {
 		return ret;
 	}
 
-	if(rar->cstate.block_parsing_finished &&
-	    rar->cstate.switch_multivolume == 0 &&
-	    rar->cstate.cur_block_size > 0)
+	if(rar5->cstate.block_parsing_finished &&
+	    rar5->cstate.switch_multivolume == 0 &&
+	    rar5->cstate.cur_block_size > 0)
 	{
 
-		if(ARCHIVE_OK != consume(a, rar->cstate.cur_block_size))
+		if(ARCHIVE_OK != consume(a, rar5->cstate.cur_block_size))
 			return ARCHIVE_FATAL;
 
-		rar->file.bytes_remaining -= rar->cstate.cur_block_size;
-	} else if(rar->cstate.switch_multivolume) {
+		rar5->file.bytes_remaining -= rar5->cstate.cur_block_size;
+	} else if(rar5->cstate.switch_multivolume) {
 
-		rar->cstate.switch_multivolume = 0;
+		rar5->cstate.switch_multivolume = 0;
 	}
 
 	return ARCHIVE_OK;
 }
 
-static int use_data(struct rar5* rar, const void** buf, size_t* size,
+static int use_data(struct rar5 *rar5, const void** buf, size_t* size,
     int64_t* offset)
 {
 	int i;
 
-	for(i = 0; i < rar5_countof(rar->cstate.dready); i++) {
-		struct data_ready *d = &rar->cstate.dready[i];
+	for(i = 0; i < rar5_countof(rar5->cstate.dready); i++) {
+		struct data_ready *d = &rar5->cstate.dready[i];
 
 		if(d->used) {
 			if(buf)    *buf = d->buf;
@@ -56293,36 +57620,36 @@ static int use_data(struct rar5* rar, const void** buf, size_t* size,
 	return ARCHIVE_RETRY;
 }
 
-static void clear_data_ready_stack(struct rar5* rar) {
-	memset(&rar->cstate.dready, 0, sizeof(rar->cstate.dready));
+static void clear_data_ready_stack(struct rar5 *rar5) {
+	memset(&rar5->cstate.dready, 0, sizeof(rar5->cstate.dready));
 }
 
-static int push_data_ready(struct archive_read* a, struct rar5* rar,
+static int push_data_ready(struct archive_read* a, struct rar5 *rar5,
     const uint8_t* buf, size_t size, int64_t offset)
 {
 	int i;
 
-	if(rar->skip_mode)
+	if(rar5->skip_mode)
 		return ARCHIVE_OK;
 
-	if(offset != rar->file.last_offset + rar->file.last_size) {
+	if(offset != rar5->file.last_offset + rar5->file.last_size) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
 		    "Sanity check error: output stream is not continuous");
 		return ARCHIVE_FATAL;
 	}
 
-	for(i = 0; i < rar5_countof(rar->cstate.dready); i++) {
-		struct data_ready* d = &rar->cstate.dready[i];
+	for(i = 0; i < rar5_countof(rar5->cstate.dready); i++) {
+		struct data_ready* d = &rar5->cstate.dready[i];
 		if(!d->used) {
 			d->used = 1;
 			d->buf = buf;
 			d->size = size;
 			d->offset = offset;
 
-			rar->file.last_offset = offset;
-			rar->file.last_size = size;
+			rar5->file.last_offset = offset;
+			rar5->file.last_size = size;
 
-			update_crc(rar, d->buf, d->size);
+			update_crc(rar5, d->buf, d->size);
 
 			return ARCHIVE_OK;
 		}
@@ -56334,21 +57661,21 @@ static int push_data_ready(struct archive_read* a, struct rar5* rar,
 }
 
 static int do_uncompress_file(struct archive_read* a) {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 	int ret;
 	int64_t max_end_pos;
 
-	if(!rar->cstate.initialized) {
+	if(!rar5->cstate.initialized) {
 
-		if(!rar->main.solid || !rar->cstate.window_buf) {
-			if((ret = init_unpack(rar)) != ARCHIVE_OK)
+		if(!rar5->main.solid || !rar5->cstate.window_buf) {
+			if((ret = init_unpack(rar5)) != ARCHIVE_OK)
 				return ret;
 		}
 
-		rar->cstate.initialized = 1;
+		rar5->cstate.initialized = 1;
 	}
 
-	if(rar->cstate.window_size == 0) {
+	if(rar5->cstate.window_size == 0) {
 		archive_set_error(&a->archive,
 			ARCHIVE_ERRNO_FILE_FORMAT,
 			"Invalid window size declaration in this file");
@@ -56356,17 +57683,17 @@ static int do_uncompress_file(struct archive_read* a) {
 		return ARCHIVE_FAILED;
 	}
 
-	if(rar->cstate.all_filters_applied == 1) {
+	if(rar5->cstate.all_filters_applied == 1) {
 
 		while(1) {
 			ret = process_block(a);
 			if(ret != ARCHIVE_OK)
 				return ret;
 
-			if(rar->cstate.last_write_ptr ==
-			    rar->cstate.write_ptr) {
+			if(rar5->cstate.last_write_ptr ==
+			    rar5->cstate.write_ptr) {
 
-				if (bf_is_last_block(&rar->last_block_hdr)) {
+				if (bf_is_last_block(&rar5->last_block_hdr)) {
 					return ARCHIVE_EOF;
 				}
 
@@ -56384,11 +57711,11 @@ static int do_uncompress_file(struct archive_read* a) {
 		return ret;
 	}
 
-	if(cdeque_size(&rar->cstate.filters) > 0) {
+	if(cdeque_size(&rar5->cstate.filters) > 0) {
 
 		struct filter_info* flt;
 
-		if(CDE_OK != cdeque_front(&rar->cstate.filters,
+		if(CDE_OK != cdeque_front(&rar5->cstate.filters,
 		    cdeque_filter_p(&flt)))
 		{
 			archive_set_error(&a->archive,
@@ -56398,20 +57725,20 @@ static int do_uncompress_file(struct archive_read* a) {
 		}
 
 		max_end_pos = rar5_min(flt->block_start,
-		    rar->cstate.write_ptr);
+		    rar5->cstate.write_ptr);
 	} else {
 
-		max_end_pos = rar->cstate.write_ptr;
+		max_end_pos = rar5->cstate.write_ptr;
 	}
 
-	if(max_end_pos == rar->cstate.last_write_ptr) {
+	if(max_end_pos == rar5->cstate.last_write_ptr) {
 
 		return ARCHIVE_RETRY;
 	} else {
 
-		push_window_data(a, rar, rar->cstate.last_write_ptr,
+		push_window_data(a, rar5, rar5->cstate.last_write_ptr,
 		    max_end_pos);
-		rar->cstate.last_write_ptr = max_end_pos;
+		rar5->cstate.last_write_ptr = max_end_pos;
 	}
 
 	return ARCHIVE_OK;
@@ -56429,27 +57756,34 @@ static int uncompress_file(struct archive_read* a) {
 }
 
 static int do_unstore_file(struct archive_read* a,
-    struct rar5* rar, const void** buf, size_t* size, int64_t* offset)
+    struct rar5 *rar5, const void** buf, size_t* size, int64_t* offset)
 {
 	size_t to_read;
 	const uint8_t* p;
 
-	if(rar->file.bytes_remaining == 0 && rar->main.volume > 0 &&
-	    rar->generic.split_after > 0)
+	if(buf)    *buf = NULL;
+	if(size)   *size = 0;
+	if(offset) *offset = rar5->cstate.last_unstore_ptr;
+
+	if(rar5->file.bytes_remaining == 0 && rar5->main.volume > 0 &&
+	    rar5->generic.split_after > 0)
 	{
 		int ret;
 
-		rar->cstate.switch_multivolume = 1;
+		rar5->cstate.switch_multivolume = 1;
 		ret = advance_multivolume(a);
-		rar->cstate.switch_multivolume = 0;
+		rar5->cstate.switch_multivolume = 0;
 
-		if(ret != ARCHIVE_OK) {
+		if(ret == ARCHIVE_EOF) {
+
+			return truncated_multivolume_error(a);
+		} else if(ret != ARCHIVE_OK) {
 
 			return ret;
 		}
 	}
 
-	to_read = rar5_min(rar->file.bytes_remaining, 64 * 1024);
+	to_read = rar5_min(rar5->file.bytes_remaining, 64 * 1024);
 	if(to_read == 0) {
 		return ARCHIVE_EOF;
 	}
@@ -56466,16 +57800,16 @@ static int do_unstore_file(struct archive_read* a,
 
 	if(buf)    *buf = p;
 	if(size)   *size = to_read;
-	if(offset) *offset = rar->cstate.last_unstore_ptr;
+	if(offset) *offset = rar5->cstate.last_unstore_ptr;
 
-	rar->file.bytes_remaining -= to_read;
-	rar->cstate.last_unstore_ptr += to_read;
+	rar5->file.bytes_remaining -= to_read;
+	rar5->cstate.last_unstore_ptr += to_read;
 
-	update_crc(rar, p, to_read);
+	update_crc(rar5, p, to_read);
 	return ARCHIVE_OK;
 }
 
-static int do_unpack(struct archive_read* a, struct rar5* rar,
+static int do_unpack(struct archive_read* a, struct rar5 *rar5,
     const void** buf, size_t* size, int64_t* offset)
 {
 	enum COMPRESSION_METHOD {
@@ -56483,12 +57817,12 @@ static int do_unpack(struct archive_read* a, struct rar5* rar,
 		BEST = 5
 	};
 
-	if(rar->file.service > 0) {
-		return do_unstore_file(a, rar, buf, size, offset);
+	if(rar5->file.service > 0) {
+		return do_unstore_file(a, rar5, buf, size, offset);
 	} else {
-		switch(rar->cstate.method) {
+		switch(rar5->cstate.method) {
 			case STORE:
-				return do_unstore_file(a, rar, buf, size,
+				return do_unstore_file(a, rar5, buf, size,
 				    offset);
 			case FASTEST:
 
@@ -56500,13 +57834,13 @@ static int do_unpack(struct archive_read* a, struct rar5* rar,
 
 			case BEST:
 
-				if (offset) *offset = rar->cstate.last_write_ptr;
+				if (offset) *offset = rar5->cstate.last_write_ptr;
 				return uncompress_file(a);
 			default:
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_FILE_FORMAT,
 				    "Compression method not supported: 0x%x",
-				    (unsigned int)rar->cstate.method);
+				    (unsigned int)rar5->cstate.method);
 
 				return ARCHIVE_FATAL;
 		}
@@ -56519,10 +57853,10 @@ static int do_unpack(struct archive_read* a, struct rar5* rar,
 }
 
 static int verify_checksums(struct archive_read* a) {
+	struct rar5 *rar5 = a->format->data;
 	int verify_crc;
-	struct rar5* rar = get_context(a);
 
-	if(!rar->skip_mode) {
+	if(!rar5->skip_mode) {
 
 		verify_crc = 1;
 	} else {
@@ -56538,16 +57872,16 @@ static int verify_checksums(struct archive_read* a) {
 
 	if(verify_crc) {
 
-		if(rar->file.stored_crc32 > 0) {
+		if(rar5->file.stored_crc32 > 0) {
 
-			if(rar->file.calculated_crc32 !=
-			    rar->file.stored_crc32) {
+			if(rar5->file.calculated_crc32 !=
+			    rar5->file.stored_crc32) {
 
 				DEBUG_CODE {
 					printf("Checksum error: CRC32 "
 					    "(was: %08" PRIx32 ", expected: %08" PRIx32 ")\n",
-					    rar->file.calculated_crc32,
-					    rar->file.stored_crc32);
+					    rar5->file.calculated_crc32,
+					    rar5->file.stored_crc32);
 				}
 
 #ifndef DONT_FAIL_ON_CRC_ERROR
@@ -56560,18 +57894,18 @@ static int verify_checksums(struct archive_read* a) {
 				DEBUG_CODE {
 					printf("Checksum OK: CRC32 "
 					    "(%08" PRIx32 "/%08" PRIx32 ")\n",
-					    rar->file.stored_crc32,
-					    rar->file.calculated_crc32);
+					    rar5->file.stored_crc32,
+					    rar5->file.calculated_crc32);
 				}
 			}
 		}
 
-		if(rar->file.has_blake2 > 0) {
+		if(rar5->file.has_blake2 > 0) {
 
 			uint8_t b2_buf[32];
-			(void) blake2sp_final(&rar->file.b2state, b2_buf, 32);
+			(void) blake2sp_final(&rar5->file.b2state, b2_buf, 32);
 
-			if(memcmp(&rar->file.blake2sp, b2_buf, 32) != 0) {
+			if(memcmp(&rar5->file.blake2sp, b2_buf, 32) != 0) {
 #ifndef DONT_FAIL_ON_CRC_ERROR
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_FILE_FORMAT,
@@ -56600,54 +57934,74 @@ static void rar5_signature(char *buf) {
 
 static int rar5_read_data(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset) {
+	struct rar5 *rar5 = a->format->data;
 	int ret;
-	struct rar5* rar = get_context(a);
 
+	if (buff)
+		*buff = NULL;
 	if (size)
 		*size = 0;
 
-	if (rar->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
-		rar->has_encrypted_entries = 0;
+	if (rar5->has_encrypted_entries == ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
+		rar5->has_encrypted_entries = 0;
 	}
 
-	if (rar->headers_are_encrypted || rar->cstate.data_encrypted) {
+	if (rar5->headers_are_encrypted || rar5->cstate.data_encrypted) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Reading encrypted data is not currently supported");
 		return ARCHIVE_FAILED;
 	}
 
-	if(rar->file.dir > 0) {
+	if(rar5->file.dir > 0) {
 
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Can't decompress an entry marked as a directory");
 		return ARCHIVE_FATAL;
 	}
 
-	if(!rar->skip_mode && (rar->cstate.last_write_ptr > rar->file.unpacked_size)) {
+	if(!rar5->skip_mode && (rar5->cstate.last_write_ptr > rar5->file.unpacked_size)) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_PROGRAMMER,
 		    "Unpacker has written too many bytes");
 		return ARCHIVE_FATAL;
 	}
 
-	ret = use_data(rar, buff, size, offset);
+	if(rar5->file.failed) {
+
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Can't continue reading an entry after a "
+		    "decompression error");
+		return ARCHIVE_FAILED;
+	}
+
+	ret = use_data(rar5, buff, size, offset);
 	if(ret == ARCHIVE_OK) {
 		return ret;
 	}
 
-	if(rar->file.eof == 1) {
+	if(rar5->file.eof == 1) {
+
+		if (offset)
+			*offset = rar5->cstate.last_write_ptr;
 		return ARCHIVE_EOF;
 	}
 
-	ret = do_unpack(a, rar, buff, size, offset);
+	ret = do_unpack(a, rar5, buff, size, offset);
+	if(ret == ARCHIVE_FAILED) {
+
+		if(rar5->main.solid)
+			return ARCHIVE_FATAL;
+		rar5->file.failed = 1;
+		return ret;
+	}
 	if(ret != ARCHIVE_OK) {
 		return ret;
 	}
 
-	if(rar->file.bytes_remaining == 0 &&
-			rar->cstate.last_write_ptr == rar->file.unpacked_size)
+	if(rar5->file.bytes_remaining == 0 &&
+			rar5->cstate.last_write_ptr == rar5->file.unpacked_size)
 	{
 
-		rar->file.eof = 1;
+		rar5->file.eof = 1;
 		return verify_global_checksums(a);
 	}
 
@@ -56655,19 +58009,19 @@ static int rar5_read_data(struct archive_read *a, const void **buff,
 }
 
 static int rar5_read_data_skip(struct archive_read *a) {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 
-	if(rar->main.solid && (rar->cstate.data_encrypted == 0)) {
+	if(rar5->main.solid && (rar5->cstate.data_encrypted == 0)) {
 
 		int ret;
 
-		while(rar->file.bytes_remaining > 0) {
+		while(rar5->file.bytes_remaining > 0) {
 
-			rar->skip_mode++;
+			rar5->skip_mode++;
 
 			ret = rar5_read_data(a, NULL, NULL, NULL);
 
-			rar->skip_mode--;
+			rar5->skip_mode--;
 
 			if(ret < 0 || ret == ARCHIVE_EOF) {
 
@@ -56676,11 +58030,11 @@ static int rar5_read_data_skip(struct archive_read *a) {
 		}
 	} else {
 
-		if(ARCHIVE_OK != consume(a, rar->file.bytes_remaining)) {
+		if(ARCHIVE_OK != consume(a, rar5->file.bytes_remaining)) {
 			return ARCHIVE_FATAL;
 		}
 
-		rar->file.bytes_remaining = 0;
+		rar5->file.bytes_remaining = 0;
 	}
 
 	return ARCHIVE_OK;
@@ -56689,26 +58043,28 @@ static int rar5_read_data_skip(struct archive_read *a) {
 static int64_t rar5_seek_data(struct archive_read *a, int64_t offset,
     int whence)
 {
-	(void) a;
 	(void) offset;
 	(void) whence;
 
-	return ARCHIVE_FATAL;
+	archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+	    "Seeking of RAR5 files is unsupported");
+
+	return (ARCHIVE_FAILED);
 }
 
 static int rar5_cleanup(struct archive_read *a) {
-	struct rar5* rar = get_context(a);
+	struct rar5 *rar5 = a->format->data;
 
-	free(rar->cstate.window_buf);
-	free(rar->cstate.filtered_buf);
-	clear_data_ready_stack(rar);
+	free(rar5->cstate.window_buf);
+	free(rar5->cstate.filtered_buf);
+	clear_data_ready_stack(rar5);
 
-	free(rar->vol.push_buf);
+	free(rar5->vol.push_buf);
 
-	free_filters(rar);
-	rar5_deinit(rar);
+	free_filters(rar5);
+	rar5_deinit(rar5);
 
-	free(rar);
+	free(rar5);
 	a->format->data = NULL;
 
 	return ARCHIVE_OK;
@@ -56722,54 +58078,54 @@ static int rar5_capabilities(struct archive_read * a) {
 
 static int rar5_has_encrypted_entries(struct archive_read *_a) {
 	if (_a && _a->format) {
-		struct rar5 *rar = (struct rar5 *)_a->format->data;
-		if (rar) {
-			return rar->has_encrypted_entries;
+		struct rar5 *rar5 = _a->format->data;
+		if (rar5) {
+			return rar5->has_encrypted_entries;
 		}
 	}
 
 	return ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW;
 }
 
-static int rar5_init(struct rar5* rar) {
-	memset(rar, 0, sizeof(struct rar5));
+static int rar5_init(struct rar5 *rar5) {
+	memset(rar5, 0, sizeof(struct rar5));
 
-	if(CDE_OK != cdeque_init(&rar->cstate.filters, 8192))
+	if(CDE_OK != cdeque_init(&rar5->cstate.filters, 8192))
 		return ARCHIVE_FATAL;
 
-	rar->has_encrypted_entries = ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW;
+	rar5->has_encrypted_entries = ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW;
 
 	return ARCHIVE_OK;
 }
 
-static void rar5_deinit(struct rar5* rar) {
-	cdeque_free(&rar->cstate.filters);
+static void rar5_deinit(struct rar5 *rar5) {
+	cdeque_free(&rar5->cstate.filters);
 }
 
 int archive_read_support_format_rar5(struct archive *_a) {
-	struct archive_read* ar;
-	int ret;
-	struct rar5* rar;
+	struct archive_read* ar = (struct archive_read*)_a;
+	struct rar5 *rar5;
+	int r;
 
-	if(ARCHIVE_OK != (ret = get_archive_read(_a, &ar)))
-		return ret;
+	archive_check_magic(_a, ARCHIVE_READ_MAGIC, ARCHIVE_STATE_NEW,
+	    "archive_read_support_format_rar5");
 
-	rar = malloc(sizeof(*rar));
-	if(rar == NULL) {
+	rar5 = malloc(sizeof(*rar5));
+	if(rar5 == NULL) {
 		archive_set_error(&ar->archive, ENOMEM,
 		    "Can't allocate rar5 data");
 		return ARCHIVE_FATAL;
 	}
 
-	if(ARCHIVE_OK != rar5_init(rar)) {
+	if(ARCHIVE_OK != rar5_init(rar5)) {
 		archive_set_error(&ar->archive, ENOMEM,
 		    "Can't allocate rar5 filter buffer");
-		free(rar);
+		free(rar5);
 		return ARCHIVE_FATAL;
 	}
 
-	ret = __archive_read_register_format(ar,
-	    rar,
+	r = __archive_read_register_format(ar,
+	    rar5,
 	    "rar5",
 	    rar5_bid,
 	    rar5_options,
@@ -56781,12 +58137,11 @@ int archive_read_support_format_rar5(struct archive *_a) {
 	    rar5_capabilities,
 	    rar5_has_encrypted_entries);
 
-	if(ret != ARCHIVE_OK) {
-		rar5_deinit(rar);
-		free(rar);
+	if(r != ARCHIVE_OK) {
+		rar5_deinit(rar5);
+		free(rar5);
 	}
-
-	return ARCHIVE_OK;
+	return r;
 }
 
 #undef parse_filter
@@ -56802,7 +58157,7 @@ int archive_read_support_format_rar5(struct archive *_a) {
 #include "archive.h"
 #include "archive_entry.h"
 
-struct raw_info {
+struct raw {
 	int64_t offset;
 	int64_t unconsumed;
 	int     end_of_file;
@@ -56819,22 +58174,21 @@ static int	archive_read_format_raw_read_header(struct archive_read *,
 int
 archive_read_support_format_raw(struct archive *_a)
 {
-	struct raw_info *info;
 	struct archive_read *a = (struct archive_read *)_a;
+	struct raw *raw;
 	int r;
 
 	archive_check_magic(_a, ARCHIVE_READ_MAGIC,
 	    ARCHIVE_STATE_NEW, "archive_read_support_format_raw");
 
-	info = calloc(1, sizeof(*info));
-	if (info == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate raw_info data");
+	raw = calloc(1, sizeof(*raw));
+	if (raw == NULL) {
+		archive_set_error(_a, ENOMEM, "Can't allocate raw data");
 		return (ARCHIVE_FATAL);
 	}
 
 	r = __archive_read_register_format(a,
-	    info,
+	    raw,
 	    "raw",
 	    archive_read_format_raw_bid,
 	    NULL,
@@ -56845,8 +58199,9 @@ archive_read_support_format_raw(struct archive *_a)
 	    archive_read_format_raw_cleanup,
 	    NULL,
 	    NULL);
+
 	if (r != ARCHIVE_OK)
-		free(info);
+		free(raw);
 	return (r);
 }
 
@@ -56862,10 +58217,9 @@ static int
 archive_read_format_raw_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct raw_info *info;
+	struct raw *raw = a->format->data;
 
-	info = (struct raw_info *)(a->format->data);
-	if (info->end_of_file)
+	if (raw->end_of_file)
 		return (ARCHIVE_EOF);
 
 	a->archive.archive_format = ARCHIVE_FORMAT_RAW;
@@ -56881,37 +58235,46 @@ static int
 archive_read_format_raw_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct raw_info *info;
+	struct raw *raw = a->format->data;
 	ssize_t avail;
 
-	info = (struct raw_info *)(a->format->data);
-
-	if (info->unconsumed) {
-		__archive_read_consume(a, info->unconsumed);
-		info->unconsumed = 0;
+	if (raw->unconsumed) {
+		__archive_read_consume(a, raw->unconsumed);
+		raw->unconsumed = 0;
 	}
 
-	if (info->end_of_file)
+	if (raw->end_of_file) {
+
+		*buff = NULL;
+		*size = 0;
+		*offset = raw->offset;
 		return (ARCHIVE_EOF);
+	}
 
 	*buff = __archive_read_ahead(a, 1, &avail);
 	if (avail > 0) {
 
+		*offset = raw->offset;
+		if (archive_ckd_add_i64(&raw->offset, raw->offset, avail)) {
+			avail = INT64_MAX - *offset;
+			if (avail == 0) {
+				*size = 0;
+				return (ARCHIVE_FATAL);
+			}
+		}
 		*size = avail;
-		*offset = info->offset;
-		info->offset += *size;
-		info->unconsumed = avail;
+		raw->unconsumed = avail;
 		return (ARCHIVE_OK);
 	} else if (0 == avail) {
 
-		info->end_of_file = 1;
+		raw->end_of_file = 1;
 		*size = 0;
-		*offset = info->offset;
+		*offset = raw->offset;
 		return (ARCHIVE_EOF);
 	} else {
 
 		*size = 0;
-		*offset = info->offset;
+		*offset = raw->offset;
 		return ((int)avail);
 	}
 }
@@ -56919,23 +58282,22 @@ archive_read_format_raw_read_data(struct archive_read *a,
 static int
 archive_read_format_raw_read_data_skip(struct archive_read *a)
 {
-	struct raw_info *info = (struct raw_info *)(a->format->data);
+	struct raw *raw = a->format->data;
 
-	if (info->unconsumed) {
-		__archive_read_consume(a, info->unconsumed);
-		info->unconsumed = 0;
+	if (raw->unconsumed) {
+		__archive_read_consume(a, raw->unconsumed);
+		raw->unconsumed = 0;
 	}
-	info->end_of_file = 1;
+	raw->end_of_file = 1;
 	return (ARCHIVE_OK);
 }
 
 static int
 archive_read_format_raw_cleanup(struct archive_read *a)
 {
-	struct raw_info *info;
+	struct raw *raw = a->format->data;
 
-	info = (struct raw_info *)(a->format->data);
-	free(info);
+	free(raw);
 	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
@@ -57083,6 +58445,8 @@ static int	header_old_tar(struct archive_read *, struct tar *,
 		    struct archive_entry *, const void *);
 static int	header_pax_extension(struct archive_read *, struct tar *,
 		    struct archive_entry *, const void *, int64_t *);
+static int	header_pax_records(struct archive_read *, struct tar *,
+		    struct archive_entry *, const void *h, int64_t *, int);
 static int	header_pax_global(struct archive_read *, struct tar *,
 		    struct archive_entry *, const void *h, int64_t *);
 static int	header_gnu_longlink(struct archive_read *, struct tar *,
@@ -57142,27 +58506,6 @@ static const size_t fflags_limit = 512;
 static const size_t acl_limit = 131072;
 static const int64_t entry_limit = 0xfffffffffffffffLL;
 
-static time_t
-get_time_t_max(void)
-{
-#if defined(TIME_T_MAX)
-        return TIME_T_MAX;
-#else
-
-        if (((time_t)0) < ((time_t)-1)) {
-
-                return (~(time_t)0);
-        } else {
-
-                if (sizeof(time_t) == sizeof(int64_t)) {
-                        return (time_t)INT64_MAX;
-                } else {
-                        return (time_t)INT32_MAX;
-                }
-        }
-#endif
-}
-
 int
 archive_read_support_format_gnutar(struct archive *a)
 {
@@ -57183,8 +58526,7 @@ archive_read_support_format_tar(struct archive *_a)
 
 	tar = calloc(1, sizeof(*tar));
 	if (tar == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate tar data");
+		archive_set_error(_a, ENOMEM, "Can't allocate tar data");
 		return (ARCHIVE_FATAL);
 	}
 #ifdef HAVE_COPYFILE_H
@@ -57192,7 +58534,9 @@ archive_read_support_format_tar(struct archive *_a)
 	tar->process_mac_extensions = 1;
 #endif
 
-	r = __archive_read_register_format(a, tar, "tar",
+	r = __archive_read_register_format(a,
+	    tar,
+	    "tar",
 	    archive_read_format_tar_bid,
 	    archive_read_format_tar_options,
 	    archive_read_format_tar_read_header,
@@ -57205,15 +58549,14 @@ archive_read_support_format_tar(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(tar);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
 archive_read_format_tar_cleanup(struct archive_read *a)
 {
-	struct tar *tar;
+	struct tar *tar = a->format->data;
 
-	tar = (struct tar *)(a->format->data);
 	gnu_clear_sparse_list(tar);
 	archive_string_free(&tar->entry_pathname);
 	archive_string_free(&tar->entry_pathname_override);
@@ -57223,7 +58566,7 @@ archive_read_format_tar_cleanup(struct archive_read *a)
 	archive_string_free(&tar->line);
 	archive_string_free(&tar->localname);
 	free(tar);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
@@ -57314,10 +58657,9 @@ static int
 archive_read_format_tar_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct tar *tar;
+	struct tar *tar = a->format->data;
 	int ret = ARCHIVE_FAILED;
 
-	tar = (struct tar *)(a->format->data);
 	if (strcmp(key, "compat-2x")  == 0) {
 
 		tar->compat_2x = (val != NULL && val[0] != 0);
@@ -57367,14 +58709,12 @@ archive_read_format_tar_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
 
-	struct tar *tar;
+	struct tar *tar = a->format->data;
 	const char *p;
 	const wchar_t *wp;
 	int r;
 	size_t l;
 	int64_t unconsumed = 0;
-
-	tar = (struct tar *)(a->format->data);
 
 	archive_entry_set_dev(entry, 1 + tar->default_dev);
 	archive_entry_set_ino(entry, ++tar->default_inode);
@@ -57408,30 +58748,56 @@ archive_read_format_tar_read_header(struct archive_read *a,
 			return (ARCHIVE_FATAL);
 	} else {
 		struct sparse_block *sb;
+		size_t added = 0;
+		int count;
 
 		for (sb = tar->sparse_list; sb != NULL; sb = sb->next) {
-			if (!sb->hole)
+			if (!sb->hole) {
 				archive_entry_sparse_add_entry(entry,
 				    sb->offset, sb->remaining);
+				added++;
+			}
+		}
+		count = archive_entry_sparse_count(entry);
+		if (count < 0 || (size_t)count != added) {
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Malformed sparse map data");
+			return (ARCHIVE_FATAL);
 		}
 	}
 
 	if (r == ARCHIVE_OK && archive_entry_filetype(entry) == AE_IFREG) {
 
+		int is_legacy_dir = 0;
+
 		if ((p = archive_entry_pathname(entry)) != NULL) {
 			l = strlen(p);
-			if (l > 0 && p[l - 1] == '/') {
-				archive_entry_set_filetype(entry, AE_IFDIR);
-				tar->entry_bytes_remaining = 0;
-				tar->entry_padding = 0;
-			}
+			if (l > 0 && p[l - 1] == '/')
+				is_legacy_dir = 1;
 		} else if ((wp = archive_entry_pathname_w(entry)) != NULL) {
 			l = wcslen(wp);
-			if (l > 0 && wp[l - 1] == L'/') {
-				archive_entry_set_filetype(entry, AE_IFDIR);
-				tar->entry_bytes_remaining = 0;
-				tar->entry_padding = 0;
+			if (l > 0 && wp[l - 1] == L'/')
+				is_legacy_dir = 1;
+		}
+		if (is_legacy_dir) {
+
+			int64_t request = tar->entry_bytes_remaining +
+			    tar->entry_padding;
+
+			archive_entry_set_filetype(entry, AE_IFDIR);
+			if (request > 0 &&
+			    __archive_read_consume(a, request) != request) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_MISC,
+				    "Truncated tar archive");
+				return (ARCHIVE_FATAL);
 			}
+			tar->entry_bytes_remaining = 0;
+			tar->entry_padding = 0;
+			tar->disk_size = 0;
+			gnu_clear_sparse_list(tar);
+			archive_entry_sparse_clear(entry);
+			archive_entry_set_size(entry, 0);
 		}
 	}
 	return (r);
@@ -57441,11 +58807,9 @@ static int
 archive_read_format_tar_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
+	struct tar *tar = a->format->data;
 	ssize_t bytes_read;
-	struct tar *tar;
 	struct sparse_block *p;
-
-	tar = (struct tar *)(a->format->data);
 
 	for (;;) {
 
@@ -57468,6 +58832,7 @@ archive_read_format_tar_read_data(struct archive_read *a,
 
 			if (__archive_read_consume(a, request) != request)
 				return (ARCHIVE_FATAL);
+			tar->entry_bytes_remaining = 0;
 			tar->entry_padding = 0;
 			*buff = NULL;
 			*size = 0;
@@ -57503,10 +58868,8 @@ archive_read_format_tar_read_data(struct archive_read *a,
 static int
 archive_read_format_tar_skip(struct archive_read *a)
 {
+	struct tar *tar = a->format->data;
 	int64_t request;
-	struct tar* tar;
-
-	tar = (struct tar *)(a->format->data);
 
 	request = tar->entry_bytes_remaining + tar->entry_padding +
 	    tar->entry_bytes_unconsumed;
@@ -57840,21 +59203,19 @@ static int
 header_Solaris_ACL(struct archive_read *a, struct tar *tar,
     struct archive_entry *entry, const void *h, int64_t *unconsumed)
 {
-	const struct archive_entry_header_ustar *header;
 	struct archive_string	 acl_text;
 	size_t size;
 	int err, acl_type;
 	uint64_t type;
 	char *acl, *p;
 
-	header = (const struct archive_entry_header_ustar *)h;
-	size = (size_t)tar_atol(header->size, sizeof(header->size));
 	archive_string_init(&acl_text);
 	err = read_body_to_string(a, tar, &acl_text, h, unconsumed);
 	if (err != ARCHIVE_OK) {
 		archive_string_free(&acl_text);
 		return (err);
 	}
+	size = archive_strlen(&acl_text);
 
 	p = acl = acl_text.s;
 	type = 0;
@@ -57923,7 +59284,12 @@ header_Solaris_ACL(struct archive_read *a, struct tar *tar,
 		if (errno == ENOMEM) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate memory for ACL");
-		} else
+		} else if (archive_entry_acl(entry)->acl_entry_count >=
+		    ARCHIVE_ACL_MAX_ENTRIES)
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Solaris ACL attribute has more than %d entries; "
+			    "extra entries ignored", ARCHIVE_ACL_MAX_ENTRIES);
+		else
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
 			    "Malformed Solaris ACL attribute (unparsable)");
 	}
@@ -57987,13 +59353,14 @@ header_volume(struct archive_read *a, struct tar *tar,
 	const struct archive_entry_header_ustar *header;
 	int64_t size, to_consume;
 
-	(void)a;
 	(void)tar;
 	(void)entry;
 
 	header = (const struct archive_entry_header_ustar *)h;
 	size = tar_atol(header->size, sizeof(header->size));
 	if (size < 0 || size > (int64_t)pathname_limit) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Invalid size in volume header");
 		return (ARCHIVE_FATAL);
 	}
 	to_consume = ((size + 511) & ~511);
@@ -58072,16 +59439,15 @@ header_common(struct archive_read *a, struct tar *tar,
 	const struct archive_entry_header_ustar	*header;
 	const char *existing_linkpath;
 	const wchar_t *existing_wcs_linkpath;
+	mode_t header_mode;
 	int     err = ARCHIVE_OK;
 
 	header = (const struct archive_entry_header_ustar *)h;
 
-	archive_entry_set_filetype(entry,
-	    (mode_t)tar_atol(header->mode, sizeof(header->mode)));
-	if (!archive_entry_perm_is_set(entry)) {
-		archive_entry_set_perm(entry,
-			(mode_t)tar_atol(header->mode, sizeof(header->mode)));
-	}
+	header_mode = (mode_t)tar_atol(header->mode, sizeof(header->mode));
+	archive_entry_set_filetype(entry, header_mode);
+	if (!archive_entry_perm_is_set(entry))
+		archive_entry_set_perm(entry, header_mode);
 
 	if (!archive_entry_uid_is_set(entry)) {
 		archive_entry_set_uid(entry, tar_atol(header->uid, sizeof(header->uid)));
@@ -58093,7 +59459,7 @@ header_common(struct archive_read *a, struct tar *tar,
 		int64_t t64 = tar_atol(header->mtime, sizeof(header->mtime));
 		time_t t = (time_t)t64;
 		if ((int64_t)t != t64) {
-			t = get_time_t_max();
+			t = TIME_MAX;
 		}
 		archive_entry_set_mtime(entry, t, 0);
 	}
@@ -58187,10 +59553,12 @@ header_common(struct archive_read *a, struct tar *tar,
 
 			archive_entry_set_size(entry, 0);
 			tar->entry_bytes_remaining = 0;
+			tar->disk_size = 0;
 		} else if (archive_read_format_tar_bid(a, 50) > 50) {
 
 			archive_entry_set_size(entry, 0);
 			tar->entry_bytes_remaining = 0;
+			tar->disk_size = 0;
 		}
 
 		break;
@@ -58218,26 +59586,31 @@ header_common(struct archive_read *a, struct tar *tar,
 		archive_entry_set_filetype(entry, AE_IFLNK);
 		archive_entry_set_size(entry, 0);
 		tar->entry_bytes_remaining = 0;
+		tar->disk_size = 0;
 		break;
 	case '3':
 		archive_entry_set_filetype(entry, AE_IFCHR);
 		archive_entry_set_size(entry, 0);
 		tar->entry_bytes_remaining = 0;
+		tar->disk_size = 0;
 		break;
 	case '4':
 		archive_entry_set_filetype(entry, AE_IFBLK);
 		archive_entry_set_size(entry, 0);
 		tar->entry_bytes_remaining = 0;
+		tar->disk_size = 0;
 		break;
 	case '5':
 		archive_entry_set_filetype(entry, AE_IFDIR);
 		archive_entry_set_size(entry, 0);
 		tar->entry_bytes_remaining = 0;
+		tar->disk_size = 0;
 		break;
 	case '6':
 		archive_entry_set_filetype(entry, AE_IFIFO);
 		archive_entry_set_size(entry, 0);
 		tar->entry_bytes_remaining = 0;
+		tar->disk_size = 0;
 		break;
 	case 'D':
 
@@ -58258,6 +59631,20 @@ header_common(struct archive_read *a, struct tar *tar,
 
 		archive_entry_set_filetype(entry, AE_IFREG);
 		break;
+	}
+
+	if (tar->filetype != '1' && tar->filetype != '2') {
+		if (archive_entry_hardlink_is_set(entry)
+		    || archive_entry_symlink(entry) != NULL
+		    || archive_entry_symlink_w(entry) != NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Ignoring link target on non-link entry");
+			if (err > ARCHIVE_WARN)
+				err = ARCHIVE_WARN;
+		}
+		archive_entry_set_hardlink(entry, NULL);
+		archive_entry_set_symlink(entry, NULL);
 	}
 	return (err);
 }
@@ -58295,27 +59682,27 @@ is_mac_metadata_entry(struct archive_entry *entry) {
 	const char *p, *name;
 	const wchar_t *wp, *wname;
 
-	wname = wp = archive_entry_pathname_w(entry);
-	if (wp != NULL) {
+	name = p = archive_entry_pathname(entry);
+	if (p != NULL) {
 
-		for (; *wp != L'\0'; ++wp) {
-			if (wp[0] == '/' && wp[1] != L'\0')
-				wname = wp + 1;
-		}
-
-		if (wname[0] == L'.' && wname[1] == L'_' && wname[2] != L'\0')
-			return 1;
-	} else {
-
-		name = p = archive_entry_pathname(entry);
-		if (p == NULL)
-			return (ARCHIVE_FAILED);
 		for (; *p != '\0'; ++p) {
 			if (p[0] == '/' && p[1] != '\0')
 				name = p + 1;
 		}
 
 		if (name[0] == '.' && name[1] == '_' && name[2] != '\0')
+			return 1;
+	} else {
+
+		wname = wp = archive_entry_pathname_w(entry);
+		if (wp == NULL)
+			return 0;
+		for (; *wp != L'\0'; ++wp) {
+			if (wp[0] == L'/' && wp[1] != L'\0')
+				wname = wp + 1;
+		}
+
+		if (wname[0] == L'.' && wname[1] == L'_' && wname[2] != L'\0')
 			return 1;
 	}
 
@@ -58362,28 +59749,79 @@ read_mac_metadata_blob(struct archive_read *a,
 	return (ARCHIVE_OK);
 }
 
+#define	PAX_GLOBAL_EXACT(k)	{ k, sizeof(k) - 1, 0 }
+#define	PAX_GLOBAL_PREFIX(k)	{ k, sizeof(k) - 1, 1 }
+static const struct pax_global_unsupported_attr {
+	const char *key;
+	size_t length;
+	int is_prefix;
+} pax_global_unsupported_attrs[] = {
+
+	PAX_GLOBAL_EXACT("atime"),
+	PAX_GLOBAL_EXACT("ctime"),
+	PAX_GLOBAL_EXACT("gid"),
+	PAX_GLOBAL_EXACT("gname"),
+	PAX_GLOBAL_EXACT("hdrcharset"),
+	PAX_GLOBAL_EXACT("linkpath"),
+	PAX_GLOBAL_EXACT("mtime"),
+	PAX_GLOBAL_EXACT("path"),
+	PAX_GLOBAL_EXACT("size"),
+	PAX_GLOBAL_EXACT("uid"),
+	PAX_GLOBAL_EXACT("uname"),
+
+	PAX_GLOBAL_EXACT("GNU.sparse"),
+	PAX_GLOBAL_PREFIX("GNU.sparse."),
+	PAX_GLOBAL_EXACT("LIBARCHIVE.creationtime"),
+	PAX_GLOBAL_EXACT("LIBARCHIVE.symlinktype"),
+	PAX_GLOBAL_PREFIX("LIBARCHIVE.xattr."),
+	PAX_GLOBAL_EXACT("RHT.security.selinux"),
+	PAX_GLOBAL_EXACT("SCHILY.acl.access"),
+	PAX_GLOBAL_EXACT("SCHILY.acl.ace"),
+	PAX_GLOBAL_EXACT("SCHILY.acl.default"),
+	PAX_GLOBAL_EXACT("SCHILY.dev"),
+	PAX_GLOBAL_EXACT("SCHILY.devmajor"),
+	PAX_GLOBAL_EXACT("SCHILY.devminor"),
+	PAX_GLOBAL_EXACT("SCHILY.fflags"),
+	PAX_GLOBAL_EXACT("SCHILY.ino"),
+	PAX_GLOBAL_EXACT("SCHILY.nlink"),
+	PAX_GLOBAL_EXACT("SCHILY.realsize"),
+	PAX_GLOBAL_PREFIX("SCHILY.xattr."),
+	PAX_GLOBAL_EXACT("SUN.holesdata"),
+};
+
+static int
+pax_global_attribute_unsupported(const char *key, size_t key_length)
+{
+	const struct pax_global_unsupported_attr *attr;
+	size_t i;
+
+	for (i = 0; i < sizeof(pax_global_unsupported_attrs)
+	    / sizeof(pax_global_unsupported_attrs[0]); i++) {
+		attr = &pax_global_unsupported_attrs[i];
+		if (attr->is_prefix) {
+			if (key_length > attr->length
+			    && memcmp(key, attr->key, attr->length) == 0)
+				return (1);
+		} else if (key_length == attr->length
+		    && memcmp(key, attr->key, attr->length) == 0) {
+			return (1);
+		}
+	}
+	return (0);
+}
+
 static int
 header_pax_global(struct archive_read *a, struct tar *tar,
     struct archive_entry *entry, const void *h, int64_t *unconsumed)
 {
-	const struct archive_entry_header_ustar *header;
-	int64_t size, to_consume;
+	return (header_pax_records(a, tar, entry, h, unconsumed, 1));
+}
 
-	(void)a;
-	(void)tar;
-	(void)entry;
-
-	header = (const struct archive_entry_header_ustar *)h;
-	size = tar_atol(header->size, sizeof(header->size));
-	if (size < 0 || size > entry_limit) {
-		archive_set_error(&a->archive, EINVAL,
-		    "Special header has invalid size: %lld",
-		    (long long)size);
-		return (ARCHIVE_FATAL);
-	}
-	to_consume = ((size + 511) & ~511);
-	*unconsumed += to_consume;
-	return (ARCHIVE_OK);
+static int
+header_pax_extension(struct archive_read *a, struct tar *tar,
+    struct archive_entry *entry, const void *h, int64_t *unconsumed)
+{
+	return (header_pax_records(a, tar, entry, h, unconsumed, 0));
 }
 
 static int
@@ -58468,8 +59906,9 @@ header_ustar(struct archive_read *a, struct tar *tar,
 }
 
 static int
-header_pax_extension(struct archive_read *a, struct tar *tar,
-    struct archive_entry *entry, const void *h, int64_t *unconsumed)
+header_pax_records(struct archive_read *a, struct tar *tar,
+    struct archive_entry *entry, const void *h, int64_t *unconsumed,
+    int global)
 {
 
 	const int64_t ext_size_limit = 1024 * 1024 * (int64_t)1024;
@@ -58498,6 +59937,12 @@ header_pax_extension(struct archive_read *a, struct tar *tar,
 			    "pax extension header has invalid size: %lld",
 			    (long long)ext_size);
 	  return (ARCHIVE_FATAL);
+	}
+	if (ext_size == 0) {
+		archive_set_error(&a->archive, EINVAL,
+		    global ? "Invalid empty pax global extended header"
+			   : "Invalid empty pax extended header");
+		return (ARCHIVE_FATAL);
 	}
 
 	ext_padding = 0x1ff & (-ext_size);
@@ -58615,7 +60060,24 @@ header_pax_extension(struct archive_read *a, struct tar *tar,
 			return (ARCHIVE_WARN);
 		}
 
-		r = pax_attribute(a, tar, entry, attr_name.s, archive_strlen(&attr_name), value_length - 1, unconsumed);
+		if (global) {
+			if (pax_global_attribute_unsupported(attr_name.s,
+				archive_strlen(&attr_name))) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_FILE_FORMAT,
+				    "Unsupported pax global extended header attribute '%s'",
+				    attr_name.s);
+				archive_string_free(&attr_name);
+				*unconsumed += ext_size + ext_padding;
+				return (ARCHIVE_FATAL);
+			}
+
+			__archive_read_consume(a, value_length - 1);
+			r = ARCHIVE_OK;
+		} else {
+
+			r = pax_attribute(a, tar, entry, attr_name.s, archive_strlen(&attr_name), value_length - 1, unconsumed);
+		}
 		ext_size -= value_length - 1;
 
 		archive_string_free(&attr_name);
@@ -58839,8 +60301,14 @@ pax_attribute_SCHILY_acl(struct archive_read *a, struct tar *tar,
 			    errstr);
 			return (r);
 		}
-		archive_set_error(&a->archive,
-		    ARCHIVE_ERRNO_MISC, "%s %s", "Parse error:", errstr);
+		if (archive_entry_acl(entry)->acl_entry_count >=
+		    ARCHIVE_ACL_MAX_ENTRIES)
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "%s has more than %d entries; extra entries ignored",
+			    errstr, ARCHIVE_ACL_MAX_ENTRIES);
+		else
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_MISC, "%s %s", "Parse error:", errstr);
 	}
 	return (r);
 }
@@ -59537,11 +61005,14 @@ static int
 header_gnutar(struct archive_read *a, struct tar *tar,
     struct archive_entry *entry, const void *h, int64_t *unconsumed)
 {
+	struct archive_entry_header_gnutar header_copy;
 	const struct archive_entry_header_gnutar *header;
 	int64_t t;
 	int err = ARCHIVE_OK;
 
-	header = (const struct archive_entry_header_gnutar *)h;
+	memcpy(&header_copy, h, sizeof(header_copy));
+	header = &header_copy;
+
 	const char *existing_pathname = archive_entry_pathname(entry);
 	const wchar_t *existing_wcs_pathname = archive_entry_pathname_w(entry);
 	if ((existing_pathname == NULL || existing_pathname[0] == '\0')
@@ -59613,7 +61084,7 @@ header_gnutar(struct archive_read *a, struct tar *tar,
 		}
 	}
 
-	err = header_common(a, tar, entry, h);
+	err = header_common(a, tar, entry, header);
 	if (err == ARCHIVE_FATAL)
 		return (err);
 
@@ -59628,6 +61099,12 @@ gnu_add_sparse_entry(struct archive_read *a, struct tar *tar,
 {
 	struct sparse_block *p;
 
+	if (remaining == 0)
+		return (ARCHIVE_OK);
+	if (remaining < 0 || offset < 0 || offset > INT64_MAX - remaining) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Malformed sparse map data");
+		return (ARCHIVE_FATAL);
+	}
 	p = calloc(1, sizeof(*p));
 	if (p == NULL) {
 		archive_set_error(&a->archive, ENOMEM, "Out of memory");
@@ -59638,10 +61115,6 @@ gnu_add_sparse_entry(struct archive_read *a, struct tar *tar,
 	else
 		tar->sparse_list = p;
 	tar->sparse_last = p;
-	if (remaining < 0 || offset < 0 || offset > INT64_MAX - remaining) {
-		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC, "Malformed sparse map data");
-		return (ARCHIVE_FATAL);
-	}
 	p->offset = offset;
 	p->remaining = remaining;
 	return (ARCHIVE_OK);
@@ -59724,18 +61197,18 @@ gnu_sparse_01_parse(struct archive_read *a, struct tar *tar, const char *p, size
 		e = p;
 		while (length > 0 && *e != ',') {
 			if (*e < '0' || *e > '9')
-				return (ARCHIVE_WARN);
+				goto malformed;
 			e++;
 			length--;
 		}
 		if (offset < 0) {
 			offset = tar_atol10(p, e - p);
 			if (offset < 0)
-				return (ARCHIVE_WARN);
+				goto malformed;
 		} else {
 			size = tar_atol10(p, e - p);
 			if (size < 0)
-				return (ARCHIVE_WARN);
+				goto malformed;
 			if (gnu_add_sparse_entry(a, tar, offset, size)
 			    != ARCHIVE_OK)
 				return (ARCHIVE_FATAL);
@@ -59746,6 +61219,10 @@ gnu_sparse_01_parse(struct archive_read *a, struct tar *tar, const char *p, size
 		p = e + 1;
 		length--;
 	}
+malformed:
+	archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+	    "Malformed sparse map data");
+	return (ARCHIVE_WARN);
 }
 
 static int64_t
@@ -59771,8 +61248,12 @@ gnu_sparse_10_atol(struct archive_read *a, struct tar *tar,
 	while (bytes_read > 0) {
 		if (*p == '\n')
 			return (l);
-		if (*p < '0' || *p >= '0' + base)
+		if (*p < '0' || *p >= '0' + base) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Invalid number in sparse map");
 			return (ARCHIVE_WARN);
+		}
 		digit = *p - '0';
 		if (archive_ckd_mul_i64(&l, l, base) ||
 		    archive_ckd_add_i64(&l, l, digit)) {
@@ -59781,7 +61262,8 @@ gnu_sparse_10_atol(struct archive_read *a, struct tar *tar,
 		p++;
 		bytes_read--;
 	}
-
+	archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+	    "Missing end of line in sparse map");
 	return (ARCHIVE_WARN);
 }
 
@@ -59861,13 +61343,10 @@ pax_attribute_SUN_holesdata(struct archive_read *a, struct tar *tar,
 				return (ARCHIVE_FATAL);
 			tar->sparse_last->hole = hole;
 		}
-		if (length == 0 || *e == '\n') {
-			if (length == 0 && *e == '\n') {
-				return (ARCHIVE_OK);
-			} else {
-				return (ARCHIVE_WARN);
-			}
-		}
+		if (length == 0)
+			return (ARCHIVE_OK);
+		if (*e == '\n')
+			return (ARCHIVE_WARN);
 		p = e + 1;
 		length--;
 		hole = hole == 0;
@@ -59902,17 +61381,17 @@ tar_atol_base_n(const char *p, size_t char_cnt, int base)
 	}
 
 	l = 0;
-	if (char_cnt != 0) {
+	while (char_cnt != 0) {
 		digit = *p - '0';
-		while (digit >= 0 && digit < base && char_cnt != 0) {
-			if (archive_ckd_mul_i64(&l, l, base) ||
-			    archive_ckd_add_i64(&l, l, sign * digit)) {
+		if (digit < 0 || digit >= base)
+			break;
+		if (archive_ckd_mul_i64(&l, l, base) ||
+		    archive_ckd_add_i64(&l, l, sign * digit)) {
 
-				return sign < 0 ? INT64_MIN : INT64_MAX;
-			}
-			digit = *++p - '0';
-			char_cnt--;
+			return sign < 0 ? INT64_MIN : INT64_MAX;
 		}
+		p++;
+		char_cnt--;
 	}
 	return l;
 }
@@ -59981,8 +61460,11 @@ readline(struct archive_read *a, struct tar *tar, const char **start,
 	}
 
 	t = __archive_read_ahead(a, 1, &bytes_read);
-	if (bytes_read <= 0 || t == NULL)
+	if (bytes_read <= 0 || t == NULL) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Truncated tar archive detected while reading metadata");
 		return (ARCHIVE_FATAL);
+	}
 	s = t;
 	p = memchr(t, '\n', bytes_read);
 
@@ -60022,8 +61504,13 @@ readline(struct archive_read *a, struct tar *tar, const char **start,
 		}
 
 		t = __archive_read_ahead(a, 1, &bytes_read);
-		if (bytes_read <= 0 || t == NULL)
+		if (bytes_read <= 0 || t == NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated tar archive detected while reading "
+			    "metadata");
 			return (ARCHIVE_FATAL);
+		}
 		s = t;
 		p = memchr(t, '\n', bytes_read);
 
@@ -60151,6 +61638,9 @@ tohex(int c)
 #ifdef HAVE_SYS_STAT_H
 #include <sys/stat.h>
 #endif
+#ifdef HAVE_CTYPE_H
+#include <ctype.h>
+#endif
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
 #endif
@@ -60159,12 +61649,6 @@ tohex(int c)
 #endif
 #ifdef HAVE_STRING_H
 #include <string.h>
-#endif
-#ifdef HAVE_LIMITS_H
-#include <limits.h>
-#endif
-#ifdef HAVE_CTYPE_H
-#include <ctype.h>
 #endif
 #ifdef HAVE_TIME_H
 #include <time.h>
@@ -60195,106 +61679,99 @@ typedef enum {
 	LAST_WT
 } warc_type_t;
 
-typedef struct {
-	size_t len;
-	const char *str;
-} warc_string_t;
+struct warc {
 
-typedef struct {
-	size_t len;
-	char *str;
-} warc_strbuf_t;
+	int64_t cntlen;
 
-struct warc_s {
+	int64_t cntoff;
 
-	size_t cntlen;
+	int64_t unconsumed;
 
-	size_t cntoff;
-
-	size_t unconsumed;
-
-	warc_strbuf_t pool;
+	struct archive_string fname;
 
 	unsigned int pver;
 
 	struct archive_string sver;
 };
 
-static int _warc_bid(struct archive_read *a, int);
-static int _warc_cleanup(struct archive_read *a);
-static int _warc_read(struct archive_read*, const void**, size_t*, int64_t*);
-static int _warc_skip(struct archive_read *a);
-static int _warc_rdhdr(struct archive_read *a, struct archive_entry *e);
+static int	archive_read_format_warc_bid(struct archive_read *, int);
+static int	archive_read_format_warc_cleanup(struct archive_read *);
+static int	archive_read_format_warc_read_data(struct archive_read *,
+		    const void **, size_t *, int64_t *);
+static int	archive_read_format_warc_skip(struct archive_read *);
+static int	archive_read_format_warc_read_header(struct archive_read *,
+		    struct archive_entry *);
 
-static unsigned int _warc_rdver(const char *buf, size_t bsz);
-static unsigned int _warc_rdtyp(const char *buf, size_t bsz);
-static warc_string_t _warc_rduri(const char *buf, size_t bsz);
-static ssize_t _warc_rdlen(const char *buf, size_t bsz);
-static time_t _warc_rdrtm(const char *buf, size_t bsz);
-static time_t _warc_rdmtm(const char *buf, size_t bsz);
-static const char *_warc_find_eoh(const char *buf, size_t bsz);
-static const char *_warc_find_eol(const char *buf, size_t bsz);
+static unsigned int	warc_read_version(const char *, size_t);
+static unsigned int	warc_read_type(const char *, size_t);
+static void		warc_read_uri(const char *, size_t,
+			    struct archive_string *);
+static int64_t		warc_read_length(const char *, size_t);
+static time_t		warc_read_date(const char *, size_t);
+static time_t		warc_read_last_modified(const char *, size_t);
+static const char	*warc_find_eoh(const char *, size_t);
+static const char	*warc_find_eol(const char *, size_t);
 
 int
 archive_read_support_format_warc(struct archive *_a)
 {
 	struct archive_read *a = (struct archive_read *)_a;
-	struct warc_s *w;
+	struct warc *warc;
 	int r;
 
 	archive_check_magic(_a, ARCHIVE_READ_MAGIC,
 	    ARCHIVE_STATE_NEW, "archive_read_support_format_warc");
 
-	if ((w = calloc(1, sizeof(*w))) == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate warc data");
+	if ((warc = calloc(1, sizeof(*warc))) == NULL) {
+		archive_set_error(_a, ENOMEM, "Can't allocate warc data");
 		return (ARCHIVE_FATAL);
 	}
 
-	r = __archive_read_register_format(
-		a, w, "warc",
-		_warc_bid, NULL, _warc_rdhdr, _warc_read,
-		_warc_skip, NULL, _warc_cleanup, NULL, NULL);
+	r = __archive_read_register_format(a,
+	    warc,
+	    "warc",
+	    archive_read_format_warc_bid,
+	    NULL,
+	    archive_read_format_warc_read_header,
+	    archive_read_format_warc_read_data,
+	    archive_read_format_warc_skip,
+	    NULL,
+	    archive_read_format_warc_cleanup,
+	    NULL,
+	    NULL);
 
-	if (r != ARCHIVE_OK) {
-		free(w);
-		return (r);
-	}
-	return (ARCHIVE_OK);
+	if (r != ARCHIVE_OK)
+		free(warc);
+	return (r);
 }
 
 static int
-_warc_cleanup(struct archive_read *a)
+archive_read_format_warc_cleanup(struct archive_read *a)
 {
-	struct warc_s *w = a->format->data;
+	struct warc *warc = a->format->data;
 
-	if (w->pool.len > 0U) {
-		free(w->pool.str);
-	}
-	archive_string_free(&w->sver);
-	free(w);
+	archive_string_free(&warc->fname);
+	archive_string_free(&warc->sver);
+	free(warc);
 	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
 static int
-_warc_bid(struct archive_read *a, int best_bid)
+archive_read_format_warc_bid(struct archive_read *a, int best_bid)
 {
-	const char *hdr;
+	const void *h;
 	ssize_t nrd;
 	unsigned int ver;
 
 	(void)best_bid;
 
-	if ((hdr = __archive_read_ahead(a, 12U, &nrd)) == NULL) {
-
-		return -1;
-	} else if (nrd < 12) {
+	if ((h = __archive_read_ahead(a, 12, &nrd)) == NULL) {
 
 		return -1;
 	}
 
-	ver = _warc_rdver(hdr, nrd);
+	ver = warc_read_version(h, nrd);
 	if (ver < 1200U || ver > 10000U) {
 
 		return -1;
@@ -60304,21 +61781,21 @@ _warc_bid(struct archive_read *a, int best_bid)
 }
 
 static int
-_warc_rdhdr(struct archive_read *a, struct archive_entry *entry)
+archive_read_format_warc_read_header(struct archive_read *a,
+    struct archive_entry *entry)
 {
 #define HDR_PROBE_LEN		(12U)
-	struct warc_s *w = a->format->data;
+#define HDR_MAX_LEN		(1024 * 1024)
+	struct warc *warc = a->format->data;
 	unsigned int ver;
 	const char *buf;
 	ssize_t nrd;
+	size_t len, scanned;
 	const char *eoh;
-	char *tmp;
-
-	warc_string_t fnam;
 
 	warc_type_t ftyp;
 
-	ssize_t cntlen;
+	int64_t cntlen;
 
 	time_t rtime;
 
@@ -60338,16 +61815,23 @@ start_over:
 
 		return (ARCHIVE_EOF);
 	}
+	scanned = 0;
+	for (;;) {
+		len = (size_t)nrd < HDR_MAX_LEN ? (size_t)nrd : HDR_MAX_LEN;
+		eoh = warc_find_eoh(buf + scanned, len - scanned);
+		if (eoh != NULL)
+			break;
+		if (len >= HDR_MAX_LEN ||
+		    (buf = __archive_read_ahead(a, len + 1, &nrd)) == NULL) {
 
-	eoh = _warc_find_eoh(buf, nrd);
-	if (eoh == NULL) {
-
-		archive_set_error(
-			&a->archive, ARCHIVE_ERRNO_MISC,
-			"Bad record header");
-		return (ARCHIVE_FATAL);
+			archive_set_error(
+				&a->archive, ARCHIVE_ERRNO_MISC,
+				"Bad record header");
+			return (ARCHIVE_FATAL);
+		}
+		scanned = len > 3 ? len - 3 : 0;
 	}
-	ver = _warc_rdver(buf, eoh - buf);
+	ver = warc_read_version(buf, eoh - buf);
 
 	if (ver == 0U) {
 		archive_set_error(
@@ -60361,7 +61845,7 @@ start_over:
 			ver / 10000, (ver % 10000) / 100);
 		return (ARCHIVE_FATAL);
 	}
-	cntlen = _warc_rdlen(buf, eoh - buf);
+	cntlen = warc_read_length(buf, eoh - buf);
 	if (cntlen < 0) {
 
 		archive_set_error(
@@ -60369,7 +61853,7 @@ start_over:
 			"Bad content length");
 		return (ARCHIVE_FATAL);
 	}
-	rtime = _warc_rdrtm(buf, eoh - buf);
+	rtime = warc_read_date(buf, eoh - buf);
 	if (rtime == (time_t)-1) {
 
 		archive_set_error(
@@ -60379,50 +61863,34 @@ start_over:
 	}
 
 	a->archive.archive_format = ARCHIVE_FORMAT_WARC;
-	if (ver != w->pver) {
+	if (ver != warc->pver) {
 
-		archive_string_sprintf(&w->sver,
+		archive_string_sprintf(&warc->sver,
 			"WARC/%u.%u", ver / 10000, (ver % 10000) / 100);
 
-		w->pver = ver;
+		warc->pver = ver;
 	}
 
-	ftyp = _warc_rdtyp(buf, eoh - buf);
+	ftyp = warc_read_type(buf, eoh - buf);
 
-	w->cntlen = cntlen;
-	w->cntoff = 0U;
+	warc->cntlen = cntlen;
+	warc->cntoff = 0;
 	mtime = 0;
 
 	switch (ftyp) {
 	case WT_RSRC:
 	case WT_RSP:
 
-		fnam = _warc_rduri(buf, eoh - buf);
+		warc_read_uri(buf, eoh - buf, &warc->fname);
 
-		if (fnam.len == 0 || fnam.str[fnam.len - 1] == '/') {
+		if (archive_strlen(&warc->fname) == 0 ||
+		    warc->fname.s[warc->fname.length - 1] == '/') {
 
-			fnam.len = 0U;
-			fnam.str = NULL;
+			archive_string_empty(&warc->fname);
 			break;
 		}
 
-		if (fnam.len + 1U > w->pool.len) {
-			w->pool.len = ((fnam.len + 64U) / 64U) * 64U;
-			tmp = realloc(w->pool.str, w->pool.len);
-			if (tmp == NULL) {
-				archive_set_error(
-					&a->archive, ENOMEM,
-					"Out of memory");
-				return (ARCHIVE_FATAL);
-			}
-			w->pool.str = tmp;
-		}
-		memcpy(w->pool.str, fnam.str, fnam.len);
-		w->pool.str[fnam.len] = '\0';
-
-		fnam.str = w->pool.str;
-
-		if ((mtime = _warc_rdmtm(buf, eoh - buf)) == (time_t)-1) {
+		if ((mtime = warc_read_last_modified(buf, eoh - buf)) == (time_t)-1) {
 			mtime = rtime;
 		}
 		break;
@@ -60435,8 +61903,7 @@ start_over:
 	case WT_CONT:
 	case LAST_WT:
 	default:
-		fnam.len = 0U;
-		fnam.str = NULL;
+		archive_string_empty(&warc->fname);
 		break;
 	}
 
@@ -60445,10 +61912,10 @@ start_over:
 	switch (ftyp) {
 	case WT_RSRC:
 	case WT_RSP:
-		if (fnam.len > 0U) {
+		if (archive_strlen(&warc->fname) > 0) {
 
 			archive_entry_set_filetype(entry, AE_IFREG);
-			archive_entry_copy_pathname(entry, fnam.str);
+			archive_entry_copy_pathname(entry, warc->fname.s);
 			archive_entry_set_size(entry, cntlen);
 			archive_entry_set_perm(entry, 0644);
 
@@ -60467,7 +61934,7 @@ start_over:
 	case LAST_WT:
 	default:
 
-		if (_warc_skip(a) < 0)
+		if (archive_read_format_warc_skip(a) < 0)
 			return (ARCHIVE_FATAL);
 		goto start_over;
 	}
@@ -60475,25 +61942,24 @@ start_over:
 }
 
 static int
-_warc_read(struct archive_read *a, const void **buf, size_t *bsz, int64_t *off)
+archive_read_format_warc_read_data(struct archive_read *a, const void **buf,
+    size_t *bsz, int64_t *off)
 {
-	struct warc_s *w = a->format->data;
+	struct warc *warc = a->format->data;
 	const char *rab;
 	ssize_t nrd;
 
-	if (w->cntoff >= w->cntlen) {
-	eof:
+	if (warc->unconsumed) {
+		__archive_read_consume(a, warc->unconsumed);
+		warc->unconsumed = 0;
+	}
+
+	if (warc->cntoff >= warc->cntlen) {
 
 		*buf = NULL;
 		*bsz = 0U;
-		*off = w->cntoff;
-		w->unconsumed = 0U;
+		*off = warc->cntoff;
 		return (ARCHIVE_EOF);
-	}
-
-	if (w->unconsumed) {
-		__archive_read_consume(a, w->unconsumed);
-		w->unconsumed = 0U;
 	}
 
 	rab = __archive_read_ahead(a, 1U, &nrd);
@@ -60502,42 +61968,42 @@ _warc_read(struct archive_read *a, const void **buf, size_t *bsz, int64_t *off)
 
 		return (int)nrd;
 	} else if (nrd == 0) {
-		goto eof;
-	} else if ((size_t)nrd > w->cntlen - w->cntoff) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "Truncated WARC file data");
+		return (ARCHIVE_FATAL);
+	} else if ((int64_t)nrd > warc->cntlen - warc->cntoff) {
 
-		nrd = w->cntlen - w->cntoff;
+		nrd = warc->cntlen - warc->cntoff;
 	}
-	*off = w->cntoff;
+	*off = warc->cntoff;
 	*bsz = nrd;
 	*buf = rab;
 
-	w->cntoff += nrd;
-	w->unconsumed = (size_t)nrd;
+	warc->cntoff += nrd;
+	warc->unconsumed = nrd;
 	return (ARCHIVE_OK);
 }
 
 static int
-_warc_skip(struct archive_read *a)
+archive_read_format_warc_skip(struct archive_read *a)
 {
-	struct warc_s *w = a->format->data;
+	struct warc *warc = a->format->data;
 
-	if (__archive_read_consume(a, w->cntlen) < 0 ||
+	if (warc->cntoff > warc->cntlen)
+		return (ARCHIVE_FATAL);
+	if (warc->unconsumed) {
+		__archive_read_consume(a, warc->unconsumed);
+		warc->unconsumed = 0;
+	}
+	if (__archive_read_consume(a, warc->cntlen - warc->cntoff) < 0 ||
 	    __archive_read_consume(a, 4U) < 0)
 		return (ARCHIVE_FATAL);
-	w->cntlen = 0U;
-	w->cntoff = 0U;
+	warc->cntlen = 0;
+	warc->cntoff = 0;
 	return (ARCHIVE_OK);
 }
 
-
-
-static void*
-deconst(const void *c)
-{
-	return (void *)(uintptr_t)c;
-}
-
-static char*
+static const char*
 xmemmem(const char *hay, const size_t haysize,
 	const char *needle, const size_t needlesize)
 {
@@ -60551,7 +62017,7 @@ xmemmem(const char *hay, const size_t haysize,
 	unsigned int eqp;
 
 	if (needlesize == 0UL) {
-		return deconst(hay);
+		return hay;
 	} else if ((hay = memchr(hay, *needle, haysize)) == NULL) {
 
 		return NULL;
@@ -60566,7 +62032,7 @@ xmemmem(const char *hay, const size_t haysize,
 		return NULL;
 	} else if (eqp) {
 
-		return deconst(hay);
+		return hay;
 	}
 
 	for (cand = hay; hp < eoh; hp++) {
@@ -60574,7 +62040,7 @@ xmemmem(const char *hay, const size_t haysize,
 		hsum ^= *hp;
 
 		if (hsum == nsum && memcmp(cand, needle, needlesize - 1U) == 0) {
-			return deconst(cand);
+			return cand;
 		}
 	}
 	return NULL;
@@ -60612,23 +62078,32 @@ time_from_tm(struct tm *t)
 
         return (timegm(t));
 #else
+        int64_t days, result;
 
         if (mktime(t) == (time_t)-1)
                 return ((time_t)-1);
 
-        return (t->tm_sec
-            + t->tm_min * 60
-            + t->tm_hour * 3600
-            + t->tm_yday * 86400
-            + (t->tm_year - 70) * 31536000
-            + ((t->tm_year - 69) / 4) * 86400
-            - ((t->tm_year - 1) / 100) * 86400
-            + ((t->tm_year + 299) / 400) * 86400);
+        days = (int64_t)t->tm_yday
+            + ((int64_t)t->tm_year - 70) * 365
+            + ((int64_t)t->tm_year - 69) / 4
+            - ((int64_t)t->tm_year - 1) / 100
+            + ((int64_t)t->tm_year + 299) / 400;
+        if (archive_ckd_mul_i64(&result, days, 86400) ||
+            archive_ckd_add_i64(&result, result,
+                (int64_t)t->tm_hour * 3600 + t->tm_min * 60
+                + t->tm_sec))
+                return ((time_t)-1);
+        if (result < 0) {
+                if (TIME_MIN == 0 || result < (int64_t)TIME_MIN)
+                        return ((time_t)-1);
+        } else if ((uint64_t)result > (uint64_t)TIME_MAX)
+                return ((time_t)-1);
+        return ((time_t)result);
 #endif
 }
 
 static time_t
-xstrpisotime(const char *s, char **endptr)
+xstrpisotime(const char *s, const char **endptr)
 {
 
 	struct tm tm;
@@ -60670,13 +62145,19 @@ xstrpisotime(const char *s, char **endptr)
 
 out:
 	if (endptr != NULL) {
-		*endptr = deconst(s);
+		*endptr = s;
 	}
 	return res;
 }
 
+static int
+warc_isdigit(const char c)
+{
+	return c >= '0' && c <= '9';
+}
+
 static unsigned int
-_warc_rdver(const char *buf, size_t bsz)
+warc_read_version(const char *buf, size_t bsz)
 {
 	static const char magic[] = "WARC/";
 	const char *c;
@@ -60690,10 +62171,9 @@ _warc_rdver(const char *buf, size_t bsz)
 
 	buf += sizeof(magic) - 1U;
 
-	if (isdigit((unsigned char)buf[0U]) && (buf[1U] == '.') &&
-	    isdigit((unsigned char)buf[2U])) {
+	if (warc_isdigit(buf[0]) && buf[1] == '.' && warc_isdigit(buf[2])) {
 
-		if (isdigit((unsigned char)buf[3U]))
+		if (warc_isdigit(buf[3]))
 			end = 1U;
 
 		ver = (buf[0U] - '0') * 10000U;
@@ -60718,7 +62198,7 @@ _warc_rdver(const char *buf, size_t bsz)
 }
 
 static unsigned int
-_warc_rdtyp(const char *buf, size_t bsz)
+warc_read_type(const char *buf, size_t bsz)
 {
 	static const char _key[] = "\r\nWARC-Type:";
 	const char *val, *eol;
@@ -60728,7 +62208,7 @@ _warc_rdtyp(const char *buf, size_t bsz)
 		return WT_NONE;
 	}
 	val += sizeof(_key) - 1U;
-	if ((eol = _warc_find_eol(val, buf + bsz - val)) == NULL) {
+	if ((eol = warc_find_eol(val, buf + bsz - val)) == NULL) {
 
 		return WT_NONE;
 	}
@@ -60745,22 +62225,23 @@ _warc_rdtyp(const char *buf, size_t bsz)
 	return WT_NONE;
 }
 
-static warc_string_t
-_warc_rduri(const char *buf, size_t bsz)
+static void
+warc_read_uri(const char *buf, size_t bsz, struct archive_string *str)
 {
 	static const char _key[] = "\r\nWARC-Target-URI:";
 	const char *val, *uri, *eol, *p;
-	warc_string_t res = {0U, NULL};
+
+	archive_string_empty(str);
 
 	if ((val = xmemmem(buf, bsz, _key, sizeof(_key) - 1U)) == NULL) {
 
-		return res;
+		return;
 	}
 
 	val += sizeof(_key) - 1U;
-	if ((eol = _warc_find_eol(val, buf + bsz - val)) == NULL) {
+	if ((eol = warc_find_eol(val, buf + bsz - val)) == NULL) {
 
-		return res;
+		return;
 	}
 
 	while (val < eol && (*val == ' ' || *val == '\t'))
@@ -60768,16 +62249,16 @@ _warc_rduri(const char *buf, size_t bsz)
 
 	if ((uri = xmemmem(val, eol - val, "://", 3U)) == NULL) {
 
-		return res;
+		return;
 	}
 
 	for (p = val; p < eol; p++) {
 		if (isspace((unsigned char)*p))
-			return res;
+			return;
 	}
 
 	if (uri < (val + 3U))
-		return res;
+		return;
 
 	uri += 3U;
 
@@ -60789,27 +62270,29 @@ _warc_rduri(const char *buf, size_t bsz)
 		while (uri < eol && *uri++ != '/');
 	} else {
 
-		return res;
+		return;
 	}
-	res.str = uri;
-	res.len = eol - uri;
-	return res;
+
+	if (memchr(uri, '\0', eol - uri) != NULL)
+		return;
+
+	archive_strncpy(str, uri, eol - uri);
 }
 
-static ssize_t
-_warc_rdlen(const char *buf, size_t bsz)
+static int64_t
+warc_read_length(const char *buf, size_t bsz)
 {
 	static const char _key[] = "\r\nContent-Length:";
-	const char *val, *eol;
-	char *on = NULL;
-	long int len;
+	const char *val, *eol, *p;
+	int64_t len;
 
 	if ((val = xmemmem(buf, bsz, _key, sizeof(_key) - 1U)) == NULL) {
 
 		return -1;
 	}
 	val += sizeof(_key) - 1U;
-	if ((eol = _warc_find_eol(val, buf + bsz - val)) == NULL) {
+
+	if ((eol = warc_find_eol(val, buf + bsz - val)) == NULL) {
 
 		return -1;
 	}
@@ -60817,24 +62300,29 @@ _warc_rdlen(const char *buf, size_t bsz)
 	while (val < eol && (*val == ' ' || *val == '\t'))
 		val++;
 
-	if (!isdigit((unsigned char)*val))
+	if (val >= eol || *val < '0' || *val > '9')
 		return -1;
-	errno = 0;
-	len = strtol(val, &on, 10);
-	if (errno != 0 || on != eol) {
 
-		return -1;
+	len = 0;
+	for (p = val; p < eol; p++) {
+		int64_t digit;
+
+		if (*p < '0' || *p > '9')
+			return -1;
+		digit = *p - '0';
+		if (archive_ckd_mul_i64(&len, len, 10) ||
+		    archive_ckd_add_i64(&len, len, digit))
+			return -1;
 	}
 
-	return (size_t)len;
+	return len;
 }
 
 static time_t
-_warc_rdrtm(const char *buf, size_t bsz)
+warc_read_date(const char *buf, size_t bsz)
 {
 	static const char _key[] = "\r\nWARC-Date:";
-	const char *val, *eol;
-	char *on = NULL;
+	const char *val, *eol, *on = NULL;
 	time_t res;
 
 	if ((val = xmemmem(buf, bsz, _key, sizeof(_key) - 1U)) == NULL) {
@@ -60842,7 +62330,7 @@ _warc_rdrtm(const char *buf, size_t bsz)
 		return (time_t)-1;
 	}
 	val += sizeof(_key) - 1U;
-	if ((eol = _warc_find_eol(val, buf + bsz - val)) == NULL ) {
+	if ((eol = warc_find_eol(val, buf + bsz - val)) == NULL ) {
 
 		return -1;
 	}
@@ -60856,11 +62344,10 @@ _warc_rdrtm(const char *buf, size_t bsz)
 }
 
 static time_t
-_warc_rdmtm(const char *buf, size_t bsz)
+warc_read_last_modified(const char *buf, size_t bsz)
 {
 	static const char _key[] = "\r\nLast-Modified:";
-	const char *val, *eol;
-	char *on = NULL;
+	const char *val, *eol, *on = NULL;
 	time_t res;
 
 	if ((val = xmemmem(buf, bsz, _key, sizeof(_key) - 1U)) == NULL) {
@@ -60868,7 +62355,7 @@ _warc_rdmtm(const char *buf, size_t bsz)
 		return (time_t)-1;
 	}
 	val += sizeof(_key) - 1U;
-	if ((eol = _warc_find_eol(val, buf + bsz - val)) == NULL ) {
+	if ((eol = warc_find_eol(val, buf + bsz - val)) == NULL ) {
 
 		return -1;
 	}
@@ -60881,8 +62368,8 @@ _warc_rdmtm(const char *buf, size_t bsz)
 	return res;
 }
 
-static const char*
-_warc_find_eoh(const char *buf, size_t bsz)
+static const char *
+warc_find_eoh(const char *buf, size_t bsz)
 {
 	static const char _marker[] = "\r\n\r\n";
 	const char *hit = xmemmem(buf, bsz, _marker, sizeof(_marker) - 1U);
@@ -60893,8 +62380,8 @@ _warc_find_eoh(const char *buf, size_t bsz)
 	return hit;
 }
 
-static const char*
-_warc_find_eol(const char *buf, size_t bsz)
+static const char *
+warc_find_eol(const char *buf, size_t bsz)
 {
 	static const char _marker[] = "\r\n";
 	const char *hit = xmemmem(buf, bsz, _marker, sizeof(_marker) - 1U);
@@ -60916,16 +62403,8 @@ _warc_find_eol(const char *buf, size_t bsz)
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
-#if HAVE_LIBXML_XMLREADER_H
-#include <libxml/xmlreader.h>
-#elif HAVE_BSDXML_H
-#include <bsdxml.h>
-#elif HAVE_EXPAT_H
-#include <expat.h>
-#elif HAVE_XMLLITE_H
-#include <objidl.h>
-#include <initguid.h>
-#include <xmllite.h>
+#ifdef HAVE_LIMITS_H
+#include <limits.h>
 #endif
 #ifdef HAVE_BZLIB_H
 #include <bzlib.h>
@@ -60940,11 +62419,9 @@ _warc_find_eol(const char *buf, size_t bsz)
 #include "archive.h"
 #include "archive_entry.h"
 
-#if (!defined(HAVE_LIBXML_XMLREADER_H) && \
-     !defined(HAVE_BSDXML_H) && !defined(HAVE_EXPAT_H) && \
-     !defined(HAVE_XMLLITE_H)) ||\
-	!defined(HAVE_ZLIB_H) || \
-	!defined(ARCHIVE_HAS_MD5) || !defined(ARCHIVE_HAS_SHA1)
+#if !defined(ARCHIVE_XML_READ) ||\
+    !defined(HAVE_ZLIB_H) || \
+    !defined(ARCHIVE_HAS_MD5) || !defined(ARCHIVE_HAS_SHA1)
 
 int
 archive_read_support_format_xar(struct archive *_a)
@@ -60979,10 +62456,14 @@ archive_read_support_format_xar(struct archive *_a)
 #define CKSUM_NONE	0
 #define CKSUM_SHA1	1
 #define CKSUM_MD5	2
+#define CKSUM_SHA256	3
+#define CKSUM_SHA512	4
 
 #define MD5_SIZE	16
 #define SHA1_SIZE	20
-#define MAX_SUM_SIZE	20
+#define SHA256_SIZE	32
+#define SHA512_SIZE	64
+#define MAX_SUM_SIZE	64
 
 enum enctype {
 	NONE,
@@ -61005,6 +62486,12 @@ struct chksumwork {
 #endif
 #ifdef ARCHIVE_HAS_SHA1
 	archive_sha1_ctx	 sha1ctx;
+#endif
+#ifdef ARCHIVE_HAS_SHA256
+	archive_sha256_ctx	 sha256ctx;
+#endif
+#ifdef ARCHIVE_HAS_SHA512
+	archive_sha512_ctx	 sha512ctx;
 #endif
 };
 
@@ -61085,8 +62572,8 @@ struct hdlink {
 
 struct heap_queue {
 	struct xar_file		**files;
-	int			 allocated;
-	int			 used;
+	size_t			 allocated;
+	size_t			 used;
 };
 
 enum xmlstatus {
@@ -61179,7 +62666,6 @@ struct unknown_tag {
 
 struct xar {
 	uint64_t		 offset;
-	int64_t			 total;
 	uint64_t		 h_base;
 	int			 end_of_file;
 #define OUTBUFF_SIZE	(1024 * 64)
@@ -61259,7 +62745,7 @@ static int	heap_add_entry(struct archive_read *a,
 static struct xar_file *heap_get_entry(struct heap_queue *);
 static int	add_link(struct archive_read *,
     struct xar *, struct xar_file *);
-static void	checksum_init(struct archive_read *, int, int);
+static int	checksum_init(struct archive_read *, int, int);
 static void	checksum_update(struct archive_read *, const void *,
 		    size_t, const void *, size_t);
 static int	checksum_final(struct archive_read *, const void *,
@@ -61287,7 +62773,7 @@ static void	xml_end(void *, const char *);
 static int	xml_data(void *, const char *, size_t);
 static int	xml_parse_file_flags(struct xar *, const char *);
 static int	xml_parse_file_ext2(struct xar *, const char *);
-#if defined(HAVE_LIBXML_XMLREADER_H)
+#if defined(ARCHIVE_XML_READER_XML2)
 static int	xml2_xmlattr_setup(struct archive_read *,
     struct xmlattr_list *, xmlTextReaderPtr);
 static int	xml2_read_cb(void *, char *, int);
@@ -61295,7 +62781,7 @@ static int	xml2_close_cb(void *);
 static void	xml2_error_hdr(void *, const char *, xmlParserSeverities,
 		    xmlTextReaderLocatorPtr);
 static int	xml2_read_toc(struct archive_read *);
-#elif defined(HAVE_BSDXML_H) || defined(HAVE_EXPAT_H)
+#elif defined(ARCHIVE_XML_READER_BSDXML) || defined(ARCHIVE_XML_READER_EXPAT)
 struct expat_userData {
 	int state;
 	struct archive_read *archive;
@@ -61306,15 +62792,15 @@ static void	expat_start_cb(void *, const XML_Char *, const XML_Char **);
 static void	expat_end_cb(void *, const XML_Char *);
 static void	expat_data_cb(void *, const XML_Char *, int);
 static int	expat_read_toc(struct archive_read *);
-#elif defined(HAVE_XMLLITE_H)
+#elif defined(ARCHIVE_XML_READER_XMLLITE)
 static int	xmllite_read_toc(struct archive_read *);
 #endif
 
 int
 archive_read_support_format_xar(struct archive *_a)
 {
-	struct xar *xar;
 	struct archive_read *a = (struct archive_read *)_a;
+	struct xar *xar;
 	int r;
 
 	archive_check_magic(_a, ARCHIVE_READ_MAGIC,
@@ -61322,8 +62808,7 @@ archive_read_support_format_xar(struct archive *_a)
 
 	xar = calloc(1, sizeof(*xar));
 	if (xar == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate xar data");
+		archive_set_error(_a, ENOMEM, "Can't allocate xar data");
 		return (ARCHIVE_FATAL);
 	}
 
@@ -61343,6 +62828,7 @@ archive_read_support_format_xar(struct archive *_a)
 	    xar_cleanup,
 	    NULL,
 	    NULL);
+
 	if (r != ARCHIVE_OK)
 		free(xar);
 	return (r);
@@ -61351,33 +62837,35 @@ archive_read_support_format_xar(struct archive *_a)
 static int
 xar_bid(struct archive_read *a, int best_bid)
 {
-	const unsigned char *b;
+	const char *h;
 	int bid;
 
 	(void)best_bid;
 
-	b = __archive_read_ahead(a, HEADER_SIZE, NULL);
-	if (b == NULL)
+	h = __archive_read_ahead(a, HEADER_SIZE, NULL);
+	if (h == NULL)
 		return (-1);
 
 	bid = 0;
 
-	if (archive_be32dec(b) != HEADER_MAGIC)
+	if (archive_be32dec(h) != HEADER_MAGIC)
 		return (0);
 	bid += 32;
 
-	if (archive_be16dec(b+4) != HEADER_SIZE)
+	if (archive_be16dec(h+4) != HEADER_SIZE)
 		return (0);
 	bid += 16;
 
-	if (archive_be16dec(b+6) != HEADER_VERSION)
+	if (archive_be16dec(h+6) != HEADER_VERSION)
 		return (0);
 	bid += 16;
 
-	switch (archive_be32dec(b+24)) {
+	switch (archive_be32dec(h+24)) {
 	case CKSUM_NONE:
 	case CKSUM_SHA1:
 	case CKSUM_MD5:
+	case CKSUM_SHA256:
+	case CKSUM_SHA512:
 		bid += 32;
 		break;
 	default:
@@ -61390,7 +62878,7 @@ xar_bid(struct archive_read *a, int best_bid)
 static int
 read_toc(struct archive_read *a)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	struct xar_file *file;
 	const unsigned char *b;
 	uint64_t toc_compressed_size;
@@ -61398,8 +62886,6 @@ read_toc(struct archive_read *a)
 	uint32_t toc_chksum_alg;
 	ssize_t bytes;
 	int r;
-
-	xar = (struct xar *)(a->format->data);
 
 	b = __archive_read_ahead(a, HEADER_SIZE, &bytes);
 	if (bytes < 0)
@@ -61439,11 +62925,11 @@ read_toc(struct archive_read *a)
 	if (r != ARCHIVE_OK)
 		return (r);
 
-#ifdef HAVE_LIBXML_XMLREADER_H
+#ifdef ARCHIVE_XML_READER_XML2
 	r = xml2_read_toc(a);
-#elif defined(HAVE_BSDXML_H) || defined(HAVE_EXPAT_H)
+#elif defined(ARCHIVE_XML_READER_BSDXML) || defined(ARCHIVE_XML_READER_EXPAT)
 	r = expat_read_toc(a);
-#elif defined(HAVE_XMLLITE_H)
+#elif defined(ARCHIVE_XML_READER_XMLLITE)
 	r = xmllite_read_toc(a);
 #endif
 	if (r != ARCHIVE_OK)
@@ -61457,6 +62943,13 @@ read_toc(struct archive_read *a)
 	}
 
 	if (toc_chksum_alg != CKSUM_NONE) {
+
+		if (xar->toc_chksum_size > MAX_SUM_SIZE) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Invalid TOC checksum size");
+			return (ARCHIVE_FATAL);
+		}
 		r = move_reading_point(a, xar->toc_chksum_offset);
 		if (r != ARCHIVE_OK)
 			return (r);
@@ -61514,12 +63007,11 @@ read_toc(struct archive_read *a)
 static int
 xar_read_header(struct archive_read *a, struct archive_entry *entry)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	struct xar_file *file;
 	struct xattr *xattr;
 	int r;
 
-	xar = (struct xar *)(a->format->data);
 	r = ARCHIVE_OK;
 
 	if (xar->offset == 0) {
@@ -61565,6 +63057,7 @@ xar_read_header(struct archive_read *a, struct archive_entry *entry)
 		if (errno == ENOMEM) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate memory for Gname");
+			file_free(file);
 			return (ARCHIVE_FATAL);
 		}
 		archive_set_error(&a->archive,
@@ -61580,6 +63073,7 @@ xar_read_header(struct archive_read *a, struct archive_entry *entry)
 		if (errno == ENOMEM) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate memory for Uname");
+			file_free(file);
 			return (ARCHIVE_FATAL);
 		}
 		archive_set_error(&a->archive,
@@ -61594,6 +63088,7 @@ xar_read_header(struct archive_read *a, struct archive_entry *entry)
 		if (errno == ENOMEM) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate memory for Pathname");
+			file_free(file);
 			return (ARCHIVE_FATAL);
 		}
 		archive_set_error(&a->archive,
@@ -61609,6 +63104,7 @@ xar_read_header(struct archive_read *a, struct archive_entry *entry)
 		if (errno == ENOMEM) {
 			archive_set_error(&a->archive, ENOMEM,
 			    "Can't allocate memory for Linkname");
+			file_free(file);
 			return (ARCHIVE_FATAL);
 		}
 		archive_set_error(&a->archive,
@@ -61706,11 +63202,9 @@ static int
 xar_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	size_t used = 0;
 	int r;
-
-	xar = (struct xar *)(a->format->data);
 
 	if (xar->entry_unconsumed) {
 		__archive_read_consume(a, xar->entry_unconsumed);
@@ -61739,7 +63233,6 @@ xar_read_data(struct archive_read *a,
 
 	*offset = xar->entry_total;
 	xar->entry_total += *size;
-	xar->total += *size;
 	xar->offset += used;
 	xar->entry_remaining -= used;
 	xar->entry_unconsumed = used;
@@ -61769,10 +63262,9 @@ abort_read_data:
 static int
 xar_read_data_skip(struct archive_read *a)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	int64_t bytes_skipped;
 
-	xar = (struct xar *)(a->format->data);
 	if (xar->end_of_file)
 		return (ARCHIVE_EOF);
 	bytes_skipped = __archive_read_consume(a, xar->entry_remaining +
@@ -61787,12 +63279,11 @@ xar_read_data_skip(struct archive_read *a)
 static int
 xar_cleanup(struct archive_read *a)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	struct hdlink *hdlink;
-	int i;
+	size_t i;
 	int r;
 
-	xar = (struct xar *)(a->format->data);
 	checksum_cleanup(a);
 	r = decompression_cleanup(a);
 	hdlink = xar->hdlink_list;
@@ -61822,9 +63313,8 @@ xar_cleanup(struct archive_read *a)
 static int
 move_reading_point(struct archive_read *a, uint64_t offset)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 
-	xar = (struct xar *)(a->format->data);
 	if (xar->offset - xar->h_base != offset) {
 
 		int64_t step;
@@ -61836,14 +63326,22 @@ move_reading_point(struct archive_read *a, uint64_t offset)
 				return ((int)step);
 			xar->offset += step;
 		} else {
-			int64_t pos = __archive_read_seek(a, xar->h_base + offset, SEEK_SET);
-			if (pos == ARCHIVE_FAILED) {
+			if (archive_ckd_add_u64(&offset, offset, xar->h_base) ||
+			    (int64_t)offset < 0) {
+				archive_set_error(&(a->archive),
+					ARCHIVE_ERRNO_FILE_FORMAT,
+					"Too many bytes to skip");
+				return (ARCHIVE_FATAL);
+			}
+
+			int64_t r = __archive_read_seek(a, offset, SEEK_SET);
+			if (r < ARCHIVE_OK) {
 				archive_set_error(&(a->archive),
 				    ARCHIVE_ERRNO_MISC,
 				    "Cannot seek");
-				return (ARCHIVE_FAILED);
+				return ((int)r);
 			}
-			xar->offset = pos;
+			xar->offset = r;
 		}
 	}
 	return (ARCHIVE_OK);
@@ -61858,8 +63356,7 @@ rd_contents_init(struct archive_read *a, enum enctype encoding,
 	if ((r = decompression_init(a, encoding)) != ARCHIVE_OK)
 		return (r);
 
-	checksum_init(a, a_sum_alg, e_sum_alg);
-	return (ARCHIVE_OK);
+	return (checksum_init(a, a_sum_alg, e_sum_alg));
 }
 
 static int
@@ -61883,6 +63380,11 @@ rd_contents(struct archive_read *a, const void **buff, size_t *size,
 	*used = bytes;
 	if (decompress(a, buff, size, b, used) != ARCHIVE_OK)
 		return (ARCHIVE_FATAL);
+	if (remaining > 0 && *used == 0 && *size == 0) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
+		    "XAR decompressor made no progress");
+		return (ARCHIVE_FATAL);
+	}
 
 	checksum_update(a, b, *used, *buff, *size);
 
@@ -61895,16 +63397,14 @@ atou64(const char *p, size_t char_cnt, int base, uint64_t *val)
 	uint64_t l;
 
 	l = 0;
-	if (char_cnt > 0) {
-		int digit;
+	while (char_cnt-- > 0) {
+		int digit = *p++ - '0';
 
-		digit = *p - '0';
-		while (digit >= 0 && digit < base && char_cnt-- > 0) {
-			if (archive_ckd_mul_u64(&l, l, base) ||
-			    archive_ckd_add_u64(&l, l, digit))
-				return (ARCHIVE_FATAL);
-			digit = *++p - '0';
-		}
+		if (digit < 0 || digit >= base)
+			break;
+		if (archive_ckd_mul_u64(&l, l, base) ||
+		    archive_ckd_add_u64(&l, l, digit))
+			return (ARCHIVE_FATAL);
 	}
 
 	*val = l;
@@ -61983,31 +63483,31 @@ parse_time(const char *p, size_t n)
 	p += 4;
 	if (*p++ != '-')
 		return (t);
-	if (atou64(p, 4, 10, &data) != ARCHIVE_OK || data < 1 || data > 12)
+	if (atou64(p, 2, 10, &data) != ARCHIVE_OK || data < 1 || data > 12)
 		return (t);
 	tm.tm_mon = (int)data -1;
 	p += 2;
 	if (*p++ != '-')
 		return (t);
-	if (atou64(p, 4, 10, &data) != ARCHIVE_OK || data < 1 || data > 31)
+	if (atou64(p, 2, 10, &data) != ARCHIVE_OK || data < 1 || data > 31)
 		return (t);
 	tm.tm_mday = (int)data;
 	p += 2;
 	if (*p++ != 'T')
 		return (t);
-	if (atou64(p, 4, 10, &data) != ARCHIVE_OK || data > 23)
+	if (atou64(p, 2, 10, &data) != ARCHIVE_OK || data > 23)
 		return (t);
 	tm.tm_hour = (int)data;
 	p += 2;
 	if (*p++ != ':')
 		return (t);
-	if (atou64(p, 4, 10, &data) != ARCHIVE_OK || data > 59)
+	if (atou64(p, 2, 10, &data) != ARCHIVE_OK || data > 59)
 		return (t);
 	tm.tm_min = (int)data;
 	p += 2;
 	if (*p++ != ':')
 		return (t);
-	if (atou64(p, 4, 10, &data) != ARCHIVE_OK || data > 60)
+	if (atou64(p, 2, 10, &data) != ARCHIVE_OK || data > 60)
 		return (t);
 	tm.tm_sec = (int)data;
 #if 0
@@ -62026,18 +63526,16 @@ heap_add_entry(struct archive_read *a,
     struct heap_queue *heap, struct xar_file *file)
 {
 	uint64_t file_id, parent_id;
-	int hole, parent;
+	size_t hole, parent;
 
 	if (heap->used >= heap->allocated) {
 		struct xar_file **new_pending_files;
-		int new_size;
+		size_t new_size;
 
 		if (heap->allocated < 1024)
 			new_size = 1024;
-		else
-			new_size = heap->allocated * 2;
+		else if (archive_ckd_mul_size(&new_size, heap->allocated, 2)) {
 
-		if (new_size <= heap->allocated) {
 			archive_set_error(&a->archive,
 			    ENOMEM, "Out of memory");
 			return (ARCHIVE_FATAL);
@@ -62062,7 +63560,7 @@ heap_add_entry(struct archive_read *a,
 
 	hole = heap->used++;
 	while (hole > 0) {
-		parent = (hole - 1)/2;
+		parent = (hole - 1) / 2;
 		parent_id = heap->files[parent]->id;
 		if (file_id >= parent_id) {
 			heap->files[hole] = file;
@@ -62081,7 +63579,7 @@ static struct xar_file *
 heap_get_entry(struct heap_queue *heap)
 {
 	uint64_t a_id, b_id, c_id;
-	int a, b, c;
+	size_t a, b, c;
 	struct xar_file *r, *tmp;
 
 	if (heap->used < 1)
@@ -62142,7 +63640,7 @@ add_link(struct archive_read *a, struct xar *xar, struct xar_file *file)
 	return (ARCHIVE_OK);
 }
 
-static void
+static int
 _checksum_init(struct chksumwork *sumwrk, int sum_alg)
 {
 	sumwrk->alg = sum_alg;
@@ -62155,7 +63653,20 @@ _checksum_init(struct chksumwork *sumwrk, int sum_alg)
 	case CKSUM_MD5:
 		archive_md5_init(&(sumwrk->md5ctx));
 		break;
+#ifdef ARCHIVE_HAS_SHA256
+	case CKSUM_SHA256:
+		archive_sha256_init(&(sumwrk->sha256ctx));
+		break;
+#endif
+#ifdef ARCHIVE_HAS_SHA512
+	case CKSUM_SHA512:
+		archive_sha512_init(&(sumwrk->sha512ctx));
+		break;
+#endif
+	default:
+		return (ARCHIVE_FATAL);
 	}
+	return (ARCHIVE_OK);
 }
 
 static void
@@ -62171,6 +63682,16 @@ _checksum_update(struct chksumwork *sumwrk, const void *buff, size_t size)
 	case CKSUM_MD5:
 		archive_md5_update(&(sumwrk->md5ctx), buff, size);
 		break;
+#ifdef ARCHIVE_HAS_SHA256
+	case CKSUM_SHA256:
+		archive_sha256_update(&(sumwrk->sha256ctx), buff, size);
+		break;
+#endif
+#ifdef ARCHIVE_HAS_SHA512
+	case CKSUM_SHA512:
+		archive_sha512_update(&(sumwrk->sha512ctx), buff, size);
+		break;
+#endif
 	}
 }
 
@@ -62195,27 +63716,48 @@ _checksum_final(struct chksumwork *sumwrk, const void *val, size_t len)
 		    memcmp(val, sum, MD5_SIZE) != 0)
 			r = ARCHIVE_FAILED;
 		break;
+#ifdef ARCHIVE_HAS_SHA256
+	case CKSUM_SHA256:
+		archive_sha256_final(&(sumwrk->sha256ctx), sum);
+		if (len != SHA256_SIZE ||
+		    memcmp(val, sum, SHA256_SIZE) != 0)
+			r = ARCHIVE_FAILED;
+		break;
+#endif
+#ifdef ARCHIVE_HAS_SHA512
+	case CKSUM_SHA512:
+		archive_sha512_final(&(sumwrk->sha512ctx), sum);
+		if (len != SHA512_SIZE ||
+		    memcmp(val, sum, SHA512_SIZE) != 0)
+			r = ARCHIVE_FAILED;
+		break;
+#endif
+	default:
+		r = ARCHIVE_FAILED;
 	}
 	return (r);
 }
 
-static void
+static int
 checksum_init(struct archive_read *a, int a_sum_alg, int e_sum_alg)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 
-	xar = (struct xar *)(a->format->data);
-	_checksum_init(&(xar->a_sumwrk), a_sum_alg);
-	_checksum_init(&(xar->e_sumwrk), e_sum_alg);
+	if (_checksum_init(&(xar->a_sumwrk), a_sum_alg) != ARCHIVE_OK ||
+	    _checksum_init(&(xar->e_sumwrk), e_sum_alg) != ARCHIVE_OK) {
+		archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
+		    "Unsupported checksum");
+		return (ARCHIVE_FATAL);
+	}
+	return (ARCHIVE_OK);
 }
 
 static void
 checksum_update(struct archive_read *a, const void *abuff, size_t asize,
     const void *ebuff, size_t esize)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 
-	xar = (struct xar *)(a->format->data);
 	_checksum_update(&(xar->a_sumwrk), abuff, asize);
 	_checksum_update(&(xar->e_sumwrk), ebuff, esize);
 }
@@ -62224,27 +63766,24 @@ static int
 checksum_final(struct archive_read *a, const void *a_sum_val,
     size_t a_sum_len, const void *e_sum_val, size_t e_sum_len)
 {
-	struct xar *xar;
-	int r;
+	struct xar *xar = a->format->data;
 
-	xar = (struct xar *)(a->format->data);
-	r = _checksum_final(&(xar->a_sumwrk), a_sum_val, a_sum_len);
-	if (r == ARCHIVE_OK)
-		r = _checksum_final(&(xar->e_sumwrk), e_sum_val, e_sum_len);
-	if (r != ARCHIVE_OK)
+	if (_checksum_final(&(xar->a_sumwrk), a_sum_val, a_sum_len) != ARCHIVE_OK ||
+	    _checksum_final(&(xar->e_sumwrk), e_sum_val, e_sum_len) != ARCHIVE_OK) {
 		archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
-		    "Sumcheck error");
-	return (r);
+		    "Checksum error");
+		return (ARCHIVE_FATAL);
+	}
+	return (ARCHIVE_OK);
 }
 
 static int
 decompression_init(struct archive_read *a, enum enctype encoding)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	const char *detail;
 	int r;
 
-	xar = (struct xar *)(a->format->data);
 	xar->rd_encoding = encoding;
 	switch (encoding) {
 	case NONE:
@@ -62301,13 +63840,8 @@ decompression_init(struct archive_read *a, enum enctype encoding)
 		break;
 #endif
 #if defined(HAVE_LZMA_H) && defined(HAVE_LIBLZMA)
-#if LZMA_VERSION_MAJOR >= 5
 
-#define LZMA_MEMLIMIT   UINT64_MAX
-#else
-
-#define LZMA_MEMLIMIT   (1U << 30)
-#endif
+#define LZMA_MEMLIMIT   ((uint64_t)1 << 30)
 	case XZ:
 	case LZMA:
 		if (xar->lzstream_valid) {
@@ -62378,12 +63912,11 @@ static int
 decompress(struct archive_read *a, const void **buff, size_t *outbytes,
     const void *b, size_t *used)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	void *outbuff;
 	size_t avail_in, avail_out;
 	int r;
 
-	xar = (struct xar *)(a->format->data);
 	avail_in = *used;
 	outbuff = (void *)(uintptr_t)*buff;
 	if (outbuff == NULL) {
@@ -62402,6 +63935,11 @@ decompress(struct archive_read *a, const void **buff, size_t *outbytes,
 		avail_out = *outbytes;
 	switch (xar->rd_encoding) {
 	case GZIP:
+
+		if (avail_in > UINT_MAX)
+			avail_in = UINT_MAX;
+		if (avail_out > UINT_MAX)
+			avail_out = UINT_MAX;
 		xar->stream.next_in = (Bytef *)(uintptr_t)b;
 		xar->stream.avail_in = (uInt)avail_in;
 		xar->stream.next_out = (unsigned char *)outbuff;
@@ -62421,6 +63959,11 @@ decompress(struct archive_read *a, const void **buff, size_t *outbytes,
 		break;
 #if defined(HAVE_BZLIB_H) && defined(BZ_CONFIG_ERROR)
 	case BZIP2:
+
+		if (avail_in > UINT_MAX)
+			avail_in = UINT_MAX;
+		if (avail_out > UINT_MAX)
+			avail_out = UINT_MAX;
 		xar->bzstream.next_in = (char *)(uintptr_t)b;
 		xar->bzstream.avail_in = (unsigned int)avail_in;
 		xar->bzstream.next_out = (char *)outbuff;
@@ -62506,10 +64049,9 @@ decompress(struct archive_read *a, const void **buff, size_t *outbytes,
 static int
 decompression_cleanup(struct archive_read *a)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	int r;
 
-	xar = (struct xar *)(a->format->data);
 	r = ARCHIVE_OK;
 	if (xar->stream_valid) {
 		if (inflateEnd(&(xar->stream)) != Z_OK) {
@@ -62538,9 +64080,7 @@ decompression_cleanup(struct archive_read *a)
 
 static void
 checksum_cleanup(struct archive_read *a) {
-	struct xar *xar;
-
-	xar = (struct xar *)(a->format->data);
+	struct xar *xar = a->format->data;
 
 	_checksum_final(&(xar->a_sumwrk), NULL, 0);
 	_checksum_final(&(xar->e_sumwrk), NULL, 0);
@@ -62593,8 +64133,11 @@ file_new(struct archive_read *a, struct xar *xar, struct xmlattr_list *list)
 	}
 	xar->file = file;
 	file->nlink = 1;
-	if (heap_add_entry(a, &(xar->file_queue), file) != ARCHIVE_OK)
+	if (heap_add_entry(a, &(xar->file_queue), file) != ARCHIVE_OK) {
+		xar->file = file->parent;
+		file_free(file);
 		return (ARCHIVE_FATAL);
+	}
 	return (ARCHIVE_OK);
 }
 
@@ -62699,9 +64242,16 @@ getsumalgorithm(struct xmlattr_list *list)
 			const char *v = attr->value;
 			if ((v[0] == 'S' || v[0] == 's') &&
 			    (v[1] == 'H' || v[1] == 'h') &&
-			    (v[2] == 'A' || v[2] == 'a') &&
-			    v[3] == '1' && v[4] == '\0')
-				alg = CKSUM_SHA1;
+			    (v[2] == 'A' || v[2] == 'a')) {
+				if (v[3] == '1' && v[4] == '\0')
+					alg = CKSUM_SHA1;
+				else if (v[3] == '2' && v[4] == '5' &&
+				    v[5] == '6' && v[6] == '\0')
+					alg = CKSUM_SHA256;
+				else if (v[3] == '5' && v[4] == '1' &&
+				    v[5] == '2' && v[6] == '\0')
+					alg = CKSUM_SHA512;
+			}
 			if ((v[0] == 'M' || v[0] == 'm') &&
 			    (v[1] == 'D' || v[1] == 'd') &&
 			    v[2] == '5' && v[3] == '\0')
@@ -62759,10 +64309,8 @@ unknowntag_end(struct xar *xar, const char *name)
 static int
 xml_start(struct archive_read *a, const char *name, struct xmlattr_list *list)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	struct xmlattr *attr;
-
-	xar = (struct xar *)(a->format->data);
 
 #if DEBUG
 	fprintf(stderr, "xml_sta:[%s]\n", name);
@@ -63055,11 +64603,8 @@ xml_start(struct archive_read *a, const char *name, struct xmlattr_list *list)
 static void
 xml_end(void *userData, const char *name)
 {
-	struct archive_read *a;
-	struct xar *xar;
-
-	a = (struct archive_read *)userData;
-	xar = (struct xar *)(a->format->data);
+	struct archive_read *a = (struct archive_read *)userData;
+	struct xar *xar = a->format->data;
 
 #if DEBUG
 	fprintf(stderr, "xml_end:[%s]\n", name);
@@ -63433,7 +64978,7 @@ strappend_base64(struct xar *xar,
 	len = 0;
 	out = buff;
 	b = (const unsigned char *)s;
-	while (l > 0) {
+	while (l > 1) {
 		int n = 0;
 
 		if (base64[b[0]] < 0 || base64[b[1]] < 0)
@@ -63481,13 +65026,10 @@ is_string(const char *known, const char *data, size_t len)
 static int
 xml_data(void *userData, const char *s, size_t len)
 {
+	struct archive_read *a = (struct archive_read *)userData;
+	struct xar *xar = a->format->data;
 	uint64_t val;
-	struct archive_read *a;
-	struct xar *xar;
 	int r;
-
-	a = (struct archive_read *)userData;
-	xar = (struct xar *)(a->format->data);
 
 #if DEBUG
 	{
@@ -63918,7 +65460,7 @@ xml_parse_file_ext2(struct xar *xar, const char *name)
 	return (1);
 }
 
-#ifdef HAVE_LIBXML_XMLREADER_H
+#ifdef ARCHIVE_XML_READER_XML2
 
 static int
 xml2_xmlattr_setup(struct archive_read *a,
@@ -63962,15 +65504,12 @@ xml2_xmlattr_setup(struct archive_read *a,
 static int
 xml2_read_cb(void *context, char *buffer, int len)
 {
-	struct archive_read *a;
-	struct xar *xar;
+	struct archive_read *a = (struct archive_read *)context;
+	struct xar *xar = a->format->data;
 	const void *d;
 	size_t outbytes;
 	size_t used = 0;
 	int r;
-
-	a = (struct archive_read *)context;
-	xar = (struct xar *)(a->format->data);
 
 	if (xar->toc_remaining <= 0)
 		return (0);
@@ -64000,10 +65539,9 @@ static void
 xml2_error_hdr(void *arg, const char *msg, xmlParserSeverities severity,
     xmlTextReaderLocatorPtr locator)
 {
-	struct archive_read *a;
+	struct archive_read *a = (struct archive_read *)arg;
 
 	(void)locator;
-	a = (struct archive_read *)arg;
 	switch (severity) {
 	case XML_PARSER_SEVERITY_VALIDITY_WARNING:
 	case XML_PARSER_SEVERITY_WARNING:
@@ -64048,7 +65586,6 @@ xml2_read_toc(struct archive_read *a)
 			xmlattr_cleanup(&list);
 			if (r != ARCHIVE_OK) {
 				xmlFreeTextReader(reader);
-				xmlCleanupParser();
 				return (r);
 			}
 			if (empty)
@@ -64062,7 +65599,6 @@ xml2_read_toc(struct archive_read *a)
 			r = xml_data(a, value, strlen(value));
 			if (r != ARCHIVE_OK) {
 				xmlFreeTextReader(reader);
-				xmlCleanupParser();
 				return (r);
 			}
 			break;
@@ -64074,12 +65610,11 @@ xml2_read_toc(struct archive_read *a)
 			break;
 	}
 	xmlFreeTextReader(reader);
-	xmlCleanupParser();
 
 	return ((r == 0)?ARCHIVE_OK:ARCHIVE_FATAL);
 }
 
-#elif defined(HAVE_BSDXML_H) || defined(HAVE_EXPAT_H)
+#elif defined(ARCHIVE_XML_READER_BSDXML) || defined(ARCHIVE_XML_READER_EXPAT)
 
 static int
 expat_xmlattr_setup(struct archive_read *a,
@@ -64153,14 +65688,12 @@ expat_data_cb(void *userData, const XML_Char *s, int len)
 static int
 expat_read_toc(struct archive_read *a)
 {
-	struct xar *xar;
+	struct xar *xar = a->format->data;
 	XML_Parser parser;
 	struct expat_userData ud;
 
 	ud.state = ARCHIVE_OK;
 	ud.archive = a;
-
-	xar = (struct xar *)(a->format->data);
 
 	parser = XML_ParserCreate(NULL);
 	if (parser == NULL) {
@@ -64204,7 +65737,7 @@ expat_read_toc(struct archive_read *a)
 	return (ud.state);
 }
 
-#elif defined(HAVE_XMLLITE_H)
+#elif defined(ARCHIVE_XML_READER_XMLLITE)
 
 struct ArchiveStreamAdapter {
 	const ISequentialStreamVtbl *lpVtbl;
@@ -64240,15 +65773,12 @@ static HRESULT STDMETHODCALLTYPE
 asaRead(ISequentialStream *this, void *pv, ULONG cb, ULONG *pcbRead)
 {
 	struct ArchiveStreamAdapter *asa = (struct ArchiveStreamAdapter *)this;
-	struct archive_read *a;
-	struct xar *xar;
+	struct archive_read *a = asa->a;
+	struct xar *xar = a->format->data;
 	const void *d = pv;
 	size_t outbytes = cb;
 	size_t used = 0;
 	int r;
-
-	a = asa->a;
-	xar = (struct xar *)(a->format->data);
 
 	*pcbRead = 0;
 
@@ -64533,6 +66063,9 @@ out:
 #ifdef HAVE_ERRNO_H
 #include <errno.h>
 #endif
+#ifdef HAVE_LIMITS_H
+#include <limits.h>
+#endif
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #endif
@@ -64552,12 +66085,11 @@ out:
 #include "archive.h"
 #include "archive_entry.h"
 
-#ifndef HAVE_ZLIB_H
-#endif
-
 #define ZIP_LOCHDR_LEN		30U
 
 #define ZIP_MAX_METADATA	10U
+
+#define MAX_DECODER_SIZE	(576 * 1024 * 1024)
 
 struct zip_entry {
 	struct archive_rb_node	node;
@@ -64571,6 +66103,12 @@ struct zip_entry {
 	time_t			mtime;
 	time_t			atime;
 	time_t			ctime;
+
+	time_t			btime;
+
+	uint32_t		mtime_ns;
+	uint32_t		atime_ns;
+	uint32_t		btime_ns;
 	uint32_t		crc32;
 	uint16_t		mode;
 	uint16_t		zip_flags;
@@ -64604,6 +66142,12 @@ struct trad_enc_ctx {
 
 #define LA_USED_ZIP64	(1 << 0)
 #define LA_FROM_CENTRAL_DIRECTORY (1 << 1)
+#define LA_MTIME_FROM_EXTRA (1 << 2)
+#define LA_ATIME_FROM_EXTRA (1 << 3)
+#define LA_CTIME_FROM_EXTRA (1 << 4)
+#define LA_NTFS_MTIME (1 << 5)
+#define LA_NTFS_ATIME (1 << 6)
+#define LA_NTFS_BTIME (1 << 7)
 
 #define WINZIP_AES_ENCRYPTION	99
 
@@ -64616,8 +66160,6 @@ struct zip {
 	struct archive_string	format_name;
 	int64_t			central_directory_offset;
 	int64_t			central_directory_offset_adjusted;
-	size_t			central_directory_entries_total;
-	size_t			central_directory_entries_on_this_disk;
 	int			has_encrypted_entries;
 
 	struct zip_entry	*zip_entries;
@@ -64632,9 +66174,8 @@ struct zip {
 	int64_t			entry_compressed_bytes_read;
 	int64_t			entry_uncompressed_bytes_read;
 
-	unsigned long		computed_crc32;
-	unsigned long		(*crc32func)(unsigned long, const void *,
-				    size_t);
+	uint32_t		computed_crc32;
+	uint32_t		(*crc32func)(uint32_t, const void *, size_t);
 	char			ignore_crc32;
 
 	char			decompress_init;
@@ -64681,7 +66222,6 @@ struct zip {
 	unsigned char 		*decrypted_ptr;
 	size_t 			decrypted_buffer_size;
 	size_t 			decrypted_bytes_remaining;
-	size_t 			decrypted_unconsumed_bytes;
 
 	struct trad_enc_ctx	tctx;
 	char			tctx_valid;
@@ -64705,6 +66245,14 @@ struct zip {
 
 #define	zipmin(a,b) ((a) < (b) ? (a) : (b))
 
+static int
+zip_entry_size_is_set(const struct zip_entry *zip_entry)
+{
+	return (0 == (zip_entry->zip_flags & ZIP_LENGTH_AT_END)
+	    || (zip_entry->uncompressed_size > 0
+		&& zip_entry->uncompressed_size != 0xffffffff));
+}
+
 #ifdef HAVE_ZLIB_H
 static int
 zip_read_data_deflate(struct archive_read *a, const void **buff,
@@ -64724,7 +66272,7 @@ static Byte
 ppmd_read(void* p) {
 
 	struct archive_read *a = ((IByteIn*)p)->a;
-	struct zip *zip = (struct zip*) a->format->data;
+	struct zip *zip = a->format->data;
 
 	const uint8_t* data = __archive_read_ahead(a, 1, NULL);
 	if(data == NULL) {
@@ -64761,7 +66309,7 @@ static void
 trad_enc_update_keys(struct trad_enc_ctx *ctx, uint8_t c)
 {
 	uint8_t t;
-#define CRC32(c, b) (crc32(c ^ 0xffffffffUL, &b, 1) ^ 0xffffffffUL)
+#define CRC32(c, b) (__archive_crc32(c ^ 0xffffffffUL, &b, 1) ^ 0xffffffffUL)
 
 	ctx->keys[0] = CRC32(ctx->keys[0], c);
 	ctx->keys[1] = (ctx->keys[1] + (ctx->keys[0] & 0xff)) * 134775813L + 1;
@@ -64857,7 +66405,7 @@ static int
 zipx_read_header_and_decrypt(struct archive_read *a, const void **buf, size_t in_len,
     size_t *out_len, size_t *consumed)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	const void *raw;
 	ssize_t bytes_avail;
 	size_t to_decrypt;
@@ -64899,12 +66447,17 @@ zipx_read_header_and_decrypt(struct archive_read *a, const void **buf, size_t in
 	return (ARCHIVE_OK);
 }
 
+#if (HAVE_LZMA_H && HAVE_LIBLZMA) || defined(HAVE_BZLIB_H) || (HAVE_ZSTD_H && HAVE_LIBZSTD) || defined(HAVE_ZLIB_H)
+
 static void
 zip_read_decrypt(struct zip *zip, const void *compressed_buff,
     ssize_t bytes_avail, const void **result_buff, ssize_t *result_avail,
     const void **sp)
 {
 	*sp = compressed_buff;
+
+	if (bytes_avail < 0)
+		bytes_avail = 0;
 
 	if (zip->tctx_valid || zip->cctx_valid) {
 		if (zip->decrypted_bytes_remaining < (size_t)bytes_avail) {
@@ -64980,15 +66533,16 @@ zip_read_decrypt_update(struct zip *zip, ssize_t to_consume, const void *sp)
 	if (zip->hctx_valid)
 		archive_hmac_sha1_update(&zip->hctx, sp, to_consume);
 }
+#endif
 
-static unsigned long
-real_crc32(unsigned long crc, const void *buff, size_t len)
+static uint32_t
+real_crc32(uint32_t crc, const void *buff, size_t len)
 {
-	return crc32(crc, buff, (unsigned int)len);
+	return __archive_crc32(crc, buff, len);
 }
 
-static unsigned long
-fake_crc32(unsigned long crc, const void *buff, size_t len)
+static uint32_t
+fake_crc32(uint32_t crc, const void *buff, size_t len)
 {
 	(void)crc;
 	(void)buff;
@@ -65044,12 +66598,21 @@ compression_name(const int compression)
 	return "??";
 }
 
+static time_t
+to_time_t(uint32_t raw)
+{
+	const int32_t year_1960_offset = (10 * 365 + 3) * 24 * 60 * 60;
+	const int32_t t = (int32_t)raw;
+	return (sizeof(time_t) <= sizeof(raw) || t >= -year_1960_offset)
+	    ? (time_t)t : (time_t)raw;
+}
+
 static int
 process_extra(struct archive_read *a, struct archive_entry *entry,
      const char *p, size_t extra_length, struct zip_entry* zip_entry)
 {
+	struct zip *zip = a->format->data;
 	unsigned offset = 0;
-	struct zip *zip = (struct zip *)(a->format->data);
 
 	if (extra_length == 0) {
 		return ARCHIVE_OK;
@@ -65140,6 +66703,88 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 			}
 
 			break;
+		case 0x000a:
+		{
+
+			unsigned sub_offset = offset;
+			unsigned sub_remaining = datasize;
+
+			if (sub_remaining < 4)
+				break;
+			sub_offset += 4;
+			sub_remaining -= 4;
+
+			while (sub_remaining >= 4) {
+				unsigned short tag =
+				    archive_le16dec(p + sub_offset);
+				unsigned short size =
+				    archive_le16dec(p + sub_offset + 2);
+				sub_offset += 4;
+				sub_remaining -= 4;
+				if (size > sub_remaining)
+					break;
+				if (tag == 1 && size == 24) {
+
+					uint64_t raw;
+					int64_t secs;
+					uint32_t nsecs;
+
+					raw = archive_le64dec(p + sub_offset);
+					if (raw != 0) {
+						__archive_ntfs_to_unix(raw,
+						    &secs, &nsecs);
+						zip_entry->mtime = (time_t)secs;
+						zip_entry->mtime_ns = nsecs;
+						zip_entry->flags |= LA_NTFS_MTIME;
+						zip_entry->flags |= LA_MTIME_FROM_EXTRA;
+					}
+
+					raw = archive_le64dec(p + sub_offset + 8);
+					if (raw != 0) {
+						__archive_ntfs_to_unix(raw,
+						    &secs, &nsecs);
+						zip_entry->atime = (time_t)secs;
+						zip_entry->atime_ns = nsecs;
+						zip_entry->flags |= LA_NTFS_ATIME;
+						zip_entry->flags |= LA_ATIME_FROM_EXTRA;
+					}
+
+					raw = archive_le64dec(p + sub_offset + 16);
+					if (raw != 0) {
+						__archive_ntfs_to_unix(raw,
+						    &secs, &nsecs);
+						zip_entry->btime = (time_t)secs;
+						zip_entry->btime_ns = nsecs;
+						zip_entry->flags |= LA_NTFS_BTIME;
+					}
+				}
+				sub_offset += size;
+				sub_remaining -= size;
+			}
+			break;
+		}
+		case 0x000d:
+
+			if (datasize >= 12) {
+				if (!(zip_entry->flags & LA_NTFS_ATIME)) {
+					zip_entry->atime =
+					    to_time_t(archive_le32dec(p + offset));
+					zip_entry->atime_ns = 0;
+					zip_entry->flags |= LA_ATIME_FROM_EXTRA;
+				}
+				if (!(zip_entry->flags & LA_NTFS_MTIME)) {
+					zip_entry->mtime =
+					    to_time_t(archive_le32dec(p + offset + 4));
+					zip_entry->mtime_ns = 0;
+					zip_entry->flags |= LA_MTIME_FROM_EXTRA;
+				}
+				zip_entry->uid =
+				    archive_le16dec(p + offset + 8);
+				zip_entry->gid =
+				    archive_le16dec(p + offset + 10);
+
+			}
+			break;
 #ifdef DEBUG
 		case 0x0017:
 		{
@@ -65180,7 +66825,12 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 #endif
 				if (datasize < 4)
 					break;
-				zip_entry->mtime = archive_le32dec(p + offset);
+				if (!(zip_entry->flags & LA_NTFS_MTIME)) {
+					zip_entry->mtime =
+					    to_time_t(archive_le32dec(p + offset));
+					zip_entry->mtime_ns = 0;
+					zip_entry->flags |= LA_MTIME_FROM_EXTRA;
+				}
 				offset += 4;
 				datasize -= 4;
 			}
@@ -65188,7 +66838,12 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 			{
 				if (datasize < 4)
 					break;
-				zip_entry->atime = archive_le32dec(p + offset);
+				if (!(zip_entry->flags & LA_NTFS_ATIME)) {
+					zip_entry->atime =
+					    to_time_t(archive_le32dec(p + offset));
+					zip_entry->atime_ns = 0;
+					zip_entry->flags |= LA_ATIME_FROM_EXTRA;
+				}
 				offset += 4;
 				datasize -= 4;
 			}
@@ -65196,7 +66851,9 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 			{
 				if (datasize < 4)
 					break;
-				zip_entry->ctime = archive_le32dec(p + offset);
+				zip_entry->ctime =
+				    to_time_t(archive_le32dec(p + offset));
+				zip_entry->flags |= LA_CTIME_FROM_EXTRA;
 				offset += 4;
 				datasize -= 4;
 			}
@@ -65206,9 +66863,18 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 		{
 
 			if (datasize >= 8) {
-				zip_entry->atime = archive_le32dec(p + offset);
-				zip_entry->mtime =
-				    archive_le32dec(p + offset + 4);
+				if (!(zip_entry->flags & LA_NTFS_ATIME)) {
+					zip_entry->atime =
+					    to_time_t(archive_le32dec(p + offset));
+					zip_entry->atime_ns = 0;
+					zip_entry->flags |= LA_ATIME_FROM_EXTRA;
+				}
+				if (!(zip_entry->flags & LA_NTFS_MTIME)) {
+					zip_entry->mtime =
+					    to_time_t(archive_le32dec(p + offset + 4));
+					zip_entry->mtime_ns = 0;
+					zip_entry->flags |= LA_MTIME_FROM_EXTRA;
+				}
 			}
 			if (datasize >= 12) {
 				zip_entry->uid =
@@ -65311,6 +66977,9 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 
 			if (datasize < 5 || entry == NULL)
 				break;
+
+			if (p[offset] != 1)
+				break;
 			offset += 5;
 			datasize -= 5;
 
@@ -65326,9 +66995,9 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 			if (!zip->ignore_crc32) {
 				const char *cp = archive_entry_pathname(entry);
 				if (cp) {
-					unsigned long file_crc =
+					uint32_t file_crc =
 					    zip->crc32func(0, cp, strlen(cp));
-					unsigned long utf_crc =
+					uint32_t utf_crc =
 					    archive_le32dec(p + offset - 4);
 					if (file_crc != utf_crc) {
 #ifdef DEBUG
@@ -65356,9 +67025,10 @@ process_extra(struct archive_read *a, struct archive_entry *entry,
 		case 0x7855:
 
 #ifdef DEBUG
-			fprintf(stderr, "uid %d gid %d\n",
-			    archive_le16dec(p + offset),
-			    archive_le16dec(p + offset + 2));
+			if (datasize >= 4)
+				fprintf(stderr, "uid %d gid %d\n",
+				    archive_le16dec(p + offset),
+				    archive_le16dec(p + offset + 2));
 #endif
 			if (datasize >= 2)
 				zip_entry->uid = archive_le16dec(p + offset);
@@ -65477,12 +67147,19 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 			zip_entry->zip_flags & ZIP_ENCRYPTED &&
 			zip_entry->zip_flags & ZIP_STRONG_ENCRYPTED) {
 			archive_entry_set_is_metadata_encrypted(entry, 1);
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Encrypted central directory is unsupported");
 			return ARCHIVE_FATAL;
 		}
 	}
 	zip->init_decryption = (zip_entry->zip_flags & ZIP_ENCRYPTED);
 	zip_entry->compression = (char)archive_le16dec(p + 8);
-	zip_entry->mtime = dos_to_unix(archive_le32dec(p + 10));
+
+	if (!(zip_entry->flags & LA_MTIME_FROM_EXTRA)) {
+		zip_entry->mtime = __archive_dos_to_unix(archive_le32dec(p + 10));
+		zip_entry->mtime_ns = 0;
+	}
 	zip_entry->crc32 = archive_le32dec(p + 14);
 	if (zip_entry->zip_flags & ZIP_LENGTH_AT_END)
 		zip_entry->decdat = p[11];
@@ -65662,9 +67339,16 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 	archive_entry_set_mode(entry, zip_entry->mode);
 	archive_entry_set_uid(entry, zip_entry->uid);
 	archive_entry_set_gid(entry, zip_entry->gid);
-	archive_entry_set_mtime(entry, zip_entry->mtime, 0);
-	archive_entry_set_ctime(entry, zip_entry->ctime, 0);
-	archive_entry_set_atime(entry, zip_entry->atime, 0);
+	archive_entry_set_mtime(entry, zip_entry->mtime, zip_entry->mtime_ns);
+
+	if (zip_entry->flags & LA_CTIME_FROM_EXTRA)
+		archive_entry_set_ctime(entry, zip_entry->ctime, 0);
+	if (zip_entry->flags & LA_ATIME_FROM_EXTRA)
+		archive_entry_set_atime(entry, zip_entry->atime,
+		    zip_entry->atime_ns);
+	if (zip_entry->flags & LA_NTFS_BTIME)
+		archive_entry_set_birthtime(entry, zip_entry->btime,
+		    zip_entry->btime_ns);
 
 	if ((zip->entry->mode & AE_IFMT) == AE_IFLNK) {
 		size_t linkname_length;
@@ -65760,6 +67444,10 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 				ret = ARCHIVE_WARN;
 			}
 		}
+
+		if (zip->entry->compression != 0)
+			linkname_length = zip->entry_bytes_remaining > 0 ?
+			    (size_t)zip->entry_bytes_remaining : 0;
 		zip_entry->uncompressed_size = zip_entry->compressed_size = 0;
 
 		if (__archive_read_consume(a, linkname_length) < 0) {
@@ -65767,10 +67455,7 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 			    "Read error skipping symlink target name");
 			return ARCHIVE_FATAL;
 		}
-	} else if (0 == (zip_entry->zip_flags & ZIP_LENGTH_AT_END)
-	   || (zip_entry->uncompressed_size > 0
-	       && zip_entry->uncompressed_size != 0xffffffff)) {
-
+	} else if (zip_entry_size_is_set(zip_entry)) {
 		archive_entry_set_size(entry, zip_entry->uncompressed_size);
 	}
 	zip->entry_bytes_remaining = zip_entry->compressed_size;
@@ -65791,7 +67476,7 @@ zip_read_local_file_header(struct archive_read *a, struct archive_entry *entry,
 static int
 check_authentication_code(struct archive_read *a, const void *_p)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 
 	if (zip->hctx_valid) {
 		const void *p;
@@ -65818,7 +67503,7 @@ check_authentication_code(struct archive_read *a, const void *_p)
 			archive_set_error(&a->archive,
 			    ARCHIVE_ERRNO_MISC,
 			    "ZIP bad Authentication code");
-			return (ARCHIVE_WARN);
+			return (ARCHIVE_FAILED);
 		}
 	}
 	return (ARCHIVE_OK);
@@ -65921,6 +67606,18 @@ consume_end_of_file_marker(struct archive_read *a, struct zip *zip)
 		return;
 	}
 
+	if (zip->entry->zip_flags & ZIP_LENGTH_AT_END)
+	{
+		const uint32_t sig = archive_le32dec(p);
+		if (sig == 0x04034b50U
+		    || sig == 0x02014b50U
+		    || sig == 0x06054b50U)  {
+			zip->entry->compressed_size = compressed_actual;
+			zip->entry->uncompressed_size = uncompressed_actual;
+			return;
+		}
+	}
+
 	if (archive_le32dec(p) == PK78) {
 		p += 4;
 	}
@@ -65953,7 +67650,7 @@ static int
 zip_read_data_none(struct archive_read *a, const void **_buff,
     size_t *size, int64_t *offset)
 {
-	struct zip *zip;
+	struct zip *zip = a->format->data;
 	const char *buff;
 	ssize_t bytes_avail;
 	ssize_t trailing_extra;
@@ -65961,7 +67658,6 @@ zip_read_data_none(struct archive_read *a, const void **_buff,
 
 	(void)offset;
 
-	zip = (struct zip *)(a->format->data);
 	trailing_extra = zip->hctx_valid ? AUTH_CODE_SIZE : 0;
 
 	if (zip->entry->zip_flags & ZIP_LENGTH_AT_END) {
@@ -66068,7 +67764,9 @@ zipx_xz_init(struct archive_read *a, struct zip *zip)
 	}
 
 	memset(&zip->zipx_lzma_stream, 0, sizeof(zip->zipx_lzma_stream));
-	r = lzma_stream_decoder(&zip->zipx_lzma_stream, UINT64_MAX, 0);
+
+	r = lzma_stream_decoder(&zip->zipx_lzma_stream,
+	    (uint64_t)1 << 30, 0);
 	if (r != LZMA_OK) {
 		archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
 		    "xz initialization failed (%d)",
@@ -66113,7 +67811,8 @@ zipx_lzma_alone_init(struct archive_read *a, struct zip *zip)
 	}
 
 	memset(&zip->zipx_lzma_stream, 0, sizeof(zip->zipx_lzma_stream));
-	r = lzma_alone_decoder(&zip->zipx_lzma_stream, 576 * ((uint64_t)1 << 20));
+	r = lzma_alone_decoder(&zip->zipx_lzma_stream,
+	    MAX_DECODER_SIZE);
 	if (r != LZMA_OK) {
 		archive_set_error(&(a->archive), ARCHIVE_ERRNO_MISC,
 		    "lzma initialization failed (%d)", r);
@@ -66123,7 +67822,8 @@ zipx_lzma_alone_init(struct archive_read *a, struct zip *zip)
 
 	zip->zipx_lzma_valid = 1;
 
-	if(zip->entry_bytes_remaining < 9) {
+	if(zip->entry_bytes_remaining > 0
+		&& zip->entry_bytes_remaining < 9) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated lzma data");
 		return (ARCHIVE_FATAL);
@@ -66189,8 +67889,10 @@ zipx_lzma_alone_init(struct archive_read *a, struct zip *zip)
 	}
 
 	__archive_read_consume(a, 9);
-	zip->entry_bytes_remaining -= 9;
 	zip->entry_compressed_bytes_read += 9;
+	if (zip->entry_bytes_remaining > 0) {
+		zip->entry_bytes_remaining -= 9;
+	}
 
 	zip->decompress_init = 1;
 	return (ARCHIVE_OK);
@@ -66200,12 +67902,12 @@ static int
 zip_read_data_zipx_xz(struct archive_read *a, const void **buff,
 	size_t *size, int64_t *offset)
 {
-	struct zip* zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	int ret;
 	lzma_ret lz_ret;
 	const void* compressed_buf;
 	const void* sp;
-	ssize_t bytes_avail, in_bytes, to_consume = 0;
+	ssize_t bytes_avail, to_consume = 0;
 
 	(void) offset;
 
@@ -66216,19 +67918,21 @@ zip_read_data_zipx_xz(struct archive_read *a, const void **buff,
 	}
 
 	compressed_buf = sp = __archive_read_ahead(a, 1, &bytes_avail);
+	if (0 == (zip->entry->zip_flags & ZIP_LENGTH_AT_END)
+		&& bytes_avail > zip->entry_bytes_remaining) {
+		bytes_avail = (ssize_t)zip->entry_bytes_remaining;
+	}
 	if (bytes_avail < 0) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated xz file body");
 		return (ARCHIVE_FATAL);
 	}
 
-	in_bytes = (ssize_t)zipmin(zip->entry_bytes_remaining, bytes_avail);
-
-	zip_read_decrypt(zip, compressed_buf, in_bytes,
-		&compressed_buf, &in_bytes, &sp);
+	zip_read_decrypt(zip, compressed_buf, bytes_avail,
+		&compressed_buf, &bytes_avail, &sp);
 
 	zip->zipx_lzma_stream.next_in = compressed_buf;
-	zip->zipx_lzma_stream.avail_in = in_bytes;
+	zip->zipx_lzma_stream.avail_in = bytes_avail;
 	zip->zipx_lzma_stream.total_in = 0;
 	zip->zipx_lzma_stream.next_out = zip->uncompressed_buffer;
 	zip->zipx_lzma_stream.avail_out = zip->uncompressed_buffer_size;
@@ -66254,8 +67958,8 @@ zip_read_data_zipx_xz(struct archive_read *a, const void **buff,
 			lzma_end(&zip->zipx_lzma_stream);
 			zip->zipx_lzma_valid = 0;
 
-			if((int64_t) zip->zipx_lzma_stream.total_in !=
-			    zip->entry_bytes_remaining)
+			if((int64_t) zip->zipx_lzma_stream.total_in != zip->entry_bytes_remaining
+				&& !(zip->entry->zip_flags & ZIP_LENGTH_AT_END))
 			{
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_MISC,
@@ -66294,12 +67998,12 @@ static int
 zip_read_data_zipx_lzma_alone(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct zip* zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	int ret;
 	lzma_ret lz_ret;
 	const void* compressed_buf;
 	const void* sp;
-	ssize_t bytes_avail, in_bytes, to_consume;
+	ssize_t bytes_avail, to_consume;
 
 	(void) offset;
 
@@ -66310,26 +68014,32 @@ zip_read_data_zipx_lzma_alone(struct archive_read *a, const void **buff,
 	}
 
 	compressed_buf = __archive_read_ahead(a, 1, &bytes_avail);
+	if (zip->entry_bytes_remaining > 0
+		&& bytes_avail > zip->entry_bytes_remaining) {
+		bytes_avail = (ssize_t)zip->entry_bytes_remaining;
+	}
 	if (bytes_avail < 0) {
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated lzma file body");
 		return (ARCHIVE_FATAL);
 	}
 
-	in_bytes = (ssize_t)zipmin(zip->entry_bytes_remaining, bytes_avail);
-
-	zip_read_decrypt(zip, compressed_buf, in_bytes,
-	    &compressed_buf, &in_bytes, &sp);
+	zip_read_decrypt(zip, compressed_buf, bytes_avail,
+	    &compressed_buf, &bytes_avail, &sp);
 
 	zip->zipx_lzma_stream.next_in = compressed_buf;
-	zip->zipx_lzma_stream.avail_in = in_bytes;
+	zip->zipx_lzma_stream.avail_in = bytes_avail;
 	zip->zipx_lzma_stream.total_in = 0;
 	zip->zipx_lzma_stream.next_out = zip->uncompressed_buffer;
-	zip->zipx_lzma_stream.avail_out =
 
-		(size_t)zipmin((int64_t) zip->uncompressed_buffer_size,
-		    zip->entry->uncompressed_size -
-		    zip->entry_uncompressed_bytes_read);
+	if (zip->entry_bytes_remaining <= 0) {
+		zip->zipx_lzma_stream.avail_out = zip->uncompressed_buffer_size;
+	} else {
+		zip->zipx_lzma_stream.avail_out =
+			(size_t)zipmin((int64_t) zip->uncompressed_buffer_size,
+			    zip->entry->uncompressed_size -
+			    zip->entry_uncompressed_bytes_read);
+	}
 	zip->zipx_lzma_stream.total_out = 0;
 
 	lz_ret = lzma_code(&zip->zipx_lzma_stream, LZMA_RUN);
@@ -66340,8 +68050,10 @@ zip_read_data_zipx_lzma_alone(struct archive_read *a, const void **buff,
 			return (ARCHIVE_FATAL);
 
 		case LZMA_STREAM_END:
+
 			if((int64_t) zip->zipx_lzma_stream.total_in !=
-			    zip->entry_bytes_remaining)
+			    zip->entry_bytes_remaining
+			    && zip->entry_bytes_remaining > 0)
 			{
 				archive_set_error(&a->archive,
 				    ARCHIVE_ERRNO_MISC,
@@ -66357,7 +68069,9 @@ zip_read_data_zipx_lzma_alone(struct archive_read *a, const void **buff,
 
 		case LZMA_BUF_ERROR:
 			if (zip->zipx_lzma_stream.avail_out == 0) {
-				zip->end_of_entry = 1;
+
+				if (zip->entry_bytes_remaining > 0)
+					zip->end_of_entry = 1;
 				break;
 			}
 
@@ -66370,27 +68084,30 @@ zip_read_data_zipx_lzma_alone(struct archive_read *a, const void **buff,
 	to_consume = (ssize_t)zip->zipx_lzma_stream.total_in;
 
 	__archive_read_consume(a, to_consume);
-	zip->entry_bytes_remaining -= to_consume;
 	zip->entry_compressed_bytes_read += to_consume;
 	zip->entry_uncompressed_bytes_read += zip->zipx_lzma_stream.total_out;
 
 	zip_read_decrypt_update(zip, to_consume, sp);
 
-	if(zip->entry_bytes_remaining == 0) {
-		zip->end_of_entry = 1;
+	if(zip->entry_bytes_remaining > 0) {
+		zip->entry_bytes_remaining -= to_consume;
+		if(zip->entry_bytes_remaining == 0) {
+			zip->end_of_entry = 1;
+		}
 	}
 
-	if(zip->end_of_entry && zip->entry_bytes_remaining > 0) {
-		ssize_t remaining = (ssize_t)zip->entry_bytes_remaining;
-		const void *p = __archive_read_ahead(a, remaining, NULL);
-		if (p != NULL) {
-			if (zip->hctx_valid)
-				archive_hmac_sha1_update(&zip->hctx,
-				    p, remaining);
-			__archive_read_consume(a, remaining);
-			zip->entry_compressed_bytes_read += remaining;
-			zip->entry_bytes_remaining = 0;
-		}
+	while(zip->end_of_entry && zip->entry_bytes_remaining > 0) {
+		const void *p = __archive_read_ahead(a, 1, &bytes_avail);
+		if (p == NULL)
+			break;
+		if (bytes_avail > zip->entry_bytes_remaining)
+			bytes_avail = (ssize_t)zip->entry_bytes_remaining;
+		if (zip->hctx_valid)
+			archive_hmac_sha1_update(&zip->hctx,
+			    p, bytes_avail);
+		__archive_read_consume(a, bytes_avail);
+		zip->entry_compressed_bytes_read += bytes_avail;
+		zip->entry_bytes_remaining -= bytes_avail;
 	}
 
 	if(zip->end_of_entry) {
@@ -66505,7 +68222,7 @@ static int
 zip_read_data_zipx_ppmd(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct zip* zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	int ret;
 	size_t consumed_bytes = 0;
 
@@ -66606,8 +68323,8 @@ static int
 zip_read_data_zipx_bzip2(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
-	ssize_t bytes_avail = 0, in_bytes, to_consume;
+	struct zip *zip = a->format->data;
+	ssize_t bytes_avail = 0, max_in, to_consume;
 	const void *compressed_buff;
 	const void *sp;
 	int r;
@@ -66622,25 +68339,28 @@ zip_read_data_zipx_bzip2(struct archive_read *a, const void **buff,
 	}
 
 	compressed_buff = __archive_read_ahead(a, 1, &bytes_avail);
-	if(bytes_avail < 0) {
+	if (0 == (zip->entry->zip_flags & ZIP_LENGTH_AT_END)
+		&& bytes_avail > zip->entry_bytes_remaining) {
+		bytes_avail = (ssize_t)zip->entry_bytes_remaining;
+	}
+	if(bytes_avail < 1) {
+
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated bzip2 file body");
 		return (ARCHIVE_FATAL);
 	}
 
-	in_bytes = (ssize_t)zipmin(zip->entry_bytes_remaining, bytes_avail);
-	if(in_bytes < 1) {
+	zip_read_decrypt(zip, compressed_buff, bytes_avail,
+	    &compressed_buff, &bytes_avail, &sp);
 
-		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-		    "Truncated bzip2 file body");
-		return (ARCHIVE_FATAL);
-	}
-
-	zip_read_decrypt(zip, compressed_buff, in_bytes,
-	    &compressed_buff, &in_bytes, &sp);
-
+	if (UINT_MAX >= SSIZE_MAX)
+		max_in = SSIZE_MAX;
+	else
+		max_in = UINT_MAX;
+	if (bytes_avail > max_in)
+		bytes_avail = max_in;
 	zip->bzstream.next_in = (char*)(uintptr_t) compressed_buff;
-	zip->bzstream.avail_in = (uint32_t)in_bytes;
+	zip->bzstream.avail_in = (uint32_t)bytes_avail;
 	zip->bzstream.total_in_hi32 = 0;
 	zip->bzstream.total_in_lo32 = 0;
 	zip->bzstream.next_out = (char*) zip->uncompressed_buffer;
@@ -66743,8 +68463,8 @@ static int
 zip_read_data_zipx_zstd(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
-	ssize_t bytes_avail = 0, in_bytes, to_consume;
+	struct zip *zip = a->format->data;
+	ssize_t bytes_avail = 0, to_consume;
 	const void *compressed_buff;
 	const void *sp;
 	int r;
@@ -66762,25 +68482,22 @@ zip_read_data_zipx_zstd(struct archive_read *a, const void **buff,
 	}
 
 	compressed_buff = sp = __archive_read_ahead(a, 1, &bytes_avail);
-	if(bytes_avail < 0) {
+	if (0 == (zip->entry->zip_flags & ZIP_LENGTH_AT_END)
+		&& bytes_avail > zip->entry_bytes_remaining) {
+		bytes_avail = (ssize_t)zip->entry_bytes_remaining;
+	}
+	if(bytes_avail < 1) {
+
 		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
 		    "Truncated zstd file body");
 		return (ARCHIVE_FATAL);
 	}
 
-	in_bytes = (ssize_t)zipmin(zip->entry_bytes_remaining, bytes_avail);
-	if(in_bytes < 1) {
-
-		archive_set_error(&a->archive, ARCHIVE_ERRNO_FILE_FORMAT,
-		    "Truncated zstd file body");
-		return (ARCHIVE_FATAL);
-	}
-
-	zip_read_decrypt(zip, compressed_buff, in_bytes,
-	    &compressed_buff, &in_bytes, &sp);
+	zip_read_decrypt(zip, compressed_buff, bytes_avail,
+	    &compressed_buff, &bytes_avail, &sp);
 
 	in.src = compressed_buff;
-	in.size = in_bytes;
+	in.size = bytes_avail;
 	in.pos = 0;
 	out = (ZSTD_outBuffer) { zip->uncompressed_buffer, zip->uncompressed_buffer_size, 0 };
 
@@ -66792,12 +68509,11 @@ zip_read_data_zipx_zstd(struct archive_read *a, const void **buff,
 		return (ARCHIVE_FATAL);
 	}
 
-	if (ret == 0) {
-		if ((in.pos == in.size) && (out.pos < out.size)) {
-			zip->end_of_entry = 1;
-			ZSTD_freeDStream(zip->zstdstream);
-			zip->zstdstream_valid = 0;
-		}
+	if (ret == 0 && ((zip->entry->zip_flags & ZIP_LENGTH_AT_END) ||
+	    (int64_t)in.pos == zip->entry_bytes_remaining)) {
+		zip->end_of_entry = 1;
+		ZSTD_freeDStream(zip->zstdstream);
+		zip->zstdstream_valid = 0;
 	}
 
 	to_consume = in.pos;
@@ -66853,15 +68569,13 @@ static int
 zip_read_data_deflate(struct archive_read *a, const void **buff,
     size_t *size, int64_t *offset)
 {
-	struct zip *zip;
-	ssize_t bytes_avail, to_consume = 0;
+	struct zip *zip = a->format->data;
+	ssize_t bytes_avail, max_in, to_consume = 0;
 	const void *compressed_buff;
 	const void *sp;
 	int r;
 
 	(void)offset;
-
-	zip = (struct zip *)(a->format->data);
 
 	if (zip->uncompressed_buffer == NULL) {
 		zip->uncompressed_buffer_size = 256 * 1024;
@@ -66891,6 +68605,13 @@ zip_read_data_deflate(struct archive_read *a, const void **buff,
 
 	zip_read_decrypt(zip, compressed_buff, bytes_avail,
 					 &compressed_buff, &bytes_avail, &sp);
+
+	if (UINT_MAX >= SSIZE_MAX)
+		max_in = SSIZE_MAX;
+	else
+		max_in = UINT_MAX;
+	if (bytes_avail > max_in)
+		bytes_avail = max_in;
 
 	zip->stream.next_in = (Bytef *)(uintptr_t)(const void *)compressed_buff;
 	zip->stream.avail_in = (uInt)bytes_avail;
@@ -66941,7 +68662,7 @@ zip_read_data_deflate(struct archive_read *a, const void **buff,
 static int
 read_decryption_header(struct archive_read *a)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	const char *p;
 	unsigned int remaining_size;
 	unsigned int ts;
@@ -67108,7 +68829,7 @@ nomem:
 static int
 zip_alloc_decryption_buffer(struct archive_read *a)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	size_t bs = 256 * 1024;
 
 	if (zip->decrypted_buffer == NULL) {
@@ -67127,7 +68848,7 @@ zip_alloc_decryption_buffer(struct archive_read *a)
 static int
 init_traditional_PKWARE_decryption(struct archive_read *a)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	const void *p;
 	int retry;
 	int r;
@@ -67192,7 +68913,7 @@ init_traditional_PKWARE_decryption(struct archive_read *a)
 static int
 init_WinZip_AES_decryption(struct archive_read *a)
 {
-	struct zip *zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 	const void *p;
 	const uint8_t *pv;
 	size_t key_len, salt_len;
@@ -67285,8 +69006,8 @@ static int
 archive_read_format_zip_read_data(struct archive_read *a,
     const void **buff, size_t *size, int64_t *offset)
 {
+	struct zip *zip = a->format->data;
 	int r;
-	struct zip *zip = (struct zip *)(a->format->data);
 
 	if (zip->has_encrypted_entries ==
 			ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW) {
@@ -67361,22 +69082,48 @@ archive_read_format_zip_read_data(struct archive_read *a,
 	}
 	if (r != ARCHIVE_OK)
 		return (r);
+
+	if (*size > 0 && zip_entry_size_is_set(zip->entry) &&
+	    zip->entry_uncompressed_bytes_read > zip->entry->uncompressed_size) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "ZIP uncompressed data is larger than the declared "
+		    "entry size (read at least %jd, expected %jd)",
+		    (intmax_t)zip->entry_uncompressed_bytes_read,
+		    (intmax_t)zip->entry->uncompressed_size);
+		return (ARCHIVE_FAILED);
+	}
+
 	if (*size > 0) {
 		zip->computed_crc32 = zip->crc32func(zip->computed_crc32, *buff,
 						     (unsigned)*size);
 	}
 
 	if (zip->end_of_entry) {
+		int64_t local_uncompressed_size = -1;
+
+		if ((zip->entry->zip_flags & ZIP_LENGTH_AT_END) &&
+		    zip_entry_size_is_set(zip->entry))
+			local_uncompressed_size = zip->entry->uncompressed_size;
 		consume_end_of_file_marker(a, zip);
+
+		if (local_uncompressed_size >= 0 &&
+		    local_uncompressed_size != zip->entry_uncompressed_bytes_read) {
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "ZIP uncompressed data is wrong size "
+			    "(read %jd, expected %jd from local header)",
+			    (intmax_t)zip->entry_uncompressed_bytes_read,
+			    (intmax_t)local_uncompressed_size);
+			return (ARCHIVE_FAILED);
+		}
 
 		if ((!zip->hctx_valid ||
 		      zip->entry->aes_extra.vendor != AES_VENDOR_AE_2) &&
 		   zip->entry->crc32 != zip->computed_crc32
 		    && !zip->ignore_crc32) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
-			    "ZIP bad CRC: 0x%lx should be 0x%lx",
-			    (unsigned long)zip->computed_crc32,
-			    (unsigned long)zip->entry->crc32);
+			    "ZIP bad CRC: 0x%x should be 0x%x",
+			    zip->computed_crc32,
+			    zip->entry->crc32);
 			return (ARCHIVE_FAILED);
 		}
 
@@ -67389,9 +69136,8 @@ archive_read_format_zip_read_data(struct archive_read *a,
 			    (intmax_t)zip->entry->compressed_size);
 			return (ARCHIVE_FAILED);
 		}
-
-		if ((zip->entry->uncompressed_size & UINT32_MAX)
-		    != (zip->entry_uncompressed_bytes_read & UINT32_MAX)) {
+		if (zip->entry->uncompressed_size !=
+		    zip->entry_uncompressed_bytes_read) {
 			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
 			    "ZIP uncompressed data is wrong size "
 			    "(read %jd, expected %jd)",
@@ -67407,10 +69153,8 @@ archive_read_format_zip_read_data(struct archive_read *a,
 static int
 archive_read_format_zip_cleanup(struct archive_read *a)
 {
-	struct zip *zip;
+	struct zip *zip = a->format->data;
 	struct zip_entry *zip_entry, *next_zip_entry;
-
-	zip = (struct zip *)(a->format->data);
 
 #ifdef HAVE_ZLIB_H
 	if (zip->stream_valid)
@@ -67459,7 +69203,7 @@ archive_read_format_zip_cleanup(struct archive_read *a)
 	free(zip->v_data);
 	archive_string_free(&zip->format_name);
 	free(zip);
-	(a->format->data) = NULL;
+	a->format->data = NULL;
 	return (ARCHIVE_OK);
 }
 
@@ -67467,7 +69211,7 @@ static int
 archive_read_format_zip_has_encrypted_entries(struct archive_read *_a)
 {
 	if (_a && _a->format) {
-		struct zip * zip = (struct zip *)_a->format->data;
+		struct zip *zip = _a->format->data;
 		if (zip) {
 			return zip->has_encrypted_entries;
 		}
@@ -67479,10 +69223,9 @@ static int
 archive_read_format_zip_options(struct archive_read *a,
     const char *key, const char *val)
 {
-	struct zip *zip;
+	struct zip *zip = a->format->data;
 	int ret = ARCHIVE_FAILED;
 
-	zip = (struct zip *)(a->format->data);
 	if (strcmp(key, "compat-2x")  == 0) {
 
 		zip->init_default_conversion = (val != NULL) ? 1 : 0;
@@ -67542,20 +69285,20 @@ archive_read_support_format_zip_capabilities_streamable(struct archive_read * a)
 static int
 archive_read_format_zip_streamable_bid(struct archive_read *a, int best_bid)
 {
-	const char *p;
+	const char *h;
 
 	(void)best_bid;
 
-	if ((p = __archive_read_ahead(a, 4, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, 4, NULL)) == NULL)
 		return (-1);
 
-	if (p[0] == 'P' && p[1] == 'K') {
-		if ((p[2] == '\001' && p[3] == '\002')
-		    || (p[2] == '\003' && p[3] == '\004')
-		    || (p[2] == '\005' && p[3] == '\006')
-		    || (p[2] == '\006' && p[3] == '\006')
-		    || (p[2] == '\007' && p[3] == '\010')
-		    || (p[2] == '0' && p[3] == '0'))
+	if (h[0] == 'P' && h[1] == 'K') {
+		if ((h[2] == '\001' && h[3] == '\002')
+		    || (h[2] == '\003' && h[3] == '\004')
+		    || (h[2] == '\005' && h[3] == '\006')
+		    || (h[2] == '\006' && h[3] == '\006')
+		    || (h[2] == '\007' && h[3] == '\010')
+		    || (h[2] == '0' && h[3] == '0'))
 			return (29);
 	}
 
@@ -67566,13 +69309,11 @@ static int
 archive_read_format_zip_streamable_read_header(struct archive_read *a,
     struct archive_entry *entry)
 {
-	struct zip *zip;
+	struct zip *zip = a->format->data;
 
 	a->archive.archive_format = ARCHIVE_FORMAT_ZIP;
 	if (a->archive.archive_format_name == NULL)
 		a->archive.archive_format_name = "ZIP";
-
-	zip = (struct zip *)(a->format->data);
 
 	if (zip->has_encrypted_entries ==
 			ARCHIVE_READ_FORMAT_ENCRYPTION_DONT_KNOW)
@@ -67604,8 +69345,12 @@ archive_read_format_zip_streamable_read_header(struct archive_read *a,
 		ssize_t bytes;
 
 		p = __archive_read_ahead(a, 4, &bytes);
-		if (p == NULL)
+		if (p == NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated ZIP file header");
 			return (ARCHIVE_FATAL);
+		}
 		end = p + bytes;
 
 		while (p + 4 <= end) {
@@ -67635,10 +69380,9 @@ archive_read_format_zip_streamable_read_header(struct archive_read *a,
 static int
 archive_read_format_zip_read_data_skip_streamable(struct archive_read *a)
 {
-	struct zip *zip;
+	struct zip *zip = a->format->data;
 	int64_t bytes_skipped;
 
-	zip = (struct zip *)(a->format->data);
 	bytes_skipped = __archive_read_consume(a, zip->unconsumed);
 	zip->unconsumed = 0;
 	if (bytes_skipped < 0)
@@ -67647,8 +69391,7 @@ archive_read_format_zip_read_data_skip_streamable(struct archive_read *a)
 	if (zip->end_of_entry)
 		return (ARCHIVE_OK);
 
-	if (0 == (zip->entry->zip_flags & ZIP_LENGTH_AT_END)
-	    || zip->entry->compressed_size > 0) {
+	if (0 == (zip->entry->zip_flags & ZIP_LENGTH_AT_END)) {
 
 		bytes_skipped = __archive_read_consume(a,
 					zip->entry_bytes_remaining);
@@ -67657,66 +69400,19 @@ archive_read_format_zip_read_data_skip_streamable(struct archive_read *a)
 		return (ARCHIVE_OK);
 	}
 
-	if (zip->init_decryption) {
+	while (!zip->end_of_entry) {
+		int64_t offset = 0;
+		const void *buff = NULL;
+		size_t size = 0;
 		int r;
 
-		zip->has_encrypted_entries = 1;
-		if (zip->entry->zip_flags & ZIP_STRONG_ENCRYPTED)
-			r = read_decryption_header(a);
-		else if (zip->entry->compression == WINZIP_AES_ENCRYPTION)
-			r = init_WinZip_AES_decryption(a);
-		else
-			r = init_traditional_PKWARE_decryption(a);
+		r = archive_read_format_zip_read_data(a, &buff, &size, &offset);
+		if (r == ARCHIVE_EOF)
+			return (ARCHIVE_OK);
 		if (r != ARCHIVE_OK)
 			return (r);
-		zip->init_decryption = 0;
 	}
-
-	switch (zip->entry->compression) {
-#ifdef HAVE_ZLIB_H
-	case 8:
-		while (!zip->end_of_entry) {
-			int64_t offset = 0;
-			const void *buff = NULL;
-			size_t size = 0;
-			int r;
-			r =  zip_read_data_deflate(a, &buff, &size, &offset);
-			if (r != ARCHIVE_OK)
-				return (r);
-		}
-		return ARCHIVE_OK;
-#endif
-	default:
-
-		for (;;) {
-			const char *p, *buff;
-			ssize_t bytes_avail;
-			buff = __archive_read_ahead(a, 16, &bytes_avail);
-			if (bytes_avail < 16) {
-				archive_set_error(&a->archive,
-				    ARCHIVE_ERRNO_FILE_FORMAT,
-				    "Truncated ZIP file data");
-				return (ARCHIVE_FATAL);
-			}
-			p = buff;
-			while (p <= buff + bytes_avail - 16) {
-				if (p[3] == 'P') { p += 3; }
-				else if (p[3] == 'K') { p += 2; }
-				else if (p[3] == '\007') { p += 1; }
-				else if (p[3] == '\010' && p[2] == '\007'
-				    && p[1] == 'K' && p[0] == 'P') {
-					if (zip->entry->flags & LA_USED_ZIP64)
-						__archive_read_consume(a,
-						    p - buff + 24);
-					else
-						__archive_read_consume(a,
-						    p - buff + 16);
-					return ARCHIVE_OK;
-				} else { p += 4; }
-			}
-			__archive_read_consume(a, p - buff);
-		}
-	}
+	return (ARCHIVE_OK);
 }
 
 int
@@ -67731,8 +69427,7 @@ archive_read_support_format_zip_streamable(struct archive *_a)
 
 	zip = calloc(1, sizeof(*zip));
 	if (zip == NULL) {
-		archive_set_error(&a->archive, ENOMEM,
-		    "Can't allocate zip data");
+		archive_set_error(_a, ENOMEM, "Can't allocate zip data");
 		return (ARCHIVE_FATAL);
 	}
 
@@ -67756,7 +69451,7 @@ archive_read_support_format_zip_streamable(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(zip);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 static int
@@ -67796,25 +69491,37 @@ read_eocd(struct zip *zip, const char *p, int64_t current_offset)
 }
 
 static int
-read_zip64_eocd(struct archive_read *a, struct zip *zip, const char *p)
+read_zip64_eocd(struct archive_read *a, struct zip *zip, const char *p,
+    int64_t locator_offset)
 {
-	int64_t eocd64_offset;
-	int64_t eocd64_size;
+	uint64_t eocd64_offset, eocd64_size, eocd64_end;
+	uint64_t cd_size, cd_offset, cd_end;
 
 	if (archive_le32dec(p + 4) != 0)
 		return 0;
 
 	if (archive_le32dec(p + 16) != 1)
 		return 0;
+	if (locator_offset < 0)
+		return 0;
 
 	eocd64_offset = archive_le64dec(p + 8);
-	if (__archive_read_seek(a, eocd64_offset, SEEK_SET) < 0)
+	if (eocd64_offset > INT64_MAX
+	    || eocd64_offset > (uint64_t)locator_offset)
+		return 0;
+	if (__archive_read_seek(a, (int64_t)eocd64_offset, SEEK_SET) < 0)
 		return 0;
 	if ((p = __archive_read_ahead(a, 56, NULL)) == NULL)
 		return 0;
 
-	eocd64_size = archive_le64dec(p + 4) + 12;
-	if (eocd64_size < 56 || eocd64_size > 16384)
+	if (memcmp(p, "PK\006\006", 4) != 0)
+		return 0;
+
+	if (archive_ckd_add_u64(&eocd64_size, archive_le64dec(p + 4), 12)
+	    || eocd64_size < 56 || eocd64_size > 16384)
+		return 0;
+	if (archive_ckd_add_u64(&eocd64_end, eocd64_offset, eocd64_size)
+	    || eocd64_end > (uint64_t)locator_offset)
 		return 0;
 	if ((p = __archive_read_ahead(a, (size_t)eocd64_size, NULL)) == NULL)
 		return 0;
@@ -67827,7 +69534,16 @@ read_zip64_eocd(struct archive_read *a, struct zip *zip, const char *p)
 	if (archive_le64dec(p + 24) != archive_le64dec(p + 32))
 		return 0;
 
-	zip->central_directory_offset = archive_le64dec(p + 48);
+	cd_size = archive_le64dec(p + 40);
+	cd_offset = archive_le64dec(p + 48);
+	if (cd_size > INT64_MAX || cd_offset > INT64_MAX)
+		return 0;
+
+	if (archive_ckd_add_u64(&cd_end, cd_offset, cd_size)
+	    || cd_end > eocd64_offset)
+		return 0;
+
+	zip->central_directory_offset = (int64_t)cd_offset;
 
 	zip->central_directory_offset_adjusted = zip->central_directory_offset;
 
@@ -67837,9 +69553,9 @@ read_zip64_eocd(struct archive_read *a, struct zip *zip, const char *p)
 static int
 archive_read_format_zip_seekable_bid(struct archive_read *a, int best_bid)
 {
-	struct zip *zip = (struct zip *)a->format->data;
+	struct zip *zip = a->format->data;
 	int64_t file_size, current_offset;
-	const char *p;
+	const char *h;
 	int i, tail;
 
 	if (best_bid > 32)
@@ -67853,18 +69569,19 @@ archive_read_format_zip_seekable_bid(struct archive_read *a, int best_bid)
 	current_offset = __archive_read_seek(a, -tail, SEEK_END);
 	if (current_offset < 0)
 		return 0;
-	if ((p = __archive_read_ahead(a, (size_t)tail, NULL)) == NULL)
+	if ((h = __archive_read_ahead(a, (size_t)tail, NULL)) == NULL)
 		return 0;
 
-	for (i = tail - 22; i > 0;) {
-		switch (p[i]) {
+	for (i = tail - 22; i >= 0;) {
+		switch (h[i]) {
 		case 'P':
-			if (memcmp(p + i, "PK\005\006", 4) == 0) {
-				int ret = read_eocd(zip, p + i,
+			if (memcmp(h + i, "PK\005\006", 4) == 0) {
+				int ret = read_eocd(zip, h + i,
 				    current_offset + i);
 
-				if (i >= 20 && memcmp(p + i - 20, "PK\006\007", 4) == 0) {
-					int ret_zip64 = read_zip64_eocd(a, zip, p + i - 20);
+				if (i >= 20 && memcmp(h + i - 20, "PK\006\007", 4) == 0) {
+					int ret_zip64 = read_zip64_eocd(a, zip, h + i - 20,
+					    current_offset + i - 20);
 					if (ret_zip64 > ret)
 						ret = ret_zip64;
 				}
@@ -67985,8 +69702,12 @@ slurp_central_directory(struct archive_read *a, struct archive_entry* entry,
 
 	found = 0;
 	while (!found) {
-		if ((p = __archive_read_ahead(a, 20, &bytes_avail)) == NULL)
+		if ((p = __archive_read_ahead(a, 20, &bytes_avail)) == NULL) {
+			archive_set_error(&a->archive,
+			    ARCHIVE_ERRNO_FILE_FORMAT,
+			    "Truncated ZIP central directory");
 			return ARCHIVE_FATAL;
+		}
 		for (found = 0, i = 0; !found && i < bytes_avail - 4;) {
 			switch (p[i + 3]) {
 			case 'P': i += 3; break;
@@ -68021,7 +69742,6 @@ slurp_central_directory(struct archive_read *a, struct archive_entry* entry,
 	__archive_rb_tree_init(&zip->tree, &rb_ops);
 	__archive_rb_tree_init(&zip->tree_rsrc, &rb_rsrc_ops);
 
-	zip->central_directory_entries_total = 0;
 	while (1) {
 		struct zip_entry *zip_entry;
 		size_t filename_length, extra_length, comment_length;
@@ -68050,7 +69770,6 @@ slurp_central_directory(struct archive_read *a, struct archive_entry* entry,
 		zip_entry->next = zip->zip_entries;
 		zip_entry->flags |= LA_FROM_CENTRAL_DIRECTORY;
 		zip->zip_entries = zip_entry;
-		zip->central_directory_entries_total++;
 
 		zip_entry->system = p[5];
 
@@ -68060,7 +69779,7 @@ slurp_central_directory(struct archive_read *a, struct archive_entry* entry,
 			zip->has_encrypted_entries = 1;
 		}
 		zip_entry->compression = (char)archive_le16dec(p + 10);
-		zip_entry->mtime = dos_to_unix(archive_le32dec(p + 12));
+		zip_entry->mtime = __archive_dos_to_unix(archive_le32dec(p + 12));
 		zip_entry->crc32 = archive_le32dec(p + 16);
 		if (zip_entry->zip_flags & ZIP_LENGTH_AT_END)
 			zip_entry->decdat = p[13];
@@ -68116,10 +69835,12 @@ slurp_central_directory(struct archive_read *a, struct archive_entry* entry,
 			r = rsrc_basename(name, filename_length);
 			if (filename_length >= 9 &&
 			    strncmp("__MACOSX/", name, 9) == 0) {
+				const char *name_end;
+
+				name_end = name + filename_length;
 
 				if (name[filename_length-1] != '/' &&
-				    (r - name < 3 || r[0] != '.' ||
-				     r[1] != '_')) {
+				    (name_end - r < 2 || r[0] != '.' || r[1] != '_')) {
 					__archive_rb_tree_insert_node(
 					    &zip->tree, &zip_entry->node);
 
@@ -68188,7 +69909,7 @@ static int
 zip_read_mac_metadata(struct archive_read *a, struct archive_entry *entry,
     struct zip_entry *rsrc)
 {
-	struct zip *zip = (struct zip *)a->format->data;
+	struct zip *zip = a->format->data;
 	unsigned char *metadata, *mp;
 	int64_t offset = archive_filter_bytes(&a->archive, 0);
 	size_t remaining_bytes, metadata_bytes;
@@ -68338,7 +70059,7 @@ static int
 archive_read_format_zip_seekable_read_header(struct archive_read *a,
 	struct archive_entry *entry)
 {
-	struct zip *zip = (struct zip *)a->format->data;
+	struct zip *zip = a->format->data;
 	struct zip_entry *rsrc;
 	int64_t offset;
 	int r, ret = ARCHIVE_OK;
@@ -68403,8 +70124,7 @@ archive_read_format_zip_seekable_read_header(struct archive_read *a,
 static int
 archive_read_format_zip_read_data_skip_seekable(struct archive_read *a)
 {
-	struct zip *zip;
-	zip = (struct zip *)(a->format->data);
+	struct zip *zip = a->format->data;
 
 	zip->unconsumed = 0;
 	return (ARCHIVE_OK);
@@ -68450,7 +70170,7 @@ archive_read_support_format_zip_seekable(struct archive *_a)
 
 	if (r != ARCHIVE_OK)
 		free(zip);
-	return (ARCHIVE_OK);
+	return (r);
 }
 
 #undef compression_name
@@ -68907,11 +70627,11 @@ struct archive_xxhash __archive_xxhash = {
 
 #include "archive.h"
 
-#if defined(_WIN32) && !defined(__CYGWIN__)
+#if defined(_WIN32) && !defined(__CYGWIN__) || defined(__wasi__)
 int
 archive_read_disk_set_standard_lookup(struct archive *a)
 {
-	archive_set_error(a, -1, "Standard lookups not available on Windows");
+	archive_set_error(a, -1, "Standard lookups not available on this platform");
 	return (ARCHIVE_FATAL);
 }
 #else
@@ -69049,7 +70769,8 @@ lookup_uname_helper(struct name_cache *cache, id_t id)
 		if (r != ERANGE)
 			break;
 
-		nbuff_size = cache->buff_size * 2;
+		if (archive_ckd_mul_size(&nbuff_size, cache->buff_size, 2))
+			break;
 		nbuff = realloc(cache->buff, nbuff_size);
 		if (nbuff == NULL)
 			break;
@@ -69114,7 +70835,8 @@ lookup_gname_helper(struct name_cache *cache, id_t id)
 		if (r != ERANGE)
 			break;
 
-		nbuff_size = cache->buff_size * 2;
+		if (archive_ckd_mul_size(&nbuff_size, cache->buff_size, 2))
+			break;
 		nbuff = realloc(cache->buff, nbuff_size);
 		if (nbuff == NULL)
 			break;
@@ -69320,6 +71042,8 @@ struct tree {
 	size_t			 dirname_length;
 
 	int	 depth;
+
+	int	 rootwild;
 
 	BY_HANDLE_FILE_INFORMATION	lst;
 	BY_HANDLE_FILE_INFORMATION	st;
@@ -69671,6 +71395,10 @@ archive_read_disk_new(void)
 	a->archive.state = ARCHIVE_STATE_NEW;
 	a->archive.vtable = &archive_read_disk_vtable;
 	a->entry = archive_entry_new2(&a->archive);
+	if (a->entry == NULL) {
+		free(a);
+		return (NULL);
+	}
 	a->lookup_uname = trivial_lookup_uname;
 	a->lookup_gname = trivial_lookup_gname;
 	a->flags = ARCHIVE_READDISK_MAC_COPYFILE;
@@ -70032,7 +71760,19 @@ next_entry(struct archive_read_disk *a, struct tree *t,
 		case 0:
 			return (ARCHIVE_EOF);
 		case TREE_POSTDESCENT:
+			if (t->depth == 1 && t->rootwild && t->symlink_mode == 'H') {
+
+				t->symlink_mode = 'P';
+				a->follow_symlinks = 0;
+			}
+			break;
 		case TREE_POSTASCENT:
+			if (t->depth == 0 && t->rootwild && t->initial_symlink_mode == 'H') {
+
+				t->symlink_mode = t->initial_symlink_mode;
+
+				a->follow_symlinks = 1;
+			}
 			break;
 		case TREE_REGULAR:
 			lst = tree_current_lstat(t);
@@ -70066,7 +71806,10 @@ next_entry(struct archive_read_disk *a, struct tree *t,
 	switch(t->symlink_mode) {
 	case 'H':
 
-		t->symlink_mode = 'P';
+		if (!t->rootwild) {
+
+			t->symlink_mode = 'P';
+		}
 
 	case 'L':
 
@@ -70761,6 +72504,7 @@ tree_reopen(struct tree *t, const wchar_t *path, int restore_time)
 	t->full_path_dir_length = 0;
 	t->dirname_length = 0;
 	t->depth = 0;
+	t->rootwild = 0;
 	t->descend = 0;
 	t->current = NULL;
 	t->d = INVALID_HANDLE_VALUE;
@@ -70809,6 +72553,7 @@ tree_reopen(struct tree *t, const wchar_t *path, int restore_time)
 			t->full_path.length = wcslen(t->full_path.s);
 			t->full_path_dir_length = archive_strlen(&t->full_path);
 		}
+		t->rootwild = 1;
 	}
 	tree_push(t, base, t->full_path.s, 0, 0, 0, NULL);
 	archive_wstring_free(&ws);
@@ -71029,11 +72774,11 @@ entry_copy_bhfi(struct archive_entry *entry, const wchar_t *path,
 	uint32_t nsecs;
 	mode_t mode;
 
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftLastAccessTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftLastAccessTime), &secs, &nsecs);
 	archive_entry_set_atime(entry, secs, nsecs);
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftLastWriteTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftLastWriteTime), &secs, &nsecs);
 	archive_entry_set_mtime(entry, secs, nsecs);
-	ntfs_to_unix(FILETIME_to_ntfs(&bhfi->ftCreationTime), &secs, &nsecs);
+	__archive_ntfs_to_unix(__archive_FILETIME_to_ntfs(&bhfi->ftCreationTime), &secs, &nsecs);
 	archive_entry_set_birthtime(entry, secs, nsecs);
 	archive_entry_set_ctime(entry, secs, nsecs);
 	archive_entry_set_dev(entry, bhfi_dev(bhfi));
@@ -71465,7 +73210,12 @@ setup_sparse_from_disk(struct archive_read_disk *a,
 			    (DWORD)outranges_size, &retbytes, NULL);
 			if (ret == 0 && GetLastError() == ERROR_MORE_DATA) {
 				free(outranges);
-				outranges_size *= 2;
+				if (archive_ckd_mul_size(&outranges_size, outranges_size, 2)) {
+					archive_set_error(&a->archive, ENOMEM,
+					    "Couldn't allocate memory");
+					exit_sts = ARCHIVE_FATAL;
+					goto exit_setup_sparse;
+				}
 				outranges = (FILE_ALLOCATED_RANGE_BUFFER *)
 				    malloc(outranges_size);
 				if (outranges == NULL) {
@@ -72162,7 +73912,7 @@ Convert(time_t Month, time_t Day, time_t Year,
 	for (i = 0; i < Month; i++)
 		Julian += DaysInMonth[i];
 	for (i = EPOCH; i < Year; i++)
-		Julian += 365 + (i % 4 == 0);
+		Julian += 365 + (i % 4 == 0 && (i % 100 != 0 || i % 400 == 0));
 	Julian *= DAY;
 	Julian += Timezone;
 	Julian += Hours * HOUR + Minutes * MINUTE + Seconds;
@@ -72594,7 +74344,7 @@ load_WaitForInputIdle(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context) {
 	(void)Parameter;
 
 	*Context = (user32 != NULL) ?
-	    (PVOID)GetProcAddress(user32, "WaitForInputIdle") : failing_wait;
+	    (PVOID)GetProcAddress(user32, "WaitForInputIdle") : (PVOID)failing_wait;
 
 	return TRUE;
 }
