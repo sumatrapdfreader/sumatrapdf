@@ -12,8 +12,10 @@ import {
   launchControlled,
   ngInput,
   ngKey,
+  pressKey,
   sendCommand,
   sendCommandSync,
+  waitForContextMenu,
   waitFindOpen,
 } from "./win-automation.ts";
 import {
@@ -27,7 +29,10 @@ import {
   getControlText,
   getCursorPos,
   getDpiForWindow,
+  getMenuItemCount,
+  getMenuItemId,
   getParentWindow,
+  getPopupMenuHandle,
   getWindowLong,
   getWindowPid,
   getWindowRect,
@@ -42,6 +47,8 @@ import {
   sleep,
   VK_ESCAPE,
   VK_RETURN,
+  VK_RIGHT,
+  WM_CONTEXTMENU,
   WM_KEYDOWN,
   WM_MOUSEMOVE,
 } from "./winapi.ts";
@@ -187,6 +194,7 @@ async function checkSwitch(from: string, to: string) {
       await sleep(300);
       await checkFindBar(app, lang === "ar");
       await checkScrollbar(app, lang === "ar");
+      if (!USE_NG) checkPageAlignment(app, lang === "ar");
     }
   } finally {
     await close(app);
@@ -303,6 +311,44 @@ function checkPageSpacing(app: App) {
   }
 }
 
+// A single digit should sit next to the total, including after a language
+// switch. ES_RIGHT alone doesn't tell us where Windows draws it (#6806).
+function checkPageAlignment(app: App, rtl: boolean) {
+  const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
+  const edit = edits(tb).find((h) => isWindowVisible(h));
+  assert(edit, "page number edit missing");
+  const box = getWindowRect(edit);
+  const EM_POSFROMCHAR = 0x00d6;
+  const x = Number(sendMessage(edit, EM_POSFROMCHAR, 0, 0)) & 0xffff;
+  assert.equal(x < (box.right - box.left) / 2, rtl, `page number starts at ${x} in ${JSON.stringify(box)}`);
+  return edit;
+}
+
+async function checkPageReadingOrder(app: App, rtl: boolean) {
+  const edit = checkPageAlignment(app, rtl);
+  const MN_SELECTITEM = 0x01e5;
+  const EM_SETSEL = 0x00b1;
+  const EM_GETSEL = 0x00b0;
+  for (const readingRtl of [!rtl, rtl]) {
+    postMessage(edit, WM_CONTEXTMENU, edit, -1);
+    const popup = await waitForContextMenu(2000, app.proc.pid);
+    assert(popup, "page number context menu missing");
+    const menu = getPopupMenuHandle(popup);
+    // The Windows edit control's reading-order command, independent of OS language.
+    const pos = Array.from({ length: getMenuItemCount(menu) }, (_, i) => i).find(
+      (i) => getMenuItemId(menu, i) === 0x8000,
+    );
+    assert(pos !== undefined, "reading-order command missing");
+    postMessage(popup, MN_SELECTITEM, pos, 0);
+    await pressKey(popup, VK_RETURN);
+    checkPageAlignment(app, rtl);
+    const start = readingRtl ? 1 : 0;
+    sendMessage(edit, EM_SETSEL, start, start);
+    sendMessage(edit, WM_KEYDOWN, VK_RIGHT, 0);
+    assert.equal(Number(sendMessage(edit, EM_GETSEL, 0, 0)) & 0xffff, 1 - start, "caret direction");
+  }
+}
+
 async function checkViewPopup(app: App) {
   const tb = findChildWindow(app.frame, "SUMATRA_VIRT_TOOLBAR");
   const raw = String((await app.client.request(ControlCommand.TestToolbarButtons, []))[1]);
@@ -361,6 +407,7 @@ async function checkDialog(lang: string) {
       const origin = clientToScreen(canvas, 0, 0);
       assert.equal(origin.x > getWindowRect(canvas).left, lang === "ar", "native scrollbar is on the wrong side");
       checkPageSpacing(app);
+      await checkPageReadingOrder(app, lang === "ar");
       await checkViewPopup(app);
     }
     for (const cmd of ["CmdOptions", "CmdCustomizeToolbar"]) {

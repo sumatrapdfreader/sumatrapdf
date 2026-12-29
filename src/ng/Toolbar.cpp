@@ -1358,7 +1358,7 @@ static void AddPageInfo(MainWindow* win, gp::Ctx* cx, gp::El* row) {
         gp::El* e = EditStyle(cx,
                               gpc::Input::New(cx, id, st)
                                   ->WithSize(gp::UiSize::Small)
-                                  ->Align(gpc::InputAlign::Right)
+                                  ->Align(isRtl ? gpc::InputAlign::Left : gpc::InputAlign::Right)
                                   ->W(editDx)
                                   ->IntoEl(),
                               st, EditLook::Frame);

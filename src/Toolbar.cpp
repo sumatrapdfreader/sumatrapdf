@@ -121,13 +121,19 @@ struct ToolbarPageTotal : VirtText {
         }
         Rect r = ctx.content;
         Color color = GetColor(kColText);
+        // The logical total stays next to the edit. Anchor the physical page
+        // count at the opposite edge so changing digits don't move the toolbar.
         if (prefixLen > 0) {
-            ctx.gfx->DrawText(Str(s.s, prefixLen), {r.x, r.y, prefixDx, r.dy}, gfxTextLeft, font, color);
+            int x = isRtl ? r.x + r.dx - prefixDx : r.x;
+            u32 flags = isRtl ? gfxTextRight | gfxTextRtl : gfxTextLeft;
+            ctx.gfx->DrawText(Str(s.s, prefixLen), {x, r.y, prefixDx, r.dy}, flags, font, color);
+            if (!isRtl) {
+                r.x += prefixDx;
+            }
+            r.dx -= prefixDx;
         }
-        r.x += prefixDx;
-        r.dx -= prefixDx;
-        // Keep the suffix at the right edge so the current page is right-aligned.
-        ctx.gfx->DrawText(Str(s.s + prefixLen, len(s) - prefixLen), r, gfxTextRight, font, color);
+        u32 flags = isRtl ? gfxTextLeft | gfxTextRtl : gfxTextRight;
+        ctx.gfx->DrawText(Str(s.s + prefixLen, len(s) - prefixLen), r, flags, font, color);
     }
 };
 
@@ -3158,27 +3164,50 @@ static void OnLocationEditChar(MainWindow* win, Edit::CharEvent* ev) {
     }
 }
 
-static int PageEditPadR() {
-    return UiEdgeDx() + DpiScale(4);
+// The edit's "Right to left Reading order" command changes alignment too.
+// Keep the number next to the total while Windows controls caret direction.
+static LRESULT CALLBACK WndProcLocationEdit(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_STYLECHANGING) {
+        auto* style = (STYLESTRUCT*)lp;
+        if ((int)wp == GWL_EXSTYLE) {
+            style->styleNew &= ~WS_EX_RIGHT;
+        } else if ((int)wp == GWL_STYLE) {
+            style->styleNew &= ~ES_RIGHT;
+            if (!IsUIRtl()) {
+                style->styleNew |= ES_RIGHT;
+            }
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
 static Edit* ToolbarCreateLocationEdit(MainWindow* win, PlatformFont* font, int iconDy) {
+    bool rtl = IsUIRtl();
     Edit::CreateArgs args;
     args.parent = win->hwndToolbar;
     args.font = font;
-    args.isRtl = IsUIRtl();
     args.withFrame = true;
     args.numbersOnly = true;
-    args.alignRight = true;
+    args.alignRight = !rtl;
     args.selectAllOnFocus = true;
     // the box is as tall as the icons, so without this the digits would sit at
     // its top instead of on the same line as "Page:" and "/ N"
     args.centerTextVert = true;
     args.marginLeft = UiEdgeDx();
-    args.marginRight = PageEditPadR();
+    args.marginRight = args.marginLeft + DpiScale(4);
+    if (rtl) {
+        std::swap(args.marginLeft, args.marginRight);
+    }
     auto* e = new Edit();
     e->SetColors(TbTextColor(), ThemeWindowControlBackgroundColor());
     e->Create(args);
+    SetWindowSubclass(e->hwnd, WndProcLocationEdit, NextSubclassId(), 0);
+    if (rtl) {
+        // Windows can set both alignment styles when enabling RTL reading (#6806).
+        HwndSetWindowExStyle(e->hwnd, WS_EX_RTLREADING, true);
+        HwndSetWindowExStyle(e->hwnd, WS_EX_RIGHT, false);
+        HwndSetWindowStyle(e->hwnd, ES_RIGHT, false);
+    }
     // #5949: fixed width, or the box would resize to every page label while
     // scrolling a document with named pages, shifting the icons next to it.
     // ideal == max pins GetIdealSize() to this width
