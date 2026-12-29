@@ -199,7 +199,6 @@ export async function testit(): Promise<void> {
   try {
     await client.waitForRenderIdle();
     await client.setNotificationsEnabled(false);
-    await client.request(ControlCommand.TestInvokeCommand, ["CmdToggleEditPDF"]);
     await client.request(ControlCommand.TestInvokeCommand, ["CmdFindAnnotation"]);
     const s = await waitFor(client, "the Annotations window never opened", (st) => st.visible && st.nAll >= 0);
     if (s.nAll !== 2) {
@@ -223,6 +222,9 @@ export async function testit(): Promise<void> {
     await menu.pick(2);
     await waitFor(client, "Delete Annotation did not delete", (st) => st.nAll === 1);
 
+    // The explicit Edit command can enter Edit PDF from a browsing session (#6807).
+    const before = String((await client.request(ControlCommand.TestMarkupAnnots, []))[1]);
+    if (!before.includes("editToolbar=0")) throw new Error(`issue-6365: already in Edit PDF\n${before}`);
     await menu.open();
     await menu.pick(1);
     const deadline = Date.now() + 3000 * SLOW_BUILD_FACTOR;

@@ -13526,8 +13526,6 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdFindAnnotation:
-            // the list belongs with the annotation tools, so bring those up too
-            EnablePdfAnnotationsToolbar(win);
             ToggleFloatingAnnotList(win);
             break;
 

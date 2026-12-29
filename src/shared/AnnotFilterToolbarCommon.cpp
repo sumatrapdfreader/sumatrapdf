@@ -67,10 +67,9 @@ Annotation* VisibleAnnotAt(AnnotFilterToolbarBase* f, int idx) {
 }
 
 // right-click on a row: the same copy / edit / delete as on the page (#6365).
-// Edit needs the annotation toolbar, which only Edit PDF mode shows.
-void AnnotListMenuItems(MainWindow* win, Annotation* annot, int nSel, Vec<AnnotListMenuItem>& out) {
+void AnnotListMenuItems(Annotation* annot, int nSel, Vec<AnnotListMenuItem>& out) {
     VecReset(out);
-    if (!win || !annot) {
+    if (!annot) {
         return;
     }
     AnnotListMenuItem copy;
@@ -80,7 +79,7 @@ void AnnotListMenuItems(MainWindow* win, Annotation* annot, int nSel, Vec<AnnotL
     VecAppend(out, copy);
 
     AnnotationType type = Type(annot);
-    if (nSel == 1 && type != AnnotationType::Widget && win->pdfAnnotationsToolbarEnabled) {
+    if (nSel == 1 && type != AnnotationType::Widget) {
         AnnotListMenuItem edit;
         edit.id = AnnotListMenu::Edit;
         edit.title = type == AnnotationType::FreeText ? Tr("Edit Text") : Tr("Edit Note");
@@ -101,6 +100,17 @@ void AnnotListMenuItems(MainWindow* win, Annotation* annot, int nSel, Vec<AnnotL
             VecAppend(out, state);
         }
     }
+}
+
+// Browsing the list leaves Edit PDF alone. Only an explicit edit needs the
+// annotation toolbar and a page selection for its editor (#6807).
+void EditAnnotationFromList(WindowTab* tab, Annotation* annot) {
+    if (!tab || !AnnotationIsLive(annot) || Type(annot) == AnnotationType::Widget) {
+        return;
+    }
+    EnablePdfAnnotationsToolbar(tab->win);
+    SetSelectedAnnotation(tab, annot);
+    PostForWindow(tab->win, StartSelectedAnnotContentsEdit, "StartAnnotContentsEdit");
 }
 
 bool RunReviewMenu(WindowTab* tab, Annotation* annot, AnnotListMenu id) {
@@ -209,7 +219,6 @@ void MaybeAutoOpenAnnotList(WindowTab* tab) {
 
     tab->pendingAutoOpenAnnotList = false;
     if (!IsFloatingAnnotListVisible(win)) {
-        EnablePdfAnnotationsToolbar(win);
         ShowAnnotFilterWindow(win);
     }
 }

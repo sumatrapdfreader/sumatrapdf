@@ -998,7 +998,7 @@ bool NudgeSelectedAnnotation(MainWindow* win, WPARAM key) {
 
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
-    Annotation* annot = tab ? tab->selectedAnnotation : nullptr;
+    Annotation* annot = EditableSelectedAnnotation(tab);
     if (!dm || !AnnotationIsLive(annot) || win->annotationBeingDragged) {
         return false;
     }
@@ -1801,11 +1801,12 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     // before hit-testing other annotations: otherwise an overlapping annot
     // steals the click, selection jumps, and we resize the wrong one (#5818).
     ResizeHandle resizeHandle = ResizeHandle::None;
-    if (tab->selectedAnnotation && AnnotationCanBeResized(tab->selectedAnnotation->type)) {
-        resizeHandle = GetResizeHandleAt(win, pt, tab->selectedAnnotation);
+    Annotation* editable = EditableSelectedAnnotation(tab);
+    if (editable && AnnotationCanBeResized(editable->type)) {
+        resizeHandle = GetResizeHandleAt(win, pt, editable);
     }
     if (resizeHandle != ResizeHandle::None) {
-        StartAnnotationResize(win, tab->selectedAnnotation, pt, resizeHandle);
+        StartAnnotationResize(win, editable, pt, resizeHandle);
         win->dragStartPending = true;
         win->dragStart = pt;
         win->textDragPending = false;
@@ -1838,7 +1839,7 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y, WPARAM key) {
     // Selecting / dragging an annotation is Edit PDF (Ctrl+click turns that
     // on above). A click outside that mode must stay a page click. An
     // annotation already selected (just created) can still be dragged.
-    if (isMoveableAnnot && !editPdf && annot != tab->selectedAnnotation) {
+    if (isMoveableAnnot && !editPdf && annot != editable) {
         isMoveableAnnot = false;
     }
     if (isMoveableAnnot && annot != tab->selectedAnnotation) {
@@ -3015,7 +3016,7 @@ NO_INLINE static void PaintCurrentEditAnnotationMark(WindowTab* tab, HDC hdc, Di
         // it might not have zoom etc. calculated yet
         return;
     }
-    bool canResize = AnnotationCanBeResized(annot->type);
+    bool canResize = EditableSelectedAnnotation(tab) && AnnotationCanBeResized(annot->type);
     MainWindow* win = tab->win;
     bool draggingLine = win && win->annotationBeingResized && IsLineEndpointHandle((ResizeHandle)win->resizeHandle) &&
                         annot->type == AnnotationType::Line;
@@ -3818,7 +3819,7 @@ static LRESULT OnSetCursorMouseNone(MainWindow* win, HWND hwnd) {
     }
 
     WindowTab* tab = win->CurrentTab();
-    Annotation* selected = tab->selectedAnnotation;
+    Annotation* selected = EditableSelectedAnnotation(tab);
 
     // Check if hovering over resize handle of selected annotation
     if (selected && AnnotationCanBeResized(selected->type)) {

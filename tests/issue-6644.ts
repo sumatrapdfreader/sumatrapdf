@@ -37,6 +37,8 @@ async function checkPdf(path: string, appdata: string, nextPdf?: string): Promis
           error: (state) => `Find Annotation did not open with the note on the last page: ${state}`,
         },
       );
+      const markup = String((await client.request(ControlCommand.TestMarkupAnnots, []))[1]);
+      if (!markup.includes("editToolbar=0")) throw new Error(`Auto-opening annotations enabled Edit PDF: ${markup}`);
       const opened = USE_NG
         ? (await client.request(ControlCommand.TestOpenFiles, [nextPdf]))[0] === 0
         : sendCopyDataWTimeout(frame, kDdeExecute, `[Open("${nextPdf}", 0, 1, 0)]`, 8000 * SLOW_BUILD_FACTOR);

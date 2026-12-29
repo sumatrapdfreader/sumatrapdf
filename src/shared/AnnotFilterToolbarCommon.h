@@ -40,7 +40,8 @@ struct AnnotListMenuItem {
     bool disabled = false;
 };
 
-void AnnotListMenuItems(MainWindow* win, Annotation* annot, int nSel, Vec<AnnotListMenuItem>& out);
+void AnnotListMenuItems(Annotation* annot, int nSel, Vec<AnnotListMenuItem>& out);
+void EditAnnotationFromList(WindowTab* tab, Annotation* annot);
 TempStr AnnotSaveLabelTemp(WindowTab* tab);
 
 constexpr int kSelectionDebounceMs = 300;

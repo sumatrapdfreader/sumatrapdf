@@ -6555,7 +6555,6 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdFindAnnotation:
-            EnablePdfAnnotationsToolbar(win);
             ToggleFloatingAnnotList(win);
             break;
 

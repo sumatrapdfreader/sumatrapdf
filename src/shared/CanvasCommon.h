@@ -38,6 +38,7 @@ bool IsLineEndpointHandle(ResizeHandle handle);
 bool IsVertexHandle(ResizeHandle handle);
 bool IsPolyVertexType(AnnotationType tp);
 int GetPolyVertexAt(DisplayModel* dm, Point pt, Annotation* annot);
+Annotation* EditableSelectedAnnotation(WindowTab* tab);
 ResizeHandle GetResizeHandleAt(MainWindow* win, Point pt, Annotation* annot);
 Annotation* AnnotationLockingMouse(MainWindow* win);
 RectF CalculateResizedRect(MainWindow* win, int x, int y);

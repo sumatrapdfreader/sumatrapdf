@@ -786,7 +786,7 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
     int nSel = std::max(lb->SelectedCount(), 1);
 
     Vec<AnnotListMenuItem> items;
-    AnnotListMenuItems(f->win, annot, nSel, items);
+    AnnotListMenuItems(annot, nSel, items);
     HMENU menu = CreatePopupMenu();
     for (const AnnotListMenuItem& it : items) {
         UINT flags = MF_STRING | (it.disabled ? MF_GRAYED : 0);
@@ -805,8 +805,7 @@ static void OnListContextMenu(AnnotFilterToolbar* f, VirtMouseEvent* ev) {
             CopyTextToClipboard(Contents(annot));
             break;
         case AnnotListMenu::Edit:
-            SetSelectedAnnotation(tab, annot);
-            uitask::Post(MkFunc0(StartSelectedAnnotContentsEdit, f->win), "StartAnnotContentsEdit");
+            EditAnnotationFromList(tab, annot);
             break;
         case AnnotListMenu::Delete:
             DeleteFloatSelected(w);
@@ -1658,10 +1657,6 @@ void UpdateAnnotFilterToolbar(MainWindow* win) {
     ApplyListColors(f);
     if (f->floatWnd) {
         f->floatWnd->UpdateTheme();
-    }
-    if (!win->pdfAnnotationsToolbarEnabled) {
-        HideAnnotFilterWindow(win);
-        return;
     }
     Edit* e = ActiveEdit(f);
     bool filterFocused = e && e->IsFocused();

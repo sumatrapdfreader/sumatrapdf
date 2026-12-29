@@ -1977,7 +1977,7 @@ static void OnSetCursorMouseNone(MainWindow* win, Point pt) {
     }
 
     // the highlighter only selects text: annotations get no hover
-    Annotation* selected = win->CurrentTab() ? win->CurrentTab()->selectedAnnotation : nullptr;
+    Annotation* selected = EditableSelectedAnnotation(win->CurrentTab());
     Annotation* annot = IsPlacingHighlighterAnnotation(win) ? nullptr : dm->GetAnnotationAtPos(pt, selected);
     if (annot != win->annotationUnderCursor) {
         win->annotationUnderCursor = annot;
@@ -2076,8 +2076,7 @@ static void OnSetCursor(MainWindow* win, Point pt) {
         return;
     }
     // a resize handle of the selected annotation, before anything else
-    WindowTab* selTab = win->CurrentTab();
-    Annotation* selected = selTab ? selTab->selectedAnnotation : nullptr;
+    Annotation* selected = EditableSelectedAnnotation(win->CurrentTab());
     if (selected && AnnotationCanBeResized(selected->type)) {
         ResizeHandle handle =
             win->annotationBeingResized ? (ResizeHandle)win->resizeHandle : GetResizeHandleAt(win, pt, selected);
@@ -2247,7 +2246,7 @@ bool NudgeSelectedAnnotation(MainWindow* win, int vkey, bool shift) {
 
     WindowTab* tab = win ? win->CurrentTab() : nullptr;
     DisplayModel* dm = win ? win->AsFixed() : nullptr;
-    Annotation* annot = tab ? tab->selectedAnnotation : nullptr;
+    Annotation* annot = EditableSelectedAnnotation(tab);
     if (!dm || !AnnotationIsLive(annot) || win->annotationBeingDragged) {
         return false;
     }
@@ -2500,7 +2499,7 @@ static void PaintCurrentEditAnnotationMark(WindowTab* tab, gp::PaintCtx* ctx, Di
     }
     int pageNo = annot->pageNo;
     MainWindow* win = tab->win;
-    bool canResize = AnnotationCanBeResized(annot->type);
+    bool canResize = EditableSelectedAnnotation(tab) && AnnotationCanBeResized(annot->type);
     bool draggingLine = win && win->annotationBeingResized && IsLineEndpointHandle((ResizeHandle)win->resizeHandle) &&
                         annot->type == AnnotationType::Line;
     bool draggingVertices = win && win->annotationBeingResized && IsVertexHandle((ResizeHandle)win->resizeHandle) &&
@@ -2926,11 +2925,12 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
     // before hit-testing other annotations: otherwise an overlapping annot
     // steals the click, selection jumps, and we resize the wrong one (#5818).
     ResizeHandle resizeHandle = ResizeHandle::None;
-    if (tab && tab->selectedAnnotation && AnnotationCanBeResized(tab->selectedAnnotation->type)) {
-        resizeHandle = GetResizeHandleAt(win, pt, tab->selectedAnnotation);
+    Annotation* editable = EditableSelectedAnnotation(tab);
+    if (editable && AnnotationCanBeResized(editable->type)) {
+        resizeHandle = GetResizeHandleAt(win, pt, editable);
     }
     if (resizeHandle != ResizeHandle::None) {
-        StartAnnotationResize(win, tab->selectedAnnotation, pt, resizeHandle);
+        StartAnnotationResize(win, editable, pt, resizeHandle);
         win->dragStartPending = true;
         win->dragStart = pt;
         win->textDragPending = false;
@@ -2963,7 +2963,7 @@ static void OnMouseLeftButtonDown(MainWindow* win, int x, int y) {
     bool isMoveableAnnot = annot && AnnotationCanBeMoved(annot->type) && annot->type != AnnotationType::Widget;
     // Selecting / dragging an annotation is Edit PDF (Ctrl+click turns that on
     // above). An annotation already selected (just created) can still be dragged.
-    if (isMoveableAnnot && !editPdf && annot != (tab ? tab->selectedAnnotation : nullptr)) {
+    if (isMoveableAnnot && !editPdf && annot != editable) {
         isMoveableAnnot = false;
     }
     if (isMoveableAnnot && tab && annot != tab->selectedAnnotation) {

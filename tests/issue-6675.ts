@@ -5,6 +5,7 @@
 //
 // Run: bun tests/issue-6675.ts [--no-build]
 
+import { strict as assert } from "node:assert";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ControlClient, ControlCommand } from "./control.ts";
@@ -20,9 +21,11 @@ import {
   getWindowRect,
   getWindowText,
   isWindowVisible,
+  postMessage,
   sendMessage,
   setWindowPos,
   sleep,
+  VK_RIGHT,
   WM_KEYDOWN,
 } from "./winapi.ts";
 import {
@@ -46,7 +49,7 @@ function makePdf(): string {
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R 5 0 R] >>",
-    "<< /Type /Annot /Subtype /Square /P 3 0 R /Rect [72 600 192 700] /C [1 0 0] /BS << /W 2 >> >>",
+    "<< /Type /Annot /Subtype /Square /P 3 0 R /Rect [72 600 192 700] /C [1 0 0] /BS << /W 2 >> /Contents (red) >>",
     "<< /Type /Annot /Subtype /Square /P 3 0 R /Rect [300 300 420 400] /C [0 0 1] /BS << /W 2 >> >>",
   ]);
 }
@@ -125,6 +128,33 @@ function squareScreen(raw: string, n: number): Rect {
   return { x: +m[1]!, y: +m[2]!, dx: +m[3]!, dy: +m[4]! };
 }
 
+// #6807: browsing the list must not turn a search result into an editable shape.
+async function browseOutsideEditMode(pdf: string): Promise<void> {
+  const { proc, client, frame } = await launchControlled(["-view", "single page", "-zoom", "fit page", pdf]);
+  try {
+    await client.waitForRenderIdle();
+    await client.setNotificationsEnabled(false);
+    sendCommandSync(frame, cmdId("CmdFindAnnotation"));
+    const opened = await waitMarkup(client, "list did not open", (r) => floatRect(r) !== null && r.includes("nAll=2"));
+    assert.match(opened, /editToolbar=0/);
+    const filtered = await client.request(ControlCommand.TestAnnotFilter, ["set", "red"]);
+    assert.match(String(filtered[1]), /floatVisible=1 .*nVisible=1 /);
+    await listSelectNext(client, frame);
+    const selected = await waitMarkup(client, "no list selection", (r) => /state selected=1 /.test(r));
+    assert.match(selected, /editToolbar=0/);
+    assert(floatRect(selected), "selecting a search result closed the list");
+    sendCommandSync(frame, cmdId("CmdFindAnnotation"));
+    const closed = await waitMarkup(client, "list did not close", (r) => !floatRect(r));
+    assert.match(closed, /editToolbar=0/);
+    postMessage(findCanvas(frame), WM_KEYDOWN, VK_RIGHT, 0);
+    await sleep(250);
+    assert.deepEqual(squareScreen(await markup(client), 0), squareScreen(closed, 0), "arrow moved a search result");
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 async function popupHiddenWhenSelectedFromList(pdf: string): Promise<void> {
   const { proc, client, frame } = await launchControlled(["-view", "single page", "-zoom", "fit page", pdf]);
   try {
@@ -159,6 +189,9 @@ async function popupHiddenWhenSelectedFromList(pdf: string): Promise<void> {
     await waitMarkup(client, "click on the annotation did not show the property row", (r) =>
       /annotEditToolbar visible=1/.test(r),
     );
+    sendCommandSync(frame, cmdId("CmdToggleEditPDF"));
+    const off = await waitMarkup(client, "Edit PDF stayed on", (r) => r.includes("editToolbar=0"));
+    assert(floatRect(off), "leaving Edit PDF closed the list");
   } finally {
     client.close();
     await killAndWait(proc);
@@ -232,6 +265,7 @@ export async function testit(): Promise<void> {
   const pdf = join(dir, "two-squares.pdf");
   writeFileSync(pdf, makePdf(), "latin1");
 
+  await browseOutsideEditMode(pdf);
   await popupHiddenWhenSelectedFromList(pdf);
   if (IS_MAC) {
     // moving a tool window by hwnd and WM_EXITSIZEMOVE are Windows-only here

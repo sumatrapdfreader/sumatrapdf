@@ -812,10 +812,6 @@ void UpdateAnnotFilterToolbar(MainWindow* win) {
     if (!f) {
         return;
     }
-    if (!win->pdfAnnotationsToolbarEnabled) {
-        HideAnnotFilterWindow(win);
-        return;
-    }
     if (!IsFilterFocused(f)) {
         WindowTab* tab = FilterTab(f);
         Annotation* keep = tab ? tab->selectedAnnotation : nullptr;
@@ -966,7 +962,7 @@ static void ListRowClick(AnnotFilterToolbar* f, int idx, bool ctrl, bool shift, 
     OnListSelectionChanged(f);
     ApplySelectionNow(f);
     if (gSettings->annotationsWindowExpanded) {
-        PostForWindow(f->win, StartSelectedAnnotContentsEdit, "StartAnnotContentsEdit");
+        EditAnnotationFromList(FilterTab(f), VisibleAnnotAt(f, idx));
     }
 }
 
@@ -1066,7 +1062,7 @@ void AnnotFilterView::OnListUp(AnnotFilterView* self, gp::Ctx* cx, const gp::Mou
     int nSel = std::max(SelectedCount(f), 1);
 
     Vec<AnnotListMenuItem> items;
-    AnnotListMenuItems(f->win, annot, nSel, items);
+    AnnotListMenuItems(annot, nSel, items);
     DeleteMenuModel(f->menu);
     f->menu = new MenuModel();
     for (const AnnotListMenuItem& it : items) {
@@ -1104,8 +1100,7 @@ static void RunAnnotListMenuCmd(AnnotListMenuCmd* c) {
             CopyTextToClipboard(win, Contents(annot));
             break;
         case AnnotListMenu::Edit:
-            SetSelectedAnnotation(tab, annot);
-            PostForWindow(win, StartSelectedAnnotContentsEdit, "StartAnnotContentsEdit");
+            EditAnnotationFromList(tab, annot);
             break;
         case AnnotListMenu::Delete:
             DeleteListSelection(f);

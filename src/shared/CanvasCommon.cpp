@@ -399,6 +399,16 @@ int GetPolyVertexAt(DisplayModel* dm, Point pt, Annotation* annot) {
     return best;
 }
 
+// A search result is marked for navigation. Outside Edit PDF, keep it out of
+// drag, resize and arrow-key handling while still allowing a newly placed
+// annotation to be adjusted (#6807).
+Annotation* EditableSelectedAnnotation(WindowTab* tab) {
+    if (!tab || (tab->selectedFromList && !tab->win->pdfAnnotationsToolbarEnabled)) {
+        return nullptr;
+    }
+    return tab->selectedAnnotation;
+}
+
 // Get the resize handle at the given point for the selected annotation
 ResizeHandle GetResizeHandleAt(MainWindow* win, Point pt, Annotation* annot) {
     if (!annot) {
