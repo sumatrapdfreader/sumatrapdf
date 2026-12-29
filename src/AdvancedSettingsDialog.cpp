@@ -168,6 +168,12 @@ struct AdvancedSettingsWnd : WindowBase {
 
     void QueryChanged();
     int CountChangedSettings() const;
+    void OnLanguageChanged() override {
+        EditSetCueText(editFilter, Tr("Filter settings"));
+        countText->SetText(AdvSettingsCountTemp(CountSettingRows(model->rows), len(items)));
+        OnSelectionChanged();
+        UpdateUnsavedRow();
+    }
     void UpdateUnsavedRow();
     int FooterMinDx(bool withHints);
     void FitFooter(int clientDx);
@@ -1331,7 +1337,8 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
 
     {
         CreateCustomArgs args;
-        args.title = policyEditor ? Tr("Configure Enforced Settings") : Tr("Advanced Settings");
+        translationKey = policyEditor ? TrN("Configure Enforced Settings") : TrN("Advanced Settings");
+        args.title = Tr(translationKey);
         args.visible = false;
         args.style = WS_POPUPWINDOW | WS_CAPTION | WS_THICKFRAME;
         args.font = GetFont();
@@ -1453,12 +1460,12 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         UpdateHints();
 
         PlatformFont* btnFont = DlgUiFont(kAdvTextFontPx);
-        btnOpenSettingsFile = NewDlgButton(hwnd, policyEditor ? Tr("Enforce") : Tr("Open Settings File"), btnFont,
+        btnOpenSettingsFile = NewDlgButton(hwnd, policyEditor ? TrD("Enforce") : TrD("Open Settings File"), btnFont,
                                            DlgButtonStyle::Ghost, false);
         btnOpenSettingsFile->onClick =
             MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnOpenSettingsFile>(this);
         row->AddChild(btnOpenSettingsFile);
-        btnHelp = NewDlgButton(hwnd, Tr("Help"), btnFont, DlgButtonStyle::Ghost, false);
+        btnHelp = NewDlgButton(hwnd, TrD("Help"), btnFont, DlgButtonStyle::Ghost, false);
         btnHelp->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnHelp>(this);
         row->AddChild(btnHelp);
         row->AddChild(new Spacer(0, 0), 1);
@@ -1481,15 +1488,15 @@ bool AdvancedSettingsWnd::Create(MainWindow* mainWin) {
         unsavedRow = unsaved;
         row->AddChild(new Padding(unsaved, DpiScaledInsets(0, kAdvGapDx)));
 
-        btnCancel = NewDlgButton(hwnd, Tr("Cancel"), btnFont, DlgButtonStyle::Outline, false);
+        btnCancel = NewDlgButton(hwnd, TrD("Cancel"), btnFont, DlgButtonStyle::Outline, false);
         btnCancel->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnCancel>(this);
         row->AddChild(btnCancel);
-        btnApply =
-            NewDlgButton(hwnd, policyEditor ? Tr("Delete File") : Tr("Apply"), btnFont, DlgButtonStyle::Outline, false);
+        btnApply = NewDlgButton(hwnd, policyEditor ? TrD("Delete File") : TrD("Apply"), btnFont,
+                                DlgButtonStyle::Outline, false);
         btnApply->SetIsEnabled(policyEditor && file::Exists(EnforcedSettingsPathTemp()));
         btnApply->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnApply>(this);
         row->AddChild(btnApply);
-        btnSave = NewDlgButton(hwnd, Tr("Save"), btnFont, DlgButtonStyle::Filled, true);
+        btnSave = NewDlgButton(hwnd, TrD("Save"), btnFont, DlgButtonStyle::Filled, true);
         btnSave->onClick = MkMethod1<AdvancedSettingsWnd, VirtMouseEvent*, &AdvancedSettingsWnd::OnSave>(this);
         row->AddChild(new Padding(btnSave, DpiScaledInsets(0, kAdvGapDx, 0, 0)));
         // the hints pad themselves by 8, so the row starts 8 in and the
@@ -1833,6 +1840,7 @@ struct RestrictedUseWnd : WindowBase {
     bool Create(MainWindow* mainWin);
     void ToggleSelected();
     void UpdateSelection();
+    void OnLanguageChanged() override { UpdateSelection(); }
     void UpdateButtons();
     void DrawItem(VirtListBox::DrawItemEvent* ev);
     void OnKeyDown(KeyEvent* ev);
@@ -1962,7 +1970,8 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
 
     CreateCustomArgs args;
     args.owner = win ? win->hwndFrame : nullptr;
-    args.title = Tr("Configure Restricted Use");
+    translationKey = TrN("Configure Restricted Use");
+    args.title = Tr(translationKey);
     args.visible = false;
     args.style = WS_POPUPWINDOW | WS_CAPTION;
     args.font = GetFont();
@@ -2007,19 +2016,19 @@ bool RestrictedUseWnd::Create(MainWindow* mainWin) {
     auto* left = new HBox();
     left->gap = GetFont()->averageCharWidth;
     auto pad = Insets{4, 0, 4, 0};
-    btnSave = NewThemedButton(hwnd, Tr("Save"), GetFont(), true);
+    btnSave = NewDlgThemedButton(hwnd, TrD("Save"), GetFont(), true);
     btnSave->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnSave>(this);
     saveLayout = new Padding(btnSave, pad);
     left->AddChild(saveLayout);
-    auto* btnDelete = NewThemedButton(hwnd, Tr("Delete File"), GetFont(), false);
+    auto* btnDelete = NewDlgThemedButton(hwnd, TrD("Delete File"), GetFont(), false);
     btnDelete->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnDelete>(this);
     deleteLayout = new Padding(btnDelete, pad);
     left->AddChild(deleteLayout);
-    auto* btnCancel = NewThemedButton(hwnd, Tr("Cancel"), GetFont(), false);
+    auto* btnCancel = NewDlgThemedButton(hwnd, TrD("Cancel"), GetFont(), false);
     btnCancel->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnCancel>(this);
     left->AddChild(new Padding(btnCancel, pad));
     buttons->AddChild(left);
-    auto* btnHelp = NewThemedButton(hwnd, Tr("Help"), GetFont(), false);
+    auto* btnHelp = NewDlgThemedButton(hwnd, TrD("Help"), GetFont(), false);
     btnHelp->onClick = MkMethod1<RestrictedUseWnd, VirtMouseEvent*, &RestrictedUseWnd::OnHelp>(this);
     buttons->AddChild(new Padding(btnHelp, pad));
     vbox->AddChild(buttons);

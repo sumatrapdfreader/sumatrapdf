@@ -162,15 +162,17 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
             return false;
         }
         SetColors(ThemeWindowTextColor(), args.bgColor);
-    } else if (!CreateToolDialog(this, win->hwndFrame, Tr("Configure View"), font, ThemeWindowTextColor(),
+    } else if (!CreateToolDialog(this, win->hwndFrame, TrD("Configure View"), font, ThemeWindowTextColor(),
                                  ThemeWindowControlBackgroundColor())) {
         return false;
     }
     auto* body = new VBox();
     body->alignCross = CrossAxisAlign::Stretch;
     PlatformFont* meta = DlgUiFont(kToolDlgMetaFontPx);
-    auto header = [&](Str label) { return NewDlgLabel(label, meta, ThemeWindowTextDisabledColor(), kToolDlgRowDy); };
-    body->AddChild(header(Tr("Columns:")));
+    auto header = [&](DlgText label) {
+        return NewDlgLabel(label, meta, ThemeWindowTextDisabledColor(), kToolDlgRowDy);
+    };
+    body->AddChild(header(TrD("Columns:")));
     auto* row = NewDlgRow();
     row->gap = DpiScale(kColumnBoxGap);
     for (int i = 0; i < kMaxPageColumns; i++) {
@@ -181,8 +183,8 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
         row->AddChild(b, 1);
     }
     body->AddChild(new Padding(row, DpiScaledInsets(6, 0)));
-    continuous = NewDlgCheckbox(hwnd, Tr("&Continuous"), font, draft.continuous);
-    automatic = NewDlgCheckbox(hwnd, Tr("&Automatic Columns"), font, draft.automatic);
+    continuous = NewDlgCheckbox(hwnd, TrD("&Continuous"), font, draft.continuous);
+    automatic = NewDlgCheckbox(hwnd, TrD("&Automatic Columns"), font, draft.automatic);
     Tooltip::CreateArgs tipArgs;
     tipArgs.parent = hwnd;
     tipArgs.font = font;
@@ -196,9 +198,9 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     TempWStr tip = ToWStrTemp(Tr("Show as many pages side by side as fit at the current zoom."));
     tool.lpszText = (WCHAR*)tip.s;
     SendMessageW(automaticTip.hwnd, TTM_ADDTOOLW, 0, (LPARAM)&tool);
-    step = NewDlgCheckbox(hwnd, Tr("Step &One Page"), font, draft.step);
-    book = NewDlgCheckbox(hwnd, Tr("Show Cover &Separately"), font, draft.book);
-    manga = NewDlgCheckbox(hwnd, Tr("&Manga Mode (right to left)"), font, draft.manga);
+    step = NewDlgCheckbox(hwnd, TrD("Step &One Page"), font, draft.step);
+    book = NewDlgCheckbox(hwnd, TrD("Show Cover &Separately"), font, draft.book);
+    manga = NewDlgCheckbox(hwnd, TrD("&Manga Mode (right to left)"), font, draft.manga);
     continuous->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::OnContinuous>(this);
     automatic->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::OnAutomatic>(this);
     book->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::OnBook>(this);
@@ -206,7 +208,7 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     manga->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::Preview>(this);
     auto* layoutOptions = new VBox();
     layoutOptions->alignCross = CrossAxisAlign::Stretch;
-    layoutOptions->AddChild(header(Tr("Layout:")));
+    layoutOptions->AddChild(header(TrD("Layout:")));
     for (Checkbox* check : {continuous, automatic, step, book, manga}) {
         auto* field = NewDlgFieldRow();
         field->AddChild(check);
@@ -214,7 +216,7 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     }
     auto* zoomOptions = new VBox();
     zoomOptions->alignCross = CrossAxisAlign::Stretch;
-    zoomOptions->AddChild(header(Tr("Zoom:")));
+    zoomOptions->AddChild(header(TrD("Zoom:")));
     for (int i = 0; i < dimof(zooms); i++) {
         zooms[i] = NewDlgRadio(hwnd, ZoomLevelStr(kViewZoomLevels[i]), font, false, i == 0);
         zooms[i]->onStateChanged = MkMethod0<ConfigureViewWnd, &ConfigureViewWnd::OnZoom>(this);
@@ -226,12 +228,12 @@ bool ConfigureViewWnd::Create(MainWindow* owner) {
     options->AddChild(layoutOptions, 1);
     options->AddChild(zoomOptions, 1);
     body->AddChild(options);
-    auto* help = NewDlgButton(hwnd, Tr("Help"), font, DlgButtonStyle::Ghost, false);
+    auto* help = NewDlgButton(hwnd, TrD("Help"), font, DlgButtonStyle::Ghost, false);
     help->onClick = MkMethod1<ConfigureViewWnd, VirtMouseEvent*, &ConfigureViewWnd::OnHelp>(this);
 
-    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    auto* cancel = NewDlgButton(hwnd, TrD("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<ConfigureViewWnd, VirtMouseEvent*, &ConfigureViewWnd::OnCancel>(this);
-    auto* apply = NewDlgButton(hwnd, Tr("Apply"), font, DlgButtonStyle::Filled, true);
+    auto* apply = NewDlgButton(hwnd, TrD("Apply"), font, DlgButtonStyle::Filled, true);
     apply->onClick = MkMethod1<ConfigureViewWnd, VirtMouseEvent*, &ConfigureViewWnd::OnApply>(this);
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;

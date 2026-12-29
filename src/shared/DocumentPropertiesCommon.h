@@ -68,6 +68,7 @@ struct GetFontsData {
     int showNo = 0;
     EngineBase* engine = nullptr;
 };
+void AppendPropertiesFonts(str::Builder& text, Str fonts, bool pending);
 void GetFontsThread(GetFontsData* data);
 // implemented by each app
 void OnGetFontsFinished(GetFontsResult* result);

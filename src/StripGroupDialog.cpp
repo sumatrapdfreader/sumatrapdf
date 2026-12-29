@@ -82,14 +82,14 @@ bool RenameStripGroupWnd::Create(MainWindow* mainWin, Str name) {
     fontText = DlgUiFont(kToolDlgTextFontPx);
     fontQuery = DlgUiFont(kToolDlgQueryFontPx);
     SetFont(fontText);
-    if (!CreateToolDialog(this, win->hwndFrame, Tr("Rename Group"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win->hwndFrame, TrD("Rename Group"), fontText, colTxt, colBg)) {
         return false;
     }
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
     HBox* row = NewDlgRow();
-    row->AddChild(NewDlgLabel(Tr("&Name:"), fontText, colMuted, kToolDlgLineDy, true));
+    row->AddChild(NewDlgLabel(TrD("&Name:"), fontText, colMuted, kToolDlgLineDy, true));
     Edit::CreateArgs args;
     args.parent = hwnd;
     args.font = fontQuery;
@@ -104,9 +104,9 @@ bool RenameStripGroupWnd::Create(MainWindow* mainWin, Str name) {
     row->AddChild(editName, 1);
     vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
 
-    VirtButton* btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    VirtButton* btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<RenameStripGroupWnd, VirtMouseEvent*, &RenameStripGroupWnd::OnCancel>(this);
-    VirtButton* btnOk = NewDlgButton(hwnd, Tr("Rename"), fontText, DlgButtonStyle::Filled, true);
+    VirtButton* btnOk = NewDlgButton(hwnd, TrD("Rename"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<RenameStripGroupWnd, VirtMouseEvent*, &RenameStripGroupWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;

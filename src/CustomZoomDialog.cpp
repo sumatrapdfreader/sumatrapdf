@@ -48,6 +48,12 @@ struct CustomZoomWnd : WindowBase {
 
     bool Create(MainWindow* win);
     void SetTarget(MainWindow* win);
+    void OnLanguageChanged() override {
+        model->strings.Reset();
+        for (float z : zoomLevels) model->strings.Append(ZoomLevelStrExact(z));
+        listBox->RemeasureItems();
+        SetEditFromSelection();
+    }
     void FillZoom();
     float SelectedZoom();
 
@@ -226,7 +232,7 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
     fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Zoom"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Zoom"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -236,7 +242,7 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
     // the zoom, in the larger font
     {
         HBox* row = NewDlgRow();
-        row->AddChild(NewDlgLabel(Tr("&Magnification:"), fontText, colMuted, kToolDlgLineDy, true));
+        row->AddChild(NewDlgLabel(TrD("&Magnification:"), fontText, colMuted, kToolDlgLineDy, true));
         Edit::CreateArgs args;
         args.parent = hwnd;
         args.font = DlgUiFont(kToolDlgQueryFontPx);
@@ -263,9 +269,9 @@ bool CustomZoomWnd::Create(MainWindow* mainWin) {
         FillZoom();
     }
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<CustomZoomWnd, VirtMouseEvent*, &CustomZoomWnd::OnCancel>(this);
-    btnZoom = NewDlgButton(hwnd, Tr("Zoom"), fontText, DlgButtonStyle::Filled, true);
+    btnZoom = NewDlgButton(hwnd, TrD("Zoom"), fontText, DlgButtonStyle::Filled, true);
     btnZoom->onClick = MkMethod1<CustomZoomWnd, VirtMouseEvent*, &CustomZoomWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnZoom));
     layout = vbox;

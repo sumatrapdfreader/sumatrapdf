@@ -142,6 +142,11 @@ static bool ChangeLanguageDlgOnArrow(int dir, bool editFocused) {
     return editFocused && ChangeLanguageMoveSelection(dir);
 }
 
+void RefreshLanguagePickerHint() {
+    auto* edit = gChangeLanguage.editSearch;
+    if (edit) gp::InputSetPlaceholder(edit, ToGpui(Tr("Search")));
+}
+
 static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     if (!IsMainWindowValidAndNotClosing(win)) {
         return;
@@ -160,8 +165,8 @@ static void ShowLanguageDialog(MainWindow* win, LanguagePurpose purpose) {
     gChangeLanguage.win = win;
     auto* s = new gp::InputState();
     s->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
-    gp::InputSetPlaceholder(s, ToGpui(Tr("Search")));
     gChangeLanguage.editSearch = s;
+    RefreshLanguagePickerHint();
     FilterList();
     gChangeLanguage.visible = true;
     DialogsTrackFrameDialog(
@@ -200,7 +205,7 @@ void ShowOcrEngineDialog(MainWindow* win) {
 
 void ShowOcrLanguageSetup(MainWindow* win, Str language) {
     if (!OS_WASM) {
-        ShowTextInWindow(win, Tr("OCR Language Setup"), OcrLanguageSetupTemp(language));
+        ShowTextInWindow(win, TrN("OCR Language Setup"), OcrLanguageSetupTemp(language));
     }
 }
 

@@ -1914,7 +1914,7 @@ void ToolbarView::OnAnnotColorsEdit(ToolbarView* self, gp::Ctx* cx, const gp::Cl
 
     auto* args = new ChangeColorsArgs();
     args->win = win;
-    args->title = Tr("Annotation Colors");
+    args->titleKey = TrN("Annotation Colors");
     args->color = AnnotColorForCmd((int)cmdId);
     args->withOpacity = true;
     AnnotPresetColors((int)cmdId, args->colors);

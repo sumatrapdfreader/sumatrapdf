@@ -50,6 +50,12 @@ struct ChangeThemeWnd : WindowBase {
 
     bool Create(MainWindow* win);
     void Recolor();
+    void OnLanguageChanged() override {
+        if (model) {
+            model->strings.SetAt(0, Tr("Follow Windows"));
+            listBox->RemeasureItems();
+        }
+    }
 
     void KeepFocus();
     void OnSelectionChanged();
@@ -241,7 +247,8 @@ bool ChangeThemeWnd::Create(MainWindow* mainWin) {
     bool isRtl = IsUIRtl();
     {
         CreateCustomArgs args;
-        args.title = documentColorsFollowThemeOnly ? Tr("Make Document Colors Follow Theme") : Tr("Change Theme");
+        translationKey = documentColorsFollowThemeOnly ? TrN("Make Document Colors Follow Theme") : TrN("Change Theme");
+        args.title = Tr(translationKey);
         args.visible = false;
         args.style = WS_POPUPWINDOW | WS_CAPTION;
         args.font = fontText;
@@ -284,7 +291,7 @@ bool ChangeThemeWnd::Create(MainWindow* mainWin) {
     {
         HBox* row = NewDlgRow();
         labelDocumentColorsFollowTheme =
-            NewDlgLabel(Tr("Document colors follow theme"), fontText, ThemeWindowDarkerTextColor(), kToolDlgLineDy);
+            NewDlgLabel(TrD("Document colors follow theme"), fontText, ThemeWindowDarkerTextColor(), kToolDlgLineDy);
         row->AddChild(labelDocumentColorsFollowTheme);
         row->AddChild(new Spacer(0, 0), 1);
 
@@ -303,11 +310,11 @@ bool ChangeThemeWnd::Create(MainWindow* mainWin) {
         vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
     }
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ChangeThemeWnd, VirtMouseEvent*, &ChangeThemeWnd::OnCancel>(this);
     // Enter runs this one (WindowBase::ActivateOnEnter), so draw it as the
     // default button to say so
-    btnChange = NewDlgButton(hwnd, Tr("Change"), fontText, DlgButtonStyle::Filled, true);
+    btnChange = NewDlgButton(hwnd, TrD("Change"), fontText, DlgButtonStyle::Filled, true);
     btnChange->onClick = MkMethod1<ChangeThemeWnd, VirtMouseEvent*, &ChangeThemeWnd::OnChange>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnChange));
     layout = vbox;

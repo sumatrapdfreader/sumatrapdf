@@ -37,6 +37,7 @@ enum class LanguagePurpose {
 };
 
 struct ChangeLanguageWnd : WindowBase {
+    void OnLanguageChanged() override { Edit_SetCueBannerTextFocused(editSearch->hwnd, CWStrTemp(Tr("Search")), TRUE); }
     ~ChangeLanguageWnd() override = default;
 
     MainWindow* win = nullptr;
@@ -167,11 +168,11 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    Str title = Tr("Change Language");
+    DlgText title = TrD("Change Language");
     if (purpose == LanguagePurpose::OcrEngine) {
-        title = Tr("Choose OCR Engine");
+        title = TrD("Choose OCR Engine");
     } else if (purpose == LanguagePurpose::Ocr) {
-        title = Tr("Choose OCR Language");
+        title = TrD("Choose OCR Language");
     }
     if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, title, fontText, colTxt, colBg)) {
         return false;
@@ -207,13 +208,13 @@ bool ChangeLanguageWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(NewDlgListBox(listBox));
     FilterList();
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnOk>(this);
     VirtButton* setup = nullptr;
     if (purpose == LanguagePurpose::Ocr) {
-        setup = NewDlgButton(hwnd, Tr("Language setup..."), fontText, DlgButtonStyle::Outline, false);
+        setup = NewDlgButton(hwnd, TrD("Language setup..."), fontText, DlgButtonStyle::Outline, false);
         setup->onClick = MkMethod1<ChangeLanguageWnd, VirtMouseEvent*, &ChangeLanguageWnd::OnSetup>(this);
     }
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, setup));
@@ -272,5 +273,5 @@ void ShowOcrEngineDialog(MainWindow* win) {
 }
 
 void ShowOcrLanguageSetup(MainWindow*, Str language) {
-    ShowTextInWindow(Tr("OCR Language Setup"), OcrLanguageSetupTemp(language));
+    ShowTextInWindow(TrN("OCR Language Setup"), OcrLanguageSetupTemp(language));
 }

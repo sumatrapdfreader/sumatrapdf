@@ -616,6 +616,7 @@ struct VirtTextArgs {
 };
 
 struct VirtText : VirtCtrl {
+    Str translationKey; // optional string literal for a live language change
     Str s;
     PlatformFont* font = nullptr; // not owned, interned
     // colors: kColText

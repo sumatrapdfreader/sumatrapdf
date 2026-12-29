@@ -97,7 +97,7 @@ bool IsChangeColorDialogVisible() {
 }
 
 static Str ChangeColorDlgTitle() {
-    return gColor.colorsArgs ? gColor.colorsArgs->title : Tr("Change Background Color");
+    return gColor.colorsArgs ? Tr(gColor.colorsArgs->titleKey) : Tr("Change Background Color");
 }
 
 // orig's LoadColors

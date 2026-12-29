@@ -101,7 +101,7 @@ struct SetHotkeyWnd : WindowBase {
     void WndProc(WindowBase::WndProcEvent* ev);
     void OnKeyDown(KeyEvent* ev);
 
-    VirtButton* NewButton(Str text, DlgButtonStyle style);
+    VirtButton* NewButton(DlgText text, DlgButtonStyle style);
     void UpdateUI();
     bool HandleKeyDown(UINT vk);
     void DoSet(VirtMouseEvent* ev = nullptr);
@@ -218,7 +218,7 @@ void SetHotkeyWnd::CleanupHook() {
     gHotkeyDlgHwnd = nullptr;
 }
 
-VirtButton* SetHotkeyWnd::NewButton(Str text, DlgButtonStyle style) {
+VirtButton* SetHotkeyWnd::NewButton(DlgText text, DlgButtonStyle style) {
     return NewDlgButton(hwnd, text, font, style, style == DlgButtonStyle::Filled);
 }
 
@@ -288,7 +288,8 @@ bool SetHotkeyWnd::Create(HWND owner) {
     {
         CreateCustomArgs args;
         args.owner = owner;
-        args.title = Tr("Set Screenshot Hotkey");
+        translationKey = TrN("Set Screenshot Hotkey");
+        args.title = Tr(translationKey);
         args.visible = false;
         args.style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         args.exStyle = WS_EX_DLGMODALFRAME;
@@ -304,7 +305,7 @@ bool SetHotkeyWnd::Create(HWND owner) {
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    prompt = NewDlgCaption(Tr("Press a key combination:"), fontText, ThemeWindowDarkerTextColor());
+    prompt = NewDlgCaption(TrD("Press a key combination:"), fontText, ThemeWindowDarkerTextColor());
     vbox->AddChild(prompt);
     {
         // the combination, a key-cap a key, on a line of its own
@@ -318,11 +319,11 @@ bool SetHotkeyWnd::Create(HWND owner) {
         vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
     }
 
-    btnCancel = NewButton(Tr("Cancel"), DlgButtonStyle::Outline);
+    btnCancel = NewButton(TrD("Cancel"), DlgButtonStyle::Outline);
     btnCancel->onClick = MkMethod1<SetHotkeyWnd, VirtMouseEvent*, &SetHotkeyWnd::OnCancel>(this);
-    btnRemove = NewButton(Tr("Remove"), DlgButtonStyle::Ghost);
+    btnRemove = NewButton(TrD("Remove"), DlgButtonStyle::Ghost);
     btnRemove->onClick = MkMethod1<SetHotkeyWnd, VirtMouseEvent*, &SetHotkeyWnd::DoRemove>(this);
-    btnSet = NewButton(Tr("Set"), DlgButtonStyle::Filled);
+    btnSet = NewButton(TrD("Set"), DlgButtonStyle::Filled);
     btnSet->onClick = MkMethod1<SetHotkeyWnd, VirtMouseEvent*, &SetHotkeyWnd::DoSet>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnSet, btnRemove));
     layout = vbox;

@@ -657,7 +657,7 @@ static void OpenAnnotColorsDialog(AnnotEditToolbar* tb) {
 
     auto* args = new ChangeColorsArgs();
     args->win = win;
-    args->title = Tr("Annotation Colors");
+    args->titleKey = TrN("Annotation Colors");
     args->color = current;
     args->withOpacity = true;
     AnnotPresetColors(0, args->colors);

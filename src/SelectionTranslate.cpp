@@ -70,6 +70,9 @@ struct SelectionTranslateWnd : WindowBase {
     // AI backend of the in-flight translation (for error formatting)
     AIChatBackend backend = AIChatBackend::Grok;
     bool translating = false;
+    void OnLanguageChanged() override {
+        if (translating) SetTranslateButtonText(Tr("Translating..."));
+    }
     bool resultVisible = false;
     // true after the first size-to-content layout
     bool sizeInitialized = false;
@@ -77,7 +80,7 @@ struct SelectionTranslateWnd : WindowBase {
     bool Create(HWND owner, Str selText, Str title);
     // initial: size to content and center; later: reflow keeping (or growing) current size
     void Relayout(bool initial = false);
-    VirtButton* NewButton(Str text, bool isDefault);
+    VirtButton* NewButton(DlgText text, bool isDefault);
     // the label changes width ("Translate" / "Translating..."), so the row is
     // laid out again
     void SetTranslateButtonText(Str);
@@ -230,7 +233,7 @@ void SelectionTranslateWnd::UpdateFont() {
     }
 }
 
-VirtButton* SelectionTranslateWnd::NewButton(Str text, bool isDefault) {
+VirtButton* SelectionTranslateWnd::NewButton(DlgText text, bool isDefault) {
     DlgButtonStyle style = isDefault ? DlgButtonStyle::Filled : DlgButtonStyle::Outline;
     return NewDlgButton(hwnd, text, font, style, isDefault);
 }
@@ -509,6 +512,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
     SetFont(fontText);
     {
         CreateCustomArgs args;
+        translationKey = TrN("Translate");
         args.title = title;
         args.visible = false;
         // it disables the owner like a modal dialog, so it must stay in front of it
@@ -553,7 +557,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
     {
         auto* result = new VBox();
         result->alignCross = CrossAxisAlign::Stretch;
-        staticResultLabel = NewDlgLabel(Tr("Translation:"), fontMeta, colMuted, kToolDlgRowDy);
+        staticResultLabel = NewDlgLabel(TrD("Translation:"), fontMeta, colMuted, kToolDlgRowDy);
         staticResultLabel->SetVisibility(Visibility::Collapse);
         result->AddChild(staticResultLabel);
 
@@ -596,10 +600,10 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
             d->Create(args);
             return d;
         };
-        auto label = [&](Str s) { return NewDlgLabel(s, fontText, colMuted, kToolDlgRowDy); };
+        auto label = [&](DlgText s) { return NewDlgLabel(s, fontText, colMuted, kToolDlgRowDy); };
 
         HBox* engineRow = NewDlgFieldRow();
-        staticPrompt = label(Tr("Translate with"));
+        staticPrompt = label(TrD("Translate with"));
         engineRow->AddChild(staticPrompt);
         dropEngine = newDropDown(false);
         bool canConfigure = IsAIChatAllowed() && HasPermission(Perm::SavePreferences);
@@ -608,7 +612,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
             MkMethod0<SelectionTranslateWnd, &SelectionTranslateWnd::OnEngineChanged>(this);
         engineRow->AddChild(dropEngine, 1);
         if (canConfigure) {
-            btnSettings = NewDlgButton(hwnd, Tr("Settings..."), font, DlgButtonStyle::Ghost, false);
+            btnSettings = NewDlgButton(hwnd, TrD("Settings..."), font, DlgButtonStyle::Ghost, false);
             btnSettings->onClick = MkFunc0(ShowCustomAISettings, hwnd);
             btnSettings->SetIsVisible(engine == TranslateEngine::CustomAI);
             engineRow->AddChild(btnSettings);
@@ -616,7 +620,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         box->AddChild(engineRow);
 
         HBox* langRow = NewDlgFieldRow();
-        staticFromLabel = label(Tr("From:"));
+        staticFromLabel = label(TrD("From:"));
         langRow->AddChild(staticFromLabel);
         dropSrcLang = newDropDown(true);
         PopulateLanguageDropDown(dropSrcLang, DefaultSourceLanguageTemp(), true);
@@ -625,7 +629,7 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         dropSrcLang->onSelectionChanged =
             MkMethod0<SelectionTranslateWnd, &SelectionTranslateWnd::UpdateTranslateButtonState>(this);
         langRow->AddChild(dropSrcLang, 1);
-        staticToLabel = label(Tr("To:"));
+        staticToLabel = label(TrD("To:"));
         langRow->AddChild(staticToLabel);
         dropDstLang = newDropDown(true);
         PopulateLanguageDropDown(dropDstLang, DefaultDestinationLanguageTemp(), false);
@@ -643,9 +647,9 @@ bool SelectionTranslateWnd::Create(HWND owner, Str selText, Str title) {
         vbox->AddChild(NewDlgSection(box));
     }
 
-    btnClose = NewButton(Tr("Close"), false);
+    btnClose = NewButton(TrD("Close"), false);
     btnClose->onClick = MkMethod1<SelectionTranslateWnd, VirtMouseEvent*, &SelectionTranslateWnd::OnCloseClicked>(this);
-    btnTranslate = NewButton(Tr("Translate"), true);
+    btnTranslate = NewButton(TrD("Translate"), true);
     btnTranslate->onClick =
         MkMethod1<SelectionTranslateWnd, VirtMouseEvent*, &SelectionTranslateWnd::StartTranslation>(this);
     vbox->AddChild(NewDlgFooter(btnClose, btnTranslate));

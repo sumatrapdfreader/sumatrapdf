@@ -61,7 +61,7 @@ void RecognizeTextOnPages(MainWindow* win, const Vec<int>& pages, Str language, 
 void ShowRecognizeRangeDialog(MainWindow* win);
 void ShowOcrResultsDialog(MainWindow* win);
 const OcrBatchReport* GetOcrBatchReport(WindowTab* tab);
-Str OcrPageStatusLabel(OcrPageStatus status);
+Str OcrPageStatusLabelKey(OcrPageStatus status);
 TempStr OcrReportRangeTemp(const OcrBatchReport& report, OcrPageStatus status);
 TempStr OcrRetryRangeTemp(const OcrBatchReport& report);
 bool IsPageOcrRunning(MainWindow* win);

@@ -83,12 +83,12 @@ struct FileSearchJob {
 struct FileSearchBatch {
     FileSearchJob* job = nullptr;
     Vec<FileSearchHit> rows;
-    Str status;
+    Str errorKey;
+    int matches = 0, files = 0, skipped = 0;
     bool final = false;
 
     ~FileSearchBatch() {
         FreeRows(rows);
-        str::Free(status);
         job->Release();
     }
 };
@@ -104,7 +104,10 @@ static void ReceiveFileMatches(FileSearchBatch* batch) {
     }
     VecAppendVec(owner->rows, batch->rows);
     VecReset(batch->rows);
-    owner->SetStatus(batch->status);
+    owner->matches = batch->matches;
+    owner->files = batch->files;
+    owner->skipped = batch->skipped;
+    owner->SetStatus(batch->errorKey);
 }
 
 void FileSearchJob::Publish(bool final, Str error) {
@@ -120,14 +123,10 @@ void FileSearchJob::Publish(bool final, Str error) {
     batch->final = final;
     VecAppendVec(batch->rows, rows);
     VecReset(rows);
-    Str counts = fmt("%s %d    %s %d    %s %d", Tr("Matches:"), matches, Tr("PDFs:"), files, Tr("Skipped:"), skipped);
-    if (len(error)) {
-        batch->status = str::Dup(error);
-    } else if (matches >= kMaxFileMatches) {
-        batch->status = str::Dup(fmt("%s    %s", counts, Tr("Result limit reached")));
-    } else {
-        batch->status = str::Dup(final ? counts : fmt("%s    %s", counts, Tr("Searching...")));
-    }
+    batch->matches = matches;
+    batch->files = files;
+    batch->skipped = skipped;
+    batch->errorKey = error;
     if (!uitask::Post(MkFunc0(ReceiveFileMatches, batch), "FileSearch")) {
         delete batch;
     }
@@ -262,12 +261,12 @@ static void SearchFilesThread(FileSearchJob* job) {
         job->Release();
     };
     if (job->regex && !CompileFilePattern(job)) {
-        job->Publish(true, Tr("Invalid regular expression"));
+        job->Publish(true, TrN("Invalid regular expression"));
         return;
     }
     if (len(job->folder)) {
         if (!dir::Exists(job->folder)) {
-            job->Publish(true, Tr("Choose an existing folder"));
+            job->Publish(true, TrN("Choose an existing folder"));
             return;
         }
         DirIter dir(job->folder);
@@ -292,14 +291,23 @@ static void SearchFilesThread(FileSearchJob* job) {
     job->Publish(true);
 }
 
+FileSearch::FileSearch() : statusKey(TrN("Search text in PDF files")) {}
+
 FileSearch::~FileSearch() {
     Stop();
     FreeRows(rows);
-    str::Free(status);
 }
 
-void FileSearch::SetStatus(Str text) {
-    str::ReplaceWithCopy(&status, text);
+// Keep the last published counts so switching language never restarts a search.
+Str FileSearch::StatusTemp() const {
+    if (len(statusKey)) return Tr(statusKey);
+    Str counts = fmt("%s %d    %s %d    %s %d", Tr("Matches:"), matches, Tr("PDFs:"), files, Tr("Skipped:"), skipped);
+    if (matches >= kMaxFileMatches) return fmt("%s    %s", counts, Tr("Result limit reached"));
+    return job ? fmt("%s    %s", counts, Tr("Searching...")) : counts;
+}
+
+void FileSearch::SetStatus(Str key) {
+    statusKey = key;
     updated.Call();
 }
 
@@ -316,11 +324,11 @@ void FileSearch::Start(Str query, Str folder, bool tabs, bool recursive, bool re
     Stop();
     FreeRows(rows);
     if (!len(query)) {
-        SetStatus(Tr("Enter text to find"));
+        SetStatus(TrN("Enter text to find"));
         return;
     }
     if (!tabs && !len(folder)) {
-        SetStatus(Tr("Choose an existing folder"));
+        SetStatus(TrN("Choose an existing folder"));
         return;
     }
     job = new FileSearchJob();
@@ -343,12 +351,12 @@ void FileSearch::Start(Str query, Str folder, bool tabs, bool recursive, bool re
         job->folder = str::Dup(folder);
         job->recursive = recursive;
     }
-    SetStatus(Tr("Searching..."));
+    SetStatus(TrN("Searching..."));
     ThreadHandle thread = StartThread(MkFunc0(SearchFilesThread, job), StrL("SearchFiles"));
     if (!thread) {
         job->Release();
         Stop();
-        SetStatus(Tr("Could not start search"));
+        SetStatus(TrN("Could not start search"));
         return;
     }
     SafeCloseThreadHandle(&thread);

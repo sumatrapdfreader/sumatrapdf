@@ -76,7 +76,8 @@ struct SettingsWnd : WindowBase {
     VirtButton* btnOk = nullptr;
 
     bool Create(MainWindow* win);
-    void FillLayout();
+    void OnLanguageChanged() override;
+    void FillLayout(int selected = -1);
     void FillZoom();
     void FillInverse();
     float SelectedZoom();
@@ -92,7 +93,26 @@ static void ClearSettingsWnd() {
     gSettingsWnd = nullptr;
 }
 
-void SettingsWnd::FillLayout() {
+void SettingsWnd::OnLanguageChanged() {
+    labelLayout->padding.left = labelLayout->padding.right = 0;
+    labelZoom->padding.left = labelZoom->padding.right = 0;
+    Vec<VirtText*> labels;
+    VecAppend(labels, labelLayout);
+    VecAppend(labels, labelZoom);
+    AlignDlgLabels(labels);
+    FillLayout(CbGetCurrentSelection(dropLayout));
+    StrVec items;
+    for (float z : zoomLevels) items.Append(ZoomLevelStrExact(z));
+    int sel = CbGetCurrentSelection(dropZoom);
+    if (sel < 0) {
+        dropZoom->SetItemsKeepText(items);
+    } else {
+        dropZoom->SetItems(items);
+        CbSetCurrentSelection(dropZoom, sel);
+    }
+}
+
+void SettingsWnd::FillLayout(int selected) {
     if (!dropLayout) {
         return;
     }
@@ -115,7 +135,7 @@ void SettingsWnd::FillLayout() {
     if (sel < 0 || sel >= len(items)) {
         sel = 0;
     }
-    CbSetCurrentSelection(dropLayout, sel);
+    CbSetCurrentSelection(dropLayout, selected >= 0 ? selected : sel);
 }
 
 void SettingsWnd::FillZoom() {
@@ -271,7 +291,7 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, nullptr, Tr("Settings"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, nullptr, TrD("Settings"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -282,7 +302,7 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
         box->alignCross = CrossAxisAlign::Stretch;
         return box;
     };
-    auto header = [&](Str text) { return NewDlgLabel(text, fontMeta, colMuted, kToolDlgRowDy); };
+    auto header = [&](DlgText text) { return NewDlgLabel(text, fontMeta, colMuted, kToolDlgRowDy); };
     auto addCheck = [&](VBox* box, Checkbox* c) {
         HBox* row = NewDlgFieldRow();
         row->AddChild(c);
@@ -292,18 +312,18 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
 
     //[ ACCESSKEY_GROUP Settings Dialog
     VBox* view = newSection();
-    labelView = header(Tr("View"));
+    labelView = header(TrD("View"));
     view->AddChild(labelView);
     {
         HBox* row = NewDlgFieldRow();
-        labelLayout = NewDlgLabel(Tr("Default &Layout:"), fontText, colMuted, kToolDlgRowDy, true);
+        labelLayout = NewDlgLabel(TrD("Default &Layout:"), fontText, colMuted, kToolDlgRowDy, true);
         row->AddChild(labelLayout);
         dropLayout = MakeDropDown(hwnd, fontText, isRtl, false);
         row->AddChild(dropLayout, 1);
         view->AddChild(row);
 
         row = NewDlgFieldRow();
-        labelZoom = NewDlgLabel(Tr("Default &Zoom:"), fontText, colMuted, kToolDlgRowDy, true);
+        labelZoom = NewDlgLabel(TrD("Default &Zoom:"), fontText, colMuted, kToolDlgRowDy, true);
         row->AddChild(labelZoom);
         dropZoom = MakeDropDown(hwnd, fontText, isRtl, true);
         row->AddChild(dropZoom, 1);
@@ -317,9 +337,9 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
         FillZoom();
     }
     chkShowToc =
-        NewDlgCheckbox(hwnd, Tr("Show the &bookmarks sidebar when available"), fontText, sett && gSettings->showToc);
+        NewDlgCheckbox(hwnd, TrD("Show the &bookmarks sidebar when available"), fontText, sett && gSettings->showToc);
     addCheck(view, chkShowToc);
-    chkRememberState = NewDlgCheckbox(hwnd, Tr("&Remember these settings for each document"), fontText,
+    chkRememberState = NewDlgCheckbox(hwnd, TrD("&Remember these settings for each document"), fontText,
                                       sett && gSettings->rememberStatePerDocument);
     if (sett && !gSettings->rememberOpenedFiles) {
         chkRememberState->SetIsEnabled(false);
@@ -329,18 +349,18 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(new VirtLine());
 
     VBox* advanced = newSection();
-    labelAdvanced = header(Tr("Advanced"));
+    labelAdvanced = header(TrD("Advanced"));
     advanced->AddChild(labelAdvanced);
-    chkUseTabs = NewDlgCheckbox(hwnd, Tr("Use &tabs"), fontText, sett && gSettings->useTabs);
+    chkUseTabs = NewDlgCheckbox(hwnd, TrD("Use &tabs"), fontText, sett && gSettings->useTabs);
     addCheck(advanced, chkUseTabs);
     chkCheckUpdates =
-        NewDlgCheckbox(hwnd, Tr("Automatically check for &updates"), fontText, sett && gSettings->checkForUpdates);
+        NewDlgCheckbox(hwnd, TrD("Automatically check for &updates"), fontText, sett && gSettings->checkForUpdates);
     if (!HasPermission(Perm::InternetAccess)) {
         chkCheckUpdates->SetIsEnabled(false);
     }
     addCheck(advanced, chkCheckUpdates);
     chkRememberOpened =
-        NewDlgCheckbox(hwnd, Tr("Remember &opened files"), fontText, sett && gSettings->rememberOpenedFiles);
+        NewDlgCheckbox(hwnd, TrD("Remember &opened files"), fontText, sett && gSettings->rememberOpenedFiles);
     chkRememberOpened->onStateChanged = MkMethod0<SettingsWnd, &SettingsWnd::OnRememberOpenedChanged>(this);
     addCheck(advanced, chkRememberOpened);
     vbox->AddChild(NewDlgSection(advanced));
@@ -348,9 +368,9 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     if (showInverseSearch) {
         vbox->AddChild(new VirtLine());
         VBox* inverse = newSection();
-        labelInverse = header(Tr("Set inverse search command line"));
+        labelInverse = header(TrD("Set inverse search command line"));
         inverse->AddChild(labelInverse);
-        labelCmdLine = NewDlgLabel(Tr("Enter the command line to invoke when you double-click on the PDF document:"),
+        labelCmdLine = NewDlgLabel(TrD("Enter the command line to invoke when you double-click on the PDF document:"),
                                    fontText, colMuted, kToolDlgRowDy);
         inverse->AddChild(labelCmdLine);
         dropInverse = MakeDropDown(hwnd, fontText, isRtl, true);
@@ -384,9 +404,9 @@ bool SettingsWnd::Create(MainWindow* mainWin) {
     }
     //] ACCESSKEY_GROUP Settings Dialog
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<SettingsWnd, VirtMouseEvent*, &SettingsWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<SettingsWnd, VirtMouseEvent*, &SettingsWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;
@@ -553,7 +573,7 @@ bool FileAssociationsWnd::Create(HWND parent) {
     PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
     SetFont(font);
     Color textColor = ThemeWindowTextColor();
-    if (!CreateToolDialog(this, parent, Tr("File Associations"), font, textColor,
+    if (!CreateToolDialog(this, parent, TrD("File Associations"), font, textColor,
                           ThemeWindowControlBackgroundColor())) {
         return false;
     }
@@ -562,8 +582,8 @@ bool FileAssociationsWnd::Create(HWND parent) {
     thumbnailsInstalled = GetOurPreviewHandlers().thumbnails != 0;
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
-    search = NewDlgCheckbox(hwnd, Tr("Let Windows Desktop Search &search PDF documents"), font, searchInstalled);
-    thumbnails = NewDlgCheckbox(hwnd, Tr("Let Windows show &thumbnails of PDF documents"), font, thumbnailsInstalled);
+    search = NewDlgCheckbox(hwnd, TrD("Let Windows Desktop Search &search PDF documents"), font, searchInstalled);
+    thumbnails = NewDlgCheckbox(hwnd, TrD("Let Windows show &thumbnails of PDF documents"), font, thumbnailsInstalled);
     search->onStateChanged = MkMethod0<FileAssociationsWnd, &FileAssociationsWnd::RefreshApply>(this);
     thumbnails->onStateChanged = search->onStateChanged;
     col->AddChild(new Padding(search, DpiScaledInsets(4, kToolDlgPadDx)));
@@ -587,9 +607,9 @@ bool FileAssociationsWnd::Create(HWND parent) {
     status = NewDlgCaption(StrL(" "), font, textColor);
     col->AddChild(status);
 
-    apply = NewDlgButton(hwnd, Tr("Apply"), font, DlgButtonStyle::Filled, true);
+    apply = NewDlgButton(hwnd, TrD("Apply"), font, DlgButtonStyle::Filled, true);
     apply->onClick = MkMethod1<FileAssociationsWnd, VirtMouseEvent*, &FileAssociationsWnd::OnApply>(this);
-    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    auto* cancel = NewDlgButton(hwnd, TrD("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<FileAssociationsWnd, VirtMouseEvent*, &FileAssociationsWnd::OnCancel>(this);
     col->AddChild(NewDlgFooter(cancel, apply));
     layout = col;

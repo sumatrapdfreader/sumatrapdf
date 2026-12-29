@@ -73,6 +73,9 @@ struct PDFScriptWnd : WindowBase {
     MainWindow* win = nullptr;
     Str input;
     bool running = false;
+    void OnLanguageChanged() override {
+        if (running) run->SetText(Tr("Running..."));
+    }
     u64 runId = 0;
     Color colTxt = kColorUnset;
     Color colBg = kColorUnset;
@@ -228,10 +231,10 @@ void PDFScriptWnd::AddArg(Str value, Str hint) {
     auto* arg = new ScriptArgRow{this, label, edit, {}};
     VecAppend(rows, arg);
     SetArgLabel(arg, len(rows) - 1, hint);
-    auto* pick = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
+    auto* pick = NewDlgButton(hwnd, TrD("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
     pick->onClick = MkFunc0(PickScriptArg, arg);
     row->AddChild(pick);
-    auto* remove = NewDlgButton(hwnd, Tr("Remove"), fontMeta, DlgButtonStyle::Ghost, false);
+    auto* remove = NewDlgButton(hwnd, TrD("Remove"), fontMeta, DlgButtonStyle::Ghost, false);
     remove->onClick = MkFunc0(QueueDeleteScriptArg, arg);
     row->AddChild(remove);
     argsBox->AddChild(row);
@@ -418,7 +421,8 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
     SetFont(fontText);
     CreateCustomArgs ca;
     ca.owner = win->hwndFrame;
-    ca.title = Tr("Run PDF Script");
+    translationKey = TrN("Run PDF Script");
+    ca.title = Tr(translationKey);
     ca.font = fontText;
     ca.style = WS_OVERLAPPEDWINDOW;
     ca.visible = false;
@@ -442,7 +446,7 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
     auto* addRow = new HBox();
     addRow->alignCross = CrossAxisAlign::CrossCenter;
     addRow->rtl = isRtl;
-    add = NewDlgButton(hwnd, Tr("Add argument"), fontMeta, DlgButtonStyle::Ghost, false);
+    add = NewDlgButton(hwnd, TrD("Add argument"), fontMeta, DlgButtonStyle::Ghost, false);
     add->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnAdd>(this);
     // lines up with the fields; the button pads its own text by 8
     addRow->AddChild(new Spacer(DpiScale(kScriptLabelDx + kToolDlgGapDx) - add->textPadding.left, 0));
@@ -476,20 +480,20 @@ void PDFScriptWnd::Create(MainWindow* owner, Str path) {
     auto* runHint = NewKeyHint(fontMeta, StrL("Ctrl+Enter"), Tr("Run Script"), colMuted, colBg);
     runHint->isRtl = IsUIRtl();
     footer->AddChild(runHint);
-    auto* showExamples = NewDlgButton(hwnd, Tr("Example Scripts"), fontText, DlgButtonStyle::Ghost, false);
+    auto* showExamples = NewDlgButton(hwnd, TrD("Example Scripts"), fontText, DlgButtonStyle::Ghost, false);
     showExamples->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnExamples>(this);
     footer->AddChild(showExamples);
-    auto* help = NewDlgButton(hwnd, Tr("Help"), fontText, DlgButtonStyle::Ghost, false);
+    auto* help = NewDlgButton(hwnd, TrD("Help"), fontText, DlgButtonStyle::Ghost, false);
     help->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnHelp>(this);
     footer->AddChild(help);
-    auto* reset = NewDlgButton(hwnd, Tr("Reset"), fontText, DlgButtonStyle::Ghost, false);
+    auto* reset = NewDlgButton(hwnd, TrD("Reset"), fontText, DlgButtonStyle::Ghost, false);
     reset->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnReset>(this);
     footer->AddChild(reset);
     footer->AddChild(new Spacer(0, 0), 1);
-    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    auto* cancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnCancel>(this);
     footer->AddChild(cancel);
-    run = NewDlgButton(hwnd, Tr("Run Script"), fontText, DlgButtonStyle::Filled, true);
+    run = NewDlgButton(hwnd, TrD("Run Script"), fontText, DlgButtonStyle::Filled, true);
     run->onClick = MkMethod1<PDFScriptWnd, VirtMouseEvent*, &PDFScriptWnd::OnRun>(this);
     footer->AddChild(run);
     body->AddChild(new Padding(footer, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx)));

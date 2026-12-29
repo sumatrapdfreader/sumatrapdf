@@ -1201,12 +1201,16 @@ bool CanExportOffice(WindowTab* tab) {
            (gDisableDocumentRestrictions || engine->allowsCopyingText);
 }
 
-Str DocumentExportTitle(int cmdId) {
-    if (cmdId == CmdExportJson) return Tr("Export as Structured JSON");
+Str DocumentExportTitleKey(int cmdId) {
+    if (cmdId == CmdExportJson) return TrN("Export as Structured JSON");
     if (cmdId == CmdExportWord) {
-        return Tr("Export to Word");
+        return TrN("Export to Word");
     }
-    return cmdId == CmdExportExcel ? Tr("Export to Excel") : Tr("Export as Markdown");
+    return cmdId == CmdExportExcel ? TrN("Export to Excel") : TrN("Export as Markdown");
+}
+
+Str DocumentExportTitle(int cmdId) {
+    return Tr(DocumentExportTitleKey(cmdId));
 }
 
 Str DocumentExportExt(int cmdId) {
@@ -1707,53 +1711,76 @@ static Str SavePreset(WindowTab* tab, Str name) {
     return {};
 }
 
-Str PdfLayoutTitle(int cmdId) {
+Str PdfLayoutTitleKey(int cmdId) {
     switch (cmdId) {
         case CmdFindReplace:
-            return Tr("Find and Replace");
+            return TrN("Find and Replace");
         case CmdFindRedact:
-            return Tr("Find and Redact");
+            return TrN("Find and Redact");
         case CmdPdfInterleave:
-            return Tr("Interleave Pages");
+            return TrN("Interleave Pages");
         case CmdSaveAnnotationPreset:
-            return Tr("Save Annotation Preset");
+            return TrN("Save Annotation Preset");
         case CmdUseAnnotationPreset:
-            return Tr("Use Annotation Preset");
+            return TrN("Use Annotation Preset");
         case CmdReviewAnnotations:
-            return Tr("Review Annotations");
+            return TrN("Review Annotations");
         case CmdPdfEditPageLabels:
-            return Tr("Edit Page Labels");
+            return TrN("Edit Page Labels");
         case CmdPdfHeadersFooters:
-            return Tr("Add Headers and Footers");
+            return TrN("Add Headers and Footers");
         case CmdPdfPoster:
-            return Tr("Poster Printing");
+            return TrN("Poster Printing");
         case CmdPdfNup:
-            return Tr("Multiple Pages per Sheet");
+            return TrN("Multiple Pages per Sheet");
         case CmdPdfBooklet:
-            return Tr("Create Booklet");
+            return TrN("Create Booklet");
         case CmdPdfResizePages:
-            return Tr("Resize Pages");
+            return TrN("Resize Pages");
         case CmdPdfAddMargins:
-            return Tr("Add Margins");
+            return TrN("Add Margins");
         case CmdPdfReplacePages:
-            return Tr("Replace Pages from PDF");
+            return TrN("Replace Pages from PDF");
     }
     return {};
 }
 
+Str PdfLayoutTitle(int cmdId) {
+    return Tr(PdfLayoutTitleKey(cmdId));
+}
+
 void PdfLayoutForm::Add(PdfLayoutField& field, Str label, Str text, Str note) {
-    field.label = label;
+    field.labelKey = label;
     field.text = text;
-    // NG draws the note on every frame, after temporary strings have expired.
-    field.note = str::Dup(note);
+    field.noteKey = note;
     rows[n++] = &field;
+}
+
+Str PdfLayoutForm::NoteTemp(const PdfLayoutField* field) const {
+    if (field == &pages && !len(field->noteKey)) {
+        return PageRangeHintTemp();
+    }
+    if (field == &posterSize) {
+        return RtlPercentagesTemp(Tr(field->noteKey));
+    }
+    return len(field->noteKey) ? Tr(field->noteKey) : Str{};
+}
+
+void PdfLayoutForm::ChoiceLabels(const PdfLayoutField* field, StrVec& labels) const {
+    for (Str key : field->choices) {
+        if (cmdId == CmdUseAnnotationPreset && !noPresets) {
+            labels.Append(key);
+        } else {
+            labels.Append(Tr(key));
+        }
+    }
+    if (cmdId == CmdReviewAnnotations && field == &scope) {
+        for (int i = 0; i < (int)ReviewStatus::Count; i++) labels.Append(ReviewLabel((ReviewStatus)i));
+    }
 }
 
 PdfLayoutForm::~PdfLayoutForm() {
     SafeEngineRelease(&posterEngine);
-    for (int i = 0; i < n; i++) {
-        str::Free(rows[i]->note);
-    }
     str::Free(report);
     str::Free(lastQuery);
     str::Free(lastRange);
@@ -1781,166 +1808,164 @@ void PdfLayoutForm::Init(int cmd, WindowTab* tab, int currentPage) {
     cmdId = cmd;
     encrypted = EngineMupdfIsEncrypted(engine);
     if (cmd == CmdSaveAnnotationPreset) {
-        Add(query, Tr("Name"));
+        Add(query, TrN("Name"));
         return;
     }
     if (cmd == CmdUseAnnotationPreset) {
-        Add(matchMode, Tr("Preset"));
+        Add(matchMode, TrN("Preset"));
         for (auto* sc : *gSettings->shortcuts) {
             if (IsPreset(sc)) matchMode.choices.Append(sc->name);
         }
         noPresets = !len(matchMode.choices);
-        if (noPresets) matchMode.choices.Append(Tr("No saved presets"));
+        if (noPresets) matchMode.choices.Append(TrN("No saved presets"));
         return;
     }
     if (cmd == CmdReviewAnnotations) {
-        Add(matchMode, Tr("Sort by"));
-        for (Str s : {Tr("Page"), Tr("Type"), Tr("Author"), Tr("Modified"), Tr("Review status")})
+        Add(matchMode, TrN("Sort by"));
+        for (Str s : {TrN("Page"), TrN("Type"), TrN("Author"), TrN("Modified"), TrN("Review status")})
             matchMode.choices.Append(s);
         matchMode.sel = tab->reviewSort;
-        Add(order, Tr("Order"));
-        order.choices.Append(Tr("Ascending"));
-        order.choices.Append(Tr("Descending"));
+        Add(order, TrN("Order"));
+        order.choices.Append(TrN("Ascending"));
+        order.choices.Append(TrN("Descending"));
         order.sel = tab->reviewDescending ? 1 : 0;
-        Add(scope, Tr("Status"));
-        scope.choices.Append(Tr("All"));
-        for (int i = 0; i < (int)ReviewStatus::Count; i++) scope.choices.Append(ReviewLabel((ReviewStatus)i));
+        Add(scope, TrN("Status"));
+        scope.choices.Append(TrN("All"));
         scope.sel = tab->reviewFilter;
         return;
     }
     if (IsSearch()) {
         auto* win = tab->win;
-        Add(query, Tr("Find"), FindEditTextTemp(win));
-        if (cmd == CmdFindReplace) Add(replacement, Tr("Replace with"));
-        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), PageRangeHintTemp());
-        Add(matchMode, Tr("Match"));
-        for (Str label : {Tr("Any case"), Tr("Match case"), Tr("Whole words"), Tr("Whole words, match case")})
+        Add(query, TrN("Find"), FindEditTextTemp(win));
+        if (cmd == CmdFindReplace) Add(replacement, TrN("Replace with"));
+        Add(pages, TrN("Pages"), fmt("1-%d", engine->PageCount()));
+        Add(matchMode, TrN("Match"));
+        for (Str label : {TrN("Any case"), TrN("Match case"), TrN("Whole words"), TrN("Whole words, match case")})
             matchMode.choices.Append(label);
         if (cmd == CmdFindRedact) {
-            for (Str label : {Tr("Email addresses"), Tr("Phone numbers"), Tr("IBANs"), Tr("Credit card numbers")})
+            for (Str label : {TrN("Email addresses"), TrN("Phone numbers"), TrN("IBANs"), TrN("Credit card numbers")})
                 matchMode.choices.Append(label);
         }
         matchMode.sel = (win->findMatchCase ? 1 : 0) + (win->findMatchWholeWord ? 2 : 0);
-        Add(scope, Tr("Apply to"));
-        scope.choices.Append(Tr("Selected match"));
-        scope.choices.Append(Tr("All matches"));
-        if (cmd == CmdFindRedact) scope.choices.Append(Tr("Check remaining text"));
+        Add(scope, TrN("Apply to"));
+        scope.choices.Append(TrN("Selected match"));
+        scope.choices.Append(TrN("All matches"));
+        if (cmd == CmdFindRedact) scope.choices.Append(TrN("Check remaining text"));
         return;
     }
     if (cmd == CmdPdfInterleave) {
         preview = Tr("Preview");
-        Add(pages, Tr("Pages"), fmt("1-%d", engine->PageCount()), Tr("One range, e.g. 1-10"));
-        Add(order, Tr("Action"));
-        order.choices.Append(Tr("Interleave"));
-        order.choices.Append(Tr("Deinterleave"));
-        Add(following, Tr("Back pages"));
-        following.choices.Append(Tr("Same order"));
-        following.choices.Append(Tr("Reverse order"));
+        Add(pages, TrN("Pages"), fmt("1-%d", engine->PageCount()), TrN("One range, e.g. 1-10"));
+        Add(order, TrN("Action"));
+        order.choices.Append(TrN("Interleave"));
+        order.choices.Append(TrN("Deinterleave"));
+        Add(following, TrN("Back pages"));
+        following.choices.Append(TrN("Same order"));
+        following.choices.Append(TrN("Reverse order"));
         return;
     }
     if (cmd == CmdPdfEditPageLabels) {
         auto range = EngineMupdfLabelRangeTemp(engine, currentPage);
         Str section = range.first == range.last ? fmt("%d", range.first) : fmt("%d-%d", range.first, range.last);
-        Add(pages, Tr("Pages"), section, Tr("Physical page numbers"));
-        Add(labelStyle, Tr("Style"));
+        Add(pages, TrN("Pages"), section, TrN("Physical page numbers"));
+        Add(labelStyle, TrN("Style"));
         for (Str label : {StrL("1, 2, 3"), StrL("i, ii, iii"), StrL("I, II, III"), StrL("a, b, c"), StrL("A, B, C"),
-                          Tr("Prefix only"), Tr("Reset to page numbers")}) {
+                          TrN("Prefix only"), TrN("Reset to page numbers")}) {
             labelStyle.choices.Append(label);
         }
         for (int i = 0; i < dimofi(kLabelStyles); i++) {
             if (range.style == kLabelStyles[i]) labelStyle.sel = i;
         }
-        Add(prefix, Tr("Prefix"), range.prefix);
-        Add(start, Tr("Start at"), fmt("%d", range.start));
-        Add(following, Tr("After range"));
-        following.choices.Append(Tr("Keep existing labels"));
-        following.choices.Append(Tr("Restart at 1"));
+        Add(prefix, TrN("Prefix"), range.prefix);
+        Add(start, TrN("Start at"), fmt("%d", range.start));
+        Add(following, TrN("After range"));
+        following.choices.Append(TrN("Keep existing labels"));
+        following.choices.Append(TrN("Restart at 1"));
         // The Windows dialog creates its footer before the first validation.
         preview = Tr("Preview");
         return;
     }
     if (cmd == CmdPdfReplacePages) {
-        Add(revised, Tr("Revised"));
-        Add(match, Tr("Match by"));
-        match.choices.Append(Tr("Page label"));
-        match.choices.Append(Tr("Page number"));
-        Add(unmatched, Tr("Extra pages"));
-        unmatched.choices.Append(Tr("Ignore"));
-        unmatched.choices.Append(Tr("Append at the end"));
+        Add(revised, TrN("Revised"));
+        Add(match, TrN("Match by"));
+        match.choices.Append(TrN("Page label"));
+        match.choices.Append(TrN("Page number"));
+        Add(unmatched, TrN("Extra pages"));
+        unmatched.choices.Append(TrN("Ignore"));
+        unmatched.choices.Append(TrN("Append at the end"));
         return;
     }
-    Add(pages, Tr("Pages"), cmd == CmdPdfPoster ? fmt("%d", currentPage) : fmt("1-%d", engine->PageCount()),
-        PageRangeHintTemp());
+    Add(pages, TrN("Pages"), cmd == CmdPdfPoster ? fmt("%d", currentPage) : fmt("1-%d", engine->PageCount()));
     if (cmd == CmdPdfHeadersFooters) {
         auto& defaults = gSettings->pdfHeadersFooters;
-        Add(headerFooter[0], Tr("Header left"), defaults.headerLeft);
-        Add(headerFooter[1], Tr("Header center"), defaults.headerCenter);
-        Add(headerFooter[2], Tr("Header right"), defaults.headerRight);
-        Add(headerFooter[3], Tr("Footer left"), defaults.footerLeft);
-        Add(headerFooter[4], Tr("Footer center"), defaults.footerCenter);
-        Add(headerFooter[5], Tr("Footer right"), defaults.footerRight);
-        Add(fontSize, Tr("Font size"), fmt("%g", defaults.fontSize), StrL("pt"));
-        Add(margin, Tr("Margin"), fmt("%g", defaults.margin), StrL("pt"));
+        Add(headerFooter[0], TrN("Header left"), defaults.headerLeft);
+        Add(headerFooter[1], TrN("Header center"), defaults.headerCenter);
+        Add(headerFooter[2], TrN("Header right"), defaults.headerRight);
+        Add(headerFooter[3], TrN("Footer left"), defaults.footerLeft);
+        Add(headerFooter[4], TrN("Footer center"), defaults.footerCenter);
+        Add(headerFooter[5], TrN("Footer right"), defaults.footerRight);
+        Add(fontSize, TrN("Font size"), fmt("%g", defaults.fontSize), StrL("pt"));
+        Add(margin, TrN("Margin"), fmt("%g", defaults.margin), StrL("pt"));
         return;
     }
     if (cmd == CmdPdfAddMargins) {
-        Add(left, Tr("Left"), StrL("18"), StrL("pt"));
-        Add(top, Tr("Top"), StrL("18"), StrL("pt"));
-        Add(right, Tr("Right"), StrL("18"), StrL("pt"));
-        Add(bottom, Tr("Bottom"), StrL("18"), StrL("pt"));
-        Add(fit, Tr("Content"));
-        fit.choices.Append(Tr("Keep specified margins"));
-        fit.choices.Append(Tr("Center on page"));
+        Add(left, TrN("Left"), StrL("18"), StrL("pt"));
+        Add(top, TrN("Top"), StrL("18"), StrL("pt"));
+        Add(right, TrN("Right"), StrL("18"), StrL("pt"));
+        Add(bottom, TrN("Bottom"), StrL("18"), StrL("pt"));
+        Add(fit, TrN("Content"));
+        fit.choices.Append(TrN("Keep specified margins"));
+        fit.choices.Append(TrN("Center on page"));
         return;
     }
-    Add(paper, Tr("Paper"), StrL("A4"), StrL("A3, A4, A5, Letter, Legal, 210x297mm"));
+    Add(paper, TrN("Paper"), StrL("A4"), StrL("A3, A4, A5, Letter, Legal, 210x297mm"));
     if (cmd != CmdPdfBooklet) {
-        Add(orientation, Tr("Layout"));
-        orientation.choices.Append(Tr("As specified"));
-        orientation.choices.Append(Tr("Landscape"));
+        Add(orientation, TrN("Layout"));
+        orientation.choices.Append(TrN("As specified"));
+        orientation.choices.Append(TrN("Landscape"));
     }
     if (cmd == CmdPdfPoster) {
         posterEngine = engine;
         engine->AddRef();
-        Add(posterSize, Tr("Grid or scale"), StrL("2x2"), RtlPercentagesTemp(Tr("Columns x rows or 150%")));
-        Add(overlap, Tr("Overlap"), StrL("18"), StrL("pt"));
-        Add(margin, Tr("Margin"), StrL("24"), StrL("pt"));
-        Add(marks, Tr("Guides"));
-        for (auto label : {Tr("Cut marks and labels"), Tr("Cut marks"), Tr("Labels"), Tr("None")}) {
+        Add(posterSize, TrN("Grid or scale"), StrL("2x2"), TrN("Columns x rows or 150%"));
+        Add(overlap, TrN("Overlap"), StrL("18"), StrL("pt"));
+        Add(margin, TrN("Margin"), StrL("24"), StrL("pt"));
+        Add(marks, TrN("Guides"));
+        for (auto label : {TrN("Cut marks and labels"), TrN("Cut marks"), TrN("Labels"), TrN("None")}) {
             marks.choices.Append(label);
         }
-        Add(output, Tr("Output"));
-        output.choices.Append(Tr("Save PDF"));
-        output.choices.Append(Tr("Save and Print..."));
+        Add(output, TrN("Output"));
+        output.choices.Append(TrN("Save PDF"));
+        output.choices.Append(TrN("Save and Print..."));
         preview = Tr("Preview");
         return;
     }
     if (cmd == CmdPdfResizePages) {
-        Add(fit, Tr("Content"));
-        fit.choices.Append(Tr("Scale to fit"));
-        fit.choices.Append(Tr("Center at original size"));
+        Add(fit, TrN("Content"));
+        fit.choices.Append(TrN("Scale to fit"));
+        fit.choices.Append(TrN("Center at original size"));
         return;
     }
     if (cmd == CmdPdfNup) {
-        Add(count, Tr("Per sheet"));
+        Add(count, TrN("Per sheet"));
         for (int value : {2, 4, 6, 9, 16}) {
             count.choices.Append(fmt("%d", value));
         }
         count.sel = 1;
-        Add(order, Tr("Order"));
-        order.choices.Append(Tr("By row"));
-        order.choices.Append(Tr("By column"));
-        order.choices.Append(Tr("Right to left"));
-        Add(rotation, Tr("Rotation"));
-        rotation.choices.Append(Tr("Rotate to fit"));
-        rotation.choices.Append(Tr("Keep orientation"));
+        Add(order, TrN("Order"));
+        order.choices.Append(TrN("By row"));
+        order.choices.Append(TrN("By column"));
+        order.choices.Append(TrN("Right to left"));
+        Add(rotation, TrN("Rotation"));
+        rotation.choices.Append(TrN("Rotate to fit"));
+        rotation.choices.Append(TrN("Keep orientation"));
     } else {
-        Add(order, Tr("Binding"));
-        order.choices.Append(Tr("Left edge"));
-        order.choices.Append(Tr("Right edge"));
+        Add(order, TrN("Binding"));
+        order.choices.Append(TrN("Left edge"));
+        order.choices.Append(TrN("Right edge"));
     }
-    Add(margin, Tr("Margin"), StrL("24"), StrL("pt"));
-    Add(gap, Tr("Gutter"), StrL("12"), StrL("pt"));
+    Add(margin, TrN("Margin"), StrL("24"), StrL("pt"));
+    Add(gap, TrN("Gutter"), StrL("12"), StrL("pt"));
 }
 
 // A line edit rewrites the PDF content stream. Process lines in reverse,
@@ -3118,7 +3143,7 @@ void ShowScannedRegionText(MainWindow* win) {
     if (!HasScannedRegionText(win) || !HasPermission(Perm::CopySelection)) {
         return;
     }
-    ShowSelectedTextWindow(win, Tr("Recognized Text"), gScanRegionText);
+    ShowSelectedTextWindow(win, TrN("Recognized Text"), gScanRegionText);
 #endif
 }
 
@@ -3131,18 +3156,18 @@ const OcrBatchReport* GetOcrBatchReport(WindowTab* tab) {
     return engine && engine == report->engine && engine->TextCacheRevision() == report->revision ? report : nullptr;
 }
 
-Str OcrPageStatusLabel(OcrPageStatus status) {
+Str OcrPageStatusLabelKey(OcrPageStatus status) {
     switch (status) {
         case OcrPageStatus::Recognized:
-            return Tr("Recognized");
+            return TrN("Recognized");
         case OcrPageStatus::Existing:
-            return Tr("Already selectable");
+            return TrN("Already selectable");
         case OcrPageStatus::Empty:
-            return Tr("No text found");
+            return TrN("No text found");
         case OcrPageStatus::Failed:
-            return Tr("Failed");
+            return TrN("Failed");
         case OcrPageStatus::Pending:
-            return Tr("Not processed");
+            return TrN("Not processed");
         default:
             return {};
     }

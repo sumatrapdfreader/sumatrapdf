@@ -10,6 +10,7 @@
 #include "gui/win/WinGui.h"
 
 #include "Theme.h"
+#include "Translations.h"
 #include "DarkMode.h"
 #include "SumatraConfig.h"
 #include "base/Win.h"
@@ -24,7 +25,8 @@ struct TextViewWnd : WindowBase {
     Checkbox* optionCheck = nullptr;
     void (*onOptionChanged)(bool checked) = nullptr;
 
-    bool Create(Str title, Str text, const TextWindowOption* option);
+    bool Create(Str titleKey, Str text, const TextWindowOption* option);
+    void OnLanguageChanged() override { HwndSetRtl(edit->hwnd, false); }
     void UpdateTheme() override;
     void ApplyDarkMode() override;
     static Str FormatTextForEdit(Str text);
@@ -59,10 +61,11 @@ static void OnTextViewOptionChanged(TextViewWnd* w) {
     }
 }
 
-bool TextViewWnd::Create(Str title, Str text, const TextWindowOption* option) {
+bool TextViewWnd::Create(Str titleKey, Str text, const TextWindowOption* option) {
     {
         CreateCustomArgs args;
-        args.title = title;
+        translationKey = titleKey;
+        args.title = Tr(titleKey);
         args.visible = false;
         args.style = WS_OVERLAPPEDWINDOW;
         args.isRtl = IsUIRtl();
@@ -104,11 +107,12 @@ bool TextViewWnd::Create(Str title, Str text, const TextWindowOption* option) {
         vbox->AddChild(edit, 1);
         Checkbox::CreateArgs cbArgs;
         cbArgs.parent = hwnd;
-        cbArgs.text = option->label;
+        cbArgs.text = Tr(option->labelKey);
         cbArgs.font = GetDefaultGuiFont();
         cbArgs.isRtl = IsUIRtl();
         cbArgs.initialState = option->checked ? Checkbox::State::Checked : Checkbox::State::Unchecked;
         optionCheck = new Checkbox();
+        optionCheck->translationKey = option->labelKey;
         optionCheck->Create(cbArgs);
         optionCheck->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
         optionCheck->onStateChanged = MkFunc0(OnTextViewOptionChanged, this);
@@ -150,13 +154,13 @@ static void OnTextViewDestroy(WindowBase::DestroyEvent* ev) {
     TeardownTextViewWnd((TextViewWnd*)ev->e->self);
 }
 
-HWND ShowTextInWindow(Str title, Str text, HWND* hwndPtr, const TextWindowOption* option) {
+HWND ShowTextInWindow(Str titleKey, Str text, HWND* hwndPtr, const TextWindowOption* option) {
     auto* wnd = new TextViewWnd();
     wnd->hwndPtr = hwndPtr;
     wnd->closeOnEsc = true;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnTextViewClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnTextViewDestroy);
-    if (!wnd->Create(title, text, option)) {
+    if (!wnd->Create(titleKey, text, option)) {
         delete wnd;
         return nullptr;
     }
@@ -165,17 +169,18 @@ HWND ShowTextInWindow(Str title, Str text, HWND* hwndPtr, const TextWindowOption
 
 struct MainWindow;
 
-void ShowSelectedTextWindow(MainWindow*, Str title, Str text) {
+void ShowSelectedTextWindow(MainWindow*, Str titleKey, Str text) {
     if (gSelectedTextWnd) {
         // the same window shows selected and recognized text
-        HwndSetText(gSelectedTextWnd->hwnd, title);
+        gSelectedTextWnd->translationKey = titleKey;
+        HwndSetText(gSelectedTextWnd->hwnd, Tr(titleKey));
         gSelectedTextWnd->edit->SetText(TextViewWnd::FormatTextForEdit(text));
         SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SETSEL, 0, 0);
         SendMessageW(gSelectedTextWnd->edit->hwnd, EM_SCROLLCARET, 0, 0);
         HwndToForeground(gSelectedTextWnd->hwnd);
         return;
     }
-    HWND hwnd = ShowTextInWindow(title, text);
+    HWND hwnd = ShowTextInWindow(titleKey, text);
     gSelectedTextWnd = hwnd ? (TextViewWnd*)WindowBaseFromHwnd(hwnd) : nullptr;
 }
 
@@ -188,12 +193,12 @@ TempStr SelectedTextWindowTextTemp() {
     return str::ReplaceTemp(s, StrL("\r\n"), StrL("\n"));
 }
 
-void ShowTextInWindowDialog(Str title, Str text) {
+void ShowTextInWindowDialog(Str titleKey, Str text) {
     auto* wnd = new TextViewWnd();
     wnd->closeOnEsc = true;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnTextViewClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnTextViewDestroy);
-    if (!wnd->Create(title, text, nullptr)) {
+    if (!wnd->Create(titleKey, text, nullptr)) {
         delete wnd;
         return;
     }

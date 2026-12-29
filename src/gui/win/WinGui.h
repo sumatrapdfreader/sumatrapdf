@@ -99,6 +99,7 @@ struct GfxDoubleBuffer;
 // window-proc glue, subclassing, font, colors, an optional layout tree, and
 // the single HWND -> object list used to route messages to both kinds
 struct HwndBase {
+    Str translationKey; // optional string literal for a live language change
     HWND hwnd = nullptr;
     PlatformFont* font = nullptr; // interned, not owned
     UINT_PTR subclassId = 0;
@@ -173,6 +174,8 @@ extern void (*gWindowBaseApplyDarkMode)(HWND);
 // like the notification toasts). Not an ILayout: a window isn't positioned by a
 // parent's layout - it has a `layout` of its own children instead
 struct WindowBase : HwndBase {
+    bool sizeToContentOnLanguageChange = false;
+    virtual void OnLanguageChanged() {}
     struct CloseEvent {
         WmEvent* e = nullptr;
     };

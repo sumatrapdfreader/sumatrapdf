@@ -61,6 +61,9 @@ struct PropertiesDlg {
     MainWindow* win = nullptr;
     bool visible = false;
     str::Builder propsText;
+    str::Builder fontsText;
+    bool fontsPending = false;
+    int fontsStart = 0;
     gp::InputState* textEdit = nullptr;
     // ng: the longest line and one "x" as gpui lays them out; filled by the
     // frame that drew them, so a text change takes one more frame to size
@@ -247,6 +250,7 @@ void DeletePropertiesWindow(MainWindow* win) {
     delete gProps.textEdit;
     gProps.textEdit = nullptr;
     gProps.propsText.Reset();
+    gProps.fontsText.Reset();
 #if OS_WIN
     gProps.certSelect.Free();
     FreePdfSigCerts(gProps.certs);
@@ -359,15 +363,10 @@ static void PropsToolSizeToContent();
 
 void OnGetFontsFinished(GetFontsResult* result) {
     if (gProps.visible && gProps.win == result->win && gProps.showNo == result->showNo) {
-        Str marker = Tr("Getting font information...");
-        Str props = ToStr(gProps.propsText);
-        int pos = str::IndexOf(props, marker);
-        if (pos >= 0) {
-            gProps.propsText.RemoveAt(pos, len(gProps.propsText) - pos);
-        }
-        // fontsText starts with "\n" to separate it with a single empty line
-        EndWithSingleNewline(gProps.propsText);
-        gProps.propsText.Append(ToStr(result->fontsText));
+        gProps.fontsPending = false;
+        gProps.fontsText.Append(ToStr(result->fontsText));
+        gProps.propsText.RemoveAt(gProps.fontsStart, len(gProps.propsText) - gProps.fontsStart);
+        AppendPropertiesFonts(gProps.propsText, ToStr(gProps.fontsText), false);
         gp::InputSetValue(gProps.textEdit, ToGpui(ToStr(gProps.propsText)));
         gProps.remeasure = true;
         PropsToolSizeToContent();
@@ -375,6 +374,24 @@ void OnGetFontsFinished(GetFontsResult* result) {
     }
     result->fontsText.Reset();
     delete result;
+}
+
+static void BuildPropertiesText(DocController* ctrl) {
+    gProps.propsText.Reset();
+    GetPropsText(ctrl, gProps.propsText);
+#if OS_WIN
+    AppendCertsText(gProps.propsText, gProps.certs);
+#endif
+    AlignPropertiesText(gProps.propsText);
+    gProps.fontsStart = len(gProps.propsText);
+    AppendPropertiesFonts(gProps.propsText, ToStr(gProps.fontsText), gProps.fontsPending);
+}
+
+void PropertiesLanguageChanged() {
+    if (!gProps.visible || !IsMainWindowValid(gProps.win) || !gProps.win->ctrl) return;
+    BuildPropertiesText(gProps.win->ctrl);
+    gp::InputSetValue(gProps.textEdit, ToGpui(ToStr(gProps.propsText)));
+    gProps.remeasure = true;
 }
 
 static void PropsOpenToolWindow(MainWindow* win);
@@ -416,14 +433,9 @@ void ShowProperties(MainWindow* win, DocController* ctrl) {
         }
     }
 #endif
-    GetPropsText(ctrl, gProps.propsText);
-#if OS_WIN
-    AppendCertsText(gProps.propsText, gProps.certs);
-#endif
-    AlignPropertiesText(gProps.propsText);
-    EndWithSingleNewline(gProps.propsText);
-    gProps.propsText.Append(StrL("\n"));
-    gProps.propsText.Append(Tr("Getting font information..."));
+    gProps.fontsPending = true;
+    gProps.fontsText.Reset();
+    BuildPropertiesText(ctrl);
     gProps.textEdit = new gp::InputState;
     gProps.textEdit->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
     gProps.textEdit->kind = gp::InputKind::Textarea;

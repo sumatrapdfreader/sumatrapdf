@@ -59,7 +59,7 @@ const translationBlacklist: string[] = ["Toggle Windows Previewer", "Toggle Wind
 const workDir = ".work";
 const translationsTxtPath = join(workDir, "translations.txt");
 
-const translationPattern = /\b(?:TrN|Tr)\("(.*?)"\)/g;
+const translationPattern = /\b(?:TrN|TrD|Tr)\("(.*?)"\)/g;
 
 type AiProvider = "claude" | "grok" | "none";
 

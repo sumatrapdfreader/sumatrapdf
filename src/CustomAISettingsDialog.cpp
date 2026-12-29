@@ -224,18 +224,18 @@ bool APISettingsWnd::Create(HWND owner) {
     PlatformFont* text = DlgUiFont(kToolDlgTextFontPx);
     Color muted = ThemeWindowDarkerTextColor();
     SetFont(text);
-    if (!CreateToolDialog(this, owner, Tr("Custom AI Settings"), text, ThemeWindowTextColor(),
+    if (!CreateToolDialog(this, owner, TrD("Custom AI Settings"), text, ThemeWindowTextColor(),
                           ThemeWindowControlBackgroundColor())) {
         return false;
     }
     HwndSetWindowStyle(hwnd, WS_CLIPCHILDREN, true);
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
-    col->AddChild(NewDlgCaption(Tr("Translation and chat share these settings."), text, muted));
+    col->AddChild(NewDlgCaption(TrD("Translation and chat share these settings."), text, muted));
     auto* fields = new VBox();
     fields->alignCross = CrossAxisAlign::Stretch;
     Vec<VirtText*> labels;
-    auto addField = [&](Str label, Str value, Edit*& edit) {
+    auto addField = [&](DlgText label, Str value, Edit*& edit) {
         HBox* row = NewDlgFieldRow();
         auto* t = NewDlgLabel(label, text, muted, kToolDlgRowDy);
         VecAppend(labels, t);
@@ -247,31 +247,31 @@ bool APISettingsWnd::Create(HWND owner) {
         return row;
     };
     const CustomAI& cfg = gSettings->customAI;
-    addField(Tr("Name:"), cfg.name, name);
-    addField(Tr("Base URL:"), cfg.baseURL, url);
-    auto* keyRow = addField(Tr("API key:"), {}, key);
+    addField(TrD("Name:"), cfg.name, name);
+    addField(TrD("Base URL:"), cfg.baseURL, url);
+    auto* keyRow = addField(TrD("API key:"), {}, key);
     eye = new VirtIconButton();
     eye->name = StrL("toggle-api-key");
     SetDlgButtonIcon(eye, Str(gIconEye), GetDpi());
     eye->SetFlag(vwfPrimaryClickOnly, true);
     eye->onClick = MkMethod1<APISettingsWnd, VirtMouseEvent*, &APISettingsWnd::OnToggleKey>(this);
     HideKey();
-    remove = NewDlgButton(hwnd, Tr("Delete key"), text, DlgButtonStyle::Ghost, false);
+    remove = NewDlgButton(hwnd, TrD("Delete key"), text, DlgButtonStyle::Ghost, false);
     remove->onClick = MkMethod1<APISettingsWnd, VirtMouseEvent*, &APISettingsWnd::OnRemove>(this);
     keyRow->AddChild(eye);
     keyRow->AddChild(remove);
     status = NewDlgLabel(StrL(" "), text, muted, kToolDlgRowDy);
     fields->AddChild(status);
-    addField(Tr("Model:"), cfg.model, model);
+    addField(TrD("Model:"), cfg.model, model);
     EditSetCueText(model, Tr("Enter the model ID from your provider"));
     model->onTextChanged = MkMethod0<APISettingsWnd, &APISettingsWnd::RefreshKeyStatus>(this);
     AlignDlgLabels(labels);
     col->AddChild(NewDlgSection(fields));
     col->AddChild(new VirtLine());
-    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), text, DlgButtonStyle::Outline, false);
+    auto* cancel = NewDlgButton(hwnd, TrD("Cancel"), text, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<APISettingsWnd, VirtMouseEvent*, &APISettingsWnd::OnCancel>(this);
-    test = NewDlgButton(hwnd, Tr("Test connection"), text, DlgButtonStyle::Ghost, false);
-    save = NewDlgButton(hwnd, Tr("Save"), text, DlgButtonStyle::Filled, true);
+    test = NewDlgButton(hwnd, TrD("Test connection"), text, DlgButtonStyle::Ghost, false);
+    save = NewDlgButton(hwnd, TrD("Save"), text, DlgButtonStyle::Filled, true);
     test->onClick = save->onClick = MkMethod1<APISettingsWnd, VirtMouseEvent*, &APISettingsWnd::OnApply>(this);
     col->AddChild(NewDlgFooter(cancel, save, test));
     layout = col;

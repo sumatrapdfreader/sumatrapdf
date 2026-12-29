@@ -80,6 +80,17 @@ struct PageGridWnd : WindowBase {
     void LoadFromPrefs();
     void WriteSnapToPrefs();
     void FillEditsFromPt();
+    void OnLanguageChanged() override {
+        auto refresh = [](DropDown* d, Str (*name)(int)) {
+            int sel = CbGetCurrentSelection(d);
+            StrVec items;
+            for (int i = 0; i < len(d->items); i++) items.Append(name(i));
+            d->SetItems(items);
+            CbSetCurrentSelection(d, sel);
+        };
+        refresh(ddUnits, PageGridUnitName);
+        refresh(ddStyle, PageGridStyleName);
+    }
     bool ReadControlsToPt(float& widthPt, float& heightPt, int& subdiv, float& offX, float& offY);
     void ApplyLive();
     void OnUnitsChanged();
@@ -398,13 +409,13 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Page Grid"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Page Grid"), fontText, colTxt, colBg)) {
         return false;
     }
 
     // every row is a muted label in one column, then its control
     Vec<VirtText*> labels;
-    auto addRow = [&](VBox* box, Str label, ILayout* ctrl, int flex) {
+    auto addRow = [&](VBox* box, DlgText label, ILayout* ctrl, int flex) {
         HBox* row = NewDlgFieldRow();
         VirtText* t = NewDlgLabel(label, fontText, colMuted, kToolDlgRowDy);
         VecAppend(labels, t);
@@ -412,7 +423,7 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
         row->AddChild(ctrl, flex);
         box->AddChild(row);
     };
-    auto addHeader = [&](VBox* box, Str s) { box->AddChild(NewDlgLabel(s, fontMeta, colMuted, kToolDlgRowDy)); };
+    auto addHeader = [&](VBox* box, DlgText s) { box->AddChild(NewDlgLabel(s, fontMeta, colMuted, kToolDlgRowDy)); };
     auto makeEdit = [&]() {
         Edit* e = NewDlgEdit(hwnd, fontText, {}, kGridNumChars);
         e->onTextChanged = MkMethod0<PageGridWnd, &PageGridWnd::ApplyLive>(this);
@@ -444,34 +455,34 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
     VBox* units = newSection();
     ddUnits = makeDropDown(PageGridUnitName, 4);
     ddUnits->onSelectionChanged = MkMethod0<PageGridWnd, &PageGridWnd::OnUnitsChanged>(this);
-    addRow(units, Tr("Units:"), ddUnits, 1);
+    addRow(units, TrD("Units:"), ddUnits, 1);
     vbox->AddChild(NewDlgSection(units));
     vbox->AddChild(new VirtLine());
 
     VBox* spacing = newSection();
-    addHeader(spacing, Tr("Distance between grid lines"));
+    addHeader(spacing, TrD("Distance between grid lines"));
     editWidth = makeEdit();
-    addRow(spacing, Tr("Horizontal:"), NewDlgUnderlined(editWidth), 0);
+    addRow(spacing, TrD("Horizontal:"), NewDlgUnderlined(editWidth), 0);
     editHeight = makeEdit();
-    addRow(spacing, Tr("Vertical:"), NewDlgUnderlined(editHeight), 0);
+    addRow(spacing, TrD("Vertical:"), NewDlgUnderlined(editHeight), 0);
     editSub = makeEdit();
-    addRow(spacing, Tr("Subdivisions:"), NewDlgUnderlined(editSub), 0);
+    addRow(spacing, TrD("Subdivisions:"), NewDlgUnderlined(editSub), 0);
     editSlant = makeEdit();
-    addRow(spacing, Tr("Slant:"), NewDlgUnderlined(editSlant), 0);
-    addHeader(spacing, Tr("Drag a line on the page to resize it"));
-    addHeader(spacing, Tr("Alt+drag when this dialog is closed"));
-    addHeader(spacing, Tr("Grid line origin offset"));
+    addRow(spacing, TrD("Slant:"), NewDlgUnderlined(editSlant), 0);
+    addHeader(spacing, TrD("Drag a line on the page to resize it"));
+    addHeader(spacing, TrD("Alt+drag when this dialog is closed"));
+    addHeader(spacing, TrD("Grid line origin offset"));
     editOffX = makeEdit();
-    addRow(spacing, Tr("From left:"), NewDlgUnderlined(editOffX), 0);
+    addRow(spacing, TrD("From left:"), NewDlgUnderlined(editOffX), 0);
     editOffY = makeEdit();
-    addRow(spacing, Tr("From bottom:"), NewDlgUnderlined(editOffY), 0);
+    addRow(spacing, TrD("From bottom:"), NewDlgUnderlined(editOffY), 0);
     vbox->AddChild(NewDlgSection(spacing));
     vbox->AddChild(new VirtLine());
 
     VBox* look = newSection();
     ddStyle = makeDropDown(PageGridStyleName, 3);
     ddStyle->onSelectionChanged = MkMethod0<PageGridWnd, &PageGridWnd::ApplyLive>(this);
-    addRow(look, Tr("Grid style:"), ddStyle, 1);
+    addRow(look, TrD("Grid style:"), ddStyle, 1);
     {
         HBox* colorRow = NewDlgRow();
         auto* c = new VirtCustom();
@@ -486,19 +497,19 @@ bool PageGridWnd::Create(MainWindow* mainWin) {
         editColor = NewDlgEdit(hwnd, fontText, {}, kGridNumChars);
         editColor->onTextChanged = MkMethod0<PageGridWnd, &PageGridWnd::OnColorEditChanged>(this);
         colorRow->AddChild(NewDlgUnderlined(editColor));
-        addRow(look, Tr("Color:"), colorRow, 0);
+        addRow(look, TrD("Color:"), colorRow, 0);
     }
-    cbShow = NewDlgCheckbox(hwnd, Tr("&Show Grid"), fontText, false);
+    cbShow = NewDlgCheckbox(hwnd, TrD("&Show Grid"), fontText, false);
     cbShow->onStateChanged = MkMethod0<PageGridWnd, &PageGridWnd::ApplyLive>(this);
     addRow(look, {}, cbShow, 0);
     vbox->AddChild(NewDlgSection(look));
     AlignDlgLabels(labels);
 
-    btnReset = NewDlgButton(hwnd, Tr("Reset to defaults"), fontText, DlgButtonStyle::Ghost, false);
+    btnReset = NewDlgButton(hwnd, TrD("Reset to defaults"), fontText, DlgButtonStyle::Ghost, false);
     btnReset->onClick = MkMethod1<PageGridWnd, VirtMouseEvent*, &PageGridWnd::OnReset>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<PageGridWnd, VirtMouseEvent*, &PageGridWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<PageGridWnd, VirtMouseEvent*, &PageGridWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnReset));
     layout = vbox;

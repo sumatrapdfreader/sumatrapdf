@@ -812,6 +812,20 @@ void EutlUpdateThread(EutlUpdateJob* job) {
 }
 #endif
 
+// Keep the worker's result language independent, including while a scan is in flight.
+void AppendPropertiesFonts(str::Builder& text, Str fonts, bool pending) {
+    EndWithSingleNewline(text);
+    if (pending) {
+        text.AppendChar('\n');
+        text.Append(Tr("Getting font information..."));
+    } else if (len(fonts)) {
+        text.AppendChar('\n');
+        text.Append(Tr("Fonts:"));
+        text.AppendChar('\n');
+        text.Append(fonts);
+    }
+}
+
 void GetFontsThread(GetFontsData* data) {
     TempStr val = data->engine->GetPropertyTemp(DocProp::FontList);
     auto* result = new GetFontsResult;
@@ -819,9 +833,6 @@ void GetFontsThread(GetFontsData* data) {
     result->win = data->win;
     result->showNo = data->showNo;
     if (val) {
-        result->fontsText.Append(StrL("\n"));
-        result->fontsText.Append(Tr("Fonts:"));
-        result->fontsText.Append(StrL("\n"));
         result->fontsText.Append(val);
     }
     auto fn = MkFunc0<GetFontsResult>(OnGetFontsFinished, result);

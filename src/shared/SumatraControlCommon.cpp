@@ -187,7 +187,7 @@ void TestFindInFiles(ControlRequest* req) {
         }
     }
     str::Builder out;
-    out.Append(fmt("running=%d %s\n", search->job ? 1 : 0, search->status));
+    out.Append(fmt("running=%d %s\n", search->job ? 1 : 0, search->StatusTemp()));
     for (auto& row : search->rows) {
         out.Append(row.page ? row.label : row.path);
         out.AppendChar('\n');

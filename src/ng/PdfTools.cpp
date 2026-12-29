@@ -395,6 +395,37 @@ static Vec<PdfToolDlg*> gWinTools;
 // closed ones; freed when the next tool opens, by when nothing uses them
 static Vec<PdfToolDlg*> gDeadTools;
 
+static void RefreshToolChoices(PdfToolDlg* tool) {
+    if (!tool->visible) return;
+    StrVec labels;
+    if (auto* form = tool->layout) {
+        for (int i = 0; i < form->n; i++) {
+            if (form->edits[i]) continue;
+            labels.Reset();
+            form->ChoiceLabels(form->rows[i], labels);
+            auto& drop = form->drops[i];
+            drop.SetItems(labels, drop.sel);
+        }
+    } else if (tool->kind == PdfToolKind::Compress) {
+        PdfCompressQualityLabels(labels);
+        tool->ddQuality.SetItems(labels, tool->ddQuality.sel);
+    } else if (tool->kind == PdfToolKind::PageNumbers) {
+        PageNumberPositionLabels(labels);
+        tool->ddPosition.SetItems(labels, tool->ddPosition.sel);
+    } else if (tool->kind == PdfToolKind::AdjustPages) {
+        PdfAdjustFlipLabels(labels);
+        tool->ddFlip.SetItems(labels, tool->ddFlip.sel);
+        labels.Reset();
+        PdfAdjustCornerLabels(labels);
+        tool->ddCorners.SetItems(labels, tool->ddCorners.sel);
+    }
+}
+
+void PdfToolsLanguageChanged() {
+    RefreshToolChoices(&gMainTool);
+    for (auto* tool : gWinTools) RefreshToolChoices(tool);
+}
+
 struct ToolScope {
     PdfToolDlg* prev;
 
@@ -3731,7 +3762,9 @@ static bool StartToolDialog(MainWindow* win, PdfToolKind kind, Str destPath, Str
             auto* field = form->rows[i];
             if (len(field->choices)) {
                 form->drops[i].Init(win->gpuiWin ? win->gpuiWin->app : nullptr);
-                form->drops[i].SetItems(field->choices, field->sel);
+                StrVec labels;
+                form->ChoiceLabels(field, labels);
+                form->drops[i].SetItems(labels, field->sel);
             } else {
                 form->edits[i] = NewInput(win, field->text);
             }
@@ -5343,7 +5376,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
         case PdfToolKind::OcrReport:
             for (int i = 0; i < len(gTool.ocrReportEdits); ++i) {
                 auto status = (OcrPageStatus)(i + (int)OcrPageStatus::Recognized);
-                Str label = OcrPageStatusLabel(status);
+                Str label = Tr(OcrPageStatusLabelKey(status));
                 auto id = GpuiDup(cx->a, fmt("pdftool-ocr-result-%d", i));
                 auto* field = gpc::Input::New(cx, id, gTool.ocrReportEdits[i])
                                   ->Appearance(false)
@@ -5385,7 +5418,7 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
             auto* form = gTool.layout;
             for (int i = 0; i < form->n; i++) {
                 auto* field = form->rows[i];
-                auto* line = ToolLine(cx, field->label);
+                auto* line = ToolLine(cx, Tr(field->labelKey));
                 Str id = fmt("pdftool-layout-%d", i);
                 if (form->edits[i]) {
                     line->Child(ToolLineInput(cx, GpuiDup(cx->a, id), form->edits[i]));
@@ -5395,8 +5428,9 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
                                     ->Shrink0()
                                     ->Child(form->drops[i].Build(cx, id, kCompressQualityDx)));
                 }
-                if (len(field->note)) {
-                    line->Child(ToolMeta(cx, field->note, true));
+                Str note = form->NoteTemp(field);
+                if (len(note)) {
+                    line->Child(ToolMeta(cx, note, true));
                 }
                 if (field == &form->revised) {
                     line->Child(DlgGhostButton(cx, GStrL("pdftool-revised"), Tr("Browse..."),

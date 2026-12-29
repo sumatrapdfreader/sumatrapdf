@@ -531,7 +531,7 @@ bool SumatraPDFWebWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Link SumatraPDF Web"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Link SumatraPDF Web"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -566,19 +566,19 @@ bool SumatraPDFWebWnd::Create(MainWindow* mainWin) {
     status->padding = Insets{DpiScale(8), pad, DpiScale(4), pad};
     vbox->AddChild(status);
 
-    btnLogin = NewDlgButton(hwnd, Tr("Log in..."), fontText, DlgButtonStyle::Ghost, false);
+    btnLogin = NewDlgButton(hwnd, TrD("Log in..."), fontText, DlgButtonStyle::Ghost, false);
     btnLogin->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnLogin>(this);
-    btnForget = NewDlgButton(hwnd, Tr("Forget key"), fontText, DlgButtonStyle::Ghost, false);
+    btnForget = NewDlgButton(hwnd, TrD("Forget key"), fontText, DlgButtonStyle::Ghost, false);
     btnForget->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnForget>(this);
-    btnUpload = NewDlgButton(hwnd, Tr("Upload..."), fontText, DlgButtonStyle::Ghost, false);
+    btnUpload = NewDlgButton(hwnd, TrD("Upload..."), fontText, DlgButtonStyle::Ghost, false);
     btnUpload->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnUpload>(this);
-    btnUploadDoc = NewDlgButton(hwnd, Tr("Upload this document"), fontText, DlgButtonStyle::Ghost, false);
+    btnUploadDoc = NewDlgButton(hwnd, TrD("Upload this document"), fontText, DlgButtonStyle::Ghost, false);
     btnUploadDoc->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnUploadDoc>(this);
-    btnOpen = NewDlgButton(hwnd, Tr("Open"), fontText, DlgButtonStyle::Ghost, false);
+    btnOpen = NewDlgButton(hwnd, TrD("Open"), fontText, DlgButtonStyle::Ghost, false);
     btnOpen->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnOpen>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<SumatraPDFWebWnd, VirtMouseEvent*, &SumatraPDFWebWnd::OnOk>(this);
     SetForgetEnabled(len(saved) > 0);
 

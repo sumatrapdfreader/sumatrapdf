@@ -415,6 +415,10 @@ void CloseAdvancedSettingsDialog() {
     AppShellInvalidate(win);
 }
 
+void AdvancedSettingsLanguageChanged() {
+    if (gAdv.editFilter) gp::InputSetPlaceholder(gAdv.editFilter, ToGpui(Tr("Filter settings")));
+}
+
 void ShowAdvancedSettingsDialog(MainWindow* win) {
     if (!HasPermission(Perm::SavePreferences)) {
         return;
@@ -432,7 +436,7 @@ void ShowAdvancedSettingsDialog(MainWindow* win) {
     gp::App* app = win->gpuiWin ? win->gpuiWin->app : nullptr;
     gAdv.editFilter = new gp::InputState();
     gAdv.editFilter->focus = gp::FocusHandleNew(app);
-    gp::InputSetPlaceholder(gAdv.editFilter, ToGpui(Tr("Filter settings")));
+    AdvancedSettingsLanguageChanged();
     gAdv.editValue = new gp::InputState();
     gAdv.editValue->focus = gp::FocusHandleNew(app);
     CollectSettings(gAdv.items, gAdv.sections);

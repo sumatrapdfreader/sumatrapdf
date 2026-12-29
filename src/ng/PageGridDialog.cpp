@@ -429,6 +429,23 @@ static void OnUnitsChanged(int idx) {
     ApplyLive();
 }
 
+static void FillGridChoices(int unitIdx, int styleIdx) {
+    StrVec units;
+    for (int i = 0; i < 4; i++) {
+        units.Append(PageGridUnitName(i));
+    }
+    gPageGrid.ddUnits.SetItems(units, unitIdx);
+    StrVec styles;
+    for (int i = 0; i < 3; i++) {
+        styles.Append(PageGridStyleName(i));
+    }
+    gPageGrid.ddStyle.SetItems(styles, styleIdx);
+}
+
+void PageGridLanguageChanged() {
+    if (gPageGrid.visible) FillGridChoices(gPageGrid.ddUnits.sel, gPageGrid.ddStyle.sel);
+}
+
 static void LoadFromPrefs() {
     PageGrid* pg = PageGridPrefs();
     if (!pg) {
@@ -444,16 +461,7 @@ static void LoadFromPrefs() {
     if (styleIdx < 0) {
         styleIdx = kPageGridDefaultStyleIdx;
     }
-    StrVec units;
-    for (int i = 0; i < 4; i++) {
-        units.Append(PageGridUnitName(i));
-    }
-    gPageGrid.ddUnits.SetItems(units, gPageGrid.unitIdx);
-    StrVec styles;
-    for (int i = 0; i < 3; i++) {
-        styles.Append(PageGridStyleName(i));
-    }
-    gPageGrid.ddStyle.SetItems(styles, styleIdx);
+    FillGridChoices(gPageGrid.unitIdx, styleIdx);
     gPageGrid.updating = true;
     gp::InputSetValue(gPageGrid.editColor, ToGpui(SerializeColorTemp(gPageGrid.currentColor)));
     gPageGrid.updating = false;
@@ -637,7 +645,7 @@ static void PageGridColorPicked(void*, ChangeColorsArgs* args) {
 void PageGridView::OnPickColor(PageGridView*, gp::Ctx* cx, const gp::ClickEvent*) {
     auto* args = new ChangeColorsArgs();
     args->win = gPageGrid.win;
-    args->title = Tr("Color:");
+    args->titleKey = TrN("Color:");
     args->color = gPageGrid.currentColor;
     ParseColorList(gSettings->customColors, args->colors, 13);
     args->onClose = MkFunc1(PageGridColorPicked, (void*)nullptr);

@@ -238,7 +238,7 @@ void ChangeThemePreviewTick(int ms);
 // generic color picker: picks a color and edits the set of predefined colors
 struct ChangeColorsArgs {
     MainWindow* win = nullptr;
-    Str title;
+    Str titleKey;
     // in: initially picked color, out: the color the user picked
     Color color = kColorUnset;
     // in: predefined colors, out: the set as the user left it
@@ -276,6 +276,14 @@ bool IsEbookSettingsDialogVisible();
 gpui::El* EbookSettingsDialogBuild(MainWindow* win, gpui::Ctx* cx);
 
 void ShowSettingsDialog(MainWindow* win);
+void SettingsDialogLanguageChanged();
+void AdvancedSettingsLanguageChanged();
+void CustomZoomLanguageChanged();
+void PdfToolsLanguageChanged();
+void PageGridLanguageChanged();
+void SignDocumentLanguageChanged();
+void RefreshLanguagePickerHint();
+void PropertiesLanguageChanged();
 void CloseSettingsDialog();
 bool IsSettingsDialogVisible();
 gpui::El* SettingsDialogBuild(MainWindow* win, gpui::Ctx* cx);

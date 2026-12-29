@@ -43,6 +43,11 @@ struct GoToPageWnd : WindowBase {
 
     MainWindow* win = nullptr;
     int pageCount = 0;
+    int chapterCount = 0;
+    void OnLanguageChanged() override {
+        if (labelOf) labelOf->SetText(fmt(Tr("(of %d)").s, pageCount));
+        if (chapterLabelOf) chapterLabelOf->SetText(fmt(Tr("(of %d)").s, chapterCount));
+    }
     bool onlyNumeric = true;
     bool hasChapters = false;
     Func1<Str> onTextDone;
@@ -66,7 +71,7 @@ struct GoToPageWnd : WindowBase {
     WCHAR typed = 0;
 
     bool Create(MainWindow* win);
-    Edit* AddLine(VBox* vbox, Str label, VirtText** ofOut);
+    Edit* AddLine(VBox* vbox, DlgText label, VirtText** ofOut);
     void SetTarget(MainWindow* win);
 
     void OnCancel(VirtMouseEvent* ev = nullptr);
@@ -89,7 +94,7 @@ void GoToPageWnd::SetTarget(MainWindow* mainWin) {
     pageCount = 0;
     onlyNumeric = true;
     Str pageLabel;
-    int chapterCount = 0;
+    chapterCount = 0;
     int chapterCur = 0;
     if (IsMainWindowValidAndNotClosing(win) && win->IsDocLoaded() && win->ctrl) {
         DocController* ctrl = win->ctrl;
@@ -168,7 +173,7 @@ static void OnDestroy(WindowBase::DestroyEvent* /*ev*/) {
 
 // a line: the label muted, the field in the larger font, "(of N)" at the end;
 // SetTarget() fills in the values
-Edit* GoToPageWnd::AddLine(VBox* vbox, Str label, VirtText** ofOut) {
+Edit* GoToPageWnd::AddLine(VBox* vbox, DlgText label, VirtText** ofOut) {
     HBox* row = NewDlgRow();
     VirtText* t = NewDlgLabel(label, fontText, colMuted, kToolDlgLineDy, true);
     VecAppend(labels, t);
@@ -210,7 +215,7 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     fontQuery = DlgUiFont(kToolDlgQueryFontPx);
     fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
-    Str title = prompt ? promptTitle : Tr("Go to page");
+    DlgText title = prompt ? DlgText(promptTitle) : TrD("Go to page");
     if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, title, fontText, colTxt, colBg)) {
         return false;
     }
@@ -218,10 +223,10 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
     if (hasChapters) {
-        editChapter = AddLine(vbox, Tr("&Chapter:"), &chapterLabelOf);
+        editChapter = AddLine(vbox, TrD("&Chapter:"), &chapterLabelOf);
         vbox->AddChild(new VirtLine());
     }
-    Str label = hasChapters ? Tr("&Page:") : Tr("&Go to page:");
+    DlgText label = hasChapters ? TrD("&Page:") : TrD("&Go to page:");
     editPage = AddLine(vbox, prompt ? promptLabel : label, prompt ? nullptr : &labelOf);
     // before sizing: "(of N)" widths depend on the values
     if (prompt) {
@@ -233,9 +238,9 @@ bool GoToPageWnd::Create(MainWindow* mainWin) {
     // the fields start in one column
     AlignDlgLabels(labels);
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnCancel>(this);
-    btnGo = NewDlgButton(hwnd, prompt ? Tr("OK") : Tr("Go to page"), fontText, DlgButtonStyle::Filled, true);
+    btnGo = NewDlgButton(hwnd, prompt ? TrD("OK") : TrD("Go to page"), fontText, DlgButtonStyle::Filled, true);
     btnGo->onClick = MkMethod1<GoToPageWnd, VirtMouseEvent*, &GoToPageWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnGo));
     layout = vbox;

@@ -101,6 +101,7 @@ struct SignDocumentWnd : WindowBase {
 
     bool Create(MainWindow* win);
     void CollectFields();
+    void OnLanguageChanged() override;
     void FillCertificates();
     void FillPlacement();
     void FillSignatureType();
@@ -263,6 +264,25 @@ void SignDocumentWnd::CollectFields() {
         currPageNo = win->ctrl->CurrentPageNo();
     }
     EngineMupdfGetUnsignedSignatureFields(engine, fieldNames, fieldPages);
+}
+
+void SignDocumentWnd::OnLanguageChanged() {
+    // Reuse the certificates already listed, preserving the selected identity.
+    int cert = CbGetCurrentSelection(ddCert);
+    StrVec items;
+    for (int i = 0; i < len(certThumbs); i++) items.Append(ddCert->items[i]);
+    items.Append(Tr("Certificate file..."));
+    ddCert->SetItems(items);
+    CbSetCurrentSelection(ddCert, cert);
+    int placement = CbGetCurrentSelection(ddPlacement);
+    FillPlacement();
+    CbSetCurrentSelection(ddPlacement, placement);
+    int type = CbGetCurrentSelection(ddType);
+    StrVec types;
+    VecReset(typeCodes);
+    SignatureTypeItems(types, typeCodes, docSigned);
+    ddType->SetItems(types);
+    CbSetCurrentSelection(ddType, type);
 }
 
 void SignDocumentWnd::FillCertificates() {
@@ -628,7 +648,7 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, hwndOwner, Tr("Sign Document"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, hwndOwner, TrD("Sign Document"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -639,7 +659,7 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
         box->alignCross = CrossAxisAlign::Stretch;
         return box;
     };
-    auto addRow = [&](VBox* box, Str label, ILayout* ctrl) {
+    auto addRow = [&](VBox* box, DlgText label, ILayout* ctrl) {
         HBox* row = NewDlgFieldRow();
         VirtText* t = NewDlgLabel(label, fontText, colMuted, kToolDlgRowDy, true);
         VecAppend(labels, t);
@@ -664,7 +684,7 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
         }
         return e;
     };
-    auto newCheck = [&](Str text) { return NewDlgCheckbox(hwnd, text, fontText, false); };
+    auto newCheck = [&](DlgText text) { return NewDlgCheckbox(hwnd, text, fontText, false); };
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
@@ -673,11 +693,11 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
     VBox* cert = newSection();
     ddCert = newDropDown();
     ddCert->onSelectionChanged = MkMethod0<SignDocumentWnd, &SignDocumentWnd::OnCertChanged>(this);
-    addRow(cert, Tr("&Certificate:"), ddCert);
+    addRow(cert, TrD("&Certificate:"), ddCert);
     FillCertificates();
     {
         editCert = newEdit(false);
-        btnBrowse = NewDlgButton(hwnd, Tr("&Browse..."), fontText, DlgButtonStyle::Ghost, false);
+        btnBrowse = NewDlgButton(hwnd, TrD("&Browse..."), fontText, DlgButtonStyle::Ghost, false);
         btnBrowse->onClick = MkMethod1<SignDocumentWnd, VirtMouseEvent*, &SignDocumentWnd::OnBrowse>(this);
         HBox* file = NewDlgRow();
         file->AddChild(NewDlgUnderlined(editCert), 1);
@@ -685,7 +705,7 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
         addRow(cert, {}, file);
     }
     editPassword = newEdit(true);
-    addRow(cert, Tr("&Password:"), NewDlgUnderlined(editPassword));
+    addRow(cert, TrD("&Password:"), NewDlgUnderlined(editPassword));
     UpdateCertFileEnabled();
     vbox->AddChild(NewDlgSection(cert));
     vbox->AddChild(new VirtLine());
@@ -693,23 +713,23 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
     // what the signature says and where it goes
     VBox* details = newSection();
     editReason = newEdit(false);
-    addRow(details, Tr("&Reason (optional):"), NewDlgUnderlined(editReason));
+    addRow(details, TrD("&Reason (optional):"), NewDlgUnderlined(editReason));
     editLocation = newEdit(false);
-    addRow(details, Tr("&Location (optional):"), NewDlgUnderlined(editLocation));
+    addRow(details, TrD("&Location (optional):"), NewDlgUnderlined(editLocation));
     ddPlacement = newDropDown();
-    addRow(details, Tr("&Where to sign:"), ddPlacement);
+    addRow(details, TrD("&Where to sign:"), ddPlacement);
     FillPlacement();
     ddType = newDropDown();
-    addRow(details, Tr("Signature &type:"), ddType);
+    addRow(details, TrD("Signature &type:"), ddType);
     FillSignatureType();
-    cbLockFields = newCheck(Tr("Lock form &fields after signing"));
+    cbLockFields = newCheck(TrD("Lock form &fields after signing"));
     addRow(details, {}, cbLockFields);
     vbox->AddChild(NewDlgSection(details));
     vbox->AddChild(new VirtLine());
 
     // what the signature shows, two checkboxes a row
     VBox* look = newSection();
-    look->AddChild(NewDlgLabel(Tr("Appearance:"), fontMeta, colMuted, kToolDlgRowDy));
+    look->AddChild(NewDlgLabel(TrD("Appearance:"), fontMeta, colMuted, kToolDlgRowDy));
     auto addPair = [&](Checkbox* left, Checkbox* right) {
         HBox* row = NewDlgFieldRow();
         row->AddChild(left, 1);
@@ -720,31 +740,31 @@ bool SignDocumentWnd::Create(MainWindow* mainWin) {
         }
         look->AddChild(row);
     };
-    cbShowLabels = newCheck(Tr("Show &labels"));
-    cbShowName = newCheck(Tr("Show &name"));
+    cbShowLabels = newCheck(TrD("Show &labels"));
+    cbShowName = newCheck(TrD("Show &name"));
     addPair(cbShowLabels, cbShowName);
-    cbShowDN = newCheck(Tr("Show &DN"));
-    cbShowDate = newCheck(Tr("Show da&te"));
+    cbShowDN = newCheck(TrD("Show &DN"));
+    cbShowDate = newCheck(TrD("Show da&te"));
     addPair(cbShowDN, cbShowDate);
-    cbShowGraphicName = newCheck(Tr("Show name as &graphic"));
+    cbShowGraphicName = newCheck(TrD("Show name as &graphic"));
     addPair(cbShowGraphicName, nullptr);
     {
         editImage = newEdit(false);
         editImage->onTextChanged = MkMethod0<SignDocumentWnd, &SignDocumentWnd::OnImageChanged>(this);
-        btnBrowseImage = NewDlgButton(hwnd, Tr("C&hoose..."), fontText, DlgButtonStyle::Ghost, false);
+        btnBrowseImage = NewDlgButton(hwnd, TrD("C&hoose..."), fontText, DlgButtonStyle::Ghost, false);
         btnBrowseImage->onClick = MkMethod1<SignDocumentWnd, VirtMouseEvent*, &SignDocumentWnd::OnBrowseImage>(this);
         HBox* image = NewDlgRow();
         image->AddChild(NewDlgUnderlined(editImage), 1);
         image->AddChild(btnBrowseImage);
-        addRow(look, Tr("&Image (optional):"), image);
+        addRow(look, TrD("&Image (optional):"), image);
     }
     FillAppearance();
     vbox->AddChild(NewDlgSection(look));
     AlignDlgLabels(labels);
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<SignDocumentWnd, VirtMouseEvent*, &SignDocumentWnd::OnCancel>(this);
-    btnSign = NewDlgButton(hwnd, Tr("Sign"), fontText, DlgButtonStyle::Filled, true);
+    btnSign = NewDlgButton(hwnd, TrD("Sign"), fontText, DlgButtonStyle::Filled, true);
     btnSign->onClick = MkMethod1<SignDocumentWnd, VirtMouseEvent*, &SignDocumentWnd::OnSign>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnSign));
     layout = vbox;

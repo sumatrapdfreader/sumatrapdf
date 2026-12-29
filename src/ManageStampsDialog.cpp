@@ -167,7 +167,7 @@ static void OnDestroy(WindowBase::DestroyEvent*) {
     }
 }
 
-static VirtButton* NewStampsButton(ManageStampsWnd* w, Str text, PlatformFont* font) {
+static VirtButton* NewStampsButton(ManageStampsWnd* w, DlgText text, PlatformFont* font) {
     return NewDlgButton(w->hwnd, text, font, DlgButtonStyle::Ghost, false);
 }
 
@@ -181,7 +181,7 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     HWND owner = win ? win->hwndFrame : nullptr;
-    if (!CreateToolDialog(this, owner, Tr("Manage Stamps"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, owner, TrD("Manage Stamps"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -196,11 +196,11 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     listBox->onDrawItem = MkMethod1<ManageStampsWnd, VirtListBox::DrawItemEvent*, &ManageStampsWnd::DrawRow>(this);
     listBox->SetModel(model);
 
-    btnUp = NewStampsButton(this, Tr("Move Up"), fontText);
+    btnUp = NewStampsButton(this, TrD("Move Up"), fontText);
     btnUp->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnMoveUp>(this);
-    btnDown = NewStampsButton(this, Tr("Move Down"), fontText);
+    btnDown = NewStampsButton(this, TrD("Move Down"), fontText);
     btnDown->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnMoveDown>(this);
-    btnRemove = NewStampsButton(this, Tr("Remove"), fontText);
+    btnRemove = NewStampsButton(this, TrD("Remove"), fontText);
     btnRemove->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnRemove>(this);
     auto* actions = new VBox();
     actions->alignCross = CrossAxisAlign::Stretch;
@@ -219,7 +219,7 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     Vec<VirtText*> labels;
     {
         HBox* row = NewDlgFieldRow();
-        VirtText* l = NewDlgLabel(Tr("Text:"), fontText, colMuted, kToolDlgRowDy);
+        VirtText* l = NewDlgLabel(TrD("Text:"), fontText, colMuted, kToolDlgRowDy);
         VecAppend(labels, l);
         row->AddChild(l);
         editText = NewDlgEdit(hwnd, fontText, {}, 0);
@@ -228,7 +228,7 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     }
     {
         HBox* row = NewDlgFieldRow();
-        VirtText* l = NewDlgLabel(Tr("Color:"), fontText, colMuted, kToolDlgRowDy);
+        VirtText* l = NewDlgLabel(TrD("Color:"), fontText, colMuted, kToolDlgRowDy);
         VecAppend(labels, l);
         row->AddChild(l);
         editColor = NewDlgEdit(hwnd, fontText, {}, 0);
@@ -237,19 +237,20 @@ bool ManageStampsWnd::Create(MainWindow* mainWin) {
     }
     AlignDlgLabels(labels);
     {
-        Str hint = Tr("\\n starts a new line. ${date}, ${time} and ${user} are filled in when the stamp is placed.");
-        VirtText* t = NewVirtText({.s = hint, .font = fontText, .textColor = colMuted, .isRtl = IsUIRtl()});
+        Str hint = TrN("\\n starts a new line. ${date}, ${time} and ${user} are filled in when the stamp is placed.");
+        VirtText* t = NewVirtText({.s = Tr(hint), .font = fontText, .textColor = colMuted, .isRtl = IsUIRtl()});
+        t->translationKey = hint;
         t->padding = DpiScaledInsets(4, kToolDlgPadDx, 4, kToolDlgPadDx);
         vbox->AddChild(t);
     }
 
-    btnAdd = NewStampsButton(this, Tr("Add"), fontText);
+    btnAdd = NewStampsButton(this, TrD("Add"), fontText);
     btnAdd->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnAdd>(this);
-    btnUpdate = NewStampsButton(this, Tr("Update"), fontText);
+    btnUpdate = NewStampsButton(this, TrD("Update"), fontText);
     btnUpdate->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnUpdate>(this);
-    auto* btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    auto* btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnCancel>(this);
-    auto* btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    auto* btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<ManageStampsWnd, VirtMouseEvent*, &ManageStampsWnd::OnOk>(this);
     HBox* footer = NewDlgRow();
     footer->AddChild(btnAdd);

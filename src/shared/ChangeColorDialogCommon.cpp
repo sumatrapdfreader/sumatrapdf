@@ -83,7 +83,7 @@ void ShowSetTabColorDialog(MainWindow* win, WindowTab* tab) {
 
     auto* args = new ChangeColorsArgs();
     args->win = win;
-    args->title = Tr("Change Tab Color");
+    args->titleKey = TrN("Change Tab Color");
     args->color = tab->tabColor;
     if (gSettings) {
         ParseColorList(gSettings->customColors, args->colors, kMaxCustomColors);

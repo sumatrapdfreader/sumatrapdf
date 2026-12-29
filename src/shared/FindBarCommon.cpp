@@ -56,12 +56,13 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
         out.Append(FindUiStatus(gWindows[0]));
         return finish(0);
     }
-    if (str::Eq(action, StrL("language-cn")) || str::Eq(action, StrL("language-en"))) {
+    Str lang = action;
+    if (str::TrimPrefix(lang, StrL("language-")) && len(trans::ValidateLangCode(lang))) {
         MainWindow* first = gWindows[0];
         TempStr text = FindEditTextTemp(first);
         int start, end, newStart, newEnd;
         FindEditGetSelection(first, start, end);
-        SetCurrentLanguageAndRefreshUI(str::Eq(action, StrL("language-cn")) ? StrL("cn") : StrL("en"));
+        SetCurrentLanguageAndRefreshUI(lang);
         FindEditGetSelection(first, newStart, newEnd);
         if (!str::Eq(text, FindEditTextTemp(first)) || start != newStart || end != newEnd) {
             out.Append(StrL("ERROR language switch changed search text or selection"));

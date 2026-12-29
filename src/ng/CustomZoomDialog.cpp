@@ -98,6 +98,10 @@ static void SetEditFromSelection() {
     gp::InputSetValue(gCustomZoom.editZoom, ToGpui(ZoomLevelStrExact(gCustomZoom.zoomLevels[idx])));
 }
 
+void CustomZoomLanguageChanged() {
+    if (gCustomZoom.visible && gCustomZoom.sel >= 0) SetEditFromSelection();
+}
+
 // what orig's ListBox does when its selection changes
 static void ScrollSelIntoView() {
     int n = len(gCustomZoom.zoomLevels);

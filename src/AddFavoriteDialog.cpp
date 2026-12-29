@@ -64,6 +64,9 @@ struct AddFavoriteWnd : WindowBase {
     Str pageLabel;
     Str filePath;
     VirtText* label = nullptr;
+    void OnLanguageChanged() override {
+        if (label) label->SetText(FavoritePromptTemp(pageLabel));
+    }
     Edit* editName = nullptr;
     VirtListBox* listBox = nullptr;
     FavEditListModel* model = nullptr; // owned by listBox
@@ -240,7 +243,7 @@ static void OnDestroy(WindowBase::DestroyEvent* /*ev*/) {
     }
 }
 
-static VirtButton* NewFavButton(AddFavoriteWnd* w, Str text, PlatformFont* font) {
+static VirtButton* NewFavButton(AddFavoriteWnd* w, DlgText text, PlatformFont* font) {
     return NewDlgButton(w->hwnd, text, font, DlgButtonStyle::Ghost, false);
 }
 
@@ -255,7 +258,7 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, isAdd ? Tr("Add Favorite") : Tr("Edit Favorites"),
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, isAdd ? TrD("Add Favorite") : TrD("Edit Favorites"),
                           fontText, colTxt, colBg)) {
         return false;
     }
@@ -294,33 +297,33 @@ bool AddFavoriteWnd::Create(MainWindow* win, FavDlgMode modeIn, Str path, int pa
     // the selected favorite's name, and what can be done to it
     {
         HBox* row = NewDlgFieldRow();
-        row->AddChild(NewDlgLabel(Tr("Name:"), fontText, colMuted, kToolDlgRowDy));
+        row->AddChild(NewDlgLabel(TrD("Name:"), fontText, colMuted, kToolDlgRowDy));
         editRename = NewDlgEdit(hwnd, fontText, {}, 0);
         row->AddChild(NewDlgUnderlined(editRename), 1);
-        btnRename = NewFavButton(this, Tr("Rename"), fontText);
+        btnRename = NewFavButton(this, TrD("Rename"), fontText);
         btnRename->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnRename>(this);
         row->AddChild(btnRename);
         vbox->AddChild(NewDlgSection(row));
     }
     {
         HBox* row = NewDlgRow();
-        btnDelete = NewFavButton(this, Tr("Delete"), fontText);
+        btnDelete = NewFavButton(this, TrD("Delete"), fontText);
         btnDelete->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnDelete>(this);
         row->AddChild(btnDelete);
-        btnUp = NewFavButton(this, Tr("Move Up"), fontText);
+        btnUp = NewFavButton(this, TrD("Move Up"), fontText);
         btnUp->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnMoveUp>(this);
         row->AddChild(btnUp);
-        btnDown = NewFavButton(this, Tr("Move Down"), fontText);
+        btnDown = NewFavButton(this, TrD("Move Down"), fontText);
         btnDown->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnMoveDown>(this);
         row->AddChild(btnDown);
         vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
     }
 
     if (isAdd) {
-        btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+        btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
         btnCancel->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnCancel>(this);
     }
-    Str okText = isAdd ? Tr("Add Favorite") : Tr("Close");
+    DlgText okText = isAdd ? TrD("Add Favorite") : TrD("Close");
     btnOk = NewDlgButton(hwnd, okText, fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<AddFavoriteWnd, VirtMouseEvent*, &AddFavoriteWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));

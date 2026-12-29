@@ -102,7 +102,7 @@ void CountWordsInDoc(MainWindow* win);
 TempStr WordCountNotifMsgTemp(MainWindow* win);
 void ShowSelectedText(MainWindow* win);
 // implemented by each app: the Show Selected Text window, opened or updated
-void ShowSelectedTextWindow(MainWindow* win, Str title, Str text);
+void ShowSelectedTextWindow(MainWindow* win, Str titleKey, Str text);
 // what it shows, empty when it isn't open (for tests)
 TempStr SelectedTextWindowTextTemp();
 void ToggleAutoRotateWidePages();

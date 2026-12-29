@@ -16,15 +16,20 @@ struct FileSearchHit {
 
 struct FileSearch {
     Vec<FileSearchHit> rows;
-    Str status;
+    Str statusKey; // literal, empty for counts
+    int matches = 0;
+    int files = 0;
+    int skipped = 0;
     Func0 updated;
     FileSearchJob* job = nullptr;
 
+    FileSearch();
     ~FileSearch();
     void Start(Str query, Str folder, bool tabs, bool recursive, bool regex, bool matchCase);
     void Stop();
     void Open(MainWindow* win, int index);
-    void SetStatus(Str text);
+    void SetStatus(Str key);
+    Str StatusTemp() const;
 };
 
 TempStr FileSearchFolderTemp(MainWindow* win);

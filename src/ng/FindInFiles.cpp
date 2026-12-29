@@ -120,7 +120,7 @@ struct FilesView {
         auto* d = gFiles;
         if (d->search.job) {
             d->search.Stop();
-            d->search.SetStatus(Tr("Stopped"));
+            d->search.SetStatus(TrN("Stopped"));
             return;
         }
         d->scrollY = 0;
@@ -232,7 +232,7 @@ gp::El* FindInFilesBuild(MainWindow* win, gp::Ctx* cx) {
                        ->Shrink0()
                        ->OnScroll(gp::ListenTo(gFilesView, &FilesView::Scroll));
     col->Child(DlgSection(cx)->Child(DlgListBox(cx, list)));
-    Str status = len(d->search.status) ? d->search.status : Tr("Search text in PDF files");
+    Str status = d->search.StatusTemp();
     col->Child(DlgSection(cx)->Child(DlgFieldLabel(cx, status, 0)));
     gp::El* content = DlgToolContent(cx, col, FilesTitle(), kFilesWidth, gp::ListenTo(gFilesView, &FilesView::Close));
     if (d->wantFocus) {

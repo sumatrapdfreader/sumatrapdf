@@ -74,6 +74,10 @@ struct TrimWnd : WindowBase {
     void RenderSamples();
     void FreeSamples();
     void Paint(VirtPaintCtx* ctx);
+    void OnLanguageChanged() override {
+        caption->SetText(Tr("Drag in the top or bottom of a page to set what is cut from every page"));
+        UpdateSummary();
+    }
     void UpdateSummary();
     void SetBands(float top, float bottom);
     bool ModelStillValid();
@@ -335,7 +339,7 @@ bool TrimWnd::Create(MainWindow* mainWin) {
     fontText = DlgUiFont(kToolDlgTextFontPx);
     fontMeta = DlgUiFont(kToolDlgMetaFontPx);
     SetFont(fontText);
-    if (!CreateToolDialog(this, win->hwndFrame, Tr("Trim Headers and Footers"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win->hwndFrame, TrD("Trim Headers and Footers"), fontText, colTxt, colBg)) {
         return false;
     }
     RenderSamples();
@@ -376,17 +380,17 @@ bool TrimWnd::Create(MainWindow* mainWin) {
     UpdateSummary();
 
     HBox* row = NewDlgRow();
-    btnSuggest = NewDlgButton(hwnd, Tr("Suggest"), fontText, DlgButtonStyle::Outline, false);
+    btnSuggest = NewDlgButton(hwnd, TrD("Suggest"), fontText, DlgButtonStyle::Outline, false);
     btnSuggest->onClick = MkMethod1<TrimWnd, VirtMouseEvent*, &TrimWnd::OnSuggest>(this);
     row->AddChild(btnSuggest);
-    btnClear = NewDlgButton(hwnd, Tr("Clear"), fontText, DlgButtonStyle::Outline, false);
+    btnClear = NewDlgButton(hwnd, TrD("Clear"), fontText, DlgButtonStyle::Outline, false);
     btnClear->onClick = MkMethod1<TrimWnd, VirtMouseEvent*, &TrimWnd::OnClear>(this);
     row->AddChild(btnClear);
     vbox->AddChild(new Padding(row, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<TrimWnd, VirtMouseEvent*, &TrimWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<TrimWnd, VirtMouseEvent*, &TrimWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;

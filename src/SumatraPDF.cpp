@@ -8480,6 +8480,7 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
 void RefreshUIForLanguage() {
     HomePageInvalidateLayoutCache();
     NavFilesLanguageChanged();
+    RefreshDialogLanguages();
 
     for (MainWindow* win : gWindows) {
         RebuildMenuBarForWindow(win);
@@ -10279,7 +10280,7 @@ static void ListPrintersShowResult(ListPrintersResult* d) {
 
     RemoveNotificationsForGroup(parent, kNotifActionResponse);
     // ShowTextInWindow copies text into the edit control before returning.
-    ShowTextInWindow(Tr("SumatraPDF - Show Printers"), text);
+    ShowTextInWindow(TrN("SumatraPDF - Show Printers"), text);
     str::Free(text);
 }
 
@@ -10709,6 +10710,7 @@ void LaunchDocumentation(Str docURI) {
         args.backgroundColor = ThemeWindowBackgroundColor();
         gManualBrowserWindow = SimpleBrowserWindowCreate(args);
         if (gManualBrowserWindow != nullptr) {
+            gManualBrowserWindow->translationKey = TrN("SumatraPDF manual");
             // No closeOnEsc, not even with EscToExit: the page uses Esc to
             // dismiss its own UI (Ctrl+K search), and we get the key first, so
             // closing here means that UI can never see it (issues #5942, #6084).
@@ -11465,7 +11467,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdDebugShowDownloadedFonts:
-            ShowTextInWindow(Tr("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
+            ShowTextInWindow(TrN("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
             break;
 
         case CmdScreenshot:
@@ -12481,7 +12483,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                     TempStr info = EngineMupdfGetPdfInfo(tab->filePath,
                                                          EngineMupdfToolPasswordTemp(tab->GetEngine(), tab->filePath));
                     if (info) {
-                        tab->hwndPDFInfo = ShowTextInWindow(Tr("PDF Info"), info, &tab->hwndPDFInfo);
+                        tab->hwndPDFInfo = ShowTextInWindow(TrN("PDF Info"), info, &tab->hwndPDFInfo);
                     }
                 }
             }
@@ -12495,7 +12497,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 // copies it before returning, so it must not be kept past this frame.
                 TempStr text = engine->GetErrorsTextTemp();
                 TextWindowOption opt = DocErrorsWindowOption();
-                ShowTextInWindow(Tr("Errors"), text, nullptr, &opt);
+                ShowTextInWindow(TrN("Errors"), text, nullptr, &opt);
             }
             break;
         }
@@ -12507,14 +12509,14 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 } else if (tab->filePath && CouldBePDFDoc(tab)) {
                     TempStr outline = EngineMupdfGetPdfOutline(tab->filePath);
                     if (outline) {
-                        tab->hwndPDFOutline = ShowTextInWindow(Tr("Document Outline"), outline, &tab->hwndPDFOutline);
+                        tab->hwndPDFOutline = ShowTextInWindow(TrN("Document Outline"), outline, &tab->hwndPDFOutline);
                     }
                 } else {
                     TocTree* tocTree = tab->ctrl->GetToc();
                     if (tocTree && tocTree->root) {
                         str::Builder s;
                         TocItemToText(s, tocTree->root, 0);
-                        tab->hwndPDFOutline = ShowTextInWindow(Tr("Document Outline"), ToStr(s), &tab->hwndPDFOutline);
+                        tab->hwndPDFOutline = ShowTextInWindow(TrN("Document Outline"), ToStr(s), &tab->hwndPDFOutline);
                     }
                 }
             }

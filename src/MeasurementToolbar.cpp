@@ -47,6 +47,8 @@
 // Ctrl + click deletes a measurement.
 
 struct MeasurementToolbar : WindowBase, MeasurementState {
+    void FillModes();
+    void OnLanguageChanged() override;
     MainWindow* win = nullptr;
     DropDown* mode = nullptr;
     DropDown* preset = nullptr;
@@ -212,12 +214,39 @@ void MeasurementToolbar::OnDestroy(WindowBase::DestroyEvent*) {
     CloseMeasurement(win);
 }
 
+void MeasurementToolbar::FillModes() {
+    // in MeasureTool order
+    StrVec items;
+    items.Append(Tr("Length"));
+    items.Append(Tr("Rectangular area"));
+    items.Append(Tr("Radius"));
+    items.Append(Tr("Guide line"));
+    items.Append(Tr("Calibrate"));
+    items.Append(Tr("Polygon area"));
+    items.Append(Tr("Perimeter"));
+    items.Append(Tr("Volume"));
+    items.Append(Tr("Count"));
+    mode->SetItems(items);
+    CbSetCurrentSelection(mode, (int)tool);
+}
+
+void MeasurementToolbar::OnLanguageChanged() {
+    FillModes();
+    int sel = CbGetCurrentSelection(preset);
+    StrVec presets;
+    ListScalePresets(presets);
+    preset->SetItems(presets);
+    CbSetCurrentSelection(preset, sel);
+    Update();
+}
+
 bool MeasurementToolbar::Create(MainWindow* mainWin) {
     win = mainWin;
     SetFont(GetAppFont());
     CreateCustomArgs args;
     args.owner = win->hwndFrame;
-    args.title = Tr("Measure");
+    translationKey = TrN("Measure");
+    args.title = Tr(translationKey);
     args.visible = false;
     args.style = WS_POPUPWINDOW | WS_CAPTION;
     args.font = GetFont();
@@ -238,9 +267,10 @@ bool MeasurementToolbar::Create(MainWindow* mainWin) {
     table->SetSize(4, 2);
     table->colGap = DpiScale(8);
     table->rowGap = DpiScale(6);
-    const Str labels[] = {Tr("Tool:"), Tr("Known length:"), Tr("Units:"), Tr("Scale:")};
+    const Str labels[] = {TrN("Tool:"), TrN("Known length:"), TrN("Units:"), TrN("Scale:")};
     for (int i = 0; i < dimofi(labels); i++) {
-        auto* label = NewVirtText({.s = labels[i], .font = font, .isRtl = IsUIRtl()});
+        auto* label = NewVirtText({.s = Tr(labels[i]), .font = font, .isRtl = IsUIRtl()});
+        label->translationKey = labels[i];
         if (i == 1) lengthLabel = label;
         table->SetCell(i, 0, label);
     }
@@ -258,19 +288,7 @@ bool MeasurementToolbar::Create(MainWindow* mainWin) {
     table->SetCell(3, 1, preset).alignH = CrossAxisAlign::Stretch;
     mode = new DropDown();
     mode->Create(ddArgs);
-    // in MeasureTool order
-    StrVec items;
-    items.Append(Tr("Length"));
-    items.Append(Tr("Rectangular area"));
-    items.Append(Tr("Radius"));
-    items.Append(Tr("Guide line"));
-    items.Append(Tr("Calibrate"));
-    items.Append(Tr("Polygon area"));
-    items.Append(Tr("Perimeter"));
-    items.Append(Tr("Volume"));
-    items.Append(Tr("Count"));
-    mode->SetItems(items);
-    CbSetCurrentSelection(mode, (int)tool);
+    FillModes();
     mode->onSelectionChanged = MkMethod0<MeasurementToolbar, &MeasurementToolbar::SetMode>(this);
     table->SetCell(0, 1, mode).alignH = CrossAxisAlign::Stretch;
 
@@ -289,22 +307,22 @@ bool MeasurementToolbar::Create(MainWindow* mainWin) {
     table->SetCell(2, 1, unitEdit).alignH = CrossAxisAlign::Stretch;
     box->AddChild(table);
 
-    snap = NewDlgCheckbox(hwnd, Tr("&Snap to lines in the drawing"), font, true);
+    snap = NewDlgCheckbox(hwnd, TrD("&Snap to lines in the drawing"), font, true);
     box->AddChild(snap);
 
     auto* buttons = new HBox();
     buttons->gap = DpiScale(8);
-    apply = NewThemedButton(hwnd, Tr("Apply calibration"), font, false);
+    apply = NewDlgThemedButton(hwnd, TrD("Apply calibration"), font, false);
     apply->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::Calibrate>(this);
-    clear = NewThemedButton(hwnd, Tr("Clear"), font, false);
+    clear = NewDlgThemedButton(hwnd, TrD("Clear"), font, false);
     clear->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::Clear>(this);
-    resetScale = NewThemedButton(hwnd, Tr("Reset scale"), font, false);
+    resetScale = NewDlgThemedButton(hwnd, TrD("Reset scale"), font, false);
     resetScale->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::ResetScale>(this);
     buttons->AddChild(apply);
     buttons->AddChild(clear);
     buttons->AddChild(resetScale);
     box->AddChild(buttons);
-    exportCsv = NewThemedButton(hwnd, Tr("Export CSV..."), font, false);
+    exportCsv = NewDlgThemedButton(hwnd, TrD("Export CSV..."), font, false);
     exportCsv->onClick = MkMethod1<MeasurementToolbar, VirtMouseEvent*, &MeasurementToolbar::Export>(this);
     box->AddChild(exportCsv);
 

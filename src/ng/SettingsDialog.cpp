@@ -103,7 +103,7 @@ void CloseSettingsDialog() {
 }
 
 // orig's SettingsWnd::FillLayout
-static void FillLayout() {
+static void FillLayout(int selected = -1) {
     StrVec items;
     items.Append(Tr("Automatic"));
     items.Append(Tr("Single Page"));
@@ -122,7 +122,19 @@ static void FillLayout() {
     if (sel < 0 || sel >= len(items)) {
         sel = 0;
     }
-    gSettingsDlg.ddLayout.SetItems(items, sel);
+    gSettingsDlg.ddLayout.SetItems(items, selected >= 0 ? selected : sel);
+}
+
+void SettingsDialogLanguageChanged() {
+    if (!gSettingsDlg.visible) return;
+    FillLayout(gSettingsDlg.ddLayout.sel);
+    auto& zoom = gSettingsDlg.ddZoom;
+    Str value = FromGpui(gp::InputValue(gSettingsDlg.editZoom));
+    bool listed = zoom.sel >= 0 && zoom.sel < len(zoom.titles) && str::Eq(value, zoom.titles[zoom.sel]);
+    StrVec items;
+    for (float z : gSettingsDlg.zoomLevels) items.Append(ZoomLevelStrExact(z));
+    zoom.SetItems(items, listed ? zoom.sel : -1);
+    if (listed) gp::InputSetValue(gSettingsDlg.editZoom, ToGpui(items[zoom.sel]));
 }
 
 // orig's SettingsWnd::FillZoom

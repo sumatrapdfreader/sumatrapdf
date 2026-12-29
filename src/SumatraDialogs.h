@@ -37,7 +37,7 @@ void ShowSetDocumentColorsFollowThemeDialog(MainWindow* win);
 // generic color picker: picks a color and edits the set of predefined colors
 struct ChangeColorsArgs {
     MainWindow* win = nullptr;
-    Str title;
+    Str titleKey;
     // in: initially picked color, out: the color the user picked
     Color color = kColorUnset;
     // in: predefined colors, out: the set as the user left it
@@ -148,16 +148,33 @@ TempStr PDFScriptTestTemp(Str action, int idx, int* exitCodeOut);
 // the buttons of the redrawn dialogs: the one action filled with the text
 // color, Cancel outlined, the quiet ones plain words that fill on hover
 using DlgButtonStyle = VirtButtonStyle;
-VirtButton* NewDlgButton(HWND hwndForDpi, Str text, PlatformFont* font, DlgButtonStyle style, bool isDefault);
+// Only retain keys for literals. Formatted messages and user data are
+// supplied as plain Str and stay under the control of the dialog.
+struct DlgText {
+    Str text;
+    Str key;
+
+    DlgText() = default;
+    DlgText(Str s) : text(s) {}
+};
+DlgText TrD(Str key);
+template <int N>
+inline DlgText TrD(const char (&key)[N]) {
+    return TrD(Str(key));
+}
+void RefreshDialogLanguages();
+
+VirtButton* NewDlgThemedButton(HWND, DlgText, PlatformFont*, bool isDefault);
+VirtButton* NewDlgButton(HWND hwndForDpi, DlgText text, PlatformFont* font, DlgButtonStyle style, bool isDefault);
 void SetDlgButtonIcon(VirtIconButton* button, Str svg, int dpi);
 // a filled button goes pale while disabled
 void SetDlgButtonEnabled(VirtButton* b, DlgButtonStyle style, bool enabled);
 // the dialogs' UI font at `px`
 PlatformFont* DlgUiFont(int px);
-bool CreateToolDialog(WindowBase* w, HWND owner, Str title, PlatformFont* font, Color txt, Color bg);
+bool CreateToolDialog(WindowBase* w, HWND owner, DlgText title, PlatformFont* font, Color txt, Color bg);
 void SizeToLayout(WindowBase* w, ILayout* layout, int minDx, int minDy, HWND centerOn);
-VirtText* NewDlgLabel(Str s, PlatformFont* font, Color col, int dy, bool prefix = false);
-VirtText* NewDlgCaption(Str s, PlatformFont* font, Color col);
+VirtText* NewDlgLabel(DlgText s, PlatformFont* font, Color col, int dy, bool prefix = false);
+VirtText* NewDlgCaption(DlgText s, PlatformFont* font, Color col);
 ILayout* NewDlgUnderlined(ILayout* field);
 HBox* NewDlgRow();
 ILayout* NewDlgFooter(VirtButton* cancel, VirtButton* ok, VirtButton* extra = nullptr);
@@ -166,8 +183,8 @@ void SetDlgListColors(VirtListBox* lb);
 ILayout* NewDlgListBox(VirtListBox* lb);
 void DrawDlgListItem(VirtListBox* lb, Gfx* gfx, Rect rc, bool selected, Str text, Str meta);
 Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars, bool withFrame = false);
-Checkbox* NewDlgCheckbox(HWND parent, Str text, PlatformFont* font, bool checked);
-Checkbox* NewDlgRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool groupStart);
+Checkbox* NewDlgCheckbox(HWND parent, DlgText text, PlatformFont* font, bool checked);
+Checkbox* NewDlgRadio(HWND parent, DlgText text, PlatformFont* font, bool checked, bool groupStart);
 HBox* NewDlgFieldRow();
 ILayout* NewDlgSection(ILayout* content);
 void AlignDlgLabels(const Vec<VirtText*>& labels);

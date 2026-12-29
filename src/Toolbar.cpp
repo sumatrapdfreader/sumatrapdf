@@ -2129,7 +2129,7 @@ static void OnAnnotColorsEditClicked(MainWindow* win, VirtMouseEvent* ev) {
 
     auto* args = new ChangeColorsArgs();
     args->win = win;
-    args->title = Tr("Annotation Colors");
+    args->titleKey = TrN("Annotation Colors");
     args->color = AnnotColorForCmd(cmdId);
     args->withOpacity = true;
     AnnotPresetColors(cmdId, args->colors);
@@ -2514,7 +2514,7 @@ static void ShowAnnotColorsDialog(MainWindow* win, Color current, const Func1<Co
 
     auto* args = new ChangeColorsArgs();
     args->win = win;
-    args->title = Tr("Annotation Colors");
+    args->titleKey = TrN("Annotation Colors");
     args->color = current;
     args->withOpacity = true;
     AnnotPresetColors(0, args->colors);

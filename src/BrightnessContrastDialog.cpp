@@ -141,7 +141,7 @@ bool BrightnessContrastWnd::Create(MainWindow* mainWin) {
     SetFont(fontText);
     bool isRtl = IsUIRtl();
     // owned by the main window, so it can't end up behind it
-    if (!CreateToolDialog(this, win->hwndFrame, Tr("Brightness / Contrast"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win->hwndFrame, TrD("Brightness / Contrast"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -153,13 +153,13 @@ bool BrightnessContrastWnd::Create(MainWindow* mainWin) {
     // label, slider, value; the labels share a column
     Vec<VirtText*> labels;
     struct {
-        Str label;
+        DlgText label;
         VirtSlider** slider;
         VirtText** value;
         int initial;
     } specs[] = {
-        {Tr("&Brightness:"), &sliderBrightness, &valueBrightness, origBrightness},
-        {Tr("&Contrast:"), &sliderContrast, &valueContrast, origContrast},
+        {TrD("&Brightness:"), &sliderBrightness, &valueBrightness, origBrightness},
+        {TrD("&Contrast:"), &sliderContrast, &valueContrast, origContrast},
     };
     for (auto& spec : specs) {
         HBox* row = NewDlgFieldRow();
@@ -176,11 +176,11 @@ bool BrightnessContrastWnd::Create(MainWindow* mainWin) {
     AlignDlgLabels(labels);
     vbox->AddChild(NewDlgSection(rows));
 
-    auto* btnReset = NewDlgButton(hwnd, Tr("&Reset"), fontText, DlgButtonStyle::Ghost, false);
+    auto* btnReset = NewDlgButton(hwnd, TrD("&Reset"), fontText, DlgButtonStyle::Ghost, false);
     btnReset->onClick = MkMethod1<BrightnessContrastWnd, VirtMouseEvent*, &BrightnessContrastWnd::OnReset>(this);
-    auto* btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    auto* btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<BrightnessContrastWnd, VirtMouseEvent*, &BrightnessContrastWnd::OnCancel>(this);
-    auto* btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    auto* btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<BrightnessContrastWnd, VirtMouseEvent*, &BrightnessContrastWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnReset));
     layout = vbox;

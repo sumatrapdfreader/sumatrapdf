@@ -113,14 +113,14 @@ bool InverseSearchWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Set inverse search command line"), fontText, colTxt,
-                          colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Set inverse search command line"), fontText,
+                          colTxt, colBg)) {
         return false;
     }
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    label = NewDlgCaption(Tr("Enter the command line to invoke when you double-click on the PDF document:"), fontText,
+    label = NewDlgCaption(TrD("Enter the command line to invoke when you double-click on the PDF document:"), fontText,
                           ThemeWindowDarkerTextColor());
     vbox->AddChild(label);
 
@@ -135,11 +135,11 @@ bool InverseSearchWnd::Create(MainWindow* mainWin) {
     vbox->AddChild(new Padding(dropDown, pad));
     FillCommands();
 
-    btnHelp = NewDlgButton(hwnd, Tr("Help"), fontText, DlgButtonStyle::Ghost, false);
+    btnHelp = NewDlgButton(hwnd, TrD("Help"), fontText, DlgButtonStyle::Ghost, false);
     btnHelp->onClick = MkMethod1<InverseSearchWnd, VirtMouseEvent*, &InverseSearchWnd::OnHelp>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<InverseSearchWnd, VirtMouseEvent*, &InverseSearchWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<InverseSearchWnd, VirtMouseEvent*, &InverseSearchWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnHelp));
     layout = vbox;

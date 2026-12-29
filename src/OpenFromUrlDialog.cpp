@@ -90,13 +90,13 @@ bool OpenFromUrlWnd::Create(MainWindow* win) {
     Color colMuted = ThemeWindowDarkerTextColor();
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Open from URL"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Open from URL"), fontText, colTxt, colBg)) {
         return false;
     }
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(NewDlgCaption(Tr("URL of a document to download and open:"), fontText, colMuted));
+    vbox->AddChild(NewDlgCaption(TrD("URL of a document to download and open:"), fontText, colMuted));
 
     // the URL, in the larger font
     editUrl = NewDlgEdit(hwnd, DlgUiFont(kToolDlgQueryFontPx), {}, 0);
@@ -105,17 +105,17 @@ bool OpenFromUrlWnd::Create(MainWindow* win) {
 
     // the folder: the remembered one, else the Downloads folder
     HBox* row = NewDlgFieldRow();
-    row->AddChild(NewDlgLabel(Tr("Save to"), fontText, colMuted, kToolDlgRowDy));
+    row->AddChild(NewDlgLabel(TrD("Save to"), fontText, colMuted, kToolDlgRowDy));
     editDir = NewDlgEdit(hwnd, fontText, DownloadDirTemp(), 0);
     row->AddChild(NewDlgUnderlined(editDir), 1);
-    btnBrowse = NewDlgButton(hwnd, Tr("Browse..."), fontText, DlgButtonStyle::Ghost, false);
+    btnBrowse = NewDlgButton(hwnd, TrD("Browse..."), fontText, DlgButtonStyle::Ghost, false);
     btnBrowse->onClick = MkMethod1<OpenFromUrlWnd, VirtMouseEvent*, &OpenFromUrlWnd::OnBrowse>(this);
     row->AddChild(btnBrowse);
     vbox->AddChild(NewDlgSection(row));
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<OpenFromUrlWnd, VirtMouseEvent*, &OpenFromUrlWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("Download"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("Download"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<OpenFromUrlWnd, VirtMouseEvent*, &OpenFromUrlWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;

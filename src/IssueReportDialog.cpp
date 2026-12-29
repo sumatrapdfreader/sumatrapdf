@@ -29,6 +29,12 @@ constexpr int kIssueDescriptionLines = 7;
 
 struct IssueReportWnd : WindowBase {
     IssueReportForm form;
+    VirtText* prompt = nullptr;
+    VirtText* emailPrompt = nullptr;
+    void OnLanguageChanged() override {
+        prompt->SetText(form.Prompt());
+        emailPrompt->SetText(form.EmailPrompt());
+    }
     Edit* subject = nullptr;
     Edit* body = nullptr;
     Edit* email = nullptr;
@@ -128,21 +134,24 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
     PlatformFont* font = DlgUiFont(kToolDlgTextFontPx);
     SetFont(font);
     Color textColor = ThemeWindowTextColor();
-    if (!CreateToolDialog(this, win->hwndFrame, form.Title(), font, textColor, ThemeWindowControlBackgroundColor())) {
+    DlgText title = kind == IssueReportKind::Bug ? TrD("Report Bug") : TrD("Request Feature");
+    if (!CreateToolDialog(this, win->hwndFrame, title, font, textColor, ThemeWindowControlBackgroundColor())) {
         return false;
     }
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
     Edit* info = AddEdit(col, font, 4, str::ReplaceTemp(form.info, StrL("\n"), StrL("\r\n")));
     SendMessageW(info->hwnd, EM_SETREADONLY, TRUE, 0);
-    col->AddChild(NewDlgCaption(form.Prompt(), font, textColor));
+    prompt = NewDlgCaption(form.Prompt(), font, textColor);
+    col->AddChild(prompt);
     subject = AddEdit(col, font, 1);
     body = AddEdit(col, font, kIssueDescriptionLines);
-    col->AddChild(NewDlgCaption(form.EmailPrompt(), font, textColor));
+    emailPrompt = NewDlgCaption(form.EmailPrompt(), font, textColor);
+    col->AddChild(emailPrompt);
     email = AddEdit(col, font, 1);
 
-    logFile = NewDlgCheckbox(hwnd, Tr("Log file"), font, true);
-    settings = NewDlgCheckbox(hwnd, Tr("Settings"), font, true);
+    logFile = NewDlgCheckbox(hwnd, TrD("Log file"), font, true);
+    settings = NewDlgCheckbox(hwnd, TrD("Settings"), font, true);
     auto* row = new HBox();
     row->rtl = IsUIRtl();
     row->gap = DpiScale(kToolDlgGapDx);
@@ -154,13 +163,13 @@ bool IssueReportWnd::Create(MainWindow* win, IssueReportKind kind) {
         docs[i] = NewDlgCheckbox(hwnd, label, font, false);
         col->AddChild(new Padding(docs[i], DpiScaledInsets(2, kToolDlgPadDx, 2, kToolDlgPadDx)));
     }
-    col->AddChild(NewDlgCaption(Tr("The files are not public, only visible by SumatraPDF developer"), font,
+    col->AddChild(NewDlgCaption(TrD("The files are not public, only visible by SumatraPDF developer"), font,
                                 ThemeWindowDarkerTextColor()));
     status = NewDlgCaption(StrL(" "), font, ThemeWindowDarkerTextColor());
     col->AddChild(status);
-    submit = NewDlgButton(hwnd, Tr("Create issue on GitHub"), font, DlgButtonStyle::Filled, false);
+    submit = NewDlgButton(hwnd, TrD("Create issue on GitHub"), font, DlgButtonStyle::Filled, false);
     submit->onClick = MkMethod1<IssueReportWnd, VirtMouseEvent*, &IssueReportWnd::Submit>(this);
-    auto* cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    auto* cancel = NewDlgButton(hwnd, TrD("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<IssueReportWnd, VirtMouseEvent*, &IssueReportWnd::Cancel>(this);
     col->AddChild(NewDlgFooter(cancel, submit, nullptr));
     layout = col;
@@ -335,7 +344,7 @@ bool CrashFileWnd::Create() {
     SetFont(font);
     Color textColor = ThemeWindowTextColor();
     Color bg = ThemeWindowControlBackgroundColor();
-    if (!CreateToolDialog(this, nullptr, Tr("SumatraPDF crashed"), font, textColor, bg)) {
+    if (!CreateToolDialog(this, nullptr, TrD("SumatraPDF crashed"), font, textColor, bg)) {
         return false;
     }
     closeOnEsc = true;
@@ -390,9 +399,9 @@ bool CrashFileWnd::Create() {
 
     status = NewDlgCaption(StrL(" "), font, textColor);
     col->AddChild(status);
-    cancel = NewDlgButton(hwnd, Tr("Cancel"), font, DlgButtonStyle::Outline, false);
+    cancel = NewDlgButton(hwnd, TrD("Cancel"), font, DlgButtonStyle::Outline, false);
     cancel->onClick = MkMethod1<CrashFileWnd, VirtMouseEvent*, &CrashFileWnd::Cancel>(this);
-    upload = NewDlgButton(hwnd, Tr("Upload"), font, DlgButtonStyle::Filled, true);
+    upload = NewDlgButton(hwnd, TrD("Upload"), font, DlgButtonStyle::Filled, true);
     upload->onClick = MkMethod1<CrashFileWnd, VirtMouseEvent*, &CrashFileWnd::Upload>(this);
     col->AddChild(NewDlgFooter(cancel, upload));
     files->onNotifyReflect =

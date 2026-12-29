@@ -145,26 +145,30 @@ struct PdfToolDialog : WindowBase {
     // the tool running on a thread, if any
     PdfToolJob* job = nullptr;
 
+    Vec<Edit*> rangeEdits;
+    Vec<VirtText*> fieldLabels;
     ~PdfToolDialog() override;
+    void OnLanguageChanged() override;
+    virtual void RefreshLabels() {}
 
-    bool CreateToolDialog(MainWindow*, WindowTab*, Str title);
-    bool CreateToolDialog(HWND owner, Str title);
+    bool CreateToolDialog(MainWindow*, WindowTab*, DlgText title);
+    bool CreateToolDialog(HWND owner, DlgText title);
     WindowTab* SrcTab() const;
     HBox* NewRow();
-    VirtText* NewLabel(Str s, PlatformFont* font, Color col, int dy = 0, int dx = 0);
+    VirtText* NewLabel(DlgText s, PlatformFont* font, Color col, int dy = 0, int dx = 0);
     enum class EditKind {
         Text,
         Password,
         PageRange
     };
     Edit* NewEdit(Str text, PlatformFont* font, EditKind kind = EditKind::Text);
-    HBox* AddLine(Str label);
+    HBox* AddLine(DlgText label);
     Edit* AddLineEdit(Str text, EditKind kind = EditKind::Text);
-    DropDown* AddOptions(Str label, StrVec& items);
+    DropDown* AddOptions(DlgText label, StrVec& items);
     VirtText* AddLineMeta();
     void SetMeta(Str s, bool ok);
     void AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool withFormat = false);
-    void AddFooter(Str actionText, Str hint = {}, Str footerBtnText = {});
+    void AddFooter(DlgText actionText, DlgText hint = {}, DlgText footerBtnText = {});
     void FinishDialog(Edit* focusOn);
     void SetActionEnabled(bool enabled);
 
@@ -306,13 +310,13 @@ void PdfToolDialog::OnBrowse(VirtMouseEvent*) {
     BrowseForDest(hwnd, destEdit, browseFilter, browseDefExt);
 }
 
-bool PdfToolDialog::CreateToolDialog(MainWindow* w, WindowTab* tab, Str title) {
+bool PdfToolDialog::CreateToolDialog(MainWindow* w, WindowTab* tab, DlgText title) {
     win = w;
     srcPath = str::Dup(tab->filePath);
     return CreateToolDialog(w->hwndFrame, title);
 }
 
-bool PdfToolDialog::CreateToolDialog(HWND owner, Str title) {
+bool PdfToolDialog::CreateToolDialog(HWND owner, DlgText title) {
     colTxt = ThemeWindowTextColor();
     colBg = ThemeWindowControlBackgroundColor();
     colMuted = ThemeWindowDarkerTextColor();
@@ -320,7 +324,8 @@ bool PdfToolDialog::CreateToolDialog(HWND owner, Str title) {
     onClose = MkFunc1Void(PdfToolDialogOnClose);
 
     CreateCustomArgs cargs;
-    cargs.title = title;
+    translationKey = title.key;
+    cargs.title = title.text;
     cargs.font = GetDefaultGuiFont();
     cargs.style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME;
     cargs.visible = false;
@@ -350,15 +355,17 @@ HBox* PdfToolDialog::NewRow() {
 
 // `dy`: the label pads itself to that height, and so sets its row's;
 // `dx`: the label column's width
-VirtText* PdfToolDialog::NewLabel(Str s, PlatformFont* font, Color col, int dy, int dx) {
-    VirtText* t = NewVirtText({.s = s, .font = font, .textColor = col, .isRtl = IsUIRtl()});
+VirtText* PdfToolDialog::NewLabel(DlgText s, PlatformFont* font, Color col, int dy, int dx) {
+    VirtText* t = NewVirtText({.s = s.text, .font = font, .textColor = col, .isRtl = IsUIRtl()});
+    t->translationKey = s.key;
     if (dy > 0) {
         int lineDy = PlatformFontLineHeight(font);
         t->padding.top = std::max(0, (DpiScale(dy) - lineDy) / 2);
         t->padding.bottom = std::max(0, DpiScale(dy) - lineDy - t->padding.top);
     }
     if (dx > 0) {
-        int textDx = PlatformFontMeasureText(font, s).dx;
+        VecAppend(fieldLabels, t);
+        int textDx = PlatformFontMeasureText(font, s.text).dx;
         t->PadEnd(std::max(0, DpiScale(dx) - textDx));
     }
     return t;
@@ -378,11 +385,12 @@ Edit* PdfToolDialog::NewEdit(Str text, PlatformFont* font, EditKind kind) {
     auto* e = new Edit();
     e->SetColors(colTxt, colBg);
     e->Create(args);
+    if (kind == EditKind::PageRange) VecAppend(rangeEdits, e);
     return e;
 }
 
 // a line of the top section: its label, then what the caller adds
-HBox* PdfToolDialog::AddLine(Str label) {
+HBox* PdfToolDialog::AddLine(DlgText label) {
     HBox* row = NewRow();
     row->AddChild(NewLabel(label, fontText, colMuted, kToolDlgLineDy, kToolDlgLabelDx));
     mainBox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
@@ -464,7 +472,7 @@ void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool w
     box->alignCross = CrossAxisAlign::Stretch;
 
     HBox* from = NewRow();
-    from->AddChild(NewLabel(Tr("From"), fontText, colMuted, kToolDlgRowDy, kToolDlgLabelDx));
+    from->AddChild(NewLabel(TrD("From"), fontText, colMuted, kToolDlgRowDy, kToolDlgLabelDx));
     auto* path = new VirtCustom();
     path->idealSize = {PlatformFontMeasureText(fontText, srcPath).dx, PlatformFontLineHeight(fontText)};
     path->onPaint = MkFunc1(PaintSrcPath, this);
@@ -472,7 +480,7 @@ void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool w
     box->AddChild(from);
 
     HBox* save = NewRow();
-    save->AddChild(NewLabel(Tr("Save as"), fontText, colMuted, kToolDlgRowDy, kToolDlgLabelDx));
+    save->AddChild(NewLabel(TrD("Save as"), fontText, colMuted, kToolDlgRowDy, kToolDlgLabelDx));
     destEdit = NewEdit(destPath, fontText);
     // the source path lines up with the destination's text
     from->AddChild(new Padding(path, Insets{0, 0, 0, destEdit->GetLeftTextMargin()}), 1);
@@ -486,7 +494,7 @@ void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool w
         dropFormat->onSelectionChanged = MkMethod0<PdfToolDialog, &PdfToolDialog::OnFormatChanged>(this);
         save->AddChild(dropFormat);
     }
-    browseBtn = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
+    browseBtn = NewDlgButton(hwnd, TrD("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
     browseBtn->onClick = MkMethod1<PdfToolDialog, VirtMouseEvent*, &PdfToolDialog::OnBrowse>(this);
     save->AddChild(browseBtn);
     box->AddChild(save);
@@ -496,20 +504,20 @@ void PdfToolDialog::AddFilesBlock(Str destPath, WStr filter, WStr defExt, bool w
 }
 
 // the hint on the left, Cancel and the action button (the default) on the right
-void PdfToolDialog::AddFooter(Str actionText, Str hint, Str footerBtnText) {
+void PdfToolDialog::AddFooter(DlgText actionText, DlgText hint, DlgText footerBtnText) {
     HBox* row = NewRow();
-    if (hint) {
+    if (hint.text) {
         hintText = NewLabel(hint, fontMeta, colMuted);
         row->AddChild(hintText);
     }
-    if (footerBtnText) {
+    if (footerBtnText.text) {
         footerBtn = NewDlgButton(hwnd, footerBtnText, fontMeta, DlgButtonStyle::Ghost, false);
         footerBtn->SetIsVisible(false);
         row->AddChild(footerBtn);
     }
     row->AddChild(new Spacer(0, 0), 1);
 
-    cancelBtn = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    cancelBtn = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     cancelBtn->onClick = MkMethod1<PdfToolDialog, VirtMouseEvent*, &PdfToolDialog::OnCancel>(this);
     row->AddChild(cancelBtn);
 
@@ -517,6 +525,29 @@ void PdfToolDialog::AddFooter(Str actionText, Str hint, Str footerBtnText) {
     actionBtn->onClick = MkMethod1<PdfToolDialog, VirtMouseEvent*, &PdfToolDialog::OnAction>(this);
     row->AddChild(actionBtn);
     mainBox->AddChild(new Padding(row, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx)));
+}
+
+static void RefreshOptions(DropDown* drop, StrVec& items) {
+    int selected = CbGetCurrentSelection(drop);
+    drop->SetItems(items);
+    CbSetCurrentSelection(drop, selected);
+}
+
+void PdfToolDialog::OnLanguageChanged() {
+    for (auto* edit : rangeEdits) {
+        HwndSetRtl(edit->hwnd, false);
+        HwndSetWindowStyle(edit->hwnd, ES_RIGHT, IsUIRtl());
+    }
+    for (auto* label : fieldLabels) {
+        label->padding.left = label->padding.right = 0;
+        int textDx = PlatformFontMeasureText(label->font, label->s).dx;
+        label->PadEnd(std::max(0, DpiScale(kToolDlgLabelDx) - textDx));
+    }
+    RefreshLabels();
+    if (IsIconic(hwnd)) return;
+    Size size = layout->Layout(ExpandHeight(HwndClientRect(hwnd).dx));
+    HwndResizeClientSize(hwnd, size.dx, size.dy);
+    windowDy = HwndWindowRect(hwnd).dy;
 }
 
 void PdfToolDialog::FinishDialog(Edit* focusOn) {
@@ -600,12 +631,19 @@ struct PdfPagesDialog : PdfToolDialog {
     int pageCount = 0;
     bool isExtract = true;
 
-    void AddPagesLine(Str pages, Str label = {});
+    void AddPagesLine(Str pages, DlgText label = {});
     void UpdatePages();
+    void RefreshLabels() override {
+        if (pagesEdit) {
+            Str pages = pagesEdit->GetTextTemp();
+            Vec<int> parsed;
+            SetMeta(PageRangeCountTemp(pages, pageCount, isExtract), PageRangeOk(pages, pageCount, isExtract, parsed));
+        }
+    }
 };
 
-void PdfPagesDialog::AddPagesLine(Str pages, Str label) {
-    AddLine(len(label) ? label : Tr("Pages"));
+void PdfPagesDialog::AddPagesLine(Str pages, DlgText label) {
+    AddLine(len(label.text) ? label : TrD("Pages"));
     pagesEdit = AddLineEdit(pages, EditKind::PageRange);
     AddLineMeta();
 }
@@ -657,11 +695,11 @@ void PdfBakeDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool PdfBakeDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Bake PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Bake PDF"))) {
         return false;
     }
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Bake PDF"));
+    AddFooter(TrD("Bake PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -688,6 +726,10 @@ void ShowPdfBakeDialog(MainWindow* win) {
 // --- Extract PDF Text dialog ---
 
 struct PdfExtractTextDialog : PdfPagesDialog {
+    void RefreshLabels() override {
+        PdfPagesDialog::RefreshLabels();
+        if (!job) hintText->SetText(PageRangeHintTemp());
+    }
     Checkbox* recognizeScans = nullptr;
     bool Create(MainWindow* win, WindowTab* tab);
     void DoIt(VirtMouseEvent* ev = nullptr) override;
@@ -747,27 +789,19 @@ void PdfExtractTextDialog::DoIt(VirtMouseEvent*) {
 bool PdfExtractTextDialog::Create(MainWindow* w, WindowTab* tab) {
     auto* engine = tab->GetEngine();
     bool isImages = engine && engine->isImageCollection;
-    if (!CreateToolDialog(w, tab, Tr("Extract Text From Document"))) {
+    if (!CreateToolDialog(w, tab, TrD("Extract Text From Document"))) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
     AddPagesLine(fmt("1-%d", pageCount));
     if (CanRecognizePages(tab)) {
-        Checkbox::CreateArgs args;
-        args.parent = hwnd;
-        args.text = Tr("Recognize scanned text (OCR)");
-        args.font = fontText;
-        args.isRtl = IsUIRtl();
-        recognizeScans = new Checkbox();
-        recognizeScans->Create(args);
-        recognizeScans->SetIsChecked(isImages);
-        recognizeScans->SetColors(colTxt, colBg);
+        recognizeScans = NewDlgCheckbox(hwnd, TrD("Recognize scanned text (OCR)"), fontText, isImages);
         AddLine({})->AddChild(recognizeScans);
     }
     TempStr noExt = path::GetPathNoExtTemp(srcPath);
     TempStr txtPath = str::JoinTemp(noExt, StrL(".txt"));
     AddFilesBlock(MakeUniqueFilePathTemp(txtPath), L"Text Files\0*.txt\0All Files\0*.*\0", L"txt");
-    AddFooter(Tr("Extract Text"), PageRangeHintTemp());
+    AddFooter(TrD("Extract Text"), PageRangeHintTemp());
     FinishDialog(pagesEdit);
     pagesEdit->onTextChanged = MkMethod0<PdfPagesDialog, &PdfPagesDialog::UpdatePages>(this);
     UpdatePages();
@@ -803,6 +837,7 @@ void ShowPdfExtractTextDialog(MainWindow* win) {
 // --- Export as Markdown / to Word / to Excel ---
 
 struct DocumentExportDialog : PdfPagesDialog {
+    void RefreshLabels() override { Refresh(); }
     int cmdId = 0;
 
     bool Create(MainWindow* win, WindowTab* tab, int cmd);
@@ -850,7 +885,7 @@ void DocumentExportDialog::DoIt(VirtMouseEvent*) {
 
 bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
     cmdId = cmd;
-    if (!CreateToolDialog(w, tab, DocumentExportTitle(cmdId))) {
+    if (!CreateToolDialog(w, tab, TrD(DocumentExportTitleKey(cmdId)))) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
@@ -866,7 +901,7 @@ bool DocumentExportDialog::Create(MainWindow* w, WindowTab* tab, int cmd) {
     } else {
         AddFilesBlock(dest, L"Markdown Files\0*.md\0All Files\0*.*\0", L"md");
     }
-    AddFooter(Tr("Export"), DocumentExportHintTemp(cmdId, dest));
+    AddFooter(TrD("Export"), DocumentExportHintTemp(cmdId, dest));
     FinishDialog(pagesEdit);
     auto refresh = MkMethod0<DocumentExportDialog, &DocumentExportDialog::Refresh>(this);
     pagesEdit->onTextChanged = refresh;
@@ -889,6 +924,16 @@ void ShowDocumentExportDialog(MainWindow* win, int cmdId) {
 // --- Compress PDF dialog ---
 
 struct PdfCompressDialog : PdfToolDialog {
+    PdfSizeBreakdown sizes;
+    Vec<VirtText*> sizeLabels;
+    void RefreshLabels() override {
+        StrVec lines;
+        PdfSizeLines(sizes, lines);
+        for (int i = 0; i < len(sizeLabels) && i < len(lines); i++) sizeLabels[i]->SetText(lines[i]);
+        StrVec items;
+        PdfCompressQualityLabels(items);
+        RefreshOptions(dropQuality, items);
+    }
     DropDown* dropQuality = nullptr;
 
     bool Create(MainWindow* win, WindowTab* tab);
@@ -928,15 +973,18 @@ void PdfCompressDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool PdfCompressDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Compress PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Compress PDF"))) {
         return false;
     }
-    PdfSizeBreakdown sizes;
     if (!EngineMupdfSizeBreakdown(tab->GetEngine(), sizes)) sizes = {};
     StrVec lines;
     PdfSizeLines(sizes, lines);
-    for (Str line : lines) AddLine({})->AddChild(NewLabel(line, fontText, colTxt));
-    AddLine(Tr("Pictures"));
+    for (Str line : lines) {
+        auto* label = NewLabel(line, fontText, colTxt);
+        VecAppend(sizeLabels, label);
+        AddLine({})->AddChild(label);
+    }
+    AddLine(TrD("Pictures"));
     auto* dd = new DropDown();
     DropDown::CreateArgs args;
     args.parent = hwnd;
@@ -951,7 +999,7 @@ bool PdfCompressDialog::Create(MainWindow* w, WindowTab* tab) {
     dropQuality = dd;
     lastLine->AddChild(dropQuality);
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Compress PDF"));
+    AddFooter(TrD("Compress PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -1007,11 +1055,11 @@ void PdfDecompressDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool PdfDecompressDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Decompress PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Decompress PDF"))) {
         return false;
     }
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Decompress PDF"));
+    AddFooter(TrD("Decompress PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -1038,6 +1086,10 @@ void ShowPdfDecompressDialog(MainWindow* win) {
 // --- Delete Pages From PDF dialog ---
 
 struct PdfDeletePageDialog : PdfPagesDialog {
+    void RefreshLabels() override {
+        PdfPagesDialog::RefreshLabels();
+        hintText->SetText(PageRangeHintTemp());
+    }
     bool Create(MainWindow* win, WindowTab* tab, bool isExtract);
     void DoIt(VirtMouseEvent* ev = nullptr) override;
     void PreTranslate(WindowBase::PreTranslateEvent* ev);
@@ -1150,7 +1202,7 @@ bool PdfDeletePageDialog::Create(MainWindow* w, WindowTab* tab, bool isExtractAr
     isExtract = isExtractArg;
     // from XPS, EPUB, ... the pages go to a new PDF next to the document
     bool toNewPdf = isExtract && IsMupdfNonPdfDoc(tab);
-    Str title = isExtract ? Tr("Extract Pages") : Tr("Delete Pages From PDF");
+    DlgText title = isExtract ? TrD("Extract Pages") : TrD("Delete Pages From PDF");
     if (!CreateToolDialog(w, tab, title)) {
         return false;
     }
@@ -1160,7 +1212,7 @@ bool PdfDeletePageDialog::Create(MainWindow* w, WindowTab* tab, bool isExtractAr
     TempStr destPath = toNewPdf ? DefaultPdfDestPathTemp(srcPath) : MakeUniqueFilePathTemp(srcPath);
     AddFilesBlock(destPath, L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
 
-    Str actionText = isExtract ? Tr("Extract Pages") : Tr("Delete Pages");
+    DlgText actionText = isExtract ? TrD("Extract Pages") : TrD("Delete Pages");
     AddFooter(actionText, PageRangeHintTemp());
     onPreTranslate =
         MkMethod1<PdfDeletePageDialog, WindowBase::PreTranslateEvent*, &PdfDeletePageDialog::PreTranslate>(this);
@@ -1247,13 +1299,13 @@ void PdfEncryptDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool PdfEncryptDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Encrypt PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Encrypt PDF"))) {
         return false;
     }
-    AddLine(Tr("Password"));
+    AddLine(TrD("Password"));
     passwordEdit = AddLineEdit({}, EditKind::Password);
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Encrypt PDF"));
+    AddFooter(TrD("Encrypt PDF"));
     FinishDialog(passwordEdit);
     passwordEdit->onTextChanged = MkMethod0<PdfEncryptDialog, &PdfEncryptDialog::UpdateButton>(this);
     UpdateButton();
@@ -1290,6 +1342,19 @@ struct PdfLayoutDialog : PdfToolDialog {
     Edit* edits[dimofi(form.rows)]{};
     DropDown* drops[dimofi(form.rows)]{};
     int pageCount = 0;
+
+    VirtText* notes[dimofi(form.rows)]{};
+    void RefreshLabels() override {
+        for (int i = 0; i < form.n; i++) {
+            if (drops[i]) {
+                StrVec items;
+                form.ChoiceLabels(form.rows[i], items);
+                RefreshOptions(drops[i], items);
+            }
+            if (notes[i]) notes[i]->SetText(form.NoteTemp(form.rows[i]));
+        }
+        Refresh();
+    }
 
     void FindNextMatch(VirtMouseEvent*) {
         Refresh();
@@ -1350,7 +1415,7 @@ struct PdfLayoutDialog : PdfToolDialog {
     }
 
     bool Create(MainWindow* w, WindowTab* tab, int cmdId) {
-        if (!CreateToolDialog(w, tab, PdfLayoutTitle(cmdId))) {
+        if (!CreateToolDialog(w, tab, TrD(PdfLayoutTitleKey(cmdId)))) {
             return false;
         }
         pageCount = tab->GetEngine()->PageCount();
@@ -1358,17 +1423,21 @@ struct PdfLayoutDialog : PdfToolDialog {
         for (int i = 0; i < form.n; i++) {
             auto* field = form.rows[i];
             if (len(field->choices)) {
-                drops[i] = AddOptions(field->label, field->choices);
+                StrVec items;
+                form.ChoiceLabels(field, items);
+                drops[i] = AddOptions(TrD(field->labelKey), items);
                 CbSetCurrentSelection(drops[i], field->sel);
                 continue;
             }
-            auto* row = AddLine(field->label);
+            auto* row = AddLine(TrD(field->labelKey));
             edits[i] = AddLineEdit(field->text, field == &form.pages ? EditKind::PageRange : EditKind::Text);
-            if (len(field->note)) {
-                row->AddChild(NewLabel(field->note, fontMeta, colMuted));
+            Str note = form.NoteTemp(field);
+            if (len(note)) {
+                notes[i] = NewLabel(note, fontMeta, colMuted);
+                row->AddChild(notes[i]);
             }
             if (field == &form.revised) {
-                auto* btn = NewDlgButton(hwnd, Tr("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
+                auto* btn = NewDlgButton(hwnd, TrD("Browse..."), fontMeta, DlgButtonStyle::Ghost, false);
                 btn->onClick = MkMethod1<PdfLayoutDialog, VirtMouseEvent*, &PdfLayoutDialog::BrowseRevision>(this);
                 row->AddChild(btn);
             }
@@ -1386,7 +1455,7 @@ struct PdfLayoutDialog : PdfToolDialog {
             searchHint->SetColor(kColRichBg, colBg);
             searchHint->padding = DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx, 0, kToolDlgPadDx);
             mainBox->AddChild(searchHint);
-            AddFooter(form.ActionText(), {}, Tr("Find Next"));
+            AddFooter(form.ActionText(), {}, TrD("Find Next"));
             footerBtn->SetIsVisible(true);
             footerBtn->onClick = MkMethod1<PdfLayoutDialog, VirtMouseEvent*, &PdfLayoutDialog::FindNextMatch>(this);
         } else {
@@ -1423,6 +1492,14 @@ void ShowPdfLayoutDialog(MainWindow* win, int cmdId) {
 // text on the pages of a copy of the PDF: a watermark across them, or page
 // numbers ({n}, {total}) at a place picked
 struct PdfStampDialog : PdfPagesDialog {
+    void RefreshLabels() override {
+        PdfPagesDialog::RefreshLabels();
+        if (dropPosition) {
+            StrVec items;
+            PageNumberPositionLabels(items);
+            RefreshOptions(dropPosition, items);
+        }
+    }
     bool watermark = true;
     Edit* textEdit = nullptr;
     DropDown* dropPosition = nullptr;
@@ -1459,15 +1536,15 @@ void PdfStampDialog::DoIt(VirtMouseEvent*) {
 
 bool PdfStampDialog::Create(MainWindow* w, WindowTab* tab, bool watermarkArg) {
     watermark = watermarkArg;
-    Str title = watermark ? Tr("Add Watermark") : Tr("Add Page Numbers");
+    DlgText title = watermark ? TrD("Add Watermark") : TrD("Add Page Numbers");
     if (!CreateToolDialog(w, tab, title)) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 0;
-    AddLine(Tr("Text"));
+    AddLine(TrD("Text"));
     textEdit = AddLineEdit(watermark ? StrL("DRAFT") : StrL("{n}"));
     if (!watermark) {
-        AddLine(Tr("Position"));
+        AddLine(TrD("Position"));
         auto* dd = new DropDown();
         DropDown::CreateArgs args;
         args.parent = hwnd;
@@ -1484,7 +1561,7 @@ bool PdfStampDialog::Create(MainWindow* w, WindowTab* tab, bool watermarkArg) {
     }
     AddPagesLine(fmt("1-%d", pageCount));
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    Str hint = watermark ? Str{} : Tr("{n} is the page number, {total} the last one");
+    DlgText hint = watermark ? DlgText{} : TrD("{n} is the page number, {total} the last one");
     AddFooter(title, hint);
     FinishDialog(textEdit);
     // the change handlers only now that actionBtn exists (Edit::Create fires
@@ -1534,6 +1611,14 @@ struct MergeAdjustResult {
 };
 
 struct PdfAdjustDialog : PdfPagesDialog {
+    void RefreshLabels() override {
+        StrVec flips, options;
+        PdfAdjustFlipLabels(flips);
+        PdfAdjustCornerLabels(options);
+        RefreshOptions(flip, flips);
+        RefreshOptions(corners, options);
+        Refresh();
+    }
     Edit* angleEdit = nullptr;
     DropDown* flip = nullptr;
     DropDown* corners = nullptr;
@@ -1628,7 +1713,7 @@ void PdfAdjustDialog::DoIt(VirtMouseEvent*) {
     }
 }
 
-DropDown* PdfToolDialog::AddOptions(Str label, StrVec& items) {
+DropDown* PdfToolDialog::AddOptions(DlgText label, StrVec& items) {
     auto* row = AddLine(label);
     auto* dd = new DropDown();
     DropDown::CreateArgs args;
@@ -1644,14 +1729,14 @@ DropDown* PdfToolDialog::AddOptions(Str label, StrVec& items) {
 }
 
 void PdfAdjustDialog::AddAdjustControls(PdfPageAdjustment initial) {
-    AddLine(Tr("Angle (°)"));
+    AddLine(TrD("Angle (°)"));
     angleEdit = AddLineEdit(fmt("%g", (double)initial.angle));
     StrVec flips;
     PdfAdjustFlipLabels(flips);
-    flip = AddOptions(Tr("Flip"), flips);
+    flip = AddOptions(TrD("Flip"), flips);
     StrVec cornerOptions;
     PdfAdjustCornerLabels(cornerOptions);
-    corners = AddOptions(Tr("Corners"), cornerOptions);
+    corners = AddOptions(TrD("Corners"), cornerOptions);
     CbSetCurrentSelection(flip, (int)initial.flip);
     CbSetCurrentSelection(corners, initial.trimCorners ? 1 : 0);
     preview = new PdfAdjustPreview();
@@ -1670,7 +1755,7 @@ void PdfAdjustDialog::BindAdjustControls() {
 }
 
 bool PdfAdjustDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Adjust PDF Pages"))) {
+    if (!CreateToolDialog(w, tab, TrD("Adjust PDF Pages"))) {
         return false;
     }
     pageCount = tab->GetEngine()->PageCount();
@@ -1681,7 +1766,7 @@ bool PdfAdjustDialog::Create(MainWindow* w, WindowTab* tab) {
     AddPagesLine(PdfAdjustPagesTemp(fromView, currentPage, pageCount));
     AddAdjustControls(fromView);
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Save PDF"), {}, Tr("Detect Skew"));
+    AddFooter(TrD("Save PDF"), {}, TrD("Detect Skew"));
     pagesEdit->onTextChanged = MkMethod0<PdfAdjustDialog, &PdfAdjustDialog::Refresh>(this);
     destEdit->onTextChanged = pagesEdit->onTextChanged;
     BindAdjustControls();
@@ -1689,13 +1774,13 @@ bool PdfAdjustDialog::Create(MainWindow* w, WindowTab* tab) {
 }
 
 bool PdfAdjustDialog::Create(HWND owner, int pageNo, PdfPageAdjustment initial) {
-    if (!CreateToolDialog(owner, Tr("Adjust Selected Pages"))) {
+    if (!CreateToolDialog(owner, TrD("Adjust Selected Pages"))) {
         return false;
     }
     currentPage = pageNo;
     previewPage = pageNo;
     AddAdjustControls(initial);
-    AddFooter(Tr("Apply"), {}, Tr("Detect Skew"));
+    AddFooter(TrD("Apply"), {}, TrD("Detect Skew"));
     BindAdjustControls();
     return true;
 }
@@ -1738,6 +1823,10 @@ enum class PdfOcrDialogMode {
 };
 
 struct PdfOcrDialog : PdfPagesDialog {
+    void RefreshLabels() override {
+        PdfPagesDialog::RefreshLabels();
+        if (!job && mode != PdfOcrDialogMode::Report) hintText->SetText(Hint());
+    }
     Edit* language = nullptr;
     Checkbox* replace = nullptr;
     PdfOcrDialogMode mode = PdfOcrDialogMode::Save;
@@ -1805,14 +1894,14 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
     if (mode == PdfOcrDialogMode::Report && !report) {
         return false;
     }
-    Str title = Tr("Save as Searchable PDF");
-    Str action = Tr("Save PDF");
+    DlgText title = TrD("Save as Searchable PDF");
+    DlgText action = TrD("Save PDF");
     if (mode == PdfOcrDialogMode::Recognize) {
-        title = Tr("Recognize Text on Pages");
-        action = Tr("Recognize Text");
+        title = TrD("Recognize Text on Pages");
+        action = TrD("Recognize Text");
     } else if (report) {
-        title = Tr("OCR Results");
-        action = Tr("Retry OCR");
+        title = TrD("OCR Results");
+        action = TrD("Retry OCR");
     }
     if (!CreateToolDialog(win, tab, title)) {
         return false;
@@ -1822,27 +1911,21 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
         for (int i = (int)OcrPageStatus::Recognized; i < (int)OcrPageStatus::Count; ++i) {
             auto status = (OcrPageStatus)i;
             Str range = OcrReportRangeTemp(*report, status);
-            AddLine(OcrPageStatusLabel(status));
+            AddLine(TrD(OcrPageStatusLabelKey(status)));
             auto* edit = len(range) ? AddLineEdit(range, EditKind::PageRange) : AddLineEdit(Tr("None"));
+            if (!len(range)) edit->translationKey = TrN("None");
             SendMessageW(edit->hwnd, EM_SETREADONLY, TRUE, 0);
         }
-        AddPagesLine(OcrRetryRangeTemp(*report), Tr("Retry pages"));
+        AddPagesLine(OcrRetryRangeTemp(*report), TrD("Retry pages"));
     } else {
         AddPagesLine(fmt("1-%d", pageCount));
     }
-    AddLine(Tr("OCR language"));
+    AddLine(TrD("OCR language"));
     language = AddLineEdit(DefaultOcrLanguage());
     if (mode == PdfOcrDialogMode::Save) {
         bool isPdf = IsPdfDoc(tab);
         if (isPdf) {
-            Checkbox::CreateArgs args;
-            args.parent = hwnd;
-            args.text = Tr("Replace existing OCR text");
-            args.font = fontText;
-            args.isRtl = IsUIRtl();
-            replace = new Checkbox();
-            replace->Create(args);
-            replace->SetColors(colTxt, colBg);
+            replace = NewDlgCheckbox(hwnd, TrD("Replace existing OCR text"), fontText, false);
             AddLine({})->AddChild(replace);
             replace->onStateChanged = MkMethod0<PdfOcrDialog, &PdfOcrDialog::JobEnded>(this);
         }
@@ -1902,7 +1985,7 @@ void ShowOcrResultsDialog(MainWindow* win) {
 // also Remove PDF Permissions: an unencrypted copy has none
 struct PdfDecryptDialog : PdfToolDialog {
     bool removePermissions = false;
-    Str Title() const { return removePermissions ? Tr("Remove PDF Permissions") : Tr("Decrypt PDF"); }
+    DlgText Title() const { return removePermissions ? TrD("Remove PDF Permissions") : TrD("Decrypt PDF"); }
     Str FailMsg() const {
         return removePermissions ? Tr("Failed to remove PDF permissions.") : Tr("Failed to decrypt PDF file.");
     }
@@ -1929,7 +2012,7 @@ void PdfDecryptDialog::DoIt(VirtMouseEvent*) {
     char* argv[] = {(char*)"clean", (char*)"-p",         PdfToolPasswordTemp(win, srcPath),
                     (char*)"-D",    CStrTemp(inputPath), CStrTemp(destPath)};
 
-    auto* j = NewPdfToolJob(pdfclean_main, StrL("PdfDecryptDoIt"), destPath, FailMsg(), Title());
+    auto* j = NewPdfToolJob(pdfclean_main, StrL("PdfDecryptDoIt"), destPath, FailMsg(), Title().text);
     SetPdfToolJobArgs(j, argv, dimofi(argv), tmpPath);
     j->fail = PdfToolFail::Notification;
     RunJob(j);
@@ -2007,11 +2090,11 @@ void ConvertToPdfDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool ConvertToPdfDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Convert to PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Convert to PDF"))) {
         return false;
     }
     AddFilesBlock(DefaultPdfDestPathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Convert to PDF"));
+    AddFooter(TrD("Convert to PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -2108,19 +2191,19 @@ void ConvertEpubToPdfDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool ConvertEpubToPdfDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Convert EPUB to PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Convert EPUB to PDF"))) {
         return false;
     }
-    AddLine(Tr("Page size"));
+    AddLine(TrD("Page size"));
     dropPageSize = NewPageSizeDropDown(hwnd, fontText);
     lastLine->AddChild(dropPageSize);
 
-    AddLine(Tr("Font size"));
+    AddLine(TrD("Font size"));
     dropFontSize = NewFontSizeCombo(hwnd, fontText);
     lastLine->AddChild(dropFontSize);
 
     AddFilesBlock(DefaultPdfDestPathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Convert to PDF"));
+    AddFooter(TrD("Convert to PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -2157,11 +2240,11 @@ void ConvertCajToPdfDialog::DoIt(VirtMouseEvent*) {
 }
 
 bool ConvertCajToPdfDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Convert CAJ to PDF"))) {
+    if (!CreateToolDialog(w, tab, TrD("Convert CAJ to PDF"))) {
         return false;
     }
     AddFilesBlock(DefaultPdfDestPathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-    AddFooter(Tr("Convert to PDF"));
+    AddFooter(TrD("Convert to PDF"));
     FinishDialog(destEdit);
     return true;
 }
@@ -2275,6 +2358,9 @@ bool SavePixmapAsImageFile(Pixmap* px, Str path) {
 }
 
 struct ConvertPdfToImagesDialog : PdfToolDialog {
+    void RefreshLabels() override {
+        if (!job) UpdateButton();
+    }
     int pageCount = 0;
     Checkbox* radioCurrent = nullptr;
     Checkbox* radioAll = nullptr;
@@ -2296,21 +2382,6 @@ struct ConvertPdfToImagesDialog : PdfToolDialog {
     void OnDpiPicked();
     void OnDpiTyped();
 };
-
-static Checkbox* NewPagesRadio(HWND parent, PlatformFont* font, Str text, bool groupStart, bool checked) {
-    Checkbox::CreateArgs args;
-    args.parent = parent;
-    args.text = text;
-    args.font = font;
-    args.isRtl = IsUIRtl();
-    args.isRadio = true;
-    args.isGroupStart = groupStart;
-    args.initialState = checked ? Checkbox::State::Checked : Checkbox::State::Unchecked;
-    auto* c = new Checkbox();
-    c->Create(args);
-    c->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
-    return c;
-}
 
 void ConvertPdfToImagesDialog::OnDpiPicked() {
     dpi = DpiFromComboSel(dropDpi);
@@ -2489,20 +2560,20 @@ void ConvertPdfToImagesDialog::JobProgress(int nDone, int nTotal) {
 }
 
 bool ConvertPdfToImagesDialog::Create(MainWindow* w, WindowTab* tab) {
-    if (!CreateToolDialog(w, tab, Tr("Convert to Images"))) {
+    if (!CreateToolDialog(w, tab, TrD("Convert to Images"))) {
         return false;
     }
     pageCount = w->ctrl ? w->ctrl->PageCount() : 1;
 
-    HBox* row = AddLine(Tr("Pages"));
-    radioCurrent = NewPagesRadio(hwnd, fontText, Tr("Current"), true, false);
+    HBox* row = AddLine(TrD("Pages"));
+    radioCurrent = NewDlgRadio(hwnd, TrD("Current"), fontText, false, true);
     radioCurrent->onStateChanged =
         MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnPagesModeChanged>(this);
     row->AddChild(radioCurrent);
-    radioAll = NewPagesRadio(hwnd, fontText, Tr("All"), false, true);
+    radioAll = NewDlgRadio(hwnd, TrD("All"), fontText, true, false);
     radioAll->onStateChanged = MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnPagesModeChanged>(this);
     row->AddChild(radioAll);
-    radioCustom = NewPagesRadio(hwnd, fontText, Tr("Custom"), false, false);
+    radioCustom = NewDlgRadio(hwnd, TrD("Custom"), fontText, false, false);
     radioCustom->onStateChanged =
         MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnPagesModeChanged>(this);
     row->AddChild(radioCustom);
@@ -2510,7 +2581,7 @@ bool ConvertPdfToImagesDialog::Create(MainWindow* w, WindowTab* tab) {
     pagesEdit->SetIsEnabled(false);
     AddLineMeta();
 
-    AddLine(Tr("Resolution (DPI)"));
+    AddLine(TrD("Resolution (DPI)"));
     dropDpi = NewDpiCombo(hwnd, fontText, dpi);
     dropDpi->onSelectionChanged = MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnDpiPicked>(this);
     dropDpi->onTextChanged = MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnDpiTyped>(this);
@@ -2525,7 +2596,7 @@ bool ConvertPdfToImagesDialog::Create(MainWindow* w, WindowTab* tab) {
     browseBtn->onClick =
         MkMethod1<ConvertPdfToImagesDialog, VirtMouseEvent*, &ConvertPdfToImagesDialog::OnBrowseTemplate>(this);
 
-    AddFooter(Tr("Convert"), Tr("Use <N> for the page number"), Tr("Use New Names"));
+    AddFooter(TrD("Convert"), TrD("Use <N> for the page number"), TrD("Use New Names"));
     footerBtn->onClick =
         MkMethod1<ConvertPdfToImagesDialog, VirtMouseEvent*, &ConvertPdfToImagesDialog::OnUseNewNames>(this);
     FinishDialog(destEdit);
@@ -2712,11 +2783,11 @@ bool SaveSelectionAsImageDialog::Create(MainWindow* w, WindowTab* tab) {
     pageNo = sel.pageNo;
     selRect = sel.rect;
 
-    if (!CreateToolDialog(w, tab, Tr("Save Selection As Image"))) {
+    if (!CreateToolDialog(w, tab, TrD("Save Selection As Image"))) {
         return false;
     }
 
-    AddLine(Tr("Resolution (DPI)"));
+    AddLine(TrD("Resolution (DPI)"));
     dropDpi = NewDpiCombo(hwnd, fontText, dpi);
     dropDpi->onSelectionChanged = MkMethod0<SaveSelectionAsImageDialog, &SaveSelectionAsImageDialog::OnDpiPicked>(this);
     dropDpi->onTextChanged = MkMethod0<SaveSelectionAsImageDialog, &SaveSelectionAsImageDialog::OnDpiTyped>(this);
@@ -2729,7 +2800,7 @@ bool SaveSelectionAsImageDialog::Create(MainWindow* w, WindowTab* tab) {
     browseBtn->onClick =
         MkMethod1<SaveSelectionAsImageDialog, VirtMouseEvent*, &SaveSelectionAsImageDialog::OnBrowseDest>(this);
 
-    AddFooter(Tr("Save"));
+    AddFooter(TrD("Save"));
     FinishDialog(destEdit);
 
     destEdit->onTextChanged = MkMethod0<SaveSelectionAsImageDialog, &SaveSelectionAsImageDialog::UpdateSizeLabel>(this);

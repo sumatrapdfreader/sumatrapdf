@@ -216,7 +216,7 @@ static void OnDestroy(WindowBase::DestroyEvent*) {
     }
 }
 
-static VirtButton* NewTbButton(CustomizeToolbarWnd* w, Str text, PlatformFont* font) {
+static VirtButton* NewTbButton(CustomizeToolbarWnd* w, DlgText text, PlatformFont* font) {
     return NewDlgButton(w->hwnd, text, font, DlgButtonStyle::Ghost, false);
 }
 
@@ -230,11 +230,15 @@ static VirtListBox* NewTbList(CustomizeToolbarWnd* w, PlatformFont* font, Toolba
 }
 
 // a list under its caption
-static ILayout* NewTbColumn(Str caption, PlatformFont* font, VirtListBox* lb) {
+static ILayout* NewTbColumn(DlgText caption, PlatformFont* font, VirtListBox* lb) {
     auto* col = new VBox();
     col->alignCross = CrossAxisAlign::Stretch;
-    VirtText* t = NewVirtText(
-        {.s = caption, .font = font, .textColor = ThemeWindowDarkerTextColor(), .isRtl = IsUIRtl(), .ellipsis = true});
+    VirtText* t = NewVirtText({.s = caption.text,
+                               .font = font,
+                               .textColor = ThemeWindowDarkerTextColor(),
+                               .isRtl = IsUIRtl(),
+                               .ellipsis = true});
+    t->translationKey = caption.key;
     t->padding = DpiScaledInsets(0, 8, 4, 8);
     col->AddChild(t);
     col->AddChild(lb, 1);
@@ -250,7 +254,7 @@ bool CustomizeToolbarWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     HWND owner = win ? win->hwndFrame : nullptr;
-    if (!CreateToolDialog(this, owner, Tr("Customize Toolbar"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, owner, TrD("Customize Toolbar"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -266,15 +270,15 @@ bool CustomizeToolbarWnd::Create(MainWindow* mainWin) {
     listToolbar->onDoubleClick =
         MkMethod1<CustomizeToolbarWnd, Point, &CustomizeToolbarWnd::OnToolbarDoubleClick>(this);
 
-    btnAdd = NewTbButton(this, Tr("Add \xe2\x86\x92"), fontText);
+    btnAdd = NewTbButton(this, TrD("Add \xe2\x86\x92"), fontText);
     btnAdd->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnAdd>(this);
-    btnRemove = NewTbButton(this, Tr("\xe2\x86\x90 Remove"), fontText);
+    btnRemove = NewTbButton(this, TrD("\xe2\x86\x90 Remove"), fontText);
     btnRemove->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnRemove>(this);
-    btnUp = NewTbButton(this, Tr("Move Up"), fontText);
+    btnUp = NewTbButton(this, TrD("Move Up"), fontText);
     btnUp->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnMoveUp>(this);
-    btnDown = NewTbButton(this, Tr("Move Down"), fontText);
+    btnDown = NewTbButton(this, TrD("Move Down"), fontText);
     btnDown->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnMoveDown>(this);
-    btnSep = NewTbButton(this, Tr("Add Separator"), fontText);
+    btnSep = NewTbButton(this, TrD("Add Separator"), fontText);
     btnSep->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnAddSeparator>(this);
 
     auto* actions = new VBox();
@@ -291,21 +295,21 @@ bool CustomizeToolbarWnd::Create(MainWindow* mainWin) {
 
     HBox* lists = NewDlgRow();
     lists->alignCross = CrossAxisAlign::Stretch;
-    lists->AddChild(NewTbColumn(Tr("Available buttons:"), fontText, listAvail), 1);
+    lists->AddChild(NewTbColumn(TrD("Available buttons:"), fontText, listAvail), 1);
     lists->AddChild(actions);
-    lists->AddChild(NewTbColumn(Tr("Toolbar buttons:"), fontText, listToolbar), 1);
+    lists->AddChild(NewTbColumn(TrD("Toolbar buttons:"), fontText, listToolbar), 1);
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
     vbox->AddChild(new Padding(lists, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx - 8)), 1);
 
-    auto* btnReset = NewTbButton(this, Tr("Reset to Default"), fontText);
+    auto* btnReset = NewTbButton(this, TrD("Reset to Default"), fontText);
     btnReset->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnReset>(this);
-    auto* btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    auto* btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnCancel>(this);
-    auto* btnApply = NewDlgButton(hwnd, Tr("Apply"), fontText, DlgButtonStyle::Outline, false);
+    auto* btnApply = NewDlgButton(hwnd, TrD("Apply"), fontText, DlgButtonStyle::Outline, false);
     btnApply->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnApply>(this);
-    auto* btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    auto* btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<CustomizeToolbarWnd, VirtMouseEvent*, &CustomizeToolbarWnd::OnOk>(this);
     HBox* footer = NewDlgRow();
     footer->AddChild(btnReset);

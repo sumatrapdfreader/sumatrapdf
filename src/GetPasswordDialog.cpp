@@ -39,6 +39,8 @@ struct GetPasswordWnd : WindowBase {
 
     HWND hwndParent = nullptr;
     Str fileName;
+    VirtText* prompt = nullptr;
+    void OnLanguageChanged() override { prompt->SetText(fmt(Tr("Enter password for %s").s, fileName)); }
     bool* remember = nullptr;
     bool* showPassword = nullptr;
     Edit* editPwd = nullptr;
@@ -109,18 +111,19 @@ bool GetPasswordWnd::Create() {
     PlatformFont* fontQuery = DlgUiFont(kToolDlgQueryFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, hwndParent, Tr("Enter password"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, hwndParent, TrD("Enter password"), fontText, colTxt, colBg)) {
         return false;
     }
 
     auto* vbox = new VBox();
     vbox->alignCross = CrossAxisAlign::Stretch;
-    vbox->AddChild(NewDlgCaption(fmt(Tr("Enter password for %s").s, fileName), fontText, colMuted));
+    prompt = NewDlgCaption(fmt(Tr("Enter password for %s").s, fileName), fontText, colMuted);
+    vbox->AddChild(prompt);
 
     // the password, in the larger font
     {
         HBox* row = NewDlgRow();
-        row->AddChild(NewDlgLabel(Tr("&Password:"), fontText, colMuted, kToolDlgLineDy, true));
+        row->AddChild(NewDlgLabel(TrD("&Password:"), fontText, colMuted, kToolDlgLineDy, true));
         Edit::CreateArgs args;
         args.parent = hwnd;
         args.font = fontQuery;
@@ -139,16 +142,8 @@ bool GetPasswordWnd::Create() {
     // the options, a row each
     auto* options = new VBox();
     options->alignCross = CrossAxisAlign::Stretch;
-    auto addCheck = [&](Str text, bool checked) {
-        Checkbox::CreateArgs args;
-        args.parent = hwnd;
-        args.text = text;
-        args.font = fontText;
-        args.isRtl = isRtl;
-        args.initialState = checked ? Checkbox::State::Checked : Checkbox::State::Unchecked;
-        auto* c = new Checkbox();
-        c->Create(args);
-        c->SetColors(colTxt, colBg);
+    auto addCheck = [&](DlgText text, bool checked) {
+        auto* c = NewDlgCheckbox(hwnd, text, fontText, checked);
         HBox* row = NewDlgRow();
         row->AddChild(new Spacer(0, DpiScale(kToolDlgRowDy)));
         row->AddChild(c);
@@ -156,17 +151,17 @@ bool GetPasswordWnd::Create() {
         return c;
     };
     bool show = showPassword && *showPassword;
-    chkShow = addCheck(Tr("&Show password"), show);
+    chkShow = addCheck(TrD("&Show password"), show);
     chkShow->onStateChanged = MkMethod0<GetPasswordWnd, &GetPasswordWnd::OnShowPasswordChanged>(this);
     EditSetPasswordVisible(editPwd, show);
     if (remember) {
-        chkRemember = addCheck(Tr("&Remember the password for this document"), false);
+        chkRemember = addCheck(TrD("&Remember the password for this document"), false);
     }
     vbox->AddChild(new Padding(options, DpiScaledInsets(kToolDlgFilesPadDy, kToolDlgPadDx)));
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<GetPasswordWnd, VirtMouseEvent*, &GetPasswordWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<GetPasswordWnd, VirtMouseEvent*, &GetPasswordWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;

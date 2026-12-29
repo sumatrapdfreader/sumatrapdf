@@ -315,6 +315,7 @@ void SetPdfToolJobArgs(PdfToolJob* job, char** argv, int argc, Str tmpPath);
 void StartPdfToolJob(PdfToolJob* job);
 void FreePdfToolJob(PdfToolJob* job);
 int RunPdfToolJobNow(PdfToolJob* job);
+Str DocumentExportTitleKey(int cmdId);
 Str DocumentExportTitle(int cmdId);
 Str DocumentExportExt(int cmdId);
 TempStr DocumentExportHintTemp(int cmdId, Str dest);
@@ -339,10 +340,10 @@ PdfToolJob* NewPdfAdjustJob(EngineBase*, const Vec<int>& pages, PdfPageAdjustmen
 // Both apps build the same rows. Text is borrowed from the controls for
 // validation only. A background job owns everything it needs after that.
 struct PdfLayoutField {
-    Str label;
+    Str labelKey;
     Str text;
-    Str note;
-    StrVec choices;
+    Str noteKey;
+    StrVec choices; // untranslated keys, except user-defined preset names
     int sel = 0;
 };
 
@@ -361,6 +362,8 @@ struct PdfLayoutForm {
     int presetCommand = 0;
     bool done = false;
     ~PdfLayoutForm();
+    Str NoteTemp(const PdfLayoutField*) const;
+    void ChoiceLabels(const PdfLayoutField*, StrVec&) const;
     bool IsSearch() const;
     bool InPlace() const;
     Str ActionText() const;
@@ -381,6 +384,7 @@ struct PdfLayoutForm {
   private:
     void Add(PdfLayoutField&, Str label, Str text = {}, Str note = {});
 };
+Str PdfLayoutTitleKey(int cmdId);
 Str PdfLayoutTitle(int cmdId);
 
 enum class OcrBackend;

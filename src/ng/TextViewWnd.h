@@ -12,8 +12,9 @@ enum class TextViewKind {
 };
 
 // A top-level window with a read-only, scrollable multi-line text editor.
-void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option = nullptr,
+void ShowTextInWindow(MainWindow* win, Str titleKey, Str text, const TextWindowOption* option = nullptr,
                       TextViewKind kind = TextViewKind::Generic);
+void TextViewLanguageChanged();
 void SetTextViewWindowText(Str text);
 bool IsTextViewWindowVisible(TextViewKind kind);
 void CloseTextViewWindow();

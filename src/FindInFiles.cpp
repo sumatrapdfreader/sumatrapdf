@@ -50,6 +50,7 @@ struct FindFilesWnd : WindowBase {
 
     bool Create(MainWindow*);
     void OnDestroy(DestroyEvent*);
+    void OnLanguageChanged() override { Refresh(); }
     void Refresh();
     void ChangeScope();
     void Browse(VirtMouseEvent*);
@@ -67,7 +68,7 @@ void FindFilesWnd::OnDestroy(DestroyEvent*) {
 }
 
 void FindFilesWnd::Refresh() {
-    status->SetText(search.status);
+    status->SetText(search.StatusTemp());
     action->SetText(search.job ? Tr("Stop") : Tr("Search"));
     list->RemeasureItems();
     list->Invalidate();
@@ -91,7 +92,7 @@ void FindFilesWnd::Browse(VirtMouseEvent*) {
 void FindFilesWnd::Run(VirtMouseEvent*) {
     if (search.job) {
         search.Stop();
-        search.SetStatus(Tr("Stopped"));
+        search.SetStatus(TrN("Stopped"));
         return;
     }
     list->SetModel(list->model);
@@ -122,7 +123,7 @@ bool FindFilesWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     Color muted = ThemeWindowDarkerTextColor();
     SetFont(fontText);
-    if (!CreateToolDialog(this, win->hwndFrame, Tr("Find in Files"), fontText, ThemeWindowTextColor(),
+    if (!CreateToolDialog(this, win->hwndFrame, TrD("Find in Files"), fontText, ThemeWindowTextColor(),
                           ThemeWindowControlBackgroundColor())) {
         return false;
     }
@@ -132,29 +133,29 @@ bool FindFilesWnd::Create(MainWindow* mainWin) {
     col->alignCross = CrossAxisAlign::Stretch;
 
     HBox* row = NewDlgFieldRow();
-    row->AddChild(NewDlgLabel(Tr("Find:"), fontText, muted, kToolDlgRowDy));
+    row->AddChild(NewDlgLabel(TrD("Find:"), fontText, muted, kToolDlgRowDy));
     query = NewDlgEdit(hwnd, DlgUiFont(kToolDlgQueryFontPx), {}, 0);
     row->AddChild(NewDlgUnderlined(query), 1);
-    action = NewDlgButton(hwnd, Tr("Search"), fontText, DlgButtonStyle::Filled, true);
+    action = NewDlgButton(hwnd, TrD("Search"), fontText, DlgButtonStyle::Filled, true);
     action->onClick = MkMethod1<FindFilesWnd, VirtMouseEvent*, &FindFilesWnd::Run>(this);
     row->AddChild(action);
     col->AddChild(NewDlgSection(row));
 
     row = NewDlgFieldRow();
-    row->AddChild(NewDlgLabel(Tr("Folder:"), fontText, muted, kToolDlgRowDy));
+    row->AddChild(NewDlgLabel(TrD("Folder:"), fontText, muted, kToolDlgRowDy));
     folder = NewDlgEdit(hwnd, fontText, FileSearchFolderTemp(win), 0);
     row->AddChild(NewDlgUnderlined(folder), 1);
-    browse = NewDlgButton(hwnd, Tr("Browse..."), fontText, DlgButtonStyle::Ghost, false);
+    browse = NewDlgButton(hwnd, TrD("Browse..."), fontText, DlgButtonStyle::Ghost, false);
     browse->onClick = MkMethod1<FindFilesWnd, VirtMouseEvent*, &FindFilesWnd::Browse>(this);
     row->AddChild(browse);
     col->AddChild(NewDlgSection(row));
 
     row = NewDlgRow();
-    tabs = NewDlgCheckbox(hwnd, Tr("Open tabs only"), fontText, false);
+    tabs = NewDlgCheckbox(hwnd, TrD("Open tabs only"), fontText, false);
     tabs->onStateChanged = MkMethod0<FindFilesWnd, &FindFilesWnd::ChangeScope>(this);
-    recursive = NewDlgCheckbox(hwnd, Tr("Include subfolders"), fontText, true);
-    matchCase = NewDlgCheckbox(hwnd, Tr("Match case"), fontText, false);
-    regex = NewDlgCheckbox(hwnd, Tr("Regular expression"), fontText, false);
+    recursive = NewDlgCheckbox(hwnd, TrD("Include subfolders"), fontText, true);
+    matchCase = NewDlgCheckbox(hwnd, TrD("Match case"), fontText, false);
+    regex = NewDlgCheckbox(hwnd, TrD("Regular expression"), fontText, false);
     row->AddChild(tabs);
     row->AddChild(recursive);
     row->AddChild(matchCase);
@@ -169,7 +170,7 @@ bool FindFilesWnd::Create(MainWindow* mainWin) {
     list->onSelectionChanged = MkMethod0<FindFilesWnd, &FindFilesWnd::Selected>(this);
     list->SetModel(model);
     col->AddChild(NewDlgSection(NewDlgListBox(list)), 1);
-    status = NewDlgLabel(Tr("Search text in PDF files"), fontText, muted, kToolDlgRowDy);
+    status = NewDlgLabel(search.StatusTemp(), fontText, muted, kToolDlgRowDy);
     col->AddChild(NewDlgSection(status));
     layout = col;
     search.updated = MkMethod0<FindFilesWnd, &FindFilesWnd::Refresh>(this);

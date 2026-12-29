@@ -299,7 +299,7 @@ static void FillCertificates() {
     gSign.ddCert.SetItems(items, len(gSign.certThumbs) > 0 ? 0 : len(items) - 1);
 }
 
-static void FillPlacement() {
+static void FillPlacement(int selected = -1) {
     StrVec items;
     for (int i = 0; i < len(gSign.fieldNames); i++) {
         Str name = gSign.fieldNames[i];
@@ -318,7 +318,7 @@ static void FillPlacement() {
             }
         }
     }
-    gSign.ddPlacement.SetItems(items, sel);
+    gSign.ddPlacement.SetItems(items, selected >= 0 ? selected : sel);
 }
 
 static void FillSignatureType() {
@@ -329,6 +329,19 @@ static void FillSignatureType() {
     SignatureTypeItems(items, gSign.typeCodes, gSign.docSigned);
     int sel = VecFind(gSign.typeCodes, gSign.initialCertify);
     gSign.ddType.SetItems(items, sel >= 0 ? sel : 0);
+}
+
+void SignDocumentLanguageChanged() {
+    if (!gSign.visible) return;
+    StrVec items;
+    for (int i = 0; i < len(gSign.certThumbs); i++) items.Append(gSign.ddCert.titles[i]);
+    items.Append(Tr("Certificate file..."));
+    gSign.ddCert.SetItems(items, gSign.ddCert.sel);
+    FillPlacement(gSign.ddPlacement.sel);
+    StrVec types;
+    VecReset(gSign.typeCodes);
+    SignatureTypeItems(types, gSign.typeCodes, gSign.docSigned);
+    gSign.ddType.SetItems(types, gSign.ddType.sel);
 }
 
 static void FillAppearance() {

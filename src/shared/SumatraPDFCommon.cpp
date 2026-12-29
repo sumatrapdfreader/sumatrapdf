@@ -1350,7 +1350,7 @@ void ShowSelectedText(MainWindow* win) {
     if (len(text) == 0) {
         return;
     }
-    ShowSelectedTextWindow(win, Tr("Selected Text"), text);
+    ShowSelectedTextWindow(win, TrN("Selected Text"), text);
 }
 
 // the word count notification's text, for tests
@@ -4899,7 +4899,7 @@ static void OnDontShowDocErrors(bool checked) {
 // the Show Errors window's checkbox, the inverse of ShowDocumentErrors
 TextWindowOption DocErrorsWindowOption() {
     TextWindowOption opt;
-    opt.label = Tr("Don't show document errors");
+    opt.labelKey = TrN("Don't show document errors");
     opt.checked = !gSettings->showDocumentErrors;
     opt.onChanged = OnDontShowDocErrors;
     return opt;

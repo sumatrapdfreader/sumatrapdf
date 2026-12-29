@@ -65,6 +65,9 @@ struct PropertiesWnd : WindowBase {
     HWND parentHwnd = nullptr;
     // kept apart so a rebuilt text can put it back
     str::Builder fontsText;
+    int fontsStart = 0;
+    bool fontsPending = true;
+    void OnLanguageChanged() override;
 
     ~PropertiesWnd() override;
     bool Create(HWND parent);
@@ -249,15 +252,17 @@ static void RebuildPropsText(PropertiesWnd* w) {
     GetPropsText(win->ctrl, text);
     AppendCertsText(text, w->certs);
     AlignPropertiesText(text);
-    Str props = ToStr(w->propsText);
-    int fonts = len(w->fontsText) > 0 ? str::IndexOf(props, ToStr(w->fontsText)) : -1;
-    EndWithSingleNewline(text);
-    if (fonts >= 0) {
-        text.Append(ToStr(w->fontsText));
-    }
+    w->fontsStart = len(text);
+    AppendPropertiesFonts(text, ToStr(w->fontsText), w->fontsPending);
     w->propsText.Reset();
     w->propsText.Append(ToStr(text));
     w->SetPropsText(ToStr(w->propsText));
+}
+
+void PropertiesWnd::OnLanguageChanged() {
+    RebuildPropsText(this);
+    SyncEutlButton();
+    if (linkCancelEutl) linkCancelEutl->SetText(Tr("Cancel"));
 }
 
 void PropertiesWnd::SyncEutlButton() {
@@ -459,7 +464,8 @@ bool PropertiesWnd::Create(HWND parent) {
 
     {
         CreateCustomArgs args;
-        args.title = Tr("Document Properties");
+        translationKey = TrN("Document Properties");
+        args.title = Tr(translationKey);
         args.visible = false;
         args.style = WS_OVERLAPPEDWINDOW;
         args.font = DlgUiFont(kToolDlgTextFontPx);
@@ -505,10 +511,10 @@ bool PropertiesWnd::Create(HWND parent) {
         footer->rtl = isRtl;
         footer->gap = DpiScale(kToolDlgGapDx);
         if (certs) {
-            btnViewCert = NewDlgButton(hwnd, Tr("View Certificate..."), fontText, DlgButtonStyle::Ghost, false);
+            btnViewCert = NewDlgButton(hwnd, TrD("View Certificate..."), fontText, DlgButtonStyle::Ghost, false);
             btnViewCert->onClick = MkMethod1<PropertiesWnd, VirtMouseEvent*, &PropertiesWnd::ViewCertificate>(this);
             footer->AddChild(btnViewCert);
-            btnUpdateEutl = NewDlgButton(hwnd, Tr("Update EU Trusted List"), fontText, DlgButtonStyle::Ghost, false);
+            btnUpdateEutl = NewDlgButton(hwnd, TrD("Update EU Trusted List"), fontText, DlgButtonStyle::Ghost, false);
             btnUpdateEutl->onClick = MkMethod1<PropertiesWnd, VirtMouseEvent*, &PropertiesWnd::UpdateEutl>(this);
             footer->AddChild(btnUpdateEutl);
             linkCancelEutl = new VirtLink(Tr("Cancel"), fontText);
@@ -518,7 +524,7 @@ bool PropertiesWnd::Create(HWND parent) {
             footer->AddChild(linkCancelEutl);
         }
         footer->AddChild(new Spacer(0, 0), 1);
-        btnCopyToClipboard = NewDlgButton(hwnd, Tr("Copy To Clipboard"), fontText, DlgButtonStyle::Filled, true);
+        btnCopyToClipboard = NewDlgButton(hwnd, TrD("Copy To Clipboard"), fontText, DlgButtonStyle::Filled, true);
         btnCopyToClipboard->onClick = MkMethod1<PropertiesWnd, VirtMouseEvent*, &PropertiesWnd::CopyToClipboard>(this);
         footer->AddChild(btnCopyToClipboard);
         vbox->AddChild(new Padding(footer, DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx)));
@@ -535,17 +541,10 @@ bool PropertiesWnd::Create(HWND parent) {
 void OnGetFontsFinished(GetFontsResult* result) {
     PropertiesWnd* w = FindPropertyWindowByHwnd(result->hwnd);
     if (w) {
-        Str marker = Tr("Getting font information...");
-        Str props = ToStr(w->propsText);
-        int pos = str::IndexOf(props, marker);
-        if (pos >= 0) {
-            w->propsText.RemoveAt(pos, len(w->propsText) - pos);
-        }
-        // fontsText starts with "\n" to separate it with a single empty line
-        EndWithSingleNewline(w->propsText);
-        w->propsText.Append(ToStr(result->fontsText));
-        w->fontsText.Reset();
+        w->fontsPending = false;
         w->fontsText.Append(ToStr(result->fontsText));
+        w->propsText.RemoveAt(w->fontsStart, len(w->propsText) - w->fontsStart);
+        AppendPropertiesFonts(w->propsText, ToStr(w->fontsText), false);
         w->SetPropsText(ToStr(w->propsText));
         w->SizeToContent();
     }
@@ -584,9 +583,8 @@ void ShowProperties(HWND parent, DocController* ctrl) {
     GetPropsText(ctrl, wnd->propsText);
     AppendCertsText(wnd->propsText, wnd->certs);
     AlignPropertiesText(wnd->propsText);
-    EndWithSingleNewline(wnd->propsText);
-    wnd->propsText.Append(StrL("\n"));
-    wnd->propsText.Append(Tr("Getting font information..."));
+    wnd->fontsStart = len(wnd->propsText);
+    AppendPropertiesFonts(wnd->propsText, {}, true);
 
     wnd->closeOnEsc = true;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnPropertiesClose);

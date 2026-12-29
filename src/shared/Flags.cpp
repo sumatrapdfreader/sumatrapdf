@@ -103,7 +103,7 @@ void ShowPrintersDialog(bool consoleOnly) {
         }
     }
     if (!consoleOnly) {
-        ShowTextInWindowDialog(Tr("SumatraPDF - Show Printers"), ToStr(out));
+        ShowTextInWindowDialog(TrN("SumatraPDF - Show Printers"), ToStr(out));
     }
 }
 #else

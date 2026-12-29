@@ -249,14 +249,14 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
     hwndParent = win->hwndFrame;
     bool isRtl = IsUIRtl();
 
-    Str titleStr = (mode == TabGroupDialogMode::Save) ? Str(Tr("Save Tab Group")) : Str(Tr("Restore Tab Group"));
+    translationKey = mode == TabGroupDialogMode::Save ? TrN("Save Tab Group") : TrN("Restore Tab Group");
     Color colTxt = ThemeWindowTextColor();
     Color colBg = ThemeWindowControlBackgroundColor();
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     {
         CreateCustomArgs args;
-        args.title = titleStr;
+        args.title = Tr(translationKey);
         args.visible = false;
         args.style = WS_OVERLAPPEDWINDOW;
         args.font = fontText;
@@ -282,7 +282,7 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
         row->minDy = DpiScale(kToolDlgLineDy);
         row->AddChild(editName, 1);
         vbox->AddChild(new Padding(row, DpiScaledInsets(0, kToolDlgPadDx)));
-        cbAutoSync = NewDlgCheckbox(hwnd, Tr("&Keep the group in sync with this window's tabs"), fontText, false);
+        cbAutoSync = NewDlgCheckbox(hwnd, TrD("&Keep the group in sync with this window's tabs"), fontText, false);
         vbox->AddChild(new Padding(cbAutoSync, DpiScaledInsets(0, kToolDlgPadDx, 8, kToolDlgPadDx)));
         vbox->AddChild(new VirtLine());
     }
@@ -295,11 +295,11 @@ bool TabGroupsWnd::Create(MainWindow* winIn, TabGroupDialogMode modeIn) {
     PopulateListBox(this);
     vbox->AddChild(NewDlgListBox(listBox), 1);
 
-    btnDelete = NewDlgButton(hwnd, Tr("Delete"), fontText, DlgButtonStyle::Ghost, false);
+    btnDelete = NewDlgButton(hwnd, TrD("Delete"), fontText, DlgButtonStyle::Ghost, false);
     btnDelete->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::DeleteTabGroup>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnCancel>(this);
-    Str okText = (mode == TabGroupDialogMode::Save) ? Str(Tr("Save")) : Str(Tr("Restore"));
+    DlgText okText = mode == TabGroupDialogMode::Save ? TrD("Save") : TrD("Restore");
     btnOk = NewDlgButton(hwnd, okText, fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<TabGroupsWnd, VirtMouseEvent*, &TabGroupsWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnDelete));

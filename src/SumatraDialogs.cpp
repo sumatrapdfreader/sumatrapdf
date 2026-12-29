@@ -102,10 +102,65 @@ void PrintAdvancedSetPage(PROPSHEETPAGE* psp) {
 // --- the buttons of the redrawn dialogs; here, not in VirtCtrl.cpp, for the
 // theme colors (logview links VirtCtrl without Theme) ---
 
+DlgText TrD(Str key) {
+    DlgText result(Tr(key));
+    result.key = key;
+    return result;
+}
+
+static void TranslateControls(ILayout* node) {
+    if (!node) {
+        return;
+    }
+    if (auto* text = AsVirtText(node); text && text->translationKey) {
+        text->SetText(Tr(text->translationKey));
+    }
+    if (auto* ctrl = node->AsControl(); ctrl && ctrl->translationKey) {
+        ctrl->SetText(Tr(ctrl->translationKey));
+    }
+    for (int i = 0; i < node->LayoutChildCount(); i++) {
+        TranslateControls(node->LayoutChildAt(i));
+    }
+}
+
+static BOOL CALLBACK TranslateDialog(HWND hwnd, LPARAM) {
+    auto* w = WindowBaseFromHwnd(hwnd);
+    if (!w || !len(w->translationKey)) {
+        return TRUE;
+    }
+    HwndSetText(hwnd, Tr(w->translationKey));
+    if (w->layout) {
+        DpiScope dpiScope(hwnd);
+        WindowSetRtl(w, IsUIRtl());
+        TranslateControls(w->layout);
+        w->OnLanguageChanged();
+        if (w->sizeToContentOnLanguageChange && !IsIconic(hwnd)) {
+            // Fixed-size dialogs must still fit longer labels, without recentering.
+            Rect rc = HwndClientRect(hwnd);
+            LayoutAndSizeToContent(w->layout, rc.dx, rc.dy, hwnd);
+            HwndEnsureOnScreen(hwnd);
+        }
+        w->DoLayout();
+    }
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    return TRUE;
+}
+
+// Include ownerless settings windows and dialogs owned by inactive frames.
+void RefreshDialogLanguages() {
+    EnumThreadWindows(GetCurrentThreadId(), TranslateDialog, 0);
+}
+
 constexpr int kDlgBtnRadius = 4;
 
-VirtButton* NewDlgButton(HWND hwndForDpi, Str text, PlatformFont* font, DlgButtonStyle style, bool isDefault) {
-    VirtButton* b = NewThemedButton(hwndForDpi, text, font, isDefault);
+VirtButton* NewDlgThemedButton(HWND hwndForDpi, DlgText text, PlatformFont* font, bool isDefault) {
+    VirtButton* b = NewThemedButton(hwndForDpi, text.text, font, isDefault);
+    b->translationKey = text.key;
+    return b;
+}
+
+VirtButton* NewDlgButton(HWND hwndForDpi, DlgText text, PlatformFont* font, DlgButtonStyle style, bool isDefault) {
+    VirtButton* b = NewDlgThemedButton(hwndForDpi, text, font, isDefault);
     b->SetFlag(vwfPrimaryClickOnly, true);
     b->cornerRadius = DpiScale(kDlgBtnRadius);
     SetVirtButtonStyle(b, style);
@@ -143,10 +198,11 @@ PlatformFont* DlgUiFont(int px) {
 
 // creates the hidden popup window of a tool dialog, with the app icon and
 // the dialog colors; false if the window could not be created
-bool CreateToolDialog(WindowBase* w, HWND owner, Str title, PlatformFont* font, Color txt, Color bg) {
+bool CreateToolDialog(WindowBase* w, HWND owner, DlgText title, PlatformFont* font, Color txt, Color bg) {
     CreateCustomArgs args;
     args.owner = owner;
-    args.title = title;
+    w->translationKey = title.key;
+    args.title = title.text;
     args.visible = false;
     args.style = WS_POPUPWINDOW | WS_CAPTION;
     args.font = font;
@@ -163,14 +219,16 @@ bool CreateToolDialog(WindowBase* w, HWND owner, Str title, PlatformFont* font, 
 // sizes the dialog to fit `layout` (at least minDx x minDy), lays it out and
 // centers it on `centerOn`
 void SizeToLayout(WindowBase* w, ILayout* layout, int minDx, int minDy, HWND centerOn) {
+    w->sizeToContentOnLanguageChange = true;
     LayoutAndSizeToContent(layout, minDx, minDy, w->hwnd);
     w->DoLayout();
     HwndCenterDialog(w->hwnd, centerOn);
 }
 
 // a label centered in a line `dy` dips high
-VirtText* NewDlgLabel(Str s, PlatformFont* font, Color col, int dy, bool prefix) {
-    VirtText* t = NewVirtText({.s = s, .font = font, .textColor = col, .isRtl = IsUIRtl(), .prefix = prefix});
+VirtText* NewDlgLabel(DlgText s, PlatformFont* font, Color col, int dy, bool prefix) {
+    VirtText* t = NewVirtText({.s = s.text, .font = font, .textColor = col, .isRtl = IsUIRtl(), .prefix = prefix});
+    t->translationKey = s.key;
     int lineDy = PlatformFontLineHeight(font);
     t->padding.top = std::max(0, (DpiScale(dy) - lineDy) / 2);
     t->padding.bottom = std::max(0, DpiScale(dy) - lineDy - t->padding.top);
@@ -180,8 +238,9 @@ VirtText* NewDlgLabel(Str s, PlatformFont* font, Color col, int dy, bool prefix)
 constexpr int kDlgCaptionPadDy = 14;
 
 // muted text over the line it describes, cut with ... when too long
-VirtText* NewDlgCaption(Str s, PlatformFont* font, Color col) {
-    VirtText* t = NewVirtText({.s = s, .font = font, .textColor = col, .isRtl = IsUIRtl(), .ellipsis = true});
+VirtText* NewDlgCaption(DlgText s, PlatformFont* font, Color col) {
+    VirtText* t = NewVirtText({.s = s.text, .font = font, .textColor = col, .isRtl = IsUIRtl(), .ellipsis = true});
+    t->translationKey = s.key;
     int padDx = DpiScale(kToolDlgPadDx);
     t->padding = Insets{DpiScale(kDlgCaptionPadDy), padDx, 0, padDx};
     return t;
@@ -299,28 +358,29 @@ Edit* NewDlgEdit(HWND parent, PlatformFont* font, Str text, int idealChars, bool
     return e;
 }
 
-static Checkbox* NewDlgCheckboxOrRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool isRadio,
+static Checkbox* NewDlgCheckboxOrRadio(HWND parent, DlgText text, PlatformFont* font, bool checked, bool isRadio,
                                        bool groupStart) {
     Checkbox::CreateArgs args;
     args.parent = parent;
-    args.text = text;
+    args.text = text.text;
     args.font = font;
     args.isRtl = IsUIRtl();
     args.isRadio = isRadio;
     args.isGroupStart = groupStart;
     args.initialState = checked ? Checkbox::State::Checked : Checkbox::State::Unchecked;
     auto* c = new Checkbox();
+    c->translationKey = text.key;
     c->Create(args);
     c->SetColors(ThemeWindowTextColor(), ThemeWindowControlBackgroundColor());
     return c;
 }
 
-Checkbox* NewDlgCheckbox(HWND parent, Str text, PlatformFont* font, bool checked) {
+Checkbox* NewDlgCheckbox(HWND parent, DlgText text, PlatformFont* font, bool checked) {
     return NewDlgCheckboxOrRadio(parent, text, font, checked, false, false);
 }
 
 // groupStart: the first radio of its group
-Checkbox* NewDlgRadio(HWND parent, Str text, PlatformFont* font, bool checked, bool groupStart) {
+Checkbox* NewDlgRadio(HWND parent, DlgText text, PlatformFont* font, bool checked, bool groupStart) {
     return NewDlgCheckboxOrRadio(parent, text, font, checked, true, groupStart);
 }
 

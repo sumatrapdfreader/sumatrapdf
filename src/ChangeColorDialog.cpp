@@ -754,15 +754,16 @@ void ChangeColorWnd::RelayoutRadios() {
         radiosLine->SetVisibility(vis);
     }
     if (show && radioAllFiles) {
-        Str label = Tr("For all &PDF, DjVu and XPS files");
+        Str label = TrN("For all &PDF, DjVu and XPS files");
         if (isCbx) {
-            label = Tr("For all &comic books");
+            label = TrN("For all &comic books");
         } else if (isImage) {
-            label = Tr("For all &images");
+            label = TrN("For all &images");
         } else if (isEbook) {
-            label = Tr("For all &ebooks");
+            label = TrN("For all &ebooks");
         }
-        radioAllFiles->SetText(label);
+        radioAllFiles->translationKey = label;
+        radioAllFiles->SetText(Tr(label));
         radioThisFile->SetIsChecked(true);
         radioAllFiles->SetIsChecked(false);
     }
@@ -780,8 +781,10 @@ void ChangeColorWnd::SetTargetBackground(MainWindow* mainWin) {
     selectedCustomIdx = -1;
     previewSelected = true;
     if (hwnd) {
-        HwndSetText(hwnd, Tr("Change Background Color"));
-        btnOk->SetText(Tr("OK"));
+        translationKey = TrN("Change Background Color");
+        HwndSetText(hwnd, Tr(translationKey));
+        btnOk->translationKey = TrN("OK");
+        btnOk->SetText(Tr(btnOk->translationKey));
         RelayoutRadios();
         LoadColors();
         UpdateSwatchVis();
@@ -805,8 +808,10 @@ void ChangeColorWnd::SetTargetColors(ChangeColorsArgs* args) {
     selectedCustomIdx = -1;
     previewSelected = true;
     if (hwnd) {
-        HwndSetText(hwnd, args->title);
-        btnOk->SetText(Tr("Select"));
+        translationKey = args->titleKey;
+        HwndSetText(hwnd, Tr(translationKey));
+        btnOk->translationKey = TrN("Select");
+        btnOk->SetText(Tr(btnOk->translationKey));
         RelayoutRadios();
         LoadColors();
         UpdateSwatchVis();
@@ -856,7 +861,8 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
     bool isRtl = IsUIRtl();
     // owned by the main window, so it can't end up behind it
     if (!CreateToolDialog(this, mainWin ? mainWin->hwndFrame : nullptr,
-                          colorsArgs ? colorsArgs->title : Tr("Change Background Color"), fontText, colTxt, colBg)) {
+                          colorsArgs ? TrD(colorsArgs->titleKey) : TrD("Change Background Color"), fontText, colTxt,
+                          colBg)) {
         return false;
     }
     LoadColors();
@@ -882,7 +888,7 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
     Vec<VirtText*> labels;
     {
         HBox* row = NewDlgFieldRow();
-        opacityLabel = NewDlgLabel(Tr("Opacity:"), fontText, colMuted, kToolDlgRowDy);
+        opacityLabel = NewDlgLabel(TrD("Opacity:"), fontText, colMuted, kToolDlgRowDy);
         VecAppend(labels, opacityLabel);
         row->AddChild(opacityLabel);
         auto* sl = new VirtSlider();
@@ -899,7 +905,7 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
     }
     {
         HBox* row = NewDlgFieldRow();
-        labelRgb = NewDlgLabel(Tr("RGB:"), fontText, colMuted, kToolDlgRowDy);
+        labelRgb = NewDlgLabel(TrD("RGB:"), fontText, colMuted, kToolDlgRowDy);
         VecAppend(labels, labelRgb);
         row->AddChild(labelRgb);
         editRgb = NewDlgEdit(hwnd, fontText, {}, kColorRgbChars);
@@ -938,8 +944,8 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
 
     // this file or every file of its kind
     {
-        radioThisFile = NewDlgRadio(hwnd, Tr("&This file"), fontText, true, true);
-        radioAllFiles = NewDlgRadio(hwnd, Tr("For all &PDF, DjVu and XPS files"), fontText, false, false);
+        radioThisFile = NewDlgRadio(hwnd, TrD("&This file"), fontText, true, true);
+        radioAllFiles = NewDlgRadio(hwnd, TrD("For all &PDF, DjVu and XPS files"), fontText, false, false);
         HBox* row = NewDlgFieldRow();
         row->AddChild(radioThisFile);
         row->AddChild(radioAllFiles);
@@ -949,11 +955,11 @@ bool ChangeColorWnd::Create(MainWindow* mainWin) {
         vbox->AddChild(radiosBox);
     }
 
-    btnRemove = NewDlgButton(hwnd, Tr("Remove"), fontText, DlgButtonStyle::Ghost, false);
+    btnRemove = NewDlgButton(hwnd, TrD("Remove"), fontText, DlgButtonStyle::Ghost, false);
     btnRemove->onClick = MkMethod1<ChangeColorWnd, VirtMouseEvent*, &ChangeColorWnd::OnRemove>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ChangeColorWnd, VirtMouseEvent*, &ChangeColorWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, colorsArgs ? Tr("Select") : Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, colorsArgs ? TrD("Select") : TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<ChangeColorWnd, VirtMouseEvent*, &ChangeColorWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnRemove));
     layout = vbox;

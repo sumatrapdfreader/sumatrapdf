@@ -29,6 +29,10 @@
 //                                    [Cancel] [OK]
 constexpr int kScrollbarDlgDx = 280;
 struct ChangeScrollbarWnd : WindowBase {
+    void OnLanguageChanged() override {
+        for (int i = 0; i < len(model->strings); i++) model->strings.SetAt(i, ScrollbarModeDisplayName(i));
+        listBox->RemeasureItems();
+    }
     ~ChangeScrollbarWnd() override = default;
 
     MainWindow* win = nullptr;
@@ -87,7 +91,7 @@ bool ChangeScrollbarWnd::Create(MainWindow* mainWin) {
     Color colBg = ThemeWindowControlBackgroundColor();
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
-    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, Tr("Change Scrollbar"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, win ? win->hwndFrame : nullptr, TrD("Change Scrollbar"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -108,9 +112,9 @@ bool ChangeScrollbarWnd::Create(MainWindow* mainWin) {
     listBox->onDoubleClick = MkMethod1<ChangeScrollbarWnd, Point, &ChangeScrollbarWnd::OnListDoubleClick>(this);
     vbox->AddChild(NewDlgListBox(listBox));
 
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<ChangeScrollbarWnd, VirtMouseEvent*, &ChangeScrollbarWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<ChangeScrollbarWnd, VirtMouseEvent*, &ChangeScrollbarWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk));
     layout = vbox;

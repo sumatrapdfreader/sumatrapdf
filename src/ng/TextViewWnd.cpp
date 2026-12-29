@@ -15,16 +15,17 @@
 #include "TextViewWnd.h"
 
 #include "SumatraLog.h"
+#include "Translations.h"
 
 struct TextViewView {
     gp::InputState text;
     // the optional checkbox row under the text (Show Errors)
     bool hasOption = false;
-    Str optionLabel; // owned
+    Str titleKey;
+    Str optionKey;
     bool optionChecked = false;
     void (*onOptionChanged)(bool checked) = nullptr;
 
-    ~TextViewView() { str::Free(optionLabel); }
     static gp::El* Render(TextViewView* self, gp::Ctx* cx);
     static void OnKey(TextViewView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
     static void OnOption(TextViewView* self, gp::Ctx* cx, const gp::ClickEvent* ev);
@@ -66,6 +67,13 @@ bool IsTextViewWindowVisible(TextViewKind kind) {
     return gTextViewKind == kind && (!uitask::IsMainUIThread() || IsTextViewWindowVisible());
 }
 
+void TextViewLanguageChanged() {
+    if (!IsTextViewWindowVisible()) return;
+    auto* view = gTextViewView.Get(gTextViewWin->app);
+    gp::AppSetTitle(gTextViewWin, ToGpui(Tr(view->titleKey)));
+    gp::AppInvalidate(gTextViewWin);
+}
+
 void SetTextViewWindowText(Str text) {
     if (!IsTextViewWindowVisible()) {
         return;
@@ -99,7 +107,7 @@ gp::El* TextViewView::Render(TextViewView* self, gp::Ctx* cx) {
     gp::El* root = gp::Div(cx->a)->SizeFull()->FlexCol()->Bg(theme.tokens.background)->Child(editor);
     if (self->hasOption) {
         gp::El* check = gpc::Checkbox::New(cx, GStrL("text-view-option"))
-                            ->Label(ToGpui(self->optionLabel))
+                            ->Label(ToGpui(Tr(self->optionKey)))
                             ->Checked(self->optionChecked)
                             ->OnClick(gp::ListenTo(gTextViewView, &TextViewView::OnOption))
                             ->IntoEl();
@@ -124,7 +132,7 @@ void TextViewView::OnKey(TextViewView*, gp::Ctx* cx, const gp::KeyEvent* ev) {
     }
 }
 
-void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOption* option, TextViewKind kind) {
+void ShowTextInWindow(MainWindow* win, Str titleKey, Str text, const TextWindowOption* option, TextViewKind kind) {
     if (win && !IsMainWindowValidAndNotClosing(win)) {
         return;
     }
@@ -144,34 +152,36 @@ void ShowTextInWindow(MainWindow* win, Str title, Str text, const TextWindowOpti
     gp::InputSetValue(&view->text, ToGpui(text));
     if (option) {
         view->hasOption = true;
-        view->optionLabel = str::Dup(option->label);
+        view->optionKey = option->labelKey;
         view->optionChecked = option->checked;
         view->onOptionChanged = option->onChanged;
     }
 
-    gTextViewWin = gp::KitOpenWindow(app, ToGpui(title), 800, 600, gTextViewView.id, gp::WinOpts{});
+    view->titleKey = titleKey;
+    gTextViewWin = gp::KitOpenWindow(app, ToGpui(Tr(titleKey)), 800, 600, gTextViewView.id, gp::WinOpts{});
     if (!gTextViewWin) {
         ResetTextView(TextViewReset::KeepWindow);
         return;
     }
     gTextViewKind = kind;
     gp::WindowOnKey(gTextViewWin, gp::ListenTo(gTextViewView, &TextViewView::OnKey));
-    logf("ShowTextInWindow: '%s', %d bytes\n", title, len(text));
+    logf("ShowTextInWindow: '%s', %d bytes\n", titleKey, len(text));
 }
 
-void ShowTextInWindowDialog(Str title, Str text) {
-    ShowTextInWindow(nullptr, title, text);
+void ShowTextInWindowDialog(Str titleKey, Str text) {
+    ShowTextInWindow(nullptr, titleKey, text);
 }
 
-void ShowSelectedTextWindow(MainWindow* win, Str title, Str text) {
+void ShowSelectedTextWindow(MainWindow* win, Str titleKey, Str text) {
     if (IsTextViewWindowVisible(TextViewKind::SelectedText)) {
         SetTextViewWindowText(text);
         // the same window shows selected and recognized text
-        gp::AppSetTitle(gTextViewWin, ToGpui(title));
+        gTextViewView.Get(gTextViewWin->app)->titleKey = titleKey;
+        gp::AppSetTitle(gTextViewWin, ToGpui(Tr(titleKey)));
         gp::WindowActivateInApp(gTextViewWin);
         return;
     }
-    ShowTextInWindow(win, title, text, nullptr, TextViewKind::SelectedText);
+    ShowTextInWindow(win, titleKey, text, nullptr, TextViewKind::SelectedText);
 }
 
 TempStr SelectedTextWindowTextTemp() {

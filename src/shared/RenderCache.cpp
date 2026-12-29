@@ -1952,7 +1952,8 @@ void DebugTextWnd::SetTextContent(Str text) {
 bool DebugTextWnd::Create(Str title, int fontSize) {
     {
         CreateCustomArgs args;
-        args.title = title;
+        translationKey = title;
+        args.title = Tr(title);
         args.visible = false;
         args.style = WS_OVERLAPPEDWINDOW;
         CreateCustom(args);
@@ -2058,7 +2059,7 @@ void ToggleRenderInfoWindow() {
     if (gRenderCache) {
         gRenderCache->SerializeQueueState(s);
     }
-    ShowTextInWindow(nullptr, Tr("Render Queue Info"), ToStr(s), nullptr, TextViewKind::RenderQueue);
+    ShowTextInWindow(nullptr, TrN("Render Queue Info"), ToStr(s), nullptr, TextViewKind::RenderQueue);
 }
 
 void ToggleCacheInfoWindow() {
@@ -2069,7 +2070,7 @@ void ToggleCacheInfoWindow() {
     }
     str::Builder s;
     SerializeCachedObjects(s);
-    ShowTextInWindow(nullptr, Tr("Cache Info"), ToStr(s), nullptr, TextViewKind::Cache);
+    ShowTextInWindow(nullptr, TrN("Cache Info"), ToStr(s), nullptr, TextViewKind::Cache);
     gOnCachedObjectsChanged = UpdateCacheInfo;
 }
 
@@ -2208,7 +2209,7 @@ static void CreateRenderInfoWindow() {
     wnd->closeOnEsc = gSettings->escToExit;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnRenderInfoClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnRenderInfoDestroy);
-    if (!wnd->Create(Tr("Render Queue Info"), 12)) {
+    if (!wnd->Create(TrN("Render Queue Info"), 12)) {
         delete wnd;
         return;
     }
@@ -2257,7 +2258,7 @@ static void CreateCacheInfoWindow() {
     wnd->closeOnEsc = gSettings->escToExit;
     wnd->onClose = MkFunc1Void<WindowBase::CloseEvent*>(OnCacheInfoClose);
     wnd->onDestroy = MkFunc1Void<WindowBase::DestroyEvent*>(OnCacheInfoDestroy);
-    if (!wnd->Create(Tr("Cache Info"), 12)) {
+    if (!wnd->Create(TrN("Cache Info"), 12)) {
         delete wnd;
         return;
     }

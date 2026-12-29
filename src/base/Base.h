@@ -1115,7 +1115,7 @@ u64 GetCurrProcessId();
 
 // an optional checkbox row under a text window's text (ShowTextInWindow)
 struct TextWindowOption {
-    Str label;
+    Str labelKey; // translation key, string literal
     bool checked = false;
     void (*onChanged)(bool checked) = nullptr;
 };

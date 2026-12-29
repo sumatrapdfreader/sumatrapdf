@@ -268,6 +268,15 @@ void SetCurrentLanguageAndRefreshUI(Str langCode) {
 // the current language changed: update everything that shows text
 void RefreshUIForLanguage() {
     AppShellSyncDirection();
+    SettingsDialogLanguageChanged();
+    AdvancedSettingsLanguageChanged();
+    CustomZoomLanguageChanged();
+    PdfToolsLanguageChanged();
+    PageGridLanguageChanged();
+    SignDocumentLanguageChanged();
+    RefreshLanguagePickerHint();
+    PropertiesLanguageChanged();
+    TextViewLanguageChanged();
     // the home page caches its laid-out rows, which carry translated labels
     HomePageInvalidateLayoutCache();
     for (MainWindow* win : gWindows) {
@@ -5618,7 +5627,7 @@ static void ListPrintersShowResult(ListPrintersResult* d) {
 
     if (IsMainWindowValidAndNotClosing(win)) {
         RemoveNotificationsForGroup(win, kNotifActionResponse);
-        ShowTextInWindow(win, Tr("SumatraPDF - Show Printers"), text);
+        ShowTextInWindow(win, TrN("SumatraPDF - Show Printers"), text);
     }
     str::Free(text);
 }
@@ -7891,7 +7900,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdDebugShowDownloadedFonts:
-            ShowTextInWindow(win, Tr("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
+            ShowTextInWindow(win, TrN("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
             break;
 
 #if OS_WIN
@@ -8254,7 +8263,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 TempStr info =
                     EngineMupdfGetPdfInfo(tab->filePath, EngineMupdfToolPasswordTemp(tab->GetEngine(), tab->filePath));
                 if (info) {
-                    ShowTextInWindow(win, Tr("PDF Info"), info);
+                    ShowTextInWindow(win, TrN("PDF Info"), info);
                 }
             }
             break;
@@ -8266,7 +8275,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 // copies it before returning, so it must not be kept past this frame.
                 TempStr text = engine->GetErrorsTextTemp();
                 TextWindowOption opt = DocErrorsWindowOption();
-                ShowTextInWindow(win, Tr("Errors"), text, &opt);
+                ShowTextInWindow(win, TrN("Errors"), text, &opt);
             }
             break;
         }
@@ -8276,14 +8285,14 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 if (len(tab->filePath) > 0 && CouldBePDFDoc(tab)) {
                     TempStr outline = EngineMupdfGetPdfOutline(tab->filePath);
                     if (outline) {
-                        ShowTextInWindow(win, Tr("Document Outline"), outline);
+                        ShowTextInWindow(win, TrN("Document Outline"), outline);
                     }
                 } else {
                     TocTree* tocTree = tab->ctrl->GetToc();
                     if (tocTree && tocTree->root) {
                         str::Builder s;
                         TocItemToText(s, tocTree->root, 0);
-                        ShowTextInWindow(win, Tr("Document Outline"), ToStr(s));
+                        ShowTextInWindow(win, TrN("Document Outline"), ToStr(s));
                     }
                 }
             }

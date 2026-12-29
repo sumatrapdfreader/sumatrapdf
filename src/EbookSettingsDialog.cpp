@@ -476,7 +476,7 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     PlatformFont* fontText = DlgUiFont(kToolDlgTextFontPx);
     SetFont(fontText);
     bool isRtl = IsUIRtl();
-    if (!CreateToolDialog(this, nullptr, Tr("eBook Settings"), fontText, colTxt, colBg)) {
+    if (!CreateToolDialog(this, nullptr, TrD("eBook Settings"), fontText, colTxt, colBg)) {
         return false;
     }
 
@@ -484,13 +484,13 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     vbox->alignCross = CrossAxisAlign::Stretch;
 
     // the font, then its size, the margin and the line spacing
-    auto label = [&](Str s) { return NewDlgLabel(s, fontText, colMuted, kToolDlgRowDy); };
+    auto label = [&](DlgText s) { return NewDlgLabel(s, fontText, colMuted, kToolDlgRowDy); };
     auto numberField = [&]() { return NewDlgEdit(hwnd, fontText, {}, kEbookNumChars); };
     auto* fields = new VBox();
     fields->alignCross = CrossAxisAlign::Stretch;
     {
         HBox* row = NewDlgFieldRow();
-        labelFont = label(Tr("Font:"));
+        labelFont = label(TrD("Font:"));
         row->AddChild(labelFont);
         DropDown::CreateArgs args;
         args.parent = hwnd;
@@ -506,18 +506,18 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     }
     {
         HBox* row = NewDlgFieldRow();
-        labelSize = label(Tr("Size:"));
+        labelSize = label(TrD("Size:"));
         row->AddChild(labelSize);
         editSize = numberField();
         row->AddChild(NewDlgUnderlined(editSize));
         row->AddChild(new Spacer(DpiScale(kToolDlgGapDx), 0));
-        labelMargin = label(Tr("Margin:"));
+        labelMargin = label(TrD("Margin:"));
         row->AddChild(labelMargin);
         editMargin = numberField();
         editMargin->onTextChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnControlChanged>(this);
         row->AddChild(NewDlgUnderlined(editMargin));
         row->AddChild(new Spacer(DpiScale(kToolDlgGapDx), 0));
-        labelSpacing = label(Tr("Line spacing:"));
+        labelSpacing = label(TrD("Line spacing:"));
         row->AddChild(labelSpacing);
         editSpacing = numberField();
         editSpacing->onTextChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnControlChanged>(this);
@@ -527,7 +527,7 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     {
         // the page the text is laid out into: a preset, or Width x Height in points
         HBox* row = NewDlgFieldRow();
-        labelPage = label(Tr("Page:"));
+        labelPage = label(TrD("Page:"));
         row->AddChild(labelPage);
         DropDown::CreateArgs args;
         args.parent = hwnd;
@@ -541,11 +541,11 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
         ddPage->onSelectionChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnPageSizeChanged>(this);
         row->AddChild(ddPage);
         row->AddChild(new Spacer(DpiScale(kToolDlgGapDx), 0));
-        row->AddChild(label(Tr("Width:")));
+        row->AddChild(label(TrD("Width:")));
         editPageDx = numberField();
         row->AddChild(NewDlgUnderlined(editPageDx));
         row->AddChild(new Spacer(DpiScale(kToolDlgGapDx), 0));
-        row->AddChild(label(Tr("Height:")));
+        row->AddChild(label(TrD("Height:")));
         editPageDy = numberField();
         // empty height: from the window's shape
         EditSetCueText(editPageDy, Tr("auto"));
@@ -564,12 +564,12 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
     auto* styling = new VBox();
     styling->alignCross = CrossAxisAlign::Stretch;
     {
-        cbIgnoreCss = NewDlgCheckbox(hwnd, Tr("&Ignore the document's own styling"), fontText, false);
+        cbIgnoreCss = NewDlgCheckbox(hwnd, TrD("&Ignore the document's own styling"), fontText, false);
         HBox* row = NewDlgFieldRow();
         row->AddChild(cbIgnoreCss);
         styling->AddChild(row);
 
-        cbCustomCss = NewDlgCheckbox(hwnd, Tr("&Custom CSS"), fontText, false);
+        cbCustomCss = NewDlgCheckbox(hwnd, TrD("&Custom CSS"), fontText, false);
         cbCustomCss->onStateChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnCustomCssToggled>(this);
         row = NewDlgFieldRow();
         row->AddChild(cbCustomCss);
@@ -595,9 +595,9 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
 
     // this file or every ebook
     {
-        radioThisFile = NewDlgRadio(hwnd, Tr("&This file"), fontText, true, true);
+        radioThisFile = NewDlgRadio(hwnd, TrD("&This file"), fontText, true, true);
         radioThisFile->onStateChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnTargetChanged>(this);
-        radioAllEbooks = NewDlgRadio(hwnd, Tr("For all &ebooks"), fontText, false, false);
+        radioAllEbooks = NewDlgRadio(hwnd, TrD("For all &ebooks"), fontText, false, false);
         radioAllEbooks->onStateChanged = MkMethod0<EbookSettingsWnd, &EbookSettingsWnd::OnTargetChanged>(this);
         HBox* row = NewDlgFieldRow();
         row->AddChild(radioThisFile);
@@ -605,11 +605,11 @@ bool EbookSettingsWnd::Create(MainWindow* mainWin) {
         vbox->AddChild(NewDlgSection(row));
     }
 
-    btnReset = NewDlgButton(hwnd, Tr("Reset to defaults"), fontText, DlgButtonStyle::Ghost, false);
+    btnReset = NewDlgButton(hwnd, TrD("Reset to defaults"), fontText, DlgButtonStyle::Ghost, false);
     btnReset->onClick = MkMethod1<EbookSettingsWnd, VirtMouseEvent*, &EbookSettingsWnd::OnReset>(this);
-    btnCancel = NewDlgButton(hwnd, Tr("Cancel"), fontText, DlgButtonStyle::Outline, false);
+    btnCancel = NewDlgButton(hwnd, TrD("Cancel"), fontText, DlgButtonStyle::Outline, false);
     btnCancel->onClick = MkMethod1<EbookSettingsWnd, VirtMouseEvent*, &EbookSettingsWnd::OnCancel>(this);
-    btnOk = NewDlgButton(hwnd, Tr("OK"), fontText, DlgButtonStyle::Filled, true);
+    btnOk = NewDlgButton(hwnd, TrD("OK"), fontText, DlgButtonStyle::Filled, true);
     btnOk->onClick = MkMethod1<EbookSettingsWnd, VirtMouseEvent*, &EbookSettingsWnd::OnOk>(this);
     vbox->AddChild(NewDlgFooter(btnCancel, btnOk, btnReset));
     layout = vbox;
