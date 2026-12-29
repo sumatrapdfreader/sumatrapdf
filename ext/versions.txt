@@ -151,6 +151,10 @@ jxldec          dist       2026-12-20
   amalgamated dist/jxl.c + dist/jxl.h only
   Replaces libjxl + highway + skcms for JPEG XL decode.
 
+markdown-it     15.2.2     2026-12-27
+  https://github.com/markdown-it/markdown-it
+  npm package dist/browser/markdown-it.umd.min.js, without the source map URL
+
 microlighter    2.2.0      2026-09-11
   https://github.com/davatron5000/microlighter
   syntax highlighting of markdown code blocks (CSS Custom Highlight API)
