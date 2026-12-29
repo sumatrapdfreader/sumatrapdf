@@ -87,9 +87,9 @@ liblzma         5.8.5      2026-12-03
 lzma            9.22b      2011-04-19
   https://www.7-zip.org/sdk.html
 
-lcms2           2.19.1     (lcms2mt fork)
+lcms2           2.20       (lcms2mt fork)
   https://github.com/ArtifexSoftware/thirdparty-lcms2
-  mupdf thirdparty submodule, commit d69c64417c4a33a4629957fc0e08f4f4c5abcc3d
+  Artifex lcms2mt, commit df469cee36b5ffe060ca4cb76d689bde1f1fc9f8
   amalgamated into ext/a-lcms2 by cmd/amalgam.ts -lcms2, see ext/a-lcms2/version.txt
 
 MinHook         master     20201-01-1

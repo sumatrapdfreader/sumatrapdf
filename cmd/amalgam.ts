@@ -1793,7 +1793,7 @@ const libs: Lib[] = [
     name: "lcms2",
     homepage: "https://littlecms.com/",
     repo: "https://github.com/ArtifexSoftware/thirdparty-lcms2",
-    rev: "d69c64417c4a33a4629957fc0e08f4f4c5abcc3d",
+    rev: "df469cee36b5ffe060ca4cb76d689bde1f1fc9f8",
     writes: "lcms2mt.h, lcms2mt_plugin.h, extra_xform.h, lcms2.c, LICENSE, AUTHORS",
     generate: genLcms2,
     copies: ["LICENSE", "AUTHORS"],

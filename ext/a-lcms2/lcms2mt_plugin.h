@@ -148,6 +148,7 @@ typedef void*    (* _cmsDupUserDataFn)(cmsContext ContextID, const void* Data);
 #define cmsPluginTransformSig                0x7A666D48
 #define cmsPluginMutexSig                    0x6D747A48
 #define cmsPluginParalellizationSig          0x70726C48
+#define cmsPluginHeaderSig                   0x68647248
 
 typedef struct _cmsPluginBaseStruct {
 
@@ -243,6 +244,7 @@ typedef struct {
 } cmsPluginParametricCurves;
 
 struct _cmstransform_struct;
+struct _cmsiccprofile_struct;
 
 typedef cmsUInt8Number* (* cmsFormatter16)(cmsContext ContextID,
                                            CMSREGISTER struct _cmstransform_struct* CMMcargo,
@@ -515,6 +517,26 @@ typedef struct {
     _cmsTransform2Fn    SchedulerFn;
 
 }  cmsPluginParalellization;
+
+CMSAPI void   CMSEXPORT _cmsSetProfileUserData(cmsContext ContextID, cmsHPROFILE hProfile, void* Data, _cmsFreeUserDataFn FreeData);
+CMSAPI void*  CMSEXPORT _cmsGetProfileUserData(cmsContext ContextID, cmsHPROFILE hProfile);
+
+typedef cmsBool (*_cmsReadProfileHeaderFn)(cmsContext ContextID,
+                                           cmsHPROFILE hProfile,
+                                           cmsIOHANDLER* io);
+
+typedef cmsBool (*_cmsWriteProfileHeaderFn)(cmsContext ContextID,
+                                            cmsHPROFILE hProfile,
+                                            cmsIOHANDLER* io);
+
+typedef struct {
+    cmsPluginBase              base;
+
+    cmsUInt32Number            ICCVersion;
+    _cmsReadProfileHeaderFn    ReadPtr;
+    _cmsWriteProfileHeaderFn   WritePtr;
+
+} cmsPluginHeader;
 
 #ifndef CMS_USE_CPP_API
 #   ifdef __cplusplus

@@ -312,6 +312,8 @@ cmsBool _cmsRegisterMutexPlugin(cmsContext ContextID, cmsPluginBase* Plugin);
 
 cmsBool _cmsRegisterParallelizationPlugin(cmsContext ContextID, cmsPluginBase* Plugin);
 
+cmsBool _cmsRegisterHeaderPlugin(cmsContext ContextID, cmsPluginBase* Data);
+
 typedef struct _cmsSubAllocator_chunk_st {
 
     cmsUInt8Number* Block;
@@ -352,6 +354,7 @@ typedef enum {
     TransformPlugin,
     MutexPlugin,
     ParallelizationPlugin,
+    HeaderPlugin,
 
     MemoryClientMax
 
@@ -544,6 +547,17 @@ void _cmsAllocParallelizationPluginChunk(struct _cmsContext_struct* ctx,
 
 typedef struct {
 
+    cmsUInt32Number          ICCVersion;
+    _cmsReadProfileHeaderFn  ReadPtr;
+    _cmsWriteProfileHeaderFn WritePtr;
+
+} _cmsHeaderPluginChunkType;
+
+void _cmsAllocHeaderPluginChunk(struct _cmsContext_struct* ctx,
+                                const struct _cmsContext_struct* src);
+
+typedef struct {
+
     cmsUInt16Number Language;
     cmsUInt16Number Country;
 
@@ -619,6 +633,9 @@ typedef struct _cms_iccprofile_struct {
     cmsBool                  IsWrite;
 
     void *                   UsrMutex;
+
+    void *                   UsrData;
+    _cmsFreeUserDataFn       FreeUsrData;
 
 } _cmsICCPROFILE;
 
@@ -3906,7 +3923,7 @@ cmsBool HeaderSection(cmsContext ContextID, cmsIT8* it8)
 
                     Value = (char*)strrchr(Subkey, ',');
                     if (Value == NULL)
-                        return SynError(ContextID, it8, "Invalid value for property '%s'.", VarName);
+                        break;
 
                     temp = Value++;
                     do *temp-- = '\0'; while (temp >= Subkey && *temp == ' ');
@@ -3918,7 +3935,7 @@ cmsBool HeaderSection(cmsContext ContextID, cmsIT8* it8)
                     Value += strspn(Value, " ");
 
                     if (Subkey[0] == 0 || Value[0] == 0)
-                        return SynError(ContextID, it8, "Invalid value for property '%s'.", VarName);
+                        break;
                     AddToList(ContextID, it8, &GetTable(ContextID, it8)->HeaderList, VarName, Subkey, Value, WRITE_PAIR);
                 }
             }
@@ -4187,7 +4204,12 @@ cmsHANDLE  CMSEXPORT cmsIT8LoadFromMem(cmsContext ContextID, const void *Ptr, cm
     strncpy(it8->FileStack[0]->FileName, "", cmsMAX_PATH-1);
     it8-> Source = it8 -> MemoryBlock;
 
-    if (!ParseIT8(ContextID, it8, type-1)) {
+    if (!ParseIT8(ContextID, it8, type - 1)) {
+
+        while (it8->IncludeSP > 0) {
+            fclose(it8->FileStack[it8->IncludeSP]->Stream);
+            it8->IncludeSP--;
+        }
 
         cmsIT8Free(ContextID, hIT8);
         return NULL;
@@ -4229,11 +4251,15 @@ cmsHANDLE  CMSEXPORT cmsIT8LoadFromFile(cmsContext ContextID, const char* cFileN
     strncpy(it8->FileStack[0]->FileName, cFileName, cmsMAX_PATH-1);
     it8->FileStack[0]->FileName[cmsMAX_PATH-1] = 0;
 
-    if (!ParseIT8(ContextID, it8, type-1)) {
+    if (!ParseIT8(ContextID, it8, type - 1)) {
 
-            fclose(it8 ->FileStack[0]->Stream);
-            cmsIT8Free(ContextID, hIT8);
-            return NULL;
+        while (it8->IncludeSP > 0) {
+            fclose(it8->FileStack[it8->IncludeSP]->Stream);
+            it8->IncludeSP--;
+        }
+        fclose(it8->FileStack[0]->Stream);
+        cmsIT8Free(ContextID, hIT8);
+        return NULL;
     }
 
     CookPointers(ContextID, it8);
@@ -4728,7 +4754,10 @@ cmsBool ParseCube(cmsContext ContextID, cmsIT8* cube, cmsStage** Shaper, cmsStag
 
                     cmsFloat64Number nums[3];
 
-                    if (!ReadNumbers(ContextID, cube, 3, nums)) return FALSE;
+                    if (!ReadNumbers(ContextID, cube, 3, nums)) {
+                        _cmsFree(ContextID, shapers);
+                        return FALSE;
+                    }
 
                     shapers[i + 0]               = (cmsFloat32Number) ((nums[0] - domain_min[0]) / (domain_max[0] - domain_min[0]));
                     shapers[i + 1 * shaper_size] = (cmsFloat32Number) ((nums[1] - domain_min[1]) / (domain_max[1] - domain_min[1]));
@@ -4745,6 +4774,7 @@ cmsBool ParseCube(cmsContext ContextID, cmsIT8* cube, cmsStage** Shaper, cmsStag
                 *Shaper = cmsStageAllocToneCurves(ContextID, 3, curves);
 
                 cmsFreeToneCurveTriple(ContextID, curves);
+                _cmsFree(ContextID, shapers);
             }
 
             if (lut_size > 0) {
@@ -4764,7 +4794,10 @@ cmsBool ParseCube(cmsContext ContextID, cmsIT8* cube, cmsStage** Shaper, cmsStag
 
                     cmsFloat64Number nums[3];
 
-                    if (!ReadNumbers(ContextID, cube, 3, nums)) return FALSE;
+                    if (!ReadNumbers(ContextID, cube, 3, nums)) {
+                        _cmsFree(ContextID, lut_table);
+                        return FALSE;
+                    }
 
                     lut_table[i * 3 + 2] = (cmsFloat32Number) ((nums[0] - domain_min[0]) / (domain_max[0] - domain_min[0]));
                     lut_table[i * 3 + 1] = (cmsFloat32Number) ((nums[1] - domain_min[1]) / (domain_max[1] - domain_min[1]));
@@ -4790,7 +4823,7 @@ cmsHPROFILE CMSEXPORT cmsCreateDeviceLinkFromCubeFile(cmsContext ContextID, cons
     cmsStage* CLUT = NULL;
     cmsStage* Shaper = NULL;
     cmsMLU* DescriptionMLU = NULL;
-    char title[MAXSTR];
+    char title[MAXSTR] = { 0 };
 
     _cmsAssert(cFileName != NULL);
 
@@ -4823,16 +4856,16 @@ cmsHPROFILE CMSEXPORT cmsCreateDeviceLinkFromCubeFile(cmsContext ContextID, cons
 
     if (Shaper != NULL) {
         if (!cmsPipelineInsertStage(ContextID, Pipeline, cmsAT_BEGIN, Shaper)) {
-            cmsStageFree(ContextID, Shaper);
             goto Done;
         }
+        Shaper = NULL;
     }
 
     if (CLUT != NULL) {
         if (!cmsPipelineInsertStage(ContextID, Pipeline, cmsAT_END, CLUT)) {
-            cmsStageFree(ContextID, CLUT);
             goto Done;
         }
+        CLUT = NULL;
     }
 
     DescriptionMLU = cmsMLUalloc(ContextID, 1);
@@ -4842,6 +4875,15 @@ cmsHPROFILE CMSEXPORT cmsCreateDeviceLinkFromCubeFile(cmsContext ContextID, cons
     if (!cmsWriteTag(ContextID, hProfile, cmsSigAToB0Tag, (void*)Pipeline)) goto Done;
 
 Done:
+
+    if (CLUT != NULL)
+        cmsStageFree(ContextID, CLUT);
+
+    if (Shaper != NULL)
+        cmsStageFree(ContextID, Shaper);
+
+    if (cube->FileStack[0]->Stream != NULL)
+        fclose(cube->FileStack[0]->Stream);
 
     if (DescriptionMLU != NULL)
         cmsMLUfree(ContextID, DescriptionMLU);
@@ -5529,11 +5571,16 @@ cmsPipeline*  BlackPreservingKOnlyIntents(cmsContext     ContextID,
 
     for (i = lastProfilePos + 1; i < nProfiles; i++)
     {
+        int rc;
+
         cmsPipeline* devlink = _cmsReadDevicelinkLUT(ContextID, hProfiles[i], ICCIntents[i]);
         if (devlink == NULL)
             goto Error;
 
-        if (!cmsPipelineCat(ContextID, Result, devlink))
+        rc = cmsPipelineCat(ContextID, Result, devlink);
+        cmsPipelineFree(ContextID, devlink);
+
+        if (!rc)
             goto Error;
     }
 
@@ -5735,6 +5782,7 @@ cmsPipeline* BlackPreservingKPlaneIntents(cmsContext     ContextID,
 
     for (i = lastProfilePos + 1; i < nProfiles; i++)
     {
+        int rc;
         cmsPipeline* devlink = _cmsReadDevicelinkLUT(ContextID, hProfiles[i], ICCIntents[i]);
         if (devlink == NULL) {
             cmsPipelineFree(ContextID, Result);
@@ -5742,9 +5790,13 @@ cmsPipeline* BlackPreservingKPlaneIntents(cmsContext     ContextID,
             goto Cleanup;
         }
 
-        if (!cmsPipelineCat(ContextID, Result, devlink)) {
+        rc = cmsPipelineCat(ContextID, Result, devlink);
+        cmsPipelineFree(ContextID, devlink);
+
+        if (!rc) {
             cmsPipelineFree(ContextID, Result);
             Result = NULL;
+            goto Cleanup;
         }
     }
 
@@ -6299,8 +6351,8 @@ static
 void* defMtxCreate(cmsContext id)
 {
     _cmsMutex* ptr_mutex = (_cmsMutex*) _cmsMalloc(id, sizeof(_cmsMutex));
-    if (ptr_mutex != NULL)
-        _cmsInitMutexPrimitive(ptr_mutex);
+    if (ptr_mutex == NULL) return NULL;
+    _cmsInitMutexPrimitive(ptr_mutex);
     return (void*) ptr_mutex;
 }
 
@@ -6440,6 +6492,47 @@ cmsBool _cmsRegisterParallelizationPlugin(cmsContext ContextID, cmsPluginBase* D
     ctx->WorkerFlags = Plugin->WorkerFlags;
     ctx->SchedulerFn = Plugin->SchedulerFn;
 
+    return TRUE;
+}
+
+void _cmsAllocHeaderPluginChunk(struct _cmsContext_struct* ctx,
+                                const struct _cmsContext_struct* src)
+{
+    ctx->chunks[HeaderPlugin] = NULL;
+
+    if (src != NULL && src->chunks[HeaderPlugin] != NULL)
+        ctx->chunks[HeaderPlugin] = _cmsSubAllocDup(ctx->MemPool,
+                                                   src->chunks[HeaderPlugin],
+                                                   sizeof(_cmsHeaderPluginChunkType));
+}
+
+cmsBool _cmsRegisterHeaderPlugin(cmsContext ContextID, cmsPluginBase* Data)
+{
+    cmsPluginHeader* Plugin = (cmsPluginHeader*)Data;
+    struct _cmsContext_struct* ctx = _cmsGetContext(ContextID);
+    _cmsHeaderPluginChunkType* Chunk;
+
+    if (Data == NULL) {
+        ctx->chunks[HeaderPlugin] = NULL;
+        return TRUE;
+    }
+
+    if (Plugin->ReadPtr == NULL || Plugin->WritePtr == NULL)
+        return FALSE;
+
+    Chunk = (_cmsHeaderPluginChunkType*)ctx->chunks[HeaderPlugin];
+    if (Chunk == NULL) {
+        Chunk = (_cmsHeaderPluginChunkType*)
+            _cmsPluginMalloc(ContextID, sizeof(_cmsHeaderPluginChunkType));
+        if (Chunk == NULL)
+            return FALSE;
+
+        ctx->chunks[HeaderPlugin] = Chunk;
+    }
+
+    Chunk->ICCVersion = Plugin->ICCVersion;
+    Chunk->ReadPtr    = Plugin->ReadPtr;
+    Chunk->WritePtr   = Plugin->WritePtr;
     return TRUE;
 }
 
@@ -9043,8 +9136,8 @@ void BilinearInterpFloat(cmsContext ContextID, const cmsFloat32Number Input[],
     px = fclamp(Input[0]) * p->Domain[0];
     py = fclamp(Input[1]) * p->Domain[1];
 
-    x0 = (int) _cmsQuickFloor(px); fx = px - (cmsFloat32Number) x0;
-    y0 = (int) _cmsQuickFloor(py); fy = py - (cmsFloat32Number) y0;
+    x0 = (int) floor(px); fx = px - (cmsFloat32Number) x0;
+    y0 = (int) floor(py); fy = py - (cmsFloat32Number) y0;
 
     X0 = p -> opta[1] * x0;
     X1 = X0 + (fclamp(Input[0]) >= 1.0 ? 0 : p->opta[1]);
@@ -9692,7 +9785,7 @@ void Eval4InputsFloat(cmsContext ContextID, const cmsFloat32Number Input[],
        cmsInterpParams p1;
 
        pk = fclamp(Input[0]) * p->Domain[0];
-       k0 = _cmsQuickFloor(pk);
+       k0 = (int)floor(pk);
        rest = pk - (cmsFloat32Number) k0;
 
        K0 = p -> opta[3] * k0;
@@ -9772,7 +9865,7 @@ static void Eval##N##InputsFloat(cmsContext contextID,\
        cmsInterpParams p1;\
 \
        pk = fclamp(Input[0]) * p->Domain[0];\
-       k0 = _cmsQuickFloor(pk);\
+       k0 = (int) floor(pk);\
        rest = pk - (cmsFloat32Number) k0;\
 \
        K0 = p -> opta[NM] * k0;\
@@ -10288,7 +10381,7 @@ cmsUInt32Number FileTell(cmsContext ContextID, cmsIOHANDLER* iohandler)
     long long int t = (long long int) ftello((FILE*) iohandler->stream);
 #  endif
     if (t < 0) {
-        cmsSignalError(iohandler->ContextID, cmsERROR_FILE, "Tell error; probably corrupted file");
+        cmsSignalError(ContextID, cmsERROR_FILE, "Tell error; probably corrupted file");
         return 0;
     }
 #else
@@ -10708,6 +10801,57 @@ cmsBool validDeviceClass(cmsProfileClassSignature cl)
 
 }
 
+static
+cmsUInt32Number SupportedICCVersion(cmsContext ContextID)
+{
+    _cmsHeaderPluginChunkType* PluginChunk = (_cmsHeaderPluginChunkType*) _cmsContextGetClientChunk(ContextID, HeaderPlugin);
+
+    if (PluginChunk == NULL)
+        return 0x04400000;
+    else
+        return PluginChunk->ICCVersion;
+}
+
+static
+cmsBool ReadHeaderPlugin(cmsContext ContextID, _cmsICCPROFILE* Icc, cmsIOHANDLER* io)
+{
+    _cmsHeaderPluginChunkType* PluginChunk;
+    cmsUInt32Number CurrentPos;
+    cmsBool rc;
+
+    PluginChunk = (_cmsHeaderPluginChunkType*) _cmsContextGetClientChunk(ContextID, HeaderPlugin);
+    if (PluginChunk == NULL || PluginChunk->ReadPtr == NULL)
+        return TRUE;
+
+    CurrentPos = io->Tell(ContextID, io);
+    rc = PluginChunk->ReadPtr(ContextID, (cmsHPROFILE)Icc, io);
+
+    if (!io->Seek(ContextID, io, CurrentPos))
+        return FALSE;
+
+    return rc;
+}
+
+static
+cmsBool WriteHeaderPlugin(cmsContext ContextID, _cmsICCPROFILE* Icc, cmsIOHANDLER* io)
+{
+    _cmsHeaderPluginChunkType* PluginChunk;
+    cmsUInt32Number CurrentPos;
+    cmsBool rc;
+
+    PluginChunk = (_cmsHeaderPluginChunkType*) _cmsContextGetClientChunk(ContextID, HeaderPlugin);
+    if (PluginChunk == NULL || PluginChunk->WritePtr == NULL)
+        return TRUE;
+
+    CurrentPos = io->Tell(ContextID, io);
+    rc = PluginChunk->WritePtr(ContextID, (cmsHPROFILE)Icc, io);
+
+    if (!io->Seek(ContextID, io, CurrentPos))
+        return FALSE;
+
+    return rc;
+}
+
 cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
 {
     cmsTagEntry Tag;
@@ -10716,6 +10860,7 @@ cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
     cmsUInt32Number HeaderSize;
     cmsIOHANDLER* io = Icc ->IOhandler;
     cmsUInt32Number TagCount;
+    cmsBool corruptedTagPos = FALSE;
 
     if (io -> Read(ContextID, io, &Header, sizeof(cmsICCHeader), 1) != 1) {
         return FALSE;
@@ -10741,7 +10886,7 @@ cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
     _cmsAdjustEndianess64(&Icc -> attributes, &Header.attributes);
     Icc -> Version         = _cmsAdjustEndianess32(_validatedVersion(Header.version));
 
-    if (Icc->Version > 0x5000000) {
+    if (Icc->Version > SupportedICCVersion(ContextID)) {
         cmsSignalError(ContextID, cmsERROR_UNKNOWN_EXTENSION, "Unsupported profile version '0x%x'", Icc->Version);
         return FALSE;
     }
@@ -10753,12 +10898,15 @@ cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
 
     HeaderSize = _cmsAdjustEndianess32(Header.size);
 
-    if (HeaderSize >= Icc ->IOhandler ->ReportedSize)
+    if (HeaderSize >= Icc->IOhandler->ReportedSize)
             HeaderSize = Icc ->IOhandler ->ReportedSize;
 
     _cmsDecodeDateTimeNumber(ContextID, &Header.date, &Icc ->Created);
 
     memmove(Icc ->ProfileID.ID32, Header.profileID.ID32, 16);
+
+    if (!ReadHeaderPlugin(ContextID, Icc, io))
+        return FALSE;
 
     if (!_cmsReadUInt32Number(ContextID, io, &TagCount)) return FALSE;
     if (TagCount > MAX_TABLE_TAG) {
@@ -10776,8 +10924,10 @@ cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
 
         if (Tag.size == 0 || Tag.offset == 0) continue;
         if (Tag.offset + Tag.size > HeaderSize ||
-            Tag.offset + Tag.size < Tag.offset)
-                  continue;
+            Tag.offset + Tag.size < Tag.offset) {
+            corruptedTagPos = TRUE;
+            continue;
+        }
 
         Icc -> TagNames[Icc ->TagCount]   = Tag.sig;
         Icc -> TagOffsets[Icc ->TagCount] = Tag.offset;
@@ -10811,6 +10961,11 @@ cmsBool _cmsReadHeader(cmsContext ContextID, _cmsICCPROFILE* Icc)
         }
     }
 
+    if (corruptedTagPos) {
+        cmsSignalError(ContextID, cmsERROR_CORRUPTION_DETECTED,
+            "'size' field in header seems incorrect.");
+    }
+
     return TRUE;
 }
 
@@ -10820,6 +10975,11 @@ cmsBool _cmsWriteHeader(cmsContext ContextID, _cmsICCPROFILE* Icc, cmsUInt32Numb
     cmsUInt32Number i;
     cmsTagEntry Tag;
     cmsUInt32Number Count;
+
+    if (Icc->Version > SupportedICCVersion(ContextID)) {
+        cmsSignalError(ContextID, cmsERROR_UNKNOWN_EXTENSION, "Unsupported profile version '0x%x'", Icc->Version);
+        return FALSE;
+    }
 
     Header.size        = _cmsAdjustEndianess32(UsedSpace);
     Header.cmmId       = _cmsAdjustEndianess32(Icc ->CMM);
@@ -10854,6 +11014,9 @@ cmsBool _cmsWriteHeader(cmsContext ContextID, _cmsICCPROFILE* Icc, cmsUInt32Numb
     memmove(&Header.profileID, &Icc ->ProfileID, 16);
 
     if (!Icc -> IOhandler->Write(ContextID, Icc->IOhandler, sizeof(cmsICCHeader), &Header)) return FALSE;
+
+    if (!WriteHeaderPlugin(ContextID, Icc, Icc->IOhandler))
+        return FALSE;
 
     Count = 0;
     for (i=0;  i < Icc -> TagCount; i++) {
@@ -11201,6 +11364,31 @@ Error:
     return NULL;
 }
 
+void CMSEXPORT _cmsSetProfileUserData(cmsContext ContextID, cmsHPROFILE hProfile, void* Data, _cmsFreeUserDataFn FreeData)
+{
+    _cmsICCPROFILE* Icc = (_cmsICCPROFILE*)hProfile;
+
+    _cmsAssert(Icc != NULL);
+
+    if (Icc->UsrData != NULL)
+    {
+        if (Icc->FreeUsrData != NULL)
+            Icc->FreeUsrData(ContextID, Icc->UsrData);
+    }
+
+    Icc->UsrData     = Data;
+    Icc->FreeUsrData = FreeData;
+}
+
+void* CMSEXPORT _cmsGetProfileUserData(cmsContext ContextID, cmsHPROFILE hProfile)
+{
+    _cmsICCPROFILE* Icc = (_cmsICCPROFILE*)hProfile;
+
+    _cmsAssert(Icc != NULL);
+
+    return Icc->UsrData;
+}
+
 static
 cmsBool SaveTags(cmsContext ContextID, _cmsICCPROFILE* Icc, _cmsICCPROFILE* FileOrig)
 {
@@ -11473,6 +11661,9 @@ cmsBool  CMSEXPORT cmsCloseProfile(cmsContext ContextID, cmsHPROFILE hProfile)
     if (Icc ->IOhandler != NULL) {
         rc &= cmsCloseIOhandler(ContextID, Icc->IOhandler);
     }
+
+    if (Icc->UsrData != NULL && Icc->FreeUsrData != NULL)
+        Icc->FreeUsrData(ContextID, Icc->UsrData);
 
     _cmsDestroyMutex(ContextID, Icc->UsrMutex);
 
@@ -11854,9 +12045,10 @@ cmsBool CMSEXPORT cmsWriteRawTag(cmsContext ContextID, cmsHPROFILE hProfile, cms
          return FALSE;
     }
 
-    Icc ->TagSaveAsRaw[i] = TRUE;
-    Icc ->TagNames[i]     = sig;
-    Icc ->TagLinked[i]    = (cmsTagSignature) 0;
+    Icc ->TagSaveAsRaw[i]    = TRUE;
+    Icc ->TagNames[i]        = sig;
+    Icc ->TagLinked[i]       = (cmsTagSignature) 0;
+    Icc ->TagTypeHandlers[i] = NULL;
 
     Icc ->TagPtrs[i]  = _cmsDupMem(ContextID, data, Size);
     Icc ->TagSizes[i] = Size;
@@ -14943,8 +15135,9 @@ cmsUInt32Number decodeUTF8(wchar_t* out, const char* in)
                     {
                         *out++ = (wchar_t)(0xd800 + (codepoint >> 10));
                         *out++ = (wchar_t)(0xdc00 + (codepoint & 0x03ff));
-                        size += 2;
                     }
+
+                    size += 2;
                 }
                 else
                     if (codepoint < 0xd800 || codepoint >= 0xe000)
@@ -16344,6 +16537,14 @@ cmsBool FixWhiteMisalignment(cmsContext ContextID, cmsPipeline* Lut, cmsColorSpa
 }
 
 static
+void CLUTEval16(cmsContext ContextID, const cmsUInt16Number In[], cmsUInt16Number Out[], const void* D)
+{
+    const cmsInterpParams* p = (const cmsInterpParams*) D;
+
+    p ->Interpolation.Lerp16(ContextID, In, Out, p);
+}
+
+static
 cmsBool OptimizeByResampling(cmsContext ContextID, cmsPipeline** Lut, cmsUInt32Number Intent, cmsUInt32Number* InputFormat, cmsUInt32Number* OutputFormat, cmsUInt32Number* dwFlags)
 {
     cmsPipeline* Src = NULL;
@@ -16453,7 +16654,7 @@ Error:
 
     if (DataSetIn == NULL && DataSetOut == NULL) {
 
-        _cmsPipelineSetOptimizationParameters(ContextID, Dest, (_cmsPipelineEval16Fn) DataCLUT->Params->Interpolation.Lerp16, DataCLUT->Params, NULL, NULL);
+        _cmsPipelineSetOptimizationParameters(ContextID, Dest, CLUTEval16, DataCLUT->Params, NULL, NULL);
     }
     else {
 
@@ -17208,11 +17409,14 @@ void FillSecondShaper(cmsContext ContextID, cmsUInt16Number* Table, cmsToneCurve
 }
 
 static
-cmsBool SetMatShaper(cmsContext ContextID, cmsPipeline* Dest, cmsToneCurve* Curve1[3], cmsMAT3* Mat, cmsVEC3* Off, cmsToneCurve* Curve2[3], cmsUInt32Number* OutputFormat)
+cmsBool SetMatShaper(cmsContext ContextID, cmsPipeline* Dest, cmsToneCurve* Curve1[3], cmsMAT3* Mat, cmsVEC3* Off, cmsToneCurve* Curve2[3],
+                     cmsUInt32Number* InputFormat, cmsUInt32Number* OutputFormat)
 {
     MatShaper8Data* p;
     int i, j;
     cmsBool Is8Bits = _cmsFormatterIs8bit(*OutputFormat);
+
+    if (T_PREMUL(*InputFormat) || T_PREMUL(*OutputFormat)) return FALSE;
 
     p = (MatShaper8Data*) _cmsMalloc(ContextID, sizeof(MatShaper8Data));
     if (p == NULL) return FALSE;
@@ -17338,7 +17542,7 @@ cmsBool OptimizeMatrixShaper(cmsContext ContextID, cmsPipeline** Lut, cmsUInt32N
 
         *dwFlags |= cmsFLAGS_NOCACHE;
 
-        SetMatShaper(ContextID, Dest, mpeC1 ->TheCurves, &res, (cmsVEC3*) Offset, mpeC2->TheCurves, OutputFormat);
+        SetMatShaper(ContextID, Dest, mpeC1 ->TheCurves, &res, (cmsVEC3*) Offset, mpeC2->TheCurves, InputFormat, OutputFormat);
     }
 
     cmsPipelineFree(ContextID, Src);
@@ -18042,6 +18246,7 @@ cmsUInt8Number* UnrollAnyWordsPremul(cmsContext ContextID,
    cmsUInt32Number DoSwap      = T_DOSWAP(info ->InputFormat);
    cmsUInt32Number Reverse     = T_FLAVOR(info ->InputFormat);
    cmsUInt32Number SwapFirst   = T_SWAPFIRST(info -> InputFormat);
+   cmsUInt32Number Extra       = T_EXTRA(info -> InputFormat);
    cmsUInt32Number ExtraFirst  = DoSwap ^ SwapFirst;
    cmsUInt32Number i;
 
@@ -18049,7 +18254,7 @@ cmsUInt8Number* UnrollAnyWordsPremul(cmsContext ContextID,
    cmsUInt32Number alpha_factor = _cmsToFixedDomain(alpha);
 
     if (ExtraFirst) {
-        accum += sizeof(cmsUInt16Number);
+        accum += Extra * sizeof(cmsUInt16Number);
     }
 
     for (i=0; i < nChan; i++) {
@@ -18072,7 +18277,7 @@ cmsUInt8Number* UnrollAnyWordsPremul(cmsContext ContextID,
     }
 
     if (!ExtraFirst) {
-        accum += sizeof(cmsUInt16Number);
+        accum += Extra * sizeof(cmsUInt16Number);
     }
 
     return accum;
@@ -18126,6 +18331,7 @@ cmsUInt8Number* UnrollPlanarWordsPremul(cmsContext ContextID,
     cmsUInt32Number SwapFirst = T_SWAPFIRST(info->InputFormat);
     cmsUInt32Number Reverse= T_FLAVOR(info ->InputFormat);
     cmsUInt32Number SwapEndian = T_ENDIAN16(info -> InputFormat);
+    cmsUInt32Number Extra = T_EXTRA(info -> InputFormat);
     cmsUInt32Number i;
     cmsUInt32Number ExtraFirst = DoSwap ^ SwapFirst;
     cmsUInt8Number* Init = accum;
@@ -18134,7 +18340,7 @@ cmsUInt8Number* UnrollPlanarWordsPremul(cmsContext ContextID,
     cmsUInt32Number alpha_factor = _cmsToFixedDomain(alpha);
 
     if (ExtraFirst) {
-        accum += Stride;
+        accum += Extra * Stride;
     }
 
     for (i=0; i < nChan; i++) {
@@ -19333,7 +19539,7 @@ cmsUInt8Number* PackPlanarWords(cmsContext ContextID,
     else
     {
         if (Premul && Extra)
-            alpha_factor = _cmsToFixedDomain(((cmsUInt16Number*)output)[nChan * Stride]);
+            alpha_factor = _cmsToFixedDomain(*(cmsUInt16Number*) (&output[nChan * Stride]));
     }
 
     for (i=0; i < nChan; i++) {
@@ -20198,6 +20404,8 @@ cmsUInt8Number* PackLabDoubleFrom16(cmsContext ContextID,
         cmsFloat64Number* Out = (cmsFloat64Number*) output;
         cmsLabEncoded2Float(ContextID, &Lab, wOut);
 
+        Stride /= PixelSize(info->OutputFormat);
+
         Out[0]        = Lab.L;
         Out[Stride]   = Lab.a;
         Out[Stride*2] = Lab.b;
@@ -20824,7 +21032,7 @@ cmsUInt8Number* UnrollHalfTo16(cmsContext ContextID,
     cmsUInt32Number i, start = 0;
     cmsFloat32Number maximum = IsInkSpace(info ->InputFormat) ? 655.35F : 65535.0F;
 
-    Stride /= PixelSize(info->OutputFormat);
+    Stride /= PixelSize(info->InputFormat);
 
     if (ExtraFirst)
             start = Extra;
@@ -21448,7 +21656,7 @@ cmsUInt32Number CMSEXPORT cmsFormatterForPCSOfProfile(cmsContext ContextID, cmsH
     cmsColorSpaceSignature ColorSpace = cmsGetPCS(ContextID, hProfile);
 
     cmsUInt32Number ColorSpaceBits = (cmsUInt32Number) _cmsLCMScolorSpace(ContextID, ColorSpace);
-    cmsUInt32Number nOutputChans = cmsChannelsOfColorSpace(ContextID, ColorSpace);
+    cmsInt32Number nOutputChans = cmsChannelsOfColorSpace(ContextID, ColorSpace);
     cmsUInt32Number Float = lIsFloat ? 1U : 0;
 
     if (nOutputChans < 0) return 0;
@@ -22813,6 +23021,10 @@ cmsBool CMSEXPORT cmsPlugin(cmsContext id, void* Plug_in)
                     if (!_cmsRegisterParallelizationPlugin(id, Plugin)) return FALSE;
                     break;
 
+                case cmsPluginHeaderSig:
+                    if (!_cmsRegisterHeaderPlugin(id, Plugin)) return FALSE;
+                    break;
+
                 default:
                     cmsSignalError(id, cmsERROR_UNKNOWN_EXTENSION, "Unrecognized plugin type '%X'", Plugin -> Type);
                     return FALSE;
@@ -22842,7 +23054,8 @@ static struct _cmsContext_struct globalContext = {
         &_cmsOptimizationPluginChunk,
         &_cmsTransformPluginChunk,
         &_cmsMutexPluginChunk,
-        &_cmsParallelizationPluginChunk
+        &_cmsParallelizationPluginChunk,
+        NULL
     },
 
     { NULL, NULL, NULL, NULL, NULL, NULL }
@@ -22958,7 +23171,7 @@ void CMSEXPORT cmsUnregisterPlugins(cmsContext ContextID)
     _cmsRegisterTransformPlugin(ContextID, NULL);
     _cmsRegisterMutexPlugin(ContextID, NULL);
     _cmsRegisterParallelizationPlugin(ContextID, NULL);
-
+    _cmsRegisterHeaderPlugin(ContextID, NULL);
 }
 
 static
@@ -23090,13 +23303,21 @@ cmsContext CMSEXPORT cmsDupContext(cmsContext ContextID, void* NewUserData)
     _cmsAllocTransformPluginChunk(ctx, src);
     _cmsAllocMutexPluginChunk(ctx, src);
     _cmsAllocParallelizationPluginChunk(ctx, src);
+    _cmsAllocHeaderPluginChunk(ctx, src);
 
     for (i=Logger; i < MemoryClientMax; i++) {
+
+        if (i == HeaderPlugin) continue;
 
         if (src ->chunks[i] == NULL) {
             cmsDeleteContext((cmsContext) ctx);
             return NULL;
         }
+    }
+
+    if (src->chunks[HeaderPlugin] != NULL && ctx->chunks[HeaderPlugin] == NULL) {
+        cmsDeleteContext((cmsContext) ctx);
+        return NULL;
     }
 
     return (cmsContext) ctx;
@@ -23666,7 +23887,7 @@ int EmitCIEBasedDEF(cmsContext ContextID, cmsIOHANDLER* m, cmsPipeline* Pipeline
         mpe = mpe ->Next;
     }
 
-    if (cmsStageType(ContextID, mpe) == cmsSigCLutElemType) {
+    if (mpe != NULL && cmsStageType(ContextID, mpe) == cmsSigCLutElemType) {
 
             _cmsIOPrintf(ContextID, m, "/Table ");
             WriteCLUT(ContextID, m, mpe, PreMaj, PostMaj, PreMin, PostMin, FALSE, (cmsColorSpaceSignature) 0);
@@ -25421,8 +25642,24 @@ cmsBool _cmsWriteWCharArray(cmsContext ContextID, cmsIOHANDLER* io, cmsUInt32Num
     _cmsAssert(io != NULL);
     _cmsAssert(!(Array == NULL && n > 0));
 
-    for (i=0; i < n; i++) {
-        if (!_cmsWriteUInt16Number(ContextID, io, (cmsUInt16Number) Array[i])) return FALSE;
+    for (i = 0; i < n; i++) {
+
+        wchar_t v = Array[i];
+        cmsUInt16Number out;
+
+        #if (WCHAR_MAX > 0xFFFF)
+
+                if (v <= 0xFFFF && !(v >= 0xD800 && v <= 0xDFFF))
+                    out = (cmsUInt16Number)v;
+                else
+                    out = (cmsUInt16Number)'?';
+        #else
+
+                out = (cmsUInt16Number)v;
+        #endif
+
+        if (!_cmsWriteUInt16Number(ContextID, io, out))
+            return FALSE;
     }
 
     return TRUE;
@@ -29516,6 +29753,7 @@ void *Type_MPE_Read(cmsContext ContextID, struct _cms_typehandler_struct* self, 
     if (NewLUT == NULL) return NULL;
 
     if (!_cmsReadUInt32Number(ContextID, io, &ElementCount)) goto Error;
+    if (ElementCount > 50) goto Error;
     if (!ReadPositionTable(ContextID, self, io, ElementCount, BaseOffset, NewLUT, ReadMPEElem)) goto Error;
 
     if (InputChans != NewLUT->InputChannels ||
@@ -30004,7 +30242,7 @@ cmsBool ReadOneWChar(cmsContext ContextID, cmsIOHANDLER* io,  _cmsDICelem* e, cm
       if (*wcstr == NULL) return FALSE;
 
       if (!_cmsReadWCharArray(ContextID, io, nChars, *wcstr)) {
-          _cmsFree(ContextID, *wcstr);
+          _cmsFree(e ->ContextID, *wcstr);
           *wcstr = NULL;
           return FALSE;
       }
@@ -30303,6 +30541,7 @@ cmsBool Type_VideoSignal_Write(cmsContext ContextID, struct _cms_typehandler_str
     cmsUNUSED_PARAMETER(nItems);
 }
 
+static
 void* Type_VideoSignal_Dup(cmsContext ContextID, struct _cms_typehandler_struct* self, const void* Ptr, cmsUInt32Number n)
 {
     return _cmsDupMem(ContextID, Ptr, sizeof(cmsVideoSignalType));
@@ -30330,6 +30569,7 @@ cmsBool CloseEnough(cmsFloat64Number a, cmsFloat64Number b)
     return fabs(b - a) < (1.0 / 65535.0);
 }
 
+static
 cmsBool IsIdentity(cmsFloat64Number XYZ2XYZmatrix[3][4])
 {
     cmsFloat64Number Identity[3][4];
@@ -30356,6 +30596,7 @@ void Type_MHC2_Free(cmsContext ContextID, struct _cms_typehandler_struct* self, 
     _cmsFree(ContextID, Ptr);
 }
 
+static
 void* Type_MHC2_Dup(cmsContext ContextID, struct _cms_typehandler_struct* self, const void* Ptr, cmsUInt32Number n)
 {
     cmsMHC2Type* mhc2 = (cmsMHC2Type*)_cmsDupMem(ContextID, Ptr, sizeof(cmsMHC2Type));
@@ -31190,8 +31431,14 @@ cmsHPROFILE CMSEXPORT cmsCreateLab2Profile(cmsContext ContextID, const cmsCIExyY
 {
     cmsHPROFILE hProfile;
     cmsPipeline* LUT = NULL;
+    cmsCIEXYZ xyz;
 
-    hProfile = cmsCreateRGBProfile(ContextID, WhitePoint == NULL ? cmsD50_xyY(ContextID) : WhitePoint, NULL, NULL);
+    if (WhitePoint == NULL)
+        xyz = *cmsD50_XYZ(ContextID);
+    else
+        cmsxyY2XYZ(ContextID, &xyz, WhitePoint);
+
+    hProfile = cmsCreateRGBProfile(ContextID, NULL, NULL, NULL);
     if (hProfile == NULL) return NULL;
 
     cmsSetProfileVersion(ContextID, hProfile, 2.1);
@@ -31200,8 +31447,8 @@ cmsHPROFILE CMSEXPORT cmsCreateLab2Profile(cmsContext ContextID, const cmsCIExyY
     cmsSetColorSpace(ContextID, hProfile,  cmsSigLabData);
     cmsSetPCS(ContextID, hProfile,         cmsSigLabData);
 
-    if (!SetTextTags(ContextID, hProfile, L"Lab identity built-in"))
-        goto Error;
+    if (!cmsWriteTag(ContextID, hProfile, cmsSigMediaWhitePointTag, &xyz)) goto Error;
+    if (!SetTextTags(ContextID, hProfile, L"Lab identity built-in")) goto Error;
 
     LUT = cmsPipelineAlloc(ContextID, 3, 3);
     if (LUT == NULL)
@@ -31210,9 +31457,7 @@ cmsHPROFILE CMSEXPORT cmsCreateLab2Profile(cmsContext ContextID, const cmsCIExyY
     if (!cmsPipelineInsertStage(ContextID, LUT, cmsAT_BEGIN, _cmsStageAllocIdentityCLut(ContextID, 3)))
         goto Error;
 
-    if (!cmsWriteTag(ContextID, hProfile, cmsSigAToB0Tag, LUT))
-        goto Error;
-
+    if (!cmsWriteTag(ContextID, hProfile, cmsSigAToB0Tag, LUT)) goto Error;
     cmsPipelineFree(ContextID, LUT);
 
     return hProfile;
@@ -34439,7 +34684,6 @@ _cmsTRANSFORM* AllocEmptyTransform(cmsContext ContextID, cmsPipeline* lut,
 
         p ->FromInputFloat = _cmsGetFormatter(ContextID, *InputFormat,  cmsFormatterInput, CMS_PACK_FLAGS_FLOAT).FmtFloat;
         p ->ToOutputFloat  = _cmsGetFormatter(ContextID, *OutputFormat, cmsFormatterOutput, CMS_PACK_FLAGS_FLOAT).FmtFloat;
-        *dwFlags |= cmsFLAGS_CAN_CHANGE_FORMATTER;
 
         if (p ->FromInputFloat == NULL || p ->ToOutputFloat == NULL) {
 
@@ -34639,7 +34883,7 @@ cmsHTRANSFORM CMSEXPORT cmsCreateExtendedTransform(cmsContext ContextID,
         if (hGamutProfile == NULL) dwFlags &= ~cmsFLAGS_GAMUTCHECK;
     }
 
-    if ((dwFlags & cmsFLAGS_GAMUTCHECK) && (nGamutPCSposition <= 0 || nGamutPCSposition >= nProfiles - 1)) {
+    if ((dwFlags & cmsFLAGS_GAMUTCHECK) && (nGamutPCSposition <= 0 || nGamutPCSposition > nProfiles - 1)) {
         cmsSignalError(ContextID, cmsERROR_RANGE, "Wrong gamut PCS position '%d'", nGamutPCSposition);
         return NULL;
     }
@@ -34709,12 +34953,20 @@ cmsHTRANSFORM CMSEXPORT cmsCreateExtendedTransform(cmsContext ContextID,
     SetWhitePoint(&xform->core->EntryWhitePoint, (cmsCIEXYZ*) cmsReadTag(ContextID, hProfiles[0], cmsSigMediaWhitePointTag));
     SetWhitePoint(&xform->core->ExitWhitePoint,  (cmsCIEXYZ*) cmsReadTag(ContextID, hProfiles[nProfiles-1], cmsSigMediaWhitePointTag));
 
-    if (hGamutProfile != NULL && (dwFlags & cmsFLAGS_GAMUTCHECK))
-        xform->core->GamutCheck  = _cmsCreateGamutCheckPipeline(ContextID, hProfiles,
+    if (hGamutProfile != NULL && (dwFlags & cmsFLAGS_GAMUTCHECK)) {
+
+        xform ->core->GamutCheck  = _cmsCreateGamutCheckPipeline(ContextID, hProfiles,
                                                         BPC, Intents,
                                                         AdaptationStates,
                                                         nGamutPCSposition,
                                                         hGamutProfile);
+        if (xform->core->GamutCheck == NULL) {
+            cmsSignalError(ContextID, cmsERROR_NULL, "Could't create gamut check on transform");
+            cmsDeleteTransform(ContextID, xform);
+            return NULL;
+        }
+
+    }
 
     if (cmsIsTag(ContextID, hProfiles[0], cmsSigColorantTableTag)) {
 
@@ -34877,8 +35129,9 @@ cmsHTRANSFORM cmsCloneTransformChangingFormats(cmsContext ContextID,
     _cmsAssert(oldXform != NULL && oldXform->core != NULL);
 
     if (!(oldXform->core->dwOriginalFlags & cmsFLAGS_CAN_CHANGE_FORMATTER)) {
-        cmsSignalError(ContextID, cmsERROR_NOT_SUITABLE, "cmsCloneTransformChangingFormats works only on transforms created originally with at least 16 bits of precision");
-        return NULL;
+
+        cmsSignalError(ContextID, cmsERROR_NOT_SUITABLE, "cmsChangeBuffersFormat works only on transforms created originally with 16 bits of precision");
+        return FALSE;
     }
 
     xform = _cmsMalloc(ContextID, sizeof(*xform));
