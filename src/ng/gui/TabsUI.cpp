@@ -874,6 +874,7 @@ gp::El* TabsUIMenuButton(MainWindow* win, gp::Ctx* cx, bool onTabBar) {
     // flush under the button, as orig's TrackCaptionPopupMenu
     dd->gap = 0;
     gp::El* el = dd->Trigger(btn)->Menu(popup)->IntoEl();
+    AppShellBindMenuButton(win, cx, btn, popup);
     el->H(gp::kFill);
     return el;
 }

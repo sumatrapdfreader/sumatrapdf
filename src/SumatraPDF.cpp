@@ -14610,6 +14610,12 @@ static LRESULT CustomCaptionFrameProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
         case WM_LBUTTONDOWN: {
             Point ptd{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             int btnIdx = CaptionButtonAt(win, ptd);
+            if (btnIdx == CB_MENU) {
+                // TrackPopupMenuEx needs the initial release to pick a command (#6809).
+                *callDef = false;
+                HandleCaptionClick(win, CB_MENU);
+                return 0;
+            }
             if (btnIdx >= 0) {
                 win->captionBtn[btnIdx].pressed = true;
                 win->captionBtn[btnIdx].highlighted = true;

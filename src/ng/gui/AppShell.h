@@ -7,6 +7,7 @@
 namespace gpui {
 struct App;
 struct Ctx;
+struct El;
 struct Window;
 struct MouseMoveEvent;
 namespace component {
@@ -34,6 +35,7 @@ void AppShellSettingChanged();
 // bind the keymap again from the accelerators, after a settings reload
 void AppShellRebindKeys();
 gpui::component::PopupMenu* AppShellMenuPopup(gpui::Ctx* cx, MenuModel* model, Str id, bool cues);
+void AppShellBindMenuButton(MainWindow* win, gpui::Ctx* cx, gpui::El* button, gpui::component::PopupMenu* popup);
 // runs the event loop until the last window closes
 int AppShellRun(gpui::App* app);
 // the menu bar row's height for the default font, in dips

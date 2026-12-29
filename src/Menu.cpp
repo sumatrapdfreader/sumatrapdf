@@ -1893,8 +1893,28 @@ static LRESULT CALLBACK MenuBarReBarWndProc(HWND hWnd, UINT uMsg, WPARAM wParam,
     return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }
 
+static int MenuBarButtonAt(HWND toolbar, Point pt) {
+    int count = TbGetButtonCount(toolbar);
+    for (int i = 0; i < count; i++) {
+        if (TbGetItemRect(toolbar, i).Contains(pt)) {
+            TBBUTTON tb{};
+            SendMessageW(toolbar, TB_GETBUTTON, i, (LPARAM)&tb);
+            return tb.idCommand;
+        }
+    }
+    return 0;
+}
+
 static LRESULT CALLBACK MenuBarToolbarWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass,
                                               DWORD_PTR /*dwRefData*/) {
+    if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONDBLCLK) {
+        // Let the menu track the held button before the toolbar takes capture (#6809).
+        int cmd = MenuBarButtonAt(hWnd, {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+        MainWindow* win = FindMainWindowByHwnd(hWnd);
+        if (win && HandleMenuBarCommand(win, cmd)) {
+            return 0;
+        }
+    }
     if (WM_ERASEBKGND == uMsg) {
         // don't erase background here; toolbar paints its own background during WM_PAINT
         // filling here causes visible flicker (erase then paint) during window resize
@@ -1969,25 +1989,13 @@ static bool ShouldSwitchMenuBarOnMouseMove() {
     }
     HWND hwndTb = gMenuBarPopupNav.win->hwndMenuToolbar;
 
-    Point pt = HwndGetCursorPos(hwndTb);
-
-    // hit-test the toolbar
-    int btnCount = TbGetButtonCount(hwndTb);
-    for (int i = 0; i < btnCount; i++) {
-        Rect rc = TbGetItemRect(hwndTb, i);
-        if (rc.Contains(pt.x, pt.y)) {
-            TBBUTTON tb{};
-            SendMessageW(hwndTb, TB_GETBUTTON, i, (LPARAM)&tb);
-            int menuIdx = tb.idCommand - kMenuBarCmdFirst;
-            if (menuIdx != gMenuBarPopupNav.nextMenuIdx) {
-                gMenuBarPopupNav.nextMenuIdx = menuIdx;
-                gMenuBarPopupNav.nextByKeyboard = false;
-                return true;
-            }
-            return false;
-        }
+    int cmd = MenuBarButtonAt(hwndTb, HwndGetCursorPos(hwndTb));
+    if (!cmd || cmd - kMenuBarCmdFirst == gMenuBarPopupNav.nextMenuIdx) {
+        return false;
     }
-    return false;
+    gMenuBarPopupNav.nextMenuIdx = cmd - kMenuBarCmdFirst;
+    gMenuBarPopupNav.nextByKeyboard = false;
+    return true;
 }
 
 static LRESULT CALLBACK MenuBarMsgFilterHook(int code, WPARAM wParam, LPARAM lParam) {

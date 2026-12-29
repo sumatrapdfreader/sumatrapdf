@@ -125,7 +125,11 @@ struct ShellView {
     gp::Bounds sysMenuBtn{};
     gp::Entity<gpc::AppMenuBarState> menuBarState;
     gp::Entity<gp::PopupMenuState> menuPopupState;
+    gp::Entity<gp::PopupMenuState> captionMenu;
     int menuPopupIdx = -1;
+    // The trigger that owns the press, even if hover switches to another title.
+    static constexpr int kNoMenuPress = -2;
+    int pressedMenu = kNoMenuPress;
     // the menus underline their access keys: Alt was pressed and is still
     // down, or a menu it opened is still up
     bool menuCues = false;
@@ -180,6 +184,10 @@ struct ShellView {
     static void OnScrollFrame(ShellView* self, gp::Ctx* cx, const void*);
     static void OnMenuRebuildDue(ShellView* self, gp::Ctx* cx, const gp::TickEvent*);
     static void OnMouseDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev);
+    static void OnMenuDown(ShellView*, gp::Ctx*, const gp::MouseDownEvent*, int64_t idx);
+    static void OnMenuClick(ShellView*, gp::Ctx*, const gp::ClickEvent*, int64_t idx);
+    static void OnMenuUp(ShellView*, gp::Ctx*, const gp::MouseUpEvent*);
+    static void OnMenuUpOut(ShellView*, gp::Ctx*, const gp::MouseUpEvent*, int64_t idx);
     static void OnKeyDown(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
     static void OnKeyUp(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
     static void OnCaptureKey(ShellView* self, gp::Ctx* cx, const gp::KeyEvent* ev);
@@ -1955,6 +1963,108 @@ gpc::PopupMenu* AppShellMenuPopup(gp::Ctx* cx, MenuModel* model, Str id, bool cu
     return menu;
 }
 
+// A negative index is the caption button, otherwise it's a menu bar title.
+static bool ToggleMainMenu(ShellView* self, gp::Ctx* cx, int idx) {
+    if (idx >= 0) {
+        auto* bar = self->menuBarState.Get(cx);
+        bool open = bar && bar->selected != idx;
+        gpc::AppMenuBarSelect(bar, cx, open ? idx : -1);
+        return open;
+    }
+    auto* menu = self->captionMenu.Get(cx);
+    if (!menu) {
+        return false;
+    }
+    if (menu->open) {
+        gp::PopupMenuDismiss(menu, cx);
+        return false;
+    }
+    gp::PopupMenuOpen(menu, cx);
+    return true;
+}
+
+void ShellView::OnMenuDown(ShellView* self, gp::Ctx* cx, const gp::MouseDownEvent* ev, int64_t idx) {
+    if (ev->button != gp::MouseButton::Left) {
+        return;
+    }
+    self->pressedMenu = ToggleMainMenu(self, cx, (int)idx) ? (int)idx : kNoMenuPress;
+    gp::WindowStopPropagation(cx);
+}
+
+void ShellView::OnMenuClick(ShellView* self, gp::Ctx* cx, const gp::ClickEvent* ev, int64_t idx) {
+    // Mouse clicks already toggled on press.
+    if (ev->keyboard) {
+        ToggleMainMenu(self, cx, (int)idx);
+    }
+}
+
+void ShellView::OnMenuUp(ShellView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev) {
+    // Releasing on a title leaves its menu up for an ordinary second click.
+    if (ev->button == gp::MouseButton::Left && self->pressedMenu != kNoMenuPress) {
+        self->pressedMenu = kNoMenuPress;
+        gp::Notify(cx);
+    }
+}
+
+void ShellView::OnMenuUpOut(ShellView* self, gp::Ctx* cx, const gp::MouseUpEvent* ev, int64_t idx) {
+    if (self->pressedMenu != idx || ev->button != gp::MouseButton::Left) {
+        return;
+    }
+    self->pressedMenu = kNoMenuPress;
+    gp::Notify(cx);
+    auto* root = (idx < 0 ? self->captionMenu : self->menuPopupState).Get(cx);
+    if (!root || !root->open) {
+        return;
+    }
+    // Hover already opened the submenus. The release can still be over
+    // the parent, or outside the entire chain (#6809).
+    gp::Point pt{ev->x, ev->y};
+    gp::PopupMenuState* menu = nullptr;
+    for (auto* m = root; m && m->open;) {
+        if (m->bounds.Contains(pt)) {
+            menu = m;
+        }
+        int sub = m->openSubmenu;
+        if (sub < 0 || sub >= len(m->rows)) {
+            break;
+        }
+        m = m->rows[sub].submenuState.Get(cx);
+    }
+    if (ev->canceled || !menu) {
+        gp::PopupMenuDismiss(root, cx);
+        return;
+    }
+    if (!menu->scrollBounds.Contains(pt)) {
+        return;
+    }
+    for (int i = 0; i < len(menu->itemBounds) && i < len(menu->rows); i++) {
+        auto& row = menu->rows[i];
+        if (row.clickable && !row.submenu && menu->itemBounds[i].Contains(pt)) {
+            gp::PopupMenuConfirm(menu, cx, i);
+            return;
+        }
+    }
+}
+
+static void BindMenuTrigger(ShellView* self, gp::El* trigger, int idx) {
+    auto view = ShellViewOf(self->win);
+    trigger->OnMouseDown(gp::ListenTo(view, &ShellView::OnMenuDown, idx))
+        ->OnClick(gp::ListenTo(view, &ShellView::OnMenuClick, idx))
+        ->OnMouseUp(gp::ListenTo(view, &ShellView::OnMenuUp))
+        ->OnMouseUpOut(gp::ListenTo(view, &ShellView::OnMenuUpOut, idx));
+    // The popup follows its trigger. While tracking, the trigger handles
+    // release outside the popup too, including a release on itself.
+    if (self->pressedMenu != ShellView::kNoMenuPress && trigger->next) {
+        trigger->next->OnMouseUpOut({});
+    }
+}
+
+void AppShellBindMenuButton(MainWindow* win, gp::Ctx* cx, gp::El* button, gpc::PopupMenu* popup) {
+    ShellView* self = ShellViewOf(win).Get(cx);
+    self->captionMenu = popup->state;
+    BindMenuTrigger(self, button, -1);
+}
+
 // orig: with tabs in the title bar the menu bar is a toolbar that darkmodelib
 // draws, in its softer text color; the default theme doesn't go through it, nor
 // does the native menu bar of a window without tabs
@@ -2298,6 +2408,12 @@ static gp::El* BuildMenuBar(ShellView* self, gp::Ctx* cx) {
         bar->Menu(label, popup);
     }
     gp::El* el = bar->IntoEl();
+    int idx = 0;
+    for (gp::El* wrap = el->first; wrap; wrap = wrap->next) {
+        if (wrap->first) {
+            BindMenuTrigger(self, wrap->first, idx++);
+        }
+    }
     SizeMenuBarTitles(el);
     gp::Rgba titleCol = MenuBarTextColor(win, cx);
     ColorMenuBarTitles(el, titleCol);
