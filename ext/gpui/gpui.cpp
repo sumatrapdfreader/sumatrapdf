@@ -2272,6 +2272,9 @@ bool PlatScrollGestureLocks() {
 bool PlatAsyncIo() {
     return kPlatFacts.asyncIo;
 }
+bool PlatAppMenuBarTakesKeys() {
+    return kPlatFacts.appMenuBarTakesKeys;
+}
 float PlatWindowShadowSize() {
     return kPlatFacts.windowShadowSize;
 }
@@ -7815,6 +7818,33 @@ void WindowOnKey(Window* win, Listener l) {
     }
 }
 
+void AppObserveKeystrokes(App* app,
+                          void (*fn)(Window* win, KeystrokeEvent* ev)) {
+    if (app) {
+        app->onKeystroke = fn;
+    }
+}
+
+void AppInterceptKeystrokes(App* app, Listener l) {
+    if (!app || !l.IsValid()) {
+        return;
+    }
+    VecAppend(app->keystrokeInterceptors, l);
+}
+
+void AppRemoveKeystrokeInterceptor(App* app, Listener l) {
+    if (!app) {
+        return;
+    }
+    for (int i = 0; i < len(app->keystrokeInterceptors); i++) {
+        const Listener& have = app->keystrokeInterceptors[i];
+        if (have.Fn() == l.Fn() && have.view == l.view && have.arg == l.arg) {
+            VecRemoveAt(app->keystrokeInterceptors, i);
+            return;
+        }
+    }
+}
+
 void WindowOnScrollWheel(Window* win, Listener l) {
     if (win) {
         win->onScrollWheel = l;
@@ -7942,6 +7972,9 @@ void WindowSetActive(Window* win, bool active) {
         return;
     }
     win->active = active;
+    if (win->modifiers.alt) {
+        win->altUsed = true;
+    }
     if (!active) {
         WindowCancelPointerGesture(win);
 
@@ -11245,6 +11278,10 @@ El* El::TabIndex(int v) {
     style.tabIndex = v;
     return this;
 }
+El* El::TabGroup() {
+    style.tabGroup = true;
+    return this;
+}
 El* El::TabStop(bool v) {
     style.tabStop = v;
     return this;
@@ -12516,18 +12553,34 @@ Size InlineImageExtent(Size intrinsic, float lineH, float wrapW) {
 static Size LayoutImageSize(PaintCtx* ctx, El* e, float wSpec, float hSpec,
                             float availW, float font) {
     Size px = ImageNaturalSize(ctx, e);
+    float lineH = font > 0 ? font * kLineHeight : 0;
+
+    if (wSpec <= 0 && e->style.widthFrac > 0 && availW > 0) {
+        wSpec = availW * e->style.widthFrac;
+    }
+    if (hSpec <= 0 && e->style.heightFrac > 0 && lineH > 0) {
+        hSpec = lineH * e->style.heightFrac;
+    }
     if (wSpec <= 0 && hSpec <= 0 && e->imageUnsized) {
-        float lineH = font > 0 ? font * kLineHeight : 0;
         return InlineImageExtent(px, lineH, availW);
     }
     if (px.w <= 0 || px.h <= 0) {
         if (e->imageLoadState == ImageLoadState::Loading) {
-            return {wSpec > 0 ? wSpec : 0, hSpec > 0 ? hSpec : 0};
+            float w = wSpec > 0 ? wSpec : 0;
+            float h = hSpec > 0 ? hSpec : 0;
+
+            if (w > 0 && h <= 0) h = lineH;
+            if (h > 0 && w <= 0) w = h;
+            return {w, h};
         }
         Size text =
             MeasureText(ctx, e->text, font, availW > 0 ? availW : 0,
                         e->style.wrap, ElTextWeight(e), e->style.lineHeight);
-        return {wSpec > 0 ? wSpec : text.w, hSpec > 0 ? hSpec : text.h};
+        float w = wSpec > 0 ? wSpec : text.w;
+        float h = hSpec > 0 ? hSpec : text.h;
+        if (wSpec > 0 && hSpec <= 0) h = lineH > 0 ? lineH : h;
+        if (hSpec > 0 && wSpec <= 0) w = hSpec;
+        return {w, h};
     }
     float aspect = px.h / px.w;
     float w = wSpec > 0 ? wSpec : (hSpec > 0 ? hSpec / aspect : px.w);
@@ -12537,6 +12590,10 @@ static Size LayoutImageSize(PaintCtx* ctx, El* e, float wSpec, float hSpec,
     float h = hSpec > 0 ? hSpec : w * aspect;
     if (wSpec > 0 && hSpec > 0) {
         h = hSpec;
+    }
+    if (availW > 0 && w > availW) {
+        h *= availW / w;
+        w = availW;
     }
     return {w, h};
 }
@@ -12687,7 +12744,9 @@ static taffy::Style ToTaffyStyle(const El* e) {
     t.gridColumn = {line(s.gridColStartLine, 1), line(s.gridColEndLine, -1)};
     t.gridRow = {line(s.gridRowStartLine, 1), line(s.gridRowEndLine, -1)};
 
-    t.size = {ToDim(s.width, s.widthFrac), ToDim(s.height, s.heightFrac)};
+    float widthFrac = e->kind == ElKind::Image ? 0 : s.widthFrac;
+    float heightFrac = e->kind == ElKind::Image ? 0 : s.heightFrac;
+    t.size = {ToDim(s.width, widthFrac), ToDim(s.height, heightFrac)};
     if (s.relLengths & kRelTextLineH) {
         float lineHeight = s.lineHeight > 0 ? s.lineHeight : kLineHeight;
         t.size.height = taffy::Dimension::Length(e->laidFont * lineHeight);
@@ -13002,7 +13061,8 @@ static taffy::Optf LayoutFirstBaseline(void* nodeContext, taffy::SizeF size,
 
 static bool ElIsMeasured(const El* e) {
     if (e->lifecycle && e->lifecycle->layoutMeasureSize) return true;
-    if (e->kind == ElKind::Image && e->imageReplacement) {
+    if (e->kind == ElKind::Image && e->imageReplacement &&
+        e->style.widthFrac <= 0 && e->style.heightFrac <= 0) {
         return false;
     }
     switch (e->kind) {
@@ -13021,6 +13081,11 @@ static void ResolveImageStyle(PaintCtx* ctx, El* e) {
     Style& s = e->style;
 
     if (e->imageUnsized && s.width == kAuto && s.height == kAuto) {
+        if (s.aspect <= 0 && px.w > 0 && px.h > 0) s.aspect = px.w / px.h;
+        return;
+    }
+
+    if (s.widthFrac > 0 || s.heightFrac > 0) {
         if (s.aspect <= 0 && px.w > 0 && px.h > 0) s.aspect = px.w / px.h;
         return;
     }
@@ -16081,6 +16146,18 @@ static TextHit ElTextHit(PaintCtx* ctx, const El* e, int docOff) {
         float bottom = std::max(th.bounds.Bottom(), row.Bottom());
         th.selectionBounds = {th.bounds.x, top, th.bounds.w, bottom - top};
     }
+
+    if (e->lifecycle && e->lifecycle->inlineFlowFragment) {
+        Bounds box = e->Bounds();
+        if (e->lifecycle->inlineSelectionRow) {
+            const Bounds& row = *e->lifecycle->inlineSelectionRow;
+            float top = std::min(box.y, row.y);
+            float bottom = std::max(box.Bottom(), row.Bottom());
+            box.y = top;
+            box.h = bottom - top;
+        }
+        th.cursorBounds = box;
+    }
     if (TextFontRangesShape(ElTextFontRanges(e))) th.highlightedElement = e;
     th.docOff = docOff;
     th.owner = e->selectionOwner;
@@ -17735,6 +17812,11 @@ bool TextPointerOverText(PaintCtx* ctx, float x, float y, int minLayer) {
         const TextHit& h = ctx->texts[i];
         if (h.paintLayer < minLayer || !h.text.s || len(h.text) <= 0) continue;
         if (h.contentMask.w > 0 && !h.contentMask.Contains(at)) continue;
+
+        if (h.cursorBounds.w > 0 && h.cursorBounds.h > 0) {
+            if (h.cursorBounds.Contains(at)) return true;
+            continue;
+        }
         if (!h.bounds.Contains(at)) continue;
         TextLayout* layout =
             h.highlightedElement
@@ -17953,6 +18035,29 @@ static const SelQuoteChild* SelQuoteBreak(const SelBlock* from,
         }
     }
     return nullptr;
+}
+
+static Str EscapeTableCellPipes(Str s) {
+    int pipes = 0;
+    for (int i = 0; i < len(s); i++) {
+        pipes += s.s[i] == '|' ? 1 : 0;
+    }
+    if (pipes == 0 || !s.s) {
+        return s;
+    }
+    char* buf = (char*)Alloc(GetTempArena(), len(s) + pipes + 1);
+    if (!buf) {
+        return s;
+    }
+    int at = 0;
+    for (int i = 0; i < len(s); i++) {
+        if (s.s[i] == '|') {
+            buf[at++] = '\\';
+        }
+        buf[at++] = s.s[i];
+    }
+    buf[at] = 0;
+    return Str(buf, at);
 }
 
 static void CopyPutLines(CopyOut* o, Str s, Str linePre) {
@@ -18482,7 +18587,11 @@ static int CopyTextHitsFiltered(PaintCtx* ctx, int a, int b, int scope,
                 grp = s;
             }
         }
-        CopyPutLines(&o, piece, (src && blk) ? blk->linePre : Str{});
+        Str written = piece;
+        if (src && !cell && blk && blk->tableCell) {
+            written = EscapeTableCellPipes(piece);
+        }
+        CopyPutLines(&o, written, (src && blk) ? blk->linePre : Str{});
         any = true;
     };
     Vec<MarkLayerPiece> markPieces;
@@ -18685,12 +18794,25 @@ int CopyTextHitsInEntity(PaintCtx* ctx, int a, int b, int scope, EntityId owner,
 
 static void CollectFocus(El* e, Window* win, int trap, Listener increment,
                          Listener decrement, Func0 incrementDirect,
-                         Func0 decrementDirect, int depth) {
+                         Func0 decrementDirect, int depth, const int* tabPath,
+                         int tabPathLen) {
     if (!e || e->style.revealCollapsed) {
         return;
     }
     if (e->style.trapId) {
         trap = e->style.trapId;
+    }
+
+    int path[kFocusTabPathMax];
+    int pathLen = tabPathLen;
+    if (pathLen > kFocusTabPathMax) {
+        pathLen = kFocusTabPathMax;
+    }
+    for (int i = 0; i < pathLen; i++) {
+        path[i] = tabPath[i];
+    }
+    if (e->style.tabGroup && pathLen < kFocusTabPathMax) {
+        path[pathLen++] = e->style.tabIndex;
     }
 
     if (e->selectable && trap) {
@@ -18729,6 +18851,13 @@ static void CollectFocus(El* e, Window* win, int trap, Listener increment,
         fr.id = e->style.focusId;
         fr.trapId = trap;
         fr.tabIndex = e->style.tabIndex;
+        fr.tabPathLen = pathLen;
+        for (int i = 0; i < pathLen; i++) {
+            fr.tabPath[i] = path[i];
+        }
+        if (fr.tabPathLen < kFocusTabPathMax) {
+            fr.tabPath[fr.tabPathLen++] = e->style.tabIndex;
+        }
         fr.tabStop = e->style.tabStop;
         fr.focusOnPress = e->style.focusOnPress;
         if (e->input && e->input->focus.id == e->style.focusId) {
@@ -18748,7 +18877,7 @@ static void CollectFocus(El* e, Window* win, int trap, Listener increment,
     }
     for (El* c = e->first; c; c = c->next) {
         CollectFocus(c, win, trap, increment, decrement, incrementDirect,
-                     decrementDirect, depth + 1);
+                     decrementDirect, depth + 1, path, pathLen);
     }
 
     for (int i = first; i < len(win->dispatch); i++) {
@@ -18977,6 +19106,40 @@ bool WindowDispatchKeyCaptureEvent(Window* win, KeyEvent* ev) {
         return false;
     }
     return DispatchKeyChain(win, ev, CaptureKeyDownAction(), true);
+}
+
+bool WindowRunKeystrokeInterceptors(Window* win, KeystrokeEvent* ev) {
+    if (!win || !win->app || !ev) {
+        return true;
+    }
+
+    Vec<Listener> heard;
+    for (int i = 0; i < len(win->app->keystrokeInterceptors); i++) {
+        VecAppend(heard, win->app->keystrokeInterceptors[i]);
+    }
+    bool stopped = false;
+    for (int i = 0; i < len(heard); i++) {
+        KeystrokeEvent copy = *ev;
+        copy.propagate = true;
+        ListenerCall(win->app, win, heard[i], &copy);
+        if (!copy.propagate) {
+            stopped = true;
+        }
+    }
+    VecReset(heard);
+    if (stopped) {
+        ev->propagate = false;
+    }
+    return !stopped;
+}
+
+uint32_t WindowInnermostKeyContext(Window* win) {
+    if (!win) {
+        return 0;
+    }
+    uint32_t contexts[kMaxContextDepth];
+    int n = DispatchContextsOver(win, DispatchAnchor(win), contexts);
+    return n > 0 ? contexts[0] : 0;
 }
 
 int WindowResolveKeyActions(Window* win, int vk, bool shift, bool ctrl,
@@ -19462,20 +19625,35 @@ static void AccessibilityInfoOwnStrings(Arena* a, AccessibilityInfo* info) {
 }
 
 static void AccessibilityCaptureInputText(Arena* a, AccessibilityNode* node) {
-    if (!node->info.value.s || !node->input ||
-        InputExposesFullAccessibilityText(node->input)) {
+    if (!node->input) {
+        return;
+    }
+    node->textGivenRevision = node->input->docVersion;
+    node->textGivenFoldKey = InputAccessibilityFoldKey(node->input);
+    if (!node->info.value.s || InputExposesFullAccessibilityText(node->input)) {
         return;
     }
     constexpr int kExcerptBytes = 4 * 1024;
     Str text = InputValue(node->input);
-    int focus = ClampI(InputCursor(node->input), 0, len(text));
-    while (!Utf8IsCharBoundary(text, focus)) focus--;
-    int start = std::max(0, focus - kExcerptBytes / 2);
-    int end = focus + std::min(len(text) - focus, kExcerptBytes / 2);
-    while (!Utf8IsCharBoundary(text, start)) start++;
-    while (!Utf8IsCharBoundary(text, end)) end--;
+
+    auto clip = [&](int offset, Bias bias) {
+        int buffer = InputAccessibilityBufferOffset(node->input, offset);
+        int clipped = RopeClipOffset(text, buffer, bias);
+        return clipped - (buffer - offset);
+    };
+    int focus = clip(
+        InputAccessibilityVisibleOffset(node->input, InputCursor(node->input)),
+        Bias::Left);
+    int before = kExcerptBytes / 2;
+
+    int step = std::max(1, before / 2);
+    int raw = std::max(0, focus - before);
+    int start = raw % step == 0 ? raw : raw + (step - raw % step);
+    start = clip(start, Bias::Right);
+    int end = clip(focus + (kExcerptBytes - before), Bias::Left);
     node->info.value = {};
-    node->textExcerpt = StrDup(a, Str(text.s + start, end - start));
+    node->textExcerpt =
+        StrDup(a, InputAccessibilityVisibleSlice(a, node->input, start, end));
     node->textExcerptStart = start;
 }
 
@@ -19519,6 +19697,15 @@ static void AccessibilityYieldToEditor(El* root) {
     to.expandCollapse = from.expandCollapse;
     if (!to.label.s) {
         to.label = from.label;
+    }
+
+    if (editor->input && !to.value.s &&
+        editor->input->accessibilityValueExposed && !editor->input->masked) {
+        int visible = InputAccessibilityVisibleOffset(
+            editor->input, len(InputValue(editor->input)));
+        Str text = InputAccessibilityVisibleSlice(editor->arena, editor->input,
+                                                  0, visible);
+        to.value = text.s ? text : StrL("");
     }
     editor->accessibilityDefault = root->accessibilityDefault;
     from = {};
@@ -19653,7 +19840,7 @@ static void AccessibilityCollectNode(El* e, Vec<AccessibilityNode>* out,
         }
         if (!node.info.disabled && node.input && !node.input->disabled &&
             !node.input->readonly &&
-            InputExposesFullAccessibilityText(node.input)) {
+            InputAllowsAccessibilitySetValue(node.input)) {
             node.actions |= AccessibilityActionSetValue;
         }
         VecAppend(*out, node);
@@ -19702,6 +19889,16 @@ static bool FocusIdCollected(const Window* win, int id) {
     return false;
 }
 
+static bool FocusTabPathAfter(const FocusRect& a, const FocusRect& b) {
+    int n = a.tabPathLen < b.tabPathLen ? a.tabPathLen : b.tabPathLen;
+    for (int i = 0; i < n; i++) {
+        if (a.tabPath[i] != b.tabPath[i]) {
+            return a.tabPath[i] > b.tabPath[i];
+        }
+    }
+    return a.tabPathLen > b.tabPathLen;
+}
+
 void FocusCollect(Window* win, El* root, FocusLostEvent* lost) {
     if (lost) *lost = {};
     int focused = win->focusId;
@@ -19737,12 +19934,12 @@ void FocusCollect(Window* win, El* root, FocusLostEvent* lost) {
     }
     VecClear(win->focusEls);
     VecClear(win->dispatch);
-    CollectFocus(root, win, 0, {}, {}, {}, {}, 0);
+    CollectFocus(root, win, 0, {}, {}, {}, {}, 0, nullptr, 0);
 
     for (int i = 1; i < len(win->focusEls); i++) {
         FocusRect fr = win->focusEls[i];
         int j = i - 1;
-        while (j >= 0 && win->focusEls[j].tabIndex > fr.tabIndex) {
+        while (j >= 0 && FocusTabPathAfter(win->focusEls[j], fr)) {
             win->focusEls[j + 1] = win->focusEls[j];
             j--;
         }
@@ -20978,6 +21175,10 @@ static const NamedKey kNamedKeys[] = {
     {"equal", KeyKpEqual},
     {"begin", KeyKpBegin},
 
+    {"shift", KeyShift},
+    {"control", KeyControl},
+    {"alt", KeyAlt},
+    {"platform", 0x5B},
     {"-", KeyMinus},
     {"=", KeyEqual},
     {"[", KeyLeftBracket},
@@ -21532,6 +21733,9 @@ bool KeyIsPrintable(int vk) {
 }
 
 Str KeyName(int vk) {
+    if (vk == 0x5C) {
+        return StrL("platform");
+    }
     for (size_t i = 0; i < sizeof(kNamedKeys) / sizeof(kNamedKeys[0]); i++) {
         if (kNamedKeys[i].vk == vk && !kNamedKeys[i].shift) {
             return Str(kNamedKeys[i].name);
@@ -21567,6 +21771,18 @@ Str KeyName(int vk) {
         return Str(names[vk], 1);
     }
     return {};
+}
+
+Str KeyNameForStroke(int vk, bool shift) {
+    if (shift) {
+        for (size_t i = 0; i < sizeof(kNamedKeys) / sizeof(kNamedKeys[0]);
+             i++) {
+            if (kNamedKeys[i].vk == vk && kNamedKeys[i].shift) {
+                return Str(kNamedKeys[i].name);
+            }
+        }
+    }
+    return KeyName(vk);
 }
 
 bool KeymapPending() {
@@ -27241,10 +27457,22 @@ void TestSimulateResize(Window* win, float w, float h) {
     if (!win) {
         return;
     }
+    if (win->modifiers.alt) {
+        win->altUsed = true;
+    }
     win->paint.viewW = w;
     win->paint.viewH = h;
     TestDraw(win);
     TestFlushEffects(win->app);
+}
+
+void TestSetWindowActive(Window* win, bool active) {
+    if (!win) {
+        return;
+    }
+    WindowSetActive(win, active);
+    TestFlushEffects(win->app);
+    TestRunUntilParked(win->app);
 }
 
 static double NextDeadline(Window* win) {
@@ -28340,6 +28568,7 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     VecClear(win->debugViewRoots);
     win->hasRovingTabs = false;
     win->hasRovingRadios = false;
+    win->hasRovingToggles = false;
     win->hasLiveRegions = false;
     El* root = EntityRender(win->app, win, win->frameArena, win->root);
 
@@ -28371,6 +28600,9 @@ static void DrawFrame(Window* win, void* native, int pxW, int pxH, float dipW,
     }
     if (win->hasRovingRadios) {
         RadiosPrepareFocus(win, root);
+    }
+    if (win->hasRovingToggles) {
+        ToggleGroupsPrepareFocus(win, root);
     }
 
     win->paint.app = win->app;
@@ -28914,6 +29146,22 @@ static bool WindowKeyDownDispatch(Window* win, int key, bool shift, bool ctrl,
     win->keyPressPending = false;
     bool eaten = false;
 
+    {
+        KeystrokeEvent intercept = {};
+        intercept.key = key;
+        intercept.modifiers.shift = shift;
+        intercept.modifiers.control = ctrl;
+        intercept.modifiers.alt = alt;
+        intercept.modifiers.platform = platform;
+        intercept.modifiers.function = function;
+        if (!WindowRunKeystrokeInterceptors(win, &intercept)) {
+            win->eatChar = true;
+            win->eatReturn = false;
+            AppInvalidate(win);
+            return true;
+        }
+    }
+
     int64_t actionArgs[kMaxKeyMatches] = {};
     uint32_t actions[kMaxKeyMatches] = {};
     int nActions = 0;
@@ -29142,6 +29390,18 @@ static void WindowTrackModifiers(Window* win, int key, bool down, bool shift,
     WindowModifiersChanged(win, m);
 }
 
+static void WindowSyncModifiers(Window* win, bool shift, bool ctrl, bool alt,
+                                bool platform, bool function) {
+    Modifiers m;
+    m.shift = shift;
+    m.control = ctrl;
+    m.alt = alt;
+    m.platform = platform;
+    m.function = function;
+    win->modifiers = m;
+    win->pendingModifier = m;
+}
+
 void WindowModifiersChanged(Window* win, Modifiers m) {
     if (!win) {
         return;
@@ -29151,7 +29411,13 @@ void WindowModifiersChanged(Window* win, Modifiers m) {
                    m.shift != was.shift || m.platform != was.platform ||
                    m.function != was.function;
     bool secondaryChanged = m.Secondary() != was.Secondary();
+    bool altReleased = was.alt && !m.alt;
+    bool altPressed = !was.alt && m.alt;
     win->modifiers = m;
+    if (altPressed) {
+        win->altUsed = false;
+        win->altChord = false;
+    }
     if (secondaryChanged && win->debugLabelShown) {
         AppInvalidate(win);
     }
@@ -29160,6 +29426,46 @@ void WindowModifiersChanged(Window* win, Modifiers m) {
         ModifiersChangedEvent ev;
         ev.modifiers = m;
         WindowDispatchModifiersChanged(win, &ev);
+    }
+
+    int wasMods = win->pendingModifier.Count();
+    int nowMods = m.Count();
+    int loneVk = 0;
+    if (nowMods == 0 && wasMods == 1 && !win->pendingModifierSawOther) {
+        if (win->pendingModifier.shift) {
+            loneVk = KeyShift;
+        } else if (win->pendingModifier.control) {
+            loneVk = KeyControl;
+        } else if (win->pendingModifier.alt) {
+            loneVk = KeyAlt;
+        } else if (win->pendingModifier.platform) {
+            loneVk = 0x5B;
+        }
+    }
+    if (wasMods == 0 && nowMods == 1) {
+        win->pendingModifierSawOther = false;
+    } else if (nowMods > 1) {
+        win->pendingModifierSawOther = true;
+    }
+    win->pendingModifier = m;
+    bool loneStopped = false;
+    if (loneVk) {
+        KeystrokeEvent intercept = {};
+        intercept.key = loneVk;
+        if (!WindowRunKeystrokeInterceptors(win, &intercept)) {
+            loneStopped = true;
+        } else {
+            WindowDispatchKeyAction(win, loneVk, false, false, false, false,
+                                    false);
+        }
+    }
+
+    if (altReleased && !win->altChord && !loneStopped && win->app &&
+        win->app->onKeystroke) {
+        KeystrokeEvent ev;
+        ev.key = KeyAlt;
+        ev.modifiers = m;
+        win->app->onKeystroke(win, &ev);
     }
 }
 
@@ -29286,7 +29592,18 @@ bool WindowKeyDown(Window* win, int key, bool shift, bool ctrl, bool alt,
     }
 
     win->defaultPrevented = false;
-    WindowTrackModifiers(win, key, true, shift, ctrl, alt, platform, function);
+
+    if (IsModifierKeyCode(key)) {
+        WindowTrackModifiers(win, key, true, shift, ctrl, alt, platform,
+                             function);
+        return false;
+    }
+    WindowSyncModifiers(win, shift, ctrl, alt, platform, function);
+    win->pendingModifierSawOther = true;
+    if (win->modifiers.alt && !IsModifierKeyCode(key)) {
+        win->altUsed = true;
+        win->altChord = true;
+    }
 
     bool wasKeyboard = win->lastInputKeyboard;
     if (!IsModifierKeyCode(key)) {
@@ -29307,6 +29624,17 @@ bool WindowKeyDown(Window* win, int key, bool shift, bool ctrl, bool alt,
 
     if (key == KeyEscape && !shift && !ctrl && !alt && !platform && !function) {
         TooltipDismissFromKeyboard(win);
+    }
+
+    if (win->app && win->app->onKeystroke && !IsModifierKeyCode(key)) {
+        KeystrokeEvent ev;
+        ev.key = key;
+        ev.modifiers = win->modifiers;
+        ev.action = handled ? 1 : 0;
+        win->app->onKeystroke(win, &ev);
+        if (!ev.propagate) {
+            handled = true;
+        }
     }
     if (!wasKeyboard && win->lastInputKeyboard) {
         if (win->hoverId) {
@@ -29330,7 +29658,12 @@ void WindowKeyUp(Window* win, int key, bool shift, bool ctrl, bool alt,
     }
 
     win->defaultPrevented = false;
-    WindowTrackModifiers(win, key, false, shift, ctrl, alt, platform, function);
+    if (IsModifierKeyCode(key)) {
+        WindowTrackModifiers(win, key, false, shift, ctrl, alt, platform,
+                             function);
+    } else {
+        WindowSyncModifiers(win, shift, ctrl, alt, platform, function);
+    }
 
     {
         KeyEvent ku = {};
@@ -29497,6 +29830,10 @@ Str WindowAccessibilityTextValue(const AccessibilityNode& node) {
     if (!node.info.value.s || !InputExposesFullAccessibilityText(node.input)) {
         return {};
     }
+
+    if (InputAccessibilityHidesBytes(node.input)) {
+        return node.info.value;
+    }
     Str text = InputValue(node.input);
     return text.s ? text : StrL("");
 }
@@ -29562,7 +29899,10 @@ bool WindowAccessibilityTextSelection(const AccessibilityNode& node,
     }
     if (!WindowAccessibilityTextValue(node).s) return false;
     if (node.input) {
-        *out = node.input->selectedRange;
+        out->start = InputAccessibilityVisibleOffset(
+            node.input, node.input->selectedRange.start);
+        out->end = InputAccessibilityVisibleOffset(
+            node.input, node.input->selectedRange.end);
         if (node.textExcerpt.s) {
             out->start =
                 std::max(0, std::min(out->start - node.textExcerptStart,
@@ -29582,17 +29922,27 @@ bool WindowAccessibilitySetTextSelection(Window* win,
                                          Selection range, bool reversed) {
     Str text = WindowAccessibilityTextValue(node);
     if (!win || !node.input || !text.s) return false;
+    if (range.start < 0 || range.end < 0 || range.start > len(text) ||
+        range.end > len(text)) {
+        return false;
+    }
     int start = node.textExcerpt.s ? node.textExcerptStart : 0;
-    InputSetSelectedRangeWithDirection(
-        node.input, win->app, win, start + ClampI(range.start, 0, len(text)),
-        start + ClampI(range.end, 0, len(text)), reversed);
+    int anchor = reversed ? range.end : range.start;
+    int focus = reversed ? range.start : range.end;
+    if (!InputAccessibilitySetTextSelection(
+            node.input, win->app, win, start, start + len(text),
+            node.textGivenRevision, node.textGivenFoldKey, start + anchor,
+            start + focus)) {
+        return false;
+    }
     AppInvalidate(win);
     return true;
 }
 
 int WindowAccessibilityTextCaret(const AccessibilityNode& node) {
     if (node.input) {
-        int focus = InputCursor(node.input);
+        int focus = InputAccessibilityVisibleOffset(node.input,
+                                                    InputCursor(node.input));
         if (node.textExcerpt.s) {
             focus = std::max(0, std::min(focus - node.textExcerptStart,
                                          len(node.textExcerpt)));
@@ -30435,6 +30785,9 @@ static void DispatchMouseObservers(Window* win, const Event& input,
 static void DispatchMouseMove(Window* win, const MouseMoveEvent& in) {
     float x = in.x;
     float y = in.y;
+    if (win->active && in.modifiers.alt && win->mouseDown) {
+        win->altUsed = true;
+    }
     win->mouseX = x;
     win->mouseY = y;
     win->pointerInWindow = true;
@@ -30453,7 +30806,8 @@ static void DispatchMouseMove(Window* win, const MouseMoveEvent& in) {
         AppInvalidate(win);
     }
     win->mouseModifiers = in.modifiers;
-    win->modifiers = in.modifiers;
+
+    WindowModifiersChanged(win, in.modifiers);
     DispatchMouseObservers(win, in, &PaintCtx::MouseObserver::move);
     if (HoverDefAt(win, x, y)) {
         WindowApplyCursor(win, CursorKind::Pointer, nullptr);
@@ -30782,7 +31136,10 @@ static void DispatchMouseDownChain(Window* win, float x, float y,
 }
 
 static void DispatchMouseDown(Window* win, const MouseDownEvent& in) {
-    win->modifiers = in.modifiers;
+    WindowModifiersChanged(win, in.modifiers);
+    if (win->active && in.modifiers.alt) {
+        win->altUsed = true;
+    }
 #ifndef NDEBUG
 
     if (win->hasDebugSource && in.modifiers.Secondary() &&
@@ -31223,14 +31580,10 @@ static Point ScrollMaskDelta(Window* win, const ScrollRect& s,
 }
 
 static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
-    ScrollWheelScope wheel(win, in);
-
-    for (int i = 0; i < len(win->paint.scrolls); i++) {
-        const ScrollRect& s = win->paint.scrolls[i];
-        if (s.bounds.Contains({in.x, in.y})) {
-            WindowScrollNoteUser(win, s.id);
-        }
+    if (win->active && in.modifiers.alt) {
+        win->altUsed = true;
     }
+    ScrollWheelScope wheel(win, in);
     if (in.deltaX != 0 || in.deltaY != 0) TextSelectionRowsNoteScroll(win);
 
     {
@@ -31263,6 +31616,15 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
             }
         }
         VecReset(chain);
+    }
+
+    {
+        int leaf = HitLeafAt(win->paint, in.x, in.y, true);
+        if (leaf >= 0 && win->paint.hits[leaf].stopMouseDown &&
+            win->paint.hits[leaf].parent < 0) {
+            AppInvalidate(win);
+            return;
+        }
     }
 
     InputState* field = InputAtPosition(&win->paint, in.x, in.y);
@@ -31334,6 +31696,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                     next = axisMax;
                 }
                 if (next != current) {
+                    WindowScrollNoteUser(win, s.id);
                     ScrollbarEmit(win, &s, next, s.scrollY);
                     wheel.TookPacket();
                     return;
@@ -31380,6 +31743,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
                 float offX = ClampScroll(s.scrollX - horizontal.x, s.contentW,
                                          s.bounds.w);
                 if (offX != s.scrollX) {
+                    WindowScrollNoteUser(win, s.id);
                     ScrollbarEmit(win, &s, offX, s.scrollY);
                 } else {
                     AppInvalidate(win);
@@ -31395,6 +31759,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
 
                     continue;
                 }
+                WindowScrollNoteUser(win, s.id);
                 ScrollbarEmit(win, &s, s.scrollX, offY);
                 wheel.TookPacket();
                 return;
@@ -31430,6 +31795,7 @@ static void DispatchScrollWheel(Window* win, const ScrollWheelEvent& in) {
             AppInvalidate(win);
             return;
         }
+        WindowScrollNoteUser(win, s.id);
         ScrollbarEmit(win, &s, offX, offY);
         wheel.TookPacket();
         return;
@@ -31447,6 +31813,9 @@ static Point GestureHitPoint(Window* win, float x, float y) {
 }
 
 static void DispatchPinch(Window* win, const PinchEvent& in) {
+    if (win->active && in.modifiers.alt) {
+        win->altUsed = true;
+    }
     Vec<int> chain;
     Point at = GestureHitPoint(win, in.x, in.y);
     HitChain(win, at.x, at.y, &chain);
@@ -32288,6 +32657,7 @@ bool WindowScrollApply(Window* win, float x, float y, float dx, float dy) {
         if (offX == s.scrollX && offY == s.scrollY) {
             return false;
         }
+        WindowScrollNoteUser(win, s.id);
         ScrollbarEmit(win, &s, offX, offY);
         return true;
     }
@@ -33317,6 +33687,7 @@ static void AppRelease(App* app, bool platform) {
     AppMenuClear(app);
     AppRunShutdownFns();
     AppGlobalClear(app);
+    VecReset(app->keystrokeInterceptors);
     PaintAppFree(app->paint);
     app->paint = nullptr;
     if (platform) {
@@ -36902,12 +37273,18 @@ static bool DynamicTables(BitReader* reader, Huffman* literals,
            BuildHuffman(distances, lengths + literalCount, distanceCount);
 }
 
-static bool AppendOutput(Vec<uint8_t>* output, uint8_t value) {
-    return len(output) < kCompressionLimit && VecAppend(*output, value);
+static bool AppendOutput(Vec<uint8_t>* output, uint8_t value, int maxOut,
+                         bool* hitLimit) {
+    if (len(output) >= maxOut) {
+        if (hitLimit) *hitLimit = true;
+        return false;
+    }
+    return VecAppend(*output, value);
 }
 
 static bool InflateCodes(BitReader* reader, const Huffman& literals,
-                         const Huffman& distances, Vec<uint8_t>* output) {
+                         const Huffman& distances, Vec<uint8_t>* output,
+                         int maxOut, bool* hitLimit) {
     static const uint16_t lengthBase[29] = {
         3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
         31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
@@ -36925,7 +37302,8 @@ static bool InflateCodes(BitReader* reader, const Huffman& literals,
         int symbol = DecodeSymbol(reader, literals);
         if (symbol < 0) return false;
         if (symbol < 256) {
-            if (!AppendOutput(output, (uint8_t)symbol)) return false;
+            if (!AppendOutput(output, (uint8_t)symbol, maxOut, hitLimit))
+                return false;
             continue;
         }
         if (symbol == 256) return true;
@@ -36938,9 +37316,11 @@ static bool InflateCodes(BitReader* reader, const Huffman& literals,
         if (distanceSymbol < 0 || distanceSymbol >= 30) return false;
         if (!reader->Read(distanceExtra[distanceSymbol], &extra)) return false;
         int distance = distanceBase[distanceSymbol] + (int)extra;
-        if (distance <= 0 || distance > len(output) ||
-            length > kCompressionLimit - len(output))
+        if (distance <= 0 || distance > len(output)) return false;
+        if (length > maxOut - len(output)) {
+            if (hitLimit) *hitLimit = true;
             return false;
+        }
         for (int i = 0; i < length; i++) {
             uint8_t byte = (*output)[len(output) - distance];
             if (!VecAppend(*output, byte)) return false;
@@ -36949,7 +37329,7 @@ static bool InflateCodes(BitReader* reader, const Huffman& literals,
 }
 
 static bool InflateRaw(const uint8_t* bytes, int length, Vec<uint8_t>* output,
-                       int* consumed) {
+                       int* consumed, int maxOut, bool* hitLimit) {
     BitReader reader = {bytes, length};
     bool final = false;
     while (!final) {
@@ -36965,9 +37345,12 @@ static bool InflateRaw(const uint8_t* bytes, int length, Vec<uint8_t>* output,
                            (reader.bytes[reader.offset + 3] << 8);
             reader.offset += 4;
             if (((count ^ inverted) & 0xffff) != 0xffff ||
-                count > reader.length - reader.offset ||
-                count > kCompressionLimit - len(output))
+                count > reader.length - reader.offset)
                 return false;
+            if (count > maxOut - len(output)) {
+                if (hitLimit) *hitLimit = true;
+                return false;
+            }
             for (int i = 0; i < count; i++) {
                 if (!VecAppend(*output, reader.bytes[reader.offset + i]))
                     return false;
@@ -36977,7 +37360,8 @@ static bool InflateRaw(const uint8_t* bytes, int length, Vec<uint8_t>* output,
             Huffman literals, distances;
             bool ok = type == 1 ? FixedTables(&literals, &distances)
                                 : DynamicTables(&reader, &literals, &distances);
-            if (!ok || !InflateCodes(&reader, literals, distances, output))
+            if (!ok || !InflateCodes(&reader, literals, distances, output,
+                                     maxOut, hitLimit))
                 return false;
         } else {
             return false;
@@ -36992,7 +37376,7 @@ static uint32_t ReadLittle32(const uint8_t* value) {
            ((uint32_t)value[3] << 24);
 }
 
-bool ZlibInflate(Str input, bool gzip, Str* output, Str* error) {
+bool ZlibInflate(Str input, bool gzip, Str* output, Str* error, int maxOutput) {
     if (output) {
         StrFree(*output);
         *output = {};
@@ -37052,11 +37436,17 @@ bool ZlibInflate(Str input, bool gzip, Str* output, Str* error) {
     Vec<uint8_t> decoded;
     int consumed = 0;
     int compressedLength = len(input) - start - trailer;
-    bool ok =
-        InflateRaw(bytes + start, compressedLength, &decoded, &consumed) &&
-        consumed == compressedLength;
+    int maxOut = kCompressionLimit;
+    if (maxOutput >= 0 && maxOutput < maxOut) maxOut = maxOutput;
+    bool hitLimit = false;
+    bool ok = InflateRaw(bytes + start, compressedLength, &decoded, &consumed,
+                         maxOut, &hitLimit) &&
+              consumed == compressedLength;
     if (!ok) {
-        CompressionError(error, StrL("invalid or oversized DEFLATE stream"));
+        CompressionError(
+            error, hitLimit ? StrL("output exceeds maxOutputLength")
+                            : StrL("invalid or oversized DEFLATE stream"));
+        VecReset(decoded);
         return false;
     }
     Str decodedText((const char*)decoded.els, len(decoded));
@@ -37100,9 +37490,9 @@ bool ZlibInflateRaw(Str input, Str* output, Str* error) {
     }
     Vec<uint8_t> decoded;
     int consumed = 0;
-    bool ok =
-        InflateRaw((const uint8_t*)input.s, len(input), &decoded, &consumed) &&
-        consumed == len(input);
+    bool ok = InflateRaw((const uint8_t*)input.s, len(input), &decoded,
+                         &consumed, kCompressionLimit, nullptr) &&
+              consumed == len(input);
     if (!ok) {
         CompressionError(error, StrL("invalid or oversized DEFLATE stream"));
         VecReset(decoded);
@@ -37163,6 +37553,8 @@ void TableInitKeys() {
         {"shift-pageup", action::ExtendSelectionPageUp(), ctx},
         {"shift-pagedown", action::ExtendSelectionPageDown(), ctx},
         {"secondary-a", input::SelectAll(), ctx},
+
+        {"secondary-c", input::Copy(), ctx},
     };
     KeymapBind(bindings, (int)(sizeof(bindings) / sizeof(bindings[0])));
 }
@@ -37751,7 +38143,21 @@ static int TableCellPlace(const TableState* s, int col) {
     return display < 0 ? col : display;
 }
 
+static bool TableExistingRow(const TableState* s, int* row) {
+    if (!s || !row || s->rowCount < 1) {
+        return false;
+    }
+    if (*row > s->rowCount - 1) {
+        *row = s->rowCount - 1;
+    }
+    return *row >= 0;
+}
+
 static void TableSelectRow(TableState* s, Ctx* cx, int row, bool reveal) {
+
+    if (reveal && !TableExistingRow(s, &row)) {
+        return;
+    }
     if (s->multiple) {
         TableChangeRow(s, cx, row, reveal, TableRowGesture::Only);
         return;
@@ -37815,7 +38221,7 @@ static void TableRevealCell(TableState* s, int row, int col) {
     TableScrollToCol(s, col, ScrollStrategy::Top);
 }
 
-static void TableExtendCells(TableState* s, Ctx* cx, int row, int col) {
+void TableExtendCells(TableState* s, Ctx* cx, int row, int col) {
     int anchorRow = row;
     int anchorCol = col;
     TableCellAnchor(s, &anchorRow, &anchorCol);
@@ -37825,6 +38231,9 @@ static void TableExtendCells(TableState* s, Ctx* cx, int row, int col) {
 
 static void TableSelectCell(TableState* s, Ctx* cx, int row, int col,
                             bool reveal) {
+    if (reveal && !TableExistingRow(s, &row)) {
+        return;
+    }
     if (!s->cellSelectable || row < 0 || row >= s->rowCount || col < 0 ||
         col >= s->colCount) {
         return;
@@ -37845,6 +38254,98 @@ void TableSetSelectedCol(TableState* s, Ctx* cx, int col) {
 
 void TableSetSelectedCell(TableState* s, Ctx* cx, int row, int col) {
     TableSelectCell(s, cx, row, col, false);
+}
+
+static bool TableColumnSelectable(const TableState* s, int col);
+
+static bool TableCellNeedsQuote(Str cell) {
+    if (len(cell) > 0 && cell.s[0] == '"') {
+        return true;
+    }
+    for (int i = 0; i < len(cell); i++) {
+        char c = cell.s[i];
+        if (c == '\t' || c == '\n' || c == '\r') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void TableAppendCellText(StrBuilder* out, Str cell) {
+    if (!TableCellNeedsQuote(cell)) {
+        out->Append(cell);
+        return;
+    }
+    out->AppendChar('"');
+    for (int i = 0; i < len(cell); i++) {
+        if (cell.s[i] == '"') {
+            out->AppendChar('"');
+        }
+        out->AppendChar(cell.s[i]);
+    }
+    out->AppendChar('"');
+}
+
+bool TableSelectedCellsText(TableState* s, Ctx* cx, StrBuilder* out) {
+    if (!s || !out) {
+        return false;
+    }
+    int leadRow = -1, leadCol = -1, anchorRow = -1, anchorCol = -1;
+    if (!TableSelectedCell(s, &leadRow, &leadCol) ||
+        !TableCellAnchor(s, &anchorRow, &anchorCol)) {
+        return false;
+    }
+    int rowStart = std::min(leadRow, anchorRow);
+    int rowEnd = std::min(std::max(leadRow, anchorRow) + 1, s->rowCount);
+    int colStart = std::min(leadCol, anchorCol);
+    int colEnd = std::max(leadCol, anchorCol) + 1;
+    if (rowStart >= rowEnd) {
+        return false;
+    }
+    bool empty = true;
+    bool firstRow = true;
+    for (int row = rowStart; row < rowEnd; row++) {
+        if (!firstRow) {
+            out->AppendChar('\n');
+        }
+        firstRow = false;
+        bool firstCol = true;
+        for (int col = colStart; col < colEnd; col++) {
+            if (!TableColumnSelectable(s, col)) {
+                continue;
+            }
+            if (!firstCol) {
+                out->AppendChar('\t');
+            }
+            firstCol = false;
+            Str cell = {};
+            if (s->cellText) {
+                cell = s->cellText(cx, s->delegateData, row, col);
+            }
+            if (len(cell) > 0) {
+                empty = false;
+            }
+            TableAppendCellText(out, cell);
+        }
+    }
+    return !empty;
+}
+
+bool TableCopy(TableState* s, Ctx* cx) {
+
+    if (!s || !cx || !cx->win || !s->multiple || !s->cellSelectable ||
+        !FocusHandleIsFocused(cx->win, s->focus) ||
+        TextSelection::HasSelection(cx->win, cx->app)) {
+        return false;
+    }
+    StrBuilder text;
+    if (!TableSelectedCellsText(s, cx, &text)) {
+        return false;
+    }
+    Str copied = text.TakeStr();
+    ClipboardSetText(cx->win, copied);
+    StrFree(copied);
+    return true;
 }
 
 int TableSelectedRow(const TableState* s) {
@@ -38418,12 +38919,18 @@ void TablePerform(TableState* s, Ctx* cx, TableAction act) {
             break;
         case TableAction::SelectPageUp:
             if (cellMode) {
-                TableSelectCell(
-                    s, cx, ClampI(s->selectedCellRow - s->pageRows, 0, last),
-                    s->selectedCellCol, true);
+                int target = s->selectedCellRow - s->pageRows;
+                if (target < 0) {
+                    target = 0;
+                }
+                TableSelectCell(s, cx, target, s->selectedCellCol, true);
             } else {
                 int cur = s->selectedRow < 0 ? 0 : s->selectedRow;
-                TableSelectRow(s, cx, ClampI(cur - s->pageRows, 0, last), true);
+                int target = cur - s->pageRows;
+                if (target < 0) {
+                    target = 0;
+                }
+                TableSelectRow(s, cx, target, true);
             }
             break;
         case TableAction::SelectPageDown:
@@ -39155,6 +39662,17 @@ void TableRefreshCols(TableState* s) {
     s->dropGap = -1;
 }
 
+void TableRefresh(TableState* s, Ctx* cx) {
+    if (!s) {
+        return;
+    }
+    TableRefreshCols(s);
+    TableRowsChanged(s, cx);
+    if (cx) {
+        Notify(cx);
+    }
+}
+
 void TableState::OnResizeDrag(TableState* self, Ctx* cx,
                               const DragMoveEvent* ev) {
 
@@ -39314,6 +39832,12 @@ void TableOnAction(TableState* self, Ctx* cx, const ActionEvent* ev) {
     if (!self) {
         return;
     }
+    if (ev->action == input::Copy()) {
+        if (!TableCopy(self, cx)) {
+            const_cast<ActionEvent*>(ev)->propagate = true;
+        }
+        return;
+    }
     TableAction act = TableActionOf(ev->action);
     bool cells = self->multiple && TableSelectedCell(self, nullptr, nullptr);
     bool toSide =
@@ -39350,7 +39874,8 @@ void TableBindKeys(Ctx* cx, El* root, Entity<TableState> state) {
         ->OnAction(action::ExtendSelectionToLast(), onAction)
         ->OnAction(action::ExtendSelectionPageUp(), onAction)
         ->OnAction(action::ExtendSelectionPageDown(), onAction)
-        ->OnAction(input::SelectAll(), onAction);
+        ->OnAction(input::SelectAll(), onAction)
+        ->OnAction(input::Copy(), onAction);
 }
 
 }
@@ -40510,6 +41035,13 @@ El* RenderNode(const AreaCtx& ac, int node) {
     return RenderTabs(ac, node);
 }
 
+static void DragPreviewRecordSize(PaintCtx*, El* e, void* user) {
+    DockState* s = (DockState*)user;
+    if (s && e) {
+        s->previewSize = {e->w, e->h};
+    }
+}
+
 El* RenderDragPreview(const AreaCtx& ac) {
     Ctx* cx = ac.cx;
     const DragPayload* drag = WindowActiveDrag(cx);
@@ -40525,6 +41057,9 @@ El* RenderDragPreview(const AreaCtx& ac) {
     if (!preview) {
         return nullptr;
     }
+
+    preview->prePaint = DragPreviewRecordSize;
+    preview->customUser = ac.s;
     Point off = WindowDragOffset(cx);
     return preview->Fixed()
         ->Left(cx->win->mouseX - off.x)
@@ -43897,7 +44432,7 @@ bool DockNodeLocked(const DockState* s, int node) {
         return true;
     }
 
-    return s->nodes[node].parent < 0 && DockFloatOfNode(s, node) < 0;
+    return false;
 }
 
 bool DockIsLastPanel(const DockState* s, int node) {
@@ -44244,8 +44779,12 @@ void DockTrackDropZone(DockState* self, Ctx* cx, float x, float y,
 
     if (self->dropNode != found && found >= 0 && cx->win) {
         Point off = WindowDragOffset(cx);
-        self->dropFrom = {cx->win->mouseX - off.x, cx->win->mouseY - off.y,
-                          kDockDragPreviewW, kDockDragPreviewH};
+        float w =
+            self->previewSize.w > 0 ? self->previewSize.w : kDockDragPreviewW;
+        float h =
+            self->previewSize.h > 0 ? self->previewSize.h : kDockDragPreviewH;
+        self->dropFrom = {cx->win->mouseX - off.x, cx->win->mouseY - off.y, w,
+                          h};
         self->dropFromPending = true;
     }
     self->dropNode = found;
@@ -48389,12 +48928,32 @@ Str TextNoLineBreaks(Arena* a, Str text) {
     return out ? Str(out, len(text)) : text;
 }
 
-double TabNextStop(double x, float stop) {
+static double TabSnapped(double x) {
 
     double snap = std::min(0.5, std::max(0.01, x * 1e-4));
-    double q = (x + snap) / (double)stop;
-    double whole = q <= 0 ? 0 : (double)(int64_t)q;
-    return (double)stop * (whole + 1.0);
+    return x + snap;
+}
+
+double TabNextStop(double x, float stop) {
+    double q = TabSnapped(x) / (double)stop;
+    return (double)stop * (floor(q) + 1.0);
+}
+
+bool TabCertainStop(double x, double error, float stop, double* end) {
+    if (stop <= 0) {
+        return false;
+    }
+    double start = TabSnapped(x);
+    double next = (double)stop * (floor(start / (double)stop) + 1.0);
+
+    error *= 1.0 + 1e-4;
+    if (start - error >= next - (double)stop && start + error < next) {
+        if (end) {
+            *end = next;
+        }
+        return true;
+    }
+    return false;
 }
 
 float TabExpandedWidth(Str text, float stop,
@@ -55295,18 +55854,237 @@ bool InputExposesFullAccessibilityText(const InputState* state) {
                      len(state->text) <= kFullAccessibilityTextLimit);
 }
 
+struct InputA11yHidden {
+    int start = 0;
+    int end = 0;
+    int visible = 0;
+};
+
+static void InputA11yHiddenBytes(const InputState* state, const FoldRange& fold,
+                                 int* start, int* end) {
+    int first = fold.startLine + 1;
+    *start = InputLineStartOffset(state, first);
+    *end = InputLineStartOffset(state, fold.endLine);
+}
+
+static void InputA11yCollectHidden(const InputState* state,
+                                   Vec<InputA11yHidden>* hidden) {
+    if (!state || !hidden) {
+        return;
+    }
+    int skipped = 0;
+    for (const FoldRange& fold : state->folds.folded) {
+        int start = 0;
+        int end = 0;
+        InputA11yHiddenBytes(state, fold, &start, &end);
+        if (start >= end) {
+            continue;
+        }
+
+        if (len(*hidden) > 0 && start <= (*hidden)[len(*hidden) - 1].end) {
+            InputA11yHidden& last = (*hidden)[len(*hidden) - 1];
+            if (end > last.end) {
+                skipped += end - last.end;
+                last.end = end;
+            }
+        } else {
+            InputA11yHidden span;
+            span.start = start;
+            span.end = end;
+            span.visible = start - skipped;
+            VecAppend(*hidden, span);
+            skipped += end - start;
+        }
+    }
+}
+
+static int InputA11yPartitionStart(const Vec<InputA11yHidden>& hidden,
+                                   int offset) {
+    int lo = 0;
+    int hi = len(hidden);
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (hidden[mid].start <= offset) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+static int InputA11yPartitionVisible(const Vec<InputA11yHidden>& hidden,
+                                     int offset) {
+    int lo = 0;
+    int hi = len(hidden);
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (hidden[mid].visible <= offset) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+bool InputAccessibilityHidesBytes(const InputState* state) {
+    if (!state) {
+        return false;
+    }
+    for (const FoldRange& fold : state->folds.folded) {
+        int start = 0;
+        int end = 0;
+        InputA11yHiddenBytes(state, fold, &start, &end);
+        if (start < end) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int InputAccessibilityVisibleOffset(const InputState* state, int offset) {
+    Vec<InputA11yHidden> hidden;
+    InputA11yCollectHidden(state, &hidden);
+    int ix = InputA11yPartitionStart(hidden, offset);
+    if (ix == 0) {
+        return offset;
+    }
+    const InputA11yHidden& last = hidden[ix - 1];
+    if (offset < last.end) {
+        Str text = InputValue(state);
+        int header = TextPreviousGraphemeBoundary(text, last.start);
+        return last.visible - (last.start - header);
+    }
+    return last.visible + (offset - last.end);
+}
+
+int InputAccessibilityBufferOffset(const InputState* state, int offset) {
+    Vec<InputA11yHidden> hidden;
+    InputA11yCollectHidden(state, &hidden);
+    int ix = InputA11yPartitionVisible(hidden, offset);
+    if (ix == 0) {
+        return offset;
+    }
+    const InputA11yHidden& last = hidden[ix - 1];
+    return last.end + (offset - last.visible);
+}
+
+Str InputAccessibilityVisibleSlice(Arena* a, const InputState* state, int start,
+                                   int end) {
+    if (!state || end < start) {
+        return {};
+    }
+    Str text = InputValue(state);
+    Vec<InputA11yHidden> hidden;
+    InputA11yCollectHidden(state, &hidden);
+    if (len(hidden) == 0) {
+        if (start < 0) {
+            start = 0;
+        }
+        if (end > len(text)) {
+            end = len(text);
+        }
+        if (end <= start || !text.s) {
+            return {};
+        }
+        return Str(text.s + start, end - start);
+    }
+    int at = InputAccessibilityBufferOffset(state, start);
+    StrBuilder out(a);
+    int ix = InputA11yPartitionVisible(hidden, start);
+    for (int i = ix; i < len(hidden); i++) {
+        const InputA11yHidden& span = hidden[i];
+        if (span.visible >= end) {
+            break;
+        }
+        if (span.start > at && text.s) {
+            out.Append(Str(text.s + at, span.start - at));
+        }
+        at = span.end;
+    }
+    int stop = at + (end - start - len(out));
+    if (stop > at && text.s) {
+        if (stop > len(text)) {
+            stop = len(text);
+        }
+        out.Append(Str(text.s + at, stop - at));
+    }
+    return out.TakeStr();
+}
+
+uint64_t InputAccessibilityFoldKey(const InputState* state) {
+    uint64_t key = 0;
+    if (!state) {
+        return key;
+    }
+    for (const FoldRange& fold : state->folds.folded) {
+        key = Fnv1a64(key, &fold.startLine, sizeof(fold.startLine));
+        key = Fnv1a64(key, &fold.endLine, sizeof(fold.endLine));
+    }
+    return key;
+}
+
+bool InputAllowsAccessibilitySetValue(const InputState* state) {
+    return state && InputIsEditable(state) &&
+           InputExposesFullAccessibilityText(state) &&
+           !InputAccessibilityHidesBytes(state);
+}
+
 bool InputAccessibilitySetValue(InputState* state, App* app, Window* win,
                                 const Str* value) {
-    if (!state || !value || !InputIsEditable(state) ||
-        !InputExposesFullAccessibilityText(state)) {
+
+    if (!state || !value || !InputAllowsAccessibilitySetValue(state)) {
         return false;
     }
     InputReplaceAll(state, app, win, *value);
     return true;
 }
 
+static int AccessibilityGraphemeOffset(Str text, int offset) {
+    int previous = TextPreviousGraphemeBoundary(text, offset);
+    if (TextNextGraphemeBoundary(text, previous) == offset) {
+        return offset;
+    }
+    return previous;
+}
+
+bool InputAccessibilitySetTextSelection(InputState* state, App* app,
+                                        Window* win, int givenStart,
+                                        int givenEnd, uint64_t givenRevision,
+                                        uint64_t givenFoldKey, int anchor,
+                                        int focus) {
+    if (!state || !app || !win) {
+        return false;
+    }
+
+    if (state->docVersion != givenRevision || state->masked ||
+        InputIsComposing(state) ||
+        InputAccessibilityFoldKey(state) != givenFoldKey) {
+        return false;
+    }
+    Str text = InputValue(state);
+    int visibleLen = InputAccessibilityVisibleOffset(state, len(text));
+    if (givenStart < 0 || givenEnd < givenStart || givenEnd > visibleLen ||
+        anchor < givenStart || anchor > givenEnd || focus < givenStart ||
+        focus > givenEnd) {
+        return false;
+    }
+    anchor = InputAccessibilityBufferOffset(state, anchor);
+    focus = InputAccessibilityBufferOffset(state, focus);
+
+    anchor = AccessibilityGraphemeOffset(text, anchor);
+    focus = AccessibilityGraphemeOffset(text, focus);
+    int start = std::min(anchor, focus);
+    int end = std::max(anchor, focus);
+    InputSetSelectedRangeWithDirection(state, app, win, start, end,
+                                       focus < anchor);
+    InputScrollToCursor(state, InputMoveDir::None);
+    return true;
+}
+
 static void ApplyEditorAccessibility(El* el, const InputState* state,
-                                     bool masked, Str value) {
+                                     bool masked, Str value, Arena* a) {
     if (!el || !state || !state->accessibilitySet) {
         return;
     }
@@ -55326,7 +56104,14 @@ static void ApplyEditorAccessibility(El* el, const InputState* state,
     if (state->accessibilityHasExpanded) {
         el->AriaExpanded(state->accessibilityExpanded);
     }
-    if (state->accessibilityValueExposed && !masked) {
+
+    if (state->accessibilityHasRole && state->accessibilityValueExposed &&
+        !masked) {
+        if (InputAccessibilityHidesBytes(state)) {
+            int visible =
+                InputAccessibilityVisibleOffset(state, len(InputValue(state)));
+            value = InputAccessibilityVisibleSlice(a, state, 0, visible);
+        }
         el->AriaValue(value.s ? value : StrL(""));
     }
     if (state->disabled) {
@@ -55469,6 +56254,11 @@ static double EditorYWithoutCompletion(const InputState* s, double y,
 static double InputClampVerticalScrollOffsetF64(double scroll,
                                                 double scrollHeight,
                                                 float viewportH);
+static double InputRevealRowF64(double scrollY, double rowTop, float lineH,
+                                float viewH, float edge);
+static float InputLayoutCursorEdge(const InputState* s, float lineH,
+                                   float viewH);
+static bool InputRangeIsWholeText(const InputState* s);
 static bool InputApplyScrollOffset(InputState* s, App* app, Window* win,
                                    float wantX, double wantY);
 
@@ -55756,10 +56546,14 @@ struct WrapMeasure {
     Vec<WrapBoundary> boundaries;
     WrapMonoFont* mono = nullptr;
     bool checkedMono = false;
-    uint8_t asciiTabsCheck = 0;
     Str numericPrefix;
     float numericPrefixWidth = 0;
     int numericDigits = 0;
+
+    float (*shapedFn)(void* user, Str text) = nullptr;
+    int (*startsFn)(void* user, Str text, float* starts, int cap) = nullptr;
+    void* shapedUser = nullptr;
+    int uncertainTabs = 0;
 };
 
 static bool WrapAdvance(const WrapMeasure* wm, Str bytes, float* out) {
@@ -55826,8 +56620,12 @@ static float WrapCharWidthOf(void* user, uint32_t c) {
     int n = Utf8Encode(buf, c);
     float w = 0;
     if (!WrapAdvance(wm, Str(buf, n), &w)) {
+        if (wm->shapedFn) {
+            w = wm->shapedFn(wm->shapedUser, Str(buf, n));
+        } else {
 
-        return m->fontSize * 0.6f;
+            return m->fontSize * 0.6f;
+        }
     }
     if (c < 128) {
         m->asciiWidths[c] = w;
@@ -55930,6 +56728,8 @@ static void WidthCacheDrop(InputWrapMap* map) {
     WidthCacheFree(map->widths);
     map->widths = nullptr;
 }
+
+static void WrapChecksDrop(InputWrapMap* map);
 
 static int WidthCacheLookup(WidthCache* cache, Str text, uint32_t hash,
                             int* tomb) {
@@ -56058,6 +56858,9 @@ static float WrapShapedWidth(void* user, Str text) {
     WrapMeasure* wm = (WrapMeasure*)user;
     if (len(text) <= 0) {
         return 0;
+    }
+    if (wm->shapedFn) {
+        return wm->shapedFn(wm->shapedUser, text);
     }
     float cached = 0;
     if (wm->map && WidthCacheGet(wm->map->widths, text, &cached)) {
@@ -56363,6 +57166,220 @@ bool InputWrapAdditiveCharacter(uint32_t c) {
 
 static bool WrapWidthsAgree(double a, double b) {
     return fabs(a - b) <= std::max(0.01, fabs(b) * 1e-5);
+}
+
+static constexpr int kWrapMaxCheckedTexts = 1 << 20;
+static constexpr int kWrapMaxWholeLineBytes = 1024;
+static constexpr int kWrapMaxPieceBytes = 384;
+static constexpr int kWrapMinPieceBytes = 128;
+static constexpr uint64_t kWrapPieceChars = 128;
+static constexpr int kWrapTabCheckBytes = 16;
+static constexpr float kWrapLineTolerance = 0.01f;
+static constexpr float kWrapLineToleranceRatio = 1e-5f;
+
+struct WrapTextCheckSlot {
+    uint64_t key;
+    float difference;
+    uint8_t state;
+};
+
+struct WrapTextChecks {
+    Vec<WrapTextCheckSlot> slots;
+    int live = 0;
+};
+
+static void WrapChecksDrop(InputWrapMap* map) {
+    if (!map) {
+        return;
+    }
+    delete map->wrapChecks;
+    map->wrapChecks = nullptr;
+    map->wrapTabsMatch = false;
+    map->asciiTabsCheck = 0;
+}
+
+static uint64_t WrapTextCheckKey(Str text, bool wholeLine) {
+    uint64_t hash = Fnv1a64(kFnv1aBasis64, text.s, (size_t)len(text));
+    hash = Fnv1a64(hash, &wholeLine, 1);
+    return hash ? hash : 1;
+}
+
+static WrapTextCheckSlot* WrapTextCheckFind(WrapTextChecks* checks,
+                                            uint64_t key) {
+    int cap = len(checks->slots);
+    if (cap == 0) {
+        return nullptr;
+    }
+    for (uint64_t at = key;; at++) {
+        WrapTextCheckSlot* slot = &checks
+                                       ->slots[(int)(at & (uint64_t)(cap - 1))];
+        if (slot->state == 0 || slot->key == key) {
+            return slot;
+        }
+    }
+}
+
+static void WrapTextCheckGrow(WrapTextChecks* checks) {
+    int cap = len(checks->slots);
+    Vec<WrapTextCheckSlot> old;
+    for (const WrapTextCheckSlot& slot : checks->slots) {
+        VecAppend(old, slot);
+    }
+    VecClear(checks->slots);
+    int next = cap > 0 ? cap * 2 : 256;
+    VecResize(checks->slots, next);
+    memset(checks->slots.els, 0, sizeof(WrapTextCheckSlot) * (size_t)next);
+    checks->live = 0;
+    for (const WrapTextCheckSlot& slot : old) {
+        if (slot.state) {
+            *WrapTextCheckFind(checks, slot.key) = slot;
+            checks->live++;
+        }
+    }
+}
+
+static int WrapTextCheckResult(WrapTextChecks* checks, uint64_t key,
+                               float* difference) {
+    if (!checks) {
+        return 0;
+    }
+    WrapTextCheckSlot* slot = WrapTextCheckFind(checks, key);
+    if (!slot || slot->state == 0 || slot->key != key) {
+        return 0;
+    }
+    if (difference) {
+        *difference = slot->difference;
+    }
+    return slot->state;
+}
+
+static void WrapTextCheckRecord(InputWrapMap* map, uint64_t key, bool passed,
+                                float difference) {
+    if (!map) {
+        return;
+    }
+    if (!map->wrapChecks) {
+        map->wrapChecks = new WrapTextChecks;
+    }
+    WrapTextChecks* checks = map->wrapChecks;
+    if (checks->live >= kWrapMaxCheckedTexts) {
+        VecClear(checks->slots);
+        checks->live = 0;
+    }
+    if ((checks->live + 1) * 2 > len(checks->slots)) {
+        WrapTextCheckGrow(checks);
+    }
+    WrapTextCheckSlot* slot = WrapTextCheckFind(checks, key);
+    if (slot->state == 0) {
+        checks->live++;
+    }
+    slot->key = key;
+    slot->difference = difference;
+    slot->state = passed ? 1 : 2;
+}
+
+static bool WrapMatchingDifference(float summed, float actual,
+                                   float* difference) {
+    float d = fabsf(summed - actual);
+    if (d <= std::max(kWrapLineTolerance, actual * kWrapLineToleranceRatio)) {
+        if (difference) {
+            *difference = d;
+        }
+        return true;
+    }
+    return false;
+}
+
+static int WrapFloorChar(Str text, int at) {
+    if (at <= 0) {
+        return 0;
+    }
+    if (at >= len(text)) {
+        return len(text);
+    }
+    while (at > 0 && !Utf8IsCharBoundary(text, at)) {
+        at--;
+    }
+    return at;
+}
+
+static int WrapPieceEnd(Str line, int start) {
+    int n = len(line);
+    if (n <= kWrapMaxPieceBytes) {
+        return n;
+    }
+    int rest = n - start;
+    int skip = std::min(kWrapMinPieceBytes - 64, rest);
+    while (skip > 0 && !Utf8IsCharBoundary(line, start + skip)) {
+        skip--;
+    }
+    uint64_t hash = 0;
+    for (int at = start + skip; at < n;) {
+        uint32_t c = 0;
+        int size = Utf8At(line, at, &c);
+        if (size <= 0) {
+            size = 1;
+        }
+        int end = at + size - start;
+        if (end > kWrapMaxPieceBytes) {
+            int cut = at;
+            int tab = -1;
+            for (int i = start; i < cut; i++) {
+                if (line.s[i] == '\t') {
+                    tab = i;
+                }
+            }
+            if (tab >= start + kWrapMinPieceBytes) {
+                return tab + 1;
+            }
+            return cut;
+        }
+        hash = (hash << 4) + (uint64_t)c * 0x9E3779B97F4A7C15ull;
+        if (end >= kWrapMinPieceBytes && (hash >> (64 - 7)) == 0 &&
+            kWrapPieceChars == 128) {
+            int limit = std::min(n, start + kWrapMaxPieceBytes);
+            for (int i = at + size - 1; i < limit; i++) {
+                if (line.s[i] == '\t') {
+                    return i + 1;
+                }
+            }
+            return at + size;
+        }
+        at += size;
+    }
+    return n;
+}
+
+static int WrapPieceOverlap(Str line, int end) {
+    if (end <= 0 || end >= len(line) || line.s[end - 1] == '\t') {
+        return 0;
+    }
+    uint32_t c = 0;
+    int size = Utf8At(line, end, &c);
+    return size > 0 ? size : 1;
+}
+
+int InputWrapPieces(Str line, int* starts, int* ends, int cap) {
+    int n = 0;
+    int start = 0;
+    while (start < len(line)) {
+        int end = WrapPieceEnd(line, start);
+        int pieceEnd = end + WrapPieceOverlap(line, end);
+        if (n < cap) {
+            if (starts) {
+                starts[n] = start;
+            }
+            if (ends) {
+                ends[n] = pieceEnd;
+            }
+        }
+        n++;
+        if (end <= start) {
+            break;
+        }
+        start = end;
+    }
+    return cap > 0 && n > cap ? 0 : n;
 }
 
 static constexpr int kInputWindowMinBytes = 2048;
@@ -56769,15 +57786,14 @@ struct WrapPrefixLine {
     WrapMeasure* measure;
     Str line;
     float stop;
+    float difference = 0;
+    float available = 0;
 };
 
-static float WrapPrefixWidth(void* user, Str text) {
-    const auto& line = *(const WrapPrefixLine*)user;
+static double WrapPrefixSum(const WrapPrefixLine& line, int start, int end,
+                            bool certain, double* least) {
     const Vec<double>& prefix = line.measure->prefix;
     const Vec<int>& tabs = line.measure->tabs;
-    int start = (int)(text.s - line.line.s);
-    int end = start + len(text);
-    if (len(tabs) == 0) return (float)(prefix[end] - prefix[start]);
     int lo = 0, hi = len(tabs);
     while (lo < hi) {
         int mid = lo + (hi - lo) / 2;
@@ -56787,12 +57803,296 @@ static float WrapPrefixWidth(void* user, Str text) {
             hi = mid;
     }
     double x = 0;
+    int pos = start;
     for (int i = lo; i < len(tabs) && tabs[i] < end; i++) {
         int at = tabs[i];
-        x = TabNextStop(x + prefix[at] - prefix[start], line.stop);
-        start = at + 1;
+        double width = prefix[at] - prefix[pos];
+        x += width;
+        if (certain) {
+            int bytes = at - pos;
+            double pieces = (double)(bytes / kWrapMinPieceBytes + 2);
+            double error = pieces * (double)line.difference +
+                           width * (double)kWrapLineToleranceRatio +
+                           (double)bytes * x * (double)FLT_EPSILON;
+            double next = 0;
+            if (!TabCertainStop(x, error, line.stop, &next)) {
+                if (least) {
+                    *least = x - error;
+                }
+                return -1;
+            }
+            x = next;
+        } else {
+            x = TabNextStop(x, line.stop);
+        }
+        pos = at + 1;
     }
-    return (float)(x + prefix[end] - prefix[start]);
+    return x + (prefix[end] - prefix[pos]);
+}
+
+static float WrapPrefixWidth(void* user, Str text) {
+    const auto& line = *(const WrapPrefixLine*)user;
+    int start = (int)(text.s - line.line.s);
+    int end = start + len(text);
+    return (float)WrapPrefixSum(line, start, end, false, nullptr);
+}
+
+static float WrapPrefixWidthWithoutTabs(const WrapPrefixLine& line) {
+    const Vec<double>& prefix = line.measure->prefix;
+    return len(prefix) ? (float)prefix[len(prefix) - 1] : 0;
+}
+
+static float WrapPrefixWidthInRow(void* user, Str text) {
+    auto& line = *(WrapPrefixLine*)user;
+    int start = (int)(text.s - line.line.s);
+    int end = start + len(text);
+    double least = 0;
+    double x = WrapPrefixSum(line, start, end, true, &least);
+    if (x >= 0) {
+        return (float)x;
+    }
+    if ((float)least > line.available) {
+        return (float)least;
+    }
+    if (line.measure) {
+        line.measure->uncertainTabs++;
+    }
+    return WrapShapedWidth(line.measure, text);
+}
+
+static bool WrapGlyphStarts(WrapMeasure* wm, Str text, Vec<float>* starts) {
+    VecClear(*starts);
+    if (wm->startsFn) {
+        float buf[4096];
+        int n = wm->startsFn(wm->shapedUser, text, buf, 4096);
+        if (n <= 0) {
+            return false;
+        }
+        for (int i = 0; i < n; i++) {
+            VecAppend(*starts, buf[i]);
+        }
+        return true;
+    }
+    if (!wm->ctx || len(text) <= 0) {
+        return false;
+    }
+    Size extent;
+    TextLayout* layout = TextLayoutNew(wm->ctx, text, wm->map->fontSize, 0,
+                                       false, wm->map->fontWord, 0, &extent);
+    Vec<TextGlyphBox> boxes;
+    int n = TextGlyphBoxes(layout, text, &boxes);
+    float width = layout ? TextLayoutSize(layout).w : 0;
+    if (layout) {
+        TextLayoutRelease(layout);
+    }
+    int chars = 0;
+    for (int at = 0; at < len(text);) {
+        uint32_t c = 0;
+        int size = Utf8At(text, at, &c);
+        at += size > 0 ? size : 1;
+        chars++;
+    }
+    if (n != chars) {
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        if (i > 0 && boxes[i].left < boxes[i - 1].left) {
+            return false;
+        }
+        VecAppend(*starts, boxes[i].left);
+    }
+    VecAppend(*starts, width);
+    return true;
+}
+
+static bool WrapRangeDifference(WrapPrefixLine* line, int start, int end,
+                                float* difference) {
+    float summed =
+        WrapPrefixWidth(line, Str(line->line.s + start, end - start));
+    float shaped = WrapWholeLineWidth(
+        line->measure, Str(line->line.s + start, end - start), false);
+
+    for (int i = start; i < end; i++) {
+        if (line->line.s[i] == '\t') {
+            shaped = WrapShapedWidth(line->measure,
+                                     Str(line->line.s + start, end - start));
+            break;
+        }
+    }
+    return WrapMatchingDifference(summed, shaped, difference);
+}
+
+static bool WrapPieceDifference(WrapPrefixLine* line, int start, int end,
+                                Vec<Str>* knownText, Vec<float>* knownDiff,
+                                float* difference);
+
+static bool WrapLineDifference(WrapPrefixLine* line, float* difference) {
+    WrapMeasure* wm = line->measure;
+    InputWrapMap* map = wm->map;
+    uint64_t key = WrapTextCheckKey(line->line, true);
+    float cached = 0;
+    int known = map ? WrapTextCheckResult(map->wrapChecks, key, &cached) : 0;
+    if (known) {
+        if (difference) {
+            *difference = cached;
+        }
+        return known == 1;
+    }
+    bool compareWhole = len(line->line) <= kWrapMaxWholeLineBytes;
+    bool comparePieces = len(line->line) > kWrapMaxPieceBytes &&
+                         (!compareWhole || len(wm->tabs) == 0);
+    bool passed = false;
+    float largest = 0;
+    if (compareWhole) {
+        passed = WrapRangeDifference(line, 0, len(line->line), &largest);
+    }
+    if (!passed && comparePieces) {
+        Vec<Str> knownText;
+        Vec<float> knownDiff;
+        passed = true;
+        largest = 0;
+        int start = 0;
+        while (start < len(line->line)) {
+            int end = WrapPieceEnd(line->line, start);
+            int pieceEnd = end + WrapPieceOverlap(line->line, end);
+            uint64_t pieceKey = WrapTextCheckKey(
+                Str(line->line.s + start, pieceEnd - start), false);
+            float pieceDiff = 0;
+            int pieceKnown =
+                map ? WrapTextCheckResult(map->wrapChecks, pieceKey, &pieceDiff)
+                    : 0;
+            bool piecePassed = pieceKnown == 1;
+            if (!pieceKnown) {
+                piecePassed = WrapPieceDifference(
+                    line, start, pieceEnd, &knownText, &knownDiff, &pieceDiff);
+                WrapTextCheckRecord(map, pieceKey, piecePassed, pieceDiff);
+            } else if (pieceKnown == 2) {
+                piecePassed = false;
+            }
+            if (!piecePassed) {
+                passed = false;
+                break;
+            }
+            largest = std::max(largest, pieceDiff);
+            start = end;
+        }
+    }
+    WrapTextCheckRecord(map, key, passed, largest);
+    if (difference) {
+        *difference = largest;
+    }
+    return passed;
+}
+
+static int WrapFindKnown(const Vec<Str>& known, Str text) {
+    for (int i = 0; i < len(known); i++) {
+        if (StrEq(known[i], text)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static bool WrapPieceDifference(WrapPrefixLine* line, int start, int end,
+                                Vec<Str>* knownText, Vec<float>* knownDiff,
+                                float* difference) {
+    Str text(line->line.s + start, end - start);
+    int tab = -1;
+    for (int i = 0; i < len(text); i++) {
+        if (text.s[i] == '\t') {
+            tab = i;
+            break;
+        }
+    }
+    if (tab < 0) {
+        return WrapRangeDifference(line, start, end, difference);
+    }
+    InputWrapMap* map = line->measure->map;
+    if (map && !map->wrapTabsMatch) {
+        int from = WrapFloorChar(text, std::max(0, tab - kWrapTabCheckBytes));
+        int to =
+            WrapFloorChar(text, std::min(len(text), tab + kWrapTabCheckBytes));
+        for (int i = to - 1; i >= 0; i--) {
+            if (text.s[i] == '\t') {
+                to = i + 1;
+                break;
+            }
+        }
+        float ignored = 0;
+        map->wrapTabsMatch =
+            WrapRangeDifference(line, start + from, start + to, &ignored);
+        if (!map->wrapTabsMatch) {
+            return false;
+        }
+    }
+    float largest = 0;
+    Vec<int> runStarts;
+    Vec<int> runEnds;
+    int run = start;
+    for (int i = start; i <= end; i++) {
+        if (i == end || line->line.s[i] == '\t') {
+            Str piece(line->line.s + run, i - run);
+            if (!WrapPrintableAscii(piece) && len(piece) > 0) {
+                int at = WrapFindKnown(*knownText, piece);
+                if (at >= 0) {
+                    largest = std::max(largest, (*knownDiff)[at]);
+                } else {
+                    VecAppend(runStarts, run);
+                    VecAppend(runEnds, i);
+                }
+            }
+            run = i + 1;
+        }
+    }
+    Vec<float> starts;
+    bool batched = false;
+    if (len(runStarts) > 1) {
+        StrBuilder joined;
+        for (int i = 0; i < len(runStarts); i++) {
+            if (i > 0) {
+                joined.AppendChar(' ');
+            }
+            joined.Append(
+                Str(line->line.s + runStarts[i], runEnds[i] - runStarts[i]));
+        }
+        batched = WrapGlyphStarts(line->measure, Str(joined.els, len(joined)),
+                                  &starts);
+    }
+    int first = 0;
+    for (int i = 0; i < len(runStarts); i++) {
+        Str piece(line->line.s + runStarts[i], runEnds[i] - runStarts[i]);
+        float d = 0;
+        bool ok = false;
+        if (batched) {
+            int chars = 0;
+            for (int at = 0; at < len(piece);) {
+                uint32_t c = 0;
+                int size = Utf8At(piece, at, &c);
+                at += size > 0 ? size : 1;
+                chars++;
+            }
+            int last = first + chars;
+            if (last < len(starts)) {
+                float actual = starts[last] - starts[first];
+                float summed = (float)(line->measure->prefix[runEnds[i]] -
+                                       line->measure->prefix[runStarts[i]]);
+                ok = WrapMatchingDifference(summed, actual, &d);
+            }
+            first = last + 1;
+        } else {
+            ok = WrapRangeDifference(line, runStarts[i], runEnds[i], &d);
+        }
+        if (!ok) {
+            return false;
+        }
+        VecAppend(*knownText, piece);
+        VecAppend(*knownDiff, d);
+        largest = std::max(largest, d);
+    }
+    if (difference) {
+        *difference = largest;
+    }
+    return true;
 }
 
 static bool BuildWrapPrefix(WrapPrefixLine* line) {
@@ -56821,13 +58121,208 @@ static bool BuildWrapPrefix(WrapPrefixLine* line) {
         wm->prefix[at] = total;
     }
 
-    if (!wm->ctx) return true;
-    if (asciiAndTabs && wm->asciiTabsCheck > 0) return wm->asciiTabsCheck == 1;
-    bool valid =
-        WrapWidthsAgree(WrapPrefixWidth(line, line->line),
-                        WrapWholeLineWidth(wm, line->line, len(wm->tabs) > 0));
-    if (asciiAndTabs) wm->asciiTabsCheck = valid ? 1 : 2;
+    if (!wm->ctx && !wm->shapedFn) return true;
+    InputWrapMap* map = wm->map;
+    if (asciiAndTabs && map && map->asciiTabsCheck > 0) {
+        return map->asciiTabsCheck == 1;
+    }
+    float difference = 0;
+    bool valid = false;
+    if (asciiAndTabs) {
+        valid = true;
+        int start = 0;
+        while (start < len(line->line) && valid) {
+            int end = WrapPieceEnd(line->line, start);
+            int pieceEnd = end + WrapPieceOverlap(line->line, end);
+            float summed = WrapPrefixWidth(
+                line, Str(line->line.s + start, pieceEnd - start));
+            float shaped = WrapShapedWidth(
+                wm, Str(line->line.s + start, pieceEnd - start));
+            valid = WrapMatchingDifference(summed, shaped, nullptr);
+            start = end;
+        }
+        if (map) {
+            map->asciiTabsCheck = valid ? 1 : 2;
+        }
+        line->difference = 0;
+        return valid;
+    }
+    valid = WrapLineDifference(line, &difference);
+    if (valid) {
+        line->difference = difference;
+    }
     return valid;
+}
+
+static bool WrapTestMeasure(InputWrapMap* map, WrapMeasure* wm, Str text,
+                            float tabStop, float (*shaped)(void* user, Str),
+                            int (*glyphStarts)(void* user, Str, float*, int),
+                            void* user, WrapPrefixLine* line) {
+    if (!map || !shaped || len(text) <= 0) {
+        return false;
+    }
+    if (map->fontSize == 0) {
+        map->fontSize = 1;
+    }
+    wm->map = map;
+    wm->shapedFn = shaped;
+    wm->startsFn = glyphStarts;
+    wm->shapedUser = user;
+    *line = {wm, text, tabStop};
+    return BuildWrapPrefix(line);
+}
+
+bool InputWrapLineSumsMatchOn(InputWrapMap* map, Str text, float tabStop,
+                              float (*shaped)(void* user, Str text),
+                              int (*glyphStarts)(void* user, Str text,
+                                                 float* starts, int cap),
+                              void* user) {
+    InputWrapMap local;
+    bool owned = !map;
+    if (owned) {
+        map = &local;
+    }
+    WrapMeasure wm;
+    WrapPrefixLine line;
+    bool valid = WrapTestMeasure(map, &wm, text, tabStop, shaped, glyphStarts,
+                                 user, &line);
+    if (owned) {
+        WrapChecksDrop(map);
+    }
+    return valid;
+}
+
+bool InputWrapLineSumsMatch(Str text, float tabStop,
+                            float (*shaped)(void* user, Str text),
+                            int (*glyphStarts)(void* user, Str text,
+                                               float* starts, int cap),
+                            void* user) {
+    return InputWrapLineSumsMatchOn(nullptr, text, tabStop, shaped, glyphStarts,
+                                    user);
+}
+
+void InputWrapMapDropChecks(InputWrapMap* map) {
+    WrapChecksDrop(map);
+}
+
+void InputWrapMapKeepWholeLine(InputWrapMap* map, Str line) {
+    if (!map || !map->wrapChecks) {
+        return;
+    }
+    uint64_t key = WrapTextCheckKey(line, true);
+    WrapTextChecks* checks = map->wrapChecks;
+    WrapTextCheckSlot keep = {};
+    WrapTextCheckSlot* slot = WrapTextCheckFind(checks, key);
+    if (slot && slot->state && slot->key == key) {
+        keep = *slot;
+    }
+    if (len(checks->slots) > 0) {
+        memset(checks->slots.els, 0,
+               sizeof(WrapTextCheckSlot) * (size_t)len(checks->slots));
+    }
+    checks->live = 0;
+    if (keep.state) {
+        if ((checks->live + 1) * 2 > len(checks->slots)) {
+            WrapTextCheckGrow(checks);
+        }
+        WrapTextCheckSlot* again = WrapTextCheckFind(checks, key);
+        if (again) {
+            *again = keep;
+            checks->live = 1;
+        }
+    }
+}
+
+int InputWrapSummedRows(
+    InputWrapMap* map, Str text, float tabStop, float width,
+    WrappingIndent indent, float (*shaped)(void* user, Str text),
+    int (*glyphStarts)(void* user, Str text, float* starts, int cap),
+    void* user, int* rowStarts, int cap, int* uncertainTabs) {
+    InputWrapMap local;
+    bool owned = !map;
+    if (owned) {
+        map = &local;
+    }
+    WrapMeasure wm;
+    WrapPrefixLine line;
+    int rows = 0;
+    if (WrapTestMeasure(map, &wm, text, tabStop, shaped, glyphStarts, user,
+                        &line)) {
+        line.available = width;
+        wm.uncertainTabs = 0;
+        Vec<WrapBoundary> breaks;
+        WidthRange valid;
+        MeasuredWrap(text, width, indent, &WrapPrefixWidthInRow, &line, &breaks,
+                     &valid, &wm.scratch, true);
+        rows = len(breaks) + 1;
+        if (rowStarts && cap > 0) {
+            rowStarts[0] = 0;
+            int n = std::min(len(breaks), cap - 1);
+            for (int i = 0; i < n; i++) {
+                rowStarts[i + 1] = breaks[i].ix;
+            }
+        }
+        if (uncertainTabs) {
+            *uncertainTabs = wm.uncertainTabs;
+        }
+    } else {
+        rows = -1;
+    }
+    if (owned) {
+        WrapChecksDrop(map);
+    }
+    return rows;
+}
+
+bool InputWrapRowSliceWidth(InputWrapMap* map, Str text, float tabStop,
+                            int start, int end, float available,
+                            float (*shaped)(void* user, Str text),
+                            int (*glyphStarts)(void* user, Str text,
+                                               float* starts, int cap),
+                            void* user, float* width) {
+    InputWrapMap local;
+    bool owned = !map;
+    if (owned) {
+        map = &local;
+    }
+    WrapMeasure wm;
+    WrapPrefixLine line;
+    bool ok = false;
+    if (WrapTestMeasure(map, &wm, text, tabStop, shaped, glyphStarts, user,
+                        &line) &&
+        start >= 0 && end >= start && end <= len(text)) {
+        line.available = available;
+        wm.uncertainTabs = 0;
+        float w = WrapPrefixWidthInRow(&line, Str(text.s + start, end - start));
+        if (width) {
+            *width = w;
+        }
+        ok = wm.uncertainTabs == 0;
+    }
+    if (owned) {
+        WrapChecksDrop(map);
+    }
+    return ok;
+}
+
+int InputWrapShapedRows(Str text, float width, WrappingIndent indent,
+                        float (*shaped)(void* user, Str text), void* user,
+                        int* rowStarts, int cap) {
+    if (!shaped || len(text) <= 0) {
+        return 0;
+    }
+    Vec<WrapBoundary> breaks;
+    WidthRange valid;
+    MeasuredWrap(text, width, indent, shaped, user, &breaks, &valid, nullptr,
+                 false);
+    if (rowStarts && cap > 0) {
+        rowStarts[0] = 0;
+        int n = std::min(len(breaks), cap - 1);
+        for (int i = 0; i < n; i++) {
+            rowStarts[i + 1] = breaks[i].ix;
+        }
+    }
+    return len(breaks) + 1;
 }
 
 struct TabShown {
@@ -57028,20 +58523,31 @@ static void WrapLineFragments(void* user, Str slice, int base,
         }
         WrapPrefixLine prefix = {wm, slice,
                                  wm->map->spaceWidth * wm->map->tabSize};
+        prefix.available = u->width;
         WrapMeasureFn measure = &WrapShapedWidth;
         void* data = wm;
         WrapMonoFont* mono = WrapMonospaceFont(wm);
+        bool summed = false;
         if (mono && WrapPrintableAscii(slice)) {
             measure = &WrapAsciiWidth;
         } else if ((mono || !wm->ctx) && BuildWrapPrefix(&prefix)) {
-            measure = &WrapPrefixWidth;
+            measure = &WrapPrefixWidthInRow;
             data = &prefix;
+            summed = true;
         }
         WidthRange range;
         bool fast = measure != &WrapShapedWidth;
-        if (!fast || !range.Fits(measure(data, slice), u->width, 0)) {
+        bool fits = false;
+        if (fast) {
+            float without = summed ? WrapPrefixWidthWithoutTabs(prefix)
+                                   : measure(data, slice);
+            fits = without <= u->width &&
+                   range.Fits(measure(data, slice), u->width, 0);
+        }
+        if (!fast || !fits) {
             MeasuredWrap(slice, u->width, u->wrappingIndent, measure, data, out,
-                         &range, &wm->scratch, measure == &WrapAsciiWidth);
+                         &range, &wm->scratch,
+                         measure == &WrapAsciiWidth || summed);
         }
         if (u->valid) {
             u->valid->Intersect(range);
@@ -57535,7 +59041,7 @@ int InputWrapStaleLines(InputState* s, PaintCtx* ctx, Selection lines,
                         double deadline) {
     InputWrapMap* m = &s->wrap;
     int end = std::min(lines.end, m->tree.LineCount());
-    if (m->width <= 0 || lines.start >= end || !InputHasStaleWrapLines(s)) {
+    if (m->width <= 0 || !InputHasStaleWrapLinesIn(s, {lines.start, end})) {
         return lines.end;
     }
     WrapMeasure wm;
@@ -57551,7 +59057,10 @@ int InputWrapStaleLines(InputState* s, PaintCtx* ctx, Selection lines,
             return line;
         }
         started = true;
-        if (m->tree.Line(line)->validWidths.Contains(m->width)) {
+        const InputWrapLine* item = m->tree.Line(line);
+        bool keepsBreaks = item->generation >= m->fontGeneration &&
+                           item->validWidths.Contains(m->width);
+        if (keepsBreaks) {
             MarkWrapLine(m->tree.root, line, m->generation);
         } else {
             WrapMapReplaceLines(s, &wm, line, 1, 1);
@@ -57626,6 +59135,7 @@ static void DropProspectiveWrap(InputState* s) {
     wrap.totalRows = 0;
     wrap.valid = false;
     WidthCacheDrop(&wrap);
+    WrapChecksDrop(&wrap);
 }
 
 InputDisplayMapRef InputDisplayMap(const InputState* s) {
@@ -57671,10 +59181,14 @@ void InputUpdateWrapMap(InputState* s, PaintCtx* ctx, float width,
         return;
     }
     InputWrapMap* m = &s->wrap;
-    bool same = m->valid && m->width == std::max(width, 0.f);
+    bool sameWidth = m->valid && m->width == std::max(width, 0.f);
+    int tabSize = s->mode.tabSize > 0 ? s->mode.tabSize : 2;
+    bool sameFont = m->valid && m->fontSize == fontSize &&
+                    m->fontWord == fontWord && m->tabSize == tabSize &&
+                    m->wrappingIndent == s->wrappingIndent;
     InputBeginWrapWidth(s, ctx, width, fontSize, fontWord);
 
-    if (!same) {
+    if (!sameWidth || !sameFont) {
         InputWrapStaleLines(s, ctx, {0, m->tree.LineCount()});
     }
 }
@@ -57692,15 +59206,16 @@ void InputBeginWrapWidth(InputState* s, PaintCtx* ctx, float width,
     MeasureInlayWidths(s, ctx, fontSize, fontWord);
 
     int tabSize = s->mode.tabSize > 0 ? s->mode.tabSize : 2;
-    bool fontSame = m->valid && m->fontSize == fontSize &&
-                    m->fontWord == fontWord && m->tabSize == tabSize &&
-                    m->wrappingIndent == s->wrappingIndent;
-    if (fontSame && m->width == width) {
+    bool fontSame =
+        m->valid && m->fontSize == fontSize && m->fontWord == fontWord;
+    bool indentSame = m->valid && m->tabSize == tabSize &&
+                      m->wrappingIndent == s->wrappingIndent;
+    if (fontSame && indentSame && m->width == width) {
         WrapMapCatchUp(s, ctx);
         return;
     }
 
-    if (fontSame && m->width > 0 && width > 0 && !m->editWhole) {
+    if (fontSame && indentSame && m->width > 0 && width > 0 && !m->editWhole) {
         WrapMapCatchUp(s, ctx);
         m->width = width;
         if (!m->tree.ContainsWidth(width)) {
@@ -57709,16 +59224,40 @@ void InputBeginWrapWidth(InputState* s, PaintCtx* ctx, float width,
         return;
     }
 
-    bool unwrapped = width > 0 && (m->valid ? fontSame && m->width <= 0
-                                            : m->tree.LineCount() == 0);
+    if (!fontSame && indentSame && m->valid && m->width > 0 && width > 0 &&
+        m->tree.LineCount() > 0 && !m->editWhole) {
+        WrapMapCatchUp(s, ctx);
+        WidthCacheDrop(m);
+        WrapChecksDrop(m);
+        m->fontSize = fontSize;
+        m->fontWord = fontWord;
+        m->spaceWidth = 0;
+        SyncFontSpans(s, ctx);
+        m->generation++;
+        m->fontGeneration = m->generation;
+        if (m->width != width) {
+            m->width = width;
+            if (!m->tree.ContainsWidth(width)) {
+                m->generation++;
+            }
+        }
+        return;
+    }
+
+    bool unwrapped =
+        width > 0 && (m->valid ? fontSame && indentSame && m->width <= 0
+                               : m->tree.LineCount() == 0);
     WidthCacheDrop(m);
+    WrapChecksDrop(m);
     m->width = unwrapped ? 0 : width;
     m->fontSize = fontSize;
     m->fontWord = fontWord;
     m->tabSize = tabSize;
     m->wrappingIndent = s->wrappingIndent;
+    m->spaceWidth = 0;
     SyncFontSpans(s, ctx);
     WrapMapRebuild(s, ctx);
+    m->fontGeneration = m->generation;
     if (!unwrapped) {
         return;
     }
@@ -57827,49 +59366,57 @@ static void InputWrapForFrame(InputState* s, Window* win, float width,
     if (reveal >= 0) {
         InputRevealWrapped(s, ctx, reveal, width, fontSize, fontWord, lineH);
     }
-    if (m->valid && m->width == width && !InputHasStaleWrapLines(s)) {
-        InputBeginWrapWidth(s, ctx, width, fontSize, fontWord);
+    InputBeginWrapWidth(s, ctx, width, fontSize, fontWord);
+    if (!InputHasStaleWrapLines(s)) {
         return;
     }
 
     double deadline = TimeNow() + gWrapBudget;
+
+    float lastLineH =
+        s->caretGeomValid && s->caretGeomLineH > 0 ? s->caretGeomLineH : lineH;
+    if (lastLineH <= 0) {
+        lastLineH = lineH;
+    }
     ScrollAnchor anchor;
-    bool anchored = InputScrollAnchor(s, lineH, &anchor);
-    InputBeginWrapWidth(s, ctx, width, fontSize, fontWord);
-    if (InputHasStaleWrapLines(s)) {
-        InputDisplayMapRef map = InputDisplayMap(s);
-        int lineCount = m->tree.LineCount();
-        int first = anchored ? anchor.line : 0;
+    bool anchored = InputScrollAnchor(s, lastLineH, &anchor);
+    if (anchored && lastLineH > 0 && lineH > 0) {
+        anchor.pastRowTop *= (double)(lineH / lastLineH);
+    }
+    InputDisplayMapRef map = InputDisplayMap(s);
+    int lineCount = m->tree.LineCount();
+    int first = anchored ? anchor.line : 0;
 
-        int rowsAbove =
-            anchored ? std::max(0, InputOffsetToDisplayRow(map, anchor.offset) -
-                                       InputBufferLineDisplayRow(map, first))
-                     : 0;
-        int screenRows = (int)(viewH / lineH) + 1;
-        int rows = 0;
-        int end = first;
-        while (end < lineCount && rows < rowsAbove + screenRows) {
-            InputWrapStaleLines(s, ctx, {end, end + 1});
-            Selection shown;
-            if (InputBufferLineDisplayRows(map, end, &shown)) {
-                rows += shown.end - shown.start;
-            }
-            end++;
-        }
-        int margin = std::max(1, end - first);
-        const Selection ranges[] = {{end, std::min(end + margin, lineCount)},
-                                    {std::max(0, first - margin), first},
-                                    {end, lineCount},
-                                    {0, first}};
-        for (const Selection& lines : ranges) {
+    int rowsAbove =
+        anchored ? std::max(0, InputOffsetToDisplayRow(map, anchor.offset) -
+                                   InputBufferLineDisplayRow(map, first))
+                 : 0;
 
-            if (InputWrapStaleLines(s, ctx, lines, deadline) < lines.end) {
-                break;
-            }
+    int screenRows = lineH > 0 ? (int)(viewH / lineH) + 1 : 1;
+    int rows = 0;
+    int end = first;
+    while (end < lineCount && rows < rowsAbove + screenRows) {
+        InputWrapStaleLines(s, ctx, {end, end + 1});
+        Selection shown;
+        if (InputBufferLineDisplayRows(map, end, &shown)) {
+            rows += shown.end - shown.start;
         }
-        if (InputHasStaleWrapLines(s) && win) {
-            WindowRequestAnimationFrame(win);
+
+        end = InputNextVisibleLine(map, end);
+    }
+    int margin = std::max(1, end - first);
+    const Selection ranges[] = {{end, std::min(end + margin, lineCount)},
+                                {std::max(0, first - margin), first},
+                                {first, lineCount},
+                                {0, first}};
+    for (const Selection& lines : ranges) {
+
+        if (InputWrapStaleLines(s, ctx, lines, deadline) < lines.end) {
+            break;
         }
+    }
+    if (InputHasStaleWrapLines(s) && win) {
+        WindowRequestAnimationFrame(win);
     }
     if (anchored) {
         InputRestoreScrollAnchor(s, anchor, lineH);
@@ -58158,6 +59705,22 @@ bool InputBufferLineDisplayRows(InputDisplayMapRef map, int line,
     return true;
 }
 
+int InputNextVisibleLine(InputDisplayMapRef map, int line) {
+    const InputState* s = map.state;
+    int count = InputPreparedBufferLines(s);
+    int next = line + 1;
+    if (!s || next >= count) {
+        return count;
+    }
+    if (!LayoutModeIsFolding(s->mode)) {
+        return next;
+    }
+    while (next < count && FoldMapLineHidden(&s->folds, next)) {
+        next++;
+    }
+    return next;
+}
+
 int InputBufferLineDisplayRow(InputDisplayMapRef map, int line) {
     const InputState* s = map.state;
     if (line < 0 || line >= InputPreparedBufferLines(s)) return 0;
@@ -58444,7 +60007,15 @@ static InputEditorStyle InputBeginRender(Ctx* cx, InputState* state,
         state->imeRenderOwner = cx->self;
     }
     const BaseTheme& theme = base_theme::Theme::Global(cx->app);
-    return InputEditorStyleResolve(projected, theme.tokens);
+    InputEditorStyle style = InputEditorStyleResolve(projected, theme.tokens);
+
+    if (state && state->disabled) {
+        style.foreground = RgbaOpacity(style.foreground, 0.5f);
+        style.mutedForeground = RgbaOpacity(style.mutedForeground, 0.5f);
+        style.caret = RgbaOpacity(style.caret, 0.5f);
+        style.selection = RgbaOpacity(style.selection, 0.5f);
+    }
+    return style;
 }
 
 static El* TokenChip(Ctx* cx, InputState* state, const InlineTokenSpan& span,
@@ -58864,8 +60435,9 @@ static void AppendInlayPieces(El* row, Ctx* cx, InputState* state,
         if (!provider->color ||
             !provider->color(provider->data, hint.hint, cx->app, &color)) {
             color = style.mutedForeground;
+        } else if (state->disabled) {
+            color = RgbaOpacity(color, 0.5f);
         }
-        if (state->disabled) color = RgbaOpacity(color, 0.5f);
         El* el = TextEl(cx->a, StrDup(cx->a, hint.label))
                      ->Font(font)
                      ->LineHeight(lineMult)
@@ -59003,6 +60575,42 @@ struct SingleLineCaret {
     const RangeDecorationRow* shaped = nullptr;
 };
 
+static Str SingleLinePlaceholderShown(Arena* a, Str placeholder) {
+    if (!a || len(placeholder) <= 0) {
+        return placeholder;
+    }
+    bool hasBreak = false;
+    for (int i = 0; i < len(placeholder); i++) {
+        char c = placeholder.s[i];
+        if (c == '\r' || c == '\n') {
+            hasBreak = true;
+            break;
+        }
+    }
+    if (!hasBreak) {
+        return placeholder;
+    }
+    char* out = (char*)Alloc(a, len(placeholder) + 1);
+    if (!out) {
+        return placeholder;
+    }
+    int n = 0;
+    for (int i = 0; i < len(placeholder); i++) {
+        char c = placeholder.s[i];
+        if (c == '\r' && i + 1 < len(placeholder) &&
+            placeholder.s[i + 1] == '\n') {
+            out[n++] = ' ';
+            i++;
+        } else if (c == '\r' || c == '\n') {
+            out[n++] = ' ';
+        } else {
+            out[n++] = c;
+        }
+    }
+    out[n] = 0;
+    return Str(out, n);
+}
+
 static void InputSingleLinePrepaint(PaintCtx* ctx, El* row, void* data) {
     InputState* s = row->input;
     El* text = row->first;
@@ -59017,7 +60625,10 @@ static void InputSingleLinePrepaint(PaintCtx* ctx, El* row, void* data) {
         Str mask = MaskPlaceholder(GetTempArena(), s->maskPattern);
         if (len(mask) == 0 || !StrEq(mask, s->placeholder)) {
             float before = text->w;
-            ElShortenLines(ctx, text, s->placeholder, row->w);
+            ElShortenLines(
+                ctx, text,
+                SingleLinePlaceholderShown(GetTempArena(), s->placeholder),
+                row->w);
             if (text->w != before) {
                 float room = std::max(0.f, row->w - text->w);
                 text->x = row->x + room * share;
@@ -59105,14 +60716,14 @@ El* Input::New(Ctx* cx, InputState* state, const InputEditorStyle& projected) {
     } else if (style.align == 2) {
         row->W(kFill)->JustifyEnd();
     }
-    ApplyEditorAccessibility(row, state, masked, text);
+    ApplyEditorAccessibility(row, state, masked, text, a);
 
     if (len(text) == 0) {
 
         if (caret) {
             row->Caret(0, style.caret);
         }
-        Str cue = state->placeholder;
+        Str cue = SingleLinePlaceholderShown(a, state->placeholder);
         return row->Child(TextEl(a, cue)->Font(font)->LineHeight(lineMult)->Fg(
             style.mutedForeground));
     }
@@ -59339,10 +60950,33 @@ int InputComposeSpans(TextSpan* spans, int n, const TextSpan* decs, int nDecs,
     return count;
 }
 
-static void ApplyInputRowSpans(El* el, const TextSpan* spans, int count) {
+static void ApplyInputRowSpans(El* el, const TextSpan* spans, int count,
+                               bool dim = false) {
+    const TextSpan* use = spans;
+    if (dim && count > 0) {
+        auto* faded =
+            (TextSpan*)Alloc(el->arena, count * (int)sizeof(TextSpan));
+        if (faded) {
+            for (int i = 0; i < count; i++) {
+                faded[i] = spans[i];
+
+                if (faded[i].color.a) {
+                    faded[i].color = RgbaOpacity(faded[i].color, 0.5f);
+                }
+                if (faded[i].bg.a) {
+                    faded[i].bg = RgbaOpacity(faded[i].bg, 0.5f);
+                }
+                if (faded[i].underlineColor.a) {
+                    faded[i].underlineColor =
+                        RgbaOpacity(faded[i].underlineColor, 0.5f);
+                }
+            }
+            use = faded;
+        }
+    }
     bool needsHighlights = false;
     for (int i = 0; i < count; i++) {
-        const TextSpan& span = spans[i];
+        const TextSpan& span = use[i];
         needsHighlights |= span.fontWeight != FontWeight{} ||
                            span.fontStyle != HighlightFontStyle::Inherit ||
                            span.fadeOut > 0 || span.strikeThickness > 0 ||
@@ -59350,17 +60984,17 @@ static void ApplyInputRowSpans(El* el, const TextSpan* spans, int count) {
                                                span.underlineThickness != 1.f));
     }
     if (!needsHighlights) {
-        el->Spans(spans, count);
+        el->Spans(use, count);
         return;
     }
     auto* highlights =
         (TextHighlight*)Alloc(el->arena, count * (int)sizeof(TextHighlight));
     if (!highlights) {
-        el->Spans(spans, count);
+        el->Spans(use, count);
         return;
     }
     for (int i = 0; i < count; i++) {
-        const TextSpan& span = spans[i];
+        const TextSpan& span = use[i];
         HighlightStyle style;
         style.weight = span.fontWeight;
         style.fontStyle = span.fontStyle;
@@ -59387,7 +61021,7 @@ static void ApplyInputDocumentSpans(El* el, const TextSpan* spans, int count,
                                     int start, int end, const TabShown& shown,
                                     int* first,
                                     const TextSpan* overlay = nullptr,
-                                    int nOverlay = 0) {
+                                    int nOverlay = 0, bool dim = false) {
     while (*first < count && spans[*first].hi <= start) ++*first;
     int last = *first;
     while (last < count && spans[last].lo < end) ++last;
@@ -59416,7 +61050,7 @@ static void ApplyInputDocumentSpans(El* el, const TextSpan* spans, int count,
             n = InputComposeSpans(clipped, n, overlay, nOverlay, cap, tmp);
         }
     }
-    if (n > 0) ApplyInputRowSpans(el, clipped, n);
+    if (n > 0) ApplyInputRowSpans(el, clipped, n, dim);
 }
 
 static TextFontRanges InputCellWindowFonts(Arena* a, Str text,
@@ -59702,11 +61336,13 @@ static const RangeDecorationRow* ApplySingleLineDecorations(
         for (const InputTokenPiece& piece : *pieces) {
             if (!piece.chip) {
                 ApplyInputDocumentSpans(piece.el, spans, count, piece.start,
-                                        piece.end, {}, &first);
+                                        piece.end, {}, &first, nullptr, 0,
+                                        s && s->disabled);
             }
         }
     } else {
-        ApplyInputDocumentSpans(text, spans, count, 0, length, shown, &first);
+        ApplyInputDocumentSpans(text, spans, count, 0, length, shown, &first,
+                                nullptr, 0, s && s->disabled);
         if (!text->lifecycle || !text->lifecycle->fontRanges.count)
             return nullptr;
     }
@@ -61156,7 +62792,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     }
     BindSpellingActions(cx, col, state);
     col->BoundsOut(&state->contentBox);
-    ApplyEditorAccessibility(col, state, style.mask || state->masked, text);
+    ApplyEditorAccessibility(col, state, style.mask || state->masked, text, a);
 
     if (!InputIsEditable(state)) {
         InputHideContextMenu(state);
@@ -61364,9 +63000,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
         MeasureTokenWidths(cx, state, style, font, lineH, textW);
         if (state->softWrap) {
 
-            float wrapFont = state->mode.kind == LayoutModeKind::AutoGrow
-                                 ? InputAutoGrowFontSize(cx, font)
-                                 : font;
+            float wrapFont = InputAutoGrowFontSize(cx, font);
             InputWrapForFrame(state, cx->win, textW, wrapFont, bodyWord, lineH,
                               InputViewportHeight(cx, state));
             state->wrap.measuredWidth = colW;
@@ -61439,30 +63073,79 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
     float dpi = cx->win ? cx->win->paint.dpi : 0.f;
     emptyBottom = std::max(0.f, emptyBottom - ghostHeight);
     state->contentH += ghostHeight + emptyBottom;
-    double scrollHeight = InputFitContentHeightF64(state->contentH, vh, dpi);
-    double requested =
-        state->hasDeferredScroll ? state->deferredScrollY : state->scrollY;
-    state->scrollY =
-        InputClampVerticalScrollOffsetF64(requested, scrollHeight, vh);
 
-    if (wrap && InputHasStaleWrapLines(state)) {
-        bool rewrapped = false;
+    bool caretWasVisible = false;
+    if (state->caretGeomValid) {
+        double top = state->caretGeomY - state->scrollY;
+        float left = state->caretGeomX - state->scrollX;
+        caretWasVisible =
+            top >= 0 && top + state->caretGeomH <= state->caretGeomViewH &&
+            left >= 0 && left + state->caretGeomW <= state->caretGeomViewW;
+    }
+    bool lineHeightChanged =
+        state->caretGeomValid && lineH != state->caretGeomLineH;
+    bool revealOwned = false;
+    double ownedScrollY = state->scrollY;
+    auto resolveVerticalScroll = [&]() {
+        double scrollHeight =
+            InputFitContentHeightF64(state->contentH, vh, dpi);
+        double requested =
+            state->hasDeferredScroll ? state->deferredScrollY : state->scrollY;
+        state->scrollY =
+            InputClampVerticalScrollOffsetF64(requested, scrollHeight, vh);
+        if (state->hasDeferredScroll || !state->focused ||
+            state->autoScroll.IsActive() || vh <= 0 ||
+            InputRangeIsWholeText(state) || !state->caretGeomValid) {
+            return;
+        }
+        bool resized =
+            lineHeightChanged ||
+            (state->viewW > 0 && state->viewW != state->caretGeomViewW) ||
+            vh != state->caretGeomViewH;
+        if (!resized) {
+            return;
+        }
+        bool same = state->scrollY == ownedScrollY &&
+                    state->scrollX == state->caretGeomScrollX;
+        if (revealOwned ? !same : !caretWasVisible) {
+            return;
+        }
+        double y = InputOffsetDisplayY(state, cursor, lineH);
+        float edge = InputLayoutCursorEdge(state, lineH, vh);
+        float wasX = state->scrollX;
+        state->scrollY = InputRevealRowF64(state->scrollY, y, lineH, vh, edge);
+        state->scrollY = InputClampVerticalScrollOffsetF64(
+            state->scrollY, InputFitContentHeightF64(state->contentH, vh, dpi),
+            vh);
+        state->scrollX = wasX;
+        revealOwned = true;
+        ownedScrollY = state->scrollY;
+    };
+    resolveVerticalScroll();
+
+    if (wrap && InputHasStaleWrapLines(state) && lineH > 0) {
         for (int pass = 0; pass < 4; pass++) {
             Selection lines = EditorLinesOnScreen(state, rows, vh, lineH);
-            if (!InputHasStaleWrapLinesIn(state, lines)) {
+            bool any = false;
+            for (int line = lines.start; line < lines.end; line++) {
+                if (FoldMapLineHidden(&state->folds, line) ||
+                    !InputHasStaleWrapLinesIn(state, {line, line + 1})) {
+                    continue;
+                }
+                InputWrapStaleLines(state, cx->win ? &cx->win->paint : nullptr,
+                                    {line, line + 1});
+                any = true;
+            }
+            if (!any) {
                 break;
             }
-            InputWrapStaleLines(state, cx->win ? &cx->win->paint : nullptr,
-                                lines);
-            rewrapped = true;
-        }
-        if (rewrapped) {
             if (layoutSpacers) {
                 PrepareEditorSpacers(cx, state, rows);
             }
             state->contentH =
                 (double)InputDisplayBlockStart(state, rows) * lineH +
                 ghostHeight + emptyBottom;
+            resolveVerticalScroll();
         }
     }
     int firstRow = 0;
@@ -62090,7 +63773,7 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                             ApplyInputDocumentSpans(
                                 piece.el, docSpans, rowSpanCount, piece.start,
                                 piece.end, piece.Shown(), &spanAt, diagnostics,
-                                nDiagnosticRuns);
+                                nDiagnosticRuns, state->disabled);
                         }
                     }
                 } else {
@@ -62102,9 +63785,10 @@ El* Textarea::New(Ctx* cx, InputState* state, const InputEditorStyle& projected,
                             Str(text.s + runStart, runLen), shown,
                             style.diagnostics, &nDiagnosticRuns);
                     }
-                    ApplyInputDocumentSpans(
-                        el, docSpans, rowSpanCount, runStart, runStart + runLen,
-                        shown, &spanAt, diagnostics, nDiagnosticRuns);
+                    ApplyInputDocumentSpans(el, docSpans, rowSpanCount,
+                                            runStart, runStart + runLen, shown,
+                                            &spanAt, diagnostics,
+                                            nDiagnosticRuns, state->disabled);
                 }
             }
             if (paintedRow && paintedRow->HasShapedPieces())
@@ -62684,6 +64368,7 @@ InputState::~InputState() {
     delete overscroll;
     overscroll = nullptr;
     WidthCacheDrop(&wrap);
+    WrapChecksDrop(&wrap);
 }
 
 static void TextReserve(InputState* s, int want) {
@@ -70395,6 +72080,168 @@ bool InputSearchPrev(InputState* s, App* app, Window* win, Selection* out) {
     return true;
 }
 
+static void DelimitGroupNumbers(StrBuilder* out, Str replacement, int groups) {
+    int at = 0;
+    while (at < len(replacement)) {
+        int dollar = -1;
+        for (int i = at; i < len(replacement); i++) {
+            if (replacement.s[i] == '$') {
+                dollar = i;
+                break;
+            }
+        }
+        if (dollar < 0) {
+            out->Append(Str(replacement.s + at, len(replacement) - at));
+            return;
+        }
+        out->Append(Str(replacement.s + at, dollar - at));
+        out->AppendChar('$');
+        at = dollar + 1;
+        if (at < len(replacement) && replacement.s[at] == '$') {
+            out->AppendChar('$');
+            at++;
+            continue;
+        }
+        int digits = 0;
+        while (at + digits < len(replacement) &&
+               replacement.s[at + digits] >= '0' &&
+               replacement.s[at + digits] <= '9') {
+            digits++;
+        }
+        int take = digits;
+        for (int n = digits; n >= 1; n--) {
+            int value = 0;
+            bool ok = true;
+            for (int i = 0; i < n; i++) {
+                int digit = replacement.s[at + i] - '0';
+                if (value > (2147483647 - digit) / 10) {
+                    ok = false;
+                    break;
+                }
+                value = value * 10 + digit;
+            }
+            if (ok && value < groups) {
+                take = n;
+                break;
+            }
+        }
+        if (take > 0) {
+            out->AppendChar('{');
+            out->Append(Str(replacement.s + at, take));
+            out->AppendChar('}');
+        }
+        at += take;
+    }
+}
+
+static bool CapLetter(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+           (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+static bool ParseCapNumber(Str s, int* out) {
+    if (len(s) == 0) return false;
+    int value = 0;
+    for (int i = 0; i < len(s); i++) {
+        if (s.s[i] < '0' || s.s[i] > '9') return false;
+        int digit = s.s[i] - '0';
+        if (value > (2147483647 - digit) / 10) return false;
+        value = value * 10 + digit;
+    }
+    *out = value;
+    return true;
+}
+
+static void AppendCapture(StrBuilder* out, Str text, const int* slots,
+                          int groups, int index) {
+    if (index < 0 || index >= groups) return;
+    int start = slots[2 * index];
+    int end = slots[2 * index + 1];
+    if (start < 0 || end < start || end > len(text)) return;
+    out->Append(Str(text.s + start, end - start));
+}
+
+static void ExpandCaptures(StrBuilder* out, Regex* re, Str text,
+                           const int* slots, Str replacement) {
+    int groups = RegexCapturesLen(re);
+    int at = 0;
+    while (at < len(replacement)) {
+        int dollar = -1;
+        for (int i = at; i < len(replacement); i++) {
+            if (replacement.s[i] == '$') {
+                dollar = i;
+                break;
+            }
+        }
+        if (dollar < 0) {
+            out->Append(Str(replacement.s + at, len(replacement) - at));
+            return;
+        }
+        out->Append(Str(replacement.s + at, dollar - at));
+        at = dollar;
+        if (at + 1 < len(replacement) && replacement.s[at + 1] == '$') {
+            out->AppendChar('$');
+            at += 2;
+            continue;
+        }
+        int refStart = at + 1;
+        int refEnd = refStart;
+        bool braced = false;
+        if (refStart < len(replacement) && replacement.s[refStart] == '{') {
+            braced = true;
+            refStart++;
+            refEnd = refStart;
+            while (refEnd < len(replacement) && replacement.s[refEnd] != '}') {
+                refEnd++;
+            }
+            if (refEnd >= len(replacement)) {
+                out->AppendChar('$');
+                at++;
+                continue;
+            }
+        } else {
+            while (refEnd < len(replacement) &&
+                   CapLetter(replacement.s[refEnd])) {
+                refEnd++;
+            }
+            if (refEnd == refStart) {
+                out->AppendChar('$');
+                at++;
+                continue;
+            }
+        }
+        Str name = Str(replacement.s + refStart, refEnd - refStart);
+        int index = -1;
+        if (!ParseCapNumber(name, &index)) {
+            index = RegexGroupIndex(re, name);
+        }
+        AppendCapture(out, text, slots, groups, index);
+        at = braced ? refEnd + 1 : refEnd;
+    }
+}
+
+static Str SearchReplacement(SearchMatcher* m, Selection range, Str with) {
+    bool expand = m->regex && m->pattern && StrContains(with, StrL("$"));
+    if (!expand) return StrDup(with);
+    int groups = RegexCapturesLen(m->pattern);
+    StrBuilder delimited;
+    DelimitGroupNumbers(&delimited, with, groups);
+    Str templ = delimited.TakeStr();
+    int nSlots = 2 * groups;
+    auto* slots = (int*)calloc((size_t)nSlots, sizeof(int));
+    Str text = Str(m->text.els, len(m->text));
+    StrBuilder expanded;
+    if (slots &&
+        RegexCapturesAt(m->pattern, text, range.start, slots, nSlots)) {
+        ExpandCaptures(&expanded, m->pattern, text, slots, templ);
+    } else {
+        expanded.Append(templ);
+    }
+    free(slots);
+    StrFree(templ);
+    return expanded.TakeStr();
+}
+
 bool InputSearchReplaceOne(InputState* s, App* app, Window* win, Str with) {
     if (!InputIsReplaceable(s)) {
         return false;
@@ -70405,6 +72252,7 @@ bool InputSearchReplaceOne(InputState* s, App* app, Window* win, Str with) {
     if (!SearchMatcherCurrent(m, &r)) {
         return false;
     }
+    Str insert = SearchReplacement(m, r, with);
 
     Selection next = r;
     SearchMatcherPeek(m, &next);
@@ -70413,20 +72261,23 @@ bool InputSearchReplaceOne(InputState* s, App* app, Window* win, Str with) {
     InputScrollToOffset(s, next.end,
                         down ? InputMoveDir::Down : InputMoveDir::None);
 
-    int past = r.start + len(with);
-    InputReplaceTextInRange(s, app, win, &r, with);
+    Str before = StrDup(InputValue(s));
+    InputReplaceTextInRange(s, app, win, &r, insert);
+    StrFree(insert);
 
+    int resume = StrEq(InputValue(s), before) ? r.end : InputCursor(s);
+    StrFree(before);
     SyncSearchMatcher(s);
-    SearchMatcherMoveToMatchFrom(m, past);
+    SearchMatcherMoveToMatchFrom(m, resume);
     return true;
 }
 
 static void ReplaceRangesInPlace(InputState* s, App* app, Window* win,
-                                 const Vec<Selection>& ranges, Str newText) {
+                                 const Vec<Selection>& ranges,
+                                 const Str* inserts) {
     HighlightChange highlightChange(s);
     Arena* a = GetTempArena();
     int n = len(ranges);
-    Str insert = NormalizeInput(a, s, newText);
     InputRemoveExtraCursors(s);
     CursorSelection before;
     before.range = s->selectedRange;
@@ -70434,8 +72285,8 @@ static void ReplaceRangesInPlace(InputState* s, App* app, Window* win,
     int cursor = InputCursor(s);
     for (int i = n - 1; i >= 0; i--) {
         if (ranges[i].start < cursor) {
-            cursor =
-                std::max(cursor, ranges[i].end) - ranges[i].Len() + len(insert);
+            cursor = std::max(cursor, ranges[i].end) - ranges[i].Len() +
+                     len(inserts[i]);
         }
     }
 
@@ -70447,10 +72298,10 @@ static void ReplaceRangesInPlace(InputState* s, App* app, Window* win,
         Str text = InputValue(s);
         StrBuilder joined;
         int at = span.start;
-        for (const Selection& range : ranges) {
-            joined.Append(Str(text.s + at, range.start - at));
-            joined.Append(insert);
-            at = range.end;
+        for (int i = 0; i < n; i++) {
+            joined.Append(Str(text.s + at, ranges[i].start - at));
+            joined.Append(inserts[i]);
+            at = ranges[i].end;
         }
         spanText = joined.TakeStr();
         edits = &span;
@@ -70458,7 +72309,7 @@ static void ReplaceRangesInPlace(InputState* s, App* app, Window* win,
     }
     auto* texts = (Str*)Alloc(a, nEdits * (int)sizeof(Str));
     for (int i = 0; i < nEdits; i++) {
-        texts[i] = spanText.s ? spanText : insert;
+        texts[i] = spanText.s ? spanText : inserts[i];
     }
 
     bool searches = s->search.active;
@@ -70499,11 +72350,20 @@ int InputSearchReplaceAll(InputState* s, App* app, Window* win, Str with) {
     if (count == 0) {
         return 0;
     }
+
+    Str templ = NormalizeInput(GetTempArena(), s, with);
+    auto* inserts = (Str*)calloc((size_t)count, sizeof(Str));
+    if (!inserts) return 0;
+    for (int i = 0; i < count; i++) {
+        inserts[i] = SearchReplacement(m, m->ranges[i], templ);
+    }
     if (InputIsMultiLine(s)) {
         Vec<Selection> ranges;
         VecAppendN(ranges, m->ranges.els, count);
         SearchMatcherBeginReplacement(m);
-        ReplaceRangesInPlace(s, app, win, ranges, with);
+        ReplaceRangesInPlace(s, app, win, ranges, inserts);
+        for (int i = 0; i < count; i++) StrFree(inserts[i]);
+        free(inserts);
         InputScrollToOffset(s, 0, InputMoveDir::Down);
         return count;
     }
@@ -70514,11 +72374,13 @@ int InputSearchReplaceAll(InputState* s, App* app, Window* win, Str with) {
     for (int i = 0; i < count; i++) {
         Selection r = m->ranges[i];
         sb.Append(Str(text.s + at, r.start - at));
-        sb.Append(with);
+        sb.Append(inserts[i]);
         at = r.end;
     }
     sb.Append(Str(text.s + at, len(text) - at));
     Str whole = sb.TakeStr();
+    for (int i = 0; i < count; i++) StrFree(inserts[i]);
+    free(inserts);
     SearchMatcherBeginReplacement(m);
     Selection all = {0, len(text)};
     InputReplaceTextInRange(s, app, win, &all, whole);
@@ -73646,6 +75508,8 @@ void ListInitKeys() {
         {"down", action::SelectDown(), ctx},
         {"home", action::SelectFirst(), ctx},
         {"end", action::SelectLast(), ctx},
+        {"pageup", action::SelectPageUp(), ctx},
+        {"pagedown", action::SelectPageDown(), ctx},
         {"shift-up", action::ExtendSelectionUp(), ctx},
         {"shift-down", action::ExtendSelectionDown(), ctx},
         {"secondary-a", input::SelectAll(), ctx},
@@ -73663,6 +75527,10 @@ ListKeyAction ListActionOf(uint32_t id, int64_t arg) {
         out.action = ListAction::SelectFirst;
     } else if (id == action::SelectLast()) {
         out.action = ListAction::SelectLast;
+    } else if (id == action::SelectPageUp()) {
+        out.action = ListAction::SelectPageUp;
+    } else if (id == action::SelectPageDown()) {
+        out.action = ListAction::SelectPageDown;
     } else if (id == action::Confirm()) {
         out.action = ListAction::Confirm;
         out.secondary = arg == action::kConfirmSecondary;
@@ -73944,6 +75812,207 @@ void ListPrepareRowHeights(ListState* s, float itemH, float headerH,
     }
 }
 
+void ListPrepareVariableRowHeights(ListState* s, const float* itemH, int n,
+                                   float headerH, float footerH) {
+    if (!s) {
+        return;
+    }
+    int total = ListRowCount(s);
+    s->headerH = headerH;
+    s->footerH = footerH;
+    if (n > 0 && itemH) {
+        s->rowH = itemH[0];
+    }
+    s->rowHeights.len = 0;
+    for (int r = 0; r < total; r++) {
+        ListRow row = ListRowAt(s, r);
+        float h = headerH;
+        if (row.kind == ListRowKind::SectionFooter) {
+            h = footerH;
+        } else if (row.kind == ListRowKind::Entry) {
+            h = (itemH && row.entry >= 0 && row.entry < n) ? itemH[row.entry]
+                                                           : s->rowH;
+        }
+        VecAppend(s->rowHeights, h);
+    }
+}
+
+void ListItemHeightsReset(ListState* s, int count, float estimate) {
+    if (!s) {
+        return;
+    }
+    if (count < 0) {
+        count = 0;
+    }
+    VecClear(s->itemHeights);
+    VecClear(s->itemMeasured);
+    for (int i = 0; i < count; i++) {
+        VecAppend(s->itemHeights, estimate);
+        VecAppend(s->itemMeasured, (uint8_t)0);
+    }
+    s->itemMeasureNext = 0;
+}
+
+void ListItemHeightsResize(ListState* s, int count) {
+    if (!s || count == len(s->itemHeights)) {
+        return;
+    }
+    if (count < 0) {
+        count = 0;
+    }
+    float estimate =
+        len(s->itemHeights) > 0 ? s->itemHeights[len(s->itemHeights) - 1] : 0;
+    if (count < len(s->itemHeights)) {
+        s->itemHeights.len = count;
+        s->itemMeasured.len = count;
+        if (s->itemMeasureNext > count) {
+            s->itemMeasureNext = count;
+        }
+        return;
+    }
+    while (len(s->itemHeights) < count) {
+        VecAppend(s->itemHeights, estimate);
+        VecAppend(s->itemMeasured, (uint8_t)0);
+    }
+}
+
+void ListItemHeightsInvalidate(ListState* s) {
+    if (!s) {
+        return;
+    }
+    for (int i = 0; i < len(s->itemMeasured); i++) {
+        s->itemMeasured[i] = 0;
+    }
+    s->itemMeasureNext = 0;
+}
+
+bool ListItemHeightsComplete(const ListState* s) {
+    return s && s->itemMeasureNext == len(s->itemHeights);
+}
+
+bool ListItemHeightsMeasure(ListState* s, int row, float height) {
+    if (!s || row < 0 || row >= len(s->itemHeights) || s->itemMeasured[row]) {
+        return false;
+    }
+    s->itemMeasured[row] = 1;
+    s->itemHeights[row] = height;
+    return true;
+}
+
+int ListItemHeightsMeasureAround(ListState* s, int row, float extent,
+                                 float (*measure)(void* user, int row),
+                                 void* user) {
+    if (!s || !measure) {
+        return 0;
+    }
+    int count = 0;
+    int n = len(s->itemHeights);
+    float covered = 0;
+    for (int at = row; at < n; at++) {
+        if (ListItemHeightsMeasure(s, at, measure(user, at))) {
+            count++;
+        }
+        covered += s->itemHeights[at];
+
+        if (covered - s->itemHeights[at] > extent) {
+            break;
+        }
+    }
+    covered = 0;
+    int start = row < n ? row : n;
+    for (int at = start - 1; at >= 0; at--) {
+        if (covered > extent) {
+            break;
+        }
+        if (ListItemHeightsMeasure(s, at, measure(user, at))) {
+            count++;
+        }
+        covered += s->itemHeights[at];
+    }
+    return count;
+}
+
+int ListItemHeightsRemeasure(ListState* s, int row, float before, float after,
+                             float (*measure)(void* user, int row),
+                             void* user) {
+    if (!s || !measure) {
+        return 0;
+    }
+    int n = len(s->itemHeights);
+    int count = 0;
+    bool changed = false;
+    auto measureAgain = [&](int ix) -> float {
+        float height = s->itemHeights[ix];
+        bool measured = s->itemMeasured[ix] != 0;
+        s->itemMeasured[ix] = 0;
+        ListItemHeightsMeasure(s, ix, measure(user, ix));
+        if (!measured) {
+            count++;
+        }
+        changed = changed || (measured && s->itemHeights[ix] != height);
+        return s->itemHeights[ix];
+    };
+
+    int start = row;
+    float covered = 0;
+    while (start > 0 && covered < before) {
+        start--;
+        covered += measureAgain(start);
+    }
+    int end = row;
+    covered = 0;
+    while (end < n && covered <= after) {
+        covered += measureAgain(end);
+        end++;
+    }
+    if (changed) {
+        ListItemHeightsInvalidate(s);
+        for (int i = start; i < end && i < n; i++) {
+            if (i >= 0) {
+                s->itemMeasured[i] = 1;
+            }
+        }
+    }
+    return count;
+}
+
+void ListItemHeightsMeasureNext(ListState* s, int count,
+                                float (*measure)(void* user, int row),
+                                void* user) {
+    if (!s || !measure) {
+        return;
+    }
+    int n = len(s->itemHeights);
+    while (s->itemMeasureNext < n) {
+        if (!s->itemMeasured[s->itemMeasureNext]) {
+            if (count == 0) {
+                return;
+            }
+            count--;
+            ListItemHeightsMeasure(s, s->itemMeasureNext,
+                                   measure(user, s->itemMeasureNext));
+        }
+        s->itemMeasureNext++;
+    }
+}
+
+void ListItemHeightsForTest(const ListState* s, Vec<float>* out) {
+    if (!out) {
+        return;
+    }
+    VecClear(*out);
+    if (!s) {
+        return;
+    }
+    if (s->variableItemHeight && len(s->itemHeights) > 0) {
+        VecAppendVec(*out, s->itemHeights);
+        return;
+    }
+    for (int i = 0; i < s->count; i++) {
+        VecAppend(*out, s->rowH);
+    }
+}
+
 const float* ListRowHeights(const ListState* s) {
     if (!s || len(s->rowHeights) == 0) {
         return nullptr;
@@ -74003,8 +76072,8 @@ int ListRowOfEntry(const ListState* s, int entry) {
     return -1;
 }
 
-void ListScrollToItem(ListState* s, int entry, ScrollStrategy strategy) {
-    if (s->viewportH <= 0) {
+void ListApplyScrollToItem(ListState* s, int entry, ScrollStrategy strategy) {
+    if (!s) {
         return;
     }
     int row = ListRowOfEntry(s, entry);
@@ -74018,6 +76087,38 @@ void ListScrollToItem(ListState* s, int entry, ScrollStrategy strategy) {
                                                  s->viewportH, strategy)
                        : VirtualListScrollToRow(total, s->rowH, row, s->scrollY,
                                                 s->viewportH, strategy);
+}
+
+void ListScrollToItem(ListState* s, int entry, ScrollStrategy strategy) {
+    if (!s) {
+        return;
+    }
+    IndexPath path = ListIndexPathOf(s, entry);
+    if (entry == 0 || (path.section == 0 && path.row == 0)) {
+
+        s->hasDeferredScroll = false;
+        s->deferredScrollEntry = -1;
+        s->scrollY = 0;
+        return;
+    }
+    if (path.row < 0 && entry >= 0) {
+
+        s->deferredScroll = {};
+        s->deferredScrollEntry = entry;
+        s->deferredScrollStrategy = strategy;
+        s->hasDeferredScroll = true;
+        return;
+    }
+    if (s->viewportH <= 0 || s->variableItemHeight) {
+        s->deferredScroll = path;
+        s->deferredScrollEntry = entry;
+        s->deferredScrollStrategy = strategy;
+        s->hasDeferredScroll = entry >= 0;
+        return;
+    }
+    s->hasDeferredScroll = false;
+    s->deferredScrollEntry = -1;
+    ListApplyScrollToItem(s, entry, strategy);
 }
 
 bool ListShouldLoadMore(const ListState* s, int lastVisibleRow) {
@@ -74174,6 +76275,54 @@ static int ListEndEnabled(const ListState* s, bool last) {
 
 int ListFirstEnabled(const ListState* s) {
     return s ? ListEndEnabled(s, false) : -1;
+}
+
+static float ListPageRowHeight(const ListState* s, int row) {
+    if (row >= 0 && row < len(s->rowHeights)) {
+        return s->rowHeights[row];
+    }
+    ListRow at = ListRowAt(s, row);
+    if (at.kind == ListRowKind::SectionHeader) {
+        return s->headerH > 0 ? s->headerH : s->rowH;
+    }
+    if (at.kind == ListRowKind::SectionFooter) {
+        return s->footerH > 0 ? s->footerH : s->rowH;
+    }
+    if (s->variableItemHeight && at.entry >= 0 &&
+        at.entry < len(s->itemHeights)) {
+        return s->itemHeights[at.entry];
+    }
+    return s->rowH;
+}
+
+static int ListPageEnabled(const ListState* s, bool forward) {
+    if (!s || s->count <= 0) {
+        return -1;
+    }
+    if (s->selected < 0) {
+        return ListEndEnabled(s, false);
+    }
+    int selected = ListRowOfEntry(s, s->selected);
+    if (selected < 0) {
+        return ListEndEnabled(s, false);
+    }
+    int total = ListRowCount(s);
+    float pageH = s->viewportH;
+    int rows = forward ? total - selected - 1 : selected;
+    float height = 0;
+    int item = -1;
+    for (int distance = 1; distance <= rows; distance++) {
+        int row = forward ? selected + distance : selected - distance;
+        height += ListPageRowHeight(s, row);
+        if (pageH > 0 && height > pageH && item >= 0) {
+            break;
+        }
+        ListRow at = ListRowAt(s, row);
+        if (at.kind == ListRowKind::Entry && !ListEntryDisabled(s, at.entry)) {
+            item = at.entry;
+        }
+    }
+    return item;
 }
 
 static void StartSearch(ListState* s, Ctx* cx, Str query, bool dedupe,
@@ -74347,6 +76496,15 @@ void ListPerform(ListState* s, Ctx* cx, ListAction act, bool secondary) {
             }
             break;
         }
+        case ListAction::SelectPageUp:
+        case ListAction::SelectPageDown: {
+            int ix = ListPageEnabled(s, act == ListAction::SelectPageDown);
+            if (ix >= 0) {
+                ListSelect(s, cx, ix);
+                ListScrollToItem(s, s->selected, ScrollStrategy::Top);
+            }
+            break;
+        }
         case ListAction::ExtendUp:
         case ListAction::ExtendDown:
             if (s->multiple && s->count > 0) {
@@ -74507,6 +76665,8 @@ void ListBindKeys(Ctx* cx, El* root, Entity<ListState> state) {
         ->OnAction(action::SelectDown(), onAction)
         ->OnAction(action::SelectFirst(), onAction)
         ->OnAction(action::SelectLast(), onAction)
+        ->OnAction(action::SelectPageUp(), onAction)
+        ->OnAction(action::SelectPageDown(), onAction)
         ->OnAction(action::ExtendSelectionUp(), onAction)
         ->OnAction(action::ExtendSelectionDown(), onAction)
         ->OnAction(input::SelectAll(), onAction);
@@ -75850,16 +78010,25 @@ bool NumberInputStepAtBound(const InputState* state, StepAction action) {
                      : current <= state->numberMin;
 }
 
-bool NumberStepForKey(int key, StepAction* out) {
+bool NumberStepForKey(int key, StepAction* out, int* steps) {
+    int n = 1;
     if (key == KeyUp) {
         *out = StepAction::Increment;
-        return true;
-    }
-    if (key == KeyDown) {
+    } else if (key == KeyDown) {
         *out = StepAction::Decrement;
-        return true;
+    } else if (key == KeyPageUp) {
+        *out = StepAction::Increment;
+        n = kNumberPageSteps;
+    } else if (key == KeyPageDown) {
+        *out = StepAction::Decrement;
+        n = kNumberPageSteps;
+    } else {
+        return false;
     }
-    return false;
+    if (steps) {
+        *steps = n;
+    }
+    return true;
 }
 
 void NumberInputEnsureMask(InputState* state) {
@@ -75882,42 +78051,61 @@ static bool NumberInputCandidateValid(const InputState* state, Str value) {
 }
 
 bool NumberInputApplyStep(const NumberStepTarget& target, App* app, Window* win,
-                          StepAction action, Listener onStep) {
+                          StepAction action, Listener onStep, int steps) {
     InputState* state = target.state;
     if (!state || target.disabled || state->disabled) {
         return false;
     }
+    if (steps < 1) {
+        steps = 1;
+    }
     InputFocus(state, app, win);
     NumberInputEnsureMask(state);
     if (target.hasStep) {
-        Arena* temp = GetTempArena();
-        Str value = InputUnmaskValue(temp, state);
-        double current = 0;
-        NumberParseValue(value, &current);
-        double amount = target.step.Value(current, action, app);
+
+        StrBuilder value;
+        value.Append(InputUnmaskValue(GetTempArena(), state));
         bool hasMin = state->numberMinSet ? state->numberHasMin : target.hasMin;
         bool hasMax = state->numberMaxSet ? state->numberHasMax : target.hasMax;
         double min = state->numberMinSet ? state->numberMin : target.min;
         double max = state->numberMaxSet ? state->numberMax : target.max;
-        TempStr next = NumberStepValueTemp(value, action, amount, hasMin, min,
-                                           hasMax, max);
-        if (!next) {
-            return false;
+        bool moved = false;
+        bool rejected = false;
+        for (int i = 0; i < steps; i++) {
+            Str currentText = Str(value.els, len(value));
+            double current = 0;
+            NumberParseValue(currentText, &current);
+            double amount = target.step.Value(current, action, app);
+            TempStr next = NumberStepValueTemp(currentText, action, amount,
+                                               hasMin, min, hasMax, max);
+            if (!next) {
+                break;
+            }
+            if (!NumberInputCandidateValid(state, next)) {
+                rejected = true;
+                break;
+            }
+            value.Reset(next);
+            moved = true;
         }
-        Str candidate = next;
-        if (NumberInputCandidateValid(state, candidate)) {
+        if (moved) {
 
-            InputSetValue(state, candidate);
+            InputReplaceAll(state, app, win, Str(value.els, len(value)));
             if (win) {
                 AppInvalidate(win);
             }
             return true;
         }
+        if (!rejected) {
+            return false;
+        }
     }
     if (onStep.IsValid()) {
         NumberInputEvent ev;
         ev.action = action;
-        ListenerCall(app, win, onStep, &ev);
+        for (int i = 0; i < steps; i++) {
+            ListenerCall(app, win, onStep, &ev);
+        }
         return true;
     }
     return false;
@@ -81959,6 +84147,8 @@ struct RegexNode {
 
     RegexNode* child = nullptr;
     RegexNode* next = nullptr;
+
+    int capture = 0;
 };
 
 struct RegexFlags {
@@ -81975,6 +84165,7 @@ static constexpr int kRegexNestLimit = 250;
 
 struct RegexGroupName {
     Str name;
+    int index = 0;
     RegexGroupName* next = nullptr;
 };
 
@@ -81986,6 +84177,7 @@ struct RegexParser {
     bool failed = false;
     RegexFlags flags;
     RegexGroupName* names = nullptr;
+    int nGroups = 0;
 };
 
 static RegexNode* RegexParseAlternate(RegexParser* ps);
@@ -82507,6 +84699,7 @@ static RegexNode* RegexParseGroup(RegexParser* ps) {
     RegexNext(ps);
     RegexSkipSpace(ps);
     RegexFlags outer = ps->flags;
+    bool capturing = true;
     if (RegexEat(ps, '?')) {
         bool named = RegexEat(ps, 'P');
         if (RegexEat(ps, '<')) {
@@ -82514,6 +84707,7 @@ static RegexNode* RegexParseGroup(RegexParser* ps) {
             if (!RegexParseGroupName(ps)) return RegexFail(ps);
         } else {
             if (named) return RegexFail(ps);
+            capturing = false;
             RegexFlags flags = ps->flags;
             RegexFlags seen;
             seen.u = false;
@@ -82547,6 +84741,12 @@ static RegexNode* RegexParseGroup(RegexParser* ps) {
             ps->flags = flags;
         }
     }
+
+    int capture = 0;
+    if (capturing) {
+        capture = ++ps->nGroups;
+        if (ps->names && ps->names->index == 0) ps->names->index = capture;
+    }
     RegexNode* inner = RegexParseAlternate(ps);
     if (!inner || !RegexEat(ps, ')')) return RegexFail(ps);
     ps->flags = outer;
@@ -82554,6 +84754,7 @@ static RegexNode* RegexParseGroup(RegexParser* ps) {
 
     RegexNode* group = RegexNewNode(ps, RegexNodeKind::Concat);
     group->child = inner;
+    group->capture = capture;
     return group;
 }
 
@@ -82662,6 +84863,8 @@ enum class RegexOp : uint8_t {
     Split,
     Jump,
     Look,
+
+    Save,
     Match,
 };
 
@@ -82698,6 +84901,15 @@ struct Regex {
     RegexThreads now;
     RegexThreads then;
     int* stack = nullptr;
+    int nGroups = 0;
+    RegexGroupName* names = nullptr;
+
+    int nSlots = 0;
+    int* capNow = nullptr;
+    int* capThen = nullptr;
+    int* capStackPc = nullptr;
+    int* capStackSlots = nullptr;
+    int* capCur = nullptr;
 
     uint32_t first[8] = {};
     bool hasFirst = false;
@@ -82854,8 +85066,14 @@ static void RegexCompileNode(RegexCompiler* cc, const RegexNode* node) {
             return;
         }
         case RegexNodeKind::Concat:
+            if (node->capture > 0) {
+                RegexEmit(cc, RegexOp::Save, 2 * node->capture, 0);
+            }
             for (const RegexNode* it = node->child; it; it = it->next) {
                 RegexCompileNode(cc, it);
+            }
+            if (node->capture > 0) {
+                RegexEmit(cc, RegexOp::Save, 2 * node->capture + 1, 0);
             }
             return;
         case RegexNodeKind::Alternate: {
@@ -82909,6 +85127,7 @@ static void RegexFindFirst(Regex* re) {
                 re->stack[n++] = inst.y;
                 break;
             case RegexOp::Look:
+            case RegexOp::Save:
                 re->stack[n++] = pc + 1;
                 break;
             case RegexOp::Char:
@@ -82959,9 +85178,13 @@ Regex* RegexNew(Str pattern, const RegexOptions& options) {
         RegexFree(re);
         return nullptr;
     }
+    re->nGroups = ps.nGroups;
+    re->names = ps.names;
     RegexCompiler cc;
     cc.re = re;
+    RegexEmit(&cc, RegexOp::Save, 0, 0);
     RegexCompileNode(&cc, root);
+    RegexEmit(&cc, RegexOp::Save, 1, 0);
     RegexEmit(&cc, RegexOp::Match, 0, 0);
     if (RegexTooLarge(&cc)) {
         RegexFree(re);
@@ -82992,6 +85215,11 @@ void RegexFree(Regex* re) {
     free(re->now.seen);
     free(re->then.seen);
     free(re->stack);
+    free(re->capNow);
+    free(re->capThen);
+    free(re->capStackPc);
+    free(re->capStackSlots);
+    free(re->capCur);
     ArenaDelete(re->a);
     delete re;
 }
@@ -83068,6 +85296,9 @@ static void RegexFollow(Regex* re, RegexThreads* list, Str text, int at, int pc,
             case RegexOp::Look:
                 if (RegexLookHolds(inst, text, at)) re->stack[n++] = pc + 1;
                 break;
+            case RegexOp::Save:
+                re->stack[n++] = pc + 1;
+                break;
             default:
                 list->els[list->n++] = RegexThread{pc, start};
                 break;
@@ -83140,6 +85371,173 @@ bool RegexFindAt(Regex* re, Str text, int start, Selection* out) {
         RegexThreads* spent = now;
         now = then;
         then = spent;
+    }
+}
+
+int RegexCapturesLen(const Regex* re) {
+    return re ? re->nGroups + 1 : 0;
+}
+
+int RegexGroupIndex(const Regex* re, Str name) {
+    if (!re) return -1;
+    for (RegexGroupName* it = re->names; it; it = it->next) {
+        if (StrEq(it->name, name)) return it->index;
+    }
+    return -1;
+}
+
+static bool RegexEnsureCaptures(Regex* re) {
+    if (re->capNow) return true;
+    int n = len(re->insts);
+    int nSlots = 2 * (re->nGroups + 1);
+    if (n <= 0 || nSlots <= 0) return false;
+    re->nSlots = nSlots;
+    re->capNow = (int*)calloc((size_t)n * (size_t)nSlots, sizeof(int));
+    re->capThen = (int*)calloc((size_t)n * (size_t)nSlots, sizeof(int));
+    re->capStackPc = (int*)calloc((size_t)(2 * n + 1), sizeof(int));
+    re->capStackSlots =
+        (int*)calloc((size_t)(2 * n + 1) * (size_t)nSlots, sizeof(int));
+    re->capCur = (int*)calloc((size_t)nSlots, sizeof(int));
+    if (!re->capNow || !re->capThen || !re->capStackPc || !re->capStackSlots ||
+        !re->capCur) {
+        free(re->capNow);
+        free(re->capThen);
+        free(re->capStackPc);
+        free(re->capStackSlots);
+        free(re->capCur);
+        re->capNow = nullptr;
+        re->capThen = nullptr;
+        re->capStackPc = nullptr;
+        re->capStackSlots = nullptr;
+        re->capCur = nullptr;
+        return false;
+    }
+    return true;
+}
+
+static void RegexCopySlots(int* dst, const int* src, int nSlots) {
+    memcpy(dst, src, (size_t)nSlots * sizeof(int));
+}
+
+static void RegexCapFollow(Regex* re, RegexThreads* list, int* slots, Str text,
+                           int at, int pc, int start, const int* from) {
+    int nSlots = re->nSlots;
+    int n = 0;
+    re->capStackPc[n] = pc;
+    RegexCopySlots(re->capStackSlots, from, nSlots);
+    n++;
+    while (n > 0) {
+        n--;
+        pc = re->capStackPc[n];
+        RegexCopySlots(re->capCur, re->capStackSlots + n * nSlots, nSlots);
+        if (list->seen[pc] == list->stamp) continue;
+        list->seen[pc] = list->stamp;
+        const RegexInst& inst = re->insts[pc];
+        switch (inst.op) {
+            case RegexOp::Save:
+                re->capCur[inst.x] = at;
+                re->capStackPc[n] = pc + 1;
+                RegexCopySlots(re->capStackSlots + n * nSlots, re->capCur,
+                               nSlots);
+                n++;
+                break;
+            case RegexOp::Jump:
+                re->capStackPc[n] = inst.x;
+                RegexCopySlots(re->capStackSlots + n * nSlots, re->capCur,
+                               nSlots);
+                n++;
+                break;
+            case RegexOp::Split:
+                re->capStackPc[n] = inst.y;
+                RegexCopySlots(re->capStackSlots + n * nSlots, re->capCur,
+                               nSlots);
+                n++;
+                re->capStackPc[n] = inst.x;
+                RegexCopySlots(re->capStackSlots + n * nSlots, re->capCur,
+                               nSlots);
+                n++;
+                break;
+            case RegexOp::Look:
+                if (RegexLookHolds(inst, text, at)) {
+                    re->capStackPc[n] = pc + 1;
+                    RegexCopySlots(re->capStackSlots + n * nSlots, re->capCur,
+                                   nSlots);
+                    n++;
+                }
+                break;
+            default:
+                list->els[list->n] = RegexThread{pc, start};
+                RegexCopySlots(slots + list->n * nSlots, re->capCur, nSlots);
+                list->n++;
+                break;
+        }
+    }
+}
+
+bool RegexCapturesAt(Regex* re, Str text, int start, int* slots, int nSlots) {
+    if (!re || !slots || start < 0 || start > len(text)) return false;
+    if (nSlots < 2 * (re->nGroups + 1)) return false;
+    if (!RegexEnsureCaptures(re)) return false;
+    RegexThreads* now = &re->now;
+    RegexThreads* then = &re->then;
+    int* nowSlots = re->capNow;
+    int* thenSlots = re->capThen;
+    RegexClearThreads(now);
+    bool found = false;
+    for (int at = start;;) {
+        if (now->n == 0) {
+            if (found) return true;
+            if (re->hasFirst) {
+                while (at < len(text)) {
+                    uint8_t b = (uint8_t)text.s[at];
+                    if ((re->first[b >> 5] >> (b & 31)) & 1) break;
+                    at++;
+                }
+                if (at >= len(text)) return false;
+            }
+        }
+        if (!found) {
+            for (int i = 0; i < re->nSlots; i++) re->capCur[i] = -1;
+            RegexCapFollow(re, now, nowSlots, text, at, 0, at, re->capCur);
+        }
+        uint32_t c = 0;
+        int step = 0;
+        if (at < len(text)) {
+            uint8_t b = (uint8_t)text.s[at];
+            if (b < 0x80) {
+                c = b;
+                step = 1;
+            } else {
+                step = Utf8At(text, at, &c);
+                if (step <= 0) {
+                    c = 0xFFFD;
+                    step = 1;
+                }
+            }
+        }
+        RegexClearThreads(then);
+        for (int i = 0; i < now->n; i++) {
+            RegexThread thread = now->els[i];
+            const RegexInst& inst = re->insts[thread.pc];
+            if (inst.op == RegexOp::Match) {
+                RegexCopySlots(slots, nowSlots + i * re->nSlots, re->nSlots);
+                found = true;
+                break;
+            }
+            if (step > 0 && RegexTakes(re, inst, c)) {
+                RegexCapFollow(re, then, thenSlots, text, at + step,
+                               thread.pc + 1, thread.start,
+                               nowSlots + i * re->nSlots);
+            }
+        }
+        if (step == 0) return found;
+        at += step;
+        RegexThreads* spent = now;
+        now = then;
+        then = spent;
+        int* spentSlots = nowSlots;
+        nowSlots = thenSlots;
+        thenSlots = spentSlots;
     }
 }
 
@@ -86154,8 +88552,20 @@ void ScrollBounceState::OnOwnedWheel(ScrollBounceState* self, Ctx* cx,
                               false))) {
         return;
     }
+    float before = self->handle.Offset().y;
     ScrollBounceOwnedWheel(&self->overscroll, &self->wheelLock, self->handle,
                            self->enabled, ev, cx, self->onScroll);
+
+    float after = self->handle.Offset().y;
+    if (after != before && cx->win && self->scrollId != 0) {
+        WindowScrollNoteUser(cx->win, self->scrollId);
+        for (int i = 0; i < len(cx->win->paint.scrolls); i++) {
+            ScrollRect& s = cx->win->paint.scrolls[i];
+            if (s.id == self->scrollId) {
+                s.scrollY = -after;
+            }
+        }
+    }
 }
 
 void ScrollBounceState::OnWheel(ScrollBounceState* self, Ctx* cx,
@@ -90646,7 +93056,9 @@ TextScript HtmlScriptTag(Str name) {
     return TextScript::None;
 }
 
-static float LengthValue(Str value) {
+static void LengthValue(Str value, float* px, float* frac) {
+    if (px) *px = 0;
+    if (frac) *frac = 0;
     value = StrTrimAscii(value);
     float result = 0;
     bool any = false;
@@ -90664,19 +93076,25 @@ static float LengthValue(Str value) {
             any = true;
         }
     }
-    if (!any || (at < len(value) && value.s[at] == '%')) return 0;
-    return result;
+    if (!any) return;
+    if (at < len(value) && value.s[at] == '%') {
+        if (frac) *frac = result / 100.f;
+        return;
+    }
+    if (px) *px = result;
 }
 
 static Str StyleDecl(Str css, const char* name);
 
 static float ElementLength(Arena* a, const html5ever::Node* node,
-                           const char* name) {
+                           const char* name, float* frac = nullptr) {
     Str value = html5ever::AttrValue(a, node, Str((char*)name));
     if (!value.s) {
         value = StyleDecl(html5ever::AttrValue(a, node, StrL("style")), name);
     }
-    return LengthValue(value);
+    float px = 0;
+    LengthValue(value, &px, frac);
+    return px;
 }
 
 bool VerticalAlignFromHtml(Str value, VerticalAlign* out) {
@@ -90724,6 +93142,7 @@ HtmlInlineTag HtmlParseInlineTag(Arena* a, Str tag) {
     if (StrEqI(name, "a")) {
         result.known = true;
         result.mark = MdLink;
+
     } else if (StrEqI(name, "img")) {
         result.known = !result.close;
         result.isImage = result.known;
@@ -90738,13 +93157,18 @@ HtmlInlineTag HtmlParseInlineTag(Arena* a, Str tag) {
     if (result.isImage) {
         result.alt = html5ever::AttrValue(a, element, StrL("alt"));
         result.src = html5ever::AttrValue(a, element, StrL("src"));
-        result.width = ElementLength(a, element, "width");
-        result.height = ElementLength(a, element, "height");
+        result.width = ElementLength(a, element, "width", &result.widthFrac);
+        result.height = ElementLength(a, element, "height", &result.heightFrac);
         VerticalAlignFromHtml(html5ever::AttrValue(a, element, StrL("align")),
                               &result.imgAlign);
     } else if (result.mark == MdLink) {
         result.href = html5ever::AttrValue(a, element, StrL("href"));
         result.linkTitle = html5ever::AttrValue(a, element, StrL("title"));
+
+        if (len(result.href) == 0) {
+            result.mark = 0;
+            result.linkTitle = {};
+        }
     }
     return result;
 }
@@ -90763,6 +93187,16 @@ static const MdKind kBlockKinds[] = {
     MdKind::Group,     MdKind::Group,     MdKind::Group, MdKind::Group,
     MdKind::Group,     MdKind::Group,
 };
+
+static const char kParagraphBlocks[] =
+    "li\0pre\0center\0tr\0html\0body\0head\0address\0article\0aside\0"
+    "blockquote\0details\0summary\0dialog\0div\0dl\0dt\0dd\0fieldset\0"
+    "figcaption\0figure\0footer\0form\0h1\0h2\0h3\0h4\0h5\0h6\0header\0"
+    "hr\0main\0nav\0ol\0p\0section\0table\0ul\0style\0script\0";
+
+static bool ParagraphBlock(Str name) {
+    return SeqStrIndexIS(kParagraphBlocks, name) >= 0;
+}
 
 static bool BlockKind(Arena* a, const html5ever::Node* node, MdKind* kind,
                       uint8_t* level) {
@@ -90806,6 +93240,11 @@ struct Project {
 
     bool endsWithSpace = false;
 };
+
+static bool InlineOnlyText(Project* p) {
+    return p->cur &&
+           (p->cur->kind == MdKind::Cell || p->cur->kind == MdKind::Heading);
+}
 
 static MdNode* NewMd(Project* p, MdKind kind) {
     MdNode* node = ArenaNew<MdNode>(p->a);
@@ -90923,6 +93362,18 @@ static void AddRun(Project* p, Str text) {
     p->endsWithBreak = false;
 }
 
+static void EndLine(Project* p) {
+    if (TargetEmpty(p) || p->endsWithBreak) return;
+    MdNode* node = OpenText(p);
+    MdRun* last = node ? node->runLast : nullptr;
+    if (last && len(last->text) > 0 &&
+        last->text.s[len(last->text) - 1] == '\n') {
+        return;
+    }
+    AddRun(p, StrL("\n"));
+    p->endsWithBreak = true;
+}
+
 static void base_text_format_AddText(Project* p, Str text) {
     if (len(text) <= 0) return;
     if (p->raw) {
@@ -90962,8 +93413,8 @@ static void base_text_format_AddImage(Project* p, const html5ever::Node* node) {
     MdRun* run = base_text_format_NewRun(p);
     run->imgSrc = src;
     run->text = html5ever::AttrValue(p->a, node, StrL("alt"));
-    run->imgW = ElementLength(p->a, node, "width");
-    run->imgH = ElementLength(p->a, node, "height");
+    run->imgW = ElementLength(p->a, node, "width", &run->imgWFrac);
+    run->imgH = ElementLength(p->a, node, "height", &run->imgHFrac);
     VerticalAlignFromHtml(html5ever::AttrValue(p->a, node, StrL("align")),
                           &run->imgAlign);
 }
@@ -90979,18 +93430,22 @@ static uint8_t AlignValue(Str value) {
 uint8_t HtmlBlockAlignValue(Str value) {
     value = StrTrim(value);
     if (StrEqI(value, "left")) return MdAlignLeft;
-    if (StrEqI(value, "center")) return MdAlignCenter;
+    if (StrEqI(value, "center") || StrEqI(value, "middle")) {
+        return MdAlignCenter;
+    }
     if (StrEqI(value, "right")) return MdAlignRight;
     return MdAlignDefault;
 }
 
 static uint8_t CellAlign(Arena* a, const html5ever::Node* node) {
-    Str value = html5ever::AttrValue(a, node, StrL("align"));
-    if (!value.s) {
-        value = StyleDecl(html5ever::AttrValue(a, node, StrL("style")),
-                          "text-align");
+
+    uint8_t align =
+        HtmlBlockAlignValue(html5ever::AttrValue(a, node, StrL("align")));
+    if (align != MdAlignDefault) {
+        return align;
     }
-    return AlignValue(value);
+    return AlignValue(
+        StyleDecl(html5ever::AttrValue(a, node, StrL("style")), "text-align"));
 }
 
 static int ListStart(Arena* a, const html5ever::Node* node) {
@@ -91061,6 +93516,12 @@ static Str PreLanguage(Arena* a, const html5ever::Node* pre) {
     return CodeClassLanguage(a, pre);
 }
 
+static void EndPreLine(StrBuilder* code) {
+    if (len(*code) > 0 && code->LastChar() != '\n') {
+        code->AppendChar('\n');
+    }
+}
+
 static void AppendPreText(Arena* a, StrBuilder* code,
                           const html5ever::Node* node, bool dropLeadingLf) {
     if (node->kind == html5ever::NodeKind::Text) {
@@ -91072,14 +93533,24 @@ static void AppendPreText(Arena* a, StrBuilder* code,
         return;
     }
     if (node->kind != html5ever::NodeKind::Element) return;
-    if (StrEqI(html5ever::NodeName(a, node), "br")) {
+    Str name = html5ever::NodeName(a, node);
+    if (StrEqI(name, "br")) {
         code->AppendChar('\n');
         return;
     }
+
+    if (StrEqI(name, "title") || StrEqI(name, "style") ||
+        StrEqI(name, "script")) {
+        return;
+    }
+
+    bool block = ParagraphBlock(name);
+    if (block) EndPreLine(code);
     for (const html5ever::Node* child = html5ever::NodeFirst(a, node); child;
          child = html5ever::NodeNext(a, child)) {
         AppendPreText(a, code, child, false);
     }
+    if (block) EndPreLine(code);
 }
 
 static void ProjectPre(Project* p, const html5ever::Node* node) {
@@ -91117,6 +93588,22 @@ static void ProjectElement(Project* p, const html5ever::Node* source) {
         return;
     }
     if (StrEqI(name, "pre")) {
+        if (InlineOnlyText(p)) {
+
+            StrBuilder code(p->a);
+            bool first = true;
+            for (const html5ever::Node* child =
+                     html5ever::NodeFirst(p->a, source);
+                 child; child = html5ever::NodeNext(p->a, child)) {
+                AppendPreText(p->a, &code, child, first);
+                first = false;
+            }
+            StripTrailingSpace(p);
+            EndLine(p);
+            if (len(code)) AddRun(p, code.TakeStr());
+            EndLine(p);
+            return;
+        }
         ProjectPre(p, source);
         return;
     }
@@ -91138,6 +93625,13 @@ static void ProjectElement(Project* p, const html5ever::Node* source) {
         return;
     }
     if (StrEqI(name, "hr")) {
+        if (InlineOnlyText(p)) {
+            StripTrailingSpace(p);
+            EndLine(p);
+            ProjectChildren(p, source);
+            EndLine(p);
+            return;
+        }
         FlushLine(p);
         p->para = nullptr;
         NewMd(p, MdKind::Rule);
@@ -91166,6 +93660,20 @@ static void ProjectElement(Project* p, const html5ever::Node* source) {
     }
     MdKind kind = MdKind::Group;
     uint8_t level = 0;
+    if (InlineOnlyText(p) && (StrEqI(name, "td") || StrEqI(name, "th"))) {
+
+        ProjectChildren(p, source);
+        return;
+    }
+    if (InlineOnlyText(p) && ParagraphBlock(name)) {
+
+        StripTrailingSpace(p);
+        EndLine(p);
+        ProjectChildren(p, source);
+        StripTrailingSpace(p);
+        EndLine(p);
+        return;
+    }
     if (BlockKind(p->a, source, &kind, &level)) {
         FlushLine(p);
         p->para = nullptr;
@@ -91217,9 +93725,13 @@ static void ProjectElement(Project* p, const html5ever::Node* source) {
     bool oldHasHighlight = p->hasHighlight;
     uint8_t mark = InlineMark(name);
     if (StrEqI(name, "a")) {
-        p->marks = (uint8_t)(p->marks | MdLink);
-        p->href = html5ever::AttrValue(p->a, source, StrL("href"));
-        p->linkTitle = html5ever::AttrValue(p->a, source, StrL("title"));
+
+        Str href = html5ever::AttrValue(p->a, source, StrL("href"));
+        if (len(href) > 0) {
+            p->marks = (uint8_t)(p->marks | MdLink);
+            p->href = href;
+            p->linkTitle = html5ever::AttrValue(p->a, source, StrL("title"));
+        }
     } else {
         p->marks = (uint8_t)(p->marks | mark);
         if (mark & MdHighlight) {
@@ -97765,7 +100277,8 @@ static void base_text_AddText(MdBuild* b, Str s,
 
 static void base_text_AddImage(MdBuild* b, Str src, Str alt, float w, float h,
                      const md::Node* node = nullptr, Str title = {},
-                     VerticalAlign align = VerticalAlign::Baseline) {
+                     VerticalAlign align = VerticalAlign::Baseline,
+                     float wFrac = 0, float hFrac = 0) {
     if (len(src) <= 0) {
         return;
     }
@@ -97777,6 +100290,8 @@ static void base_text_AddImage(MdBuild* b, Str src, Str alt, float w, float h,
     r->text = alt;
     r->imgW = w;
     r->imgH = h;
+    r->imgWFrac = wFrac;
+    r->imgHFrac = hFrac;
     r->imgAlign = align;
 }
 
@@ -97961,7 +100476,8 @@ static void MdInlineHtml(MdBuild* b, Str tag) {
         return;
     }
     if (t.isImage) {
-        base_text_AddImage(b, t.src, t.alt, t.width, t.height, nullptr, {}, t.imgAlign);
+        base_text_AddImage(b, t.src, t.alt, t.width, t.height, nullptr, {}, t.imgAlign,
+                 t.widthFrac, t.heightFrac);
         return;
     }
     if (t.close) {
@@ -99135,6 +101651,451 @@ static void MdExpandHtml(Arena* a, MdNode* n) {
     HtmlParseInto(a, n, Str(buf, at));
 }
 
+static const int kMaxNestingDepth = 32;
+
+static void MdSortPositions(md::NodePositions* positions) {
+    if (positions && len(positions->spans) > 1) {
+        qsort(positions->spans.els, (size_t)len(positions->spans),
+              sizeof(md::NodeSpan), [](const void* l, const void* r) -> int {
+                  uintptr_t a = (uintptr_t)((const md::NodeSpan*)l)->node;
+                  uintptr_t b = (uintptr_t)((const md::NodeSpan*)r)->node;
+                  return a < b ? -1 : (a > b ? 1 : 0);
+              });
+    }
+}
+
+static void MdRecordPosition(md::NodePositions* positions, const md::Node* n,
+                             int32_t start, int32_t end) {
+    if (!positions || !n) {
+        return;
+    }
+    for (int i = 0; i < len(positions->spans); i++) {
+        if (positions->spans[i].node == n) {
+            positions->spans[i].start = start;
+            positions->spans[i].end = end;
+            return;
+        }
+    }
+    md::NodeSpan span;
+    span.node = n;
+    span.start = start;
+    span.end = end;
+    VecAppend(positions->spans, span);
+}
+
+static int MdKids(Arena* a, const md::Node* n, const md::Node* const** out) {
+    int count = n ? md::NodeChildCount(a, n) : 0;
+    if (count <= 0) {
+        *out = nullptr;
+        return 0;
+    }
+    const md::Node** kids =
+        (const md::Node**)Alloc(a, count * (int)sizeof(md::Node*));
+    int i = 0;
+    if (kids) {
+        for (const md::Node* child : md::NodeKids(a, n)) {
+            kids[i++] = child;
+        }
+    }
+    *out = kids;
+    return kids ? count : 0;
+}
+
+static bool MdInlineHtmlPairs(Arena* a, const md::Node* n, char* name,
+                              int cap) {
+    bool closing = false;
+    Str attrs = {};
+    if (!n || n->kind != md::NodeKind::Html ||
+        !MdInlineHtmlTag(md::NodeGetStr(a, n, md::NodeStrKind::Value), &closing,
+                         name, cap, &attrs) ||
+        closing) {
+        return false;
+    }
+    if (strcmp(name, "q") == 0) {
+        return true;
+    }
+    if (HtmlScriptTag(Str(name)) != TextScript::None) {
+        return true;
+    }
+    uint8_t mark = MdInlineHtmlMark(name);
+    if (!mark) {
+        return false;
+    }
+    if (mark & MdLink) {
+        Str href;
+        if (!MdInlineHtmlAttr(attrs, "href", &href) || len(href) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int MdMatchingCloseIn(Arena* a, const md::Node* const* nodes, int count,
+                             int open, const char* name) {
+    int depth = 0;
+    for (int i = open + 1; i < count; i++) {
+        bool closing = false;
+        char tag[16];
+        if (nodes[i]->kind != md::NodeKind::Html ||
+            !MdInlineHtmlTag(
+                md::NodeGetStr(a, nodes[i], md::NodeStrKind::Value), &closing,
+                tag, (int)sizeof tag, nullptr) ||
+            strcmp(tag, name) != 0) {
+            continue;
+        }
+        if (!closing) {
+            depth++;
+        } else if (depth == 0) {
+            return i;
+        } else {
+            depth--;
+        }
+    }
+    return -1;
+}
+
+static int MdScanShallow(Arena* a, const md::Node* const* nodes, int count,
+                         int depth) {
+    if (depth > kMaxNestingDepth) {
+        return -1;
+    }
+    int hasMath = 0;
+    Str nextClose = {};
+    for (int i = count - 1; i >= 0; i--) {
+        const md::Node* node = nodes[i];
+        if (node->kind == md::NodeKind::Text) {
+            continue;
+        }
+        if (node->kind == md::NodeKind::InlineMath) {
+            hasMath = 1;
+            continue;
+        }
+        if (node->kind == md::NodeKind::Html) {
+            Str tag = StrTrim(md::NodeGetStr(a, node, md::NodeStrKind::Value));
+            if (len(tag) >= 2 && tag.s[0] == '<' && tag.s[1] == '/') {
+                if (tag.s[len(tag) - 1] == '>') {
+                    nextClose = Str(tag.s + 2, len(tag) - 3);
+                } else {
+                    nextClose = {};
+                }
+                depth++;
+                if (depth > kMaxNestingDepth) {
+                    return -1;
+                }
+            } else if (nextClose.s) {
+                Str name = nextClose;
+                nextClose = {};
+                if (len(tag) >= 2 && tag.s[0] == '<' &&
+                    tag.s[len(tag) - 1] == '>' && tag.s[len(tag) - 2] != '/' &&
+                    len(tag) >= 1 + len(name) + 1 &&
+                    memcmp(tag.s + 1, name.s, (size_t)len(name)) == 0) {
+                    char after = tag.s[1 + len(name)];
+                    if (after == '>' || after == ' ') {
+                        depth--;
+                    }
+                }
+            }
+            continue;
+        }
+        const md::Node* const* kids = nullptr;
+        int nKids = MdKids(a, node, &kids);
+        if (nKids == 1 && kids[0]->kind == md::NodeKind::Text &&
+            depth < kMaxNestingDepth) {
+            continue;
+        }
+        if (nKids > 0) {
+            int nested = MdScanShallow(a, kids, nKids, depth + 1);
+            if (nested < 0) {
+                return -1;
+            }
+            hasMath |= nested;
+        }
+    }
+    return hasMath;
+}
+
+static int MdScanShallowBlock(Arena* a, const md::Node* block) {
+    const md::Node* const* kids = nullptr;
+    int count = MdKids(a, block, &kids);
+    if (count <= 0) {
+        return 0;
+    }
+    return MdScanShallow(a, kids, count, 2);
+}
+
+struct MdNestFrame {
+    const md::Node* const* nodes = nullptr;
+    int count = 0;
+    int depth = 0;
+};
+
+static bool MdNestsTooDeep(Arena* a, const md::Node* block) {
+    Vec<MdNestFrame> pending;
+    const md::Node** one = (const md::Node**)Alloc(a, (int)sizeof(md::Node*));
+    if (!one) {
+        return true;
+    }
+    one[0] = block;
+    MdNestFrame start;
+    start.nodes = one;
+    start.count = 1;
+    start.depth = 1;
+    VecAppend(pending, start);
+    while (len(pending) > 0) {
+        MdNestFrame frame = pending[len(pending) - 1];
+        pending.len--;
+        if (frame.depth > kMaxNestingDepth) {
+            VecReset(pending);
+            return true;
+        }
+        int ix = 0;
+        while (ix < frame.count) {
+            const md::Node* node = frame.nodes[ix];
+            int open = ix;
+            ix++;
+            char name[16];
+            const md::Node* const* children = nullptr;
+            int childCount = 0;
+            if (MdInlineHtmlPairs(a, node, name, (int)sizeof name)) {
+                int close =
+                    MdMatchingCloseIn(a, frame.nodes, frame.count, open, name);
+                if (close >= 0) {
+                    ix = close + 1;
+                    childCount = close - open - 1;
+                    if (childCount > 0) {
+                        children = frame.nodes + open + 1;
+                    }
+                }
+            }
+            if (!children) {
+                childCount = MdKids(a, node, &children);
+            }
+            if (childCount > 0 && children) {
+                MdNestFrame next;
+                next.nodes = children;
+                next.count = childCount;
+                next.depth = frame.depth + 1;
+                VecAppend(pending, next);
+            }
+        }
+    }
+    VecReset(pending);
+    return false;
+}
+
+static void MdPlainTextInto(Arena* a, md::Node* paragraph, Str source,
+                            md::NodePositions* positions, int32_t origin) {
+    paragraph->kind = md::NodeKind::Paragraph;
+    paragraph->lastKid = {};
+    paragraph->flags = 0;
+    int offset = 0;
+    int start = 0;
+    for (int i = 0; i <= len(source); i++) {
+        if (i < len(source) && source.s[i] != '\n') {
+            continue;
+        }
+        if (offset > 0) {
+            md::Node* br = md::NodeNew(a, md::NodeKind::Break);
+            md::NodeAddChild(a, paragraph, br);
+            MdRecordPosition(positions, br, origin + offset - 1,
+                             origin + offset);
+        }
+        int lineLen = i - start;
+        if (lineLen > 0) {
+            md::Node* text = md::NodeNew(a, md::NodeKind::Text);
+            md::NodeSetStr(a, text, md::NodeStrKind::Value,
+                           Str(source.s + start, lineLen));
+            md::NodeAddChild(a, paragraph, text);
+            MdRecordPosition(positions, text, origin + start, origin + i);
+        }
+        offset = i + 1;
+        start = i + 1;
+    }
+    MdRecordPosition(positions, paragraph, origin, origin + len(source));
+}
+
+static Str MdNodeTextIter(Arena* a, const md::Node* root) {
+    Vec<const md::Node*> pending;
+    VecAppend(pending, root);
+    StrBuilder text(a);
+    while (len(pending) > 0) {
+        const md::Node* node = pending[len(pending) - 1];
+        pending.len--;
+        const md::Node* const* kids = nullptr;
+        int count = MdKids(a, node, &kids);
+        if (count > 0) {
+            for (int i = count - 1; i >= 0; i--) {
+                VecAppend(pending, kids[i]);
+            }
+            continue;
+        }
+        Str value = md::NodeGetStr(a, node, md::NodeStrKind::Value);
+        if (len(value) > 0) {
+            text.Append(value);
+        }
+    }
+    VecReset(pending);
+    return text.TakeStr();
+}
+
+static bool MdFlattenTooDeepBlock(Arena* a, md::Node* block, Str source,
+                                  md::NodePositions* positions) {
+    int scan = MdScanShallowBlock(a, block);
+    if (scan >= 0) {
+        return scan == 1;
+    }
+    if (!MdNestsTooDeep(a, block)) {
+        return true;
+    }
+    Str literal = {};
+    int32_t start = 0;
+    int32_t end = 0;
+    if (positions && md::NodePosition(positions, block, &start, &end) &&
+        start >= 0 && end >= start && end <= len(source)) {
+        literal = Str(source.s + start, end - start);
+    } else {
+
+        literal = MdNodeTextIter(a, block);
+        start = 0;
+    }
+    MdPlainTextInto(a, block, literal, positions, start);
+    return false;
+}
+
+static void MdAdoptPositions(Arena* a, md::NodePositions* dest,
+                             const md::NodePositions* src, const md::Node* n,
+                             int32_t shift) {
+    int32_t start = 0;
+    int32_t end = 0;
+    if (md::NodePosition(src, n, &start, &end)) {
+        MdRecordPosition(dest, n, start + shift, end + shift);
+    }
+    for (const md::Node* child : md::NodeKids(a, n)) {
+        MdAdoptPositions(a, dest, src, child, shift);
+    }
+}
+
+static md::Node* MdReparseMathChildren(MdBuild* b, const md::Node* n,
+                                       md::NodePositions* positions) {
+    int32_t start = 0;
+    int32_t end = 0;
+    if (!positions || !md::NodePosition(positions, n, &start, &end) ||
+        start < 0 || end < start || end > len(b->parsed)) {
+        return nullptr;
+    }
+    Str literal = Str(b->parsed.s + start, end - start);
+    if (!MdMayHoldInlineMarkup(literal)) {
+        return nullptr;
+    }
+    md::ParseOptions options = md::ParseOptions::Gfm();
+    options.constructs.mathText = false;
+    options.constructs.mathFlow = false;
+    if (b->extensions && b->extensions->disableRawHtml) {
+        options.constructs.htmlFlow = options.constructs.htmlText = false;
+    }
+    md::NodePositions local;
+    md::Node* root = md::ToMdast(b->a, literal, options, &local);
+    if (!root) {
+        return nullptr;
+    }
+    md::Node* paragraph = nullptr;
+    int blocks = 0;
+    for (md::Node* child : md::NodeKids(b->a, root)) {
+        paragraph = child;
+        blocks++;
+    }
+    bool allText = true;
+    if (blocks == 1 && paragraph &&
+        paragraph->kind == md::NodeKind::Paragraph) {
+        for (const md::Node* child : md::NodeKids(b->a, paragraph)) {
+            allText = allText && child->kind == md::NodeKind::Text;
+        }
+    }
+    if (blocks != 1 || !paragraph ||
+        paragraph->kind != md::NodeKind::Paragraph || allText) {
+        return nullptr;
+    }
+
+    if (len(literal) >= kMaxNestingDepth) {
+        for (md::Node* block : md::NodeKids(b->a, root)) {
+            MdFlattenTooDeepBlock(b->a, block, literal, &local);
+        }
+        paragraph = nullptr;
+        blocks = 0;
+        for (md::Node* child : md::NodeKids(b->a, root)) {
+            paragraph = child;
+            blocks++;
+        }
+        if (blocks != 1 || !paragraph ||
+            paragraph->kind != md::NodeKind::Paragraph) {
+            return nullptr;
+        }
+    }
+    MdAdoptPositions(b->a, positions, &local, paragraph, start);
+    return paragraph;
+}
+
+static void MdSetKids(Arena* a, md::Node* parent, md::Node** kids, int count) {
+    parent->lastKid = {};
+    for (int i = 0; i < count; i++) {
+        md::NodeAddChild(a, parent, kids[i]);
+    }
+}
+
+static bool MdFlattenUnclaimedMath(MdBuild* b, md::Node* n,
+                                   md::NodePositions* positions) {
+    const md::Node* const* kids = nullptr;
+    int count = MdKids(b->a, n, &kids);
+    if (count <= 0) {
+        return false;
+    }
+    Vec<md::Node*> next;
+    bool spliced = false;
+    for (int i = 0; i < count; i++) {
+        md::Node* child = (md::Node*)kids[i];
+        MarkdownNode claimed;
+        if (child->kind == md::NodeKind::InlineMath &&
+            !MdClaimedInline(b, child, &claimed)) {
+            if (md::Node* paragraph =
+                    MdReparseMathChildren(b, child, positions)) {
+                for (md::Node* piece : md::NodeKids(b->a, paragraph)) {
+                    VecAppend(next, piece);
+                }
+                spliced = true;
+                continue;
+            }
+        }
+        if (md::NodeHasChildren(child->kind)) {
+            spliced |= MdFlattenUnclaimedMath(b, child, positions);
+        }
+        VecAppend(next, child);
+    }
+    MdSetKids(b->a, n, next.els, len(next));
+    VecReset(next);
+    return spliced;
+}
+
+static void MdBoundNesting(MdBuild* b, md::Node* root,
+                           md::NodePositions* positions) {
+    const md::Node* const* kids = nullptr;
+    int count = MdKids(b->a, root, &kids);
+    Vec<int> withMath;
+    for (int i = 0; i < count; i++) {
+        if (MdFlattenTooDeepBlock(b->a, (md::Node*)kids[i], b->parsed,
+                                  positions)) {
+            VecAppend(withMath, i);
+        }
+    }
+    for (int i = 0; i < len(withMath); i++) {
+        md::Node* block = (md::Node*)kids[withMath[i]];
+        if (MdFlattenUnclaimedMath(b, block, positions)) {
+            MdFlattenTooDeepBlock(b->a, block, b->parsed, positions);
+        }
+    }
+    VecReset(withMath);
+    MdSortPositions(positions);
+}
+
 static MdNode* MdParseWithExtensions(Arena* a, Str source,
                                      const MarkdownExtensions* extensions,
                                      int from = 0) {
@@ -99178,6 +102139,8 @@ static MdNode* MdParseWithExtensions(Arena* a, Str source,
         base_text_AddText(&b, parsed, &segments);
         return doc;
     }
+
+    MdBoundNesting(&b, root, &positions);
     MdCollectDefs(&b, root);
     doc->definesLink = len(b.defs) > 0;
     if (len(b.footnotes) > 1) {
@@ -99744,6 +102707,7 @@ const SelBlock* TextView::SrcOpen(Str marker, Str post, bool join) {
     b->join = join;
     b->surfacePre = srcSurfacePre;
     b->quote = srcQuote;
+    b->tableCell = false;
     srcBlock = b;
     srcLineStart = true;
     srcRunLast = nullptr;
@@ -99775,7 +102739,10 @@ void TextView::SrcCell(MdNode* row, MdNode* c, int nCols,
         }
         post = line;
     }
-    SrcOpen(StrL("| "), post, !first);
+    const SelBlock* opened = SrcOpen(StrL("| "), post, !first);
+    if (opened) {
+        const_cast<SelBlock*>(opened)->tableCell = true;
+    }
 }
 
 El* TextView::SrcMark(El* t, uint8_t marks, Str href, TextScript script,
@@ -99956,7 +102923,8 @@ static void PrepareBrokenImage(PaintCtx* ctx, El* fallback, Rgba, void* user) {
     float height = image->style.height;
     fallback->first->W(icon)->H(icon);
     fallback->Gap(gap);
-    if (image->imageUnsized || (width == kAuto && height == kAuto)) {
+    bool sized = image->style.widthFrac > 0 || image->style.heightFrac > 0;
+    if (image->imageUnsized || (!sized && width == kAuto && height == kAuto)) {
         width = icon;
         if (len(image->text)) {
             width += gap + MeasureText(ctx, image->text, font, 0, false,
@@ -99999,13 +102967,15 @@ static El* InlineImageElement(TextView* view, const MdRun* r, float font,
     float w = r->imgW;
     float h = r->imgH;
 
-    if (inFlow && w <= 0 && h <= 0) {
+    if (inFlow && w <= 0 && h <= 0 && r->imgWFrac <= 0 && r->imgHFrac <= 0) {
         e->imageUnsized = true;
 
         e->SelfStart();
     }
 
-    if ((w > 0) != (h > 0)) {
+    bool hasW = w > 0 || r->imgWFrac > 0;
+    bool hasH = h > 0 || r->imgHFrac > 0;
+    if (hasW != hasH && r->imgWFrac <= 0 && r->imgHFrac <= 0) {
         Size vb = {};
         int opsLen = 0;
         const uint8_t* ops =
@@ -100020,9 +102990,14 @@ static El* InlineImageElement(TextView* view, const MdRun* r, float font,
     }
     if (w > 0) {
         e->W(w);
+    } else if (r->imgWFrac > 0) {
+
+        e->style.widthFrac = r->imgWFrac;
     }
     if (h > 0) {
         e->H(h);
+    } else if (r->imgHFrac > 0) {
+        e->style.heightFrac = r->imgHFrac;
     }
 
     e->MaxW(kFill);
@@ -100140,6 +103115,19 @@ static bool IsPlainRun(MdRun* r) {
         }
     }
     return true;
+}
+
+static bool ShouldRenderInlineFlow(const MdNode* node) {
+    if (!node) {
+        return false;
+    }
+    for (const MdRun* r = node->runFirst; r; r = r->next) {
+        if (r->hasCustom || len(r->imgSrc) > 0 || (r->marks & MdCode) ||
+            r->script != TextScript::None) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool InlineImageFlow(const MdNode* node) {
@@ -101661,6 +104649,7 @@ struct InlineFlowRowStyle {
     bool shareProse = false;
     bool hasCode = false;
     bool hasImages = false;
+    bool selectable = false;
     float scriptBodyFont = 0;
     float imageBodyLineHeight = 0;
 };
@@ -101772,6 +104761,14 @@ static void SetInlineFlowSelectionRows(PaintCtx* ctx, El* row, bool byY) {
     }
 }
 
+static void MarkInlineFlowFragments(El* e) {
+    for (El* c = e->first; c; c = c->next) {
+        if (!c->lifecycle) c->lifecycle = ArenaNew<ElLifecycle>(e->arena);
+        c->lifecycle->inlineFlowFragment = true;
+        if (c->first) MarkInlineFlowFragments(c);
+    }
+}
+
 static void InlineFlowRowPrepaint(PaintCtx* ctx, El* row, void* data) {
     auto* style = static_cast<InlineFlowRowStyle*>(data);
     if (style->imageBodyLineHeight > 0)
@@ -101781,7 +104778,11 @@ static void InlineFlowRowPrepaint(PaintCtx* ctx, El* row, void* data) {
     if (style->hasCode) AlignInlineCodeRow(ctx, row, nullptr);
     if (style->scriptBodyFont > 0)
         PositionInlineScripts(ctx, row, style->scriptBodyFont);
-    if (style->hasImages) SetInlineFlowSelectionRows(ctx, row, style->bidi);
+    if (style->selectable) {
+        MarkInlineFlowFragments(row);
+
+        SetInlineFlowSelectionRows(ctx, row, style->bidi);
+    }
 }
 
 El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
@@ -101984,6 +104985,7 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
         rowStyle->bidi = hasRtl && !hasObject ? (bidi == 2 ? 2 : 1) : 0;
         rowStyle->shareProse = hasObject;
         rowStyle->hasImages = hasImages && selectable;
+        rowStyle->selectable = selectable;
         if (hasImages) {
             row->style.align = FlexAlign::Baseline;
         }
@@ -102297,6 +105299,11 @@ El* TextView::Inline(MdNode* n, float font, Rgba color, int weight,
             if (hasImages) {
 
                 item = Div(a)->FlexRow()->MaxWFrac(1.f);
+
+                if (r->imgWFrac > 0) {
+                    item->WFrac(r->imgWFrac);
+                    image->W(kFill);
+                }
                 item->lifecycle = ArenaNew<ElLifecycle>(a);
                 item->lifecycle->inlineImageGroup = true;
                 switch (r->imgAlign) {
@@ -102516,6 +105523,29 @@ static int TableCellCount(int rows, int cols) {
     return rows * cols;
 }
 
+static void TableSharedColumnAligns(MdNode* n, int nCols, uint8_t* colAlign) {
+    const uint8_t kUnset = 0xfe;
+    const uint8_t kMixed = 0xff;
+    for (int i = 0; i < nCols; i++) {
+        colAlign[i] = kUnset;
+    }
+    for (MdNode* r = n->first; r; r = r->next) {
+        int ix = 0;
+        for (MdNode* c = r->first; c && ix < nCols; c = c->next, ix++) {
+            if (colAlign[ix] == kUnset) {
+                colAlign[ix] = c->align;
+            } else if (colAlign[ix] != kMixed && colAlign[ix] != c->align) {
+                colAlign[ix] = kMixed;
+            }
+        }
+    }
+    for (int i = 0; i < nCols; i++) {
+        if (colAlign[i] == kUnset || colAlign[i] == kMixed) {
+            colAlign[i] = MdAlignDefault;
+        }
+    }
+}
+
 Str MdTableToMarkdown(Arena* a, MdNode* table) {
     if (!table) {
         return {};
@@ -102530,14 +105560,7 @@ Str MdTableToMarkdown(Arena* a, MdNode* table) {
     if (!align) {
         return {};
     }
-    for (MdNode* r = table->first; r; r = r->next) {
-        int ix = 0;
-        for (MdNode* c = r->first; c; c = c->next, ix++) {
-            if (align[ix] == MdAlignDefault) {
-                align[ix] = c->align;
-            }
-        }
-    }
+    TableSharedColumnAligns(table, cols, align);
     return TableToMarkdown(a, table, cols, align);
 }
 
@@ -103087,14 +106110,11 @@ static void MeasureTableColumns(TextView* tv, MdNode* n, int nCols, bool scroll,
                                 TableCol* cols, uint8_t* colAlign) {
     for (int i = 0; i < nCols; i++) {
         cols[i] = {};
-        colAlign[i] = MdAlignDefault;
     }
+    TableSharedColumnAligns(n, nCols, colAlign);
     for (MdNode* r = n->first; r; r = r->next) {
         int ix = 0;
         for (MdNode* c = r->first; c && ix < nCols; c = c->next, ix++) {
-            if (colAlign[ix] == MdAlignDefault) {
-                colAlign[ix] = c->align;
-            }
             float content = CellContentWidth(tv, c, r->head);
             float border = ix + 1 < nCols ? kTableCellBorder : 0;
             float w = content + kTableCellPad + border;
@@ -103212,9 +106232,10 @@ void TextView::AppendTableCells(El* row, MdNode* r, const float* maxW,
                        ->PadY(7);
         cell->selTableCell = true;
 
-        if (align == MdAlignCenter) {
+        bool flow = ShouldRenderInlineFlow(c);
+        if (!flow && align == MdAlignCenter) {
             cell->ItemsCenter();
-        } else if (align == MdAlignRight) {
+        } else if (!flow && align == MdAlignRight) {
             cell->ItemsEnd();
         }
         if (tv->textViewStyle.tableCellFields) {
@@ -104428,6 +107449,47 @@ static bool ParsesWhole(const MdNode* doc) {
     return doc && (doc->footnotes || doc->definesLink);
 }
 
+static bool EndsWithBlankLine(Str s) {
+    int n = len(s);
+    if (n >= 4 && s.s[n - 4] == '\r' && s.s[n - 3] == '\n' &&
+        s.s[n - 2] == '\r' && s.s[n - 1] == '\n') {
+        return true;
+    }
+    return n >= 2 && s.s[n - 2] == '\n' && s.s[n - 1] == '\n';
+}
+
+static bool HasRefOrHtml(Str s) {
+    for (int i = 0; i < len(s); i++) {
+        if (s.s[i] == '[' || s.s[i] == '<') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool IndependentLinkTail(const MdNode* doc, Str source, Str pending,
+                                const MarkdownExtensions* extensions) {
+    if (!doc || doc->footnotes || (extensions && extensions->revision != 0)) {
+        return false;
+    }
+    const MdNode* last = doc->last;
+    const MdNode* previous = nullptr;
+    for (const MdNode* c = doc->first; c && c != last; c = c->next) {
+        previous = c;
+    }
+    if (!last || last->kind != MdKind::Paragraph || !previous ||
+        (previous->kind != MdKind::Paragraph &&
+         previous->kind != MdKind::Definition) ||
+        last->blockStart < 0 || last->blockStart > len(source)) {
+        return false;
+    }
+
+    Str prefix(source.s, last->blockStart);
+    Str tail(source.s + last->blockStart, len(source) - last->blockStart);
+    return EndsWithBlankLine(prefix) && !StrContains(prefix, StrL("<")) &&
+           !HasRefOrHtml(tail) && !HasRefOrHtml(pending);
+}
+
 static MdNode* TextViewParseSource(Arena* a, Str source, int& from,
                                    TextViewFormat format,
                                    const MarkdownExtensions* extensions) {
@@ -104469,8 +107531,12 @@ static bool TextViewParseAppend(const TextViewState* s, uint64_t fingerprint,
         return false;
     }
     if (ParsesWhole(p->doc)) {
-        *from = 0;
-        return true;
+        Str pending(s->text.s + len(p->source), len(s->text) - len(p->source));
+        if (!IndependentLinkTail(p->doc, p->source, pending,
+                                 &s->parserExtensions)) {
+            *from = 0;
+            return true;
+        }
     }
 
     const MdNode* last = p->doc ? p->doc->last : nullptr;
@@ -104495,6 +107561,7 @@ static bool SameMdRuns(const MdRun* a, const MdRun* b) {
             !RgbaEq(a->highlight, b->highlight) ||
             !StrEq(a->imgSrc, b->imgSrc) || !StrEq(a->imgTitle, b->imgTitle) ||
             a->imgW != b->imgW || a->imgH != b->imgH ||
+            a->imgWFrac != b->imgWFrac || a->imgHFrac != b->imgHFrac ||
             a->imgAlign != b->imgAlign || a->hasImgSpan != b->hasImgSpan ||
             a->imgSpan.start != b->imgSpan.start ||
             a->imgSpan.end != b->imgSpan.end || a->hasCustom != b->hasCustom ||
@@ -104552,7 +107619,11 @@ static void TextViewCommit(TextViewState* s, App* app, Arena* arena,
     bool tailOnly =
         append && !wholeAppend && s->fullUpdateRevision <= s->committedRevision;
     if (append && !wholeAppend && p && p->doc) {
-        if (p->doc->last && from < len(p->source)) {
+
+        bool keepLast = p->doc->last && from < len(p->source) &&
+                        p->doc->definesLink && doc && doc->first &&
+                        SameMdBlock(p->doc->last, doc->first);
+        if (p->doc->last && from < len(p->source) && !keepLast) {
 
             MdNode* prev = nullptr;
             for (MdNode* c = p->doc->first; c && c != p->doc->last;
@@ -104566,7 +107637,9 @@ static void TextViewCommit(TextViewState* s, App* app, Arena* arena,
             }
             p->doc->last = prev;
         }
-        for (MdNode* c = doc ? doc->first : nullptr; c;) {
+        for (MdNode* c = doc ? (keepLast ? doc->first->next : doc->first)
+                             : nullptr;
+             c;) {
             MdNode* next = c->next;
             c->parent = p->doc;
             c->next = nullptr;
@@ -104790,6 +107863,14 @@ TextViewParseJob* TextViewParseNowForTest(TextViewState* s, App* app) {
         CopyParserExtensions(job->parserArena, s->parserExtensions);
     TextViewParseWork(job);
     return job;
+}
+
+bool TextViewIndependentLinkTailForTest(TextViewState* s, Str pending) {
+    if (!s || !s->parsed) {
+        return false;
+    }
+    return IndependentLinkTail(s->parsed->doc, s->parsed->source, pending,
+                               &s->parserExtensions);
 }
 
 void TextViewState::ReconcileRangeHighlights(const MdNode* doc, Str source,
@@ -108135,13 +111216,176 @@ El* Toast::IntoEl() {
 namespace gpui {
 
 El* ToggleGroup::New(Ctx* cx, Str id, Axis axis) {
-    Arena* a = cx->a;
-    return Div(a)
-        ->Id(id)
-        ->Role(AccessibilityRole::Toolbar)
-        ->AriaOrientation(axis == Axis::Vertical
-                              ? AccessibilityOrientation::Vertical
-                              : AccessibilityOrientation::Horizontal);
+    if (cx->win) cx->win->hasRovingToggles = true;
+    El* group =
+        Div(cx->a)
+            ->Id(id)
+            ->Role(AccessibilityRole::Toolbar)
+            ->AriaOrientation(axis == Axis::Vertical
+                                  ? AccessibilityOrientation::Vertical
+                                  : AccessibilityOrientation::Horizontal);
+    group->managesToggleFocus = true;
+    return group;
+}
+
+struct ToggleFocusEntry {
+    El* el = nullptr;
+    int id = 0;
+    bool pressed = false;
+    bool disabled = false;
+    bool tabStop = false;
+};
+
+struct ToggleGroupNavigation {
+    Vec<ToggleFocusEntry> entries;
+    int tabStop = 0;
+    bool vertical = false;
+
+    static void OnKeyDown(ToggleGroupNavigation* self, Ctx* cx,
+                          const KeyEvent* event);
+};
+
+static bool ToggleCanBeStop(const ToggleFocusEntry& entry) {
+    return entry.tabStop && !entry.disabled;
+}
+
+static int ToggleStepTarget(int step, int current, int count,
+                            const Vec<ToggleFocusEntry>& entries) {
+    if (count <= 0) return -1;
+    if (step == 2) {
+        for (int i = 0; i < count; i++) {
+            if (!entries[i].disabled) return i;
+        }
+        return -1;
+    }
+    if (step == 3) {
+        for (int i = count - 1; i >= 0; i--) {
+            if (!entries[i].disabled) return i;
+        }
+        return -1;
+    }
+    int direction = step == 0 ? 1 : -1;
+    int index = current;
+    for (int i = 0; i < count; i++) {
+        index = (index + direction + count) % count;
+        if (!entries[index].disabled) return index;
+    }
+    return -1;
+}
+
+void ToggleGroupNavigation::OnKeyDown(ToggleGroupNavigation* self, Ctx* cx,
+                                      const KeyEvent* event) {
+    Window* win = cx->win;
+    if (!event || !win || win->defaultPrevented || event->shift ||
+        event->ctrl || event->alt || event->platform || event->function) {
+        return;
+    }
+    int previous = self->vertical ? KeyUp : KeyLeft;
+    int next = self->vertical ? KeyDown : KeyRight;
+    if (!self->vertical && LayoutIsRtl(cx->app)) {
+        int swap = previous;
+        previous = next;
+        next = swap;
+    }
+    int step = -1;
+    if (event->vk == next) step = 0;
+    if (event->vk == previous) step = 1;
+    if (event->vk == KeyHome) step = 2;
+    if (event->vk == KeyEnd) step = 3;
+    if (step < 0) return;
+
+    int count = len(self->entries);
+    int current = 0;
+    while (current < count && self->entries[current].id != win->focusId) {
+        current++;
+    }
+    if (current == count) return;
+    int target = ToggleStepTarget(step, current, count, self->entries);
+    if (target < 0) return;
+
+    const int id = self->entries[target].id;
+
+    if (self->tabStop && ToggleCanBeStop(self->entries[target])) {
+        for (FocusRect& focus : win->focusEls) {
+            if (focus.id == self->tabStop) focus.tabStop = false;
+            if (focus.id == id) focus.tabStop = true;
+        }
+        self->tabStop = id;
+    }
+    const_cast<KeyEvent*>(event)->propagate = false;
+    WindowPreventDefault(cx);
+    FocusHandleFocus(win, FocusHandle{id});
+}
+
+static int ToggleTabStop(const Vec<ToggleFocusEntry>& entries, int focused) {
+    if (focused >= 0 && ToggleCanBeStop(entries[focused])) return focused;
+    for (int i = 0; i < len(entries); i++) {
+        if (entries[i].pressed && ToggleCanBeStop(entries[i])) return i;
+    }
+    for (int i = 0; i < len(entries); i++) {
+        if (ToggleCanBeStop(entries[i])) return i;
+    }
+    return -1;
+}
+
+static void CollectToggleEntries(Window* win, El* group,
+                                 ToggleGroupNavigation* state, int* focused) {
+    for (El* child = group->first; child; child = child->next) {
+
+        if (child->managesToggleFocus || child->isToolbar) continue;
+        if (child->isToggle) {
+            const int id = child->style.focusId;
+            if (id) {
+                ToggleFocusEntry entry;
+                entry.el = child;
+                entry.id = id;
+                entry.pressed = child->accessibility
+                                    .toggled == AccessibilityToggled::True;
+                entry.disabled = child->accessibility.disabled;
+                entry.tabStop = child->style.tabStop;
+
+                child->TabIndex(0)->TabStop(false);
+                if (win->focusId == id) *focused = len(state->entries);
+                VecAppend(state->entries, entry);
+            }
+        }
+        CollectToggleEntries(win, child, state, focused);
+    }
+}
+
+static void PrepareToggleGroups(Window* win, El* root, bool inToolbar) {
+    if (!root) return;
+    if (root->isToolbar) inToolbar = true;
+    if (root->managesToggleFocus && !inToolbar) {
+        Ctx cx = {win->app, win, win->frameArena, win->root};
+        auto navigation = KeyedEntity<ToggleGroupNavigation>(
+            &cx, KeyedKey(root->pathId,
+                          HashClickId(StrL("gpui::ToggleGroupNavigation"))));
+        if (auto* state = navigation.Get(&cx)) {
+            VecClear(state->entries);
+            state->vertical = root->accessibility.orientation ==
+                              AccessibilityOrientation::Vertical;
+            int focused = -1;
+            CollectToggleEntries(win, root, state, &focused);
+            int stop = ToggleTabStop(state->entries, focused);
+            state->tabStop = stop >= 0 ? state->entries[stop].id : 0;
+            if (stop >= 0 && state->entries[stop].el) {
+                state->entries[stop].el->TabStop(true);
+            }
+
+            if (focused >= 0) {
+                root->OnKeyDown(
+                    ListenTo(navigation, &ToggleGroupNavigation::OnKeyDown));
+            }
+        }
+    }
+    for (El* child = root->first; child; child = child->next) {
+        PrepareToggleGroups(win, child, inToolbar);
+    }
+}
+
+void ToggleGroupsPrepareFocus(Window* win, El* root) {
+    PrepareToggleGroups(win, root, false);
 }
 }
 
@@ -108177,6 +111421,7 @@ El* Toggle::New(Ctx* cx, Str id, bool pressed, bool disabled, Listener onChange,
         };
         ElRefine(e, StateStyleResolve(base, states, 2));
     }
+    e->isToggle = true;
     ControlFocus(e, focus, id, tabIndex, tabStop, disabled, cx->win);
     if (disabled) {
         return e->StopMouseDown();
@@ -108229,10 +111474,57 @@ bool ToolbarMoveFocus(Window* win, FocusHandle container, bool forward) {
     return moved;
 }
 
+static bool ToolbarFocusEdge(Window* win, FocusHandle container, bool first) {
+    int start = WindowFocusedId(win);
+    if (!start || !container.IsValid()) {
+        return false;
+    }
+    Vec<int> visited;
+    int at = 0;
+    bool moved = false;
+    for (;;) {
+        int next = FocusNextFrom(win, at, 0, !first);
+        if (!next) {
+            break;
+        }
+        bool seen = false;
+        for (int i = 0; i < len(visited); i++) {
+            if (visited[i] == next) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) {
+            break;
+        }
+        if (WindowFocusContains(win, container.id, next)) {
+            WindowSetFocusId(win, next);
+            moved = true;
+            break;
+        }
+        VecAppend(visited, next);
+        at = next;
+    }
+    VecReset(visited);
+    if (!moved) {
+        WindowSetFocusId(win, start);
+    }
+    return moved;
+}
+
 void ToolbarState::OnKeyDown(ToolbarState* self, Ctx* cx, const KeyEvent* ev) {
 
     if (self->disabled || !ev) {
         return;
+    }
+
+    if (!ev->shift && !ev->ctrl && !ev->alt && !ev->platform && !ev->function) {
+        if (ev->vk == KeyHome || ev->vk == KeyEnd) {
+            ToolbarFocusEdge(cx->win, self->focus, ev->vk == KeyHome);
+            const_cast<KeyEvent*>(ev)->propagate = false;
+            Notify(cx);
+            return;
+        }
     }
 
     int back = self->axis == Axis::Vertical ? KeyUp : KeyLeft;
@@ -108297,6 +111589,7 @@ El* Toolbar::IntoEl() {
     AccessibilityOrientation orient =
         axis == Axis::Vertical ? AccessibilityOrientation::Vertical
                                : AccessibilityOrientation::Horizontal;
+    root->isToolbar = true;
     return root->Role(AccessibilityRole::Toolbar)
         ->AriaOrientation(orient)
         ->OnKeyDown(ListenTo(state, &ToolbarState::OnKeyDown))
@@ -109196,6 +112489,8 @@ void TreeInitKeys() {
         {"down", action::SelectDown(), ctx},
         {"left", action::SelectLeft(), ctx},
         {"right", action::SelectRight(), ctx},
+        {"home", action::SelectFirst(), ctx},
+        {"end", action::SelectLast(), ctx},
         {"enter", action::Confirm(), ctx},
         {"shift-up", action::ExtendSelectionUp(), ctx},
         {"shift-down", action::ExtendSelectionDown(), ctx},
@@ -109232,6 +112527,12 @@ TreeAction TreeActionOf(uint32_t id) {
     }
     if (id == input::SelectAll()) {
         return TreeAction::SelectAll;
+    }
+    if (id == action::SelectFirst()) {
+        return TreeAction::SelectFirst;
+    }
+    if (id == action::SelectLast()) {
+        return TreeAction::SelectLast;
     }
     return TreeAction::None;
 }
@@ -109749,6 +113050,34 @@ void TreePerform(TreeState* s, Ctx* cx, TreeAction act) {
             TreeNoteSelection(s, cx, changed);
             break;
         }
+        case TreeAction::SelectFirst:
+        case TreeAction::SelectLast: {
+            bool last = act == TreeAction::SelectLast;
+            int count = len(s->entries);
+            int chosen = -1;
+            if (last) {
+                for (int ix = count - 1; ix >= 0; ix--) {
+                    const TreeItem* it = TreeEntryItem(s, ix);
+                    if (it && !it->disabled) {
+                        chosen = ix;
+                        break;
+                    }
+                }
+            } else {
+                for (int ix = 0; ix < count; ix++) {
+                    const TreeItem* it = TreeEntryItem(s, ix);
+                    if (it && !it->disabled) {
+                        chosen = ix;
+                        break;
+                    }
+                }
+            }
+            if (chosen < 0) {
+                return;
+            }
+            TreeSelectEntry(s, cx, chosen, last);
+            break;
+        }
         case TreeAction::SelectAll: {
             bool adds = false;
             SelectionRows rows = TreeRowsOf(s);
@@ -110009,6 +113338,8 @@ void TreeBindKeys(Ctx* cx, El* root, Entity<TreeState> state) {
         ->OnAction(action::SelectDown(), onAction)
         ->OnAction(action::SelectLeft(), onAction)
         ->OnAction(action::SelectRight(), onAction)
+        ->OnAction(action::SelectFirst(), onAction)
+        ->OnAction(action::SelectLast(), onAction)
         ->OnAction(action::Confirm(), onAction)
         ->OnAction(action::ExtendSelectionUp(), onAction)
         ->OnAction(action::ExtendSelectionDown(), onAction)
@@ -111164,6 +114495,9 @@ El* AccordionItem::IntoEl() {
     if (open) {
         trig->Fg(th.foreground);
     }
+    if (disabled) {
+        trig->Opacity(kDisabledOpacity);
+    }
     AccordionRefine(trig, titleStyle);
 
     El* left = Div(a)
@@ -111180,13 +114514,10 @@ El* AccordionItem::IntoEl() {
     }
     trig->Child(left);
 
-    if (!disabled) {
-        trig->Child(
-            IconEl(a, IconName::ChevronDown, UiIconPx(cx, UiSize::XSmall))
-                ->Shrink0()
-                ->Fg(th.mutedFg)
-                ->Rotate(open ? 0.5f : 0.f));
-    }
+    trig->Child(IconEl(a, IconName::ChevronDown, UiIconPx(cx, UiSize::XSmall))
+                    ->Shrink0()
+                    ->Fg(th.mutedFg)
+                    ->Rotate(open ? 0.5f : 0.f));
 
     if (keyboardFocused) {
         FocusRingInside(trig, cx);
@@ -112834,7 +116165,7 @@ BreadcrumbItem* BreadcrumbItem::OnClick(Listener fn) {
 El* BreadcrumbItem::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
 
-    bool lit = isLast && !disabled;
+    bool lit = isLast;
     bool clickable = !disabled && onClick.IsValid();
     El* el = Div(a)
                  ->Role(clickable ? AccessibilityRole::Link
@@ -112843,6 +116174,9 @@ El* BreadcrumbItem::IntoEl() {
                  ->AriaDisabled(disabled)
                  ->Child(TextEl(a, label)->Font(14)->Fg(lit ? th.foreground
                                                             : th.mutedFg));
+    if (disabled) {
+        el->Opacity(kDisabledOpacity);
+    }
     if (clickable) {
 
         el->Cursor(CursorKind::Pointer);
@@ -113412,6 +116746,7 @@ Button* Button::Selected(bool v) {
 }
 Button* Button::Open(bool v) {
     open = v;
+    popupTrigger = true;
     return this;
 }
 bool Button::ShowsSelectedStyle() const {
@@ -113474,6 +116809,14 @@ Button* Button::Loading(bool v) {
 Button* Button::Disabled(bool v) {
     disabled = v;
     return this;
+}
+Button* Button::Bg(Background c) {
+    callerBg = c;
+    hasCallerBg = true;
+    return this;
+}
+Button* Button::Bg(Rgba c) {
+    return Bg(Background(c));
 }
 Button* Button::WithSize(UiSize s) {
     size = s;
@@ -113549,6 +116892,10 @@ Button* Button::AriaSelected(bool value) {
     hasAccessibilitySelected = true;
     return this;
 }
+Button* Button::ActiveDescendant(bool active) {
+    accessibilityActiveDescendant = active;
+    return this;
+}
 Button* Button::HoverGroup(bool v) {
     hoverGroup = v;
     return this;
@@ -113569,6 +116916,17 @@ Button* Button::OnClickAction(uint32_t action, int64_t arg) {
     clickAction = action;
     clickActionArg = arg;
     return this;
+}
+
+static void SwallowDisabledActivation(void*, Ctx* cx, const KeyEvent* ev) {
+    if (!ev || !cx) {
+        return;
+    }
+    if ((ev->vk == KeyReturn || ev->vk == KeySpace) && !ev->shift &&
+        !ev->ctrl && !ev->alt && !ev->platform && !ev->function) {
+
+        const_cast<KeyEvent*>(ev)->propagate = false;
+    }
 }
 
 El* Button::IntoEl() {
@@ -113722,40 +117080,25 @@ El* Button::IntoEl() {
                 break;
         }
     }
+    Rgba enabledFg = fg;
     if (disabled) {
 
-        fg = RgbaOpacity(th.mutedFg, 0.5f);
-        if (outline) {
-            bg = BackgroundOpacity(bg, 0.5f);
-            bd = RgbaOpacity(bd, 0.5f);
-        } else if (hasCustom) {
-            bg = RgbaOpacity(custom, 0.15f);
-            bd = RgbaOpacity(custom, 0.15f);
-        } else if (hasAccent) {
-            bg = BackgroundOpacity(accent, 0.15f);
-            bd = RgbaOpacity(accent.color, 0.15f);
+        bool transparentFill = !bg.gradient && bg.color.a == 0;
+        fg = transparentFill ? RgbaOpacity(fg, kDisabledOpacity)
+                             : DisabledOnFill(fg, th);
+        bg = BackgroundOpacity(bg, kDisabledOpacity);
+        if (outline || variant == ButtonVariant::Default) {
+            bd = RgbaOpacity(bd, kDisabledOpacity);
         } else {
-            switch (variant) {
-                case ButtonVariant::Ghost:
-                case ButtonVariant::Link:
-                case ButtonVariant::Text:
-                    bg = Rgba8(0, 0, 0, 0);
-                    bd = Rgba8(0, 0, 0, 0);
-                    break;
-                case ButtonVariant::Primary:
-                    bg = BackgroundOpacity(th.tokens.primary, 0.15f);
-                    bd = RgbaOpacity(th.primary, 0.15f);
-                    break;
-                case ButtonVariant::Secondary:
-                    bg = BackgroundOpacity(th.tokens.secondary, 1.f);
-                    bd = th.secondary;
-                    break;
-                default:
-                    bg = BackgroundOpacity(th.inputBg, 0.5f);
-                    bd = RgbaOpacity(th.inputBorder, 0.5f);
-                    break;
-            }
+            bd = clear;
         }
+        if (hasCallerBg) {
+
+            bg = callerBg;
+            fg = RgbaOpacity(enabledFg, kDisabledOpacity);
+        }
+    } else if (hasCallerBg) {
+        bg = callerBg;
     }
 
     const StateStyle* active[2] = {showsSelected ? &selectedStyle : nullptr,
@@ -113882,6 +117225,9 @@ El* Button::IntoEl() {
     if (hasAccessibilitySelected) {
         e->AriaSelected(accessibilitySelected);
     }
+    if (accessibilityActiveDescendant) {
+        e->AriaActiveDescendant();
+    }
     if (accessibilityLabel.s) {
         e->AriaLabel(accessibilityLabel);
     } else if (label.s) {
@@ -113974,6 +117320,11 @@ El* Button::IntoEl() {
     }
     if (interactive && onHover.IsValid()) e->OnHover(onHover);
 
+    if (disabled) {
+        e->OnKeyDown(Listen(cx, &SwallowDisabledActivation))
+            ->OnKeyUp(Listen(cx, &SwallowDisabledActivation));
+    }
+
     if (interactive &&
         (variant == ButtonVariant::Link || variant == ButtonVariant::Text)) {
         e->Cursor(CursorKind::Pointer);
@@ -114043,6 +117394,12 @@ El* Button::IntoEl() {
                                                          : 1.f);
         e->Child(IconEl(a, IconName::ChevronDown, caretPx)
                      ->Fg(RgbaOpacity(fg, 0.75f)));
+
+    }
+
+    if (variant == ButtonVariant::Primary && interactive && tabStop &&
+        !popupTrigger) {
+        DialogNotePrimaryButton(e);
     }
     return e;
 }
@@ -114125,6 +117482,11 @@ Toggle* Toggle::WithSize(UiSize value) {
     size = value;
     return this;
 }
+Toggle* Toggle::BorderColor(Rgba value) {
+    callerBorder = value;
+    hasCallerBorder = true;
+    return this;
+}
 
 El* Toggle::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
@@ -114146,6 +117508,17 @@ El* Toggle::IntoEl() {
         if (edgeB) instance.BorderB(1, th.border);
         instance.Bg(th.tokens.background);
     }
+    StateStyle disabledLook;
+    Rgba disabledFg = checked ? DisabledOnFill(th.accentFg, th)
+                              : RgbaOpacity(th.foreground, kDisabledOpacity);
+    disabledLook.Fg(disabledFg);
+    if (checked) {
+        disabledLook.Bg(BackgroundOpacity(th.tokens.accent, kDisabledOpacity));
+    }
+    if (variant == ToggleVariant::Outline) {
+        disabledLook.Border(1, RgbaOpacity(th.border, kDisabledOpacity));
+    }
+    styles.Disabled(disabledLook);
     El* root = gpui::Toggle::New(cx, id, checked, disabled, onClick, &styles,
                                  &instance)
                    ->FlexRowDir(cx->app)
@@ -114196,6 +117569,14 @@ El* Toggle::IntoEl() {
     if (icon != IconName::None) root->Child(IconEl(a, icon, Rems(cx, 1)));
     for (El* text : labelChildren) text->Font(font);
     for (El* child : children) root->Child(child);
+    if (hasCallerBorder) {
+
+        Style caller = {};
+        caller.border = 1;
+        caller.borderColor = callerBorder;
+        root->Refine(caller, StyleFieldBorder | StyleFieldBorderColor);
+        root->Border(1, callerBorder);
+    }
     return root;
 }
 
@@ -114446,6 +117827,7 @@ El* DropdownButton::IntoEl() {
                             ->Selected(isSelected)
                             ->Disabled(disabled)
                             ->AriaExpanded(menuOpen)
+                            ->Open(menuOpen)
                             ->WithSize(sz);
         if (v == ButtonVariant::Custom)
             caret->Custom(customValue);
@@ -114991,6 +118373,16 @@ void CarouselState::SetGeometry(Bounds vp, const Bounds* itemBounds, int n) {
     SetGeometry(vp, vp, itemBounds, n, loopLayout.active);
 }
 
+static bool IsOnLoopRunway(const CarouselState* s, float offset) {
+    if (!s->loopLayout.active) return false;
+    Point first, last;
+    if (!HasSnap(s, 0, &first)) return false;
+    int lastIx = s->itemCount - 1;
+    if (lastIx < 0 || !HasSnap(s, lastIx, &last)) return false;
+    return offset <= PrimaryOffset(s, first) + s->loopLayout.cycleExtent &&
+           offset >= PrimaryOffset(s, last) - s->loopLayout.cycleExtent;
+}
+
 static bool RebasePendingLoopMotion(CarouselState* s) {
     if (!s->hasLoopMotionTarget) return false;
     Point real;
@@ -115000,9 +118392,12 @@ static bool RebasePendingLoopMotion(CarouselState* s) {
     }
     float delta =
         PrimaryOffset(s, real) - PrimaryOffset(s, s->loopMotionTarget);
-    ShiftScrollCoordinate(s, delta);
+
+    if (IsOnLoopRunway(s, PrimaryOffset(s, s->offset) + delta)) {
+        ShiftScrollCoordinate(s, delta);
+        s->loopMotionShift += delta;
+    }
     s->hasLoopMotionTarget = false;
-    s->motionRevision++;
     return true;
 }
 
@@ -115017,6 +118412,7 @@ bool CarouselState::SettleLoopMotion(Point rendered, Point* out, Ctx* cx) {
     Point real;
     if (!HasSnap(this, selectedIndex, &real)) return false;
     offset = real;
+    loopMotionShift = 0;
     motionRevision++;
     if (cx) Notify(cx);
     if (out) *out = real;
@@ -115464,13 +118860,19 @@ static bool ui_carousel_SameBounds(Bounds a, Bounds b) {
            fabsf(a.w - b.w) <= kTolerance && fabsf(a.h - b.h) <= kTolerance;
 }
 
-void CarouselState::IngestPendingGeometry(Ctx* cx) {
+void CarouselState::IngestPendingGeometry(Ctx* cx, const PaintCtx* paint) {
 
     float ox = pendingFrame.x;
     float oy = pendingFrame.y;
+    float scrollX = offset.x;
+    float scrollY = offset.y;
+    if (paint) {
+        scrollX = -ScrollPainted(paint, -offset.x);
+        scrollY = -ScrollPainted(paint, -offset.y);
+    }
     for (int i = 0; i < len(pendingItems); i++) {
-        pendingItems[i].x -= offset.x + ox;
-        pendingItems[i].y -= offset.y + oy;
+        pendingItems[i].x -= scrollX + ox;
+        pendingItems[i].y -= scrollY + oy;
     }
     pendingViewport.x -= ox;
     pendingViewport.y -= oy;
@@ -115647,7 +119049,7 @@ static void CarouselIngestPaint(PaintCtx* ctx, El*, void* user) {
     cx.app = ctx->app;
     cx.win = ctx->window;
     cx.a = ctx->window ? ctx->window->frameArena : nullptr;
-    state->IngestPendingGeometry(&cx);
+    state->IngestPendingGeometry(&cx, ctx);
 }
 
 Carousel* Carousel::New(Ctx* cx, Str valueId,
@@ -115756,11 +119158,15 @@ El* CarouselContent::IntoEl() {
     float runway = snapshot ? snapshot->LoopRunway() : -1.f;
     bool hasRunway = runway > 0;
     int selected = snapshot ? snapshot->selectedIndex : -1;
-    float current = snapshot ? AxisValue(snapshot->offset, axis) : 0;
+    float motionShift = snapshot ? snapshot->loopMotionShift : 0;
+
+    float current =
+        snapshot ? AxisValue(snapshot->offset, axis) - motionShift : 0;
     float target = current;
     if (snapshot && !transitioning) {
         if (selected >= 0 && snapshot->HasMotionTargetFor(selected)) {
-            target = AxisValue(snapshot->MotionTargetFor(selected), axis);
+            target = AxisValue(snapshot->MotionTargetFor(selected), axis) -
+                     motionShift;
         }
     }
     if (interacting) target = current;
@@ -115773,7 +119179,7 @@ El* CarouselContent::IntoEl() {
                      snapshot ? snapshot->geometryRevision : 0));
     float animated = SpringValue(cx, motionKey, target, snap);
     Point drawn = snapshot ? snapshot->offset : Point{};
-    SetAxisValue(&drawn, axis, animated);
+    SetAxisValue(&drawn, axis, animated + motionShift);
     SetAxisValue(&drawn,
                  axis == Axis::Horizontal ? Axis::Vertical : Axis::Horizontal,
                  0);
@@ -115781,6 +119187,12 @@ El* CarouselContent::IntoEl() {
         Point rebased = {};
         if (snapshot->SettleLoopMotion(drawn, &rebased, cx)) {
             drawn = rebased;
+
+            uint32_t settledKey =
+                MotionId(StrL("carousel-content"),
+                         fmt("offset-%d-%d", snapshot->motionRevision,
+                             snapshot->geometryRevision));
+            SpringValue(cx, settledKey, AxisValue(drawn, axis), snap);
         }
     }
     if (snapshot) snapshot->offset = drawn;
@@ -116179,6 +119591,18 @@ bool ChartNextLineSegment(const float* values, int n, int* at, int* first,
 }
 
 void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
+    if (c.pinnedDomain && c.kind == ChartKind::Candlestick) {
+        float lo = c.domainMin;
+        float hi = c.domainMax;
+        if (lo > hi) {
+            float swap = lo;
+            lo = hi;
+            hi = swap;
+        }
+        *outMin = lo;
+        *outMax = hi;
+        return;
+    }
     if (c.domainMin != 0 || c.domainMax != 0) {
         *outMin = c.domainMin;
         *outMax = c.domainMax;
@@ -116186,8 +119610,15 @@ void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
     }
     float lo = 0;
     float hi = 0;
+    if (c.kind == ChartKind::Bar) {
+        ChartBarDataExtent(c, &lo, &hi);
+        NiceBarValueExtent(&lo, &hi, c.valueTickCount);
+        *outMin = lo;
+        *outMax = hi;
+        return;
+    }
 
-    bool seen = c.kind == ChartKind::Bar;
+    bool seen = false;
     for (int i = 0; i < c.n; i++) {
 
         bool quoted = c.kind != ChartKind::Candlestick || ChartHasQuote(c, i);
@@ -116210,12 +119641,6 @@ void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
             seen = true;
         }
     }
-    if (c.kind == ChartKind::Bar) {
-        NiceBarValueExtent(&lo, &hi, c.valueTickCount);
-        *outMin = lo;
-        *outMax = hi;
-        return;
-    }
     if (!seen || hi <= lo) {
         *outMin = 0;
         *outMax = hi > 0 ? hi : 1;
@@ -116223,9 +119648,8 @@ void ChartValueDomain(const ChartSeries& c, float* outMin, float* outMax) {
     }
 
     if (c.kind == ChartKind::Candlestick) {
-        float pad = (hi - lo) * 0.1f;
-        *outMin = lo - pad;
-        *outMax = hi + pad;
+        *outMin = lo;
+        *outMax = hi;
         return;
     }
     *outMin = lo > 0 ? 0 : lo;
@@ -116288,160 +119712,537 @@ static void ChartRun(Path* p, const ChartSeries& c, FX Xat, FY Yat,
 
 static ScaleBand ChartBandScale(const ChartSeries& c, int n, float w) {
     const float range[2] = {0.f, w};
-    ScaleBand band = ScaleBand::New(n, range, 2)
-                         .BandCount(c.bandCount)
-                         .MaxBandWidth(c.maxBandWidth);
+    float cap = c.maxBandWidth;
+    if (c.kind == ChartKind::Bar) {
+
+        cap *= ChartBarBarsPerBand(c);
+    }
+    ScaleBand band =
+        ScaleBand::New(n, range, 2).BandCount(c.bandCount).MaxBandWidth(cap);
     band.paddingInner = c.bandPadding;
     band.paddingOuter = c.bandPaddingOuter;
     return band;
 }
 
-static void DrawBar(PaintCtx* ctx, const ChartSeries& c, int i, float bx,
-                    float bw, float x, float y, float w, float plotH, float lo,
-                    float hi, const RuntimeStyle& th, float appear,
-                    float rowBand, float rowValue) {
-    float t = hi > lo ? (c.ys[i] - lo) / (hi - lo) : 0.f;
-    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+static const float kBarGroupGap = 0.1f;
+static const float kBarTextGap = 2.f;
+static const float kBarTextHeight = 12.f;
+static const float kBarAxisGap = 18.f;
 
-    float zero = hi > lo ? (0.f - lo) / (hi - lo) : 0.f;
-    zero = zero < 0 ? 0 : (zero > 1 ? 1 : zero);
+static int ChartBarSeriesCount(const ChartSeries& c) {
+    return 1 + (c.nMore > 0 ? c.nMore : 0);
+}
 
-    float t0 = zero;
-    if (c.bases) {
-        t0 = hi > lo ? (c.bases[i] - lo) / (hi - lo) : 0.f;
-        t0 = t0 < 0 ? 0 : (t0 > 1 ? 1 : t0);
+static const float* ChartBarSeriesYs(const ChartSeries& c, int series) {
+    if (series <= 0) {
+        return c.ys;
     }
+    return series - 1 < c.nMore ? c.more[series - 1].ys : nullptr;
+}
+
+static bool ChartBarSeriesHasLabels(const ChartSeries& c, int series) {
+    if (series <= 0) {
+        return c.barLabels;
+    }
+    return series - 1 < c.nMore && c.more[series - 1].barLabels;
+}
+
+static Rgba ChartBarSeriesFill(const ChartSeries& c, int series, int index) {
+    if (series <= 0) {
+        if (c.barGradient) {
+            return c.barGradientDiagonal ? c.stroke : c.barFillFrom;
+        }
+        return c.barFills ? c.barFills[index] : c.stroke;
+    }
+    if (series - 1 >= c.nMore) {
+        return c.stroke;
+    }
+    const ChartSeriesExtra& extra = c.more[series - 1];
+    if (extra.barGradient) {
+        return extra.barGradientDiagonal ? extra.stroke : extra.barFillFrom;
+    }
+    if (extra.barFills) {
+        return extra.barFills[index];
+    }
+    return extra.stroke;
+}
+
+void ChartBarDataExtent(const ChartSeries& c, float* outMin, float* outMax) {
+    float lo = 0;
+    float hi = 0;
+    int seriesN = ChartBarSeriesCount(c);
+    for (int i = 0; i < c.n; i++) {
+        float below = 0;
+        float above = 0;
+        for (int s = 0; s < seriesN; s++) {
+            const float* ys = ChartBarSeriesYs(c, s);
+            if (!ys || !isfinite(ys[i])) {
+                continue;
+            }
+            float v = ys[i];
+            float valueBelow = v < 0 ? v : 0;
+            float valueAbove = v > 0 ? v : 0;
+            if (c.barStacked) {
+                below += valueBelow;
+                above += valueAbove;
+            } else {
+                if (valueBelow < below) {
+                    below = valueBelow;
+                }
+                if (valueAbove > above) {
+                    above = valueAbove;
+                }
+            }
+        }
+        if (below < lo) {
+            lo = below;
+        }
+        if (above > hi) {
+            hi = above;
+        }
+    }
+    if (outMin) {
+        *outMin = lo;
+    }
+    if (outMax) {
+        *outMax = hi;
+    }
+}
+
+float ChartBarBarsPerBand(const ChartSeries& c) {
+    if (c.barStacked) {
+        return 1.f;
+    }
+    int n = ChartBarSeriesCount(c);
+    int gaps = n - 1;
+    return (float)n + (float)gaps * kBarGroupGap;
+}
+
+bool ChartBarHasOuterLabels(const ChartSeries& c) {
+    if (c.barStacked) {
+        return false;
+    }
+    int seriesN = ChartBarSeriesCount(c);
+    for (int s = 0; s < seriesN; s++) {
+        if (ChartBarSeriesHasLabels(c, s)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ChartBarHasBarsOnBothSides(const ChartSeries& c) {
+    if (ChartBarSeriesCount(c) == 1) {
+        return false;
+    }
+    float lo = 0;
+    float hi = 0;
+    ChartBarDataExtent(c, &lo, &hi);
+    return lo < 0 && hi > 0;
+}
+
+float ChartBarLabelAxisGap(const ChartSeries& c) {
+    if (!c.xAxis) {
+        return 0;
+    }
+    if (ChartBarHasBarsOnBothSides(c) && ChartBarHasOuterLabels(c)) {
+        return kBarAxisGap + kBarTextHeight;
+    }
+    return kBarAxisGap;
+}
+
+bool ChartStackLabelFits(bool horizontal, float length, float thickness,
+                         float textWidth) {
+    float along = horizontal ? textWidth : 10.f;
+    float across = horizontal ? 10.f : textWidth;
+    return along + kBarTextGap * 2.f <= length && across <= thickness;
+}
+
+static float ChartBarValueT(float value, float lo, float hi) {
+    float t = hi > lo ? (value - lo) / (hi - lo) : 0.f;
+    return t < 0 ? 0 : (t > 1 ? 1 : t);
+}
+
+static void ChartBarFrameFromEnds(const ChartSeries& c, ChartBarFrame* bar,
+                                  float x, float y, float w, float plotH,
+                                  float rowBand, float rowValue, float farGap) {
     bool horizontal =
         c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
-
-    float farGap = c.barLabels ? 12.f : 10.f;
-
-    float valueSpan = horizontal ? w - rowBand - rowValue : plotH - farGap;
-    if (c.barMinLength > 0 && valueSpan > 0) {
-        float base = c.bases ? c.bases[i] : 0.f;
-        t = BarExtendToMinLength(t * valueSpan, t0 * valueSpan, c.ys[i] < base,
-                                 BarAlign::Top, c.barMinLength) /
-            valueSpan;
-    }
-
-    if (appear < 1.f) {
-        t = zero + (t - zero) * appear;
-        t0 = zero + (t0 - zero) * appear;
-    }
-
-    bool below = t < t0;
-    if (below) {
-        float swap = t;
-        t = t0;
-        t0 = swap;
-    }
-
-    float rx = 0, ry = 0, rw = 0, rh = 0;
+    float lo = bar->base < bar->end ? bar->base : bar->end;
+    float len = fabsf(bar->end - bar->base);
     if (horizontal) {
-        float bandY = y + (bx - x) * (plotH / (w > 0 ? w : 1));
-        float bandH = bw * (plotH / (w > 0 ? w : 1));
+        float scale = plotH / (w > 0 ? w : 1);
+        bar->x = lo;
+        bar->w = len;
+        bar->y = y + (bar->cross - x) * scale;
+        bar->h = bar->width * scale;
+        if (bar->h < 1) {
+            bar->h = 1;
+        }
+    } else {
+        bar->x = bar->cross;
+        bar->w = bar->width;
+        bar->y = lo;
+        bar->h = len;
+    }
+    (void)rowBand;
+    (void)rowValue;
+    (void)farGap;
+}
 
+static float ChartBarPixel(const ChartSeries& c, float value, float lo,
+                           float hi, float x, float y, float w, float plotH,
+                           float rowBand, float rowValue, float farGap) {
+    float t = ChartBarValueT(value, lo, hi);
+    bool horizontal =
+        c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
+    if (horizontal) {
         float ax = x + (c.barAlign == BarAlign::Left ? rowBand : rowValue);
         float aw = w - rowBand - rowValue;
         if (aw < 1) {
             aw = 1;
         }
-        float len = aw * (t - t0);
-        rx = c.barAlign == BarAlign::Left ? ax + aw * t0
-                                          : ax + aw - aw * t0 - len;
-        ry = bandY;
-        rw = len;
-        rh = bandH < 1 ? 1 : bandH;
-    } else {
-        float span = plotH - farGap;
-        float len = span * (t - t0);
-        rx = bx;
-        rw = bw;
-        rh = len;
-        ry = c.barAlign == BarAlign::Top ? y + farGap + span * t0
-                                         : y + plotH - span * t0 - len;
+        return c.barAlign == BarAlign::Left ? ax + aw * t : ax + aw - aw * t;
     }
-    Rgba fill = c.barFills ? c.barFills[i] : c.stroke;
-    if (c.barGradient) {
+    float span = plotH - farGap;
+    return c.barAlign == BarAlign::Top ? y + farGap + span * t
+                                       : y + plotH - span * t;
+}
 
-        Rgba from = c.barFillFrom;
-        Rgba to = c.barFillTo;
-        if (!c.barGradientPerBar && !c.barGradientDiagonal) {
-
-            Rgba hit = RgbaMix(from, to, t);
-            to = hit;
+int ChartLayoutBars(const ChartSeries& c, int index, float x, float y, float w,
+                    float plotH, float rowBand, float rowValue,
+                    ChartBarFrame* out, int cap) {
+    if (!out || cap <= 0 || index < 0 || index >= c.n || !c.ys) {
+        return 0;
+    }
+    float lo = 0;
+    float hi = 0;
+    ChartValueDomain(c, &lo, &hi);
+    float farGap = ChartBarHasOuterLabels(c) ? kBarTextHeight : 10.f;
+    ScaleBand band = ChartBandScale(c, c.n, w);
+    float bandTick = 0;
+    if (!band.Tick(index, &bandTick)) {
+        return 0;
+    }
+    float bandWidth = band.BandWidth();
+    float barsPer = ChartBarBarsPerBand(c);
+    float barWidth = barsPer > 0 ? bandWidth / barsPer : bandWidth;
+    float zero = 0;
+    int seriesN = ChartBarSeriesCount(c);
+    bool lone = seriesN == 1;
+    float above = 0;
+    float below = 0;
+    int n = 0;
+    for (int s = 0; s < seriesN && n < cap; s++) {
+        const float* ys = ChartBarSeriesYs(c, s);
+        if (!ys) {
+            continue;
         }
+        float value = ys[index];
+        if (!isfinite(value)) {
+            if (!lone) {
+                continue;
+            }
+            value = 0;
+        }
+        float from = 0;
+        float to = value;
+        if (c.barStacked) {
+            float* total = value < 0 ? &below : &above;
+            from = *total;
+            *total = from + value;
+            to = *total;
+        } else if (s == 0 && c.bases) {
+            from = c.bases[index];
+            to = value;
+        }
+        float basePx = ChartBarPixel(c, from, lo, hi, x, y, w, plotH, rowBand,
+                                     rowValue, farGap);
+        float endPx = ChartBarPixel(c, to, lo, hi, x, y, w, plotH, rowBand,
+                                    rowValue, farGap);
+        if (!c.barStacked && c.barMinLength > 0) {
+            float zeroPx = ChartBarPixel(c, zero, lo, hi, x, y, w, plotH,
+                                         rowBand, rowValue, farGap);
+            endPx = BarExtendToMinLength(endPx, zeroPx, to < from, c.barAlign,
+                                         c.barMinLength);
+        }
+        float cross = x + bandTick;
+        if (!c.barStacked) {
+            cross += (float)s * barWidth * (1.f + kBarGroupGap);
+        }
+        ChartBarFrame bar = {};
+        bar.series = s;
+        bar.from = from;
+        bar.to = to;
+        bar.base = basePx;
+        bar.end = endPx;
+        bar.cross = cross;
+        bar.width = barWidth;
+        bar.radii = {c.barRadius, c.barRadius, c.barRadius, c.barRadius};
+        ChartBarFrameFromEnds(c, &bar, x, y, w, plotH, rowBand, rowValue,
+                              farGap);
+        out[n++] = bar;
+    }
+    if (c.barStacked && n > 0) {
+        float stackLo = out[0].base < out[0].end ? out[0].base : out[0].end;
+        float stackHi = out[0].base > out[0].end ? out[0].base : out[0].end;
+        for (int i = 1; i < n; i++) {
+            float a = out[i].base < out[i].end ? out[i].base : out[i].end;
+            float b = out[i].base > out[i].end ? out[i].base : out[i].end;
+            if (a < stackLo) {
+                stackLo = a;
+            }
+            if (b > stackHi) {
+                stackHi = b;
+            }
+        }
+        bool horizontal =
+            c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
+        for (int i = 0; i < n; i++) {
+            float a = out[i].base < out[i].end ? out[i].base : out[i].end;
+            float b = out[i].base > out[i].end ? out[i].base : out[i].end;
+            if (a > stackLo) {
+                if (horizontal) {
+                    out[i].radii.tl = 0;
+                    out[i].radii.bl = 0;
+                } else {
+                    out[i].radii.tl = 0;
+                    out[i].radii.tr = 0;
+                }
+            }
+            if (b < stackHi) {
+                if (horizontal) {
+                    out[i].radii.tr = 0;
+                    out[i].radii.br = 0;
+                } else {
+                    out[i].radii.bl = 0;
+                    out[i].radii.br = 0;
+                }
+            }
+        }
+    }
+    return n;
+}
 
+static void FillBarCorners(PaintCtx* ctx, const ChartBarFrame& bar, Rgba fill) {
+    if (bar.w <= 0 || bar.h <= 0) {
+        return;
+    }
+    if (bar.radii.IsUniform()) {
+        FillRound(ctx, bar.x, bar.y, bar.w, bar.h, bar.radii.tl, fill);
+        return;
+    }
+    Path* p = PathNew(ctx, true);
+    if (!p) {
+        return;
+    }
+    float tl = ClampRadius(bar.radii.tl, bar.w, bar.h);
+    float tr = ClampRadius(bar.radii.tr, bar.w, bar.h);
+    float br = ClampRadius(bar.radii.br, bar.w, bar.h);
+    float bl = ClampRadius(bar.radii.bl, bar.w, bar.h);
+    PathMoveTo(p, bar.x + tl, bar.y);
+    PathLineTo(p, bar.x + bar.w - tr, bar.y);
+    if (tr > 0) {
+        PathArcTo(p, bar.x + bar.w - tr, bar.y + tr, tr, -1.5707963f, 0, true);
+    }
+    PathLineTo(p, bar.x + bar.w, bar.y + bar.h - br);
+    if (br > 0) {
+        PathArcTo(p, bar.x + bar.w - br, bar.y + bar.h - br, br, 0, 1.5707963f,
+                  true);
+    }
+    PathLineTo(p, bar.x + bl, bar.y + bar.h);
+    if (bl > 0) {
+        PathArcTo(p, bar.x + bl, bar.y + bar.h - bl, bl, 1.5707963f, 3.1415926f,
+                  true);
+    }
+    PathLineTo(p, bar.x, bar.y + tl);
+    if (tl > 0) {
+        PathArcTo(p, bar.x + tl, bar.y + tl, tl, 3.1415926f, 4.7123889f, true);
+    }
+    PathClose(p);
+    PathFill(ctx, p, fill);
+    PathFree(p);
+}
+
+static void DrawBarFrame(PaintCtx* ctx, const ChartSeries& c, int index,
+                         ChartBarFrame bar, float x, float y, float w,
+                         float plotH, float lo, float hi, float appear,
+                         float rowBand, float rowValue) {
+
+    if (appear < 1.f) {
+        float farGap = ChartBarHasOuterLabels(c) ? kBarTextHeight : 10.f;
+        float zeroPx = ChartBarPixel(c, 0, lo, hi, x, y, w, plotH, rowBand,
+                                     rowValue, farGap);
+        bar.base = zeroPx + (bar.base - zeroPx) * appear;
+        bar.end = zeroPx + (bar.end - zeroPx) * appear;
+        ChartBarFrameFromEnds(c, &bar, x, y, w, plotH, rowBand, rowValue,
+                              farGap);
+    }
+    bool horizontal =
+        c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
+    float t = ChartBarValueT(bar.to, lo, hi);
+    Rgba fill = ChartBarSeriesFill(c, bar.series, index);
+    bool gradient =
+        bar.series <= 0 ? c.barGradient : c.more[bar.series - 1].barGradient;
+    if (gradient) {
+        Rgba from = bar.series <= 0 ? c.barFillFrom
+                                    : c.more[bar.series - 1].barFillFrom;
+        Rgba to =
+            bar.series <= 0 ? c.barFillTo : c.more[bar.series - 1].barFillTo;
+        bool perBar = bar.series <= 0
+                          ? c.barGradientPerBar
+                          : c.more[bar.series - 1].barGradientPerBar;
+        bool diagonal = bar.series <= 0
+                            ? c.barGradientDiagonal
+                            : c.more[bar.series - 1].barGradientDiagonal;
+        if (!perBar && !diagonal) {
+            to = RgbaMix(from, to, t);
+        }
         Path* box = PathNew(ctx, true);
         if (box) {
-            PathMoveTo(box, rx, ry);
-            PathLineTo(box, rx + rw, ry);
-            PathLineTo(box, rx + rw, ry + rh);
-            PathLineTo(box, rx, ry + rh);
+            PathMoveTo(box, bar.x, bar.y);
+            PathLineTo(box, bar.x + bar.w, bar.y);
+            PathLineTo(box, bar.x + bar.w, bar.y + bar.h);
+            PathLineTo(box, bar.x, bar.y + bar.h);
             PathClose(box);
-            if (c.barGradientDiagonal) {
-
+            if (diagonal) {
                 float pw = w > 1e-6f ? w : 1e-6f;
                 float ph = plotH > 1e-6f ? plotH : 1e-6f;
                 float denom = pw * pw + ph * ph;
                 auto project = [&](float px, float py) {
                     return ((px - x) * pw + (ph - (py - y)) * ph) / denom;
                 };
-
                 auto sample = [&](float pos) { return RgbaMix(to, from, pos); };
-                PathFillGradient(ctx, box, rx, ry + rh, rx + rw, ry,
-                                 sample(project(rx, ry + rh)),
-                                 sample(project(rx + rw, ry)));
+                PathFillGradient(ctx, box, bar.x, bar.y + bar.h, bar.x + bar.w,
+                                 bar.y, sample(project(bar.x, bar.y + bar.h)),
+                                 sample(project(bar.x + bar.w, bar.y)));
             } else if (horizontal) {
-                PathFillGradient(ctx, box, rx, ry, rx + rw, ry,
+                PathFillGradient(ctx, box, bar.x, bar.y, bar.x + bar.w, bar.y,
                                  c.barAlign == BarAlign::Left ? from : to,
                                  c.barAlign == BarAlign::Left ? to : from);
             } else {
-                PathFillGradientV(ctx, box, ry, ry + rh,
+                PathFillGradientV(ctx, box, bar.y, bar.y + bar.h,
                                   c.barAlign == BarAlign::Top ? to : from,
                                   c.barAlign == BarAlign::Top ? from : to);
             }
             PathFree(box);
         }
     } else {
-        FillRound(ctx, rx, ry, rw, rh, c.barRadius, fill);
+        FillBarCorners(ctx, bar, fill);
     }
-    if (!c.barLabels) {
+}
+
+static Str ChartBarLabelText(const ChartSeries& c, int series, int index) {
+    const char* const* texts =
+        series <= 0 ? c.barLabelTexts
+                    : (series - 1 < c.nMore ? c.more[series - 1].barLabelTexts
+                                            : nullptr);
+    if (texts && texts[index]) {
+        return Str(texts[index]);
+    }
+    const float* ys = ChartBarSeriesYs(c, series);
+    if (series <= 0 && c.exact) {
+        return ChartFormatValue(GetTempArena(), c.exact[index], true);
+    }
+    float value = ys ? ys[index] : 0;
+    if (!isfinite(value)) {
+        value = 0;
+    }
+    return ChartFormatValue(GetTempArena(), value);
+}
+
+static void DrawBarLabel(PaintCtx* ctx, const ChartSeries& c, int index,
+                         const ChartBarFrame& bar, const RuntimeStyle& th,
+                         float appear, float plotX, float plotY, float plotW,
+                         float plotH) {
+    if (!ChartBarSeriesHasLabels(c, bar.series)) {
         return;
     }
-
-    Str text = c.exact ? ChartFormatValue(GetTempArena(), c.exact[i], true)
-                       : ChartFormatValue(GetTempArena(), c.ys[i]);
-    Rgba ink = c.barLabelColors ? c.barLabelColors[i] : th.foreground;
-
-    ink = RgbaOpacity(ink, appear);
-
+    Str text = ChartBarLabelText(c, bar.series, index);
+    const Rgba* colors =
+        bar.series <= 0
+            ? c.barLabelColors
+            : (bar.series - 1 < c.nMore ? c.more[bar.series - 1].barLabelColors
+                                        : nullptr);
     Size ls = MeasureText(ctx, text, 10, 0, false, 0, 0);
-    float base = c.bases ? c.bases[i] : 0.f;
-    bool flipped = c.ys[i] < base;
+    bool horizontal =
+        c.barAlign == BarAlign::Left || c.barAlign == BarAlign::Right;
+    if (c.barStacked) {
+        if (!ChartStackLabelFits(horizontal, horizontal ? bar.w : bar.h,
+                                 horizontal ? bar.h : bar.w, ls.w)) {
+            return;
+        }
+        Rgba fill = ChartBarSeriesFill(c, bar.series, index);
+        Rgba ink = colors ? colors[index]
+                          : ReadableColorOn(
+                                RgbaBlend(ThemeNow(ctx->app).background, fill));
+        ink = RgbaOpacity(ink, appear);
+        DrawTextAt(ctx, text, bar.x + bar.w * 0.5f - ls.w * 0.5f,
+                   bar.y + bar.h * 0.5f - 5.f, ls.w, 12, 10, ink, false, false,
+                   -1.f, 0, 1.f);
+        return;
+    }
+    Rgba ink = colors ? colors[index] : th.foreground;
+    ink = RgbaOpacity(ink, appear);
+    bool flipped = bar.to < bar.from;
     if (horizontal) {
-        float ty = ry + rh * 0.5f - 5.f;
+        float ty = bar.y + bar.h * 0.5f - 5.f;
         bool right = (c.barAlign == BarAlign::Left) != flipped;
-        float tx = right ? rx + rw + 2.f : rx - 2.f - ls.w;
+        float tx =
+            right ? bar.x + bar.w + kBarTextGap : bar.x - kBarTextGap - ls.w;
         DrawTextAt(ctx, text, tx, ty, ls.w, 12, 10, ink, false, false, -1.f, 0,
                    1.f);
     } else {
         bool past = (c.barAlign == BarAlign::Top) != flipped;
-        float ty = past ? ry + rh + 2.f : ry - 12.f;
-        DrawTextAt(ctx, text, rx + rw * 0.5f - ls.w * 0.5f, ty, ls.w, 12, 10,
-                   ink, false, false, -1.f, 0, 1.f);
+        float ty = past ? bar.y + bar.h + kBarTextGap : bar.y - kBarTextHeight;
+        DrawTextAt(ctx, text, bar.x + bar.w * 0.5f - ls.w * 0.5f, ty, ls.w, 12,
+                   10, ink, false, false, -1.f, 0, 1.f);
+    }
+    (void)plotX;
+    (void)plotY;
+    (void)plotW;
+    (void)plotH;
+}
+
+static void DrawBars(PaintCtx* ctx, const ChartSeries& c, float x, float y,
+                     float w, float plotH, float lo, float hi,
+                     const RuntimeStyle& th, float appear, float rowBand,
+                     float rowValue) {
+    ChartBarFrame bars[16];
+    for (int i = 0; i < c.n; i++) {
+        int n =
+            ChartLayoutBars(c, i, x, y, w, plotH, rowBand, rowValue, bars, 16);
+        for (int k = 0; k < n; k++) {
+            DrawBarFrame(ctx, c, i, bars[k], x, y, w, plotH, lo, hi, appear,
+                         rowBand, rowValue);
+        }
+    }
+    for (int i = 0; i < c.n; i++) {
+        int n =
+            ChartLayoutBars(c, i, x, y, w, plotH, rowBand, rowValue, bars, 16);
+        for (int k = 0; k < n; k++) {
+            ChartBarFrame bar = bars[k];
+            if (appear < 1.f) {
+                float farGap =
+                    ChartBarHasOuterLabels(c) ? kBarTextHeight : 10.f;
+                float zeroPx = ChartBarPixel(c, 0, lo, hi, x, y, w, plotH,
+                                             rowBand, rowValue, farGap);
+                bar.base = zeroPx + (bar.base - zeroPx) * appear;
+                bar.end = zeroPx + (bar.end - zeroPx) * appear;
+                ChartBarFrameFromEnds(c, &bar, x, y, w, plotH, rowBand,
+                                      rowValue, farGap);
+            }
+            DrawBarLabel(ctx, c, i, bar, th, appear, x, y, w, plotH);
+        }
     }
 }
 
-Rgba ChartBarTooltipColor(const ChartSeries& c, int index) {
-    if (c.barGradient) {
-        return c.barGradientDiagonal ? c.stroke : c.barFillFrom;
-    }
-    return c.barFills ? c.barFills[index] : c.stroke;
+Rgba ChartBarTooltipColor(const ChartSeries& c, int index, int series) {
+    return ChartBarSeriesFill(c, series, index);
 }
 
-static int ChartSeriesTooltipRows(const ChartSeries& c, int index,
-                                  ChartTooltipSeriesRow* rows, int cap) {
+int ChartSeriesTooltipRows(const ChartSeries& c, int index,
+                           ChartTooltipSeriesRow* rows, int cap) {
     int nRows = 0;
     auto addRow = [&](Rgba swatch, Str name, double value) {
         if (nRows < cap) {
@@ -116472,8 +120273,49 @@ static int ChartSeriesTooltipRows(const ChartSeries& c, int index,
             }
         }
     } else if (c.kind == ChartKind::Bar) {
-        addRow(ChartBarTooltipColor(c, index), c.name, c.ys[index]);
-        exactFirst();
+        int seriesN = ChartBarSeriesCount(c);
+        bool lone = seriesN == 1;
+        for (int s = 0; s < seriesN; s++) {
+            const float* ys = ChartBarSeriesYs(c, s);
+            if (!ys) {
+                continue;
+            }
+            float value = ys[index];
+            if (!isfinite(value)) {
+                if (!lone) {
+                    continue;
+                }
+                value = 0;
+            }
+            Str name = s <= 0 ? c.name : c.more[s - 1].name;
+            addRow(ChartBarTooltipColor(c, index, s), name, value);
+            if (s == 0) {
+                exactFirst();
+            } else {
+                rows[nRows - 1].row = s;
+            }
+        }
+    } else if (c.kind == ChartKind::Line) {
+
+        ScaleLinear y = ChartPointValueScale(c, 50.f);
+        auto shown = [&](float value) {
+            if (!isfinite(value)) {
+                return false;
+            }
+            float at = 0;
+            return y.Tick(value, &at) && isfinite(at);
+        };
+        if (c.ys && shown(c.ys[index])) {
+            addRow(c.stroke, c.name, c.ys[index]);
+            exactFirst();
+            rows[nRows - 1].row = 0;
+        }
+        for (int k = 0; k < c.nMore; k++) {
+            if (c.more[k].ys && shown(c.more[k].ys[index])) {
+                addRow(c.more[k].stroke, c.more[k].name, c.more[k].ys[index]);
+                rows[nRows - 1].row = k + 1;
+            }
+        }
     } else {
         addRow(c.stroke, c.name, c.ys[index]);
         exactFirst();
@@ -116484,6 +120326,453 @@ static int ChartSeriesTooltipRows(const ChartSeries& c, int index,
         }
     }
     return nRows;
+}
+
+static bool ScatterDrawnValue(float value, bool pinned, float lo, float hi) {
+    if (!isfinite(value)) {
+        return false;
+    }
+    return !pinned || (value >= lo && value <= hi);
+}
+
+static const float* ScatterSeriesY(const ChartSeries& c, int series) {
+    return series <= 0
+               ? c.ys
+               : (series - 1 < c.nMore ? c.more[series - 1].ys : nullptr);
+}
+
+static Rgba ScatterSeriesFill(const ChartSeries& c, int series) {
+    return series <= 0
+               ? c.stroke
+               : (series - 1 < c.nMore ? c.more[series - 1].stroke : c.stroke);
+}
+
+static Str ScatterSeriesName(const ChartSeries& c, int series) {
+    return series <= 0
+               ? c.name
+               : (series - 1 < c.nMore ? c.more[series - 1].name : Str{});
+}
+
+static bool ScatterPointDrawn(const ChartSeries& c, int index, int series,
+                              float* x, float* y) {
+    const float* ys = ScatterSeriesY(c, series);
+    if (!c.xs || !ys || index < 0 || index >= c.n) {
+        return false;
+    }
+    float xv = c.xs[index];
+    float yv = ys[index];
+    if (!ScatterDrawnValue(xv, c.pinnedXDomain, c.xDomainMin, c.xDomainMax) ||
+        !ScatterDrawnValue(yv, c.pinnedDomain, c.domainMin, c.domainMax)) {
+        return false;
+    }
+    if (x) {
+        *x = xv;
+    }
+    if (y) {
+        *y = yv;
+    }
+    return true;
+}
+
+void ChartScatterDomain(const ChartSeries& c, float* xLo, float* xHi,
+                        float* yLo, float* yHi) {
+    float x0 = 0;
+    float x1 = 0;
+    float y0 = 0;
+    float y1 = 0;
+    bool seen = false;
+    int seriesN = 1 + c.nMore;
+    for (int i = 0; i < c.n; i++) {
+        for (int s = 0; s < seriesN; s++) {
+            float xv = 0;
+            float yv = 0;
+            if (!ScatterPointDrawn(c, i, s, &xv, &yv)) {
+                continue;
+            }
+            if (!seen || xv < x0) {
+                x0 = xv;
+            }
+            if (!seen || xv > x1) {
+                x1 = xv;
+            }
+            if (!seen || yv < y0) {
+                y0 = yv;
+            }
+            if (!seen || yv > y1) {
+                y1 = yv;
+            }
+            seen = true;
+        }
+    }
+    if (c.pinnedXDomain) {
+        x0 = c.xDomainMin;
+        x1 = c.xDomainMax;
+    } else {
+        if (x0 > 0) {
+            x0 = 0;
+        }
+        if (x1 < 0) {
+            x1 = 0;
+        }
+        NiceBarValueExtent(&x0, &x1, 5);
+    }
+    if (c.pinnedDomain) {
+        y0 = c.domainMin;
+        y1 = c.domainMax;
+    } else {
+        if (y0 > 0) {
+            y0 = 0;
+        }
+        if (y1 < 0) {
+            y1 = 0;
+        }
+        NiceBarValueExtent(&y0, &y1, 5);
+    }
+    if (xLo) {
+        *xLo = x0;
+    }
+    if (xHi) {
+        *xHi = x1;
+    }
+    if (yLo) {
+        *yLo = y0;
+    }
+    if (yHi) {
+        *yHi = y1;
+    }
+}
+
+static bool ScatterScales(const ChartSeries& c, float width, float height,
+                          float plotLeft, ScaleLinear* xScale,
+                          ScaleLinear* yScale, ChartValueExtent* xExtent,
+                          ChartValueExtent* yExtent) {
+    float xLo = 0;
+    float xHi = 0;
+    float yLo = 0;
+    float yHi = 0;
+    ChartScatterDomain(c, &xLo, &xHi, &yLo, &yHi);
+    const float xDomain[2] = {xLo, xHi};
+    const float yDomain[2] = {yLo, yHi};
+    const float xRange[2] = {plotLeft, plotLeft + width};
+    const float yRange[2] = {height, 0};
+    if (xScale) {
+        *xScale = ScaleLinear::New(xDomain, 2, xRange, 2);
+    }
+    if (yScale) {
+        *yScale = ScaleLinear::New(yDomain, 2, yRange, 2);
+    }
+    if (xExtent) {
+        xExtent->lo = xLo;
+        xExtent->hi = xHi;
+        xExtent->bottom = xRange[0];
+        xExtent->top = xRange[1];
+    }
+    if (yExtent) {
+        yExtent->lo = yLo;
+        yExtent->hi = yHi;
+        yExtent->bottom = yRange[0];
+        yExtent->top = yRange[1];
+    }
+    float probe = 0;
+    return xScale ? xScale->Tick(xLo, &probe) : xHi != xLo;
+}
+
+bool ChartScatterPlace(const ChartSeries& c, int index, int series, float width,
+                       float height, float plotLeft, float* x, float* y) {
+    float xv = 0;
+    float yv = 0;
+    if (!ScatterPointDrawn(c, index, series, &xv, &yv)) {
+        return false;
+    }
+    ScaleLinear xScale = {};
+    ScaleLinear yScale = {};
+    if (!ScatterScales(c, width, height, plotLeft, &xScale, &yScale, nullptr,
+                       nullptr)) {
+        return false;
+    }
+    float px = 0;
+    float py = 0;
+    if (!xScale.Tick(xv, &px) || !yScale.Tick(yv, &py)) {
+        return false;
+    }
+    if (x) {
+        *x = px;
+    }
+    if (y) {
+        *y = py;
+    }
+    return true;
+}
+
+bool ChartScatterHover(const ChartSeries& c, float cursorX, float cursorY,
+                       float width, float height, float plotLeft, int* index,
+                       float* x, float* y) {
+    float reach = kChartHoverHaloSize / 2.f;
+    int found = -1;
+    float foundX = 0;
+    float foundY = 0;
+    int seriesN = 1 + c.nMore;
+    for (int i = 0; i < c.n; i++) {
+        for (int s = 0; s < seriesN; s++) {
+            float px = 0;
+            float py = 0;
+            if (!ChartScatterPlace(c, i, s, width, height, plotLeft, &px,
+                                   &py)) {
+                continue;
+            }
+            float dx = px - cursorX;
+            float dy = py - cursorY;
+            float distance = sqrtf(dx * dx + dy * dy);
+            if (distance <= reach) {
+                reach = distance;
+                found = i;
+                foundX = px;
+                foundY = py;
+            }
+        }
+    }
+    if (found < 0) {
+        return false;
+    }
+    if (index) {
+        *index = found;
+    }
+    if (x) {
+        *x = foundX;
+    }
+    if (y) {
+        *y = foundY;
+    }
+    return true;
+}
+
+static Str ScatterTickText(Arena* a, const ChartSeries& c, double value,
+                           bool xAxis) {
+    if (xAxis && c.xTickFormat) {
+        return c.xTickFormat(a, value, c.xTickFormatUser);
+    }
+    if (!xAxis && c.tickFormat) {
+        return c.tickFormat(a, value, c.tickFormatUser);
+    }
+    return ChartFormatTick(a, value);
+}
+
+static void DrawScatterChart(PaintCtx* ctx, El* e, const ChartSeries& c) {
+    const RuntimeStyle& th = RuntimeStyleNow(ctx->app);
+    float x = e->x;
+    float y = e->y;
+    float w = e->w;
+    float h = e->h;
+    const float axisGap = 18.f;
+    float plotH = h - axisGap;
+    if (plotH < 8 || w < 8) {
+        return;
+    }
+    Arena* scratch = GetTempArena();
+    Ctx idCx = {};
+    idCx.app = ctx->app;
+    idCx.win = ctx->window;
+    idCx.path = c.id;
+    plot::PlotAppear appear = plot::PlotAppear::Complete();
+    if (c.appear && ctx->window && ctx->app) {
+        appear = plot::TrackAppear(&idCx, c.appearGeneration);
+    }
+    float appearProgress = appear.Progress();
+
+    float boxX = x;
+    ChartValueExtent yExtent = {};
+    ChartValueExtent xExtent = {};
+    float yTicks[8];
+    int nYTicks = ChartTickPositions(5, plotH, yTicks, 8);
+    Str yLabels[8];
+    bool yLabelsOn = c.yAxis;
+    float yLo = 0;
+    float yHi = 0;
+    ChartScatterDomain(c, nullptr, nullptr, &yLo, &yHi);
+    yExtent.lo = yLo;
+    yExtent.hi = yHi;
+    yExtent.bottom = plotH;
+    yExtent.top = 0;
+    for (int i = 0; yLabelsOn && i < nYTicks; i++) {
+        yLabels[i] =
+            ScatterTickText(scratch, c, yExtent.ValueAt(yTicks[i]), false);
+    }
+    float yLabelGap = 0;
+    if (yLabelsOn) {
+        yLabelGap = kChartValueAxisGap;
+        for (int i = 0; i < nYTicks; i++) {
+            float lw = MeasureText(ctx, yLabels[i], 10, 0, false, 0, 0).w + 4.f;
+            if (lw > yLabelGap) {
+                yLabelGap = lw;
+            }
+        }
+        x += yLabelGap;
+        w -= yLabelGap;
+        if (w < 8) {
+            return;
+        }
+    }
+
+    ScaleLinear xScale = {};
+    ScaleLinear yScale = {};
+    if (!ScatterScales(c, w, plotH, 0, &xScale, &yScale, &xExtent, &yExtent)) {
+
+    }
+
+    const float kGridDash[2] = {4.f, 2.f};
+    const float* gridDash = c.gridDashed ? kGridDash : nullptr;
+    if (c.grid && w > 0 && plotH > 0) {
+        for (int i = 0; i + 1 < nYTicks; i++) {
+            float gy = y + yTicks[i];
+            CanvasLine(ctx, x, gy, x + w, gy, 1.f, th.chartGrid, gridDash);
+        }
+        for (int i = 0; i < c.gridColumns; i++) {
+            float gx = x + w * (float)i / (float)c.gridColumns;
+            CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid, gridDash);
+        }
+    }
+    CanvasLine(ctx, x, y + plotH, x + w, y + plotH, 1.f, th.border);
+
+    float dotSize = kChartHoverDotSize * appearProgress;
+    int seriesN = 1 + c.nMore;
+    if (dotSize > 0) {
+        for (int i = 0; i < c.n; i++) {
+            for (int s = 0; s < seriesN; s++) {
+                float px = 0;
+                float py = 0;
+                if (!ChartScatterPlace(c, i, s, w, plotH, 0, &px, &py)) {
+                    continue;
+                }
+                CanvasFillRound(ctx, x + px - dotSize * 0.5f,
+                                y + py - dotSize * 0.5f, dotSize, dotSize,
+                                dotSize * 0.5f, ScatterSeriesFill(c, s));
+            }
+        }
+    }
+
+    for (int i = 0; yLabelsOn && i < nYTicks; i++) {
+        Str label = yLabels[i];
+        float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
+        float tick = yTicks[i];
+        float most = plotH - 10.f > 0 ? plotH - 10.f : 0.f;
+        float top = tick - 5.f;
+        top = top < 0 ? 0 : (top > most ? most : top);
+        DrawTextAt(ctx, label, boxX + yLabelGap - 4.f - tw, y + top, tw, 12, 10,
+                   th.mutedForeground, false);
+    }
+
+    for (int i = 0; i < 5; i++) {
+        float tick = w * (float)i / 4.f;
+        double value = xExtent.ValueAt(tick);
+        Str label = ScatterTickText(scratch, c, value, true);
+        Size ls = MeasureText(ctx, label, 10, 0, false, 0, 0);
+        float lx = i == 0 ? x + tick
+                          : (i == 4 ? x + tick - ls.w : x + tick - ls.w * 0.5f);
+        DrawTextAt(ctx, label, lx, y + plotH + 1, ls.w, 16, 10,
+                   th.mutedForeground, false, false, -1.f, 0, 1.f);
+    }
+
+    if (!c.tooltip) {
+        return;
+    }
+    bool overPlot = !appear.IsAppearing() && ctx->mouseX >= x &&
+                    ctx->mouseX <= x + w && ctx->mouseY >= y &&
+                    ctx->mouseY <= y + plotH;
+    int index = 0;
+    float hitX = 0;
+    float hitY = 0;
+    if (overPlot) {
+        overPlot = ChartScatterHover(c, ctx->mouseX - x, ctx->mouseY - y, w,
+                                     plotH, 0, &index, &hitX, &hitY);
+    }
+    Point dotsBuf[8] = {};
+    int nDots = 0;
+    if (overPlot) {
+        for (int s = 0; s < seriesN && nDots < 8; s++) {
+            float px = 0;
+            float py = 0;
+            if (ChartScatterPlace(c, index, s, w, plotH, 0, &px, &py)) {
+                dotsBuf[nDots++] = {px, py};
+            }
+        }
+    }
+    plot::TooltipState live = {};
+    const plot::TooltipState* livePtr = nullptr;
+    Point cursor = {ctx->mouseX - x, ctx->mouseY - y};
+    if (overPlot) {
+        live = plot::TooltipState::New(index, {hitX, hitY}, dotsBuf, nDots);
+        livePtr = &live;
+    }
+    plot::PlotHover hover = {};
+    Point lingerCursor = cursor;
+    bool show = overPlot;
+    float focus = 1.f;
+    if (ctx->window && ctx->app) {
+        show = plot::TrackHover(&idCx, livePtr, overPlot ? &cursor : nullptr,
+                                &hover, &lingerCursor);
+        if (show) {
+            focus = hover.Progress();
+            index = hover.State().index;
+        }
+    }
+    if (show && focus > 0.f && index >= 0 && index < c.n && ctx->window &&
+        ctx->window->frameArena) {
+        const plot::TooltipState& held = hover.State();
+        Ctx buildCx = idCx;
+        buildCx.a = ctx->window->frameArena;
+        plot::Tooltip* overlay =
+            plot::Tooltip::New(&buildCx, lingerCursor, {w, plotH})
+                ->Gap(8)
+                ->Progress(focus);
+        float crossX = held.crossLine.x;
+        float crossY = held.crossLine.y;
+        plot::CrossLine cross = plot::CrossLine::New({crossX, crossY});
+        cross.Both();
+        cross.Height(plotH);
+        cross.HSpan(0, w);
+        overlay->Cross(cross);
+        plot::Dot dots[8];
+        int nDot = 0;
+        for (int s = 0; s < seriesN && nDot < 8; s++) {
+            float px = 0;
+            float py = 0;
+            if (!ChartScatterPlace(c, index, s, w, plotH, 0, &px, &py)) {
+                continue;
+            }
+            if (held.dots && nDot < held.dotCount) {
+                px = held.dots[nDot].x;
+                py = held.dots[nDot].y;
+            }
+            dots[nDot] = plot::Dot::New({px, py});
+            dots[nDot]
+                .Size(kChartHoverDotSize + 2.f)
+                ->Halo(kChartHoverHaloSize)
+                ->Stroke(th.background)
+                ->Fill(ScatterSeriesFill(c, s));
+            nDot++;
+        }
+        overlay->Dots(dots, nDot);
+        ChartTooltipSeriesRow rows[8] = {};
+        int nRows = 0;
+        float titleX = 0;
+        for (int s = 0; s < seriesN && nRows < 8; s++) {
+            float xv = 0;
+            float yv = 0;
+            if (!ScatterPointDrawn(c, index, s, &xv, &yv)) {
+                continue;
+            }
+            titleX = xv;
+            rows[nRows] = {ScatterSeriesFill(c, s), ScatterSeriesName(c, s),
+                           yv};
+            rows[nRows].row = s;
+            nRows++;
+        }
+        Str own = ChartFormatValue(buildCx.a, titleX);
+        ChartTooltipApply(c.tooltipContent, overlay,
+                          c.tooltipContent.Datum(index, c.ys), own, true, rows,
+                          nRows);
+        plot::PlotOverlayAttach(ctx, e, {x, y, w, plotH}, overlay->IntoEl());
+    }
 }
 
 static void DrawChart(PaintCtx* ctx, El* e, void* data) {
@@ -116497,8 +120786,13 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
         return;
     }
     const ChartSeries& c = *chart;
+    if (c.kind == ChartKind::Scatter) {
+        DrawScatterChart(ctx, e, c);
+        return;
+    }
 
-    const float axisGap = c.xAxis ? 18.f : 0.f;
+    const float axisGap = c.kind == ChartKind::Bar ? ChartBarLabelAxisGap(c)
+                                                   : (c.xAxis ? 18.f : 0.f);
     float plotH = h - axisGap;
     if (plotH < 8 || w < 8) {
         return;
@@ -116531,6 +120825,19 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
 
     float boxX = x;
     bool pointChart = c.kind == ChartKind::Area || c.kind == ChartKind::Line;
+    bool candleChart = c.kind == ChartKind::Candlestick;
+
+    ChartValueExtent candleExtent = {};
+    ScaleLinear candleY = {};
+    bool candleExtentOk = false;
+    if (candleChart) {
+        candleY = ChartCandlestickValueScale(c, plotH, &candleExtent);
+        float probe = 0;
+        candleExtentOk = candleY.Tick(0.f, &probe);
+        if (c.pinnedDomain && !candleExtentOk) {
+            return;
+        }
+    }
 
     auto measuredGap = [&](const Str* labels, int count) {
         float gap = kChartValueAxisGap;
@@ -116545,12 +120852,14 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
     if (pointChart) {
         ChartPointValueScale(c, plotH, &pointExtent);
     }
+    const ChartValueExtent& labelExtent =
+        candleChart ? candleExtent : pointExtent;
     float yTicks[64];
     int nYTicks = ChartTickPositions(c.yTickCount, plotH, yTicks, 64);
     Str yLabels[64];
-    bool yLabelsOn = pointChart && c.yAxis;
+    bool yLabelsOn = (pointChart || (candleChart && candleExtentOk)) && c.yAxis;
     for (int i = 0; yLabelsOn && i < nYTicks; i++) {
-        yLabels[i] = ChartTickLabel(scratch, c, pointExtent.ValueAt(yTicks[i]));
+        yLabels[i] = ChartTickLabel(scratch, c, labelExtent.ValueAt(yTicks[i]));
     }
 
     float yLabelGap = 0;
@@ -116558,6 +120867,10 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
         yLabelGap = measuredGap(yLabels, nYTicks);
         x += yLabelGap;
         w -= yLabelGap;
+
+        if (w < 0) {
+            w = 0;
+        }
         if (w < 8) {
             return;
         }
@@ -116597,7 +120910,47 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
     }
     float rowBand = 0;
     float rowValue = 0;
-    ChartBarRowValueGaps(valueLabelHalf, &rowBand, &rowValue);
+    float bandMeasured = 0;
+    float valueMeasured = 0;
+    if (barRow) {
+
+        if (c.xAxis && c.labels) {
+            for (int i = 0; i < c.n; i++) {
+                float tw =
+                    MeasureText(ctx, Str(c.labels[i]), 10, 0, false, 0, 0).w;
+                if (tw > bandMeasured) {
+                    bandMeasured = tw;
+                }
+            }
+            bandMeasured += kBarTextGap * 2.f;
+        }
+        float labelW = 0;
+        if (ChartBarHasOuterLabels(c)) {
+            for (int s = 0; s < ChartBarSeriesCount(c); s++) {
+                if (!ChartBarSeriesHasLabels(c, s)) {
+                    continue;
+                }
+                for (int i = 0; i < c.n; i++) {
+                    Str text = ChartBarLabelText(c, s, i);
+                    float tw = MeasureText(ctx, text, 10, 0, false, 0, 0).w;
+                    if (tw > labelW) {
+                        labelW = tw;
+                    }
+                }
+            }
+            valueMeasured = labelW + kBarTextGap * 2.f;
+            float extentLo = 0;
+            float extentHi = 0;
+            ChartBarDataExtent(c, &extentLo, &extentHi);
+            if (extentLo < 0) {
+                bandMeasured += labelW + kBarTextGap;
+            }
+        } else {
+            valueMeasured = kBarTextGap * 4.f;
+        }
+    }
+    ChartBarRowValueGaps(valueLabelHalf, &rowBand, &rowValue, bandMeasured,
+                         valueMeasured);
     int n = c.n;
     const float* ys = c.ys;
 
@@ -116728,16 +121081,16 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
 
     float barFar =
         c.kind == ChartKind::Bar && !barRow && c.barAlign == BarAlign::Bottom
-            ? (c.barLabels ? 12.f : 10.f)
+            ? (ChartBarHasOuterLabels(c) ? 12.f : 10.f)
             : 0.f;
     auto valueTickY = [&](float f) { return barFar + (plotH - barFar) * f; };
     auto drawValueLabels = [&]() {
         float fractions[64];
-        int ticks = barRow
-                        ? ChartBarRowValueTicks(c.barAlign, w, valueLabelHalf,
-                                                intervals + 1, fractions, 64)
-                        : ChartValueTickPositions(0.f, 1.f, intervals + 1,
-                                                  fractions, 64);
+        int ticks = barRow ? ChartBarRowValueTicks(
+                                 c.barAlign, w, valueLabelHalf, intervals + 1,
+                                 fractions, 64, bandMeasured, valueMeasured)
+                           : ChartValueTickPositions(0.f, 1.f, intervals + 1,
+                                                     fractions, 64);
         for (int i = 0; i < ticks && i < nValueLabels; i++) {
             float f = fractions[i];
             Str label = valueLabels[i];
@@ -116772,13 +121125,15 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
 
             float gridTicks[64];
             int nGrid = ChartBarRowValueTicks(c.barAlign, w, valueLabelHalf,
-                                              intervals + 1, gridTicks, 64);
+                                              intervals + 1, gridTicks, 64,
+                                              bandMeasured, valueMeasured);
             for (int i = 0; i + 1 < nGrid; i++) {
                 float gx = x + gridTicks[i];
                 CanvasLine(ctx, gx, y, gx, y + plotH, 1.f, th.chartGrid,
                            gridDash);
             }
-        } else if (c.grid && pointChart) {
+        } else if (c.grid && (pointChart || candleChart) && w > 0 &&
+                   plotH > 0) {
 
             for (int i = 0; i + 1 < nYTicks; i++) {
                 float gy = y + yTicks[i];
@@ -116820,6 +121175,7 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
     if (pointChart && !pointY.Tick(0.f, &probe)) {
         return;
     }
+
     auto Xat = [&](int i) -> float {
         if (n <= 1) {
             return x + pointRange[1] * 0.5f;
@@ -116830,6 +121186,11 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
         if (pointChart) {
             float at = 0;
             pointY.Tick(v, &at);
+            return y + at;
+        }
+        if (candleChart) {
+            float at = 0;
+            candleY.Tick(v, &at);
             return y + at;
         }
         float t = hi > lo ? (v - lo) / (hi - lo) : 0.f;
@@ -116849,19 +121210,25 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
             bw = 1;
         }
 
+        bool clipCandles = candleChart && c.pinnedDomain;
+        if (clipCandles) {
+            CanvasPushClip(ctx, x, y, w, plotH);
+        }
         bool revealCandles =
-            c.kind == ChartKind::Candlestick && pushReveal(0.f);
-        for (int i = 0; i < n; i++) {
+            candleChart && candleExtentOk && pushReveal(x - e->x);
+        if (c.kind == ChartKind::Bar) {
+            DrawBars(ctx, c, x, y, w, plotH, lo, hi, th, appearProgress,
+                     rowBand, rowValue);
+        }
+        for (int i = 0; c.kind != ChartKind::Bar && i < n; i++) {
+            if (candleChart && !candleExtentOk) {
+                break;
+            }
             float bx = 0;
             if (!band.Tick(i, &bx)) {
                 continue;
             }
             bx += x;
-            if (c.kind == ChartKind::Bar) {
-                DrawBar(ctx, c, i, bx, bw, x, y, w, plotH, lo, hi, th,
-                        appearProgress, rowBand, rowValue);
-                continue;
-            }
 
             if (!ChartHasQuote(c, i)) {
                 continue;
@@ -116892,7 +121259,7 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
             FillRound(ctx, mid - bodyW * 0.5f, top, bodyW, bh, 1.f, color);
         }
 
-        for (int k = 0; c.kind == ChartKind::Candlestick && k < c.nMore; k++) {
+        for (int k = 0; candleChart && candleExtentOk && k < c.nMore; k++) {
             const float* vs = c.more[k].ys;
             int at = 0;
             int first = 0;
@@ -116918,6 +121285,26 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
         }
         if (revealCandles) {
             CanvasPopClip(ctx);
+        }
+        if (clipCandles) {
+            CanvasPopClip(ctx);
+        }
+
+        for (int i = 0; candleChart && yLabelsOn && i < nYTicks; i++) {
+            Str label = yLabels[i];
+            float tw = MeasureText(ctx, label, 10, 0, false, 0, 0).w;
+            float tick = yTicks[i];
+            if (c.axisLabelPlacement == AxisLabelPlacement::Inside) {
+                float top = tick < 12.f ? tick + 2.f : tick - 12.f;
+                DrawTextAt(ctx, label, x + 2.f, y + top, tw, 12, 10,
+                           th.mutedForeground, false);
+            } else {
+                float most = plotH - 10.f > 0 ? plotH - 10.f : 0.f;
+                float top = tick - 5.f;
+                top = top < 0 ? 0 : (top > most ? most : top);
+                DrawTextAt(ctx, label, boxX + yLabelGap - 4.f - tw, y + top, tw,
+                           12, 10, th.mutedForeground, false);
+            }
         }
     } else {
 
@@ -117058,23 +121445,66 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
         }
 
         bool hasDot = ys && isfinite(ys[index]);
-        if (overPlot && c.kind == ChartKind::Candlestick &&
-            !ChartHasQuote(c, index)) {
+        if (overPlot && candleChart &&
+            (!candleExtentOk || !ChartHasQuote(c, index))) {
             overPlot = false;
         }
-        if (overPlot && ys && !hasDot && c.kind != ChartKind::Area) {
+        if (c.kind == ChartKind::Bar) {
+
+            int seriesN = ChartBarSeriesCount(c);
+            bool any = false;
+            for (int s = 0; s < seriesN; s++) {
+                const float* vs = ChartBarSeriesYs(c, s);
+                if (vs && isfinite(vs[index])) {
+                    any = true;
+                }
+            }
+            if (overPlot && !any && seriesN > 1 && !c.tooltipContent.content) {
+                overPlot = false;
+            }
+            hasDot = any || seriesN == 1;
+        } else if (c.kind == ChartKind::Line) {
+
+            bool any = false;
+            if (ys && isfinite(ys[index]) && isfinite(Yat(ys[index]))) {
+                any = true;
+            }
+            for (int k = 0; k < c.nMore; k++) {
+                if (c.more[k].ys && isfinite(c.more[k].ys[index]) &&
+                    isfinite(Yat(c.more[k].ys[index]))) {
+                    any = true;
+                }
+            }
+            if (overPlot && !any) {
+                overPlot = false;
+            }
+            hasDot = any;
+        } else if (overPlot && ys && !hasDot && c.kind != ChartKind::Area) {
             overPlot = false;
         }
         Point dotsBuf[5] = {};
         int nDots = 0;
         if (overPlot && ys) {
-            if (hasDot) {
-                dotsBuf[nDots++] = {lineX - x, Yat(ys[index]) - y};
-            }
-            for (int k = 0; k < c.nMore && nDots < 5; k++) {
-                if (c.more[k].ys && isfinite(c.more[k].ys[index])) {
-                    dotsBuf[nDots++] = {lineX - x,
-                                        Yat(c.more[k].ys[index]) - y};
+            if (c.kind == ChartKind::Line) {
+                if (isfinite(ys[index]) && isfinite(Yat(ys[index]))) {
+                    dotsBuf[nDots++] = {lineX - x, Yat(ys[index]) - y};
+                }
+                for (int k = 0; k < c.nMore && nDots < 5; k++) {
+                    if (c.more[k].ys && isfinite(c.more[k].ys[index]) &&
+                        isfinite(Yat(c.more[k].ys[index]))) {
+                        dotsBuf[nDots++] = {lineX - x,
+                                            Yat(c.more[k].ys[index]) - y};
+                    }
+                }
+            } else {
+                if (hasDot) {
+                    dotsBuf[nDots++] = {lineX - x, Yat(ys[index]) - y};
+                }
+                for (int k = 0; k < c.nMore && nDots < 5; k++) {
+                    if (c.more[k].ys && isfinite(c.more[k].ys[index])) {
+                        dotsBuf[nDots++] = {lineX - x,
+                                            Yat(c.more[k].ys[index]) - y};
+                    }
                 }
             }
         }
@@ -117115,13 +121545,22 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
             Point dotAt[5] = {};
             Rgba dotInk[5] = {};
             int nDotAt = 0;
-            dotInk[nDotAt] = c.stroke;
-            dotAt[nDotAt++] = {targetX, Yat(ys[index])};
+            if (c.kind != ChartKind::Line ||
+                (isfinite(ys[index]) && isfinite(Yat(ys[index])))) {
+                dotInk[nDotAt] = c.stroke;
+                dotAt[nDotAt++] = {targetX, Yat(ys[index])};
+            }
             for (int k = 0; k < c.nMore && nDotAt < 5; k++) {
-                if (c.more[k].ys) {
-                    dotInk[nDotAt] = c.more[k].stroke;
-                    dotAt[nDotAt++] = {targetX, Yat(c.more[k].ys[index])};
+                if (!c.more[k].ys) {
+                    continue;
                 }
+                if (c.kind == ChartKind::Line &&
+                    (!isfinite(c.more[k].ys[index]) ||
+                     !isfinite(Yat(c.more[k].ys[index])))) {
+                    continue;
+                }
+                dotInk[nDotAt] = c.more[k].stroke;
+                dotAt[nDotAt++] = {targetX, Yat(c.more[k].ys[index])};
             }
             if (nDotAt > held.dotCount) {
                 nDotAt = held.dotCount;
@@ -117180,13 +121619,19 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
                     rows[k] = {};
                 }
                 int nRows = ChartSeriesTooltipRows(c, index, rows, cap);
-                Str own = c.labels ? Str(c.labels[index])
-                                   : StrDup(buildCx.a, Str(fmt("%d", index)));
-                ChartTooltipApply(c.tooltipContent, overlay,
-                                  c.tooltipContent.Datum(index, c.ys), own,
-                                  true, rows, nRows);
-                plot::PlotOverlayAttach(ctx, e, {x, y, w, plotH},
-                                        overlay->IntoEl());
+                if (c.kind == ChartKind::Bar && nRows == 0 &&
+                    !c.tooltipContent.content) {
+
+                } else {
+                    Str own = c.labels
+                                  ? Str(c.labels[index])
+                                  : StrDup(buildCx.a, Str(fmt("%d", index)));
+                    ChartTooltipApply(c.tooltipContent, overlay,
+                                      c.tooltipContent.Datum(index, c.ys), own,
+                                      true, rows, nRows);
+                    plot::PlotOverlayAttach(ctx, e, {x, y, w, plotH},
+                                            overlay->IntoEl());
+                }
             }
         }
     }
@@ -117228,6 +121673,37 @@ static void DrawChart(PaintCtx* ctx, El* e, void* data) {
                          5.f;
 
                     centered = c.barAlign == BarAlign::Left;
+                } else if (c.kind == ChartKind::Bar) {
+
+                    Str name = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
+                    lw = MeasureText(ctx, name, 10, 0, false, 0, 0).w;
+                    lx = x + bx + bandWidth * 0.5f - lw * 0.5f;
+                    float value = 0;
+                    int seriesN = ChartBarSeriesCount(c);
+                    for (int s = 0; s < seriesN; s++) {
+                        const float* vs = ChartBarSeriesYs(c, s);
+                        if (vs && isfinite(vs[i]) &&
+                            fabsf(vs[i]) >= fabsf(value)) {
+                            value = vs[i];
+                        }
+                    }
+                    float domainLo = 0;
+                    float domainHi = 0;
+                    ChartValueDomain(c, &domainLo, &domainHi);
+                    float zeroPx = ChartBarPixel(
+                        c, 0, domainLo, domainHi, x, y, w, plotH, rowBand,
+                        rowValue,
+                        ChartBarHasOuterLabels(c) ? kBarTextHeight : 10.f);
+                    bool both = ChartBarHasBarsOnBothSides(c);
+                    float axisY = both ? (c.barAlign == BarAlign::Bottom
+                                              ? y + h - kBarAxisGap
+                                              : y + kBarAxisGap)
+                                       : zeroPx;
+                    bool below =
+                        both ? c.barAlign == BarAlign::Bottom
+                             : ((value < 0) == (c.barAlign == BarAlign::Top));
+                    ly = below ? axisY + kBarTextGap
+                               : axisY - kBarTextGap - 10.f;
                 } else {
 
                     Str name = c.labels ? Str(c.labels[i]) : Str(fmt("%ds", i));
@@ -117497,8 +121973,31 @@ LineChart* LineChart::New(Ctx* cx, const float* ys, int n, const char* file,
     c->stroke = ThemeNow(cx->app).chart2;
     return c;
 }
+LineChart* LineChart::Y(const float* v) {
+    ChartSeriesExtra series = {};
+    series.ys = v;
+    series.stroke = ChartSeriesColor(ThemeNow(cx->app), len(more) + 1);
+    more.Append(a, series);
+    return this;
+}
 LineChart* LineChart::Stroke(Rgba c) {
-    stroke = c;
+
+    if (len(more) > 0) {
+        more[len(more) - 1].stroke = c;
+    } else {
+        stroke = c;
+    }
+    return this;
+}
+LineChart* LineChart::Name(Str name) {
+    return Tooltip(name);
+}
+LineChart* LineChart::Tooltip(Str name) {
+    if (len(more) > 0) {
+        more[len(more) - 1].name = name;
+    } else {
+        tooltipName = name;
+    }
     return this;
 }
 void PointAxes::ApplyTo(Arena* arena, ChartSeries* chart) const {
@@ -117529,6 +122028,8 @@ El* LineChart::IntoEl() {
     axes.ApplyTo(a, chart);
 
     ChartApplyIdentity(chart, *this, interactive);
+    chart->more = more.Flatten(a);
+    chart->nMore = len(more);
     return e;
 }
 
@@ -117540,11 +122041,43 @@ BarChart* BarChart::New(Ctx* cx, const float* ys, int n, const char* file,
                         int line) {
     BarChart* c = SeriesChartNew<BarChart>(cx, ys, n, file, line);
 
-    c->fill = ThemeNow(cx->app).chart2;
+    c->fill = ChartSeriesColor(ThemeNow(cx->app), 0);
     return c;
 }
+BarChart* BarChart::Value(const float* v) {
+    ChartSeriesExtra series = {};
+    series.ys = v;
+    series.stroke = ChartSeriesColor(ThemeNow(cx->app), len(more) + 1);
+    more.Append(a, series);
+    return this;
+}
+BarChart* BarChart::Stacked(bool v) {
+    stacked = v;
+    return this;
+}
+BarChart* BarChart::Name(Str name) {
+    return Tooltip(name);
+}
+BarChart* BarChart::Tooltip(Str name) {
+
+    if (len(more) > 0) {
+        more[len(more) - 1].name = name;
+    } else {
+        tooltipName = name;
+    }
+    return this;
+}
 BarChart* BarChart::Fill(Rgba c) {
-    fill = c;
+    if (len(more) > 0) {
+        ChartSeriesExtra& last = more[len(more) - 1];
+        last.stroke = c;
+        last.hasFill = true;
+        last.barGradient = false;
+    } else {
+        fill = c;
+        hasFill = true;
+        gradient = false;
+    }
     return this;
 }
 BarChart* BarChart::PaddingInner(float v) {
@@ -117564,7 +122097,11 @@ BarChart* BarChart::MinLength(float length) {
     return this;
 }
 BarChart* BarChart::LabelColors(const Rgba* colors) {
-    labelColors = colors;
+    if (len(more) > 0) {
+        more[len(more) - 1].barLabelColors = colors;
+    } else {
+        labelColors = colors;
+    }
     return this;
 }
 BarChart* BarChart::Radius(float v) {
@@ -117589,25 +122126,72 @@ BarChart* BarChart::Overlay(bool v) {
     return this;
 }
 BarChart* BarChart::LabelValues(bool v) {
-    labelValues = v;
+    if (len(more) > 0) {
+        more[len(more) - 1].barLabels = v;
+    } else {
+        labelValues = v;
+    }
+    return this;
+}
+BarChart* BarChart::LabelTexts(const char* const* texts) {
+    if (len(more) > 0) {
+        ChartSeriesExtra& last = more[len(more) - 1];
+        last.barLabelTexts = texts;
+        last.barLabels = texts != nullptr;
+    } else {
+        labelTexts = texts;
+        labelValues = texts != nullptr;
+    }
     return this;
 }
 BarChart* BarChart::Fills(const Rgba* colors) {
-    fills = colors;
+    if (len(more) > 0) {
+        ChartSeriesExtra& last = more[len(more) - 1];
+        last.barFills = colors;
+        last.hasFill = colors != nullptr;
+        last.barGradient = false;
+    } else {
+        fills = colors;
+        hasFill = colors != nullptr;
+        gradient = false;
+    }
     return this;
 }
 BarChart* BarChart::FillGradient(Rgba from, Rgba to, bool perBar) {
-    gradient = true;
-    gradientFrom = from;
-    gradientTo = to;
-    gradientPerBar = perBar;
+    if (len(more) > 0) {
+        ChartSeriesExtra& last = more[len(more) - 1];
+        last.barGradient = true;
+        last.barFillFrom = from;
+        last.barFillTo = to;
+        last.barGradientPerBar = perBar;
+        last.barGradientDiagonal = false;
+        last.hasFill = false;
+    } else {
+        gradient = true;
+        gradientFrom = from;
+        gradientTo = to;
+        gradientPerBar = perBar;
+        gradientDiagonal = false;
+        hasFill = false;
+    }
     return this;
 }
 BarChart* BarChart::FillGradientDiagonal(Rgba from, Rgba to) {
-    gradient = true;
-    gradientFrom = from;
-    gradientTo = to;
-    gradientDiagonal = true;
+    if (len(more) > 0) {
+        ChartSeriesExtra& last = more[len(more) - 1];
+        last.barGradient = true;
+        last.barFillFrom = from;
+        last.barFillTo = to;
+        last.barGradientPerBar = false;
+        last.barGradientDiagonal = true;
+        last.hasFill = false;
+    } else {
+        gradient = true;
+        gradientFrom = from;
+        gradientTo = to;
+        gradientDiagonal = true;
+        hasFill = false;
+    }
     return this;
 }
 El* BarChart::IntoEl() {
@@ -117624,6 +122208,11 @@ El* BarChart::IntoEl() {
     chart->bases = bases;
     chart->overlay = overlay;
     chart->barLabels = labelValues;
+    chart->barLabelTexts = labelTexts;
+    chart->barStacked = stacked;
+    chart->barHasFill = hasFill;
+    chart->more = more.Flatten(a);
+    chart->nMore = len(more);
     chart->valueAxis = valueAxis;
     chart->valueTickCount = valueTickCount;
     chart->axisLabelPlacement = valueAxisLabelPlacement;
@@ -117697,6 +122286,117 @@ BarChart* BarChart::ValueTickCount(int count) {
     return this;
 }
 
+Rgba ChartSeriesColor(const Theme& th, int ix) {
+    const Rgba palette[] = {th.chart2, th.chart4, th.chart1, th.chart5,
+                            th.chart3};
+    int n = 5;
+    int at = ix % n;
+    if (at < 0) {
+        at += n;
+    }
+    return palette[at];
+}
+
+ScatterChart* ScatterChart::New(Ctx* cx, const float* xs, const float* ys,
+                                int n, const char* file, int line) {
+    ScatterChart* c = ArenaNew<ScatterChart>(cx->a);
+    c->a = cx->a;
+    c->cx = cx;
+    c->id = ChartCallerId(cx, file, line);
+    c->xs = xs;
+    c->ys = ys;
+    c->n = n;
+    c->fill = ChartSeriesColor(ThemeNow(cx->app), 0);
+    c->hasFill = true;
+    return c;
+}
+
+ScatterChart* ScatterChart::Y(const float* v) {
+    ChartSeriesExtra series = {};
+    series.ys = v;
+    series.stroke = ChartSeriesColor(ThemeNow(cx->app), len(more) + 1);
+    more.Append(a, series);
+    return this;
+}
+
+ScatterChart* ScatterChart::Fill(Rgba c) {
+    if (len(more) > 0) {
+        more[len(more) - 1].stroke = c;
+    } else {
+        fill = c;
+        hasFill = true;
+    }
+    return this;
+}
+
+ScatterChart* ScatterChart::Name(Str name) {
+    if (len(more) > 0) {
+        more[len(more) - 1].name = name;
+    } else {
+        tooltipName = name;
+    }
+    return this;
+}
+
+ScatterChart* ScatterChart::YAxis(bool on) {
+    yAxis = on;
+    return this;
+}
+
+ScatterChart* ScatterChart::XDomain(float min, float max) {
+    hasXDomain = true;
+    xDomainMin = min;
+    xDomainMax = max;
+    return this;
+}
+
+ScatterChart* ScatterChart::YDomain(float min, float max) {
+    hasYDomain = true;
+    yDomainMin = min;
+    yDomainMax = max;
+    return this;
+}
+
+ScatterChart* ScatterChart::XTickFormat(ChartTickFormatFn format, void* user) {
+    xTickFormat = format;
+    xTickFormatUser = user;
+    return this;
+}
+
+ScatterChart* ScatterChart::YTickFormat(ChartTickFormatFn format, void* user) {
+    yTickFormat = format;
+    yTickFormatUser = user;
+    return this;
+}
+
+El* ScatterChart::IntoEl() {
+    Rgba none = {0, 0, 0, 0};
+    El* e = ApplyPlotAccessibility(ChartEl(a, ys, n, fill, none, none, 1));
+    ChartSeries* chart = ChartOf(e);
+    chart->kind = ChartKind::Scatter;
+    chart->xs = xs;
+    chart->stroke = fill;
+    chart->more = more.Flatten(a);
+    chart->nMore = len(more);
+    chart->yAxis = yAxis;
+    chart->yTickCount = 5;
+    chart->gridColumns = 4;
+    chart->yPaddingTop = 0;
+    chart->yPaddingBottom = 0;
+    chart->pinnedXDomain = hasXDomain;
+    chart->xDomainMin = xDomainMin;
+    chart->xDomainMax = xDomainMax;
+    chart->pinnedDomain = hasYDomain;
+    chart->domainMin = yDomainMin;
+    chart->domainMax = yDomainMax;
+    chart->xTickFormat = xTickFormat;
+    chart->xTickFormatUser = xTickFormatUser;
+    chart->tickFormat = yTickFormat;
+    chart->tickFormatUser = yTickFormatUser;
+    ChartApplyIdentity(chart, *this, interactive);
+    return e;
+}
+
 CandlestickChart* CandlestickChart::New(Ctx* cx, const float* opens,
                                         const float* highs, const float* lows,
                                         const float* closes, int n,
@@ -117741,6 +122441,39 @@ CandlestickChart* CandlestickChart::Line(Str name, Rgba color,
     lines.Append(a, line);
     return this;
 }
+CandlestickChart* CandlestickChart::XAxis(bool v) {
+    xAxis = v;
+    return this;
+}
+CandlestickChart* CandlestickChart::Grid(bool v) {
+    grid = v;
+    return this;
+}
+CandlestickChart* CandlestickChart::YDomain(float min, float max) {
+    hasYDomain = true;
+    yDomainMin = min;
+    yDomainMax = max;
+    return this;
+}
+CandlestickChart* CandlestickChart::YAxis(bool v) {
+    axes.yAxis = v;
+    return this;
+}
+CandlestickChart* CandlestickChart::YAxisLabelPlacement(
+    AxisLabelPlacement placement) {
+    axes.axisLabelPlacement = placement;
+    return this;
+}
+CandlestickChart* CandlestickChart::YTickCount(int count) {
+    axes.yTickCount = count > 2 ? count : 2;
+    return this;
+}
+CandlestickChart* CandlestickChart::YTickFormat(ChartTickFormatFn format,
+                                                void* user) {
+    axes.tickFormat = format;
+    axes.tickFormatUser = user;
+    return this;
+}
 El* CandlestickChart::IntoEl() {
     Rgba none = {0, 0, 0, 0};
 
@@ -117760,6 +122493,12 @@ El* CandlestickChart::IntoEl() {
     chart->bodyWidthRatio = bodyWidthRatio;
     chart->more = lines.Flatten(a);
     chart->nMore = len(lines);
+    chart->xAxis = xAxis;
+    chart->grid = grid;
+    chart->pinnedDomain = hasYDomain;
+    chart->domainMin = yDomainMin;
+    chart->domainMax = yDomainMax;
+    axes.ApplyTo(a, chart);
 
     ChartApplyIdentity(chart, *this, interactive);
     return e;
@@ -118099,6 +122838,193 @@ RadarChart* RadarChart::Tooltip(Str name) {
     }
     return this;
 }
+
+static const float kRadialInnerRatio = 0.3f;
+static const float kRadialBarGap = 0.2f;
+static const float kRadialTrackOpacity = 0.2f;
+static const float kRadialHoverDim = 0.45f;
+
+static float RadialRadius(float v) {
+    return v > 0.f ? v : 0.f;
+}
+
+RadialBarChart* RadialBarChart::New(Ctx* cx, const char* file, int line) {
+    Arena* a = cx->a;
+    RadialBarChart* c = ArenaNew<RadialBarChart>(a);
+    c->a = a;
+    c->cx = cx;
+    c->id = ChartCallerId(cx, file, line);
+    return c;
+}
+RadialBarChart* RadialBarChart::New(Ctx* cx, const float* values, int n,
+                                    const char* file, int line) {
+    RadialBarChart* c = New(cx, file, line);
+    for (int i = 0; i < n; i++) {
+        c->Bar(values ? values[i] : 0);
+    }
+    return c;
+}
+RadialBarChart* RadialBarChart::Bar(float value) {
+    RadialBar bar;
+    bar.value = value;
+    bars.Append(a, bar);
+    valued = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::Bar(float value, Rgba c) {
+    Bar(value);
+    bars[len(bars) - 1].color = c;
+    bars[len(bars) - 1].hasColor = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::Color(Rgba c) {
+    color = c;
+    hasColor = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::MaxValue(float v) {
+    maxValue = v;
+    hasMaxValue = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::InnerRadius(float r) {
+    innerRadius = r;
+    hasInnerRadius = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::OuterRadius(float r) {
+    outerRadius = r;
+    hasOuterRadius = true;
+    return this;
+}
+RadialBarChart* RadialBarChart::StartAngle(float radians) {
+    startAngle = radians;
+    return this;
+}
+RadialBarChart* RadialBarChart::EndAngle(float radians) {
+    endAngle = radians;
+    return this;
+}
+RadialBarChart* RadialBarChart::Track(bool v) {
+    track = v;
+    return this;
+}
+RadialBarChart* RadialBarChart::TooltipName(Str name) {
+    if (len(bars) > 0) {
+        bars[len(bars) - 1].tooltipName = name;
+    }
+    return this;
+}
+RadialBarChart* RadialBarChart::TooltipValue(Str value) {
+    if (len(bars) > 0) {
+        bars[len(bars) - 1].tooltipValue = value;
+    }
+    return this;
+}
+
+void RadialBarChart::Radii(float height, float* inner, float* outer) const {
+    float out = RadialRadius(hasOuterRadius ? outerRadius : height * 0.4f);
+    float in = hasInnerRadius ? innerRadius : out * kRadialInnerRatio;
+    in = RadialRadius(in);
+    if (in > out) {
+        in = out;
+    }
+    if (inner) {
+        *inner = in;
+    }
+    if (outer) {
+        *outer = out;
+    }
+}
+
+plot::ScaleBand RadialBarChart::BandScale(float inner, float outer) const {
+    float range[2] = {inner, outer};
+    plot::ScaleBand band = plot::ScaleBand::New(len(bars), range, 2);
+
+    band.paddingInner = len(bars) > 1 ? kRadialBarGap : 0.f;
+    return band;
+}
+
+float RadialBarChart::Sweep() const {
+    float sweep = endAngle - startAngle;
+    if (!(sweep > 0.f)) {
+        return 0.f;
+    }
+    float turn = 2.f * kPi;
+    return sweep < turn ? sweep : turn;
+}
+
+bool RadialBarChart::FiniteValue(int ix, float* out) const {
+    if (!valued || ix < 0 || ix >= len(bars)) {
+        return false;
+    }
+    float value = bars[ix].value;
+    if (!isfinite(value)) {
+        return false;
+    }
+    if (out) {
+        *out = value;
+    }
+    return true;
+}
+
+float RadialBarChart::ResolveMaxValue() const {
+    if (hasMaxValue) {
+        return maxValue;
+    }
+    float hi = 0;
+    for (int i = 0; i < len(bars); i++) {
+        float value = 0;
+        if (FiniteValue(i, &value) && value > hi) {
+            hi = value;
+        }
+    }
+    return hi;
+}
+
+float RadialBarChart::Share(int ix, float maximum) const {
+    float value = 0;
+    if (!FiniteValue(ix, &value) || !isfinite(maximum) || !(maximum > 0.f)) {
+        return 0.f;
+    }
+    float share = value / maximum;
+    if (share < 0.f) {
+        return 0.f;
+    }
+    return share > 1.f ? 1.f : share;
+}
+
+int RadialBarChart::HoveredIndex(Point position, Size size) const {
+    float inner = 0;
+    float outer = 0;
+    Radii(size.h, &inner, &outer);
+    Bounds bounds = {0, 0, size.w, size.h};
+    plot::Arc ring = plot::Arc::New();
+    ring.InnerRadius(inner)->OuterRadius(outer);
+    float sweep = Sweep();
+    plot::ArcData trackArc =
+        plot::ArcData::New(nullptr, 0, 0, startAngle, startAngle + sweep);
+    if (!ring.Contains(trackArc, position, bounds)) {
+        return -1;
+    }
+    float dx = position.x - size.w * 0.5f;
+    float dy = position.y - size.h * 0.5f;
+    int index = BandScale(inner, outer).NearestIndex(sqrtf(dx * dx + dy * dy));
+    float value = 0;
+    return FiniteValue(index, &value) ? index : -1;
+}
+
+float RadialBarChart::Emphasis(int ix) const {
+    if (!hasHover) {
+        return 1.f;
+    }
+    float distance = fabsf((float)ix - hoverIndex);
+    if (distance > 1.f) {
+        distance = 1.f;
+    }
+    return 1.f - kRadialHoverDim * hoverFocus * distance;
+}
+
 El* RadarChart::IntoEl() {
     El* e =
         ApplyPlotAccessibility(ChartEl(a, values, n, stroke, fill, fill, 1));
@@ -118536,6 +123462,102 @@ El* PieChart::IntoEl() {
         e->W(kFill)->H(kFill);
     }
     e->customPaint = PaintPie;
+    e->customUser = this;
+    return e;
+}
+
+static Rgba RadialBarColor(const RadialBarChart* c, int ix, const Theme& th) {
+    if (c->bars[ix].hasColor) {
+        return c->bars[ix].color;
+    }
+    if (c->hasColor) {
+        return c->color;
+    }
+    return th.chart2;
+}
+
+static void PaintRadialBar(PaintCtx* ctx, El* e, void* user) {
+    auto* c = (RadialBarChart*)user;
+    if (!c || !c->valued || !ctx->rt) {
+        return;
+    }
+    float inner = 0;
+    float outer = 0;
+    c->Radii(e->h, &inner, &outer);
+    plot::ScaleBand scale = c->BandScale(inner, outer);
+    float width = scale.BandWidth();
+    float sweep = c->Sweep();
+    float maximum = c->ResolveMaxValue();
+    plot::PlotAppear appear = ChartTrackAppear(ctx, c);
+    float appearProgress = appear.Progress();
+    const Theme& th = ThemeNow(ctx->app);
+
+    int hoverIndex = -1;
+    float focus = 0.f;
+    Point lingerCursor = {};
+    c->hasHover = false;
+    if (ctx->window && ctx->app && c->interactive) {
+        Point local = {ctx->mouseX - e->x, ctx->mouseY - e->y};
+        hoverIndex = c->HoveredIndex(local, {e->w, e->h});
+        ChartTrackIndexHover(ctx, c->id, appear, local, &hoverIndex, &focus,
+                             &lingerCursor);
+        if (hoverIndex >= 0) {
+
+            Ctx idCx = ChartIdCtx(ctx, c->id);
+            plot::PlotHover hover = {};
+            hover.state.index = hoverIndex;
+            hover.progress = focus;
+            c->hoverIndex = hover.Glide(
+                &idCx,
+                motion::TransitionId(StrL("radial-bar-chart"), StrL("bar")),
+                (float)hoverIndex);
+            c->hoverFocus = focus;
+            c->hasHover = true;
+        }
+    }
+
+    Bounds bounds = e->Bounds();
+    for (int ix = 0; ix < len(c->bars); ix++) {
+        float tick = 0;
+        if (!scale.Tick(ix, &tick)) {
+            continue;
+        }
+        plot::Arc shape = plot::Arc::New();
+        shape.InnerRadius(tick)->OuterRadius(tick + width);
+        Rgba color = RadialBarColor(c, ix, th);
+        plot::ArcData trackArc = plot::ArcData::New(
+            nullptr, ix, 0, c->startAngle, c->startAngle + sweep);
+        float barSweep = sweep * c->Share(ix, maximum) * appearProgress;
+        plot::ArcData barArc = plot::ArcData::New(nullptr, ix, 0, c->startAngle,
+                                                  c->startAngle + barSweep);
+        if (c->track) {
+            shape.Paint(ctx, trackArc,
+                        Background(RgbaOpacity(color, kRadialTrackOpacity)),
+                        bounds);
+        }
+        shape.Paint(ctx, barArc,
+                    Background(RgbaOpacity(color, c->Emphasis(ix))), bounds);
+    }
+
+    if (hoverIndex >= 0 && focus > 0.f && ctx->app &&
+        hoverIndex < len(c->bars)) {
+        float value = 0;
+        if (c->FiniteValue(hoverIndex, &value)) {
+            const RadialBar& bar = c->bars[hoverIndex];
+            Str valueText = bar.tooltipValue.s
+                                ? bar.tooltipValue
+                                : ChartFormatValue(GetTempArena(), value);
+            PaintChartTooltip(ctx, e, th, lingerCursor, focus, Str{},
+                              RadialBarColor(c, hoverIndex, th),
+                              bar.tooltipName, valueText);
+        }
+    }
+}
+
+El* RadialBarChart::IntoEl() {
+    El* e = ApplyPlotAccessibility(Div(a));
+    e->W(kFill)->H(kFill);
+    e->customPaint = PaintRadialBar;
     e->customUser = this;
     return e;
 }
@@ -119086,7 +124108,7 @@ El* ChoiceLabelColumn(Ctx* cx, Str label, Str hint, UiSize size, bool disabled,
     El* col = Div(a)->FlexCol()->Gap(Rems(cx, 0.25f))->LineHeight(1.25f);
     if (label.s) {
 
-        El* text = TextEl(a, label)->Fg(disabled ? th.mutedFg : th.foreground);
+        El* text = TextEl(a, label)->Fg(th.foreground);
         if (wrapLabel) {
             text->Wrap();
         }
@@ -119101,6 +124123,9 @@ El* ChoiceLabelColumn(Ctx* cx, Str label, Str hint, UiSize size, bool disabled,
                        ->LineHeight(1.2f)
                        ->Fg(th.mutedFg)
                        ->Wrap());
+    }
+    if (disabled) {
+        col->Opacity(kDisabledOpacity);
     }
     return col;
 }
@@ -119124,7 +124149,7 @@ El* ChoiceMark(Ctx* cx, Str id, IconName mark, bool disabled, float size) {
     }
     if (opacity <= 0.01f) return nullptr;
     Rgba color =
-        disabled ? RgbaOpacity(theme.primaryFg, 0.5f) : theme.primaryFg;
+        disabled ? DisabledOnFill(theme.primaryFg, theme) : theme.primaryFg;
     return IconEl(cx->a, drawn, size)->Fg(color)->Opacity(opacity);
 }
 
@@ -119142,9 +124167,13 @@ El* Checkbox::IntoEl() {
                           : checked     ? CheckboxState::Checked
                                         : CheckboxState::Unchecked;
     bool filled = state != CheckboxState::Unchecked;
-    Rgba mark = filled ? th.primary : th.mutedFg;
+    Rgba border = filled ? th.primary : th.mutedFg;
+    Background fill = filled ? th.tokens.primary : Background(th.inputBg);
     if (disabled) {
-        mark = RgbaOpacity(mark, 0.5f);
+
+        border =
+            filled ? th.transparent : RgbaOpacity(th.mutedFg, kDisabledOpacity);
+        fill = BackgroundOpacity(fill, kDisabledOpacity);
     }
     float radius = th.radius < 4.f ? th.radius : 4.f;
     El* ind = CheckboxIndicator::New(cx, state, disabled)
@@ -119153,9 +124182,9 @@ El* Checkbox::IntoEl() {
                   ->Shrink0()
                   ->ItemsCenter()
                   ->JustifyCenter()
-                  ->Border(1, mark)
+                  ->Border(1, border)
                   ->Radius(radius);
-    ind->Bg(filled ? mark : th.inputBg);
+    ind->Bg(fill);
     IconName glyph = indeterminate ? IconName::Minus
                      : checked     ? IconName::Check
                                    : IconName::None;
@@ -119251,6 +124280,10 @@ Clipboard* Clipboard::AccessibilityId(Str s) {
     accessibilityId = s;
     return this;
 }
+Clipboard* Clipboard::Outline() {
+    outline = true;
+    return this;
+}
 Clipboard* Clipboard::OnCopied(Listener fn) {
     onCopied = fn;
     return this;
@@ -119276,8 +124309,12 @@ El* Clipboard::IntoEl() {
 
     Button* btn = Button::New(cx, id)
                       ->Icon(copied ? IconName::Check : IconName::Copy)
-                      ->Ghost()
                       ->WithSize(size);
+    if (outline) {
+        btn->Outline();
+    } else {
+        btn->Ghost();
+    }
     if (label.s) {
         btn->Label(label);
     }
@@ -121911,10 +126948,277 @@ static float DialogEnterEase(float t) {
 
 static DialogMount* gDialogMount = nullptr;
 
+static Vec<El*> gPrimaryButtons;
+
+static Vec<El*> gDialogFooters;
+
 void DialogBindMount(DialogMount* mount) {
     if (gDialogMount) PopDialogLayer();
     gDialogMount = mount;
     if (mount) PushDialogLayer(mount->stackDepth);
+    if (!mount) {
+        VecClear(gPrimaryButtons);
+        VecClear(gDialogFooters);
+    }
+}
+
+void DialogNotePrimaryButton(El* button) {
+    if (!button || !gDialogMount || !gDialogMount->bound) {
+        return;
+    }
+    VecAppend(gPrimaryButtons, button);
+}
+
+static bool ElContains(const El* root, const El* node) {
+    if (!root || !node) {
+        return false;
+    }
+    if (root == node) {
+        return true;
+    }
+    for (const El* child = root->first; child; child = child->next) {
+        if (ElContains(child, node)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static El* LastPrimaryIn(El* root) {
+    El* found = nullptr;
+    for (int i = 0; i < len(gPrimaryButtons); i++) {
+        El* button = gPrimaryButtons[i];
+        if (ElContains(root, button)) {
+            found = button;
+        }
+    }
+    return found;
+}
+
+static El* LastDisabledButtonIn(El* e) {
+    if (!e) {
+        return nullptr;
+    }
+    El* found = e->buttonDisabled ? e : nullptr;
+    for (El* child = e->first; child; child = child->next) {
+        if (El* inner = LastDisabledButtonIn(child)) {
+            found = inner;
+        }
+    }
+    return found;
+}
+
+struct DialogFooterKeys {
+    uint32_t layerId = 0;
+
+    static void OnCapture(DialogFooterKeys* self, Ctx* cx, const KeyEvent* ev) {
+        if (!self || !ev || !cx || !cx->win) {
+            return;
+        }
+        if (!ev->held || (ev->vk != KeyReturn && ev->vk != KeySpace)) {
+            return;
+        }
+        WindowLayers* layers = WindowLayersOf(cx->win);
+        if (!layers) {
+            return;
+        }
+        for (const WindowLayer& layer : layers->dialogs) {
+            if (layer.id == self->layerId && layer.offeredAction.IsValid() &&
+                FocusHandleIsFocused(cx->win, layer.offeredAction)) {
+                WindowPreventDefault(cx);
+                return;
+            }
+        }
+    }
+};
+
+static El* DialogFooterScope(Ctx* cx, El* row) {
+    if (!cx || !row || !gDialogMount || !gDialogMount->bound) {
+        VecClear(gPrimaryButtons);
+        return row;
+    }
+    El* button = LastPrimaryIn(row);
+    VecClear(gPrimaryButtons);
+    FocusHandle offered = {};
+    if (button) {
+
+        if (button->style.focusId) {
+            offered.id = button->style.focusId;
+        } else if (gDialogMount->defaultAction.IsValid()) {
+            button->TrackFocus(gDialogMount->defaultAction);
+            offered = gDialogMount->defaultAction;
+        }
+    } else if (cx->win && gDialogMount->defaultAction.IsValid() &&
+               FocusHandleIsFocused(cx->win, gDialogMount->defaultAction)) {
+
+        if (El* disabled = LastDisabledButtonIn(row)) {
+            disabled->TrackFocus(gDialogMount->defaultAction);
+        }
+    }
+    gDialogMount->offeredAction = offered;
+
+    Arena* a = cx->a;
+    El* start = Div(a)
+                    ->Absolute()
+                    ->W(0)
+                    ->H(0)
+                    ->TrackFocus(gDialogMount->footerStart)
+                    ->TabStop(false);
+    auto keys = ElementStateEntity<DialogFooterKeys>(
+        cx, StrDup(a, fmt("dialog-footer-%d", (int)gDialogMount->id)),
+        StrL("gpui::component::DialogFooterKeys"));
+    if (DialogFooterKeys* state = keys.Get(cx)) {
+        state->layerId = gDialogMount->id;
+    }
+    return Div(a)->W(kFill)->Child(start)->Child(row)->CaptureKeyDown(
+        ListenTo(keys, &DialogFooterKeys::OnCapture));
+}
+
+static bool IsRecordedFooter(const El* e) {
+    for (int i = 0; i < len(gDialogFooters); i++) {
+        if (gDialogFooters[i] == e) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool IsOutermostRecordedFooter(const El* e) {
+    if (!IsRecordedFooter(e)) {
+        return false;
+    }
+    for (int i = 0; i < len(gDialogFooters); i++) {
+        El* other = gDialogFooters[i];
+        if (other != e && ElContains(other, e)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ScopeContentFooters(Ctx* cx, El* node) {
+    if (!node) {
+        return;
+    }
+    El* prev = nullptr;
+    for (El* child = node->first; child;) {
+        El* next = child->next;
+        if (IsOutermostRecordedFooter(child)) {
+            El* scoped = DialogFooterScope(cx, child);
+            scoped->next = next;
+            if (prev) {
+                prev->next = scoped;
+            } else {
+                node->first = scoped;
+            }
+            if (node->last == child) {
+                node->last = scoped;
+            }
+            prev = scoped;
+        } else {
+            ScopeContentFooters(cx, child);
+            prev = child;
+        }
+        child = next;
+    }
+}
+
+struct DialogWrapperKeys {
+    bool pressed = false;
+    bool confirm = false;
+    int pressedVk = 0;
+    Window* win = nullptr;
+    Subscription blur = {};
+    Entity<DialogWrapperKeys> self = {};
+
+    static void DropBlur(DialogWrapperKeys* self) {
+        if (self->win && self->blur.IsValid()) {
+            WindowUnsubscribeBlur(self->win, self->blur);
+        }
+        self->blur = {};
+        self->win = nullptr;
+    }
+
+    static void OnBlur(DialogWrapperKeys* self, Ctx*, const FocusHandle*) {
+        if (!self) {
+            return;
+        }
+        self->pressed = false;
+        self->pressedVk = 0;
+    }
+
+    static void OnDown(DialogWrapperKeys* self, Ctx* cx, const KeyEvent* ev) {
+        if (!self || !ev || !cx) {
+            return;
+        }
+
+        if (!ev->vk) {
+            return;
+        }
+        bool activation = (ev->vk == KeyReturn || ev->vk == KeySpace) &&
+                          !ev->shift && !ev->ctrl && !ev->alt &&
+                          !ev->platform && !ev->function &&
+                          !ev->preferCharacterInput;
+        if (activation) {
+            WindowPreventDefault(cx);
+        }
+
+        if (ev->held) {
+            return;
+        }
+        DropBlur(self);
+        self->pressed = false;
+        self->pressedVk = 0;
+
+        if (activation && cx->win) {
+            FocusHandle focus = WindowFocused(cx->win);
+            if (focus.IsValid()) {
+                self->pressed = true;
+                self->pressedVk = ev->vk;
+                if (self->self.IsValid()) {
+                    self->win = cx->win;
+                    self->blur = WindowOnBlur(
+                        cx->win, focus,
+                        ListenTo(self->self, &DialogWrapperKeys::OnBlur));
+                }
+            }
+        }
+    }
+
+    static void OnUp(DialogWrapperKeys* self, Ctx* cx, const KeyEvent* ev) {
+        if (!self || !cx || !cx->win) {
+            return;
+        }
+        bool run = self->pressed && ev && ev->vk == self->pressedVk &&
+                   !ev->shift && !ev->ctrl && !ev->alt && !ev->platform &&
+                   !ev->function;
+        self->pressed = false;
+        self->pressedVk = 0;
+        DropBlur(self);
+        if (!run) {
+            return;
+        }
+        WindowDispatchAction(
+            cx->win, self->confirm ? action::Confirm() : action::Cancel(), 0);
+    }
+};
+
+static El* DialogKeyboardClick(Ctx* cx, El* wrapper, Str key, bool confirm) {
+    auto keys = ElementStateEntity<DialogWrapperKeys>(
+        cx, key, StrL("gpui::component::DialogWrapperKeys"));
+    if (DialogWrapperKeys* state = keys.Get(cx)) {
+        state->confirm = confirm;
+        state->self = keys;
+    }
+    return wrapper->OnKeyDown(ListenTo(keys, &DialogWrapperKeys::OnDown))
+        ->OnKeyUp(ListenTo(keys, &DialogWrapperKeys::OnUp));
+}
+
+static Str DialogLayerName(Ctx* cx, const char* base) {
+    if (gDialogMount && gDialogMount->bound) {
+        return StrDup(cx->a, fmt("%s-%d", Str(base), (int)gDialogMount->id));
+    }
+    return Str(base);
 }
 
 float DialogFadeSlideOffset(float top, float topLimit, float travel,
@@ -122194,6 +127498,10 @@ DialogFooter* DialogFooter::Child(El* child) {
     return this;
 }
 El* DialogFooter::IntoEl() {
+
+    if (gDialogMount && gDialogMount->bound) {
+        VecAppend(gDialogFooters, root);
+    }
     return root;
 }
 
@@ -122214,6 +127522,7 @@ DialogClose* DialogClose::Trigger(Button* button) {
     }
 
     button->AccessibilityLabel(StrL("Close"))->OnClickAction(action::Cancel());
+    hasTrigger = true;
     El* trigger = button->IntoEl();
     El* was = slot;
     slot = gpui::DialogClose::WithTrigger(cx, trigger);
@@ -122228,11 +127537,17 @@ DialogClose* DialogClose::Trigger(Button* button) {
     return this;
 }
 El* DialogClose::IntoEl() {
+
+    if (!hasTrigger) {
+        DialogKeyboardClick(cx, root, DialogLayerName(cx, "dialog-close"),
+                            false);
+    }
     return root;
 }
 
 DialogAction* DialogAction::New(Ctx* cx) {
     DialogAction* part = ArenaNew<DialogAction>(cx->a);
+    part->cx = cx;
     part->root = Div(cx->a)
                      ->W(kFill)
                      ->H(kFill)
@@ -122245,6 +127560,8 @@ DialogAction* DialogAction::Child(El* child) {
     return this;
 }
 El* DialogAction::IntoEl() {
+
+    DialogKeyboardClick(cx, root, DialogLayerName(cx, "dialog-action"), true);
     return root;
 }
 
@@ -122490,7 +127807,7 @@ El* Dialog::Actions() {
     }
     if (footer) {
         row->Child(footer);
-        return row;
+        return DialogFooterScope(cx, row);
     }
 
     El* cancel = nullptr;
@@ -122514,13 +127831,13 @@ El* Dialog::Actions() {
         if (cancel) {
             row->Child(cancel->W(kFill));
         }
-        return row;
+        return DialogFooterScope(cx, row);
     }
     if (cancel) {
         row->Child(footerStretch ? cancel->Flex1() : cancel);
     }
     row->Child(footerStretch ? ok->Flex1() : ok);
-    return row;
+    return DialogFooterScope(cx, row);
 }
 
 struct MountedDialogConfirm {
@@ -122602,6 +127919,14 @@ El* Dialog::IntoEl(WinSize size) {
         panel->Fg(foreground);
     }
     if (surface) {
+
+        if (gDialogMount && gDialogMount->bound) {
+            if (IsOutermostRecordedFooter(surface)) {
+                surface = DialogFooterScope(cx, surface);
+            } else {
+                ScopeContentFooters(cx, surface);
+            }
+        }
         panel->Child(surface);
     } else {
         panel->Child(Header());
@@ -125367,8 +130692,10 @@ static void Rebuild(DiffState* state, bool reset,
     int anchorFile = -1;
     bool hasKept = false;
     int before = len(state->rows);
+    int top = 0;
+    DiffRow topRow = {};
+    bool haveTopRow = false;
     if (!reset && before) {
-        int top = 0;
         float offsetInRow = 0.f;
         if (scroll.pending && scroll.pendingStrategy == ScrollStrategy::Start &&
             scroll.pendingInItem >= 0.f) {
@@ -125390,6 +130717,10 @@ static void Rebuild(DiffState* state, bool reset,
                 VirtualListLogicalFromPixel(sizes, before, DiffRowPx(state),
                                             offset, &top, &offsetInRow);
             }
+        }
+        if (top >= 0 && top < before) {
+            topRow = state->rows[top];
+            haveTopRow = true;
         }
 
         if (top >= 0 && top < before && (top > 0 || offsetInRow > 0.f)) {
@@ -125489,16 +130820,26 @@ static void Rebuild(DiffState* state, bool reset,
              state->rows[r - 1].file != state->rows[r].file))
             VecAppend(state->changeRows, r);
     }
+
+    bool sameTop =
+        haveTopRow && top < len(state->rows) && state->rows[top] == topRow;
     int next = hasKept ? SourceRow(state, kept) : -1;
     if (next < 0 && anchorFile >= 0 && anchorFile < len(state->headerRows)) {
         next = state->headerRows[anchorFile];
     }
     scroll.itemsCount = len(state->rows);
-    state->scrollItem = next >= 0 ? next : 0;
-    if (!reset && before && scroll.itemsCount) {
-        VirtualListScrollToItemDeferred(&scroll, state->scrollItem,
-                                        ScrollStrategy::Start);
+    if (sameTop) {
+        state->scrollItem = top;
     } else {
+        state->scrollItem = next >= 0 ? next : 0;
+    }
+    if (!reset && before && scroll.itemsCount) {
+        if (!sameTop) {
+            VirtualListScrollToItemDeferred(&scroll, state->scrollItem,
+                                            ScrollStrategy::Start);
+        }
+    } else {
+        state->lowerTop = false;
         scroll.offset = 0.f;
         scroll.pending = false;
     }
@@ -126365,10 +131706,7 @@ void DiffState::ScrollToLine(DiffLinePosition position, Ctx* cx) {
         scrollItem = row;
         VirtualListScrollToItemDeferred(&listScroll, row,
                                         ScrollStrategy::Start);
-        if (stickyHeader && listScroll.viewport > 0.f) {
-            float clearance = pinnedBarHeight > 0.f ? pinnedBarHeight : 48.f;
-            listScroll.pendingInItem = -clearance;
-        }
+        lowerTop = true;
         if (cx) Notify(cx);
     }
 }
@@ -126376,6 +131714,7 @@ void DiffState::ScrollToLine(DiffLinePosition position, Ctx* cx) {
 void DiffState::ScrollToFile(Str path, Ctx* cx) {
     int file = FileIx(this, path);
     if (file < 0 || file >= len(headerRows)) return;
+    lowerTop = false;
     scrollItem = headerRows[file];
     VirtualListScrollToItemDeferred(&listScroll, scrollItem,
                                     ScrollStrategy::Start);
@@ -126409,6 +131748,91 @@ static int ScrollTop(const DiffState* self) {
 static const float* DiffRowHeights(const DiffState* state) {
     return len(state->rowHeights) == len(state->rows) ? state->rowHeights.els
                                                       : nullptr;
+}
+
+static void DiffListLogicalTop(const DiffState* state, int* top, float* into) {
+    const VirtualListScrollHandle& scroll = state->listScroll;
+    int ix = 0;
+    float rest = 0.f;
+    if (scroll.pending && !scroll.pendingBottom &&
+        scroll.pendingStrategy == ScrollStrategy::Start) {
+        ix = scroll.pendingIx + scroll.pendingOffset;
+        rest = scroll.pendingInItem;
+    } else {
+        VirtualListLogicalFromPixel(DiffRowHeights(state), len(state->rows),
+                                    DiffRowPx(state), scroll.offset, &ix,
+                                    &rest);
+    }
+    if (top) *top = ix;
+    if (into) *into = rest;
+}
+
+static void DiffResolvePendingScroll(DiffState* state) {
+    VirtualListScrollHandle& scroll = state->listScroll;
+    if (!scroll.pending || scroll.viewport <= 0.f) return;
+    VirtualListHandleLayout(&scroll, DiffRowHeights(state), len(state->rows),
+                            DiffRowPx(state), scroll.viewport);
+}
+
+static void DiffScrollToItem(DiffState* state, int ix) {
+    state->lowerTop = false;
+    state->scrollItem = ix;
+    VirtualListScrollToItemDeferred(&state->listScroll, ix,
+                                    ScrollStrategy::Start);
+}
+
+static void LowerRevealedTop(DiffState* state, bool pinned) {
+    state->waitingWidth = false;
+    if (!state->lowerTop) return;
+    if (state->selectionViewport.w <= 0.f) {
+        DiffListLogicalTop(state, &state->waitingRow, &state->waitingInto);
+        state->waitingWidth = true;
+        return;
+    }
+    state->lowerTop = false;
+    float bar = state->pinnedBarHeight > 0.f ? state->pinnedBarHeight
+                                             : DiffRowPx(state) * 2.f;
+    int top = 0;
+    float into = 0.f;
+    DiffListLogicalTop(state, &top, &into);
+
+    if (!pinned || top < 0 || top >= len(state->rows)) return;
+
+    if (top < len(state->rowNeedsMeasure)) state->rowNeedsMeasure[top] = 1;
+    into -= bar;
+    VirtualListScrollToItemDeferred(&state->listScroll, top,
+                                    ScrollStrategy::Start);
+    state->listScroll.pendingInItem = into;
+    state->loweredTop = true;
+    state->loweredRow = top;
+    state->loweredInto = into;
+}
+
+static bool SettleLoweredTop(DiffState* state) {
+    if (state->waitingWidth) {
+        state->waitingWidth = false;
+        VirtualListScrollToItemDeferred(&state->listScroll, state->waitingRow,
+                                        ScrollStrategy::Start);
+        state->listScroll.pendingInItem = state->waitingInto;
+        return false;
+    }
+    if (!state->loweredTop) return false;
+    state->loweredTop = false;
+    if (state->loweredInto >= 0.f) return false;
+
+    const float* sizes = DiffRowHeights(state);
+    int count = len(state->rows);
+    float origin = sizes
+                       ? VirtualListItemOrigin(sizes, count, state->loweredRow)
+                       : (float)state->loweredRow * DiffRowPx(state);
+    float want = origin + state->loweredInto;
+    if (want < 0.f) want = 0.f;
+    float most = state->listScroll.contentSize - state->listScroll.viewport;
+    if (most < 0.f) most = 0.f;
+    if (want > most) want = most;
+    state->listScroll.pending = false;
+    state->listScroll.offset = want;
+    return true;
 }
 
 static bool DiffRowPosition(const DiffState* state, int index, DiffSide side,
@@ -126486,10 +131910,8 @@ static void MoveChange(DiffState* self, bool forward, Ctx* cx) {
         while (i < n && self->changeRows[i] < top) i++;
         target = i > 0 ? self->changeRows[i - 1] : self->changeRows[n - 1];
     }
-    self->scrollItem = target;
 
-    VirtualListScrollToItemDeferred(&self->listScroll, target,
-                                    ScrollStrategy::Start);
+    DiffScrollToItem(self, target);
     if (cx) Notify(cx);
 }
 
@@ -126547,9 +131969,7 @@ void DiffState::ToggleFileCollapsed(int file, Ctx* cx) {
                                         &top, &into);
         }
         if (top > header || (top == header && into > 0.f)) {
-            scrollItem = header;
-            VirtualListScrollToItemDeferred(&listScroll, header,
-                                            ScrollStrategy::Start);
+            DiffScrollToItem(this, header);
         }
     }
     DiffEvent ev;
@@ -128054,7 +133474,11 @@ static El* ui_diff_RenderRow(void* user, Ctx* cx, int ix) {
                     const DiffDecoration* rowDeco,
                     const DiffGutterMarker* rowMarker, bool useRowMarks) {
         float rowH = DiffRowPx(state);
-        El* box = Div(cx->a)->FlexRow()->MinH(rowH)->Grow();
+        float font = DiffFontPx(state, cx->app);
+
+        El* box =
+            Div(cx->a)->FlexRow()->MinH(rowH)->Grow()->Font(font)->LineHeight(
+                rowH / font);
         if (diff->softWrap)
             box->ItemsStart();
         else
@@ -128333,6 +133757,8 @@ static void OnDiffScrollAction(DiffState* self, Ctx* cx, const ActionEvent* ev,
         if (action == DiffScrollAction::Last) {
             VirtualListScrollToBottomDeferred(&scroll);
         } else {
+            if (action == DiffScrollAction::First) self->lowerTop = false;
+            DiffResolvePendingScroll(self);
             float offset = scroll.offset;
             switch (action) {
                 case DiffScrollAction::Up:
@@ -128433,9 +133859,24 @@ static void OnDiffAction(DiffState* self, Ctx* cx, const ActionEvent* ev) {
         if (!all) {
             int row = ExpandDiffLine(self, cursor);
             if (row >= 0) {
+                int top = 0;
+                DiffListLogicalTop(self, &top, nullptr);
                 self->scrollItem = row;
                 VirtualListScrollToItemDeferred(&self->listScroll, row,
                                                 ScrollStrategy::Top);
+
+                int next = top;
+                if (self->listScroll.viewport > 0.f) {
+                    VirtualListScrollHandle resolved = self->listScroll;
+
+                    VirtualListHandleLayout(&resolved, DiffRowHeights(self),
+                                            len(self->rows), DiffRowPx(self),
+                                            resolved.viewport);
+                    VirtualListLogicalFromPixel(
+                        DiffRowHeights(self), len(self->rows), DiffRowPx(self),
+                        resolved.offset, &next, nullptr);
+                }
+                self->lowerTop = self->lowerTop && next == top;
                 Notify(cx);
             }
         }
@@ -128745,6 +134186,9 @@ static void RecordDiffScrollRange(PaintCtx* paint, El* box, void* data) {
     if (len(state->rowHeights) && state->rowMeasureWidth != box->w) {
         AppInvalidate(paint->window);
     }
+    if (SettleLoweredTop(state)) {
+        AppInvalidate(paint->window);
+    }
     float max = std::max(0.f, box->contentW - box->w);
     state->horizontalScrollMax = max;
     if (state->horizontalScrollX > max) {
@@ -128925,6 +134369,11 @@ El* Diff::IntoEl() {
     if (PrepareDiffRowMeasurements(cx, this, st)) {
         list->Sizes(st->rowHeights.els)->MeasureRows(st->rowNeedsMeasure.els);
     }
+    bool pinHeaders = stickyHeader && headerVisible;
+    if (!LayoutInScratchPass()) {
+        st->stickyHeader = pinHeaders;
+        LowerRevealedTop(st, pinHeaders);
+    }
     El* rows = list->IntoEl();
     El* body = ScrollBounce::New(cx, StrL("diff-bounce"),
                                  VirtualListScrollbar(&st->listScroll), rows)
@@ -128933,8 +134382,6 @@ El* Diff::IntoEl() {
                    ->Flex1()
                    ->MinH(0)
                    ->H(kFill);
-    bool pinHeaders = stickyHeader && headerVisible;
-    if (!LayoutInScratchPass()) st->stickyHeader = pinHeaders;
     if (pinHeaders) {
 
         El* pin = Div(a)->Absolute()->Inset0()->SizeFull()->ClipX()->ClipY();
@@ -129159,20 +134606,22 @@ El* DragPanelPreview::IntoEl() {
     Arena* a = cx->a;
     const Theme& th = ThemeNow(cx->app);
     return Div(a)
-        ->Id(StrL("drag-panel"))
+        ->Id(StrL("dock-drag-preview"))
 
         ->Cursor(CursorKind::Arrow)
 
-        ->W(Rems(cx, 6.f))
+        ->MaxW(Rems(cx, kDragPreviewMaxWidthRem))
+        ->Truncate()
         ->PadY(Rems(cx, 0.25f))
         ->PadX(Rems(cx, 0.75f))
-        ->ClipX()
+        ->FontFamily(th.fontFamily)
+        ->Font(14)
         ->Radius(th.radius)
         ->Border(1, th.border)
         ->Bg(th.tokens.tabActiveBg)
         ->Fg(th.tabFg)
         ->Opacity(0.75f)
-        ->Child(PanelTitle(cx, panel, th.tabFg)->LineHeight(1.f));
+        ->Child(PanelTitle(cx, panel, th.tabFg)->Font(14)->LineHeight(1.f));
 }
 
 static El* ToggleButton(const DockTabGroup* g, DockPlacement p, IconName icon,
@@ -129479,11 +134928,18 @@ static El* DockTabMenuButton(Ctx* cx, const DockTabGroup* g, int activeIx) {
         if (!def || !def->visible) {
             continue;
         }
-        Str label = def->tabName.s ? def->tabName
-                    : def->title.s ? def->title
-                                   : def->name;
-        menu->MenuWithCheck(label.s ? label : Tr("Dock.Unnamed"),
-                            i == activeIx && !g->collapsed);
+        bool checked = i == activeIx && !g->collapsed;
+        if (def->tabName.s) {
+            menu->MenuWithCheck(def->tabName, checked);
+        } else if (def->titleEl) {
+            const Theme& th = ThemeNow(cx->app);
+            menu->Element(Div(cx->a)->Flex1()->MinW(0)->Truncate()->Child(
+                PanelTitle(cx, def, th.tabFg)));
+            menu->Checked(checked);
+        } else {
+            Str label = def->title.s ? def->title : def->name;
+            menu->MenuWithCheck(label.s ? label : Tr("Dock.Unnamed"), checked);
+        }
         menu->OnClick(
             ListenTo(g->state, &DockState::OnTabClick, DockPack(g->node, i)));
     }
@@ -133282,7 +138738,9 @@ El* Highlighter::IntoEl() {
                        ->H(h)
                        ->ClipY()
                        ->ScrollY(InputLayoutScrollY(state))
-                       ->ScrollFromPath();
+                       ->ScrollFromPath()
+
+                       ->TabStop(false);
         if (state && !state->softWrap) {
             scroller->ScrollX(state->scrollX);
         }
@@ -134535,10 +139993,23 @@ El* Editor::IntoEl() {
     El* element = highlighter->IntoEl();
 
     const Theme& theme = ThemeNow(cx->app);
-    element->TabIndex(tabIndex);
-    if (appearance) element->Bg(theme.inputBg);
-    if (bordered) element->Border(1, theme.inputBorder)->Radius(theme.radius);
-    if (disabled) element->Opacity(0.5f);
+
+    if (tabIndex != 0) {
+        element->TabGroup()->TabIndex(tabIndex);
+    }
+
+    if (appearance) {
+        element->Bg(disabled ? BackgroundOpacity(Background(theme.inputBg),
+                                                 kDisabledOpacity)
+                             : Background(theme.inputBg));
+    }
+    if (bordered) {
+        element
+            ->Border(1, disabled
+                            ? RgbaOpacity(theme.inputBorder, kDisabledOpacity)
+                            : theme.inputBorder)
+            ->Radius(theme.radius);
+    }
     if (styleFields) element->Refine(style, styleFields);
 
     InputTouchSelectionLayer(cx, element, id, state);
@@ -134566,6 +140037,10 @@ Input* Input::Prefix(El* el) {
 }
 Input* Input::Suffix(El* el) {
     suffix = el;
+    return this;
+}
+Input* Input::TabIndex(int value) {
+    tabIndex = value;
     return this;
 }
 Input* Input::W(float v) {
@@ -135152,9 +140627,6 @@ El* Input::IntoEl() {
     bool alignRight = align == InputAlign::Right ||
                       (align == InputAlign::Start && LayoutIsRtl(cx->app));
     editor.align = align == InputAlign::Center ? 1 : alignRight ? 2 : 0;
-    if (disabled) {
-        editor.foreground = th.mutedFg;
-    }
 
     bool maskedNow = masked || (state && state->masked);
     bool roleHasType = hasContentType || maskedNow;
@@ -135201,21 +140673,25 @@ El* Input::IntoEl() {
             field->OnMouseDown(ListenTo(press, &InputPaddingPress::OnDown));
         }
     }
+    if (tabIndex != 0) {
+        field->TabGroup()->TabIndex(tabIndex);
+    }
 
     field->FocusRing(appearance && focusRing);
     if (appearance) {
         field->Radius(th.radius)
-            ->Bg(disabled ? th.muted : th.inputBg)
+            ->Bg(disabled ? BackgroundOpacity(Background(th.inputBg),
+                                              kDisabledOpacity)
+                          : Background(th.inputBg))
 
-            ->Border(1, focused ? th.ring : th.inputBorder);
-
-        if (disabled) {
-            field->Opacity(0.5f);
-        }
+            ->Border(1, focused ? th.ring
+                        : disabled
+                            ? RgbaOpacity(th.inputBorder, kDisabledOpacity)
+                            : th.inputBorder);
     }
 
     if (prefix) {
-        field->Child(prefix);
+        field->Child(disabled ? Faded(prefix) : prefix);
     }
     bool hasValue = state && len(InputValue(state)) > 0;
     bool trailing = suffix || (cleanable && hasValue) || maskToggle;
@@ -135240,6 +140716,9 @@ El* Input::IntoEl() {
                 ->OnClick(onToggleMask)
                 ->IntoEl()
                 ->StopClick());
+        if (disabled) {
+            field->last->Opacity(kDisabledOpacity);
+        }
     }
     if (cleanable && hasValue && !disabled) {
         Listener clear = onClear;
@@ -135252,7 +140731,7 @@ El* Input::IntoEl() {
         field->Child(ClearButton(cx)->OnClick(clear)->IntoEl()->StopClick());
     }
     if (suffix) {
-        field->Child(suffix);
+        field->Child(disabled ? Faded(suffix) : suffix);
     }
     if (!disabled) {
         if (onFocus.IsValid()) {
@@ -135355,6 +140834,10 @@ Textarea* Textarea::FocusRing(bool v) {
     focusRing = v;
     return this;
 }
+Textarea* Textarea::TabIndex(int value) {
+    tabIndex = value;
+    return this;
+}
 Textarea* Textarea::OnFocus(Listener fn) {
     onFocus = fn;
     return this;
@@ -135447,10 +140930,19 @@ El* Textarea::IntoEl() {
     if (stretch != 0) text->PaintOffset(0, stretch);
     box->Child(text);
     if (interactive) InputTrackFrameFocus(cx, box, state);
+    if (tabIndex != 0) {
+        box->TabGroup()->TabIndex(tabIndex);
+    }
     if (appearance) {
-        box->Radius(th.radius)->Bg(th.inputBg);
+        box->Radius(th.radius)
+            ->Bg(disabled ? BackgroundOpacity(Background(th.inputBg),
+                                              kDisabledOpacity)
+                          : Background(th.inputBg));
         if (bordered) {
-            box->Border(1, focused ? th.ring : th.inputBorder)
+            box->Border(1, focused ? th.ring
+                           : disabled
+                               ? RgbaOpacity(th.inputBorder, kDisabledOpacity)
+                               : th.inputBorder)
                 ->FocusRing(focusRing);
         }
     }
@@ -135466,6 +140958,47 @@ El* Textarea::IntoEl() {
     }
     refiner.Apply(box);
     return box;
+}
+
+struct NumberInputKeyBinding {
+    NumberStepTarget target;
+    Listener onStep;
+    Listener onInc;
+    Listener onDec;
+};
+
+static void CallNumberClick(Ctx* cx, Listener fn, int steps) {
+    ClickEvent ev = {};
+    ev.keyboard = true;
+    for (int i = 0; i < steps; i++) {
+        ListenerCall(cx->app, cx->win, fn, &ev);
+    }
+}
+
+static void OnNumberInputKey(void*, Ctx* cx, const KeyEvent* ev, int64_t arg) {
+    if (!ev->down || ev->shift || ev->ctrl || ev->alt || ev->platform ||
+        ev->function) {
+        return;
+    }
+    StepAction action = StepAction::Increment;
+    int steps = 1;
+    if (!NumberStepForKey(ev->vk, &action, &steps) ||
+        steps != kNumberPageSteps) {
+        return;
+    }
+    NumberInputKeyBinding* keys = (NumberInputKeyBinding*)(intptr_t)arg;
+    if (!keys) {
+        return;
+    }
+    Listener click =
+        action == StepAction::Increment ? keys->onInc : keys->onDec;
+    if (click.IsValid()) {
+        CallNumberClick(cx, click, steps);
+    } else {
+        NumberInputApplyStep(keys->target, cx->app, cx->win, action,
+                             keys->onStep, steps);
+    }
+    const_cast<KeyEvent*>(ev)->propagate = false;
 }
 
 NumberInput* NumberInput::New(Ctx* cx, InputState* state) {
@@ -135591,7 +141124,8 @@ El* NumberInput::IntoEl() {
         btn = Rems(cx, 1.5f);
         font = 12;
     }
-    Rgba border = disabled ? RgbaOpacity(th.inputBorder, 0.5f) : th.inputBorder;
+    Rgba border = disabled ? RgbaOpacity(th.inputBorder, kDisabledOpacity)
+                           : th.inputBorder;
 
     bool focused = state && state->focused && !disabled;
     Str base = id.s ? id : StrL("number");
@@ -135620,20 +141154,23 @@ El* NumberInput::IntoEl() {
         NumberInputStepCallback(cx, target, StepAction::Decrement, onStep);
     Func0 incDirect =
         NumberInputStepCallback(cx, target, StepAction::Increment, onStep);
+    NumberInputKeyBinding* keys = ArenaNew<NumberInputKeyBinding>(cx->a);
+    keys->target = target;
+    keys->onStep = onStep;
+    keys->onInc = onInc;
+    keys->onDec = onDec;
 
     El* frame = Div(a)->FlexRow()->W(width)->H(h);
     if (appearance) {
+        Background fill = hasBg ? bg : Background(th.inputBg);
+        if (disabled && !hasBg) {
+            fill = BackgroundOpacity(fill, kDisabledOpacity);
+        }
         frame->Radius(th.radius)
-            ->Bg(hasBg ? bg
-                       : Background(disabled ? th.tokens.muted.color
-                                             : th.inputBg))
+            ->Bg(fill)
             ->Border(1, focused && focusRing ? th.ring : border);
     } else if (hasBg) {
         frame->Radius(th.radius)->Bg(bg);
-    }
-
-    if (disabled) {
-        frame->Opacity(0.5f);
     }
     El* dec = nullptr;
     El* inc = nullptr;
@@ -135695,11 +141232,9 @@ El* NumberInput::IntoEl() {
                                    Div(a)->H(kFill)->Child(editor->IntoEl()),
                                    inc, false, nullptr, showStepper);
     if (showStepper) {
-        Rgba boundFg = RgbaOpacity(th.mutedFg, 0.5f);
-        minus->Fg(!disabled && gpui::Button::IsDisabled(dec) ? boundFg
-                                                             : th.secondaryFg);
-        plus->Fg(!disabled && gpui::Button::IsDisabled(inc) ? boundFg
-                                                            : th.secondaryFg);
+        Rgba boundFg = RgbaOpacity(th.secondaryFg, kDisabledOpacity);
+        minus->Fg(gpui::Button::IsDisabled(dec) ? boundFg : th.secondaryFg);
+        plus->Fg(gpui::Button::IsDisabled(inc) ? boundFg : th.secondaryFg);
     }
 
     if (accessibilityLabel.s) {
@@ -135708,15 +141243,20 @@ El* NumberInput::IntoEl() {
     if (accessibilityId.s) {
         content->AccessibilityId(accessibilityId);
     }
-    if (onInc.IsValid()) {
-        content->OnAccessibilityIncrement(onInc);
-    } else {
-        content->OnAccessibilityIncrement(incDirect);
-    }
-    if (onDec.IsValid()) {
-        content->OnAccessibilityDecrement(onDec);
-    } else {
-        content->OnAccessibilityDecrement(decDirect);
+
+    if (!disabled) {
+        if (onInc.IsValid()) {
+            content->OnAccessibilityIncrement(onInc);
+        } else {
+            content->OnAccessibilityIncrement(incDirect);
+        }
+        if (onDec.IsValid()) {
+            content->OnAccessibilityDecrement(onDec);
+        } else {
+            content->OnAccessibilityDecrement(decDirect);
+        }
+        content
+            ->OnKeyDown(Listen(cx, &OnNumberInputKey, (int64_t)(intptr_t)keys));
     }
     if (state) {
         Str inputValue = InputValue(state);
@@ -135818,7 +141358,7 @@ El* OtpInput::IntoEl() {
     int nGroups = std::min(std::max(1, groups), std::max(1, nSlots));
     int groupSize = nSlots / nGroups;
     int extra = nSlots % nGroups;
-    Rgba fg = disabled ? th.mutedFg : th.secondaryFg;
+    Rgba fg = th.secondaryFg;
 
     Str rowId = id.s ? id : StrL("otp");
     El* row = (state.IsValid() ? gpui::OtpInput::New(cx, rowId, state)
@@ -135846,8 +141386,11 @@ El* OtpInput::IntoEl() {
                           ->ItemsCenter()
                           ->JustifyCenter()
                           ->Radius(th.radius)
-                          ->Bg(disabled ? th.muted : th.inputBg)
+                          ->Bg(th.inputBg)
                           ->Border(1, th.inputBorder);
+            if (disabled) {
+                box->Opacity(kDisabledOpacity);
+            }
 
             OtpState* st = state.Get(cx);
             if (st && st->focused && i == st->len && !disabled &&
@@ -136301,9 +141844,7 @@ InputGroupAppearance InputGroupAppearance::New(const Theme& th, bool focused,
     InputGroupAppearance out;
     bool dark = th.mode == ThemeMode::Dark;
 
-    if (disabled) {
-        out.background = RgbaOpacity(th.inputBorder, dark ? 0.8f : 0.5f);
-    } else if (dark) {
+    if (dark) {
         out.background = RgbaOpacity(th.inputBorder, 0.3f);
     } else {
         out.background = th.transparent;
@@ -136319,6 +141860,14 @@ InputGroupAppearance InputGroupAppearance::New(const Theme& th, bool focused,
         out.hasRing = true;
     } else {
         out.border = th.inputBorder;
+    }
+
+    if (disabled) {
+        out.background = RgbaOpacity(out.background, kDisabledOpacity);
+        out.border = RgbaOpacity(out.border, kDisabledOpacity);
+        if (out.hasRing) {
+            out.ring = RgbaOpacity(out.ring, kDisabledOpacity);
+        }
     }
     return out;
 }
@@ -136474,11 +142023,8 @@ El* InputGroupButton::RenderInGroup(bool disabled) {
         button->FocusRing(false);
     }
     El* el = button->IntoEl();
-    if (ghost) {
+    if (ghost && !disabled) {
         el->Fg(th.foreground);
-        if (disabled) {
-            el->Opacity(0.5f);
-        }
     }
 
     el->Font(14)->Medium()->Shadows(nullptr, 0);
@@ -136615,8 +142161,10 @@ El* InputGroupAddon::RenderInGroup(bool disabled) {
     }
     refiner.Apply(row);
     for (const InputGroupAddonChild& c : children) {
-        row->Child(c.button ? c.button->RenderInGroup(disabled)
-                            : InputGroupAddonChildEl(a, c.el));
+        El* child = c.button ? c.button->RenderInGroup(disabled)
+                             : InputGroupAddonChildEl(a, c.el);
+
+        row->Child(disabled && !c.button ? Faded(child) : child);
     }
     return row;
 }
@@ -136785,9 +142333,6 @@ El* InputGroup::IntoEl() {
         frame->H(Rems(cx, h));
     }
     refiner.Apply(frame);
-    if (groupDisabled) {
-        frame->Opacity(0.5f);
-    }
     if (appearance.hasRing && th.focusRing && focusRing) {
         frame->Child(Div(a)
                          ->Absolute()
@@ -138116,6 +143661,33 @@ bool KeystrokeParse(Arena* a, Str source, Keystroke* out) {
     return true;
 }
 
+int KeystrokeUnparse(Keystroke stroke, char* out, int cap) {
+    int n = 0;
+    if (cap <= 0) {
+        return 0;
+    }
+    if (stroke.function) KbdAppend(out, cap, &n, "fn-");
+    if (stroke.ctrl) KbdAppend(out, cap, &n, "ctrl-");
+    if (stroke.alt) KbdAppend(out, cap, &n, "alt-");
+    if (stroke.platform) {
+        if (base::PlatKbdApple()) {
+            KbdAppend(out, cap, &n, "cmd-");
+        } else if (base::PlatIsWindows()) {
+            KbdAppend(out, cap, &n, "win-");
+        } else {
+            KbdAppend(out, cap, &n, "super-");
+        }
+    }
+    if (stroke.shift) KbdAppend(out, cap, &n, "shift-");
+    if (stroke.key.s) {
+        for (int i = 0; i < len(stroke.key) && n + 1 < cap; i++) {
+            out[n++] = stroke.key.s[i];
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
 TempStr KeystrokeParseErrorTemp(Str source) {
     return fmt(
         "Invalid keystroke \"%s\". Expected a sequence of modifiers "
@@ -139081,6 +144653,11 @@ List* List::Padding(float value) {
     return this;
 }
 
+List* List::VariableItemHeight(bool value) {
+    variableItemHeight = value;
+    return this;
+}
+
 List* List::Loading(El* e) {
     loading = e;
     return this;
@@ -139161,6 +144738,18 @@ static bool ListViewportAt(void* data, Ctx* cx, El*, float height) {
     VirtualRange range =
         sizes ? VirtualListVisibleRange(sizes, total, s->scrollY, height)
               : VirtualListVisibleRows(total, s->rowH, s->scrollY, height);
+
+    if (s->variableItemHeight) {
+        s->hasFirstDrawnItem = false;
+        for (int r = range.first; r < range.end; r++) {
+            ListRow row = ListRowAt(s, r);
+            if (row.kind == ListRowKind::Entry) {
+                s->firstDrawnItem = row.Path();
+                s->hasFirstDrawnItem = true;
+                break;
+            }
+        }
+    }
     if (!s->loading && s->count > 0 && ListShouldLoadMore(s, range.end) &&
         s->onLoadMore.IsValid()) {
         ListRequestLoadMore(s, cx);
@@ -139194,6 +144783,10 @@ void ListSyncDelegate(Ctx* cx, ListState* s, const ListDelegate& delegate,
             s->sectionHeaders = delegate.renderSectionHeader != nullptr;
             s->sectionFooters = delegate.renderSectionFooter != nullptr;
         }
+        s->variableItemHeight = delegate.variableItemHeight
+                                    ? delegate
+                                          .variableItemHeight(cx, delegate.data)
+                                    : false;
         s->loading =
             delegate.isLoading ? delegate.isLoading(cx, delegate.data) : false;
         s->hasMore =
@@ -139215,6 +144808,12 @@ float List::ContentHeight(float maxH) const {
     const ListState* s = state.Get(cx);
     if (!s || s->loading) return maxH;
     float height = (float)s->count * s->rowH;
+    if (s->variableItemHeight && len(s->itemHeights) == s->count) {
+        height = 0;
+        for (int i = 0; i < s->count; i++) {
+            height += s->itemHeights[i];
+        }
+    }
     if (s->sectionHeaders || s->sectionFooters) {
         for (int i = 0; i < len(s->sectionCounts); i++) {
             if (s->sectionCounts[i] > 0) {
@@ -139225,6 +144824,228 @@ float List::ContentHeight(float maxH) const {
     return std::min(maxH, height + padding * 2);
 }
 
+struct ListMeasureUser {
+    Ctx* cx = nullptr;
+    ListState* s = nullptr;
+    ListDelegate delegate = {};
+    float width = 0;
+};
+
+static float MeasureVariableListItem(void* user, int entry) {
+    auto* u = (ListMeasureUser*)user;
+    if (!u || !u->s || !u->delegate.renderItem || entry < 0) {
+        return 0;
+    }
+    IndexPath path = ListIndexPathOf(u->s, entry);
+    ListItem* item = u->delegate.renderItem(u->cx, u->delegate.data,
+                                            path.section, path.row, entry);
+    if (!item) {
+        return 0;
+    }
+    return MeasureElAtWidth(u->cx->win ? &u->cx->win->paint : nullptr,
+                            item->IntoEl(StrL("list-measure"), {}, {}),
+                            u->width)
+        .h;
+}
+
+static void ListTopItem(const ListState* s, float headerH, float footerH,
+                        float offset, int first, int* row, float* top) {
+    int at = 0;
+    float y = 0;
+    int n = len(s->itemHeights);
+    for (int section = 0; section < len(s->sectionCounts); section++) {
+        int count = s->sectionCounts[section];
+        if (count <= 0) {
+            continue;
+        }
+        y += headerH;
+        for (int i = 0; i < count; i++) {
+            float h = at < n ? s->itemHeights[at] : s->rowH;
+            if ((at >= first && y + h > offset) || at + 1 == n) {
+                *row = at;
+                *top = y;
+                return;
+            }
+            y += h;
+            at++;
+        }
+        y += footerH;
+    }
+    *row = at;
+    *top = y;
+}
+
+static bool ListMeasureKeyMatches(const ListState* s, float width, float rem) {
+    if (s->itemMeasureWidth != width || s->itemMeasureRem != rem) {
+        return false;
+    }
+    if (len(s->itemMeasureSections) != len(s->sectionCounts)) {
+        return false;
+    }
+    for (int i = 0; i < len(s->sectionCounts); i++) {
+        if (s->itemMeasureSections[i] != s->sectionCounts[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ListRememberMeasureKey(ListState* s, float width, float rem) {
+    s->itemMeasureWidth = width;
+    s->itemMeasureRem = rem;
+    VecClear(s->itemMeasureSections);
+    for (int i = 0; i < len(s->sectionCounts); i++) {
+        VecAppend(s->itemMeasureSections, s->sectionCounts[i]);
+    }
+}
+
+static void ListMeasureVariableItemHeights(Ctx* cx, ListState* s,
+                                           const ListDelegate& delegate,
+                                           float headerH, float footerH,
+                                           float viewH, float padding) {
+    const int kItemsPerFrame = 24;
+    WinSize winSize = cx->win ? WindowSize(cx->win) : WinSize{};
+    float width = s->hasDrawnItemsSize ? s->drawnItemsW : winSize.dipW;
+    float height = s->hasDrawnItemsSize ? s->drawnItemsH : winSize.dipH;
+    if (width <= 0) {
+        width = 1;
+    }
+    float rem = cx->win ? cx->win->remSize : 16;
+    int items = s->count;
+    bool keySame = ListMeasureKeyMatches(s, width, rem);
+    bool fresh = false;
+    if (!keySame) {
+        if (len(s->itemHeights) > 0) {
+            ListItemHeightsResize(s, items);
+            ListItemHeightsInvalidate(s);
+        } else {
+            fresh = true;
+            ListItemHeightsReset(s, items, 0);
+        }
+        ListRememberMeasureKey(s, width, rem);
+    } else if (len(s->itemHeights) != items) {
+        ListItemHeightsResize(s, items);
+        ListItemHeightsInvalidate(s);
+    }
+    if (ListItemHeightsComplete(s) && items == 0) {
+        return;
+    }
+
+    ListMeasureUser user;
+    user.cx = cx;
+    user.s = s;
+    user.delegate = delegate;
+    user.width = width;
+
+    int target = -1;
+    if (s->hasDeferredScroll) {
+        target = s->deferredScrollEntry >= 0
+                     ? s->deferredScrollEntry
+                     : ListEntryOf(s, s->deferredScroll);
+    }
+    if (fresh) {
+
+        int seed = target >= 0 ? target : 0;
+        float estimate = items > 0 ? MeasureVariableListItem(&user, seed) : 0;
+        ListItemHeightsReset(s, items, estimate);
+    }
+
+    Vec<float> before;
+    VecAppendVec(before, s->itemHeights);
+    int first = 0;
+    if (s->hasFirstDrawnItem && s->scrollY > 0) {
+        first = ListEntryOf(s, s->firstDrawnItem);
+        if (first < 0) {
+            first = 0;
+        }
+    }
+    int anchor = 0;
+    float anchorTop = 0;
+    ListTopItem(s, headerH, footerH, s->scrollY, first, &anchor, &anchorTop);
+    if (anchorTop - s->scrollY >= height) {
+        ListTopItem(s, headerH, footerH, s->scrollY, 0, &anchor, &anchorTop);
+    }
+    float hidden = s->scrollY - anchorTop;
+    if (hidden < 0) {
+        hidden = 0;
+    }
+    if (anchor >= 0 && anchor < len(before) && hidden > before[anchor]) {
+        hidden = before[anchor];
+    }
+
+    float extent = viewH > 0 ? viewH : height;
+    int count = 0;
+    if (target >= 0) {
+        count = ListItemHeightsRemeasure(s, target, height, height,
+                                         &MeasureVariableListItem, &user);
+    } else {
+        float top = anchorTop - s->scrollY;
+        count = ListItemHeightsRemeasure(s, anchor, top + padding, height - top,
+                                         &MeasureVariableListItem, &user);
+    }
+    if (target >= 0) {
+        count += ListItemHeightsMeasureAround(s, target, extent,
+                                              &MeasureVariableListItem, &user);
+    } else {
+        count += ListItemHeightsMeasureAround(s, anchor, extent + hidden,
+                                              &MeasureVariableListItem, &user);
+    }
+    if (fresh) {
+        count += ListItemHeightsMeasureAround(s, 0, extent,
+                                              &MeasureVariableListItem, &user);
+    }
+    int remain = kItemsPerFrame - count;
+    if (remain < 0) {
+        remain = 0;
+    }
+    ListItemHeightsMeasureNext(s, remain, &MeasureVariableListItem, &user);
+
+    if (!fresh && s->scrollY > 0 && anchorTop > 0) {
+        float moved = 0;
+        int n = anchor < len(s->itemHeights) ? anchor : len(s->itemHeights);
+        for (int i = 0; i < n && i < len(before); i++) {
+            moved += s->itemHeights[i] - before[i];
+        }
+        if (moved != 0) {
+            s->scrollY += moved;
+            if (s->scrollY < 0) {
+                s->scrollY = 0;
+            }
+        }
+    }
+    VecReset(before);
+    if (!ListItemHeightsComplete(s) && cx->win) {
+        WindowRequestAnimationFrame(cx->win);
+    }
+}
+
+struct ListDrawnSize {
+    ListState* s = nullptr;
+    float padding = 0;
+};
+
+static void ListRecordDrawnSize(PaintCtx* ctx, El* e, void* user) {
+    auto* slot = (ListDrawnSize*)user;
+    if (!slot || !slot->s || !e) {
+        return;
+    }
+    float width = e->w - slot->padding * 2;
+
+    float height = e->h;
+    if (width <= 0) {
+        return;
+    }
+    if (!slot->s->hasDrawnItemsSize || slot->s->drawnItemsW != width ||
+        slot->s->drawnItemsH != height) {
+        slot->s->drawnItemsW = width;
+        slot->s->drawnItemsH = height;
+        slot->s->hasDrawnItemsSize = true;
+        if (ctx && ctx->window) {
+            WindowRequestAnimationFrame(ctx->window);
+        }
+    }
+}
+
 El* List::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
     ListState* s = state.Get(cx);
@@ -139232,6 +145053,9 @@ El* List::IntoEl() {
         s->self = state;
         s->queryInput = search;
         ListSyncDelegate(cx, s, delegate, delegateSet);
+        if (!delegateSet) {
+            s->variableItemHeight = variableItemHeight;
+        }
     }
 
     El* root = Div(a)->PathClick(id)->FlexCol()->W(kFill);
@@ -139327,7 +145151,8 @@ El* List::IntoEl() {
     ListRow measured = measureEntry >= 0
                            ? ListRowAt(s, ListRowOfEntry(s, measureEntry))
                            : ListRow{};
-    if (delegate.renderItem && measureEntry >= 0) {
+    bool variable = s->variableItemHeight;
+    if (!variable && delegate.renderItem && measureEntry >= 0) {
         ListItem* probe = delegate.renderItem(
             cx, delegate.data, measured.section, measured.row, measured.entry);
         if (probe) {
@@ -139361,7 +145186,31 @@ El* List::IntoEl() {
             footerH = got;
         }
     }
-    ListPrepareRowHeights(s, itemH, headerH, footerH);
+    if (variable) {
+        ListMeasureVariableItemHeights(cx, s, delegate, headerH, footerH, viewH,
+                                       padding);
+        if (len(s->itemHeights) > 0) {
+            itemH = s->itemHeights[0];
+        }
+        ListPrepareVariableRowHeights(s, s->itemHeights.els,
+                                      len(s->itemHeights), headerH, footerH);
+    } else {
+        ListPrepareRowHeights(s, itemH, headerH, footerH);
+    }
+
+    if (s->hasDeferredScroll) {
+        int entry = s->deferredScrollEntry >= 0
+                        ? s->deferredScrollEntry
+                        : ListEntryOf(s, s->deferredScroll);
+        ScrollStrategy strategy = s->deferredScrollStrategy;
+        if (s->hasDrawnItemsSize || !variable) {
+            s->hasDeferredScroll = false;
+            s->deferredScrollEntry = -1;
+        }
+        if (entry >= 0) {
+            ListApplyScrollToItem(s, entry, strategy);
+        }
+    }
 
     int total = ListRowCount(s);
     const float* sizes = ListRowHeights(s);
@@ -139467,6 +145316,13 @@ El* List::IntoEl() {
         s->focus = FocusHandleNew(cx);
     }
 
+    if (s->variableItemHeight) {
+        ListDrawnSize* drawn = ArenaNew<ListDrawnSize>(a);
+        drawn->s = s;
+        drawn->padding = padding;
+        inner->prePaint = &ListRecordDrawnSize;
+        inner->customUser = drawn;
+    }
     inner->PathClick(StrL("list-state"))->Role(AccessibilityRole::List);
     if (!keepInputFocus) {
         inner->TrackFocus(s->focus)->FocusRing(false)->FocusOnPress();
@@ -139530,361 +145386,1451 @@ namespace gpui {
 namespace component {
 
 extern const char* const kLocaleNames[] = {
-    "en", "ja", "pt-BR", "ru", "zh-CN", "zh-HK", "zh-TW", "it", "fr", "es", "ar", "uk", "da", "ko"};
-extern const int kLocaleCount = 14;
+    "en", "ja", "pt-BR", "ru", "zh-CN", "zh-HK", "zh-TW", "it",
+    "fr", "es", "ar",    "uk", "da",    "ko",    "de"};
+extern const int kLocaleCount = 15;
 
 static const char* const kV_Attachment_Remove[] = {
-    "Remove", "削除", "Remover", "Удалить", "移除", "移除", "移除", nullptr, "Retirer", "Quitar", "إزالة", "Видалити", "Fjern", "제거"};
+    "Remove", "削除",     "Remover", "Удалить", "移除",
+    "移除",   "移除",     nullptr,   "Retirer", "Quitar",
+    "إزالة",  "Видалити", "Fjern",   "제거",    "Entfernen"};
 static const char* const kV_Attachment_Retry[] = {
-    "Retry", "再試行", "Tentar de novo", "Повторить", "重试", "重試", "重試", nullptr, "Réessayer", "Reintentar", "إعادة المحاولة", "Повторити", "Prøv igen", "다시 시도"};
+    "Retry",      "再試行",         "Tentar de novo",
+    "Повторить",  "重试",           "重試",
+    "重試",       nullptr,          "Réessayer",
+    "Reintentar", "إعادة المحاولة", "Повторити",
+    "Prøv igen",  "다시 시도",      "Erneut versuchen"};
 static const char* const kV_Calendar_month_April[] = {
-    "April", "4月", "Abril", "Апрель", "四月", "四月", "四月", "Aprile", "Avril", "Abril", "أبريل", "Квітень", "April", "4월"};
+    "April", "4月",   "Abril", "Апрель",  "四月",  "四月", "四月", "Aprile",
+    "Avril", "Abril", "أبريل", "Квітень", "April", "4월",  "April"};
 static const char* const kV_Calendar_month_August[] = {
-    "August", "8月", "Agosto", "Август", "八月", "八月", "八月", "Agosto", "Août", "Agosto", "أغسطس", "Серпень", "August", "8월"};
+    "August", "8月",     "Agosto", "Август", "八月",
+    "八月",   "八月",    "Agosto", "Août",   "Agosto",
+    "أغسطس",  "Серпень", "August", "8월",    "August"};
 static const char* const kV_Calendar_month_December[] = {
-    "December", "12月", "Dezembro", "Декабрь", "十二月", "十二月", "十二月", "Dicembre", "Décembre", "Diciembre", "ديسمبر", "Грудень", "December", "12월"};
+    "December", "12月",    "Dezembro", "Декабрь",  "十二月",
+    "十二月",   "十二月",  "Dicembre", "Décembre", "Diciembre",
+    "ديسمبر",   "Грудень", "December", "12월",     "Dezember"};
 static const char* const kV_Calendar_month_February[] = {
-    "February", "2月", "Fevereiro", "Февраль", "二月", "二月", "二月", "Febbraio", "Février", "Febrero", "فبراير", "Лютий", "Februar", "2월"};
+    "February", "2月",   "Fevereiro", "Февраль", "二月",
+    "二月",     "二月",  "Febbraio",  "Février", "Febrero",
+    "فبراير",   "Лютий", "Februar",   "2월",     "Februar"};
 static const char* const kV_Calendar_month_January[] = {
-    "January", "1月", "Janeiro", "Январь", "一月", "一月", "一月", "Gennaio", "Janvier", "Enero", "يناير", "Січень", "Januar", "1월"};
+    "January", "1月",    "Janeiro", "Январь",  "一月",
+    "一月",    "一月",   "Gennaio", "Janvier", "Enero",
+    "يناير",   "Січень", "Januar",  "1월",     "Januar"};
 static const char* const kV_Calendar_month_July[] = {
-    "July", "7月", "Julho", "Июль", "七月", "七月", "七月", "Luglio", "Juillet", "Julio", "يوليو", "Липень", "Juli", "7월"};
+    "July",    "7月",   "Julho", "Июль",   "七月", "七月", "七月", "Luglio",
+    "Juillet", "Julio", "يوليو", "Липень", "Juli", "7월",  "Juli"};
 static const char* const kV_Calendar_month_June[] = {
-    "June", "6月", "Junho", "Июнь", "六月", "六月", "六月", "Giugno", "Juin", "Junio", "يونيو", "Червень", "Juni", "6월"};
+    "June", "6月",   "Junho", "Июнь",    "六月", "六月", "六月", "Giugno",
+    "Juin", "Junio", "يونيو", "Червень", "Juni", "6월",  "Juni"};
 static const char* const kV_Calendar_month_March[] = {
-    "March", "3月", "Março", "Март", "三月", "三月", "三月", "Marzo", "Mars", "Marzo", "مارس", "Березень", "Marts", "3월"};
+    "March", "3月",   "Março", "Март",     "三月",  "三月", "三月", "Marzo",
+    "Mars",  "Marzo", "مارس",  "Березень", "Marts", "3월",  "März"};
 static const char* const kV_Calendar_month_May[] = {
-    "May", "5月", "Maio", "Май", "五月", "五月", "五月", "Maggio", "Mai", "Mayo", "مايو", "Травень", "Maj", "5월"};
+    "May", "5月",  "Maio", "Май",     "五月", "五月", "五月", "Maggio",
+    "Mai", "Mayo", "مايو", "Травень", "Maj",  "5월",  "Mai"};
 static const char* const kV_Calendar_month_November[] = {
-    "November", "11月", "Novembro", "Ноябрь", "十一月", "十一月", "十一月", "Novembre", "Novembre", "Noviembre", "نوفمبر", "Листопад", "November", "11월"};
+    "November", "11月",     "Novembro", "Ноябрь",   "十一月",
+    "十一月",   "十一月",   "Novembre", "Novembre", "Noviembre",
+    "نوفمبر",   "Листопад", "November", "11월",     "November"};
 static const char* const kV_Calendar_month_October[] = {
-    "October", "10月", "Outubro", "Октябрь", "十月", "十月", "十月", "Ottobre", "Octobre", "Octubre", "أكتوبر", "Жовтень", "Oktober", "10월"};
+    "October", "10月",    "Outubro", "Октябрь", "十月",
+    "十月",    "十月",    "Ottobre", "Octobre", "Octubre",
+    "أكتوبر",  "Жовтень", "Oktober", "10월",    "Oktober"};
 static const char* const kV_Calendar_month_September[] = {
-    "September", "9月", "Setembro", "Сентябрь", "九月", "九月", "九月", "Settembre", "Septembre", "Septiembre", "سبتمبر", "Вересень", "September", "9월"};
-static const char* const kV_Calendar_week_0[] = {
-    "Su", "日", "Do", "Вс", "日", "日", "日", "Do", "Di", "Do", "ح", "Нд", "Sø", "일"};
-static const char* const kV_Calendar_week_1[] = {
-    "Mo", "月", "Se", "Пн", "一", "一", "一", "Lu", "Lu", "Lu", "ن", "Пн", "Ma", "월"};
-static const char* const kV_Calendar_week_2[] = {
-    "Tu", "火", "Te", "Вт", "二", "二", "二", "Ma", "Ma", "Ma", "ث", "Вт", "Ti", "화"};
-static const char* const kV_Calendar_week_3[] = {
-    "We", "水", "Qa", "Ср", "三", "三", "三", "Me", "Me", "Mi", "ر", "Ср", "On", "수"};
-static const char* const kV_Calendar_week_4[] = {
-    "Th", "木", "Qi", "Чт", "四", "四", "四", "Gi", "Je", "Ju", "خ", "Чт", "To", "목"};
-static const char* const kV_Calendar_week_5[] = {
-    "Fr", "金", "Sx", "Пт", "五", "五", "五", "Ve", "Ve", "Vi", "ج", "Пт", "Fr", "금"};
-static const char* const kV_Calendar_week_6[] = {
-    "Sa", "土", "Sá", "Сб", "六", "六", "六", "Sa", "Sa", "Sá", "س", "Сб", "Lø", "토"};
+    "September", "9月",      "Setembro",  "Сентябрь",  "九月",
+    "九月",      "九月",     "Settembre", "Septembre", "Septiembre",
+    "سبتمبر",    "Вересень", "September", "9월",       "September"};
+static const char* const kV_Calendar_week_0[] = {"Su", "日", "Do", "Вс", "日",
+                                                 "日", "日", "Do", "Di", "Do",
+                                                 "ح",  "Нд", "Sø", "일", "So"};
+static const char* const kV_Calendar_week_1[] = {"Mo", "月", "Se", "Пн", "一",
+                                                 "一", "一", "Lu", "Lu", "Lu",
+                                                 "ن",  "Пн", "Ma", "월", "Mo"};
+static const char* const kV_Calendar_week_2[] = {"Tu", "火", "Te", "Вт", "二",
+                                                 "二", "二", "Ma", "Ma", "Ma",
+                                                 "ث",  "Вт", "Ti", "화", "Di"};
+static const char* const kV_Calendar_week_3[] = {"We", "水", "Qa", "Ср", "三",
+                                                 "三", "三", "Me", "Me", "Mi",
+                                                 "ر",  "Ср", "On", "수", "Mi"};
+static const char* const kV_Calendar_week_4[] = {"Th", "木", "Qi", "Чт", "四",
+                                                 "四", "四", "Gi", "Je", "Ju",
+                                                 "خ",  "Чт", "To", "목", "Do"};
+static const char* const kV_Calendar_week_5[] = {"Fr", "金", "Sx", "Пт", "五",
+                                                 "五", "五", "Ve", "Ve", "Vi",
+                                                 "ج",  "Пт", "Fr", "금", "Fr"};
+static const char* const kV_Calendar_week_6[] = {"Sa", "土", "Sá", "Сб", "六",
+                                                 "六", "六", "Sa", "Sa", "Sá",
+                                                 "س",  "Сб", "Lø", "토", "Sa"};
 static const char* const kV_Calendar_year_first[] = {
-    "false", "true", nullptr, nullptr, "true", "true", "true", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "true"};
+    "false", "true",  nullptr, nullptr, "true",  "true", "true", nullptr,
+    nullptr, nullptr, nullptr, nullptr, nullptr, "true", "false"};
 static const char* const kV_Carousel_go_to_slide[] = {
-    "Go to slide %{current}", "スライド %{current} へ移動", "Ir para o slide %{current}", "Перейти к слайду %{current}", "前往第 %{current} 张", "前往第 %{current} 張", "前往第 %{current} 張", nullptr, "Aller à la diapositive %{current}", "Ir a la diapositiva %{current}", "الانتقال إلى الشريحة %{current}", "Перейти до слайда %{current}", "Gå til billede %{current}", "%{current}번째 슬라이드로 이동"};
+    "Go to slide %{current}",
+    "スライド %{current} へ移動",
+    "Ir para o slide %{current}",
+    "Перейти к слайду %{current}",
+    "前往第 %{current} 张",
+    "前往第 %{current} 張",
+    "前往第 %{current} 張",
+    nullptr,
+    "Aller à la diapositive %{current}",
+    "Ir a la diapositiva %{current}",
+    "الانتقال إلى الشريحة %{current}",
+    "Перейти до слайда %{current}",
+    "Gå til billede %{current}",
+    "%{current}번째 슬라이드로 이동",
+    "Zu Folie %{current}"};
 static const char* const kV_Carousel_label[] = {
-    "Carousel", "カルーセル", "Carrossel", "Карусель", "轮播", "輪播", "輪播", nullptr, "Carrousel", "Carrusel", "عرض الشرائح", "Карусель", "Karrusel", "캐러셀"};
-static const char* const kV_Carousel_next[] = {
-    "Next slide", "次のスライド", "Próximo slide", "Следующий слайд", "下一张", "下一張", "下一張", nullptr, "Diapositive suivante", "Diapositiva siguiente", "الشريحة التالية", "Наступний слайд", "Næste billede", "다음 슬라이드"};
+    "Carousel",    "カルーセル", "Carrossel", "Карусель",  "轮播",
+    "輪播",        "輪播",       nullptr,     "Carrousel", "Carrusel",
+    "عرض الشرائح", "Карусель",   "Karrusel",  "캐러셀",    "Karussell"};
+static const char* const kV_Carousel_next[] = {"Next slide",
+                                               "次のスライド",
+                                               "Próximo slide",
+                                               "Следующий слайд",
+                                               "下一张",
+                                               "下一張",
+                                               "下一張",
+                                               nullptr,
+                                               "Diapositive suivante",
+                                               "Diapositiva siguiente",
+                                               "الشريحة التالية",
+                                               "Наступний слайд",
+                                               "Næste billede",
+                                               "다음 슬라이드",
+                                               "Nächste Folie"};
 static const char* const kV_Carousel_pagination[] = {
-    "Carousel pagination", "カルーセルのページネーション", "Páginas do carrossel", "Страницы карусели", "轮播分页", "輪播分頁", "輪播分頁", nullptr, "Pagination du carrousel", "Paginación del carrusel", "التنقل بين الشرائح", "Пагінація каруселі", "Billeder i karrusellen", "캐러셀 페이지 탐색"};
-static const char* const kV_Carousel_previous[] = {
-    "Previous slide", "前のスライド", "Slide anterior", "Предыдущий слайд", "上一张", "上一張", "上一張", nullptr, "Diapositive précédente", "Diapositiva anterior", "الشريحة السابقة", "Попередній слайд", "Forrige billede", "이전 슬라이드"};
+    "Carousel pagination",
+    "カルーセルのページネーション",
+    "Páginas do carrossel",
+    "Страницы карусели",
+    "轮播分页",
+    "輪播分頁",
+    "輪播分頁",
+    nullptr,
+    "Pagination du carrousel",
+    "Paginación del carrusel",
+    "التنقل بين الشرائح",
+    "Пагінація каруселі",
+    "Billeder i karrusellen",
+    "캐러셀 페이지 탐색",
+    "Folienauswahl"};
+static const char* const kV_Carousel_previous[] = {"Previous slide",
+                                                   "前のスライド",
+                                                   "Slide anterior",
+                                                   "Предыдущий слайд",
+                                                   "上一张",
+                                                   "上一張",
+                                                   "上一張",
+                                                   nullptr,
+                                                   "Diapositive précédente",
+                                                   "Diapositiva anterior",
+                                                   "الشريحة السابقة",
+                                                   "Попередній слайд",
+                                                   "Forrige billede",
+                                                   "이전 슬라이드",
+                                                   "Vorherige Folie"};
 static const char* const kV_Carousel_slide[] = {
-    "Slide %{current} of %{total}", "スライド %{current}/%{total}", "Slide %{current} de %{total}", "Слайд %{current} из %{total}", "第 %{current} 张，共 %{total} 张", "第 %{current} 張，共 %{total} 張", "第 %{current} 張，共 %{total} 張", nullptr, "Diapositive %{current} sur %{total}", "Diapositiva %{current} de %{total}", "الشريحة %{current} من %{total}", "Слайд %{current} з %{total}", "Billede %{current} af %{total}", "슬라이드 %{current}/%{total}"};
+    "Slide %{current} of %{total}",        "スライド %{current}/%{total}",
+    "Slide %{current} de %{total}",        "Слайд %{current} из %{total}",
+    "第 %{current} 张，共 %{total} 张",    "第 %{current} 張，共 %{total} 張",
+    "第 %{current} 張，共 %{total} 張",    nullptr,
+    "Diapositive %{current} sur %{total}", "Diapositiva %{current} de %{total}",
+    "الشريحة %{current} من %{total}",      "Слайд %{current} з %{total}",
+    "Billede %{current} af %{total}",      "슬라이드 %{current}/%{total}",
+    "Folie %{current} von %{total}"};
 static const char* const kV_Chart_close[] = {
-    "Close", "終値", "Fechamento", "Закрытие", "收盘", "收市", "收盤", nullptr, "Clôture", "Cierre", "الإغلاق", "Закриття", "Lukning", "종가"};
+    "Close",   "終値",     "Fechamento", "Закрытие", "收盘",
+    "收市",    "收盤",     nullptr,      "Clôture",  "Cierre",
+    "الإغلاق", "Закриття", "Lukning",    "종가",     "Schluss"};
 static const char* const kV_Chart_high[] = {
-    "High", "高値", "Máxima", "Максимум", "最高", "最高", "最高", nullptr, "Plus haut", "Máximo", "الأعلى", "Максимум", "Højeste", "고가"};
+    "High",   "高値",     "Máxima",  "Максимум",  "最高",
+    "最高",   "最高",     nullptr,   "Plus haut", "Máximo",
+    "الأعلى", "Максимум", "Højeste", "고가",      "Hoch"};
 static const char* const kV_Chart_low[] = {
-    "Low", "安値", "Mínima", "Минимум", "最低", "最低", "最低", nullptr, "Plus bas", "Mínimo", "الأدنى", "Мінімум", "Laveste", "저가"};
+    "Low",    "安値",    "Mínima",  "Минимум",  "最低",
+    "最低",   "最低",    nullptr,   "Plus bas", "Mínimo",
+    "الأدنى", "Мінімум", "Laveste", "저가",     "Tief"};
 static const char* const kV_Chart_open[] = {
-    "Open", "始値", "Abertura", "Открытие", "开盘", "開市", "開盤", nullptr, "Ouverture", "Apertura", "الافتتاح", "Відкриття", "Åbning", "시가"};
+    "Open",     "始値",      "Abertura", "Открытие",  "开盘",
+    "開市",     "開盤",      nullptr,    "Ouverture", "Apertura",
+    "الافتتاح", "Відкриття", "Åbning",   "시가",      "Eröffnung"};
 static const char* const kV_ColorPicker_Alpha[] = {
-    "Alpha", "アルファ", "Opacidade", "Непрозрачность", "透明度", "透明度", "透明度", "Alfa", "Opacité", "Opacidad", "العتامة", "Альфа", "Gennemsigtighed", "알파"};
+    "Alpha",           "アルファ", "Opacidade", "Непрозрачность",
+    "透明度",          "透明度",   "透明度",    "Alfa",
+    "Opacité",         "Opacidad", "العتامة",   "Альфа",
+    "Gennemsigtighed", "알파",     "Alpha"};
 static const char* const kV_ColorPicker_HSLA[] = {
-    "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA"};
+    "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA",
+    "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA", "HSLA"};
 static const char* const kV_ColorPicker_Hue[] = {
-    "Hue", "色相", "Matiz", "Оттенок", "色相", "色相", "色相", "Tonalità", "Teinte", "Tono", "درجة اللون", "Відтінок", "Farvetone", "색조"};
+    "Hue",        "色相",     "Matiz",     "Оттенок", "色相",
+    "色相",       "色相",     "Tonalità",  "Teinte",  "Tono",
+    "درجة اللون", "Відтінок", "Farvetone", "색조",    "Farbton"};
 static const char* const kV_ColorPicker_Lightness[] = {
-    "Lightness", "明度", "Luminosidade", "Светлота", "亮度", "亮度", "亮度", "Luminosità", "Luminosité", "Luminosidad", "الإضاءة", "Світлість", "Lyshed", "명도"};
+    "Lightness", "明度",      "Luminosidade", "Светлота",   "亮度",
+    "亮度",      "亮度",      "Luminosità",   "Luminosité", "Luminosidad",
+    "الإضاءة",   "Світлість", "Lyshed",       "명도",       "Helligkeit"};
 static const char* const kV_ColorPicker_Palette[] = {
-    "Palette", "パレット", "Paleta", "Палитра", "调色板", "調色板", "調色盤", "Tavolozza", "Palette", "Paleta", "لوحة الألوان", "Палітра", "Palet", "팔레트"};
+    "Palette",      "パレット", "Paleta",    "Палитра", "调色板",
+    "調色板",       "調色盤",   "Tavolozza", "Palette", "Paleta",
+    "لوحة الألوان", "Палітра",  "Palet",     "팔레트",  "Palette"};
 static const char* const kV_ColorPicker_Saturation[] = {
-    "Saturation", "彩度", "Saturação", "Насыщенность", "饱和度", "飽和度", "飽和度", "Saturazione", "Saturation", "Saturación", "التشبع", "Насиченість", "Mætning", "채도"};
+    "Saturation", "彩度",        "Saturação",   "Насыщенность", "饱和度",
+    "飽和度",     "飽和度",      "Saturazione", "Saturation",   "Saturación",
+    "التشبع",     "Насиченість", "Mætning",     "채도",         "Sättigung"};
 static const char* const kV_ComboBox_empty[] = {
-    "No results", "結果はありません", "Nada encontrado", "Ничего не найдено", "暂无数据", "暫無數據", "沒有結果", "Nessun risultato", "Aucun résultat", "Sin resultados", "لا توجد نتائج", "Нічого не знайдено", "Ingen resultater", "결과 없음"};
+    "No results",        "結果はありません", "Nada encontrado",
+    "Ничего не найдено", "暂无数据",         "暫無數據",
+    "沒有結果",          "Nessun risultato", "Aucun résultat",
+    "Sin resultados",    "لا توجد نتائج",    "Нічого не знайдено",
+    "Ingen resultater",  "결과 없음",        "Keine Ergebnisse"};
 static const char* const kV_ComboBox_placeholder[] = {
-    "Please select", "選択してください", "Escolha", "Выберите", "请选择", "請選擇", "請選擇", "Seleziona", "Sélectionner", "Selecciona una opción", "حدد خيارًا", "Виберіть", "Vælg", "선택하세요"};
+    "Please select",  "選択してください",
+    "Escolha",        "Выберите",
+    "请选择",         "請選擇",
+    "請選擇",         "Seleziona",
+    "Sélectionner",   "Selecciona una opción",
+    "حدد خيارًا",      "Виберіть",
+    "Vælg",           "선택하세요",
+    "Bitte auswählen"};
 static const char* const kV_ComboBox_search_placeholder[] = {
-    "Search...", "検索...", "Buscar…", "Поиск…", "搜索...", "搜索...", "搜尋...", "Cerca...", "Rechercher…", "Buscar…", "بحث...", "Пошук…", "Søg …", "검색…"};
-static const char* const kV_Command_empty[] = {
-    "No results found.", "結果はありません。", "Nada encontrado.", "Ничего не найдено.", "未找到结果。", "未找到結果。", "未找到結果。", "Nessun risultato trovato.", "Aucun résultat trouvé.", "No se encontraron resultados.", "لا توجد نتائج.", "Нічого не знайдено.", "Ingen resultater.", "검색 결과가 없습니다."};
+    "Search...", "検索...", "Buscar…",  "Поиск…",      "搜索...",
+    "搜索...",   "搜尋...", "Cerca...", "Rechercher…", "Buscar…",
+    "بحث...",    "Пошук…",  "Søg …",    "검색…",       "Suchen …"};
+static const char* const kV_Command_empty[] = {"No results found.",
+                                               "結果はありません。",
+                                               "Nada encontrado.",
+                                               "Ничего не найдено.",
+                                               "未找到结果。",
+                                               "未找到結果。",
+                                               "未找到結果。",
+                                               "Nessun risultato trovato.",
+                                               "Aucun résultat trouvé.",
+                                               "No se encontraron resultados.",
+                                               "لا توجد نتائج.",
+                                               "Нічого не знайдено.",
+                                               "Ingen resultater.",
+                                               "검색 결과가 없습니다.",
+                                               "Keine Ergebnisse gefunden."};
 static const char* const kV_Command_placeholder[] = {
-    "Type a command or search...", "コマンドを入力、または検索...", "Digite um comando ou busque…", "Введите команду или запрос…", "输入命令或搜索...", "輸入命令或搜尋...", "輸入命令或搜尋...", "Digita un comando o cerca...", "Saisissez une commande ou recherchez…", "Escribe un comando o busca…", "اكتب أمرًا أو ابحث...", "Введіть команду або пошуковий запит…", "Skriv en kommando, eller søg …", "명령 입력 또는 검색…"};
+    "Type a command or search...",
+    "コマンドを入力、または検索...",
+    "Digite um comando ou busque…",
+    "Введите команду или запрос…",
+    "输入命令或搜索...",
+    "輸入命令或搜尋...",
+    "輸入命令或搜尋...",
+    "Digita un comando o cerca...",
+    "Saisissez une commande ou recherchez…",
+    "Escribe un comando o busca…",
+    "اكتب أمرًا أو ابحث...",
+    "Введіть команду або пошуковий запит…",
+    "Skriv en kommando, eller søg …",
+    "명령 입력 또는 검색…",
+    "Befehl eingeben oder suchen …"};
 static const char* const kV_Copy[] = {
-    "Copy", "コピー", "Copiar", "Скопировать", "复制", "複製", "複製", "Copia", "Copier", "Copiar", "نسخ", "Копіювати", "Kopiér", "복사"};
+    "Copy", "コピー",    "Copiar", "Скопировать", "复制",
+    "複製", "複製",      "Copia",  "Copier",      "Copiar",
+    "نسخ",  "Копіювати", "Kopiér", "복사",        "Kopieren"};
 static const char* const kV_DatePicker_placeholder[] = {
-    "Select date", "日付を選択", "Escolha uma data", "Выберите дату", "选择日期", "選擇日期", "選取日期", "Seleziona data", "Sélectionner une date", "Seleccionar fecha", "حدد تاريخًا", "Виберіть дату", "Vælg dato", "날짜 선택"};
+    "Select date",       "日付を選択",     "Escolha uma data",
+    "Выберите дату",     "选择日期",       "選擇日期",
+    "選取日期",          "Seleziona data", "Sélectionner une date",
+    "Seleccionar fecha", "حدد تاريخًا",     "Виберіть дату",
+    "Vælg dato",         "날짜 선택",      "Datum auswählen"};
 static const char* const kV_DatePicker_time[] = {
-    "Time", "時刻", "Hora", "Время", "时间", "時間", "時間", nullptr, "Heure", "Hora", "الوقت", "Час", "Tid", "시간"};
+    "Time",  "時刻", "Hora",  "Время", "时间", "時間", "時間",   nullptr,
+    "Heure", "Hora", "الوقت", "Час",   "Tid",  "시간", "Uhrzeit"};
 static const char* const kV_Dialog_cancel[] = {
-    "Cancel", "キャンセル", "Cancelar", "Отмена", "取消", "取消", "取消", "Annulla", "Annuler", "Cancelar", "إلغاء", "Скасувати", "Annullér", "취소"};
+    "Cancel", "キャンセル", "Cancelar", "Отмена",  "取消",
+    "取消",   "取消",       "Annulla",  "Annuler", "Cancelar",
+    "إلغاء",  "Скасувати",  "Annullér", "취소",    "Abbrechen"};
 static const char* const kV_Dialog_ok[] = {
-    "OK", "OK", "OK", "ОК", "确定", "確定", "確定", "OK", "OK", "Aceptar", "موافق", "OK", "OK", "확인"};
-static const char* const kV_Diff_AcceptBoth[] = {
-    "Accept Both", "両方の変更を取り込む", "Aceitar as duas", "Принять оба", "保留双方更改", "保留雙方變更", "接受兩者變更", nullptr, "Accepter les deux", "Aceptar ambos", "قبول كليهما", "Прийняти обидві", "Behold begge", "두 변경 사항 모두 수락"};
+    "OK", "OK",      "OK",    "ОК", "确定", "確定", "確定", "OK",
+    "OK", "Aceptar", "موافق", "OK", "OK",   "확인", "OK"};
+static const char* const kV_Diff_AcceptBoth[] = {"Accept Both",
+                                                 "両方の変更を取り込む",
+                                                 "Aceitar as duas",
+                                                 "Принять оба",
+                                                 "保留双方更改",
+                                                 "保留雙方變更",
+                                                 "接受兩者變更",
+                                                 nullptr,
+                                                 "Accepter les deux",
+                                                 "Aceptar ambos",
+                                                 "قبول كليهما",
+                                                 "Прийняти обидві",
+                                                 "Behold begge",
+                                                 "두 변경 사항 모두 수락",
+                                                 "Beide Änderungen übernehmen"};
 static const char* const kV_Diff_AcceptCurrent[] = {
-    "Accept Current", "現在の変更を取り込む", "Aceitar a atual", "Принять текущее", "采用当前更改", "採用目前變更", "接受目前變更", nullptr, "Accepter l’actuelle", "Aceptar el actual", "قبول الحالي", "Прийняти поточну", "Behold nuværende", "현재 변경 사항 수락"};
+    "Accept Current",
+    "現在の変更を取り込む",
+    "Aceitar a atual",
+    "Принять текущее",
+    "采用当前更改",
+    "採用目前變更",
+    "接受目前變更",
+    nullptr,
+    "Accepter l’actuelle",
+    "Aceptar el actual",
+    "قبول الحالي",
+    "Прийняти поточну",
+    "Behold nuværende",
+    "현재 변경 사항 수락",
+    "Aktuelle Änderung übernehmen"};
 static const char* const kV_Diff_AcceptIncoming[] = {
-    "Accept Incoming", "入力側の変更を取り込む", "Aceitar a que chega", "Принять входящее", "采用传入的更改", "採用傳入的變更", "接受傳入變更", nullptr, "Accepter l’entrante", "Aceptar el entrante", "قبول الوارد", "Прийняти вхідну", "Brug indkommende", "들어오는 변경 사항 수락"};
+    "Accept Incoming",
+    "入力側の変更を取り込む",
+    "Aceitar a que chega",
+    "Принять входящее",
+    "采用传入的更改",
+    "採用傳入的變更",
+    "接受傳入變更",
+    nullptr,
+    "Accepter l’entrante",
+    "Aceptar el entrante",
+    "قبول الوارد",
+    "Прийняти вхідну",
+    "Brug indkommende",
+    "들어오는 변경 사항 수락",
+    "Eingehende Änderung übernehmen"};
 static const char* const kV_Diff_AcceptedBoth[] = {
-    "Accepted both changes", "両方の変更を取り込みました", "As duas aceitas", "Приняты оба изменения", "已保留双方更改", "已保留雙方變更", "已接受兩者變更", nullptr, "Les deux modifications acceptées", "Ambos cambios aceptados", "تم قبول التغييرين", "Прийнято обидві зміни", "Begge ændringer beholdt", "두 변경 사항을 모두 수락했습니다."};
+    "Accepted both changes",
+    "両方の変更を取り込みました",
+    "As duas aceitas",
+    "Приняты оба изменения",
+    "已保留双方更改",
+    "已保留雙方變更",
+    "已接受兩者變更",
+    nullptr,
+    "Les deux modifications acceptées",
+    "Ambos cambios aceptados",
+    "تم قبول التغييرين",
+    "Прийнято обидві зміни",
+    "Begge ændringer beholdt",
+    "두 변경 사항을 모두 수락했습니다.",
+    "Beide Änderungen übernommen"};
 static const char* const kV_Diff_AcceptedCurrent[] = {
-    "Accepted current change", "現在の変更を取り込みました", "Atual aceita", "Принято текущее изменение", "已采用当前更改", "已採用目前變更", "已接受目前變更", nullptr, "Modification actuelle acceptée", "Cambio actual aceptado", "تم قبول التغيير الحالي", "Прийнято поточну зміну", "Nuværende ændring beholdt", "현재 변경 사항을 수락했습니다."};
+    "Accepted current change",
+    "現在の変更を取り込みました",
+    "Atual aceita",
+    "Принято текущее изменение",
+    "已采用当前更改",
+    "已採用目前變更",
+    "已接受目前變更",
+    nullptr,
+    "Modification actuelle acceptée",
+    "Cambio actual aceptado",
+    "تم قبول التغيير الحالي",
+    "Прийнято поточну зміну",
+    "Nuværende ændring beholdt",
+    "현재 변경 사항을 수락했습니다.",
+    "Aktuelle Änderung übernommen"};
 static const char* const kV_Diff_AcceptedIncoming[] = {
-    "Accepted incoming change", "入力側の変更を取り込みました", "A que chega foi aceita", "Принято входящее изменение", "已采用传入的更改", "已採用傳入的變更", "已接受傳入變更", nullptr, "Modification entrante acceptée", "Cambio entrante aceptado", "تم قبول التغيير الوارد", "Прийнято вхідну зміну", "Indkommende ændring brugt", "들어오는 변경 사항을 수락했습니다."};
+    "Accepted incoming change",
+    "入力側の変更を取り込みました",
+    "A que chega foi aceita",
+    "Принято входящее изменение",
+    "已采用传入的更改",
+    "已採用傳入的變更",
+    "已接受傳入變更",
+    nullptr,
+    "Modification entrante acceptée",
+    "Cambio entrante aceptado",
+    "تم قبول التغيير الوارد",
+    "Прийнято вхідну зміну",
+    "Indkommende ændring brugt",
+    "들어오는 변경 사항을 수락했습니다.",
+    "Eingehende Änderung übernommen"};
 static const char* const kV_Diff_AddAnnotation[] = {
-    "Add annotation to line %{line}", "%{line} 行目に注釈を追加", "Anotar a linha %{line}", "Добавить примечание к строке %{line}", "为第 %{line} 行添加批注", "為第 %{line} 行新增批註", "為第 %{line} 行新增註解", nullptr, "Ajouter une annotation à la ligne %{line}", "Añadir una nota a la línea %{line}", "إضافة ملاحظة إلى السطر %{line}", "Додати анотацію до рядка %{line}", "Tilføj kommentar til linje %{line}", "%{line}번째 줄에 주석 추가"};
+    "Add annotation to line %{line}",
+    "%{line} 行目に注釈を追加",
+    "Anotar a linha %{line}",
+    "Добавить примечание к строке %{line}",
+    "为第 %{line} 行添加批注",
+    "為第 %{line} 行新增批註",
+    "為第 %{line} 行新增註解",
+    nullptr,
+    "Ajouter une annotation à la ligne %{line}",
+    "Añadir una nota a la línea %{line}",
+    "إضافة ملاحظة إلى السطر %{line}",
+    "Додати анотацію до рядка %{line}",
+    "Tilføj kommentar til linje %{line}",
+    "%{line}번째 줄에 주석 추가",
+    "Anmerkung zu Zeile %{line} hinzufügen"};
 static const char* const kV_Diff_AddedFile[] = {
-    "Added file", "追加されたファイル", "Arquivo novo", "Файл добавлен", "新增文件", "新增檔案", "新增的檔案", nullptr, "Fichier ajouté", "Archivo añadido", "ملف مضاف", "Файл додано", "Fil tilføjet", "추가된 파일"};
+    "Added file",        "追加されたファイル",
+    "Arquivo novo",      "Файл добавлен",
+    "新增文件",          "新增檔案",
+    "新增的檔案",        nullptr,
+    "Fichier ajouté",    "Archivo añadido",
+    "ملف مضاف",          "Файл додано",
+    "Fil tilføjet",      "추가된 파일",
+    "Hinzugefügte Datei"};
 static const char* const kV_Diff_AddedLine[] = {
-    "%{side} line %{line}, added", "%{side} %{line} 行目、追加", "%{side} linha %{line}, adicionada", "%{side} строка %{line}, добавлена", "%{side}第 %{line} 行，新增", "%{side}第 %{line} 行，新增", "%{side}第 %{line} 行，新增", nullptr, "Ligne %{line} (%{side}), ajoutée", "%{side}, línea %{line}, añadida", "السطر %{line} (%{side})، مضاف", "%{side} рядок %{line}, доданий", "%{side} linje %{line}, tilføjet", "%{side}의 %{line}번째 줄, 추가됨"};
-static const char* const kV_Diff_BaseChange[] = {
-    "Common ancestor", "共通の祖先", "Ancestral comum", "Общий предок", "共同祖先", "共同祖先", "共同祖先", nullptr, "Ancêtre commun", "Antecesor común", "السلف المشترك", "Спільний предок", "Fælles udgangspunkt", "공통 조상"};
+    "%{side} line %{line}, added",        "%{side} %{line} 行目、追加",
+    "%{side} linha %{line}, adicionada",  "%{side} строка %{line}, добавлена",
+    "%{side}第 %{line} 行，新增",         "%{side}第 %{line} 行，新增",
+    "%{side}第 %{line} 行，新增",         nullptr,
+    "Ligne %{line} (%{side}), ajoutée",   "%{side}, línea %{line}, añadida",
+    "السطر %{line} (%{side})، مضاف",      "%{side} рядок %{line}, доданий",
+    "%{side} linje %{line}, tilføjet",    "%{side}의 %{line}번째 줄, 추가됨",
+    "%{side}, Zeile %{line}, hinzugefügt"};
+static const char* const kV_Diff_BaseChange[] = {"Common ancestor",
+                                                 "共通の祖先",
+                                                 "Ancestral comum",
+                                                 "Общий предок",
+                                                 "共同祖先",
+                                                 "共同祖先",
+                                                 "共同祖先",
+                                                 nullptr,
+                                                 "Ancêtre commun",
+                                                 "Antecesor común",
+                                                 "السلف المشترك",
+                                                 "Спільний предок",
+                                                 "Fælles udgangspunkt",
+                                                 "공통 조상",
+                                                 "Gemeinsamer Vorgänger"};
 static const char* const kV_Diff_BinaryChanges[] = {
-    "Binary file changed", "バイナリ ファイルが変更されました", "Arquivo binário alterado", "Двоичный файл изменён", "二进制文件已变更", "二進位檔案已變更", "二進位檔案已變更", nullptr, "Fichier binaire modifié", "Archivo binario modificado", "تم تغيير ملف ثنائي", "Двійковий файл змінено", "Binær fil ændret", "바이너리 파일이 변경되었습니다."};
+    "Binary file changed",      "バイナリ ファイルが変更されました",
+    "Arquivo binário alterado", "Двоичный файл изменён",
+    "二进制文件已变更",         "二進位檔案已變更",
+    "二進位檔案已變更",         nullptr,
+    "Fichier binaire modifié",  "Archivo binario modificado",
+    "تم تغيير ملف ثنائي",       "Двійковий файл змінено",
+    "Binær fil ændret",         "바이너리 파일이 변경되었습니다.",
+    "Binärdatei geändert"};
 static const char* const kV_Diff_CollapseFile[] = {
-    "Collapse %{name}", "%{name} を折りたたむ", "Recolher %{name}", "Свернуть %{name}", "收起 %{name}", "收起 %{name}", "收合 %{name}", nullptr, "Replier %{name}", "Contraer %{name}", "طي %{name}", "Згорнути %{name}", "Fold %{name} sammen", "%{name} 접기"};
+    "Collapse %{name}",    "%{name} を折りたたむ",
+    "Recolher %{name}",    "Свернуть %{name}",
+    "收起 %{name}",        "收起 %{name}",
+    "收合 %{name}",        nullptr,
+    "Replier %{name}",     "Contraer %{name}",
+    "طي %{name}",          "Згорнути %{name}",
+    "Fold %{name} sammen", "%{name} 접기",
+    "%{name} einklappen"};
 static const char* const kV_Diff_ConflictedFile[] = {
-    "Conflicts", "競合", "Conflitos", "Конфликты", "有冲突", "有衝突", "有衝突", nullptr, "Conflits", "Conflictos", "تعارضات", "Конфлікти", "Konflikter", "충돌"};
+    "Conflicts", "競合",      "Conflitos",  "Конфликты", "有冲突",
+    "有衝突",    "有衝突",    nullptr,      "Conflits",  "Conflictos",
+    "تعارضات",   "Конфлікти", "Konflikter", "충돌",      "Konflikte"};
 static const char* const kV_Diff_CopiedFile[] = {
-    "Copied", "コピー済み", "Copiado", "Скопирован", "已复制", "已複製", "已複製", nullptr, "Copié", "Copiado", "منسوخ", "Скопійовано", "Kopieret", "복사된 파일"};
+    "Copied", "コピー済み",  "Copiado",  "Скопирован",  "已复制",
+    "已複製", "已複製",      nullptr,    "Copié",       "Copiado",
+    "منسوخ",  "Скопійовано", "Kopieret", "복사된 파일", "Kopiert"};
 static const char* const kV_Diff_CurrentChange[] = {
-    "Current change", "現在の変更", "Alteração atual", "Текущее изменение", "当前更改", "目前變更", "目前的變更", nullptr, "Modification actuelle", "Cambio actual", "التغيير الحالي", "Поточна зміна", "Nuværende ændring", "현재 변경 사항"};
+    "Current change",    "現在の変更",     "Alteração atual",
+    "Текущее изменение", "当前更改",       "目前變更",
+    "目前的變更",        nullptr,          "Modification actuelle",
+    "Cambio actual",     "التغيير الحالي", "Поточна зміна",
+    "Nuværende ændring", "현재 변경 사항", "Aktuelle Änderung"};
 static const char* const kV_Diff_DeletedFile[] = {
-    "Deleted file", "削除されたファイル", "Arquivo apagado", "Файл удалён", "已删除文件", "已刪除檔案", "刪除的檔案", nullptr, "Fichier supprimé", "Archivo eliminado", "ملف محذوف", "Файл видалено", "Fil slettet", "삭제된 파일"};
+    "Deleted file",     "削除されたファイル",
+    "Arquivo apagado",  "Файл удалён",
+    "已删除文件",       "已刪除檔案",
+    "刪除的檔案",       nullptr,
+    "Fichier supprimé", "Archivo eliminado",
+    "ملف محذوف",        "Файл видалено",
+    "Fil slettet",      "삭제된 파일",
+    "Gelöschte Datei"};
 static const char* const kV_Diff_EmptyFile[] = {
-    "Empty file", "空のファイル", "Arquivo vazio", "Пустой файл", "空文件", "空檔案", "空白檔案", nullptr, "Fichier vide", "Archivo vacío", "ملف فارغ", "Порожній файл", "Tom fil", "빈 파일"};
+    "Empty file",   "空のファイル",  "Arquivo vazio", "Пустой файл",
+    "空文件",       "空檔案",        "空白檔案",      nullptr,
+    "Fichier vide", "Archivo vacío", "ملف فارغ",      "Порожній файл",
+    "Tom fil",      "빈 파일",       "Leere Datei"};
 static const char* const kV_Diff_ExpandAbove[] = {
-    "Show %{count} lines above", "上の %{count} 行を表示", "Mostrar %{count} linhas acima", "Показать строки выше: %{count}", "显示上方 %{count} 行", "顯示上方 %{count} 行", "顯示上方 %{count} 行", nullptr, "Afficher %{count} lignes au-dessus", "Mostrar %{count} líneas encima", "إظهار الأسطر أعلاه (%{count})", "Показати рядки вище: %{count}", "Vis %{count} linjer over", "위의 줄 %{count}개 보기"};
+    "Show %{count} lines above",
+    "上の %{count} 行を表示",
+    "Mostrar %{count} linhas acima",
+    "Показать строки выше: %{count}",
+    "显示上方 %{count} 行",
+    "顯示上方 %{count} 行",
+    "顯示上方 %{count} 行",
+    nullptr,
+    "Afficher %{count} lignes au-dessus",
+    "Mostrar %{count} líneas encima",
+    "إظهار الأسطر أعلاه (%{count})",
+    "Показати рядки вище: %{count}",
+    "Vis %{count} linjer over",
+    "위의 줄 %{count}개 보기",
+    "Zeilen darüber anzeigen (%{count})"};
 static const char* const kV_Diff_ExpandBelow[] = {
-    "Show %{count} lines below", "下の %{count} 行を表示", "Mostrar %{count} linhas abaixo", "Показать строки ниже: %{count}", "显示下方 %{count} 行", "顯示下方 %{count} 行", "顯示下方 %{count} 行", nullptr, "Afficher %{count} lignes en dessous", "Mostrar %{count} líneas debajo", "إظهار الأسطر أدناه (%{count})", "Показати рядки нижче: %{count}", "Vis %{count} linjer under", "아래의 줄 %{count}개 보기"};
+    "Show %{count} lines below",
+    "下の %{count} 行を表示",
+    "Mostrar %{count} linhas abaixo",
+    "Показать строки ниже: %{count}",
+    "显示下方 %{count} 行",
+    "顯示下方 %{count} 行",
+    "顯示下方 %{count} 行",
+    nullptr,
+    "Afficher %{count} lignes en dessous",
+    "Mostrar %{count} líneas debajo",
+    "إظهار الأسطر أدناه (%{count})",
+    "Показати рядки нижче: %{count}",
+    "Vis %{count} linjer under",
+    "아래의 줄 %{count}개 보기",
+    "Zeilen darunter anzeigen (%{count})"};
 static const char* const kV_Diff_ExpandFile[] = {
-    "Expand %{name}", "%{name} を展開", "Expandir %{name}", "Развернуть %{name}", "展开 %{name}", "展開 %{name}", "展開 %{name}", nullptr, "Déplier %{name}", "Expandir %{name}", "توسيع %{name}", "Розгорнути %{name}", "Fold %{name} ud", "%{name} 펼치기"};
+    "Expand %{name}",     "%{name} を展開", "Expandir %{name}",
+    "Развернуть %{name}", "展开 %{name}",   "展開 %{name}",
+    "展開 %{name}",       nullptr,          "Déplier %{name}",
+    "Expandir %{name}",   "توسيع %{name}",  "Розгорнути %{name}",
+    "Fold %{name} ud",    "%{name} 펼치기", "%{name} ausklappen"};
 static const char* const kV_Diff_ExpandLines[] = {
-    "Expand %{count} unchanged lines", "変更されていない %{count} 行を展開", "Expandir %{count} linhas sem mudança", "Развернуть неизменённые строки: %{count}", "展开 %{count} 行未变更内容", "展開 %{count} 行未變更內容", "展開 %{count} 行未變更的內容", nullptr, "Déplier %{count} lignes inchangées", "Expandir %{count} líneas sin cambios", "توسيع الأسطر غير المتغيرة (%{count})", "Розгорнути незмінені рядки: %{count}", "Vis %{count} uændrede linjer", "변경되지 않은 줄 %{count}개 펼치기"};
+    "Expand %{count} unchanged lines",
+    "変更されていない %{count} 行を展開",
+    "Expandir %{count} linhas sem mudança",
+    "Развернуть неизменённые строки: %{count}",
+    "展开 %{count} 行未变更内容",
+    "展開 %{count} 行未變更內容",
+    "展開 %{count} 行未變更的內容",
+    nullptr,
+    "Déplier %{count} lignes inchangées",
+    "Expandir %{count} líneas sin cambios",
+    "توسيع الأسطر غير المتغيرة (%{count})",
+    "Розгорнути незмінені рядки: %{count}",
+    "Vis %{count} uændrede linjer",
+    "변경되지 않은 줄 %{count}개 펼치기",
+    "Unveränderte Zeilen anzeigen (%{count})"};
 static const char* const kV_Diff_HiddenLines[] = {
-    "%{count} lines not in patch", "パッチに含まれない %{count} 行", "%{count} linhas fora do patch", "Строк вне патча: %{count}", "patch 中未包含 %{count} 行", "patch 中未包含 %{count} 行", "patch 中未包含 %{count} 行", nullptr, "%{count} lignes hors du patch", "%{count} líneas fuera del parche", "أسطر خارج الفرق: %{count}", "Рядків поза патчем: %{count}", "%{count} linjer er ikke med i patchen", "패치에 포함되지 않은 줄 %{count}개"};
-static const char* const kV_Diff_IncomingChange[] = {
-    "Incoming change", "入力側の変更", "Alteração que chega", "Входящее изменение", "传入的更改", "傳入的變更", "傳入的變更", nullptr, "Modification entrante", "Cambio entrante", "التغيير الوارد", "Вхідна зміна", "Indkommende ændring", "들어오는 변경 사항"};
+    "%{count} lines not in patch",
+    "パッチに含まれない %{count} 行",
+    "%{count} linhas fora do patch",
+    "Строк вне патча: %{count}",
+    "patch 中未包含 %{count} 行",
+    "patch 中未包含 %{count} 行",
+    "patch 中未包含 %{count} 行",
+    nullptr,
+    "%{count} lignes hors du patch",
+    "%{count} líneas fuera del parche",
+    "أسطر خارج الفرق: %{count}",
+    "Рядків поза патчем: %{count}",
+    "%{count} linjer er ikke med i patchen",
+    "패치에 포함되지 않은 줄 %{count}개",
+    "Ausgelassene Zeilen: %{count}"};
+static const char* const kV_Diff_IncomingChange[] = {"Incoming change",
+                                                     "入力側の変更",
+                                                     "Alteração que chega",
+                                                     "Входящее изменение",
+                                                     "传入的更改",
+                                                     "傳入的變更",
+                                                     "傳入的變更",
+                                                     nullptr,
+                                                     "Modification entrante",
+                                                     "Cambio entrante",
+                                                     "التغيير الوارد",
+                                                     "Вхідна зміна",
+                                                     "Indkommende ændring",
+                                                     "들어오는 변경 사항",
+                                                     "Eingehende Änderung"};
 static const char* const kV_Diff_Modified[] = {
-    "Modified", "変更済み", "Alterado", "Изменённая", "新版", "新版", "修改版本", nullptr, "Modifié", "Modificado", "المعدل", "Змінений", "Ændret", "수정됨"};
+    "Modified", "変更済み", "Alterado", "Изменённая", "新版",
+    "新版",     "修改版本", nullptr,    "Modifié",    "Modificado",
+    "المعدل",   "Змінений", "Ændret",   "수정됨",     "Geändert"};
 static const char* const kV_Diff_NoChanges[] = {
-    "No changes", "変更なし", "Sem alterações", "Изменений нет", "没有变更", "沒有變更", "沒有變更", nullptr, "Aucune modification", "Sin cambios", "لا توجد تغييرات", "Змін немає", "Ingen ændringer", "변경 사항 없음"};
+    "No changes",      "変更なし",        "Sem alterações",
+    "Изменений нет",   "没有变更",        "沒有變更",
+    "沒有變更",        nullptr,           "Aucune modification",
+    "Sin cambios",     "لا توجد تغييرات", "Змін немає",
+    "Ingen ændringer", "변경 사항 없음",  "Keine Änderungen"};
 static const char* const kV_Diff_NoNewline[] = {
-    "No newline at end of file", "ファイル末尾に改行がありません", "Sem quebra de linha no fim do arquivo", "Нет перевода строки в конце файла", "文件末尾没有换行", "檔案末尾沒有換行", "檔案結尾沒有換行字元", nullptr, "Aucun saut de ligne en fin de fichier", "Sin salto de línea al final del archivo", "لا يوجد سطر جديد في نهاية الملف", "Немає символу нового рядка в кінці файлу", "Intet linjeskift i slutningen af filen", "파일 끝에 줄 바꿈이 없습니다."};
+    "No newline at end of file",
+    "ファイル末尾に改行がありません",
+    "Sem quebra de linha no fim do arquivo",
+    "Нет перевода строки в конце файла",
+    "文件末尾没有换行",
+    "檔案末尾沒有換行",
+    "檔案結尾沒有換行字元",
+    nullptr,
+    "Aucun saut de ligne en fin de fichier",
+    "Sin salto de línea al final del archivo",
+    "لا يوجد سطر جديد في نهاية الملف",
+    "Немає символу нового рядка в кінці файлу",
+    "Intet linjeskift i slutningen af filen",
+    "파일 끝에 줄 바꿈이 없습니다.",
+    "Kein Zeilenumbruch am Dateiende"};
 static const char* const kV_Diff_NoTextChanges[] = {
-    "No text changes in this patch", "このパッチにはテキストの変更がありません", "Nenhuma mudança de texto neste patch", "В этом патче нет изменений текста", "此 patch 没有文本变更", "此 patch 沒有文字變更", "此 patch 沒有文字變更", nullptr, "Aucune modification de texte dans ce patch", "Este parche no cambia texto", "لا توجد تغييرات نصية في هذا الفرق", "У цьому патчі немає змін тексту", "Ingen tekstændringer i denne patch", "이 패치에는 텍스트 변경 사항이 없습니다."};
+    "No text changes in this patch",
+    "このパッチにはテキストの変更がありません",
+    "Nenhuma mudança de texto neste patch",
+    "В этом патче нет изменений текста",
+    "此 patch 没有文本变更",
+    "此 patch 沒有文字變更",
+    "此 patch 沒有文字變更",
+    nullptr,
+    "Aucune modification de texte dans ce patch",
+    "Este parche no cambia texto",
+    "لا توجد تغييرات نصية في هذا الفرق",
+    "У цьому патчі немає змін тексту",
+    "Ingen tekstændringer i denne patch",
+    "이 패치에는 텍스트 변경 사항이 없습니다.",
+    "Keine Textänderungen"};
 static const char* const kV_Diff_Original[] = {
-    "Original", "オリジナル", "Original", "Исходная", "原版", "原版", "原始版本", nullptr, "Original", "Original", "الأصلي", "Початковий", "Original", "원본"};
+    "Original", "オリジナル", "Original", "Исходная", "原版",
+    "原版",     "原始版本",   nullptr,    "Original", "Original",
+    "الأصلي",   "Початковий", "Original", "원본",     "Original"};
 static const char* const kV_Diff_RemovedLine[] = {
-    "%{side} line %{line}, removed", "%{side} %{line} 行目、削除", "%{side} linha %{line}, removida", "%{side} строка %{line}, удалена", "%{side}第 %{line} 行，删除", "%{side}第 %{line} 行，刪除", "%{side}第 %{line} 行，刪除", nullptr, "Ligne %{line} (%{side}), supprimée", "%{side}, línea %{line}, eliminada", "السطر %{line} (%{side})، محذوف", "%{side} рядок %{line}, видалений", "%{side} linje %{line}, fjernet", "%{side}의 %{line}번째 줄, 삭제됨"};
+    "%{side} line %{line}, removed",      "%{side} %{line} 行目、削除",
+    "%{side} linha %{line}, removida",    "%{side} строка %{line}, удалена",
+    "%{side}第 %{line} 行，删除",         "%{side}第 %{line} 行，刪除",
+    "%{side}第 %{line} 行，刪除",         nullptr,
+    "Ligne %{line} (%{side}), supprimée", "%{side}, línea %{line}, eliminada",
+    "السطر %{line} (%{side})، محذوف",     "%{side} рядок %{line}, видалений",
+    "%{side} linje %{line}, fjernet",     "%{side}의 %{line}번째 줄, 삭제됨",
+    "%{side}, Zeile %{line}, entfernt"};
 static const char* const kV_Diff_RenamedFile[] = {
-    "Renamed", "名前変更済み", "Renomeado", "Переименован", "已重命名", "已重新命名", "已重新命名", nullptr, "Renommé", "Renombrado", "معاد تسميته", "Перейменовано", "Omdøbt", "이름 변경됨"};
+    "Renamed",     "名前変更済み",  "Renomeado", "Переименован", "已重命名",
+    "已重新命名",  "已重新命名",    nullptr,     "Renommé",      "Renombrado",
+    "معاد تسميته", "Перейменовано", "Omdøbt",    "이름 변경됨",  "Umbenannt"};
 static const char* const kV_Diff_SelectLine[] = {
-    "Select %{side} line %{line}", "%{side} %{line} 行目を選択", "Selecionar %{side} linha %{line}", "Выбрать: %{side} строка %{line}", "选择%{side}第 %{line} 行", "選擇%{side}第 %{line} 行", "選取%{side}第 %{line} 行", nullptr, "Sélectionner la ligne %{line} (%{side})", "Seleccionar %{side}, línea %{line}", "تحديد السطر %{line} (%{side})", "Вибрати %{side} рядок %{line}", "Vælg %{side} linje %{line}", "%{side}의 %{line}번째 줄 선택"};
+    "Select %{side} line %{line}",
+    "%{side} %{line} 行目を選択",
+    "Selecionar %{side} linha %{line}",
+    "Выбрать: %{side} строка %{line}",
+    "选择%{side}第 %{line} 行",
+    "選擇%{side}第 %{line} 行",
+    "選取%{side}第 %{line} 行",
+    nullptr,
+    "Sélectionner la ligne %{line} (%{side})",
+    "Seleccionar %{side}, línea %{line}",
+    "تحديد السطر %{line} (%{side})",
+    "Вибрати %{side} рядок %{line}",
+    "Vælg %{side} linje %{line}",
+    "%{side}의 %{line}번째 줄 선택",
+    "%{side}, Zeile %{line} auswählen"};
 static const char* const kV_Diff_SourceLine[] = {
-    "%{side} line %{line}", "%{side} %{line} 行目", "%{side} linha %{line}", "%{side} строка %{line}", "%{side}第 %{line} 行", "%{side}第 %{line} 行", "%{side}第 %{line} 行", nullptr, "Ligne %{line} (%{side})", "%{side}, línea %{line}", "السطر %{line} (%{side})", "%{side} рядок %{line}", "%{side} linje %{line}", "%{side}의 %{line}번째 줄"};
+    "%{side} line %{line}",    "%{side} %{line} 行目",
+    "%{side} linha %{line}",   "%{side} строка %{line}",
+    "%{side}第 %{line} 行",    "%{side}第 %{line} 行",
+    "%{side}第 %{line} 行",    nullptr,
+    "Ligne %{line} (%{side})", "%{side}, línea %{line}",
+    "السطر %{line} (%{side})", "%{side} рядок %{line}",
+    "%{side} linje %{line}",   "%{side}의 %{line}번째 줄",
+    "%{side}, Zeile %{line}"};
 static const char* const kV_Diff_UnchangedLines[] = {
-    "%{count} unchanged lines", "変更されていない %{count} 行", "%{count} linhas sem mudança", "Неизменённых строк: %{count}", "%{count} 行未变更内容", "%{count} 行未變更內容", "%{count} 行未變更的內容", nullptr, "%{count} lignes inchangées", "%{count} líneas sin cambios", "أسطر غير متغيرة: %{count}", "Незмінених рядків: %{count}", "%{count} uændrede linjer", "변경되지 않은 줄 %{count}개"};
+    "%{count} unchanged lines",     "変更されていない %{count} 行",
+    "%{count} linhas sem mudança",  "Неизменённых строк: %{count}",
+    "%{count} 行未变更内容",        "%{count} 行未變更內容",
+    "%{count} 行未變更的內容",      nullptr,
+    "%{count} lignes inchangées",   "%{count} líneas sin cambios",
+    "أسطر غير متغيرة: %{count}",    "Незмінених рядків: %{count}",
+    "%{count} uændrede linjer",     "변경되지 않은 줄 %{count}개",
+    "Unveränderte Zeilen: %{count}"};
 static const char* const kV_Diff_UndoResolution[] = {
-    "Undo", "元に戻す", "Desfazer", "Отменить", "撤销", "復原", "復原", nullptr, "Annuler", "Deshacer", "تراجع", "Скасувати", "Fortryd", "실행 취소"};
+    "Undo",  "元に戻す",  "Desfazer", "Отменить",  "撤销",
+    "復原",  "復原",      nullptr,    "Annuler",   "Deshacer",
+    "تراجع", "Скасувати", "Fortryd",  "실행 취소", "Rückgängig"};
 static const char* const kV_Diff_Viewer[] = {
-    "Diff for %{name}", "%{name} の差分", "Diff de %{name}", "Изменения в %{name}", "%{name} 的差异", "%{name} 的差異", "%{name} 的差異", nullptr, "Différences pour %{name}", "Diferencias de %{name}", "الفروق في %{name}", "Різниця в %{name}", "Ændringer i %{name}", "%{name}의 변경 내역"};
+    "Diff for %{name}",         "%{name} の差分",
+    "Diff de %{name}",          "Изменения в %{name}",
+    "%{name} 的差异",           "%{name} 的差異",
+    "%{name} 的差異",           nullptr,
+    "Différences pour %{name}", "Diferencias de %{name}",
+    "الفروق في %{name}",        "Різниця в %{name}",
+    "Ændringer i %{name}",      "%{name}의 변경 내역",
+    "Änderungen in %{name}"};
 static const char* const kV_Diff_ViewerFiles[] = {
-    "Diff for %{count} files", "%{count} 個のファイルの差分", "Diff de %{count} arquivos", "Изменения в файлах: %{count}", "%{count} 个文件的差异", "%{count} 個檔案的差異", "%{count} 個檔案的差異", nullptr, "Différences pour %{count} fichiers", "Diferencias de %{count} archivos", "الفروق في الملفات (%{count})", "Різниця у файлах: %{count}", "Ændringer i %{count} filer", "파일 %{count}개의 변경 내역"};
+    "Diff for %{count} files",
+    "%{count} 個のファイルの差分",
+    "Diff de %{count} arquivos",
+    "Изменения в файлах: %{count}",
+    "%{count} 个文件的差异",
+    "%{count} 個檔案的差異",
+    "%{count} 個檔案的差異",
+    nullptr,
+    "Différences pour %{count} fichiers",
+    "Diferencias de %{count} archivos",
+    "الفروق في الملفات (%{count})",
+    "Різниця у файлах: %{count}",
+    "Ændringer i %{count} filer",
+    "파일 %{count}개의 변경 내역",
+    "Änderungen in %{count} Dateien"};
 static const char* const kV_Dock_Close[] = {
-    "Close", "閉じる", "Fechar", "Закрыть", "关闭", "關閉", "關閉", "Chiudi", "Fermer", "Cerrar", "إغلاق", "Закрити", "Luk", "닫기"};
+    "Close", "閉じる",  "Fechar", "Закрыть", "关闭",
+    "關閉",  "關閉",    "Chiudi", "Fermer",  "Cerrar",
+    "إغلاق", "Закрити", "Luk",    "닫기",    "Schließen"};
 static const char* const kV_Dock_Collapse[] = {
-    "Collapse", "折りたたむ", "Recolher", "Свернуть", "隐藏", "隱藏", "收合", "Nascondi", "Replier", "Contraer", "طي", "Згорнути", "Fold sammen", "접기"};
+    "Collapse", "折りたたむ", "Recolher",    "Свернуть", "隐藏",
+    "隱藏",     "收合",       "Nascondi",    "Replier",  "Contraer",
+    "طي",       "Згорнути",   "Fold sammen", "접기",     "Einklappen"};
 static const char* const kV_Dock_Expand[] = {
-    "Expand", "展開", "Expandir", "Развернуть", "展开", "展開", "展開", "Espandi", "Déplier", "Expandir", "توسيع", "Розгорнути", "Fold ud", "펼치기"};
+    "Expand", "展開",       "Expandir", "Развернуть", "展开",
+    "展開",   "展開",       "Espandi",  "Déplier",    "Expandir",
+    "توسيع",  "Розгорнути", "Fold ud",  "펼치기",     "Ausklappen"};
 static const char* const kV_Dock_Unavailable_Panel[] = {
-    "This panel isn’t available in this version.", "このパネルはこのバージョンでは利用できません。", "Este painel não está disponível nesta versão.", "Эта панель недоступна в текущей версии.", "当前版本无法显示该面板。", "目前版本無法顯示此面板。", "目前版本無法顯示此面板。", "Questo pannello non è disponibile in questa versione.", "Ce panneau n’est pas disponible dans cette version.", "Este panel no está disponible en esta versión.", "هذه اللوحة غير متاحة في هذا الإصدار.", "Ця панель недоступна в цій версії.", "Panelet findes ikke i denne version.", "이 패널은 이 버전에서 사용할 수 없습니다."};
+    "This panel isn’t available in this version.",
+    "このパネルはこのバージョンでは利用できません。",
+    "Este painel não está disponível nesta versão.",
+    "Эта панель недоступна в текущей версии.",
+    "当前版本无法显示该面板。",
+    "目前版本無法顯示此面板。",
+    "目前版本無法顯示此面板。",
+    "Questo pannello non è disponibile in questa versione.",
+    "Ce panneau n’est pas disponible dans cette version.",
+    "Este panel no está disponible en esta versión.",
+    "هذه اللوحة غير متاحة في هذا الإصدار.",
+    "Ця панель недоступна в цій версії.",
+    "Panelet findes ikke i denne version.",
+    "이 패널은 이 버전에서 사용할 수 없습니다.",
+    "Dieser Bereich ist in dieser Version nicht verfügbar."};
 static const char* const kV_Dock_Unnamed[] = {
-    "Unnamed", "名前なし", "Sem nome", "Без названия", "未命名", "未命名", "未命名", "Senza nome", "Sans nom", "Sin nombre", "بلا اسم", "Без назви", "Uden navn", "이름 없음"};
+    "Unnamed", "名前なし",  "Sem nome",   "Без названия", "未命名",
+    "未命名",  "未命名",    "Senza nome", "Sans nom",     "Sin nombre",
+    "بلا اسم", "Без назви", "Uden navn",  "이름 없음",    "Ohne Namen"};
 static const char* const kV_Dock_Zoom_In[] = {
-    "Zoom In", "最大化", "Ampliar", "Увеличить", "放大", "放大", "放大", "Zoom In", "Agrandir", "Ampliar", "تكبير اللوحة", "Збільшити", "Zoom ind", "확대"};
-static const char* const kV_Dock_Zoom_Out[] = {
-    "Zoom Out", "最大化解除", "Reduzir", "Уменьшить", "缩小", "縮小", "縮小", "Zoom Out", "Réduire", "Reducir", "استعادة حجم اللوحة", "Зменшити", "Zoom ud", "축소"};
+    "Zoom In",      "最大化",    "Ampliar",  "Увеличить", "放大",
+    "放大",         "放大",      "Zoom In",  "Agrandir",  "Ampliar",
+    "تكبير اللوحة", "Збільшити", "Zoom ind", "확대",      "Vergrößern"};
+static const char* const kV_Dock_Zoom_Out[] = {"Zoom Out",
+                                               "最大化解除",
+                                               "Reduzir",
+                                               "Уменьшить",
+                                               "缩小",
+                                               "縮小",
+                                               "縮小",
+                                               "Zoom Out",
+                                               "Réduire",
+                                               "Reducir",
+                                               "استعادة حجم اللوحة",
+                                               "Зменшити",
+                                               "Zoom ud",
+                                               "축소",
+                                               "Verkleinern"};
 static const char* const kV_DropdownButton_more_options[] = {
-    "More options", "その他のオプション", "Mais opções", "Другие действия", "更多选项", "更多選項", "更多選項", nullptr, "Plus d’options", "Más opciones", "مزيد من الخيارات", "Більше параметрів", "Flere valg", "추가 옵션"};
+    "More options",     "その他のオプション",
+    "Mais opções",      "Другие действия",
+    "更多选项",         "更多選項",
+    "更多選項",         nullptr,
+    "Plus d’options",   "Más opciones",
+    "مزيد من الخيارات", "Більше параметрів",
+    "Flere valg",       "추가 옵션",
+    "Weitere Optionen"};
 static const char* const kV_Input_Clear[] = {
-    "Clear", "クリア", "Limpar", "Очистить", "清除", "清除", "清除", nullptr, "Effacer", "Borrar", "مسح", "Очистити", "Ryd", "지우기"};
+    "Clear", "クリア",   "Limpar", "Очистить", "清除",
+    "清除",  "清除",     nullptr,  "Effacer",  "Borrar",
+    "مسح",   "Очистити", "Ryd",    "지우기",   "Löschen"};
 static const char* const kV_Input_Copy[] = {
-    "Copy", "コピー", "Copiar", "Скопировать", "复制", "複製", "複製", nullptr, "Copier", "Copiar", "نسخ", "Копіювати", "Kopiér", "복사하기"};
+    "Copy", "コピー",    "Copiar", "Скопировать", "复制",
+    "複製", "複製",      nullptr,  "Copier",      "Copiar",
+    "نسخ",  "Копіювати", "Kopiér", "복사하기",    "Kopieren"};
 static const char* const kV_Input_Cut[] = {
-    "Cut", "切り取り", "Recortar", "Вырезать", "剪切", "剪切", "剪下", nullptr, "Couper", "Cortar", "قص", "Вирізати", "Klip", "오려두기"};
+    "Cut",  "切り取り", "Recortar", "Вырезать", "剪切",
+    "剪切", "剪下",     nullptr,    "Couper",   "Cortar",
+    "قص",   "Вирізати", "Klip",     "오려두기", "Ausschneiden"};
 static const char* const kV_Input_Decrement[] = {
-    "Decrement", "減らす", "Diminuir", "Уменьшить", "减少", "減少", "減少", nullptr, "Diminuer", "Disminuir", "إنقاص", "Зменшити", "Mindre", "줄이기"};
+    "Decrement", "減らす",   "Diminuir", "Уменьшить", "减少",
+    "減少",      "減少",     nullptr,    "Diminuer",  "Disminuir",
+    "إنقاص",     "Зменшити", "Mindre",   "줄이기",    "Verringern"};
 static const char* const kV_Input_Fold[] = {
-    "Fold", "折りたたむ", "Recolher", "Свернуть", "折叠", "摺疊", "摺疊", nullptr, "Replier", "Contraer", "طي", "Згорнути", "Fold sammen", "접기"};
-static const char* const kV_Input_Go_to_Definition[] = {
-    "Go to Definition", "定義へ移動", "Ir para a definição", "Перейти к определению", "跳转到定义", "跳轉到定義", "前往定義", nullptr, "Aller à la définition", "Ir a la definición", "الانتقال إلى التعريف", "Перейти до визначення", "Gå til definition", "정의로 이동"};
-static const char* const kV_Input_Hide_Password[] = {
-    "Hide password", "パスワードを非表示", "Esconder senha", "Скрыть пароль", "隐藏密码", "隱藏密碼", "隱藏密碼", nullptr, "Masquer le mot de passe", "Ocultar contraseña", "إخفاء كلمة المرور", "Сховати пароль", "Skjul adgangskode", "암호 가리기"};
+    "Fold", "折りたたむ", "Recolher",    "Свернуть", "折叠",
+    "摺疊", "摺疊",       nullptr,       "Replier",  "Contraer",
+    "طي",   "Згорнути",   "Fold sammen", "접기",     "Einklappen"};
+static const char* const kV_Input_Go_to_Definition[] = {"Go to Definition",
+                                                        "定義へ移動",
+                                                        "Ir para a definição",
+                                                        "Перейти к определению",
+                                                        "跳转到定义",
+                                                        "跳轉到定義",
+                                                        "前往定義",
+                                                        nullptr,
+                                                        "Aller à la définition",
+                                                        "Ir a la definición",
+                                                        "الانتقال إلى التعريف",
+                                                        "Перейти до визначення",
+                                                        "Gå til definition",
+                                                        "정의로 이동",
+                                                        "Zur Definition"};
+static const char* const kV_Input_Hide_Password[] = {"Hide password",
+                                                     "パスワードを非表示",
+                                                     "Esconder senha",
+                                                     "Скрыть пароль",
+                                                     "隐藏密码",
+                                                     "隱藏密碼",
+                                                     "隱藏密碼",
+                                                     nullptr,
+                                                     "Masquer le mot de passe",
+                                                     "Ocultar contraseña",
+                                                     "إخفاء كلمة المرور",
+                                                     "Сховати пароль",
+                                                     "Skjul adgangskode",
+                                                     "암호 가리기",
+                                                     "Passwort ausblenden"};
 static const char* const kV_Input_Increment[] = {
-    "Increment", "増やす", "Aumentar", "Увеличить", "增加", "增加", "增加", nullptr, "Augmenter", "Aumentar", "زيادة", "Збільшити", "Mere", "늘리기"};
+    "Increment", "増やす",    "Aumentar", "Увеличить", "增加",
+    "增加",      "增加",      nullptr,    "Augmenter", "Aumentar",
+    "زيادة",     "Збільшити", "Mere",     "늘리기",    "Erhöhen"};
 static const char* const kV_Input_Invalid[] = {
-    "Invalid", nullptr, nullptr, nullptr, "无效", "無效", "無效", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-static const char* const kV_Input_Learn_Spelling[] = {
-    "Learn Spelling", "スペルを学習", "Aprender ortografia", "Запомнить написание", "学习拼写", "學習拼字", "學習拼字", nullptr, "Mémoriser l’orthographe", "Aprender ortografía", "تعلُّم التهجئة", "Запам’ятати написання", "Lær stavemåden", "사전에 추가"};
+    "Invalid", nullptr, nullptr, nullptr, "无效",  "無效",  "無效",    nullptr,
+    nullptr,   nullptr, nullptr, nullptr, nullptr, nullptr, "Ungültig"};
+static const char* const kV_Input_Learn_Spelling[] = {"Learn Spelling",
+                                                      "スペルを学習",
+                                                      "Aprender ortografia",
+                                                      "Запомнить написание",
+                                                      "学习拼写",
+                                                      "學習拼字",
+                                                      "學習拼字",
+                                                      nullptr,
+                                                      "Mémoriser l’orthographe",
+                                                      "Aprender ortografía",
+                                                      "تعلُّم التهجئة",
+                                                      "Запам’ятати написання",
+                                                      "Lær stavemåden",
+                                                      "사전에 추가",
+                                                      "Schreibweise lernen"};
 static const char* const kV_Input_No_Guesses_Found[] = {
-    "No Guesses Found", "候補が見つかりません", "Nenhuma sugestão encontrada", "Нет вариантов", "未找到建议", "找不到建議", "找不到建議", nullptr, "Aucune suggestion", "No hay sugerencias", "لا توجد اقتراحات", "Варіантів не знайдено", "Ingen forslag", "맞춤법 제안 없음"};
+    "No Guesses Found",
+    "候補が見つかりません",
+    "Nenhuma sugestão encontrada",
+    "Нет вариантов",
+    "未找到建议",
+    "找不到建議",
+    "找不到建議",
+    nullptr,
+    "Aucune suggestion",
+    "No hay sugerencias",
+    "لا توجد اقتراحات",
+    "Варіантів не знайдено",
+    "Ingen forslag",
+    "맞춤법 제안 없음",
+    "Keine Vorschläge gefunden"};
 static const char* const kV_Input_Paste[] = {
-    "Paste", "貼り付け", "Colar", "Вставить", "粘贴", "貼上", "貼上", nullptr, "Coller", "Pegar", "لصق", "Вставити", "Sæt ind", "붙여넣기"};
-static const char* const kV_Input_Regular_Expression[] = {
-    "Regular Expression", nullptr, nullptr, nullptr, "正则表达式", "正則表達式", "正規表示式", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    "Paste", "貼り付け", "Colar",   "Вставить", "粘贴",
+    "貼上",  "貼上",     nullptr,   "Coller",   "Pegar",
+    "لصق",   "Вставити", "Sæt ind", "붙여넣기", "Einfügen"};
+static const char* const kV_Input_Regular_Expression[] = {"Regular Expression",
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          "正则表达式",
+                                                          "正則表達式",
+                                                          "正規表示式",
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          nullptr,
+                                                          "Regulärer Ausdruck"};
 static const char* const kV_Input_Replace[] = {
-    "Replace", "置換", "Substituir", "Заменить", "替换", "替換", "取代", nullptr, "Remplacer", "Reemplazar", "استبدال", "Замінити", "Erstat", "바꾸기"};
+    "Replace", "置換",     "Substituir", "Заменить",  "替换",
+    "替換",    "取代",     nullptr,      "Remplacer", "Reemplazar",
+    "استبدال", "Замінити", "Erstat",     "바꾸기",    "Ersetzen"};
 static const char* const kV_Input_Replace_All[] = {
-    "Replace All", "すべて置換", "Substituir tudo", "Заменить все", "全部替换", "全部替換", "全部取代", nullptr, "Tout remplacer", "Reemplazar todo", "استبدال الكل", "Замінити все", "Erstat alle", "모두 바꾸기"};
-static const char* const kV_Input_Select_All[] = {
-    "Select All", "すべて選択", "Selecionar tudo", "Выбрать все", "全选", "全選", "全選", nullptr, "Tout sélectionner", "Seleccionar todo", "تحديد الكل", "Виділити все", "Markér alt", "모두 선택"};
+    "Replace All",    "すべて置換",      "Substituir tudo", "Заменить все",
+    "全部替换",       "全部替換",        "全部取代",        nullptr,
+    "Tout remplacer", "Reemplazar todo", "استبدال الكل",    "Замінити все",
+    "Erstat alle",    "모두 바꾸기",     "Alle ersetzen"};
+static const char* const kV_Input_Select_All[] = {"Select All",
+                                                  "すべて選択",
+                                                  "Selecionar tudo",
+                                                  "Выбрать все",
+                                                  "全选",
+                                                  "全選",
+                                                  "全選",
+                                                  nullptr,
+                                                  "Tout sélectionner",
+                                                  "Seleccionar todo",
+                                                  "تحديد الكل",
+                                                  "Виділити все",
+                                                  "Markér alt",
+                                                  "모두 선택",
+                                                  "Alles auswählen"};
 static const char* const kV_Input_Show_Code_Actions[] = {
-    "Show Code Actions", "コード アクションの表示", "Mostrar ações de código", "Показать действия с кодом", "显示代码操作", "顯示代碼操作", "顯示程式碼動作", nullptr, "Afficher les actions de code", "Mostrar acciones de código", "إظهار إجراءات الكود", "Показати дії з кодом", "Vis kodehandlinger", "코드 작업 보기"};
-static const char* const kV_Input_Show_Password[] = {
-    "Show password", "パスワードを表示", "Mostrar senha", "Показать пароль", "显示密码", "顯示密碼", "顯示密碼", nullptr, "Afficher le mot de passe", "Mostrar contraseña", "إظهار كلمة المرور", "Показати пароль", "Vis adgangskode", "암호 보기"};
+    "Show Code Actions",
+    "コード アクションの表示",
+    "Mostrar ações de código",
+    "Показать действия с кодом",
+    "显示代码操作",
+    "顯示代碼操作",
+    "顯示程式碼動作",
+    nullptr,
+    "Afficher les actions de code",
+    "Mostrar acciones de código",
+    "إظهار إجراءات الكود",
+    "Показати дії з кодом",
+    "Vis kodehandlinger",
+    "코드 작업 보기",
+    "Codeaktionen anzeigen"};
+static const char* const kV_Input_Show_Password[] = {"Show password",
+                                                     "パスワードを表示",
+                                                     "Mostrar senha",
+                                                     "Показать пароль",
+                                                     "显示密码",
+                                                     "顯示密碼",
+                                                     "顯示密碼",
+                                                     nullptr,
+                                                     "Afficher le mot de passe",
+                                                     "Mostrar contraseña",
+                                                     "إظهار كلمة المرور",
+                                                     "Показати пароль",
+                                                     "Vis adgangskode",
+                                                     "암호 보기",
+                                                     "Passwort anzeigen"};
 static const char* const kV_Input_Unfold[] = {
-    "Unfold", "展開", "Expandir", "Развернуть", "展开", "展開", "展開", nullptr, "Déplier", "Expandir", "توسيع", "Розгорнути", "Fold ud", "펼치기"};
-static const char* const kV_Input_Whole_Word[] = {
-    "Whole Word", nullptr, "Palavra inteira", nullptr, "全字匹配", "全字匹配", "全字相符", nullptr, "Mot entier", nullptr, "مطابقة الكلمة كاملة", "Ціле слово", nullptr, "단어 단위로 일치"};
+    "Unfold", "展開",       "Expandir", "Развернуть", "展开",
+    "展開",   "展開",       nullptr,    "Déplier",    "Expandir",
+    "توسيع",  "Розгорнути", "Fold ud",  "펼치기",     "Ausklappen"};
+static const char* const kV_Input_Whole_Word[] = {"Whole Word",
+                                                  nullptr,
+                                                  "Palavra inteira",
+                                                  nullptr,
+                                                  "全字匹配",
+                                                  "全字匹配",
+                                                  "全字相符",
+                                                  nullptr,
+                                                  "Mot entier",
+                                                  nullptr,
+                                                  "مطابقة الكلمة كاملة",
+                                                  "Ціле слово",
+                                                  nullptr,
+                                                  "단어 단위로 일치",
+                                                  "Ganzes Wort"};
 static const char* const kV_Inspector__no_[] = {
-    "No", nullptr, "Não", nullptr, "否", "否", "否", nullptr, "Non", nullptr, "لا", "Ні", nullptr, nullptr};
+    "No",  nullptr, "Não", nullptr, "否",    "否",    "否",  nullptr,
+    "Non", nullptr, "لا",  "Ні",    nullptr, nullptr, "Nein"};
 static const char* const kV_Inspector__yes_[] = {
-    "Yes", nullptr, "Sim", nullptr, "是", "是", "是", nullptr, "Oui", nullptr, "نعم", "Так", nullptr, nullptr};
+    "Yes", nullptr, "Sim", nullptr, "是",    "是",    "是", nullptr,
+    "Oui", nullptr, "نعم", "Так",   nullptr, nullptr, "Ja"};
 static const char* const kV_Inspector_accessibility[] = {
-    "Accessibility", nullptr, "Acessibilidade", nullptr, "无障碍", "無障礙", "無障礙", nullptr, "Accessibilité", nullptr, "إمكانية الوصول", "Доступність", nullptr, nullptr};
+    "Accessibility", nullptr,  "Acessibilidade",  nullptr,
+    "无障碍",        "無障礙", "無障礙",          nullptr,
+    "Accessibilité", nullptr,  "إمكانية الوصول",  "Доступність",
+    nullptr,         nullptr,  "Barrierefreiheit"};
 static const char* const kV_Inspector_actions[] = {
-    "Actions", nullptr, nullptr, nullptr, "操作", "操作", "操作", nullptr, nullptr, nullptr, "الإجراءات", "Дії", nullptr, nullptr};
+    "Actions",   nullptr, nullptr, nullptr, "操作",
+    "操作",      "操作",  nullptr, nullptr, nullptr,
+    "الإجراءات", "Дії",   nullptr, nullptr, "Aktionen"};
 static const char* const kV_Inspector_active[] = {
-    "Active", nullptr, nullptr, nullptr, "活动", "活動", "作用中", nullptr, nullptr, nullptr, "نشط", "Активний", nullptr, nullptr};
+    "Active", nullptr, nullptr, nullptr,    "活动",  "活動",  "作用中", nullptr,
+    nullptr,  nullptr, "نشط",   "Активний", nullptr, nullptr, "Aktiv"};
 static const char* const kV_Inspector_active_descendant[] = {
-    "Active descendant", nullptr, nullptr, nullptr, "活动后代", "活動後代", "作用中後代", nullptr, nullptr, nullptr, "سليل نشط", "Активний нащадок", nullptr, nullptr};
+    "Active descendant",
+    nullptr,
+    nullptr,
+    nullptr,
+    "活动后代",
+    "活動後代",
+    "作用中後代",
+    nullptr,
+    nullptr,
+    nullptr,
+    "سليل نشط",
+    "Активний нащадок",
+    nullptr,
+    nullptr,
+    "Aktives Unterelement"};
 static const char* const kV_Inspector_description[] = {
-    "Description", nullptr, nullptr, nullptr, "描述", "描述", "描述", nullptr, nullptr, nullptr, "الوصف", "Опис", nullptr, nullptr};
+    "Description", nullptr, nullptr, nullptr, "描述",
+    "描述",        "描述",  nullptr, nullptr, nullptr,
+    "الوصف",       "Опис",  nullptr, nullptr, "Beschreibung"};
 static const char* const kV_Inspector_element_id[] = {
-    "Element ID", nullptr, nullptr, nullptr, "元素 ID", "元素 ID", "元素 ID", nullptr, nullptr, nullptr, "معرّف العنصر", "ID елемента", nullptr, nullptr};
+    "Element ID",  nullptr,       nullptr, nullptr, "元素 ID",
+    "元素 ID",     "元素 ID",     nullptr, nullptr, nullptr,
+    "معرّف العنصر", "ID елемента", nullptr, nullptr, "Element-ID"};
 static const char* const kV_Inspector_empty_selection[] = {
-    "Pick an element or select a node below.", nullptr, nullptr, nullptr, "请选取一个元素或在下方选择一个节点。", "請選取一個元素或在下方選擇一個節點。", "請選取一個元素或在下方選擇一個節點。", nullptr, nullptr, nullptr, "انتقِ عنصرًا أو حدد عقدة أدناه.", "Виберіть елемент або вузол нижче.", nullptr, nullptr};
+    "Pick an element or select a node below.",
+    nullptr,
+    nullptr,
+    nullptr,
+    "请选取一个元素或在下方选择一个节点。",
+    "請選取一個元素或在下方選擇一個節點。",
+    "請選取一個元素或在下方選擇一個節點。",
+    nullptr,
+    nullptr,
+    nullptr,
+    "انتقِ عنصرًا أو حدد عقدة أدناه.",
+    "Виберіть елемент або вузол нижче.",
+    nullptr,
+    nullptr,
+    "Wähle ein Element oder unten einen Knoten aus."};
 static const char* const kV_Inspector_expanded[] = {
-    "Expanded", nullptr, nullptr, nullptr, "已展开", "已展開", "已展開", nullptr, nullptr, nullptr, "موسّع", "Розгорнуто", nullptr, nullptr};
+    "Expanded", nullptr,      nullptr, nullptr, "已展开",
+    "已展開",   "已展開",     nullptr, nullptr, nullptr,
+    "موسّع",     "Розгорнуто", nullptr, nullptr, "Ausgeklappt"};
 static const char* const kV_Inspector_focus_order[] = {
-    "Focus order", nullptr, nullptr, nullptr, "焦点顺序", "焦點順序", "焦點順序", nullptr, nullptr, nullptr, "ترتيب التركيز", "Порядок фокусування", nullptr, nullptr};
+    "Focus order", nullptr,    nullptr,           nullptr,
+    "焦点顺序",    "焦點順序", "焦點順序",        nullptr,
+    nullptr,       nullptr,    "ترتيب التركيز",   "Порядок фокусування",
+    nullptr,       nullptr,    "Fokusreihenfolge"};
 static const char* const kV_Inspector_focusable[] = {
-    "Focusable", nullptr, "Pode receber foco", nullptr, "可获取焦点", "可取得焦點", "可取得焦點", nullptr, "Peut recevoir le focus", nullptr, "قابل للتركيز", "Може отримати фокус", nullptr, nullptr};
+    "Focusable",  nullptr,        "Pode receber foco",
+    nullptr,      "可获取焦点",   "可取得焦點",
+    "可取得焦點", nullptr,        "Peut recevoir le focus",
+    nullptr,      "قابل للتركيز", "Може отримати фокус",
+    nullptr,      nullptr,        "Fokussierbar"};
 static const char* const kV_Inspector_focused[] = {
-    "Focused", nullptr, "Com foco", nullptr, "已聚焦", "已聚焦", "已取得焦點", nullptr, "A le focus", nullptr, "مركّز عليه", "У фокусі", nullptr, nullptr};
+    "Focused",   nullptr,      "Com foco", nullptr,      "已聚焦",
+    "已聚焦",    "已取得焦點", nullptr,    "A le focus", nullptr,
+    "مركّز عليه", "У фокусі",   nullptr,    nullptr,      "Fokussiert"};
 static const char* const kV_Inspector_inactive[] = {
-    "Connect assistive technology to inspect the accessibility tree.", nullptr, "Ative uma tecnologia assistiva para inspecionar a árvore de acessibilidade.", nullptr, "请连接辅助技术以检查无障碍树。", "請連接輔助技術以檢查無障礙樹。", "請連接輔助技術以檢視無障礙樹。", nullptr, "Activez une technologie d’assistance pour inspecter l’arbre d’accessibilité.", nullptr, "وصّل تقنية مساعدة لفحص شجرة إمكانية الوصول.", "Підключіть допоміжну технологію, щоб переглянути дерево доступності.", nullptr, nullptr};
+    "Connect assistive technology to inspect the accessibility tree.",
+    nullptr,
+    "Ative uma tecnologia assistiva para inspecionar a árvore de "
+    "acessibilidade.",
+    nullptr,
+    "请连接辅助技术以检查无障碍树。",
+    "請連接輔助技術以檢查無障礙樹。",
+    "請連接輔助技術以檢視無障礙樹。",
+    nullptr,
+    "Activez une technologie d’assistance pour inspecter l’arbre "
+    "d’accessibilité.",
+    nullptr,
+    "وصّل تقنية مساعدة لفحص شجرة إمكانية الوصول.",
+    "Підключіть допоміжну технологію, щоб переглянути дерево доступності.",
+    nullptr,
+    nullptr,
+    "Aktiviere eine Bedienungshilfe, um den Barrierefreiheitsbaum zu "
+    "untersuchen."};
 static const char* const kV_Inspector_name[] = {
-    "Name", nullptr, "Nome", nullptr, "名称", "名稱", "名稱", nullptr, "Nom", nullptr, "الاسم", "Назва", nullptr, nullptr};
+    "Name", nullptr, "Nome",  nullptr, "名称",  "名稱",  "名稱", nullptr,
+    "Nom",  nullptr, "الاسم", "Назва", nullptr, nullptr, "Name"};
 static const char* const kV_Inspector_no_focusable_nodes[] = {
-    "No focusable nodes in this window.", nullptr, nullptr, nullptr, "此窗口中没有可获取焦点的节点。", "此視窗中沒有可取得焦點的節點。", "此視窗中沒有可取得焦點的節點。", nullptr, nullptr, nullptr, "لا توجد عُقد قابلة للتركيز في هذه النافذة.", "У цьому вікні немає вузлів, які можуть отримати фокус.", nullptr, nullptr};
+    "No focusable nodes in this window.",
+    nullptr,
+    nullptr,
+    nullptr,
+    "此窗口中没有可获取焦点的节点。",
+    "此視窗中沒有可取得焦點的節點。",
+    "此視窗中沒有可取得焦點的節點。",
+    nullptr,
+    nullptr,
+    nullptr,
+    "لا توجد عُقد قابلة للتركيز في هذه النافذة.",
+    "У цьому вікні немає вузлів, які можуть отримати фокус.",
+    nullptr,
+    nullptr,
+    "Keine fokussierbaren Knoten in diesem Fenster."};
 static const char* const kV_Inspector_no_nodes[] = {
-    "No accessibility nodes in this window.", nullptr, nullptr, nullptr, "此窗口中没有无障碍节点。", "此視窗中沒有無障礙節點。", "此視窗中沒有無障礙節點。", nullptr, nullptr, nullptr, "لا توجد عُقد في شجرة إمكانية الوصول لهذه النافذة.", "У цьому вікні немає вузлів доступності.", nullptr, nullptr};
+    "No accessibility nodes in this window.",
+    nullptr,
+    nullptr,
+    nullptr,
+    "此窗口中没有无障碍节点。",
+    "此視窗中沒有無障礙節點。",
+    "此視窗中沒有無障礙節點。",
+    nullptr,
+    nullptr,
+    nullptr,
+    "لا توجد عُقد في شجرة إمكانية الوصول لهذه النافذة.",
+    "У цьому вікні немає вузлів доступності.",
+    nullptr,
+    nullptr,
+    "Keine Barrierefreiheitsknoten in diesem Fenster."};
 static const char* const kV_Inspector_nodes_summary[] = {
-    "%{count} nodes · %{focusable} focusable", nullptr, nullptr, nullptr, "%{count} 个节点 · %{focusable} 个可聚焦", "%{count} 個節點 · %{focusable} 個可聚焦", "%{count} 個節點 · %{focusable} 個可聚焦", nullptr, nullptr, nullptr, "العُقد: %{count} · القابلة للتركيز: %{focusable}", "Вузлів: %{count} · можуть отримати фокус: %{focusable}", nullptr, nullptr};
+    "%{count} nodes · %{focusable} focusable",
+    nullptr,
+    nullptr,
+    nullptr,
+    "%{count} 个节点 · %{focusable} 个可聚焦",
+    "%{count} 個節點 · %{focusable} 個可聚焦",
+    "%{count} 個節點 · %{focusable} 個可聚焦",
+    nullptr,
+    nullptr,
+    nullptr,
+    "العُقد: %{count} · القابلة للتركيز: %{focusable}",
+    "Вузлів: %{count} · можуть отримати фокус: %{focusable}",
+    nullptr,
+    nullptr,
+    "%{count} Knoten · %{focusable} fokussierbar"};
 static const char* const kV_Inspector_picked[] = {
-    "Picked", nullptr, nullptr, nullptr, "已选取", "已選取", "已選取", nullptr, nullptr, nullptr, "منتقى", "Вибраний", nullptr, nullptr};
+    "Picked", nullptr,    nullptr, nullptr, "已选取",
+    "已選取", "已選取",   nullptr, nullptr, nullptr,
+    "منتقى",  "Вибраний", nullptr, nullptr, "Ausgewählt"};
 static const char* const kV_Inspector_placeholder[] = {
-    "Placeholder", nullptr, nullptr, nullptr, "占位符", "佔位符", "預留位置", nullptr, nullptr, nullptr, "النص الإرشادي", "Заповнювач", nullptr, nullptr};
+    "Placeholder",   nullptr,      nullptr, nullptr, "占位符",
+    "佔位符",        "預留位置",   nullptr, nullptr, nullptr,
+    "النص الإرشادي", "Заповнювач", nullptr, nullptr, "Platzhalter"};
 static const char* const kV_Inspector_role[] = {
-    "Role", nullptr, "Função", nullptr, "角色", "角色", "角色", nullptr, "Rôle", nullptr, "الدور", "Роль", nullptr, nullptr};
+    "Role", nullptr, "Função", nullptr, "角色",  "角色",  "角色", nullptr,
+    "Rôle", nullptr, "الدور",  "Роль",  nullptr, nullptr, "Rolle"};
 static const char* const kV_Inspector_selected[] = {
-    "Selected", nullptr, nullptr, nullptr, "已选中", "已選取", "已選取", nullptr, nullptr, nullptr, "محدد", "Вибрано", nullptr, nullptr};
+    "Selected", nullptr,   nullptr, nullptr, "已选中",
+    "已選取",   "已選取",  nullptr, nullptr, nullptr,
+    "محدد",     "Вибрано", nullptr, nullptr, "Ausgewählt"};
 static const char* const kV_Inspector_shortcut[] = {
-    "Shortcut", nullptr, nullptr, nullptr, "快捷键", "快速鍵", "快速鍵", nullptr, nullptr, nullptr, "الاختصار", "Комбінація клавіш", nullptr, nullptr};
+    "Shortcut", nullptr, nullptr,     nullptr, "快捷键",   "快速鍵",
+    "快速鍵",   nullptr, nullptr,     nullptr, "الاختصار", "Комбінація клавіш",
+    nullptr,    nullptr, "Kurzbefehl"};
 static const char* const kV_Inspector_styles[] = {
-    "Styles", nullptr, "Estilos", nullptr, "样式", "樣式", "樣式", nullptr, "Styles", nullptr, "الأنماط", "Стилі", nullptr, nullptr};
+    "Styles", nullptr, "Estilos", nullptr, "样式",  "樣式",  "樣式", nullptr,
+    "Styles", nullptr, "الأنماط", "Стилі", nullptr, nullptr, "Stile"};
 static const char* const kV_Inspector_toggled[] = {
-    "Toggled", nullptr, nullptr, nullptr, "切换状态", "切換狀態", "切換狀態", nullptr, nullptr, nullptr, "حالة التبديل", "Увімкнено", nullptr, nullptr};
+    "Toggled",      nullptr,     nullptr, nullptr, "切换状态",
+    "切換狀態",     "切換狀態",  nullptr, nullptr, nullptr,
+    "حالة التبديل", "Увімкнено", nullptr, nullptr, "Umgeschaltet"};
 static const char* const kV_Inspector_tree[] = {
-    "Tree", nullptr, nullptr, nullptr, "节点树", "節點樹", "節點樹", nullptr, nullptr, nullptr, "الشجرة", "Дерево", nullptr, nullptr};
+    "Tree",  nullptr, nullptr,  nullptr,  "节点树", "節點樹", "節點樹", nullptr,
+    nullptr, nullptr, "الشجرة", "Дерево", nullptr,  nullptr,  "Baum"};
 static const char* const kV_Inspector_unlabeled[] = {
-    "No explicit label", nullptr, "Sem rótulo explícito", nullptr, "未设置标签", "未設定標籤", "未設定明確的標籤", nullptr, "Aucun libellé explicite", nullptr, "بلا تسمية صريحة", "Без явної мітки", nullptr, nullptr};
+    "No explicit label",
+    nullptr,
+    "Sem rótulo explícito",
+    nullptr,
+    "未设置标签",
+    "未設定標籤",
+    "未設定明確的標籤",
+    nullptr,
+    "Aucun libellé explicite",
+    nullptr,
+    "بلا تسمية صريحة",
+    "Без явної мітки",
+    nullptr,
+    nullptr,
+    "Keine explizite Beschriftung"};
 static const char* const kV_Inspector_unlabeled_count[] = {
-    "%{count} unlabeled", nullptr, nullptr, nullptr, "%{count} 个未标注", "%{count} 個未標註", "%{count} 個未標註", nullptr, nullptr, nullptr, "بلا تسمية: %{count}", "Без мітки: %{count}", nullptr, nullptr};
+    "%{count} unlabeled",
+    nullptr,
+    nullptr,
+    nullptr,
+    "%{count} 个未标注",
+    "%{count} 個未標註",
+    "%{count} 個未標註",
+    nullptr,
+    nullptr,
+    nullptr,
+    "بلا تسمية: %{count}",
+    "Без мітки: %{count}",
+    nullptr,
+    nullptr,
+    "%{count} ohne Beschriftung"};
 static const char* const kV_Inspector_unmatched[] = {
-    "No accessibility node matches this element.", nullptr, "Nenhum nó da árvore de acessibilidade corresponde a este elemento.", nullptr, "无法找到与此元素匹配的无障碍节点。", "無法找到與此元素相符的無障礙節點。", "沒有與此元素相符的無障礙節點。", nullptr, "Aucun nœud de l’arbre d’accessibilité ne correspond à cet élément.", nullptr, "لا توجد عقدة في شجرة إمكانية الوصول تطابق هذا العنصر.", "Цьому елементу не відповідає жоден вузол доступності.", nullptr, nullptr};
+    "No accessibility node matches this element.",
+    nullptr,
+    "Nenhum nó da árvore de acessibilidade corresponde a este elemento.",
+    nullptr,
+    "无法找到与此元素匹配的无障碍节点。",
+    "無法找到與此元素相符的無障礙節點。",
+    "沒有與此元素相符的無障礙節點。",
+    nullptr,
+    "Aucun nœud de l’arbre d’accessibilité ne correspond à cet élément.",
+    nullptr,
+    "لا توجد عقدة في شجرة إمكانية الوصول تطابق هذا العنصر.",
+    "Цьому елементу не відповідає жоден вузол доступності.",
+    nullptr,
+    nullptr,
+    "Kein Barrierefreiheitsknoten passt zu diesem Element."};
 static const char* const kV_Inspector_value[] = {
-    "Value", nullptr, nullptr, nullptr, "值", "值", "值", nullptr, nullptr, nullptr, "القيمة", "Значення", nullptr, nullptr};
+    "Value", nullptr, nullptr,  nullptr,    "值",    "值",    "值",  nullptr,
+    nullptr, nullptr, "القيمة", "Значення", nullptr, nullptr, "Wert"};
 static const char* const kV_List_search_placeholder[] = {
-    "Search...", "検索...", "Buscar…", "Поиск…", "搜索...", "搜索...", "搜尋...", "Ricerca...", "Rechercher…", "Buscar…", "بحث...", "Пошук…", "Søg …", "검색…"};
+    "Search...", "検索...", "Buscar…",    "Поиск…",      "搜索...",
+    "搜索...",   "搜尋...", "Ricerca...", "Rechercher…", "Buscar…",
+    "بحث...",    "Пошук…",  "Søg …",      "검색…",       "Suchen …"};
 static const char* const kV_Pagination_more_pages[] = {
-    "More pages", "その他のページ", "Mais páginas", "Больше страниц", "更多页码", "更多頁碼", "更多頁碼", nullptr, "Plus de pages", "Más páginas", "مزيد من الصفحات", "Інші сторінки", nullptr, "페이지 더 보기"};
+    "More pages",    "その他のページ", "Mais páginas",    "Больше страниц",
+    "更多页码",      "更多頁碼",       "更多頁碼",        nullptr,
+    "Plus de pages", "Más páginas",    "مزيد من الصفحات", "Інші сторінки",
+    nullptr,         "페이지 더 보기", "Weitere Seiten"};
 static const char* const kV_Pagination_next[] = {
-    "Next", "次へ", "Próxima", "Вперёд", "下一页", "下一頁", "下一頁", nullptr, "Suivant", "Siguiente", "التالي", "Наступна", "Næste", "다음"};
+    "Next",   "次へ",     "Próxima", "Вперёд",  "下一页",
+    "下一頁", "下一頁",   nullptr,   "Suivant", "Siguiente",
+    "التالي", "Наступна", "Næste",   "다음",    "Weiter"};
 static const char* const kV_Pagination_previous[] = {
-    "Previous", "前へ", "Anterior", "Назад", "上一页", "上一頁", "上一頁", nullptr, "Précédent", "Anterior", "السابق", "Попередня", "Forrige", "이전"};
+    "Previous", "前へ",      "Anterior", "Назад",     "上一页",
+    "上一頁",   "上一頁",    nullptr,    "Précédent", "Anterior",
+    "السابق",   "Попередня", "Forrige",  "이전",      "Zurück"};
 static const char* const kV_Questionnaire_error_optional[] = {
-    "Choose an answer or skip this question.", "回答を選択するか、この質問をスキップしてください。", "Escolha uma resposta ou pule esta pergunta.", "Выберите ответ или пропустите этот вопрос.", "请选择一个答案，或跳过此题。", "請選擇一個答案，或跳過此題。", "請選擇一個答案，或跳過此題。", nullptr, "Choisissez une réponse ou passez cette question.", "Elige una respuesta u omite esta pregunta.", "اختر إجابة أو تخط هذا السؤال.", "Виберіть відповідь або пропустіть це питання.", "Vælg et svar, eller spring spørgsmålet over.", "답변을 선택하거나 이 질문을 건너뛸 수 있습니다."};
+    "Choose an answer or skip this question.",
+    "回答を選択するか、この質問をスキップしてください。",
+    "Escolha uma resposta ou pule esta pergunta.",
+    "Выберите ответ или пропустите этот вопрос.",
+    "请选择一个答案，或跳过此题。",
+    "請選擇一個答案，或跳過此題。",
+    "請選擇一個答案，或跳過此題。",
+    nullptr,
+    "Choisissez une réponse ou passez cette question.",
+    "Elige una respuesta u omite esta pregunta.",
+    "اختر إجابة أو تخط هذا السؤال.",
+    "Виберіть відповідь або пропустіть це питання.",
+    "Vælg et svar, eller spring spørgsmålet over.",
+    "답변을 선택하거나 이 질문을 건너뛸 수 있습니다.",
+    "Wähle eine Antwort aus oder überspringe diese Frage."};
 static const char* const kV_Questionnaire_error_required[] = {
-    "Choose an answer to continue.", "続行するには回答を選択してください。", "Escolha uma resposta para continuar.", "Выберите ответ, чтобы продолжить.", "请选择一个答案后继续。", "請選擇一個答案後繼續。", "請選擇一個答案後繼續。", nullptr, "Choisissez une réponse pour continuer.", "Elige una respuesta para continuar.", "اختر إجابة للمتابعة.", "Виберіть відповідь, щоб продовжити.", "Vælg et svar for at fortsætte.", "계속하려면 답변을 선택하십시오."};
+    "Choose an answer to continue.",
+    "続行するには回答を選択してください。",
+    "Escolha uma resposta para continuar.",
+    "Выберите ответ, чтобы продолжить.",
+    "请选择一个答案后继续。",
+    "請選擇一個答案後繼續。",
+    "請選擇一個答案後繼續。",
+    nullptr,
+    "Choisissez une réponse pour continuer.",
+    "Elige una respuesta para continuar.",
+    "اختر إجابة للمتابعة.",
+    "Виберіть відповідь, щоб продовжити.",
+    "Vælg et svar for at fortsætte.",
+    "계속하려면 답변을 선택하십시오.",
+    "Wähle eine Antwort aus, um fortzufahren."};
 static const char* const kV_Questionnaire_next[] = {
-    "Next", "次へ", "Próxima", "Далее", "下一题", "下一題", "下一題", nullptr, "Suivant", "Siguiente", "التالي", "Далі", "Næste", "다음"};
+    "Next",   "次へ",   "Próxima", "Далее",   "下一题",
+    "下一題", "下一題", nullptr,   "Suivant", "Siguiente",
+    "التالي", "Далі",   "Næste",   "다음",    "Weiter"};
 static const char* const kV_Questionnaire_previous[] = {
-    "Previous", "前へ", "Anterior", "Назад", "上一题", "上一題", "上一題", nullptr, "Précédent", "Anterior", "السابق", "Назад", "Forrige", "이전"};
+    "Previous", "前へ",   "Anterior", "Назад",     "上一题",
+    "上一題",   "上一題", nullptr,    "Précédent", "Anterior",
+    "السابق",   "Назад",  "Forrige",  "이전",      "Zurück"};
 static const char* const kV_Questionnaire_progress[] = {
-    "Question %{current} of %{total}", "質問 %{current}/%{total}", "Pergunta %{current} de %{total}", "Вопрос %{current} из %{total}", "第 %{current} 题，共 %{total} 题", "第 %{current} 題，共 %{total} 題", "第 %{current} 題，共 %{total} 題", nullptr, "Question %{current} sur %{total}", "Pregunta %{current} de %{total}", "السؤال %{current} من %{total}", "Питання %{current} з %{total}", "Spørgsmål %{current} af %{total}", "질문 %{current}/%{total}"};
+    "Question %{current} of %{total}",  "質問 %{current}/%{total}",
+    "Pergunta %{current} de %{total}",  "Вопрос %{current} из %{total}",
+    "第 %{current} 题，共 %{total} 题", "第 %{current} 題，共 %{total} 題",
+    "第 %{current} 題，共 %{total} 題", nullptr,
+    "Question %{current} sur %{total}", "Pregunta %{current} de %{total}",
+    "السؤال %{current} من %{total}",    "Питання %{current} з %{total}",
+    "Spørgsmål %{current} af %{total}", "질문 %{current}/%{total}",
+    "Frage %{current} von %{total}"};
 static const char* const kV_Questionnaire_skip[] = {
-    "Skip", "スキップ", "Pular", "Пропустить", "跳过", "跳過", "跳過", nullptr, "Passer", "Omitir", "تخطٍّ", "Пропустити", "Spring over", "건너뛰기"};
+    "Skip", "スキップ",   "Pular",       "Пропустить", "跳过",
+    "跳過", "跳過",       nullptr,       "Passer",     "Omitir",
+    "تخطٍّ",  "Пропустити", "Spring over", "건너뛰기",   "Überspringen"};
 static const char* const kV_Questionnaire_submit[] = {
-    "Submit", "送信", "Enviar", "Отправить", "提交", "提交", "提交", nullptr, "Envoyer", "Enviar", "إرسال", "Надіслати", "Send", "제출"};
+    "Submit", "送信",      "Enviar", "Отправить", "提交",
+    "提交",   "提交",      nullptr,  "Envoyer",   "Enviar",
+    "إرسال",  "Надіслати", "Send",   "제출",      "Absenden"};
 static const char* const kV_Rating_Star[] = {
-    "Rate %{value} out of %{max}", "%{max} 段階中 %{value} を評価", "Avaliar %{value} de %{max}", "Оценить %{value} из %{max}", "评分 %{value}（满分 %{max}）", "評分 %{value}（滿分 %{max}）", "評分 %{value}（滿分 %{max}）", nullptr, "Noter %{value} sur %{max}", "Calificar %{value} de %{max}", "تقييم %{value} من %{max}", "Оцінити на %{value} з %{max}", "Giv %{value} ud af %{max}", "%{max}점 중 %{value}점으로 평가"};
+    "Rate %{value} out of %{max}",     "%{max} 段階中 %{value} を評価",
+    "Avaliar %{value} de %{max}",      "Оценить %{value} из %{max}",
+    "评分 %{value}（满分 %{max}）",    "評分 %{value}（滿分 %{max}）",
+    "評分 %{value}（滿分 %{max}）",    nullptr,
+    "Noter %{value} sur %{max}",       "Calificar %{value} de %{max}",
+    "تقييم %{value} من %{max}",        "Оцінити на %{value} з %{max}",
+    "Giv %{value} ud af %{max}",       "%{max}점 중 %{value}점으로 평가",
+    "Mit %{value} von %{max} bewerten"};
 static const char* const kV_Rename_New_name[] = {
-    "New name", nullptr, nullptr, nullptr, "新名称", "新名稱", "新名稱", nullptr, nullptr, nullptr, "الاسم الجديد", "Нова назва", nullptr, nullptr};
+    "New name",     nullptr,      nullptr, nullptr, "新名称",
+    "新名稱",       "新名稱",     nullptr, nullptr, nullptr,
+    "الاسم الجديد", "Нова назва", nullptr, nullptr, "Neuer Name"};
 static const char* const kV_Rename_Refused[] = {
-    "This can’t be renamed.", nullptr, nullptr, nullptr, "此处无法重命名。", "此處無法重新命名。", "此處無法重新命名。", nullptr, nullptr, nullptr, "لا يمكن إعادة تسمية هذا.", "Це не можна перейменувати.", nullptr, nullptr};
+    "This can’t be renamed.",
+    nullptr,
+    nullptr,
+    nullptr,
+    "此处无法重命名。",
+    "此處無法重新命名。",
+    "此處無法重新命名。",
+    nullptr,
+    nullptr,
+    nullptr,
+    "لا يمكن إعادة تسمية هذا.",
+    "Це не можна перейменувати.",
+    nullptr,
+    nullptr,
+    "Das kann nicht umbenannt werden."};
 static const char* const kV_Rename_Unchanged[] = {
-    "Nothing was renamed here.", nullptr, nullptr, nullptr, "此处未重命名任何内容。", "此處未重新命名任何內容。", "此處未重新命名任何內容。", nullptr, nullptr, nullptr, "لم تتم إعادة تسمية أي شيء هنا.", "Тут нічого не перейменовано.", nullptr, nullptr};
+    "Nothing was renamed here.",
+    nullptr,
+    nullptr,
+    nullptr,
+    "此处未重命名任何内容。",
+    "此處未重新命名任何內容。",
+    "此處未重新命名任何內容。",
+    nullptr,
+    nullptr,
+    nullptr,
+    "لم تتم إعادة تسمية أي شيء هنا.",
+    "Тут нічого не перейменовано.",
+    nullptr,
+    nullptr,
+    "Hier wurde nichts umbenannt."};
 static const char* const kV_Select_placeholder[] = {
-    "Please select", "選択してください", "Escolha", "Выберите", "请选择", "請選擇", "請選擇", "Seleziona", "Sélectionner", "Selecciona una opción", "حدد خيارًا", "Виберіть", "Vælg", "선택하세요"};
+    "Please select",  "選択してください",
+    "Escolha",        "Выберите",
+    "请选择",         "請選擇",
+    "請選擇",         "Seleziona",
+    "Sélectionner",   "Selecciona una opción",
+    "حدد خيارًا",      "Виберіть",
+    "Vælg",           "선택하세요",
+    "Bitte auswählen"};
 static const char* const kV_Settings_Reset_All[] = {
-    "Reset All", "すべてリセット", "Restaurar tudo", "Сбросить все", "重置全部", "重置全部", "全部重設", "Resetta Tutto", "Tout réinitialiser", "Restablecer todo", "إعادة تعيين الكل", "Скинути все", "Nulstil alle", "모두 재설정"};
+    "Reset All",        "すべてリセット",   "Restaurar tudo",
+    "Сбросить все",     "重置全部",         "重置全部",
+    "全部重設",         "Resetta Tutto",    "Tout réinitialiser",
+    "Restablecer todo", "إعادة تعيين الكل", "Скинути все",
+    "Nulstil alle",     "모두 재설정",      "Alle zurücksetzen"};
 static const char* const kV_Settings_no_results[] = {
-    "No matching settings", "一致する設定がありません", "Nenhuma configuração encontrada", "Подходящих настроек нет", "没有匹配的设置", "沒有相符的設定", "沒有相符的設定", "Nessuna impostazione corrispondente", "Aucun paramètre correspondant", "Ningún ajuste coincide", "لا توجد إعدادات مطابقة", "Немає відповідних налаштувань", "Ingen indstillinger passer", "일치하는 설정 없음"};
+    "No matching settings",
+    "一致する設定がありません",
+    "Nenhuma configuração encontrada",
+    "Подходящих настроек нет",
+    "没有匹配的设置",
+    "沒有相符的設定",
+    "沒有相符的設定",
+    "Nessuna impostazione corrispondente",
+    "Aucun paramètre correspondant",
+    "Ningún ajuste coincide",
+    "لا توجد إعدادات مطابقة",
+    "Немає відповідних налаштувань",
+    "Ingen indstillinger passer",
+    "일치하는 설정 없음",
+    "Keine passenden Einstellungen"};
 static const char* const kV_Settings_no_results_description[] = {
-    "Try a different keyword.", "別のキーワードをお試しください。", "Tente outra palavra-chave.", "Попробуйте другое ключевое слово.", "请尝试其他关键词。", "請嘗試其他關鍵字。", "請嘗試其他關鍵字。", "Prova con un'altra parola chiave.", "Essayez un autre mot-clé.", "Prueba con otra palabra.", "جرب كلمة أخرى.", "Спробуйте інше ключове слово.", "Prøv et andet søgeord.", "다른 검색어를 입력해 보십시오."};
+    "Try a different keyword.",
+    "別のキーワードをお試しください。",
+    "Tente outra palavra-chave.",
+    "Попробуйте другое ключевое слово.",
+    "请尝试其他关键词。",
+    "請嘗試其他關鍵字。",
+    "請嘗試其他關鍵字。",
+    "Prova con un'altra parola chiave.",
+    "Essayez un autre mot-clé.",
+    "Prueba con otra palabra.",
+    "جرب كلمة أخرى.",
+    "Спробуйте інше ключове слово.",
+    "Prøv et andet søgeord.",
+    "다른 검색어를 입력해 보십시오.",
+    "Versuche es mit einem anderen Suchbegriff."};
 static const char* const kV_Settings_search_placeholder[] = {
-    "Search...", "検索...", "Buscar…", "Поиск…", "搜索...", "搜索...", "搜尋...", "Ricerca...", "Rechercher…", "Buscar…", "بحث...", "Пошук…", "Søg …", "검색…"};
+    "Search...", "検索...", "Buscar…",    "Поиск…",      "搜索...",
+    "搜索...",   "搜尋...", "Ricerca...", "Rechercher…", "Buscar…",
+    "بحث...",    "Пошук…",  "Søg …",      "검색…",       "Suchen …"};
 static const char* const kV_SignatureHelp_Next[] = {
-    "Next signature", nullptr, nullptr, nullptr, "下一个签名", "下一個簽名", "下一個簽名", nullptr, nullptr, nullptr, "التوقيع التالي", "Наступна сигнатура", nullptr, nullptr};
-static const char* const kV_SignatureHelp_Previous[] = {
-    "Previous signature", nullptr, nullptr, nullptr, "上一个签名", "上一個簽名", "上一個簽名", nullptr, nullptr, nullptr, "التوقيع السابق", "Попередня сигнатура", nullptr, nullptr};
+    "Next signature", nullptr,      nullptr,           nullptr,
+    "下一个签名",     "下一個簽名", "下一個簽名",      nullptr,
+    nullptr,          nullptr,      "التوقيع التالي",  "Наступна сигнатура",
+    nullptr,          nullptr,      "Nächste Signatur"};
+static const char* const kV_SignatureHelp_Previous[] = {"Previous signature",
+                                                        nullptr,
+                                                        nullptr,
+                                                        nullptr,
+                                                        "上一个签名",
+                                                        "上一個簽名",
+                                                        "上一個簽名",
+                                                        nullptr,
+                                                        nullptr,
+                                                        nullptr,
+                                                        "التوقيع السابق",
+                                                        "Попередня сигнатура",
+                                                        nullptr,
+                                                        nullptr,
+                                                        "Vorherige Signatur"};
 static const char* const kV_Speech_Start[] = {
-    "Dictate", "音声入力", "Ditar", "Диктовать", "语音输入", "語音輸入", "語音輸入", nullptr, "Dicter", "Dictar", "بدء الإملاء", "Диктувати", "Indtal", "받아쓰기"};
+    "Dictate",     "音声入力",  "Ditar",  "Диктовать", "语音输入",
+    "語音輸入",    "語音輸入",  nullptr,  "Dicter",    "Dictar",
+    "بدء الإملاء", "Диктувати", "Indtal", "받아쓰기",  "Spracheingabe starten"};
 static const char* const kV_Speech_Stop[] = {
-    "Stop dictation", "音声入力を停止", "Parar o ditado", "Остановить диктовку", "停止语音输入", "停止語音輸入", "停止語音輸入", nullptr, "Arrêter la dictée", "Detener dictado", "إيقاف الإملاء", "Зупинити диктування", "Stop indtaling", "받아쓰기 중지"};
+    "Stop dictation",      "音声入力を停止", "Parar o ditado",
+    "Остановить диктовку", "停止语音输入",   "停止語音輸入",
+    "停止語音輸入",        nullptr,          "Arrêter la dictée",
+    "Detener dictado",     "إيقاف الإملاء",  "Зупинити диктування",
+    "Stop indtaling",      "받아쓰기 중지",  "Spracheingabe beenden"};
 static const char* const kV_Speech_Unavailable[] = {
-    "Dictation unavailable", "音声入力は利用できません", "Ditado indisponível", "Диктовка недоступна", "语音输入不可用", "語音輸入不可用", "語音輸入不可用", nullptr, "Dictée indisponible", "Dictado no disponible", "الإملاء غير متاح", "Диктування недоступне", "Indtaling er ikke tilgængelig", "받아쓰기를 사용할 수 없습니다."};
+    "Dictation unavailable",
+    "音声入力は利用できません",
+    "Ditado indisponível",
+    "Диктовка недоступна",
+    "语音输入不可用",
+    "語音輸入不可用",
+    "語音輸入不可用",
+    nullptr,
+    "Dictée indisponible",
+    "Dictado no disponible",
+    "الإملاء غير متاح",
+    "Диктування недоступне",
+    "Indtaling er ikke tilgængelig",
+    "받아쓰기를 사용할 수 없습니다.",
+    "Spracheingabe nicht verfügbar"};
 static const char* const kV_Table_SortBy[] = {
-    "Sort by %{column}", "%{column} で並べ替え", "Ordenar por %{column}", "Сортировать по: %{column}", "按 %{column} 排序", "按 %{column} 排序", "依 %{column} 排序", nullptr, "Trier par %{column}", "Ordenar por %{column}", "الفرز حسب %{column}", "Сортувати за: %{column}", "Sortér efter %{column}", "%{column} 기준으로 정렬"};
+    "Sort by %{column}",       "%{column} で並べ替え",
+    "Ordenar por %{column}",   "Сортировать по: %{column}",
+    "按 %{column} 排序",       "按 %{column} 排序",
+    "依 %{column} 排序",       nullptr,
+    "Trier par %{column}",     "Ordenar por %{column}",
+    "الفرز حسب %{column}",     "Сортувати за: %{column}",
+    "Sortér efter %{column}",  "%{column} 기준으로 정렬",
+    "Nach %{column} sortieren"};
 static const char* const kV_Table_SortPriority[] = {
-    "Sort by %{column}, priority %{priority}", nullptr, "Ordenar por %{column}, prioridade %{priority}", nullptr, "按 %{column} 排序，优先级 %{priority}", "按 %{column} 排序，優先級 %{priority}", "依 %{column} 排序，優先順序 %{priority}", nullptr, "Trier par %{column}, priorité %{priority}", "Ordenar por %{column}, prioridad %{priority}", "الفرز حسب %{column}، الأولوية %{priority}", "Сортувати за: %{column}, пріоритет %{priority}", "Sortér efter %{column}, prioritet %{priority}", "%{column} 기준으로 정렬, 우선순위 %{priority}"};
+    "Sort by %{column}, priority %{priority}",
+    nullptr,
+    "Ordenar por %{column}, prioridade %{priority}",
+    nullptr,
+    "按 %{column} 排序，优先级 %{priority}",
+    "按 %{column} 排序，優先級 %{priority}",
+    "依 %{column} 排序，優先順序 %{priority}",
+    nullptr,
+    "Trier par %{column}, priorité %{priority}",
+    "Ordenar por %{column}, prioridad %{priority}",
+    "الفرز حسب %{column}، الأولوية %{priority}",
+    "Сортувати за: %{column}, пріоритет %{priority}",
+    "Sortér efter %{column}, prioritet %{priority}",
+    "%{column} 기준으로 정렬, 우선순위 %{priority}",
+    "Nach %{column} sortieren, Priorität %{priority}"};
 static const char* const kV_TitleBar_close[] = {
-    "Close", "閉じる", "Fechar", "Закрыть", "关闭", "關閉", "關閉", nullptr, "Fermer", "Cerrar", "إغلاق", "Закрити", "Luk", "닫기"};
+    "Close", "閉じる",  "Fechar", "Закрыть", "关闭",
+    "關閉",  "關閉",    nullptr,  "Fermer",  "Cerrar",
+    "إغلاق", "Закрити", "Luk",    "닫기",    "Schließen"};
 static const char* const kV_TitleBar_maximize[] = {
-    "Maximize", "最大化", "Maximizar", "Развернуть", "最大化", "最大化", "最大化", nullptr, "Agrandir", "Maximizar", "تكبير", "Розгорнути", "Maksimer", "최대화"};
+    "Maximize", "最大化",     "Maximizar", "Развернуть", "最大化",
+    "最大化",   "最大化",     nullptr,     "Agrandir",   "Maximizar",
+    "تكبير",    "Розгорнути", "Maksimer",  "최대화",     "Maximieren"};
 static const char* const kV_TitleBar_minimize[] = {
-    "Minimize", "最小化", "Minimizar", "Свернуть", "最小化", "最小化", "最小化", nullptr, "Réduire", "Minimizar", "تصغير", "Згорнути", "Minimer", "최소화"};
-static const char* const kV_TitleBar_restore[] = {
-    "Restore", "元に戻す", "Restaurar", "Восстановить", "还原", "還原", "還原", nullptr, "Restaurer", "Restaurar", "استعادة", "Відновити", "Gendan", "이전 크기로 복원"};
-static const char* const kV_date_picker_date[] = {
-    "%{month} %{day}, %{year}", nullptr, nullptr, nullptr, "%{year}年%{month}月%{day}日", "%{year}年%{month}月%{day}日", nullptr, nullptr, "%{day} %{month} %{year}", nullptr, nullptr, nullptr, nullptr, nullptr};
-static const char* const kV_date_picker_range[] = {
-    "%{start} to %{end}", nullptr, nullptr, nullptr, "%{start}至%{end}", "%{start}至%{end}", nullptr, nullptr, "Du %{start} au %{end}", nullptr, nullptr, nullptr, nullptr, nullptr};
+    "Minimize", "最小化",   "Minimizar", "Свернуть", "最小化",
+    "最小化",   "最小化",   nullptr,     "Réduire",  "Minimizar",
+    "تصغير",    "Згорнути", "Minimer",   "최소화",   "Minimieren"};
+static const char* const kV_TitleBar_restore[] = {"Restore",
+                                                  "元に戻す",
+                                                  "Restaurar",
+                                                  "Восстановить",
+                                                  "还原",
+                                                  "還原",
+                                                  "還原",
+                                                  nullptr,
+                                                  "Restaurer",
+                                                  "Restaurar",
+                                                  "استعادة",
+                                                  "Відновити",
+                                                  "Gendan",
+                                                  "이전 크기로 복원",
+                                                  "Wiederherstellen"};
+static const char* const kV_date_picker_date[] = {"%{month} %{day}, %{year}",
+                                                  nullptr,
+                                                  nullptr,
+                                                  nullptr,
+                                                  "%{year}年%{month}月%{day}日",
+                                                  "%{year}年%{month}月%{day}日",
+                                                  nullptr,
+                                                  nullptr,
+                                                  "%{day} %{month} %{year}",
+                                                  nullptr,
+                                                  nullptr,
+                                                  nullptr,
+                                                  nullptr,
+                                                  nullptr,
+                                                  nullptr};
+static const char* const kV_date_picker_range[] = {"%{start} to %{end}",
+                                                   nullptr,
+                                                   nullptr,
+                                                   nullptr,
+                                                   "%{start}至%{end}",
+                                                   "%{start}至%{end}",
+                                                   nullptr,
+                                                   nullptr,
+                                                   "Du %{start} au %{end}",
+                                                   nullptr,
+                                                   nullptr,
+                                                   nullptr,
+                                                   nullptr,
+                                                   nullptr,
+                                                   nullptr};
 static const char* const kV_date_picker_same_month[] = {
-    "%{month} %{start} to %{end}, %{year}", nullptr, nullptr, nullptr, "%{year}年%{month}月%{start}日至%{end}日", "%{year}年%{month}月%{start}日至%{end}日", nullptr, nullptr, "Du %{start} au %{end} %{month} %{year}", nullptr, nullptr, nullptr, nullptr, nullptr};
+    "%{month} %{start} to %{end}, %{year}",
+    nullptr,
+    nullptr,
+    nullptr,
+    "%{year}年%{month}月%{start}日至%{end}日",
+    "%{year}年%{month}月%{start}日至%{end}日",
+    nullptr,
+    nullptr,
+    "Du %{start} au %{end} %{month} %{year}",
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr};
 
 extern const LocaleRow kLocaleRows[] = {
     {"Attachment.Remove", kV_Attachment_Remove},
@@ -140399,9 +147345,13 @@ void init() {
         {"escape", action::Cancel(), context},
         {"left", action::SelectLeft(), context},
         {"right", action::SelectRight(), context},
+        {"down", action::SelectDown(), context},
+        {"up", action::SelectUp(), context},
+        {"enter", action::Confirm(), context},
     };
     KeymapBind(bindings, (int)(sizeof(bindings) / sizeof(bindings[0])));
 }
+
 }
 
 Entity<PopupMenuState> PopupMenuStateFor(Ctx* cx, Str id) {
@@ -140630,6 +147580,10 @@ PopupMenu* PopupMenu::SetOpensOnCheckedItem(bool v) {
     opensOnCheckedItem = v;
     return this;
 }
+PopupMenu* PopupMenu::SetPicker() {
+    isPicker = true;
+    return this;
+}
 PopupMenu* PopupMenu::CheckSide(Side s) {
     checkSide = s;
     return this;
@@ -140839,12 +147793,12 @@ static void PopupMenuNoteRebuiltItems(PopupMenuState* s,
 
 static void PopupMenuHighlightChecked(PopupMenuState* s,
                                       const ArenaVec<MenuItem>& items,
-                                      bool opensOnCheckedItem) {
+                                      bool opensOnCheckedItem, bool isPicker) {
     if (!s || !s->highlightsCheckedItem) {
         return;
     }
     s->highlightsCheckedItem = false;
-    if (!opensOnCheckedItem || s->selected >= 0) {
+    if (!opensOnCheckedItem || !isPicker || s->selected >= 0) {
         return;
     }
     for (int i = 0; i < len(items); i++) {
@@ -141095,7 +148049,10 @@ El* PopupMenu::IntoEl() {
     for (int ri = 0; ri < nItems; ri++) {
         const MenuItem& it = items[ri];
         PopupMenuRow row;
-        if ((it.kind == MenuItemKind::Item || it.submenu) && !it.element) {
+
+        if (it.element) {
+            row.label = it.accessibilityLabel;
+        } else if (it.kind == MenuItemKind::Item || it.submenu) {
             row.label = it.label;
         }
         row.clickable = MenuItemClickable(it) && shown[ri];
@@ -141141,7 +148098,9 @@ El* PopupMenu::IntoEl() {
         }
     }
     PopupMenuNoteRebuiltItems(s, items);
-    if (!filtering) PopupMenuHighlightChecked(s, items, opensOnCheckedItem);
+    if (!filtering) {
+        PopupMenuHighlightChecked(s, items, opensOnCheckedItem, isPicker);
+    }
     int selected = s ? s->selected : -1;
 
     El* rows = Div(a)
@@ -141236,6 +148195,7 @@ El* PopupMenu::IntoEl() {
                 ->AriaPositionInSet(++position)
                 ->AriaSizeOfSet(setSize)
                 ->AriaSelected(lit)
+                ->AriaActiveDescendant(lit)
                 ->AriaDisabled(it.disabled)
                 ->AriaToggled((it.checked || it.checkable)
                                   ? (it.checked ? AccessibilityToggled::True
@@ -141255,12 +148215,13 @@ El* PopupMenu::IntoEl() {
         } else if (danger) {
             fg = th.danger;
         }
-        El* left =
-            Div(a)->FlexRowDir(cx->app)->Flex1()->Gap(gap)->ItemsCenter();
+        El* left = Div(a)
+                       ->FlexRowDir(cx->app)
+                       ->Flex1()
+                       ->MinW(0)
+                       ->Gap(gap)
+                       ->ItemsCenter();
         bool truncateLabel = it.kind == MenuItemKind::Item || it.submenu;
-        if (truncateLabel) {
-            left->MinW(0);
-        }
         if (leftGutter) {
             if (PopupMenuHasIcon(it)) {
                 Rgba iconFg = !danger && it.hasIconColor ? it.iconColor : fg;
@@ -141373,6 +148334,9 @@ El* PopupMenu::IntoEl() {
             if (!opensOnCheckedItem) {
                 it.submenu->opensOnCheckedItem = false;
             }
+            if (isPicker) {
+                it.submenu->SetPicker();
+            }
             PopupMenuState* subState = it.submenu->state.Get(cx);
             if (subState && s) {
                 subState->parent = state;
@@ -141454,6 +148418,9 @@ El* DropdownMenu::IntoEl() {
     IdScope scope(cx, id);
     El* wrap = Div(a)->Id(id)->FlexCol();
     PopupMenuState* st = menu ? menu->state.Get(cx) : nullptr;
+    if (menu) {
+        menu->SetPicker();
+    }
     if (st && !st->triggerFocus.IsValid()) {
         st->triggerFocus = FocusHandleNew(cx);
     }
@@ -141807,24 +148774,218 @@ int AppMenuBarPrevIndex(int selected, int count) {
     return selected == 0 ? count - 1 : selected - 1;
 }
 
+static bool AppMenuBarIsActive(const AppMenuBarState* s) {
+    return s && (s->keyboard || s->selected >= 0);
+}
+
+static void AppMenuBarRememberFocus(AppMenuBarState* s, Ctx* cx) {
+    if (!s || s->previousFocus.IsValid() || !cx || !cx->win) {
+        return;
+    }
+    FocusHandle focused = WindowFocused(cx->win);
+    if (focused.IsValid() && focused.id != s->focus.id) {
+        s->previousFocus = focused;
+    }
+}
+
 void AppMenuBarSelect(AppMenuBarState* s, Ctx* cx, int ix) {
     if (!s) {
         return;
     }
-    int previous = s->selected;
-    if (previous < 0 && ix >= 0) {
-        s->previousFocus = WindowFocused(cx->win);
-        if (s->focus.IsValid()) {
+    if (ix >= 0) {
+        AppMenuBarRememberFocus(s, cx);
+        s->cursor = ix;
+        if (s->focus.IsValid() && cx && cx->win) {
             FocusHandleFocus(cx->win, s->focus);
         }
-    } else if (previous >= 0 && ix < 0) {
-        if (s->previousFocus.IsValid()) {
+    } else {
+        if (s->previousFocus.IsValid() && cx && cx->win) {
             FocusHandleRestore(cx->win, s->previousFocus);
+        } else if (AppMenuBarIsActive(s) && cx && cx->win &&
+                   FocusHandleContainsFocused(cx->win, s->focus)) {
+
+            WindowSetFocusId(cx->win, 0);
         }
         s->previousFocus = {};
+        s->keyboard = false;
+        s->cursor = -1;
     }
     s->selected = ix;
+
+    if (ix < 0) {
+        s->reloadPending = false;
+    }
     Notify(cx);
+}
+
+AppMenuBarState::~AppMenuBarState() {
+    if (held) {
+        ArenaDelete(held);
+        held = nullptr;
+    }
+    heldItems = {};
+    VecReset(titleFocus);
+}
+
+static Str HoldStr(Arena* a, Str s) {
+    return s.s ? StrDup(a, s) : Str{};
+}
+
+static const char* HoldCStr(Arena* a, const char* s) {
+    return s ? StrDup(a, Str(s)).s : nullptr;
+}
+
+static bool SameCStr(const char* a, const char* b) {
+    if (a == b) {
+        return true;
+    }
+    if (!a || !b) {
+        return false;
+    }
+    return StrEq(Str(a), Str(b));
+}
+
+static PopupMenu* CopyPopupMenu(Arena* a, Ctx* cx, const PopupMenu* src);
+
+static MenuItem CopyMenuItem(Arena* a, Ctx* cx, const MenuItem& src) {
+    MenuItem it = src;
+    it.label = HoldStr(a, src.label);
+    it.iconPath = HoldStr(a, src.iconPath);
+    it.iconSvg = HoldStr(a, src.iconSvg);
+    it.kbd = HoldStr(a, src.kbd);
+    it.href = HoldStr(a, src.href);
+    it.accessibilityLabel = HoldStr(a, src.accessibilityLabel);
+    it.submenu = src.submenu ? CopyPopupMenu(a, cx, src.submenu) : nullptr;
+    return it;
+}
+
+static PopupMenu* CopyPopupMenu(Arena* a, Ctx* cx, const PopupMenu* src) {
+    if (!src) {
+        return nullptr;
+    }
+    PopupMenu* m = ArenaNew<PopupMenu>(a);
+    *m = *src;
+    m->a = a;
+    m->cx = cx;
+    m->id = HoldStr(a, src->id);
+    m->accessibilityLabel = HoldStr(a, src->accessibilityLabel);
+    m->accessibilityId = HoldStr(a, src->accessibilityId);
+    m->actionContext = HoldCStr(a, src->actionContext);
+    m->filter = HoldStr(a, src->filter);
+    m->items = {};
+    for (int i = 0; i < len(src->items); i++) {
+        m->items.Append(a, CopyMenuItem(a, cx, src->items[i]));
+    }
+    return m;
+}
+
+static bool MenuItemSame(const MenuItem& a, const MenuItem& b);
+
+static bool PopupMenuSame(const PopupMenu* a, const PopupMenu* b) {
+    if (a == b) {
+        return true;
+    }
+    if (!a || !b) {
+        return false;
+    }
+    if (!StrEq(a->id, b->id) || len(a->items) != len(b->items) ||
+        a->scrollable != b->scrollable ||
+        a->opensOnCheckedItem != b->opensOnCheckedItem ||
+        a->isPicker != b->isPicker || a->filterable != b->filterable ||
+        a->typeSelects != b->typeSelects || a->minW != b->minW ||
+        a->maxH != b->maxH || a->maxW != b->maxW || a->size != b->size ||
+        a->checkSide != b->checkSide ||
+        a->externalLinkIcon != b->externalLinkIcon ||
+        !SameCStr(a->actionContext, b->actionContext) ||
+        !StrEq(a->accessibilityLabel, b->accessibilityLabel) ||
+        !StrEq(a->filter, b->filter)) {
+        return false;
+    }
+    for (int i = 0; i < len(a->items); i++) {
+        if (!MenuItemSame(a->items[i], b->items[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool MenuItemSame(const MenuItem& a, const MenuItem& b) {
+    return a.kind == b.kind && StrEq(a.label, b.label) && a.icon == b.icon &&
+           StrEq(a.iconPath, b.iconPath) && StrEq(a.iconSvg, b.iconSvg) &&
+           a.iconSize == b.iconSize && a.hasIconSize == b.hasIconSize &&
+           a.iconColor.r == b.iconColor.r && a.iconColor.g == b.iconColor.g &&
+           a.iconColor.b == b.iconColor.b && a.iconColor.a == b.iconColor.a &&
+           a.hasIconColor == b.hasIconColor && StrEq(a.kbd, b.kbd) &&
+           a.action == b.action && a.actionArg == b.actionArg &&
+           a.checked == b.checked && a.checkable == b.checkable &&
+           a.disabled == b.disabled && a.danger == b.danger &&
+           a.isLink == b.isLink && StrEq(a.href, b.href) &&
+           StrEq(a.accessibilityLabel, b.accessibilityLabel) &&
+           PopupMenuSame(a.submenu, b.submenu);
+}
+
+static bool AppMenuBarItemsSame(const ArenaVec<AppMenuBarItem>& a,
+                                const ArenaVec<AppMenuBarItem>& b) {
+    if (len(a) != len(b)) {
+        return false;
+    }
+    for (int i = 0; i < len(a); i++) {
+        if (!StrEq(a[i].title, b[i].title) ||
+            !PopupMenuSame(a[i].menu, b[i].menu)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void AppMenuBarHold(AppMenuBarState* s, Ctx* cx,
+                           const ArenaVec<AppMenuBarItem>& items) {
+    if (s->held) {
+        ArenaDelete(s->held);
+    }
+    s->held = ArenaNew();
+    s->heldItems = {};
+    for (int i = 0; i < len(items); i++) {
+        AppMenuBarItem item;
+        item.title = HoldStr(s->held, items[i].title);
+        item.menu = CopyPopupMenu(s->held, cx, items[i].menu);
+        s->heldItems.Append(s->held, item);
+    }
+}
+
+static void AppMenuBarReplayHeld(AppMenuBarState* s, Ctx* cx,
+                                 ArenaVec<AppMenuBarItem>* out) {
+    *out = {};
+    if (!s->held) {
+        return;
+    }
+    for (int i = 0; i < len(s->heldItems); i++) {
+        AppMenuBarItem item;
+        item.title = HoldStr(cx->a, s->heldItems[i].title);
+        item.menu = CopyPopupMenu(cx->a, cx, s->heldItems[i].menu);
+        out->Append(cx->a, item);
+    }
+}
+
+static bool AppMenuBarApplyReload(AppMenuBarState* s, Ctx* cx,
+                                  const ArenaVec<AppMenuBarItem>& items) {
+    if (!AppMenuBarIsActive(s)) {
+        AppMenuBarHold(s, cx, items);
+        s->reloadPending = false;
+        return false;
+    }
+    if (!s->held) {
+        AppMenuBarHold(s, cx, items);
+        return false;
+    }
+    if (!AppMenuBarItemsSame(s->heldItems, items)) {
+        s->reloadPending = true;
+    }
+    if (s->reloadPending) {
+        return true;
+    }
+    AppMenuBarHold(s, cx, items);
+    return false;
 }
 
 void AppMenuBarState::OnScroll(AppMenuBarState* self, Ctx* cx,
@@ -141847,22 +149008,216 @@ void AppMenuBarState::OnMenuHover(AppMenuBarState* self, Ctx* cx,
     AppMenuBarSelect(self, cx, (int)ix);
 }
 
+static int AppMenuBarCursor(AppMenuBarState* s, Ctx* cx) {
+    if (!s || s->cursor < 0 || !cx || !cx->win ||
+        !FocusHandleIsFocused(cx->win, s->focus)) {
+        return -1;
+    }
+    return s->cursor;
+}
+
+static void AppMenuBarMoveTo(AppMenuBarState* s, Ctx* cx, int ix) {
+    if (s->selected >= 0) {
+        AppMenuBarSelect(s, cx, ix);
+    } else {
+        s->cursor = ix;
+        Notify(cx);
+    }
+}
+
 void AppMenuBarState::OnAction(AppMenuBarState* self, Ctx* cx,
                                const ActionEvent* ev) {
-    if (!self || self->selected < 0) {
+    if (!self) {
         const_cast<ActionEvent*>(ev)->propagate = true;
         return;
     }
+    int at = self->selected >= 0 ? self->selected : AppMenuBarCursor(self, cx);
     if (ev->action == action::Cancel()) {
+        if (!AppMenuBarIsActive(self)) {
+            const_cast<ActionEvent*>(ev)->propagate = true;
+            return;
+        }
         AppMenuBarSelect(self, cx, -1);
     } else if (ev->action == action::SelectLeft()) {
-        AppMenuBarSelect(self, cx,
-                         AppMenuBarPrevIndex(self->selected, self->count));
+        if (at < 0) {
+            const_cast<ActionEvent*>(ev)->propagate = true;
+            return;
+        }
+        AppMenuBarMoveTo(self, cx, AppMenuBarPrevIndex(at, self->count));
     } else if (ev->action == action::SelectRight()) {
-        AppMenuBarSelect(self, cx,
-                         AppMenuBarNextIndex(self->selected, self->count));
+        if (at < 0) {
+            const_cast<ActionEvent*>(ev)->propagate = true;
+            return;
+        }
+        AppMenuBarMoveTo(self, cx, AppMenuBarNextIndex(at, self->count));
+    } else if (ev->action == action::SelectDown() ||
+               ev->action == action::SelectUp() ||
+               ev->action == action::Confirm()) {
+        int cursor = AppMenuBarCursor(self, cx);
+        if (cursor < 0) {
+
+            const_cast<ActionEvent*>(ev)->propagate = true;
+            return;
+        }
+        AppMenuBarSelect(self, cx, cursor);
     } else {
         const_cast<ActionEvent*>(ev)->propagate = true;
+    }
+}
+
+void AppMenuBarState::OnBlur(AppMenuBarState* self, Ctx* cx,
+                             const FocusHandle*) {
+    if (!self || !cx || !cx->win) {
+        return;
+    }
+
+    if (FocusHandleContainsFocused(cx->win, self->focus)) {
+        return;
+    }
+    if (!cx->win->active) {
+
+        AppMenuBarSelect(self, cx, -1);
+        return;
+    }
+    self->selected = -1;
+    self->previousFocus = {};
+    self->keyboard = false;
+    self->cursor = -1;
+    self->openedMenu = {};
+    if (self->reloadPending) {
+        self->reloadPending = false;
+    }
+    Notify(cx);
+}
+
+static bool AppMenuBarTakesKeys() {
+    double now = 0;
+    if (TestPlatformNow(&now)) {
+        return true;
+    }
+    return PlatAppMenuBarTakesKeys();
+}
+
+static bool FocusInPopupMenu(Window* win) {
+    if (!win || !win->focusId) {
+        return false;
+    }
+    int ix = -1;
+    for (int i = 0; i < len(win->focusEls); i++) {
+        if (win->focusEls[i].id == win->focusId) {
+            ix = win->focusEls[i].dispatchIx;
+            break;
+        }
+    }
+    if (ix < 0) {
+        return false;
+    }
+    uint32_t popup = KeyContextOf(PopupMenuContext());
+    for (int i = ix - 1; i >= 0; i--) {
+        if (win->dispatch[i].subtreeEnd > ix && win->dispatch[i]
+                                                        .context == popup) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool AppMenuBarToggleKeyboard(AppMenuBarState* s, Window* win,
+                                     EntityId bar) {
+    if (!s || !win || !win->app || s->count <= 0) {
+        return false;
+    }
+    Ctx cx = {};
+    cx.app = win->app;
+    cx.win = win;
+    cx.self = bar;
+    if (AppMenuBarIsActive(s)) {
+        AppMenuBarSelect(s, &cx, -1);
+        return true;
+    }
+    AppMenuBarRememberFocus(s, &cx);
+    s->keyboard = true;
+    s->cursor = 0;
+    if (s->focus.IsValid()) {
+        FocusHandleFocus(win, s->focus);
+    }
+    Notify(&cx);
+    return true;
+}
+
+static bool AppMenuBarHasModal(Window* win) {
+    WindowLayers* layers = WindowLayersOf(win);
+    if (!layers) {
+        return false;
+    }
+    if (layers->hasSheet) {
+        return true;
+    }
+    for (int i = 0; i < len(layers->dialogs); i++) {
+        if (!layers->dialogs[i].closing) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void AppMenuBarOnKeystroke(Window* win, KeystrokeEvent* ev) {
+    if (!win || !ev || !win->app || !AppMenuBarTakesKeys()) {
+        return;
+    }
+    Entity<AppMenuBarState> bar = {};
+    bar.id = win->appMenuBar;
+    AppMenuBarState* s = bar.Get(win->app);
+    if (!s || !s->focus.IsValid()) {
+        return;
+    }
+
+    if (!WindowIsActionAvailableIn(win, action::Cancel(), s->focus)) {
+        return;
+    }
+    bool altUsed = s->altUsed || win->altUsed;
+    s->altUsed = false;
+    win->altUsed = false;
+    if (ev->action || AppMenuBarHasModal(win)) {
+        return;
+    }
+    if (FocusInPopupMenu(win) && !AppMenuBarIsActive(s)) {
+        return;
+    }
+    const Modifiers& m = ev->modifiers;
+    bool bare = !(m.control || m.alt || m.shift || m.platform);
+    if (!bare) {
+        return;
+    }
+    if ((ev->key == KeyAlt && !altUsed) || ev->key == KeyF1 + 9) {
+        bool acted = AppMenuBarToggleKeyboard(s, win, bar.id);
+        if (acted && ev->key == KeyF1 + 9) {
+            ev->propagate = false;
+        }
+    }
+}
+
+static bool AppMenuActionHandled(Ctx* cx, uint32_t action,
+                                 FocusHandle context) {
+    if (!context.IsValid()) {
+        return true;
+    }
+    return cx && cx->win && WindowIsActionAvailableIn(cx->win, action, context);
+}
+
+static void AppMenuDisableUnhandled(PopupMenu* menu, Ctx* cx,
+                                    FocusHandle context) {
+    if (!menu) {
+        return;
+    }
+    for (int i = 0; i < len(menu->items); i++) {
+        MenuItem& it = menu->items[i];
+        if (it.action && !AppMenuActionHandled(cx, it.action, context)) {
+            it.disabled = true;
+        }
+        if (it.submenu) {
+            AppMenuDisableUnhandled(it.submenu, cx, context);
+        }
     }
 }
 
@@ -141912,12 +149267,31 @@ El* AppMenuBar::IntoEl() {
     const Theme& th = ThemeNow(cx->app);
     AppMenuBarState* s = state.Get(cx);
     app_menu_bar::init();
+    if (cx->app) {
+        AppObserveKeystrokes(cx->app, &AppMenuBarOnKeystroke);
+    }
     if (s && !s->focus.IsValid()) {
         s->focus = FocusHandleNew(cx);
     }
+    if (s && cx->win) {
+        cx->win->appMenuBar = state.id;
+        if (!s->blurSub.IsValid() && s->focus.IsValid()) {
+            s->blurSub = WindowOnBlur(
+                cx->win, s->focus, ListenTo(state, &AppMenuBarState::OnBlur));
+        }
+        if (!cx->win->active && AppMenuBarIsActive(s)) {
+            AppMenuBarSelect(s, cx, -1);
+        }
+    }
+    ArenaVec<AppMenuBarItem> heldShown;
+    const ArenaVec<AppMenuBarItem>* shown = &items;
     if (s) {
-        s->count = len(items);
-        SyncAppMenuBarPopup(s, cx, items);
+        if (AppMenuBarApplyReload(s, cx, items)) {
+            AppMenuBarReplayHeld(s, cx, &heldShown);
+            shown = &heldShown;
+        }
+        s->count = len(*shown);
+        SyncAppMenuBarPopup(s, cx, *shown);
     }
 
     IdScope scope(cx, id);
@@ -141942,21 +149316,35 @@ El* AppMenuBar::IntoEl() {
     }
     if (s) {
         Listener actionListener = ListenTo(state, &AppMenuBarState::OnAction);
+
         bar->KeyContext(AppMenuBarContext())
             ->TrackFocus(s->focus)
+            ->TabStop(false)
             ->OnAction(action::Cancel(), actionListener)
             ->OnAction(action::SelectLeft(), actionListener)
-            ->OnAction(action::SelectRight(), actionListener);
+            ->OnAction(action::SelectRight(), actionListener)
+            ->OnAction(action::SelectDown(), actionListener)
+            ->OnAction(action::SelectUp(), actionListener)
+            ->OnAction(action::Confirm(), actionListener);
     }
     Listener click = ListenTo(state, &AppMenuBarState::OnMenuClick, 0);
     Listener hover = ListenTo(state, &AppMenuBarState::OnMenuHover, 0);
-    for (int i = 0; i < len(items); i++) {
+    for (int i = 0; i < len(*shown); i++) {
 
         bool isOpen = s && s->selected == i;
+        bool onCursor = s && s->keyboard && s->cursor == i &&
+                        FocusHandleIsFocused(cx->win, s->focus);
+        if (s) {
+            while (len(s->titleFocus) <= i) {
+                FocusHandle h = FocusHandleNew(cx);
+                VecAppend(s->titleFocus, h);
+            }
+        }
         El* wrap = Div(a)->FlexCol();
         El* item = Div(a)
                        ->Role(AccessibilityRole::MenuItem)
-                       ->AriaLabel(items[i].title)
+                       ->AriaLabel((*shown)[i].title)
+                       ->AriaExpanded(isOpen)
                        ->AriaSelected(isOpen)
                        ->FlexRowDir(cx->app)
 
@@ -141965,21 +149353,30 @@ El* AppMenuBar::IntoEl() {
                        ->ItemsCenter()
                        ->Radius(th.radius)
                        ->HoverBg(th.tokens.secondary);
-        if (isOpen) {
+        if (s) {
+            item->TrackFocus(s->titleFocus[i])->TabIndex(0);
+        }
+        if (onCursor && !isOpen) {
+            item->AriaActiveDescendant();
+        }
+        if (isOpen || onCursor) {
             item->Bg(th.tokens.secondary);
         }
-        item->Child(TextEl(a, items[i].title)->Font(14)->Fg(th.foreground));
+        item->Child(TextEl(a, (*shown)[i].title)->Font(14)->Fg(th.foreground));
         BindClick(item, StrDup(a, fmt("%d", i)), ListenerArg(click, i));
         item->OnHover(ListenerArg(hover, i));
         wrap->Child(item);
-        if (isOpen && items[i].menu) {
+        if (isOpen && (*shown)[i].menu) {
 
-            PopupMenu* menu = items[i].menu;
+            PopupMenu* menu = (*shown)[i].menu;
 
             menu->SetOpensOnCheckedItem(false);
+
+            AppMenuDisableUnhandled(menu, cx,
+                                    s ? s->previousFocus : FocusHandle{});
             El* popup = menu->IntoEl();
             if (!menu->accessibilityLabel.s) {
-                popup->AriaLabel(items[i].title);
+                popup->AriaLabel((*shown)[i].title);
             }
             popup->AnchorBelow(2)->Left(0)->Deferred();
             popup->style.anchorMargin = kMenuWindowMargin;
@@ -143352,6 +150749,16 @@ Notification& Notification::Autohide(bool value) {
     autohide = value;
     return *this;
 }
+Notification& Notification::Timeout(int ms) {
+    autohide = true;
+    timeoutMs = ms;
+    return *this;
+}
+Notification& Notification::Timeout() {
+    autohide = false;
+    timeoutMs = kNotificationTimeoutMs;
+    return *this;
+}
 Notification& Notification::Closable(bool value) {
     closable = value;
     return *this;
@@ -143376,6 +150783,12 @@ Notification& Notification::OnClose(Listener value) {
 Notification& Notification::Refine(const Style& value, uint32_t fields) {
     style = value;
     styleSet = fields;
+    return *this;
+}
+Notification& Notification::Shadow(const BoxShadow* values, int count) {
+    style.shadows = values;
+    style.shadowCount = count > 0 ? count : 0;
+    styleSet |= StyleFieldShadow;
     return *this;
 }
 
@@ -143823,7 +151236,7 @@ int NotificationPush(NotificationListState* s, Ctx* cx, Notification item,
         return item.id;
     }
     if (timeoutMs < 0) {
-        timeoutMs = item.autohide ? 5000 : 0;
+        timeoutMs = item.autohide ? item.timeoutMs : 0;
     }
     if (!ToastPush(&s->stack, item.id, timeoutMs)) {
         NotificationFreeOwned(&s->items[len(s->items) - 1]);
@@ -144241,6 +151654,33 @@ El* NotificationList::IntoEl() {
                 transitionY = (bottom ? 1.f : -1.f) * 96.f * delta;
             }
 
+            const BoxShadow* shadowSrc = nullptr;
+            int shadowN = 0;
+            BoxShadow toastShadow[2];
+            if (item.styleSet & StyleFieldShadow) {
+                shadowSrc = item.style.shadows;
+                shadowN = item.style.shadowCount;
+            } else {
+                ToastShadow(toastShadow);
+                shadowSrc = toastShadow;
+                shadowN = 2;
+            }
+            BoxShadow* shadow = nullptr;
+            if (shadowN > 0 && shadowSrc) {
+                shadow = (BoxShadow*)Alloc(a, shadowN * (int)sizeof(BoxShadow));
+                if (shadow) {
+                    memcpy(shadow, shadowSrc,
+                           (size_t)shadowN * sizeof(BoxShadow));
+                    float shadowFade = transitionOpacity * transitionOpacity *
+                                       transitionOpacity;
+                    FadedShadow(shadow, shadowN, shadowFade);
+                } else {
+                    shadowN = 0;
+                }
+            } else {
+                shadowN = 0;
+            }
+
             Listener close = ListenTo(
                 state, &NotificationListState::OnCloseClick, (int64_t)item.id);
             Listener click = ListenTo(
@@ -144259,6 +151699,7 @@ El* NotificationList::IntoEl() {
                            ->Bg(th.tokens.popover)
                            ->Radius(th.radiusLg)
                            ->Refine(item.style, item.styleSet)
+                           ->Shadows(shadow, shadowN)
                            ->OnClick(click)
                            ->BoundsOut(&item.measured);
 
@@ -144977,6 +152418,7 @@ ScaleLinear ChartPointValueScale(const ChartSeries& chart, float height,
     float hi = 0;
     bool any = false;
 
+    bool finiteSample = false;
     auto take = [&](float v) {
         if (!isfinite(v)) {
             return;
@@ -144998,6 +152440,9 @@ ScaleLinear ChartPointValueScale(const ChartSeries& chart, float height,
         for (int k = -1; k < chart.nMore; k++) {
             const float* ys = k < 0 ? chart.ys : chart.more[k].ys;
             for (int i = 0; ys && i < chart.n; i++) {
+                if (isfinite(ys[i])) {
+                    finiteSample = true;
+                }
                 take(ys[i]);
             }
         }
@@ -145006,11 +152451,79 @@ ScaleLinear ChartPointValueScale(const ChartSeries& chart, float height,
         lo = 0;
         hi = 0;
     }
+
+    if (!chart.pinnedDomain && finiteSample && lo == 0 && hi == 0) {
+        hi = 1;
+    }
     if (extent) {
         extent->lo = lo;
         extent->hi = hi;
         extent->bottom = range[0];
         extent->top = range[1];
+    }
+    const float domain[2] = {lo, hi};
+    return ScaleLinear::New(domain, 2, range, 2);
+}
+
+ScaleLinear ChartCandlestickValueScale(const ChartSeries& chart, float height,
+                                       ChartValueExtent* extent) {
+    const float range[2] = {height - chart.yPaddingBottom, chart.yPaddingTop};
+    float lo = 0;
+    float hi = 0;
+    bool any = false;
+    auto take = [&](float v) {
+        if (!isfinite(v)) {
+            return;
+        }
+        if (!any || v < lo) {
+            lo = v;
+        }
+        if (!any || v > hi) {
+            hi = v;
+        }
+        any = true;
+    };
+    if (chart.pinnedDomain) {
+        take(chart.domainMin);
+        take(chart.domainMax);
+    } else {
+        for (int i = 0; i < chart.n; i++) {
+            const float* prices[4] = {chart.ys, chart.opens, chart.highs,
+                                      chart.lows};
+            bool quoted = true;
+            for (const float* price : prices) {
+                if (price && !isfinite(price[i])) {
+                    quoted = false;
+                }
+            }
+            if (quoted) {
+                for (const float* price : prices) {
+                    if (price) {
+                        take(price[i]);
+                    }
+                }
+            }
+        }
+        for (int k = 0; k < chart.nMore; k++) {
+            const float* ys = chart.more[k].ys;
+            for (int i = 0; ys && i < chart.n; i++) {
+                take(ys[i]);
+            }
+        }
+    }
+    bool ok = any && hi > lo;
+    if (extent) {
+        *extent = {};
+        if (ok) {
+            extent->lo = lo;
+            extent->hi = hi;
+            extent->bottom = range[0];
+            extent->top = range[1];
+        }
+    }
+    if (!ok) {
+        lo = 0;
+        hi = 0;
     }
     const float domain[2] = {lo, hi};
     return ScaleLinear::New(domain, 2, range, 2);
@@ -145100,9 +152613,10 @@ int ChartBarValueTickLabels(Arena* a, const ChartSeries& chart, Str* out,
 }
 
 void ChartBarRowValueGaps(float valueLabelHalf, float* bandGap,
-                          float* valueEndGap) {
-    float band = kBarRowBandGap;
-    float end = kBarRowValueGap;
+                          float* valueEndGap, float bandMeasured,
+                          float valueMeasured) {
+    float band = bandMeasured > 0 ? bandMeasured : kBarRowBandGap;
+    float end = valueMeasured > 0 ? valueMeasured : kBarRowValueGap;
     if (valueLabelHalf > band) {
         band = valueLabelHalf;
     }
@@ -145118,10 +152632,12 @@ void ChartBarRowValueGaps(float valueLabelHalf, float* bandGap,
 }
 
 int ChartBarRowValueTicks(BarAlign align, float width, float valueLabelHalf,
-                          int count, float* out, int cap) {
+                          int count, float* out, int cap, float bandMeasured,
+                          float valueMeasured) {
     float band = 0;
     float end = 0;
-    ChartBarRowValueGaps(valueLabelHalf, &band, &end);
+    ChartBarRowValueGaps(valueLabelHalf, &band, &end, bandMeasured,
+                         valueMeasured);
     float baseline = band;
     float farEdge = width - end;
     if (align == BarAlign::Right) {
@@ -146392,8 +153908,6 @@ El* QuestionnaireChoice::IntoEl() {
     const SemanticThemeTokens& tokens = ui_questionnaire_Tokens(app);
     const ColorTokens& colors = tokens.colors;
     const RadiusTokens& radius = tokens.radius;
-    const Theme& th = ThemeNow(app);
-    Rgba indicatorBackground = th.inputBg;
     UiSize resolved = QuestionnaireResolveSize(app, this);
     QuestionnaireMetrics m = Metrics(resolved, app);
     float indicatorOffset = CenterOnAnswerLine(m.indicatorSize, resolved, app);
@@ -146403,7 +153917,30 @@ El* QuestionnaireChoice::IntoEl() {
     El* indicatorEl = nullptr;
     if (indicatorRenderer) {
         indicatorEl = indicatorRenderer(cx, &choice);
+        if (disabled) {
+            indicatorEl = Faded(indicatorEl);
+        }
     } else {
+        Rgba markColor =
+            disabled ? DisabledOnFill(colors.primaryForeground, ThemeNow(app))
+                     : colors.primaryForeground;
+        Rgba indicatorBorder = {};
+        Background indicatorFill = {};
+        if (selected && !disabled) {
+            indicatorBorder = colors.primary;
+            indicatorFill = colors.primary;
+        } else if (selected) {
+            indicatorBorder = ThemeNow(app).transparent;
+            indicatorFill =
+                BackgroundOpacity(Background(colors.primary), kDisabledOpacity);
+        } else if (!disabled) {
+            indicatorBorder = colors.input;
+            indicatorFill = ThemeNow(app).inputBg;
+        } else {
+            indicatorBorder = RgbaOpacity(colors.input, kDisabledOpacity);
+            indicatorFill = BackgroundOpacity(Background(ThemeNow(app).inputBg),
+                                              kDisabledOpacity);
+        }
         indicatorEl = Div(a)
                           ->FlexRow()
                           ->ItemsCenter()
@@ -146411,28 +153948,31 @@ El* QuestionnaireChoice::IntoEl() {
                           ->Shrink0()
                           ->W(m.indicatorSize)
                           ->H(m.indicatorSize)
-                          ->Border(1, selected ? colors.primary : colors.input)
-                          ->Bg(selected ? colors.primary : indicatorBackground)
+                          ->Border(1, indicatorBorder)
+                          ->Bg(indicatorFill)
                           ->Radius(multiple ? radius.sm : radius.full);
         if (indicatorStyleSet) {
             indicatorEl->Refine(indicatorStyle, indicatorStyleSet);
         }
         if (selected && multiple) {
             indicatorEl->Child(IconEl(a, IconName::Check, m.indicatorCheckSize)
-                                   ->Fg(colors.primaryForeground));
+                                   ->Fg(markColor));
         }
         if (selected && !multiple) {
             indicatorEl->Child(Div(a)
                                    ->W(m.indicatorMarkSize)
                                    ->H(m.indicatorMarkSize)
                                    ->Radius(radius.full)
-                                   ->Bg(colors.primaryForeground));
+                                   ->Bg(markColor));
         }
     }
     El* indicator =
         Div(a)->Shrink0()->MarginT(indicatorOffset)->Child(indicatorEl);
 
     El* content = Div(a)->FlexCol()->Flex1()->Gap(m.contentGap);
+    if (disabled) {
+        content->Opacity(kDisabledOpacity);
+    }
     if (contentStyleSet) {
         content->Refine(contentStyle, contentStyleSet);
     }
@@ -146484,6 +154024,9 @@ El* QuestionnaireChoice::IntoEl() {
     }
     El* shortcut =
         Div(a)->Shrink0()->MarginT(shortcutOffset)->Child(shortcutEl);
+    if (disabled) {
+        shortcut->Opacity(kDisabledOpacity);
+    }
 
     Str id = ui_questionnaire_ElementId(cx, state, StrDup(a, fmt("choice-%s-%s", item, value)));
     QuestionnaireChoiceControl control;
@@ -146493,6 +154036,17 @@ El* QuestionnaireChoice::IntoEl() {
     }
 
     El* e = control.el;
+    Rgba borderColor = invalid    ? colors.destructive
+                       : selected ? RgbaOpacity(colors.primary, 0.4f)
+                                  : colors.input;
+    Background cardBg = selected ? Background(colors.muted)
+                        : ThemeNow(app).mode == ThemeMode::Dark
+                            ? Background(RgbaOpacity(colors.input, 0.2f))
+                            : Background(RgbaOpacity(colors.background, 0));
+    if (disabled) {
+        borderColor = RgbaOpacity(borderColor, kDisabledOpacity);
+        cardBg = BackgroundOpacity(cardBg, kDisabledOpacity);
+    }
     e->FlexRow()
         ->ItemsStart()
         ->Gap(m.choiceGap)
@@ -146500,20 +154054,13 @@ El* QuestionnaireChoice::IntoEl() {
         ->MinH(m.choiceMinHeight)
         ->PadX(m.choicePaddingX)
         ->PadY(m.choicePaddingY)
-        ->Border(1, invalid    ? colors.destructive
-                    : selected ? RgbaOpacity(colors.primary, 0.4f)
-                               : colors.input)
-        ->Bg(selected                     ? colors.muted
-             : th.mode == ThemeMode::Dark ? RgbaOpacity(colors.input, 0.2f)
-                                          : RgbaOpacity(colors.background, 0))
+        ->Border(1, borderColor)
+        ->Bg(cardBg)
         ->Radius(m.choiceRadius);
     if (!disabled) {
         e->HoverBg(BackgroundOpacity(Background(colors.muted), 0.5f));
     }
     if (s->ChoiceFocusHandle(item, value)) KeyboardFocusRing(e);
-    if (disabled) {
-        e->Opacity(0.5f);
-    }
     RefineWith(e, this);
     return e->Child(indicator)->Child(content)->Child(shortcut);
 }
@@ -146772,11 +154319,23 @@ El* Radio::IntoEl() {
                                                  : 1.f;
     float labelRem = size == UiSize::Size ? 1.f : UiInputFontPx(size) / 16.f;
     float box = Rems(cx, indicatorRem);
-    Rgba border = checked ? th.primary : th.mutedFg;
-    Rgba fill = checked ? th.primary : RgbaOpacity(th.inputBorder, 0.5f);
-    if (disabled) {
-        border = RgbaOpacity(border, 0.5f);
-        fill = RgbaOpacity(fill, 0.5f);
+    Background primary = th.tokens.primary;
+    Rgba uncheckedBorder = th.mutedFg;
+    Background uncheckedBg = th.inputBg;
+    Rgba border = {};
+    Background fill = {};
+    if (checked && !disabled) {
+        border = th.primary;
+        fill = primary;
+    } else if (checked) {
+        border = th.transparent;
+        fill = BackgroundOpacity(primary, kDisabledOpacity);
+    } else if (!disabled) {
+        border = uncheckedBorder;
+        fill = uncheckedBg;
+    } else {
+        border = RgbaOpacity(uncheckedBorder, kDisabledOpacity);
+        fill = BackgroundOpacity(uncheckedBg, kDisabledOpacity);
     }
     El* dot = Div(a)
                   ->W(box)
@@ -146902,15 +154461,86 @@ void RatingState::OnStarHover(RatingState* self, Ctx* cx, const HoverEvent* ev,
     Notify(cx);
 }
 
-void RatingState::OnStarClick(RatingState* self, Ctx* cx, const ClickEvent*,
-                              int64_t ix) {
-
-    int v = self->value >= (int)ix ? (int)ix - 1 : (int)ix;
-    self->value = v;
+static void RatingSetValue(RatingState* self, Ctx* cx, int value) {
+    self->value = value;
     Notify(cx);
     if (self->onClick.IsValid()) {
         ClickEvent ev = {};
-        ListenerCall(cx->app, cx->win, ListenerFill(self->onClick, v), &ev);
+        ListenerCall(cx->app, cx->win, ListenerFill(self->onClick, value), &ev);
+    }
+}
+
+void RatingState::OnStarClick(RatingState* self, Ctx* cx, const ClickEvent*,
+                              int64_t ix) {
+
+    self->focusedStar = (int)ix;
+    int v = self->value >= (int)ix ? (int)ix - 1 : (int)ix;
+    RatingSetValue(self, cx, v);
+}
+
+void RatingState::OnStarMouseDown(RatingState* self, Ctx* cx,
+                                  const MouseDownEvent* ev, int64_t ix) {
+    if (!ev || ev->button != MouseButton::Left) {
+        return;
+    }
+    if (cx->win && cx->win->defaultPrevented) {
+        return;
+    }
+    WindowPreventDefault(cx);
+    self->focusedStar = (int)ix;
+    if (cx->win && self->focus.IsValid()) {
+        FocusHandleFocus(cx->win, self->focus);
+    }
+    Notify(cx);
+}
+
+static int RatingValueForKey(const KeyEvent* ev, int value, int max, bool rtl) {
+    if (!ev || ev->shift || ev->ctrl || ev->alt || ev->platform ||
+        ev->function) {
+        return -1;
+    }
+    int raised = value + 1 < max ? value + 1 : max;
+    int lowered = value > 0 ? value - 1 : 0;
+    if (ev->vk == KeyRight) {
+        return rtl ? lowered : raised;
+    }
+    if (ev->vk == KeyLeft) {
+        return rtl ? raised : lowered;
+    }
+    if (ev->vk == KeyUp) {
+        return raised;
+    }
+    if (ev->vk == KeyDown) {
+        return lowered;
+    }
+    if (ev->vk == KeyHome) {
+        return 0;
+    }
+    if (ev->vk == KeyEnd) {
+        return max;
+    }
+    return -1;
+}
+
+void RatingState::OnKeyDown(RatingState* self, Ctx* cx, const KeyEvent* ev) {
+
+    if (!ev || (cx->win && cx->win->defaultPrevented)) {
+        return;
+    }
+    int max = self->max > 0 ? self->max : 1;
+    int value = self->value < max ? self->value : max;
+    int next = RatingValueForKey(ev, value, max, LayoutIsRtl(cx->app));
+    if (next < 0) {
+        return;
+    }
+    const_cast<KeyEvent*>(ev)->propagate = false;
+    WindowPreventDefault(cx);
+
+    self->focusedStar = next > 1 ? next : 1;
+    if (next != value) {
+        RatingSetValue(self, cx, next);
+    } else {
+        Notify(cx);
     }
 }
 
@@ -146973,16 +154603,37 @@ El* Rating::IntoEl() {
             s->value = defaultValue;
         }
         s->onClick = onClick;
+        s->max = max;
+        if (!s->focus.IsValid()) {
+            s->focus = FocusHandleNew(cx);
+        }
         shown = s->value;
     }
     int hovered = s ? s->hoveredValue : 0;
     Rgba activeC = hasColor ? color : th.yellow;
+    bool focused =
+        !disabled && s && cx->win && FocusHandleIsFocused(cx->win, s->focus);
+
+    int tabStop = focused && s->focusedStar > 0 ? s->focusedStar : shown;
+    if (tabStop > max) tabStop = max;
+    if (tabStop < 1) tabStop = 1;
+    int remember = focused ? tabStop : 0;
+    if (s && !disabled && s->focusedStar != remember) {
+        s->focusedStar = remember;
+    }
+
+    int trackStar = s && s->focusedStar > 0 ? s->focusedStar : tabStop;
+    if (trackStar > max) trackStar = max;
+    if (trackStar < 1) trackStar = 1;
 
     El* row = Div(a)->Id(id)->FlexRowDir(cx->app)->ItemsCenter();
+    if (disabled) {
+        row->Opacity(kDisabledOpacity);
+    }
     for (int i = 1; i <= max; i++) {
         bool filled = i <= shown;
 
-        bool lit = filled || hovered >= i;
+        bool lit = filled || (hovered >= i && !disabled);
         TrArg args[] = {{"value", fmt("%d", i)}, {"max", fmt("%d", max)}};
         El* star =
             gpui::Button::New(cx, ElementIdInteger(a, (uint64_t)i), disabled,
@@ -146991,18 +154642,27 @@ El* Rating::IntoEl() {
                     StrDup(a, TrFmtTemp("Rating.Star", args, dimofi(args))))
                 ->Pad(Rems(cx, 0.125f))
                 ->Shrink0()
+                ->TabStop(!disabled && i == tabStop)
                 ->AriaToggled(filled ? AccessibilityToggled::True
                                      : AccessibilityToggled::False)
                 ->AriaSelected(filled)
                 ->Child(IconEl(a, filled ? IconName::StarFill : IconName::Star,
                                UiIconPx(cx, size))
                             ->Fg(lit ? activeC : th.foreground));
+        if (s && i == trackStar) {
+            star->TrackFocus(s->focus);
+        }
         if (!disabled) {
+            star->OnMouseDown(ListenTo(st, &RatingState::OnStarMouseDown, i));
             star->OnHover(ListenTo(st, &RatingState::OnStarHover, i));
             star->Radius(th.radius);
             star->prePaint = &RatingStarFocusShadow;
         }
         row->Child(star);
+    }
+
+    if (focused && s) {
+        row->OnKeyDown(ListenTo(st, &RatingState::OnKeyDown));
     }
     return row;
 }
@@ -147153,12 +154813,22 @@ static void FocusFirstDialogControl(Root*, Ctx* cx, const ClickEvent*,
             WindowFocusedId(cx->win) != layer.trapFocus)
             return;
 
-        FocusHandle ok = layer.okFocus;
-        FocusHandle cancel =
-            layer.okIsDefault ? layer.cancelFocus : FocusHandle{};
-        FocusNext(cx->win, layer.trapFocus, false);
-        if (cancel.IsValid() && FocusHandleIsFocused(cx->win, cancel))
-            FocusHandleFocus(cx->win, ok);
+        FocusHandle offered = layer.offeredAction;
+        FocusHandle footerStart = layer.footerStart;
+        int trap = layer.trapFocus;
+        FocusNext(cx->win, trap, false);
+        if (!offered.IsValid() || !footerStart.IsValid() ||
+            WindowFocusedId(cx->win) == trap) {
+            return;
+        }
+        FocusHandle first = WindowFocused(cx->win);
+        FocusHandleFocus(cx->win, footerStart);
+        FocusNext(cx->win, trap, false);
+        if (FocusHandleIsFocused(cx->win, first)) {
+            FocusHandleFocus(cx->win, offered);
+        } else {
+            FocusHandleFocus(cx->win, first);
+        }
         return;
     }
 }
@@ -147271,6 +154941,8 @@ El* WindowStateLayers(Ctx* cx) {
         mount.showOverlay = i == overlaySlot;
         mount.cancelFocus = wl->dialogs[i].cancelFocus;
         mount.okFocus = wl->dialogs[i].okFocus;
+        mount.footerStart = wl->dialogs[i].footerStart;
+        mount.defaultAction = wl->dialogs[i].defaultAction;
         DialogBindMount(&mount);
         El* dialog = EntityRender(cx->app, cx->win, a, wl->dialogs[i].view);
         DialogBindMount(nullptr);
@@ -147279,6 +154951,7 @@ El* WindowStateLayers(Ctx* cx) {
         wl->dialogs[i].surfaceY = mount.surfaceY;
         wl->dialogs[i].trapFocus = mount.trapFocus;
         wl->dialogs[i].okIsDefault = mount.okIsDefault;
+        wl->dialogs[i].offeredAction = mount.offeredAction;
 
         if (mount.unmount || (mount.closing && !mount.sampled)) {
             VecAppend(dropIds, wl->dialogs[i].id);
@@ -148178,6 +155851,21 @@ void SearchableListSearch(SearchableListState* s, const SearchableItem* items,
     ListSetCount(&s->list, len(s->matches));
     s->list.itemDisabled = &SearchableListRowDisabled;
     s->list.itemDisabledData = s;
+
+    if (!StrEq(s->lastQuery, query)) {
+        StrFree(s->lastQuery);
+        s->lastQuery = StrDup(query);
+        if (len(query) > 0) {
+            s->list.selected = -1;
+            for (int m = 0; m < len(s->matches); m++) {
+                if (SearchableListIsEnabled(s, s->items, s->nItems,
+                                            s->matches[m])) {
+                    s->list.selected = m;
+                    break;
+                }
+            }
+        }
+    }
 }
 
 void SearchableListSelectOnly(SearchableListState* s, int index) {
@@ -148642,7 +156330,10 @@ El* SearchableList::IntoEl() {
                           ListenerArg(click, m));
         }
         rows->Child(row);
-        if (revealSelected && len(s->selected) > 0 && ix == s->selected[0]) {
+        if (s->revealHighlight && m == s->list.selected) {
+            reveal = row;
+        } else if (revealSelected && len(s->selected) > 0 &&
+                   ix == s->selected[0]) {
             reveal = row;
         }
     }
@@ -148668,6 +156359,7 @@ El* SearchableList::IntoEl() {
         *probe = {s, m, reveal};
         pane->customUser = probe;
         pane->prePaint = &SearchableListPane::PrePaint;
+        s->revealHighlight = false;
     }
     if (m) {
         gpui::ScrollBounce* bounce =
@@ -148700,14 +156392,18 @@ El* SearchableList::IntoEl() {
             ->OnAction(action::SelectUp(), onAction)
             ->OnAction(action::SelectDown(), onAction)
             ->OnAction(action::SelectFirst(), onAction)
-            ->OnAction(action::SelectLast(), onAction);
+            ->OnAction(action::SelectLast(), onAction)
+            ->OnAction(action::SelectPageUp(), onAction)
+            ->OnAction(action::SelectPageDown(), onAction);
     } else if (s && s->contentFocus.IsValid()) {
 
         box->TrackFocus(s->contentFocus)->TabStop(false)->FocusRing(false);
 
         box->KeyContext(ListContext())
             ->OnAction(action::SelectFirst(), onAction)
-            ->OnAction(action::SelectLast(), onAction);
+            ->OnAction(action::SelectLast(), onAction)
+            ->OnAction(action::SelectPageUp(), onAction)
+            ->OnAction(action::SelectPageDown(), onAction);
     }
     return box;
 }
@@ -149059,7 +156755,16 @@ void SelectState::ClearQueryAndRestore(Ctx* cx) {
     }
 }
 
+void SelectState::ClearTypedPrefix(Window* win) {
+    if (typeSelectTimer && win) {
+        WindowCancelTimer(win, typeSelectTimer);
+    }
+    typeSelectTimer = 0;
+    typedPrefixLen = 0;
+}
+
 void SelectState::OnListClose(SelectState* self, Ctx* cx, const TickEvent*) {
+    self->ClearTypedPrefix(cx->win);
     self->ClearQueryAndRestore(cx);
     DismissEvent dismiss;
     EntityEmit(cx->app, cx->win, self->self, &dismiss);
@@ -149083,6 +156788,7 @@ void SelectState::OnListChange(SelectState* self, Ctx* cx,
         ev.index = SearchableListPath(&self->state, ix);
         ev.value = self->state.items[ix].value;
     }
+    self->ClearTypedPrefix(cx->win);
     self->ClearQueryAndRestore(cx);
     self->Focus(cx->win);
     EntityEmit(cx->app, cx->win, self->self, &ev);
@@ -149112,6 +156818,129 @@ void SelectState::OnMouseDownOut(SelectState* self, Ctx* cx,
         self->SetOpen(false, cx);
         self->Focus(cx->win);
     }
+}
+
+static bool TitleStartsWith(Str title, Str prefix) {
+    int at = 0;
+    while (at < len(title) && (title.s[at] == ' ' || title.s[at] == '\t')) {
+        at++;
+    }
+    int p = 0;
+    while (p < len(prefix)) {
+        uint32_t want = 0;
+        uint32_t have = 0;
+        int wantN = Utf8At(prefix, p, &want);
+        int haveN = at < len(title) ? Utf8At(title, at, &have) : 0;
+        if (wantN <= 0 || haveN <= 0 || CharLowerSimple(have) != want) {
+            return false;
+        }
+        p += wantN;
+        at += haveN;
+    }
+    return true;
+}
+
+static bool PathBefore(IndexPath a, IndexPath b) {
+    if (a.section != b.section) {
+        return a.section < b.section;
+    }
+    return a.row < b.row;
+}
+
+void SelectState::OnTypeSelectTimeout(SelectState* self, Ctx*,
+                                      const TickEvent*) {
+    if (!self) {
+        return;
+    }
+    self->typeSelectTimer = 0;
+    self->typedPrefixLen = 0;
+}
+
+void SelectState::OnTypeSelect(SelectState* self, Ctx* cx, const KeyEvent* ev) {
+
+    if (!self || !ev || !self->state.open || self->searchable) {
+        return;
+    }
+    if (ev->ctrl || ev->alt || ev->platform || ev->function) {
+        return;
+    }
+    if (ev->ch == 0) {
+        return;
+    }
+    char raw[8];
+    int rawN = Utf8Encode(raw, ev->ch);
+    if (rawN <= 0) {
+        return;
+    }
+
+    Str typed(raw, rawN);
+    if (len(StrTrim(typed)) == 0 || ev->ch < 32 || ev->ch == 127) {
+        return;
+    }
+
+    char buf[8];
+    int n = Utf8Encode(buf, CharLowerSimple(ev->ch));
+    if (n > 0 && self->typedPrefixLen + n <= (int)sizeof(self->typedPrefix)) {
+        memcpy(self->typedPrefix + self->typedPrefixLen, buf, (size_t)n);
+        self->typedPrefixLen += n;
+    }
+    if (self->typeSelectTimer) {
+        WindowCancelTimer(cx->win, self->typeSelectTimer);
+    }
+    self->typeSelectTimer = WindowSetTimeout(
+        cx->win, kTypeSelectTimeoutMs,
+        ListenTo(self->self, &SelectState::OnTypeSelectTimeout));
+
+    Str prefix(self->typedPrefix, self->typedPrefixLen);
+    uint32_t first = 0;
+    int firstN = Utf8At(prefix, 0, &first);
+    bool repeatsOneLetter = firstN > 0;
+    for (int at = firstN; repeatsOneLetter && at < len(prefix);) {
+        uint32_t c = 0;
+        int step = Utf8At(prefix, at, &c);
+        repeatsOneLetter = step > 0 && c == first;
+        at += step;
+    }
+    if (repeatsOneLetter) {
+        prefix = Str(self->typedPrefix, firstN);
+    }
+
+    IndexPath highlighted = {};
+    bool hasHighlight = self->SelectedIndex(&highlighted);
+    int found = -1;
+    int wrap = -1;
+    for (int m = 0; m < len(self->state.matches); m++) {
+        int ix = self->state.matches[m];
+        if (!self->state.items || ix < 0 || ix >= self->state.nItems) {
+            continue;
+        }
+        if (!SearchableListIsEnabled(&self->state, self->state.items,
+                                     self->state.nItems, ix)) {
+            continue;
+        }
+        if (!TitleStartsWith(self->state.items[ix].title, prefix)) {
+            continue;
+        }
+        if (wrap < 0) {
+            wrap = m;
+        }
+        IndexPath path = SearchableListPath(&self->state, ix);
+        bool before = hasHighlight && PathBefore(path, highlighted);
+        bool same = hasHighlight && path.EqRow(highlighted);
+        if (!before && !(repeatsOneLetter && same) && found < 0) {
+            found = m;
+        }
+    }
+    if (found < 0) {
+        found = wrap;
+    }
+    if (found < 0) {
+        return;
+    }
+    self->state.list.selected = found;
+    self->state.revealHighlight = true;
+    const_cast<KeyEvent*>(ev)->propagate = false;
+    Notify(cx);
 }
 
 Select* Select::New(Ctx* cx, Str id, Entity<SearchableListState> state) {
@@ -149215,7 +157044,12 @@ void SelectToggleOpen(SearchableListState* s, Ctx* cx) {
 
     if (s->open) {
         s->previousFocus = WindowFocused(cx->win);
-        FocusHandleFocus(cx->win, s->contentFocus);
+
+        if (s->searchQuery) {
+            InputFocus(s->searchQuery, cx->app, cx->win);
+        } else {
+            FocusHandleFocus(cx->win, s->contentFocus);
+        }
     } else {
         if (s->previousFocus.IsValid() &&
             FocusHandleContainsFocused(cx->win, s->contentFocus)) {
@@ -149291,6 +157125,9 @@ El* Select::IntoEl() {
         owner->state.nItems = nItems;
         owner->WatchBlur(cx->win);
     }
+    if (s) {
+        s->searchQuery = query;
+    }
 
     float h = UiInputHeight(cx, UiSize::Medium), padX = 10, font = 14;
     if (size == UiSize::Large) {
@@ -149329,25 +157166,35 @@ El* Select::IntoEl() {
     }
     if (appearance) {
         box->Radius(th.radius)
-            ->Bg(disabled ? th.muted : th.inputBg)
+            ->Bg(th.inputBg)
             ->Border(1, open ? th.ring : th.inputBorder);
+    }
 
-        if (disabled) {
-            box->Opacity(0.5f);
-        }
+    if (disabled) {
+        box->Opacity(kDisabledOpacity);
     }
     triggerRefiner.Apply(box);
-    Rgba fg = disabled ? th.mutedFg : th.foreground;
+    Rgba fg = th.foreground;
     if (this->trigger) {
 
         box->Child(this->trigger->W(kFill)->MinW(0));
     } else {
         box->Child(
             TextEl(a, title)->Font(font)->Fg(hasValue ? fg : th.mutedFg));
-        if (cleanable && hasValue && !disabled) {
+        if (cleanable && hasValue) {
 
-            box->Child(
-                ClearButton(cx)->OnClick(onClear)->IntoEl()->StopClick());
+            Button* clear = ClearButton(cx);
+            if (disabled) {
+
+                clear->Disabled(true);
+            } else {
+                clear->OnClick(onClear);
+            }
+            El* clearEl = clear->IntoEl()->StopClick();
+            if (disabled) {
+                clearEl->Fg(th.foreground);
+            }
+            box->Child(clearEl);
         } else if (icon != IconName::None) {
 
             box->Child(IconEl(a, icon, UiIconPx(cx, UiSize::XSmall))
@@ -149406,6 +157253,10 @@ El* Select::IntoEl() {
 
         menu = PopoverSurface(cx, list->IntoEl());
         menu = DropdownOpen(cx, menu, MotionName(cx, StrL("open")));
+
+        if (selectState.IsValid() && !query) {
+            menu->OnKeyDown(ListenTo(selectState, &SelectState::OnTypeSelect));
+        }
         if (onMouseDownOut.IsValid()) {
             menu->OnMouseDownOut(onMouseDownOut);
         } else if (selectState.IsValid()) {
@@ -149417,6 +157268,24 @@ El* Select::IntoEl() {
         if (hasDelegate) {
             s->delegate = delegate;
             s->hasDelegate = true;
+
+            VecClear(s->delegateItems);
+            int sectionCount = delegate.SectionsCount(cx->app);
+            for (int section = 0; section < sectionCount; section++) {
+                int count = delegate.ItemsCount(section);
+                for (int row = 0; row < count; row++) {
+                    const SearchableListItem* source =
+                        delegate.Item(IndexPathNew(row).Section(section));
+                    if (!source) {
+                        continue;
+                    }
+                    SearchableListItem copy = *source;
+                    copy.section = section;
+                    VecAppend(s->delegateItems, copy);
+                }
+            }
+            items = len(s->delegateItems) > 0 ? s->delegateItems.els : nullptr;
+            nItems = len(s->delegateItems);
         }
         SearchableListSearch(s, items, nItems,
                              query ? InputValue(query) : Str{});
@@ -150762,9 +158631,6 @@ static El* ui_setting_RenderItem(Ctx* cx, Settings* s, const SettingItem& it, St
                         ->Radius(th.radius)
                         ->Bg(RgbaOpacity(th.selection, s->revealOpacity)));
     }
-    if (it.disabled) {
-        line->Opacity(0.5f);
-    }
     RenderOptions options = RenderOptions::New()
                                 .WithPageIx(pageIx)
                                 .WithGroupIx(groupIx)
@@ -150775,6 +158641,9 @@ static El* ui_setting_RenderItem(Ctx* cx, Settings* s, const SettingItem& it, St
                                 .WithDisabled(it.disabled);
 
     if (it.isElement) {
+        if (it.disabled) {
+            line->Opacity(kDisabledOpacity);
+        }
         FieldEl f =
             ui_setting_RenderField(cx, s, it, StrL("field"), pageResettable, options);
         if (f.dirty && f.resettable && f.onReset.IsValid()) {
@@ -150797,6 +158666,9 @@ static El* ui_setting_RenderItem(Ctx* cx, Settings* s, const SettingItem& it, St
     } else {
         text->W(kFill);
     }
+    if (it.disabled) {
+        text->Opacity(kDisabledOpacity);
+    }
     text->Child(TextEl(a, it.title)->Font(14)->Fg(th.foreground)->Wrap());
 
     if (it.descriptionEl) {
@@ -150812,6 +158684,10 @@ static El* ui_setting_RenderItem(Ctx* cx, Settings* s, const SettingItem& it, St
     line->Child(text);
 
     El* right = Div(a);
+
+    if (it.disabled && it.field == SettingFieldKind::Element) {
+        right->Opacity(kDisabledOpacity);
+    }
     FieldEl f = ui_setting_RenderField(cx, s, it, StrL("field"), pageResettable, options);
     if (f.dirty && f.resettable && f.onReset.IsValid()) {
         *anyDirty = true;
@@ -151841,6 +159717,410 @@ El* ShimmerText::IntoEl() {
         run->Spans(spans, nSpans);
     }
     return container;
+}
+
+}
+}
+
+#line 1 "src/ui/shortcut_input.cpp"
+
+namespace gpui {
+
+namespace component {
+
+static const char* kShortcutInputContext = "ShortcutInput";
+
+static void KeystrokeFree(Keystroke* stroke) {
+    if (!stroke) {
+        return;
+    }
+    StrFree(stroke->key);
+    *stroke = {};
+}
+
+static void KeystrokeOwn(Keystroke* dst, Keystroke src) {
+    KeystrokeFree(dst);
+    *dst = src;
+    dst->key = StrDup(src.key);
+}
+
+static bool KeystrokeSame(bool hasA, const Keystroke& a, bool hasB,
+                          const Keystroke& b) {
+    if (hasA != hasB) {
+        return false;
+    }
+    return !hasA || a == b;
+}
+
+static bool IsModifierName(Str key) {
+    return StrEq(key, "shift") || StrEq(key, "control") || StrEq(key, "alt") ||
+           StrEq(key, "platform") || StrEq(key, "function");
+}
+
+static bool ModifiersSubset(Modifiers next, Modifiers held) {
+    return (!next.control || held.control) && (!next.alt || held.alt) &&
+           (!next.shift || held.shift) && (!next.platform || held.platform) &&
+           (!next.function || held.function);
+}
+
+static bool ModifiersEq(Modifiers a, Modifiers b) {
+    return a.control == b.control && a.alt == b.alt && a.shift == b.shift &&
+           a.platform == b.platform && a.function == b.function;
+}
+
+static Modifiers ModifiersOr(Modifiers a, Modifiers b) {
+    Modifiers out;
+    out.control = a.control || b.control;
+    out.alt = a.alt || b.alt;
+    out.shift = a.shift || b.shift;
+    out.platform = a.platform || b.platform;
+    out.function = a.function || b.function;
+    return out;
+}
+
+static Keystroke KeystrokeFromEvent(int vk, Modifiers modifiers) {
+    Keystroke out;
+    out.ctrl = modifiers.control;
+    out.alt = modifiers.alt;
+    out.shift = modifiers.shift;
+    out.platform = modifiers.platform;
+    out.function = modifiers.function;
+    Str plain = KeyName(vk);
+    Str named = KeyNameForStroke(vk, modifiers.shift);
+    out.key = named;
+    if (modifiers.shift && !StrEq(named, plain)) {
+        out.shift = false;
+    }
+    return out;
+}
+
+enum class RecordedKind : uint8_t {
+    Shortcut,
+    Clear,
+    Cancel,
+    FocusMove,
+    Nothing
+};
+
+static RecordedKind RecordedOf(const Keystroke& stroke) {
+    bool otherThanShift =
+        stroke.ctrl || stroke.alt || stroke.platform || stroke.function;
+    if (IsModifierName(stroke.key)) {
+        return RecordedKind::Nothing;
+    }
+    if (StrEq(stroke.key, "tab") && !otherThanShift) {
+        return RecordedKind::FocusMove;
+    }
+    if (StrEq(stroke.key, "escape") && !stroke.ctrl && !stroke.alt &&
+        !stroke.shift && !stroke.platform && !stroke.function) {
+        return RecordedKind::Cancel;
+    }
+    if ((StrEq(stroke.key, "backspace") || StrEq(stroke.key, "delete")) &&
+        !stroke.ctrl && !stroke.alt && !stroke.shift && !stroke.platform &&
+        !stroke.function) {
+        return RecordedKind::Clear;
+    }
+    return RecordedKind::Shortcut;
+}
+
+static bool ParseOwned(Str spec, Keystroke* out) {
+    Arena* a = ArenaNew();
+    Keystroke parsed;
+    bool ok = a && KeystrokeParse(a, spec, &parsed);
+    if (ok) {
+        KeystrokeOwn(out, parsed);
+    }
+    ArenaDelete(a);
+    return ok;
+}
+
+Entity<ShortcutInputState> ShortcutInputState::New(App* app, Window* win) {
+    Entity<ShortcutInputState> out = EntityNewState<ShortcutInputState>(app);
+    ShortcutInputState* self = out.Get(app);
+    if (!self) {
+        return out;
+    }
+    self->self = out;
+    self->app = app;
+    self->win = win;
+    self->focus = FocusHandleNew(app);
+    self->interceptor = ListenTo(out, &ShortcutInputState::OnKeystroke);
+    AppInterceptKeystrokes(app, self->interceptor);
+    if (win) {
+        self->blur = WindowOnBlur(win, self->focus,
+                                  ListenTo(out, &ShortcutInputState::OnBlur));
+    }
+    return out;
+}
+
+ShortcutInputState::~ShortcutInputState() {
+    if (app) {
+        AppRemoveKeystrokeInterceptor(app, interceptor);
+    }
+    if (win && blur.IsValid()) {
+        WindowUnsubscribeBlur(win, blur);
+    }
+    KeystrokeFree(&value);
+    KeystrokeFree(&heldKey);
+}
+
+void ShortcutInputState::DefaultValue(Keystroke stroke) {
+    KeystrokeOwn(&value, stroke);
+    hasValue = len(value.key) > 0;
+}
+
+void ShortcutInputState::DefaultValue(Str spec) {
+    Keystroke parsed;
+    if (ParseOwned(spec, &parsed)) {
+        DefaultValue(parsed);
+        KeystrokeFree(&parsed);
+    }
+}
+
+const Keystroke* ShortcutInputState::Value() const {
+    return hasValue ? &value : nullptr;
+}
+
+void ShortcutInputState::SetValue(const Keystroke* stroke, Ctx* cx) {
+    if (stroke && len(stroke->key) > 0) {
+        KeystrokeOwn(&value, *stroke);
+        hasValue = true;
+    } else {
+        KeystrokeFree(&value);
+        hasValue = false;
+    }
+    if (cx) {
+        NotifyEntity(cx->app, self.id, cx->win);
+    }
+}
+
+void ShortcutInputState::SetValue(Str spec, Ctx* cx) {
+    if (len(spec) == 0) {
+        SetValue(nullptr, cx);
+        return;
+    }
+    Keystroke parsed;
+    if (ParseOwned(spec, &parsed)) {
+        SetValue(&parsed, cx);
+        KeystrokeFree(&parsed);
+    }
+}
+
+static void ui_shortcut_input_Record(ShortcutInputState* self, Ctx* cx, bool has,
+                   Keystroke stroke) {
+    if (KeystrokeSame(self->hasValue, self->value, has, stroke)) {
+        return;
+    }
+    if (has) {
+        KeystrokeOwn(&self->value, stroke);
+        self->hasValue = true;
+    } else {
+        KeystrokeFree(&self->value);
+        self->hasValue = false;
+    }
+    ShortcutInputEvent ev;
+    ev.hasValue = self->hasValue;
+    ev.value = self->value;
+    EntityEmit(cx->app, cx->win, self->self, &ev);
+    NotifyEntity(cx->app, self->self.id, cx->win);
+}
+
+void ShortcutInputState::OnKeystroke(ShortcutInputState* self, Ctx* cx,
+                                     const KeystrokeEvent* ev) {
+    if (!self || !cx || !ev || !cx->win) {
+        return;
+    }
+
+    if (!FocusHandleIsFocused(cx->win, self->focus) ||
+        WindowInnermostKeyContext(cx->win) !=
+            KeyContextOf(Str(kShortcutInputContext))) {
+        return;
+    }
+    Modifiers mods = ev->modifiers;
+    Keystroke stroke = KeystrokeFromEvent(ev->key, mods);
+    RecordedKind kind = RecordedOf(stroke);
+    if (kind == RecordedKind::FocusMove) {
+        return;
+    }
+    ((KeystrokeEvent*)ev)->propagate = false;
+    bool repeat =
+        self->hasHeld && (self->modifierReleased ||
+                          (StrEq(self->heldKey.key, stroke.key) &&
+                           ModifiersSubset(mods, self->heldModifiers)));
+    if (kind == RecordedKind::Nothing || repeat) {
+        return;
+    }
+    KeystrokeOwn(&self->heldKey, stroke);
+    self->heldModifiers =
+        cx->win ? ModifiersOr(cx->win->modifiers, mods) : mods;
+    self->modifierReleased = false;
+    self->hasHeld = true;
+    if (kind == RecordedKind::Shortcut) {
+        ui_shortcut_input_Record(self, cx, true, stroke);
+    } else if (kind == RecordedKind::Clear) {
+        ui_shortcut_input_Record(self, cx, false, {});
+    } else if (kind == RecordedKind::Cancel) {
+        WindowSetFocusId(cx->win, 0);
+    }
+}
+
+void ShortcutInputState::OnBlur(ShortcutInputState* self, Ctx*,
+                                const FocusHandle*) {
+    if (!self) {
+        return;
+    }
+    self->hasHeld = false;
+    self->modifierReleased = false;
+    KeystrokeFree(&self->heldKey);
+}
+
+void ShortcutInputState::OnKeyUp(ShortcutInputState* self, Ctx*,
+                                 const KeyEvent*) {
+    if (!self) {
+        return;
+    }
+    self->hasHeld = false;
+    self->modifierReleased = false;
+    KeystrokeFree(&self->heldKey);
+}
+
+void ShortcutInputState::OnModifiersChanged(ShortcutInputState* self, Ctx*,
+                                            const ModifiersChangedEvent* ev) {
+    if (!self || !ev || !self->hasHeld) {
+        return;
+    }
+
+    if (self->heldModifiers.platform ||
+        !ModifiersSubset(ev->modifiers, self->heldModifiers)) {
+        self->hasHeld = false;
+        self->modifierReleased = false;
+        KeystrokeFree(&self->heldKey);
+        return;
+    }
+    if (!ModifiersEq(ev->modifiers, self->heldModifiers)) {
+        self->modifierReleased = true;
+    }
+    self->heldModifiers = ev->modifiers;
+}
+
+void ShortcutInputState::OnMouseDownOut(ShortcutInputState* self, Ctx* cx,
+                                        const MouseDownEvent*) {
+    if (!self || !cx || !cx->win) {
+        return;
+    }
+
+    if (FocusHandleIsFocused(cx->win, self->focus)) {
+        WindowSetFocusId(cx->win, 0);
+    }
+}
+
+void ShortcutInputState::OnAccessibilityClick(ShortcutInputState* self, Ctx* cx,
+                                              const ClickEvent*) {
+    if (self && cx && cx->win) {
+        FocusHandleFocus(cx->win, self->focus);
+    }
+}
+
+void ShortcutInputState::OnDeferredBlur(ShortcutInputState* self, Ctx* cx,
+                                        const TickEvent*) {
+    if (self && cx && cx->win && FocusHandleIsFocused(cx->win, self->focus)) {
+        WindowSetFocusId(cx->win, 0);
+    }
+}
+
+ShortcutInput* ShortcutInput::New(Ctx* cx, Entity<ShortcutInputState> state) {
+    Arena* a = cx->a;
+    ShortcutInput* s = ArenaNew<ShortcutInput>(a);
+    s->a = a;
+    s->cx = cx;
+    s->state = state;
+    return s;
+}
+
+ShortcutInput* ShortcutInput::Placeholder(Str text) {
+    placeholder = text;
+    return this;
+}
+
+ShortcutInput* ShortcutInput::AccessibilityLabel(Str label) {
+    accessibilityLabel = label;
+    return this;
+}
+
+ShortcutInput* ShortcutInput::Disabled(bool v) {
+    disabled = v;
+    return this;
+}
+
+ShortcutInput* ShortcutInput::WithSize(UiSize s) {
+    size = s;
+    return this;
+}
+
+ShortcutInput* ShortcutInput::W(float px) {
+    width = px;
+    hasWidth = true;
+    return this;
+}
+
+El* ShortcutInput::IntoEl() {
+    const Theme& th = ThemeNow(cx->app);
+    ShortcutInputState* st = state.Get(cx);
+    bool isFocused = st && FocusHandleIsFocused(cx->win, st->focus);
+    bool focused = isFocused && !disabled;
+    if (isFocused && disabled && st) {
+        WindowPost(cx->win,
+                   ListenTo(state, &ShortcutInputState::OnDeferredBlur));
+    }
+
+    El* el = Div(a)
+                 ->Click(state.id.index + 1)
+                 ->Role(AccessibilityRole::Button)
+                 ->FlexRowDir(cx->app)
+                 ->ItemsCenter()
+                 ->W(hasWidth ? width : kFill);
+    UiInputH(cx, el, size);
+    UiInputPadX(el, size);
+    UiInputTextSize(el, size);
+    el->Radius(th.radius)
+        ->Bg(th.inputBg)
+        ->Border(1, focused ? th.ring : th.inputBorder)
+        ->Fg(st && st->hasValue ? th.foreground : th.mutedFg);
+    if (len(accessibilityLabel) > 0) {
+        el->AriaLabel(accessibilityLabel);
+    }
+    if (st && st->hasValue) {
+        char buf[64];
+        int n = KbdFormat(st->value, buf, (int)sizeof(buf));
+        el->AriaValue(StrDup(a, Str(buf, n)));
+    }
+    if (len(placeholder) > 0) {
+        el->AriaPlaceholder(placeholder);
+    }
+    if (disabled) {
+        el->Opacity(kDisabledOpacity)->AriaDisabled(true);
+    } else if (st) {
+        el->KeyContext(Str(kShortcutInputContext))
+            ->TrackFocus(st->focus)
+            ->FocusOnPress(true)
+            ->OnKeyUp(ListenTo(state, &ShortcutInputState::OnKeyUp))
+            ->OnModifiersChanged(
+                ListenTo(state, &ShortcutInputState::OnModifiersChanged))
+            ->OnAccessibilityDefault(
+                ListenTo(state, &ShortcutInputState::OnAccessibilityClick));
+    }
+    if (focused && st) {
+        el->OnMouseDownOut(ListenTo(state, &ShortcutInputState::OnMouseDownOut))
+            ->FocusRing(true);
+    }
+    El* text = Div(a)->MinW(0)->Truncate();
+    if (st && st->hasValue) {
+        text->Child(Kbd::New(cx, st->value)->Appearance(false)->IntoEl());
+    } else if (len(placeholder) > 0) {
+        text->Child(TextEl(a, placeholder));
+    }
+    el->Child(text);
+    return el;
 }
 
 }
@@ -153299,9 +161579,23 @@ El* Slider::IntoEl() {
     float mid = (kH - kBar) * 0.5f;
 
     Rgba barColor = hasBar ? bar : th.sliderBar;
-    Background railBg = RgbaOpacity(barColor, 0.2f);
+    const float kTrackOpacity = 0.2f;
+    const float kThumbBorderOpacity = 0.5f;
+    Background railBg = RgbaOpacity(barColor, kTrackOpacity);
     Background fillBg = barColor;
-    Rgba thumbBorder = RgbaOpacity(barColor, 0.5f);
+    Rgba thumbBorder = RgbaOpacity(barColor, kThumbBorderOpacity);
+    Background thumbBg = th.tokens.sliderThumb;
+    if (disabled) {
+        float trackOpacity = kTrackOpacity * kDisabledOpacity;
+
+        float fillOpacity =
+            (kDisabledOpacity - trackOpacity) / (1.f - trackOpacity);
+        railBg = RgbaOpacity(barColor, trackOpacity);
+        fillBg = RgbaOpacity(barColor, fillOpacity);
+        thumbBg = BackgroundOpacity(thumbBg, kDisabledOpacity);
+        thumbBorder =
+            RgbaOpacity(barColor, kThumbBorderOpacity * kDisabledOpacity);
+    }
     SliderState* bind = disabled ? nullptr : state;
     El* root = gpui::Slider::New(cx, state, axis, 0, accessibilityLabel)
                    ->Id(id.s ? id : StrL("slider"))
@@ -153377,15 +161671,20 @@ El* Slider::IntoEl() {
         for (int i = 0; i < (range ? 2 : 1); i++) {
             float at = (range && i == 0) ? low : hi;
             int thumbId = ThumbClickId(vid, i);
-            El* thumb = SliderThumb::New(cx)
-                            ->Absolute()
-                            ->Left((kH - kThumb) * 0.5f)
-                            ->Top(w * (1.f - at) - kThumb * 0.5f)
-                            ->W(kThumb)
-                            ->H(kThumb)
-                            ->Radius(th.radiusFull)
-                            ->Bg(th.tokens.sliderThumb)
-                            ->Border(1, thumbBorder);
+            El* thumb =
+                SliderThumb::New(cx)
+                    ->Absolute()
+                    ->Left((kH - kThumb) * 0.5f)
+                    ->Top(w * (1.f - at) - kThumb * 0.5f)
+                    ->W(kThumb)
+                    ->H(kThumb)
+                    ->Radius(th.radiusFull)
+                    ->Bg(disabled ? Background(OpaqueBackground(th)) : thumbBg)
+                    ->Border(1, thumbBorder);
+            if (disabled) {
+                thumb->Child(
+                    Div(a)->SizeFull()->Radius(th.radiusFull)->Bg(thumbBg));
+            }
             if (!disabled) thumb->Click(thumbId)->BindSlider(bind, axis);
             vtrack->Child(ThumbRing(thumb, thumbId, range && i == 0));
         }
@@ -153430,14 +161729,19 @@ El* Slider::IntoEl() {
     for (int i = 0; i < (range ? 2 : 1); i++) {
         float at = (range && i == 0) ? low : hi;
         if (rtl) at = 1.f - at;
-        El* thumb = SliderThumb::New(cx)
-                        ->Absolute()
-                        ->Top((kH - kThumb) * 0.5f)
-                        ->W(kThumb)
-                        ->H(kThumb)
-                        ->Radius(th.radiusFull)
-                        ->Bg(th.tokens.sliderThumb)
-                        ->Border(1, thumbBorder);
+        El* thumb =
+            SliderThumb::New(cx)
+                ->Absolute()
+                ->Top((kH - kThumb) * 0.5f)
+                ->W(kThumb)
+                ->H(kThumb)
+                ->Radius(th.radiusFull)
+                ->Bg(disabled ? Background(OpaqueBackground(th)) : thumbBg)
+                ->Border(1, thumbBorder);
+        if (disabled) {
+            thumb
+                ->Child(Div(a)->SizeFull()->Radius(th.radiusFull)->Bg(thumbBg));
+        }
         if (fill) {
             thumb->Left(-kThumb * 0.5f)->LeftRel(at);
         } else {
@@ -155552,10 +163856,13 @@ StepperItem* StepperItem::Disabled(bool v) {
 }
 
 static El* StepperSep(Ctx* cx, const Theme& th, UiSize size, Axis layout,
-                      bool textCenter, bool checked) {
+                      bool textCenter, bool checked, bool disabled) {
     float icon = StepperIconPx(size);
     float wide = StepperSepPx(size);
     El* sep = Div(cx->a)->Absolute()->Bg(checked ? th.primary : th.border);
+    if (disabled) {
+        sep->Opacity(kDisabledOpacity);
+    }
     if (layout == Axis::Horizontal) {
         sep->H(wide)->Top(icon * 0.5f);
         if (!textCenter) {
@@ -155582,6 +163889,12 @@ static El* StepperTrigger(Arena* a, const Theme& th, StepperItem* it) {
     float font = StepperTextPx(it->size);
     bool checked = it->step <= it->checkedStep;
 
+    Background bg = checked ? th.tokens.primary : th.tokens.secondary;
+    Rgba fg = checked ? th.primaryFg : th.secondaryFg;
+    if (it->disabled) {
+        bg = BackgroundOpacity(bg, kDisabledOpacity);
+        fg = DisabledOnFill(fg, th);
+    }
     El* ind = Div(a)
                   ->W(icon)
                   ->H(icon)
@@ -155589,11 +163902,10 @@ static El* StepperTrigger(Arena* a, const Theme& th, StepperItem* it) {
                   ->Radius(icon * 0.5f)
                   ->ItemsCenter()
                   ->JustifyCenter()
-                  ->Bg(checked ? th.primary : th.secondary);
+                  ->Bg(bg);
     if (!it->disabled && !checked) {
         ind->HoverBg(th.secondaryHover);
     }
-    Rgba fg = checked ? th.primaryFg : th.secondaryFg;
 
     if (it->size != UiSize::XSmall) {
         if (it->icon != IconName::None) {
@@ -155620,6 +163932,9 @@ static El* StepperTrigger(Arena* a, const Theme& th, StepperItem* it) {
         trig->ItemsCenter();
     }
     trig->Font(font);
+    if (it->disabled) {
+        trig->Fg(RgbaOpacity(th.foreground, kDisabledOpacity));
+    }
     trig->Child(ind);
     for (El* child : it->children) {
         trig->Child(child);
@@ -155669,8 +163984,8 @@ El* StepperItem::IntoEl() {
     root->Child(trig);
     if (!isLast) {
 
-        root->Child(
-            StepperSep(cx, th, size, layout, textCenter, step < checkedStep));
+        root->Child(StepperSep(cx, th, size, layout, textCenter,
+                               step < checkedStep, disabled));
     }
     return root;
 }
@@ -155864,7 +164179,8 @@ El* Switch::IntoEl() {
     Background trackBg = checked ? on : Background(th.tokens.secondary);
     SwitchTrackStyles trackStyles;
     trackStyles.Checked(StateStyle().Bg(on));
-    trackStyles.Disabled(StateStyle().Bg(BackgroundOpacity(trackBg, 0.5f)));
+    trackStyles.Disabled(StateStyle()
+                             .Bg(BackgroundOpacity(trackBg, kDisabledOpacity)));
     SwitchThumbStyles thumbStyles;
 
     SwitchFocusState* focusState =
@@ -155909,10 +164225,14 @@ El* Switch::IntoEl() {
                       ->H(thumb)
                       ->Radius(radius)
                       ->Bg(th.tokens.switchThumb);
+    if (disabled) {
+        thumbEl->Bg(OpaqueBackground(th))
+            ->Child(Div(a)->Absolute()->Inset0()->Radius(radius)->Bg(
+                BackgroundOpacity(th.tokens.switchThumb, kDisabledOpacity)));
+    }
     track->Child(thumbEl);
 
     SwitchStyles rootStyles;
-    rootStyles.Disabled(StateStyle().Fg(th.mutedFg));
 
     Str name = accessibilityLabel.s ? accessibilityLabel : label;
     El* root =
@@ -155939,13 +164259,17 @@ El* Switch::IntoEl() {
         float labelFont =
             UiInputFontPx(size == UiSize::Size ? UiSize(UiSize::Medium) : size);
 
-        root->Child(TextEl(a, label)
-                        ->Font(labelFont)
+        El* labelEl = TextEl(a, label)
+                          ->Font(labelFont)
 
-                        ->LineHeight(trackHRems * 16.f / labelFont)
-                        ->MinW(0)
-                        ->Wrap()
-                        ->Fg(disabled ? th.mutedFg : th.foreground));
+                          ->LineHeight(trackHRems * 16.f / labelFont)
+                          ->MinW(0)
+                          ->Wrap()
+                          ->Fg(th.foreground);
+        if (disabled) {
+            labelEl->Opacity(kDisabledOpacity);
+        }
+        root->Child(labelEl);
     }
     return root;
 }
@@ -157136,6 +165460,11 @@ Tab* Tab::Child(El* value) {
     }
     return this;
 }
+Tab* Tab::MenuTitle(El* (*fn)(Ctx* cx, void* user), void* user) {
+    menuTitle = fn;
+    menuTitleUser = user;
+    return this;
+}
 Tab* Tab::Disabled(bool value) {
     disabled = value;
     return this;
@@ -157365,8 +165694,8 @@ const Rgba kTabNone = {0, 0, 0, 0};
 
 struct TabStyle {
     Rgba fg = {};
-    Rgba bg = kTabNone;
-    Rgba innerBg = kTabNone;
+    Background bg = kTabNone;
+    Background innerBg = kTabNone;
     Rgba borderColor = kTabNone;
     float borderT = 0;
     float borderL = 0;
@@ -157374,6 +165703,10 @@ struct TabStyle {
     float borderB = 0;
     bool shadow = false;
 };
+
+static bool TabHasFill(Background b) {
+    return b.gradient || b.color.a != 0;
+}
 
 static TabStyle TabNormal(TabVariant v, const Theme& th) {
     TabStyle s;
@@ -157420,11 +165753,11 @@ static TabStyle TabSelected(TabVariant v, const Theme& th) {
             break;
         case TabVariant::Pill:
             s.fg = th.primaryFg;
-            s.bg = th.primary;
+            s.bg = th.tokens.primary;
             break;
         case TabVariant::Segmented:
             s.fg = th.tabActiveFg;
-            s.innerBg = th.background;
+            s.innerBg = th.tokens.background;
             s.shadow = true;
             break;
         case TabVariant::Underline:
@@ -157454,11 +165787,11 @@ static TabStyle TabHovered(TabVariant v, bool selected, const Theme& th) {
             break;
         case TabVariant::Pill:
             s.fg = th.secondaryFg;
-            s.bg = th.secondary;
+            s.bg = th.tokens.secondary;
             break;
         case TabVariant::Segmented:
             s.fg = th.tabActiveFg;
-            s.innerBg = selected ? th.background : kTabNone;
+            s.innerBg = selected ? th.tokens.background : Background(kTabNone);
             break;
         case TabVariant::Underline:
             s.fg = th.tabActiveFg;
@@ -157471,31 +165804,15 @@ static TabStyle TabHovered(TabVariant v, bool selected, const Theme& th) {
 }
 
 static TabStyle TabDisabled(TabVariant v, bool selected, const Theme& th) {
-    TabStyle s = TabNormal(v, th);
-    s.fg = th.mutedFg;
-    switch (v) {
-        case TabVariant::Tab:
-            s.borderColor = selected ? th.border : kTabNone;
-            break;
-        case TabVariant::Outline:
-            s.borderColor = selected ? th.primary : th.border;
-            break;
-        case TabVariant::Pill:
-            if (selected) {
-                s.fg = RgbaOpacity(th.primaryFg, 0.5f);
-                s.bg = RgbaOpacity(th.primary, 0.5f);
-            }
-            break;
-        case TabVariant::Segmented:
-            s.bg = th.tabBar;
-            s.innerBg = selected ? th.background : kTabNone;
-            break;
-        case TabVariant::Underline:
-            s.borderColor = selected ? th.border : kTabNone;
-            break;
-        case TabVariant::Folder:
-            break;
-    }
+    TabStyle s = selected ? TabSelected(v, th) : TabNormal(v, th);
+
+    s.fg = selected && v == TabVariant::Pill
+               ? DisabledOnFill(s.fg, th)
+               : RgbaOpacity(s.fg, kDisabledOpacity);
+    s.bg = BackgroundOpacity(s.bg, kDisabledOpacity);
+    s.innerBg = BackgroundOpacity(s.innerBg, kDisabledOpacity);
+    s.borderColor = RgbaOpacity(s.borderColor, kDisabledOpacity);
+    s.shadow = false;
     return s;
 }
 
@@ -157799,6 +166116,12 @@ static El* TabMenuButton(TabBar* tabs, const Theme&, float,
         } else if (it.icon != IconName::None) {
             menu->Element(IconEl(cx->a, it.icon, Rems(cx, 1.f)));
             menu->Checked(i == tabs->selected);
+        } else if (it.menuTitle) {
+
+            El* title = it.menuTitle(cx, it.menuTitleUser);
+            menu->Element(Div(cx->a)->Flex1()->MinW(0)->Truncate()->Child(
+                title ? title : TextEl(cx->a, Tr("Dock.Unnamed"))));
+            menu->Checked(i == tabs->selected);
         } else {
             menu->MenuWithCheck(Tr("Dock.Unnamed"), i == tabs->selected);
         }
@@ -157863,29 +166186,31 @@ struct TabReorderHost {
     }
 };
 
-static El* TabReorderGhost(Ctx* cx, Str label) {
+static El* TabReorderGhost(Ctx* cx, Str label, UiSize size) {
     Arena* a = cx->a;
     const Theme& th = ThemeNow(cx->app);
-    El* text = Div(a)->MinW(0)->Truncate();
+
+    El* ghost = Div(a)
+                    ->Id(StrL("tab-bar-drag-preview"))
+                    ->Cursor(CursorKind::OpenHand)
+                    ->PadX(Rems(cx, 0.75f))
+                    ->PadY(Rems(cx, 0.25f))
+                    ->FontFamily(th.fontFamily)
+                    ->Font(UiFontPx(size))
+                    ->Border(1, th.border)
+                    ->Radius(th.radius)
+                    ->Bg(th.tokens.tabActiveBg)
+                    ->Fg(th.tabFg)
+                    ->Opacity(0.75f);
     if (label.s) {
-        text->Child(TextEl(a, label));
+        ghost->MaxW(Rems(cx, kDragPreviewMaxWidthRem))
+            ->Truncate()
+            ->Child(TextEl(a, label)->Font(UiFontPx(size))->Fg(th.tabFg));
+    } else {
+
+        ghost->W(Rems(cx, 6.f));
     }
-    return Div(a)
-        ->FlexRow()
-        ->ItemsCenter()
-        ->Gap(Rems(cx, 0.5f))
-        ->Cursor(CursorKind::OpenHand)
-        ->PadX(Rems(cx, 0.75f))
-        ->PadY(Rems(cx, 0.25f))
-        ->ClipX()
-        ->ClipY()
-        ->W(96)
-        ->Border(1, th.border)
-        ->Radius(th.radius)
-        ->Bg(th.tokens.tabActiveBg)
-        ->Fg(th.tabFg)
-        ->Opacity(0.75f)
-        ->Child(text);
+    return ghost;
 }
 
 static El* AttachTabContextMenu(TabBar* bar, El* tab, int index) {
@@ -158162,8 +166487,15 @@ El* TabBar::IntoEl() {
         TabStyle st = item.disabled            ? TabDisabled(variant, on, th)
                       : (on && !showIndicator) ? TabSelected(variant, th)
                                                : TabNormal(variant, th);
-        if (on && showIndicator && !item.disabled) {
-            st.fg = TabSelected(variant, th).fg;
+        if (on && showIndicator) {
+            st.fg = item.disabled ? TabDisabled(variant, true, th).fg
+                                  : TabSelected(variant, th).fg;
+
+            if (variant == TabVariant::Pill) {
+                st.bg = kTabNone;
+            } else if (variant == TabVariant::Underline) {
+                st.borderColor = kTabNone;
+            }
         }
         Str tabId = StrDup(a, fmt("%d", i));
         Listener click =
@@ -158205,7 +166537,7 @@ El* TabBar::IntoEl() {
             callerCorners = tab;
             if (on) selectedCorners = tab;
         }
-        if (st.bg.a) {
+        if (TabHasFill(st.bg)) {
             tab->Bg(st.bg);
         }
 
@@ -158227,7 +166559,7 @@ El* TabBar::IntoEl() {
         }
         if (!item.disabled) {
             TabStyle hov = TabHovered(variant, on, th);
-            if (hov.bg.a) {
+            if (TabHasFill(hov.bg)) {
                 tab->HoverBg(hov.bg);
             }
             tab->HoverFg(hov.fg);
@@ -158247,7 +166579,7 @@ El* TabBar::IntoEl() {
 
             CopyCorners(inner, callerCorners);
         }
-        if (st.innerBg.a) {
+        if (TabHasFill(st.innerBg)) {
             inner->Bg(st.innerBg);
         }
         if (st.shadow) {
@@ -158301,6 +166633,9 @@ El* TabBar::IntoEl() {
             paint->topPadding = folderM.topPadding;
             paint->selected = on;
             paint->bg = on ? th.tabActiveBg : th.secondary;
+            if (item.disabled) {
+                paint->bg = RgbaOpacity(paint->bg, kDisabledOpacity);
+            }
             folderFill = Div(a)
                              ->Absolute()
                              ->Top(0)
@@ -158417,6 +166752,11 @@ El* TabBar::IntoEl() {
     if (showIndicator) {
 
         El* ind = indicator->indicator;
+        bool selectedDisabled =
+            indicator->selected >= 0 && items[indicator->selected].disabled;
+        if (selectedDisabled && variant != TabVariant::Segmented) {
+            ind->Opacity(kDisabledOpacity);
+        }
         switch (variant) {
             case TabVariant::Underline:
                 ind->Bottom(0)->H(2)->Bg(th.tokens.primary);
@@ -158426,12 +166766,29 @@ El* TabBar::IntoEl() {
                 CopyCorners(ind, selectedCorners);
                 break;
             case TabVariant::Segmented:
-                ind->Top((h - innerH) * 0.5f)
-                    ->H(innerH)
-                    ->Radius(innerRadius)
-                    ->Bg(th.tokens.background);
+                ind->Top((h - innerH) * 0.5f)->H(innerH)->Radius(innerRadius);
+                if (selectedDisabled) {
+
+                    Background fill = BackgroundOpacity(th.tokens.background,
+                                                        kDisabledOpacity);
+                    ind->Bg(RgbaBlend(th.tabBarSegmented, fill.color));
+                    RaisedShadow(ind);
+                    if (ind->style.shadows && ind->style.shadowCount > 0) {
+                        int n = ind->style.shadowCount;
+                        auto* faded =
+                            (BoxShadow*)Alloc(a, n * (int)sizeof(BoxShadow));
+                        if (faded) {
+                            memcpy(faded, ind->style.shadows,
+                                   (size_t)n * sizeof(BoxShadow));
+                            FadedShadow(faded, n, kDisabledOpacity);
+                            ind->Shadows(faded, n);
+                        }
+                    }
+                } else {
+                    ind->Bg(th.tokens.background);
+                    RaisedShadow(ind);
+                }
                 CopyCorners(ind, selectedCorners);
-                RaisedShadow(ind);
                 break;
             default:
                 break;
@@ -158449,7 +166806,7 @@ El* TabBar::IntoEl() {
     if (reorderHost && drag && drag->data == reorderHost && drag->ix >= 0 &&
         drag->ix < len(items)) {
         Point off = WindowDragOffset(cx);
-        bar->Child(TabReorderGhost(cx, items[drag->ix].label)
+        bar->Child(TabReorderGhost(cx, items[drag->ix].label, size)
                        ->Fixed()
                        ->Left(cx->win->mouseX - off.x)
                        ->Top(cx->win->mouseY - off.y)
@@ -159697,6 +168054,7 @@ El* DataTable::BuildEl() {
         s->cellPadding = UiTableCellPadding(size);
         if (hasDelegate) {
             s->delegateData = data;
+            s->cellText = delegate.cellText;
             s->delegateSort = delegate.performSort;
             s->delegateMultiSort = delegate.performMultiSort;
             s->delegateMoveColumn = delegate.moveColumn;
@@ -159709,6 +168067,7 @@ El* DataTable::BuildEl() {
                                        : 20;
         } else {
             s->delegateData = data;
+            s->cellText = cellText;
             s->delegateSort = nullptr;
             s->delegateMultiSort = nullptr;
             s->delegateMoveColumn = nullptr;
@@ -165351,9 +173710,8 @@ El* TimeField::IntoEl() {
     TimeFieldState* st = state.Get(cx);
     bool focused = st && FocusHandleIsFocused(cx->win, st->focus);
 
-    Rgba bg = disabled ? RgbaMixOklab(th.inputBorder, th.transparent, 0.8f)
-                       : th.inputBg;
-    Rgba fg = disabled ? th.mutedFg : th.foreground;
+    Rgba bg = th.inputBg;
+    Rgba fg = th.foreground;
     TimeFieldLook* look = ArenaNew<TimeFieldLook>(a);
     look->segmentRadius = th.radius / 2.f;
     look->selection = th.selection;
@@ -165374,7 +173732,7 @@ El* TimeField::IntoEl() {
     UiInputTextSize(root, size);
     UiInputH(cx, root, size);
     if (disabled) {
-        root->Opacity(0.5f);
+        root->Opacity(kDisabledOpacity);
     }
     root->FocusRing(focused && !disabled);
     StyleApplyFields(&root->style, style, styleSet);
@@ -166189,9 +174547,9 @@ static El* RetainedDatePickerIntoEl(DatePicker* self) {
         trigger->Radius(th.radius)
             ->Bg(th.inputBg)
             ->Border(1, focused ? th.ring : th.inputBorder);
-        if (self->disabled) {
-            trigger->Opacity(0.5f);
-        }
+    }
+    if (self->disabled) {
+        trigger->Opacity(kDisabledOpacity);
     }
     if (focused && self->appearance && !self->disabled) {
         trigger->FocusRing(self->focusRing);
@@ -166210,15 +174568,13 @@ static El* RetainedDatePickerIntoEl(DatePicker* self) {
         text->FontFeatures(FontFeatures::TabularFigures);
     }
     El* triggerRow = SpreadRow(cx)->Child(text);
-    if (!self->disabled) {
-        if (self->cleanable && hasDate) {
-            triggerRow
-                ->Child(ClearButton(cx)->OnClick(clear)->IntoEl()->StopClick());
-        } else {
-            triggerRow->Child(
-                IconEl(a, IconName::Calendar, UiIconPx(cx, UiSize::XSmall))
-                    ->Fg(th.mutedFg));
-        }
+    if (self->cleanable && hasDate && !self->disabled) {
+        triggerRow
+            ->Child(ClearButton(cx)->OnClick(clear)->IntoEl()->StopClick());
+    } else {
+        triggerRow
+            ->Child(IconEl(a, IconName::Calendar, UiIconPx(cx, UiSize::XSmall))
+                        ->Fg(th.mutedFg));
     }
     trigger->Child(triggerRow);
     if (!self->disabled) {
@@ -166358,14 +174714,14 @@ El* DatePicker::IntoEl() {
             ->Border(1, open ? th.ring : th.inputBorder);
     }
     if (disabled) {
-        trigger->Opacity(0.5f);
+        trigger->Opacity(kDisabledOpacity);
     }
     trigger->Child(TextEl(a, title)->Font(font)->Fg(complete ? th.foreground
                                                              : th.mutedFg));
     if (cleanable && hasDate && !disabled) {
         trigger
             ->Child(ClearButton(cx)->OnClick(onClear)->IntoEl()->StopClick());
-    } else if (open) {
+    } else {
         trigger
             ->Child(IconEl(a, IconName::Calendar, UiIconPx(cx, UiSize::XSmall))
                         ->Fg(th.mutedFg));
@@ -167618,6 +175974,8 @@ DialogId WindowOpenDialog(Ctx* cx, EntityId view, bool overlay) {
     layer.id = l->nextDialogId++;
     layer.cancelFocus = FocusHandleNew(cx);
     layer.okFocus = FocusHandleNew(cx);
+    layer.footerStart = FocusHandleNew(cx);
+    layer.defaultAction = FocusHandleNew(cx);
     RecordDialogFocus(l, &layer, cx->win);
     VecAppend(l->dialogs, layer);
     Notify(cx);
@@ -185273,7 +193631,7 @@ bool RegisterInputGroup(shell::ComponentRegistry* registry,
 
 namespace gpui::component_shell::input_tokens {
 
-static bool Record(PayloadBuild* build, const ComponentArgument* args,
+static bool component_shell_input_tokens_Record(PayloadBuild* build, const ComponentArgument* args,
                    int count, Op::Kind kind, const char* message) {
     if (count != 1 || args[0].kind != shell::ComponentArgumentKind::Callback)
         return build->Fail(Str(message));
@@ -185285,24 +193643,24 @@ static bool Record(PayloadBuild* build, const ComponentArgument* args,
 
 bool RecordRender(PayloadBuild* build, const ComponentArgument* args,
                   int count) {
-    return Record(build, args, count, Op::Render, "token expects a renderer");
+    return component_shell_input_tokens_Record(build, args, count, Op::Render, "token expects a renderer");
 }
 
 bool RecordClick(PayloadBuild* build, const ComponentArgument* args,
                  int count) {
-    return Record(build, args, count, Op::Click,
+    return component_shell_input_tokens_Record(build, args, count, Op::Click,
                   "on_token_click expects a listener");
 }
 
 bool RecordHover(PayloadBuild* build, const ComponentArgument* args,
                  int count) {
-    return Record(build, args, count, Op::Hover,
+    return component_shell_input_tokens_Record(build, args, count, Op::Hover,
                   "on_token_hover expects a listener");
 }
 
 bool RecordChange(PayloadBuild* build, const ComponentArgument* args,
                   int count) {
-    return Record(build, args, count, Op::Change,
+    return component_shell_input_tokens_Record(build, args, count, Op::Change,
                   "on_change expects a listener");
 }
 
@@ -186948,19 +195306,31 @@ bool MayLoadDocument(const Capabilities& capabilities, Str url) {
 
 bool WebUrlAccepted(const Capabilities& capabilities, Str url,
                     const char* context, Str* error) {
-    if (!(StrStartsWith(url, "about:") || IsWebUrl(url))) {
+    if (!IsWebUrl(url)) {
         if (error) {
             *error = fmt("%s expects an http or https URL, got `%s`",
                          Str(context), url);
         }
         return false;
     }
-    if (!MayLoadDocument(capabilities, url)) {
+    if (!capabilities.MayGet(url)) {
         if (error) {
             *error =
                 fmt("%s cannot load `%s`; grant GET for it in "
                     "capabilities.network.hosts or capabilities.network.http",
                     Str(context), url);
+        }
+        return false;
+    }
+    return true;
+}
+
+bool WebPageAccepted(const Capabilities& capabilities, Str url,
+                     const char* context, Str* error) {
+    if (!capabilities.MayGet(url)) {
+        if (error) {
+            *error = fmt("%s cannot run in `%s`; it is not granted",
+                         Str(context), url);
         }
         return false;
     }
@@ -187374,7 +195744,11 @@ static bool EvaluateScript(shell::StateCall* call, void* state,
     ShellWebView* self = (ShellWebView*)state;
     wry::WebView* raw = WebViewRaw(PageOf(state));
     Str page = raw ? wry::WebViewUrlTemp(raw) : Str{};
-    if (!raw || !self || !MayLoadDocument(self->capabilities, page)) {
+    Str refusal;
+    if (!raw || !self ||
+        !WebPageAccepted(self->capabilities, page,
+                         "WebViewState.evaluate_script", &refusal)) {
+        if (refusal.s) return call->Fail(refusal);
         return call->Fail(
             fmt("WebViewState.evaluate_script cannot run in `%s`; it is not "
                 "granted",
@@ -187480,7 +195854,8 @@ static constexpr shell::StateDescriptor component_shell_media_webview_kState = {
     component_shell_media_webview_kStateArgs,
     "A retained native web page loaded from an http or https URL. The "
     "application needs the network grant `fetch` would need to GET each page "
-    "it shows. The page posts text to the script with "
+    "it shows; what a page loads itself is not checked, so show only pages "
+    "you trust. The page posts text to the script with "
     "`window.ipc.postMessage(text)`.",
     &NewWebViewState,
     component_shell_media_webview_kStateMethods,
@@ -187496,7 +195871,8 @@ static constexpr ArgumentDescriptor kLoadArgs[] = {
     {"listener", SchemaCallback("(url: string, cx: Context) => void")}};
 static constexpr MethodDescriptor component_shell_media_webview_kMethods[] = {
     {"on_message", kMessageArgs,
-     "Receives the text a page sends with `window.ipc.postMessage(text)`.",
+     "Receives the text a page sends with `window.ipc.postMessage(text)`. "
+     "Check it before acting on it.",
      &component_shell_media_webview_RecordMessage},
     {"on_load", kLoadArgs,
      "Receives the URL of each document that finishes loading, whether the "
@@ -195491,6 +203867,29 @@ static int OpenIndex(Builder* b, Str name) {
     return -1;
 }
 
+static bool TableScopeBoundary(Str name) {
+    return StrEq(name, StrL("table")) || StrEq(name, StrL("html")) ||
+           StrEq(name, StrL("template"));
+}
+
+static int OpenIndexInTableScope(Builder* b, Str name) {
+    for (int i = len(b->open) - 1; i >= 0; i--) {
+        Str open = NodeName(b->a, b->open[i]);
+        if (StrEq(open, name)) return i;
+        if (TableScopeBoundary(open)) return -1;
+    }
+    return -1;
+}
+
+static int OpenCellInTableScope(Builder* b) {
+    for (int i = len(b->open) - 1; i >= 0; i--) {
+        Str open = NodeName(b->a, b->open[i]);
+        if (StrEq(open, StrL("td")) || StrEq(open, StrL("th"))) return i;
+        if (TableScopeBoundary(open)) return -1;
+    }
+    return -1;
+}
+
 static bool HasOpen(Builder* b, Str name) {
     return OpenIndex(b, name) >= 0;
 }
@@ -195655,13 +204054,11 @@ static void CloseImplied(Builder* b, Str name) {
         if (at > OpenIndex(b, StrL("dl"))) b->open.Truncate(at);
     }
     if (StrEq(name, StrL("tr"))) {
-        int at = OpenIndex(b, StrL("tr"));
+        int at = OpenIndexInTableScope(b, StrL("tr"));
         if (at >= 0) b->open.Truncate(at);
     }
     if (StrEq(name, StrL("td")) || StrEq(name, StrL("th"))) {
-        int td = OpenIndex(b, StrL("td"));
-        int th = OpenIndex(b, StrL("th"));
-        int at = td > th ? td : th;
+        int at = OpenCellInTableScope(b);
         if (at >= 0) b->open.Truncate(at);
     }
     if (len(name) == 2 && name.s[0] == 'h' && name.s[1] >= '1' &&
@@ -195827,6 +204224,11 @@ static void EndTag(Builder* b, const Token* token) {
         return;
     }
     int at = OpenIndex(b, name);
+    if (StrEq(name, StrL("tr"))) {
+        at = OpenIndexInTableScope(b, name);
+    } else if (StrEq(name, StrL("td")) || StrEq(name, StrL("th"))) {
+        at = OpenCellInTableScope(b);
+    }
     if (at >= 0) b->open.Truncate(at);
     if (b->pauseOnScript && b->options.scriptingEnabled &&
         StrEq(name, StrL("script"))) {
@@ -205869,8 +214271,7 @@ struct BundleTree {
 };
 
 static bool AddDirectory(BundleTree* tree, Str directory, Str prefix,
-                         Str exclude, bool isRoot, Vec<Str>* visited,
-                         Str* error);
+                         Str exclude, Vec<Str>* parents, Str* error);
 
 static bool shell_bundle_Canonical(Str path, Str* out, Str* error) {
     if (out) *out = {};
@@ -205897,18 +214298,30 @@ static bool LeftOut(Str name, bool isRoot) {
     return false;
 }
 
-static bool AddDirectory(BundleTree* tree, Str directory, Str prefix,
-                         Str exclude, bool isRoot, Vec<Str>* visited,
-                         Str* error) {
-    Str canonical;
-    if (!shell_bundle_Canonical(directory, &canonical, error)) return false;
-    for (int i = 0; i < len(visited); i++) {
-        if (StrEq(visited->els[i], canonical)) {
-            StrFree(canonical);
-            return true;
-        }
+static bool PathInside(Str root, Str path) {
+    if (StrEq(root, path)) return true;
+    int n = len(root);
+    return n > 0 && len(path) > n && path.s[n] == '/' &&
+           memcmp(path.s, root.s, (size_t)n) == 0;
+}
+
+static bool ParentsContain(Vec<Str>* parents, Str path) {
+    for (int i = 0; i < len(parents); i++) {
+        if (StrEq(parents->els[i], path)) return true;
     }
-    VecAppend(*visited, canonical);
+    return false;
+}
+
+static void ParentsPop(Vec<Str>* parents) {
+    int last = len(parents) - 1;
+    if (last < 0) return;
+    StrFree(parents->els[last]);
+    parents->len = last;
+}
+
+static bool AddDirectory(BundleTree* tree, Str directory, Str prefix,
+                         Str exclude, Vec<Str>* parents, Str* error) {
+    bool isRoot = len(parents) == 1;
     Vec<DirEntry> listed;
     if (!VecResize(listed, 4096)) {
         VecReset(listed);
@@ -205928,42 +214341,65 @@ static bool AddDirectory(BundleTree* tree, Str directory, Str prefix,
             StrFree(path);
             continue;
         }
-        Str canon;
-        bool excluded = false;
-        if (shell_bundle_Canonical(path, &canon, nullptr) && exclude &&
-            StrEq(canon, exclude))
-            excluded = true;
-        StrFree(canon);
-        if (excluded) {
+        Str target;
+        if (!shell_bundle_Canonical(path, &target, error)) {
+            StrFree(path);
+            VecReset(listed);
+            return false;
+        }
+
+        if ((exclude && StrEq(target, exclude)) ||
+            ParentsContain(parents, target)) {
+            StrFree(target);
             StrFree(path);
             continue;
         }
-        bool dir = listed.els[i].isDir;
-        bool file = listed.els[i].isFile;
-        if (listed.els[i].isSymlink) {
-            dir = PlatDirExists(path.s);
-            file = PlatFileExists(path.s);
+        if (!PathInside(parents->els[0], target)) {
+            BundleFail(
+                error,
+                fmt("%s links to %s, outside the application; copy what it "
+                    "needs into the application",
+                    path, target));
+            StrFree(target);
+            StrFree(path);
+            VecReset(listed);
+            return false;
         }
+        bool dir = PlatDirExists(target.s);
+        bool file = PlatFileExists(target.s);
         Str inner = StrDup(fmt("%s/%s", prefix, name));
         if (dir) {
-            if (!tree->Directory(inner) ||
-                !AddDirectory(tree, path, inner, exclude, false, visited,
-                              error)) {
+            if (!tree->Directory(inner) || !VecAppend(*parents, target)) {
+                StrFree(target);
+                StrFree(inner);
+                StrFree(path);
+                VecReset(listed);
+                return BundleFail(error, StrL("the bundle is empty"));
+            }
+            target = {};
+            if (!AddDirectory(tree, path, inner, exclude, parents, error)) {
+                ParentsPop(parents);
                 StrFree(inner);
                 StrFree(path);
                 VecReset(listed);
                 return false;
             }
+            ParentsPop(parents);
         } else if (file) {
             Str bytes;
-            if (!ReadWholeFile(path, kBundleReadLimit, &bytes, error) ||
-                !tree->Add(inner, bytes, PlatFileIsExecutable(path.s), false)) {
+            if (!ReadWholeFile(target, kBundleReadLimit, &bytes, error) ||
+                !tree->Add(inner, bytes, PlatFileIsExecutable(target.s),
+                           false)) {
                 StrFree(bytes);
+                StrFree(target);
                 StrFree(inner);
                 StrFree(path);
                 VecReset(listed);
                 return false;
             }
+            StrFree(target);
+        } else {
+            StrFree(target);
         }
         StrFree(inner);
         StrFree(path);
@@ -205976,9 +214412,16 @@ static bool AddApplication(BundleTree* tree, Str root, Str prefix, Str exclude,
                            Str* error) {
     if (!tree->Directory(prefix))
         return BundleFail(error, StrL("the bundle is empty"));
-    Vec<Str> visited;
-    bool ok = AddDirectory(tree, root, prefix, exclude, true, &visited, error);
-    StrVecFree(&visited);
+    Vec<Str> parents;
+    Str rootPath;
+    if (!shell_bundle_Canonical(root, &rootPath, error) || !VecAppend(parents, rootPath)) {
+        StrFree(rootPath);
+        StrVecFree(&parents);
+        return error && *error ? false
+                               : BundleFail(error, fmt("cannot read %s", root));
+    }
+    bool ok = AddDirectory(tree, root, prefix, exclude, &parents, error);
+    StrVecFree(&parents);
     return ok;
 }
 
@@ -205998,6 +214441,26 @@ bool BundleApplicationPaths(Str root, Str prefix, Str exclude, Str* paths,
     tree.Free();
     if (paths) *paths = out.TakeStr();
     return true;
+}
+
+bool BundleApplicationFileBytes(Str root, Str prefix, Str exclude, Str inner,
+                                Str* bytes, Str* error) {
+    if (bytes) *bytes = {};
+    BundleTree tree;
+    if (!AddApplication(&tree, root, prefix, exclude, error)) {
+        tree.Free();
+        return false;
+    }
+    for (int i = 0; i < len(tree.items); i++) {
+        if (!tree.items.els[i].directory &&
+            StrEq(tree.items.els[i].path, inner)) {
+            if (bytes) *bytes = StrDup(tree.items.els[i].bytes);
+            tree.Free();
+            return true;
+        }
+    }
+    tree.Free();
+    return BundleFail(error, fmt("the bundle has no %s", inner));
 }
 
 static void PutOctal(char* field, int width, uint64_t value) {
@@ -209803,6 +218266,14 @@ bool GitDependencyStore::LinkForEditor(
         StrFree(modules);
         return true;
     }
+
+    Str modulesTarget = {};
+    if (DependencyReadDirectoryLink(modules, &modulesTarget)) {
+        StrFree(modulesTarget);
+        StrFree(modules);
+        return true;
+    }
+    StrFree(modulesTarget);
     bool ok = DependencyMakeDirectories(modules, error);
     Vec<Str> declared;
     for (int i = 0; ok && i < len(dependencies.items); i++) {
@@ -209815,6 +218286,25 @@ bool GitDependencyStore::LinkForEditor(
             if (shell_dependencies_IsSeparator(link.s[c])) lastSeparator = c;
         if (lastSeparator > 0) {
             Str parent(link.s, lastSeparator);
+            bool linkedParent = false;
+            Str walk = StrDup(parent);
+            while (walk.s && len(walk) > len(modules)) {
+                Str ancestorTarget = {};
+                if (DependencyReadDirectoryLink(walk, &ancestorTarget)) {
+                    StrFree(ancestorTarget);
+                    linkedParent = true;
+                    break;
+                }
+                StrFree(ancestorTarget);
+                int cut = -1;
+                for (int c = 0; c < len(walk); c++)
+                    if (shell_dependencies_IsSeparator(walk.s[c])) cut = c;
+                if (cut < 0) break;
+                walk.s[cut] = 0;
+                walk.len = cut;
+            }
+            StrFree(walk);
+            if (linkedParent) continue;
             ok = DependencyMakeDirectories(parent, error);
         }
         if (!ok) break;
@@ -210674,7 +219164,9 @@ Str ExplainOutOfMemory(Arena* arena, void* js, Str message, bool thrownNull) {
     bool nearlyFull = limited && (double)usage.malloc_size >=
                                      0.9 * (double)usage.malloc_limit;
     bool oom = StrEq(message, StrL("out of memory"));
-    if (!oom && !(thrownNull && nearlyFull)) return {};
+
+    bool missing = thrownNull || !message;
+    if (!oom && !(missing && nearlyFull)) return {};
     if (oom && !limited) {
         return Dup(arena, fmt("The script ran out of memory: the system could "
                               "not allocate more.\n%s",
@@ -214177,6 +222669,15 @@ static bool Replace(StateCall* call, void* state,
     return true;
 }
 
+static bool Focus(StateCall* call, void* state, const ComponentDataValue*,
+                  int count) {
+    if (!Arity(call, count, 0, "focus")) return false;
+    InputFocus(Input(state), call->app, call->window);
+    shell_input_tokens_Changed(call);
+    call->out = ComponentDataValue::Null();
+    return true;
+}
+
 template <StateMethod operation>
 static bool EditorText(StateCall* call, void* state,
                        const ComponentDataValue* args, int count) {
@@ -214236,14 +222737,16 @@ static bool SetTabSize(StateCall* call, void* state,
              &input_tokens::SetSelectedRange},                                \
             {"selected_range", "(): InputRange", true,                        \
              &input_tokens::SelectedRange},                                   \
+            {"replace", "(text: string): void", false,                        \
+             &input_tokens::Replace},                                         \
         {                                                                     \
-            "replace", "(text: string): void", false, &input_tokens::Replace  \
+            "focus", "(): void", false, &input_tokens::Focus                  \
         }                                                                     \
     }
 
-const StateMethodDescriptor kInputTokenStateMethods[9] =
+const StateMethodDescriptor kInputTokenStateMethods[10] =
     GPUI_INPUT_TOKEN_STATE_METHODS;
-const StateMethodDescriptor kTextareaTokenStateMethods[9] =
+const StateMethodDescriptor kTextareaTokenStateMethods[10] =
     GPUI_INPUT_TOKEN_STATE_METHODS;
 
 const StateMethodDescriptor kEditorStateMethods[6] = {
@@ -214399,6 +222902,70 @@ InlineTokenCallbacks* InlineTokenCallbacks::WithHover(ComponentCallback hover) {
 
 InlineTokenHoverListener InlineTokenCallbacks::HoverListener() const {
     return hoverListener.IsSet() ? &HoverInlineToken : nullptr;
+}
+
+}
+
+#line 1 "src/shell/launch.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPrograms[] = {"jar", "jnlp"};
+
+int LaunchPlatformProgramCount();
+const char* LaunchPlatformProgram(int index);
+bool LaunchSystemRuns(Str extension);
+bool LaunchIsProgramByContent(Str path, bool hasExtension);
+
+static bool shell_launch_IsSeparator(char c) {
+    return c == '/' || c == '\\';
+}
+
+static bool PathExtension(Str path, Str* out) {
+    int start = 0;
+    for (int i = 0; i < len(path); i++) {
+        if (shell_launch_IsSeparator(path.s[i])) start = i + 1;
+    }
+    int dot = -1;
+    for (int i = start; i < len(path); i++) {
+        if (path.s[i] == '.') dot = i;
+    }
+
+    if (dot <= start || dot + 1 >= len(path)) return false;
+    *out = Str(path.s + dot + 1, len(path) - dot - 1);
+    return true;
+}
+
+static bool Listed(Str extension, const char* const* names, int count) {
+    for (int i = 0; i < count; i++) {
+        if (StrEqI(extension, names[i])) return true;
+    }
+    return false;
+}
+
+static bool IsProgram(Str path) {
+    Str extension = {};
+    bool hasExtension = PathExtension(path, &extension);
+    if (hasExtension) {
+        if (Listed(extension, kPrograms, 2)) return true;
+        int n = LaunchPlatformProgramCount();
+        for (int i = 0; i < n; i++) {
+            if (StrEqI(extension, LaunchPlatformProgram(i))) return true;
+        }
+        if (LaunchSystemRuns(extension)) return true;
+    }
+    return LaunchIsProgramByContent(path, hasExtension);
+}
+
+bool LaunchRunsWhenOpened(Str path) {
+    if (!path || len(path) == 0 || len(path) >= kMaxPath) return true;
+    TempStr input = StrDupTemp(path);
+    TempStr resolved = AllocStrTemp(kMaxPath - 1);
+    if (!input.s || !resolved.s ||
+        !PlatCanonicalPath(input.s, resolved.s, len(resolved) + 1)) {
+        return true;
+    }
+    return IsProgram(path) || IsProgram(Str(resolved.s));
 }
 
 }
@@ -216569,6 +225136,16 @@ static DocumentImages* DocumentImagesFor(Ctx* cx, Policy* policy) {
     return images;
 }
 
+static El* ShellImageEl(Ctx* cx, const shell::Component& component) {
+    if (!StrStartsWithI(component.text, "http://") &&
+        !StrStartsWithI(component.text, "https://")) {
+        return ImageEl(cx->a, component.text);
+    }
+    return ImageEl(
+        cx->a, DocumentImageSource(component.text,
+                                   DocumentImagesFor(cx, component.policy)));
+}
+
 static shell::RetainedEntry* BindNumberInput(Ctx* cx, ShellRuntime* runtime,
                                              const shell::Component& component,
                                              const MaterialBehavior& behavior,
@@ -216809,7 +225386,7 @@ static El* shell_materialize_Construct(Ctx* cx, ShellRuntime* runtime,
             return icon;
         }
         case shell::ComponentKind::Image:
-            return ImageEl(cx->a, component.text);
+            return ShellImageEl(cx, component);
         case shell::ComponentKind::Slider:
         case shell::ComponentKind::SliderTrack:
         case shell::ComponentKind::SliderIndicator:
@@ -217267,9 +225844,11 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
         element = NumberInput::Compose(cx, nativeId, state, behavior.disabled,
                                        decrementButton, editor, incrementButton,
                                        behavior.controlsRight, ordinary);
-        element->OnAccessibilityDecrement(decrement)
-            ->OnAccessibilityIncrement(increment)
-            ->OnKeyDown(Listen(cx, &ScriptView::OnNumberKey, (int64_t)key));
+        if (!behavior.disabled) {
+            element->OnAccessibilityDecrement(decrement)
+                ->OnAccessibilityIncrement(increment)
+                ->OnKeyDown(Listen(cx, &ScriptView::OnNumberKey, (int64_t)key));
+        }
         double numeric = 0;
         if (NumberParseValue(InputValue(state), &numeric))
             element->AriaNumericValue((float)numeric);
@@ -217380,7 +225959,23 @@ static El* MaterializeNode(Ctx* cx, ShellRuntime* runtime,
         }
     } else if (node->component.kind == shell::ComponentKind::Avatar) {
 
-        El* image = Slot(cx, runtime, specs, node, "image", error);
+        El* image = nullptr;
+        shell::SpecId imageId = SlotId(node, "image");
+        if (imageId) {
+            const shell::SpecNode* imageNode = specs->Node(imageId);
+            if (imageNode && imageNode->component.kind ==
+                                 shell::ComponentKind::AvatarImage) {
+                image = ShellImageEl(cx, imageNode->component);
+                ShellApplyNodeStyle(cx, specs, imageId, image, error);
+            } else {
+                logf(
+                    "shell: an Avatar's `image` slot must be an "
+                    "AvatarImage.new(path); a %s there is not rendered at "
+                    "all\n",
+                    imageNode ? Str(shell::ComponentName(imageNode->component))
+                              : StrL("(nothing)"));
+            }
+        }
         El* fallback = Slot(cx, runtime, specs, node, "fallback", error);
         if (!image && !fallback) {
             logf(
@@ -218009,11 +226604,18 @@ static bool ParseSemver(Str value, int* major, int* minor, int* patch) {
     }
     if (at < len(value)) {
         if (value.s[at] != '-' && value.s[at] != '+') return false;
+        at++;
+
+        if (at >= len(value) || value.s[at] == '.') return false;
         for (; at < len(value); at++) {
             char ch = value.s[at];
+            if (ch == '.') {
+                if (at + 1 >= len(value) || value.s[at + 1] == '.')
+                    return false;
+                continue;
+            }
             if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                  (ch >= '0' && ch <= '9') || ch == '-' || ch == '.' ||
-                  ch == '+'))
+                  (ch >= '0' && ch <= '9') || ch == '-' || ch == '+'))
                 return false;
         }
     }
@@ -222555,42 +231157,48 @@ static void DrainJobsLogged(ShellRuntime* runtime) {
     }
 }
 
+static Str DescribeJsError(Arena* arena, JSContext* ctx, JSValueConst error) {
+    StrBuilder out(arena);
+    Str raw = JsProp(arena, ctx, error, "message");
+    if (!raw) raw = JsText(arena, ctx, error);
+    Str explained = ExplainInterruption(arena, raw, &gInterruption);
+    if (!explained) explained = ExplainOutOfMemory(arena, ctx, raw, false);
+    if (explained) {
+        out.Append(explained);
+    } else {
+        Str name = JsProp(arena, ctx, error, "name");
+        if (name && !raw) {
+            out.Append(name);
+        } else if (name && !StrEq(name, StrL("Error"))) {
+            out.Append(name);
+            out.Append(StrL(": "));
+            if (raw) out.Append(raw);
+        } else if (!raw) {
+            out.Append(StrL("Error"));
+        } else {
+            out.Append(raw);
+        }
+    }
+    Str stack = JsProp(arena, ctx, error, "stack");
+    if (stack && !StackBlank(stack)) {
+        Str frames = stack;
+        if (raw && StrStartsWith(stack, raw)) {
+            frames = Str(stack.s + len(raw), len(stack) - len(raw));
+        }
+        Str tidy = TidyStack(arena, frames);
+        if (tidy && !StackBlank(tidy)) {
+            out.AppendChar('\n');
+            out.Append(tidy);
+        }
+    }
+    return out.TakeStr();
+}
+
 static Str ExceptionText(Arena* arena, JSContext* ctx) {
     JSValue exception = JS_GetException(ctx);
     StrBuilder out(arena);
     if (JS_IsError(exception)) {
-        Str raw = JsProp(arena, ctx, exception, "message");
-        if (!raw) raw = JsText(arena, ctx, exception);
-        Str explained = ExplainInterruption(arena, raw, &gInterruption);
-        if (!explained) explained = ExplainOutOfMemory(arena, ctx, raw, false);
-        if (explained) {
-            out.Append(explained);
-        } else {
-            Str name = JsProp(arena, ctx, exception, "name");
-            if (name && !raw) {
-                out.Append(name);
-            } else if (name && !StrEq(name, StrL("Error"))) {
-                out.Append(name);
-                out.Append(StrL(": "));
-                if (raw) out.Append(raw);
-            } else if (!raw) {
-                out.Append(StrL("Error"));
-            } else {
-                out.Append(raw);
-            }
-        }
-        Str stack = JsProp(arena, ctx, exception, "stack");
-        if (stack && !StackBlank(stack)) {
-            Str frames = stack;
-            if (raw && StrStartsWith(stack, raw)) {
-                frames = Str(stack.s + len(raw), len(stack) - len(raw));
-            }
-            Str tidy = TidyStack(arena, frames);
-            if (tidy && !StackBlank(tidy)) {
-                out.AppendChar('\n');
-                out.Append(tidy);
-            }
-        }
+        out.Append(DescribeJsError(arena, ctx, exception));
     } else if (JS_IsString(exception)) {
         Str text = JsText(arena, ctx, exception);
         out.Append(text ? text : StrL("JavaScript exception"));
@@ -223286,6 +231894,8 @@ static bool JsString(JSContext* ctx, JSValueConst value, Arena* arena,
     return true;
 }
 
+static Policy* CurrentPolicy(bool* release);
+
 static JSValue NativeComponent(JSContext* ctx, JSValueConst, int argc,
                                JSValueConst* argv) {
     ShellRuntimeImpl* impl = (ShellRuntimeImpl*)JS_GetContextOpaque(ctx);
@@ -223319,12 +231929,17 @@ static JSValue NativeComponent(JSContext* ctx, JSValueConst, int argc,
             return JS_EXCEPTION;
         }
     }
+
+    bool release = false;
+    if (component.kind == shell::ComponentKind::Image ||
+        component.kind == shell::ComponentKind::AvatarImage) {
+        component.policy = CurrentPolicy(&release);
+    }
     shell::SpecId id = impl->scratch->Push(component);
+    if (release) PolicyRelease(component.policy);
     ArenaDelete(arena);
     return JS_NewUint32(ctx, id);
 }
-
-static Policy* CurrentPolicy(bool* release);
 
 static JSValue NativeTextView(JSContext* ctx, JSValueConst, int argc,
                               JSValueConst* argv) {
@@ -226780,6 +235395,17 @@ static JSValue NativeInputReplace(JSContext* ctx, JSValueConst, int argc,
     return JS_UNDEFINED;
 }
 
+static JSValue NativeInputFocus(JSContext* ctx, JSValueConst, int argc,
+                                JSValueConst* argv) {
+    shell::RetainedEntry* entry =
+        MutableTextState(ctx, "focus()", argc, 1, argv);
+    if (!entry) return JS_EXCEPTION;
+    shell::ScopeHostContext host = shell::ScopeCurrentHost();
+    InputFocus(entry->input, host.GetApp(), host.GetWindow());
+    AppInvalidate(host.GetWindow());
+    return JS_UNDEFINED;
+}
+
 static JSValue NativeInputNumberOption(JSContext* ctx, JSValueConst, int argc,
                                        JSValueConst* argv, int magic) {
     if (RefuseRetainedMutation(ctx, "numeric input setter"))
@@ -228243,6 +236869,24 @@ static JSValue NativeOpenPath(JSContext* ctx, JSValueConst, int argc,
         return result;
     }
     StrFree(fsError);
+
+    Str target = JoinGrantedPath(arena, granted);
+    bool runRelease = false;
+    Policy* runPolicy = CurrentPolicy(&runRelease);
+    bool mayRun = PolicyCapabilities(runPolicy).MayRun(path);
+    if (runRelease) PolicyRelease(runPolicy);
+    if (shell::LaunchRunsWhenOpened(target) && !mayRun) {
+        CapabilityError execute = {};
+        execute.kind = CapabilityErrorKind::ExecuteDenied;
+        execute.subject = path;
+        Str detail = CapabilityErrorMessage(arena, execute);
+        JSValue result = JS_ThrowTypeError(
+            ctx, "cx.open_path(path) would run a program: %.*s", len(detail),
+            detail.s);
+        granted.Free();
+        ArenaDelete(arena);
+        return result;
+    }
     shell::ScopeHostContext host =
         HostForCall(ctx, explicitGeneration, generation,
                     "cx.open_path(path) needs a live host call; call it from "
@@ -228252,7 +236896,7 @@ static JSValue NativeOpenPath(JSContext* ctx, JSValueConst, int argc,
         ArenaDelete(arena);
         return JS_EXCEPTION;
     }
-    OpenPath(JoinGrantedPath(arena, granted));
+    OpenPath(target);
     granted.Free();
     ArenaDelete(arena);
     return JS_UNDEFINED;
@@ -228726,28 +237370,50 @@ static JSValue NativeClipboard(JSContext* ctx, JSValueConst, int argc,
     return result;
 }
 
+static Str FormatConsolePrintable(Arena* arena, JSContext* ctx,
+                                  JSValueConst value) {
+    if (JS_IsString(value)) {
+        Str text = JsText(arena, ctx, value);
+        return text ? text : StrDup(arena, StrL(""));
+    }
+    if (JS_IsUndefined(value)) {
+        return StrDup(arena, StrL("undefined"));
+    }
+    if (JS_IsFunction(ctx, value)) {
+        return StrDup(arena, StrL("[function]"));
+    }
+
+    if (JS_IsError(value)) {
+        return DescribeJsError(arena, ctx, value);
+    }
+    JSValue json = JS_JSONStringify(ctx, value, JS_UNDEFINED, JS_UNDEFINED);
+    Str text;
+    if (!JS_IsException(json) && !JS_IsUndefined(json) && !JS_IsNull(json)) {
+        text = JsText(arena, ctx, json);
+    }
+    if (JS_IsException(json)) {
+        JSValue exception = JS_GetException(ctx);
+        JS_FreeValue(ctx, exception);
+    }
+    JS_FreeValue(ctx, json);
+    return text ? text : StrDup(arena, StrL("[unprintable]"));
+}
+
 static JSValue NativeConsole(JSContext* ctx, JSValueConst, int argc,
                              JSValueConst* argv, int magic) {
-    StrBuilder out;
+    Arena* arena = ArenaNew();
+    StrBuilder out(arena);
     static const char* levels[] = {"log", "debug", "info", "warn", "error"};
     out.Append(
         fmt("[script %s]", Str(levels[magic >= 0 && magic < 5 ? magic : 0])));
     for (int i = 0; i < argc; i++) {
-        size_t n = 0;
-        const char* value = JS_ToCStringLen(ctx, &n, argv[i]);
         out.AppendChar(' ');
-        if (value) {
-            out.Append(Str(value, (int)n));
-            JS_FreeCString(ctx, value);
-        } else {
-            out.Append(StrL("<value>"));
-            JSValue exception = JS_GetException(ctx);
-            JS_FreeValue(ctx, exception);
-        }
+        out.Append(FormatConsolePrintable(arena, ctx, argv[i]));
     }
     Str message = out.TakeStr();
     log(message);
     StrFree(message);
+    ArenaDelete(arena);
     return JS_UNDEFINED;
 }
 
@@ -230355,13 +239021,37 @@ static JSValue NativeZlib(JSContext* ctx, JSValueConst, int argc,
     Str error;
     bool inflate = (magic & 1) != 0;
     bool gzip = magic >= 2;
-    bool ok = inflate ? shell::ZlibInflate(input, gzip, &output, &error)
-                      : shell::ZlibDeflate(input, gzip, &output, &error);
+    int maxOutput = -1;
+    if (inflate && argc >= 2 && !JS_IsUndefined(argv[1]) &&
+        !JS_IsNull(argv[1])) {
+        JSValue limit = JS_GetPropertyStr(ctx, argv[1], "maxOutputLength");
+        if (JS_IsException(limit)) {
+            return JS_EXCEPTION;
+        }
+        if (!JS_IsUndefined(limit) && !JS_IsNull(limit)) {
+            double number = 0;
+            if (!JS_IsNumber(limit) || JS_ToFloat64(ctx, &number, limit) < 0 ||
+                number < 0 || number > 2147483647.0 ||
+                number != (double)(int)number) {
+                JS_FreeValue(ctx, limit);
+                return JS_ThrowRangeError(ctx, "maxOutputLength is invalid");
+            }
+            maxOutput = (int)number;
+        }
+        JS_FreeValue(ctx, limit);
+    }
+    bool ok = inflate
+                  ? shell::ZlibInflate(input, gzip, &output, &error, maxOutput)
+                  : shell::ZlibDeflate(input, gzip, &output, &error);
     if (!ok) {
         const char* message =
             error.s ? error.s : "compression operation failed";
         int messageLen = error.s ? len(error) : (int)strlen(message);
-        JSValue result = JS_ThrowTypeError(ctx, "%.*s", messageLen, message);
+        bool ranged =
+            error.s && StrEq(error, StrL("output exceeds maxOutputLength"));
+        JSValue result =
+            ranged ? JS_ThrowRangeError(ctx, "%.*s", messageLen, message)
+                   : JS_ThrowTypeError(ctx, "%.*s", messageLen, message);
         StrFree(error);
         StrFree(output);
         return result;
@@ -231040,10 +239730,12 @@ globalThis.__gpui = (() => {
 
   const compression = (native, name) => (value) =>
     Buffer.from(native(standardBytes(value, "zlib." + name)));
+  const inflate = (native, name) => (value, options) =>
+    Buffer.from(native(standardBytes(value, "zlib." + name), options));
   const deflateSync = compression(__zlib_deflate, "deflateSync");
-  const inflateSync = compression(__zlib_inflate, "inflateSync");
+  const inflateSync = inflate(__zlib_inflate, "inflateSync");
   const gzipSync = compression(__zlib_gzip, "gzipSync");
-  const gunzipSync = compression(__zlib_gunzip, "gunzipSync");
+  const gunzipSync = inflate(__zlib_gunzip, "gunzipSync");
   globalThis.__shell_zlib = Object.freeze({
     deflateSync, inflateSync, gzipSync, gunzipSync,
   });
@@ -231285,6 +239977,7 @@ globalThis.__gpui = (() => {
     set_selected_range: (range) => __input_set_selected_range(handle, range),
     selected_range: () => __input_selected_range(handle),
     replace: (text) => __input_replace(handle, String(text ?? "")),
+    focus: () => __input_focus(handle),
     set_step: (value) => __input_set_step(handle, value == null ? null : Number(value)),
     set_min: (value) => __input_set_min(handle, value == null ? null : Number(value)),
     set_max: (value) => __input_set_max(handle, value == null ? null : Number(value)),
@@ -231304,6 +239997,7 @@ globalThis.__gpui = (() => {
     set_selected_range: (range) => __textarea_set_selected_range(handle, range),
     selected_range: () => __textarea_selected_range(handle),
     replace: (text) => __textarea_replace(handle, String(text ?? "")),
+    focus: () => __textarea_focus(handle),
     set_rows: (rows) => __textarea_set_rows(handle, Number(rows)),
     set_auto_grow: (min, max) => __textarea_set_auto_grow(handle, Number(min), Number(max)),
     set_soft_wrap: (value) => __textarea_set_soft_wrap(handle, Boolean(value)),
@@ -233350,11 +242044,11 @@ static bool InstallRuntime(ShellRuntimeImpl* impl, ShellError* error) {
     SetGlobalMagicFunction(impl->context, global, "__zlib_deflate", NativeZlib,
                            1, 0);
     SetGlobalMagicFunction(impl->context, global, "__zlib_inflate", NativeZlib,
-                           1, 1);
+                           2, 1);
     SetGlobalMagicFunction(impl->context, global, "__zlib_gzip", NativeZlib, 1,
                            2);
     SetGlobalMagicFunction(impl->context, global, "__zlib_gunzip", NativeZlib,
-                           1, 3);
+                           2, 3);
     SetGlobalFunction(impl->context, global, "__fetch_send", NativeFetch, 4);
     SetGlobalMagicFunction(impl->context, global, "__fs_read", NativeFs, 2,
                            (int)shell::FsOperation::Read);
@@ -233443,6 +242137,10 @@ static bool InstallRuntime(ShellRuntimeImpl* impl, ShellError* error) {
                       NativeInputReplace, 2);
     SetGlobalFunction(impl->context, global, "__textarea_replace",
                       NativeInputReplace, 2);
+    SetGlobalFunction(impl->context, global, "__input_focus", NativeInputFocus,
+                      1);
+    SetGlobalFunction(impl->context, global, "__textarea_focus",
+                      NativeInputFocus, 1);
     SetGlobalMagicFunction(impl->context, global, "__input_set_step",
                            NativeInputNumberOption, 2, 0);
     SetGlobalMagicFunction(impl->context, global, "__input_set_min",
@@ -233682,6 +242380,12 @@ ShellRuntime* ShellRuntime::Retain() {
 
 void ShellRuntime::SetEditorFiles(bool enabled) {
     if (impl) impl->editorFiles = enabled;
+}
+
+void ShellRuntime::SetHeapLimit(int64_t limit) {
+    if (!impl || !impl->jsRuntime) return;
+
+    JS_SetMemoryLimit(impl->jsRuntime, limit > 0 ? (size_t)limit : 0);
 }
 
 void ShellRuntime::Release() {
@@ -234027,6 +242731,26 @@ Str ShellRuntime::RenderToSpec(Arena* into, ViewObject* object, Window* window,
     return result;
 }
 
+bool ShellRuntime::DeleteGlobal(Str name) {
+    if (!impl || !impl->context || !name) return false;
+    JSValue global = JS_GetGlobalObject(impl->context);
+    if (JS_IsException(global)) {
+        JS_FreeValue(impl->context, global);
+        return false;
+    }
+    JSAtom atom = JS_NewAtomLen(impl->context, name.s, (size_t)len(name));
+    bool ok = atom != JS_ATOM_NULL &&
+              JS_DeleteProperty(impl->context, global, atom, 0) >= 0;
+    if (JS_HasException(impl->context)) {
+        JSValue ignored = JS_GetException(impl->context);
+        JS_FreeValue(impl->context, ignored);
+        ok = false;
+    }
+    JS_FreeAtom(impl->context, atom);
+    JS_FreeValue(impl->context, global);
+    return ok;
+}
+
 bool ShellRuntime::Eval(Str source, Str name, ShellError* error) {
     ShellErrorClear(error);
     BeginExecution(impl);
@@ -234039,6 +242763,27 @@ bool ShellRuntime::Eval(Str source, Str name, ShellError* error) {
     bool complete = Await(impl, value, error);
     JS_FreeValue(impl->context, value);
     return complete;
+}
+
+Str ShellRuntime::ConsolePrintable(Arena* arena, Str source, Str name,
+                                   ShellError* error) {
+    ShellErrorClear(error);
+    if (!impl || !arena) {
+        return {};
+    }
+    BeginExecution(impl);
+    Str file = name ? name : StrL("<eval>");
+    Str owned = StrDup(file);
+    JSValue value = JS_Eval(impl->context, source.s, (size_t)len(source),
+                            owned.s, JS_EVAL_TYPE_GLOBAL);
+    StrFree(owned);
+    if (JS_IsException(value)) {
+        CaptureException(impl, error);
+        return {};
+    }
+    Str text = FormatConsolePrintable(arena, impl->context, value);
+    JS_FreeValue(impl->context, value);
+    return text;
 }
 
 bool ShellRuntime::DrainJobs(int limit, ShellError* error) {
@@ -240091,7 +248836,9 @@ declare module "gpui-kit" {
      * a directory. `App::open_with_system`.
      *
      * The path must be inside a directory granted in `capabilities.fs.read`
-     * and must exist; anything else throws. Use this rather than running
+     * and must exist; anything else throws. A path the system would run rather
+     * than show, such as a `.exe`, a `.app` or a `.desktop` file, also has to
+     * be listed in `capabilities.fs.execute`, written the same way. Use this rather than running
      * `xdg-open` or `open` through `process.run`, which starts commands
      * without the desktop session's environment, so the opener cannot find
      * the default application.
@@ -240706,7 +249453,8 @@ static const char kShellTypes3[] = R"GPUI_DTS(     * filter or a sort can reorde
      * of it runs — the script is the only thing that can move the value, and it
      * moves it with `state.set_value(...)`.
      *
-     * Both the step buttons and the Up and Down keys report through it.
+     * The step buttons and the Up and Down keys report through it. Page Up and
+     * Page Down call it ten times, so read the current value on each call.
      */
     on_step<Self extends Element>(this: Self, handler: (action: "increment" | "decrement", cx: Context) => void): Self;
     /**
@@ -240993,8 +249741,9 @@ static const char kShellTypes4[] = R"GPUI_DTS(    track_scroll<Self extends Elem
      * Semantic only: it does **not** lay the group out. A group is a plain
      * block until the script says `.flex().flex_row()` or `.flex_col()`, so set
      * both — the axis for what a screen reader says, the layout for what is
-     * drawn. Omitted, each container keeps its own default: `RadioGroup` is
-     * vertical, `ToggleGroup` horizontal.
+     * drawn. A `ToggleGroup` also moves focus along it: Left and Right when
+     * horizontal, Up and Down when vertical. Omitted, each container keeps its
+     * own default: `RadioGroup` is vertical, `ToggleGroup` horizontal.
      */
     axis<Self extends Element>(this: Self, value: Axis): Self;
     /**
@@ -260224,6 +268973,10 @@ static const char kShellTypes59[] = R"GPUI_DTS(     * Sets the width of the elem
    * Unlike `svg`, this preserves the source image's colors instead of using it
    * as a theme-tinted icon mask. SVG, PNG, JPEG and other GPUI image formats
    * are supported by the host image loader.
+   *
+   * An `http` or `https` URL loads only where `capabilities.network` lets this
+   * script `GET` it, checked again at every redirect, and only in a host that
+   * has an HTTP client.
    */
   export function image(path: string): NativeElement;
 
@@ -261357,6 +270110,8 @@ static const char kShellTypes63[] = R"GPUI_DTS(   * as highlighted, and give it 
     selected_range(): InputRange;
     /** Replaces the selection with `text`, as typing would (one undo step). */
     replace(text: string): void;
+    /** Moves the keyboard into the field. */
+    focus(): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
     set_value(next: string | InputContent): void;
@@ -261428,6 +270183,8 @@ static const char kShellTypes64[] = R"GPUI_DTS(   *
     selected_range(): InputRange;
     /** Replaces the selection with `text`, as typing would (one undo step). */
     replace(text: string): void;
+    /** Moves the keyboard into the field. */
+    focus(): void;
     value(): string;
     /** Plain text, or a content snapshot to restore its tokens as well. */
     set_value(next: string | InputContent): void;
@@ -262088,9 +270845,15 @@ declare module "crypto" {
 }
 declare module "zlib" {
   export function deflateSync(data: string | Uint8Array): import("buffer").Buffer;
-  export function inflateSync(data: Uint8Array): import("buffer").Buffer;
+  /**
+   * Throws a `RangeError` once the output is longer than `maxOutputLength`
+   * bytes. There is no limit by default, so pass one for data that comes from
+   * outside: a few MiB of input can expand to several GiB.
+   */
+  export function inflateSync(data: Uint8Array, options?: { maxOutputLength?: number }): import("buffer").Buffer;
   export function gzipSync(data: string | Uint8Array): import("buffer").Buffer;
-  export function gunzipSync(data: Uint8Array): import("buffer").Buffer;
+  /** Takes the same `maxOutputLength` as `inflateSync`. */
+  export function gunzipSync(data: Uint8Array, options?: { maxOutputLength?: number }): import("buffer").Buffer;
 }
 interface Console {
   debug(...values: unknown[]): void;
@@ -263491,14 +272254,23 @@ void ScriptView::OnNumberKey(ScriptView* self, Ctx* cx, const KeyEvent* event,
                              int64_t binding) {
     ShellNumberBinding* value = (ShellNumberBinding*)binding;
     if (!self || !event || !value) return;
+    if (event->shift || event->ctrl || event->alt || event->platform ||
+        event->function) {
+        return;
+    }
     StepAction action;
-    if (!NumberStepForKey(event->vk, &action)) return;
+    int steps = 1;
+    if (!NumberStepForKey(event->vk, &action, &steps)) return;
     Listener onStep = value->onStep ? Listen(cx, &ScriptView::OnNumberStep,
                                              (int64_t)value->onStep)
                                     : Listener{};
-    if (NumberInputApplyStep(value->target, cx->app, cx->win, action, onStep)) {
+    if (NumberInputApplyStep(value->target, cx->app, cx->win, action, onStep,
+                             steps)) {
         const_cast<KeyEvent*>(event)->propagate = false;
         Notify(cx);
+    } else if (!value->target.disabled) {
+
+        const_cast<KeyEvent*>(event)->propagate = false;
     }
 }
 
@@ -308446,6 +317218,7 @@ void InputBindPlatformKeys(const char* ctx) {
         {"ctrl-f", input::MoveRight(), ctx},
         {"ctrl-h", input::Backspace(), ctx},
         {"ctrl-backspace", input::Backspace(), ctx},
+        {"ctrl-d", input::Delete(), ctx},
         {"cmd-backspace", input::DeleteToBeginningOfLine(), ctx},
         {"ctrl-k", input::DeleteToEndOfLine(), ctx},
         {"cmd-delete", input::DeleteToEndOfLine(), ctx},
@@ -308471,6 +317244,8 @@ void InputBindPlatformKeys(const char* ctx) {
         {"cmd-right", input::MoveEnd(), ctx},
         {"cmd-z", input::Undo(), ctx},
         {"cmd-shift-z", input::Redo(), ctx},
+        {"ctrl-p", input::MoveUp(), ctx},
+        {"ctrl-n", input::MoveDown(), ctx},
         {"cmd-up", input::MoveToStart(), ctx},
         {"cmd-down", input::MoveToEnd(), ctx},
         {"alt-left", input::MoveToPreviousWord(), ctx},
@@ -314232,6 +323007,7 @@ const PlatFacts kPlatFacts = {
     .monoFontAlternates = {"Monaco", "Courier New"},
     .shellDataDir = "/Library/Application Support",
     .shellPlatformName = "macos",
+    .appMenuBarTakesKeys = false,
     .exePath = ExePath,
     .disclaimSpeechResponsibility = DisclaimSpeechResponsibility,
 };
@@ -314699,6 +323475,7 @@ const PlatFacts kPlatFacts = {
     .scrollGestureLocks = false,
 
     .asyncIo = true,
+    .appMenuBarTakesKeys = false,
 
     .arenaReserveSize = 4ull * 1024ull * 1024ull,
     .arenaSmallReserveSize = 64ull * 1024ull,
@@ -316641,6 +325418,210 @@ bool FsRun(FsOperation operation, Str rootName, Str relative, Str input,
     }
     CloseHandle(root);
     return ok;
+}
+
+}
+
+#endif
+
+#if GPUI_OS_ANDROID
+#line 1 "src/shell/launch_android.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {"appimage", "desktop", "run"};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+bool LaunchSystemRuns(Str) {
+    return false;
+}
+
+bool LaunchIsProgramByContent(Str, bool) {
+    return false;
+}
+
+}
+
+#endif
+
+#if GPUI_OS_IOS
+#line 1 "src/shell/launch_ios.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {"appimage", "desktop", "run"};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+bool LaunchSystemRuns(Str) {
+    return false;
+}
+
+bool LaunchIsProgramByContent(Str, bool) {
+    return false;
+}
+
+}
+
+#endif
+
+#if GPUI_OS_LINUX
+#line 1 "src/shell/launch_linux.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {"appimage", "desktop", "run"};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+bool LaunchSystemRuns(Str) {
+    return false;
+}
+
+bool LaunchIsProgramByContent(Str, bool) {
+    return false;
+}
+
+}
+
+#endif
+
+#if GPUI_OS_MAC
+#line 1 "src/shell/launch_mac.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {
+    "action", "app",      "command",  "fileloc", "inetloc",  "mpkg",
+    "pkg",    "prefpane", "terminal", "tool",    "workflow",
+};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+bool LaunchSystemRuns(Str) {
+    return false;
+}
+
+bool LaunchIsProgramByContent(Str path, bool hasExtension) {
+    if (!path || len(path) == 0 || len(path) >= kMaxPath) return false;
+    TempStr named = StrDupTemp(path);
+    if (!named.s) return false;
+    if (PlatDirExists(named.s)) {
+        Str macos = PathJoin(path, StrL("Contents/MacOS"));
+        bool bundle = macos.s && PlatDirExists(macos.s);
+        StrFree(macos);
+        return bundle;
+    }
+    return !hasExtension && PlatFileIsExecutable(named.s);
+}
+
+}
+
+#endif
+
+#if GPUI_OS_WASM
+#line 1 "src/shell/launch_wasm.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {"appimage", "desktop", "run"};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+bool LaunchSystemRuns(Str) {
+    return false;
+}
+
+bool LaunchIsProgramByContent(Str, bool) {
+    return false;
+}
+
+}
+
+#endif
+
+#if GPUI_OS_WINDOWS
+#line 1 "src/shell/launch_win.cpp"
+
+namespace gpui::shell {
+
+static const char* const kPlatformPrograms[] = {
+    "appinstaller", "application", "appref-ms", "appx", "appxbundle",
+    "msix",         "msixbundle",  "py",        "pyw",  "pyz",
+    "pyzw",         "rb",          "rbw",
+};
+
+int LaunchPlatformProgramCount() {
+    return (int)(sizeof(kPlatformPrograms) / sizeof(kPlatformPrograms[0]));
+}
+
+const char* LaunchPlatformProgram(int index) {
+    if (index < 0 || index >= LaunchPlatformProgramCount()) return "";
+    return kPlatformPrograms[index];
+}
+
+extern "C" __declspec(dllimport) BOOL __stdcall AssocIsDangerous(
+    LPCWSTR pszAssoc);
+
+static bool OnPathExt(Str dotted) {
+    const char* list = getenv("PATHEXT");
+    if (!list) return false;
+    const char* at = list;
+    while (*at) {
+        const char* end = at;
+        while (*end && *end != ';') end++;
+        Str listed = TrimAscii(Str(at, (int)(end - at)));
+        if (StrEqI(listed, dotted)) return true;
+        at = *end ? end + 1 : end;
+    }
+    return false;
+}
+
+bool LaunchSystemRuns(Str extension) {
+    TempStr dotted = StrDupTemp(fmt(".%s", extension));
+    if (!dotted.s) return false;
+    if (OnPathExt(dotted)) return true;
+    return AssocIsDangerous(ToCWstrTemp(dotted)) != 0;
+}
+
+bool LaunchIsProgramByContent(Str, bool) {
+    return false;
 }
 
 }
