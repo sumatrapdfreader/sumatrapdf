@@ -194,7 +194,17 @@ int muconvert_main(int argc, char **argv)
 	fz_set_aa_level(ctx, alphabits);
 
 	if (layout_user_css)
-		layout_user_css_data = fz_read_text_file(ctx, layout_user_css);
+	{
+		fz_try(ctx)
+			layout_user_css_data = fz_read_text_file(ctx, layout_user_css);
+		fz_catch(ctx)
+		{
+			fz_report_error(ctx);
+			fprintf(stderr, "cannot read user stylesheet\n");
+			fz_drop_context(ctx);
+			return EXIT_FAILURE;
+		}
+	}
 
 	/* Open the output document. */
 	fz_try(ctx)

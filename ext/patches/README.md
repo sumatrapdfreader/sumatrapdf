@@ -134,6 +134,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0131-office-docx-converter` | a DOCX is converted by our `src/mupdf/docx.c`, which keeps styles, fonts, formatting and page margins; `office.c` only showed bare paragraphs |
 | `0132-pdf-highlight-single-fill` | fill a highlight's quads together so overlapping lines keep a uniform color (#4545) |
 | `0133-pdf-ink-highlight` | retain Multiply blending for freehand highlighters (#6700) |
+| `0134-convert-catch-unreadable-stylesheet` | `convert -U` reports a stylesheet it can't read instead of aborting |
 | `backport-ab37474fc-redact-actualtext` | redaction rewrites a tagged element's `/ActualText`, not `/Alt`; the redacted words stayed in the file (mupdf bug 709973) |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.6` plus these

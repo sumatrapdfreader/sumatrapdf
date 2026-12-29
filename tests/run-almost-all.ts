@@ -1563,6 +1563,7 @@ export const tests: NamedTest[] = orderForReuse([
   parallelTest("tool-poster"),
   parallelTest("tool-merge"),
   parallelTest("tool-grep"),
+  parallelTest("tool-convert"),
   ["issue-6745", issue6745],
   ["issue-6747", issue6747],
   ["issue-6748", issue6748],
