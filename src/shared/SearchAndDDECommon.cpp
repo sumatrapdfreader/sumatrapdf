@@ -538,6 +538,9 @@ void SaveTabFind(MainWindow* win) {
         state->wildcards = win->findWildcards;
         state->startMarked = win->searchStartMarked;
         state->modified = FindEditIsModified(win);
+        if (auto* dm = win->AsFixed(); visible && !pending && dm && dm->textSearch && len(dm->textSearch->result)) {
+            state->activeMatch = MatchKey(dm->textSearch->startPage, dm->textSearch->startGlyph);
+        }
         if (visible && !pending && HasFindCountFor(win, state->text) && str::Eq(state->pages, win->findPageRangeText)) {
             state->engine = win->findCountEngine;
             state->revision = tab->GetEngine()->TextCacheRevision();
@@ -552,6 +555,30 @@ void SaveTabFind(MainWindow* win) {
     }
     HideFindBar(win, true);
     ResetTabFind(win);
+}
+
+// A moved tab gets a new controller. Resume from the matching row in the
+// destination document, without scrolling or overriding a newer selection.
+static bool RestoreFindMatch(MainWindow* win, u64 key, const Vec<FindMatch>& matches) {
+    auto* dm = win->AsFixed();
+    if (!key || !dm || win->findThread || !dm->textSearch || len(dm->textSearch->result)) {
+        return false;
+    }
+    for (const FindMatch& hit : matches) {
+        if (MatchKey(hit.startPage, hit.startGlyph) != key) {
+            continue;
+        }
+        TextSearch* ts = dm->textSearch;
+        ts->SetMatchCase(win->findMatchCase);
+        ts->SetMatchWholeWord(win->findMatchWholeWord);
+        ts->SetWildcards(win->findWildcards);
+        ts->SetText(win->findCountText);
+        ts->StartAt(hit.startPage, hit.startGlyph);
+        ts->SelectUpTo(hit.endPage, hit.endGlyph);
+        ts->ResumeAfterSelection();
+        return true;
+    }
+    return false;
 }
 
 static void RestoreTabFind(MainWindow* win, WindowTab* tab) {
@@ -602,11 +629,12 @@ static void RestoreTabFind(MainWindow* win, WindowTab* tab) {
             str::ReplaceWithCopy(&win->findCountRangeText, state->pages);
             VecTransferAppend(win->findCountPositions, state->positions);
             VecTransferAppend(win->findMatches, state->matches);
+            RestoreFindMatch(win, state->activeMatch, win->findMatches);
             ShowMatchCount(win);
             FindWindowRefreshResults(win, false);
             ScheduleRepaint(win, 0);
         } else {
-            StartFindCount(win, state->text, state->matchCase, state->wholeWord);
+            StartFindCount(win, state->text, state->matchCase, state->wholeWord, state->activeMatch);
         }
     } else if (DocController* md = BrowserFindCtrl(win)) {
         str::ReplaceWithCopy(&win->browserFindTerm, state->text);
@@ -1829,6 +1857,7 @@ void InvalidateFindForDocumentChange(MainWindow* win) {
 
 struct CountThreadData {
     MainWindow* win = nullptr;
+    u64 activeMatch = 0;
     EngineBase* engine = nullptr; // AddRef'd by the caller, released by the thread
     Str text;
     bool matchCase = false;
@@ -1947,7 +1976,9 @@ static void CountEndTask(CountEndTaskData* d) {
         win->findCountValid = true;
         if (d->matches) {
             // install the snippet list (steal ownership of the snippet strings)
-            FindWindowSaveSelectedMatch(win);
+            if (!RestoreFindMatch(win, ctd->activeMatch, *d->matches)) {
+                FindWindowSaveSelectedMatch(win);
+            }
             ClearFindMatches(win);
             win->findMatches = *d->matches;
             for (int i = 0; i < len(*d->matches); i++) {
@@ -2261,7 +2292,7 @@ void AbortCount(MainWindow* win) {
 // scan is already running, remember only the latest request and let the running
 // worker start it when it finishes, so rapid typing never piles up scans and
 // the UI thread never blocks waiting on a scan.
-void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWord) {
+void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWord, u64 activeMatch) {
     DisplayModel* dm = win->AsFixed();
     if (!dm) {
         return;
@@ -2302,6 +2333,7 @@ void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWo
     int startPage = win->ctrl ? win->ctrl->CurrentPageNo() : 1;
     auto* d = new CountThreadData(win, engine, text, matchCase, matchWholeWord, wantMatchList, wantSnippets, startPage,
                                   win->findPageRangeText, epoch);
+    d->activeMatch = activeMatch;
     if (auto* tab = win->CurrentTab(); tab && tab->searchScannedPages && CanRecognizePages(tab)) {
         d->pageOcr = NewSearchOcr(engine, dm->GetRotation());
     }

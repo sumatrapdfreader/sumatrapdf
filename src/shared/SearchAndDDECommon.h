@@ -113,7 +113,7 @@ Color FindCurrentMatchColor();
 
 // implemented by each app
 bool ApplyFindPageRange(MainWindow* win);
-void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWord);
+void StartFindCount(MainWindow* win, Str text, bool matchCase, bool matchWholeWord, u64 activeMatch = 0);
 
 // implemented by each app
 struct UpdateFindStatusData;

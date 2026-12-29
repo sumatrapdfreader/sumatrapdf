@@ -1,9 +1,10 @@
 // Floating Find belongs to its tab. The Annotations window follows the active document.
 import { strict as assert } from "node:assert";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ControlCommand } from "./control.ts";
 import { IS_WIN } from "./host.ts";
+import { migrate, waitFor } from "./tab-drag-to-window.ts";
 import { assemblePdf, pollUntil, runStandalone, writeAppdata } from "./util.ts";
 import { killAndWait, launchControlled } from "./win-automation.ts";
 import {
@@ -16,13 +17,16 @@ import {
   moveWindow,
 } from "./winapi.ts";
 
-function pdf(dir: string, name: string, notes: string[]) {
+function pdf(dir: string, name: string, text: string, notes: string[]) {
   const path = join(dir, name);
-  const refs = notes.map((_, i) => `${4 + i} 0 R`).join(" ");
+  const refs = notes.map((_, i) => `${6 + i} 0 R`).join(" ");
+  const stream = `BT /F1 14 Tf 40 100 Td (${text}) Tj ET`;
   const data = assemblePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [${refs}] >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [${refs}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     ...notes.map(
       (note, i) =>
         `<< /Type /Annot /Subtype /Text /Rect [20 ${240 - i * 40} 40 ${260 - i * 40}] /Contents (${note}) >>`,
@@ -53,10 +57,10 @@ async function findWindow(pid: number) {
 export async function testit(): Promise<void> {
   const dir = writeAppdata(
     "issue-6801",
-    "UiLanguage = en\nUseTabs = true\nSearchUIFloating = true\nShowAnnotationWindowOnOpen = false",
+    "UiLanguage = en\nUseTabs = true\nSearchUIFloating = true\nFindHistoryPerTab = true\nShowAnnotationWindowOnOpen = false",
   );
-  const a = pdf(dir, "a.pdf", ["alpha"]);
-  const b = pdf(dir, "b.pdf", ["beta", "another"]);
+  const a = pdf(dir, "a.pdf", "alpha", ["alpha"]);
+  const b = pdf(dir, "b.pdf", "beta beta beta", ["beta", "another"]);
   const { proc, client } = await launchControlled(["-appdata", dir, a, b]);
   try {
     await client.waitForRenderIdle();
@@ -80,6 +84,7 @@ export async function testit(): Promise<void> {
     };
     await select(0);
     assert.match(await find("show-all"), /compact=0 floating=1/);
+    await find("search:alpha");
     const first = await place(40);
     await select(1);
     assert.match(await find("show-all"), /compact=0 floating=1/);
@@ -93,8 +98,59 @@ export async function testit(): Promise<void> {
     assert.match(await find("state"), /compact=1 floating=0/);
     assert.match(await find("toggle-first"), /compact=0 floating=1/);
     if (IS_WIN) assert.deepEqual(getWindowRect(await findWindow(proc.pid!)), second);
+    await find("pages:1");
+    await find("search:beta");
+    const expectSearch = async (term: string, range = "", index?: number) => {
+      const count = term === "alpha" ? 1 : 3;
+      const state = await pollUntil(
+        () => find("state"),
+        (s) =>
+          s.includes("busy=0") &&
+          s.includes(`matches=${count} `) &&
+          s.includes(`range=${range} term=${term}`) &&
+          (index === undefined || s.includes(`index=${index} `)),
+        { error: (s) => `expected ${term} after moving tab, got ${s}` },
+      );
+      assert.equal((await request(ControlCommand.TestFindHistory)).trim(), term);
+      return state;
+    };
+    const moveB = async (out: boolean) => {
+      const rows = await migrate(client, 0, -1, 0);
+      const tab = rows.find((r) => basename(r.path) === "b.pdf");
+      assert(tab);
+      await migrate(client, tab.win, tab.tab, out ? -1 : 0);
+      await waitFor(client, out ? "win0: a.pdf | win1: b.pdf" : "win0: a.pdf b.pdf", "move b.pdf");
+    };
+    await expectSearch("beta", "1", 0);
+    await request(ControlCommand.TestInvokeCommand, "CmdFindNext");
+    await expectSearch("beta", "1", 1);
+    await moveB(true);
+    assert.match(await expectSearch("alpha"), /compact=0 floating=2/);
+    await moveB(false);
+    assert.match(await expectSearch("beta", "1", 1), /compact=0 floating=1/);
+    if (IS_WIN) assert.deepEqual(getWindowRect(await findWindow(proc.pid!)), second);
+    await request(ControlCommand.TestInvokeCommand, "CmdFindNext");
+    await expectSearch("beta", "1", 2);
+    await select(0);
+    assert.match(await expectSearch("alpha"), /compact=0 floating=1/);
+    if (IS_WIN) assert.deepEqual(getWindowRect(await findWindow(proc.pid!)), first);
+
+    // A background tab already has a saved search. Keep its sidebar even
+    // when the destination tab has since changed the default to compact.
+    await select(1);
+    await request(ControlCommand.TestInvokeCommand, "CmdFindSidebar");
+    await expectSearch("beta", "1");
+    await select(0);
+    await find("toggle-first");
+    await find("search:alpha");
+    await expectSearch("alpha");
+    await moveB(true);
+    assert.match(await expectSearch("alpha"), /compact=1 floating=1/);
+    await moveB(false);
+    assert.match(await expectSearch("beta", "1"), /sidebar=1/);
     await find("hide-first");
     await select(0);
+    assert.match(await expectSearch("alpha"), /compact=1 floating=0/);
     await find("hide-first");
 
     await request(ControlCommand.TestInvokeCommand, "CmdToggleEditPDF");

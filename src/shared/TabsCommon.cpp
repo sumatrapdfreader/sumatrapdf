@@ -301,6 +301,29 @@ void CloseTabSelection(WindowTab* tab) {
     }
 }
 
+MigratingTabFind::MigratingTabFind(WindowTab* tab, EngineBase* retainedEngine) {
+    if (IsCurrentTab(tab->win, tab)) {
+        SaveTabFind(tab->win);
+    }
+    // Hiding the active Find window above also saves its latest bounds.
+    mode = tab->findMode;
+    pos = tab->findWindowPos;
+    history = tab->findHistory;
+    saved.o = std::exchange(tab->savedFind, nullptr);
+    if (saved && !retainedEngine) {
+        // A reopened document must rebuild its hits, even if the allocator
+        // happens to reuse the old engine's address.
+        saved->engine = nullptr;
+    }
+}
+
+void MigratingTabFind::AttachTo(WindowTab* tab) {
+    tab->findMode = mode;
+    tab->findWindowPos = pos;
+    tab->findHistory = history;
+    tab->savedFind = std::exchange(saved.o, nullptr);
+}
+
 void MaybeMigrateTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     if (!tab || tab->win == newWin || tab->IsNonDocumentTab()) {
         return;

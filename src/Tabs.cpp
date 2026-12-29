@@ -242,9 +242,7 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
         str::Free(displayName);
     };
 
-    if (IsCurrentTab(oldWin, tab)) {
-        SaveTabFind(oldWin);
-    }
+    MigratingTabFind find(tab, engine);
     RemoveTab(tab);
     if (engine) {
         // with no render in flight ~WindowTab deletes the controller right away
@@ -301,9 +299,13 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     // HwndSetFocus(newWin->hwndFrame);
     // newWin->RedrawAll(true);
     // TabsOnChangedDoc(newWin);
+    // AddTabToWindow selects the incoming tab. Save the destination's Find
+    // controls while they still belong to the outgoing tab (#6801).
+    SaveCurrentWindowTab(newWin);
     WindowTab* newTab = new WindowTab(newWin);
     newTab->SetFilePath(path);
     newTab->SetDisplayName(displayName);
+    find.AttachTo(newTab);
     newWin->currentTabTemp = AddTabToWindow(newWin, newTab);
     newWin->ctrl = nullptr;
     LoadArgs args(path, newWin);

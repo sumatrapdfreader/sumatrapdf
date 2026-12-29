@@ -19,6 +19,7 @@ struct TextSearch : public TextSelection {
     int RestrictFirst() const;
     int RestrictLast() const;
     void SetLastResult(TextSelection* sel);
+    void ResumeAfterSelection();
     Vec<TextSel>* FindFirst(int page, Str text);
     Vec<TextSel>* FindFirstOnPage(int pageNo, Str text);
     Vec<TextSel>* FindNext();

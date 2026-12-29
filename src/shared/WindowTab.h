@@ -24,8 +24,8 @@ struct PdfSigResult;
 struct OcrBatchReport;
 struct FindMatch;
 
-// Only while this tab is in the background. The active match itself stays
-// in the document's TextSearch. The window owns the controls and workers.
+// The window owns the controls and workers. A tab moved to another window
+// also needs to recover the active match in a new TextSearch.
 struct TabFindState {
     Str text;
     Str pages;
@@ -40,6 +40,7 @@ struct TabFindState {
     bool modified = false;
     bool capped = false;
     bool snippets = false;
+    u64 activeMatch = 0;
     u64 revision = 0;
     void* engine = nullptr; // identity of a completed count, never dereferenced
     Vec<u64> positions;

@@ -232,6 +232,10 @@ void TextSearch::SetLastResult(TextSelection* sel) {
         SetText(selection);
     }
 
+    ResumeAfterSelection();
+}
+
+void TextSearch::ResumeAfterSelection() {
     findPage = std::max(startPage, endPage);
     findIndex = (findPage == endPage ? endGlyph : startGlyph);
     int textLen = 0;

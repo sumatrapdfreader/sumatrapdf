@@ -425,9 +425,7 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     Str path = str::Dup(tab->filePath);
     Str displayName = str::Dup(tab->displayName);
     TabState* state = NewTabStateFromTab(tab);
-    if (IsCurrentTab(oldWin, tab)) {
-        SaveTabFind(oldWin);
-    }
+    MigratingTabFind find(tab, engine);
     RemoveTab(tab);
     // the new tab takes the file: don't let ~WindowTab delete an open-cache copy
     str::FreePtr(&tab->filePath);
@@ -469,12 +467,17 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     logf("MaybeMigrateTab: '%s' -> window 0x%p\n", path, newWin);
     // orig re-opens the document in the new window rather than sliding the
     // WindowTab across; the same comment applies here
+    WindowTab* previous = HomeTabToReuse(newWin) ? nullptr : newWin->CurrentTab();
     if (engine) {
         LoadDocumentWithEngine(newWin, path, engine, LoadPrefs::Save, LoadReuse::NewTab);
     } else {
         LoadDocument(newWin, path);
     }
     WindowTab* newTab = newWin->CurrentTab();
+    // A password prompt can leave the destination's original tab current.
+    if (newTab == previous || (newTab && newTab->IsNonDocumentTab())) {
+        newTab = nullptr;
+    }
     if (newTab && len(displayName) > 0) {
         newTab->SetDisplayName(displayName);
         UpdateWindowTitle(newWin);
@@ -482,6 +485,11 @@ MainWindow* MigrateOneTab(WindowTab* tab, MainWindow* newWin, Point releasePt) {
     if (state) {
         SetTabState(newTab, state);
         DeleteTabState(state);
+    }
+    if (newTab) {
+        // LoadDocument creates the tab and has already run StartPendingSearch.
+        find.AttachTo(newTab);
+        StartPendingSearch(newWin);
     }
     str::Free(path);
     str::Free(displayName);
