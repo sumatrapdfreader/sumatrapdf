@@ -27,12 +27,12 @@ export async function testit(): Promise<void> {
   writeSignedPdf(basePath, { signer, extraCerts: [ca] });
   const base = readFileSync(basePath);
 
-  function addTimestamp(annots: string, pageBox = "300", widgetPage = 3) {
+  function addTimestamp(annots: string, pageBox = "300", widgetPage = 3, extensions = "") {
     function revision(range: string, contents: string) {
       return appendPdfRevision(
         base,
         [
-          [1, "<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 3 /Fields [4 0 R 6 0 R] >> >>"],
+          [1, `<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 3 /Fields [4 0 R 6 0 R] >> ${extensions} >>`],
           [3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageBox} 300] /Annots [${annots}] >>`],
           [
             6,
@@ -58,8 +58,26 @@ export async function testit(): Promise<void> {
     return revision(range, token.toString("hex").padEnd(placeholder.length, "0"));
   }
 
+  // Universign adds an ESIC level 1 dictionary with the optional Type (#6810).
+  const typed = "/Type /DeveloperExtensions";
+  function extended(prefix: string, level: number, extra = "", pageBox = "300") {
+    const ext = `/Extensions << /${prefix} << ${extra} /BaseVersion /1.7 /ExtensionLevel ${level} >> >>`;
+    return addTimestamp("4 0 R 6 0 R", pageBox, 3, ext);
+  }
+
   for (const [name, pdf, valid] of [
     ["widget", addTimestamp("4 0 R 6 0 R"), true],
+    ["universign", extended("ESIC", 1, typed), true],
+    ["esic-1", extended("ESIC", 1), true],
+    ["esic-2", extended("ESIC", 2), true],
+    ["esic-2-typed", extended("ESIC", 2, typed), true],
+    ["adbe-8", extended("ADBE", 8, typed), true],
+    ["adbe-bad-level", extended("ADBE", 1, typed), false],
+    ["esic-bad-level", extended("ESIC", 3), false],
+    ["esic-fractional-level", extended("ESIC", 1.5), false],
+    ["esic-bad-type", extended("ESIC", 2, "/Type /Other"), false],
+    ["esic-extra-key", extended("ESIC", 1, typed + " /Extra 1"), false],
+    ["esic-page-edit", extended("ESIC", 1, typed, "500"), false],
     ["removed-annotation", addTimestamp("6 0 R"), false],
     ["extra-annotation", addTimestamp("4 0 R 6 0 R << /Subtype /Text /Rect [0 0 50 50] >>"), false],
     ["duplicate-widget", addTimestamp("4 0 R 6 0 R 6 0 R"), false],

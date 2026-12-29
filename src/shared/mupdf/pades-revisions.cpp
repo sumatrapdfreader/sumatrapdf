@@ -200,7 +200,7 @@ static int AddedSigningField(fz_context* ctx, pdf_document* doc, pdf_obj* field,
 
 static bool ValidationExtensions(fz_context* ctx, pdf_obj* oldExt, pdf_obj* ext) {
     static const char* const keys[] = {"ESIC", "ADBE", nullptr};
-    static const char* const versionKeys[] = {"BaseVersion", "ExtensionLevel", nullptr};
+    static const char* const versionKeys[] = {"Type", "BaseVersion", "ExtensionLevel", nullptr};
     if (pdf_objcmp(ctx, oldExt, ext) == 0) {
         return true;
     }
@@ -213,9 +213,22 @@ static bool ValidationExtensions(fz_context* ctx, pdf_obj* oldExt, pdf_obj* ext)
         if (pdf_objcmp(ctx, prior, value) == 0) {
             continue;
         }
-        if (prior || !value || pdf_is_indirect(ctx, value) || !SameDictExcept(ctx, value, nullptr, versionKeys) ||
-            !HasName(ctx, pdf_dict_gets(ctx, value, "BaseVersion"), "1.7") ||
-            pdf_to_int(ctx, pdf_dict_gets(ctx, value, "ExtensionLevel")) != (i == 0 ? 2 : 8)) {
+        if (prior || pdf_is_indirect(ctx, value) || !pdf_is_dict(ctx, value) ||
+            !SameDictExcept(ctx, value, nullptr, versionKeys)) {
+            return false;
+        }
+        // ISO 32000-1, Table 50: Type is optional and all entries are direct.
+        pdf_obj* type = pdf_dict_get(ctx, value, PDF_NAME(Type));
+        pdf_obj* base = pdf_dict_gets(ctx, value, "BaseVersion");
+        pdf_obj* level = pdf_dict_gets(ctx, value, "ExtensionLevel");
+        if ((type && (pdf_is_indirect(ctx, type) || !HasName(ctx, type, "DeveloperExtensions"))) ||
+            pdf_is_indirect(ctx, base) || !HasName(ctx, base, "1.7") || pdf_is_indirect(ctx, level) ||
+            !pdf_is_int(ctx, level)) {
+            return false;
+        }
+        // ETSI EN 319 142-1, 5.6: ESIC level 1 covers DSS and document timestamps (#6810).
+        int64_t n = pdf_to_int64(ctx, level);
+        if (strcmp(keys[i], "ESIC") == 0 ? (n != 1 && n != 2) : n != 8) {
             return false;
         }
     }
