@@ -122,9 +122,9 @@ dd72caa30f718d4bfa4e722b18aafe7cad85f2db ext/a-freetype/include/freetype/interna
 1de80649902dcfd8ae0deac51fc4e6e2cf1e5911 ext/a-freetype/include/freetype/tttags.h
 e42bcccc28cbb88098118b7d5f78938ceed692ca ext/a-freetype/include/ft2build.h
 535994e493f0613e0932cb035e637d856f958e29 ext/a-freetype/version.txt
-3a6d572b221794a251563bb3a765bdd108de38e0 ext/a-gumbo/gumbo.c
-c3a32f5d1d004f9daf075f6e0f160f36d97a1df1 ext/a-gumbo/gumbo.h
-b1001fc5046efb59c6c14e1669ba979b1ee210b9 ext/a-gumbo/version.txt
+1ea0f5551d1191bb086e112120158b61791414a7 ext/a-gumbo/gumbo.c
+5d48b821fa39a1ba1b7429efd575e2c557f13eae ext/a-gumbo/gumbo.h
+e5ea526db0a596aa37d818c5d824bfd3357769e0 ext/a-gumbo/version.txt
 63eafc680e50e29f1eb7d84fb6df5233c24643da ext/a-harfbuzz/COPYING
 2bf68cedafbb553925627157e61f4693dfa833c6 ext/a-harfbuzz/harfbuzz.cc
 960e279890c548fa427d17e5c0a0add627b71b5e ext/a-harfbuzz/hb-aat-layout.h

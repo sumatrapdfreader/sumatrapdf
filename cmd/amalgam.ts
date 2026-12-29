@@ -1689,7 +1689,7 @@ const libs: Lib[] = [
   {
     name: "gumbo",
     repo: "https://github.com/ArtifexSoftware/thirdparty-gumbo-parser.git",
-    rev: "v0.10.1",
+    rev: "61bd4e736c3b342e592f65be0d65ec6a0acd8dcb",
     allowLocalRepo: true,
     writes: "gumbo.h, gumbo.c",
     generate: genGumbo,

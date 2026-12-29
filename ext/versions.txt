@@ -49,8 +49,9 @@ freetype        2.15.0
   Artifex fork, commit ed2df48600006302d3a46d3bd6f34ae836e1294e
   amalgamated into ext/a-freetype by cmd/amalgam.ts -freetype, see ext/a-freetype/version.txt
 
-gumbo           ???
+gumbo           0.10.1+
   https://github.com/ArtifexSoftware/thirdparty-gumbo-parser/tree/artifex
+  MuPDF 1.28.7 submodule, commit 61bd4e736c3b342e592f65be0d65ec6a0acd8dcb
 
 harfbuzz        15.2.0
   https://harfbuzz.org

@@ -2,6 +2,8 @@
 #define GUMBO_GUMBO_H_
 
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #define fileno _fileno
 #endif
 
@@ -213,7 +215,7 @@ void gumbo_tag_from_original_text(GumboStringPiece* text);
 const char* gumbo_normalize_svg_tagname(const GumboStringPiece* tagname);
 
 GumboTag gumbo_tag_enum(const char* tagname);
-GumboTag gumbo_tagn_enum(const char* tagname, unsigned int length);
+GumboTag gumbo_tagn_enum(const char* tagname, size_t length);
 
 typedef enum {
   GUMBO_ATTR_NAMESPACE_NONE,

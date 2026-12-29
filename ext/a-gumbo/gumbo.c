@@ -36,6 +36,8 @@ void gumbo_destroy_attribute(
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -121,6 +123,8 @@ bool consume_char_ref(struct GumboInternalParser* parser,
 #ifndef GUMBO_ERROR_H_
 #define GUMBO_ERROR_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdint.h>
 
@@ -463,6 +467,8 @@ void utf8iterator_fill_error_at_mark(
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -23511,6 +23517,8 @@ bool consume_char_ref(struct GumboInternalParser* parser,
 #ifndef GUMBO_ERROR_H_
 #define GUMBO_ERROR_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdint.h>
 
@@ -23852,6 +23860,8 @@ void gumbo_string_buffer_destroy(
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -23915,7 +23925,7 @@ void* gumbo_vector_remove_at(struct GumboInternalParser* parser,
 static int print_message(
     GumboParser* parser, GumboStringBuffer* output, const char* format, ...) {
   va_list args;
-  int remaining_capacity = output->capacity - output->length;
+  size_t remaining_capacity = output->capacity - output->length;
   va_start(args, format);
   int bytes_written = vsnprintf(
       output->data + output->length, remaining_capacity, format, args);
@@ -23957,7 +23967,7 @@ static void print_tag_stack(GumboParser* parser, const GumboParserError* error,
     if (i) {
       print_message(parser, output, ", ");
     }
-    GumboTag tag = (GumboTag) error->tag_stack.data[i];
+    GumboTag tag = (GumboTag) (intptr_t) error->tag_stack.data[i];
     print_message(parser, output, gumbo_normalized_tagname(tag));
   }
   gumbo_string_buffer_append_codepoint(parser, '.', output);
@@ -24176,6 +24186,8 @@ void gumbo_destroy_attribute(
 #ifndef GUMBO_ERROR_H_
 #define GUMBO_ERROR_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdint.h>
 
@@ -24807,6 +24819,8 @@ void utf8iterator_fill_error_at_mark(
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -25488,7 +25502,7 @@ static GumboInsertionMode get_current_template_insertion_mode(
     return GUMBO_INSERTION_MODE_INITIAL;
   }
   return (GumboInsertionMode)
-      template_insertion_modes->data[(template_insertion_modes->length - 1)];
+      (intptr_t) template_insertion_modes->data[(template_insertion_modes->length - 1)];
 }
 
 static bool is_mathml_integration_point(const GumboNode* node) {
@@ -27396,7 +27410,7 @@ static bool handle_in_body(GumboParser* parser, GumboToken* token) {
     text_state->_start_position = token->position;
     text_state->_type = GUMBO_NODE_TEXT;
     if (prompt_attr) {
-      int prompt_attr_length = strlen(prompt_attr->value);
+      size_t prompt_attr_length = strlen(prompt_attr->value);
       gumbo_string_buffer_destroy(parser, &text_state->_buffer);
       text_state->_buffer.data = gumbo_copy_stringz(parser, prompt_attr->value);
       text_state->_buffer.length = prompt_attr_length;
@@ -28731,6 +28745,8 @@ void gumbo_string_copy(struct GumboInternalParser* parser,
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -28862,6 +28878,8 @@ void gumbo_string_copy(struct GumboInternalParser* parser,
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -29112,7 +29130,7 @@ void gumbo_tag_from_original_text(GumboStringPiece* text) {
   }
 }
 
-static int case_memcmp(const char* s1, const char* s2, unsigned int n) {
+static int case_memcmp(const char* s1, const char* s2, size_t n) {
   while (n--) {
     unsigned char c1 = tolower(*s1++);
     unsigned char c2 = tolower(*s2++);
@@ -29122,7 +29140,7 @@ static int case_memcmp(const char* s1, const char* s2, unsigned int n) {
 }
 
 static unsigned int tag_hash(
-    register const char *str, register unsigned int len) {
+    register const char *str, register size_t len) {
   static unsigned short asso_values[] = {296, 296, 296, 296, 296, 296, 296, 296,
       296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296,
       296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296,
@@ -29140,7 +29158,7 @@ static unsigned int tag_hash(
       296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296,
       296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296,
       296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296, 296};
-  register unsigned int hval = len;
+  register unsigned int hval = (unsigned int)len;
 
   switch (hval) {
     default:
@@ -29229,7 +29247,7 @@ static const unsigned char kGumboTagMap[] = {GUMBO_TAG_LAST, GUMBO_TAG_LAST,
 
 #define TAG_MAP_SIZE (sizeof(kGumboTagMap) / sizeof(kGumboTagMap[0]))
 
-GumboTag gumbo_tagn_enum(const char* tagname, unsigned int length) {
+GumboTag gumbo_tagn_enum(const char* tagname, size_t length) {
   if (length) {
     unsigned int key = tag_hash(tagname, length);
     if (key < TAG_MAP_SIZE) {
@@ -29463,6 +29481,8 @@ bool consume_char_ref(struct GumboInternalParser* parser,
 #ifndef GUMBO_ERROR_H_
 #define GUMBO_ERROR_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdint.h>
 
@@ -29983,6 +30003,8 @@ void utf8iterator_fill_error_at_mark(
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -30262,7 +30284,7 @@ static void append_char_to_temporary_buffer(
 static bool temporary_buffer_equals(GumboParser* parser, const char* text) {
   GumboStringBuffer* buffer = &parser->_tokenizer_state->_temporary_buffer;
 
-  int text_len = strlen(text);
+  size_t text_len = strlen(text);
   return text_len == buffer->length &&
          memcmp(buffer->data, text, text_len) == 0;
 }
@@ -32652,6 +32674,8 @@ void utf8iterator_fill_error_at_mark(
 #ifndef GUMBO_ERROR_H_
 #define GUMBO_ERROR_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdint.h>
 
@@ -32940,6 +32964,8 @@ typedef struct GumboInternalParser {
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -33187,6 +33213,8 @@ void utf8iterator_fill_error_at_mark(Utf8Iterator* iter, GumboError* error) {
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
@@ -33315,6 +33343,8 @@ void* gumbo_vector_remove_at(struct GumboInternalParser* parser,
 #ifndef GUMBO_UTIL_H_
 #define GUMBO_UTIL_H_
 #ifdef _MSC_VER
+#ifndef _CRT_SECURE_NO_WARNINGS
+#endif
 #endif
 #include <stdbool.h>
 #include <stddef.h>
