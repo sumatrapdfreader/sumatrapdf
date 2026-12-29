@@ -1312,10 +1312,12 @@ HDC DoubleBuffer::GetDC() const {
 }
 
 void DoubleBuffer::Flush(HDC hdc) const {
-    ReportIf(hdc == hdcBuffer);
+    // Windows can fail to give any DC (seen in all windows of a session at once):
+    // then BeginPaint's hdc is null too
     if (!hdcBuffer) {
         return;
     }
+    ReportIf(hdc == hdcBuffer);
     // BitBlt onto a LAYOUT_RTL DC mirrors the whole bitmap (glyphs included).
     // The buffer is painted in LTR; copy it verbatim, same as VirtHost.
     DWORD layout = GetLayout(hdc);
