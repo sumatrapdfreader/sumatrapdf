@@ -29,7 +29,6 @@
 #  include "config_auto.h"
 #endif
 
-#include <allheaders.h>
 #include "blobbox.h"
 #include "blread.h"
 #include "colfind.h"
@@ -38,6 +37,7 @@
 #  include "equationdetect.h"
 #endif
 #include <tesseract/osdetect.h>
+#include "image.h"          // for Image
 #include "imagefind.h"
 #include "linefind.h"
 #include "makerow.h"
@@ -84,7 +84,7 @@ static Image RemoveEnclosingCircle(Image pixs) {
       min_count = count;
       pixout.destroy();
       pixout = pixt.copy(); // Save the best.
-    } else if (count >= min_count) {
+    } else {
       break; // We have passed by the best.
     }
   }
@@ -92,6 +92,22 @@ static Image RemoveEnclosingCircle(Image pixs) {
   pixc.destroy();
   return pixout;
 }
+
+#ifndef DISABLED_LEGACY_ENGINE
+// A column of a page which is recognised column by column (see
+// ColumnOrientations) is sure of its orientation if the score of its best
+// orientation exceeds the score of every other one by kSureOrientationMargins
+// times min_orientation_margin, and by kOrientationMarginPerBlob for each
+// blob which was evaluated.
+// The margin has to grow with the number of blobs because the scores are
+// sums over the blobs, which drift apart even where the text cannot tell two
+// orientations from each other. For the columns of horizontal text of 240
+// newspaper pages with 1,000 blobs or more, the scores for 90 and for 270
+// degrees differed by 14 or more for every eighth column and by up to 50,
+// but by no more than 0.012 for each blob.
+const double kSureOrientationMargins = 2.0;
+const double kOrientationMarginPerBlob = 0.014;
+#endif // ndef DISABLED_LEGACY_ENGINE
 
 /**
  * Segment the page according to the current value of tessedit_pageseg_mode.
@@ -223,7 +239,7 @@ int Tesseract::AutoPageSeg(PageSegMode pageseg_mode, BLOCK_LIST *blocks, TO_BLOC
       finder->SetEquationDetect(equ_detect_);
     }
 #endif // ndef DISABLED_LEGACY_ENGINE
-    result = finder->FindBlocks(pageseg_mode, scaled_color_, scaled_factor_, to_block,
+    result = finder->FindBlocks(pageseg_mode, to_block,
                                 photomask_pix, pix_thresholds_, pix_grey_, &pixa_debug_,
                                 &found_blocks, diacritic_blobs, to_blocks);
     if (result >= 0) {
@@ -278,15 +294,22 @@ ColumnFinder *Tesseract::SetupPageSegAndDetectOrientation(PageSegMode pageseg_mo
   int vertical_y = 1;
   TabVector_LIST v_lines;
   TabVector_LIST h_lines;
-  ICOORD bleft(0, 0);
 
   ASSERT_HOST(pix_binary_ != nullptr);
   if (tessedit_dump_pageseg_images) {
     pixa_debug_.AddPix(pix_binary_, "PageSegInput");
   }
-  // Leptonica is used to find the rule/separator lines in the input.
+  // Leptonica is used to find the rule/separator lines in the input. The font
+  // style pass needs the removed lines, because a long underline is one of
+  // them.
+  Image pix_with_lines = lstm_font_attributes ? pix_binary_.copy() : nullptr;
   LineFinder::FindAndRemoveLines(source_resolution_, textord_tabfind_show_vlines, pix_binary_,
                                  &vertical_x, &vertical_y, music_mask_pix, &v_lines, &h_lines);
+  pix_removed_lines_.destroy();
+  if (pix_with_lines != nullptr) {
+    pixSubtract(pix_with_lines, pix_with_lines, pix_binary_);
+    pix_removed_lines_ = pix_with_lines;
+  }
   if (tessedit_dump_pageseg_images) {
     pixa_debug_.AddPix(pix_binary_, "NoLines");
   }
@@ -364,10 +387,31 @@ ColumnFinder *Tesseract::SetupPageSegAndDetectOrientation(PageSegMode pageseg_mo
           AddAllScriptsConverted(lang->unicharset, osd_tess->unicharset, &osd_scripts);
         }
       }
-      os_detect_blobs(&osd_scripts, &osd_blobs, osr, osd_tess);
+      int num_evaluated =
+          os_detect_blobs(&osd_scripts, &osd_blobs, osr, osd_tess);
       if (pageseg_mode == PSM_OSD_ONLY) {
         delete finder;
         return nullptr;
+      }
+      // Not null if the image is a column of a page which is recognised
+      // column by column.
+      ColumnOrientations *columns = column_orientations_;
+      bool sure_column = false;
+      if (columns != nullptr && columns->forced_orientation < 0 &&
+          num_evaluated > 0) {
+        // Evaluate more blobs until the column is sure of its orientation, or
+        // until no blob is left.
+        int more_blobs = 0;
+        do {
+          num_evaluated += more_blobs;
+          sure_column = osr->best_result.oconfidence >=
+                        kSureOrientationMargins * min_orientation_margin +
+                            kOrientationMarginPerBlob * num_evaluated;
+          more_blobs = sure_column
+                           ? 0
+                           : os_detect_more_blobs(&osd_scripts, &osd_blobs,
+                                                  num_evaluated, osr, osd_tess);
+        } while (more_blobs > 0);
       }
       osd_orientation = osr->best_result.orientation_id;
       double osd_score = osr->orientations[osd_orientation];
@@ -387,7 +431,39 @@ ColumnFinder *Tesseract::SetupPageSegAndDetectOrientation(PageSegMode pageseg_mo
       if (cjk) {
         finder->set_cjk_script(true);
       }
-      if (osd_margin < min_orientation_margin) {
+      bool weak_margin = osd_margin < min_orientation_margin;
+      if (columns != nullptr) {
+        columns->detected = true;
+        columns->sure = sure_column;
+        if (columns->forced_orientation >= 0) {
+          // The caller has decided.
+          osd_orientation = columns->forced_orientation;
+          weak_margin = false;
+        } else if (sure_column) {
+          // The column has its own orientation, which the columns after it
+          // which are not sure take.
+          columns->sure_blobs[osd_orientation] += osd_blobs.length();
+          weak_margin = false;
+        } else {
+          // The column takes the orientation of the sure columns before it.
+          // That needs a script which is written in horizontal lines only:
+          // for other scripts the direction of the text lines does not tell
+          // which orientations are possible.
+          const int sure_orientation =
+              cjk ? -1 : columns->Orientation(vertical_text);
+          if (sure_orientation >= 0) {
+            tprintf(
+                "OSD: Margin %.2f for %d of %d blobs is not sure, "
+                "using orientation of the sure columns: %d\n",
+                osr->best_result.oconfidence, num_evaluated, osd_blobs.length(),
+                sure_orientation);
+            osd_orientation = sure_orientation;
+            weak_margin = false;
+          }
+          // Else the margin decides as it does for a page.
+        }
+      }
+      if (weak_margin) {
         // The margin is weak.
         if (!cjk && !vertical_text && osd_orientation == 2) {
           // upside down latin text is improbable with such a weak margin.
@@ -402,6 +478,9 @@ ColumnFinder *Tesseract::SetupPageSegAndDetectOrientation(PageSegMode pageseg_mo
               "but using orientation anyway: %d\n",
               osd_margin, osd_blobs.length(), osd_orientation);
         }
+      }
+      if (columns != nullptr) {
+        columns->orientation = osd_orientation;
       }
     }
   #endif // ndef DISABLED_LEGACY_ENGINE

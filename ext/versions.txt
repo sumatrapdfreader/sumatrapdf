@@ -4,14 +4,12 @@ mupdf           1.28.7     2026-11-17
   https://github.com/ArtifexSoftware/mupdf/releases/tag/1.28.7
   our changes to the vendored tree are recorded in ext/patches/ (see its README)
 
-tesseract       5.5.2      2026-10-14
+tesseract       5.5.6      2026-12-29
   https://github.com/tesseract-ocr/tesseract
-  mupdf thirdparty submodule (Artifex fork), commit ad0f76d971946512a62c933f490c8111877eddaa
-  OCR for the mupdf tools (draw -F ocr.*). Only the LSTM engine and the
-  files mupdf's platform/win32/libtesseract.vcxproj compiles, plus
-  src/arch/dotproductneon.cpp (the vcxproj omits it; arm64 simddetect.cpp
-  calls DotProductNEON because __aarch64__ implies NEON). Headers of those
-  dirs plus include/tesseract. Needs eng.traineddata from tessdata_fast at run time.
+  upstream commit fd17c671c51d6f752f5497345b8cd789297042a6
+  OCR for mupdf (draw -F ocr.*). LSTM engine only, including AVX2 and NEON
+  kernels, with include/tesseract/version.h generated from version.h.in.
+  Needs eng.traineddata from tessdata_fast at run time.
   One edit: ccutil.cpp calls GetModuleFileNameA (we build with UNICODE)
 
 leptonica       1.87.0     2026-10-14

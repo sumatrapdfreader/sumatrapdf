@@ -34,6 +34,7 @@
 #include "tprintf.h"    // for tprintf
 #include "werd.h"       // for WERD_LIST
 
+#include <array>
 #include <cinttypes> // for PRId32
 #include <cmath>     // for std::sqrt
 #include <cstdint>   // for int16_t, int32_t
@@ -197,7 +198,6 @@ public:
   void chop(                 // fake chop blob
       BLOBNBOX_IT *start_it, // location of this
       BLOBNBOX_IT *blob_it,  // iterator
-      FCOORD rotation,       // for landscape
       float xheight);        // line height
 
   void NeighbourGaps(int gaps[BND_COUNT]) const;
@@ -537,11 +537,11 @@ private:
   int32_t line_crossings_;                   // Number of line intersections touched.
   BLOBNBOX *base_char_blob_;                 // The blob that was the base char.
   tesseract::ColPartition *owner_;           // Who will delete me when I am not needed
-  BLOBNBOX *neighbours_[BND_COUNT];
+  std::array<BLOBNBOX *, BND_COUNT> neighbours_;
   float horz_stroke_width_ = 0.0f; // Median horizontal stroke width
   float vert_stroke_width_ = 0.0f; // Median vertical stroke width
   float area_stroke_width_ = 0.0f; // Stroke width from area/perimeter ratio.
-  bool good_stroke_neighbours_[BND_COUNT];
+  std::array<bool, BND_COUNT> good_stroke_neighbours_;
   bool horz_possible_;   // Could be part of horizontal flow.
   bool vert_possible_;   // Could be part of vertical flow.
   bool leader_on_left_;  // There is a leader to the left.
@@ -651,8 +651,8 @@ public:
   bool merged = false;
   bool all_caps;             // had no ascenders
   bool used_dm_model;        // in guessing pitch
-  int16_t projection_left;   // start of projection
-  int16_t projection_right;  // start of projection
+  int32_t projection_left;   // start of projection
+  int32_t projection_right;  // start of projection
   PITCH_TYPE pitch_decision; // how strong is decision
   float fixed_pitch;         // pitch or 0
   float fp_space;            // sp if fixed pitch
@@ -758,7 +758,7 @@ public:
   void DeleteUnownedNoise();
 
   // Computes and stores the edge offsets on each blob for use in feature
-  // extraction, using greyscale if the supplied grey and thresholds pixes
+  // extraction, using greyscale if the supplied grey and thresholds images
   // are 8-bit or otherwise (if nullptr or not 8 bit) the original binary
   // edge step outlines.
   // Thresholds must either be the same size as grey or an integer down-scale
@@ -778,6 +778,11 @@ public:
   BLOBNBOX_LIST noise_blobs; // very small
   BLOBNBOX_LIST small_blobs; // fairly small
   BLOBNBOX_LIST large_blobs; // big blobs
+  // Copies of the letters of small words which the layout analysis treats
+  // as diacritics of very large text, see
+  // StrokeWidth::SaveLetterOfSmallWord. Their boxes are reflected and
+  // deskewed like those of the other lists.
+  BLOBNBOX_LIST small_word_blobs;
   BLOCK *block;              // real block
   PITCH_TYPE pitch_decision; // how strong is decision
   float line_spacing;        // estimate

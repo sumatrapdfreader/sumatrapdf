@@ -17,7 +17,6 @@
  **********************************************************************/
 
 #ifndef DISABLED_LEGACY_ENGINE
-#  include <allheaders.h>
 #  include <cctype>
 #  include <cerrno>
 #  include <cstring>
@@ -115,6 +114,11 @@ PAGE_RES *Tesseract::ApplyBoxes(const char *filename, bool find_segmentation,
   if (!ReadAllBoxes(applybox_page, true, filename, &boxes, &texts, &full_texts, nullptr)) {
     return nullptr; // Can't do it.
   }
+
+  // Start fresh budgets of the legacy engine for the resegmentation, as
+  // recog_all_words() does. Only the seam-evaluation budget is enforced here
+  // (see choose_best_seam() in findseam.cpp, OSS-Fuzz issue 4775901406232576).
+  ResetPassBudgets();
 
   const int box_count = boxes.size();
   int box_failures = 0;
@@ -546,6 +550,11 @@ bool Tesseract::ConvertStringToUnichars(const char *utf8, std::vector<UNICHAR_ID
 bool Tesseract::FindSegmentation(const std::vector<UNICHAR_ID> &target_text, WERD_RES *word_res) {
   // Classify all required combinations of blobs and save results in choices.
   const int word_length = word_res->box_word->length();
+  if (word_length == 0) {
+    // A word in a non-text block is set up as a fake word without any
+    // chopped blobs by MaximallyChopWord, so there is nothing to segment.
+    return false;
+  }
   auto *choices = new std::vector<BLOB_CHOICE_LIST *>[word_length];
   for (int i = 0; i < word_length; ++i) {
     for (int j = 1; j <= kMaxGroupSize && i + j <= word_length; ++j) {
@@ -687,7 +696,6 @@ void Tesseract::SearchForText(const std::vector<BLOB_CHOICE_LIST *> *choices, in
 void Tesseract::TidyUp(PAGE_RES *page_res) {
   int ok_blob_count = 0;
   int bad_blob_count = 0;
-  // TODO: check usage of ok_word_count.
   int ok_word_count = 0;
   int unlabelled_words = 0;
   PAGE_RES_IT pr_it(page_res);
@@ -709,6 +717,7 @@ void Tesseract::TidyUp(PAGE_RES *page_res) {
                                                      1.0f, -1.0f);
     }
     if (ok_in_word > 0) {
+      ++ok_word_count;
       ok_blob_count += ok_in_word;
       bad_blob_count += word_res->correct_text.size() - ok_in_word;
       word_res->LogNewRawChoice(word_choice);
@@ -772,7 +781,9 @@ void Tesseract::CorrectClassifyWords(PAGE_RES *page_res) {
       // The part before the first space is the real ground truth, and the
       // rest is the bounding box location and page number.
       std::vector<std::string> tokens = split(correct_text, ' ');
-      UNICHAR_ID char_id = unicharset.unichar_to_id(tokens[0].c_str());
+      // split() returns no tokens for the empty text of an unlabelled blob.
+      UNICHAR_ID char_id =
+          tokens.empty() ? INVALID_UNICHAR_ID : unicharset.unichar_to_id(tokens[0].c_str());
       choice->append_unichar_id_space_allocated(char_id, word_res->best_state[&correct_text - &word_res->correct_text[0]], 0.0f, 0.0f);
     }
     word_res->ClearWordChoices();

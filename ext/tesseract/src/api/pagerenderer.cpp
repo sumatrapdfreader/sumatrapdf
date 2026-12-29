@@ -15,6 +15,7 @@
 
 #include "errcode.h" // for ASSERT_HOST
 #include "helpers.h" // for copy_string
+#include "image.h"   // for Leptonica (ptaGetCount, ...)
 #include "tprintf.h" // for tprintf
 
 #include <tesseract/baseapi.h>
@@ -27,7 +28,6 @@
 #include <sstream> // for std::stringstream
 #include <unordered_set>
 
-#include <allheaders.h>
 #if (LIBLEPT_MAJOR_VERSION == 1 && LIBLEPT_MINOR_VERSION >= 83) || \
     LIBLEPT_MAJOR_VERSION > 1
 #  include <array_internal.h>
@@ -97,7 +97,7 @@ static void AddPointToWordPolygon(
 ///
 /// Transpose polygonline, destroy old and return new pts
 ///
-Pta *TransposePolygonline(Pta *pts) {
+static Pta *TransposePolygonline(Pta *pts) {
   Pta *pts_transposed;
 
   pts_transposed = ptaTranspose(pts);
@@ -108,7 +108,7 @@ Pta *TransposePolygonline(Pta *pts) {
 ///
 /// Reverse polygonline, destroy old and return new pts
 ///
-Pta *ReversePolygonline(Pta *pts, int type) {
+static Pta *ReversePolygonline(Pta *pts, int type) {
   Pta *pts_reversed;
 
   pts_reversed = ptaReverse(pts, type);
@@ -119,7 +119,7 @@ Pta *ReversePolygonline(Pta *pts, int type) {
 ///
 /// Destroy old and create new pts
 ///
-Pta *DestroyAndCreatePta(Pta *pts) {
+static Pta *DestroyAndCreatePta(Pta *pts) {
   ptaDestroy(&pts);
   return ptaCreate(0);
 }
@@ -128,25 +128,31 @@ Pta *DestroyAndCreatePta(Pta *pts) {
 /// Recalculate linepolygon
 /// Create a hull for overlapping areas
 ///
-Pta *RecalcPolygonline(Pta *pts, bool upper) {
+static Pta *RecalcPolygonline(Pta *pts, bool upper) {
   int num_pts, num_bin, index = 0;
-  int y, x0, y0, x1, y1;
+  int x0, y0, x1, y1;
   float x_min, y_min, x_max, y_max;
   NUMA *bin_line;
   Pta *pts_recalc;
+
+  num_pts = ptaGetCount(pts);
+  if (num_pts < 2) {
+    // A word without symbols has no points. There is nothing to recalculate,
+    // and the loop below needs at least one pair of points.
+    return pts;
+  }
 
   ptaGetMinMax(pts, &x_min, &y_min, &x_max, &y_max);
   num_bin = x_max - x_min;
   bin_line = numaCreate(num_bin + 1);
 
   for (int p = 0; p <= num_bin; ++p) {
-    bin_line->array[p] = -1.;
+    bin_line->array[p] = -1.0f;
   }
-
-  num_pts = ptaGetCount(pts);
 
   if (num_pts == 2) {
     pts_recalc = ptaCopy(pts);
+    numaDestroy(&bin_line);
     ptaDestroy(&pts);
     return pts_recalc;
   }
@@ -156,11 +162,11 @@ Pta *RecalcPolygonline(Pta *pts, bool upper) {
     ptaGetIPt(pts, index + 1, &x1, &y1);
     for (int p = x0 - x_min; p <= x1 - x_min; ++p) {
       if (!upper) {
-        if (bin_line->array[p] == -1. || y0 > bin_line->array[p]) {
+        if (bin_line->array[p] == -1.0f || y0 > bin_line->array[p]) {
           bin_line->array[p] = y0;
         }
       } else {
-        if (bin_line->array[p] == -1. || y0 < bin_line->array[p]) {
+        if (bin_line->array[p] == -1.0f || y0 < bin_line->array[p]) {
           bin_line->array[p] = y0;
         }
       }
@@ -170,24 +176,24 @@ Pta *RecalcPolygonline(Pta *pts, bool upper) {
 
   pts_recalc = ptaCreate(0);
 
-  for (int p = 0; p <= num_bin; ++p) {
-    if (p == 0) {
-      y = bin_line->array[p];
-      ptaAddPt(pts_recalc, x_min + p, y);
-    } else if (p == num_bin) {
+  int y = static_cast<int>(bin_line->array[0]);
+  ptaAddPt(pts_recalc, x_min, y);
+  for (int p = 1; p <= num_bin; ++p) {
+    if (p == num_bin) {
       ptaAddPt(pts_recalc, x_min + p, y);
       break;
-    } else if (y != bin_line->array[p]) {
-      if (y != -1.) {
+    } else if (y != static_cast<int>(bin_line->array[p])) {
+      if (y != -1) {
         ptaAddPt(pts_recalc, x_min + p, y);
       }
-      y = bin_line->array[p];
-      if (y != -1.) {
+      y = static_cast<int>(bin_line->array[p]);
+      if (y != -1) {
         ptaAddPt(pts_recalc, x_min + p, y);
       }
     }
   }
 
+  numaDestroy(&bin_line);
   ptaDestroy(&pts);
   return pts_recalc;
 }
@@ -195,7 +201,7 @@ Pta *RecalcPolygonline(Pta *pts, bool upper) {
 ///
 /// Create a rectangle hull around a single line
 ///
-Pta *PolygonToBoxCoords(Pta *pts) {
+static Pta *PolygonToBoxCoords(Pta *pts) {
   Pta *pts_box;
   float x_min, y_min, x_max, y_max;
 
@@ -327,26 +333,29 @@ static void AddBoxToPAGE(const ResultIterator *it, PageIteratorLevel level,
            << bottom << "\"/>\n";
 }
 
-///
-/// Join ltr and rtl polygon information
-///
-static void AppendLinePolygon(Pta *pts_ltr, Pta *pts_rtl, Pta *ptss,
+// Appends the current word polygon (ptss) to the line polygon accumulator for
+// its writing direction. The RTL accumulator is passed by pointer-to-pointer
+// so that, when an RTL run is flushed into the LTR accumulator, the caller's
+// pointer can be updated to a fresh PTA (leaving it by value would leave the
+// caller with a dangling pointer after DestroyAndCreatePta). ptss is only
+// read, never destroyed, since the caller keeps using it afterwards.
+static void AppendLinePolygon(Pta *pts_ltr, Pta **pts_rtl, Pta *ptss,
                               tesseract::WritingDirection writing_direction) {
-  // If writing direction is NOT right-to-left, handle the left-to-right case.
   if (writing_direction != WRITING_DIRECTION_RIGHT_TO_LEFT) {
-    if (ptaGetCount(pts_rtl) != 0) {
-      ptaJoin(pts_ltr, pts_rtl, 0, -1);
-      DestroyAndCreatePta(pts_rtl);
+    if (ptaGetCount(*pts_rtl) != 0) {
+      ptaJoin(pts_ltr, *pts_rtl, 0, -1);
+      *pts_rtl = DestroyAndCreatePta(*pts_rtl);
     }
     ptaJoin(pts_ltr, ptss, 0, -1);
   } else {
-    // For right-to-left, work with a copy of ptss initially.
+    // For right-to-left, the new word precedes the words collected so far,
+    // so build the new accumulator as ptss followed by the old contents.
     PTA *ptsd = ptaCopy(ptss);
-    if (ptaGetCount(pts_rtl) != 0) {
-      ptaJoin(ptsd, pts_rtl, 0, -1);
+    if (ptaGetCount(*pts_rtl) != 0) {
+      ptaJoin(ptsd, *pts_rtl, 0, -1);
     }
-    ptaDestroy(&pts_rtl);
-    ptaCopy(ptsd);
+    ptaDestroy(pts_rtl);
+    *pts_rtl = ptsd;
   }
 }
 
@@ -382,8 +391,7 @@ static void AddBaselinePtsToPAGE(Pta *baseline_pts, std::stringstream &str) {
 ///
 /// Sort baseline points ascending and deleting duplicates
 ///
-Pta *SortBaseline(Pta *baseline_pts,
-                  tesseract::WritingDirection writing_direction) {
+static Pta *SortBaseline(Pta *baseline_pts) {
   int num_pts, index = 0;
   float x0, y0, x1, y1;
   Pta *sorted_baseline_pts;
@@ -411,8 +419,8 @@ Pta *SortBaseline(Pta *baseline_pts,
 /// Clip baseline to range of the exsitings polygon and simplifies the baseline
 /// linepolygon
 ///
-Pta *ClipAndSimplifyBaseline(Pta *bottom_pts, Pta *baseline_pts,
-                             tesseract::WritingDirection writing_direction) {
+static Pta *ClipAndSimplifyBaseline(Pta *bottom_pts, Pta *baseline_pts,
+                                    tesseract::WritingDirection writing_direction) {
   int num_pts;
   float m, b, x0, y0, x1, y1;
   float x_min, y_min, x_max, y_max;
@@ -469,14 +477,16 @@ Pta *ClipAndSimplifyBaseline(Pta *bottom_pts, Pta *baseline_pts,
     ptaAddPt(baseline_clipped_pts, x_max, y_min);
   }
 
+  ptaDestroy(&baseline_pts);
   return baseline_clipped_pts;
 }
 
 ///
-/// Fit the baseline points into the existings polygon
+/// Fit the baseline points into the existing polygon
 ///
-Pta *FitBaselineIntoLinePolygon(Pta *bottom_pts, Pta *baseline_pts,
-                                tesseract::WritingDirection writing_direction) {
+#if 0 // unused
+static Pta *FitBaselineIntoLinePolygon(Pta *bottom_pts, Pta *baseline_pts,
+                                       tesseract::WritingDirection writing_direction) {
   int num_pts, num_bin, x0, y0, x1, y1;
   float m, b;
   float x_min, y_min, x_max, y_max;
@@ -588,6 +598,7 @@ Pta *FitBaselineIntoLinePolygon(Pta *bottom_pts, Pta *baseline_pts,
   }
   // Return recalculated baseline if this fails return the bottom line as
   // baseline
+  numaDestroy(&bin_line);
   ptaDestroy(&baseline_clipped_pts);
   if (ptaGetCount(baseline_recalc_pts) < 2) {
     ptaDestroy(&baseline_recalc_pts);
@@ -596,9 +607,56 @@ Pta *FitBaselineIntoLinePolygon(Pta *bottom_pts, Pta *baseline_pts,
     return baseline_recalc_pts;
   }
 }
+#endif
+
+///
+/// Font styles of a word or of a text line
+///
+struct FontStyle {
+  bool bold = false;
+  bool italic = false;
+  bool underlined = false;
+  bool smallcaps = false;
+};
+
+///
+/// Get the font styles of the current word
+///
+static FontStyle GetWordFontStyle(const ResultIterator *it) {
+  FontStyle style;
+  bool monospace, serif;
+  int pointsize, font_id;
+  it->WordFontAttributes(&style.bold, &style.italic, &style.underlined, &monospace, &serif,
+                         &style.smallcaps, &pointsize, &font_id);
+  return style;
+}
+
+///
+/// Add the element TextStyle to the output if a font style is set
+///
+static void AddTextStyleToPAGE(const FontStyle &style, const char *indent,
+                               std::stringstream &str) {
+  if (!style.bold && !style.italic && !style.underlined && !style.smallcaps) {
+    return;
+  }
+  str << indent << "<TextStyle";
+  if (style.bold) {
+    str << " bold=\"true\"";
+  }
+  if (style.italic) {
+    str << " italic=\"true\"";
+  }
+  if (style.underlined) {
+    str << " underlined=\"true\"";
+  }
+  if (style.smallcaps) {
+    str << " smallCaps=\"true\"";
+  }
+  str << "/>\n";
+}
 
 /// Convert writing direction to string representation
-const char *WritingDirectionToStr(int wd) {
+static const char *WritingDirectionToStr(int wd) {
   switch (wd) {
     case 0:
       return "left-to-right";
@@ -638,10 +696,11 @@ bool TessPAGERenderer::AddImageHandler(TessBaseAPI *api) {
 
     // If a URL is used to recognize an image add it as <Metadata
     // externalRef="url">
-    if (std::regex_search(api->GetInputName(),
-                          std::regex("^(https?|ftp|ssh):"))) {
+    const char *input_name = api->GetInputName();
+    if (input_name != nullptr &&
+        std::regex_search(input_name, std::regex("^(https?|ftp|ssh):"))) {
       AppendString(" externalRef=\"");
-      AppendString(api->GetInputName());
+      AppendString(HOcrEscape(input_name).c_str());
       AppendString("\" ");
     }
 
@@ -683,7 +742,7 @@ bool TessPAGERenderer::AddImageHandler(TessBaseAPI *api) {
 /// Append the PAGE XML for the end of the document
 ///
 bool TessPAGERenderer::EndDocumentHandler() {
-  AppendString("\t\t</Page>\n</PcGts>\n");
+  AppendString("</PcGts>\n");
   return true;
 }
 
@@ -702,9 +761,10 @@ char *TessBaseAPI::GetPAGEText(int page_number) {
 /// Make an XML-formatted string with PAGE markup from the internal
 /// data structures.
 ///
-char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
+char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int /*page_number*/) {
   if (tesseract_ == nullptr ||
-      (page_res_ == nullptr && Recognize(monitor) < 0)) {
+      ((page_res_ == nullptr || !recognition_done_) &&
+       Recognize(monitor) < 0)) {
     return nullptr;
   }
 
@@ -716,7 +776,10 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
 
   // Used variables
 
+  std::stringstream page_start_str;
   std::stringstream reading_order_str;
+  // The reading order has at least one region.
+  bool has_reading_order = false;
   std::stringstream region_content;
   std::stringstream line_content;
   std::stringstream word_content;
@@ -759,11 +822,14 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
 
   // Use "C" locale (needed for int values larger than 999).
   page_str.imbue(std::locale::classic());
-  reading_order_str << "\t<Page " << "imageFilename=\"" << GetInputName();
-  // AppendString(api->GetInputName());
-  reading_order_str << "\" " << "imageWidth=\"" << rect_width_ << "\" "
-                    << "imageHeight=\"" << rect_height_ << "\">\n";
-  std::size_t ro_id = std::hash<std::string>{}(GetInputName());
+  page_start_str << "\t<Page " << "imageFilename=\"";
+  const char *input_name = GetInputName();
+  if (input_name != nullptr) {
+    page_start_str << HOcrEscape(input_name);
+  }
+  page_start_str << "\" " << "imageWidth=\"" << rect_width_ << "\" "
+                 << "imageHeight=\"" << rect_height_ << "\">\n";
+  std::size_t ro_id = std::hash<std::string>{}(input_name ? input_name : "");
   reading_order_str << "\t\t<ReadingOrder>\n"
                     << "\t\t\t<OrderedGroup id=\"ro" << ro_id
                     << "\" caption=\"Regions reading order\">\n";
@@ -772,6 +838,8 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
 
   float block_conf = 0;
   float line_conf = 0;
+  // Font styles which all words of the current text line have.
+  FontStyle line_style;
 
   while (!res_it->Empty(RIL_BLOCK)) {
     if (res_it->Empty(RIL_WORD)) {
@@ -813,11 +881,12 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
       // Add Block to reading order
       reading_order_str << "\t\t\t\t<RegionRefIndexed " << "index=\"" << rcnt
                         << "\" " << "regionRef=\"r" << rcnt << "\"/>\n";
+      has_reading_order = true;
 
       float deskew_angle;
       res_it->Orientation(&orientation_block, &writing_direction_block,
                           &textline_order_block, &deskew_angle);
-      block_conf = ((res_it->Confidence(RIL_BLOCK)) / 100.);
+      block_conf = res_it->Confidence(RIL_BLOCK) / 100;
       page_str << "\t\t<TextRegion id=\"r" << rcnt << "\" " << "custom=\""
                << "readingOrder {index:" << rcnt << ";} ";
       if (writing_direction_block != WRITING_DIRECTION_LEFT_TO_RIGHT) {
@@ -857,8 +926,14 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
 
     if (res_it->IsAtBeginningOf(RIL_TEXTLINE)) {
       // writing_direction_before = writing_direction;
-      line_conf = ((res_it->Confidence(RIL_TEXTLINE)) / 100.);
-      std::string textline = res_it->GetUTF8Text(RIL_TEXTLINE);
+      line_conf = res_it->Confidence(RIL_TEXTLINE) / 100;
+      line_style.bold = true;
+      line_style.italic = true;
+      line_style.underlined = true;
+      line_style.smallcaps = true;
+      char *utf8text = res_it->GetUTF8Text(RIL_TEXTLINE);
+      std::string textline = utf8text;
+      delete[] utf8text;
       if (textline.back() == '\n') {
         textline.erase(textline.length() - 1);
       }
@@ -885,7 +960,12 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
     bool last_word_in_line = res_it->IsAtFinalElement(RIL_TEXTLINE, RIL_WORD);
     bool last_word_in_cblock = res_it->IsAtFinalElement(RIL_BLOCK, RIL_WORD);
 
-    float word_conf = ((res_it->Confidence(RIL_WORD)) / 100.);
+    float word_conf = res_it->Confidence(RIL_WORD) / 100;
+    const FontStyle word_style = GetWordFontStyle(res_it.get());
+    line_style.bold &= word_style.bold;
+    line_style.italic &= word_style.italic;
+    line_style.underlined &= word_style.underlined;
+    line_style.smallcaps &= word_style.smallcaps;
 
     // Create word stream if word level output is active
     if (LEVELFLAG > 0) {
@@ -927,9 +1007,9 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
       word_bottom_pts = RecalcPolygonline(word_bottom_pts, 0 + ttb_flag);
 
       // AppendLinePolygon
-      AppendLinePolygon(line_top_ltr_pts, line_top_rtl_pts, word_top_pts,
+      AppendLinePolygon(line_top_ltr_pts, &line_top_rtl_pts, word_top_pts,
                         writing_direction);
-      AppendLinePolygon(line_bottom_ltr_pts, line_bottom_rtl_pts,
+      AppendLinePolygon(line_bottom_ltr_pts, &line_bottom_rtl_pts,
                         word_bottom_pts, writing_direction);
 
       // Word level polygon
@@ -949,14 +1029,14 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
         word_top_pts = TransposePolygonline(word_top_pts);
       }
       AddPointsToPAGE(word_top_pts, word_str);
-      word_str << "\t\t\t\t\t";
-      AddBaselinePtsToPAGE(word_baseline_pts, word_str);
+      // The PAGE schema allows a baseline for a text line, but not for a word.
       word_str << "\t\t\t\t\t<TextEquiv index=\"1\" conf=\""
                << std::setprecision(4) << word_conf << "\">\n"
                << "\t\t\t\t\t\t<Unicode>" << word_content.str()
                << "</Unicode>\n"
-               << "\t\t\t\t\t</TextEquiv>\n"
-               << "\t\t\t\t</Word>\n";
+               << "\t\t\t\t\t</TextEquiv>\n";
+      AddTextStyleToPAGE(word_style, "\t\t\t\t\t", word_str);
+      word_str << "\t\t\t\t</Word>\n";
     }
     if (LEVELFLAG > 0 || (POLYGONFLAG && !skewed_flag)) {
       // Add wordbaseline to linebaseline
@@ -1015,9 +1095,10 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
         SimplifyLinePolygon(line_bottom_ltr_pts, 5, 0 + ttb_flag);
 
         // Fit linepolygon matching the baselinepoints
-        line_baseline_pts = SortBaseline(line_baseline_pts, writing_direction);
-        // Fitting baseline into polygon is currently deactivated
-        // it tends to push the baseline directly under superscritpts
+        line_baseline_pts = SortBaseline(line_baseline_pts);
+
+        // Fitting baseline into polygon is currently deactivated because
+        // it tends to push the baseline directly under superscripts,
         // but the baseline is always inside the polygon maybe it will be useful
         // for something line_baseline_pts =
         // FitBaselineIntoLinePolygon(line_bottom_ltr_pts, line_baseline_pts,
@@ -1063,6 +1144,7 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
                << std::setprecision(4) << line_conf << "\">\n"
                << "\t\t\t\t\t<Unicode>" << line_content.str() << "</Unicode>\n"
                << "\t\t\t\t</TextEquiv>\n";
+      AddTextStyleToPAGE(line_style, "\t\t\t\t", line_str);
       line_str << "\t\t\t</TextLine>\n";
       region_content << line_content.str();
       line_content.str("");
@@ -1083,11 +1165,11 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
           block_top_pts = TransposePolygonline(block_top_pts);
         }
         ptaGetMinMax(block_top_pts, &x1, &y1, &x2, &y2);
-        page_str << (l_uint32)x1 << "," << (l_uint32)y1;
-        page_str << " " << (l_uint32)x2 << "," << (l_uint32)y1;
-        page_str << " " << (l_uint32)x2 << "," << (l_uint32)y2;
-        page_str << " " << (l_uint32)x1 << "," << (l_uint32)y2;
-        page_str << "\"/>\n";
+        page_str << static_cast<uint32_t>(x1) << "," << static_cast<uint32_t>(y1) << ' '
+                 << static_cast<uint32_t>(x2) << "," << static_cast<uint32_t>(y1) << ' '
+                 << static_cast<uint32_t>(x2) << "," << static_cast<uint32_t>(y2) << ' '
+                 << static_cast<uint32_t>(x1) << "," << static_cast<uint32_t>(y2)
+                 << "\"/>\n";
         block_top_pts = DestroyAndCreatePta(block_top_pts);
         block_bottom_pts = DestroyAndCreatePta(block_bottom_pts);
       }
@@ -1118,15 +1200,15 @@ char *TessBaseAPI::GetPAGEText(ETEXT_DESC *monitor, int page_number) {
   ptaDestroy(&line_baseline_ltr_pts);
   ptaDestroy(&line_baseline_pts);
 
-  reading_order_str << "\t\t\t</OrderedGroup>\n"
-                    << "\t\t</ReadingOrder>\n";
+  // The PAGE schema does not allow a reading order without regions, so a
+  // page without text regions gets none.
+  if (has_reading_order) {
+    page_start_str << reading_order_str.str() << "\t\t\t</OrderedGroup>\n"
+                   << "\t\t</ReadingOrder>\n";
+  }
+  page_start_str << page_str.str() << "\t</Page>\n";
 
-  reading_order_str << page_str.str();
-  page_str.str("");
-  const std::string &text = reading_order_str.str();
-  reading_order_str.str("");
-
-  return copy_string(text);
+  return copy_string(page_start_str.str());
 }
 
 } // namespace tesseract

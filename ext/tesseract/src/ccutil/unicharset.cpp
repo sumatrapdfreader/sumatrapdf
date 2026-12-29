@@ -21,7 +21,9 @@
 #include "params.h"
 
 #include <tesseract/unichar.h>
+#include "matchdefs.h" // for MAX_NUM_CLASSES
 #include "serialis.h"
+#include "tesserrstream.h" // for tesserr
 
 #include <algorithm>
 #include <cassert>
@@ -227,6 +229,22 @@ bool UNICHARSET::encodable_string(const char *str,
   return encode_string(str, true, &encoding, nullptr, first_bad_position);
 }
 
+// Returns the number of bytes (always > 0) to step over the first character
+// of the given null terminated utf8 string.
+// UNICHAR::utf8_step() judges by the lead byte alone, so its width is used
+// only if all the continuation bytes are present. An illegal lead byte or a
+// truncated sequence is stepped over as a single byte, which also makes sure
+// that the step never goes past the end of the string.
+static int Utf8StepOrByte(const char *str) {
+  int step = UNICHAR::utf8_step(str);
+  for (int i = 1; i < step; ++i) {
+    if ((str[i] & 0xc0) != 0x80) {
+      return 1; // Truncated sequence.
+    }
+  }
+  return step > 0 ? step : 1;
+}
+
 // Encodes the given UTF-8 string with this UNICHARSET.
 // Returns true if the encoding succeeds completely, false if there is at
 // least one INVALID_UNICHAR_ID in the returned encoding, but in this case
@@ -256,10 +274,7 @@ bool UNICHARSET::encode_string(const char *str, bool give_up_on_failure,
       if (give_up_on_failure) {
         break;
       }
-      int step = UNICHAR::utf8_step(str + str_pos);
-      if (step == 0) {
-        step = 1;
-      }
+      int step = Utf8StepOrByte(str + str_pos);
       encoding->push_back(INVALID_UNICHAR_ID);
       best_lengths.push_back(step);
       str_pos += step;
@@ -527,11 +542,9 @@ void UNICHARSET::encode_string(const char *str, int str_index, int str_length,
       encoding->resize(encoding_index);
       lengths->resize(encoding_index);
     }
-    int step = UNICHAR::utf8_step(str + str_index + length);
-    if (step == 0) {
-      step = 1;
-    }
-    length += step;
+    // A unichar can end with a truncated UTF-8 sequence, so the next length
+    // must not skip the bytes that a lead byte announces but that are missing.
+    length += Utf8StepOrByte(str + str_index + length);
   } while (length <= UNICHAR_LEN && str_index + length <= str_length);
 }
 
@@ -791,6 +804,20 @@ bool UNICHARSET::load_via_fgets(
       sscanf(buffer, "%d", &unicharset_size) != 1) {
     return false;
   }
+  if (unicharset_size <= 0) {
+    return false;
+  }
+  // A unichar id indexes fixed-size arrays of MAX_NUM_CLASSES entries in the
+  // legacy classifier (Class[], CharNormCutoffs[]/BaselineCutoffs[], the
+  // intproto/adaptive templates, ...), so reject a set that would overflow
+  // them. Capping it here, in the single parser every load_from_file funnels
+  // through, protects every consumer rather than relying on each one to do
+  // its own size check.
+  if (unicharset_size > MAX_NUM_CLASSES) {
+    tesserr << "Error: unicharset has " << unicharset_size
+            << " characters, more than MAX_NUM_CLASSES " << MAX_NUM_CLASSES << "\n";
+    return false;
+  }
   for (UNICHAR_ID id = 0; id < unicharset_size; ++id) {
     char unichar[256];
     unsigned int properties;
@@ -883,6 +910,15 @@ bool UNICHARSET::load_via_fgets(
       this->unichar_insert(" ");
     } else {
       this->unichar_insert_backwards_compatible(unichar);
+    }
+    // A duplicate or empty representation makes the insert a no-op,
+    // desynchronizing id from the unichars vector; the set_* calls and
+    // unichars[id] below would then write out of bounds. The file is
+    // malformed, so reject it.
+    if (size() != static_cast<size_t>(id) + 1) {
+      fprintf(stderr, "%s:%d unichar %d has a duplicate or empty representation\n",
+              __FILE__, __LINE__, id);
+      return false;
     }
 
     this->set_isalpha(id, properties & ISALPHA_MASK);
@@ -1068,15 +1104,15 @@ int UNICHARSET::add_script(const char *script) {
   }
   if (script_table_size_reserved == 0) {
     script_table_size_reserved = 8;
-    script_table = new char *[script_table_size_reserved];
+    script_table = new char *[script_table_size_reserved]();
   } else if (script_table_size_used >= script_table_size_reserved) {
     assert(script_table_size_used == script_table_size_reserved);
     script_table_size_reserved += script_table_size_reserved;
-    char **new_script_table = new char *[script_table_size_reserved];
-    memcpy(new_script_table, script_table,
+    char **old_script_table = script_table;
+    script_table = new char *[script_table_size_reserved]();
+    memcpy(script_table, old_script_table,
            script_table_size_used * sizeof(char *));
-    delete[] script_table;
-    script_table = new_script_table;
+    delete[] old_script_table;
   }
   script_table[script_table_size_used] = new char[strlen(script) + 1];
   strcpy(script_table[script_table_size_used], script);

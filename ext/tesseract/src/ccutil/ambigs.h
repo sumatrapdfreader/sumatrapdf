@@ -31,9 +31,12 @@
 #  include "tprintf.h"
 #  include "unicharset.h"
 
-#  define MAX_AMBIG_SIZE 10
+#  include <array>
+#  include <string>
 
 namespace tesseract {
+
+constexpr int kMaxAmbigSize = 10;
 
 using UnicharIdVector = std::vector<UNICHAR_ID>;
 
@@ -118,15 +121,15 @@ public:
   // be sorted by their wrong_ngram arrays. Example of wrong_ngram vectors
   // in a sorted AmbigSpec_LIST: [9 1 3], [9 3 4], [9 8], [9, 8 1].
   static int compare_ambig_specs(const AmbigSpec *s1, const AmbigSpec *s2) {
-    int result = UnicharIdArrayUtils::compare(s1->wrong_ngram, s2->wrong_ngram);
+    int result = UnicharIdArrayUtils::compare(s1->wrong_ngram.data(), s2->wrong_ngram.data());
     if (result != 0) {
       return result;
     }
-    return UnicharIdArrayUtils::compare(s1->correct_fragments, s2->correct_fragments);
+    return UnicharIdArrayUtils::compare(s1->correct_fragments.data(), s2->correct_fragments.data());
   }
 
-  UNICHAR_ID wrong_ngram[MAX_AMBIG_SIZE + 1];
-  UNICHAR_ID correct_fragments[MAX_AMBIG_SIZE + 1];
+  std::array<UNICHAR_ID, kMaxAmbigSize + 1> wrong_ngram;
+  std::array<UNICHAR_ID, kMaxAmbigSize + 1> correct_fragments;
   UNICHAR_ID correct_ngram_id;
   AmbigType type;
   int wrong_ngram_size;
@@ -182,7 +185,10 @@ public:
 
   // Returns definite 1-1 ambigs for the given unichar id.
   inline const UnicharIdVector *OneToOneDefiniteAmbigs(UNICHAR_ID unichar_id) const {
-    if (one_to_one_definite_ambigs_.empty()) {
+    // The table has an entry for each unichar that was in the unicharset when
+    // InitUnicharAmbigs() was called. The unicharset can grow after that (the
+    // ambigs and the user patterns insert unichars), so check the id.
+    if (static_cast<size_t>(unichar_id) >= one_to_one_definite_ambigs_.size()) {
       return nullptr;
     }
     return one_to_one_definite_ambigs_[unichar_id];
@@ -194,7 +200,9 @@ public:
   // m->rn,rn->m,m->iii, UnicharAmbigsForAdaption() called with unichar id of
   // m will return a pointer to a vector with unichar ids of r,n,i.
   inline const UnicharIdVector *AmbigsForAdaption(UNICHAR_ID unichar_id) const {
-    if (ambigs_for_adaption_.empty()) {
+    // Not every unichar id has an entry (see OneToOneDefiniteAmbigs), and
+    // the table is empty if the ambigs are not used for adaption.
+    if (static_cast<size_t>(unichar_id) >= ambigs_for_adaption_.size()) {
       return nullptr;
     }
     return ambigs_for_adaption_[unichar_id];
@@ -204,7 +212,7 @@ public:
   // the given unichar_id is an ambiguity (appears in the 'wrong' part of
   // some ambiguity pair).
   inline const UnicharIdVector *ReverseAmbigsForAdaption(UNICHAR_ID unichar_id) const {
-    if (reverse_ambigs_for_adaption_.empty()) {
+    if (static_cast<size_t>(unichar_id) >= reverse_ambigs_for_adaption_.size()) {
       return nullptr;
     }
     return reverse_ambigs_for_adaption_[unichar_id];
@@ -213,10 +221,10 @@ public:
 private:
   bool ParseAmbiguityLine(int line_num, int version, int debug_level, const UNICHARSET &unicharset,
                           char *buffer, int *test_ambig_part_size, UNICHAR_ID *test_unichar_ids,
-                          int *replacement_ambig_part_size, char *replacement_string, int *type);
+                          int *replacement_ambig_part_size, std::string &replacement_string, int *type);
   bool InsertIntoTable(UnicharAmbigsVector &table, int test_ambig_part_size,
                        UNICHAR_ID *test_unichar_ids, int replacement_ambig_part_size,
-                       const char *replacement_string, int type, AmbigSpec *ambig_spec,
+                       const std::string &replacement_string, int type, AmbigSpec *ambig_spec,
                        UNICHARSET *unicharset);
 
   UnicharAmbigsVector dang_ambigs_;

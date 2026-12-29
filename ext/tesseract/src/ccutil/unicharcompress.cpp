@@ -63,7 +63,9 @@ static bool DecodeRadicalLine(std::string &radical_data_line, RSMap *radical_map
   std::unique_ptr<std::vector<int>> radicals(new std::vector<int>);
   for (size_t i = 1; i < entries.size(); ++i) {
     int radical = strtol(&entries[i][0], &end, 10);
-    if (*end != '\0') {
+    // Radicals are added to code values, which are used as array indices, so
+    // keep them within the range that RecodedCharID::DeSerialize accepts.
+    if (*end != '\0' || radical <= -UINT16_MAX || radical >= UINT16_MAX) {
       return false;
     }
     radicals->push_back(radical);
@@ -180,7 +182,7 @@ bool UnicharCompress::ComputeEncoding(const UNICHARSET &unicharset, int null_id,
         // Add the direct_set unichar-ids of the unicodes in sequence to the
         // code.
         for (int uni : unicodes) {
-          int position = code.length();
+          uint32_t position = code.length();
           if (position >= RecodedCharID::kMaxCodeLen) {
             tprintf("Unichar %d=%s is too long to encode!!\n", u, unicharset.id_to_unichar(u));
             return false;
@@ -200,12 +202,21 @@ bool UnicharCompress::ComputeEncoding(const UNICHARSET &unicharset, int null_id,
         }
       }
     }
+    // Code values are used as array indices by DefragmentCodeValues, so none
+    // of them may be negative (eg from a negative value in the radical table,
+    // or INVALID_UNICHAR_ID for a unicode that has no UTF-8 representation).
+    for (uint32_t i = 0; i < code.length(); ++i) {
+      if (code(i) < 0) {
+        tprintf("Unichar %u cannot be encoded!!\n", u);
+        return false;
+      }
+    }
     encoder_.push_back(code);
   }
   // Now renumber Han to make all codes unique. We already added han_offset to
   // all Han. Now separate out the radical, stroke, and count codes for Han.
   int code_offset = 0;
-  for (int i = 0; i < RecodedCharID::kMaxCodeLen; ++i) {
+  for (uint32_t i = 0; i < RecodedCharID::kMaxCodeLen; ++i) {
     int max_offset = 0;
     for (unsigned u = 0; u < unicharset.size(); ++u) {
       RecodedCharID *code = &encoder_[u];
@@ -259,7 +270,7 @@ void UnicharCompress::DefragmentCodeValues(int encoded_null) {
   std::vector<int> offsets(code_range_);
   // Find which codes are used
   for (auto &code : encoder_) {
-    for (int i = 0; i < code.length(); ++i) {
+    for (uint32_t i = 0; i < code.length(); ++i) {
       offsets[code(i)] = 1;
     }
   }
@@ -282,7 +293,7 @@ void UnicharCompress::DefragmentCodeValues(int encoded_null) {
   // Now apply the offsets.
   for (auto &c : encoder_) {
     RecodedCharID *code = &c;
-    for (int i = 0; i < code->length(); ++i) {
+    for (uint32_t i = 0; i < code->length(); ++i) {
       int value = (*code)(i);
       code->Set(i, value + offsets[value]);
     }
@@ -303,8 +314,8 @@ int UnicharCompress::EncodeUnichar(unsigned unichar_id, RecodedCharID *code) con
 // Decodes code, returning the original unichar-id, or
 // INVALID_UNICHAR_ID if the input is invalid.
 int UnicharCompress::DecodeUnichar(const RecodedCharID &code) const {
-  int len = code.length();
-  if (len <= 0 || len > RecodedCharID::kMaxCodeLen) {
+  uint32_t len = code.length();
+  if (len == 0 || len > RecodedCharID::kMaxCodeLen) {
     return INVALID_UNICHAR_ID;
   }
   auto it = decoder_.find(code);
@@ -345,7 +356,7 @@ std::string UnicharCompress::GetEncodingAsString(const UNICHARSET &unicharset) c
       continue;
     }
     encoding += std::to_string(code(0));
-    for (int i = 1; i < code.length(); ++i) {
+    for (uint32_t i = 1; i < code.length(); ++i) {
       encoding += "," + std::to_string(code(i));
     }
     encoding += "\t";
@@ -383,7 +394,7 @@ bool UnicharCompress::DecomposeHangul(int unicode, int *leading, int *vowel, int
 void UnicharCompress::ComputeCodeRange() {
   code_range_ = -1;
   for (auto &code : encoder_) {
-    for (int i = 0; i < code.length(); ++i) {
+    for (uint32_t i = 0; i < code.length(); ++i) {
       if (code(i) > code_range_) {
         code_range_ = code(i);
       }
@@ -400,16 +411,22 @@ void UnicharCompress::SetupDecoder() {
   for (unsigned c = 0; c < encoder_.size(); ++c) {
     const RecodedCharID &code = encoder_[c];
     decoder_[code] = c;
+    ASSERT_HOST(code(0) >= 0 && code(0) < code_range_);
     is_valid_start_[code(0)] = true;
     RecodedCharID prefix = code;
-    int len = code.length() - 1;
+    uint32_t len = code.length();
+    if (len == 0) {
+      continue;
+    }
+    --len;
     prefix.Truncate(len);
     auto final_it = final_codes_.find(prefix);
     if (final_it == final_codes_.end()) {
       auto *code_list = new std::vector<int>;
       code_list->push_back(code(len));
       final_codes_[prefix] = code_list;
-      while (--len >= 0) {
+      while (len > 0) {
+        --len;
         prefix.Truncate(len);
         auto next_it = next_codes_.find(prefix);
         if (next_it == next_codes_.end()) {

@@ -654,10 +654,31 @@ bool GenericVector<T>::read(TFile *f, const std::function<bool(TFile *, T *)> &c
   if (f->FReadEndian(&reserved, sizeof(reserved), 1) != 1) {
     return false;
   }
-  reserve(reserved);
-  if (f->FReadEndian(&size_used_, sizeof(size_used_), 1) != 1) {
+  // Arbitrarily limit the number of elements to protect against bad data.
+  const uint32_t limit = 50000000;
+  if (reserved < 0 || static_cast<uint32_t>(reserved) > limit) {
     return false;
   }
+  reserve(reserved);
+  int32_t used;
+  if (f->FReadEndian(&used, sizeof(used), 1) != 1) {
+    return false;
+  }
+  // used is an independent file field; without this check the reads below
+  // (and the calls of the clear callback) land past the end of the buffer
+  // sized from reserved.
+  if (used < 0 || used > reserved) {
+    return false;
+  }
+  // A vector can be read in several passes over the same elements. Release
+  // those which are dropped because this pass has fewer elements.
+  if (clear_cb_ != nullptr) {
+    for (int i = used; i < size_used_; ++i) {
+      clear_cb_(data_[i]);
+      data_[i] = T();
+    }
+  }
+  size_used_ = used;
   if (cb != nullptr) {
     for (int i = 0; i < size_used_; ++i) {
       if (!cb(f, data_ + i)) {

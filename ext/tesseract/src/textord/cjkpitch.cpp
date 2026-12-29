@@ -21,8 +21,9 @@
 #include "topitch.h"
 #include "tovars.h"
 
-#include <algorithm> // for std::sort
+#include <algorithm> // for std::clamp, std::sort
 #include <cmath>
+#include <limits>    // for std::numeric_limits
 #include <vector>    // for std::vector
 
 namespace tesseract {
@@ -37,6 +38,15 @@ static const float kFPTolerance = 0.1f;
 // Minimum ratio of "good" character pitch for a row to be considered
 // to be fixed-pitch.
 static const float kFixedPitchThreshold = 0.35f;
+
+// Convert a float coordinate to TDimension, clamping out-of-range values
+// so that the conversion is well-defined even for corrupt or unusual input.
+static TDimension ToTDimension(float value) {
+  return static_cast<TDimension>(
+      std::clamp(static_cast<double>(value),
+                 static_cast<double>(std::numeric_limits<TDimension>::lowest()),
+                 static_cast<double>(std::numeric_limits<TDimension>::max())));
+}
 
 // rank statistics for a small collection of float values.
 class SimpleStats {
@@ -622,13 +632,13 @@ void FPRow::EstimatePitch(bool pass1) {
     return;
   }
 
-  int32_t cx0, cx1;
+  int32_t cx0;
   bool prev_was_good = is_good(0);
   cx0 = center_x(0);
 
   heights_.Add(box(0).height());
   for (size_t i = 1; i < num_chars(); i++) {
-    cx1 = center_x(i);
+    int32_t cx1 = center_x(i);
     int32_t pitch = cx1 - cx0;
     int32_t gap = std::max(0, real_body(i - 1).x_gap(real_body(i)));
 
@@ -725,7 +735,10 @@ void FPRow::Pass1Analyze() {
 
 bool FPRow::Pass2Analyze() {
   bool changed = false;
-  if (num_chars() <= 1 || estimated_pitch_ == 0.0f) {
+  // The loops below skip whitespace in steps of estimated_pitch_.
+  // They only terminate if each step changes the float coordinate,
+  // so a pitch below one pixel is as unusable as no pitch at all.
+  if (num_chars() <= 1 || estimated_pitch_ < 1.0f) {
     return false;
   }
   for (size_t i = 0; i < num_chars(); i++) {
@@ -747,7 +760,8 @@ bool FPRow::Pass2Analyze() {
         skipped_whitespaces = true;
         c1 -= estimated_pitch_;
       }
-      TBOX ibody(c1, box(i).bottom(), c1 + estimated_pitch_, box(i).top());
+      TBOX ibody(ToTDimension(c1), box(i).bottom(),
+                 ToTDimension(c1 + estimated_pitch_), box(i).top());
 
       // Collect all characters that mostly fit in the region.
       // Also, their union height shouldn't be too big.
@@ -802,7 +816,8 @@ bool FPRow::Pass2Analyze() {
         skipped_whitespaces = true;
         c1 += estimated_pitch_;
       }
-      TBOX ibody(c1 - estimated_pitch_, box(i).bottom(), c1, box(i).top());
+      TBOX ibody(ToTDimension(c1 - estimated_pitch_), box(i).bottom(),
+                 ToTDimension(c1), box(i).top());
 
       size_t j = i;
       TBOX merged;
@@ -1040,7 +1055,7 @@ FPAnalyzer::FPAnalyzer(ICOORD page_tr, TO_BLOCK_LIST *port_blocks)
     TO_BLOCK *block = block_it.data();
     if (!block->get_rows()->empty()) {
       ASSERT_HOST(block->xheight > 0);
-      find_repeated_chars(block, false);
+      find_repeated_chars(block);
     }
   }
 

@@ -50,6 +50,11 @@ enum PartitionFindResult {
  * It is used to find good large blobs and move them to the normal blobs
  * by virtue of having a reasonable strokewidth compatible neighbour.
  */
+// Min number of similar blobs in a row which make a small word next to very
+// large text instead of diacritics of that text, see
+// StrokeWidth::SaveLetterOfSmallWord and ColumnFinder::AddSmallWordBlocks.
+const int kMinSmallWordBlobs = 3;
+
 class StrokeWidth : public BlobGrid {
 public:
   StrokeWidth(int gridsize, const ICOORD &bleft, const ICOORD &tright);
@@ -211,7 +216,7 @@ private:
                                             bool find_problems, TO_BLOCK *block,
                                             BLOBNBOX_LIST *diacritic_blobs,
                                             ColPartitionGrid *part_grid,
-                                            ColPartition_LIST *big_parts, FCOORD *skew_angle);
+                                            ColPartition_LIST *big_parts);
   // Detects noise by a significant increase in partition overlap from
   // pre_overlap to now, and removes noise from the union of all the overlapping
   // partitions, placing the blobs in diacritic_blobs. Returns true if any noise
@@ -231,6 +236,9 @@ private:
   // that are not in this grid, but may be useful for determining a connection
   // between blob and its potential base character. (See DiacriticXGapFilled.)
   bool DiacriticBlob(BlobGrid *small_grid, BLOBNBOX *blob);
+  // Saves a copy of the diacritic blob in block->small_word_blobs if it is
+  // more likely a letter of a small word next to very large text.
+  void SaveLetterOfSmallWord(BlobGrid *small_grid, const BLOBNBOX *blob, TO_BLOCK *block);
   // Returns true if there is no gap between the base char and the diacritic
   // bigger than a fraction of the height of the base char:
   // Eg: line end.....'
@@ -250,7 +258,7 @@ private:
   // Any blobs on the large_blobs list of block that are still unowned by a
   // ColPartition, are probably drop-cap or vertically touching so the blobs
   // are removed to the big_parts list and treated separately.
-  void RemoveLargeUnusedBlobs(TO_BLOCK *block, ColPartitionGrid *part_grid,
+  void RemoveLargeUnusedBlobs(TO_BLOCK *block,
                               ColPartition_LIST *big_parts);
 
   // All remaining unused blobs are put in individual ColPartitions.

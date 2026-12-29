@@ -1155,14 +1155,17 @@
     <ClInclude Include="..\ext\tesseract\include\tesseract\renderer.h" />
     <ClInclude Include="..\ext\tesseract\include\tesseract\resultiterator.h" />
     <ClInclude Include="..\ext\tesseract\include\tesseract\unichar.h" />
+    <ClInclude Include="..\ext\tesseract\include\tesseract\version.h" />
     <ClInclude Include="..\ext\tesseract\src\api\pdf_ttf.h" />
     <ClInclude Include="..\ext\tesseract\src\arch\dotproduct.h" />
     <ClInclude Include="..\ext\tesseract\src\arch\intsimdmatrix.h" />
+    <ClInclude Include="..\ext\tesseract\src\arch\intsimdmatrixi8mm.h" />
     <ClInclude Include="..\ext\tesseract\src\arch\simddetect.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\control.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\docqual.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\equationdetect.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\fixspace.h" />
+    <ClInclude Include="..\ext\tesseract\src\ccmain\fontstyle.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\mutableiterator.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\output.h" />
     <ClInclude Include="..\ext\tesseract\src\ccmain\paragraphs.h" />
@@ -1201,7 +1204,6 @@
     <ClInclude Include="..\ext\tesseract\src\ccstruct\params_training_featdef.h" />
     <ClInclude Include="..\ext\tesseract\src\ccstruct\pdblock.h" />
     <ClInclude Include="..\ext\tesseract\src\ccstruct\points.h" />
-    <ClInclude Include="..\ext\tesseract\src\ccstruct\polyaprx.h" />
     <ClInclude Include="..\ext\tesseract\src\ccstruct\polyblk.h" />
     <ClInclude Include="..\ext\tesseract\src\ccstruct\quadlsq.h" />
     <ClInclude Include="..\ext\tesseract\src\ccstruct\quadratc.h" />
@@ -1221,7 +1223,6 @@
     <ClInclude Include="..\ext\tesseract\src\ccutil\elst.h" />
     <ClInclude Include="..\ext\tesseract\src\ccutil\elst2.h" />
     <ClInclude Include="..\ext\tesseract\src\ccutil\errcode.h" />
-    <ClInclude Include="..\ext\tesseract\src\ccutil\fileerr.h" />
     <ClInclude Include="..\ext\tesseract\src\ccutil\genericheap.h" />
     <ClInclude Include="..\ext\tesseract\src\ccutil\genericvector.h" />
     <ClInclude Include="..\ext\tesseract\src\ccutil\helpers.h" />
@@ -1256,7 +1257,6 @@
     <ClInclude Include="..\ext\tesseract\src\classify\intmatcher.h" />
     <ClInclude Include="..\ext\tesseract\src\classify\intproto.h" />
     <ClInclude Include="..\ext\tesseract\src\classify\kdtree.h" />
-    <ClInclude Include="..\ext\tesseract\src\classify\mf.h" />
     <ClInclude Include="..\ext\tesseract\src\classify\mfdefs.h" />
     <ClInclude Include="..\ext\tesseract\src\classify\mfoutline.h" />
     <ClInclude Include="..\ext\tesseract\src\classify\mfx.h" />
@@ -1279,6 +1279,7 @@
     <ClInclude Include="..\ext\tesseract\src\dict\stopper.h" />
     <ClInclude Include="..\ext\tesseract\src\dict\trie.h" />
     <ClInclude Include="..\ext\tesseract\src\lstm\convolve.h" />
+    <ClInclude Include="..\ext\tesseract\src\lstm\dropout.h" />
     <ClInclude Include="..\ext\tesseract\src\lstm\fullyconnected.h" />
     <ClInclude Include="..\ext\tesseract\src\lstm\functions.h" />
     <ClInclude Include="..\ext\tesseract\src\lstm\input.h" />
@@ -1369,13 +1370,17 @@
     <ClCompile Include="..\ext\tesseract\src\arch\dotproductfma.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\dotproductneon.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\dotproductsse.cpp" />
+    <ClCompile Include="..\ext\tesseract\src\arch\functionsavx2.cpp" />
+    <ClCompile Include="..\ext\tesseract\src\arch\functionsneon.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrix.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixavx2.cpp" />
+    <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixi8mm.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixneon.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixsse.cpp" />
     <ClCompile Include="..\ext\tesseract\src\arch\simddetect.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccmain\applybox.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccmain\control.cpp" />
+    <ClCompile Include="..\ext\tesseract\src\ccmain\fontstyle.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccmain\linerec.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccmain\ltrresultiterator.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccmain\mutableiterator.cpp" />
@@ -1399,7 +1404,6 @@
     <ClCompile Include="..\ext\tesseract\src\ccstruct\blread.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\boxread.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\boxword.cpp" />
-    <ClCompile Include="..\ext\tesseract\src\ccstruct\ccstruct.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\coutln.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\detlinefit.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\dppoint.cpp" />
@@ -1416,7 +1420,6 @@
     <ClCompile Include="..\ext\tesseract\src\ccstruct\pageres.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\pdblock.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\points.cpp" />
-    <ClCompile Include="..\ext\tesseract\src\ccstruct\polyaprx.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\polyblk.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\quadlsq.cpp" />
     <ClCompile Include="..\ext\tesseract\src\ccstruct\quspline.cpp" />
@@ -1448,6 +1451,7 @@
     <ClCompile Include="..\ext\tesseract\src\dict\stopper.cpp" />
     <ClCompile Include="..\ext\tesseract\src\dict\trie.cpp" />
     <ClCompile Include="..\ext\tesseract\src\lstm\convolve.cpp" />
+    <ClCompile Include="..\ext\tesseract\src\lstm\dropout.cpp" />
     <ClCompile Include="..\ext\tesseract\src\lstm\fullyconnected.cpp" />
     <ClCompile Include="..\ext\tesseract\src\lstm\functions.cpp" />
     <ClCompile Include="..\ext\tesseract\src\lstm\input.cpp" />

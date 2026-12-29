@@ -1059,6 +1059,9 @@ function tesseract_files()
     "dotproductfma.cpp",
     "dotproductneon.cpp",
     "dotproductsse.cpp",
+    "functionsavx2.cpp",
+    "functionsneon.cpp",
+    "intsimdmatrixi8mm.cpp",
     "intsimdmatrix.cpp",
     "intsimdmatrixavx2.cpp",
     "intsimdmatrixneon.cpp",
@@ -1066,6 +1069,7 @@ function tesseract_files()
     "simddetect.cpp",
   })
   files_in_dir("ext/tesseract/src/ccmain", {
+    "fontstyle.cpp",
     "applybox.cpp",
     "control.cpp",
     "linerec.cpp",
@@ -1093,7 +1097,6 @@ function tesseract_files()
     "blread.cpp",
     "boxread.cpp",
     "boxword.cpp",
-    "ccstruct.cpp",
     "coutln.cpp",
     "detlinefit.cpp",
     "dppoint.cpp",
@@ -1110,7 +1113,6 @@ function tesseract_files()
     "pageres.cpp",
     "pdblock.cpp",
     "points.cpp",
-    "polyaprx.cpp",
     "polyblk.cpp",
     "quadlsq.cpp",
     "quspline.cpp",
@@ -1151,6 +1153,7 @@ function tesseract_files()
   files_in_dir("ext/tesseract/src/lstm", {
     "convolve.cpp",
     "fullyconnected.cpp",
+    "dropout.cpp",
     "functions.cpp",
     "input.cpp",
     "lstm.cpp",

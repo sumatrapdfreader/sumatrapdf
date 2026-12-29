@@ -51,6 +51,7 @@ double_VAR(textord_balance_factor, 1.0, "Ding rate for unbalanced char cells");
 
 #define BLOCK_STATS_CLUSTERS 10
 #define MAX_ALLOWED_PITCH 100 // max pixel pitch.
+#define MAX_VETO_POWER 1000   // max weight of a definite row.
 
 // qsort function to sort 2 floats.
 static int sort_floats(const void *arg1, const void *arg2) {
@@ -64,6 +65,16 @@ static int sort_floats(const void *arg1, const void *arg2) {
   }
 }
 
+// Returns textord_words_veto_power limited to values which can be used as
+// the weight of a definite row. fix_row_pitch adds that weight to its vote
+// counts and to its pitch histograms. With a negative weight (e.g. from a
+// config file) the votes can pass its tests although the total of the
+// histogram is negative, and STATS::ile asserts then. A huge weight
+// overflows the sums, and the products in try_rows_fixed.
+static int words_veto_power() {
+  return ClipToRange<int>(textord_words_veto_power, 0, MAX_VETO_POWER);
+}
+
 /**********************************************************************
  * compute_fixed_pitch
  *
@@ -75,7 +86,6 @@ static int sort_floats(const void *arg1, const void *arg2) {
 void compute_fixed_pitch(ICOORD page_tr,             // top right
                          TO_BLOCK_LIST *port_blocks, // input list
                          float gradient,             // page skew
-                         FCOORD rotation,            // for drawing
                          bool testing_on) {          // correct orientation
   TO_BLOCK_IT block_it;                              // iterator
   TO_BLOCK *block;                                   // current block;
@@ -95,17 +105,15 @@ void compute_fixed_pitch(ICOORD page_tr,             // top right
   block_index = 1;
   for (block_it.mark_cycle_pt(); !block_it.cycled_list(); block_it.forward()) {
     block = block_it.data();
-    compute_block_pitch(block, rotation, block_index, testing_on);
+    compute_block_pitch(block, block_index, testing_on);
     block_index++;
   }
 
-  if (!try_doc_fixed(page_tr, port_blocks, gradient)) {
+  if (!try_doc_fixed(port_blocks, gradient)) {
     block_index = 1;
     for (block_it.mark_cycle_pt(); !block_it.cycled_list(); block_it.forward()) {
       block = block_it.data();
-      if (!try_block_fixed(block, block_index)) {
-        try_rows_fixed(block, block_index, testing_on);
-      }
+      try_rows_fixed(block, block_index, testing_on);
       block_index++;
     }
   }
@@ -122,7 +130,7 @@ void compute_fixed_pitch(ICOORD page_tr,             // top right
     row_index = 1;
     for (row_it.mark_cycle_pt(); !row_it.cycled_list(); row_it.forward()) {
       row = row_it.data();
-      fix_row_pitch(row, block, port_blocks, row_index, block_index);
+      fix_row_pitch(row, port_blocks, row_index, block_index);
       row_index++;
     }
     block_index++;
@@ -142,7 +150,6 @@ void compute_fixed_pitch(ICOORD page_tr,             // top right
  **********************************************************************/
 
 void fix_row_pitch(TO_ROW *bad_row,        // row to fix
-                   TO_BLOCK *bad_block,    // block of bad_row
                    TO_BLOCK_LIST *blocks,  // blocks to scan
                    int32_t row_target,     // number of row
                    int32_t block_target) { // number of block
@@ -158,6 +165,7 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
   float sp_sd;                   // space deviation
   STATS block_stats;             // pitches in block
   STATS like_stats;              // pitches in page
+  const int veto_power = words_veto_power(); // weight of a definite row
 
   block_votes = like_votes = other_votes = 0;
   maxwidth = static_cast<int32_t>(ceil(bad_row->xheight * textord_words_maxspace));
@@ -184,28 +192,28 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
              row->xheight > bad_row->xheight * (1 - textord_pitch_rowsimilarity))) {
           if (block_index == block_target) {
             if (row->pitch_decision == PITCH_DEF_FIXED) {
-              block_votes += textord_words_veto_power;
-              block_stats.add(static_cast<int32_t>(row->fixed_pitch), textord_words_veto_power);
+              block_votes += veto_power;
+              block_stats.add(static_cast<int32_t>(row->fixed_pitch), veto_power);
             } else if (row->pitch_decision == PITCH_MAYBE_FIXED ||
                        row->pitch_decision == PITCH_CORR_FIXED) {
               block_votes++;
               block_stats.add(static_cast<int32_t>(row->fixed_pitch), 1);
             } else if (row->pitch_decision == PITCH_DEF_PROP) {
-              block_votes -= textord_words_veto_power;
+              block_votes -= veto_power;
             } else if (row->pitch_decision == PITCH_MAYBE_PROP ||
                        row->pitch_decision == PITCH_CORR_PROP) {
               block_votes--;
             }
           } else {
             if (row->pitch_decision == PITCH_DEF_FIXED) {
-              like_votes += textord_words_veto_power;
-              like_stats.add(static_cast<int32_t>(row->fixed_pitch), textord_words_veto_power);
+              like_votes += veto_power;
+              like_stats.add(static_cast<int32_t>(row->fixed_pitch), veto_power);
             } else if (row->pitch_decision == PITCH_MAYBE_FIXED ||
                        row->pitch_decision == PITCH_CORR_FIXED) {
               like_votes++;
               like_stats.add(static_cast<int32_t>(row->fixed_pitch), 1);
             } else if (row->pitch_decision == PITCH_DEF_PROP) {
-              like_votes -= textord_words_veto_power;
+              like_votes -= veto_power;
             } else if (row->pitch_decision == PITCH_MAYBE_PROP ||
                        row->pitch_decision == PITCH_CORR_PROP) {
               like_votes--;
@@ -213,12 +221,12 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
           }
         } else {
           if (row->pitch_decision == PITCH_DEF_FIXED) {
-            other_votes += textord_words_veto_power;
+            other_votes += veto_power;
           } else if (row->pitch_decision == PITCH_MAYBE_FIXED ||
                      row->pitch_decision == PITCH_CORR_FIXED) {
             other_votes++;
           } else if (row->pitch_decision == PITCH_DEF_PROP) {
-            other_votes -= textord_words_veto_power;
+            other_votes -= veto_power;
           } else if (row->pitch_decision == PITCH_MAYBE_PROP ||
                      row->pitch_decision == PITCH_CORR_PROP) {
             other_votes--;
@@ -227,10 +235,10 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
       }
       block_index++;
     }
-    if (block_votes > textord_words_veto_power) {
+    if (block_votes > veto_power) {
       bad_row->fixed_pitch = block_stats.ile(0.5);
       bad_row->pitch_decision = PITCH_CORR_FIXED;
-    } else if (block_votes <= textord_words_veto_power && like_votes > 0) {
+    } else if (block_votes <= veto_power && like_votes > 0) {
       bad_row->fixed_pitch = like_stats.ile(0.5);
       bad_row->pitch_decision = PITCH_CORR_FIXED;
     } else {
@@ -261,7 +269,7 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
       }
     }
     if (bad_row->fixed_pitch < textord_min_xheight) {
-      bad_row->fixed_pitch = (float)textord_min_xheight;
+      bad_row->fixed_pitch = static_cast<float>(textord_min_xheight);
     }
     bad_row->kern_size = bad_row->fixed_pitch / 4;
     bad_row->min_space = static_cast<int32_t>(bad_row->fixed_pitch * 0.6);
@@ -288,7 +296,6 @@ void fix_row_pitch(TO_ROW *bad_row,        // row to fix
  **********************************************************************/
 
 void compute_block_pitch(TO_BLOCK *block,     // input list
-                         FCOORD rotation,     // for drawing
                          int32_t block_index, // block number
                          bool testing_on) {   // correct orientation
   TBOX block_box;                             // bounding box
@@ -307,7 +314,7 @@ void compute_block_pitch(TO_BLOCK *block,     // input list
   block->pr_space = block->pr_nonsp * textord_spacesize_ratioprop;
   if (!block->get_rows()->empty()) {
     ASSERT_HOST(block->xheight > 0);
-    find_repeated_chars(block, textord_show_initial_words && testing_on);
+    find_repeated_chars(block);
 #ifndef GRAPHICS_DISABLED
     if (textord_show_initial_words && testing_on) {
       // overlap_picture_ops(true);
@@ -366,11 +373,10 @@ bool compute_rows_pitch( // find line stats
  **********************************************************************/
 
 bool try_doc_fixed(             // determine pitch
-    ICOORD page_tr,             // top right
     TO_BLOCK_LIST *port_blocks, // input list
     float gradient              // page skew
 ) {
-  int16_t master_x; // uniform shifts
+  int32_t master_x; // uniform shifts
   int16_t pitch;    // median pitch.
   int x;            // profile coord
   int prop_blocks;  // correct counts
@@ -380,10 +386,10 @@ bool try_doc_fixed(             // determine pitch
   TO_BLOCK_IT block_it = port_blocks;
   TO_BLOCK *block;         // current block;
   TO_ROW *row;             // current row
-  int16_t projection_left; // edges
-  int16_t projection_right;
-  int16_t row_left; // edges of row
-  int16_t row_right;
+  int32_t projection_left; // edges
+  int32_t projection_right;
+  int32_t row_left; // edges of row
+  int32_t row_right;
   float master_y;     // uniform shifts
   float shift_factor; // page skew correction
   float final_pitch;  // output pitch
@@ -404,8 +410,8 @@ bool try_doc_fixed(             // determine pitch
   TO_ROW_IT row_it(block_it.data()->get_rows());
   master_x = row_it.data()->projection_left;
   master_y = row_it.data()->baseline.y(master_x);
-  projection_left = INT16_MAX;
-  projection_right = -INT16_MAX;
+  projection_left = INT32_MAX;
+  projection_right = -INT32_MAX;
   prop_blocks = 0;
   fixed_blocks = 0;
   total_row_count = 0;
@@ -421,8 +427,8 @@ bool try_doc_fixed(             // determine pitch
       }
       // find median
       row_y = row->baseline.y(master_x);
-      row_left = static_cast<int16_t>(row->projection_left - shift_factor * (master_y - row_y));
-      row_right = static_cast<int16_t>(row->projection_right - shift_factor * (master_y - row_y));
+      row_left = static_cast<int32_t>(row->projection_left - shift_factor * (master_y - row_y));
+      row_right = static_cast<int32_t>(row->projection_right - shift_factor * (master_y - row_y));
       if (row_left < projection_left) {
         projection_left = row_left;
       }
@@ -442,7 +448,7 @@ bool try_doc_fixed(             // determine pitch
     for (row_it.mark_cycle_pt(); !row_it.cycled_list(); row_it.forward()) {
       row = row_it.data();
       row_y = row->baseline.y(master_x);
-      row_left = static_cast<int16_t>(row->projection_left - shift_factor * (master_y - row_y));
+      row_left = static_cast<int32_t>(row->projection_left - shift_factor * (master_y - row_y));
       for (x = row->projection_left; x < row->projection_right; x++, row_left++) {
         projection.add(row_left, row->projection.pile_count(x));
       }
@@ -491,19 +497,6 @@ bool try_doc_fixed(             // determine pitch
 }
 
 /**********************************************************************
- * try_block_fixed
- *
- * Try to call the entire block fixed.
- **********************************************************************/
-
-bool try_block_fixed(   // find line stats
-    TO_BLOCK *block,    // block to do
-    int32_t block_index // block number
-) {
-  return false;
-}
-
-/**********************************************************************
  * try_rows_fixed
  *
  * Decide whether each row is fixed pitch individually.
@@ -524,6 +517,7 @@ bool try_rows_fixed(     // find line stats
   int32_t corr_prop = 0;
   float lower, upper; // cluster thresholds
   TO_ROW_IT row_it = block->get_rows();
+  const int veto_power = words_veto_power(); // clipped parameter
 
   for (row_it.mark_cycle_pt(); !row_it.cycled_list(); row_it.forward()) {
     row = row_it.data();
@@ -544,15 +538,15 @@ bool try_rows_fixed(     // find line stats
     tprintf("Initially:");
     print_block_counts(block, block_index);
   }
-  if (def_fixed > def_prop * textord_words_veto_power) {
+  if (def_fixed > def_prop * veto_power) {
     block->pitch_decision = PITCH_DEF_FIXED;
-  } else if (def_prop > def_fixed * textord_words_veto_power) {
+  } else if (def_prop > def_fixed * veto_power) {
     block->pitch_decision = PITCH_DEF_PROP;
   } else if (def_fixed > 0 || def_prop > 0) {
     block->pitch_decision = PITCH_DUNNO;
-  } else if (maybe_fixed > maybe_prop * textord_words_veto_power) {
+  } else if (maybe_fixed > maybe_prop * veto_power) {
     block->pitch_decision = PITCH_MAYBE_FIXED;
-  } else if (maybe_prop > maybe_fixed * textord_words_veto_power) {
+  } else if (maybe_prop > maybe_fixed * veto_power) {
     block->pitch_decision = PITCH_MAYBE_PROP;
   } else {
     block->pitch_decision = PITCH_DUNNO;
@@ -1091,8 +1085,8 @@ bool count_pitch_stats(  // find lines
 float tune_row_pitch(           // find fp cells
     TO_ROW *row,                // row to do
     STATS *projection,          // vertical projection
-    int16_t projection_left,    // edge of projection
-    int16_t projection_right,   // edge of projection
+    int32_t projection_left,    // edge of projection
+    int32_t projection_right,   // edge of projection
     float space_size,           // size of blank
     float &initial_pitch,       // guess at pitch
     float &best_sp_sd,          // space sd
@@ -1190,8 +1184,8 @@ float tune_row_pitch(           // find fp cells
 float tune_row_pitch2(          // find fp cells
     TO_ROW *row,                // row to do
     STATS *projection,          // vertical projection
-    int16_t projection_left,    // edge of projection
-    int16_t projection_right,   // edge of projection
+    int32_t projection_left,    // edge of projection
+    int32_t projection_right,   // edge of projection
     float space_size,           // size of blank
     float &initial_pitch,       // guess at pitch
     float &best_sp_sd,          // space sd
@@ -1200,7 +1194,7 @@ float tune_row_pitch2(          // find fp cells
     bool testing_on             // individual words
 ) {
   int pitch_delta;    // offset pitch
-  int16_t pixel;      // pixel coord
+  int32_t pixel;      // pixel coord
   int16_t best_pixel; // pixel coord
   int16_t best_delta; // best pitch
   int16_t best_pitch; // best pitch
@@ -1283,8 +1277,8 @@ float tune_row_pitch2(          // find fp cells
 float compute_pitch_sd(        // find fp cells
     TO_ROW *row,               // row to do
     STATS *projection,         // vertical projection
-    int16_t projection_left,   // edge
-    int16_t projection_right,  // edge
+    int32_t projection_left,   // edge
+    int32_t projection_right,  // edge
     float space_size,          // size of blank
     float initial_pitch,       // guess at pitch
     float &sp_sd,              // space sd
@@ -1323,6 +1317,11 @@ float compute_pitch_sd(        // find fp cells
                                   occupation, mid_cuts, row_cells, testing_on, start, end);
     sp_sd = occupation;
     return word_sync;
+  }
+  // check_pitch_sync(2) clamp their copy of the pitch, but the cell filling
+  // loop below steps by initial_pitch and never advances for a pitch below 1.
+  if (initial_pitch < 3) {
+    initial_pitch = 3; // nothing ludicrous
   }
   mid_cuts = 0;
   cellpos = 0;
@@ -1393,7 +1392,8 @@ float compute_pitch_sd(        // find fp cells
       sp_count++;
     }
     for (seg_it.mark_cycle_pt(); !seg_it.cycled_list(); seg_it.forward()) {
-      segpos = seg_it.data()->position();
+      // cuts may lie up to a pitch outside the image
+      segpos = ClipToRange<int>(seg_it.data()->position(), INT16_MIN, INT16_MAX);
       if (cell_it.empty() || segpos > cellpos + initial_pitch / 2) {
         // big gap
         while (!cell_it.empty() && segpos > cellpos + initial_pitch * 3 / 2) {
@@ -1440,8 +1440,8 @@ float compute_pitch_sd(        // find fp cells
 float compute_pitch_sd2(       // find fp cells
     TO_ROW *row,               // row to do
     STATS *projection,         // vertical projection
-    int16_t projection_left,   // edge
-    int16_t projection_right,  // edge
+    int32_t projection_left,   // edge
+    int32_t projection_right,  // edge
     float initial_pitch,       // guess at pitch
     int16_t &occupation,       // no of occupied cells
     int16_t &mid_cuts,         // no of free cuts
@@ -1507,7 +1507,8 @@ float compute_pitch_sd2(       // find fp cells
 #endif
   seg_it.set_to_list(&seg_list);
   for (seg_it.mark_cycle_pt(); !seg_it.cycled_list(); seg_it.forward()) {
-    segpos = seg_it.data()->position();
+    // cuts may lie up to a pitch outside the image
+    segpos = ClipToRange<int>(seg_it.data()->position(), INT16_MIN, INT16_MAX);
     // make new one
     cell = new ICOORDELT(segpos, 0);
     cell_it.add_after_then_move(cell);
@@ -1529,8 +1530,8 @@ float compute_pitch_sd2(       // find fp cells
 void print_pitch_sd(         // find fp cells
     TO_ROW *row,             // row to do
     STATS *projection,       // vertical projection
-    int16_t projection_left, // edges //size of blank
-    int16_t projection_right, float space_size,
+    int32_t projection_left, // edges //size of blank
+    int32_t projection_right, float space_size,
     float initial_pitch // guess at pitch
 ) {
   const char *res2;   // pitch result
@@ -1651,8 +1652,7 @@ void print_pitch_sd(         // find fp cells
  * Extract marked leader blobs and put them
  * into words in advance of fixed pitch checking and word generation.
  **********************************************************************/
-void find_repeated_chars(TO_BLOCK *block,   // Block to search.
-                         bool testing_on) { // Debug mode.
+void find_repeated_chars(TO_BLOCK *block) { // Block to search.
   POLY_BLOCK *pb = block->block->pdblk.poly_block();
   if (pb != nullptr && !pb->IsText()) {
     return; // Don't find repeated chars in non-text blocks.

@@ -29,6 +29,7 @@
 
 #include "helpers.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -304,10 +305,13 @@ void STATS::smooth(int32_t factor) {
   }
   STATS result(rangemin_, rangemax_);
   int entrycount = 1 + rangemax_ - rangemin_;
+  // Offsets beyond the last bucket contribute nothing, so a factor larger
+  // than the histogram must not make the filter more expensive.
+  int maxoffset = std::min(factor, entrycount);
   for (int entry = 0; entry < entrycount; entry++) {
     // centre weight
     int count = buckets_[entry] * factor;
-    for (int offset = 1; offset < factor; offset++) {
+    for (int offset = 1; offset < maxoffset; offset++) {
       if (entry - offset >= 0) {
         count += buckets_[entry - offset] * (factor - offset);
       }
@@ -340,12 +344,8 @@ int32_t STATS::cluster(float lower, // thresholds
   float *centres;                            // cluster centres
   int32_t entry;                             // bucket index
   int32_t cluster;                           // cluster index
-  int32_t best_cluster;                      // one to assign to
   int32_t new_centre = 0;                    // residual mode
-  int32_t new_mode;                          // pile count of new_centre
   int32_t count;                             // pile to place
-  float dist;                                // from cluster
-  float min_dist;                            // from best_cluster
   int32_t cluster_count;                     // no of clusters
 
   if (buckets_ == nullptr || max_clusters < 1) {
@@ -384,15 +384,19 @@ int32_t STATS::cluster(float lower, // thresholds
   }
   do {
     new_cluster = false;
-    new_mode = 0;
+    // pile count of new_centre
+    int32_t new_mode = 0;
     for (entry = 0; entry <= rangemax_ - rangemin_; entry++) {
       count = buckets_[entry] - clusters[0].buckets_[entry];
       // remaining pile
       if (count > 0) { // any to handle
-        min_dist = static_cast<float>(INT32_MAX);
-        best_cluster = 0;
+        // distance from best_cluster
+        float min_dist = static_cast<float>(INT32_MAX);
+        // cluster to assign to
+        int32_t best_cluster = 0;
         for (cluster = 1; cluster <= cluster_count; cluster++) {
-          dist = entry + rangemin_ - centres[cluster];
+          // distance from cluster
+          float dist = entry + rangemin_ - centres[cluster];
           // find distance
           if (dist < 0) {
             dist = -dist;
@@ -404,7 +408,8 @@ int32_t STATS::cluster(float lower, // thresholds
         }
         if (min_dist > upper // far enough for new
             && (best_cluster == 0 || entry + rangemin_ > centres[best_cluster] * multiple ||
-                entry + rangemin_ < centres[best_cluster] / multiple)) {
+                // Multiplied out instead of dividing as multiple may be 0.
+                (entry + rangemin_) * multiple < centres[best_cluster])) {
           if (count > new_mode) {
             new_mode = count;
             new_centre = entry + rangemin_;
@@ -487,19 +492,20 @@ int STATS::top_n_modes(int max_modes, std::vector<KDPairInc<float, int>> &modes)
   modes.clear();
   // Total count of the smallest peak found so far.
   int least_count = 1;
-  // Mode that is used as a seed for each peak
-  int max_count = 0;
-  do {
-    // Find an unused mode.
-    max_count = 0;
-    int max_index = 0;
-    for (int src_index = 0; src_index < src_count; src_index++) {
-      int pile_count = buckets_[src_index] - used.buckets_[src_index];
-      if (pile_count > max_count) {
-        max_count = pile_count;
-        max_index = src_index;
-      }
+  // The seed for each peak is the biggest unused pile (the first of equals).
+  // A pile is only ever used as a whole, so sorting the non-empty piles once
+  // gives all the seeds in order without a search of the histogram per peak.
+  std::vector<int> seeds;
+  for (int src_index = 0; src_index < src_count; src_index++) {
+    if (buckets_[src_index] > 0) {
+      seeds.push_back(src_index);
     }
+  }
+  std::stable_sort(seeds.begin(), seeds.end(),
+                   [this](int i1, int i2) { return buckets_[i1] > buckets_[i2]; });
+  for (int max_index : seeds) {
+    // Mode that is used as a seed for the peak, unless it is already used.
+    int max_count = buckets_[max_index] - used.buckets_[max_index];
     if (max_count > 0) {
       // Copy the bucket count to used so it doesn't get found again.
       used.buckets_[max_index] = max_count;
@@ -535,7 +541,7 @@ int STATS::top_n_modes(int max_modes, std::vector<KDPairInc<float, int>> &modes)
         least_count = modes.back().data();
       }
     }
-  } while (max_count > 0);
+  }
   return modes.size();
 }
 

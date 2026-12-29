@@ -27,6 +27,7 @@
 #include "matchdefs.h"
 #include "pageres.h"
 #include "params.h"
+#include "simddetect.h"
 #include "stopper.h"
 #include "tesseractclass.h"
 #include "tessvars.h"
@@ -37,6 +38,8 @@
 #  include "reject.h"
 #endif
 #include "lstmrecognizer.h"
+
+#include <filesystem> // for std::filesystem
 
 namespace tesseract {
 
@@ -73,8 +76,7 @@ void Tesseract::read_config_file(const char *filename, SetParamConstraint constr
 // from the language-specific config file (stored in [lang].traineddata), from
 // the config files specified on the command line or left as the default
 // OEM_TESSERACT_ONLY if none of the configs specify this variable.
-bool Tesseract::init_tesseract_lang_data(const std::string &arg0,
-                                         const std::string &language, OcrEngineMode oem,
+bool Tesseract::init_tesseract_lang_data(const std::string &language, OcrEngineMode oem,
                                          char **configs, int configs_size,
                                          const std::vector<std::string> *vars_vec,
                                          const std::vector<std::string> *vars_values,
@@ -136,6 +138,11 @@ bool Tesseract::init_tesseract_lang_data(const std::string &arg0,
     }
   }
 
+  // The parameter dotproduct can select other SIMD code. This has to be done
+  // before a model is loaded, because the layout of its integer weights
+  // depends on that code.
+  SIMDDetect::Update();
+
   if (!tessedit_write_params_to_file.empty()) {
     FILE *params_file = fopen(tessedit_write_params_to_file.c_str(), "wb");
     if (params_file != nullptr) {
@@ -170,10 +177,26 @@ bool Tesseract::init_tesseract_lang_data(const std::string &arg0,
 #endif // ndef DISABLED_LEGACY_ENGINE
     if (mgr->IsComponentAvailable(TESSDATA_LSTM)) {
       lstm_recognizer_ = new LSTMRecognizer(language_data_path_prefix.c_str());
-      ASSERT_HOST(lstm_recognizer_->Load(this->params(), lstm_use_matrix ? language : "", mgr));
+      if (!lstm_recognizer_->Load(this->params(), lstm_use_matrix ? language : "", mgr)) {
+        delete lstm_recognizer_;
+        lstm_recognizer_ = nullptr;
+        tprintf("Error: Failed to load the LSTM model from %s\n", tessdata_path.c_str());
+        return false;
+      }
     } else {
+#ifdef DISABLED_LEGACY_ENGINE
+      // The legacy engine is compiled out, so we cannot fall back to it.
+      // Returning false here propagates a load failure to init_tesseract,
+      // which logs "Failed loading language '%s'" and skips this language.
+      tprintf(
+          "Error: LSTM requested, but not present in %s; the legacy "
+          "engine is disabled in this build, so there is no fallback.\n",
+          tessdata_path.c_str());
+      return false;
+#else
       tprintf("Error: LSTM requested, but not present!! Loading tesseract.\n");
       tessedit_ocr_engine_mode.set_value(OEM_TESSERACT_ONLY);
+#endif // DISABLED_LEGACY_ENGINE
     }
   }
 
@@ -210,6 +233,15 @@ bool Tesseract::init_tesseract_lang_data(const std::string &arg0,
                                      use_ambigs_for_adaption, &unicharset);
   }
 
+  // Loading the ambiguities inserts the correct n-grams and their fragments
+  // into the unicharset, so it may have grown beyond the limit checked above.
+  // A unichar id indexes fixed-size arrays of MAX_NUM_CLASSES entries in the
+  // legacy classifier, so reject it here rather than failing later.
+  if (unicharset.size() > MAX_NUM_CLASSES) {
+    tprintf("Error: Size of unicharset is greater than MAX_NUM_CLASSES\n");
+    return false;
+  }
+
   // Init ParamsModel.
   // Load pass1 and pass2 weights (for now these two sets are the same, but in
   // the future separate sets of weights can be generated).
@@ -234,6 +266,18 @@ static bool IsStrInList(const std::string &str, const std::vector<std::string> &
     }
   }
   return false;
+}
+
+// Helper returns the name of the traineddata file for the given language.
+// A language is a path relative to datadir, so different languages
+// (eng, ./eng, script/../eng) can refer to the same file. Symbolic links,
+// "." and ".." are therefore resolved, so that a file has only one name.
+static std::string ModelFileName(const std::string &datadir, const std::string &language) {
+  std::string path = datadir + (!language.empty() ? language : "eng") + "." + kTrainedDataSuffix;
+  std::error_code ec;
+  auto canonical_path = std::filesystem::canonical(path, ec);
+  // There is no such file if the model comes from memory or from a FileReader.
+  return ec ? path : canonical_path.string();
 }
 
 // Parse a string of the form [~]<lang>[+[~]<lang>]*.
@@ -276,7 +320,7 @@ void Tesseract::ParseLanguageString(const std::string &lang_str, std::vector<std
     lang_code = prefix + lang_code;
     // Check whether lang_code is already in the target vector and add.
     if (!IsStrInList(lang_code, *target)) {
-      target->push_back(lang_code);
+      target->push_back(std::move(lang_code));
     }
   }
 }
@@ -284,7 +328,11 @@ void Tesseract::ParseLanguageString(const std::string &lang_str, std::vector<std
 // Initialize for potentially a set of languages defined by the language
 // string and recursively any additional languages required by any language
 // traineddata file (via tessedit_load_sublangs in its config) that is loaded.
-// See init_tesseract_internal for args.
+// arg0 is the datapath for the tessdata directory, which could be the
+// path of the tessdata directory with no trailing /, or (if tessdata
+// lives in the same directory as the executable, the path of the executable,
+// hence the name arg0.
+// See init_tesseract_internal for remaining args.
 int Tesseract::init_tesseract(const std::string &arg0, const std::string &textbase,
                               const std::string &language, OcrEngineMode oem, char **configs,
                               int configs_size, const std::vector<std::string> *vars_vec,
@@ -305,12 +353,22 @@ int Tesseract::init_tesseract(const std::string &arg0, const std::string &textba
   // Find the first loadable lang and load into this.
   // Add any languages that this language requires
   bool loaded_primary = false;
+  // The traineddata files which were already tried. ParseLanguageString only
+  // avoids duplicate strings, but a model can request the same file with any
+  // number of different strings (tessedit_load_sublangs in its config).
+  std::vector<std::string> model_files;
   // Load the rest into sub_langs_.
   // WARNING: A range based for loop does not work here because langs_to_load
   // might be changed in the loop when a new submodel is found.
   for (size_t lang_index = 0; lang_index < langs_to_load.size(); ++lang_index) {
     auto &lang_to_load = langs_to_load[lang_index];
     if (!IsStrInList(lang_to_load, langs_not_to_load)) {
+      // Never load the same traineddata file more than once.
+      std::string model_file = ModelFileName(datadir, lang_to_load);
+      if (IsStrInList(model_file, model_files)) {
+        continue;
+      }
+      model_files.push_back(std::move(model_file));
       const char *lang_str = lang_to_load.c_str();
       Tesseract *tess_to_init;
       if (!loaded_primary) {
@@ -320,7 +378,7 @@ int Tesseract::init_tesseract(const std::string &arg0, const std::string &textba
         tess_to_init->main_setup(arg0, textbase);
       }
 
-      int result = tess_to_init->init_tesseract_internal(arg0, textbase, lang_str, oem, configs,
+      int result = tess_to_init->init_tesseract_internal(textbase, lang_str, oem, configs,
                                                          configs_size, vars_vec, vars_values,
                                                          set_only_non_debug_params, mgr);
       // Forget that language, but keep any reader we were given.
@@ -377,10 +435,6 @@ int Tesseract::init_tesseract(const std::string &arg0, const std::string &textba
 }
 
 // Common initialization for a single language.
-// arg0 is the datapath for the tessdata directory, which could be the
-// path of the tessdata directory with no trailing /, or (if tessdata
-// lives in the same directory as the executable, the path of the executable,
-// hence the name arg0.
 // textbase is an optional output file basename (used only for training)
 // language is the language code to load.
 // oem controls which engine(s) will operate on the image
@@ -392,13 +446,13 @@ int Tesseract::init_tesseract(const std::string &arg0, const std::string &textba
 // in vars_vec.
 // If set_only_non_debug_params is true, only params that do not contain
 // "debug" in the name will be set.
-int Tesseract::init_tesseract_internal(const std::string &arg0, const std::string &textbase,
+int Tesseract::init_tesseract_internal(const std::string &textbase,
                                        const std::string &language, OcrEngineMode oem,
                                        char **configs, int configs_size,
                                        const std::vector<std::string> *vars_vec,
                                        const std::vector<std::string> *vars_values,
                                        bool set_only_non_debug_params, TessdataManager *mgr) {
-  if (!init_tesseract_lang_data(arg0, language, oem, configs, configs_size, vars_vec,
+  if (!init_tesseract_lang_data(language, oem, configs, configs_size, vars_vec,
                                 vars_values, set_only_non_debug_params, mgr)) {
     return -1;
   }
@@ -408,7 +462,9 @@ int Tesseract::init_tesseract_internal(const std::string &arg0, const std::strin
   // If only LSTM will be used, skip loading Tesseract classifier's
   // pre-trained templates and dictionary.
   bool init_tesseract = tessedit_ocr_engine_mode != OEM_LSTM_ONLY;
-  program_editup(textbase, init_tesseract ? mgr : nullptr, init_tesseract ? mgr : nullptr);
+  if (!program_editup(textbase, init_tesseract ? mgr : nullptr, init_tesseract ? mgr : nullptr)) {
+    return -1;
+  }
   return 0; // Normal exit
 }
 

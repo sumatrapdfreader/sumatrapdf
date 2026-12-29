@@ -23,16 +23,14 @@
 
 #include "coutln.h"
 
-#include "arrayaccess.h" // for GET_DATA_BYTE
 #include "blobs.h"       // for TPOINT
 #include "crakedge.h"    // for CRACKEDGE
 #include "environ.h"     // for l_uint32
 #include "errcode.h"     // for ASSERT_HOST
+#include "helpers.h"     // for ClipToRange, IntCastRounded, Modulo
+#include "image.h"       // for Image, Leptonica (pixSetPixel, pixGetData, ...)
 #include "normalis.h"    // for DENORM
 
-#include "helpers.h" // for ClipToRange, IntCastRounded, Modulo
-
-#include <allheaders.h> // for pixSetPixel, pixGetData, pixRasterop, pixGe...
 #include "pix.h"        // for Pix (ptr only), PIX_DST, PIX_NOT
 
 #include <algorithm> // for max, min
@@ -42,7 +40,7 @@
 
 namespace tesseract {
 
-ICOORD C_OUTLINE::step_coords[4] = {ICOORD(-1, 0), ICOORD(0, -1), ICOORD(1, 0), ICOORD(0, 1)};
+std::array<ICOORD, 4> C_OUTLINE::step_coords = {ICOORD(-1, 0), ICOORD(0, -1), ICOORD(1, 0), ICOORD(0, 1)};
 
 /**
  * @name C_OUTLINE::C_OUTLINE
@@ -150,7 +148,6 @@ C_OUTLINE::C_OUTLINE(C_OUTLINE *srcline, FCOORD rotation) : offsets(nullptr) {
   ICOORD destpos;                // destination point
   int16_t destindex = INT16_MAX; // index to step
   DIR128 dir;                    // coded direction
-  uint8_t new_step;
 
   stepcount = srcline->stepcount * 2;
   if (stepcount == 0) {
@@ -178,7 +175,7 @@ C_OUTLINE::C_OUTLINE(C_OUTLINE *srcline, FCOORD rotation) : offsets(nullptr) {
       while (destpos.x() != prevpos.x() || destpos.y() != prevpos.y()) {
         dir = DIR128(FCOORD(destpos - prevpos));
         dir += 64; // turn to step style
-        new_step = dir.get_dir();
+        uint8_t new_step = dir.get_dir();
         //  tprintf(" %i\n", new_step);
         if (new_step & 31) {
           set_step(destindex++, dir + round1);
@@ -552,7 +549,6 @@ int16_t C_OUTLINE::turn_direction() const { // winding number
   DIR128 prevdir;                           // previous direction
   DIR128 dir;                               // current direction
   int16_t stepindex;                        // index to cstep
-  int8_t dirdiff;                           // direction difference
   int16_t count;                            // winding count
 
   if (stepcount == 0) {
@@ -562,7 +558,8 @@ int16_t C_OUTLINE::turn_direction() const { // winding number
   prevdir = step_dir(stepcount - 1);
   for (stepindex = 0; stepindex < stepcount; stepindex++) {
     dir = step_dir(stepindex);
-    dirdiff = dir - prevdir;
+    // direction difference
+    int8_t dirdiff = dir - prevdir;
     ASSERT_HOST(dirdiff == 0 || dirdiff == 32 || dirdiff == -32);
     count += dirdiff;
     prevdir = dir;
@@ -577,17 +574,17 @@ int16_t C_OUTLINE::turn_direction() const { // winding number
  * Reverse the direction of an outline.
  */
 
-void C_OUTLINE::reverse() {      // reverse drection
+void C_OUTLINE::reverse() {      // reverse direction
   DIR128 halfturn = MODULUS / 2; // amount to shift
-  DIR128 stepdir;                // direction of step
   int16_t stepindex;             // index to cstep
-  int16_t farindex;              // index to other side
   int16_t halfsteps;             // half of stepcount
 
   halfsteps = (stepcount + 1) / 2;
   for (stepindex = 0; stepindex < halfsteps; stepindex++) {
-    farindex = stepcount - stepindex - 1;
-    stepdir = step_dir(stepindex);
+    // index to other side
+    int16_t farindex = stepcount - stepindex - 1;
+    // direction of step
+    DIR128 stepdir = step_dir(stepindex);
     set_step(stepindex, step_dir(farindex) + halfturn);
     set_step(farindex, stepdir + halfturn);
   }
@@ -669,10 +666,10 @@ void C_OUTLINE::RemoveSmallRecursive(int min_size, C_OUTLINE_IT *it) {
 static void ComputeGradient(const l_uint32 *data, int wpl, int x, int y, int width, int height,
                             ICOORD *gradient) {
   const l_uint32 *line = data + y * wpl;
-  int pix_x_y = x < width && y < height ? GET_DATA_BYTE(line, x) : 255;
-  int pix_x_prevy = x < width && y > 0 ? GET_DATA_BYTE(line - wpl, x) : 255;
-  int pix_prevx_prevy = x > 0 && y > 0 ? GET_DATA_BYTE(line - wpl, x - 1) : 255;
-  int pix_prevx_y = x > 0 && y < height ? GET_DATA_BYTE(line, x - 1) : 255;
+  int pix_x_y = x < width && y < height ? Image::getDataByte(line, x) : 255;
+  int pix_x_prevy = x < width && y > 0 ? Image::getDataByte(line - wpl, x) : 255;
+  int pix_prevx_prevy = x > 0 && y > 0 ? Image::getDataByte(line - wpl, x - 1) : 255;
+  int pix_prevx_y = x > 0 && y < height ? Image::getDataByte(line, x - 1) : 255;
   gradient->set_x(pix_x_y + pix_x_prevy - (pix_prevx_y + pix_prevx_prevy));
   gradient->set_y(pix_x_prevy + pix_prevx_prevy - (pix_x_y + pix_prevx_y));
 }
@@ -688,8 +685,8 @@ static bool EvaluateVerticalDiff(const l_uint32 *data, int wpl, int diff_sign, i
     return false;
   }
   const l_uint32 *line = data + y * wpl;
-  int pixel1 = GET_DATA_BYTE(line - wpl, x);
-  int pixel2 = GET_DATA_BYTE(line, x);
+  int pixel1 = Image::getDataByte(line - wpl, x);
+  int pixel2 = Image::getDataByte(line, x);
   int diff = (pixel2 - pixel1) * diff_sign;
   if (diff > *best_diff) {
     *best_diff = diff;
@@ -709,8 +706,8 @@ static bool EvaluateHorizontalDiff(const l_uint32 *line, int diff_sign, int x, i
   if (x <= 0 || x >= width) {
     return false;
   }
-  int pixel1 = GET_DATA_BYTE(line, x - 1);
-  int pixel2 = GET_DATA_BYTE(line, x);
+  int pixel1 = Image::getDataByte(line, x - 1);
+  int pixel2 = Image::getDataByte(line, x);
   int diff = (pixel2 - pixel1) * diff_sign;
   if (diff > *best_diff) {
     *best_diff = diff;

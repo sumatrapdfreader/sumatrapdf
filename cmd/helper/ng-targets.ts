@@ -380,6 +380,7 @@ const tessX86Defines = ["HAVE_AVX", "HAVE_AVX2", "HAVE_SSE4_1", "HAVE_FMA"];
 // each kernel file needs its instruction set enabled by the compiler
 const tessX86Kernels: { glob: string; flags: string[] }[] = [
   { glob: "ext/tesseract/src/arch/dotproductavx.cpp", flags: ["-mavx"] },
+  { glob: "ext/tesseract/src/arch/functionsavx2.cpp", flags: ["-mavx2"] },
   { glob: "ext/tesseract/src/arch/intsimdmatrixavx2.cpp", flags: ["-mavx2"] },
   { glob: "ext/tesseract/src/arch/dotproductfma.cpp", flags: ["-mfma"] },
   { glob: "ext/tesseract/src/arch/dotproductsse.cpp", flags: ["-msse4.1"] },

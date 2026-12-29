@@ -36,6 +36,7 @@
 #include <cstdint>   // for int32_t
 #include <cstdio>    // for FILE
 #include <cstring>   // for memcpy
+#include <stdexcept> // for std::length_error
 
 namespace tesseract {
 
@@ -75,15 +76,44 @@ public:
       : array_(nullptr), empty_(static_cast<T>(0)), dim1_(0), dim2_(0), size_allocated_(0) {
     *this = src;
   }
+  GENERIC_2D_ARRAY(GENERIC_2D_ARRAY<T> &&src) noexcept
+      : array_(src.array_), empty_(src.empty_), dim1_(src.dim1_), dim2_(src.dim2_),
+        size_allocated_(src.size_allocated_), pad_(src.pad_) {
+    src.array_ = nullptr;
+    src.empty_ = static_cast<T>(0);
+    src.dim1_ = 0;
+    src.dim2_ = 0;
+    src.size_allocated_ = 0;
+    src.pad_ = 0;
+  }
   virtual ~GENERIC_2D_ARRAY() {
     delete[] array_;
   }
 
   void operator=(const GENERIC_2D_ARRAY<T> &src) {
-    ResizeNoInit(src.dim1(), src.dim2());
+    // Keep the padding of src, as users of the copy may rely on it in the
+    // same way as users of src (eg the SIMD code reading an int8_t array).
+    ResizeNoInit(src.dim1(), src.dim2(), src.pad_);
     int size = num_elements();
     if (size > 0) {
       memcpy(array_, src.array_, size * sizeof(array_[0]));
+    }
+  }
+  void operator=(GENERIC_2D_ARRAY<T> &&src) noexcept {
+    if (this != &src) {
+      delete[] array_;
+      array_ = src.array_;
+      empty_ = src.empty_;
+      dim1_ = src.dim1_;
+      dim2_ = src.dim2_;
+      size_allocated_ = src.size_allocated_;
+      pad_ = src.pad_;
+      src.array_ = nullptr;
+      src.empty_ = static_cast<T>(0);
+      src.dim1_ = 0;
+      src.dim2_ = 0;
+      src.size_allocated_ = 0;
+      src.pad_ = 0;
     }
   }
 
@@ -91,8 +121,32 @@ public:
   // not initialize the array either.
   // The allocated memory is expanded on the end by pad, allowing deliberate
   // access beyond the bounds of the array.
+  //
+  // Denial-of-service protection against *untrusted* sizes (dimensions read
+  // from a .traineddata file) is done at deserialization time in
+  // DeSerializeSize, which bounds each dimension and the total element
+  // count, and the TFile* overload additionally requires the declared
+  // element count to be backed by the bytes remaining in the stream. This
+  // method is also called by trusted runtime callers to size inference and
+  // training buffers -- e.g. a full-width OCR line through a deep Convolve
+  // layer legitimately exceeds 100,000,000 floats -- so it must not impose an
+  // arbitrary element cap here. It only rejects corrupted values and keeps
+  // the int element count below from wrapping.
+  //
+  // Throws std::length_error if the size is rejected. The callers go on to
+  // use the array with the size they asked for, so the request must not
+  // return normally: an early return would leave dim1_/dim2_ stale and
+  // corrupt every later access.
   void ResizeNoInit(int size1, int size2, int pad = 0) {
-    int new_size = size1 * size2 + pad;
+    // Compute the total element count in 64 bits so it cannot overflow
+    // (in particular (-1) * (-1) must not pass as 1), then reject corrupted
+    // values: negative dimensions, or a total that would wrap the int cast
+    // below.
+    const int64_t total = static_cast<int64_t>(size1) * size2 + pad;
+    if (size1 < 0 || size2 < 0 || pad < 0 || total > INT32_MAX) {
+      throw std::length_error("GENERIC_2D_ARRAY: invalid or too large size");
+    }
+    const int new_size = static_cast<int>(total);
     if (new_size > size_allocated_) {
       delete[] array_;
       array_ = new T[new_size];
@@ -100,8 +154,9 @@ public:
     }
     dim1_ = size1;
     dim2_ = size2;
+    pad_ = pad;
     // Fill the padding data so it isn't uninitialized.
-    for (int i = size1 * size2; i < new_size; ++i) {
+    for (int i = new_size - pad; i < new_size; ++i) {
       array_[i] = empty_;
     }
   }
@@ -134,6 +189,7 @@ public:
       dim1_ = size1;
       dim2_ = size2;
       size_allocated_ = new_size;
+      pad_ = 0;
     }
   }
 
@@ -146,7 +202,7 @@ public:
   }
 
   // Writes to the given file. Returns false in case of error.
-  // Only works with bitwise-serializeable types!
+  // Only works with bitwise-serializable types!
   bool Serialize(FILE *fp) const {
     if (!SerializeSize(fp)) {
       return false;
@@ -170,7 +226,7 @@ public:
   }
 
   // Reads from the given file. Returns false in case of error.
-  // Only works with bitwise-serializeable types!
+  // Only works with bitwise-serializable types!
   // If swap is true, assumes a big/little-endian swap is needed.
   bool DeSerialize(bool swap, FILE *fp) {
     if (!DeSerializeSize(swap, fp)) {
@@ -424,16 +480,6 @@ public:
     }
   }
 
-  // Scales each element using the adam algorithm, ie array_[i] by
-  // sqrt(sqsum[i] + epsilon)).
-  void AdamUpdate(const GENERIC_2D_ARRAY<T> &sum, const GENERIC_2D_ARRAY<T> &sqsum,
-                  const T &epsilon) {
-    int size = num_elements();
-    for (int i = 0; i < size; ++i) {
-      array_[i] += sum.array_[i] / (sqrt(sqsum.array_[i]) + epsilon);
-    }
-  }
-
   void AssertFinite() const {
     int size = num_elements();
     for (int i = 0; i < size; ++i) {
@@ -561,11 +607,27 @@ protected:
     if (size2 > UINT16_MAX) {
       return false;
     }
+    // Unlike the TFile* overload, there is no stream position to check the
+    // declared size against, so bound the total element count as well: a
+    // crafted short file (e.g. 32768 x 65535, ~2.1e9 elements) would
+    // otherwise force a multi-gigabyte allocation before the missing payload
+    // is detected. Legitimate matrices deserialized through this path are
+    // far smaller.
+    if (static_cast<int64_t>(size1) * size2 > 100000000) {
+      return false;
+    }
     Resize(size1, size2, empty_);
     return true;
   }
   bool DeSerializeSize(TFile *fp) {
-    int32_t size1, size2;
+    // Read the dimensions as uint32_t, like the FILE * variant above.
+    // The previous int32_t read compared the signed value against the
+    // signed upper bound, so a negative dimension (e.g. 0xFFFFFFFF = -1)
+    // passed the check, later causing signed integer overflow in
+    // ResizeNoInit (size1 * size2) and out-of-bounds accesses in
+    // IntSimdMatrix. Read as unsigned, the same bytes are 0xFFFFFFFF
+    // and fail the bound check below.
+    uint32_t size1, size2;
     if (!fp->DeSerialize(&size1)) {
       return false;
     }
@@ -577,6 +639,22 @@ protected:
       return false;
     }
     if (size2 > UINT16_MAX) {
+      return false;
+    }
+    // The caller allocates before reading the elements, so the declared
+    // size must be backed by the bytes that actually remain in the stream
+    // (empty_ plus the element data). Without this check a crafted file
+    // could declare gigabytes of data while carrying a few hundred bytes,
+    // forcing a huge allocation (denial of service) from a tiny input.
+    const uint64_t required = (static_cast<uint64_t>(size1) * size2 + 1) *
+                              static_cast<uint64_t>(sizeof(T));
+    if (required > fp->RemainingBytes()) {
+      return false;
+    }
+    // Even if it is backed by the stream, the element count must fit in the
+    // int which Resize uses. Fail here like for the other bad sizes, as
+    // Resize would throw.
+    if (static_cast<uint64_t>(size1) * size2 > INT32_MAX) {
       return false;
     }
     Resize(size1, size2, empty_);
@@ -591,6 +669,9 @@ protected:
   // needed. If Resize is used, memory is retained so it can be re-expanded
   // without a further alloc, and this stores the allocated size.
   int size_allocated_;
+  // The number of extra elements that ResizeNoInit provided beyond the bounds
+  // of the array (dim1_ * dim2_). A copy of the array gets the same padding.
+  int pad_ = 0;
 };
 
 // A generic class to store a banded triangular matrix with entries of type T.
@@ -662,7 +743,7 @@ public:
   ~MATRIX() override;
 
   // Returns true if there are any real classification results.
-  bool Classified(int col, int row, int wildcard_id) const;
+  bool Classified(int col, int row) const;
 
   // Expands the existing matrix in-place to make the band wider, without
   // losing any existing data.

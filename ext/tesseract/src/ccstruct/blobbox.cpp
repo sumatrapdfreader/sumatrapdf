@@ -26,11 +26,10 @@
 #include "coutln.h"  // for C_OUTLINE_IT, C_OUTLINE, C_OUTLINE_LIST
 #include "environ.h" // for l_uint32
 #include "host.h"    // for NearlyEqual
+#include "image.h"   // for Image
 #include "points.h"  // for operator+=, ICOORD::rotate
 
 #include "helpers.h" // for UpdateRange, IntCastRounded
-
-#include <allheaders.h> // for pixGetHeight, pixGetPixel
 
 #include <algorithm> // for max, min
 #include <cmath>
@@ -118,7 +117,6 @@ void BLOBNBOX::really_merge(BLOBNBOX *other) {
 void BLOBNBOX::chop(       // chop blobs
     BLOBNBOX_IT *start_it, // location of this
     BLOBNBOX_IT *end_it,   // iterator
-    FCOORD rotation,       // for landscape
     float xheight          // of line
 ) {
   int16_t blobcount;          // no of blobs
@@ -508,7 +506,7 @@ void find_cblob_limits( // get y limits
     FCOORD rotation, // for landscape
     float &ymin,     // output y limits
     float &ymax) {
-  int16_t stepindex;  // current point
+  int32_t stepindex;  // current point
   ICOORD pos;         // current coords
   ICOORD vec;         // rotated step
   C_OUTLINE *outline; // current outline
@@ -546,7 +544,7 @@ void find_cblob_vlimits( // get y limits
     float rightx,
     float &ymin, // output y limits
     float &ymax) {
-  int16_t stepindex;  // current point
+  int32_t stepindex;  // current point
   ICOORD pos;         // current coords
   ICOORD vec;         // rotated step
   C_OUTLINE *outline; // current outline
@@ -582,7 +580,7 @@ void find_cblob_hlimits( // get x limits
     float topy,
     float &xmin, // output x limits
     float &xmax) {
-  int16_t stepindex;  // current point
+  int32_t stepindex;  // current point
   ICOORD pos;         // current coords
   ICOORD vec;         // rotated step
   C_OUTLINE *outline; // current outline
@@ -894,7 +892,7 @@ void vertical_coutline_projection( // project outlines
   ICOORD pos;        // current point
   ICOORD step;       // edge step
   int32_t length;    // of outline
-  int16_t stepindex; // current step
+  int32_t stepindex; // current step
   C_OUTLINE_IT out_it = outline->child();
 
   pos = outline->start_pos();
@@ -959,6 +957,7 @@ TO_BLOCK::~TO_BLOCK() {
   BLOBNBOX::clear_blobnboxes(&noise_blobs);
   BLOBNBOX::clear_blobnboxes(&small_blobs);
   BLOBNBOX::clear_blobnboxes(&large_blobs);
+  BLOBNBOX::clear_blobnboxes(&small_word_blobs);
 }
 
 // Helper function to divide the input blobs over noise, small, medium
@@ -1033,7 +1032,7 @@ void TO_BLOCK::DeleteUnownedNoise() {
 }
 
 // Computes and stores the edge offsets on each blob for use in feature
-// extraction, using greyscale if the supplied grey and thresholds pixes
+// extraction, using greyscale if the supplied grey and thresholds images
 // are 8-bit or otherwise (if nullptr or not 8 bit) the original binary
 // edge step outlines.
 // Thresholds must either be the same size as grey or an integer down-scale

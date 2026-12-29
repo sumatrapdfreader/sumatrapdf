@@ -16,11 +16,15 @@
 ///////////////////////////////////////////////////////////////////////
 
 #include "networkio.h"
+
+#if defined(__aarch64__)
+#  include <arm_neon.h>
+#endif
 #include <cfloat> // for FLT_MAX
 #include <cmath>
 
-#include <allheaders.h>
 #include "functions.h"
+#include "image.h"     // for Image
 #include "statistc.h"
 #include "tprintf.h"
 
@@ -131,10 +135,10 @@ static void ComputeBlackWhite(Image pix, float *black, float *white) {
   if (width >= 3) {
     int y = height / 2;
     l_uint32 *line = pixGetData(pix) + pixGetWpl(pix) * y;
-    int prev = GET_DATA_BYTE(line, 0);
-    int curr = GET_DATA_BYTE(line, 1);
+    int prev = Image::getDataByte(line, 0);
+    int curr = Image::getDataByte(line, 1);
     for (int x = 1; x + 1 < width; ++x) {
-      int next = GET_DATA_BYTE(line, x + 1);
+      int next = Image::getDataByte(line, x + 1);
       if ((curr < prev && curr <= next) || (curr <= prev && curr < next)) {
         // Local minimum.
         mins.add(curr, 1);
@@ -161,19 +165,19 @@ static void ComputeBlackWhite(Image pix, float *black, float *white) {
 // If the image width doesn't match the shape, the image is truncated or padded
 // with noise to match.
 void NetworkIO::FromPix(const StaticShape &shape, const Image pix, TRand *randomizer) {
-  std::vector<Image> pixes(1, pix);
-  FromPixes(shape, pixes, randomizer);
+  std::vector<Image> images(1, pix);
+  FromPixes(shape, images, randomizer);
 }
 
 // Sets up the array from the given set of images, using the currently set
 // int_mode_. If the image width doesn't match the shape, the images are
 // truncated or padded with noise to match.
-void NetworkIO::FromPixes(const StaticShape &shape, const std::vector<Image> &pixes,
+void NetworkIO::FromPixes(const StaticShape &shape, const std::vector<Image> &images,
                           TRand *randomizer) {
   int target_height = shape.height();
   int target_width = shape.width();
   std::vector<std::pair<int, int>> h_w_pairs;
-  for (auto &&pix : pixes) {
+  for (auto &&pix : images) {
     Image var_pix = pix;
     int width = pixGetWidth(var_pix);
     if (target_width != 0) {
@@ -188,8 +192,8 @@ void NetworkIO::FromPixes(const StaticShape &shape, const std::vector<Image> &pi
   stride_map_.SetStride(h_w_pairs);
   ResizeToMap(int_mode(), stride_map_, shape.depth());
   // Iterate over the images again to copy the data.
-  for (size_t b = 0; b < pixes.size(); ++b) {
-    Image pix = pixes[b];
+  for (size_t b = 0; b < images.size(); ++b) {
+    Image pix = images[b];
     float black = 0.0f, white = 255.0f;
     if (shape.depth() != 3) {
       ComputeBlackWhite(pix, &black, &white);
@@ -235,11 +239,11 @@ void NetworkIO::Copy2DImage(int batch, Image pix, float black, float contrast, T
         if (color) {
           int f = 0;
           for (int c = COLOR_RED; c <= COLOR_BLUE; ++c) {
-            int pixel = GET_DATA_BYTE(line + x, c);
+            int pixel = Image::getDataByte(line + x, c);
             SetPixel(t, f++, pixel, black, contrast);
           }
         } else {
-          int pixel = GET_DATA_BYTE(line, x);
+          int pixel = Image::getDataByte(line, x);
           SetPixel(t, 0, pixel, black, contrast);
         }
       }
@@ -271,7 +275,7 @@ void NetworkIO::Copy1DGreyImage(int batch, Image pix, float black, float contras
   for (x = 0; x < width; ++x, ++t) {
     for (int y = 0; y < height; ++y) {
       uint32_t *line = pixGetData(pix) + wpl * y;
-      int pixel = GET_DATA_BYTE(line, x);
+      int pixel = Image::getDataByte(line, x);
       SetPixel(t, y, pixel, black, contrast);
     }
   }
@@ -405,6 +409,7 @@ void NetworkIO::CopyTimeStepFrom(int dest_t, const NetworkIO &src, int src_t) {
 void NetworkIO::CopyTimeStepGeneral(int dest_t, int dest_offset, int num_features,
                                     const NetworkIO &src, int src_t, int src_offset) {
   ASSERT_HOST(int_mode_ == src.int_mode_);
+  ASSERT_HOST(dest_offset + num_features <= NumFeatures());
   if (int_mode_) {
     memcpy(i_[dest_t] + dest_offset, src.i_[src_t] + src_offset, num_features * sizeof(i_[0][0]));
   } else {
@@ -414,6 +419,7 @@ void NetworkIO::CopyTimeStepGeneral(int dest_t, int dest_offset, int num_feature
 
 // Sets the given range to random values.
 void NetworkIO::Randomize(int t, int offset, int num_features, TRand *randomizer) {
+  ASSERT_HOST(offset + num_features <= NumFeatures());
   if (int_mode_) {
     int8_t *line = i_[t] + offset;
     for (int i = 0; i < num_features; ++i) {
@@ -639,6 +645,7 @@ void NetworkIO::AddTimeStep(int t, TFloat *inout) const {
 
 // Adds part of a single timestep to floats.
 void NetworkIO::AddTimeStepPart(int t, int offset, int num_features, float *inout) const {
+  ASSERT_HOST(offset + num_features <= NumFeatures());
   if (int_mode_) {
     const int8_t *line = i_[t] + offset;
     for (int i = 0; i < num_features; ++i) {
@@ -660,11 +667,11 @@ void NetworkIO::WriteTimeStep(int t, const TFloat *input) {
 // Writes a single timestep from floats in the range [-1, 1] writing only
 // num_features elements of input to (*this)[t], starting at offset.
 void NetworkIO::WriteTimeStepPart(int t, int offset, int num_features, const TFloat *input) {
+  ASSERT_HOST(offset + num_features <= NumFeatures());
   if (int_mode_) {
-    int8_t *line = i_[t] + offset;
-    for (int i = 0; i < num_features; ++i) {
-      line[i] = ClipToRange<int>(IntCastRounded(input[i] * INT8_MAX), -INT8_MAX, INT8_MAX);
-    }
+    // The values are clipped before the conversion to int: the output of a
+    // linear layer of an untrusted model is not bounded to [-1, 1].
+    FloatToInt8Vector(num_features, input, i_[t] + offset);
   } else {
     float *line = f_[t] + offset;
     for (int i = 0; i < num_features; ++i) {
@@ -674,27 +681,64 @@ void NetworkIO::WriteTimeStepPart(int t, int offset, int num_features, const TFl
 }
 
 // Maxpools a single time step from src.
+#if defined(__aarch64__)
+// NEON int8 max-pool step: 16 lanes per iteration, same strict '<' semantics
+// (and max_line updates) as the scalar loop below.
+static int MaxpoolInt8NEON(int dim, int8_t *dest, const int8_t *src, int src_t,
+                           int *max_line) {
+  const int32x4_t vt = vdupq_n_s32(src_t);
+  int i = 0;
+  for (; i + 16 <= dim; i += 16) {
+    const int8x16_t d = vld1q_s8(dest + i);
+    const int8x16_t s = vld1q_s8(src + i);
+    const uint8x16_t m = vcgtq_s8(s, d);
+    if (vmaxvq_u8(m) == 0) {
+      continue;
+    }
+    vst1q_s8(dest + i, vbslq_s8(m, s, d));
+    const int8x16_t mi = vreinterpretq_s8_u8(m);
+    const int16x8_t lo = vmovl_s8(vget_low_s8(mi));
+    const int16x8_t hi = vmovl_high_s8(mi);
+    int *ml = max_line + i;
+    vst1q_s32(ml, vbslq_s32(vreinterpretq_u32_s32(vmovl_s16(vget_low_s16(lo))),
+                            vt, vld1q_s32(ml)));
+    vst1q_s32(ml + 4, vbslq_s32(vreinterpretq_u32_s32(vmovl_high_s16(lo)), vt,
+                                vld1q_s32(ml + 4)));
+    vst1q_s32(ml + 8,
+              vbslq_s32(vreinterpretq_u32_s32(vmovl_s16(vget_low_s16(hi))), vt,
+                        vld1q_s32(ml + 8)));
+    vst1q_s32(ml + 12, vbslq_s32(vreinterpretq_u32_s32(vmovl_high_s16(hi)), vt,
+                                 vld1q_s32(ml + 12)));
+  }
+  return i;
+}
+#endif
+
 void NetworkIO::MaxpoolTimeStep(int dest_t, const NetworkIO &src, int src_t, int *max_line) {
   ASSERT_HOST(int_mode_ == src.int_mode_);
   if (int_mode_) {
     int dim = i_.dim2();
     int8_t *dest_line = i_[dest_t];
     const int8_t *src_line = src.i_[src_t];
-    for (int i = 0; i < dim; ++i) {
-      if (dest_line[i] < src_line[i]) {
-        dest_line[i] = src_line[i];
-        max_line[i] = src_t;
-      }
+    int start = 0;
+#if defined(__aarch64__)
+    start = MaxpoolInt8NEON(dim, dest_line, src_line, src_t, max_line);
+#endif
+    // Written without branches, so the compiler can use SIMD instructions.
+    for (int i = start; i < dim; ++i) {
+      const bool larger = dest_line[i] < src_line[i];
+      dest_line[i] = larger ? src_line[i] : dest_line[i];
+      max_line[i] = larger ? src_t : max_line[i];
     }
   } else {
     int dim = f_.dim2();
     float *dest_line = f_[dest_t];
     const float *src_line = src.f_[src_t];
+    // Written without branches, so the compiler can use SIMD instructions.
     for (int i = 0; i < dim; ++i) {
-      if (dest_line[i] < src_line[i]) {
-        dest_line[i] = src_line[i];
-        max_line[i] = src_t;
-      }
+      const bool larger = dest_line[i] < src_line[i];
+      dest_line[i] = larger ? src_line[i] : dest_line[i];
+      max_line[i] = larger ? src_t : max_line[i];
     }
   }
 }

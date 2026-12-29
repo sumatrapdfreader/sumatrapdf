@@ -22,21 +22,23 @@
 
 #include "lstmrecognizer.h"
 
-#include <allheaders.h>
 #include "dict.h"
 #include "genericheap.h"
 #include "helpers.h"
+#include "image.h"       // for Image
 #include "imagedata.h"
 #include "input.h"
 #include "lstm.h"
 #include "normalis.h"
 #include "pageres.h"
+#include "plumbing.h"
 #include "ratngs.h"
 #include "recodebeam.h"
 #include "scrollview.h"
 #include "statistc.h"
 #include "tprintf.h"
 
+#include <stdexcept> // for std::length_error
 #include <unordered_set>
 #include <vector>
 
@@ -81,6 +83,32 @@ bool LSTMRecognizer::Load(const ParamsVectors *params, const std::string &lang,
   if (!DeSerialize(mgr, &fp)) {
     return false;
   }
+  // Recoded codes are used as indices into the network softmax output
+  // (top_n_flags_/outputs), sized to the network output count. The recoder is
+  // loaded independently of the network, so tie it to that count: a corrupt
+  // model with a code range wider than the softmax would index out of bounds
+  // during beam search. This covers both the recoding and the pass-through
+  // recoder.
+  //
+  // The check belongs in Load, not in the recoder-loading routines: the
+  // recognition path (LSTMRecognizer::Load) always has the final network and
+  // recoder, whereas the training path (LSTMTrainer::TryLoadingCheckpoint)
+  // deserializes an old network together with a target-traineddata recoder
+  // that may legitimately have a wider code range; that path reconciles the
+  // two with RemapOutputs, which must be allowed to run.
+  //
+  // It applies only when the network actually has a softmax to index into;
+  // a zero-output network has no softmax array, so the recoder's code range
+  // cannot point out of bounds and the check is skipped.
+  if (network_->NumOutputs() > 0 && recoder_.code_range() > network_->NumOutputs()) {
+    tprintf("Error: recoder code range %d exceeds network output count %d\n",
+            recoder_.code_range(), network_->NumOutputs());
+    return false;
+  }
+  // A recognizer never runs Backward, so make sure that no layer keeps the
+  // data that is only needed for it. The training state of each layer is
+  // stored in the model file, which may not be a recognition model.
+  network_->SetEnableTraining(TS_DISABLED);
   if (lang.empty()) {
     return true;
   }
@@ -156,6 +184,15 @@ bool LSTMRecognizer::DeSerialize(const TessdataManager *mgr, TFile *fp) {
   if (!fp->DeSerialize(&null_char_)) {
     return false;
   }
+  // null_char_ is used as an index into the network softmax output
+  // (top_n_flags_/outputs), so it must lie within the output range. A
+  // corrupt or malicious model may store a negative or oversized value,
+  // which would index out of bounds during recognition, so reject it here.
+  if (null_char_ < 0 || null_char_ >= network_->NumOutputs()) {
+    tprintf("Error: null_char %d out of range for network with %d outputs\n",
+            null_char_, network_->NumOutputs());
+    return false;
+  }
   if (!fp->DeSerialize(&adam_beta_)) {
     return false;
   }
@@ -204,6 +241,14 @@ bool LSTMRecognizer::LoadRecoder(TFile *fp) {
     recoder_.EncodeUnichar(UNICHAR_SPACE, &code);
     if (code(0) != UNICHAR_SPACE) {
       tprintf("Space was garbled in recoding!!\n");
+      return false;
+    }
+    // The position of a code in the recoder is the unichar-id which it
+    // decodes to, and the decoded ids are looked up in the unicharset. Both
+    // are read from the model independently.
+    if (recoder_.size() > GetUnicharset().size()) {
+      tprintf("Error: recoder with %zu entries for a unicharset of size %zu\n", recoder_.size(),
+              static_cast<size_t>(GetUnicharset().size()));
       return false;
     }
   } else {
@@ -261,13 +306,12 @@ void LSTMRecognizer::RecognizeLine(const ImageData &image_data,
   search_->excludedUnichars.clear();
   search_->Decode(outputs, kDictRatio, kCertOffset, worst_dict_cert, &GetUnicharset(),
                   lstm_choice_mode);
-  search_->ExtractBestPathAsWords(line_box, scale_factor, debug, &GetUnicharset(), words,
-                                  lstm_choice_mode);
+  search_->ExtractBestPathAsWords(line_box, scale_factor, debug, &GetUnicharset(), words);
   if (lstm_choice_mode) {
     search_->extractSymbolChoices(&GetUnicharset());
     for (int i = 0; i < lstm_choice_amount; ++i) {
       search_->DecodeSecondaryBeams(outputs, kDictRatio, kCertOffset, worst_dict_cert,
-                                    &GetUnicharset(), lstm_choice_mode);
+                                    &GetUnicharset());
       search_->extractSymbolChoices(&GetUnicharset());
     }
     search_->segmentTimestepsByCharacters();
@@ -289,6 +333,49 @@ void LSTMRecognizer::RecognizeLine(const ImageData &image_data,
     search_->ctc_choices.clear();
     search_->excludedUnichars.clear();
   }
+}
+
+// Helper looks for the first layer with weights below the given network.
+// Returns 1 if it is a fully connected layer, 0 if it is something else
+// and -1 if there is no layer with weights.
+static int FirstWeightsAreFullyConnected(const Network *network) {
+  switch (network->type()) {
+    case NT_INPUT:
+    case NT_CONVOLVE:
+    case NT_MAXPOOL:
+    case NT_RECONFIG:
+      // These layers only copy or rearrange their input.
+      return -1;
+    case NT_SERIES:
+      for (const Network *layer : static_cast<const Plumbing *>(network)->stack()) {
+        int result = FirstWeightsAreFullyConnected(layer);
+        if (result >= 0) {
+          return result;
+        }
+      }
+      return -1;
+    case NT_LOGISTIC:
+    case NT_POSCLIP:
+    case NT_SYMCLIP:
+    case NT_TANH:
+    case NT_RELU:
+    case NT_LINEAR:
+    case NT_SOFTMAX:
+    case NT_SOFTMAX_NO_CTC:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+// Returns true if the image has to be converted to int8 for the network.
+// The pixel values are scaled with estimates for black and white, so many
+// pixels are outside of the range [-1, 1], and the int8 conversion clips
+// them. A model is trained with the unclipped float values, therefore an
+// int model reads the image as float, too, if its first layer with weights
+// is a fully connected layer, which can use a float input with int weights.
+bool LSTMRecognizer::IntInput() const {
+  return IsIntMode() && FirstWeightsAreFullyConnected(network_) != 1;
 }
 
 // Helper computes min and mean best results in the output.
@@ -325,7 +412,7 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
   // This ensures consistent recognition results.
   SetRandomSeed();
   int min_width = network_->XScaleFactor();
-  Image pix = Input::PrepareLSTMInputs(image_data, network_, min_width, &randomizer_, scale_factor);
+  Image pix = Input::PrepareLSTMInputs(image_data, network_, min_width, scale_factor);
   if (pix == nullptr) {
     tprintf("Line cannot be recognized!!\n");
     return false;
@@ -342,10 +429,20 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
   }
   // Reduction factor from image to coords.
   *scale_factor = min_width / *scale_factor;
-  inputs->set_int_mode(IsIntMode());
+  inputs->set_int_mode(IntInput());
   SetRandomSeed();
-  Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, inputs);
-  network_->Forward(debug, *inputs, nullptr, &scratch_space_, outputs);
+  try {
+    Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, inputs);
+    network_->Forward(debug, *inputs, nullptr, &scratch_space_, outputs);
+  } catch (const std::length_error &) {
+    // A layer needs an array with more elements than GENERIC_2D_ARRAY can
+    // hold (number of timesteps of the line x number of features of the
+    // layer). The sizes depend only on the network and on the size of the
+    // image, so the runs on the inverted image below cannot fail this way.
+    tprintf("Image too large to recognize!! Size = %dx%d\n", pixGetWidth(pix), pixGetHeight(pix));
+    pix.destroy();
+    return false;
+  }
   // Check for auto inversion.
   if (invert_threshold > 0.0f) {
     float pos_min, pos_mean, pos_sd;
@@ -353,7 +450,7 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
     if (pos_mean < invert_threshold) {
       // Run again inverted and see if it is any better.
       NetworkIO inv_inputs, inv_outputs;
-      inv_inputs.set_int_mode(IsIntMode());
+      inv_inputs.set_int_mode(IntInput());
       SetRandomSeed();
       pixInvert(pix, pix);
       Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, &inv_inputs);

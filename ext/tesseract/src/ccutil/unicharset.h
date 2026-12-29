@@ -64,8 +64,14 @@ public:
     set_natural(natural);
   }
   inline void set_unichar(const char *uch) {
-    strncpy(this->unichar, uch, sizeof(this->unichar));
-    this->unichar[UNICHAR_LEN] = '\0';
+    // Copy at most UNICHAR_LEN characters and clear the rest.
+    size_t i = 0;
+    for (; i < UNICHAR_LEN && uch[i] != '\0'; ++i) {
+      this->unichar[i] = uch[i];
+    }
+    for (; i < sizeof(this->unichar); ++i) {
+      this->unichar[i] = '\0';
+    }
   }
   inline void set_pos(int p) {
     this->pos = p;
@@ -569,7 +575,7 @@ public:
   // src_unicharset with ranges in it. The unicharsets don't have to be the
   // same, and graphemes are correctly accounted for.
   void ExpandRangesFromOther(const UNICHARSET &src);
-  // Makes this a copy of src. Clears this completely first, so the automattic
+  // Makes this a copy of src. Clears this completely first, so the automatic
   // ids will not be present in this if not in src.
   void CopyFrom(const UNICHARSET &src);
   // For each id in src, if it does not occur in this, add it, as in
@@ -670,6 +676,12 @@ public:
       return true;
     }
     int script_id = get_script(unichar_id);
+    // The id of a script which is missing in the unicharset is null_sid_,
+    // so a character with the null script (like the space) must not be
+    // compared with those ids.
+    if (script_id == null_sid_) {
+      return true;
+    }
     return script_id != han_sid_ && script_id != thai_sid_ &&
            script_id != hangul_sid_ && script_id != hiragana_sid_ &&
            script_id != katakana_sid_;
@@ -754,7 +766,8 @@ public:
   // SpecialUnicharCodes available. If false then there are normal unichars
   // at these codes and they should not be used.
   bool has_special_codes() const {
-    return get_fragment(UNICHAR_BROKEN) != nullptr &&
+    return contains_unichar_id(UNICHAR_BROKEN) &&
+           get_fragment(UNICHAR_BROKEN) != nullptr &&
            strcmp(id_to_unichar(UNICHAR_BROKEN),
                   kSpecialUnicharCodes[UNICHAR_BROKEN]) == 0;
   }

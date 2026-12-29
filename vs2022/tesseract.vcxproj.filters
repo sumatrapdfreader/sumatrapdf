@@ -93,6 +93,9 @@
     <ClInclude Include="..\ext\tesseract\include\tesseract\unichar.h">
       <Filter>tesseract\include\tesseract</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\tesseract\include\tesseract\version.h">
+      <Filter>tesseract\include\tesseract</Filter>
+    </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\api\pdf_ttf.h">
       <Filter>tesseract\src\api</Filter>
     </ClInclude>
@@ -100,6 +103,9 @@
       <Filter>tesseract\src\arch</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\arch\intsimdmatrix.h">
+      <Filter>tesseract\src\arch</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\tesseract\src\arch\intsimdmatrixi8mm.h">
       <Filter>tesseract\src\arch</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\arch\simddetect.h">
@@ -115,6 +121,9 @@
       <Filter>tesseract\src\ccmain</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\ccmain\fixspace.h">
+      <Filter>tesseract\src\ccmain</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\tesseract\src\ccmain\fontstyle.h">
       <Filter>tesseract\src\ccmain</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\ccmain\mutableiterator.h">
@@ -231,9 +240,6 @@
     <ClInclude Include="..\ext\tesseract\src\ccstruct\points.h">
       <Filter>tesseract\src\ccstruct</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\tesseract\src\ccstruct\polyaprx.h">
-      <Filter>tesseract\src\ccstruct</Filter>
-    </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\ccstruct\polyblk.h">
       <Filter>tesseract\src\ccstruct</Filter>
     </ClInclude>
@@ -289,9 +295,6 @@
       <Filter>tesseract\src\ccutil</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\ccutil\errcode.h">
-      <Filter>tesseract\src\ccutil</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\tesseract\src\ccutil\fileerr.h">
       <Filter>tesseract\src\ccutil</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\ccutil\genericheap.h">
@@ -396,9 +399,6 @@
     <ClInclude Include="..\ext\tesseract\src\classify\kdtree.h">
       <Filter>tesseract\src\classify</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\tesseract\src\classify\mf.h">
-      <Filter>tesseract\src\classify</Filter>
-    </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\classify\mfdefs.h">
       <Filter>tesseract\src\classify</Filter>
     </ClInclude>
@@ -463,6 +463,9 @@
       <Filter>tesseract\src\dict</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\lstm\convolve.h">
+      <Filter>tesseract\src\lstm</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\tesseract\src\lstm\dropout.h">
       <Filter>tesseract\src\lstm</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\tesseract\src\lstm\fullyconnected.h">
@@ -731,10 +734,19 @@
     <ClCompile Include="..\ext\tesseract\src\arch\dotproductsse.cpp">
       <Filter>tesseract\src\arch</Filter>
     </ClCompile>
+    <ClCompile Include="..\ext\tesseract\src\arch\functionsavx2.cpp">
+      <Filter>tesseract\src\arch</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\tesseract\src\arch\functionsneon.cpp">
+      <Filter>tesseract\src\arch</Filter>
+    </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrix.cpp">
       <Filter>tesseract\src\arch</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixavx2.cpp">
+      <Filter>tesseract\src\arch</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixi8mm.cpp">
       <Filter>tesseract\src\arch</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\arch\intsimdmatrixneon.cpp">
@@ -750,6 +762,9 @@
       <Filter>tesseract\src\ccmain</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\ccmain\control.cpp">
+      <Filter>tesseract\src\ccmain</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\tesseract\src\ccmain\fontstyle.cpp">
       <Filter>tesseract\src\ccmain</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\ccmain\linerec.cpp">
@@ -821,9 +836,6 @@
     <ClCompile Include="..\ext\tesseract\src\ccstruct\boxword.cpp">
       <Filter>tesseract\src\ccstruct</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\tesseract\src\ccstruct\ccstruct.cpp">
-      <Filter>tesseract\src\ccstruct</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\ccstruct\coutln.cpp">
       <Filter>tesseract\src\ccstruct</Filter>
     </ClCompile>
@@ -870,9 +882,6 @@
       <Filter>tesseract\src\ccstruct</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\ccstruct\points.cpp">
-      <Filter>tesseract\src\ccstruct</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\tesseract\src\ccstruct\polyaprx.cpp">
       <Filter>tesseract\src\ccstruct</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\ccstruct\polyblk.cpp">
@@ -966,6 +975,9 @@
       <Filter>tesseract\src\dict</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\lstm\convolve.cpp">
+      <Filter>tesseract\src\lstm</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\tesseract\src\lstm\dropout.cpp">
       <Filter>tesseract\src\lstm</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\tesseract\src\lstm\fullyconnected.cpp">

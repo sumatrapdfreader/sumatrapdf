@@ -40,6 +40,7 @@
 #include "workingpartset.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace tesseract {
 
@@ -240,7 +241,7 @@ void ColumnFinder::CorrectOrientation(TO_BLOCK *block, bool vertical_text_lines,
     RotateBlobList(rotation_, &block->blobs);
     RotateBlobList(rotation_, &block->small_blobs);
     RotateBlobList(rotation_, &block->noise_blobs);
-    TabFind::ResetForVerticalText(rotation_, rerotate_, &horizontal_lines_, &min_gutter_width_);
+    TabFind::ResetForVerticalText(rotation_, &horizontal_lines_, &min_gutter_width_);
     part_grid_.Init(gridsize(), bleft(), tright());
     // Reset all blobs to initial state and filter by size.
     // Since they have rotated, the list they belong on could have changed.
@@ -270,8 +271,6 @@ void ColumnFinder::CorrectOrientation(TO_BLOCK *block, bool vertical_text_lines,
 // removed and placed in the output blocks, while unused ones will be deleted.
 // If single_column is true, the input is treated as single column, but
 // it is still divided into blocks of equal line spacing/text size.
-// scaled_color is scaled down by scaled_factor from the input color image,
-// and may be nullptr if the input was not color.
 // grey_pix is optional, but if present must match the photo_mask_pix in size,
 // and must be a *real* grey image instead of binary_pix * 255.
 // thresholds_pix is expected to be present iff grey_pix is present and
@@ -283,7 +282,7 @@ void ColumnFinder::CorrectOrientation(TO_BLOCK *block, bool vertical_text_lines,
 // noise/diacriticness determined via classification.
 // Returns -1 if the user hits the 'd' key in the blocks window while running
 // in debug mode, which requests a retry with more debug info.
-int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int scaled_factor,
+int ColumnFinder::FindBlocks(PageSegMode pageseg_mode,
                              TO_BLOCK *input_block, Image photo_mask_pix, Image thresholds_pix,
                              Image grey_pix, DebugPixa *pixa_debug, BLOCK_LIST *blocks,
                              BLOBNBOX_LIST *diacritic_blobs, TO_BLOCK_LIST *to_blocks) {
@@ -296,10 +295,10 @@ int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int s
                                           denorm_, cjk_script_, &projection_, diacritic_blobs,
                                           &part_grid_, &big_parts_);
   if (!PSM_SPARSE(pageseg_mode)) {
-    ImageFind::FindImagePartitions(photo_mask_pix, rotation_, rerotate_, input_block, this,
+    ImageFind::FindImagePartitions(photo_mask_pix, rotation_, rerotate_,
                                    pixa_debug, &part_grid_, &big_parts_);
     ImageFind::TransferImagePartsToImageMask(rerotate_, &part_grid_, photo_mask_pix);
-    ImageFind::FindImagePartitions(photo_mask_pix, rotation_, rerotate_, input_block, this,
+    ImageFind::FindImagePartitions(photo_mask_pix, rotation_, rerotate_,
                                    pixa_debug, &part_grid_, &big_parts_);
   }
   part_grid_.ReTypeBlobs(&image_bblobs_);
@@ -417,9 +416,9 @@ int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int s
       table_finder.set_left_to_right_language(!input_block->block->right_to_left());
       // Copy cleaned partitions from part_grid_ to clean_part_grid_ and
       // insert dot-like noise into period_grid_
-      table_finder.InsertCleanPartitions(&part_grid_, input_block);
+      table_finder.InsertCleanPartitions(&part_grid_);
       // Get Table Regions
-      table_finder.LocateTables(&part_grid_, best_columns_, WidthCB(), reskew_);
+      table_finder.LocateTables(&part_grid_, best_columns_, WidthCB());
     }
     GridRemoveUnderlinePartitions();
     part_grid_.DeleteUnknownParts(input_block);
@@ -439,7 +438,7 @@ int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int s
         if (!textord_debug_printable) {
           DisplayTabVectors(window);
         }
-        if (window != nullptr && textord_tabfind_show_partitions > 1) {
+        if (textord_tabfind_show_partitions > 1) {
           window->AwaitEvent(SVET_DESTROY);
         }
       }
@@ -459,6 +458,7 @@ int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int s
     part_grid_.ExtractPartitionsAsBlocks(blocks, to_blocks);
   } else {
     TransformToBlocks(blocks, to_blocks);
+    AddSmallWordBlocks(input_block, blocks, to_blocks);
   }
   if (textord_debug_tabfind) {
     tprintf("Found %d blocks, %d to_blocks\n", blocks->length(), to_blocks->length());
@@ -477,8 +477,8 @@ int ColumnFinder::FindBlocks(PageSegMode pageseg_mode, Image scaled_color, int s
     do {
       waiting = false;
       auto event = blocks_win_->AwaitEvent(SVET_ANY);
-      if (event->type == SVET_INPUT && event->parameter != nullptr) {
-        if (*event->parameter == 'd') {
+      if (event->type == SVET_INPUT && !event->parameter.empty()) {
+        if (event->parameter[0] == 'd') {
           result = -1;
         } else {
           blocks->clear();
@@ -531,7 +531,7 @@ void ColumnFinder::DisplayBlocks(BLOCK_LIST *blocks) {
 
 // Displays the column edges at each grid y coordinate defined by
 // best_columns_.
-void ColumnFinder::DisplayColumnBounds(PartSetVector *sets) {
+void ColumnFinder::DisplayColumnBounds() {
   ScrollView *col_win = MakeWindow(50, 300, "Columns");
   DisplayBoxes(col_win);
   col_win->Pen(textord_debug_printable ? ScrollView::BLUE : ScrollView::GREEN);
@@ -597,7 +597,7 @@ bool ColumnFinder::MakeColumns(bool single_column) {
     bool any_multi_column = AssignColumns(part_sets);
 #ifndef GRAPHICS_DISABLED
     if (textord_tabfind_show_columns) {
-      DisplayColumnBounds(&part_sets);
+      DisplayColumnBounds();
     }
 #endif
     ComputeMeanColumnGap(any_multi_column);
@@ -973,10 +973,13 @@ void ColumnFinder::GridSplitPartitions() {
   // Iterate the ColPartitions in the grid.
   ColPartitionGridSearch gsearch(&part_grid_);
   gsearch.StartFullSearch();
-  ColPartition *dont_repeat = nullptr;
+  // The partitions for which a split had no effect. Remembering only the last
+  // one is not enough: it is re-inserted after any other partition with an
+  // identical bounding box, which the search would then return again.
+  std::unordered_set<ColPartition *> dont_repeat;
   ColPartition *part;
   while ((part = gsearch.NextFullSearch()) != nullptr) {
-    if (part->blob_type() < BRT_UNKNOWN || part == dont_repeat) {
+    if (part->blob_type() < BRT_UNKNOWN || dont_repeat.count(part) > 0) {
       continue; // Only applies to text partitions.
     }
     ColPartitionSet *column_set = best_columns_[gsearch.GridY()];
@@ -1051,7 +1054,7 @@ void ColumnFinder::GridSplitPartitions() {
         if (debug) {
           tprintf("Split had no effect\n");
         }
-        dont_repeat = part;
+        dont_repeat.insert(part);
       }
       part_grid_.InsertBBox(true, true, part);
       gsearch.RepositionIterator();
@@ -1273,6 +1276,9 @@ void ColumnFinder::GridRemoveUnderlinePartitions() {
     }
     if (line_part != nullptr && !touched_table && touched_text) {
       part_grid_.RemoveBBox(line_part);
+      // The blobs of the partition are still in the lists of the block.
+      // Without an owner they are deleted by ReleaseBlobsAndCleanupUnused.
+      line_part->DisownBoxes();
       delete line_part;
     }
   }
@@ -1497,6 +1503,7 @@ void ColumnFinder::ReflectForRtl(TO_BLOCK *input_block, BLOBNBOX_LIST *bblobs) {
   ReflectBlobList(&input_block->small_blobs);
   ReflectBlobList(&input_block->noise_blobs);
   ReflectBlobList(&input_block->large_blobs);
+  ReflectBlobList(&input_block->small_word_blobs);
   // Update the denorm with the reflection.
   auto *new_denorm = new DENORM;
   new_denorm->SetupNormalization(nullptr, nullptr, denorm_, 0.0f, 0.0f, -1.0f, 1.0f, 0.0f, 0.0f);
@@ -1534,6 +1541,139 @@ static void RotateAndExplodeBlobList(const FCOORD &blob_rotation, BLOBNBOX_LIST 
       blob->compute_bounding_box();
       widths->add(blob->bounding_box().width(), 1);
       heights->add(blob->bounding_box().height(), 1);
+    }
+  }
+}
+
+// Makes a text block of its own from each row of the letters which
+// StrokeWidth::SaveLetterOfSmallWord has saved in block->small_word_blobs,
+// and puts it after the block of the large text above it.
+// The letters are the copies of blobs which the layout analysis has added as
+// diacritics to very large text, so the blocks of that text are not changed.
+void ColumnFinder::AddSmallWordBlocks(TO_BLOCK *block, BLOCK_LIST *blocks,
+                                      TO_BLOCK_LIST *to_blocks) {
+  // Sort the letters from left to right, without the duplicates which a
+  // second pass of the diacritic test can leave.
+  std::vector<BLOBNBOX *> letters;
+  BLOBNBOX_IT letter_it(&block->small_word_blobs);
+  for (letter_it.mark_cycle_pt(); !letter_it.empty(); letter_it.forward()) {
+    BLOBNBOX *letter = letter_it.extract();
+    bool duplicate = false;
+    for (const BLOBNBOX *other : letters) {
+      if (other->bounding_box() == letter->bounding_box()) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) {
+      delete letter;
+    } else {
+      letters.push_back(letter);
+    }
+  }
+  std::sort(letters.begin(), letters.end(), [](const BLOBNBOX *a, const BLOBNBOX *b) {
+    return a->bounding_box().left() < b->bounding_box().left();
+  });
+  // Collect the rows: a letter joins the row which it overlaps vertically
+  // and which ends near its left side.
+  std::vector<std::vector<BLOBNBOX *>> rows;
+  std::vector<TBOX> row_boxes;
+  for (BLOBNBOX *letter : letters) {
+    const TBOX &box = letter->bounding_box();
+    size_t r = 0;
+    for (; r < rows.size(); ++r) {
+      const TBOX &last_box = rows[r].back()->bounding_box();
+      if ((box.major_y_overlap(row_boxes[r]) || row_boxes[r].major_y_overlap(box)) &&
+          box.x_gap(last_box) <= std::max(box.height(), last_box.height())) {
+        break;
+      }
+    }
+    if (r == rows.size()) {
+      rows.emplace_back();
+      row_boxes.push_back(box);
+    } else {
+      row_boxes[r] += box;
+    }
+    rows[r].push_back(letter);
+  }
+  for (size_t r = 0; r < rows.size(); ++r) {
+    if (rows[r].size() < static_cast<size_t>(kMinSmallWordBlobs)) {
+      for (BLOBNBOX *letter : rows[r]) {
+        delete letter;
+      }
+      continue;
+    }
+    const TBOX &box = row_boxes[r];
+    auto *new_block = new BLOCK("", true, 0, 0, box.left(), box.bottom(), box.right(), box.top());
+    new_block->pdblk.set_poly_block(new POLY_BLOCK(box, PT_FLOWING_TEXT));
+    auto *new_to_block = new TO_BLOCK(new_block);
+    BLOBNBOX_IT blob_it(&new_to_block->blobs);
+    STATS heights(0, box.height());
+    for (BLOBNBOX *letter : rows[r]) {
+      heights.add(letter->bounding_box().height(), 1);
+      blob_it.add_to_end(letter);
+    }
+    new_to_block->line_size = std::max(1.0f, static_cast<float>(heights.median()));
+    new_to_block->line_spacing = static_cast<float>(box.height());
+    new_to_block->max_blob_size = static_cast<float>(box.height() + 1);
+    if (textord_debug_tabfind) {
+      tprintf("Small word of %zu letters next to large text:", rows[r].size());
+      box.print();
+    }
+    // Reading order: after the nearest block above the word which shares its
+    // columns (the upper line of the large text), else in front of the first
+    // block which lies below the word.
+    const int mid_y = (box.bottom() + box.top()) / 2;
+    BLOCK *prev_block = nullptr;
+    int prev_mid_y = 0;
+    BLOCK *next_block = nullptr;
+    BLOCK_IT block_it(blocks);
+    for (block_it.mark_cycle_pt(); !block_it.cycled_list(); block_it.forward()) {
+      const TBOX &other = block_it.data()->pdblk.bounding_box();
+      const int other_mid_y = (other.bottom() + other.top()) / 2;
+      if (other_mid_y > mid_y && other.major_x_overlap(box) &&
+          (prev_block == nullptr || other_mid_y < prev_mid_y)) {
+        prev_block = block_it.data();
+        prev_mid_y = other_mid_y;
+      }
+      if (next_block == nullptr && other.top() < mid_y) {
+        next_block = block_it.data();
+      }
+    }
+    if (prev_block != nullptr) {
+      // The block which follows prev_block, if there is one.
+      next_block = nullptr;
+      for (block_it.mark_cycle_pt(); !block_it.cycled_list(); block_it.forward()) {
+        if (block_it.data() == prev_block) {
+          if (!block_it.at_last()) {
+            next_block = block_it.data_relative(1);
+          }
+          break;
+        }
+      }
+    }
+    if (next_block == nullptr) {
+      block_it.add_to_end(new_block);
+    } else {
+      for (block_it.mark_cycle_pt(); !block_it.cycled_list(); block_it.forward()) {
+        if (block_it.data() == next_block) {
+          block_it.add_before_then_move(new_block);
+          break;
+        }
+      }
+    }
+    TO_BLOCK_IT to_block_it(to_blocks);
+    bool added = false;
+    for (to_block_it.mark_cycle_pt(); next_block != nullptr && !to_block_it.cycled_list();
+         to_block_it.forward()) {
+      if (to_block_it.data()->block == next_block) {
+        to_block_it.add_before_then_move(new_to_block);
+        added = true;
+        break;
+      }
+    }
+    if (!added) {
+      to_block_it.add_to_end(new_to_block);
     }
   }
 }

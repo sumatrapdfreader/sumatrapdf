@@ -17,10 +17,11 @@
 
 #include "input.h"
 
-#include <allheaders.h>
+#include "image.h"     // for Image
 #include "imagedata.h"
 #include "pageres.h"
 #include "scrollview.h"
+#include "tprintf.h"
 
 namespace tesseract {
 
@@ -43,7 +44,26 @@ bool Input::Serialize(TFile *fp) const {
 
 // Reads from the given file. Returns false in case of error.
 bool Input::DeSerialize(TFile *fp) {
-  return shape_.DeSerialize(fp);
+  if (!shape_.DeSerialize(fp)) {
+    return false;
+  }
+  // NetworkIO::FromPixes fills all the features of a 1-d input (height 1),
+  // where depth is the image height, but only 1 (grey) or 3 (color) features
+  // of a 2-d input. Any other depth would leave the rest uninitialized.
+  if (shape_.depth() <= 0 ||
+      (shape_.height() != 1 && shape_.depth() != 1 && shape_.depth() != 3)) {
+    tprintf("Error: invalid Input parameters: height=%d depth=%d\n", shape_.height(),
+            shape_.depth());
+    return false;
+  }
+  // Forward passes the input on unchanged, so the number of outputs is the
+  // depth of the shape. The following layers and the checks of the recognizer
+  // rely on NumOutputs, which comes from the header of the layer.
+  if (no_ != shape_.depth()) {
+    tprintf("Error: Input layer with %d outputs, but depth %d\n", no_, shape_.depth());
+    return false;
+  }
+  return true;
 }
 
 // Returns an integer reduction factor that the network applies to the
@@ -61,15 +81,16 @@ void Input::CacheXScaleFactor(int factor) {
 
 // Runs forward propagation of activations on the input line.
 // See Network for a detailed discussion of the arguments.
-void Input::Forward(bool debug, const NetworkIO &input, const TransposedArray *input_transpose,
-                    NetworkScratch *scratch, NetworkIO *output) {
+void Input::Forward(bool /*debug*/, const NetworkIO &input,
+                    const TransposedArray * /*input_transpose*/,
+                    NetworkScratch * /*scratch*/, NetworkIO *output) {
   *output = input;
 }
 
 // Runs backward propagation of errors on the deltas line.
 // See NetworkCpp for a detailed discussion of the arguments.
-bool Input::Backward(bool debug, const NetworkIO &fwd_deltas, NetworkScratch *scratch,
-                     NetworkIO *back_deltas) {
+bool Input::Backward(bool /*debug*/, const NetworkIO & /*fwd_deltas*/,
+                     NetworkScratch * /*scratch*/, NetworkIO * /*back_deltas*/) {
   tprintf("Input::Backward should not be called!!\n");
   return false;
 }
@@ -79,7 +100,7 @@ bool Input::Backward(bool debug, const NetworkIO &fwd_deltas, NetworkScratch *sc
 // Returns nullptr on error.
 /* static */
 Image Input::PrepareLSTMInputs(const ImageData &image_data, const Network *network, int min_width,
-                              TRand *randomizer, float *image_scale) {
+                               float *image_scale) {
   // Note that NumInputs() is defined as input image height.
   int target_height = network->NumInputs();
   int width, height;
@@ -139,7 +160,13 @@ void Input::PreparePixInput(const StaticShape &shape, const Image pix, TRand *ra
     normed_pix.destroy();
     normed_pix = scaled_pix;
   }
-  input->FromPix(shape, normed_pix, randomizer);
+  try {
+    input->FromPix(shape, normed_pix, randomizer);
+  } catch (...) {
+    // The input array would be too large. Don't leak the pix.
+    normed_pix.destroy();
+    throw;
+  }
   normed_pix.destroy();
 }
 

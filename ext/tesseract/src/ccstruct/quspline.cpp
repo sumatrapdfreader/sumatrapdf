@@ -23,11 +23,11 @@
 
 #include "quspline.h"
 
+#include "image.h"    // for Image
 #include "points.h"   // for ICOORD
 #include "quadlsq.h"  // for QLSQ
 #include "quadratc.h" // for QUAD_COEFFS
 
-#include <allheaders.h> // for pixRenderPolyline, pixGetDepth, pixGetHeight
 #include "pix.h"        // for L_CLEAR_PIXELS, L_SET_PIXELS, Pix (ptr only)
 
 namespace tesseract {
@@ -103,7 +103,10 @@ QSPLINE::QSPLINE(               // constructor
     qlsq.clear();
     /*first blob */
     pointindex = ptcounts[segment];
-    if (pointindex > 0 && xpts[pointindex] != xpts[pointindex - 1] &&
+    // A segment which starts after the last point has no point to
+    // interpolate with.
+    if (pointindex > 0 && pointindex < pointcount &&
+        xpts[pointindex] != xpts[pointindex - 1] &&
         xpts[pointindex] != xstarts[segment]) {
       qlsq.add(xstarts[segment],
                ypts[pointindex - 1] + (ypts[pointindex] - ypts[pointindex - 1]) *
@@ -141,6 +144,16 @@ QSPLINE::QSPLINE( // constructor
   *this = src;
 }
 
+QSPLINE::QSPLINE( // move constructor
+    QSPLINE &&src) noexcept {
+  segments = src.segments;
+  xcoords = src.xcoords;
+  quadratics = src.quadratics;
+  src.segments = 0;
+  src.xcoords = nullptr;
+  src.quadratics = nullptr;
+}
+
 /**********************************************************************
  * QSPLINE::~QSPLINE
  *
@@ -168,6 +181,22 @@ QSPLINE &QSPLINE::operator=( // assignment
   quadratics = new QUAD_COEFFS[segments];
   memmove(xcoords, source.xcoords, (segments + 1) * sizeof(int32_t));
   memmove(quadratics, source.quadratics, segments * sizeof(QUAD_COEFFS));
+  return *this;
+}
+
+QSPLINE &QSPLINE::operator=( // move assignment
+    QSPLINE &&source) noexcept {
+  if (this != &source) {
+    delete[] xcoords;
+    delete[] quadratics;
+
+    segments = source.segments;
+    xcoords = source.xcoords;
+    quadratics = source.quadratics;
+    source.segments = 0;
+    source.xcoords = nullptr;
+    source.quadratics = nullptr;
+  }
   return *this;
 }
 
@@ -218,14 +247,13 @@ double QSPLINE::y( // evaluate
 int32_t QSPLINE::spline_index( // evaluate
     double x                   // coord to evaluate at
     ) const {
-  int32_t index;  // segment index
   int32_t bottom; // bottom of range
   int32_t top;    // top of range
 
   bottom = 0;
   top = segments;
   while (top - bottom > 1) {
-    index = (top + bottom) / 2; // centre of range
+    int32_t index = (top + bottom) / 2; // centre of range
     if (x >= xcoords[index]) {
       bottom = index; // new min
     } else {
@@ -305,7 +333,7 @@ void QSPLINE::extrapolate( // linear extrapolation
     xstarts[0] = xmin;
     quads[0].a = 0;
     quads[0].b = gradient;
-    quads[0].c = y(xcoords[0]) - quads[0].b * xcoords[0];
+    quads[0].c = y(xcoords[0]) - static_cast<double>(quads[0].b) * xcoords[0];
     dest_segment = 1;
   } else {
     dest_segment = 0;
@@ -319,7 +347,8 @@ void QSPLINE::extrapolate( // linear extrapolation
   if (xmax > xcoords[segments]) {
     quads[dest_segment].a = 0;
     quads[dest_segment].b = gradient;
-    quads[dest_segment].c = y(xcoords[segments]) - quads[dest_segment].b * xcoords[segments];
+    quads[dest_segment].c =
+        y(xcoords[segments]) - static_cast<double>(quads[dest_segment].b) * xcoords[segments];
     dest_segment++;
     xstarts[dest_segment] = xmax + 1;
   }
@@ -343,13 +372,14 @@ void QSPLINE::plot(          // draw it
     ) const {
   int32_t segment;  // index of segment
   int16_t step;     // index of poly piece
-  double increment; // x increment
-  double x;         // x coord
 
   window->Pen(colour);
   for (segment = 0; segment < segments; segment++) {
-    increment = static_cast<double>(xcoords[segment + 1] - xcoords[segment]) / QSPLINE_PRECISION;
-    x = xcoords[segment];
+    // x increment
+    double increment =
+        static_cast<double>(xcoords[segment + 1] - xcoords[segment]) / QSPLINE_PRECISION;
+    // x coord
+    double x = xcoords[segment];
     for (step = 0; step <= QSPLINE_PRECISION; step++) {
       if (segment == 0 && step == 0) {
         window->SetCursor(x, quadratics[segment].y(x));
@@ -369,15 +399,16 @@ void QSPLINE::plot(Image pix) const {
 
   int32_t segment;  // Index of segment
   int16_t step;     // Index of poly piece
-  double increment; // x increment
-  double x;         // x coord
   auto height = static_cast<double>(pixGetHeight(pix));
   Pta *points = ptaCreate(QSPLINE_PRECISION * segments);
   const int kLineWidth = 5;
 
   for (segment = 0; segment < segments; segment++) {
-    increment = static_cast<double>((xcoords[segment + 1] - xcoords[segment])) / QSPLINE_PRECISION;
-    x = xcoords[segment];
+    // x increment
+    double increment =
+        static_cast<double>((xcoords[segment + 1] - xcoords[segment])) / QSPLINE_PRECISION;
+    // x coord
+    double x = xcoords[segment];
     for (step = 0; step <= QSPLINE_PRECISION; step++) {
       double y = height - quadratics[segment].y(x);
       ptaAddPt(points, x, y);

@@ -24,6 +24,7 @@
 #include <tesseract/unichar.h>
 #include "genericvector.h"
 
+#include <algorithm> // for std::lower_bound
 #include <cstdint> // for uint16_t, uint32_t
 #include <cstdio>  // for FILE
 #include <vector>
@@ -53,6 +54,9 @@ struct ScoredFont {
 struct FontSpacingInfo {
   int16_t x_gap_before;
   int16_t x_gap_after;
+  // kerned_x_gaps[i] is the x gap expected before kerned_unichar_ids[i].
+  // read_spacing_info sorts both by unichar id, which FontInfo::get_spacing
+  // relies on. (The training tools only fill and write the lists.)
   std::vector<UNICHAR_ID> kerned_unichar_ids;
   std::vector<int16_t> kerned_x_gaps;
 };
@@ -66,6 +70,10 @@ struct FontInfo {
   ~FontInfo() = default;
 
   bool operator==(const FontInfo &rhs) const {
+    // Fonts without a name are only equal to themselves.
+    if (name == nullptr || rhs.name == nullptr) {
+      return this == &rhs;
+    }
     return strcmp(name, rhs.name) == 0;
   }
 
@@ -76,7 +84,7 @@ struct FontInfo {
   bool DeSerialize(TFile *fp);
 
   // Reserves unicharset_size spots in spacing_vec.
-  void init_spacing(int unicharset_size) {
+  void init_spacing(uint32_t unicharset_size) {
     spacing_vec = new std::vector<FontSpacingInfo *>(unicharset_size);
   }
   // Adds the given pointer to FontSpacingInfo to spacing_vec member
@@ -101,14 +109,12 @@ struct FontInfo {
     if (prev_fsi == nullptr || fsi == nullptr) {
       return false;
     }
-    size_t i = 0;
-    for (; i < prev_fsi->kerned_unichar_ids.size(); ++i) {
-      if (prev_fsi->kerned_unichar_ids[i] == uch_id) {
-        break;
-      }
-    }
-    if (i < prev_fsi->kerned_unichar_ids.size()) {
-      *spacing = prev_fsi->kerned_x_gaps[i];
+    // The kerning list comes from the traineddata and can be long, but it is
+    // sorted by unichar id when it is read, so use a binary search.
+    const auto &kerned_ids = prev_fsi->kerned_unichar_ids;
+    auto it = std::lower_bound(kerned_ids.begin(), kerned_ids.end(), uch_id);
+    if (it != kerned_ids.end() && *it == uch_id) {
+      *spacing = prev_fsi->kerned_x_gaps[it - kerned_ids.begin()];
     } else {
       *spacing = prev_fsi->x_gap_after + fsi->x_gap_before;
     }

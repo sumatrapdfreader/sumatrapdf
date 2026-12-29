@@ -18,9 +18,9 @@
 
 #include "otsuthr.h"
 
-#include <allheaders.h>
 #include <cstring>
 #include "helpers.h"
+#include "image.h"
 
 namespace tesseract {
 
@@ -60,7 +60,6 @@ int OtsuThreshold(Image src_pix, int left, int top, int width, int height, std::
     // To be a convincing foreground we must have a small fraction of H
     // or to be a convincing background we must have a large fraction of H.
     // In between we assume this channel contains no thresholding information.
-    int hi_value = best_omega_0 < H * 0.5;
     thresholds[ch] = best_t;
     if (best_omega_0 > H * 0.75) {
       any_good_hivalue = true;
@@ -70,6 +69,7 @@ int OtsuThreshold(Image src_pix, int left, int top, int width, int height, std::
       hi_values[ch] = 1;
     } else {
       // In case all channels are like this, keep the best of the bad lot.
+      int hi_value = best_omega_0 < H * 0.5;
       double hi_dist = hi_value ? (H - best_omega_0) : best_omega_0;
       if (hi_dist > best_hi_dist) {
         best_hi_dist = hi_dist;
@@ -101,7 +101,7 @@ void HistogramRect(Image src_pix, int channel, int left, int top, int width, int
   for (int y = top; y < bottom; ++y) {
     const l_uint32 *linedata = srcdata + y * src_wpl;
     for (int x = 0; x < width; ++x) {
-      int pixel = GET_DATA_BYTE(linedata, (x + left) * num_channels + channel);
+      int pixel = Image::getDataByte(linedata, (x + left) * num_channels + channel);
       ++histogram[pixel];
     }
   }
