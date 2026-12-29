@@ -7,7 +7,76 @@ import { pageLabels, pageText, pdf, size } from "./cli-layout.ts";
 import { ControlCommand } from "./control.ts";
 import { cmdId, EXE, loadPng, pngPixel, pollUntil, runStandalone, tmpPath, USE_NG } from "./util.ts";
 import { killAndWait, launchControlled, pressEnter, sendCommand, waitToolWindow } from "./win-automation.ts";
-import { enumChildWindows, getClassName, getControlText, sendText } from "./winapi.ts";
+import {
+  captureWindowDCRegionPixels,
+  enumChildWindows,
+  getClassName,
+  getClientRect,
+  getControlText,
+  getDpiForWindow,
+  getWindowRect,
+  sendText,
+  setWindowPos,
+} from "./winapi.ts";
+
+function dialogEdits(dlg: number) {
+  const edits: number[] = [];
+  enumChildWindows(dlg, (h) => {
+    if (getClassName(h) === "Edit") edits.push(h);
+    return true;
+  });
+  return edits.sort((a, b) => getWindowRect(a).top - getWindowRect(b).top);
+}
+
+// Typing in Find replaces a short validation message with a translated hint.
+// At minimum width this used to push Replace out of the window (#6808).
+async function checkReplaceButton(lang: string) {
+  const dir = mkdtempSync(tmpPath("replace-"));
+  const src = join(dir, "base.pdf");
+  writeFileSync(src, pdf(["One"], ["A"]));
+  writeFileSync(join(dir, "SumatraPDF-settings.txt"), `UiLanguage = ${lang}\n`);
+  const { client, proc, frame } = await launchControlled(["-appdata", dir, src]);
+  try {
+    await client.waitForRenderIdle();
+    sendCommand(frame, cmdId("CmdFindReplace"));
+    const dlg = await waitToolWindow(client, proc.pid!, "pdflayout");
+    assert.ok(dlg, "Find and Replace");
+    const scale = getDpiForWindow(dlg) / 96;
+    const dip = (n: number) => Math.round(n * scale);
+    const r = getWindowRect(dlg);
+    const chrome = r.right - r.left - getClientRect(dlg).right;
+    setWindowPos(dlg, r.left, r.top, dip(520) + chrome, r.bottom - r.top);
+    await pollUntil(
+      () => getClientRect(dlg).right,
+      (w) => w === dip(520),
+    );
+    if (USE_NG) {
+      await client.request(ControlCommand.TestToolWindow, ["input", "pdflayout", "char", 97, 0, 0, 0]);
+    } else {
+      sendText(dialogEdits(dlg)[0]!, "a");
+    }
+    // Capture across the window (the native RTL DC mirrors the source
+    // coordinates). Look for the filled button just below its label.
+    const width = dip(520) + chrome;
+    const y = r.bottom - r.top - Math.round(chrome / 2) - dip(14);
+    await pollUntil(
+      () => captureWindowDCRegionPixels(dlg, 0, y, width, 1),
+      (data) => {
+        if (!data) return false;
+        let dark = 0;
+        for (let x = dip(16); x < dip(100); x++) {
+          const i = (lang === "ar" ? x : width - 1 - x) * 4;
+          if (data[i]! + data[i + 1]! + data[i + 2]! < 90) dark++;
+        }
+        return dark >= dip(50);
+      },
+      { error: `Replace button missing or clipped in ${lang}` },
+    );
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
 
 async function save(cmd: string, title: string, input = "") {
   const dir = mkdtempSync(tmpPath("layout-"));
@@ -49,11 +118,7 @@ async function save(cmd: string, title: string, input = "") {
       sendCommand(frame, cmdId(cmd));
       const dlg = await waitToolWindow(client, proc.pid!, "pdftool", { title });
       assert.ok(dlg, title);
-      const edits: number[] = [];
-      enumChildWindows(dlg, (hwnd) => {
-        if (getClassName(hwnd) === "Edit") edits.push(hwnd);
-        return true;
-      });
+      const edits = dialogEdits(dlg);
       const first = edits.find(
         (h) =>
           getControlText(h) ===
@@ -77,6 +142,8 @@ async function save(cmd: string, title: string, input = "") {
 }
 
 export async function testit(): Promise<void> {
+  await checkReplaceButton("kr");
+  await checkReplaceButton("ar");
   const poster = await save("CmdPdfPoster", "Poster Printing", "1");
   size(poster, 595.28, 841.89);
   const tiles = pageText(poster);

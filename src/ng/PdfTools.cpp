@@ -5173,11 +5173,11 @@ static gp::El* ToolDlgFooter(gp::Ctx* cx, Str hint) {
     } else if (len(hint) > 0) {
         row->Child(ToolText(cx, hint, kToolDlgMetaFontPx, ThemeWindowTextDisabledColor()));
     }
-    row->Child(gp::Div(cx->a)->Flex1());
     if (gTool.layout && gTool.layout->IsSearch()) {
         row->Child(DlgGhostButton(cx, GStrL("pdftool-find-next"), Tr("Find Next"),
                                   gp::ListenTo(gToolView, &PdfToolView::OnFindNext)));
     }
+    row->Child(gp::Div(cx->a)->Flex1());
     row->Child(gpc::Button::New(cx, GStrL("pdftool-cancel"))
                    ->Label(ToGpui(Tr("Cancel")))
                    ->Outline()
@@ -5456,6 +5456,17 @@ static gp::El* PdfToolColumn(MainWindow* win, gp::Ctx* cx) {
     }
     if (!IsInPlaceOcr(gTool.kind) && !(gTool.layout && gTool.layout->InPlace())) {
         col->Child(ToolFilesBlock(cx));
+    }
+    if (gTool.layout && gTool.layout->IsSearch()) {
+        // Like the native dialog, keep two lines above the search buttons (#6808).
+        col->Child(gp::Div(cx->a)
+                       ->W(gp::kFill)
+                       ->MinH(kToolDlgLineDy)
+                       ->Shrink0()
+                       ->PadX(kToolDlgPadDx)
+                       ->PadT(kToolDlgFootPadDy)
+                       ->Child(ToolText(cx, hint, kToolDlgMetaFontPx, ThemeWindowTextDisabledColor())->Wrap()));
+        hint = {};
     }
     col->Child(ToolDlgFooter(cx, hint));
     return col;

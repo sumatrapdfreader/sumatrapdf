@@ -1286,6 +1286,7 @@ void ShowPdfEncryptDialog(MainWindow* win) {
 
 struct PdfLayoutDialog : PdfToolDialog {
     PdfLayoutForm form;
+    VirtFixedLinesText* searchHint = nullptr;
     Edit* edits[dimofi(form.rows)]{};
     DropDown* drops[dimofi(form.rows)]{};
     int pageCount = 0;
@@ -1315,7 +1316,12 @@ struct PdfLayoutDialog : PdfToolDialog {
         Str error = form.Validate(pageCount, srcPath, destEdit ? destEdit->GetTextTemp() : TempStr{});
         actionBtn->SetText(form.ActionText());
         if (footerBtn) SetDlgButtonEnabled(footerBtn, DlgButtonStyle::Ghost, !len(error));
-        hintText->SetText(len(error) ? error : form.Hint());
+        Str hint = len(error) ? error : form.Hint();
+        if (searchHint) {
+            searchHint->SetText(hint);
+        } else {
+            hintText->SetText(hint);
+        }
         SetActionEnabled(!len(error));
         DoLayout();
     }
@@ -1369,10 +1375,22 @@ struct PdfLayoutDialog : PdfToolDialog {
         }
         if (!form.InPlace())
             AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
-        AddFooter(form.ActionText(), form.Hint(), form.IsSearch() ? Tr("Find Next") : Str{});
-        if (footerBtn) {
+        if (form.IsSearch()) {
+            // The window height is fixed at creation. Reserve room for translated
+            // hints and search results without moving the buttons (#6808).
+            searchHint = new VirtFixedLinesText();
+            searchHint->font = fontMeta;
+            searchHint->isRtl = IsUIRtl();
+            searchHint->nLines = 2;
+            searchHint->SetColor(kColRichText, colMuted);
+            searchHint->SetColor(kColRichBg, colBg);
+            searchHint->padding = DpiScaledInsets(kToolDlgFootPadDy, kToolDlgPadDx, 0, kToolDlgPadDx);
+            mainBox->AddChild(searchHint);
+            AddFooter(form.ActionText(), {}, Tr("Find Next"));
             footerBtn->SetIsVisible(true);
             footerBtn->onClick = MkMethod1<PdfLayoutDialog, VirtMouseEvent*, &PdfLayoutDialog::FindNextMatch>(this);
+        } else {
+            AddFooter(form.ActionText(), form.Hint());
         }
         FinishDialog(edits[0]);
         auto refresh = MkMethod0<PdfLayoutDialog, &PdfLayoutDialog::Refresh>(this);
