@@ -6,12 +6,17 @@
 
 #include "Barcode.h"
 
-#include "DecoderResult.h"
-#include "DetectorResult.h"
+#include "BarcodeData.h"
+#include "JSON.h"
 #include "ZXAlgorithms.h"
 
-#ifdef ZXING_EXPERIMENTAL_API
 #include "BitMatrix.h"
+
+#include <cmath>
+#include <list>
+#include <map>
+#include <numbers>
+#include <utility>
 
 #ifdef ZXING_USE_ZINT
 #include <zint.h>
@@ -19,187 +24,223 @@ void zint_symbol_deleter::operator()(zint_symbol* p) const noexcept
 {
 	ZBarcode_Delete(p);
 }
-#else
-struct zint_symbol {};
-void zint_symbol_deleter::operator()(zint_symbol*) const noexcept {}
 #endif
-
-#endif
-
-#include <cmath>
-#include <list>
-#include <map>
-#include <utility>
 
 namespace ZXing {
 
-Result::Result(const std::string& text, int y, int xStart, int xStop, BarcodeFormat format, SymbologyIdentifier si, Error error, bool readerInit)
-	: _content({ByteArray(text)}, si),
-	  _error(error),
-	  _position(Line(y, xStart, xStop)),
-	  _format(format),
-	  _readerInit(readerInit)
-{}
+Barcode::Barcode() : d(std::make_shared<Data>()) {}
 
-Result::Result(DecoderResult&& decodeResult, DetectorResult&& detectorResult, BarcodeFormat format)
-	: _content(std::move(decodeResult).content()),
-	  _error(std::move(decodeResult).error()),
-	  _position(std::move(detectorResult).position()),
-	  _sai(decodeResult.structuredAppend()),
-	  _format(format),
-	  _lineCount(decodeResult.lineCount()),
-	  _isMirrored(decodeResult.isMirrored()),
-	  _readerInit(decodeResult.readerInit())
-#ifdef ZXING_EXPERIMENTAL_API
-	  , _symbol(std::make_shared<BitMatrix>(std::move(detectorResult).bits()))
-#endif
+Barcode::Barcode(Data&& data) : d(std::make_shared<Data>(std::move(data))) {}
+
+bool Barcode::isValid() const
 {
-	if (decodeResult.versionNumber())
-		snprintf(_version, 4, "%d", decodeResult.versionNumber());
-	snprintf(_ecLevel, 4, "%s", decodeResult.ecLevel().data());
-
-	// TODO: add type opaque and code specific 'extra data'? (see DecoderResult::extra())
+	return d && d->isValid();
 }
 
-Result::Result(DecoderResult&& decodeResult, Position&& position, BarcodeFormat format)
-	: Result(std::move(decodeResult), {{}, std::move(position)}, format)
-{}
-
-bool Result::isValid() const
+const Error& Barcode::error() const
 {
-	return format() != BarcodeFormat::None && !_content.bytes.empty() && !error();
+	return d->error;
 }
 
-const ByteArray& Result::bytes() const
+BarcodeFormat Barcode::format() const
 {
-	return _content.bytes;
+	return d->format;
 }
 
-ByteArray Result::bytesECI() const
+const Position& Barcode::position() const
 {
-	return _content.bytesECI();
+	return d->position;
 }
 
-std::string Result::text(TextMode mode) const
+int Barcode::rotation() const
 {
-	return _content.text(mode);
+	return d->rotation();
 }
 
-std::string Result::text() const
+const std::vector<uint8_t>& Barcode::bytes() const
 {
-	return text(_readerOpts.textMode());
+	return d->content.bytes;
 }
 
-std::string Result::ecLevel() const
+std::vector<uint8_t> Barcode::bytesECI() const
 {
-	return _ecLevel;
+	return d->content.bytesECI();
 }
 
-ContentType Result::contentType() const
+std::string Barcode::text(TextMode mode) const
 {
-	return _content.type();
+	return d->content.text(mode);
 }
 
-bool Result::hasECI() const
+std::string Barcode::text() const
 {
-	return _content.hasECI;
+	return text(d->defaultTextMode);
 }
 
-int Result::orientation() const
+ContentType Barcode::contentType() const
 {
-	constexpr auto std_numbers_pi_v = 3.14159265358979323846; // TODO: c++20 <numbers>
-	return narrow_cast<int>(std::lround(_position.orientation() * 180 / std_numbers_pi_v));
+	return d->content.type();
 }
 
-std::string Result::symbologyIdentifier() const
+bool Barcode::hasECI() const
 {
-	return _content.symbology.toString();
+	return d->content.hasECI;
 }
 
-int Result::sequenceSize() const
+int Barcode::orientation() const
 {
-	return _sai.count;
+	return rotation();
 }
 
-int Result::sequenceIndex() const
+bool Barcode::isMirrored() const
 {
-	return _sai.index;
+	return d->isMirrored;
 }
 
-std::string Result::sequenceId() const
+bool Barcode::isInverted() const
 {
-	return _sai.id;
+	return d->isInverted;
 }
 
-std::string Result::version() const
+std::string Barcode::symbologyIdentifier() const
 {
-	return _version;
+	return d->content.symbology.toString();
 }
 
-Result& Result::setReaderOptions(const ReaderOptions& opts)
+int Barcode::sequenceSize() const
+{
+	return d->sai.count;
+}
+
+int Barcode::sequenceIndex() const
+{
+	return d->sai.index;
+}
+
+std::string Barcode::sequenceId() const
+{
+	return d->sai.id;
+}
+
+int Barcode::lineCount() const
+{
+	return d->lineCount;
+}
+
+Barcode& Barcode::setReaderOptions(const ReaderOptions& opts)
 {
 	if (opts.characterSet() != CharacterSet::Unknown)
-		_content.defaultCharset = opts.characterSet();
-	_readerOpts = opts;
+		d->content.defaultCharset = opts.characterSet();
+	d->defaultTextMode = opts.textMode();
 	return *this;
 }
 
-#ifdef ZXING_EXPERIMENTAL_API
-void Result::symbol(BitMatrix&& bits)
+ImageView Barcode::symbol() const
 {
-	bits.flipAll();
-	_symbol = std::make_shared<BitMatrix>(std::move(bits));
+	return !d->symbol.empty() ? ImageView{d->symbol.row(0).begin(), d->symbol.width(), d->symbol.height(), ImageFormat::Lum}
+							  : ImageView{};
 }
 
-ImageView Result::symbol() const
+#if defined(ZXING_USE_ZINT) && defined(ZXING_EXPERIMENTAL_API)
+zint_symbol* Barcode::zint() const
 {
-	return {_symbol->row(0).begin(), _symbol->width(), _symbol->height(), ImageFormat::Lum};
-}
-
-void Result::zint(unique_zint_symbol&& z)
-{
-	_zint = std::shared_ptr(std::move(z));
+	return d->zint.get();
 }
 #endif
 
-bool Result::operator==(const Result& o) const
+std::string Barcode::extra(std::string_view key) const
 {
-	// handle case where both are MatrixCodes first
-	if (!BarcodeFormats(BarcodeFormat::LinearCodes).testFlags(format() | o.format())) {
-		if (format() != o.format() || (bytes() != o.bytes() && isValid() && o.isValid()))
-			return false;
-
-		// check for equal position if both are valid with equal bytes or at least one is in error
-		return IsInside(Center(o.position()), position());
+	if (IsEqualIgnoreCase(key, "ALL")) {
+		if (format() == BarcodeFormat::None)
+			return {};
+		auto res = StrCat(
+			"{", JsonProp("Text", text(TextMode::Plain)), JsonProp("HRI", text(TextMode::HRI)),
+			JsonProp("TextECI", text(TextMode::ECI)), JsonProp("Bytes", text(TextMode::Hex)),
+			JsonProp("Identifier", symbologyIdentifier()), JsonProp("Format", Name(format())),
+			JsonProp("Symbology", Name(Symbology(format()))), JsonProp("ContentType", isValid() ? ToString(contentType()) : ""),
+			JsonProp("Position", ToString(position())), JsonProp("Rotation", rotation()), JsonProp("HasECI", hasECI()),
+			JsonProp("IsMirrored", isMirrored()), JsonProp("IsInverted", isInverted()), JsonProp("ReaderInit", readerInit()),
+			JsonProp("IsPartOfSequence", isPartOfSequence()), JsonProp("SequenceSize", sequenceSize(), -1),
+			JsonProp("SequenceIndex", sequenceIndex(), -1), JsonProp("SequenceId", sequenceId()),
+			JsonProp("IsLastInSequence", isLastInSequence()), d->extra, JsonProp("Error", ToString(error())));
+		res.back() = '}';
+		return res;
 	}
 
-	if (format() != o.format() || bytes() != o.bytes() || error() != o.error())
+	// clang-format off
+	if (IsEqualIgnoreCase(key, "TextPlain"))        return text(TextMode::Plain);
+	if (IsEqualIgnoreCase(key, "TextHRI"))          return text(TextMode::HRI);
+	if (IsEqualIgnoreCase(key, "TextECI"))          return text(TextMode::ECI);
+	if (IsEqualIgnoreCase(key, "TextEscaped"))      return text(TextMode::Escaped);
+	if (IsEqualIgnoreCase(key, "TextHex"))          return text(TextMode::Hex);
+	if (IsEqualIgnoreCase(key, "Format"))           return ToString(format());
+	if (IsEqualIgnoreCase(key, "ContentType"))      return ToString(contentType());
+	if (IsEqualIgnoreCase(key, "Position"))         return ToString(position());
+	if (IsEqualIgnoreCase(key, "Rotation"))         return std::to_string(rotation());
+	if (IsEqualIgnoreCase(key, "HasECI"))           return hasECI() ? "true" : "false";
+	if (IsEqualIgnoreCase(key, "Identifier"))       return symbologyIdentifier();
+	if (IsEqualIgnoreCase(key, "IsMirrored"))       return isMirrored() ? "true" : "false";
+	if (IsEqualIgnoreCase(key, "IsInverted"))       return isInverted() ? "true" : "false";
+	if (IsEqualIgnoreCase(key, "IsPartOfSequence")) return isPartOfSequence() ? "true" : "false";
+	if (IsEqualIgnoreCase(key, "IsLastInSequence")) return isLastInSequence() ? "true" : "false";
+	if (IsEqualIgnoreCase(key, "SequenceId"))       return sequenceId();
+	if (IsEqualIgnoreCase(key, "SequenceIndex"))    return std::to_string(sequenceIndex());
+	if (IsEqualIgnoreCase(key, "SequenceSize"))     return std::to_string(sequenceSize());
+	// clang-format on
+
+	return d->extra.empty() ? ""
+		   : key.empty()    ? StrCat("{", std::string_view(d->extra).substr(0, d->extra.size() - 1), "}") // remove trailing ','
+							: JsonGet<std::string>(d->extra, key).value_or(""); // make sure JsonUnescape() is called
+}
+
+bool Barcode::operator==(const Barcode& o) const
+{
+	return *d == *o.d;
+}
+
+bool BarcodeData::operator==(const BarcodeData& o) const
+{
+	if (format != o.format)
 		return false;
 
-	if (orientation() != o.orientation())
+	// handle MatrixCodes first
+	if (!(format & BarcodeFormat::AllLinear)) {
+		if (error != o.error || (isValid() && content.bytes != o.content.bytes))
+			return false;
+
+		// At this point both are valid with the same content or both are in error.
+		// Treat them as equal if their positions are about the same (center of one is inside the other).
+		return IsInside(Center(o.position), position);
+	}
+
+	if (content.bytes != o.content.bytes || error != o.error || rotation() != o.rotation())
 		return false;
 
-	if (lineCount() > 1 && o.lineCount() > 1)
-		return HaveIntersectingBoundingBoxes(o.position(), position());
+	if (lineCount > 1 && o.lineCount > 1)
+		return HaveIntersectingBoundingBoxes(o.position, position);
+
+	// Created linear barcodes have no line count. If only one is created they are not equal. TODO: debatable.
+	if (lineCount == 0 || o.lineCount == 0)
+		return lineCount == 0 && o.lineCount == 0;
 
 	// the following code is only meant for this or other lineCount == 1
-	assert(lineCount() == 1 || o.lineCount() == 1);
+	assert(lineCount == 1 || o.lineCount == 1);
 
 	// sl == single line, ml = multi line
-	const auto& sl = lineCount() == 1 ? *this : o;
-	const auto& ml = lineCount() == 1 ? o : *this;
+	const auto& sl = lineCount == 1 ? *this : o;
+	const auto& ml = lineCount == 1 ? o : *this;
 
 	// If one line is less than half the length of the other away from the
 	// latter, we consider it to belong to the same symbol.
 	// Additionally, both need to have roughly the same length (see #367).
-	auto dTop = maxAbsComponent(ml.position().topLeft() - sl.position().topLeft());
-	auto dBot = maxAbsComponent(ml.position().bottomLeft() - sl.position().topLeft());
-	auto slLength = maxAbsComponent(sl.position().topLeft() - sl.position().bottomRight());
-	bool isHorizontal = sl.position().topLeft().y == sl.position().bottomRight().y;
-	// Measure the multi line length in the same direction as the single line one (not diagonaly)
+	auto dTop = maxAbsComponent(ml.position.topLeft() - sl.position.topLeft());
+	auto dBot = maxAbsComponent(ml.position.bottomLeft() - sl.position.topLeft());
+	auto slLength = maxAbsComponent(sl.position.topLeft() - sl.position.bottomRight());
+	bool isHorizontal = sl.position.topLeft().y == sl.position.bottomRight().y;
+	// Measure the multi line length in the same direction as the single line one (not diagonally)
 	// to make sure overly tall symbols don't get segmented (see #769).
-	auto mlLength = isHorizontal ? std::abs(ml.position().topLeft().x - ml.position().bottomRight().x)
-								 : std::abs(ml.position().topLeft().y - ml.position().bottomRight().y);
+	auto mlLength = isHorizontal ? std::abs(ml.position.topLeft().x - ml.position.bottomRight().x)
+								 : std::abs(ml.position.topLeft().y - ml.position.bottomRight().y);
 
 	return std::min(dTop, dBot) < slLength / 2 && std::abs(slLength - mlLength) < slLength / 5;
 }
@@ -212,17 +253,21 @@ Barcode MergeStructuredAppendSequence(const Barcodes& barcodes)
 	std::list<Barcode> allBarcodes(barcodes.begin(), barcodes.end());
 	allBarcodes.sort([](const Barcode& r1, const Barcode& r2) { return r1.sequenceIndex() < r2.sequenceIndex(); });
 
-	Barcode res = allBarcodes.front();
-	for (auto i = std::next(allBarcodes.begin()); i != allBarcodes.end(); ++i)
-		res._content.append(i->_content);
+	const BarcodeData* bd = allBarcodes.front().d.get();
+	Barcode res(BarcodeData{.format = bd->format, .sai = bd->sai});
+	res.d->sai.index = -1; // mark as merged sequence
+	res.d->content.symbology = bd->content.symbology;
+	for (const auto& barcode : allBarcodes)
+		res.d->content.append(barcode.d->content);
 
-	res._position = {};
-	res._sai.index = -1;
-
-	if (allBarcodes.back().sequenceSize() != Size(allBarcodes) ||
-		!std::all_of(allBarcodes.begin(), allBarcodes.end(),
-					 [&](Barcode& it) { return it.sequenceId() == allBarcodes.front().sequenceId(); }))
-		res._error = FormatError("sequenceIDs not matching during structured append sequence merging");
+	if (allBarcodes.back().sequenceSize() != Size(allBarcodes))
+		res.d->error = FormatError("Incomplete sequence during structured append sequence merging");
+	else if (!std::all_of(allBarcodes.begin(), allBarcodes.end(),
+						  [&](Barcode& it) { return it.format() == allBarcodes.front().format(); }))
+		res.d->error = FormatError("Format not matching during structured append sequence merging");
+	else if (!std::all_of(allBarcodes.begin(), allBarcodes.end(),
+						  [&](Barcode& it) { return it.sequenceId() == allBarcodes.front().sequenceId(); }))
+		res.d->error = FormatError("SequenceIDs not matching during structured append sequence merging");
 
 	return res;
 }
@@ -232,7 +277,7 @@ Barcodes MergeStructuredAppendSequences(const Barcodes& barcodes)
 	std::map<std::string, Barcodes> sas;
 	for (auto& barcode : barcodes) {
 		if (barcode.isPartOfSequence())
-			sas[barcode.sequenceId()].push_back(barcode);
+			sas[StrCat(EnumName(barcode.format()), barcode.sequenceId())].push_back(barcode);
 	}
 
 	Barcodes res;

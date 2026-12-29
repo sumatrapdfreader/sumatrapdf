@@ -6,25 +6,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "PDFReader.h"
-#include "PDFDetector.h"
-#include "PDFScanningDecoder.h"
-#include "PDFCodewordDecoder.h"
-#include "PDFDecoderResultExtra.h"
-#include "ReaderOptions.h"
-#include "DecoderResult.h"
-#include "DetectorResult.h"
-#include "Barcode.h"
 
-#include "BitMatrixCursor.h"
+#include "BarcodeData.h"
 #include "BinaryBitmap.h"
 #include "BitArray.h"
+#include "BitMatrixCursor.h"
+#include "DecoderResult.h"
+#include "DetectorResult.h"
+#include "Log.h"
+#include "PDFCodewordDecoder.h"
+#include "PDFCustomData.h"
+#include "PDFDetector.h"
+#include "PDFScanningDecoder.h"
 #include "Pattern.h"
+#include "ReaderOptions.h"
 
-#include <vector>
-#include <cstdlib>
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #ifdef PRINT_DEBUG
 #include "BitMatrixIO.h"
@@ -65,9 +66,9 @@ static int GetMaxCodewordWidth(const std::array<Nullable<ResultPoint>, 8>& p)
 					std::max(GetMaxWidth(p[1], p[5]), GetMaxWidth(p[7], p[3]) * CodewordDecoder::MODULES_IN_CODEWORD / MODULES_IN_STOP_PATTERN));
 }
 
-static Barcodes DoDecode(const BinaryBitmap& image, bool multiple, bool tryRotate, bool returnErrors)
+static BarcodesData DoDecode(const BinaryBitmap& image, int maxSymbols, bool tryRotate, bool returnErrors)
 {
-	Detector::Result detectorResult = Detector::Detect(image, multiple, tryRotate);
+	Detector::Result detectorResult = Detector::Detect(image, maxSymbols != 1, tryRotate);
 	if (detectorResult.points.empty())
 		return {};
 
@@ -80,26 +81,37 @@ static Barcodes DoDecode(const BinaryBitmap& image, bool multiple, bool tryRotat
 		return p;
 	};
 
-	Barcodes res;
+	BarcodesData res;
 	for (const auto& points : detectorResult.points) {
 		DecoderResult decoderResult =
 			ScanningDecoder::Decode(*detectorResult.bits, points[4], points[5], points[6], points[7],
 									GetMinCodewordWidth(points), GetMaxCodewordWidth(points));
 		if (decoderResult.isValid(returnErrors)) {
+			auto customData = std::static_pointer_cast<PDF417CustomData>(decoderResult.customData());
 			auto point = [&](int i) {
-				auto meta = dynamic_cast<DecoderResultExtra*>(decoderResult.extra().get());
-				if (points[i].hasValue() || i < 2 || !meta)
+				if (points[i].hasValue() || i < 2)
 					return rotate(PointI(points[i].value()));
-				else {
-					auto p = rotate(PointI(points[i - 2].value()) + PointI(meta->approxSymbolWidth, 0));
-					p.x = std::clamp(p.x, 0, image.width() - 1);
-					p.y = std::clamp(p.y, 0, image.height() - 1);
-					return p;
-				}
+				if (!customData)
+					return points[i + 2].hasValue() ? rotate(PointI(points[i + 2].value())) : rotate(PointI{});
+
+				auto p = rotate(PointI(points[i - 2].value()) + PointI(customData->approxSymbolWidth, 0));
+				p.x = std::clamp(p.x, 0, image.width() - 1);
+				p.y = std::clamp(p.y, 0, image.height() - 1);
+				return p;
 			};
-			res.emplace_back(std::move(decoderResult), DetectorResult{{}, {point(0), point(2), point(3), point(1)}},
-							 BarcodeFormat::PDF417);
-			if (!multiple)
+			if (customData) // might be nullptr if e.g. in case of a FormatError
+				decoderResult
+					.addExtra("Sender", customData->sender)
+					.addExtra("Addressee", customData->addressee)
+					.addExtra("FileId", customData->fileId)
+					.addExtra("FileName", customData->fileName)
+					.addExtra("FileSize", customData->fileSize, int64_t(-1))
+					.addExtra("Timestamp", customData->timestamp, int64_t(-1))
+					.addExtra("Checksum", customData->checksum, -1)
+				;
+			res.emplace_back(MatrixBarcode(std::move(decoderResult), DetectorResult{{}, {point(0), point(2), point(3), point(1)}},
+										   BarcodeFormat::PDF417));
+			if (maxSymbols > 0 && Size(res) >= maxSymbols)
 				return res;
 		}
 	}
@@ -161,10 +173,6 @@ static int Row(CodeWord rowIndicator)
 
 constexpr FixedPattern<8, 17> START_PATTERN = { 8, 1, 1, 1, 1, 1, 1, 3 };
 
-#ifndef PRINT_DEBUG
-#define printf(...){}
-#endif
-
 template<typename POINT>
 SymbolInfo ReadSymbolInfo(BitMatrixCursor<POINT> topCur, POINT rowSkip, int colWidth, int width, int height)
 {
@@ -180,10 +188,7 @@ SymbolInfo ReadSymbolInfo(BitMatrixCursor<POINT> topCur, POINT rowSkip, int colW
 		if (!IsPattern(cur.template readPatternFromBlack<Pattern417>(1, colWidth + 2), START_PATTERN))
 			break;
 		auto cw = ReadCodeWord(cur);
-#ifdef PRINT_DEBUG
-		printf("%3dx%3d:%2d: %4d.%d \n", int(cur.p.x), int(cur.p.y), Row(cw), cw.code, cw.cluster);
-		fflush(stdout);
-#endif
+		log_l("%3dx%3d:%2d: %4d.%d ", int(cur.p.x), int(cur.p.y), Row(cw), cw.code, cw.cluster);
 		if (!cw)
 			continue;
 		if (res.firstRow == -1)
@@ -227,9 +232,9 @@ SymbolInfo DetectSymbol(BitMatrixCursor<POINT> topCur, int width, int height)
 template<typename POINT>
 std::vector<int> ReadCodeWords(BitMatrixCursor<POINT> topCur, SymbolInfo info)
 {
-	printf("rows: %d, cols: %d, rowHeight: %.1f, colWidth: %d, firstRow: %d, lastRow: %d, ecLevel: %d\n", info.nRows,
-		   info.nCols, info.rowHeight, info.colWidth, info.firstRow, info.lastRow, info.ecLevel);
-	auto print = [](CodeWord c [[maybe_unused]]) { printf("%4d.%d ", c.code, c.cluster); };
+	log_l("rows: %d, cols: %d, rowHeight: %.1f, colWidth: %d, firstRow: %d, lastRow: %d, ecLevel: %d", info.nRows, info.nCols,
+		  info.rowHeight, info.colWidth, info.firstRow, info.lastRow, info.ecLevel);
+	auto print = [](CodeWord c, const char* tail = "") { log_t("%4d.%d%s", c.code, c.cluster, tail); };
 
 	auto rowSkip = topCur.right();
 	if (info.firstRow > info.lastRow) {
@@ -240,14 +245,14 @@ std::vector<int> ReadCodeWords(BitMatrixCursor<POINT> topCur, SymbolInfo info)
 
 	int maxColWidth = info.colWidth * 3 / 2;
 	std::vector<int> codeWords(info.nRows * info.nCols, -1);
-	for (int row = info.firstRow; row < std::min(info.nRows, info.lastRow + 1); ++row) {
+	for (int row = std::max(0, info.firstRow); row < std::min(info.nRows, info.lastRow + 1); ++row) {
 		int cluster = (row % 3) * 3;
 		auto cur = topCur.movedBy(int((row - info.firstRow + 0.5f) * info.rowHeight) * rowSkip);
 		// skip start pattern
 		cur.stepToEdge(8 + cur.isWhite(), maxColWidth);
 		// read off left row indicator column
 		auto cw [[maybe_unused]] = ReadCodeWord(cur, cluster);
-		printf("%3dx%3d:%2d: ", int(cur.p.x), int(cur.p.y), Row(cw));
+		log_t("%3dx%3d:%2d: ", int(cur.p.x), int(cur.p.y), Row(cw));
 		print(cw);
 
 		for (int col = 0; col < info.nCols && cur.isIn(); ++col) {
@@ -256,17 +261,13 @@ std::vector<int> ReadCodeWords(BitMatrixCursor<POINT> topCur, SymbolInfo info)
 			print(cw);
 		}
 
-#ifdef PRINT_DEBUG
-		print(ReadCodeWord(cur));
-		printf("\n");
-		fflush(stdout);
-#endif
+		print(ReadCodeWord(cur), "\n");
 	}
 
 	return codeWords;
 }
 
-static Barcode DecodePure(const BinaryBitmap& image_)
+static BarcodeData DecodePure(const BinaryBitmap& image_)
 {
 	auto pimage = image_.getBitMatrix();
 	if (!pimage)
@@ -280,12 +281,11 @@ static Barcode DecodePure(const BinaryBitmap& image_)
 	int left, top, width, height;
 	if (!image.findBoundingBox(left, top, width, height, 9) || (width < 3 * 17 && height < 3 * 17))
 		return {};
-	int right  = left + width - 1;
-	int bottom = top + height - 1;
 
 	// counter intuitively, using a floating point cursor is about twice as fast an integer one (on an AVX architecture)
 	BitMatrixCursorF cur(image, centered(PointI{left, top}), PointF{1, 0});
 	SymbolInfo info;
+	auto position = Rectangle<PointI>(left, top, width, height);
 
 	// try all 4 orientations
 	for (int a = 0; a < 4; ++a) {
@@ -295,6 +295,7 @@ static Barcode DecodePure(const BinaryBitmap& image_)
 		cur.step(width - 1);
 		cur.turnRight();
 		std::swap(width, height);
+		position = RotatedCorners(position);
 	}
 
 	if (!info)
@@ -304,26 +305,20 @@ static Barcode DecodePure(const BinaryBitmap& image_)
 
 	auto res = DecodeCodewords(codeWords, NumECCodeWords(info.ecLevel));
 
-	return Barcode(std::move(res), {{}, {{left, top}, {right, top}, {right, bottom}, {left, bottom}}}, BarcodeFormat::PDF417);
+	return MatrixBarcode(std::move(res), {{}, std::move(position)}, BarcodeFormat::PDF417);
 }
 
-Barcode
-Reader::decode(const BinaryBitmap& image) const
+BarcodesData Reader::read(const BinaryBitmap& image, int maxSymbols) const
 {
 	if (_opts.isPure()) {
 		auto res = DecodePure(image);
-		if (res.error() != Error::Checksum)
-			return res;
+		if (res.error != Error::Checksum)
+			return ToVector(std::move(res));
 		// This falls through and tries the non-pure code path if we have a checksum error. This approach is
 		// currently the best option to deal with 'aliased' input like e.g. 03-aliased.png
 	}
 
-	return FirstOrDefault(DoDecode(image, false, _opts.tryRotate(), _opts.returnErrors()));
-}
-
-Barcodes Reader::decode(const BinaryBitmap& image, [[maybe_unused]] int maxSymbols) const
-{
-	return DoDecode(image, true, _opts.tryRotate(), _opts.returnErrors());
+	return DoDecode(image, maxSymbols, _opts.tryRotate(), _opts.returnErrors());
 }
 
 } // Pdf417

@@ -6,14 +6,16 @@
 
 #include "DMDecoder.h"
 
+#include "Barcode.h"
 #include "BitMatrix.h"
 #include "BitSource.h"
+#include "ByteArray.h"
 #include "DMBitLayout.h"
 #include "DMDataBlock.h"
 #include "DMVersion.h"
 #include "DecoderResult.h"
-#include "GenericGF.h"
-#include "ReedSolomonDecoder.h"
+#include "Log.h"
+#include "ReedSolomon.h"
 #include "ZXAlgorithms.h"
 #include "ZXTestSupport.h"
 
@@ -41,22 +43,22 @@ namespace DecodedBitStreamParser {
 * See ISO 16022:2006, Annex C Table C.1
 * The C40 Basic Character Set (*'s used for placeholders for the shift values)
 */
-static const char C40_BASIC_SET_CHARS[] = {
+static constexpr std::array C40_BASIC_SET_CHARS = {
 	'*', '*', '*', ' ', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 	'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
 	'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'
 };
 
-static const char C40_SHIFT2_SET_CHARS[] = {
+static constexpr std::array C40_SHIFT2_SET_CHARS = {
 	'!', '"', '#', '$', '%', '&', '\'', '(', ')', '*',  '+', ',', '-', '.',
-	'/', ':', ';', '<', '=', '>', '?',  '@', '[', '\\', ']', '^', '_', 29 // FNC1->29
+	'/', ':', ';', '<', '=', '>', '?',  '@', '[', '\\', ']', '^', '_', (char)29 // FNC1->29
 };
 
 /**
 * See ISO 16022:2006, Annex C Table C.2
 * The Text Basic Character Set (*'s used for placeholders for the shift values)
 */
-static const char TEXT_BASIC_SET_CHARS[] = {
+static constexpr std::array TEXT_BASIC_SET_CHARS = {
 	'*', '*', '*', ' ', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 	'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n',
 	'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'
@@ -65,9 +67,9 @@ static const char TEXT_BASIC_SET_CHARS[] = {
 // Shift 2 for Text is the same encoding as C40
 #define TEXT_SHIFT2_SET_CHARS C40_SHIFT2_SET_CHARS
 
-static const char TEXT_SHIFT3_SET_CHARS[] = {
+static constexpr std::array TEXT_SHIFT3_SET_CHARS = {
 	'`', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-	'O',  'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '{', '|', '}', '~', 127
+	'O',  'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '{', '|', '}', '~', (char)127
 };
 
 struct Shift128
@@ -82,16 +84,28 @@ struct Shift128
 static ECI ParseECIValue(BitSource& bits)
 {
 	int firstByte = bits.readBits(8);
+	if (firstByte == 0 || firstByte > 207)
+		return ECI::Unknown;
+
 	if (firstByte <= 127)
 		return ECI(firstByte - 1);
 
 	int secondByte = bits.readBits(8);
+	if (secondByte == 0 || secondByte >= 255)
+		return ECI::Unknown;
+
 	if (firstByte <= 191)
 		return ECI((firstByte - 128) * 254 + 127 + secondByte - 1);
 
 	int thirdByte = bits.readBits(8);
+	if (thirdByte == 0 || thirdByte >= 255)
+		return ECI::Unknown;
 
-	return ECI((firstByte - 192) * 64516 + 16383 + (secondByte - 1) * 254 + thirdByte - 1);
+	int eci = (firstByte - 192) * 64516 + 16383 + (secondByte - 1) * 254 + thirdByte - 1;
+	if (eci > 999999)
+		return ECI::Unknown;
+
+	return ECI(eci);
 }
 
 /**
@@ -146,8 +160,8 @@ static void DecodeC40OrTextSegment(BitSource& bits, Content& result, Mode mode)
 	Shift128 upperShift;
 	int shift = 0;
 
-	const char* BASIC_SET_CHARS = mode == Mode::C40 ? C40_BASIC_SET_CHARS : TEXT_BASIC_SET_CHARS;
-	const char* SHIFT_SET_CHARS = mode == Mode::C40 ? C40_SHIFT2_SET_CHARS : TEXT_SHIFT2_SET_CHARS;
+	auto& BASIC_SET_CHARS = mode == Mode::C40 ? C40_BASIC_SET_CHARS : TEXT_BASIC_SET_CHARS;
+	auto& SHIFT_SET_CHARS = mode == Mode::C40 ? C40_SHIFT2_SET_CHARS : TEXT_SHIFT2_SET_CHARS;
 
 	while (auto triple = DecodeNextTriple(bits)) {
 		for (int cValue : *triple) {
@@ -155,19 +169,19 @@ static void DecodeC40OrTextSegment(BitSource& bits, Content& result, Mode mode)
 			case 0:
 				if (cValue < 3)
 					shift = cValue + 1;
-				else if (cValue < 40) // Size(BASIC_SET_CHARS)
+				else if (cValue < Size(BASIC_SET_CHARS))
 					result.push_back(upperShift(BASIC_SET_CHARS[cValue]));
 				else
-					throw FormatError("invalid value in C40 or Text segment");
+					throw FormatError("Invalid value in C40 or Text segment");
 				break;
 			case 1: result.push_back(upperShift(cValue)); break;
 			case 2:
-				if (cValue < 28) // Size(SHIFT_SET_CHARS))
+				if (cValue < Size(SHIFT_SET_CHARS))
 					result.push_back(upperShift(SHIFT_SET_CHARS[cValue]));
 				else if (cValue == 30) // Upper Shift
 					upperShift.set = true;
 				else
-					throw FormatError("invalid value in C40 or Text segment");
+					throw FormatError("Invalid value in C40 or Text segment");
 				break;
 			case 3:
 				if (mode == Mode::C40)
@@ -175,9 +189,9 @@ static void DecodeC40OrTextSegment(BitSource& bits, Content& result, Mode mode)
 				else if (cValue < Size(TEXT_SHIFT3_SET_CHARS))
 					result.push_back(upperShift(TEXT_SHIFT3_SET_CHARS[cValue]));
 				else
-					throw FormatError("invalid value in C40 or Text segment");
+					throw FormatError("Invalid value in C40 or Text segment");
 				break;
-			default: throw FormatError("invalid value in C40 or Text segment"); ;
+			default: throw FormatError("Invalid value in C40 or Text segment"); ;
 			}
 		}
 	}
@@ -193,7 +207,7 @@ static void DecodeAnsiX12Segment(BitSource& bits, Content& result)
 			// X12 segment terminator <CR>, separator *, sub-element separator >, space
 			static const char segChars[4] = {'\r', '*', '>', ' '};
 			if (cValue < 0)
-				throw FormatError("invalid value in AnsiX12 segment");
+				throw FormatError("Invalid value in AnsiX12 segment");
 			else if (cValue < 4)
 				result.push_back(segChars[cValue]);
 			else if (cValue < 14) // 0 - 9
@@ -201,7 +215,7 @@ static void DecodeAnsiX12Segment(BitSource& bits, Content& result)
 			else if (cValue < 40) // A - Z
 				result.push_back((char)(cValue + 51));
 			else
-				throw FormatError("invalid value in AnsiX12 segment");
+				throw FormatError("Invalid value in AnsiX12 segment");
 		}
 	}
 }
@@ -259,13 +273,13 @@ static void DecodeBase256Segment(BitSource& bits, Content& result)
 
 	// We're seeing NegativeArraySizeException errors from users.
 	if (count < 0)
-		throw FormatError("invalid count in Base256 segment");
+		throw FormatError("Invalid count in Base256 segment");
 
 	result.reserve(count);
 	for (int i = 0; i < count; i++) {
 		// readBits(8) may fail, have seen this particular error in the wild, such as at
 		// http://www.bcgen.com/demo/IDAutomationStreamingDataMatrix.aspx?MODE=3&D=Fred&PFMT=3&PT=F&X=0.3&O=0&LM=0.2
-		result += narrow_cast<uint8_t>(Unrandomize255State(bits.readBits(8), codewordPosition++));
+		result.push_back(Unrandomize255State(bits.readBits(8), codewordPosition++));
 	}
 }
 
@@ -296,7 +310,7 @@ DecoderResult Decode(ByteArray&& bytes, const bool isDMRE)
 		while (!done && bits.available() >= 8) {
 			int oneByte = bits.readBits(8);
 			switch (oneByte) {
-			case 0: setError(FormatError("invalid 0 code word")); break;
+			case 0: setError(FormatError("Invalid 0 codeword")); break;
 			case 129: done = true; break; // Pad -> we are done, ignore the rest of the bits
 			case 230: DecodeC40OrTextSegment(bits, result, Mode::C40); break;
 			case 231: DecodeBase256Segment(bits, result); break;
@@ -306,20 +320,24 @@ DecoderResult Decode(ByteArray&& bytes, const bool isDMRE)
 				// and a shift)
 				if (bits.byteOffset() == firstFNC1Position)
 					result.symbology.modifier = '2'; // GS1
-				else if (bits.byteOffset() == firstFNC1Position + 1)
-					result.symbology.modifier = '3'; // AIM, note no AIM Application Indicator format defined, ISO 16022:2006 11.2
+				// 2nd position AIM, note no AIM Application Indicator format defined in ISO/IEC 16022:2006 11.2
+				// however FNC1-originator Code 128 restricts ids to A-Z, a-z, 00-99 so enforcing that here
+				else if (bits.byteOffset() == firstFNC1Position + 1
+							&& ((Size(result.bytes) == 1 && IsAlpha(result.bytes[0]))
+								|| (Size(result.bytes) == 2 && IsDigit(result.bytes[0]) && IsDigit(result.bytes[1]))))
+					result.symbology.modifier = '3';
 				else
 					result.push_back((char)29); // translate as ASCII 29 <GS>
 				break;
 			case 233: // Structured Append
 				if (!firstCodeword) // Must be first ISO 16022:2006 5.6.1
-					setError(FormatError("structured append tag must be first code word"));
+					setError(FormatError("Structured append tag must be first codeword"));
 				ParseStructuredAppend(bits, sai);
 				firstFNC1Position = 5;
 				break;
 			case 234: // Reader Programming
 				if (!firstCodeword) // Must be first ISO 16022:2006 5.2.4.9
-					setError(FormatError("reader programming tag must be first code word"));
+					setError(FormatError("Reader programming tag must be first codeword"));
 				readerInit = true;
 				break;
 			case 235: upperShift.set = true; break; // Upper Shift (shift to Extended ASCII)
@@ -334,17 +352,22 @@ DecoderResult Decode(ByteArray&& bytes, const bool isDMRE)
 			case 238: DecodeAnsiX12Segment(bits, result); break;
 			case 239: DecodeC40OrTextSegment(bits, result, Mode::TEXT); break;
 			case 240: DecodeEdifactSegment(bits, result); break;
-			case 241: result.switchEncoding(ParseECIValue(bits)); break;
+			case 241:
+				if (auto eci = ParseECIValue(bits); eci != ECI::Unknown)
+					result.switchEncoding(eci);
+				else
+					setError(FormatError("Invalid ECI number"));
+				break;
 			default:
 				if (oneByte <= 128) { // ASCII data (ASCII value + 1)
 					result.push_back(upperShift(oneByte) - 1);
 				} else if (oneByte <= 229) { // 2-digit data 00-99 (Numeric Value + 130)
 					result.append(ToString(oneByte - 130, 2));
 				} else if (oneByte >= 242) { // Not to be used in ASCII encodation
-					// work around encoders that use unlatch to ASCII as last code word (ask upstream)
+					// work around encoders that use unlatch to ASCII as last codeword (ask upstream)
 					if (oneByte == 254 && bits.available() == 0)
 						break;
-					setError(FormatError("invalid code word"));
+					setError(FormatError("Invalid codeword"));
 					break;
 				}
 			}
@@ -352,6 +375,8 @@ DecoderResult Decode(ByteArray&& bytes, const bool isDMRE)
 		}
 	} catch (Error e) {
 		setError(std::move(e));
+	} catch (std::out_of_range&) { // see BitSource::readBits
+		error = FormatError("Truncated bit stream");
 	}
 
 	result.append(resultTrailer);
@@ -366,30 +391,6 @@ DecoderResult Decode(ByteArray&& bytes, const bool isDMRE)
 
 } // namespace DecodedBitStreamParser
 
-/**
-* <p>Given data and error-correction codewords received, possibly corrupted by errors, attempts to
-* correct the errors in-place using Reed-Solomon error correction.</p>
-*
-* @param codewordBytes data and error correction codewords
-* @param numDataCodewords number of codewords that are data bytes
-* @return false if error correction fails
-*/
-static bool
-CorrectErrors(ByteArray& codewordBytes, int numDataCodewords)
-{
-	// First read into an array of ints
-	std::vector<int> codewordsInts(codewordBytes.begin(), codewordBytes.end());
-	int numECCodewords = Size(codewordBytes) - numDataCodewords;
-
-	if (!ReedSolomonDecode(GenericGF::DataMatrixField256(), codewordsInts, numECCodewords))
-		return false;
-
-	// Copy back into array of bytes -- only need to worry about the bytes that were data
-	// We don't care about errors in the error-correction codewords
-	std::copy_n(codewordsInts.begin(), numDataCodewords, codewordBytes.begin());
-
-	return true;
-}
 
 static DecoderResult DoDecode(const BitMatrix& bits)
 {
@@ -401,7 +402,7 @@ static DecoderResult DoDecode(const BitMatrix& bits)
 	// Read codewords
 	ByteArray codewords = CodewordsFromBitMatrix(bits, *version);
 	if (codewords.empty())
-		return FormatError("Invalid number of code words");
+		return FormatError("Invalid number of codewords");
 
 	bool fix259 = false; // see https://github.com/zxing-cpp/zxing-cpp/issues/259
 retry:
@@ -409,6 +410,7 @@ retry:
 	std::vector<DataBlock> dataBlocks = GetDataBlocks(codewords, *version, fix259);
 	if (dataBlocks.empty())
 		return FormatError("Invalid number of data blocks");
+	double uec = 1.0;
 
 	// Count total number of data bytes
 	ByteArray resultBytes(TransformReduce(dataBlocks, 0, [](const auto& db) { return db.numDataCodewords; }));
@@ -417,27 +419,30 @@ retry:
 	const int dataBlocksCount = Size(dataBlocks);
 	for (int j = 0; j < dataBlocksCount; j++) {
 		auto& [numDataCodewords, codewords] = dataBlocks[j];
-		if (!CorrectErrors(codewords, numDataCodewords)) {
+		auto blockUEC = ReedSolomonDecode(RSField::DataMatrix, codewords, Size(codewords) - numDataCodewords);
+		if (!blockUEC) {
 			if(version->versionNumber == 24 && !fix259) {
 				fix259 = true;
 				goto retry;
 			}
 			return ChecksumError();
 		}
+		uec = std::min(uec, *blockUEC);
 
 		for (int i = 0; i < numDataCodewords; i++) {
 			// De-interlace data blocks.
 			resultBytes[i * dataBlocksCount + j] = codewords[i];
 		}
 	}
-#ifdef PRINT_DEBUG
+
 	if (fix259)
-		printf("-> needed retry with fix259 for 144x144 symbol\n");
-#endif
+		log_l("-> needed retry with fix259 for 144x144 symbol");
 
 	// Decode the contents of that stream of bytes
 	return DecodedBitStreamParser::Decode(std::move(resultBytes), version->isDMRE())
-		.setVersionNumber(version->versionNumber);
+		.setVersionNumber(version->versionNumber)
+		.addExtra(BarcodeExtra::UEC, uec, -1.0)
+		.addExtra(BarcodeExtra::Version, std::to_string(version->symbolHeight) + 'x' + std::to_string(version->symbolWidth));
 }
 
 static BitMatrix FlippedL(const BitMatrix& bits)

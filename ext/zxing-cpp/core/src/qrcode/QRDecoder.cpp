@@ -6,17 +6,18 @@
 
 #include "QRDecoder.h"
 
+#include "Barcode.h"
 #include "BitMatrix.h"
 #include "BitSource.h"
+#include "ByteArray.h"
 #include "CharacterSet.h"
 #include "DecoderResult.h"
-#include "GenericGF.h"
 #include "QRBitMatrixParser.h"
 #include "QRCodecMode.h"
 #include "QRDataBlock.h"
 #include "QRFormatInformation.h"
 #include "QRVersion.h"
-#include "ReedSolomonDecoder.h"
+#include "ReedSolomon.h"
 #include "StructuredAppend.h"
 #include "ZXAlgorithms.h"
 #include "ZXTestSupport.h"
@@ -27,30 +28,6 @@
 #include <vector>
 
 namespace ZXing::QRCode {
-
-/**
-* <p>Given data and error-correction codewords received, possibly corrupted by errors, attempts to
-* correct the errors in-place using Reed-Solomon error correction.</p>
-*
-* @param codewordBytes data and error correction codewords
-* @param numDataCodewords number of codewords that are data bytes
-* @return false if error correction fails
-*/
-static bool CorrectErrors(ByteArray& codewordBytes, int numDataCodewords)
-{
-	// First read into an array of ints
-	std::vector<int> codewordsInts(codewordBytes.begin(), codewordBytes.end());
-
-	int numECCodewords = Size(codewordBytes) - numDataCodewords;
-	if (!ReedSolomonDecode(GenericGF::QRCodeField256(), codewordsInts, numECCodewords))
-		return false;
-
-	// Copy back into array of bytes -- only need to worry about the bytes that were data
-	// We don't care about errors in the error-correction codewords
-	std::copy_n(codewordsInts.begin(), numDataCodewords, codewordBytes.begin());
-	return true;
-}
-
 
 /**
 * See specification GBT 18284-2000
@@ -65,16 +42,13 @@ static void DecodeHanziSegment(BitSource& bits, int count, Content& result)
 	while (count > 0) {
 		// Each 13 bits encodes a 2-byte character
 		int twoBytes = bits.readBits(13);
-		int assembledTwoBytes = ((twoBytes / 0x060) << 8) | (twoBytes % 0x060);
-		if (assembledTwoBytes < 0x00A00) {
-			// In the 0xA1A1 to 0xAAFE range
-			assembledTwoBytes += 0x0A1A1;
-		} else {
-			// In the 0xB0A1 to 0xFAFE range
-			assembledTwoBytes += 0x0A6A1;
-		}
-		result += narrow_cast<uint8_t>((assembledTwoBytes >> 8) & 0xFF);
-		result += narrow_cast<uint8_t>(assembledTwoBytes & 0xFF);
+		int high = twoBytes / 0x060;
+		int low = twoBytes % 0x060;
+		// GB 2312 ranges: 0xA1A1..0xAAFE and 0xB0A1..0xFAFE
+		if (high > 0x54 || low > 0x5D)
+			throw FormatError("Invalid HANZI codeword");
+		result.push_back(high + (high < 0x0A ? 0xA1 : 0xA6));
+		result.push_back(low + 0xA1);
 		count--;
 	}
 }
@@ -89,16 +63,14 @@ static void DecodeKanjiSegment(BitSource& bits, int count, Content& result)
 	while (count > 0) {
 		// Each 13 bits encodes a 2-byte character
 		int twoBytes = bits.readBits(13);
-		int assembledTwoBytes = ((twoBytes / 0x0C0) << 8) | (twoBytes % 0x0C0);
-		if (assembledTwoBytes < 0x01F00) {
-			// In the 0x8140 to 0x9FFC range
-			assembledTwoBytes += 0x08140;
-		} else {
-			// In the 0xE040 to 0xEBBF range
-			assembledTwoBytes += 0x0C140;
-		}
-		result += narrow_cast<uint8_t>(assembledTwoBytes >> 8);
-		result += narrow_cast<uint8_t>(assembledTwoBytes);
+		int high = twoBytes / 0x0C0;
+		int low = twoBytes % 0x0C0;
+		int lowByte = low + 0x40;
+		// Shift_JIS trail bytes are 0x40..0x7E and 0x80..0xFC
+		if (lowByte == 0x7F || lowByte > 0xFC)
+			throw FormatError("Invalid KANJI trail byte");
+		result.push_back(high + (high < 0x1F ? 0x81 : 0xC1));
+		result.push_back(lowByte);
 		count--;
 	}
 }
@@ -109,7 +81,7 @@ static void DecodeByteSegment(BitSource& bits, int count, Content& result)
 	result.reserve(count);
 
 	for (int i = 0; i < count; i++)
-		result += narrow_cast<uint8_t>(bits.readBits(8));
+		result.push_back(bits.readBits(8));
 }
 
 static char ToAlphaNumericChar(int value)
@@ -117,17 +89,14 @@ static char ToAlphaNumericChar(int value)
 	/**
 	* See ISO 18004:2006, 6.4.4 Table 5
 	*/
-	static const char ALPHANUMERIC_CHARS[] = {
+	constexpr std::array ALPHANUMERIC_CHARS = {
 		'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B',
 		'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
 		'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
 		' ', '$', '%', '*', '+', '-', '.', '/', ':'
 	};
 
-	if (value < 0 || value >= Size(ALPHANUMERIC_CHARS))
-		throw std::out_of_range("ToAlphaNumericChar: out of range");
-
-	return ALPHANUMERIC_CHARS[value];
+	return ALPHANUMERIC_CHARS.at(value);
 }
 
 static void DecodeAlphanumericSegment(BitSource& bits, int count, Content& result)
@@ -161,7 +130,7 @@ static void DecodeAlphanumericSegment(BitSource& bits, int count, Content& resul
 	}
 
 	result.switchEncoding(CharacterSet::ISO8859_1);
-	result += buffer;
+	result.append(buffer);
 }
 
 static void DecodeNumericSegment(BitSource& bits, int count, Content& result)
@@ -185,16 +154,18 @@ static ECI ParseECIValue(BitSource& bits)
 		return ECI(firstByte & 0x7F);
 	}
 	if ((firstByte & 0xC0) == 0x80) {
-		// two bytes
+		// two bytes (128..16383)
 		int secondByte = bits.readBits(8);
-		return ECI(((firstByte & 0x3F) << 8) | secondByte);
+		int value = ((firstByte & 0x3F) << 8) | secondByte;
+		return value >= 128 ? ECI(value) : ECI::Unknown;
 	}
 	if ((firstByte & 0xE0) == 0xC0) {
-		// three bytes
+		// three bytes (16384..999999)
 		int secondThirdBytes = bits.readBits(16);
-		return ECI(((firstByte & 0x1F) << 16) | secondThirdBytes);
+		int value = ((firstByte & 0x1F) << 16) | secondThirdBytes;
+		return value >= 16384 && value <= 999999 ? ECI(value) : ECI::Unknown;
 	}
-	throw FormatError("ParseECIValue: invalid value");
+	return ECI::Unknown; // meaning "invalid" in this context
 }
 
 /**
@@ -205,7 +176,7 @@ static ECI ParseECIValue(BitSource& bits)
  * M2 - 1 bit mode code, 5 bits terminator code
  * M3 - 2 bit mode code, 7 bits terminator code
  * M4 - 3 bit mode code, 9 bits terminator code
- * IsTerminator peaks into the bit stream to see if the current position is at the start of
+ * IsTerminator peeks into the bit stream to see if the current position is at the start of
  * a terminator code.  If true, then the decoding can finish. If false, then the decoding
  * can read off the next mode code.
  *
@@ -218,7 +189,7 @@ bool IsEndOfStream(const BitSource& bits, const Version& version)
 {
 	const int bitsRequired = TerminatorBitsLength(version);
 	const int bitsAvailable = std::min(bits.available(), bitsRequired);
-	return bitsAvailable == 0 || bits.peakBits(bitsAvailable) == 0;
+	return bitsAvailable == 0 || bits.peekBits(bitsAvailable) == 0;
 }
 
 /**
@@ -242,7 +213,7 @@ DecoderResult DecodeBitStream(ByteArray&& bytes, const Version& version, ErrorCo
 
 	try
 	{
-		while(!IsEndOfStream(bits, version)) {
+		while(!error && !IsEndOfStream(bits, version)) {
 			CodecMode mode;
 			if (modeBitLength == 0)
 				mode = CodecMode::NUMERIC; // MicroQRCode version 1 is always NUMERIC and modeBitLength is 0
@@ -251,46 +222,66 @@ DecoderResult DecodeBitStream(ByteArray&& bytes, const Version& version, ErrorCo
 
 			switch (mode) {
 			case CodecMode::FNC1_FIRST_POSITION:
-//				if (!result.empty()) // uncomment to enforce specification
-//					throw FormatError("GS1 Indicator (FNC1 in first position) at illegal position");
+				if (!result.empty() || result.symbology.modifier > '1') { // uncomment to enforce specification
+					error = FormatError("GS1 Indicator (FNC1 in first position) at illegal position");
+					break;
+				}
 				result.symbology.modifier = '3';
 				result.symbology.aiFlag = AIFlag::GS1; // In Alphanumeric mode undouble doubled '%' and treat single '%' as <GS>
 				break;
 			case CodecMode::FNC1_SECOND_POSITION:
-				if (!result.empty())
-					throw FormatError("AIM Application Indicator (FNC1 in second position) at illegal position");
+				if (!result.empty() || result.symbology.modifier > '1') {
+					error = FormatError("AIM Application Indicator (FNC1 in second position) at illegal position");
+					break;
+				}
 				result.symbology.modifier = '5'; // As above
 				// ISO/IEC 18004:2015 7.4.8.3 AIM Application Indicator (FNC1 in second position), "00-99" or "A-Za-z"
 				if (int appInd = bits.readBits(8); appInd < 100) // "00-09"
-					result += ZXing::ToString(appInd, 2);
+					result.append(ZXing::ToString(appInd, 2));
 				else if ((appInd >= 165 && appInd <= 190) || (appInd >= 197 && appInd <= 222)) // "A-Za-z"
-					result += narrow_cast<uint8_t>(appInd - 100);
+					result.push_back(appInd - 100);
 				else
-					throw FormatError("Invalid AIM Application Indicator");
+					error = FormatError("Invalid AIM Application Indicator");
 				result.symbology.aiFlag = AIFlag::AIM; // see also above
 				break;
 			case CodecMode::STRUCTURED_APPEND:
+				if (!result.empty() || structuredAppend.count != -1 || result.symbology.modifier > '1' || result.hasECI) {
+					error = FormatError("Structured Append header at illegal position");
+					break;
+				}
 				// sequence number and parity is added later to the result metadata
 				// Read next 4 bits of index, 4 bits of symbol count, and 8 bits of parity data, then continue
 				structuredAppend.index = bits.readBits(4);
 				structuredAppend.count = bits.readBits(4) + 1;
 				structuredAppend.id    = std::to_string(bits.readBits(8));
+				if (structuredAppend.index >= structuredAppend.count)
+					error = FormatError("Invalid Structured Append sequence");
 				break;
 			case CodecMode::ECI:
-				if (version.isModel1())
-					throw FormatError("QRCode Model 1 does not support ECI");
+				if (version.isModel1()) {
+					error = FormatError("QRCode Model 1 does not support ECI");
+					break;
+				}
 				// Count doesn't apply to ECI
-				result.switchEncoding(ParseECIValue(bits));
+				if (auto eci = ParseECIValue(bits); eci != ECI::Unknown)
+					result.switchEncoding(eci);
+				else
+					error = FormatError("Invalid ECI value");
 				break;
 			case CodecMode::HANZI: {
 				// First handle Hanzi mode which does not start with character count
 				// chinese mode contains a sub set indicator right after mode indicator
-				if (int subset = bits.readBits(4); subset != 1) // GB2312_SUBSET is the only supported one right now
-					throw FormatError("Unsupported HANZI subset");
+				if (int subset = bits.readBits(4); subset != 1) { // GB2312_SUBSET is the only supported one right now
+					error = FormatError("Unsupported HANZI subset");
+					break;
+				}
 				int count = bits.readBits(CharacterCountBits(mode, version));
 				DecodeHanziSegment(bits, count, result);
 				break;
 			}
+			case CodecMode::INVALID:
+				error = FormatError("Invalid CodecMode");
+				break;
 			default: {
 				// "Normal" QR code modes:
 				// How many characters will follow, encoded in this mode?
@@ -300,7 +291,7 @@ DecoderResult DecodeBitStream(ByteArray&& bytes, const Version& version, ErrorCo
 				case CodecMode::ALPHANUMERIC: DecodeAlphanumericSegment(bits, count, result); break;
 				case CodecMode::BYTE:         DecodeByteSegment(bits, count, result); break;
 				case CodecMode::KANJI:        DecodeKanjiSegment(bits, count, result); break;
-				default:                      throw FormatError("Invalid CodecMode");
+				default:                      error = FormatError("Invalid CodecMode"); break;
 				}
 				break;
 			}
@@ -349,6 +340,7 @@ DecoderResult Decode(const BitMatrix& bits)
 	const auto totalBytes = Reduce(dataBlocks, int{}, op);
 	ByteArray resultBytes(totalBytes);
 	auto resultIterator = resultBytes.begin();
+	double uec = 1.0;
 
 	// Error-correct and copy data blocks together into a stream of bytes
 	Error error;
@@ -356,17 +348,26 @@ DecoderResult Decode(const BitMatrix& bits)
 	{
 		ByteArray& codewordBytes = dataBlock.codewords();
 		int numDataCodewords = dataBlock.numDataCodewords();
+		auto blockUEC = ReedSolomonDecode(RSField::QRCode, codewordBytes, Size(codewordBytes) - numDataCodewords);
 
-		if (!CorrectErrors(codewordBytes, numDataCodewords))
+		if (!blockUEC)
 			error = ChecksumError();
+
+		uec = std::min(uec, blockUEC.value_or(0.0));
 
 		resultIterator = std::copy_n(codewordBytes.begin(), numDataCodewords, resultIterator);
 	}
 
+	auto versionStr = version.isRMQR() ? "R" + ToString(Version::SymbolSize(version.versionNumber(), version.type()), true)
+									   : (version.isMicro() ? "M" : "") + std::to_string(version.versionNumber());
+
 	// Decode the contents of that stream of bytes
 	auto ret = DecodeBitStream(std::move(resultBytes), version, formatInfo.ecLevel)
-		.setDataMask(formatInfo.mask)
-		.setIsMirrored(formatInfo.isMirrored);
+		.setIsMirrored(formatInfo.isMirrored)
+		.addExtra(BarcodeExtra::DataMask, formatInfo.dataMask, uint8_t(255))
+		.addExtra(BarcodeExtra::UEC, uec, -1.0)
+		.addExtra(BarcodeExtra::Version, versionStr)
+		;
 	if (error)
 		ret.setError(error);
 	return ret;

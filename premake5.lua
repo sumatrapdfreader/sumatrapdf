@@ -973,7 +973,7 @@ workspace "SumatraPDF"
     exceptionhandling "On"
     rtti "On"
     defines {
-      "_CRT_SECURE_NO_WARNINGS", "ZXING_HAS_CHAR8", "ZXING_USE_ZINT", "ZXING_EXPERIMENTAL_API", "ZINT_NO_PNG",
+      "_CRT_SECURE_NO_WARNINGS", "ZXING_INTERNAL", "ZXING_USE_ZINT", "ZXING_EXPERIMENTAL_API", "ZINT_NO_PNG",
       "HAVE_ZXINGCPP", "FZ_ENABLE_BARCODE=1",
     }
     warnings "Off"

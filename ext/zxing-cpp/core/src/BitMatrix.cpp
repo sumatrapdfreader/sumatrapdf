@@ -40,6 +40,7 @@ void
 BitMatrix::rotate90()
 {
 	BitMatrix result(height(), width());
+#if 0
 	for (int x = 0; x < width(); ++x) {
 		for (int y = 0; y < height(); ++y) {
 			if (get(x, y)) {
@@ -47,6 +48,18 @@ BitMatrix::rotate90()
 			}
 		}
 	}
+#else
+	// cache friendly version using direct memory access in row-major order for reading
+	// this achieves about 95% of the gains from a tile based approach on my M4
+	const int w = width();
+	const int h = height();
+	const data_t* src = _bits.data();
+	data_t* dst = result._bits.data();
+
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x)
+			dst[(w - 1 - x) * h + y] = src[y * w + x];
+#endif
 	*this = std::move(result);
 }
 
@@ -131,6 +144,9 @@ void GetPatternRow(const BitMatrix& matrix, int r, std::vector<uint16_t>& pr, bo
 
 BitMatrix Inflate(BitMatrix&& input, int width, int height, int quietZone)
 {
+	if (input.empty())
+		return {};
+
 	const int codeWidth = input.width();
 	const int codeHeight = input.height();
 	const int outputWidth = std::max(width, codeWidth + 2 * quietZone);

@@ -135,6 +135,7 @@ relative to `ext/mupdf`, so `-p1` from inside that directory.
 | `0132-pdf-highlight-single-fill` | fill a highlight's quads together so overlapping lines keep a uniform color (#4545) |
 | `0133-pdf-ink-highlight` | retain Multiply blending for freehand highlighters (#6700) |
 | `0134-convert-catch-unreadable-stylesheet` | `convert -U` reports a stylesheet it can't read instead of aborting |
+| `0135-zxing-3` | use ZXing-C++ 3 writer options and recognize barcode format variants |
 
 That is the whole list: `ext/mupdf` is byte-for-byte `1.28.7` plus these
 patches, and nothing else.

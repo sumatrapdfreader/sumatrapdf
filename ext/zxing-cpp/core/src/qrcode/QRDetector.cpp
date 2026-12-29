@@ -13,7 +13,9 @@
 #include "BitMatrixCursor.h"
 #include "ConcentricFinder.h"
 #include "GridSampler.h"
-#include "LogMatrix.h"
+#include "LocalGrid.h"
+#include "Log.h"
+#include "Matrix.h"
 #include "Pattern.h"
 #include "QRFormatInformation.h"
 #include "QRVersion.h"
@@ -25,13 +27,12 @@
 #include <cstdlib>
 #include <iterator>
 #include <map>
+#include <numbers>
 #include <utility>
 #include <vector>
 
 #ifdef PRINT_DEBUG
 #include "BitMatrixIO.h"
-#else
-#define printf(...){}
 #endif
 
 namespace ZXing::QRCode {
@@ -42,7 +43,7 @@ constexpr bool E2E = true;
 PatternView FindPattern(const PatternView& view)
 {
 	return FindLeftGuard<PATTERN.size()>(view, PATTERN.size(), [](const PatternView& view, int spaceInPixel) {
-		// perform a fast plausability test for 1:1:3:1:1 pattern
+		// perform a fast plausibility test for 1:1:3:1:1 pattern
 		if (view[2] < 3 || view[2] < 2 * std::max(view[0], view[4]) || view[2] < std::max(view[1], view[3]))
 			return 0.;
 		return IsPattern<E2E>(view, PATTERN, spaceInPixel, 0.1); // the requires 4, here we accept almost 0
@@ -78,14 +79,10 @@ std::vector<ConcentricPattern> FindFinderPatterns(const BitMatrix& image, bool t
 			if (FindIf(res, [p](const auto& old) { return distance(p, old) < old.size / 2; }) == res.end()) {
 				log(p);
 				N++;
-				auto pattern = LocateConcentricPattern<E2E>(image, PATTERN, p,
-															next.sum() * 3); // 3 for very skewed samples
-				if (pattern) {
-					log(*pattern, 3);
-					log(*pattern + PointF(.2, 0), 3);
-					log(*pattern - PointF(.2, 0), 3);
-					log(*pattern + PointF(0, .2), 3);
-					log(*pattern - PointF(0, .2), 3);
+				auto width = 2 * next.sum(); // the factor 2 allows for a maximum aspect ratio of 4:1 due to perspective distortion
+				auto pattern = LocateConcentricPattern<E2E>(image, PATTERN, p, width);
+				if (pattern && !Contains(res, *pattern)) {
+					log(*pattern, LOG_B, 2);
 					assert(image.get(pattern->x, pattern->y));
 					res.push_back(*pattern);
 				}
@@ -97,7 +94,7 @@ std::vector<ConcentricPattern> FindFinderPatterns(const BitMatrix& image, bool t
 		}
 	}
 
-	printf("FPs?  : %d\n", N);
+	log_l("FPs: FindPattern: %d, LocateConcentric: %d", N, Size(res));
 
 	return res;
 }
@@ -109,30 +106,126 @@ std::vector<ConcentricPattern> FindFinderPatterns(const BitMatrix& image, bool t
  */
 FinderPatternSets GenerateFinderPatternSets(FinderPatterns& patterns)
 {
-	std::sort(patterns.begin(), patterns.end(), [](const auto& a, const auto& b) { return a.size < b.size; });
+	std::sort(patterns.begin(), patterns.end(), [](const auto& a, const auto& b) { return a.size > b.size; });
+
+	struct {
+		int rejSize = 0;
+		int nearFPs = 0;
+		int candidates = 0;
+		int rejLegRatio = 0;
+		int rejModCount = 0;
+		int rejAngle = 0;
+		int accepted = 0;
+	} stats;
 
 	auto sets            = std::multimap<double, FinderPatternSet>();
 	auto squaredDistance = [](const auto* a, const auto* b) {
-		// The scaling of the distance by the b/a size ratio is a very coarse compensation for the shortening effect of
+		// The scaling of the distance based on the b/a size ratio is a very coarse compensation for the shortening effect of
 		// the camera projection on slanted symbols. The fact that the size of the finder pattern is proportional to the
 		// distance from the camera is used here. This approximation only works if a < b < 2*a (see below).
 		// Test image: fix-finderpattern-order.jpg
-		return dot((*a - *b), (*a - *b)) * std::pow(double(b->size) / a->size, 2);
+		// Originally, I scaled the squaredDistance with the (b/a)^2 ratio but that could skew the cosine calculation
+		// below too much, resulting in the acceptance of degenerate triangles (a, b and c on a line).
+		return dot((*a - *b), (*a - *b)) * double(b->size) / a->size;
 	};
-	const double cosUpper = std::cos(45. / 180 * 3.1415); // TODO: use c++20 std::numbers::pi_v
-	const double cosLower = std::cos(135. / 180 * 3.1415);
+	const double cosUpper = std::cos(60. / 180 * std::numbers::pi);
+	const double cosLower = std::cos(120. / 180 * std::numbers::pi);
+	const double cosUpperRelaxed = std::cos(30. / 180 * std::numbers::pi);
+	const double cosLowerRelaxed = std::cos(150. / 180 * std::numbers::pi);
+
+#if 1
+	if (Size(patterns) < 3)
+		return {};
+
+	// Bin finder patterns into spatial bins to reduce the number of candidates to compare with geometry heuristics below.
+	// For each finder pattern, we only compare it to patterns in bins that are not further away than the largest symbol (177 modules)
+	// can occupy.  We search from inside out and stop after we found a limited number of candidates which reduces the complexity from
+	// O(n^3) to O(n). E.g. a sample with 140 small QRCodes has 420 finder patterns, which results in 12 million candidates to process
+	// while with the binning, we only compare 20k candidates -> total runtime goes from 190ms to 9ms.
+	auto [mX, MX] = std::ranges::minmax_element(patterns, {}, &PointF::x);
+	auto [mY, MY] = std::ranges::minmax_element(patterns, {}, &PointF::y);
+	int medianSize = patterns[Size(patterns) / 2].size;
+	int binSize = std::max(32, medianSize * 3); // 3 for minimum symbol size of 21 modules
+	Matrix<std::vector<int>> bins(std::ceil((MX->x - mX->x + 1) / binSize), std::ceil((MY->y - mY->y + 1) / binSize));
+
+	log_t("medianSize=%d binSize=%d bins=(%dx%d) ", medianSize, binSize, bins.width(), bins.height());
+
+	auto bin = [&](PointF p) {
+		return PointI(std::clamp(int((p.x - mX->x) / binSize), 0, bins.width() - 1),
+					  std::clamp(int((p.y - mY->y) / binSize), 0, bins.height() - 1));
+	};
+
+	for (int idx = 0; idx < Size(patterns); ++idx)
+		bins(bin(patterns[idx])).push_back(idx);
+
+	constexpr double maxModuleCount = 177 * 1.5;
+	// manually tuned to work with e.g. https://github.com/eventualbuddha/zedbar/blob/f0d9d9fa6158c108a21f7cde42c0339fb32dff69/examples/qr-code-140-grid02.jpg
+	constexpr size_t maxCandidates = 15;
+	auto candidates = std::vector<int>();
+	candidates.reserve(maxCandidates * 2);
+
+	int nbPatterns = Size(patterns);
+	bool useFilters = nbPatterns > 5; // for a small number of patterns, we apply no/less filters (like size ratio, leg ratio, angle)
+	for (int i = 0; i < nbPatterns - 2; i++) {
+		const auto* c0 = &patterns[i];
+		double maxDistToC = c0->size / 7.0 * maxModuleCount;
+		auto cBin = bin(*c0);
+		int binRadius = std::ceil(maxDistToC / binSize);
+		candidates.clear();
+
+		for (auto d : Spiral(binRadius)) {
+			auto b = cBin + d;
+			if (b.x < 0 || b.x >= bins.width() || b.y < 0 || b.y >= bins.height())
+				continue;
+
+			for (int idx : bins(b)) {
+				if (idx <= i)
+					continue;
+
+				const auto* p = &patterns[idx];
+				if (useFilters && c0->size > p->size * 2 + 2) {
+					stats.rejSize++;
+					continue;
+				}
+
+				candidates.push_back(idx);
+				stats.nearFPs++;
+			}
+
+			if (candidates.size() >= maxCandidates)
+				break;
+		}
+
+		for (int u = 0; u < Size(candidates) - 1; ++u) {
+			for (int v = u + 1; v < Size(candidates); ++v) {
+				stats.candidates++;
+				int j = candidates[u];
+				int k = candidates[v];
+
+				// patterns is sorted descending by size (the larger the pattern, the less likely is it noise),
+				// but the geometry/size heuristics below assume a <= b <= c in size. Keep that convention by remapping indices.
+				const auto* a = &patterns[std::max(j, k)];
+				const auto* b = &patterns[std::min(j, k)];
+				const auto* c = c0;
+
+#else
 
 	int nbPatterns = Size(patterns);
 	for (int i = 0; i < nbPatterns - 2; i++) {
 		for (int j = i + 1; j < nbPatterns - 1; j++) {
 			for (int k = j + 1; k < nbPatterns - 0; k++) {
-				const auto* a = &patterns[i];
+				stats.candidates++;
+				// patterns is sorted descending by size (the larger the pattern, the less likely is it noise),
+				// but the geometry/size heuristics below assume a <= b <= c in size. Keep that convention by remapping i/j/k.
+				const auto* a = &patterns[k];
 				const auto* b = &patterns[j];
-				const auto* c = &patterns[k];
+				const auto* c = &patterns[i];
+
 				// if the pattern sizes are too different to be part of the same symbol, skip this
 				// and the rest of the innermost loop (sorted list)
 				if (c->size > a->size * 2)
 					break;
+#endif
 
 				// Orders the three points in an order [A,B,C] such that AB is less than AC
 				// and BC is less than AC, and the angle between BC and BA is less than 180 degrees.
@@ -149,48 +242,67 @@ FinderPatternSets GenerateFinderPatternSets(FinderPatterns& patterns)
 					std::swap(distAB2, distAC2);
 				}
 
+				// Make sure distAB and distBC don't differ more than reasonable:
+				// equivalent to distAB > 2 * distBC || distBC > 2 * distAB but avoids sqrt.
+				// TODO: make sure the constant 2 is not too conservative for reasonably tilted symbols
+				int maxRatio = useFilters ? 4 : 8; // be more tolerant but still reject degenerate triangles (especially duplicate FPs)
+				if (distAB2 > maxRatio * distBC2 || distBC2 > maxRatio * distAB2) {
+					stats.rejLegRatio++;
+					continue;
+				}
+
 				auto distAB = std::sqrt(distAB2);
 				auto distBC = std::sqrt(distBC2);
 
-				// Make sure distAB and distBC don't differ more than reasonable
-				// TODO: make sure the constant 2 is not to conservative for reasonably tilted symbols
-				if (distAB > 2 * distBC || distBC > 2 * distAB)
-					continue;
-
 				// Estimate the module count and ignore this set if it can not result in a valid decoding
 				if (auto moduleCount = (distAB + distBC) / (2 * (a->size + b->size + c->size) / (3 * 7.f)) + 7;
-					moduleCount < 21 * 0.9 || moduleCount > 177 * 1.5) // moduleCount may be overestimated, see above
+					moduleCount < 21 * 0.9 || moduleCount > 177 * 1.5) { // moduleCount may be overestimated, see above
+					stats.rejModCount++;
 					continue;
+				}
 
-				// Make sure the angle between AB and BC does not deviate from 90° by more than 45°
+				// Make sure the angle between AB and BC does not deviate from 90° too much
 				auto cosAB_BC = (distAB2 + distBC2 - distAC2) / (2 * distAB * distBC);
-				if (std::isnan(cosAB_BC) || cosAB_BC > cosUpper || cosAB_BC < cosLower)
+				if (std::isnan(cosAB_BC)
+					|| cosAB_BC > (useFilters ? cosUpper : cosUpperRelaxed)
+					|| cosAB_BC < (useFilters ? cosLower : cosLowerRelaxed)) {
+					stats.rejAngle++;
 					continue;
+				}
 
 				// a^2 + b^2 = c^2 (Pythagorean theorem), and a = b (isosceles triangle).
 				// Since any right triangle satisfies the formula c^2 - b^2 - a^2 = 0,
 				// we need to check both two equal sides separately.
 				// The value of |c^2 - 2 * b^2| + |c^2 - 2 * a^2| increases as dissimilarity
 				// from isosceles right triangle.
-				double d = (std::abs(distAC2 - 2 * distAB2) + std::abs(distAC2 - 2 * distBC2));
+				// double score = (std::abs(distAC2 - 2 * distAB2) + std::abs(distAC2 - 2 * distBC2));
 
-				// Use cross product to figure out whether A and C are correct or flipped.
-				// This asks whether BC x BA has a positive z component, which is the arrangement
-				// we want for A, B, C. If it's negative then swap A and C.
-				if (cross(*c - *b, *a - *b) < 0)
-					std::swap(a, c);
+				// Calculate a score that is used to determine wich sets are most likely to be actual finder pattern sets,
+				// the smaller the better. Prefer finder patterns that are close to each with similar distances to each other.
+				// Note: experiments incorporating cosAB_BC or the difference of the finder pattern sizes did not yield better results.
+				auto score = distAB + distBC + std::abs(distAB - distBC);
 
 				// arbitrarily limit the number of potential sets
 				// (this has performance implications while limiting the maximal number of detected symbols)
-				const auto setSizeLimit = 256;
-				if (sets.size() < setSizeLimit || sets.crbegin()->first > d) {
-					sets.emplace(d, FinderPatternSet{*a, *b, *c});
+				const size_t setSizeLimit = 256;
+				if (sets.size() < setSizeLimit || sets.crbegin()->first > score) {
+					// Use cross product to figure out whether A and C are correct or flipped.
+					// This asks whether BC x BA has a positive z component, which is the arrangement
+					// we want for A, B, C. If it's negative then swap A and C.
+					if (cross(*c - *b, *a - *b) < 0)
+						std::swap(a, c);
+
+					sets.emplace(score, FinderPatternSet{*a, *b, *c});
 					if (sets.size() > setSizeLimit)
 						sets.erase(std::prev(sets.end()));
+					stats.accepted++;
 				}
 			}
 		}
 	}
+
+	log_l("rejectSize=%d nearFPs=%d candidates=%d rejectLeg=%d rejectMod=%d rejectAng=%d accepted=%d",
+		  stats.rejSize, stats.nearFPs, stats.candidates, stats.rejLegRatio, stats.rejModCount, stats.rejAngle, stats.accepted);
 
 	// convert from multimap to vector
 	FinderPatternSets res;
@@ -198,7 +310,7 @@ FinderPatternSets GenerateFinderPatternSets(FinderPatterns& patterns)
 	for (auto& [d, s] : sets)
 		res.push_back(s);
 
-	printf("FPSets: %d\n", Size(res));
+	log_l("FPSets: %d", Size(res));
 
 	return res;
 }
@@ -206,7 +318,8 @@ FinderPatternSets GenerateFinderPatternSets(FinderPatterns& patterns)
 static double EstimateModuleSize(const BitMatrix& image, ConcentricPattern a, ConcentricPattern b)
 {
 	BitMatrixCursorF cur(image, a, b - a);
-	assert(cur.isBlack());
+	if (!cur.isBlack())
+		return -1;
 
 	auto pattern = ReadSymmetricPattern<5>(cur, a.size * 2);
 	if (!pattern || !IsPattern<true>(*pattern, PATTERN))
@@ -252,7 +365,7 @@ static RegressionLine TraceLine(const BitMatrix& image, PointF p, PointF d, int 
 	auto curI = BitMatrixCursorI(image, PointI(cur.p), PointI(mainDirection(cur.d)));
 	// make sure curI positioned such that the white->black edge is directly behind
 	// Test image: fix-traceline.jpg
-	while (!curI.edgeAtBack()) {
+	while (curI.isIn() && !curI.edgeAtBack()) {
 		if (curI.edgeAtLeft())
 			curI.turnRight();
 		else if (curI.edgeAtRight())
@@ -272,7 +385,7 @@ static RegressionLine TraceLine(const BitMatrix& image, PointF p, PointF d, int 
 	line.evaluate(1.0, true);
 
 	for (auto p : line.points())
-		log(p, 2);
+		log(p, LOG_G);
 
 	return line;
 }
@@ -292,9 +405,10 @@ static PerspectiveTransform Mod2Pix(int dimension, PointF brOffset, Quadrilatera
 	return {quad, pix};
 }
 
-static std::optional<PointF> LocateAlignmentPattern(const BitMatrix& image, int moduleSize, PointF estimate)
+static std::optional<PointF> LocateAlignmentPattern(const BitMatrix& image, double moduleSize, PointF estimate)
 {
-	log(estimate, 4);
+	log(estimate, LOG_R);
+	log_l("LocateAlignmentPattern: local modSize = %.3f @ (%d, %d)", moduleSize, PointI(estimate).x * 5 + 2, PointI(estimate).y * 5 + 2);
 
 	for (auto d : {PointF{0, 0}, {0, -1}, {0, 1}, {-1, 0}, {1, 0}, {-1, -1}, {1, -1}, {1, 1}, {-1, 1},
 #if 1
@@ -302,17 +416,21 @@ static std::optional<PointF> LocateAlignmentPattern(const BitMatrix& image, int 
 #else
 				   {0, -2}, {0, 2}, {-2, 0}, {2, 0}, {-1, -2}, {1, -2}, {-1, 2}, {1, 2}, {-2, -1}, {-2, 1}, {2, -1}, {2, 1}}) {
 #endif
-		auto cor = CenterOfRing(image, PointI(estimate + moduleSize * 2.25 * d), moduleSize * 3, 1, false);
+		auto p = estimate + moduleSize * 2.8 * d;
+		if (!image.isIn(p))
+			continue;
+
+		auto cor = CenterOfRing(image, PointI(p), moduleSize * 3, 1, false);
 
 		// if we did not land on a black pixel the concentric pattern finder will fail
 		if (!cor || !image.get(*cor))
 			continue;
 
-		if (auto cor1 = CenterOfRing(image, PointI(*cor), moduleSize, 1))
-			if (auto cor2 = CenterOfRing(image, PointI(*cor), moduleSize * 3, -2))
-				if (distance(*cor1, *cor2) < moduleSize / 2) {
+		if (auto cor1 = CenterOfRing(image, PointI(*cor), std::ceil(moduleSize * 2), 1))
+			if (auto cor2 = CenterOfRing(image, PointI(*cor), std::ceil(moduleSize * 3), 2))
+				if (distance(*cor1, *cor2) < moduleSize / 2 && cor2->size > cor1->size) {
 					auto res = (*cor1 + *cor2) / 2;
-					log(res, 3);
+					log(res, LOG_I);
 					return res;
 				}
 	}
@@ -335,7 +453,7 @@ static const Version* ReadVersion(const BitMatrix& image, int dimension, const P
 					versionBits = -1;
 				else
 					AppendBit(versionBits, image.get(pix));
-				log(pix, 3);
+				log(pix, LOG_B);
 			}
 		bits[static_cast<int>(mirror)] = versionBits;
 	}
@@ -343,20 +461,21 @@ static const Version* ReadVersion(const BitMatrix& image, int dimension, const P
 	return Version::DecodeVersionInformation(bits[0], bits[1]);
 }
 
-DetectorResult SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
+DetectorResults SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
 {
 	auto top  = EstimateDimension(image, fp.tl, fp.tr);
 	auto left = EstimateDimension(image, fp.tl, fp.bl);
 
 	if (!top.dim && !left.dim)
-		return {};
+		co_return;
 
 	auto best = top.err == left.err ? (top.dim > left.dim ? top : left) : (top.err < left.err ? top : left);
 	int dimension = best.dim;
-	int moduleSize = static_cast<int>(best.ms + 1);
+	auto moduleSize = top.dim == left.dim ? std::midpoint(top.ms, left.ms) : best.ms;
 
 	auto br = PointF{-1, -1};
 	auto brOffset = PointF{3, 3};
+	bool brFound = false;
 
 	// Everything except version 1 (21 modules) has an alignment pattern. Estimate the center of that by intersecting
 	// line extensions of the 1 module wide square around the finder patterns. This could also help with detecting
@@ -370,47 +489,70 @@ DetectorResult SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
 	auto tr3 = TraceLine(image, fp.tr, fp.tl, 3);
 
 	if (bl2.isValid() && tr2.isValid() && bl3.isValid() && tr3.isValid()) {
+		// TODO: check the bl and tr pair is sufficiently parallel/perpendicular to be considered valid, deal with round fps
 		// intersect both outer and inner line pairs and take the center point between the two intersection points
-		auto brInter = (intersect(bl2, tr2) + intersect(bl3, tr3)) / 2;
-		log(brInter, 3);
+		auto brInter = (intersect(bl2, tr2) + intersect(bl3, tr3)) / 2; // brInter might be NAN or INF
+		log(brInter, LOG_B);
 
-		if (dimension > 21)
+		if (dimension > 21 && image.isIn(brInter))
 			if (auto brCP = LocateAlignmentPattern(image, moduleSize, brInter))
 				br = *brCP;
 
-		// if the symbol is tilted or the resolution of the RegressionLines is sufficient, use their intersection
-		// as the best estimate (see discussion in #199 and test image estimate-tilt.jpg )
-		if (!image.isIn(br) && (EstimateTilt(fp) > 1.1 || (bl2.isHighRes() && bl3.isHighRes() && tr2.isHighRes() && tr3.isHighRes())))
+		brFound = image.isIn(br);
+		if (!brFound && FitSquareToPoints(image, fp.bl, fp.bl.size, 2, false))
 			br = brInter;
 	}
 
-	// otherwise the simple estimation used by upstream is used as a best guess fallback
+	// otherwise or if finder patterns are not square, the simple estimation used by upstream is used as a best guess fallback
 	if (!image.isIn(br)) {
 		br = fp.tr - fp.tl + fp.bl;
 		brOffset = PointF(0, 0);
 	}
 
-	log(br, 3);
+	log(br, LOG_B);
 	auto mod2Pix = Mod2Pix(dimension, brOffset, {fp.tl, fp.tr, br, fp.bl});
+	if (!mod2Pix.isValid())
+		co_return;
+
+#if 1
+	// If the bottom-right alignment pattern was not found, try to find the corner of the symbol
+	if (!brFound) {
+		auto grid = LocalGrid(image, mod2Pix, {dimension, dimension}).at({dimension - 1, dimension - 1}, {-4, -4});
+		if (auto corner = grid.findCorner(6, {1, 1})) {
+			br = *corner;
+			brOffset = PointF{-3, -3};
+			mod2Pix = Mod2Pix(dimension, brOffset, {fp.tl, fp.tr, br, fp.bl});
+		}
+	}
+#endif
 
 	if( dimension >= Version::SymbolSize(7, Type::Model2).x) {
 		auto version = ReadVersion(image, dimension, mod2Pix);
 
 		// if the version bits are garbage -> discard the detection
-		if (!version || std::abs(version->dimension() - dimension) > 8)
-			return DetectorResult();
+		if (!version || std::min(std::abs(version->dimension() - top.dim), std::abs(version->dimension() - left.dim)) > 8)
+			co_return;
 		if (version->dimension() != dimension) {
-			printf("update dimension: %d -> %d\n", dimension, version->dimension());
+			log_l("update dimension: %d -> %d", dimension, version->dimension());
 			dimension = version->dimension();
 			mod2Pix = Mod2Pix(dimension, brOffset, {fp.tl, fp.tr, br, fp.bl});
 		}
-#if 1
+
+#if 1 // finding and evaluating the alignment patterns to enable a tiled sampling of the symbol
+
 		auto& apM = version->alignmentPatternCenters(); // alignment pattern positions in modules
 		auto apP = Matrix<std::optional<PointF>>(Size(apM), Size(apM)); // found/guessed alignment pattern positions in pixels
 		const int N = Size(apM) - 1;
 
 		// project the alignment pattern at module coordinates x/y to pixel coordinate based on current mod2Pix
 		auto projectM2P = [&mod2Pix, &apM](int x, int y) { return mod2Pix(centered(PointI(apM[x], apM[y]))); };
+		// estimate module size at module coordinates x/y based on current mod2Pix
+		auto estimateModuleSize = [&mod2Pix, &apM](int x, int y) {
+			auto p0 = mod2Pix(PointF(apM[x], apM[y]));
+			auto p1 = mod2Pix(PointF(apM[x] + 1, apM[y]));
+			auto p2 = mod2Pix(PointF(apM[x], apM[y] + 1));
+			return (distance(p0, p1) + distance(p0, p2)) / 2;
+		};
 
 		auto findInnerCornerOfConcentricPattern = [&image, &apP, &projectM2P](int x, int y, const ConcentricPattern& fp) {
 			auto pc = *apP.set(x, y, projectM2P(x, y));
@@ -437,8 +579,8 @@ DetectorResult SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
 
 				PointF guessed =
 					x * y == 0 ? bestGuessAPP(x, y) : bestGuessAPP(x - 1, y) + bestGuessAPP(x, y - 1) - bestGuessAPP(x - 1, y - 1);
-				if (auto found = LocateAlignmentPattern(image, moduleSize, guessed))
-					apP.set(x, y, *found);
+				if (auto found = LocateAlignmentPattern(image, estimateModuleSize(x, y), guessed))
+					apP.set(x, y, found);
 			}
 
 		// go over the whole set of alignment patters again and try to fill any remaining gap by using available neighbors as guides
@@ -460,12 +602,12 @@ DetectorResult SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
 						verti.push_back(*apP(x, yi));
 				}
 
-				// if we found 2 each, intersect the two lines that are formed by connecting the point pairs
-				if (Size(hori) == 2 && Size(verti) == 2) {
+				// if we found 2 distinct points each, intersect the two lines that are formed by connecting the point pairs
+				if (Size(hori) == 2 && Size(verti) == 2 && hori[0] != hori[1] && verti[0] != verti[1]) {
 					auto guessed = intersect(RegressionLine(hori[0], hori[1]), RegressionLine(verti[0], verti[1]));
-					auto found = LocateAlignmentPattern(image, moduleSize, guessed);
+					auto found = LocateAlignmentPattern(image, estimateModuleSize(x, y), guessed);
 					// search again near that intersection and if the search fails, use the intersection
-					if (!found) printf("location guessed at %dx%d\n", x, y);
+					if (!found) log_l("location guessed at %dx%d", x, y);
 					apP.set(x, y, found ? *found : guessed);
 				}
 			}
@@ -473,38 +615,24 @@ DetectorResult SampleQR(const BitMatrix& image, const FinderPatternSet& fp)
 		if (auto c = apP.get(N, N))
 			mod2Pix = Mod2Pix(dimension, PointF(3, 3), {fp.tl, fp.tr, *c, fp.bl});
 
-		// go over the whole set of alignment patters again and fill any remaining gaps by a projection based on an updated mod2Pix
-		// projection. This works if the symbol is flat, wich is a reasonable fall-back assumption.
-		for (int y = 0; y <= N; ++y)
-			for (int x = 0; x <= N; ++x) {
-				if (apP(x, y))
-					continue;
-
-				printf("locate failed at %dx%d\n", x, y);
-				apP.set(x, y, projectM2P(x, y));
-			}
-
-#ifdef PRINT_DEBUG
-		for (int y = 0; y <= N; ++y)
-			for (int x = 0; x <= N; ++x)
-				log(*apP(x, y), 2);
-#endif
-
-		// assemble a list of region-of-interests based on the found alignment pattern pixel positions
-		ROIs rois;
-		for (int y = 0; y < N; ++y)
-			for (int x = 0; x < N; ++x) {
-				int x0 = apM[x], x1 = apM[x + 1], y0 = apM[y], y1 = apM[y + 1];
-				rois.push_back({x0 - (x == 0) * 6, x1 + (x == N - 1) * 7, y0 - (y == 0) * 6, y1 + (y == N - 1) * 7,
-								PerspectiveTransform{Rectangle(x0, x1, y0, y1),
-													 {*apP(x, y), *apP(x + 1, y), *apP(x + 1, y + 1), *apP(x, y + 1)}}});
-			}
-
-		return SampleGrid(image, dimension, dimension, rois);
+		co_yield SampleGrid(image, dimension, dimension, mod2Pix, std::move(apP), apM, apM);
 #endif
 	}
+	else
+		co_yield SampleGrid(image, dimension, dimension, mod2Pix);
 
-	return SampleGrid(image, dimension, dimension, mod2Pix);
+	// if we have not found the br alignment pattern, we check
+	// a) if we have a version 1 symbol and tried and failed with the intersection of the trace lines (#1086), or
+	// b) if the symbol is almost level and the resolution of the RegressionLines is not sufficient (#199 and estimate-tilt.jpg)
+	// we then try the fallback method of sampling the symbol with the br corner extrapolated from the other three corners.
+	// TODO: re-evaluate the following logic after adding the corner finding fallback above
+	if (!brFound
+		&& ((dimension == 21 && brOffset != PointF(0, 0))
+			|| (EstimateTilt(fp) < 1.1 && !(bl2.isHighRes() && bl3.isHighRes() && tr2.isHighRes() && tr3.isHighRes()))))
+		{
+			mod2Pix = Mod2Pix(dimension, PointF(0, 0), {fp.tl, fp.tr, fp.tr - fp.tl + fp.bl, fp.bl});
+			co_yield SampleGrid(image, dimension, dimension, mod2Pix);
+		}
 }
 
 /**
@@ -526,10 +654,9 @@ DetectorResult DetectPureQR(const BitMatrix& image)
 	int left, top, width, height;
 	if (!image.findBoundingBox(left, top, width, height, MIN_MODULES) || std::abs(width - height) > 1)
 		return {};
-	int right  = left + width - 1;
-	int bottom = top + height - 1;
+	auto pos = Rectangle<PointI>(left, top, width, height);
 
-	PointI tl{left, top}, tr{right, top}, bl{left, bottom};
+	const PointI &tl = pos.topLeft(), &tr = pos.topRight(), &bl = pos.bottomLeft();
 	Pattern diagonal;
 	// allow corners be moved one pixel inside to accommodate for possible aliasing artifacts
 	for (auto [p, d] : {std::pair(tl, PointI{1, 1}), {tr, {-1, 1}}, {bl, {1, -1}}}) {
@@ -538,7 +665,7 @@ DetectorResult DetectPureQR(const BitMatrix& image)
 			return {};
 	}
 
-	auto fpWidth = Reduce(diagonal);
+	PointF::value_t fpWidth = Reduce(diagonal);
 	auto dimension =
 		EstimateDimension(image, {tl + fpWidth / 2 * PointF(1, 1), fpWidth}, {tr + fpWidth / 2 * PointF(-1, 1), fpWidth}).dim;
 
@@ -557,8 +684,7 @@ DetectorResult DetectPureQR(const BitMatrix& image)
 #endif
 
 	// Now just read off the bits (this is a crop + subsample)
-	return {Deflate(image, dimension, dimension, top + moduleSize / 2, left + moduleSize / 2, moduleSize),
-			{{left, top}, {right, top}, {right, bottom}, {left, bottom}}};
+	return {Deflate(image, dimension, dimension, top + moduleSize / 2, left + moduleSize / 2, moduleSize), std::move(pos)};
 }
 
 DetectorResult DetectPureMQR(const BitMatrix& image)
@@ -570,8 +696,6 @@ DetectorResult DetectPureMQR(const BitMatrix& image)
 	int left, top, width, height;
 	if (!image.findBoundingBox(left, top, width, height, MIN_MODULES) || std::abs(width - height) > 1)
 		return {};
-	int right  = left + width - 1;
-	int bottom = top + height - 1;
 
 	// allow corners be moved one pixel inside to accommodate for possible aliasing artifacts
 	auto diagonal = BitMatrixCursorI(image, {left, top}, {1, 1}).readPatternFromBlack<Pattern>(1);
@@ -597,7 +721,7 @@ DetectorResult DetectPureMQR(const BitMatrix& image)
 
 	// Now just read off the bits (this is a crop + subsample)
 	return {Deflate(image, dimension, dimension, top + moduleSize / 2, left + moduleSize / 2, moduleSize),
-			{{left, top}, {right, top}, {right, bottom}, {left, bottom}}};
+			Rectangle<PointI>(left, top, width, height)};
 }
 
 DetectorResult DetectPureRMQR(const BitMatrix& image)
@@ -618,10 +742,9 @@ DetectorResult DetectPureRMQR(const BitMatrix& image)
 	int left, top, width, height;
 	if (!image.findBoundingBox(left, top, width, height, MIN_MODULES) || height >= width)
 		return {};
-	int right  = left + width - 1;
-	int bottom = top + height - 1;
+	auto pos = Rectangle<PointI>(left, top, width, height);
 
-	PointI tl{left, top}, tr{right, top}, br{right, bottom}, bl{left, bottom};
+	const PointI &tl = pos.topLeft(), &tr = pos.topRight(), &bl = pos.bottomLeft(), &br = pos.bottomRight();
 
 	// allow corners be moved one pixel inside to accommodate for possible aliasing artifacts
 	auto diagonal = BitMatrixCursorI(image, tl, {1, 1}).readPatternFromBlack<Pattern>(1);
@@ -658,22 +781,23 @@ DetectorResult DetectPureRMQR(const BitMatrix& image)
 	LogMatrixWriter lmw(log, image, 5, "grid2.pnm");
 	for (int y = 0; y < dimH; y++)
 		for (int x = 0; x < dimW; x++)
-			log(PointF(left + (x + .5f) * moduleSize, top + (y + .5f) * moduleSize));
+			log(pos.topLeft() + moduleSize * PointF(x + .5f, y + .5f));
 #endif
 
 	// Now just read off the bits (this is a crop + subsample)
-	return {Deflate(image, dimW, dimH, top + moduleSize / 2, left + moduleSize / 2, moduleSize), {tl, tr, br, bl}};
+	return {Deflate(image, dimW, dimH, top + moduleSize / 2, left + moduleSize / 2, moduleSize), std::move(pos)};
 }
 
-DetectorResult SampleMQR(const BitMatrix& image, const ConcentricPattern& fp)
+DetectorResults SampleMQR(const BitMatrix& image, const ConcentricPattern& fp)
 {
 	auto fpQuad = FindConcentricPatternCorners(image, fp, fp.size, 2);
 	if (!fpQuad)
-		return {};
+		co_return;
 
 	auto srcQuad = Rectangle(7, 7, 0.5);
 
-#if defined(_MSVC_LANG) // TODO: see MSVC issue https://developercommunity.visualstudio.com/t/constexpr-object-is-unable-to-be-used-as/10035065
+#if defined(_MSVC_LANG) && !(_MSC_VER >= 1940) // VS2022 17.10 and later work
+	// see MSVC issue https://developercommunity.visualstudio.com/t/constexpr-object-is-unable-to-be-used-as/10035065
 	static
 #else
 	constexpr
@@ -709,7 +833,7 @@ DetectorResult SampleMQR(const BitMatrix& image, const ConcentricPattern& fp)
 	}
 
 	if (!bestFI.isValid())
-		return {};
+		co_return;
 
 	const int dim = Version::SymbolSize(bestFI.microVersion, Type::Micro).x;
 
@@ -719,19 +843,35 @@ DetectorResult SampleMQR(const BitMatrix& image, const ConcentricPattern& fp)
 	for (int i = 0; i < dim; ++i) {
 		auto px = bestPT(centered(PointI{i, dim}));
 		auto py = bestPT(centered(PointI{dim, i}));
-		blackPixels += cur.blackAt(px) && cur.blackAt(py);
+		blackPixels += cur.blackAt(px) + cur.blackAt(py);
 	}
 	if (blackPixels > 2 * dim / 3)
-		return {};
+		co_return;
 
-	return SampleGrid(image, dim, dim, bestPT);
+	// co_yield SampleGrid(image, dim, dim, bestPT); // returning that first has no observable performance benefit
+
+	auto grid = LocalGrid(image, bestPT, {dim, dim});
+
+	using enum LocalGrid::Pattern;
+	auto tr = grid.at({dim - 1, 0}, {-2, 1}).find({{"l", BW}, {"ld", W, {1, -1}}}, 4);
+	auto bl = grid.at({0, dim - 1}, {1, -2}).find({{"u", BW}, {"ur", W, {-1, 1}}}, 4);
+	auto br = grid.at({dim - 1, dim - 1}, {-3, -3}).findCorner(6, {1, 1});
+
+	auto tunedPT = PerspectiveTransform(Rectangle(dim, dim, 0.5),
+										{bestPT({0.5, 0.5}), tr.value_or(bestPT({dim - 0.5, 0.5})),
+										 br.value_or(bestPT({dim - 0.5, dim - 0.5})), bl.value_or(bestPT({0.5, dim - 0.5}))});
+
+	co_yield SampleGrid(image, dim, dim, tunedPT);
+
+	// fall back to the transform based on the finder pattern alone (findCorner can fail when corner modules are white)
+	co_yield SampleGrid(image, dim, dim, bestPT);
 }
 
-DetectorResult SampleRMQR(const BitMatrix& image, const ConcentricPattern& fp)
+DetectorResults SampleRMQR(const BitMatrix& image, const ConcentricPattern& fp)
 {
 	auto fpQuad = FindConcentricPatternCorners(image, fp, fp.size, 2);
 	if (!fpQuad)
-		return {};
+		co_return;
 
 	auto srcQuad = Rectangle(7, 7, 0.5);
 
@@ -759,8 +899,8 @@ DetectorResult SampleRMQR(const BitMatrix& image, const ConcentricPattern& fp)
 			continue;
 
 		uint32_t formatInfoBits = 0;
-		for (int i = 0; i < Size(FORMAT_INFO_COORDS); ++i)
-			AppendBit(formatInfoBits, cur.blackAt(mod2Pix(centered(FORMAT_INFO_COORDS[i]))));
+		for (auto c : FORMAT_INFO_COORDS)
+			AppendBit(formatInfoBits, cur.blackAt(mod2Pix(centered(c))));
 
 		auto fi = FormatInformation::DecodeRMQR(formatInfoBits, 0 /*formatInfoBits2*/);
 		if (fi.hammingDistance < bestFI.hammingDistance) {
@@ -770,52 +910,90 @@ DetectorResult SampleRMQR(const BitMatrix& image, const ConcentricPattern& fp)
 	}
 
 	if (!bestFI.isValid())
-		return {};
+		co_return;
 
 	const PointI dim = Version::SymbolSize(bestFI.microVersion, Type::rMQR);
+	const Version* version = Version::rMQR(bestFI.microVersion);
+	if (!version)
+		co_return;
 
-	// TODO: this is a WIP
-	auto intersectQuads = [](QuadrilateralF& a, QuadrilateralF& b) {
-		auto tl = Center(a);
-		auto br = Center(b);
-		// rotate points such that topLeft of a is furthest away from b and topLeft of b is closest to a
-		auto dist2B = [c = br](auto a, auto b) { return distance(a, c) < distance(b, c); };
-		auto offsetA = narrow_cast<int>(std::max_element(a.begin(), a.end(), dist2B) - a.begin());
-		auto dist2A = [c = tl](auto a, auto b) { return distance(a, c) < distance(b, c); };
-		auto offsetB = narrow_cast<int>(std::min_element(b.begin(), b.end(), dist2A) - b.begin());
+	auto mod2Pix = bestPT;
+	auto grid = LocalGrid(image, mod2Pix, dim);
+	auto apM = version->alignmentPatternCenters();
+	apM.insert(apM.begin(), 0);       // include the top-left corner module in the alignment pattern centers
+	apM.insert(apM.end(), dim.x - 1); // include the top-right corner module in the alignment pattern centers
+	auto apP = Matrix<std::optional<PointF>>(Size(apM), 2); // found/guessed alignment pattern positions in pixels
+	const int R = 5;
+	using enum LocalGrid::Pattern;
 
-		a = RotatedCorners(a, offsetA);
-		b = RotatedCorners(b, offsetB);
+	apP.set(0, 0, mod2Pix(centered(PointI{0, 0})));         // tl fp corner
+	apP.set(0, 1, mod2Pix(centered(PointI{0, dim.y - 1}))); // bl fp corner
+	if (dim.y > 9)
+		if (auto bl = grid.at({0, dim.y - 1}, {1, -1})
+						  .find({
+							  // bl corner finder pattern
+							  {"ru", B, {}, 2},
+							  {"ru", W, {-1, 1}, R},
+							  {"ld", WB, {1, -1}, 1},
+						  }))
+			apP.set(0, 1, bl);
 
-		auto tr = (intersect(RegressionLine(a[0], a[1]), RegressionLine(b[1], b[2]))
-				   + intersect(RegressionLine(a[3], a[2]), RegressionLine(b[0], b[3])))
-				  / 2;
-		auto bl = (intersect(RegressionLine(a[0], a[3]), RegressionLine(b[2], b[3]))
-				   + intersect(RegressionLine(a[1], a[2]), RegressionLine(b[0], b[1])))
-				  / 2;
-
-		log(tr, 2);
-		log(bl, 2);
-
-		return QuadrilateralF{tl, tr, br, bl};
-	};
-
-	if (auto found = LocateAlignmentPattern(image, fp.size / 7, bestPT(dim - PointF(3, 3)))) {
-		log(*found, 2);
-		if (auto spQuad = FindConcentricPatternCorners(image, *found, fp.size / 2, 1)) {
-			auto dest = intersectQuads(*fpQuad, *spQuad);
-			if (dim.y <= 9) {
-				bestPT = PerspectiveTransform({{6.5, 0.5}, {dim.x - 1.5, dim.y - 3.5}, {dim.x - 1.5, dim.y - 1.5}, {6.5, 6.5}},
-											  {fpQuad->topRight(), spQuad->topRight(), spQuad->bottomRight(), fpQuad->bottomRight()});
-			} else {
-				dest[0] = fp;
-				dest[2] = *found;
-				bestPT = PerspectiveTransform({{3.5, 3.5}, {dim.x - 2.5, 3.5}, {dim.x - 2.5, dim.y - 2.5}, {3.5, dim.y - 2.5}}, dest);
-			}
-		}
+	for (int i = 1; i < Size(apM) - 1; ++i) {
+		auto tr = grid.at({apM[i], 0}, {0, 2})
+					  .find({
+						  {"lr", WB, {}, R, 1},
+						  {"d", BW, {}, R - 1},
+						  //   {"lr", W, {0, -1}, R}, // quiet zone
+						  {"d", B, {-1, 0}, 2},
+						  {"d", B, {+1, 0}, 2},
+					  });
+		auto br = grid.at({apM[i], dim.y - 1}, {0, -2})
+					  .find({
+						  {"lr", WB, {}, R, 1},
+						  {"u", BW, {}, R - 1},
+						  //   {"lr", W, {0, +1}, R}, // quiet zone
+						  {"u", B, {-1, 0}, 2},
+						  {"u", B, {+1, 0}, 2},
+					  });
+		apP.set(i, 0, tr);
+		apP.set(i, 1, br);
+		if (tr && br)
+			mod2Pix = PerspectiveTransform(Rectangle(apM[i] + 1, dim.y, 0.5), {*apP(0, 0), *tr, *br, *apP(0, 1)});
 	}
 
-	return SampleGrid(image, dim.x, dim.y, bestPT);
+	// estimate module size at module coordinates x/y based on current mod2Pix
+	auto estimateModuleSize = [&mod2Pix, &dim]() {
+		auto p0 = mod2Pix(centered(dim - PointF(3, 3)));
+		auto p1 = mod2Pix(centered(dim - PointF(2, 3)));
+		auto p2 = mod2Pix(centered(dim - PointF(3, 2)));
+		return std::min(distance(p0, p1), distance(p0, p2));
+	}();
+
+	std::optional<PointF> tr, br;
+
+	if (auto ap = LocateAlignmentPattern(image, estimateModuleSize, mod2Pix(centered(dim - PointF(3, 3))))) {
+		// estimate tr based on current mod2pix and deviation of ap from its expected position
+		auto delta = *ap - mod2Pix(centered(dim - PointF(3, 3)));
+		tr = mod2Pix(centered(PointI{dim.x - 1, 0})) + delta;
+		auto rect = Rectangle(dim.x, dim.y, 0.5);
+		rect[2] = rect[2] - PointF(2, 2);
+		mod2Pix = PerspectiveTransform(rect, {*apP(0, 0), *tr, *ap, *apP(0, 1)});
+		tr = grid.at({dim.x - 1, 0}, {-3, 3})
+					.find({
+						{"ld", B, {0, 0}, 2},
+						{"ld", W, {+1, -1}, R},
+						{"ru", WB, {-1, +1}, 1},
+					})
+					.value_or(*tr);
+		br = mod2Pix(centered(PointI{dim.x - 1, dim.y - 1}));
+	}
+
+	apP.set(Size(apM) - 1, 0, tr);
+	apP.set(Size(apM) - 1, 1, br);
+	if (tr && br)
+		mod2Pix = PerspectiveTransform(Rectangle(dim.x, dim.y, 0.5), {*apP(0, 0), *tr, *br, *apP(0, 1)});
+
+	co_yield SampleGrid(image, dim.x, dim.y, mod2Pix, std::move(apP), apM, std::vector{0, dim.y - 1});
 }
 
 } // namespace ZXing::QRCode

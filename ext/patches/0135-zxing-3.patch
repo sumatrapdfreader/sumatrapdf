@@ -1,0 +1,68 @@
+barcode: adapt the MuPDF bridge to ZXing-C++ 3
+
+Pass creation options in the format expected by ZXing 3 and use a
+negative scale to request an output size. Map variants to their base
+format when MuPDF has no exact match.
+---
+diff --git a/source/fitz/zxingbarcode.cpp b/source/fitz/zxingbarcode.cpp
+index 1bbeecc392..a5fa332468 100644
+--- a/source/fitz/zxingbarcode.cpp
++++ b/source/fitz/zxingbarcode.cpp
+@@ -31,6 +31,7 @@
+ #include "ReadBarcode.h"
+ 
+ #ifdef ZXING_EXPERIMENTAL_API
++#include "CreateBarcode.h"
+ #include "WriteBarcode.h"
+ #else
+ #include "BitMatrix.h"
+@@ -51,7 +52,7 @@ static BarcodeFormat formats[FZ_BARCODE__LIMIT] =
+ 	BarcodeFormat::Code93,
+ 	BarcodeFormat::Code128,
+ 	BarcodeFormat::DataBar,
+-	BarcodeFormat::DataBarExpanded,
++	BarcodeFormat::DataBarExp,
+ 	BarcodeFormat::DataMatrix,
+ 	BarcodeFormat::EAN8,
+ 	BarcodeFormat::EAN13,
+@@ -65,7 +66,7 @@ static BarcodeFormat formats[FZ_BARCODE__LIMIT] =
+ #ifdef ZXING_EXPERIMENTAL_API
+ 	BarcodeFormat::RMQRCode,
+ 	BarcodeFormat::DXFilmEdge,
+-	BarcodeFormat::DataBarLimited,
++	BarcodeFormat::DataBarLtd,
+ #endif
+ };
+ 
+@@ -80,6 +81,13 @@ format_to_fz(BarcodeFormat format)
+ 		if (format == formats[i])
+ 			return (fz_barcode_type)i;
+ 	}
++	/* ZXing 3 reports variants such as QRCodeModel2. Prefer exact matches
++	 * above so MicroQRCode and RMQRCode keep their individual types. */
++	for (i = 1; i < n; i++)
++	{
++		if (format <= formats[i])
++			return (fz_barcode_type)i;
++	}
+ 	return FZ_BARCODE_NONE;
+ }
+ 
+@@ -101,12 +109,12 @@ unsigned char *barcode_create(fz_barcode_type type, const char *value, int size,
+ 		{
+ 			char ec_str[16];
+ 			BarcodeFormat format = formats[type];
+-			sprintf(ec_str, "%d", ec_level);
+-			CreatorOptions cOpts = CreatorOptions(format).ecLevel(ec_str);
++			sprintf(ec_str, "ecLevel=%d", ec_level);
++			CreatorOptions cOpts = CreatorOptions(format, ec_str);
+ 			Barcode barcode = CreateBarcodeFromText(value, cOpts);
+-			WriterOptions wOpts = WriterOptions().withQuietZones(!!quiet).withHRT(!!hrt).rotate(0);
+-			if (size)
+-				wOpts.sizeHint(size);
++			WriterOptions wOpts = WriterOptions().addQuietZones(!!quiet).addHRT(!!hrt).rotate(0);
++			if (size > 0)
++				wOpts.scale(-size);
+ 			else
+ 				wOpts.scale(2); /* Smallest size that gives text */
+ 			Image bitmap = WriteBarcodeToImage(barcode, wOpts);

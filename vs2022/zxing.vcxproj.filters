@@ -34,8 +34,8 @@
     <Filter Include="ext\zxing-cpp\core\src\datamatrix">
       <UniqueIdentifier>{92A2E125-FE10-37A5-47FA-F1A4B3A72C41}</UniqueIdentifier>
     </Filter>
-    <Filter Include="ext\zxing-cpp\core\src\libzint">
-      <UniqueIdentifier>{1FD4AC84-0BFA-76EB-F43F-FCB6E0049CB7}</UniqueIdentifier>
+    <Filter Include="ext\zxing-cpp\core\src\librscpp">
+      <UniqueIdentifier>{E2E0BB19-4EC4-CA59-57C7-F895C32991AA}</UniqueIdentifier>
     </Filter>
     <Filter Include="ext\zxing-cpp\core\src\libzueci">
       <UniqueIdentifier>{7AC44D1A-E6A7-5C5A-EFAA-8A965B0D23AB}</UniqueIdentifier>
@@ -198,6 +198,9 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\Barcode.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\BarcodeData.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\BarcodeFormat.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
@@ -205,9 +208,6 @@
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitArray.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\BitHacks.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitMatrix.h">
@@ -225,9 +225,6 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\ByteArray.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ByteMatrix.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\CharacterSet.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
@@ -237,7 +234,10 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\Content.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\DecodeHints.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ContentType.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\CreateBarcode.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\DecoderResult.h">
@@ -258,15 +258,6 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\GTIN.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Generator.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\GenericGF.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\GenericGFPoly.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\GlobalHistogramBinarizer.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
@@ -282,7 +273,13 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\ImageView.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\LogMatrix.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\JSON.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\LocalGrid.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\Log.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\Matrix.h">
@@ -318,34 +315,34 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\ReaderOptions.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomonDecoder.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomonEncoder.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomon.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\RegressionLine.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Result.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\ResultPoint.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Scope.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdGenerator.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdPrint.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdScope.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\StructuredAppend.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\SymbologyIdentifier.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\TextDecoder.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\TextEncoder.h">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\TextUtfEncoding.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\ThresholdBinarizer.h">
@@ -355,6 +352,9 @@
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\Utf.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\Version.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\WhiteRectDetector.h">
@@ -379,6 +379,9 @@
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\ZXingCpp.h">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ZXingQt.h">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\aztec\AZDecoder.h">
@@ -444,107 +447,17 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\datamatrix\DMWriter.h">
       <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\aztec.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\decode.h">
+      <Filter>ext\zxing-cpp\core\src\librscpp</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\big5.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\encode.h">
+      <Filter>ext\zxing-cpp\core\src\librscpp</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\channel_precalcs.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\field.h">
+      <Filter>ext\zxing-cpp\core\src\librscpp</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\code128.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\common.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\dmatrix.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\dmatrix_trace.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\eci.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\eci_sb.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\filemem.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gb18030.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gb2312.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gbk.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\general_field.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gs1.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gs1_lint.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\iso3166.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\iso4217.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\ksx1001.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\large.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\maxicode.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\output.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417_tabs.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417_trace.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\qr.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\raster_font.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\reedsol.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\reedsol_logs.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\rss.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\sjis.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zfiletypes.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zint.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zintconfig.h">
-      <Filter>ext\zxing-cpp\core\src\libzint</Filter>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\poly.h">
+      <Filter>ext\zxing-cpp\core\src\librscpp</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\libzueci\zueci.h">
       <Filter>ext\zxing-cpp\core\src\libzueci</Filter>
@@ -603,6 +516,9 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode39Writer.h">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode93Patterns.h">
+      <Filter>ext\zxing-cpp\core\src\oned</Filter>
+    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode93Reader.h">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClInclude>
@@ -648,6 +564,9 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODRowReader.h">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODTelepenReader.h">
+      <Filter>ext\zxing-cpp\core\src\oned</Filter>
+    </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODUPCAWriter.h">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClInclude>
@@ -660,7 +579,10 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODWriterHelper.h">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\CustomData.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\MicroPDFReader.h">
+      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDF417.h">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFBarcodeMetadata.h">
@@ -681,10 +603,10 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCompaction.h">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDecoder.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCustomData.h">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDecoderResultExtra.h">
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDecoder.h">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetectionResult.h">
@@ -700,12 +622,6 @@
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFHighLevelEncoder.h">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusGF.h">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClInclude>
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusPoly.h">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFReader.h">
@@ -968,19 +884,13 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\Content.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\DecodeHints.cpp">
+    <ClCompile Include="..\ext\zxing-cpp\core\src\CreateBarcode.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\Error.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\GTIN.cpp">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\GenericGF.cpp">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\GenericGFPoly.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\GlobalHistogramBinarizer.cpp">
@@ -995,10 +905,13 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\HybridBinarizer.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\MultiFormatReader.cpp">
+    <ClCompile Include="..\ext\zxing-cpp\core\src\JSON.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\MultiFormatWriter.cpp">
+    <ClCompile Include="..\ext\zxing-cpp\core\src\LocalGrid.cpp">
+      <Filter>ext\zxing-cpp\core\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\zxing-cpp\core\src\MultiFormatReader.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\PerspectiveTransform.cpp">
@@ -1007,10 +920,7 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\ReadBarcode.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomonDecoder.cpp">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomonEncoder.cpp">
+    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomon.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\ResultPoint.cpp">
@@ -1022,9 +932,6 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\TextEncoder.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\TextUtfEncoding.cpp">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\Utf.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
@@ -1032,9 +939,6 @@
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\WriteBarcode.cpp">
-      <Filter>ext\zxing-cpp\core\src</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ZXingC.cpp">
       <Filter>ext\zxing-cpp\core\src</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\ZXingCpp.cpp">
@@ -1046,19 +950,7 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZDetector.cpp">
       <Filter>ext\zxing-cpp\core\src\aztec</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\aztec</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZHighLevelEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\aztec</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZReader.cpp">
-      <Filter>ext\zxing-cpp\core\src\aztec</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZToken.cpp">
-      <Filter>ext\zxing-cpp\core\src\aztec</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZWriter.cpp">
       <Filter>ext\zxing-cpp\core\src\aztec</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMBitLayout.cpp">
@@ -1073,22 +965,10 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMDetector.cpp">
       <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMECEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMHighLevelEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMReader.cpp">
       <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMSymbolInfo.cpp">
-      <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMVersion.cpp">
-      <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMWriter.cpp">
       <Filter>ext\zxing-cpp\core\src\datamatrix</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\libzueci\zueci.c">
@@ -1106,28 +986,13 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCodabarReader.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCodabarWriter.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Patterns.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Reader.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Writer.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode39Reader.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode39Writer.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode93Reader.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode93Writer.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDXFilmEdgeReader.cpp">
@@ -1148,16 +1013,7 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarReader.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODEAN13Writer.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODEAN8Writer.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODITFReader.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODITFWriter.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODMultiUPCEANReader.cpp">
@@ -1166,17 +1022,17 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODReader.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCAWriter.cpp">
+    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODTelepenReader.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCEANCommon.cpp">
       <Filter>ext\zxing-cpp\core\src\oned</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCEWriter.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
+    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\MicroPDFReader.cpp">
+      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODWriterHelper.cpp">
-      <Filter>ext\zxing-cpp\core\src\oned</Filter>
+    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDF417.cpp">
+      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFBarcodeValue.cpp">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
@@ -1199,25 +1055,10 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetector.cpp">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFHighLevelEncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusGF.cpp">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusPoly.cpp">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFReader.cpp">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFScanningDecoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFWriter.cpp">
       <Filter>ext\zxing-cpp\core\src\pdf417</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\ZXBigInteger.cpp">
@@ -1238,28 +1079,16 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRDetector.cpp">
       <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QREncoder.cpp">
-      <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRErrorCorrectionLevel.cpp">
       <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRFormatInformation.cpp">
       <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
     </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRMaskUtil.cpp">
-      <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRMatrixUtil.cpp">
-      <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
-    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRReader.cpp">
       <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRVersion.cpp">
-      <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRWriter.cpp">
       <Filter>ext\zxing-cpp\core\src\qrcode</Filter>
     </ClCompile>
     <ClCompile Include="..\src\shared\mupdf\zxing-eci.cpp">

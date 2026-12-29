@@ -480,7 +480,7 @@ export const ocrTargets: Target[] = [
     ],
     exclude: ["ext/zxing-cpp/core/src/ECI.cpp"],
     defines: [
-      "ZXING_HAS_CHAR8",
+      "ZXING_INTERNAL",
       "ZXING_USE_ZINT",
       "ZXING_EXPERIMENTAL_API",
       "ZINT_NO_PNG",

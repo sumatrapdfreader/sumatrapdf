@@ -454,7 +454,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -489,7 +489,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -524,7 +524,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -559,7 +559,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -594,7 +594,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <Optimization>MinSpace</Optimization>
@@ -628,7 +628,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <Optimization>MinSpace</Optimization>
@@ -662,7 +662,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <Optimization>MinSpace</Optimization>
@@ -696,7 +696,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;DEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <Optimization>MinSpace</Optimization>
@@ -730,7 +730,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -765,7 +765,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -800,7 +800,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -835,7 +835,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -869,7 +869,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -905,7 +905,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -941,7 +941,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -977,7 +977,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -1012,7 +1012,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -1046,7 +1046,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -1080,7 +1080,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -1114,7 +1114,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <DisableSpecificWarnings>4127;4189;4324;4458;4522;4611;4702;4800;6319;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_HAS_CHAR8;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>IS_TRACY=0;IS_PERF_LOG=1;WIN32;_WIN32;WINVER=0x0601;_WIN32_WINNT=0x0601;NTDDI_VERSION=0x06010000;_HAS_ITERATOR_DEBUGGING=0;NDEBUG;_CRT_SECURE_NO_WARNINGS;ZXING_INTERNAL;ZXING_USE_ZINT;ZXING_EXPERIMENTAL_API;ZINT_NO_PNG;HAVE_ZXINGCPP;FZ_ENABLE_BARCODE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <UndefinePreprocessorDefinitions>DEBUG;%(UndefinePreprocessorDefinitions)</UndefinePreprocessorDefinitions>
       <AdditionalIncludeDirectories>..\ext\zxing-cpp\core\src;..\ext\mupdf\scripts\zxing-cpp;..\ext\zint\backend;..\ext\mupdf\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
@@ -1189,35 +1189,34 @@
     <ClInclude Include="..\ext\zint\backend\zint.h" />
     <ClInclude Include="..\ext\zint\backend\zintconfig.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Barcode.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\BarcodeData.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BarcodeFormat.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BinaryBitmap.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitArray.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\BitHacks.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitMatrix.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitMatrixCursor.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitMatrixIO.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\BitSource.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ByteArray.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ByteMatrix.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\CharacterSet.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ConcentricFinder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Content.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\DecodeHints.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ContentType.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\CreateBarcode.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\DecoderResult.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\DetectorResult.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ECI.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Error.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Flags.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\GTIN.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Generator.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\GenericGF.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\GenericGFPoly.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\GlobalHistogramBinarizer.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\GridSampler.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\HRI.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\HybridBinarizer.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ImageView.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\LogMatrix.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\JSON.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\LocalGrid.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\Log.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Matrix.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\MultiFormatReader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\MultiFormatWriter.h" />
@@ -1229,19 +1228,20 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\ReadBarcode.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Reader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ReaderOptions.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomonDecoder.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomonEncoder.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ReedSolomon.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\RegressionLine.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Result.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ResultPoint.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\Scope.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdGenerator.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdPrint.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\StdScope.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\StructuredAppend.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\SymbologyIdentifier.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\TextDecoder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\TextEncoder.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\TextUtfEncoding.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ThresholdBinarizer.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\TritMatrix.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\Utf.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\Version.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\WhiteRectDetector.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\WriteBarcode.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ZXAlgorithms.h" />
@@ -1250,6 +1250,7 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\ZXVersion.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ZXingC.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\ZXingCpp.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\ZXingQt.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\aztec\AZDecoder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\aztec\AZDetector.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\aztec\AZDetectorResult.h" />
@@ -1271,40 +1272,10 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\datamatrix\DMSymbolShape.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\datamatrix\DMVersion.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\datamatrix\DMWriter.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\aztec.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\big5.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\channel_precalcs.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\code128.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\common.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\dmatrix.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\dmatrix_trace.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\eci.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\eci_sb.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\filemem.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gb18030.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gb2312.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gbk.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\general_field.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gs1.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\gs1_lint.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\iso3166.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\iso4217.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\ksx1001.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\large.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\maxicode.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\output.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417_tabs.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\pdf417_trace.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\qr.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\raster_font.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\reedsol.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\reedsol_logs.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\rss.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\sjis.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zfiletypes.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zint.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\libzint\zintconfig.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\decode.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\encode.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\field.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\librscpp\poly.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\libzueci\zueci.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\libzueci\zueci_big5.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\libzueci\zueci_common.h" />
@@ -1324,6 +1295,7 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode128Writer.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode39Reader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode39Writer.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode93Patterns.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode93Reader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODCode93Writer.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODDXFilmEdgeReader.h" />
@@ -1339,26 +1311,26 @@
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODMultiUPCEANReader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODReader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODRowReader.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODTelepenReader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODUPCAWriter.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODUPCEANCommon.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODUPCEWriter.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\oned\ODWriterHelper.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\CustomData.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\MicroPDFReader.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDF417.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFBarcodeMetadata.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFBarcodeValue.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFBoundingBox.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCodeword.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCodewordDecoder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCompaction.h" />
+    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFCustomData.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDecoder.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDecoderResultExtra.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetectionResult.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetectionResultColumn.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetector.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFEncoder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFHighLevelEncoder.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusGF.h" />
-    <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusPoly.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFReader.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFScanningDecoder.h" />
     <ClInclude Include="..\ext\zxing-cpp\core\src\pdf417\PDFWriter.h" />
@@ -1447,76 +1419,58 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\CharacterSet.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\ConcentricFinder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\Content.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\DecodeHints.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\CreateBarcode.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\Error.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\GTIN.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\GenericGF.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\GenericGFPoly.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\GlobalHistogramBinarizer.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\GridSampler.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\HRI.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\HybridBinarizer.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\JSON.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\LocalGrid.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\MultiFormatReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\MultiFormatWriter.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\PerspectiveTransform.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\ReadBarcode.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomonDecoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomonEncoder.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\ReedSolomon.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\ResultPoint.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\TextDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\TextEncoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\TextUtfEncoding.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\Utf.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\WhiteRectDetector.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\WriteBarcode.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\ZXingC.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\ZXingCpp.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZDetector.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZEncoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZHighLevelEncoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZToken.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\aztec\AZWriter.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMBitLayout.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMDataBlock.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMDetector.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMECEncoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMHighLevelEncoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMSymbolInfo.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMVersion.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\datamatrix\DMWriter.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\libzueci\zueci.c" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\maxicode\MCBitMatrixParser.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\maxicode\MCDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\maxicode\MCReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCodabarReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCodabarWriter.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Patterns.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Reader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode128Writer.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode39Reader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode39Writer.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode93Reader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODCode93Writer.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDXFilmEdgeReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarCommon.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarExpandedBitDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarExpandedReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarLimitedReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODDataBarReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODEAN13Writer.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODEAN8Writer.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODITFReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODITFWriter.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODMultiUPCEANReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODReader.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCAWriter.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODTelepenReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCEANCommon.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODUPCEWriter.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\oned\ODWriterHelper.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\MicroPDFReader.cpp" />
+    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDF417.cpp">
+      <ObjectFileName>$(IntDir)\PDF4171.obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFBarcodeValue.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFBoundingBox.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFCodewordDecoder.cpp" />
@@ -1524,27 +1478,18 @@
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetectionResult.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetectionResultColumn.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFDetector.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFEncoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFHighLevelEncoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusGF.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFModulusPoly.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFScanningDecoder.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\PDFWriter.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\pdf417\ZXBigInteger.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRBitMatrixParser.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRCodecMode.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRDataBlock.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRDecoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRDetector.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QREncoder.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRErrorCorrectionLevel.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRFormatInformation.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRMaskUtil.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRMatrixUtil.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRReader.cpp" />
     <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRVersion.cpp" />
-    <ClCompile Include="..\ext\zxing-cpp\core\src\qrcode\QRWriter.cpp" />
     <ClCompile Include="..\src\shared\mupdf\zxing-eci.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

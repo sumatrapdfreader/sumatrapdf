@@ -17,10 +17,10 @@ leptonica       1.87.0     2026-10-14
   mupdf thirdparty submodule (Artifex fork), commit 7fbe9ea76d1e0c48a02b2ed371d24f92c7bac40c
   image processing for tesseract; the files mupdf's libleptonica.vcxproj compiles and flipdetect.c, no image codecs
 
-zxing-cpp       2.3.0      2026-10-14
+zxing-cpp       3.2.3      2026-12-28
   https://github.com/zxing-cpp/zxing-cpp
-  mupdf thirdparty submodule (Artifex fork), commit 742aef959e12a41eda494df78fd567c2e715ff57
-  barcode reading and writing for the mupdf tools (barcode); core/src only
+  upstream commit ec4fed3acc534e1c53b83f2c172dfc5d2b07fb82
+  core/src readers and Zint writer, with Version.h from core/Version.h.in
 
 zint            2.16.0     2026-12-29
   https://github.com/zint/zint
