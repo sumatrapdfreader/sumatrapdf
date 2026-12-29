@@ -70,6 +70,12 @@ export async function testit(): Promise<void> {
       await cmd("CmdRedo");
       const rect = (s: string) => /inkRect=([^\n]+)/.exec(s)![1]!.split(",").map(Number);
       const before = rect(await expect("2"));
+      // Redo keeps Ink active, but the next stroke starts a new group.
+      await stroke(0);
+      await expect("2,1");
+      await cmd("CmdUndo");
+      await expect("2");
+      await state("cancel-ink");
       // Drag one stroke. Both strokes must move together without resizing.
       const hit = { x: x - 50, y: y + 16 };
       await drawStroke(client, canvas, [hit, hit]);

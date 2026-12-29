@@ -202,6 +202,30 @@ export async function testit(): Promise<void> {
     ];
     const outside = { x: 2, y: center.y };
 
+    // #6813: draw again after both Undo and Redo without reselecting the tool.
+    // Leave one stroke for the rest of the test.
+    const checkInkHistory = async (tool: string, stroke: Point[], count: number) => {
+      const check = async (step: string, expected: number) => {
+        const s = await placementState(client);
+        if (!s?.active || s.command !== cmdId(tool) || s.mouseDown || s.annotations !== expected) {
+          throw new Error(
+            `ink-annotation-placement: after ${step}, expected ${tool} active and ${expected} annotations\n${s?.raw}`,
+          );
+        }
+      };
+      sendCommandSync(frame, cmdId("CmdUndo"));
+      await check("undo", count - 1);
+      await drawStroke(client, canvas, stroke);
+      await check("drawing after undo", count);
+      sendCommandSync(frame, cmdId("CmdUndo"));
+      sendCommandSync(frame, cmdId("CmdRedo"));
+      await check("redo", count);
+      await drawStroke(client, canvas, stroke);
+      await check("drawing after redo", count + 1);
+      sendCommandSync(frame, cmdId("CmdUndo"));
+      await check("undo extra stroke", count);
+    };
+
     sendCommandSync(frame, cmdId("CmdToggleEditPDF"));
     // The annotation row reports a 0,0 rect until it lays out. A click there
     // is the frame origin and drops the document.
@@ -269,6 +293,7 @@ export async function testit(): Promise<void> {
     if (state.mouseDown || state.strokes !== 0 || state.annotations !== 1) {
       throw new Error(`ink-annotation-placement: first stroke did not commit on release\n${state.raw}`);
     }
+    await checkInkHistory("CmdCreateAnnotInk", stroke1, 1);
 
     await drawStroke(client, canvas, stroke2);
     state = await placementState(client);
@@ -315,6 +340,7 @@ export async function testit(): Promise<void> {
     sendCommand(frame, cmdId("CmdInkHighlighter"));
     await waitForPlacement(client, true, "freehand highlighter");
     await drawStroke(client, canvas, stroke2);
+    await checkInkHistory("CmdInkHighlighter", stroke2, 5);
     await pressEscape(frame);
     await waitForPlacement(client, false, "finish highlight");
     sendCommandSync(frame, cmdId("CmdSaveAnnotations"));
