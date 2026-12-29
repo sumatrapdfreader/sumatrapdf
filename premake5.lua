@@ -73,6 +73,15 @@ newoption {
   description = "use clang-cl.exe instead of cl.exe"
 }
 
+newoption {
+  trigger = "zlib-ng",
+  description = "Build a-zlib with zlib-ng in compatibility mode"
+}
+
+-- bin/premake5 --zlib-ng vs2022 selects zlib-ng. Regenerate without the flag to restore zlib.
+local useZlibNg = _OPTIONS["zlib-ng"]
+local zlibInclude = useZlibNg and ".work/zlib-ng" or "ext/a-zlib"
+
 -- TODO: test this option
 -- usestandardpreprocessor 'On'
 
@@ -260,10 +269,29 @@ function perf_log_hooks()
   filter {}
 end
 
-function zlib_defines()
-  includedirs {
-    "ext/a-zlib",
-  }
+-- Generate the unprefixed Windows compatibility headers from upstream's
+-- templates. Keep them out of ext/ and don't invalidate objects on every run.
+if useZlibNg then
+  os.mkdir(zlibInclude)
+  local function header(name, suffix)
+    local f = assert(io.open("ext/zlib-ng/" .. name .. suffix, "rb"))
+    local data = f:read("*a"):gsub("@ZLIB_SYMBOL_PREFIX@", "")
+    f:close()
+    local dst = zlibInclude .. "/" .. name
+    f = io.open(dst, "rb")
+    if f then
+      local old = f:read("*a")
+      f:close()
+      if old == data then return end
+    end
+    f = assert(io.open(dst, "wb"))
+    f:write(data)
+    f:close()
+  end
+  header("gzread_mangle.h", ".in")
+  header("zlib.h", ".in")
+  header("zconf.h", ".in")
+  header("zlib_name_mangling.h", ".empty")
 end
 
 -- add to a project that links zlib
@@ -280,7 +308,7 @@ end
 
 -- add to a project that needs to see zlib headers
 function uses_zlib()
-  zlib_defines()
+  includedirs { zlibInclude }
 end
 
 -- out/<cfg>/ holds only shipping binaries (*.exe, *.dll, *.pdb). Everything
@@ -722,7 +750,7 @@ workspace "SumatraPDF"
       "HEIC_HAVE_ZLIB",
       "HEIC_HAVE_BROTLI",
     }
-    includedirs { "ext/heicdec", "ext/dav1d/include", "ext/a-zlib", "ext/a-brotli" }
+    includedirs { "ext/heicdec", "ext/dav1d/include", zlibInclude, "ext/a-brotli" }
     files { "ext/heicdec/heic.c", "ext/heicdec/heic.h" }
 
   project "dav1d"
@@ -759,7 +787,31 @@ workspace "SumatraPDF"
     optimized_conf()
     favor_speed()
     disablewarnings { "4005", "4131", "4244", "4245", "4267", "4996" }
-    zlib_files()
+    if useZlibNg then
+      uses_zlib()
+      includedirs { "ext/zlib-ng" }
+      defines { "ZLIB_COMPAT", "WITH_GZFILEOP", "WITH_OPTIM", "NO_FSEEKO", "_CRT_NONSTDC_NO_DEPRECATE" }
+      buildoptions { "/std:c11" }
+      warnings "Off"
+      files { "ext/zlib-ng/*.c", "ext/zlib-ng/arch/generic/*.c" }
+      -- Keep the same flat project as a-zlib so switching back leaves no .filters file.
+      vpaths { [""] = "ext/zlib-ng/**" }
+      -- Runtime dispatch. Only the specialized files may use AVX instructions.
+      filter "platforms:x86 or x64 or x64_asan"
+        files { "ext/zlib-ng/arch/x86/*.c" }
+        defines {
+          "X86_FEATURES", "HAVE_CPUID_MS", "X86_HAVE_XSAVE_INTRIN", "X86_SSE2", "X86_SSSE3",
+          "X86_SSE41", "X86_SSE42", "X86_PCLMULQDQ_CRC", "X86_AVX2", "X86_AVX512",
+          "X86_AVX512VNNI", "X86_VPCLMULQDQ_CRC",
+        }
+      filter "files:**_avx2.c"
+        buildoptions { "/arch:AVX2" }
+      filter "files:**_avx512*.c or **_vpclmulqdq.c"
+        buildoptions { "/arch:AVX512" }
+      filter {}
+    else
+      zlib_files()
+    end
 
   -- Used by mupdf (linked) and by bench_image.
   project "libjpeg-turbo"
@@ -1244,7 +1296,7 @@ workspace "SumatraPDF"
     }
 
   -- LzSA archive tool (packs installer payloads / PDBs, see LzmaSimpleArchive.cpp).
-  -- Self-contained: compiles its own base + LZMA + zlib rather than linking them.
+  -- Self-contained with the default zlib. Share the SIMD build of zlib-ng.
   project "MakeLZSA"
     static_app_objdir()
     static_linker_intermediates()
@@ -1258,7 +1310,11 @@ workspace "SumatraPDF"
     -- build the LZMA encoder single-threaded (avoids LzFindMt/MtCoder/Threads)
     defines { "Z7_ST" }
     makelzsa_files()
-    zlib_files()
+    if useZlibNg then
+      links_zlib()
+    else
+      zlib_files()
+    end
     uses_zlib()
     links { "shlwapi", "version", "comctl32", "crypt32", "wintrust" }
 
