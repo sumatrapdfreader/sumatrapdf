@@ -1,8 +1,8 @@
 // Builds the ng release and packs it as an AppImage: one file that runs on
 // any distribution and replaces itself with the next version (see
-// src/ng/UpdateSelf_linux.cpp). Built like the .tar.xz: libstdc++ and libgcc
-// linked statically, on the oldest supported glibc (Ubuntu 22.04); the GUI
-// libraries stay the system's.
+// src/ng/UpdateSelf_linux.cpp). Like the .tar.xz, it links libstdc++, libgcc
+// and libcrypto statically on the oldest supported glibc (Ubuntu 22.04).
+// The GUI libraries stay shared.
 //
 //   bun cmd/ng-appimage.ts [-rev <n>] [-clean] [-no-build]
 //

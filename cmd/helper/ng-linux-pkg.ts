@@ -118,7 +118,7 @@ export function distroTag(): string {
 }
 
 // builds the release unless opts.build is false; the path of the app
-export async function buildRelease(opts: PkgOptions, staticRuntime = false): Promise<{ out: string; exe: string }> {
+export async function buildRelease(opts: PkgOptions, portable = false): Promise<{ out: string; exe: string }> {
   const flags: BuildFlags = {
     debug: false,
     asan: false,
@@ -133,10 +133,16 @@ export async function buildRelease(opts: PkgOptions, staticRuntime = false): Pro
     const args = ["cmd/ng-build.ts", "-rel", defaultTarget];
     if (opts.clean) args.push("-clean");
     if (opts.rev > 0) args.push("-rev", String(opts.rev));
-    if (staticRuntime) args.push("-static");
+    if (portable) args.push("-static", "-static-crypto");
     await runInherit(["bun", ...args]);
   }
   if (!existsSync(exe)) throw new Error(`missing ${exe}`);
+  if (portable) {
+    // Check direct dependencies only. ldd also lists the host libcurl's TLS backend.
+    const dynamic = run(["readelf", "-dW", exe]);
+    const openssl = /\(NEEDED\).*\[(lib(?:crypto|ssl)\.so(?:\.[^\]]+)?)\]/.exec(dynamic);
+    if (openssl) throw new Error(`${exe} needs ${openssl[1]}. Rebuild with -static-crypto for portable packages.`);
+  }
   sharedLibs(exe);
   return { out, exe };
 }
@@ -235,6 +241,14 @@ export function stageUsr(exe: string, stage: string, debug: string, kind: PkgKin
   mkdirSync(docDir, { recursive: true });
   writeFileSync(join(docDir, "copyright"), copyright());
   files.push(`usr/share/doc/${pkgName}/copyright`);
+  if (kind === "appimage" || kind === "tar") {
+    // Include the notices for the libcrypto archive from Ubuntu's libssl-dev.
+    const notices = "/usr/share/doc/libssl-dev/copyright";
+    if (existsSync(notices)) {
+      add(notices, `usr/share/doc/${pkgName}/copyright.openssl`, 0o644);
+      add("/usr/share/common-licenses/Apache-2.0", `usr/share/doc/${pkgName}/Apache-2.0`, 0o644);
+    }
+  }
   mkdirSync(join(stage, packageInfoPath, ".."), { recursive: true });
   writeFileSync(join(stage, packageInfoPath), packageInfo(kind, pkgKey(kind)));
   chmodSync(join(stage, packageInfoPath), 0o644);

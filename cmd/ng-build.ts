@@ -45,6 +45,7 @@ Options:
   -clang            Windows: clang-cl instead of cl.exe
   -asan             address sanitizer
   -static           Linux: link libstdc++ and libgcc statically
+  -static-crypto    Linux: link libcrypto statically for portable packages
   -profile          Windows, cl.exe: orig's Profile build (PerfLog, /callcap);
                     run with -start-perf-log -log-perf-file <path>
   -clean            delete the output directory first
@@ -97,6 +98,7 @@ function parseArgs(args: string[]): Options {
     else if (a === "-clang") flags.clang = true;
     else if (a === "-asan") flags.asan = true;
     else if (a === "-static") flags.staticRuntime = true;
+    else if (a === "-static-crypto") flags.staticCrypto = true;
     else if (a === "-profile") flags.profile = true;
     else if (a === "-clean") flags.clean = true;
     else if (a === "-rev") {

@@ -27,14 +27,17 @@ repositories, defer Flathub.
 
 - `ng-linux-release.yml`: drop the `ubuntu-24.04-arm` runner. Add
   `{ image: "ubuntu:22.04", fmt: appimage }`.
-- `cmd/ng-appimage.ts`: the release built like the .tar.xz (static
-  libstdc++, Ubuntu 22.04's glibc), the install tree staged as an AppDir
+- `cmd/ng-appimage.ts`: the release built like the .tar.xz (static libstdc++,
+  libgcc and libcrypto, Ubuntu 22.04's glibc), the install tree staged as an AppDir
   (`usr/...` plus `AppRun`, the .desktop file and icon at the top), packed with
   a pinned `appimagetool` and type 2 runtime (downloaded, sha256 checked; run
   with `APPIMAGE_EXTRACT_AND_RUN=1`: no FUSE in a container).
   Output: `SumatraPDF-<ver>-x86_64.AppImage` and its `.debug`.
-  The GUI libraries (GTK-free: X11, cairo, pango, curl, openssl) stay the
-  system's, as in the .tar.xz.
+  X11, cairo, pango and curl stay shared. PDF signatures use a private copy
+  of libcrypto so they work on systems without OpenSSL 3.
+  For local builds, check `pkg-config --static --libs libcrypto` for extra
+  dependencies. Ubuntu 26.04 needs `libjitterentropy3-dev`, `zlib1g-dev` and
+  `libzstd-dev` in addition to `libssl-dev`.
 - `cmd/ng-linux-ci.sh`: after packaging, fail if the binary's ELF note needs
   more than x86-64 baseline (`readelf -n`), as linux-daily does.
 

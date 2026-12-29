@@ -29,6 +29,8 @@ export type BuildFlags = {
   rev?: number;
   /** Linux: link libstdc++ and libgcc into the executable */
   staticRuntime?: boolean;
+  /** Linux: embed libcrypto for the AppImage and portable tarball */
+  staticCrypto?: boolean;
 };
 
 export type Fail = (msg: string) => never;
@@ -966,7 +968,22 @@ function linkCmd(
         ld.push(...macLibs);
       }
     } else {
-      if (t.systemDeps !== "archive") ld.push(...linuxDeps().libs);
+      if (t.systemDeps !== "archive") {
+        const libs = linuxDeps().libs;
+        if (f.staticCrypto) {
+          // PDF signatures use libcrypto only. Keep its symbols private so
+          // system libraries like libcurl can load their own OpenSSL version.
+          // Ask for libcrypto's private dependencies too. They vary by distro.
+          const crypto = pkgConfig("--libs", ["--static", "libcrypto"]);
+          ld.push(
+            "-Wl,--exclude-libs,libcrypto.a",
+            ...crypto.map((lib) => (lib === "-lcrypto" ? "-l:libcrypto.a" : lib)),
+          );
+          ld.push(...libs.filter((lib) => lib !== "-lssl" && lib !== "-lcrypto"));
+        } else {
+          ld.push(...libs);
+        }
+      }
       ld.push("-lm", "-lpthread", "-ldl");
       if (f.staticRuntime) ld.push("-static-libstdc++", "-static-libgcc");
     }
