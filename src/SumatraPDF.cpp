@@ -3284,27 +3284,9 @@ static void MaybeShowDefaultAppNotification(MainWindow* win) {
         return;
     }
 
-    // "SumatraPDF is no longer the default app for opening [pdf](CmdFixDefaultApp .pdf), ..."
-    str::Builder sb;
-    sb.Append(StrL("SumatraPDF is no longer the default app for opening "));
-    int nShow = std::min(len(missing), kMaxDefaultAppLinks);
-    for (int i = 0; i < nShow; i++) {
-        if (i > 0) {
-            sb.Append(StrL(", "));
-        }
-        Str ext = missing[i]; // ".pdf"
-        // link text without the leading dot: "pdf"
-        Str label = (len(ext) > 0 && ext.s[0] == '.') ? Str(ext.s + 1, ext.len - 1) : ext;
-        sb.Append(fmt("[%s](CmdFixDefaultApp %s)", label, ext));
-    }
-    if (len(missing) > nShow) {
-        sb.Append(fmt(" and %d more", len(missing) - nShow));
-    }
-    sb.Append(StrL(". Click a link to fix."));
-
     NotificationCreateArgs args;
     args.win = win;
-    args.msg = ToStrTemp(sb);
+    args.msg = DefaultAppNotificationTemp(missing);
     args.timeoutMs = kNotifNoTimeout;
     args.groupId = kNotifDefaultApp;
     args.corner = NotifCorner::BottomBar;
@@ -10297,7 +10279,7 @@ static void ListPrintersShowResult(ListPrintersResult* d) {
 
     RemoveNotificationsForGroup(parent, kNotifActionResponse);
     // ShowTextInWindow copies text into the edit control before returning.
-    ShowTextInWindow(StrL("SumatraPDF - Printers"), text);
+    ShowTextInWindow(Tr("SumatraPDF - Show Printers"), text);
     str::Free(text);
 }
 
@@ -10717,7 +10699,7 @@ void LaunchDocumentation(Str docURI) {
         }
 
         SimpleBrowserCreateArgs args;
-        args.title = StrL("SumatraPDF Documentation");
+        args.title = Tr("SumatraPDF manual");
         args.url = localUrl;
         HWND parentFrame = ManualBrowserParentFrame();
         gManualBrowserParentHwnd = parentFrame;
@@ -11483,7 +11465,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdDebugShowDownloadedFonts:
-            ShowTextInWindow(StrL("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
+            ShowTextInWindow(Tr("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
             break;
 
         case CmdScreenshot:
@@ -12499,7 +12481,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                     TempStr info = EngineMupdfGetPdfInfo(tab->filePath,
                                                          EngineMupdfToolPasswordTemp(tab->GetEngine(), tab->filePath));
                     if (info) {
-                        tab->hwndPDFInfo = ShowTextInWindow(StrL("PDF Info"), info, &tab->hwndPDFInfo);
+                        tab->hwndPDFInfo = ShowTextInWindow(Tr("PDF Info"), info, &tab->hwndPDFInfo);
                     }
                 }
             }
@@ -12513,7 +12495,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
                 // copies it before returning, so it must not be kept past this frame.
                 TempStr text = engine->GetErrorsTextTemp();
                 TextWindowOption opt = DocErrorsWindowOption();
-                ShowTextInWindow(StrL("Errors"), text, nullptr, &opt);
+                ShowTextInWindow(Tr("Errors"), text, nullptr, &opt);
             }
             break;
         }

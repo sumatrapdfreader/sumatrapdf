@@ -246,8 +246,7 @@ void OnTemporaryFileNotifClosed(NotificationClosedEvent* ev);
 
 constexpr const char* kSumatraWindowTitle = "SumatraPDF";
 
-// Cap how many extension links we put in the bar
-constexpr int kMaxDefaultAppLinks = 8;
+TempStr DefaultAppNotificationTemp(const StrVec& missing);
 
 extern Kind kNotifPersistentWarning;
 extern Kind kNotifDocErrors;

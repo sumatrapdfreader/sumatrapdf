@@ -1652,27 +1652,9 @@ void ShowDefaultAppNotification(MainWindow* win, const StrVec& missing) {
         return;
     }
 
-    // "SumatraPDF is no longer the default app for opening [pdf](CmdFixDefaultApp .pdf), ..."
-    str::Builder sb;
-    sb.Append(StrL("SumatraPDF is no longer the default app for opening "));
-    int nShow = std::min(len(missing), kMaxDefaultAppLinks);
-    for (int i = 0; i < nShow; i++) {
-        if (i > 0) {
-            sb.Append(StrL(", "));
-        }
-        Str ext = missing[i]; // ".pdf"
-        // link text without the leading dot: "pdf"
-        Str label = (len(ext) > 0 && ext.s[0] == '.') ? Str(ext.s + 1, ext.len - 1) : ext;
-        sb.Append(fmt("[%s](CmdFixDefaultApp %s)", label, ext));
-    }
-    if (len(missing) > nShow) {
-        sb.Append(fmt(" and %d more", len(missing) - nShow));
-    }
-    sb.Append(StrL(". Click a link to fix."));
-
     NotificationCreateArgs args;
     args.win = win;
-    args.msg = ToStrTemp(sb);
+    args.msg = DefaultAppNotificationTemp(missing);
     args.timeoutMs = kNotifNoTimeout;
     args.groupId = kNotifDefaultApp;
     args.corner = NotifCorner::BottomBar;
@@ -5636,7 +5618,7 @@ static void ListPrintersShowResult(ListPrintersResult* d) {
 
     if (IsMainWindowValidAndNotClosing(win)) {
         RemoveNotificationsForGroup(win, kNotifActionResponse);
-        ShowTextInWindow(win, StrL("SumatraPDF - Printers"), text);
+        ShowTextInWindow(win, Tr("SumatraPDF - Show Printers"), text);
     }
     str::Free(text);
 }
@@ -7909,7 +7891,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
             break;
 
         case CmdDebugShowDownloadedFonts:
-            ShowTextInWindow(win, StrL("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
+            ShowTextInWindow(win, Tr("SumatraPDF - Fonts"), DownloadedFontsReportTemp());
             break;
 
 #if OS_WIN
@@ -8272,7 +8254,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 TempStr info =
                     EngineMupdfGetPdfInfo(tab->filePath, EngineMupdfToolPasswordTemp(tab->GetEngine(), tab->filePath));
                 if (info) {
-                    ShowTextInWindow(win, StrL("PDF Info"), info);
+                    ShowTextInWindow(win, Tr("PDF Info"), info);
                 }
             }
             break;
@@ -8284,7 +8266,7 @@ void ExecuteCmd(MainWindow* win, int cmdId) {
                 // copies it before returning, so it must not be kept past this frame.
                 TempStr text = engine->GetErrorsTextTemp();
                 TextWindowOption opt = DocErrorsWindowOption();
-                ShowTextInWindow(win, StrL("Errors"), text, &opt);
+                ShowTextInWindow(win, Tr("Errors"), text, &opt);
             }
             break;
         }

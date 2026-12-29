@@ -4869,6 +4869,26 @@ void ToggleCaption(CustomCommand* cmd) {
     }
 }
 
+TempStr DefaultAppNotificationTemp(const StrVec& missing) {
+    constexpr int kMaxDefaultAppLinks = 8;
+    str::Builder sb;
+    int nShow = std::min(len(missing), kMaxDefaultAppLinks);
+    for (int i = 0; i < nShow; i++) {
+        if (i > 0) {
+            sb.Append(StrL(", "));
+        }
+        Str ext = missing[i]; // ".pdf"
+        // link text without the leading dot: "pdf"
+        Str label = (len(ext) > 0 && ext.s[0] == '.') ? Str(ext.s + 1, ext.len - 1) : ext;
+        sb.Append(fmt("[%s](CmdFixDefaultApp %s)", label, ext));
+    }
+    TempStr links = ToStrTemp(sb);
+    if (len(missing) > nShow) {
+        links = fmt(Tr("%s and %d more").s, links, len(missing) - nShow);
+    }
+    return fmt(Tr("SumatraPDF is no longer the default app for opening %s. Click a link to fix.").s, links);
+}
+
 static void OnDontShowDocErrors(bool checked) {
     gSettings->showDocumentErrors = !checked;
     ScheduleSaveSettings();

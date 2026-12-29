@@ -5,6 +5,7 @@
 
 #include "EmbeddedResources.h"
 #include "ManualPages.h"
+#include "Translations.h"
 
 constexpr const char* kImagesUrl = "https://files.sumatrapdfreader.org/assets/sumatrapdf/docs/img/";
 constexpr const char* kScriptsUrl = "https://www.sumatrapdfreader.org/docs/scripts/";
@@ -618,7 +619,7 @@ void ManualSearch(Str query, Vec<ManualHit>& out) {
         Str md = FileData(name);
         Str title = TitleOf(md);
         if (len(title) == 0) {
-            title = StrL("SumatraPDF documentation"); // the main page
+            title = Tr("SumatraPDF manual"); // the main page
         }
         if (HasAllWords(title, words)) {
             VecAppend(out, ManualHit{str::Dup(title), PageNameDup(name), FirstLinesDup(md)});

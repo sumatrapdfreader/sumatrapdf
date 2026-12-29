@@ -5,10 +5,9 @@
 //
 // Run: bun tests/issue-6045.ts [--no-build]
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { IS_MAC } from "./host.ts";
-import { cmdId, runStandalone, tmpPath } from "./util.ts";
+import { cmdId, runStandalone, writeAppdata } from "./util.ts";
 import {
   captureWindowPixels,
   captureWindowDCRegionPixels,
@@ -30,7 +29,7 @@ import {
 } from "./winapi.ts";
 import { killAndWait, launchControlled, sendCommand } from "./win-automation.ts";
 
-const HELP_TITLE = "SumatraPDF Documentation";
+const HELP_TITLE = "SumatraPDF manual";
 
 function findHelpWindow(pid: number): number {
   let found = 0;
@@ -203,12 +202,9 @@ async function waitForLightThemeText(help: number, webView: number): Promise<voi
 
 export async function testit(): Promise<void> {
   setProcessDpiAware();
-  const appdata = tmpPath("issue-6045-appdata");
-  rmSync(appdata, { recursive: true, force: true });
-  mkdirSync(appdata, { recursive: true });
-  writeFileSync(
-    join(appdata, "SumatraPDF-settings.txt"),
-    "Theme = Dark\nRestoreSession = false\nCheckForUpdates = false\n",
+  const appdata = writeAppdata(
+    "issue-6045-appdata",
+    "UiLanguage = en\nTheme = Dark\nRestoreSession = false\nCheckForUpdates = false\n",
   );
 
   const { proc, client, frame } = await launchControlled(["-appdata", appdata]);

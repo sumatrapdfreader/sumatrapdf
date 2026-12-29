@@ -1311,14 +1311,14 @@ static void OnSave(ImageEditWindow* ew) {
         Gdiplus::Rect srcRect(ew->cropX, ew->cropY, ew->cropW, ew->cropH);
         result = ew->srcBitmap->Clone(srcRect, ew->srcBitmap->GetPixelFormat());
         if (!result) {
-            WarnBox(ew->hwnd, StrL("Failed to create cropped image"), HostTr("Crop Image"));
+            WarnBox(ew->hwnd, HostTr(StrL("Failed to create cropped image")), HostTr("Crop Image"));
             return;
         }
     } else {
         // create resized bitmap
         result = new Bitmap(ew->newW, ew->newH, ew->srcBitmap->GetPixelFormat());
         if (!result) {
-            WarnBox(ew->hwnd, StrL("Failed to create resized image"), HostTr("Resize Image"));
+            WarnBox(ew->hwnd, HostTr(StrL("Failed to create resized image")), HostTr("Resize Image"));
             return;
         }
         Graphics g(result);

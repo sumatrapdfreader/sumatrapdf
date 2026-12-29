@@ -4,10 +4,23 @@
 // on every page is harmless, so it isn't counted as a document error.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseTranslations } from "../cmd/trans-dl.ts";
 import type { ControlClient } from "./control.ts";
 import { ControlCommand, withControlledSumatra } from "./control.ts";
-import { EXE, assemblePdf, runStandalone, SLOW_BUILD_FACTOR, tmpPath } from "./util.ts";
-import { sleep } from "./winapi.ts";
+import { IS_WIN } from "./host.ts";
+import {
+  EXE,
+  assemblePdf,
+  cmdId,
+  pollUntil,
+  ROOT,
+  runStandalone,
+  SLOW_BUILD_FACTOR,
+  tmpPath,
+  writeAppdata,
+} from "./util.ts";
+import { killAndWait, launchControlled, sendCommand } from "./win-automation.ts";
+import { enumWindows, getWindowPid, getWindowText, isWindowVisible, sleep } from "./winapi.ts";
 
 function pdfWithContent(stream: string): string {
   return assemblePdf([
@@ -69,6 +82,31 @@ async function check(
   );
 }
 
+// #6811: the notification and checkbox were translated, but the window title stayed "Errors".
+async function checkErrorsTitle(pdf: string, lang: string, expected: string) {
+  const dir = writeAppdata(`issue-6811-${lang}`, `UiLanguage = ${lang}`);
+  const { client, proc, frame } = await launchControlled(["-appdata", dir, pdf]);
+  try {
+    await settled(client, true);
+    sendCommand(frame, cmdId("CmdShowErrors"));
+    await pollUntil(
+      () => {
+        const titles: string[] = [];
+        enumWindows((h) => {
+          if (h !== frame && getWindowPid(h) === proc.pid && isWindowVisible(h)) titles.push(getWindowText(h));
+          return true;
+        });
+        return titles;
+      },
+      (titles) => titles.includes(expected),
+      { error: (titles) => `issue-6811: expected "${expected}", got ${JSON.stringify(titles)}` },
+    );
+  } finally {
+    client.close();
+    await killAndWait(proc);
+  }
+}
+
 export async function testit(): Promise<void> {
   const dir = tmpPath("issue-6558");
   rmSync(dir, { recursive: true, force: true });
@@ -82,6 +120,19 @@ export async function testit(): Promise<void> {
   await check(dir, broken, "", "default", true, true);
   await check(dir, broken, "ShowDocumentErrors = false\n", "setting-off", true, false);
   await check(dir, closepath, "", "closepath", false, false);
+  if (IS_WIN) {
+    const catalog = Bun.file(join(ROOT, ".work", "translations.txt"));
+    if (!catalog.size) {
+      console.log("SKIP issue-6811: no translations in this build");
+      return;
+    }
+    const { perLang } = parseTranslations(await catalog.text());
+    for (const lang of ["cn", "fr"]) {
+      const title = perLang.get(lang)?.get("Errors");
+      if (!title || title === "Errors") throw new Error(`issue-6811: missing Errors translation for ${lang}`);
+      await checkErrorsTitle(broken, lang, title);
+    }
+  }
 }
 
 if (import.meta.main) {

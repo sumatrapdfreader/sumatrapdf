@@ -70,6 +70,11 @@ function checkCpp(out: string[]): void {
       continue;
     }
 
+    // The ng version takes the owning window before the title (#6811).
+    if (/\bShowTextInWindow(?:Dialog)?\(\s*(?:(?:win|nullptr)\s*,\s*)?StrL\("[A-Za-z]/.test(text)) {
+      out.push(`${f}: translate the ShowTextInWindow title with Tr()`);
+    }
+
     const first = incs[0]!;
     if (incs.includes("gui/GpuiBridge.h") && first !== "gui/GpuiBridge.h") {
       out.push(`${f}: include gui/GpuiBridge.h first in files that use GPUI and base (first is ${first})`);

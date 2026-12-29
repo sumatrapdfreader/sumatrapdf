@@ -804,7 +804,7 @@ void EutlUpdateThread(EutlUpdateJob* job) {
         job->engine = nullptr;
     }
     job->refreshed = job->ok || job->silent;
-    TempStr msg = job->ok ? EutlCacheInfoTemp() : (err ? str::DupTemp(err) : StrL("update failed"));
+    TempStr msg = job->ok ? EutlCacheInfoTemp() : (err ? str::DupTemp(err) : str::DupTemp(Tr("Update failed")));
     job->msg = str::Dup(msg);
     str::Free(err);
     auto fn = MkFunc0<EutlUpdateJob>(OnEutlUpdateDone, job);

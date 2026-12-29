@@ -577,10 +577,10 @@ gp::El* ManualBuild::Bar(bool hasSidebar) const {
         gp::El* toggle = WordButton(GStrL("manual-sidebar"), StrL("\xE2\x98\xB0"),
                                     gp::ListenTo(gManualView, &ManualView::OnToggleSidebar));
         row->Child(
-            toggle->Tip(gManual.hideSidebar ? GStrL("Show sidebar (Ctrl + B)") : GStrL("Hide sidebar (Ctrl + B)")));
+            toggle->Tip(ToGpui(gManual.hideSidebar ? Tr("Show sidebar (Ctrl + B)") : Tr("Hide sidebar (Ctrl + B)"))));
     }
-    row->Child(WordButton(GStrL("manual-home"), StrL("SumatraPDF documentation"),
-                          gp::ListenTo(gManualView, &ManualView::OnHome)));
+    row->Child(
+        WordButton(GStrL("manual-home"), Tr("SumatraPDF manual"), gp::ListenTo(gManualView, &ManualView::OnHome)));
     Str page = PageWithoutHeading(gManual.page);
     gp::El* title = gp::Div(cx->a)->Flex1()->MinW(0);
     if (len(page) > 0 && !str::Eq(page, Str(kManualMainPage))) {
@@ -588,10 +588,10 @@ gp::El* ManualBuild::Bar(bool hasSidebar) const {
     }
     row->Child(title);
     if (IsCommandsPage() && !IsSearching()) {
-        row->Child(Field(GStrL("manual-filter"), gManual.filter, StrL("Find command"), 170));
+        row->Child(Field(GStrL("manual-filter"), gManual.filter, Tr("Find command"), 170));
     }
-    row->Child(Field(GStrL("manual-search"), gManual.search, StrL("Search documentation"), 210));
-    Str names[] = {StrL("App"), StrL("Light"), StrL("Dark")};
+    row->Child(Field(GStrL("manual-search"), gManual.search, Tr("Search documentation"), 210));
+    Str names[] = {Tr("App"), Tr("Light"), Tr("Dark")};
     int theme = ThemeChoice();
     for (int i = 0; i < dimofi(names); i++) {
         row->Child(WordButton(GpuiDup(cx->a, fmt("manual-theme-%d", i)), names[i],
@@ -649,7 +649,7 @@ gp::El* ManualBuild::Sidebar() const {
 // in place of the page while there is something to search for
 gp::El* ManualBuild::Hits() const {
     gp::El* ask = gp::Div(cx->a)->FlexRow()->W(gp::kFill)->Shrink0()->ItemsCenter()->Gap(2)->PadX(24)->PadY(8);
-    ask->Child(Text(StrL("Ask an AI:"), kBarFontPx, col.muted));
+    ask->Child(Text(Tr("Ask an AI:"), kBarFontPx, col.muted));
     for (int i = 0; i < kManualAICount; i++) {
         ask->Child(WordButton(GpuiDup(cx->a, fmt("manual-ask-%d", i)), ManualAIName(i),
                               gp::ListenTo(gManualView, &ManualView::OnAsk, (int64_t)i)));
@@ -791,7 +791,7 @@ void ManualWindowClose() {
 }
 
 static Str ManualToolTitle() {
-    return StrL("SumatraPDF Documentation");
+    return Tr("SumatraPDF manual");
 }
 
 static gp::El* ManualToolBuild(MainWindow*, gp::Ctx* cx) {

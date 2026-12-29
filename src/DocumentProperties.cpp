@@ -299,7 +299,7 @@ void OnEutlUpdateDone(EutlUpdateJob* job) {
     }
     // canceled: the user knows, and the list stays as it was
     if (!job->silent && !EutlUpdateIsCanceled(job) && job->hwnd && IsWindow(job->hwnd)) {
-        MessageBoxW(job->hwnd, CWStrTemp(job->msg), L"EU Trusted List",
+        MessageBoxW(job->hwnd, CWStrTemp(job->msg), CWStrTemp(Tr("Update EU Trusted List")),
                     MB_OK | (job->ok ? MB_ICONINFORMATION : MB_ICONWARNING));
     }
     str::Free(job->msg);

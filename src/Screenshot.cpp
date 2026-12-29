@@ -118,16 +118,9 @@ SetHotkeyWnd::~SetHotkeyWnd() {
 }
 
 void SetHotkeyWnd::UpdateUI() {
-    Str display = StrL("None");
-    if (newHotkey) {
-        display = newHotkey;
-    } else if (currentHotkey) {
-        display = currentHotkey;
-    }
     if (hotkeyDisplay) {
-        // a real combination draws as a key-cap; "None" is just text
-        bool isNone = str::Eq(display, StrL("None"));
-        TempStr markup = isNone ? str::DupTemp(display) : str::JoinTemp(StrL("(Kbd/"), display, StrL(")"));
+        Str display = newHotkey ? newHotkey : currentHotkey;
+        TempStr markup = display ? str::JoinTemp(StrL("(Kbd/"), display, StrL(")")) : str::DupTemp(Tr("None"));
         hotkeyDisplay->Reset();
         ParseTipInto(hotkeyDisplay, markup);
     }

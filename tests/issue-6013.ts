@@ -4,15 +4,15 @@
 //
 // Needs WebView2. If the documentation window never appears, skip.
 //
-// Runs on its own empty -appdata: the first check is about where the window
+// Runs on its own fresh -appdata: the first check is about where the window
 // goes when nothing is remembered yet, and HelpWindowPos in the settings the
 // exe under test happens to load (a portable SumatraPDF-settings.txt next to
 // out/<build>/SumatraPDF.exe, say) would short-circuit that placement.
 //
 // Run: bun tests/issue-6013.ts [--no-build]
 
-import { mkdirSync, rmSync } from "node:fs";
-import { cmdId, runStandalone, tmpPath } from "./util.ts";
+import { rmSync } from "node:fs";
+import { cmdId, runStandalone, writeAppdata } from "./util.ts";
 import {
   enumWindows,
   getWindowPid,
@@ -27,7 +27,7 @@ import {
 } from "./winapi.ts";
 import { killAndWait, launchControlled, sendCommandSync } from "./win-automation.ts";
 
-const HELP_TITLE = "SumatraPDF Documentation";
+const HELP_TITLE = "SumatraPDF manual";
 
 function findHelpWindow(pid: number): number {
   let found = 0;
@@ -87,9 +87,7 @@ function fullyOnWorkArea(
 }
 
 export async function testit(): Promise<void> {
-  const appdata = tmpPath("issue-6013-appdata");
-  rmSync(appdata, { recursive: true, force: true });
-  mkdirSync(appdata, { recursive: true });
+  const appdata = writeAppdata("issue-6013-appdata", "UiLanguage = en");
 
   const { proc, client, frame } = await launchControlled(["-appdata", appdata]);
   const pid = proc.pid!;

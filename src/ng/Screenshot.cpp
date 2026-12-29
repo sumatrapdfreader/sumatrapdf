@@ -377,22 +377,17 @@ gp::El* SetScreenshotHotkeyDialogBuild(MainWindow* win, gp::Ctx* cx) {
     if (!gHotkeyView.IsValid()) {
         gHotkeyView = gp::EntityNewState<SetHotkeyView>(cx->app);
     }
-    Str display = StrL("None");
-    if (len(gHotkey.newHotkey) > 0) {
-        display = gHotkey.newHotkey;
-    } else if (len(gHotkey.currentHotkey) > 0) {
-        display = gHotkey.currentHotkey;
-    }
-    bool hasKey = len(gHotkey.newHotkey) > 0 || len(gHotkey.currentHotkey) > 0;
+    Str display = gHotkey.newHotkey ? gHotkey.newHotkey : gHotkey.currentHotkey;
+    bool hasKey = len(display) > 0;
     gp::Listener onSet = gp::ListenTo(gHotkeyView, &SetHotkeyView::OnSet);
     gp::Listener onCancel = gp::ListenTo(gHotkeyView, &SetHotkeyView::OnCancel);
 
     gp::El* col = gp::Div(cx->a)->FlexCol()->W(gp::kFill);
     col->Child(DlgCaption(cx, Tr("Press a key combination:")));
-    gp::El* shown =
-        hasKey
-            ? DlgKeyCap(cx, display, true)
-            : gp::TextEl(cx->a, GpuiDup(cx->a, display))->Font(kToolDlgTextFontPx)->Fg(ToGpui(ThemeWindowTextColor()));
+    gp::El* shown = hasKey ? DlgKeyCap(cx, display, true)
+                           : gp::TextEl(cx->a, GpuiDup(cx->a, Tr("None")))
+                                 ->Font(kToolDlgTextFontPx)
+                                 ->Fg(ToGpui(ThemeWindowTextColor()));
     col->Child(gp::Div(cx->a)
                    ->FlexRow()
                    ->ItemsCenter()
