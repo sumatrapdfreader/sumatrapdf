@@ -82,8 +82,9 @@ liblzma         5.8.5      2026-12-03
   https://github.com/tukaani-project/xz/releases/tag/v5.8.5
   src/liblzma decoder subset for libarchive, plus headers from src/common
 
-lzma            9.22b      2011-04-19
+lzma            26.06      2026-11-06
   https://www.7-zip.org/sdk.html
+  lzma2606.7z, single-threaded C encoder, decoder and x86 BCJ filter for LzSA
 
 lcms2           2.20       (lcms2mt fork)
   https://github.com/ArtifexSoftware/thirdparty-lcms2

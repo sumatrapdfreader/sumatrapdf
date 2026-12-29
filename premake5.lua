@@ -1258,7 +1258,7 @@ workspace "SumatraPDF"
     disablewarnings { "4005", "4131", "4244", "4245", "4267", "4456", "4457", "4838", "4996" }
     includedirs { "src", "ext/lzma/C" }
     -- build the LZMA encoder single-threaded (avoids LzFindMt/MtCoder/Threads)
-    defines { "_7ZIP_ST" }
+    defines { "Z7_ST" }
     makelzsa_files()
     zlib_files()
     uses_zlib()

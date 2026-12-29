@@ -14,7 +14,7 @@ For the description of the format, see comment below, above ParseSimpleArchive()
 Archives are simple to create (in SumatraPDF, we used to use lzma.exe and a python script)
 there's a tool for creating them in ../MakeLzSA.cpp
 
-LzmaDecode / x86_Convert come from ext/lzma/C (LzmaDec.c, Bra86.c) compiled into
+LzmaDecode and the x86 BCJ decoder come from ext/lzma/C (LzmaDec.c, Bra86.c) compiled into
 base and SumatraPDF.exe — not from libsumatrapdf.dll (libarchive uses liblzma instead).
 The installer must decompress IDR_EMBEDDED_PAK (which contains libsumatrapdf.dll) without
 calling into that DLL.
@@ -28,12 +28,12 @@ namespace lzma {
 struct ISzAllocatorAlloc : ISzAlloc {
     Arena* a;
 
-    static void* AllocCb(void* p, size_t size) {
-        ISzAllocatorAlloc* alloc = (ISzAllocatorAlloc*)p;
+    static void* AllocCb(ISzAllocPtr p, size_t size) {
+        const auto* alloc = static_cast<const ISzAllocatorAlloc*>(p);
         return ::Alloc(alloc->a, size);
     }
-    static void FreeCb(void* p, void* address) {
-        ISzAllocatorAlloc* alloc = (ISzAllocatorAlloc*)p;
+    static void FreeCb(ISzAllocPtr p, void* address) {
+        const auto* alloc = static_cast<const ISzAllocatorAlloc*>(p);
         ::Free(alloc->a, address);
     }
 
@@ -118,9 +118,8 @@ static bool Decompress(const u8* compressed, size_t compressedSize, u8* uncompre
     }
 
     if (usesX86Filter) {
-        UInt32 x86State;
-        x86_Convert_Init(x86State);
-        x86_Convert((Byte*)uncompressed, uncompressedSize, 0, &x86State, 0);
+        UInt32 x86State = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
+        Z7_BRANCH_CONV_ST_DEC(X86)((Byte*)uncompressed, uncompressedSize, 0, &x86State);
     }
 
     return true;

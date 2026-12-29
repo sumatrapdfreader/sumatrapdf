@@ -37,7 +37,8 @@ static bool Compress(const char* uncompressed, size_t uncompressedSize, char* co
     if (*compressedSize < uncompressedSize + 1) return false;
 
     if (packing == Packing::Lzma && *compressedSize >= kLzmaHeaderSize) {
-        ISzAlloc lzmaAlloc{[](void*, size_t size) { return malloc(size); }, [](void*, void* ptr) { free(ptr); }};
+        ISzAlloc lzmaAlloc{[](ISzAllocPtr, size_t size) { return malloc(size); },
+                           [](ISzAllocPtr, void* ptr) { free(ptr); }};
         CLzmaEncProps props;
         LzmaEncProps_Init(&props);
 
@@ -45,9 +46,8 @@ static bool Compress(const char* uncompressed, size_t uncompressedSize, char* co
         AutoFree<u8> bcj_enc(AllocArray<u8>((int)uncompressedSize));
         if (bcj_enc) {
             memcpy(bcj_enc, uncompressed, uncompressedSize);
-            UInt32 x86State;
-            x86_Convert_Init(x86State);
-            x86_Convert(bcj_enc, uncompressedSize, 0, &x86State, 1);
+            UInt32 x86State = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
+            Z7_BRANCH_CONV_ST_ENC(X86)(bcj_enc, uncompressedSize, 0, &x86State);
         }
         compressed[0] = bcj_enc ? 1 : 0;
 

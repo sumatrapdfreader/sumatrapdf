@@ -55,6 +55,7 @@ function makelzsa_files()
   -- LZMA files needed by LzmaSimpleArchive (decode) and MakeLzSA.cpp (encode)
   files_in_dir("ext/lzma/C", {
     "Bra86.c",
+    "CpuArch.c",
     "LzFind.c",
     "LzmaDec.c",
     "LzmaEnc.c",

@@ -1519,7 +1519,7 @@ EXPORTS
 
 
 
-; LzmaDecode / x86_Convert are NOT exported: LzmaSimpleArchive links them into
+; LzmaDecode and the x86 BCJ decoder are NOT exported: LzmaSimpleArchive links them into
 ; SumatraPDF.exe (and base) so the installer can extract libsumatrapdf.dll without
 ; calling into the delay-loaded DLL.
 

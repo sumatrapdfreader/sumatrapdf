@@ -1,4 +1,4 @@
-7z ANSI-C Decoder 4.62
+7z ANSI-C Decoder 9.35
 ----------------------
 
 7z ANSI-C provides 7z/LZMA decoding.
@@ -29,11 +29,9 @@ Files
 How To Use
 ----------
 
-You must download 7-Zip program from www.7-zip.org.
+You can create .7z archive with 7z.exe, 7za.exe or 7zr.exe:
 
-You can create .7z archive with 7z.exe or 7za.exe:
-
-  7za.exe a archive.7z *.htm -r -mx -m0fb=255
+  7z.exe a archive.7z *.htm -r -mx -m0fb=255
 
 If you have big number of files in archive, and you need fast extracting, 
 you can use partly-solid archives:
@@ -112,14 +110,9 @@ SzArEx_Open function allocates and frees temporary structures by "allocTemp" fun
 
   Listing code:
   ~~~~~~~~~~~~~
-    {
-      UInt32 i;
-      for (i = 0; i < db.db.NumFiles; i++)
-      {
-        CFileItem *f = db.db.Files + i;
-        printf("%10d  %s\n", (int)f->Size, f->Name);
-      }
-    }
+
+    Use SzArEx_GetFileNameUtf16 function. Look example code in C\Util\7z\7zMain.c file. 
+    
 
   Extracting code:
   ~~~~~~~~~~~~~~~~
@@ -172,8 +165,8 @@ Memory usage for archive Decompressing:
      - Memory for LZMA decompressing structures
   - Main pool:
      - Memory for decompressed solid block
-     - Memory for temprorary buffers, if BCJ2 fileter is used. Usually these 
-       temprorary buffers can be about 15% of solid block size. 
+     - Memory for temporary buffers, if BCJ2 filter is used. Usually these 
+       temporary buffers can be about 15% of solid block size. 
   
 
 7z Decoder doesn't allocate memory for compressed blocks. 
