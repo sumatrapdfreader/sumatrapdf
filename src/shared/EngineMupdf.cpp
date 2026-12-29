@@ -10521,27 +10521,53 @@ static TempStr LookupMetadataTemp(fz_context* ctx, fz_document* doc, Str key) {
     return str::DupTemp(Str(buf, (int)((size_t)n - 1)));
 }
 
-#if OS_WIN || OS_DARWIN || defined(SUMATRA_HAVE_OPENSSL)
-struct SigFieldWalk {
-    Vec<pdf_obj*> fields;
-};
-
+// A signed AcroForm field can have no page widget. pdf_count_signatures()
+// counts only widgets and would miss such documents entirely (#6816).
 static void OnSigFieldArrive(fz_context* ctx, pdf_obj* node, void* arg, pdf_obj** values) {
     pdf_obj* ft = values && values[0] ? values[0] : pdf_dict_get_inheritable(ctx, node, PDF_NAME(FT));
     if (ft && pdf_name_eq(ctx, ft, PDF_NAME(Sig))) {
-        VecAppend(((SigFieldWalk*)arg)->fields, pdf_keep_obj(ctx, node));
+        auto* fields = (Vec<pdf_obj*>*)arg;
+        VecAppend(*fields, pdf_keep_obj(ctx, node));
     }
 }
 
 static void CollectSignatureFields(fz_context* ctx, pdf_document* pdfdoc, Vec<pdf_obj*>& fields) {
-    SigFieldWalk walk;
     pdf_obj* formFields = pdf_dict_getp(ctx, pdf_trailer(ctx, pdfdoc), "Root/AcroForm/Fields");
     pdf_obj* ftName[2] = {PDF_NAME(FT), nullptr};
     pdf_obj* ftVal = nullptr;
-    pdf_walk_tree(ctx, formFields, PDF_NAME(Kids), OnSigFieldArrive, nullptr, &walk, ftName, &ftVal);
-    fields = walk.fields;
+    pdf_walk_tree(ctx, formFields, PDF_NAME(Kids), OnSigFieldArrive, nullptr, &fields, ftName, &ftVal);
 }
 
+int EngineMupdfCountSignedSignatures(EngineBase* engine) {
+    EngineMupdf* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc) {
+        return 0;
+    }
+    ScopedRecursiveMutex scope(&e->docLock);
+    fz_context* ctx = e->BaseCtx(scope);
+    Vec<pdf_obj*> fields;
+    int n = 0;
+    fz_var(n);
+    fz_try(ctx) {
+        CollectSignatureFields(ctx, e->pdfdoc, fields);
+        for (pdf_obj* field : fields) {
+            if (pdf_signature_is_signed(ctx, e->pdfdoc, field)) {
+                n++;
+            }
+        }
+    }
+    fz_always(ctx) {
+        for (pdf_obj* field : fields) {
+            pdf_drop_obj(ctx, field);
+        }
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return n;
+}
+
+#if OS_WIN || OS_DARWIN || defined(SUMATRA_HAVE_OPENSSL)
 // where the signature shows on its page, in the coordinates the app uses
 static RectF SigFieldRect(fz_context* ctx, pdf_obj* field) {
     RectF res;
@@ -11798,9 +11824,6 @@ static TempStr GetSignatures(EngineMupdf* e, PdfSigResult* res) {
         return {};
     }
     fz_context* ctx = e->Ctx();
-    if (pdf_count_signatures(ctx, pdfdoc) == 0) {
-        return {};
-    }
     str::Builder sigs;
     pdf_pkcs7_verifier* verifier = nullptr;
     Vec<pdf_obj*> fields;
@@ -11812,33 +11835,35 @@ static TempStr GetSignatures(EngineMupdf* e, PdfSigResult* res) {
 #endif
     fz_var(verifier);
     fz_try(ctx) {
-        verifier = NewPkcs7Verifier(ctx);
         CollectSignatureFields(ctx, pdfdoc, fields);
+        if (len(fields) > 0) {
+            verifier = NewPkcs7Verifier(ctx);
 #if OS_WIN
-        eutlList = gEutlLookup ? gEutlLookup->open() : nullptr;
-        docRev = LoadDssRevocation(ctx, pdfdoc);
-        bool hasDss = PdfHasDssRevocation(ctx, pdfdoc);
-        bool hasDocTs = false;
-        for (pdf_obj* field : fields) {
-            pdf_obj* v = pdf_dict_get(ctx, field, PDF_NAME(V));
-            if (SubFilterIsDocTimeStamp(SigSubFilter(ctx, v ? v : field))) {
-                hasDocTs = true;
-                break;
+            eutlList = gEutlLookup ? gEutlLookup->open() : nullptr;
+            docRev = LoadDssRevocation(ctx, pdfdoc);
+            bool hasDss = PdfHasDssRevocation(ctx, pdfdoc);
+            bool hasDocTs = false;
+            for (pdf_obj* field : fields) {
+                pdf_obj* v = pdf_dict_get(ctx, field, PDF_NAME(V));
+                if (SubFilterIsDocTimeStamp(SigSubFilter(ctx, v ? v : field))) {
+                    hasDocTs = true;
+                    break;
+                }
             }
-        }
-        int sigNo = 0;
-        for (pdf_obj* field : fields) {
-            ++sigNo;
-            int pageNo = PageNoForSigField(ctx, pdfdoc, field);
-            AppendSignatureFieldInfo(ctx, sigs, verifier, pdfdoc, field, sigNo, pageNo, hasDss, hasDocTs,
-                                     LaterSignatures(ctx, pdfdoc, fields, field), eutlList, fields, docRev, res);
-        }
+            int sigNo = 0;
+            for (pdf_obj* field : fields) {
+                ++sigNo;
+                int pageNo = PageNoForSigField(ctx, pdfdoc, field);
+                AppendSignatureFieldInfo(ctx, sigs, verifier, pdfdoc, field, sigNo, pageNo, hasDss, hasDocTs,
+                                         LaterSignatures(ctx, pdfdoc, fields, field), eutlList, fields, docRev, res);
+            }
 #else
-        for (int i = 0; i < len(fields); i++) {
-            AppendOpenSslSigText(ctx, sigs, verifier, pdfdoc, fields[i], i + 1,
-                                 LaterSignatures(ctx, pdfdoc, fields, fields[i]));
-        }
+            for (int i = 0; i < len(fields); i++) {
+                AppendOpenSslSigText(ctx, sigs, verifier, pdfdoc, fields[i], i + 1,
+                                     LaterSignatures(ctx, pdfdoc, fields, fields[i]));
+            }
 #endif
+        }
     }
     fz_always(ctx) {
         for (pdf_obj* field : fields) {

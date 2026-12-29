@@ -159,43 +159,6 @@ void EngineMupdfGetUnsignedSignatureFields(EngineBase* engine, StrVec& names, Ve
     }
 }
 
-// signatures already applied; a certifying signature has to be the first one
-int EngineMupdfCountSignedSignatures(EngineBase* engine) {
-    EngineMupdf* epdf = AsEngineMupdf(engine);
-    if (!epdf || !epdf->pdfdoc) {
-        return 0;
-    }
-    ScopedRecursiveMutex scope(&epdf->docLock);
-    fz_context* ctx = epdf->BaseCtx(scope);
-    int n = 0;
-    pdf_page* page = nullptr;
-    fz_var(page);
-    fz_var(n);
-    fz_try(ctx) {
-        if (pdf_count_signatures(ctx, epdf->pdfdoc) == 0) {
-            fz_throw(ctx, FZ_ERROR_ABORT, "no signature fields");
-        }
-        int nPages = pdf_count_pages(ctx, epdf->pdfdoc);
-        for (int pageIdx = 0; pageIdx < nPages; pageIdx++) {
-            page = pdf_load_page(ctx, epdf->pdfdoc, pageIdx);
-            for (pdf_annot* w = pdf_first_widget(ctx, page); w; w = pdf_next_widget(ctx, w)) {
-                if (pdf_widget_type(ctx, w) == PDF_WIDGET_TYPE_SIGNATURE && pdf_widget_is_signed(ctx, w)) {
-                    n++;
-                }
-            }
-            fz_drop_page(ctx, (fz_page*)page);
-            page = nullptr;
-        }
-    }
-    fz_always(ctx) {
-        fz_drop_page(ctx, (fz_page*)page);
-    }
-    fz_catch(ctx) {
-        fz_ignore_error(ctx);
-    }
-    return n;
-}
-
 #if OS_WIN || OS_DARWIN || defined(SUMATRA_HAVE_OPENSSL)
 
 // Finds the unsigned signature widget named name; returns a kept reference the

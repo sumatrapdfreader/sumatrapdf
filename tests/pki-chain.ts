@@ -344,6 +344,8 @@ export type PdfSignSpec = {
   signer: Cert;
   // where the signature shows; invisible without it
   rect?: [number, number, number, number];
+  // a signature field in the AcroForm only, without even a zero-size widget
+  fieldOnly?: boolean;
   // an unsigned page before the signed one
   leadingPage?: boolean;
   // what the signed page shows, a content stream using font /F1
@@ -383,8 +385,10 @@ function assemblePdf(sigDict: string, spec: PdfSignSpec): Buffer {
     spec.leadingPage
       ? `<< /Type /Pages /Kids [${firstCrlObj + dssCrls.length} 0 R 3 0 R] /Count 2 >>`
       : "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R]${contentsRef} >>`,
-    `<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [${(spec.rect ?? [0, 0, 0, 0]).join(" ")}] /F 4 /P 3 0 R /V 5 0 R >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300]${spec.fieldOnly ? "" : " /Annots [4 0 R]"}${contentsRef} >>`,
+    spec.fieldOnly
+      ? "<< /FT /Sig /T (Signature1) /V 5 0 R >>"
+      : `<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [${(spec.rect ?? [0, 0, 0, 0]).join(" ")}] /F 4 /P 3 0 R /V 5 0 R >>`,
     sigDict,
     ...dssCrls.map((crl) => `<< /Length ${crl.length} >>\nstream\n${crl.toString("latin1")}\nendstream`),
     ...(spec.leadingPage ? ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>"] : []),
