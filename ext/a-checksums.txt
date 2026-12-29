@@ -235,10 +235,10 @@ a77c4e101395b4e396dbfcf3bc878f72d89dfcca ext/a-openjpeg/thread.h
 07500b43c6f91c463b37fe371711f6c46574bbda ext/a-openjpeg/tls_keys.h
 198974095931d202acfb9001d4e89286f8cba1f2 ext/a-openjpeg/version.txt
 7cd9ea950c7cb90f5586bdc85845d045aa167151 ext/a-unrar/acknow.txt
-4323a0f4697d15cf0174a91dade62185385f442a ext/a-unrar/dll.hpp
+75f7d800b95d36e86f723d7fb9db1b8f4fd629c1 ext/a-unrar/dll.hpp
 4b5819c5617c089def8d6da98d41077ed0af8408 ext/a-unrar/license.txt
-52c948bdef0398168332c82802aab040f284804d ext/a-unrar/unrar.cpp
-48a55e336ac0c93fec76dbec3ae3973ab7bda787 ext/a-unrar/version.txt
+3f1ebbe908173970eb4f30efe6dda47f9db96bb0 ext/a-unrar/unrar.cpp
+62326257b1f77a34ef1f2940fbf96ef49246beb5 ext/a-unrar/version.txt
 58b8a933b18e2476d289982426a4dfde471133bb ext/a-zlib/LICENSE
 7ca407045a42b494a9f3e0cfd2a792a88038b56d ext/a-zlib/version.txt
 fa9f79583aa4b4b58c8960ebca40cb814d1fdaf1 ext/a-zlib/zlib.c

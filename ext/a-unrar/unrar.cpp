@@ -12,10 +12,23 @@
 
 #if defined(__WIN32__) || defined(_WIN32)
   #define _WIN_ALL
+
+  #define _WIN_X64STR   L"x64"
+  #define _WIN_A64STR   L"ARM64"
+  #define _WIN_X86STR   L"x86"
+
   #ifdef _M_X64
     #define _WIN_64
+    #define _WIN_X64
+    #define _WIN_ARSTR _WIN_X64STR
+  #elif defined(_M_ARM64)
+    #define _WIN_64
+    #define _WIN_ARM64
+    #define _WIN_ARSTR _WIN_A64STR
   #else
     #define _WIN_32
+    #define _WIN_X86
+    #define _WIN_ARSTR _WIN_X86STR
   #endif
 #endif
 
@@ -73,8 +86,10 @@ typedef wchar_t          wchar;
 #include <string>
 #include <vector>
 #include <deque>
+#include <stdexcept>
 #include <memory>
 #include <algorithm>
+#include <climits>
 
 #ifdef _WIN_ALL
 
@@ -89,9 +104,6 @@ typedef wchar_t          wchar;
 #define _UNICODE
 #endif
 
-#define WINVER _WIN32_WINNT_WINXP
-#define _WIN32_WINNT _WIN32_WINNT_WINXP
-
 #if !defined(ZIPSFX)
 #define RAR_SMP
 #endif
@@ -104,10 +116,13 @@ typedef wchar_t          wchar;
 #pragma comment(lib, "Shlwapi.lib")
 #include <powrprof.h>
 #pragma comment(lib, "PowrProf.lib")
+#include <psapi.h>
+#pragma comment(lib, "Psapi.lib")
 #include <shellapi.h>
 #include <shlobj.h>
 #include <winioctl.h>
-#include <wincrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+#include <bcrypt.h>
 #include <wchar.h>
 #include <wctype.h>
 #include <sddl.h>
@@ -128,6 +143,15 @@ typedef wchar_t          wchar;
   #define SSE_ALIGNMENT 16
 #endif
 
+#ifdef _M_ARM64
+#include <arm_neon.h>
+
+#define USE_NEON
+#define USE_NEON_AES
+#define USE_NEON_CRC32
+#define NEON_ALIGNMENT 16
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -138,10 +162,6 @@ typedef wchar_t          wchar;
 #include <io.h>
 #include <time.h>
 #include <signal.h>
-
-#define SAVE_LINKS
-
-#define ENABLE_ACCESS
 
 #define DefConfigName  L"rar.ini"
 #define DefLogName     L"rar.log"
@@ -184,6 +204,7 @@ typedef wchar_t          wchar;
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <string.h>
 #include <ctype.h>
 #include <fcntl.h>
@@ -193,6 +214,7 @@ typedef wchar_t          wchar;
 #include <signal.h>
 #include <utime.h>
 #include <locale.h>
+#include <termios.h>
 
 #ifdef __GNUC__
   #if defined(__i386__) || defined(__x86_64__)
@@ -217,16 +239,10 @@ typedef wchar_t          wchar;
 #endif
 #endif
 
-#ifdef  S_IFLNK
-#define SAVE_LINKS
-#endif
-
 #if defined(__linux) || defined(__FreeBSD__)
 #include <sys/time.h>
 #define USE_LUTIMES
 #endif
-
-#define ENABLE_ACCESS
 
 #define DefConfigName  L".rarrc"
 #define DefLogName     L".rarlog"
@@ -276,6 +292,14 @@ typedef wchar_t          wchar;
 
 #ifndef SSE_ALIGNMENT
   #define SSE_ALIGNMENT 1
+#endif
+
+#ifdef USE_SSE
+static constexpr size_t RS16_ALIGNMENT = SSE_ALIGNMENT;
+#elif defined(USE_NEON)
+static constexpr size_t RS16_ALIGNMENT = NEON_ALIGNMENT;
+#else
+static constexpr size_t RS16_ALIGNMENT = 2;
 #endif
 
 #if defined(_LITTLE_ENDIAN) && !defined(LITTLE_ENDIAN)
@@ -337,6 +361,7 @@ typedef wchar_t          wchar;
 #define ERAR_EREFERENCE         23
 #define ERAR_BAD_PASSWORD       24
 #define ERAR_LARGE_DICT         25
+#define ERAR_USER_LIMIT         26
 
 #define RAR_OM_LIST              0
 #define RAR_OM_EXTRACT           1
@@ -349,7 +374,7 @@ typedef wchar_t          wchar;
 #define RAR_VOL_ASK           0
 #define RAR_VOL_NOTIFY        1
 
-#define RAR_DLL_VERSION       9
+#define RAR_DLL_VERSION      11
 
 #define RAR_HASH_NONE         0
 #define RAR_HASH_CRC32        1
@@ -454,6 +479,7 @@ typedef int (CALLBACK *UNRARCALLBACK)(UINT msg,LPARAM UserData,LPARAM P1,LPARAM 
 #define ROADF_FIRSTVOLUME  0x0100
 
 #define ROADOF_KEEPBROKEN  0x0001
+#define ROADOF_SHARED      0x0002
 
 struct RAROpenArchiveDataEx
 {
@@ -471,7 +497,10 @@ struct RAROpenArchiveDataEx
   unsigned int  OpFlags;
   wchar_t      *CmtBufW;
   wchar_t      *MarkOfTheWeb;
-  unsigned int  Reserved[23];
+  unsigned int  MaxDiskWrite;
+  unsigned int  MaxAllocate;
+  unsigned int  MaxRuntime;
+  unsigned int  Reserved[20];
 };
 
 enum UNRARCALLBACK_MESSAGES {
@@ -510,11 +539,11 @@ int    PASCAL RARGetDllVersion();
 #endif
 
 #define RARVER_MAJOR     7
-#define RARVER_MINOR    11
+#define RARVER_MINOR    30
 #define RARVER_BETA      0
-#define RARVER_DAY      20
-#define RARVER_MONTH     3
-#define RARVER_YEAR   2025
+#define RARVER_DAY      11
+#define RARVER_MONTH    12
+#define RARVER_YEAR   2026
 
 #ifndef _RAR_DEFS_
 #define _RAR_DEFS_
@@ -564,33 +593,42 @@ int    PASCAL RARGetDllVersion();
   #ifdef USE_RC
     #include "rarres.hpp"
   #else
-#define   MYesNo             L"_Yes_No"
-#define   MYesNoAll          L"_Yes_No_All"
-#define   MYesNoAllQ         L"_Yes_No_All_nEver_Quit"
-#define   MYesNoAllRenQ      L"_Yes_No_All_nEver_Rename_Quit"
-#define   MContinueQuit      L"_Continue_Quit"
-#define   MRetryAbort        L"_Retry_Abort"
-#define   MIgnoreAllRetryQuit L"_Ignore_iGnore all_Retry_Quit"
-#define   MCopyright         L"\nRAR %s   Copyright (c) 1993-%d Alexander Roshal   %d %s %d"
+#define   MReqYes            L"Yes"
+#define   MReqNo             L"No"
+#define   MReqAll            L"All"
+#define   MReqNever          L"Never"
+#define   MReqRename         L"Rename"
+#define   MReqQuit           L"Quit"
+#define   MReqContinue       L"Continue"
+#define   MReqRetry          L"Retry"
+#define   MReqAbort          L"Abort"
+#define   MReqIgnore         L"Ignore"
+#define   MReqIgnoreAll      L"Ignore all"
+#define   MCopyright         L"\nRAR %s   Copyright (c) 1993-%d Alexander Roshal   %d %.3s %d"
 #define   MRegTo             L"\nRegistered to %s\n"
 #define   MShare             L"\nTrial version             Type 'rar -?' for help\n"
 #define   MRegKeyWarning     L"\nAvailable license key is valid only for %s\n"
 #define   MUCopyright        L"\nUNRAR %s freeware      Copyright (c) 1993-%d Alexander Roshal\n"
 #define   MBeta              L"beta"
-#define   Mx86               L"x86"
-#define   Mx64               L"x64"
-#define   MMonthJan          L"Jan"
-#define   MMonthFeb          L"Feb"
-#define   MMonthMar          L"Mar"
-#define   MMonthApr          L"Apr"
+#define   MMonthJan          L"January"
+#define   MMonthFeb          L"February"
+#define   MMonthMar          L"March"
+#define   MMonthApr          L"April"
 #define   MMonthMay          L"May"
-#define   MMonthJun          L"Jun"
-#define   MMonthJul          L"Jul"
-#define   MMonthAug          L"Aug"
-#define   MMonthSep          L"Sep"
-#define   MMonthOct          L"Oct"
-#define   MMonthNov          L"Nov"
-#define   MMonthDec          L"Dec"
+#define   MMonthJun          L"June"
+#define   MMonthJul          L"July"
+#define   MMonthAug          L"August"
+#define   MMonthSep          L"September"
+#define   MMonthOct          L"October"
+#define   MMonthNov          L"November"
+#define   MMonthDec          L"December"
+#define   MWeekDayMon        L"Monday"
+#define   MWeekDayTue        L"Tuesday"
+#define   MWeekDayWed        L"Wednesday"
+#define   MWeekDayThu        L"Thursday"
+#define   MWeekDayFri        L"Friday"
+#define   MWeekDaySat        L"Saturday"
+#define   MWeekDaySun        L"Sunday"
 #define   MRARTitle1         L"\nUsage:     rar <command> -<switch 1> -<switch N> <archive> <files...>"
 #define   MUNRARTitle1       L"\nUsage:     unrar <command> -<switch 1> -<switch N> <archive> <files...>"
 #define   MRARTitle2         L"\n               <@listfiles...> <path_to_extract\\>"
@@ -605,7 +643,7 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpCmdF         L"\n  f             Freshen files in archive"
 #define   MCHelpCmdI         L"\n  i[par]=<str>  Find string in archives"
 #define   MCHelpCmdK         L"\n  k             Lock archive"
-#define   MCHelpCmdL         L"\n  l[t[a],b]     List archive contents [technical[all], bare]"
+#define   MCHelpCmdL         L"\n  l[a,b,t]      List archive contents [all,bare,technical]"
 #define   MCHelpCmdM         L"\n  m[f]          Move to archive [files only]"
 #define   MCHelpCmdP         L"\n  p             Print file to stdout"
 #define   MCHelpCmdR         L"\n  r             Repair archive"
@@ -616,7 +654,7 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpCmdS         L"\n  s[name|-]     Convert archive to or from SFX"
 #define   MCHelpCmdT         L"\n  t             Test archive files"
 #define   MCHelpCmdU         L"\n  u             Update files in archive"
-#define   MCHelpCmdV         L"\n  v[t[a],b]     Verbosely list archive contents [technical[all],bare]"
+#define   MCHelpCmdV         L"\n  v[a,b,t]      Verbosely list archive contents [all,bare,technical]"
 #define   MCHelpCmdX         L"\n  x             Extract files with full path"
 #define   MCHelpSw           L"\n\n<Switches>"
 #define   MCHelpSwm          L"\n  -             Stop switches scanning"
@@ -633,13 +671,14 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpSwCFGm       L"\n  cfg-          Disable read configuration"
 #define   MCHelpSwCL         L"\n  cl            Convert names to lower case"
 #define   MCHelpSwCU         L"\n  cu            Convert names to upper case"
+#define   MCHelpSwDA         L"\n  da            Delete archive after extraction"
 #define   MCHelpSwDF         L"\n  df            Delete files after archiving"
 #define   MCHelpSwDH         L"\n  dh            Open shared files"
 #define   MCHelpSwDR         L"\n  dr            Delete files to Recycle Bin"
 #define   MCHelpSwDS         L"\n  ds            Disable name sort for solid archive"
 #define   MCHelpSwDW         L"\n  dw            Wipe files after archiving"
 #define   MCHelpSwEa         L"\n  e[+]<attr>    Set file exclude and include attributes"
-#define   MCHelpSwED         L"\n  ed            Do not add empty directories"
+#define   MCHelpSwED         L"\n  ed[1]         Exclude directories [empty only]"
 #define   MCHelpSwEP         L"\n  ep            Exclude paths from names"
 #define   MCHelpSwEP1        L"\n  ep1           Exclude base directory from names"
 #define   MCHelpSwEP2        L"\n  ep2           Expand paths to full"
@@ -659,6 +698,7 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpSwK          L"\n  k             Lock archive"
 #define   MCHelpSwKB         L"\n  kb            Keep broken extracted files"
 #define   MCHelpSwLog        L"\n  log[f][=name] Write names to log file"
+#define   MCHelpSwLim        L"\n  lim<dmt><n>   Limit resource usage"
 #define   MCHelpSwMn         L"\n  m<0..5>       Set compression level (0-store...3-default...5-maximal)"
 #define   MCHelpSwMC         L"\n  mc<par>       Set advanced compression parameters"
 #define   MCHelpSwMD         L"\n  md[x]<n>[kmg] Dictionary size in KB, MB or GB"
@@ -688,15 +728,14 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpSwRI         L"\n  ri<P>[:<S>]   Set priority (0-default,1-min..15-max) and sleep time in ms"
 #define   MCHelpSwRR         L"\n  rr[N]         Add data recovery record"
 #define   MCHelpSwRV         L"\n  rv[N]         Create recovery volumes"
-#define   MCHelpSwS          L"\n  s[<N>,v[-],e] Create solid archive"
-#define   MCHelpSwSm         L"\n  s-            Disable solid archiving"
+#define   MCHelpSwS          L"\n  s[=<par>]     Create solid archive"
 #define   MCHelpSwSC         L"\n  sc<chr>[obj]  Specify the character set"
 #define   MCHelpSwSFX        L"\n  sfx[name]     Create SFX archive"
 #define   MCHelpSwSI         L"\n  si[name]      Read data from standard input (stdin)"
 #define   MCHelpSwSL         L"\n  sl<size>[u]   Process files with size less than specified"
 #define   MCHelpSwSM         L"\n  sm<size>[u]   Process files with size more than specified"
 #define   MCHelpSwT          L"\n  t             Test files after archiving"
-#define   MCHelpSwTK         L"\n  tk            Keep original archive time"
+#define   MCHelpSwTK         L"\n  tk[<date>]    Keep the original or set the specified archive time"
 #define   MCHelpSwTL         L"\n  tl            Set archive time to latest file"
 #define   MCHelpSwTN         L"\n  tn[mcao]<t>   Process files newer than <t> time"
 #define   MCHelpSwTO         L"\n  to[mcao]<t>   Process files older than <t> time"
@@ -705,7 +744,7 @@ int    PASCAL RARGetDllVersion();
 #define   MCHelpSwTS         L"\n  ts[m,c,a,p]   Save or restore time (modification, creation, access, preserve)"
 #define   MCHelpSwU          L"\n  u             Update files"
 #define   MCHelpSwV          L"\n  v             Create volumes with size autodetection or list all volumes"
-#define   MCHelpSwVUnr       L"\n  v             List all volumes"
+#define   MCHelpSwVUnr       L"\n  v             Apply list command to all volumes"
 #define   MCHelpSwVn         L"\n  v<size>[u]    Create volumes with size in [bBkKmMgGtT] units"
 #define   MCHelpSwVD         L"\n  vd            Erase disk contents before creating volume"
 #define   MCHelpSwVER        L"\n  ver[n]        File version control"
@@ -733,7 +772,6 @@ int    PASCAL RARGetDllVersion();
 #define   MBreak             L"\nUser break\n"
 #define   MAskCreatVol       L"\nCreate next volume?"
 #define   MAskNextDisk       L"\nDisk full. Insert next"
-#define   MCreatVol          L"\n\nCreating %sarchive %s\n"
 #define   MAskNextVol        L"\nInsert disk with %s"
 #define   MTestVol           L"\n\nTesting archive %s\n"
 #define   MExtrVol           L"\n\nExtracting from %s\n"
@@ -755,9 +793,10 @@ int    PASCAL RARGetDllVersion();
 #define   MNotMdfLock        L"\n\nERROR: Locked archive"
 #define   MNotMdfVol         L"\n\nERROR: Cannot modify volume"
 #define   MPackAskReg        L"\nEvaluation copy. Please register.\n"
-#define   MCreateArchive     L"\nCreating %sarchive %s\n"
-#define   MUpdateArchive     L"\nUpdating %sarchive %s\n"
-#define   MAddSolid          L"solid "
+#define   MCreateArchive     L"\nCreating archive %s\n"
+#define   MUpdateArchive     L"\nUpdating archive %s\n"
+#define   MCreateSolArc      L"\nCreating solid archive %s\n"
+#define   MUpdateSolArc      L"\nUpdating solid archive %s\n"
 #define   MAddFile           L"\nAdding    %-58s     "
 #define   MUpdFile           L"\nUpdating  %-58s     "
 #define   MAddPoints         L"\n...       %-58s     "
@@ -776,8 +815,8 @@ int    PASCAL RARGetDllVersion();
 #define   MAddAnalyze        L"\nAnalyzing archived files: "
 #define   MRepacking         L"\nRepacking archived files: "
 #define   MCRCFailed         L"\n%-20s - checksum error"
-#define   MExtrTest          L"\n\nTesting archive %s\n"
-#define   MExtracting        L"\n\nExtracting from %s\n"
+#define   MExtrTest          L"\nTesting archive %s\n"
+#define   MExtracting        L"\nExtracting from %s\n"
 #define   MUseCurPsw         L"\n%s - use current password?"
 #define   MCreatDir          L"\nCreating    %-56s"
 #define   MExtrSkipFile      L"\nSkipping    %-56s"
@@ -821,8 +860,8 @@ int    PASCAL RARGetDllVersion();
 #define   MListLock          L"lock"
 #define   MListEnc           L"encrypted"
 #define   MListEncHead       L"encrypted headers"
-#define   MListTitleL        L" Attributes      Size     Date    Time   Name"
-#define   MListTitleV        L" Attributes      Size    Packed Ratio    Date    Time   Checksum  Name"
+#define   MListTitleL        L" Attributes       Size     Date    Time   Name"
+#define   MListTitleV        L" Attributes       Size     Packed Ratio    Date    Time   Checksum  Name"
 #define   MListName          L"Name"
 #define   MListType          L"Type"
 #define   MListFile          L"File"
@@ -846,7 +885,7 @@ int    PASCAL RARGetDllVersion();
 #define   MListAttr          L"Attributes"
 #define   MListFlags         L"Flags"
 #define   MListCompInfo      L"Compression"
-#define   MListHostOS        L"Host OS"
+#define   MListHostOS        L"Original OS"
 #define   MListFileVer       L"File version"
 #define   MListService       L"Service"
 #define   MListNTACLHead     L"\n   NTFS security data"
@@ -889,7 +928,7 @@ int    PASCAL RARGetDllVersion();
 #define   MStreamBroken      L"\nERROR: %s stream data are corrupt\n"
 #define   MStreamUnknown     L"\nWARNING: Unknown format of %s stream data\n"
 #define   MInvalidName       L"\nERROR: Invalid file name %s"
-#define   MProcessArc        L"\n\nProcessing archive %s"
+#define   MProcessArc        L"\nProcessing archive %s"
 #define   MCorrectingName    L"\nWARNING: Attempting to correct the invalid file or directory name"
 #define   MUnpCannotMerge    L"\nWARNING: You need to start extraction from a previous volume to unpack %s"
 #define   MUnknownOption     L"\nERROR: Unknown option: %s"
@@ -910,6 +949,7 @@ int    PASCAL RARGetDllVersion();
 #define   MNTFSRequired      L"\nWrite error: only NTFS file system supports files larger than 4 GB"
 #define   MFAT32Size         L"\nWARNING: FAT32 file system does not support 4 GB or larger files"
 #define   MErrChangeAttr     L"\nWARNING: Cannot change attributes of %s"
+#define   MErrChangePerm     L"\nWARNING: Cannot change permissions of %s"
 #define   MWrongSFXVer       L"\nERROR: default SFX module does not support RAR %d.%d archives"
 #define   MHeadEncMismatch   L"\nCannot change the header encryption mode in already encrypted archive"
 #define   MCannotEmail       L"\nCannot email the file %s"
@@ -919,6 +959,7 @@ int    PASCAL RARGetDllVersion();
 #define   MSHelpCmdT         L"\n  -t      Test archive files"
 #define   MSHelpCmdV         L"\n  -v      Verbosely list contents of archive"
 #define   MRecVolLimit       L"\nTotal number of usual and recovery volumes must not exceed %d"
+#define   MRecVolExtrLimit   L"\nToo many missing or usual volumes to restore when extracting. Use RC commmand to start reconstruction."
 #define   MVolumeNumber      L"volume %d"
 #define   MCannotDelete      L"\nCannot delete %s"
 #define   MRecycleFailed     L"\nCannot move some files and directories to Recycle Bin"
@@ -974,6 +1015,9 @@ int    PASCAL RARGetDllVersion();
 #define   MHeaderRR          L"recovery record"
 #define   MLockInMemoryNeeded L"-mlp switch requires ""Lock pages in memory"" privilege. Do you wish to assign it to the current user account?"
 #define   MPrivilegeAssigned L"User privilege has been successfully assigned and will be activated after Windows restart. Restart now?"
+#define   MMemoryExceeded    L"\nMemory usage limit exceeded. Allowed %llu bytes, current %llu bytes."
+#define   MDiskWriteExceeded L"\nDisk write limit exceeded. Allowed %llu bytes, current %llu bytes."
+#define   MRuntimeExceeded   L"\nRun time limit exceeded. Allowed %u seconds, current %u seconds."
 
   #endif
 
@@ -1172,12 +1216,10 @@ int wcsnicomp(const wchar *s1,const wchar *s2,size_t n);
 inline int wcsnicomp(const std::wstring &s1,const std::wstring &s2,size_t n) {return wcsnicomp(s1.c_str(),s2.c_str(),n);}
 const wchar_t* wcscasestr(const wchar_t *str, const wchar_t *search);
 std::wstring::size_type wcscasestr(const std::wstring &str, const std::wstring &search);
-#ifndef SFX_MODULE
 wchar* wcslower(wchar *s);
 void wcslower(std::wstring &s);
 wchar* wcsupper(wchar *s);
 void wcsupper(std::wstring &s);
-#endif
 int toupperw(int ch);
 int tolowerw(int ch);
 int atoiw(const std::wstring &s);
@@ -1225,6 +1267,8 @@ enum RAR_EXIT
   RARX_BADPWD    =  11,
   RARX_READ      =  12,
   RARX_BADARC    =  13,
+  RARX_DELETE    =  14,
+  RARX_USERLIMIT =  15,
   RARX_USERBREAK = 255
 };
 
@@ -1594,10 +1638,65 @@ class DataHash
 
 #endif
 
+#ifndef _RAR_COMPRESS_
+#define _RAR_COMPRESS_
+
+class PackDef
+{
+  public:
+
+    static const uint MAX_LZ_MATCH = 0x1001;
+
+    static const uint MAX_INC_LZ_MATCH = MAX_LZ_MATCH + 3;
+
+    static const uint MAX3_LZ_MATCH = 0x101;
+    static const uint MAX3_INC_LZ_MATCH = MAX3_LZ_MATCH + 3;
+    static const uint LOW_DIST_REP_COUNT = 16;
+
+    static const uint NC    = 306;
+    static const uint DCB   = 64;
+    static const uint DCX   = 80;
+    static const uint LDC   = 16;
+    static const uint RC    = 44;
+    static const uint HUFF_TABLE_SIZEB = NC + DCB + RC + LDC;
+    static const uint HUFF_TABLE_SIZEX = NC + DCX + RC + LDC;
+    static const uint BC    = 20;
+
+    static const uint NC30  = 299;
+    static const uint DC30  = 60;
+    static const uint LDC30 = 17;
+    static const uint RC30  = 28;
+    static const uint BC30  = 20;
+    static const uint HUFF_TABLE_SIZE30 = NC30 + DC30 + RC30 + LDC30;
+
+    static const uint NC20  = 298;
+    static const uint DC20  = 48;
+    static const uint RC20  = 28;
+    static const uint BC20  = 19;
+    static const uint MC20  = 257;
+
+    static const uint LARGEST_TABLE_SIZE = 306;
+
+};
+
+enum FilterType {
+
+  FILTER_DELTA=0, FILTER_E8, FILTER_E8E9, FILTER_ARM,
+  FILTER_AUDIO, FILTER_RGB, FILTER_ITANIUM, FILTER_TEXT,
+
+  FILTER_LONGRANGE,FILTER_EXHAUSTIVE,FILTER_NONE,
+
+  FILTER_LAST
+};
+
+static constexpr size_t MAX_FILTER_TYPES=FILTER_LAST;
+
+#endif
+
 #ifndef _RAR_OPTIONS_
 #define _RAR_OPTIONS_
 
-#define DEFAULT_RECOVERY     -3
+#define DEFAULT_RECOVERY      3
 
 #define DEFAULT_RECVOLUMES  -10
 
@@ -1611,10 +1710,26 @@ enum PATH_EXCL_MODE {
   EXCL_ABSPATH
 };
 
-enum {SOLID_NONE=0,SOLID_NORMAL=1,SOLID_COUNT=2,SOLID_FILEEXT=4,
-      SOLID_VOLUME_DEPENDENT=8,SOLID_VOLUME_INDEPENDENT=16};
+enum DIR_FILTER_MODE
+{
+  DIRFM_INCLUDE_ALL=0,
+  DIRFM_EXCLUDE_ALL,
+  DIRFM_EXCLUDE_EMPTY,
+  DIRFM_DIR_ONLY
+};
 
-enum {ARCTIME_NONE=0,ARCTIME_KEEP,ARCTIME_LATEST};
+enum {
+  SOLID_NONE=0,
+  SOLID_NORMAL=1,
+  SOLID_COUNT=2,
+  SOLID_FILEEXT=4,
+  SOLID_VOLUME_DEPENDENT=8,
+  SOLID_VOLUME_INDEPENDENT=16,
+  SOLID_RESET=32,
+  SOLID_BLOCK_SIZE=64
+};
+
+enum ARCTIME_MODE {ARCTIME_NONE=0,ARCTIME_KEEP,ARCTIME_LATEST,ARCTIME_SPECIFIED};
 
 enum EXTTIME_MODE {
   EXTTIME_NONE=0,EXTTIME_1S,EXTTIME_MAX
@@ -1651,8 +1766,6 @@ enum ARC_METADATA
 enum QOPEN_MODE { QOPEN_NONE=0, QOPEN_AUTO, QOPEN_ALWAYS };
 
 enum RAR_CHARSET { RCH_DEFAULT=0,RCH_ANSI,RCH_OEM,RCH_UNICODE,RCH_UTF8 };
-
-#define     MAX_FILTER_TYPES           16
 
 enum FilterState {
   FILTER_DEFAULT=0,
@@ -1691,14 +1804,12 @@ struct FilterMode
 class RAROptions
 {
   public:
-    RAROptions();
     void Init();
 
     uint ExclFileAttr;
     uint InclFileAttr;
 
-    bool ExclDir;
-    bool InclDir;
+    DIR_FILTER_MODE DirMode;
 
     bool InclAttrSet;
     uint64 WinSize;
@@ -1724,7 +1835,7 @@ class RAROptions
     OVERWRITE_MODE Overwrite;
     int Method;
     HASH_TYPE HashType;
-    int Recovery;
+    uint Recovery;
     int RecVolNumber;
     ARC_METADATA ArcMetadata;
     bool DisablePercentage;
@@ -1732,8 +1843,9 @@ class RAROptions
     bool DisableDone;
     bool DisableNames;
     bool PrintVersion;
-    int Solid;
-    int SolidCount;
+    uint Solid;
+    uint SolidCount;
+    uint64 SolidBlockSize;
     bool ClearArc;
     bool AddArcOnly;
     bool DisableComment;
@@ -1746,7 +1858,6 @@ class RAROptions
     bool AllYes;
     bool VerboseOutput;
     bool DisableSortSolid;
-    int ArcTime;
     int ConvertNames;
     bool ProcessOwners;
     bool SaveSymLinks;
@@ -1756,15 +1867,24 @@ class RAROptions
     int Priority;
     int SleepTime;
 
+    uint64 MaxDiskWrite;
+    uint64 CurDiskWrite;
+
+    uint64 MaxAllocate;
+
+    uint MaxRuntime;
+    uint StartRuntime;
+
     bool UseLargePages;
 
     bool SetupComplete;
 
     bool KeepBroken;
     bool OpenShared;
-    bool DeleteFiles;
+    bool DeleteArchive;
 
 #ifdef _WIN_ALL
+    bool DeleteToRecycleBin;
     bool AllowIncompatNames;
 #endif
 
@@ -1838,10 +1958,13 @@ class Rijndael
 #endif
 
 #ifdef USE_NEON_AES
+#ifdef __GNUC__
 
-    __attribute__((target("+crypto")))
+#endif
     void blockEncryptNeon(const byte *input,size_t numBlocks,byte *outBuffer);
-    __attribute__((target("+crypto")))
+#ifdef __GNUC__
+
+#endif
     void blockDecryptNeon(const byte *input, size_t numBlocks, byte *outBuffer);
 
     bool AES_Neon;
@@ -1858,6 +1981,7 @@ class Rijndael
     byte     m_expandedKey[_MAX_ROUNDS+1][4][4];
   public:
     Rijndael();
+    ~Rijndael();
     void Init(bool Encrypt,const byte *key,uint keyLen,const byte *initVector);
     void blockEncrypt(const byte *input, size_t inputLen, byte *outBuffer);
     void blockDecrypt(const byte *input, size_t inputLen, byte *outBuffer);
@@ -2016,7 +2140,8 @@ class RarCheckPassword:public CheckPassword
     bool Check(SecPassword *Password)
     {
       byte PswCheck[SIZE_PSWCHECK];
-      Crypt->SetCryptKeys(false,CRYPT_RAR50,Password,Salt,InitV,Lg2Count,NULL,PswCheck);
+      if (!Crypt->SetCryptKeys(false,CRYPT_RAR50,Password,Salt,InitV,Lg2Count,NULL,PswCheck))
+        return false;
       return memcmp(PswCheck,this->PswCheck,sizeof(this->PswCheck))==0;
     }
 };
@@ -2224,7 +2349,7 @@ enum HOST_SYSTEM_TYPE {
 
 enum FILE_SYSTEM_REDIRECT {
   FSREDIR_NONE=0, FSREDIR_UNIXSYMLINK, FSREDIR_WINSYMLINK, FSREDIR_JUNCTION,
-  FSREDIR_HARDLINK, FSREDIR_FILECOPY
+  FSREDIR_HARDLINK, FSREDIR_FILECOPY, FSREDIR_UNKNOWN
 };
 
 #define SUBHEAD_TYPE_CMT      L"CMT"
@@ -2368,6 +2493,17 @@ struct FileHeader:BlockHeader
     return FileName==Name;
   }
 
+  bool IsSameOS()
+  {
+  #ifdef _WIN_ALL
+    return HSType==HSYS_WINDOWS;
+  #elif defined(_UNIX)
+    return HSType==HSYS_UNIX;
+  #else
+    return false;
+  #endif
+  }
+
 };
 
 struct EndArcHeader:BaseBlock
@@ -2378,6 +2514,7 @@ struct EndArcHeader:BaseBlock
   uint VolNumber;
 
   bool NextVolume;
+
   bool DataCRC;
   bool RevSpace;
   bool StoreVolNumber;
@@ -2444,7 +2581,7 @@ struct StreamHeader:SubBlockHeader
 #ifndef _RAR_PATHFN_
 #define _RAR_PATHFN_
 
-wchar* PointToName(const wchar *Path);
+const wchar* PointToName(const wchar *Path);
 std::wstring PointToName(const std::wstring &Path);
 size_t GetNamePos(const std::wstring &Path);
 wchar* PointToLastChar(const wchar *Path);
@@ -2454,7 +2591,7 @@ void SetName(std::wstring &FullName,const std::wstring &Name);
 void SetExt(std::wstring &Name,std::wstring NewExt);
 void RemoveExt(std::wstring &Name);
 void SetSFXExt(std::wstring &SFXName);
-wchar *GetExt(const wchar *Name);
+const wchar *GetExt(const wchar *Name);
 std::wstring GetExt(const std::wstring &Name);
 std::wstring::size_type GetExtPos(const std::wstring &Name);
 bool CmpExt(const std::wstring &Name,const std::wstring &Ext);
@@ -2605,6 +2742,9 @@ int wcsicompc(const std::wstring &s1,const std::wstring &s2);
 int wcsnicompc(const wchar *s1,const wchar *s2,size_t n);
 int wcsnicompc(const std::wstring &s1,const std::wstring &s2,size_t n);
 
+inline bool starts_with(const std::string &s,const std::string &p) {return s.rfind(p,0)==0;}
+inline bool starts_with(const std::wstring &s,const std::wstring &p) {return s.rfind(p,0)==0;}
+
 void itoa(int64 n,char *Str,size_t MaxSize);
 void itoa(int64 n,wchar *Str,size_t MaxSize);
 void fmtitoa(int64 n,wchar *Str,size_t MaxSize);
@@ -2621,7 +2761,7 @@ bool ExpandEnvironmentStr(std::wstring &Str);
 #endif
 
 void TruncateAtZero(std::wstring &Str);
-void ReplaceEsc(std::wstring &Str);
+void ReplaceUnsafeChars(std::wstring &Str);
 
 #endif
 
@@ -2649,7 +2789,7 @@ bool IsWindows11OrGreater();
 class MarkOfTheWeb
 {
   private:
-    const size_t MOTW_STREAM_MAX_SIZE=1024;
+    const size_t MOTW_STREAM_MAX_SIZE=4096;
     const wchar* MOTW_STREAM_NAME=L":Zone.Identifier";
 
     int ParseZoneIdStream(std::string &Stream);
@@ -2705,7 +2845,6 @@ enum FILE_MODE_FLAGS {
 
   FMF_STANDARDNAMES=32,
 
-  FMF_UNDEFINED=256
 };
 
 enum FILE_READ_ERROR_MODE {
@@ -2729,8 +2868,7 @@ class File
     bool AllowDelete;
     bool AllowExceptions;
 #ifdef _WIN_ALL
-    bool NoSequentialRead;
-    uint CreateMode;
+
 #endif
     bool PreserveAtime;
     bool TruncatedAfterReadError;
@@ -2748,8 +2886,8 @@ class File
     void operator = (File &SrcFile);
 
     virtual bool Open(const std::wstring &Name,uint Mode=FMF_READ);
-    void TOpen(const std::wstring &Name);
-    bool WOpen(const std::wstring &Name);
+    void TOpen(const std::wstring &Name,uint Mode=FMF_READ);
+    bool WOpen(const std::wstring &Name,uint Mode=FMF_READ);
     bool Create(const std::wstring &Name,uint Mode=FMF_UPDATE|FMF_SHAREREAD);
     void TCreate(const std::wstring &Name,uint Mode=FMF_UPDATE|FMF_SHAREREAD);
     bool WCreate(const std::wstring &Name,uint Mode=FMF_UPDATE|FMF_SHAREREAD);
@@ -2865,6 +3003,7 @@ bool DelFile(const std::wstring &Name);
 bool DelDir(const std::wstring &Name);
 
 #if defined(_WIN_ALL) && !defined(SFX_MODULE)
+bool RecycleFile(std::wstring &Name);
 bool SetFileCompression(const std::wstring &Name,bool State);
 bool SetFileCompression(HANDLE hFile,bool State);
 void ResetFileCache(const std::wstring &Name);
@@ -2876,6 +3015,15 @@ bool LinksToDirs(const std::wstring &SrcName,const std::wstring &SkipPart,std::w
 
 #ifndef _RAR_FILESTR_
 #define _RAR_FILESTR_
+
+bool ReadTextFile(
+  const std::wstring &Name,
+  bool Config,
+  bool AbortOnError,
+  RAR_CHARSET SrcCharset,
+  std::wstring &DataW,
+  size_t MaxSize
+);
 
 bool ReadTextFile(
   const std::wstring &Name,
@@ -2922,7 +3070,7 @@ class FindFile
 {
   private:
 #ifdef _WIN_ALL
-    static HANDLE Win32Find(HANDLE hFind,const std::wstring &Mask,FindData *fd);
+    static bool Win32Find(HANDLE &hFind,const std::wstring &Mask,FindData *fd);
 #endif
 
     std::wstring FindMask;
@@ -3115,6 +3263,7 @@ class ComprDataIO
 
     int64 UnpPackedSize;
     int64 UnpPackedLeft;
+    int64 UnpUnpackedSize;
 
     bool ShowProgress;
     bool TestMode;
@@ -3147,6 +3296,9 @@ class ComprDataIO
     void EnableShowProgress(bool Show) {ShowProgress=Show;}
     void GetUnpackedData(byte **Data,size_t *Size);
     void SetPackedSizeToRead(int64 Size) {UnpPackedSize=UnpPackedLeft=Size;}
+
+    void SetUnpackedSizeToWrite(int64 Size) {UnpUnpackedSize=Size;}
+
     void SetTestMode(bool Mode) {TestMode=Mode;}
     void SetSkipUnpCRC(bool Skip) {SkipUnpCRC=Skip;}
     void SetNoFileHeader(bool Mode) {NoFileHeader=Mode;}
@@ -3312,6 +3464,7 @@ class Archive:public File
     size_t SearchRR();
     int GetRecoveryPercent() {return RecoveryPercent;}
     size_t ReadHeader();
+    bool SanitizeHeader();
     void CheckArc(bool EnableBroken);
     void CheckOpen(const std::wstring &Name);
     bool WCheckOpen(const std::wstring &Name);
@@ -3321,7 +3474,6 @@ class Archive:public File
     void SeekToNext();
     bool CheckAccess();
     bool IsArcDir();
-    void ConvertAttributes();
     void VolSubtractHeaderSize(size_t SubSize);
     uint FullHeaderSize(size_t Size);
     int64 GetStartPos();
@@ -3447,12 +3599,12 @@ class CommandData:public RAROptions
   private:
     void ProcessSwitch(const wchar *Switch);
     void BadSwitch(const wchar *Switch);
-    uint GetExclAttr(const wchar *Str,bool &Dir);
+    uint GetExclAttr(const wchar *Str,bool Exclude,DIR_FILTER_MODE &DirMode);
 #if !defined(SFX_MODULE)
     void SetTimeFilters(const wchar *Mod,bool Before,bool Age);
     void SetStoreTimeMode(const wchar *S);
 #endif
-    int64 GetVolSize(const wchar *S,uint DefMultiplier);
+    int64 GetModSize(const wchar *S,uint DefMultiplier);
 
     bool FileLists;
     bool NoMoreSwitches;
@@ -3546,22 +3698,24 @@ enum UIMESSAGE_CODE {
   UIERROR_MODIFYLOCKED, UIERROR_MODIFYVOLUME, UIERROR_NOTVOLUME,
   UIERROR_NOTFIRSTVOLUME, UIERROR_RECVOLLIMIT, UIERROR_RECVOLDIFFSETS,
   UIERROR_RECVOLALLEXIST, UIERROR_RECVOLFOUND, UIERROR_RECONSTRUCTING,
-  UIERROR_RECVOLCANNOTFIX, UIERROR_OPFAILED, UIERROR_UNEXPEOF,
-  UIERROR_TRUNCSERVICE, UIERROR_BADARCHIVE, UIERROR_CMTBROKEN,
-  UIERROR_INVALIDNAME, UIERROR_NEWRARFORMAT, UIERROR_NOTSUPPORTED,
-  UIERROR_ENCRNOTSUPPORTED, UIERROR_RARZIPONLY, UIERROR_REPAIROLDFORMAT,
-  UIERROR_NOFILESREPAIRED, UIERROR_NOFILESTOADD, UIERROR_NOFILESTODELETE,
-  UIERROR_NOFILESTOEXTRACT, UIERROR_MISSINGVOL, UIERROR_NEEDPREVVOL,
-  UIERROR_UNKNOWNEXTRA, UIERROR_CORRUPTEXTRA, UIERROR_NTFSREQUIRED,
-  UIERROR_ZIPVOLSFX, UIERROR_FILERO, UIERROR_TOOLARGESFX, UIERROR_NOZIPSFX,
-  UIERROR_NEEEDSFX64, UIERROR_EMAIL, UIERROR_ACLGET, UIERROR_ACLBROKEN,
-  UIERROR_ACLUNKNOWN, UIERROR_ACLSET, UIERROR_STREAMBROKEN,
-  UIERROR_STREAMUNKNOWN, UIERROR_INCOMPATSWITCH, UIERROR_PATHTOOLONG,
-  UIERROR_DIRSCAN, UIERROR_UOWNERGET, UIERROR_UOWNERBROKEN,
-  UIERROR_UOWNERGETOWNERID, UIERROR_UOWNERGETGROUPID, UIERROR_UOWNERSET,
-  UIERROR_ULINKREAD, UIERROR_ULINKEXIST, UIERROR_OPENPRESERVEATIME,
-  UIERROR_READERRTRUNCATED, UIERROR_READERRCOUNT, UIERROR_DIRNAMEEXISTS,
-  UIERROR_TRUNCPSW, UIERROR_ADJUSTVALUE, UIERROR_SKIPUNSAFELINK,
+  UIERROR_RECVOLCANNOTFIX, UIERROR_RECVOLEXTRLIMIT, UIERROR_OPFAILED,
+  UIERROR_UNEXPEOF, UIERROR_TRUNCSERVICE, UIERROR_BADARCHIVE,
+  UIERROR_CMTBROKEN, UIERROR_INVALIDNAME, UIERROR_NEWRARFORMAT,
+  UIERROR_NOTSUPPORTED, UIERROR_ENCRNOTSUPPORTED, UIERROR_RARZIPONLY,
+  UIERROR_REPAIROLDFORMAT, UIERROR_NOFILESREPAIRED, UIERROR_NOFILESTOADD,
+  UIERROR_NOFILESTODELETE, UIERROR_NOFILESTOEXTRACT, UIERROR_MISSINGVOL,
+  UIERROR_NEEDPREVVOL, UIERROR_UNKNOWNEXTRA, UIERROR_CORRUPTEXTRA,
+  UIERROR_NTFSREQUIRED, UIERROR_ZIPVOLSFX, UIERROR_FILERO,
+  UIERROR_TOOLARGESFX, UIERROR_NOZIPSFX, UIERROR_NEEEDSFX64, UIERROR_EMAIL,
+  UIERROR_ACLGET, UIERROR_ACLBROKEN, UIERROR_ACLUNKNOWN, UIERROR_ACLSET,
+  UIERROR_STREAMBROKEN, UIERROR_STREAMUNKNOWN, UIERROR_INCOMPATSWITCH,
+  UIERROR_PATHTOOLONG, UIERROR_DIRSCAN, UIERROR_UOWNERGET,
+  UIERROR_UOWNERBROKEN, UIERROR_UOWNERGETOWNERID, UIERROR_UOWNERGETGROUPID,
+  UIERROR_UOWNERSET, UIERROR_ULINKREAD, UIERROR_ULINKEXIST,
+  UIERROR_OPENPRESERVEATIME, UIERROR_READERRTRUNCATED, UIERROR_READERRCOUNT,
+  UIERROR_DIRNAMEEXISTS, UIERROR_TRUNCPSW, UIERROR_ADJUSTVALUE,
+  UIERROR_SKIPUNSAFELINK, UIERROR_AMBIGUOUSDATA, UIERROR_OUTDATALIMIT,
+  UIERROR_MAXMEMORY,UIERROR_MAXWRITE,UIERROR_MAXRUNTIME,
 
   UIMSG_FIRST,
   UIMSG_STRING, UIMSG_BUILD, UIMSG_RRSEARCH, UIMSG_ANALYZEFILEDATA,
@@ -3587,7 +3741,11 @@ enum UIMESSAGE_CODE {
 };
 
 enum UIASKREP_FLAGS {
-  UIASKREP_F_NORENAME=1,UIASKREP_F_EXCHSRCDEST=2,UIASKREP_F_SHOWNAMEONLY=4
+  UIASKREP_F_NORENAME     = 0x01,
+  UIASKREP_F_EXCHSRCDEST  = 0x02,
+  UIASKREP_F_SHOWNAMEONLY = 0x04,
+  UIASKREP_F_SINGLEFILE   = 0x08,
+  UIASKREP_F_SRCFOLDER    = 0x10
 };
 
 enum UIASKREP_RESULT {
@@ -3597,6 +3755,7 @@ enum UIASKREP_RESULT {
 
 UIASKREP_RESULT uiAskReplace(std::wstring &Name,int64 FileSize,RarTime *FileTime,uint Flags);
 UIASKREP_RESULT uiAskReplaceEx(CommandData *Cmd,std::wstring &Name,int64 FileSize,RarTime *FileTime,uint Flags);
+bool GetAutoRenamedName(std::wstring &Name);
 
 void uiInit(SOUND_NOTIFY_MODE Sound);
 
@@ -3630,7 +3789,15 @@ bool uiDictLimit(CommandData *Cmd,const std::wstring &FileName,uint64 DictSize,u
 
 #ifndef SFX_MODULE
 const wchar *uiGetMonthName(uint Month);
+const wchar *uiGetWeekDayName(uint Day);
 #endif
+
+struct uiMsg64
+{
+
+  unsigned long long Data;
+  uiMsg64(uint64 D) {Data=(unsigned long long)D;}
+};
 
 class uiMsgStore
 {
@@ -3638,7 +3805,8 @@ class uiMsgStore
     static const size_t MAX_MSG = 8;
     const wchar *Str[MAX_MSG];
     uint Num[MAX_MSG];
-    uint StrSize,NumSize;
+    unsigned long long Num64[MAX_MSG];
+    uint StrSize,NumSize,Num64Size;
     UIMESSAGE_CODE Code;
   public:
     uiMsgStore(UIMESSAGE_CODE Code)
@@ -3647,8 +3815,9 @@ class uiMsgStore
       for (uint I=0;I<ASIZE(Str);I++)
         Str[I]=L"";
       memset(Num,0,sizeof(Num));
+      memset(Num64,0,sizeof(Num64));
 
-      NumSize=StrSize=0;
+      StrSize=NumSize=Num64Size=0;
       this->Code=Code;
     }
     uiMsgStore& operator << (const wchar *s)
@@ -3667,6 +3836,12 @@ class uiMsgStore
     {
       if (NumSize<MAX_MSG)
         Num[NumSize++]=n;
+      return *this;
+    }
+    uiMsgStore& operator << (uiMsg64 D)
+    {
+      if (Num64Size<MAX_MSG)
+        Num64[Num64Size++]=D.Data;
       return *this;
     }
 
@@ -3697,9 +3872,16 @@ template<class... TN> void uiMsg(UIMESSAGE_CODE Code,TN&&... aN)
 #ifndef _RAR_FILECREATE_
 #define _RAR_FILECREATE_
 
+enum FILECR_FLAGS
+{
+  FILECR_DEFAULT   = 0,
+  FILECR_WRITEONLY = 1,
+  FILECR_FOLDER    = 2,
+};
+
 bool FileCreate(CommandData *Cmd,File *NewFile,std::wstring &Name,
                 bool *UserReject,int64 FileSize=INT64NDF,
-                RarTime *FileTime=NULL,bool WriteOnly=false);
+                RarTime *FileTime=nullptr,FILECR_FLAGS Flags=FILECR_DEFAULT);
 
 #if defined(_WIN_ALL)
 bool UpdateExistingShortName(const std::wstring &Name);
@@ -3725,13 +3907,13 @@ bool GetConsolePassword(UIPASSWORD_TYPE Type,const std::wstring &FileName,SecPas
   inline void mprintf(const wchar *fmt,...) {}
   inline void eprintf(const wchar *fmt,...) {}
   inline void Alarm() {}
-  inline int Ask(const wchar *AskStr) {return 0;}
+  inline int Ask(const std::vector<std::wstring> &Items) {return 0;}
   inline void getwstr(std::wstring &str) {}
 #else
   void mprintf(const wchar *fmt,...);
   void eprintf(const wchar *fmt,...);
   void Alarm();
-  int Ask(const wchar *AskStr);
+  int Ask(const std::vector<std::wstring> &Items);
   void getwstr(std::wstring &str);
 #endif
 
@@ -3758,6 +3940,11 @@ bool GetConsolePassword(UIPASSWORD_TYPE Type,const std::wstring &FileName,SecPas
 
 void InitSystemOptions(int SleepTime);
 void SetPriority(int Priority);
+
+void CheckAllocate(uint64 Requested,uint64 MaxAllocate,const std::wstring &ArcName);
+void CheckDiskWrite(uint64 CurWrite,uint64 MaxWrite,const std::wstring &ArcName);
+void CheckRuntime(uint StartTime,uint MaxTime,const std::wstring &ArcName);
+
 clock_t MonoClock();
 void Wait();
 bool EmailFile(const std::wstring &FileName,std::wstring MailToW);
@@ -3811,6 +3998,7 @@ class RawRead
     void Reset();
     size_t Read(size_t Size);
     void Read(byte *SrcData,size_t Size);
+    void Compact();
     byte   Get1();
     ushort Get2();
     uint   Get4();
@@ -3864,57 +4052,6 @@ class EncodeFileName
 #else
 const wchar *St(MSGID StringId);
 #endif
-
-#endif
-
-#ifndef _RAR_COMPRESS_
-#define _RAR_COMPRESS_
-
-class PackDef
-{
-  public:
-
-    static const uint MAX_LZ_MATCH = 0x1001;
-
-    static const uint MAX_INC_LZ_MATCH = MAX_LZ_MATCH + 3;
-
-    static const uint MAX3_LZ_MATCH = 0x101;
-    static const uint MAX3_INC_LZ_MATCH = MAX3_LZ_MATCH + 3;
-    static const uint LOW_DIST_REP_COUNT = 16;
-
-    static const uint NC    = 306;
-    static const uint DCB   = 64;
-    static const uint DCX   = 80;
-    static const uint LDC   = 16;
-    static const uint RC    = 44;
-    static const uint HUFF_TABLE_SIZEB = NC + DCB + RC + LDC;
-    static const uint HUFF_TABLE_SIZEX = NC + DCX + RC + LDC;
-    static const uint BC    = 20;
-
-    static const uint NC30  = 299;
-    static const uint DC30  = 60;
-    static const uint LDC30 = 17;
-    static const uint RC30  = 28;
-    static const uint BC30  = 20;
-    static const uint HUFF_TABLE_SIZE30 = NC30 + DC30 + RC30 + LDC30;
-
-    static const uint NC20  = 298;
-    static const uint DC20  = 48;
-    static const uint RC20  = 28;
-    static const uint BC20  = 19;
-    static const uint MC20  = 257;
-
-    static const uint LARGEST_TABLE_SIZE = 306;
-
-};
-
-enum FilterType {
-
-  FILTER_DELTA=0, FILTER_E8, FILTER_E8E9, FILTER_ARM,
-  FILTER_AUDIO, FILTER_RGB, FILTER_ITANIUM, FILTER_TEXT,
-
-  FILTER_LONGRANGE,FILTER_EXHAUSTIVE,FILTER_NONE
-};
 
 #endif
 
@@ -4484,6 +4621,8 @@ class Unpack:PackDef
 {
   private:
 
+    static constexpr size_t MinDictAllocSize=0x40000;
+
     void Unpack5(bool Solid);
     void Unpack5MT(bool Solid);
     bool UnpReadBuf();
@@ -4560,6 +4699,8 @@ class Unpack:PackDef
     int64 WrittenFileSize;
     bool FileExtracted;
 
+    uint LastMethod;
+
     void Unpack15(bool Solid);
     void ShortLZ();
     void LongLZ();
@@ -4635,7 +4776,7 @@ class Unpack:PackDef
     ~Unpack();
     void Init(uint64 WinSize,bool Solid);
     void AllowLargePages(bool Allow) {Alloc.AllowLargePages(Allow);}
-    void DoUnpack(uint Method,bool Solid);
+    bool DoUnpack(uint Method,bool Solid);
     bool IsFileExtracted() {return FileExtracted;}
     void SetDestSize(int64 DestSize) {DestUnpSize=DestSize;FileExtracted=false;}
     void SetSuspended(bool Suspended) {Unpack::Suspended=Suspended;}
@@ -4679,7 +4820,7 @@ class Unpack:PackDef
 #define _RAR_EXTINFO_
 
 bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wstring PrepSrcName,const std::wstring &TargetName);
-bool ExtractSymlink(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,const std::wstring &LinkName,bool &UpLink);
+bool ExtractSymlink(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,const std::wstring &LinkName,const std::wstring &TargetName,bool &UpLink);
 #ifdef _UNIX
 void SetUnixOwner(Archive &Arc,const std::wstring &FileName);
 #endif
@@ -4740,6 +4881,9 @@ class CmdExtract
     void GetFirstVolIfFullSet(const std::wstring &SrcName,bool NewNumbering,std::wstring &DestName);
 #endif
     bool CheckWinLimit(Archive &Arc,std::wstring &ArcFileName);
+#if !defined(SFX_MODULE) && !defined(RARDLL)
+    void DeleteArchive(Archive &Arc,const std::wstring &ArcName);
+#endif
 
     RarTime StartTime;
 
@@ -4828,6 +4972,15 @@ class RSCoder
 
 class RSCoder16
 {
+  public:
+#ifdef RAR_SMP
+    struct InvertThreadData
+    {
+      RSCoder16 *Coder;
+      uint Start,End,Kr,Kf,*MI,*MXk,*MIk;
+    };
+    void InvertArea(InvertThreadData *td);
+#endif
   private:
     static const uint gfSize=65535;
     void gfInit();
@@ -4837,15 +4990,25 @@ class RSCoder16
     uint *gfExp;
     uint *gfLog;
 
+    std::vector<ushort> MultTab;
+
     void MakeEncoderMatrix();
     void MakeDecoderMatrix();
     void InvertDecoderMatrix();
 
 #ifdef USE_SSE
-#if defined(USE_SSE) && defined(__GNUC__)
+#ifdef __GNUC__
     __attribute__((target("ssse3")))
 #endif
     bool SSE_UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte *ECC, size_t BlockSize);
+#endif
+#ifdef USE_NEON
+    bool NEON_UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte *ECC, size_t BlockSize);
+#endif
+
+#ifdef RAR_SMP
+    ThreadPool *RSThreadPool = nullptr;
+    uint MaxThreads = 0;
 #endif
 
     bool Decoding;
@@ -4855,9 +5018,7 @@ class RSCoder16
     bool *ValidFlags;
     uint *MX;
 
-    uint *DataLog;
-    size_t DataLogSize;
-
+    uint **SharedMX = nullptr;
   public:
     RSCoder16();
     ~RSCoder16();
@@ -4867,6 +5028,10 @@ class RSCoder16
     void Process(const uint *Data, uint *Out);
 #endif
     void UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte *ECC, size_t BlockSize);
+#ifdef RAR_SMP
+    void SetThreadPool(ThreadPool *Pool,uint Threads) {RSThreadPool=Pool;MaxThreads=Threads;}
+#endif
+    void SetSharedMX(uint **ExtMX) {SharedMX=ExtMX;}
 };
 
 #endif
@@ -4919,8 +5084,7 @@ struct RecRSThreadData
 class RecVolumes5
 {
   private:
-    void ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint MaxRead,bool Encode);
-    void ProcessRS(CommandData *Cmd,uint MaxRead,bool Encode);
+    bool ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint MaxRead,bool Encode);
     uint ReadHeader(File *RecFile,bool FirstRev);
 
     std::vector<RecVolItem> RecItems;
@@ -4944,6 +5108,8 @@ class RecVolumes5
 #endif
     uint MaxUserThreads;
     RecRSThreadData *ThreadData;
+
+    uint *SharedMX = nullptr;
   public:
     void ProcessAreaRS(RecRSThreadData *td);
   public:
@@ -4953,7 +5119,7 @@ class RecVolumes5
     void Test(CommandData *Cmd,const std::wstring &Name);
 };
 
-bool RecVolumesRestore(CommandData *Cmd,const std::wstring &Name,bool Silent);
+bool RecVolumesRestore(CommandData *Cmd,const std::wstring &Name,bool FromExtract);
 void RecVolumesTest(CommandData *Cmd,Archive *Arc,const std::wstring &Name);
 
 #endif
@@ -5069,15 +5235,16 @@ bool Archive::DoGetComment(std::wstring &CmtData)
     DataIO.SetFiles(this,NULL);
     DataIO.EnableShowProgress(false);
     DataIO.SetPackedSizeToRead(CmtLength);
+    DataIO.SetUnpackedSizeToWrite(UnpCmtLength);
     DataIO.UnpHash.Init(HASH_CRC32,1);
     DataIO.SetNoFileHeader(true);
 
     Unpack CmtUnpack(&DataIO);
     CmtUnpack.Init(0x10000,false);
     CmtUnpack.SetDestSize(UnpCmtLength);
-    CmtUnpack.DoUnpack(CommHead.UnpVer,false);
+    bool UnpSuccess=CmtUnpack.DoUnpack(CommHead.UnpVer,false);
 
-    if (Format!=RARFMT14 && (DataIO.UnpHash.GetCRC32()&0xffff)!=CommHead.CommCRC)
+    if (!UnpSuccess || Format!=RARFMT14 && (DataIO.UnpHash.GetCRC32()&0xffff)!=CommHead.CommCRC)
     {
       uiMsg(UIERROR_CMTBROKEN,FileName);
       return false;
@@ -5087,7 +5254,7 @@ bool Archive::DoGetComment(std::wstring &CmtData)
       byte *UnpData;
       size_t UnpDataSize;
       DataIO.GetUnpackedData(&UnpData,&UnpDataSize);
-      if (UnpDataSize>0)
+      if (UnpDataSize>0 && UnpDataSize<=MAXCMTSIZE)
       {
 #ifdef _WIN_ALL
 
@@ -5100,7 +5267,7 @@ bool Archive::DoGetComment(std::wstring &CmtData)
   }
   else
   {
-    if (CmtLength==0)
+    if (CmtLength==0 || CmtLength>MAXCMTSIZE)
       return false;
     std::vector<byte> CmtRaw(CmtLength);
     int ReadSize=Read(CmtRaw.data(),CmtLength);
@@ -5307,27 +5474,40 @@ bool Archive::IsArchive(bool EnableBroken)
   }
   else
   {
-    std::vector<char> Buffer(MAXSFXSIZE);
-    long CurPos=(long)Tell();
-    int ReadSize=Read(Buffer.data(),Buffer.size()-16);
-    for (int I=0;I<ReadSize;I++)
-      if (Buffer[I]==0x52 && (Type=IsSignature((byte *)&Buffer[I],ReadSize-I))!=RARFMT_NONE)
-      {
-        Format=Type;
-        if (Format==RARFMT14 && I>0 && CurPos<28 && ReadSize>31)
+    const size_t BufSize=0x40000,Overlap=16;
+    std::vector<byte> Buffer(Max(BufSize,Overlap+1));
+    uint64 BufPos=0;
+
+    while (true)
+    {
+      Seek(BufPos,SEEK_SET);
+      size_t SizeToRead=(size_t)Min(Buffer.size(),MAXSFXSIZE-BufPos);
+      int ReadSize=Read(Buffer.data(),SizeToRead);
+
+      for (int I=0;I<ReadSize;I++)
+        if (Buffer[I]==0x52 && (Type=IsSignature(&Buffer[I],ReadSize-I))!=RARFMT_NONE)
         {
-          char *D=&Buffer[28-CurPos];
-          if (D[0]!=0x52 || D[1]!=0x53 || D[2]!=0x46 || D[3]!=0x58)
+          Format=Type;
+
+          if (Format==RARFMT14 && BufPos==0 && ReadSize>31 &&
+              (Buffer[28]!=0x52 || Buffer[29]!=0x53 || Buffer[30]!=0x46 || Buffer[31]!=0x58))
             continue;
+
+          SFXSize=(size_t)(BufPos+I);
+          break;
         }
-        SFXSize=CurPos+I;
-        Seek(SFXSize,SEEK_SET);
-        if (Format==RARFMT15 || Format==RARFMT50)
-          Read(MarkHead.Mark,SIZEOF_MARKHEAD3);
+
+      if (SFXSize>0 || ReadSize!=Buffer.size())
         break;
-      }
+
+      BufPos+=ReadSize-Overlap;
+    }
     if (SFXSize==0)
       return false;
+
+    Seek(SFXSize,SEEK_SET);
+    if (Format==RARFMT15 || Format==RARFMT50)
+      Read(MarkHead.Mark,SIZEOF_MARKHEAD3);
   }
   if (Format==RARFMT_FUTURE)
   {
@@ -5504,7 +5684,7 @@ size_t Archive::ReadHeader()
       break;
   }
 
-  if (ReadSize>0 && NextBlockPos<=CurBlockPos)
+  if (!SanitizeHeader() || ReadSize>0 && NextBlockPos<=CurBlockPos)
   {
     BrokenHeaderMsg();
     ReadSize=0;
@@ -5513,7 +5693,25 @@ size_t Archive::ReadHeader()
   if (ReadSize==0)
     CurHeaderType=HEAD_UNKNOWN;
 
+  if (Cmd!=nullptr)
+    CheckRuntime(Cmd->StartRuntime,Cmd->MaxRuntime,FileName);
+
   return ReadSize;
+}
+
+bool Archive::SanitizeHeader()
+{
+  if (CurHeaderType==HEAD_FILE || CurHeaderType==HEAD_SERVICE)
+  {
+    FileHeader *hd=CurHeaderType==HEAD_FILE ? &FileHead:&SubHead;
+    if (hd->PackSize<0 || hd->UnpSize<0)
+    {
+      hd->PackSize=hd->UnpSize=0;
+      BrokenHeaderMsg();
+      return false;
+    }
+  }
+  return true;
 }
 
 size_t Archive::SearchBlock(HEADER_TYPE HeaderType)
@@ -5775,7 +5973,8 @@ size_t Archive::ReadHeader15()
 
         size_t ReadNameSize=Min(NameSize,MAXPATHSIZE);
         std::string FileName(ReadNameSize,0);
-        Raw.GetB((byte *)&FileName[0],ReadNameSize);
+        if (ReadNameSize>0)
+          Raw.GetB((byte *)&FileName[0],ReadNameSize);
 
         if (FileBlock)
         {
@@ -6085,7 +6284,10 @@ size_t Archive::ReadHeader50()
 
   uint HeaderCRC=Raw.GetCRC50();
 
-  ShortBlock.HeaderType=(HEADER_TYPE)Raw.GetV();
+  uint64 HeaderType=Raw.GetV();
+
+  ShortBlock.HeaderType=Min((HEADER_TYPE)HeaderType,HEAD_UNKNOWN);
+
   ShortBlock.Flags=(uint)Raw.GetV();
   ShortBlock.SkipIfUnknown=(ShortBlock.Flags & HFL_SKIPIFUNKNOWN)!=0;
   ShortBlock.HeadSize=HeaderSize;
@@ -6222,6 +6424,7 @@ size_t Archive::ReadHeader50()
         hd->UnpSize=Raw.GetV();
 
         hd->UnknownUnpSize=(hd->FileFlags & FHFL_UNPUNKNOWN)!=0;
+
         if (hd->UnknownUnpSize)
           hd->UnpSize=INT64NDF;
 
@@ -6285,7 +6488,8 @@ size_t Archive::ReadHeader50()
 
         size_t ReadNameSize=Min(NameSize,MAXPATHSIZE);
         std::string FileName(ReadNameSize,0);
-        Raw.GetB((byte *)&FileName[0],ReadNameSize);
+        if (ReadNameSize>0)
+          Raw.GetB((byte *)&FileName[0],ReadNameSize);
 
         UtfToWide(FileName.data(),hd->FileName);
 
@@ -6556,14 +6760,15 @@ void Archive::ProcessExtra50(RawRead *Raw,size_t ExtraSize,const BaseBlock *bb)
           break;
         case FHEXTRA_REDIR:
           {
-            FILE_SYSTEM_REDIRECT RedirType=(FILE_SYSTEM_REDIRECT)Raw->GetV();
+            uint64 RedirType=Raw->GetV();
             uint Flags=(uint)Raw->GetV();
             size_t NameSize=(size_t)Raw->GetV();
 
             if (NameSize>0 && NameSize<MAXPATHSIZE)
             {
               std::string UtfName(NameSize,0);
-              hd->RedirType=RedirType;
+              hd->RedirType=RedirType<FSREDIR_UNKNOWN ?
+                (FILE_SYSTEM_REDIRECT)RedirType:FSREDIR_UNKNOWN;
               hd->DirTarget=(Flags & FHEXTRA_REDIR_DIR)!=0;
               Raw->GetB(&UtfName[0],NameSize);
               UtfToWide(&UtfName[0],hd->RedirName);
@@ -6715,62 +6920,8 @@ bool Archive::IsArcDir()
   return FileHead.Dir;
 }
 
-void Archive::ConvertAttributes()
-{
-#ifdef _WIN_ALL
-  if (FileHead.HSType!=HSYS_WINDOWS)
-    FileHead.FileAttr=FileHead.Dir ? 0x10 : 0x20;
-#endif
-#ifdef _UNIX
-
-  static mode_t mask = (mode_t) -1;
-
-  if (mask == (mode_t) -1)
-  {
-
-    mask = umask(022);
-
-    umask(mask);
-  }
-
-  switch(FileHead.HSType)
-  {
-    case HSYS_WINDOWS:
-      {
-
-        if (FileHead.FileAttr & 0x10)
-        {
-
-          FileHead.FileAttr=0777 & ~mask;
-        }
-        else
-          if (FileHead.FileAttr & 1)
-          {
-
-            FileHead.FileAttr=0444 & ~mask;
-          }
-          else
-          {
-
-            FileHead.FileAttr=0666 & ~mask;
-          }
-      }
-      break;
-    case HSYS_UNIX:
-      break;
-    default:
-      if (FileHead.Dir)
-        FileHead.FileAttr=0x41ff & ~mask;
-      else
-        FileHead.FileAttr=0x81b6 & ~mask;
-      break;
-  }
-#endif
-}
-
 void Archive::ConvertFileHeader(FileHeader *hd)
 {
-
 #ifdef _WIN_ALL
   if (hd->HSType==HSYS_UNIX)
     ConvertToPrecomposed(hd->FileName);
@@ -6835,7 +6986,7 @@ bool Archive::ReadSubData(std::vector<byte> *UnpData,File *DestFile,bool TestMod
 
   if (DestFile==NULL)
   {
-    if (SubHead.UnpSize>0x1000000)
+    if (SubHead.UnpSize<0 || SubHead.UnpSize>0x1000000)
     {
 
       uiMsg(UIERROR_SUBHEADERUNKNOWN,FileName);
@@ -6846,7 +6997,7 @@ bool Archive::ReadSubData(std::vector<byte> *UnpData,File *DestFile,bool TestMod
     else
     {
       UnpData->resize((size_t)SubHead.UnpSize);
-      SubDataIO.SetUnpackToMemory(&(*UnpData)[0],(uint)SubHead.UnpSize);
+      SubDataIO.SetUnpackToMemory(UnpData->data(),(uint)SubHead.UnpSize);
     }
   }
   if (SubHead.Encrypted)
@@ -6858,18 +7009,23 @@ bool Archive::ReadSubData(std::vector<byte> *UnpData,File *DestFile,bool TestMod
       return false;
   SubDataIO.UnpHash.Init(SubHead.FileHash.Type,1);
   SubDataIO.SetPackedSizeToRead(SubHead.PackSize);
+  SubDataIO.SetUnpackedSizeToWrite(SubHead.UnpSize);
+
   SubDataIO.EnableShowProgress(false);
+
   SubDataIO.SetFiles(this,DestFile);
   SubDataIO.SetTestMode(TestMode);
   SubDataIO.UnpVolume=SubHead.SplitAfter;
   SubDataIO.SetSubHeader(&SubHead,NULL);
   Unpack.SetDestSize(SubHead.UnpSize);
+
+  bool UnpSuccess=true;
   if (SubHead.Method==0)
     CmdExtract::UnstoreFile(SubDataIO,SubHead.UnpSize);
   else
-    Unpack.DoUnpack(SubHead.UnpVer,false);
+    UnpSuccess=Unpack.DoUnpack(SubHead.UnpVer,false);
 
-  if (!SubDataIO.UnpHash.Cmp(&SubHead.FileHash,SubHead.UseHashKey ? SubHead.HashKey:NULL))
+  if (!UnpSuccess || !SubDataIO.UnpHash.Cmp(&SubHead.FileHash,SubHead.UseHashKey ? SubHead.HashKey:NULL))
   {
     uiMsg(UIERROR_SUBHEADERDATABROKEN,FileName,SubHead.FileName);
     ErrHandler.SetErrorCode(RARX_CRC);
@@ -7296,6 +7452,10 @@ bool CommandData::CheckArgs(StringList *Args,bool Dir,const std::wstring &CheckN
   Args->Rewind();
   while (Args->GetString(CurMask))
   {
+#ifdef _WIN_ALL
+
+    UnixSlashToDos(CurMask,CurMask);
+#endif
     wchar LastMaskChar=GetLastChar(CurMask);
     bool DirMask=IsPathDiv(LastMaskChar);
 
@@ -7383,7 +7543,7 @@ void CommandData::SetTimeFilters(const wchar *Mod,bool Before,bool Age)
     Mod=L"m";
 
   for (;*Mod!=0 && wcschr(L"MCAOmcao",*Mod)!=NULL;Mod++)
-    switch(toupperw(*Mod))
+    switch(etoupperw(*Mod))
     {
       case 'M':
         if (Before)
@@ -7520,10 +7680,11 @@ int CommandData::IsProcessFile(FileHeader &FileHead,bool *ExactMatch,int MatchTy
 #ifndef SFX_MODULE
   if (TimeCheck(FileHead.mtime,FileHead.ctime,FileHead.atime))
     return 0;
-  if ((FileHead.FileAttr & ExclFileAttr)!=0 || FileHead.Dir && ExclDir)
+  if ((FileHead.FileAttr & ExclFileAttr)!=0 ||
+      FileHead.Dir && DirMode==DIRFM_EXCLUDE_ALL)
     return 0;
   if (InclAttrSet && (FileHead.FileAttr & InclFileAttr)==0 &&
-      (!FileHead.Dir || !InclDir))
+      (!FileHead.Dir || DirMode!=DIRFM_DIR_ONLY))
     return 0;
   if (!Dir && SizeCheck(FileHead.UnpSize))
     return 0;
@@ -7567,7 +7728,7 @@ void CommandData::SetStoreTimeMode(const wchar *S)
       Mode=EXTTIME_NONE;
     if (S[1]=='1')
       Mode=EXTTIME_1S;
-    switch(toupperw(*S))
+    switch(etoupperw(*S))
     {
       case 'M':
         xmtime=Mode;
@@ -7589,9 +7750,10 @@ void CommandData::SetStoreTimeMode(const wchar *S)
 
 void CommandData::OutTitle()
 {
-  if (BareOutput || DisableCopyright)
+
+  if (BareOutput || DisableCopyright && !PrintVersion)
     return;
-#if defined(__GNUC__) && defined(SFX_MODULE)
+#ifdef SFX_MODULE
   mprintf(St(MCopyrightS));
 #else
 #ifndef SILENT
@@ -7600,26 +7762,19 @@ void CommandData::OutTitle()
     return;
   TitleShown=true;
 
-  wchar Version[80];
+  std::wstring Version=wstrprintf(L"%d.%02d",RARVER_MAJOR,RARVER_MINOR);
   if (RARVER_BETA!=0)
-    swprintf(Version,ASIZE(Version),L"%d.%02d %ls %d",RARVER_MAJOR,RARVER_MINOR,St(MBeta),RARVER_BETA);
-  else
-    swprintf(Version,ASIZE(Version),L"%d.%02d",RARVER_MAJOR,RARVER_MINOR);
-#if defined(_WIN_32) || defined(_WIN_64)
-  wcsncatz(Version,L" ",ASIZE(Version));
+    Version+=wstrprintf(L" %ls %u",St(MBeta),RARVER_BETA);
+#ifdef _WIN_ARSTR
+  Version+=L" " _WIN_ARSTR;
 #endif
-#ifdef _WIN_32
-  wcsncatz(Version,St(Mx86),ASIZE(Version));
-#endif
-#ifdef _WIN_64
-  wcsncatz(Version,St(Mx64),ASIZE(Version));
-#endif
+
   if (PrintVersion)
   {
-    mprintf(L"%s",Version);
+    mprintf(L"%s\n",Version.c_str());
     exit(0);
   }
-  mprintf(St(MUCopyright),Version,RARVER_YEAR);
+  mprintf(St(MUCopyright),Version.c_str(),RARVER_YEAR);
 #endif
 #endif
 }
@@ -7647,22 +7802,20 @@ void CommandData::OutHelp(RAR_EXIT ExitCode)
     MUNRARTitle1,MRARTitle2,MCHelpCmd,MCHelpCmdE,MCHelpCmdL,
     MCHelpCmdP,MCHelpCmdT,MCHelpCmdV,MCHelpCmdX,MCHelpSw,MCHelpSwm,
     MCHelpSwAT,MCHelpSwAC,MCHelpSwAD,MCHelpSwAG,MCHelpSwAI,MCHelpSwAP,
-    MCHelpSwCm,MCHelpSwCFGm,MCHelpSwCL,MCHelpSwCU,MCHelpSwDH,MCHelpSwEP,
-    MCHelpSwEP3,MCHelpSwEP4,MCHelpSwF,MCHelpSwIDP,MCHelpSwIERR,
-    MCHelpSwINUL,MCHelpSwIOFF,MCHelpSwKB,MCHelpSwME,MCHelpSwMLP,
+    MCHelpSwCm,MCHelpSwCFGm,MCHelpSwCL,MCHelpSwCU,MCHelpSwDA,MCHelpSwDH,
+    MCHelpSwEP,MCHelpSwEP3,MCHelpSwEP4,MCHelpSwF,MCHelpSwIDP,MCHelpSwIERR,
+    MCHelpSwINUL,MCHelpSwIOFF,MCHelpSwKB,MCHelpSwLim,MCHelpSwME,MCHelpSwMLP,
     MCHelpSwN,MCHelpSwNa,MCHelpSwNal,MCHelpSwO,MCHelpSwOC,MCHelpSwOL,
     MCHelpSwOM,MCHelpSwOP,MCHelpSwOR,MCHelpSwOW,MCHelpSwP,MCHelpSwR,
-    MCHelpSwRI,MCHelpSwSC,MCHelpSwSI,MCHelpSwSL,MCHelpSwSM,MCHelpSwTA,
-    MCHelpSwTB,MCHelpSwTN,MCHelpSwTO,MCHelpSwTS,MCHelpSwU,MCHelpSwVUnr,
-    MCHelpSwVER,MCHelpSwVP,MCHelpSwX,MCHelpSwXa,MCHelpSwXal,MCHelpSwY
+    MCHelpSwRI,MCHelpSwSC,MCHelpSwSI,MCHelpSwSL,MCHelpSwTA,MCHelpSwTB,
+    MCHelpSwTN,MCHelpSwTO,MCHelpSwTS,MCHelpSwU,MCHelpSwVUnr,MCHelpSwVER,
+    MCHelpSwVP,MCHelpSwX,MCHelpSwXa,MCHelpSwXal,MCHelpSwY
 #endif
   };
 
   for (uint I=0;I<ASIZE(Help);I++)
   {
 #ifndef SFX_MODULE
-    if (CmpMSGID(Help[I],MCHelpSwV))
-      continue;
 #ifndef _WIN_ALL
     static MSGID Win32Only[]={
       MCHelpSwIEML,MCHelpSwVD,MCHelpSwAO,MCHelpSwOS,MCHelpSwIOFF,
@@ -7693,10 +7846,6 @@ void CommandData::OutHelp(RAR_EXIT ExitCode)
     if (CmpMSGID(Help[I],MCHelpSwAC))
       continue;
 #endif
-#ifndef SAVE_LINKS
-    if (CmpMSGID(Help[I],MCHelpSwOL))
-      continue;
-#endif
 #ifndef RAR_SMP
     if (CmpMSGID(Help[I],MCHelpSwMT))
       continue;
@@ -7716,6 +7865,9 @@ CommandData::CommandData()
 
 void CommandData::Init()
 {
+
+  *(RAROptions*)this={};
+
   RAROptions::Init();
 
   Command.clear();
@@ -7770,9 +7922,9 @@ void CommandData::ParseCommandLine(bool Preprocess,int argc, char *argv[])
       break;
     if (!FirstParam)
       if (Preprocess)
-        PreprocessArg(Param.data());
+        PreprocessArg(Param.c_str());
       else
-        ParseArg(Param.data());
+        ParseArg(Param.c_str());
   }
 #else
   for (int I=1;I<argc;I++)
@@ -7780,9 +7932,9 @@ void CommandData::ParseCommandLine(bool Preprocess,int argc, char *argv[])
     std::wstring Arg;
     CharToWide(argv[I],Arg);
     if (Preprocess)
-      PreprocessArg(Arg.data());
+      PreprocessArg(Arg.c_str());
     else
-      ParseArg(Arg.data());
+      ParseArg(Arg.c_str());
   }
 #endif
   if (!Preprocess)
@@ -7803,7 +7955,7 @@ void CommandData::ParseArg(const wchar *Arg)
     {
       Command=Arg;
 
-      Command[0]=toupperw(Command[0]);
+      Command[0]=etoupperw(Command[0]);
 
       if (Command[0]!='I' && Command[0]!='S')
         wcsupper(Command);
@@ -7832,7 +7984,7 @@ void CommandData::ParseArg(const wchar *Arg)
             Arg[L-2]=='.' && (L==2 || L>=3 && IsPathDiv(Arg[L-3])))))
           FolderArg=true;
 
-        wchar CmdChar=toupperw(Command[0]);
+        wchar CmdChar=etoupperw(Command[0]);
         bool Add=wcschr(L"AFUM",CmdChar)!=NULL;
         bool Extract=CmdChar=='X' || CmdChar=='E';
         bool Repair=CmdChar=='R' && Command[1]==0;
@@ -7870,7 +8022,7 @@ void CommandData::ParseDone()
 {
   if (FileArgs.ItemsCount()==0 && !FileLists)
     FileArgs.AddString(MASKALL);
-  wchar CmdChar=toupperw(Command[0]);
+  wchar CmdChar=etoupperw(Command[0]);
   bool Extract=CmdChar=='X' || CmdChar=='E' || CmdChar=='P';
   if (Test && Extract)
     Test=false;
@@ -7940,8 +8092,8 @@ void CommandData::ReadConfig()
       {
         wchar Cmd[16];
         wcsncpyz(Cmd,Command.c_str(),ASIZE(Cmd));
-        wchar C0=toupperw(Cmd[0]);
-        wchar C1=toupperw(Cmd[1]);
+        wchar C0=etoupperw(Cmd[0]);
+        wchar C1=etoupperw(Cmd[1]);
         if (C0=='I' || C0=='L' || C0=='M' || C0=='S' || C0=='V')
           Cmd[1]=0;
         if (C0=='R' && (C1=='R' || C1=='V'))
@@ -7982,13 +8134,13 @@ void CommandData::ProcessSwitch(const wchar *Switch)
   if (LargePageAlloc::ProcessSwitch(this,Switch))
     return;
 
-  switch(toupperw(Switch[0]))
+  switch(etoupperw(Switch[0]))
   {
     case '@':
       ListMode=Switch[1]=='+' ? RCLM_ACCEPT_LISTS:RCLM_REJECT_LISTS;
       break;
     case 'A':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'C':
           ClearArc=true;
@@ -8008,7 +8160,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           if (Switch[2]=='-' && Switch[3]==0)
             GenerateArcName=0;
           else
-            if (toupperw(Switch[2])=='F')
+            if (etoupperw(Switch[2])=='F')
               wcsncpyz(DefGenerateMask,Switch+3,ASIZE(DefGenerateMask));
             else
             {
@@ -8021,7 +8173,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           IgnoreGeneralAttr=true;
           break;
         case 'M':
-          switch(toupperw(Switch[2]))
+          switch(etoupperw(Switch[2]))
           {
             case 0:
             case 'S':
@@ -8059,7 +8211,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
             BadSwitch(Switch);
       }
       else
-        switch(toupperw(Switch[1]))
+        switch(etoupperw(Switch[1]))
         {
           case '-':
             DisableComment=true;
@@ -8079,7 +8231,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
       if (Switch[2]!=0)
         BadSwitch(Switch);
       else
-        switch(toupperw(Switch[1]))
+        switch(etoupperw(Switch[1]))
         {
           case 'S':
             DisableSortSolid=true;
@@ -8087,16 +8239,23 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           case 'H':
             OpenShared=true;
             break;
-          case 'F':
-            DeleteFiles=true;
+          case 'A':
+            DeleteArchive=true;
             break;
+
+#ifdef _WIN_ALL
+          case 'R':
+            DeleteToRecycleBin=true;
+            break;
+#endif
+
           default:
             BadSwitch(Switch);
             break;
         }
       break;
     case 'E':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'P':
           switch(Switch[2])
@@ -8125,11 +8284,11 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         default:
           if (Switch[1]=='+')
           {
-            InclFileAttr|=GetExclAttr(Switch+2,InclDir);
+            InclFileAttr|=GetExclAttr(Switch+2,false,DirMode);
             InclAttrSet=true;
           }
           else
-            ExclFileAttr|=GetExclAttr(Switch+1,ExclDir);
+            ExclFileAttr|=GetExclAttr(Switch+1,true,DirMode);
           break;
       }
       break;
@@ -8140,12 +8299,13 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         BadSwitch(Switch);
       break;
     case 'H':
-      switch (toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'P':
           EncryptHeaders=true;
           if (Switch[2]!=0)
           {
+
             if (wcslen(Switch+2)>=MAXPASSWORD)
               uiMsg(UIERROR_TRUNCPSW,MAXPASSWORD-1);
             Password.Set(Switch+2);
@@ -8197,10 +8357,10 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         SetConsoleMsgStream(MSG_NULL);
         break;
       }
-      if (toupperw(Switch[1])=='D')
+      if (etoupperw(Switch[1])=='D')
       {
         for (uint I=2;Switch[I]!=0;I++)
-          switch(toupperw(Switch[I]))
+          switch(etoupperw(Switch[I]))
           {
             case 'Q':
               MsgStream=MSG_ERRONLY;
@@ -8251,7 +8411,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
       }
       break;
     case 'K':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'B':
           KeepBroken=true;
@@ -8259,10 +8419,36 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         case 0:
           Lock=true;
           break;
+        default:
+          BadSwitch(Switch);
       }
       break;
+    case 'L':
+      if (wcsnicomp(Switch+1,L"IM",2)==0)
+      {
+        switch(etoupperw(Switch[3]))
+        {
+          case 'D':
+            CurDiskWrite=0;
+            MaxDiskWrite=GetModSize(Switch+4,1);
+            break;
+          case 'M':
+            MaxAllocate=GetModSize(Switch+4,1);
+            break;
+          case 'T':
+            StartRuntime=MonoClock()/CLOCKS_PER_SEC;
+            MaxRuntime=atoiw(Switch+4);
+            break;
+          default:
+            BadSwitch(Switch);
+            break;
+        }
+        break;
+      }
+      BadSwitch(Switch);
+      break;
     case 'M':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'C':
           {
@@ -8288,7 +8474,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
                   while (IsDigit(*Str))
                     Str++;
                 }
-                switch(toupperw(*(Str++)))
+                switch(etoupperw(*(Str++)))
                 {
 
                   case 'E': Type=FILTER_E8;          break;
@@ -8307,10 +8493,10 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           break;
         case 'D':
           {
-            bool SetDictLimit=toupperw(Switch[2])=='X';
+            bool SetDictLimit=etoupperw(Switch[2])=='X';
 
             uint64 Size=atoiw(Switch+(SetDictLimit ? 3 : 2));
-            wchar LastChar=toupperw(Switch[wcslen(Switch)-1]);
+            wchar LastChar=etoupperw(Switch[wcslen(Switch)-1]);
             if (IsDigit(LastChar))
               LastChar=SetDictLimit ? 'G':'M';
             switch(LastChar)
@@ -8342,11 +8528,11 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           }
           break;
         case 'E':
-          if (toupperw(Switch[2])=='S' && Switch[3]==0)
+          if (etoupperw(Switch[2])=='S' && Switch[3]==0)
             SkipEncrypted=true;
           break;
         case 'L':
-          if (toupperw(Switch[2])=='P')
+          if (etoupperw(Switch[2])=='P')
           {
             UseLargePages=true;
             if (!LargePageAlloc::IsPrivilegeAssigned() && LargePageAlloc::AssignConfirmation())
@@ -8380,7 +8566,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
     case 'X':
       if (Switch[1]!=0)
       {
-        StringList *Args=toupperw(Switch[0])=='N' ? &InclArgs:&ExclArgs;
+        StringList *Args=etoupperw(Switch[0])=='N' ? &InclArgs:&ExclArgs;
         if (Switch[1]=='@' && !IsWildcard(Switch))
           ReadTextFile(Switch+2,Args,false,true,FilelistCharset,true,true,true);
         else
@@ -8388,7 +8574,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
       }
       break;
     case 'O':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case '+':
           Overwrite=OVERWRITE_ALL;
@@ -8408,11 +8594,10 @@ void CommandData::ProcessSwitch(const wchar *Switch)
           SaveHardLinks=true;
           break;
 
-#ifdef SAVE_LINKS
         case 'L':
           SaveSymLinks=true;
           for (uint I=2;Switch[I]!=0;I++)
-            switch(toupperw(Switch[I]))
+            switch(etoupperw(Switch[I]))
             {
               case 'A':
                 AbsoluteLinks=true;
@@ -8425,7 +8610,6 @@ void CommandData::ProcessSwitch(const wchar *Switch)
                 break;
             }
           break;
-#endif
 #ifdef PROPAGATE_MOTW
         case 'M':
           {
@@ -8440,7 +8624,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
 #endif
 #ifdef _WIN_ALL
         case 'N':
-          if (toupperw(Switch[2])=='I')
+          if (etoupperw(Switch[2])=='I')
             AllowIncompatNames=true;
           break;
 #endif
@@ -8480,8 +8664,8 @@ void CommandData::ProcessSwitch(const wchar *Switch)
       break;
 #ifndef SFX_MODULE
     case 'Q':
-      if (toupperw(Switch[1])=='O')
-        switch(toupperw(Switch[2]))
+      if (etoupperw(Switch[1])=='O')
+        switch(etoupperw(Switch[2]))
         {
           case 0:
             QOpenMode=QOPEN_AUTO;
@@ -8501,7 +8685,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
       break;
 #endif
     case 'R':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 0:
           Recurse=RECURSE_ALWAYS;
@@ -8537,10 +8721,56 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         SolidCount=atoiw(&Switch[1]);
       }
       else
-        switch(toupperw(Switch[1]))
+        switch(etoupperw(Switch[1]))
         {
           case 0:
+          case '+':
+          case '=':
             Solid|=SOLID_NORMAL;
+            if (Switch[1]=='=')
+            {
+              uint Par=0;
+              for (const wchar *S=Switch+2;*S!=0;S++)
+              {
+                if (IsDigit(*S))
+                  Par=Par*10+*S-'0';
+                switch(etoupperw(*S))
+                {
+                  case '-':
+                    Solid=SOLID_NONE;
+                    break;
+                  case 'D':
+                    Solid|=SOLID_VOLUME_DEPENDENT;
+                    break;
+                  case 'E':
+                    Solid|=SOLID_FILEEXT;
+                    break;
+                  case 'F':
+                    Solid|=SOLID_COUNT;
+                    SolidCount=Par;
+                    break;
+                  case 'K':
+                    Solid|=SOLID_BLOCK_SIZE;
+                    SolidBlockSize=Par*1024LL;
+                    break;
+                  case 'M':
+                    Solid|=SOLID_BLOCK_SIZE;
+                    SolidBlockSize=Par*1024LL*1024LL;
+                    break;
+                  case 'G':
+                    Solid|=SOLID_BLOCK_SIZE;
+                    SolidBlockSize=Par*1024LL*1024LL*1024LL;
+                    break;
+                  case 'R':
+                    Solid=SOLID_RESET;
+                    break;
+                  case 'V':
+                    Solid|=SOLID_VOLUME_INDEPENDENT;
+                    break;
+                }
+
+              }
+            }
             break;
           case '-':
             Solid=SOLID_NONE;
@@ -8556,22 +8786,23 @@ void CommandData::ProcessSwitch(const wchar *Switch)
             break;
           case 'I':
             ProhibitConsoleInput();
+
             UseStdin=Switch[2] ? Switch+2:L"stdin";
             break;
           case 'L':
             if (IsDigit(Switch[2]))
-              FileSizeLess=GetVolSize(Switch+2,1);
+              FileSizeLess=GetModSize(Switch+2,1);
             break;
           case 'M':
             if (IsDigit(Switch[2]))
-              FileSizeMore=GetVolSize(Switch+2,1);
+              FileSizeMore=GetModSize(Switch+2,1);
             break;
           case 'C':
             {
               bool AlreadyBad=false;
 
               RAR_CHARSET rch=RCH_DEFAULT;
-              switch(toupperw(Switch[2]))
+              switch(etoupperw(Switch[2]))
               {
                 case 'A':
                   rch=RCH_ANSI;
@@ -8595,7 +8826,7 @@ void CommandData::ProcessSwitch(const wchar *Switch)
                   CommentCharset=FilelistCharset=ErrlogCharset=RedirectCharset=rch;
                 else
                   for (uint I=3;Switch[I]!=0 && !AlreadyBad;I++)
-                    switch(toupperw(Switch[I]))
+                    switch(etoupperw(Switch[I]))
                     {
                       case 'C':
                         CommentCharset=rch;
@@ -8615,18 +8846,15 @@ void CommandData::ProcessSwitch(const wchar *Switch)
               SetConsoleRedirectCharset(RedirectCharset);
             }
             break;
+          default:
 
+            BadSwitch(Switch);
+            break;
         }
       break;
     case 'T':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
-        case 'K':
-          ArcTime=ARCTIME_KEEP;
-          break;
-        case 'L':
-          ArcTime=ARCTIME_LATEST;
-          break;
         case 'O':
           SetTimeFilters(Switch+2,true,true);
           break;
@@ -8660,13 +8888,13 @@ void CommandData::ProcessSwitch(const wchar *Switch)
         BadSwitch(Switch);
       break;
     case 'V':
-      switch(toupperw(Switch[1]))
+      switch(etoupperw(Switch[1]))
       {
         case 'P':
           VolumePause=true;
           break;
         case 'E':
-          if (toupperw(Switch[2])=='R')
+          if (etoupperw(Switch[2])=='R')
             VersionControl=atoiw(Switch+3)+1;
           break;
         case '-':
@@ -8813,7 +9041,7 @@ bool CommandData::IsSwitch(int Ch)
 }
 
 #ifndef SFX_MODULE
-uint CommandData::GetExclAttr(const wchar *Str,bool &Dir)
+uint CommandData::GetExclAttr(const wchar *Str,bool Exclude,DIR_FILTER_MODE &DirMode)
 {
   if (IsDigit(*Str))
     return wcstol(Str,NULL,0);
@@ -8821,10 +9049,13 @@ uint CommandData::GetExclAttr(const wchar *Str,bool &Dir)
   uint Attr=0;
   while (*Str!=0)
   {
-    switch(toupperw(*Str))
+    switch(etoupperw(*Str))
     {
       case 'D':
-        Dir=true;
+        if (Exclude)
+          DirMode=Str[1]=='1' ? DIRFM_EXCLUDE_EMPTY:DIRFM_EXCLUDE_ALL;
+        else
+          DirMode=DIRFM_DIR_ONLY;
         break;
 #ifdef _UNIX
       case 'V':
@@ -8877,7 +9108,7 @@ void CommandData::ReportWrongSwitches(RARFORMAT Format)
 }
 #endif
 
-int64 CommandData::GetVolSize(const wchar *S,uint DefMultiplier)
+int64 CommandData::GetModSize(const wchar *S,uint DefMultiplier)
 {
   int64 Size=0,FloatingDivider=0;
   for (uint I=0;S[I]!=0;I++)
@@ -8894,7 +9125,7 @@ int64 CommandData::GetVolSize(const wchar *S,uint DefMultiplier)
   {
     const wchar *ModList=L"bBkKmMgGtT";
     const wchar *Mod=wcschr(ModList,S[wcslen(S)-1]);
-    if (Mod==NULL)
+    if (Mod==nullptr)
       Size*=DefMultiplier;
     else
       for (ptrdiff_t I=2;I<=Mod-ModList;I+=2)
@@ -8944,7 +9175,7 @@ void Log(const wchar *ArcName,const wchar *fmt,...)
 
   std::wstring s=vwstrprintf(fmt,arglist);
 
-  ReplaceEsc(s);
+  ReplaceUnsafeChars(s);
 
   va_end(arglist);
   eprintf(L"%ls",s.c_str());
@@ -9013,7 +9244,8 @@ static void cvt_wprintf(FILE *dest,const wchar *fmt,va_list arglist)
 
   std::wstring s=vwstrprintf(fmt,arglist);
 
-  ReplaceEsc(s);
+  if (wcschr(fmt,L'\b')==nullptr)
+    ReplaceUnsafeChars(s);
 
 #ifdef _WIN_ALL
   if (dest==stdout && StdoutRedirected || dest==stderr && StderrRedirected)
@@ -9089,6 +9321,69 @@ static void QuitIfInputProhibited()
   }
 }
 
+#ifdef _UNIX
+static volatile sig_atomic_t GotPasswordSignal = 0;
+
+static void PasswordSignal(int sig)
+{
+  GotPasswordSignal=sig;
+}
+
+static bool ReadPasswordTty(char *buf,size_t buflen)
+{
+  int fd=open("/dev/tty",O_RDWR|O_NOCTTY);
+  if (fd==-1)
+    return false;
+
+  termios old_tio;
+  if (tcgetattr(fd,&old_tio)!=0)
+  {
+    close(fd);
+    return false;
+  }
+
+  struct sigaction sa{}, old_int, old_term;
+  sa.sa_handler=PasswordSignal;
+  sigemptyset(&sa.sa_mask);
+
+  GotPasswordSignal=0;
+  sigaction(SIGINT,&sa,&old_int);
+  sigaction(SIGTERM,&sa,&old_term);
+
+  termios new_tio;
+  new_tio=old_tio;
+  new_tio.c_lflag &= ~(ECHO|ECHONL);
+
+  size_t pos=0;
+  if (tcsetattr(fd,TCSANOW,&new_tio)==0)
+  {
+    char ch;
+    ssize_t n;
+
+    while ((n=read(fd,&ch,1))==1 && pos+1<buflen && ch!='\n' && ch!='\r')
+      buf[pos++] = ch;
+
+    cleandata(&ch,sizeof(ch));
+    tcsetattr(fd,TCSANOW,&old_tio);
+  }
+
+  sigaction(SIGINT,&old_int,NULL);
+  sigaction(SIGTERM,&old_term,NULL);
+  close(fd);
+
+  if (GotPasswordSignal)
+  {
+    cleandata(buf,buflen);
+    raise(GotPasswordSignal);
+    return false;
+  }
+
+  buf[pos]=0;
+  return true;
+}
+
+#endif
+
 static void GetPasswordText(std::wstring &Str)
 {
   QuitIfInputProhibited();
@@ -9112,17 +9407,13 @@ static void GetPasswordText(std::wstring &Str)
 
     SetConsoleMode(hConIn,ConInMode);
 
-#else
+#elif defined(_UNIX)
     std::vector<char> StrA(MAXPASSWORD*4);
-#ifdef __VMS
-    fgets(StrA.data(),StrA.size()-1,stdin);
-#elif defined(__sun)
-    strncpyz(StrA.data(),getpassphrase(""),StrA.size());
-#else
-    strncpyz(StrA.data(),getpass(""),StrA.size());
-#endif
+    ReadPasswordTty(StrA.data(),StrA.size());
     CharToWide(StrA.data(),Str);
     cleandata(StrA.data(),StrA.size()*sizeof(StrA[0]));
+#else
+    getwstr(Str);
 #endif
   }
   RemoveLF(Str);
@@ -9232,74 +9523,76 @@ void getwstr(std::wstring &str)
 
 #ifndef SILENT
 
-int Ask(const wchar *AskStr)
+int Ask(const std::vector<std::wstring> &Items)
 {
   uiAlarm(UIALARM_QUESTION);
 
-  const uint MaxItems=10;
-  wchar Item[MaxItems][40];
-  uint ItemKeyPos[MaxItems],NumItems=0;
+  std::vector<uint> ItemsHotPos;
 
-  for (const wchar *NextItem=AskStr;NextItem!=nullptr;NextItem=wcschr(NextItem+1,'_'))
+  for (size_t I=0;I<Items.size();I++)
   {
-    wchar *CurItem=Item[NumItems];
-    wcsncpyz(CurItem,NextItem+1,ASIZE(Item[0]));
-    wchar *EndItem=wcschr(CurItem,'_');
-    if (EndItem!=nullptr)
-      *EndItem=0;
-    uint KeyPos=0,CurKey;
-    while ((CurKey=CurItem[KeyPos])!=0)
+    const std::wstring &CurItem=Items[I];
+
+    uint HotPos=0;
+    for (;HotPos<CurItem.size();HotPos++)
     {
-      bool Found=false;
-      for (uint I=0;I<NumItems && !Found;I++)
-        if (toupperw(Item[I][ItemKeyPos[I]])==toupperw(CurKey))
-          Found=true;
-      if (!Found && CurKey!=' ')
+      wchar CurKey=toupperw(CurItem[HotPos]);
+
+      bool AlreadyUsed=false;
+      for (uint J=0;J<I && !AlreadyUsed;J++)
+        if (toupperw(Items[J][ItemsHotPos[J]])==CurKey)
+          AlreadyUsed=true;
+
+      if (!AlreadyUsed && CurKey!=' ')
         break;
-      KeyPos++;
     }
-    ItemKeyPos[NumItems]=KeyPos;
-    NumItems++;
+
+    ItemsHotPos.push_back(HotPos);
   }
 
-  for (uint I=0;I<NumItems;I++)
+  uint NumericHotkey=1;
+
+  for (uint I=0;I<Items.size();I++)
   {
-    eprintf(I==0 ? (NumItems>3 ? L"\n":L" "):L", ");
-    uint KeyPos=ItemKeyPos[I];
-    for (uint J=0;J<KeyPos;J++)
-      eprintf(L"%c",Item[I][J]);
-    eprintf(L"[%c]%ls",Item[I][KeyPos],&Item[I][KeyPos+1]);
+    eprintf(I==0 ? (Items.size()>3 ? L"\n":L" "):L", ");
+    uint HotPos=ItemsHotPos[I];
+    std::wstring CurStr=Items[I];
+    wcslower(CurStr);
+    std::wstring Prefix=CurStr.substr(0,HotPos);
+    eprintf(L"%s",Prefix.c_str());
+
+    wchar HotChar=CurStr[HotPos];
+    if (HotChar!=0)
+      eprintf(L"[%c]%ls",toupperw(HotChar),&CurStr[HotPos+1]);
+    else
+      if (NumericHotkey<10)
+        eprintf(L"[%c]",'0'+NumericHotkey++);
   }
   eprintf(L" ");
   std::wstring Str;
   getwstr(Str);
   wchar Ch=toupperw(Str[0]);
-  for (uint I=0;I<NumItems;I++)
-    if (Ch==Item[I][ItemKeyPos[I]])
-      return I+1;
+
+  NumericHotkey=1;
+  for (uint I=0;I<Items.size();I++)
+  {
+    wchar HotChar=Items[I][ItemsHotPos[I]];
+    if (HotChar==0 && NumericHotkey<10)
+    {
+      if (Ch=='0'+NumericHotkey)
+        return I+1;
+      NumericHotkey++;
+    }
+    else
+      if (Ch==toupperw(HotChar))
+        return I+1;
+  }
   return 0;
 }
 #endif
 
-static bool IsCommentUnsafe(const std::wstring &Data)
-{
-  for (size_t I=0;I<Data.size();I++)
-    if (Data[I]==27 && Data[I+1]=='[')
-      for (size_t J=I+2;J<Data.size();J++)
-      {
-
-        if (Data[J]=='\"')
-          return true;
-        if (!IsDigit(Data[J]) && Data[J]!=';')
-          break;
-      }
-  return false;
-}
-
 void OutComment(const std::wstring &Comment)
 {
-  if (IsCommentUnsafe(Comment))
-    return;
   const size_t MaxOutSize=0x400;
   for (size_t I=0;I<Comment.size();I+=MaxOutSize)
   {
@@ -9338,7 +9631,9 @@ void InitCRC32(uint *CRCTab)
   }
 
 #ifdef USE_NEON_CRC32
-  #ifdef _APPLE
+  #ifdef _WIN_ARM64
+    CRC_Neon=IsProcessorFeaturePresent(PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE)!=0;
+  #elif defined(_APPLE)
 
     uint Value=0;
     size_t Size=sizeof(Value);
@@ -9378,13 +9673,17 @@ uint CRC32(uint StartCRC,const void *Addr,size_t Size)
   if (CRC_Neon)
   {
     for (;Size>=8;Size-=8,Data+=8)
-#ifdef __clang__
+#ifdef _MSC_VER
+      StartCRC = __crc32d(StartCRC, RawGet8(Data));
+#elif defined(__clang__)
       StartCRC = __builtin_arm_crc32d(StartCRC, RawGet8(Data));
 #else
       StartCRC = __builtin_aarch64_crc32x(StartCRC, RawGet8(Data));
 #endif
     for (;Size>0;Size--,Data++)
-#ifdef __clang__
+#ifdef _MSC_VER
+      StartCRC = __crc32b(StartCRC, *Data);
+#elif defined(__clang__)
       StartCRC = __builtin_arm_crc32b(StartCRC, *Data);
 #else
       StartCRC = __builtin_aarch64_crc32b(StartCRC, *Data);
@@ -10084,6 +10383,10 @@ bool CryptData::SetCryptKeys(bool Encrypt,CRYPT_METHOD Method,
 
   wchar PwdW[MAXPASSWORD];
   Password->Get(PwdW,ASIZE(PwdW));
+
+  if (Encrypt && wcslen(PwdW)>=MAXPASSWORD_RAR)
+    uiMsg(UIERROR_TRUNCPSW,MAXPASSWORD_RAR-1);
+
   PwdW[Min(MAXPASSWORD_RAR,MAXPASSWORD)-1]=0;
 
   char PwdA[MAXPASSWORD];
@@ -10117,43 +10420,34 @@ bool CryptData::SetCryptKeys(bool Encrypt,CRYPT_METHOD Method,
   return Success;
 }
 
-static void TimeRandomize(byte *RndBuf,size_t BufSize)
-{
-  static uint Count=0;
-  RarTime CurTime;
-  CurTime.SetCurrentTime();
-  uint64 Random=CurTime.GetWin()+clock();
-  for (size_t I=0;I<BufSize;I++)
-  {
-    byte RndByte = byte (Random >> ( (I & 7) * 8 ));
-    RndBuf[I]=byte( (RndByte ^ I) + Count++);
-  }
-}
-
 void GetRnd(byte *RndBuf,size_t BufSize)
 {
   bool Success=false;
 #if defined(_WIN_ALL)
-  HCRYPTPROV hProvider = 0;
-  if (CryptAcquireContext(&hProvider, 0, 0, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_SILENT))
-  {
-    Success=CryptGenRandom(hProvider, (DWORD)BufSize, RndBuf) != FALSE;
-    CryptReleaseContext(hProvider, 0);
-  }
+  Success = BCryptGenRandom(NULL, RndBuf, (ULONG)BufSize, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 #elif defined(_UNIX)
-  FILE *rndf = fopen("/dev/urandom", "r");
-  if (rndf!=NULL)
+  FILE *rndf = fopen("/dev/urandom", "rb");
+  if (rndf != nullptr)
   {
-    Success=fread(RndBuf, BufSize, 1, rndf) == BufSize;
+    Success=fread(RndBuf, 1, BufSize, rndf) == BufSize;
     fclose(rndf);
   }
 #endif
-
   if (!Success)
-    TimeRandomize(RndBuf,BufSize);
+  {
+#if defined(_WIN_ALL)
+    const wchar *ErrMsg=L"CryptGenRandom";
+#else
+    const wchar *ErrMsg=L"/dev/urandom";
+#endif
+    if (!Success)
+      ErrHandler.OpenError(ErrMsg);
+  }
 }
 
 static int RarErrorToDll(RAR_EXIT ErrCode);
+static int ReadHeader(HANDLE hArcData,RARHeaderDataEx *D,bool &RepeatRead);
+static int ProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestName,wchar *DestPathW,wchar *DestNameW);
 
 struct DataSet
 {
@@ -10217,8 +10511,8 @@ HANDLE PASCAL RAROpenArchiveEx(struct RAROpenArchiveDataEx *r)
     Data->Cmd.Callback=r->Callback;
     Data->Cmd.UserData=r->UserData;
 
-    Data->Cmd.OpenShared = true;
-    if (!Data->Arc.Open(ArcName,FMF_OPENSHARED))
+    Data->Cmd.OpenShared=(r->OpFlags&ROADOF_SHARED)!=0;
+    if (!Data->Arc.Open(ArcName,Data->Cmd.OpenShared ? FMF_OPENSHARED:0))
     {
       r->OpenResult=ERAR_EOPEN;
       delete Data;
@@ -10300,6 +10594,11 @@ HANDLE PASCAL RAROpenArchiveEx(struct RAROpenArchiveDataEx *r)
         Data->Cmd.GetBriefMaskList(Sep==nullptr ? L"*":Sep+1,Data->Cmd.MotwList);
     }
 #endif
+    Data->Cmd.MaxDiskWrite=uint64(r->MaxDiskWrite)*0x100000;
+    Data->Cmd.MaxAllocate=uint64(r->MaxAllocate)*0x100000;
+    Data->Cmd.MaxRuntime=r->MaxRuntime;
+    if (Data->Cmd.MaxRuntime!=0)
+      Data->Cmd.StartRuntime=MonoClock()/CLOCKS_PER_SEC;
 
     Data->Extract.ExtractArchiveInit(Data->Arc);
     return (HANDLE)Data;
@@ -10320,22 +10619,30 @@ HANDLE PASCAL RAROpenArchiveEx(struct RAROpenArchiveDataEx *r)
     if (Data != NULL)
       delete Data;
   }
+  catch (std::length_error&)
+  {
+    r->OpenResult=ERAR_NO_MEMORY;
+    if (Data != NULL)
+      delete Data;
+  }
   return NULL;
 }
 
 int PASCAL RARCloseArchive(HANDLE hArcData)
 {
   DataSet *Data=(DataSet *)hArcData;
+  int Code;
   try
   {
     bool Success=Data==NULL ? false:Data->Arc.Close();
-    delete Data;
-    return Success ? ERAR_SUCCESS : ERAR_ECLOSE;
+    Code = Success ? ERAR_SUCCESS : ERAR_ECLOSE;
   }
   catch (RAR_EXIT ErrCode)
   {
-    return Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrCode);
+    Code=Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrCode);
   }
+  delete Data;
+  return Code;
 }
 
 int PASCAL RARReadHeader(HANDLE hArcData,struct RARHeaderData *D)
@@ -10363,20 +10670,40 @@ int PASCAL RARReadHeader(HANDLE hArcData,struct RARHeaderData *D)
 
 int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
 {
+  int Result;
+  bool RepeatRead=true;
+  for (uint RepeatCount=0;RepeatRead;RepeatCount++)
+  {
+
+    if (RepeatCount>0x10000)
+      return ERAR_BAD_ARCHIVE;
+
+    Result=ReadHeader(hArcData,D,RepeatRead);
+  }
+  return Result;
+}
+
+static int ReadHeader(HANDLE hArcData,RARHeaderDataEx *D,bool &RepeatRead)
+{
   DataSet *Data=(DataSet *)hArcData;
+  RepeatRead=false;
+
   try
   {
     if ((Data->HeaderSize=(int)Data->Arc.SearchBlock(HEAD_FILE))<=0)
     {
       if (Data->Arc.Volume && Data->Arc.GetHeaderType()==HEAD_ENDARC &&
           Data->Arc.EndArcHead.NextVolume)
+      {
+
         if (MergeArchive(Data->Arc,NULL,false,'L'))
         {
           Data->Arc.Seek(Data->Arc.CurBlockPos,SEEK_SET);
-          return RARReadHeaderEx(hArcData,D);
+          RepeatRead=true;
+          return ERAR_SUCCESS;
         }
-        else
-          return ERAR_EOPEN;
+        return ERAR_EOPEN;
+      }
 
       if (Data->Arc.BrokenHeader)
         return ERAR_BAD_DATA;
@@ -10390,10 +10717,13 @@ int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)
     {
       int Code=RARProcessFile(hArcData,RAR_SKIP,NULL,NULL);
-      if (Code==0)
-        return RARReadHeaderEx(hArcData,D);
-      else
-        return Code;
+      if (Code==ERAR_SUCCESS)
+      {
+
+        RepeatRead=true;
+        return ERAR_SUCCESS;
+      }
+      return Code;
     }
     wcsncpyz(D->ArcNameW,Data->Arc.FileName.c_str(),ASIZE(D->ArcNameW));
     WideToChar(D->ArcNameW,D->ArcName,ASIZE(D->ArcName));
@@ -10472,10 +10802,10 @@ int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
   {
     return Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrCode);
   }
-  return ERAR_SUCCESS;
+  return Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrHandler.GetErrorCode());
 }
 
-int PASCAL ProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestName,wchar *DestPathW,wchar *DestNameW)
+static int ProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestName,wchar *DestPathW,wchar *DestNameW)
 {
   DataSet *Data=(DataSet *)hArcData;
   try
@@ -10536,11 +10866,15 @@ int PASCAL ProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestNa
       bool Repeat=false;
       Data->Extract.ExtractCurrentFile(Data->Arc,Data->HeaderSize,Repeat);
 
+      uint ServiceCount=0;
       while (Data->Arc.IsOpened() && Data->Arc.ReadHeader()!=0 &&
              Data->Arc.GetHeaderType()==HEAD_SERVICE)
       {
         Data->Extract.ExtractCurrentFile(Data->Arc,Data->HeaderSize,Repeat);
         Data->Arc.SeekToNext();
+
+        if (++ServiceCount>1024)
+          return ERAR_BAD_ARCHIVE;
       }
       Data->Arc.Seek(Data->Arc.CurBlockPos,SEEK_SET);
     }
@@ -10549,11 +10883,15 @@ int PASCAL ProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestNa
   {
     return ERAR_NO_MEMORY;
   }
+  catch (std::length_error&)
+  {
+    return ERAR_NO_MEMORY;
+  }
   catch (RAR_EXIT ErrCode)
   {
     return Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrCode);
   }
-  return Data->Cmd.DllError;
+  return Data->Cmd.DllError!=0 ? Data->Cmd.DllError : RarErrorToDll(ErrHandler.GetErrorCode());
 }
 
 int PASCAL RARProcessFile(HANDLE hArcData,int Operation,char *DestPath,char *DestName)
@@ -10624,6 +10962,8 @@ static int RarErrorToDll(RAR_EXIT ErrCode)
       return ERAR_SUCCESS;
     case RARX_BADARC:
       return ERAR_BAD_ARCHIVE;
+    case RARX_USERLIMIT:
+      return ERAR_USER_LIMIT;
     default:
       return ERAR_UNKNOWN;
   }
@@ -10927,7 +11267,8 @@ void ErrorHandler::SetErrorCode(RAR_EXIT Code)
         ExitCode=Code;
       break;
     case RARX_CRC:
-      if (ExitCode!=RARX_BADPWD)
+
+      if (ExitCode!=RARX_BADPWD && ExitCode!=RARX_OPEN)
         ExitCode=Code;
       break;
     case RARX_FATAL:
@@ -11163,7 +11504,7 @@ void ExtractStreams20(Archive &Arc,const std::wstring &FileName)
   std::wstring StreamName;
   CharToWide(Arc.StreamHead.StreamName,StreamName);
 
-  if (StreamName[0]!=':')
+  if (StreamName[0]!=':' || StreamName.find_first_of(L"\\/")!=std::wstring::npos)
   {
     uiMsg(UIERROR_STREAMBROKEN,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CRC);
@@ -11197,13 +11538,14 @@ void ExtractStreams20(Archive &Arc,const std::wstring &FileName)
     Unpack.Init(0x10000,false);
 
     DataIO.SetPackedSizeToRead(Arc.StreamHead.DataSize);
+    DataIO.SetUnpackedSizeToWrite(Arc.StreamHead.UnpSize);
     DataIO.EnableShowProgress(false);
     DataIO.SetFiles(&Arc,&CurFile);
     DataIO.UnpHash.Init(HASH_CRC32,1);
     Unpack.SetDestSize(Arc.StreamHead.UnpSize);
-    Unpack.DoUnpack(Arc.StreamHead.UnpVer,false);
+    bool UnpSuccess=Unpack.DoUnpack(Arc.StreamHead.UnpVer,false);
 
-    if (Arc.StreamHead.StreamCRC!=DataIO.UnpHash.GetCRC32())
+    if (!UnpSuccess || Arc.StreamHead.StreamCRC!=DataIO.UnpHash.GetCRC32())
     {
       uiMsg(UIERROR_STREAMBROKEN,Arc.FileName,StreamName);
       ErrHandler.SetErrorCode(RARX_CRC);
@@ -11223,20 +11565,27 @@ void ExtractStreams20(Archive &Arc,const std::wstring &FileName)
 #endif
 
 #ifdef _WIN_ALL
-void ExtractStreams(Archive &Arc,const std::wstring &FileName,bool TestMode)
+void ExtractStreams(CommandData *Cmd,Archive &Arc,const std::wstring &FileName)
 {
   std::wstring StreamName=GetStreamNameNTFS(Arc);
-  if (StreamName[0]!=':')
+
+  if (StreamName[0]!=':' || StreamName.find_first_of(L"\\/")!=std::wstring::npos)
   {
     uiMsg(UIERROR_STREAMBROKEN,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CRC);
     return;
   }
 
-  if (TestMode)
+  if (Cmd->Test)
   {
+    if (!Cmd->DisableNames)
+      mprintf(St(MExtrTestFile),(FileName+StreamName).c_str());
     File CurFile;
-    Arc.ReadSubData(nullptr,&CurFile,true);
+    if (Arc.ReadSubData(nullptr,&CurFile,true) && !Cmd->DisableNames &&
+        !Cmd->DisablePercentage)
+    {
+      mprintf(L" %s",St(MOk));
+    }
     return;
   }
 
@@ -11272,6 +11621,10 @@ void ExtractStreams(Archive &Arc,const std::wstring &FileName,bool TestMode)
 
   if (CurFile.WCreate(FullName))
   {
+    CurFile.SetAllowDelete(!Cmd->KeepBroken);
+
+    if (!Cmd->DisableNames)
+      mprintf(St(MExtrFile),FullName.c_str());
 #ifdef PROPAGATE_MOTW
     if (!ParsedMotw.empty())
     {
@@ -11282,7 +11635,11 @@ void ExtractStreams(Archive &Arc,const std::wstring &FileName,bool TestMode)
     else
 #endif
     if (Arc.ReadSubData(nullptr,&CurFile,false))
+    {
       CurFile.Close();
+      if (!Cmd->DisableNames && !Cmd->DisablePercentage)
+        mprintf(L" %s",St(MOk));
+    }
   }
 
   File HostFile;
@@ -11318,7 +11675,8 @@ void ExtractACL20(Archive &Arc,const std::wstring &FileName)
 {
   SetACLPrivileges();
 
-  if (Arc.BrokenHeader)
+  constexpr size_t MAX_ACL_SIZE = 0x100000;
+  if (Arc.BrokenHeader || Arc.EAHead.UnpSize>MAX_ACL_SIZE)
   {
     uiMsg(UIERROR_ACLBROKEN,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CRC);
@@ -11339,13 +11697,14 @@ void ExtractACL20(Archive &Arc,const std::wstring &FileName)
   std::vector<byte> UnpData(Arc.EAHead.UnpSize);
   DataIO.SetUnpackToMemory(&UnpData[0],Arc.EAHead.UnpSize);
   DataIO.SetPackedSizeToRead(Arc.EAHead.DataSize);
+  DataIO.SetUnpackedSizeToWrite(Arc.EAHead.UnpSize);
   DataIO.EnableShowProgress(false);
   DataIO.SetFiles(&Arc,NULL);
   DataIO.UnpHash.Init(HASH_CRC32,1);
   Unpack.SetDestSize(Arc.EAHead.UnpSize);
-  Unpack.DoUnpack(Arc.EAHead.UnpVer,false);
+  bool UnpSuccess=Unpack.DoUnpack(Arc.EAHead.UnpVer,false);
 
-  if (Arc.EAHead.EACRC!=DataIO.UnpHash.GetCRC32())
+  if (!UnpSuccess || Arc.EAHead.EACRC!=DataIO.UnpHash.GetCRC32())
   {
     uiMsg(UIERROR_ACLBROKEN,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CRC);
@@ -11446,7 +11805,8 @@ typedef struct _REPARSE_DATA_BUFFER {
   };
 } REPARSE_DATA_BUFFER, *PREPARSE_DATA_BUFFER;
 
-bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
+bool CreateReparsePoint(CommandData *Cmd,const std::wstring &LinkName,
+  const std::wstring &TargetName,FileHeader *hd)
 {
   static bool PrivSet=false;
   if (!PrivSet)
@@ -11457,7 +11817,7 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     PrivSet=true;
   }
 
-  const std::wstring &SubstName=hd->RedirName;
+  const std::wstring &SubstName=TargetName;
   size_t SubstLength=SubstName.size();
 
   const DWORD BufSize=sizeof(REPARSE_DATA_BUFFER)+((DWORD)SubstLength+1)*2*sizeof(wchar);
@@ -11465,47 +11825,48 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
   std::vector<byte> Buf(BufSize);
   REPARSE_DATA_BUFFER *rdb=(REPARSE_DATA_BUFFER *)Buf.data();
 
-  bool WinPrefix=SubstName.rfind(L"\\??\\",0)!=std::wstring::npos;
+  bool WinPrefix=starts_with(SubstName,L"\\??\\");
   std::wstring PrintName=WinPrefix ? SubstName.substr(4):SubstName;
 
-  if (WinPrefix && PrintName.rfind(L"UNC\\",0)!=std::wstring::npos)
+  if (WinPrefix && starts_with(PrintName,L"UNC\\"))
     PrintName=L"\\"+PrintName.substr(3);
 
   size_t PrintLength=PrintName.size();
 
   bool AbsPath=WinPrefix;
 
-  if (!Cmd->AbsoluteLinks && (AbsPath || IsFullPath(hd->RedirName) ||
-      !IsRelativeSymlinkSafe(Cmd,hd->FileName,Name,hd->RedirName)))
+  if (!Cmd->AbsoluteLinks && (AbsPath || IsFullPath(TargetName) ||
+      hd->RedirType==FSREDIR_JUNCTION ||
+      !IsRelativeSymlinkSafe(Cmd,hd->FileName,LinkName,TargetName)))
   {
-    uiMsg(UIERROR_SKIPUNSAFELINK,hd->FileName,hd->RedirName);
+    uiMsg(UIERROR_SKIPUNSAFELINK,hd->FileName,TargetName);
     ErrHandler.SetErrorCode(RARX_WARNING);
     return false;
   }
 
-  CreatePath(Name,true,Cmd->DisableNames);
+  CreatePath(LinkName,true,Cmd->DisableNames);
 
-  if (FileExist(Name))
-    if (IsDir(GetFileAttr(Name)))
-      DelDir(Name);
+  if (FileExist(LinkName))
+    if (IsDir(GetFileAttr(LinkName)))
+      DelDir(LinkName);
     else
-      DelFile(Name);
+      DelFile(LinkName);
 
   if (hd->Dir || hd->DirTarget)
   {
-    if (!CreateDir(Name))
+    if (!CreateDir(LinkName))
     {
-      uiMsg(UIERROR_DIRCREATE,L"",Name);
+      uiMsg(UIERROR_DIRCREATE,L"",LinkName);
       ErrHandler.SetErrorCode(RARX_CREATE);
       return false;
     }
   }
   else
   {
-    HANDLE hFile=CreateFile(Name,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    HANDLE hFile=CreateFile(LinkName.c_str(),GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
     if (hFile == INVALID_HANDLE_VALUE)
     {
-      ErrHandler.CreateErrorMsg(Name);
+      ErrHandler.CreateErrorMsg(LinkName);
       return false;
     }
     CloseHandle(hFile);
@@ -11556,12 +11917,12 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     else
       return false;
 
-  HANDLE hFile=CreateFile(Name,GENERIC_READ|GENERIC_WRITE,0,NULL,
+  HANDLE hFile=CreateFile(LinkName.c_str(),GENERIC_READ|GENERIC_WRITE,0,NULL,
                OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|
                FILE_FLAG_BACKUP_SEMANTICS,NULL);
   if (hFile==INVALID_HANDLE_VALUE)
   {
-    ErrHandler.CreateErrorMsg(Name);
+    ErrHandler.CreateErrorMsg(LinkName);
     ErrHandler.SetErrorCode(RARX_CREATE);
     return false;
   }
@@ -11572,7 +11933,7 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
       rdb->ReparseDataLength,NULL,0,&Returned,NULL))
   {
     CloseHandle(hFile);
-    uiMsg(UIERROR_SLINKCREATE,L"",Name);
+    uiMsg(UIERROR_SLINKCREATE,L"",LinkName);
 
     DWORD LastError=GetLastError();
     if ((LastError==ERROR_ACCESS_DENIED || LastError==ERROR_PRIVILEGE_NOT_HELD) &&
@@ -11582,9 +11943,9 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     ErrHandler.SetErrorCode(RARX_CREATE);
 
     if (hd->Dir)
-      RemoveDirectory(Name);
+      DelDir(LinkName);
     else
-      DeleteFile(Name);
+      DelFile(LinkName);
     return false;
   }
   File LinkFile;
@@ -11594,8 +11955,9 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     Cmd->xctime==EXTTIME_NONE ? NULL:&hd->ctime,
     Cmd->xatime==EXTTIME_NONE ? NULL:&hd->atime);
   LinkFile.Close();
-  if (!Cmd->IgnoreGeneralAttr)
-    SetFileAttr(Name,hd->FileAttr);
+
+  if (!Cmd->IgnoreGeneralAttr && hd->IsSameOS())
+    SetFileAttr(LinkName,hd->FileAttr);
   return true;
 }
 
@@ -11613,6 +11975,7 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
   int OwnerSize=strlen(OwnerName)+1;
   int GroupSize=Arc.SubHead.SubData.size()-OwnerSize;
   char *GroupName=(char *)&Arc.SubHead.SubData[OwnerSize];
+
   std::string GroupStr(GroupName,GroupName+GroupSize);
 
   struct passwd *pw;
@@ -11627,7 +11990,7 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
   struct group *gr;
   if ((gr=getgrnam(GroupStr.c_str()))==NULL)
   {
-    uiMsg(UIERROR_UOWNERGETGROUPID,Arc.FileName,GetWide(GroupName));
+    uiMsg(UIERROR_UOWNERGETGROUPID,Arc.FileName,GetWide(GroupStr.c_str()));
     ErrHandler.SetErrorCode(RARX_WARNING);
     return;
   }
@@ -11637,11 +12000,7 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
   std::string NameA;
   WideToChar(FileName,NameA);
 
-#if defined(SAVE_LINKS) && !defined(_APPLE)
   if (lchown(NameA.c_str(),OwnerID,GroupID)!=0)
-#else
-  if (chown(NameA.c_str(),OwnerID,GroupID)!=0)
-#endif
   {
     uiMsg(UIERROR_UOWNERSET,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CREATE);
@@ -11687,20 +12046,14 @@ void SetUnixOwner(Archive &Arc,const std::wstring &FileName)
   std::string NameA;
   WideToChar(FileName,NameA);
 
-#if defined(SAVE_LINKS) && !defined(_APPLE)
   if (lchown(NameA.c_str(),hd.UnixOwnerID,hd.UnixGroupID)!=0)
-#else
-  if (chown(NameA.c_str(),hd.UnixOwnerID,hd.UnixGroupID)!=0)
-#endif
   {
     uiMsg(UIERROR_UOWNERSET,Arc.FileName,FileName);
     ErrHandler.SetErrorCode(RARX_CREATE);
   }
 }
 
-#ifdef SAVE_LINKS
-
-static bool UnixSymlink(CommandData *Cmd,const std::string &Target,const wchar *LinkName,RarTime *ftm,RarTime *fta)
+static bool UnixSymlink(CommandData *Cmd,const std::string &Target,const std::wstring &LinkName,RarTime *ftm,RarTime *fta)
 {
   CreatePath(LinkName,true,Cmd->DisableNames);
 
@@ -11760,14 +12113,14 @@ static bool SafeCharToWide(const std::string &Src,std::wstring &Dest)
 }
 
 static bool ExtractUnixLink30(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,
-                              const wchar *LinkName,bool &UpLink)
+                              const std::wstring &LinkName,bool &UpLink)
 {
   if (IsLink(Arc.FileHead.FileAttr))
   {
     size_t DataSize=(size_t)Arc.FileHead.PackSize;
     if (DataSize>MAXPATHSIZE)
       return false;
-    std::vector<char> TargetBuf(DataSize+1);
+    std::vector<char> TargetBuf(DataSize);
     if ((size_t)DataIO.UnpRead((byte*)TargetBuf.data(),DataSize)!=DataSize)
       return false;
     std::string Target(TargetBuf.data(),TargetBuf.size());
@@ -11785,7 +12138,7 @@ static bool ExtractUnixLink30(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,
     TruncateAtZero(TargetW);
 
     if (!Cmd->AbsoluteLinks && (IsFullPath(TargetW) ||
-        !IsRelativeSymlinkSafe(Cmd,Arc.FileHead.FileName.c_str(),LinkName,TargetW.c_str())))
+        !IsRelativeSymlinkSafe(Cmd,Arc.FileHead.FileName,LinkName,TargetW)))
     {
       uiMsg(UIERROR_SKIPUNSAFELINK,Arc.FileHead.FileName,TargetW);
       ErrHandler.SetErrorCode(RARX_WARNING);
@@ -11797,18 +12150,17 @@ static bool ExtractUnixLink30(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,
   return false;
 }
 
-static bool ExtractUnixLink50(CommandData *Cmd,const wchar *Name,FileHeader *hd)
+static bool ExtractUnixLink50(CommandData *Cmd,const std::wstring &LinkName,const std::wstring &TargetName,FileHeader *hd)
 {
   std::string Target;
-  WideToChar(hd->RedirName,Target);
+  WideToChar(TargetName,Target);
   if (hd->RedirType==FSREDIR_WINSYMLINK || hd->RedirType==FSREDIR_JUNCTION)
   {
 
-    if (Target.rfind("\\??\\",0)!=std::string::npos ||
-        Target.rfind("/\?\?/",0)!=std::string::npos)
+    if (starts_with(Target,"\\??\\") || starts_with(Target,"/\?\?/"))
     {
 #if 0
-      uiMsg(UIERROR_SLINKCREATE,nullptr,L"\"" + hd->FileName + L"\" -> \"" + hd->RedirName + L"\"");
+      uiMsg(UIERROR_SLINKCREATE,nullptr,L"\"" + hd->FileName + L"\" -> \"" + TargetName + L"\"");
       ErrHandler.SetErrorCode(RARX_WARNING);
       return false;
 #endif
@@ -11823,16 +12175,15 @@ static bool ExtractUnixLink50(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     return false;
 
   if (!Cmd->AbsoluteLinks && (IsFullPath(TargetW) ||
-      !IsRelativeSymlinkSafe(Cmd,hd->FileName.c_str(),Name,TargetW.c_str())))
+      !IsRelativeSymlinkSafe(Cmd,hd->FileName,LinkName,TargetW)))
   {
     uiMsg(UIERROR_SKIPUNSAFELINK,hd->FileName,TargetW);
     ErrHandler.SetErrorCode(RARX_WARNING);
     return false;
   }
-  return UnixSymlink(Cmd,Target,Name,&hd->mtime,&hd->atime);
+  return UnixSymlink(Cmd,Target,LinkName,&hd->mtime,&hd->atime);
 }
 
-#endif
 #endif
 
 #ifndef SFX_MODULE
@@ -11866,7 +12217,7 @@ void SetExtraInfo(CommandData *Cmd,Archive &Arc,const std::wstring &Name)
   if (!Cmd->Test && Cmd->ProcessOwners && Arc.SubHead.CmpName(SUBHEAD_TYPE_ACL))
     ExtractACL(Arc,Name);
   if (Arc.SubHead.CmpName(SUBHEAD_TYPE_STREAM))
-    ExtractStreams(Arc,Name,Cmd->Test);
+    ExtractStreams(Cmd,Arc,Name);
 #endif
 }
 
@@ -11884,6 +12235,9 @@ static int CalcAllowedDepth(const std::wstring &Name)
   for (size_t I=0;I<Name.size();I++)
     if (IsPathDiv(Name[I]))
     {
+      if (IsPathDiv(Name[I+1]))
+        return 0;
+
       bool Dot=Name[I+1]=='.' && (IsPathDiv(Name[I+2]) || Name[I+2]==0);
       bool Dot2=Name[I+1]=='.' && Name[I+2]=='.' && (IsPathDiv(Name[I+3]) || Name[I+3]==0);
       if (!Dot && !Dot2)
@@ -11913,7 +12267,8 @@ static bool LinkInPath(std::wstring Path)
 bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wstring PrepSrcName,const std::wstring &TargetName)
 {
 
-  if (IsFullRootPath(SrcName) || IsFullRootPath(TargetName))
+  if (IsFullRootPath(SrcName) || IsFullRootPath(TargetName) ||
+      IsDriveLetter(TargetName))
     return false;
 
   int UpLevels=0;
@@ -11923,7 +12278,13 @@ bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wst
               (IsPathDiv(TargetName[Pos+2]) || TargetName[Pos+2]==0) &&
               (Pos==0 || IsPathDiv(TargetName[Pos-1]));
     if (Dot2)
+    {
+
+      if (UpLevels*3!=Pos)
+        return false;
+
       UpLevels++;
+    }
   }
 
   if (UpLevels>0 && LinkInPath(PrepSrcName))
@@ -11943,25 +12304,24 @@ bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wst
   return AllowedDepth>=UpLevels && PrepAllowedDepth>=UpLevels;
 }
 
-bool ExtractSymlink(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,const std::wstring &LinkName,bool &UpLink)
+bool ExtractSymlink(CommandData *Cmd,ComprDataIO &DataIO,Archive &Arc,
+  const std::wstring &LinkName,const std::wstring &TargetName,bool &UpLink)
 {
 
   UpLink=true;
-#if defined(SAVE_LINKS) && defined(_UNIX) || defined(_WIN_ALL)
   if (Arc.Format==RARFMT50)
     UpLink=Arc.FileHead.RedirName.find(L"..")!=std::wstring::npos;
-#endif
 
-#if defined(SAVE_LINKS) && defined(_UNIX)
+#ifdef _UNIX
 
   if (Arc.Format==RARFMT15)
-    return ExtractUnixLink30(Cmd,DataIO,Arc,LinkName.c_str(),UpLink);
+    return ExtractUnixLink30(Cmd,DataIO,Arc,LinkName,UpLink);
   if (Arc.Format==RARFMT50)
-    return ExtractUnixLink50(Cmd,LinkName.c_str(),&Arc.FileHead);
+    return ExtractUnixLink50(Cmd,LinkName,TargetName,&Arc.FileHead);
 #elif defined(_WIN_ALL)
 
   if (Arc.Format==RARFMT50)
-    return CreateReparsePoint(Cmd,LinkName.c_str(),&Arc.FileHead);
+    return CreateReparsePoint(Cmd,LinkName,TargetName,&Arc.FileHead);
 #endif
   return false;
 }
@@ -12020,7 +12380,7 @@ void CmdExtract::DoExtract()
   }
 
   Cmd->ArcNames.Rewind();
-  while (Cmd->GetArcName(ArcName))
+  for (uint ArcCount=0;Cmd->GetArcName(ArcName);ArcCount++)
   {
     if (Cmd->ManualPassword)
       Cmd->Password.Clean();
@@ -12029,6 +12389,10 @@ void CmdExtract::DoExtract()
     UseExactVolName=false;
     while (true)
     {
+
+      if (ArcCount>0)
+        mprintf(L"\n");
+
       EXTRACT_ARC_CODE Code=ExtractArchive();
       if (Code!=EXTRACT_ARC_REPEAT)
         break;
@@ -12061,6 +12425,7 @@ void CmdExtract::DoExtract()
 
 void CmdExtract::ExtractArchiveInit(Archive &Arc)
 {
+
   if (Cmd->Command[0]=='T' || Cmd->Command[0]=='I')
     Cmd->Test=true;
 
@@ -12148,6 +12513,10 @@ EXTRACT_ARC_CODE CmdExtract::ExtractArchive()
 
   if (Arc.FailedHeaderDecryption)
     return EXTRACT_ARC_NEXT;
+
+#if !defined(SFX_MODULE) && !defined(RARDLL)
+   bool FirstVolume=Arc.FirstVolume;
+#endif
 
 #ifndef SFX_MODULE
   if (Arc.Volume && !Arc.FirstVolume && !UseExactVolName)
@@ -12240,10 +12609,65 @@ EXTRACT_ARC_CODE CmdExtract::ExtractArchive()
 #if !defined(SFX_MODULE) && !defined(RARDLL)
   if (Cmd->Test && Arc.Volume)
     RecVolumesTest(Cmd,&Arc,ArcName);
+
+  if (Cmd->DeleteArchive && !Cmd->Test && Cmd->Command[0]!='P' &&
+      ErrHandler.GetErrorCode()==RARX_SUCCESS && (!Arc.Volume || FirstVolume))
+    DeleteArchive(Arc,ArcName);
 #endif
 
   return EXTRACT_ARC_NEXT;
 }
+
+#if !defined(SFX_MODULE) && !defined(RARDLL)
+void CmdExtract::DeleteArchive(Archive &Arc,const std::wstring &ArcName)
+{
+  Arc.Close();
+
+  bool DelSuccess=false;
+
+  std::wstring NextName=ArcName;
+  while (true)
+  {
+#ifdef _WIN_ALL
+    if (Cmd->DeleteToRecycleBin)
+      DelSuccess=RecycleFile(NextName);
+    else
+      DelSuccess=DelFile(NextName);
+#else
+    DelSuccess=DelFile(NextName);
+#endif
+    uiMsg(UIEVENT_DELADDEDFILE,NextName,(int)DelSuccess,0);
+    if (!DelSuccess || !Arc.Volume)
+      break;
+    NextVolumeName(NextName,!Arc.NewNumbering);
+    if (!FileExist(NextName))
+      break;
+  }
+  if (DelSuccess && Arc.Volume)
+  {
+
+    NextName=ArcName;
+    SetExt(NextName,L"rev");
+    while (FileExist(NextName))
+    {
+#ifdef _WIN_ALL
+      if (Cmd->DeleteToRecycleBin)
+        DelSuccess=RecycleFile(NextName);
+      else
+        DelSuccess=DelFile(NextName);
+#else
+      DelSuccess=DelFile(NextName);
+#endif
+      uiMsg(UIEVENT_DELADDEDFILE,NextName,(int)DelSuccess,0);
+      if (!DelSuccess)
+        break;
+      NextVolumeName(NextName,!Arc.NewNumbering);
+    }
+  }
+  if (!DelSuccess)
+    ErrHandler.SetErrorCode(RARX_DELETE);
+}
+#endif
 
 bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 {
@@ -12303,10 +12727,7 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
   }
   PrevProcessed=false;
 
-  if (Arc.FileHead.PackSize<0)
-    Arc.FileHead.PackSize=0;
-  if (Arc.FileHead.UnpSize<0)
-    Arc.FileHead.UnpSize=0;
+  Arc.SanitizeHeader();
 
   if (!Cmd->Recurse && MatchedArgs>=Cmd->FileArgs.ItemsCount() && AllMatchesExact)
     return false;
@@ -12327,8 +12748,6 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 #endif
   if (MatchFound && !EqualNames)
     AllMatchesExact=false;
-
-  Arc.ConvertAttributes();
 
 #if !defined(SFX_MODULE) && !defined(RARDLL)
   if (Arc.FileHead.SplitBefore && FirstFile && !UseExactVolName)
@@ -12438,7 +12857,7 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
     if (!RefTarget)
       ExtrPrepareName(Arc,ArcFileName,DestFileName);
 
-    ExtrFile=!SkipSolid && !DestFileName.empty() && !Arc.FileHead.SplitBefore;
+    ExtrFile=!SkipSolid && !ArcFileName.empty() && !DestFileName.empty() && !Arc.FileHead.SplitBefore;
 
     if ((Cmd->FreshFiles || Cmd->UpdateFiles) && (Command=='E' || Command=='X'))
     {
@@ -12663,6 +13082,7 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
       DataIO.UnpHash.Init(Arc.FileHead.FileHash.Type,Cmd->Threads);
       DataIO.PackedDataHash.Init(Arc.FileHead.FileHash.Type,Cmd->Threads);
       DataIO.SetPackedSizeToRead(Arc.FileHead.PackSize);
+      DataIO.SetUnpackedSizeToWrite(Arc.FileHead.UnpSize);
       DataIO.SetFiles(&Arc,&CurFile);
       DataIO.SetTestMode(TestMode);
       DataIO.SetSkipUnpCRC(SkipSolid);
@@ -12680,7 +13100,7 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 
       uint64 Preallocated=0;
       if (!TestMode && !Arc.BrokenHeader && Arc.FileHead.UnpSize>1000000 &&
-          Arc.FileHead.PackSize*1024>Arc.FileHead.UnpSize && Arc.IsSeekable() &&
+          Arc.FileHead.PackSize>Arc.FileHead.UnpSize/1024 && Arc.IsSeekable() &&
           (Arc.FileHead.UnpSize<100000000 || Arc.FileLength()>Arc.FileHead.PackSize))
       {
         CurFile.Prealloc(Arc.FileHead.UnpSize);
@@ -12706,19 +13126,40 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 
           std::wstring NameExisting;
           ExtrPrepareName(Arc,RedirName,NameExisting);
-          if (FileCreateMode && !NameExisting.empty())
-            if (Type==FSREDIR_HARDLINK)
-              LinkSuccess=ExtractHardlink(Cmd,DestFileName,NameExisting);
+
+          if (FileCreateMode && !NameExisting.empty() && (Cmd->AbsoluteLinks ||
+              LinksToDirs(NameExisting,Cmd->ExtrPath,LastCheckedSymlink)))
+          {
+            FindData FD;
+            if (!Cmd->AbsoluteLinks && FindFile::FastFind(NameExisting,&FD,true) && FD.IsLink)
+            {
+              const wchar *LinkType=Type==FSREDIR_HARDLINK ?
+                L"hardlink->symlink: " : L"reference->symlink: ";
+
+              uiMsg(UIERROR_SKIPUNSAFELINK,LinkType+DestFileName,NameExisting);
+            }
             else
-              LinkSuccess=ExtractFileCopy(CurFile,Arc.FileName,RedirName,DestFileName,NameExisting,Arc.FileHead.UnpSize);
+              if (Type==FSREDIR_HARDLINK)
+                LinkSuccess=ExtractHardlink(Cmd,DestFileName,NameExisting);
+              else
+                LinkSuccess=ExtractFileCopy(CurFile,Arc.FileName,RedirName,DestFileName,NameExisting,Arc.FileHead.UnpSize);
+          }
         }
         else
           if (Type==FSREDIR_UNIXSYMLINK || Type==FSREDIR_WINSYMLINK || Type==FSREDIR_JUNCTION)
           {
             if (FileCreateMode)
             {
+              std::wstring RedirName=Arc.FileHead.RedirName;
+
+#ifdef _WIN_ALL
+
+              if (!Cmd->AllowIncompatNames)
+                MakeNameCompatible(RedirName);
+#endif
+
               bool UpLink;
-              LinkSuccess=ExtractSymlink(Cmd,DataIO,Arc,DestFileName,UpLink);
+              LinkSuccess=ExtractSymlink(Cmd,DataIO,Arc,DestFileName,RedirName,UpLink);
 
               ConvertSymlinkPaths|=LinkSuccess && UpLink;
 
@@ -12744,6 +13185,8 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
             UnstoreFile(DataIO,Arc.FileHead.UnpSize);
           else
           {
+            CheckAllocate(Arc.FileHead.WinSize,Cmd->MaxAllocate,Arc.FileName);
+
             try
             {
               Unp->Init(Arc.FileHead.WinSize,Arc.FileHead.Solid);
@@ -12756,13 +13199,20 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
             }
 
             Unp->SetDestSize(Arc.FileHead.UnpSize);
+            bool UnpSuccess;
 #ifndef SFX_MODULE
 
             if (Arc.Format!=RARFMT50 && Arc.FileHead.UnpVer<=15)
-              Unp->DoUnpack(15,FileCount>1 && Arc.Solid);
+              UnpSuccess=Unp->DoUnpack(15,FileCount>1 && Arc.Solid);
             else
 #endif
-              Unp->DoUnpack(Arc.FileHead.UnpVer,Arc.FileHead.Solid);
+              UnpSuccess=Unp->DoUnpack(Arc.FileHead.UnpVer,Arc.FileHead.Solid);
+            if (!UnpSuccess)
+            {
+              ErrHandler.ArcBrokenMsg(Arc.FileName);
+
+              ShowChecksum=false;
+            }
           }
 
       Arc.SeekToNext();
@@ -12782,8 +13232,11 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
         if (ValidCRC)
         {
           if (Command!='P' && Command!='I' && !Cmd->DisableNames)
-            mprintf(L"%s%s ",Cmd->DisablePercentage ? L" ":L"\b\b\b\b\b ",
-              Arc.FileHead.FileHash.Type==HASH_NONE ? L"  ?":St(MOk));
+          {
+            if (!Cmd->DisablePercentage)
+              mprintf(L"\b\b\b\b\b");
+            mprintf(L" %s ",Arc.FileHead.FileHash.Type==HASH_NONE ? L"  ?":St(MOk));
+          }
         }
         else
         {
@@ -12815,19 +13268,21 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 
         bool SetTimeAndSize=SetAll;
 
-        bool SetAttr=SetAll || Arc.FileHead.RedirType==FSREDIR_HARDLINK;
+        bool SetAttr=(SetAll || Arc.FileHead.RedirType==FSREDIR_HARDLINK) &&
+                     !Cmd->IgnoreGeneralAttr && Arc.FileHead.IsSameOS();
 
         bool SetExtra=SetAll || Arc.FileHead.RedirType==FSREDIR_UNIXSYMLINK;
+
+#ifdef PROPAGATE_MOTW
+
+        Arc.Motw.CreateZoneIdStream(DestFileName,Cmd->MotwList);
+#endif
 
         if (SetTimeAndSize)
         {
 
           if (Preallocated>0 && (BrokenFile || DataIO.CurUnpWrite!=Preallocated))
             CurFile.Truncate();
-
-#ifdef PROPAGATE_MOTW
-          Arc.Motw.CreateZoneIdStream(DestFileName,Cmd->MotwList);
-#endif
 
           CurFile.SetOpenFileTime(
             Cmd->xmtime==EXTTIME_NONE ? NULL:&Arc.FileHead.mtime,
@@ -12846,11 +13301,16 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
 
         if (SetAttr)
         {
+          auto FileAttr=Arc.FileHead.FileAttr;
 #if defined(_WIN_ALL) && !defined(SFX_MODULE)
           if (Cmd->ClearArc)
-            Arc.FileHead.FileAttr&=~FILE_ATTRIBUTE_ARCHIVE;
+            FileAttr&=~FILE_ATTRIBUTE_ARCHIVE;
 #endif
-          if (!Cmd->IgnoreGeneralAttr && !SetFileAttr(DestFileName,Arc.FileHead.FileAttr))
+#ifdef _UNIX
+          if (geteuid()!=0)
+            FileAttr &= ~(S_ISUID|S_ISGID);
+#endif
+          if (!SetFileAttr(DestFileName,FileAttr))
           {
             uiMsg(UIERROR_FILEATTR,Arc.FileName,DestFileName);
 
@@ -12908,6 +13368,14 @@ bool CmdExtract::ExtractFileCopy(File &New,const std::wstring &ArcName,const std
 
         bool RefMove=RefList[I].RefCount-- == 1;
         TmpExisting=RefList[I].TmpName;
+
+        FindData FD;
+        if (!Cmd->AbsoluteLinks && FindFile::FastFind(TmpExisting,&FD,true) && FD.IsLink)
+        {
+          uiMsg(UIERROR_SKIPUNSAFELINK,L"reference->symlink: "+NameNew,RedirName);
+          return false;
+        }
+
         if (RefMove)
         {
           New.Delete();
@@ -12968,6 +13436,13 @@ bool CmdExtract::ExtractFileCopy(File &New,const std::wstring &ArcName,const std
 
 void CmdExtract::ExtrPrepareName(Archive &Arc,const std::wstring &ArcFileName,std::wstring &DestName)
 {
+  if (ArcFileName.empty())
+  {
+
+    DestName.clear();
+    return;
+  }
+
   if (Cmd->Test)
   {
 
@@ -13006,6 +13481,11 @@ void CmdExtract::ExtrPrepareName(Archive &Arc,const std::wstring &ArcFileName,st
         RemoveNameFromPath(DestName);
         break;
     }
+
+    std::wstring BaseName=PointToName(DestName);
+    if (BaseName==L"." || BaseName==L"..")
+      DestName+=L"_";
+
     AddEndSlash(DestName);
   }
 #endif
@@ -13041,8 +13521,8 @@ void CmdExtract::ExtrPrepareName(Archive &Arc,const std::wstring &ArcFileName,st
   if (AbsPaths)
   {
 
-    wchar DiskLetter=toupperw(CurName[0]);
-    if (CurName[1]=='_' && IsPathDiv(CurName[2]) && DiskLetter>='A' && DiskLetter<='Z')
+    wchar DiskLetter=etoupperw(CurName[0]);
+    if (DiskLetter>='A' && DiskLetter<='Z' && CurName[1]=='_' && IsPathDiv(CurName[2]))
       DestName=CurName.substr(0,1) + L':' + CurName.substr(2);
     else
       if (CurName[0]=='_' && CurName[1]=='_')
@@ -13112,7 +13592,7 @@ bool CmdExtract::ExtrGetPassword(Archive &Arc,const std::wstring &ArcFileName,Ra
     if (!GlobalPassword && !Arc.FileHead.Solid)
     {
       eprintf(St(MUseCurPsw),ArcFileName.c_str());
-      switch(Cmd->AllYes ? 1 : Ask(St(MYesNoAll)))
+      switch(Cmd->AllYes ? 1 : Ask({St(MReqYes),St(MReqNo),St(MReqAll)}))
       {
         case -1:
           ErrHandler.Exit(RARX_USERBREAK);
@@ -13161,22 +13641,36 @@ void CmdExtract::ExtrCreateDir(Archive &Arc,const std::wstring &ArcFileName)
     return;
   }
 
-  MKDIR_CODE MDCode=MakeDir(DestFileName,!Cmd->IgnoreGeneralAttr,Arc.FileHead.FileAttr);
+  auto FileAttr=Arc.FileHead.FileAttr;
+#ifdef _UNIX
+  if (geteuid()!=0)
+    FileAttr &= ~S_ISUID;
+#endif
+
+  bool SetAttr=!Cmd->IgnoreGeneralAttr && Arc.FileHead.IsSameOS();
+
+  MKDIR_CODE MDCode=MakeDir(DestFileName,SetAttr,FileAttr);
   bool DirExist=false;
   if (MDCode!=MKDIR_SUCCESS)
   {
-    DirExist=FileExist(DestFileName);
-    if (DirExist && !IsDir(GetFileAttr(DestFileName)))
+    FindData FD;
+    DirExist=FindFile::FastFind(DestFileName,&FD,true);
+
+    if (DirExist && (!FD.IsDir || FD.IsLink))
     {
 
       bool UserReject;
-      FileCreate(Cmd,NULL,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime);
+      FileCreate(Cmd,nullptr,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,FILECR_FOLDER);
+      if (UserReject)
+        return;
+      if (FD.IsDir && FD.IsLink)
+        DelDir(DestFileName);
       DirExist=false;
     }
     if (!DirExist)
     {
       CreatePath(DestFileName,true,Cmd->DisableNames);
-      MDCode=MakeDir(DestFileName,!Cmd->IgnoreGeneralAttr,Arc.FileHead.FileAttr);
+      MDCode=MakeDir(DestFileName,SetAttr,FileAttr);
       if (MDCode!=MKDIR_SUCCESS && !IsNameUsable(DestFileName))
       {
         uiMsg(UIMSG_CORRECTINGNAME,Arc.FileName);
@@ -13190,7 +13684,7 @@ void CmdExtract::ExtrCreateDir(Archive &Arc,const std::wstring &ArcFileName)
             LinksToDirs(DestFileName,Cmd->ExtrPath,LastCheckedSymlink)))
         {
           CreatePath(DestFileName,true,Cmd->DisableNames);
-          MDCode=MakeDir(DestFileName,!Cmd->IgnoreGeneralAttr,Arc.FileHead.FileAttr);
+          MDCode=MakeDir(DestFileName,SetAttr,FileAttr);
         }
       }
     }
@@ -13202,13 +13696,18 @@ void CmdExtract::ExtrCreateDir(Archive &Arc,const std::wstring &ArcFileName)
       mprintf(St(MCreatDir),DestFileName.c_str());
       mprintf(L" %s",St(MOk));
     }
+#ifdef _UNIX
+
+    if (SetAttr)
+      SetFileAttr(DestFileName,FileAttr);
+#endif
     PrevProcessed=true;
   }
   else
     if (DirExist)
     {
-      if (!Cmd->IgnoreGeneralAttr)
-        SetFileAttr(DestFileName,Arc.FileHead.FileAttr);
+      if (SetAttr)
+        SetFileAttr(DestFileName,FileAttr);
       PrevProcessed=true;
     }
     else
@@ -13224,7 +13723,7 @@ void CmdExtract::ExtrCreateDir(Archive &Arc,const std::wstring &ArcFileName)
   {
 #if defined(_WIN_ALL) && !defined(SFX_MODULE)
     if (Cmd->SetCompressedAttr &&
-        (Arc.FileHead.FileAttr & FILE_ATTRIBUTE_COMPRESSED)!=0 && WinNT()!=WNT_NONE)
+        (FileAttr & FILE_ATTRIBUTE_COMPRESSED)!=0 && WinNT()!=WNT_NONE)
       SetFileCompression(DestFileName,true);
 #endif
     SetFileHeaderExtra(Cmd,Arc,DestFileName);
@@ -13245,8 +13744,9 @@ bool CmdExtract::ExtrCreateFile(Archive &Arc,File &CurFile,bool WriteOnly)
 #endif
   if ((Command=='E' || Command=='X') && !Cmd->Test)
   {
+    FILECR_FLAGS Flags=WriteOnly ? FILECR_WRITEONLY:FILECR_DEFAULT;
     bool UserReject;
-    if (!FileCreate(Cmd,&CurFile,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,WriteOnly))
+    if (!FileCreate(Cmd,&CurFile,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,Flags))
     {
       Success=false;
       if (!UserReject)
@@ -13270,7 +13770,7 @@ bool CmdExtract::ExtrCreateFile(Archive &Arc,File &CurFile,bool WriteOnly)
               LinksToDirs(DestFileName,Cmd->ExtrPath,LastCheckedSymlink))
           {
             CreatePath(DestFileName,true,Cmd->DisableNames);
-            if (FileCreate(Cmd,&CurFile,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,true))
+            if (FileCreate(Cmd,&CurFile,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,Flags))
             {
 #ifndef SFX_MODULE
               uiMsg(UIERROR_RENAMING,Arc.FileName,OrigName,DestFileName);
@@ -13342,6 +13842,8 @@ void CmdExtract::AnalyzeArchive(const std::wstring &ArcName,bool Volume,bool New
 
   bool FirstFile=true;
 
+  uint64 TotalListData=0;
+
   while (true)
   {
     Archive Arc(Cmd);
@@ -13408,14 +13910,17 @@ void CmdExtract::AnalyzeArchive(const std::wstring &ArcName,bool Volume,bool New
                   break;
                 }
 
-              size_t MaxListSize=1000000;
+              const size_t MaxListItems=1000000;
+              const uint64 MaxListData=1000000000;
 
-              if (!AlreadyAdded && RefList.size()<MaxListSize)
+              if (!AlreadyAdded && RefList.size()<MaxListItems &&
+                  TotalListData<MaxListData)
               {
                 ExtractRef Ref{};
                 Ref.RefName=Arc.FileHead.RedirName;
                 Ref.RefCount=1;
                 RefList.push_back(Ref);
+                TotalListData+=Ref.RefName.size();
               }
             }
           }
@@ -13504,8 +14009,10 @@ bool CmdExtract::CheckWinLimit(Archive &Arc,std::wstring &ArcFileName)
 }
 
 bool FileCreate(CommandData *Cmd,File *NewFile,std::wstring &Name,
-                bool *UserReject,int64 FileSize,RarTime *FileTime,bool WriteOnly)
+                bool *UserReject,int64 FileSize,RarTime *FileTime,
+                FILECR_FLAGS Flags)
 {
+  bool WriteOnly=(Flags & FILECR_WRITEONLY)!=0;
   if (UserReject!=NULL)
     *UserReject=false;
 #ifdef _WIN_ALL
@@ -13525,7 +14032,11 @@ bool FileCreate(CommandData *Cmd,File *NewFile,std::wstring &Name,
 
     ShortNameChanged=false;
 #endif
-    UIASKREP_RESULT Choice=uiAskReplaceEx(Cmd,Name,FileSize,FileTime,(NewFile==NULL ? UIASKREP_F_NORENAME:0));
+
+    uint AskRepFlags=(NewFile==nullptr ? UIASKREP_F_NORENAME:0);
+    if ((Flags & FILECR_FOLDER)!=0)
+      AskRepFlags|=UIASKREP_F_SRCFOLDER;
+    UIASKREP_RESULT Choice=uiAskReplaceEx(Cmd,Name,FileSize,FileTime,(UIASKREP_FLAGS)AskRepFlags);
 
     if (Choice==UIASKREP_R_REPLACE)
       break;
@@ -13628,7 +14139,7 @@ File::File()
   AllowExceptions=true;
   PreserveAtime=false;
 #ifdef _WIN_ALL
-  CreateMode=FMF_UNDEFINED;
+
 #endif
   ReadErrorMode=FREM_ASK;
   TruncatedAfterReadError=false;
@@ -13699,6 +14210,7 @@ bool File::Open(const std::wstring &Name,uint Mode)
 
 #else
   int flags=UpdateMode ? O_RDWR:(WriteMode ? O_WRONLY:O_RDONLY);
+
 #ifdef O_BINARY
   flags|=O_BINARY;
 #if defined(_AIX) && defined(_LARGE_FILE_API)
@@ -13753,16 +14265,16 @@ bool File::Open(const std::wstring &Name,uint Mode)
 }
 
 #if !defined(SFX_MODULE)
-void File::TOpen(const std::wstring &Name)
+void File::TOpen(const std::wstring &Name,uint Mode)
 {
-  if (!WOpen(Name))
+  if (!WOpen(Name,Mode))
     ErrHandler.Exit(RARX_OPEN);
 }
 #endif
 
-bool File::WOpen(const std::wstring &Name)
+bool File::WOpen(const std::wstring &Name,uint Mode)
 {
-  if (Open(Name))
+  if (Open(Name,Mode))
     return true;
   ErrHandler.OpenErrorMsg(Name);
   return false;
@@ -13774,7 +14286,7 @@ bool File::Create(const std::wstring &Name,uint Mode)
   bool WriteMode=(Mode & FMF_WRITE)!=0;
   bool ShareRead=(Mode & FMF_SHAREREAD)!=0 || File::OpenShared;
 #ifdef _WIN_ALL
-  CreateMode=Mode;
+
   uint Access=WriteMode ? GENERIC_WRITE:GENERIC_READ|GENERIC_WRITE;
   DWORD ShareMode=ShareRead ? FILE_SHARE_READ:0;
 
@@ -13797,7 +14309,8 @@ bool File::Create(const std::wstring &Name,uint Mode)
 #ifdef FILE_USE_OPEN
   std::string NameA;
   WideToChar(Name,NameA);
-  hFile=open(NameA.c_str(),(O_CREAT|O_TRUNC) | (WriteMode ? O_WRONLY : O_RDWR),0666);
+
+  hFile=open(NameA.c_str(),(O_CREAT|O_TRUNC|O_NOFOLLOW) | (WriteMode ? O_WRONLY : O_RDWR),0666);
 #else
   hFile=fopen(NameA.c_str(),WriteMode ? WRITEBINARY:CREATEBINARY);
 #endif
@@ -13910,6 +14423,7 @@ bool File::Write(const void *Data,size_t Size)
       const size_t MaxSize=0x4000;
       for (size_t I=0;I<Size;I+=MaxSize)
       {
+
         Success=WriteFile(hFile,(byte *)Data+I,(DWORD)Min(Size-I,MaxSize),&Written,NULL)!=FALSE;
         if (!Success)
           break;
@@ -13974,14 +14488,13 @@ int File::Read(void *Data,size_t Size)
         if (ReadErrorMode==FREM_IGNORE)
         {
           ReadSize=0;
-          for (size_t I=0;I<Size;I+=512)
+          const uint SmallReadSize=512;
+          for (size_t I=0;I<Size;I+=SmallReadSize)
           {
             Seek(FilePos+I,SEEK_SET);
-            size_t SizeToRead=Min(Size-I,512);
-            int ReadCode=DirectRead(Data,SizeToRead);
-            ReadSize+=(ReadCode==-1) ? 512:ReadCode;
-            if (ReadSize!=-1)
-              TotalRead+=ReadSize;
+            size_t SizeToRead=Min(Size-I,SmallReadSize);
+            int ReadCode=DirectRead((byte*)Data+I,SizeToRead);
+            ReadSize+=(ReadCode==-1) ? SmallReadSize:ReadCode;
           }
         }
         else
@@ -14221,9 +14734,6 @@ void File::Flush()
 void File::SetOpenFileTime(RarTime *ftm,RarTime *ftc,RarTime *fta)
 {
 #ifdef _WIN_ALL
-
-  if (CreateMode!=FMF_UNDEFINED && (CreateMode & FMF_WRITE)==0)
-    FlushFileBuffers(hFile);
 
   bool sm=ftm!=NULL && ftm->IsSet();
   bool sc=ftc!=NULL && ftc->IsSet();
@@ -14478,7 +14988,11 @@ void SetDirTime(const std::wstring &Name,RarTime *ftm,RarTime *ftc,RarTime *fta)
   }
 
   if (hFile==INVALID_HANDLE_VALUE)
+  {
+    if (ResetAttr)
+      SetFileAttr(Name,DirAttr);
     return;
+  }
   FILETIME fm,fc,fa;
   if (sm)
     ftm->GetWinFT(&fm);
@@ -14556,10 +15070,13 @@ bool FileExist(const std::wstring &Name)
 {
 #ifdef _WIN_ALL
   return GetFileAttr(Name)!=0xffffffff;
-#elif defined(ENABLE_ACCESS)
+#elif defined(_UNIX)
   std::string NameA;
   WideToChar(Name,NameA);
-  return access(NameA.c_str(),0)==0;
+
+  struct stat st;
+
+  return lstat(NameA.c_str(),&st)==0;
 #else
   FindData FD;
   return FindFile::FastFind(Name,&FD);
@@ -14625,7 +15142,10 @@ void PrepareToDelete(const std::wstring &Name)
 #ifdef _UNIX
   std::string NameA;
   WideToChar(Name,NameA);
-  chmod(NameA.c_str(),S_IRUSR|S_IWUSR|S_IXUSR);
+  struct stat st;
+
+  if (lstat(NameA.c_str(),&st)==0 && !S_ISLNK(st.st_mode))
+    chmod(NameA.c_str(),S_IRUSR|S_IWUSR|S_IXUSR);
 #endif
 }
 
@@ -14644,7 +15164,7 @@ uint GetFileAttr(const std::wstring &Name)
   std::string NameA;
   WideToChar(Name,NameA);
   struct stat st;
-  if (stat(NameA.c_str(),&st)!=0)
+  if (lstat(NameA.c_str(),&st)!=0)
     return 0;
   return st.st_mode;
 #endif
@@ -14838,6 +15358,18 @@ bool DelDir(const std::wstring &Name)
 }
 
 #if defined(_WIN_ALL) && !defined(SFX_MODULE)
+bool RecycleFile(std::wstring &Name)
+{
+  Name.push_back(L'\0');
+  SHFILEOPSTRUCT fop{};
+  fop.wFunc=FO_DELETE;
+  fop.fFlags=FOF_NOCONFIRMATION|FOF_SILENT|FOF_ALLOWUNDO;
+  fop.pFrom=Name.c_str();
+  return SHFileOperation(&fop)==0;
+}
+#endif
+
+#if defined(_WIN_ALL) && !defined(SFX_MODULE)
 bool SetFileCompression(const std::wstring &Name,bool State)
 {
   HANDLE hFile=CreateFile(Name.c_str(),FILE_READ_DATA|FILE_WRITE_DATA,
@@ -14881,40 +15413,37 @@ void ResetFileCache(const std::wstring &Name)
 bool LinksToDirs(const std::wstring &SrcName,const std::wstring &SkipPart,std::wstring &LastChecked)
 {
 
-  std::wstring Path=SrcName;
-
   size_t SkipLength=SkipPart.size();
 
-  if (SkipLength>0 && Path.rfind(SkipPart,0)!=0)
+  if (SkipLength>0 && !starts_with(SrcName,SkipPart))
     SkipLength=0;
 
-  for (size_t I=0;I<Path.size() && I<LastChecked.size() && Path[I]==LastChecked[I];I++)
-    if (IsPathDiv(Path[I]) && I>SkipLength)
+  for (size_t I=0;I<SrcName.size() && I<LastChecked.size() && SrcName[I]==LastChecked[I];I++)
+    if (IsPathDiv(SrcName[I]) && I>SkipLength)
       SkipLength=I;
 
-  while (SkipLength<Path.size() && IsPathDiv(Path[SkipLength]))
+  while (SkipLength<SrcName.size() && IsPathDiv(SrcName[SkipLength]))
     SkipLength++;
 
-  if (Path.size()>0)
-    for (size_t I=Path.size()-1;I>SkipLength;I--)
-      if (IsPathDiv(Path[I]))
+  for (size_t I=SkipLength+1;I<SrcName.size();I++)
+    if (IsPathDiv(SrcName[I]))
+    {
+      std::wstring Path=SrcName.substr(0,I);
+      FindData FD;
+      if (FindFile::FastFind(Path,&FD,true) && FD.IsLink)
       {
-        Path.erase(I);
-        FindData FD;
-        if (FindFile::FastFind(Path,&FD,true) && FD.IsLink)
-        {
 #ifdef _WIN_ALL
 
-          if (!DelDir(Path))
+        if (!DelDir(Path))
 #else
-          if (!DelFile(Path))
+        if (!DelFile(Path))
 #endif
-          {
-            ErrHandler.CreateErrorMsg(SrcName);
-            return false;
-          }
+        {
+          ErrHandler.CreateErrorMsg(SrcName);
+          return false;
         }
       }
+    }
   LastChecked=SrcName;
 
   return true;
@@ -14922,13 +15451,11 @@ bool LinksToDirs(const std::wstring &SrcName,const std::wstring &SkipPart,std::w
 
 bool ReadTextFile(
   const std::wstring &Name,
-  StringList *List,
   bool Config,
   bool AbortOnError,
   RAR_CHARSET SrcCharset,
-  bool Unquote,
-  bool SkipComments,
-  bool ExpandEnvStr)
+  std::wstring &DataW,
+  size_t MaxSize)
 {
   std::wstring FileName;
 
@@ -14959,9 +15486,10 @@ bool ReadTextFile(
   while ((ReadSize=SrcFile.Read(&Data[DataSize],ReadBlock))!=0)
   {
     DataSize+=ReadSize;
+    if (MaxSize>0 && Data.size()+ReadBlock>MaxSize)
+      break;
     Data.resize(DataSize+ReadBlock);
   }
-
   Data.resize(DataSize);
 
   int LittleEndian=DataSize>=2 && Data[0]==255 && Data[1]==254 ? 1:0;
@@ -14971,8 +15499,6 @@ bool ReadTextFile(
   if (SrcCharset==RCH_DEFAULT)
     SrcCharset=DetectTextEncoding(Data.data(),DataSize);
 
-  std::vector<wchar> DataW(ReadBlock);
-
   if (SrcCharset==RCH_DEFAULT || SrcCharset==RCH_OEM || SrcCharset==RCH_ANSI)
   {
     Data.push_back(0);
@@ -14981,7 +15507,7 @@ bool ReadTextFile(
       OemToCharA((char *)Data.data(),(char *)Data.data());
 #endif
     DataW.resize(Data.size());
-    CharToWide((char *)Data.data(),DataW.data(),DataW.size());
+    CharToWide((char *)Data.data(),&DataW[0],DataW.size());
   }
 
   if (SrcCharset==RCH_UNICODE)
@@ -14993,21 +15519,40 @@ bool ReadTextFile(
       LittleEndian=1;
     }
 
-    DataW.resize(Data.size()/2+1);
+    DataW.resize(Data.size()/2);
     size_t End=Data.size() & ~1;
     for (size_t I=Start;I<End;I+=2)
       DataW[(I-Start)/2]=Data[I+BigEndian]+Data[I+LittleEndian]*256;
-    DataW[(End-Start)/2]=0;
   }
 
   if (SrcCharset==RCH_UTF8)
   {
     Data.push_back(0);
     DataW.resize(Data.size());
-    UtfToWide((const char *)(Data.data()+(Utf8 ? 3:0)),DataW.data(),DataW.size());
+    UtfToWide((const char *)(Data.data()+(Utf8 ? 3:0)),&DataW[0],DataW.size());
   }
 
-  wchar *CurStr=DataW.data();
+  if (!DataW.empty() && DataW.back()==0)
+    DataW.pop_back();
+
+  return true;
+}
+
+bool ReadTextFile(
+  const std::wstring &Name,
+  StringList *List,
+  bool Config,
+  bool AbortOnError,
+  RAR_CHARSET SrcCharset,
+  bool Unquote,
+  bool SkipComments,
+  bool ExpandEnvStr)
+{
+  std::wstring DataW;
+  if (!ReadTextFile(Name,Config,AbortOnError,SrcCharset,DataW,0))
+    return false;
+
+  wchar *CurStr=&DataW[0];
 
   while (*CurStr!=0)
   {
@@ -15115,13 +15660,9 @@ bool FindFile::Next(FindData *fd,bool GetSymLink)
     return false;
 #ifdef _WIN_ALL
   if (FirstCall)
-  {
-    if ((hFind=Win32Find(INVALID_HANDLE_VALUE,FindMask,fd))==INVALID_HANDLE_VALUE)
-      return false;
-  }
-  else
-    if (Win32Find(hFind,FindMask,fd)==INVALID_HANDLE_VALUE)
-      return false;
+    hFind=INVALID_HANDLE_VALUE;
+  if (!Win32Find(hFind,FindMask,fd))
+    return false;
 #else
   if (FirstCall)
   {
@@ -15147,7 +15688,10 @@ bool FindFile::Next(FindData *fd,bool GetSymLink)
     if (strcmp(ent->d_name,".")==0 || strcmp(ent->d_name,"..")==0)
       continue;
     if (!CharToWide(std::string(ent->d_name),Name))
+    {
       uiMsg(UIERROR_INVALIDNAME,L"",Name);
+      continue;
+    }
 
     if (CmpName(FindMask,Name,MATCH_NAMES))
     {
@@ -15188,8 +15732,8 @@ bool FindFile::FastFind(const std::wstring &FindMask,FindData *fd,bool GetSymLin
     return false;
 #endif
 #ifdef _WIN_ALL
-  HANDLE hFind=Win32Find(INVALID_HANDLE_VALUE,FindMask,fd);
-  if (hFind==INVALID_HANDLE_VALUE)
+  HANDLE hFind=INVALID_HANDLE_VALUE;
+  if (!Win32Find(hFind,FindMask,fd))
     return false;
   FindClose(hFind);
 #elif defined(_UNIX)
@@ -15199,11 +15743,7 @@ bool FindFile::FastFind(const std::wstring &FindMask,FindData *fd,bool GetSymLin
   struct stat st;
   if (GetSymLink)
   {
-#ifdef SAVE_LINKS
     if (lstat(FindMaskA.c_str(),&st)!=0)
-#else
-    if (stat(FindMaskA.c_str(),&st)!=0)
-#endif
     {
       fd->Error=(errno!=ENOENT);
       return false;
@@ -15230,8 +15770,10 @@ bool FindFile::FastFind(const std::wstring &FindMask,FindData *fd,bool GetSymLin
 }
 
 #ifdef _WIN_ALL
-HANDLE FindFile::Win32Find(HANDLE hFind,const std::wstring &Mask,FindData *fd)
+bool FindFile::Win32Find(HANDLE &hFind,const std::wstring &Mask,FindData *fd)
 {
+  fd->Flags=0;
+
   WIN32_FIND_DATA FindData;
   if (hFind==INVALID_HANDLE_VALUE)
   {
@@ -15249,31 +15791,30 @@ HANDLE FindFile::Win32Find(HANDLE hFind,const std::wstring &Mask,FindData *fd)
       fd->Error=SysErr!=ERROR_FILE_NOT_FOUND &&
                 SysErr!=ERROR_PATH_NOT_FOUND &&
                 SysErr!=ERROR_NO_MORE_FILES;
+      return false;
     }
   }
   else
     if (!FindNextFile(hFind,&FindData))
     {
+      FindClose(hFind);
       hFind=INVALID_HANDLE_VALUE;
       fd->Error=GetLastError()!=ERROR_NO_MORE_FILES;
+      return false;
     }
 
-  if (hFind!=INVALID_HANDLE_VALUE)
-  {
-    fd->Name=Mask;
-    SetName(fd->Name,FindData.cFileName);
-    fd->Size=INT32TO64(FindData.nFileSizeHigh,FindData.nFileSizeLow);
-    fd->FileAttr=FindData.dwFileAttributes;
-    fd->ftCreationTime=FindData.ftCreationTime;
-    fd->ftLastAccessTime=FindData.ftLastAccessTime;
-    fd->ftLastWriteTime=FindData.ftLastWriteTime;
-    fd->mtime.SetWinFT(&FindData.ftLastWriteTime);
-    fd->ctime.SetWinFT(&FindData.ftCreationTime);
-    fd->atime.SetWinFT(&FindData.ftLastAccessTime);
+  fd->Name=Mask;
+  SetName(fd->Name,FindData.cFileName);
+  fd->Size=INT32TO64(FindData.nFileSizeHigh,FindData.nFileSizeLow);
+  fd->FileAttr=FindData.dwFileAttributes;
+  fd->ftCreationTime=FindData.ftCreationTime;
+  fd->ftLastAccessTime=FindData.ftLastAccessTime;
+  fd->ftLastWriteTime=FindData.ftLastWriteTime;
+  fd->mtime.SetWinFT(&FindData.ftLastWriteTime);
+  fd->ctime.SetWinFT(&FindData.ftCreationTime);
+  fd->atime.SetWinFT(&FindData.ftLastAccessTime);
 
-  }
-  fd->Flags=0;
-  return hFind;
+  return true;
 }
 #endif
 
@@ -15312,7 +15853,7 @@ uint BitInput::fgetbits()
 
 void BitInput::SetExternalBuffer(byte *Buf)
 {
-  if (InBuf!=NULL && !ExternalBuffer)
+  if (InBuf!=nullptr && !ExternalBuffer)
     delete[] InBuf;
   InBuf=Buf;
   ExternalBuffer=true;
@@ -15612,6 +16153,8 @@ DWORD WinNT()
   return Result;
 }
 
+#if 0
+
 #include <comdef.h>
 #include <wbemidl.h>
 #pragma comment(lib, "wbemuuid.lib")
@@ -15677,6 +16220,7 @@ static bool WMI_IsWindows10()
 
   return Win10;
 }
+#endif
 
 bool IsWindows11OrGreater()
 {
@@ -15687,7 +16231,7 @@ bool IsWindows11OrGreater()
     WinVer.dwOSVersionInfoSize=sizeof(WinVer);
     GetVersionEx(&WinVer);
     IsWin11=WinVer.dwMajorVersion>10 ||
-          WinVer.dwMajorVersion==10 && WinVer.dwBuildNumber >= 22000 && !WMI_IsWindows10();
+          WinVer.dwMajorVersion==10 && WinVer.dwBuildNumber >= 22000;
     IsSet=true;
   }
   return IsWin11;
@@ -15761,11 +16305,18 @@ bool LargePageAlloc::AssignPrivilege()
   if (GetTokenInformation(hToken,TokenUser,TokenInfo,BufSize,&BufSize)==0)
   {
     CloseHandle(hToken);
+    free(TokenInfo);
     return false;
   }
 
   LPWSTR ApiSidStr;
-  ConvertSidToStringSid(TokenInfo->User.Sid, &ApiSidStr);
+  if (ConvertSidToStringSid(TokenInfo->User.Sid, &ApiSidStr)==0)
+  {
+    CloseHandle(hToken);
+    free(TokenInfo);
+    return false;
+  }
+  free(TokenInfo);
 
   std::wstring SidStr=ApiSidStr;
   LocalFree(ApiSidStr);
@@ -15810,7 +16361,11 @@ bool LargePageAlloc::AssignPrivilegeBySid(const std::wstring &Sid)
     return false;
 
   PSID UserSid;
-  ConvertStringSidToSid(Sid.c_str(),&UserSid);
+  if (ConvertStringSidToSid(Sid.c_str(),&UserSid)==0)
+  {
+    LsaClose(PolicyHandle);
+    return false;
+  }
 
   LSA_UNICODE_STRING LsaString;
   LsaString.Buffer=(PWSTR)SE_LOCK_MEMORY_NAME;
@@ -15824,7 +16379,7 @@ bool LargePageAlloc::AssignPrivilegeBySid(const std::wstring &Sid)
   LsaClose(PolicyHandle);
 
   mprintf(St(MPrivilegeAssigned));
-  if (Ask(St(MYesNo)) == 1)
+  if (Ask({St(MReqYes),St(MReqNo)}) == 1)
     Shutdown(POWERMODE_RESTART);
 
   return Success;
@@ -15837,7 +16392,7 @@ bool LargePageAlloc::AssignConfirmation()
 {
 #ifdef ALLOW_LARGE_PAGES
   mprintf(St(MLockInMemoryNeeded));
-  return Ask(St(MYesNo)) == 1;
+  return Ask({St(MReqYes),St(MReqNo)}) == 1;
 #else
   return false;
 #endif
@@ -15884,10 +16439,18 @@ void ListArchive(CommandData *Cmd)
 {
   int64 SumPackSize=0,SumUnpSize=0;
   uint ArcCount=0,SumFileCount=0;
-  bool Technical=(Cmd->Command[1]=='T');
-  bool ShowService=Technical && Cmd->Command[2]=='A';
-  bool Bare=(Cmd->Command[1]=='B');
+
   bool Verbose=(Cmd->Command[0]=='V');
+
+  bool Technical=false;
+  bool Bare=false;
+  bool ShowService=false;
+  for (wchar Ch : Cmd->Command)
+  {
+    Bare|=(Ch=='B');
+    Technical|=(Ch=='T');
+    ShowService|=(Ch=='A');
+  }
 
   std::wstring ArcName;
   while (Cmd->GetArcName(ArcName))
@@ -15987,11 +16550,11 @@ void ListArchive(CommandData *Cmd)
 
               if (!Arc.SubHead.SubBlock || Cmd->DisableNames)
                 FileMatched=Cmd->IsProcessFile(Arc.SubHead,NULL,MATCH_WILDSUBPATH,0,NULL)!=0;
-              if (FileMatched && !Bare)
+              if (FileMatched)
               {
 
-                if (Technical && ShowService)
-                  ListFileHeader(Arc,Arc.SubHead,TitleShown,Verbose,true,false,false);
+                if (Technical || ShowService)
+                  ListFileHeader(Arc,Arc.SubHead,TitleShown,Verbose,Technical,Bare,false);
               }
               break;
           }
@@ -16008,15 +16571,15 @@ void ListArchive(CommandData *Cmd)
 
             if (Verbose)
             {
-              mprintf(L"\n----------- ---------  -------- ----- ---------- -----  --------  ----");
-              mprintf(L"\n%21ls %9ls %3d%%  %-27ls %u",UnpSizeText,
+              mprintf(L"\n----------- ---------- ---------- ----- ---------- -----  --------  ----");
+              mprintf(L"\n%22ls %10ls %3d%%  %-27ls %u",UnpSizeText,
                       PackSizeText,ToPercentUnlim(TotalPackSize,TotalUnpSize),
                       VolNumText,FileCount);
             }
             else
             {
-              mprintf(L"\n----------- ---------  ---------- -----  ----");
-              mprintf(L"\n%21ls  %-16ls  %u",UnpSizeText,VolNumText,FileCount);
+              mprintf(L"\n----------- ----------  ---------- -----  ----");
+              mprintf(L"\n%22ls  %-16ls  %u",UnpSizeText,VolNumText,FileCount);
             }
 
             SumFileCount+=FileCount;
@@ -16076,13 +16639,13 @@ void ListFileHeader(Archive &Arc,FileHeader &hd,bool &TitleShown,bool Verbose,bo
     {
       mprintf(L"\n%ls",St(MListTitleV));
       if (!DisableNames)
-        mprintf(L"\n----------- ---------  -------- ----- ---------- -----  --------  ----");
+        mprintf(L"\n----------- ---------- ---------- ----- ---------- -----  --------  ----");
     }
     else
     {
       mprintf(L"\n%ls",St(MListTitleL));
       if (!DisableNames)
-        mprintf(L"\n----------- ---------  ---------- -----  ----");
+        mprintf(L"\n----------- ----------  ---------- -----  ----");
     }
 
     TitleShown=true;
@@ -16093,9 +16656,15 @@ void ListFileHeader(Archive &Arc,FileHeader &hd,bool &TitleShown,bool Verbose,bo
   const wchar *Name=hd.FileName.c_str();
   RARFORMAT Format=Arc.Format;
 
+  bool FileBlock=hd.HeaderType==HEAD_FILE;
+
+  std::wstring StreamName;
+  if (!FileBlock && Arc.SubHead.CmpName(SUBHEAD_TYPE_STREAM))
+    StreamName=GetStreamNameNTFS(Arc);
+
   if (Bare)
   {
-    mprintf(L"%s\n",Name);
+    mprintf(L"%s%s\n",Name,StreamName.c_str());
     return;
   }
 
@@ -16126,18 +16695,18 @@ void ListFileHeader(Archive &Arc,FileHeader &hd,bool &TitleShown,bool Verbose,bo
         swprintf(RatioStr,ASIZE(RatioStr),L"%u%%",ToPercentUnlim(hd.PackSize,hd.UnpSize));
 
   wchar DateStr[50];
-  hd.mtime.GetText(DateStr,ASIZE(DateStr),Technical);
+  if (hd.mtime.IsSet())
+    hd.mtime.GetText(DateStr,ASIZE(DateStr),Technical);
+  else
+    wcsncpyz(DateStr,L"                ",ASIZE(DateStr));
 
   if (Technical)
   {
     mprintf(L"\n%12s: %s",St(MListName),Name);
 
-    bool FileBlock=hd.HeaderType==HEAD_FILE;
-
-    if (!FileBlock && Arc.SubHead.CmpName(SUBHEAD_TYPE_STREAM))
+    if (!StreamName.empty())
     {
       mprintf(L"\n%12ls: %ls",St(MListType),St(MListStream));
-      std::wstring StreamName=GetStreamNameNTFS(Arc);
       mprintf(L"\n%12ls: %ls",St(MListTarget),StreamName.c_str());
     }
     else
@@ -16294,10 +16863,10 @@ void ListFileHeader(Archive &Arc,FileHeader &hd,bool &TitleShown,bool Verbose,bo
     return;
   }
 
-  mprintf(L"\n%c%10ls %9ls ",hd.Encrypted ? '*' : ' ',AttrStr,UnpSizeText);
+  mprintf(L"\n%c%10ls %10ls ",hd.Encrypted ? '*' : ' ',AttrStr,UnpSizeText);
 
   if (Verbose)
-    mprintf(L"%9ls %4ls ",PackSizeText,RatioStr);
+    mprintf(L"%10ls %4ls ",PackSizeText,RatioStr);
 
   mprintf(L" %ls  ",DateStr);
 
@@ -16312,9 +16881,12 @@ void ListFileHeader(Archive &Arc,FileHeader &hd,bool &TitleShown,bool Verbose,bo
         mprintf(L"%02x%02x..%02x  ",S[0],S[1],S[31]);
       }
       else
-        mprintf(hd.Dir ? L"          ":L"????????  ");
+        mprintf(L"          ");
   }
   mprintf(L"%ls",Name);
+
+  if (!StreamName.empty())
+    mprintf(L"%ls",StreamName.c_str());
 }
 
 void ListFileAttr(uint A,HOST_SYSTEM_TYPE HostType,wchar *AttrStr,size_t AttrSize)
@@ -16383,8 +16955,8 @@ bool CmpName(const wchar *Wildcard,const wchar *Name,uint CmpMode)
 
   CmpMode&=MATCH_MODEMASK;
 
-  wchar *Name1=PointToName(Wildcard);
-  wchar *Name2=PointToName(Name);
+  const wchar *Name1=PointToName(Wildcard);
+  const wchar *Name2=PointToName(Name);
 
   if (CmpMode!=MATCH_NAMES)
   {
@@ -16430,54 +17002,55 @@ bool CmpName(const wchar *Wildcard,const wchar *Name,uint CmpMode)
   return match(Name1,Name2,ForceCase);
 }
 
-bool match(const wchar *pattern,const wchar *string,bool ForceCase)
+bool match(const wchar *pattern, const wchar *string, bool ForceCase)
 {
-  for (;; ++string)
+  const wchar *star = nullptr;
+  const wchar *last_s = nullptr;
+
+  while (*string != 0)
   {
-    wchar stringc=touppercw(*string,ForceCase);
-    wchar patternc=touppercw(*pattern++,ForceCase);
-    switch (patternc)
+    wchar stringc = touppercw(*string, ForceCase);
+    wchar patternc = touppercw(*pattern, ForceCase);
+
+    if (stringc == patternc || *pattern == '?')
     {
-      case 0:
-        return stringc==0;
-      case '?':
-        if (stringc == 0)
-          return false;
-        break;
-      case '*':
-        if (*pattern==0)
-          return true;
-        if (*pattern=='.')
-        {
-          if (pattern[1]=='*' && pattern[2]==0)
-            return true;
-          const wchar *dot=wcschr(string,'.');
-          if (pattern[1]==0)
-            return (dot==NULL || dot[1]==0);
-          if (dot!=NULL)
-          {
-            string=dot;
-            if (wcspbrk(pattern,L"*?")==NULL && wcschr(string+1,'.')==NULL)
-              return mwcsicompc(pattern+1,string+1,ForceCase)==0;
-          }
-        }
 
-        while (*string)
-          if (match(pattern,string++,ForceCase))
-            return true;
-        return false;
-      default:
-        if (patternc != stringc)
-        {
-
-          if (patternc=='.' && (stringc==0 || stringc=='\\' || stringc=='.'))
-            return match(pattern,string,ForceCase);
-          else
-            return false;
-        }
-        break;
+      string++;
+      pattern++;
+      continue;
     }
+    if (*pattern == '*')
+    {
+      if (pattern[1] == '.' && pattern[2] == 0)
+      {
+
+        const wchar *dot=wcschr(string,'.');
+        return dot==nullptr || dot[1]==0;
+      }
+
+      star = ++pattern;
+
+      last_s = string;
+      continue;
+    }
+    if (star)
+    {
+      pattern = star;
+      string = ++last_s;
+
+      continue;
+    }
+
+    return false;
   }
+
+  while (*pattern == '*')
+    pattern++;
+
+  if (pattern[0]=='.' && pattern[1]=='*' && pattern[2]==0)
+    return true;
+
+  return *pattern==0;
 }
 
 int mwcsicompc(const wchar *Str1,const wchar *Str2,bool ForceCase)
@@ -16548,12 +17121,34 @@ void MarkOfTheWeb::ReadZoneIdStream(const std::wstring &FileName,bool AllFields)
 
 int MarkOfTheWeb::ParseZoneIdStream(std::string &Stream)
 {
-  if (Stream.rfind("[ZoneTransfer]",0)==std::string::npos)
+  if (!starts_with(Stream,"[ZoneTransfer]"))
     return -1;
 
-  std::string::size_type ZoneId=Stream.find("ZoneId=",0);
+  std::string::size_type ZoneId=std::string::npos;
+  bool LineStart=true;
+  for (size_t I=0;I<Stream.size();I++)
+  {
+    if (LineStart && Stream.compare(I,7,"ZoneId=")==0)
+    {
+      if (ZoneId!=std::string::npos)
+        return -1;
+
+      ZoneId=I;
+      continue;
+    }
+    if (Stream[I]=='\r' || Stream[I]=='\n')
+      LineStart=true;
+    else
+      if (Stream[I]!=' ' && Stream[I]!='\t')
+        LineStart=false;
+  }
+
   if (ZoneId==std::string::npos || !IsDigit(Stream[ZoneId+7]))
     return -1;
+  char E=Stream[ZoneId+8];
+  if (E!=0 && E!=' ' && E!='\t' && E!='\r' && E!='\n')
+    return -1;
+
   int ZoneIdValue=atoi(&Stream[ZoneId+7]);
   if (ZoneIdValue<0 || ZoneIdValue>4)
     return -1;
@@ -16578,7 +17173,7 @@ void MarkOfTheWeb::CreateZoneIdStream(const std::wstring &Name,StringList &MotwL
   while ((CurMask=MotwList.GetString())!=nullptr)
   {
 
-    bool FastCmp=CurMask[0]=='*' && CurMask[1]=='.' && wcspbrk(CurMask+2,L"*?")==NULL;
+    bool FastCmp=CurMask[0]=='*' && CurMask[1]=='.' && wcspbrk(CurMask+2,L"*?.")==NULL;
     if (FastCmp && wcsicomp(Ext,CurMask+2)==0 || !FastCmp && CmpName(CurMask,Name,MATCH_NAMES))
     {
       Matched=true;
@@ -16589,13 +17184,13 @@ void MarkOfTheWeb::CreateZoneIdStream(const std::wstring &Name,StringList &MotwL
   if (!Matched)
     return;
 
-  std::wstring StreamName=Name+MOTW_STREAM_NAME;
+  std::wstring StreamName=Name.size() == 1 ? L".\\"+Name:Name;
+  StreamName += MOTW_STREAM_NAME;
 
   File StreamFile;
   if (StreamFile.Create(StreamName))
   {
 
-    StreamFile.SetExceptions(false);
     if (StreamFile.Write(&ZoneIdStream[0],ZoneIdStream.size()))
       StreamFile.Close();
   }
@@ -16615,14 +17210,8 @@ bool MarkOfTheWeb::IsFileStreamMoreSecure(std::string &FileStream)
 
 #endif
 
-RAROptions::RAROptions()
-{
-  Init();
-}
-
 void RAROptions::Init()
 {
-  memset(this,0,sizeof(RAROptions));
   WinSize=0x2000000;
   WinSizeLimit=0x100000000;
   Overwrite=OVERWRITE_DEFAULT;
@@ -16641,12 +17230,12 @@ void RAROptions::Init()
 #endif
 }
 
-wchar* PointToName(const wchar *Path)
+const wchar* PointToName(const wchar *Path)
 {
   for (int I=(int)wcslen(Path)-1;I>=0;I--)
     if (IsPathDiv(Path[I]))
       return (wchar*)&Path[I+1];
-  return (wchar*)((*Path!=0 && IsDriveDiv(Path[1])) ? Path+2:Path);
+  return *Path!=0 && IsDriveDiv(Path[1]) ? Path+2:Path;
 }
 
 std::wstring PointToName(const std::wstring &Path)
@@ -16700,12 +17289,15 @@ size_t ConvertPath(const std::wstring *SrcPath,std::wstring *DestPath)
         }
     }
 
-    for (size_t J=I;J<S.size();J++)
-      if (IsPathDiv(S[J]))
-        I=J+1;
+    for (size_t J=I;J<=S.size();J++)
+      if (J==S.size())
+        I=J;
       else
-        if (S[J]!='.')
-          break;
+        if (IsPathDiv(S[J]))
+          I=J+1;
+        else
+          if (S[J]!='.')
+            break;
     if (I==DestPos)
       break;
     DestPos=I;
@@ -16749,7 +17341,7 @@ void SetSFXExt(std::wstring &SFXName)
 }
 #endif
 
-wchar *GetExt(const wchar *Name)
+const wchar *GetExt(const wchar *Name)
 {
   return Name==NULL ? NULL:wcsrchr(PointToName(Name),'.');
 }
@@ -16783,7 +17375,7 @@ bool IsWildcard(const std::wstring &Str)
   size_t StartPos=0;
 #ifdef _WIN_ALL
 
-  if (Str.rfind(L"\\\\?\\",0)==0)
+  if (starts_with(Str,L"\\\\?\\"))
     StartPos=4;
 #endif
   return Str.find_first_of(L"*?",StartPos)!=std::wstring::npos;
@@ -16880,9 +17472,15 @@ bool GetAppDataPath(std::wstring &Path,bool Create)
 #if defined(_WIN_ALL)
 bool SHGetPathStrFromIDList(PCIDLIST_ABSOLUTE pidl,std::wstring &Path)
 {
-  std::vector<wchar> Buf(MAX_PATH);
+
+  std::vector<wchar> Buf(Max(MAXPATHSIZE,MAX_PATH));
+#if _WIN32_WINNT >= _WIN32_WINNT_VISTA
+  bool Success=SHGetPathFromIDListEx(pidl,Buf.data(),(DWORD)Buf.size(),0)!=FALSE;
+#else
   bool Success=SHGetPathFromIDList(pidl,Buf.data())!=FALSE;
-  Path=Buf.data();
+#endif
+  if (Success)
+    Path=Buf.data();
   return Success;
 }
 #endif
@@ -16903,8 +17501,8 @@ void GetRarDataPath(std::wstring &Path,bool Create)
       std::vector<wchar> PathBuf(DataSize/sizeof(wchar));
       RegQueryValueEx(hKey,L"AppData",0,NULL,(BYTE *)PathBuf.data(),&DataSize);
       Path=PathBuf.data();
-      RegCloseKey(hKey);
     }
+    RegCloseKey(hKey);
   }
 
   if (Path.empty() || !FileExist(Path))
@@ -16925,14 +17523,35 @@ bool EnumConfigPaths(uint Number,std::wstring &Path,bool Create)
   };
   if (Number==0)
   {
-    char *EnvStr=getenv("HOME");
-    if (EnvStr!=NULL)
+    const char *EnvStr=getenv("HOME");
+    if (EnvStr!=nullptr)
       CharToWide(EnvStr,Path);
     else
       Path=ConfPath[0];
     return true;
   }
-  Number--;
+  if (Number==1)
+  {
+    const char *EnvStr=getenv("XDG_CONFIG_HOME");
+    if (EnvStr!=nullptr && *EnvStr!=0)
+    {
+      CharToWide(EnvStr,Path);
+      MakeName(Path,L"rar",Path);
+    }
+    else
+    {
+      const char *EnvStr=getenv("HOME");
+      if (EnvStr!=nullptr)
+      {
+        CharToWide(EnvStr,Path);
+        MakeName(Path,L".config/rar",Path);
+      }
+      else
+        Path=ConfPath[0];
+    }
+    return true;
+  }
+  Number-=2;
   if (Number>=ASIZE(ConfPath))
     return false;
   Path=ConfPath[Number];
@@ -17082,7 +17701,14 @@ bool IsNameUsable(const std::wstring &Name)
 
 void MakeNameUsable(std::wstring &Name,bool Extended)
 {
-  for (size_t I=0;I<Name.size();I++)
+  size_t StartPos=0;
+#ifdef _WIN_ALL
+
+  if (Name.size()>5 && starts_with(Name,L"\\\\?\\") && IsDriveLetter(&Name[4]))
+    StartPos=6;
+#endif
+
+  for (size_t I=StartPos;I<Name.size();I++)
   {
     if (wcschr(Extended ? L"?*<>|\"":L"?*",Name[I])!=NULL ||
         Extended && (uint)Name[I]<32)
@@ -17342,7 +17968,7 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
     Pos++;
   }
 
-  std::wstring Mask=!GenerateMask.empty() ? GenerateMask.substr(Pos):L"yyyymmddhhmmss";
+  std::wstring Mask=GenerateMask.size()>Pos ? GenerateMask.substr(Pos):L"yyyymmddhhmmss";
 
   bool QuoteMode=false;
   uint MAsMinutes=0;
@@ -17355,23 +17981,31 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
     }
     if (QuoteMode)
       continue;
-    int CurChar=toupperw(Mask[I]);
+    int CurChar=etoupperw(Mask[I]);
     if (CurChar=='H')
       MAsMinutes=2;
     if (CurChar=='D' || CurChar=='Y')
       MAsMinutes=0;
 
-    if (MAsMinutes>0 && CurChar=='M')
-    {
+    if (CurChar=='M')
+      if (MAsMinutes>0)
+      {
 
-      Mask[I]='I';
-      MAsMinutes--;
-    }
+        Mask[I]='I';
+        MAsMinutes--;
+      }
+      else
+      {
+
+        if (I+2<Mask.size() && etoupperw(Mask[I+1])=='M' && etoupperw(Mask[I+2])=='M')
+          for (uint J=I;J<Mask.size() && etoupperw(Mask[J])=='M';J++)
+            Mask[J]='O';
+      }
     if (CurChar=='N')
     {
       uint Digits=GetDigits(ArcNumber);
       uint NCount=0;
-      while (toupperw(Mask[I+NCount])=='N')
+      while (etoupperw(Mask[I+NCount])=='N')
         NCount++;
 
       if (NCount<Digits)
@@ -17408,21 +18042,28 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
   if (StartWeekDay%7>=4)
     CurWeek++;
 
-  const size_t FieldSize=11;
-  char Field[10][FieldSize];
+  const size_t FieldSize=20;
+  wchar Field[12][FieldSize];
 
-  snprintf(Field[0],FieldSize,"%04u",rlt.Year);
-  snprintf(Field[1],FieldSize,"%02u",rlt.Month);
-  snprintf(Field[2],FieldSize,"%02u",rlt.Day);
-  snprintf(Field[3],FieldSize,"%02u",rlt.Hour);
-  snprintf(Field[4],FieldSize,"%02u",rlt.Minute);
-  snprintf(Field[5],FieldSize,"%02u",rlt.Second);
-  snprintf(Field[6],FieldSize,"%02u",(uint)CurWeek);
-  snprintf(Field[7],FieldSize,"%u",(uint)WeekDay+1);
-  snprintf(Field[8],FieldSize,"%03u",rlt.yDay+1);
-  snprintf(Field[9],FieldSize,"%05u",ArcNumber);
+  swprintf(Field[0],FieldSize,L"%04u",rlt.Year);
+  swprintf(Field[1],FieldSize,L"%02u",rlt.Month);
+  swprintf(Field[2],FieldSize,L"%02u",rlt.Day);
+  swprintf(Field[3],FieldSize,L"%02u",rlt.Hour);
+  swprintf(Field[4],FieldSize,L"%02u",rlt.Minute);
+  swprintf(Field[5],FieldSize,L"%02u",rlt.Second);
+  swprintf(Field[6],FieldSize,L"%02u",(uint)CurWeek);
+  swprintf(Field[7],FieldSize,L"%u",(uint)WeekDay+1);
+  swprintf(Field[8],FieldSize,L"%03u",rlt.yDay+1);
+  swprintf(Field[9],FieldSize,L"%05u",ArcNumber);
+  wcsncpyz(Field[10],uiGetWeekDayName(rlt.wDay),FieldSize);
+  wcsncpyz(Field[11],GetMonthName(rlt.Month-1),FieldSize);
 
-  const wchar *MaskChars=L"YMDHISWAEN";
+  int LField[sizeof(Field)/sizeof(Field[0])];
+  for (size_t I=0;I<ASIZE(LField);I++)
+    LField[I]=(int)wcslen(Field[I]);
+
+  const wchar *MaskChars=L"YMDHISWAENKO";
+  const wchar *MaskAlign=L"RRRRRRRRRRLL";
 
   int CField[sizeof(Field)/sizeof(Field[0])]{};
 
@@ -17436,9 +18077,14 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
     }
     if (QuoteMode)
       continue;
-    const wchar *ChPtr=wcschr(MaskChars,toupperw(Mask[I]));
-    if (ChPtr!=NULL)
-      CField[ChPtr-MaskChars]++;
+    const wchar *ChPtr=wcschr(MaskChars,etoupperw(Mask[I]));
+    if (ChPtr!=nullptr)
+    {
+      size_t FieldPos=ChPtr-MaskChars;
+
+      if (MaskAlign[FieldPos]=='R' && CField[FieldPos]<LField[FieldPos])
+        CField[FieldPos]++;
+    }
    }
 
   wchar DateText[MAX_GENERATE_MASK];
@@ -17451,7 +18097,7 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
       QuoteMode=(Mask[I]=='{');
       continue;
     }
-    const wchar *ChPtr=wcschr(MaskChars,toupperw(Mask[I]));
+    const wchar *ChPtr=wcschr(MaskChars,etoupperw(Mask[I]));
     if (ChPtr==NULL || QuoteMode)
     {
       DateText[J]=Mask[I];
@@ -17460,27 +18106,23 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
       if (DateText[J]==':')
         DateText[J]='_';
 #endif
+      DateText[++J]=0;
     }
     else
     {
       size_t FieldPos=ChPtr-MaskChars;
-      int CharPos=(int)strlen(Field[FieldPos])-CField[FieldPos]--;
 
-      if (FieldPos==1 && CField[FieldPos]==2 &&
-          toupperw(Mask[I+1])=='M' && toupperw(Mask[I+2])=='M')
+      if (MaskAlign[FieldPos]=='L')
       {
-        wcsncpyz(DateText+J,GetMonthName(rlt.Month-1),ASIZE(DateText)-J);
-        J=wcslen(DateText);
-        I+=2;
-        continue;
-      }
 
-      if (CharPos<0)
-        DateText[J]=Mask[I];
+        if (CField[FieldPos]<LField[FieldPos])
+          DateText[J++]=Field[FieldPos][CField[FieldPos]++];
+      }
       else
-        DateText[J]=Field[FieldPos][CharPos];
+        if (CField[FieldPos]>=0)
+          DateText[J++]=Field[FieldPos][LField[FieldPos]-CField[FieldPos]--];
+      DateText[J]=0;
     }
-    DateText[++J]=0;
   }
 
   if (Prefix)
@@ -17594,28 +18236,25 @@ void ConvertToPrecomposed(std::wstring &Name)
 void MakeNameCompatible(std::wstring &Name)
 {
 
-  for (int I=0;I<(int)Name.size();I++)
-    if (I+1==Name.size() || IsPathDiv(Name[I+1]))
-      while (I>=0 && (Name[I]=='.' || Name[I]==' '))
+  for (size_t I=0;I<Name.size();I++)
+    if ((Name[I]=='.' || Name[I]==' ') && (I+1==Name.size() || IsPathDiv(Name[I+1])))
+    {
+
+      bool Remove=true;
+      if (Name[I]=='.')
       {
-        if (I==0 && Name[I]==' ')
-        {
 
-          Name[I]='_';
-          break;
-        }
-        if (Name[I]=='.')
-        {
+        if (I==0 || IsPathDiv(Name[I-1]) || I==2 && IsDriveLetter(Name))
+          Remove=false;
 
-          if (I==0 || IsPathDiv(Name[I-1]) || I==2 && IsDriveLetter(Name))
-            break;
-          if (I>=1 && Name[I-1]=='.' && (I==1 || IsPathDiv(Name[I-2]) ||
-              I==3 && IsDriveLetter(Name)))
-            break;
-        }
-        Name.erase(I,1);
-        I--;
+        if (I>=1 && Name[I-1]=='.' && (I==1 || IsPathDiv(Name[I-2]) ||
+            I==3 && IsDriveLetter(Name)))
+          Remove=false;
       }
+
+      if (Remove)
+        Name[I]='_';
+    }
 
   for (size_t I=0;I<Name.size();I++)
     if (I==0 || I>0 && IsPathDiv(Name[I-1]))
@@ -17638,15 +18277,15 @@ void MakeNameCompatible(std::wstring &Name)
               break;
             }
             else
-              if (Devices[J][K]!=toupperw(s[K]))
+              if (Devices[J][K]!=etoupperw(s[K]))
                 break;
       if (MatchFound)
       {
         std::wstring OrigName=Name;
         Name.insert(I,1,'_');
 #ifndef SFX_MODULE
-        uiMsg(UIMSG_CORRECTINGNAME,nullptr);
-        uiMsg(UIERROR_RENAMING,nullptr,OrigName,Name);
+        uiMsg(UIMSG_CORRECTINGNAME,L"");
+        uiMsg(UIERROR_RENAMING,L"",OrigName,Name);
 #endif
       }
     }
@@ -17658,7 +18297,7 @@ std::wstring GetModuleFileStr()
 {
   HMODULE hModule=nullptr;
 
-  std::vector<wchar> Path(256);
+  std::vector<wchar> Path(MAX_PATH);
   while (Path.size()<=MAXPATHSIZE)
   {
     if (GetModuleFileName(hModule,Path.data(),(DWORD)Path.size())<Path.size())
@@ -17807,6 +18446,12 @@ bool QuickOpen::Read(void *Data,size_t Size,size_t &Result)
     if (UnsyncSeekPos)
       Arc->File::Seek(SeekPos,SEEK_SET);
     return false;
+  }
+
+  if (SeekPos+Size<SeekPos)
+  {
+    ErrHandler.ArcBrokenMsg(Arc->FileName);
+    ErrHandler.Exit(RARX_CRC);
   }
 
   if (SeekPos>=LastReadHeaderPos && SeekPos+Size<=LastReadHeaderPos+LastReadHeader.size())
@@ -18372,6 +19017,15 @@ void RawRead::Read(byte *SrcData,size_t Size)
   }
 }
 
+void RawRead::Compact()
+{
+  if (ReadPos<DataSize)
+    memmove(&Data[0],&Data[ReadPos],DataSize-ReadPos);
+  DataSize-=ReadPos;
+  ReadPos=0;
+  Data.resize(DataSize);
+}
+
 byte RawRead::Get1()
 {
   return ReadPos<DataSize ? Data[ReadPos++]:0;
@@ -18465,11 +19119,11 @@ uint RawRead::GetCRC50()
   return CRC32(0xffffffff,&Data[4],DataSize-4) ^ 0xffffffff;
 }
 
-uint64 RawGetV(const byte *Data,uint &ReadPos,uint DataSize,bool &Overflow)
+uint64 RawGetV(const byte *Data,uint &ReadPos,uint EndPos,bool &Overflow)
 {
   Overflow=false;
   uint64 Result=0;
-  for (uint Shift=0;ReadPos<DataSize;Shift+=7)
+  for (uint Shift=0;ReadPos<EndPos;Shift+=7)
   {
     byte CurByte=Data[ReadPos++];
     Result+=uint64(CurByte & 0x7f)<<Shift;
@@ -18496,6 +19150,7 @@ void ComprDataIO::Init()
   UnpackToMemory=false;
   UnpPackedSize=0;
   UnpPackedLeft=0;
+  UnpUnpackedSize=0;
   ShowProgress=true;
   TestMode=false;
   SkipUnpCRC=false;
@@ -18536,11 +19191,13 @@ int ComprDataIO::UnpRead(byte *Addr,size_t Count)
     Count &= ~CRYPT_BLOCK_MASK;
 #endif
 
-  int ReadSize=0,TotalRead=0;
+  int ReadSize,TotalRead=0;
   byte *ReadAddr;
   ReadAddr=Addr;
   while (Count > 0)
   {
+    ReadSize = 0;
+
     Archive *SrcArc=(Archive *)SrcFile;
 
     if (UnpackFromMemory)
@@ -18596,25 +19253,36 @@ int ComprDataIO::UnpRead(byte *Addr,size_t Count)
       break;
   }
   Archive *SrcArc=(Archive *)SrcFile;
-  if (SrcArc!=NULL)
-    ShowUnpRead(SrcArc->NextBlockPos-UnpPackedSize+CurUnpRead,TotalArcSize);
-  if (ReadSize!=-1)
+  if (SrcArc!=nullptr)
   {
-    ReadSize=TotalRead;
-#ifndef RAR_NOCRYPT
-    if (Decryption)
-      Decrypt->DecryptBlock(Addr,ReadSize);
-#endif
+    ShowUnpRead(SrcArc->NextBlockPos-UnpPackedSize+CurUnpRead,TotalArcSize);
+
+    CommandData *Cmd=SrcArc->GetCommandData();
+    CheckRuntime(Cmd->StartRuntime,Cmd->MaxRuntime,SrcArc->FileName);
   }
+
   Wait();
-  return ReadSize;
+
+  if (ReadSize==-1)
+    return -1;
+#ifndef RAR_NOCRYPT
+  if (Decryption)
+    Decrypt->DecryptBlock(Addr,TotalRead);
+#endif
+  return TotalRead;
 }
 
 void ComprDataIO::UnpWrite(byte *Addr,size_t Count)
 {
 
-#ifdef RARDLL
+  Count=(size_t)Min(uint64(UnpUnpackedSize-CurUnpWrite),Count);
+
   CommandData *Cmd=((Archive *)SrcFile)->GetCommandData();
+  CheckRuntime(Cmd->StartRuntime,Cmd->MaxRuntime,SrcFile->FileName);
+  if (!TestMode && !UnpackToMemory)
+    CheckDiskWrite(Cmd->CurDiskWrite+=Count,Cmd->MaxDiskWrite,SrcFile->FileName);
+
+#ifdef RARDLL
   if (Cmd->DllOpMode!=RAR_SKIP)
   {
     if (Cmd->Callback!=NULL &&
@@ -18817,7 +19485,7 @@ static bool IsNewStyleRev(const std::wstring &Name)
   return DigitGroup<2;
 }
 
-bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
+bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool FromExtract)
 {
   std::wstring ArcName=Name;
   bool NewStyle=false;
@@ -18860,6 +19528,9 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   std::wstring RecVolMask=ArcName;
   RecVolMask.replace(VolNumStart,std::wstring::npos,L"*.rev");
   size_t BaseNamePartLength=VolNumStart;
+
+  if (BaseNamePartLength==0)
+    return false;
 
   int64 RecFileSize=0;
 
@@ -18907,6 +19578,13 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
       CurFile.TOpen(CurName);
       CurFile.Seek(0,SEEK_END);
       int64 Length=CurFile.Tell();
+
+      if (Length<7)
+      {
+        uiMsg(UIERROR_NOTVOLUME,CurName);
+        continue;
+      }
+
       CurFile.Seek(Length-7,SEEK_SET);
       for (int I=0;I<3;I++)
         P[2-I]=CurFile.GetByte()+1;
@@ -18955,7 +19633,17 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
 
     int SrcPos=FileNumber+P[0]-1;
     if (SrcPos<0 || SrcPos>=ASIZE(SrcFile))
+    {
+      delete NewFile;
       continue;
+    }
+
+    if (SrcFile[SrcPos]!=nullptr)
+    {
+      delete NewFile;
+      continue;
+    }
+
     SrcFile[SrcPos]=NewFile;
 
     FoundRecVolumes++;
@@ -18963,7 +19651,7 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
     if (RecFileSize==0)
       RecFileSize=NewFile->FileLength();
   }
-  if (!Silent || FoundRecVolumes!=0)
+  if (!FromExtract || FoundRecVolumes!=0)
     uiMsg(UIMSG_RECVOLFOUND,FoundRecVolumes);
   if (FoundRecVolumes==0)
     return false;
@@ -19023,6 +19711,8 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
         uiMsg(UIERROR_RECVOLFOUND,FoundRecVolumes);
         uiMsg(UIERROR_RECONSTRUCTING);
         ErrHandler.CreateErrorMsg(ArcName);
+
+        delete NewFile;
         return false;
       }
 
@@ -19183,7 +19873,7 @@ bool RecVolumes3::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
 #if !defined(SILENT)
   if (!Cmd->DisablePercentage)
     mprintf(L"\b\b\b\b100%%");
-  if (!Silent && !Cmd->DisableDone)
+  if (!FromExtract && !Cmd->DisableDone)
     mprintf(St(MDone));
 #endif
   return true;
@@ -19235,7 +19925,7 @@ void RecVolumes3::Test(CommandData *Cmd,const std::wstring &Name)
     CalcFileSum(&CurFile,&CalcCRC,NULL,1,Length-4,Cmd->DisablePercentage ? 0 : CALCFSUM_SHOWPROGRESS);
     if (FileCRC==CalcCRC)
     {
-      mprintf(L"%s%s ",L"\b\b\b\b\b ",St(MOk));
+      mprintf(L"\b\b\b\b\b %s ",St(MOk));
     }
     else
     {
@@ -19253,8 +19943,8 @@ static const uint MaxVolumes=65535;
 
 RecVolumes5::RecVolumes5(CommandData *Cmd,bool TestOnly)
 {
-  RealBuf=NULL;
-  RealReadBuffer=NULL;
+  RealBuf=nullptr;
+  RealReadBuffer=nullptr;
 
   DataCount=0;
   RecCount=0;
@@ -19271,13 +19961,13 @@ RecVolumes5::RecVolumes5(CommandData *Cmd,bool TestOnly)
   for (uint I=0;I<MaxUserThreads;I++)
   {
     ThreadData[I].RecRSPtr=this;
-    ThreadData[I].RS=NULL;
+    ThreadData[I].RS=nullptr;
   }
 
   if (TestOnly)
   {
 #ifdef RAR_SMP
-    RecThreadPool=NULL;
+    RecThreadPool=nullptr;
 #endif
   }
   else
@@ -19285,8 +19975,8 @@ RecVolumes5::RecVolumes5(CommandData *Cmd,bool TestOnly)
 #ifdef RAR_SMP
     RecThreadPool=new ThreadPool(MaxUserThreads);
 #endif
-    RealBuf=new byte[TotalBufferSize+SSE_ALIGNMENT];
-    Buf=(byte *)ALIGN_VALUE(RealBuf,SSE_ALIGNMENT);
+    RealBuf=new byte[TotalBufferSize+RS16_ALIGNMENT];
+    Buf=(byte *)ALIGN_VALUE(RealBuf,RS16_ALIGNMENT);
   }
 }
 
@@ -19299,6 +19989,7 @@ RecVolumes5::~RecVolumes5()
   for (uint I=0;I<MaxUserThreads;I++)
     delete ThreadData[I].RS;
   delete[] ThreadData;
+  delete[] SharedMX;
 #ifdef RAR_SMP
   delete RecThreadPool;
 #endif
@@ -19312,7 +20003,7 @@ THREAD_PROC(RecThreadRS)
 }
 #endif
 
-void RecVolumes5::ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint MaxRead,bool Encode)
+bool RecVolumes5::ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint MaxRead,bool Encode)
 {
 
   uint ThreadNumber=MaxUserThreads;
@@ -19323,20 +20014,24 @@ void RecVolumes5::ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint 
   if (ThreadNumber<1)
     ThreadNumber=1;
   uint ThreadDataSize=MaxRead/ThreadNumber;
-  ThreadDataSize+=(ThreadDataSize&1);
-#ifdef USE_SSE
-  ThreadDataSize=ALIGN_VALUE(ThreadDataSize,SSE_ALIGNMENT);
-#endif
+
+  ThreadDataSize=ALIGN_VALUE(ThreadDataSize,RS16_ALIGNMENT);
+
   if (ThreadDataSize<MinThreadBlock)
     ThreadDataSize=MinThreadBlock;
 
   for (size_t I=0,CurPos=0;I<ThreadNumber && CurPos<MaxRead;I++)
   {
     RecRSThreadData *td=ThreadData+I;
-    if (td->RS==NULL)
+    if (td->RS==nullptr)
     {
       td->RS=new RSCoder16;
-      td->RS->Init(DataCount,RecCount,Encode ? NULL:ValidFlags);
+      td->RS->SetSharedMX(&SharedMX);
+#ifdef RAR_SMP
+      td->RS->SetThreadPool(RecThreadPool,MaxUserThreads);
+#endif
+      if (!td->RS->Init(DataCount,RecCount,Encode ? nullptr:ValidFlags))
+        return false;
     }
     td->DataNum=DataNum;
     td->Data=Data;
@@ -19361,8 +20056,9 @@ void RecVolumes5::ProcessRS(CommandData *Cmd,uint DataNum,const byte *Data,uint 
 #endif
   }
 #ifdef RAR_SMP
-    RecThreadPool->WaitDone();
+  RecThreadPool->WaitDone();
 #endif
+  return true;
 }
 
 void RecVolumes5::ProcessAreaRS(RecRSThreadData *td)
@@ -19372,7 +20068,7 @@ void RecVolumes5::ProcessAreaRS(RecRSThreadData *td)
     td->RS->UpdateECC(td->DataNum, I, td->Data+td->StartPos, Buf+I*RecBufferSize+td->StartPos, td->Size);
 }
 
-bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
+bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool FromExtract)
 {
   std::wstring ArcName=Name;
 
@@ -19386,7 +20082,7 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   std::wstring FirstVolName;
   std::wstring LongestRevName;
 
-  int64 RecFileSize=0;
+  uint64 RecFileSize=0,FirstVolSize=0;
 
   FindFile VolFind;
   VolFind.SetMask(ArcName);
@@ -19398,9 +20094,10 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
 
     Archive *Vol=new Archive(Cmd);
     int ItemPos=-1;
+    bool RevFile=CmpExt(fd.Name,L"rev");
     if (!fd.IsDir && Vol->WOpen(fd.Name))
     {
-      if (CmpExt(fd.Name,L"rev"))
+      if (RevFile)
       {
         uint RecNum=ReadHeader(Vol,FoundRecVolumes==0);
         if (RecNum!=0)
@@ -19409,7 +20106,6 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
             RecFileSize=Vol->FileLength();
 
           ItemPos=RecNum;
-          FoundRecVolumes++;
 
           if (fd.Name.size()>LongestRevName.size())
             LongestRevName=fd.Name;
@@ -19434,6 +20130,9 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
             VolNum+=(fd.Name[NumPos]-'0')*K;
           if (VolNum==0 || VolNum>MaxVolumes)
             continue;
+          if (FirstVolSize==0)
+            FirstVolSize=Vol->FileLength();
+
           size_t CurSize=RecItems.size();
           if (VolNum>CurSize)
           {
@@ -19446,20 +20145,29 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
             VolNameToFirstName(fd.Name,FirstVolName,true);
         }
     }
-    if (ItemPos==-1)
+
+    if (ItemPos==-1 || (size_t)ItemPos>=RecItems.size())
       delete Vol;
     else
-      if ((uint)ItemPos<RecItems.size())
+    {
+
+      RecVolItem *Item=&RecItems[ItemPos];
+
+      if (Item->f!=nullptr)
       {
 
-        RecVolItem *Item=&RecItems[ItemPos];
-        Item->f=Vol;
-        Item->New=false;
-        Item->Name=fd.Name;
+        delete Vol;
+        continue;
       }
+      if (RevFile)
+        FoundRecVolumes++;
+      Item->f=Vol;
+      Item->New=false;
+      Item->Name=fd.Name;
+    }
   }
 
-  if (!Silent || FoundRecVolumes!=0)
+  if (!FromExtract || FoundRecVolumes!=0)
     uiMsg(UIMSG_RECVOLFOUND,FoundRecVolumes);
   if (FoundRecVolumes==0)
     return false;
@@ -19476,7 +20184,7 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   for (uint I=0;I<TotalCount;I++)
   {
     RecVolItem *Item=&RecItems[I];
-    if (Item->f!=NULL)
+    if (Item->f!=nullptr)
     {
       uiMsg(UIMSG_STRING,Item->Name);
 
@@ -19490,12 +20198,12 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
         if (I>=DataCount)
         {
           Item->f->Close();
-          Item->f=NULL;
+          Item->f=nullptr;
           FoundRecVolumes--;
         }
       }
     }
-    if (I<DataCount && (Item->f==NULL || !Item->Valid))
+    if (I<DataCount && (Item->f==nullptr || !Item->Valid))
       MissingVolumes++;
   }
 
@@ -19510,6 +20218,13 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   if (MissingVolumes>FoundRecVolumes)
   {
     uiMsg(UIERROR_RECVOLFOUND,FoundRecVolumes);
+    uiMsg(UIERROR_RECVOLCANNOTFIX);
+    return false;
+  }
+
+  if (FromExtract && (DataCount>4096 || MissingVolumes>1024))
+  {
+    uiMsg(UIERROR_RECVOLEXTRLIMIT,ArcName);
     uiMsg(UIERROR_RECVOLCANNOTFIX);
     return false;
   }
@@ -19536,7 +20251,8 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
       Item->f=NULL;
     }
 
-    if ((Item->New=(Item->f==NULL))==true)
+    Item->New=(Item->f==nullptr);
+    if (Item->New)
     {
       Item->Name=FirstVolName;
       uiMsg(UIMSG_CREATING,Item->Name);
@@ -19549,7 +20265,7 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
           ErrHandler.CreateErrorMsg(Item->Name);
         ErrHandler.Exit(UserReject ? RARX_USERBREAK:RARX_CREATE);
       }
-      NewVol->Prealloc(Item->FileSize);
+      NewVol->Prealloc(Min(Item->FileSize,FirstVolSize));
       Item->f=NewVol;
     }
     NextVolumeName(FirstVolName,false);
@@ -19564,28 +20280,22 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   ValidFlags=new bool[TotalCount];
   for (uint I=0;I<TotalCount;I++)
   {
-    ValidFlags[I]=RecItems[I].f!=NULL && !RecItems[I].New;
+    ValidFlags[I]=RecItems[I].f!=nullptr && !RecItems[I].New;
     if (I<DataCount && !ValidFlags[I])
       MissingVolumes++;
   }
 
-  RecBufferSize=TotalBufferSize/MissingVolumes;
-  if ((RecBufferSize&1)==1)
-    RecBufferSize--;
-#ifdef USE_SSE
-  RecBufferSize&=~(SSE_ALIGNMENT-1);
-#endif
-
-  RSCoder16 RS;
-  if (!RS.Init(DataCount,RecCount,ValidFlags))
-  {
-    uiMsg(UIERROR_OPFAILED);
-    delete[] ValidFlags;
+  if (MissingVolumes>FoundRecVolumes)
     return false;
-  }
 
-  RealReadBuffer=new byte[RecBufferSize+SSE_ALIGNMENT];
-  byte *ReadBuf=(byte *)ALIGN_VALUE(RealReadBuffer,SSE_ALIGNMENT);
+  RecBufferSize=TotalBufferSize/MissingVolumes;
+  RecBufferSize&=~(RS16_ALIGNMENT-1);
+
+  delete[] SharedMX;
+  SharedMX = nullptr;
+
+  RealReadBuffer=new byte[RecBufferSize+RS16_ALIGNMENT];
+  byte *ReadBuf=(byte *)ALIGN_VALUE(RealReadBuffer,RS16_ALIGNMENT);
 
   while (true)
   {
@@ -19597,8 +20307,16 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
       uint VolNum=I;
       if (!ValidFlags[I])
       {
-        while (!ValidFlags[J])
+
+        while (J<TotalCount && !ValidFlags[J])
           J++;
+        if (J==TotalCount)
+        {
+
+          uiMsg(UIERROR_RECVOLCANNOTFIX);
+          return false;
+        }
+
         VolNum=J++;
       }
       RecVolItem *Item=&RecItems[VolNum];
@@ -19613,7 +20331,13 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
         MaxRead=ReadSize;
 
       uint DataToProcess=(uint)Min(RecBufferSize,MaxVolSize-ProcessedSize);
-      ProcessRS(Cmd,I,B,DataToProcess,false);
+      if (!ProcessRS(Cmd,I,B,DataToProcess,false))
+      {
+
+        uiMsg(UIERROR_OPFAILED);
+        delete[] ValidFlags;
+        return false;
+      }
     }
     if (MaxRead==0)
       break;
@@ -19644,7 +20368,7 @@ bool RecVolumes5::Restore(CommandData *Cmd,const std::wstring &Name,bool Silent)
 #if !defined(SILENT)
   if (!Cmd->DisablePercentage)
     mprintf(L"\b\b\b\b100%%");
-  if (!Silent && !Cmd->DisableDone)
+  if (!FromExtract && !Cmd->DisableDone)
     mprintf(St(MDone));
 #endif
   return true;
@@ -19673,11 +20397,19 @@ uint RecVolumes5::ReadHeader(File *RecFile,bool FirstRev)
 
   if (Raw.Get1()!=1)
     return 0;
-  DataCount=Raw.Get2();
-  RecCount=Raw.Get2();
+
+  uint CurDataCount=Raw.Get2();
+  uint CurRecCount=Raw.Get2();
+  if (!FirstRev && (CurDataCount!=DataCount || CurRecCount!=RecCount))
+    return 0;
+
+  DataCount=CurDataCount;
+  RecCount=CurRecCount;
   TotalCount=DataCount+RecCount;
+
   uint RecNum=Raw.Get2();
-  if (RecNum>=TotalCount || TotalCount>MaxVolumes)
+
+  if (RecNum<DataCount || RecNum>=TotalCount || TotalCount>MaxVolumes)
     return 0;
   uint RevCRC=Raw.Get4();
 
@@ -19729,7 +20461,7 @@ void RecVolumes5::Test(CommandData *Cmd,const std::wstring &Name)
 
     if (Valid)
     {
-      mprintf(L"%s%s ",L"\b\b\b\b\b ",St(MOk));
+      mprintf(L"\b\b\b\b\b %s ",St(MOk));
     }
     else
     {
@@ -19741,12 +20473,12 @@ void RecVolumes5::Test(CommandData *Cmd,const std::wstring &Name)
   }
 }
 
-bool RecVolumesRestore(CommandData *Cmd,const std::wstring &Name,bool Silent)
+bool RecVolumesRestore(CommandData *Cmd,const std::wstring &Name,bool FromExtract)
 {
   Archive Arc(Cmd);
   if (!Arc.Open(Name))
   {
-    if (!Silent)
+    if (!FromExtract)
       ErrHandler.OpenErrorMsg(Name);
     return false;
   }
@@ -19766,12 +20498,12 @@ bool RecVolumesRestore(CommandData *Cmd,const std::wstring &Name,bool Silent)
   if (Fmt==RARFMT15)
   {
     RecVolumes3 RecVol(Cmd,false);
-    return RecVol.Restore(Cmd,Name,Silent);
+    return RecVol.Restore(Cmd,Name,FromExtract);
   }
   else
   {
     RecVolumes5 RecVol(Cmd,false);
-    return RecVol.Restore(Cmd,Name,Silent);
+    return RecVol.Restore(Cmd,Name,FromExtract);
   }
 }
 
@@ -19908,8 +20640,12 @@ inline void Copy128(byte *dest,const byte *src)
 
 Rijndael::Rijndael()
 {
-  if (S5[0]==0)
+  static bool TablesInitialized=false;
+  if (!TablesInitialized)
+  {
     GenerateTables();
+    TablesInitialized=true;
+  }
   m_uRounds = 0;
   CBCMode = true;
 #ifdef USE_SSE
@@ -19918,6 +20654,12 @@ Rijndael::Rijndael()
 #ifdef USE_NEON_AES
   AES_Neon=false;
 #endif
+}
+
+Rijndael::~Rijndael()
+{
+  cleandata(m_initVector,sizeof(m_initVector));
+  cleandata(m_expandedKey,sizeof(m_expandedKey));
 }
 
 void Rijndael::Init(bool Encrypt,const byte *key,uint keyLen,const byte * initVector)
@@ -19940,7 +20682,9 @@ void Rijndael::Init(bool Encrypt,const byte *key,uint keyLen,const byte * initVe
 #endif
 
 #elif defined(USE_NEON_AES)
-  #ifdef _APPLE
+  #ifdef _WIN_ARM64
+    AES_Neon=IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE)!=0;
+  #elif defined(_APPLE)
 
     uint Value=0;
     size_t Size=sizeof(Value);
@@ -20103,7 +20847,7 @@ void Rijndael::blockEncryptNeon(const byte *input,size_t numBlocks,byte *outBuff
       vst1q_u8(block, vld1q_u8(input));
 
     uint8x16_t data = vld1q_u8(block);
-    for (uint i = 0; i < m_uRounds-1; i++)
+    for (int i = 0; i < m_uRounds-1; i++)
     {
       data = vaeseq_u8(data, vld1q_u8((byte *)m_expandedKey[i]));
       data = vaesmcq_u8(data);
@@ -20439,6 +21183,7 @@ void RSCoder::Init(int ParSize)
 
 void RSCoder::gfInit()
 {
+  gfLog[0]=0;
   for (int I=0,J=1;I<MAXPAR;I++)
   {
     gfLog[J]=I;
@@ -20576,8 +21321,6 @@ RSCoder16::RSCoder16()
   ND=NR=NE=0;
   ValidFlags=NULL;
   MX=NULL;
-  DataLog=NULL;
-  DataLogSize=0;
 
   gfInit();
 }
@@ -20586,8 +21329,8 @@ RSCoder16::~RSCoder16()
 {
   delete[] gfExp;
   delete[] gfLog;
-  delete[] DataLog;
-  delete[] MX;
+  if (SharedMX==nullptr)
+    delete[] MX;
   delete[] ValidFlags;
 }
 
@@ -20632,7 +21375,7 @@ bool RSCoder16::Init(uint DataCount, uint RecCount, bool *ValidityFlags)
   NR = RecCount;
   NE = 0;
 
-  Decoding=ValidityFlags!=NULL;
+  Decoding=ValidityFlags!=nullptr;
   if (Decoding)
   {
     delete[] ValidFlags;
@@ -20654,17 +21397,24 @@ bool RSCoder16::Init(uint DataCount, uint RecCount, bool *ValidityFlags)
   if (ND + NR > gfSize ||  ND == 0 || NR == 0)
     return false;
 
-  delete[] MX;
-  if (Decoding)
-  {
-    MX=new uint[NE * ND];
-    MakeDecoderMatrix();
-    InvertDecoderMatrix();
-  }
+  if (SharedMX!=nullptr && *SharedMX!=nullptr)
+    MX=*SharedMX;
   else
   {
-    MX=new uint[NR * ND];
-    MakeEncoderMatrix();
+    delete[] MX;
+    if (Decoding)
+    {
+      MX=new uint[NE * ND];
+      MakeDecoderMatrix();
+      InvertDecoderMatrix();
+    }
+    else
+    {
+      MX=new uint[NR * ND];
+      MakeEncoderMatrix();
+    }
+    if (SharedMX!=nullptr)
+      *SharedMX=MX;
   }
   return true;
 }
@@ -20692,6 +21442,31 @@ void RSCoder16::MakeDecoderMatrix()
     }
 }
 
+#ifdef RAR_SMP
+THREAD_PROC(InvertThread)
+{
+  RSCoder16::InvertThreadData *td=(RSCoder16::InvertThreadData *)Data;
+  td->Coder->InvertArea(td);
+}
+
+void RSCoder16::InvertArea(InvertThreadData *td)
+{
+  for (uint I = td->Start; I < td->End; I++)
+    if (I != td->Kr)
+    {
+
+      uint *MXi = MX + I * ND;
+      uint *MIi = td->MI + I * ND;
+      uint Mik = MXi[td->Kf];
+      for (uint J = 0; J < ND; J++)
+      {
+        MXi[J] ^= gfMul(td->MXk[J] , Mik);
+        MIi[J] ^= gfMul(td->MIk[J] , Mik);
+      }
+    }
+}
+#endif
+
 void RSCoder16::InvertDecoderMatrix()
 {
   uint *MI=new uint[NE * ND];
@@ -20705,6 +21480,10 @@ void RSCoder16::InvertDecoderMatrix()
 
   for (uint Kr = 0, Kf = 0; Kf < ND; Kr++, Kf++)
   {
+
+    if (NE * ND > 1024 * 1024)
+      Wait();
+
     while (ValidFlags[Kf] && Kf < ND)
     {
 
@@ -20727,19 +21506,50 @@ void RSCoder16::InvertDecoderMatrix()
       MIk[I] = gfMul( MIk[I], PInv );
     }
 
-    for (uint I = 0; I < NE; I++)
-      if (I != Kr)
-      {
+    bool SMP=false;
+#ifdef RAR_SMP
+    if (RSThreadPool!=nullptr && MaxThreads>1 && NE>1024)
+    {
+      uint Threads=Min(MaxThreads,NE);
+      InvertThreadData *ThreadData=new InvertThreadData[Threads];
 
-        uint *MXi = MX + I * ND;
-        uint *MIi = MI + I * ND;
-        uint Mik = MXi[Kf];
-        for (uint J = 0; J < ND; J++)
-        {
-          MXi[J] ^= gfMul(MXk[J] , Mik);
-          MIi[J] ^= gfMul(MIk[J] , Mik);
-        }
+      uint Step=NE/Threads;
+      if (Step*Threads!=NE)
+        Step++;
+      for (uint Start=0,ThreadNum=0;Start<NE;Start+=Step,ThreadNum++)
+      {
+        InvertThreadData *td=ThreadData+ThreadNum;
+        td->Coder=this;
+        td->Start=Start;
+        td->End=Min(Start+Step,NE);
+        td->Kr=Kr;
+        td->Kf=Kf;
+        td->MI=MI;
+        td->MXk=MXk;
+        td->MIk=MIk;
+        RSThreadPool->AddTask(InvertThread,(void*)td);
       }
+      RSThreadPool->WaitDone();
+      delete[] ThreadData;
+
+      SMP=true;
+    }
+#endif
+
+    if (!SMP)
+      for (uint I = 0; I < NE; I++)
+        if (I != Kr)
+        {
+
+          uint *MXi = MX + I * ND;
+          uint *MIi = MI + I * ND;
+          uint Mik = MXi[Kf];
+          for (uint J = 0; J < ND; J++)
+          {
+            MXi[J] ^= gfMul(MXk[J] , Mik);
+            MIi[J] ^= gfMul(MIk[J] , Mik);
+          }
+        }
   }
 
   for (uint I = 0; I < NE * ND; I++)
@@ -20786,6 +21596,7 @@ void RSCoder16::Process(const uint *Data, uint *Out)
 
 void RSCoder16::UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte *ECC, size_t BlockSize)
 {
+
   if (DataNum==0)
     memset(ECC, 0, BlockSize);
 
@@ -20802,38 +21613,52 @@ void RSCoder16::UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte *ECC
     return;
 #endif
 
-  if (ECCNum==0)
-  {
-    if (DataLogSize!=BlockSize)
-    {
-      delete[] DataLog;
-      DataLog=new uint[BlockSize];
-      DataLogSize=BlockSize;
+#ifdef USE_NEON
+  if (DirectAccess && NEON_UpdateECC(DataNum, ECCNum, Data, ECC, BlockSize))
+    return;
+#endif
 
-    }
-    if (DirectAccess)
-      for (size_t I=0; I<BlockSize; I+=2)
-        DataLog[I] = gfLog[ *(ushort*)(Data+I) ];
-    else
-      for (size_t I=0; I<BlockSize; I+=2)
-      {
-        uint D=Data[I]+Data[I+1]*256;
-        DataLog[I] = gfLog[ D ];
-      }
-  }
+  uint M = MX[ECCNum * ND + DataNum];
 
-  uint ML = gfLog[ MX[ECCNum * ND + DataNum] ];
-
+  size_t Pos = 0;
+#if defined(LITTLE_ENDIAN) && defined(ALLOW_MISALIGNED)
   if (DirectAccess)
-    for (size_t I=0; I<BlockSize; I+=2)
-      *(ushort*)(ECC+I) ^= gfExp[ ML + DataLog[I] ];
-  else
-    for (size_t I=0; I<BlockSize; I+=2)
+  {
+
+    uint L = gfLog[M];
+
+    MultTab.resize(0x10000);
+    for (uint I=0;I<MultTab.size();I++)
+      MultTab[I] = gfExp[L+gfLog[I]];
+
+    for (; Pos + 6 < BlockSize; Pos += 8)
     {
-      uint R=gfExp[ ML + DataLog[I] ];
-      ECC[I]^=byte(R);
-      ECC[I+1]^=byte(R/256);
+      uint64 D=*(const uint64 *)(Data + Pos);
+
+      uint64 R = MultTab[uint16_t(D)];
+      R |= uint64(MultTab[uint16_t(D>>16)])<<16;
+      R |= uint64(MultTab[uint16_t(D>>32)])<<32;
+      R |= uint64(MultTab[uint16_t(D>>48)])<<48;
+
+      *(uint64 *)(ECC + Pos) ^= R;
     }
+
+    for (; Pos < BlockSize; Pos += 2)
+    {
+      ushort S = *(ushort *)(Data + Pos);
+      *(ushort *)(ECC + Pos) ^= MultTab[S];
+    }
+    return;
+  }
+#endif
+
+  for (; Pos<BlockSize; Pos+=2)
+  {
+    ushort S = RawGet2(Data+Pos);
+    ushort E = RawGet2(ECC+Pos);
+    ushort R = E ^ gfMul( M, S );
+    RawPut2(R, ECC+Pos);
+  }
 }
 
 #ifdef USE_SSE
@@ -20918,6 +21743,119 @@ bool RSCoder16::SSE_UpdateECC(uint DataNum, uint ECCNum, const byte *Data, byte 
 
   for (; Pos<BlockSize; Pos+=2)
     *(ushort*)(ECC+Pos) ^= gfMul( M, *(ushort*)(Data+Pos) );
+
+  return true;
+}
+#endif
+
+#ifdef USE_NEON
+
+bool RSCoder16::NEON_UpdateECC(uint DataNum, uint ECCNum,
+                               const byte *Data, byte *ECC, size_t BlockSize)
+{
+
+  if (((size_t)Data & (NEON_ALIGNMENT - 1)) != 0 || ((size_t)ECC & (NEON_ALIGNMENT - 1)) != 0)
+    return false;
+
+  uint M = MX[ECCNum * ND + DataNum];
+
+  alignas(16) uint8_t T0L[16], T1L[16], T2L[16], T3L[16];
+  alignas(16) uint8_t T0H[16], T1H[16], T2H[16], T3H[16];
+
+  for (uint I = 0; I < 16; I++)
+  {
+    uint P;
+
+    P = gfMul(I, M);
+    T0L[I] = (uint8_t)P;
+    T0H[I] = (uint8_t)(P >> 8);
+
+    P = gfMul(I << 4, M);
+    T1L[I] = (uint8_t)P;
+    T1H[I] = (uint8_t)(P >> 8);
+
+    P = gfMul(I << 8, M);
+    T2L[I] = (uint8_t)P;
+    T2H[I] = (uint8_t)(P >> 8);
+
+    P = gfMul(I << 12, M);
+    T3L[I] = (uint8_t)P;
+    T3H[I] = (uint8_t)(P >> 8);
+  }
+
+  uint8x16_t t0L = vld1q_u8(T0L);
+  uint8x16_t t1L = vld1q_u8(T1L);
+  uint8x16_t t2L = vld1q_u8(T2L);
+  uint8x16_t t3L = vld1q_u8(T3L);
+
+  uint8x16_t t0H = vld1q_u8(T0H);
+  uint8x16_t t1H = vld1q_u8(T1H);
+  uint8x16_t t2H = vld1q_u8(T2H);
+  uint8x16_t t3H = vld1q_u8(T3H);
+
+  const uint8x16_t Low4Mask  = vdupq_n_u8(0x0f);
+
+  size_t Pos = 0;
+
+  const size_t NEON_CHUNK = 32;
+
+  for (; Pos + NEON_CHUNK <= BlockSize; Pos += NEON_CHUNK)
+  {
+
+    const uint16_t *Src = (const uint16_t *)(Data + Pos);
+
+    uint16x8_t D0 = vld1q_u16(Src);
+    uint16x8_t D1 = vld1q_u16(Src + 8);
+
+    uint8x8_t HighBytes0 = vshrn_n_u16(D0, 8);
+    uint8x8_t HighBytes1 = vshrn_n_u16(D1, 8);
+
+    uint8x8_t LowBytes0 = vmovn_u16(D0);
+    uint8x8_t LowBytes1 = vmovn_u16(D1);
+
+    uint8x16_t HighBytes = vcombine_u8(HighBytes0, HighBytes1);
+    uint8x16_t LowBytes  = vcombine_u8(LowBytes0, LowBytes1);
+
+    uint8x16_t LowBytesLow4  = vandq_u8(LowBytes, Low4Mask);
+
+    uint8x16_t LowBytesHigh4 = vshrq_n_u8(LowBytes, 4);
+
+    uint8x16_t HighBytesLow4  = vandq_u8(HighBytes, Low4Mask);
+
+    uint8x16_t HighBytesHigh4 = vshrq_n_u8(HighBytes, 4);
+
+    uint8x16_t LowBytesMultSum  = vqtbl1q_u8(t0L, LowBytesLow4);
+    uint8x16_t HighBytesMultSum = vqtbl1q_u8(t0H, LowBytesLow4);
+
+    LowBytesMultSum  = veorq_u8(LowBytesMultSum,  vqtbl1q_u8(t1L, LowBytesHigh4));
+    HighBytesMultSum = veorq_u8(HighBytesMultSum, vqtbl1q_u8(t1H, LowBytesHigh4));
+
+    LowBytesMultSum  = veorq_u8(LowBytesMultSum,  vqtbl1q_u8(t2L, HighBytesLow4));
+    HighBytesMultSum = veorq_u8(HighBytesMultSum, vqtbl1q_u8(t2H, HighBytesLow4));
+
+    LowBytesMultSum  = veorq_u8(LowBytesMultSum,  vqtbl1q_u8(t3L, HighBytesHigh4));
+    HighBytesMultSum = veorq_u8(HighBytesMultSum, vqtbl1q_u8(t3H, HighBytesHigh4));
+
+    uint8x16x2_t ProductBytes = vzipq_u8(LowBytesMultSum, HighBytesMultSum);
+
+    uint16x8_t Mult0 = vreinterpretq_u16_u8(ProductBytes.val[0]);
+
+    uint16x8_t Mult1 = vreinterpretq_u16_u8(ProductBytes.val[1]);
+
+    uint16_t *Dst = (uint16_t *)(ECC + Pos);
+
+    uint16x8_t E0 = vld1q_u16(Dst);
+    uint16x8_t E1 = vld1q_u16(Dst + 8);
+
+    E0 = veorq_u16(E0, Mult0);
+    E1 = veorq_u16(E1, Mult1);
+
+    vst1q_u16(Dst, E0);
+    vst1q_u16(Dst + 8, E1);
+  }
+
+  for (; Pos < BlockSize; Pos += 2)
+    *(ushort *)(ECC + Pos) ^= gfMul(M, *(const ushort *)(Data + Pos));
 
   return true;
 }
@@ -21047,7 +21985,7 @@ bool ScanTree::GetFilteredMask()
   uint SlashPos=0;
   uint StartPos=0;
 #ifdef _WIN_ALL
-  if (CurMask.rfind(L"\\\\?\\",0)==0)
+  if (starts_with(CurMask,L"\\\\?\\"))
     StartPos=4;
 #endif
   for (uint I=StartPos;I<CurMask.size();I++)
@@ -21325,6 +22263,9 @@ void ScanTree::ScanError(bool &Error)
     std::wstring FullName;
 
     ConvertNameToFull(CurMask,FullName);
+
+    RemoveNameFromPath(FullName);
+
     uiMsg(UIERROR_DIRSCAN,FullName);
     ErrHandler.SysErrMsg();
   }
@@ -21479,7 +22420,17 @@ void SecHideData(void *Data,size_t DataSize,bool Encode,bool CrossProcess)
 
   if (GlobalCryptLoader.pCryptProtectMemory==NULL)
     GlobalCryptLoader.Load();
+
   size_t Aligned=DataSize-DataSize%CRYPTPROTECTMEMORY_BLOCK_SIZE;
+
+  if (Aligned<DataSize)
+  {
+
+    uint Key=GetCurrentProcessId();
+    for (size_t I=Aligned;I<DataSize;I++)
+      *((byte *)Data+I)^=Key+I+75;
+  }
+
   DWORD Flags=CrossProcess ? CRYPTPROTECTMEMORY_CROSS_PROCESS : CRYPTPROTECTMEMORY_SAME_PROCESS;
   if (Encode)
   {
@@ -21856,9 +22807,20 @@ int ToPercent(int64 N1,int64 N2)
 
 int ToPercentUnlim(int64 N1,int64 N2)
 {
-  if (N2==0)
+  if (N1 <= 0 || N2 <= 0)
     return 0;
-  return (int)(N1*100/N2);
+
+  int64_t v;
+
+  if (N1 <= INT64_MAX / 100)
+    v = N1 * 100 / N2;
+  else
+  {
+    int64_t d = (N2 > 100) ? (N2 / 100) : 1;
+    v = N1 / d;
+  }
+
+  return v > INT_MAX ? INT_MAX : (int)v;
 }
 
 const char *NullToEmpty(const char *Str)
@@ -21891,6 +22853,24 @@ void OemToExt(const std::string &Src,std::string &Dest)
 
 void ArcCharToWide(const char *Src,std::wstring &Dest,ACTW_ENCODING Encoding)
 {
+
+  bool IsLowAscii=true;
+  size_t SrcSize=0;
+
+  for (const unsigned char *S=(const unsigned char *)Src;*S!=0;S++,SrcSize++)
+    if (*S>127)
+    {
+      IsLowAscii=false;
+      break;
+    }
+  if (IsLowAscii)
+  {
+    Dest.resize(SrcSize);
+    for (size_t I=0;Src[I]!=0;I++)
+      Dest[I]=Src[I];
+    return;
+  }
+
 #if defined(_WIN_ALL)
   if (Encoding==ACTW_UTF8)
     UtfToWide(Src,Dest);
@@ -22243,7 +23223,7 @@ void PrintfPrepareFmt(const wchar *Org,std::wstring &Cvt)
     {
       size_t SPos=Src+1;
 
-      while (IsDigit(Org[SPos]) || Org[SPos]=='-')
+      while (IsDigit(Org[SPos]) || Org[SPos]=='-' || Org[SPos]=='.')
         SPos++;
       if (Org[SPos]=='s')
       {
@@ -22319,17 +23299,20 @@ void TruncateAtZero(std::wstring &Str)
     Str.erase(Pos);
 }
 
-void ReplaceEsc(std::wstring &Str)
+void ReplaceUnsafeChars(std::wstring &Str)
 {
-  std::wstring::size_type Pos=0;
-  while (true)
+  for (size_t I=0;I<Str.size();I++)
   {
-    Pos=Str.find(L'\033',Pos);
-    if (Pos==std::wstring::npos)
-      break;
-    Str[Pos]=L'\'';
-    Str.insert(Pos+1,L"\\033'");
-    Pos+=6;
+    wchar C=Str[I];
+    if (C==0x08 || C==0x0d && Str[I+1]!=0x0a || C==0x1a || C==0x1b || C==0x7f ||
+        C>=0x80 && C<=0x9f || C>=0x202a && C<=0x202e)
+    {
+
+      wchar Replace[20];
+      swprintf(Replace,ASIZE(Replace),L"\\x%02x",C);
+      Str.replace(I,1,Replace);
+      I+=wcslen(Replace)-1;
+    }
   }
 }
 
@@ -22545,6 +23528,38 @@ void SetPriority(int Priority)
 #endif
 }
 #endif
+
+void CheckAllocate(uint64 Requested,uint64 MaxAllocate,const std::wstring &ArcName)
+{
+  if (MaxAllocate!=0 && Requested>MaxAllocate)
+  {
+    uiMsg(UIERROR_MAXMEMORY,ArcName,uiMsg64(MaxAllocate),uiMsg64(Requested));
+
+    ErrHandler.Exit(RARX_USERLIMIT);
+  }
+}
+
+void CheckDiskWrite(uint64 CurWrite,uint64 MaxWrite,const std::wstring &ArcName)
+{
+  if (MaxWrite!=0 && CurWrite>MaxWrite)
+  {
+    uiMsg(UIERROR_MAXWRITE,ArcName,uiMsg64(MaxWrite),uiMsg64(CurWrite));
+    ErrHandler.Exit(RARX_USERLIMIT);
+  }
+}
+
+void CheckRuntime(uint StartTime,uint MaxTime,const std::wstring &ArcName)
+{
+  if (MaxTime!=0)
+  {
+    uint SpentTime=uint(MonoClock()/CLOCKS_PER_SEC)-StartTime;
+    if (SpentTime>MaxTime)
+    {
+      uiMsg(UIERROR_MAXRUNTIME,ArcName,MaxTime,SpentTime);
+      ErrHandler.Exit(RARX_USERLIMIT);
+    }
+  }
+}
 
 clock_t MonoClock()
 {
@@ -23123,9 +24138,9 @@ void ThreadPool::WaitDone()
 void RarTime::GetLocal(RarLocalTime *lt)
 {
 #ifdef _WIN_ALL
-  FILETIME ft;
+  FILETIME ft{};
   GetWinFT(&ft);
-  FILETIME lft;
+  FILETIME lft{};
 
   if (WinNT() < WNT_VISTA)
   {
@@ -23149,7 +24164,7 @@ void RarTime::GetLocal(RarLocalTime *lt)
     lft.dwHighDateTime=(DWORD)(Corrected>>32);
   }
 
-  SYSTEMTIME st;
+  SYSTEMTIME st{};
   FileTimeToSystemTime(&lft,&st);
   lt->Year=st.wYear;
   lt->Month=st.wMonth;
@@ -23195,37 +24210,25 @@ void RarTime::SetLocal(RarLocalTime *lt)
   st.wSecond=(WORD)lt->Second;
   st.wMilliseconds=0;
   st.wDayOfWeek=0;
-  FILETIME lft;
-  if (SystemTimeToFileTime(&st,&lft))
+
+  FILETIME ft;
+  if (WinNT() < WNT_VISTA)
   {
-    FILETIME ft;
 
-    if (WinNT() < WNT_VISTA)
-    {
-
-      LocalFileTimeToFileTime(&lft,&ft);
-    }
-    else
-    {
-
-      SYSTEMTIME st1,st2;
-      FileTimeToSystemTime(&lft,&st2);
-      TzSpecificLocalTimeToSystemTime(NULL,&st2,&st1);
-      SystemTimeToFileTime(&st1,&ft);
-
-      FILETIME rft;
-      SystemTimeToFileTime(&st2,&rft);
-      uint64 Corrected=INT32TO64(lft.dwHighDateTime,lft.dwLowDateTime)-
-                       INT32TO64(rft.dwHighDateTime,rft.dwLowDateTime)+
-                       INT32TO64(ft.dwHighDateTime,ft.dwLowDateTime);
-      ft.dwLowDateTime=(DWORD)Corrected;
-      ft.dwHighDateTime=(DWORD)(Corrected>>32);
-    }
-
-    SetWinFT(&ft);
+    FILETIME lft;
+    SystemTimeToFileTime(&st,&lft);
+    LocalFileTimeToFileTime(&lft,&ft);
   }
   else
-    Reset();
+  {
+
+    SYSTEMTIME st1;
+    TzSpecificLocalTimeToSystemTime(NULL,&st,&st1);
+    SystemTimeToFileTime(&st1,&ft);
+  }
+
+  SetWinFT(&ft);
+
 #else
   struct tm t;
 
@@ -23427,7 +24430,6 @@ bool IsLeapYear(uint Year)
   return (Year&3)==0 && (Year%100!=0 || Year%400==0);
 }
 
-static bool GetAutoRenamedName(std::wstring &Name);
 static SOUND_NOTIFY_MODE uiSoundNotify;
 
 void uiInit(SOUND_NOTIFY_MODE Sound)
@@ -23452,11 +24454,19 @@ UIASKREP_RESULT uiAskReplaceEx(CommandData *Cmd,std::wstring &Name,int64 FileSiz
 
   if (Choice==UIASKREP_R_REPLACE || Choice==UIASKREP_R_REPLACEALL)
   {
+
     PrepareToDelete(Name);
 
     FindData FD;
-    if (FindFile::FastFind(Name,&FD,true) && FD.IsLink)
-      DelFile(Name);
+    if (FindFile::FastFind(Name,&FD,true))
+    {
+
+      if (FD.IsLink)
+        DelFile(Name);
+      else
+        if (FD.IsDir)
+          DelDir(Name);
+    }
   }
 
   if (Choice==UIASKREP_R_REPLACEALL)
@@ -23575,6 +24585,11 @@ const wchar *uiGetMonthName(uint Month)
 {
   return L"";
 }
+
+const wchar *uiGetWeekDayName(uint Day)
+{
+  return L"";
+}
 #endif
 
 void uiEolAfterMsg()
@@ -23613,7 +24628,10 @@ UIASKREP_RESULT uiAskReplace(std::wstring &Name,int64 FileSize,RarTime *FileTime
   int Choice=0;
   do
   {
-    Choice=Ask(St(AllowRename ? MYesNoAllRenQ : MYesNoAllQ));
+    if (AllowRename)
+      Choice=Ask({St(MReqYes),St(MReqNo),St(MReqAll),St(MReqNever),St(MReqRename),St(MReqQuit)});
+    else
+      Choice=Ask({St(MReqYes),St(MReqNo),St(MReqAll),St(MReqNever),St(MReqQuit)});
   } while (Choice==0);
   switch(Choice)
   {
@@ -23705,6 +24723,8 @@ void uiMsgStore::Msg()
       Log(Str[0],St(MErrRead),Str[1]);
       break;
     case UIERROR_FILEWRITE:
+
+      mprintf(L"\n");
       Log(Str[0],St(MErrWrite),Str[1]);
       break;
 #ifndef SFX_MODULE
@@ -23719,7 +24739,11 @@ void uiMsgStore::Msg()
       break;
 #endif
     case UIERROR_FILEATTR:
+#ifdef _UNIX
+      Log(Str[0],St(MErrChangePerm),Str[1]);
+#else
       Log(Str[0],St(MErrChangeAttr),Str[1]);
+#endif
       break;
     case UIERROR_FILECOPY:
       Log(Str[0],St(MCopyError),Str[1],Str[2]);
@@ -23798,6 +24822,9 @@ void uiMsgStore::Msg()
       break;
     case UIERROR_RECVOLCANNOTFIX:
       mprintf(St(MRecVolCannotFix));
+      break;
+    case UIERROR_RECVOLEXTRLIMIT:
+      Log(Str[0],St(MRecVolExtrLimit));
       break;
     case UIERROR_EXTRDICTOUTMEM:
       Log(Str[0],St(MExtrDictOutMem),Num[0]);
@@ -23926,6 +24953,16 @@ void uiMsgStore::Msg()
       break;
     case UIERROR_SKIPUNSAFELINK:
       Log(NULL,St(MSkipUnsafeLink),Str[0],Str[1]);
+      mprintf(L"\n");
+      break;
+    case UIERROR_MAXMEMORY:
+      Log(Str[0],St(MMemoryExceeded),Num64[0],Num64[1]);
+      break;
+    case UIERROR_MAXWRITE:
+      Log(Str[0],St(MDiskWriteExceeded),Num64[0],Num64[1]);
+      break;
+    case UIERROR_MAXRUNTIME:
+      Log(Str[0],St(MRuntimeExceeded),Num[0],Num[1]);
       break;
 
 #ifndef SFX_MODULE
@@ -24009,13 +25046,13 @@ void uiAlarm(UIALARM_TYPE Type)
 bool uiAskNextVolume(std::wstring &VolName)
 {
   eprintf(St(MAskNextVol),VolName.c_str());
-  return Ask(St(MContinueQuit))!=2;
+  return Ask({St(MReqContinue),St(MReqQuit)})!=2;
 }
 
 void uiAskRepeatRead(const std::wstring &FileName,bool &Ignore,bool &All,bool &Retry,bool &Quit)
 {
   eprintf(St(MErrReadInfo));
-  int Code=Ask(St(MIgnoreAllRetryQuit));
+  int Code=Ask({St(MReqIgnore),St(MReqIgnoreAll),St(MReqRetry),St(MReqQuit)});
 
   Ignore=(Code==1);
   All=(Code==2);
@@ -24027,7 +25064,7 @@ bool uiAskRepeatWrite(const std::wstring &FileName,bool DiskFull)
 {
   mprintf(L"\n");
   Log(NULL,St(DiskFull ? MNotEnoughDisk:MErrWrite),FileName.c_str());
-  return Ask(St(MRetryAbort))==1;
+  return Ask({St(MReqRetry),St(MReqAbort)})==1;
 }
 
 bool uiDictLimit(CommandData *Cmd,const std::wstring &FileName,uint64 DictSize,uint64 MaxDictSize)
@@ -24052,7 +25089,16 @@ const wchar *uiGetMonthName(uint Month)
          MMonthJan,MMonthFeb,MMonthMar,MMonthApr,MMonthMay,MMonthJun,
          MMonthJul,MMonthAug,MMonthSep,MMonthOct,MMonthNov,MMonthDec
   };
-  return St(MonthID[Month]);
+  return Month<ASIZE(MonthID) ? St(MonthID[Month]):L"";
+}
+
+const wchar *uiGetWeekDayName(uint Day)
+{
+  static MSGID DayID[7]={
+         MWeekDaySun,MWeekDayMon,MWeekDayTue,MWeekDayWed,MWeekDayThu,
+         MWeekDayFri,MWeekDaySat
+  };
+  return Day<ASIZE(DayID) ? St(DayID[Day]):L"";
 }
 #endif
 
@@ -24070,17 +25116,6 @@ void uiEolAfterMsg()
 
 #define MBFUNCTIONS
 
-#if defined(_UNIX) && defined(MBFUNCTIONS)
-
-static bool WideToCharMap(const wchar *Src,char *Dest,size_t DestSize,bool &Success);
-static void CharToWideMap(const char *Src,wchar *Dest,size_t DestSize,bool &Success);
-
-static const uint MapAreaStart=0xE000;
-
-static const uint MappedStringMark=0xFFFE;
-
-#endif
-
 bool WideToChar(const wchar *Src,char *Dest,size_t DestSize)
 {
   bool RetCode=true;
@@ -24094,28 +25129,38 @@ bool WideToChar(const wchar *Src,char *Dest,size_t DestSize)
   WideToUtf(Src,Dest,DestSize);
 
 #elif defined(MBFUNCTIONS)
-  if (!WideToCharMap(Src,Dest,DestSize,RetCode))
+  mbstate_t ps;
+  memset (&ps, 0, sizeof(ps));
+  const wchar *SrcParam=Src;
+
+  size_t ResultingSize=wcsrtombs(Dest,&SrcParam,DestSize,&ps);
+
+  if (ResultingSize==(size_t)-1 && errno==EILSEQ)
   {
-    mbstate_t ps;
-    memset (&ps, 0, sizeof(ps));
-    const wchar *SrcParam=Src;
 
-    size_t ResultingSize=wcsrtombs(Dest,&SrcParam,DestSize,&ps);
-
-    if (ResultingSize==(size_t)-1 && errno==EILSEQ)
+    memset(Dest,0,DestSize);
+    size_t DestPos=0;
+    for (const wchar *s=Src;*s!=0 && DestPos+MB_CUR_MAX<DestSize;s++)
     {
+      memset(&ps,0,sizeof(ps));
 
-      memset (&ps, 0, sizeof(ps));
-      SrcParam=Src;
-      memset(Dest,0,DestSize);
-      ResultingSize=wcsrtombs(Dest,&SrcParam,DestSize,&ps);
+      size_t L=wcrtomb(Dest+DestPos,*s,&ps);
+      if (L==(size_t)-1)
+      {
+        Dest[DestPos]='_';
+        L=1;
+      }
+      DestPos+=L;
     }
-
-    if (ResultingSize==(size_t)-1)
-      RetCode=false;
-    if (ResultingSize==0 && *Src!=0)
-      RetCode=false;
+    Dest[Min(DestPos,DestSize-1)]=0;
+    ResultingSize=DestPos;
+    RetCode=false;
   }
+
+  if (ResultingSize==(size_t)-1)
+    RetCode=false;
+  if (ResultingSize==0 && *Src!=0)
+    RetCode=false;
 #else
   for (int I=0;I<DestSize;I++)
   {
@@ -24151,9 +25196,6 @@ bool CharToWide(const char *Src,wchar *Dest,size_t DestSize)
     RetCode=false;
   if (ResultingSize==0 && *Src!=0)
     RetCode=false;
-
-  if (RetCode==false && DestSize>1)
-    CharToWideMap(Src,Dest,DestSize,RetCode);
 #else
   for (int I=0;I<DestSize;I++)
   {
@@ -24185,95 +25227,6 @@ bool CharToWide(const std::string &Src,std::wstring &Dest)
   Dest=DestW.data();
   return Result;
 }
-
-#if defined(_UNIX) && defined(MBFUNCTIONS)
-
-bool WideToCharMap(const wchar *Src,char *Dest,size_t DestSize,bool &Success)
-{
-
-  if (wcschr(Src,(wchar)MappedStringMark)==NULL)
-    return false;
-
-  memset(Dest,0,DestSize);
-
-  Success=true;
-  uint SrcPos=0,DestPos=0;
-  while (Src[SrcPos]!=0 && DestPos<DestSize-MB_CUR_MAX)
-  {
-    if (uint(Src[SrcPos])==MappedStringMark)
-    {
-      SrcPos++;
-      continue;
-    }
-
-    if (uint(Src[SrcPos])>=MapAreaStart+0x80 && uint(Src[SrcPos])<MapAreaStart+0x100)
-      Dest[DestPos++]=char(uint(Src[SrcPos++])-MapAreaStart);
-    else
-    {
-      mbstate_t ps;
-      memset(&ps,0,sizeof(ps));
-      if (wcrtomb(Dest+DestPos,Src[SrcPos],&ps)==(size_t)-1)
-      {
-        Dest[DestPos]='_';
-        Success=false;
-      }
-      SrcPos++;
-      memset(&ps,0,sizeof(ps));
-      int Length=mbrlen(Dest+DestPos,MB_CUR_MAX,&ps);
-      DestPos+=Max(Length,1);
-    }
-  }
-  Dest[Min(DestPos,DestSize-1)]=0;
-  return true;
-}
-#endif
-
-#if defined(_UNIX) && defined(MBFUNCTIONS)
-
-void CharToWideMap(const char *Src,wchar *Dest,size_t DestSize,bool &Success)
-{
-
-  Success=false;
-  bool MarkAdded=false;
-  uint SrcPos=0,DestPos=0;
-  while (DestPos<DestSize)
-  {
-    if (Src[SrcPos]==0)
-    {
-      Success=true;
-      break;
-    }
-    mbstate_t ps;
-    memset(&ps,0,sizeof(ps));
-    size_t res=mbrtowc(Dest+DestPos,Src+SrcPos,MB_CUR_MAX,&ps);
-    if (res==(size_t)-1 || res==(size_t)-2)
-    {
-
-      if (byte(Src[SrcPos])>=0x80)
-      {
-        if (!MarkAdded)
-        {
-          Dest[DestPos++]=MappedStringMark;
-          MarkAdded=true;
-          if (DestPos>=DestSize)
-            break;
-        }
-        Dest[DestPos++]=byte(Src[SrcPos++])+MapAreaStart;
-      }
-      else
-        break;
-    }
-    else
-    {
-      memset(&ps,0,sizeof(ps));
-      int Length=mbrlen(Src+SrcPos,MB_CUR_MAX,&ps);
-      SrcPos+=Max(Length,1);
-      DestPos++;
-    }
-  }
-  Dest[Min(DestPos,DestSize-1)]=0;
-}
-#endif
 
 byte* WideToRaw(const wchar *Src,size_t SrcSize,byte *Dest,size_t DestSize)
 {
@@ -24682,9 +25635,22 @@ std::wstring::size_type wcscasestr(const std::wstring &str, const std::wstring &
   return Found==nullptr ? std::wstring::npos : Found-str.c_str();
 }
 
-#ifndef SFX_MODULE
 wchar* wcslower(wchar *s)
 {
+
+  bool AlreadyLower=true;
+  for (wchar *c=s;*c!=0;c++)
+  {
+    uint u=(uint)*c;
+    if (u>=128 || (u>='A' && u<='Z'))
+    {
+      AlreadyLower=false;
+      break;
+    }
+  }
+  if (AlreadyLower)
+    return s;
+
 #ifdef _WIN_ALL
 
   CharLower(s);
@@ -24716,7 +25682,6 @@ void wcsupper(std::wstring &s)
 {
   wcsupper(&s[0]);
 }
-#endif
 
 int toupperw(int ch)
 {
@@ -25512,6 +26477,8 @@ inline RARPPM_SEE2_CONTEXT* RARPPM_CONTEXT::makeEscFreq2(ModelPPM *Model,int Dif
 
 inline bool RARPPM_CONTEXT::decodeSymbol2(ModelPPM *Model)
 {
+  if (Model->NumMasked > NumStats)
+    return false;
   int count, HiCnt, i=NumStats-Model->NumMasked;
   RARPPM_SEE2_CONTEXT* psee2c=makeEscFreq2(Model,i);
   RARPPM_STATE* ps[256], ** pps=ps, * p=U.Stats-1;
@@ -25521,6 +26488,10 @@ inline bool RARPPM_CONTEXT::decodeSymbol2(ModelPPM *Model)
     do
     {
       p++;
+
+      if (p >= U.Stats + NumStats)
+        return false;
+
     } while (Model->CharMask[p->Symbol] == Model->EscCount);
     HiCnt += p->Freq;
 
@@ -25532,7 +26503,7 @@ inline bool RARPPM_CONTEXT::decodeSymbol2(ModelPPM *Model)
   Model->Coder.SubRange.scale += HiCnt;
   count=Model->Coder.GetCurrentCount();
   if (count>=(int)Model->Coder.SubRange.scale)
-    return(false);
+    return false;
   p=*(pps=ps);
   if (count < HiCnt)
   {
@@ -25827,7 +26798,8 @@ void Unpack::InitMT()
   {
     uint MaxItems=MaxUserThreads*UNP_BLOCKS_PER_THREAD;
     UnpThreadData=new UnpackThreadData[MaxItems];
-    memset(UnpThreadData,0,sizeof(UnpackThreadData)*MaxItems);
+
+    memset((void*)UnpThreadData,0,sizeof(UnpackThreadData)*MaxItems);
 
     for (uint I=0;I<MaxItems;I++)
     {
@@ -25862,6 +26834,7 @@ void Unpack::Unpack5MT(bool Solid)
   uint LastBlockNum=0;
 
   int DataSize=0;
+
   int BlockStart=0;
 
   bool LargeBlock=false;
@@ -25875,6 +26848,7 @@ void Unpack::Unpack5MT(bool Solid)
     int ReadSize=UnpIO->UnpRead(ReadBufMT+DataSize,(UNP_READ_SIZE_MT-DataSize)&~0xf);
     if (ReadSize<0)
       break;
+
     DataSize+=ReadSize;
     if (DataSize==0)
       break;
@@ -25884,6 +26858,7 @@ void Unpack::Unpack5MT(bool Solid)
 
     while (BlockStart<DataSize && !Done)
     {
+
       uint BlockNumber=0,BlockNumberMT=0;
       while (BlockNumber<MaxUserThreads*UNP_BLOCKS_PER_THREAD)
       {
@@ -25891,15 +26866,22 @@ void Unpack::Unpack5MT(bool Solid)
         LastBlockNum=BlockNumber;
         CurData->UnpackPtr=this;
 
+        CurData->DecodedSize=0;
+
         if (CurData->Incomplete)
+        {
+
           CurData->DataSize=DataSize;
+        }
         else
         {
           CurData->Inp.SetExternalBuffer(ReadBufMT+BlockStart);
           CurData->Inp.InitBitInput();
+
           CurData->DataSize=DataSize-BlockStart;
           if (CurData->DataSize==0)
             break;
+
           CurData->DamagedData=false;
           CurData->HeaderRead=false;
           CurData->TableRead=false;
@@ -25983,8 +26965,10 @@ void Unpack::Unpack5MT(bool Solid)
           Done=true;
           break;
         }
+
         if (CurData->Incomplete)
         {
+
           int BufPos=int(CurData->Inp.InBuf+CurData->Inp.InAddr-ReadBufMT);
           if (DataSize<=BufPos)
           {
@@ -25992,6 +26976,7 @@ void Unpack::Unpack5MT(bool Solid)
             break;
           }
           IncompleteThread=true;
+
           memmove(ReadBufMT,ReadBufMT+BufPos,DataSize-BufPos);
           CurData->BlockHeader.BlockSize-=CurData->Inp.InAddr-CurData->BlockHeader.BlockStart;
           CurData->BlockHeader.HeaderSize=0;
@@ -26004,9 +26989,12 @@ void Unpack::Unpack5MT(bool Solid)
 
             UnpackDecodedItem *Decoded=UnpThreadData[0].Decoded;
             uint DecodedAllocated=UnpThreadData[0].DecodedAllocated;
+
             UnpThreadData[0]=*CurData;
+
             UnpThreadData[0].Decoded=Decoded;
             UnpThreadData[0].DecodedAllocated=DecodedAllocated;
+
             CurData->Incomplete=false;
           }
 
@@ -26069,7 +27057,6 @@ void Unpack::UnpackDecode(UnpackThreadData &D)
     return;
   }
 
-  D.DecodedSize=0;
   int BlockBorder=D.BlockHeader.BlockStart+D.BlockHeader.BlockSize-1;
 
   int DataBorder=D.DataSize-16;
@@ -28758,6 +29745,7 @@ Unpack::Unpack(ComprDataIO *DataIO)
   Suspended=false;
   UnpSomeRead=false;
   ExtraDist=false;
+  LastMethod=0;
 #ifdef RAR_SMP
   MaxUserThreads=1;
   UnpThreadPool=NULL;
@@ -28802,9 +29790,8 @@ void Unpack::SetThreads(uint Threads)
 void Unpack::Init(uint64 WinSize,bool Solid)
 {
 
-  const size_t MinAllocSize=0x40000;
-  if (WinSize<MinAllocSize)
-    WinSize=MinAllocSize;
+  if (WinSize<MinDictAllocSize)
+    WinSize=MinDictAllocSize;
 
   if (WinSize>Min(0x10000000000ULL,UNPACK_MAX_DICT))
     throw std::bad_alloc();
@@ -28821,11 +29808,12 @@ void Unpack::Init(uint64 WinSize,bool Solid)
   if (WinSize<=AllocWinSize)
     return;
 
-  if (Solid && (Window!=NULL || Fragmented && WinSize>FragWindow.GetWinSize()))
+  if (Solid && (Window!=nullptr || Fragmented && WinSize>FragWindow.GetWinSize()))
     throw std::bad_alloc();
 
   Alloc.delete_l<byte>(Window);
   Window=nullptr;
+  AllocWinSize=0;
 
   try
   {
@@ -28853,28 +29841,39 @@ void Unpack::Init(uint64 WinSize,bool Solid)
   }
 }
 
-void Unpack::DoUnpack(uint Method,bool Solid)
+bool Unpack::DoUnpack(uint Method,bool Solid)
 {
 
   switch(Method)
   {
 #ifndef SFX_MODULE
     case 15:
-      if (!Fragmented)
-        Unpack15(Solid);
+      if (Fragmented || (MaxWinMask & (MaxWinMask + 1)) != 0 ||
+          Solid && LastMethod!=15 ||
+          MaxWinSize>Max(0x10000,MinDictAllocSize))
+        return false;
+      Unpack15(Solid);
       break;
     case 20:
     case 26:
-      if (!Fragmented)
-        Unpack20(Solid);
+      if (Fragmented || (MaxWinMask & (MaxWinMask + 1)) != 0 ||
+          Solid && LastMethod!=20 && LastMethod!=26 ||
+          MaxWinSize>Max(0x100000,MinDictAllocSize))
+        return false;
+      Unpack20(Solid);
       break;
     case 29:
-      if (!Fragmented)
-        Unpack29(Solid);
+      if (Fragmented || (MaxWinMask & (MaxWinMask + 1)) != 0 ||
+          Solid && LastMethod!=29 ||
+          MaxWinSize>Max(0x400000,MinDictAllocSize))
+        return false;
+      Unpack29(Solid);
       break;
 #endif
     case VER_PACK5:
     case VER_PACK7:
+      if (Solid && LastMethod!=VER_PACK5 && LastMethod!=VER_PACK7)
+        return false;
       ExtraDist=(Method==VER_PACK7);
 #ifdef RAR_SMP
       if (MaxUserThreads>1)
@@ -28890,6 +29889,8 @@ void Unpack::DoUnpack(uint Method,bool Solid)
       Unpack5(Solid);
       break;
   }
+  LastMethod=Method;
+  return true;
 }
 
 void Unpack::UnpInitData(bool Solid)
@@ -29071,6 +30072,12 @@ bool MergeArchive(Archive &Arc,ComprDataIO *DataIO,bool ShowFileName,wchar Comma
     FailedOpen=true;
 #endif
 
+#ifdef _UNIX
+
+  if (FileExist(NextName) && IsDir(GetFileAttr(NextName)))
+    FailedOpen=true;
+#endif
+
   uint OpenMode = Cmd->OpenShared ? FMF_OPENSHARED : 0;
 
   if (!FailedOpen)
@@ -29127,6 +30134,7 @@ bool MergeArchive(Archive &Arc,ComprDataIO *DataIO,bool ShowFileName,wchar Comma
 
   if (FailedOpen)
   {
+    ErrHandler.SetErrorCode(RARX_OPEN);
     uiMsg(UIERROR_MISSINGVOL,NextName);
     Arc.Open(Arc.FileName,OpenMode);
     Arc.Seek(PosBeforeClose,SEEK_SET);
@@ -29154,10 +30162,7 @@ bool MergeArchive(Archive &Arc,ComprDataIO *DataIO,bool ShowFileName,wchar Comma
   else
     Arc.ReadHeader();
   if (Arc.GetHeaderType()==HEAD_FILE)
-  {
-    Arc.ConvertAttributes();
     Arc.Seek(Arc.NextBlockPos-Arc.FileHead.PackSize,SEEK_SET);
-  }
   if (ShowFileName && !Cmd->DisableNames)
   {
     mprintf(St(MExtrPoints),Arc.FileHead.FileName.c_str());
@@ -29172,6 +30177,7 @@ bool MergeArchive(Archive &Arc,ComprDataIO *DataIO,bool ShowFileName,wchar Comma
     {
       DataIO->UnpVolume=hd->SplitAfter;
       DataIO->SetPackedSizeToRead(hd->PackSize);
+      DataIO->SetUnpackedSizeToWrite(hd->UnpSize);
     }
 
     DataIO->AdjustTotalArcSize(&Arc);

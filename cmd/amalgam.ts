@@ -320,6 +320,7 @@ type Lib = {
   homepage?: string;
   repo: string;
   rev: string;
+  tarballSha256?: string;
   // gumbo may be pointed at a local directory instead of a git URL
   allowLocalRepo?: boolean;
   // one-line summary of what gets written, shown in usage
@@ -1946,10 +1947,10 @@ const libs: Lib[] = [
   {
     name: "unrar",
     homepage: "https://www.rarlab.com/rar_add.htm",
-    // rarlab ships tarballs, not git; this mirror commits each one verbatim
-    // and its tags don't match UnRAR versions: pick the commit by the tarball it names
-    repo: "https://github.com/aawc/unrar",
-    rev: "b82477a7d45b6998fbcfc504a0fa59aca6345e4c",
+    // RARLAB publishes source archives before the Git mirrors catch up.
+    repo: "https://www.rarlab.com/rar/unrarsrc-7.3.3.tar.gz",
+    rev: "7.3.3",
+    tarballSha256: "d4221a218c58be33154e0aba4249b6f5eb022e9f72fa7ba3d61906f63be8c970",
     writes: "dll.hpp, unrar.cpp, license.txt, acknow.txt",
     generate: genUnrar,
     copies: ["license.txt", "acknow.txt"],
@@ -2130,6 +2131,22 @@ function parseArgs(): Args {
 
 async function checkout(lib: Lib, dir: string, repo: string, rev: string, keep: boolean): Promise<void> {
   mkdirSync(depsDir, { recursive: true });
+  if (lib.tarballSha256 && repo === lib.repo) {
+    if (rev !== lib.rev) throw new Error(`expected ${lib.rev} for ${repo}`);
+    if (keep && existsSync(dir)) return;
+    const response = await fetch(repo);
+    if (!response.ok) throw new Error(`${repo}: HTTP ${response.status}`);
+    const data = Buffer.from(await response.arrayBuffer());
+    if (createHash("sha256").update(data).digest("hex") !== lib.tarballSha256) {
+      throw new Error(`unexpected SHA-256 for ${repo}`);
+    }
+    const archive = resolve(dir + ".tar.gz");
+    writeFileSync(archive, data);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await runLogged("tar", ["-xzf", archive, "--strip-components=1"], dir);
+    return;
+  }
   if (!keep && existsSync(dir)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -2185,7 +2202,12 @@ function versionText(lib: Lib, dir: string, repo: string, rev: string): string {
   if (lib.homepage) {
     lines.push(`project_homepage: ${lib.homepage}`);
   }
-  lines.push(`repo_url: ${repoUrl}`, `revision: ${rev}`, `commit_sha1: ${commitSha1}`);
+  lines.push(`repo_url: ${repoUrl}`, `revision: ${rev}`);
+  if (lib.tarballSha256 && repo === lib.repo) {
+    lines.push(`sha256: ${lib.tarballSha256}`);
+  } else {
+    lines.push(`commit_sha1: ${commitSha1}`);
+  }
 
   const githubUrl = normalizeGithubUrl(repoUrl);
   if (githubUrl) {
@@ -2345,7 +2367,8 @@ async function main(): Promise<void> {
     return;
   }
   const lib = args.lib!;
-  const checkoutDir = join(depsDir, lib.name);
+  const isTarball = lib.tarballSha256 && args.repo === lib.repo;
+  const checkoutDir = join(depsDir, isTarball ? `${lib.name}-${lib.rev}` : lib.name);
   const outDir = join("ext", `a-${lib.name}`);
   const tmpDir = join("cmd", "tmp", `a-${lib.name}`);
 

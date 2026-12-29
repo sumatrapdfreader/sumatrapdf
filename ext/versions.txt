@@ -119,7 +119,7 @@ synctex         1.16       2011-06-14
   our changes (marked SumatraPDF): numbers parsed without setlocale()
   (_synctex_strtod_c); a quoted .synctex name is read, not renamed
 
-UnRAR           7.1.6
+UnRAR           7.3.3
   https://www.rarlab.com/rar_add.htm
   amalgamated into ext/a-unrar by cmd/amalgam.ts -unrar, see ext/a-unrar/version.txt
 
