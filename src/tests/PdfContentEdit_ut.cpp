@@ -133,6 +133,27 @@ static void TestTokenizeStrings(fz_context* ctx) {
     utassert(len(adj) == 2);
 }
 
+static void TestTokenizeLongStrings(fz_context* ctx) {
+    // Exercise the inline buffer boundary and repeated growth. The following
+    // operators and their byte offsets must still be usable by the editor.
+    for (int n : {255, 256, 257, 1024, 65535, 65536, 65537, 70000}) {
+        str::Builder data;
+        data.Append(StrL("BT ("));
+        for (int i = 0; i < n; i++) {
+            data.AppendChar('a');
+        }
+        data.Append(StrL(") Tj ET"));
+        Vec<PdfOp> ops;
+        utassert(PdfContentTokenize(ctx, ToStr(data), ops));
+        utassert(len(ops) == 3);
+        if (len(ops) == 3) {
+            utassert(ops[0].kind == PdfOpKind::BT);
+            utassert(ops[1].kind == PdfOpKind::Tj && ops[1].end == n + 8);
+            utassert(ops[2].kind == PdfOpKind::ET && ops[2].end == len(data));
+        }
+    }
+}
+
 static void TestTokenizeComments(fz_context* ctx) {
     Vec<PdfOp> ops;
     utassert(Tokenize(ctx, "q % Q Q Q (\n1 0 0 1 5 6 cm % trailing )\nQ", ops));
@@ -218,6 +239,7 @@ void PdfContentEdit_UnitTests() {
     }
     TestTokenizeBasics(ctx);
     TestTokenizeStrings(ctx);
+    TestTokenizeLongStrings(ctx);
     TestTokenizeComments(ctx);
     TestTokenizeInlineImage(ctx);
     TestTokenizeNumbers(ctx);

@@ -142,7 +142,8 @@ static int FindInlineImageEnd(const u8* d, int len, int pos) {
 bool PdfContentTokenize(fz_context* ctx, Str data, Vec<PdfOp>& ops) {
     fz_stream* stm = nullptr;
     pdf_lexbuf lb;
-    pdf_lexbuf_init(ctx, &lb, PDF_LEXBUF_LARGE);
+    // stack pdf_lexbuf only has PDF_LEXBUF_SMALL bytes; the lexer grows it
+    pdf_lexbuf_init(ctx, &lb, PDF_LEXBUF_SMALL);
     bool ok = true;
     float nums[kMaxOpNums];
     int nNums = 0;
