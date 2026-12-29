@@ -1987,7 +1987,7 @@ const libs: Lib[] = [
     name: "zlib",
     homepage: "https://zlib.net/",
     repo: "https://github.com/madler/zlib",
-    rev: "v1.3.2",
+    rev: "v1.4",
     writes: "zlib.h, zlib.c, LICENSE",
     generate: genZlib,
     copies: ["LICENSE"],

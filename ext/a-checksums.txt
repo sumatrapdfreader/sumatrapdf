@@ -239,9 +239,9 @@ a77c4e101395b4e396dbfcf3bc878f72d89dfcca ext/a-openjpeg/thread.h
 52c948bdef0398168332c82802aab040f284804d ext/a-unrar/unrar.cpp
 48a55e336ac0c93fec76dbec3ae3973ab7bda787 ext/a-unrar/version.txt
 58b8a933b18e2476d289982426a4dfde471133bb ext/a-zlib/LICENSE
-2610425bf4e681ab3ed16a9a06a7ed31166b6909 ext/a-zlib/version.txt
-733f4ef8c87e4e53bf31f24563439cd7a3427008 ext/a-zlib/zlib.c
-57e10846784d81a0dcf1e685de775caa0fb4be5d ext/a-zlib/zlib.h
+7ca407045a42b494a9f3e0cfd2a792a88038b56d ext/a-zlib/version.txt
+fa9f79583aa4b4b58c8960ebca40cb814d1fdaf1 ext/a-zlib/zlib.c
+828df5369a75c40a1d921b8a709f01c1fd1dd5ec ext/a-zlib/zlib.h
 6d182cfd7e2a6c633140f7cdb0c4a46fc4a23589 ext/a-zopfli/COPYING
 1520e935abaed8836cbde868fd2426ffa90c8123 ext/a-zopfli/version.txt
 faca907b838f88356b00075f277be6a1bd1e5ed0 ext/a-zopfli/zopfli.cpp
