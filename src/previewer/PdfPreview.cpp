@@ -872,6 +872,7 @@ static void AcquirePreviewGdiPlus() {
 static void ReleasePreviewGdiPlus() {
     ScopedMutex scope(&gGdiPlusMutex);
     if (--gGdiPlusRefCount == 0) {
+        FreeNativePlatformFonts();
         PlatformFontDestroy();
         delete gGdiPlusScope;
         gGdiPlusScope = nullptr;

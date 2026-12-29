@@ -38,6 +38,8 @@ struct PlatformFont {
     Gdiplus::Font* gdiFont = nullptr;
     // for gdiFont, created lazily by GetHFont(); set upfront when adopted
     HFONT hfont = nullptr;
+    // set by FreeNativePlatformFonts(); the next lookup creates them again
+    bool nativeFreed = false;
 #else
     void* nativeFont = nullptr;
 #endif
@@ -78,4 +80,7 @@ PlatformFont* GetScaledPlatformFont(PlatformFont*, int percent);
 PlatformFont* GetPlatformFont(HFONT);
 PlatformFont* HdcCreateSimpleFont(HDC hdc, Str fontName, int fontSize);
 void DeleteCreatedFonts();
+// Call before the last GdiplusShutdown() if GDI+ can be started again: a
+// Gdiplus::Font is not valid past it. No font may be in use
+void FreeNativePlatformFonts();
 #endif

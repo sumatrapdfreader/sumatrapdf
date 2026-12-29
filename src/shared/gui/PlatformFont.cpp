@@ -36,6 +36,11 @@ static PlatformFont* GetPlatformFontInternal(Str name, float sizePt, PlatformFon
 
     for (PlatformFont* font = gPlatformFonts; font; font = font->next) {
         if (nativeId ? font->nativeId == nativeId : font->nativeId == 0 && font->SameAs(name, sizePt, style)) {
+#if OS_WIN
+            if (font->nativeFreed) {
+                font->nativeFreed = !PlatformFontCreateNative(font);
+            }
+#endif
             return font;
         }
     }
@@ -306,6 +311,20 @@ bool PlatformFontCreateNative(PlatformFont* f) {
     }
     f->gdiFont = font;
     return true;
+}
+
+void FreeNativePlatformFonts() {
+    ScopedMutex lock(&gPlatformFontsMutex);
+    for (PlatformFont* font = gPlatformFonts; font; font = font->next) {
+        delete font->gdiFont;
+        font->gdiFont = nullptr;
+        // an adopted HFONT is not ours
+        if (!font->nativeId) {
+            DeleteFont(font->hfont);
+            font->hfont = nullptr;
+        }
+        font->nativeFreed = true;
+    }
 }
 
 HFONT PlatformFont::GetHFont() {
