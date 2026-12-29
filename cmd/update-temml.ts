@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const version = "0.14.0";
+const version = "0.14.1";
 
 function run(cmd: string[], cwd: string): void {
   const p = Bun.spawnSync(cmd, { cwd, stdout: "inherit", stderr: "inherit" });

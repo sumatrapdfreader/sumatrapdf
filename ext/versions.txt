@@ -156,7 +156,7 @@ microlighter    2.2.0      2026-09-11
   syntax highlighting of markdown code blocks (CSS Custom Highlight API)
   ext/microlighter.min.js: core + all grammars bundled by cmd/update-microlighter.ts
 
-temml           0.14.0     2026-10-08
+temml           0.14.1     2026-12-09
   https://temml.org, https://github.com/ronkok/Temml
   TeX math in markdown ($...$, $...$, ```math) to MathML
   ext/temml.min.js, ext/temml.css (Temml-Local.css, font inlined) by cmd/update-temml.ts
