@@ -4,6 +4,7 @@
 #include "base/Base.h"
 #include "base/CmdLineArgs.h"
 #include "base/File.h"
+#include "base/GuessFileType.h"
 #include "base/Http.h"
 #include "base/SettingsUtil.h"
 #include "base/Timer.h"
@@ -14,6 +15,7 @@
 #include "DocController.h"
 #include "DocProperties.h"
 #include "EngineBase.h"
+#include "EngineAll.h"
 #include "AppSettings.h"
 #include "DisplayMode.h"
 #include "Flags.h"
@@ -1165,3 +1167,24 @@ void PrintAdvancedDefaultsTest() {
     }
 }
 #endif
+
+// an absolute link must carry its url so a click opens it in the browser
+bool EngineEbook_UnitTestUrlLink() {
+    Str xml = StrL(
+        "<FictionBook xmlns:l=\"http://www.w3.org/1999/xlink\"><body><section>"
+        "<p><a l:href=\"https://example.com/x\">link</a></p></section></body></FictionBook>");
+    EngineBase* engine = CreateEngineFb2FromData(xml);
+    if (!engine) {
+        return false;
+    }
+    bool ok = false;
+    for (IPageElement* el : engine->GetElements(1)) {
+        IPageDestination* dest = el->AsLink();
+        if (!dest || dest->GetKind() != kindDestinationLaunchURL) {
+            continue;
+        }
+        ok = str::Eq(dest->GetValue(), StrL("https://example.com/x"));
+    }
+    engine->Release();
+    return ok;
+}

@@ -1200,29 +1200,6 @@ EngineBase* CreateEngineFb2FromData(Str data) {
     return EngineFb2::CreateFromData(data);
 }
 
-#if IS_DEBUG
-// an absolute link must carry its url so a click opens it in the browser
-bool EngineEbook_UnitTestUrlLink() {
-    Str xml = StrL(
-        "<FictionBook xmlns:l=\"http://www.w3.org/1999/xlink\"><body><section>"
-        "<p><a l:href=\"https://example.com/x\">link</a></p></section></body></FictionBook>");
-    EngineBase* engine = CreateEngineFb2FromData(xml);
-    if (!engine) {
-        return false;
-    }
-    bool ok = false;
-    for (IPageElement* el : engine->GetElements(1)) {
-        IPageDestination* dest = el->AsLink();
-        if (!dest || dest->GetKind() != kindDestinationLaunchURL) {
-            continue;
-        }
-        ok = str::Eq(dest->GetValue(), StrL("https://example.com/x"));
-    }
-    engine->Release();
-    return ok;
-}
-#endif
-
 /* EngineBase for handling Mobi documents */
 
 #include "MobiDoc.h"
