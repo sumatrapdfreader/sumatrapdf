@@ -1324,6 +1324,7 @@
     </CustomBuild>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\LibsumatrapdfDll.cpp" />
     <ClCompile Include="..\src\no_op_for_premake.cpp" />
   </ItemGroup>
   <ItemGroup>

@@ -6,6 +6,7 @@
 #include "base/File.h"
 #include "base/Win.h"
 
+#include "EmbeddedResources.h"
 #include "FilterBase.h" // IWYU pragma: keep
 #include "RegistrySearchFilter.h"
 #include "PdfFilter.h"
@@ -121,6 +122,7 @@ STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved) {
         // FreeLibrary unload (ifilttst, SearchFilterHost) is lpReserved == 0
         // and that's the leak the CRT dump sees (#4859).
         if (!lpReserved) {
+            UninstallEmbeddedFontLoader();
             DestroyLogging();
             DestroyTempArena();
             DestroyPermArena();

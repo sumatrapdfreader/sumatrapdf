@@ -272,6 +272,7 @@ EXPORTS
 	install_load_windows_font_funcs
 
 	fz_set_builtin_font_loader
+	fz_clear_builtin_font_loader
 
 	sumatra_lookup_font_url
 	sumatra_font_count

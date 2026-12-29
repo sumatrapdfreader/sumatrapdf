@@ -12,6 +12,9 @@ bool EnsureEmbeddedArchiveLoaded();
 lzma::SimpleArchive* GetEmbeddedArchive();
 u8* GetEmbeddedFileData(Str name, int* outSize = nullptr);
 void InstallEmbeddedFontLoader();
+#if OS_WIN && !defined(SUMATRA_NG)
+void UninstallEmbeddedFontLoader();
+#endif
 bool FontMatchesFileName(Str fileName, Str data);
 
 enum class FontDownloadEvent {

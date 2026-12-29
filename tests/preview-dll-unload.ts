@@ -1,6 +1,7 @@
 // The host of PdfPreview.dll can unload it as soon as the last thumbnail is
 // done. A comic book is still unpacking its next page on a thread then, which
 // crashed the host: the thread has to keep the DLL loaded until it exits.
+// Unloading also has to free the fonts and other caches of the DLL.
 //
 // Run: bun tests/preview-dll-unload.ts [--no-build]
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +12,8 @@ import { compileC, hasMsvc } from "./msvc.ts";
 import { EXE_FROM_ARGV, makeZip, ROOT, USE_NG, runStandalone } from "./util.ts";
 
 const CBX_CLSID = "{C29D3E2B-8FF6-4033-A4E8-54221D859D74}";
+const EPUB_CLSID = "{80C4E4B1-2B0F-40D5-95AF-BE7B57FEA4F9}";
+const FB2_CLSID = "{D5878036-E863-403E-A62C-7B9C7453336A}";
 
 function makeBmp(dx: number, dy: number): Buffer {
   const stride = (dx * 3 + 3) & ~3;
@@ -52,12 +55,19 @@ export async function testit(): Promise<void> {
         { name: "p2.bmp", data: makeBmp(8000, 6000) },
       ]),
     );
-    const result = Bun.spawnSync([host, join(dirname(exe), "PdfPreview.dll"), CBX_CLSID, cbz, "3"], {
-      cwd,
-      timeout: 60000,
-    });
-    if (result.exitCode !== 0) {
-      throw new Error(`Thumbnail host failed (${result.exitCode}): ${result.stderr.toString()}`);
+    const dll = join(dirname(exe), "PdfPreview.dll");
+    const runs: [string, string, string][] = [
+      [CBX_CLSID, cbz, "3"],
+      [EPUB_CLSID, join(ROOT, "docs", "test", "test.epub"), "20"],
+      [FB2_CLSID, join(ROOT, "tests", "issue-5792.fb2"), "20"],
+    ];
+    for (const [clsid, file, count] of runs) {
+      const result = Bun.spawnSync([host, dll, clsid, file, count], { cwd, timeout: 60000 });
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `Thumbnail host failed for ${basename(file)} (${result.exitCode}): ${result.stderr.toString()}`,
+        );
+      }
     }
   } finally {
     rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });

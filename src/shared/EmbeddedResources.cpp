@@ -614,6 +614,31 @@ void InstallEmbeddedFontLoader() {
     fz_set_builtin_font_loader(LoadEmbeddedFont);
 }
 
+#if OS_WIN && !defined(SUMATRA_NG)
+// For DllMain of PdfPreview.dll and PdfFilter.dll. In one process they share
+// libsumatrapdf.dll, and with it the loader and the fonts it returned: if the
+// other DLL is loaded, a document of its may use our fonts, so they are leaked.
+void UninstallEmbeddedFontLoader() {
+    fz_clear_builtin_font_loader(LoadEmbeddedFont);
+    HMODULE self = (HMODULE)&__ImageBase;
+    for (const WCHAR* name : {L"PdfPreview.dll", L"PdfFilter.dll"}) {
+        HMODULE dll = GetModuleHandleW(name);
+        if (dll && dll != self) {
+            return;
+        }
+    }
+    EmbeddedFont* f = gFonts;
+    gFonts = nullptr;
+    while (f) {
+        EmbeddedFont* next = f->next;
+        str::Free(f->name);
+        free(f->data);
+        delete f;
+        f = next;
+    }
+}
+#endif
+
 // whether the loader tried this font in this session and got nothing
 static bool FontFailedThisSession(Str name) {
     AutoUnlockMutex lock(&gFontsMutex);

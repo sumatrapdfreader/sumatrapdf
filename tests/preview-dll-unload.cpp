@@ -1,6 +1,7 @@
 // Standalone COM host for preview-dll-unload.ts. Never register the DLL.
 // Args: <PdfPreview.dll> <clsid> <file> <count>
 #include <windows.h>
+#include <psapi.h>
 #include <shlwapi.h>
 #include <thumbcache.h>
 #include <wrl/client.h>
@@ -38,12 +39,19 @@ static HRESULT RenderThumbnail(HMODULE dll, const wchar_t* clsidStr, const wchar
     return hr;
 }
 
+static SIZE_T PrivateKB() {
+    PROCESS_MEMORY_COUNTERS_EX mem{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
+    return mem.PrivateUsage / 1024;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 5 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
         return 1;
     }
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     int count = _wtoi(argv[4]);
+    SIZE_T firstKB = 0;
     for (int i = 0; i < count; i++) {
         HMODULE dll = LoadLibraryExW(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!dll) {
@@ -68,6 +76,14 @@ int wmain(int argc, wchar_t** argv) {
                 return 1;
             }
             Sleep(10);
+        }
+        // unloading frees the DLL's caches. The first round also warms up Windows' own
+        SIZE_T kb = PrivateKB();
+        if (i == 0) {
+            firstKB = kb;
+        } else if (kb > firstKB + 5 * 1024) {
+            fprintf(stderr, "Memory grew from %zu to %zu KB after %d thumbnails\n", firstKB, kb, i + 1);
+            return 1;
         }
     }
     return 0;

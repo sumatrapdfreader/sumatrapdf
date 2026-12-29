@@ -10,6 +10,8 @@
 
 #include "DocController.h"
 #include "EngineBase.h"
+#include "EmbeddedResources.h"
+#include "ImageReader.h"
 #include "RegistryPreview.h"
 #include "PdfPreview.h"
 #include "SumatraLog.h"
@@ -86,6 +88,8 @@ STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, void* lpReserved) {
         // then so we don't take locks under the loader as other DLLs die.
         if (!lpReserved) {
             UnregisterPreviewWndClass();
+            FreeImageCtxPool();
+            UninstallEmbeddedFontLoader();
             DestroyLogging();
             DestroyTempArena();
             DestroyPermArena();

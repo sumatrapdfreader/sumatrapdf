@@ -8,6 +8,8 @@ extern "C" {
 typedef const unsigned char* (*fz_builtin_font_loader)(const char* file_name, int* size);
 
 void fz_set_builtin_font_loader(fz_builtin_font_loader loader);
+/* no-op if another loader was set since */
+void fz_clear_builtin_font_loader(fz_builtin_font_loader loader);
 
 const char* sumatra_lookup_font_url(const char* name);
 int sumatra_font_count(void);

@@ -97,6 +97,10 @@ void fz_set_builtin_font_loader(fz_builtin_font_loader loader) {
     font_loader = loader;
 }
 
+void fz_clear_builtin_font_loader(fz_builtin_font_loader loader) {
+    if (font_loader == loader) font_loader = NULL;
+}
+
 /* The entry's font data, or NULL when the loader has no such file. The symbol
  * is the file name with '-' and '.' replaced by '_':
  * NimbusRoman_Regular_cff is resources/fonts/urw/NimbusRoman-Regular.cff */
