@@ -863,6 +863,13 @@ void ToggleFloatingFindUI(MainWindow* win) {
     }
 }
 
+Str FindUiStatus(MainWindow* win) {
+    if (IsFindWindowVisible(win)) {
+        return FindWindowStatus(win);
+    }
+    return IsFindBarVisible(win) ? win->findBar->status->s : Str{};
+}
+
 // Inspect the controls themselves, including hidden ones retained for reuse.
 TempStr FindLanguageStateTemp(MainWindow* win) {
     WCHAR cue[256]{};

@@ -72,6 +72,7 @@ void SaveFindWindowPos(MainWindow* win, Rect pos);
 void RecreateFindBar(MainWindow* win);
 void FindEditGetSelection(MainWindow* win, int& start, int& end);
 TempStr FindLanguageStateTemp(MainWindow* win);
+Str FindUiStatus(MainWindow* win);
 TempStr FindUiStateResultTemp(Str action, int* exitCodeOut = nullptr);
 
 // ng: orig talks to the find box through the win32 combo box helpers

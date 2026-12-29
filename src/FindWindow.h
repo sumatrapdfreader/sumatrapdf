@@ -12,6 +12,7 @@ void SetTabFindWindowInputs(MainWindow* win, Str text, Str pages);
 void ShowFindWindow(MainWindow* win, bool focus = true);
 void HideFindWindow(MainWindow* win, bool switchingTab = false);
 bool IsFindWindowVisible(MainWindow* win);
+Str FindWindowStatus(MainWindow* win);
 void FindWindowSetStatus(MainWindow* win, Str s, int totalHits = -1);
 void FindWindowSetMatchCaseChecked(MainWindow* win, bool checked);
 void FindWindowSetMatchWholeWordChecked(MainWindow* win, bool checked);

@@ -283,6 +283,13 @@ void RecreateFindBar(MainWindow* win) {
     }
 }
 
+Str FindUiStatus(MainWindow* win) {
+    if (IsFindWindowVisible(win)) {
+        return win->findWindow->status;
+    }
+    return IsFindBarVisible(win) ? win->findBar->status : Str{};
+}
+
 TempStr FindLanguageStateTemp(MainWindow* win) {
     auto* edit = win->findEdit;
     Str cue = edit ? FromGpui(edit->placeholder) : Str{};

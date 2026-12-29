@@ -51,6 +51,11 @@ TempStr FindUiStateResultTemp(Str action, int* exitCodeOut) {
         out.Append(StrL("ERROR no-window\n"));
         return finish(1);
     }
+    if (str::Eq(action, StrL("status"))) {
+        // Read the displayed label independently of the search results (#6815).
+        out.Append(FindUiStatus(gWindows[0]));
+        return finish(0);
+    }
     if (str::Eq(action, StrL("language-cn")) || str::Eq(action, StrL("language-en"))) {
         MainWindow* first = gWindows[0];
         TempStr text = FindEditTextTemp(first);

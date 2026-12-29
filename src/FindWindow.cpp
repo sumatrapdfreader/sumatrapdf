@@ -1093,6 +1093,11 @@ bool IsFindWindowVisible(MainWindow* win) {
     return win->findWindow && HwndIsVisible(win->findWindow->hwnd);
 }
 
+Str FindWindowStatus(MainWindow* win) {
+    auto* w = win->findWindow;
+    return w && w->status ? w->status->s : Str{};
+}
+
 void FindWindowSetStatus(MainWindow* win, Str s, int totalHits) {
     if (win->findWindow && win->findWindow->status) {
         FindWindowWnd* w = win->findWindow;

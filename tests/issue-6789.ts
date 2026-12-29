@@ -25,8 +25,12 @@ export function pdf(name: string, lines: string[]): string {
   return path;
 }
 
-async function check(floating: boolean, isolated: boolean) {
-  const dir = writeAppdata("issue-6789", `SearchUIFloating = ${floating}\nFindHistoryPerTab = ${isolated}`);
+async function check(mode: "compact" | "dialog" | "sidebar", isolated: boolean) {
+  const floating = mode !== "compact";
+  const dir = writeAppdata(
+    "issue-6789",
+    `SearchUIFloating = ${floating}\nSearchUISidebar = ${mode === "sidebar"}\nFindHistoryPerTab = ${isolated}`,
+  );
   const a = pdf("a", ["alpha", "alpha", "alpha third"]);
   const b = pdf("b", ["beta", "beta", floating ? "beta" : "other"]);
   const { proc, client } = await launchControlled(["-appdata", dir, "-view", "single page", "-zoom", "fitpage", a, b]);
@@ -59,11 +63,16 @@ async function check(floating: boolean, isolated: boolean) {
     await expect("alpha", 3, 1);
     await command("CmdFindNext");
     await expect("alpha", 3, 2);
+    assert.equal(await ui("status"), "2 / 3");
     await client.selectTab(count - 1);
     assert.match(await ui(), /compact=0 floating=0 firstTextLen=0 matches=0 hitPage=0/);
     assert.equal(await history(), isolated ? "" : "alpha");
+    // #6815: even with no matches, the reused label could show the other tab's count.
+    const shown = await ui("show-all");
+    assert(shown.includes(floating ? "compact=0 floating=1" : "compact=1 floating=0"), shown);
+    assert(shown.includes(`sidebar=${Number(mode === "sidebar")}`), shown);
+    assert.equal(await ui("status"), "", `${mode} carried the count into a fresh tab`);
     if (floating) {
-      await ui("show-all");
       await ui("pages:1-2");
     }
     await ui("search:beta");
@@ -76,6 +85,7 @@ async function check(floating: boolean, isolated: boolean) {
     if (floating) assert.match(beta, /range=1-2 /);
     await client.selectTab(count - 2);
     await expect("alpha", 3, 2);
+    assert.equal(await ui("status"), "2 / 3");
     assert.match(await ui(), /case=0/);
     assert.equal(await history(), isolated ? "alpha" : "beta\nalpha");
     if (floating) {
@@ -90,8 +100,9 @@ async function check(floating: boolean, isolated: boolean) {
     assert.equal(await ui(), beta);
     await client.selectTab(count - 2);
     assert.match(await ui(), /compact=0 floating=0 firstTextLen=5 matches=0 hitPage=0/);
-    // Leave before the typing delay expires. Only A should run this search.
     await ui("show-all");
+    assert.equal(await ui("status"), "", `${mode} carried the count into a reopened search`);
+    // Leave before the typing delay expires. Only A should run this search.
     await ui("type:third");
     await client.selectTab(count - 1);
     assert.equal(await ui(), beta);
@@ -106,8 +117,9 @@ async function check(floating: boolean, isolated: boolean) {
 }
 
 export async function testit(): Promise<void> {
-  await check(false, false);
-  await check(true, true);
+  await check("compact", false);
+  await check("dialog", true);
+  await check("sidebar", false);
 }
 
 if (import.meta.main) await runStandalone(testit);

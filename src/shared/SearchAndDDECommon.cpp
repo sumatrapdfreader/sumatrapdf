@@ -513,7 +513,10 @@ void ResetTabFind(MainWindow* win) {
     win->findWildcards = false;
     SetTabFindInputs(win, {}, {});
     FindEditSetModified(win, false);
-    FindBarSetStatus(win, {});
+    // Both controls are hidden and reused across tabs. FindBarSetStatus
+    // only forwards to the docked or floating window while it is visible.
+    FindBarSetStatus(win, {}, 0);
+    FindWindowSetStatus(win, {}, 0);
 }
 
 void SaveTabFind(MainWindow* win) {
