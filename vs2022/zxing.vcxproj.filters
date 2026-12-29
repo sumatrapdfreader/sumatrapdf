@@ -779,6 +779,12 @@
     <ClCompile Include="..\ext\zint\backend\2of5.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\2of5inter.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\2of5inter_based.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
     <ClCompile Include="..\ext\zint\backend\auspost.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
@@ -791,6 +797,12 @@
     <ClCompile Include="..\ext\zint\backend\bmp.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\channel.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\codabar.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
     <ClCompile Include="..\ext\zint\backend\codablock.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
@@ -800,7 +812,13 @@
     <ClCompile Include="..\ext\zint\backend\code1.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\code11.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
     <ClCompile Include="..\ext\zint\backend\code128.c">
+      <Filter>ext\zint\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\zint\backend\code128_based.c">
       <Filter>ext\zint\backend</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\zint\backend\code16k.c">

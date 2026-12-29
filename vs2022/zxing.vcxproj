@@ -1384,14 +1384,20 @@
   <ItemGroup>
     <ClCompile Include="..\ext\mupdf\source\fitz\zxingbarcode.cpp" />
     <ClCompile Include="..\ext\zint\backend\2of5.c" />
+    <ClCompile Include="..\ext\zint\backend\2of5inter.c" />
+    <ClCompile Include="..\ext\zint\backend\2of5inter_based.c" />
     <ClCompile Include="..\ext\zint\backend\auspost.c" />
     <ClCompile Include="..\ext\zint\backend\aztec.c" />
     <ClCompile Include="..\ext\zint\backend\bc412.c" />
     <ClCompile Include="..\ext\zint\backend\bmp.c" />
+    <ClCompile Include="..\ext\zint\backend\channel.c" />
+    <ClCompile Include="..\ext\zint\backend\codabar.c" />
     <ClCompile Include="..\ext\zint\backend\codablock.c" />
     <ClCompile Include="..\ext\zint\backend\code.c" />
     <ClCompile Include="..\ext\zint\backend\code1.c" />
+    <ClCompile Include="..\ext\zint\backend\code11.c" />
     <ClCompile Include="..\ext\zint\backend\code128.c" />
+    <ClCompile Include="..\ext\zint\backend\code128_based.c" />
     <ClCompile Include="..\ext\zint\backend\code16k.c" />
     <ClCompile Include="..\ext\zint\backend\code49.c" />
     <ClCompile Include="..\ext\zint\backend\common.c" />

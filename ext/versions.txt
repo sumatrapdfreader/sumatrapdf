@@ -24,9 +24,9 @@ zxing-cpp       2.3.0      2026-10-14
   mupdf thirdparty submodule (Artifex fork), commit 742aef959e12a41eda494df78fd567c2e715ff57
   barcode reading and writing for the mupdf tools (barcode); core/src only
 
-zint            2.13.0.9   2026-10-14
+zint            2.16.0     2026-12-29
   https://github.com/zint/zint
-  mupdf thirdparty submodule (Artifex fork), commit 7a9fdd6cd00cd5bfd0082705d934c13ef84f25e1
+  upstream commit 55541e139e62b9209b71cd9b0ba9010cec28b1d9
   barcode writer zxing-cpp uses (ZXING_USE_ZINT); backend/ only
 
 libarchive     3.8.12     2026-12-22
