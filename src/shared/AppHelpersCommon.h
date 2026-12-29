@@ -10,6 +10,7 @@ struct Shortcut;
 
 void FreeTabGroup(TabGroup* group);
 void SetTabGroupFiles(TabGroup* group, MainWindow* win);
+void OpenTabGroupFiles(TabGroup* group, MainWindow* win);
 void LinkTabGroup(MainWindow* win, TabGroup* group);
 void SyncTabGroups();
 void SyncTabGroup(MainWindow* win);

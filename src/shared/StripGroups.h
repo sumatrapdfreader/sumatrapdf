@@ -2,8 +2,8 @@
    License: GPLv3 */
 
 // A strip group is a named, colored run of neighbouring tabs in the tab strip,
-// like Chrome's tab groups. Not to be confused with saved Tab Groups
-// (Settings.TabGroups, TabGroupsManage.cpp), which are sets of files.
+// like Chrome's tab groups. A saved Tab Group (Settings.TabGroups) can
+// contain several strip groups as well as ungrouped files.
 //
 //   [Home] [a.pdf] [ Work ][b.pdf][c.pdf] [ Misc (2) ] [d.pdf] [+]
 //                   chip    members        collapsed
@@ -23,7 +23,7 @@ struct StripGroupColor {
 extern const StripGroupColor gStripGroupColors[];
 extern const int gStripGroupColorsCount;
 
-// what a session restore has created so far, keyed by TabState.Group
+// groups created during one restore, keyed by TabState.Group or TabFile.Group
 struct StripGroupRestore {
     Vec<int> keys;
     Vec<int> ids;
@@ -31,7 +31,6 @@ struct StripGroupRestore {
 };
 
 struct AppCommandCtx;
-struct TabState;
 struct MainWindow;
 struct WindowTab;
 
@@ -65,8 +64,11 @@ struct StripGroupMenuItem {
 void StripGroupAddToItems(MainWindow*, WindowTab*, Vec<StripGroupMenuItem>&);
 void StripGroupColorItems(MainWindow*, WindowTab*, Vec<StripGroupMenuItem>&);
 
-void StripGroupSaveTab(MainWindow*, WindowTab*, TabState*);
-void StripGroupRestoreTab(MainWindow*, WindowTab*, TabState*, StripGroupRestore&);
+// TabState for sessions, TabFile for saved tab groups
+template <typename T>
+void StripGroupSaveTab(MainWindow*, WindowTab*, T*);
+template <typename T>
+void StripGroupRestoreTab(MainWindow*, WindowTab*, T*, StripGroupRestore&);
 void StripGroupRestoreDone(MainWindow*, StripGroupRestore&);
 
 // implemented by each app

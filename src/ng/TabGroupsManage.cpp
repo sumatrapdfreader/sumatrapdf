@@ -257,15 +257,7 @@ static void OpenTabGroup(MainWindow* win) {
     if (!targetWin) {
         return;
     }
-    for (TabFile* tf : *group->tabFiles) {
-        if (len(tf->path) == 0) {
-            continue;
-        }
-        LoadDocument(targetWin, tf->path);
-    }
-    if (IsMainWindowValid(targetWin)) {
-        LinkTabGroup(targetWin, group);
-    }
+    OpenTabGroupFiles(group, targetWin);
 }
 
 static void DeleteTabGroup() {

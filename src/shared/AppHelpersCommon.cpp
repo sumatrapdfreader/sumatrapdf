@@ -26,6 +26,8 @@
 #include "MainWindow.h"
 #include "AIChatTypes.h"
 #include "WindowTab.h"
+#include "Tabs.h"
+#include "StripGroups.h"
 #include "AppTools.h"
 #include "AnnotFilterToolbar.h"
 #include "FindBar.h"
@@ -36,16 +38,27 @@
 // One-off helpers that orig and ng both need and that have no shared file of
 // their own module: each is a few lines used by one dialog or panel.
 
+static void FreeTabFileData(TabFile* tf) {
+    str::Free(tf->path);
+    str::Free(tf->groupName);
+    str::Free(tf->groupColor.s);
+}
+
+static void ClearTabFiles(Vec<TabFile*>& files) {
+    for (auto* tf : files) {
+        FreeTabFileData(tf);
+        free(tf);
+    }
+    VecReset(files);
+}
+
 void FreeTabGroup(TabGroup* group) {
     if (!group) {
         return;
     }
     str::Free(group->name);
     if (group->tabFiles) {
-        for (auto* tf : *group->tabFiles) {
-            str::Free(tf->path);
-            free(tf);
-        }
+        ClearTabFiles(*group->tabFiles);
         delete group->tabFiles;
     }
     free(group);
@@ -56,18 +69,67 @@ void SetTabGroupFiles(TabGroup* group, MainWindow* win) {
     if (!group->tabFiles) {
         group->tabFiles = new Vec<TabFile*>();
     }
-    for (auto* tf : *group->tabFiles) {
-        str::Free(tf->path);
-        free(tf);
-    }
-    VecReset(*group->tabFiles);
+    ClearTabFiles(*group->tabFiles);
     for (WindowTab* tab : win->Tabs()) {
         if (tab->IsAboutTab() || tab->IsHexTab() || len(tab->filePath) == 0) {
             continue;
         }
         auto* tf = AllocStruct<TabFile>();
-        str::ReplaceWithCopy(&tf->path, tab->filePath);
+        tf->path = str::Dup(tab->filePath);
+        StripGroupSaveTab(win, tab, tf);
         VecAppend(*group->tabFiles, tf);
+    }
+}
+
+void OpenTabGroupFiles(TabGroup* group, MainWindow* win) {
+    // LoadDocument can pump messages. A settings save can rebuild an AutoSync
+    // group's files while we're opening them.
+    Vec<TabFile> files;
+    for (TabFile* tf : *group->tabFiles) {
+        if (len(tf->path) == 0) {
+            continue;
+        }
+        TabFile copy = *tf;
+        copy.path = str::Dup(tf->path);
+        copy.groupName = str::Dup(tf->groupName);
+        copy.groupColor.s = str::Dup(tf->groupColor.s);
+        VecAppend(files, copy);
+    }
+    defer {
+        for (TabFile& tf : files) {
+            FreeTabFileData(&tf);
+        }
+    };
+
+    StripGroupRestore rs;
+    for (TabFile& tf : files) {
+        int before = win->TabCount();
+        WindowTab* home = HomeTabToReuse(win);
+        LoadDocument(win, tf.path);
+        if (!IsMainWindowValidAndNotClosing(win)) {
+            return;
+        }
+        // A failed load can create an error tab or leave the previous tab
+        // selected. Only assign the group to a tab opened for this file.
+        if (win->TabCount() > before || (home && win->CurrentTab() == home)) {
+            StripGroupRestoreTab(win, win->CurrentTab(), &tf, rs);
+        }
+    }
+    // Opening selects the last file. If its group was collapsed, prefer
+    // the last visible tab so the group can stay collapsed.
+    WindowTab* cur = win->CurrentTab();
+    if (cur && VecFind(rs.collapsedIds, cur->stripGroupId) >= 0) {
+        for (int i = win->TabCount() - 1; i >= 0; i--) {
+            WindowTab* tab = win->GetTab(i);
+            if (!StripGroupIsHidden(win, tab) && VecFind(rs.collapsedIds, tab->stripGroupId) < 0) {
+                TabsSelect(win, i);
+                break;
+            }
+        }
+    }
+    StripGroupRestoreDone(win, rs);
+    if (gSettings->tabGroups && VecFind(*gSettings->tabGroups, group) >= 0) {
+        LinkTabGroup(win, group);
     }
 }
 

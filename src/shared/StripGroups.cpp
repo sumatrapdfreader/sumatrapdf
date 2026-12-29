@@ -598,8 +598,9 @@ void StripGroupColorItems(MainWindow* win, WindowTab* tab, Vec<StripGroupMenuIte
     }
 }
 
-// TabState.Group is the group's 1-based position in the window
-void StripGroupSaveTab(MainWindow* win, WindowTab* tab, TabState* ts) {
+// Group is the group's 1-based position in the window
+template <typename T>
+void StripGroupSaveTab(MainWindow* win, WindowTab* tab, T* ts) {
     ts->group = 0;
     str::FreePtr(&ts->groupName);
     str::FreePtr(&ts->groupColor.s);
@@ -616,7 +617,8 @@ void StripGroupSaveTab(MainWindow* win, WindowTab* tab, TabState* ts) {
 }
 
 // `tab` was just restored from `ts`; tabs of one saved group join one group
-void StripGroupRestoreTab(MainWindow* win, WindowTab* tab, TabState* ts, StripGroupRestore& rs) {
+template <typename T>
+void StripGroupRestoreTab(MainWindow* win, WindowTab* tab, T* ts, StripGroupRestore& rs) {
     if (!tab || ts->group <= 0 || !StripGroupCanHold(tab)) {
         return;
     }
@@ -634,6 +636,11 @@ void StripGroupRestoreTab(MainWindow* win, WindowTab* tab, TabState* ts, StripGr
     }
     tab->stripGroupId = g->id;
 }
+
+template void StripGroupSaveTab(MainWindow*, WindowTab*, TabState*);
+template void StripGroupSaveTab(MainWindow*, WindowTab*, TabFile*);
+template void StripGroupRestoreTab(MainWindow*, WindowTab*, TabState*, StripGroupRestore&);
+template void StripGroupRestoreTab(MainWindow*, WindowTab*, TabFile*, StripGroupRestore&);
 
 // after the tab to show was selected: collapse what was collapsed, except
 // the group of that tab

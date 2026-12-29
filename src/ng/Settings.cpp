@@ -768,10 +768,20 @@ static_assert(dimof(gThemeFields) == 22);
 
 static const FieldInfo gTabFileFields[] = {
     {offsetof(TabFile, path), SettingType::String, (intptr_t)""},
+    {offsetof(TabFile, group), SettingType::Int, 0},
+    {offsetof(TabFile, groupName), SettingType::String, 0},
+    {offsetof(TabFile, groupColor), SettingType::Color, (intptr_t)""},
+    {offsetof(TabFile, groupCollapsed), SettingType::Bool, false},
 };
-static const StructInfo gTabFileInfo = {sizeof(TabFile), (u16)dimof(gTabFileFields), gTabFileFields,
-                                        "Path",          "path of the document",     false};
-static_assert(dimof(gTabFileFields) == 1);
+static const StructInfo gTabFileInfo = {
+    sizeof(TabFile),
+    (u16)dimof(gTabFileFields),
+    gTabFileFields,
+    "Path\0Group\0GroupName\0GroupColor\0GroupCollapsed",
+    "path of the document\0tabs with the same number form a group in the tab strip; 0 if the tab is in none\0name of "
+    "the tab's group\0color of the tab's group\0if true, the tab's group was collapsed",
+    false};
+static_assert(dimof(gTabFileFields) == 5);
 
 static const FieldInfo gTabGroupFields[] = {
     {offsetof(TabGroup, name), SettingType::String, (intptr_t)""},

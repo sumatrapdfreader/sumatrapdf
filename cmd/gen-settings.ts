@@ -387,7 +387,14 @@ const theme: Field[] = [
   field("ColorizeControls", Bool, false, "if true, apply the theme colors to Windows controls and window areas too"),
 ];
 
-const tabFile: Field[] = [field("Path", Str, "", "path of the document")];
+const stripGroupFields: Field[] = [
+  field("Group", Int, 0, "tabs with the same number form a group in the tab strip; 0 if the tab is in none").ver("3.7"),
+  field("GroupName", Str, null, "name of the tab's group").ver("3.7"),
+  field("GroupColor", Color, "", "color of the tab's group").ver("3.7"),
+  field("GroupCollapsed", Bool, false, "if true, the tab's group was collapsed").ver("3.7"),
+];
+
+const tabFile: Field[] = [field("Path", Str, "", "path of the document"), ...stripGroupFields];
 
 const tabGroup: Field[] = [
   field("Name", Str, "", "name of the tab group, as shown when restoring it"),
@@ -1634,10 +1641,7 @@ const tabState: Field[] = [
     .emptyMeans("bookmarks")
     .ver("3.7"),
   compactArray("TocState", Int, null, "which table of contents items were expanded (see FileStates -> TocState)"),
-  field("Group", Int, 0, "tabs with the same number form a group in the tab strip; 0 if the tab is in none").ver("3.7"),
-  field("GroupName", Str, null, "name of the tab's group").ver("3.7"),
-  field("GroupColor", Color, "", "color of the tab's group").ver("3.7"),
-  field("GroupCollapsed", Bool, false, "if true, the tab's group was collapsed").ver("3.7"),
+  ...stripGroupFields,
   field("Columns", Int, 0, "number of pages shown side by side (see FileStates -> Columns)").ver("3.7"),
   field(
     "AutomaticColumns",

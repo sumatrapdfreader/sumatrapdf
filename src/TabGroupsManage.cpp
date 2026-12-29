@@ -133,21 +133,7 @@ void TabGroupsWnd::OpenTabGroup() {
     if (!targetWin) {
         return;
     }
-    bool first = true;
-    for (TabFile* tf : *group->tabFiles) {
-        if (len(tf->path) == 0) {
-            continue;
-        }
-        LoadArgs args(tf->path, targetWin);
-        if (!first) {
-            args.forceReuse = false;
-        }
-        LoadDocument(&args);
-        first = false;
-    }
-    if (IsMainWindowValid(targetWin)) {
-        LinkTabGroup(targetWin, group);
-    }
+    OpenTabGroupFiles(group, targetWin);
     // post WM_CLOSE instead of DestroyWindow so we return from the
     // listbox double-click callback before the dialog is torn down
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
