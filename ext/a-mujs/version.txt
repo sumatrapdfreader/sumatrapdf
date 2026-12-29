@@ -1,6 +1,6 @@
 project_homepage: https://mujs.com/
 repo_url: https://github.com/ArtifexSoftware/mujs
-revision: 2c61a7bed7e7625c03c6e82e644a711ac4471c1e
-commit_sha1: 2c61a7bed7e7625c03c6e82e644a711ac4471c1e
+revision: 1.3.11
+commit_sha1: 01a75ff4324ae8a54cae91a26edd38029424edaa
 github_url: https://github.com/ArtifexSoftware/mujs
-github_commit_url: https://github.com/ArtifexSoftware/mujs/commit/2c61a7bed7e7625c03c6e82e644a711ac4471c1e
+github_commit_url: https://github.com/ArtifexSoftware/mujs/commit/01a75ff4324ae8a54cae91a26edd38029424edaa

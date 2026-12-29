@@ -319,8 +319,8 @@ struct js_Regexp
 {
 	void *prog;
 	char *source;
-	unsigned short flags;
-	unsigned short last;
+	int flags;
+	int last;
 };
 
 struct js_Object
@@ -2789,9 +2789,8 @@ static void labeljumps(JF, js_Ast *stm, int baddr, int caddr)
 		if (jump->type == STM_CONTINUE)
 			labelto(J, F, jump->inst, caddr);
 		js_free(J, jump);
-		jump = next;
+		stm->jumps = jump = next;
 	}
-	stm->jumps = NULL;
 }
 
 static int isloop(enum js_AstType T)
@@ -9356,7 +9355,7 @@ void js_RegExp_prototype_exec(js_State *J, js_Regexp *re, const char *text)
 	haystack = text;
 	opts = 0;
 	if (re->flags & JS_REGEXP_G) {
-		if (re->last > strlen(haystack)) {
+		if ((size_t)re->last > strlen(haystack)) {
 			re->last = 0;
 			js_pushnull(J);
 			return;
@@ -9408,7 +9407,7 @@ static void Rp_test(js_State *J)
 
 	opts = 0;
 	if (re->flags & JS_REGEXP_G) {
-		if (re->last > strlen(text)) {
+		if ((size_t)re->last > strlen(text)) {
 			re->last = 0;
 			js_pushboolean(J, 0);
 			return;
@@ -10352,10 +10351,13 @@ static void js_pushrune(js_State *J, Rune rune)
 void jsR_unflattenarray(js_State *J, js_Object *obj) {
 	if (obj->type == JS_CARRAY && obj->u.a.simple) {
 		js_Property *ref;
-		int i;
+		volatile int i;
+		int k;
 		char name[32];
 		if (js_try(J)) {
-			obj->properties = NULL;
+
+			for (k = 0; k < i; ++k)
+				jsV_delproperty(J, obj, js_itoa(name, i));
 			js_throw(J);
 		}
 		for (i = 0; i < obj->u.a.flat_length; ++i) {
@@ -11353,8 +11355,10 @@ static int jsR_isindex(js_State *J, int idx, int *k)
 {
 	js_Value *v = stackidx(J, idx);
 	if (v->t.type == JS_TNUMBER) {
-		*k = v->u.number;
-		return *k == v->u.number && *k >= 0;
+		if (v->u.number >= 0 && v->u.number <= INT_MAX) {
+			*k = v->u.number;
+			return *k == v->u.number;
+		}
 	}
 	return 0;
 }
@@ -13787,6 +13791,7 @@ struct Reprog {
 };
 
 struct cstate {
+	jmp_buf kaboom;
 	Reprog *prog;
 	Renode *pstart, *pend;
 
@@ -13801,7 +13806,6 @@ struct cstate {
 	int yymin, yymax;
 
 	const char *error;
-	jmp_buf kaboom;
 
 	Reclass cclass[REG_MAXCLASS];
 };
@@ -14386,9 +14390,9 @@ struct Reinst {
 	Reinst *y;
 };
 
-static int count(struct cstate *g, Renode *node, int depth)
+static size_t count(struct cstate *g, Renode *node, int depth)
 {
-	int min, max, n;
+	size_t min, max, n;
 	if (!node) return 0;
 	if (++depth > REG_MAXREC) die(g, "stack overflow");
 	switch (node->type) {
@@ -14401,7 +14405,7 @@ static int count(struct cstate *g, Renode *node, int depth)
 		if (min == max) n = count(g, node->x, depth) * min;
 		else if (max < REPINF) n = count(g, node->x, depth) * max + (max - min);
 		else n = count(g, node->x, depth) * (min + 1) + 2;
-		if (n < 0 || n > REG_MAXPROG) die(g, "program too large");
+		if (n > REG_MAXPROG) die(g, "program too large");
 		return n;
 	case P_PAR: return count(g, node->x, depth) + 2;
 	case P_PLA: return count(g, node->x, depth) + 2;
@@ -14627,7 +14631,8 @@ Reprog *regcompx(void *(*alloc)(void *ctx, void *p, int n), void *ctx,
 	struct cstate g;
 	Renode *node;
 	Reinst *split, *jump;
-	int i, n;
+	int i;
+	size_t n;
 
 	g.pstart = NULL;
 	g.prog = NULL;
@@ -14679,7 +14684,7 @@ Reprog *regcompx(void *(*alloc)(void *ctx, void *p, int n), void *ctx,
 #endif
 
 	n = 6 + count(&g, node, 0);
-	if (n < 0 || n > REG_MAXPROG)
+	if (n > REG_MAXPROG)
 		die(&g, "program too large");
 
 	g.prog->nsub = g.nsub;

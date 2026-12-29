@@ -194,9 +194,9 @@ b5301650d738904ddac5ee04300128aa63151d30 ext/a-libwebp/webp/format_constants.h
 26ff7ef0af0273a939294c7fb2f75dc5d36d6458 ext/a-libwebp/webp/mux_types.h
 a528977d0f341f8957e80cb6d1df77ac9cca7a55 ext/a-libwebp/webp/types.h
 15b661a31e68469f92c15de1b44790e7d8ef29d3 ext/a-mujs/COPYING
-407e4b6e50f85a9c8e4d6345d8ecaba28cc2278a ext/a-mujs/mujs.c
+ede2d44b3f1791b896b50dc118b19c75734f2247 ext/a-mujs/mujs.c
 882ceffed4388b6578741f9fcebb3f1fe9804b11 ext/a-mujs/mujs.h
-bdf9a72eb1942aa963eaa1833bda31c494e98eb6 ext/a-mujs/version.txt
+3e6c459e288291e3830ae8cc050e96c200114baa ext/a-mujs/version.txt
 a1a529b822da257f69972ea711df38489e9d4251 ext/a-openjpeg/LICENSE
 b2dd9185cdf05a7501d76163ed71e68ed0247f97 ext/a-openjpeg/bio.h
 693dc394aabc8ef1c7f517cb3c74a40a7a7814ab ext/a-openjpeg/cidx_manager.h

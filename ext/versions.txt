@@ -34,9 +34,9 @@ libarchive     3.8.8      2026-06-23
   https://github.com/libarchive/libarchive/releases/tag/v3.8.8
   amalgamated into ext/a-libarchive by cmd/amalgam.ts -libarchive, see ext/a-libarchive/version.txt
 
-mujs           1.3.10
+mujs           1.3.11
   https://mujs.com/
-  https://github.com/ArtifexSoftware/mujs/commit/2c61a7bed7e7625c03c6e82e644a711ac4471c1e
+  https://github.com/ArtifexSoftware/mujs/commit/01a75ff4324ae8a54cae91a26edd38029424edaa
 
 bzip2           1.0.8      2019-07-21
   https://www.sourceware.org/bzip2/
