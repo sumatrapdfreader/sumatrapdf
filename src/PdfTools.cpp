@@ -2769,7 +2769,7 @@ void SaveSelectionAsImageDialog::DoIt(VirtMouseEvent*) {
     ShowNotification(nargs);
 
     Close();
-    RunAsync(MkFunc0(SaveSelImgThread, work), StrL("SaveSelImg"));
+    StartSaveSelImg(work);
 }
 
 bool SaveSelectionAsImageDialog::Create(MainWindow* w, WindowTab* tab) {

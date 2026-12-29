@@ -17,6 +17,7 @@
 #include "DocController.h"
 #include "EngineBase.h"
 #include "base/GuessFileType.h"
+#include "base/Timer.h"
 #include "EngineAll.h"
 #include "Annotation.h"
 #include "PdfCreator.h"
@@ -1089,11 +1090,35 @@ bool ExtractTextViaEngine(WindowTab* tab, Str destPath, Str pages) {
     return file::WriteFile(destPath, ToStr(text));
 }
 
-void SaveSelImgThread(SaveSelImgWork* d) {
+static AtomicInt gSaveSelImgRunning = 0;
+
+static void SaveSelImgThread(SaveSelImgWork* d) {
     d->ok = WriteSelectionPixmap(d->px, d->destPath);
     FreePixmap(d->px);
     d->px = nullptr;
     uitask::Post(MkFunc0(FinishSaveSelImg, d), "FinishSaveSelImg");
+    AtomicIntDec(&gSaveSelImgRunning);
+    AtomicIntDec(&gDangerousThreadCount);
+}
+
+void StartSaveSelImg(SaveSelImgWork* d) {
+    AtomicIntInc(&gSaveSelImgRunning);
+    AtomicIntInc(&gDangerousThreadCount);
+    RunAsync(MkFunc0(SaveSelImgThread, d), StrL("SaveSelImg"));
+}
+
+// Quitting right after Save must not cut the image short. The limit is for a
+// destination that stopped responding.
+void WaitForSaveSelImg() {
+    constexpr int kMaxWaitMs = 30 * 1000;
+    TimeStamp start = TimeGet();
+    while (AtomicIntGet(&gSaveSelImgRunning) > 0) {
+        if (TimeSinceInMs(start) > kMaxWaitMs) {
+            log(StrL("WaitForSaveSelImg: timed out\n"));
+            return;
+        }
+        SleepInMs(10);
+    }
 }
 
 // the tools keep getopt state in globals: one runs at a time
@@ -1169,6 +1194,7 @@ static void PdfToolJobThread(PdfToolJob* job) {
         file::Delete(job->tmpPath);
     }
     uitask::Post(MkFunc0(PdfToolJobDone, job), "PdfToolJobDone");
+    AtomicIntDec(&gDangerousThreadCount);
 }
 
 // a headless caller (tests) needs the result now
@@ -4313,5 +4339,6 @@ PdfToolJob* NewMergeJob(const Vec<PdfMergeSource>& srcs, const Vec<PdfMergePage>
 
 // a big PDF takes seconds to rewrite: off the UI thread
 void StartPdfToolJob(PdfToolJob* job) {
+    AtomicIntInc(&gDangerousThreadCount);
     RunAsync(MkFunc0(PdfToolJobThread, job), StrL("PdfToolJob"));
 }

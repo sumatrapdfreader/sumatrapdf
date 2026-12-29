@@ -18927,6 +18927,7 @@ Exit:
         LaunchFileIfExists(logFilePath);
     }
     str::FreePtr(&logFilePath);
+    WaitForSaveSelImg();
     if (AreDangerousThreadsPending()) {
         if (gIsDebugBuild) {
             // in debug builds wait for the threads instead of fast-exiting so

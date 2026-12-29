@@ -229,7 +229,8 @@ struct SaveSelImgWork {
     MainWindow* win = nullptr;
     bool ok = false;
 };
-void SaveSelImgThread(SaveSelImgWork* d);
+void StartSaveSelImg(SaveSelImgWork* d);
+void WaitForSaveSelImg();
 // implemented by each app
 void FinishSaveSelImg(SaveSelImgWork* d);
 

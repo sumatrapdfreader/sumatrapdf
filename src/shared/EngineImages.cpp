@@ -2773,6 +2773,7 @@ static void CbxPrefetchThread(CbxPrefetch* p) {
     p->engine->Release();
     delete p;
     AtomicIntDec(&gCbxPrefetchesRunning);
+    AtomicIntDec(&gDangerousThreadCount);
 }
 
 // A prefetch can drop an engine's last reference. Exiting under it destroys
@@ -2798,6 +2799,7 @@ void EngineCbx::PrefetchPageAfter(int pageNo) {
     AtomicIntSet(&prefetchedPageNo, next);
     AddRef();
     AtomicIntInc(&gCbxPrefetchesRunning);
+    AtomicIntInc(&gDangerousThreadCount);
     auto* p = new CbxPrefetch{this, cbxArchive, fi->fileId};
     RunAsync(MkFunc0(CbxPrefetchThread, p), StrL("CbxPrefetch"));
 }

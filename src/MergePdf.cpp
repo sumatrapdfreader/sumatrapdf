@@ -416,6 +416,7 @@ static void RenderBatchAsync(MergeRenderBatch* batch) {
     }
     uitask::Post(MkFunc0<MergeSources>(FinishRenderBatch, sources));
     delete batch;
+    AtomicIntDec(&gDangerousThreadCount);
 }
 
 //--- MergeGrid
@@ -1402,6 +1403,7 @@ void MergeGrid::StartRendering() {
     batch->thumbDx = thumbDx;
     batch->thumbDy = thumbDy;
     sources->job.Start();
+    AtomicIntInc(&gDangerousThreadCount);
     RunAsync(MkFunc0<MergeRenderBatch>(RenderBatchAsync, batch), StrL("MergePdfThumbnails"));
 }
 

@@ -1472,7 +1472,7 @@ static void SaveSelectionAsImageDoIt() {
     ShowNotification(nargs);
 
     ClosePdfToolDialog();
-    RunAsync(MkFunc0(SaveSelImgThread, work), StrL("SaveSelImg"));
+    StartSaveSelImg(work);
 }
 
 struct MergeThumbWorkItem {

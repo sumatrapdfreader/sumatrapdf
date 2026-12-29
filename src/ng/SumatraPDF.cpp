@@ -9289,6 +9289,7 @@ int GpuiMain(int argc, char** argv) {
         VecRemoveAt(gWindows, 0);
         delete w;
     }
+    WaitForSaveSelImg();
     DeleteSyncTempFiles();
     delete gRenderCache;
     gRenderCache = nullptr;

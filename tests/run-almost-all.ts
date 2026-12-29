@@ -737,6 +737,7 @@ import { testit as comClassObject } from "./com-class-object.ts";
 import { testit as thumbnailExeLock } from "./thumbnail-exe-lock.ts";
 import { testit as epubThumbnailRepeat } from "./epub-thumbnail-repeat.ts";
 import { testit as previewDllUnload } from "./preview-dll-unload.ts";
+import { testit as quitDuringSaveSelectionImage } from "./quit-during-save-selection-image.ts";
 import { testit as ngManual } from "./ng-manual.ts";
 import { testit as ngMarkdownView } from "./ng-markdown-view.ts";
 import { testit as aichatSessions } from "./aichat-sessions.ts";
@@ -1554,6 +1555,7 @@ export const tests: NamedTest[] = orderForReuse([
   ["thumbnail-exe-lock", thumbnailExeLock],
   ["epub-thumbnail-repeat", epubThumbnailRepeat],
   ["preview-dll-unload", previewDllUnload],
+  ["quit-during-save-selection-image", quitDuringSaveSelectionImage],
   ["issue-6132", issue6132],
   ["toolbar-tab-switch-pos", toolbarTabSwitchPos],
   ["facing-fit-tiny-viewport", facingFitTinyViewport],
