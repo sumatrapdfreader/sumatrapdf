@@ -99,9 +99,9 @@ brotli          1.2.1
   mupdf thirdparty submodule, commit 05d2263409056fde56805e9cdabd2d31a1f1d427
   amalgamated into ext/a-brotli by cmd/amalgam.ts -brotli, see ext/a-brotli/version.txt
 
-cmark-gfm       0.29.0.gfm.13
+cmark-gfm       0.29.0.gfm.14
   https://github.com/github/cmark-gfm
-  mupdf thirdparty submodule, commit 74e0f5b6b62bbdd1e262c92f4bb2c6c871c6307e
+  upstream commit 7fe8904ee31fa24b772ae565c4908b1394850de6
   markdown parser for mupdf (FZ_ENABLE_MD); parser-only subset, generated
   config headers copied into ext/cmark-gfm/src
   our changes: extensions/highlight.c (==marked==), extensions/texmath.c
