@@ -38,6 +38,7 @@
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
 #include "FindWindowCommon.h"
+#include "PdfToolsCommon.h"
 
 constexpr int kFindWinMinEditDx = 48;
 
@@ -64,8 +65,9 @@ struct FindResultsModel : ListBoxModel {
 struct FindWindowWnd : WindowBase {
     MainWindow* win = nullptr;
     DropDown* edit = nullptr;
-    Edit* editPages = nullptr;      // optional page range, e.g. "10-25" (issue #5694)
-    VirtText* pagesLabel = nullptr; // "Limit to pages 1-N:"
+    Edit* editPages = nullptr; // optional page range, e.g. "10-25" (issue #5694)
+    VirtText* pagesLabel = nullptr;
+    VirtText* pagesHint = nullptr;
     // the status text, the buttons and the results list are virtual controls;
     // the search fields are HWND children. Owned by `layout` once built
     VirtText* status = nullptr;
@@ -74,7 +76,7 @@ struct FindWindowWnd : WindowBase {
     HBox* toolsLayout = nullptr;
     Wrap* headerLayout = nullptr;
     Spacer* editGap = nullptr;
-    Spacer* pagesLabelGap = nullptr;
+    Wrap* pagesRow = nullptr;
     Spacer* headerPagesGap = nullptr;
     Spacer* pagesResultsGap = nullptr;
     Padding* rootPadding = nullptr;
@@ -110,7 +112,6 @@ struct FindWindowWnd : WindowBase {
     void RefreshResults(bool allowNavigation = true);
     void UpdateTheme() override;
     void ApplyDarkMode() override;
-    void UpdatePagesLabel();
 
     void OnTextChanged();
     void OnHistoryCommitted();
@@ -308,8 +309,9 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
         args.parent = hwnd;
         args.isMultiLine = false;
         args.withBorder = true;
-        args.cueText = StrL("e.g. 3,4-6,18-");
-        args.isRtl = IsUIRtl();
+        // Page ranges read left-to-right even in an RTL window (#6785).
+        args.alignRight = IsUIRtl();
+        args.font = GetAppFont();
         editPages = new Edit();
         editPages->SetColors(colTxt, colBg);
         editPages->Create(args);
@@ -319,10 +321,16 @@ bool FindWindowWnd::Create(MainWindow* mainWin) {
     PlatformFont* platformFont = GetAppFont();
 
     pagesLabel = NewVirtText({
+        .s = Tr("Pages"),
         .font = platformFont,
         .isRtl = IsUIRtl(),
     });
-    UpdatePagesLabel();
+    pagesHint = NewVirtText({
+        .s = PageRangeHintTemp(),
+        .font = platformFont,
+        .textColor = ThemeWindowTextDisabledColor(),
+        .isRtl = IsUIRtl(),
+    });
 
     status = NewVirtText({
         .font = platformFont,
@@ -395,14 +403,15 @@ void FindWindowWnd::BuildLayout() {
     }
     vbox->AddChild(header);
 
-    auto* pagesRow = new HBox();
+    pagesRow = new Wrap();
+    pagesRow->colGap = gap;
+    pagesRow->rowGap = gap;
     pagesRow->alignCross = CrossAxisAlign::CrossCenter;
     pagesRow->rtl = IsUIRtl();
     pagesRow->AddChild(pagesLabel);
-    pagesLabelGap = new Spacer(gap, 0);
-    pagesRow->AddChild(pagesLabelGap);
     pagesBox = new MinDxBox(editPages, pagesDx);
     pagesRow->AddChild(pagesBox, docked ? 1 : 0);
+    pagesRow->AddChild(pagesHint);
 
     headerPagesGap = new Spacer(0, gap);
     vbox->AddChild(headerPagesGap);
@@ -430,6 +439,7 @@ void FindWindowWnd::UpdateDpi(int dpi) {
     edit->SetFont(appFont);
     editPages->SetFont(appFont);
     pagesLabel->font = appFont;
+    pagesHint->font = appFont;
     status->font = appFont;
     results->font = appFont;
     results->dpi = dpi;
@@ -450,7 +460,8 @@ void FindWindowWnd::UpdateDpi(int dpi) {
     }
     headerLayout->colGap = gap;
     headerLayout->rowGap = gap;
-    pagesLabelGap->dx = gap;
+    pagesRow->colGap = gap;
+    pagesRow->rowGap = gap;
     headerPagesGap->dy = gap;
     pagesResultsGap->dy = pad;
     rootPadding->insets = Insets{pad, pad, pad, pad};
@@ -721,16 +732,6 @@ void FindWindowWnd::FindNextOrPrev(bool forward) {
     }
 }
 
-void FindWindowWnd::UpdatePagesLabel() {
-    int n = 1;
-    if (win && win->ctrl) {
-        n = std::max(win->ctrl->PageCount(), 1);
-    }
-    if (pagesLabel) {
-        pagesLabel->SetText(fmt(Tr("Limit to pages 1-%d:").s, n));
-    }
-}
-
 void FindWindowWnd::SavePos() {
     if (docked || !HwndIsVisible(hwnd)) {
         return;
@@ -747,7 +748,7 @@ void FindWindowWnd::ApplyDarkMode() {
 
 void FindWindowWnd::UpdateTheme() {
     WindowBase::UpdateTheme();
-    UpdatePagesLabel();
+    pagesHint->SetColor(kColText, ThemeWindowTextDisabledColor());
     // the icons are drawn in the theme's text color, so re-render them
     UpdateButtonIcons();
 }
@@ -1017,7 +1018,6 @@ void ShowFindWindow(MainWindow* win, bool focus) {
         win->findEdit->SetText(term);
         w->suppressTextChanged = false;
     }
-    w->UpdatePagesLabel();
     FindWindowSetMatchCaseChecked(win, win->findMatchCase);
     FindWindowSetMatchWholeWordChecked(win, win->findMatchWholeWord);
     FindWindowSetWildcardsChecked(win, win->findWildcards);
@@ -1156,8 +1156,7 @@ bool FindWindowLanguageMatches(MainWindow* win) {
             return false;
         }
     }
-    int n = win->ctrl ? std::max(win->ctrl->PageCount(), 1) : 1;
-    return str::Eq(w->pagesLabel->s, fmt(Tr("Limit to pages 1-%d:").s, n));
+    return str::Eq(w->pagesLabel->s, Tr("Pages")) && str::Eq(w->pagesHint->s, PageRangeHintTemp());
 }
 
 void FindWindowLanguageChanged(MainWindow* win) {
@@ -1170,22 +1169,20 @@ void FindWindowLanguageChanged(MainWindow* win) {
         b->SetTooltip(FindWindowButtonTooltip(b->id));
     }
     HwndSetText(w->hwnd, Tr("Find"));
-    WindowSetRtl(w, IsUIRtl());
-    FindWindowUpdatePagesLabel(win);
+    w->pagesLabel->SetText(Tr("Pages"));
+    w->pagesHint->SetText(PageRangeHintTemp());
+    if (WindowSetRtl(w, IsUIRtl())) {
+        HwndSetRtl(w->editPages->hwnd, false);
+        HwndSetWindowStyle(w->editPages->hwnd, ES_RIGHT, IsUIRtl());
+    }
+    if (IsFindWindowVisible(win)) {
+        w->Layout();
+    }
 }
 
 // repopulate the results list from win->findMatches (no-op if not visible).
 // allowNavigation=false for streamed partial updates: don't navigate the
 // document (navigation would cancel the in-flight count scan)
-void FindWindowUpdatePagesLabel(MainWindow* win) {
-    if (win && win->findWindow) {
-        win->findWindow->UpdatePagesLabel();
-        if (IsFindWindowVisible(win)) {
-            win->findWindow->Layout();
-        }
-    }
-}
-
 void FindWindowRefreshResults(MainWindow* win, bool allowNavigation) {
     if (IsFindWindowVisible(win)) {
         win->findWindow->RefreshResults(allowNavigation);

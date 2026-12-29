@@ -152,9 +152,14 @@ struct PdfToolDialog : WindowBase {
     WindowTab* SrcTab() const;
     HBox* NewRow();
     VirtText* NewLabel(Str s, PlatformFont* font, Color col, int dy = 0, int dx = 0);
-    Edit* NewEdit(Str text, PlatformFont* font, bool isPassword = false);
+    enum class EditKind {
+        Text,
+        Password,
+        PageRange
+    };
+    Edit* NewEdit(Str text, PlatformFont* font, EditKind kind = EditKind::Text);
     HBox* AddLine(Str label);
-    Edit* AddLineEdit(Str text, bool isPassword = false);
+    Edit* AddLineEdit(Str text, EditKind kind = EditKind::Text);
     DropDown* AddOptions(Str label, StrVec& items);
     VirtText* AddLineMeta();
     void SetMeta(Str s, bool ok);
@@ -360,19 +365,19 @@ VirtText* PdfToolDialog::NewLabel(Str s, PlatformFont* font, Color col, int dy, 
 }
 
 // a bare edit, in the dialog's colors
-Edit* PdfToolDialog::NewEdit(Str text, PlatformFont* font, bool isPassword) {
+Edit* PdfToolDialog::NewEdit(Str text, PlatformFont* font, EditKind kind) {
     Edit::CreateArgs args;
     args.parent = hwnd;
     args.withBorder = false;
     args.font = font;
     args.text = text;
-    args.isRtl = IsUIRtl();
+    // Keep an open-ended range's hyphen after its page number (#6785).
+    args.isRtl = kind != EditKind::PageRange && IsUIRtl();
+    args.alignRight = kind == EditKind::PageRange && IsUIRtl();
+    args.isPassword = kind == EditKind::Password;
     auto* e = new Edit();
     e->SetColors(colTxt, colBg);
     e->Create(args);
-    if (isPassword) {
-        HwndSetWindowStyle(e->hwnd, ES_PASSWORD, true);
-    }
     return e;
 }
 
@@ -387,8 +392,8 @@ HBox* PdfToolDialog::AddLine(Str label) {
 }
 
 // the line's field, in the larger font: what the dialog is about
-Edit* PdfToolDialog::AddLineEdit(Str text, bool isPassword) {
-    Edit* e = NewEdit(text, fontQuery, isPassword);
+Edit* PdfToolDialog::AddLineEdit(Str text, EditKind kind) {
+    Edit* e = NewEdit(text, fontQuery, kind);
     lastLine->AddChild(e, 1);
     return e;
 }
@@ -601,7 +606,7 @@ struct PdfPagesDialog : PdfToolDialog {
 
 void PdfPagesDialog::AddPagesLine(Str pages, Str label) {
     AddLine(len(label) ? label : Tr("Pages"));
-    pagesEdit = AddLineEdit(pages);
+    pagesEdit = AddLineEdit(pages, EditKind::PageRange);
     AddLineMeta();
 }
 
@@ -1246,7 +1251,7 @@ bool PdfEncryptDialog::Create(MainWindow* w, WindowTab* tab) {
         return false;
     }
     AddLine(Tr("Password"));
-    passwordEdit = AddLineEdit({}, true);
+    passwordEdit = AddLineEdit({}, EditKind::Password);
     AddFilesBlock(MakeUniqueFilePathTemp(srcPath), L"PDF Files\0*.pdf\0All Files\0*.*\0", L"pdf");
     AddFooter(Tr("Encrypt PDF"));
     FinishDialog(passwordEdit);
@@ -1352,7 +1357,7 @@ struct PdfLayoutDialog : PdfToolDialog {
                 continue;
             }
             auto* row = AddLine(field->label);
-            edits[i] = AddLineEdit(field->text);
+            edits[i] = AddLineEdit(field->text, field == &form.pages ? EditKind::PageRange : EditKind::Text);
             if (len(field->note)) {
                 row->AddChild(NewLabel(field->note, fontMeta, colMuted));
             }
@@ -1800,7 +1805,7 @@ bool PdfOcrDialog::Create(MainWindow* win, WindowTab* tab) {
             auto status = (OcrPageStatus)i;
             Str range = OcrReportRangeTemp(*report, status);
             AddLine(OcrPageStatusLabel(status));
-            auto* edit = AddLineEdit(len(range) ? range : Tr("None"));
+            auto* edit = len(range) ? AddLineEdit(range, EditKind::PageRange) : AddLineEdit(Tr("None"));
             SendMessageW(edit->hwnd, EM_SETREADONLY, TRUE, 0);
         }
         AddPagesLine(OcrRetryRangeTemp(*report), Tr("Retry pages"));
@@ -2483,7 +2488,7 @@ bool ConvertPdfToImagesDialog::Create(MainWindow* w, WindowTab* tab) {
     radioCustom->onStateChanged =
         MkMethod0<ConvertPdfToImagesDialog, &ConvertPdfToImagesDialog::OnPagesModeChanged>(this);
     row->AddChild(radioCustom);
-    pagesEdit = AddLineEdit(fmt("1-%d", pageCount));
+    pagesEdit = AddLineEdit(fmt("1-%d", pageCount), EditKind::PageRange);
     pagesEdit->SetIsEnabled(false);
     AddLineMeta();
 

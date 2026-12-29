@@ -19,7 +19,6 @@ void FindWindowSetWildcardsChecked(MainWindow* win, bool checked);
 void FindWindowRefreshResults(MainWindow* win, bool allowNavigation = true);
 bool FindWindowLanguageMatches(MainWindow* win);
 void FindWindowLanguageChanged(MainWindow* win);
-void FindWindowUpdatePagesLabel(MainWindow* win);
 void FindWindowSaveSelectedMatch(MainWindow* win);
 void UpdateFindWindowTheme(MainWindow* win);
 int FindWindowFontHeight(MainWindow* win);

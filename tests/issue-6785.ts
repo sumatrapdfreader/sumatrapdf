@@ -24,6 +24,7 @@ import {
   enumWindows,
   findChildWindow,
   getClassName,
+  getControlText,
   getCursorPos,
   getDpiForWindow,
   getParentWindow,
@@ -55,7 +56,7 @@ const kEditRtl = 0x7000;
 
 type App = Awaited<ReturnType<typeof launchControlled>> & { dir: string };
 
-async function open(lang: string, file: string, settings = ""): Promise<App> {
+async function open(lang: string, file: string, settings = "", floating = false): Promise<App> {
   const dir = writeAppdata(
     "issue-6785",
     `UiLanguage = ${lang}
@@ -64,7 +65,7 @@ RestoreSession = false
 ShowToc = true
 AlwaysShowSidebar = true
 SidebarDx = 230
-SearchUIFloating = false
+SearchUIFloating = ${floating}
 ${settings}`,
   );
   const app = await launchControlled(["-appdata", dir, file]);
@@ -202,6 +203,37 @@ async function openDialog(app: App, cmd: string): Promise<number> {
   );
   await sleep(500);
   return dlg;
+}
+
+// The field follows the UI alignment, but RTL reading would put the trailing
+// hyphen of an open-ended range before the first digit.
+async function checkPageRanges() {
+  const pdf = tmpPath("issue-6785-range.pdf");
+  writeFileSync(pdf, makePdf(11, 612, 792, 0), "latin1");
+  const app = await open("ar", pdf, "", true);
+  const check = (edit: number, rtl: boolean) => {
+    assert.equal(getWindowLong(edit, GWL_EXSTYLE) & kEditRtl, 0, "page range should read left to right");
+    assert.equal(!!(getWindowLong(edit, GWL_STYLE) & ES_RIGHT), rtl, "page range alignment");
+  };
+  try {
+    const find = await openDialog(app, "CmdFindFirst");
+    const pages = edits(find).find((h) => getParentWindow(h) === find);
+    assert(pages, "missing Find page range");
+    check(pages, true);
+    assert.equal(getControlText(pages), "");
+    sendText(pages, "2,5-7,10-");
+    for (const lang of ["en", "ar"]) {
+      await switchLanguage(app, lang);
+      check(pages, lang === "ar");
+      assert.equal(getControlText(pages), "2,5-7,10-");
+    }
+    const replace = await openDialog(app, "CmdFindReplace");
+    const range = edits(replace).find((h) => getControlText(h) === "1-11");
+    assert(range, "missing Find and Replace page range");
+    check(range, true);
+  } finally {
+    await close(app);
+  }
 }
 
 // What the screen shows. PrintWindow flips a right-to-left window's picture.
@@ -441,6 +473,7 @@ export async function testit(): Promise<void> {
   await checkDialog("en");
   await checkDialog("ar");
   if (USE_NG) return;
+  await checkPageRanges();
   await checkHover();
   await checkChm("en", "ar");
   await checkChm("ar", "en");

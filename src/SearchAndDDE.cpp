@@ -177,7 +177,6 @@ void FindSetToolbarBusy(MainWindow* win, bool busy) {
 }
 
 void FindWindowDocChanged(MainWindow* win) {
-    FindWindowUpdatePagesLabel(win);
     FindWindowRefreshResults(win);
 }
 

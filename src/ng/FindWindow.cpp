@@ -8,7 +8,7 @@
 // dragged by its header; elsewhere it is that tool window. Position is
 // remembered per tab, with SearchUIWindowPos as the default. Same
 // contents and order: find box, "n / m" status, previous, next, match case,
-// match whole word, dock, close, the "Limit to pages 1-N:" row and the
+// match whole word, dock, close, the page range row and the
 // snippet results list with the matched term highlighted and the page label in
 // a fixed right column.
 
@@ -51,6 +51,7 @@
 #include "FindWindow.h"
 #include "AppHelpersCommon.h"
 #include "FindWindowCommon.h"
+#include "PdfToolsCommon.h"
 
 #include "SumatraLog.h"
 
@@ -430,7 +431,6 @@ static gp::InputState* EnsurePagesEdit(MainWindow* win) {
     }
     auto* s = new gp::InputState();
     s->focus = gp::FocusHandleNew(win->gpuiWin ? win->gpuiWin->app : nullptr);
-    gp::InputSetPlaceholder(s, ToGpui(StrL("e.g. 3,4-6,18-")));
     win->findPagesEdit = s;
     return s;
 }
@@ -1053,18 +1053,16 @@ static gp::El* FindWindowContentEl(MainWindow* win, gp::Ctx* cx, bool ownWindow)
     }
     card->Child(header);
 
-    int nPages = win->ctrl ? std::max(win->ctrl->PageCount(), 1) : 1;
-    gp::El* pagesRow = gp::Div(cx->a)->FlexRowDir(cx->app)->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
-    pagesRow->Child(gp::TextEl(cx->a, GpuiDup(cx->a, fmt(Tr("Limit to pages 1-%d:").s, nPages)))
-                        ->Font(13)
-                        ->Fg(th.foreground)
-                        ->Shrink0());
+    gp::El* pagesRow =
+        gp::Div(cx->a)->FlexRowDir(cx->app)->FlexWrap()->ItemsCenter()->Gap(gap)->W(gp::kFill)->Shrink0();
+    pagesRow->Child(gp::TextEl(cx->a, GpuiDup(cx->a, Tr("Pages")))->Font(13)->Fg(th.foreground)->Shrink0());
     pagesRow->Child(EditStyle(cx,
                               gpc::Input::New(cx, GStrL("find-win-pages"), pages)
                                   ->WithSize(gp::UiSize::Small)
                                   ->W((float)DpiScale(kFindWinPagesDx))
                                   ->IntoEl(),
                               pages, EditLook::Frame));
+    pagesRow->Child(gp::TextEl(cx->a, GpuiDup(cx->a, PageRangeHintTemp()))->Font(13)->Fg(th.mutedFg)->Shrink0());
     card->Child(pagesRow);
 
     card->Child(BuildResults(win, cx));
